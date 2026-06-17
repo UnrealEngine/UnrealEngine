@@ -198,7 +198,7 @@ void UMovieSceneVisibilityTrackRecorder::RemoveRedundantTracks()
 		UMovieSceneTrack* MovieSceneTrack = CastChecked<UMovieSceneTrack>(MovieSceneSection->GetOuter());
 		FString ObjectToRecordName = ObjectToRecord.IsValid() ? ObjectToRecord->GetName() : TEXT("Unnamed_Actor");
 
-		UE_LOG(LogTakesCore, Log, TEXT("Removed unused track (%s) for (%s)"), *MovieSceneTrack->GetTrackName().ToString(), *ObjectToRecordName);
+		UE_LOGF(LogTakesCore, Log, "Removed unused track (%ls) for (%ls)", *MovieSceneTrack->GetTrackName().ToString(), *ObjectToRecordName);
 
 		MovieSceneTrack->RemoveSection(*MovieSceneSection.Get());
 		MovieScene->RemoveTrack(*MovieSceneTrack);

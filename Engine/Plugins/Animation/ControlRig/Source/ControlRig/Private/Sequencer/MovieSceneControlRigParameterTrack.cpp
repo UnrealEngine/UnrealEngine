@@ -15,11 +15,15 @@
 #include "Async/Async.h"
 #include "Sequencer/MovieSceneControlRigSystem.h"
 #include "Transform/TransformConstraint.h"
+#include "RigVMCore/RigVMMemoryStorageStruct.h"
+#include "ControlRigObjectBinding.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
 #include "Editor.h"
 #endif//WITH_EDITOR
+
+#include "Tracks/MovieScene3DTransformTrack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneControlRigParameterTrack)
 
@@ -44,6 +48,14 @@ namespace UE::MovieScene
 		TEXT("(Default: true) Specifies whether control rig tracks compile their legacy template as a back up. When disabled, ControlRig.UseLegacySequencerTemplate has no effect."),
 		ECVF_Default
 	);
+	
+	bool GUseScopedLegacyControlRigTemplate = false;
+	FAutoConsoleVariableRef CVarUseScopedLegacyControlRigTemplate(
+		TEXT("ControlRig.UseScopedLegacySequencerTemplate"),
+		GUseScopedLegacyControlRigTemplate,
+		TEXT("(Default: false) Specifies whether to use scoped legacy template evaluation for control rig tracks in Sequencer."),
+		ECVF_Default
+	);
 
 } // namespace UE::MovieScene
 
@@ -51,6 +63,11 @@ bool UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate()
 {
 	// We use the legacy template if we were asked to, or if we're not using the custom scheduler (since the code is not implemented there....)
 	return UE::MovieScene::GUseLegacyControlRigTemplate || !UMovieSceneEntitySystem::IsCustomSchedulingEnabled();
+}
+
+bool UMovieSceneControlRigParameterTrack::ShouldCacheLegacyTemplate()
+{
+	return ShouldUseLegacyTemplate() && UE::MovieScene::GUseScopedLegacyControlRigTemplate;
 }
 
 FColor UMovieSceneControlRigParameterTrack::AbsoluteRigTrackColor = FColor(65, 89, 194, 65);
@@ -81,8 +98,11 @@ UMovieSceneControlRigParameterTrack::UMovieSceneControlRigParameterTrack(const F
 	UE::MovieScene::ShouldUseLegacyControlRigTemplate = &UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate;
 
 #if WITH_EDITOR
-	EndPIEHandle = FEditorDelegates::EndPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnEndPIE);
-	ShutdownPIEHandle = FEditorDelegates::ShutdownPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnShutdownPIE);
+	// If we are in the process of loading, we can't be certain that we aren't already inside one of these delegate's broadcasts
+	if (!IsInAsyncLoadingThread())
+	{
+		BindPIEDelegates();
+	}
 #endif
 }
 
@@ -92,8 +112,7 @@ void UMovieSceneControlRigParameterTrack::BeginDestroy()
 	UnbindControlRigDelegates();
 	
 #if WITH_EDITOR
-	FEditorDelegates::EndPIE.Remove(EndPIEHandle);
-	FEditorDelegates::ShutdownPIE.Remove(ShutdownPIEHandle);
+	UnbindPIEDelegates();
 #endif
 }
 
@@ -141,6 +160,11 @@ void UMovieSceneControlRigParameterTrack::CheckForNameChanges()
 
 #if WITH_EDITOR
 
+void UMovieSceneControlRigParameterTrack::OnPreBeginPIE(bool bIsSimulating)
+{
+	OnCleanupGameControlRigs();
+}
+
 void UMovieSceneControlRigParameterTrack::OnEndPIE(bool bIsSimulating)
 {
 	UControlRig* DefaultRig = ControlRig.Get();
@@ -161,9 +185,7 @@ void UMovieSceneControlRigParameterTrack::OnEndPIE(bool bIsSimulating)
 				UTransformableControlHandle* ControlHandle = Cast<UTransformableControlHandle>(Handle);
 				if (ControlHandle && ControlHandle->ControlRig == GameRig)
 				{
-					ControlHandle->UnregisterDelegates();
-					ControlHandle->ControlRig = DefaultRig;
-					ControlHandle->RegisterDelegates();
+					ControlHandle->UpdateControlRig(DefaultRig);
 				}						
 			};
 
@@ -182,6 +204,11 @@ void UMovieSceneControlRigParameterTrack::OnEndPIE(bool bIsSimulating)
 
 void UMovieSceneControlRigParameterTrack::OnShutdownPIE(bool bIsSimulating)
 {
+	OnCleanupGameControlRigs();
+}
+
+void UMovieSceneControlRigParameterTrack::OnCleanupGameControlRigs()
+{
 	TArray<TWeakObjectPtr<UWorld>> KeysToRemove;
 	for (const TPair<TWeakObjectPtr<UWorld>,TObjectPtr<UControlRig>>& Pair : GameWorldControlRigs)
 	{
@@ -192,6 +219,7 @@ void UMovieSceneControlRigParameterTrack::OnShutdownPIE(bool bIsSimulating)
 			{
 				if (IsValid(GameWorldControlRig))
 				{
+					UnbindGameWorldControlRigDelegates(GameWorldControlRig);
 					GameWorldControlRig->MarkAsGarbage();
 				}
 			}
@@ -245,8 +273,103 @@ void UMovieSceneControlRigParameterTrack::HandleOnConstraintAdded(
 	OnConstraintChannelAdded.Broadcast(InSection, InChannel);
 }
 
+void UMovieSceneControlRigParameterTrack::RemoveAllConstraints() const
+{
+	// no need to compensate, we just want to get rig of all the animation data
+	constexpr bool bDoNotCompensate = true;
+	
+	for (UMovieSceneSection* Section : Sections)
+	{
+		if (UMovieSceneControlRigParameterSection* RigSection = Cast<UMovieSceneControlRigParameterSection>(Section))
+		{
+			const UControlRig* Rig = RigSection->GetControlRig();
+			if (UWorld* World = Rig ? Rig->GetWorld() : nullptr)
+			{
+				RigSection->RemoveAllConstraints(World, bDoNotCompensate);
+			}
+		}
+	}
+	
+	// also remove the constraints related to this ControlRig object that live within other constrained sections
+	UWorld* World = ::IsValid(ControlRig) ? ControlRig->GetWorld() : nullptr;
+	const UMovieScene* OuterMovieScene = GetTypedOuter<UMovieScene>();
+	if (World && OuterMovieScene)
+	{
+		static const TSet< TSubclassOf<UMovieSceneTrack> > ConstrainedTracks({
+			UMovieSceneControlRigParameterTrack::StaticClass(),
+			UMovieScene3DTransformTrack::StaticClass()
+		});
+
+		const UObject* ThisTrack = this;
+		const FSoftObjectPath RigPath(ControlRig);
+		TSet<UTickableConstraint*> ConstraintsToRemove;
+		
+		auto ProcessSection = [ThisTrack, &ConstraintsToRemove, &RigPath](UMovieSceneSection* InSection)
+		{
+			if (InSection && InSection->GetOuter() != ThisTrack)
+			{
+				if (IMovieSceneConstrainedSection* ConstrainedSection = Cast<IMovieSceneConstrainedSection>(InSection))
+				{
+					for (const FConstraintAndActiveChannel& ConstraintChannel: ConstrainedSection->GetConstraintsChannels())
+					{
+						if (UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(ConstraintChannel.GetConstraint()))
+						{
+							if (UTransformableControlHandle* ControlHandle = ::IsValid(TransformConstraint->ParentTRSHandle) ?
+								Cast<UTransformableControlHandle>(TransformConstraint->ParentTRSHandle.Get()) : nullptr)
+							{
+								const FSoftObjectPath& HandleRigPath = ControlHandle->ControlRig.ToSoftObjectPath();
+								if (HandleRigPath == RigPath)
+								{
+									ConstraintsToRemove.Add(TransformConstraint);
+								}
+							}
+						}
+					}
+				}
+			}
+		};
+
+		auto ProcessTrack = [&ProcessSection, ThisTrack](const UMovieSceneTrack* InTrack)
+		{
+			if (InTrack && InTrack != ThisTrack)
+			{
+				if (ConstrainedTracks.Contains(InTrack->GetClass()))
+				{
+					for (UMovieSceneSection* Section : InTrack->GetAllSections())
+					{
+						ProcessSection(Section);
+					}
+				}
+			}
+		};
+			
+		for (const FMovieSceneBinding& Binding : OuterMovieScene->GetBindings())
+		{
+			for (const TSubclassOf<UMovieSceneTrack>& TrackClass: ConstrainedTracks)
+			{
+				for (UMovieSceneTrack* Track: OuterMovieScene->FindTracks(TrackClass, Binding.GetObjectGuid()))
+				{
+					ProcessTrack(Track);
+				}
+			}
+		}
+
+		for (UMovieSceneTrack* Track: OuterMovieScene->GetTracks())
+		{
+			ProcessTrack(Track);
+		}
+		
+		// remove constraints
+		for (UTickableConstraint* ConstraintToRemove: ConstraintsToRemove)
+		{
+			FConstraintsManagerController::Get(World).RemoveConstraint(ConstraintToRemove, bDoNotCompensate);
+		}
+	}
+}
+
 void UMovieSceneControlRigParameterTrack::RemoveAllAnimationData()
 {
+	RemoveAllConstraints();
 	Sections.Empty();
 	SectionToKey = nullptr;
 }
@@ -312,6 +435,10 @@ const TArray<UMovieSceneSection*>& UMovieSceneControlRigParameterTrack::GetAllSe
 	return Sections;
 }
 
+void UMovieSceneControlRigParameterTrack::OnRemovedFromMovieSceneImpl()
+{
+	RemoveAllConstraints();
+}
 
 #if WITH_EDITORONLY_DATA
 FText UMovieSceneControlRigParameterTrack::GetDefaultDisplayName() const
@@ -660,9 +787,11 @@ void UMovieSceneControlRigParameterTrack::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
+	BindPIEDelegates();
+
 	FCoreUObjectDelegates::OnEndLoadPackage.AddUObject(this, &UMovieSceneControlRigParameterTrack::HandlePackageDone);
 	// If we have a control Rig and it's not a native one, register OnEndLoadPackage callback on instance directly
-	if (ControlRig && !ControlRig->GetClass()->IsNative())
+	if (ControlRig && !ControlRig->GetAssetReference().IsNative())
 	{
 		ControlRig->OnEndLoadPackage().AddUObject(this, &UMovieSceneControlRigParameterTrack::HandleControlRigPackageDone);
 	}
@@ -674,7 +803,6 @@ void UMovieSceneControlRigParameterTrack::PostLoad()
 	}
 
 	BindControlRigDelegates();
-
 }
 
 //mz todo this is coming from BuildPatchServices in Runtime/Online/BuildPatchServices/Online/Core/AsyncHelper.h
@@ -740,19 +868,51 @@ namespace MovieSceneControlRigTrack
 	}
 }
 
-void UMovieSceneControlRigParameterTrack::HandleOnPreConstruct_GameThread()
+void UMovieSceneControlRigParameterTrack::BindControlRigDelegates()
 {
 	if (IsValid(ControlRig))
 	{
-		ApplyControlRigSettingsOverrides();
+		if (!ControlRig->OnPreConstruction_AnyThread().IsBoundToObject(this))
+		{
+			ControlRig->OnPreConstruction_AnyThread().AddUObject(this,  &UMovieSceneControlRigParameterTrack::HandleOnPreConstruct_AnyThread);
+			ControlRig->OnPostConstruction_AnyThread().AddUObject(this, &UMovieSceneControlRigParameterTrack::HandleOnPostConstructed);	
+		}
 	}
 }
 
-void UMovieSceneControlRigParameterTrack::HandleOnPreConstruct(UControlRig* Subject, const FName& InEventName)
+void UMovieSceneControlRigParameterTrack::UnbindControlRigDelegates()
 {
-	if(IsInGameThread())
+	if (IsValid(ControlRig))
 	{
-		HandleOnPreConstruct_GameThread();
+		ControlRig->OnPreConstruction_AnyThread().RemoveAll(this);
+		ControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
+	}
+}
+
+void UMovieSceneControlRigParameterTrack::BindGameWorldControlRigDelegates(UControlRig* GameWorldControlRig)
+{
+	if (IsValid(GameWorldControlRig))
+	{
+		if (!GameWorldControlRig->OnPreConstruction_AnyThread().IsBoundToObject(this))
+		{
+			GameWorldControlRig->OnPreConstruction_AnyThread().AddUObject(this,  &UMovieSceneControlRigParameterTrack::HandleOnPreConstruct_AnyThread);
+		}
+	}	
+}
+
+void UMovieSceneControlRigParameterTrack::UnbindGameWorldControlRigDelegates(UControlRig* GameWorldControlRig)
+{
+	if (IsValid(GameWorldControlRig))
+	{
+		GameWorldControlRig->OnPreConstruction_AnyThread().RemoveAll(this);
+	}
+}
+
+void UMovieSceneControlRigParameterTrack::HandleOnPreConstruct_AnyThread(UControlRig* Subject, const FName& InEventName)
+{
+	if (IsValid(Subject))
+	{
+		ApplyControlRigSettingsOverrides(Subject);
 	}
 }
 
@@ -800,26 +960,8 @@ void UMovieSceneControlRigParameterTrack::HandleOnPostConstructed(UControlRig* S
 	}
 }
 
-void UMovieSceneControlRigParameterTrack::BindControlRigDelegates()
-{
-	if (IsValid(ControlRig))
-	{
-		if (!ControlRig->OnPreConstruction_AnyThread().IsBoundToObject(this))
-		{
-			ControlRig->OnPreConstruction_AnyThread().AddUObject(this,  &UMovieSceneControlRigParameterTrack::HandleOnPreConstruct);
-			ControlRig->OnPostConstruction_AnyThread().AddUObject(this, &UMovieSceneControlRigParameterTrack::HandleOnPostConstructed);	
-		}
-	}
-}
 
-void UMovieSceneControlRigParameterTrack::UnbindControlRigDelegates()
-{
-	if (IsValid(ControlRig))
-	{
-		ControlRig->OnPreConstruction_AnyThread().RemoveAll(this);
-		ControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
-	}
-}
+
 
 #if WITH_EDITORONLY_DATA
 void UMovieSceneControlRigParameterTrack::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)
@@ -831,9 +973,23 @@ void UMovieSceneControlRigParameterTrack::DeclareConstructClasses(TArray<FTopLev
 #endif
 
 #if WITH_EDITOR
+void UMovieSceneControlRigParameterTrack::BindPIEDelegates()
+{
+	OnPreBeginPIEHandle = FEditorDelegates::PreBeginPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnPreBeginPIE);
+	EndPIEHandle = FEditorDelegates::EndPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnEndPIE);
+	ShutdownPIEHandle = FEditorDelegates::ShutdownPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnShutdownPIE);
+}
+
+void UMovieSceneControlRigParameterTrack::UnbindPIEDelegates()
+{
+	FEditorDelegates::PreBeginPIE.Remove(OnPreBeginPIEHandle);
+	FEditorDelegates::EndPIE.Remove(EndPIEHandle);
+	FEditorDelegates::ShutdownPIE.Remove(ShutdownPIEHandle);
+}
+
 void UMovieSceneControlRigParameterTrack::HandlePackageDone(const FEndLoadPackageContext& Context)
 {
-	if (!ControlRig || ControlRig->GetClass()->IsNative())
+	if (!ControlRig || ControlRig->GetAssetReference().IsNative())
 	{
 		// EndLoad is never called for native packages, so skip work
 		FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
@@ -845,8 +1001,15 @@ void UMovieSceneControlRigParameterTrack::HandlePackageDone(const FEndLoadPackag
 	{
 		return;
 	}
+
+	// make sure the asset reference exists
+	UObject* AssetReference = ControlRig->GetAssetReference().Get();
+	if (!AssetReference)
+	{
+		return;
+	}
 	
-	if (const UPackage* ControlRigPackage = Cast<UPackage>(ControlRig->GetClass()->GetOutermost()))
+	if (const UPackage* ControlRigPackage = Cast<UPackage>(AssetReference->GetOutermost()))
 	{
 		if (!ControlRigPackage->GetHasBeenEndLoaded())
 		{
@@ -987,9 +1150,9 @@ void UMovieSceneControlRigParameterTrack::UpdateControlRigSettingsOverrides(cons
 	ControlRigSettingsOverrides = InNewOverrides;
 }
 
-void UMovieSceneControlRigParameterTrack::ApplyControlRigSettingsOverrides()
+void UMovieSceneControlRigParameterTrack::ApplyControlRigSettingsOverrides(UControlRig* InControlRig)
 {
-	if (!ControlRig)
+	if (!InControlRig)
 	{
 		return;
 	}
@@ -1001,19 +1164,42 @@ void UMovieSceneControlRigParameterTrack::ApplyControlRigSettingsOverrides()
 	
 	for (const FPropertyBagPropertyDesc& PropertyDesc : ControlRigSettingsOverrides.GetPropertyBagStruct()->GetPropertyDescs())
 	{
-		FRigVMExternalVariable Variable = ControlRig->GetPublicVariableByName(PropertyDesc.Name);
+		FRigVMExternalVariable Variable = InControlRig->GetPublicVariableByName(PropertyDesc.Name);
 		if (Variable.IsValid())
 		{
-			if (Variable.Property->GetClass() == PropertyDesc.CachedProperty->GetClass())
-			{
-				// copy from property bag to control rig
-				void * TargetAddress = Variable.Property->ContainerPtrToValuePtr<void>(ControlRig);
-				void const* SourceAddress = ControlRigSettingsOverrides.GetValue().GetMemory() + PropertyDesc.CachedProperty->GetOffset_ForInternal();
-				Variable.Property->CopyCompleteValue(TargetAddress, SourceAddress);
-			}
+			uint8* TargetAddress = Variable.GetProperty()->ContainerPtrToValuePtr<uint8>(InControlRig->GetVariablesMemory());
+			const uint8* SourceAddress = ControlRigSettingsOverrides.GetValue().GetMemory() + PropertyDesc.CachedProperty->GetOffset_ForInternal();
+			FRigVMMemoryStorageStruct::CopyProperty(
+				PropertyDesc.CachedProperty,
+				TargetAddress,
+				Variable.GetProperty(),
+				SourceAddress
+				);
 		}
 	}
 	
+}
+
+void UMovieSceneControlRigParameterTrack::RecreateControlRig()
+{
+	Modify();
+	ControlRig->Modify();
+	
+	ControlRig->Initialize();
+	ControlRig->Evaluate_AnyThread();
+
+	for (UMovieSceneSection* Section : GetAllSections())
+	{
+		if (Section)
+		{
+			UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section);
+			if (CRSection)
+			{
+				Section->Modify();
+				CRSection->RecreateWithThisControlRig(CRSection->GetControlRig(), true);
+			}
+		}
+	}	
 }
 
 
@@ -1176,11 +1362,124 @@ bool UMovieSceneControlRigParameterTrack::GetFbxCurveDataFromChannelMetadata(con
 }
 #endif
 
-UControlRig* UMovieSceneControlRigParameterTrack::GetGameWorldControlRig(UWorld* InWorld) 
+FInstancedPropertyBag UMovieSceneControlRigParameterTrack::GetCurrentRigSettings()
+{
+	if (!ControlRig)
+	{
+		return {};
+	}
+	
+	TArray<FPropertyBagPropertyDesc> BagProperties;
+	TArray<const FProperty*> SourceProperties;
+	TArray<FRigVMExternalVariable> PublicVariables = ControlRig->GetPublicVariables();
+	for (const FRigVMExternalVariable& Variable : PublicVariables)
+	{
+		const FProperty* SourceProperty = ControlRig->GetAssetReference().FindVariablePropertyByName(Variable.GetName());
+		SourceProperties.Add(SourceProperty);
+		
+		BagProperties.Add(FPropertyBagPropertyDesc(Variable.GetName(), SourceProperty));
+	}
+
+	if (BagProperties.Num() == 0)
+	{
+		return {};
+	}
+
+	FInstancedPropertyBag Settings;
+	Settings.AddProperties(BagProperties);
+
+	SyncRigSettingsToCurrentRig(Settings);
+
+	return Settings;
+}
+
+void UMovieSceneControlRigParameterTrack::SyncRigSettingsToCurrentRig(FInstancedPropertyBag& InSettings)
+{
+	if (!ControlRig)
+	{
+		return;
+	}
+	
+	for (const FPropertyBagPropertyDesc& PropertyDesc : InSettings.GetPropertyBagStruct()->GetPropertyDescs())
+	{
+		FRigVMExternalVariable Variable = ControlRig->GetPublicVariableByName(PropertyDesc.Name);
+		if (Variable.IsValid())
+		{
+			const uint8* SourceAddress  = Variable.GetProperty()->ContainerPtrToValuePtr<uint8>(ControlRig->GetVariablesMemory());
+			uint8* TargetAddress = InSettings.GetMutableValue().GetMemory() + PropertyDesc.CachedProperty->GetOffset_ForInternal();
+			FRigVMMemoryStorageStruct::CopyProperty(
+				PropertyDesc.CachedProperty,
+				TargetAddress,
+				Variable.GetProperty(),
+				SourceAddress
+				);
+		}
+	}
+}
+
+FInstancedPropertyBag UMovieSceneControlRigParameterTrack::BuildNewRigSettings(const TMap<FName, FString>& InSettingsToOverride)
+{
+	FInstancedPropertyBag Result = ControlRigSettingsOverrides;
+	if (!Result.IsValid())
+	{
+		Result = GetCurrentRigSettings();
+	}
+
+	const UPropertyBag* BagStruct = Result.GetPropertyBagStruct();
+
+	bool bSuccess = true;
+	for (const TPair<FName, FString>& Pair : InSettingsToOverride)
+	{
+		const FPropertyBagPropertyDesc* Desc = Result.FindPropertyDescByName(Pair.Key);
+		if (!Desc)
+		{
+			bSuccess = false;
+			break;
+		}
+
+		// Making sure string parsing is the same as current Control Rig APIs
+		FControlRigOverrideValue StringParser(Pair.Key.ToString(), BagStruct, Result.GetValue().GetMemory(), TrackName);
+		const FControlRigOverrideValueErrorPipe::TReportFunction ReportFunction = [this, Pair, &bSuccess](const TCHAR* V, ELogVerbosity::Type Verbosity)
+			{
+				bSuccess = false;
+				UE_LOGF(LogControlRig, Warning, "Problem during import of property '%ls' for Control Rig Track '%ls': %ls", *Pair.Key.ToString(), *TrackName.ToString(), V);
+			};
+		StringParser.SetFromString(Pair.Value, ReportFunction);
+		if (!StringParser.IsValid())
+		{
+			bSuccess = false;
+			break;
+		}
+
+		(void)StringParser.CopyToSubject(Result.GetMutableValue().GetMemory(), BagStruct);
+	}
+
+	// Avoid changing anything unless all overrides can be applied correctly
+	if (!bSuccess)
+	{
+		return {};
+	}
+
+	return Result;
+}
+
+UControlRig* UMovieSceneControlRigParameterTrack::GetGameWorldControlRig(UWorld* InWorld, UObject* InBoundObject) 
 {
 	if (GameWorldControlRigs.Find(InWorld) == nullptr && ControlRig)
 	{
-		UControlRig* NewGameWorldControlRig = NewObject<UControlRig>(this, ControlRig->GetClass(), NAME_None, RF_Transient);
+		FControlRigAssetStrongReference AssetReference = ControlRig->GetAssetReference();
+		UControlRig* NewGameWorldControlRig = AssetReference.CreateInstance(this, NAME_None, RF_Transient);
+		BindGameWorldControlRigDelegates(NewGameWorldControlRig);
+
+		if (!ControlRig->IsA<UFKControlRig>())
+		{
+			if (InBoundObject)
+			{
+				NewGameWorldControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
+				NewGameWorldControlRig->GetObjectBinding()->BindToObject(InBoundObject);
+			}
+		}
+		
 		NewGameWorldControlRig->Initialize();
 		if (UFKControlRig* FKControlRig = Cast<UFKControlRig>(Cast<UControlRig>(ControlRig)))
 		{
@@ -1330,6 +1629,51 @@ TArray<FRigControlFBXNodeAndChannels>* UMovieSceneControlRigParameterTrack::GetN
 #endif
 }
 
+const TUniquePtr<FMovieSceneEvaluationTrack>& UMovieSceneControlRigParameterTrack::GetLegacyEvaluationTrack() const
+{
+	return LegacyEvaluationTrack;
+}
+
+FScopedLegacyEvaluationTrack::FScopedLegacyEvaluationTrack(UMovieSceneControlRigParameterTrack* InTrack)
+	: WeakTrack(InTrack)
+	, bCacheTemplate(UMovieSceneControlRigParameterTrack::ShouldCacheLegacyTemplate())
+{
+	if (InTrack && bCacheTemplate)
+	{
+		if (InTrack->LegacyEvaluationTrackCount == 0)
+		{
+			ensure(!InTrack->LegacyEvaluationTrack.IsValid());
+			FMovieSceneEvaluationTrack EvaluationTrack = InTrack->GenerateTrackTemplate(InTrack);
+			InTrack->LegacyEvaluationTrack = MakeUnique<FMovieSceneEvaluationTrack>(MoveTemp(EvaluationTrack));
+		}
+		else
+		{
+			ensure(InTrack->LegacyEvaluationTrack.IsValid());
+		}
+		InTrack->LegacyEvaluationTrackCount++;
+	}
+}
+
+FScopedLegacyEvaluationTrack::FScopedLegacyEvaluationTrack(const UMovieSceneSection* InSection)
+	: FScopedLegacyEvaluationTrack(InSection ? Cast<UMovieSceneControlRigParameterTrack>(InSection->GetOuter()) : nullptr)
+{}
+
+FScopedLegacyEvaluationTrack::~FScopedLegacyEvaluationTrack()
+{
+	if (UMovieSceneControlRigParameterTrack* Track = WeakTrack.Get())
+	{
+		ensure(bCacheTemplate == UMovieSceneControlRigParameterTrack::ShouldCacheLegacyTemplate());
+		if (bCacheTemplate)
+		{
+			Track->LegacyEvaluationTrackCount--;
+			ensure(Track->LegacyEvaluationTrackCount >= 0);
+			if (Track->LegacyEvaluationTrackCount == 0)
+			{
+				Track->LegacyEvaluationTrack.Reset();
+			}
+		}
+	}
+}
 
 #undef LOCTEXT_NAMESPACE
 

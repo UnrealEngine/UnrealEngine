@@ -19,7 +19,11 @@
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_World::GetAssetCategories() const
 {
-	static const auto Categories = { EAssetCategoryPaths::Basic };
+	static const FAssetCategoryPath Categories[] = 
+		{
+			FAssetCategoryPath(EAssetCategoryPaths::Basic),
+			FAssetCategoryPath(EAssetCategoryPaths::World, LOCTEXT("AssetDefinition_WorldSubMenu", "World"), ECategoryMenuType::Section)
+		};
 	return Categories;
 }
 

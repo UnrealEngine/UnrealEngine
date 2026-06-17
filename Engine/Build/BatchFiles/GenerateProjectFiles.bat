@@ -11,7 +11,7 @@ echo Setting up Unreal Engine project files...
 
 rem ## First, make sure the batch file exists in the folder we expect it to.  This is necessary in order to
 rem ## verify that our relative path to the /Engine/Source directory is correct
-if not exist "%~dp0..\..\Source" goto Error_BatchFileInWrongLocation
+if not exist "%~dp0..\..\Source" goto Error_EngineSourceMissing
 
 
 rem ## Change the CWD to /Engine/Source.  We always need to run UnrealBuildTool from /Engine/Source!
@@ -40,6 +40,13 @@ if errorlevel 1 goto Error_ProjectGenerationFailed
 rem ## Success!
 popd
 exit /B 0
+
+:Error_EngineSourceMissing
+echo.
+echo GenerateProjectFiles ERROR: The /Engine/Source directory appears to be missing or inaccessable from the location of this batch file.
+echo.
+pause
+goto Exit
 
 :Error_BatchFileInWrongLocation
 echo.

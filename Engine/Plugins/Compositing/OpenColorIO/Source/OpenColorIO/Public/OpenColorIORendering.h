@@ -116,9 +116,6 @@ public:
 	* This function sets up provided view and related family to properly support OCIO. 
 	*/
 	static UE_API void PrepareView(FSceneViewFamily& InViewFamily, FSceneView& InView);
-	
-	UE_DEPRECATED(5.6, "This constant is deprecated, please use UTextureRenderTarget::GetDefaultDisplayGamma() instead.")
-	static UE_API float DefaultDisplayGamma;
 };
 
 #undef UE_API

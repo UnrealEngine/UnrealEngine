@@ -89,10 +89,8 @@ namespace UE::MaterialExporterUSD::Private
 				FMaterialShaderMapId ShaderMapID;
 				MaterialResource->BuildShaderMapId(ShaderMapID, nullptr);
 
-				FSHAHash MaterialHash;
-				ShaderMapID.GetMaterialHash(MaterialHash);
-
-				VersionHash.Update(&MaterialHash.Hash[0], sizeof(MaterialHash.Hash));
+				uint64 MaterialHash = ShaderMapID.GetMaterialHash();
+				VersionHash.Update(reinterpret_cast<const uint8*>(&MaterialHash), sizeof(MaterialHash));
 			}
 			else
 			{
@@ -403,28 +401,6 @@ bool UMaterialExporterUsd::ExportMaterial(
 #endif	  // USE_USD_SDK
 }
 
-// Deprecated signature
-bool UMaterialExporterUsd::ExportMaterial(
-	const UMaterialInterface& Material,
-	const FUsdMaterialBakingOptions& Options,
-	const FFilePath& FilePath,
-	bool bReplaceIdentical,
-	bool bReExportIdenticalAssets,
-	bool bIsAutomated
-)
-{
-	static FUsdMetadataExportOptions DefaultOptions;
-	return UMaterialExporterUsd::ExportMaterial(
-		Material,
-		Options,
-		DefaultOptions,
-		FilePath,
-		bReplaceIdentical,
-		bReExportIdenticalAssets,
-		bIsAutomated
-	);
-}
-
 bool UMaterialExporterUsd::ExportMaterialsForStage(
 	const TArray<UMaterialInterface*>& Materials,
 	const FUsdMaterialBakingOptions& Options,
@@ -528,32 +504,6 @@ bool UMaterialExporterUsd::ExportMaterialsForStage(
 #else
 	return false;
 #endif	  // USE_USD_SDK
-}
-
-// Deprecated signature
-bool UMaterialExporterUsd::ExportMaterialsForStage(
-	const TArray<UMaterialInterface*>& Materials,
-	const FUsdMaterialBakingOptions& Options,
-	const FString& StageRootLayerPath,
-	bool bIsAssetLayer,
-	bool bUsePayload,
-	bool bReplaceIdentical,
-	bool bReExportIdenticalAssets,
-	bool bIsAutomated
-)
-{
-	static FUsdMetadataExportOptions DefaultOptions;
-	return UMaterialExporterUsd::ExportMaterialsForStage(
-		Materials,
-		Options,
-		DefaultOptions,
-		StageRootLayerPath,
-		bIsAssetLayer,
-		bUsePayload,
-		bReplaceIdentical,
-		bReExportIdenticalAssets,
-		bIsAutomated
-	);
 }
 
 #undef LOCTEXT_NAMESPACE

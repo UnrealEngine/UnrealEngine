@@ -10,11 +10,7 @@
 
 #define UE_API CHAOSCLOTHASSETENGINE_API
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-namespace Dataflow = UE::Dataflow;
-#else
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
-#endif
 
 class UChaosClothAssetBase;
 class UChaosClothAsset;
@@ -55,6 +51,28 @@ struct FChaosClothSimulationProperties final
 		Initialize(AssetPropertyCollections);
 	}
 	void Initialize(const TArray<TSharedRef<const FManagedArrayCollection>>& AssetPropertyCollections);
+};
+
+/** TG_LastDemotable wait on the parallel cloth task. Mirror of FSkeletalMeshComponentClothEndTickFunction. */
+USTRUCT()
+struct FChaosClothComponentEndTickFunction : public FTickFunction
+{
+	GENERATED_USTRUCT_BODY()
+
+	UChaosClothComponent* Target = nullptr;
+
+	virtual void ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	virtual FString DiagnosticMessage() override;
+	virtual FName DiagnosticContext(bool bDetailed) override;
+};
+
+template<>
+struct TStructOpsTypeTraits<FChaosClothComponentEndTickFunction> : public TStructOpsTypeTraitsBase2<FChaosClothComponentEndTickFunction>
+{
+	enum
+	{
+		WithCopy = false
+	};
 };
 
 /**
@@ -212,7 +230,12 @@ public:
 	* This is supported only in the editor
 	*/
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", meta = (DevelopmentOnly, UnsafeDuringActorConstruction = "true"))
-	UE_API void SetSimulateInEditor(const bool bNewSimulateState);
+	UE_API void SetSimulateInEditor(const bool bInSimulateInEditor);
+
+#if WITH_EDITORONLY_DATA
+	/** Return whether the cloth is set to simulate in the editor. */
+	bool GetSimulateInEditor() const { return bSimulateInEditor; }
+#endif
 
 	/**
 	 * Return the property collections holding the runtime properties for this cloth component model (one per LOD).
@@ -312,8 +335,10 @@ protected:
 	
 	//~ Begin UObject Interface
 	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditImport() override;
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif // WITH_EDITOR
 	//~ End UObject Interface
@@ -321,10 +346,14 @@ protected:
 	//~ Begin UActorComponent Interface
 	UE_API virtual void OnRegister() override;
 	UE_API virtual void OnUnregister() override;
+	UE_API virtual void SetComponentTickEnabled(bool bEnabled) override;
 	UE_API virtual bool IsComponentTickEnabled() const override;
 	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	UE_API virtual bool RequiresPreEndOfFrameSync() const override;
 	UE_API virtual void OnPreEndOfFrameSync() override;
+#if WITH_EDITOR
+	UE_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
+#endif
 	//~ End UActorComponent Interface
 
 	//~ Begin USceneComponent Interface.
@@ -373,6 +402,7 @@ protected:
 		checkf(GetSimulationGroupId(InAsset, ModelIndex) != INDEX_NONE, TEXT("Invalid arguments"));
 		return GetPropertyCollections(ModelIndex);  // There's only this one asset for now, therefore this is the same as calling GetPropertyCollections(ModelIndex)
 	}
+	UE_API virtual void ClearPropertyCollectionsDirtyFlags(int32 LODIndex) const override;
 	UE_API virtual bool HasAnySimulationMeshData(int32 LODIndex) const override;
 	//~ End IClothComponentAdapter Interface
 
@@ -384,11 +414,23 @@ private:
 	UE_API void StartNewParallelSimulation(float DeltaTime);
 	UE_API void HandleExistingParallelSimulation();
 	UE_API bool ShouldWaitForParallelSimulationInTickComponent() const;
+	bool ShouldUseEndTickWait() const;
 	UE_API void UpdateComponentSpaceTransforms();
 	UE_API void UpdateVisibility();
 	UE_API void UpdateClothTeleport();
 
+	/** Sync the editor-only Asset alias from the underlying SkinnedAsset. */
+	void RefreshAsset();
+
+	/** Register/unregister the TG_LastDemotable wait tick. Drives registration from the in-tick wait CVar gate. */
+	void RegisterEndTick(bool bRegister);
+
+	/** Tick function that waits on the parallel cloth simulation task in TG_LastDemotable. */
+	FChaosClothComponentEndTickFunction EndTickFunction;
+
+	friend struct FChaosClothComponentEndTickFunction;
 	friend UE::Chaos::ClothAsset::FClothComponentCacheAdapter;
+	friend struct FChaosClothComponentInstanceData;
 
 	/* Solver dataflow asset used to advance in time */
 	UPROPERTY(EditAnywhere, Category = ClothComponent, meta=(EditConditionHides), AdvancedDisplay)
@@ -444,7 +486,7 @@ private:
 
 #if WITH_EDITORONLY_DATA
 	/** Whether to run the simulation in editor. */
-	UPROPERTY(EditInstanceOnly, Transient, Category = ClothComponent)
+	UPROPERTY(EditInstanceOnly, Transient, Setter = SetSimulateInEditor, Getter = GetSimulateInEditor, Category = ClothComponent)
 	uint8 bSimulateInEditor : 1;
 
 	/** Asset used by this component. Can be either a cloth asset or an outfit asset. */
@@ -501,7 +543,7 @@ private:
 	 * Simulation properties per cloth model. 
 	 * Transient because it doesn't need to be serialized but contains pointers to UObject that needs not be garbage collected.
 	 */
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NonTransactional)
 	TArray<FChaosClothSimulationProperties> ClothSimulationProperties;
 
 	TSharedPtr<UE::Chaos::ClothAsset::FClothSimulationProxy> ClothSimulationProxy;

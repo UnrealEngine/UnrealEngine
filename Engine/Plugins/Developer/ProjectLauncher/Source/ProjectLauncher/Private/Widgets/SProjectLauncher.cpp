@@ -69,6 +69,9 @@ void SProjectLauncher::OnProfileRun(const ILauncherProfilePtr& Profile)
 	LauncherProfile = Profile;
 	if (LauncherProfile.IsValid())
 	{
+		Model->UpdateDeployDeviceProxyFromCookedPlatforms(LauncherProfile.ToSharedRef());
+
+
 		LauncherWorker = Model->GetLauncher()->Launch(Model->GetDeviceProxyManager(), LauncherProfile.ToSharedRef());
 	
 		if (LauncherWorker.IsValid())

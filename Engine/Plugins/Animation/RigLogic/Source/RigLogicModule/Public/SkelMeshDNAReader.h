@@ -10,6 +10,7 @@
 #include "HAL/FileManager.h"
 #include "Serialization/Archive.h"
 #include "UObject/NoExportTypes.h"
+#include "DNAReaderAdapter.h"
 
 #define UE_API RIGLOGICMODULE_API
 
@@ -17,7 +18,8 @@ class UDNAAsset;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSkelMeshDNAReader, Log, All);
 
-class FSkelMeshDNAReader: public IDNAReader
+
+class UE_DEPRECATED(5.8, "FSkelMeshDNAReader is obsolete and will be removed. FDNAReader can be used instead. Delete any usages.") FSkelMeshDNAReader: public IDNAReader
 {
 public:
 	UE_API explicit FSkelMeshDNAReader(UDNAAsset* DNAAsset);
@@ -36,6 +38,9 @@ public:
 	UE_API ETranslationUnit GetTranslationUnit() const override;
 	UE_API ERotationUnit GetRotationUnit() const override;
 	UE_API FCoordinateSystem GetCoordinateSystem() const override;
+	UE_API ERotationSequence GetRotationSequence() const override;
+	UE_API FRotationSign GetRotationSign() const override;
+	UE_API EFaceWindingOrder GetFaceWindingOrder() const override;
 	UE_API uint16 GetLODCount() const override;
 	UE_API uint16 GetDBMaxLOD() const override;
 	UE_API FString GetDBComplexity() const override;
@@ -182,21 +187,31 @@ public:
 	UE_API TArrayView<const uint16> GetSwingInputControlIndices(uint16 SwingIndex) const override;
 	UE_API TArrayView<const uint16> GetSwingOutputJointIndices(uint16 SwingIndex) const override;
 	UE_API TArrayView<const float> GetSwingBlendWeights(uint16 SwingIndex) const override;
+	// MachineLearnedBehaviorExtReader
+	UE_API uint16 GetMLTypeCount() const override;
+	UE_API uint16 GetMLOperationSetCount(uint16 MLTypeIndex) const override;
+	UE_API uint16 GetMLOperationCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const override;
+	UE_API EMachineLearnedBehaviorOperationType GetMLOperationType(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const override;
+	UE_API TArrayView<const uint32> GetMLOperationParameters(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const override;
+	UE_API TArrayView<const uint16> GetMLOperationDependencyOperationSetIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const override;
+	UE_API TArrayView<const uint16> GetMLOperationDependencyOperationIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const override;
+	UE_API uint16 GetMLOperationIndexListCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const override;
+	UE_API TArrayView<const uint16> GetMLOperationIndicesForLOD(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 LOD) const override;
+	UE_API TArrayView<const uint16> GetMLJointsInputIndices() const override;
+	UE_API TArrayView<const uint16> GetMLJointsOutputIndices() const override;
+	UE_API TArrayView<const uint16> GetMLJointsParameterKeys() const override;
+	UE_API TArrayView<const uint16> GetMLJointsParameterValues() const override;
 
 	UE_API void Unload(EDNADataLayer /*unused*/) override;
 
-private:
-	UE_API dna::Reader* Unwrap() const override;
+	UE_API const FDNAConfig& GetConfig() const override;
 
 private:
-	/** Both BehaviorReader and GeometryReader are StreamReaders from DNAAsset
-	  * split out into run-time and in-editor parts from a full DNA that is either:
-	  * 1) imported manually into SkeletalMesh asset through ContentBrowser
-	  *	2) overwritten by GeneSplicer (GeneSplicerDNAReader) in a transient SkeletalMesh copy
-	  * They both just borrow DNAAsset's readers and are not owned by SkelMeshDNAReader
-	 **/
-	TSharedPtr<IDNAReader> BehaviorReader = nullptr;
-	TSharedPtr<IDNAReader> GeometryReader = nullptr;
+	UE_API dna::Reader* Unwrap() const override { return nullptr; };
+
+private:
+	
+	TSharedPtr<IDNAReader> DNAReader = nullptr;
 };
 
 #undef UE_API

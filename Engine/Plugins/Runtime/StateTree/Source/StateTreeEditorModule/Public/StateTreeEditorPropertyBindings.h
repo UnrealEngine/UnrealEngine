@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UObject/Interface.h"
+#include "UObject/ObjectKey.h"
 #include "PropertyBindingExtension.h"
 #include "PropertyBindingBindingCollectionOwner.h"
 #include "StateTreePropertyBindings.h"
@@ -50,6 +51,7 @@ struct FStateTreeEditorPropertyBindings : public FPropertyBindingBindingCollecti
 	UE_API virtual void ForEachBinding(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd, TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const override;
 	UE_API virtual void ForEachMutableBinding(TFunctionRef<void(FPropertyBindingBinding& Binding)> InFunction) override;
 	UE_API virtual void VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const override;
+	UE_API virtual void VisitBindings(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd, TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const override;
 	UE_API virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) override;
 	//~ End FPropertyBindingBindingCollection overrides
 
@@ -71,89 +73,53 @@ struct FStateTreeEditorPropertyBindings : public FPropertyBindingBindingCollecti
 	 */
 	UE_API const FStateTreePropertyPathBinding* AddOutputBinding(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath);
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/**
-	 * Adds binding between source and destination paths. Removes any bindings to TargetPath before adding the new one.
-	 * @param SourcePath Binding source property path.
-	 * @param TargetPath Binding target property path.
+	 * Adds a task completion binding between a task and target delegate listener.
+	 * Task completion binding, generate a delegate dispatcher when compiled.
+	 * @param SourceTask The task that will broadcast the delegate.
+	 * @param TargetPath Listener target property path.
+	 * @param Completion The condition for the task to broadcast the delegate.
+	 * @return Constructed Binding.
 	 */
-	UE_DEPRECATED(5.6, "Use AddBinding taking FPropertyBindingPath instead")
-	void AddPropertyBinding(const FStateTreePropertyPath& SourcePath, const FStateTreePropertyPath& TargetPath)
-	{
-		AddBinding(SourcePath, TargetPath);
-	}
-	
-	/**
-	 * Adds binding.
-	 * @param Binding Binding to be added.
-	*/
-	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPath instead")
-	void AddPropertyBinding(const FStateTreePropertyPathBinding& Binding)
-	{
-	}
-
-	
-	UE_DEPRECATED(5.6, "Use AddFunctionBinding taking FPropertyBindingPath instead")
-	FStateTreePropertyPath AddFunctionPropertyBinding(const UScriptStruct* InPropertyFunctionNodeStruct, TConstArrayView<FPropertyBindingPathSegment> InSourcePathSegments, const FStateTreePropertyPath& InTargetPath)
-	{
-		return AddFunctionBinding(InPropertyFunctionNodeStruct, InSourcePathSegments, InTargetPath);
-	}
+	UE_API const FStateTreePropertyPathBinding* AddTaskCompletionBinding(const FGuid& SourceTask, const FPropertyBindingPath& TargetPath, UE::StateTree::ETaskCompletionCondition Completion);
 
 	/**
-	 * Removes all bindings to target path.
-	 * @param TargetPath Target property path.
-	 */ 
-	UE_DEPRECATED(5.6, "Use RemoveBinding taking FPropertyBindingPath instead")
-	void RemovePropertyBindings(const FStateTreePropertyPath& TargetPath, ESearchMode SearchMode = ESearchMode::Exact)
-	{
-		RemoveBindings(TargetPath, SearchMode);
-	}
-	
-	/**
-	 * Has any binding to the target path.
-	 * @return True of the target path has any bindings.
+	 * Check if any editor binding is dependent on any of the structs
+	 * @param InStructsDependedOn Structs to check if any editor binding is dependent on
+	 * @return true if any editor binding is dependent on any of the passed in structs
 	 */
-	UE_DEPRECATED(5.6, "Use HasBinding taking FPropertyBindingPath instead")
-	bool HasPropertyBinding(const FStateTreePropertyPath& TargetPath, ESearchMode SearchMode = ESearchMode::Exact) const
-	{
-		return HasBinding(TargetPath, SearchMode);
-	}
+	UE_API bool IsDependentOn(TConstArrayView<UStruct*> InStructsDependedOn) const;
 
-	UE_DEPRECATED(5.6, "Use FindBinding taking FPropertyBindingPath instead")
-	UE_API const FStateTreePropertyPathBinding* FindPropertyBinding(const FStateTreePropertyPath& TargetPath, ESearchMode SearchMode = ESearchMode::Exact) const
+	/**
+	 * Collect all the structs that this editor bindings are dependent on
+	 */
+	UE_API TArray<TNotNull<const UStruct*>> GatherDependencies() const;
+
+	template<typename Predicate>
+	TArray<TNotNull<const UStruct*>> GatherDependenciesByPredicate(Predicate Pred) const
 	{
-		return static_cast<const FStateTreePropertyPathBinding*>(FindBinding(TargetPath, SearchMode));
+		TArray<TNotNull<const UStruct*>> DependentStructs;
+		DependentStructs.Reserve(CachedDependencies.Num());
+
+		for (const TObjectKey<const UStruct> StructObjectKey : CachedDependencies)
+		{
+			if (const UStruct* Struct = StructObjectKey.ResolveObjectPtr())
+			{
+				if (::Invoke(Pred, Struct))
+				{
+					DependentStructs.Emplace(Struct);
+				}
+			}
+		}
+
+		return DependentStructs;
 	}
 
 	/**
-	 * @return Source path for given target path, or null if binding does not exists.
+	 * Set Dependency for Editor Bindings
+	 * @param InDependentStructs Structs editor bindings are dependent on
 	 */
-	UE_DEPRECATED(5.6, "Use GetBindingSource taking FPropertyBindingPath instead")
-	const FStateTreePropertyPath* GetPropertyBindingSource(const FStateTreePropertyPath& TargetPath) const
-	{
-		return nullptr;
-	}
-
-	/**
-	 * Returns all pointers to bindings for a specified structs based in struct ID.
-	 * @param StructID ID of the struct to find bindings for.
-	 * @param OutBindings Bindings for specified struct.
-	 */
-	UE_DEPRECATED(5.6, "Use GetBindingsFor taking FPropertyBindingPath instead")
-	void GetPropertyBindingsFor(const FGuid StructID, TArray<const FStateTreePropertyPathBinding*>& OutBindings) const
-	{
-	}
-
-	/**
-	 * Removes bindings which do not point to valid structs IDs.
-	 * @param ValidStructs Set of struct IDs that are currently valid.
-	 */
-	UE_DEPRECATED(5.6, "Use RemoveInvalidBindings taking FPropertyBindingDataView instead")
-	void RemoveUnusedBindings(const TMap<FGuid, const FStateTreeDataView>& ValidStructs)
-	{
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
+	UE_API void CacheDependency(const TConstArrayView<TNotNull<const UStruct*>> InDependentStructs);
 protected:
 	//~ Begin FPropertyBindingBindingCollection overrides
 	virtual FPropertyBindingBinding* AddBindingInternal(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
@@ -166,6 +132,8 @@ protected:
 private:
 	UPROPERTY()
 	TArray<FStateTreePropertyPathBinding> PropertyBindings;
+
+	TSet<TObjectKey<const UStruct>> CachedDependencies;
 };
 
 
@@ -175,46 +143,10 @@ class UStateTreeEditorPropertyBindingsOwner : public UPropertyBindingBindingColl
 	GENERATED_UINTERFACE_BODY()
 };
 
-/** Struct of Parameters used to Create a Property */
-struct UE_DEPRECATED(5.6, "Use FPropertyCreationDesc instead") FStateTreeEditorPropertyCreationDesc
-{
-	/** Property Bag Description of the Property to Create */
-	FPropertyBagPropertyDesc PropertyDesc;
-
-	/** Optional: property to copy into the new created property */
-	const FProperty* SourceProperty = nullptr;
-
-	/** Optional: container address of the property to copy */
-	const void* SourceContainerAddress = nullptr;
-};
-
 class IStateTreeEditorPropertyBindingsOwner : public IPropertyBindingBindingCollectionOwner
 {
 	GENERATED_BODY()
-
 public:
-
-	/**
-	 * Returns structs within the owner that are visible for target struct.
-	 * @param TargetStructID Target struct ID
-	 * @param OutStructDescs Result descriptors of the visible structs.
-	 */
-	UE_DEPRECATED(5.6, "Use version taking FPropertyBindingBindableStructDescriptor instead")
-	virtual void GetAccessibleStructs(const FGuid TargetStructID, TArray<FStateTreeBindableStructDesc>& OutStructDescs) const final
-	{
-	}
-
-	/**
-	 * Returns struct descriptor based on struct ID.
-	 * @param StructID Target struct ID
-	 * @param OutStructDesc Result descriptor.
-	 * @return True if struct found.
-	 */
-	UE_DEPRECATED(5.6, "Use version taking FPropertyBindingBindableStructDescriptor instead")
-	virtual bool GetStructByID(const FGuid StructID, FStateTreeBindableStructDesc& OutStructDesc) const final
-	{
-		return false;
-	}
 
 	/**
 	 * Finds a bindable context struct based on name and type.
@@ -223,18 +155,6 @@ public:
 	 */
 	virtual FStateTreeBindableStructDesc FindContextData(const UStruct* ObjectType, const FString ObjectNameHint) const PURE_VIRTUAL(IStateTreeEditorPropertyBindingsOwner::FindContextData, return {}; );
 
-	/**
-	 * Returns data view based on struct ID.
-	 * @param StructID Target struct ID
-	 * @param OutDataView Result data view.
-	 * @return True if struct found.
-	 */
-	UE_DEPRECATED(5.6, "Use version taking FPropertyBindingDataView instead")
-	virtual bool GetDataViewByID(const FGuid StructID, FStateTreeDataView& OutDataView) const final
-	{
-		return false;
-	}
-
 	/** @return Pointer to editor property bindings. */
 	virtual FStateTreeEditorPropertyBindings* GetPropertyEditorBindings() PURE_VIRTUAL(IStateTreeEditorPropertyBindingsOwner::GetPropertyEditorBindings, return nullptr; );
 
@@ -242,18 +162,6 @@ public:
 	virtual const FStateTreeEditorPropertyBindings* GetPropertyEditorBindings() const PURE_VIRTUAL(IStateTreeEditorPropertyBindingsOwner::GetPropertyEditorBindings, return nullptr; );
 
 	virtual EStateTreeVisitor EnumerateBindablePropertyFunctionNodes(TFunctionRef<EStateTreeVisitor(const UScriptStruct* NodeStruct, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const PURE_VIRTUAL(IStateTreeEditorPropertyBindingsOwner::EnumerateBindablePropertyFunctionNodes, return static_cast<EStateTreeVisitor>(0); );
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	/**
-	 * Creates the given properties in the property bag of the struct matching the given struct ID
-	 * @param StructID Target struct ID
-	 * @param InOutCreationDescs the descriptions of the properties to create. This is modified to update the property names that actually got created
-	 */
-	UE_DEPRECATED(5.6, "Use version taking FPropertyCreationDesc instead")
-	virtual void CreateParameters(const FGuid StructID, TArrayView<FStateTreeEditorPropertyCreationDesc> InOutCreationDescs) final
-	{
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 // TODO: We should merge this with IStateTreeEditorPropertyBindingsOwner and FStateTreeEditorPropertyBindings.

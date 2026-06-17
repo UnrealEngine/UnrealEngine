@@ -10,7 +10,8 @@
 
 #define UE_API RIGMAPPEREDITOR_API
 
-enum class ERigMapperNodeType : uint8;
+enum class ERigMapperFeatureType : uint8;
+class URigMapperDefinitionEditorGraphNode;
 class SRigMapperDefinitionStructureView;
 class SRigMapperDefinitionGraphEditor;
 
@@ -30,7 +31,18 @@ public:
 	UE_API virtual FText GetBaseToolkitName() const override;
 	UE_API virtual FString GetWorldCentricTabPrefix() const override;
 	UE_API virtual FLinearColor GetWorldCentricTabColorScale() const override;
-	//~ IToolkit interface
+	UE_API virtual void SaveAsset_Execute() override;
+	//~ FAssetEditorToolkit interface
+
+	//~ FSelfRegisteringEditorUndoClient Interface
+	UE_API void PostUndo(bool bSuccess) override;
+	UE_API void PostRedo(bool bSuccess) override;
+	//~ FSelfRegisteringEditorUndoClient Interface
+
+	TSharedPtr<SRigMapperDefinitionGraphEditor> GetGraphEditorWidget() const
+	{
+		return GraphEditor;
+	}
 
 	class FDetailsViewCustomization : public IDetailCustomization
 	{
@@ -44,6 +56,9 @@ public:
 		// IDetailCustomization interface
 		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 	};
+
+protected:
+	void OnClose() override;
 	
 private:
 	UE_API TSharedRef<SDockTab> SpawnGraphTab(const FSpawnTabArgs& SpawnTabArgs);
@@ -51,8 +66,8 @@ private:
 	UE_API TSharedRef<SDockTab> SpawnStructureTab(const FSpawnTabArgs& SpawnTabArgs);
 
 	UE_API bool HandleIsPropertyVisible(const FPropertyAndParent& PropertyAndParent);
-	UE_API void HandleFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent);
-	UE_API void HandleRigMapperDefinitionLoaded();
+	UE_API void HandleNodePropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void HandleGraphStructureUpdated();
 	UE_API void HandleGraphSelectionChanged(const TSet<UObject*>& Nodes);
 	
 	UE_API void HandleStructureSelectionChanged(ESelectInfo::Type SelectInfo, TArray<FString> SelectedInputs, TArray<FString> SelectedFeatures, TArray<FString> SelectedOutputs, TArray<FString> SelectedNullOutputs);
@@ -62,13 +77,16 @@ private:
 	static UE_API const FName DefinitionEditorStructureTabId;
 	static UE_API const FName DefinitionEditorDetailsTabId;
 
-	static UE_API const TMap<FName, ERigMapperNodeType> PropertyNameToNodeTypeMapping;
+	static UE_API const TMap<FName, ERigMapperFeatureType> PropertyNameToNodeTypeMapping;
 	
 	TObjectPtr<URigMapperDefinition> Definition;
 
 	TSharedPtr<SRigMapperDefinitionGraphEditor> GraphEditor;
 	TSharedPtr<IDetailsView> DetailsView;
 	TSharedPtr<SRigMapperDefinitionStructureView> StructureView;
+	TSharedPtr<SDockTab> GraphTab;
+	TWeakObjectPtr<URigMapperDefinitionEditorGraphNode> SelectedGraphNode;
+
 };
 
 #undef UE_API

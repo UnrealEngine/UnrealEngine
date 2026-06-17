@@ -9,7 +9,6 @@
 #include "Containers/SpscQueue.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 
-#include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/Paths.h"
@@ -38,8 +37,8 @@ struct FNodeInfoStats
 	/** Holds the node's IP endpoint. */
 	FIPv4Endpoint Endpoint;
 
-	/** Holds the time at which the last Hello was received. */
-	FDateTime LastSegmentReceivedTime;
+	/** Holds the time at which we last received any segment from this node. */
+	FUdpMessagingTime LastSegmentReceivedTime;
 
 	/** Holds the endpoint's node identifier. */
 	FGuid NodeId;
@@ -141,7 +140,7 @@ struct FUdpMessageProcessorLoggerTyped
 	~FUdpMessageProcessorLoggerTyped()
 	{
 		UE::UdpMessaging::Private::Unregister(this);
-		FTSTicker::GetCoreTicker().RemoveTicker(TickHandler);
+		FTSTicker::RemoveTicker(TickHandler);
 		GameTick(0);
 
 		Flush();
@@ -160,7 +159,14 @@ struct FUdpMessageProcessorLoggerTyped
 		FString InstanceName = FApp::GetInstanceName();
 		FString EndpointStr = Endpoint.ToString().Replace(TEXT("."), TEXT("_")).Replace(TEXT(":"), TEXT("p"));
 		const FString Filename = FString::Printf(TEXT("%s-%s-%s-%s.csv"),*InstanceName, *EndpointStr, *UE::UdpMessaging::Private::GetOutputName(this), *FDateTime::Now().ToString());
-		const FString FullPath = FPaths::ProjectLogDir() / TEXT("UdpMessaging") / Filename;
+		const FString DestDir = FPaths::ProjectLogDir() / TEXT("UdpMessaging");
+		const FString FullPath = DestDir / Filename;
+
+		if (!IFileManager::Get().MakeDirectory(*DestDir, true))
+		{
+			UE_LOGF(LogUdpMessaging, Warning, "Error creating log directory: %ls", *DestDir);
+		}
+
 		CSVArchive = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*FullPath, EFileWrite::FILEWRITE_AllowRead));
 		if (CSVArchive)
 		{
@@ -425,7 +431,7 @@ namespace UE::UdpMessaging::Private
 		TStringBuilder<512> Builder;
 		Builder.Append(Stat.Endpoint.ToString());
 		Builder.Append(TEXT(","));
-		Builder.Append(Stat.LastSegmentReceivedTime.ToString());
+		Builder.Appendf(TEXT("%s"), *Stat.LastSegmentReceivedTime.EstimatedLocalDateTime().ToString());
 		Builder.Append(TEXT(","));
 		Builder.Append(Stat.NodeId.ToString());
 		Builder.Append(TEXT(","));
@@ -477,7 +483,7 @@ namespace UE::UdpMessaging::Private
 	{
 		for (TMap<FIPv4Endpoint, FUdpMessageProcessorLogger*>::TIterator It(Loggers); It; ++It)
 		{
-			UE_LOG(LogUdpMessaging, Display, TEXT("Starting logging for %s."), *(It->Key.ToString()));
+			UE_LOGF(LogUdpMessaging, Display, "Starting logging for %ls.", *(It->Key.ToString()));
 			It->Value->StartLogging();
 		}
 	}		
@@ -486,7 +492,7 @@ namespace UE::UdpMessaging::Private
 	{
 		for (TMap<FIPv4Endpoint, FUdpMessageProcessorLogger*>::TIterator It(Loggers); It; ++It)
 		{
-			UE_LOG(LogUdpMessaging, Display, TEXT("Stopping logging for %s."), *(It->Key.ToString()));
+			UE_LOGF(LogUdpMessaging, Display, "Stopping logging for %ls.", *(It->Key.ToString()));
 			It->Value->StopLogging();
 		}		
 	}
@@ -495,7 +501,7 @@ namespace UE::UdpMessaging::Private
 	{
 		for (TMap<FIPv4Endpoint, FUdpMessageProcessorLogger*>::TIterator It(Loggers); It; ++It)
 		{
-			UE_LOG(LogUdpMessaging, Display, TEXT("Dumping known nodes for %s."), *(It->Key.ToString()));
+			UE_LOGF(LogUdpMessaging, Display, "Dumping known nodes for %ls.", *(It->Key.ToString()));
 			It->Value->DumpKnownNodeInfo();
 		}
 	}

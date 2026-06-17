@@ -88,21 +88,10 @@ protected:
 	}
 	/** END UInterchangePipelineBase overrides */
 
-	struct FSceneNodePreImportData
-	{
-		FSceneNodePreImportData(const UInterchangeSceneNode* InSceneNode, const UInterchangeStaticMeshFactoryNode* InLodGroupFactoryNode, bool bInIsSkinnedMesh)
-			: SceneNode(InSceneNode), LodGroupFactoryNode(InLodGroupFactoryNode), bIsSkinnedMesh(bInIsSkinnedMesh) {
-		}
-
-		const UInterchangeSceneNode* SceneNode;
-		const UInterchangeStaticMeshFactoryNode* LodGroupFactoryNode;
-		bool bIsSkinnedMesh;
-	};
-
 	/**
 	 * PreImport step called for each translated SceneNode.
 	 */
-	UE_API virtual void ExecuteSceneNodePreImport(const FTransform& GlobalOffsetTransform, const FSceneNodePreImportData& SceneNodeData);
+	UE_API virtual void ExecuteSceneNodePreImport(const FTransform& GlobalOffsetTransform, const UInterchangeSceneNode* SceneNode);
 
 	/**
 	 * PreImport step called for each translated SceneVariantSetNode.
@@ -112,7 +101,13 @@ protected:
 	/**
 	 * Return a new Actor Factory Node to be used for the given SceneNode.
 	 */
-	UE_API virtual UInterchangeActorFactoryNode* CreateActorFactoryNode(const UInterchangeSceneNode* SceneNode, const UInterchangeBaseNode* TranslatedAssetNode) const;
+	UE_API virtual UInterchangeActorFactoryNode* CreateActorFactoryNode(const UInterchangeBaseNode* TranslatedAssetNode) const;
+
+	UE_DEPRECATED(5.8, "Use CreateActorFactoryNode(const UInterchangeBaseNode* TranslatedAssetNode) instead")
+	virtual UInterchangeActorFactoryNode* CreateActorFactoryNode(const UInterchangeSceneNode* SceneNode, const UInterchangeBaseNode* TranslatedAssetNode) const
+	{
+		return CreateActorFactoryNode(TranslatedAssetNode);
+	}
 
 	/**
 	 * Return a new Component Factory Node.
@@ -122,12 +117,10 @@ protected:
 	/**
 	 * Use to set up the given factory node's attributes after its initialization.
 	 */
-	UE_API virtual void SetUpFactoryNode(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* SceneNode, const UInterchangeBaseNode* TranslatedAssetNode) const;
+	UE_API virtual void SetUpFactoryNode(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* SceneNode, const UInterchangeBaseNode* TranslatedAssetNode, bool bIsRootJoint = false) const;
 
 	UE_API virtual void PopulateSceneNodesPreImport(TArray<UInterchangeSceneNode*>& SceneNodes,
-		TArray<UInterchangeSceneComponentNode*>& SceneComponentNodes,
-		TMap<FString, const UInterchangeStaticMeshFactoryNode*>& StaticMeshFactoryNodesBySceneNodeUid,
-		TSet<FString>& SkinnedMeshNodes) const;
+		TArray<UInterchangeSceneComponentNode*>& SceneComponentNodes) const;
 
 	/**
 	 * Use to set up the given factory node's component's attributes after its initialization.
@@ -167,9 +160,12 @@ protected:
 #endif
 
 	UE_API void CacheActiveJointUids();
-	TArray<FString> Cached_ActiveJointUids;
+	TSet<FString> Cached_ActiveJointUids;
 
 	FPreviewScene* PreviewScene = nullptr;
+
+private:
+	void CreateActorFactoryNode(const FTransform& GlobalOffsetTransform, const UInterchangeSceneNode* SceneNode, const FString& SkeletalMeshFactoryNodeUid);
 };
 
 

@@ -44,7 +44,7 @@ namespace EpicGames.Perforce
 		/// Paths which the user is watching
 		/// </summary>
 		[PerforceTag("Reviews", Optional = true)]
-		public List<string> Reviews { get; } = new List<string>();
+		public List<string> Reviews { get; } = [];
 
 		/// <summary>
 		/// The type of user

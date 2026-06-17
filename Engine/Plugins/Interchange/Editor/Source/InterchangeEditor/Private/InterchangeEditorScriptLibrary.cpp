@@ -178,7 +178,7 @@ namespace UE::InterchangeEditorScriptLibrary::Private
 				}
 			}
 
-			return SceneImportAsset->GetFactoryNode((UObject*)(ActorToReset));
+			return SceneImportAsset->GetFactoryNodeFromPath(FSoftObjectPath(ActorToReset));
 		}
 
 		void SetWorldAssetForLevelInstanceActor(ALevelInstance* LevelInstanceActor, UWorld* ReferencedWorld)
@@ -632,6 +632,30 @@ const TArray<AActor*> UInterchangeEditorScriptLibrary::LevelInstanceGetEditableA
 		}
 
 		return EditorLevelActorsSet.Intersect(ReferencedLevelActorsSet).Array();
+	}
+
+	return TArray<AActor*>();
+}
+
+TArray<AActor*> UInterchangeEditorScriptLibrary::LevelInstanceGetActors(ALevelInstance* LevelInstance)
+{
+	if (!LevelInstance)
+	{
+		return TArray<AActor*>();
+	}
+
+	if (ULevelInstanceSubsystem* LevelInstanceSubsystem = UWorld::GetSubsystem<ULevelInstanceSubsystem>(LevelInstance->GetWorld()))
+	{
+		TArray<AActor*> Actors;
+		LevelInstanceSubsystem->ForEachActorInLevelInstance(LevelInstance, [&Actors](AActor* Actor)
+		{
+			if (Actor)
+			{
+				Actors.Add(Actor);
+			}
+			return true;
+		});
+		return Actors;
 	}
 
 	return TArray<AActor*>();

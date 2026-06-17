@@ -3,6 +3,7 @@
 #include "MovieRenderPipelineEditorModule.h"
 
 #include "EdGraphUtilities.h"
+#include "EditorWidgetsModule.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "MoviePipelineExecutor.h"
 #include "WorkspaceMenuStructureModule.h"
@@ -34,11 +35,15 @@
 #include "MovieSceneSection.h"
 #include "Sections/MovieSceneCinematicShotSection.h"
 #include "MoviePipelineConsoleVariableSetting.h"
+#include "ObjectNameEditSinkRegistry.h"
 #include "PropertyEditorModule.h"
 #include "Customizations/ConsoleVariableCustomization.h"
+#include "Customizations/Graph/MovieGraphNamedResolutionCustomization.h"
+#include "Customizations/MoviePipelineNameEditSinks.h"
 #include "LevelSequence.h"
 #include "ToolMenus.h"
 #include "Graph/MovieGraphDataTypes.h"
+#include "Graph/MovieGraphNamedResolution.h"
 #include "Graph/MovieGraphPinFactory.h"
 
 #define LOCTEXT_NAMESPACE "FMovieRenderPipelineEditorModule"
@@ -47,7 +52,7 @@ FName IMovieRenderPipelineEditorModule::MoviePipelineQueueTabName = "MoviePipeli
 FText IMovieRenderPipelineEditorModule::MoviePipelineQueueTabLabel = LOCTEXT("MovieRenderQueueTab_Label", "Movie Render Queue");
 FName IMovieRenderPipelineEditorModule::MoviePipelineConfigEditorTabName = "MovieRenderPipeline";
 FText IMovieRenderPipelineEditorModule::MoviePipelineConfigEditorTabLabel = LOCTEXT("MovieRenderPipelineTab_Label", "Movie Render Pipeline");
-										 
+
 namespace
 {
 	static TSharedRef<SDockTab> SpawnMovieRenderPipelineTab(const FSpawnTabArgs& SpawnTabArgs)
@@ -137,16 +142,7 @@ class FMovieRenderPipelineRenderer : public IMovieRendererInterface
 			GEditor->BeginTransaction(FText::Format(LOCTEXT("CreateJob_Transaction", "Add {0}|plural(one=Job, other=Jobs)"), 1));
 				
 			ActiveJob = UMoviePipelineEditorBlueprintLibrary::CreateJobFromSequence(ActiveQueue, Cast<ULevelSequence>(InSequence));
-
-			// The job configuration is already set up with an empty configuration, but we'll try and use their last used preset 
-			// (or a engine supplied default) for better user experience. 
-			const UMovieRenderPipelineProjectSettings* ProjectSettings = GetDefault<UMovieRenderPipelineProjectSettings>();
-			if (ProjectSettings->LastPresetOrigin.IsValid())
-			{
-				ActiveJob->SetPresetOrigin(ProjectSettings->LastPresetOrigin.Get());
-			}
-
-			UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(ActiveJob);
+			UMoviePipelineEditorBlueprintLibrary::ApplyDefaultConfigurationTypeToJob(ActiveJob);
 		}
 
 		TArray<FString> SequenceNames;
@@ -219,8 +215,12 @@ void FMovieRenderPipelineEditorModule::UnregisterMovieRenderer()
 void FMovieRenderPipelineEditorModule::RegisterTypeCustomizations()
 {
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	
 	PropertyModule.RegisterCustomPropertyTypeLayout(FMoviePipelineConsoleVariableEntry::StaticStruct()->GetFName(),
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(FConsoleVariablesDetailsCustomization::MakeInstance));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(FMovieGraphNamedResolution::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMovieGraphNamedResolutionCustomization::MakeInstance));
 }
 
 void FMovieRenderPipelineEditorModule::UnregisterTypeCustomizations()
@@ -231,6 +231,7 @@ void FMovieRenderPipelineEditorModule::UnregisterTypeCustomizations()
 		if (PropertyModule)
 		{
 			PropertyModule->UnregisterCustomPropertyTypeLayout(FMoviePipelineConsoleVariableEntry::StaticStruct()->GetFName());
+			PropertyModule->UnregisterCustomPropertyTypeLayout(FMovieGraphNamedResolution::StaticStruct()->GetFName());
 		}
 	}
 }
@@ -263,6 +264,13 @@ void FMovieRenderPipelineEditorModule::StartupModule()
 
 	GraphPanelPinFactory = MakeShared<FMovieGraphPanelPinFactory>();
 	FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);
+
+	// Register Object Name sinks for the job/shot so their title appearance is customized in the details panel.
+	const FEditorWidgetsModule& EditorWidgetsModule = FModuleManager::LoadModuleChecked<FEditorWidgetsModule>("EditorWidgets");
+	JobNameEditSink = MakeShared<FMoviePipelineJobNameEditSink>();
+	ShotNameEditSink = MakeShared<FMoviePipelineShotNameEditSink>();
+	EditorWidgetsModule.GetObjectNameEditSinkRegistry()->RegisterObjectNameEditSink(JobNameEditSink.ToSharedRef());
+	EditorWidgetsModule.GetObjectNameEditSinkRegistry()->RegisterObjectNameEditSink(ShotNameEditSink.ToSharedRef());
 }
 
 void FMovieRenderPipelineEditorModule::ShutdownModule()
@@ -277,6 +285,19 @@ void FMovieRenderPipelineEditorModule::ShutdownModule()
 	{
 		FEdGraphUtilities::UnregisterVisualPinFactory(GraphPanelPinFactory);
 		GraphPanelPinFactory.Reset();
+	}
+
+	if (FModuleManager::Get().IsModuleLoaded("EditorWidgets"))
+	{
+		const FEditorWidgetsModule& EditorWidgetsModule = FModuleManager::GetModuleChecked<FEditorWidgetsModule>("EditorWidgets");
+		if (JobNameEditSink.IsValid())
+		{
+			EditorWidgetsModule.GetObjectNameEditSinkRegistry()->UnregisterObjectNameEditSink(JobNameEditSink.ToSharedRef());
+		}
+		if (ShotNameEditSink.IsValid())
+		{
+			EditorWidgetsModule.GetObjectNameEditSinkRegistry()->UnregisterObjectNameEditSink(ShotNameEditSink.ToSharedRef());
+		}
 	}
 }
 

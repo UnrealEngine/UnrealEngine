@@ -2,92 +2,53 @@
 
 #include "ViewportInteractions/ViewportPanInteraction.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
-#include "Behaviors/MultiButtonClickDragBehavior.h"
+#include "Behaviors/ViewportClickDragBehavior.h"
 #include "EditorViewportClient.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "Framework/Application/SlateApplication.h"
 
 UViewportPanInteraction::UViewportPanInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::CameraDrag;
+	InteractionName = UE::Editor::ViewportInteractions::PerspectivePan;
+	Groups = {
+		UE::Editor::ViewportInteractions::CameraDrag,
+		UE::Editor::ViewportInteractions::CameraFly,
+	};
 
-	InteractionName = TEXT("Perspective Panning");
+	using namespace UE::Editor::ViewportInteractions;
+	ViewportClickDragBehavior->SetBindings({
+		FButtonBinding(EKeys::MiddleMouseButton),
+		FButtonBinding(EKeys::LeftAlt).Required(false)
+	});
+}
 
-	// LMB + RMB + Drag to Pan
-	UMultiButtonClickDragBehavior* MultiButtonClickDragBehavior = NewObject<UMultiButtonClickDragBehavior>();
-	MultiButtonClickDragBehavior->Initialize();
-	MultiButtonClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
-	MultiButtonClickDragBehavior->EnableButton(EKeys::RightMouseButton);
-
-	MultiButtonClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& InPressPos)
+bool UViewportPanInteraction::CanBeActivated() const
+{
+	if (Super::CanBeActivated())
 	{
-		bool bSuccess = CanBeActivated();
 		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
 		{
-			bSuccess &= EditorViewportClient->IsPerspective();
+			return EditorViewportClient->IsPerspective();
 		}
-
-		return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
-	};
-
-	MultiButtonClickDragBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InInputDeviceState)
-	{
-		return InInputDeviceState.Mouse.Left.bDown && InInputDeviceState.Mouse.Right.bDown;
-	};
-
-	MultiButtonClickDragBehavior->OnClickPressFunc = [this](const FInputDeviceRay& InPressPos)
-	{
-		OnClickPress(InPressPos);
-		bMultiButtonPanInteraction = true;
-	};
-
-	MultiButtonClickDragBehavior->OnClickReleaseFunc = [this](const FInputDeviceRay& InReleasePos)
-	{
-		OnClickRelease(InReleasePos);
-	};
-
-	MultiButtonClickDragBehavior->OnClickDragFunc = [this](const FInputDeviceRay& InDragPos)
-	{
-		OnClickDrag(InDragPos);
-	};
-
-	MultiButtonClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_HIGH_PRIORITY);
-
-	RegisterInputBehavior(MultiButtonClickDragBehavior);
-}
-
-FInputRayHit UViewportPanInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
-{
-	bool bSuccess = CanBeActivated();
-
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
-	{
-		bSuccess &= EditorViewportClient->IsPerspective();
 	}
-
-	return bSuccess ? FInputRayHit(TNumericLimits<float>::Max()) : FInputRayHit();
+	return false;
 }
 
-void UViewportPanInteraction::OnClickPress(const FInputDeviceRay& PressPos)
+void UViewportPanInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("PAN 1"));
-
-	UViewportDragInteraction::OnClickPress(PressPos);
+	UViewportDragInteraction::OnDragStart(InDragStartPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
 		BehaviorSource->SetIsMouseLooking(true);
 	}
-
-	bMultiButtonPanInteraction = false;
 }
 
-void UViewportPanInteraction::OnClickRelease(const FInputDeviceRay& ReleasePos)
+void UViewportPanInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("PAN 0"));
-
-	UViewportDragInteraction::OnClickRelease(ReleasePos);
+	UViewportDragInteraction::OnDragEnd(InDragEndPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
@@ -99,32 +60,65 @@ void UViewportPanInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDelt
 {
 	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
-		// Pan left/right/up/down
-		// TODO: In legacy, this bool will also consider if using trackpad or not - possibly need to handle this in a different way with ITF?
+		// TODO: In legacy, invert would also occur when using the trackpad - possibly need to handle this in a different way with ITF?
+		const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>();
+		PanCamera(*EditorViewportClient,
+			InMouseDeltaX, InMouseDeltaY,
+			Settings->bInvertMiddleMousePan,
+			// Alt should always make the pan relative to the camera
+			!IsAltDown() && Settings->bWorldSpaceVerticalPan
+		);
+	}
+}
+	
+void UViewportPanInteraction::PanCamera(FEditorViewportClient& Client, float MouseDeltaX, float MouseDeltaY, bool bInvert, bool bUseWorldSpaceUp)
+{
+	FVector LocationDelta;
 
-		bool bInvert = GetDefault<ULevelEditorViewportSettings>()->bInvertMiddleMousePan;
+	const FRotator& ViewRotation = Client.GetViewRotation();
+	if (bUseWorldSpaceUp)
+	{
+		const float Direction = bInvert ? 1.0f : -1.0f;
+		const double YawRadians = FMath::DegreesToRadians(ViewRotation.Yaw);
+		LocationDelta.X = MouseDeltaX * Direction * FMath::Sin(YawRadians);
+		LocationDelta.Y = MouseDeltaX * -Direction * FMath::Cos(YawRadians);
+		LocationDelta.Z = Direction * MouseDeltaY;
+	}
+	else
+	{
+		LocationDelta = FQuat(ViewRotation) * FVector( 0.0f, MouseDeltaX, -MouseDeltaY) * (bInvert ? -1.0f : 1.0f);
+	}
 
-		FVector LocationDelta;
+	FVector& ViewportLocationDelta = Client.GetViewportNavigationHelper()->LocationDelta;
+	ViewportLocationDelta += LocationDelta;
+}
 
-		const FRotator& ViewRotation = EditorViewportClient->GetViewRotation();
-		if (bMultiButtonPanInteraction)
-		{
-			float Direction = bInvert ? 1.0f : -1.0f;
-			LocationDelta.X = -InMouseDeltaX * Direction * FMath::Sin( ViewRotation.Yaw * PI / 180.0f );
-			LocationDelta.Y = -InMouseDeltaX * -Direction * FMath::Cos( ViewRotation.Yaw * PI / 180.0f );
-			LocationDelta.Z = -Direction * InMouseDeltaY;
-		}
-		else
-		{
-			LocationDelta = FQuat(ViewRotation) * FVector( 0.0f, InMouseDeltaX, -InMouseDeltaY) * (bInvert ? 1.0f : -1.0f);
-		}
+UViewportMovePanInteraction::UViewportMovePanInteraction()
+{
+	InteractionName = TEXT("Perspective Move/Pan");
+	
+	ViewportClickDragBehavior->SetBindings({
+		EKeys::LeftMouseButton,
+		EKeys::RightMouseButton
+	});
+}
 
-		FVector& ViewportLocationDelta = EditorViewportClient->GetViewportNavigationHelper()->LocationDelta;
-		ViewportLocationDelta += LocationDelta;
+void UViewportMovePanInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDeltaY)
+{
+	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	{
+		PanCamera(*EditorViewportClient, InMouseDeltaX, InMouseDeltaY, /* Invert */ false, /* World Space up */ true);
 	}
 }
 
-FDeviceButtonState UViewportPanInteraction::GetActiveMouseButtonState(const FInputDeviceState& Input)
+UViewportTrackpadPanInteraction::UViewportTrackpadPanInteraction()
 {
-	return Input.Mouse.Middle;
+	InteractionName = TEXT("Perspective Trackpad Pan");
+	
+	ViewportClickDragBehavior->SetBindings({ EKeys::RightMouseButton });
+}
+
+bool UViewportTrackpadPanInteraction::CanBeActivated() const
+{
+	return IsEnabled() && FSlateApplication::Get().IsUsingTrackpad();	
 }

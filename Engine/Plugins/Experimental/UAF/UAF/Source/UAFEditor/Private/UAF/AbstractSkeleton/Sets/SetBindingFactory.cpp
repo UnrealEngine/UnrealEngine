@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UAF/AbstractSkeleton/Sets/SetBindingFactory.h"
+#include "UAF/AbstractSkeleton/SetBindingFactory.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UObject/Package.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SetBindingFactory)
 
 UAbstractSkeletonSetBindingFactory::UAbstractSkeletonSetBindingFactory()
 {
@@ -25,6 +27,7 @@ UObject* UAbstractSkeletonSetBindingFactory::FactoryCreateNew(UClass* Class, UOb
 	}
 
 	TObjectPtr<UAbstractSkeletonSetBinding> NewSetBinding = NewObject<UAbstractSkeletonSetBinding>(InParent, Class, Name, FlagsToUse);
+	NewSetBinding->AddDefaultAttributes();
 
 	return NewSetBinding;
 }

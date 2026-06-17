@@ -13,7 +13,7 @@
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/SToolTip.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "ScopedTransaction.h"
 
 #include "DetailLayoutBuilder.h"
@@ -352,7 +352,7 @@ void FCustomizableObjectLayoutEditorDetailsBuilder::CustomizeDetails(IDetailLayo
 			.ValueContent()
 			[
 				SNew(SCheckBox)
-					.IsChecked(false)
+					.IsChecked(ECheckBoxState::Unchecked)
 					.OnCheckStateChanged(LayoutEditor.Get(), &SCustomizableObjectLayoutEditor::OnIgnoreErrorsCheckStateChanged)
 			];
 
@@ -415,7 +415,6 @@ void SCustomizableObjectLayoutEditor::Construct(const FArguments& InArgs)
 	CurrentLayout = nullptr;
 	Node = InArgs._Node;
 	check(Node.Get());
-	
 
 	BindCommands();
 
@@ -508,11 +507,10 @@ void SCustomizableObjectLayoutEditor::Construct(const FArguments& InArgs)
 
 
 	// Array of available grid size options
-	const int32 MaxGridSize = 128;
 	LayoutGridSizes.Empty();
 	MaxLayoutGridSizes.Empty();
 
-	for (int32 Size = 1; Size <= MaxGridSize; Size *= 2)
+	for (int32 Size = 1; Size <= MaxPossibleGridSize; Size *= 2)
 	{
 		LayoutGridSizes.Add(MakeShareable(new FString(FString::FromInt(Size))));
 		MaxLayoutGridSizes.Add(MakeShareable(new FString(FString::Printf(TEXT("%d x %d"), Size, Size))));
@@ -775,7 +773,7 @@ void SCustomizableObjectLayoutEditor::OnOpenGridSizeComboBox()
 		return;
 	}
 
-	const int32 MaxGridSize = FixedStrategyOptionsVisibility() == EVisibility::Visible ? CurrentLayout->GetMaxGridSize().X : 128;
+	const int32 MaxGridSize = FixedStrategyOptionsVisibility() == EVisibility::Visible ? CurrentLayout->GetMaxGridSize().X : MaxPossibleGridSize;
 	const int32 NumOptions = FMath::CountTrailingZeros(MaxGridSize) + 1;
 
 	LayoutGridSizes.SetNum(NumOptions);
@@ -1490,6 +1488,26 @@ void SCustomizableObjectLayoutEditor::FillLayoutComboBoxOptions()
 {
 	if (CurrentLayout)
 	{
+		// Update LayoutGridSizes
+		if (CurrentLayout->PackingStrategy == ECustomizableObjectTextureLayoutPackingStrategy::Fixed)
+		{
+			const int32 MaxGridSize = CurrentLayout->GetMaxGridSize().GetMax();
+			LayoutGridSizes.Empty();
+
+			for (int32 Size = 1; Size <= MaxGridSize; Size *= 2)
+			{
+				LayoutGridSizes.Add(MakeShareable(new FString(FString::FromInt(Size))));
+			}
+
+			FInt32Point GridSize = CurrentLayout->GetGridSize();
+			if (GridSize.X > MaxGridSize || GridSize.Y > MaxGridSize)
+			{
+				GridSize.X = FMath::Clamp(GridSize.X, 1, MaxGridSize);
+				GridSize.Y = FMath::Clamp(GridSize.Y, 1, MaxGridSize);
+				CurrentLayout->SetGridSize(GridSize);
+			}
+		}
+
 		if (StrategyComboBox)
 		{
 			const uint32 StrategyIndex = (uint32)CurrentLayout->PackingStrategy;

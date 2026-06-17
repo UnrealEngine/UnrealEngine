@@ -41,7 +41,7 @@ UObject* UTexture2DArrayFactory::FactoryCreateNew(UClass* Class, UObject* InPare
 
 	if (AllowTextureArrayAssetCreationVar->GetValueOnGameThread() == 0)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Texture2DArray creation failed. Enable by using console command r.AllowTexture2DArrayCreation\n"));
+		UE_LOGF(LogTexture, Warning, "Texture2DArray creation failed. Enable by using console command r.AllowTexture2DArrayCreation\n");
 		return nullptr;
 	}
 
@@ -55,7 +55,7 @@ UObject* UTexture2DArrayFactory::FactoryCreateNew(UClass* Class, UObject* InPare
 
 	if (NewTexture2DArray == 0) 
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Texture2DArray creation failed.\n"));
+		UE_LOGF(LogTexture, Warning, "Texture2DArray creation failed.\n");
 	}
 	else if (InitialTextures.Num() > 0)
 	{
@@ -87,13 +87,13 @@ bool UTexture2DArrayFactory::CheckArrayTexturesCompatibility()
 			FTextureSource& TextureSourceCmp = InitialTextures[TextureCmpIndex]->Source;
 			if (TextureSourceCmp.GetSizeX() != SizeX || TextureSourceCmp.GetSizeY() != SizeY)
 			{
-				UE_LOG(LogTexture, Warning, TEXT("Texture2DArray creation failed. Textures have different sizes."));
+				UE_LOGF(LogTexture, Warning, "Texture2DArray creation failed. Textures have different sizes.");
 				bError = true;
 			}
 
 			if (TextureSourceCmp.GetBytesPerPixel() != FormatDataSize)
 			{
-				UE_LOG(LogTexture, Warning, TEXT("Texture2DArray creation failed. Textures have different pixel formats."));
+				UE_LOGF(LogTexture, Warning, "Texture2DArray creation failed. Textures have different pixel formats.");
 				bError = true;
 			}
 		}

@@ -33,6 +33,7 @@
 #include "Templates/Casts.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/TextProperty.h"
@@ -264,6 +265,11 @@ FPropertyDef::FPropertyDef(const FProperty* InProperty)
 		KeyDef = MakeShared<FPropertyDef>(MapProp->KeyProp);
 		ValueDef = MakeShared<FPropertyDef>(MapProp->ValueProp);
 	}
+
+	if (const FOptionalProperty* OptionalProp = CastField<FOptionalProperty>(InProperty))
+	{
+		ValueDef = MakeShared<FPropertyDef>(OptionalProp->GetValueProperty());
+	}
 }
 
 bool CalculatePropertyDef(PyTypeObject* InPyType, FPropertyDef& OutPropertyDef)
@@ -407,13 +413,71 @@ bool CalculatePropertyDef(PyObject* InPyObj, FPropertyDef& OutPropertyDef)
 		return true;
 	}
 
+	if (PyObject* PyValueObj = nullptr;
+		IsOptionalPropertyDef(InPyObj, &PyValueObj))
+	{
+		FPropertyDef ValuePropertyDef;
+		if (CalculatePropertyDef(PyValueObj, ValuePropertyDef))
+		{
+			OutPropertyDef.PropertyClass = FOptionalProperty::StaticClass();
+			OutPropertyDef.ValueDef = MakeShared<FPropertyDef>(MoveTemp(ValuePropertyDef));
+			return true;
+		}
+	}
+
 	return CalculatePropertyDef(PyType_Check(InPyObj) ? (PyTypeObject*)InPyObj : Py_TYPE(InPyObj), OutPropertyDef);
+}
+
+bool IsOptionalPropertyDef(PyObject* InPyObj, PyObject** OutPyValueObj)
+{
+	if (OutPyValueObj)
+	{
+		*OutPyValueObj = nullptr;
+	}
+
+	// A tuple of two values, where one is None, is considered an optional property
+	if (PyTuple_Check(InPyObj) && PyTuple_GET_SIZE(InPyObj) == 2)
+	{
+		PyObject* PyValueObj = nullptr;
+		int32 NoneCount = 0;
+
+		if (PyObject* PotentialPyValueObj = PyTuple_GET_ITEM(InPyObj, 0);
+			PotentialPyValueObj != Py_None)
+		{
+			PyValueObj = PotentialPyValueObj;
+		}
+		else
+		{
+			++NoneCount;
+		}
+
+		if (PyObject* PotentialPyValueObj = PyTuple_GET_ITEM(InPyObj, 1);
+			PotentialPyValueObj != Py_None)
+		{
+			PyValueObj = PotentialPyValueObj;
+		}
+		else
+		{
+			++NoneCount;
+		}
+
+		if (PyValueObj && NoneCount == 1)
+		{
+			if (OutPyValueObj)
+			{
+				*OutPyValueObj = PyValueObj;
+			}
+			return true;
+		}
+	}
+
+	return false;
 }
 
 FProperty* CreateProperty(const FPropertyDef& InPropertyDef, const int32 InArrayDim, FFieldVariant InOuter, const FName InName)
 {
 	check(InArrayDim > 0);
-	FProperty* Prop = CastFieldChecked<FProperty>(InPropertyDef.PropertyClass->Construct(InOuter, InName, RF_NoFlags));
+	FProperty* Prop = CastFieldChecked<FProperty>(InPropertyDef.PropertyClass->Construct(InOuter, InName));
 	if (Prop)
 	{
 		Prop->ArrayDim = InArrayDim;
@@ -448,7 +512,7 @@ FProperty* CreateProperty(const FPropertyDef& InPropertyDef, const int32 InArray
 		{
 			UEnum* EnumType = CastChecked<UEnum>(InPropertyDef.PropertySubType);
 			EnumProp->SetEnum(EnumType);
-			EnumProp->AddCppProperty(new FByteProperty(EnumProp, TEXT("UnderlyingType"), RF_NoFlags));
+			EnumProp->AddCppProperty(new FByteProperty(EnumProp, TEXT("UnderlyingType")));
 		}
 
 		if (FDelegateProperty* DelegateProp = CastField<FDelegateProperty>(Prop))
@@ -488,6 +552,11 @@ FProperty* CreateProperty(const FPropertyDef& InPropertyDef, const int32 InArray
 		{
 			MapProp->KeyProp = CreateProperty(*InPropertyDef.KeyDef, 1, MapProp);
 			MapProp->ValueProp = CreateProperty(*InPropertyDef.ValueDef, 1, MapProp);
+		}
+
+		if (FOptionalProperty* OptionalProp = CastField<FOptionalProperty>(Prop))
+		{
+			OptionalProp->SetValueProperty(CreateProperty(*InPropertyDef.ValueDef, 1, OptionalProp));
 		}
 
 		// Need to manually call Link to fix-up some data (such as the C++ property flags) that are only set during Link
@@ -1698,7 +1767,7 @@ bool LogPythonError(FString* OutError, const bool bInteractive)
 
 			for (const FString& ErrorLine : ErrorLines)
 			{
-				UE_LOG(LogPython, Error, TEXT("%s"), *ErrorLine);
+				UE_LOGF(LogPython, Error, "%ls", *ErrorLine);
 			}
 		}
 
@@ -1728,6 +1797,7 @@ bool ReThrowPythonError(FString* OutError)
 
 void CollectGarbage(int32 Generations)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(PyUtil::CollectGarbage);
 	if (Generations == 2)
 	{
 		// The C API hardcodes Generations == 2 
@@ -1759,7 +1829,7 @@ bool CanTickPython()
 	}
 
 	// Do not tick into Python when it may not be safe to call back into C++
-	if (GIsSavingPackage || IsGarbageCollecting() || FUObjectThreadContext::Get().IsRoutingPostLoad)
+	if (UE::IsSavingPackage() || IsGarbageCollecting() || FUObjectThreadContext::Get().IsRoutingPostLoad)
 	{
 		return false;
 	}

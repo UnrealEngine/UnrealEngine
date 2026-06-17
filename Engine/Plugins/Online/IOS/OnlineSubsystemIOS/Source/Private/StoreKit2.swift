@@ -17,5 +17,27 @@ import StoreKit
 #endif
 		}
 	}
+
+	static func getCountry(_ completionHandler: @escaping (String) -> Void) 
+	{
+		Task 
+		{
+			let countryCode: String
+        
+			if let storefront = await Storefront.current 
+			{
+				countryCode = storefront.countryCode
+			} 
+			else 
+			{
+				countryCode = ""
+			}
+
+			DispatchQueue.main.async 
+			{
+				completionHandler(countryCode)
+			}
+		}
+	}
 }
 

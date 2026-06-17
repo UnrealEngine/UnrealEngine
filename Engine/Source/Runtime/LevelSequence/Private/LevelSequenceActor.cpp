@@ -80,6 +80,13 @@ ALevelSequenceActor::ALevelSequenceActor(const FObjectInitializer& Init)
 	BurnInOptions = Init.CreateDefaultSubobject<ULevelSequenceBurnInOptions>(this, "BurnInOptions");
 	DefaultInstanceData = Init.CreateDefaultSubobject<UDefaultLevelSequenceInstanceData>(this, "InstanceData");
 
+#if WITH_EDITOR
+	if (UDefaultLevelSequenceInstanceData* LevelSequenceInstanceData = Cast<UDefaultLevelSequenceInstanceData>(DefaultInstanceData))
+	{
+		LevelSequenceInstanceData->TransformOriginChangedEvent.AddUObject(this, &ALevelSequenceActor::TransformOriginChanged);
+	}
+#endif // WITH_EDITOR
+
 	// SequencePlayer must be a default sub object for it to be replicated correctly
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // make SequencePlayer protected and remove this for 5.6
 	SequencePlayer = Init.CreateDefaultSubobject<ULevelSequencePlayer>(this, "AnimationPlayer");
@@ -139,6 +146,13 @@ bool ALevelSequenceActor::GetIsReplicatedPlayback() const
 	return bReplicatePlayback;
 }
 
+#if WITH_EDITOR
+bool ALevelSequenceActor::CanPreview(const UMovieSceneSequence& InSequence) const
+{
+	return GetSequence() == &InSequence;
+}
+#endif
+
 ULevelSequencePlayer* ALevelSequenceActor::GetSequencePlayer() const
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // make SequencePlayer protected and remove this for 5.6
@@ -179,18 +193,7 @@ void ALevelSequenceActor::PreInitializeComponents()
 		ULevelStreaming* LevelStreaming = ULevelStreaming::FindStreamingLevel(Level);
 		if (LevelStreaming)
 		{
-			// Sub world partitions as always loaded cells + traditional level streaming
-			if (Level->IsWorldPartitionRuntimeCell())
-			{
-				StreamingWorld = LevelStreaming->GetStreamingWorld();
-				check(StreamingWorld);
-
-				LevelStreaming = ULevelStreaming::FindStreamingLevel(StreamingWorld->PersistentLevel);
-			}
-			else
-			{
-				StreamingWorld = Level->GetTypedOuter<UWorld>();
-			}
+			StreamingWorld = Level->GetTypedOuter<UWorld>();
 		}
 
 		if (LevelStreaming)
@@ -237,9 +240,9 @@ void ALevelSequenceActor::BeginPlay()
 	if (GetSequencePlayer())
 	{
 		AddReplicatedSubObject(GetSequencePlayer());
-		GetSequencePlayer()->OnPlay.AddDynamic(this, &ALevelSequenceActor::ShowBurnin);
-		GetSequencePlayer()->OnPlayReverse.AddDynamic(this, &ALevelSequenceActor::ShowBurnin);
-		GetSequencePlayer()->OnStop.AddDynamic(this, &ALevelSequenceActor::HideBurnin);
+		GetSequencePlayer()->OnPlay.AddUniqueDynamic(this, &ALevelSequenceActor::ShowBurnin);
+		GetSequencePlayer()->OnPlayReverse.AddUniqueDynamic(this, &ALevelSequenceActor::ShowBurnin);
+		GetSequencePlayer()->OnStop.AddUniqueDynamic(this, &ALevelSequenceActor::HideBurnin);
 	}
 
 	if (PlaybackSettings.bAutoPlay)
@@ -289,15 +292,6 @@ void ALevelSequenceActor::PostLoad()
 		bAutoPlay_DEPRECATED = false;
 	}
 
-	// If we previously were using bRestoreState on our PlaybackSettings, upgrade to the enum version.
-#if WITH_EDITORONLY_DATA
-	if (PlaybackSettings.bRestoreState_DEPRECATED)
-	{
-		PlaybackSettings.FinishCompletionStateOverride = EMovieSceneCompletionModeOverride::ForceRestoreState;
-		PlaybackSettings.bRestoreState_DEPRECATED = false;
-	}
-#endif
-
 	GetSequencePlayer()->SetPlaybackSettings(PlaybackSettings);
 
 #if WITH_EDITORONLY_DATA
@@ -331,6 +325,34 @@ void ALevelSequenceActor::PostLoad()
 	}
 #endif
 }
+
+#if WITH_EDITOR
+
+void ALevelSequenceActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	FName PropertyName = (PropertyChangedEvent.Property != nullptr) ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ALevelSequenceActor, bOverrideInstanceData))
+	{
+		TransformOriginChanged();
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void ALevelSequenceActor::TransformOriginChanged()
+{
+	if (LevelSequenceAsset)
+	{
+		if (UMovieScene* MovieScene = LevelSequenceAsset->GetMovieScene())
+		{
+			MovieScene->MarkAsChanged();
+		}
+	}
+}
+
+#endif // #if WITH_EDITOR
+
 
 #if WITH_EDITORONLY_DATA
 void ALevelSequenceActor::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)

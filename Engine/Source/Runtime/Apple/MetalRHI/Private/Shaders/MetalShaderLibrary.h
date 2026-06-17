@@ -8,9 +8,12 @@
 
 #include "MetalRHIPrivate.h"
 #include "MetalShaderResources.h"
+#include "Misc/CoreDelegates.h"
 #include "RHIShaderLibrary.h"
 #include "ShaderCodeArchive.h"
 #include "Async/MappedFileHandle.h"
+
+#include <atomic>
 
 class FMetalDevice;
 
@@ -24,13 +27,24 @@ public:
 		TUniquePtr<IMappedFileHandle> MappedCacheFile;
 		TUniquePtr<IMappedFileRegion> MappedRegion;
 	};
-	
-	struct FLazyMetalLib
+
+	class FLazyMetalLib
 	{
-		MTLLibraryPtr Library;
-		FString MetalLibraryFilePath;
+	public:
+		FLazyMetalLib(FString FilePath, TUniquePtr<FShaderLibDataOwner> Data);
+		~FLazyMetalLib();
+		
+		FLazyMetalLib(FLazyMetalLib&& Other) = delete;
+		FLazyMetalLib(FLazyMetalLib const&) = delete;
+		FLazyMetalLib& operator=(FLazyMetalLib const&) = delete;
+		
+		MTLLibraryPtr EnsureLoaded(FMetalDevice& MetalDevice);
+
+	private:
 		TUniquePtr<FShaderLibDataOwner> Data;
-		UE::FMutex LibraryLock;
+		FString FilePath;
+		UE::FMutex LibraryMutex;
+		std::atomic<MTL::Library*> Library = nullptr;
 	};
 	
 #if !USE_MMAPPED_SHADERARCHIVE
@@ -78,14 +92,14 @@ public:
 	virtual int32 GetNumShadersForShaderMap(int32 ShaderMapIndex) const override;
 	virtual int32 GetShaderIndex(int32 ShaderMapIndex, int32 i) const override;
 
-	virtual int32 FindShaderMapIndex(const FSHAHash& Hash) override;
-	virtual int32 FindShaderIndex(const FSHAHash& Hash) override;
-	virtual FSHAHash GetShaderHash(int32 ShaderMapIndex, int32 ShaderIndex) override
+	virtual int32 FindShaderMapIndex(const FShaderHash& Hash) override;
+	virtual int32 FindShaderIndex(const FShaderHash& Hash) override;
+	virtual FShaderHash GetShaderHash(int32 ShaderMapIndex, int32 ShaderIndex) override
 	{ 
 		return SerializedShaders.GetShaderHashes()[GetShaderIndex(ShaderMapIndex, ShaderIndex)];
 	};
 
-	virtual FSHAHash GetShaderMapHash(int32 ShaderMapIndex) const override
+	virtual FShaderHash GetShaderMapHash(int32 ShaderMapIndex) const override
 	{
 		return SerializedShaders.GetShaderMapHashes()[ShaderMapIndex];
 	};

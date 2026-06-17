@@ -48,7 +48,7 @@ namespace HordeServer
 		{
 			if (settings.LogJsonToStdOut)
 			{
-				return sinkConfig.Console(new JsonFormatter(renderMessage: true));
+				return sinkConfig.Console(new SizeLimitedJsonFormatter(new JsonFormatter(renderMessage: true)));
 			}
 			else
 			{
@@ -185,10 +185,11 @@ namespace HordeServer
 				.Enrich.FromLogContext()
 				.Enrich.WithExceptionDetails(new DestructuringOptionsBuilder()
 					.WithDefaultDestructurers()
-					.WithDestructurers(new[] { new RpcExceptionDestructurer() }))
+					.WithDestructurers([new RpcExceptionDestructurer()])
+					.WithDestructuringDepth(3))
 				.WriteTo.Console(serverSettings)
 				.WriteTo.File(Path.Combine(logDir.FullName, "Log.txt"), outputTemplate: "[{Timestamp:HH:mm:ss} {Level:w3}] {Indent}{Message:l}{NewLine}{Exception}", rollingInterval: RollingInterval.Day, rollOnFileSizeLimit: true, fileSizeLimitBytes: 20 * 1024 * 1024, retainedFileCountLimit: 10)
-				.WriteTo.File(new JsonFormatter(renderMessage: true), Path.Combine(logDir.FullName, "Log.json"), rollingInterval: RollingInterval.Day, rollOnFileSizeLimit: true, fileSizeLimitBytes: 20 * 1024 * 1024, retainedFileCountLimit: 10)
+				.WriteTo.File(new SizeLimitedJsonFormatter(new JsonFormatter(renderMessage: true)), Path.Combine(logDir.FullName, "Log.json"), rollingInterval: RollingInterval.Day, rollOnFileSizeLimit: true, fileSizeLimitBytes: 20 * 1024 * 1024, retainedFileCountLimit: 10)
 				.ReadFrom.Configuration(config)
 				.CreateLogger();
 

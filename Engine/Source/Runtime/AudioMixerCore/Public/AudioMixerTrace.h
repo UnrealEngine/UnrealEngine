@@ -63,4 +63,8 @@ namespace Audio::Trace::EventLog::ID
 	
 	extern AUDIOMIXERCORE_API const FString StopAllRequested;
 	extern AUDIOMIXERCORE_API const FString FlushAudioDeviceRequested;
+
+	// PIE Session
+	extern AUDIOMIXERCORE_API const FString PIEStarted;
+	extern AUDIOMIXERCORE_API const FString PIEStopped;
 }

@@ -8,6 +8,7 @@
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 #include "Iris/ReplicationSystem/NetObjectFactory.h"
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
+#include "Iris/Serialization/NetErrorContext.h"
 
 #include "Containers/ArrayView.h"
 #include "Containers/Set.h"
@@ -22,6 +23,8 @@
 #include "ObjectReplicationBridge.generated.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogIrisFilterConfig, Log, All);
+
+class UProxyBackendNetDriver;
 
 namespace UE::Net
 {
@@ -39,12 +42,20 @@ namespace UE::Net
 
 	namespace Private
 	{
-		typedef uint32 FInternalNetRefIndex;
+		enum class EInternalDetachReason : uint8;
+
 		class FObjectPollFrequencyLimiter;
 		class FObjectPoller;
 		class FReplicationSystemImpl;
 		class FBridgeSerialization;
 	}
+
+	class FReplicationSystemProxyTestFixture;
+
+	using FOnRootObjectPostInit = TMulticastDelegate<void(FNetRefHandle RootObjectHandle, UObject* RootObject, FNetObjectFactoryId FactoryId)>;
+	using FOnRootObjectDetached = TMulticastDelegate<void(FNetRefHandle RootObjectHandle, UObject* RootObject, EDetachReason DetachReason)>;
+	using FOnSubObjectPostInit = TMulticastDelegate<void(FNetRefHandle SubObjectHandle, UObject* SubObject, FNetRefHandle RootObjectHandle, UObject* RootObject, FNetObjectFactoryId FactoryId)>;
+	using FOnSubObjectDetached = TMulticastDelegate<void(FNetRefHandle SubObjectHandle, UObject* SubObject, FNetRefHandle RootObjectHandle, UObject* RootObject, EDetachReason DetachReason)>;
 }
 
 namespace UE::Net::Private
@@ -56,14 +67,38 @@ struct FStaticDestructionInfo
 	/** The reference to the static object that is considered destroyed */
 	UE::Net::FNetObjectReference StaticRef;
 	
-	/** The level the object was a part of */
-	UE::Net::FNetObjectGroupHandle LevelGroupHandle;
+	/** The container the object was a part of */
+	UE::Net::FNetObjectGroupHandle ContainerGroupHandle;
 	
 	/** The NetFactory assigned to this object */
 	UE::Net::FNetObjectFactoryId NetFactoryId = UE::Net::InvalidNetObjectFactoryId;
 
 	/** The repindex assigned to this destruction info */
-	UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex;
+	UE::Net::FInternalNetRefIndex InternalReplicationIndex;
+};
+
+/** 
+ * Delegates that are triggered as part of root object and sub-object lifecycles in the replication bridge.
+ *
+ * These delegates are currently used to enable a proxy server to start and stop replicating objects in the frontend
+ * replication system when they are attached or detached from a backend replication system.
+ */
+class FObjectReplicationBridgeDelegates
+{
+private:
+
+	/** (Client only) After a root object has been attached and initialized. */
+	IRISCORE_API static FOnRootObjectPostInit::RegistrationType& GetRootObjectPostInitDelegate(UObjectReplicationBridge* Bridge);
+	/** (Client only) Before a root object is detached; any sub-objects that are part of this root will also be detached before the root. */
+	IRISCORE_API static FOnRootObjectDetached::RegistrationType& GetRootObjectDetachedDelegate(UObjectReplicationBridge* Bridge);
+	/** (Client only) After a sub-object has been attached and initialized. */
+	IRISCORE_API static FOnSubObjectPostInit::RegistrationType& GetSubObjectPostInitDelegate(UObjectReplicationBridge* Bridge);
+	/** (Client only) Before a sub-object is detached, either on it's own or before it's parent root object is detached. */
+	IRISCORE_API static FOnSubObjectDetached::RegistrationType& GetSubObjectDetachedDelegate(UObjectReplicationBridge* Bridge);
+
+	friend class ::UProxyBackendNetDriver;
+	friend class UE::Net::FReplicationSystemProxyTestFixture;
+
 };
 
 } // end namespace UE::Net::Private
@@ -87,7 +122,7 @@ public:
 
 	using EGetRefHandleFlags = UE::Net::EGetRefHandleFlags;
 
-	struct FRootObjectReplicationParams;
+	using FRootObjectReplicationParams = UE::Net::FRootObjectReplicationParams;
 	struct FSubObjectReplicationParams;
 
 	IRISCORE_API UObjectReplicationBridge();
@@ -118,17 +153,27 @@ public:
 	 * 
 	 * @param Instance The instance that needs to be replicated
 	 * @param Params Optional configuration parameters to specify how the root object will be replicated.
+	 * @param NetFactoryId NetFactory to use for this object.
 	 * @return The NetRefHandle associated to this object if the operation succeeded.
 	 */
+	UE_DEPRECATED(5.8, "Use version not taking a FRootObjectReplicationParams parameter. The responsibility of filling in these params has moved to UNetObjectFactory.")
 	IRISCORE_API FNetRefHandle StartReplicatingRootObject(UObject* Instance, const FRootObjectReplicationParams& Params, UE::Net::FNetObjectFactoryId NetFactoryId);
+
+	/** 
+	 * Start replicating a RootObject and return a valid NetRefHandle if successful. 
+	 * 
+	 * @param Instance The instance that needs to be replicated
+	 * @param NetFactoryId NetFactory to use for this object.
+	 * @return The NetRefHandle associated to this object if the operation succeeded.
+	 */
+	IRISCORE_API FNetRefHandle StartReplicatingRootObject(UObject* Instance, UE::Net::FNetObjectFactoryId NetFactoryId);
 
 	/**
 	 * Start replicating a SubObject and return a valid NetRefHandle if successful.
 	 * 
-	 * @param OwnerHandle The owner of the subobject
-	 * @param Instance The instance that needs to be replicated
-	 * @param InsertRelativeToSubObjectHandle When valid the new subobject will be inserted in the subobject replication list next to the specified handle and the wanted insertion order.
-	 * @param InsertionOrder When none will always add the new subobject at the end of the list. 
+	 * @param Instance, the object that should be replicated as a SubObject
+	 * @param Params, See FSubObjectReplicationParams for details.
+	 * @param NetFactoryId NetFactory to use for this SubObject.
 	 * @return The NetRefHandle of the subobject if successful.
 	 */
 	IRISCORE_API FNetRefHandle StartReplicatingSubObject(UObject* Instance, const FSubObjectReplicationParams& Params, UE::Net::FNetObjectFactoryId NetFactoryId);
@@ -137,8 +182,7 @@ public:
 	 * Stop replicating any type of NetObject. @see UReplicationBridge::StopReplicatingNetObject for more details.
 	 * @param Instance The instance that won't be replicated anymore
 	 * @param EndReplicationFlags Optional settings to modify the function behavior. Defaults to destroy the  instance on remote clients.
-	 * 
-	 * */
+	 */
 	IRISCORE_API void StopReplicatingNetObject(UObject* Instance, EEndReplicationFlags EndReplicationFlags = EEndReplicationFlags::Destroy);
 
 	/** 
@@ -148,7 +192,11 @@ public:
 	 */
 	IRISCORE_API void SetSubObjectNetCondition(FNetRefHandle SubObjectHandle, ELifetimeCondition Condition);
 
-	/** Returns the root object handle associated with any object. 
+	/** Returns true if the handle is valid and associated with a root object */
+	IRISCORE_API bool IsRootObject(FNetRefHandle RootObjectHandle) const;
+
+	/** 
+	 * Returns the root object handle associated with any object. 
 	 * If the passed handle is a subobject it will return its root.  
 	 * If the passed handle is a rootobject it will return the same handle.
 	 */
@@ -165,12 +213,19 @@ public:
 
 	/** Store static destruction info for the replicated object. */
 	IRISCORE_API FNetRefHandle StoreDestructionInfo(FNetRefHandle Handle, const UE::Net::FDestructionParameters& Parameters);
+
+	/** Remove static destruction info for the replicated object. */
+	IRISCORE_API void RemoveDestructionInfo(FNetRefHandle Handle);
 	
 	/** PIE package name remapping support. */
 	virtual bool RemapPathForPIE(uint32 ConnectionId, FString& Path, bool bReading) const { return false; }
 
 	/** Returns true of the level that the Object belongs to has finished loading. */
-	virtual bool ObjectLevelHasFinishedLoading(UObject* Object) const { return true; }
+	UE_DEPRECATED(5.8, "Call ObjectContainerHasFinishedLoading instead.")
+	virtual bool ObjectLevelHasFinishedLoading(UObject* Object) const { return ObjectContainerHasFinishedLoading(Object); }
+
+	/** Returns true of the container that the Object belongs to has finished loading. */
+	virtual bool ObjectContainerHasFinishedLoading(UObject* Object) const { return true; }
 
 	/**
 	 * Adds a dependent object. A dependent object can replicate separately or if a parent replicates.
@@ -223,7 +278,7 @@ public:
 	IRISCORE_API UObject* GetPreRegisteredObject(FNetRefHandle Handle) const;
 
 	/** Tell the remote connection that we detected a reading error with a specific replicated object */
-	virtual void SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, TConstArrayView<const FNetRefHandle> ExtraNetRefHandle = {}) {}
+	virtual void SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, TConstArrayView<const FNetRefHandle> ExtraNetRefHandle = {}, const UE::Net::FNetErrorContext& ErrorContext = UE::Net::FNetErrorContext()) {}
 
 	/**
 	 * Creates a NetRefHandle explicitly for object Instance and flags it as pre-registered in the ObjectReferenceCache.
@@ -245,55 +300,36 @@ public:
 	 */
 	IRISCORE_API void PreRegisterObjectWithReferenceHandle(const UObject* Instance, FNetRefHandle Handle);
 
+	/** Re-initialize config-driven parameters found in ObjectReplicationBridgeConfig. */
+	IRISCORE_API void ReloadConfig();
+
 public:
 
-	struct FRootObjectReplicationParams
-	{
-		/** When true it means the object wants to receive a PreUpdate callback just before it gets polled. */
-		bool bNeedsPreUpdate = false;
-
-		/** When true the object has a dynamic world location and we should ask the bridge to update its current location everytime it is polled. */
-		bool bNeedsWorldLocationUpdate = false;
-
-		/** Whether the object is dormant or not */
-		bool bIsDormant = false;
-
-		/** Ask the class config for a dynamic filter assigned to this class or one of it's parent class. Default is true. */
-		bool bUseClassConfigDynamicFilter = true;
-
-		/** When enabled we ignore the class config for this object and instead use the one specified by ExplicitDynamicFilter */
-		bool bUseExplicitDynamicFilter = false;
-
-		/** 
-		* The name of the dynamic filter to use for this object (instead of asking the class config).
-		* Can be none so that no dynamic filter is assigned to the object.
-		* Only used when bUseExplicitDynamicFilter is true.
-		*/
-		FName ExplicitDynamicFilterName;
-
-		/**
-		* If StaticPriority is > 0 the ReplicationSystem will use that as priority when scheduling objects. 
-		* If it's <= 0.0f one will look for a world location support and then use the default spatial prioritizer.
-		*/
-		float StaticPriority = 0.0f;
-
-		/**
-		* How often per second the object should be polled for dirtiness, including calling the InstancePreUpdate function. 
-		* When set to zero it will be polled every frame.
-		*/
-		float PollFrequency = 0.0f;
-	};
 
 	struct FSubObjectReplicationParams
 	{
-		/** The root object that the subobject will be attached to*/
+		/** The root object that the subobject will be attached to */
 		FNetRefHandle RootObjectHandle;
 
-		/** Optional handle to another subobject indicating where in the subobject list we inserted */
+		/**
+		 * Optional handle to another parent subobject sharing the same Root, if set, the added subobject will replicate as a child to the specified 
+		 * parent and be subject to any conditionals applied to the parent. If not set, the RootObjectHandle will be used instead.
+		 */
+		FNetRefHandle ParentSubObjectHandle;
+
+		/** Optional handle to another subobject, used in combination with InsertionOrder to provide control over replication order for subobjects sharing the same Parent (Root or specified Parent). */
 		FNetRefHandle InsertRelativeToSubObjectHandle; 
+
+		/** Specify if child subobjects added to this SubObject should replicate before or after the parent. Note: Root always replicate before SubObjects.
+		 * This mostly exists to allow ActorComponents to keep old behavior where they always replicated SubObjects before the component itself.
+		 */
+		UE::Net::EChildSubObjectsReplicationOrder ChildSubObjectsReplicationOrder = UE::Net::EChildSubObjectsReplicationOrder::AfterParent;
 
 		/** Optional enum to select where in the list this subobject will be inserted */
 		UE::Net::ESubObjectInsertionOrder InsertionOrder = UE::Net::ESubObjectInsertionOrder::None;
+
+		/** Set to true to prevent the replication system from reusing a NetRefHandle previously assigned to the object. Useful if the object had stopped replicating and that old representation is considered to be destroyed. */
+		bool bForceNewHandle = false;
 	};
 
 public:
@@ -335,27 +371,22 @@ protected:
 	IRISCORE_API virtual void UpdateInstancesWorldLocation() override;
 	IRISCORE_API virtual void PruneStaleObjects() override;	
 	IRISCORE_API virtual bool CacheNetRefHandleCreationInfo(FNetRefHandle Handle) override;
-	IRISCORE_API virtual void DetachInstance(FNetRefHandle Handle) override;
-	IRISCORE_API virtual void OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId) override;
-	IRISCORE_API virtual void OnErrorWithNetRefHandleReported(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& ExtraHandles) override;
-
-	/**
-	 * Remove destruction infos associated with group
-	 * Passing in an invalid group handle indicates that we should remove all destruction infos
-	 */
+	IRISCORE_API virtual void OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<uint8>& ClientCDOStateBytes = TArray<uint8>()) override;
+	IRISCORE_API virtual void OnErrorWithNetRefHandleReported(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& ExtraHandles, const FString& DiagnosticMessage) override;
 	IRISCORE_API virtual void RemoveDestructionInfosForGroup(UE::Net::FNetObjectGroupHandle GroupHandle) override;
+	IRISCORE_API virtual void RemoveDestructionInfo(UE::Net::FInternalNetRefIndex InternalObjectIndex) override;
 
 private:
 
 	void OnErrorBitstreamCorrupted(FNetRefHandle RefHandle, uint32 ConnectionId);
-	void OnErrorCannotReplicateObject(FNetRefHandle RefHandle, uint32 ConnectionId);
+	void OnErrorCannotReplicateObject(FNetRefHandle RefHandle, uint32 ConnectionId, const FString& ClientDiagnosticMessage);
 	void OnErrorBlockedByAsyncLoading(FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& MustBeMappedRefs);
 	void OnErrorBlockedByParents(FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& BlockedParents);
 	
 protected:
 	
 	/** Called when we found a divergence between the local and remote protocols when trying to instantiate a remote replicated object. */
-	virtual void OnProtocolMismatchDetected(FNetRefHandle ObjectHandle) {}
+	virtual void OnProtocolMismatchDetected(FNetRefHandle ObjectHandle, const TArray<uint8>& CDOStateBytes = TArray<uint8>()) {}
 
 	/** Lookup the UObject associated with the provided Handle. This function will not try to resolve the reference. */
 	IRISCORE_API UObject* GetObjectFromReferenceHandle(FNetRefHandle RefHandle) const;
@@ -375,16 +406,18 @@ protected:
 	IRISCORE_API void SetPollWithObject(FNetRefHandle ObjectToPollWith, FNetRefHandle Object);
 
 	/** Transform a poll frequency (in updates per second) to an equivalent number of frames. */
+	UE_DEPRECATED(5.8, "FObjectPollFrequencyLimiter will internally convert poll frequency to its internal representation.")
 	IRISCORE_API uint8 ConvertPollFrequencyIntoFrames(float PollFrequency) const;
 
 	/** Re-initialize the poll frequency of all replicated root objects. */
+	UE_DEPRECATED(5.8, "FObjectPollFrequencyLimiter will re-initialize poll frequencies when its update frequency is changed. This method is a no-op")
 	IRISCORE_API void ReinitPollFrequency();
 
 	/** Re-initialize config-driven parameters found in ObjectReplicationBridgeConfig. */
 	IRISCORE_API void LoadConfig();
 
 	/** Force the specified object to update it's cached WorldLocation data. */
-	IRISCORE_API void ForceUpdateWorldLocation(FNetRefHandle NetRefHandle, UE::Net::Private::FInternalNetRefIndex InternalObjectIndex);
+	IRISCORE_API void ForceUpdateWorldLocation(FNetRefHandle NetRefHandle, UE::Net::FInternalNetRefIndex InternalObjectIndex);
 
 	/**
 	 * Set the function used to determine whether an object should use the default spatial filter
@@ -421,7 +454,7 @@ protected:
 	float GetMaxTickRate() const { return MaxTickRate; }
 
 	/** Change the max tick rate to match the one from the engine */
-	void SetMaxTickRate(float InMaxTickRate) { MaxTickRate = InMaxTickRate; }
+	IRISCORE_API void SetMaxTickRate(float InMaxTickRate);
 
 	/**
 	 * Parses a list of arguments and returns a list of Connection's that match them
@@ -452,32 +485,48 @@ private:
 	/** Poll all objects in the list and copy the dirty source data into the ReplicationState buffers*/
 	void PollAndCopy(const UE::Net::FNetBitArrayView ObjectsConsideredForPolling);
 
-	/** Remove mapping between handle and object instance. */
-	void UnregisterInstance(FNetRefHandle RefHandle);
-
+	/** Register instance received from remote, binding RefHandle, instance and protocol together */
 	void RegisterRemoteInstance(FNetRefHandle RefHandle, UObject* InstancePtr, const UE::Net::FReplicationProtocol* Protocol, UE::Net::FReplicationInstanceProtocol* InstanceProtocol, uint32 ConnectionId);
 
+	/** 
+	 * Called when the authority tells a client that a root object is no longer replicated to this client.
+	 * Will remove the root object and all it's subobjects from the replication system locally and ask the factory to deal with the instance of the object.
+	 * @param RootObjectHandle The handle of the root object
+	 * @param DetachReason The reason why the object is no longer replicated
+	 * @param NetFactoryId The netobjectfactory of the detached object
+	 */
+	void DetachRootObjectFromRemote(FNetRefHandle RootObjectHandle, UE::Net::EDetachReason DetachReason, UE::Net::FNetObjectFactoryId NetFactoryId);
+
+	/**
+	 * Called when the authority tells a client that a specific subobject is no longer replicated to this client.
+	 * @param SubObjectHandle The handle of the sub object
+	 * @param DetachReason The reason why the object is no longer replicated
+	 * @param NetFactoryId The netobjectfactory of the detached object
+	 */
+	void DetachSubObjectFromRemote(FNetRefHandle SubObjectHandle, UE::Net::EDetachReason DetachReason, UE::Net::FNetObjectFactoryId NetFactoryId);
+
+	
 	/**
 	 * Called when the instance is detached from the protocol on request by the remote. 
 	 * @param Handle The handle of the object to destroy or tear off.
 	 * @param DestroyReason Reason for destroying the instance. 
 	 * @param DestroyFlags Special flags such as whether the instance may be destroyed when reason is TearOff, which may revert to destroying, or Destroy.
 	 */
+	UE_DEPRECATED(5.8, "Replciated with DetachRootObjectFromRemote and DetachSubObjectFromRemote")
 	void DetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags,  UE::Net::FNetObjectFactoryId NetFactoryId);
 
-	/** Detach a subobject on the client due to a request from the authority */
-	void DetachSubObjectInstancesFromRemote(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags);
+	UE_DEPRECATED(5.8, "Replciated with DetachRootObjectFromRemote and DetachSubObjectFromRemote")
+	void DetachSubObjectInstancesFromRemote(UE::Net::FInternalNetRefIndex RootObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags);
 
 	void SetNetPushIdOnInstance(UE::Net::FReplicationInstanceProtocol* InstanceProtocol, FNetHandle NetHandle);
 
 	/** Tries to load the classes used in poll period overrides. */
 	void FindClassesInPollPeriodOverrides();
 
-	/** Returns the poll frequency of a specific root object. */
-	float GetPollFrequencyOfRootObject(UE::Net::Private::FInternalNetRefIndex RootObjectIndex) const;
+	FNetRefHandle InternalStartReplicatingRootObject(UObject* Instance, const FRootObjectReplicationParams& Params, UE::Net::FNetObjectFactoryId NetFactoryId);
 
 	/** Does all that is necessary to replicate any given UObject. Returns the object's handle if successful  */
-	UE::Net::FNetRefHandle StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId);
+	UE::Net::FNetRefHandle StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId, bool bForceNewHandle);
 
 	/** Retrieves the prioritizer to set for the given class. If bRequireForceEnabled the config needs to have bForceEnableOnAllInstances set in order for this method to return the configured prioritizer. Returns an invalid handle if no prioritizer should be set. */
 	UE::Net::FNetObjectPrioritizerHandle GetPrioritizer(const UClass* Class, bool bRequireForceEnabled);
@@ -497,7 +546,7 @@ private:
 	struct FUpdateWorldInfoContext
 	{
 		UE::Net::FWorldLocations& WorldLocations;
-		UE::Net::Private::FInternalNetRefIndex ObjectIndex;
+		UE::Net::FInternalNetRefIndex ObjectIndex;
 		FNetRefHandle NetRefHandle;
 	};
 	/** Update the WorldLocationInfo of a specific root object */
@@ -515,7 +564,7 @@ private:
 	void InitNetObjectFactories();
 	void DeinitNetObjectFactories();
 
-	void OnMaxInternalNetRefIndexIncreased(UE::Net::Private::FInternalNetRefIndex NewMaxInternalIndex);
+	void OnMaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex NewMaxInternalIndex);
 
 private:
 
@@ -535,15 +584,16 @@ private:
 	 * Write data required to instantiate NetObject remotely to bitstream.
 	 * @param Context The serialization context parameters.
 	 * @param Handle The handle of the object to write creation data for.
+	 * @param InternalObjectIndex the internalindex we are currently writing creation info for.
 	 */
-	bool WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle);
+	bool WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle, UE::Net::FInternalNetRefIndex InternalObjectIndex);
 
 	/**
 	 * Client only function that executes the EndReplication request by the authority
 	 * @param InternalObjectIndex The index of the object to destroy
-	 * @DestroyReason How the object should be destroyed
+	 * @param InternalDetachReason Reason the object is no longer replicated
 	 */
-	void DestroyNetObjectFromRemote(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason);
+	void DestroyNetObjectFromRemote(UE::Net::FInternalNetRefIndex InternalObjectIndex, UE::Net::Private::EInternalDetachReason InternalDetachReason);
 
 	void ReadAndExecuteDestructionInfoFromRemote(FReplicationBridgeSerializationContext& Context);
 
@@ -551,16 +601,21 @@ private:
 	FReplicationBridgeCreateNetRefHandleResult CreateNetRefHandleFromRemote(FNetRefHandle RootObjectNetHandle, FNetRefHandle WantedNetHandle, FReplicationBridgeSerializationContext& Context);
 
 	/** Invoked after we have applied the initial state for an object.*/
-	void PostApplyInitialState(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex);
+	void PostApplyInitialState(UE::Net::FInternalNetRefIndex InternalObjectIndex);
 
 	/** Invoked right before we apply the state for a new received subobject but after we have applied state on the root object. */
-	void SubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated);
+	void SubObjectCreatedFromReplication(UE::Net::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated);
+
+	/** Gets the bReplicateTransactionally flag from the ReplicationSystem */
+	bool IsReplicatingTransactionally() const;
 
 private:
 
 	friend UE::Net::Private::FObjectPoller;
 	friend UE::Net::Private::FReplicationSystemImpl;
 	
+	friend UE::Net::Private::FObjectReplicationBridgeDelegates;
+
 	friend UReplicationSystem;
 
 	TMap<const UClass*, FName> ConfigClassPathNameCache;
@@ -622,11 +677,9 @@ private:
 	// Type stats
 	TMap<FName, FName> ClassesWithTypeStats;
 
-	// When we flush objects, we might need to defer sending creation info.
-	TMap<FNetRefHandle, TUniquePtr<const UE::Net::FNetObjectCreationHeader>> CachedCreationHeaders;
-
-	// Track the static objects that are destroyed so clients can be told to delete them after loading the level
+	// Track the static objects that are destroyed so clients can be told to delete them after loading the container
 	TMap<FNetRefHandle, UE::Net::Private::FStaticDestructionInfo> StaticObjectsPendingDestroy;
+	TMap<FNetRefHandle, FNetRefHandle> DestroyedStaticObjectToDestructionInfoHandleMap;
 
 	// Objects which has object references and could be affected by garbage collection.
 	UE::Net::FNetBitArray ObjectsWithObjectReferences;
@@ -672,6 +725,16 @@ private:
 
 	/** List of class names that will not prevent replication to happen when a protocol mismatch is detected.*/
 	TArray<FString> ClassNamesToIgnoreProtocolMismatch;
+#if UE_SUPPORT_PARALLEL_IRIS
+private:
+	/** Protects access to CachedCreationHeaders inside WriteNetRefHandleCreationInfo */
+	FCriticalSection WriteNetRefHandleCreationCS;
+#endif // UE_SUPPORT_PARALLEL_IRIS
+
+	UE::Net::FOnRootObjectPostInit OnRootObjectPostInit;
+	UE::Net::FOnRootObjectDetached OnRootObjectDetached;
+	UE::Net::FOnSubObjectPostInit OnSubObjectPostInit;
+	UE::Net::FOnSubObjectDetached OnSubObjectDetached;
 };
 
 //------------------------------------------------------------------------
@@ -730,11 +793,15 @@ struct FAsyncLoadingSimulator
 /** Helper class to handle private functionnalities needed by Iris serialization classes */
 class FBridgeSerialization
 {
-public:
+private:
 
-	static bool WriteNetRefHandleCreationInfo(UObjectReplicationBridge* Bridge, FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle)
+	friend class FReplicationWriter;
+	friend class FReplicationReader;
+	friend UNetObjectFactory;
+
+	static bool WriteNetRefHandleCreationInfo(UObjectReplicationBridge* Bridge, FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle, FInternalNetRefIndex InternalObjectIndex)
 	{
-		return Bridge->WriteNetRefHandleCreationInfo(Context, Handle);
+		return Bridge->WriteNetRefHandleCreationInfo(Context, Handle, InternalObjectIndex);
 	}
 
 	static const UE::Net::Private::FStaticDestructionInfo* GetStaticDestructionInfo(UObjectReplicationBridge* Bridge, UE::Net::FNetRefHandle Handle)
@@ -742,9 +809,9 @@ public:
 		return Bridge->GetStaticDestructionInfo(Handle);
 	}
 
-	static void DestroyNetObjectFromRemote(UObjectReplicationBridge* Bridge, FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason)
+	static void DestroyNetObjectFromRemote(UObjectReplicationBridge* Bridge, FInternalNetRefIndex InternalObjectIndex, EInternalDetachReason InternalDetachReason)
 	{
-		Bridge->DestroyNetObjectFromRemote(InternalObjectIndex, DestroyReason);
+		Bridge->DestroyNetObjectFromRemote(InternalObjectIndex, InternalDetachReason);
 	}
 
 	static void ReadAndExecuteDestructionInfoFromRemote(UObjectReplicationBridge* Bridge, FReplicationBridgeSerializationContext& Context)
@@ -762,9 +829,14 @@ public:
 		return Bridge->PostApplyInitialState(InternalObjectIndex);
 	}
 
-	static void SubObjectCreatedFromReplication(UObjectReplicationBridge* Bridge, UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated)
+	static void SubObjectCreatedFromReplication(UObjectReplicationBridge* Bridge, UE::Net::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated)
 	{
 		return Bridge->SubObjectCreatedFromReplication(RootObjectIndex, SubObjectCreated);
+	}
+
+	static bool IsReplicatingTransactionally(const UObjectReplicationBridge* Bridge)
+	{
+		return Bridge->IsReplicatingTransactionally();
 	}
 };
 

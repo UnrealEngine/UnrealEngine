@@ -2,19 +2,8 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 #include "RewindDebuggerAnimationRuntime.h"
-
-class FRewindDebuggerRuntimeModule : public IModuleInterface
-{
-public:
-	// IModuleInterface interface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
-	
-private:
-	TArray<IConsoleObject*> ConsoleObjects;
-
-	RewindDebugger::FRewindDebuggerAnimationRuntime AnimationExtension;
-};
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8

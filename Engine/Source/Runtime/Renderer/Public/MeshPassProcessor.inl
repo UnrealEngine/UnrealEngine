@@ -14,7 +14,7 @@ MeshPassProcessor.inl:
 #include "PSOPrecacheValidation.h"
 #include "SceneView.h"
 #include "VariableRateShadingImageManager.h"
-
+#include "MeshMaterialShader.h"
 
 static EVRSShadingRate GetShadingRateFromMaterial(EMaterialShadingRate MaterialShadingRate)
 {
@@ -44,6 +44,13 @@ static EVRSShadingRate GetShadingRateFromMaterial(EMaterialShadingRate MaterialS
 	}
 
 	return EVRSShadingRate::VRSSR_1x1;
+}
+
+static bool ShouldMaterialAllowHardwareVariableRateShading(const FMaterial& RESTRICT MaterialResource, bool bUsesPixelDepthOffset)
+{
+	return MaterialResource.IsVariableRateShadingAllowed()
+		&& !MaterialResource.IsMasked()		// When using pixel discard, coarse shading causes the whole block to get discarded resulting in noticeable artifacts
+		&& !bUsesPixelDepthOffset;			// When writing depth from the pixel shader, coarse shading causes the whole block to output the same depth value resulting in noticeable artifacts
 }
 
 template<typename PassShadersType, typename ShaderElementDataType>
@@ -82,7 +89,6 @@ void FMeshPassProcessor::BuildMeshDrawCommands(
 
 	FGraphicsMinimalPipelineStateInitializer PipelineState;
 	PipelineState.PrimitiveType = (EPrimitiveType)MeshBatch.Type;
-	PipelineState.ImmutableSamplerState = MaterialRenderProxy.ImmutableSamplerState;
 
 	EVertexInputStreamType InputStreamType = EVertexInputStreamType::Default;
 	if ((MeshPassFeatures & EMeshPassFeatures::PositionOnly) != EMeshPassFeatures::Default)				InputStreamType = EVertexInputStreamType::PositionOnly;
@@ -106,7 +112,7 @@ void FMeshPassProcessor::BuildMeshDrawCommands(
 	PipelineState.BlendState = DrawRenderState.GetBlendState();
 	PipelineState.DepthStencilState = DrawRenderState.GetDepthStencilState();
 	PipelineState.DrawShadingRate = PipelineVariableRateShadingEnabled() ? GetShadingRateFromMaterial(MaterialResource.GetShadingRate()) : VRSSR_1x1;
-	PipelineState.bAllowVariableRateShading = MaterialResource.IsVariableRateShadingAllowed() && HardwareVariableRateShadingSupportedByScene();
+	PipelineState.bAllowVariableRateShading = ShouldMaterialAllowHardwareVariableRateShading(MaterialResource, MaterialResource.MaterialUsesPixelDepthOffset_RenderThread()) && HardwareVariableRateShadingSupportedByScene();
 
 	// PSO Precache hash only needed when PSO precaching is enabled
 	if (PipelineStateCache::IsPSOPrecachingEnabled())
@@ -268,9 +274,6 @@ void FMeshPassProcessor::AddGraphicsPipelineStateInitializer(
 		FGraphicsMinimalPipelineStateInitializer MinimalPipelineStateInitializer;
 		MinimalPipelineStateInitializer.PrimitiveType = PrimitiveType;
 
-		// Ignore immutable samplers for now - should be passed in?
-		//PipelineState.ImmutableSamplerState = MaterialRenderProxy.ImmutableSamplerState;
-
 		EVertexInputStreamType InputStreamType = EVertexInputStreamType::Default;
 		if ((MeshPassFeatures & EMeshPassFeatures::PositionOnly) != EMeshPassFeatures::Default)				InputStreamType = EVertexInputStreamType::PositionOnly;
 		if ((MeshPassFeatures & EMeshPassFeatures::PositionAndNormalOnly) != EMeshPassFeatures::Default)	InputStreamType = EVertexInputStreamType::PositionAndNormalOnly;
@@ -297,10 +300,21 @@ void FMeshPassProcessor::AddGraphicsPipelineStateInitializer(
 		MinimalPipelineStateInitializer.BlendState = DrawRenderState.GetBlendState();
 		MinimalPipelineStateInitializer.DepthStencilState = DrawRenderState.GetDepthStencilState();
 		MinimalPipelineStateInitializer.DrawShadingRate = GetShadingRateFromMaterial(MaterialResource.GetShadingRate());
-		MinimalPipelineStateInitializer.bAllowVariableRateShading = MaterialResource.IsVariableRateShadingAllowed() && HardwareVariableRateShadingSupportedByPlatform(GMaxRHIShaderPlatform);
+		MinimalPipelineStateInitializer.bAllowVariableRateShading = ShouldMaterialAllowHardwareVariableRateShading(MaterialResource, MaterialResource.MaterialUsesPixelDepthOffset_GameThread()) && HardwareVariableRateShadingSupportedByPlatform(GMaxRHIShaderPlatform);
 
 		// NOTE: AsGraphicsPipelineStateInitializer will create the RHIShaders internally if they are not cached yet
-		FGraphicsPipelineStateInitializer PipelineStateInitializer = MinimalPipelineStateInitializer.AsGraphicsPipelineStateInitializer();
+		// Always pass false for shader creation - this function is only called during PSO precache collection.
+		// bRequired above is for FPSOPrecacheData::bRequired (PSO compilation priority) which is a separate concern.
+		// If any shaders fail to load, skip subsequent work and early out.
+
+		// FORT-1109249 : temporarily forcing required == true to ensure shaders are loaded when PSO Precache tasks are created.
+		// PSO precache misses will occur if shaders are not loaded as precache tasks will be silently dropped.
+		FGraphicsPipelineStateInitializer PipelineStateInitializer = MinimalPipelineStateInitializer.AsGraphicsPipelineStateInitializer(/*false*/);
+
+		if (!MinimalPipelineStateInitializer.BoundShaderState.IsShaderAllLoaded())
+		{
+			return;
+		}
 #if PSO_PRECACHING_VALIDATE
 		if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
 		{
@@ -321,6 +335,7 @@ void FMeshPassProcessor::AddGraphicsPipelineStateInitializer(
 	PSOPrecacheData.bRequired = bRequired;
 	PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
 #if PSO_PRECACHING_VALIDATE
+	PSOPrecacheData.ResourceName = MaterialResource.GetAssetName();
 	PSOPrecacheData.PSOCollectorIndex = InPSOCollectorIndex;
 	PSOPrecacheData.VertexFactoryType = VertexFactoryData.VertexFactoryType;
 	if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
@@ -350,7 +365,7 @@ void DrawDynamicMeshPass(const FSceneView& View, FRHICommandList& RHICmdList, co
 	BuildPassProcessorLambda(&DynamicMeshPassContext);
 
 	// We assume all dynamic passes are in stereo if it is enabled in the view, so we apply ISR to them
-	const uint32 InstanceFactor = (!bForceStereoInstancingOff && View.IsInstancedStereoPass()) ? 2 : 1;
+	const uint32 InstanceFactor = (!bForceStereoInstancingOff && View.IsInstancedStereo() && IStereoRendering::IsAPrimaryView(View)) ? 2 : 1;
 	DrawDynamicMeshPassPrivate(View, RHICmdList, VisibleMeshDrawCommands, DynamicMeshDrawCommandStorage, GraphicsMinimalPipelineStateSet, NeedsShaderInitialisation, InstanceFactor);
 }
 
@@ -381,7 +396,7 @@ void AddDrawDynamicMeshPass(
 	bool bForceParallelSetupOff = false)
 {
 	// We assume all dynamic passes are in stereo if it is enabled in the view, so we apply ISR to them
-	const uint32 InstanceFactor = (!bForceStereoInstancingOff && View.IsInstancedStereoPass()) ? 2 : 1;
+	const uint32 InstanceFactor = (!bForceStereoInstancingOff && View.IsInstancedStereo() && IStereoRendering::IsAPrimaryView(View)) ? 2 : 1;
 
 	struct FContext
 	{

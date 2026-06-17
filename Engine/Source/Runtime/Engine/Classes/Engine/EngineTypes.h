@@ -25,6 +25,7 @@ class UPrimitiveComponent;
 class USceneComponent;
 class USubsurfaceProfile;
 class USpecularProfile;
+class UToonProfile;
 
 /**
  * Default number of components to expect in TInlineAllocators used with AActor component arrays.
@@ -270,8 +271,10 @@ enum EMaterialFloatPrecisionMode : int
 	MFPM_Full_MaterialExpressionOnly UMETA(DisplayName = "Use Full-precision for MaterialExpressions only"),
 	/** All the floats are full-precision */
 	MFPM_Full UMETA(DisplayName = "Use Full-precision for every float"),
-	/** Half precision, except explict 'float' in .ush/.usf*/
+	/** Half precision, except explicit 'float' in .ush/.usf*/
 	MFPM_Half UMETA(DisplayName = "Use Half-precision"),
+	/* Same as 'Half precision' but includes custom shader parameters uniforms */
+	MFPM_Half_WithShaderParameters UMETA(DisplayName = "Use Half-precision including shader parameters"),
 	MFPM_MAX,
 };
 
@@ -457,7 +460,7 @@ namespace EDynamicGlobalIlluminationMethod
 		Lumen,
 
 		/** Standalone Screen Space Global Illumination.  Low cost, but limited by screen space information. */
-		ScreenSpace UMETA(DisplayName="Screen Space (Beta)"),
+		ScreenSpace UMETA(DisplayName="Screen Space (Deprecated)"),
 
 		/** Use a plugin for Global Illumination */
 		Plugin UMETA(DisplayName="Plugin"),
@@ -569,15 +572,15 @@ struct FLightingChannels
 	{}
 
 	/** Default channel for all primitives and lights. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Channels)
+	UPROPERTY(Interp, EditAnywhere, BlueprintReadOnly, Category=Channels)
 	uint8 bChannel0:1;
 
 	/** First custom channel */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Channels)
+	UPROPERTY(Interp, EditAnywhere, BlueprintReadOnly, Category=Channels)
 	uint8 bChannel1:1;
 
 	/** Second custom channel */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Channels)
+	UPROPERTY(Interp, EditAnywhere, BlueprintReadOnly, Category=Channels)
 	uint8 bChannel2:1;
 };
 
@@ -673,7 +676,7 @@ enum EMobileLocalLightSetting : int
 {
 	LOCAL_LIGHTS_DISABLED UMETA(DisplayName = "Local Lights Disabled"),
 	LOCAL_LIGHTS_ENABLED UMETA(DisplayName = "Local Lights Enabled"),
-	LOCAL_LIGHTS_BUFFER UMETA(DisplayName = "Local Lights Buffer Enabled")
+	LOCAL_LIGHTS_BUFFER UE_DEPRECATED(5.8, "Local Lights Buffer has been deprecated. For local lights heavy games, please use mobile deferred r.Mobile.ShadingPath=1") UMETA(hidden)
 };
 
 /** Controls the way that the width scale property affects animation trails. */
@@ -827,6 +830,7 @@ enum ESubstrateShadingModel : int
 	SSM_PostProcess,
 	SSM_Decal,
 	SSM_UI,
+	SSM_Toon,
 	/** Number of unique shading models. */
 	SSM_NUM,
 };
@@ -859,6 +863,11 @@ public:
 	void AddSpecularProfile(USpecularProfile* InProfile) { if (InProfile) SpecularProfiles.Add(InProfile); }
 	int32 CountSpecularProfiles() const { return SpecularProfiles.Num(); }
 	USpecularProfile* GetSpecularProfile(int32 Index) const { return SpecularProfiles.IsValidIndex(Index) ? SpecularProfiles[Index] : nullptr; }
+
+	// Toon profiles
+	void AddToonProfile(UToonProfile* InProfile) { if (InProfile) ToonProfiles.Add(InProfile); }
+	int32 CountToonProfiles() const { return ToonProfiles.Num(); }
+	UToonProfile* GetToonProfile(int32 Index) const { return ToonProfiles.IsValidIndex(Index) ? ToonProfiles[Index] : nullptr; }
 
 	// Shading model from expression
 	void SetShadingModelFromExpression(bool bIn) { bHasShadingModelFromExpression = bIn ? 1u : 0u; }
@@ -908,6 +917,8 @@ private:
 	TArray<TObjectPtr<USubsurfaceProfile>> SubsurfaceProfiles;
 
 	TArray<TObjectPtr<USpecularProfile>> SpecularProfiles;
+
+	TArray<TObjectPtr<UToonProfile>> ToonProfiles;
 	
 	/* Material expression GUIDs for all the traversed Substrate nodes */
 	bool bGatherMaterialExpressionGuids = false;
@@ -1123,6 +1134,38 @@ enum ECollisionChannel : int
 	ECC_GameTraceChannel16 UMETA(Hidden),
 	ECC_GameTraceChannel17 UMETA(Hidden),
 	ECC_GameTraceChannel18 UMETA(Hidden),
+	ECC_GameTraceChannel19 UMETA(Hidden),
+	ECC_GameTraceChannel20 UMETA(Hidden),
+	ECC_GameTraceChannel21 UMETA(Hidden),
+	ECC_GameTraceChannel22 UMETA(Hidden),
+	ECC_GameTraceChannel23 UMETA(Hidden),
+	ECC_GameTraceChannel24 UMETA(Hidden),
+	ECC_GameTraceChannel25 UMETA(Hidden),
+	ECC_GameTraceChannel26 UMETA(Hidden),
+	ECC_GameTraceChannel27 UMETA(Hidden),
+	ECC_GameTraceChannel28 UMETA(Hidden),
+	ECC_GameTraceChannel29 UMETA(Hidden),
+	ECC_GameTraceChannel30 UMETA(Hidden),
+	ECC_GameTraceChannel31 UMETA(Hidden),
+	ECC_GameTraceChannel32 UMETA(Hidden),
+	ECC_GameTraceChannel33 UMETA(Hidden),
+	ECC_GameTraceChannel34 UMETA(Hidden),
+	ECC_GameTraceChannel35 UMETA(Hidden),
+	ECC_GameTraceChannel36 UMETA(Hidden),
+	ECC_GameTraceChannel37 UMETA(Hidden),
+	ECC_GameTraceChannel38 UMETA(Hidden),
+	ECC_GameTraceChannel39 UMETA(Hidden),
+	ECC_GameTraceChannel40 UMETA(Hidden),
+	ECC_GameTraceChannel41 UMETA(Hidden),
+	ECC_GameTraceChannel42 UMETA(Hidden),
+	ECC_GameTraceChannel43 UMETA(Hidden),
+	ECC_GameTraceChannel44 UMETA(Hidden),
+	ECC_GameTraceChannel45 UMETA(Hidden),
+	ECC_GameTraceChannel46 UMETA(Hidden),
+	ECC_GameTraceChannel47 UMETA(Hidden),
+	ECC_GameTraceChannel48 UMETA(Hidden),
+	ECC_GameTraceChannel49 UMETA(Hidden),
+	ECC_GameTraceChannel50 UMETA(Hidden),
 	
 	/** Add new serializeable channels above here (i.e. entries that exist in FCollisionResponseContainer) */
 	/** Add only nonserialized/transient flags below */
@@ -1190,6 +1233,38 @@ enum EObjectTypeQuery : int
 	ObjectTypeQuery30 UMETA(Hidden), 
 	ObjectTypeQuery31 UMETA(Hidden), 
 	ObjectTypeQuery32 UMETA(Hidden),
+	ObjectTypeQuery33 UMETA(Hidden), 
+	ObjectTypeQuery34 UMETA(Hidden), 
+	ObjectTypeQuery35 UMETA(Hidden), 
+	ObjectTypeQuery36 UMETA(Hidden), 
+	ObjectTypeQuery37 UMETA(Hidden), 
+	ObjectTypeQuery38 UMETA(Hidden), 
+	ObjectTypeQuery39 UMETA(Hidden), 
+	ObjectTypeQuery40 UMETA(Hidden), 
+	ObjectTypeQuery41 UMETA(Hidden), 
+	ObjectTypeQuery42 UMETA(Hidden),
+	ObjectTypeQuery43 UMETA(Hidden), 
+	ObjectTypeQuery44 UMETA(Hidden), 
+	ObjectTypeQuery45 UMETA(Hidden), 
+	ObjectTypeQuery46 UMETA(Hidden), 
+	ObjectTypeQuery47 UMETA(Hidden), 
+	ObjectTypeQuery48 UMETA(Hidden), 
+	ObjectTypeQuery49 UMETA(Hidden), 
+	ObjectTypeQuery50 UMETA(Hidden),
+	ObjectTypeQuery51 UMETA(Hidden),
+	ObjectTypeQuery52 UMETA(Hidden),
+	ObjectTypeQuery53 UMETA(Hidden),
+	ObjectTypeQuery54 UMETA(Hidden),
+	ObjectTypeQuery55 UMETA(Hidden),
+	ObjectTypeQuery56 UMETA(Hidden),
+	ObjectTypeQuery57 UMETA(Hidden),
+	ObjectTypeQuery58 UMETA(Hidden),
+	ObjectTypeQuery59 UMETA(Hidden),
+	ObjectTypeQuery60 UMETA(Hidden),
+	ObjectTypeQuery61 UMETA(Hidden),
+	ObjectTypeQuery62 UMETA(Hidden),
+	ObjectTypeQuery63 UMETA(Hidden),
+	ObjectTypeQuery64 UMETA(Hidden),
 
 	ObjectTypeQuery_MAX	UMETA(Hidden)
 };
@@ -1230,6 +1305,38 @@ enum ETraceTypeQuery : int
 	TraceTypeQuery30 UMETA(Hidden), 
 	TraceTypeQuery31 UMETA(Hidden), 
 	TraceTypeQuery32 UMETA(Hidden),
+	TraceTypeQuery33 UMETA(Hidden), 
+	TraceTypeQuery34 UMETA(Hidden), 
+	TraceTypeQuery35 UMETA(Hidden), 
+	TraceTypeQuery36 UMETA(Hidden), 
+	TraceTypeQuery37 UMETA(Hidden), 
+	TraceTypeQuery38 UMETA(Hidden), 
+	TraceTypeQuery39 UMETA(Hidden), 
+	TraceTypeQuery40 UMETA(Hidden), 
+	TraceTypeQuery41 UMETA(Hidden), 
+	TraceTypeQuery42 UMETA(Hidden),
+	TraceTypeQuery43 UMETA(Hidden), 
+	TraceTypeQuery44 UMETA(Hidden), 
+	TraceTypeQuery45 UMETA(Hidden), 
+	TraceTypeQuery46 UMETA(Hidden), 
+	TraceTypeQuery47 UMETA(Hidden), 
+	TraceTypeQuery48 UMETA(Hidden), 
+	TraceTypeQuery49 UMETA(Hidden), 
+	TraceTypeQuery50 UMETA(Hidden),
+	TraceTypeQuery51 UMETA(Hidden),
+	TraceTypeQuery52 UMETA(Hidden),
+	TraceTypeQuery53 UMETA(Hidden),
+	TraceTypeQuery54 UMETA(Hidden),
+	TraceTypeQuery55 UMETA(Hidden),
+	TraceTypeQuery56 UMETA(Hidden),
+	TraceTypeQuery57 UMETA(Hidden),
+	TraceTypeQuery58 UMETA(Hidden),
+	TraceTypeQuery59 UMETA(Hidden),
+	TraceTypeQuery60 UMETA(Hidden),
+	TraceTypeQuery61 UMETA(Hidden),
+	TraceTypeQuery62 UMETA(Hidden),
+	TraceTypeQuery63 UMETA(Hidden),
+	TraceTypeQuery64 UMETA(Hidden),
 
 	TraceTypeQuery_MAX	UMETA(Hidden)
 };
@@ -1455,13 +1562,109 @@ struct FCollisionResponseContainer
 	TEnumAsByte<enum ECollisionResponse> GameTraceChannel15;    // 28
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
-	TEnumAsByte<enum ECollisionResponse> GameTraceChannel16;    // 28
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel16;    // 29
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
 	TEnumAsByte<enum ECollisionResponse> GameTraceChannel17;    // 30
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
 	TEnumAsByte<enum ECollisionResponse> GameTraceChannel18;    // 31
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel19;    // 32
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel20;    // 33
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel21;    // 34
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel22;    // 35
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel23;    // 36
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel24;    // 37
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel25;    // 38
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel26;    // 39
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel27;    // 40
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel28;    // 41
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel29;    // 42
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel30;    // 43
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel31;    // 44
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel32;    // 45
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel33;    // 46
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel34;    // 47
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel35;    // 48
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel36;    // 49
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel37;    // 50
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel38;    // 51
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel39;    // 52
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel40;    // 53
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel41;    // 54
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel42;    // 55
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel43;    // 56
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel44;    // 57
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel45;    // 58
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel46;    // 59
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel47;    // 60
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel48;    // 61
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel49;    // 62
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=CollisionResponseContainer)
+	TEnumAsByte<enum ECollisionResponse> GameTraceChannel50;    // 63
 
 #endif
 
@@ -1506,8 +1709,40 @@ struct FCollisionResponseContainer
 			uint8 GameTraceChannel16;    // 29 
 			uint8 GameTraceChannel17;    // 30
 			uint8 GameTraceChannel18;    // 31
+			uint8 GameTraceChannel19;    // 32
+			uint8 GameTraceChannel20;    // 33
+			uint8 GameTraceChannel21;    // 34
+			uint8 GameTraceChannel22;    // 35
+			uint8 GameTraceChannel23;    // 36
+			uint8 GameTraceChannel24;    // 37
+			uint8 GameTraceChannel25;    // 38
+			uint8 GameTraceChannel26;    // 39
+			uint8 GameTraceChannel27;    // 40
+			uint8 GameTraceChannel28;    // 41
+			uint8 GameTraceChannel29;    // 42
+			uint8 GameTraceChannel30;    // 43
+			uint8 GameTraceChannel31;    // 44
+			uint8 GameTraceChannel32;    // 45
+			uint8 GameTraceChannel33;    // 46
+			uint8 GameTraceChannel34;    // 47
+			uint8 GameTraceChannel35;    // 48
+			uint8 GameTraceChannel36;    // 49
+			uint8 GameTraceChannel37;    // 50
+			uint8 GameTraceChannel38;    // 51
+			uint8 GameTraceChannel39;    // 52
+			uint8 GameTraceChannel40;    // 53
+			uint8 GameTraceChannel41;    // 54
+			uint8 GameTraceChannel42;    // 55
+			uint8 GameTraceChannel43;    // 56
+			uint8 GameTraceChannel44;    // 57
+			uint8 GameTraceChannel45;    // 58
+			uint8 GameTraceChannel46;    // 59
+			uint8 GameTraceChannel47;    // 60
+			uint8 GameTraceChannel48;    // 61
+			uint8 GameTraceChannel49;    // 62
+			uint8 GameTraceChannel50;    // 63
 		};
-		uint8 EnumArray[32];
+		uint8 EnumArray[64];
 	};
 
 	/** This constructor will set all channels to ECR_Block */
@@ -2897,7 +3132,11 @@ struct FSkeletalMeshBuildSettings
 	/** If true, UVs will use backwards-compatible F16 conversion with truncation for legacy meshes. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=BuildSettings, AdvancedDisplay)
 	uint8 bUseBackwardsCompatibleF16TruncUVs:1;
-	
+
+	/** If true, optimizes the bone map for lower transform storage memory costs for instancing and enables GPU instanced LOD. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=BuildSettings, AdvancedDisplay)
+	uint8 bOptimizeForInstancing:1;
+
 	/** Threshold use to decide if two vertex position are equal. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BuildSettings)
 	float ThresholdPosition;
@@ -2935,6 +3174,7 @@ struct FSkeletalMeshBuildSettings
 		, bUseHighPrecisionSkinWeights(false)
 		, bUseFullPrecisionUVs(false)
 		, bUseBackwardsCompatibleF16TruncUVs(false)
+		, bOptimizeForInstancing(false)
 		, ThresholdPosition(0.00002f)
 		, ThresholdTangentNormal(0.00002f)
 		, ThresholdUV(0.0009765625f)
@@ -2954,6 +3194,7 @@ struct FSkeletalMeshBuildSettings
 			&& bUseHighPrecisionSkinWeights == Other.bUseHighPrecisionSkinWeights
 			&& bUseFullPrecisionUVs == Other.bUseFullPrecisionUVs
 			&& bUseBackwardsCompatibleF16TruncUVs == Other.bUseBackwardsCompatibleF16TruncUVs
+			&& bOptimizeForInstancing == Other.bOptimizeForInstancing
 			&& ThresholdPosition == Other.ThresholdPosition
 			&& ThresholdTangentNormal == Other.ThresholdTangentNormal
 			&& ThresholdUV == Other.ThresholdUV
@@ -3309,9 +3550,6 @@ struct FMeshRayTracingProxySettings
 	/** Reduce until at least this amount of error is reached relative to size of the mesh */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = RayTracing)
 	float FallbackRelativeError = 2.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RayTracing, meta = (NoSpinbox = true, ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	float LOD1PercentTriangles = 0.15f;
 	
 	/** A bias to reduce foliage over occlusion in Lumen GI. 0: no adjustment, 1: full strength. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RayTracing, meta = (NoSpinbox = true, ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
@@ -3329,7 +3567,6 @@ public:
 			Other.FallbackTarget == FallbackTarget &&
 			Other.FallbackPercentTriangles == FallbackPercentTriangles &&
 			Other.FallbackRelativeError == FallbackRelativeError &&
-			Other.LOD1PercentTriangles == LOD1PercentTriangles &&
 			Other.FoliageOverOcclusionBias == FoliageOverOcclusionBias;
 	}
 
@@ -3377,18 +3614,23 @@ UENUM(BlueprintType)
 enum class EPhysicsReplicationMode : uint8
 {
 	/** Default physics replication.*/
-	Default UMETA(DisplayName = "Default"),
+	Default = 0 UMETA(DisplayName = "Default"),
 
-	/** Work In Progress. Physics replication performing velocity interpolation.
-	* Recommendation: Set on actors with a local role of ENetRole::ROLE_SimulatedProxy.
-	* Designed to handle local predictive interactions with other actors, especially actors of the local role ENetRole::ROLE_AutonomousProxy. */
-	PredictiveInterpolation UMETA(DisplayName = "Predictive Interpolation (WIP)"),
+	/** Physics replication performing velocity interpolation.
+	* Note: Not forward predicted which makes this not viable for ENetRole::ROLE_AutonomousProxy if input latency is of concern.
+	* Recommendation: All physics objects that interact should use the same replication mode. Use alongside a kinematic pawn (not physics simulated).
+	* Designed to handle local predictive interactions with other actors, especially actors of the local role ENetRole::ROLE_AutonomousProxy.
+	* Enable Project Settings > Physics Prediction for best result */
+	PredictiveInterpolation = 1 UMETA(DisplayName = "Predictive Interpolation"),
 
 	/** Work In Progress. Forward predicted replication by simulating physics and correcting errors through resimulating physics from a correct state in the past.
-	* Recommendation: Set on actors with a local role of ENetRole::ROLE_AutonomousProxy.
-	* Can be used for both ROLE_AutonomousProxy and ROLE_SimulatedProxy, though not recommended for ROLE_SimulatedProxy due to CPU performance.
+	* Recommendation: All physics objects that interact should use the same replication mode. Use on physics simulated pawns along with any physics objects that will interact with such pawns.
 	* Available when Project Settings > Physics Prediction is enabled. */
-	Resimulation UMETA(DisplayName = "Resimulation (WIP)"),
+	Resimulation = 2 UMETA(DisplayName = "Resimulation (WIP)"),
+
+	/** Don't apply physics replication
+	* Note: Can be used to temporarily disable physics replication for specific actors. */
+	None = 255 UMETA(DisplayName = "None"),
 };
 
 /** Specifies which player index will pass input to this actor/component */

@@ -92,7 +92,7 @@ namespace EpicGames.Horde.Logs
 		/// <summary>
 		/// List of line numbers containing the search text
 		/// </summary>
-		public List<int> Lines { get; set; } = new List<int>();
+		public List<int> Lines { get; set; } = [];
 
 		/// <summary>
 		/// Stats for the search
@@ -128,7 +128,7 @@ namespace EpicGames.Horde.Logs
 		/// <summary>
 		/// List of lines received
 		/// </summary>
-		public List<LogLineResponse> Lines { get; set; } = new List<LogLineResponse>();
+		public List<LogLineResponse> Lines { get; set; } = [];
 	}
 
 	/// <summary>

@@ -57,12 +57,6 @@ public:
 		ConfigRestartRequired = false))
 	uint32 bApplyPreExposure : 1;
 
-	UPROPERTY(config, EditAnywhere, Category = CompositeCore, meta = (
-		ConsoleVariable = "CompositeCore.ApplyFXAA", DisplayName = "Apply FXAA",
-		ToolTip = "When enabled, FXAA is applied onto the separate composited render. Quality is controlled with \"r.FXAA.Quality\". (Maps to \"CompositeCore.ApplyFXAA\" console variable).",
-		ConfigRestartRequired = false))
-	uint32 bApplyFXAA : 1;
-
 	/** Primitive component classes that do not support the composite pipeline.*/
 	UPROPERTY(config, EditAnywhere, Category = CompositeCore)
 	TArray<FSoftClassPath> DisabledPrimitiveClasses;

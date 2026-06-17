@@ -74,7 +74,7 @@ public:
 	
 	UE_API FSampleTrackBase();
 	UE_API FSampleTrackBase(const FName& InName);
-	virtual ~FSampleTrackBase() {}
+	virtual ~FSampleTrackBase() = default;
 
 	bool IsValid() const { return Mode != EMode_Invalid; }
 

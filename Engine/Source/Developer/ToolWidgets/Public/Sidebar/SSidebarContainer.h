@@ -101,6 +101,8 @@ protected:
 	UE_API int32 GetContentSlotIndex() const;
 	UE_API int32 GetSidebarSlotIndex() const;
 
+	void BroadcastDrawerOpenClose(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bOpen);
+
 	/** The sidebar widget associated with this container. One sidebar widget per container. */
 	TSharedPtr<SSidebar> SidebarWidget;
 

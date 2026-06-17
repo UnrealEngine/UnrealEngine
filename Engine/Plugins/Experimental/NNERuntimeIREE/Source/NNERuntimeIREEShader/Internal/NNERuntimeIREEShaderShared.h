@@ -74,7 +74,7 @@ public:
 	}
 
 	/** Hashes the kernel specific part of this shader map Id. */
-	void GetKernelHash(FSHAHash& OutHash) const;
+	uint64 GetKernelHash() const;
 
 	/**
 	 * Tests this set against another for equality, disregarding override settings.
@@ -201,7 +201,7 @@ public:
 
 private:
 #if WITH_EDITOR
-	FShader* ProcessCompilationResultsForSingleJob(FShaderCompileJob& InSingleJob, const FSHAHash& InShaderMapHash);
+	FShader* ProcessCompilationResultsForSingleJob(FShaderCompileJob& InSingleJob, uint64 InShaderMapHash);
 #endif
 
 	bool IsIREEShaderComplete(const FNNERuntimeIREEResource* InKernel, const FNNERuntimeIREEShaderType* InShaderType, bool bSilent);
@@ -298,7 +298,7 @@ public:
 
 	FNNERuntimeIREEShaderMap* GetGameThreadShaderMap() const
 	{
-		checkSlow(IsInGameThread() || IsInAsyncLoadingThread());
+		checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 		return GameThreadShaderMap;
 	}
 
@@ -311,7 +311,7 @@ public:
 	/** Note: SetRenderingThreadShaderMap must also be called with the same value, but from the rendering thread. */
 	void SetGameThreadShaderMap(FNNERuntimeIREEShaderMap* InShaderMap)
 	{
-		checkSlow(IsInGameThread() || IsInAsyncLoadingThread());
+		checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 		GameThreadShaderMap = InShaderMap;
 		if (LIKELY(GameThreadShaderMap))
 		{

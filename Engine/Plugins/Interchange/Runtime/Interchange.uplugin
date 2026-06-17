@@ -67,6 +67,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "InterchangeAnalytics",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "InterchangeCommonParser",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"

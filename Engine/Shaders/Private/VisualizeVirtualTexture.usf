@@ -30,7 +30,7 @@ void Main(
 	OutColor.xyz = SceneColorLuminance;
 	OutColor.w = 1;
 
-	uint2 PixelPos = (uint2)(SvPosition.xy * (float2)ViewSize / Input_ViewportSize);
+	uint2 PixelPos = (uint2)(saturate(UV) * (float2)(ViewSize - 1));
 	uint ReadIndex = PixelPos.y * ViewSize.x + PixelPos.x;
 	uint PackedDebugValue = DebugBuffer[ReadIndex];
 	uint DebugValue = 0;

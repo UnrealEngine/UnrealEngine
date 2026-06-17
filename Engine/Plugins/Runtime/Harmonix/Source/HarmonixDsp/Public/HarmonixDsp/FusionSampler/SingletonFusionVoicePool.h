@@ -31,7 +31,7 @@ public:
 	static const int32 kMaxSingletonAliases;
 
 	FSingletonFusionVoicePool(int32 InMaxInstances, FKeyzoneSettings& InKeyzoneRef);
-	~FSingletonFusionVoicePool() {}
+	~FSingletonFusionVoicePool() = default;
 
 	FFusionVoice* AllocateAlias(
 		FFusionVoicePool* InPool,

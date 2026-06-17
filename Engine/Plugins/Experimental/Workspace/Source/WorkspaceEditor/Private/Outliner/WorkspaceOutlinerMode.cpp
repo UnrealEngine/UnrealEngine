@@ -18,6 +18,7 @@
 #include "WorkspaceEditorCommands.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Algo/ForEach.h"
+#include "Framework/Application/SlateApplication.h"
 
 #define LOCTEXT_NAMESPACE "FWorkspaceOutlinerMode"
 
@@ -334,9 +335,13 @@ bool FWorkspaceOutlinerMode::CanDeleteItem(const ISceneOutlinerTreeItem& Item) c
 	{
 		if(TreeItem->ItemDetails.IsValid())
 		{
-			return TreeItem->ItemDetails->CanDelete(TreeItem->Export);
+			if ( TreeItem->ItemDetails->CanDelete(TreeItem->Export))
+			{
+				return true;
+			}
 		}
-		else if(TreeItem->Export.GetParentIdentifier() == NAME_None)
+		
+		if(TreeItem->Export.GetParentIdentifier() == NAME_None)
 		{
 			// No details, but allow deletion if we are a root item
 			return true;
@@ -460,7 +465,12 @@ void FWorkspaceOutlinerMode::OpenItems(TArrayView<const FSceneOutlinerTreeItemPt
 			
 			if(!bHandled)
 			{
-				if (const TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedWorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(WeakWorkspaceEditor.Pin()))
+				if (FSlateApplication::Get().GetModifierKeys().IsShiftDown())
+				{
+					UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+					AssetEditorSubsystem->OpenEditorForAsset(TreeItem->Export.GetFirstAssetPath());
+				}
+				else if (const TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedWorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(WeakWorkspaceEditor.Pin()))
 				{
 					SharedWorkspaceEditor->OpenExports({TreeItem->Export});
 				}

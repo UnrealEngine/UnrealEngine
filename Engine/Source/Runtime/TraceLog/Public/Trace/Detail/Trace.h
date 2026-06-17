@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "Trace/Config.h"
 
 
@@ -9,6 +11,8 @@
 #include "Misc/CoreMiscDefines.h"
 
 #include <type_traits>
+
+// IWYU pragma: end_exports
 
 namespace UE {
 namespace Trace {
@@ -26,7 +30,7 @@ class FChannel;
 //-- Private functional variants
 //------------------------------------------------------------------------------------------------
 
-#define TRACE_PRIVATE_STATISTICS (!(UE_BUILD_SHIPPING || USING_THREAD_SANITISER))
+#define TRACE_PRIVATE_STATISTICS UE_TRACE_STATISTICS_ENABLED
 
 #define TRACE_PRIVATE_CHANNEL_DEFAULT_ARGS false, "None"
 
@@ -89,6 +93,7 @@ class FChannel;
 		{ \
 			Important			= UE::Trace::Private::FEventInfo::Flag_Important, \
 			NoSync				= UE::Trace::Private::FEventInfo::Flag_NoSync, \
+			MaybeImportant		= UE::Trace::Private::FEventInfo::Flag_MaybeImportant, \
 			Definition8bit		= UE::Trace::Private::FEventInfo::Flag_Definition8, \
 			Definition16bit		= UE::Trace::Private::FEventInfo::Flag_Definition16, \
 			Definition32bit		= UE::Trace::Private::FEventInfo::Flag_Definition32, \
@@ -187,27 +192,27 @@ class FChannel;
 		TRACE_PRIVATE_LOG_EPILOG()
 
 #define TRACE_PRIVATE_LOG_SCOPED(LoggerName, EventName, ChannelsExpr, ...) \
-	UE::Trace::Private::FScopedLogScope PREPROCESSOR_JOIN(TheScope, __LINE__); \
+	UE::Trace::Private::FScopedLogScope UE_JOIN(TheScope, __LINE__); \
 	TRACE_PRIVATE_LOG_PRELUDE(ScopedEnter, LoggerName, EventName, ChannelsExpr, ##__VA_ARGS__) \
-		PREPROCESSOR_JOIN(TheScope, __LINE__).SetActive(), \
+		UE_JOIN(TheScope, __LINE__).SetActive(), \
 		TRACE_PRIVATE_LOG_EPILOG()
 
 #define TRACE_PRIVATE_LOG_SCOPED_CONDITIONAL(LoggerName, EventName, ChannelsExpr, Condition, ...) \
-	UE::Trace::Private::FScopedLogScope PREPROCESSOR_JOIN(TheScope, __LINE__); \
+	UE::Trace::Private::FScopedLogScope UE_JOIN(TheScope, __LINE__); \
 	TRACE_PRIVATE_LOG_PRELUDE_CONDITIONAL(ScopedEnter, LoggerName, EventName, ChannelsExpr, Condition, ##__VA_ARGS__) \
-		PREPROCESSOR_JOIN(TheScope, __LINE__).SetActive(), \
+		UE_JOIN(TheScope, __LINE__).SetActive(), \
 		TRACE_PRIVATE_LOG_EPILOG()
 
 #define TRACE_PRIVATE_LOG_SCOPED_T(LoggerName, EventName, ChannelsExpr, ...) \
-	UE::Trace::Private::FScopedStampedLogScope PREPROCESSOR_JOIN(TheScope, __LINE__); \
+	UE::Trace::Private::FScopedStampedLogScope UE_JOIN(TheScope, __LINE__); \
 	TRACE_PRIVATE_LOG_PRELUDE(ScopedStampedEnter, LoggerName, EventName, ChannelsExpr, ##__VA_ARGS__) \
-		PREPROCESSOR_JOIN(TheScope, __LINE__).SetActive(), \
+		UE_JOIN(TheScope, __LINE__).SetActive(), \
 		TRACE_PRIVATE_LOG_EPILOG()
 
 #define TRACE_PRIVATE_LOG_SCOPED_T_CONDITIONAL(LoggerName, EventName, ChannelsExpr, Condition, ...) \
-	UE::Trace::Private::FScopedStampedLogScope PREPROCESSOR_JOIN(TheScope, __LINE__); \
+	UE::Trace::Private::FScopedStampedLogScope UE_JOIN(TheScope, __LINE__); \
 	TRACE_PRIVATE_LOG_PRELUDE_CONDITIONAL(ScopedStampedEnter, LoggerName, EventName, ChannelsExpr, Condition, ##__VA_ARGS__) \
-		PREPROCESSOR_JOIN(TheScope, __LINE__).SetActive(), \
+		UE_JOIN(TheScope, __LINE__).SetActive(), \
 		TRACE_PRIVATE_LOG_EPILOG()
 
 #define TRACE_PRIVATE_GET_DEFINITION_TYPE_ID(LoggerName, EventName) \

@@ -18,7 +18,7 @@ class FPackedLevelActorBuilderCluster
 public:
 	FPackedLevelActorBuilderCluster(FPackedLevelActorBuilderID InBuilderID)
 		: BuilderID(InBuilderID) {}
-	virtual ~FPackedLevelActorBuilderCluster() {}
+	virtual ~FPackedLevelActorBuilderCluster() = default;
 
 	FPackedLevelActorBuilderID GetBuilderID() const { return BuilderID; }
 

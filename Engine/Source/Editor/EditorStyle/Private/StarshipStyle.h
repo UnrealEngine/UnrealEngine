@@ -50,6 +50,9 @@ public:
 		void SetupWorldPartitionStyles();
 		void SetupSequencerStyles();
 		void SetupViewportStyles();
+		void SetupNewViewportToolbarStyles();
+		void SetupOldViewportToolbarStyles();
+		void SetupLegacyViewportToolbarStyles();
 		void SetupDepthBarStyles();
 		void SetupMenuBarStyles();
 		void SetupGeneralIcons();

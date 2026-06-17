@@ -16,7 +16,7 @@ enum class EMarketplaceType : int32
 	NotAvailable = 5,
 };
 
-const TCHAR* LexToString(EMarketplaceType Value);
+const FString LexToString(EMarketplaceType Value);
 void LexFromString(EMarketplaceType& OutValue, const TCHAR* InValue);
 
 class FMarketplaceKitModule : public IModuleInterface
@@ -27,6 +27,8 @@ public:
 	virtual bool SupportsDynamicReloading() override;
 
 	void GetCurrentTypeAsync(TFunction<void(EMarketplaceType Type, const FString& Name)> Callback);
+	static void RequestCTTokenAsync(TDelegate<void(bool Success, FString Output)> Callback);
+	static FString GetEligibilityRegionStatic();
 
 	/* Returns the MarketplaceType, and BundleId */
 	void GetCurrentType(EMarketplaceType& OutType, FString& OutName);
@@ -43,6 +45,9 @@ public:
 	static bool IsTestFlightStatic();
 
 private:
+	void GetEligibilityRegionAsync();
+
+private:
 	bool bCachedTypeValid = false;
 	EMarketplaceType CachedType = EMarketplaceType::NotAvailable;
 	FString CachedName;
@@ -50,8 +55,12 @@ private:
 	EMarketplaceType TestFlightMarketplaceType = EMarketplaceType::TestFlight;
 	FString TestFlightMarketplaceBundleId;
 
+	FString TestOverrideEligibilityRegion;
+	FString CachedEligibilityRegion;
+	TAtomic<bool> bCachedEligibilityRegionInitialized = false;
+
 	void CacheValue();
-	
+
 	// Redirects TestFlight to an emulated Type/Name set by CVar for testing.
 	void GetEffectiveType(EMarketplaceType& OutType, FString& OutName);
 };

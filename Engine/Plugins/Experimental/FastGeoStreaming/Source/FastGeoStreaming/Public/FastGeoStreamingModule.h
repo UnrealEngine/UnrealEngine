@@ -5,7 +5,7 @@
 #include "Delegates/Delegate.h"
 #include "Modules/ModuleInterface.h"
 
-class FFastGeoPrimitiveComponent;
+class FAutoConsoleVariableRef;
 class UWorld;
 
 class FFastGeoStreamingModule : public IModuleInterface
@@ -17,12 +17,20 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
-	void AddToComponentsPendingRecreate(FFastGeoPrimitiveComponent* InComponentPendingRecreate);
-	void RemoveFromComponentsPendingRecreate(FFastGeoPrimitiveComponent* InComponentPendingRecreate);
+	FASTGEOSTREAMING_API static bool IsFastGeoEnabled();
+	FASTGEOSTREAMING_API static bool IsAsyncRenderWorkAllowed();
 
 private:
 	void OnWorldPreSendAllEndOfFrameUpdates(UWorld* InWorld);
 
 private:
 	FDelegateHandle Handle_OnWorldPreSendAllEndOfFrameUpdates;
+
+	static bool bIsFastGeoEnabled;
+	static FAutoConsoleVariableRef CVarIsEnabled;
+
+#if !WITH_EDITOR
+	static bool bAllowAsyncRenderWork;
+	static FAutoConsoleVariableRef CVarAllowAsyncRenderWork;
+#endif
 };

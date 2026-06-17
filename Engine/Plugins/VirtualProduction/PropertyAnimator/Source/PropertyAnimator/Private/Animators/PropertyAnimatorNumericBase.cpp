@@ -165,7 +165,7 @@ void UPropertyAnimatorNumericBase::EvaluateProperties(FInstancedPropertyBag& InP
 		const int32 RangeMax = InRangeMax + 1;
 		const double TimeOffset = InOptions->GetTimeOffset() / RangeMax;
 		double PropertyTimeElapsed = TimeElapsed + RandomTimeOffset;
-		double Frequency = CycleDuration != 0.f ? 1.f / CycleDuration : 0.f;
+		double Frequency = CycleDuration != 0 ? 1.0 / static_cast<double>(CycleDuration) : 0.0;
 
 		// handle time offset for range
 		if (TimeOffset >= 0.0)
@@ -202,7 +202,7 @@ void UPropertyAnimatorNumericBase::EvaluateProperties(FInstancedPropertyBag& InP
 		            Period = 2.0 * CycleDuration + 2.0 * CycleGapDuration;
 		        }
 
-		        PropertyTimeElapsed = FMath::Fmod(PropertyTimeElapsed, Period);
+		        PropertyTimeElapsed = FMath::Wrap(PropertyTimeElapsed, 0.0, Period);
 		        if (PropertyTimeElapsed < 0.0)
 		        {
 		            PropertyTimeElapsed += Period;
@@ -212,7 +212,7 @@ void UPropertyAnimatorNumericBase::EvaluateProperties(FInstancedPropertyBag& InP
 		    if (CycleMode == EPropertyAnimatorCycleMode::Loop)
 		    {
 		        const double Period = CycleDuration + CycleGapDuration - UE_KINDA_SMALL_NUMBER;
-		        const double TimeInPeriod = FMath::Fmod(PropertyTimeElapsed, Period);
+		        const double TimeInPeriod = FMath::Wrap(PropertyTimeElapsed, 0.0, Period);
 
 		        if (TimeInPeriod <= CycleDuration)
 		        {
@@ -228,7 +228,7 @@ void UPropertyAnimatorNumericBase::EvaluateProperties(FInstancedPropertyBag& InP
 		    else if (CycleMode == EPropertyAnimatorCycleMode::PingPong)
 		    {
 		        const double Period = 2.0 * CycleDuration + 2.0 * CycleGapDuration - UE_KINDA_SMALL_NUMBER;
-		        const double TimeInPeriod = FMath::Fmod(PropertyTimeElapsed, Period);
+		        const double TimeInPeriod = FMath::Wrap(PropertyTimeElapsed, 0.0, Period);
 
 		        if (TimeInPeriod < CycleDuration)
 		        {

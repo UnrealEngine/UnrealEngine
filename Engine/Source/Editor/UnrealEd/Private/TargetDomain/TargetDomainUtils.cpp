@@ -9,6 +9,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/Future.h"
 #include "Compression/CompressedBuffer.h"
+#include "Cooker/CookArtifact.h"
 #include "EditorDomain/EditorDomain.h"
 #include "EditorDomain/EditorDomainUtils.h"
 #include "HAL/PlatformFileManager.h"
@@ -79,11 +80,6 @@ bool IsIncrementalCookEnabled(FName PackageName, bool bAllowAllClasses)
 
 	if (!bAllowAllClasses)
 	{
-		auto LogInvalidDueTo = [](FName PackageName, FName ClassPath)
-			{
-				UE_LOG(LogEditorDomain, Verbose, TEXT("NonIterative Package %s due to %s"), *PackageName.ToString(), *ClassPath.ToString());
-			};
-
 		UE::EditorDomain::FClassDigestMap& ClassDigests = UE::EditorDomain::GetClassDigests();
 		FReadScopeLock ClassDigestsScopeLock(ClassDigests.Lock);
 		for (FName ClassName : *ImportedClasses)
@@ -107,24 +103,35 @@ bool IsIncrementalCookEnabled(FName PackageName, bool bAllowAllClasses)
 			{
 				// !ExistingData -> !allowed, because caller has already called CalculatePackageDigest, so all
 				// existing classes in the package have been added to ClassDigests.
-				LogInvalidDueTo(PackageName, ClassName);
+				UE_LOGF(LogEditorDomain, Verbose, "NonIterative Package %ls due to missing class %ls",
+					*PackageName.ToString(), *ClassPath.ToString());
 				return false;
 			}
-			if (!ExistingData->bNative)
+
+			UE::EditorDomain::FClassDigestData* DataToRead = ExistingData;
+			FTopLevelAssetPath* ClassToRead = &ClassPath;
+			if (!DataToRead->bNative)
 			{
 				// TODO: We need to add a way to mark non-native classes (there can be many of them) as allowed or denied.
 				// Currently we are allowing them all, so long as their closest native is allowed. But this is not completely
 				// safe to do, because non-native classes can add constructionevents that e.g. use the Random function.
-				ExistingData = ClassDigests.Map.Find(ExistingData->ClosestNative);
-				if (!ExistingData)
+				ClassToRead = &DataToRead->ClosestNative;
+				DataToRead = ClassDigests.Map.Find(DataToRead->ClosestNative);
+				if (!DataToRead)
 				{
-					LogInvalidDueTo(PackageName, ClassName);
+					UE_LOGF(LogEditorDomain, Verbose,
+						"NonIterative Package %ls due to missing native super class %ls of non-native class %ls",
+						*PackageName.ToString(), *ExistingData->ClosestNative.ToString(), *ClassPath.ToString());
 					return false;
 				}
 			}
-			if (!ExistingData->bTargetIterativeEnabled)
+			if (!DataToRead->bTargetIterativeEnabled)
 			{
-				LogInvalidDueTo(PackageName, ClassName);
+				UE_LOGF(LogEditorDomain, Verbose,
+					"NonIterative Package %ls due to bTargetIterativeEnabled=false on class %ls%ls",
+					*PackageName.ToString(), *ClassToRead->ToString(),
+					(ExistingData == DataToRead ? TEXT("")
+						: *FString::Printf(TEXT(", the closest native superclass of non-native class %s"), *ClassPath.ToString())));
 				return false;
 			}
 		}
@@ -136,13 +143,18 @@ TUniquePtr<FEditorDomainOplog> GEditorDomainOplog;
 TArray<const UTF8CHAR*> FEditorDomainOplog::ReservedOplogKeys;
 
 FEditorDomainOplog::FEditorDomainOplog()
-#if UE_WITH_ZEN
-: HttpClient(TEXT("localhost"), UE::Zen::FZenServiceInstance::GetAutoLaunchedPort() > 0 ? UE::Zen::FZenServiceInstance::GetAutoLaunchedPort() : 8558)
-#else
-: HttpClient(TEXT("localhost"), 8558)
-#endif
 {
 	StaticInit();
+
+	if (UE::Zen::FZenServiceInstance::GetAutoLaunchedPort() != 0)
+	{
+		// Connect to auto-launched service
+		HttpClient = MakeUnique<UE::FZenStoreHttpClient>();
+	}
+	else
+	{
+		HttpClient = MakeUnique<UE::FZenStoreHttpClient>(TEXT("localhost"), 8558);
+	}
 
 	FString ProjectId = FApp::GetZenStoreProjectId();
 	FString OplogId = TEXT("EditorDomain");
@@ -161,14 +173,12 @@ FEditorDomainOplog::FEditorDomainOplog()
 	FString AbsProjectDir = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*ProjectDir);
 	FString ProjectFilePath = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*ProjectPath);
 
-#if UE_WITH_ZEN
 	if (UE::Zen::IsDefaultServicePresent())
 	{
-		bool IsLocalConnection = HttpClient.GetZenServiceInstance().IsServiceRunningLocally();
-		HttpClient.TryCreateProject(ProjectId, FStringView(), OplogId, AbsServerRoot, AbsEngineDir, AbsProjectDir, IsLocalConnection ? ProjectFilePath : FStringView());
-		HttpClient.TryCreateOplog(ProjectId, OplogId, TEXT("") /*InOplogMarkerFile*/);
+		bool IsLocalConnection = HttpClient->GetZenServiceInstance().IsServiceRunningLocally();
+		HttpClient->TryCreateProject(ProjectId, FStringView(), OplogId, AbsServerRoot, AbsEngineDir, AbsProjectDir, IsLocalConnection ? ProjectFilePath : FStringView());
+		HttpClient->TryCreateOplog(ProjectId, OplogId, TEXT("") /*InOplogMarkerFile*/);
 	}
-#endif
 }
 
 void FEditorDomainOplog::InitializeRead()
@@ -177,9 +187,9 @@ void FEditorDomainOplog::InitializeRead()
 	{
 		return;
 	}
-	UE_LOG(LogEditorDomain, Display, TEXT("Fetching EditorDomain oplog..."));
+	UE_LOGF(LogEditorDomain, Display, "Fetching EditorDomain oplog...");
 
-	TFuture<FIoStatus> FutureOplogStatus = HttpClient.GetOplog().Next([this](TIoStatusOr<FCbObject> OplogStatus)
+	TFuture<FIoStatus> FutureOplogStatus = HttpClient->GetOplog().Next([this](TIoStatusOr<FCbObject> OplogStatus)
 		{
 			if (!OplogStatus.IsOk())
 			{
@@ -259,15 +269,26 @@ bool FEditorDomainOplog::IsReservedOplogKey(FUtf8StringView Key)
 
 bool FEditorDomainOplog::IsValid() const
 {
-	return HttpClient.IsConnected();
+	return HttpClient->IsConnected();
 }
 
-void FEditorDomainOplog::CommitPackage(FName PackageName, TArrayView<IPackageWriter::FCommitAttachmentInfo> Attachments)
+void FEditorDomainOplog::CommitPackage(FName PackageName, UE::Cook::Artifact::FAppendPackageMetaDataContext& Context)
 {
+	using namespace UE::Cook::Artifact;
+
 	FScopeLock ScopeLock(&Lock);
 
 	FCbPackage Pkg;
 
+	TArray<IPackageWriter::FCommitAttachmentInfo> Attachments;
+	Attachments.Reserve(Context.Entries.Num());
+	for (FAppendPackageMetaDataContext::FEntry& PackageMetaEntry : Context.Entries)
+	{
+		IPackageWriter::FCommitAttachmentInfo& NewAttachment = Attachments.Emplace_GetRef();
+		NewAttachment.Key = PackageMetaEntry.Key;
+		NewAttachment.Value = MoveTemp(PackageMetaEntry.Value);
+		NewAttachment.FieldStorage = PackageMetaEntry.FieldStorage;
+	}
 	TArray<FCbAttachment, TInlineAllocator<2>> CbAttachments;
 	int32 NumAttachments = Attachments.Num();
 	FOplogEntry& Entry = Entries.FindOrAdd(PackageName);
@@ -282,16 +303,21 @@ void FEditorDomainOplog::CommitPackage(FName PackageName, TArrayView<IPackageWri
 		}
 		SortedAttachments.Sort([](const IPackageWriter::FCommitAttachmentInfo& A, const IPackageWriter::FCommitAttachmentInfo& B)
 			{
-				return A.Key.Compare(B.Key, ESearchCase::IgnoreCase) < 0;
+				return A.Key.ToString().Compare(B.Key.ToString(), ESearchCase::IgnoreCase) < 0;
 			});
 		CbAttachments.Reserve(NumAttachments);
 		for (const IPackageWriter::FCommitAttachmentInfo* AttachmentInfo : SortedAttachments)
 		{
+			// All attachment keys are ASCII; convert FName to UTF-8 string view for the HTTP client APIs.
+			const FString KeyStr = AttachmentInfo->Key.ToString();
+			auto KeyConversion = StringCast<UTF8CHAR>(*KeyStr);
+			const FUtf8StringView KeyView(KeyConversion.Get(), KeyConversion.Length());
+
 			const FCbAttachment& CbAttachment = CbAttachments.Add_GetRef(CreateAttachment(AttachmentInfo->Value));
-			check(!IsReservedOplogKey(AttachmentInfo->Key));
+			check(!IsReservedOplogKey(KeyView));
 			Pkg.AddAttachment(CbAttachment);
 			Entry.Attachments.Add(FOplogEntry::FAttachment{
-				UE::FZenStoreHttpClient::FindOrAddAttachmentId(AttachmentInfo->Key), CbAttachment.GetHash() });
+				UE::FZenStoreHttpClient::FindOrAddAttachmentId(KeyView), CbAttachment.GetHash() });
 		}
 	}
 
@@ -310,7 +336,22 @@ void FEditorDomainOplog::CommitPackage(FName PackageName, TArrayView<IPackageWri
 
 	FCbObject Obj = PackageObj.Save().AsObject();
 	Pkg.SetObject(Obj);
-	HttpClient.AppendOp(Pkg);
+
+
+	TIoStatusOr<uint64> Status = HttpClient->AppendOp(Pkg);
+	if (!Status.IsOk())
+	{
+		UE_LOGF(LogEditorDomain, Warning, "Failed to commit oplog entry '%ls' to Zen, retrying: Reason: %ls", *PackageNameKey, *Status.Status().ToString());
+		Status = HttpClient->AppendOp(MoveTemp(Pkg));
+		if (!Status.IsOk())
+		{
+			UE_LOGF(LogEditorDomain, Error, "Failed to commit oplog entry '%ls' to Zen: Reason: %ls", *PackageNameKey, *Status.Status().ToString());
+		}
+		else
+		{
+			UE_LOGF(LogEditorDomain, Verbose, "Commit oplog entry '%ls' to Zen succeeded on retry", *PackageNameKey);
+		}
+	}
 }
 
 // Note that this is destructive - we yank out the buffer memory from the 
@@ -416,7 +457,7 @@ void FEditorDomainOplog::GetOplogAttachments(TArrayView<FName> PackageNames,
 		return;
 	}
 
-	HttpClient.ReadChunks(AttachmentHashes, [Callback = MoveTemp(Callback),&AttachmentHashParams](const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)
+	HttpClient->ReadChunks(AttachmentHashes, [Callback = MoveTemp(Callback),&AttachmentHashParams](const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)
 	{
 		for (auto It(AttachmentHashParams.CreateConstKeyIterator(RawHash)); It; ++It)
 		{
@@ -439,13 +480,13 @@ void FEditorDomainOplog::GetOplogAttachments(TArrayView<FName> PackageNames,
 	});
 }
 
-void CommitEditorDomainCookAttachments(FName PackageName, TArrayView<IPackageWriter::FCommitAttachmentInfo> Attachments)
+void CommitEditorDomainCookAttachments(FName PackageName, UE::Cook::Artifact::FAppendPackageMetaDataContext& Context)
 {
 	if (!GEditorDomainOplog)
 	{
 		return;
 	}
-	GEditorDomainOplog->CommitPackage(PackageName, Attachments);
+	GEditorDomainOplog->CommitPackage(PackageName, Context);
 }
 
 void CookInitialize()
@@ -457,7 +498,7 @@ void CookInitialize()
 		GEditorDomainOplog = MakeUnique<FEditorDomainOplog>();
 		if (!GEditorDomainOplog->IsValid())
 		{
-			UE_LOG(LogEditorDomain, Display, TEXT("Failed to connect to ZenServer; EditorDomain oplog is unavailable."));
+			UE_LOGF(LogEditorDomain, Display, "Failed to connect to ZenServer; EditorDomain oplog is unavailable.");
 			GEditorDomainOplog.Reset();
 		}
 	}

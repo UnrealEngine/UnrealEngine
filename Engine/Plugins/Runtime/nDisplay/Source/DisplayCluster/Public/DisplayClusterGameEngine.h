@@ -27,7 +27,6 @@ class DISPLAYCLUSTER_API UDisplayClusterGameEngine
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
 	TObjectPtr<UObject> WorldContextObject = nullptr;
 
 public:
@@ -86,6 +85,9 @@ private:
 	/** Custom logic to update PendingLevel in order to support listening server
 	 */
 	void PendingLevelUpdate(FWorldContext& Context, float DeltaSeconds);
+
+	/** Sets up CVars */
+	void ModifyCVars();
 
 private:
 

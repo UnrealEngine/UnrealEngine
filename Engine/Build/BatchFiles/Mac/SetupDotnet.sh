@@ -9,6 +9,9 @@ fi
 START_DIR=`pwd`
 cd "$1"
 
+# for dotnet applications that require older dotnet runtimes, this will allow them to use our bundled dotnet runtime
+export DOTNET_ROLL_FORWARD=Major
+
 IS_DOTNET_INSTALLED=0
 DOTNET_VERSION_PATH=$(command -v dotnet) || true
 
@@ -44,7 +47,10 @@ if [ $IS_DOTNET_INSTALLED -eq 0 ]; then
 	ARCH=x64
 	[ $(uname -m) == "arm64" ] && ARCH=arm64 
 	
-	UE_DOTNET_DIR=$(realpath "$CUR_DIR/../../../Binaries/ThirdParty/DotNet/8.0.412/mac-$ARCH")
+	UE_DOTNET_DIR=$CUR_DIR/../../../Binaries/ThirdParty/DotNet/10.0/mac-$ARCH
+	if [ $(which realpath) ]; then
+		UE_DOTNET_DIR=$(realpath "$UE_DOTNET_DIR")
+	fi
 	export UE_DOTNET_DIR="$UE_DOTNET_DIR"
 	chmod u+x "$UE_DOTNET_DIR/dotnet"
 	echo $UE_DOTNET_DIR

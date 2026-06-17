@@ -100,7 +100,7 @@ public:
 	{
 	}
 
-	virtual ~FCharacterDefaultInputs() {}
+	virtual ~FCharacterDefaultInputs() = default;
 
 	bool operator==(const FCharacterDefaultInputs& Other) const
 	{
@@ -200,7 +200,7 @@ public:
 	{
 	}
 
-	virtual ~FMoverDefaultSyncState() {}
+	virtual ~FMoverDefaultSyncState() = default;
 
 	// @return newly allocated copy of this FMoverDefaultSyncState. Must be overridden by child classes
 	UE_API virtual FMoverDataStructBase* Clone() const override;
@@ -309,5 +309,45 @@ public:	// FMoverDefaultSyncState
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	static UE_API FRotator GetOrientationFromSyncState(const FMoverDefaultSyncState& SyncState);
 };
+
+
+// AI-related movement inputs (e.g., RVO avoidance)
+USTRUCT(BlueprintType)
+struct FMoverAIInputs : public FMoverDataStructBase
+{
+	GENERATED_BODY()
+
+public:
+	// RVO Velocity calculated on the Server
+	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	FVector RVOVelocityDelta;
+
+	FMoverAIInputs()
+		: RVOVelocityDelta(ForceInitToZero)
+	{
+	}
+
+	virtual ~FMoverAIInputs() = default;
+
+	UE_API virtual FMoverDataStructBase* Clone() const override;
+	UE_API virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
+	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
+	UE_API virtual void ToString(FAnsiStringBuilderBase& Out) const override;
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override { Super::AddReferencedObjects(Collector); }
+	UE_API virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	UE_API virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	UE_API virtual void Merge(const FMoverDataStructBase& From) override;
+};
+
+template<>
+struct TStructOpsTypeTraits<FMoverAIInputs> : public TStructOpsTypeTraitsBase2<FMoverAIInputs>
+{
+	enum
+	{
+		WithNetSerializer = true,
+		WithCopy = true,
+	};
+};
+
 
 #undef UE_API

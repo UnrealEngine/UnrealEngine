@@ -24,15 +24,7 @@ UE_INTERNAL class FCollectionRecursiveRwLock
 
 		void* GetTlsSlotValue();
 
-#if PLATFORM_64BITS
-		static_assert(sizeof(UPTRINT) == sizeof(uint64), "Expected pointer size to be 64 bits");
-
 		using HalfUPtrInt = uint32;
-#else
-		static_assert(sizeof(UPTRINT) == sizeof(uint32), "Expected pointer size to be 32 bits");
-
-		using HalfUPtrInt = uint16;
-#endif
 
 		HalfUPtrInt ThreadReadDepth = 0;
 		HalfUPtrInt ThreadWriteDepth = 0;

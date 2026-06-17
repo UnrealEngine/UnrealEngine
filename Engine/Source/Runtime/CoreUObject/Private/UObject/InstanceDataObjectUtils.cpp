@@ -15,8 +15,10 @@
 #include "Serialization/ObjectWriter.h"
 #include "Serialization/StructuredArchive.h"
 #include "Serialization/ArchiveCountMem.h"
+#include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "Serialization/ImportTypeHierarchy.h"
 #include "UObject/Class.h"
+#include "UObject/CommonFNames.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Field.h"
 #include "UObject/IntrinsicClassFwd.h"
@@ -31,6 +33,22 @@
 #include "VerseVM/VVMVerseClass.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogInstanceDataObject, Log, VeryVerbose);
+
+namespace UE::IDOHelpers
+{
+	struct FSetupIsUnknownPropertyFnPtr
+	{
+		FSetupIsUnknownPropertyFnPtr()
+		{
+			GIsUnknownPropertyFunc = UE::IsPropertyLoose;
+		}
+		~FSetupIsUnknownPropertyFnPtr()
+		{
+			GIsUnknownPropertyFunc.Reset();
+		}
+	} SetupGetIsUnknownPropertyFnPtr;
+}
+
 
 // Implemented in Class.cpp
 int32 CalculatePropertyIndex(const UStruct* Struct, const FProperty* Property, int32 ArrayIndex);
@@ -266,15 +284,17 @@ namespace UE
 {
 	static const FName NAME_DisplayName(ANSITEXTVIEW("DisplayName"));
 	static const FName NAME_PresentAsTypeMetadata(ANSITEXTVIEW("PresentAsType"));
-	static const FName NAME_IsLooseMetadata(ANSITEXTVIEW("IsLoose"));
 	static const FName NAME_IsInstanceDataObjectStruct(ANSITEXTVIEW("IsInstanceDataObjectClass"));
 	static const FName NAME_ContainsLoosePropertiesMetadata(ANSITEXTVIEW("ContainsLooseProperties"));
+	static const FName NAME_Class(ANSITEXTVIEW("Class"));
 	static const FName NAME_VerseClass(ANSITEXTVIEW("VerseClass"));
 	static const FName NAME_BlueprintGeneratedClass(ANSITEXTVIEW("BlueprintGeneratedClass"));
 	static const FName NAME_VerseDevice(ANSITEXTVIEW("VerseDevice_C"));
 	static const FName NAME_Entity(ANSITEXTVIEW("entity"));
+	static const FName NAME_Component(ANSITEXTVIEW("component"));
 	static const FName NAME_IDOMapKey(ANSITEXTVIEW("Key"));
 	static const FName NAME_IDOMapValue(ANSITEXTVIEW("Value"));
+	static const FName NAME_TemplateStructName(ANSITEXTVIEW("TemplateStructName"));
 
 	template <typename T>
 	struct TCacheItem
@@ -301,7 +321,7 @@ namespace UE
 
 	bool bEverCreatedIDO = false;
 
-	bool bEnableIDOSupport = true;
+	bool bEnableIDOSupport = false;
 	bool bEverEnabledIDOSupport = true;
 	FAutoConsoleVariableRef EnableIDOSupportCVar(
 		TEXT("IDO.Enable"),
@@ -347,7 +367,7 @@ namespace UE
 		TEXT("When enabled, IDOs will include unknown structs and the properties within them.")
 	);
 
-	FString ExcludedUnknownPropertyTypesVar = TEXT("VerseFunctionProperty");
+	FString ExcludedUnknownPropertyTypesVar = "VerseFunctionProperty";
 	FAutoConsoleVariableRef ExcludedUnknownPropertyTypesCVar(
 		TEXT("IDO.Unknowns.ExcludedTypes"),
 		ExcludedUnknownPropertyTypesVar,
@@ -525,7 +545,7 @@ namespace UE
 			return Metric;
 		};
 
-		FPropertyBagRepositoryStats Stats;
+		FPropertyBagRepository::FPropertyBagRepositoryStats Stats;
 		FPropertyBagRepository::Get().GatherStats(Stats);
 
 		int32 NumIDOClasses = 0;
@@ -635,6 +655,19 @@ namespace UE
 
 	bool IsInstanceDataObjectSupportEnabled()
 	{
+#if UE_EDITOR
+		// Keep IDOs disabled during non-editor runs
+		if (!GIsEditor)
+		{
+			return false;
+		}
+
+		// Keep IDOs disabled during non-cook commandlet runs
+		if (IsRunningCommandlet() && !IsRunningCookCommandlet())
+		{
+			return false;
+		}
+#endif
 		return bEnableIDOSupport;
 	}
 
@@ -778,6 +811,11 @@ namespace UE
 	{
 		bool bResult = false;
 
+		if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectFeatureEnabled(UE::FPropertyBagRepository::EPlaceholderObjectFeature::DoNotRestrictMissingTypeImports))
+		{
+			return true;
+		}
+
 		if (ClassKind)
 		{
 			// @todo - Expand to other import types (e.g. non-prefab BPs) later; for now restricted to Verse class objects and entity prefabs.
@@ -832,6 +870,32 @@ namespace UE
 		return bResult;
 	}
 
+	static bool CanCreatePropertyBagPlaceholderSuperType(FName TypeName, FName ClassName)
+	{
+		bool bResult = false;
+
+		if ((TypeName == NAME_Component) && (ClassName == NAME_VerseClass))
+		{
+			bResult = true;
+		}
+		else if ((TypeName == NAME_Entity) && (ClassName == NAME_Class || ClassName == NAME_VerseClass))
+		{
+			bResult = true;
+		}
+
+		return bResult;
+	}
+
+	bool CanCreatePropertyBagPlaceholderSuperType(const UE::Serialization::Private::FTypeResource& SuperType)
+	{
+		return CanCreatePropertyBagPlaceholderSuperType(SuperType.TypeName, SuperType.ClassName);
+	}
+
+	bool CanCreatePropertyBagPlaceholderSuperType(const UStruct* SuperType)
+	{
+		return CanCreatePropertyBagPlaceholderSuperType(SuperType->GetFName(), SuperType->GetClass()->GetFName());
+	}
+
 	bool IsClassOfInstanceDataObjectClass(const UStruct* Class)
 	{
 		return Class->IsA(UInstanceDataObjectClass::StaticClass()) || Class->IsA(UInstanceDataObjectStruct::StaticClass());
@@ -884,11 +948,7 @@ namespace UE
 		bool bHasFlags = false;
 
 		// Use the original type name because the template may be a fallback enum or an IDO.
-		FPropertyTypeName EnumTypeName;
-		{
-			TGuardValue<bool> ImpersonateScope(FUObjectThreadContext::Get().GetSerializeContext()->bImpersonateProperties, true);
-			EnumTypeName = FindOriginalType(Property);
-		}
+		FPropertyTypeName EnumTypeName = FindOriginalType(Property);
 		if (EnumTypeName.IsEmpty())
 		{
 			FPropertyTypeNameBuilder Builder;
@@ -992,10 +1052,13 @@ namespace UE
 		// Construct a transient type that impersonates the original type.
 		const FName InstanceDataObjectName(WriteToString<128>(EnumName, TEXTVIEW("_InstanceDataObject")));
 		UEnum* NewEnum = NewObject<UEnum>(Outer, MakeUniqueObjectName(Outer, UEnum::StaticClass(), InstanceDataObjectName));
-		NewEnum->SetEnums(EnumValueNames, TemplateEnum->GetCppForm(), bHasFlags ? EEnumFlags::Flags : EEnumFlags::None, /*bAddMaxKeyIfMissing*/ false);
-		NewEnum->SetMetaData(*WriteToString<32>(NAME_OriginalType), *WriteToString<128>(EnumTypeName));
 
+		const EEnumFlags EnumFlags = bHasFlags ? EEnumFlags::Flags : EEnumFlags::None;
 		// TODO: Detect out-of-bounds values and increase the size of the underlying type accordingly.
+		const UEnum::EUnderlyingType UnderlyingType = UEnum::EUnderlyingType::int64;
+		constexpr UEnum::EAddMaxKeyIfMissing AddMaxKeyIfMissing = UEnum::EAddMaxKeyIfMissing::No;
+		NewEnum->SetEnums(EnumValueNames, TemplateEnum->GetCppForm(), UnderlyingType, EnumFlags, AddMaxKeyIfMissing);
+		NewEnum->SetMetaData(*WriteToString<32>(NAME_OriginalType), *WriteToString<128>(EnumTypeName));
 
 		Item->WeakPtr = NewEnum;
 		Item->ReadyEvent.Notify();
@@ -1032,6 +1095,12 @@ namespace UE
 			}
 		}
 
+		if (!PropertyTree)
+		{
+			// all sub-properties are known so we can use the regular type
+			//return;
+		}
+
 		if (FStructProperty* AsStructProperty = CastField<FStructProperty>(Property))
 		{
 			// Structs that use native or binary serialization cannot safely generate an IDO.
@@ -1039,8 +1108,7 @@ namespace UE
 			{
 				//@note: Transfer existing metadata over as we build the InstanceDataObject from the struct or it owners, if any, this is useful for testing purposes
 				TStringBuilder<256> OriginalName;
-				if (TGuardValue<bool> ImpersonateScope(FUObjectThreadContext::Get().GetSerializeContext()->bImpersonateProperties, true);
-					const FString* OriginalType = FindOriginalTypeName(AsStructProperty))
+				if (const FString* OriginalType = FindOriginalTypeName(AsStructProperty))
 				{
 					OriginalName << *OriginalType;
 				}
@@ -1159,7 +1227,7 @@ namespace UE
 			if (PropertyFlags & CPF_ExperimentalOverridableLogic)
 			{
 				PropertyFlags &= ~CPF_ExperimentalOverridableLogic;
-				if (ensureMsgf(AsArrayProperty->Inner->IsA<FObjectProperty>(), TEXT("Expected array inner type to be an object property (%s: %s)"), *AsArrayProperty->GetPathName(), *AsArrayProperty->Inner->GetClass()->GetName()))
+				if (AsArrayProperty->Inner->IsA<FObjectProperty>())
 				{
 					PropertyFlags |= CPF_InstancedReference | CPF_PersistentInstance;
 				}
@@ -1168,7 +1236,7 @@ namespace UE
 			MarkPropertyAsLoose(AsArrayProperty->Inner, PropertyFlags);
 		}
 		else if (const FSetProperty* AsSetProperty = CastField<FSetProperty>(Property))
-{
+		{
 			MarkPropertyAsLoose(AsSetProperty->ElementProp);
 		}
 		else if (const FMapProperty* AsMapProperty = CastField<FMapProperty>(Property))
@@ -1177,7 +1245,7 @@ namespace UE
 			if (PropertyFlags & CPF_ExperimentalOverridableLogic)
 			{
 				PropertyFlags &= ~CPF_ExperimentalOverridableLogic;
-				if (ensureMsgf(AsMapProperty->KeyProp->IsA<FObjectProperty>(), TEXT("Expected map key type to be an object property (%s: %s)"), *AsMapProperty->GetPathName(), *AsMapProperty->KeyProp->GetClass()->GetName()))
+				if (AsMapProperty->KeyProp->IsA<FObjectProperty>())
 				{
 					PropertyFlags |= CPF_InstancedReference | CPF_PersistentInstance;
 				}
@@ -1190,13 +1258,6 @@ namespace UE
 		{
 			MarkPropertyAsLoose(AsOptionalProperty->GetValueProperty());
 		}
-		else if (const FStructProperty* AsStructProperty = CastField<FStructProperty>(Property))
-		{
-			for (FProperty* InnerProperty : TFieldRange<FProperty>(AsStructProperty->Struct))
-			{
-				MarkPropertyAsLoose(InnerProperty);
-			}
-		}
 		else if (FObjectProperty* AsObjectProperty = CastField<FObjectProperty>(Property))
 		{
 			// TObjectPtr is required by UHT and thus for serializing its TPS data
@@ -1205,12 +1266,35 @@ namespace UE
 			// also assign the property class to UObject because loose properties can't infer their PropertyClass from TPS data so we'll assume it's as lenient as possible
 			AsObjectProperty->PropertyClass = UObject::StaticClass();
 		}
+
+		// struct sub-properties don't need to be handled. If the sub-properties are loose, this method will get called on them regardless when they're created.
 	}
 
-	bool IsPropertyLoose(const FProperty* Property)
+	bool IsPropertyLoose(TNotNull<const FProperty*> Property)
 	{
-		return Property->GetBoolMetaData(NAME_IsLooseMetadata);
+		return IsInstanceDataObjectSupportEnabled() && Property->GetBoolMetaData(NAME_IsLooseMetadata);
 	}
+
+	bool IsSerializingUnknownData(const FArchive& Archive, const FProperty* InProperty /* = nullptr*/)
+	{
+		if (!IsInstanceDataObjectSupportEnabled())
+		{
+			return false;
+		}
+
+		bool bHasUnknownProperty = false;
+		if (const FArchiveSerializedPropertyChain * PropertyChain = Archive.GetSerializedPropertyChain())
+		{
+			bHasUnknownProperty = PropertyChain->HasUnknownProperty();
+		}
+		if (!bHasUnknownProperty && InProperty)
+		{
+			bHasUnknownProperty = InProperty->HasMetaData(NAME_IsLooseMetadata);
+		}
+
+		return bHasUnknownProperty;
+	}
+
 
 	// creates a struct that doesn't contain unknown (loose) properties except those in sub-structs
 	static UStruct* CreateInstanceDataObjectSuperHierarchy(const UClass* StructClass, UStruct* TemplateStruct, UObject* Outer, const FPropertyPathNameTree* PropertyTree, const FUnknownEnumNames* EnumNames, TSet<FPropertyPathName>& OutSuperPropertyPathsFromTree)
@@ -1237,6 +1321,7 @@ namespace UE
 			UStruct* Result = NewObject<UStruct>(Outer, SuperStructClass, MakeUniqueObjectName(nullptr, SuperStructClass, SuperName));
 			Result->SetSuperStruct(Super);
 			Result->SetMetaData(NAME_IsInstanceDataObjectStruct, TEXT("True"));
+			Result->SetMetaData(NAME_TemplateStructName, *TemplateStruct->GetName());
 
 			// Gather properties
 			TArray<FProperty*> SuperProperties;
@@ -1293,6 +1378,10 @@ namespace UE
 		UStruct* Result = NewObject<UStruct>(Outer, StructClass, MakeUniqueObjectName(Outer, StructClass, InstanceDataObjectName));
 		Result->SetSuperStruct(Super);
 		Result->SetMetaData(NAME_IsInstanceDataObjectStruct, TEXT("True"));
+		if (TemplateStruct)
+		{
+			Result->SetMetaData(NAME_TemplateStructName, *TemplateStruct->GetName());
+		}
 
 		// inherit ContainsLooseProperties metadata
 		if (Super && Super->GetBoolMetaData(NAME_ContainsLoosePropertiesMetadata))
@@ -1321,7 +1410,7 @@ namespace UE
 				if (!SuperPropertyPathsFromTree.Contains(Path))
 				{
 					// Construct a property from the type and try to use it to serialize the value.
-					FField* Field = FField::TryConstruct(Type.GetName(), Result, Name, RF_NoFlags);
+					FField* Field = FField::TryConstruct(Type.GetName(), Result, Name);
 					if (FProperty* Property = CastField<FProperty>(Field); Property && Property->LoadTypeName(Type, It.GetNode().GetTag()))
 					{
 						if (ExcludedLoosePropertyTypes.Contains(Property->GetClass()->GetName()))
@@ -1349,8 +1438,8 @@ namespace UE
 		}
 
 		// Add hidden byte array properties to record whether its sibling properties were initialized or set by serialization.
-		FByteProperty* InitializedValuesProperty = CastFieldChecked<FByteProperty>(FByteProperty::Construct(Result, NAME_InitializedValues, RF_Transient | RF_MarkAsNative));
-		FByteProperty* SerializedValuesProperty = CastFieldChecked<FByteProperty>(FByteProperty::Construct(Result, NAME_SerializedValues, RF_Transient | RF_MarkAsNative));
+		FByteProperty* InitializedValuesProperty = CastFieldChecked<FByteProperty>(FByteProperty::Construct(Result, NAME_InitializedValues));
+		FByteProperty* SerializedValuesProperty = CastFieldChecked<FByteProperty>(FByteProperty::Construct(Result, NAME_SerializedValues));
 		{
 			InitializedValuesProperty->SetPropertyFlags(CPF_Transient | CPF_EditorOnly | CPF_SkipSerialization | CPF_NativeAccessSpecifierPrivate);
 			SerializedValuesProperty->SetPropertyFlags(CPF_Transient | CPF_EditorOnly | CPF_SkipSerialization | CPF_NativeAccessSpecifierPrivate);
@@ -1512,6 +1601,15 @@ namespace UE
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(TrackDefaultInitializedPropertiesInCDO)
 
+		const UClass* OwnerSuperClass = OwnerClass->GetSuperClass();
+		if (OwnerSuperClass)
+		{
+			if (const UVerseClass* VerseSuperClass = Cast<UVerseClass>(OwnerSuperClass))
+			{
+				TrackDefaultInitializedPropertiesInCDO(CDO, Class, VerseSuperClass);
+			}
+		}
+
 		// If a property has been initialized by the Verse class' CDO then we consider everything
 		// under it (i.e., any sub-objects) as initialized.
 		for (const TFieldPath<FProperty>& OwnerFieldPath : OwnerClass->PropertiesWrittenByInitCDO)
@@ -1525,47 +1623,47 @@ namespace UE
 					UE::FInitializedPropertyValueState(CDO).Set(Property);
 				}
 
-				// Keep track of visited property-owner pairs to avoid referencing cycles.
-				TSet<TTuple<const FProperty*, void*>> VisitedPropOwners;
+				// Keep track of visited property-parent pairs to avoid referencing cycles.
+				TSet<TTuple<const FProperty*, void*>> VisitedPropParents;
 
 				FPropertyVisitorPath Path;
 				FPropertyVisitorData VisitorData(CDO, /*ParentStructData*/CDO);
 				FPropertyVisitorContext VisitorContext(Path, VisitorData, FPropertyVisitorContext::EScope::All);
-				PropertyVisitorHelpers::VisitProperty(Class, Property, VisitorContext, [CDO, &VisitedPropOwners](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow
+				PropertyVisitorHelpers::VisitProperty(Class, Property, VisitorContext, [CDO, &VisitedPropParents](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow
 				{
 					const FPropertyVisitorPath& PropertyPath = Context.Path;
 					const FPropertyVisitorData& Data = Context.Data;
 					const FProperty* Property = PropertyPath.Top().Property;
-					void* Owner = Data.ParentStructData;
-					TTuple<const FProperty*, void*> PropOwner(Property, Owner);
+					void* Parent = Data.ParentStructData;
+					TTuple<const FProperty*, void*> PropParent(Property, Parent);
 
-					if (!Property || VisitedPropOwners.Contains(PropOwner))
+					if (!Property || VisitedPropParents.Contains(PropParent))
 					{
 						return EPropertyVisitorControlFlow::StepOver;
 					}
 
 					bool bIsInCDO = true;
 
-					const UStruct* OwnerType = PropertyPath.Top().ParentStructType;
+					const UStruct* ParentType = PropertyPath.Top().ParentStructType;
 
-					if (OwnerType && OwnerType->IsChildOf<UObject>())
+					if (ParentType && ParentType->IsChildOf<UObject>())
 					{
-						const UObject* OwnerObject = (const UObject*)Owner;
+						const UObject* ParentObject = (const UObject*)Parent;
 
-						if (OwnerObject && (OwnerObject != CDO))
+						if (ParentObject && (ParentObject != CDO))
 						{
-							bIsInCDO = OwnerObject->IsInOuter(CDO);
+							bIsInCDO = ParentObject->IsInOuter(CDO);
 						}
 					}
 
-					// It is possible for the property and owner types to differ during re-instancing
+					// It is possible for the property and parent types to differ during re-instancing
 					// when a new CDO is created. Skip tracking in this case.
-					if (bIsInCDO && OwnerType && Property->HasAnyPropertyFlags(CPF_RequiredParm) && OwnerType->IsChildOf(Property->GetOwnerStruct()))
+					if (bIsInCDO && ParentType && Property->HasAnyPropertyFlags(CPF_RequiredParm) && ParentType->IsChildOf(Property->GetOwnerStruct()))
 					{
-						UE::FInitializedPropertyValueState(OwnerType, Owner).Set(Property);
+						UE::FInitializedPropertyValueState(ParentType, Parent).Set(Property);
 					}
 
-					VisitedPropOwners.Add(PropOwner);
+					VisitedPropParents.Add(PropParent);
 
 					if (bIsInCDO)
 					{
@@ -1648,7 +1746,7 @@ namespace UE
 		// This is necessary for Verse struct properties, because struct types do not store their initialization state 
 		// in any way outside of IDOs (in contrast to classes which use an annotation system).
 		// NOTE: if IDOs become the only system for tracking initialization state then we should deprecate the use of:
-		// TrackDefaultInitializedProperties in UStruct.
+		// TrackDefaultInitializedProperties in UVerseClass.
 		if (const UVerseClass* OwnerVerseClass = Cast<UVerseClass>(OwnerClass))
 		{
 			TrackDefaultInitializedPropertiesInCDO(NewClass->GetDefaultObject(), NewClass, OwnerVerseClass);
@@ -1765,92 +1863,6 @@ UObject* ResolveInstanceDataObject(UObject* Object)
 	UObject* InstanceDataObject = FPropertyBagRepository::Get().FindInstanceDataObject(Object);
 	return InstanceDataObject ? InstanceDataObject : Object;
 }
-
-namespace Private
-{
-
-static bool CanCreateIDOForConstructedObject(UObject* Object)
-{
-	bool bCanCreateIDO = false;
-
-	const UClass* ObjectClass = Object->GetClass();
-
-	// Ignore objects created very early in the initialization of CoreUObject.
-	if (ObjectClass && ObjectClass->GetClass())
-	{
-		// Do not create IDOs for the following types of objects:
-		// - Object that will be loaded: we handle those via FScopedObjectSerializeContext.
-		// - CDOs: created when the IDO class is created.
-		// - Archetypes: created on-demand.
-		// - Transient objects.
-		// - Objects with an obsolete type.
-		// - Types that do not support IDOs.
-		// - IDOs: we don't want to create IDOs for IDOs.
-		if (!Object->HasAnyFlags(RF_NeedLoad | RF_ClassDefaultObject | RF_ArchetypeObject | RF_Transient)
-			&& !Object->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading)
-			&& !ObjectClass->HasAnyClassFlags(CLASS_NewerVersionExists)
-			&& IsInstanceDataObjectSupportEnabledForClass(ObjectClass)
-			&& !Object->IsInPackage(GetTransientPackage()))
-		{
-			// Assume this object is getting loaded if an object is being serialized, so skip IDO creation.
-			const FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-			if (!SerializeContext || !SerializeContext->SerializedObject)
-			{
-				bCanCreateIDO = !IsInstanceDataObject(Object) && IsInstanceDataObjectSupportEnabled(Object);
-			}
-		}
-	}
-
-	return bCanCreateIDO;
-}
-
-static bool TryCreateIDOForConstructedObject_Recursive(UObject* Object)
-{
-	bool bDidCreateIDO = false;
-
-	if (CanCreateIDOForConstructedObject(Object))
-	{
-		UObject* IDO = CreateInstanceDataObject(Object);
-		bDidCreateIDO = (IDO != nullptr);
-	}
-	TArray<UObject*> SubObjects;
-	constexpr bool bIncludeNestedObjects = false;
-	GetObjectsWithOuter(Object, SubObjects, bIncludeNestedObjects);
-	for (UObject* SubObject : SubObjects)
-	{
-		if (TryCreateIDOForConstructedObject_Recursive(SubObject))
-		{
-			bDidCreateIDO = true;
-		}
-	}
-
-	return bDidCreateIDO;
-}
-
-bool TryCreateIDOForConstructedObject(UObject* Object, bool bCreateIDOsForSubObjects)
-{
-	bool bDidCreateIDO = false;
-
-	if (bEnableIDOOnSpawnedObjects)
-	{
-		UE_AUTORTFM_ONCOMMIT(Object, bDidCreateIDO, bCreateIDOsForSubObjects)
-		{
-			if (bCreateIDOsForSubObjects)
-			{
-				bDidCreateIDO = TryCreateIDOForConstructedObject_Recursive(Object);
-			}
-			else if (CanCreateIDOForConstructedObject(Object))
-			{
-				UObject* IDO = CreateInstanceDataObject(Object);
-				bDidCreateIDO = (IDO != nullptr);
-			}
-		};
-	}
-
-	return bDidCreateIDO;
-}
-
-} // Private
 
 } // UE
 

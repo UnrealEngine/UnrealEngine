@@ -71,6 +71,9 @@ public:
 	/** Returns true if calling HasAcknowledgedAllReliableData on all data streams also returns true. */
 	IRISCORE_API virtual bool HasAcknowledgedAllReliableData() const override;
 
+	/** Returns true if HasDebugDataToSend returns true for any data stream. */
+	IRISCORE_API virtual bool HasDebugDataToSend() const override;
+
 	// DataStreamManager specifics
 
 	/**

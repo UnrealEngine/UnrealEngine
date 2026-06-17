@@ -40,16 +40,15 @@ NeutralJointPool::NeutralJointPool(const Reader* deltaArchetype, ConstArrayView<
         RawNeutralJoints dnaJoints{dnas[dnaIdx], memRes};
         toWorldSpace(getJointParentIndex, dnaJoints);
 
-        const auto setValues =
-            [](const RawVector3Vector& dnaJoints_,
-               const RawVector3Vector& archJoints_,
-               XYZBlock<16>& dest,
-               std::uint16_t jntIdx) {
-                const auto offset = static_cast<std::uint16_t>(jntIdx % blockSize);
-                dest.Xs[offset] = dnaJoints_.xs[jntIdx] - archJoints_.xs[jntIdx];
-                dest.Ys[offset] = dnaJoints_.ys[jntIdx] - archJoints_.ys[jntIdx];
-                dest.Zs[offset] = dnaJoints_.zs[jntIdx] - archJoints_.zs[jntIdx];
-            };
+        const auto setValues = [](const RawVector3Vector& dnaJoints_,
+                                  const RawVector3Vector& archJoints_,
+                                  XYZBlock<16>& dest,
+                                  std::uint16_t jntIdx) {
+            const auto offset = static_cast<std::uint16_t>(jntIdx % blockSize);
+            dest.Xs[offset] = dnaJoints_.xs[jntIdx] - archJoints_.xs[jntIdx];
+            dest.Ys[offset] = dnaJoints_.ys[jntIdx] - archJoints_.ys[jntIdx];
+            dest.Zs[offset] = dnaJoints_.zs[jntIdx] - archJoints_.zs[jntIdx];
+        };
 
         for (std::uint16_t blockIdx = 0u; blockIdx < endIdx; blockIdx++) {
             auto& destTranslation = dnaTranslations[blockIdx][dnaIdx];
@@ -96,9 +95,9 @@ Vector3 NeutralJointPool::getDNANeutralJointWorldTranslation(std::uint16_t dnaIn
     if (dnaIndex >= bucket.size()) {
         return {};
     }
-    Vector3 jointTranslation {archJoints.translations.xs[jointIndex],
-                              archJoints.translations.ys[jointIndex],
-                              archJoints.translations.zs[jointIndex]};
+    Vector3 jointTranslation{archJoints.translations.xs[jointIndex],
+                             archJoints.translations.ys[jointIndex],
+                             archJoints.translations.zs[jointIndex]};
     const auto& dnaBlock = bucket[dnaIndex];
     const auto offset = static_cast<std::uint32_t>(jointIndex % blockSize);
     jointTranslation.x += dnaBlock.Xs[offset];
@@ -126,9 +125,9 @@ Vector3 NeutralJointPool::getDNANeutralJointWorldRotation(std::uint16_t dnaIndex
     if (dnaIndex >= bucket.size()) {
         return {};
     }
-    Vector3 jointRotation {archJoints.rotations.xs[jointIndex],
-                           archJoints.rotations.ys[jointIndex],
-                           archJoints.rotations.zs[jointIndex]};
+    Vector3 jointRotation{archJoints.rotations.xs[jointIndex],
+                          archJoints.rotations.ys[jointIndex],
+                          archJoints.rotations.zs[jointIndex]};
     const auto& dnaBlock = bucket[dnaIndex];
     const auto offset = static_cast<std::size_t>(jointIndex % blockSize);
     jointRotation.x += dnaBlock.Xs[offset];
@@ -141,9 +140,7 @@ Vector3 NeutralJointPool::getArchetypeNeutralJointWorldRotation(std::uint16_t jo
     if (jointIndex >= archJoints.rotations.size()) {
         return {};
     }
-    return {archJoints.rotations.xs[jointIndex],
-            archJoints.rotations.ys[jointIndex],
-            archJoints.rotations.zs[jointIndex]};
+    return {archJoints.rotations.xs[jointIndex], archJoints.rotations.ys[jointIndex], archJoints.rotations.zs[jointIndex]};
 }
 
 }  // namespace gs4

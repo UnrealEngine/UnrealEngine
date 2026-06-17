@@ -106,7 +106,7 @@ void FADPCMAudioInfo::SeekToFrameInternal(const uint32 InSeekFrame)
 	}
 	
 	float SeekTimeSeconds = InSeekFrame / static_cast<float>(*WaveInfo.pSamplesPerSec);
-	UE_LOG(LogAudio, Verbose, TEXT("Seeking ADPCM source to %.3f sec"), SeekTimeSeconds);
+	UE_LOGF(LogAudio, Verbose, "Seeking ADPCM source to %.3f sec", SeekTimeSeconds);
 
 	if (InSeekFrame == 0)
 	{
@@ -123,12 +123,14 @@ void FADPCMAudioInfo::SeekToFrameInternal(const uint32 InSeekFrame)
 
 	// Calculate block index & force SeekTime to be in bounds.
 	check(WaveInfo.pSamplesPerSec != nullptr);
+	check(TotalSamplesPerChannel > 1);
+
 	uint32 SeekedSamples = InSeekFrame;
 	TotalSamplesStreamed = FMath::Min<uint32>(SeekedSamples, TotalSamplesPerChannel - 1);
 
 	const uint32 HeaderOffset = static_cast<uint32>(WaveInfo.SampleDataStart - SrcBufferData);
 	
-	if (!StreamingSoundWave)
+	if (!StreamingSoundWaveData)
 	{
 		// For the non streaming case:
 		if (Format == WAVE_FORMAT_LPCM)
@@ -151,13 +153,13 @@ void FADPCMAudioInfo::SeekToFrameInternal(const uint32 InSeekFrame)
 	}
 	else
 	{
-		if (StreamingSoundWave->GetNumChunks() == 0)
+		if (StreamingSoundWaveData->GetNumChunks() == 0)
 		{
-			UE_LOG(LogAudio, Error, TEXT("Entered streaming seek path with a non-streaming sound!"));
+			UE_LOGF(LogAudio, Error, "Entered streaming seek path with a non-streaming sound!");
 			return;
 		}
 
-		const uint32 TotalStreamingChunks = StreamingSoundWave->GetNumChunks();
+		const uint32 TotalStreamingChunks = StreamingSoundWaveData->GetNumChunks();
 
 		if (Format == WAVE_FORMAT_ADPCM)
 		{
@@ -168,7 +170,7 @@ void FADPCMAudioInfo::SeekToFrameInternal(const uint32 InSeekFrame)
 			const int32 ChannelBlockSize = BlockSize * NumChannels;
 			for (uint32 BlockIndex = 0; BlockIndex < CurrentCompressedBlockIndex; ++BlockIndex)
 			{
-				const uint32 SizeOfChunk = StreamingSoundWave->GetSizeOfChunk(CurrentChunkIndex);
+				const uint32 SizeOfChunk = StreamingSoundWaveData->GetSizeOfChunk(CurrentChunkIndex);
 				if (CurrentChunkBufferOffset + ChannelBlockSize >= SizeOfChunk)
 				{
 					const uint32 RemainderAfterEndOfChunk = CurrentChunkBufferOffset + ChannelBlockSize - SizeOfChunk;
@@ -196,7 +198,7 @@ void FADPCMAudioInfo::SeekToFrameInternal(const uint32 InSeekFrame)
 			const uint32 TotalByteSizeToSeek = TotalSamplesStreamed * ChannelBlockSize;	
 			
 			uint32 TargetChunkIndex = FirstChunkSampleDataIndex;
-			uint32 SizeOfTargetChunk = StreamingSoundWave->GetSizeOfChunk(TargetChunkIndex);
+			uint32 SizeOfTargetChunk = StreamingSoundWaveData->GetSizeOfChunk(TargetChunkIndex);
 			
 			uint32 CurrentBytes = 0;
 			while (CurrentBytes + SizeOfTargetChunk < TotalByteSizeToSeek)
@@ -212,7 +214,7 @@ void FADPCMAudioInfo::SeekToFrameInternal(const uint32 InSeekFrame)
 				++TargetChunkIndex;
 				CurrentBytes += SizeOfTargetChunk;
 				CurrentChunkBufferOffset -= SizeOfTargetChunk;
-				SizeOfTargetChunk = StreamingSoundWave->GetSizeOfChunk(TargetChunkIndex);
+				SizeOfTargetChunk = StreamingSoundWaveData->GetSizeOfChunk(TargetChunkIndex);
 			}
 
 			check(CurrentBytes <= TotalByteSizeToSeek);
@@ -236,7 +238,7 @@ bool FADPCMAudioInfo::ReadCompressedInfo(const uint8* InSrcBufferData, uint32 In
 	if (!InSrcBufferData)
 	{
 		FString Name = QualityInfo ? QualityInfo->DebugName : TEXT("Unknown");
-		UE_LOG(LogAudio, Error, TEXT("FADPCMAudioInfo::ReadCompressedInfo: Failed to read compressed ADPCM audio from ('%s') because there was no resource data."), *Name);
+		UE_LOGF(LogAudio, Error, "FADPCMAudioInfo::ReadCompressedInfo: Failed to read compressed ADPCM audio from ('%ls') because there was no resource data.", *Name);
 
 		return false;
 	}
@@ -248,7 +250,7 @@ bool FADPCMAudioInfo::ReadCompressedInfo(const uint8* InSrcBufferData, uint32 In
 
 	if (!WaveInfo.ReadWaveInfo((uint8*)SrcBufferData, SrcBufferDataSize, nullptr, false, &FormatHeader))
 	{
-		UE_LOG(LogAudio, Error, TEXT("FADPCMAudioInfo::ReadCompressedInfo: WaveInfo.ReadWaveInfo Failed"));
+		UE_LOGF(LogAudio, Error, "FADPCMAudioInfo::ReadCompressedInfo: WaveInfo.ReadWaveInfo Failed");
 		return false;
 	}
 
@@ -294,7 +296,7 @@ bool FADPCMAudioInfo::ReadCompressedInfo(const uint8* InSrcBufferData, uint32 In
 	}
 	else
 	{
-		UE_LOG(LogAudio, Error, TEXT("FADPCMAudioInfo::ReadCompressedInfo: Invalid format. Expected %d or %d. Got %d"), WAVE_FORMAT_LPCM, WAVE_FORMAT_ADPCM, Format);
+		UE_LOGF(LogAudio, Error, "FADPCMAudioInfo::ReadCompressedInfo: Invalid format. Expected %d or %d. Got %d", WAVE_FORMAT_LPCM, WAVE_FORMAT_ADPCM, Format);
 		return false;
 	}
 
@@ -479,25 +481,21 @@ void FADPCMAudioInfo::ResetSeekState()
 	bNewSeekRequest = false;
 }
 
-bool FADPCMAudioInfo::StreamCompressedInfoInternal(const FSoundWaveProxyPtr& InWaveProxy, struct FSoundQualityInfo* QualityInfo)
+bool FADPCMAudioInfo::StreamCompressedInfoInternal(const TSharedRef<const FSoundWaveData>& InWaveData, struct FSoundQualityInfo* QualityInfo)
 {
 	FScopeLock ScopeLock(&CurCompressedChunkHandleCriticalSection);
 
 	check(QualityInfo);
-	check(StreamingSoundWave == InWaveProxy);
-	if (!ensure(InWaveProxy.IsValid()))
-	{
-		return false;
-	}
+	check(StreamingSoundWaveData == InWaveData);
 
 	CurrentChunkIndex = 0;
 
 	// Get the first chunk of audio data (should already be loaded)
-	uint8 const* ChunkData = GetLoadedChunk(InWaveProxy, CurrentChunkIndex, CurrentChunkDataSize);
+	uint8 const* ChunkData = GetLoadedChunk(*InWaveData, CurrentChunkIndex, CurrentChunkDataSize);
 
 	if (ChunkData == nullptr)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("FADPCMAudioInfo::StreamCompressedInfoInternal: Failed to get loaded chunk at index '%u'"), CurrentChunkIndex);
+		UE_LOGF(LogAudio, Warning, "FADPCMAudioInfo::StreamCompressedInfoInternal: Failed to get loaded chunk at index '%u'", CurrentChunkIndex);
 		return false;
 	}
 
@@ -509,7 +507,7 @@ bool FADPCMAudioInfo::StreamCompressedInfoInternal(const FSoundWaveProxyPtr& InW
 	constexpr bool bHeaderDataOnly = true;
 	if (!WaveInfo.ReadWaveInfo(static_cast<const uint8*>(ChunkData), CurrentChunkDataSize, &ErrorMsg, bHeaderDataOnly, &FormatHeader))
 	{
-		UE_LOG(LogAudio, Warning, TEXT("FADPCMAudioInfo::StreamCompressedInfoInternal: Failed to read WaveInfo: %s"), *ErrorMsg);
+		UE_LOGF(LogAudio, Warning, "FADPCMAudioInfo::StreamCompressedInfoInternal: Failed to read WaveInfo: %ls", *ErrorMsg);
 		return false;
 	}
 	
@@ -519,7 +517,7 @@ bool FADPCMAudioInfo::StreamCompressedInfoInternal(const FSoundWaveProxyPtr& InW
 	if (((uint32)SampleDataOffset) >= CurrentChunkDataSize)
 	{
 		++CurrentChunkIndex;
-		ChunkData = GetLoadedChunk(InWaveProxy, CurrentChunkIndex, CurrentChunkDataSize);
+		ChunkData = GetLoadedChunk(*InWaveData, CurrentChunkIndex, CurrentChunkDataSize);
 		FirstChunkSampleDataIndex = CurrentChunkIndex;
 		FirstChunkSampleDataOffset = 0;
 	}
@@ -576,7 +574,7 @@ bool FADPCMAudioInfo::StreamCompressedInfoInternal(const FSoundWaveProxyPtr& InW
 	}
 	else
 	{
-		UE_LOG(LogAudio, Error, TEXT("FADPCMAudioInfo::StreamCompressedInfoInternal: Unsupported wave format (Neither ADPCM nor LPCM)"));
+		UE_LOGF(LogAudio, Error, "FADPCMAudioInfo::StreamCompressedInfoInternal: Unsupported wave format (Neither ADPCM nor LPCM)");
 		return false;
 	}
 
@@ -600,7 +598,7 @@ bool FADPCMAudioInfo::StreamCompressedData(uint8* Destination, bool bLooping, ui
 	// Initial sanity checks:
 	if (bDecompressorReleased)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Stream Compressed Data called after release!"));
+		UE_LOGF(LogAudio, Error, "Stream Compressed Data called after release!");
 		if (Destination != nullptr)
 		{
 			FMemory::Memzero(Destination, BufferSize);
@@ -610,13 +608,13 @@ bool FADPCMAudioInfo::StreamCompressedData(uint8* Destination, bool bLooping, ui
 
 	if (Destination == nullptr || BufferSize == 0)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Stream Compressed Info not called!"));
+		UE_LOGF(LogAudio, Error, "Stream Compressed Info not called!");
 		return false;
 	}
 
 	if (NumChannels == 0)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Stream Compressed Info not called!"));
+		UE_LOGF(LogAudio, Error, "Stream Compressed Info not called!");
 		FMemory::Memzero(Destination, BufferSize);
 		return true;
 	}
@@ -627,7 +625,7 @@ bool FADPCMAudioInfo::StreamCompressedData(uint8* Destination, bool bLooping, ui
 	// Ensure that BuffserSize is a multiple of the sample size times the number of channels
 	if (BufferSize % ChannelSampleSize != 0)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Invalid buffer size %d requested for %d channels."), BufferSize, NumChannels);
+		UE_LOGF(LogAudio, Error, "Invalid buffer size %d requested for %d channels.", BufferSize, NumChannels);
 		FMemory::Memzero(Destination, BufferSize);
 		return true;
 	}
@@ -676,7 +674,7 @@ bool FADPCMAudioInfo::StreamCompressedData(uint8* Destination, bool bLooping, ui
 						bSeekedFowardToNextChunk = false;
 					}
 
-					if (CurrentChunkIndex >= StreamingSoundWave->GetNumChunks())
+					if (CurrentChunkIndex >= StreamingSoundWaveData->GetNumChunks())
 					{
 						// If this is the case, we've seeked to the end of the file.
 						ReachedEndOfSamples = true;
@@ -694,7 +692,7 @@ bool FADPCMAudioInfo::StreamCompressedData(uint8* Destination, bool bLooping, ui
 					}
 
 					// Request the next chunk of data from the streaming engine
-					CurCompressedChunkData = GetLoadedChunk(StreamingSoundWave, CurrentChunkIndex, CurrentChunkDataSize);
+					CurCompressedChunkData = GetLoadedChunk(*StreamingSoundWaveData, CurrentChunkIndex, CurrentChunkDataSize);
 
 					if(CurCompressedChunkData == nullptr)
 					{
@@ -704,7 +702,7 @@ bool FADPCMAudioInfo::StreamCompressedData(uint8* Destination, bool bLooping, ui
 							// If we did not load chunk then bail. CurrentChunkIndex will not get incremented on the next callback so in effect another attempt will be made to fetch the chunk.
 							// Since audio streaming depends on the general data streaming mechanism used by other parts of the engine and new data is pre-fetched on the game thread, its
 							// possible a game thread stall can cause this.
-							UE_LOG(LogAudio, Verbose, TEXT("Missed Deadline chunk %d"), CurrentChunkIndex);
+							UE_LOGF(LogAudio, Verbose, "Missed Deadline chunk %d", CurrentChunkIndex);
 						}
 
 						// If we have a seek pending, or we're in the middle of playing back the file, seek forward in the chunk offset to where we would have been.
@@ -740,7 +738,7 @@ bool FADPCMAudioInfo::StreamCompressedData(uint8* Destination, bool bLooping, ui
 							CurrentChunkBufferOffset += NumCompressedBytesForCallback;
 							TotalSamplesStreamed += NumDecompressedSamplesForCallback;
 
-							const uint32 SizeOfCurrentChunk = StreamingSoundWave->GetSizeOfChunk(CurrentChunkIndex);
+							const uint32 SizeOfCurrentChunk = StreamingSoundWaveData->GetSizeOfChunk(CurrentChunkIndex);
 							if (CurrentChunkBufferOffset >= SizeOfCurrentChunk)
 							{
 								// If this is the case, we've seeked forward past the end of the chunk.
@@ -754,7 +752,7 @@ bool FADPCMAudioInfo::StreamCompressedData(uint8* Destination, bool bLooping, ui
 								CurrentChunkBufferOffset -= SizeOfCurrentChunk;
 
 								// Ensure that we have not moved past the size of our new chunk with our current callback.
-								ensureAlways(CurrentChunkBufferOffset < StreamingSoundWave->GetSizeOfChunk(CurrentChunkIndex));
+								ensureAlways(CurrentChunkBufferOffset < StreamingSoundWaveData->GetSizeOfChunk(CurrentChunkIndex));
 
 								bSeekedFowardToNextChunk = true;
 
@@ -763,7 +761,7 @@ bool FADPCMAudioInfo::StreamCompressedData(uint8* Destination, bool bLooping, ui
 									CurrentChunkBufferOffset = AlignDown(CurrentChunkBufferOffset, CompressedBlockSize);
 								}
 
-								if (CurrentChunkIndex >= StreamingSoundWave->GetNumChunks())
+								if (CurrentChunkIndex >= StreamingSoundWaveData->GetNumChunks())
 								{
 									// If this is the case, we've seeked to the end of the file.
 									ReachedEndOfSamples = true;
@@ -881,7 +879,7 @@ bool FADPCMAudioInfo::StreamCompressedData(uint8* Destination, bool bLooping, ui
 				}
 
 				// Check for the end of the audio samples and loop if needed
-				if (CurrentChunkIndex >= StreamingSoundWave->GetNumChunks())
+				if (CurrentChunkIndex >= StreamingSoundWaveData->GetNumChunks())
 				{
 					ReachedEndOfSamples = true;
 					CurrentChunkIndex = FirstChunkSampleDataIndex;
@@ -897,7 +895,7 @@ bool FADPCMAudioInfo::StreamCompressedData(uint8* Destination, bool bLooping, ui
 				}
 
 				// Request the next chunk of data from the streaming engine
-				CurCompressedChunkData = GetLoadedChunk(StreamingSoundWave, CurrentChunkIndex, CurrentChunkDataSize);
+				CurCompressedChunkData = GetLoadedChunk(*StreamingSoundWaveData, CurrentChunkIndex, CurrentChunkDataSize);
 
 				if(CurCompressedChunkData == nullptr)
 				{
@@ -908,13 +906,13 @@ bool FADPCMAudioInfo::StreamCompressedData(uint8* Destination, bool bLooping, ui
 						// CurrentChunkIndex will not get incremented on the next callback, effectively causing another attempt to fetch the chunk.
 						// Since audio streaming depends on the general data streaming mechanism used by other parts of the engine and new data is
 						// prefetched on the game tick thread, this may be caused by a game hitch.
-						UE_LOG(LogAudio, Verbose, TEXT("Missed streaming ADPCM deadline chunk %d"), CurrentChunkIndex);
+						UE_LOGF(LogAudio, Verbose, "Missed streaming ADPCM deadline chunk %d", CurrentChunkIndex);
 					}
 
 					FMemory::Memset(OutData, 0, BufferSize);
 					NumConsecutiveReadFailiures++;
 					const bool bReadAttemptTimedOut = NumConsecutiveReadFailiures > ADPCMReadFailiureTimeoutCVar;
-					UE_CLOG(bReadAttemptTimedOut, LogAudio, Warning, TEXT("ADPCM Audio Decode timed out."), bReadAttemptTimedOut);
+					UE_CLOGF(bReadAttemptTimedOut, LogAudio, Warning, "ADPCM Audio Decode timed out.");
 					return NumConsecutiveReadFailiures > ADPCMReadFailiureTimeoutCVar;
 				}
 
@@ -1011,23 +1009,23 @@ bool FADPCMAudioInfo::ReleaseStreamChunk(bool bBlockUntilReleased)
 	}
 }
 
-const uint8* FADPCMAudioInfo::GetLoadedChunk(const FSoundWaveProxyPtr& InSoundWave, uint32 ChunkIndex, uint32& OutChunkSize)
+const uint8* FADPCMAudioInfo::GetLoadedChunk(const FSoundWaveData& InSoundWaveData, uint32 ChunkIndex, uint32& OutChunkSize)
 {
 	if (ChunkIndex != 0 && FMath::RandRange(0.0f, 1.0f) < ChanceForIntentionalChunkMissCVar)
 	{
-		UE_LOG(LogAudio, Display, TEXT("Intentionally dropping a chunk here."));
+		UE_LOGF(LogAudio, Display, "Intentionally dropping a chunk here.");
 		OutChunkSize = 0;
 		return nullptr;
 	}
 
-	if (!ensure(InSoundWave.IsValid()) || ChunkIndex >= InSoundWave->GetNumChunks())
+	if (!ensure(ChunkIndex < InSoundWaveData.GetNumChunks()))
 	{
 		OutChunkSize = 0;
 		return nullptr;
 	}
 	else if (ChunkIndex == 0)
 	{
-		TArrayView<const uint8> ZerothChunk = FSoundWaveProxy::GetZerothChunk(InSoundWave, true);
+		TArrayView<const uint8> ZerothChunk = InSoundWaveData.GetZerothChunk(true);
 		OutChunkSize = ZerothChunk.Num();
 		PreviouslyRequestedChunkIndex = ChunkIndex;
 		return ZerothChunk.GetData();
@@ -1037,7 +1035,7 @@ const uint8* FADPCMAudioInfo::GetLoadedChunk(const FSoundWaveProxyPtr& InSoundWa
 		const bool bIsSeekingOrLooping = bSeekPendingRead || ChunkIndex == FirstChunkSampleDataIndex;
 		ensureAlwaysMsgf(bIsSeekingOrLooping || ChunkIndex == PreviouslyRequestedChunkIndex || ChunkIndex == PreviouslyRequestedChunkIndex + 1, TEXT("ADPCM playback error! We skipped from the end of chunk %d to the beginning of chunk %d."), PreviouslyRequestedChunkIndex, ChunkIndex);
 
-		CurCompressedChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(InSoundWave, ChunkIndex, false, true);
+		CurCompressedChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(InSoundWaveData.AsShared(), ChunkIndex, false, true);
 		OutChunkSize = CurCompressedChunkHandle.Num();
 
 		PreviouslyRequestedChunkIndex = ChunkIndex;

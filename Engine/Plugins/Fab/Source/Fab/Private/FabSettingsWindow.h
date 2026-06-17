@@ -25,7 +25,7 @@ struct SFabSettingsWindow : public SCompoundWidget
 		Window = InArgs._WidgetWindow;
 
 		TSharedPtr<SBox> DetailsViewBox;
-		ChildSlot[SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight().Padding(2)[SAssignNew(DetailsViewBox, SBox).MaxDesiredHeight(450.0f).MinDesiredWidth(550.0f)]];
+		ChildSlot[SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight().Padding(2)[SAssignNew(DetailsViewBox, SBox).MaxDesiredHeight(550.0f).MinDesiredWidth(550.0f)]];
 
 		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		FDetailsViewArgs DetailsViewArgs;

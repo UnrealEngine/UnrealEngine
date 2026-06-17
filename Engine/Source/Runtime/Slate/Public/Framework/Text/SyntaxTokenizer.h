@@ -40,7 +40,7 @@ public:
 		TArray<FToken> Tokens;
 	};
 
-	virtual ~ISyntaxTokenizer() {};
+	virtual ~ISyntaxTokenizer() = default;
 	
 	virtual void Process(TArray<FTokenizedLine>& OutTokenizedLines, const FString& Input) = 0;
 };

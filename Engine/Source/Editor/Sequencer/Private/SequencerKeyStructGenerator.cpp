@@ -133,7 +133,7 @@ void FSequencerKeyStructGenerator::FinalizeNewKeyStruct(UMovieSceneKeyStructType
 	check(InStruct);
 
 	// Add the time property to the head of the property linked list (so it shows first)
-	FStructProperty* NewTimeProperty = new FStructProperty(InStruct, "Time", RF_NoFlags);
+	FStructProperty* NewTimeProperty = new FStructProperty(InStruct, "Time");
 	NewTimeProperty->SetPropertyFlags(CPF_Edit);
 	NewTimeProperty->SetMetaData("Category", TEXT("Key"));
 	NewTimeProperty->ArrayDim = 1;

@@ -126,7 +126,7 @@ UAIAsyncTaskBlueprintProxy* UAIBlueprintHelperLibrary::CreateMoveToProxyObject(U
 		}
 		else
 		{
-			UE_LOG(LogAIBlueprint, Warning, TEXT("Empty (None) world context as well as Pawn passed in while trying to create a MoveTo proxy"));
+			UE_LOGF(LogAIBlueprint, Warning, "Empty (None) world context as well as Pawn passed in while trying to create a MoveTo proxy");
 			return nullptr;
 		}
 	}
@@ -148,9 +148,16 @@ UAIAsyncTaskBlueprintProxy* UAIBlueprintHelperLibrary::CreateMoveToProxyObject(U
 	}
 
 	UAIAsyncTaskBlueprintProxy* MyObj = nullptr;
-	AAIController* AIController = Cast<AAIController>(Pawn->GetController());
-	if (AIController != nullptr
-		&& ensureMsgf(IsValid(AIController), TEXT("Unusable AIController pointer fetched from Pawn (i.e., garbage)")))
+
+	// Make sure the controller is still a valid Actor that can be stored in a weak pointer.
+	// This early validation is a tentative fix for low occurence crashes where the AAIController
+	// pointer is considered valid by IsValid() (which validates for non-null ptr and without Garbage flag)
+	// but then TWeakObjectPtr<>::Get would return null (potentially unreachable) when trying to access
+	// the ReceiveMoveCompleted delegate below.
+	// We don't want to perform the MoveTo at all in that case.
+	const TWeakObjectPtr WeakAIController = Cast<AAIController>(Pawn->GetController());
+	const TStrongObjectPtr<AAIController> AIController = WeakAIController.Pin();
+	if (AIController != nullptr)
 	{
 		UWorld* World = GEngine->GetWorldFromContextObjectChecked(WorldContextObject);
 		MyObj = NewObject<UAIAsyncTaskBlueprintProxy>(World);
@@ -170,11 +177,11 @@ UAIAsyncTaskBlueprintProxy* UAIBlueprintHelperLibrary::CreateMoveToProxyObject(U
 		MoveReq.SetNavigationFilter(AIController->GetDefaultNavigationFilterClass());
 		MoveReq.SetCanStrafe(AIController->bAllowStrafe);
 
-		FPathFollowingRequestResult ResultData = AIController->MoveTo(MoveReq);
+		const FPathFollowingRequestResult ResultData = AIController->MoveTo(MoveReq);
 		switch (ResultData.Code)
 		{
 		case EPathFollowingRequestResult::RequestSuccessful:
-			MyObj->AIController = AIController;
+			MyObj->AIController = WeakAIController;
 			MyObj->AIController->ReceiveMoveCompleted.AddDynamic(MyObj, &UAIAsyncTaskBlueprintProxy::OnMoveCompleted);
 			MyObj->MoveRequestId = ResultData.MoveId;
 			break;
@@ -453,7 +460,7 @@ void UAIBlueprintHelperLibrary::SimpleMoveToActor(AController* Controller, const
 	UNavigationSystemV1* NavSys = Controller ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(Controller->GetWorld()) : nullptr;
 	if (NavSys == nullptr || Goal == nullptr || Controller == nullptr || Controller->GetPawn() == nullptr)
 	{
-		UE_LOG(LogNavigation, Warning, TEXT("UNavigationSystemV1::SimpleMoveToActor called for NavSys:%s Controller:%s controlling Pawn:%s with goal actor %s (if any of these is None then there's your problem"),
+		UE_LOGF(LogNavigation, Warning, "UNavigationSystemV1::SimpleMoveToActor called for NavSys:%ls Controller:%ls controlling Pawn:%ls with goal actor %ls (if any of these is None then there's your problem",
 			*GetNameSafe(NavSys), *GetNameSafe(Controller), Controller ? *GetNameSafe(Controller->GetPawn()) : TEXT("NULL"), *GetNameSafe(Goal));
 		return;
 	}
@@ -517,7 +524,7 @@ void UAIBlueprintHelperLibrary::SimpleMoveToLocation(AController* Controller, co
 	UNavigationSystemV1* NavSys = Controller ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(Controller->GetWorld()) : nullptr;
 	if (NavSys == nullptr || Controller == nullptr || Controller->GetPawn() == nullptr)
 	{
-		UE_LOG(LogNavigation, Warning, TEXT("UNavigationSystemV1::SimpleMoveToActor called for NavSys:%s Controller:%s controlling Pawn:%s (if any of these is None then there's your problem"),
+		UE_LOGF(LogNavigation, Warning, "UNavigationSystemV1::SimpleMoveToActor called for NavSys:%ls Controller:%ls controlling Pawn:%ls (if any of these is None then there's your problem",
 			*GetNameSafe(NavSys), *GetNameSafe(Controller), Controller ? *GetNameSafe(Controller->GetPawn()) : TEXT("NULL"));
 		return;
 	}

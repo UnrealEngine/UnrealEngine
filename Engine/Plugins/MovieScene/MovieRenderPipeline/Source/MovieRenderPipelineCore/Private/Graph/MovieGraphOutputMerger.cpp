@@ -99,7 +99,8 @@ namespace UE::MovieGraph
 					LocalWeakPipeline.Get(),
 					EvaluatedConfig.Get(),
 					Payload->TraversalContext,
-					AdditionalFormatArgs);
+					AdditionalFormatArgs,
+					Payload);
 
 				FinalFilePath = UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FileNameFormatString, ResolveParams, MergedFormatArgs);
 			}

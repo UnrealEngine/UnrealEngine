@@ -60,7 +60,7 @@ int32 UFileServerCommandlet::Main( const FString& Params )
 	{
 		if (!FGuid::Parse(InstanceIdString, InstanceId))
 		{
-			UE_LOG(LogFileServerCommandlet, Warning, TEXT("Invalid InstanceId on command line: %s"), *InstanceIdString);
+			UE_LOGF(LogFileServerCommandlet, Warning, "Invalid InstanceId on command line: %ls", *InstanceIdString);
 		}
 	}
 
@@ -72,7 +72,7 @@ int32 UFileServerCommandlet::Main( const FString& Params )
 
 	if ((NetworkFileServer == NULL) || !NetworkFileServer->GetAddressList(AddressList))
 	{
-		UE_LOG(LogFileServerCommandlet, Error, TEXT("Failed to create network file server"));
+		UE_LOGF(LogFileServerCommandlet, Error, "Failed to create network file server");
 
 		return -1;
 	}

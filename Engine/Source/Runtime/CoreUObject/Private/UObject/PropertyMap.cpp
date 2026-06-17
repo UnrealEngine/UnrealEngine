@@ -11,6 +11,8 @@
 #include "UObject/PropertyTag.h"
 #include "UObject/UnrealTypePrivate.h"
 #include "UObject/UObjectThreadContext.h"
+#include "UObject/CommonFNames.h"
+#include "UObject/InstanceDataObjectUtils.h"
 
 namespace UEMapProperty_Private
 {
@@ -148,8 +150,8 @@ namespace UEMapProperty_Private
 
 IMPLEMENT_FIELD(FMapProperty)
 
-FMapProperty::FMapProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags, EMapPropertyFlags InMapFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FMapProperty::FMapProperty(FFieldVariant InOwner, const FName& InName, EMapPropertyFlags InMapFlags)
+	: Super(InOwner, InName)
 {
 	// These are expected to be set post-construction by AddCppProperty
 	KeyProp = nullptr;
@@ -228,7 +230,7 @@ void FMapProperty::LinkInternal(FArchive& Ar)
 	Super::LinkInternal(Ar);
 }
 
-bool FMapProperty::Identical(const void* A, const void* B, uint32 PortFlags) const
+bool FMapProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	checkSlow(KeyProp);
 	checkSlow(ValueProp);
@@ -264,7 +266,7 @@ void FMapProperty::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 	}
 }
 
-void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, const void* Defaults) const
+void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, const void* Defaults) const
 {
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 	const bool bUPS = UnderlyingArchive.UseUnversionedPropertySerialization();
@@ -366,7 +368,17 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 								KeyProp->SerializeItem(RemovedArray.EnterElement().EnterRecord().EnterField(TEXT("Key")), TempKeyValueStorage);
 							}
 
-							if (MapHelper.RemovePair(TempKeyValueStorage))
+							bool bPersistOverride = MapHelper.RemovePair(TempKeyValueStorage);
+
+#if WITH_EDITORONLY_DATA
+							// remove operations for unknown properties should be persisted regardless of whether they can be found in the map because it's possible
+							// the lack of CDO constructor is causing an element to be missing that otherwise would've been present
+							if (!bPersistOverride)
+							{
+								bPersistOverride |= UE::IsSerializingUnknownData(UnderlyingArchive, this);
+							}
+#endif
+							if (bPersistOverride)
 							{
 								// Need to fetch the MapOverriddenPropertyNode every loop as the previous might have reallocated the node.
 								if (FOverriddenPropertyNode* MapOverriddenPropertyNode = OverriddenProperties ? OverriddenProperties->RestoreOverriddenPropertyOperation(EOverriddenPropertyOperation::Modified, UnderlyingArchive.GetSerializedPropertyChain(), /*Property*/nullptr) : nullptr)
@@ -510,7 +522,7 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 			else
 			{
 				// Container for temporarily tracking some indices
-				TArray<int32> RemovedIndices;
+				TArray<FScopedPropertyValue> RemovedKeys;
 				TArray<int32> AddedIndices;
 				TSet<int32> ModifiedIndices;
 				TSet<int32> ShadowedIndices;
@@ -561,10 +573,9 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 									{
 										case EOverriddenPropertyOperation::Remove:
 										{
-											const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(DefaultsMapHelper);
-											if (InternalIndex != INDEX_NONE)
+											if (FScopedPropertyValue Found = SubNode.GetNodeID().ToMapKey(DefaultsMapHelper))
 											{
-												RemovedIndices.Add(InternalIndex);
+												RemovedKeys.Emplace(MoveTemp(Found));
 											}
 											break;
 										}
@@ -627,14 +638,14 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 					checkf(Defaults, TEXT("Expecting overridable serialization to have defaults to compare to"));
 					FScriptMapHelper DefaultsMapHelper(this, Defaults);
 
-					int32 NumRemoved = bReplaceMap ? INDEX_NONE : RemovedIndices.Num();
+					int32 NumRemoved = bReplaceMap ? INDEX_NONE : RemovedKeys.Num();
 					FStructuredArchive::FArray RemovedArray = Record.EnterArray(TEXT("Removed"), NumRemoved);
-					for (int32 i : RemovedIndices)
+					for (const FScopedPropertyValue& Key : RemovedKeys)
 					{
 						FStructuredArchive::FRecord EntryRecord = RemovedArray.EnterElement().EnterRecord();
 						UE::FSerializedPropertyPathScope SerializedPropertyPath(Context, {UE::NAME_Key});
 						FSerializedPropertyScope SerializedProperty(UnderlyingArchive, KeyProp, this);
-						KeyProp->SerializeItem(EntryRecord.EnterField(TEXT("Key")), DefaultsMapHelper.GetKeyPtr(i));
+						KeyProp->SerializeItem(EntryRecord.EnterField(TEXT("Key")), Key.GetData());
 					}
 
 					int32 NumModified = ModifiedIndices.Num();
@@ -679,22 +690,52 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 			CopyValuesInternal(Value, Defaults, 1);
 		}
 
+		const bool bIsLoadingToUnknownPropertyTree =
+#if WITH_EDITORONLY_DATA
+			FUObjectThreadContext::Get().GetSerializeContext()->bIsLoadingToUnknownPropertyTree;
+#else
+			false;
+#endif
+		uint8* TempKeyValueStorage = nullptr;
+		uint8* TempElementValueStorage = nullptr;
+		ON_SCOPE_EXIT
+		{
+			if (TempKeyValueStorage)
+			{
+				if (TempElementValueStorage)
+				{
+					ValueProp->DestroyValue(TempElementValueStorage);
+				}
+				KeyProp->DestroyValue(TempKeyValueStorage);
+				FMemory::Free(TempKeyValueStorage);
+			}
+		};
+		if (bIsLoadingToUnknownPropertyTree)
+		{
+			// When loading into the unknown property tree the key type may be an unknown struct and therefore unhashable. In that case we can't add it to the map. 
+			// Luckily we don't actually care about truly loading the data since we're just harvesting type info. We'll skip adding it and instead serialize into a temp location
+			TempKeyValueStorage = (uint8*)FMemory::Malloc(MapLayout.SetLayout.Size);
+			KeyProp->InitializeValue(TempKeyValueStorage);
+			TempElementValueStorage = TempKeyValueStorage + MapLayout.ValueOffset;
+			ValueProp->InitializeValue(TempElementValueStorage);
+		}
+
 		if (!Defaults || MapHelper.Num() == 0 || bReplaceMap) // Faster loading path when loading into an empty map or replacing the entire map
 		{
 			if (NumKeysToRemove && !bReplaceMap)
 			{
 				// Load and discard keys to remove, map is empty
-				void* TempKeyValueStorage = FMemory::Malloc(MapLayout.SetLayout.Size);
-				KeyProp->InitializeValue(TempKeyValueStorage);
+				if (!TempKeyValueStorage)
+				{
+					TempKeyValueStorage = (uint8*)FMemory::Malloc(MapLayout.SetLayout.Size);
+					KeyProp->InitializeValue(TempKeyValueStorage);
+				}
 
 				FSerializedPropertyScope SerializedProperty(UnderlyingArchive, KeyProp, this);
 				for (; NumKeysToRemove; --NumKeysToRemove)
 				{
 					KeyProp->SerializeItem(KeysToRemoveArray.EnterElement(), TempKeyValueStorage);
 				}
-
-				KeyProp->DestroyValue(TempKeyValueStorage);
-				FMemory::Free(TempKeyValueStorage);
 			}
 
 			int32 NumEntries = 0;
@@ -705,37 +746,55 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 			for (; NumEntries; --NumEntries)
 			{
 				FStructuredArchive::FRecord EntryRecord = EntriesArray.EnterElement().EnterRecord();
-				int32 Index = MapHelper.AddDefaultValue_Invalid_NeedsRehash();
+
+
+				void* KeyPtr;
+				void* ValuePtr;
+				if (bIsLoadingToUnknownPropertyTree)
+				{
+					KeyPtr = TempKeyValueStorage;
+					ValuePtr = TempElementValueStorage;
+				}
+				else
+				{
+					int32 Index = MapHelper.AddDefaultValue_Invalid_NeedsRehash();
+					KeyPtr = MapHelper.GetKeyPtr(Index);
+					ValuePtr = MapHelper.GetValuePtr(Index);
+				}
+
 				{
 					UE::FSerializedPropertyPathScope SerializedPropertyPath(Context, {UE::NAME_Key});
 					FSerializedPropertyScope SerializedProperty(UnderlyingArchive, KeyProp, this);
-					KeyProp->SerializeItem(EntryRecord.EnterField(TEXT("Key")), MapHelper.GetKeyPtr(Index));
+					KeyProp->SerializeItem(EntryRecord.EnterField(TEXT("Key")), KeyPtr);
 				}
 				{
 					UE::FSerializedPropertyPathScope SerializedPropertyPath(Context, {UE::NAME_Value});
 					FSerializedPropertyScope SerializedProperty(UnderlyingArchive, ValueProp, this);
-					ValueProp->SerializeItem(EntryRecord.EnterField(TEXT("Value")), MapHelper.GetValuePtr(Index));
+					ValueProp->SerializeItem(EntryRecord.EnterField(TEXT("Value")), ValuePtr);
 				}
 			}
 
-			MapHelper.Rehash();
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			// In UE_INTERNAL_UNIVERSAL_PLACEHOLDERS environs we may lose user types
+			// and contained data will thus be unhashable - we could fix this
+			// with even better placeholder support
+			if(KeyProp->HasAnyPropertyFlags(CPF_HasGetValueTypeHash)) 
+#endif
+			if (!bIsLoadingToUnknownPropertyTree)
+			{
+				MapHelper.Rehash();
+			}
 		}
 		else // Slower loading path that mutates non-empty map
 		{
-			uint8* TempKeyValueStorage = nullptr;
-			ON_SCOPE_EXIT
-			{
-				if (TempKeyValueStorage)
-				{
-					KeyProp->DestroyValue(TempKeyValueStorage);
-					FMemory::Free(TempKeyValueStorage);
-				}
-			};
 
 			if (NumKeysToRemove)
 			{
-				TempKeyValueStorage = (uint8*)FMemory::Malloc(MapLayout.SetLayout.Size);
-				KeyProp->InitializeValue(TempKeyValueStorage);
+				if (!TempKeyValueStorage)
+				{
+					TempKeyValueStorage = (uint8*)FMemory::Malloc(MapLayout.SetLayout.Size);
+					KeyProp->InitializeValue(TempKeyValueStorage);
+				}
 
 				UE::FSerializedPropertyPathScope SerializedPropertyPath(Context, {UE::NAME_Key});
 				FSerializedPropertyScope SerializedProperty(UnderlyingArchive, KeyProp, this);
@@ -774,7 +833,7 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 					KeyProp->SerializeItem(EntryRecord.EnterField(TEXT("Key")), TempKeyValueStorage);
 				}
 
-				void* ValuePtr = MapHelper.FindOrAdd(TempKeyValueStorage);
+				void* ValuePtr = bIsLoadingToUnknownPropertyTree ? TempElementValueStorage : MapHelper.FindOrAdd(TempKeyValueStorage);
 
 				// Deserialize value into hash map-owned memory
 				{
@@ -879,9 +938,9 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 	}
 }
 
-bool FMapProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData ) const
+bool FMapProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData) const
 {
-	UE_LOG( LogProperty, Error, TEXT( "Replicated TMaps are not supported." ) );
+	UE_LOGF( LogProperty, Error, "Replicated TMaps are not supported." );
 	return 1;
 }
 
@@ -957,7 +1016,7 @@ FString FMapProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 	return TEXT("TMAP");
 }
 
-void FMapProperty::ExportText_Internal(FString& ValueStr, const void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
+void FMapProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	checkSlow(KeyProp);
 	checkSlow(ValueProp);
@@ -1096,7 +1155,7 @@ void FMapProperty::ExportText_Internal(FString& ValueStr, const void* ContainerO
 	}
 }
 
-const TCHAR* FMapProperty::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FMapProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	checkSlow(KeyProp);
 	checkSlow(ValueProp);
@@ -1251,6 +1310,11 @@ void FMapProperty::CopyValuesInternal(void* Dest, void const* Src, int32 Count) 
 {
 	check(Count == 1);
 
+	if (Dest == Src)
+	{
+		return;
+	}
+
 	FScriptMapHelper SrcMapHelper (this, Src);
 	FScriptMapHelper DestMapHelper(this, Dest);
 
@@ -1261,6 +1325,8 @@ void FMapProperty::CopyValuesInternal(void* Dest, void const* Src, int32 Count) 
 	{
 		return;
 	}
+
+	checkf(SrcMapHelper.GetMaxIndex() >= Num, TEXT("Corrupt source map: Num = %d, MaxIndex = %d"), Num, SrcMapHelper.GetMaxIndex());
 
 	for (int32 SrcIndex = 0; Num; ++SrcIndex)
 	{
@@ -1459,8 +1525,31 @@ EConvertFromTypeResult FMapProperty::ConvertFromType(const FPropertyTag& Tag, FS
 	}
 	else
 	{
+		const auto IsPotentiallyUnsafeByteProperty = []( const FProperty* P )
+		{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			if(const FByteProperty* ByteProperty = CastField<FByteProperty>(P))
+			{
+				// byte properties with enums are unambiguously enum properties
+				// but if no enum was declared we cannot know if it's a pure
+				// byte property or an enum property that lost its enum:
+				// disaster recovery is possible, but better to just resave the asset
+				// post PROPERTY_TAG_COMPLETE_TYPE_NAME:
+				return ByteProperty->Enum == nullptr;
+			}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			return false;
+		};
 		bCanSerializeKey = (KeyTypeName == KeyProp->GetID());
+		if(bCanSerializeKey && IsPotentiallyUnsafeByteProperty(KeyProp))
+		{
+			return EConvertFromTypeResult::CannotConvert;
+		}
 		bCanSerializeValue = (ValueTypeName == ValueProp->GetID());
+		if(bCanSerializeValue && IsPotentiallyUnsafeByteProperty(ValueProp))
+		{
+			return EConvertFromTypeResult::CannotConvert;
+		}
 		if ((bCanSerializeKey || KeyTypeName.IsNone()) && (bCanSerializeValue || ValueTypeName.IsNone()))
 		{
 			return EConvertFromTypeResult::UseSerializeItem;
@@ -1536,8 +1625,9 @@ EConvertFromTypeResult FMapProperty::ConvertFromType(const FPropertyTag& Tag, FS
 	// any of the elements that were not present when we saved this Map:
 	int32 NumKeysToRemove = 0;
 	FStructuredArchive::FArray KeysToRemoveArray = ValueRecord.EnterArray(TEXT("KeysToRemove"), NumKeysToRemove);
+	const bool bReplaceMap = NumKeysToRemove == INDEX_NONE;
 
-	if (NumKeysToRemove)
+	if (NumKeysToRemove && !bReplaceMap)
 	{
 		TempKeyValueStorage = (uint8*)FMemory::Malloc(MapLayout.SetLayout.Size);
 		KeyProp->InitializeValue(TempKeyValueStorage);
@@ -1573,6 +1663,11 @@ EConvertFromTypeResult FMapProperty::ConvertFromType(const FPropertyTag& Tag, FS
 
 	if (bConversionSucceeded)
 	{
+		if (bReplaceMap)
+		{
+			MapHelper.EmptyValues(Num);
+		}
+
 		if (Num != 0)
 		{
 			if (TempKeyValueStorage == nullptr)
@@ -1641,8 +1736,8 @@ EConvertFromTypeResult FMapProperty::ConvertFromType(const FPropertyTag& Tag, FS
 	// if we could not convert the property ourself, then indicate that calling code needs to advance the property
 	if (!bConversionSucceeded)
 	{
-		UE_LOG(LogClass, Warning,
-			TEXT("Map Element Type mismatch in %s - Previous (%s to %s) Current (%s to %s) for package: %s"),
+		UE_LOGF(LogClass, Warning,
+			"Map Element Type mismatch in %ls - Previous (%ls to %ls) Current (%ls to %ls) for package: %ls",
 			*WriteToString<32>(Tag.Name),
 			*WriteToString<32>(KeyPropertyTag.GetType()),
 			*WriteToString<32>(ValuePropertyTag.GetType()),
@@ -1748,8 +1843,8 @@ bool FMapProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTag* 
 
 	const UE::FPropertyTypeName KeyType = Type.GetParameter(0);
 	const UE::FPropertyTypeName ValueType = Type.GetParameter(1);
-	FField* KeyField = FField::TryConstruct(KeyType.GetName(), this, GetFName(), RF_NoFlags);
-	FField* ValueField = FField::TryConstruct(ValueType.GetName(), this, GetFName(), RF_NoFlags);
+	FField* KeyField = FField::TryConstruct(KeyType.GetName(), this, GetFName());
+	FField* ValueField = FField::TryConstruct(ValueType.GetName(), this, GetFName());
 	FProperty* KeyProperty = CastField<FProperty>(KeyField);
 	FProperty* ValueProperty = CastField<FProperty>(ValueField);
 	if (KeyProperty && ValueProperty && KeyProperty->LoadTypeName(KeyType, Tag) && ValueProperty->LoadTypeName(ValueType, Tag))

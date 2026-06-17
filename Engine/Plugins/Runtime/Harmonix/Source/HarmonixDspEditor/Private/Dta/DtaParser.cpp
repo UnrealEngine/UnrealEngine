@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Dta/DtaParser.h"
-#include "Misc/Char.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
+#include "Misc/Char.h"
 
 DEFINE_LOG_CATEGORY(LogDtaParser)
 
@@ -66,7 +66,7 @@ public:
 	const FString& GetTokenString() const { return Token; }
 
 private:
-	const FString& Token;
+	FString Token;
 };
 
 class FNode_Pair : public FParseNode
@@ -225,16 +225,18 @@ bool FDtaParser::DtaStringToJsonString(const FString& InDtaString, FString& OutJ
 		return false;
 	}
 	
-	if (!ParseToJson(Tokens, OutJsonString))
+	FString ParseError;
+	if (!ParseToJson(Tokens, OutJsonString, ParseError))
 	{
-		OutErrorMessage = LOCTEXT("DtaParserError", "Error parsing DTA").ToString();
+		OutErrorMessage = FText::Format(LOCTEXT("DtaParserError", "Error parsing DTA: {0}"),
+			FText::FromString(ParseError)).ToString();
 		return false;
 	}
 
 	return true;
 }
 
-bool FDtaParser::ParseToJson(const TArray<FString>& Tokens, FString& OutJsonString)
+bool FDtaParser::ParseToJson(const TArray<FString>& Tokens, FString& OutJsonString, FString& OutErrorMessage)
 {
 	TArray<TSharedPtr<FParseNode>> Stack;
 	for (int idx = 0; idx < Tokens.Num(); ++idx)
@@ -257,11 +259,18 @@ bool FDtaParser::ParseToJson(const TArray<FString>& Tokens, FString& OutJsonStri
 			// this should be guaranteed since we're keeping track of parens in the tokenizer
 			if (!ensure(Stack.Num() > 0))
 			{
+				OutErrorMessage = LOCTEXT("DtaParserError_UnmatchedCloseParen", "Unmatched closing parenthesis").ToString();
 				return false;
 			}
 
 			// pop off the open paren
 			Stack.Pop();
+
+			if (TempStack.Num() == 0)
+			{
+				OutErrorMessage = LOCTEXT("DtaParserError_EmptyParens", "Empty parentheses \"()\" are not valid DTA").ToString();
+				return false;
+			}
 
 			// this is a list of pairs, so we need to turn it into a dictionary
 			if (TempStack.Last()->GetType() == FParseNode::Type_Pair)
@@ -336,7 +345,7 @@ bool FDtaParser::ParseToJson(const TArray<FString>& Tokens, FString& OutJsonStri
 			}
 			else
 			{
-				// The parser has reached an invalid state!
+				OutErrorMessage = LOCTEXT("DtaParserError_SingleToken", "Expected a key-value pair but found a single token in parentheses").ToString();
 				return false;
 			}
 		}
@@ -347,15 +356,59 @@ bool FDtaParser::ParseToJson(const TArray<FString>& Tokens, FString& OutJsonStri
 		}
 	}
 
-	TSharedPtr<FNode_Object> RootObject = MakeShared<FNode_Object>();
-	while (Stack.Num())
+	if (Stack.Num() == 0)
 	{
-		TSharedPtr<FNode_Pair> Pair = StaticCastSharedPtr<FNode_Pair>(Stack.Pop());
-		check(Pair);
-		RootObject->Add(Pair);
+		OutJsonString = TEXT("{}");
+		return true;
 	}
 
-	RootObject->ToJson(OutJsonString);
+	// Check for bare tokens at root level - these are always invalid
+	// (e.g., a stray character before the first paren)
+	// also..
+	// Check if all remaining items are pairs (the common case for top-level DTA)
+	bool bAllPairs = true;
+	for (const auto& Node : Stack)
+	{
+		if (Node->GetType() == FParseNode::Type_Token)
+		{
+			OutErrorMessage = LOCTEXT("DtaParserError_BareToken", "Unexpected token outside of parentheses").ToString();
+			return false;
+		}
+
+		if (Node->GetType() != FParseNode::Type_Pair)
+		{
+			bAllPairs = false;
+		}
+	}
+
+	if (bAllPairs)
+	{
+		// Normal case: wrap top-level pairs into a root object
+		TSharedPtr<FNode_Object> RootObject = MakeShared<FNode_Object>();
+		while (Stack.Num())
+		{
+			TSharedPtr<FNode_Pair> Pair = StaticCastSharedPtr<FNode_Pair>(Stack.Pop());
+			check(Pair);
+			RootObject->Add(Pair);
+		}
+		RootObject->ToJson(OutJsonString);
+	}
+	else if (Stack.Num() == 1)
+	{
+		// Single non-pair item (e.g., a wrapped object or array)
+		Stack[0]->ToJson(OutJsonString);
+	}
+	else
+	{
+		// Multiple non-pair items: wrap in a JSON array
+		TSharedPtr<FNode_Array> RootArray = MakeShared<FNode_Array>();
+		for (const auto& Node : Stack)
+		{
+			RootArray->Add(Node);
+		}
+		RootArray->ToJson(OutJsonString);
+	}
+
 	return true;
 }
 

@@ -101,7 +101,7 @@ const FNiagaraSystemScalabilitySettings& UNiagaraEffectType::GetActiveSystemScal
 		}
 	}
 
-	//UE_LOG(LogNiagara, Warning, TEXT("Could not find active system scalability settings for EffectType %s"), *GetFullName());
+	//UE_LOGF(LogNiagara, Warning, "Could not find active system scalability settings for EffectType %ls", *GetFullName());
 
 	static FNiagaraSystemScalabilitySettings Dummy;
 	return Dummy;
@@ -117,10 +117,21 @@ const FNiagaraEmitterScalabilitySettings& UNiagaraEffectType::GetActiveEmitterSc
 		}
 	}
 
-	//UE_LOG(LogNiagara, Warning, TEXT("Could not find active emitter scalability settings for EffectType %s"), *GetFullName());
+	//UE_LOGF(LogNiagara, Warning, "Could not find active emitter scalability settings for EffectType %ls", *GetFullName());
 
 	static FNiagaraEmitterScalabilitySettings Dummy;
 	return Dummy;
+}
+
+const FNiagaraReadinessSettingsProfile* UNiagaraEffectType::FindReadinessSettingsProfile(FGameplayTag Profile)const
+{
+	FGameplayTag ProfileToUse = Profile.IsValid() ? Profile : ReadinessProfile;
+	if (ReadinessSettings)
+	{
+		return ReadinessSettings->Find(ProfileToUse);
+	}
+	
+	return nullptr;
 }
 
 #if WITH_PER_FXTYPE_PARTICLE_PERF_STATS

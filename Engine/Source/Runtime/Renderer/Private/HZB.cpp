@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HZB.h"
-#include "ScenePrivate.h"
 #include "SystemTextures.h"
 #include "RenderGraphUtils.h"
+#include "SceneRendering.h"
 
 bool operator&(EHZBType A, EHZBType B)
 {

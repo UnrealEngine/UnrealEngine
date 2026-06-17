@@ -22,5 +22,10 @@
 			"LoadingPhase": "Default"
 		},
 	],
-	"Plugins": []
+	"Plugins": [
+		{
+			"Name": "RigVM",
+			"Enabled": true
+		}
+	]
 }

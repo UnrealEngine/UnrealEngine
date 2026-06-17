@@ -235,6 +235,7 @@ class UDirectionalLightComponent : public ULightComponent
 
 	/**
 	 * Scales the lights contribution when scattered in cloud participating media. This can help counter balance the fact that our multiple scattering solution is only an approximation.
+	 * Setting this to 0 on the secondary atmospheric light will optimise the cloud tracing to only use a single light.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = AtmosphereAndCloud, meta = (HideAlphaChannel))
 	FLinearColor CloudScatteredLuminanceScale;

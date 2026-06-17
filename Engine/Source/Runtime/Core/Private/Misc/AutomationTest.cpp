@@ -68,7 +68,7 @@ namespace AutomationTest
 		bLightweightStereoTestVariants,
 		TEXT("Whether to skip variants when the baseline test fails, and skip saving screenshots for successful variants"));
 
-	FString TestTagGlobalFilter = "";
+	FString TestTagGlobalFilter;
 	static FAutoConsoleVariableRef CVarAutomationTestTagGlobalFilter(
 		TEXT("Automation.TestTagGlobalFilter"),
 		TestTagGlobalFilter,
@@ -149,18 +149,23 @@ namespace AutomationTest
 
 		return EffectiveVerbosity;
 	}
+
+	static inline bool GetTestClassAndParameters(const FString& InTest, FString* OutTestClass, FString* OutTestParameters)
+	{
+		return InTest.Split(TEXT(" "), OutTestClass, OutTestParameters, ESearchCase::CaseSensitive);
+	}
 };
 
 FAutomationTestBase::FAutomationTestBase( const FString& InName, const bool bInComplexTask )
 	: bComplexTask( bInComplexTask )
 {
 	LLM_SCOPE_BYNAME(TEXT("AutomationTest/Framework"));
-	TestName = InName;
+	TestName = InName.Replace(TEXT(" "), TEXT("_"));
 	// Register the newly created automation test into the automation testing framework
-	const bool bRegistered = FAutomationTestFramework::Get().RegisterAutomationTest( InName, this );
+	const bool bRegistered = FAutomationTestFramework::Get().RegisterAutomationTest( TestName, this );
 	if (!bRegistered)
 	{
-		UE_LOG(LogAutomationTest, Warning, TEXT("Failed to register test with the name '%s'. Test with the same name is already registered and will not be overridden."), *InName);
+		UE_LOGF(LogAutomationTest, Warning, "Failed to register test with the name '%ls'. Test with the same name is already registered and will not be overridden.", *TestName);
 	}
 }
 
@@ -258,7 +263,7 @@ void FAutomationTestFramework::FAutomationTestOutputDevice::Serialize( const TCH
 			// using this log interception stuff.
 
 			FString LogString = FString(V);
-			FString AnalyticsString = TEXT("AUTOMATIONANALYTICS");
+			FString AnalyticsString = "AUTOMATIONANALYTICS";
 			if (LogString.StartsWith(*AnalyticsString))
 			{
 				//Remove "analytics" from the string
@@ -330,7 +335,7 @@ FAutomationTestFramework& FAutomationTestFramework::Get()
 
 FString FAutomationTestFramework::GetUserAutomationDirectory() const
 {
-	const FString DefaultAutomationSubFolder = TEXT("Unreal Automation");
+	const FString DefaultAutomationSubFolder = "Unreal Automation";
 	return FString(FPlatformProcess::UserDir()) + DefaultAutomationSubFolder;
 }
 
@@ -563,7 +568,7 @@ bool FAutomationTestFramework::RunSmokeTests()
 					
 					int32 RoleIndex = 0;  //always default to "local" role index.  Only used for multi-participant tests
 					StartTestByName( TestCommand, RoleIndex );
-					const bool CurTestSuccessful = StopTest(CurExecutionInfo);
+					const bool CurTestSuccessful = GIsAutomationTesting && StopTest(CurExecutionInfo);
 
 					bAllSuccessful = bAllSuccessful && CurTestSuccessful;
 				}
@@ -578,8 +583,8 @@ bool FAutomationTestFramework::RunSmokeTests()
 				//force a failure if a smoke test takes too long
 				double SlowestTestDuration = 0;
 				const TCHAR* SlowestTestName = FindSlowestTest(OutExecutionInfoMap, /* out */ SlowestTestDuration);
-				UE_LOG(LogAutomationTest, Warning, TEXT("Smoke tests took >2s to run (%.2fs). '%s' took %dms. "
-					"SmokeFilter tier tests should take less than 1ms. Please optimize or move '%s' to a slower tier than SmokeFilter."), 
+				UE_LOGF(LogAutomationTest, Warning, "Smoke tests took >2s to run (%.2fs). '%ls' took %dms. "
+					"SmokeFilter tier tests should take less than 1ms. Please optimize or move '%ls' to a slower tier than SmokeFilter.", 
 					TotalDuration, SlowestTestName, static_cast<int32>(1000*SlowestTestDuration), SlowestTestName);
 			}
 #endif
@@ -589,11 +594,11 @@ bool FAutomationTestFramework::RunSmokeTests()
 	}
 	else if (IsRunningCommandlet() || bRequiresCookedData)
 	{
-		UE_LOG( LogAutomationTest, Log, TEXT( "Skipping unit tests for the cooked build and commandlet." ) );
+		UE_LOGF( LogAutomationTest, Log, "Skipping unit tests for the cooked build and commandlet." );
 	}
 	else if (!FPlatformProperties::IsProgram())
 	{
-		UE_LOG(LogAutomationTest, Error, TEXT("Skipping unit tests.") );
+		UE_LOGF(LogAutomationTest, Error, "Skipping unit tests." );
 		bAllSuccessful = false;
 	}
 
@@ -628,7 +633,7 @@ void FAutomationTestFramework::StartTestByName( const FString& InTestToRun, cons
 
 	FString TestName;
 	FString Params;
-	if (!InTestToRun.Split(TEXT(" "), &TestName, &Params, ESearchCase::CaseSensitive))
+	if (!AutomationTest::GetTestClassAndParameters(InTestToRun, &TestName, &Params))
 	{
 		TestName = InTestToRun;
 	}
@@ -649,12 +654,12 @@ void FAutomationTestFramework::StartTestByName( const FString& InTestToRun, cons
 		}
 		else
 		{
-			UE_LOG(LogAutomationTest, Error, TEXT("Test %s does not exist and could not be run."), *TestPath);
+			UE_LOGF(LogAutomationTest, Error, "Test %ls does not exist and could not be run.", *TestPath);
 		}
 	}
 	else
 	{
-		UE_LOG(LogAutomationTest, Error, TEXT("Test %s is too slow and could not be run."), *TestPath);
+		UE_LOGF(LogAutomationTest, Error, "Test %ls is too slow and could not be run.", *TestPath);
 	}
 }
 
@@ -693,7 +698,7 @@ bool FAutomationTestFramework::ExecuteLatentCommands()
 			}
 			else
 			{
-				UE_LOG(LogAutomationTest, Verbose, TEXT("Tail of latent command queue is not removed, because last completed automation latent command is not corresponding."));
+				UE_LOGF(LogAutomationTest, Verbose, "Tail of latent command queue is not removed, because last completed automation latent command is not corresponding.");
 			}
 		}
 		else
@@ -759,12 +764,12 @@ void FAutomationTestFramework::LoadTestModules( )
 			//Make sure that there is a name available.  This can happen if a name is left blank in the Engine.ini
 			if (ModuleName == NAME_None || ModuleName == TEXT("None"))
 			{
-				UE_LOG(LogAutomationTest, Warning, TEXT("The automation test module ('%s') doesn't have a valid name."), *ModuleName.ToString());
+				UE_LOGF(LogAutomationTest, Warning, "The automation test module ('%ls') doesn't have a valid name.", *ModuleName.ToString());
 				continue;
 			}
 			if (!FModuleManager::Get().IsModuleLoaded(ModuleName))
 			{
-				UE_LOG(LogAutomationTest, Log, TEXT("Loading automation test module: '%s'."), *ModuleName.ToString());
+				UE_LOGF(LogAutomationTest, Log, "Loading automation test module: '%ls'.", *ModuleName.ToString());
 				FModuleManager::Get().LoadModule(ModuleName);
 			}
 		}
@@ -779,12 +784,12 @@ void FAutomationTestFramework::LoadTestModules( )
 				//Make sure that there is a name available.  This can happen if a name is left blank in the Engine.ini
 				if (ModuleName == NAME_None || ModuleName == TEXT("None"))
 				{
-					UE_LOG(LogAutomationTest, Warning, TEXT("The automation test module ('%s') doesn't have a valid name."), *ModuleName.ToString());
+					UE_LOGF(LogAutomationTest, Warning, "The automation test module ('%ls') doesn't have a valid name.", *ModuleName.ToString());
 					continue;
 				}
 				if (!FModuleManager::Get().IsModuleLoaded(ModuleName))
 				{
-					UE_LOG(LogAutomationTest, Log, TEXT("Loading automation test module: '%s'."), *ModuleName.ToString());
+					UE_LOGF(LogAutomationTest, Log, "Loading automation test module: '%ls'.", *ModuleName.ToString());
 					FModuleManager::Get().LoadModule(ModuleName);
 				}
 			}
@@ -877,7 +882,7 @@ void FAutomationTestFramework::GetValidTestNames( TArray<FAutomationTestInfo>& T
 			if (TimeForGetTests > 10.0)
 			{
 				// Emit a warning if GetTests() takes too long.
-				UE_LOG(LogAutomationTest, Warning, TEXT("Automation Test '%s' took > 10 seconds to return from GetTests(...): %.2fs"), *CurTest->GetTestName(), (float)TimeForGetTests);
+				UE_LOGF(LogAutomationTest, Warning, "Automation Test '%ls' took > 10 seconds to return from GetTests(...): %.2fs", *CurTest->GetTestName(), (float)TimeForGetTests);
 			}
 
 			TestInfo.Append(TestsToAdd);
@@ -956,7 +961,7 @@ void FAutomationTestFramework::LoadTestTagMappings(const FString& BasePath, bool
 
 		if (IFileManager::Get().FileExists(*TagsSettingsFilePath))
 		{
-			UE_LOG(LogAutomationTest, Log, TEXT("Loading tags from %s."), *TagsSettingsFilePath);
+			UE_LOGF(LogAutomationTest, Log, "Loading tags from %ls.", *TagsSettingsFilePath);
 			TArray<FString> Lines;
 			if (FFileHelper::LoadFileToStringArray(Lines, *TagsSettingsFilePath))
 			{
@@ -981,7 +986,7 @@ void FAutomationTestFramework::LoadTestTagMappings(const FString& BasePath, bool
 			}
 			else
 			{
-				UE_LOG(LogAutomationTest, Error, TEXT("Could not load mapping file %s"), *TagsSettingsFilePath);
+				UE_LOGF(LogAutomationTest, Error, "Could not load mapping file %ls", *TagsSettingsFilePath);
 			}
 		}
 	}
@@ -1046,7 +1051,7 @@ void FAutomationTestFramework::SaveTestTagMappings(const TArray<FString>& TestFu
 
 		if (TagsSettingsFilePath.IsEmpty())
 		{
-			UE_LOG(LogAutomationTest, Error, TEXT("Test neither in project path or a restricted engine path, cannot be mapped. Path: %s"), *TestSourcePath);
+			UE_LOGF(LogAutomationTest, Error, "Test neither in project path or a restricted engine path, cannot be mapped. Path: %ls", *TestSourcePath);
 			continue;
 		}
 
@@ -1073,7 +1078,7 @@ void FAutomationTestFramework::SaveTestTagMappings(const TArray<FString>& TestFu
 	AffectedTagConfigPaths.GetKeys(AllConfigsPaths);
 	for (const FString& ConfigPath : AllConfigsPaths)
 	{
-		UE_LOG(LogAutomationTestFramework, Log, TEXT("Saving tags to %s."), *ConfigPath);
+		UE_LOGF(LogAutomationTestFramework, Log, "Saving tags to %ls.", *ConfigPath);
 		AffectedTagConfigPaths[ConfigPath].Write(ConfigPath);
 		AfterConfigSaved.ExecuteIfBound(ConfigPath);
 
@@ -1244,20 +1249,20 @@ void FAutomationTestFramework::DumpAutomationTestExecutionInfo( const TMap<FStri
 		const FString& CurTestName = MapIter.Key();
 		const FAutomationTestExecutionInfo& CurExecutionInfo = MapIter.Value();
 
-		UE_LOG(LogAutomationTest, Log, TEXT("%s: %s (%.2fms)"), *CurTestName, CurExecutionInfo.bSuccessful ? *SuccessMessage : *FailMessage, 1000.0 * CurExecutionInfo.Duration);
+		UE_LOGF(LogAutomationTest, Log, "%ls: %ls (%.2fms)", *CurTestName, CurExecutionInfo.bSuccessful ? *SuccessMessage : *FailMessage, 1000.0 * CurExecutionInfo.Duration);
 
 		for ( const FAutomationExecutionEntry& Entry : CurExecutionInfo.GetEntries() )
 		{
 			switch (Entry.Event.Type )
 			{
 				case EAutomationEventType::Info:
-					UE_LOG(LogAutomationTest, Display, TEXT("%s"), *Entry.Event.Message);
+					UE_LOGF(LogAutomationTest, Display, "%ls", *Entry.Event.Message);
 					break;
 				case EAutomationEventType::Warning:
-					UE_LOG(LogAutomationTest, Warning, TEXT("%s"), *Entry.Event.Message);
+					UE_LOGF(LogAutomationTest, Warning, "%ls", *Entry.Event.Message);
 					break;
 				case EAutomationEventType::Error:
-					UE_LOG(LogAutomationTest, Error, TEXT("%s"), *Entry.Event.Message);
+					UE_LOGF(LogAutomationTest, Error, "%ls", *Entry.Event.Message);
 					break;
 			}
 		}
@@ -1270,7 +1275,7 @@ void FAutomationTestFramework::InternalStartTest( const FString& InTestToRun, co
 	CurrentTestFullPath.Empty();
 
 	FString TestName;
-	if (!InTestToRun.Split(TEXT(" "), &TestName, &Parameters, ESearchCase::CaseSensitive))
+	if (!AutomationTest::GetTestClassAndParameters(InTestToRun, &TestName, &Parameters))
 	{
 		TestName = InTestToRun;
 	}
@@ -1298,9 +1303,9 @@ void FAutomationTestFramework::InternalStartTest( const FString& InTestToRun, co
 		{
 			if (AutomationTest::bLogTestStateTrace)
 			{
-				UE_LOG(LogAutomationTestStateTrace, Log, TEXT("Test is about to start. Name={%s}"), *CurrentTestFullPath);
+				UE_LOGF(LogAutomationTestStateTrace, Log, "Test is about to start. Name={%ls}", *CurrentTestFullPath);
 			}
-			UE_LOG(LogAutomationTest, Log, TEXT("%s %s is starting at %f"), *CurrentTest->GetBeautifiedTestName(), *Parameters, StartTime);
+			UE_LOGF(LogAutomationTest, Log, "%ls %ls is starting at %f", *CurrentTest->GetBeautifiedTestName(), *Parameters, StartTime);
 		}
 
 		OnTestStartEvent.Broadcast(CurrentTest);
@@ -1326,7 +1331,7 @@ void FAutomationTestFramework::InternalStartTest( const FString& InTestToRun, co
 				});
 				if (Outcome != AutoRTFM::ETransactionResult::Committed)
 				{
-					UE_LOG(LogAutomationTest, Warning, TEXT("%s %s: Test failed while committing an AutoRTFM transaction!"), *CurrentTest->GetBeautifiedTestName(), *Parameters);
+					UE_LOGF(LogAutomationTest, Warning, "%ls %ls: Test failed while committing an AutoRTFM transaction!", *CurrentTest->GetBeautifiedTestName(), *Parameters);
 					bTestSuccessful = false;
 				}
 			}
@@ -1345,13 +1350,13 @@ void FAutomationTestFramework::InternalStartTest( const FString& InTestToRun, co
 				});
 				if (Outcome != AutoRTFM::ETransactionResult::AbortedByRequest)
 				{
-					UE_LOG(LogAutomationTest, Warning, TEXT("%s %s: Test failed while aborting an AutoRTFM transaction!"), *CurrentTest->GetBeautifiedTestName(), *Parameters);
+					UE_LOGF(LogAutomationTest, Warning, "%ls %ls: Test failed while aborting an AutoRTFM transaction!", *CurrentTest->GetBeautifiedTestName(), *Parameters);
 					bTestSuccessful = false;
 				}
 			}
 			if (!bTestSuccessful)
 			{
-				UE_LOG(LogAutomationTest, Warning, TEXT("%s %s: Test passes normally, but fails under AutoRTFM!"), *CurrentTest->GetBeautifiedTestName(), *Parameters);
+				UE_LOGF(LogAutomationTest, Warning, "%ls %ls: Test passes normally, but fails under AutoRTFM!", *CurrentTest->GetBeautifiedTestName(), *Parameters);
 			}
 		}
 #endif
@@ -1385,10 +1390,10 @@ bool FAutomationTestFramework::InternalStopTest(FAutomationTestExecutionInfo& Ou
 	EAutomationTestFlags NonSmokeTestFlags = (EAutomationTestFlags_FilterMask & (~EAutomationTestFlags::SmokeFilter));
 	if (!!(RequestedTestFilter & NonSmokeTestFlags))
 	{
-		UE_LOG(LogAutomationTest, Log, TEXT("%s %s ran in %f"), *CurrentTest->GetBeautifiedTestName(), *Parameters, TimeForTest);
+		UE_LOGF(LogAutomationTest, Log, "%ls %ls ran in %f", *CurrentTest->GetBeautifiedTestName(), *Parameters, TimeForTest);
 		if (AutomationTest::bLogTestStateTrace)
 		{
-			UE_LOG(LogAutomationTestStateTrace, Log, TEXT("Test has stopped execution. Name={%s}"), *CurrentTestFullPath);
+			UE_LOGF(LogAutomationTestStateTrace, Log, "Test has stopped execution. Name={%ls}", *CurrentTestFullPath);
 		}
 	}
 
@@ -1412,13 +1417,23 @@ bool FAutomationTestFramework::CanRunTestInEnvironment(const FString& InTestToRu
 {
 	FString TestClassName;
 	FString TestParameters;
-	if (!InTestToRun.Split(TEXT(" "), &TestClassName, &TestParameters, ESearchCase::CaseSensitive))
+	if (!AutomationTest::GetTestClassAndParameters(InTestToRun, &TestClassName, &TestParameters))
 	{
 		TestClassName = InTestToRun;
 	}
 
 	if (!ContainsTest(TestClassName))
 	{
+		if (OutReason != nullptr)
+		{
+			*OutReason = FString::Printf(TEXT("Could not find test %s in test registry."), *TestClassName);
+		}
+
+		if (OutWarn != nullptr)
+		{
+			*OutWarn = true;
+		}
+
 		return false;
 	}
 
@@ -1464,7 +1479,7 @@ void FAutomationTestFramework::AddAnalyticsItemToCurrentTest( const FString& Ana
 	}
 	else
 	{
-		UE_LOG( LogAutomationTest, Warning, TEXT( "AddAnalyticsItemToCurrentTest() called when no automation test was actively running!" ) );
+		UE_LOGF( LogAutomationTest, Warning, "AddAnalyticsItemToCurrentTest() called when no automation test was actively running!" );
 	}
 }
 
@@ -1714,26 +1729,6 @@ bool FAutomationTestBase::AddErrorIfFalse(bool bCondition, const FString& InErro
 		AddError(InError, StackOffset + 1);
 	}
 	return bCondition;
-}
-
-UE_AUTORTFM_ALWAYS_OPEN
-void FAutomationTestBase::AddErrorS(const FString& InError, const FString& InFilename, int32 InLineNumber)
-{
-	if ( !IsExpectedMessage(InError, ELogVerbosity::Warning))
-	{
-		UE::TWriteScopeLock Lock(ActionCS);
-		//ExecutionInfo.AddEvent(FAutomationEvent(EAutomationEventType::Error, InError, ExecutionInfo.GetContext(), InFilename, InLineNumber));
-	}
-}
-
-UE_AUTORTFM_ALWAYS_OPEN
-void FAutomationTestBase::AddWarningS(const FString& InWarning, const FString& InFilename, int32 InLineNumber)
-{
-	if ( !IsExpectedMessage(InWarning, ELogVerbosity::Warning))
-	{
-		UE::TWriteScopeLock Lock(ActionCS);
-		//ExecutionInfo.AddEvent(FAutomationEvent(EAutomationEventType::Warning, InWarning, ExecutionInfo.GetContext(), InFilename, InLineNumber));
-	}
 }
 
 UE_AUTORTFM_ALWAYS_OPEN
@@ -2083,7 +2078,6 @@ bool FAutomationTestBase::TestEqual(const TCHAR* What, const int64 Actual, const
 	return true;
 }
 
-#if PLATFORM_64BITS
 bool FAutomationTestBase::TestEqual(const TCHAR* What, const SIZE_T Actual, const SIZE_T Expected)
 {
 	if (Actual != Expected)
@@ -2093,7 +2087,6 @@ bool FAutomationTestBase::TestEqual(const TCHAR* What, const SIZE_T Actual, cons
 	}
 	return true;
 }
-#endif
 
 bool FAutomationTestBase::TestEqual(const TCHAR* What, const float Actual, const float Expected, float Tolerance)
 {
@@ -2201,7 +2194,7 @@ bool FAutomationTestBase::TestEqual(const TCHAR* What, FStringView Actual, FStri
 
 bool FAutomationTestBase::TestEqual(const TCHAR* What, const FText Actual, const FText Expected)
 {
-	if (!Actual.EqualToCaseIgnored(Actual))
+	if (!Actual.EqualToCaseIgnored(Expected))
 	{
 		AddError(FString::Printf(TEXT("Expected '%s' to be %s, but it was %s."), What, *Expected.ToString(), *Actual.ToString()), 1);
 		return false;
@@ -2277,7 +2270,7 @@ bool FAutomationTestBase::TestNotEqual(const TCHAR* What, const double Actual, c
 
 bool FAutomationTestBase::TestNotEqual(const TCHAR* What, const FText Actual, const FText Expected)
 {
-	if (Actual.EqualToCaseIgnored(Actual))
+	if (Actual.EqualToCaseIgnored(Expected))
 	{
 		AddError(FString::Printf(TEXT("Expected '%s' to differ from %s, but it was %s."), What, *Expected.ToString(), *Actual.ToString()), 1);
 		return false;
@@ -2295,36 +2288,6 @@ bool FAutomationTestBase::TestNotEqual(const TCHAR* What, const FName Actual, co
 	}
 
 	return true;
-}
-
-bool FAutomationTestBase::TestEqualInsensitive(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected)
-{
-	return TestEqual(What, Actual, Expected);
-}
-
-bool FAutomationTestBase::TestEqualInsensitive(const TCHAR* What, FStringView Actual, FStringView Expected)
-{
-	return TestEqual(What, Actual, Expected);
-}
-
-bool FAutomationTestBase::TestEqualInsensitive(const TCHAR* What, FUtf8StringView Actual, FUtf8StringView Expected)
-{
-	return TestEqual(What, Actual, Expected);
-}
-
-bool FAutomationTestBase::TestNotEqualInsensitive(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected)
-{
-	return TestNotEqual(What, Actual, Expected);
-}
-
-bool FAutomationTestBase::TestNotEqualInsensitive(const TCHAR* What, FStringView Actual, FStringView Expected)
-{
-	return TestNotEqual(What, Actual, Expected);
-}
-
-bool FAutomationTestBase::TestNotEqualInsensitive(const TCHAR* What, FUtf8StringView Actual, FUtf8StringView Expected)
-{
-	return TestNotEqual(What, Actual, Expected);
 }
 
 bool FAutomationTestBase::TestEqualSensitive(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected)
@@ -2500,7 +2463,6 @@ bool FAutomationTestBase::TestGreaterEqual(const TCHAR* What, const int64 Actual
 	return false;
 }
 
-#if PLATFORM_64BITS
 bool FAutomationTestBase::TestLessThan(const TCHAR* What, const SIZE_T Actual, const SIZE_T Expected)
 {
 	if (Actual < Expected)
@@ -2540,7 +2502,6 @@ bool FAutomationTestBase::TestGreaterEqual(const TCHAR* What, const SIZE_T Actua
 	AddError(FString::Printf(TEXT("Expected '%s' to be greater than or equal to %" PRIuPTR ", but it was %" PRIuPTR "."), What, Expected, Actual), 1);
 	return false;
 }
-#endif // PLATFORM_64BITS
 
 bool FAutomationTestBase::TestLessThan(const TCHAR* What, const float Actual, const float Expected, float Tolerance)
 {
@@ -2576,14 +2537,14 @@ bool FAutomationTestBase::TestGreaterThan(const TCHAR* What, const float Actual,
 {
 	if (FMath::IsNearlyEqual(Actual, Expected, Tolerance))
 	{
-		AddError(FString::Printf(TEXT("Expected '%s' to be less than %f, but it was %f and within equality tolerance %f."), What, Expected, Actual, Tolerance), 1);
+		AddError(FString::Printf(TEXT("Expected '%s' to be greater than %f, but it was %f and within equality tolerance %f."), What, Expected, Actual, Tolerance), 1);
 		return false;
 	}
 	if (Actual > Expected)
 	{
 		return true;
 	}
-	AddError(FString::Printf(TEXT("Expected '%s' to be less than %f, but it was %f and outside equality tolerance %f."), What, Expected, Actual, Tolerance), 1);
+	AddError(FString::Printf(TEXT("Expected '%s' to be greater than %f, but it was %f and outside equality tolerance %f."), What, Expected, Actual, Tolerance), 1);
 	return false;
 }
 
@@ -2591,14 +2552,14 @@ bool FAutomationTestBase::TestGreaterThan(const TCHAR* What, const double Actual
 {
 	if (FMath::IsNearlyEqual(Actual, Expected, Tolerance))
 	{
-		AddError(FString::Printf(TEXT("Expected '%s' to be less than %f, but it was %f and within equality tolerance %f."), What, Expected, Actual, Tolerance), 1);
+		AddError(FString::Printf(TEXT("Expected '%s' to be greater than %f, but it was %f and within equality tolerance %f."), What, Expected, Actual, Tolerance), 1);
 		return false;
 	}
 	if (Actual > Expected)
 	{
 		return true;
 	}
-	AddError(FString::Printf(TEXT("Expected '%s' to be less than %f, but it was %f and outside equality tolerance %f."), What, Expected, Actual, Tolerance), 1);
+	AddError(FString::Printf(TEXT("Expected '%s' to be greater than %f, but it was %f and outside equality tolerance %f."), What, Expected, Actual, Tolerance), 1);
 	return false;
 }
 
@@ -2655,6 +2616,46 @@ bool FAutomationTestBase::TestGreaterEqual(const TCHAR* What, const double Actua
 		return true;
 	}
 	AddError(FString::Printf(TEXT("Expected '%s' to be greater than or equal to %f, but it was %f and outside equality tolerance %f."), What, Expected, Actual, Tolerance), 1);
+	return false;
+}
+
+bool FAutomationTestBase::TestBetweenExclusive(const TCHAR* What, const int32 Actual, const int32 ExpectedLow, const int32 ExpectedHigh)
+{
+	if (Actual > ExpectedLow && Actual < ExpectedHigh)
+	{
+		return true;
+	}
+	AddError(FString::Printf(TEXT("Expected '%s' to be between %d and %d exclusive, but it was %d."), What, ExpectedLow, ExpectedHigh, Actual), 1);
+	return false;
+}
+
+bool FAutomationTestBase::TestBetweenExclusive(const TCHAR* What, const int64 Actual, const int64 ExpectedLow, const int64 ExpectedHigh)
+{
+	if (Actual > ExpectedLow && Actual < ExpectedHigh)
+	{
+		return true;
+	}
+	AddError(FString::Printf(TEXT("Expected '%s' to be between %" PRId64 " and %" PRId64 " exclusive, but it was %" PRId64 "."), What, ExpectedLow, ExpectedHigh, Actual), 1);
+	return false;
+}
+
+bool FAutomationTestBase::TestBetweenInclusive(const TCHAR* What, const int32 Actual, const int32 ExpectedLow, const int32 ExpectedHigh)
+{
+	if (Actual >= ExpectedLow && Actual <= ExpectedHigh)
+	{
+		return true;
+	}
+	AddError(FString::Printf(TEXT("Expected '%s' to be between %d and %d inclusive, but it was %d."), What, ExpectedLow, ExpectedHigh, Actual), 1);
+	return false;
+}
+
+bool FAutomationTestBase::TestBetweenInclusive(const TCHAR* What, const int64 Actual, const int64 ExpectedLow, const int64 ExpectedHigh)
+{
+	if (Actual >= ExpectedLow && Actual <= ExpectedHigh)
+	{
+		return true;
+	}
+	AddError(FString::Printf(TEXT("Expected '%s' to be between %" PRId64 " and %" PRId64 " inclusive, but it was %" PRId64 "."), What, ExpectedLow, ExpectedHigh, Actual), 1);
 	return false;
 }
 

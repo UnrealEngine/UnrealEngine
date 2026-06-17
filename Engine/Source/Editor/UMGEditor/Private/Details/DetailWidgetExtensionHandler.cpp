@@ -132,11 +132,12 @@ void FDetailWidgetExtensionHandler::ExtendWidgetRow(
 	UWidgetBlueprint* WidgetBlueprint = BlueprintEditor.Pin()->GetWidgetBlueprintObj();
 	const TWeakPtr<FWidgetBlueprintEditor> BlueprintEditorPtr = BlueprintEditor;
 	const TSharedRef<IPropertyHandle> PropertyHandleRef = InPropertyHandle.ToSharedRef();
+	const IPropertyHandle& PropertyHandle = PropertyHandleRef.Get();
 
-	const bool bShouldShowOldBindingWidget = Private::ShouldShowOldBindingWidget(WidgetBlueprint, PropertyHandleRef.Get());
+	const bool bShouldShowOldBindingWidget = Private::ShouldShowOldBindingWidget(WidgetBlueprint, PropertyHandle);
 
 	UUMGEditorProjectSettings* UMGEditorProjectSettings = GetMutableDefault<UUMGEditorProjectSettings>();
-	const bool bShouldReplaceValue = UMGEditorProjectSettings->bUseNewBindingFromDetailsView;
+	const bool bShouldReplaceValue = UMGEditorProjectSettings->bUseNewBindingFromDetailsView && !FBlueprintWidgetCustomization::IsBindableEvent(PropertyHandle.GetProperty());
 
 	bool bShouldShowWidget = false;
 	bShouldShowWidget |= bShouldShowOldBindingWidget;

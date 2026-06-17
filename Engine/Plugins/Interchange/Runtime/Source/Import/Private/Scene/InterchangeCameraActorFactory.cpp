@@ -63,10 +63,9 @@ namespace UE::InterchangeCameraActorFactory::Private
 			FactoryNodeCopy->RemoveCustomAttributesForClass(UCineCameraComponent::StaticClass());
 			ActorHelper::ApplyAllCustomAttributes(ParamsCopy, *RootSceneComponent);
 		}
-		NodeContainer->ReplaceNode(FactoryNodeCopy->GetUniqueID(), CameraFactoryNode);
+		NodeContainer->ReplaceFactoryNode(FactoryNodeCopy->GetUniqueID(), CameraFactoryNode);
 	}
 }
-
 
 UClass* UInterchangeCineCameraActorFactory::GetFactoryClass() const
 {

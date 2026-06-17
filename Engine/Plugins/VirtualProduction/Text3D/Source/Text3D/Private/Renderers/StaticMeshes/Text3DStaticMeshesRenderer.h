@@ -50,15 +50,27 @@ protected:
 	virtual void OnUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) override;
 	virtual void OnClear() override;
 	virtual void OnDestroy() override;
+	virtual EText3DMeshType GetMeshType() const override;
 	virtual FName GetFriendlyName() const override;
 	virtual FBox OnCalculateBounds() const override;
+	virtual void OnIterateManagedPrimitives(TFunctionRef<void(TNotNull<const UPrimitiveComponent*>)> InFunc) const override;
 #if WITH_EDITOR
 	virtual void OnDebugModeEnabled() override;
 	virtual void OnDebugModeDisabled() override;
 #endif
 	//~ End UText3DRendererBase
 
-	void AllocateComponents(int32 InCount);
+	//~ Begin UObject
+	virtual void PostRename(UObject* InOldOuter, const FName InOldName) override;
+	//~ End UObject
+
+	void AllocateComponents(int32 InNewCharacterCount);
+
+	/** 
+	 * If UText3DProjectSettings::UseExistingCharactersAsTemplates is enabled, finds the first valid existing mesh component to use as template
+	 * Otherwise this returns null and new character meshes will be default allocated.
+	 */
+	UStaticMeshComponent* FindTemplate() const;
 
 #if WITH_EDITOR
 	void SetDebugMode(bool bEnabled);

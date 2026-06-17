@@ -37,7 +37,7 @@ public:
 		return DocumentID.IsValid();
 	}
 
-	virtual ~FTabPayload_BlendSpaceGraph() {};
+	virtual ~FTabPayload_BlendSpaceGraph() = default;
 
 	// Access the internal graph payload
 	static UBlendSpaceGraph* GetBlendSpaceGraph(TSharedPtr<FTabPayload> Payload)

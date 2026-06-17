@@ -218,7 +218,7 @@ void FModelingToolsManagerCommands::RegisterCommands()
 	REGISTER_MODELING_TOOL_COMMAND(BeginShapeSprayTool, "Spray", "Shape Spray");
 	REGISTER_MODELING_TOOL_COMMAND(BeginEditCollisionGeometryTool, "EditPhys", "Edit Simple Collision Geometry for selected Mesh");
 	
-	REGISTER_MODELING_TOOL_COMMAND(BeginSkinWeightsPaintTool, "Edit Weights", "Tune the per-vertex skin weights.");
+	REGISTER_MODELING_TOOL_COMMAND(BeginSkinWeightsPaintTool, "Edit Skin Weights", "Tune the per-vertex skin weights.");
 	REGISTER_MODELING_TOOL_COMMAND(BeginSkinWeightsBindingTool, "Bind Skin", "Create default weights by binding the skin to bones.");
 
 	REGISTER_MODELING_TOOL_COMMAND(BeginSkeletonEditingTool, "Edit Skeleton", "Add, Remove, Reparent, Move and Rename bones.");
@@ -266,6 +266,8 @@ void FModelingToolsManagerCommands::RegisterCommands()
 
 	REGISTER_MODELING_TOOL_COMMAND(SelectionHitBackFaces, "Hit Back Faces", "Hit triangles that are facing away from the camera");
 	REGISTER_MODELING_TOOL_COMMAND(SelectionLocking, "Lock Target", "Click to Toggle locking on the Selected Object and disallow/allow Mesh Selections");
+
+	UI_COMMAND(SelectionEnableSoftSelection, "Soft Selection", "Apply a falloff effect to nearby vertices when transforming the selected elements", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::B));
 	
 	UI_COMMAND(AddToFavorites, "Add to Favorites", "Add to Favorites", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(RemoveFromFavorites, "Remove from Favorites", "Remove from Favorites", EUserInterfaceActionType::Button, FInputChord());

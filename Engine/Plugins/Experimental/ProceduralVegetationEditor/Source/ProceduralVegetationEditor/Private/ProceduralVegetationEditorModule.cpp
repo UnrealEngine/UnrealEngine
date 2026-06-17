@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ProceduralVegetationEditorModule.h"
-
 #include "ContentBrowserMenuContexts.h"
 #include "LevelEditor.h"
 #include "PCGModule.h"
@@ -9,7 +8,7 @@
 #include "PropertyEditorModule.h"
 #include "PVEditorCommands.h"
 #include "PVEditorSettings.h"
-#include "PVFloatRamp.h"
+#include "Utils/PVFloatRamp.h"
 #include "Selection.h"
 #include "ToolMenuContext.h"
 #include "ToolMenuDelegates.h"
@@ -26,10 +25,11 @@
 #include "Customizations/PVOutputSettingsCustomizations.h"
 
 #include "DataTypes/PVData.h"
-#include "DataTypes/PVFoliageMeshData.h"
 #include "DataTypes/PVGrowthData.h"
 #include "DataTypes/PVMeshData.h"
-#include "PVExportParams.h"
+#include "Params/PVExportParams.h"
+#include "Params/PVImportStaticMeshParams.h"
+#include "Nodes/PVTrunkTextureSetupSettings.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -37,10 +37,20 @@
 
 #include "GameFramework/Actor.h"
 
-#include "Helpers/PVExportHelper.h"
-
 #include "Modules/ModuleManager.h"
 #include "MessageLogModule.h"
+
+#include "Customizations/PVColliderParamsCustomization.h"
+#include "Customizations/PVGrowerSettingsCustomization.h"
+#include "Customizations/PVImportStaticMeshParamsCustomization.h"
+#include "Customizations/PVLoopDebugStepperCustomization.h"
+#include "Customizations/PVTrunkTextureSetupSettingsCustomization.h"
+
+#include "Helpers/PVUtilities.h"
+
+#include "Nodes/PVGrowerSettings.h"
+#include "Nodes/GrowerSettings/PVGrowerBaseSettings.h"
+#include "Nodes/PVObjectInteractionSettings.h"
 
 #include "Templates/SharedPointer.h"
 
@@ -66,8 +76,15 @@ void FProceduralVegetationEditorModule::StartupModule()
 
 	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyEditor.RegisterCustomPropertyTypeLayout(FPVExportParams::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPVOutputSettingsCustomizations::MakeInstance));
+	PropertyEditor.RegisterCustomPropertyTypeLayout(FPVColliderParams::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPVColliderParamsCustomization::MakeInstance));
 	PropertyEditor.RegisterCustomPropertyTypeLayout(FPVFloatRamp::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPVFloatRampCustomization::MakeInstance));
+	PropertyEditor.RegisterCustomPropertyTypeLayout(FLoopDebugStepper::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPVLoopDebugStepperCustomization::MakeInstance));
+	PropertyEditor.RegisterCustomPropertyTypeLayout(FPVImportStaticMeshParams::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPVImportStaticMeshParamsCustomization::MakeInstance));
 
+	PropertyEditor.RegisterCustomClassLayout(UPVTrunkTextureSetupSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FPVTrunkTextureSetupSettingsCustomization::MakeInstance));
+	PropertyEditor.RegisterCustomClassLayout(UPVGrowerSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FPVGrowerSettingsCustomization::MakeInstance));
+	PropertyEditor.RegisterCustomClassLayout(UPVGrowerBaseSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FPVGrowerSettingsCustomization::MakeInstance));
+	
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.RegisterLogListing(PVEditor::MessageLogName, LOCTEXT("PVEditorLogLabel", "Procedural Vegetation Editor"));
 }
@@ -83,7 +100,13 @@ void FProceduralVegetationEditorModule::ShutdownModule()
 		if (FPropertyEditorModule* PropertyEditor = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 		{
 			PropertyEditor->UnregisterCustomPropertyTypeLayout(FPVExportParams::StaticStruct()->GetFName());
+			PropertyEditor->UnregisterCustomPropertyTypeLayout(FPVColliderParams::StaticStruct()->GetFName());
 			PropertyEditor->UnregisterCustomPropertyTypeLayout(FPVFloatRamp::StaticStruct()->GetFName());
+			PropertyEditor->UnregisterCustomPropertyTypeLayout(FLoopDebugStepper::StaticStruct()->GetFName());
+			PropertyEditor->UnregisterCustomPropertyTypeLayout(FPVImportStaticMeshParams::StaticStruct()->GetFName());
+			PropertyEditor->UnregisterCustomClassLayout(UPVTrunkTextureSetupSettings::StaticClass()->GetFName());
+			PropertyEditor->UnregisterCustomClassLayout(UPVGrowerSettings::StaticClass()->GetFName());
+			PropertyEditor->UnregisterCustomClassLayout(UPVGrowerBaseSettings::StaticClass()->GetFName());
 		}
 	}
 
@@ -198,7 +221,6 @@ void FProceduralVegetationEditorModule::RegisterPinColorAndIcons()
 
 	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoGrowth::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->GrowthDataPinColor; });
 	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoMesh::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->MeshDataPinColor; });
-	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoFoliageMesh::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->FoliageMeshDataPinColor; });
 }
 
 void FProceduralVegetationEditorModule::UnregisterPinColorAndIcons()
@@ -207,7 +229,6 @@ void FProceduralVegetationEditorModule::UnregisterPinColorAndIcons()
 
 	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoGrowth::AsId());
 	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoMesh::AsId());
-	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoFoliageMesh::AsId());
 }
 
 TSharedRef<FExtender> FProceduralVegetationEditorModule::OnExtendLevelEditorActorSelectionMenu(const TSharedRef<FUICommandList> InCommandList, TArray<AActor*> InSelectedActors)

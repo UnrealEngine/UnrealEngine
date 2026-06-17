@@ -28,6 +28,8 @@ private:
 	virtual bool UpdateInternal() override;
 	virtual TSharedPtr<SWidget> GetDetailsViewInternal() override;
 	virtual TSharedPtr<SWidget> GetTimelineViewInternal() override;
+	virtual FText GetStepCommandTooltipInternal(EStepMode) const override;
+	virtual TOptional<double> GetStepFrameTimeInternal(EStepMode, const FScrubTimeInformation&) const override;
 
 	virtual FSlateIcon GetIconInternal() override
 	{
@@ -95,6 +97,7 @@ private:
 	TArray<TSharedPtr<FVisualLogCategoryTrack>> Children;
 };
 
+#if WITH_ENGINE
 /**
  * Track creator for VisualLogger recorded entries
  */
@@ -106,5 +109,6 @@ class FVisualLogTrackCreator : public IRewindDebuggerTrackCreator
 	virtual TSharedPtr<FRewindDebuggerTrack> CreateTrackInternal(const FObjectId& InObjectId) const override;
 	virtual bool HasDebugInfoInternal(const FObjectId& InObjectId) const override;
 };
+#endif // WITH_ENGINE
 
 }

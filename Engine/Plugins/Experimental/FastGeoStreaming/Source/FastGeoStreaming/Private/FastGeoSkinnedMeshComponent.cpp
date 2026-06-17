@@ -14,7 +14,7 @@
 #include "SkeletalRenderPublic.h"
 #include "SkinnedMeshComponentHelper.h"
 
-const FFastGeoElementType FFastGeoSkinnedMeshComponentBase::Type(&FFastGeoPrimitiveComponent::Type);
+const FFastGeoElementType FFastGeoSkinnedMeshComponentBase::Type(&FFastGeoMeshComponent::Type);
 
 FFastGeoSkinnedMeshComponentBase::FFastGeoSkinnedMeshComponentBase(int32 InComponentIndex, FFastGeoElementType InType)
 	: Super(InComponentIndex, InType)
@@ -46,6 +46,7 @@ void FFastGeoSkinnedMeshComponentBase::Serialize(FArchive& Ar)
 	Ar << SceneProxyDesc.CapsuleIndirectShadowMinVisibility;
 	Ar << SceneProxyDesc.OverlayMaterialMaxDrawDistance;
 	Ar << SceneProxyDesc.PredictedLODLevel;
+	Ar << SceneProxyDesc.ForceStreamedLOD;
 	Ar << SceneProxyDesc.MaxDistanceFactor;
 	Ar << SceneProxyDesc.ComponentScale;
 	Ar << SceneProxyDesc.SkinnedAsset;
@@ -120,6 +121,7 @@ void FFastGeoSkinnedMeshComponentBase::InitializeSceneProxyDescDynamicProperties
 	SceneProxyDesc.SkinCacheUsage = SkinCacheUsage;
 	SceneProxyDesc.MaterialRelevance = GetMaterialRelevance(GetScene()->GetShaderPlatform());
 	SceneProxyDesc.MeshObject = MeshObject;
+	SceneProxyDesc.MinLODLevel = FSkinnedMeshComponentHelper::ComputeMinLOD(*this);
 }
 
 FPrimitiveSceneProxy* FFastGeoSkinnedMeshComponentBase::CreateSceneProxy(ESceneProxyCreationError* OutError)
@@ -140,7 +142,7 @@ FPrimitiveSceneProxy* FFastGeoSkinnedMeshComponentBase::CreateSceneProxy(ESceneP
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
-		UE_LOG(LogFastGeoStreaming, Verbose, TEXT("Skipping CreateSceneProxy for FastGeoSkinnedMeshComponent of %s (component PSOs are still compiling)"), *GetOwnerComponentCluster()->GetName());
+		UE_LOGF(LogFastGeoStreaming, Verbose, "Skipping CreateSceneProxy for FastGeoSkinnedMeshComponent of %ls (component PSOs are still compiling)", *GetOwnerComponentCluster()->GetName());
 		if (OutError)
 		{
 			*OutError = ESceneProxyCreationError::WaitingPSOs;
@@ -177,8 +179,23 @@ void FFastGeoSkinnedMeshComponentBase::DestroyMeshObject()
 {
 	if (MeshObject)
 	{
+		// ReleaseResources is safe from any thread (MPSC queues, ENQUEUE_RENDER_COMMAND).
 		MeshObject->ReleaseResources();
-		BeginCleanup(MeshObject);
+
+		// BeginCleanup must be called from the game thread or parallel game thread.
+		if (IsInGameThread() || IsInParallelGameThread())
+		{
+			BeginCleanup(MeshObject);
+		}
+		else
+		{
+			FSkeletalMeshObject* MeshObjectToCleanup = MeshObject;
+			AsyncTask(ENamedThreads::GameThread, [MeshObjectToCleanup]()
+			{
+				BeginCleanup(MeshObjectToCleanup);
+			});
+		}
+
 		MeshObject = nullptr;
 	}
 }
@@ -188,6 +205,57 @@ void FFastGeoSkinnedMeshComponentBase::DestroyRenderState(FFastGeoDestroyRenderS
 	DestroyMeshObject();
 
 	Super::DestroyRenderState(Context);
+}
+
+void FFastGeoSkinnedMeshComponentBase::ForEachMaterial(TFunctionRef<void(UMaterialInterface*, bool bIsNaniteOverride)> Func) const
+{
+	auto AddMaterial = [&Func](UMaterialInterface* Mat)
+	{
+		Func(Mat, false);
+		if (UMaterialInterface* NaniteOverride = Mat->GetNaniteOverride())
+		{
+			Func(NaniteOverride, true);
+		}
+	};
+
+	for (const TObjectPtr<UMaterialInterface>& Mat : OverrideMaterials)
+	{
+		if (Mat)
+		{
+			AddMaterial(Mat);
+		}
+	}
+
+	if (USkinnedAsset* Asset = GetSkinnedAsset())
+	{
+		for (const FSkeletalMaterial& SlotMat : Asset->GetMaterials())
+		{
+			if (SlotMat.MaterialInterface)
+			{
+				AddMaterial(SlotMat.MaterialInterface);
+			}
+			if (SlotMat.OverlayMaterialInterface)
+			{
+				AddMaterial(SlotMat.OverlayMaterialInterface);
+			}
+		}
+	}
+
+	// Component overlay material
+	const FSkinnedMeshSceneProxyDesc& Desc = GetSkinnedMeshSceneProxyDesc();
+	if (Desc.OverlayMaterial)
+	{
+		AddMaterial(Desc.OverlayMaterial);
+	}
+
+	// Component per-slot overlay materials
+	for (const TObjectPtr<UMaterialInterface>& Mat : Desc.MaterialSlotsOverlayMaterial)
+	{
+		if (Mat)
+		{
+			AddMaterial(Mat);
+		}
+	}
 }
 
 UMaterialInterface* FFastGeoSkinnedMeshComponentBase::GetMaterial(int32 MaterialIndex) const
@@ -252,6 +320,53 @@ FSkeletalMeshObject* FFastGeoSkinnedMeshComponentBase::CreateMeshObject()
 	return FSkinnedMeshSceneProxyDesc::CreateMeshObject(GetSkinnedMeshSceneProxyDesc());
 }
 
+void FFastGeoSkinnedMeshComponentBase::UpdateSkinning()
+{
+	// Non-instanced FSkeletalMeshObject paths (GPUSkin, Static, CPU skin) consume the bone arrays
+	// in Update - e.g. GPU skin uploads them as the per-frame pose. FastGeo doesn't tick animation,
+	// so feed the asset's ref pose. The instanced subclass overrides this method to skip the fill.
+	TArray<FTransform> ComponentSpaceRefPose;
+	FAnimationRuntime::FillUpComponentSpaceTransforms(GetSkinnedAsset()->GetRefSkeleton(), GetSkinnedAsset()->GetRefSkeleton().GetRefBonePose(), ComponentSpaceRefPose);
+
+	FSkinnedMeshSceneProxyDynamicData DynamicData;
+	DynamicData.ComponentSpaceTransforms = ComponentSpaceRefPose;
+	DynamicData.PreviousComponentSpaceTransforms = ComponentSpaceRefPose;
+	DynamicData.bRenderStateRecreating = true;
+
+	RunMeshObjectUpdate(DynamicData);
+}
+
+void FFastGeoSkinnedMeshComponentBase::RunMeshObjectUpdate(FSkinnedMeshSceneProxyDynamicData& InOutDynamicData)
+{
+	const int32 PredictedLOD = GetPredictedLODLevel();
+	const int32 MinLodIndex = FSkinnedMeshComponentHelper::ComputeMinLOD(*this);
+	const int32 MaxLODIndex = MeshObject->GetSkeletalMeshRenderData().LODRenderData.Num() - 1;
+	int32 UseLOD = FMath::Clamp(PredictedLOD, MinLodIndex, MaxLODIndex);
+
+	// Clamp to loaded streaming data if available
+	if (GetSkinnedAsset()->IsStreamable() || !IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh))
+	{
+		UseLOD = FMath::Max<int32>(UseLOD, MeshObject->GetSkeletalMeshRenderData().PendingFirstLODIdx);
+	}
+
+	// Guard against asset/render-data inconsistency. Mirrors USkinnedMeshComponent::SendRenderDynamicData_Concurrent.
+	if (!GetSkinnedAsset()->IsValidLODIndex(UseLOD))
+	{
+		return;
+	}
+
+	MeshObject->Update(
+		UseLOD,
+		InOutDynamicData,
+		PrimitiveSceneData.SceneProxy,
+		GetSkinnedAsset(),
+		FMorphTargetWeightMap(),
+		TArray<float>(),
+		EPreviousBoneTransformUpdateMode::UpdatePrevious,
+		FExternalMorphWeightData()
+	);
+}
+
 const FFastGeoElementType FFastGeoSkinnedMeshComponent::Type(&FFastGeoSkinnedMeshComponentBase::Type);
 
 FFastGeoSkinnedMeshComponent::FFastGeoSkinnedMeshComponent(int32 InComponentIndex, FFastGeoElementType InType)
@@ -261,8 +376,7 @@ FFastGeoSkinnedMeshComponent::FFastGeoSkinnedMeshComponent(int32 InComponentInde
 
 FPrimitiveSceneProxy* FFastGeoSkinnedMeshComponent::AllocateSceneProxy()
 {
-	int32 MinLODIndex = FSkinnedMeshComponentHelper::ComputeMinLOD(*this);
-	return FSkinnedMeshSceneProxyDesc::CreateSceneProxy(SceneProxyDesc, bHideSkin, MinLODIndex);
+	return FSkinnedMeshSceneProxyDesc::CreateSceneProxy(SceneProxyDesc, bHideSkin);
 }
 
 void FFastGeoSkinnedMeshComponent::ApplyWorldTransform(const FTransform& InTransform)
@@ -271,35 +385,3 @@ void FFastGeoSkinnedMeshComponent::ApplyWorldTransform(const FTransform& InTrans
 	WorldBounds = LocalBounds.TransformBy(WorldTransform);
 }
 
-void FFastGeoSkinnedMeshComponent::UpdateSkinning()
-{
-	TArray<FTransform> ComponentSpaceRefPose;
-	FAnimationRuntime::FillUpComponentSpaceTransforms(GetSkinnedAsset()->GetRefSkeleton(), GetSkinnedAsset()->GetRefSkeleton().GetRefBonePose(), ComponentSpaceRefPose);
-	
-	FSkinnedMeshSceneProxyDynamicData DynamicData;
-	DynamicData.ComponentSpaceTransforms = ComponentSpaceRefPose;
-	DynamicData.PreviousComponentSpaceTransforms = ComponentSpaceRefPose;
-	DynamicData.bRenderStateRecreating = true;
-
-	const int32 PredictedLOD = GetPredictedLODLevel();
-	const int32 MinLodIndex = FSkinnedMeshComponentHelper::ComputeMinLOD(*this);
-	const int32 MaxLODIndex = MeshObject->GetSkeletalMeshRenderData().LODRenderData.Num() - 1;
-	int32 UseLOD = FMath::Clamp(PredictedLOD, MinLodIndex, MaxLODIndex);
-	
-	// Clamp to loaded streaming data if available
-	if (GetSkinnedAsset()->IsStreamable() || !IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh))
-	{
-		UseLOD = FMath::Max<int32>(UseLOD, MeshObject->GetSkeletalMeshRenderData().PendingFirstLODIdx);
-	}
-
-	MeshObject->Update(
-		UseLOD,
-		DynamicData,
-		PrimitiveSceneData.SceneProxy,
-		GetSkinnedAsset(),
-		FMorphTargetWeightMap(),
-		TArray<float>(),
-		EPreviousBoneTransformUpdateMode::UpdatePrevious,
-		FExternalMorphWeightData()
-	);
-}

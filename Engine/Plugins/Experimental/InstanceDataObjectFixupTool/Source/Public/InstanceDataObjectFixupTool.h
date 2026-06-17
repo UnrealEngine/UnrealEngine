@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AsyncDetailViewDiff.h"
+#include "UObject/InstanceDataTransforms.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -13,6 +14,10 @@ class SDetailsSplitter;
 class FInstanceDataObjectFixupPanel;
 struct FPropertySoftPath;
 class IStructureDetailsView;
+namespace UE
+{
+	class FInstanceDataTransformSet;
+}
 
 /**
  * This tool diffs multiple property bags of one format against the same number of property bags of another format.
@@ -21,10 +26,13 @@ class IStructureDetailsView;
 class SInstanceDataObjectFixupTool : public SCompoundWidget
 {
 public:
+	using FStagedTransformMap = TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>;
+
 	SLATE_BEGIN_ARGS(SInstanceDataObjectFixupTool)
 	{}
-		SLATE_ARGUMENT(TConstArrayView<TObjectPtr<UObject>>, InstanceDataObjects)
-		SLATE_ARGUMENT(TObjectPtr<UObject>, InstanceDataObjectsOwner)
+		SLATE_ARGUMENT(TWeakPtr<FTopLevelAssetPath>, SelectedClassPath)
+		SLATE_ARGUMENT(TWeakPtr<FStagedTransformMap>, StagedTransforms)
+
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
@@ -35,16 +43,33 @@ public:
 	UE_API void GenerateDetailsViews();
 	static UE_API FLinearColor GetRowHighlightColor(const TUniquePtr<FAsyncDetailViewDiff::DiffNodeType>& DiffNode);
 	UE_API bool IsResolved() const;
-	UE_API FReply OnAutoMarkForDeletion() const;
 	
 private:
-	UE_API FReply OnConfirmClicked() const;
-	
+	void ResetDiff();
+	TObjectPtr<UObject> CreateInstanceDataObjectSnapshot();
+
+	FReply OnAutoMarkForDeletion() const;
+	bool CanAutoMarkForDeletion() const;
+
+	TSharedRef<SWidget> MakeDiffViewPanel();
+
+	FReply OnResetInstanceDataObjectSnapshot();
+	bool CanResetInstanceDataObjectSnapshot() const;
+
+	UE::FInstanceDataTransformSet* GetSelectedStagedTransforms() const;
+
 	TWeakPtr<SDockTab> OwningDockTab;
 	TStaticArray<TSharedPtr<FInstanceDataObjectFixupPanel>, 2> Panels;
 	TSharedPtr<FAsyncDetailViewDiff> PanelDiff;
 
 	TSharedPtr<SDetailsSplitter> Splitter;
+
+	TWeakPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>> StagedTransforms;
+
+	TSharedPtr<SBorder> Border;
+	TWeakPtr<FTopLevelAssetPath> SelectedClassPath;
+
+	
 };
 
 #undef UE_API

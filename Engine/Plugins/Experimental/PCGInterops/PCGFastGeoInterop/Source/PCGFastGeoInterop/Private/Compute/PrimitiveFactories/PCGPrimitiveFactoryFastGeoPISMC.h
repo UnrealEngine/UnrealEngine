@@ -19,7 +19,10 @@ public:
 	virtual bool IsRenderStateCreated() const override;
 	virtual int32 GetNumPrimitives() const override { return Components.Num(); }
 	virtual FPrimitiveSceneProxy* GetSceneProxy(int32 InPrimitiveIndex) const override;
-	virtual int32 GetNumInstances(int32 InPrimitiveIndex) const override;
+	virtual bool IsPrimitiveValid(int32 InPrimitiveIndex) const override { return Components.IsValidIndex(InPrimitiveIndex) && Components[InPrimitiveIndex].Get() != nullptr; }
+	virtual int32 GetNumInstances(int32 InPrimitiveIndex, int32 InCellID) const override;
+	virtual int32 GetNumInstancesTotal(int32 InPrimitiveIndex) const override;
+	virtual bool IsAnyRenderStateDirty() const override;
 	//~ End IPCGRuntimePrimitiveFactory interface
 
 	//~ Begin IPCGPrimitiveFactoryISMBase interface
@@ -32,9 +35,14 @@ protected:
 	TArray<TObjectPtr<UObject>> CollectObjectReferences();
 
 protected:
-	TArray<FPCGProceduralISMComponentDescriptor> Descriptors;
+	TArray<FPCGPrimitiveInfo> PrimitiveInfos;
+	FPCGPackedCustomData CustomPrimitiveData;
 
 	TArray<FWeakFastGeoComponent> Components;
 	TArray<int32> InstanceCounts;
 	TArray<FBox> MeshBounds;
+
+	// Shared so the OnRegistered lambda can safely write to it even if this factory is destroyed
+	// before the container finishes registration.
+	TSharedRef<bool> bFastGeoRegistered = MakeShared<bool>(false);
 };

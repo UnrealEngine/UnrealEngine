@@ -58,7 +58,7 @@ UTextureCube* UTextureCube::CreateTransient(int32 InSizeX, int32 InSizeY, EPixel
 	}
 	else
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Invalid parameters specified for UTextureCube::CreateTransient()"));
+		UE_LOGF(LogTexture, Warning, "Invalid parameters specified for UTextureCube::CreateTransient()");
 	}
 	return NewTexture;
 }
@@ -110,7 +110,7 @@ const FTexturePlatformData* UTextureCube::GetPlatformData() const
 	if (PrivatePlatformData && !PrivatePlatformData->IsAsyncWorkComplete())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UTextureCube::GetPlatformDataStall);
-		UE_LOG(LogTexture, Log, TEXT("Call to GetPlatformData() is forcing a wait on data that is not yet ready."));
+		UE_LOGF(LogTexture, Log, "Call to GetPlatformData() is forcing a wait on data that is not yet ready.");
 
 		FText Msg = FText::Format(LOCTEXT("WaitOnTextureCompilation", "Waiting on texture compilation {0} ..."), FText::FromString(GetName()));
 		FScopedSlowTask Progress(1.f, Msg, true);
@@ -151,7 +151,7 @@ void UTextureCube::Serialize(FArchive& Ar)
 		// Previously default maximum resolution for cubemaps generated from long-lat sources was set to 512 pixels in the texture building code.
 		// This value is now explicitly set for cubemaps loaded from earlier versions of the stream in order to avoid texture rebuild.
 		MaxTextureSize = 512;
-		UE_LOG(LogTexture, Log, TEXT("Default maximum texture size for cubemaps generated from long-lat sources has been changed from 512 to unlimited. In order to preserve old behavior for '%s', its maximum texture size has been explicitly set to 512."), *GetPathName());
+		UE_LOGF(LogTexture, Log, "Default maximum texture size for cubemaps generated from long-lat sources has been changed from 512 to unlimited. In order to preserve old behavior for '%ls', its maximum texture size has been explicitly set to 512.", *GetPathName());
 	}
 #endif // #if WITH_EDITORONLY_DATA
 }
@@ -189,12 +189,15 @@ void UTextureCube::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 #if WITH_EDITOR
 	int32 SizeX = Source.GetSizeX();
 	int32 SizeY = Source.GetSizeY();
+	// Our source may be a LongLat cubemap which is a single texture
+	const TCHAR* SourceFaceCount = Source.IsLongLatCubemap() ? TEXT("") : TEXT("x6");
 #else
 	int32 SizeX = 0;
 	int32 SizeY = 0;
+	const TCHAR* SourceFaceCount = TEXT("");
 #endif
 
-	const FString Dimensions = FString::Printf(TEXT("%dx%d"), SizeX, SizeY);
+	const FString Dimensions = FString::Printf(TEXT("%dx%d%s"), SizeX, SizeY, SourceFaceCount);
 	Context.AddTag( FAssetRegistryTag("Dimensions", Dimensions, FAssetRegistryTag::TT_Dimensional) );
 	Context.AddTag( FAssetRegistryTag("Format", GPixelFormats[GetPixelFormat()].Name, FAssetRegistryTag::TT_Alphabetical) );
 
@@ -374,7 +377,7 @@ public:
 			FTexture2DMipMap& Mip = Mips[MipIndex];
 			if( Mip.BulkData.GetBulkDataSize() <= 0 )
 			{
-				UE_LOG(LogTexture, Error, TEXT("Corrupt texture [%s]! Missing bulk data for MipIndex=%d"),*InOwner->GetFullName(),MipIndex );
+				UE_LOGF(LogTexture, Error, "Corrupt texture [%ls]! Missing bulk data for MipIndex=%d",*InOwner->GetFullName(),MipIndex );
 			}
 			else			
 			{
@@ -483,9 +486,9 @@ public:
 				if( MipData[FaceIndex][MipIndex] != NULL )
 				{
 					uint32 DestStride;
-					void* TheMipData = RHILockTextureCubeFace( TextureCubeRHI, FaceIndex, 0, MipIndex, RLM_WriteOnly, DestStride, false );
+					void* TheMipData = RHICmdList.GetAsImmediate().LockTextureCubeFace( TextureCubeRHI, FaceIndex, 0, MipIndex, RLM_WriteOnly, DestStride, false );
 					GetData( FaceIndex, MipIndex, TheMipData, DestStride );
-					RHIUnlockTextureCubeFace( TextureCubeRHI, FaceIndex, 0, MipIndex, false );
+					RHICmdList.GetAsImmediate().UnlockTextureCubeFace( TextureCubeRHI, FaceIndex, 0, MipIndex, false );
 				}
 			}
 		}
@@ -670,7 +673,7 @@ bool UTextureCube::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatf
 	// TC_EncodedReflectionCapture is no longer used and could be deleted
 	if (CompressionSettings == TC_EncodedReflectionCapture)
 	{
-		const static FName EncodedHDR(TEXT("EncodedHDR"));
+		const static FName EncodedHDR("EncodedHDR");
 		TArray<FName> Formats;
 
 		TargetPlatform->GetReflectionCaptureFormats(Formats);

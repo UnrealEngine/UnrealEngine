@@ -18,6 +18,38 @@ void ATP_VehicleAdvPlayerController::BeginPlay()
 	
 	// ensure we're attached to the vehicle pawn so that World Partition streaming works correctly
 	bAttachToPawn = true;
+}
+
+void ATP_VehicleAdvPlayerController::SetupInputComponent()
+{
+	Super::SetupInputComponent();
+	
+	// only add IMCs for local player controllers
+	if (IsLocalPlayerController())
+	{
+		// Add Input Mapping Contexts
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+		{
+			for (UInputMappingContext* CurrentContext : DefaultMappingContexts)
+			{
+				Subsystem->AddMappingContext(CurrentContext, 0);
+			}
+
+			// only add these IMCs if we're not using mobile touch input
+			if (!ShouldUseTouchControls())
+			{
+				for (UInputMappingContext* CurrentContext : MobileExcludedMappingContexts)
+				{
+					Subsystem->AddMappingContext(CurrentContext, 0);
+				}
+			}
+
+			if (bUseSteeringWheelControls)
+			{
+				Subsystem->AddMappingContext(SteeringWheelInputMappingContext, 0);
+			}
+		}
+	}
 
 	// only spawn UI on local player controllers
 	if (IsLocalPlayerController())
@@ -45,39 +77,12 @@ void ATP_VehicleAdvPlayerController::BeginPlay()
 
 		if (VehicleUI)
 		{
-			VehicleUI->AddToViewport();
+			VehicleUI->AddToPlayerScreen(0);
 
 		} else {
 
 			UE_LOG(LogTP_VehicleAdv, Error, TEXT("Could not spawn vehicle UI widget."));
 
-		}
-	}
-}
-
-void ATP_VehicleAdvPlayerController::SetupInputComponent()
-{
-	Super::SetupInputComponent();
-	
-	// only add IMCs for local player controllers
-	if (IsLocalPlayerController())
-	{
-		// Add Input Mapping Contexts
-		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
-		{
-			for (UInputMappingContext* CurrentContext : DefaultMappingContexts)
-			{
-				Subsystem->AddMappingContext(CurrentContext, 0);
-			}
-
-			// only add these IMCs if we're not using mobile touch input
-			if (!ShouldUseTouchControls())
-			{
-				for (UInputMappingContext* CurrentContext : MobileExcludedMappingContexts)
-				{
-					Subsystem->AddMappingContext(CurrentContext, 0);
-				}
-			}
 		}
 	}
 }

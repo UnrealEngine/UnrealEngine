@@ -36,9 +36,6 @@ bool VIntType::SubsumesImpl(FAllocationContext Context, VValue Value)
 	}
 	else if (VRational* Rational = Value.DynamicCast<VRational>())
 	{
-		Rational->Reduce(Context);
-		Rational->NormalizeSigns(Context);
-
 		if (Rational->Denominator.Get() == VInt(1))
 		{
 			return SubsumesInt(Rational->Numerator.Get());
@@ -84,10 +81,10 @@ void VIntType::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilder
 	}
 }
 
-TSharedPtr<FJsonValue> VIntType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VIntType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
-	Object->SetStringField(PERSONA_FIELD(Type), Persona::IntegerString);
+	Object->SetStringField(JSON_FIELD(Type), Persona::IntegerString);
 	if (GetMin())
 	{
 		TSharedPtr<FJsonValue> MinJson = GetMin().ToJSON(Context, Format);
@@ -95,7 +92,7 @@ TSharedPtr<FJsonValue> VIntType::ToJSONImpl(FRunningContext Context, EValueJSONF
 		{
 			return nullptr;
 		}
-		Object->SetField(PERSONA_FIELD(Minimum), MinJson);
+		Object->SetField(JSON_FIELD(Minimum), MinJson);
 	}
 	if (GetMax())
 	{
@@ -104,12 +101,12 @@ TSharedPtr<FJsonValue> VIntType::ToJSONImpl(FRunningContext Context, EValueJSONF
 		{
 			return nullptr;
 		}
-		Object->SetField(PERSONA_FIELD(Maximum), MaxJson);
+		Object->SetField(JSON_FIELD(Maximum), MaxJson);
 	}
 	return MakeShared<FJsonValueObject>(Object);
 }
 
-VValue VIntType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VIntType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat, FFromJsonCallback)
 {
 	int64 IntValue;
 	if (!TryGetInt64(JsonValue, IntValue))

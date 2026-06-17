@@ -6,7 +6,7 @@
 
 namespace UE::Mutable::Private
 {
-	void ImageSwizzle(FImage* Result, const TSharedPtr<const FImage> Sources[], const uint8 Channels[])
+	void ImageSwizzle(FImage* Result, const TManagedPtr<const FImage> Sources[], const uint8 Channels[])
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ImageSwizzle);
 
@@ -194,7 +194,7 @@ namespace UE::Mutable::Private
 		}
 	}
 
-	TSharedPtr<FImage> FImageOperator::ImageSwizzle(EImageFormat Format, const TSharedPtr<const FImage> Sources[], const uint8 Channels[])
+	TManagedPtr<FImage> FImageOperator::ImageSwizzle(EImageFormat Format, const TManagedPtr<const FImage> Sources[], const uint8 Channels[])
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ImageSwizzle);
 
@@ -216,7 +216,7 @@ namespace UE::Mutable::Private
 		const FImageSize ResultSize = Sources[FirstValidSourceIndex]->GetSize();
 		const int32 ResultNumLODs = Sources[FirstValidSourceIndex]->GetLODCount();
 
-		TSharedPtr<FImage> Dest = CreateImage(ResultSize.X, ResultSize.Y, ResultNumLODs, Format, EInitializationType::Black);
+		TManagedPtr<FImage> Dest = CreateImage(ResultSize.X, ResultSize.Y, ResultNumLODs, Format, EInitializationType::Black);
 
 		UE::Mutable::Private::ImageSwizzle(Dest.Get(), Sources, Channels);
 

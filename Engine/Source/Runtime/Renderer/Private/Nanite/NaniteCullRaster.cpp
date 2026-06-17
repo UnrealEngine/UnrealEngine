@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NaniteCullRaster.h"
+#include "CoreMinimal.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "NaniteVisualizationData.h"
 #include "NaniteDefinitions.h"
@@ -11,7 +12,7 @@
 #include "ScenePrivate.h"
 #include "SceneTextureParameters.h"
 #include "GPUScene.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "SystemTextures.h"
 #include "ComponentRecreateRenderStateContext.h"
@@ -29,8 +30,11 @@
 #include "TessellationTable.h"
 #include "SceneCulling/SceneCullingRenderer.h"
 #include "PSOPrecacheValidation.h"
+#include "PSOPrecacheSettings.h"
 #include "UnrealEngine.h"
 #include "MaterialCache/MaterialCache.h"
+#include "SceneViewState.h"
+#include "Nanite/NaniteFeedback.h"
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("CullingContexts"), STAT_NaniteCullingContexts, STATGROUP_Nanite);
 
@@ -104,25 +108,11 @@ static TAutoConsoleVariable<int32> CVarNaniteFilterPrimitives(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarNaniteMeshShaderRasterization(
-	TEXT("r.Nanite.MeshShaderRasterization"),
-	1,
-	TEXT("If available, use mesh shaders for hardware rasterization."),
-	ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<int32> CVarNanitePrimShaderRasterization(
-	TEXT("r.Nanite.PrimShaderRasterization"),
-	1,
-	TEXT("If available, use primitive shaders for hardware rasterization."),
-	ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarNaniteVSMInvalidateOnLODDelta(
 	TEXT("r.Nanite.VSMInvalidateOnLODDelta"),
 	0,
 	TEXT("Experimental: Clusters that are not streamed in to LOD matching the computed Nanite LOD estimate will trigger VSM invalidation such that they are re-rendered when streaming completes.\n")
-	TEXT("  NOTE: May cause a large increase in invalidations in cases where the streamer has difficulty keeping up (a future version will need to throttle the invalidations and/or add a threshold)."),
+	TEXT("  NOTE: May cause a large increase in invalidations in cases where the streamer has difficulty keeping up; see r.Shadow.Virtual.DeferredInvalidationBudget to throttle."),
 	ECVF_RenderThreadSafe
 );
 
@@ -146,13 +136,6 @@ TAutoConsoleVariable<float> CVarNaniteMaxPixelsPerEdge(
 	TEXT("The triangle edge length that the Nanite runtime targets, measured in pixels."),
 	ECVF_RenderThreadSafe
 	);
-
-static TAutoConsoleVariable<int32> CVarNaniteImposterMaxPixels(
-	TEXT("r.Nanite.ImposterMaxPixels"),
-	5,
-	TEXT("The maximum size of imposters measured in pixels."),
-	ECVF_RenderThreadSafe
-);
 
 TAutoConsoleVariable<float> CVarNaniteMinPixelsPerEdgeHW(
 	TEXT("r.Nanite.MinPixelsPerEdgeHW"),
@@ -216,12 +199,11 @@ static TAutoConsoleVariable<int32> CVarNaniteFastVisBufferClear(
 // Support a max of 3 unique materials per visible cluster (i.e. if all clusters are fast path and use full range, never run out of space).
 static TAutoConsoleVariable<float> CVarNaniteRasterIndirectionMultiplier(
 	TEXT("r.Nanite.RasterIndirectionMultiplier"),
-	3.0f,
+	1.5f,
 	TEXT(""),
 	ECVF_RenderThreadSafe
 );
 
-// TODO: Heavy work in progress, do not use
 static TAutoConsoleVariable<int32> CVarNaniteBundleRaster(
 	TEXT("r.Nanite.Bundle.Raster"),
 	0,
@@ -296,8 +278,15 @@ static TAutoConsoleVariable<int32> CVarNaniteCullingDrawDistance(
 
 static TAutoConsoleVariable<int32> CVarNaniteCullingMinLOD(
 	TEXT("r.Nanite.Culling.MinLOD"),
-	0,
+	1,
 	TEXT("Set to 0 to test disabling Nanite culling based on cluster group MinLOD."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarNaniteCullingSkinnedNodeBounds(
+	TEXT("r.Nanite.Culling.SkinnedNodeBounds"),
+	1,
+	TEXT("Set to 0 to test disabling skinned node bounds, falling back to instance bounds."),
 	ECVF_RenderThreadSafe
 );
 
@@ -389,6 +378,10 @@ static TAutoConsoleVariable<bool> CVarNaniteAllowStaticGeometryPath(
 
 extern TAutoConsoleVariable<int32> CVarNaniteBundleEmulation;
 
+class FNaniteCurveClusterParameters;
+
+static bool IsNaniteCurveDebugEnabled();
+
 extern bool CanUseShaderBundleWorkGraph(EShaderPlatform Platform);
 
 static bool CanUseShaderBundleWorkGraphSW(EShaderPlatform Platform)
@@ -404,6 +397,16 @@ static bool CanUseShaderBundleWorkGraphHW(EShaderPlatform Platform)
 static bool UseWorkGraphForRasterBundles(EShaderPlatform Platform)
 {
 	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleEmulation.GetValueOnRenderThread() == 0 && CanUseShaderBundleWorkGraph(Platform);
+}
+
+static bool UseRasterShaderBundleSW(EShaderPlatform Platform)
+{
+	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleRasterSW.GetValueOnAnyThread() != 0 && (GRHISupportsShaderBundleDispatch || CanUseShaderBundleWorkGraphSW(Platform));
+}
+
+static bool UseRasterShaderBundleHW(EShaderPlatform Platform)
+{
+	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleRasterHW.GetValueOnAnyThread() != 0 && (GRHISupportsShaderBundleDispatch || CanUseShaderBundleWorkGraphHW(Platform));
 }
 
 static DynamicRenderScaling::FHeuristicSettings GetDynamicNaniteScalingPrimarySettings()
@@ -442,15 +445,6 @@ DynamicRenderScaling::FBudget GDynamicNaniteScalingPrimary(TEXT("DynamicNaniteSc
 DynamicRenderScaling::FBudget GDynamicNaniteScalingShadow( TEXT("DynamicNaniteScalingShadow"),  &GetDynamicNaniteScalingShadowSettings);
 
 extern int32 GNaniteShowStats;
-extern int32 GSkipDrawOnPSOPrecaching;
-
-// Set to 1 to pretend all programmable raster draws are not precached yet
-TAutoConsoleVariable<int32> CVarNaniteTestPrecacheDrawSkipping(
-	TEXT("r.Nanite.TestPrecacheDrawSkipping"),
-	0,
-	TEXT("Set to 1 to pretend all programmable raster draws are not precached yet."),
-	ECVF_RenderThreadSafe
-);
 
 static bool UseRasterSetupCache()
 {
@@ -460,28 +454,6 @@ static bool UseRasterSetupCache()
 #else
 	return CVarNaniteRasterSetupCache.GetValueOnRenderThread() > 0;
 #endif
-}
-
-static bool UseMeshShader(EShaderPlatform ShaderPlatform, Nanite::EPipeline Pipeline)
-{
-	if (!FDataDrivenShaderPlatformInfo::GetSupportsMeshShadersTier1(ShaderPlatform))
-	{
-		return false;
-	}
-
-	// Disable mesh shaders if global clip planes are enabled and the platform cannot support MS with clip distance output
-	static const auto AllowGlobalClipPlaneVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AllowGlobalClipPlane"));
-	static const bool bAllowGlobalClipPlane = (AllowGlobalClipPlaneVar && AllowGlobalClipPlaneVar->GetValueOnAnyThread() != 0);
-	const bool bMSSupportsClipDistance = FDataDrivenShaderPlatformInfo::GetSupportsMeshShadersWithClipDistance(ShaderPlatform);
-
-	// We require tier1 support to utilize primitive attributes
-	const bool bSupported = CVarNaniteMeshShaderRasterization.GetValueOnAnyThread() != 0 && GRHISupportsMeshShadersTier1 && (!bAllowGlobalClipPlane || bMSSupportsClipDistance);
-	return bSupported;
-}
-
-static bool UsePrimitiveShader()
-{
-	return CVarNanitePrimShaderRasterization.GetValueOnAnyThread() != 0 && GRHISupportsPrimitiveShaders;
 }
 
 static bool ShouldCompileSvBarycentricPermutation(EShaderPlatform ShaderPlatform, bool bPixelProgrammable, bool bMeshShaderRasterPath, bool bAllowSvBarycentrics)
@@ -526,55 +498,6 @@ static bool ShouldUseSvBarycentricPermutation(EShaderPlatform ShaderPlatform, bo
 	}
 
 	return false;
-}
-
-enum class ERasterHardwarePath : uint8
-{
-	VertexShader,
-	PrimitiveShader,
-	MeshShaderWrapped,
-	MeshShaderNV,
-	MeshShader,
-};
-
-static ERasterHardwarePath GetRasterHardwarePath(EShaderPlatform ShaderPlatform, Nanite::EPipeline Pipeline)
-{
-	ERasterHardwarePath HardwarePath = ERasterHardwarePath::VertexShader;
-	
-	if (UseMeshShader(ShaderPlatform, Pipeline))
-	{
-		// TODO: Cleaner detection later
-		const bool bNVExtension = FDataDrivenShaderPlatformInfo::GetMaxMeshShaderThreadGroupSize(ShaderPlatform) == 32u;
-
-		if (bNVExtension)
-		{
-			HardwarePath = ERasterHardwarePath::MeshShaderNV;
-		}
-		else if (FDataDrivenShaderPlatformInfo::GetRequiresUnwrappedMeshShaderArgs(ShaderPlatform))
-		{
-			HardwarePath = ERasterHardwarePath::MeshShader;
-		}
-		else
-		{
-			HardwarePath = ERasterHardwarePath::MeshShaderWrapped;
-		}
-	}
-	else if (UsePrimitiveShader())
-	{
-		HardwarePath = ERasterHardwarePath::PrimitiveShader;
-	}
-
-	return HardwarePath;
-}
-
-static bool IsMeshShaderRasterPath(const ERasterHardwarePath HardwarePath)
-{
-	return
-	(
-		HardwarePath == ERasterHardwarePath::MeshShader ||
-		HardwarePath == ERasterHardwarePath::MeshShaderNV ||
-		HardwarePath == ERasterHardwarePath::MeshShaderWrapped
-	);
 }
 
 static uint32 GetMaxPatchesPerGroup()
@@ -929,10 +852,14 @@ class FInstanceCull_CS : public FNaniteGlobalShader
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		/*
+		// Debug permutation is also used at runtime without debug rendering enabled, so needs to be precached because otherwise
+		// severe runtime hitches are triggered
 		if (PermutationVector.Get<FDebugFlagsDim>())
 		{
 			return EShaderPermutationPrecacheRequest::NotPrecached;
 		}
+		*/
 
 		return EShaderPermutationPrecacheRequest::Precached;
 	}
@@ -947,17 +874,14 @@ class FInstanceCull_CS : public FNaniteGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT( FParameters, )
 		SHADER_PARAMETER( uint32, NumInstances )
 		SHADER_PARAMETER( uint32, MaxNodes )
-		SHADER_PARAMETER( int32,  ImposterMaxPixels )
 		SHADER_PARAMETER( uint32, MaxInstanceWorkGroups )
 		SHADER_PARAMETER( uint32, IsExplicitDraw )
-		
+
 		SHADER_PARAMETER_STRUCT_INCLUDE( FCullingParameters, CullingParameters )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FSceneUniformParameters, Scene )
 		SHADER_PARAMETER_STRUCT_INCLUDE( FRasterParameters, RasterParameters )
 		SHADER_PARAMETER_STRUCT_INCLUDE( FInstanceWorkGroupParameters, InstanceWorkGroupParameters )
 
-		SHADER_PARAMETER_RDG_BUFFER_SRV( ByteAddressBuffer, ImposterAtlas )
-		
 		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FInstanceDraw >, InInstanceDraws )
 
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWByteAddressBuffer, OutCandidateNodes )
@@ -1219,7 +1143,8 @@ class FRasterBinBuild_CS : public FNaniteGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FSceneUniformParameters, Scene )
 
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteRasterBinMeta>,	OutRasterBinMeta)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>,								OutRasterBinArgsSWHW)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteRasterGroupMeta>,	OutRasterGroupMeta)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>,								OutRasterGroupArgsSWHW)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FUintVector2>,			OutRasterBinData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>,					OutDepthBuckets)
 
@@ -1271,24 +1196,23 @@ class FRasterBinBuild_CS : public FNaniteGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-
-		const bool bForceBatching = FDataDrivenShaderPlatformInfo::GetMaxMeshShaderThreadGroupSize(Parameters.Platform) == 32u;
+		const bool bForceBatching = !FDataDrivenShaderPlatformInfo::GetSupportsPrimitiveShaders(Parameters.Platform);
 		OutEnvironment.SetDefine(TEXT("FORCE_BATCHING"), bForceBatching ? 1 : 0);
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FRasterBinBuild_CS, "/Engine/Private/Nanite/NaniteRasterBinning.usf", "RasterBinBuild", SF_Compute);
 
-class FRasterBinInit_CS : public FNaniteGlobalShader
+class FRasterGroupInit_CS : public FNaniteGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FRasterBinInit_CS);
-	SHADER_USE_PARAMETER_STRUCT(FRasterBinInit_CS, FNaniteGlobalShader);
+	DECLARE_GLOBAL_SHADER(FRasterGroupInit_CS);
+	SHADER_USE_PARAMETER_STRUCT(FRasterGroupInit_CS, FNaniteGlobalShader);
 
 	using FPermutationDomain = TShaderPermutationDomain<>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteRasterBinMeta>, OutRasterBinMeta)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteRasterGroupMeta>, OutRasterGroupMeta)
 
-		SHADER_PARAMETER(uint32, RasterBinCount)
+		SHADER_PARAMETER(uint32, RasterGroupCount)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1297,21 +1221,21 @@ class FRasterBinInit_CS : public FNaniteGlobalShader
 		OutEnvironment.SetDefine(TEXT("RASTER_BIN_PASS"), NANITE_RASTER_BIN_INIT);
 	}
 };
-IMPLEMENT_GLOBAL_SHADER(FRasterBinInit_CS, "/Engine/Private/Nanite/NaniteRasterBinning.usf", "RasterBinInit", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FRasterGroupInit_CS, "/Engine/Private/Nanite/NaniteRasterBinning.usf", "RasterGroupInit", SF_Compute);
 
-class FRasterBinReserve_CS : public FNaniteGlobalShader
+class FRasterGroupReserve_CS : public FNaniteGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FRasterBinReserve_CS);
-	SHADER_USE_PARAMETER_STRUCT(FRasterBinReserve_CS, FNaniteGlobalShader);
+	DECLARE_GLOBAL_SHADER(FRasterGroupReserve_CS);
+	SHADER_USE_PARAMETER_STRUCT(FRasterGroupReserve_CS, FNaniteGlobalShader);
 
 	using FPermutationDomain = TShaderPermutationDomain<>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutRangeAllocator)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutRasterBinArgsSWHW)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteRasterBinMeta>, OutRasterBinMeta)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutRasterGroupArgsSWHW)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteRasterGroupMeta>, OutRasterGroupMeta)
 
-		SHADER_PARAMETER(uint32, RasterBinCount)
+		SHADER_PARAMETER(uint32, RasterGroupCount)
 		SHADER_PARAMETER(uint32, RenderFlags)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -1321,12 +1245,12 @@ class FRasterBinReserve_CS : public FNaniteGlobalShader
 		OutEnvironment.SetDefine(TEXT("RASTER_BIN_PASS"), NANITE_RASTER_BIN_RESERVE);
 	}
 };
-IMPLEMENT_GLOBAL_SHADER(FRasterBinReserve_CS, "/Engine/Private/Nanite/NaniteRasterBinning.usf", "RasterBinReserve", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FRasterGroupReserve_CS, "/Engine/Private/Nanite/NaniteRasterBinning.usf", "RasterGroupReserve", SF_Compute);
 
-class FRasterBinDepthBlock_CS : public FNaniteGlobalShader
+class FRasterGroupDepthBlock_CS : public FNaniteGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FRasterBinDepthBlock_CS);
-	SHADER_USE_PARAMETER_STRUCT(FRasterBinDepthBlock_CS, FNaniteGlobalShader);
+	DECLARE_GLOBAL_SHADER(FRasterGroupDepthBlock_CS);
+	SHADER_USE_PARAMETER_STRUCT(FRasterGroupDepthBlock_CS, FNaniteGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutDepthBuckets)
@@ -1344,7 +1268,7 @@ class FRasterBinDepthBlock_CS : public FNaniteGlobalShader
 		OutEnvironment.SetDefine(TEXT("RASTER_BIN_PASS"), NANITE_RASTER_BIN_DEPTHBLOCK);
 	}
 };
-IMPLEMENT_GLOBAL_SHADER(FRasterBinDepthBlock_CS, "/Engine/Private/Nanite/NaniteRasterBinning.usf", "RasterBinDepthBlock", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FRasterGroupDepthBlock_CS, "/Engine/Private/Nanite/NaniteRasterBinning.usf", "RasterGroupDepthBlock", SF_Compute);
 
 class FRasterBinFinalize_CS : public FNaniteGlobalShader
 {
@@ -1354,10 +1278,10 @@ class FRasterBinFinalize_CS : public FNaniteGlobalShader
 	using FPermutationDomain = TShaderPermutationDomain<>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutRasterBinArgsSWHW)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteRasterBinMeta>, OutRasterBinMeta)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutRasterGroupArgsSWHW)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteRasterGroupMeta>, OutRasterGroupMeta)
 
-		SHADER_PARAMETER(uint32, RasterBinCount)
+		SHADER_PARAMETER(uint32, RasterGroupCount)
 		SHADER_PARAMETER(uint32, FinalizeMode)
 		SHADER_PARAMETER(uint32, RenderFlags)
 		SHADER_PARAMETER(uint32, MaxClusterIndirections)
@@ -1369,7 +1293,7 @@ class FRasterBinFinalize_CS : public FNaniteGlobalShader
 		OutEnvironment.SetDefine(TEXT("RASTER_BIN_PASS"), NANITE_RASTER_BIN_FINALIZE);
 	}
 };
-IMPLEMENT_GLOBAL_SHADER(FRasterBinFinalize_CS, "/Engine/Private/Nanite/NaniteRasterBinning.usf", "RasterBinFinalize", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FRasterBinFinalize_CS, "/Engine/Private/Nanite/NaniteRasterBinning.usf", "RasterGroupFinalize", SF_Compute);
 
 class FInitPatchSplitArgs_CS : public FNaniteGlobalShader
 {
@@ -1516,6 +1440,7 @@ BEGIN_SHADER_PARAMETER_STRUCT( FRasterizePassParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FUintVector2 >,	InTotalPrevDrawClusters )
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer<uint>,			RasterBinData )
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer<FNaniteRasterBinMeta>,	RasterBinMeta )
+	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer<FNaniteRasterGroupMeta>,	RasterGroupMeta )
 	SHADER_PARAMETER_RDG_BUFFER_SRV( ByteAddressBuffer, AssemblyTransforms )
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV( Buffer< uint >, InClusterOffsetSWHW )
@@ -1552,6 +1477,7 @@ static uint32 PackMaterialBitFlags(
 	Flags.bSkinnedMesh			= RasterPipeline.bSkinnedMesh;
 	Flags.bTwoSided				= RasterPipeline.bIsTwoSided;
 	Flags.bCastShadow			= RasterPipeline.bCastShadow;
+	Flags.bTranslucent			= RasterPipeline.bTranslucent;
 
 	const bool bPixelProgrammable = IsNaniteMaterialPixelProgrammable(Flags);
 	Flags.bVertexUVs			= bMaterialHasProgrammableVertexUVs && bPixelProgrammable;
@@ -1601,6 +1527,7 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 	class FTessellationDim : SHADER_PERMUTATION_BOOL("NANITE_TESSELLATION");
 	class FPatchesDim : SHADER_PERMUTATION_BOOL("PATCHES");
 	class FVoxelsDim : SHADER_PERMUTATION_BOOL("NANITE_VOXELS");
+	class FCurvesDim : SHADER_PERMUTATION_BOOL("NANITE_CURVES");
 	class FSplineDeformDim : SHADER_PERMUTATION_BOOL("USE_SPLINEDEFORM");
 	class FSkinningDim : SHADER_PERMUTATION_BOOL("USE_SKINNING");
 	class FFixedDisplacementFallbackDim : SHADER_PERMUTATION_BOOL("FIXED_DISPLACEMENT_FALLBACK");
@@ -1616,6 +1543,7 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 		FTessellationDim,
 		FPatchesDim,
 		FVoxelsDim,
+		FCurvesDim,
 		FSplineDeformDim,
 		FSkinningDim,
 		FFixedDisplacementFallbackDim
@@ -1682,7 +1610,15 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 
 		if (PermutationVector.Get<FVoxelsDim>())
 		{
-			if (!NaniteVoxelsSupported() || !Parameters.MaterialParameters.bIsDefaultMaterial || PermutationVector.Get<FTwoSidedDim>() || PermutationVector.Get<FSplineDeformDim>() )
+			if (!NaniteVoxelsSupported() || !Parameters.MaterialParameters.bIsDefaultMaterial || PermutationVector.Get<FTwoSidedDim>() || PermutationVector.Get<FSplineDeformDim>() || PermutationVector.Get<FCurvesDim>())
+			{
+				return false;
+			}
+		}
+
+		if (PermutationVector.Get<FCurvesDim>())
+		{
+			if (!NaniteCurvesSupported() || !Parameters.MaterialParameters.bIsDefaultMaterial || PermutationVector.Get<FTwoSidedDim>() || PermutationVector.Get<FSplineDeformDim>() )
 			{
 				return false;
 			}
@@ -1757,6 +1693,12 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 		if (PermutationVector.Get<FTessellationDim>())
 		{
 			OutEnvironment.SetDefine(TEXT("VIRTUAL_TEXTURE_FORCE_BILINEAR_FILTERING"), 1);
+		}
+
+		if (!PermutationVector.Get<FPixelProgrammableDim>())
+		{
+			// Using *AndCompileArgument because there's some validation happening in the shader compiler to make sure we're using the expected uniform buffer
+			OutEnvironment.SetDefineAndCompileArgument(TEXT("SHADER_USES_ONLY_VERTEX_DATA"), true);
 		}
 
 		OutEnvironment.CompilerFlags.Add(CFLAG_CheckForDerivativeOps);
@@ -1851,6 +1793,12 @@ class FHWRasterizeVS : public FNaniteMaterialShader
 	static bool ShouldCompilePermutation(const FMaterialShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (!PermutationVector.Get<FPrimShaderDim>() && FDataDrivenShaderPlatformInfo::GetStripNaniteVertexShaders(Parameters.Platform))
+		{
+			// HW rasterization vertex shaders have been removed from the build
+			return false;
+		}
 		
 		// Only some platforms support native 64-bit atomics.
 		if (!FDataDrivenShaderPlatformInfo::GetSupportsUInt64ImageAtomics(Parameters.Platform))
@@ -1962,7 +1910,6 @@ class FHWRasterizeVS : public FNaniteMaterialShader
 };
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FHWRasterizeVS, TEXT("/Engine/Private/Nanite/NaniteRasterizer.usf"), TEXT("HWRasterizeVS"), SF_Vertex);
 
-// TODO: Consider making a common base shader class for VS and MS (where possible)
 class FHWRasterizeMS : public FNaniteMaterialShader
 {
 	DECLARE_SHADER_TYPE(FHWRasterizeMS, Material);
@@ -1998,6 +1945,12 @@ class FHWRasterizeMS : public FNaniteMaterialShader
 		if (!FDataDrivenShaderPlatformInfo::GetSupportsMeshShadersTier1(Parameters.Platform))
 		{
 			// Only some platforms support mesh shaders with tier1 support
+			return false;
+		}
+
+		if (!NaniteMeshShadersSupported(Parameters.Platform))
+		{
+			// Skip compilation if mesh shaders are stripped from the build.
 			return false;
 		}
 
@@ -2086,20 +2039,11 @@ class FHWRasterizeMS : public FNaniteMaterialShader
 		OutEnvironment.SetDefine(TEXT("NANITE_HW_COUNTER_INDEX"), 4); // Mesh and primitive shaders use an index of 4 instead of 5
 		OutEnvironment.SetDefine(TEXT("NANITE_MULTI_VIEW"), 1);
 
-		const uint32 MSThreadGroupSize = FDataDrivenShaderPlatformInfo::GetMaxMeshShaderThreadGroupSize(Parameters.Platform);
-		check(MSThreadGroupSize == 32 || MSThreadGroupSize == 128 || MSThreadGroupSize == 256);
+		const uint32 MSThreadGroupSize = 32;
 
-		const bool bForceBatching = MSThreadGroupSize == 32u;
-		if (bForceBatching || PermutationVector.Get<FVertexProgrammableDim>())
-		{
-			OutEnvironment.SetDefine(TEXT("NANITE_VERT_REUSE_BATCH"), 1);
-			OutEnvironment.SetDefine(TEXT("NANITE_MESH_SHADER_TG_SIZE"), 32);
-			OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
-		}
-		else
-		{
-			OutEnvironment.SetDefine(TEXT("NANITE_MESH_SHADER_TG_SIZE"), MSThreadGroupSize);
-		}
+		OutEnvironment.SetDefine(TEXT("NANITE_VERT_REUSE_BATCH"), 1);
+		OutEnvironment.SetDefine(TEXT("NANITE_MESH_SHADER_TG_SIZE"), MSThreadGroupSize);
+		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 
 		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 
@@ -2264,8 +2208,8 @@ public:
 		OutEnvironment.SetDefine(TEXT("USE_ANALYTIC_DERIVATIVES"), 0);
 		OutEnvironment.SetDefine(TEXT("NANITE_MULTI_VIEW"), 1);
 
-		const bool bForceBatching = FDataDrivenShaderPlatformInfo::GetMaxMeshShaderThreadGroupSize(Parameters.Platform) == 32u;
-		if ((bForceBatching || PermutationVector.Get<FVertexProgrammableDim>()) && (PermutationVector.Get<FMeshShaderDim>() || PermutationVector.Get<FPrimShaderDim>()))
+		const bool bForceBatching = !FDataDrivenShaderPlatformInfo::GetSupportsPrimitiveShaders(Parameters.Platform);
+		if (bForceBatching || (PermutationVector.Get<FPrimShaderDim>() && PermutationVector.Get<FVertexProgrammableDim>()))
 		{
 			OutEnvironment.SetDefine(TEXT("NANITE_VERT_REUSE_BATCH"), 1);
 		}
@@ -2283,7 +2227,6 @@ IMPLEMENT_MATERIAL_SHADER_TYPE(, FHWRasterizePS, TEXT("/Engine/Private/Nanite/Na
 
 namespace Nanite
 {
-
 struct FRasterizerPass
 {
 	TShaderRef<FHWRasterizePS> RasterPixelShader;
@@ -2312,13 +2255,14 @@ struct FRasterizerPass
 	bool bSplineMesh = false;
 	bool bSkinnedMesh = false;
 	bool bTwoSided = false;
+	bool bTranslucent = false;
 	bool bCastShadow = false;
 	bool bVertexUVs = false;
 	bool bUseWorkGraphSW = false;
 	bool bUseWorkGraphHW = false;
 
-	uint32 IndirectOffset = 0u;
 	uint32 RasterBin = ~uint32(0u);
+	uint32 RasterGroup = ~uint32(0u);
 
 	inline FRHIMeshShader* GetRasterMeshShaderRHI() const
 	{
@@ -2361,12 +2305,12 @@ struct FRasterizerPass
 			SortKey |= (1u << 27) | (Hash >> 5);
 		}
 
-		const bool bDepthTest = bPixelProgrammable || RasterPipeline.bVoxel;
+		const bool bDepthTest = bPixelProgrammable || RasterPipeline.bVoxel || RasterPipeline.bCurve;
 		if (bDepthTest)
 		{
-			// Place voxel and pixel programmable rasterizers last as they do depth rejection.
+			// Place voxel, curve, and pixel programmable rasterizers last as they do depth rejection.
 			// Assume pixel programmable shaders are likely closer than voxels, so draw them first.
-			SortKey |= RasterPipeline.bVoxel ? (1u << 31) : 0u;
+			SortKey |= (RasterPipeline.bVoxel || RasterPipeline.bCurve) ? (1u << 31) : 0u;
 			SortKey |= bPixelProgrammable ? (1u << 30) : 0u;
 			
 
@@ -2402,8 +2346,144 @@ struct FRasterizerPass
 
 	inline bool IsFixedFunction() const
 	{
-		return (RasterBin <= FGlobalResources::GetFixedFunctionBinMask());
+		return (RasterBin & FGlobalResources::GetFixedFunctionBinMask()) == RasterBin;
 	}
+};
+
+
+struct FRasterizerPassGroupKey
+{
+	FShaderHash		PixelShaderHash;
+	FShaderHash		VertexShaderHash;
+	FShaderHash		MeshShaderHash;
+	FShaderHash		ClusterComputeShaderHash;
+	FShaderHash		PatchComputeShaderHash;
+
+	TArray<uint8>	BindingsData;
+	uint32			MaterialFlags = 0u;
+	uint32			CachedHash = 0u;
+
+	FRasterizerPassGroupKey() = default;
+	FRasterizerPassGroupKey(const FRasterizerPass& RasterizerPass, uint32 InMaterialFlags,
+		const FScene* Scene,
+		const ERHIFeatureLevel::Type FeatureLevel)
+	{
+		// TODO: Cache/Optimize how we get the bindings?
+		BindingsData.Reserve(1024);
+
+		if (RasterizerPass.RasterPixelShader.IsValid())
+		{
+			PixelShaderHash = RasterizerPass.RasterPixelShader.GetPixelShader()->GetHash();
+			
+			const FMeshDrawShaderBindingsLayout Layout(TShaderRef<FShader>(RasterizerPass.RasterPixelShader));
+			const uint32 Offset = BindingsData.Num();
+			BindingsData.AddZeroed(Layout.GetDataSizeBytes());
+			FMeshDrawSingleShaderBindings ShaderBindings(Layout, BindingsData.GetData() + Offset);
+			RasterizerPass.RasterPixelShader->GetShaderBindings(Scene, FeatureLevel, *RasterizerPass.PixelMaterialProxy, *RasterizerPass.PixelMaterial, ShaderBindings);
+		}
+		
+		if (RasterizerPass.RasterVertexShader.IsValid() && RasterizerPass.RasterVertexShader->GetFrequency() == SF_Vertex)
+		{
+			VertexShaderHash = RasterizerPass.RasterVertexShader.GetVertexShader()->GetHash();
+			
+			const FMeshDrawShaderBindingsLayout Layout(TShaderRef<FShader>(RasterizerPass.RasterVertexShader));
+			const uint32 Offset = BindingsData.Num();
+			BindingsData.AddZeroed(Layout.GetDataSizeBytes());
+			FMeshDrawSingleShaderBindings ShaderBindings(Layout, BindingsData.GetData() + Offset);
+			RasterizerPass.RasterVertexShader->GetShaderBindings(Scene, FeatureLevel, *RasterizerPass.VertexMaterialProxy, *RasterizerPass.VertexMaterial, ShaderBindings);
+		}
+
+		if (RasterizerPass.RasterMeshShader.IsValid() && RasterizerPass.RasterMeshShader->GetFrequency() == SF_Mesh)
+		{
+			MeshShaderHash = RasterizerPass.RasterMeshShader.GetMeshShader()->GetHash();
+			
+			const FMeshDrawShaderBindingsLayout Layout(TShaderRef<FShader>(RasterizerPass.RasterMeshShader));
+			const uint32 Offset = BindingsData.Num();
+			BindingsData.AddZeroed(Layout.GetDataSizeBytes());
+			FMeshDrawSingleShaderBindings ShaderBindings(Layout, BindingsData.GetData() + Offset);
+			RasterizerPass.RasterMeshShader->GetShaderBindings(Scene, FeatureLevel, *RasterizerPass.VertexMaterialProxy, *RasterizerPass.VertexMaterial, ShaderBindings);
+		}
+
+		if (RasterizerPass.ClusterComputeShader.IsValid())
+		{
+			if (RasterizerPass.ClusterComputeShader->GetFrequency() == SF_Compute || RasterizerPass.ClusterComputeShader->GetFrequency() == SF_WorkGraphComputeNode)
+			{
+				if (RasterizerPass.ClusterComputeShader->GetFrequency() == SF_Compute)
+				{
+					ClusterComputeShaderHash = RasterizerPass.ClusterComputeShader.GetComputeShader()->GetHash();
+				}
+				else // RasterizerPass.ClusterComputeShader->GetFrequency() == SF_WorkGraphComputeNode
+				{
+					ClusterComputeShaderHash = RasterizerPass.ClusterComputeShader.GetWorkGraphShader()->GetHash();
+				}
+
+				const FMeshDrawShaderBindingsLayout Layout(TShaderRef<FShader>(RasterizerPass.ClusterComputeShader));
+				const uint32 Offset = BindingsData.Num();
+				BindingsData.AddZeroed(Layout.GetDataSizeBytes());
+				FMeshDrawSingleShaderBindings ShaderBindings(Layout, BindingsData.GetData() + Offset);
+				RasterizerPass.ClusterComputeShader->GetShaderBindings(Scene, FeatureLevel, *RasterizerPass.ComputeMaterialProxy, *RasterizerPass.ComputeMaterial, ShaderBindings);
+			}
+			else
+			{
+				check(false);
+			}
+		}
+
+		if (RasterizerPass.PatchComputeShader.IsValid())
+		{
+			if (RasterizerPass.PatchComputeShader->GetFrequency() == SF_Compute || RasterizerPass.PatchComputeShader->GetFrequency() == SF_WorkGraphComputeNode)
+			{
+				if (RasterizerPass.PatchComputeShader->GetFrequency() == SF_Compute)
+				{
+					PatchComputeShaderHash = RasterizerPass.PatchComputeShader.GetComputeShader()->GetHash();
+				}
+				else // RasterizerPass.PatchComputeShader->GetFrequency() == SF_WorkGraphComputeNode
+				{
+					PatchComputeShaderHash = RasterizerPass.PatchComputeShader.GetWorkGraphShader()->GetHash();
+				}
+
+				const FMeshDrawShaderBindingsLayout Layout(TShaderRef<FShader>(RasterizerPass.PatchComputeShader));
+				const uint32 Offset = BindingsData.Num();
+				BindingsData.AddZeroed(Layout.GetDataSizeBytes());
+				FMeshDrawSingleShaderBindings ComputeShaderBindings(Layout, BindingsData.GetData() + Offset);
+				RasterizerPass.PatchComputeShader->GetShaderBindings(Scene, FeatureLevel, *RasterizerPass.ComputeMaterialProxy, *RasterizerPass.ComputeMaterial, ComputeShaderBindings);
+			}
+			else
+			{
+				check(false);
+			}
+		}
+
+		MaterialFlags = InMaterialFlags;
+		RecomputeHash();
+	}
+
+	void RecomputeHash()
+	{
+		uint32 Hash = 0;
+		Hash = HashCombine(Hash, GetTypeHash(PixelShaderHash));
+		Hash = HashCombine(Hash, GetTypeHash(VertexShaderHash));
+		Hash = HashCombine(Hash, GetTypeHash(MeshShaderHash));
+		Hash = HashCombine(Hash, GetTypeHash(ClusterComputeShaderHash));
+		Hash = HashCombine(Hash, GetTypeHash(PatchComputeShaderHash));
+		Hash = HashCombine(Hash, GetTypeHash(FXxHash64::HashBuffer(BindingsData)));
+		Hash = HashCombine(Hash, MaterialFlags);
+		CachedHash = Hash;
+	}
+
+	friend bool operator==(const FRasterizerPassGroupKey& A, const FRasterizerPassGroupKey& B) = default;
+};
+
+FORCEINLINE uint32 GetTypeHash(const FRasterizerPassGroupKey& K)
+{
+	return K.CachedHash;
+}
+
+struct FRasterizerPassGroup
+{
+	TArray<uint32, TInlineAllocator<4>> RasterizerPasses;
+
+	uint32 IndirectOffset = 0u;
 };
 
 #if WANTS_DRAW_MESH_EVENTS
@@ -2416,32 +2496,37 @@ static FORCEINLINE const FString& GetRasterMaterialName(const FRasterizerPass& I
 	// but we need to ensure we avoid dynamic allocations here, and allow return-by-ref
 
 	// Any bins within the fixed function bin mask are special cased
-	const bool bFixedFunctionBin = InRasterPass.RasterBin <= FGlobalResources::GetFixedFunctionBinMask();
+	const bool bFixedFunctionBin = (InRasterPass.RasterBin & FGlobalResources::GetFixedFunctionBinMask()) == InRasterPass.RasterBin;
 	if (bFixedFunctionBin)
 	{
-		static const FString Bin0	= TEXT("Fixed Function");
+		static const FString Bin0	= "Fixed Function";
 
-		static const FString Bin1	= TEXT("Fixed Function (TwoSided)");
-		static const FString Bin2	= TEXT("Fixed Function (Spline)");
-		static const FString Bin4	= TEXT("Fixed Function (Skinned)");
-		static const FString Bin8	= TEXT("Fixed Function (CastShadow)");
-		static const FString Bin16	= TEXT("Fixed Function (Voxel)");
+		static const FString Bin1	= "Fixed Function (TwoSided)";
+		static const FString Bin2	= "Fixed Function (Spline)";
+		static const FString Bin4	= "Fixed Function (Skinned)";
+		static const FString Bin8	= "Fixed Function (CastShadow)";
+		static const FString Bin16	= "Fixed Function (Voxel)";
+		static const FString Bin32	= "Fixed Function (Curve)";
 
 		// Note: Spline and Skinned are mutually exclusive
 
-		static const FString Bin9	= TEXT("Fixed Function (TwoSided | CastShadow)");
+		static const FString Bin9	= "Fixed Function (TwoSided | CastShadow)";
 
-		static const FString Bin3	= TEXT("Fixed Function (Spline | TwoSided)");
-		static const FString Bin10	= TEXT("Fixed Function (Spline | CastShadow)");
-		static const FString Bin11	= TEXT("Fixed Function (Spline | TwoSided | CastShadow)");
+		static const FString Bin3	= "Fixed Function (Spline | TwoSided)";
+		static const FString Bin10	= "Fixed Function (Spline | CastShadow)";
+		static const FString Bin11	= "Fixed Function (Spline | TwoSided | CastShadow)";
 
-		static const FString Bin5	= TEXT("Fixed Function (Skinned | TwoSided)");
-		static const FString Bin12	= TEXT("Fixed Function (Skinned | CastShadow)");
-		static const FString Bin13	= TEXT("Fixed Function (Skinned | TwoSided | CastShadow)");
+		static const FString Bin5	= "Fixed Function (Skinned | TwoSided)";
+		static const FString Bin12	= "Fixed Function (Skinned | CastShadow)";
+		static const FString Bin13	= "Fixed Function (Skinned | TwoSided | CastShadow)";
 
-		static const FString Bin20	= TEXT("Fixed Function (Voxel | Skinned)");
-		static const FString Bin24	= TEXT("Fixed Function (Voxel | CastShadow)");
-		static const FString Bin28	= TEXT("Fixed Function (Voxel | CastShadow | Skinned)");
+		static const FString Bin20	= "Fixed Function (Voxel | Skinned)";
+		static const FString Bin24	= "Fixed Function (Voxel | CastShadow)";
+		static const FString Bin28	= "Fixed Function (Voxel | CastShadow | Skinned)";
+
+		static const FString Bin36	= "Fixed Function (Curve | Skinned)";
+		static const FString Bin40	= "Fixed Function (Curve | CastShadow)";
+		static const FString Bin44	= "Fixed Function (Curve | CastShadow | Skinned)";
 
 		switch (InRasterPass.RasterBin)
 		{
@@ -2464,6 +2549,9 @@ static FORCEINLINE const FString& GetRasterMaterialName(const FRasterizerPass& I
 
 		case NANITE_FIXED_FUNCTION_BIN_VOXEL:
 			return Bin16;
+
+		case NANITE_FIXED_FUNCTION_BIN_CURVE:
+			return Bin32;
 
 		case (NANITE_FIXED_FUNCTION_BIN_TWOSIDED | NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW):
 			return Bin9;
@@ -2494,6 +2582,15 @@ static FORCEINLINE const FString& GetRasterMaterialName(const FRasterizerPass& I
 
 		case (NANITE_FIXED_FUNCTION_BIN_VOXEL | NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW | NANITE_FIXED_FUNCTION_BIN_SKINNED):
 			return Bin28;
+
+		case (NANITE_FIXED_FUNCTION_BIN_CURVE | NANITE_FIXED_FUNCTION_BIN_SKINNED):
+			return Bin36;
+
+		case (NANITE_FIXED_FUNCTION_BIN_CURVE | NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW):
+			return Bin40;
+
+		case (NANITE_FIXED_FUNCTION_BIN_CURVE | NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW | NANITE_FIXED_FUNCTION_BIN_SKINNED):
+			return Bin44;
 		}
 	}
 
@@ -2558,6 +2655,7 @@ static void GetMaterialShaderTypes(
 	bool bDisplacement,
 	bool bFixedDisplacementFallback,
 	bool bVoxel,
+	bool bCurve,
 	bool bUseWorkGraphSW,
 	bool bUseWorkGraphHW,
 	bool bIsMaterialCache,
@@ -2570,10 +2668,11 @@ static void GetMaterialShaderTypes(
 	FMaterialShaderTypes& NonProgrammableShaderTypes,
 	FMaterialShaderTypes& PatchShaderTypes)
 {
+	const bool bTriangle = !(bVoxel || bCurve);
 	check(!bSplineMesh  || NaniteSplineMeshesSupported());
 	check(!bSkinnedMesh || NaniteSkinnedMeshesSupported());
 	check((!bSplineMesh && !bSkinnedMesh) || (bSplineMesh != bSkinnedMesh)); // Mutually exclusive
-	check(!bVoxel || !(bSplineMesh || bIsTwoSided));
+	check(bTriangle || !(bSplineMesh || bIsTwoSided));
 	
 	ProgrammableShaderTypes.PipelineType = nullptr;
 
@@ -2652,6 +2751,7 @@ static void GetMaterialShaderTypes(
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPatchesDim>(false);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FTwoSidedDim>(bIsTwoSided);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVoxelsDim>(bVoxel);
+	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FCurvesDim>(bCurve);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSplineDeformDim>(bSplineMesh);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSkinningDim>(bSkinnedMesh);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVertexProgrammableDim>(bVertexProgrammable);
@@ -2709,6 +2809,7 @@ void CollectRasterPSOInitializersForPermutation(
 	bool bDisplacement,
 	bool bFixedDisplacementFallback,
 	bool bVoxel,
+	bool bCurve,
 	FHWRasterizeVS::FPermutationDomain& PermutationVectorVS,
 	FHWRasterizeMS::FPermutationDomain& PermutationVectorMS,
 	FHWRasterizePS::FPermutationDomain& PermutationVectorPS,
@@ -2732,6 +2833,7 @@ void CollectRasterPSOInitializersForPermutation(
 		bDisplacement,
 		bFixedDisplacementFallback,
 		bVoxel,
+		bCurve,
 		false, /* bUseWorkGraphSW */
 		false, /* bUseWorkGraphHW */
 		false, /* bMaterialCache, TODO[MP]: Material cache PSO collection */
@@ -2756,6 +2858,8 @@ void CollectRasterPSOInitializersForPermutation(
 	const bool bFetchProgrammable = Material.TryGetShaders(ProgrammableShaderTypes, nullptr, ProgrammableShaders);
 	const bool bFetchNonProgrammable = FixedMaterialResource->TryGetShaders(NonProgrammableShaderTypes, nullptr, NonProgrammableShaders);
 	const bool bFetchPatch = !bDisplacement || Material.TryGetShaders(PatchShaderTypes, nullptr, PatchShader);
+
+	const bool bPSORequired = UPSOPrecacheSettingsManager::GetSettings().bNaniteProgrammableRasterRequired;
 
 	if (bFetchProgrammable && bFetchNonProgrammable && bFetchPatch)
 	{		
@@ -2790,27 +2894,31 @@ void CollectRasterPSOInitializersForPermutation(
 			MinimalPipelineStateInitializer.BoundShaderState.PixelShaderIndex = PixelMaterialShaders->Shaders[SF_Pixel]->GetResourceIndex();
 
 			// NOTE: AsGraphicsPipelineStateInitializer will create the RHIShaders internally if they are not cached yet
-			FGraphicsPipelineStateInitializer GraphicsPSOInit = MinimalPipelineStateInitializer.AsGraphicsPipelineStateInitializer();
-
-		#if PSO_PRECACHING_VALIDATE
-			if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+			FGraphicsPipelineStateInitializer GraphicsPSOInit = MinimalPipelineStateInitializer.AsGraphicsPipelineStateInitializer(false);
+			if (MinimalPipelineStateInitializer.BoundShaderState.IsShaderAllLoaded())
 			{
-				MinimalPipelineStateInitializer.StatePrecachePSOHash = GraphicsPSOInit.StatePrecachePSOHash;
-				FGraphicsMinimalPipelineStateInitializer ShadersOnlyInitializer = PSOCollectorStats::GetShadersOnlyInitializer(MinimalPipelineStateInitializer);
-				PSOCollectorStats::GetShadersOnlyPSOPrecacheStatsCollector().AddStateToCache(EPSOPrecacheType::MeshPass, ShadersOnlyInitializer, PSOCollectorStats::GetPSOPrecacheHash, &Material, PSOCollectorIndex, nullptr);
-				FGraphicsMinimalPipelineStateInitializer PatchedMinimalInitializer = PSOCollectorStats::PatchMinimalPipelineStateToCheck(MinimalPipelineStateInitializer);
-				PSOCollectorStats::GetMinimalPSOPrecacheStatsCollector().AddStateToCache(EPSOPrecacheType::MeshPass, PatchedMinimalInitializer, PSOCollectorStats::GetPSOPrecacheHash, &Material, PSOCollectorIndex, nullptr);
+			#if PSO_PRECACHING_VALIDATE
+				if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+				{
+					MinimalPipelineStateInitializer.StatePrecachePSOHash = GraphicsPSOInit.StatePrecachePSOHash;
+					FGraphicsMinimalPipelineStateInitializer ShadersOnlyInitializer = PSOCollectorStats::GetShadersOnlyInitializer(MinimalPipelineStateInitializer);
+					PSOCollectorStats::GetShadersOnlyPSOPrecacheStatsCollector().AddStateToCache(EPSOPrecacheType::MeshPass, ShadersOnlyInitializer, PSOCollectorStats::GetPSOPrecacheHash, &Material, PSOCollectorIndex, nullptr);
+					FGraphicsMinimalPipelineStateInitializer PatchedMinimalInitializer = PSOCollectorStats::PatchMinimalPipelineStateToCheck(MinimalPipelineStateInitializer);
+					PSOCollectorStats::GetMinimalPSOPrecacheStatsCollector().AddStateToCache(EPSOPrecacheType::MeshPass, PatchedMinimalInitializer, PSOCollectorStats::GetPSOPrecacheHash, &Material, PSOCollectorIndex, nullptr);
+				}
+			#endif
+
+				FPSOPrecacheData PSOPrecacheData;
+				PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
+				PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
+				PSOPrecacheData.bRequired = bPSORequired;
+			#if PSO_PRECACHING_VALIDATE
+				PSOPrecacheData.ResourceName = Material.GetAssetName();
+				PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
+				PSOPrecacheData.VertexFactoryType = &FNaniteVertexFactory::StaticType;
+			#endif
+				PSOInitializers.Add(MoveTemp(PSOPrecacheData));
 			}
-		#endif
-			
-			FPSOPrecacheData PSOPrecacheData;
-			PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
-			PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
-		#if PSO_PRECACHING_VALIDATE
-			PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
-			PSOPrecacheData.VertexFactoryType = &FNaniteVertexFactory::StaticType;
-		#endif
-			PSOInitializers.Add(MoveTemp(PSOPrecacheData));
 		}
 
 		// Cluster CS PSO Setup
@@ -2822,17 +2930,21 @@ void CollectRasterPSOInitializersForPermutation(
 			{
 				FPSOPrecacheData ComputePSOPrecacheData;
 				ComputePSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
-				ComputePSOPrecacheData.SetComputeShader(ClusterCS);
-			#if PSO_PRECACHING_VALIDATE
-				ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
-				ComputePSOPrecacheData.VertexFactoryType = nullptr;
-				if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+				if (ComputePSOPrecacheData.SetComputeShader(ClusterCS))
 				{
-					ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
-					ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeShader);
+					ComputePSOPrecacheData.bRequired = bPSORequired;
+				#if PSO_PRECACHING_VALIDATE
+					ComputePSOPrecacheData.ResourceName = Material.GetAssetName();
+					ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
+					ComputePSOPrecacheData.VertexFactoryType = nullptr;
+					if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+					{
+						ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
+						ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeInitializer);
+					}
+				#endif
+					PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));
 				}
-			#endif
-				PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));
 			}
 		}
 
@@ -2845,17 +2957,21 @@ void CollectRasterPSOInitializersForPermutation(
 			{
 				FPSOPrecacheData ComputePSOPrecacheData;
 				ComputePSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
-				ComputePSOPrecacheData.SetComputeShader(PatchCS);
-				#if PSO_PRECACHING_VALIDATE
-				ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
-				ComputePSOPrecacheData.VertexFactoryType = nullptr;
-				if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+				if (ComputePSOPrecacheData.SetComputeShader(PatchCS))
 				{
-					ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
-					ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeShader);
-				}
+					ComputePSOPrecacheData.bRequired = bPSORequired;
+				#if PSO_PRECACHING_VALIDATE
+					ComputePSOPrecacheData.ResourceName = Material.GetAssetName();
+					ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
+					ComputePSOPrecacheData.VertexFactoryType = nullptr;
+					if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+					{
+						ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
+						ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeInitializer);
+					}
 				#endif
-				PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));
+					PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));
+				}
 			}
 		}
 	}
@@ -2912,8 +3028,16 @@ void CollectRasterPSOInitializersForDefaultMaterial(
 									if (bVoxel && (bIsTwoSided || bSplineMesh))
 										continue;
 
-									CollectRasterPSOInitializersForPermutation(Material, ShaderPlatform, HardwarePath, bVertexProgrammable, bPixelProgrammable, bIsTwoSided, bSplineMesh, bSkinnedMesh,
-										bDisplacement, bFixedDisplacementFallback, bVoxel, PermutationVectorVS, PermutationVectorMS, PermutationVectorPS, PermutationVectorCluster, PermutationVectorPatch, PSOCollectorIndex, PSOInitializers);
+									for (uint32 Curve = 0; Curve < 2; ++Curve)
+									{
+										bool bCurve = Curve > 0;
+
+										if (bCurve && (bVoxel || bIsTwoSided || bSplineMesh))
+											continue;
+
+										CollectRasterPSOInitializersForPermutation(Material, ShaderPlatform, HardwarePath, bVertexProgrammable, bPixelProgrammable, bIsTwoSided, bSplineMesh, bSkinnedMesh,
+											bDisplacement, bFixedDisplacementFallback, bVoxel, bCurve, PermutationVectorVS, PermutationVectorMS, PermutationVectorPS, PermutationVectorCluster, PermutationVectorPatch, PSOCollectorIndex, PSOInitializers);
+									}
 								}
 							}
 						}
@@ -2925,19 +3049,20 @@ void CollectRasterPSOInitializersForDefaultMaterial(
 }
 
 void CollectRasterPSOInitializersForPipeline(
-	const FSceneTexturesConfig& SceneTexturesConfig,
+	ERHIFeatureLevel::Type FeatureLevel,
 	const FMaterial& RasterMaterial,
-	const FPSOPrecacheParams& PreCacheParams,
-	EShaderPlatform ShaderPlatform,
+	FNaniteRasterPipeline RasterPipeline,
 	int32 PSOCollectorIndex,
-	EPipeline Pipeline,
+	ERasterPipeline Pipeline,
+	bool bDefaultMaterial,
 	TArray<FPSOPrecacheData>& PSOInitializers)
-{
+{	
+	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	const ERasterHardwarePath HardwarePath = GetRasterHardwarePath(ShaderPlatform, Pipeline);
 
-	const EOutputBufferMode RasterMode = Pipeline == EPipeline::Shadows ? EOutputBufferMode::DepthOnly : EOutputBufferMode::VisBuffer;
-	const bool bHasVirtualShadowMapArray = Pipeline == EPipeline::Shadows && UseVirtualShadowMaps(ShaderPlatform, SceneTexturesConfig.FeatureLevel); // true during shadow pass
-	const bool bIsMaterialCache = Pipeline == EPipeline::MaterialCache && IsMaterialCacheSupported(ShaderPlatform);
+	const EOutputBufferMode RasterMode = Pipeline == ERasterPipeline::Shadows ? EOutputBufferMode::DepthOnly : EOutputBufferMode::VisBuffer;
+	const bool bHasVirtualShadowMapArray = Pipeline == ERasterPipeline::Shadows && UseVirtualShadowMaps(ShaderPlatform, FeatureLevel); // true during shadow pass
+	const bool bIsMaterialCache = Pipeline == ERasterPipeline::MaterialCache && IsMaterialCacheSupported(ShaderPlatform);
 	const bool bVisualizeActive = false; // no precache for visualization modes
 
 	FHWRasterizeVS::FPermutationDomain PermutationVectorVS;
@@ -2960,31 +3085,14 @@ void CollectRasterPSOInitializersForPipeline(
 		PermutationVectorCS_Patch
 	);
 
-	if (PreCacheParams.bDefaultMaterial)
+	if (bDefaultMaterial)
 	{
 		CollectRasterPSOInitializersForDefaultMaterial(RasterMaterial, ShaderPlatform, HardwarePath, PermutationVectorVS, PermutationVectorMS, PermutationVectorPS, PermutationVectorCS_Cluster, PermutationVectorCS_Patch, PSOCollectorIndex, PSOInitializers);
 	}
 	else
 	{
-		const auto AddPSOInitializers = [&](bool bForceDisableWPOOrDisplacement, bool bForceDisablePixelEval)
+		const auto AddPSOInitializers = [&](FNaniteRasterPipeline& RasterPipeline)
 		{
-			// Set up a theoretical RasterPipeline that enables the feature set we're collecting for
-			// NOTE: When we force disable pixel programmable, we also force disable displacement
-			FNaniteRasterPipeline RasterPipeline;
-			RasterPipeline.bWPOEnabled = !bForceDisableWPOOrDisplacement;
-			RasterPipeline.bDisplacementEnabled = !bForceDisableWPOOrDisplacement;
-			RasterPipeline.bPerPixelEval = !bForceDisablePixelEval;
-			RasterPipeline.bSkinnedMesh = PreCacheParams.bSkinnedMesh;
-			if (RasterPipeline.bSkinnedMesh)
-			{
-				RasterPipeline.bSplineMesh = false;
-			}
-			else
-			{
-				RasterPipeline.bSplineMesh = PreCacheParams.bSplineMesh;
-			}
-			RasterPipeline.bIsTwoSided = RasterMaterial.IsTwoSided();
-
 			const uint32 MaterialBitFlags = PackMaterialBitFlags_GameThread(RasterMaterial, RasterPipeline);
 			const bool bVertexProgrammable = FNaniteMaterialShader::IsVertexProgrammable(MaterialBitFlags);
 			const bool bPixelProgrammable = FNaniteMaterialShader::IsPixelProgrammable(MaterialBitFlags);
@@ -2994,17 +3102,17 @@ void CollectRasterPSOInitializersForPipeline(
 			const bool bSkinnedMesh = MaterialBitFlags & NANITE_MATERIAL_FLAG_SKINNED_MESH;
 			const bool bFixedDisplacementFallback = false;
 
-			const FMeshPassProcessor::FMeshDrawingPolicyOverrideSettings OverrideSettings = FMeshPassProcessor::ComputeMeshOverrideSettings(PreCacheParams);
-			ERasterizerCullMode MeshCullMode = FMeshPassProcessor::ComputeMeshCullMode(RasterMaterial, OverrideSettings);
-
 			CollectRasterPSOInitializersForPermutation(RasterMaterial, ShaderPlatform, HardwarePath, bVertexProgrammable, bPixelProgrammable, bIsTwoSided, bSplineMesh, bSkinnedMesh, bDisplacement, bFixedDisplacementFallback,
-				/* bVoxel */ false, PermutationVectorVS, PermutationVectorMS, PermutationVectorPS, PermutationVectorCS_Cluster, PermutationVectorCS_Patch, PSOCollectorIndex, PSOInitializers);
-		};
+				/* bVoxel */ false, /* bCurve */ false, PermutationVectorVS, PermutationVectorMS, PermutationVectorPS, PermutationVectorCS_Cluster, PermutationVectorCS_Patch, PSOCollectorIndex, PSOInitializers);
+		};		
 
-		// Add initializers for all features that can be toggled in fallback bins (NOTE: can't disable both)
-		AddPSOInitializers(false /*bForceDisableWPOOrDisplacement*/, false /*bForceDisablePixelEval*/);
-		AddPSOInitializers(false /*bForceDisableWPOOrDisplacement*/, true /*bForceDisablePixelEval*/);
-		AddPSOInitializers(true /*bForceDisableWPOOrDisplacement*/, false /*bForceDisablePixelEval*/);
+		AddPSOInitializers(RasterPipeline);
+		
+		FNaniteRasterPipeline FallbackPipeline;
+		if (RasterPipeline.GetFallbackPipeline(FallbackPipeline))
+		{
+			AddPSOInitializers(FallbackPipeline);
+		}
 	}
 }
 
@@ -3016,11 +3124,48 @@ void CollectRasterPSOInitializers(
 	int32 PSOCollectorIndex,
 	TArray<FPSOPrecacheData>& PSOInitializers)
 {
+	// Only enable pixel eval on masked if not marked as ignored
+	bool bIsMasked = RasterMaterial.IsMasked() && !PreCacheParams.bIgnoreMaskMaterial;
+
+	// Set up a RasterPipeline that enables the feature set we're collecting for
+	FNaniteRasterPipeline RasterPipeline;
+	RasterPipeline.bCastShadow = PreCacheParams.bCastShadow;
+	RasterPipeline.bWPOEnabled = RasterMaterial.MaterialUsesWorldPositionOffset_GameThread();
+	RasterPipeline.bDisplacementEnabled = RasterMaterial.MaterialUsesDisplacement_GameThread();
+	RasterPipeline.bPerPixelEval = bIsMasked || RasterMaterial.MaterialUsesPixelDepthOffset_GameThread();
+	RasterPipeline.bSkinnedMesh = PreCacheParams.bSkinnedMesh;
+	if (RasterPipeline.bSkinnedMesh)
+	{
+		RasterPipeline.bSplineMesh = false;
+	}
+	else
+	{
+		RasterPipeline.bSplineMesh = PreCacheParams.bSplineMesh;
+	}
+	RasterPipeline.bIsTwoSided = RasterMaterial.IsTwoSided();
+	RasterPipeline.bHasDisplacementFadeOut = RasterMaterial.IsDisplacementFadeEnabled();
+	RasterPipeline.bHasPixelDistance = PreCacheParams.bHasPixelDistance;
+	RasterPipeline.bHasWPODistance = PreCacheParams.bHasWPODistance;
+
 	// Collect for primary & shadows
-	CollectRasterPSOInitializersForPipeline(SceneTexturesConfig, RasterMaterial, PreCacheParams, ShaderPlatform, PSOCollectorIndex, EPipeline::Primary, PSOInitializers);
-	CollectRasterPSOInitializersForPipeline(SceneTexturesConfig, RasterMaterial, PreCacheParams, ShaderPlatform, PSOCollectorIndex, EPipeline::Shadows, PSOInitializers);
+	CollectRasterPSOInitializersForPipeline(SceneTexturesConfig.FeatureLevel, RasterMaterial, RasterPipeline, PSOCollectorIndex, ERasterPipeline::Primary, PreCacheParams.bDefaultMaterial, PSOInitializers);
+	CollectRasterPSOInitializersForPipeline(SceneTexturesConfig.FeatureLevel, RasterMaterial, RasterPipeline, PSOCollectorIndex, ERasterPipeline::Shadows, PreCacheParams.bDefaultMaterial, PSOInitializers);
 }
 
+void CollectRasterPSOInitializersForRasterPipeline(
+	const FNaniteRasterPipeline& RasterPipeline,
+	ERHIFeatureLevel::Type FeatureLevel,
+	TArray<FPSOPrecacheData>& OutPSOPrecacheData)
+{
+	static const int32 PSOCollectorIndex = FPSOCollectorCreateManager::GetIndex(EShadingPath::Deferred, TEXT("NaniteRaster"));
+	
+	const FMaterial& RasterMaterial = RasterPipeline.RasterMaterial->GetIncompleteMaterialWithFallback(FeatureLevel);
+	const bool bDefaultMaterial = false;
+
+	// Collect for primary & shadows
+	CollectRasterPSOInitializersForPipeline(FeatureLevel, RasterMaterial, RasterPipeline, PSOCollectorIndex, ERasterPipeline::Primary, bDefaultMaterial, OutPSOPrecacheData);
+	CollectRasterPSOInitializersForPipeline(FeatureLevel, RasterMaterial, RasterPipeline, PSOCollectorIndex, ERasterPipeline::Shadows, bDefaultMaterial, OutPSOPrecacheData);	
+}
 
 class FTessellationTableResources : public FRenderResource
 {
@@ -3142,7 +3287,12 @@ inline void SetHWBundleParameters(
 	bool bUsingSharedParameters,
 	const FViewInfo& View,
 	const FMaterialRenderProxy* MaterialProxy,
-	const FMaterial& Material)
+	const FMaterial& Material,
+	const FRasterizerPassGroup& Group,
+	const TConstArrayView<FRasterizerPass> RasterizerPasses,
+	ERHIFeatureLevel::Type FeatureLevel,
+	bool bPixelShader,
+	bool bBindless)
 {
 	BatchedParameters.Emplace(ScratchAllocator);
 
@@ -3155,8 +3305,58 @@ inline void SetHWBundleParameters(
 	// Legacy second
 	InShader->SetParameters(*BatchedParameters, View, MaterialProxy, Material);
 
+	if(bBindless)
+	{
+		for (const uint32 PassIndex : Group.RasterizerPasses)
+		{
+			FRHIUniformBuffer* MaterialUB = bPixelShader ? 
+				RasterizerPasses[PassIndex].PixelMaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer :
+				RasterizerPasses[PassIndex].VertexMaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer;
+
+			if (MaterialUB->GetBindlessHandle().IsValid())
+			{
+				BatchedParameters->SetBindlessShaderUniformBuffer(MaterialUB);
+			}
+		}
+	}
+
 	BatchedParameters->Finish();
 }
+
+struct FCurveResources
+{
+	uint32 FrameIndex = 0;
+	uint32 GroupIndex = ~uint32(0u); // TODO_CURVE: build a list of groups (fixed, skinned, ...)
+
+	uint32 NumTilesX = 0;
+	uint32 NumTilesY = 0;
+	uint32 NumTilesA = 0;
+	uint32 ViewSizeX = 0;
+	uint32 ViewSizeY = 0;
+
+	// Tiles
+	uint32 TileSegmentMaxCount = 0;
+	FRDGBufferRef TileCount = nullptr;
+	FRDGBufferRef TileOffset = nullptr;
+	FRDGBufferRef TileSegment = nullptr;
+	FRDGBufferRef TileMinMaxZ = nullptr;
+	FRDGTextureRef TileHeat = nullptr;
+
+	// Fine raster
+	FRDGTextureRef OutCoverage = nullptr;
+	FRDGTextureRef OutVisibility = nullptr;
+	FRDGTextureRef OutVisibilityW = nullptr;
+
+	// Active tiles
+	FRDGBufferRef ActiveTileCount = nullptr;
+	FRDGBufferRef ActiveTile = nullptr;
+	FRDGBufferRef ActiveTileIndirectArgs = nullptr;
+
+	bool IsValid() const { return TileCount != nullptr; }
+};
+
+static void CreateCurveBinningResources(FRDGBuilder& GraphBuilder, const FIntPoint& ViewResolution, uint32 FrameIndex, bool bIsShadowView, FCurveResources& Out);
+static bool UsesCurveTiledRasterization(bool bIsVirtualShadowView);
 
 class FRenderer : public FSceneRenderingAllocatorObject< FRenderer >, public IRenderer
 {
@@ -3177,12 +3377,13 @@ public:
 
 private:
 	using FRasterBinMetaArray = TArray<FNaniteRasterBinMeta, SceneRenderingAllocator>;
+	using FRasterGroupMetaArray = TArray<FNaniteRasterGroupMeta, SceneRenderingAllocator>;
 
 	struct FDispatchContext
 	{
 		struct FDispatchList
 		{
-			TArray<int32, SceneRenderingAllocator> Indirections;
+			TArray<int32, SceneRenderingAllocator> Indirections;	// GroupIndices
 		};
 
 		FDispatchList Dispatches_HW_Triangles;
@@ -3190,13 +3391,22 @@ private:
 		FDispatchList Dispatches_SW_Tessellated;
 
 		TArray<FRasterizerPass, SceneRenderingAllocator> RasterizerPasses;
+		TArray<FRasterizerPassGroup, SceneRenderingAllocator> RasterizerPassGroups;
 
-		FRasterBinMetaArray MetaBufferData;
-		FRDGBufferRef MetaBuffer = nullptr;
+		FNaniteTranslucencyContext TranslucencyContext;
+
+		FRasterBinMetaArray		BinMetaBufferData;
+		FRDGBufferRef			BinMetaBuffer = nullptr;
+		FRasterGroupMetaArray	GroupMetaBufferData;
+		FRDGBufferRef			GroupMetaBuffer = nullptr;
+
+		FCurveResources CurveResources;
 
 		FShaderBundleRHIRef HWShaderBundle;
 		FShaderBundleRHIRef SWShaderBundle;
 		FShaderBundleRHIRef SWShaderBundleAsync;
+
+		ERHIShaderBundleMethod BundleMethod;
 
 		const FMaterialRenderProxy* FixedMaterialProxy = nullptr;
 		const FMaterialRenderProxy* HiddenMaterialProxy = nullptr;
@@ -3204,14 +3414,16 @@ private:
 		TRDGUniformBufferRef<FNaniteRasterUniformParameters> RasterUniformBuffer = nullptr;
 
 		uint32 NumDepthBlocks = 0;
-		bool bAnyBindless = false;
+		bool bBindless = false;
 
-		void Reserve(int32 BinCount)
+		void Reserve(int32 BinCount, int32 GroupCount)
 		{
 			RasterizerPasses.Reserve(BinCount);
-			Dispatches_HW_Triangles.Indirections.Reserve(BinCount);
-			Dispatches_SW_Triangles.Indirections.Reserve(BinCount);
-			Dispatches_SW_Tessellated.Indirections.Reserve(BinCount);
+			RasterizerPassGroups.Reserve(GroupCount);
+
+			Dispatches_HW_Triangles.Indirections.Reserve(GroupCount);
+			Dispatches_SW_Triangles.Indirections.Reserve(GroupCount);
+			Dispatches_SW_Tessellated.Indirections.Reserve(GroupCount);
 		}
 
 		bool HasTessellated() const
@@ -3226,14 +3438,11 @@ private:
 			const FIntRect& ViewRect,
 			const ERasterHardwarePath HardwarePath,
 			int32 PSOCollectorIndex,
+			ERHIFeatureLevel::Type FeatureLevel,
 			FHWRasterizePS::FParameters Parameters /* Intentional Copy */
 		) const
 		{
 			const bool bShowDrawEvents		= GShowMaterialDrawEvents != 0;
-			const bool bAllowPrecacheSkip	= GSkipDrawOnPSOPrecaching != 0;
-			const bool bTestPrecacheSkip	= CVarNaniteTestPrecacheDrawSkipping.GetValueOnRenderThread() != 0;
-			const bool bBundleEmulation		= CVarNaniteBundleEmulation.GetValueOnRenderThread() != 0;
-
 			if (DispatchList.Indirections.Num() > 0)
 			{
 				Parameters.IndirectArgs->MarkResourceAsUsed();
@@ -3276,7 +3485,7 @@ private:
 					auto RecordDispatches = [&](FRHICommandDispatchGraphicsShaderBundle& Command)
 					{
 						Command.ShaderBundle		= HWShaderBundle;
-						Command.bEmulated			= bBundleEmulation;
+						Command.Method				= BundleMethod;
 						Command.RecordArgBuffer		= Parameters.IndirectArgs->GetIndirectRHICallBuffer();
 
 						Command.BundleState.ViewRect		= ViewRect;
@@ -3301,44 +3510,50 @@ private:
 							Command.SharedBindlessParameters = CommonParameters.BindlessParameters;
 						}
 
-						for (const int32 Indirection : DispatchList.Indirections)
+						for (const int32 GroupIndex : DispatchList.Indirections)
 						{
-							const FRasterizerPass& RasterizerPass = RasterizerPasses[Indirection];
-							Parameters.PassData = FUintVector4(RasterizerPass.RasterBin, 0u, 0u, 0u);
+							const FRasterizerPassGroup& Group = RasterizerPassGroups[GroupIndex];
+							const FRasterizerPass& FirstRasterizerPass = RasterizerPasses[Group.RasterizerPasses[0]];
 
-							FRHIShaderBundleGraphicsDispatch& Dispatch = Command.Dispatches[RasterizerPass.RasterBin];
-							Dispatch.RecordIndex = RasterizerPass.RasterBin;
+							Parameters.PassData = FUintVector4(GroupIndex, 0u, 0u, 0u);
+
+							FRHIShaderBundleGraphicsDispatch& Dispatch = Command.Dispatches[GroupIndex];
+							Dispatch.RecordIndex = GroupIndex;
 							Dispatch.Constants = Parameters.PassData;
 
 							// NOTE: We do *not* use any CullMode overrides here because HWRasterize[VS/MS] already
 							// changes the index order in cases where the culling should be flipped.
 							// The exception is if CM_None is specified for two sided materials, or if the entire raster pass has CM_None specified.
-							const bool bCullModeNone = RasterizerPass.RasterPipeline.bIsTwoSided;
+							const bool bCullModeNone = FirstRasterizerPass.RasterPipeline.bIsTwoSided;
 							GraphicsPSOInit.RasterizerState = GetStaticRasterizerState<false>(FM_Solid, bCullModeNone ? CM_None : CM_CW);
 
-							BindShadersToPSOInit(RasterizerPass);
+							BindShadersToPSOInit(FirstRasterizerPass);
 
 						#if PSO_PRECACHING_VALIDATE
 							if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
 							{
-								PSOCollectorStats::CheckFullPipelineStateInCache(GraphicsPSOInit, EPSOPrecacheResult::Unknown, RasterizerPass.RasterPipeline.RasterMaterial, &FNaniteVertexFactory::StaticType, nullptr, PSOCollectorIndex);
+								PSOCollectorStats::CheckFullPipelineStateInCache(GraphicsPSOInit, EPSOPrecacheResult::Unknown, FirstRasterizerPass.RasterPipeline.RasterMaterial, &FNaniteVertexFactory::StaticType, nullptr, PSOCollectorIndex);
 							}
 						#endif
 
 							if (IsMeshShaderRasterPath(HardwarePath))
 							{
-								SetHWBundleParameters(Dispatch.Parameters_MSVS, ScratchAllocator, RasterizerPass.RasterMeshShader, Parameters, bUsingSharedParameters, ViewInfo, RasterizerPass.VertexMaterialProxy, *RasterizerPass.VertexMaterial);
+								SetHWBundleParameters(Dispatch.Parameters_MSVS, ScratchAllocator, FirstRasterizerPass.RasterMeshShader, Parameters, bUsingSharedParameters, ViewInfo, FirstRasterizerPass.VertexMaterialProxy, *FirstRasterizerPass.VertexMaterial, Group, MakeArrayView(RasterizerPasses), FeatureLevel, false, bBindless);
 							}
 							else
 							{
-								SetHWBundleParameters(Dispatch.Parameters_MSVS, ScratchAllocator, RasterizerPass.RasterVertexShader, Parameters, bUsingSharedParameters, ViewInfo, RasterizerPass.VertexMaterialProxy, *RasterizerPass.VertexMaterial);
+								SetHWBundleParameters(Dispatch.Parameters_MSVS, ScratchAllocator, FirstRasterizerPass.RasterVertexShader, Parameters, bUsingSharedParameters, ViewInfo, FirstRasterizerPass.VertexMaterialProxy, *FirstRasterizerPass.VertexMaterial, Group, MakeArrayView(RasterizerPasses), FeatureLevel, false, bBindless);
 							}
 
-							SetHWBundleParameters(Dispatch.Parameters_PS, ScratchAllocator, RasterizerPass.RasterPixelShader, Parameters, bUsingSharedParameters, ViewInfo, RasterizerPass.PixelMaterialProxy, *RasterizerPass.PixelMaterial);
+							SetHWBundleParameters(Dispatch.Parameters_PS, ScratchAllocator, FirstRasterizerPass.RasterPixelShader, Parameters, bUsingSharedParameters, ViewInfo, FirstRasterizerPass.PixelMaterialProxy, *FirstRasterizerPass.PixelMaterial, Group, MakeArrayView(RasterizerPasses), FeatureLevel, true, bBindless);
 
 							Dispatch.PipelineInitializer = GraphicsPSOInit;
-							Dispatch.PipelineState = RasterizerPass.bUseWorkGraphHW ? nullptr : FindGraphicsPipelineState(Dispatch.PipelineInitializer);
-							if (Dispatch.PipelineState == nullptr && !(RasterizerPass.bUseWorkGraphHW && GraphicsPSOInit.BoundShaderState.GetWorkGraphShader()))
+
+						#if PLATFORM_USE_FALLBACK_PSO
+							Dispatch.PipelineState = nullptr; // only PipelineInitializer is needed
+						#else // PLATFORM_USE_FALLBACK_PSO
+							Dispatch.PipelineState = FirstRasterizerPass.bUseWorkGraphHW ? nullptr : FindGraphicsPipelineState(Dispatch.PipelineInitializer);
+							if (Dispatch.PipelineState == nullptr && !(FirstRasterizerPass.bUseWorkGraphHW && GraphicsPSOInit.BoundShaderState.GetWorkGraphShader()))
 							{
 								// If we don't have precaching, then GetGraphicsPipelineState() might return a PipelineState that isn't ready.
 								const bool bSkipDraw = !PipelineStateCache::IsPSOPrecachingEnabled();
@@ -3351,6 +3566,7 @@ private:
 									continue;
 								}
 							}
+						#endif // PLATFORM_USE_FALLBACK_PSO
 						}
 					};
 
@@ -3358,90 +3574,84 @@ private:
 				}
 				else
 				{
-					for (const int32 Indirection : DispatchList.Indirections)
+					for (const int32 GroupIndex : DispatchList.Indirections)
 					{
-						const FRasterizerPass& RasterizerPass = RasterizerPasses[Indirection];
+						const FRasterizerPassGroup& Group = RasterizerPassGroups[GroupIndex];
+						
+						const FRasterizerPass& FirstRasterizerPass = RasterizerPasses[Group.RasterizerPasses[0]];
 
 					#if WANTS_DRAW_MESH_EVENTS
-						SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, HWRaster, bShowDrawEvents != 0, TEXT("%s"), GetRasterMaterialName(RasterizerPass));
+						SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, HWRaster, bShowDrawEvents != 0, TEXT("%s"), GetRasterMaterialName(FirstRasterizerPass));
 					#endif
 
-						Parameters.PassData = FUintVector4(RasterizerPass.RasterBin, 0u, 0u, 0u);
+						Parameters.PassData = FUintVector4(GroupIndex, 0u, 0u, 0u);
 
 						// NOTE: We do *not* use any CullMode overrides here because HWRasterize[VS/MS] already
 						// changes the index order in cases where the culling should be flipped.
 						// The exception is if CM_None is specified for two sided materials, or if the entire raster pass has CM_None specified.
-						const bool bCullModeNone = RasterizerPass.RasterPipeline.bIsTwoSided;
+						const bool bCullModeNone = FirstRasterizerPass.RasterPipeline.bIsTwoSided;
 						GraphicsPSOInit.RasterizerState = GetStaticRasterizerState<false>(FM_Solid, bCullModeNone ? CM_None : CM_CW);
 
-						auto BindShaderParameters = [HardwarePath, &RHICmdList, &ViewInfo, &Parameters](const FRasterizerPass& PassToBind)
+						auto BindShaderParameters = [HardwarePath, &RHICmdList, &ViewInfo, &Parameters, FeatureLevel, this](const FRasterizerPassGroup& Group, const FRasterizerPass& PassToBind)
 						{
-							if (IsMeshShaderRasterPath(HardwarePath))
+							// Vertex/Mesh shader
 							{
-								SetShaderParametersMixedMS(RHICmdList, PassToBind.RasterMeshShader, Parameters, ViewInfo, PassToBind.VertexMaterialProxy, *PassToBind.VertexMaterial);
-							}
-							else
-							{
-								SetShaderParametersMixedVS(RHICmdList, PassToBind.RasterVertexShader, Parameters, ViewInfo, PassToBind.VertexMaterialProxy, *PassToBind.VertexMaterial);
+								const bool bMeshShader = IsMeshShaderRasterPath(HardwarePath);
+								FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
+
+								if (bMeshShader)
+								{
+									SetBatchedShaderParametersMixed(BatchedParameters, PassToBind.RasterMeshShader, Parameters, ViewInfo, PassToBind.VertexMaterialProxy, *PassToBind.VertexMaterial);
+								}
+								else
+								{
+									SetBatchedShaderParametersMixed(BatchedParameters, PassToBind.RasterVertexShader, Parameters, ViewInfo, PassToBind.VertexMaterialProxy, *PassToBind.VertexMaterial);
+								}
+								
+								if (bBindless)
+								{								
+									for (const uint32 PassIndex : Group.RasterizerPasses)
+									{
+										FRHIUniformBuffer* MaterialUB = RasterizerPasses[PassIndex].VertexMaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer;
+										if (MaterialUB->GetBindlessHandle().IsValid())
+										{
+											BatchedParameters.SetBindlessShaderUniformBuffer(MaterialUB);
+										}
+									}
+								}
+								
+								RHICmdList.SetBatchedShaderParameters(bMeshShader ? PassToBind.RasterMeshShader.GetGraphicsShader() : PassToBind.RasterVertexShader.GetGraphicsShader(), BatchedParameters);
 							}
 
-							SetShaderParametersMixedPS(RHICmdList, PassToBind.RasterPixelShader, Parameters, ViewInfo, PassToBind.PixelMaterialProxy, *PassToBind.PixelMaterial);
+							// Pixel shader
+							FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
+							SetBatchedShaderParametersMixed(BatchedParameters, PassToBind.RasterPixelShader, Parameters, ViewInfo, PassToBind.PixelMaterialProxy, *PassToBind.PixelMaterial);
+
+							if (bBindless)
+							{
+								for (const uint32 PassIndex : Group.RasterizerPasses)
+								{
+									FRHIUniformBuffer* MaterialUB = RasterizerPasses[PassIndex].PixelMaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer;
+									if (MaterialUB->GetBindlessHandle().IsValid())
+									{
+										BatchedParameters.SetBindlessShaderUniformBuffer(MaterialUB);
+									}
+								}
+							}
+							RHICmdList.SetBatchedShaderParameters(PassToBind.RasterPixelShader.GetPixelShader(), BatchedParameters);
 						};
 
-						// Disabled for now because this will call PipelineStateCache::IsPrecaching which requires the PSO to have
-						// the minimal state hash computed. Computing this for each PSO each frame is not cheap and ideally the minimal
-						// PSO state can be cached like regular MDCs before activating this (UE-171561)
-						if (false) //bAllowPrecacheSkip && (bTestPrecacheSkip || PipelineStateCache::IsPrecaching(GraphicsPSOInit)))
+						BindShadersToPSOInit(FirstRasterizerPass);
+
+					#if PSO_PRECACHING_VALIDATE
+						if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
 						{
-							// Programmable raster PSO has not been precached yet, fallback to fixed function in the meantime to avoid hitching.
-
-							uint32 FixedFunctionBin = NANITE_FIXED_FUNCTION_BIN;
-
-							if (RasterizerPass.bTwoSided && !RasterizerPass.RasterPipeline.bVoxel)
-							{
-								FixedFunctionBin |= NANITE_FIXED_FUNCTION_BIN_TWOSIDED;
-							}
-
-							// Mutually exclusive
-							if (RasterizerPass.bSkinnedMesh)
-							{
-								FixedFunctionBin |= NANITE_FIXED_FUNCTION_BIN_SKINNED;
-							}
-							else if (RasterizerPass.bSplineMesh && !RasterizerPass.RasterPipeline.bVoxel)
-							{
-								FixedFunctionBin |= NANITE_FIXED_FUNCTION_BIN_SPLINE;
-							}
-
-							if (RasterizerPass.RasterPipeline.bVoxel)
-							{
-								FixedFunctionBin |= NANITE_FIXED_FUNCTION_BIN_VOXEL;
-							}
-
-							const FRasterizerPass* FixedFunctionPass = RasterizerPasses.FindByPredicate([FixedFunctionBin](const FRasterizerPass& Pass)
-							{
-								return Pass.RasterBin == FixedFunctionBin;
-							});
-
-							check(FixedFunctionPass);
-
-							BindShadersToPSOInit(*FixedFunctionPass);
-							SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-							BindShaderParameters(*FixedFunctionPass);
+							PSOCollectorStats::CheckFullPipelineStateInCache(GraphicsPSOInit, EPSOPrecacheResult::Unknown, FirstRasterizerPass.RasterPipeline.RasterMaterial, &FNaniteVertexFactory::StaticType, nullptr, PSOCollectorIndex);
 						}
-						else
-						{
-							BindShadersToPSOInit(RasterizerPass);
+					#endif
 
-						#if PSO_PRECACHING_VALIDATE
-							if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
-							{
-								PSOCollectorStats::CheckFullPipelineStateInCache(GraphicsPSOInit, EPSOPrecacheResult::Unknown, RasterizerPass.RasterPipeline.RasterMaterial, &FNaniteVertexFactory::StaticType, nullptr, PSOCollectorIndex);
-							}
-						#endif
-
-							SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-							BindShaderParameters(RasterizerPass);
-						}
+						SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+						BindShaderParameters(Group, FirstRasterizerPass);
 
 						if (GRHISupportsShaderRootConstants)
 						{
@@ -3450,11 +3660,11 @@ private:
 
 						if (IsMeshShaderRasterPath(HardwarePath))
 						{
-							RHICmdList.DispatchIndirectMeshShader(Parameters.IndirectArgs->GetIndirectRHICallBuffer(), RasterizerPass.IndirectOffset + 16);
+							RHICmdList.DispatchIndirectMeshShader(Parameters.IndirectArgs->GetIndirectRHICallBuffer(), Group.IndirectOffset + 16);
 						}
 						else
 						{
-							RHICmdList.DrawPrimitiveIndirect(Parameters.IndirectArgs->GetIndirectRHICallBuffer(), RasterizerPass.IndirectOffset + 16);
+							RHICmdList.DrawPrimitiveIndirect(Parameters.IndirectArgs->GetIndirectRHICallBuffer(), Group.IndirectOffset + 16);
 						}
 					}
 				}
@@ -3468,12 +3678,12 @@ private:
 			const FDispatchList& DispatchList,
 			const FViewInfo& ViewInfo,
 			int32 PSOCollectorIndex,
+			ERHIFeatureLevel::Type FeatureLevel,
 			FRasterizePassParameters Parameters, /* Intentional Copy */
 			bool bPatches
 		) const
 		{
 			const bool bShowDrawEvents	= GShowMaterialDrawEvents != 0;
-			const bool bBundleEmulation	= CVarNaniteBundleEmulation.GetValueOnRenderThread() != 0;
 
 			FShaderBundleRHIRef ShaderBundleToUse = RHICmdList.IsAsyncCompute() ? SWShaderBundleAsync : SWShaderBundle;
 
@@ -3486,7 +3696,7 @@ private:
 					auto RecordDispatches = [&](FRHICommandDispatchComputeShaderBundle& Command)
 					{
 						Command.ShaderBundle	= ShaderBundleToUse;
-						Command.bEmulated		= bBundleEmulation;
+						Command.Method			= BundleMethod;
 						Command.RecordArgBuffer	= Parameters.IndirectArgs->GetIndirectRHICallBuffer();
 
 						Command.Dispatches.SetNum(ShaderBundleToUse->NumRecords);
@@ -3508,16 +3718,18 @@ private:
 							Command.SharedBindlessParameters = CommonParameters.BindlessParameters;
 						}
 
-						for (const int32 Indirection : DispatchList.Indirections)
+						for (const int32 GroupIndex : DispatchList.Indirections)
 						{
-							const FRasterizerPass& RasterizerPass = RasterizerPasses[Indirection];
-							Parameters.PassData = FUintVector4(RasterizerPass.RasterBin, 0u, 0u, 0u);
+							const FRasterizerPassGroup& Group = RasterizerPassGroups[GroupIndex];
+							const FRasterizerPass& FirstRasterizerPass = RasterizerPasses[Group.RasterizerPasses[0]];
 
-							FRHIShaderBundleComputeDispatch& Dispatch = Command.Dispatches[RasterizerPass.RasterBin];
-							Dispatch.RecordIndex = RasterizerPass.RasterBin;
+							Parameters.PassData = FUintVector4(GroupIndex, 0u, 0u, 0u);
+
+							FRHIShaderBundleComputeDispatch& Dispatch = Command.Dispatches[GroupIndex];
+							Dispatch.RecordIndex = GroupIndex;
 							Dispatch.Constants = Parameters.PassData;
 
-							const TShaderRef<FMicropolyRasterizeCS>* Shader = bPatches ? &RasterizerPass.PatchComputeShader : &RasterizerPass.ClusterComputeShader;
+							const TShaderRef<FMicropolyRasterizeCS>* Shader = bPatches ? &FirstRasterizerPass.PatchComputeShader : &FirstRasterizerPass.ClusterComputeShader;
 							const EShaderFrequency ShaderFrequency = Shader->GetShader()->GetFrequency();
 							Dispatch.Shader = ShaderFrequency == SF_Compute ? Shader->GetComputeShader() : nullptr;
 							Dispatch.WorkGraphShader = ShaderFrequency == SF_WorkGraphComputeNode ? Shader->GetWorkGraphShader() : nullptr;
@@ -3530,28 +3742,41 @@ private:
 								Parameters,
 								ShaderFrequency,
 								ViewInfo,
-								RasterizerPass.ComputeMaterialProxy,
-								*RasterizerPass.ComputeMaterial
+								FirstRasterizerPass.ComputeMaterialProxy,
+								*FirstRasterizerPass.ComputeMaterial
 							);
 
-							Dispatch.Parameters->Finish();
+							if (bBindless)
+							{
+								for (const uint32 PassIndex : Group.RasterizerPasses)
+								{
+									FRHIUniformBuffer* MaterialUB = RasterizerPasses[PassIndex].ComputeMaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer;
+									if (MaterialUB->GetBindlessHandle().IsValid())
+									{
+										Dispatch.Parameters->SetBindlessShaderUniformBuffer(MaterialUB);
+									}
+								}
+							}
 
-							// TODO: Implement support for testing precache and skipping if needed
+							Dispatch.Parameters->Finish();
 
 						#if PSO_PRECACHING_VALIDATE
 							if (Dispatch.Shader != nullptr)
 							{
 								EPSOPrecacheResult PSOPrecacheResult = PipelineStateCache::CheckPipelineStateInCache(Dispatch.Shader);
-								PSOCollectorStats::CheckComputePipelineStateInCache(*Dispatch.Shader, PSOPrecacheResult, RasterizerPass.ComputeMaterialProxy, PSOCollectorIndex);
+								PSOCollectorStats::CheckComputePipelineStateInCache(*Dispatch.Shader, PSOPrecacheResult, FirstRasterizerPass.ComputeMaterialProxy, PSOCollectorIndex);
 							}
 						#endif
 
+						#if PLATFORM_USE_FALLBACK_PSO
+							Dispatch.PipelineState = nullptr; // only Shader is needed
+						#else // PLATFORM_USE_FALLBACK_PSO
 							Dispatch.PipelineState = Dispatch.Shader != nullptr ? FindComputePipelineState(Dispatch.Shader) : nullptr;
 							if (Dispatch.Shader != nullptr && Dispatch.PipelineState == nullptr)
 							{
-								// If we don't have precaching, then GetComputePipelineState() might return a PipelineState that isn't ready.
-								const bool bSkipDraw = !PipelineStateCache::IsPSOPrecachingEnabled();
-
+								// * If we don't have precaching, then GetComputePipelineState() might return a PipelineState that isn't ready.
+								// * If tiled-curve resources exists, skip drawing, as actual drawing is done later in separate passes
+								const bool bSkipDraw = !PipelineStateCache::IsPSOPrecachingEnabled() || (FirstRasterizerPass.RasterPipeline.bCurve && CurveResources.IsValid());
 								Dispatch.PipelineState = GetComputePipelineState(RHICmdList, Dispatch.Shader, !bSkipDraw);
 
 								if (bSkipDraw)
@@ -3560,6 +3785,7 @@ private:
 									continue;
 								}
 							}
+						#endif // PLATFORM_USE_FALLBACK_PSO
 						}
 					};
 
@@ -3567,30 +3793,38 @@ private:
 				}
 				else
 				{
-					for (const int32 Indirection : DispatchList.Indirections)
+					for (const int32 GroupIndex : DispatchList.Indirections)
 					{
-						const FRasterizerPass& RasterizerPass = RasterizerPasses[Indirection];
+						const FRasterizerPassGroup& Group = RasterizerPassGroups[GroupIndex];
+						const FRasterizerPass& FirstRasterizerPass = RasterizerPasses[Group.RasterizerPasses[0]];
+
+						// * If tiled-curve resources exists, skip drawing, as actual drawing is done later in separate passes
+						const bool bSkipDraw = (FirstRasterizerPass.RasterPipeline.bCurve && CurveResources.IsValid());
+						if (bSkipDraw)
+						{
+							continue;
+						}
 
 					#if WANTS_DRAW_MESH_EVENTS
-						SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, SWRaster, bShowDrawEvents, TEXT("%s"), GetRasterMaterialName(RasterizerPass));
+						SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, SWRaster, bShowDrawEvents, TEXT("%s"), GetRasterMaterialName(FirstRasterizerPass));
 					#endif
 
-						Parameters.PassData = FUintVector4(RasterizerPass.RasterBin, 0u, 0u, 0u);
+						Parameters.PassData = FUintVector4(GroupIndex, 0u, 0u, 0u);
 
-						const TShaderRef<FMicropolyRasterizeCS>* ComputeShader = bPatches ? &RasterizerPass.PatchComputeShader : &RasterizerPass.ClusterComputeShader;
+						const TShaderRef<FMicropolyRasterizeCS>* ComputeShader = bPatches ? &FirstRasterizerPass.PatchComputeShader : &FirstRasterizerPass.ClusterComputeShader;
 
 						FRHIBuffer* IndirectArgsBuffer = Parameters.IndirectArgs->GetIndirectRHICallBuffer();
 						FRHIComputeShader* ShaderRHI = ComputeShader->GetComputeShader();
 
 						// TODO: Implement support for testing precache and skipping if needed
 
-						FComputeShaderUtils::ValidateIndirectArgsBuffer(IndirectArgsBuffer->GetSize(), RasterizerPass.IndirectOffset);
+						FComputeShaderUtils::ValidateIndirectArgsBuffer(IndirectArgsBuffer->GetSize(), Group.IndirectOffset);
 
 						SetComputePipelineState(RHICmdList, ShaderRHI);
 
 					#if PSO_PRECACHING_VALIDATE
 						EPSOPrecacheResult PSOPrecacheResult = PipelineStateCache::CheckPipelineStateInCache(ShaderRHI);
-						PSOCollectorStats::CheckComputePipelineStateInCache(*ShaderRHI, PSOPrecacheResult, RasterizerPass.ComputeMaterialProxy, PSOCollectorIndex);
+						PSOCollectorStats::CheckComputePipelineStateInCache(*ShaderRHI, PSOPrecacheResult, FirstRasterizerPass.ComputeMaterialProxy, PSOCollectorIndex);
 					#endif
 
 						if (GRHISupportsShaderRootConstants)
@@ -3598,16 +3832,24 @@ private:
 							RHICmdList.SetComputeShaderRootConstants(Parameters.PassData);
 						}
 
-						SetShaderParametersMixedCS(
-							RHICmdList,
-							*ComputeShader,
-							Parameters,
-							ViewInfo,
-							RasterizerPass.ComputeMaterialProxy,
-							*RasterizerPass.ComputeMaterial
-						);
+						FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
+						SetBatchedShaderParametersMixed(BatchedParameters, *ComputeShader, Parameters, ViewInfo, FirstRasterizerPass.ComputeMaterialProxy, *FirstRasterizerPass.ComputeMaterial);
 
-						RHICmdList.DispatchIndirectComputeShader(IndirectArgsBuffer, RasterizerPass.IndirectOffset);
+						if (bBindless)
+						{
+							for (const uint32 PassIndex : Group.RasterizerPasses)
+							{
+								FRHIUniformBuffer* MaterialUB = RasterizerPasses[PassIndex].ComputeMaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer;
+								if (MaterialUB->GetBindlessHandle().IsValid())
+								{
+									BatchedParameters.SetBindlessShaderUniformBuffer(MaterialUB);
+								}
+							}
+						}
+
+						RHICmdList.SetBatchedShaderParameters(ComputeShader->GetComputeShader(), BatchedParameters);
+
+						RHICmdList.DispatchIndirectComputeShader(IndirectArgsBuffer, Group.IndirectOffset);
 						UnsetShaderUAVs(RHICmdList, *ComputeShader, ShaderRHI);
 					}
 				}
@@ -3657,6 +3899,9 @@ private:
 	FRDGBufferRef	HiddenPrimitivesBuffer		= nullptr;
 	FRDGBufferRef	ShowOnlyPrimitivesBuffer	= nullptr;
 	FRDGBufferRef	RasterBinMetaBuffer			= nullptr;
+	FRDGBufferRef	RasterBinDataBuffer			= nullptr;
+	FRDGBufferRef	RasterBinArgsBuffer			= nullptr;
+	FRDGBufferRef	RasterGroupMetaBuffer		= nullptr;
 
 	FRDGBufferRef	CandidateNodesBuffer		= nullptr;
 	FRDGBufferRef	CandidateClustersBuffer		= nullptr;
@@ -3674,6 +3919,8 @@ private:
 	FCullingParameters			CullingParameters;
 	FVirtualTargetParameters	VirtualTargetParameters;
 	FInstanceHierarchyDriver	InstanceHierarchyDriver;
+
+	FNaniteTranslucencyContext TranslucencyContext;
 
 	const FExplicitChunkDrawInfo* ExplicitChunkDrawInfo = nullptr;
 
@@ -3730,6 +3977,16 @@ private:
 		uint32 CullingPass,
 		ERDGPassFlags PassFlags);
 
+	void 			AddPass_CurveTiledRasterize(
+		const FDispatchContext& DispatchContext,
+		const FBinningData& BinningData,
+		FRDGBufferRef ClusterOffsetSWHW,
+		FRDGBufferRef IndirectArgs,
+		ERDGPassFlags PassFlags);
+
+	void 			AddPass_CurveDebug(
+		const FDispatchContext& DispatchContext);
+
 	virtual void	DrawGeometry(
 		FNaniteRasterPipelines& RasterPipelines,
 		const FNaniteVisibilityQuery* VisibilityQuery,
@@ -3750,6 +4007,12 @@ private:
 	void CalculateClusterIndirectArgsBuffer();
 
 	void ExtractVSMPerformanceFeedback();
+
+	void SetCurveClusterParameters(
+		const FBinningData& BinningData,
+		FRDGBufferRef ClusterOffsetSWHW,
+		FRDGBufferRef IndirectArgs,
+		FNaniteCurveClusterParameters& Out);
 
 	void			ExtractStats( const FBinningData& MainPassBinning, const FBinningData& PostPassBinning );
 	void			FeedbackStatus();
@@ -3896,6 +4159,11 @@ FRenderer::FRenderer(
 			DebugFlags |= NANITE_DEBUG_FLAG_DISABLE_CULL_MIN_LOD;
 		}
 
+		if (CVarNaniteCullingSkinnedNodeBounds.GetValueOnRenderThread() == 0)
+		{
+			DebugFlags |= NANITE_DEBUG_FLAG_DISABLE_SKINNED_NODE_BOUNDS;
+		}
+
 		if (CVarNaniteCullingWPODisableDistance.GetValueOnRenderThread() == 0)
 		{
 			DebugFlags |= NANITE_DEBUG_FLAG_DISABLE_WPO_DISABLE_DISTANCE;
@@ -4026,16 +4294,13 @@ void FRenderer::AddPass_PrimitiveFilter()
 		if (ShowOnlyPrimitiveCount > 0)
 		{
 			TArray<uint32, SceneRenderingAllocator> ShowOnlyPrimitiveIds;
-			ShowOnlyPrimitiveIds.Reserve(FMath::RoundUpToPowerOfTwo(ShowOnlyPrimitiveCount));
+			ShowOnlyPrimitiveIds.Reserve(ShowOnlyPrimitiveCount);
 
 			const TSet<FPrimitiveComponentId>& ShowOnlyPrimitivesSet = SceneView.ShowOnlyPrimitives.GetValue();
 			for (TSet<FPrimitiveComponentId>::TConstIterator It(ShowOnlyPrimitivesSet); It; ++It)
 			{
 				ShowOnlyPrimitiveIds.Add(It->PrimIDValue);
 			}
-
-			// Add extra entries to ensure the buffer is valid pow2 in size
-			ShowOnlyPrimitiveIds.SetNumZeroed(FMath::RoundUpToPowerOfTwo(ShowOnlyPrimitiveCount));
 
 			// Sort the buffer by ascending value so the GPU binary search works properly
 			Algo::Sort(ShowOnlyPrimitiveIds);
@@ -4054,7 +4319,7 @@ void FRenderer::AddPass_PrimitiveFilter()
 		if (HiddenPrimitiveCount > 0)
 		{
 			TArray<uint32, SceneRenderingAllocator> HiddenPrimitiveIds;
-			HiddenPrimitiveIds.Reserve(FMath::RoundUpToPowerOfTwo(HiddenPrimitiveCount));
+			HiddenPrimitiveIds.Reserve(HiddenPrimitiveCount);
 
 			for (TSet<FPrimitiveComponentId>::TConstIterator It(SceneView.HiddenPrimitives); It; ++It)
 			{
@@ -4071,9 +4336,6 @@ void FRenderer::AddPass_PrimitiveFilter()
 					HiddenPrimitiveIds.Add(PrimitiveComponentId.PrimIDValue);
 				}
 			}
-
-			// Add extra entries to ensure the buffer is valid pow2 in size
-			HiddenPrimitiveIds.SetNumZeroed(FMath::RoundUpToPowerOfTwo(HiddenPrimitiveCount));
 
 			// Sort the buffer by ascending value so the GPU binary search works properly
 			Algo::Sort(HiddenPrimitiveIds);
@@ -4092,8 +4354,8 @@ void FRenderer::AddPass_PrimitiveFilter()
 
 		PassParameters->NumPrimitives = PrimitiveCount;
 		PassParameters->HiddenFilterFlags = uint32(HiddenFilterFlags);
-		PassParameters->NumHiddenPrimitives = FMath::RoundUpToPowerOfTwo(HiddenPrimitiveCount);
-		PassParameters->NumShowOnlyPrimitives = FMath::RoundUpToPowerOfTwo(ShowOnlyPrimitiveCount);
+		PassParameters->NumHiddenPrimitives = HiddenPrimitiveCount;
+		PassParameters->NumShowOnlyPrimitives = ShowOnlyPrimitiveCount;
 		PassParameters->Scene = SceneUniformBuffer;
 		PassParameters->PrimitiveFilterBuffer = GraphBuilder.CreateUAV(PrimitiveFilterBuffer);
 
@@ -4397,14 +4659,11 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 
 			SharedParameters.NumInstances						= NumInstancesPreCull;
 			SharedParameters.MaxNodes							= Nanite::FGlobalResources::GetMaxNodes();
-			SharedParameters.ImposterMaxPixels					= CVarNaniteImposterMaxPixels.GetValueOnRenderThread();
 			SharedParameters.IsExplicitDraw						= bIsExplicitDraw ? 1 : 0;
 
 			SharedParameters.Scene = SceneUniformBuffer;
 			SharedParameters.RasterParameters = RasterContext.Parameters;
 			SharedParameters.CullingParameters = CullingParameters;
-
-			SharedParameters.ImposterAtlas = Nanite::GStreamingManager.GetImposterDataSRV(GraphBuilder);
 
 			SharedParameters.OutQueueState = QueueStateSkipBarrierUAV;
 
@@ -4619,6 +4878,19 @@ static ENaniteMeshPass::Type GetMeshPass(const FConfiguration& Configuration)
 		return ENaniteMeshPass::BasePass;
 	}
 }
+
+static uint32 GetMaxClusterIndirections()
+{
+	const uint32 MaxVisibleClusters = Nanite::FGlobalResources::GetMaxVisibleClusters();
+	const uint32 MaxClusterIndirections = uint32(float(MaxVisibleClusters) * FMath::Max<float>(1.0f, CVarNaniteRasterIndirectionMultiplier.GetValueOnRenderThread()));
+	return MaxClusterIndirections;
+}
+
+static uint32 GetRasterGroupIndirectOffset(uint32 InGroupIndex)
+{
+	// Note: The indirect args offset is in bytes
+	return InGroupIndex * NANITE_RASTERIZER_ARG_COUNT * 4u;
+}
 	
 FBinningData FRenderer::AddPass_Binning(
 	const FDispatchContext& DispatchContext,
@@ -4634,74 +4906,71 @@ FBinningData FRenderer::AddPass_Binning(
 	const EShaderPlatform ShaderPlatform = Scene.GetShaderPlatform();
 
 	FBinningData BinningData = {};
-	BinningData.BinCount = DispatchContext.MetaBufferData.Num();
+	BinningData.BinCount = DispatchContext.BinMetaBufferData.Num();
+	BinningData.GroupCount = DispatchContext.BinMetaBufferData.Num();	// TODO: Can we come up with a better bound?
 
 	ENaniteMeshPass::Type MeshPass = GetMeshPass(Configuration);
 
 	if (BinningData.BinCount > 0)
 	{
-		if ((RenderFlags & NANITE_RENDER_FLAG_WRITE_STATS) != 0u && StatsBuffer != nullptr)
-		{
-			BinningData.MetaBuffer = GraphBuilder.CreateBuffer(DispatchContext.MetaBuffer->Desc, DispatchContext.MetaBuffer->Name);
-			AddCopyBufferPass(GraphBuilder, BinningData.MetaBuffer, DispatchContext.MetaBuffer);
-		}
-		else
-		{
-			BinningData.MetaBuffer = DispatchContext.MetaBuffer;
-		}
+		BinningData.BinMetaBuffer = GraphBuilder.CreateBuffer(DispatchContext.BinMetaBuffer->Desc, DispatchContext.BinMetaBuffer->Name);
+		AddCopyBufferPass(GraphBuilder, BinningData.BinMetaBuffer, DispatchContext.BinMetaBuffer);
 
-		// Initialize Bin Ranges
-		{
-			FRasterBinInit_CS::FParameters* InitPassParameters = GraphBuilder.AllocParameters<FRasterBinInit_CS::FParameters>();
-			InitPassParameters->OutRasterBinMeta = GraphBuilder.CreateUAV(BinningData.MetaBuffer);
-			InitPassParameters->RasterBinCount = BinningData.BinCount;
+		BinningData.GroupMetaBuffer = GraphBuilder.CreateBuffer(DispatchContext.GroupMetaBuffer->Desc, DispatchContext.GroupMetaBuffer->Name);
+		AddCopyBufferPass(GraphBuilder, BinningData.GroupMetaBuffer, DispatchContext.GroupMetaBuffer);
 
-			auto ComputeShader = SharedContext.ShaderMap->GetShader<FRasterBinInit_CS>();
+		// Initialize Group Ranges
+		{
+			FRasterGroupInit_CS::FParameters* InitPassParameters = GraphBuilder.AllocParameters<FRasterGroupInit_CS::FParameters>();
+			InitPassParameters->OutRasterGroupMeta = GraphBuilder.CreateUAV(BinningData.GroupMetaBuffer);
+			InitPassParameters->RasterGroupCount = BinningData.GroupCount;
+
+			auto ComputeShader = SharedContext.ShaderMap->GetShader<FRasterGroupInit_CS>();
 			ClearUnusedGraphResources(ComputeShader, InitPassParameters);
 
 			GraphBuilder.AddPass(
-				RDG_EVENT_NAME("RasterBinInit"),
+				RDG_EVENT_NAME("RasterGroupInit"),
 				InitPassParameters,
 				PassFlags,
-				[InitPassParameters, &DispatchContext, VisiblePatches, ComputeShader, BinCount = BinningData.BinCount](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+				[InitPassParameters, &DispatchContext, VisiblePatches, ComputeShader, GroupCount = BinningData.GroupCount](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 				{
 					FComputeShaderUtils::Dispatch(
 						RHICmdList,
 						ComputeShader,
 						*InitPassParameters,
-						FComputeShaderUtils::GetGroupCountWrapped(BinCount, 64)
+						FComputeShaderUtils::GetGroupCountWrapped(GroupCount, 64)
 					);
 				}
 			);
 		}
 
-		BinningData.IndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(BinningData.BinCount * NANITE_RASTERIZER_ARG_COUNT), TEXT("Nanite.RasterBinIndirectArgs"));
+		BinningData.IndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(BinningData.GroupCount * NANITE_RASTERIZER_ARG_COUNT), TEXT("Nanite.RasterGroupIndirectArgs"));
 
-		const uint32 MaxVisibleClusters = Nanite::FGlobalResources::GetMaxVisibleClusters();
-		const uint32 MaxClusterIndirections = uint32(float(MaxVisibleClusters) * FMath::Max<float>(1.0f, CVarNaniteRasterIndirectionMultiplier.GetValueOnRenderThread()));
+		const uint32 MaxClusterIndirections = GetMaxClusterIndirections();
 		check(MaxClusterIndirections > 0);
 		BinningData.DataBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32) * 2, MaxClusterIndirections), TEXT("Nanite.RasterBinData"));
 
 		const bool bDepthBucketing = Nanite::FGlobalResources::UseExtendedClusterSize() &&
 			(CVarNaniteDepthBucketing.GetValueOnRenderThread() != 0) &&
-			(NaniteVoxelsSupported() || CVarNaniteDepthBucketPixelProgrammable.GetValueOnRenderThread() != 0);
+			(NaniteVoxelsSupported() || NaniteCurvesSupported() || CVarNaniteDepthBucketPixelProgrammable.GetValueOnRenderThread() != 0);
 		
 		FRasterBinBuild_CS::FParameters CommonBinBuildParameters;
-		CommonBinBuildParameters.Scene					= SceneUniformBuffer;
+		CommonBinBuildParameters.Scene						= SceneUniformBuffer;
 		CommonBinBuildParameters.VisibleClustersSWHW		= GraphBuilder.CreateSRV(VisibleClustersSWHW);
 		CommonBinBuildParameters.ClusterPageData			= GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
-		CommonBinBuildParameters.InClusterCountSWHW		= GraphBuilder.CreateSRV(ClusterCountSWHW);
+		CommonBinBuildParameters.InClusterCountSWHW			= GraphBuilder.CreateSRV(ClusterCountSWHW);
 		CommonBinBuildParameters.InClusterOffsetSWHW		= GraphBuilder.CreateSRV(ClusterOffsetSWHW, PF_R32_UINT);
-		CommonBinBuildParameters.IndirectArgs			= VisiblePatchesArgs ? VisiblePatchesArgs : ClusterClassifyArgs;
+		CommonBinBuildParameters.IndirectArgs				= VisiblePatchesArgs ? VisiblePatchesArgs : ClusterClassifyArgs;
 		CommonBinBuildParameters.InTotalPrevDrawClusters	= GraphBuilder.CreateSRV(TotalPrevDrawClustersBuffer);
-		CommonBinBuildParameters.OutRasterBinMeta		= GraphBuilder.CreateUAV(BinningData.MetaBuffer);
+		CommonBinBuildParameters.OutRasterBinMeta			= GraphBuilder.CreateUAV(BinningData.BinMetaBuffer);
+		CommonBinBuildParameters.OutRasterGroupMeta			= GraphBuilder.CreateUAV(BinningData.GroupMetaBuffer);
 		CommonBinBuildParameters.InViews					= GraphBuilder.CreateSRV(ViewsBuffer);
 
 		FRDGBuffer* DepthBucketsBuffer = nullptr;
 		if (bDepthBucketing)
 		{
 			//TODO: Can't use DispatchContext.NumDepthBlocks here because that is filled out in a RDG task. Is there some workaround, so we don't need to allocate and clear the full buffer?
-			DepthBucketsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), BinningData.BinCount * 2 * NANITE_NUM_DEPTH_BUCKETS_PER_BLOCK), TEXT("Nanite.DepthBuckets"));
+			DepthBucketsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), BinningData.GroupCount * 2 * NANITE_NUM_DEPTH_BUCKETS_PER_BLOCK), TEXT("Nanite.DepthBuckets"));
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(DepthBucketsBuffer), 0);
 			CommonBinBuildParameters.OutDepthBuckets	= GraphBuilder.CreateUAV(DepthBucketsBuffer);
 		}
@@ -4716,7 +4985,7 @@ FBinningData FRenderer::AddPass_Binning(
 
 		CommonBinBuildParameters.PageConstants = PageConstants;
 		CommonBinBuildParameters.RenderFlags = RenderFlags;
-		CommonBinBuildParameters.MaxVisibleClusters = MaxVisibleClusters;
+		CommonBinBuildParameters.MaxVisibleClusters = Nanite::FGlobalResources::GetMaxVisibleClusters();
 		CommonBinBuildParameters.RegularMaterialRasterBinCount = Scene.NaniteRasterPipelines[MeshPass].GetRegularBinCount();
 		CommonBinBuildParameters.bUsePrimOrMeshShader = HardwarePath != ERasterHardwarePath::VertexShader;
 		CommonBinBuildParameters.MaxPatchesPerGroup = GetMaxPatchesPerGroup();
@@ -4759,26 +5028,26 @@ FBinningData FRenderer::AddPass_Binning(
 			);
 		}
 
-		// Reserve Bin Ranges
+		// Reserve Group Ranges
 		{
 			FRDGBufferRef RangeAllocatorBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("Nanite.RangeAllocatorBuffer"));
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(RangeAllocatorBuffer), 0);
 
-			FRasterBinReserve_CS::FParameters* ReservePassParameters = GraphBuilder.AllocParameters<FRasterBinReserve_CS::FParameters>();
-			ReservePassParameters->OutRasterBinArgsSWHW = GraphBuilder.CreateUAV(BinningData.IndirectArgs);
-			ReservePassParameters->OutRasterBinMeta = GraphBuilder.CreateUAV(BinningData.MetaBuffer);
+			FRasterGroupReserve_CS::FParameters* ReservePassParameters = GraphBuilder.AllocParameters<FRasterGroupReserve_CS::FParameters>();
+			ReservePassParameters->OutRasterGroupArgsSWHW = GraphBuilder.CreateUAV(BinningData.IndirectArgs);
+			ReservePassParameters->OutRasterGroupMeta = GraphBuilder.CreateUAV(BinningData.GroupMetaBuffer);
 			ReservePassParameters->OutRangeAllocator = GraphBuilder.CreateUAV(RangeAllocatorBuffer);
-			ReservePassParameters->RasterBinCount = BinningData.BinCount;
+			ReservePassParameters->RasterGroupCount = BinningData.GroupCount;
 			ReservePassParameters->RenderFlags = RenderFlags;
 
-			auto ComputeShader = SharedContext.ShaderMap->GetShader<FRasterBinReserve_CS>();
+			auto ComputeShader = SharedContext.ShaderMap->GetShader<FRasterGroupReserve_CS>();
 			ClearUnusedGraphResources(ComputeShader, ReservePassParameters);
 
 			GraphBuilder.AddPass(
-				RDG_EVENT_NAME("RasterBinReserve"),
+				RDG_EVENT_NAME("RasterGroupReserve"),
 				ReservePassParameters,
 				PassFlags,
-				[ReservePassParameters, &DispatchContext, VisiblePatches, ComputeShader, BinCount = BinningData.BinCount](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+				[ReservePassParameters, &DispatchContext, VisiblePatches, ComputeShader, GroupCount = BinningData.GroupCount](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 				{
 					if (VisiblePatches == nullptr || DispatchContext.HasTessellated())
 					{
@@ -4786,7 +5055,7 @@ FBinningData FRenderer::AddPass_Binning(
 							RHICmdList,
 							ComputeShader,
 							*ReservePassParameters,
-							FComputeShaderUtils::GetGroupCountWrapped(BinCount, 64)
+							FComputeShaderUtils::GetGroupCountWrapped(GroupCount, 64)
 						);
 					}
 				}
@@ -4795,14 +5064,14 @@ FBinningData FRenderer::AddPass_Binning(
 		
 		if(bDepthBucketing)
 		{
-			FRasterBinDepthBlock_CS::FParameters* DepthBlockPassParameters = GraphBuilder.AllocParameters<FRasterBinDepthBlock_CS::FParameters>();
+			FRasterGroupDepthBlock_CS::FParameters* DepthBlockPassParameters = GraphBuilder.AllocParameters<FRasterGroupDepthBlock_CS::FParameters>();
 			DepthBlockPassParameters->OutDepthBuckets = GraphBuilder.CreateUAV(DepthBucketsBuffer);
 
-			auto ComputeShader = SharedContext.ShaderMap->GetShader<FRasterBinDepthBlock_CS>();
+			auto ComputeShader = SharedContext.ShaderMap->GetShader<FRasterGroupDepthBlock_CS>();
 			ClearUnusedGraphResources(ComputeShader, DepthBlockPassParameters);
 
 			GraphBuilder.AddPass(
-				RDG_EVENT_NAME("RasterBinDepthBlock"),
+				RDG_EVENT_NAME("RasterGroupDepthBlock"),
 				DepthBlockPassParameters,
 				PassFlags,
 				[DepthBlockPassParameters, &DispatchContext, VisiblePatches, ComputeShader](FRHIComputeCommandList& RHICmdList)
@@ -4824,8 +5093,9 @@ FBinningData FRenderer::AddPass_Binning(
 		{
 			FRasterBinBuild_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRasterBinBuild_CS::FParameters>(&CommonBinBuildParameters);
 			PassParameters->OutRasterBinData = GraphBuilder.CreateUAV(BinningData.DataBuffer);
-			PassParameters->OutRasterBinArgsSWHW = GraphBuilder.CreateUAV(BinningData.IndirectArgs);
-			PassParameters->OutRasterBinMeta = GraphBuilder.CreateUAV(BinningData.MetaBuffer);
+			PassParameters->OutRasterGroupArgsSWHW = GraphBuilder.CreateUAV(BinningData.IndirectArgs);
+			PassParameters->OutRasterBinMeta = GraphBuilder.CreateUAV(BinningData.BinMetaBuffer);
+			PassParameters->OutRasterGroupMeta = GraphBuilder.CreateUAV(BinningData.GroupMetaBuffer);
 
 			FRasterBinBuild_CS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FRasterBinBuild_CS::FIsPostPass>(!bMainPass);
@@ -4866,9 +5136,9 @@ FBinningData FRenderer::AddPass_Binning(
 										2u;
 
 			FRasterBinFinalize_CS::FParameters* FinalizePassParameters = GraphBuilder.AllocParameters<FRasterBinFinalize_CS::FParameters>();
-			FinalizePassParameters->OutRasterBinArgsSWHW = GraphBuilder.CreateUAV(BinningData.IndirectArgs);
-			FinalizePassParameters->OutRasterBinMeta = GraphBuilder.CreateUAV(BinningData.MetaBuffer);
-			FinalizePassParameters->RasterBinCount = BinningData.BinCount;
+			FinalizePassParameters->OutRasterGroupArgsSWHW = GraphBuilder.CreateUAV(BinningData.IndirectArgs);
+			FinalizePassParameters->OutRasterGroupMeta = GraphBuilder.CreateUAV(BinningData.GroupMetaBuffer);
+			FinalizePassParameters->RasterGroupCount = BinningData.GroupCount;
 			FinalizePassParameters->FinalizeMode = FinalizeMode;
 			FinalizePassParameters->RenderFlags = RenderFlags;
 			FinalizePassParameters->MaxClusterIndirections = MaxClusterIndirections;
@@ -4880,7 +5150,7 @@ FBinningData FRenderer::AddPass_Binning(
 				RDG_EVENT_NAME("RasterBinFinalize"),
 				FinalizePassParameters,
 				PassFlags,
-				[FinalizePassParameters, &DispatchContext, VisiblePatches, ComputeShader, BinCount = BinningData.BinCount](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+				[FinalizePassParameters, &DispatchContext, VisiblePatches, ComputeShader, GroupCount = BinningData.GroupCount](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 				{
 					if (VisiblePatches == nullptr || DispatchContext.HasTessellated())
 					{
@@ -4888,7 +5158,7 @@ FBinningData FRenderer::AddPass_Binning(
 							RHICmdList,
 							ComputeShader,
 							*FinalizePassParameters,
-							FComputeShaderUtils::GetGroupCountWrapped(BinCount, 64)
+							FComputeShaderUtils::GetGroupCountWrapped(GroupCount, 64)
 						);
 					}
 				}
@@ -4899,15 +5169,7 @@ FBinningData FRenderer::AddPass_Binning(
 	return BinningData;
 }
 
-static bool UseRasterShaderBundleSW(EShaderPlatform Platform)
-{
-	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleRasterSW.GetValueOnAnyThread() != 0 && (GRHISupportsShaderBundleDispatch || CanUseShaderBundleWorkGraphSW(Platform));
-}
 
-static bool UseRasterShaderBundleHW(EShaderPlatform Platform)
-{
-	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleRasterHW.GetValueOnAnyThread() != 0 && (GRHISupportsShaderBundleDispatch || CanUseShaderBundleWorkGraphHW(Platform));
-}
 
 void FRenderer::PrepareRasterizerPasses(
 	FRenderer::FDispatchContext& Context,
@@ -4919,26 +5181,39 @@ void FRenderer::PrepareRasterizerPasses(
 	bool bLumenCapture
 )
 {
-	const bool bHasVirtualShadowMap = IsUsingVirtualShadowMap();
-	const bool bIsMaterialCache     = IsMaterialCache();
+	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
+	const bool bBindless = UseNaniteBindlessRasterization(ShaderPlatform);
+
+	const bool bHasVirtualShadowMap	= IsUsingVirtualShadowMap();
+	const bool bIsMaterialCache		= IsMaterialCache();
+	const bool bBundleEmulation		= CVarNaniteBundleEmulation.GetValueOnRenderThread() != 0;
 
 	Context.FixedMaterialProxy	= UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
 	Context.HiddenMaterialProxy	= GEngine->NaniteHiddenSectionMaterial->GetRenderProxy();
+	Context.bBindless			= bBindless;
 
 	const FNaniteRasterPipelineMap& Pipelines = RasterPipelines.GetRasterPipelineMap();
 
 	const uint32 RasterBinCount = RasterPipelines.GetBinCount();
+	const uint32 RasterGroupCount = RasterPipelines.GetBinCount();	//TODO: Can we come up with a tighter bound?
 
-	Context.MetaBufferData.SetNumZeroed(RasterBinCount);
+	static const FNaniteRasterBinMeta DefaultBinMeta = { .GroupIndex = NANITE_INVALID_RASTER_GROUP };
+	Context.BinMetaBufferData.Init(DefaultBinMeta, RasterBinCount);
+	Context.GroupMetaBufferData.SetNumZeroed(RasterGroupCount);
+	
+	Context.BundleMethod = ERHIShaderBundleMethod::Emulation;
+	
+	if ((!!GRHISupportsShaderBundleDispatch || CanUseShaderBundleWorkGraph(ShaderPlatform)) && !bBundleEmulation)
+	{
+		Context.BundleMethod = ERHIShaderBundleMethod::Native;
+	}
 
 	Context.SWShaderBundle = nullptr;
 	Context.SWShaderBundleAsync = nullptr;
 	Context.HWShaderBundle = nullptr;
 
-	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-
 	// Create Shader Bundle
-	if (RasterBinCount > 0)
+	if (RasterGroupCount > 0)
 	{
 		/*  Nanite Notes:
 				8x Total DWords
@@ -4960,7 +5235,7 @@ void FRenderer::PrepareRasterizerPasses(
 				HW: StartVertexLocation (Always 0)
 				HW: StartInstanceLocation (Always 0)
 		*/
-		const uint32 NumRecords = RasterBinCount;
+		const uint32 NumRecords = RasterGroupCount;
 		const uint32 ArgStride = NANITE_RASTERIZER_ARG_COUNT * 4u;
 		
 		// SW shader bundle
@@ -5017,7 +5292,9 @@ void FRenderer::PrepareRasterizerPasses(
 		VisualizeActive = RasterContext.VisualizeActive,
 		HardwarePath,
 		bHasVirtualShadowMap,
-		bIsMaterialCache
+		bIsMaterialCache,
+		bBindless,
+		Scene = &Scene
 	]
 	{
 		SCOPED_NAMED_EVENT(PrepareRasterizerPasses_Async, FColor::Emerald);
@@ -5051,7 +5328,7 @@ void FRenderer::PrepareRasterizerPasses(
 		{
 			const bool bMeshShaderRasterPath = IsMeshShaderRasterPath(HardwarePath);
 			const bool bUseBarycentricPermutation = ShouldUseSvBarycentricPermutation(ShaderPlatform, RasterizerPass.bPixelProgrammable, bMeshShaderRasterPath);
-			const bool bFixedDisplacementFallback = RasterizerPass.RasterPipeline.bFixedDisplacementFallback;
+			const bool bFixedDisplacementFallback = RasterizerPass.RasterPipeline.bIsDisplacementFallback;
 
 			if (bMeshShaderRasterPath)
 			{
@@ -5092,6 +5369,7 @@ void FRenderer::PrepareRasterizerPasses(
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVertexProgrammableDim>(RasterizerPass.bVertexProgrammable);
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPixelProgrammableDim>(RasterizerPass.bPixelProgrammable);
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVoxelsDim>(RasterizerPass.RasterPipeline.bVoxel); 
+			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FCurvesDim>(RasterizerPass.RasterPipeline.bCurve); 
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSplineDeformDim>(RasterizerPass.bSplineMesh);
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSkinningDim>(RasterizerPass.bSkinnedMesh);
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FFixedDisplacementFallbackDim>(bFixedDisplacementFallback);
@@ -5115,8 +5393,8 @@ void FRenderer::PrepareRasterizerPasses(
 
 		const auto CacheRasterizerPass = [&](const FNaniteRasterEntry& RasterEntry, FRasterizerPass& RasterizerPass, FNaniteRasterMaterialCache& RasterMaterialCache)
 		{
-			FNaniteRasterBinMeta& BinMeta = Context.MetaBufferData[RasterizerPass.RasterBin];
-			uint32 MaterialBitFlags = BinMeta.MaterialFlags_DepthBlock & 0xFFFFu;
+			FNaniteRasterBinMeta& BinMeta = Context.BinMetaBufferData[RasterizerPass.RasterBin];
+			uint32 MaterialBitFlags = BinMeta.MaterialFlags;
 
 			RasterizerPass.RasterMaterialCache = &RasterMaterialCache;
 
@@ -5148,6 +5426,7 @@ void FRenderer::PrepareRasterizerPasses(
 			RasterizerPass.bSplineMesh = MaterialBitFlags & NANITE_MATERIAL_FLAG_SPLINE_MESH;
 			RasterizerPass.bSkinnedMesh = MaterialBitFlags & NANITE_MATERIAL_FLAG_SKINNED_MESH;
 			RasterizerPass.bTwoSided = MaterialBitFlags & NANITE_MATERIAL_FLAG_TWO_SIDED;
+			RasterizerPass.bTranslucent = MaterialBitFlags & NANITE_MATERIAL_FLAG_TRANSLUCENT;
 			RasterizerPass.bCastShadow = MaterialBitFlags & NANITE_MATERIAL_FLAG_CAST_SHADOW;
 			RasterizerPass.bVertexUVs = MaterialBitFlags & NANITE_MATERIAL_FLAG_VERTEX_UVS;
 
@@ -5181,6 +5460,7 @@ void FRenderer::PrepareRasterizerPasses(
 					RasterizerPass.bDisplacement,
 					false /*bFixedDisplacementFallback*/,
 					RasterizerPass.RasterPipeline.bVoxel,
+					RasterizerPass.RasterPipeline.bCurve,
 					RasterizerPass.bUseWorkGraphSW,
 					RasterizerPass.bUseWorkGraphHW,
 					bIsMaterialCache,
@@ -5263,6 +5543,46 @@ void FRenderer::PrepareRasterizerPasses(
 				FillFixedMaterialShaders(RasterizerPass);
 			}
 
+			if(bBindless)
+			{
+				FRHIUniformBuffer* MaterialUB_VS = RasterizerPass.VertexMaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer;
+				FRHIUniformBuffer* MaterialUB_CS = RasterizerPass.ComputeMaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer;
+				FRHIUniformBuffer* MaterialUB_PS = RasterizerPass.PixelMaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer;
+
+				FRHIDescriptorHandle HandleVS = MaterialUB_VS->GetBindlessHandle();
+				FRHIDescriptorHandle HandleCS = MaterialUB_CS->GetBindlessHandle();
+				FRHIDescriptorHandle HandlePS = MaterialUB_PS->GetBindlessHandle();
+				check(HandleVS.IsValid());
+				check(HandleCS.IsValid());
+				check(HandlePS.IsValid());
+
+				BinMeta.MaterialCBIndexVS			= HandleVS.GetIndex();
+				BinMeta.MaterialCBIndexCS			= HandleCS.GetIndex();
+				BinMeta.MaterialCBIndexPS			= HandlePS.GetIndex();
+
+				BinMeta.MaterialCBIndexVS_Compact = MAX_uint32;
+				FRHIUniformBuffer* MaterialUB_VS_Compact = RasterizerPass.VertexMaterialProxy->UniformExpressionCache[FeatureLevel].UniformBufferVS;
+				if (MaterialUB_VS_Compact)
+				{
+					FRHIDescriptorHandle HandleVS_Compact = MaterialUB_VS_Compact->GetBindlessHandle();
+					if (HandleVS_Compact.IsValid())
+					{
+						BinMeta.MaterialCBIndexVS_Compact = HandleVS_Compact.GetIndex();
+					}
+				}
+
+				BinMeta.MaterialCBIndexCS_Compact = MAX_uint32;
+				FRHIUniformBuffer* MaterialUB_CS_Compact = RasterizerPass.ComputeMaterialProxy->UniformExpressionCache[FeatureLevel].UniformBufferVS;
+				if (MaterialUB_CS_Compact)
+				{
+					FRHIDescriptorHandle HandleCS_Compact = MaterialUB_CS_Compact->GetBindlessHandle();
+					if (HandleCS_Compact.IsValid())
+					{
+						BinMeta.MaterialCBIndexCS_Compact = HandleCS_Compact.GetIndex();
+					}
+				}
+			}
+
 			// Patch in the no derivative ops flags into the meta data buffer - this does not need to be present in the setup cache key
 			// We just need it on the GPU for raster binning to force shaders with finite differences down the HW path.
 			if (!RasterizerPass.HasDerivativeOps())
@@ -5272,19 +5592,7 @@ void FRenderer::PrepareRasterizerPasses(
 				MaterialBitFlags = PackNaniteMaterialBitFlags(Unpacked);
 			}
 
-			const uint32 NumDepthBlocks = RasterEntry.RasterPipeline.bVoxel ? 1 :
-										(bDepthBucketPixelProgrammable && RasterEntry.RasterPipeline.bPerPixelEval) ? 2 : 0;
-
-			uint32 DepthBlockIndex = 0u;
-			if (NumDepthBlocks != 0u)
-			{
-				DepthBlockIndex = NextDepthBlock;
-				NextDepthBlock += NumDepthBlocks;
-			}
-
-			check(DepthBlockIndex <= 0xFFFFu);
-			check(MaterialBitFlags <= 0xFFFFu);
-			BinMeta.MaterialFlags_DepthBlock = (DepthBlockIndex << 16) | MaterialBitFlags;
+			BinMeta.MaterialFlags = MaterialBitFlags;
 		};
 
 		const FNaniteRasterPipelineMap& Pipelines = RasterPipelines.GetRasterPipelineMap();
@@ -5293,7 +5601,10 @@ void FRenderer::PrepareRasterizerPasses(
 
 		const bool bDisableProgrammable = (RenderFlags & NANITE_RENDER_FLAG_DISABLE_PROGRAMMABLE) != 0u;
 
-		Context.Reserve(RasterPipelines.GetBinCount());
+		Context.Reserve(RasterPipelines.GetBinCount(), RasterPipelines.GetBinCount());
+
+		TMap<FRasterizerPassGroupKey, uint32> PassGroupKeyToIndex;	// TODO: Use better hashmap?
+		PassGroupKeyToIndex.Reserve(Pipelines.Num());
 
 		int32 RasterBinIndex = 0;
 		for (const auto& RasterBin : Pipelines)
@@ -5312,7 +5623,7 @@ void FRenderer::PrepareRasterizerPasses(
 			}
 
 			// Any bins within the fixed function bin mask are special cased
-			const bool bFixedFunctionBin = RasterEntry.BinIndex <= FGlobalResources::GetFixedFunctionBinMask();
+			const bool bFixedFunctionBin = (RasterEntry.BinIndex & FGlobalResources::GetFixedFunctionBinMask()) == RasterEntry.BinIndex;
 			if (bFixedFunctionBin)
 			{
 				// Skinning and spline meshes are mutually exclusive - do not launch bins with this combination
@@ -5324,6 +5635,14 @@ void FRenderer::PrepareRasterizerPasses(
 				}
 
 				if ((RasterEntry.BinIndex & NANITE_FIXED_FUNCTION_BIN_VOXEL) != 0u)
+				{
+					if ((RasterEntry.BinIndex & (NANITE_FIXED_FUNCTION_BIN_TWOSIDED | NANITE_FIXED_FUNCTION_BIN_SPLINE | NANITE_FIXED_FUNCTION_BIN_CURVE)) != 0u)
+					{
+						continue;
+					}
+				}
+
+				if ((RasterEntry.BinIndex & NANITE_FIXED_FUNCTION_BIN_CURVE) != 0u)
 				{
 					if ((RasterEntry.BinIndex & (NANITE_FIXED_FUNCTION_BIN_TWOSIDED | NANITE_FIXED_FUNCTION_BIN_SPLINE)) != 0u)
 					{
@@ -5364,6 +5683,7 @@ void FRenderer::PrepareRasterizerPasses(
 				}
 			}
 
+			const uint32 RasterizerPassIndex = Context.RasterizerPasses.Num();
 			FRasterizerPass& RasterizerPass = Context.RasterizerPasses.AddDefaulted_GetRef();
 			RasterizerPass.RasterBin = uint32(BinIndexTranslator.Translate(RasterEntry.BinIndex));
 			RasterizerPass.RasterPipeline = RasterEntry.RasterPipeline;
@@ -5389,11 +5709,13 @@ void FRenderer::PrepareRasterizerPasses(
 				RasterMaterialCacheKey.bHasVirtualShadowMap = bHasVirtualShadowMap;
 				RasterMaterialCacheKey.bIsDepthOnly = RasterMode == EOutputBufferMode::DepthOnly;
 				RasterMaterialCacheKey.bIsTwoSided = RasterizerPass.RasterPipeline.bIsTwoSided;
+				RasterMaterialCacheKey.bIsTranslucent = RasterizerPass.RasterPipeline.bTranslucent;
 				RasterMaterialCacheKey.bCastShadow = RasterizerPass.RasterPipeline.bCastShadow;
 				RasterMaterialCacheKey.bVoxel = RasterEntry.RasterPipeline.bVoxel;
+				RasterMaterialCacheKey.bCurve = RasterEntry.RasterPipeline.bCurve;
 				RasterMaterialCacheKey.bSplineMesh = RasterEntry.RasterPipeline.bSplineMesh;
 				RasterMaterialCacheKey.bSkinnedMesh = RasterEntry.RasterPipeline.bSkinnedMesh;
-				RasterMaterialCacheKey.bFixedDisplacementFallback = RasterEntry.RasterPipeline.bFixedDisplacementFallback;
+				RasterMaterialCacheKey.bIsDisplacementFallback = RasterEntry.RasterPipeline.bIsDisplacementFallback;
 				RasterMaterialCacheKey.bUseWorkGraphSW = RasterizerPass.bUseWorkGraphSW;
 				RasterMaterialCacheKey.bUseWorkGraphHW = RasterizerPass.bUseWorkGraphHW;;
 			}
@@ -5402,9 +5724,6 @@ void FRenderer::PrepareRasterizerPasses(
 			FNaniteRasterMaterialCache& RasterMaterialCache = bUseSetupCache ? RasterEntry.CacheMap.FindOrAdd(RasterMaterialCacheKey) : EmptyCache;
 
 			CacheRasterizerPass(RasterEntry, RasterizerPass, RasterMaterialCache);
-
-			// Note: The indirect args offset is in bytes
-			RasterizerPass.IndirectOffset = (RasterizerPass.RasterBin * NANITE_RASTERIZER_ARG_COUNT) * 4u;
 
 			if (RasterizerPass.VertexMaterialProxy  == Context.HiddenMaterialProxy &&
 				RasterizerPass.PixelMaterialProxy   == Context.HiddenMaterialProxy &&
@@ -5421,12 +5740,15 @@ void FRenderer::PrepareRasterizerPasses(
 					RasterizerPass.bHidden = true;
 				}
 			}
-			else if (bDisableProgrammable)
+			else if (bDisableProgrammable || RasterizerPass.bTranslucent)
 			{
 				// If programmable is disabled, hide all programmable bins
 				// Raster binning will remap from these bins to appropriate fixed function bins.
+				// Translucency will also just be skipped using the same mechanism.
 				RasterizerPass.bHidden = true;
 			}
+
+			const bool bBuildGroup = (!RasterizerPass.bHidden) || RasterizerPass.bTranslucent;
 
 			if (!RasterizerPass.bHidden)
 			{
@@ -5493,6 +5815,7 @@ void FRenderer::PrepareRasterizerPasses(
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSplineDeformDim>(RasterizerPass.bSplineMesh);
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FSkinningDim>(RasterizerPass.bSkinnedMesh);
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVoxelsDim>(RasterizerPass.RasterPipeline.bVoxel);
+					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FCurvesDim>(RasterizerPass.RasterPipeline.bCurve);
 
 					const EShaderFrequency ShaderFrequencyCS = RasterizerPass.bUseWorkGraphSW ? SF_WorkGraphComputeNode : SF_Compute;
 					RasterizerPass.ClusterComputeShader = GetMicropolyRasterizeShader(ComputeShaderMap, PermutationVectorCS_Cluster, ShaderFrequencyCS);
@@ -5549,19 +5872,95 @@ void FRenderer::PrepareRasterizerPasses(
 					RasterizerPass.RasterMaterialCache->ComputeMaterial = RasterizerPass.ComputeMaterial;
 					RasterizerPass.RasterMaterialCache->bFinalized = true;
 				}
+			}
 
-				// Build dispatch list indirections
-				const int32 PassIndex = Context.RasterizerPasses.Num() - 1;
-				if (RasterizerPass.bDisplacement)
+			if (bBuildGroup)
+			{
+				FNaniteRasterBinMeta& BinMeta = Context.BinMetaBufferData[RasterizerPass.RasterBin];
+				BinMeta.MaterialFlags |= NANITE_MATERIAL_FLAG_USED;
+
 				{
-					// Displaced meshes never run the HW path
-					Context.Dispatches_SW_Tessellated.Indirections.Emplace(PassIndex);
+					// Groups
+					uint32* GroupIndexPtr = nullptr;
+					
+					FRasterizerPassGroupKey Key;
+					if (bBindless && !RasterizerPass.bTranslucent) // GW-TODO: Allow merging by resolving translucent shaders?
+					{
+						Key = FRasterizerPassGroupKey(RasterizerPass, BinMeta.MaterialFlags, Scene, FeatureLevel);
+						GroupIndexPtr = PassGroupKeyToIndex.Find(Key);
+					}
+
+					uint32 GroupIndex;
+					if (GroupIndexPtr)
+					{
+						GroupIndex = *GroupIndexPtr;
+					}
+					else
+					{
+						// New Group
+						PassGroupKeyToIndex.Add(Key, Context.RasterizerPassGroups.Num());
+						GroupIndex = Context.RasterizerPassGroups.Num();
+
+						Context.RasterizerPassGroups.AddDefaulted();
+
+						FNaniteRasterGroupMeta& GroupMeta = Context.GroupMetaBufferData[GroupIndex];
+
+						{
+							const uint32 NumDepthBlocks =	(BinMeta.MaterialFlags & NANITE_MATERIAL_FLAG_VOXEL) ? 1 :
+															(bDepthBucketPixelProgrammable && (BinMeta.MaterialFlags & NANITE_MATERIAL_PIXEL_PROGRAMMABLE_FLAGS)) ? 2 : 0;
+
+							uint32 DepthBlockIndex = 0u;
+							if (NumDepthBlocks != 0u)
+							{
+								DepthBlockIndex = NextDepthBlock;
+								NextDepthBlock += NumDepthBlocks;
+							}
+							check(DepthBlockIndex <= 0xFFFFu);
+							check(BinMeta.MaterialFlags <= 0xFFFFu);
+							GroupMeta.MaterialFlags_DepthBlock = BinMeta.MaterialFlags | (DepthBlockIndex << 16);
+						}
+
+						// Build dispatch list indirections
+						if (RasterizerPass.bTranslucent)
+						{
+							// Intentionally skip indirections if translucent
+						}
+						else if (RasterizerPass.bDisplacement)
+						{
+							// Displaced meshes never run the HW path
+							Context.Dispatches_SW_Tessellated.Indirections.Emplace(GroupIndex);
+						}
+						else
+						{
+							Context.Dispatches_SW_Triangles.Indirections.Emplace(GroupIndex);
+							Context.Dispatches_HW_Triangles.Indirections.Emplace(GroupIndex);
+						}
+					}
+
+					FRasterizerPassGroup& Group = Context.RasterizerPassGroups[GroupIndex];
+					Group.RasterizerPasses.Add(RasterizerPassIndex);
+					Group.IndirectOffset = GetRasterGroupIndirectOffset(GroupIndex);
+					
+					RasterizerPass.RasterGroup = GroupIndex;
+					BinMeta.GroupIndex = GroupIndex;
+
+					// Register the group index of the BinCurve
+					if (bFixedFunctionBin && (RasterizerPass.RasterBin == NANITE_FIXED_FUNCTION_BIN_CURVE || RasterizerPass.RasterBin == (NANITE_FIXED_FUNCTION_BIN_CURVE | NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW)))
+					{
+						Context.CurveResources.GroupIndex = GroupIndex;
+					}
 				}
-				else
-				{
-					Context.Dispatches_SW_Triangles.Indirections.Emplace(PassIndex);
-					Context.Dispatches_HW_Triangles.Indirections.Emplace(PassIndex);
-				}
+			}
+
+			if (RasterizerPass.bTranslucent && RasterizerPass.RasterPipeline.TranslucencyPassData.IsValid())
+			{
+				FNaniteTranslucencyBin& TranslucencyBin = Context.TranslucencyContext.TranslucencyBins.Emplace_GetRef();
+				TranslucencyBin.RasterBin = RasterizerPass.RasterBin;
+				TranslucencyBin.RasterGroup = RasterizerPass.RasterGroup;
+				TranslucencyBin.RasterPipeline = RasterizerPass.RasterPipeline;
+
+				// Note: The indirect args offset is in bytes
+				TranslucencyBin.IndirectOffset = (TranslucencyBin.RasterGroup * NANITE_RASTERIZER_ARG_COUNT) * 4u;
 			}
 		}
 
@@ -5574,10 +5973,11 @@ void FRenderer::PrepareRasterizerPasses(
 				TArray<TPair<uint32, uint32>> SortList;
 				SortList.Reserve(Num);
 
-				for (uint32 PassIndex : List.Indirections)
+				for (uint32 GroupIndex : List.Indirections)
 				{
-					FRasterizerPass& Pass = Context.RasterizerPasses[PassIndex];
-					SortList.Emplace(Pass.CalcSortKey(), PassIndex);
+					FRasterizerPassGroup& Group = Context.RasterizerPassGroups[GroupIndex];
+					const FRasterizerPass& FirstRasterizerPass = Context.RasterizerPasses[Group.RasterizerPasses[0]];
+					SortList.Emplace(FirstRasterizerPass.CalcSortKey(), GroupIndex);
 				}
 
 				SortList.Sort();
@@ -5591,6 +5991,8 @@ void FRenderer::PrepareRasterizerPasses(
 			SortIndirections(Context.Dispatches_SW_Tessellated);
 			SortIndirections(Context.Dispatches_SW_Triangles);
 			SortIndirections(Context.Dispatches_HW_Triangles);
+
+			// GW-TODO: Sort translucency bins by group and then rasterizer pass sort key
 		}
 		Context.NumDepthBlocks = NextDepthBlock - 1u;
 	},
@@ -5603,16 +6005,37 @@ void FRenderer::PrepareRasterizerPasses(
 	// Create raster in meta buffer (now that the setup task has completed populating the source memory)
 	if (RasterBinCount > 0)
 	{
-		Context.MetaBuffer = CreateStructuredBuffer(
+		Context.BinMetaBuffer = CreateStructuredBuffer(
 			GraphBuilder,
 			TEXT("Nanite.RasterBinMeta"),
 			sizeof(FNaniteRasterBinMeta),
 			FMath::RoundUpToPowerOfTwo(FMath::Max(RasterBinCount, 1u)),
-			Context.MetaBufferData.GetData(),
+			Context.BinMetaBufferData.GetData(),
 			sizeof(FNaniteRasterBinMeta) * RasterBinCount,
-			// The buffer data is allocated on the RDG timeline and and gets filled by an RDG setup task.
+			// The buffer data is allocated on the RDG timeline and gets filled by an RDG setup task.
 			ERDGInitialDataFlags::NoCopy
 		);
+	}
+
+	if (RasterGroupCount > 0)
+	{
+		Context.GroupMetaBuffer = CreateStructuredBuffer(
+			GraphBuilder,
+			TEXT("Nanite.RasterGroupMeta"),
+			sizeof(FNaniteRasterGroupMeta),
+			FMath::RoundUpToPowerOfTwo(FMath::Max(RasterGroupCount, 1u)),
+			Context.GroupMetaBufferData.GetData(),
+			sizeof(FNaniteRasterGroupMeta) * RasterGroupCount,
+			// The buffer data is allocated on the RDG timeline and gets filled by an RDG setup task.
+			ERDGInitialDataFlags::NoCopy
+		);
+	}
+
+	// Create raster data for curve rendering
+	if (NaniteCurvesSupported() && UsesCurveTiledRasterization(IsUsingVirtualShadowMap()))
+	{
+		const uint32 FrameIndex = SceneView.ViewState ? SceneView.ViewState->FrameIndex : 0u;
+		CreateCurveBinningResources(GraphBuilder, RasterContext.TextureSize, FrameIndex, bHasVirtualShadowMap, Context.CurveResources);
 	}
 }
 
@@ -5660,7 +6083,7 @@ FBinningData FRenderer::AddPass_Rasterize(
 	};
 
 	FRDGBufferRef DummyBuffer8 = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, 8);
-	FRDGBufferRef DummyBufferRasterMeta = GSystemTextures.GetDefaultStructuredBuffer<FNaniteRasterBinMeta>(GraphBuilder);
+	FRDGBufferRef DummyBufferRasterBinMeta = GSystemTextures.GetDefaultStructuredBuffer<FNaniteRasterBinMeta>(GraphBuilder);
 
 	// Create a new set of UAVs with the SkipBarrier flag enabled to avoid barriers between dispatches.
 	FRasterParameters RasterParameters = RasterContext.Parameters;
@@ -5705,7 +6128,8 @@ FBinningData FRenderer::AddPass_Rasterize(
 		RasterPassParameters->InClusterOffsetSWHW		= GraphBuilder.CreateSRV(ClusterOffsetSWHW, PF_R32_UINT);
 		RasterPassParameters->InTotalPrevDrawClusters	= GraphBuilder.CreateSRV(TotalPrevDrawClustersBuffer);
 		RasterPassParameters->RasterBinData				= GraphBuilder.CreateSRV(BinningData.DataBuffer);
-		RasterPassParameters->RasterBinMeta				= GraphBuilder.CreateSRV(BinningData.MetaBuffer);
+		RasterPassParameters->RasterBinMeta				= GraphBuilder.CreateSRV(BinningData.BinMetaBuffer);
+		RasterPassParameters->RasterGroupMeta			= GraphBuilder.CreateSRV(BinningData.GroupMetaBuffer);
 		RasterPassParameters->AssemblyTransforms		= GraphBuilder.CreateSRV(AssemblyTransformsBuffer);
 
 		RasterPassParameters->TessellationTable_Offsets	= GTessellationTable.Offsets.SRV;
@@ -5745,9 +6169,9 @@ FBinningData FRenderer::AddPass_Rasterize(
 		ClusterBinning.DataBuffer = DummyBuffer8;
 	}
 
-	if (ClusterBinning.MetaBuffer == nullptr)
+	if (ClusterBinning.BinMetaBuffer == nullptr)
 	{
-		ClusterBinning.MetaBuffer = DummyBufferRasterMeta;
+		ClusterBinning.BinMetaBuffer = DummyBufferRasterBinMeta;
 	}
 
 	const FRasterizePassParameters* ClusterPassParameters = CreatePassParameters(ClusterBinning, false /* Patches */);
@@ -5759,7 +6183,7 @@ FBinningData FRenderer::AddPass_Rasterize(
 			RDG_EVENT_NAME("SW Rasterize (Tessellated)"),
 			ClusterPassParameters,
 			ERDGPassFlags::Compute,
-			[ClusterPassParameters, &DispatchContext, &SceneView = SceneView, RenderFlags = RenderFlags, PSOCollectorIndex](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+			[ClusterPassParameters, &DispatchContext, &SceneView = SceneView, RenderFlags = RenderFlags, PSOCollectorIndex, FeatureLevel](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 			{
 				if (DispatchContext.HasTessellated())
 				{
@@ -5768,6 +6192,7 @@ FBinningData FRenderer::AddPass_Rasterize(
 						DispatchContext.Dispatches_SW_Tessellated,
 						SceneView,
 						PSOCollectorIndex,
+						FeatureLevel,
 						*ClusterPassParameters,
 						false /* Patches */
 					);
@@ -5782,7 +6207,7 @@ FBinningData FRenderer::AddPass_Rasterize(
 		RDG_EVENT_NAME("HW Rasterize (Triangles)"),
 		ClusterPassParameters,
 		ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass,
-		[ClusterPassParameters, &DispatchContext, ViewRect, &SceneView = SceneView, bMainPass, HardwarePath, PSOCollectorIndex, RenderFlags = RenderFlags](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[ClusterPassParameters, &DispatchContext, ViewRect, &SceneView = SceneView, bMainPass, HardwarePath, PSOCollectorIndex, RenderFlags = RenderFlags, FeatureLevel](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			DispatchContext.DispatchHW(
 				RHICmdList,
@@ -5791,6 +6216,7 @@ FBinningData FRenderer::AddPass_Rasterize(
 				ViewRect,
 				HardwarePath,
 				PSOCollectorIndex,
+				FeatureLevel,
 				*ClusterPassParameters
 			);
 		}
@@ -5804,13 +6230,14 @@ FBinningData FRenderer::AddPass_Rasterize(
 			RDG_EVENT_NAME("SW Rasterize (Triangles)"),
 			ClusterPassParameters,
 			AsyncComputeFlag,
-			[ClusterPassParameters, &DispatchContext, &SceneView = SceneView, RenderFlags = RenderFlags, PSOCollectorIndex](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+			[ClusterPassParameters, &DispatchContext, &SceneView = SceneView, RenderFlags = RenderFlags, PSOCollectorIndex, FeatureLevel](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 			{
 				DispatchContext.DispatchSW(
 					RHICmdList,
 					DispatchContext.Dispatches_SW_Triangles,
 					SceneView,
 					PSOCollectorIndex,
+					FeatureLevel,
 					*ClusterPassParameters,
 					false /* Patches */
 				);
@@ -5818,6 +6245,18 @@ FBinningData FRenderer::AddPass_Rasterize(
 		);
 
 		GraphBuilder.SetPassWorkload(SWTrianglesPass, PassWorkload);
+	}
+
+	// Curve's tiled rasterizer needs to run before the tesselation passes as the tesselation AddPass_Binning() will reset the RasterGroupMeta, 
+	// and culling data will be become invalid
+	if (DispatchContext.CurveResources.IsValid() && bMainPass)
+	{
+		AddPass_CurveTiledRasterize(
+			DispatchContext,
+			ClusterBinning,
+			bMainPass ? MainRasterizeArgsSWHW : PostRasterizeArgsSWHW,
+			ClusterBinning.IndirectArgs,
+			ERDGPassFlags::Compute);
 	}
 
 	if (bTessellationEnabled)
@@ -5851,9 +6290,9 @@ FBinningData FRenderer::AddPass_Rasterize(
 			PatchBinning.DataBuffer = DummyBuffer8;
 		}
 
-		if (PatchBinning.MetaBuffer == nullptr)
+		if (PatchBinning.BinMetaBuffer == nullptr)
 		{
-			PatchBinning.MetaBuffer = DummyBufferRasterMeta;
+			PatchBinning.BinMetaBuffer = DummyBufferRasterBinMeta;
 		}
 
 		const FRasterizePassParameters* PatchPassParameters = CreatePassParameters(PatchBinning, true /* Patches */);
@@ -5862,13 +6301,14 @@ FBinningData FRenderer::AddPass_Rasterize(
 			RDG_EVENT_NAME("SW Rasterize (Patches)"),
 			PatchPassParameters,
 			PatchPassFlags,
-			[PatchPassParameters, &DispatchContext, &SceneView = SceneView, RenderFlags = RenderFlags, PSOCollectorIndex](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+			[PatchPassParameters, &DispatchContext, &SceneView = SceneView, RenderFlags = RenderFlags, PSOCollectorIndex, FeatureLevel](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 			{
 				DispatchContext.DispatchSW(
 					RHICmdList,
 					DispatchContext.Dispatches_SW_Tessellated,
 					SceneView,
 					PSOCollectorIndex,
+					FeatureLevel,
 					*PatchPassParameters,
 					true /* Patches */
 				);
@@ -6122,22 +6562,11 @@ FRasterContext InitRasterContext(
 	FRDGBuilder& GraphBuilder,
 	const FSharedContext& SharedContext,
 	const FViewFamilyInfo& ViewFamily,
-	FIntPoint TextureSize,
-	FIntRect TextureRect,
-	EOutputBufferMode RasterMode,
-	bool bClearTarget,
-	bool bAsyncCompute,
-	FRDGBufferSRVRef RectMinMaxBufferSRV,
-	uint32 NumRects,
-	FRDGTextureRef ExternalDepthBuffer,
-	bool bCustomPass,
-	bool bVisualize,
-	bool bVisualizeOverdraw,
-	bool bEnableAssemblyMeta
+	const FRasterContextInitParams& InitParams
 )
 {
 	// If an external depth buffer is provided, it must match the context size
-	check( ExternalDepthBuffer == nullptr || ExternalDepthBuffer->Desc.Extent == TextureSize );
+	check( InitParams.ExternalDepthBuffer == nullptr || InitParams.ExternalDepthBuffer->Desc.Extent == InitParams.TextureSize );
 	checkSlow(DoesPlatformSupportNanite(GMaxRHIShaderPlatform));
 
 	LLM_SCOPE_BYTAG(Nanite);
@@ -6145,20 +6574,22 @@ FRasterContext InitRasterContext(
 
 	FRasterContext RasterContext{};
 
-	RasterContext.bCustomPass = bCustomPass;
-	RasterContext.VisualizeActive = bVisualize;
-	RasterContext.VisualizeModeOverdraw = bVisualize && bVisualizeOverdraw;
-	RasterContext.bEnableAssemblyMeta = bEnableAssemblyMeta;
-	RasterContext.TextureSize = TextureSize;
+	RasterContext.bCustomPass = InitParams.bCustomPass;
+	RasterContext.VisualizeActive = InitParams.bVisualize;
+	RasterContext.VisualizeModeOverdraw = InitParams.bVisualize && InitParams.bVisualizeOverdraw;
+	RasterContext.bEnableAssemblyMeta = InitParams.bEnableAssemblyMeta;
+	RasterContext.bAllowTessellation = InitParams.bAllowTessellation;
+	RasterContext.TextureSize = InitParams.TextureSize;
 
 	// Set rasterizer scheduling based on config and platform capabilities.
+	bool bAsyncCompute = InitParams.bAsyncCompute;
 	if (CVarNaniteComputeRasterization.GetValueOnRenderThread() != 0)
 	{
 		bAsyncCompute = bAsyncCompute
 			&& GSupportsEfficientAsyncCompute
 			&& (CVarNaniteEnableAsyncRasterization.GetValueOnRenderThread() != 0) 
 			&& EnumHasAnyFlags(GRHIMultiPipelineMergeableAccessMask, ERHIAccess::UAVMask)
-			&& !(bCustomPass && !UseAsyncComputeForCustomPass(ViewFamily));
+			&& !(InitParams.bCustomPass && !UseAsyncComputeForCustomPass(ViewFamily));
 		
 		RasterContext.RasterScheduling = bAsyncCompute ? ERasterScheduling::HardwareAndSoftwareOverlap : ERasterScheduling::HardwareThenSoftware;
 	}
@@ -6168,11 +6599,11 @@ FRasterContext InitRasterContext(
 		RasterContext.RasterScheduling = ERasterScheduling::HardwareOnly;
 	}
 
-	RasterContext.RasterMode = RasterMode;
+	RasterContext.RasterMode = InitParams.RasterMode;
 
 	const EPixelFormat PixelFormat64 = GPixelFormats[PF_R64_UINT].Supported ? PF_R64_UINT : PF_R32G32_UINT;
 
-	RasterContext.DepthBuffer	= ExternalDepthBuffer ? ExternalDepthBuffer :
+	RasterContext.DepthBuffer	= InitParams.ExternalDepthBuffer ? InitParams.ExternalDepthBuffer :
 								  GraphBuilder.CreateTexture( FRDGTextureDesc::Create2D(RasterContext.TextureSize, PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_AtomicCompatible), TEXT("Nanite.DepthBuffer32") );
 	
 	FRDGTextureDesc NaniteVisBuffer64Desc = FRDGTextureDesc::Create2D(RasterContext.TextureSize, PixelFormat64, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV | ETextureCreateFlags::Atomic64Compatible);
@@ -6192,7 +6623,7 @@ FRasterContext InitRasterContext(
 		if (RasterContext.DepthBuffer->Desc.Dimension == ETextureDimension::Texture2DArray)
 		{
 			RasterContext.Parameters.OutDepthBufferArray = GraphBuilder.CreateUAV(RasterContext.DepthBuffer);
-			check(!bClearTarget); // Clearing is not required; this path is only used with VSMs.
+			check(!InitParams.bClearTarget); // Clearing is not required; this path is only used with VSMs.
 		}
 		else
 		{
@@ -6215,11 +6646,11 @@ FRasterContext InitRasterContext(
 		SharedContext,
 		PixelFormat64,
 		RasterContext,
-		TextureRect,
-		bClearTarget,
-		RectMinMaxBufferSRV,
-		NumRects,
-		ExternalDepthBuffer
+		InitParams.TextureRect,
+		InitParams.bClearTarget,
+		InitParams.RectMinMaxBufferSRV,
+		InitParams.NumRects,
+		InitParams.ExternalDepthBuffer
 	);
 
 	return RasterContext;
@@ -6265,7 +6696,7 @@ void FRenderer::DrawGeometry(
 
 	if (ViewArray.NumViews > NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS)
 	{
-		UE_LOG(LogRenderer, Warning, TEXT("Nanite view overflow detected: %d / %d."), ViewArray.NumViews, NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS);
+		UE_LOGF(LogRenderer, Warning, "Nanite view overflow detected: %d / %d.", ViewArray.NumViews, NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS);
 	}
 
 	const uint32 ViewsBufferElements = FMath::RoundUpToPowerOfTwo(ViewArray.NumViews);
@@ -6325,7 +6756,9 @@ void FRenderer::DrawGeometry(
 	// VSMs should always be using the multiview path
 	check(!IsUsingVirtualShadowMap() || bMultiView);
 
-	const bool bTessellationEnabled = UseNaniteTessellation() && (RenderFlags & NANITE_RENDER_FLAG_DISABLE_PROGRAMMABLE) == 0u;
+	const bool bTessellationEnabled = RasterContext.bAllowTessellation &&
+		UseNaniteTessellation() &&
+		(RenderFlags & NANITE_RENDER_FLAG_DISABLE_PROGRAMMABLE) == 0u;
 
 	ViewsBuffer = InViewsBuffer;
 	ExplicitChunkDrawInfo = InOptionalExplicitChunkDrawInfo;
@@ -6562,6 +6995,8 @@ void FRenderer::DrawGeometry(
 		UniformParameters->MeshPass							= GetMeshPass(Configuration);
 		UniformParameters->RenderFlags						= RenderFlags;
 		UniformParameters->DebugFlags						= DebugFlags;
+		UniformParameters->CurveSubdivisionThreshold 		= Nanite::FGlobalResources::GetCurveSubdivisionThreshold();
+		UniformParameters->CurveSubdivisionMaxSegments 		= Nanite::FGlobalResources::GetCurveSubdivisionMaxSegments();
 		DispatchContext.RasterUniformBuffer					= GraphBuilder.CreateUniformBuffer(UniformParameters);
 	}
 
@@ -6647,6 +7082,11 @@ void FRenderer::DrawGeometry(
 		);
 	}
 
+	if (DispatchContext.CurveResources.IsValid() && !VirtualShadowMapArray && IsNaniteCurveDebugEnabled())
+	{
+		AddPass_CurveDebug(DispatchContext);
+	}
+
 	if (RasterContext.RasterMode != EOutputBufferMode::DepthOnly)
 	{
 		// Pass index and number of clusters rendered in previous passes are irrelevant for depth-only rendering.
@@ -6664,7 +7104,14 @@ void FRenderer::DrawGeometry(
 		ExtractStats( MainPassBinning, PostPassBinning );
 	}
 
-	RasterBinMetaBuffer = DispatchContext.MetaBuffer;
+	// GW-TODO: Cleanup
+	//RasterBinMetaBuffer = DispatchContext.BinMetaBuffer;
+	RasterBinMetaBuffer = MainPassBinning.BinMetaBuffer;
+	RasterBinDataBuffer = /*PostPassBinning.DataBuffer ? PostPassBinning.DataBuffer :*/ MainPassBinning.DataBuffer;
+	RasterBinArgsBuffer = /*PostPassBinning.IndirectArgs ? PostPassBinning.IndirectArgs :*/ MainPassBinning.IndirectArgs;
+	RasterGroupMetaBuffer = MainPassBinning.GroupMetaBuffer;
+
+	TranslucencyContext = DispatchContext.TranslucencyContext;
 
 	FeedbackStatus();
 }
@@ -6691,6 +7138,11 @@ void FRenderer::ExtractResults( FRasterResults& RasterResults )
 	RasterResults.AssemblyMeta			= AssemblyMetaBuffer;
 	RasterResults.VisBuffer64			= RasterContext.VisBuffer64;
 	RasterResults.RasterBinMeta 		= RasterBinMetaBuffer;
+	RasterResults.RasterBinData			= RasterBinDataBuffer;
+	RasterResults.RasterBinArgs			= RasterBinArgsBuffer;
+	RasterResults.RasterGroupMeta		= RasterGroupMetaBuffer;
+
+	RasterResults.TranslucencyContext	= TranslucencyContext;
 	
 	if (RasterContext.VisualizeActive)
 	{
@@ -6805,7 +7257,7 @@ class FCalculateClusterIndirectArgsCS : public FNaniteGlobalShader
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, MainPassRasterizeArgsSWHW)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, PostPassRasterizeArgsSWHW)
-		END_SHADER_PARAMETER_STRUCT()
+	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FCalculateClusterIndirectArgsCS, "/Engine/Private/Nanite/NanitePrintStats.usf", "CalculateClusterIndirectArgs", SF_Compute);
 
@@ -6868,16 +7320,16 @@ class FCalculateRasterStatsCS : public FNaniteGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
 		SHADER_PARAMETER(uint32, RenderFlags)
 		SHADER_PARAMETER(uint32, NumMainPassRasterBins)
-		SHADER_PARAMETER(uint32, NumPostPassRasterBins)
+		SHADER_PARAMETER(uint32, NumMainPassRasterGroups)
+		SHADER_PARAMETER(uint32, NumPostPassRasterGroups)
 
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteStats>, OutStatsBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutClusterStatsArgs)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FQueueState >, QueueState)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, MainPassRasterizeArgsSWHW)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, PostPassRasterizeArgsSWHW)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRasterBinMeta>, MainPassRasterBinMeta)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRasterBinMeta>, PostPassRasterBinMeta)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRasterGroupMeta>, MainPassRasterGroupMeta)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRasterGroupMeta>, PostPassRasterGroupMeta)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FCalculateRasterStatsCS, "/Engine/Private/Nanite/NanitePrintStats.usf", "CalculateRasterStats", SF_Compute);
@@ -6930,25 +7382,27 @@ void FRenderer::ExtractStats( const FBinningData& MainPassBinning, const FBinnin
 		{
 			FCalculateRasterStatsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCalculateRasterStatsCS::FParameters>();
 
-			PassParameters->RenderFlags = RenderFlags;
-
+			PassParameters->RenderFlags					= RenderFlags;
 			PassParameters->OutStatsBuffer				= GraphBuilder.CreateUAV(StatsBuffer);
-
 			PassParameters->QueueState					= GraphBuilder.CreateSRV(QueueState);
 
-			PassParameters->NumMainPassRasterBins = MainPassBinning.BinCount;
-			PassParameters->MainPassRasterBinMeta = GraphBuilder.CreateSRV(MainPassBinning.MetaBuffer);
+			PassParameters->NumMainPassRasterBins		= MainPassBinning.BinCount;
+			PassParameters->NumMainPassRasterGroups		= MainPassBinning.GroupCount;
+			PassParameters->MainPassRasterBinMeta		= GraphBuilder.CreateSRV(MainPassBinning.BinMetaBuffer);
+			PassParameters->MainPassRasterGroupMeta		= GraphBuilder.CreateSRV(MainPassBinning.GroupMetaBuffer);
 
 			if (Configuration.bTwoPassOcclusion)
 			{
-				check(PostPassBinning.MetaBuffer);
+				check(PostPassBinning.BinMetaBuffer);
+				check(PostPassBinning.BinCount == PostPassBinning.BinCount);
+				check(PostPassBinning.GroupCount == PostPassBinning.GroupCount);
 
-				PassParameters->NumPostPassRasterBins = PostPassBinning.BinCount;
-				PassParameters->PostPassRasterBinMeta = GraphBuilder.CreateSRV(PostPassBinning.MetaBuffer);
+				PassParameters->NumPostPassRasterGroups = PostPassBinning.GroupCount;
+				PassParameters->PostPassRasterGroupMeta = GraphBuilder.CreateSRV(PostPassBinning.GroupMetaBuffer);
 			}
 			else
 			{
-				PassParameters->NumPostPassRasterBins = 0;
+				PassParameters->NumPostPassRasterGroups = 0;
 			}
 
 			FCalculateRasterStatsCS::FPermutationDomain PermutationVector;
@@ -7146,7 +7600,7 @@ void FInstanceHierarchyDriver::Init(FRDGBuilder& GraphBuilder, bool bInIsEnabled
 
 FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGBuilder& GraphBuilder, uint32 CullingPass, const FRenderer& Renderer)
 {
-	// Double buffer because the post pass buffer is used as output to in the main pass instance cull (and then in the post pass hierachy cull) so both must exist at the same time
+	// Double buffer because the post pass buffer is used as output to in the main pass instance cull (and then in the post pass hierarchy cull) so both must exist at the same time
 	FRDGBuffer* PassInstanceWorkArgs = InstanceWorkArgs[CullingPass == CULLING_PASS_OCCLUSION_POST];
 
 	FRDGBufferUAVRef OutInstanceWorkGroupsUAV = GraphBuilder.CreateUAV(InstanceWorkGroupsRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
@@ -7361,3 +7815,5 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 }
 
 } // namespace Nanite
+
+#include "NaniteCurveRaster.inl"

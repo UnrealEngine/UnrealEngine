@@ -26,6 +26,7 @@ struct FEventInfo
 		Flag_Definition16	= 1 << 4,
 		Flag_Definition32	= 1 << 5,
 		Flag_Definition64	= 1 << 6,
+		Flag_MaybeImportant	= 1 << 7,
 
 		DefinitionBits		= Flag_Definition8 | Flag_Definition16 | Flag_Definition32 | Flag_Definition64,
 	};

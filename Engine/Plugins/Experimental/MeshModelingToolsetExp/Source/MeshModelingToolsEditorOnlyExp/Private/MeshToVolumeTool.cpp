@@ -183,13 +183,7 @@ void UMeshToVolumeTool::Setup()
 		EToolMessageLevel::UserNotification);
 
 	// check for errors in input mesh
-	bool bFoundBoundaryEdges = false;
-	for (int32 BoundaryEdgeID : InputMesh->BoundaryEdgeIndicesItr())
-	{
-		bFoundBoundaryEdges = true;
-		break;
-	}
-	if (bFoundBoundaryEdges)
+	if (auto It = InputMesh->BoundaryEdgeIndicesItr(); It.begin() != It.end())
 	{
 		GetToolManager()->DisplayMessage(
 			LOCTEXT("OpenBoundaryEdges", "Input Mesh is non-Closed and may produce a broken Volume"),
@@ -218,7 +212,8 @@ void UMeshToVolumeTool::OnShutdown(EToolShutdownType ShutdownType)
 
 		AVolume* TargetVolume = nullptr;
 
-		if (Settings->TargetVolume.IsValid() == false)
+		const bool bHasTargetVolume = Settings->TargetVolume.IsValid();
+		if (bHasTargetVolume == false)
 		{
 			FRotator Rotation(0.0f, 0.0f, 0.0f);
 			FActorSpawnParameters SpawnInfo;

@@ -8,6 +8,7 @@
 #include "IConcertSession.h"
 #include "ConcertMessages.h"
 #include "ConcertTransportMessages.h"
+#include "IConcertFileSharingService.h"
 
 class UConcertClientConfig;
 
@@ -279,6 +280,17 @@ public:
 	 * Get the delegate that is called when the session connection state changes
 	 */
 	virtual FOnConcertClientSessionConnectionChanged& OnSessionConnectionChanged() = 0;
+
+	/**
+	 * Sets the handle to the file sharing service.  The client needs to prove to the server that they both can see the
+	 * service.  This file sharing service will ultimate get promoted to the workspace to be used during a working session.
+	 */
+	virtual void SetFileSharingService(TSharedPtr<IConcertFileSharingService> InFileSharingService) = 0;
+
+	/**
+	 * Get the current file sharing service held by the client. 
+	 */
+	virtual TSharedPtr<IConcertFileSharingService> GetFileSharingService() const = 0;		
 
 	/**
 	 * Get the connection status of client session or disconnected if no session is present

@@ -14,6 +14,7 @@ public class WaveTableEditor : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"AssetDefinition",
 			"AudioEditor",
 			"AudioExtensions",
 			"Core",

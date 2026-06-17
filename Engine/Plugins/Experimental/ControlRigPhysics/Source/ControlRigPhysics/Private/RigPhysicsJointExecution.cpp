@@ -1,24 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigPhysicsJointExecution.h"
-#include "RigPhysicsJointComponent.h"
-
-#include "Rigs/RigHierarchyController.h"
-#include "Units/RigUnitContext.h"
-#include "Units/Execution/RigUnit_PrepareForExecution.h"
 #include "ControlRigPhysicsModule.h"
 
 #include "PhysicsControlHelpers.h"
 
+#include "Rigs/RigHierarchyController.h"
+#include "Units/RigUnitContext.h"
+#include "Units/Execution/RigUnit_PrepareForExecution.h"
+#include "ControlRig.h"
+
 #include "Chaos/ChaosConstraintSettings.h"
 
-#include "ControlRig.h"
-#if WITH_EDITOR
-#include "RigVMModel/RigVMController.h"
-#include "ControlRigBlueprintLegacy.h"
-#endif
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsJointExecution)
+
+//======================================================================================================================
+inline FRigPhysicsJointComponent* GetJoint(URigHierarchy* Hierarchy, const FRigComponentKey& Key)
+{
+	return Cast<FRigPhysicsJointComponent>(Hierarchy->FindComponent(Key));
+}
 
 //======================================================================================================================
 FRigUnit_AddPhysicsJoint_Execute()
@@ -30,6 +30,7 @@ FRigUnit_AddPhysicsJoint_Execute()
 	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("AddPhysicsJoint can only be used during Setup"));
+		return;
 	}
 
 	if (URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController())
@@ -47,9 +48,21 @@ FRigUnit_AddPhysicsJoint_Execute()
 				Component->ChildBodyComponentKey = ChildBodyComponentKey;
 				Component->JointData = JointData;
 				Component->DriveData = DriveData;
+				Component->DirtyFlags = ERigPhysicsJointComponentDirtyFlags::All;
 			}
 		}
 	}
+}
+
+//======================================================================================================================
+FRigUnit_GetPhysicsJointExists_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	bExists = Cast<FRigPhysicsJointComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)) != nullptr;
 }
 
 //======================================================================================================================
@@ -60,10 +73,10 @@ FRigUnit_HierarchySetJointData_Execute()
 	{
 		return;
 	}
-	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
 	{
 		Component->JointData = JointData;
+		Component->DirtyFlags |= ERigPhysicsJointComponentDirtyFlags::Joint;
 	}
 }
 
@@ -75,10 +88,54 @@ FRigUnit_HierarchyGetJointData_Execute()
 	{
 		return;
 	}
-	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
 	{
 		JointData = Component->JointData;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetJointLinearLimit_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
+	{
+		Component->JointData.LinearConstraint = LinearLimit.LinearConstraint;
+		Component->DirtyFlags |= ERigPhysicsJointComponentDirtyFlags::Joint;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetJointConeLimit_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
+	{
+		Component->JointData.ConeConstraint = ConeLimit.ConeConstraint;
+		Component->DirtyFlags |= ERigPhysicsJointComponentDirtyFlags::Joint;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetJointTwistLimit_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
+	{
+		Component->JointData.TwistConstraint = TwistLimit.TwistConstraint;
+		Component->DirtyFlags |= ERigPhysicsJointComponentDirtyFlags::Joint;
 	}
 }
 
@@ -90,10 +147,10 @@ FRigUnit_HierarchySetJointEnabled_Execute()
 	{
 		return;
 	}
-	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
 	{
 		Component->JointData.bEnabled = bEnabled;
+		Component->DirtyFlags |= ERigPhysicsJointComponentDirtyFlags::Joint;
 	}
 }
 
@@ -105,10 +162,10 @@ FRigUnit_HierarchySetJointDriveData_Execute()
 	{
 		return;
 	}
-	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
 	{
 		Component->DriveData = DriveData;
+		Component->DirtyFlags |= ERigPhysicsJointComponentDirtyFlags::Drive;
 	}
 }
 
@@ -120,8 +177,7 @@ FRigUnit_HierarchyGetJointDriveData_Execute()
 	{
 		return;
 	}
-	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
 	{
 		DriveData = Component->DriveData;
 	}
@@ -135,10 +191,10 @@ FRigUnit_HierarchySetJointDriveUseSkeletalAnimation_Execute()
 	{
 		return;
 	}
-	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
 	{
 		Component->DriveData.bUseSkeletalAnimation = bUseSkeletalAnimation;
+		Component->DirtyFlags |= ERigPhysicsJointComponentDirtyFlags::Drive;
 	}
 }
 

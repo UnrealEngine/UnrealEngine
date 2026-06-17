@@ -3,6 +3,7 @@
 #include "uLang/SemanticAnalyzer/DigestGenerator.h"
 
 #include "uLang/Common/Algo/Cases.h"
+#include "uLang/Common/Algo/Sort.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
 #include "uLang/Semantics/Attributable.h"
 #include "uLang/Semantics/AccessibilityScope.h"
@@ -19,6 +20,8 @@
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "uLang/Syntax/VstNode.h"
 #include "uLang/Syntax/vsyntax_types.h"
+
+#include <inttypes.h>
 
 using Verse::NullWhence;
 
@@ -55,7 +58,7 @@ public:
     bool Generate(CUTF8String& OutDigestCode, TArray<const CAstPackage*>& OutDigestPackageDependencies) const
     {
         using namespace Verse::Vst;
-        TSRef<Snippet> DigestSnippet = TSRef<Snippet>::New(_Package._Name);
+        TNodeRef<Snippet> DigestSnippet = TNodeRef<Snippet>::New(_Package._Name);
 
         TGuardValue UsingsGuard{_Usings, {}};
 
@@ -85,12 +88,16 @@ public:
         {
             OutDigestPackageDependencies.Add(DependencyPackage);
         }
+        uLang::Algo::Sort(OutDigestPackageDependencies, [](const CAstPackage* A, const CAstPackage* B)
+            {
+                return A->_Name < B->_Name;
+            });
 
         return !_Diagnostics->HasErrors();
     }
 
 private:
-    bool GenerateForScope(const CLogicalScope& Scope, const TSRef<Verse::Vst::Node>& Parent) const
+    bool GenerateForScope(const CLogicalScope& Scope, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
     {
         TGuardValue<const CScope*> CurrentScopeGuard(_CurrentScope, &Scope);
 
@@ -128,7 +135,7 @@ private:
         return bGeneratedAnything;
     }
 
-    bool GenerateForModule(const CModule& Module, const TSRef<Verse::Vst::Node>& Parent) const
+    bool GenerateForModule(const CModule& Module, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
     {
         using namespace Verse::Vst;
 
@@ -139,7 +146,7 @@ private:
 
         TGuardValue<const CModule*> CurrentModuleGuard(_CurrentModule, &Module);
 
-        TSRef<Clause> InnerClause = TSRef<Clause>::New(NullWhence(), Clause::EForm::HasSemicolonOrNewline);
+        TNodeRef<Clause> InnerClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::HasSemicolonOrNewline);
 
         {
             TGuardValue UsingsGuard{_Usings, {}};
@@ -170,11 +177,11 @@ private:
 
         // Generate definition for this module
         InnerClause->SetNewLineAfter(true);
-        TSRef<Identifier> Name = GenerateDefinitionIdentifier(Module);
-        TSRef<Definition> DefinitionVst = TSRef<Definition>::New(
+        TNodeRef<Identifier> Name = GenerateDefinitionIdentifier(Module);
+        TNodeRef<Definition> DefinitionVst = TNodeRef<Definition>::New(
             NullWhence(),
             Name,
-            TSRef<Macro>::New(
+            TNodeRef<Macro>::New(
                 NullWhence(),
                 GenerateUseOfIntrinsic("module"),
                 ClauseArray{ InnerClause }));
@@ -185,8 +192,8 @@ private:
         if (!View.StartsWith(LocalHost))
         {
             // Create a convenience full path comment for the module
-            TSRef<Comment> ImportPathComment = TSRef<Comment>::New(
-                Comment::EType::line,
+            Verse::Vst::TNodeRef<Verse::Vst::Comment> ImportPathComment = Verse::Vst::TNodeRef<Verse::Vst::Comment>::New(
+                Verse::Vst::Comment::EType::line,
                 CUTF8String("# Module import path: %s", *ModuleImportPath),
                 NullWhence());
             ImportPathComment->SetNewLineAfter(true);
@@ -204,11 +211,11 @@ private:
     {
         for (const CUTF8String& UsingPath : _Usings)
         {
-            TSRef<Verse::Vst::Macro> UsingMacro = TSRef<Verse::Vst::Macro>::New(
+            Verse::Vst::TNodeRef<Verse::Vst::Macro> UsingMacro = Verse::Vst::TNodeRef<Verse::Vst::Macro>::New(
                 NullWhence(),
                 GenerateUseOfIntrinsic("using"),
-                Verse::Vst::ClauseArray{TSRef<Verse::Vst::Clause>::New(
-                    TSRef<Verse::Vst::PathLiteral>::New(UsingPath, NullWhence()).As<Verse::Vst::Node>(),
+                Verse::Vst::ClauseArray{Verse::Vst::TNodeRef<Verse::Vst::Clause>::New(
+                    Verse::Vst::TNodeRef<Verse::Vst::PathLiteral>::New(UsingPath, NullWhence()).As<Verse::Vst::Node>(),
                     NullWhence(),
                     Verse::Vst::Clause::EForm::NoSemicolonOrNewline)});
             UsingMacro->SetNewLineAfter(true);
@@ -216,7 +223,7 @@ private:
         }
     }
 
-    bool GenerateForModuleAlias(const CModuleAlias& ModuleAlias, const TSRef<Verse::Vst::Node>& Parent) const
+    bool GenerateForModuleAlias(const CModuleAlias& ModuleAlias, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
     {
         using namespace Verse::Vst;
 
@@ -227,15 +234,15 @@ private:
 
         TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, ModuleAlias.GetAstNode());
 
-        TSRef<Identifier> Name = GenerateDefinitionIdentifier(ModuleAlias);
-        TSRef<PrePostCall> Call = TSRef<PrePostCall>::New(NullWhence());
-        TSRef<Identifier> ImportIdentifier = GenerateUseOfIntrinsic("import");
+        TNodeRef<Identifier> Name = GenerateDefinitionIdentifier(ModuleAlias);
+        TNodeRef<PrePostCall> Call = TNodeRef<PrePostCall>::New(NullWhence());
+        TNodeRef<Identifier> ImportIdentifier = GenerateUseOfIntrinsic("import");
         ImportIdentifier->SetTag(PrePostCall::Op::Expression);
         Call->AppendChild(ImportIdentifier);
-        TSRef<Clause> Arguments = TSRef<Clause>::New((uint8_t)PrePostCall::Op::SureCall, NullWhence(), Clause::EForm::NoSemicolonOrNewline);
+        TNodeRef<Clause> Arguments = TNodeRef<Clause>::New((uint8_t)PrePostCall::Op::SureCall, NullWhence(), Clause::EForm::NoSemicolonOrNewline);
         Call->AppendChild(Arguments);
-        Arguments->AppendChild(TSRef<PathLiteral>::New(ModuleAlias.Module()->GetScopePath('/', CScope::EPathMode::PrefixSeparator), NullWhence()));
-        TSRef<Definition> DefinitionVst = TSRef<Definition>::New(NullWhence(), Name, Call);
+        Arguments->AppendChild(TNodeRef<PathLiteral>::New(ModuleAlias.Module()->GetScopePath('/', CScope::EPathMode::PrefixSeparator), NullWhence()));
+        TNodeRef<Definition> DefinitionVst = TNodeRef<Definition>::New(NullWhence(), Name, Call);
         DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
         GenerateForAttributes(ModuleAlias, Name, DefinitionVst);
         Parent->AppendChild(DefinitionVst);
@@ -243,7 +250,7 @@ private:
         return true;
     }
 
-    bool GenerateForTypeAlias(const CTypeAlias& TypeAlias, const TSRef<Verse::Vst::Node>& Parent) const
+    bool GenerateForTypeAlias(const CTypeAlias& TypeAlias, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
     {
         using namespace Verse::Vst;
 
@@ -254,10 +261,10 @@ private:
 
         TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, TypeAlias.GetAstNode());
 
-        TSRef<Identifier> Name = GenerateDefinitionIdentifier(TypeAlias);
-        TSRef<Node> Type = GenerateForType(TypeAlias.GetPositiveAliasedType());
+        TNodeRef<Identifier> Name = GenerateDefinitionIdentifier(TypeAlias);
+        TNodeRef<Node> Type = GenerateForType(TypeAlias.GetPositiveAliasedType());
 
-        TSRef<Definition> DefinitionVst = TSRef<Definition>::New(NullWhence(), Name, Type);
+        TNodeRef<Definition> DefinitionVst = TNodeRef<Definition>::New(NullWhence(), Name, Type);
         DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
         GenerateForAttributes(TypeAlias, Name, DefinitionVst);
         Parent->AppendChild(DefinitionVst);
@@ -265,11 +272,11 @@ private:
         return true;
     }
 
-    TArray<TSPtr<Verse::Vst::Node>> GenerateForSuperType(const CExpressionBase& SuperType, TArray<const CInterface*>& VisitedPublicSuperInterfaces) const
+    TArray<Verse::Vst::TNodePtr<Verse::Vst::Node>> GenerateForSuperType(const CExpressionBase& SuperType, TArray<const CInterface*>& VisitedPublicSuperInterfaces) const
     {
         using namespace Verse::Vst;
         // Properly generate qualifiers for a subset of syntax.
-        TArray<TSPtr<Verse::Vst::Node>> Ret;
+        TArray<Verse::Vst::TNodePtr<Verse::Vst::Node>> Ret;
 
         if (SuperType.GetNodeType() == EAstNodeType::Identifier_Class)
         {
@@ -283,7 +290,7 @@ private:
                 // If the type we are trying to publify is already public we just take it
                 if (SuperClass == PublicSuperTypes[0])
                 {
-                    TSRef<Identifier> SuperClassId = GenerateUseOfDefinition(*SuperClass->Definition());
+                    TNodeRef<Identifier> SuperClassId = GenerateUseOfDefinition(*SuperClass->Definition());
                     Ret.Add(Move(SuperClassId));
                 }
                 else
@@ -307,7 +314,7 @@ private:
                 // If the type we are trying to publify is already public we just take it
                 if (SuperInterface == PublicSuperTypes[0])
                 {
-                    TSRef<Identifier> SuperInterfaceId = GenerateUseOfDefinition(*SuperInterface);
+                    TNodeRef<Identifier> SuperInterfaceId = GenerateUseOfDefinition(*SuperInterface);
                     Ret.Add(Move(SuperInterfaceId));
                 }
                 else
@@ -345,9 +352,9 @@ private:
         return Ret;
     }
 
-    TSRef<Verse::Vst::Macro> GenerateMacroForClassOrInterface(
+    Verse::Vst::TNodeRef<Verse::Vst::Macro> GenerateMacroForClassOrInterface(
+        const CFunction* Function,
         const CNominalType& NominalType,
-        const TArray<const CTypeVariable*>& TypeVariables,
         const CUTF8StringView& MacroName,
         const CLogicalScope& MemberScope,
         const TArray<TSRef<CExpressionBase>>& SuperTypes,
@@ -357,12 +364,12 @@ private:
         using namespace Verse::Vst;
 
         // Create the class/interface macro.
-        TSRef<Clause> InnerClause = TSRef<Clause>::New(NullWhence(), Clause::EForm::HasSemicolonOrNewline);
+        TNodeRef<Clause> InnerClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::HasSemicolonOrNewline);
         InnerClause->SetNewLineAfter(true);
 
-        TSRef<Identifier> ClassId = GenerateUseOfIntrinsic(MacroName);
-        TSRef<Identifier> ClassIdCopy = ClassId;
-        TSRef<Macro> ClassMacro = TSRef<Macro>::New(
+        TNodeRef<Identifier> ClassId = GenerateUseOfIntrinsic(MacroName);
+        TNodeRef<Identifier> ClassIdCopy = ClassId;
+        TNodeRef<Macro> ClassMacro = TNodeRef<Macro>::New(
                 NullWhence(),
                 Move(ClassIdCopy),
                 ClauseArray{InnerClause});
@@ -370,13 +377,13 @@ private:
         if (!SuperTypes.IsEmpty())
         {
             // Create the super clause.
-            TSRef<Clause> SuperClause = TSRef<Clause>::New(vsyntax::res_of, NullWhence(), Clause::EForm::NoSemicolonOrNewline);
+            TNodeRef<Clause> SuperClause = TNodeRef<Clause>::New(vsyntax::res_of, NullWhence(), Clause::EForm::NoSemicolonOrNewline);
             SuperClause->SetNewLineAfter(true);
             bool bEmptySuperClause = true;
             TArray<const CInterface*> VisitedSuperInterface;
             for (const TSRef<CExpressionBase>& SuperType : SuperTypes)
             {
-                for (TSPtr<Node> SuperNode : GenerateForSuperType(*SuperType, VisitedSuperInterface))
+                for (TNodePtr<Node> SuperNode : GenerateForSuperType(*SuperType, VisitedSuperInterface))
                 {
                     SuperClause->AppendChild(Move(SuperNode.AsRef()));
                     bEmptySuperClause = false;
@@ -395,7 +402,7 @@ private:
         }
         
         // Add `Variance` field as needed
-        GenerateVariance(NominalType, TypeVariables, MemberScope, *InnerClause);
+        GenerateVariance(Function, NominalType, MemberScope, *InnerClause);
 
         // Process its members
         GenerateForScope(MemberScope, InnerClause);
@@ -414,83 +421,158 @@ private:
         {
             return;
         }
-        const TSRef<Verse::Vst::Node>& LastChild = Parent.AccessChildren().Last();
+        const Verse::Vst::TNodeRef<Verse::Vst::Node>& LastChild = Parent.AccessChildren().Last();
         int32_t NumNewLinesAfter = LastChild->NumNewLinesAfter() - NumNewLinesForSpacing;
         LastChild->SetNumNewLinesAfter(NumNewLinesAfter < 0 ? 0 : NumNewLinesAfter);
     }
 
-    bool GenerateVariance(
+    bool GenerateVarianceVersion(
+        const CFunction* Function,
         const CNominalType& NominalType,
-        const TArray<const CTypeVariable*>& TypeVariables,
         const CLogicalScope& MemberScope,
-        Verse::Vst::Node& Parent) const
+        Verse::Vst::Node& Parent,
+        EMemberOrigin MemberOrigin) const
     {
         using namespace Verse;
 
-        if (TypeVariables.IsEmpty())
+        if (!Function)
         {
             return false;
         }
 
-        STypeVariablePolarities TypeVariablePolarities;
-        TArray<SNormalTypePolarity> VisitedTypes;
-        for (const TSRef<CDefinition>& MemberDefinition : MemberScope.GetDefinitions())
+        CTupleType::ElementArray VarTypes;
+        CTupleType::ElementArray NegativeTypes;
+        CTupleType::ElementArray PositiveTypes;
+        MemberScope.ForAllDefinitions(MemberOrigin, [&](const CDefinition& MemberDefinition)
         {
             const CTypeBase* MemberDefinitionType;
-            if (MemberDefinition->GetKind() == CDefinition::EKind::Data)
+            bool bIsVar;
+            if (MemberDefinition.GetKind() == CDefinition::EKind::Data)
             {
-                MemberDefinitionType = MemberDefinition->AsChecked<CDataDefinition>().GetType();
+                const CDataDefinition& MemberDataDefinition = MemberDefinition.AsChecked<CDataDefinition>();
+                MemberDefinitionType = MemberDataDefinition.GetType();
+                bIsVar = MemberDataDefinition.IsVar();
             }
-            else if (MemberDefinition->GetKind() == CDefinition::EKind::Function)
+            else if (MemberDefinition.GetKind() == CDefinition::EKind::Function)
             {
-                MemberDefinitionType = MemberDefinition->AsChecked<CFunction>()._Signature.GetFunctionType();
+                MemberDefinitionType = MemberDefinition.AsChecked<CFunction>()._Signature.GetFunctionType();
+                bIsVar = false;
             }
             else
             {
                 ULANG_UNREACHABLE();
             }
-            SemanticTypeUtils::FillTypeVariablePolaritiesImpl(
+            SemanticTypeUtils::ForEachTypeRecursive(
                 MemberDefinitionType,
                 ETypePolarity::Positive,
-                TypeVariablePolarities,
-                VisitedTypes);
-        }
-        CTupleType::ElementArray NegativeTypes;
-        CTupleType::ElementArray PositiveTypes;
-        for (auto [TypeVariable, Polarity] : TypeVariablePolarities)
+                [&](const CTypeBase* Type, ETypePolarity TypePolarity) {
+                    if (const CTypeVariable* TypeVariable = Type->GetNormalType().AsNullable<CTypeVariable>())
+                    {
+                        if (&TypeVariable->_EnclosingScope != Function)
+                        {
+                            return;
+                        }
+                        if (bIsVar)
+                        {
+                            if (TypePolarity == ETypePolarity::Positive)
+                            {
+                                // A var has both negative and positive uses.
+                                // Record only the positive use to avoid
+                                // duplicate uses.
+                                VarTypes.Add(TypeVariable);
+                            }
+                        }
+                        else if (TypePolarity == ETypePolarity::Negative)
+                        {
+                            NegativeTypes.Add(TypeVariable);
+                        }
+                        else
+                        {
+                            PositiveTypes.Add(TypeVariable);
+                        }
+                    }
+                });
+        });
+
+        // Don't generate the variance proxy if it would add no constraints.
+        if (!NegativeTypes.IsEmpty() || !PositiveTypes.IsEmpty())
         {
-            if (Polarity == ETypePolarity::Negative)
+            CTupleType& PositiveTupleType = _Program.GetOrCreateTupleType(Move(PositiveTypes));
+            Vst::TNodeRef<Vst::Identifier> Identifier = Vst::TNodeRef<Vst::Identifier>::New(GetVarianceName(NominalType, MemberScope, MemberOrigin, "_Variance"), NullWhence());
+            CUTF8String MemberScopePath = MemberScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+            Identifier->AppendChild(Vst::TNodeRef<Vst::PathLiteral>::New(MemberScopePath, NullWhence()));
+            GenerateForAttributeGeneric(_Program._privateClass, {}, [&](const CClass*) { return Identifier; });
+            Vst::TNodeRef<Vst::PrePostCall> Call = Vst::TNodeRef<Vst::PrePostCall>::New(NullWhence());
+            Identifier->SetTag(Vst::PrePostCall::Expression);
+            Call->AppendChild(Move(Identifier));
+            Call->AppendChild(GenerateForParamTypes(CFunctionType::ParamTypes(NegativeTypes)));
+            Vst::TNodeRef<Vst::TypeSpec> TypeSpec = Vst::TNodeRef<Vst::TypeSpec>::New(NullWhence(), Move(Call), GenerateForType(PositiveTupleType));
+            Vst::TNodeRef<Vst::Definition> Definition = Vst::TNodeRef<Vst::Definition>::New(
+                NullWhence(),
+                Move(TypeSpec),
+                GenerateExternalMacro());
+            Definition->SetNumNewLinesAfter(NumNewLinesForSpacing);
+
+            // Add an @available{UploadedAtFNVersion:=4000} attribute if the variance proxy includes inherited fields for backward compatibility.
+            if (MemberOrigin != EMemberOrigin::Original)
             {
-                NegativeTypes.Add(TypeVariable);
+                Vst::TNodeRef<Vst::Identifier> AvailableIdentifier = GenerateUseOfDefinition(*_Program._availableClass->Definition());
+                Vst::TNodeRef<Vst::Definition> MinUploadedAtFNVersionDefinition = Vst::TNodeRef<Vst::Definition>::New(
+                    NullWhence(),
+                    Vst::TNodeRef<Vst::Identifier>::New(_Program._IntrinsicSymbols._MinUploadedAtFNVersion.AsStringView(), NullWhence()),
+                    Vst::TNodeRef<Vst::IntLiteral>::New(uLang::CUTF8String("%" PRIu32, VerseFN::UploadedAtFNVersion::FixSubtypingIgnoringInheritedFieldsVersion), NullWhence()));
+                Vst::TNodeRef<Vst::Clause> AvailableMacroClause = Vst::TNodeRef<Vst::Clause>::New(MinUploadedAtFNVersionDefinition.As<Vst::Node>(), NullWhence(), Vst::Clause::EForm::NoSemicolonOrNewline);
+                Vst::TNodeRef<Vst::Macro> AvailableMacro = Vst::TNodeRef<Vst::Macro>::New(NullWhence(), AvailableIdentifier, Vst::ClauseArray{ AvailableMacroClause });
+                AvailableMacro->SetNewLineAfter(true);
+                // attribute nodes must be wrapped in a Clause node (elsewhere used to preserve source comments)
+                Vst::TNodeRef<Vst::Clause> WrapperClause = Vst::TNodeRef<Vst::Clause>::New(AvailableMacro.As<Vst::Node>(), NullWhence(), Vst::Clause::EForm::IsAppendAttributeHolder);
+                Definition->AppendAux(WrapperClause);
             }
-            else
-            {
-                PositiveTypes.Add(TypeVariable);
-            }
+
+            Parent.AppendChild(Move(Definition));
         }
-        CTupleType& NegativeType = _Program.GetOrCreateTupleType(Move(NegativeTypes));
-        CTupleType& PositiveType = _Program.GetOrCreateTupleType(Move(PositiveTypes));
-        COptionType& VarianceType = _Program.GetOrCreateOptionType(&_Program.GetOrCreateFunctionType(NegativeType, PositiveType));
-        TSRef<Vst::Identifier> Identifier = TSRef<Vst::Identifier>::New(GetVarianceName(NominalType, MemberScope), NullWhence());
-        CUTF8String MemberScopePath = MemberScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
-        Identifier->AppendChild(TSRef<Vst::PathLiteral>::New(MemberScopePath, NullWhence()));
-        GenerateForAttributeGeneric(_Program._privateClass, {}, [&](const CClass*) { return Identifier; });
-        TSRef<Vst::TypeSpec> TypeSpec = TSRef<Vst::TypeSpec>::New(NullWhence(), Move(Identifier), GenerateForType(VarianceType));
-        TSRef<Vst::Definition> Definition = TSRef<Vst::Definition>::New(
-            NullWhence(),
-            Move(TypeSpec),
-            GenerateExternalMacro());
-        Definition->SetNumNewLinesAfter(NumNewLinesForSpacing);
-        Parent.AppendChild(Move(Definition));
+        if (!VarTypes.IsEmpty())
+        {
+            COptionType& VarType = _Program.GetOrCreateOptionType(&_Program.GetOrCreateTupleType(Move(VarTypes)));
+            Vst::TNodeRef<Vst::Identifier> Identifier = Vst::TNodeRef<Vst::Identifier>::New(GetVarianceName(NominalType, MemberScope, MemberOrigin, "_VarVariance"), NullWhence());
+            CUTF8String MemberScopePath = MemberScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+            Identifier->AppendChild(Vst::TNodeRef<Vst::PathLiteral>::New(MemberScopePath, NullWhence()));
+            GenerateForAttributeGeneric(_Program._privateClass, {}, [&](const CClass*) { return Identifier; });
+            Vst::TNodeRef<Vst::Mutation> Mutation = Vst::TNodeRef<Vst::Mutation>::New(NullWhence(), Move(Identifier), Vst::Mutation::EKeyword::Var, false);
+            Vst::TNodeRef<Vst::TypeSpec> TypeSpec = Vst::TNodeRef<Vst::TypeSpec>::New(NullWhence(), Move(Mutation), GenerateForType(VarType));
+            Vst::TNodeRef<Vst::Definition> Definition = Vst::TNodeRef<Vst::Definition>::New(
+                NullWhence(),
+                Move(TypeSpec),
+                GenerateExternalMacro());
+            Definition->SetNumNewLinesAfter(NumNewLinesForSpacing);
+            Parent.AppendChild(Move(Definition));
+        }
         return true;
     }
 
-    CUTF8String GetVarianceName(const CNominalType& NominalType, const CLogicalScope& LogicalScope) const
+    bool GenerateVariance(
+        const CFunction* Function,
+        const CNominalType& NominalType,
+        const CLogicalScope& MemberScope,
+        Verse::Vst::Node& Parent) const
+    {
+        return GenerateVarianceVersion(Function, NominalType, MemberScope, Parent, EMemberOrigin::Inherited)
+            && GenerateVarianceVersion(Function, NominalType, MemberScope, Parent, EMemberOrigin::Original);
+    }
+
+    CUTF8String GetVarianceName(const CNominalType& NominalType, const CLogicalScope& LogicalScope, EMemberOrigin MemberOrigin, CUTF8StringView Suffix) const
     {
         const TSPtr<CSymbolTable>& Symbols = _Program.GetSymbols();
         // Data qualification is currently not accounted for, so instead add the name of the enclosing scope as a prefix.
-        CUTF8String VarianceBaseName = LogicalScope.GetScopePath('_', EPathMode::PackageRelativeWithRoot) + "_Variance";
+        CUTF8String VarianceBaseName = LogicalScope.GetScopePath('_', EPathMode::PackageRelativeWithRoot) + Suffix;
         CUTF8String VarianceName = VarianceBaseName;
+        switch (MemberOrigin)
+        {
+        case EMemberOrigin::Inherited: VarianceName += "_Inherited"; break;
+        case EMemberOrigin::Original: break;
+        case EMemberOrigin::InheritedOrOriginal:
+        default: ULANG_UNREACHABLE();
+        };
         for (uint32_t I = 0;; ++I)
         {
             CSymbol VarianceSymbol = Symbols->AddChecked(VarianceName);
@@ -509,7 +591,7 @@ private:
         const CLogicalScope& MemberScope,
         const CDefinition& DefinitionAst,
         const TArray<TSRef<CExpressionBase>>& SuperTypes,
-        const TSRef<Verse::Vst::Node>& Parent,
+        const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent,
         const CAttributable* EffectsAttributable,
         const TOptional<SAccessLevel>& ConstructorAccessLevel) const
     {
@@ -518,16 +600,16 @@ private:
         TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, DefinitionAst.GetAstNode());
 
         // Create the class/interface definition.
-        TSRef<Identifier> Name = GenerateDefinitionIdentifier(DefinitionAst);
-        TSRef<Macro> ClassMacro = GenerateMacroForClassOrInterface(
+        TNodeRef<Identifier> Name = GenerateDefinitionIdentifier(DefinitionAst);
+        TNodeRef<Macro> ClassMacro = GenerateMacroForClassOrInterface(
+            nullptr,
             NominalType,
-            {},
             MacroName,
             MemberScope,
             SuperTypes,
             EffectsAttributable,
             ConstructorAccessLevel);
-        TSRef<Definition> DefinitionVst = TSRef<Definition>::New(NullWhence(), Name, ClassMacro);
+        TNodeRef<Definition> DefinitionVst = TNodeRef<Definition>::New(NullWhence(), Name, ClassMacro);
         DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
         GenerateForAttributes(DefinitionAst, Name, DefinitionVst);
         Parent->AppendChild(DefinitionVst);
@@ -535,7 +617,7 @@ private:
         return true;
     }
 
-    bool GenerateDefinitionForClass(const CClassDefinition& Class, const TSRef<Verse::Vst::Node>& Parent) const
+    bool GenerateDefinitionForClass(const CClassDefinition& Class, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
     {
         // Cull inaccessible classes
         if (!ShouldGenerate(Class))
@@ -553,13 +635,13 @@ private:
             Class._ConstructorAccessLevel);
     }
 
-    TSRef<Verse::Vst::Macro> GenerateMacroForClass(const CClassDefinition& Class, const TArray<const CTypeVariable*>& TypeVariables) const
+    Verse::Vst::TNodeRef<Verse::Vst::Macro> GenerateMacroForClass(const CFunction* Function, const CClassDefinition& Class) const
     {
         TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, Class.GetAstNode());
         return GenerateMacroForClassOrInterface(
-            Class,
             // Structs have not need for, nor the ability to hide, a `Variance` field.
-            Class.IsStruct()? TArray<const CTypeVariable*>{} : TypeVariables,
+            Class.IsStruct() ? nullptr : Function,
+            Class,
             Class.IsStruct()? "struct" : "class",
             Class,
             Class.GetIrNode()->SuperTypes(),
@@ -567,7 +649,7 @@ private:
             Class._ConstructorAccessLevel);
     }
 
-    bool GenerateDefinitionForInterface(const CInterface& Interface, const TSRef<Verse::Vst::Node>& Parent) const
+    bool GenerateDefinitionForInterface(const CInterface& Interface, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
     {
         // Cull inaccessible classes
         if (!ShouldGenerate(Interface))
@@ -585,12 +667,12 @@ private:
             Interface._ConstructorAccessLevel);
     }
 
-    TSRef<Verse::Vst::Macro> GenerateMacroForInterface(const CInterface& Interface, const TArray<const CTypeVariable*>& TypeVariables) const
+    Verse::Vst::TNodeRef<Verse::Vst::Macro> GenerateMacroForInterface(const CFunction* Function, const CInterface& Interface) const
     {
         TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, Interface.GetAstNode());
         return GenerateMacroForClassOrInterface(
+            Function,
             Interface,
-            TypeVariables,
             "interface",
             Interface,
             Interface.GetIrNode()->SuperInterfaces(),
@@ -598,7 +680,7 @@ private:
             Interface._ConstructorAccessLevel);
     }
 
-    bool GenerateForEnumerator(const CEnumerator& Enumerator, const TSRef<Verse::Vst::Node>& Parent) const
+    bool GenerateForEnumerator(const CEnumerator& Enumerator, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
     {
         using namespace Verse::Vst;
 
@@ -608,14 +690,14 @@ private:
             return false;
         }
         // We check here if there are any `@doc` attributes and convert them to comments as well.
-        const TSRef<Identifier> EnumIdentifier = GenerateDefinitionIdentifier(Enumerator);
-        GenerateForAttributes(Enumerator, Enumerator.SelfAccessLevel(), EnumIdentifier);
+        const TNodeRef<Identifier> EnumIdentifier = GenerateDefinitionIdentifier(Enumerator);
+        GenerateForAttributes(Enumerator, EnumIdentifier, EnumIdentifier);
         EnumIdentifier->SetNewLineAfter(true);
         Parent->AppendChild(EnumIdentifier);
         return true;
     }
 
-    bool GenerateForEnumeration(const CEnumeration& Enumeration, const TSRef<Verse::Vst::Node>& Parent) const
+    bool GenerateForEnumeration(const CEnumeration& Enumeration, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
     {
         using namespace Verse::Vst;
 
@@ -628,20 +710,20 @@ private:
         TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, Enumeration.GetAstNode());
 
         // Create enum definition
-        TSRef<Clause> InnerClause = TSRef<Clause>::New(NullWhence(), Clause::EForm::HasSemicolonOrNewline);
+        TNodeRef<Clause> InnerClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::HasSemicolonOrNewline);
         InnerClause->SetNewLineAfter(true); // If to use vertical format
         GenerateForScope(Enumeration, InnerClause);
         SetLastChildNewLinesAfter(*InnerClause);
-        TSRef<Identifier> Name = GenerateDefinitionIdentifier(Enumeration);
-        TSRef<Identifier> EnumIdentifierVst = GenerateUseOfIntrinsic("enum");
+        TNodeRef<Identifier> Name = GenerateDefinitionIdentifier(Enumeration);
+        TNodeRef<Identifier> EnumIdentifierVst = GenerateUseOfIntrinsic("enum");
         GenerateForAttributes(
             Enumeration._EffectAttributable,
             TOptional<SAccessLevel>{},
             EnumIdentifierVst);
-        TSRef<Definition> DefinitionVst = TSRef<Definition>::New(
+        TNodeRef<Definition> DefinitionVst = TNodeRef<Definition>::New(
             NullWhence(),
             Name,
-            TSRef<Macro>::New(
+            TNodeRef<Macro>::New(
                 NullWhence(),
                 EnumIdentifierVst,
                 ClauseArray{ InnerClause }));
@@ -652,7 +734,7 @@ private:
         return true;
     }
 
-    bool GenerateForScopedPaths(const CScopedAccessLevelDefinition& ScopedAccessLevel, const TSRef<Verse::Vst::Node>& Parent) const
+    bool GenerateForScopedPaths(const CScopedAccessLevelDefinition& ScopedAccessLevel, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
     {
         using namespace Verse::Vst;
 
@@ -661,7 +743,7 @@ private:
         {
             CUTF8String PathString = Scope->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
 
-            TSRef<PathLiteral> NewPathLiteral = TSRef<PathLiteral>::New(Move(PathString), NullWhence());
+            TNodeRef<PathLiteral> NewPathLiteral = TNodeRef<PathLiteral>::New(Move(PathString), NullWhence());
             // The syntax should be something like `scoped {/Verse.org`}, we don't want any newlines after the
             // path literal.
             NewPathLiteral->SetNumNewLinesAfter(0);
@@ -671,23 +753,23 @@ private:
         return true;
     }
 
-    const TSRef<Verse::Vst::Macro> GenerateForScopedMacro(const CScopedAccessLevelDefinition& ScopedAccessLevel) const
+    const Verse::Vst::TNodeRef<Verse::Vst::Macro> GenerateForScopedMacro(const CScopedAccessLevelDefinition& ScopedAccessLevel) const
     {
         using namespace Verse::Vst;
 
         // Create access level definition
-        TSRef<Clause> InnerClause = TSRef<Clause>::New(NullWhence(), Clause::EForm::HasSemicolonOrNewline);
+        TNodeRef<Clause> InnerClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::HasSemicolonOrNewline);
         InnerClause->SetNewLineAfter(false);
 
         GenerateForScopedPaths(ScopedAccessLevel, InnerClause);
 
-        return TSRef<Macro>::New(
+        return TNodeRef<Macro>::New(
                 NullWhence(),
                 GenerateUseOfIntrinsic("scoped"),
                 ClauseArray{ InnerClause });
     }
 
-    bool GenerateForScopedAccessLevel(const CScopedAccessLevelDefinition& ScopedAccessLevel, const TSRef<Verse::Vst::Node>& Parent) const
+    bool GenerateForScopedAccessLevel(const CScopedAccessLevelDefinition& ScopedAccessLevel, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
     {
         using namespace Verse::Vst;
 
@@ -699,8 +781,8 @@ private:
 
         TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, ScopedAccessLevel.GetAstNode());
 
-        TSRef<Identifier> ScopedDefinitionName = GenerateDefinitionIdentifier(ScopedAccessLevel);
-        TSRef<Definition> DefinitionVst = TSRef<Definition>::New(
+        TNodeRef<Identifier> ScopedDefinitionName = GenerateDefinitionIdentifier(ScopedAccessLevel);
+        TNodeRef<Definition> DefinitionVst = TNodeRef<Definition>::New(
             NullWhence(),
             ScopedDefinitionName,
             GenerateForScopedMacro(ScopedAccessLevel));
@@ -712,7 +794,7 @@ private:
         return true;
     }
 
-    bool GenerateForFunction(const CFunction& Function, const TSRef<Verse::Vst::Node>& Parent) const
+    bool GenerateForFunction(const CFunction& Function, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
     {
         using namespace Verse::Vst;
 
@@ -725,12 +807,12 @@ private:
         TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, Function.GetAstNode());
 
         // Create function definition
-        TSRef<PrePostCall> Call = TSRef<PrePostCall>::New(NullWhence());
+        TNodeRef<PrePostCall> Call = TNodeRef<PrePostCall>::New(NullWhence());
         const CUTF8StringView FunctionNameStringView = Function._ExtensionFieldAccessorKind == EExtensionFieldAccessorKind::ExtensionMethod
             ? _Program._IntrinsicSymbols.StripExtensionFieldOpName(Function.GetName())
             : Function.AsNameStringView();
-        TSRef<Identifier> FunctionName = GenerateDefinitionIdentifier(FunctionNameStringView, Function);
-        TSRef<Clause> ParameterList = GenerateForParameters(Function);
+        TNodeRef<Identifier> FunctionName = GenerateDefinitionIdentifier(FunctionNameStringView, Function);
+        TNodeRef<Clause> ParameterList = GenerateForParameters(Function);
 
         switch (Function._ExtensionFieldAccessorKind)
         {
@@ -751,21 +833,21 @@ private:
         case EExtensionFieldAccessorKind::ExtensionMethod:
         {
             FunctionName->SetTag(PrePostCall::Op::DotIdentifier);
-            TSRef<Clause> LhsParameter = TSRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
+            TNodeRef<Clause> LhsParameter = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
             LhsParameter->SetTag(PrePostCall::Op::SureCall);
 
-            TSRef<PrePostCall> DotCall = TSRef<PrePostCall>::New(NullWhence());
+            TNodeRef<PrePostCall> DotCall = TNodeRef<PrePostCall>::New(NullWhence());
             DotCall->AppendChild(LhsParameter);
             DotCall->AppendChild(FunctionName);
             Call->AppendChild(DotCall);
 
             if (ParameterList->GetChildCount() == 1)
             {
-                TSRef<Node> Child = ParameterList->TakeChildAt(0);
+                TNodeRef<Node> Child = ParameterList->TakeChildAt(0);
                 ULANG_ASSERT(Child->IsA<Where>());
-                TSRef<Where> WhereNode = Child.As<Where>();
+                TNodeRef<Where> WhereNode = Child.As<Where>();
                 LhsParameter->AppendChild(WhereNode);
-                TSRef<Node> Lhs = WhereNode->GetLhs();
+                TNodeRef<Node> Lhs = WhereNode->GetLhs();
                 ULANG_ASSERT(Lhs->IsA<Parens>());
                 ULANG_ASSERT(Lhs->GetChildCount() == 2);
                 WhereNode->SetLhs(Lhs->TakeChildAt(0));
@@ -789,16 +871,16 @@ private:
             if (Body->GetNodeType() == EAstNodeType::Definition_Class)
             {
                 const CClass& Class = static_cast<const CExprClassDefinition&>(*Body)._Class;
-                TSRef<Definition> DefinitionVst = TSRef<Definition>::New(
+                TNodeRef<Definition> DefinitionVst = TNodeRef<Definition>::New(
                     NullWhence(),
                     Call,
                     GenerateMacroForClass(
-                        *Class._Definition,
-                        Function._Signature.GetFunctionType()->GetTypeVariables()));
+                        &Function,
+                        *Class._Definition));
                 DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
 
-                TArray<SAttribute> Attributes = Function._Attributes;
-                if (TOptional<SAttribute> NativeAttribute = Class.FindAttribute(_Program._nativeClass, _Program))
+                TArray<SAttribute> Attributes = Function.GetAttributes()._Attributes;
+                if (TOptional<SAttribute> NativeAttribute = Class.GetAttributes().FindAttribute(_Program._nativeClass, _Program))
                 {
                     Attributes.Push(Move(*NativeAttribute));
                 }
@@ -807,12 +889,10 @@ private:
             }
             else if (Body->GetNodeType() == EAstNodeType::Definition_Interface)
             {
-                TSRef<Definition> DefinitionVst = TSRef<Definition>::New(
+                TNodeRef<Definition> DefinitionVst = TNodeRef<Definition>::New(
                     NullWhence(),
                     Call,
-                    GenerateMacroForInterface(
-                        static_cast<const CExprInterfaceDefinition&>(*Body)._Interface,
-                        Function._Signature.GetFunctionType()->GetTypeVariables()));
+                    GenerateMacroForInterface(&Function, static_cast<const CExprInterfaceDefinition&>(*Body)._Interface));
                 DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
                 GenerateForAttributes(Function, FunctionName, DefinitionVst);
                 Parent->AppendChild(DefinitionVst);
@@ -821,9 +901,9 @@ private:
             {
                 const CTypeBase* ReturnType = Function._Signature.GetReturnType();
                 if (const CTypeType* ReturnTypeType = ReturnType->GetNormalType().AsNullable<CTypeType>();
-                    ReturnTypeType && !Function.GetReturnTypeIr() && Function._Signature.GetEffects() == EffectSets::Computes)
+                    ReturnTypeType && !Function.GetReturnTypeIr() && Function._Signature.GetEffects() == EffectSets::ParametricTypeDefault)
                 {
-                    TSRef<Definition> DefinitionVst = TSRef<Definition>::New(
+                    TNodeRef<Definition> DefinitionVst = TNodeRef<Definition>::New(
                         NullWhence(),
                         Call,
                         GenerateForType(ReturnTypeType->PositiveType()));
@@ -833,25 +913,29 @@ private:
                 }
                 else
                 {
-                    TSRef<TypeSpec> TypedCall = TSRef<TypeSpec>::New(
+                    TNodeRef<TypeSpec> TypedCall = TNodeRef<TypeSpec>::New(
                         NullWhence(),
                         Call,
                         GenerateForType(Function._Signature.GetReturnType()));
                     // Generate an assignment to the external{} macro
-                    TSRef<Definition> DefinitionVst = TSRef<Definition>::New(
+                    TNodeRef<Definition> DefinitionVst = TNodeRef<Definition>::New(
                         NullWhence(),
                         TypedCall,
                         GenerateExternalMacro());
                     DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
                     GenerateForAttributes(Function, FunctionName, DefinitionVst);
                     Parent->AppendChild(DefinitionVst);
-                    GenerateForEffectAttributes(Function._Signature.GetFunctionType()->GetEffects(), EffectSets::FunctionDefault, *Call);
+                    GenerateForEffectAttributes(
+                        Function._Signature.GetFunctionType()->GetEffects(),
+                        EffectSets::FunctionDefault,
+                        Function._Signature.GetFunctionType()->IsClosed(),
+                        *Call);
                 }
             }
         }
         else
         {
-            TSRef<TypeSpec> TypedCall = TSRef<TypeSpec>::New(
+            TNodeRef<TypeSpec> TypedCall = TNodeRef<TypeSpec>::New(
                 NullWhence(),
                 Call,
                 GenerateForType(Function._Signature.GetReturnType()));
@@ -860,13 +944,16 @@ private:
             GenerateForAttributes(Function, FunctionName, TypedCall);
             Parent->AppendChild(TypedCall);
             GenerateForEffectAttributes(
-                Function._Signature.GetFunctionType()->GetEffects(), EffectSets::FunctionDefault, *Call);
+                Function._Signature.GetFunctionType()->GetEffects(),
+                EffectSets::FunctionDefault,
+                Function._Signature.GetFunctionType()->IsClosed(),
+                *Call);
         }
 
         return true;
     }
 
-    bool GenerateForDataDefinition(const CDataDefinition& DataDefinition, const TSRef<Verse::Vst::Node>& Parent) const
+    bool GenerateForDataDefinition(const CDataDefinition& DataDefinition, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
     {
         using namespace Verse::Vst;
 
@@ -880,19 +967,19 @@ private:
 
         // Create data definition
         CSymbol Name = DataDefinition.GetName();
-        TSRef<Identifier> NameNode = GenerateDefinitionIdentifier(DataDefinition);
-        TSPtr<Node> DecoratedNode;
+        TNodeRef<Identifier> NameNode = GenerateDefinitionIdentifier(DataDefinition);
+        TNodePtr<Node> DecoratedNode;
         const CTypeBase* Type = DataDefinition.GetType();
         if (DataDefinition.IsVar())
         {
-            DecoratedNode = TSRef<Mutation>::New(NullWhence(), NameNode, Mutation::EKeyword::Var, DataDefinition.IsLive());
-            GenerateForAttributesGeneric({ }, DataDefinition.SelfVarAccessLevel(), [&DecoratedNode] (const CClass*) { return DecoratedNode.AsRef(); });
+            DecoratedNode = TNodeRef<Mutation>::New(NullWhence(), NameNode, Mutation::EKeyword::Var, DataDefinition.IsLive());
+            GenerateForAttributesGeneric({}, DataDefinition.SelfVarAccessLevel(), [&DecoratedNode] (const CClass*) { return DecoratedNode.AsRef(); });
             Type = Type->GetNormalType().AsChecked<CPointerType>().PositiveValueType();
         }
         else if (DataDefinition.IsLive())
         {
-            DecoratedNode = TSRef<Mutation>::New(NullWhence(), NameNode, Mutation::EKeyword::Live, DataDefinition.IsLive());
-            GenerateForAttributesGeneric({ }, DataDefinition.SelfVarAccessLevel(), [&DecoratedNode](const CClass*) { return DecoratedNode.AsRef(); });
+            DecoratedNode = TNodeRef<Mutation>::New(NullWhence(), NameNode, Mutation::EKeyword::Live, DataDefinition.IsLive());
+            GenerateForAttributesGeneric({}, DataDefinition.SelfVarAccessLevel(), [&DecoratedNode](const CClass*) { return DecoratedNode.AsRef(); });
             Type = Type->GetNormalType().AsChecked<CPointerType>().PositiveValueType();
         }
         else
@@ -900,12 +987,27 @@ private:
             DecoratedNode = NameNode;
         }
 
-        TSRef<TypeSpec> TypeSpecNode = TSRef<TypeSpec>::New(NullWhence(), Move(DecoratedNode.AsRef()), GenerateForType(Type));
+        const CExpressionBase* ValueDomain = DataDefinition.GetIrNode()->ValueDomain();
+        ULANG_ASSERT(ValueDomain);
+        TNodePtr<Node> ValueDomainNode;
+        if (ValueDomain->GetResultType(_Program)->GetNormalType().IsA<CFunctionType>())
+        {
+            ValueDomainNode = GenerateForExpression(DataDefinition.GetIrNode()->ValueDomain());
+        }
+        else
+        {
+            ValueDomainNode = GenerateForType(Type);
+        }
+        TNodeRef<TypeSpec> TypeSpecNode = TNodeRef<TypeSpec>::New(
+            NullWhence(),
+            Move(DecoratedNode.AsRef()),
+            Move(ValueDomainNode.AsRef()));
+
         // Is there a default value?
         if (DataDefinition.GetIrNode()->Value().IsValid())
         {
             // Yes, generate an assignment to the external{} macro
-            TSRef<Definition> DefinitionVst = TSRef<Definition>::New(
+            TNodeRef<Definition> DefinitionVst = TNodeRef<Definition>::New(
                 NullWhence(),
                 TypeSpecNode,
                 GenerateExternalMacro());
@@ -924,7 +1026,7 @@ private:
         return true;
     }
 
-    TSRef<Verse::Vst::Clause> GenerateForParameters(const CFunction& Function) const
+    Verse::Vst::TNodeRef<Verse::Vst::Clause> GenerateForParameters(const CFunction& Function) const
     {
         using namespace Verse::Vst;
         const CExprFunctionDefinition* FunctionDefinition = Function.GetIrNode();
@@ -933,35 +1035,35 @@ private:
         ULANG_ASSERTF(Element->GetNodeType() == EAstNodeType::Invoke_Invocation, "Function definition element IR node must be an invocation.");
         const CExprInvocation& Invocation = static_cast<const CExprInvocation&>(*Element);
         auto ParamDefinitionIterator = Function._Signature.GetParams().begin();
-        TSRef<Node> Parameter = GenerateForParameter(*Invocation.GetArgument(), ParamDefinitionIterator);
-        TArray<TSRef<Node>> TypeVariableDefinition;
+        TNodeRef<Node> Parameter = GenerateForParameter(*Invocation.GetArgument(), ParamDefinitionIterator);
+        TArray<TNodeRef<Node>> TypeVariableDefinition;
         for (const TSRef<CTypeVariable>& TypeVariable : Function.GetDefinitionsOfKind<CTypeVariable>())
         {
             if (TypeVariable->_ExplicitParam)
             {
                 continue;
             }
-            TypeVariableDefinition.Add(TSRef<TypeSpec>::New(
+            TypeVariableDefinition.Add(TNodeRef<TypeSpec>::New(
                 NullWhence(),
                 GenerateDefinitionIdentifier(*TypeVariable->Definition()),
                 GenerateForType(TypeVariable->GetPositiveType())));
         }
         return AsClause(TypeVariableDefinition.IsEmpty()?
             Move(Parameter) :
-            TSRef<Where>::New(NullWhence(), Move(Parameter), Move(TypeVariableDefinition)));
+            TNodeRef<Where>::New(NullWhence(), Move(Parameter), Move(TypeVariableDefinition)));
     }
 
     template <typename TParamDefinitionIterator>
-    TSRef<Verse::Vst::Node> GenerateForParameter(
+    Verse::Vst::TNodeRef<Verse::Vst::Node> GenerateForParameter(
         const CExpressionBase& Expression,
         TParamDefinitionIterator& ParamDefinitionIterator) const
     {
         using namespace Verse::Vst;
         if (Expression.GetNodeType() == EAstNodeType::Invoke_MakeTuple)
         {
-            TSRef<Parens> Result = TSRef<Parens>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
+            TNodeRef<Parens> Result = TNodeRef<Parens>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
             const CExprMakeTuple& ExprMakeTuple = static_cast<const CExprMakeTuple&>(Expression);
-            for (const TSPtr<CExpressionBase>& SubExpr : ExprMakeTuple.GetSubExprs())
+            for (const TSRef<CExpressionBase>& SubExpr : ExprMakeTuple.GetSubExprs())
             {
                 Result->AppendChild(GenerateForParameter(*SubExpr, ParamDefinitionIterator));
             }
@@ -984,7 +1086,7 @@ private:
             const CExprDefinition& ExprDefinition = static_cast<const CExprDefinition&>(Expression);
             const CDataDefinition* ParamDefinition = *ParamDefinitionIterator;
             ++ParamDefinitionIterator;
-            TSPtr<Identifier> IdentifierNode;
+            TNodePtr<Identifier> IdentifierNode;
             const CTypeBase* Type;
             const bool bNeverQualify = ParamDefinition->_bNamed; // TODO: qualified named parameters aren't handled by the desugarer yet.
             if (const CTypeVariable* ImplicitParam = ParamDefinition->_ImplicitParam)
@@ -997,10 +1099,10 @@ private:
                 IdentifierNode = GenerateDefinitionIdentifier(*ParamDefinition, bNeverQualify);
                 Type = ParamDefinition->GetType();
             }
-            TSPtr<Node> ElementNode;
+            TNodePtr<Node> ElementNode;
             if (ParamDefinition->_bNamed)
             {
-                TSRef<PrePostCall> QMarkNode = TSRef<PrePostCall>::New(IdentifierNode.AsRef(), NullWhence());
+                TNodeRef<PrePostCall> QMarkNode = TNodeRef<PrePostCall>::New(IdentifierNode.AsRef(), NullWhence());
                 QMarkNode->PrependQMark(NullWhence());
                 ElementNode = Move(QMarkNode);
             }
@@ -1008,13 +1110,13 @@ private:
             {
                 ElementNode = IdentifierNode;
             }
-            TSRef<Node> Result = TSRef<TypeSpec>::New(
+            TNodeRef<Node> Result = TNodeRef<TypeSpec>::New(
                 NullWhence(),
                 Move(ElementNode.AsRef()),
                 GenerateForType(Type));
             if (ExprDefinition.Value())
             {
-                Result = TSRef<Definition>::New(
+                Result = TNodeRef<Definition>::New(
                     NullWhence(),
                     Move(Result),
                     GenerateExternalMacro());
@@ -1023,7 +1125,7 @@ private:
         }
     }
 
-    static TSRef<Verse::Vst::Clause> AsClause(TSRef<Verse::Vst::Node> Node)
+    static Verse::Vst::TNodeRef<Verse::Vst::Clause> AsClause(Verse::Vst::TNodeRef<Verse::Vst::Node> Node)
     {
         namespace Vst = Verse::Vst;
         if (Node->IsA<Vst::Clause>())
@@ -1032,25 +1134,25 @@ private:
         }
         if (const Vst::Parens* Parens = Node->AsNullable<Vst::Parens>())
         {
-            TSRef<Vst::Clause> Clause = TSRef<Vst::Clause>::New(NullWhence(), Parens->GetForm());
+            Vst::TNodeRef<Vst::Clause> Clause = Vst::TNodeRef<Vst::Clause>::New(NullWhence(), Parens->GetForm());
             Clause->SetTag(Vst::PrePostCall::Op::SureCall);
             Vst::Node::TransferChildren(Node, Clause);
             return Clause;
         }
-        TSRef<Vst::Clause> Clause = TSRef<Vst::Clause>::New(NullWhence(), Vst::Clause::EForm::NoSemicolonOrNewline);
+        Vst::TNodeRef<Vst::Clause> Clause = Vst::TNodeRef<Vst::Clause>::New(NullWhence(), Vst::Clause::EForm::NoSemicolonOrNewline);
         Clause->SetTag(Vst::PrePostCall::Op::SureCall);
         Clause->AppendChild(Node);
         return Clause;
     }
 
-    TSRef<Verse::Vst::Clause> GenerateForParamTypes(CFunctionType::ParamTypes ParamTypes) const
+    Verse::Vst::TNodeRef<Verse::Vst::Clause> GenerateForParamTypes(CFunctionType::ParamTypes ParamTypes) const
     {
         using namespace Verse::Vst;
 
-        TSRef<Clause> ParamList = TSRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
+        TNodeRef<Clause> ParamList = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
         for (const CTypeBase* ParamType : ParamTypes)
         {
-            ParamList->AppendChild(TSRef<TypeSpec>::New(NullWhence(), GenerateForType(&SemanticTypeUtils::AsPositive(*ParamType, {}))));
+            ParamList->AppendChild(TNodeRef<TypeSpec>::New(NullWhence(), GenerateForType(&SemanticTypeUtils::AsPositive(*ParamType, {}))));
         }
 
         // We assume this node will be used in a PrePostCall so set it up properly for that
@@ -1060,20 +1162,20 @@ private:
     }
 
     // Create VST node representing supplied tuple type
-    TSRef<Verse::Vst::PrePostCall> GenerateForTupleType(const CTupleType& Tuple) const
+    Verse::Vst::TNodeRef<Verse::Vst::PrePostCall> GenerateForTupleType(const CTupleType& Tuple) const
     {
         using namespace Verse::Vst;
 
-        TSRef<PrePostCall> Call = TSRef<PrePostCall>::New(NullWhence());
+        TNodeRef<PrePostCall> Call = TNodeRef<PrePostCall>::New(NullWhence());
 
         // Add `tuple` identifier
-        TSRef<Identifier> TupleIdent = GenerateUseOfIntrinsic("tuple");
+        TNodeRef<Identifier> TupleIdent = GenerateUseOfIntrinsic("tuple");
         TupleIdent->SetTag(PrePostCall::Op::Expression);
         Call->AppendChild(TupleIdent);
 
 
         // Add element types
-        TSRef<Clause> Elements = TSRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
+        TNodeRef<Clause> Elements = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
         for (const CTypeBase* ElementType : Tuple.GetElements())
         {
             Elements->AppendChild(GenerateForType(ElementType));
@@ -1085,68 +1187,68 @@ private:
         return Call;
     }
 
-    TSRef<Verse::Vst::Node> GenerateForIntrinsicInvocation(
+    Verse::Vst::TNodeRef<Verse::Vst::Node> GenerateForIntrinsicInvocation(
         const CUTF8StringView& CalleeName,
-        const TSRef<Verse::Vst::Node>& Argument) const
+        const Verse::Vst::TNodeRef<Verse::Vst::Node>& Argument) const
     {
         using namespace Verse::Vst;
-        TSRef<Identifier> CalleeIdentifier = GenerateUseOfIntrinsic(CalleeName);
+        TNodeRef<Identifier> CalleeIdentifier = GenerateUseOfIntrinsic(CalleeName);
         CalleeIdentifier->SetTag(PrePostCall::Op::Expression);
         Argument->SetTag(PrePostCall::Op::SureCall);
-        TSRef<PrePostCall> Call = TSRef<PrePostCall>::New(NullWhence());
+        TNodeRef<PrePostCall> Call = TNodeRef<PrePostCall>::New(NullWhence());
         Call->AppendChild(CalleeIdentifier);
         Call->AppendChild(Argument);
         return Call;
     }
 
-    TSRef<Verse::Vst::Node> GenerateForIntrinsicTypeInvocation(
+    Verse::Vst::TNodeRef<Verse::Vst::Node> GenerateForIntrinsicTypeInvocation(
         const CUTF8StringView& CalleeName,
         const CTypeBase* TypeArgment) const
     {
         using namespace Verse::Vst;
         return GenerateForIntrinsicInvocation(
             CalleeName,
-            TSRef<Clause>::New(
+            TNodeRef<Clause>::New(
                 GenerateForType(TypeArgment),
                 NullWhence(),
                 Clause::EForm::NoSemicolonOrNewline));
     }
 
-    TSRef<Verse::Vst::Node> GenerateForSubtypeType(const CTypeBase* NegativeType, ETypeConstraintFlags SubtypeConstraints) const
+    Verse::Vst::TNodeRef<Verse::Vst::Node> GenerateForSubtypeType(const CTypeBase* NegativeType, ETypeConstraintFlags SubtypeConstraints) const
     {
         const char* const DescriptionText = GetConstraintTypeAsCString(SubtypeConstraints, true);
 
         return GenerateForIntrinsicTypeInvocation(DescriptionText, NegativeType);
     }
 
-    TSRef<Verse::Vst::Node> GenerateForSupertypeType(const CTypeBase* PositiveType) const
+    Verse::Vst::TNodeRef<Verse::Vst::Node> GenerateForSupertypeType(const CTypeBase* PositiveType) const
     {
         return GenerateForIntrinsicTypeInvocation("supertype", PositiveType);
     }
 
-    TSRef<Verse::Vst::Node> GenerateForWeakMapType(const CTypeBase* KeyType, const CTypeBase* ValueType) const
+    Verse::Vst::TNodeRef<Verse::Vst::Node> GenerateForWeakMapType(const CTypeBase* KeyType, const CTypeBase* ValueType) const
     {
         using namespace Verse::Vst;
         return GenerateForIntrinsicInvocation(
             "weak_map",
-            TSRef<Clause>::New(
-                TSRefArray<Node>{GenerateForType(KeyType), GenerateForType(ValueType)},
+            TNodeRef<Clause>::New(
+                Node::NodeArray{GenerateForType(KeyType), GenerateForType(ValueType)},
                 NullWhence(),
                 Clause::EForm::NoSemicolonOrNewline));
     }
 
-    TSRef<Verse::Vst::Node> GenerateForGeneratorType(const CTypeBase* ElementType) const
+    Verse::Vst::TNodeRef<Verse::Vst::Node> GenerateForGeneratorType(const CTypeBase* ElementType) const
     {
         using namespace Verse::Vst;
         return GenerateForIntrinsicInvocation(
             "generator",
-            TSRef<Clause>::New(
-                TSRefArray<Node>{GenerateForType(ElementType)},
+            TNodeRef<Clause>::New(
+                Node::NodeArray{GenerateForType(ElementType)},
                 NullWhence(),
                 Clause::EForm::NoSemicolonOrNewline));
     }
 
-    TSRef<Verse::Vst::Node> GenerateForType(const CNormalType& Type) const
+    Verse::Vst::TNodeRef<Verse::Vst::Node> GenerateForType(const CNormalType& Type) const
     {
         using namespace Verse::Vst;
         switch (Type.GetKind())
@@ -1173,9 +1275,9 @@ private:
             {
                 return GenerateUseOfDefinition(*Class.Definition());
             }
-            TSRef<Identifier> Name = GenerateUseOfDefinition(*static_cast<const CFunction*>(Class.GetParentScope()));
+            TNodeRef<Identifier> Name = GenerateUseOfDefinition(*static_cast<const CFunction*>(Class.GetParentScope()));
             Name->SetTag(PrePostCall::Expression);
-            TSRef<Clause> ArgumentsClause = TSRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
+            TNodeRef<Clause> ArgumentsClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
             for (const STypeVariableSubstitution& InstTypeVariable : Class._TypeVariableSubstitutions)
             {
                 if (InstTypeVariable._TypeVariable->_ExplicitParam && InstTypeVariable._TypeVariable->_NegativeTypeVariable)
@@ -1184,7 +1286,7 @@ private:
                 }
             }
             ArgumentsClause->SetTag(PrePostCall::SureCall);
-            TSRef<PrePostCall> Invocation = TSRef<PrePostCall>::New(NullWhence());
+            TNodeRef<PrePostCall> Invocation = TNodeRef<PrePostCall>::New(NullWhence());
             Invocation->AppendChild(Move(Name));
             Invocation->AppendChild(Move(ArgumentsClause));
             return Move(Invocation);
@@ -1196,9 +1298,9 @@ private:
             {
                 return GenerateUseOfDefinition(Interface);
             }
-            TSRef<Identifier> Name = GenerateUseOfDefinition(*static_cast<const CFunction*>(Interface.GetParentScope()));
+            TNodeRef<Identifier> Name = GenerateUseOfDefinition(*static_cast<const CFunction*>(Interface.GetParentScope()));
             Name->SetTag(PrePostCall::Expression);
-            TSRef<Clause> ArgumentsClause = TSRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
+            TNodeRef<Clause> ArgumentsClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
             for (const STypeVariableSubstitution& InstTypeVariable : Interface._TypeVariableSubstitutions)
             {
                 if (InstTypeVariable._TypeVariable->_ExplicitParam && InstTypeVariable._TypeVariable->_NegativeTypeVariable)
@@ -1207,7 +1309,7 @@ private:
                 }
             }
             ArgumentsClause->SetTag(PrePostCall::SureCall);
-            TSRef<PrePostCall> Invocation = TSRef<PrePostCall>::New(NullWhence());
+            TNodeRef<PrePostCall> Invocation = TNodeRef<PrePostCall>::New(NullWhence());
             Invocation->AppendChild(Move(Name));
             Invocation->AppendChild(Move(ArgumentsClause));
             return Move(Invocation);
@@ -1221,8 +1323,8 @@ private:
         }
         case ETypeKind::Option:
         {
-            TSRef<PrePostCall> Option = TSRef<PrePostCall>::New(NullWhence());
-            Option->AppendChild(TSRef<Clause>::New((uint8_t)PrePostCall::Op::Option, NullWhence(), Clause::EForm::Synthetic));
+            TNodeRef<PrePostCall> Option = TNodeRef<PrePostCall>::New(NullWhence());
+            Option->AppendChild(TNodeRef<Clause>::New((uint8_t)PrePostCall::Op::Option, NullWhence(), Clause::EForm::Synthetic));
             Option->AppendChild(GenerateForType(Type.AsChecked<COptionType>().GetValueType()));
             return Option;
         }
@@ -1237,27 +1339,22 @@ private:
                 {
                     return GenerateUseOfIntrinsic("type");
                 }
-                const CTypeBase* SuperType = &PositiveType;
-                ETypeConstraintFlags SubtypeConstraints = ETypeConstraintFlags::None;
-                if (const CCastableType* CastablePositiveType = PositiveType.AsNullable<CCastableType>())
-                {
-                    SuperType = &CastablePositiveType->SuperType();
-                    SubtypeConstraints |= ETypeConstraintFlags::Castable;
-                }
-                
-                if (const CConcreteType* ConcretePositiveType = PositiveType.AsNullable<CConcreteType>())
-                {
-                    SuperType = &ConcretePositiveType->SuperType();
-                    SubtypeConstraints |= ETypeConstraintFlags::Concrete;
-                }
-
-                return GenerateForSubtypeType(SuperType, SubtypeConstraints);
+                ETypeConstraintFlags SubtypeConstraintFlags = ETypeConstraintFlags::None;
+                const CTypeBase& SuperType = SemanticTypeUtils::StripCastableAndConcrete(PositiveType, SubtypeConstraintFlags);
+                return GenerateForSubtypeType(&SuperType, SubtypeConstraintFlags);
             }
             if (PositiveType.IsA<CAnyType>())
             {
                 return GenerateForSupertypeType(TypeType.NegativeType());
             }
-            if (&PositiveType != &NegativeType)
+			// `PositiveType` type is positive with respect to its location
+			// (in `TypeType`), but not absolutely.  Convert it to an absolute
+			// positive type, and similarly for `NegativeType`.
+            const CTypeBase& AbsoluteType = SemanticTypeUtils::AsPositive(PositiveType, {});
+            // `PositiveType` will not equal `NegativeType` if it is a non-
+            // primitive type or aggregate (array, map, option, etc.),
+            // transitively, of non-primitive types.
+            if (&AbsoluteType != &SemanticTypeUtils::AsPositive(NegativeType, {}))
             {
                 _Diagnostics->AppendGlitch(
                     SGlitchResult(
@@ -1265,25 +1362,25 @@ private:
                         CUTF8String("Use of type `%s` in a digest is currently unsupported.", TypeType.AsCode().AsCString())),
                     _CurrentGlitchAst);
             }
-            return GenerateForType(&SemanticTypeUtils::AsPositive(PositiveType, {}));
+            return GenerateForType(&AbsoluteType);
         }
         case ETypeKind::Function:
         {
-            TSRef<Identifier> Name = GenerateUnderscore();
-            TSRef<PrePostCall> PrePost = TSRef<PrePostCall>::New(NullWhence());
+            TNodeRef<Identifier> Name = GenerateUnderscore();
+            TNodeRef<PrePostCall> PrePost = TNodeRef<PrePostCall>::New(NullWhence());
             const CFunctionType* FunctionType = &Type.AsChecked<CFunctionType>();
             PrePost->AppendChild(Name);
             PrePost->AppendChild(GenerateForParamTypes(FunctionType->GetParamTypes()));
-            GenerateForEffectAttributes(FunctionType->GetEffects(), EffectSets::FunctionDefault, *PrePost);
-            return TSRef<Macro>::New(
+            GenerateForEffectAttributes(FunctionType->GetEffects(), EffectSets::FunctionDefault, FunctionType->IsClosed(), *PrePost);
+            return TNodeRef<Macro>::New(
                 NullWhence(),
                 GenerateUseOfIntrinsic("type"),
-                ClauseArray{ TSRef<Clause>::New(TSRef<TypeSpec>::New(NullWhence(), PrePost, GenerateForType(&FunctionType->GetReturnType())).As<Node>(), NullWhence(), Clause::EForm::NoSemicolonOrNewline) });
+                ClauseArray{ TNodeRef<Clause>::New(TNodeRef<TypeSpec>::New(NullWhence(), PrePost, GenerateForType(&FunctionType->GetReturnType())).As<Node>(), NullWhence(), Clause::EForm::NoSemicolonOrNewline) });
         }
         case ETypeKind::Array:
         {
-            TSRef<PrePostCall> ArrayTypeFormer = TSRef<PrePostCall>::New(NullWhence());
-            ArrayTypeFormer->AppendChild(TSRef<Clause>::New((uint8_t)PrePostCall::Op::FailCall, NullWhence(), Clause::EForm::NoSemicolonOrNewline));
+            TNodeRef<PrePostCall> ArrayTypeFormer = TNodeRef<PrePostCall>::New(NullWhence());
+            ArrayTypeFormer->AppendChild(TNodeRef<Clause>::New((uint8_t)PrePostCall::Op::FailCall, NullWhence(), Clause::EForm::NoSemicolonOrNewline));
             ArrayTypeFormer->AppendChild(GenerateForType(Type.AsChecked<CArrayType>().GetElementType()));
             return ArrayTypeFormer;
         }
@@ -1299,8 +1396,8 @@ private:
             {
                 return GenerateForWeakMapType(MapType.GetKeyType(), MapType.GetValueType());
             }
-            TSRef<PrePostCall> MapTypeFormer = TSRef<PrePostCall>::New(NullWhence());
-            TSRef<Clause> KeyTypeClause = TSRef<Clause>::New(GenerateForType(MapType.GetKeyType()), NullWhence(), Clause::EForm::NoSemicolonOrNewline);
+            TNodeRef<PrePostCall> MapTypeFormer = TNodeRef<PrePostCall>::New(NullWhence());
+            TNodeRef<Clause> KeyTypeClause = TNodeRef<Clause>::New(GenerateForType(MapType.GetKeyType()), NullWhence(), Clause::EForm::NoSemicolonOrNewline);
             KeyTypeClause->SetTag(PrePostCall::FailCall);
             MapTypeFormer->AppendChild(Move(KeyTypeClause));
             MapTypeFormer->AppendChild(GenerateForType(MapType.GetValueType()));
@@ -1328,7 +1425,7 @@ private:
         return GenerateUseOfIntrinsic("<unknown>");
     }
 
-    TSRef<Verse::Vst::Node> GenerateForType(const CTypeBase* Type) const
+    Verse::Vst::TNodeRef<Verse::Vst::Node> GenerateForType(const CTypeBase* Type) const
     {
         // If the type is a usable type alias, generate a use of that type alias.
         if (const CAliasType* AliasType = Type->AsAliasType())
@@ -1342,7 +1439,7 @@ private:
         return GenerateForType(Type->GetNormalType());
     }
 
-    void GenerateForEffectAttributes(const SEffectSet Effects, const SEffectSet DefaultEffects, Verse::Vst::Node& CallAttributable) const
+    void GenerateForEffectAttributes(const SEffectSet Effects, const SEffectSet DefaultEffects, bool bClosed, Verse::Vst::Node& CallAttributable) const
     {
         using namespace Verse::Vst;
 
@@ -1350,8 +1447,12 @@ private:
         {
             for (const CClass* EffectClass : EffectClasses.GetValue())
             {
-                CallAttributable.AppendAux(TSRef<Clause>::New(GenerateUseOfDefinition(*EffectClass->Definition()).As<Node>(), NullWhence(), Clause::EForm::IsAppendAttributeHolder));
+                CallAttributable.AppendAux(TNodeRef<Clause>::New(GenerateUseOfDefinition(*EffectClass->Definition()).As<Node>(), NullWhence(), Clause::EForm::IsAppendAttributeHolder));
             }
+        }
+        if (bClosed)
+        {
+            CallAttributable.AppendAux(TNodeRef<Clause>::New(GenerateUseOfDefinition(*_Program._closedClass->Definition()).As<Node>(), NullWhence(), Clause::EForm::IsAppendAttributeHolder));
         }
     }
 
@@ -1430,11 +1531,11 @@ private:
         using namespace Verse::Vst;
             
         // Determine which attributable to put the attribute on
-        TSRef<Verse::Vst::Node> Attributable = SelectAttributable(&AccessLevelDefinition);
-        TSRef<Macro> newScopedMacro = GenerateForScopedMacro(AccessLevelDefinition);
+        Verse::Vst::TNodeRef<Verse::Vst::Node> Attributable = SelectAttributable(&AccessLevelDefinition);
+        TNodeRef<Macro> newScopedMacro = GenerateForScopedMacro(AccessLevelDefinition);
 
         // attribute nodes must be wrapped in a Clause node (elsewhere used to preserve source comments)
-        TSRef<Clause> WrapperClause = TSRef<Clause>::New(newScopedMacro.As<Node>(), NullWhence(), Clause::EForm::IsAppendAttributeHolder);
+        TNodeRef<Clause> WrapperClause = TNodeRef<Clause>::New(newScopedMacro.As<Node>(), NullWhence(), Clause::EForm::IsAppendAttributeHolder);
         Attributable->AppendAux(WrapperClause);
     }
 
@@ -1452,13 +1553,13 @@ private:
         return nullptr;
     }
 
-    TSRef<Verse::Vst::Node> GenerateForExpression(TSPtr<CExpressionBase> ExprValue) const
+    Verse::Vst::TNodeRef<Verse::Vst::Node> GenerateForExpression(TSPtr<CExpressionBase> ExprValue) const
     {
         using namespace Verse::Vst;
 
         TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, ExprValue);
 
-        TSPtr<Verse::Vst::Node> ResultValue;
+        Verse::Vst::TNodePtr<Verse::Vst::Node> ResultValue;
         const CTypeBase* TypeBase = ExprValue->GetResultType(_Program);
 
         switch (ExprValue->GetNodeType())
@@ -1488,7 +1589,7 @@ private:
             CUTF8String AttributeName;
 
             // special case for parametric types
-            TSPtr<Node> AttribMacro;
+            TNodePtr<Node> AttribMacro;
             if (ArchInstValue->_ClassAst->GetNodeType() == EAstNodeType::Invoke_Invocation)
             {
                 TSPtr<CExprInvocation> ExprInvoke = ArchInstValue->_ClassAst.As<CExprInvocation>();
@@ -1509,38 +1610,38 @@ private:
                 AttribMacro = GenerateForType(AttributeClass);
             }
 
-            TSRef<Clause> ValueClause = TSRef<Clause>::New(NullWhence(), Clause::EForm::Synthetic, Clause::EPunctuation::Braces);
+            TNodeRef<Clause> ValueClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::Synthetic, Clause::EPunctuation::Braces);
 
             // iterate each argument clause and append
             for (const TSRef<uLang::CExpressionBase>& AttribArg : ArchInstValue->Arguments())
             {
-                TSPtr<Identifier> ArgIdent;
-                TSPtr<Clause> ArgValueClause;
+                TNodePtr<Identifier> ArgIdent;
+                TNodePtr<Clause> ArgValueClause;
                 if (AttribArg->GetNodeType() == EAstNodeType::Definition)
                 {
                     TSRef<CExprDefinition> AttribArgDef = AttribArg.As<CExprDefinition>();
 
                     { // IDENT
                         TSPtr<CExprIdentifierData> AttribArgIdentData = AttribArgDef->Element().As<CExprIdentifierData>();
-                        ArgIdent.SetNew(AttribArgIdentData->GetName().AsStringView(), NullWhence());
+                        ArgIdent = TNodePtr<Identifier>::New(AttribArgIdentData->GetName().AsStringView(), NullWhence());
                     }
 
                     { // Value
                         TSPtr<CExprInvokeType> AttribArgValue = AttribArgDef->Value().As<CExprInvokeType>();
-                        TSPtr<Node> ArgValue = GenerateForExpression(AttribArgValue->_Argument);
+                        TNodePtr<Node> ArgValue = GenerateForExpression(AttribArgValue->_Argument);
 
-                        ArgValueClause.SetNew(NullWhence(), Clause::EForm::NoSemicolonOrNewline, Clause::EPunctuation::Unknown);
+                        ArgValueClause = TNodePtr<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline, Clause::EPunctuation::Unknown);
                         ArgValueClause->AppendChild(ArgValue.AsRef());
                     }
                 }
 
-                TSRef<Definition> Arg = TSRef<Definition>::New(NullWhence(), ArgIdent.AsRef(), ArgValueClause.AsRef());
+                TNodeRef<Definition> Arg = TNodeRef<Definition>::New(NullWhence(), ArgIdent.AsRef(), ArgValueClause.AsRef());
                 ValueClause->AppendChild(Arg);
             }
 
-            TArray<TSRef<Clause>> ValueClauses = { ValueClause };
+            TArray<TNodeRef<Clause>> ValueClauses = { ValueClause };
 
-            ResultValue = TSRef<Macro>::New(NullWhence(), AttribMacro.AsRef(), TArray<TSRef<Clause>>(ValueClauses));
+            ResultValue = TNodeRef<Macro>::New(NullWhence(), AttribMacro.AsRef(), TArray<TNodeRef<Clause>>(ValueClauses));
         }
         break;
 
@@ -1557,12 +1658,12 @@ private:
             if (Number->IsFloat())
             {
                 CUTF8String FloatStr = uLang::CUTF8String("%lf", Number->GetFloatValue());
-                ResultValue = TSRef<FloatLiteral>::New(FloatStr, FloatLiteral::EFormat::F64, NullWhence()).As<Node>();
+                ResultValue = TNodeRef<FloatLiteral>::New(FloatStr, FloatLiteral::EFormat::F64, NullWhence()).As<Node>();
             }
             else
             {
                 CUTF8String IntStr = uLang::CUTF8String("%ld", Number->GetIntValue());
-                ResultValue = TSRef<IntLiteral>::New(IntStr, NullWhence());
+                ResultValue = TNodeRef<IntLiteral>::New(IntStr, NullWhence());
             }
         }
         break;
@@ -1573,10 +1674,13 @@ private:
             switch (CharValue->_Type)
             {
             case CExprChar::EType::UTF8CodeUnit:
-                ResultValue = TSRef<CharLiteral>::New(uLang::CUTF8String("0o%X", CharValue->_CodePoint), CharLiteral::EFormat::UTF8CodeUnit, NullWhence()).As<Node>();
+            {
+                const bool bIsPrintableASCII = CharValue->_CodePoint >= 32 && CharValue->_CodePoint <= 126;
+                ResultValue = TNodeRef<CharLiteral>::New(bIsPrintableASCII ? CharLiteral::EFormat::ASCII : CharLiteral::EFormat::UTF8CodeUnit, CharValue->_CodePoint, NullWhence()).As<Node>();
                 break;
+            }
             case CExprChar::EType::UnicodeCodePoint:
-                ResultValue = TSRef<CharLiteral>::New(uLang::CUTF8String("0u%X", CharValue->_CodePoint), CharLiteral::EFormat::UnicodeCodePoint, NullWhence()).As<Node>();
+                ResultValue = TNodeRef<CharLiteral>::New(CharLiteral::EFormat::UnicodeScalarCode, CharValue->_CodePoint, NullWhence()).As<Node>();
                 break;
             default:
                 _Diagnostics->AppendGlitch(
@@ -1584,21 +1688,20 @@ private:
                     _CurrentGlitchAst);
                 break;
             }
-
         }
         break;
 
         case EAstNodeType::Literal_String:
         {
             TSPtr<CExprString> StringValue = ExprValue.As<CExprString>();
-            ResultValue = TSRef<StringLiteral>::New(NullWhence(), StringValue->_String).As<Node>();
+            ResultValue = TNodeRef<StringLiteral>::New(NullWhence(), StringValue->_String).As<Node>();
         }
         break;
 
         case EAstNodeType::Literal_Path:
         {
             TSPtr<CExprPath> PathValue = ExprValue.As<CExprPath>();
-            ResultValue = TSRef<PathLiteral>::New(PathValue->_Path, NullWhence()).As<Node>();
+            ResultValue = TNodeRef<PathLiteral>::New(PathValue->_Path, NullWhence()).As<Node>();
         }
         break;
 
@@ -1628,20 +1731,26 @@ private:
             ResultValue = GenerateUseOfDefinition(DataIdent->_DataDefinition).As<Node>();
         }
         break;
+        case EAstNodeType::Identifier_Function:
+        {
+            TSPtr<CExprIdentifierFunction> FunctionIdent = ExprValue.As<CExprIdentifierFunction>();
+            ResultValue = GenerateUseOfDefinition(FunctionIdent->_Function).As<Node>();
+        }
+        break;
 
         case EAstNodeType::Invoke_MakeOption:
         {
             TSPtr<CExprMakeOption> MakeOptionExpr = ExprValue.As<CExprMakeOption>();
             if (TSPtr<CExpressionBase> SubExpr = MakeOptionExpr->Operand())
             {
-                TSPtr<Clause> OptionElementClause = TSPtr<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline, Clause::EPunctuation::Braces);
+                TNodePtr<Clause> OptionElementClause = TNodePtr<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline, Clause::EPunctuation::Braces);
 
                 OptionElementClause->AppendChild(GenerateForExpression(SubExpr));
 
-                TArray<TSRef<Clause>> MacroClauseArray;
+                TArray<TNodeRef<Clause>> MacroClauseArray;
                 MacroClauseArray.Add(OptionElementClause.AsRef());
 
-                ResultValue = TSRef<Macro>::New(NullWhence(),
+                ResultValue = TNodeRef<Macro>::New(NullWhence(),
                     GenerateUseOfIntrinsic("option"),
                     MacroClauseArray
                 ).As<Node>();
@@ -1662,11 +1771,11 @@ private:
             {
                 // string
                 TSPtr<CExprString> StringValue = ExprValue.As<CExprString>();
-                ResultValue = TSRef<StringLiteral>::New(NullWhence(), StringValue->_String).As<Node>();
+                ResultValue = TNodeRef<StringLiteral>::New(NullWhence(), StringValue->_String).As<Node>();
             }
             else
             {
-                TSRef<Clause> ArrayElementClause = TSRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline, Clause::EPunctuation::Braces);
+                TNodeRef<Clause> ArrayElementClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline, Clause::EPunctuation::Braces);
 
                 TSPtr<CExprMakeArray> MakeArrayExpr = ExprValue.As<CExprMakeArray>();
                 for (TSPtr<CExpressionBase> SubExpr : MakeArrayExpr->GetSubExprs())
@@ -1674,10 +1783,10 @@ private:
                     ArrayElementClause->AppendChild(GenerateForExpression(SubExpr));
                 }
 
-                TArray<TSRef<Clause>> MacroClauseArray;
+                TArray<TNodeRef<Clause>> MacroClauseArray;
                 MacroClauseArray.Add(ArrayElementClause);
 
-                ResultValue = TSRef<Macro>::New(NullWhence(),
+                ResultValue = TNodeRef<Macro>::New(NullWhence(),
                     GenerateUseOfIntrinsic("array"),
                     MacroClauseArray
                 ).As<Node>();
@@ -1688,6 +1797,7 @@ private:
         // Currently Unsupported
         case EAstNodeType::Error_:
         case EAstNodeType::Placeholder_:
+        case EAstNodeType::Noop_:
         case EAstNodeType::External:
         case EAstNodeType::PathPlusSymbol:
         case EAstNodeType::Literal_Function:
@@ -1698,7 +1808,6 @@ private:
         case EAstNodeType::Identifier_Interface:
         case EAstNodeType::Identifier_TypeAlias:
         case EAstNodeType::Identifier_TypeVariable:
-        case EAstNodeType::Identifier_Function:
         case EAstNodeType::Identifier_OverloadedFunction:
         case EAstNodeType::Identifier_Self:
         case EAstNodeType::Identifier_Local:
@@ -1734,18 +1843,21 @@ private:
         case EAstNodeType::Flow_Let:
         case EAstNodeType::Flow_Defer:
         case EAstNodeType::Flow_If:
+        case EAstNodeType::Flow_First:
         case EAstNodeType::Flow_Iteration:
         case EAstNodeType::Flow_Loop:
         case EAstNodeType::Flow_Break:
         case EAstNodeType::Flow_Return:
         case EAstNodeType::Flow_ProfileBlock:
+        case EAstNodeType::Ir_AllOne:
         case EAstNodeType::Ir_For:
-        case EAstNodeType::Ir_ForBody:
+        case EAstNodeType::Ir_IteratedBody:
         case EAstNodeType::Ir_ArrayAdd:
         case EAstNodeType::Ir_MapAdd:
         case EAstNodeType::Ir_ArrayUnsafeCall:
         case EAstNodeType::Ir_ConvertToDynamic:
         case EAstNodeType::Ir_ConvertFromDynamic:
+        case EAstNodeType::Ir_DataOfDynamic:
         case EAstNodeType::Concurrent_Sync:
         case EAstNodeType::Concurrent_Rush:
         case EAstNodeType::Concurrent_Race:
@@ -1755,6 +1867,7 @@ private:
         case EAstNodeType::Concurrent_Branch:
         case EAstNodeType::Concurrent_Spawn:
         case EAstNodeType::Concurrent_Await:
+        case EAstNodeType::Concurrent_Batch:
         case EAstNodeType::Concurrent_Upon:
         case EAstNodeType::Concurrent_When:
         case EAstNodeType::Definition_Module:
@@ -1792,7 +1905,7 @@ private:
         using namespace Verse::Vst;
 
         // Determine which attributable to put the attribute on
-        TSRef<Verse::Vst::Node> Attributable = SelectAttributable(AttributeClass);
+        Verse::Vst::TNodeRef<Verse::Vst::Node> Attributable = SelectAttributable(AttributeClass);
         
         if (!_bIncludeEpicInternalDefinitions && IsEpicInternalOnlyAttributeClass(*AttributeClass->_Definition))
         {
@@ -1802,11 +1915,11 @@ private:
 
         DeclareDependencyOnScope(*AttributeClass);
 
-        TSRef<Node> MacroInst = GenerateForExpression(AttributeExpr);
+        TNodeRef<Node> MacroInst = GenerateForExpression(AttributeExpr);
         MacroInst->SetNewLineAfter(true);  // For digest purposes, we force newlines after so that it looks neater.
 
         // attribute nodes must be wrapped in a Clause node (elsewhere used to preserve source comments)
-        TSRef<Clause> WrapperClause = TSRef<Clause>::New(MacroInst.As<Node>(), NullWhence(), Clause::EForm::IsAppendAttributeHolder);
+        TNodeRef<Clause> WrapperClause = TNodeRef<Clause>::New(MacroInst.As<Node>(), NullWhence(), Clause::EForm::IsAppendAttributeHolder);
         Attributable->AppendAux(WrapperClause);
     }
 
@@ -1816,15 +1929,25 @@ private:
         using namespace Verse::Vst;
 
         // Determine which attributable to put the attribute on
-        TSRef<Verse::Vst::Node> Attributable = SelectAttributable(AttributeClass);
+        Verse::Vst::TNodeRef<Verse::Vst::Node> Attributable = SelectAttributable(AttributeClass);
         if (AttributeClass == _Program._doc_attribute.Get() && TextValue.IsSet())
         {
             // Replace doc comments with line comments in the digest, regardless of whether it includes epic_internal definitions.
             for (const CUTF8String& CommentString : ReformatDocCommentAsComments(TextValue.GetValue()))
             {
-                TSRef<Comment> NewComment = TSRef<Comment>::New(Comment::EType::line, CommentString, NullWhence());
+                Verse::Vst::TNodeRef<Verse::Vst::Comment> NewComment = Verse::Vst::TNodeRef<Verse::Vst::Comment>::New(Verse::Vst::Comment::EType::line, CommentString, NullWhence());
                 NewComment->SetNumNewLinesAfter(1);
-                Attributable->AppendPrefixComment(NewComment);
+                // NOTE: (yiliang.siew) If the identifier that has this attribute has a qualifier, we need to add
+                // this to the correct specific comment storage, or else the pretty printer will make the wrong assumptions
+                // about how to print the comments during roundtripping.
+                if (Verse::Vst::Identifier* MaybeIdentifier = Attributable->AsNullable<Verse::Vst::Identifier>(); MaybeIdentifier && MaybeIdentifier->IsQualified())
+                {
+                    MaybeIdentifier->_QualifierPreComments.Add(NewComment);
+                }
+                else
+                {
+                    Attributable->AppendPrefixComment(NewComment);
+                }
             }
             return;
         }
@@ -1860,30 +1983,30 @@ private:
 
         if (TextValue.IsSet())
         {
-            TSRef<StringLiteral> Value = TSRef<StringLiteral>::New(NullWhence(), TextValue.GetValue());
-            TSRef<Clause> ValueClause = TSRef<Clause>::New(Value.As<Node>(), NullWhence(), Clause::EForm::Synthetic);
-            TSRef<Identifier> Name = GenerateUseOfDefinition(*AttributeDefinition);
+            TNodeRef<StringLiteral> Value = TNodeRef<StringLiteral>::New(NullWhence(), TextValue.GetValue());
+            TNodeRef<Clause> ValueClause = TNodeRef<Clause>::New(Value.As<Node>(), NullWhence(), Clause::EForm::Synthetic);
+            TNodeRef<Identifier> Name = GenerateUseOfDefinition(*AttributeDefinition);
             Name->SetTag(PrePostCall::Op::Expression);
             ValueClause->SetTag(PrePostCall::Op::SureCall);
-            TSRef<PrePostCall> Call = TSRef<PrePostCall>::New(NullWhence());
+            TNodeRef<PrePostCall> Call = TNodeRef<PrePostCall>::New(NullWhence());
             Call->AppendChild(Name);
             Call->AppendChild(ValueClause);
             Call->SetNewLineAfter(true);  // For digest purposes, we force newlines after so that it looks neater.
             // attribute nodes must be wrapped in a Clause node (elsewhere used to preserve source comments)
-            TSRef<Clause> WrapperClause = TSRef<Clause>::New(Call.As<Node>(), NullWhence(), Clause::EForm::IsAppendAttributeHolder);
+            TNodeRef<Clause> WrapperClause = TNodeRef<Clause>::New(Call.As<Node>(), NullWhence(), Clause::EForm::IsAppendAttributeHolder);
             Attributable->AppendAux(WrapperClause);
         }
         else
         {
             // attribute nodes must be wrapped in a Clause node (elsewhere used to preserve source comments)
-            TSRef<Identifier> AttributeIdentifier = GenerateUseOfDefinition(*AttributeDefinition);
+            TNodeRef<Identifier> AttributeIdentifier = GenerateUseOfDefinition(*AttributeDefinition);
             // NOTE: (yiliang.siew) We do this so that `<epic_internal>` and other attributes that are suffixed to the identifier
             // do not get newlines after them, only the prefix attributes on the definition itself.
             if (Attributable->IsA<Definition>() || Attributable->IsA<TypeSpec>())
             {
                 AttributeIdentifier->SetNewLineAfter(true);
             }
-            TSRef<Clause> WrapperClause = TSRef<Clause>::New(AttributeIdentifier.As<Node>(), NullWhence(), Clause::EForm::IsAppendAttributeHolder);
+            TNodeRef<Clause> WrapperClause = TNodeRef<Clause>::New(AttributeIdentifier.As<Node>(), NullWhence(), Clause::EForm::IsAppendAttributeHolder);
             Attributable->AppendAux(WrapperClause);
         }
     }
@@ -1939,20 +2062,20 @@ private:
         }
     }
 
-    void GenerateForAttributes(const CAttributable& Attributes, const TOptional<SAccessLevel>& AccessLevel, const TSRef<Verse::Vst::Node>& Attributable) const
+    void GenerateForAttributes(const CAttributable& Attributes, const TOptional<SAccessLevel>& AccessLevel, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Attributable) const
     {
         GenerateForAttributesGeneric(Attributes._Attributes, AccessLevel, [&Attributable] (const CClass*) { return Attributable; });
     }
 
-    void GenerateForAttributes(const TArray<SAttribute>& Attributes, const CDefinition& Definition, const TSRef<Verse::Vst::Identifier>& NameAttributable, const TSRef<Verse::Vst::Node>& DefAttributable) const
+    void GenerateForAttributes(const TArray<SAttribute>& Attributes, const CDefinition& Definition, const Verse::Vst::TNodeRef<Verse::Vst::Identifier>& NameAttributable, const Verse::Vst::TNodeRef<Verse::Vst::Node>& DefAttributable) const
     {
         GenerateForAttributesGeneric(
             Attributes,
             Definition.SelfAccessLevel(),
             [this, &NameAttributable, &DefAttributable] (const CClass* AttributeClass)
             {
-                TSPtr<Verse::Vst::Node> Attributable;
-                if (AttributeClass->HasAttributeClass(_Program._attributeScopeName, _Program))
+                Verse::Vst::TNodePtr<Verse::Vst::Node> Attributable;
+                if (AttributeClass->GetAttributes().HasAttributeClass(_Program._attributeScopeName, _Program))
                 {
                     Attributable = NameAttributable;
                 }
@@ -1964,18 +2087,18 @@ private:
             });
     }
 
-    void GenerateForAttributes(const CDefinition& Definition, const TSRef<Verse::Vst::Identifier>& NameAttributable, const TSRef<Verse::Vst::Node>& DefAttributable) const
+    void GenerateForAttributes(const CDefinition& Definition, const Verse::Vst::TNodeRef<Verse::Vst::Identifier>& NameAttributable, const Verse::Vst::TNodeRef<Verse::Vst::Node>& DefAttributable) const
     {
-        GenerateForAttributes(Definition._Attributes, Definition, NameAttributable, DefAttributable);
+        GenerateForAttributes(Definition.GetAttributes()._Attributes, Definition, NameAttributable, DefAttributable);
     }
 
-    TSRef<Verse::Vst::Macro> GenerateExternalMacro() const
+    Verse::Vst::TNodeRef<Verse::Vst::Macro> GenerateExternalMacro() const
     {
         using namespace Verse::Vst;
-        return TSRef<Macro>::New(
+        return TNodeRef<Macro>::New(
             NullWhence(),
             GenerateUseOfIntrinsic("external"),
-            ClauseArray{TSRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline)});
+            ClauseArray{TNodeRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline)});
     }
 
     bool IsUsable(const CDefinition& Definition) const
@@ -1996,7 +2119,7 @@ private:
         }
 
         bool bSpecialException = false;
-        bSpecialException |= IsEpicInternalLocalizationDefinition(Definition);
+        bSpecialException |= IsEpicInternalSpecialException(Definition);
 
         if (AccessLevel._Kind == SAccessLevel::EKind::EpicInternal
             && !_bIncludeEpicInternalDefinitions
@@ -2199,7 +2322,7 @@ private:
 
         // Make a special exception for localization related functionality that 
         // is epic_internal and needs to be visible to user code
-        bSpecialException |= IsEpicInternalLocalizationDefinition(Definition);
+        bSpecialException |= IsEpicInternalSpecialException(Definition);
 
         // @HACK: https://jira.it.epicgames.com/browse/SOL-8201 These fields were accidentally marked <public> in 36.00 but should have been <private>.
         if (VerseFN::UploadedAtFNVersion::ForcePublicInternalTransformsOnTransformComponent(_Package._UploadedAtFNVersion))
@@ -2235,7 +2358,30 @@ private:
         if (!_CurrentModule->IsSameOrChildOf(UsingModule)
             && UsingModule != _Program._VerseModule)
         {
-            CUTF8String UsingVersePath = UsingModule->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+            CUTF8String UsingVersePath;
+            const TArray<const CModule*> ModuleHierarchyLimitedByAvailable = GetModuleHierarchyLimitedByAvailableAttribute(UsingModule);
+            if (!ModuleHierarchyLimitedByAvailable.IsEmpty())
+            {
+                const CModule* ModuleInAvailableHierarchy = ModuleHierarchyLimitedByAvailable.Last();
+                if (const CScope* ModuleParentScope = ModuleInAvailableHierarchy->GetParentScope())
+                {
+                    UsingVersePath = ModuleParentScope->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+                }
+                else
+                {
+                    _Diagnostics->AppendGlitch(
+                        SGlitchResult(
+                            EDiagnostic::ErrDigest_DisallowedUsing,
+                            uLang::CUTF8String("Expecting `%s` to have an enclosing module since it is using the @available attribute.",
+                                *ModuleInAvailableHierarchy->GetName().AsString())),
+                        _CurrentGlitchAst);
+                }
+            }
+            else
+            {
+                UsingVersePath = UsingModule->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+            }
+
             if (_Usings.Find(UsingVersePath) == IndexNone)
             {
                 const CAstPackage* UsingPackage = Scope.GetPackage();
@@ -2264,13 +2410,48 @@ private:
         }
     }
 
-    TSRef<Verse::Vst::Node> GenerateForQualifier(const SQualifier& Qualifier) const
+    bool GetModuleHierarchyLimitedByAvailableAttributeImpl(const CModule* CurrentModule, TArray<const CModule*>& ModulesOut) const
+    {
+        if (!CurrentModule)
+        {
+            return false;
+        }
+        
+        ModulesOut.Add(CurrentModule);
+        
+        if (CurrentModule->GetAttributes().FindAttribute(_Program._availableClass, _Program))
+        {
+            return true;
+        }
+
+        if (const CScope* C = CurrentModule->GetParentScope())
+        {
+            return GetModuleHierarchyLimitedByAvailableAttributeImpl(C->GetModule(), ModulesOut);
+        }
+
+        return false;
+    }
+
+    // Returns the enclosing modules to `InModule` up to and including the closest enclosing module to `InModule` that is using the @available attribute (either explicitly or implicitly), in reverse order.
+    // I.e. the first element in the array is the leaf module `InModule`. If no module in this chain of enclosing scopes is using @available the returned array is empty.
+    TArray<const CModule*> GetModuleHierarchyLimitedByAvailableAttribute(const CModule* InModule) const
+    {
+        TArray<const CModule*> ModulesOut;
+        if (GetModuleHierarchyLimitedByAvailableAttributeImpl(InModule, ModulesOut))
+        {
+            return ModulesOut;
+        }
+
+        return {};
+    }
+
+    Verse::Vst::TNodeRef<Verse::Vst::Node> GenerateForQualifier(Verse::Vst::TNodeRef<Verse::Vst::Identifier> Identifier, const SQualifier& Qualifier, const CScope* Scope) const
     {
         if (Qualifier._Type == SQualifier::EType::Local)
         {
             return GenerateUseOfIntrinsic("local");
         }
-        const CLogicalScope* LogicalScope;
+        const CScope* LogicalScope;
         if (Qualifier._Type == SQualifier::EType::NominalType)
         {
             ULANG_ASSERTF(Qualifier.GetNominalType(), "Invalid qualifier state encountered.");
@@ -2278,68 +2459,131 @@ private:
             // logic to use the minimum qualification path possible.
             const CDefinition* Definition = Qualifier.GetNominalType()->Definition();
             LogicalScope = Definition->DefinitionAsLogicalScopeNullable();
+            
+            // Only ever use the "MyModule." way of qualifying things outside of the MyModule itself.
+            const CModule* Module = LogicalScope->GetModule();
+            const TArray<const CModule*> ModuleHierarchyLimitedByAvailable = GetModuleHierarchyLimitedByAvailableAttribute(Module);
+            if (!ModuleHierarchyLimitedByAvailable.IsEmpty()
+                && Scope 
+                &&!Scope->IsSameOrChildOf(Module))
+            {
+                if (!LogicalScope->IsModuleOrSnippet())
+                {
+                    // NominalType is a class/interface — the @available module prefix applies to the type, not the member.
+                    SQualifier TypeQualifier = Definition->GetImplicitQualifier();
+                    if (!TypeQualifier.IsUnspecified())
+                    {
+                        Verse::Vst::TNodeRef<Verse::Vst::Identifier> TypeIdentifier = Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New(
+                            Definition->AsNameStringView(), NullWhence());
+                        Verse::Vst::TNodeRef<Verse::Vst::Node> TypeQualifierNode = GenerateForQualifier(
+                            TypeIdentifier, TypeQualifier, Scope);
+                        TypeIdentifier->AppendChild(TypeQualifierNode);
+                        return TypeIdentifier;
+                    }
+                }
+                else
+                {
+                    for (const CModule* ModuleInAvailableHierarchy : ModuleHierarchyLimitedByAvailable)
+                    {
+                        CUTF8String IdentifierPrefix = ModuleInAvailableHierarchy->GetName().AsString();
+                        Identifier->_OriginalCode = IdentifierPrefix + "." + Identifier->_OriginalCode;
+                        LogicalScope = ModuleInAvailableHierarchy->GetParentScope();
+                    }
+                }
+            }
         }
         else
         {
             ULANG_ASSERT(Qualifier._Type == SQualifier::EType::LogicalScope);
             LogicalScope = Qualifier.GetLogicalScope();
         }
+
         ULANG_ASSERT(LogicalScope);
         CUTF8String QualifierPath = LogicalScope->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
-        return TSRef<Verse::Vst::PathLiteral>::New(QualifierPath, NullWhence());
-    }
-
-    static const CClass* ScopeAsClass(const CScope& Scope)
-    {
-        return Scope.GetKind() == CScope::EKind::Class ? static_cast<const CClass*>(&Scope) : nullptr;
-    }
-
-    static const CInterface* ScopeAsInterface(const CScope& Scope)
-    {
-        return Scope.GetKind() == CScope::EKind::Interface ? static_cast<const CInterface*>(&Scope) : nullptr;
+        return Verse::Vst::TNodeRef<Verse::Vst::PathLiteral>::New(QualifierPath, NullWhence());
     }
 
     bool NeedsQualification(CSymbol Symbol, const CScope* Scope) const
     {
-        if (const SSymbolDefinitionArray* Definitions = _Program.GetDefinitionsBySymbol(Symbol))
+        ULANG_ASSERT(Scope); // Workaround StaticAnalyzer bug: spurious warning C28182: Dereferencing NULL pointer
+        const CDefinition* UnambiguousResolution = nullptr;
+
+        auto ProcessDefinition = [&](const CDefinition* Definition) -> bool
         {
-            const CDefinition* UnambiguousResolution = nullptr;
-            for (const CDefinition* Definition : *Definitions)
+            if (!UnambiguousResolution)
             {
-                if (Definition->_EnclosingScope.IsModuleOrSnippet()
-                    || Scope->IsSameOrChildOf(&Definition->_EnclosingScope)
-                    || (ScopeAsClass(*Scope) && ScopeAsClass(Definition->_EnclosingScope) && ScopeAsClass(*Scope)->IsClass(*ScopeAsClass(Definition->_EnclosingScope)))
-                    || (ScopeAsClass(*Scope) && ScopeAsInterface(Definition->_EnclosingScope) && ScopeAsClass(*Scope)->ImplementsInterface(*ScopeAsInterface(Definition->_EnclosingScope)))
-                    || (ScopeAsInterface(*Scope) && ScopeAsInterface(Definition->_EnclosingScope) && ScopeAsInterface(*Scope)->IsInterface(*ScopeAsInterface(Definition->_EnclosingScope))))
+                UnambiguousResolution = Definition;
+            }
+            else if (Definition->GetImplicitQualifier() != UnambiguousResolution->GetImplicitQualifier())
+            {
+                return true;
+            }
+            return false;
+        };
+
+        // Source 1: Global (module/snippet) definitions — these could become visible
+        // through `using` directives added by digest amalgamation.
+        if (const SSymbolDefinitionArray* GlobalDefinitions = _Program.GetGlobalDefinitionsBySymbol(Symbol))
+        {
+            for (const CDefinition* Definition : *GlobalDefinitions)
+            {
+                if (ProcessDefinition(Definition))
                 {
-                    if (!UnambiguousResolution)
-                    {
-                        UnambiguousResolution = Definition;
-                    }
-                    else if (Definition->GetImplicitQualifier() != UnambiguousResolution->GetImplicitQualifier())
+                    return true;
+                }
+            }
+        }
+
+        // Source 2: Non-global definitions visible from Scope via scope hierarchy
+        // and inheritance. Walk up from Scope, stopping at module/snippet scopes
+        // (already covered by Source 1). At each logical scope, FindDefinitions
+        // handles inheritance (superclasses, interfaces) automatically.
+        for (const CScope* WalkScope = Scope;
+             WalkScope && !WalkScope->IsModuleOrSnippet();
+             WalkScope = WalkScope->GetParentScope())
+        {
+            if (const CLogicalScope* LogicalScope = WalkScope->AsLogicalScopeNullable())
+            {
+                for (CDefinition* Definition : LogicalScope->FindDefinitions(Symbol))
+                {
+                    if (ProcessDefinition(Definition))
                     {
                         return true;
                     }
                 }
             }
         }
+
+        if (UnambiguousResolution)
+        {
+            const CModule* EnclosingModule = UnambiguousResolution->_EnclosingScope.GetModule();
+            const TArray<const CModule*> ModuleHierarchyLimitedByAvailable = GetModuleHierarchyLimitedByAvailableAttribute(EnclosingModule);
+            if (!ModuleHierarchyLimitedByAvailable.IsEmpty()
+                && UnambiguousResolution->DefinitionAsLogicalScopeNullable()
+                && EnclosingModule && !Scope->IsSameOrChildOf(EnclosingModule))
+            {
+                return true;
+            }
+        }
+
         return false;
     }
 
-    TSRef<Verse::Vst::Identifier> GenerateIdentifierWithQualifierIfNeeded(CUTF8StringView IdentifierString, CSymbol SymbolToResolve, SQualifier ImplicitQualifier, const CScope* Scope, bool bNeverQualify = false) const
+    Verse::Vst::TNodeRef<Verse::Vst::Identifier> GenerateIdentifierWithQualifierIfNeeded(CUTF8StringView IdentifierString, CSymbol SymbolToResolve, SQualifier ImplicitQualifier, const CScope* Scope, bool bNeverQualify = false) const
     {
         using namespace Verse::Vst;
 
-        TSRef<Identifier> IdentifierNode = TSRef<Identifier>::New(IdentifierString, NullWhence());
+        TNodeRef<Identifier> IdentifierNode = TNodeRef<Identifier>::New(IdentifierString, NullWhence());
 
-        TSPtr<Node> QualifierNode;
+        TNodePtr<Node> QualifierNode;
         if (!ImplicitQualifier.IsUnspecified())
         {
             if (!bNeverQualify && NeedsQualification(SymbolToResolve, Scope))
             {
-                QualifierNode = GenerateForQualifier(ImplicitQualifier);
+                QualifierNode = GenerateForQualifier(IdentifierNode, ImplicitQualifier, Scope);
             }
         }
+
         if (QualifierNode)
         {
             IdentifierNode->AppendChild(QualifierNode.AsRef());
@@ -2348,43 +2592,62 @@ private:
         return IdentifierNode;
     }
 
-    TSRef<Verse::Vst::Identifier> GenerateUnderscore() const
+    Verse::Vst::TNodeRef<Verse::Vst::Identifier> GenerateUnderscore() const
     {
-        return TSRef<Verse::Vst::Identifier>::New(_Underscore.AsStringView(), NullWhence());
+        return Verse::Vst::TNodeRef<Verse::Vst::Identifier>::New(_Underscore.AsStringView(), NullWhence());
     }
 
-    TSRef<Verse::Vst::Identifier> GenerateDefinitionIdentifier(CUTF8StringView IdentifierString, const CDefinition& Definition, bool bNeverQualify = false) const
+    Verse::Vst::TNodeRef<Verse::Vst::Identifier> GenerateDefinitionIdentifier(CUTF8StringView IdentifierString, const CDefinition& Definition, bool bNeverQualify = false) const
     {
         return GenerateIdentifierWithQualifierIfNeeded(IdentifierString, Definition.GetName(), Definition.GetImplicitQualifier(), &Definition._EnclosingScope, bNeverQualify);
     }
 
-    TSRef<Verse::Vst::Identifier> GenerateDefinitionIdentifier(const CDefinition& Definition, bool bNeverQualify = false) const
+    Verse::Vst::TNodeRef<Verse::Vst::Identifier> GenerateDefinitionIdentifier(const CDefinition& Definition, bool bNeverQualify = false) const
     {
         return GenerateIdentifierWithQualifierIfNeeded(Definition.AsNameStringView(), Definition.GetName(), Definition.GetImplicitQualifier(), &Definition._EnclosingScope, bNeverQualify);
     }
 
-    TSRef<Verse::Vst::Identifier> GenerateUseOfDefinition(const CDefinition& Definition) const
+    Verse::Vst::TNodeRef<Verse::Vst::Identifier> GenerateUseOfDefinition(const CDefinition& Definition) const
     {
         DeclareDependencyOnScope(Definition._EnclosingScope);
         return GenerateIdentifierWithQualifierIfNeeded(Definition.AsNameStringView(), Definition.GetName(), Definition.GetImplicitQualifier(), _CurrentScope);
     }
 
-    TSRef<Verse::Vst::Identifier> GenerateUseOfIntrinsic(const CUTF8StringView& IntrinsicName) const
+    Verse::Vst::TNodeRef<Verse::Vst::Identifier> GenerateUseOfIntrinsic(const CUTF8StringView& IntrinsicName) const
     {
         return GenerateIdentifierWithQualifierIfNeeded(IntrinsicName, _Program.GetSymbols()->AddChecked(IntrinsicName), SQualifier::NominalType(_Program._VerseModule), _CurrentScope);
     }
 
-    // Temporary helper function for identifying localization-related definitions 
-    // that are EpicInternal but are required to appear in the digest for user code
-    // to see.
-    bool IsEpicInternalLocalizationDefinition(const CDefinition& Definition) const
+    // Temporary helper function for identifying definitions that are EpicInternal but are required
+    // to appear in the digest for user code to see.
+    bool IsEpicInternalSpecialException(const CDefinition& Definition) const
     {
+        if (Definition.DerivedAccessLevel()._Kind != SAccessLevel::EKind::EpicInternal)
+        {
+            return false;
+        }
+
         bool Result = false;
 
-        Result |= (Definition.DerivedAccessLevel()._Kind == SAccessLevel::EKind::EpicInternal) && Definition.AsNameStringView() == "MakeMessageInternal";
-        Result |= (Definition.DerivedAccessLevel()._Kind == SAccessLevel::EKind::EpicInternal) && Definition.AsNameStringView() == "MakeLocalizableValue";
-        Result |= (Definition.DerivedAccessLevel()._Kind == SAccessLevel::EKind::EpicInternal) && Definition.AsNameStringView() == "LocalizeValue";
-        Result |= (Definition.DerivedAccessLevel()._Kind == SAccessLevel::EKind::EpicInternal) && Definition.AsNameStringView().StartsWith("localizable_");
+        // localization
+        {
+            const CUTF8String Path = GetQualifiedNameString(Definition);
+            Result |= Path == "(/Verse.org/Verse:)MakeMessageInternal";
+            Result |= Path == "(/Verse.org/Verse:)MakeLocalizableValue";
+            Result |= Path == "(/Verse.org/Simulation:)MakeLocalizableValue";
+            Result |= Path == "(/Verse.org/Verse:)LocalizeValue";
+            // TODO: (yiliang.siew) This is a HACK since `MakeLocalizableValue` references `llm_string`, which is
+            // `<epic_internal>` and thus needs to be exposed in the digests.
+            Result |= Path == "(/Verse.org/Verse:)llm_string";
+            Result |= Path.ToStringView().StartsWith("(/Verse.org/Verse:)localizable_");
+        }
+
+        // <predicts>
+        {
+            const CUTF8String Path = GetQualifiedNameString(Definition);
+            Result |= Path == "(/Verse.org/Predicts:)PredictsServerRegisterObject";
+            Result |= Path == "(/Verse.org/Predicts:)PredictsIsRunningOnServer";
+        }
 
         return Result;
     }

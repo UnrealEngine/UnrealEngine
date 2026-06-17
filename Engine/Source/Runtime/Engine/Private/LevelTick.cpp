@@ -30,6 +30,7 @@
 #include "Rendering/RenderCommandPipes.h"
 #include "Stats/ThreadIdleStats.h"
 #include "SkeletalMeshUpdater.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 #if !UE_SERVER
 #include "IMediaModule.h"
@@ -101,6 +102,7 @@ DEFINE_STAT(STAT_PostTickComponentUpdate);
 DEFINE_STAT(STAT_PostTickComponentUpdateWait);
 
 DECLARE_CYCLE_STAT(TEXT("OnEndOfFrameUpdateDuringTick"), STAT_OnEndOfFrameUpdateDuringTick, STATGROUP_Game);
+TRACE_DECLARE_INT_COUNTER(UObjectCount, TEXT("UObject Count"));
 
 DEFINE_STAT(STAT_TickTime);
 DEFINE_STAT(STAT_WorldTickTime);
@@ -320,18 +322,18 @@ void FDetailedTickStats::DumpStats()
 		Totals.Count		= 0;
 
 		// Dump tick stats sorted by total time.
-		UE_LOG(LogLevel, Log, TEXT("Per object stats, frame # %llu"), (uint64)GFrameCounter);
+		UE_LOGF(LogLevel, Log, "Per object stats, frame # %llu", (uint64)GFrameCounter);
 		for( int32 i=0; i<SortedTickStats.Num(); i++ )
 		{
 			const FTickStats& TickStats = SortedTickStats[i];
 			if( i<NumObjectsToReport )
 			{
-				UE_LOG(LogLevel, Log, TEXT("%5.2f ms, %4i instances, avg cost %5.3f, %s"), 1000 * TickStats.TotalTime, TickStats.Count, (TickStats.TotalTime/TickStats.Count) * 1000, *TickStats.ObjectPathName ); 
+				UE_LOGF(LogLevel, Log, "%5.2f ms, %4i instances, avg cost %5.3f, %ls", 1000 * TickStats.TotalTime, TickStats.Count, (TickStats.TotalTime/TickStats.Count) * 1000, *TickStats.ObjectPathName ); 
 			}
 			Totals.TotalTime += TickStats.TotalTime;
 			Totals.Count	 += TickStats.Count;
 		}
-		UE_LOG(LogLevel, Log, TEXT("Total time spent %s %4i instances: %5.2f"), *OperationPerformed, Totals.Count, Totals.TotalTime * 1000 );
+		UE_LOGF(LogLevel, Log, "Total time spent %ls %4i instances: %5.2f", *OperationPerformed, Totals.Count, Totals.TotalTime * 1000 );
 
 #if LOG_DETAILED_DUMPSTATS
 		if (GLogDetailedDumpStats)
@@ -339,18 +341,18 @@ void FDetailedTickStats::DumpStats()
 			Totals.TotalTime	= 0;
 			Totals.Count		= 0;
 
-			UE_LOG(LogLevel, Log, TEXT("Detailed object stats, frame # %i"), GFrameCounter);
+			UE_LOGF(LogLevel, Log, "Detailed object stats, frame # %i", GFrameCounter);
 			for( int32 i=0; i<SortedTickStatsDetailed.Num(); i++ )
 			{
 				const FTickStats& TickStats = SortedTickStatsDetailed(i);
 				if( i<NumObjectsToReport*10 )
 				{
-					UE_LOG(LogLevel, Log, TEXT("avg cost %5.3f, %s %s"),(TickStats.TotalTime/TickStats.Count) * 1000, *TickStats.ObjectPathName, *TickStats.ObjectDetailedInfo ); 
+					UE_LOGF(LogLevel, Log, "avg cost %5.3f, %ls %ls",(TickStats.TotalTime/TickStats.Count) * 1000, *TickStats.ObjectPathName, *TickStats.ObjectDetailedInfo ); 
 				}
 				Totals.TotalTime += TickStats.TotalTime;
 				Totals.Count	 += TickStats.Count;
 			}
-			UE_LOG(LogLevel, Log, TEXT("Total time spent %s %4i instances: %5.2f"), *OperationPerformed, Totals.Count, Totals.TotalTime * 1000 );
+			UE_LOGF(LogLevel, Log, "Total time spent %ls %4i instances: %5.2f", *OperationPerformed, Totals.Count, Totals.TotalTime * 1000 );
 		}
 #endif // LOG_DETAILED_DUMPSTATS
 
@@ -503,7 +505,7 @@ public:
 			bShouldChangeVisibility	= false;
 			break;
 		default:
-			UE_LOG(LogLevel, Fatal,TEXT("Unsupported usage %i"),(int32)Usage);
+			UE_LOGF(LogLevel, Fatal,"Unsupported usage %i",(int32)Usage);
 		}
 	}
 
@@ -574,7 +576,7 @@ void UWorld::ProcessLevelStreamingVolumes(FVector* OverrideViewLocation)
 	bool bStreamingVolumesAreRelevant = false;
 	for (FConstPlayerControllerIterator Iterator = GetPlayerControllerIterator(); Iterator; ++Iterator)
 	{
-		if (!Iterator->IsRemote())
+		if (Iterator->GetResidence() != EResidence::Remote)
 		{
 			APlayerController* PlayerActor = Iterator->Get();
 			if (PlayerActor && PlayerActor->bIsUsingStreamingVolumes)
@@ -619,7 +621,7 @@ void UWorld::ProcessLevelStreamingVolumes(FVector* OverrideViewLocation)
 		// volumes that contain player viewpoints.
 		for( FConstPlayerControllerIterator Iterator = GetPlayerControllerIterator(); Iterator; ++Iterator )
 		{
-			if (Iterator->IsRemote())
+			if (Iterator->GetResidence() == EResidence::Remote)
 			{
 				continue;
 			}
@@ -933,7 +935,7 @@ void UWorld::ClearActorComponentEndOfFrameUpdate(UActorComponent* Component)
 
 	if (Component->IsRenderStateUpdating())
 	{
-		UE_LOG(LogLevel, Fatal, TEXT("Calling ClearActorComponentEndOfFrameUpdate on component %s but it is currently being updated. The component was marked for early update with MarkForNeededEndOfFrameUpdate but is being modified after the early update task was kicked. This is a race condition. Use AllowAsyncRenderThreadUpdates{Editor, EditorGameWorld} 1 to disable async updates to work around this issue."), *Component->GetReadableName());
+		UE_LOGF(LogLevel, Fatal, "Calling ClearActorComponentEndOfFrameUpdate on component %ls but it is currently being updated. The component was marked for early update with MarkForNeededEndOfFrameUpdate but is being modified after the early update task was kicked. This is a race condition. Use AllowAsyncRenderThreadUpdates{Editor, EditorGameWorld} 1 to disable async updates to work around this issue.", *Component->GetReadableName());
 	}
 
 	const uint32 CurrentState = Component->GetMarkedForEndOfFrameUpdateState();
@@ -971,7 +973,7 @@ void UWorld::MarkActorComponentForNeededEndOfFrameUpdate(UActorComponent* Compon
 
 	if (Component->IsRenderStateUpdating())
 	{
-		UE_LOG(LogLevel, Fatal, TEXT("Calling ClearActorComponentEndOfFrameUpdate on component %s but it is currently being updated. The component was marked for early update with MarkForNeededEndOfFrameUpdate but is being modified after the early update task was kicked. This is a race condition. Use AllowAsyncRenderThreadUpdates{Editor, EditorGameWorld} 1 to disable async updates to work around this issue."), *Component->GetReadableName());
+		UE_LOGF(LogLevel, Fatal, "Calling ClearActorComponentEndOfFrameUpdate on component %ls but it is currently being updated. The component was marked for early update with MarkForNeededEndOfFrameUpdate but is being modified after the early update task was kicked. This is a race condition. Use AllowAsyncRenderThreadUpdates{Editor, EditorGameWorld} 1 to disable async updates to work around this issue.", *Component->GetReadableName());
 	}
 
 	uint32 CurrentState = Component->GetMarkedForEndOfFrameUpdateState();
@@ -1037,7 +1039,6 @@ struct UWorld::FEndOfFrameUpdateContext
 {
 	TArray<TObjectPtr<UActorComponent>> Components;
 	TArray<TObjectPtr<UActorComponent>> Components_OnGameThread;
-	TArray<TObjectPtr<UActorComponent>> ComponentsToSync;
 	FSceneInterface::IPrimitiveTransformUpdater* PrimitiveTransformUpdater = nullptr;
 
 	void SetUpdating(bool bUpdating)
@@ -1123,6 +1124,10 @@ void UWorld::SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation Location
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(EndOfFrameUpdates);
 	CSV_SCOPED_SET_WAIT_STAT(EndOfFrameUpdates);
 
+#if WITH_STATE_STREAM
+	FStateStreamLaneScope LaneScope(StateStreamManager, LaneId);
+#endif
+
 	const bool bAsyncInTick = Location == EEndOfFrameUpdateLocation::Async && bInTick;
 
 	if (!bAsyncInTick)
@@ -1150,39 +1155,55 @@ void UWorld::SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation Location
 		}
 	};
 
-	const auto MergeSet = [](TArray<TObjectPtr<UActorComponent>>& Dst, TSet<TObjectPtr<UActorComponent>>& Src)
+	// Process OnPreEndOfFrameSync BEFORE moving the component arrays into the context.
+	// OnPreEndOfFrameSync can trigger WaitUntilTaskCompletes (e.g. cloth simulation), which pumps
+	// game-thread tasks. Those tasks can call MarkActorComponentForNeededEndOfFrameUpdate, which
+	// validates that already-marked components still exist at their stored array index. If we moved
+	// the arrays first, those indices would point into the moved-away (context-owned) data, causing
+	// a check failure. Processing sync first keeps the arrays in place and indices valid.
+	//
+	// We use a draining loop because OnPreEndOfFrameSync (or tasks pumped during it) may mark
+	// additional components for sync. The TSet is copied to a local TArray for safe iteration,
+	// then drained until no new sync components remain.
 	{
-		Dst.Reserve(Dst.Num() + Src.Num());
-		for (TObjectPtr<UActorComponent> Ptr : Src)
+		auto DrainSyncSet = [](TSet<TObjectPtr<UActorComponent>>& SyncSet)
 		{
-			Dst.Emplace(Ptr);
+			while (!SyncSet.IsEmpty())
+			{
+				TSet<TObjectPtr<UActorComponent>> LocalSync = MoveTemp(SyncSet);
+				SyncSet.Reset();
+
+				for (UActorComponent* Component : LocalSync)
+				{
+					if (Component)
+					{
+						check(!IsValid(Component) || Component->GetMarkedForPreEndOfFrameSync());
+						if (IsValid(Component))
+						{
+							Component->OnPreEndOfFrameSync();
+						}
+						FMarkComponentEndOfFrameUpdateState::ClearMarkedForPreEndOfFrameSync(Component);
+					}
+				}
+			}
+		};
+
+		DrainSyncSet(ComponentsThatNeedPreEndOfFrameSync_AsyncTick);
+
+		if (!bAsyncInTick)
+		{
+			DrainSyncSet(ComponentsThatNeedPreEndOfFrameSync);
 		}
-		Src.Reset();
-	};
+	}
 
 	FEndOfFrameUpdateContext* Context = new FEndOfFrameUpdateContext();
 	MergeArray(Context->Components, ComponentsThatNeedEndOfFrameUpdate_AsyncTick);
-	MergeSet(Context->ComponentsToSync, ComponentsThatNeedPreEndOfFrameSync_AsyncTick);
 
 	if (!bAsyncInTick)
 	{
 		MergeArray(Context->Components, ComponentsThatNeedEndOfFrameUpdate);
-		MergeSet(Context->ComponentsToSync, ComponentsThatNeedPreEndOfFrameSync);
 		Context->Components_OnGameThread = MoveTemp(ComponentsThatNeedEndOfFrameUpdate_OnGameThread);
 		ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Empty(Context->Components_OnGameThread.Num());
-	}
-
-	for (UActorComponent* Component : Context->ComponentsToSync)
-	{
-		if (Component)
-		{
-			check(!IsValid(Component) || Component->GetMarkedForPreEndOfFrameSync());
-			if (IsValid(Component))
-			{
-				Component->OnPreEndOfFrameSync();
-			}
-			FMarkComponentEndOfFrameUpdateState::ClearMarkedForPreEndOfFrameSync(Component);
-		}
 	}
 
 	// If we have a previous context active, then force this one to run asynchronously as well. They are not allowed to touch
@@ -1310,6 +1331,10 @@ void UWorld::StartAsyncSendAllEndOfFrameUpdates()
 
 void UWorld::FinishAsyncSendAllEndOfFrameUpdates()
 {
+#if WITH_STATE_STREAM
+	FStateStreamLaneScope LaneScope(StateStreamManager, LaneId);
+#endif
+
 	if (!EndOfFrameUpdateContexts.IsEmpty())
 	{
 		Scene->GetSkeletalMeshUpdater()->EndAsyncPushCommands();
@@ -1448,12 +1473,12 @@ static void RecordWorldCountsToCSV(UWorld* World, bool bDoingActorTicks)
 				}
 			}
 
-			static FName TotalActorCountStatName(TEXT("TotalActorCount"));
+			static FName TotalActorCountStatName("TotalActorCount");
 			FCsvProfiler::Get()->RecordCustomStat(TotalActorCountStatName, CSV_CATEGORY_INDEX(ActorCount), CSVActorTotalCount, ECsvCustomStatOp::Set);
 		}
 
 #if CSV_TRACK_UOBJECT_COUNT
-		static const FName TotalObjectCountStatName(TEXT("Total"));
+		static const FName TotalObjectCountStatName("Total");
 		FCsvProfiler::Get()->RecordCustomStat(TotalObjectCountStatName, CSV_CATEGORY_INDEX(ObjectCount), UObjectStats::GetUObjectCount(), ECsvCustomStatOp::Set);
 #endif
 	}
@@ -1485,6 +1510,10 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 	{
 		return;
 	}
+
+#if WITH_STATE_STREAM
+	FStateStreamLaneScope LaneScope(StateStreamManager, LaneId);
+#endif
 
 	UE::Stats::FThreadIdleStats::BeginCriticalPath();
 
@@ -1655,7 +1684,7 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 	{
 		// tick media framework pre-engine
 		// (needs to be delayed post movie scene tick delegates handling, sif they are used - otherwise is triggered elsewhere)
-		static const FName MediaModuleName(TEXT("Media"));
+		static const FName MediaModuleName("Media");
 		IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>(MediaModuleName);
 		if (MediaModule != nullptr)
 		{
@@ -1806,7 +1835,7 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 				// Update cameras last. This needs to be done before NetUpdates, and after all actors have been ticked.
 				for( FConstPlayerControllerIterator Iterator = GetPlayerControllerIterator(); Iterator; ++Iterator )
 				{
-					if (Iterator->IsRemote())
+					if (Iterator->GetResidence() == EResidence::Remote)
 					{
 						continue;
 					}
@@ -1941,6 +1970,7 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 		GEngine->ConditionalCollectGarbage();
 	}
 	
+	TRACE_COUNTER_SET(UObjectCount, GUObjectArray.GetObjectArrayNumMinusAvailable());
 
 	// players only request from last frame
 	if (bPlayersOnlyPending)
@@ -1976,11 +2006,11 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 	{
 		const FString WarningMessage = FString::Printf( TEXT("%d PAWN SPAWNS THIS FRAME! "), ThisFramePawnSpawns.Num() );
 
-		UE_LOG(LogLevel, Warning, TEXT("%s"), *WarningMessage );
+		UE_LOGF(LogLevel, Warning, "%ls", *WarningMessage );
 		// print out the pawns that were spawned
 		for(int32 i=0; i<ThisFramePawnSpawns.Num(); i++)
 		{
-			UE_LOG(LogLevel, Warning, TEXT("%s"), *ThisFramePawnSpawns[i]);
+			UE_LOGF(LogLevel, Warning, "%ls", *ThisFramePawnSpawns[i]);
 		}
 
 		if( IsGameWorld() && GAreScreenMessagesEnabled && ThisFramePawnSpawns.Num() > GEngine->NumPawnsAllowedToBeSpawnedInAFrame )
@@ -2031,8 +2061,8 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 	FWorldDelegates::OnWorldTickEnd.Broadcast(this, TickType, DeltaSeconds);
 
 #if WITH_STATE_STREAM
-	StateStreamManager->Game_EndTick(RealTimeSeconds);
-	StateStreamManager->Game_BeginTick();
+	StateStreamManager->Game_EndTick(RealTimeSeconds, LaneId);
+	StateStreamManager->Game_BeginTick(LaneId);
 #endif
 
 	UE::Stats::FThreadIdleStats::EndCriticalPath();
@@ -2044,10 +2074,10 @@ void UWorld::CleanupActors()
 	// actors shouldn't be deleted during gameplay.
 	for (ULevel* Level : Levels)
 	{
-		// Don't compact actors array for levels that are currently in the process of being made visible as the
-		// code that spreads this work across several frames relies on the actor count not changing as it keeps
+		// Don't compact actors array for levels that are currently in the process of being made visible or invisible
+		// as the code that spreads this work across several frames relies on the actor count not changing as it keeps
 		// an index into the array.
-		if( ensure(Level != nullptr) && !IsLevelMakingVisible(Level))
+		if( ensure(Level != nullptr) && !IsLevelMakingVisible(Level) && !IsLevelMakingInvisible(Level))
 		{
 			// Actor 0 (world info) and 1 (default brush) are special and should never be removed from the actor array even if NULL
 			const int32 FirstDynamicIndex = 2;

@@ -302,6 +302,14 @@ validate_mem (unw_word_t addr)
   return 0;
 }
 
+/* ===== BEGIN UE MODIFICATION: validate-fault observation state =====
+   x86_64 access_mem receives the packed as_arg (ucontext*|validate bit), not
+   a struct cursor pointer, so fault state lives in thread-local storage
+   rather than on the cursor. Read back via unw_check_validate_fault / unw_get_validate_fault_addr */
+static _Thread_local int        ue_x86_64_validate_fault;
+static _Thread_local unw_word_t ue_x86_64_validate_fault_addr;
+/* ===== END UE MODIFICATION ===== */
+
 static int
 access_mem (unw_addr_space_t as, unw_word_t addr, unw_word_t *val, int write,
             void *arg)
@@ -317,6 +325,10 @@ access_mem (unw_addr_space_t as, unw_word_t addr, unw_word_t *val, int write,
       if (unlikely (AS_ARG_GET_VALIDATE(arg))
           && unlikely (validate_mem (addr))) {
         Debug (16, "mem[%016lx] -> invalid\n", addr);
+        /* ===== BEGIN UE MODIFICATION: record fault for caller observation ===== */
+        ue_x86_64_validate_fault = 1;
+        ue_x86_64_validate_fault_addr = addr;
+        /* ===== END UE MODIFICATION ===== */
         return -1;
       }
       *val = *(unw_word_t *) addr;
@@ -411,5 +423,39 @@ x86_64_local_addr_space_init (void)
   local_addr_space.acc.get_proc_name = get_static_proc_name;
   unw_flush_cache (&local_addr_space, 0, 0);
 }
+
+/* ===== BEGIN UE MODIFICATION: validate_mem public API =====
+   Mirrors src/aarch64/Ginit.c. The x86_64 cursor packs the validate flag
+   into cursor->as_arg's LSB (see AS_ARG_VALIDATE_MASK in tdep-x86_64/
+   libunwind_i.h) rather than holding it as a struct field, so unw_set_validate
+   writes the LSB directly. Fault observation state is the file-static
+   ue_x86_64_validate_fault{,_addr} pair defined above -- unw_set_validate
+   clears it, access_mem writes it, unw_check_validate_fault /
+   unw_get_validate_fault_addr read it. Callers should call unw_set_validate
+   before trusting unw_check_validate_fault (no cross-init reset). */
+void
+unw_set_validate (unw_cursor_t *cursor, int v)
+{
+  struct cursor *c = (struct cursor *)cursor;
+  uintptr_t *packed = (uintptr_t *) &c->dwarf.as_arg;
+  *packed = (*packed & AS_ARG_UCONTEXT_MASK) | (AS_ARG_VALIDATE_MASK & (uintptr_t) v);
+  ue_x86_64_validate_fault = 0;
+  ue_x86_64_validate_fault_addr = 0;
+}
+
+int
+unw_check_validate_fault (unw_cursor_t *cursor)
+{
+  (void) cursor;
+  return ue_x86_64_validate_fault;
+}
+
+unw_word_t
+unw_get_validate_fault_addr (unw_cursor_t *cursor)
+{
+  (void) cursor;
+  return ue_x86_64_validate_fault_addr;
+}
+/* ===== END UE MODIFICATION ===== */
 
 #endif /* !UNW_REMOTE_ONLY */

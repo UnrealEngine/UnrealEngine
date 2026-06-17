@@ -1,7 +1,7 @@
 ================================================================================
 Software Name: Boost
-Version: 1.85.0
-URL: https://github.com/boostorg/boost/blob/boost-1.85.0/LICENSE_1_0.txt
+Version: 1.88.0
+URL: https://github.com/boostorg/boost/blob/boost-1.88.0/LICENSE_1_0.txt
 ================================================================================
 Boost Software License - Version 1.0 - August 17th, 2003
 

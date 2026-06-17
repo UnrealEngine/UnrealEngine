@@ -36,14 +36,14 @@ bool FPCGPrintGrammarElement::ExecuteInternal(FPCGContext* Context) const
 
 	FPCGGrammarResult Result = PCGGrammar::Parse(Settings->Grammar);
 
-	FStringBuilderBase Description;
+	TStringBuilder<0> Description;
 
 	for (const FPCGGrammarResult::FLog& Log : Result.GetLogs())
 	{
 		switch (Log.Verbosity)
 		{
 			case FPCGGrammarResult::ELogType::Log:
-				UE_LOG(LogPCG, Log, TEXT("%s"), *Log.Message.ToString());
+				UE_LOGF(LogPCG, Log, "%ls", *Log.Message.ToString());
 				break;
 			case FPCGGrammarResult::ELogType::Warning:
 				PCGLog::LogWarningOnGraph(Log.Message, Context);

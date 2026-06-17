@@ -12,7 +12,7 @@
 #define INSIGHTS_ENSURE(...)
 
 // Sort by name (ascending).
-#define INSIGHTS_DEFAULT_SORTING_NODES(A, B) return A->GetName().LexicalLess(B->GetName());
+#define INSIGHTS_DEFAULT_SORTING_NODES(A, B) return (A->GetDisplayName().CompareTo(B->GetDisplayName()) < 0);
 //#define INSIGHTS_DEFAULT_SORTING_NODES(A, B) return A->GetDefaultSortOrder() < B->GetDefaultSortOrder();
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::StatsNode"

@@ -206,7 +206,7 @@ namespace EpicGames.Core
 		/// <param name="reader">Reader to deserialize from</param>
 		public static Guid ReadGuidNetOrder(this IMemoryReader reader)
 		{
-			Guid guid = new Guid(reader.GetMemory(16).Slice(0, 16).Span);
+			Guid guid = new(reader.GetMemory(16).Slice(0, 16).Span);
 			reader.Advance(16);
 			return guid;
 		}
@@ -294,7 +294,7 @@ namespace EpicGames.Core
 		{
 			int length = (int)reader.ReadUnsignedVarInt();
 
-			List<T> list = new List<T>(length);
+			List<T> list = new(length);
 			for (int idx = 0; idx < length; idx++)
 			{
 				list.Add(readItem(reader));
@@ -428,7 +428,7 @@ namespace EpicGames.Core
 		/// <param name="comparer">Comparer for the new dictionary</param>
 		public static Dictionary<TKey, TValue> ReadDictionary<TKey, TValue>(this IMemoryReader reader, Func<TKey> readKey, Func<TValue> readValue, IEqualityComparer<TKey>? comparer = null) where TKey : notnull
 		{
-			Dictionary<TKey, TValue> dictionary = new Dictionary<TKey, TValue>(comparer);
+			Dictionary<TKey, TValue> dictionary = new(comparer);
 			ReadDictionary(reader, dictionary, readKey, readValue);
 			return dictionary;
 		}
@@ -442,7 +442,7 @@ namespace EpicGames.Core
 		/// <param name="comparer">Comparer for the new dictionary</param>
 		public static Dictionary<TKey, TValue> ReadDictionary<TKey, TValue>(this IMemoryReader reader, Func<IMemoryReader, TKey> readKey, Func<IMemoryReader, TValue> readValue, IEqualityComparer<TKey>? comparer = null) where TKey : notnull
 		{
-			Dictionary<TKey, TValue> dictionary = new Dictionary<TKey, TValue>(comparer);
+			Dictionary<TKey, TValue> dictionary = new(comparer);
 			ReadDictionary(reader, dictionary, readKey, readValue);
 			return dictionary;
 		}

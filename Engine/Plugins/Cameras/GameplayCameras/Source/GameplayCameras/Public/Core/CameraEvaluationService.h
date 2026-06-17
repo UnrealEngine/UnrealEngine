@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Core/CameraNodeEvaluator.h"
 #include "Core/CameraObjectRtti.h"
 #include "Debug/CameraDebugBlockFwd.h"
 #include "GameplayCameras.h"
@@ -21,10 +22,11 @@ enum class ECameraEvaluationServiceFlags
 {
 	None = 0,
 	NeedsPreUpdate = 1 << 0,
-	NeedsPostUpdate = 1 << 1,
-	NeedsRootCameraNodeEvents = 1 << 2,
+	NeedsPostCameraDirectorUpdate = 1 << 1,
+	NeedsPostUpdate = 1 << 2,
+	NeedsRootCameraNodeEvents = 1 << 3,
 
-	Default = NeedsPreUpdate | NeedsPostUpdate | NeedsRootCameraNodeEvents
+	Default = NeedsPreUpdate | NeedsPostCameraDirectorUpdate | NeedsPostUpdate | NeedsRootCameraNodeEvents
 };
 ENUM_CLASS_FLAGS(ECameraEvaluationServiceFlags);
 
@@ -45,6 +47,7 @@ struct FCameraEvaluationServiceUpdateParams
 {
 	FCameraSystemEvaluator* Evaluator = nullptr;
 	float DeltaTime = 0.f;
+	ECameraNodeEvaluationType EvaluationType = ECameraNodeEvaluationType::Standard;
 };
 
 /** Result structure for updating an evaluation service. */
@@ -79,6 +82,8 @@ public:
 	void Initialize(const FCameraEvaluationServiceInitializeParams& Params);
 	/** Runs at the start of the camera system update. */
 	void PreUpdate(const FCameraEvaluationServiceUpdateParams& Params, FCameraEvaluationServiceUpdateResult& OutResult);
+	/** Runs after the camera director update. */
+	void PostCameraDirectorUpdate(const FCameraEvaluationServiceUpdateParams& Params, FCameraEvaluationServiceUpdateResult& OutResult);
 	/** Runs at the end of the camera system update. */
 	void PostUpdate(const FCameraEvaluationServiceUpdateParams& Params, FCameraEvaluationServiceUpdateResult& OutResult);
 	/** Tears down the evaluation service. */
@@ -96,8 +101,6 @@ public:
 
 	// Internal API.
 
-	void NotifyRootCameraNodeEvent(const FRootCameraNodeCameraRigEvent& InEvent);
-
 	ECameraEvaluationServiceFlags GetEvaluationServiceFlags() const { return PrivateFlags; }
 	bool HasAllEvaluationServiceFlags(ECameraEvaluationServiceFlags InFlags) const;
 
@@ -107,6 +110,8 @@ protected:
 	virtual void OnInitialize(const FCameraEvaluationServiceInitializeParams& Params) {}
 	/** Runs at the start of the camera system update. */
 	virtual void OnPreUpdate(const FCameraEvaluationServiceUpdateParams& Params, FCameraEvaluationServiceUpdateResult& OutResult) {}
+	/** Runs after the camera director update. */
+	virtual void OnPostCameraDirectorUpdate(const FCameraEvaluationServiceUpdateParams& Params, FCameraEvaluationServiceUpdateResult& OutResult) {}
 	/** Runs at the end of the camera system update. */
 	virtual void OnPostUpdate(const FCameraEvaluationServiceUpdateParams& Params, FCameraEvaluationServiceUpdateResult& OutResult) {}
 	/** Tears down the evaluation service. */
@@ -123,6 +128,10 @@ protected:
 	virtual void OnBuildDebugBlocks(const FCameraDebugBlockBuildParams& Params, FCameraDebugBlockBuilder& Builder) {}
 #endif  // UE_GAMEPLAY_CAMERAS_DEBUG
 
+private:
+
+	void RootCameraNodeEventHandler(const FRootCameraNodeCameraRigEvent& InEvent);
+
 protected:
 
 	/**
@@ -132,6 +141,9 @@ protected:
 	void SetEvaluationServiceFlags(ECameraEvaluationServiceFlags InFlags);
 
 private:
+
+	/** The camera system that this service lives inside of. */
+	FCameraSystemEvaluator* Evaluator = nullptr;
 
 	/** Evaluation service flags. */
 	ECameraEvaluationServiceFlags PrivateFlags = ECameraEvaluationServiceFlags::None;

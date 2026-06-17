@@ -22,10 +22,22 @@ struct FIoStoreWriterSettings
 	int32 CompressionMinSizeToConsiderDDC = 0;
 	uint64 MemoryMappingAlignment = 0;
 	uint64 MaxPartitionSize = 0;
+	uint64 PatchInPlaceMaximumTotalGrowth = 0;        // fail build if total overhead goes over this value and bUsePatchInPlaceLayout is enabled, 0 to ignore
+	uint64 PatchInPlaceMaximumPerContainerGrowth = 0; // defragment container if it's overhead goes above this value by moving some entries, 0 to ignore
+	uint64 PatchInPlaceParetoFrontCoarseSamples = 0;  // amount of coarse samples to use for pareto front probing during defrag
+	uint64 PatchInPlaceParetoFrontFineSamples = 0;    // amount of fine samples to fine tune pareto front during defrag
+	uint64 PatchInPlaceReadGranularity = 0;           // group inserted entries with-in read granularity bins based on offsets from file open order, 0 to ignore
+	uint64 PatchInPlaceMaxChainSize = 0;              // largest possible insertion chain size, 0 to ignore
+	int32 PatchInPlaceMaxChainLength = 0;             // largest possible insertion chain length, 0 to ignore
+	uint8 PatchInPlaceParetoFrontHeuristic = 0;       // heuristic to choose for pareto front, see FPatchInPlaceLayout::BuildUnpinCandidates
 	TMap<FString, uint64> MaxPartitionSizeOverride;
 	bool bEnableFileRegions = false;
+	bool bContainerMetaEnabled = false;
+	bool bPerContainerMeta = false;
 	bool bCompressionEnableDDC = false;
 	bool bValidateChunkHashes = false;
+	bool bUsePatchInPlaceLayout = false;
+	bool bDeduplicateChunks = false;
 };
 
 struct FIoStoreWriterResult
@@ -40,10 +52,15 @@ struct FIoStoreWriterResult
 	int64 DirectoryIndexSize = 0;
 	uint64 TotalEntryCompressedSize = 0; // sum of the compressed size of entries excluding encryption alignment.
 	uint64 ReferenceCacheMissBytes = 0; // number of compressed bytes excluding alignment that could have been from refcache but weren't.
+	uint64 PatchInPlaceSizeBeforeLayout = 0;
+	uint64 PatchInPlacePinnedSizeBeforeDefrag = 0;
+	uint64 PatchInPlacePinnedSizeAfterDefrag = 0;
+	int64 PatchInPlaceLocalityChange = 0;
 	uint64 AddedChunksCount = 0;
 	uint64 AddedChunksSize = 0;
 	uint64 ModifiedChunksCount = 0;
 	uint64 ModifiedChunksSize = 0;
+	uint64 DeduplicatedSavedBytes = 0;
 	FName CompressionMethod = NAME_None;
 	EIoContainerFlags ContainerFlags = EIoContainerFlags::None;
 };
@@ -52,6 +69,8 @@ struct FIoWriteOptions
 {
 	FString FileName;
 	const TCHAR* DebugName = nullptr;
+	// If valid, this chunk is byte-identical to specified chunk.
+	FIoChunkId DuplicateOf = {};
 	bool bForceUncompressed = false;
 	bool bIsMemoryMapped = false;
 };
@@ -71,6 +90,7 @@ public:
 		uint64 CompressedChunksByType[(int8)EIoChunkType::MAX] = { 0 };
 		uint64 SerializedChunksCount = 0;
 		uint64 ScheduledCompressionTasksCount = 0;
+		uint64 ScheduledCompressionMemoryBytes = 0;
 		uint64 CompressionDDCHitsByType[(int8)EIoChunkType::MAX] = { 0 };
 		uint64 CompressionDDCPutsByType[(int8)EIoChunkType::MAX] = { 0 };
 		uint64 CompressionDDCHitCount = 0;
@@ -93,9 +113,11 @@ public:
 
 	[[nodiscard]] FIoStatus Initialize(const FIoStoreWriterSettings& InWriterSettings);
 	TSharedPtr<class IIoStoreWriter> CreateContainer(const TCHAR* InContainerPath, const FIoContainerSettings& InContainerSettings);
-	void Flush();
+	void FinalizeLayout();
+	void FinalizeWrites();
 	FProgress GetProgress() const;
 	uint32 GetErrors() const;
+	void SaveContainerMeta(const FString& FilePath);
 
 private:
 	FIoStoreWriterContextImpl* Impl;
@@ -167,6 +189,11 @@ public:
 	* Called by an iostore writer implementation to notify the ref cache it's been added
 	*/
 	virtual void NotifyAddedToWriter(const FIoContainerId& InContainerId, const FString& InContainerName) = 0;
+
+	/*
+	* Returns true if ContainerId was found and OutContainerFilePath is set.
+	*/
+	virtual bool GetContainerFilePath(const FIoContainerId& InContainerId, FString& OutContainerFilePath) = 0;
 };
 
 class IIoStoreWriter
@@ -178,7 +205,7 @@ public:
 	*	If a reference database is provided, the IoStoreWriter implementation may elect to reuse compressed blocks
 	*	from previous containers instead of recompressing input data. This must be set before any writes are appended.
 	*/
-	virtual void SetReferenceChunkDatabase(TSharedPtr<IIoStoreWriterReferenceChunkDatabase> ReferenceChunkDatabase) = 0;
+	virtual void SetReferenceChunkDatabase(TSharedPtr<IIoStoreWriterReferenceChunkDatabase> ReferenceChunkDatabase, TSharedPtr<IIoStoreWriterReferenceChunkDatabase> PatchInPlaceReferenceChunkDatabase) = 0;
 	virtual void EnableDiskLayoutOrdering(const TArray<TUniquePtr<FIoStoreReader>>& PatchSourceReaders = TArray<TUniquePtr<FIoStoreReader>>()) = 0;
 	virtual void Append(const FIoChunkId& ChunkId, FIoBuffer Chunk, const FIoWriteOptions& WriteOptions, uint64 OrderHint = MAX_uint64) = 0;
 	virtual void Append(const FIoChunkId& ChunkId, IIoStoreWriteRequest* Request, const FIoWriteOptions& WriteOptions) = 0;

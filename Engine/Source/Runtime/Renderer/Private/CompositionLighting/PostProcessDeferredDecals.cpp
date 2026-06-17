@@ -18,6 +18,9 @@
 #include "RenderCore.h"
 #include "VariableRateShadingImageManager.h"
 #include "PSOPrecacheValidation.h"
+#include "Rendering/CustomRenderPass.h"
+#include "SceneViewState.h"
+#include "LocalVertexFactory.h"
 
 static TAutoConsoleVariable<float> CVarStencilSizeThreshold(
 	TEXT("r.Decal.StencilSizeThreshold"),
@@ -55,16 +58,16 @@ static TAutoConsoleVariable<bool> CVarDBufferDecalNormalReprojectionEnabled(
 	TEXT("in depth prepass is enabled as well (r.VelocityOutputPass=0). Otherwise the fallback is the normal extracted from the depth buffer."),
 	ECVF_RenderThreadSafe);
 
-bool AreDecalsEnabled(const FSceneViewFamily& ViewFamily)
+bool AreDecalsEnabled(const FViewInfo& View)
 {
-	return ViewFamily.EngineShowFlags.Decals && !ViewFamily.EngineShowFlags.VisualizeLightCulling;
+	const FSceneViewFamily& ViewFamily = *View.Family;
+	return ViewFamily.EngineShowFlags.Decals && !ViewFamily.EngineShowFlags.VisualizeLightCulling && !ViewFamily.EngineShowFlags.HitProxies &&
+		(!View.CustomRenderPass || View.CustomRenderPass->GetRenderMode() == FCustomRenderPassBase::ERenderMode::DepthAndBasePass);
 }
 
 bool IsDBufferEnabled(const FSceneViewFamily& ViewFamily, EShaderPlatform ShaderPlatform)
 {
-	return IsUsingDBuffers(ShaderPlatform)
-		&& AreDecalsEnabled(ViewFamily)
-		&& !ViewFamily.EngineShowFlags.ShaderComplexity;
+	return IsUsingDBuffers(ShaderPlatform) && !ViewFamily.EngineShowFlags.ShaderComplexity;
 }
 
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FDecalPassUniformParameters, "DecalPass", SceneTextures);
@@ -72,7 +75,6 @@ IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FDecalPassUniformParameters, "DecalPass",
 FDeferredDecalPassTextures GetDeferredDecalPassTextures(
 	FRDGBuilder& GraphBuilder, 
 	const FViewInfo& View,
-	const FSubstrateSceneData& SubstrateSceneData,
 	const FSceneTextures& SceneTextures, 
 	FDBufferTextures* DBufferTextures,
 	EDecalRenderStage DecalRenderStage)
@@ -101,7 +103,7 @@ FDeferredDecalPassTextures GetDeferredDecalPassTextures(
 	// When using SubstrateDbufferPass, the DBuffer are rendered after the BasePass. In this case, the toplayer data can be piped to the DBuffer base pass for normal reading.
 	if (DecalRenderStage == EDecalRenderStage::Emissive || (DecalRenderStage == EDecalRenderStage::BeforeBasePass && Substrate::IsDBufferPassEnabled(View.GetShaderPlatform())))
 	{
-		Substrate::BindSubstratePublicGlobalUniformParameters(GraphBuilder, &SubstrateSceneData, Parameters->SubstratePublic);
+		Substrate::BindSubstratePublicGlobalUniformParameters(GraphBuilder, SceneTextures.SubstrateSceneData.Get(), Parameters->SubstratePublic);
 	}
 	else
 	{
@@ -115,10 +117,10 @@ FDeferredDecalPassTextures GetDeferredDecalPassTextures(
 	// Mobile deferred renderer does not use dbuffer 
 	if (!bIsMobile)
 	{
-		PassTextures.GBufferA = (*SceneTextures.UniformBuffer)->GBufferATexture;
-		PassTextures.GBufferB = (*SceneTextures.UniformBuffer)->GBufferBTexture;
-		PassTextures.GBufferC = (*SceneTextures.UniformBuffer)->GBufferCTexture;
-		PassTextures.GBufferE = (*SceneTextures.UniformBuffer)->GBufferETexture;
+		PassTextures.GBufferA = SceneTextures.GBufferA;
+		PassTextures.GBufferB = SceneTextures.GBufferB;
+		PassTextures.GBufferC = SceneTextures.GBufferC;
+		PassTextures.GBufferE = SceneTextures.GBufferE;
 	}
 
 	PassTextures.DBufferTextures = DBufferTextures;
@@ -213,7 +215,7 @@ void GetDeferredDecalPassParameters(
 
 	FRenderTargetBindingSlots& RenderTargets = PassParameters.RenderTargets;
 	PassParameters.RenderTargets.ShadingRateTexture = GVRSImageManager.GetVariableRateShadingImage(GraphBuilder, View, FVariableRateShadingImageManager::EVRSPassType::Decals);
-	PassParameters.RenderTargets.MultiViewCount = (View.bIsMobileMultiViewEnabled) ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
+	PassParameters.RenderTargets.MultiViewCount = View.GetMultiViewCount();
 	uint32 ColorTargetIndex = 0;
 
 	const auto AddColorTarget = [&](FRDGTextureRef Texture, ERenderTargetLoadAction LoadAction = ERenderTargetLoadAction::ELoad, FRDGTextureRef TextureArray = nullptr, bool bIsMobileMultiView = false)
@@ -251,20 +253,34 @@ void GetDeferredDecalPassParameters(
 	{
 		check(Textures.DBufferTextures);
 
-		const FDBufferTextures& DBufferTextures = *Textures.DBufferTextures;
+		FDBufferTextures& DBufferTextures = *Textures.DBufferTextures;
 
-		const bool bDBufferAProduced = DBufferTextures.DBufferA ? DBufferTextures.DBufferA->HasBeenProduced() : false;
-		const bool bDBufferTexArrayAProduced = DBufferTextures.DBufferATexArray ? DBufferTextures.DBufferATexArray->HasBeenProduced() : false;
-		const bool bUseTextureArrays = View.bIsMobileMultiViewEnabled || View.Aspects.IsMobileMultiViewEnabled();
-		const ERenderTargetLoadAction LoadAction = (bUseTextureArrays ? bDBufferTexArrayAProduced : bDBufferAProduced)
+		const bool bUseTextureArrays = View.UsesMobileMultiViewShaders();
+		const ERenderTargetLoadAction LoadAction = (bUseTextureArrays ? DBufferTextures.bDBufferTexArrayProduced : DBufferTextures.bDBufferProduced)
 			? ERenderTargetLoadAction::ELoad
 			: ERenderTargetLoadAction::EClear;
+
+		if (bUseTextureArrays)
+		{
+			if (DBufferTextures.DBufferATexArray)
+			{
+				DBufferTextures.bDBufferTexArrayProduced = true;
+			}
+		}
+		else
+		{
+			if (DBufferTextures.DBufferA)
+			{
+				DBufferTextures.bDBufferProduced = true;
+			}
+		}
 
 		AddColorTarget(DBufferTextures.DBufferA, LoadAction, DBufferTextures.DBufferATexArray, bUseTextureArrays);
 		AddColorTarget(DBufferTextures.DBufferB, LoadAction, DBufferTextures.DBufferBTexArray, bUseTextureArrays);
 		AddColorTarget(DBufferTextures.DBufferC, LoadAction, DBufferTextures.DBufferCTexArray, bUseTextureArrays);
 
-		if (DBufferTextures.DBufferMask)
+		const EDecalDBufferMaskTechnique DBufferMaskTechnique = GetDBufferMaskTechnique(View.Family->GetShaderPlatform());
+		if (DBufferMaskTechnique == EDecalDBufferMaskTechnique::PerPixel)
 		{
 			AddColorTarget(DBufferTextures.DBufferMask, LoadAction);
 		}
@@ -394,7 +410,7 @@ static bool RenderPreStencil(FRHICommandList& RHICmdList, const FViewInfo& View,
 	RHICmdList.SetStreamSource(0, GetUnitCubeVertexBuffer(), 0);
 
 	// Render decal mask
-	uint32 InstanceCount = View.Aspects.IsInstancedMultiViewportEnabled() ? 1 : View.GetStereoPassInstanceFactor();
+	uint32 InstanceCount = View.UsesInstancedStereoShaders() ? 1 : View.GetStereoPassInstanceFactor();
 	RHICmdList.DrawIndexedPrimitive(GetUnitCubeIndexBuffer(), 0, 0, 8, 0, UE_ARRAY_COUNT(GCubeIndices) / 3, InstanceCount);
 
 	return true;
@@ -547,7 +563,7 @@ void CollectDeferredDecalPassPSOInitializers(
 {
 	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	const FDecalBlendDesc DecalBlendDesc = DecalRendering::ComputeDecalBlendDesc(ShaderPlatform, Material);
-	EDecalRenderTargetMode DecalRenderTargetMode = DecalRendering::GetRenderTargetMode(DecalBlendDesc, DecalRenderStage);
+	EDecalRenderTargetMode DecalRenderTargetMode = DecalRendering::GetRenderTargetMode(ShaderPlatform, DecalBlendDesc, DecalRenderStage);
 
 
 	TShaderRef<FShader> VertexShader, PixelShader;
@@ -563,7 +579,8 @@ void CollectDeferredDecalPassPSOInitializers(
 		PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
 		PSOPrecacheData.ShaderPreloadData.Shaders.Add(VertexShader);
 		PSOPrecacheData.ShaderPreloadData.Shaders.Add(PixelShader);
-#if PSO_PRECACHING_VALIDATE
+#if PSO_PRECACHING_VALIDATE		
+		PSOPrecacheData.ResourceName = Material.GetAssetName();
 		PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 		PSOPrecacheData.VertexFactoryType = nullptr;
 #endif // PSO_PRECACHING_VALIDATE	
@@ -576,7 +593,7 @@ void CollectDeferredDecalPassPSOInitializers(
 	GraphicsPSOInit.PrimitiveType = PT_TriangleList;		
 	GraphicsPSOInit.BlendState = DecalRendering::GetDecalBlendState(DecalBlendDesc, DecalRenderStage, DecalRenderTargetMode);
 
-	if (!DecalRendering::SetupShaderState(FeatureLevel, Material, DecalRenderStage, GraphicsPSOInit.BoundShaderState))
+	if (!DecalRendering::SetupShaderState(FeatureLevel, Material, DecalRenderStage, GraphicsPSOInit.BoundShaderState, false))
 	{
 		return;
 	}
@@ -610,6 +627,7 @@ void CollectDeferredDecalPassPSOInitializers(
 		PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
 		PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
 #if PSO_PRECACHING_VALIDATE
+		PSOPrecacheData.ResourceName = Material.GetAssetName();
 		PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 		PSOPrecacheData.VertexFactoryType = nullptr;
 #endif // PSO_PRECACHING_VALIDATE		
@@ -635,8 +653,12 @@ void CollectDeferredDecalPassPSOInitializers(
 		AddDeferredDecalPSOReverseHanded(true /*bReverseCulling*/, bDecalUsesStencil);
 	};
 
-	AddDeferredDecalPSOReverseCulling(false /*bDecalUsesStencil*/);
-	AddDeferredDecalPSOReverseCulling(true /*bDecalUsesStencil*/);
+	AddDeferredDecalPSOReverseCulling(false /*bDecalUsesStencil*/);	
+	const bool bStencilThisDecal = IsStencilOptimizationAvailable(DecalRenderStage);
+	if (bStencilThisDecal)
+	{
+		AddDeferredDecalPSOReverseCulling(true /*bDecalUsesStencil*/);
+	}
 }
 
 void AddDeferredDecalPass(
@@ -750,7 +772,7 @@ void AddDeferredDecalPass(
 				}
 #endif // PSO_PRECACHING_VALIDATE
 
-				uint32 InstanceCount = View.Aspects.IsInstancedMultiViewportEnabled() ? 1 : View.GetStereoPassInstanceFactor();
+				uint32 InstanceCount = View.UsesInstancedStereoShaders() ? 1 : View.GetStereoPassInstanceFactor();
 				RHICmdList.DrawIndexedPrimitive(GetUnitCubeIndexBuffer(), 0, 0, 8, 0, UE_ARRAY_COUNT(GCubeIndices) / 3, InstanceCount);
 			}
 		});
@@ -786,11 +808,11 @@ void AddDeferredDecalPass(
 			uint32 NumDecals = 0;
 			uint32 SortedDecalIndex = 1;
 			uint32 LastSortedDecalIndex = 0;
-			EDecalRenderTargetMode LastRenderTargetMode = DecalRendering::GetRenderTargetMode(SortedDecals[0]->BlendDesc, DecalRenderStage);
+			EDecalRenderTargetMode LastRenderTargetMode = DecalRendering::GetRenderTargetMode(ShaderPlatform, SortedDecals[0]->BlendDesc, DecalRenderStage);
 
 			for (; SortedDecalIndex < SortedDecalCount; ++SortedDecalIndex, ++NumDecals)
 			{
-				const EDecalRenderTargetMode RenderTargetMode = DecalRendering::GetRenderTargetMode(SortedDecals[SortedDecalIndex]->BlendDesc, DecalRenderStage);
+				const EDecalRenderTargetMode RenderTargetMode = DecalRendering::GetRenderTargetMode(ShaderPlatform, SortedDecals[SortedDecalIndex]->BlendDesc, DecalRenderStage);
 
 				if (LastRenderTargetMode != RenderTargetMode || NumDecals > MaxNumDecals)
 				{

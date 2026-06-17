@@ -5,6 +5,11 @@
 =============================================================================*/
 
 #include "Apple/ApplePlatformMisc.h"
+#if PLATFORM_MAC
+#include "Mac/MacPlatformMiscEx.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
 #include "HAL/ExceptionHandling.h"
 #include "Misc/SecureHash.h"
 #include "Misc/CommandLine.h"
@@ -14,6 +19,11 @@
 #include "Apple/ApplePlatformCrashContext.h"
 #include "FramePro/FrameProProfiler.h"
 #include "CoreGlobals.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "Misc/CoreDelegates.h"
+
+#include <os/log.h>
+#import <Network/Network.h>
 
 DEFINE_LOG_CATEGORY_STATIC(LogApplePlatformMisc, Log, All);
 
@@ -39,21 +49,9 @@ bool FApplePlatformMisc::IsDebuggerPresent()
 
 #endif // !UE_BUILD_SHIPPING
 
-void FApplePlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName, TCHAR* Result, int32 ResultLength)
+void FApplePlatformMisc::MemoryBarrier()
 {
-	// Replace hyphens with underscores. Some legacy UE environment variables (eg. UE-SharedDataCachePath) are in widespread
-	// usage in their hyphenated form, but are not normally valid shell variables.
-	FString FixedVariableName = VariableName;
-	FixedVariableName.ReplaceInline(TEXT("-"), TEXT("_"));
-	ANSICHAR *AnsiResult = getenv(TCHAR_TO_ANSI(*FixedVariableName));
-	if (AnsiResult)
-	{
-		FCString::Strncpy(Result, ANSI_TO_TCHAR(AnsiResult), ResultLength);
-	}
-	else
-	{
-		*Result = 0;
-	}
+	__sync_synchronize();
 }
 
 FString FApplePlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName)
@@ -75,8 +73,15 @@ FString FApplePlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName)
 
 void FApplePlatformMisc::LocalPrint(const TCHAR* Message)
 {
-	//NsLog will out to all iOS output consoles, instead of just the Xcode console.
-	NSLog(@"[UE] %s", TCHAR_TO_UTF8(Message));
+#if !UE_BUILD_SHIPPING || ENABLE_PGO_PROFILE
+	// Use os_log with %{public}s so messages are visible in Console.app
+	// without Xcode attached. NSLog is redacted on iOS 26+ unified logging.
+	os_log(OS_LOG_DEFAULT, "[UE] %{public}s", TCHAR_TO_UTF8(Message));
+#else
+	// This only goes to the system console.
+	// Private by default, would be visible in Xcode.
+	os_log(OS_LOG_DEFAULT, "[UE] %s", TCHAR_TO_UTF8(Message));
+#endif
 }
 
 const TCHAR* FApplePlatformMisc::GetSystemErrorMessage(TCHAR* OutBuffer, int32 BufferCount, int32 Error)
@@ -339,7 +344,7 @@ bool FApplePlatformMisc::IsOSAtLeastVersion(const uint32 MacOSVersion[3], const 
 {
 	NSOperatingSystemVersion CurrentSystemVersion =
 #if PLATFORM_MAC
-	FMacPlatformMisc::GetNSOperatingSystemVersion();
+	FMacPlatformMiscEx::GetNSOperatingSystemVersion();
 #else
 	[NSProcessInfo processInfo].operatingSystemVersion;
 #endif
@@ -402,3 +407,218 @@ void FApplePlatformMisc::EndNamedEvent()
 }
 
 #endif // APPLE_PROFILING_ENABLED
+
+namespace UE::FApplePlatformMisc
+{
+	// Used to monitor network state. Replaces the deprecated SCNetworkReachability API.
+	// Note: defined here to not force objcisims into the header which is included on non-objc platforms
+	static nw_path_monitor_t PathMonitor = nullptr;
+	static nw_path_t CachedNetworkPath = nullptr;
+	static ENetworkConnectionType LastReportedNetworkType = ENetworkConnectionType::Unknown;
+	static ::FApplePlatformMisc::FNetworkConnectionCharacteristics CachedConnectionCharacteristics;
+
+	static TMulticastDelegate<void(::FApplePlatformMisc::FNetworkConnectionCharacteristics), FDefaultTSDelegateUserPolicy> OnNetworkConnectionCharacteristicsChanged;
+
+	// This is called from a whatever task graph thread picks.
+	static void NotifyAboutNetworkConnectionCharacteristicsChange(nw_path_t InPath)
+	{
+		::FApplePlatformMisc::FNetworkConnectionCharacteristics Details;
+		
+		Details.bSupportsDNS   = nw_path_has_dns(InPath);
+		Details.bSupportsIPv4  = nw_path_has_ipv4(InPath);
+		Details.bSupportsIPv6  = nw_path_has_ipv6(InPath);
+		Details.bIsConstrained = nw_path_is_constrained(InPath);
+		Details.bIsExpensive   = nw_path_is_expensive(InPath);
+		
+		// Path's reference count was increased to guarantee it lives
+		// til this moment of time. Refer to nw_path_monitor_set_update_handler
+		// callback below. However, we just used it, so:
+		nw_release(InPath);
+
+		CachedConnectionCharacteristics = Details;
+		OnNetworkConnectionCharacteristicsChanged.Broadcast(Details);
+	}
+
+	static ENetworkConnectionType CheckNetworkConnectionType()
+	{
+		nw_path_t MyPath = UE::FApplePlatformMisc::CachedNetworkPath;
+		if (MyPath == nullptr)
+		{
+			UE_LOGF(LogInit, Warning, "Network path currently NOT set");
+			return ENetworkConnectionType::Unknown;
+		}
+		
+		nw_path_status_t PathStatus = nw_path_get_status(MyPath);
+		if (PathStatus != nw_path_status_satisfied)
+		{
+			if (PathStatus == nw_path_status_invalid)
+			{
+				UE_LOGF(LogInit, Warning, "Network path is invalid");
+				return ENetworkConnectionType::None;
+			}
+			
+			// Basically, if there's _no_ network interfaces available, assume it's in airplane mode.
+			// Note: if you have wifi enabled - but airplane mode also enabled, that will NOT be detected
+			//       as airplane mode as you still have a valid network path.
+			__block bool HasAnInterface = false;
+			nw_path_enumerate_interfaces(MyPath, (nw_path_enumerate_interfaces_block_t) ^ (nw_interface_t Interface)
+			{
+				const char* Name = nw_interface_get_name(Interface);
+				// UE_LOGF(LogIOS, Log, "NW path monitor available interface: %ls", *FString(Name));
+				HasAnInterface = true;
+				return false;
+			});
+			
+			if (!HasAnInterface)
+			{
+				return ENetworkConnectionType::AirplaneMode;
+			}
+			return ENetworkConnectionType::None;
+		}
+		else
+		{
+			// If satisfied detect the type of connection or maybe use isExpensive???
+			bool bHasActiveWiFiConnection = nw_path_uses_interface_type(MyPath, nw_interface_type_wifi);
+			bool bHasActiveCellConnection = nw_path_uses_interface_type(MyPath, nw_interface_type_cellular);
+			bool bHasActiveWiredConnection = nw_path_uses_interface_type(MyPath, nw_interface_type_wired);
+
+			if (bHasActiveWiFiConnection)
+			{
+				return ENetworkConnectionType::WiFi;
+			}
+			else if (bHasActiveCellConnection)
+			{
+				return ENetworkConnectionType::Cell;
+			}
+			else if (bHasActiveWiredConnection)
+			{
+				return ENetworkConnectionType::Ethernet;
+			}
+			else
+			{
+				// For now, mw_interface_type_loopback and nw_interface_type_other return "Unknown"
+				return ENetworkConnectionType::Unknown;
+			}
+		}
+	}
+} // UE::FApplePlatformMisc
+
+ENetworkConnectionType FApplePlatformMisc::GetNetworkConnectionType()
+{
+	static TOptional<ENetworkConnectionType> ConnectionType = {};
+	static double LastCheckTime = 0;
+
+	const double CurrentTime = FPlatformTime::Seconds();
+	const double CheckInterval = 0.2;
+
+	if (!ConnectionType.IsSet() || CurrentTime >= LastCheckTime + CheckInterval)
+	{
+		ConnectionType = UE::FApplePlatformMisc::CheckNetworkConnectionType();
+		LastCheckTime = CurrentTime;
+	}
+
+	ensure(ConnectionType.IsSet());
+	return ConnectionType.GetValue();
+}
+
+bool FApplePlatformMisc::IsDataSavingNetworkConnection()
+{
+	return GetNetworkConnectionCharacteristics().bIsConstrained;
+}
+
+FApplePlatformMisc::FNetworkConnectionCharacteristics FApplePlatformMisc::GetNetworkConnectionCharacteristics()
+{
+	return UE::FApplePlatformMisc::CachedConnectionCharacteristics;
+}
+
+bool FApplePlatformMisc::HasActiveWiFiConnection()
+{
+	return GetNetworkConnectionType() == ENetworkConnectionType::WiFi;
+}
+
+TMulticastDelegateRegistration<void(FApplePlatformMisc::FNetworkConnectionCharacteristics), FDefaultTSDelegateUserPolicy>& FApplePlatformMisc::OnNetworkConnectionCharacteristicsChanged()
+{
+	return UE::FApplePlatformMisc::OnNetworkConnectionCharacteristicsChanged;
+}
+
+void FApplePlatformMisc::PlatformInit()
+{
+	// start monitoring network status
+	UE::FApplePlatformMisc::PathMonitor = nw_path_monitor_create();
+	if (UE::FApplePlatformMisc::PathMonitor == nullptr)
+	{
+		UE_LOGF(LogApplePlatformMisc, Warning, "Failed to create nw_path_monitor for network monitoring");
+	}
+	else
+	{
+		nw_path_monitor_set_update_handler(
+			UE::FApplePlatformMisc::PathMonitor,
+			^(nw_path_t InPath)
+			{
+				bool bIsConstrained = nw_path_is_constrained(InPath);
+				bool bIsExpensive   = nw_path_is_expensive(InPath);
+
+				UE_LOGF(LogApplePlatformMisc, Log, "Network path changed (IsConstrained=%d, IsExpensive=%d)", bIsConstrained, bIsExpensive);
+
+				// cache the path we get
+				if (UE::FApplePlatformMisc::CachedNetworkPath != nullptr)
+				{
+					nw_release(UE::FApplePlatformMisc::CachedNetworkPath);
+				}
+				UE::FApplePlatformMisc::CachedNetworkPath = InPath;
+				nw_retain(UE::FApplePlatformMisc::CachedNetworkPath);
+
+				ENetworkConnectionType ConnectionType = UE::FApplePlatformMisc::CheckNetworkConnectionType();
+
+				if (FTaskGraphInterface::IsRunning())
+				{
+					if (ConnectionType != UE::FApplePlatformMisc::LastReportedNetworkType)
+					{
+						UE::FApplePlatformMisc::LastReportedNetworkType = ConnectionType;
+						FFunctionGraphTask::CreateAndDispatchWhenReady([ConnectionType]() {
+							FCoreDelegates::OnNetworkConnectionChanged.Broadcast(ConnectionType);
+							FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(ConnectionType));
+						}, TStatId(), nullptr, ENamedThreads::GameThread);
+					}
+
+					// Adding a reference, so path survives to the task body.
+					nw_retain(InPath);
+					FFunctionGraphTask::CreateAndDispatchWhenReady(
+					// nw_path_t is actually a pointer, so captured by value.
+					[InPath] ()
+					{
+						UE::FApplePlatformMisc::NotifyAboutNetworkConnectionCharacteristicsChange(InPath);
+					}, TStatId());
+				}
+				else
+				{
+					// Task graph not running yet (early startup). Set the initial status synchronously so it isn't silently dropped.
+					UE::FApplePlatformMisc::LastReportedNetworkType = ConnectionType;
+					FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(ConnectionType));
+				}
+			}
+		);
+
+		nw_path_monitor_set_queue(UE::FApplePlatformMisc::PathMonitor, dispatch_get_main_queue());
+		nw_path_monitor_start(UE::FApplePlatformMisc::PathMonitor);
+
+		// The nw_path_monitor callback will fire shortly after start.
+		// If the task graph is not yet running at that point, the callback sets the initial network status synchronously
+	}
+}
+
+void FApplePlatformMisc::PlatformTearDown()
+{
+	if (UE::FApplePlatformMisc::PathMonitor != nullptr)
+	{
+		nw_path_monitor_cancel(UE::FApplePlatformMisc::PathMonitor);
+		nw_release(UE::FApplePlatformMisc::PathMonitor);
+		UE::FApplePlatformMisc::PathMonitor = nullptr;
+	}
+
+	if (UE::FApplePlatformMisc::CachedNetworkPath != nullptr)
+	{
+		nw_release(UE::FApplePlatformMisc::CachedNetworkPath);
+		UE::FApplePlatformMisc::CachedNetworkPath = nullptr;
+	}
+}

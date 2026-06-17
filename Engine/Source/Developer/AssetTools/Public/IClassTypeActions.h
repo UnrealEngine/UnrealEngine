@@ -10,7 +10,7 @@ class IClassTypeActions : public TSharedFromThis<IClassTypeActions>
 {
 public:
 	/** Virtual destructor */
-	virtual ~IClassTypeActions(){}
+	virtual ~IClassTypeActions()= default;
 
 	/** Checks to see if the specified object is handled by this type. */
 	virtual UClass* GetSupportedClass() const = 0;

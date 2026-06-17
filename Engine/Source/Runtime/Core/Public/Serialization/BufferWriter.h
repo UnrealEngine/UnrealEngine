@@ -68,7 +68,7 @@ public:
 				const int64 NewArrayCount = WriterSize + NumBytesToAdd;
 				if (NewArrayCount >= MAX_int32)
 				{
-					UE_LOG(LogSerialization, Fatal, TEXT("FBufferWriter does not support data larger than 2GB. Archive name: %s."), *GetArchiveName());
+					UE_LOGF(LogSerialization, Fatal, "FBufferWriter does not support data larger than 2GB. Archive name: %ls.", *GetArchiveName());
 				}
 
 				WriterData = FMemory::Realloc(WriterData, NewArrayCount);
@@ -76,7 +76,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogSerialization, Fatal, TEXT("FBufferWriter overflowed. Archive name: %s."), *GetArchiveName());
+				UE_LOGF(LogSerialization, Fatal, "FBufferWriter overflowed. Archive name: %ls.", *GetArchiveName());
 			}
 		}
 

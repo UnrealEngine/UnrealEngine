@@ -32,6 +32,7 @@
 #include "Editor.h"
 #include "RigVMCompiler/RigVMCompiler.h"
 #endif// WITH_EDITOR
+#include "ControlRigBlueprintGeneratedClass.h"
 #include "ControlRigComponent.h"
 #include "Constraints/ControlRigTransformableHandle.h"
 #include "RigVMCore/RigVMNativized.h"
@@ -41,6 +42,8 @@
 #include "Units/Modules/RigUnit_ConnectorExecution.h"
 #include "ControlRigReplay.h"
 #include "CoreGlobals.h"
+#include "ControlRigRuntimeAsset.h"
+#include "Rigs/FKControlRig.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRig)
 
@@ -145,15 +148,25 @@ void UControlRig::BeginDestroy()
 		{
 			if(IsValid(Class))
 			{
-				if(UControlRig* CDO = Class->GetDefaultObject<UControlRig>())
+				URigHierarchy* DefaultHierarchy = nullptr;
+				if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GeneratedBy.GetObject())
+				{
+					if (!IsGarbageOrDestroyed(RuntimeAsset.GetObject()))
+					{
+						DefaultHierarchy = RuntimeAsset->GetHierarchy();
+					}
+				}
+				else if(UControlRig* CDO = Class->GetDefaultObject<UControlRig>())
 				{
 					if (!IsGarbageOrDestroyed(CDO))
 					{
-						if (CDO->GetHierarchy())
-						{
-							CDO->GetHierarchy()->UnregisterListeningHierarchy(GetHierarchy());
-						}
+						DefaultHierarchy = CDO->GetHierarchy();
 					}
+				}
+				
+				if (DefaultHierarchy)
+				{
+					DefaultHierarchy->UnregisterListeningHierarchy(GetHierarchy());
 				}
 			}
 		}
@@ -255,6 +268,11 @@ void UControlRig::ApplyElementOverrides()
 	{
 		return;
 	}
+
+	if (IsReadOnly())
+	{
+		return;
+	}
 	
 	URigHierarchy* Hierarchy = GetHierarchy();
 	if(!Hierarchy)
@@ -334,10 +352,22 @@ UWorld* UControlRig::GetWorld() const
 
 void UControlRig::Initialize(bool bRequestInit)
 {
-	TRACE_OBJECT_LIFETIME_BEGIN(this);
+	TRACE_OBJECT_LIFETIME_BEGIN_WITH_OUTER(this, GetBoundOuterForTrace());
 
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_ControlRig_Initialize);
+
+	// Runtime-asset-backed rigs loaded from disk might arrive here with DynamicHierarchy == nullptr:
+	// PostInitProperties runs before GeneratedBy is serialized, so PostInitInstance is skipped
+	// at construction and PostLoad does not make up for it. InitializeVMs below would create
+	// the hierarchy (via InitializeFromCDO → PostInitInstanceIfRequired), but we access
+	// GetHierarchy() earlier than that, so ensure it's ready up front.
+	PostInitInstanceIfRequired();
+
+	if (!IsConstructionRequired())
+	{
+		SelectionBeforeInit = GetHierarchy()->GetSelectedHierarchyKeys();
+	}
 
 	InitializeVMs(bRequestInit);
 
@@ -371,9 +401,13 @@ void UControlRig::RestoreShapeLibrariesFromCDO()
 {
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		if(UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
+		ShapeLibraryNameMap.Reset();
+		if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GeneratedBy.GetObject())
 		{
-			ShapeLibraryNameMap.Reset();
+			ShapeLibraries = RuntimeAsset->GetShapeLibraries();
+		}
+		else if(UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
+		{
 			ShapeLibraries = CDO->ShapeLibraries;
 		}
 	}
@@ -539,37 +573,54 @@ void UControlRig::Evaluate_AnyThread()
 		URigHierarchy* Hierarchy = GetHierarchy();
 
 		// Reset all control local transforms to initial, and switch to default parents
-		Hierarchy->ForEach([Hierarchy](FRigBaseElement* Element) -> bool
+		if (!IsReadOnly())
 		{
-			if (FRigControlElement* Control = Cast<FRigControlElement>(Element))
+			Hierarchy->ForEach([Hierarchy](FRigBaseElement* Element) -> bool
 			{
-				if (Control->CanTreatAsAdditive())
+				if (FRigControlElement* Control = Cast<FRigControlElement>(Element))
 				{
-					if (Hierarchy->GetActiveParent(Control->GetKey()) != URigHierarchy::GetDefaultParentKey())
+					if (Control->CanTreatAsAdditive())
 					{
-						Hierarchy->SwitchToDefaultParent(Control);
+						if (Hierarchy->GetActiveParent(Control->GetKey()) != URigHierarchy::GetDefaultParentKey())
+						{
+							Hierarchy->SwitchToDefaultParent(Control);
+						}
+						Hierarchy->SetTransform(Control, Hierarchy->GetTransform(Control, ERigTransformType::InitialLocal), ERigTransformType::CurrentLocal, true);
 					}
-					Hierarchy->SetTransform(Control, Hierarchy->GetTransform(Control, ERigTransformType::InitialLocal), ERigTransformType::CurrentLocal, true);
 				}
-			}
-			else if (FRigNullElement* NullElement = Cast<FRigNullElement>(Element))
-			{
-				Hierarchy->SetTransform(NullElement, Hierarchy->GetTransform(NullElement, ERigTransformType::InitialLocal), ERigTransformType::CurrentLocal, true);
-			}
-			return true;
-		});
-
+				else if (FRigNullElement* NullElement = Cast<FRigNullElement>(Element))
+				{
+					Hierarchy->SetTransform(NullElement, Hierarchy->GetTransform(NullElement, ERigTransformType::InitialLocal), ERigTransformType::CurrentLocal, true);
+				}
+				return true;
+			});
+		}
+		
 		if (PoseBeforeBackwardsSolve.Num() == 0)
 		{
 			// If the pose is empty, this is an indication that a new pose is coming in
 			uint8 Types = (uint8)ERigElementType::Bone | (uint8)ERigElementType::Curve;
 			PoseBeforeBackwardsSolve = Hierarchy->GetPose(false, (ERigElementType)Types, TArrayView<const FRigElementKey>());
 		}
-		else
+		else if (!IsReadOnly())
 		{
 			// Restore the pose from the anim sequence
 			Hierarchy->SetPose(PoseBeforeBackwardsSolve);
 		}
+
+		// Let's set up a queue so that the rig knows when to reset things. We manually
+		// run the events in the queue here - but the queue is still required to make sure
+		// the delta time isn't reset, logs are being collected correctly etc.
+		// Note: It's ok that the interaction event is in here - since we are manually
+		// running the queue below it won't be run if there's no interaction.
+		static const TArray<FName> AdditiveControlRigQueue = {
+			FRigUnit_InverseExecution::EventName,
+			FRigUnit_InteractionExecution::EventName,
+			FRigUnit_PreBeginExecution::EventName,
+			FRigUnit_BeginExecution::EventName,
+			FRigUnit_PostBeginExecution::EventName
+		};
+		const TGuardValue<TArray<FName>> EventQueueGuard(EventQueueToRun, AdditiveControlRigQueue);
 		
 		// Backwards solve
 		{
@@ -577,13 +628,16 @@ void UControlRig::Evaluate_AnyThread()
 		}
 
 		// Switch parents
-		for (TPair<FRigElementKey, FRigSwitchParentInfo>& Pair : SwitchParentValues)
+		if (!IsReadOnly())
 		{
-			if (FRigBaseElement* Element = Hierarchy->Find(Pair.Key))
+			for (TPair<FRigElementKey, FRigSwitchParentInfo>& Pair : SwitchParentValues)
 			{
-				if (FRigBaseElement* NewParent = Hierarchy->Find(Pair.Value.NewParent))
+				if (FRigBaseElement* Element = Hierarchy->Find(Pair.Key))
 				{
-					Hierarchy->SwitchToParent(Element, NewParent, Pair.Value.bInitial, Pair.Value.bAffectChildren);
+					if (FRigBaseElement* NewParent = Hierarchy->Find(Pair.Value.NewParent))
+					{
+						Hierarchy->SwitchToParent(Element, NewParent, Pair.Value.bInitial, Pair.Value.bAffectChildren);
+					}
 				}
 			}
 		}
@@ -596,47 +650,50 @@ void UControlRig::Evaluate_AnyThread()
 		{
 			PreAdditiveValuesApplicationEvent.Broadcast(this, TEXT("Additive"));
 		}
-		
-		// Apply additive controls
-		for (TPair<FRigElementKey, FRigSetControlValueInfo>& Value : ControlValues)
+
+		if (!IsReadOnly())
 		{
-			if (FRigBaseElement* Element = Hierarchy->Find(Value.Key))
+			// Apply additive controls
+			for (TPair<FRigElementKey, FRigSetControlValueInfo>& Value : ControlValues)
 			{
-				if (FRigControlElement* Control = Cast<FRigControlElement>(Element))
+				if (FRigBaseElement* Element = Hierarchy->Find(Value.Key))
 				{
-					FRigSetControlValueInfo& Info = Value.Value;
-
-					// A bool/enum value is not an additive property. We just overwrite the value.
-					if (!Control->CanTreatAsAdditive())
+					if (FRigControlElement* Control = Cast<FRigControlElement>(Element))
 					{
-						const bool bSetupUndo = false; // Rely on the sequencer track to handle undo/redo
-						Hierarchy->SetControlValue(Control, Info.Value, ERigControlValueType::Current, bSetupUndo, false, Info.bPrintPythonCommnds, false);
-					}
-					else
-					{
-						// Transform from animation
-						const FRigControlValue PreviousValue = Hierarchy->GetControlValue(Control, ERigControlValueType::Current, false);
-						const FTransform PreviousTransform = PreviousValue.GetAsTransform(Control->Settings.ControlType, Control->Settings.PrimaryAxis);
+						FRigSetControlValueInfo& Info = Value.Value;
 
-						// Additive transform from controls
-						const FRigControlValue& AdditiveValue = Info.Value;
-						const FTransform AdditiveTransform = AdditiveValue.GetAsTransform(Control->Settings.ControlType, Control->Settings.PrimaryAxis);
+						// A bool/enum value is not an additive property. We just overwrite the value.
+						if (!Control->CanTreatAsAdditive())
+						{
+							const bool bSetupUndo = false; // Rely on the sequencer track to handle undo/redo
+							Hierarchy->SetControlValue(Control, Info.Value, ERigControlValueType::Current, bSetupUndo, false, Info.bPrintPythonCommnds, false);
+						}
+						else
+						{
+							// Transform from animation
+							const FRigControlValue PreviousValue = Hierarchy->GetControlValue(Control, ERigControlValueType::Current, false);
+							const FTransform PreviousTransform = PreviousValue.GetAsTransform(Control->Settings.ControlType, Control->Settings.PrimaryAxis);
 
-						// Add them to find the final value
-						FTransform FinalTransform = AdditiveTransform * PreviousTransform;
-						FinalTransform.SetRotation(FinalTransform.GetRotation().GetNormalized());
+							// Additive transform from controls
+							const FRigControlValue& AdditiveValue = Info.Value;
+							const FTransform AdditiveTransform = AdditiveValue.GetAsTransform(Control->Settings.ControlType, Control->Settings.PrimaryAxis);
 
-						FRigControlValue FinalValue;
-						FinalValue.SetFromTransform(FinalTransform, Control->Settings.ControlType, Control->Settings.PrimaryAxis);
+							// Add them to find the final value
+							FTransform FinalTransform = AdditiveTransform * PreviousTransform;
+							FinalTransform.SetRotation(FinalTransform.GetRotation().GetNormalized());
 
-						const bool bSetupUndo = false; // Rely on the sequencer track to handle undo/redo
-						Hierarchy->SetControlValue(Control, FinalValue, ERigControlValueType::Current, bSetupUndo, false, Info.bPrintPythonCommnds, false);
-					}
+							FRigControlValue FinalValue;
+							FinalValue.SetFromTransform(FinalTransform, Control->Settings.ControlType, Control->Settings.PrimaryAxis);
 
-					if (Info.bNotify && OnControlModified.IsBound())
-					{
-						OnControlModified.Broadcast(this, Control, Info.Context);
-						Info.bNotify = false;
+							const bool bSetupUndo = false; // Rely on the sequencer track to handle undo/redo
+							Hierarchy->SetControlValue(Control, FinalValue, ERigControlValueType::Current, bSetupUndo, false, Info.bPrintPythonCommnds, false);
+						}
+
+						if (Info.bNotify && OnControlModified.IsBound())
+						{
+							OnControlModified.Broadcast(this, Control, Info.Context);
+							Info.bNotify = false;
+						}
 					}
 				}
 			}
@@ -716,6 +773,15 @@ TArray<FRigControlElement*> UControlRig::InvertInputPose(const TArray<FRigElemen
 
 void UControlRig::InitializeFromCDO()
 {
+	// Flag the rig as needing sequencer re-initialization. Scoped to Runtime Asset-backed
+	// rigs because they re-initialize the same UObject in place (same GetUniqueID()), so
+	// sequencer's HasControlRigTrack(UniqueID) check would otherwise skip the refresh.
+	// BP rigs get a new UObject via FBlueprintCompileReinstancer, so they don't need this.
+	if (!HasAnyFlags(RF_ClassDefaultObject) && GetGeneratedByAsset().GetObject() != nullptr)
+	{
+		bNeedsInstanceInitialization = true;
+	}
+
 	InitializeVMsFromCDO();
 	
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
@@ -728,39 +794,61 @@ void UControlRig::InitializeFromCDO()
 			// similar to FControlRigBlueprintCompilerContext::CopyTermDefaultsToDefaultObject,
 			// where CDO is initialized from BP there,
 			// we initialize all other instances of Control Rig from the CDO here
-			UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>();
+			URigHierarchy* DefaultHierarchy = nullptr;
+			FRigHierarchySettings* DefaultHierarchySettings = nullptr;
+			FRigElementKeyRedirector* DefaultElementKeyRedirector = nullptr;
+			FRigModuleSettings* DefaultRigModuleSettings = nullptr;
+			if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GeneratedBy.GetObject())
+			{
+				DefaultHierarchy = RuntimeAsset->GetHierarchy();
+				DefaultHierarchySettings = &RuntimeAsset->GetHierarchySettings();
+				DefaultElementKeyRedirector = &RuntimeAsset->GetElementKeyRedirector();
+				DefaultRigModuleSettings = &RuntimeAsset->GetRigModuleSettings();
+			}
+			else if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
+			{
+				DefaultHierarchy = CDO->GetHierarchy();
+				DefaultHierarchySettings = &CDO->HierarchySettings;
+				DefaultElementKeyRedirector = &CDO->ElementKeyRedirector;
+				DefaultRigModuleSettings = &CDO->RigModuleSettings;
+			}
 			URigHierarchy* Hierarchy = GetHierarchy();
-
-			// Danny TODO this could copy the physics solvers from the CDO, but they are transient
-			// objects that only exist through construction, so I think we just need to start afresh
-			// each time. 
-			PhysicsSimulations.Empty();
 
 			// copy hierarchy
 			{
 				FRigHierarchyValidityBracket ValidityBracketA(Hierarchy);
-				FRigHierarchyValidityBracket ValidityBracketB(CDO->GetHierarchy());
+				FRigHierarchyValidityBracket ValidityBracketB(DefaultHierarchy);
 			
 				TGuardValue<bool> Guard(Hierarchy->GetSuspendNotificationsFlag(), true);
-				Hierarchy->CopyHierarchy(CDO->GetHierarchy());
+				Hierarchy->CopyHierarchy(DefaultHierarchy);
 				Hierarchy->ResetPoseToInitial(ERigElementType::All);
 				bHierarchyInitializedThisFrame = true;
 			}
 
 #if WITH_EDITOR
 			// current hierarchy should always mirror CDO's hierarchy whenever a change of interest happens
-			CDO->GetHierarchy()->RegisterListeningHierarchy(Hierarchy);
+			DefaultHierarchy->RegisterListeningHierarchy(Hierarchy);
 #endif
 
 			// notify clients that the hierarchy has changed
 			Hierarchy->Notify(ERigHierarchyNotification::HierarchyReset, {});
 
 			// copy hierarchy settings
-			HierarchySettings = CDO->HierarchySettings;
-			ElementKeyRedirector = FRigElementKeyRedirector(CDO->ElementKeyRedirector, Hierarchy); 
+			if (DefaultHierarchySettings)
+			{
+				HierarchySettings = *DefaultHierarchySettings;
+			}
+			if (DefaultElementKeyRedirector)
+			{
+				ElementKeyRedirector = FRigElementKeyRedirector(*DefaultElementKeyRedirector, Hierarchy);
+			} 
+			if (DefaultRigModuleSettings)
+			{
+				RigModuleSettings = *DefaultRigModuleSettings;
+			}
 		
 			// increment the procedural limit based on the number of elements in the CDO
-			if(const URigHierarchy* CDOHierarchy = CDO->GetHierarchy())
+			if(const URigHierarchy* CDOHierarchy = DefaultHierarchy)
 			{
 				HierarchySettings.ProceduralElementLimit += CDOHierarchy->Num();
 			}
@@ -808,28 +896,20 @@ bool UControlRig::AllConnectorsAreResolved(FString* OutFailureReason, FRigElemen
 		// todo: introduce a cache here based on ElementKeyDirector hash and
 		// topology hash of the hierarchy
 		
-		const TArray<FRigModuleConnector> Connectors = GetRigModuleSettings().ExposedConnectors;
-
-		// collect the connection map
-		TMap<FRigElementKey, FRigElementKeyRedirector::FKeyArray> ConnectionMap;
-		for(const FRigModuleConnector& Connector : Connectors)
+		for(const FRigModuleConnector& Connector : GetRigModuleSettings().ExposedConnectors)
 		{
 			if (Connector.Settings.bOptional)
 			{
 				continue;
 			}
 
-			FRigElementKeyRedirector::FKeyArray TargetKeys;
 			const FRigElementKey ConnectorKey(*Connector.Name, ERigElementType::Connector);
 			if(const FRigElementKeyRedirector::FCachedKeyArray* Cache = ElementKeyRedirector.Find(ConnectorKey))
 			{
 				for(const FCachedRigElement& CachedRigElement : *Cache)
 				{
-					if(const_cast<FCachedRigElement*>(&CachedRigElement)->UpdateCache(Hierarchy))
-					{
-						TargetKeys.Add(CachedRigElement.GetKey());
-					}
-					else
+					const bool bIsConnectorValid = const_cast<FCachedRigElement*>(&CachedRigElement)->UpdateCache(Hierarchy);
+					if (!bIsConnectorValid)
 					{
 						if(OutFailureReason)
 						{
@@ -843,7 +923,6 @@ bool UControlRig::AllConnectorsAreResolved(FString* OutFailureReason, FRigElemen
 						return false;
 					}
 				}
-				ConnectionMap.Add(ConnectorKey, TargetKeys);
 			}
 			else
 			{
@@ -885,7 +964,7 @@ bool UControlRig::Execute(const FName& InEventName)
 	// 					InEventName != FRigUnit_PostBeginExecution::EventName, TEXT("Requested execution of invalid event %s on top level rig in %s"), *InEventName.ToString(), *GetPackage()->GetPathName());
 
 	bool bJustRanInit = false;
-	if(bRequiresInitExecution)
+	if(bRequiresInitExecution && !IsReadOnly())
 	{
 		const TGuardValue<float> AbsoluteTimeGuard(AbsoluteTime, AbsoluteTime);
 		const TGuardValue<float> DeltaTimeGuard(DeltaTime, DeltaTime);
@@ -931,36 +1010,36 @@ bool UControlRig::Execute(const FName& InEventName)
 	PublicContext.SetLog(RigVMLog); // may be nullptr
 #endif
 
+	PublicContext.SetEventName(InEventName);
 	PublicContext.SetDeltaTime(DeltaTime);
 	PublicContext.SetAbsoluteTime(AbsoluteTime);
 	PublicContext.SetFramesPerSecond(GetCurrentFramesPerSecond());
 #if WITH_EDITOR
 	PublicContext.SetHostBeingDebugged(bIsBeingDebugged);
 #endif
+#if RIGVM_TRACE_ENABLED
+	PublicContext.SetHostPlayingRewindDebugTrace(bIsPlayingRewindDebugTrace);
+#endif
 
 #if UE_RIGVM_DEBUG_EXECUTION
 	PublicContext.bDebugExecution = bDebugExecutionEnabled;
 #endif
-
-#if WITH_EDITOR
-	ExtendedExecuteContext.SetInstructionVisitInfo(&InstructionVisitInfo);
-
-	if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
-	{
-		// Copy the breakpoints. This will not override the state of the breakpoints
-		DebugInfo.CopyFrom(CDO->DebugInfo);
-	}
-
-	ExtendedExecuteContext.SetDebugInfo(&DebugInfo);
 	
-	if (IsProfilingEnabled())
-    {
-    	ExtendedExecuteContext.SetProfilingInfo(&ProfilingInfo);
-    }
-    else
-    {
-    	ExtendedExecuteContext.SetProfilingInfo(nullptr);
-    }
+#if WITH_EDITOR
+	if (!IsReadOnly())
+	{
+		ExtendedExecuteContext.SetInstructionVisitInfo(&InstructionVisitInfo);
+		ExtendedExecuteContext.SetDebugInfo(DebugInfo, false);
+		
+		if (IsProfilingEnabled())
+		{
+			ExtendedExecuteContext.SetProfilingInfo(&ProfilingInfo);
+		}
+		else
+		{
+			ExtendedExecuteContext.SetProfilingInfo(nullptr);
+		}
+	}
 #endif
 
 	FRigUnitContext& Context = PublicContext.UnitContext;
@@ -968,7 +1047,7 @@ bool UControlRig::Execute(const FName& InEventName)
 	bool bEnableDrawInterface = false;
 #if WITH_EDITOR
 	const bool bEnabledDuringGame = CVarControlRigEnableDrawInterfaceInGame->GetInt() != 0;
-	if (bEnabledDuringGame || !bIsRunningInPIE)
+	if (bEnabledDuringGame || !bIsRunningInPIE || UE_TRACE_CHANNELEXPR_IS_ENABLED(RigVMChannel))
 	{
 		bEnableDrawInterface = true;
 	}	
@@ -980,7 +1059,10 @@ bool UControlRig::Execute(const FName& InEventName)
 		// only reset the draw interface if we are not running the rig during interaction with simulation present. 
 		if(InEventName != FRigUnit_InteractionExecution::EventName || !bEvaluationTriggeredFromInteraction || !ContainsSimulation())
 		{
-			DrawInterface.Reset();
+			if (!IsReadOnly())
+			{
+				DrawInterface.Reset();
+			}
 		}
 	}
 
@@ -999,7 +1081,11 @@ bool UControlRig::Execute(const FName& InEventName)
 	// draw container contains persistent draw instructions, 
 	// so we cannot call Reset(), which will clear them,
 	// instead, we re-initialize them from the CDO
-	if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
+	if (GeneratedBy)
+	{
+		DrawContainer = GeneratedBy->GetDrawContainer();
+	}
+	else if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
 	{
 		DrawContainer = CDO->DrawContainer;
 	}
@@ -1027,7 +1113,14 @@ bool UControlRig::Execute(const FName& InEventName)
 	{
 		if (PublicContext.Hierarchy)
 		{
-			if (UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject()))
+			if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GeneratedBy.GetObject())
+			{
+				if(URigHierarchy* DefaultHierarchy = RuntimeAsset->GetHierarchy())
+				{
+					PublicContext.Hierarchy->DefaultHierarchyPtr = DefaultHierarchy;
+				}
+			}
+			else if (UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject()))
 			{
 				if(URigHierarchy* DefaultHierarchy = CDO->GetHierarchy())
 				{
@@ -1077,15 +1170,21 @@ bool UControlRig::Execute(const FName& InEventName)
 	// followed by the data coming from the skeleton
 	// then the data coming from the skeletal mesh,
 	// and in the future we'll also add the data from the control rig component
-	PublicContext.AssetUserData.Reset();
-	if(const TArray<UAssetUserData*>* ControlRigUserDataArray = GetAssetUserDataArray())
+	if (PublicContext.IsRunningAConstructionEvent())
 	{
-		for(const UAssetUserData* ControlRigUserData : *ControlRigUserDataArray)
+		PublicContext.AssetUserData.Reset();
+		if(const TArray<UAssetUserData*>* ControlRigUserDataArray = GetAssetUserDataArray())
 		{
-			PublicContext.AssetUserData.Add(ControlRigUserData);
+			PublicContext.AssetUserData.Reserve(ControlRigUserDataArray->Num());
+			for(const UAssetUserData* ControlRigUserData : *ControlRigUserDataArray)
+			{
+				if (ControlRigUserData)
+				{
+					PublicContext.AssetUserData.Add(ControlRigUserData);
+				}
+			}
 		}
 	}
-	PublicContext.AssetUserData.Remove(nullptr);
 
 	// if we have any referenced elements dirty them
 	// also reset the recorded read / written transforms as needed
@@ -1094,7 +1193,7 @@ bool UControlRig::Execute(const FName& InEventName)
 #endif
 
 	URigHierarchy* Hierarchy = GetHierarchy();
-	if(Hierarchy)
+	if(Hierarchy && !IsReadOnly())
 	{
 		Hierarchy->UpdateReferences(&PublicContext);
 
@@ -1119,8 +1218,16 @@ bool UControlRig::Execute(const FName& InEventName)
 			bRecordInstructionsAtRuntime = false;
 		}
 		
+		bool bShouldResetRecords = !bIsEventInQueue || bIsEventFirstInQueue;
+		if (!bShouldResetRecords && bIsAdditive)
+		{
+			// In the case of layered rigs, the forward solve is not the first event in the queue, the backward solve is
+			// So lets just force the reset right before the pre forward solve
+			bShouldResetRecords = InEventName == FRigUnit_PreBeginExecution::EventName;
+		}
+		
 		RecordTransformsPerInstructionGuard = MakeShared<TGuardValue<bool>>(Hierarchy->bRecordInstructionsAtRuntime, bRecordInstructionsAtRuntime);
-		if (!bIsEventInQueue || bIsEventFirstInQueue)
+		if (bShouldResetRecords)
 		{
 			ResetRecordedTransforms(InEventName);
 		}
@@ -1130,14 +1237,14 @@ bool UControlRig::Execute(const FName& InEventName)
 	// guard against recursion
 	if(IsExecuting())
 	{
-		UE_LOG(LogControlRig, Warning, TEXT("%s: Execute is being called recursively."), *GetPathName());
+		UE_LOGF(LogControlRig, Warning, "%ls: Execute is being called recursively.", *GetPathName());
 		return false;
 	}
 	if(bIsConstructionEvent || bIsPostConstructionEvent)
 	{
 		if(IsRunningPreConstruction() || IsRunningPostConstruction())
 		{
-			UE_LOG(LogControlRig, Warning, TEXT("%s: Construction is being called recursively."), *GetPathName());
+			UE_LOGF(LogControlRig, Warning, "%ls: Construction is being called recursively.", *GetPathName());
 			return false;
 		}
 	}
@@ -1148,9 +1255,10 @@ bool UControlRig::Execute(const FName& InEventName)
 	if (bIsConstructionEvent)
 	{
 		check(Hierarchy);
-		
-		// remember the previous selection (copy here since it may change during the code path below)
-		const TArray<FRigHierarchyKey> PreviousSelection = Hierarchy->GetSelectedHierarchyKeys();
+
+		// Reset our flag on construction - nodes etc are expected to set this if they contain
+		// state/would behave badly with some optional updates.
+		bContainsSimulation = false;
 
 		// construction mode means that we are running the construction event
 		// constantly for testing purposes.
@@ -1176,7 +1284,7 @@ bool UControlRig::Execute(const FName& InEventName)
 			{
 				FRigPose CurrentPose;
 				// We might want to reset the input pose after construction
-				if (bResetCurrentTransformsAfterConstruction)
+				if (bResetCurrentTransformsAfterConstruction && !IsReadOnly())
 				{
 					CurrentPose = Hierarchy->GetPose(false, ERigElementType::ToResetAfterConstructionEvent, FRigElementKeyCollection());
 				}
@@ -1185,8 +1293,8 @@ bool UControlRig::Execute(const FName& InEventName)
 					// Copy the hierarchy from the default object onto this one
 #if WITH_EDITOR
 					FTransientControlScope TransientControlScope(Hierarchy);
-	#endif
-					if (!bHierarchyInitializedThisFrame)
+#endif
+					if (!bHierarchyInitializedThisFrame && !IsReadOnly())
 					{
 						if ((bCopyHierarchyBeforeConstruction || bResetInitialTransformsBeforeConstruction))
 						{
@@ -1241,25 +1349,21 @@ bool UControlRig::Execute(const FName& InEventName)
 
 				if(!bPostConstructionEventInQueue)
 				{
+					Hierarchy->GetController()->SetHierarchySelection(SelectionBeforeInit);
 					ApplyElementOverrides();
 					EmitPostConstructionEventFinished();
 				}
 
 				// Reset the input pose after construction
-				if (CurrentPose.Num() > 0)
+				if (CurrentPose.Num() > 0 && !IsReadOnly())
 				{
 					const TGuardValue<bool> DisableRecordingCurveChanges(Hierarchy->GetRecordCurveChangesFlag(), false);
 					Hierarchy->SetPose(CurrentPose, ERigTransformType::CurrentLocal);
 				}
 			}
-			
-			// set it here to reestablish the selection. the notifications
-			// will be eaten since we still have the bSuspend flag on in the controller.
-			Hierarchy->GetController()->SetHierarchySelection(PreviousSelection);
-			
 		} // destroy DisableSelectionNotifications
 
-		if (bConstructionModeEnabled)
+		if (bConstructionModeEnabled && !IsReadOnly())
 		{
 #if WITH_EDITOR
 			TUniquePtr<FTransientControlPoseScope> TransientControlPoseScope;
@@ -1273,47 +1377,7 @@ bool UControlRig::Execute(const FName& InEventName)
 		}
 
 		// synchronize the selection now with the new hierarchy after running construction
-		const TArray<FRigHierarchyKey>& CurrentSelection = Hierarchy->GetSelectedHierarchyKeys();
-		for(const FRigHierarchyKey& SelectedHierarchyKey : CurrentSelection)
-		{
-			if(!PreviousSelection.Contains(SelectedHierarchyKey))
-			{
-				if(SelectedHierarchyKey.IsElement())
-				{
-					if(const FRigBaseElement* SelectedElement = Hierarchy->Find(SelectedHierarchyKey.GetElement()))
-					{
-						Hierarchy->Notify(ERigHierarchyNotification::ElementSelected, SelectedElement);
-					}
-				}
-				if(SelectedHierarchyKey.IsComponent())
-				{
-					if(const FRigBaseComponent* SelectedComponent = Hierarchy->FindComponent(SelectedHierarchyKey.GetComponent()))
-					{
-						Hierarchy->Notify(ERigHierarchyNotification::ComponentSelected, SelectedComponent);
-					}
-				}
-			}
-		}
-		for(const FRigHierarchyKey& PreviouslySelectedKey : PreviousSelection)
-		{
-			if(!CurrentSelection.Contains(PreviouslySelectedKey))
-			{
-				if(PreviouslySelectedKey.IsElement())
-				{
-					if(const FRigBaseElement* SelectedElement = Hierarchy->Find(PreviouslySelectedKey.GetElement()))
-					{
-						Hierarchy->Notify(ERigHierarchyNotification::ElementDeselected, SelectedElement);
-					}
-				}
-				if(PreviouslySelectedKey.IsComponent())
-				{
-					if(const FRigBaseComponent* SelectedComponent = Hierarchy->FindComponent(PreviouslySelectedKey.GetComponent()))
-					{
-						Hierarchy->Notify(ERigHierarchyNotification::ComponentDeselected, SelectedComponent);
-					}
-				}
-			}
-		}
+		SendSelectionBeforeInitNotifications();
 	}
 	else
 	{
@@ -1353,6 +1417,11 @@ bool UControlRig::Execute(const FName& InEventName)
 
 		if (bIsPostConstructionEvent)
 		{
+			{
+				TGuardValue<bool> DisableSelectionNotifications(Hierarchy->GetController(true)->bSuspendSelectionNotifications, true);
+				Hierarchy->GetController()->SetHierarchySelection(SelectionBeforeInit);
+			}
+			SendSelectionBeforeInitNotifications();
 			ApplyElementOverrides();
 			EmitPostConstructionEventFinished();
 		}
@@ -1433,7 +1502,10 @@ bool UControlRig::Execute(const FName& InEventName)
 
 	if (PublicContext.GetDrawInterface() && PublicContext.GetDrawContainer() && bIsEventLastInQueue) 
 	{
-		PublicContext.GetDrawInterface()->Instructions.Append(PublicContext.GetDrawContainer()->Instructions);
+		if (!IsReadOnly())
+		{
+			PublicContext.GetDrawInterface()->Instructions.Append(PublicContext.GetDrawContainer()->Instructions);
+		}
 
 		FRigHierarchyValidityBracket ValidityBracket(Hierarchy);
 		
@@ -1665,16 +1737,12 @@ bool UControlRig::Execute(const FName& InEventName)
 	{
 		bInteractionJustBegan = false;
 	}
-	
-	if(bIsConstructionEvent)
-	{
-		RemoveRunOnceEvent(FRigUnit_PrepareForExecution::EventName);
-	}
-	if(bIsPostConstructionEvent)
-	{
-		RemoveRunOnceEvent(FRigUnit_PostPrepareForExecution::EventName);
-	}
 
+	if (IsRunOnceEvent(InEventName))
+	{
+		RemoveRunOnceEvent(InEventName);
+	}
+	
 	return bSuccess;
 }
 
@@ -1693,7 +1761,7 @@ bool UControlRig::Execute_Internal(const FName& InEventName)
 	// called without a call to ::Execute. This is already tackled by
 	// the UModularRig::ExecuteQueue, but added it here as well nevertheless
 	// to avoid crashes in the future.
-	if(bRequiresInitExecution)
+	if(bRequiresInitExecution && !IsReadOnly())
 	{
 		const TGuardValue<float> AbsoluteTimeGuard(AbsoluteTime, AbsoluteTime);
 		const TGuardValue<float> DeltaTimeGuard(DeltaTime, DeltaTime);
@@ -1713,6 +1781,11 @@ bool UControlRig::Execute_Internal(const FName& InEventName)
 #endif
 			return false;
 		}
+	}
+
+	if (IsReadOnly())
+	{
+		return true;
 	}
 	
 	if (VM)
@@ -1769,7 +1842,7 @@ bool UControlRig::Execute_Internal(const FName& InEventName)
 		if(ProfilingRunsLeft == 0)
 		{
 			const double Milliseconds = FPlatformTime::ToMilliseconds64(AccumulatedCycles);
-			UE_LOG(LogControlRig, Display, TEXT("%s: %d runs took %.03lfms."), *GetClass()->GetName(), UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM, Milliseconds);
+			UE_LOGF(LogControlRig, Display, "%ls: %d runs took %.03lfms.", *GetClass()->GetName(), UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM, Milliseconds);
 		}
 #endif
 
@@ -2026,10 +2099,6 @@ void UControlRig::Serialize(FArchive& Ar)
 		Ar << TempSolvers;
 		UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("PhysicsSolvers"));
 	}
-	else
-	{
-		PhysicsSimulations.Reset();
-	}
 
 	if(Ar.IsObjectReferenceCollector())
 	{
@@ -2076,13 +2145,39 @@ void UControlRig::PostLoad()
 	}
 }
 
+FControlRigAssetStrongReference UControlRig::GetAssetReference() const
+{
+	FControlRigAssetStrongReference Result;
+	if (GeneratedBy)
+	{
+		if (UControlRigRuntimeAsset* RuntimeAsset = Cast<UControlRigRuntimeAsset>(GeneratedBy.GetObject()))
+		{
+			Result.Set(RuntimeAsset);
+		}
+	}
+	// for backwards compatibility, we cast to URigVMBlueprintGeneratedClass instead of UControlRigBlueprintGeneratedClass
+	else if (URigVMBlueprintGeneratedClass* GeneratedClass = Cast<URigVMBlueprintGeneratedClass>(GetClass()))
+	{
+		Result.Set(TSubclassOf<UControlRig>(GeneratedClass));
+	}
+	else if (GetClass() == UFKControlRig::StaticClass())
+	{
+		Result.Set(TSubclassOf<UControlRig>(UFKControlRig::StaticClass()));
+	}
+	return Result;
+}
+
 const FRigModuleSettings& UControlRig::GetRigModuleSettings() const
 {
 	if(HasAnyFlags(RF_ClassDefaultObject))
 	{
 		return RigModuleSettings;
 	}
-	if (const UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject()))
+	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GeneratedBy.GetObject())
+	{
+		return RuntimeAsset->GetRigModuleSettings();
+	}
+	else if (const UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject()))
 	{
 		return CDO->GetRigModuleSettings();
 	}
@@ -2135,15 +2230,20 @@ const FString& UControlRig::GetRigModulePrefix() const
 {
 	if(IsRigModule())
 	{
-		if(IsRigModuleInstance() || GetRigModuleSettings().Identifier.Name.IsEmpty())
+		auto& [CachedPrefixName, CachedPrefixString] = RigModulePrefix;
+		if (IsRigModuleInstance() || GetRigModuleSettings().Identifier.Name.IsEmpty())
 		{
-			RigModulePrefix = GetFName().ToString() + FRigHierarchyModulePath::ModuleNameSuffix;
+			if (!CachedPrefixName.IsEqual(GetFName(), ENameCase::CaseSensitive) || CachedPrefixString.IsEmpty())
+			{
+				CachedPrefixString = GetFName().ToString() + FRigHierarchyModulePath::ModuleNameSuffix;
+				CachedPrefixName = GetFName();
+			}
 		}
 		else
 		{
-			RigModulePrefix = GetRigModuleSettings().Identifier.Name + FRigHierarchyModulePath::ModuleNameSuffix;
+			CachedPrefixString = GetRigModuleSettings().Identifier.Name + FRigHierarchyModulePath::ModuleNameSuffix;
 		}
-		return RigModulePrefix;
+		return CachedPrefixString;
 	}
 
 	static const FString EmptyPrefix;
@@ -2245,7 +2345,7 @@ void UControlRig::CreateRigControlsForCurveContainer()
         {
 			const FString Name = CurveElement->GetFName().ToString();
 			
-			if (Name.Contains(CtrlPrefix) && !DynamicHierarchy->Contains(FRigElementKey(*Name, ERigElementType::Curve))) //-V1051
+			if (Name.Contains(CtrlPrefix) && !DynamicHierarchy->Contains(FRigElementKey(*Name, ERigElementType::Curve)))
 			{
 				FRigControlSettings Settings;
 				Settings.AnimationType = ERigControlAnimationType::AnimationChannel;
@@ -2319,6 +2419,9 @@ FRigControlValue UControlRig::GetControlValue(FRigControlElement* InControl, con
 void UControlRig::SetControlValueImpl(const FName& InControlName, const FRigControlValue& InValue, bool bNotify,
 	const FRigControlModifiedContext& Context, bool bSetupUndo, bool bPrintPythonCommnds, bool bFixEulerFlips)
 {
+	// make sure we can run this rig as we are interacting with it.
+	ResetEvaluationsLeft();
+	
 	const FRigElementKey Key(InControlName, ERigElementType::Control);
 
 	FRigControlElement* ControlElement = DynamicHierarchy->Find<FRigControlElement>(Key);
@@ -2524,11 +2627,18 @@ const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& UControlRig::GetShapeLibr
 {
 	const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>* LibrariesPtr = &ShapeLibraries;
 
-	if(!GetClass()->IsNative() && ShapeLibraries.IsEmpty())
+	if (ShapeLibraries.IsEmpty())
 	{
-		if (UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject()))
+		if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GeneratedBy.GetObject())
 		{
-			LibrariesPtr = &CDO->ShapeLibraries;
+			LibrariesPtr = &RuntimeAsset->GetShapeLibraries();
+		}
+		else if(!GetClass()->IsNative())
+		{
+			if (UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject()))
+			{
+				LibrariesPtr = &CDO->ShapeLibraries;
+			}
 		}
 	}
 
@@ -2565,6 +2675,22 @@ bool UControlRig::ClearControlSelection(bool bSetupUndo)
 		}
 	}
 	return false;
+}
+
+TArray<FName> UControlRig::GetSortedControls() const
+{
+	TArray<FRigControlElement*> SortedControls;
+	GetControlsInOrder(SortedControls);
+	TArray<FName> ControlNames;
+	ControlNames.Reserve(SortedControls.Num());
+	for (const FRigControlElement* ControlElement : SortedControls)
+	{
+		if (ControlElement)
+		{
+			ControlNames.Add(ControlElement->GetFName());
+		}
+	}
+	return ControlNames;
 }
 
 TArray<FName> UControlRig::CurrentControlSelection() const
@@ -2608,6 +2734,114 @@ void UControlRig::EmitPostConstructionEventFinished()
 		PostConstructionEvent.Broadcast(this, FRigUnit_PrepareForExecution::EventName);
 	}
 }
+
+void UControlRig::SendSelectionBeforeInitNotifications()
+{
+	URigHierarchy* Hierarchy = GetHierarchy();
+	const TArray<FRigHierarchyKey>& CurrentSelection = Hierarchy->GetSelectedHierarchyKeys();
+	for(const FRigHierarchyKey& SelectedHierarchyKey : CurrentSelection)
+	{
+		if(!SelectionBeforeInit.Contains(SelectedHierarchyKey))
+		{
+			if(SelectedHierarchyKey.IsElement())
+			{
+				if(const FRigBaseElement* SelectedElement = Hierarchy->Find(SelectedHierarchyKey.GetElement()))
+				{
+					Hierarchy->Notify(ERigHierarchyNotification::ElementSelected, SelectedElement);
+				}
+			}
+			if(SelectedHierarchyKey.IsComponent())
+			{
+				if(const FRigBaseComponent* SelectedComponent = Hierarchy->FindComponent(SelectedHierarchyKey.GetComponent()))
+				{
+					Hierarchy->Notify(ERigHierarchyNotification::ComponentSelected, SelectedComponent);
+				}
+			}
+		}
+	}
+	for(const FRigHierarchyKey& PreviouslySelectedKey : SelectionBeforeInit)
+	{
+		if(!CurrentSelection.Contains(PreviouslySelectedKey))
+		{
+			if(PreviouslySelectedKey.IsElement())
+			{
+				if(const FRigBaseElement* SelectedElement = Hierarchy->Find(PreviouslySelectedKey.GetElement()))
+				{
+					Hierarchy->Notify(ERigHierarchyNotification::ElementDeselected, SelectedElement);
+				}
+			}
+			if(PreviouslySelectedKey.IsComponent())
+			{
+				if(const FRigBaseComponent* SelectedComponent = Hierarchy->FindComponent(PreviouslySelectedKey.GetComponent()))
+				{
+					Hierarchy->Notify(ERigHierarchyNotification::ComponentDeselected, SelectedComponent);
+				}
+			}
+		}
+	}
+}
+
+#if RIGVM_TRACE_ENABLED
+
+UObject* UControlRig::GetBoundOuterForTrace() const
+{
+	if (ObjectBinding.IsValid())
+	{
+		if (UObject* Owner = ObjectBinding->GetBoundObject())
+		{
+			return Owner;
+		}
+	}
+	return Super::GetBoundOuterForTrace();
+}
+
+void UControlRig::TraceExecuteData(FRigVMTraceArchiveWriter& InArchive) const
+{
+	InArchive.UsingCustomVersion(FControlRigObjectVersion::GUID);
+	
+	Super::TraceExecuteData(InArchive);
+
+	URigHierarchy* Hierarchy = GetHierarchy();
+	bool bHasHierarchy = Hierarchy != nullptr;
+	InArchive << bHasHierarchy;
+	if (bHasHierarchy)
+	{
+		int64 PosBeforeHierarchy = InArchive.Tell();
+		int64 PosAfterHierarchy = 0;
+		InArchive << PosAfterHierarchy;
+		
+		Hierarchy->Serialize(InArchive);
+
+		PosAfterHierarchy = InArchive.Tell();
+		InArchive.Seek(PosBeforeHierarchy);
+		InArchive << PosAfterHierarchy;
+		InArchive.Seek(PosAfterHierarchy);
+	}
+}
+
+void UControlRig::LoadTracedExecuteData(FRigVMTraceArchiveReader& InArchive)
+{
+	Super::LoadTracedExecuteData(InArchive);
+
+	bool bHasHierarchy = false;
+	InArchive << bHasHierarchy;
+	if (bHasHierarchy)
+	{
+		int64 PosAfterHierarchy = 0;
+		InArchive << PosAfterHierarchy;
+		
+		if (URigHierarchy* Hierarchy = GetHierarchy())
+		{
+			Hierarchy->Serialize(InArchive);
+		}
+		else
+		{
+			InArchive.Seek(PosAfterHierarchy);
+		}
+	}
+}
+
+#endif
 
 void UControlRig::HandleHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy,
                                           const FRigNotificationSubject& InSubject)
@@ -3181,6 +3415,11 @@ void UControlRig::ApplyTransformOverrideForUserCreatedBones()
 	{
 		return;
 	}
+
+	if (IsReadOnly())
+	{
+		return;
+	}
 	
 	for (const auto& Entry : TransformOverrideForUserCreatedBones)
 	{
@@ -3190,6 +3429,11 @@ void UControlRig::ApplyTransformOverrideForUserCreatedBones()
 
 void UControlRig::ApplySelectionPoseForConstructionMode(const FName& InEventName)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+	
 	FRigControlModifiedContext ControlValueContext;
 	ControlValueContext.EventName = InEventName;
 
@@ -3253,12 +3497,16 @@ void UControlRig::GetControlsInOrder(TArray<FRigControlElement*>& SortedControls
 		return;
 	}
 
-	SortedControls = DynamicHierarchy->GetControls(true);
+	SortedControls = DynamicHierarchy->GetElementsOfType<FRigControlElement>(true, true);
 }
 
 const FRigInfluenceMap* UControlRig::FindInfluenceMap(const FName& InEventName)
 {
-	if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
+	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GeneratedBy.GetObject())
+	{
+		return RuntimeAsset->GetInfluences().Find(InEventName);
+	}
+	else if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
 	{
 		return CDO->Influences.Find(InEventName);
 	}
@@ -3338,7 +3586,11 @@ const TArray<UAssetUserData*>* UControlRig::GetAssetUserDataArray() const
 
 	CombinedAssetUserData.Reset();
 
-	if (UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject(false)))
+	if (GeneratedBy)
+	{
+		CombinedAssetUserData.Append(*GeneratedBy->GetAssetUserDataArray());
+	}
+	else if (UControlRig* CDO = Cast<UControlRig>(GetClass()->GetDefaultObject(false)))
 	{
 		CombinedAssetUserData.Append(*CDO->GetAssetUserDataArray());
 	}
@@ -3362,33 +3614,33 @@ const TArray<UAssetUserData*>* UControlRig::GetAssetUserDataArray() const
 	TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariablesImpl(false);
 	for(const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 	{
-		if(ExternalVariable.Memory != nullptr)
+		if(ExternalVariable.GetMemory() != nullptr)
 		{
-			if(const UClass* Class = Cast<UClass>(ExternalVariable.TypeObject))
+			if(const UClass* Class = Cast<UClass>(ExternalVariable.GetCPPTypeObject()))
 			{
 				if(Class->IsChildOf(UDataAsset::StaticClass()))
 				{
-					TObjectPtr<UDataAsset>& DataAsset = *(TObjectPtr<UDataAsset>*)ExternalVariable.Memory;
+					TObjectPtr<UDataAsset>& DataAsset = *(TObjectPtr<UDataAsset>*)ExternalVariable.GetMemory();
 					if(IsValid(DataAsset) && !DataAsset->GetFName().IsNone())
 					{
 						if(const TObjectPtr<UDataAssetLink>* ExistingDataAssetLink =
-							ExternalVariableDataAssetLinks.Find(ExternalVariable.Name))
+							ExternalVariableDataAssetLinks.Find(ExternalVariable.GetName()))
 						{
 							if(!IsValid(*ExistingDataAssetLink) ||
 								(*ExistingDataAssetLink)->HasAnyFlags(EObjectFlags::RF_BeginDestroyed))
 							{
-								ExternalVariableDataAssetLinks.Remove(ExternalVariable.Name);
+								ExternalVariableDataAssetLinks.Remove(ExternalVariable.GetName());
 							}
 						}
-						if(!ExternalVariableDataAssetLinks.Contains(ExternalVariable.Name))
+						if(!ExternalVariableDataAssetLinks.Contains(ExternalVariable.GetName()))
 						{
 							ExternalVariableDataAssetLinks.Add(
-								ExternalVariable.Name,
+								ExternalVariable.GetName(),
 								NewObject<UDataAssetLink>(GetTransientPackage(), UDataAssetLink::StaticClass(), NAME_None, RF_Transient));
 						}
 
-						TObjectPtr<UDataAssetLink>& DataAssetLink = ExternalVariableDataAssetLinks.FindChecked(ExternalVariable.Name);
-						DataAssetLink->NameSpace = ExternalVariable.Name.ToString();
+						TObjectPtr<UDataAssetLink>& DataAssetLink = ExternalVariableDataAssetLinks.FindChecked(ExternalVariable.GetName());
+						DataAssetLink->NameSpace = ExternalVariable.GetName().ToString();
 						DataAssetLink->SetDataAsset(DataAsset);
 						CombinedAssetUserData.Add(DataAssetLink);
 					}
@@ -3448,6 +3700,11 @@ const TArray<UAssetUserData*>* UControlRig::GetAssetUserDataArray() const
 
 void UControlRig::CopyPoseFromOtherRig(UControlRig* Subject)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	check(DynamicHierarchy);
 	check(Subject);
 	URigHierarchy* OtherHierarchy = Subject->GetHierarchy();
@@ -3483,6 +3740,11 @@ void UControlRig::CopyPoseFromOtherRig(UControlRig* Subject)
 
 void UControlRig::SetBoneInitialTransformsFromAnimInstance(UAnimInstance* InAnimInstance)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	FMemMark Mark(FMemStack::Get());
 	FCompactPose OutPose;
 	OutPose.ResetToRefPose(InAnimInstance->GetRequiredBones());
@@ -3491,6 +3753,11 @@ void UControlRig::SetBoneInitialTransformsFromAnimInstance(UAnimInstance* InAnim
 
 void UControlRig::SetBoneInitialTransformsFromAnimInstanceProxy(const FAnimInstanceProxy* InAnimInstanceProxy)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	FMemMark Mark(FMemStack::Get());
 	FCompactPose OutPose;
 	OutPose.ResetToRefPose(InAnimInstanceProxy->GetRequiredBones());
@@ -3499,6 +3766,11 @@ void UControlRig::SetBoneInitialTransformsFromAnimInstanceProxy(const FAnimInsta
 
 void UControlRig::SetBoneInitialTransformsFromSkeletalMeshComponent(USkeletalMeshComponent* InSkelMeshComp, bool bUseAnimInstance)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	check(InSkelMeshComp);
 	check(DynamicHierarchy);
 	
@@ -3515,6 +3787,11 @@ void UControlRig::SetBoneInitialTransformsFromSkeletalMeshComponent(USkeletalMes
 
 void UControlRig::SetBoneInitialTransformsFromSkeletalMesh(USkeletalMesh* InSkeletalMesh)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	if (ensure(InSkeletalMesh))
 	{ 
 		SetBoneInitialTransformsFromRefSkeleton(InSkeletalMesh->GetRefSkeleton());
@@ -3523,6 +3800,11 @@ void UControlRig::SetBoneInitialTransformsFromSkeletalMesh(USkeletalMesh* InSkel
 
 void UControlRig::SetBoneInitialTransformsFromRefSkeleton(const FReferenceSkeleton& InReferenceSkeleton)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	check(DynamicHierarchy);
 
 	DynamicHierarchy->ForEach<FRigBoneElement>([this, InReferenceSkeleton](FRigBoneElement* BoneElement) -> bool
@@ -3545,6 +3827,11 @@ void UControlRig::SetBoneInitialTransformsFromRefSkeleton(const FReferenceSkelet
 
 void UControlRig::SetBoneInitialTransformsFromCompactPose(FCompactPose* InCompactPose)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	check(InCompactPose);
 
 	if(!InCompactPose->IsValid())
@@ -3602,6 +3889,11 @@ const FRigControlElementCustomization* UControlRig::GetControlCustomization(cons
 
 void UControlRig::SetControlCustomization(const FRigElementKey& InControl, const FRigControlElementCustomization& InCustomization)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	check(InControl.Type == ERigElementType::Control);
 	
 	ControlCustomizations.FindOrAdd(InControl) = InCustomization;
@@ -3617,9 +3909,17 @@ void UControlRig::PostInitInstanceIfRequired()
 		}
 		else
 		{
-			UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>();
-			ensure(VM == nullptr || VM == CDO->VM);
-			PostInitInstance(CDO);
+			if (GeneratedBy)
+			{
+				ensure(VM == nullptr || VM == GeneratedBy->GetVM());
+				PostInitInstance(nullptr);
+			}
+			else
+			{
+				UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>();
+				ensure(VM == nullptr || VM == CDO->VM);
+				PostInitInstance(CDO);
+			}
 		}
 	}
 }
@@ -3641,10 +3941,13 @@ USceneComponent* UControlRig::GetOwningSceneComponent()
 		const FControlRigExecuteContext& PublicContext = GetRigVMExtendedExecuteContext().GetPublicDataSafe<FControlRigExecuteContext>();
 		const FRigUnitContext& Context = PublicContext.UnitContext;
 
-		USceneComponent* SceneComponentFromRegistry = Context.DataSourceRegistry->RequestSource<USceneComponent>(UControlRig::OwnerComponent);
-		if (SceneComponentFromRegistry)
+		if (Context.DataSourceRegistry)
 		{
-			OuterSceneComponent = SceneComponentFromRegistry;
+			USceneComponent* SceneComponentFromRegistry = Context.DataSourceRegistry->RequestSource<USceneComponent>(UControlRig::OwnerComponent);
+			if (SceneComponentFromRegistry)
+			{
+				OuterSceneComponent = SceneComponentFromRegistry;
+			}
 		}
 
 		if(OuterSceneComponent == nullptr)
@@ -3670,12 +3973,13 @@ void UControlRig::PostInitInstance(URigVMHost* InCDO)
 
 	// set up the hierarchy
 	{
-		// If this is not a CDO, it should have never saved its hieararchy. However, we have found that some rigs in the past
+		// If this is not a CDO, it should have never saved its hierarchy. However, we have found that some rigs in the past
 		// did save their hierarchies. If that's the case, let's mark them as garbage and rename them before creating our own hierarchy.
 		if (!HasAnyFlags(RF_ClassDefaultObject))
 		{
 			FGCScopeGuard Guard;
-			UObject* ObjectFound = StaticFindObjectFast(URigHierarchy::StaticClass(), this, TEXT("DynamicHierarchy"), EFindObjectFlags::ExactClass, RF_DefaultSubObject);
+			// Don't replace the DynamicHierarchy object if it's not Local. We need to keep Remote/LocalNotReady DynamicHierarchy object so that we don't accidentally create another one with the same remote id when migrating from another server
+			URigHierarchy* ObjectFound = Cast<URigHierarchy>(StaticFindObjectFast(URigHierarchy::StaticClass(), this, TEXT("DynamicHierarchy"), EFindObjectFlags::ExactClass, RF_DefaultSubObject, EInternalObjectFlags::Remote | EInternalObjectFlags::LocalNotReady));
 			if (ObjectFound)
 			{
 				FName NewName = MakeUniqueObjectName(GetTransientPackage(), URigHierarchy::StaticClass(), TEXT("DynamicHierarchy_Deleted"));
@@ -3707,12 +4011,22 @@ void UControlRig::PostInitInstance(URigVMHost* InCDO)
 
 	if(!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		if (ensure(InCDO))
+		URigVM* SourceVM = nullptr;
+		if (InCDO)
 		{
-			ensure(VM == nullptr || VM == InCDO->GetVM());
+			SourceVM = InCDO->GetVM();
+		}
+		else if (GeneratedBy)
+		{
+			SourceVM = GeneratedBy->GetVM();
+		}
+		
+		if (SourceVM)
+		{
+			ensure(VM == nullptr || VM == SourceVM);
 			if (VM == nullptr) // this is needed for some EngineTests, on a normal setup, the VM is set to the CDO VM already
 			{
-				VM = InCDO->GetVM();
+				VM = SourceVM;
 			}
 		}
 	}
@@ -3753,7 +4067,10 @@ void UControlRig::PostInitInstance(URigVMHost* InCDO)
 
 	if(UControlRig* CDOControlRig = Cast<UControlRig>(InCDO))
 	{
-		ElementKeyRedirector = FRigElementKeyRedirector(CDOControlRig->ElementKeyRedirector, DynamicHierarchy);
+		if (DynamicHierarchy)
+		{
+			ElementKeyRedirector = FRigElementKeyRedirector(CDOControlRig->ElementKeyRedirector, DynamicHierarchy);
+		}
 	}
 
 	RequestInit();
@@ -3812,10 +4129,10 @@ UTransformableControlHandle* UControlRig::CreateTransformableControlHandle(
 		const FRigElementKey ControlKey(InControlName, ERigElementType::Control);
 		if (DynamicHierarchy->ReceivedNameSpaceBasedKeys.Contains(ControlKey))
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogControlRig,
 				Warning,
-				TEXT("%s: control '%s' has been accessed using a namespace based key ('%s') when creating the control handle. Please consider updating your code."),
+				"%ls: control '%ls' has been accessed using a namespace based key ('%ls') when creating the control handle. Please consider updating your code.",
 				*GetName(),
 				*ControlElement->GetName(),
 				*InControlName.ToString()
@@ -3839,27 +4156,25 @@ void UControlRig::OnHierarchyTransformUndoRedo(URigHierarchy* InHierarchy, const
 	}
 }
 
-FRigPhysicsSimulationBase* UControlRig::GetPhysicsSimulation(const FRigComponentKey& InComponentKey)
+void UControlRig::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context)
 {
-	TSharedPtr<FRigPhysicsSimulationBase>* PhysicsSimulation = PhysicsSimulations.Find(InComponentKey);
-	return PhysicsSimulation ? PhysicsSimulation->Get() : nullptr;
-}
+	Super::GenerateRequiredPluginsData(Context);
 
-const FRigPhysicsSimulationBase* UControlRig::GetPhysicsSimulation(const FRigComponentKey& InComponentKey) const
-{
-	const TSharedPtr<FRigPhysicsSimulationBase>* PhysicsSimulation = PhysicsSimulations.Find(InComponentKey);
-	return PhysicsSimulation ? PhysicsSimulation->Get() : nullptr;
-}
-
-bool UControlRig::RegisterPhysicsSimulation(TSharedPtr<FRigPhysicsSimulationBase> InPhysicsSimulation, const FRigComponentKey& InComponentKey)
-{
-	if(!InPhysicsSimulation.IsValid())
+	if (const URigHierarchy* Hierarchy = GetHierarchy())
 	{
-		return false;
+		for (int32 Index = 0; Index < Hierarchy->ElementComponents.Num(); Index++)
+		{
+			if(Hierarchy->ElementComponents[Index].IsValid())
+			{
+				const FRigBaseComponent* Component = Hierarchy->ElementComponents[Index].GetPtr<FRigBaseComponent>();
+				const FString PluginName = RigVMTypeUtils::GetPluginName(Component->GetScriptStruct());
+				if (!PluginName.IsEmpty())
+				{
+					RequiredPlugins.AddUnique(PluginName);
+				}
+			}
+		}
 	}
-	PhysicsSimulations.FindOrAdd(InComponentKey, InPhysicsSimulation);
-	InPhysicsSimulation->PhysicsSolverComponentKey = InComponentKey;
-	return true;
 }
 
 UControlRig::FPoseScope::FPoseScope(UControlRig* InControlRig, ERigElementType InFilter, const TArray<FRigElementKey>& InElements, const ERigTransformType::Type InTransformType)
@@ -3957,17 +4272,17 @@ bool UControlRig::IsReplayEnabled() const
 
 void UControlRig::SetReplay(UControlRigReplay* InReplay)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	if(InReplay == nullptr)
 	{
 		DisableReplay();
 		return;
 	}
 	Replay = InReplay;
-}
-
-bool UControlRig::ContainsSimulation() const
-{
-	return !PhysicsSimulations.IsEmpty();
 }
 
 #undef LOCTEXT_NAMESPACE

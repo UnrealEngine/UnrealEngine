@@ -103,7 +103,7 @@ namespace AutomationTool
 
 		public override Process CreateProcess(string AppName)
 		{
-			var NewProcess = new Process();
+			Process NewProcess = new Process();
 			return NewProcess;
 		}
 

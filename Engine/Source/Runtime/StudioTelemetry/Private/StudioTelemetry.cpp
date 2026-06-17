@@ -6,7 +6,6 @@
 #include "AnalyticsProviderBroadcast.h"
 #include "AnalyticsTracer.h"
 #include "BuildSettings.h"
-#include "RHI.h"
 
 #include "HAL/PlatformTime.h"
 #include "HAL/PlatformProcess.h"
@@ -15,7 +14,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
 #include "Misc/EngineVersion.h"
-#include "Misc/EngineBuildSettings.h"
+#include "Misc/CoreDelegates.h"
 
 #include "GenericPlatform/GenericPlatformMisc.h"
 
@@ -23,7 +22,7 @@ DEFINE_LOG_CATEGORY(LogStudioTelemetry);
 
 IMPLEMENT_MODULE(FStudioTelemetry, StudioTelemetry)
 
-FString GetEnvironmentValriable(const FString& CommandLineVar, const FString& EnvironmentVar)
+FString GetEnvironmentVariable(const FString& CommandLineVar, const FString& EnvironmentVar)
 {
 	FString Result;
 	if (false == FParse::Value(FCommandLine::Get(), *CommandLineVar, Result))
@@ -53,6 +52,8 @@ void FStudioTelemetry::SetRecordEventCallback(OnRecordEventCallback Callback )
 
 bool FStudioTelemetry::StartSession()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FStudioTelemetry::StartSession);
+
 	if (IsSessionRunning())
 	{
 		return true;
@@ -73,7 +74,8 @@ bool FStudioTelemetry::StartSession()
 
 	if (AnalyticsProvider.IsValid())
 	{
-		TArray<FAnalyticsEventAttribute> DefaultEventAttributes;
+		TArray<FAnalyticsEventAttribute> DefaultAttributes;
+		TArray<FAnalyticsEventAttribute> SessionContextAttributes;
 
 		const FString UserID = FPlatformProcess::UserName(false);
 		const FString ProjectName = FApp::GetProjectName();
@@ -99,46 +101,47 @@ bool FStudioTelemetry::StartSession()
 
 		FGuid SessionID = FApp::GetInstanceId();
 
-		// Set the default event attributes, these will be appended to every event
-		DefaultEventAttributes.Emplace(TEXT("ProjectName"), ProjectName);
-		DefaultEventAttributes.Emplace(TEXT("ProjectID"), ProjectID);
-
-		DefaultEventAttributes.Emplace(TEXT("Session_ID"), SessionID.ToString(EGuidFormats::DigitsWithHyphensInBraces));
-		DefaultEventAttributes.Emplace(TEXT("Session_StartUTC"), FDateTime::UtcNow().ToUnixTimestampDecimal());
+		// Build the default attributes. These are sent with ALL events
+		DefaultAttributes.Emplace(TEXT("Session_ID"), SessionID.ToString(EGuidFormats::DigitsWithHyphensInBraces));
+		DefaultAttributes.Emplace(TEXT("Session_StartUTC"), FDateTime::UtcNow().ToUnixTimestampDecimal());
 
 		FString SessionLabel;
 		if (FParse::Value(FCommandLine::Get(), TEXT("SessionLabel="), SessionLabel))
 		{
-			DefaultEventAttributes.Emplace(TEXT("Session_Label"), SessionLabel);
+			DefaultAttributes.Emplace(TEXT("Session_Label"), SessionLabel);
 		}
 
-		DefaultEventAttributes.Emplace(TEXT("Build_Configuration"), LexToString(FApp::GetBuildConfiguration()));
-		DefaultEventAttributes.Emplace(TEXT("Build_BranchName"), FApp::GetBranchName().ToLower());
-		DefaultEventAttributes.Emplace(TEXT("Build_Changelist"), BuildSettings::GetCurrentChangelist());
+		// Build the session context attributes. These will always be sent with the SessionStart event but can also be appended to default attributes to send with all ALL events.
+		SessionContextAttributes.Emplace(TEXT("ProjectName"), ProjectName);
+		SessionContextAttributes.Emplace(TEXT("ProjectID"), ProjectID);
 
-		DefaultEventAttributes.Emplace(TEXT("Config_IsEditor"), GIsEditor);
-		DefaultEventAttributes.Emplace(TEXT("Config_IsBuildMachine"), GIsBuildMachine);
-		DefaultEventAttributes.Emplace(TEXT("Config_IsRunningCommandlet"), IsRunningCommandlet());
+		SessionContextAttributes.Emplace(TEXT("Build_Configuration"), LexToString(FApp::GetBuildConfiguration()));
+		SessionContextAttributes.Emplace(TEXT("Build_BranchName"), FApp::GetBranchName().ToLower());
+		SessionContextAttributes.Emplace(TEXT("Build_Changelist"), BuildSettings::GetCurrentChangelist());
+
+		SessionContextAttributes.Emplace(TEXT("Config_IsEditor"), GIsEditor);
+		SessionContextAttributes.Emplace(TEXT("Config_IsBuildMachine"), GIsBuildMachine);
+		SessionContextAttributes.Emplace(TEXT("Config_IsRunningCommandlet"), IsRunningCommandlet());
+		SessionContextAttributes.Emplace(TEXT("Config_IsDebuggerPresent"), FPlatformMisc::IsDebuggerPresent());
 
 		// Only send user data if requested
 		if (Config.bSendUserData == true)
 		{
-			DefaultEventAttributes.Emplace(TEXT("User_ID"), UserID);
-			DefaultEventAttributes.Emplace(TEXT("Application_Commandline"), FCommandLine::Get());
+			SessionContextAttributes.Emplace(TEXT("User_ID"), UserID);
+			SessionContextAttributes.Emplace(TEXT("Application_Commandline"), FCommandLine::Get());
 		}
 
 		// ALways send the platform
-		DefaultEventAttributes.Emplace(TEXT("Hardware_Platform"), FString(FPlatformProperties::IniPlatformName()));
+		SessionContextAttributes.Emplace(TEXT("Hardware_Platform"), FString(FPlatformProperties::IniPlatformName()));
 
 		// Only send detailed hardware data if requested
 		if (Config.bSendHardwareData == true)
 		{
-			DefaultEventAttributes.Emplace(TEXT("Hardware_GPU"), GRHIAdapterName);
-			DefaultEventAttributes.Emplace(TEXT("Hardware_CPU"), FPlatformMisc::GetCPUBrand());
-			DefaultEventAttributes.Emplace(TEXT("Hardware_CPU_Cores_Physical"), FPlatformMisc::NumberOfCores());
-			DefaultEventAttributes.Emplace(TEXT("Hardware_CPU_Cores_Logical"), FPlatformMisc::NumberOfCoresIncludingHyperthreads());
-			DefaultEventAttributes.Emplace(TEXT("Hardware_RAM"), static_cast<uint64>(FPlatformMemory::GetStats().TotalPhysical));
-			DefaultEventAttributes.Emplace(TEXT("Hardware_ComputerName"), ComputerName);
+			SessionContextAttributes.Emplace(TEXT("Hardware_CPU"), FPlatformMisc::GetCPUBrand());
+			SessionContextAttributes.Emplace(TEXT("Hardware_CPU_Cores_Physical"), FPlatformMisc::NumberOfCores());
+			SessionContextAttributes.Emplace(TEXT("Hardware_CPU_Cores_Logical"), FPlatformMisc::NumberOfCoresIncludingHyperthreads());
+			SessionContextAttributes.Emplace(TEXT("Hardware_RAM"), static_cast<uint64>(FPlatformMemory::GetStats().TotalPhysical));
+			SessionContextAttributes.Emplace(TEXT("Hardware_ComputerName"), ComputerName);
 		}
 
 		// Only send OS data if requested
@@ -149,28 +152,35 @@ bool FStudioTelemetry::StartSession()
 
 			FPlatformMisc::GetOSVersions(OSVersionLabel, OSSubVersionLabel);
 
-			DefaultEventAttributes.Emplace(TEXT("OS_Version"), FPlatformMisc::GetOSVersion());
-			DefaultEventAttributes.Emplace(TEXT("OS_VersionLabel"), OSVersionLabel);
-			DefaultEventAttributes.Emplace(TEXT("OS_VersionSubLabel"), OSSubVersionLabel);
-			DefaultEventAttributes.Emplace(TEXT("OS_ID"), FPlatformMisc::GetOperatingSystemId());
+			SessionContextAttributes.Emplace(TEXT("OS_Version"), FPlatformMisc::GetOSVersion());
+			SessionContextAttributes.Emplace(TEXT("OS_VersionLabel"), OSVersionLabel);
+			SessionContextAttributes.Emplace(TEXT("OS_VersionSubLabel"), OSSubVersionLabel);
+			SessionContextAttributes.Emplace(TEXT("OS_ID"), FPlatformMisc::GetOperatingSystemId());
 		}
 
-		const FString HordeJobId = GetEnvironmentValriable(TEXT("HordeJobId="), TEXT("UE_HORDE_JOBID")) ;
+		const FString HordeJobId = GetEnvironmentVariable(TEXT("HordeJobId="), TEXT("UE_HORDE_JOBID"));
+		const FString HordeServerURL = GetEnvironmentVariable(TEXT("HordeServerUrl="), TEXT("UE_HORDE_URL") );
 
 		// Send Horde environment if available
-		if (!HordeJobId.IsEmpty())
+		if (!HordeServerURL.IsEmpty() && !HordeJobId.IsEmpty())
 		{
-			DefaultEventAttributes.Emplace(TEXT("Horde_JobID"), HordeJobId);
-			DefaultEventAttributes.Emplace(TEXT("Horde_StepID"), GetEnvironmentValriable(TEXT("HordeStepId="), TEXT("UE_HORDE_STEPID")));
-			DefaultEventAttributes.Emplace(TEXT("Horde_StepName"), GetEnvironmentValriable(TEXT("HordeStepName="), TEXT("UE_HORDE_STEPNAME")));
-			DefaultEventAttributes.Emplace(TEXT("Horde_ServerURL"), GetEnvironmentValriable(TEXT("HordeServerUrl="), TEXT("UE_HORDE_URL")));
-			DefaultEventAttributes.Emplace(TEXT("Horde_TemplateName"), GetEnvironmentValriable(TEXT("HordeTemplateName="), TEXT("UE_HORDE_TEMPLATENAME")));	
+			SessionContextAttributes.Emplace(TEXT("Horde_ServerURL"), HordeServerURL);
+			SessionContextAttributes.Emplace(TEXT("Horde_JobID"), HordeJobId);
+			SessionContextAttributes.Emplace(TEXT("Horde_StepID"), GetEnvironmentVariable(TEXT("HordeStepId="), TEXT("UE_HORDE_STEPID")));
+			SessionContextAttributes.Emplace(TEXT("Horde_StepName"), GetEnvironmentVariable(TEXT("HordeStepName="), TEXT("UE_HORDE_STEPNAME")));
+			SessionContextAttributes.Emplace(TEXT("Horde_TemplateName"), GetEnvironmentVariable(TEXT("HordeTemplateName="), TEXT("UE_HORDE_TEMPLATENAME")));	
+		}
+
+		// Send the Session Context attributes with ALL events by appending to the default attributes if required
+		if (Config.bSendSessionContext == true)
+		{
+			DefaultAttributes.Append(SessionContextAttributes);
 		}
 
 		// Set up the analytics provider
 		AnalyticsProvider->SetUserID(UserID);
 		AnalyticsProvider->SetSessionID(SessionID.ToString(EGuidFormats::DigitsWithHyphensInBraces));
-		AnalyticsProvider->SetDefaultEventAttributes(MoveTemp(DefaultEventAttributes));
+		AnalyticsProvider->SetDefaultEventAttributes(MoveTemp(DefaultAttributes));
 		AnalyticsProvider->SetRecordEventCallback(RecordEventCallback);
 
 		// Start the analytics session
@@ -184,13 +194,24 @@ bool FStudioTelemetry::StartSession()
 		// Bind the pre-exit callback
 		FCoreDelegates::OnEnginePreExit.AddRaw(&FStudioTelemetry::Get(), &FStudioTelemetry::EndSession);
 
+		SessionStartTime = FDateTime::UtcNow();
 		TArray<FAnalyticsEventAttribute> Attributes;
-		Attributes.Emplace(TEXT("SchemaVersion"), 1);
+
+		if (Config.bSendSessionContext == false)
+		{
+			// We always send the session context with the SessionStart event so if we have opted out of sending it with the DefaultAttributes to ALL events we need append it here 
+			Attributes = SessionContextAttributes;
+		}
+
+		const int32 SessionContextSchemaVersion = 2;
+
+		Attributes.Emplace(TEXT("SchemaVersion"), SessionContextSchemaVersion);
+
 		AnalyticsProvider->RecordEvent(TEXT("StudioTelemetry.SessionStart"), Attributes);
 
 		OnStartSession.Broadcast();
 
-		UE_LOG(LogStudioTelemetry, Log, TEXT("Started StudioTelemetry Session"));
+		UE_LOGF(LogStudioTelemetry, Log, "Started StudioTelemetry Session");
 
 		return true;
 	}
@@ -215,8 +236,11 @@ void FStudioTelemetry::EndSession()
 
 		if (AnalyticsProvider.IsValid())
 		{
-			TArray<FAnalyticsEventAttribute> Attributes;
+			const FTimespan SessionDuration = FDateTime::UtcNow() - SessionStartTime;
+
+			TArray<FAnalyticsEventAttribute> Attributes; 
 			Attributes.Emplace(TEXT("SchemaVersion"), 1);
+			Attributes.Emplace(TEXT("Duration"), SessionDuration.GetTotalSeconds());
 			AnalyticsProvider->RecordEvent(TEXT("StudioTelemetry.SessionEnd"), Attributes);
 
 			AnalyticsProvider->FlushEvents();
@@ -224,7 +248,7 @@ void FStudioTelemetry::EndSession()
 			AnalyticsProvider.Reset();
 		}
 
-		UE_LOG(LogStudioTelemetry, Log, TEXT("Ended StudioTelemetry Session"));
+		UE_LOGF(LogStudioTelemetry, Log, "Ended StudioTelemetry Session");
 	}
 }
 
@@ -235,7 +259,7 @@ bool FStudioTelemetry::IsSessionRunning() const
 
 void FStudioTelemetry::LoadConfiguration()
 {
-	const FString TelemetryConfigurationSection(TEXT("StudioTelemetry.Config"));
+	const FString TelemetryConfigurationSection("StudioTelemetry.Config");
 
 	// Look for the configuration settings in the Engine.ini files
 	TArray<FString> SectionNames;
@@ -246,10 +270,12 @@ void FStudioTelemetry::LoadConfiguration()
 		{
 			if (SectionName.Find(TelemetryConfigurationSection) != INDEX_NONE)
 			{
-				GConfig->GetBool(*SectionName, TEXT("SendTelemetry="), Config.bSendTelemetry, GEngineIni);
-				GConfig->GetBool(*SectionName, TEXT("SendUserData="), Config.bSendUserData, GEngineIni);
-				GConfig->GetBool(*SectionName, TEXT("SendHardwareData="), Config.bSendHardwareData, GEngineIni);
-				GConfig->GetBool(*SectionName, TEXT("SendOSData="), Config.bSendOSData, GEngineIni);
+				GConfig->GetBool(*SectionName, TEXT("SendTelemetry"), Config.bSendTelemetry, GEngineIni);
+				GConfig->GetBool(*SectionName, TEXT("SendUserData"), Config.bSendUserData, GEngineIni);
+				GConfig->GetBool(*SectionName, TEXT("SendHardwareData"), Config.bSendHardwareData, GEngineIni);
+				GConfig->GetBool(*SectionName, TEXT("SendOSData"), Config.bSendOSData, GEngineIni);
+				GConfig->GetBool(*SectionName, TEXT("SendSessionContext"), Config.bSendSessionContext, GEngineIni);
+				
 			}
 		}
 	}
@@ -259,6 +285,9 @@ void FStudioTelemetry::LoadConfiguration()
 	FParse::Bool(FCommandLine::Get(), TEXT("ST_SendUserData="), Config.bSendUserData);
 	FParse::Bool(FCommandLine::Get(), TEXT("ST_SendHardwareData="), Config.bSendHardwareData);
 	FParse::Bool(FCommandLine::Get(), TEXT("ST_SendOSData="), Config.bSendOSData);
+	FParse::Bool(FCommandLine::Get(), TEXT("ST_SendSessionContext="), Config.bSendSessionContext);
+
+	
 }
 
 void FStudioTelemetry::RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)

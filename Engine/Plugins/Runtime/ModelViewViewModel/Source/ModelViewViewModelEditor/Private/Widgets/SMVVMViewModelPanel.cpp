@@ -4,15 +4,20 @@
 
 #include "DetailsViewArgs.h"
 #include "Dialogs/Dialogs.h"
+#include "IModelViewViewModelEditorModule.h"
 #include "IStructureDetailsView.h"
-#include "MVVMBlueprintView.h"
+#include "Modules/ModuleManager.h"
 #include "MVVMBlueprintInstancedViewModel.h"
+#include "MVVMBlueprintView.h"
 #include "MVVMDeveloperProjectSettings.h"
+#include "MVVMEditorCommands.h"
 #include "MVVMEditorSubsystem.h"
+#include "MVVMSubsystem.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
 #include "PropertyEditorModule.h"
 #include "ScopedTransaction.h"
 #include "ToolMenus.h"
+#include "View/MVVMView.h"
 #include "View/MVVMViewModelContextResolver.h"
 #include "ViewModelFieldDragDropOp.h"
 #include "WidgetBlueprint.h"
@@ -30,6 +35,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/PropertyViewer/SFieldIcon.h"
+#include "Widgets/SMVVMPopoutEditor.h"
 #include "Widgets/SMVVMSelectViewModel.h"
 #include "Widgets/SMVVMViewModelBindingListWidget.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
@@ -216,6 +222,8 @@ void SMVVMViewModelPanel::Construct(const FArguments& InArgs, TSharedPtr<FWidget
 	FieldExpander = MakeUnique<FFieldExpander_Bindable>();
 
 	WidgetBlueprintEditor->OnSelectedWidgetsChanging.AddSP(this, &SMVVMViewModelPanel::HandleEditorSelectionChanged);
+	
+	WidgetBlueprint->OnSetObjectBeingDebugged().AddSP(this, &SMVVMViewModelPanel::HandleSetObjectBeingDebugged);
 
 	if (CurrentBlueprintView)
 	{
@@ -229,55 +237,7 @@ void SMVVMViewModelPanel::Construct(const FArguments& InArgs, TSharedPtr<FWidget
 
 	WidgetBlueprintTransactionHandle = WidgetBlueprintEditor->GetOnWidgetBlueprintTransaction().AddSP(this, &SMVVMViewModelPanel::FillViewModel);
 
-
 	CreateCommandList();
-
-	FToolMenuContext GenerateWidgetContext;
-	{
-		UWidgetBlueprintToolMenuContext* WidgetBlueprintMenuContext = NewObject<UWidgetBlueprintToolMenuContext>();
-		WidgetBlueprintMenuContext->WidgetBlueprintEditor = WeakBlueprintEditor;
-		GenerateWidgetContext.AddObject(WidgetBlueprintMenuContext);
-
-		UMVVMViewModelPanelToolMenuContext* ViewModelPanelToolMenuContext = NewObject<UMVVMViewModelPanelToolMenuContext>();
-		ViewModelPanelToolMenuContext->ViewModelPanel = SharedThis(this);
-		GenerateWidgetContext.AddObject(ViewModelPanelToolMenuContext);
-	}
-
-	ViewModelTreeView = SNew(UE::PropertyViewer::SPropertyViewer)
-		.PropertyVisibility(UE::PropertyViewer::SPropertyViewer::EPropertyVisibility::Visible)
-		.bShowSearchBox(true)
-		.bShowFieldIcon(true)
-		.bSanitizeName(true)
-		.FieldIterator(FieldIterator.Get())
-		.FieldExpander(FieldExpander.Get())
-		.OnGetPreSlot(this, &SMVVMViewModelPanel::HandleGetPreSlot)
-		.OnContextMenuOpening(this, &SMVVMViewModelPanel::HandleContextMenuOpening)
-		.OnSelectionChanged(this, &SMVVMViewModelPanel::HandleSelectionChanged)
-		.OnGenerateContainer(this, &SMVVMViewModelPanel::HandleGenerateContainer)
-		.OnDragDetected(this, &SMVVMViewModelPanel::HandleDragDetected)
-		.SearchBoxPreSlot()
-		[
-			UToolMenus::Get()->GenerateWidget("MVVM.Viewmodels.Toolbar", GenerateWidgetContext)
-		]
-		.SearchBoxPostSlot()
-		[
-			SNew(SComboButton)
-			.HasDownArrow(false)
-			.ContentPadding(0)
-			.ForegroundColor(FSlateColor::UseForeground())
-			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-			.MenuContent()
-			[
-				UToolMenus::Get()->GenerateWidget("MVVM.Viewmodels.Settings", GenerateWidgetContext)
-			]
-			.ButtonContent()
-			[
-				SNew(SImage)
-				.Image(FAppStyle::GetBrush("DetailsView.ViewOptions"))
-			]
-		];
-
-	FillViewModel();
 
 	ModelContextWrapper.Reset(NewObject<UMVVMBlueprintViewModelContextWrapper>());
 
@@ -291,7 +251,7 @@ void SMVVMViewModelPanel::Construct(const FArguments& InArgs, TSharedPtr<FWidget
 			+ SVerticalBox::Slot()
 			.FillHeight(1.f)
 			[
-				ViewModelTreeView.ToSharedRef()
+				SAssignNew(ViewModelTreeViewContainer, SBox)
 			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -310,20 +270,23 @@ void SMVVMViewModelPanel::Construct(const FArguments& InArgs, TSharedPtr<FWidget
 			]
 		]
 	];
+
+	HandleSetObjectBeingDebugged(WidgetBlueprint->GetObjectBeingDebugged());
 }
 
-SMVVMViewModelPanel::SMVVMViewModelPanel() = default;
+SMVVMViewModelPanel::SMVVMViewModelPanel()
+	: PropertyVisibility(UE::PropertyViewer::SPropertyViewer::EPropertyVisibility::Hidden)
+{}
 
 SMVVMViewModelPanel::~SMVVMViewModelPanel()
 {
-	if (ExtensionAddeddHandle.IsValid())
+	TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = WeakBlueprintEditor.Pin();
+
+	if (ExtensionAddeddHandle.IsValid() && WidgetBlueprintEditor.IsValid())
 	{
-		if (TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = WeakBlueprintEditor.Pin())
+		if (UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj())
 		{
-			if (UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj())
-			{
-				WidgetBlueprint->OnExtensionAdded.Remove(ExtensionAddeddHandle);
-			}
+			WidgetBlueprint->OnExtensionAdded.Remove(ExtensionAddeddHandle);
 		}
 	}
 
@@ -336,11 +299,16 @@ SMVVMViewModelPanel::~SMVVMViewModelPanel()
 		}
 	}
 
-	if (WidgetBlueprintTransactionHandle.IsValid())
+	if (WidgetBlueprintTransactionHandle.IsValid() && WidgetBlueprintEditor.IsValid())
 	{
-		if (TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = WeakBlueprintEditor.Pin())
+		WidgetBlueprintEditor->GetOnWidgetBlueprintTransaction().Remove(WidgetBlueprintTransactionHandle);
+	}
+
+	if (UObjectInitialized() && WidgetBlueprintEditor.IsValid())
+	{
+		if (UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj())
 		{
-			WidgetBlueprintEditor->GetOnWidgetBlueprintTransaction().Remove(WidgetBlueprintTransactionHandle);
+			WidgetBlueprint->OnSetObjectBeingDebugged().RemoveAll(this);
 		}
 	}
 }
@@ -356,12 +324,63 @@ void SMVVMViewModelPanel::FillViewModel()
 	{
 		ViewModelTreeView->RemoveAll();
 
+		UUserWidget* Widget = nullptr;
+		UMVVMView* WidgetView = nullptr;
+
+		if (TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = WeakBlueprintEditor.Pin())
+		{
+			if (UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj())
+			{
+				Widget = Cast<UUserWidget>(WidgetBlueprint->GetObjectBeingDebugged());
+
+				if (Widget)
+				{
+					WidgetView = UMVVMSubsystem::GetViewFromUserWidget(Widget);
+				}
+			}
+		}
+
 		if (UMVVMBlueprintView* View = WeakBlueprintView.Get())
 		{
-			for (const FMVVMBlueprintViewModelContext& ViewModelContext : View->GetViewModels())
+			const TArrayView<const FMVVMBlueprintViewModelContext> ViewModelContexts = View->GetViewModels();
+
+			for (const FMVVMBlueprintViewModelContext& ViewModelContext : ViewModelContexts)
 			{
-				const UE::PropertyViewer::SPropertyViewer::FHandle Handle = ViewModelTreeView->AddContainer(ViewModelContext.GetViewModelClass());
-				PropertyViewerHandles.Add(Handle, ViewModelContext.GetViewModelId());
+				UE::PropertyViewer::SPropertyViewer::FHandle Handle;
+				UClass* ViewModelClass = ViewModelContext.GetViewModelClass();
+
+				if (Widget)
+				{
+					if (WidgetView)
+					{
+						if (UObject* Object = WidgetView->GetViewModel(ViewModelContext.GetViewModelName()).GetObject())
+						{
+							Handle = ViewModelTreeView->AddInstance(Object);
+						}
+					}
+				}
+				
+				if (!Handle.IsValid())
+				{
+					Handle = ViewModelTreeView->AddContainer(ViewModelClass);
+				}
+
+				if (Handle.IsValid())
+				{
+					PropertyViewerHandles.Add(Handle, ViewModelContext.GetViewModelId());
+				}
+			}
+		}
+
+		// Only add widget values when in editable mode.
+		if (Widget && PropertyVisibility == UE::PropertyViewer::SPropertyViewer::EPropertyVisibility::Editable)
+		{
+			UE::PropertyViewer::SPropertyViewer::FHandle Handle = ViewModelTreeView->AddInstance(Widget);
+
+			if (Handle.IsValid())
+			{
+				// Empty GUID for the widget instance.
+				PropertyViewerHandles.Add(Handle, FGuid());
 			}
 		}
 	}
@@ -421,6 +440,84 @@ void SMVVMViewModelPanel::HandleViewModelsUpdated()
 	FillViewModel();
 }
 
+TSet<UObject*> SMVVMViewModelPanel::GetSelectedEditableObjects() const
+{
+	if (!ViewModelTreeView.IsValid())
+	{
+		return {};
+	}
+
+	TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = WeakBlueprintEditor.Pin();
+	if (!WidgetBlueprintEditor)
+	{
+		return {};
+	}
+
+	UWidgetBlueprint* WidgetBP = WidgetBlueprintEditor->GetWidgetBlueprintObj();
+	if (!WidgetBP)
+	{
+		return {};
+	}
+
+	UMVVMBlueprintView* BlueprintView = WeakBlueprintView.Get();
+	if (!BlueprintView)
+	{
+		return {};
+	}
+
+	UUserWidget* Widget = Cast<UUserWidget>(WidgetBP->GetObjectBeingDebugged());
+	if (!Widget)
+	{
+		return {};
+	}
+
+	UMVVMView* WidgetView = UMVVMSubsystem::GetViewFromUserWidget(Widget);
+
+	TArray<UE::PropertyViewer::SPropertyViewer::FSelectedItem> Items = ViewModelTreeView->GetSelectedItems();
+	TSet<UObject*> Selected;
+
+	for (const UE::PropertyViewer::SPropertyViewer::FSelectedItem& Item : Items)
+	{
+		if (Item.bIsContainerSelected)
+		{
+			if (const FGuid* VMGuidPtr = PropertyViewerHandles.Find(Item.Handle))
+			{
+				// The widget instance itself is 0,0,0,0 = invalid.
+				if (!VMGuidPtr->IsValid())
+				{
+					Selected.Add(Widget);
+				}
+				else if (WidgetView)
+				{
+					if (const FMVVMBlueprintViewModelContext* ViewModelContext = BlueprintView->FindViewModel(*VMGuidPtr))
+					{
+						if (UObject* Object = WidgetView->GetViewModel(ViewModelContext->GetViewModelName()).GetObject())
+						{
+							Selected.Add(Object);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return Selected;
+}
+
+bool SMVVMViewModelPanel::HandleCanPopoutEditor() const
+{
+	return !GetSelectedEditableObjects().IsEmpty();
+}
+
+void SMVVMViewModelPanel::HandlePopoutEditor()
+{
+	IModelViewViewModelEditorModule& Module = FModuleManager::Get().GetModuleChecked<IModelViewViewModelEditorModule>("ModelViewViewModelEditor");
+
+	for (UObject* Object : GetSelectedEditableObjects())
+	{
+		Module.OpenPopoutEditor(Object, /* Read Only */ false);
+	}
+}
 
 void SMVVMViewModelPanel::OpenAddViewModelMenu()
 {
@@ -526,13 +623,46 @@ TSharedRef<SWidget> SMVVMViewModelPanel::HandleGenerateContainer(UE::PropertyVie
 {
 	if (const FGuid* VMGuidPtr = PropertyViewerHandles.Find(ContainerHandle))
 	{
+		UWidgetBlueprint* WidgetBlueprint = nullptr;
+
+		if (TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = WeakBlueprintEditor.Pin())
+		{
+			WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj();
+		}
+
 		const FGuid VMGuid = *VMGuidPtr;
+		// Widget itself, not a view model
+		if (!VMGuid.IsValid())
+		{
+			if (WidgetBlueprint)
+			{
+				return SNew(STextBlock)
+					.Text(FText::FromString(WidgetBlueprint->GetName()));
+			}
+		}
+
 		if (UMVVMBlueprintView* View = WeakBlueprintView.Get())
 		{
 			if (const FMVVMBlueprintViewModelContext* ViewModelContext = View->FindViewModel(VMGuid))
 			{
 				if (ViewModelContext->GetViewModelClass())
 				{
+					bool bReadOnly = true;
+
+					if (WidgetBlueprint)
+					{
+						if (UUserWidget* Widget = Cast<UUserWidget>(WidgetBlueprint->GetObjectBeingDebugged()))
+						{
+							if (UMVVMView* WidgetView = UMVVMSubsystem::GetViewFromUserWidget(Widget))
+							{
+								if (WidgetView->GetViewModel(ViewModelContext->GetViewModelName()).GetObject())
+								{
+									bReadOnly = false;
+								}
+							}
+						}
+					}
+
 					TSharedRef<SInlineEditableTextBlock> EditableTextBlock = SNew(SInlineEditableTextBlock)
 						.Text(ViewModelContext->GetDisplayName())
 						.IsReadOnly_Lambda([this, VMGuid]() { return !HandleCanRename(VMGuid); })
@@ -540,7 +670,7 @@ TSharedRef<SWidget> SMVVMViewModelPanel::HandleGenerateContainer(UE::PropertyVie
 						.OnTextCommitted(this, &SMVVMViewModelPanel::HandleNameTextCommited, VMGuid);
 					EditableTextBlocks.Add(VMGuid, EditableTextBlock);
 
-					return SNew(SHorizontalBox)
+					TSharedRef<SHorizontalBox> Widget = SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
 						.HAlign(HAlign_Right)
@@ -550,9 +680,25 @@ TSharedRef<SWidget> SMVVMViewModelPanel::HandleGenerateContainer(UE::PropertyVie
 						]
 						+ SHorizontalBox::Slot()
 						.Padding(4.0f)
+						.AutoWidth()
+						.VAlign(VAlign_Center)
 						[
 							EditableTextBlock
 						];
+
+					if (bReadOnly)
+					{
+						Widget->AddSlot()
+							.AutoWidth()
+							.HAlign(HAlign_Left)
+							.VAlign(VAlign_Center)
+							[
+								SNew(STextBlock)
+								.Text(LOCTEXT("ReadOnly", "[Read Only]"))
+							];
+					}
+
+					return Widget;
 				}
 				else
 				{
@@ -649,10 +795,17 @@ void SMVVMViewModelPanel::CreateCommandList()
 		FExecuteAction::CreateSP(this, &SMVVMViewModelPanel::HandleDeleteViewModel),
 		FCanExecuteAction::CreateSP(this, &SMVVMViewModelPanel::HandleCanDeleteViewModel)
 	);
+
 	CommandList->MapAction(
 		FGenericCommands::Get().Rename,
 		FExecuteAction::CreateSP(this, &SMVVMViewModelPanel::HandleRenameViewModel),
 		FCanExecuteAction::CreateSP(this, &SMVVMViewModelPanel::HandleCanRenameViewModel)
+	);
+
+	CommandList->MapAction(
+		FMVVMEditorCommands::Get().PopoutEditor,
+		FExecuteAction::CreateSP(this, &SMVVMViewModelPanel::HandlePopoutEditor),
+		FCanExecuteAction::CreateSP(this, &SMVVMViewModelPanel::HandleCanPopoutEditor)
 	);
 }
 
@@ -793,6 +946,14 @@ TSharedPtr<SWidget> SMVVMViewModelPanel::HandleContextMenuOpening(UE::PropertyVi
 		{
 			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
 			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
+			
+			MenuBuilder.AddMenuEntry(
+				FMVVMEditorCommands::Get().PopoutEditor,
+				NAME_None,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.OpenInExternalEditor")
+			);
 		}
 		MenuBuilder.EndSection();
 
@@ -859,6 +1020,34 @@ void SMVVMViewModelPanel::HandleEditorSelectionChanged()
 	}
 }
 
+void SMVVMViewModelPanel::HandleSetObjectBeingDebugged(UObject* DebugObject)
+{
+	using namespace UE::PropertyViewer;
+
+	SPropertyViewer::EPropertyVisibility RequiredPropertyVisibility = SPropertyViewer::EPropertyVisibility::Visible;
+
+	// If there's a debug object, we confirm it's a user widget and set the properties to be editable.
+	// If there's not a debug object, leave the properties as visible (not editable).
+	if (DebugObject && DebugObject->IsA<UUserWidget>())
+	{
+		if (TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = WeakBlueprintEditor.Pin())
+		{
+			if (DebugObject->GetClass()->ClassGeneratedBy == WidgetBlueprintEditor->GetWidgetBlueprintObj())
+			{
+				RequiredPropertyVisibility = SPropertyViewer::EPropertyVisibility::Editable;
+			}
+		}
+	}
+
+	// Cannot change this after creation
+	if (PropertyVisibility != RequiredPropertyVisibility)
+	{
+		CreateViewModelTreeView(RequiredPropertyVisibility);
+	}
+
+	FillViewModel();
+}
+
 
 bool SMVVMViewModelPanel::RenameViewModelProperty(FGuid ViewModelGuid, const FText& RenameTo, bool bCommit, FText& OutErrorMessage) const
 {
@@ -909,6 +1098,64 @@ bool SMVVMViewModelPanel::RenameViewModelProperty(FGuid ViewModelGuid, const FTe
 		}
 	}
 	return false;
+}
+
+void SMVVMViewModelPanel::CreateViewModelTreeView(UE::PropertyViewer::SPropertyViewer::EPropertyVisibility InPropertyVisibility)
+{
+	PropertyVisibility = InPropertyVisibility;
+
+	if (!ToolbarWidget.IsValid() || !SettingsWidget.IsValid())
+	{
+		FToolMenuContext GenerateWidgetContext;
+		{
+			UWidgetBlueprintToolMenuContext* WidgetBlueprintMenuContext = NewObject<UWidgetBlueprintToolMenuContext>();
+			WidgetBlueprintMenuContext->WidgetBlueprintEditor = WeakBlueprintEditor;
+			GenerateWidgetContext.AddObject(WidgetBlueprintMenuContext);
+
+			UMVVMViewModelPanelToolMenuContext* ViewModelPanelToolMenuContext = NewObject<UMVVMViewModelPanelToolMenuContext>();
+			ViewModelPanelToolMenuContext->ViewModelPanel = SharedThis(this);
+			GenerateWidgetContext.AddObject(ViewModelPanelToolMenuContext);
+		}
+
+		ToolbarWidget = UToolMenus::Get()->GenerateWidget("MVVM.Viewmodels.Toolbar", GenerateWidgetContext);
+		SettingsWidget = UToolMenus::Get()->GenerateWidget("MVVM.Viewmodels.Settings", GenerateWidgetContext);
+	}
+
+	ViewModelTreeView = SNew(UE::PropertyViewer::SPropertyViewer)
+		.PropertyVisibility(InPropertyVisibility)
+		.bShowSearchBox(true)
+		.bShowFieldIcon(true)
+		.bSanitizeName(true)
+		.FieldIterator(FieldIterator.Get())
+		.FieldExpander(FieldExpander.Get())
+		.OnGetPreSlot(this, &SMVVMViewModelPanel::HandleGetPreSlot)
+		.OnContextMenuOpening(this, &SMVVMViewModelPanel::HandleContextMenuOpening)
+		.OnSelectionChanged(this, &SMVVMViewModelPanel::HandleSelectionChanged)
+		.OnGenerateContainer(this, &SMVVMViewModelPanel::HandleGenerateContainer)
+		.OnDragDetected(this, &SMVVMViewModelPanel::HandleDragDetected)
+		.SearchBoxPreSlot()
+		[
+			ToolbarWidget.ToSharedRef()
+		]
+		.SearchBoxPostSlot()
+		[
+			SNew(SComboButton)
+			.HasDownArrow(false)
+			.ContentPadding(0)
+			.ForegroundColor(FSlateColor::UseForeground())
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.MenuContent()
+			[
+				SettingsWidget.ToSharedRef()
+			]
+			.ButtonContent()
+			[
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush("DetailsView.ViewOptions"))
+			]
+		];
+
+	ViewModelTreeViewContainer->SetContent(ViewModelTreeView.ToSharedRef());
 }
 
 

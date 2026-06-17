@@ -77,10 +77,11 @@ void FMediaPlateTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuild
 		{
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("AddTrack", "Media"),
-				LOCTEXT("AddAttachedTooltip", "Adds a media track attached to the object."),
+				LOCTEXT("AddAttachedTooltip", "Adds a media track attached to the object.\nOnly one track per binding is supported. Add Media Sections instead."),
 				FSlateIcon(),
 				FUIAction(
-					FExecuteAction::CreateRaw(this, &FMediaPlateTrackEditor::HandleAddMediaTrackToObjectBindingMenuEntryExecute, ObjectBindings)));
+					FExecuteAction::CreateRaw(this, &FMediaPlateTrackEditor::HandleAddMediaTrackToObjectBindingMenuEntryExecute, ObjectBindings),
+					FCanExecuteAction::CreateRaw(this, &FMediaPlateTrackEditor::HandleAddMediaTrackToObjectBindingMenuEntryCanExecute, ObjectBindings)));
 		}
 	}
 }
@@ -88,6 +89,34 @@ void FMediaPlateTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuild
 bool FMediaPlateTrackEditor::SupportsType(TSubclassOf<UMovieSceneTrack> TrackClass) const
 {
 	return false;
+}
+
+bool FMediaPlateTrackEditor::HandleAddMediaTrackToObjectBindingMenuEntryCanExecute(TArray<FGuid> InObjectBindingID)
+{
+	const TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	const UMovieSceneSequence* Sequence = SequencerPtr ? SequencerPtr->GetFocusedMovieSceneSequence() : nullptr; 
+	const UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
+
+	if (!MovieScene)
+	{
+		return false;
+	}
+	
+	// Only allow adding a media track under this object binding if it doesn't already have one.
+	for (const FGuid& ObjectBindingID : InObjectBindingID)
+	{
+		if (const FMovieSceneBinding* Binding = MovieScene->FindBinding(ObjectBindingID))
+		{
+			for (const UMovieSceneTrack* Track : Binding->GetTracks())
+			{
+				if (Track && Track->IsA<UMovieSceneMediaTrack>())
+				{
+					return false;
+				}
+			}
+		}
+	}
+	return true;
 }
 
 void FMediaPlateTrackEditor::HandleAddMediaTrackToObjectBindingMenuEntryExecute(TArray<FGuid> InObjectBindingIDs)

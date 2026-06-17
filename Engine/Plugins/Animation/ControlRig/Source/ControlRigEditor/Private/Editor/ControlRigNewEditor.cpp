@@ -21,7 +21,7 @@ FControlRigEditor::~FControlRigEditor()
 {
 	if (FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface())
 	{
-		IControlRigAssetInterface::sCurrentlyOpenedRigBlueprints.Remove(RigBlueprint);
+		IControlRigEditorAssetInterface::sCurrentlyOpenedRigBlueprints.Remove(RigBlueprint);
 
 		RigBlueprint->OnHierarchyModified().RemoveAll(this);
 		if (FControlRigEditMode* EditMode = GetEditMode())
@@ -144,7 +144,7 @@ void FControlRigEditor::InitToolMenuContext(FToolMenuContext& MenuContext)
 {
 	FRigVMNewEditor::InitToolMenuContext(MenuContext);
 
-	if (FRigVMAssetInterfacePtr RigVMAsset = GetRigVMAssetInterface())
+	if (FRigVMEditorAssetInterfacePtr RigVMAsset = GetRigVMAssetInterface())
 	{
 		UControlRigContextMenuContext* ContextObject = NewObject<UControlRigContextMenuContext>();
 		ContextObject->Init(SharedThis(this));

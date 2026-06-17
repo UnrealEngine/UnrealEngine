@@ -15,18 +15,11 @@
 	"IsExperimentalVersion": false,
 	"Installed": false,
 	"EnabledByDefault": false,
-	"SupportedTargetPlatforms": [
-		"Win64",
-		"Linux"
-	],
 	"Modules": [
 		{
 			"Name": "MetaHumanCoreTechLib",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "MetaHumanCoreTech",
@@ -36,26 +29,22 @@
 		{
 			"Name": "MetaHumanImageViewer",
 			"Type": "Runtime",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "MetaHumanCaptureData",
 			"Type": "Runtime",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "MetaHumanPipelineCore",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "MetaHumanBodyTrackerInterface",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
@@ -78,23 +67,20 @@
 		{
 			"Name": "CaptureData",
 			"Enabled": true
-		}
-	],
-	"LocalizationTargets": [
-		{
-			"Name": "MetaHumanCoreTech",
-			"LoadingPolicy": "Editor",
-			"ConfigGenerationPolicy": "Auto"
 		},
 		{
-			"Name": "MetaHumanCoreTech_Properties",
-			"LoadingPolicy": "PropertyNames",
-			"ConfigGenerationPolicy": "Auto"
+			"Name": "StreamingADA",
+			"Enabled": true
 		},
 		{
-			"Name": "MetaHumanCoreTech_Tooltips",
-			"LoadingPolicy": "ToolTips",
-			"ConfigGenerationPolicy": "Auto"
+			"Name": "MetaHumanCoreML",
+			"Enabled": true,
+			"PlatformAllowList": [
+				"Mac",
+				"IOS",
+				"TVOS",
+				"VisionOS"
+			]
 		}
 	]
 }

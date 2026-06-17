@@ -8,6 +8,7 @@
 #include "DataprepGraph/DataprepGraphActionNode.h"
 #include "DataprepGraph/DataprepGraphSchema.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Kismet2/Kismet2NameValidators.h"
 #include "SchemaActions/DataprepAllMenuActionCollector.h"
 #include "SchemaActions/DataprepDragDropOp.h"
 #include "SelectionSystem/DataprepObjectSelectionFilter.h"

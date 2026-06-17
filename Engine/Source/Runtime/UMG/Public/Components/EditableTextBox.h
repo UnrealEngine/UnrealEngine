@@ -11,6 +11,7 @@
 #include "Components/Widget.h"
 #include "Components/TextWidgetTypes.h"
 #include "Widgets/Text/ISlateEditableTextWidget.h"
+#include "Framework/Text/TextLayout.h"
 #include "EditableTextBox.generated.h"
 
 class SEditableTextBox;
@@ -31,7 +32,9 @@ public:
 
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEditableTextBoxChangedEvent, const FText&, Text);
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnEditableTextBoxCommittedEvent, const FText&, Text, ETextCommit::Type, CommitMethod);
-
+	
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnEditableTextBoxCursorMovedWithSelectionEvent, const FTextLocation&, const FTextSelection&);
+	DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE(FOnAllFontFacesFinishLoading_EditableTextBox, UEditableTextBox, OnAllFontFacesFinishLoading);
 public:
 	UE_DEPRECATED(5.1, "Direct access to Text is deprecated. Please use the getter or setter.")
 	/** The text content for this editable text box widget */
@@ -142,6 +145,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="TextBox|Event")
 	FOnEditableTextBoxCommittedEvent OnTextCommitted;
 
+	/** Called whenever the user's selection and/or cursor position of the text has changed. */
+	FOnEditableTextBoxCursorMovedWithSelectionEvent OnCursorMovedWithSelectionEvent;
+	
 	/** Provide a alternative mechanism for error reporting. */
 	//SLATE_ARGUMENT(TSharedPtr<class IErrorReportingWidget>, ErrorReporting)
 
@@ -212,6 +218,9 @@ public:
 	/** Whether to select all text when pressing enter to commit changes */
 	UMG_API bool GetSelectAllTextOnCommit() const;
 
+	/** Whether any text is selected in the text block */
+	UMG_API bool IsAnyTextSelected() const;
+
 	UFUNCTION(BlueprintCallable, Category="Widget",  meta=(DisplayName="SetError (Text Box)"))
 	UMG_API void SetError(FText InError);
 
@@ -256,6 +265,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Widget", meta=(DisplayName="SetForegroundColor (Text Box)"))
 	UMG_API void SetForegroundColor(FLinearColor color);
 
+	UMG_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 	//~ Begin UWidget Interface
 	UMG_API virtual void SynchronizeProperties() override;
 	//~ End UWidget Interface
@@ -276,11 +286,16 @@ protected:
 
 	UMG_API virtual void HandleOnTextChanged(const FText& Text);
 	UMG_API virtual void HandleOnTextCommitted(const FText& Text, ETextCommit::Type CommitMethod);
+	UMG_API virtual void HandleOnCursorMovedWithSelection(const FTextLocation& InLocation, const FTextSelection& Selection);
 
 #if WITH_ACCESSIBILITY
 	UMG_API virtual TSharedPtr<SWidget> GetAccessibleWidget() const override;
 #endif
 
+	void SlateHandleAllFontFacesFinishLoading()
+	{
+		OnAllFontFacesFinishLoading.Broadcast();
+	}
 protected:
 	TSharedPtr<SEditableTextBox> MyEditableTextBlock;
 
@@ -295,4 +310,13 @@ private:
 	UPROPERTY()
 	bool bIsFontDeprecationDone;
 #endif
+
+protected:
+	/** Controls how painting the text in the widget should behave when font faces for the text is still loading. */
+	UPROPERTY(EditAnywhere, Setter, Category = Font)
+	EFontFacesLoadingPaintPolicy FontFacesLoadingPaintPolicy;
+
+	/** Called when all font faces for the text has finished async loading. Is not called if font faces are synchronously loaded. */
+	UPROPERTY(BlueprintAssignable, Category = "Widget Event", meta = (DisplayName = "OnAllFontFacesFinishLoading(Editable Text)"))
+	FOnAllFontFacesFinishLoading_EditableTextBox OnAllFontFacesFinishLoading;
 };

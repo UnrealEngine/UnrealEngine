@@ -8,6 +8,7 @@
 #include "NiagaraDistanceFieldHelper.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraSettings.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RenderGraphUtils.h"
 #include "SceneInterface.h"
 #include "SceneManagement.h"
@@ -37,7 +38,7 @@ class FNiagaraRayMarchGlobalSdfCS : public FGlobalShader
 			return false;
 		}
 
-		if (!DoesPlatformSupportDistanceFields(Parameters.Platform))
+		if (!ShouldCompileDistanceFieldShaders(Parameters.Platform))
 		{
 			return false;
 		}

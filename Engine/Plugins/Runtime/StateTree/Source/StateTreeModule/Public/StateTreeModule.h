@@ -2,12 +2,19 @@
 
 #pragma  once
 
+#include "Misc/NotNull.h"
 #include "Modules/ModuleManager.h"
+
+class IStateTreeDebugInfoProvider;
+class UStateTree;
+struct FStateTreeIndex16;
 
 namespace UE::Trace
 {
 	class FStoreClient;
 }
+
+#define UE_API STATETREEMODULE_API
 
 /**
 * The public interface to this module
@@ -62,8 +69,35 @@ public:
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	/**
+	 * Returns debug info provider. Creates on get if needed.
+	 * @return ptr to debug info provider to query against. 
+	 */
+	virtual TNotNull<const IStateTreeDebugInfoProvider*> GetDebugInfoProvider() = 0;
+
+	/**
+	 * Sets debug info provider.
+	 * @param ptr to debug info provider to query against. 
+	 */
+	virtual void SetDebugInfoProvider(TSharedPtr<IStateTreeDebugInfoProvider> InDebugInfoProvider) = 0;
+
+	/**
 	 * Gets the store client.
 	 */
 	virtual UE::Trace::FStoreClient* GetStoreClient() = 0;
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 };
+
+
+/**
+ * Allows runtime to use editor data for debugging wben available & fallback to runtime only if needed.
+ */
+class IStateTreeDebugInfoProvider
+{
+public:
+	virtual ~IStateTreeDebugInfoProvider() = default;
+
+	/** Get text desc for the node */
+	virtual FText GetNodeDescription(TNotNull<const UStateTree*> StateTree, FStateTreeIndex16 NodeIndex) const = 0;
+};
+
+#undef UE_API

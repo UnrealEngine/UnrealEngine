@@ -18,7 +18,7 @@ struct FGeometryScriptPlanarSimplifyOptions
 public:
 	/** */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float AngleThreshold = 0.001;
+	float AngleThreshold = 0.001f;
 
 	/** If enabled, the simplified mesh is automatically compacted to remove gaps in the index space. This is expensive and can be disabled by advanced users. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
@@ -32,7 +32,7 @@ struct FGeometryScriptPolygroupSimplifyOptions
 public:
 	/** */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float AngleThreshold = 0.001;
+	float AngleThreshold = 0.001f;
 
 	/** If enabled, the simplified mesh is automatically compacted to remove gaps in the index space. This is expensive and can be disabled by advanced users. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
@@ -43,11 +43,44 @@ public:
 UENUM(BlueprintType)
 enum class EGeometryScriptRemoveMeshSimplificationType : uint8
 {
-	StandardQEM = 0,
-	VolumePreserving = 1,
-	AttributeAware = 2
+	/** classic quadric error metric without volume preservation */
+	StandardQEM = 0 UMETA(DisplayName = "Standard QEM"),      
+
+	/** classic quadric error metric with volume preservation */
+	VolumePreserving = 1 UMETA(DisplayName = "Volume Preserving"), 
+
+	/** QEM with volume preservation, account for vertex normals in optimization. This used to be called Attribute Aware prior to 5.8. */
+	AttributeAware = 2 UMETA(DisplayName = "Normals Aware, Volume Preserving"),   
+
+	/** QEM with volume preservation, accounting for normals/tangents/bitangents/color/texture coordinates and weight channels with attribute seams. */
+	AttributeAwareV2 = 3 UMETA(DisplayName = "Attribute Aware, Volume Preserving") 
 };
 
+UENUM(BlueprintType)
+enum class EGeometryScriptMeshSimplificationQuadricVariant : uint8
+{
+	PlaneQuadric = 0,
+	TriangleQuadric = 1
+};
+
+// Specify a weight map for controlling relative density of a mesh
+USTRUCT(BlueprintType)
+struct FGeometryScriptWeightMapDensity
+{
+	GENERATED_BODY()
+public:
+	
+	/** The weight map to reference */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	FGeometryScriptWeightMapHandle Handle;
+
+	/** 
+	 * Controls the effect of the weight map:
+	 * Positive values increase local mesh density for larger weights, negative values decrease density, and zero gives no effect
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (UIMin = "-3.0", UIMax = "3.0"))
+	float RelativeDensity = 0.f;
+};
 
 USTRUCT(Blueprintable)
 struct FGeometryScriptSimplifyMeshOptions
@@ -73,9 +106,53 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bRetainQuadricMemory = false;
 
+	/** Optional weight map to scale measured edge lengths */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	FGeometryScriptWeightMapDensity EdgeLengthWeightMap;
+
+	/** Optional weight map to scale measured geometric errors */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	FGeometryScriptWeightMapDensity GeometricToleranceWeightMap;
+
+	/** Optional weight map to scale measured quadric error */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	FGeometryScriptWeightMapDensity QuadricErrorWeightMap;
+
+	/** Setting a very small RegularizeWeight value (e.g., 0.000001) can improve triangle quality and the effect of the QuadricErrorWeightMap in flat regions */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "0.0", ClampMax = "10.0", UIMax = ".01"))
+	float RegularizeWeight = 0.000001f;
+
 	/** If enabled, the simplified mesh is automatically compacted to remove gaps in the index space. This is expensive and can be disabled by advanced users. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bAutoCompact = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	EGeometryScriptMeshSimplificationQuadricVariant QuadricVariant = EGeometryScriptMeshSimplificationQuadricVariant::PlaneQuadric;
+
+	/** Control the influence of the normals to the simplification metric (for attribute-aware quadrics) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float NormalAttributeWeight = 16.f;
+
+	/** Control the influence of tangents and bitangents to the simplification metric (for attribute-aware quadrics) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float TangentAttributeWeight = 0.1f;
+
+	/** Control the influence of color channels to the simplification metric. alpha is ignored but preserved. (for attribute-aware quadrics) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float ColorAttributeWeight = 0.1f;
+
+	/** Control the influence of texture coordinates the simplification metric (all available channels). (for attribute-aware quadrics) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float TexCoordAttributeWeight = 0.5f;
+
+	/** The behavior of the simplifier is not scale invariant: scaling an object by X will impact the geometry terms X^2 times more than
+	 *  it will impact the attributes and change the relative impact. To facilitate rebalancing, while working with the same attribute weights,
+	 *  this setting can be used. Its meaning corresponds to the scale of the object relative to the scale at which the attribute weights
+	 *  were initially calibrated for. This means, setting this value to X results in the same behavior as if the object was scaled down 
+	 *  by a factor of X and rescaled back up after simplification. Only supported for attribute aware method. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float ScaleCorrection = 1.f;
+
 };
 
 UENUM(BlueprintType)
@@ -133,6 +210,15 @@ public:
 	// Options to constrain simplification of different mesh edge types, to optionally help preserve mesh boundaries and seams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	FGeometryScriptClusterSimplifyEdgeConstraintOptions EdgeConstraints;
+
+	// Optional weight map to control simplification error tolerances and/or edge lengths
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	FGeometryScriptWeightMapHandle WeightMapHandle;
+
+	/** Amount to adjust density in regions where the vertex weight map is greater than zero. A positive value results in less simplification in weighted regions, while a negative value results in more */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (UIMin = "-2.0", UIMax = "2.0"))
+	float RelativeDensity = 0.f;
+
 };
 
 

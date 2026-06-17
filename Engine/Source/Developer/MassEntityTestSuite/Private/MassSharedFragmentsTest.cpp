@@ -32,6 +32,16 @@ TMassSharedFragmentType* GetMutableSharedFragmentPtr(FMassArchetypeSharedFragmen
 	return SharedStruct.IsValid() ? SharedStruct.GetPtr<TMassSharedFragmentType>() : nullptr;
 }
 
+bool HasExactSharedFragmentTypesMatch(const FMassArchetypeSharedFragmentValues& Values, const FMassSharedFragmentBitSet SharedFragmentBitSet)
+{
+	return Values.GetBitSet().Get<FMassSharedFragmentBitSet>() == SharedFragmentBitSet;
+}
+
+bool HasExactConstSharedFragmentTypesMatch(const FMassArchetypeSharedFragmentValues& Values, const FMassConstSharedFragmentBitSet SharedFragmentBitSet)
+{
+	return Values.GetBitSet().Get<FMassConstSharedFragmentBitSet>() == SharedFragmentBitSet;
+}
+
 //-----------------------------------------------------------------------------
 // FMassArchetypeSharedFragmentValues Tests
 //-----------------------------------------------------------------------------
@@ -201,13 +211,13 @@ struct FSharedFragmentValues_Remove : FExecutionTestBase
 				AITEST_TRUE("Assignment should result in same values", Values.HasSameValues(ValuestNonConstIntFloat));
 
 				// removing just the Int shared fragment
-				Values.Remove(ValuesNonConstInt.GetSharedFragmentBitSet());
+				Values.Remove(ValuesNonConstInt);
 				AITEST_TRUE("#1 Removal results should match expectations", Values.HasSameValues(ValuesNonConstFloat));
 			}
 			{
 				FMassArchetypeSharedFragmentValues Values = ValuestNonConstIntFloat;
 				// removing just the Float shared fragment
-				Values.Remove(ValuesNonConstFloat.GetSharedFragmentBitSet());
+				Values.Remove(ValuesNonConstFloat);
 				AITEST_TRUE("#2 Removal results should match expectations", Values.HasSameValues(ValuesNonConstInt));
 			}
 		}
@@ -225,13 +235,13 @@ struct FSharedFragmentValues_Remove : FExecutionTestBase
 				AITEST_TRUE("Assignment should result in same values", Values.HasSameValues(ValuestConstIntFloat));
 
 				// removing just the Int shared fragment
-				Values.Remove(ValuesConstInt.GetConstSharedFragmentBitSet());
+				Values.Remove(ValuesConstInt);
 				AITEST_TRUE("#3 Removal results should match expectations", Values.HasSameValues(ValuesConstFloat));
 			}
 			{
 				FMassArchetypeSharedFragmentValues Values = ValuestConstIntFloat;
 				// removing just the Float shared fragment
-				Values.Remove(ValuesConstFloat.GetConstSharedFragmentBitSet());
+				Values.Remove(ValuesConstFloat);
 				AITEST_TRUE("#4 Removal results should match expectations", Values.HasSameValues(ValuesConstInt));
 			}
 		}
@@ -252,7 +262,7 @@ struct FSharedFragmentValues_Hash : FExecutionTestBase
 		ValuestNonConstIntFloat.Add(FSharedStruct::Make<FTestSharedFragment_Int>(TestIntValue));
 		ValuestNonConstIntFloat.Add(FSharedStruct::Make<FTestSharedFragment_Float>(TestFloatValue));
 
-		AITEST_SCOPED_CHECK("Expecting the containers to be sorted", 1);
+		MASS_SCOPED_ENSURE_TEST("Expecting the containers to be sorted", 1);
 		const uint32 EmptyHash = ValuestNonConstIntFloat.CalculateHash();
 		AITEST_EQUAL("Expecting unsorted collection hashing to result in 0", EmptyHash, 0u);
 
@@ -512,14 +522,24 @@ struct FConstSharedFragment_AddToEntity : FEntityTestBase
 	{
 		constexpr int32 TestIntValue = 1023;
 		const FTestConstSharedFragment_Int FragmentInstance(TestIntValue);
-		const FConstSharedStruct SharedFragmentInstance = FSharedStruct::Make(FragmentInstance);
 
 		const FMassEntityHandle EntityHandle = EntityManager->CreateEntity(FloatsArchetype);
 
 		const FTestConstSharedFragment_Int* EntitySharedFragment = EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(EntityHandle);
 		AITEST_NULL("Initially the entity is not expected to have the shared fragment", EntitySharedFragment);
 
-		EntityManager->AddConstSharedFragmentToEntity(EntityHandle, SharedFragmentInstance);
+		{
+			MASS_SCOPED_ENSURE_TEST("shared struct requires to be registered first", 1);
+			const FConstSharedStruct UnregisteredSharedFragmentInstance = FSharedStruct::Make(FragmentInstance);
+			const bool bSuccessfullyAddedConstSharedFragment =  EntityManager->AddConstSharedFragmentToEntity(EntityHandle, UnregisteredSharedFragmentInstance);
+			AITEST_FALSE("Adding unregistered const shared fragment struct should fail", bSuccessfullyAddedConstSharedFragment);
+		}
+
+		{
+			const FConstSharedStruct& RegisteredSharedFragmentInstance = EntityManager->GetOrCreateConstSharedFragment(FragmentInstance);
+			const bool bSuccessfullyAddedConstSharedFragment = EntityManager->AddConstSharedFragmentToEntity(EntityHandle, RegisteredSharedFragmentInstance);
+			AITEST_TRUE("Adding registered const shared fragment struct should succeed", bSuccessfullyAddedConstSharedFragment);
+		}
 
 		EntitySharedFragment = EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(EntityHandle);
 		AITEST_NOT_NULL("The entity is expected to have the shared fragment after the operation", EntitySharedFragment);
@@ -528,16 +548,12 @@ struct FConstSharedFragment_AddToEntity : FEntityTestBase
 
 		// at this point the Entity already has a shared fragment of a given type
 		// now we're going to add it again and test the systems behavior, we'll be adding the same FMasSharedFragment type
-		// in both const and non-const way.
 		constexpr int32 DifferentTestIntValue = TestIntValue + 1;
 		const FTestConstSharedFragment_Int DifferentFragmentInstance(DifferentTestIntValue);
-		const FSharedStruct DifferentSharedFragmentInstance = FSharedStruct::Make(DifferentFragmentInstance);
-		const FConstSharedStruct DifferentConstSharedFragmentInstance = FConstSharedStruct::Make(DifferentFragmentInstance);
+		const FConstSharedStruct DifferentConstSharedFragmentInstance = EntityManager->GetOrCreateConstSharedFragment(DifferentFragmentInstance);
 
-		GetTestRunner().AddExpectedError(TEXT("Changing shared fragment value of entities is not supported"), EAutomationExpectedErrorFlags::Contains, 2);
+		MASS_SCOPED_ENSURE_TEST("Changing shared fragment value of entities is not supported", 1);
 
-		const bool bSuccessfullyAddedSharedFragment = EntityManager->AddConstSharedFragmentToEntity(EntityHandle, DifferentSharedFragmentInstance);
-		AITEST_FALSE("Adding existing shared fragment type should fail", bSuccessfullyAddedSharedFragment);
 		const bool bSuccessfullyAddedConstSharedFragment = EntityManager->AddConstSharedFragmentToEntity(EntityHandle, DifferentConstSharedFragmentInstance);
 		AITEST_FALSE("Adding existing const shared fragment type should fail", bSuccessfullyAddedConstSharedFragment);
 
@@ -552,7 +568,7 @@ struct FSharedFragment_AddToEntity : FEntityTestBase
 	{
 		constexpr int32 TestIntValue = 1023;
 		const FTestSharedFragment_Int FragmentInstance(TestIntValue);
-		const FSharedStruct SharedFragmentInstance = FSharedStruct::Make(FragmentInstance);
+		const FSharedStruct SharedFragmentInstance = EntityManager->GetOrCreateSharedFragment(FragmentInstance);
 
 		const FMassEntityHandle EntityHandle = EntityManager->CreateEntity(FloatsArchetype);
 
@@ -569,7 +585,7 @@ struct FSharedFragment_AddToEntity : FEntityTestBase
 		// now we're going to add it again and test the systems behavior.
 		constexpr int32 DifferentTestIntValue = TestIntValue + 1;
 		const FTestSharedFragment_Int DifferentFragmentInstance(DifferentTestIntValue);
-		const FSharedStruct DifferentSharedFragmentInstance = FSharedStruct::Make(DifferentFragmentInstance);
+		const FSharedStruct DifferentSharedFragmentInstance = EntityManager->GetOrCreateSharedFragment(DifferentFragmentInstance);
 
 		GetTestRunner().AddExpectedError(TEXT("Changing shared fragment value of entities is not supported"), EAutomationExpectedErrorFlags::Contains, 1);
 
@@ -587,7 +603,7 @@ struct FConstSharedFragment_RemoveFromEntity : FEntityTestBase
 	{
 		constexpr int32 TestIntValue = 1023;
 		const FTestConstSharedFragment_Int FragmentInstance(TestIntValue);
-		const FConstSharedStruct SharedFragmentInstance = FSharedStruct::Make(FragmentInstance);
+		const FConstSharedStruct SharedFragmentInstance = EntityManager->GetOrCreateConstSharedFragment(FragmentInstance);
 
 		const FMassEntityHandle EntityHandle = EntityManager->CreateEntity(FloatsArchetype);
 
@@ -595,7 +611,7 @@ struct FConstSharedFragment_RemoveFromEntity : FEntityTestBase
 		AITEST_NULL("Initially the entity is not expected to have the shared fragment", EntitySharedFragment);
 
 		AITEST_FALSE("Attempt to remove shared fragment from entity that doesn't have shared fragment should return false and do nothing",
-			EntityManager->RemoveConstSharedFragmentFromEntity(EntityHandle, *FTestConstSharedFragment_Int::StaticStruct()));
+			EntityManager->RemoveConstSharedFragmentFromEntity(EntityHandle, FTestConstSharedFragment_Int::StaticStruct()));
 
 		AITEST_TRUE("Adding shared fragment to entity should succeed",
 			EntityManager->AddConstSharedFragmentToEntity(EntityHandle, SharedFragmentInstance));
@@ -606,7 +622,7 @@ struct FConstSharedFragment_RemoveFromEntity : FEntityTestBase
 
 		AITEST_TRUE(
 			"Removing shared fragment from entity that has the shared fragment should succeed",
-			EntityManager->RemoveConstSharedFragmentFromEntity(EntityHandle, *FTestConstSharedFragment_Int::StaticStruct()));
+			EntityManager->RemoveConstSharedFragmentFromEntity(EntityHandle, FTestConstSharedFragment_Int::StaticStruct()));
 
 		EntitySharedFragment = EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(EntityHandle);
 		AITEST_NULL("The entity is not expected to have the shared fragment after the operation", EntitySharedFragment);
@@ -624,7 +640,7 @@ struct FSharedFragment_RemoveFromEntity : FEntityTestBase
 	{
 		constexpr int32 TestIntValue = 1023;
 		const FTestSharedFragment_Int FragmentInstance(TestIntValue);
-		const FSharedStruct SharedFragmentInstance = FSharedStruct::Make(FragmentInstance);
+		const FSharedStruct SharedFragmentInstance = EntityManager->GetOrCreateSharedFragment(FragmentInstance);
 
 		const FMassEntityHandle EntityHandle = EntityManager->CreateEntity(FloatsArchetype);
 
@@ -632,7 +648,7 @@ struct FSharedFragment_RemoveFromEntity : FEntityTestBase
 		AITEST_NULL("Initially the entity is not expected to have the shared fragment", EntitySharedFragment);
 
 		AITEST_FALSE("Attempt to remove shared fragment from entity that doesn't have shared fragment should return false and do nothing",
-			EntityManager->RemoveSharedFragmentFromEntity(EntityHandle, *FTestSharedFragment_Int::StaticStruct()));
+			EntityManager->RemoveSharedFragmentFromEntity(EntityHandle, FTestSharedFragment_Int::StaticStruct()));
 
 		AITEST_TRUE("Adding shared fragment to entity should succeed",
 			EntityManager->AddSharedFragmentToEntity(EntityHandle, SharedFragmentInstance));
@@ -643,7 +659,7 @@ struct FSharedFragment_RemoveFromEntity : FEntityTestBase
 
 		AITEST_TRUE(
 			"Removing shared fragment from entity that has the shared fragment should succeed",
-			EntityManager->RemoveSharedFragmentFromEntity(EntityHandle, *FTestSharedFragment_Int::StaticStruct()));
+			EntityManager->RemoveSharedFragmentFromEntity(EntityHandle, FTestSharedFragment_Int::StaticStruct()));
 
 		EntitySharedFragment = EntityManager->GetSharedFragmentDataPtr<FTestSharedFragment_Int>(EntityHandle);
 		AITEST_NULL("The entity is not expected to have the shared fragment after the operation", EntitySharedFragment);
@@ -654,6 +670,73 @@ struct FSharedFragment_RemoveFromEntity : FEntityTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FSharedFragment_RemoveFromEntity, "System.Mass.SharedFragments.RemoveFromEntity");
+
+// Tests that an entity's shared fragment values are preserved (not dropped) when
+// RemoveFragmentListFromEntity triggers an archetype change.
+struct FRemoveFragmentList_PreservesSharedFragmentValues : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 TestIntValue = 42;
+		const FTestSharedFragment_Int FragmentInstance(TestIntValue);
+		const FSharedStruct SharedFragmentInstance = EntityManager->GetOrCreateSharedFragment(FragmentInstance);
+
+		// Start with an entity that has a float fragment (FloatsArchetype)
+		const FMassEntityHandle EntityHandle = EntityManager->CreateEntity(FloatsArchetype);
+
+		// Add a shared fragment — entity now lives in a new archetype: {float, SharedInt}
+		AITEST_TRUE("Adding shared fragment should succeed",
+			EntityManager->AddSharedFragmentToEntity(EntityHandle, SharedFragmentInstance));
+
+		const FTestSharedFragment_Int* EntitySharedFragment = EntityManager->GetSharedFragmentDataPtr<FTestSharedFragment_Int>(EntityHandle);
+		AITEST_NOT_NULL("Entity should have the shared fragment before the remove", EntitySharedFragment);
+		AITEST_EQUAL("Shared fragment should hold the configured value", EntitySharedFragment->Value, TestIntValue);
+
+		// Remove the regular float fragment via RemoveFragmentListFromEntity — triggers an archetype change to {SharedInt}
+		const UScriptStruct* FragmentsToRemove[] = { FTestFragment_Float::StaticStruct() };
+		EntityManager->RemoveFragmentListFromEntity(EntityHandle, MakeArrayView(FragmentsToRemove));
+
+		// Shared fragment must survive the archetype move
+		EntitySharedFragment = EntityManager->GetSharedFragmentDataPtr<FTestSharedFragment_Int>(EntityHandle);
+		AITEST_NOT_NULL("Entity should still have the shared fragment after removing the regular fragment", EntitySharedFragment);
+		AITEST_EQUAL("Shared fragment value should be unchanged after the archetype move", EntitySharedFragment->Value, TestIntValue);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FRemoveFragmentList_PreservesSharedFragmentValues, "System.Mass.SharedFragments.RemoveFragmentList.PreservesSharedFragmentValues");
+
+// Tests the typed template overload RemoveConstSharedFragmentFromEntity<T>().
+struct FConstSharedFragment_RemoveFromEntity_Typed : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 TestIntValue = 77;
+		const FTestConstSharedFragment_Int FragmentInstance(TestIntValue);
+		const FConstSharedStruct SharedFragmentInstance = EntityManager->GetOrCreateConstSharedFragment(FragmentInstance);
+
+		const FMassEntityHandle EntityHandle = EntityManager->CreateEntity(FloatsArchetype);
+
+		AITEST_TRUE("Adding const shared fragment should succeed",
+			EntityManager->AddConstSharedFragmentToEntity(EntityHandle, SharedFragmentInstance));
+
+		const FTestConstSharedFragment_Int* EntitySharedFragment = EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(EntityHandle);
+		AITEST_NOT_NULL("Entity should have the const shared fragment", EntitySharedFragment);
+		AITEST_EQUAL("Const shared fragment should hold the configured value", EntitySharedFragment->Value, TestIntValue);
+
+		// Use the typed template overload (the new API being tested)
+		AITEST_TRUE("Typed RemoveConstSharedFragmentFromEntity<T>() should succeed",
+			EntityManager->RemoveConstSharedFragmentFromEntity<FTestConstSharedFragment_Int>(EntityHandle));
+
+		EntitySharedFragment = EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(EntityHandle);
+		AITEST_NULL("Entity should no longer have the const shared fragment after typed removal", EntitySharedFragment);
+
+		AITEST_EQUAL("Entity's archetype should be back to the initial one", EntityManager->GetArchetypeForEntity(EntityHandle), FloatsArchetype);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FConstSharedFragment_RemoveFromEntity_Typed, "System.Mass.ConstSharedFragments.RemoveFromEntity.Typed");
 
 struct FSharedFragment_BatchAddToEntity : FEntityTestBase
 {
@@ -718,8 +801,8 @@ struct FSharedFragment_BatchSetAttempt : FEntityTestBase
 		
 		// attempting to add the same values again should fail with checks and ensures
 		{	
-			AITEST_SCOPED_CHECK("Setting shared fragment values without archetype change is not supported", 1);
-			AITEST_SCOPED_CHECK("Trying to set shared fragment values, without adding new shared fragments", 1);
+			MASS_SCOPED_ENSURE_TEST("Setting shared fragment values without archetype change is not supported", 1);
+			MASS_SCOPED_ENSURE_TEST("Trying to set shared fragment values, without adding new shared fragments", 1);
 			EntityManager->BatchAddSharedFragmentsForEntities(MakeArrayView(&EntityCollection, 1), SharedIntValues);
 		}
 		{
@@ -727,8 +810,8 @@ struct FSharedFragment_BatchSetAttempt : FEntityTestBase
 			FConstSharedStruct OtherConstSharedFragment = FConstSharedStruct::Make<FTestConstSharedFragment_Int>(OtherTestIntValue);
 			DifferentSharedIntValues.Add(OtherConstSharedFragment);
 
-			AITEST_SCOPED_CHECK("Setting shared fragment values without archetype change is not supported", 1);
-			AITEST_SCOPED_CHECK("Trying to set shared fragment values, without adding new shared fragments", 1);
+			MASS_SCOPED_ENSURE_TEST("Setting shared fragment values without archetype change is not supported", 1);
+			MASS_SCOPED_ENSURE_TEST("Trying to set shared fragment values, without adding new shared fragments", 1);
 			EntityManager->BatchAddSharedFragmentsForEntities(MakeArrayView(&EntityCollection, 1), DifferentSharedIntValues);
 		}
 
@@ -753,7 +836,7 @@ struct FSharedFragment_BatchAddToEmpty : FEntityTestBase
 		FMassArchetypeEntityCollection EntityCollection(FMassArchetypeHandle(), ReservedEntityHandles, FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates);
 		// attempting to add the values before the entities are created is not a valid operation
 		{
-			AITEST_SCOPED_CHECK("Adding shared fragments to archetype-less entities is not supported", 1);
+			MASS_SCOPED_ENSURE_TEST("Adding shared fragments to archetype-less entities is not supported", 1);
 			EntityManager->BatchAddSharedFragmentsForEntities(MakeArrayView(&EntityCollection, 1), SharedIntValues);
 		}
 		return true;
@@ -771,29 +854,29 @@ struct FSharedFragmentValues_TypeEquivalency : FEntityTestBase
 		const FMassSharedFragmentBitSet EmptySharedFragmentBitSet;
 		const FMassConstSharedFragmentBitSet EmptyConstSharedFragmentBitSet;
 
-		AITEST_TRUE("Empty shared values match type with empty bitset", Values.HasExactSharedFragmentTypesMatch(EmptySharedFragmentBitSet));
-		AITEST_TRUE("Empty const shared values match type with empty const bitset", Values.HasExactConstSharedFragmentTypesMatch(EmptyConstSharedFragmentBitSet));
+		AITEST_TRUE("Empty shared values match type with empty bitset", HasExactSharedFragmentTypesMatch(Values, EmptySharedFragmentBitSet));
+		AITEST_TRUE("Empty const shared values match type with empty const bitset", HasExactConstSharedFragmentTypesMatch(Values, EmptyConstSharedFragmentBitSet));
 
 		const FMassSharedFragmentBitSet IntSharedFragmentBitSet = FMassSharedFragmentBitSet::GetTypeBitSet<FTestSharedFragment_Int>();
 		FMassSharedFragmentBitSet IntFloatSharedFragmentBitSet = IntSharedFragmentBitSet;
 		IntFloatSharedFragmentBitSet.Add<FTestSharedFragment_Float>();
 		Values.Add(FSharedStruct::Make<FTestSharedFragment_Int>(TestIntValue));
-		AITEST_TRUE("Single shared value type matches expected bitset", Values.HasExactSharedFragmentTypesMatch(IntSharedFragmentBitSet));
-		AITEST_FALSE("Single shared value type doesn't match two-type bitset", Values.HasExactSharedFragmentTypesMatch(IntFloatSharedFragmentBitSet));
-		AITEST_FALSE("Single shared value type doesn't match empty", Values.HasExactSharedFragmentTypesMatch(EmptySharedFragmentBitSet));
+		AITEST_TRUE("Single shared value type matches expected bitset", HasExactSharedFragmentTypesMatch(Values, IntSharedFragmentBitSet));
+		AITEST_FALSE("Single shared value type doesn't match two-type bitset", HasExactSharedFragmentTypesMatch(Values, IntFloatSharedFragmentBitSet));
+		AITEST_FALSE("Single shared value type doesn't match empty", HasExactSharedFragmentTypesMatch(Values, EmptySharedFragmentBitSet));
 
 		const FMassConstSharedFragmentBitSet IntConstSharedFragmentBitSet = FMassConstSharedFragmentBitSet::GetTypeBitSet<FTestConstSharedFragment_Int>();
 		FMassConstSharedFragmentBitSet IntFloatConstSharedFragmentBitSet = IntConstSharedFragmentBitSet;
 		IntFloatConstSharedFragmentBitSet.Add<FTestConstSharedFragment_Float>();
 		Values.Add(FConstSharedStruct::Make<FTestConstSharedFragment_Int>(TestIntValue));
-		AITEST_TRUE("Single const shared value type matches expected bitset", Values.HasExactConstSharedFragmentTypesMatch(IntConstSharedFragmentBitSet));
-		AITEST_FALSE("Single const shared value type doesn't match two-type bitset", Values.HasExactConstSharedFragmentTypesMatch(IntFloatConstSharedFragmentBitSet));
-		AITEST_FALSE("Single const shared value type doesn't match empty", Values.HasExactConstSharedFragmentTypesMatch(EmptyConstSharedFragmentBitSet));
+		AITEST_TRUE("Single const shared value type matches expected bitset", HasExactConstSharedFragmentTypesMatch(Values, IntConstSharedFragmentBitSet));
+		AITEST_FALSE("Single const shared value type doesn't match two-type bitset", HasExactConstSharedFragmentTypesMatch(Values, IntFloatConstSharedFragmentBitSet));
+		AITEST_FALSE("Single const shared value type doesn't match empty", HasExactConstSharedFragmentTypesMatch(Values, EmptyConstSharedFragmentBitSet));
 
 		Values.Remove(IntSharedFragmentBitSet);
-		AITEST_TRUE("Emptied shared values match type with empty bitset", Values.HasExactSharedFragmentTypesMatch(EmptySharedFragmentBitSet));
+		AITEST_TRUE("Emptied shared values match type with empty bitset", HasExactSharedFragmentTypesMatch(Values, EmptySharedFragmentBitSet));
 		Values.Remove(IntConstSharedFragmentBitSet);
-		AITEST_TRUE("Emptied const shared values match type with empty const bitset", Values.HasExactConstSharedFragmentTypesMatch(EmptyConstSharedFragmentBitSet));
+		AITEST_TRUE("Emptied const shared values match type with empty const bitset", HasExactConstSharedFragmentTypesMatch(Values, EmptyConstSharedFragmentBitSet));
 
 		return true;
 	}

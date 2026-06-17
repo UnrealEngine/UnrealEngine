@@ -42,7 +42,7 @@ TArray<UObject*> UDataprepStringsArrayFilter::FilterObjects(const TArrayView<UOb
 		return DataprepSelectionSystemUtils::FilterObjects< UDataprepStringsArrayFilter, UDataprepStringsArrayFetcher, TArray<FString> >( *this, *StringsArrayFetcher, Objects );
 	}
 
-	UE_LOG(LogDataprepCore, Error, TEXT("UDataprepStringsArrayFilter::FilterObjects: There was no Fetcher"));
+	UE_LOGF(LogDataprepCore, Error, "UDataprepStringsArrayFilter::FilterObjects: There was no Fetcher");
 	return {};
 }
 
@@ -53,7 +53,7 @@ void UDataprepStringsArrayFilter::FilterAndGatherInfo(const TArrayView<UObject *
 		return DataprepSelectionSystemUtils::FilterAndGatherInfo< UDataprepStringsArrayFilter, UDataprepStringsArrayFetcher, TArray<FString> >( *this, *StringsArrayFetcher, InObjects, OutFilterResults );
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepStringsArrayFilter::FilterAndGatherInfo: There was no Fetcher") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepStringsArrayFilter::FilterAndGatherInfo: There was no Fetcher" );
 }
 
 void UDataprepStringsArrayFilter::FilterAndStoreInArrayView(const TArrayView<UObject*>& InObjects, const TArrayView<bool>& OutFilterResults) const
@@ -63,7 +63,7 @@ void UDataprepStringsArrayFilter::FilterAndStoreInArrayView(const TArrayView<UOb
 		return DataprepSelectionSystemUtils::FilterAndStoreInArrayView< UDataprepStringsArrayFilter, UDataprepStringsArrayFetcher, TArray<FString> >( *this, *StringsArrayFetcher, InObjects, OutFilterResults );
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepStringsArrayFilter::FilterAndStoreInArrayView: There was no Fetcher") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepStringsArrayFilter::FilterAndStoreInArrayView: There was no Fetcher" );
 }
 
 TSubclassOf<UDataprepFetcher> UDataprepStringsArrayFilter::GetAcceptedFetcherClass() const
@@ -87,7 +87,7 @@ void UDataprepStringsArrayFilter::SetFetcher(const TSubclassOf<UDataprepFetcher>
 	else
 	{
 		ensure( false );
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepStringFilter::SetFetcher: The Fetcher Class is not compatible") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepStringFilter::SetFetcher: The Fetcher Class is not compatible" );
 	}
 }
 

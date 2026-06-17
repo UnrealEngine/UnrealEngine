@@ -12,7 +12,6 @@ class FPrimitiveSceneProxy;
 struct FPrimitiveSceneProxyDesc;
 class HHitProxy;
 class IPrimitiveComponent;
-class UPrimtiiveComponent;
 
 /**
 * FPrimitiveSceneDesc is a structure that can be used to Add/Remove/Update primitives in an FScene. 
@@ -53,7 +52,7 @@ struct FPrimitiveSceneDesc
 	bool IsUnreachable() { return bIsUnreachable; }
 	bool ShouldRecreateProxyOnUpdateTransform() { return bRecreateProxyOnUpdateTransform; }
 
-	FThreadSafeCounter* GetAttachmentCounter() const { return PrimitiveSceneData ? &PrimitiveSceneData->AttachmentCounter : nullptr; }
+	FAttachmentCounter* GetAttachmentCounter() const { return PrimitiveSceneData ? &PrimitiveSceneData->AttachmentCounter : nullptr; }
 	FPrimitiveComponentId GetPrimitiveSceneId() const { return PrimitiveSceneData->PrimitiveSceneId; }
 	FPrimitiveComponentId GetLODParentId() const { return LodParentComponentId; }
 	FPrimitiveComponentId GetLightingAttachmentId() const { return LightingAttachmentComponentId; }

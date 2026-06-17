@@ -2,7 +2,7 @@ Availability: NoPublish
 Title: BuildGraph Predefined Tasks
 Crumbs: %ROOT%, Programming, Programming/Development, Programming/Development/BuildGraph, Programming/Development/BuildGraph/BuildGraphScriptTasks
 Description: This is a procedurally generated markdown page.
-version: 5.7
+version: 5.8
 parent:Programming/Development/BuildGraph/BuildGraphScriptTasks
 
 ### AgeStore
@@ -141,7 +141,29 @@ Copies files from one directory to another.
 | Overwrite       | Boolean   | Optional | Whether or not to overwrite existing files.                                       |
 | Tag             | TagList   | Optional | Tag to be applied to build products of this task.                                 |
 | ErrorIfNotFound | Boolean   | Optional | Whether or not to throw an error if no files were found to copy                   |
+| TagInDefaultSet | Boolean   | Optional | Whether copied files should be tagged in the default set.                         |
 | If              | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false. |
+
+### CopyDDC
+
+Spawns an external executable to copy derived data listed in a replay file and waits for it to complete.
+
+|                 |           |          |                                                                                                                          |
+| --------------- | --------- | -------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Project         | FileSpec  | Optional | The project to run the tool with.                                                                                        |
+| Replay          | String    | Required | The DDC replay file or tag set to use as a reference for what is to be copied.                                           |
+| Source          | String    | Required | The DDC graph name or config to use as the source for the data to copy                                                   |
+| Targets         | String    | Optional | An array of the the DDC graph names or configs to use as the target for the data to copy, separated with plus (+) symbol |
+| Preview         | Boolean   | Optional | Optional. Whether to preview the operation without doing any writing of data                                             |
+| Overwrite       | Boolean   | Optional | Optional. Whether to allow overwriting of data in the target(s)                                                          |
+| ForceOverwrite  | Boolean   | Optional | Optional. Whether to force overwriting of data in the target(s) even when it is there and seems identical                |
+| Arguments       | String    | Optional | Arguments for the newly created process.                                                                                 |
+| WorkingDir      | String    | Optional | Working directory for spawning the copy task                                                                             |
+| Environment     | String    | Optional | Environment variables to set                                                                                             |
+| EnvironmentFile | String    | Optional | File to read environment from                                                                                            |
+| LogOutput       | Boolean   | Optional | Write output to the log                                                                                                  |
+| ErrorLevel      | Integer   | Optional | The minimum exit code, which is treated as an error.                                                                     |
+| If              | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                        |
 
 ### CreateArtifact
 
@@ -166,33 +188,33 @@ Uploads an artifact to Horde
 
 Uploads an artifact to Cloud DDC
 
-|                          |               |          |                                                                                                                                                                                                                          |
-| ------------------------ | ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Name                     | String        | Required | Name of the artifact                                                                                                                                                                                                     |
-| HordeArtifactID          | String        | Optional | An optional override of the id of the artifact as presented in Horde, defaults to name if not set                                                                                                                        |
-| BuildGroup               | String        | Required | An identifier to set for a group of builds that are compatible                                                                                                                                                           |
-| Type                     | String        | Required | The artifact type. Determines the permissions and expiration policy for the artifact.                                                                                                                                    |
-| Description              | String        | Optional | Description for the artifact. Will be shown through the Horde dashboard.                                                                                                                                                 |
-| Platform                 | String        | Required | The platform the artifact is created for                                                                                                                                                                                 |
-| Project                  | FileReference | Optional | The uproject this artifact is created for                                                                                                                                                                                |
-| ProjectNameOverride      | String        | Optional | Override the project name, defaults to the filename of the uproject                                                                                                                                                      |
-| Host                     | String        | Optional | The platform the artifact is created for                                                                                                                                                                                 |
-| Namespace                | String        | Optional | The platform the artifact is created for                                                                                                                                                                                 |
-| AccessToken              | String        | Optional | The access token to use                                                                                                                                                                                                  |
-| BaseDir                  | String        | Optional | Base path for the uploaded files. All the tagged files must be under this directory. Defaults to the workspace root directory.                                                                                           |
-| StreamId                 | String        | Optional | Stream containing the artifact.                                                                                                                                                                                          |
-| Commit                   | String        | Optional | Commit for the uploaded artifact.                                                                                                                                                                                        |
-| Files                    | FileSpec      | Required | Files to include in the artifact.                                                                                                                                                                                        |
-| Metadata                 | String        | Optional | Other metadata for the artifact, separated by semicolons. Use key=value for each field.                                                                                                                                  |
-| Force                    | Boolean       | Optional | Force the blobs to be uploaded no matter if they exist or not                                                                                                                                                            |
-| BaselineBranch           | String        | Optional | The streamid used for your mainline, used to build content as patches on top of this branch if no other baselines exist.                                                                                                 |
-| MaxBlobUploadParallelism | Integer       | Optional | Set to upload more blobs in parallel, defaults to number of cores. Set to -1 to go as wide as possible.                                                                                                                  |
-| AllowMultipart           | Boolean       | Optional | Enable to use multipart endpoints if valuable                                                                                                                                                                            |
-| HttpVersion              | String        | Optional | Set the explicit http version to use. None to use http handshaking.                                                                                                                                                      |
-| Verify                   | Boolean       | Optional | Verify the contents after upload, essentially downloads the entire build to make sure all data was uploaded correctly. Takes a bit of time and is generally not needed but can be useful to detect issues in the upload. |
-| Verbose                  | Boolean       | Optional | Verbose logging output, can be useful to find out more information when an issue has occured.                                                                                                                            |
-| BoostWorkers             | Boolean       | Optional | Increase the number of worker threads used by zen, may cause machine to be less responsive but will generally improve upload times                                                                                       |
-| If                       | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                                                        |
+|                     |               |          |                                                                                                                                                                                                                          |
+| ------------------- | ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Name                | String        | Required | Name of the artifact                                                                                                                                                                                                     |
+| HordeArtifactID     | String        | Optional | An optional override of the id of the artifact as presented in Horde, defaults to name if not set                                                                                                                        |
+| BuildGroup          | String        | Required | An identifier to set for a group of builds that are compatible                                                                                                                                                           |
+| Type                | String        | Required | The artifact type. Determines the permissions and expiration policy for the artifact.                                                                                                                                    |
+| Description         | String        | Optional | Description for the artifact. Will be shown through the Horde dashboard.                                                                                                                                                 |
+| Platform            | String        | Required | The platform the artifact is created for                                                                                                                                                                                 |
+| Project             | FileReference | Optional | The uproject this artifact is created for                                                                                                                                                                                |
+| ProjectNameOverride | String        | Optional | Override the project name, defaults to the filename of the uproject                                                                                                                                                      |
+| Host                | String        | Optional | The platform the artifact is created for                                                                                                                                                                                 |
+| Namespace           | String        | Optional | The platform the artifact is created for                                                                                                                                                                                 |
+| AccessToken         | String        | Optional | The access token to use                                                                                                                                                                                                  |
+| BaseDir             | String        | Optional | Base path for the uploaded files. All the tagged files must be under this directory. Defaults to the workspace root directory.                                                                                           |
+| StreamId            | String        | Optional | Stream containing the artifact.                                                                                                                                                                                          |
+| Commit              | String        | Optional | Commit for the uploaded artifact.                                                                                                                                                                                        |
+| Files               | FileSpec      | Required | Files to include in the artifact.                                                                                                                                                                                        |
+| SymbolFiles         | FileSpec      | Optional | Files to include in the symbols artifact.                                                                                                                                                                                |
+| Metadata            | String        | Optional | Other metadata for the artifact, separated by semicolons. Use key=value for each field.                                                                                                                                  |
+| Force               | Boolean       | Optional | Force the blobs to be uploaded no matter if they exist or not                                                                                                                                                            |
+| BaselineBranch      | String        | Optional | The streamid used for your mainline, used to build content as patches on top of this branch if no other baselines exist.                                                                                                 |
+| AllowMultipart      | Boolean       | Optional | Enable to use multipart endpoints if valuable                                                                                                                                                                            |
+| HttpVersion         | String        | Optional | Set the explicit http version to use. None to use http handshaking.                                                                                                                                                      |
+| Verify              | Boolean       | Optional | Verify the contents after upload, essentially downloads the entire build to make sure all data was uploaded correctly. Takes a bit of time and is generally not needed but can be useful to detect issues in the upload. |
+| Verbose             | Boolean       | Optional | Verbose logging output, can be useful to find out more information when an issue has occured.                                                                                                                            |
+| BoostWorkers        | Boolean       | Optional | Increase the number of worker threads used by zen, may cause machine to be less responsive but will generally improve upload times                                                                                       |
+| If                  | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                                                        |
 
 ### CsCompile
 
@@ -211,6 +233,23 @@ Compiles C# project files, and their dependencies.
 | TagReferences     | TagList   | Optional | Tag to be applied to any non-private references the projects have. (for example, those that are external and not copied into the output directory). |
 | UseSystemCompiler | Boolean   | Optional | Whether to use the system toolchain rather than the bundled UE SDK                                                                                  |
 | If                | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                   |
+
+### DDCReplayLoad
+
+Spawns an external executable to UpdateDerivedData and waits for it to complete.
+
+|                 |           |          |                                                                                   |
+| --------------- | --------- | -------- | --------------------------------------------------------------------------------- |
+| Exe             | String    | Required | Executable to spawn.                                                              |
+| Project         | FileSpec  | Optional | The project to run the tool with.                                                 |
+| DDCReplayFile   | String    | Required | The DDC replay load file or tag set to use.                                       |
+| Arguments       | String    | Optional | Arguments for the newly created process.                                          |
+| WorkingDir      | String    | Optional | Working directory for spawning the new task                                       |
+| Environment     | String    | Optional | Environment variables to set                                                      |
+| EnvironmentFile | String    | Optional | File to read environment from                                                     |
+| LogOutput       | Boolean   | Optional | Write output to the log                                                           |
+| ErrorLevel      | Integer   | Optional | The minimum exit code, which is treated as an error.                              |
+| If              | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false. |
 
 ### Delete
 
@@ -388,6 +427,29 @@ Creates a Horde report file, which will be displayed on the dashboard with any j
 | Placement | String    | Required | Where to show the report                                                          |
 | Text      | String    | Required | Text to be displayed                                                              |
 | If        | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false. |
+
+### Horde-CreateSummaryArtifact
+
+Uploads an artifact to Horde and writes a job-summary report containing a direct link to the artifact. Extends <see cref="T:AutomationTool.Tasks.CreateArtifactTask" /> so all artifact upload behaviour is inherited unchanged; the only addition is writing the .md / .report.json pair to the step log folder after upload completes.
+
+|                 |           |          |                                                                                                                                                                                                                                                                                                       |
+| --------------- | --------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scope           | String    | Optional | Where to display the report                                                                                                                                                                                                                                                                           |
+| ReportName      | String    | Required | Name for the Horde report, shown on the job dashboard. Also used as the base filename for the .md and .report.json files written to the log folder.                                                                                                                                                   |
+| ReportPlacement | String    | Optional | Dashboard placement for the report. Defaults to "Summary".                                                                                                                                                                                                                                            |
+| ReportText      | String    | Required | Markdown text body for the report. Supports two substitution tokens: {ArtifactId} — replaced with the uploaded artifact's id. {HordeUrl} — replaced with the Horde server base URL (from UE_HORDE_URL env var). Example: "[View Report]({HordeUrl}/api/v2/artifacts/{ArtifactId}/browse/report.html)" |
+| Name            | String    | Required | Name of the artifact                                                                                                                                                                                                                                                                                  |
+| Type            | String    | Required | The artifact type. Determines the permissions and expiration policy for the artifact.                                                                                                                                                                                                                 |
+| Description     | String    | Optional | Description for the artifact. Will be shown through the Horde dashboard.                                                                                                                                                                                                                              |
+| BaseDir         | String    | Optional | Base path for the uploaded files. All the tagged files must be under this directory. Defaults to the workspace root directory.                                                                                                                                                                        |
+| StreamId        | String    | Optional | Stream containing the artifact.                                                                                                                                                                                                                                                                       |
+| Commit          | String    | Optional | Commit for the uploaded artifact.                                                                                                                                                                                                                                                                     |
+| Files           | FileSpec  | Required | Files to include in the artifact.                                                                                                                                                                                                                                                                     |
+| Keys            | String    | Optional | Queryable keys for this artifact, separated by semicolons.                                                                                                                                                                                                                                            |
+| Metadata        | String    | Optional | Other metadata for the artifact, separated by semicolons.                                                                                                                                                                                                                                             |
+| Symbols         | Boolean   | Optional | Whether to add aliases for symbol files                                                                                                                                                                                                                                                               |
+| Dedupe          | Boolean   | Optional | Whether to reuse blobs from the previous artifact                                                                                                                                                                                                                                                     |
+| If              | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                                                                                                                                     |
 
 ### Horde-GetSecrets
 
@@ -582,41 +644,47 @@ Renames a file, or group of files.
 
 Retrieves an artifact from Horde
 
-|              |           |          |                                                                                       |
-| ------------ | --------- | -------- | ------------------------------------------------------------------------------------- |
-| Stream       | String    | Optional | Stream containing the artifact                                                        |
-| Commit       | String    | Optional | Change number for the artifact                                                        |
-| MaxCommit    | String    | Optional | Maximum commit for the artifact                                                       |
-| Name         | String    | Optional | Name of the artifact                                                                  |
-| Type         | String    | Required | The artifact type. Determines the permissions and expiration policy for the artifact. |
-| Keys         | String    | Optional | Keys for the artifact                                                                 |
-| OutputDir    | String    | Required | Output directory for                                                                  |
-| ScopeToJobId | Boolean   | Optional | Append the environment variable UE_HORDE_JOBID to the artifact query                  |
-| If           | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.     |
+|                 |           |          |                                                                                       |
+| --------------- | --------- | -------- | ------------------------------------------------------------------------------------- |
+| Stream          | String    | Optional | Stream containing the artifact                                                        |
+| Commit          | String    | Optional | Change number for the artifact                                                        |
+| MaxCommit       | String    | Optional | Maximum commit for the artifact                                                       |
+| Name            | String    | Optional | Name of the artifact                                                                  |
+| Type            | String    | Required | The artifact type. Determines the permissions and expiration policy for the artifact. |
+| Keys            | String    | Optional | Keys for the artifact                                                                 |
+| OutputDir       | String    | Required | Output directory for                                                                  |
+| ErrorIfNotFound | Boolean   | Optional | Whether or not to throw an error if the artifact was not found                        |
+| ScopeToJobId    | Boolean   | Optional | Append the environment variable UE_HORDE_JOBID to the artifact query                  |
+| If              | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.     |
 
 ### RetrieveCloudArtifact
 
 Retrieves an artifact from Cloud DDC
 
-|                       |               |          |                                                                                                                                      |
-| --------------------- | ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| StreamId              | String        | Optional | Stream containing the artifact                                                                                                       |
-| Commit                | String        | Optional | Change number for the artifact                                                                                                       |
-| RequireMatchingCommit | Boolean       | Optional | Requires that the current synced commit is the same as the artifacts commit                                                          |
-| Name                  | String        | Optional | Name of the artifact                                                                                                                 |
-| Type                  | String        | Required | The artifact type. Determines the permissions and expiration policy for the artifact.                                                |
-| Keys                  | String        | Optional | Keys for the artifact                                                                                                                |
-| OutputDir             | String        | Required | Output directory for                                                                                                                 |
-| Platform              | String        | Required | The platform the artifact is created for                                                                                             |
-| Project               | FileReference | Required | The path to the uproject this artifact is created for                                                                                |
-| Host                  | String        | Optional | The platform the artifact is created for                                                                                             |
-| Namespace             | String        | Optional | The platform the artifact is created for                                                                                             |
-| AccessToken           | String        | Optional | The access token to use                                                                                                              |
-| AllowMultipleMatches  | Boolean       | Optional | Set this to use the latest match if multiple artifacts are possible matches                                                          |
-| AllowMultipart        | Boolean       | Optional | Enable to use multipart endpoints if valuable                                                                                        |
-| HttpVersion           | String        | Optional | Set the explicit http version to use. None to use http handshaking.                                                                  |
-| BoostWorkers          | Boolean       | Optional | Increase the number of worker threads used by zen, may cause machine to be less responsive but will generally improve download times |
-| If                    | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                    |
+|                       |               |          |                                                                                                                                                                                                                                                                   |
+| --------------------- | ------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| StreamId              | String        | Optional | Stream containing the artifact                                                                                                                                                                                                                                    |
+| Commit                | String        | Optional | Change number for the artifact                                                                                                                                                                                                                                    |
+| RequireMatchingCommit | Boolean       | Optional | Requires that the current synced commit is the same as the artifacts commit                                                                                                                                                                                       |
+| Name                  | String        | Optional | Name of the artifact                                                                                                                                                                                                                                              |
+| BuildGroup            | String        | Optional | Optional filter to require the artifact to be in build group                                                                                                                                                                                                      |
+| Type                  | String        | Required | The artifact type. Determines the permissions and expiration policy for the artifact.                                                                                                                                                                             |
+| Keys                  | String        | Optional | Keys for the artifact                                                                                                                                                                                                                                             |
+| OutputDir             | String        | Required | Output directory for                                                                                                                                                                                                                                              |
+| Platform              | String        | Required | The platform the artifact is created for                                                                                                                                                                                                                          |
+| Project               | FileReference | Optional | The path to the uproject this artifact is created for, this is optional if UAT is run with the -project option                                                                                                                                                    |
+| Host                  | String        | Optional | The platform the artifact is created for                                                                                                                                                                                                                          |
+| Namespace             | String        | Optional | The platform the artifact is created for                                                                                                                                                                                                                          |
+| AccessToken           | String        | Optional | The access token to use                                                                                                                                                                                                                                           |
+| AllowMultipleMatches  | Boolean       | Optional | Set this to use the latest match if multiple artifacts are possible matches                                                                                                                                                                                       |
+| AllowMultipart        | Boolean       | Optional | Enable to use multipart endpoints if valuable                                                                                                                                                                                                                     |
+| HttpVersion           | String        | Optional | Set the explicit http version to use. None to use http handshaking.                                                                                                                                                                                               |
+| BoostWorkers          | Boolean       | Optional | Increase the number of worker threads used by zen, may cause machine to be less responsive but will generally improve download times                                                                                                                              |
+| Include               | FileSpec      | Optional | Optional pattern(s) to download from the artifact, if omitted the entire artifact is downloaded                                                                                                                                                                   |
+| Exclude               | FileSpec      | Optional | Optional pattern(s) to exclude from the copy for example, Engine/NoCopy*.txt)                                                                                                                                                                                     |
+| Append                | Boolean       | Optional | Whether to append downloads to an existing directory (true) or to clear the directory before download (false) Set this to true if you want to download an artifact to a directory, then download an additional artifact from another without wiping state between |
+| Clean                 | Boolean       | Optional | Delete all data in target folder that is not part of the downloaded content                                                                                                                                                                                       |
+| If                    | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                                                                                                 |
 
 ### SanitizeReceipt
 
@@ -699,6 +767,7 @@ Strips debugging information from a set of files.
 | Files     | FileSpec             | Required | List of file specifications separated by semicolons (for example, Engine/.../*.pdb), or the name of a tag set. |
 | OutputDir | DirectoryReference   | Optional | Output directory for the stripped files. Defaults to the input path, overwriting the input files.              |
 | Tag       | TagList              | Optional | Tag to be applied to build products of this task.                                                              |
+| StripAll  | Boolean              | Optional | Whether all symbols should be stripped. Not relevant to all platforms.                                         |
 | If        | Condition            | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                              |
 
 ### Submit
@@ -790,6 +859,18 @@ Extract files from a zip archive.
 | OverwriteFiles | Boolean            | Optional | Whether or not to overwrite files during unzip.                                   |
 | Tag            | TagList            | Optional | Tag to be applied to the extracted files.                                         |
 | If             | Condition          | Optional | Whether to execute this task. It is ignored if this condition evaluates to false. |
+
+### UploadCloudSymbols
+
+Task that strips symbols from a set of files.
+
+|             |           |          |                                                                                   |
+| ----------- | --------- | -------- | --------------------------------------------------------------------------------- |
+| Files       | FileSpec  | Required | List of output files. PDBs will be extracted from this list.                      |
+| Host        | String    | Optional | The cloud host to which symbols should be uploaded                                |
+| AccessToken | String    | Optional | The access token to use                                                           |
+| Namespace   | String    | Required | The destination namespace to which symbols should be uploaded                     |
+| If          | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false. |
 
 ### Wait
 
@@ -920,6 +1001,7 @@ Compresses files into a zip archive.
 | Files           | FileSpec           | Optional | List of file specifications separated by semicolons (for example, *.cpp;Engine/.../*.bat), or the name of a tag set. Relative paths are taken from FromDir. |
 | ExecutableFiles | FileSpec           | Optional | List of files that should have an executable bit set.                                                                                                       |
 | ZipFile         | FileReference      | Required | The zip file to create.                                                                                                                                     |
+| SkipDefaultTag  | Boolean            | Optional | Skips adding the resulting zip to the default tagset.                                                                                                       |
 | Tag             | TagList            | Optional | Tag to be applied to the created zip file.                                                                                                                  |
 | If              | Condition          | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                           |
 

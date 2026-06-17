@@ -72,16 +72,15 @@ bool FSkyPassMeshProcessor::Process(
 			TBasePassVertexShaderPolicyParamType<LightMapPolicyType>,
 			TBasePassPixelShaderPolicyParamType<LightMapPolicyType>> SkyPassShaders;
 
-		const bool bRenderSkylight = false;
 		if (!GetBasePassShaders<LightMapPolicyType>(
 			MaterialResource,
 			VertexFactory->GetType(),
 			NoLightmapPolicy,
 			FeatureLevel,
-			bRenderSkylight,
 			false, // 128bit
 			false, // bIsDebug
 			GBL_Default,
+			nullptr, // Mesh Shader
 			&SkyPassShaders.VertexShader,
 			&SkyPassShaders.PixelShader
 			))
@@ -115,7 +114,7 @@ bool FSkyPassMeshProcessor::Process(
 			TMobileBasePassPSPolicyParamType<LightMapPolicyType>> SkyPassShaders;
 
 		if (!MobileBasePass::GetShaders(
-			LMP_NO_LIGHTMAP,
+			NoLightmapPolicy,
 			EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED,
 			MaterialResource,
 			VertexFactory->GetType(),
@@ -191,24 +190,23 @@ void FSkyPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& S
 	}
 
 	typedef FUniformLightMapPolicy LightMapPolicyType;
+	FUniformLightMapPolicy NoLightmapPolicy(LMP_NO_LIGHTMAP);
 
 	if (GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Deferred)
 	{
 		TMeshProcessorShaders<
 			TBasePassVertexShaderPolicyParamType<LightMapPolicyType>,
 			TBasePassPixelShaderPolicyParamType<LightMapPolicyType>> SkyPassShaders;
-
-		FUniformLightMapPolicy NoLightmapPolicy(LMP_NO_LIGHTMAP);
-		const bool bRenderSkylight = false;
+				
 		if (GetBasePassShaders<LightMapPolicyType>(
 			Material,
 			VertexFactoryData.VertexFactoryType,
 			NoLightmapPolicy,
 			FeatureLevel,
-			bRenderSkylight,
 			false, // 128bit
 			false, // bIsDebug
 			GBL_Default,
+			nullptr, // Mesh Shader
 			&SkyPassShaders.VertexShader,
 			&SkyPassShaders.PixelShader
 		))
@@ -223,7 +221,7 @@ void FSkyPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& S
 			TMobileBasePassPSPolicyParamType<LightMapPolicyType>> SkyPassShaders;
 
 		if (MobileBasePass::GetShaders(
-			LMP_NO_LIGHTMAP,
+			NoLightmapPolicy,
 			EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED,
 			Material,
 			VertexFactoryData.VertexFactoryType,
@@ -244,8 +242,11 @@ void FSkyPassMeshProcessor::CollectPSOInitializersInternal(T& SkyPassShaders, co
 	const ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(Material, OverrideSettings);
 	const ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(Material, OverrideSettings);
 
+	static auto CVarRealTimeReflectionCaptureDepthBufferStatic = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkyLight.RealTimeReflectionCapture.DepthBuffer"));
+	const bool bUseDepthBuffer = CVarRealTimeReflectionCaptureDepthBufferStatic ? CVarRealTimeReflectionCaptureDepthBufferStatic->GetInt() > 0 : false;
+
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
-	SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, true /*bSetupDepthStencil*/);
+	SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, bUseDepthBuffer);
 
 	// Mobile path renders sky in a BasePass so we should have exactly same RT setup
 	if (GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Deferred)
@@ -295,11 +296,12 @@ void FSkyPassMeshProcessor::CollectPSOInitializersInternal(T& SkyPassShaders, co
 			PSOInitializers);
 	}
 
-	// Also generate with depth write which is used during CaptureSkyMeshReflection
+	// Also generate with depth write when dpeth buffer is enabled which is used during CaptureSkyMeshReflection
 	{
 		const FExclusiveDepthStencil::Type SceneBasePassDepthStencilAccess = FScene::GetDefaultBasePassDepthStencilAccess(FeatureLevel);
 		FMeshPassProcessorRenderState SkyCaptureDrawRenderState;
-		FExclusiveDepthStencil::Type BasePassDepthStencilAccess_Sky = FExclusiveDepthStencil::Type(SceneBasePassDepthStencilAccess | FExclusiveDepthStencil::DepthWrite);
+		FExclusiveDepthStencil::Type BasePassDepthStencilAccess_Sky = bUseDepthBuffer ? FExclusiveDepthStencil::Type(SceneBasePassDepthStencilAccess | FExclusiveDepthStencil::DepthWrite)
+			: FExclusiveDepthStencil::Type(SceneBasePassDepthStencilAccess & ~FExclusiveDepthStencil::DepthWrite);
 		SetupBasePassState(BasePassDepthStencilAccess_Sky, false, SkyCaptureDrawRenderState);
 
 		// Also change render target format
@@ -308,8 +310,11 @@ void FSkyPassMeshProcessor::CollectPSOInitializersInternal(T& SkyPassShaders, co
 		FGraphicsPipelineRenderTargetsInfo SkyCaptureRenderTargetsInfo;
 		SkyCaptureRenderTargetsInfo.NumSamples = 1;
 		AddRenderTargetInfo(SkyCaptureRenderTargetDesc.Format, SkyCaptureRenderTargetDesc.Flags, SkyCaptureRenderTargetsInfo);
-		SetupDepthStencilInfo(PF_DepthStencil, SceneTexturesConfig.DepthCreateFlags, ERenderTargetLoadAction::ELoad,
-			ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite, SkyCaptureRenderTargetsInfo);
+		if (bUseDepthBuffer)
+		{
+			SetupDepthStencilInfo(PF_DepthStencil, SceneTexturesConfig.DepthCreateFlags, ERenderTargetLoadAction::ELoad,
+				ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite, SkyCaptureRenderTargetsInfo);
+		}
 
 		AddGraphicsPipelineStateInitializer(
 			VertexFactoryData,

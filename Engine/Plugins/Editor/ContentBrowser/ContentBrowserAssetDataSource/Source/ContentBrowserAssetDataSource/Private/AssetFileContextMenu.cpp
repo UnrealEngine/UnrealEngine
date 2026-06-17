@@ -46,6 +46,7 @@
 
 #include "Kismet2/KismetEditorUtilities.h"
 #include "ComponentAssetBroker.h"
+#include "ContentBrowserAssetDataSourceCommands.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 
 #include "SourceCodeNavigation.h"
@@ -340,19 +341,10 @@ void FAssetFileContextMenu::MakeAssetActionsSubMenu(UToolMenu* Menu)
 		}
 
 		// Capture Thumbnail
-		FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
-		if (bCanBeModified && SelectedAssets.Num() == 1 && AssetToolsModule.Get().AssetUsesGenericThumbnail(SelectedAssets[0]))
+		if (bCanBeModified && !SelectedAssets.IsEmpty())
 		{
-			Section.AddMenuEntry(
-				"CaptureThumbnail",
-				LOCTEXT("CaptureThumbnail", "Capture Thumbnail"),
-				LOCTEXT("CaptureThumbnailTooltip", "Captures a thumbnail from the active viewport."),
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &FAssetFileContextMenu::ExecuteCaptureThumbnail),
-					FCanExecuteAction::CreateSP(this, &FAssetFileContextMenu::CanExecuteCaptureThumbnail)
-				)
-			);
+			const FContentBrowserAssetDataSourceCommands& AssetDataSourceCommands = FContentBrowserAssetDataSourceCommands::Get();
+			Section.AddMenuEntry(AssetDataSourceCommands.CaptureThumbnail);
 		}
 
 		// Clear Thumbnail
@@ -489,7 +481,7 @@ void FAssetFileContextMenu::MakeAssetActionsSubMenu(UToolMenu* Menu)
 			// Materials can't be bulk edited currently as they require very special handling because of their dependencies with the rendering thread, and we'd have to hack the property matrix too much.
 			for (const FAssetData& Asset : SelectedAssets)
 			{
-				if (Asset.AssetClassPath == UMaterial::StaticClass()->GetClassPathName() || Asset.AssetClassPath == UMaterialInstanceConstant::StaticClass()->GetClassPathName() || Asset.AssetClassPath == UMaterialFunction::StaticClass()->GetClassPathName() || Asset.AssetClassPath == UMaterialFunctionInstance::StaticClass()->GetClassPathName())
+				if (Asset.AssetClassPath == UMaterialInstanceConstant::StaticClass()->GetClassPathName() || Asset.AssetClassPath == UMaterialFunction::StaticClass()->GetClassPathName() || Asset.AssetClassPath == UMaterialFunctionInstance::StaticClass()->GetClassPathName())
 				{
 					bCanUsePropertyMatrix = false;
 					break;
@@ -1902,9 +1894,9 @@ void FAssetFileContextMenu::ExecuteGoToDocsForAsset(UClass* SelectedClass, const
 	}
 }
 
+#if USE_STABLE_LOCALIZATION_KEYS
 void FAssetFileContextMenu::ExecuteResetLocalizationId()
 {
-#if USE_STABLE_LOCALIZATION_KEYS
 	const FText ResetLocalizationIdMsg = LOCTEXT("ResetLocalizationIdMsg", "This will reset the localization ID of the selected assets and cause all text within them to lose their existing translations.\n\nAre you sure you want to do this?");
 	if (FMessageDialog::Open(EAppMsgType::YesNo, ResetLocalizationIdMsg) != EAppReturnType::Yes)
 	{
@@ -1916,13 +1908,15 @@ void FAssetFileContextMenu::ExecuteResetLocalizationId()
 		UObject* Asset = AssetData.GetAsset();
 		if (Asset)
 		{
-			Asset->Modify();
-			TextNamespaceUtil::ClearPackageNamespace(Asset);
-			TextNamespaceUtil::EnsurePackageNamespace(Asset);
+			if (!TextNamespaceUtil::HasDeterministicPackageNamespace(Asset))
+			{
+				Asset->Modify();
+				TextNamespaceUtil::ResetPackageNamespace(Asset);
+			}
 		}
 	}
-#endif // USE_STABLE_LOCALIZATION_KEYS
 }
+#endif // USE_STABLE_LOCALIZATION_KEYS
 
 void FAssetFileContextMenu::ExecuteShowLocalizationCache(const FAssetData InAsset, const FString InPackageFilename)
 {
@@ -1974,6 +1968,7 @@ void FAssetFileContextMenu::ExecuteShowLocalizationCache(const FAssetData InAsse
 			// Read package file summary from the file
 			FPackageFileSummary PackageFileSummary;
 			*FileReader << PackageFileSummary;
+			FileReader->SetCustomVersions(PackageFileSummary.GetCustomVersionContainer());
 
 			CachedLocalizationId = PackageFileSummary.LocalizationId;
 
@@ -1999,13 +1994,15 @@ void FAssetFileContextMenu::ExecuteShowLocalizationCache(const FAssetData InAsse
 
 		if (UObject* Asset = InAsset.FastGetAsset())
 		{
-			const FString CachedLocalizationId = TextNamespaceUtil::GetPackageNamespace(Asset);
 			TArray<FGatherableTextData> GatherableTextDataArray;
 
 			EPropertyLocalizationGathererResultFlags GatherableTextResultFlags = EPropertyLocalizationGathererResultFlags::Empty;
 			FPropertyLocalizationDataGatherer _(GatherableTextDataArray, Asset->GetPackage(), GatherableTextResultFlags);
 
+#if USE_STABLE_LOCALIZATION_KEYS
+			const FString CachedLocalizationId = TextNamespaceUtil::GetPackageNamespace(Asset);
 			AppendLocalizationCache(CachedLocalizationId, GatherableTextDataArray);
+#endif // USE_STABLE_LOCALIZATION_KEYS
 		}
 		else
 		{

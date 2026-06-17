@@ -18,7 +18,7 @@ UAITask_UseGameplayInteraction* UAITask_UseGameplayInteraction::UseSmartObjectWi
 {
 	if (Controller == nullptr)
 	{
-		UE_LOG(LogSmartObject, Error, TEXT("AI Controller required to use smart object."));
+		UE_LOGF(LogSmartObject, Error, "AI Controller required to use smart object.");
 		return nullptr;
 	}
 

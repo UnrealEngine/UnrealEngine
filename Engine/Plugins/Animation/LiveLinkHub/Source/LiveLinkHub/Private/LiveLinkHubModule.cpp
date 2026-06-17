@@ -15,11 +15,10 @@
 #include "PropertyEditorModule.h"
 #include "Recording/LiveLinkHubPlaybackController.h"
 #include "Recording/LiveLinkHubRecordingController.h"
+#include "Recording/LiveLinkHubRecordingMountManager.h"
 #include "Settings/LiveLinkHubSettings.h"
 #include "Settings/LiveLinkHubClientTextFilterCustomization.h"
 #include "Settings/LiveLinkHubSettingsCustomization.h"
-#include "Settings/LiveLinkHubTimecodeSettingsCustomization.h"
-#include "Settings/LiveLinkHubCustomTimeStepSettingsCustomization.h"
 #include "Settings/LiveLinkSettingsCustomization.h"
 #include "Textures/SlateIcon.h"
 #include "Widgets/Text/STextBlock.h"
@@ -34,7 +33,7 @@ void FLiveLinkHubModule::StartupModule()
 	const bool bConfigValue = bCreateLiveLinkHubInstance = GConfig->GetBoolOrDefault(TEXT("LiveLink"), TEXT("bCreateLiveLinkHubInstance"), false, GEngineIni);
 
 	bCreateLiveLinkHubInstance = bCreateLiveLinkHubInstance && !IsRunningCommandlet() && FApp::CanEverRender();
-	UE_LOG(LogLiveLinkHub, Display, TEXT("LiveLinkHubModule::StartupModule - LiveLinkHub instance %s (Config: %d)"), bCreateLiveLinkHubInstance ? TEXT("will be created.") : TEXT("will not be created."), (int32) bConfigValue);
+	UE_LOGF(LogLiveLinkHub, Display, "LiveLinkHubModule::StartupModule - LiveLinkHub instance %ls (Config: %d)", bCreateLiveLinkHubInstance ? TEXT("will be created.") : TEXT("will not be created."), (int32) bConfigValue);
 
 	if (bCreateLiveLinkHubInstance)
 	{
@@ -49,15 +48,14 @@ void FLiveLinkHubModule::StartupModule()
 		LiveLinkHub = MakeShared<FLiveLinkHub>();
 		LiveLinkHub->Initialize(Ticker);
 		LiveLinkHub->OnFrameReceived().BindRaw(&Ticker, &FLiveLinkHubTicker::TriggerUpdate);
+
+		RecordingMountManager = MakeUnique<FLiveLinkHubRecordingMountManager>();
 	}
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
 	PropertyModule.RegisterCustomClassLayout(ULiveLinkHubSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FLiveLinkHubSettingsCustomization::MakeInstance));
 	PropertyModule.RegisterCustomPropertyTypeLayout(FLiveLinkHubClientTextFilter::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FLiveLinkHubClientTextFilterCustomization::MakeInstance));
-	PropertyModule.RegisterCustomPropertyTypeLayout(FLiveLinkHubCustomTimeStepSettings::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FLiveLinkHubCustomTimeStepSettingsCustomization::MakeInstance));
-	PropertyModule.RegisterCustomPropertyTypeLayout(FLiveLinkHubTimecodeSettings::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FLiveLinkHubTimecodeSettingsCustomization::MakeInstance));
-
 	// Apply our customization for core live link settings, only if we aren't running in the full editor. We hide properties that aren't
 	// supported in a standalone application context, but are needed if loaded in the editor.
 	bUseSettingsDetailCustomization =
@@ -78,8 +76,6 @@ void FLiveLinkHubModule::ShutdownModule()
 			PropertyEditorModule->UnregisterCustomClassLayout(ULiveLinkHubSettings::StaticClass()->GetFName());
 			if (bUseSettingsDetailCustomization)
 			{
-				PropertyEditorModule->UnregisterCustomPropertyTypeLayout(FLiveLinkHubTimecodeSettings::StaticStruct()->GetFName());
-				PropertyEditorModule->UnregisterCustomPropertyTypeLayout(FLiveLinkHubCustomTimeStepSettings::StaticStruct()->GetFName());
 				PropertyEditorModule->UnregisterCustomClassLayout(ULiveLinkSettings::StaticClass()->GetFName());
 			}
 		}
@@ -91,8 +87,8 @@ void FLiveLinkHubModule::ShutdownModule()
 
 		Ticker.Stop();
 		Ticker.Exit();
-		// Application modes keep a shared reference to LiveLinkHub so we have to clear them before resetting the livelinkhub shared ptr.
-		LiveLinkHub->RemoveAllApplicationModes();
+
+		RecordingMountManager.Reset();
 		LiveLinkHub.Reset();
 	}
 }
@@ -130,6 +126,11 @@ TSharedPtr<FLiveLinkHubSubjectController> FLiveLinkHubModule::GetSubjectControll
 TSharedPtr<ILiveLinkHubSessionManager> FLiveLinkHubModule::GetSessionManager() const
 {
 	return LiveLinkHub ? LiveLinkHub->SessionManager : nullptr;
+}
+
+FLiveLinkHubRecordingMountManager* FLiveLinkHubModule::GetRecordingMountManager() const
+{
+	return RecordingMountManager.Get();
 }
 
 IMPLEMENT_MODULE(FLiveLinkHubModule, LiveLinkHub);

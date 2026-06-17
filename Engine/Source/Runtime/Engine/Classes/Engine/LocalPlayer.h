@@ -32,6 +32,7 @@ class FViewport;
 class UGameInstance;
 class UGameViewportClient;
 class ULocalPlayer;
+class UScriptViewportClient;
 struct FMinimalViewInfo;
 struct FSceneViewProjectionData;
 
@@ -177,9 +178,15 @@ public:
 	/** The FUniqueNetId which this player is associated with. */
 	FUniqueNetIdRepl CachedUniqueNetId;
 
-	/** The primary viewport containing this player's view. */
+	/** The UGameViewportClient for the UGameInstance that this player belongs to. */
 	UPROPERTY()
 	TObjectPtr<class UGameViewportClient> ViewportClient;
+
+	/** The primary viewport containing this player's view (different from ViewportClient if override is set). */
+	ENGINE_API UScriptViewportClient* GetViewportClient() const;
+
+	/** Declares that a different viewport client will render this player.  Pass nullptr to render in the primary viewport. */
+	ENGINE_API void OverrideViewportClient(class UScriptViewportClient* InViewportClient);
 
 	/** The coordinates for the upper left corner of the primary viewport subregion allocated to this player. 0-1 */
 	FVector2D Origin;
@@ -239,6 +246,9 @@ public:
 
 private:
 	TArray<FSceneViewStateReference> ViewStates;
+
+	UPROPERTY()
+	TObjectPtr<UScriptViewportClient> ViewportClientOverride;
 
 	/** The controller ID which this player accepts input from. */
 	UPROPERTY()

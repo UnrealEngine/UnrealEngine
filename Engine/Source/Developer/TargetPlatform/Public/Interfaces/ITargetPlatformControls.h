@@ -228,16 +228,6 @@ public:
 	virtual bool IsLittleEndian() const = 0;
 
 	/**
-	 * Checks whether this platform is the platform that's currently running.
-	 *
-	 * For example, when running on Windows, the Windows ITargetPlatform will return true
-	 * and all other platforms will return false.
-	 *
-	 * @return true if this platform is running, false otherwise.
-	 */
-	virtual bool IsRunningPlatform() const = 0;
-
-	/**
 	 * Checks whether this platform is only a server.
 	 *
 	 * @return true if this platform has no graphics or audio, etc, false otherwise.
@@ -289,9 +279,17 @@ public:
 	virtual bool RequiresOriginalReleaseVersionForPatch() const = 0;
 
 	/**
+	 * Checks whether the platform has non-trivial patching requirements, where regular workflows
+	 * may result in invalid patches. It is recommended to check the platform's documentation.
+	 *
+	 * @return true if this platform has non-trivial patching requirements, false otherwise.
+	 */
+	virtual bool HasNonTrivialPatchGeneration() const = 0;
+
+	/**
 	* Checks whether this platform has a secure shippable package format, and therefore doesn't need any encryption or signing support
 	*
-	* @return true if this platform requires cooked data, false otherwise.
+	* @return true if this platform has a secure shippable package format, false otherwise.
 	*/
 	virtual bool HasSecurePackageFormat() const = 0;
 	
@@ -363,12 +361,11 @@ public:
 	 *
 	 * @param OutFormats will contain all the texture formats which are possible for this platform
 	 */
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const = 0;
+	UE_DEPRECATED(5.9, "GetAllTextureFormats is deprecated.")
+	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const { }
 
 	/**
-	 * Gets a list of modules that may contain the GetAllTextureFormats. This is optional -
-	 * if any required texture format isn't found in this list, then it will use the old path
-	 * of loading all texture format modules to gather all available texture formats
+	 * GetTextureFormatModuleHints is not used and should be deleted
 	 */
 	virtual void GetTextureFormatModuleHints(TArray<FName>& OutModuleNames) const = 0;
 
@@ -506,7 +503,7 @@ public:
 	};
 
 	/** Virtual destructor. */
-	virtual ~ITargetPlatformControls() { }
+	virtual ~ITargetPlatformControls() = default;
 
 	/**
 	 * Gets an event delegate that is executed when a new target device has been discovered.

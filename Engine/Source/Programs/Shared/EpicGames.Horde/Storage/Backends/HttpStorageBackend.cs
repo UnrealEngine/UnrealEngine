@@ -30,6 +30,58 @@ namespace EpicGames.Horde.Storage.Backends
 			public bool? SupportsRedirects { get; set; }
 		}
 
+		/// <summary>
+		/// Wraps a stream and owns the <see cref="HttpResponseMessage"/>, disposing it when the stream is disposed.
+		/// This ensures the underlying TCP connection is returned to the pool promptly.
+		/// </summary>
+		sealed class ResponseOwningStream(HttpResponseMessage response, Stream inner) : Stream
+		{
+			public override bool CanRead => inner.CanRead;
+			public override bool CanSeek => inner.CanSeek;
+			public override bool CanWrite => inner.CanWrite;
+			public override long Length => inner.Length;
+			public override long Position { get => inner.Position; set => inner.Position = value; }
+
+			public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+			public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => inner.ReadAsync(buffer, offset, count, cancellationToken);
+			public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => inner.ReadAsync(buffer, cancellationToken);
+			public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
+			public override void SetLength(long value) => inner.SetLength(value);
+			public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
+			public override void Flush() => inner.Flush();
+			public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+			public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken) => inner.CopyToAsync(destination, bufferSize, cancellationToken);
+
+			protected override void Dispose(bool disposing)
+			{
+				if (disposing)
+				{
+					try
+					{
+						inner.Dispose();
+					}
+					finally
+					{
+						response.Dispose();
+					}
+				}
+				base.Dispose(disposing);
+			}
+
+			public override async ValueTask DisposeAsync()
+			{
+				try
+				{
+					await inner.DisposeAsync();
+				}
+				finally
+				{
+					response.Dispose();
+				}
+				await base.DisposeAsync();
+			}
+		}
+
 		readonly string _basePath;
 		readonly Func<HttpClient> _createClient;
 		readonly Func<HttpClient> _createUploadRedirectClient;
@@ -39,7 +91,7 @@ namespace EpicGames.Horde.Storage.Backends
 		long _numBytes;
 		int _numActive;
 		TimeSpan _sequentialReadTime;
-		readonly Stopwatch _readTime = new Stopwatch();
+		readonly Stopwatch _readTime = new();
 
 		/// <inheritdoc/>
 		public bool SupportsRedirects => _supportsUploadRedirects;
@@ -86,33 +138,49 @@ namespace EpicGames.Horde.Storage.Backends
 
 				if (length.HasValue && length.Value == 0)
 				{
-					return new MemoryStream(Array.Empty<byte>());
+					return new MemoryStream([]);
 				}
 
-				using (HttpClient httpClient = _createClient())
+				HttpClient httpClient = _createClient();
+				try
 				{
-					using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, $"{_basePath}/blobs/{locator}"))
+					IAsyncPolicy<HttpResponseMessage> retryPolicy = HordeHttpMessageHandler.CreateDefaultTransientErrorPolicy();
+
+					HttpResponseMessage response = await retryPolicy.ExecuteAsync(async () =>
 					{
-						if (offset != 0 || length != null)
+						using (HttpRequestMessage request = new(HttpMethod.Get, $"{_basePath}/blobs/{locator}"))
 						{
-							request.Headers.Range = new RangeHeaderValue(offset, (length == null) ? null : (offset + (length - 1)));
+							if (offset != 0 || length != null)
+							{
+								request.Headers.Range = new RangeHeaderValue(offset, (length == null) ? null : (offset + (length - 1)));
+							}
+
+							HttpResponseMessage requestResponse = await httpClient.SendAsync(request, cancellationToken);
+
+							return requestResponse;
 						}
+					});
 
-						HttpResponseMessage response = await httpClient.SendAsync(request, cancellationToken);
-						await EnsureSuccessAsync(response, cancellationToken);
+					await EnsureSuccessAsync(response, cancellationToken);
 
-						Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+					Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
 
-						try
-						{
-							Interlocked.Add(ref _numBytes, response.Content.Headers.ContentLength ?? stream.Length);
-						}
-						catch
-						{
-						}
-
-						return stream;
+					try
+					{
+						Interlocked.Add(ref _numBytes, response.Content.Headers.ContentLength ?? stream.Length);
 					}
+					catch
+					{
+					}
+
+					// Wrap the stream so the HttpResponseMessage (and its underlying connection)
+					// is disposed when the caller disposes the stream, rather than waiting for GC.
+					return new ResponseOwningStream(response, stream);
+				}
+				catch
+				{
+					httpClient.Dispose();
+					throw;
 				}
 			}
 			finally
@@ -149,33 +217,50 @@ namespace EpicGames.Horde.Storage.Backends
 		/// <inheritdoc/>
 		public async Task<BlobLocator> WriteBlobAsync(BlobLocator? locator, Stream stream, IReadOnlyCollection<BlobLocator>? imports, string? prefix = null, CancellationToken cancellationToken = default)
 		{
-			using StreamContent streamContent = new StreamContent(stream);
-
 			if (_supportsUploadRedirects)
 			{
 				WriteBlobResponse redirectResponse = await SendWriteRequestAsync(locator, null, imports, prefix, cancellationToken);
 				if (redirectResponse.UploadUrl != null)
 				{
+					long streamLength = stream.CanSeek ? stream.Length : -1;
+
 					using HttpClient uploadRedirectClient = _createUploadRedirectClient();
-					// The http client timeout default of 100 seconds acts as a global timeout across all retry and wait periods
-					// We're creating a client per upload, so bump the global client timeout to account for retries specified on the on policy
+					// HttpClient.Timeout is a wall-clock deadline for the entire operation including retries.
+					// The default of 100s is too low for the outer retry policy (6 retries, exponential backoff up to 64s).
+					// 240s allows ~5 retry attempts before the deadline fires.
 					uploadRedirectClient.Timeout = TimeSpan.FromSeconds(240);
 					IAsyncPolicy<HttpResponseMessage> retryPolicy = HordeHttpMessageHandler.CreateDefaultTransientErrorPolicy();
-					
-					using HttpResponseMessage uploadResponse = await retryPolicy.ExecuteAsync(() => uploadRedirectClient.PutAsync(redirectResponse.UploadUrl, streamContent, cancellationToken));
+
+					int attemptNum = 0;
+					using HttpResponseMessage uploadResponse = await retryPolicy.ExecuteAsync(() =>
+					{
+						// Reset stream position before each attempt so retries send the full data
+						if (stream.CanSeek)
+						{
+							stream.Position = 0;
+						}
+						else if (attemptNum > 0)
+						{
+							_logger.LogWarning("Retrying upload to {Url} but stream is not seekable; retry will send from current position", redirectResponse.UploadUrl);
+						}
+						attemptNum++;
+						StreamContent streamContent = new(stream);
+						return uploadRedirectClient.PutAsync(redirectResponse.UploadUrl, streamContent, cancellationToken);
+					});
 					if (!uploadResponse.IsSuccessStatusCode)
 					{
 						string body = await uploadResponse.Content.ReadAsStringAsync(cancellationToken);
 						string headersText = String.Join(", ", uploadResponse.Headers.Select(h => $"{h.Key}={String.Join(",", h.Value)}"));
-						throw new StorageException($"Unable to upload data to redirected URL {redirectResponse.UploadUrl}. Status:{uploadResponse.StatusCode} Reason:{uploadResponse.ReasonPhrase} Response:{body} Headers:{headersText}");
+						throw new StorageException($"Unable to upload data ({streamLength} bytes) to redirected URL {redirectResponse.UploadUrl}. Status:{uploadResponse.StatusCode} Reason:{uploadResponse.ReasonPhrase} Response:{body} Headers:{headersText}");
 					}
 
-					_logger.LogDebug("Written {Locator} (using redirect)", redirectResponse.Blob);
+					_logger.LogDebug("Written {Locator} ({Size} bytes, using redirect)", redirectResponse.Blob, streamLength);
 					return new BlobLocator(redirectResponse.Blob);
 				}
 			}
 
-			WriteBlobResponse response = await SendWriteRequestAsync(locator, streamContent, imports, prefix, cancellationToken);
+			using StreamContent directStreamContent = new(stream);
+			WriteBlobResponse response = await SendWriteRequestAsync(locator, directStreamContent, imports, prefix, cancellationToken);
 			_supportsUploadRedirects = response.SupportsRedirects ?? false;
 			_logger.LogDebug("Written {Locator} (direct)", response.Blob);
 			return new BlobLocator(response.Blob);
@@ -185,43 +270,50 @@ namespace EpicGames.Horde.Storage.Backends
 		{
 			using (HttpClient httpClient = _createClient())
 			{
-				using (HttpRequestMessage request = (locator != null)
+				IAsyncPolicy<HttpResponseMessage> retryPolicy = HordeHttpMessageHandler.CreateDefaultTransientErrorPolicy();
+				using HttpResponseMessage response = await retryPolicy.ExecuteAsync(async () =>
+				{
+					using (HttpRequestMessage request = (locator != null)
 					? new HttpRequestMessage(HttpMethod.Put, $"{_basePath}/blobs/{locator.Value}")
 					: new HttpRequestMessage(HttpMethod.Post, $"{_basePath}/blobs"))
-				{
-					using MultipartFormDataContent form = new MultipartFormDataContent();
-					if (streamContent != null)
 					{
-						form.Add(streamContent, "file", "filename");
-					}
+						using MultipartFormDataContent form = [];
+						if (streamContent != null)
+						{
+							form.Add(streamContent, "file", "filename");
+						}
 #pragma warning disable CA2000 // Disposed by form
-					if (imports != null)
-					{
-						foreach (BlobLocator import in imports)
+						if (imports != null)
 						{
-							form.Add(new StringContent(import.ToString()), "import");
+							foreach (BlobLocator import in imports)
+							{
+								form.Add(new StringContent(import.ToString()), "import");
+							}
+							if (imports.Count == 0)
+							{
+								form.Add(new StringContent("true"), "leaf");
+							}
 						}
-						if (imports.Count == 0)
-						{
-							form.Add(new StringContent("true"), "leaf");
-						}
-					}
-					form.Add(new StringContent(prefix ?? String.Empty), "prefix");
+						form.Add(new StringContent(prefix ?? String.Empty), "prefix");
 #pragma warning restore CA2000
 
-					request.Content = form;
-					using (HttpResponseMessage response = await httpClient.SendAsync(request, cancellationToken))
-					{
-						if (!response.IsSuccessStatusCode)
-						{
-							string responseText = await response.Content.ReadAsStringAsync(cancellationToken);
-							throw new StorageException($"{request.Method} to {request.RequestUri} failed ({response.StatusCode}). Response: {responseText}");
-						}
+						request.Content = form;
 
-						WriteBlobResponse? data = await response.Content.ReadFromJsonAsync<WriteBlobResponse>(cancellationToken: cancellationToken);
-						return data!;
+						HttpResponseMessage requestResponse = await httpClient.SendAsync(request, cancellationToken);
+
+						return requestResponse;
 					}
+				});
+
+				if (!response.IsSuccessStatusCode)
+				{
+					string responseText = await response.Content.ReadAsStringAsync(cancellationToken);
+
+					throw new StorageException($"{response.RequestMessage?.Method} to {response.RequestMessage?.RequestUri} failed ({response.StatusCode}). Response: {responseText}");
 				}
+
+				WriteBlobResponse? data = await response.Content.ReadFromJsonAsync<WriteBlobResponse>(cancellationToken: cancellationToken);
+				return data!;
 			}
 		}
 
@@ -276,7 +368,7 @@ namespace EpicGames.Horde.Storage.Backends
 					queryPath += $"&maxResults={maxResults.Value}";
 				}
 
-				using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, queryPath))
+				using (HttpRequestMessage request = new(HttpMethod.Get, queryPath))
 				{
 					using (HttpResponseMessage response = await httpClient.SendAsync(request, cancellationToken))
 					{
@@ -306,7 +398,7 @@ namespace EpicGames.Horde.Storage.Backends
 		{
 			using (HttpClient httpClient = _createClient())
 			{
-				using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, $"{_basePath}/refs/{name}"))
+				using (HttpRequestMessage request = new(HttpMethod.Get, $"{_basePath}/refs/{name}"))
 				{
 					if (cacheTime.IsSet())
 					{
@@ -355,7 +447,8 @@ namespace EpicGames.Horde.Storage.Backends
 
 			using (HttpClient httpClient = _createClient())
 			{
-				using HttpResponseMessage response = await httpClient.PostAsJsonAsync($"{_basePath}", request, cancellationToken: cancellationToken);
+				IAsyncPolicy<HttpResponseMessage> retryPolicy = HordeHttpMessageHandler.CreateDefaultTransientErrorPolicy();
+				using HttpResponseMessage response = await retryPolicy.ExecuteAsync(() => httpClient.PostAsJsonAsync($"{_basePath}", request, cancellationToken: cancellationToken));
 				await EnsureSuccessAsync(response, cancellationToken);
 			}
 		}

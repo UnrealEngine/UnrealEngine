@@ -73,6 +73,8 @@ FDeferredLightData GetRayTracingDeferredLightData(
 
 	LightData.IESAtlasIndex = RayTracingLightData.IESAtlasIndex;
 
+	LightData.HairTransmittance = InitHairTransmittanceData();
+
 	OutLightType = LightType;
 	OutLightMissShaderIndex = RayTracingLightData.LightMissShaderIndex;
 

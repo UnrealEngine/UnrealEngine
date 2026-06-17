@@ -11,6 +11,7 @@ using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Serilog;
 using Serilog.Core;
@@ -41,12 +42,18 @@ namespace Jupiter.FunctionalTests.Auth
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			_server = new TestServer(new WebHostBuilder()
-				.UseConfiguration(configuration)
-				.UseEnvironment("Testing")
-				.ConfigureServices(collection => collection.AddSerilog(logger))
-				.UseStartup<JupiterStartup>()
-			);
+			IHost host = new HostBuilder()
+				.ConfigureWebHostDefaults(webHostBuilder =>
+				{
+					webHostBuilder.UseTestServer()
+						.UseConfiguration(configuration)
+						.UseEnvironment("Testing")
+						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.UseStartup<JupiterStartup>();
+				}).Build();
+			
+			await host.StartAsync();
+			_server = host.GetTestServer();
 			_httpClient = _server.CreateClient();
 
 			await Task.CompletedTask;

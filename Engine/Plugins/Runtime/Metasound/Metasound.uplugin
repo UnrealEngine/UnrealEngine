@@ -67,6 +67,10 @@
 		{
 			"Name": "WaveTable",
 			"Enabled": true
+		},
+		{
+			"Name": "ModelViewViewModel",
+			"Enabled": true		
 		}
 	]
 }

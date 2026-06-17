@@ -5,118 +5,153 @@
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
 #include "Logging/SubmitToolLog.h"
+#include "SubmitToolCoreUtils.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Models/SCFile.h"
 #include "HAL/FileManager.h"
 #include "Internationalization/Regex.h"
 #include "Configuration/Configuration.h"
+#include "Templates/UniquePtr.h"
+
 
 FP4LockdownService::FP4LockdownService(const FP4LockdownParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider)
-: 	ServiceProvider(InServiceProvider), Parameters(InParameters)
+	: ServiceProvider(InServiceProvider)
+	, Parameters(InParameters)
 {
-	using namespace UE::Tasks;
-	ConfigFilesTask = Launch(UE_SOURCE_LOCATION, [this]
-		{
-			TArray<TTask<bool>> DownloadFileTasks;
-			for(const TPair<FString, FString>& Pair : Parameters.ConfigPaths)
-			{
-				DownloadFileTasks.Add(Launch(UE_SOURCE_LOCATION, [this, &Pair]
-					{
-						return GetConfigFile(Pair.Key, Pair.Value);
-					}));
-			}
-
-			Wait(DownloadFileTasks);
-
-			bool bResult = true;
-			for(TTask<bool>& Task : DownloadFileTasks)
-			{
-				bResult |= Task.GetResult();
-			}
-
-			return bResult;
-		});
+	GetAdditionalHardlockedPaths();
+	DownloadAllowListData();
 }
 
-bool FP4LockdownService::ArePathsInLockdown(const TArray<FString>& InPaths, bool& bOutAllowlisted)
-{	
-	if(!ConfigFilesTask.IsValid())
+void FP4LockdownService::DownloadAllowListData()
+{
+	if (Parameters.ConfigPaths.Num() != 0 || Parameters.DynamicConfigPaths.Num() != 0)
 	{
-		UE_LOG(LogSubmitToolP4, Error, TEXT("Downloading task wasn't setup correctly, hardlock status is not known."));
+		TArray<FString> DepotPaths;
+		for (const TPair<FString, FString>& Pair : Parameters.ConfigPaths)
+		{
+			DepotPaths.Add(Pair.Value);
+		}
+
+		for (const TPair<FString, FString>& Pair : Parameters.DynamicConfigPaths)
+		{
+			DepotPaths.Add(Pair.Value);
+		}
+
+		DownloadTask = ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(MoveTemp(DepotPaths), DownloadedFiles, true);
+	}
+}
+
+bool FP4LockdownService::WaitForAllowListData()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FP4LockdownService::WaitForAllowListData);
+
+	if (!DownloadTask.IsValid())
+	{
 		return false;
 	}
 
-	if(!ConfigFilesTask.IsCompleted())
+	if (!DownloadTask.IsCompleted())
 	{		
-		UE_LOG(LogSubmitToolP4, Log, TEXT("Waiting for download of Stream Hardlock data..."));
-		ConfigFilesTask.Wait(FTimespan::FromSeconds(5));
-
-		if(!ConfigFilesTask.IsCompleted())
+		UE_LOGF(LogSubmitToolP4, Log, "Waiting for download of Stream Hardlock data...");
+		DownloadTask.Wait(FTimespan::FromSeconds(5));
+		if (!DownloadTask.IsCompleted())
 		{
-			UE_LOG(LogSubmitToolP4, Error, TEXT("Downloading config files from P4 timed out, hardlock status is not latest, will revert to use cache."));
+			UE_LOGF(LogSubmitToolP4, Warning, "Downloading config files from P4 timed out, hardlock status is not latest, will fallback to use cached files.");
+			return false; 
 		}
 	}
 
-	if(ConfigFilesTask.IsCompleted())
+	// Write the downloaded files to disk and return true if at least one file is written
+	bool bSuccess = DownloadTask.IsCompleted() && DownloadTask.GetResult();
+	if (bSuccess)
 	{
-		for(const TPair<FString, FSharedBuffer>& Pair : DownloadedFiles)
-		{
-			const FString Path = GetFilePath(Pair.Key);
-			FArchive* File = IFileManager::Get().CreateFileWriter(*Path, FILEWRITE_EvenIfReadOnly);
+		bSuccess = false;
+		int32 I = 0;
 
-			if(File != nullptr)
+		auto SaveFiles = [this](const TMap<FString, FString>& InPaths) {
+			bool bSuccess = false;
+			for (const TPair<FString, FString>& Pair : InPaths)
 			{
-				File->Serialize(const_cast<void*>(Pair.Value.GetData()), Pair.Value.GetSize());
-				File->Close();
-				delete File;
+				if (DownloadedFiles.Contains(Pair.Value))
+				{
+					FSharedBuffer FileBuffer = DownloadedFiles[Pair.Value];
+					const FString Path = GetFilePath(Pair.Key);
+					if (TUniquePtr<FArchive> File{ IFileManager::Get().CreateFileWriter(*Path, FILEWRITE_EvenIfReadOnly) })
+					{
+						File->Serialize(const_cast<void*>(FileBuffer.GetData()), FileBuffer.GetSize());
+						bSuccess = true;
+					}
+					else
+					{
+						UE_LOGF(LogSubmitToolP4, Warning, "Couldn't create lockdown file %ls", *Path)
+					}
+				}
 			}
-			else
-			{
-				UE_LOG(LogSubmitTool, Warning, TEXT("Couldn't create lockdown file %s"), *Path)
-			}
-		}
-	}
+			return bSuccess;
+		};
 
-	if(!ConfigFilesTask.GetResult())
+		bSuccess |= SaveFiles(Parameters.ConfigPaths);
+		bSuccess |= SaveFiles(Parameters.DynamicConfigPaths);
+	}
+	else
 	{
-		UE_LOG(LogSubmitToolP4, Error, TEXT("Downloading config files from P4 failed. Lockdown data won't be available"));
+		UE_LOGF(LogSubmitToolP4, Warning, "Downloading config files from P4 failed, hardlock status is not latest, will fallback to use cached files.");
 	}
-
-	ParseAllowListData();
-
-	if(InPaths.IsEmpty())
-	{
-		UE_LOG(LogSubmitToolP4, Warning, TEXT("No files to check for lockdown"));
-	}
-
-	bool bLockdown = false;
-	bOutAllowlisted = true;
-	for(const FString& Path : InPaths)
-	{
-		FPathLockdownResult Result = IsPathInLockdown(Path);
-		bLockdown |= Result.bIsLocked;
-
-		if(Result.bIsLocked)
-		{
-			bOutAllowlisted &= Result.bAllowlisted;
-		}
-	}
-
-	return bLockdown;
+	DownloadTask = {};
+	return bSuccess;
 }
 
-FP4LockdownService::FPathLockdownResult FP4LockdownService::IsPathInLockdown(const FString& InPath) const
+FSubmitToolLockdownData FP4LockdownService::ArePathsInLockdown(const TArray<FSCFileRef>& InPaths, const TSet<FString>& InDynamicFiles)
+{	
+	TRACE_CPUPROFILER_EVENT_SCOPE(FP4LockdownService::ArePathsInLockdown);
+
+	FSubmitToolLockdownData GlobalResult;
+
+	if (InPaths.IsEmpty())
+	{
+		UE_LOGF(LogSubmitToolP4, Warning, "No files to check for lockdown");
+		return GlobalResult;
+	}
+
+	// Only allow one thread at a time to check ArePathsInLockdown
+	FScopeLock Scope(&Mutex);
+
+	// Wait for download
+	bool bShouldParseDownloadedData = (AllowListState < EAllowListState::Downloaded) ? WaitForAllowListData() : false;
+	
+	// Parse new allow list data
+	if (AllowListState == EAllowListState::Missing || bShouldParseDownloadedData)
+	{
+		ParseAllowListData();
+		AllowListState = bShouldParseDownloadedData ? EAllowListState::Downloaded : EAllowListState::Cached;
+	}
+
+	// Finally validate the paths
+	for(const FSCFileRef& Path : InPaths)
+	{
+		GlobalResult.Append(IsPathInLockdown(Path, InDynamicFiles));
+	}
+
+	return GlobalResult;
+}
+
+FSubmitToolLockdownData FP4LockdownService::IsPathInLockdown(const FSCFileRef& InPath, const TSet<FString>& InDynamicFiles) const
 {
 	FString PerforceUserName;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4User, PerforceUserName);
 
-	FPathLockdownResult bOverallLockdownResult { false, true };
+	FSubmitToolLockdownData bOverallLockdownResult;
 
 	for(const FAllowListData& data : AllowListData)
 	{
-		bool bIsLocked = false;
+		if (!data.bIsEnabled && !InDynamicFiles.Contains(data.FileId))
+		{
+			continue;
+		}
 
+		bool bIsLocked = false;
 		auto EvaluateViews = [&bIsLocked, &InPath](const TArray<TPair<bool, FString>>& Views)
 		{
 			for (const TPair<bool, FString>& View : Views)
@@ -124,7 +159,7 @@ FP4LockdownService::FPathLockdownResult FP4LockdownService::IsPathInLockdown(con
 				if (bIsLocked != View.Key)
 				{
 					FRegexPattern Pattern = FRegexPattern(View.Value, ERegexPatternFlags::CaseInsensitive);
-					FRegexMatcher regex = FRegexMatcher(MoveTemp(Pattern), InPath);
+					FRegexMatcher regex = FRegexMatcher(MoveTemp(Pattern), InPath->GetDepotPath());
 
 					if (regex.FindNext())
 					{
@@ -147,40 +182,47 @@ FP4LockdownService::FPathLockdownResult FP4LockdownService::IsPathInLockdown(con
 
 		if (bIsLocked)
 		{
-			bOverallLockdownResult.bAllowlisted = bIsInOverrideAllowlist || data.AllowListers.Contains(PerforceUserName);
-			bOverallLockdownResult.bIsLocked = true;
-			break;
+			const bool bAllowlisted = bIsInOverrideAllowlist || data.AllowListers.Contains(PerforceUserName);
+			const FString Message = bAllowlisted ? FString::Printf(TEXT("[Allowlisted] %s"), *data.Message) : data.Message;
+			bOverallLockdownResult.GroupNames.Add(data.GroupName);
+			bOverallLockdownResult.GroupMessages.Add(Message);
+			if (bOverallLockdownResult.LockdownType < data.LockdownType)
+			{
+				bOverallLockdownResult.LockdownType = data.LockdownType;
+			}
+			bOverallLockdownResult.bIsAllowlisted &= bAllowlisted;
+
+			if (bOverallLockdownResult.LockdownType == ELockdownType::Controlled && !bAllowlisted)
+			{
+				bOverallLockdownResult.RequiredTags.Add(data.ValidTag, data.Members);
+			}
 		}
 	}
 
 	for(const FString& AdditionalHardlockedPath : AdditionalHardlocks)
 	{
 		FRegexPattern Pattern = FRegexPattern(AdditionalHardlockedPath, ERegexPatternFlags::CaseInsensitive);
-		FRegexMatcher regex = FRegexMatcher(MoveTemp(Pattern), InPath);
+		FRegexMatcher regex = FRegexMatcher(MoveTemp(Pattern), InPath->GetDepotPath());
 
 		if(regex.FindNext())
 		{
-			bOverallLockdownResult.bIsLocked = true;
-			bOverallLockdownResult.bAllowlisted = false;
+			bOverallLockdownResult.LockdownType = ELockdownType::Hardcore;
+			bOverallLockdownResult.bIsAllowlisted = false;
 			break;
 		}
 	}
 
-	return bOverallLockdownResult;
-}
-
-bool FP4LockdownService::GetConfigFile(const FString& InConfigId, const FString& InDepotPath)
-{
-	TArray<FSharedBuffer> FileBuffers;
-	if(ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(InDepotPath, FileBuffers).GetResult().bRequestSucceed && FileBuffers.Num() > 0)
+	if (bOverallLockdownResult.LockdownType != ELockdownType::None)
 	{
-		FScopeLock Scope(&FileMutex);
-		
-		DownloadedFiles.Add(InConfigId, FileBuffers[0]);
-		return true;
+		if (bOverallLockdownResult.LockdownType == ELockdownType::Hardcore)
+		{
+			bOverallLockdownResult.RequiredTags.Reset();
+		}
+
+		UE_LOGF(LogSubmitToolP4Debug, Warning, "File %ls is %ls locked down by %ls.\n%ls", *InPath->GetDepotPath(), *StaticEnum<ELockdownType>()->GetNameStringByValue(static_cast<int64>(bOverallLockdownResult.LockdownType)), *FSubmitToolCoreUtils::StringBuilderJoin<64>(bOverallLockdownResult.GroupNames, TEXT(", ")), *FSubmitToolCoreUtils::StringBuilderJoin(bOverallLockdownResult.GroupMessages, TEXT("\n")));
 	}
 
-	return false;
+	return bOverallLockdownResult;
 }
 
 void RegexEscapeInline(FString& InOutRegex)
@@ -213,7 +255,8 @@ void RegexEscapeInline(FString& InOutRegex)
 
 void FP4LockdownService::GetAdditionalHardlockedPaths()
 {
-	for(FString EscapedViewLine : Parameters.AdditionalHardlockedPaths)
+	AdditionalHardlocks.Reserve(Parameters.AdditionalHardlockedPaths.Num());
+	for (FString EscapedViewLine : Parameters.AdditionalHardlockedPaths)
 	{
 		RegexEscapeInline(EscapedViewLine);
 		EscapedViewLine.ReplaceInline(TEXT("\\*"), TEXT("[^/]*"));
@@ -225,10 +268,20 @@ void FP4LockdownService::GetAdditionalHardlockedPaths()
 
 void FP4LockdownService::ParseAllowListData()
 {
-	for(const TPair<FString, FString>& Config : Parameters.ConfigPaths)
+	TRACE_CPUPROFILER_EVENT_SCOPE(FP4LockdownService::ParseAllowListData);
+	AllowListData.Reset();
+	OverrideData.Reset();
+
+	ParseAllowListFiles(Parameters.ConfigPaths, true);
+	ParseAllowListFiles(Parameters.DynamicConfigPaths, false);
+}
+
+void FP4LockdownService::ParseAllowListFiles(const TMap<FString, FString>& InFiles, bool bEnabled)
+{
+	for (const TPair<FString, FString>& Config : InFiles)
 	{
 		FString Filepath = GetFilePath(Config.Key);
-		if(IFileManager::Get().FileExists(*Filepath))
+		if (IFileManager::Get().FileExists(*Filepath))
 		{
 			FConfigFile LockdownConfig;
 			LockdownConfig.bPythonConfigParserMode = true;
@@ -254,6 +307,7 @@ void FP4LockdownService::ParseAllowListData()
 				if (Status->GetSavedValue() == TEXT("hardcore"))
 				{
 					data = &AllowListData.AddDefaulted_GetRef();
+					data->LockdownType = ELockdownType::Hardcore;
 				}
 				else if (Status->GetSavedValue() == TEXT("override"))
 				{
@@ -269,39 +323,79 @@ void FP4LockdownService::ParseAllowListData()
 					TArray<FString> Sections;
 					SectionList->GetSavedValue().ParseIntoArray(Sections, TEXT(","), true);
 
-					for(FString& Section : Sections)
+					for (FString& Section : Sections)
 					{
 						Section.ToLowerInline();
 						Override.Sections.Add(MoveTemp(Section));
+					}
+				}
+				else if (Status->GetSavedValue() == TEXT("controlled"))
+				{
+					data = &AllowListData.AddDefaulted_GetRef();
+					data->LockdownType = ELockdownType::Controlled;
+
+					const FConfigValue* CustomTag = ConfigSection.Find(TEXT("customTag"));
+					if (CustomTag != nullptr)
+					{
+						data->ValidTag = CustomTag->GetSavedValue();
+					}
+					else
+					{
+						data->ValidTag = TEXT("#lockdown");
 					}
 				}
 				else
 				{
 					continue;
 				}
-
+				
+				data->FileId = Config.Key;
+				data->bIsEnabled = bEnabled;
 				data->GroupName = ConfigPair.Key;
+
+				const FConfigValue* Message = ConfigSection.Find(TEXT("message"));
+				if (Message != nullptr)
+				{
+					data->Message = Message->GetSavedValue();
+				}
 
 				TArray<FString> Allowlisters;
 				AllowList->GetSavedValue().ParseIntoArray(Allowlisters, TEXT(","), true);
 
-				for(FString& AllowLister : Allowlisters)
+				for (FString& AllowLister : Allowlisters)
 				{
 					AllowLister.ToLowerInline();
+					AllowLister.TrimStartAndEndInline();
 					data->AllowListers.Add(MoveTemp(AllowLister));
 				}
 
+
+				const FConfigValue* MemberList = ConfigSection.Find(TEXT("members"));
+				if (MemberList != nullptr)
+				{
+					TArray<FString> MemberValues;
+					MemberList->GetSavedValue().ParseIntoArray(MemberValues, TEXT(","), true);
+
+					for (FString& Member : MemberValues)
+					{
+						Member.ToLowerInline();
+						Member.TrimStartAndEndInline();
+						data->Members.Add(MoveTemp(Member));
+					}
+				}
+
+
 				TArray<FString> View;
 				ConfigSection.MultiFind(TEXT("view"), View, true);
-				for(FString& ViewLine : View)
+				for (FString& ViewLine : View)
 				{
-					if(ViewLine.IsEmpty())
+					if (ViewLine.IsEmpty())
 					{
 						continue;
 					}
 
 					bool bIsLocked = true;
-					if(ViewLine.StartsWith(TEXT("-"), ESearchCase::CaseSensitive))
+					if (ViewLine.StartsWith(TEXT("-"), ESearchCase::CaseSensitive))
 					{
 						bIsLocked = false;
 						ViewLine.MidInline(1);
@@ -317,7 +411,7 @@ void FP4LockdownService::ParseAllowListData()
 		}
 		else
 		{
-			UE_LOG(LogSubmitToolP4Debug, Error, TEXT("File %s doesn't exist"), *Filepath);
+			UE_LOGF(LogSubmitToolP4Debug, Error, "File %ls doesn't exist", *Filepath);
 		}
 	}
 }

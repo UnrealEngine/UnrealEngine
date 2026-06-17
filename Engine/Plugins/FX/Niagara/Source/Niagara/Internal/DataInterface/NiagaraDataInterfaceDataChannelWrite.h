@@ -215,6 +215,8 @@ public:
 	virtual uint32 GetGpuCountBufferEstimate() const { return 1; }
 	//UNiagaraDataInterface Interface
 
+	NIAGARA_API virtual void InitAccessContext();
+
 	NIAGARA_API void Num(FVectorVMExternalFunctionContext& Context);
 	NIAGARA_API void Allocate(FVectorVMExternalFunctionContext& Context);
 	NIAGARA_API void Write(FVectorVMExternalFunctionContext& Context, int32 FuncIdx);

@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class Kismet : ModuleRules
 {
 	public Kismet(ReadOnlyTargetRules Target) : base(Target)
@@ -57,10 +58,14 @@ public class Kismet : ModuleRules
 				"WorkspaceMenuStructure",
 				"DeveloperSettings",
 				"ToolMenus",
+				"Sockets",
 				"SubobjectEditor",
 				"SubobjectDataInterface",
 				"ToolWidgets",
 				"TraceLog",
+				"GameplayTags",
+				"InteractiveToolsFramework",
+				"TypedElementRuntime"
 			}
 			);
 

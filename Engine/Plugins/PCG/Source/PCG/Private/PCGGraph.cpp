@@ -11,6 +11,7 @@
 #include "PCGPin.h"
 #include "PCGSubgraph.h"
 #include "PCGSubsystem.h"
+#include "Data/PCGUserParametersData.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Elements/PCGHiGenGridSize.h"
 #include "Elements/PCGUserParameterGet.h"
@@ -22,6 +23,11 @@
 #include "Helpers/PCGPropertyHelpers.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Logging/StructuredLog.h"
+#include "Serialization/ArchiveReplaceObjectRef.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/ObjectEditorOptionalSupport.h"
 
 #if WITH_EDITOR
 #include "CoreGlobals.h"
@@ -50,6 +56,21 @@ namespace PCGGraph
 		TEXT("pcg.GPU.ComputeGraphInstancePooling"),
 		false,
 		TEXT("Caches compute graph instances rather than creating each instance and its data providers from scratch each time."));
+
+	static TAutoConsoleVariable<bool> CVarEnableWarningOnPinDestructiveChangesInPostLoad(
+		TEXT("pcg.Graph.EnableWarningOnPinDestructiveChangesInPostLoad"),
+		false,
+		TEXT("Output warnings when destructive changes happens on PostLoad in UpdatePins."));
+
+	static TAutoConsoleVariable<bool> CVarRecompileGraphOnChange(
+		TEXT("pcg.Graph.CompileTasksToDetectChanges"),
+		true,
+		TEXT("Recompile graph after edits to detect if compiled tasks changed, to avoid unnecessary graph execution"));
+
+	static TAutoConsoleVariable<bool> CVarEnableActorComponentlessGeneration(
+		TEXT("pcg.RuntimeGeneration.EnableActorComponentlessGeneration"),
+		false,
+		TEXT("Allows executing runtime PCG graphs without partition actors and local PCG components."));
 }
 
 namespace PCGGraphUtils
@@ -147,22 +168,64 @@ namespace PCGGraphUtils
 * UPCGGraphInterface
 ****************************/
 
+FText UPCGGraphInterface::GetDisplayName() const
+{
+#if WITH_EDITOR
+	TOptional<FText> OverrideTitle = GetTitleOverride();
+	if (OverrideTitle.IsSet())
+	{
+		return OverrideTitle.GetValue();
+	}
+#endif
+
+	return FText::FromString(FName::NameToDisplayString(GetName(), /*bIsBool=*/false));
+}
+
 #if WITH_EDITOR
 bool UPCGGraphInterface::IsStandaloneGraph() const
 {
-	return GetGraph() && GetGraph()->bIsStandaloneGraph;
+	return GetGraphUsage() != EPCGGraphUsage::Standard;
+}
+
+EPCGGraphUsage UPCGGraphInterface::GetGraphUsage() const
+{
+	return GetGraph() ? GetGraph()->GraphUsageContext : EPCGGraphUsage::Standard;
+}
+
+UObject* UPCGGraphInterface::GetUserParameterHierarchyRoot() const
+{
+	return nullptr;
 }
 
 bool UPCGGraphInterface::IsStandaloneGraphAsset(const FAssetData& InAssetData)
 {
+	return GetGraphUsage(InAssetData) != EPCGGraphUsage::Standard;
+}
+
+EPCGGraphUsage UPCGGraphInterface::GetGraphUsage(const FAssetData& InAssetData)
+{
 	if (UPCGGraphInterface* GraphInterface = Cast<UPCGGraphInterface>(InAssetData.FastGetAsset(/*bLoad=*/false)))
 	{
-		return GraphInterface->IsStandaloneGraph();
+		return GraphInterface->GetGraphUsage();
 	}
 	else if (InAssetData.IsInstanceOf<UPCGGraph>())
 	{
 		bool bTagValue = false;
-		return InAssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraph, bIsStandaloneGraph), bTagValue) && bTagValue;
+		FString TagStringValue;
+		// Two cases here:
+		// older data -> use bIsStandaloneGraph, if true -> Asset usage.
+		// newer data -> use GraphUsageContext.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (InAssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraph, bIsStandaloneGraph), bTagValue) && bTagValue)
+		{
+			return EPCGGraphUsage::Asset;
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		else if (InAssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraph, GraphUsageContext), TagStringValue))
+		{
+			int64 UsageValue = StaticEnum<EPCGGraphUsage>()->GetValueByNameString(TagStringValue);
+			return UsageValue == INDEX_NONE ? EPCGGraphUsage::Standard : static_cast<EPCGGraphUsage>(UsageValue);
+		}
 	}
 	else if (InAssetData.IsInstanceOf<UPCGGraphInstance>())
 	{
@@ -171,11 +234,11 @@ bool UPCGGraphInterface::IsStandaloneGraphAsset(const FAssetData& InAssetData)
 		FAssetData GraphAssetData;
 		if (AssetManager.GetAssetDataForPath(GraphPath, GraphAssetData))
 		{
-			return IsStandaloneGraphAsset(GraphAssetData);
+			return GetGraphUsage(GraphAssetData);
 		}
 	}
 
-	return false;
+	return EPCGGraphUsage::Standard;
 }
 #endif
 
@@ -315,6 +378,19 @@ bool UPCGGraphInterface::IsEquivalent(const UPCGGraphInterface* Other) const
 	}
 
 	return true;
+}
+
+UPCGUserParametersData* UPCGGraphInterface::ConstructUserParametersData(FPCGContext* InContext) const
+{
+	const FInstancedPropertyBag* UserParameters = GetUserParametersStruct();
+	if (!UserParameters)
+	{
+		return nullptr;
+	}
+
+	UPCGUserParametersData* UserParamData = FPCGContext::NewObject_AnyThread<UPCGUserParametersData>(InContext);
+	UserParamData->UserParameters = UserParameters->GetValue();
+	return UserParamData;
 }
 
 #if WITH_EDITOR
@@ -470,10 +546,6 @@ UPCGGraph::UPCGGraph(const FObjectInitializer& ObjectInitializer)
 	// Force the user parameters to have an empty property bag. It is necessary to catch the first
 	// add property into the undo/redo history.
 	UserParameters.MigrateToNewBagStruct(UPropertyBag::GetOrCreateFromDescs({}));
-
-#if WITH_EDITOR
-	GraphCustomization.Graph = this;
-#endif
 }
 
 void UPCGGraph::PostLoad()
@@ -481,6 +553,8 @@ void UPCGGraph::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
+	UE_LOG_CONTEXT("PCGGraph", FSoftObjectPath(this));
+	
 	// TODO: review this once the data has been updated, it's unwanted weight going forward
 	// Deprecation
 	InputNode->ConditionalPostLoad();
@@ -510,7 +584,7 @@ void UPCGGraph::PostLoad()
 	{
 		if (!Nodes[i])
 		{
-			UE_LOG(LogPCG, Error, TEXT("Graph %s has a node that doesn't exist anymore. Check if you are missing a plugin or if you saved an asset with an old settings that was removed/renamed."), *GetPathName());
+			UE_LOGF(LogPCG, Error, "Graph %ls has a node that doesn't exist anymore. Check if you are missing a plugin or if you saved an asset with an old settings that was removed/renamed.", *GetPathName());
 			bHasInvalidNode = true;
 			Nodes.RemoveAtSwap(i);
 		}
@@ -525,7 +599,7 @@ void UPCGGraph::PostLoad()
 	{
 		if (!ExtraEditorNodes[i])
 		{
-			UE_LOG(LogPCG, Error, TEXT("Graph %s has an extra non-PCG node that doesn't exist anymore. Check if you are missing a plugin or if you saved an asset with an old settings that was removed/renamed."), *GetPathName());
+			UE_LOGF(LogPCG, Error, "Graph %ls has an extra non-PCG node that doesn't exist anymore. Check if you are missing a plugin or if you saved an asset with an old settings that was removed/renamed.", *GetPathName());
 			ExtraEditorNodes.RemoveAtSwap(i);
 		}
 		else
@@ -552,7 +626,8 @@ void UPCGGraph::PostLoad()
 	ForEachNode([](UPCGNode* InNode) { InNode->ApplyDeprecationBeforeUpdatePins(); return true; });
 
 	// Update pins on all nodes
-	ForEachNode([](UPCGNode* InNode) { InNode->UpdatePins(); return true; });
+	bool bQuiet = !PCGGraph::CVarEnableWarningOnPinDestructiveChangesInPostLoad.GetValueOnAnyThread();
+	ForEachNode([bQuiet](UPCGNode* InNode) { InNode->UpdatePins(bQuiet); return true; });
 
 	// Finally, apply deprecation that changes edges/rebinds
 	ForEachNode([](UPCGNode* InNode) { InNode->ApplyDeprecation(); return true; });
@@ -578,13 +653,92 @@ void UPCGGraph::PostLoad()
 		FixInvalidEdges();
 	}
 
-	GraphCustomization.Graph = this;
+	GenerationRadii.ApplyDeprecation();
+
+	
+	SetupEditorData();
+	
+	int32 CustomVersion = GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (CustomVersion < FFortniteMainBranchObjectVersion::PCG_PropertyBagHierarchySupport)
+	{
+		if (!HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad))
+		{
+			if (UserParameterHierarchyRoot)
+			{
+				if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+				{
+					PCGEditorModule->TransferPropertyBagMetadataIntoHierarchy(this);
+				}
+			}
+		}
+	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (HiGenExponential != 0)
+	{
+		HiGenGridSizeMultiplier = static_cast<double>(1 << HiGenExponential);
+		HiGenExponential = 0;
+	}
+
+	if (bIsEditorOnly)
+	{
+		ShouldCook = false;
+		bIsEditorOnly = false;
+	}
+
+	if (bIsStandaloneGraph)
+	{
+		if (GraphUsageContext == EPCGGraphUsage::Standard)
+		{
+			GraphUsageContext = EPCGGraphUsage::Asset;
+		}
+
+		bIsStandaloneGraph = false;
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
+}
+
+void UPCGGraph::PostInitProperties()
+{
+	Super::PostInitProperties();
+#if WITH_EDITOR
+	SetupEditorData();
+#endif
+}
+
+void UPCGGraph::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+#if WITH_EDITOR
+	SetupEditorData();
+#endif
+}
+
+void UPCGGraph::PostEditImport()
+{
+	Super::PostEditImport();
+#if WITH_EDITOR
+	SetupEditorData();
+#endif
 }
 
 bool UPCGGraph::IsEditorOnly() const
 {
-	bool bIsCurrentlyEditorOnly = (Super::IsEditorOnly() || bIsEditorOnly);
+#if WITH_EDITOR
+	if (FPCGModule::IsEditorOnlyGeneration())
+	{
+		return true;
+	}
+#endif
+
+	// Embedded subgraphs inherit the decision from their parent.
+	if (const UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->IsEditorOnly();
+	}
+
+	bool bIsCurrentlyEditorOnly = (Super::IsEditorOnly() || !AnyPlatformShouldCook());
 
 	if (!bIsCurrentlyEditorOnly)
 	{
@@ -611,9 +765,47 @@ bool UPCGGraph::IsEditorOnly() const
 	return bIsCurrentlyEditorOnly;
 }
 
+void UPCGGraph::Serialize(FArchive& Ar)
+{
+	LLM_SCOPE_BYTAG(PCG);
+	
+	Super::Serialize(Ar);
+	
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+}
+
 bool UPCGGraph::IsEditorOnly_Internal() const
 {
-	return Super::IsEditorOnly() || bIsEditorOnly;
+	if (const UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->IsEditorOnly_Internal();
+	}
+
+	return Super::IsEditorOnly() || !AnyPlatformShouldCook();
+}
+
+bool UPCGGraph::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const
+{
+	if (!Super::NeedsLoadForTargetPlatform(TargetPlatform))
+	{
+		return false;
+	}
+
+	return ShouldCookForPlatform(TargetPlatform);
+}
+
+bool UPCGGraph::ShouldCookForPlatform(const ITargetPlatform* TargetPlatform) const
+{
+	if (const UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->ShouldCookForPlatform(TargetPlatform);
+	}
+
+#if WITH_EDITOR || WITH_PREVIEW_PPX_DATA
+	return ShouldCook.GetValueForPlatform(TargetPlatform ? FName(*TargetPlatform->IniPlatformName()) : NAME_None);
+#else
+	return ShouldCook.GetValue();
+#endif
 }
 
 bool UPCGGraph::Contains(const UPCGGraph* InGraph) const
@@ -722,6 +914,35 @@ UPCGNode* UPCGGraph::FindNodeByTitleName(FName NodeTitle, bool bRecursive, const
 }
 
 #if WITH_EDITOR
+
+void UPCGGraph::SetupEditorData()
+{
+	if (HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad) == false)
+	{
+		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+		{
+			if (UserParameterHierarchyRoot == nullptr)
+			{
+				UserParameterHierarchyRoot = PCGEditorModule->CreatePropertyBagHierarchyRootObject(this);
+			}
+			if (UserParameterHierarchyRoot)
+			{
+				PCGEditorModule->ConnectPropertyBagHierarchyRootObjectModifyDelegate(this);
+			}
+		}
+	}
+}
+
+FPCGAssetCachedPins UPCGGraph::BuildCachedPins() const
+{
+	FPCGAssetCachedPins Pins;
+	Pins.bHasCachedPins = true;
+	Pins.InputPins = DefaultInputPinProperties();
+	Pins.OutputPins = DefaultOutputPinProperties();
+
+	return Pins;
+}
+
 void UPCGGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
@@ -731,7 +952,14 @@ void UPCGGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		PCGEditorModule->OnGraphPreSave(this, ObjectSaveContext);
 	}
 
-	if (ObjectSaveContext.IsCooking())
+	// Cache pins for asset retrieval
+	if(IsAsset())
+	{
+		CachedPins = BuildCachedPins();
+	}
+
+	// Prepare cook data
+	if (ObjectSaveContext.IsCooking() && ShouldCookForPlatform(ObjectSaveContext.GetTargetPlatform()) && !IsEditorOnly())
 	{
 		FPCGGraphCompiler GraphCompiler(/*bIsCooking=*/true);
 
@@ -851,6 +1079,14 @@ void UPCGGraph::BeginDestroy()
 		FPCGModule::GetPCGModuleChecked().NotifyGraphChanged(this, EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
 	}
 
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+	{
+		if (UserParameterHierarchyRoot)
+		{
+			PCGEditorModule->GraphIsBeingDestroyed(this);
+		}
+	}
+
 #endif
 
 	Super::BeginDestroy();
@@ -875,16 +1111,111 @@ void UPCGGraph::AddReferencedObjects(UObject* InThis, FReferenceCollector& Colle
 	Super::AddReferencedObjects(InThis, Collector);
 }
 
+bool UPCGGraph::ContainsEmbeddedSubgraph(UPCGGraph* InEmbeddedSubgraph) const
+{
+	return EmbeddedSubgraphs.Contains(InEmbeddedSubgraph);
+}
+
+void UPCGGraph::DuplicateEmbeddedSubgraphs(const TArray<UPCGGraph*>& InEmbeddedSubgraphs, TMap<UPCGGraph*, UPCGGraph*>& OutDuplicatedGraphs)
+{
+	check(OutDuplicatedGraphs.IsEmpty());
+
+	// Find graphs to duplicate recursively
+	TSet<UPCGGraph*> EmbeddedSubgraphsToCopy;
+	for (UPCGGraph* EmbeddedSubgraphToCopy : InEmbeddedSubgraphs)
+	{
+		bool bAlreadySet = false;
+		EmbeddedSubgraphsToCopy.Add(EmbeddedSubgraphToCopy, &bAlreadySet);
+		if (!bAlreadySet)
+		{
+			EmbeddedSubgraphToCopy->ForEachNodeRecursively([&EmbeddedSubgraphsToCopy](UPCGNode* InNode)
+			{
+				if (UPCGBaseSubgraphSettings* RecursiveSubgraphSettings = Cast<UPCGBaseSubgraphSettings>(InNode->GetSettings()))
+				{
+					if (UPCGGraph* RecursiveSubgraph = RecursiveSubgraphSettings->GetSubgraph(); RecursiveSubgraph && RecursiveSubgraph->IsEmbeddedSubgraph())
+					{
+						EmbeddedSubgraphsToCopy.Add(RecursiveSubgraph);
+					}
+				}
+
+				return true;
+			});
+		}
+	}
+
+	if (EmbeddedSubgraphsToCopy.IsEmpty())
+	{
+		return;
+	}
+
+	Modify();
+
+	// Duplicate graphs
+	for (UPCGGraph* EmbeddedSubgraphToCopy : EmbeddedSubgraphsToCopy)
+	{
+		check(EmbeddedSubgraphToCopy->IsEmbeddedSubgraph());
+
+		UPCGGraph* DuplicatedEmbeddedSubgraph = DuplicateObject<UPCGGraph>(EmbeddedSubgraphToCopy, this);
+		EmbeddedSubgraphs.Add(DuplicatedEmbeddedSubgraph);
+
+		check(DuplicatedEmbeddedSubgraph->GetEmbeddedParentGraph() == this);
+
+		OutDuplicatedGraphs.Add(EmbeddedSubgraphToCopy, DuplicatedEmbeddedSubgraph);
+	}
+
+	// Replace internal references
+	for (auto It : OutDuplicatedGraphs)
+	{
+		FArchiveReplaceObjectRef<UPCGGraph>(It.Value, OutDuplicatedGraphs);
+	}
+}
+
+EPCGHiGenGrid UPCGGraph::GetDefaultGrid() const 
+{ 
+	if (UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->GetDefaultGrid();
+	}
+
+	ensure(IsHierarchicalGenerationEnabled()); 
+	return HiGenGridSize; 
+}
+
 uint32 UPCGGraph::GetDefaultGridSize() const
 {
+	if (UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->GetDefaultGridSize();
+	}
+
 	if (IsHierarchicalGenerationEnabled() && PCGHiGenGrid::IsValidGrid(HiGenGridSize))
 	{
-		return PCGHiGenGrid::GridToGridSize(HiGenGridSize) * (1 << HiGenExponential);
+		return FMath::RoundToInt(PCGHiGenGrid::GridToGridSize(HiGenGridSize) * GetGridSizeMultiplier());
 	}
 	else
 	{
 		return PCGHiGenGrid::UnboundedGridSize();
 	}
+}
+
+bool UPCGGraph::IsHierarchicalGenerationEnabled() const 
+{ 
+	if (UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->IsHierarchicalGenerationEnabled();
+	}
+
+	return bUseHierarchicalGeneration; 
+}
+
+bool UPCGGraph::Use2DGrid() const 
+{ 
+	if (UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->Use2DGrid();
+	}
+
+	return bUse2DGrid; 
 }
 
 TSharedPtr<FComputeGraphInstance> UPCGGraph::RetrieveComputeGraphInstanceFromPool(const FComputeGraphInstanceKey& InKey, bool& bOutNewInstance) const
@@ -953,7 +1284,7 @@ UPCGNode* UPCGGraph::AddNodeOfType(TSubclassOf<class UPCGSettings> InSettingsCla
 
 	if (Node)
 	{
-		Settings->Rename(nullptr, Node, REN_DontCreateRedirectors);
+		Settings->Rename(nullptr, Node, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 	}
 
 	OutDefaultNodeSettings = Settings;
@@ -962,6 +1293,7 @@ UPCGNode* UPCGGraph::AddNodeOfType(TSubclassOf<class UPCGSettings> InSettingsCla
 
 UPCGNode* UPCGGraph::AddNode(UPCGSettingsInterface* InSettingsInterface)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGGraph::AddNode);
 	if (!InSettingsInterface || !InSettingsInterface->GetSettings())
 	{
 		return nullptr;
@@ -979,7 +1311,7 @@ UPCGNode* UPCGGraph::AddNode(UPCGSettingsInterface* InSettingsInterface)
 		Node->SetSettingsInterface(InSettingsInterface);
 
 		// Reparent node to this graph
-		Node->Rename(nullptr, this, REN_DontCreateRedirectors);
+		Node->Rename(nullptr, this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 #if WITH_EDITOR
 		const FName DefaultNodeName = InSettingsInterface->GetSettings()->GetDefaultNodeName();
@@ -987,7 +1319,7 @@ UPCGNode* UPCGGraph::AddNode(UPCGSettingsInterface* InSettingsInterface)
 		{
 			const FName NodeName = MakeUniqueObjectName(this, UPCGNode::StaticClass(), DefaultNodeName);
 			// Flags added because default flags favor tick/interactive, not load-time renaming.
-			Node->Rename(*NodeName.ToString(), nullptr, REN_DontCreateRedirectors);
+			Node->Rename(*NodeName.ToString(), nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}
 
 		// Give the chance to the graph/settings to update the node title.
@@ -1015,7 +1347,7 @@ UPCGNode* UPCGGraph::AddNodeInstance(UPCGSettings* InSettings)
 
 	if (Node)
 	{
-		SettingsInstance->Rename(nullptr, Node, REN_DontCreateRedirectors);
+		SettingsInstance->Rename(nullptr, Node, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		SettingsInstance->SetFlags(RF_Transactional);
 	}
 
@@ -1034,7 +1366,7 @@ UPCGNode* UPCGGraph::AddNodeCopy(const UPCGSettings* InSettings, UPCGSettings*& 
 
 	if (SettingsCopy)
 	{
-		SettingsCopy->Rename(nullptr, NewNode, REN_DontCreateRedirectors);
+		SettingsCopy->Rename(nullptr, NewNode, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 	}
 
 	DefaultNodeSettings = SettingsCopy;
@@ -1108,7 +1440,7 @@ bool UPCGGraph::AddLabeledEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNo
 {
 	if (!From || !To)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Invalid edge nodes"));
+		UE_LOGF(LogPCG, Error, "Invalid edge nodes");
 		return false;
 	}
 
@@ -1116,7 +1448,7 @@ bool UPCGGraph::AddLabeledEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNo
 
 	if (!FromPin)
 	{
-		UE_LOG(LogPCG, Error, TEXT("From node %s does not have the %s label"), *From->GetName(), *FromPinLabel.ToString());
+		UE_LOGF(LogPCG, Error, "From node %ls does not have the %ls label", *From->GetName(), *FromPinLabel.ToString());
 		return false;
 	}
 
@@ -1124,7 +1456,7 @@ bool UPCGGraph::AddLabeledEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNo
 
 	if (!ToPin)
 	{
-		UE_LOG(LogPCG, Error, TEXT("To node %s does not have the %s label"), *To->GetName(), *ToPinLabel.ToString());
+		UE_LOGF(LogPCG, Error, "To node %ls does not have the %ls label", *To->GetName(), *ToPinLabel.ToString());
 		return false;
 	}
 
@@ -1155,6 +1487,37 @@ bool UPCGGraph::AddLabeledEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNo
 #endif
 
 	return bToPinBrokeOtherEdges;
+}
+
+TArray<FPCGPinProperties> UPCGGraph::DefaultInputPinProperties() const
+{
+	return InputNode ? CastChecked<UPCGGraphInputOutputSettings>(InputNode->GetSettings())->OutputPinProperties() : TArray<FPCGPinProperties>();
+}
+
+TArray<FPCGPinProperties> UPCGGraph::DefaultOutputPinProperties() const
+{
+	return OutputNode ? CastChecked<UPCGGraphInputOutputSettings>(OutputNode->GetSettings())->InputPinProperties() : TArray<FPCGPinProperties>();
+}
+
+TArray<UPCGEdge*> UPCGGraph::GetAllEdges() const
+{
+	TArray<UPCGEdge*> AllEdges;
+
+	auto GatherInputEdgesFromNode = [&AllEdges](const UPCGNode* Node) 
+	{
+		for (const UPCGPin* InPin : Node->InputPins)
+		{
+			AllEdges.Append(InPin->Edges);
+		}
+	};
+
+	// Since we gather edge from their Output side (The input side of the nodes) we have to skip InputNode
+	GatherInputEdgesFromNode(OutputNode);
+	for (const UPCGNode* Node : Nodes)
+	{
+		GatherInputEdgesFromNode(Node);
+	}
+	return AllEdges;
 }
 
 TObjectPtr<UPCGNode> UPCGGraph::ReconstructNewNode(const UPCGNode* InNode)
@@ -1196,14 +1559,14 @@ void UPCGGraph::AddNodes_Internal(TArrayView<UPCGNode*> InNodes)
 	for (UPCGNode* Node : InNodes)
 	{
 		check(Node);
-		Node->Rename(nullptr, this, REN_DontCreateRedirectors);
+		Node->Rename(nullptr, this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 #if WITH_EDITOR
 		const FName DefaultNodeName = Node->GetSettings()->GetDefaultNodeName();
 		if (DefaultNodeName != NAME_None)
 		{
 			FName NodeName = MakeUniqueObjectName(this, UPCGNode::StaticClass(), DefaultNodeName);
-			Node->Rename(*NodeName.ToString(), nullptr, REN_DontCreateRedirectors);
+			Node->Rename(*NodeName.ToString(), nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}
 #endif
 
@@ -1258,6 +1621,9 @@ void UPCGGraph::RemoveNodes_Internal(TArrayView<UPCGNode*> InNodes)
 		// Add the node to the transaction, to make sure we reconnect everything correctly on Undo/Redo
 		Node->Modify();
 
+		// Remove the node from the graph inners.
+		Node->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+
 		Nodes.Remove(Node);
 	}
 
@@ -1274,7 +1640,7 @@ bool UPCGGraph::RemoveEdge(UPCGNode* From, const FName& FromLabel, UPCGNode* To,
 {
 	if (!From || !To)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Invalid from/to node in RemoveEdge"));
+		UE_LOGF(LogPCG, Error, "Invalid from/to node in RemoveEdge");
 		return false;
 	}
 
@@ -1451,7 +1817,7 @@ void UPCGGraph::PostNodeUndo(UPCGNode* InPCGNode)
 
 void UPCGGraph::GetGridSizes(PCGHiGenGrid::FSizeArray& OutGridSizes, bool& bOutHasUnbounded) const
 {
-	FScopeLock Lock(&CachedGridInfoLock);
+	PCG::TScopeLock Lock(CachedGridInfoLock);
 
 	if (!CachedGridInfo)
 	{
@@ -1518,7 +1884,7 @@ void UPCGGraph::GetParentGridSizes(const uint32 InChildGridSize, PCGHiGenGrid::F
 		return;
 	}
 
-	FScopeLock Lock(&CachedGridInfoLock);
+	PCG::TScopeLock Lock(CachedGridInfoLock);
 	
 	if (const PCGHiGenGrid::FSizeArray* FoundGridSizeInfo = ChildGridSizeToParentGridSizes.Find(InChildGridSize))
 	{
@@ -1557,44 +1923,21 @@ void UPCGGraph::GetParentGridSizes(const uint32 InChildGridSize, PCGHiGenGrid::F
 	ChildGridSizeToParentGridSizes.Add(InChildGridSize, OutParentGridSizes);
 }
 
-double UPCGGraph::GetGridGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const
+double UPCGGraph::GetGridGenerationRadiusFromGrid(uint32 Grid) const
 {
-	if (Grid == EPCGHiGenGrid::Unbounded || Grid == EPCGHiGenGrid::Uninitialized)
-	{
-		return GenerationRadii.GetGenerationRadiusFromGrid(Grid);
-	}
-	// If the queried grid is smaller than the min grid including the exponent, we'll take the min grid and scale it down
-	else if (static_cast<uint32>(Grid) < (static_cast<uint32>(EPCGHiGenGrid::GridMin) << HiGenExponential))
-	{
-		check(static_cast<uint32>(Grid) >= static_cast<uint32>(EPCGHiGenGrid::GridMin));
-		uint32 Multiplier = static_cast<uint32>(Grid) / static_cast<uint32>(EPCGHiGenGrid::GridMin);
-		return GenerationRadii.GetGenerationRadiusFromGrid(EPCGHiGenGrid::GridMin) * Multiplier;
-	}
-	else
-	{
-		EPCGHiGenGrid AdjustedGrid = static_cast<EPCGHiGenGrid>(static_cast<uint32>(Grid) >> HiGenExponential);
-		return GenerationRadii.GetGenerationRadiusFromGrid(AdjustedGrid) * (1ULL << HiGenExponential);
-	}
+	const EPCGHiGenGrid UnscaledGrid = PCGHiGenGrid::ScaledGridSizeToGrid(Grid, GetGridSizeMultiplier());
+	return GenerationRadii.GetGenerationRadiusFromGrid(UnscaledGrid);
 }
 
-double UPCGGraph::GetGridCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const
+double UPCGGraph::GetGridCleanupRadiusFromGrid(uint32 Grid) const
 {
-	if (Grid == EPCGHiGenGrid::Unbounded || Grid == EPCGHiGenGrid::Uninitialized)
-	{
-		return GenerationRadii.GetCleanupRadiusFromGrid(Grid);
-	}
-	// If the queried grid is smaller than the min grid including the exponent, we'll take the min grid and scale it down
-	else if (static_cast<uint32>(Grid) < (static_cast<uint32>(EPCGHiGenGrid::GridMin) << HiGenExponential))
-	{
-		check(static_cast<uint32>(Grid) >= static_cast<uint32>(EPCGHiGenGrid::GridMin));
-		uint32 Multiplier = static_cast<uint32>(Grid) / static_cast<uint32>(EPCGHiGenGrid::GridMin);
-		return GenerationRadii.GetCleanupRadiusFromGrid(EPCGHiGenGrid::GridMin) * Multiplier;
-	}
-	else
-	{
-		EPCGHiGenGrid AdjustedGrid = static_cast<EPCGHiGenGrid>(static_cast<uint32>(Grid) >> HiGenExponential);
-		return GenerationRadii.GetCleanupRadiusFromGrid(AdjustedGrid) * (1ULL << HiGenExponential);
-	}
+	const EPCGHiGenGrid UnscaledGrid = PCGHiGenGrid::ScaledGridSizeToGrid(Grid, GetGridSizeMultiplier());
+	return GenerationRadii.GetCleanupRadiusFromGrid(UnscaledGrid);
+}
+
+bool UPCGGraph::UseActorComponentlessGeneration() const
+{
+	return bUseActorComponentlessGeneration && PCGGraph::CVarEnableActorComponentlessGeneration.GetValueOnAnyThread();
 }
 
 #if WITH_EDITOR
@@ -1651,6 +1994,32 @@ void UPCGGraph::RemoveExtraEditorNode(const UObject* InNode)
 	ExtraEditorNodes.Remove(const_cast<UObject*>(InNode));
 }
 
+void UPCGGraph::EnableInspection(const FPCGStack& InInspectedStack)
+{
+	PCG::TUniqueScopeLock WriteLock(InspectionStateLock);
+	bIsInspecting = true;
+	InspectedStack = InInspectedStack;
+}
+
+void UPCGGraph::DisableInspection()
+{
+	PCG::TUniqueScopeLock WriteLock(InspectionStateLock);
+	bIsInspecting = false;
+	InspectedStack = FPCGStack();
+}
+
+FPCGStack UPCGGraph::GetInspectedStack() const
+{
+	PCG::TSharedScopeLock ReadLock(InspectionStateLock);
+	return InspectedStack;
+}
+
+bool UPCGGraph::IsSameInspectedStack(const FPCGStack& InOtherStack) const
+{
+	PCG::TSharedScopeLock ReadLock(InspectionStateLock);
+	return bIsInspecting && InspectedStack == InOtherStack;
+}
+
 bool UPCGGraph::PrimeGraphCompilationCache()
 {
 	UPCGSubsystem* Subsystem = UPCGSubsystem::GetActiveEditorInstance();
@@ -1664,7 +2033,7 @@ bool UPCGGraph::PrimeGraphCompilationCache()
 	FPCGStackContext StackContext;
 	GraphCompiler->GetCompiledTasks(this, PCGHiGenGrid::UninitializedGridSize(), StackContext, /*bIsTopGraph=*/true);
 
-	UE_LOG(LogPCG, Verbose, TEXT("UPCGGraph::PrimeGraphCompilationCache '%s' %u"), *this->GetName(), PCGHiGenGrid::UninitializedGridSize());
+	UE_LOGF(LogPCG, Verbose, "UPCGGraph::PrimeGraphCompilationCache '%ls' %u", *this->GetName(), PCGHiGenGrid::UninitializedGridSize());
 
 	return true;
 }
@@ -1681,15 +2050,16 @@ bool UPCGGraph::Recompile()
 
 	const bool bChanged = GraphCompiler->Recompile(this, PCGHiGenGrid::UninitializedGridSize(), /*bIsTopGraph=*/true);
 
-	UE_LOG(LogPCG, Verbose, TEXT("UPCGGraph::Recompile '%s' grid: %u changed: %d"), *this->GetName(), PCGHiGenGrid::UninitializedGridSize(), bChanged ? 1 : 0);
+	UE_LOGF(LogPCG, Verbose, "UPCGGraph::Recompile '%ls' grid: %u changed: %d", *this->GetName(), PCGHiGenGrid::UninitializedGridSize(), bChanged ? 1 : 0);
 
 	return bChanged;
 }
 
 void UPCGGraph::OnPCGQualityLevelChanged()
 {
-	bool bContainsQualityControlFlowNode = false;
+	// No need to broadcast a refresh here since relevant execution sources will be refreshed from UPCGSubsystem::OnPCGQualityLevelChanged()
 
+	// If we have a quality branch/select node we need to broadcast a cosmetic change to update the pin visualization.
 	for (UPCGNode* Node : Nodes)
 	{
 		if (!Node)
@@ -1702,28 +2072,32 @@ void UPCGGraph::OnPCGQualityLevelChanged()
 		if (Settings && (Settings->IsA<UPCGQualityBranchSettings>() || Settings->IsA<UPCGQualitySelectSettings>()))
 		{
 			Node->OnNodeChangedDelegate.Broadcast(Node, EPCGChangeType::Cosmetic);
-			bContainsQualityControlFlowNode = true;
 		}
-	}
-
-	if (bContainsQualityControlFlowNode)
-	{
-		OnGraphChangedDelegate.Broadcast(this, EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
 	}
 }
 
-FPCGSelectionKeyToSettingsMap UPCGGraph::GetTrackedActorKeysToSettings() const
+const TArray<TSubclassOf<UObject>>& UPCGGraph::GetChangeTrackingIgnoredClasses() const
+{
+	if (UPCGGraph* EmbeddedParentGraph = GetEmbeddedParentGraph())
+	{
+		return EmbeddedParentGraph->GetChangeTrackingIgnoredClasses();
+	}
+
+	return ChangeTrackingIgnoredClasses;
+}
+
+FPCGSelectionKeyToSettingsMap UPCGGraph::GetTrackedSelectionKeysToSettings() const
 {
 	FPCGSelectionKeyToSettingsMap TagsToSettings;
 	TArray<TObjectPtr<const UPCGGraph>> VisitedGraphs;
 
-	GetTrackedActorKeysToSettings(TagsToSettings, VisitedGraphs);
+	GetTrackedSelectionKeysToSettings(TagsToSettings, VisitedGraphs);
 	return TagsToSettings;
 }
 
-void UPCGGraph::GetTrackedActorKeysToSettings(FPCGSelectionKeyToSettingsMap& OutTagsToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
+void UPCGGraph::GetTrackedSelectionKeysToSettings(FPCGSelectionKeyToSettingsMap& OutTagsToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGGraph::GetTrackedActorKeysToSettings);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGGraph::GetTrackedSelectionKeysToSettings);
 	
 	if (OutVisitedGraphs.Contains(this))
 	{
@@ -1758,27 +2132,73 @@ void UPCGGraph::GetTrackedActorKeysToSettings(FPCGSelectionKeyToSettingsMap& Out
 	}
 }
 
+bool UPCGGraph::UpdateTrackedSelectionKeys(FPCGSelectionKeyToSettingsMap& InExistingKeys, FPCGSelectionKeyToSettingsMap& InOutUpdatedKeys, TArray<FPCGSelectionKey>* OptionalChangedKeys) const
+{
+	int32 FoundKeys = 0;
+
+	InOutUpdatedKeys.Append(GetTrackedSelectionKeysToSettings());
+
+	// A tag should be culled, if only all the settings that track this tag should cull.
+	// Note that is only impact the fact that we track (or not) this tag.
+	// If a setting is marked as "should cull", it will only be dirtied (at least by default), if the actor with the
+	// given tag intersect with the component.
+	for (const TPair<FPCGSelectionKey, TArray<FPCGSettingsAndCulling>>& It : InOutUpdatedKeys)
+	{
+		const FPCGSelectionKey& Key = It.Key;
+
+		// Should cull only if all the settings requires a cull.
+		const bool bShouldCull = PCGSettings::IsKeyCulled(It.Value);
+		const TArray<FPCGSettingsAndCulling>* OldSettingsAndCulling = InExistingKeys.Find(It.Key);
+		const bool OldCulling = OldSettingsAndCulling && PCGSettings::IsKeyCulled(*OldSettingsAndCulling);
+		const bool bNewKeyOrCullChanged = !OldSettingsAndCulling || (OldCulling != bShouldCull);
+
+		InExistingKeys.Remove(Key);
+
+		if (!bNewKeyOrCullChanged)
+		{
+			++FoundKeys;
+		}
+		else if (OptionalChangedKeys)
+		{
+			OptionalChangedKeys->Add(Key);
+		}
+	}
+
+	// At the end, we also have keys that were tracked but no more, so add them at the list of tracked keys
+	if (OptionalChangedKeys)
+	{
+		OptionalChangedKeys->Reserve(OptionalChangedKeys->Num() + InExistingKeys.Num());
+
+		for (const TPair<FPCGSelectionKey, TArray<FPCGSettingsAndCulling>>& It : InExistingKeys)
+		{
+			OptionalChangedKeys->Add(It.Key);
+		}
+	}
+	
+	return InOutUpdatedKeys.Num() != FoundKeys || !InExistingKeys.IsEmpty();
+}
+
 void UPCGGraph::NotifyGraphStructureChanged(EPCGChangeType ChangeType, bool bForce)
 {
 	bool bExecutionAffected = true;
 
-	// If settings were not changed, we can gate the change notification based on whether compiled graph output changed. This compilation check
-	// does not support settings changes.
-	if (!bForce && !(ChangeType & EPCGChangeType::Settings))
+	if (PCGGraph::CVarRecompileGraphOnChange.GetValueOnAnyThread())
 	{
-		bExecutionAffected = Recompile();
-	}
+		// If settings were not changed, we can gate the change notification based on whether compiled graph output changed. This compilation check
+		// does not support settings changes.
+		if (!bForce && !(ChangeType & EPCGChangeType::Settings))
+		{
+			bExecutionAffected = Recompile();
+		}
 
-	if (!bExecutionAffected)
-	{
-		// If compiled tasks are unchanged and the settings have not changed, then we can demote the change to avoid unnecessary graph executions.
-		// * Structural and GenerationGrid are frequent change types that trigger generation
-		// * Node because edges can change pin types on nodes.
-		// * Settings because changing a subgraph currently changes settings on subgraph node.
-		ChangeType &= ~(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid | EPCGChangeType::Node | EPCGChangeType::Settings);
+		if (!bExecutionAffected)
+		{
+			// Remove a range of change types related to graph editing which may prevent unnecessary execution. Note settings changes always recompile (checked above).
+			ChangeType &= ~(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid | EPCGChangeType::Node | EPCGChangeType::Edge);
 
-		// Positively flagging as cosmetic is required because downstream things specifically test for this currently.
-		ChangeType |= EPCGChangeType::Cosmetic;
+			// Positively flagging as cosmetic is required because downstream things specifically test for this currently.
+			ChangeType |= EPCGChangeType::Cosmetic;
+		}
 	}
 
 	NotifyGraphChanged(ChangeType);
@@ -1794,13 +2214,13 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 	{
 		// Graph settings, nodes, graph structure can all change the higen grid sizes.
 		{
-			FWriteScopeLock GridSizeLock(NodeToGridSizeLock);
+			PCG::TUniqueScopeLock WriteLock(NodeToGridSizeLock);
 			NodeToGridSize.Reset();
 			NodeToAllGridSizes.Reset();
 		}
 
 		{
-			FScopeLock Lock(&CachedGridInfoLock);
+			PCG::TScopeLock Lock(CachedGridInfoLock);
 			CachedGridInfo.Reset();
 			ChildGridSizeToParentGridSizes.Reset();
 		}
@@ -1845,6 +2265,12 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 		}
 	}
 
+	// Notify Outer Graph if we are a embedded subgraph
+	if (UPCGGraph* Parent = GetEmbeddedParentGraph())
+	{
+		Parent->NotifyGraphChanged(ChangeType);
+	}
+
 	OnGraphChangedDelegate.Broadcast(this, ChangeType);
 
 	bIsNotifying = false;
@@ -1875,7 +2301,7 @@ void UPCGGraph::OnNodeChanged(UPCGNode* InNode, EPCGChangeType ChangeType)
 		{
 			ChangeType |= EPCGChangeType::GenerationGrid;
 
-			FWriteScopeLock Lock(NodeToGridSizeLock);
+			PCG::TUniqueScopeLock WriteLock(NodeToGridSizeLock);
 			NodeToGridSize.Reset();
 			NodeToAllGridSizes.Reset();
 			ChildGridSizeToParentGridSizes.Reset();
@@ -1886,6 +2312,11 @@ void UPCGGraph::OnNodeChanged(UPCGNode* InNode, EPCGChangeType ChangeType)
 	{
 		NotifyGraphStructureChanged(ChangeType);
 	}
+}
+
+void UPCGGraph::OnUserParameterHierarchyModified()
+{
+	OnGraphParametersChanged(EPCGGraphParameterEvent::CategoryChanged, GET_MEMBER_NAME_CHECKED(UPCGGraph, UserParameters));
 }
 
 void UPCGGraph::PreEditChange(FProperty* InProperty)
@@ -1912,105 +2343,130 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 	{
 		return;
 	}
+	
+	const FProperty* EditedProperty = PropertyChangedEvent.Property;
+	const FName EditedPropertyName = EditedProperty->GetFName();
+	
+	const FEditPropertyChain::TDoubleLinkedListNode* HeadPropertyNode = PropertyChangedEvent.PropertyChain.GetHead();
+	const FProperty* HeadProperty = HeadPropertyNode ? HeadPropertyNode->GetValue() : nullptr;
 
-	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	if (!HeadProperty)
+	{
+		return;
+	}
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bLandscapeUsesMetadata) ||
-		PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bHasDefaultConstructedInputs))
+	const FName HeadPropertyName = HeadProperty->GetFName();
+	
+	bool bHiGenSettingsChanged = false;
+
+	if (HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bLandscapeUsesMetadata) ||
+		HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bHasDefaultConstructedInputs))
 	{
 		NotifyGraphChanged(EPCGChangeType::Input);
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, UserParameters))
+	else if (HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, UserParameters))
 	{
-		EPCGGraphParameterEvent ChangeType = EPCGGraphParameterEvent::None;
-		const int32 NumberOfUserParametersPreEdit = PreviousPropertyBag ? PreviousPropertyBag->GetPropertyDescs().Num() : 0;
-		const int32 NumberOfUserParametersPostEdit = UserParameters.GetNumPropertiesInBag();
-		FName ChangedPropertyName = NAME_None;
+		// If the edited property is not the User Parameter itself, it's a parameter inside
+		if (EditedProperty != HeadProperty)
+		{
+			VerifyAndUpdateIfGraphParameterValueChanged(PropertyChangedEvent);
+		}
+		// If it's the same, it was likely triggered by ApplyChangesToPropertyDescs, which means a structural change to the parameters
+		else
+		{
+			EPCGGraphParameterEvent ChangeType = EPCGGraphParameterEvent::None;
+			const int32 NumberOfUserParametersPreEdit = PreviousPropertyBag ? PreviousPropertyBag->GetPropertyDescs().Num() : 0;
+			const int32 NumberOfUserParametersPostEdit = UserParameters.GetNumPropertiesInBag();
+			FName ChangedPropertyName = NAME_None;
 
-		if (NumberOfUserParametersPostEdit > NumberOfUserParametersPreEdit)
-		{
-			ChangeType = EPCGGraphParameterEvent::Added;
-		}
-		else if (NumberOfUserParametersPostEdit < NumberOfUserParametersPreEdit)
-		{
-			// Removed, but not knowing if it is used or not yet.
-			ChangeType = EPCGGraphParameterEvent::RemovedUnused;
-		}
-		else if (PreviousPropertyBag) // && NumberOfUserParametersPostEdit == NumberOfUserParametersPreEdit
-		{
-			for (int32 i = 0; i < NumberOfUserParametersPostEdit; ++i)
+			if (NumberOfUserParametersPostEdit > NumberOfUserParametersPreEdit)
 			{
-				const FPropertyBagPropertyDesc& PreDesc = PreviousPropertyBag->GetPropertyDescs()[i];
-				const FPropertyBagPropertyDesc& PostDesc = UserParameters.GetPropertyBagStruct()->GetPropertyDescs()[i];
+				ChangeType = EPCGGraphParameterEvent::Added;
+			}
+			else if (NumberOfUserParametersPostEdit < NumberOfUserParametersPreEdit)
+			{
+				// Removed, but not knowing if it is used or not yet.
+				ChangeType = EPCGGraphParameterEvent::RemovedUnused;
+			}
+			else if (PreviousPropertyBag) // && NumberOfUserParametersPostEdit == NumberOfUserParametersPreEdit
+			{
+				for (int32 i = 0; i < NumberOfUserParametersPostEdit; ++i)
+				{
+					const FPropertyBagPropertyDesc& PreDesc = PreviousPropertyBag->GetPropertyDescs()[i];
+					const FPropertyBagPropertyDesc& PostDesc = UserParameters.GetPropertyBagStruct()->GetPropertyDescs()[i];
 
-				// Not Same ID -> Moved
-				if (PreDesc.ID != PostDesc.ID)
-				{
-					ChangeType = EPCGGraphParameterEvent::PropertyMoved;
-					break;
-				}
-				// Same ID but different name -> Renamed
-				else if (PreDesc.Name != PostDesc.Name)
-				{
-					ChangeType = EPCGGraphParameterEvent::PropertyRenamed;
-					ChangedPropertyName = PostDesc.Name;
-					break;
-				}
-				// Same name but different type -> Type modified
-				else if (!PostDesc.CompatibleType(PreDesc))
-				{
-					ChangeType = EPCGGraphParameterEvent::PropertyTypeModified;
-					ChangedPropertyName = PostDesc.Name;
-					break;
-				}
-				// Category changed for the property
-				else if (PreDesc.CachedProperty && PostDesc.CachedProperty)
-				{
-					using namespace PCGPropertyHelpers::Constants;
-					const bool bPreCategoriesEnabled = PreDesc.CachedProperty->HasMetaData(EnableCategoriesMetadataName);
-					const bool bPostCategoriesEnabled = PostDesc.CachedProperty->HasMetaData(EnableCategoriesMetadataName);
-					// Check first if categories or enabled and then compare if they have the same category.
-					if (bPreCategoriesEnabled != bPostCategoriesEnabled
-						|| (bPreCategoriesEnabled
-							&& bPostCategoriesEnabled
-							&& !PreDesc.CachedProperty->GetMetaData(CategoryMetadataName).Equals(PostDesc.CachedProperty->GetMetaData(CategoryMetadataName))))
+					// Not Same ID -> Moved
+					if (PreDesc.ID != PostDesc.ID)
 					{
-						ChangeType = EPCGGraphParameterEvent::CategoryChanged;
+						ChangeType = EPCGGraphParameterEvent::PropertyMoved;
+						break;
+					}
+					// Same ID but different name -> Renamed
+					else if (PreDesc.Name != PostDesc.Name)
+					{
+						ChangeType = EPCGGraphParameterEvent::PropertyRenamed;
+						ChangedPropertyName = PostDesc.Name;
+						break;
+					}
+					// Same name but different type -> Type modified
+					else if (!PostDesc.CompatibleType(PreDesc))
+					{
+						ChangeType = EPCGGraphParameterEvent::PropertyTypeModified;
+						ChangedPropertyName = PostDesc.Name;
+						break;
+					}
+					// Then, check if the metadata has changed.
+					if (PreDesc.MetaData != PostDesc.MetaData)
+					{
+						ChangeType = EPCGGraphParameterEvent::MetadataModified;
 						ChangedPropertyName = PostDesc.Name;
 						break;
 					}
 				}
 			}
-		}
 
-		if (ChangeType != EPCGGraphParameterEvent::None)
-		{
-			OnGraphParametersChanged(ChangeType, ChangedPropertyName);
+			if (ChangeType != EPCGGraphParameterEvent::None)
+			{
+				OnGraphParametersChanged(ChangeType, ChangedPropertyName);
+			}
 		}
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenGridSize)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUseHierarchicalGeneration)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUse2DGrid)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenExponential))
+	else if (HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenGridSize)
+		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUseHierarchicalGeneration)
+		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUse2DGrid)
+		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUseActorComponentlessGeneration))
 	{
-		// The higen settings change the structure of the graph (presence or absence of links between grid levels).
-		NotifyGraphChanged(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
+		bHiGenSettingsChanged = true;
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Title)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideTitle)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Color)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideColor)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bIsStandaloneGraph))
+	else if (HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenGridSizeMultiplier))
 	{
-		NotifyGraphChanged(EPCGChangeType::Cosmetic);
+		HiGenGridSizeMultiplier = PCGHiGenGrid::SanitizeGridSizeMultiplier(HiGenGridSizeMultiplier);
+
+		bHiGenSettingsChanged = true;
+	}
+	else if (HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Title)
+		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideTitle)
+		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Color)
+		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideColor)
+		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, GraphUsageContext)
+		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, Category)
+		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, Description))
+	{
+		NotifyGraphChanged(EPCGChangeType::Cosmetic | EPCGChangeType::GraphCustomization);
+	}
+	else if (HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, GenerationRadii))
+	{
+		GenerationRadii.ComputeHash();
 	}
 	else if (VerifyIfGraphCustomizationChanged(PropertyChangedEvent))
 	{
 		NotifyGraphChanged(EPCGChangeType::GraphCustomization);
 	}
-	else if (VerifyAndUpdateIfGraphParameterValueChanged(PropertyChangedEvent))
+
+	if (bHiGenSettingsChanged)
 	{
-		// Handled in the function
+		// The higen settings change the structure of the graph (presence or absence of links between grid levels).
+		NotifyGraphChanged(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
 	}
 
 	PreviousPropertyBag = nullptr;
@@ -2022,6 +2478,35 @@ void UPCGGraph::PostEditUndo()
 	if (UserParameters.GetNumPropertiesInBag() > 0)
 	{
 		OnGraphParametersChanged(EPCGGraphParameterEvent::UndoRedo, NAME_None);
+	}
+}
+
+UPCGGraph* UPCGGraph::AddNewEmbeddedSubgraph()
+{
+	check(SupportsEmbeddedSubgraphs());
+
+	Modify();
+	UPCGGraph* EmbeddedSubgraph = NewObject<UPCGGraph>(this, GetEmbeddedSubgraphClass(), NAME_None, RF_Transactional);
+	EmbeddedSubgraph->bOverrideTitle = true;
+	EmbeddedSubgraph->Title = FText::FromName(EmbeddedSubgraph->GetFName());
+	EmbeddedSubgraphs.Add(EmbeddedSubgraph);
+	NotifyGraphChanged(EPCGChangeType::Structural | EPCGChangeType::GraphCustomization);
+	return EmbeddedSubgraph;
+}
+
+void UPCGGraph::DeleteEmbeddedSubgraph(UPCGGraph* InEmbeddedSubgraph)
+{
+	check(SupportsEmbeddedSubgraphs());
+
+	if (int32 Index = EmbeddedSubgraphs.Find(InEmbeddedSubgraph); Index != INDEX_NONE)
+	{
+		Modify();
+		EmbeddedSubgraphs.RemoveAt(Index);
+
+		InEmbeddedSubgraph->Modify();
+		InEmbeddedSubgraph->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+		InEmbeddedSubgraph->MarkAsGarbage();
+		NotifyGraphChanged(EPCGChangeType::Structural | EPCGChangeType::GraphCustomization);
 	}
 }
 
@@ -2044,14 +2529,14 @@ void UPCGGraph::FixInvalidEdges()
 				// Remove trivially invalid edges.
 				if (!ensure(OtherPin && OtherPin->Node))
 				{
-					UE_LOG(LogPCG, Error, TEXT("Removed edge to a missing pin or pin that has no node, from graph '%s'."), *GetFName().ToString());
+					UE_LOGF(LogPCG, Error, "Removed edge to a missing pin or pin that has no node, from graph '%ls'.", *GetFName().ToString());
 
 					Pin->Edges.RemoveAt(i);
 				}
 				else if (!ConnectedNode || (GetInputNode() != ConnectedNode && GetOutputNode() != ConnectedNode && !Nodes.Contains(ConnectedNode)))
 				{
 					// Remove edges to nodes that are not present in the graph.
-					UE_LOG(LogPCG, Error, TEXT("Removed edge to a node '%s' that is not registered in graph '%s'."),
+					UE_LOGF(LogPCG, Error, "Removed edge to a node '%ls' that is not registered in graph '%ls'.",
 						ConnectedNode ? *ConnectedNode->GetFName().ToString() : TEXT("NULL"),
 						*GetFName().ToString());
 
@@ -2179,7 +2664,7 @@ FInstancedPropertyBag* UPCGGraph::GetMutableUserParametersStruct()
 uint32 UPCGGraph::GetNodeGenerationGridSize(const UPCGNode* InNode, uint32 InDefaultGridSize) const
 {
 	{
-		FReadScopeLock ScopedReadLock(NodeToGridSizeLock);
+		PCG::TSharedScopeLock ReadLock(NodeToGridSizeLock);
 		if (const uint32* CachedGridSize = NodeToGridSize.Find(InNode))
 		{
 			return *CachedGridSize;
@@ -2187,9 +2672,31 @@ uint32 UPCGGraph::GetNodeGenerationGridSize(const UPCGNode* InNode, uint32 InDef
 	}
 
 	{
-		FWriteScopeLock ScopedWriteLock(NodeToGridSizeLock);
+		PCG::TUniqueScopeLock WriteLock(NodeToGridSizeLock);
 		return CalculateNodeGridSizeRecursive_Unsafe(InNode, InDefaultGridSize);
 	}
+}
+
+bool UPCGGraph::AnyPlatformShouldCook() const
+{
+#if WITH_EDITOR || WITH_PREVIEW_PPX_DATA
+	if (ShouldCook.Default)
+	{
+		return true;
+	}
+
+	for (const auto& Pair : ShouldCook.PerPlatform)
+	{
+		if (Pair.Value)
+		{
+			return true;
+		}
+	}
+
+	return false;
+#else
+	return ShouldCook.GetValue();
+#endif
 }
 
 uint32 UPCGGraph::CalculateNodeGridSizeRecursive_Unsafe(const UPCGNode* InNode, uint32 InDefaultGridSize) const
@@ -2204,7 +2711,7 @@ uint32 UPCGGraph::CalculateNodeGridSizeRecursive_Unsafe(const UPCGNode* InNode, 
 	const UPCGHiGenGridSizeSettings* GridSizeSettings = Cast<UPCGHiGenGridSizeSettings>(InNode->GetSettings());
 	if (GridSizeSettings && GridSizeSettings->bEnabled)
 	{
-		GridSize = FMath::Min(GridSize, GridSizeSettings->GetGridSize());
+		GridSize = FMath::Min(GridSize, GridSizeSettings->GetScaledGridSize());
 	}
 	else
 	{
@@ -2345,6 +2852,17 @@ void UPCGGraphInstance::PostLoad()
 #endif // WITH_EDITOR
 }
 
+bool UPCGGraphInstance::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const
+{
+	if (!Super::NeedsLoadForTargetPlatform(TargetPlatform))
+	{
+		return false;
+	}
+
+	const UPCGGraph* PCGGraph = GetGraph();
+	return !PCGGraph || PCGGraph->NeedsLoadForTargetPlatform(TargetPlatform);
+}
+
 void UPCGGraphInstance::BeginDestroy()
 {
 #if WITH_EDITOR
@@ -2407,7 +2925,7 @@ void UPCGGraphInstance::PostEditChangeChainProperty(FPropertyChangedChainEvent& 
 		// If the new graph hierarchy has this graph in it, return to the previous value.
 		if (Graph && !CanGraphInterfaceBeSet(Graph))
 		{
-			UE_LOG(LogPCG, Error, TEXT("Attempting to assign %s would cause infinite recursion in the graph instance hierarchy, this is not allowed."), *Graph->GetPathName());
+			UE_LOGF(LogPCG, Error, "Attempting to assign %ls would cause infinite recursion in the graph instance hierarchy, this is not allowed.", *Graph->GetPathName());
 			Graph = PreGraphCache.Get();
 		}
 
@@ -2549,7 +3067,7 @@ void UPCGGraphInstance::SetGraph(UPCGGraphInterface* InGraph)
 {
 	if (InGraph && !CanGraphInterfaceBeSet(InGraph))
 	{
-		UE_LOG(LogPCG, Error, TEXT("Attempting to assign %s would cause infinite recursion in the graph instance hierarchy, this is not allowed."), *InGraph->GetPathName());
+		UE_LOGF(LogPCG, Error, "Attempting to assign %ls would cause infinite recursion in the graph instance hierarchy, this is not allowed.", *InGraph->GetPathName());
 		return;
 	}
 
@@ -2558,6 +3076,8 @@ void UPCGGraphInstance::SetGraph(UPCGGraphInterface* InGraph)
 		// Nothing to do
 		return;
 	}
+
+	Modify();
 
 #if WITH_EDITOR
 	TeardownCallbacks();
@@ -2609,6 +3129,11 @@ TOptional<FText> UPCGGraphInstance::GetTitleOverride() const
 TOptional<FLinearColor> UPCGGraphInstance::GetColorOverride() const
 {
 	return (!bOverrideColor && Graph) ? Graph->GetColorOverride() : UPCGGraphInterface::GetColorOverride();
+}
+
+UObject* UPCGGraphInstance::GetUserParameterHierarchyRoot() const
+{
+	return Graph ? Graph->GetUserParameterHierarchyRoot() : nullptr;
 }
 #endif // WITH_EDITOR
 
@@ -2848,6 +3373,15 @@ bool FPCGOverrideInstancedPropertyBag::RefreshParameters(const FInstancedPropert
 			UpdatePropertyOverride(ThisPropertyDesc->CachedProperty, false, ParentUserParameters);
 		}
 
+		MigrateToNewBagInstance(*ParentUserParameters);
+#if WITH_EDITOR
+		// Notify the UI to force refresh
+		PCGDelegates::OnInstancedPropertyBagLayoutChanged.Broadcast(Parameters);
+#endif // WITH_EDITOR
+		break;
+	}
+	case EPCGGraphParameterEvent::MetadataModified:
+	{
 		MigrateToNewBagInstance(*ParentUserParameters);
 #if WITH_EDITOR
 		// Notify the UI to force refresh

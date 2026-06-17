@@ -56,11 +56,11 @@ namespace EpicGames.Serialization.Tests
 			Assert.AreEqual(obj1, obj2);
 			Assert.IsTrue(mem1.Span.SequenceEqual(mem2.Span));
 
-			Assert.AreEqual(cbObj1.Find("D").AsString(), "hello");
+			Assert.AreEqual("hello", cbObj1.Find("D").AsString());
 			Assert.IsFalse(cbObj1.Find(nameof(TestObject.PropertyWithCustomName)).HasValue());
 			Assert.IsFalse(cbObj1.Find(nameof(TestObject.IgnoredProperty)).HasValue());
 
-			Assert.AreEqual(cbObj2.Find("Enum").AsInt32(), (int)TestEnum.Value3);
+			Assert.AreEqual((int)TestEnum.Value3, cbObj2.Find("Enum").AsInt32());
 		}
 
 		[TestMethod]
@@ -68,7 +68,7 @@ namespace EpicGames.Serialization.Tests
 		{
 			TestObject obj1 = CreateTestObject(new Random(123));
 
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			CbSerializer.Serialize(writer, obj1);
 
 			byte[] data1 = writer.ToByteArray();
@@ -91,7 +91,7 @@ namespace EpicGames.Serialization.Tests
 
 		static TestObject CreateTestObject(Random random)
 		{
-			TestObject obj = new TestObject();
+			TestObject obj = new();
 			obj.A = random.Next();
 			obj.B = random.NextInt64().ToString();
 			obj.C = IoHash.Compute(Encoding.UTF8.GetBytes(obj.B));
@@ -116,10 +116,10 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void EmptyObjectSerializationTest()
 		{
-			Assert.ThrowsException<CbEmptyClassException>(() => CbSerializer.Serialize(new EmptyObject()));
-			Assert.ThrowsException<CbEmptyClassException>(() => CbSerializer.Deserialize<EmptyObject>(CbField.Empty));
+			Assert.ThrowsExactly<CbEmptyClassException>(() => CbSerializer.Serialize(new EmptyObject()));
+			Assert.ThrowsExactly<CbEmptyClassException>(() => CbSerializer.Deserialize<EmptyObject>(CbField.Empty));
 
-			EmptyObjectWithAttribute obj2 = new EmptyObjectWithAttribute();
+			EmptyObjectWithAttribute obj2 = new();
 			CbObject cbObj2 = CbSerializer.Serialize(obj2);
 			CbSerializer.Deserialize<EmptyObjectWithAttribute>(cbObj2);
 		}
@@ -136,12 +136,12 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void NullFieldTest()
 		{
-			ObjectWithNullField input = new ObjectWithNullField { Value = 123 };
+			ObjectWithNullField input = new() { Value = 123 };
 			CbObject obj = CbSerializer.Serialize(input);
 
 			ObjectWithNullField output = CbSerializer.Deserialize<ObjectWithNullField>(obj.AsField());
-			Assert.AreEqual(output.Value, 123);
-			Assert.AreEqual(output.Items, null);
+			Assert.AreEqual(123, output.Value);
+			Assert.AreEqual(null, output.Items);
 		}
 
 		class ObjectWithReadOnlyCollection
@@ -159,7 +159,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void ObjectWithReadOnlyCollectionTest()
 		{
-			ObjectWithReadOnlyCollection input = new ObjectWithReadOnlyCollection();
+			ObjectWithReadOnlyCollection input = new();
 			input.Strings.Add("Hello");
 			input.Strings.Add("World");
 			input.Integers.Add(1);
@@ -193,7 +193,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void ObjectWithStringDictCollectionTest()
 		{
-			ObjectWithStringDictCollection input = new ObjectWithStringDictCollection();
+			ObjectWithStringDictCollection input = new();
 			input.Dictionary.Add("hello", 123);
 			input.Dictionary.Add("world", 456);
 			CbObject obj = CbSerializer.Serialize(input);
@@ -204,7 +204,7 @@ namespace EpicGames.Serialization.Tests
 			Assert.AreEqual(456, output.Dictionary["world"]);
 
 			// make sure string keyed dictionaries are serialized as objects
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginObject();
 			writer.BeginObject("d");
 			writer.WriteInteger("hello", 123);
@@ -217,6 +217,24 @@ namespace EpicGames.Serialization.Tests
 			Assert.AreEqual(2, output2.Dictionary.Count);
 			Assert.AreEqual(123, output2.Dictionary["hello"]);
 			Assert.AreEqual(456, output2.Dictionary["world"]);
+		}
+
+		class ObjectWithByteArray
+		{
+			[CbField("b")]
+			public byte[] Bytes { get; set; } = null!;
+		}
+
+		[TestMethod]
+		public void ObjectWithByteArrayTest()
+		{
+			ObjectWithByteArray input = new();
+			byte[] b = Encoding.ASCII.GetBytes("test-string");
+			input.Bytes = b;
+			CbObject obj = CbSerializer.Serialize(input);
+
+			ObjectWithByteArray output = CbSerializer.Deserialize<ObjectWithByteArray>(obj.AsField());
+			CollectionAssert.AreEqual(b, output.Bytes.ToArray());
 		}
 	}
 }

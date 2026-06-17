@@ -11,7 +11,9 @@
 #include "Net/NetworkMetricsDatabase.h"
 #endif
 #include "HAL/IConsoleManager.h"
+#include "Iris/IrisConfig.h"
 #include "Math/RandomStream.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Object.h"
@@ -22,6 +24,7 @@
 #include "Net/Core/Connection/ConnectionHandle.h"
 #include "Net/Core/Misc/DDoSDetection.h"
 #include "IPAddress.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Net/NetAnalyticsTypes.h"
 #include "Net/NetConnectionIdHandler.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -349,6 +352,7 @@ struct FReplicatedStaticActorDestructionInfo;
 enum class ECreateReplicationChangelistMgrFlags;
 enum class EEngineNetworkRuntimeFeatures : uint16;
 class UReplicationSystem;
+class UReplicationBridge;
 namespace UE::Net
 {
 	class FNetObjectGroupHandle;
@@ -363,8 +367,8 @@ namespace UE::Net
 	class FScopedIgnoreStaticActorDestruction
 	{
 	public:
-		FScopedIgnoreStaticActorDestruction();
-		~FScopedIgnoreStaticActorDestruction();
+		ENGINE_API FScopedIgnoreStaticActorDestruction();
+		ENGINE_API ~FScopedIgnoreStaticActorDestruction();
 
 		UE_NONCOPYABLE(FScopedIgnoreStaticActorDestruction);
 
@@ -686,11 +690,19 @@ struct FNetDriverReplicationSystemConfig
 	uint32 MaxNetObjectGroupCount = 0;
 
 	/** 
+	 * Sets the minimum amount of connected clients before we start executing NetConnection::Tick in parallel.
+	 * This limits the overhead of kicking off parallel tasks when concurrency gains would be limited.
+	 * Default is to wait for 2 connections.
+	 */
+	UPROPERTY()
+	int32 MinConnectionsForParallelTick = 2;
+
+	/** 
 	*   When true, allow subsystems to run parallel workloads, such as the PollAndCopy step running several asynchronous tasks to speed up game thread execution time.
 	*   Only supported when bIsServer = true and bAllowObjectReplication = true
 	*/
 	UPROPERTY()
-	bool bAllowParallelTasks = false;	
+	bool bAllowParallelTasks = false;
 };
 
 //
@@ -946,6 +958,9 @@ public:
 	UPROPERTY(Config)
 	float TimeoutMultiplierForUnoptimizedBuilds;
 
+	/** Cached at the beginning of net driver TickFlush step so that parallel threads can access it safely */
+	int32 CachedEngineMaxTickRate = 0;
+
 	/** Connection to the server (this net driver is a client) */
 	UPROPERTY()
 	TObjectPtr<class UNetConnection> ServerConnection;
@@ -1109,14 +1124,14 @@ public:
 	/** Change the NetDriver's NetDriverName. This will also reinit packet simulation settings so that settings can be qualified to a specific driver. */
 	void SetNetDriverName(FName NewNetDriverNamed);
 
-	/** Set the NetDriver's NetDriverDefintion. */
+	/** Set the NetDriver's NetDriverDefinition. */
 	void SetNetDriverDefinition(FName NewNetDriverDefinition);
 
-	/** Get the NetDriver's NetDriverDefintion. */
+	/** Get the NetDriver's NetDriverDefinition. */
 	FName GetNetDriverDefinition() const { return NetDriverDefinition; }
 
 	/** Callback after the engine created the NetDriver and set our name for the first time */
-	ENGINE_API void PostCreation(bool bInitializeWithIris);
+	ENGINE_API void PostCreation(bool bInitializeWithIris, bool bEnableParallelNetTick);
 
 	/** Reset some NetDriver settings after destroying and recreating a replication system or replication driver */
 	ENGINE_API void ReinitBase();
@@ -1174,7 +1189,37 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
+#if UE_SUPPORT_PARALLEL_IRIS
+	void LockNetDriverStats(const bool bWriteLock)
+	{
+		if (bWriteLock)
+		{
+			NetDriverStatsMutex.WriteLock();
+		}
+		else
+		{
+			NetDriverStatsMutex.ReadLock();
+		}
+	}
+
+	void UnlockNetDriverStats(const bool bWriteLock)
+	{
+		if (bWriteLock)
+		{
+			NetDriverStatsMutex.WriteUnlock();
+		}
+		else
+		{
+			NetDriverStatsMutex.ReadUnlock();
+		}
+	}
+#endif // UE_SUPPORT_PARALLEL_IRIS
+
 private:
+#if UE_SUPPORT_PARALLEL_IRIS
+	/** Used by NetConnection to protect the public stats variables */
+	FTransactionallySafeRWLock NetDriverStatsMutex;
+#endif // UE_SUPPORT_PARALLEL_IRIS
 
 	/** Accumulated delta time since the creation of the NetDriver */
 	double ElapsedTime;
@@ -1476,17 +1521,25 @@ protected:
 
 public:
 
-	/** (Generic Replicaton Only) Enable/disable the execution of received RPC functions. */
+	/** Enable/disable the execution of received RPC functions. */
 	ENGINE_API void EnableExecuteRPCFunctions(bool bEnable);
 	ENGINE_API bool IsExecuteRPCFunctionsEnabled() const;
 
-	/** (Generic Replication Only) Enable/disable calls to AActor::PreReplication(). */
+	/** Enable/disable calls to AActor::PreReplication(). */
 	ENGINE_API void EnablePreReplication(bool bEnable);
 	ENGINE_API bool IsPreReplicationEnabled() const;
 
-	/** (Generic Replicaton Only) Treat actors with ROLE_AutonomousProxy as ROLE_SimulatedProxy when replicating state (applies to all client connections). */
-	ENGINE_API void ReplicateAutonomousAsSimulated(bool bEnabled);
-	ENGINE_API bool IsReplicatingAutonomousAsSimulated() const;
+	/** Enable/disable swapping local and remote roles of all actors when replicating actors (overrides calls to SetRoleSwapOnReplicate()). */
+	ENGINE_API void EnableRoleSwappingOfAllActors(bool bEnable);
+	ENGINE_API bool IsRoleSwappingOnAllActorsEnabled() const;
+
+	/** (Iris replication only) Enable/disable replication of actors that have a local role other than ROLE_Authority. */
+	ENGINE_API void EnableReplicationOfActorsWithAnyRole(bool bEnable);
+	ENGINE_API bool IsReplicationOfActorsWithAnyRoleEnabled() const;
+
+	/** (Iris replication only) Set the proxy type of the replication system. */
+	ENGINE_API void SetProxyType(UE::Net::EProxyType InProxyType);
+	ENGINE_API UE::Net::EProxyType GetProxyType() const;
 
 	/** (Generic Replicaton Only) Return true if an actor's role can be downgraded during replication to a given connection.  */
 	virtual bool CanDowngradeActorRole(UNetConnection* Connection, AActor* Actor) const { return true; };
@@ -1495,7 +1548,10 @@ private:
 
 	bool bExecuteRPCFunctions = true;
 	bool bCallPreReplication = true;
-	bool bReplicatingAutonomousAsSimulated = false;
+	bool bSwapRolesOfAllActors = false;
+	bool bReplicationOfActorsWithAnyRole = false;
+
+	UE::Net::EProxyType ProxyType;
 
 	/** A set of replicators that have queued RPCs for transactions (server only) */
 	TSet< FObjectReplicator* > ReplicatorsWithPendingTransactions;
@@ -2190,6 +2246,9 @@ protected:
 	FOnConsiderListUpdate OnProcessConsiderListOverride;
 #endif
 
+	/** Version of RemoveNetworkActor where the actor pointer must be assumed to be inaccessible. */
+	ENGINE_API virtual void RemoveInvalidNetworkActor(const AActor* BadActor);
+
 	/** Used to handle any NetDriver specific cleanup once a level has been removed from the world. */
 	ENGINE_API virtual void OnLevelRemovedFromWorld(class ULevel* Level, class UWorld* World);
 
@@ -2346,7 +2405,7 @@ public:
 		bReplicateTransactionally = bInReplicateTransactionally;
 	}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
 	/** Returns true if this driver should run certain operations via UE::RemoteExecutor::ExecuteTransactional */
 	bool ShouldReplicateTransactionally() const
 	{
@@ -2452,6 +2511,8 @@ private:
 	void UpdateIrisReplicationViews() const;
 	void SendClientMoveAdjustments();
 	void PostDispatchSendUpdate();
+	void InternalIrisUpdateTransactional(float DeltaSeconds);
+	void InternalIrisUpdate(float DeltaSeconds);
 
 	/** Tell the registered NetAnalytics to send their analytics via the provider */
 	void SendNetAnalytics();
@@ -2489,6 +2550,9 @@ private:
 
 	/** True when the NetDriver has been configured to run with the Iris replication system.*/
 	bool bIsUsingIris = false;
+
+	/** True when the NetDriver has been configured to run NetConnection::Tick in parallel*/
+	bool bIsUsingParallelNetTick = false;
 
 	// For FindOrAddNetworkObjectInfo
 	TPimplPtr<FNetworkObjectInfo> DummyNetworkObjectInfo;

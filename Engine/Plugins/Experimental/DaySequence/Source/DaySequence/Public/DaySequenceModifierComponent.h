@@ -176,6 +176,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Day Sequence")
 	DAYSEQUENCE_API void DisableComponent();
 
+	/**
+	 * Rebuilds this component's subsections in the root sequence from the current UserDaySequence/DaySequenceCollections.
+	 * Call after swapping collection assets at runtime.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Day Sequence")
+	DAYSEQUENCE_API void ReinitializeSubSequences();
+
 	/** Sets the user day sequence. This must be a user created asset. */
 	DAYSEQUENCE_API void SetUserDaySequence(UDaySequence* InDaySequence);
 	DAYSEQUENCE_API UDaySequence* GetUserDaySequence() const;
@@ -200,6 +207,10 @@ public:
 	DAYSEQUENCE_API void SetBlendPolicy(EDaySequenceModifierUserBlendPolicy NewPolicy);
 	DAYSEQUENCE_API EDaySequenceModifierUserBlendPolicy GetBlendPolicy() const;
 
+	/** Sets the time to blend towards the target weight. */
+	DAYSEQUENCE_API void SetBlendTime(float TimeInSeconds);
+	DAYSEQUENCE_API float GetBlendTime() const;
+
 	/** Sets a custom blend weight for volume based blends. Final weight depends on BlendPolicy. */
 	DAYSEQUENCE_API void SetUserBlendWeight(float Weight);
 	DAYSEQUENCE_API float GetUserBlendWeight() const;
@@ -214,6 +225,9 @@ public:
 
 	void EmptyVolumeShapeComponents();
 	void AddVolumeShapeComponent(const FComponentReference& InShapeReference);
+	DAYSEQUENCE_API TArray<UShapeComponent*> GetVolumeShapeComponents() const;
+
+	FOnPostEnableModifier& GetOnPostEnableModifier();
 
 	/*~ Begin UObject interface */
 	virtual void PostLoad() override;
@@ -249,8 +263,6 @@ protected:
 	
 	bool CanBeEnabled() const;
 
-	TArray<UShapeComponent*> GetVolumeShapeComponents() const;
-	
 	void SetInitialTimeOfDay();
 
 	/* Called to properly update the mute states of all managed subsections. */
@@ -287,7 +299,7 @@ protected:
 	TObjectPtr<UDaySequenceCollectionAsset> DaySequenceCollection;
 	
 	/** The user provided collection. This is an alternative to UserDaySequence. */
-	UPROPERTY(EditAnywhere, Category="Day Sequence", meta=(EditCondition="bUseCollection", EditConditionHides, DisplayAfter="bUseCollection"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Day Sequence", meta=(EditCondition="bUseCollection", EditConditionHides, DisplayAfter="bUseCollection"))
 	TArray<TObjectPtr<UDaySequenceCollectionAsset>> DaySequenceCollections;
 
 	UPROPERTY(Instanced, Transient)
@@ -305,8 +317,8 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Day Sequence", meta=(DisplayAfter="Mode", EditCondition="Mode==EDaySequenceModifierMode::Volume", EditConditionHides))
 	float BlendAmount;
 
-	/** Defines the amount of time (in seconds) that it takes for blend weight to move across the full range (0.0, 1.0) when Mode == EDaySequenceModifierMode::Time. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Day Sequence", meta=(DisplayAfter="Mode", EditCondition="Mode==EDaySequenceModifierMode::Time", EditConditionHides))
+	/** Defines the amount of time (in seconds) that it takes for the blend weight to reach the target weight */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Day Sequence", meta=(DisplayAfter="Mode"))
 	float BlendTime;
 
 	/** User specified blend weight. The final blend weight is determined by BlendPolicy. */
@@ -390,6 +402,11 @@ private:
 
 	/** Used by UpdateInternalBlendWeight to compute time delta between InternalBlendWeight updates. */
 	float TimedBlendingLastUpdated;
+	/** Used by UpdateInternalBlendWeight to compute the weight delta for timed blends */
+	float TimedBlendingStartWeight;
+	float TimedBlendingTargetWeight;
+	/** Used by UpdateInternalBlendWeight to compute time delta between TimedBlendingTargetWeight updates for global/volume timed blends. */
+	float TimedBlendingTargetWeightLastUpdated;
 	
 	/**
 	 * Creates and adds or marks for preserve all subsections that the modifier is responsible for.

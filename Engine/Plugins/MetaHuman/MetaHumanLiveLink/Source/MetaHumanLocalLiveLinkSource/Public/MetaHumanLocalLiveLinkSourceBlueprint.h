@@ -2,9 +2,10 @@
 
 #pragma once
 
-#include "IMediaCaptureSupport.h"
 #include "ILiveLinkSource.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Nodes/HyprsenseRealtimeNode.h"
+#include "MetaHumanLocalLiveLinkSourceSettings.h"
 
 #include "MetaHumanLocalLiveLinkSourceBlueprint.generated.h"
 
@@ -36,7 +37,7 @@ struct FMetaHumanLiveLinkVideoTrack
 	UPROPERTY()
 	int32 Index = -1;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Live Link")
 	FMetaHumanLiveLinkVideoDevice VideoDevice;
 };
 
@@ -60,7 +61,7 @@ struct FMetaHumanLiveLinkVideoFormat
 	UPROPERTY()
 	int32 Index = -1;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Live Link")
 	FMetaHumanLiveLinkVideoTrack VideoTrack;
 };
 
@@ -97,7 +98,7 @@ struct FMetaHumanLiveLinkAudioTrack
 	UPROPERTY()
 	int32 Index = -1;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Live Link")
 	FMetaHumanLiveLinkAudioDevice AudioDevice;
 };
 
@@ -121,7 +122,7 @@ struct FMetaHumanLiveLinkAudioFormat
 	UPROPERTY()
 	int32 Index = -1;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Live Link")
 	FMetaHumanLiveLinkAudioTrack AudioTrack;
 };
 
@@ -132,6 +133,9 @@ class METAHUMANLOCALLIVELINKSOURCE_API UMetaHumanLocalLiveLinkSourceBlueprint : 
 public:
 
 	GENERATED_BODY()
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
+	static void GetVideoDevicesOfType(TArray<FMetaHumanLiveLinkVideoDevice>& VideoDevices, EMetaHumanLocalLiveLinkSourceDeviceType DeviceType);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	static void GetVideoDevices(TArray<FMetaHumanLiveLinkVideoDevice>& VideoDevices, bool IncludeMediaBundles = true);
@@ -145,8 +149,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	static void CreateVideoSource(FLiveLinkSourceHandle& VideoSource, bool& Succeeded);
 
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link", meta = (AutoCreateRefTerm = "MonocularAnimationPipelineModels"))
+	static void CreateVideoSubject(const FLiveLinkSourceHandle& VideoSource, const FMetaHumanLiveLinkVideoFormat& VideoFormat, const FString& SubjectName, FLiveLinkSubjectKey& VideoSubject, bool& Succeeded, float StartTimeout = 5, float FormatWaitTime = 0.1, float SampleTimeout = 5, const FMonocularAnimationPipelineModels& MonocularAnimationPipelineModels = FMonocularAnimationPipelineModels());
+
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
-	static void CreateVideoSubject(const FLiveLinkSourceHandle& VideoSource, const FMetaHumanLiveLinkVideoFormat& VideoFormat, const FString& SubjectName, FLiveLinkSubjectKey& VideoSubject, bool& Succeeded, float StartTimeout = 5, float FormatWaitTime = 0.1, float SampleTimeout = 5);
+	static void GetAudioDevicesOfType(TArray<FMetaHumanLiveLinkAudioDevice>& AudioDevices, EMetaHumanLocalLiveLinkSourceDeviceType DeviceType);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	static void GetAudioDevices(TArray<FMetaHumanLiveLinkAudioDevice>& AudioDevices, bool IncludeMediaBundles = true);

@@ -8,6 +8,8 @@
 #include "TraitInterfaces/IUpdate.h"
 #include "CallFunction.generated.h"
 
+#define UE_API UAFANIMGRAPH_API
+
 UENUM()
 enum class EAnimNextCallFunctionCallSite : uint8
 {
@@ -21,11 +23,35 @@ enum class EAnimNextCallFunctionCallSite : uint8
 	PostUpdate,
 };
 
-/** A trait that calls a function at the specified update point */
-USTRUCT(meta = (DisplayName = "Call Function", AllowDuplicates = "true"))
+
+/** Struct used to help call / pick functions across UAF */
+USTRUCT(meta = (DisplayName = "UAF Function"))
+struct FUAFCallFunctionInfo 
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(VisibleAnywhere, Category = "Call Function", meta = (PinHiddenByDefault, Hidden))
+	FRigVMGraphFunctionHeader FunctionHeader;
+#endif
+
+	/** The function to call */
+	UPROPERTY(EditAnywhere, Category = "Call Function", meta = (PinHiddenByDefault, Hidden))
+	FName Function;
+
+	/** Internal event name derived from Function above */
+	UPROPERTY(VisibleAnywhere, Category = "Call Function", meta = (PinHiddenByDefault, Hidden))
+	FName FunctionEvent;
+};
+
+
+/** A trait that calls a RigVM function at the specified update point */
+USTRUCT(meta = (DisplayName = "Call RigVM Function", AllowDuplicates = "true"))
 struct FAnimNextCallFunctionSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
+
+	/** @TODO: Replace these properties with FUAFCallFunctionInfo once we determine UAF deprecation path */
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(VisibleAnywhere, Category = "Call Function", meta=(Hidden))
@@ -57,7 +83,7 @@ namespace UE::UAF
 /**
  * FCallFunctionTrait
  *
- * A trait that calls a function at the specified update point
+ * A trait that calls a RigVM function at the specified update point
  */
 struct FCallFunctionTrait : FAdditiveTrait, IUpdate
 {
@@ -78,3 +104,5 @@ struct FCallFunctionTrait : FAdditiveTrait, IUpdate
 	void CallFunctionForMatchingSite(const TTraitBinding<IUpdate>& InBinding, const FTraitUpdateState& InTraitState, EAnimNextCallFunctionCallSite InCallSite) const;
 };
 }
+
+#undef UE_API

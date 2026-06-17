@@ -78,7 +78,7 @@ class UHierarchyElement : public UObject
 
 public:
 	UE_API UHierarchyElement();
-	virtual ~UHierarchyElement() override {}
+	virtual ~UHierarchyElement() override = default;
 
 	UE_API TConstArrayView<const TObjectPtr<UHierarchyElement>> GetChildren() const;
 	TArray<TObjectPtr<UHierarchyElement>>& GetChildrenMutable() { return Children; }
@@ -105,6 +105,9 @@ public:
 
 	template<class PREDICATE_CLASS>
 	void SortChildren(const PREDICATE_CLASS& Predicate, bool bRecursive = false);
+	
+	template<class PREDICATE_CLASS>
+	void StableSortChildren(const PREDICATE_CLASS& Predicate, bool bRecursive = false);
 	
 	virtual FString ToString() const { return GetName(); }
 	FText ToText() const { return FText::FromString(ToString()); }
@@ -243,6 +246,20 @@ void UHierarchyElement::SortChildren(const PREDICATE_CLASS& Predicate, bool bRec
 	}
 }
 
+template <class PREDICATE_CLASS>
+void UHierarchyElement::StableSortChildren(const PREDICATE_CLASS& Predicate, bool bRecursive)
+{
+	Children.StableSort(Predicate);
+
+	if(bRecursive)
+	{
+		for(TObjectPtr<UHierarchyElement> ChildElement : Children)
+		{
+			ChildElement->StableSortChildren(Predicate, bRecursive);
+		}
+	}
+}
+
 template <typename T>
 bool UHierarchyElement::HasMetaDataOfType()
 {
@@ -352,7 +369,7 @@ class UHierarchyRoot : public UHierarchyElement
 	GENERATED_BODY()
 public:
 	UHierarchyRoot() {}
-	virtual ~UHierarchyRoot() override {}
+	virtual ~UHierarchyRoot() override = default;
 
 	TConstArrayView<const TObjectPtr<UHierarchySection>> GetSectionData() const { return Sections; }
 	TArray<TObjectPtr<UHierarchySection>>& GetSectionDataMutable() { return Sections; }
@@ -381,7 +398,7 @@ class UHierarchyItem : public UHierarchyElement
 	GENERATED_BODY()
 public:
 	UHierarchyItem() {}
-	virtual ~UHierarchyItem() override {}
+	virtual ~UHierarchyItem() override = default;
 };
 
 /** A category, potentially pointing at the section it belongs to. Only top-level categories can belong to sections by default.
@@ -422,22 +439,59 @@ private:
 struct FHierarchyElementViewModel;
 struct FHierarchySectionViewModel;
 
+/** Entry wrapping a dragged element view model with computed context about its role in a multi-drag set. */
+struct FDraggedElementEntry
+{
+	TWeakPtr<FHierarchyElementViewModel> Element;
+	/** True if this element is a descendant of another element in the same drag set.
+	 *  When true, drop execution should skip this entry -- the parent's drop already includes it. */
+	bool bIsContainedInAnotherDraggedElement = false;
+};
+
+/** Context for a hierarchy drag-and-drop operation. Wraps the set of dragged elements with computed hierarchy metadata. */
+struct FDataHierarchyDragDropContext
+{
+	FDataHierarchyDragDropContext() = default;
+	UE_API ~FDataHierarchyDragDropContext();
+	UE_API explicit FDataHierarchyDragDropContext(const TArray<FDraggedElementEntry>& InEntries);
+	UE_API explicit FDataHierarchyDragDropContext(TArray<FDraggedElementEntry>&& InEntries);
+
+	/** All dragged element entries, including those contained in other dragged elements. */
+	UE_API const TArray<FDraggedElementEntry>& GetEntries() const;
+
+	/** Returns only top-level entries (not contained in another dragged element). */
+	UE_API TArray<FDraggedElementEntry> GetTopLevelEntries() const;
+	/** Returns the number of top-level dragged elements. */
+	UE_API int32 GetTopLevelCount() const;
+
+	/** Returns the first/primary dragged element. */
+	UE_API TWeakPtr<FHierarchyElementViewModel> GetPrimaryElement() const;
+
+	UE_API int32 Num() const;
+	UE_API bool IsEmpty() const;
+private:
+	TArray<FDraggedElementEntry> Entries;
+};
+
 /** Inherit from this to allow UI customization for your drag & drop operation by overriding CreateCustomDecorator. */
 class FHierarchyDragDropOp : public FDragDropOperation
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FHierarchyDragDropOp, FDragDropOperation)
 
-	UE_API FHierarchyDragDropOp(TSharedPtr<FHierarchyElementViewModel> InDraggedElementViewModel);
+	UE_API FHierarchyDragDropOp(const FDataHierarchyDragDropContext& InDragContext);
 
 	virtual void Construct() override { FDragDropOperation::Construct(); }
 	UE_API virtual TSharedPtr<SWidget> GetDefaultDecorator() const override final;
 	
 	/** Override this custom decorator function to provide custom widget visuals. If not specified, you can still use Label and Description. */
 	virtual TSharedRef<SWidget> CreateCustomDecorator() const { return SNullWidget::NullWidget; }
-	
-	TWeakPtr<FHierarchyElementViewModel> GetDraggedElement() { return DraggedElement; }
-	
+
+	/** Returns the first/primary dragged element. */
+	TWeakPtr<FHierarchyElementViewModel> GetDraggedElement() const { return DragContext.GetPrimaryElement(); }
+	/** Returns the full drag context. */
+	const FDataHierarchyDragDropContext& GetDragContext() const { return DragContext; }
+
 	void SetLabel(FText InText) { Label = InText; }
 	FText GetLabel() const { return Label; }
 
@@ -447,8 +501,8 @@ public:
 	void SetFromSourceList(bool bInFromSourceList) { bFromSourceList = bInFromSourceList; }
 	bool GetIsFromSourceList() const { return bFromSourceList; }
 protected:
-	TWeakPtr<FHierarchyElementViewModel> DraggedElement;
-	
+	FDataHierarchyDragDropContext DragContext;
+
 	/** Label will be displayed if no custom decorator has been specified. */
 	FText Label;
 	/** Useful for runtime tweaking of the tooltip based on what we are hovering. Always displayed if not-empty */
@@ -469,33 +523,59 @@ public:
 
 /** Generic payload struct for when an element in the hierarchy has changed. */
 USTRUCT()
-struct FHierarchyElementChangedPayload
-{
-	GENERATED_BODY()
-};
-
-USTRUCT()
-struct FHierarchyElementChangedPayload_AddedElement : public FHierarchyElementChangedPayload
+struct FHierarchyChangedPayload
 {
 	GENERATED_BODY()
 	
-	TWeakPtr<FHierarchyElementViewModel> AddedElementViewModel;
+	FHierarchyChangedPayload() = default;
+	FHierarchyChangedPayload(FString InMessage) : Message(InMessage) {}
+	
+	/** An optional message that can be set. */
+	FString Message;
 };
 
 USTRUCT()
-struct FHierarchyElementChangedPayload_DeletedElement : public FHierarchyElementChangedPayload
+struct FHierarchyChangedPayload_ElementsAdded : public FHierarchyChangedPayload
 {
 	GENERATED_BODY()
-
-	TWeakPtr<FHierarchyElementViewModel> DeletedElementViewModel;
+	
+	TArray<TSharedPtr<FHierarchyElementViewModel>> AddedElementViewModels;
 };
 
 USTRUCT()
-struct FHierarchyElementChangedPayload_ElementPropertyChanged : public FHierarchyElementChangedPayload
+struct FHierarchyChangedPayload_ElementsMoved : public FHierarchyChangedPayload
+{
+	GENERATED_BODY()
+	
+	TArray<TSharedPtr<FHierarchyElementViewModel>> MovedElementViewModels;
+};
+
+USTRUCT()
+struct FHierarchyChangedPayload_ElementsDeleted : public FHierarchyChangedPayload
 {
 	GENERATED_BODY()
 
-	TWeakPtr<FHierarchyElementViewModel> ElementViewModel;
+	TArray<TSharedPtr<FHierarchyElementViewModel>> DeletedElementViewModels;
+};
+
+USTRUCT()
+struct FHierarchyChangedPayload_ElementPropertyChanged : public FHierarchyChangedPayload
+{
+	GENERATED_BODY()
+	
+	TSharedPtr<FHierarchyElementViewModel> ElementViewModel;
+	const FPropertyChangedEvent* PropertyChangedEvent = nullptr;
+	FProperty* PropertyThatChanged = nullptr;
+};
+
+USTRUCT()
+struct FHierarchyChangedPayload_ElementNameChanged : public FHierarchyChangedPayload
+{
+	GENERATED_BODY()
+	
+	TSharedPtr<FHierarchyElementViewModel> ElementViewModel;
+	FName OldName;
+	FName NewName;
 };
 
 /** The main controller class for the SHierarchyEditor widget. Defines core hierarchy rules.
@@ -504,14 +584,11 @@ UCLASS(MinimalAPI, Abstract, Transient)
 class UDataHierarchyViewModelBase : public UObject, public FSelfRegisteringEditorUndoClient
 {
 public:
-	DECLARE_MULTICAST_DELEGATE(FOnHierarchyChanged)
-	DECLARE_MULTICAST_DELEGATE(FOnHierarchyPropertiesChanged)
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnHierarchyChanged, const TInstancedStruct<FHierarchyChangedPayload>&)
 	DECLARE_DELEGATE_OneParam(FOnSectionActivated, TSharedPtr<FHierarchySectionViewModel> Section)
-	DECLARE_DELEGATE_OneParam(FOnElementAdded, TSharedPtr<FHierarchyElementViewModel> AddedElement)
 	DECLARE_DELEGATE_OneParam(FOnRefreshViewRequested, bool bForceFullRefresh)
 	DECLARE_DELEGATE_OneParam(FOnNavigateToElementIdentityInHierarchyRequested, FHierarchyElementIdentity Identity)
 	DECLARE_DELEGATE_OneParam(FOnNavigateToElementInHierarchyRequested, TSharedPtr<FHierarchyElementViewModel> ElementViewModel)
-	DECLARE_DELEGATE_OneParam(FOnHierarchyElementChanged, TInstancedStruct<FHierarchyElementChangedPayload>)
 
 	GENERATED_BODY()
 
@@ -546,6 +623,9 @@ public:
 	 * The root view model is also given as a way to forcefully sync view models to access additional functionality, if needed. Only used if UsesSourceItems is true. */
 	virtual void PrepareSourceItems(UHierarchyRoot* SourceRoot, TSharedPtr<FHierarchyRootViewModel> SourceRootViewModel) {};
 
+	/** Generic callback for when something in the hierarchy has changed. */
+	UE_API virtual void OnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload);
+	
 	/** If specified, will add a button in the Data Hierarchy Editor that allows adding the given types from a menu rather than drag & dropping them into the hierarchy. */
 	virtual TArray<TSubclassOf<UHierarchyElement>> GetAdditionalTypesToAddInUi() const { return TArray<TSubclassOf<UHierarchyElement>>(); }
 	
@@ -557,13 +637,18 @@ public:
 	
 	/** The class used for creating sections. You can subclass UHierarchySection to add new properties. */
 	UE_API virtual TSubclassOf<UHierarchySection> GetSectionDataClass() const;
-	/** Function to implement drag drop ops. FHierarchyDragDropOp is a default implementation for a single hierarchy element. Inherit from it and override CreateCustomDecorator for custom UI. */
-	UE_API virtual TSharedRef<FHierarchyDragDropOp> CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item);
+	/** Function to implement drag drop ops. FHierarchyDragDropOp is a default implementation. Inherit from it and override CreateCustomDecorator for custom UI. */
+	UE_API virtual TSharedRef<FHierarchyDragDropOp> CreateDragDropOp(const FDataHierarchyDragDropContext& DragContext);
 	/** This needs to return true if you want the details panel to show up. */
 	virtual bool SupportsDetailsPanel() { return true; }
+	/** If true, selecting multiple elements will show a multi-object details panel. If false, only the last selected element is shown. */
+	virtual bool SupportsMultiEditInDetailsPanel() { return true; }
 
 	/** If false, disables source item functionality (left panel). */
 	virtual bool SupportsSourcePanel() const { return true; }
+
+	/** The selection mode used for the hierarchy tree view. Override to change the default multi-selection behavior. */
+	virtual ESelectionMode::Type GetHierarchySelectionMode() const { return ESelectionMode::Multi; }
 
 	/** Attempts to select the root object when no object is selected. Can be used in conjunction with `GetObjectForEditing' to point at external objects. */
 	virtual bool SelectRootInsteadOfNone() const { return false; }
@@ -583,17 +668,17 @@ private:
 	virtual TSharedPtr<FHierarchyElementViewModel> CreateCustomViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent) { return nullptr; }
 	/** Override this to add custom context menu options. Defaults to common actions such as finding, renaming and deleting.
 	 * The hierarchy elements to generate this menu for are contained in a UHierarchyMenuContext object accessible through the ToolMenu. */
-	UE_API virtual void GenerateDynamicContextMenuInternal(UToolMenu* DynamicToolMenu) const;
+	UE_API virtual void GenerateDynamicContextMenuInternal(UToolMenu* DynamicToolMenu);
 public:
 	const UHierarchyDataRefreshContext* GetRefreshContext() const { return RefreshContext; }
 	/** Set the refresh context to easily allow Hierarchy Elements representing external data to access whether the external data still exists. */
 	void SetRefreshContext(UHierarchyDataRefreshContext* InContext) { RefreshContext = InContext; }
 	
 	UE_API void AddElementUnderRoot(TSubclassOf<UHierarchyElement> NewChildClass, FHierarchyElementIdentity ChildIdentity);
-	UE_API void AddCategory(TSharedPtr<FHierarchyElementViewModel> CategoryParent = nullptr) const;
+	UE_API void AddCategory(TSharedPtr<FHierarchyElementViewModel> CategoryParent = nullptr);
 
 	/** Delete all specified elements. */
-	UE_API void DeleteElements(TArray<TSharedPtr<FHierarchyElementViewModel>> ViewModels) const;
+	UE_API void DeleteElements(TArray<TSharedPtr<FHierarchyElementViewModel>> ViewModels);
 	/** Special case for deleting a specific element based on its identity.
 	 *  Useful for externally removing an element from the hierarchy when you don't have access to the view model.*/
 	UE_API void DeleteElementWithIdentity(FHierarchyElementIdentity Identity);
@@ -622,10 +707,7 @@ public:
 	FSimpleDelegate& OnRefreshSectionsView() { return RefreshSectionsViewDelegate; }
 
 	// Delegates for external systems
-	FOnHierarchyElementChanged& OnHierarchyElementChanged() { return OnHierarchyElementChangedDelegate; }
-	FOnHierarchyChanged& OnHierarchyChanged() { return OnHierarchyChangedDelegate; } 
-	FOnHierarchyChanged& OnHierarchyPropertiesChanged() { return OnHierarchyPropertiesChangedDelegate; } 
-	//FOnElementAdded& OnElementAdded() { return OnElementAddedDelegate; }
+	FOnHierarchyChanged& GetOnHierarchyChangedDelegate() { return OnHierarchyChangedDelegate; } 
 	FOnRefreshViewRequested& OnRefreshViewRequested() { return RefreshAllViewsRequestedDelegate; }
 	FOnNavigateToElementIdentityInHierarchyRequested& OnNavigateToElementIdentityInHierarchyRequested() { return OnNavigateToElementIdentityInHierarchyRequestedDelegate; }
 	FOnNavigateToElementInHierarchyRequested& OnNavigateToElementInHierarchyRequested() { return OnNavigateToElementInHierarchyRequestedDelegate; }
@@ -652,7 +734,7 @@ private:
 	UE_API void ToolMenuRequestRename(const FToolMenuContext& Context) const;
 	UE_API bool ToolMenuCanRequestRename(const FToolMenuContext& Context) const;
 
-	UE_API void ToolMenuDelete(const FToolMenuContext& Context) const;
+	UE_API void ToolMenuDelete(const FToolMenuContext& Context);
 	UE_API bool ToolMenuCanDelete(const FToolMenuContext& Context) const;
 
 	UE_API void ToolMenuNavigateTo(const FToolMenuContext& Context) const;
@@ -682,13 +764,9 @@ protected:
 	FOnNavigateToElementIdentityInHierarchyRequested OnNavigateToElementIdentityInHierarchyRequestedDelegate;
 	FOnNavigateToElementInHierarchyRequested OnNavigateToElementInHierarchyRequestedDelegate;
 	
-	//FOnElementAdded OnElementAddedDelegate;
 	FOnSectionActivated OnHierarchySectionActivatedDelegate;
 	FOnSectionActivated OnSourceSectionActivatedDelegate;
 	FOnHierarchyChanged OnHierarchyChangedDelegate;
-	FOnHierarchyElementChanged OnHierarchyElementChangedDelegate;
-
-	FOnHierarchyPropertiesChanged OnHierarchyPropertiesChangedDelegate;
 	
 	FSimpleDelegate OnInitializedDelegate;
 
@@ -771,8 +849,13 @@ struct FHierarchyElementViewModel : TSharedFromThis<FHierarchyElementViewModel>,
 	UE_API TSharedRef<FHierarchyElementViewModel> DuplicateToThis(TSharedPtr<FHierarchyElementViewModel> ItemToDuplicate, int32 InsertIndex = INDEX_NONE);
 	UE_API TSharedRef<FHierarchyElementViewModel> ReparentToThis(TSharedPtr<FHierarchyElementViewModel> ItemToMove, int32 InsertIndex = INDEX_NONE);
 
+	/** Finds the view model for a given hierarchy element. Needs to be a child of the current element somewhere down the hierarchy. */
 	UE_API TSharedPtr<FHierarchyElementViewModel> FindViewModelForChild(const UHierarchyElement* Child, bool bSearchRecursively = false) const;
+	/** Finds the view model for a given hierarchy element identity. Needs to be a child of the current element somewhere down the hierarchy. */
 	UE_API TSharedPtr<FHierarchyElementViewModel> FindViewModelForChild(FHierarchyElementIdentity ChildIdentity, bool bSearchRecursively = false) const;
+	/** Finds the view model for a given object. Can be a hierarchy element, but view models can also represent other objects not part of the hierarchy. */
+	UE_API TSharedPtr<FHierarchyElementViewModel> FindViewModelForObject(const UObject* Object, bool bSearchRecursively = false) const;
+	
 	UE_API int32 FindIndexOfChild(const UHierarchyElement* Child) const;
 	UE_API int32 FindIndexOfDataChild(TSharedPtr<const FHierarchyElementViewModel> Child) const;
 	UE_API int32 FindIndexOfDataChild(const UHierarchyElement* Child) const;
@@ -824,7 +907,7 @@ struct FHierarchyElementViewModel : TSharedFromThis<FHierarchyElementViewModel>,
 	/** Returns true if renamable */
 	bool CanRename() { return IsEditableByUser().bResult && CanRenameInternal(); }
 
-	void Rename(FName NewName) { RenameInternal(NewName); HierarchyViewModel->OnHierarchyPropertiesChanged().Broadcast(); }
+	void Rename(FName NewName);
 
 	void RequestRename()
 	{
@@ -849,10 +932,10 @@ struct FHierarchyElementViewModel : TSharedFromThis<FHierarchyElementViewModel>,
 	UE_API bool IsExpandedByDefault() const;
 	
 	/** Returns true if the given item can be dropped on the given target area. */
-	FResultWithUserFeedback CanDropOn(TSharedPtr<FHierarchyElementViewModel> DraggedElement, EItemDropZone ItemDropZone);
+	UE_API FResultWithUserFeedback CanDropOn(TSharedPtr<FHierarchyElementViewModel> DraggedElement, EItemDropZone ItemDropZone);
 
 	/** Gets executed when an item was dropped on this. */
-	void OnDroppedOn(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone);
+	UE_API void OnDroppedOn(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone);
 	/** Lets you completely customize the OnDroppedOn behavior. Needs to a specific value if you override this. */
 	virtual TOptional<FResultWithUserFeedback> CanDropOnOverride(TSharedPtr<FHierarchyElementViewModel> DraggedElement, EItemDropZone ItemDropZone) { return {}; }
 	virtual TOptional<bool> OnDroppedOnOverride(TSharedPtr<FHierarchyElementViewModel> DroppedElement, EItemDropZone ItemDropZone) { return {}; }
@@ -868,17 +951,15 @@ struct FHierarchyElementViewModel : TSharedFromThis<FHierarchyElementViewModel>,
 	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const { return false; }
 
 	/** The UObject we display in the details panel when this item is selected. By default it's the hierarchy element the view model represents. */
-	UE_API virtual UObject* GetObjectForEditing() { return Element; }
+	virtual UObject* GetObjectForEditing() { return Element; }
 	/** Source items are transient, which is why we don't allow editing by default.
 	 * This is useful to override if source data points at actual data to edit. */
-	UE_API virtual bool AllowEditingInDetailsPanel() const { return bIsForHierarchy; }
+	virtual bool AllowEditingInDetailsPanel() const { return bIsForHierarchy; }
 
 	bool IsForHierarchy() const { return bIsForHierarchy; }
 
 	/** Override this to register dynamic context menu entries when right clicking a single hierarchy item */
 	virtual void AppendDynamicContextMenuForSingleElement(UToolMenu* ToolMenu) {}
-	
-	UE_API FReply OnDragDetected(const FGeometry& Geometry, const FPointerEvent& PointerEvent, bool bIsSource);
 
 	FSimpleDelegate& GetOnRequestRename() { return OnRequestRenameDelegate; }
 	FOnSynced& GetOnSynced() { return OnSyncedDelegate; }
@@ -895,7 +976,7 @@ protected:
 	
 	/** Called after an element was dropped onto the calling element. Allows inserting specialized fix up. Not called if OnDroppedOnOverride was called.
 	 *  Note: DroppedElementViewModel is the newly created view model _after_ the drop occured. */
-	UE_API virtual void PostOnDroppedOn(TSharedPtr<FHierarchyElementViewModel> DroppedElementViewModel) { }
+	virtual void PostOnDroppedOn(TSharedPtr<FHierarchyElementViewModel> DroppedElementViewModel) { }
 
 private:
 	/** Should return true if this element can contain other elements as children. Can optionally specify a message for failure. */
@@ -946,6 +1027,7 @@ protected:
 	
 	bool bRenamePending = false;
 	bool bIsForHierarchy = false;
+	bool bIsSyncInProgress = false;
 
 	struct FDefaultUserFeedback
 	{
@@ -1000,6 +1082,9 @@ struct FHierarchyRootViewModel : FHierarchyElementViewModel
 	/** Delegates for when a section is added or removed */
 	FOnSingleSectionChanged& OnSectionAdded() { return OnSectionAddedDelegate; }
 	FOnSingleSectionChanged& OnSectionDeleted() { return OnSectionDeletedDelegate; }
+
+	virtual void PreEditHierarchyStructure() {}
+	virtual void PostEditHierarchyStructure() {}
 protected:
 	virtual FResultWithUserFeedback IsEditableByUser() override { return true; }
 	UE_API virtual FResultWithUserFeedback CanContainInternal(TSubclassOf<UHierarchyElement> InHierarchyElementType) override;
@@ -1020,7 +1105,7 @@ private:
 struct FHierarchySectionViewModel : FHierarchyElementViewModel
 {
 	UE_API FHierarchySectionViewModel(UHierarchySection* InItem, TSharedRef<FHierarchyRootViewModel> InParent, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel);
-	virtual ~FHierarchySectionViewModel() override {}
+	virtual ~FHierarchySectionViewModel() override = default;
 
 	/** A custom function to retrieve data; if it's the all section, we want to return nullptr as that's what it serializes as. */
 	UE_API const UHierarchySection* GetSectionData() const;
@@ -1035,7 +1120,7 @@ struct FHierarchySectionViewModel : FHierarchyElementViewModel
 	UE_API FText GetSectionTooltip() const;
 
 	void SetSectionImage(const FSlateBrush* InSectionImage) { SectionImage = InSectionImage; }
-	UE_API virtual const FSlateBrush* GetSectionImageBrush() const { return SectionImage ? SectionImage : FAppStyle::GetNoBrush(); }
+	virtual const FSlateBrush* GetSectionImageBrush() const { return SectionImage ? SectionImage : FAppStyle::GetNoBrush(); }
 	
 	bool IsAllSection() const { return GetData()->GetFName() == UDataHierarchyViewModelBase::AllSectionHierarchyObjectName || GetData()->GetFName() == UDataHierarchyViewModelBase::AllSectionSourceObjectName; }
 protected:
@@ -1068,7 +1153,7 @@ struct FHierarchyItemViewModel : FHierarchyElementViewModel
 {
 	FHierarchyItemViewModel(UHierarchyItem* InElement, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel) : FHierarchyElementViewModel(InElement, InParent, InHierarchyViewModel, InParent->IsForHierarchy()) {}
 	
-	virtual ~FHierarchyItemViewModel() override {}
+	virtual ~FHierarchyItemViewModel() override = default;
 
 	virtual FResultWithUserFeedback IsEditableByUser() override { return FResultWithUserFeedback(true); }
 	virtual FResultWithUserFeedback CanHaveChildren() const override { return false; }
@@ -1083,7 +1168,7 @@ struct FHierarchyItemViewModel : FHierarchyElementViewModel
 struct FHierarchyCategoryViewModel : FHierarchyElementViewModel
 {
 	FHierarchyCategoryViewModel(UHierarchyCategory* InCategory, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel) : FHierarchyElementViewModel(InCategory, InParent, InHierarchyViewModel, InParent->IsForHierarchy()) {}
-	virtual ~FHierarchyCategoryViewModel() override{}
+	virtual ~FHierarchyCategoryViewModel() override= default;
 
 	void SetCategoryName(FName InText) { GetDataMutable<UHierarchyCategory>()->SetCategoryName(InText); }
 	FText GetCategoryName() const { return GetData<UHierarchyCategory>()->GetCategoryAsText(); }
@@ -1105,9 +1190,9 @@ class FSectionDragDropOp : public FHierarchyDragDropOp
 public:
 	DRAG_DROP_OPERATOR_TYPE(FSectionDragDropOp, FHierarchyDragDropOp)
 
-	FSectionDragDropOp(TSharedPtr<FHierarchySectionViewModel> SectionViewModel) : FHierarchyDragDropOp(SectionViewModel) {}
-	
-	TWeakPtr<FHierarchySectionViewModel> GetDraggedSection() const { return StaticCastSharedPtr<FHierarchySectionViewModel>(DraggedElement.Pin()); }
+	FSectionDragDropOp(TSharedPtr<FHierarchySectionViewModel> SectionViewModel) : FHierarchyDragDropOp(FDataHierarchyDragDropContext({FDraggedElementEntry{SectionViewModel}})) {}
+
+	TWeakPtr<FHierarchySectionViewModel> GetDraggedSection() const { return StaticCastSharedPtr<FHierarchySectionViewModel>(GetDraggedElement().Pin()); }
 private:
 	UE_API virtual TSharedRef<SWidget> CreateCustomDecorator() const override;
 };

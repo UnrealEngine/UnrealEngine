@@ -112,7 +112,7 @@
 #include "Serialization/Archive.h"
 #include "SlateOptMacros.h"
 #include "SlotBase.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "SSocketChooser.h"
 #include "Styling/AppStyle.h"
 #include "Styling/ISlateStyle.h"
@@ -1397,7 +1397,7 @@ TSharedRef<ITableRow> FBlueprintVarActionDetails::OnGenerateWidgetForPropertyLis
 				.AutoWidth()
 			[
 				SNew(SCheckBox)
-					.IsChecked(true ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+					.IsChecked(ECheckBoxState::Checked)
 					.IsEnabled(false)
 			]
 		];
@@ -1706,7 +1706,7 @@ void FBlueprintVarActionDetails::PopulateCategories(SMyBlueprint* MyBlueprint, T
 	check(Blueprint != NULL);
 	if (Blueprint->SkeletonGeneratedClass == NULL)
 	{
-		UE_LOG(LogBlueprint, Error, TEXT("Blueprint %s has NULL SkeletonGeneratedClass in FBlueprintVarActionDetails::PopulateCategories().  Cannot Populate Categories."), *GetNameSafe(Blueprint));
+		UE_LOGF(LogBlueprint, Error, "Blueprint %ls has NULL SkeletonGeneratedClass in FBlueprintVarActionDetails::PopulateCategories().  Cannot Populate Categories.", *GetNameSafe(Blueprint));
 		return;
 	}
 
@@ -1730,14 +1730,15 @@ void FBlueprintVarActionDetails::PopulateCategories(SMyBlueprint* MyBlueprint, T
 
 	CategorySource.Reset();
 	CategorySource.Add(MakeShared<FText>(UEdGraphSchema_K2::VR_DefaultCategory));
-	for (const FAdditionalBlueprintCategory& AdditionalBlueprintCategory : GetDefault<UBlueprintEditorSettings>()->AdditionalBlueprintCategories)
+	FBlueprintEditorModule& BlueprintEditorModule = FModuleManager::LoadModuleChecked<FBlueprintEditorModule>("Kismet");
+	for (const UE::BlueprintEditor::FAdditionalCategory& Category : BlueprintEditorModule.GetAdditionalBlueprintCategories(Blueprint))
 	{
-		if (!AdditionalBlueprintCategory.Name.IsEmpty() && (AdditionalBlueprintCategory.ClassFilter.IsNull() ||
-			(Blueprint->ParentClass && Blueprint->ParentClass->IsChildOf(AdditionalBlueprintCategory.ClassFilter.TryLoadClass<UObject>()))))
+		if (IsNewCategorySource(Category.Category))
 		{
-			CategorySource.Add(MakeShared<FText>(AdditionalBlueprintCategory.Name));
+			CategorySource.Add(MakeShared<FText>(Category.Category));
 		}
 	}
+
 	for (const FName& VariableName : VisibleVariables)
 	{
 		FText Category = FBlueprintEditorUtils::GetBlueprintVariableCategory(Blueprint, VariableName, nullptr);
@@ -5747,7 +5748,11 @@ bool FBaseBlueprintGraphActionDetails::OnPinRenamed(UK2Node_EditablePinBase* Tar
 		// However, if we changed the function inputs at all, then we need to update any getter nodes that referenced the old name.
 		if (bHasFunctionEntryNode)
 		{
-			check(Graph);
+			if (!Graph)
+			{
+				// Function graph could be in the middle of being deleted
+				return false;
+			}
 
 			TArray<UK2Node_VariableGet*> GetterNodes;
 			Graph->GetNodesOfClass<UK2Node_VariableGet>(GetterNodes);
@@ -7427,12 +7432,18 @@ void FBlueprintComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLa
 					.OnTextCommitted(this, &FBlueprintComponentDetails::OnVariableCategoryTextCommitted, CachedNodePtr->GetVariableName())
 					.OnVerifyTextChanged_Lambda([&](const FText& InNewText, FText& OutErrorMessage) -> bool
 					{
+						UBlueprint* MyBlueprint = GetBlueprintObj();
+						if (!MyBlueprint)
+						{
+							// Probably during shutdown, just ignore the change
+							return false;
+						}
 						if (InNewText.IsEmpty())
 						{
 							OutErrorMessage = LOCTEXT("CategoryEmpty", "Cannot add a category with an empty string.");
 							return false;
 						}
-						if (InNewText.EqualTo(FText::FromString(GetBlueprintObj()->GetName())))
+						if (InNewText.EqualTo(FText::FromString(MyBlueprint->GetName())))
 						{
 							OutErrorMessage = LOCTEXT("CategoryEqualsBlueprintName", "Cannot add a category with the same name as the blueprint.");
 							return false;

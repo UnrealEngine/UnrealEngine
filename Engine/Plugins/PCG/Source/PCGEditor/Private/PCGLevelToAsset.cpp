@@ -3,15 +3,16 @@
 #include "PCGLevelToAsset.h"
 
 #include "PCGEditorModule.h"
+#include "PCGEditorSettings.h"
 #include "PCGEditorUtils.h"
 #include "PCGAssetExporterUtils.h"
 
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGPointArrayData.h"
+#include "Data/Registry/PCGDataFunctionRegistryHelpers.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
-#include "Helpers/PCGTagHelpers.h"
 #include "Metadata/PCGMetadata.h"
 
 #include "CoreGlobals.h"
@@ -19,12 +20,12 @@
 #include "FileHelpers.h"
 #include "IContentBrowserSingleton.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "Engine/LevelStreaming.h"
 #include "LevelInstance/LevelInstanceEditorInstanceActor.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
-#include "Materials/MaterialInstance.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Package.h"
 #include "WorldPartition/WorldPartition.h"
@@ -75,7 +76,7 @@ UPackage* UPCGLevelToAsset::CreateOrUpdatePCGAsset(UWorld* World, const FPCGAsse
 
 	if (ULevelStreaming::FindStreamingLevel(World->PersistentLevel) != nullptr)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Unable to create asset from sub-level. If level is currently loaded as a sub-level, unload it first and try exporting again."));
+		UE_LOGF(LogPCGEditor, Error, "Unable to create asset from sub-level. If level is currently loaded as a sub-level, unload it first and try exporting again.");
 		return nullptr;
 	}
 
@@ -91,7 +92,7 @@ UPackage* UPCGLevelToAsset::CreateOrUpdatePCGAsset(UWorld* World, const FPCGAsse
 
 	if (!Exporter)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Unable to create Level to Settings exporter."));
+		UE_LOGF(LogPCGEditor, Error, "Unable to create Level to Settings exporter.");
 		return nullptr;
 	}
 
@@ -113,14 +114,14 @@ UPackage* UPCGLevelToAsset::UpdateAsset(const FAssetData& PCGAsset)
 	UPCGDataAsset* Asset = Cast<UPCGDataAsset>(PCGAsset.GetAsset());
 	if (!Asset)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Asset '%s' isn't a PCG data asset or could not be properly loaded."), *PCGAsset.GetObjectPathString());
+		UE_LOGF(LogPCGEditor, Error, "Asset '%ls' isn't a PCG data asset or could not be properly loaded.", *PCGAsset.GetObjectPathString());
 		return nullptr;
 	}
 
 	UPackage* Package = Asset->GetPackage();
 	if (!Package)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Unable to retrieve package from Asset '%s'."), *PCGAsset.GetObjectPathString());
+		UE_LOGF(LogPCGEditor, Error, "Unable to retrieve package from Asset '%ls'.", *PCGAsset.GetObjectPathString());
 		return nullptr;
 	}
 
@@ -129,7 +130,7 @@ UPackage* UPCGLevelToAsset::UpdateAsset(const FAssetData& PCGAsset)
 
 	if (!World)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("PCG asset was unable to load world '%s'."), *Asset->ObjectPath.ToString());
+		UE_LOGF(LogPCGEditor, Error, "PCG asset was unable to load world '%ls'.", *Asset->ObjectPath.ToString());
 		return nullptr;
 	}
 
@@ -195,6 +196,7 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 	// Hardcoded attributes
 	const FName& MaterialAttributeName = PCGLevelToAssetConstants::MaterialAttributeName;
 	const FName& MeshAttributeName = PCGLevelToAssetConstants::MeshAttributeName;
+	const FName& SkeletalMeshAttributeName = PCGLevelToAssetConstants::SkeletalMeshAttributeName;
 	const FName& HierarchyDepthAttributeName = PCGLevelToAssetConstants::HierarchyDepthAttributeName;
 	const FName& ActorIndexAttributeName = PCGLevelToAssetConstants::ActorIndexAttributeName;
 	const FName& ParentIndexAttributeName = PCGLevelToAssetConstants::ParentIndexAttributeName;
@@ -203,24 +205,17 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 	// Attribute setup on the points
 	FPCGMetadataAttribute<FSoftObjectPath>* MaterialAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(MaterialAttributeName, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 	FPCGMetadataAttribute<FSoftObjectPath>* MeshAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(MeshAttributeName, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
+	FPCGMetadataAttribute<FSoftObjectPath>* SkeletalMeshAttribute = PointMetadata->CreateAttribute<FSoftObjectPath>(SkeletalMeshAttributeName, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 	FPCGMetadataAttribute<int64>* HierarchyDepthAttribute = PointMetadata->CreateAttribute<int64>(HierarchyDepthAttributeName, 0, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 	FPCGMetadataAttribute<int64>* ActorIndexAttribute = PointMetadata->CreateAttribute<int64>(ActorIndexAttributeName, -1, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 	FPCGMetadataAttribute<int64>* ParentIndexAttribute = PointMetadata->CreateAttribute<int64>(ParentIndexAttributeName, -1, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 	FPCGMetadataAttribute<FTransform>* RelativeTransformAttribute = PointMetadata->CreateAttribute<FTransform>(RelativeTransformAttributeName, FTransform::Identity, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 
-	// Map from raw/unsanitized tag name to corresponding attribute.
+	// Map from raw/unsanitized tag name to corresponding attribute - shared across all actor iterations.
 	TMap<FName, FPCGMetadataAttributeBase*> TagToAttributeMap;
 
 	// Relationship Tag:SanitizedName is many:1, so keep track of which sanitized names are created so we don't attempt to create the same one multiple times.
 	TSet<FName> SanitizedAttributeNames;
-
-	TSet<FName> ReservedTags;
-	ReservedTags.Add(MaterialAttributeName);
-	ReservedTags.Add(MeshAttributeName);
-	ReservedTags.Add(HierarchyDepthAttributeName);
-	ReservedTags.Add(ActorIndexAttributeName);
-	ReservedTags.Add(ParentIndexAttributeName);
-	ReservedTags.Add(RelativeTransformAttributeName);
 
 	// Hierarchy root point
 	{
@@ -317,43 +312,63 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 		}
 	};
 
-	auto IsActorExcluded = [LevelInstanceSubsystem, &GetAttachParentActor](AActor* InActor)
+	const UPCGEditorProjectSettings* EditorProjectSettings = UPCGEditorProjectSettings::StaticClass()->GetDefaultObject<UPCGEditorProjectSettings>();
+	const TArray<TSubclassOf<AActor>>& RootExcludedClasses = EditorProjectSettings->PCGLevelToAssetExcludedActorClasses;
+
+	// Cache of already processed classes
+	TSet<TSubclassOf<AActor>> IncludedActorClasses;
+	TSet<TSubclassOf<AActor>> ExcludedActorClasses;
+	ExcludedActorClasses.Append(RootExcludedClasses);
+
+	TFunction<bool(AActor*)> IsActorExcluded = [LevelInstanceSubsystem, &GetAttachParentActor, &RootExcludedClasses, &ExcludedActorClasses, &IncludedActorClasses, &IsActorExcluded](AActor* InActor)
 	{
 		if (InActor->ActorHasTag(PCGLevelToAssetConstants::ExcludedActorTag))
 		{
 			return true;
 		}
 
-		// Check Level Instance Hierarchy first
-		if (InActor->IsInLevelInstance())
+		// Check for project specific class exclusions
+		if (!RootExcludedClasses.IsEmpty())
 		{
-			bool bExcluded = false;
-			LevelInstanceSubsystem->ForEachLevelInstanceAncestors(InActor, [&bExcluded](ILevelInstanceInterface* Ancestor)
+			TSubclassOf<AActor> ActorClass(InActor->GetClass());
+			if (ExcludedActorClasses.Contains(ActorClass))
 			{
-				AActor* AncestorActor = CastChecked<AActor>(Ancestor);
-				if (AncestorActor->ActorHasTag(PCGLevelToAssetConstants::ExcludedActorTag))
+				return true;
+			}
+			// If not already processed inclusion then process actor class
+			else if (!IncludedActorClasses.Contains(ActorClass))
+			{
+				for (const TSubclassOf<AActor>& ExcludedActorClass : RootExcludedClasses)
 				{
-					bExcluded = true;
-					return false;
+					if (ActorClass->IsChildOf(ExcludedActorClass))
+					{
+						ExcludedActorClasses.Add(ActorClass);
+						return true;
+					}
 				}
-				return true;
-			});
 
-			if (bExcluded)
-			{
-				return true;
+				IncludedActorClasses.Add(ActorClass);
 			}
 		}
 
-		// Check Attachment next (which will go passed Level Instance Hierarchy)
-		AActor* AttachParent = GetAttachParentActor(InActor);
-		while (AttachParent)
+		// Check Level Instance Hierarchy first (calling IsActorExcluded will go up hierarchy)
+		if (InActor->IsInLevelInstance())
 		{
-			if (AttachParent->ActorHasTag(PCGLevelToAssetConstants::ExcludedActorTag))
+			if (ILevelInstanceInterface* ParentLevelInstance = LevelInstanceSubsystem->GetParentLevelInstance(InActor))
 			{
-				return true;
+				AActor* AncestorActor = CastChecked<AActor>(ParentLevelInstance);
+				if (IsActorExcluded(AncestorActor))
+				{
+					return true;
+				}
 			}
-			AttachParent = GetAttachParentActor(AttachParent);
+		}
+
+		// Check Attachment hierarchy next  (calling IsActorExcluded will go up hierarchy)
+		AActor* AttachParent = GetAttachParentActor(InActor);
+		if (AttachParent && IsActorExcluded(AttachParent))
+		{
+			return true;
 		}
 
 		return false;
@@ -398,8 +413,24 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 		return true;
 	});
 
+	// Prepare actor parsing context - we'll set only the non-actor relevant things here.
+	FPCGActorMeshParsingContext Context;
+	Context.PointData = PointData;
+	Context.PointMetadata = PointMetadata;
+	Context.MeshAttribute = MeshAttribute;
+	Context.SkeletalMeshAttribute = SkeletalMeshAttribute;
+	Context.MaterialAttribute = MaterialAttribute;
+	Context.ActorIndexAttribute = ActorIndexAttribute;
+	Context.ParentIndexAttribute = ParentIndexAttribute;
+	Context.RelativeTransformAttribute = RelativeTransformAttribute;
+	Context.HierarchyDepthAttribute = HierarchyDepthAttribute;
+	Context.TagToAttributeMap = &TagToAttributeMap;
+	Context.SanitizedAttributeNames = &SanitizedAttributeNames;
+	Context.bOnlyMeshComponents = true;
+	Context.bIgnorePCGCreatedComponents = false;
+
 	// Create points
-	UPCGActorHelpers::ForEachActorInWorld(World, AActor::StaticClass(), [&](AActor* Actor)
+	UPCGActorHelpers::ForEachActorInWorld(World, AActor::StaticClass(), [&ExcludedActors, &AllActorBounds, &ActorIndexMap, &GetAttachParentActor, &Context](AActor* Actor)
 	{
 		// TODO Actor-level decisions if any; if the actor is "consumed" at this step, make sure to update AllActorBounds as well.
 
@@ -408,57 +439,17 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 			return true;
 		}
 
-		// Otherwise, parse "known" actor components
-		TArray<UStaticMeshComponent*> SMCs;
-		Actor->GetComponents(SMCs);
-
-		if (SMCs.IsEmpty()) // early out
+		// Only process actors with static mesh components/skinned mesh components.
+		if (!Actor->GetComponentByClass<UStaticMeshComponent>() && !Actor->GetComponentByClass<USkinnedMeshComponent>())
 		{
 			return true;
 		}
 
-		const FBox ActorBounds = PCGHelpers::GetActorBounds(Actor, /*bIgnorePCGCreatedComponents=*/true);
-		AllActorBounds += ActorBounds;
+		// implementation note: we're not ignoring pcg generated components here because they'll be parsed regardless, and the PCG component itself would be lost
+		AllActorBounds += PCGHelpers::GetActorBounds(Actor, /*bIgnorePCGCreatedComponents=*/false);
 
 		const FActorEntry& ActorEntry = ActorIndexMap[Actor];
-
-		for (FName ActorTag : ActorEntry.Tags)
-		{
-			PCG::Private::FParseTagResult TagData(ActorTag);
-
-			if (!TagData.IsValid())
-			{
-				continue;
-			}
-
-			FName OriginalAttributeName(TagData.GetOriginalAttribute());
-			FName SanitizedAttributeName(TagData.Attribute);
-
-			// Check if we can safely skip that tag
-			if (ReservedTags.Contains(SanitizedAttributeName) || TagToAttributeMap.Contains(OriginalAttributeName) || SanitizedAttributeNames.Contains(SanitizedAttributeName))
-			{
-				continue;
-			}
-
-			// Try to create the attribute
-			if (!PCG::Private::CreateAttributeFromTag(TagData, PointMetadata))
-			{
-				continue;
-			}
-
-			// Log warning if we sanitized some values
-			if (TagData.HasBeenSanitized())
-			{
-				UE_LOG(LogPCGEditor, Warning, TEXT("Sanitized tag string on actor '%s' to remove invalid characters: '%s' -> '%s'"), *Actor->GetName(), *TagData.GetOriginalAttribute(), *TagData.Attribute);
-			}
-
-			TagToAttributeMap.Add(OriginalAttributeName, PointMetadata->GetMutableAttribute(SanitizedAttributeName));
-			SanitizedAttributeNames.Add(SanitizedAttributeName);
-		}
-
-		// Prepare actor-level data that's propagated to all points
 		const FTransform& ActorTransform = Actor->GetTransform();
-		const int64 ActorIndex = ActorEntry.Index;
 		AActor* ParentActor = ActorEntry.AttachmentParent;
 		const int64 ParentActorIndex = ParentActor ? ActorIndexMap[ParentActor].Index : 0;
 		const FTransform RelativeTransform = ParentActor ? ActorTransform.GetRelativeTransform(ParentActor->GetTransform()) : ActorTransform;
@@ -471,94 +462,14 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 			ParentActor = GetAttachParentActor(ParentActor);
 		}
 
-		auto MakePoint = [&](int32 PointIndex, const FTransform& Transform, const FSoftObjectPath& MeshPath, const FBox& MeshBounds, const TArray<UMaterialInterface*>& MeshMaterials)
-		{
-			TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange();
-			TPCGValueRange<int32> SeedRange = PointData->GetSeedValueRange();
-			TPCGValueRange<FVector> BoundsMinRange = PointData->GetBoundsMinValueRange();
-			TPCGValueRange<FVector> BoundsMaxRange = PointData->GetBoundsMaxValueRange();
-			TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+		// Setup the per-actor data in the actor parsing context struct
+		Context.ActorIndex = ActorEntry.Index;
+		Context.ParentIndex = ParentActorIndex;
+		Context.RelativeTransform = RelativeTransform;
+		Context.HierarchyDepth = HierarchyDepth;
+		Context.ActorTags = &ActorEntry.Tags;
 
-			TransformRange[PointIndex] = Transform;
-			SeedRange[PointIndex] = PCGHelpers::ComputeSeedFromPosition(Transform.GetLocation());
-			BoundsMinRange[PointIndex] = MeshBounds.Min;
-			BoundsMaxRange[PointIndex] = MeshBounds.Max;
-			
-			int64& MetadataEntry = MetadataEntryRange[PointIndex];
-			PointMetadata->InitializeOnSet(MetadataEntry);
-			MeshAttribute->SetValue(MetadataEntry, MeshPath);
-
-			if (!MeshMaterials.IsEmpty())
-			{
-				// Avoid references to materials that are not public assets to avoid invalid references, in this case we reference the first parent asset we find.
-				UMaterialInterface* Material = MeshMaterials[0];
-				UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(Material);
-				while (MaterialInstance && !MaterialInstance->IsAsset())
-				{
-					Material = MaterialInstance->Parent;
-					MaterialInstance = Cast<UMaterialInstance>(Material);
-				}
-
-				MaterialAttribute->SetValue(MetadataEntry, FSoftObjectPath(Material));
-			}
-
-			ActorIndexAttribute->SetValue(MetadataEntry, ActorIndex);
-			ParentIndexAttribute->SetValue(MetadataEntry, ParentActorIndex);
-			RelativeTransformAttribute->SetValue(MetadataEntry, RelativeTransform);
-			HierarchyDepthAttribute->SetValue(MetadataEntry, HierarchyDepth);
-
-			// For all tags, if the tag is of format 'Name:Value' then create attribute Name and assign Value, otherwise
-			// create a boolean attribute with the name given by the sanitized tag string.
-			for (FName ActorTag : ActorEntry.Tags)
-			{
-				// Implementation note: we don't set values directly from the tag in the eventuality that there are some name collisions
-				PCG::Private::FParseTagResult TagData(ActorTag);
-
-				if (TagData.IsValid() && TagToAttributeMap.Contains(FName(TagData.GetOriginalAttribute())))
-				{
-					PCG::Private::SetAttributeFromTag(TagData, PointMetadata, MetadataEntry);
-				}
-			}
-		};
-
-		for (UStaticMeshComponent* SMC : SMCs)
-		{
-			TObjectPtr<UStaticMesh> StaticMesh = SMC->GetStaticMesh();
-
-			if (!StaticMesh)
-			{
-				continue;
-			}
-
-			const FSoftObjectPath MeshPath(StaticMesh);
-			const FBox MeshBounds = StaticMesh->GetBoundingBox();
-			TArray<UMaterialInterface*> Materials = SMC->GetMaterials();
-
-			const int FirstIndex = PointData->GetNumPoints();
-
-			// For all instances (or a single instance if this is a static mesh and not an ISM)
-			// if a static mesh -> use actor transform (which might be wrong?)
-			// if ISM -> get instance transform in world space
-			if (UInstancedStaticMeshComponent* ISMC = Cast<UInstancedStaticMeshComponent>(SMC))
-			{
-				const int InstanceCount = ISMC->GetNumInstances();
-				
-				PointData->SetNumPoints(PointData->GetNumPoints() + InstanceCount);
-				for (int I = 0; I < InstanceCount; ++I)
-				{
-					FTransform InstanceTransform;
-					ISMC->GetInstanceTransform(I, InstanceTransform, /*bWorldSpace=*/true);
-
-					MakePoint(FirstIndex+I, InstanceTransform, MeshPath, MeshBounds, Materials);
-				}
-			}
-			else
-			{
-				PointData->SetNumPoints(PointData->GetNumPoints() + 1);
-				MakePoint(FirstIndex, SMC->GetComponentTransform(), MeshPath, MeshBounds, Materials);
-			}
-		}
-
+		Context.ParseActorComponents(Actor);
 		return true;
 	});
 

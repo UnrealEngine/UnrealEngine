@@ -3,16 +3,19 @@
 #include "MassExecutionContext.h"
 #include "MassArchetypeData.h"
 #include "MassEntityManager.h"
+#include "MassEntityLinkFragments.h"
+#include "MassSubsystemAccess.h"
+#include "MassProcessor.h"
 #if WITH_MASSENTITY_DEBUG
 #include "MassDebugger.h"
 #endif // WITH_MASSENTITY_DEBUG
-#include "MassTestableEnsures.h"
+#include "Mass/TestableEnsures.h"
 
 //-----------------------------------------------------------------------------
 // FMassExecutionContext
 //-----------------------------------------------------------------------------
 FMassExecutionContext::FMassExecutionContext(FMassEntityManager& InEntityManager, const float InDeltaTimeSeconds, const bool bInFlushDeferredCommands)
-	: SubsystemAccess(InEntityManager.GetWorld())
+	: SubsystemAccessPtr(MakeUnique<FMassSubsystemAccess>(&InEntityManager))
 	, DeltaTimeSeconds(InDeltaTimeSeconds)
 	, EntityManager(InEntityManager.AsShared())
 	, bFlushDeferredCommands(bInFlushDeferredCommands)
@@ -22,10 +25,9 @@ FMassExecutionContext::FMassExecutionContext(FMassEntityManager& InEntityManager
 FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other)
 	: EntityManager(Other.EntityManager)
 {
-	// we're using assignment operator here as a setup helper, as per operator=='s comment.
+	// Delegate to operator= so copy logic lives in one place; operator= intentionally
+	// excludes QueriesStack and processing callbacks (see comment in operator= body).
 	*this = Other;
-
-	QueriesStack.Reset();
 }
 
 FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other, FMassEntityQuery& Query, const TSharedPtr<FMassCommandBuffer>& InCommandBuffer)
@@ -35,6 +37,56 @@ FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other,
 	QueriesStack.Add(Other.QueriesStack.Last());
 	SetDeferredCommandBuffer(InCommandBuffer);
 }
+
+// Hand-written because TUniquePtr<FMassSubsystemAccess> is not copyable (need deep copy via
+// MakeUnique), and because we intentionally skip QueriesStack and processing callbacks — callers
+// manage those explicitly after copy. Every data member of FMassExecutionContext must appear here;
+// if you add a member to the struct, add it to this operator too.
+// @todo MassCore migration: once FMassSubsystemAccess no longer needs to be pimpl'd behind
+// TUniquePtr (i.e. once the MassSubsystemAccess.h include can be removed from this header),
+// revert to an inline member and = default this operator.
+FMassExecutionContext& FMassExecutionContext::operator=(const FMassExecutionContext& Other)
+{
+	if (this != &Other)
+	{
+		LinkedEntityView = Other.LinkedEntityView;
+		CachedIndirectEntityView = Other.CachedIndirectEntityView;
+		SubsystemAccessPtr = MakeUnique<FMassSubsystemAccess>(*Other.SubsystemAccessPtr);
+		DeferredCommandBuffer = Other.DeferredCommandBuffer;
+		EntityListView = Other.EntityListView;
+		EntityCollection = Other.EntityCollection;
+		AuxData = Other.AuxData;
+		DeltaTimeSeconds = Other.DeltaTimeSeconds;
+		CurrentArchetypeCompositionBitSet = Other.CurrentArchetypeCompositionBitSet;
+#if WITH_MASSENTITY_DEBUG
+		DebugColor = Other.DebugColor;
+#endif
+		EntityManager = Other.EntityManager;
+		// Note: QueriesStack is intentionally not copied — callers manage it explicitly.
+		// Note: PreQueryCallbackFunc, PostQueryCallbackFunc, and ChunkQueueFunc are intentionally
+		// not copied — they are set by the processing queue on the copy after construction
+		// (see FProcessorWorker::ExecuteProcessor in MassProcessingQueueTypes.cpp).
+		IteratorSerialNumberGenerator = Other.IteratorSerialNumberGenerator;
+		ExecutionType = Other.ExecutionType;
+		bFlushDeferredCommands = Other.bFlushDeferredCommands;
+		bHasSparseRequirements = Other.bHasSparseRequirements;
+		ArchetypeDataPtr = Other.ArchetypeDataPtr;
+		ChunkEntityIndex = Other.ChunkEntityIndex;
+#if WITH_MASSENTITY_DEBUG
+		DebugExecutionDescription = Other.DebugExecutionDescription;
+		DebugProcessor = Other.DebugProcessor;
+#endif
+		ActiveEntityCreationRequirements = Other.ActiveEntityCreationRequirements;
+		FragmentViews = Other.FragmentViews;
+		ChunkFragmentViews = Other.ChunkFragmentViews;
+		ConstSharedFragmentViews = Other.ConstSharedFragmentViews;
+		SharedFragmentViews = Other.SharedFragmentViews;
+		RequestedSparseElementsAccess = Other.RequestedSparseElementsAccess;
+	}
+	return *this;
+}
+
+FMassExecutionContext::FMassExecutionContext(FMassExecutionContext&& Other) = default;
 
 FMassExecutionContext::~FMassExecutionContext()
 {
@@ -55,17 +107,26 @@ void FMassExecutionContext::ClearExecutionData()
 	ChunkFragmentViews.Reset();
 	ConstSharedFragmentViews.Reset();
 	SharedFragmentViews.Reset();
-	CurrentArchetypeCompositionDescriptor.Reset();
+	RequestedSparseElementsAccess.Reset();
+	CurrentArchetypeCompositionBitSet.Reset();
 	EntityListView = {};
-	ChunkSerialModificationNumber = -1;
+	ChunkEntityIndex = {};
+	ArchetypeDataPtr = nullptr;
+	bHasSparseRequirements = false;
 #if WITH_MASSENTITY_DEBUG
 	DebugColor = FColor();
 #endif // WITH_MASSENTITY_DEBUG
 }
 
+void FMassExecutionContext::SetCurrentArchetype(FMassArchetypeData& Archetype)
+{
+	CurrentArchetypeCompositionBitSet = Archetype.GetCompositionBitSet();
+	ArchetypeDataPtr = &Archetype;
+}
+
 bool FMassExecutionContext::CacheSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements)
 {
-	return SubsystemAccess.CacheSubsystemRequirements(SubsystemRequirements);
+	return SubsystemAccessPtr->CacheSubsystemRequirements(SubsystemRequirements);
 }
 
 void FMassExecutionContext::SetEntityCollection(const FMassArchetypeEntityCollection& InEntityCollection)
@@ -118,11 +179,57 @@ void FMassExecutionContext::SetFragmentRequirements(const FMassFragmentRequireme
 			SharedFragmentViews.Emplace(Requirement);
 		}
 	}
+
+	RequestedSparseElementsAccess.Reset();
+	bHasSparseRequirements = FragmentRequirements.HasSparseRequirements();
+	if (bHasSparseRequirements)
+	{
+		RequestedSparseElementsAccess = FragmentRequirements.GetRequiredAllSparseElements()
+			+ FragmentRequirements.GetRequiredAnySparseElements()
+			+ FragmentRequirements.GetRequiredOptionalSparseElements();
+	}
 }
 
-UWorld* FMassExecutionContext::GetWorld() 
+UWorld* FMassExecutionContext::GetWorld() const
 { 
 	return EntityManager->GetWorld(); 
+}
+
+void FMassExecutionContext::BindLinkedEntity()
+{
+	check(QueriesStack.Num());
+	if (QueriesStack.Last().Query->HasLinkedEntityRequirements())
+	{
+		// find an indirect entity handle to bind to the query
+		for (FConstSharedFragmentView& SharedFragmentView : ConstSharedFragmentViews)
+		{
+			const UScriptStruct* ScriptStruct = SharedFragmentView.FragmentView.GetScriptStruct();
+			if (ScriptStruct && ScriptStruct->IsChildOf(FMassEntityLinkFragment::StaticStruct()))
+			{
+				const FMassEntityLinkFragment& IndirectEntityFragment =
+					UE::StructUtils::GetStructRef<FMassEntityLinkFragment>(ScriptStruct, SharedFragmentView.FragmentView.GetMemory());
+
+				BindLinkedEntity(IndirectEntityFragment);
+				break;
+			}
+		}
+		checkf(LinkedEntityView.IsSet(), TEXT("Linked Entity access requirement specified but no const shared LinkedEntityFragment required"));
+	}
+}
+
+void FMassExecutionContext::BindLinkedEntity(const FMassEntityLinkFragment& EntityLinkFragment)
+{
+	check(QueriesStack.Num());
+	checkfSlow(
+		ConstSharedFragmentViews.ContainsByPredicate(
+			[&EntityLinkFragment](const FConstSharedFragmentView& Element)
+			{
+				const void* ElemMem = Element.FragmentView.GetMemory();
+				return ElemMem == static_cast<const void*>(&EntityLinkFragment);
+			})
+		, TEXT("EntityLinkFragment must be included in the const shared fragments of the current query"));
+
+	LinkedEntityView = FMassEntityView(EntityManager.Get(), EntityLinkFragment.LinkedEntityHandle);
 }
 
 void FMassExecutionContext::PushQuery(FMassEntityQuery& InQuery)
@@ -161,6 +268,9 @@ void FMassExecutionContext::PushQuery(FMassEntityQuery& InQuery)
 	}
 #endif // WITH_MASSENTITY_DEBUG
 
+	RuntimeData.PreviousEntityCreationRequirements = ActiveEntityCreationRequirements;
+	ActiveEntityCreationRequirements = &InQuery.GetEntityCreationRequirements();
+
 	RuntimeData.IteratorSerialNumber = ++IteratorSerialNumberGenerator;
 }
 
@@ -170,6 +280,8 @@ void FMassExecutionContext::PopQuery(const FMassEntityQuery& InQuery)
 	checkf(&InQuery == RuntimeData.Query, TEXT("Queries are stored in a stack and as such it requires elements to be added in LIFO order"));
 
 	SetSubsystemRequirementBits(RuntimeData.ConstSubsystemsBitSet, RuntimeData.MutableSubsystemsBitSet);
+
+	ActiveEntityCreationRequirements = RuntimeData.PreviousEntityCreationRequirements;
 
 	QueriesStack.RemoveAt(QueriesStack.Num() - 1, EAllowShrinking::No);
 }
@@ -184,10 +296,91 @@ FMassExecutionContext::FEntityIterator FMassExecutionContext::CreateEntityIterat
 	return FEntityIterator(*this, QueriesStack.Last());
 }
 
+FMassExecutionContext::FSparseEntityIterator FMassExecutionContext::CreateSparseEntityIterator()
+{
+	testableCheckfReturn(QueriesStack.Num()
+		, return {}
+		, TEXT("Attempting to create a Sparse Entity Iterator when no entity query is being executed."));
+	return FSparseEntityIterator(FEntityIterator(*this, QueriesStack.Last()));
+}
+
+FMassEntityHandle FMassExecutionContext::CreateEntity(const FMassArchetypeHandle& ArchetypeHandle,
+	const FMassArchetypeSharedFragmentValues& SharedValues)
+{
+	checkf(ActiveEntityCreationRequirements != nullptr, TEXT("Attempting to create an entity without declaring FMassEntityCreationRequirements"));
+#if WITH_MASSENTITY_DEBUG
+	// this check is a bit slow and very unlikely to fail for anyone other than the programmer implementing the processors calling this
+	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
+	checkf(ActiveEntityCreationRequirements->Contains(ArchetypeData.GetCompositionBitSet()), TEXT("Declared FMassEntityCreationRequirements do not allow creating entities of the requested archetype"));
+#endif
+	FMassEntityHandle EntityHandle = EntityManager->CreateEntityAsyncUnsafe(ArchetypeHandle, SharedValues);
+
+	return EntityHandle;
+}
+
+void FMassExecutionContext::BuildEntity(const FMassArchetypeHandle& ArchetypeHandle, const FMassEntityHandle& EntityHandle, const FMassArchetypeSharedFragmentValues& SharedValues)
+{
+	checkf(ActiveEntityCreationRequirements != nullptr, TEXT("Attempting to create an entity without declaring EntityCreationRequirements"));
+#if WITH_MASSENTITY_DEBUG
+	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
+	checkf(ActiveEntityCreationRequirements->Contains(ArchetypeData.GetCompositionBitSet()), TEXT("Declared FMassEntityCreationRequirements do not allow creating entities of the requested archetype"));
+#endif
+	EntityManager->BuildEntityAsyncUnsafe(ArchetypeHandle, EntityHandle, SharedValues);
+}
+
+void FMassExecutionContext::BatchCreateEntities(const FMassArchetypeHandle& ArchetypeHandle
+	, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const int32 Count, TArray<FMassEntityHandle>& InOutEntities)
+{
+	checkf(ActiveEntityCreationRequirements != nullptr, TEXT("Attempting to create an entity without declaring FMassEntityCreationRequirements"));
+#if WITH_MASSENTITY_DEBUG
+	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
+	checkf(ActiveEntityCreationRequirements->Contains(ArchetypeData.GetCompositionBitSet()), TEXT("Declared FMassEntityCreationRequirements do not allow creating entities of the requested archetype"));
+#endif
+
+	EntityManager->BatchCreateEntitiesAsyncUnsafe(ArchetypeHandle, SharedFragmentValues, Count, InOutEntities);
+}
+
 FMassExecutionContext& FMassExecutionContext::GetDummyInstance()
 {
 	static FMassExecutionContext DummyContext(*TSharedRef<FMassEntityManager>(MakeShareable(new FMassEntityManager())));
 	return DummyContext;
+}
+
+bool FMassExecutionContext::SetCurrentChunk(const int32 ChunkIndex, const FMassArchetypeChunk& Chunk)
+{
+	if (bHasSparseRequirements == false || ExecuteSparseChunkFilterImpl(Chunk))
+	{
+		ChunkEntityIndex = FMassEntityInChunkDataHandle(Chunk.GetRawMemory(), 0, ChunkIndex, Chunk.GetSerialModificationNumber());
+		return true;
+	}
+	ChunkEntityIndex = {};
+	return false;
+}
+
+FStructView FMassExecutionContext::GetSparseElementInternal(TNotNull<const UScriptStruct*> ElementType, const FMassEntityHandle EntityHandle) const
+{
+	return EntityManager->GetMutableSparseElementDataForEntity(ElementType, EntityHandle);
+}
+
+bool FMassExecutionContext::HasSparseElement(TNotNull<const UScriptStruct*> ElementType, const FEntityIterator& EntityIterator) const
+{
+	return ArchetypeDataPtr && ArchetypeDataPtr->HasSparseElementForEntity(ElementType, EntityListView[EntityIterator]);
+}
+
+bool FMassExecutionContext::ExecuteSparseElementsFilterImpl(const FSparseEntityIterator& EntityIt) const
+{
+	// @todo we could gain some perf if we cached required sparse elements bitsets as member variables. Needs perf measuring if worth it.
+	checkSlow(ArchetypeDataPtr);
+	const FMassEntityInChunkDataHandle EntityInChunkHandle(ChunkEntityIndex, EntityIt);
+	return ArchetypeDataPtr->DoesEntityMatchSparseComposition(EntityInChunkHandle
+		, QueriesStack.Last().Query->GetRequiredAllSparseElements()
+		, QueriesStack.Last().Query->GetRequiredAnySparseElements()
+		, QueriesStack.Last().Query->GetRequiredNoneSparseElements());
+}
+
+inline bool FMassExecutionContext::ExecuteSparseChunkFilterImpl(const FMassArchetypeChunk& Chunk) const
+{
+	return Chunk.DoesMatchComposition(QueriesStack.Last().Query->GetRequiredAllSparseElements(), QueriesStack.Last().Query->GetRequiredAnySparseElements());
 }
 
 //-----------------------------------------------------------------------------

@@ -12,7 +12,7 @@ namespace EpicGames.Horde.Issues.Handlers
 	[IssueHandler]
 	public class ContentIssueHandler : IssueHandler
 	{
-		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
+		readonly List<IssueEventGroup> _issues = [];
 
 		static bool IsMatchingEventId(EventId eventId) => eventId == KnownLogEvents.Engine_AssetLog;
 		static bool IsMaskedEventId(EventId eventId) => eventId == KnownLogEvents.ExitCode;
@@ -28,7 +28,7 @@ namespace EpicGames.Horde.Issues.Handlers
 				EventId eventId = issueEvent.EventId.Value;
 				if (IsMatchingEventId(eventId))
 				{
-					IssueEventGroup issue = new IssueEventGroup("Content", "{Severity} in {Files}", IssueChangeFilter.Content);
+					IssueEventGroup issue = new("Content", "{Severity} in {Files}", IssueChangeFilter.Content);
 					issue.Events.Add(issueEvent);
 					issue.Keys.AddAssets(issueEvent);
 					_issues.Add(issue);

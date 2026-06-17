@@ -5,52 +5,94 @@
 =============================================================================*/
 
 #include "CoreMinimal.h"
-#include "Stats/Stats.h"
-#include "Misc/MemStack.h"
-#include "RHIDefinitions.h"
-#include "HAL/IConsoleManager.h"
-#include "Async/TaskGraphInterfaces.h"
-#include "RHI.h"
-#include "HitProxies.h"
-#include "ShaderParameters.h"
-#include "RenderResource.h"
-#include "RendererInterface.h"
-#include "PrimitiveViewRelevance.h"
-#include "UniformBuffer.h"
-#include "Shader.h"
-#include "StaticBoundShaderState.h"
-#include "SceneUtils.h"
-#include "Materials/Material.h"
-#include "RHIStaticStates.h"
-#include "PostProcess/SceneRenderTargets.h"
-#include "GlobalShader.h"
-#include "MaterialShaderType.h"
-#include "MaterialShader.h"
-#include "MeshMaterialShader.h"
-#include "ShaderBaseClasses.h"
-#include "ShadowRendering.h"
-#include "SceneRendering.h"
-#include "ScenePrivate.h"
-#include "PostProcess/SceneFilterRendering.h"
-#include "ScreenRendering.h"
 #include "ClearQuad.h"
-#include "PipelineStateCache.h"
-#include "MeshPassProcessor.inl"
-#include "VisualizeTexture.h"
+#include "CommonRenderResources.h"
+#include "Containers/ArrayView.h"
+#include "Containers/SparseSet.h"
+#include "Containers/StaticArray.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "DecalRenderingShared.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
+#include "GlobalShader.h"
 #include "GPUScene.h"
-#include "SceneTextureReductions.h"
-#include "RendererModule.h"
-#include "PixelShaderUtils.h"
-#include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
-#include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "Rendering/NaniteResources.h"
-#include "Rendering/NaniteStreamingManager.h"
-#include "Shadows/ShadowSceneRenderer.h"
+#include "HAL/IConsoleManager.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
+#include "InstanceCulling/InstanceCullingContext.h"
+#include "InstanceCulling/InstanceCullingManager.h"
+#include "LightRendering.h"
+#include "LightSceneInfo.h"
+#include "LightSceneProxy.h"
+#include "Logging/LogMacros.h"
+#include "MaterialDomain.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "MaterialShader.h"
+#include "MaterialShaderType.h"
+#include "MaterialShared.h"
+#include "Math/Color.h"
+#include "MeshBatch.h"
+#include "MeshDrawCommands.h"
+#include "MeshDrawShaderBindings.h"
+#include "MeshMaterialShader.h"
+#include "MeshMaterialShaderType.h"
+#include "MeshPassProcessor.h"
+#include "MeshPassProcessor.inl"
+#include "Misc/LargeWorldCoordinates.h"
+#include "MultiGPU.h"
+#include "Nanite/Nanite.h"
+#include "Nanite/NaniteCullRaster.h"
+#include "Nanite/NaniteShared.h"
+#include "NaniteSceneProxy.h"
+#include "PipelineStateCache.h"
+#include "PostProcess/SceneFilterRendering.h"
+#include "PrimitiveSceneInfo.h"
+#include "PrimitiveSceneProxy.h"
+#include "PrimitiveViewRelevance.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "PSOPrecache.h"
+#include "PSOPrecacheMaterial.h"
+#include "ReadOnlyCVARCache.h"
 #include "RenderCore.h"
+#include "RendererInterface.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "Rendering/NaniteStreamingManager.h"
+#include "RenderResource.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIContext.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "SceneExtensions.h"
+#include "SceneInterface.h"
+#include "SceneManagement.h"
+#include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneRenderTargetParameters.h"
+#include "SceneTextureReductions.h"
+#include "SceneTextures.h"
+#include "SceneTexturesConfig.h"
+#include "SceneTypes.h"
+#include "SceneUniformBuffer.h"
+#include "SceneUtils.h"
+#include "SceneView.h"
+#include "ScreenRendering.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
 #include "ShaderPlatformCachedIniValue.h"
+#include "ShadowRendering.h"
+#include "Shadows/ShadowSceneRenderer.h"
+#include "Shadows/CSMSceneExtension.h"
+#include "ShowFlags.h"
+#include "Stats/Stats.h"
+#include "SystemTextures.h"
+#include "Tasks/Pipe.h"
+#include "Tasks/Task.h"
 #include "UnrealEngine.h"
+#include "VertexFactory.h"
+#include "VirtualShadowMaps/VirtualShadowMapArray.h"
 
 static float GShadowLODDistanceFactor = 1;
 static FAutoConsoleVariableRef CVarShadowScreenMultiple(
@@ -123,7 +165,8 @@ IMPLEMENT_SHADER_TYPE(template<>, TScreenVSForGS<true>, TEXT("/Engine/Private/Sc
 static TAutoConsoleVariable<int32> CVarShouldBeginDeferredCullingAfterShadowRendering(
 	TEXT("r.Shadow.ShouldBeginDeferredCullingAfterShadowRendering"),
 	1,
-	TEXT("Temporary: If turned on, a new deferred scope of instance culling will be started directly after shadow depth rendering (iff instance occlusion culling is enabled) to work around a bug."),
+	TEXT("If turned on (default), a new deferred scope of instance culling will be started directly after shadow depth rendering (iff instance occlusion culling is enabled).\n")\
+	TEXT("  This has a mild performance benefit on some platforms."),
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<int32> CVarNaniteShadows(
@@ -145,7 +188,6 @@ TAutoConsoleVariable<int32> CVarNaniteShadowsUpdateStreaming(
 	ECVF_RenderThreadSafe);
 
 extern int32 GNaniteShowStats;
-extern int32 GEnableNonNaniteVSM;
 
 namespace Nanite
 {
@@ -172,6 +214,8 @@ void SetupShadowDepthPassUniformBuffer(
 	ShadowDepthPassParameters.ShadowParams = FVector4f(ShadowInfo->GetShaderDepthBias(), bCSMCachingEnabled ? 0.0f : ShadowInfo->GetShaderSlopeDepthBias(), ShadowInfo->GetShaderMaxSlopeDepthBias(), ShadowInfo->bOnePassPointLightShadow ? 1 : ShadowInfo->InvMaxSubjectDepth);
 	ShadowDepthPassParameters.bClampToNearPlane = ShadowInfo->ShouldClampToNearPlane() ? 1.0f : 0.0f;
 
+	ShadowDepthPassParameters.ShadowDepthType = (uint32)ShadowInfo->GetShadowDepthType();
+
 	if (ShadowInfo->bOnePassPointLightShadow)
 	{
 		check(ShadowInfo->BorderSize == 0);
@@ -186,7 +230,6 @@ void SetupShadowDepthPassUniformBuffer(
 		}
 	}
 
-	ShadowDepthPassParameters.bRenderToVirtualShadowMap = false;
 	// Reference dummy data in the UB initially
 	const uint32 DummyPageTableElement = 0xFFFFFFFF;
 	ShadowDepthPassParameters.VirtualSmPageTable = GSystemTextures.GetDefaultTexture2D(GraphBuilder, PF_R32_UINT, DummyPageTableElement);
@@ -196,7 +239,7 @@ void SetupShadowDepthPassUniformBuffer(
 	ShadowDepthPassParameters.UncachedPageRectBounds = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FIntVector4)));
 
 	FRDGTextureRef DepthBufferArray = GraphBuilder.CreateTexture( FRDGTextureDesc::Create2DArray( FIntPoint(4,4), PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV, 1 ), TEXT("Dummy-OutDepthBuffer") );
-
+	
 	ShadowDepthPassParameters.OutDepthBufferArray = GraphBuilder.CreateUAV( DepthBufferArray );
 }
 
@@ -213,6 +256,8 @@ void SetupShadowDepthPassUniformBuffer(
 
 	ShadowDepthPassParameters.ShadowParams = FVector4f(ShadowInfo->GetShaderDepthBias(), ShadowInfo->GetShaderSlopeDepthBias(), ShadowInfo->GetShaderMaxSlopeDepthBias(), ShadowInfo->InvMaxSubjectDepth);
 	ShadowDepthPassParameters.bClampToNearPlane = ShadowInfo->ShouldClampToNearPlane() ? 1.0f : 0.0f;
+
+	ShadowDepthPassParameters.ShadowDepthType = (uint32)ShadowInfo->GetShadowDepthType();
 
 	if (ShadowInfo->bOnePassPointLightShadow)
 	{
@@ -294,14 +339,6 @@ private:
 	LAYOUT_FIELD(FShaderParameter, bUseGpuSceneInstancing);
 };
 
-enum EShadowDepthVertexShaderMode
-{
-	VertexShadowDepth_PerspectiveCorrect,
-	VertexShadowDepth_OutputDepth,
-	VertexShadowDepth_OnePassPointLight,
-	VertexShadowDepth_VirtualShadowMap,
-};
-
 static TAutoConsoleVariable<int32> CVarSupportPointLightWholeSceneShadows(
 	TEXT("r.SupportPointLightWholeSceneShadows"),
 	1,
@@ -316,7 +353,6 @@ static bool MobileUsesPerspectiveCorrectShadowPermutation(EShaderPlatform Shader
 	return bMobileEnableMovableSpotlightShadows;
 }
 
-
 static TAutoConsoleVariable<int32> CVarDetectVertexShaderLayerAtRuntime(
 	TEXT("r.Shadow.DetectVertexShaderLayerAtRuntime"),
 	0,
@@ -324,11 +360,97 @@ static TAutoConsoleVariable<int32> CVarDetectVertexShaderLayerAtRuntime(
 	TEXT("Enabled by default for windows/SM5 as DX11 almost universally supports this at runtime."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
+enum class EShadowDepthShaderMode
+{
+	PerspectiveCorrect,
+	OutputDepth,
+	OnePassPointLight,
+	VirtualShadowMap,
+	Combined,
+};
+
+// Returns bitfield of shadow depth types supported by the given shader mode
+// NOTE: By default any modes covered by the "Combined" mode will not be included as separate shader permutations,
+// and instead that mode will be used for any passes requesting the individual modes.
+static constexpr EShadowDepthType GetShadowDepthTypesForMode(EShadowDepthShaderMode Mode)
+{
+	switch (Mode)
+	{
+		case EShadowDepthShaderMode::PerspectiveCorrect: 	return EShadowDepthType::Spot;
+		case EShadowDepthShaderMode::OutputDepth: 			return EShadowDepthType::Directional;
+		case EShadowDepthShaderMode::OnePassPointLight: 	return EShadowDepthType::OnePassPoint;
+		case EShadowDepthShaderMode::VirtualShadowMap: 		return EShadowDepthType::VSM;
+		case EShadowDepthShaderMode::Combined: 				return EShadowDepthType::VSM | EShadowDepthType::OnePassPoint;
+		default: return EShadowDepthType::None;
+	}
+}
+
+static constexpr bool IsShadowDepthTypeInCombinedMode(EShadowDepthType Types)
+{
+	EShadowDepthType CombinedShadowDepthTypes = GetShadowDepthTypesForMode(EShadowDepthShaderMode::Combined);
+	// NOTE: This is slightly messy, but the shadow depth types for mesh passes get set to "VSM | Spot" or similar
+	// in the VSM case. In these cases we only need the VSM permutation, so using "Any" allows them to correctly
+	// route down to the combined permutation.
+	return EnumHasAnyFlags(CombinedShadowDepthTypes, Types);
+}
+
+static constexpr EShadowDepthType GetShadowDepthTypesThatRequirePS()
+{
+	return EShadowDepthType::VSM | EShadowDepthType::Spot;
+}
+
+// Returns a bitfield of shadow depth types supported on the given platform
+// TODO: Cache result for current platform...?
+EShadowDepthType GetPlatformSupportedShadowDepthTypes(EShaderPlatform Platform)
+{
+	// Compile VS layer permutation if RHI supports it unconditionally OR we have forced it on (default for DX11&12 at SM5)
+	static FShaderPlatformCachedIniValue<bool> DetectVertexShaderLayerRuntimeIniValue(TEXT("r.Shadow.DetectVertexShaderLayerAtRuntime"));
+	const bool bShouldCompileVSLayer = RHISupportsVertexShaderLayer(Platform) || DetectVertexShaderLayerRuntimeIniValue.Get(Platform) != 0;
+	
+	EShadowDepthType Types = EShadowDepthType::None;
+
+	if (!IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5))
+	{
+		// Mobile only needs OutputDepth, and optionally PerspectiveCorrect and OnePassPointLight
+		Types |= EShadowDepthType::Directional
+			| (MobileUsesPerspectiveCorrectShadowPermutation(Platform) ? EShadowDepthType::Spot : EShadowDepthType::None)
+			| (FReadOnlyCVARCache::EnablePointLightShadows(Platform) && bShouldCompileVSLayer ? EShadowDepthType::OnePassPoint : EShadowDepthType::None);
+	}
+	else
+	{
+		Types |= EShadowDepthType::Directional
+			| EShadowDepthType::Spot
+			| (bShouldCompileVSLayer ? EShadowDepthType::OnePassPoint : EShadowDepthType::None)
+			| (DoesPlatformSupportNonNaniteVirtualShadowMaps(Platform) ? EShadowDepthType::VSM : EShadowDepthType::None);
+	}
+
+	// If classic shadow maps are disabled at the platform/project level, remove those permutations
+	if (!DoesPlatformSupportClassicShadowMaps(Platform))
+	{
+		Types &= ~(EShadowDepthType::Directional | EShadowDepthType::Spot | EShadowDepthType::OnePassPoint);
+	}
+
+	return Types;
+}
+
+// Get the "effective" supported shadow depth types for a given mode given both the mode and platform support.
+EShadowDepthType GetEffectiveShadowDepthTypes(EShaderPlatform Platform, EShadowDepthShaderMode Mode)
+{
+	return GetShadowDepthTypesForMode(Mode) & GetPlatformSupportedShadowDepthTypes(Platform);
+}
+
+void SetEnvironmentDefinesForShadowDepthTypes(FShaderCompilerEnvironment& OutEnvironment, EShadowDepthType Types)
+{
+	OutEnvironment.SetDefine(TEXT("SUPPORT_SHADOW_DEPTH_VSM"), 			EnumHasAnyFlags(Types, EShadowDepthType::VSM));
+	OutEnvironment.SetDefine(TEXT("SUPPORT_SHADOW_DEPTH_DIRECTIONAL"), 	EnumHasAnyFlags(Types, EShadowDepthType::Directional));
+	OutEnvironment.SetDefine(TEXT("SUPPORT_SHADOW_DEPTH_SPOT"), 		EnumHasAnyFlags(Types, EShadowDepthType::Spot));
+	OutEnvironment.SetDefine(TEXT("SUPPORT_SHADOW_DEPTH_POINT"), 		EnumHasAnyFlags(Types, EShadowDepthType::OnePassPoint));
+}
 
 /**
 * A vertex shader for rendering the depth of a mesh.
 */
-template <EShadowDepthVertexShaderMode ShaderMode, bool bUsePositionOnlyStream>
+template <EShadowDepthShaderMode ShaderMode, bool bUsePositionOnlyStream>
 class TShadowDepthVS : public FShadowDepthVS
 {
 public:
@@ -336,36 +458,19 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		const EShaderPlatform Platform = Parameters.Platform;
-
-		static const auto SupportAllShaderPermutationsVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportAllShaderPermutations"));
-		const bool bForceAllPermutations = SupportAllShaderPermutationsVar && SupportAllShaderPermutationsVar->GetValueOnAnyThread() != 0;
-		const bool bSupportPointLightWholeSceneShadows = CVarSupportPointLightWholeSceneShadows.GetValueOnAnyThread() != 0 || bForceAllPermutations;
-
-		// Mobile only needs OutputDepth, and optionally PerspectiveCorrect and OnePassPointLight
-		if (!IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5) &&
-			!(ShaderMode == VertexShadowDepth_OutputDepth || 
-				(ShaderMode == VertexShadowDepth_PerspectiveCorrect && MobileUsesPerspectiveCorrectShadowPermutation(Platform))
-					 || ((ShaderMode == VertexShadowDepth_OnePassPointLight) && FReadOnlyCVARCache::EnablePointLightShadows(Platform))))
+		EShadowDepthType ShadowDepthTypes = GetEffectiveShadowDepthTypes(Parameters.Platform, ShaderMode);
+		if (ShadowDepthTypes == EShadowDepthType::None)
 		{
 			return false;
 		}
 
-		// Compile VS layer permutation if RHI supports it unconditionally OR we have forced it on (default for DX11&12 at SM5)
-		static FShaderPlatformCachedIniValue<bool> DetectVertexShaderLayerRuntimeIniValue(TEXT("r.Shadow.DetectVertexShaderLayerAtRuntime"));
-		const bool bShouldCompileVSLayer = RHISupportsVertexShaderLayer(Platform) || DetectVertexShaderLayerRuntimeIniValue.Get(Platform) != 0;
-		if (ShaderMode == VertexShadowDepth_OnePassPointLight && !bShouldCompileVSLayer)
+		// Don't include this permutation if it is not the combined mode, but the depth types are covered by it
+		if (ShaderMode != EShadowDepthShaderMode::Combined && IsShadowDepthTypeInCombinedMode(ShadowDepthTypes))
 		{
 			return false;
 		}
 
-		if (ShaderMode == VertexShadowDepth_VirtualShadowMap && !DoesPlatformSupportNonNaniteVirtualShadowMaps(Platform))
-		{
-			return false;
-		}
-
-
-		//Note: This logic needs to stay in sync with UseDefaultMaterialForShadowDepth!
+		// Note: This logic needs to stay in sync with UseDefaultMaterialForShadowDepth!
 		return (Parameters.MaterialParameters.bIsSpecialEngineMaterial
 			// Masked and WPO materials need their shaders but cannot be used with a position only stream.
 			|| ((!Parameters.MaterialParameters.bWritesEveryPixelShadowPass || Parameters.MaterialParameters.bMaterialMayModifyMeshPosition) && !bUsePositionOnlyStream))
@@ -379,19 +484,21 @@ public:
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FShadowDepthVS::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("PERSPECTIVE_CORRECT_DEPTH"), (uint32)(ShaderMode == VertexShadowDepth_PerspectiveCorrect));
-		OutEnvironment.SetDefine(TEXT("ONEPASS_POINTLIGHT_SHADOW"), (uint32)(ShaderMode == VertexShadowDepth_OnePassPointLight));
+
+		EShadowDepthType Types = GetEffectiveShadowDepthTypes(Parameters.Platform, ShaderMode);
+		check(Types != EShadowDepthType::None);		// Should have been killed by ShouldCompilePermutation
+		SetEnvironmentDefinesForShadowDepthTypes(OutEnvironment, Types);
+		
 		OutEnvironment.SetDefine(TEXT("POSITION_ONLY"), (uint32)bUsePositionOnlyStream);
 
-		bool bEnableNonNaniteVSM = (ShaderMode == VertexShadowDepth_VirtualShadowMap);
-		OutEnvironment.SetDefine(TEXT("ENABLE_NON_NANITE_VSM"), bEnableNonNaniteVSM ? 1 : 0);
-		if (bEnableNonNaniteVSM)
+		if (EnumHasAnyFlags(Types, EShadowDepthType::VSM))
 		{
 			FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 		}
 
-		if (ShaderMode == VertexShadowDepth_OnePassPointLight)
+		if (EnumHasAnyFlags(Types, EShadowDepthType::OnePassPoint))
 		{
+			// TODO: This is possibly harmful for other shadow depth modes in the combined case
 			OutEnvironment.CompilerFlags.Add(CFLAG_VertexUseAutoCulling);
 		}
 	}
@@ -403,24 +510,16 @@ public:
 };
 
 #define IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(ShaderMode) \
-	typedef TShadowDepthVS<ShaderMode, false> TShadowDepthVS##ShaderMode; \
-	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TShadowDepthVS##ShaderMode, TEXT("/Engine/Private/ShadowDepthVertexShader.usf"), TEXT("Main"),       SF_Vertex);
+	typedef TShadowDepthVS<EShadowDepthShaderMode::ShaderMode, false> TShadowDepthVS##ShaderMode; \
+	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TShadowDepthVS##ShaderMode, TEXT("/Engine/Private/ShadowDepthVertexShader.usf"), TEXT("Main"), SF_Vertex); \
+	typedef TShadowDepthVS<EShadowDepthShaderMode::ShaderMode, true> TShadowDepthVSPositionOnly##ShaderMode; \
+	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TShadowDepthVSPositionOnly##ShaderMode, TEXT("/Engine/Private/ShadowDepthVertexShader.usf"), TEXT("PositionOnlyMain"), SF_Vertex);
 
-IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(VertexShadowDepth_PerspectiveCorrect);
-IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(VertexShadowDepth_OutputDepth);
-IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(VertexShadowDepth_OnePassPointLight);
-IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(VertexShadowDepth_VirtualShadowMap);
-
-// Position only vertex shaders.
-typedef TShadowDepthVS<VertexShadowDepth_PerspectiveCorrect, true> TShadowDepthVSVertexShadowDepth_PerspectiveCorrectPositionOnly;
-typedef TShadowDepthVS<VertexShadowDepth_OutputDepth,        true> TShadowDepthVSVertexShadowDepth_OutputDepthPositionOnly;
-typedef TShadowDepthVS<VertexShadowDepth_OnePassPointLight,  true> TShadowDepthVSVertexShadowDepth_OnePassPointLightPositionOnly;
-typedef TShadowDepthVS<VertexShadowDepth_VirtualShadowMap,   true> TShadowDepthVSVertexShadowDepth_VirtualShadowMapPositionOnly;
-IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TShadowDepthVSVertexShadowDepth_PerspectiveCorrectPositionOnly, TEXT("/Engine/Private/ShadowDepthVertexShader.usf"), TEXT("PositionOnlyMain"), SF_Vertex);
-IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TShadowDepthVSVertexShadowDepth_OutputDepthPositionOnly,        TEXT("/Engine/Private/ShadowDepthVertexShader.usf"), TEXT("PositionOnlyMain"), SF_Vertex);
-IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TShadowDepthVSVertexShadowDepth_OnePassPointLightPositionOnly,  TEXT("/Engine/Private/ShadowDepthVertexShader.usf"), TEXT("PositionOnlyMain"), SF_Vertex);
-IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TShadowDepthVSVertexShadowDepth_VirtualShadowMapPositionOnly,   TEXT("/Engine/Private/ShadowDepthVertexShader.usf"), TEXT("PositionOnlyMain"), SF_Vertex);
-
+IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(PerspectiveCorrect);
+IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(OutputDepth);
+IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(OnePassPointLight);
+IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(VirtualShadowMap);
+IMPLEMENT_SHADOW_DEPTH_SHADERMODE_SHADERS(Combined);
 
 /**
 * A pixel shader for rendering the depth of a mesh.
@@ -449,15 +548,7 @@ public:
 	FShadowDepthBasePS() = default;
 };
 
-enum EShadowDepthPixelShaderMode
-{
-	PixelShadowDepth_NonPerspectiveCorrect,
-	PixelShadowDepth_PerspectiveCorrect,
-	PixelShadowDepth_OnePassPointLight,
-	PixelShadowDepth_VirtualShadowMap
-};
-
-template <EShadowDepthPixelShaderMode ShaderMode>
+template <EShadowDepthShaderMode ShaderMode>
 class TShadowDepthPS : public FShadowDepthBasePS
 {
 	DECLARE_SHADER_TYPE(TShadowDepthPS, MeshMaterial);
@@ -465,23 +556,19 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		const EShaderPlatform Platform = Parameters.Platform;
-
-		// Mobile only needs NonPerspectiveCorrect, and optionally PerspectiveCorrect and OnePassPointLight
-		if (!IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5) &&
-			!(ShaderMode == PixelShadowDepth_NonPerspectiveCorrect || 
-				(ShaderMode == PixelShadowDepth_PerspectiveCorrect && MobileUsesPerspectiveCorrectShadowPermutation(Platform))
-					|| ((ShaderMode == PixelShadowDepth_OnePassPointLight) && FReadOnlyCVARCache::EnablePointLightShadows(Platform))))
+		EShadowDepthType ShadowDepthTypes = GetEffectiveShadowDepthTypes(Parameters.Platform, ShaderMode);
+		if (ShadowDepthTypes == EShadowDepthType::None)
 		{
 			return false;
 		}
 
-		if (ShaderMode == PixelShadowDepth_VirtualShadowMap && !DoesPlatformSupportNonNaniteVirtualShadowMaps(Platform))
+		// Don't include this permutation if it is not the combined mode, but the depth types are covered by it
+		if (ShaderMode != EShadowDepthShaderMode::Combined && IsShadowDepthTypeInCombinedMode(ShadowDepthTypes))
 		{
 			return false;
 		}
 
-		bool bModeRequiresPS = ShaderMode == PixelShadowDepth_PerspectiveCorrect || ShaderMode == PixelShadowDepth_VirtualShadowMap;
+		const bool bModeRequiresPS = EnumHasAnyFlags(GetShadowDepthTypesThatRequirePS(), ShadowDepthTypes);
 
 		//Note: This logic needs to stay in sync with UseDefaultMaterialForShadowDepth!
 		return (Parameters.MaterialParameters.bIsSpecialEngineMaterial
@@ -498,13 +585,12 @@ public:
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FShadowDepthBasePS::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("PERSPECTIVE_CORRECT_DEPTH"), (uint32)(ShaderMode == PixelShadowDepth_PerspectiveCorrect));
-		OutEnvironment.SetDefine(TEXT("ONEPASS_POINTLIGHT_SHADOW"), (uint32)(ShaderMode == PixelShadowDepth_OnePassPointLight));
-		OutEnvironment.SetDefine(TEXT("VIRTUAL_TEXTURE_TARGET"), (uint32)(ShaderMode == PixelShadowDepth_VirtualShadowMap));
 
-		bool bEnableNonNaniteVSM = (ShaderMode == PixelShadowDepth_VirtualShadowMap);
-		OutEnvironment.SetDefine(TEXT("ENABLE_NON_NANITE_VSM"), bEnableNonNaniteVSM ? 1 : 0);
-		if (bEnableNonNaniteVSM != 0)
+		EShadowDepthType Types = GetEffectiveShadowDepthTypes(Parameters.Platform, ShaderMode);
+		check(Types != EShadowDepthType::None);		// Should have been killed by ShouldCompilePermutation
+		SetEnvironmentDefinesForShadowDepthTypes(OutEnvironment, Types);		
+
+		if (EnumHasAnyFlags(Types, EShadowDepthType::VSM))
 		{
 			FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 		}
@@ -522,13 +608,14 @@ public:
 
 // typedef required to get around macro expansion failure due to commas in template argument list for TShadowDepthPixelShader
 #define IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(ShaderMode) \
-	typedef TShadowDepthPS<ShaderMode> TShadowDepthPS##ShaderMode; \
+	typedef TShadowDepthPS<EShadowDepthShaderMode::ShaderMode> TShadowDepthPS##ShaderMode; \
 	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>,TShadowDepthPS##ShaderMode,TEXT("/Engine/Private/ShadowDepthPixelShader.usf"),TEXT("Main"),SF_Pixel);
 
-IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(PixelShadowDepth_NonPerspectiveCorrect);
-IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(PixelShadowDepth_PerspectiveCorrect);
-IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(PixelShadowDepth_OnePassPointLight);
-IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(PixelShadowDepth_VirtualShadowMap);
+IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(PerspectiveCorrect);
+IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(OutputDepth);
+IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(OnePassPointLight);
+IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(VirtualShadowMap);
+IMPLEMENT_SHADOWDEPTHPASS_PIXELSHADER_TYPE(Combined);
 
 /**
  * Check if default material can be used for shadow depth rendering 
@@ -561,34 +648,81 @@ bool GetShadowDepthPassShaders(
 		&& Material.WritesEveryPixel(true, bVFTypeSupportsNullPixelShader)
 		&& !bMaterialModifiesMeshPosition;
 
-	// Use perspective correct shadow depths for shadow types which typically render low poly meshes into the shadow depth buffer.
-	// Depth will be interpolated to the pixel shader and written out, which disables HiZ and double speed Z.
-	// Directional light shadows use an ortho projection and can use the non-perspective correct path without artifacts.
-	// One pass point lights don't output a linear depth, so they are already perspective correct.
-	bool bUsePerspectiveCorrectShadowDepths = !EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::Directional | EShadowDepthType::OnePassPoint);
-	bool bOnePassPointLightShadow = EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::OnePassPoint);
-
-	bool bVirtualShadowMap = EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::VSM);
-	if (bVirtualShadowMap)
-	{
-		bUsePerspectiveCorrectShadowDepths = false;
-		bOnePassPointLightShadow = false;
-	}
+	const EShaderPlatform Platform = GShaderPlatformForFeatureLevel[FeatureLevel];
 
 	FMaterialShaderTypes ShaderTypes;
 
-	// Vertex related shaders
-	if (bOnePassPointLightShadow)
+	const bool bUseCombinedMode = IsShadowDepthTypeInCombinedMode(ShadowDepthType);
+
+	// Vertex shaders
+	if (bUseCombinedMode)
 	{
-		if (DoesRuntimeSupportOnePassPointLightShadows(GShaderPlatformForFeatureLevel[FeatureLevel]))
+		if (bPositionOnlyVS)
 		{
-			if (bPositionOnlyVS)
+			ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::Combined, true>>();
+		}
+		else
+		{
+			ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::Combined, false>>();
+		}
+	}
+	else if (EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::VSM))
+	{
+		if (bPositionOnlyVS)
+		{
+			ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::VirtualShadowMap, true>>();
+		}
+		else
+		{
+			ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::VirtualShadowMap, false>>();
+		}
+	}
+	else
+	{
+		// Classic shadow map techniques. If disabled, we bail as we can't render this batch.
+		if (!DoesPlatformSupportClassicShadowMaps(Platform))
+		{
+			return false;
+		}
+
+		if (EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::OnePassPoint))
+		{
+			if (DoesRuntimeSupportOnePassPointLightShadows(Platform))
 			{
-				ShaderTypes.AddShaderType<TShadowDepthVS<VertexShadowDepth_OnePassPointLight, true>>();
+				if (bPositionOnlyVS)
+				{
+					ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::OnePassPointLight, true>>();
+				}
+				else
+				{
+					ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::OnePassPointLight, false>>();
+				}
 			}
 			else
 			{
-				ShaderTypes.AddShaderType<TShadowDepthVS<VertexShadowDepth_OnePassPointLight, false>>();
+				return false;
+			}
+		}
+		else if (EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::Spot))
+		{
+			if (bPositionOnlyVS)
+			{
+				ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::PerspectiveCorrect, true>>();
+			}
+			else
+			{
+				ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::PerspectiveCorrect, false>>();
+			}
+		}
+		else if (EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::Directional))
+		{
+			if (bPositionOnlyVS)
+			{
+				ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::OutputDepth, true>>();
+			}
+			else
+			{
+				ShaderTypes.AddShaderType<TShadowDepthVS<EShadowDepthShaderMode::OutputDepth, false>>();
 			}
 		}
 		else
@@ -596,59 +730,35 @@ bool GetShadowDepthPassShaders(
 			return false;
 		}
 	}
-	else if (bVirtualShadowMap)
-	{
-		if (bPositionOnlyVS)
-		{
-			ShaderTypes.AddShaderType<TShadowDepthVS<VertexShadowDepth_VirtualShadowMap, true>>();
-		}
-		else
-		{
-			ShaderTypes.AddShaderType<TShadowDepthVS<VertexShadowDepth_VirtualShadowMap, false>>();
-		}
-	}
-	else if (bUsePerspectiveCorrectShadowDepths)
-	{
-		if (bPositionOnlyVS)
-		{
-			ShaderTypes.AddShaderType<TShadowDepthVS<VertexShadowDepth_PerspectiveCorrect, true>>();
-		}
-		else
-		{
-			ShaderTypes.AddShaderType<TShadowDepthVS<VertexShadowDepth_PerspectiveCorrect, false>>();
-		}
-	}
-	else
-	{
-		if (bPositionOnlyVS)
-		{
-			ShaderTypes.AddShaderType<TShadowDepthVS<VertexShadowDepth_OutputDepth, true>>();
-		}
-		else
-		{
-			ShaderTypes.AddShaderType<TShadowDepthVS<VertexShadowDepth_OutputDepth, false>>();
-		}
-	}
 
 	// Pixel shaders
-	const bool bNullPixelShader = Material.WritesEveryPixel(true, bVFTypeSupportsNullPixelShader) && !bUsePerspectiveCorrectShadowDepths && !bVirtualShadowMap && bVFTypeSupportsNullPixelShader;
+	const bool bNullPixelShader = 
+		bVFTypeSupportsNullPixelShader &&
+		Material.WritesEveryPixel(true, bVFTypeSupportsNullPixelShader) &&
+		!EnumHasAnyFlags(GetShadowDepthTypesThatRequirePS(), ShadowDepthType);
+
 	if (!bNullPixelShader)
 	{
-		if (bVirtualShadowMap)
+		// TODO: Move this around to the same branch above, just respect NullPixelShader as appropriate
+		if (bUseCombinedMode)
 		{
-			ShaderTypes.AddShaderType<TShadowDepthPS<PixelShadowDepth_VirtualShadowMap>>();
+			ShaderTypes.AddShaderType<TShadowDepthPS<EShadowDepthShaderMode::Combined>>();
 		}
-		else if (bUsePerspectiveCorrectShadowDepths)
+		else if (EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::VSM))
 		{
-			ShaderTypes.AddShaderType<TShadowDepthPS<PixelShadowDepth_PerspectiveCorrect>>();
+			ShaderTypes.AddShaderType<TShadowDepthPS<EShadowDepthShaderMode::VirtualShadowMap>>();
 		}
-		else if (bOnePassPointLightShadow)
+		else if (EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::OnePassPoint))
 		{
-			ShaderTypes.AddShaderType<TShadowDepthPS<PixelShadowDepth_OnePassPointLight>>();
+			ShaderTypes.AddShaderType<TShadowDepthPS<EShadowDepthShaderMode::OnePassPointLight>>();
+		}
+		else if (EnumHasAnyFlags(ShadowDepthType, EShadowDepthType::Spot))
+		{
+			ShaderTypes.AddShaderType<TShadowDepthPS<EShadowDepthShaderMode::PerspectiveCorrect>>();
 		}
 		else
 		{
-			ShaderTypes.AddShaderType<TShadowDepthPS<PixelShadowDepth_NonPerspectiveCorrect>>();
+			ShaderTypes.AddShaderType<TShadowDepthPS<EShadowDepthShaderMode::OutputDepth>>();
 		}
 	}
 
@@ -849,7 +959,7 @@ void FProjectedShadowInfo::CopyCachedShadowMap(
 	const FMeshPassProcessorRenderState& DrawRenderState)
 {
 	check(CacheMode == SDCM_MovablePrimitivesOnly || CacheMode == SDCM_CSMScrolling);
-	const FCachedShadowMapData& CachedShadowMapData = SceneRenderer->Scene->GetCachedShadowMapDataRef(GetLightSceneInfo().Id, FMath::Max(CascadeSettings.ShadowSplitIndex, 0));
+	const FCachedShadowMapData& CachedShadowMapData = SceneRenderer->Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(GetLightSceneInfo().Id, FMath::Max(CascadeSettings.ShadowSplitIndex, 0));
 
 	if (CachedShadowMapData.bCachedShadowMapHasPrimitives && CachedShadowMapData.ShadowMap.IsValid())
 	{
@@ -1090,7 +1200,7 @@ void FProjectedShadowInfo::RenderDepth(
 	if (GetEmitDrawEvents())
 	{
 		GetShadowTypeNameForDrawEvent(EventName);
-		EventName += FString(TEXT(" ")) + FString::FromInt(ResolutionX) + TEXT("x") + FString::FromInt(ResolutionY);
+		EventName += FString(" ") + FString::FromInt(ResolutionX) + TEXT("x") + FString::FromInt(ResolutionY);
 	}
 
 	RDG_EVENT_SCOPE(GraphBuilder, "%s", *EventName);
@@ -1190,7 +1300,21 @@ void FProjectedShadowInfo::RenderDepth(
 
 float FProjectedShadowInfo::GetLODDistanceFactor() const
 {
-	return CascadeSettings.bFarShadowCascade ? GFarShadowLODDistanceFactor : GShadowLODDistanceFactor + CascadeSettings.ShadowSplitIndex * GShadowLODDistanceFactorCascadeScale;
+	float Result = GFarShadowLODDistanceFactor;
+	if (CascadeSettings.bFarShadowCascade)
+	{
+		Result = GFarShadowLODDistanceFactor;
+	}
+	else
+	{
+		Result = GShadowLODDistanceFactor;
+		// Make sure values are in a reasonable range (Local lights set SplitIndex to -1 and VSM to 1000)
+		if (CascadeSettings.ShadowSplitIndex > 0 && CascadeSettings.ShadowSplitIndex < 16)
+		{
+			Result += CascadeSettings.ShadowSplitIndex * GShadowLODDistanceFactorCascadeScale;
+		}
+	}
+	return Result;
 }
 
 void FProjectedShadowInfo::ModifyViewForShadow(FViewInfo* FoundView) const
@@ -1234,13 +1358,23 @@ void FProjectedShadowInfo::ModifyViewForShadow(FViewInfo* FoundView) const
 	}
 }
 
-FViewInfo* FProjectedShadowInfo::FindViewForShadow(FSceneRenderer* SceneRenderer) const
+const FViewInfo* FProjectedShadowInfo::FindViewForShadow(TConstArrayView<FViewInfo> SceneRendererViews) const
 {
-	// Choose an arbitrary view where this shadow's subject is relevant.
-	FViewInfo* FoundView = NULL;
-	for (int32 ViewIndex = 0; ViewIndex < SceneRenderer->Views.Num(); ViewIndex++)
+	// If the shadow view was pre-selected during setup, return that.
+	if (SelectedViewIndex != INDEX_NONE)
 	{
-		FViewInfo* CheckView = &SceneRenderer->Views[ViewIndex];
+		check(!bDirectionalLight);
+		check(!bPerObjectOpaqueShadow);
+		check(bWholeSceneShadow);
+
+		return &SceneRendererViews[SelectedViewIndex];
+	}
+
+	// Choose an arbitrary view where this shadow's subject is relevant.
+	const FViewInfo* FoundView = nullptr;
+	for (int32 ViewIndex = 0; ViewIndex < SceneRendererViews.Num(); ViewIndex++)
+	{
+		const FViewInfo* CheckView = &SceneRendererViews[ViewIndex];
 		const FVisibleLightViewInfo& VisibleLightViewInfo = CheckView->VisibleLightInfos[LightSceneInfo->Id];
 		FPrimitiveViewRelevance ViewRel = VisibleLightViewInfo.ProjectedShadowViewRelevanceMap[ShadowId];
 		if (ViewRel.bShadowRelevance)
@@ -1255,9 +1389,9 @@ FViewInfo* FProjectedShadowInfo::FindViewForShadow(FSceneRenderer* SceneRenderer
 
 void FProjectedShadowInfo::SetupShadowDepthView(FSceneRenderer* SceneRenderer)
 {
-	FViewInfo* FoundView = FindViewForShadow(SceneRenderer);
+	const FViewInfo* FoundView = FindViewForShadow(SceneRenderer->Views);
 	check(FoundView && IsInParallelRenderingThread());
-	FViewInfo* DepthPassView = FoundView->CreateSnapshot();
+	FViewInfo* DepthPassView = FoundView->CreateSnapshot(EViewSnapshotType::Shadow);
 	// We are starting a new collection of dynamic primitives for the shadow views.
 	DepthPassView->DynamicPrimitiveCollector = FGPUScenePrimitiveCollector(&SceneRenderer->GetGPUSceneDynamicContext());
 
@@ -1273,31 +1407,31 @@ void FProjectedShadowInfo::GetShadowTypeNameForDrawEvent(FString& TypeName) cons
 	{
 		if (CascadeSettings.ShadowSplitIndex >= 0)
 		{
-			TypeName = FString(TEXT("WholeScene split")) + FString::FromInt(CascadeSettings.ShadowSplitIndex);
+			TypeName = FString("WholeScene split") + FString::FromInt(CascadeSettings.ShadowSplitIndex);
 		}
 		else
 		{
 			if (CacheMode == SDCM_MovablePrimitivesOnly)
 			{
-				TypeName = FString(TEXT("WholeScene MovablePrimitives"));
+				TypeName = FString("WholeScene MovablePrimitives");
 			}
 			else if (CacheMode == SDCM_StaticPrimitivesOnly)
 			{
-				TypeName = FString(TEXT("WholeScene StaticPrimitives"));
+				TypeName = FString("WholeScene StaticPrimitives");
 			}
 			else
 			{
-				TypeName = FString(TEXT("WholeScene"));
+				TypeName = FString("WholeScene");
 			}
 		}
 	}
 	else if (bPreShadow)
 	{
-		TypeName = FString(TEXT("PreShadow ")) + ParentName.ToString();
+		TypeName = FString("PreShadow ") + ParentName.ToString();
 	}
 	else
 	{
-		TypeName = FString(TEXT("PerObject ")) + ParentName.ToString();
+		TypeName = FString("PerObject ") + ParentName.ToString();
 	}
 }
 
@@ -1421,7 +1555,8 @@ static void RenderShadowDepthAtlasNanite(
 						Initializer.PrevViewMatrices = Initializer.ViewMatrices;
 						Initializer.HZBTestViewRect = ProjectedShadowInfo->GetInnerViewRect();
 						Initializer.MaxPixelsPerEdgeMultipler = 1.0f / FShadowSceneRenderer::ComputeNaniteShadowsLODScaleFactor();
-	
+						Nanite::SetViewFrameIndex(ProjectedShadowInfo->ShadowDepthView, Initializer);
+
 						// Orthographic shadow projections want depth clamping rather than clipping
 						Initializer.Flags = ProjectedShadowInfo->ShouldClampToNearPlane() ? 0u : NANITE_VIEW_FLAG_NEAR_CLIP;
 	
@@ -1454,7 +1589,7 @@ static void RenderShadowDepthAtlasNanite(
 			Nanite::FSharedContext SharedContext{};
 			SharedContext.FeatureLevel = Scene.GetFeatureLevel();
 			SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
-			SharedContext.Pipeline = Nanite::EPipeline::Shadows;
+			SharedContext.Pipeline = Nanite::ERasterPipeline::Shadows;
 	
 			// NOTE: Rendering into an atlas like this is not going to work properly with HZB, but we are not currently using HZB here.
 			// It might be worthwhile going through the virtual SM rendering path even for "dense" cases even just for proper handling of all the details.
@@ -1474,7 +1609,13 @@ static void RenderShadowDepthAtlasNanite(
 				CullingConfig.bExtractStats = Nanite::IsStatFilterActive(AtlasFilterName);
 			}
 	
-			Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(GraphBuilder, SharedContext, ViewFamily, AtlasSize, FullAtlasViewRect, Nanite::EOutputBufferMode::DepthOnly);
+			const Nanite::FRasterContextInitParams RasterInitParams =
+			{
+				.TextureSize = AtlasSize,
+				.TextureRect = FullAtlasViewRect,
+				.RasterMode = Nanite::EOutputBufferMode::DepthOnly
+			};
+			Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(GraphBuilder, SharedContext, ViewFamily, RasterInitParams);
 	
 			TUniquePtr<Nanite::IRenderer> NaniteRenderer = Nanite::IRenderer::Create(
 				GraphBuilder,
@@ -1529,7 +1670,7 @@ static void RenderShadowDepthAtlasNanite(
 					ShadowMap,
 					AtlasViewRect,
 					AtlasViewRect.Min,
-					ProjectedShadowInfo->GetShadowDepthRenderingViewMatrices().GetProjectionMatrix(),
+					ProjectedShadowInfo->GetShadowDepthRenderingViewMatrices().GetViewToClip(),
 					ProjectedShadowInfo->GetShaderDepthBias(),
 					ProjectedShadowInfo->bDirectionalLight
 				);
@@ -1568,6 +1709,25 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 		FSortedShadowMapAtlas& ShadowMapAtlas = SortedShadowsForShadowDepthPass.ShadowMapAtlases[AtlasIndex];
 		FRDGTextureRef AtlasDepthTexture = GraphBuilder.RegisterExternalTexture(ShadowMapAtlas.RenderTargets.DepthTarget);
 		const FIntPoint AtlasSize = AtlasDepthTexture->Desc.Extent;
+
+		// On mobile CSM atlas sampled only in pixel shaders
+		ERHIAccess AtlasDepthTextureAccessFinal = (IsMobilePlatform(ShaderPlatform) && !ShouldRenderVolumetricFog() ? ERHIAccess::SRVGraphics : ERHIAccess::SRVMask);
+
+		// Check if we are using timesliced shadows for a runtime reflection capture
+		if (Views[0].IsRuntimeReflectionCapture())
+		{
+			if (ShadowMapAtlas.Shadows.Num() && ShadowMapAtlas.Shadows[0]->GetLightSceneInfo().Proxy->TimesliceAtlasFrame == GFrameNumberRenderThread)
+			{
+				// We've started timeslicing on the current frame for the shadows in this atlas.  Mark the frame we are rendering those shadows.
+				Scene->ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFrame = GFrameNumberRenderThread;
+			}
+			else if (Scene->ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFrame)
+			{
+				// Timeslicing is active from a previous frame, and we don't need to render.  Make readable because AtlasDepthTexture is not tracked via RDG yet.
+				ShadowMapAtlas.RenderTargets.DepthTarget = ConvertToExternalAccessTexture(GraphBuilder, ExternalAccessQueue, AtlasDepthTexture, AtlasDepthTextureAccessFinal);
+				continue;
+			}
+		}
 
 		RDG_EVENT_SCOPE(GraphBuilder, "Atlas%u %ux%u", AtlasIndex, AtlasSize.X, AtlasSize.Y);
 
@@ -1667,8 +1827,6 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 		}
 
 		// Make readable because AtlasDepthTexture is not tracked via RDG yet
-		// On mobile CSM atlas sampled only in pixel shaders
-		ERHIAccess AtlasDepthTextureAccessFinal = (IsMobilePlatform(ShaderPlatform) && !ShouldRenderVolumetricFog()? ERHIAccess::SRVGraphics : ERHIAccess::SRVMask);
 		ShadowMapAtlas.RenderTargets.DepthTarget = ConvertToExternalAccessTexture(GraphBuilder, ExternalAccessQueue, AtlasDepthTexture, AtlasDepthTextureAccessFinal);
 	}
 
@@ -1691,13 +1849,13 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 		return;
 	}
 
+	{
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderShadows);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderer::RenderShadowDepthMaps);
 	SCOPED_NAMED_EVENT(FSceneRenderer_RenderShadowDepthMaps, FColor::Emerald);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowDepths, "ShadowDepths");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowDepths);
 
 	if (DynamicShadowsTaskData)
 	{
@@ -1739,7 +1897,7 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 		RDG_EVENT_SCOPE(GraphBuilder, "Cubemap %s %u^2", *LightNameWithLevel, TargetSize.X, TargetSize.Y);
 
 		// Only clear when we're not copying from a cached shadow map.
-		if (ProjectedShadowInfo->CacheMode != SDCM_MovablePrimitivesOnly || !Scene->GetCachedShadowMapDataRef(ProjectedShadowInfo->GetLightSceneInfo().Id, FMath::Max(ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex, 0)).bCachedShadowMapHasPrimitives)
+		if (ProjectedShadowInfo->CacheMode != SDCM_MovablePrimitivesOnly || !Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(ProjectedShadowInfo->GetLightSceneInfo().Id, FMath::Max(ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex, 0)).bCachedShadowMapHasPrimitives)
 		{
 			AddClearShadowDepthPass(GraphBuilder, ShadowDepthTexture);
 		}
@@ -1797,7 +1955,7 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 					Nanite::FSharedContext SharedContext{};
 					SharedContext.FeatureLevel = Scene->GetFeatureLevel();
 					SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
-					SharedContext.Pipeline = Nanite::EPipeline::Shadows;
+					SharedContext.Pipeline = Nanite::ERasterPipeline::Shadows;
 					
 					FRDGTextureRef PrevHZB = (bUseHZB && PrevShadowState && PrevShadowState->HZB) ? GraphBuilder.RegisterExternalTexture(PrevShadowState->HZB) : nullptr;
 
@@ -1824,7 +1982,13 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 						CullingConfig.bExtractStats = Nanite::IsStatFilterActive(CubeFaceFilterName);
 					}
 
-					Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(GraphBuilder, SharedContext, ViewFamily, TargetSize, ShadowViewRect, Nanite::EOutputBufferMode::DepthOnly);
+					const Nanite::FRasterContextInitParams RasterInitParams =
+					{
+						.TextureSize = TargetSize,
+						.TextureRect = ShadowViewRect,
+						.RasterMode = Nanite::EOutputBufferMode::DepthOnly
+					};
+					Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(GraphBuilder, SharedContext, ViewFamily, RasterInitParams);
 
 					auto NaniteRenderer = Nanite::IRenderer::Create(
 						GraphBuilder,
@@ -1849,6 +2013,7 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 						Params.PrevViewMatrices = Params.ViewMatrices;
 						Params.HZBTestViewRect = ShadowViewRect;
 						Params.MaxPixelsPerEdgeMultipler = 1.0f / FShadowSceneRenderer::ComputeNaniteShadowsLODScaleFactor();
+						Nanite::SetViewFrameIndex(&SceneView, Params);
 
 						// Cubemap shadows reverse the cull mode due to the face matrices (see FShadowDepthPassMeshProcessor::AddMeshBatch)
 						Params.Flags |= NANITE_VIEW_FLAG_REVERSE_CULLING;
@@ -1953,12 +2118,6 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 
 	}, &GPersistentShadowsPipe);
 	
-	// Begin another deferred batch here to avoid any subsequent passes enabling HZB for all (an unfortunate side effect).
-	if (FInstanceCullingContext::IsOcclusionCullingEnabled() && CVarShouldBeginDeferredCullingAfterShadowRendering.GetValueOnRenderThread() != 0)
-	{
-		InstanceCullingManager.BeginDeferredCulling(GraphBuilder);
-	}
-
 	if (ShouldRenderHeterogeneousVolumes(Scene) && ShouldHeterogeneousVolumesCastShadows() &&
 		(HeterogeneousVolumes::GetShadowPipeline() == HeterogeneousVolumes::EShadowPipeline::LiveShading))
 	{
@@ -1974,7 +2133,15 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 			);
 		}
 	}
+	}
 
+	// Begin another deferred batch for any instance culling after ShadowDepths. Orininally introduced to work around a bug (now fixed) 
+	// that would cause subsequent passes enabling HZB for all passes. Left in place because it can under some circumstances be a small 
+	// performance win, possibly by changing the batching allowing a different permutation to be picked.
+	if (FInstanceCullingContext::IsOcclusionCullingEnabled() && CVarShouldBeginDeferredCullingAfterShadowRendering.GetValueOnRenderThread() != 0)
+	{
+		InstanceCullingManager.BeginDeferredCulling(GraphBuilder);
+	}
 	bShadowDepthRenderCompleted = true;
 }
 
@@ -2088,7 +2255,7 @@ bool FShadowDepthPassMeshProcessor::Process(
 
 	const FMeshDrawCommandSortKey SortKey = CalculateMeshStaticSortKey(ShadowDepthPassShaders.VertexShader, ShadowDepthPassShaders.PixelShader);
 
-	const bool bUseGpuSceneInstancing = UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel], FeatureLevel) && VertexFactory->SupportsGPUScene(FeatureLevel);
+	const bool bUseGpuSceneInstancing = UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]) && VertexFactory->SupportsGPUScene(FeatureLevel);
 
 	const bool bUsePositionOnlyVS =
 		VertexFactory->SupportsPositionAndNormalOnlyStream()
@@ -2265,7 +2432,7 @@ void FShadowDepthPassMeshProcessor::CollectPSOInitializersForEachShadowDepthType
 
 	// Collect for non-directional non-one pass point light shadows
 	{
-		const EShadowDepthType LocalShadowDepthType = ShadowDepthVSMBit;
+		const EShadowDepthType LocalShadowDepthType = ShadowDepthVSMBit | EShadowDepthType::Spot;
 		ERasterizerCullMode FinalCullMode = SetupShadowCullMode(FeatureLevel, LocalShadowDepthType, Material, MeshCullMode, bCastShadowAsTwoSided);
 		CollectPSOInitializersForEachStreamSetup(VertexFactoryData, Material, LocalShadowDepthType, MeshFillMode, FinalCullMode, bRequired, PSOInitializers);
 	}
@@ -2384,7 +2551,6 @@ FMeshPassProcessor* CreateVSMShadowDepthPassProcessor(ERHIFeatureLevel::Type Fea
 {
 	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 
-	// Only create the mesh pass processor if VSMs are not enabled as this prevents wasting time caching the SM draw commands
 	if (UseNonNaniteVirtualShadowMaps(ShaderPlatform, FeatureLevel))
 	{
 		return new FShadowDepthPassMeshProcessor(

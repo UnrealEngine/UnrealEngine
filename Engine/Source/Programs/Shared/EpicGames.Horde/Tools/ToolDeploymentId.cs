@@ -18,7 +18,7 @@ namespace EpicGames.Horde.Tools
 	public readonly record struct ToolDeploymentId(BinaryId Id)
 	{
 		/// <inheritdoc cref="BinaryId.Parse(System.String)"/>
-		public static ToolDeploymentId Parse(string text) => new ToolDeploymentId(BinaryId.Parse(text));
+		public static ToolDeploymentId Parse(string text) => new(BinaryId.Parse(text));
 
 		/// <inheritdoc/>
 		public override readonly string ToString() => Id.ToString();
@@ -30,7 +30,7 @@ namespace EpicGames.Horde.Tools
 	class ToolDeploymentIdConverter : BinaryIdConverter<ToolDeploymentId>
 	{
 		/// <inheritdoc/>
-		public override ToolDeploymentId FromBinaryId(BinaryId id) => new ToolDeploymentId(id);
+		public override ToolDeploymentId FromBinaryId(BinaryId id) => new(id);
 
 		/// <inheritdoc/>
 		public override BinaryId ToBinaryId(ToolDeploymentId value) => value.Id;

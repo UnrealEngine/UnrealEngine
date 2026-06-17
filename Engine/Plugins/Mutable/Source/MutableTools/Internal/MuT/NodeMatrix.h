@@ -8,7 +8,7 @@
 
 namespace UE::Mutable::Private
 {
-	/** Base class of any node that outputs a colour.
+	/** Base class of any node that outputs a color.
 	*/
 	class NodeMatrix : public Node
 	{
@@ -21,7 +21,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		virtual ~NodeMatrix() override {}
+		virtual ~NodeMatrix() override = default;
 
 	private:
 

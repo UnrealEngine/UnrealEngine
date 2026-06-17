@@ -110,7 +110,7 @@ namespace P4VUtils.Commands
 		public virtual string GenerateDescription(DescribeRecord OldChangelist)
 		{
 			// Sanitize the existing description of tags we don't want to retain
-			string[] TagsToRemove = { "#lockdown" };
+			string[] TagsToRemove = { "#lockdown", "#Synced-CL" };
 			return string.Join("\n", OldChangelist.Description.Split("\n").Where(DescLine => !TagsToRemove.Any(Tag => DescLine.StartsWith(Tag, StringComparison.OrdinalIgnoreCase))));
 		}
 
@@ -389,7 +389,7 @@ namespace P4VUtils.Commands
 		{
 			string OldDescription = base.GenerateDescription(OldChangelist);
 
-			return $"[Backout] - CL{OldChangelist.Number}\n#fyi {OldChangelist.User}\n#submittool safebackout\n#rnx\nOriginal CL Desc\n-----------------------------------------------------------------\n{OldDescription.TrimEnd()}\n";
+			return $"[Backout] - CL{OldChangelist.Number}\n#fyi {OldChangelist.User}\n#submittool SafeBackout-{Program.GetBuildVersion()}\n#rnx\nOriginal CL Desc\n-----------------------------------------------------------------\n{OldDescription.TrimEnd()}\n";
 		}
 
 		public override async Task PostBackoutOperation(PerforceConnection Perforce, ChangeRecord Change, ILogger Logger)

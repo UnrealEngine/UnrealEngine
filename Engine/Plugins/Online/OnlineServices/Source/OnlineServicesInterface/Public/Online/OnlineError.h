@@ -14,6 +14,8 @@ class FOnlineError;
 class IOnlineErrorDetails
 {
 public:
+	virtual ~IOnlineErrorDetails() = default;
+
 	virtual FString GetFriendlyErrorCode(const FOnlineError&) const = 0;
 	virtual FText GetText(const FOnlineError&) const = 0;
 	virtual FString GetLogString(const FOnlineError&) const = 0;
@@ -29,7 +31,7 @@ public:
 	{
 	}
 
-	virtual ~FOnlineErrorDetails() {}
+	virtual ~FOnlineErrorDetails() = default;
 
 	virtual FString GetFriendlyErrorCode(const FOnlineError&) const override
 	{

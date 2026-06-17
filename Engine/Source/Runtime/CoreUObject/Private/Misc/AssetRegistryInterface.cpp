@@ -48,7 +48,6 @@ namespace Private
 			// Since we only collect these the first on-demand time, it is possible we will miss subclasses
 			// from plugins that load later. This flaw is a rare edge case, though, and this solution will
 			// be replaced eventually, so leaving it for now.
-			if (GIsEditor && (!IsRunningCommandlet() || IsRunningCookCommandlet()))
 			{
 				UE::TWriteScopeLock WriteLock(SkipClassesLock);
 				Utils::PopulateSkipClasses(SkipUncookedClasses, SkipCookedClasses);
@@ -108,7 +107,7 @@ namespace Utils
 			}
 			if (!BlueprintGeneratedClass)
 			{
-				UE_LOG(LogCore, Warning, TEXT("Could not find BlueprintGeneratedClass; will not be able to filter uncooked BPGC"));
+				UE_LOGF(LogCore, Warning, "Could not find BlueprintGeneratedClass; will not be able to filter uncooked BPGC");
 			}
 			else
 			{
@@ -133,7 +132,7 @@ namespace Utils
 			}
 			if (!BlueprintClass)
 			{
-				UE_LOG(LogCore, Warning, TEXT("Could not find BlueprintClass; will not be able to filter cooked BP"));
+				UE_LOGF(LogCore, Warning, "Could not find BlueprintClass; will not be able to filter cooked BP");
 			}
 			else
 			{
@@ -189,15 +188,15 @@ namespace Utils
 #endif
 	}
 
-	static FName ScriptPackageNameCoreUObject(TEXT("/Script/CoreUObject"));
-	static FName ScriptPackageNameEngine(TEXT("/Script/Engine"));
-	static FName ScriptPackageNameBlueprintGraph(TEXT("/Script/BlueprintGraph"));
-	static FName ScriptPackageNameUnrealEd(TEXT("/Script/UnrealEd"));
-	static FName ClassNameObject(TEXT("Object"));
-	static FName ClassNameObjectRedirector(TEXT("ObjectRedirector"));
-	static FName ClassNameBlueprintCore(TEXT("BlueprintCore"));
-	static FName ClassNameBlueprint(TEXT("Blueprint"));
-	static FName ClassNameBlueprintGeneratedClass(TEXT("BlueprintGeneratedClass"));
+	static FName ScriptPackageNameCoreUObject("/Script/CoreUObject");
+	static FName ScriptPackageNameEngine("/Script/Engine");
+	static FName ScriptPackageNameBlueprintGraph("/Script/BlueprintGraph");
+	static FName ScriptPackageNameUnrealEd("/Script/UnrealEd");
+	static FName ClassNameObject("Object");
+	static FName ClassNameObjectRedirector("ObjectRedirector");
+	static FName ClassNameBlueprintCore("BlueprintCore");
+	static FName ClassNameBlueprint("Blueprint");
+	static FName ClassNameBlueprintGeneratedClass("BlueprintGeneratedClass");
 
 	FName GetScriptPackageNameCoreUObject()
 	{

@@ -15,12 +15,20 @@
 #include "HAL/ThreadSafeBool.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "BodySetupCore.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
 #if WITH_EDITOR
 #include "Factories.h"
 #endif
+
+#include "PhysicsEngine/BodySetupObjectTextFactory.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
 #include "BodySetup.generated.h"
 
 class ITargetPlatform;
+class USkeletalMesh;
 class UPhysicalMaterial;
 class UPhysicalMaterialMask;
 class UPrimitiveComponent;
@@ -105,14 +113,27 @@ struct FCookBodySetupInfo
 	/** Whether to support UV from hit results */
 	bool bSupportUVFromHitResults;
 
-	/** Whether to support face remap, needed for physical material masks */
+	/** Whether to support face remap, needed for physical material masks. Note: Also set bSupportFaceRemapOnMeshBVH to false to fully remove the face remap data. */
 	bool bSupportFaceRemap;
+
+	/** Whether to support face remap on the mesh BVH specifically. To fully remove face remap data, both this and the above bSupportFaceRemap must be false. */
+	bool bSupportFaceRemapOnMeshBVH;
+
+	/** Whether to support vertex remap, needed for skeletal mesh per-poly collision and any other FBodyInstance::UpdateTriMeshVertices calls */
+	bool bSupportVertexRemap;
 
 	/** Error generating cook info for trimesh*/
 	bool bTriMeshError;
 };
 
 struct FPhysXCookHelper;
+
+/** Option for GetScaledVolume to either query everything, or only geometries that will be used to calculate mass */
+enum class EVolumeCalculationMethod
+{
+	AllGeoms,
+	OnlyMassRelevantGeoms
+};
 
 /**
  * BodySetup contains all collision information that is associated with a single asset.
@@ -182,10 +203,26 @@ class UBodySetup : public UBodySetupCore
 
 	/** 
 	 * If true, the physics triangle mesh will store UVs and the face remap table. This is needed
-	 * to support physical material masks in scene queries. 
+	 * to support physical material masks in scene queries.
+	 * Note: Also set bSupportFaceRemapOnMeshBVH to false to fully remove the remap table.
 	 */
 	UPROPERTY()
 	uint8 bSupportUVsAndFaceRemap:1;
+
+	/**
+	 * If true, or the above bSupportUVsAndFaceRemap is true, the physics triangle mesh will store the face remap table.
+	 * If both are false, the physics triangle mesh will use less memory, and queries for the original face index will return INDEX_NONE
+	 */
+	UPROPERTY()
+	uint8 bSupportFaceRemapOnMeshBVH : 1;
+
+	/**
+	 * If true, the physics triangle mesh will store the vertex remap table. This is needed
+	 * to support skeletal mesh per-poly collision, and any other FBodyInstance::UpdateTriMeshVertices calls.
+	 * Both this flag and the p.Chaos.TriMeshPerPolySupport cvar must be true for the vertex remap table to be set.
+	 */
+	UPROPERTY()
+	uint8 bSupportVertexRemap:1;
 
 	/** Flag used to know if we have created the physics convex and tri meshes from the cooked data yet */
 	uint8 bCreatedPhysicsMeshes:1;
@@ -195,6 +232,11 @@ class UBodySetup : public UBodySetupCore
 
 	/** Indicates whether this setup has any cooked collision data. This is set when writing to or reading from cooked data, but not authoritative for assets in the editor. */
 	uint8 bHasCookedCollisionData:1;
+	/**
+	 * Reports whether CookedFormatProvider was set and we should give an error when trying to read CookedData if
+	 * the provider is no longer available. Transient flag set in CreateBodySetup.
+	 */
+	uint8 bHasCookedFormatProvider : 1;
 
 	/** 
 	 * Indicates that we will never use convex or trimesh shapes. This is an optimization to skip checking for binary data.
@@ -226,7 +268,7 @@ class UBodySetup : public UBodySetupCore
 	 * This mutex protects the cook path in TryGetCookedData so we don't have multiple threads attempting to
 	 * write to the format data
 	 */
-	FCriticalSection CookedFormatDataMutex;
+	FRWLock CookedFormatDataMutex;
 #endif
 
 	/** GUID used to uniquely identify this setup so it can be found in the DDC */
@@ -245,8 +287,12 @@ class UBodySetup : public UBodySetupCore
 	UPROPERTY(EditAnywhere, Category=Collision, meta=(FullyExpand = "true"))
 	FBodyInstance DefaultInstance;
 
-	/** Cooked physics data override. This is needed in cases where some other body setup has the cooked data and you don't want to own it or copy it. See per poly skeletal mesh */
-	FFormatContainer* CookedFormatDataOverride;
+	/**
+	 * Cooked physics data override. This is needed in cases where some other body setup has the
+	 * cooked data and you don't want to own it or copy it. See per poly skeletal mesh.
+	 * This is a transient pointer that can be set during CreateBodySetup.
+	 */
+	TWeakObjectPtr<const USkeletalMesh> CookedFormatProvider;
 
 	/** Build scale for this body setup (static mesh settings define this value) */
 	UPROPERTY()
@@ -303,7 +349,8 @@ public:
 	{
 		NoError,
 		FailedToLock,
-		FailedToCook
+		FailedToCook,
+		DataFormatProviderUnavailable,
 	};
 
 	struct FBodySetupTryCookResult
@@ -364,7 +411,7 @@ public:
 	ENGINE_API virtual float GetVolume(const FVector& Scale) const;
 
 	/** Returns the volume of this element givent the scale */
-	ENGINE_API virtual FVector::FReal GetScaledVolume(const FVector& Scale) const;
+	ENGINE_API virtual FVector::FReal GetScaledVolume(const FVector& Scale, EVolumeCalculationMethod InMethod = EVolumeCalculationMethod::AllGeoms) const;
 
 	/** Release Physics meshes (ConvexMeshes, TriMesh & TriMeshNegX) */
 	ENGINE_API void ClearPhysicsMeshes();
@@ -473,18 +520,3 @@ public:
 	friend struct FIterateBodySetupHelper;
 
 };
-
-#if WITH_EDITOR
-
-class FBodySetupObjectTextFactory : public FCustomizableTextObjectFactory
-{
-public:
-	FBodySetupObjectTextFactory() : FCustomizableTextObjectFactory(GWarn) { }
-	ENGINE_API virtual bool CanCreateClass(UClass* InObjectClass, bool& bOmitSubObjs) const override;
-	ENGINE_API virtual void ProcessConstructedObject(UObject* NewObject) override;
-
-public:
-	TArray<UBodySetup*> NewBodySetups;
-};
-
-#endif // WITH_EDITOR

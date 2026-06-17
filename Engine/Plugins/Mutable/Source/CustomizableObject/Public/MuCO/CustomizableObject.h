@@ -23,7 +23,6 @@ class UCustomizableObject;
 class UEdGraph;
 class USkeletalMesh;
 class UCustomizableObjectPrivate;
-class UCustomizableObjectBulk;
 struct FFrame;
 struct FStreamableHandle;
 template <typename FuncType> class TFunctionRef;
@@ -34,8 +33,6 @@ CUSTOMIZABLEOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogMutable, Log, All);
 
 DECLARE_MULTICAST_DELEGATE(FPostCompileDelegate)
 
-
-CUSTOMIZABLEOBJECT_API extern TAutoConsoleVariable<bool> CVarMutableUseBulkData;
 
 CUSTOMIZABLEOBJECT_API extern TAutoConsoleVariable<bool> CVarMutableAsyncCook;
 
@@ -63,47 +60,6 @@ struct FParameterTags
 	/** Map of options available for a parameter can have and their tags */
 	UPROPERTY(Category = "CustomizablePopulation", EditAnywhere)
 	TMap<FString, FFParameterOptionsTags> ParameterOptions;
-};
-
-
-USTRUCT()
-struct FProfileParameterDat
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY()
-	FString ProfileName;
-
-	UPROPERTY()
-	TArray<FCustomizableObjectBoolParameterValue> BoolParameters;
-
-	////
-	UPROPERTY()
-	TArray<FCustomizableObjectIntParameterValue> IntParameters;
-
-	////
-	UPROPERTY()
-	TArray<FCustomizableObjectFloatParameterValue> FloatParameters;
-
-	////
-	UPROPERTY()
-	TArray<FCustomizableObjectTextureParameterValue> TextureParameters;
-
-	////
-	UPROPERTY()
-	TArray<FCustomizableObjectSkeletalMeshParameterValue> SkeletalMeshParameters;
-
-	////
-	UPROPERTY()
-	TArray<FCustomizableObjectVectorParameterValue> VectorParameters;
-
-	////
-	UPROPERTY()
-	TArray<FCustomizableObjectProjectorParameterValue> ProjectorParameters;
-	
-	////
-	UPROPERTY()
-	TArray<FCustomizableObjectTransformParameterValue> TransformParameters;
 };
 
 
@@ -259,21 +215,13 @@ public:
 	
 	/** true to use the Reference Skeletal Mesh as a placeholder while the Generated Skeletal Mesh is not ready.
 	  * If false, a null mesh will be used to replace the discarded mesh due to 'ReplaceDiscardedWithReferenceMesh' being enabled. */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
+	UPROPERTY(EditAnywhere, Category = CustomizableObject, DisplayName = "Use Reference Skeletal Mesh As Placeholder")
 	bool bEnableUseRefSkeletalMeshAsPlaceholder = true;
-
-	/** Use the Instance MinLOD, and RequestedLODs in the descriptor when performing the initial generation (ignore LOD Management). */
-	UPROPERTY(Category = "CustomizableObject", EditAnywhere, DisplayName = "Preserve User LODs On First Generation")
-	bool bPreserveUserLODsOnFirstGeneration = false;
-
+	
 	/** If true, reuse previously generated USkeletalMesh (if still valid and the the number of LOD have not changed)
 	 * USkeletalMeshes are only reused between the same CO. */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	bool bEnableMeshCache = false;
-
-	/** If true, Mesh LODs will be streamed on demand. It requires streaming of SkeletalMeshes and Mutable.StreamMeshLODsEnabled to be enabled. */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	bool bEnableMeshStreaming = true;
 	
 #if WITH_EDITORONLY_DATA
 private:
@@ -284,9 +232,6 @@ private:
 	bool bEnableRealTimeMorphTargets = false;
 
 	UPROPERTY(EditAnywhere, Category = CompileOptions)
-	bool bEnableClothing = false;
-
-	UPROPERTY(EditAnywhere, Category = CompileOptions)
 	bool bEnable16BitBoneWeights = false;
 
 	UPROPERTY(EditAnywhere, Category = CompileOptions)
@@ -294,14 +239,13 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = CompileOptions)
 	bool bEnablePhysicsAssetMerge = false;
+	
+	UPROPERTY(EditAnywhere, Category = CompileOptions)
+	bool bUseLegacyLayouts = false;
 
 	/** Experimental */
 	UPROPERTY(EditAnywhere, Category = CompileOptions)
 	bool bEnableAnimBpPhysicsAssetsManipulation = false;
-	
-	// When this is enabled generated meshes will merge the AssetUserData from all of its constituent mesh parts
-	UPROPERTY(EditAnywhere, Category = CompileOptions)
-	bool bEnableAssetUserDataMerge = false;
 	
 	// Disabling the Table Materials parent material check will let the user use any material regardless of its parent when connecting a material from a table column to a material node.
 	// Warning! But it will not check if the table material channels connected to the Material node exist in the actual material used in the Instance, and will fail silently at runtime 
@@ -324,9 +268,6 @@ private:
 	// Used to verify the derived data matches this version of the Customizable Object.
 	UPROPERTY()
 	FGuid VersionId;
-
-	UPROPERTY()
-	TArray<FProfileParameterDat> InstancePropertiesProfiles;
 #endif // WITH_EDITORONLY_DATA
 
 public:
@@ -397,6 +338,12 @@ public:
 	  * @return The default value of the provided parameter name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
 	CUSTOMIZABLEOBJECT_API FLinearColor GetColorParameterDefaultValue(const FString& ParameterName) const;
+
+	/** Get the default value of a parameter of type Vector.
+	  * @param ParameterName The name of the Vector parameter to get the default value of.
+	  * @return The default value of the provided parameter name. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
+	CUSTOMIZABLEOBJECT_API FVector4f GetVectorParameterDefaultValue(const FString& ParameterName) const;
 	
 	/** Get the default value of a parameter of type Transform.
 	  * @param ParameterName The name of the Transform parameter to get the default value of.
@@ -425,6 +372,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
 	CUSTOMIZABLEOBJECT_API UMaterialInterface* GetMaterialParameterDefaultValue(const FString& ParameterName) const;
 
+	/** Get the default value of a parameter of type External Type.
+	  * @param ParameterName The name of the External Type parameter to get the default value of.
+	  * @return The default value of the provided parameter name. */
+	CUSTOMIZABLEOBJECT_API FInstancedStruct GetExternalTypeParameterDefaultValue(const FString& ParameterName) const;
+	
 	/** Return true if the parameter at the index provided is multidimensional.
 	  * @param InParameterName The name of the parameter to check.
 	  * @return True if the parameter is multidimensional and false if it is not. */
@@ -497,11 +449,6 @@ public:
 #endif
 	
 private:
-	/** Textures marked as low priority will generate defaulted resident mips (if texture streaming is enabled).
-	  * Generating defaulted resident mips greatly reduce initial generation times. */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	TArray<FName> LowPriorityTextures;
-
 	// Customizable Object Population data start ------------------------------------------------------
 	/** Array to store the selected Population Class tags for this Customizable Object */
 	UPROPERTY()
@@ -555,11 +502,7 @@ public:
 	CUSTOMIZABLEOBJECT_API UCustomizableObjectPrivate* GetPrivate();
 	
 private:
-	/** BulkData that stores all in-game resources used by Mutable when generating instances.
-	  * Only valid in packaged builds */
-	UPROPERTY()
-	TObjectPtr<UCustomizableObjectBulk> BulkData;
 
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<UCustomizableObjectPrivate> Private;
 };

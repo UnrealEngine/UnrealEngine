@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OnDemandConfig.h"
-#include "IO/IoStatus.h"
-#include "OnDemandIoDispatcherBackend.h"
-#include "OnDemandInstallCache.h"
 
+#include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
-#include "IasCache.h"
+#include "IO/IoStatus.h"
 #include "IO/IoStoreOnDemand.h"
+#include "IO/IoStoreOnDemandInternals.h"
+#include "IO/Serialization/OnDemandContainerToc.h"
+#include "IasCache.h"
 #include "Misc/Base64.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
@@ -15,9 +16,24 @@
 #include "Misc/EncryptionKeyManager.h"
 #include "Misc/Fork.h"
 #include "Misc/Parse.h"
-#include "Misc/Paths.h"
 #include "Misc/PathViews.h"
+#include "Misc/Paths.h"
+#include "OnDemandInstallCache.h"
 #include "String/LexFromString.h"
+
+#if WITH_IOSTORE_ONDEMAND_TESTS
+#include "TestHarness.h"
+#include "TestMacros/Assertions.h"
+#include <catch2/generators/catch_generators.hpp>
+#endif
+
+#ifndef UE_ALL_ONDEMAND_TOCS_WILDCARD
+#define UE_ALL_ONDEMAND_TOCS_WILDCARD ""
+#endif
+
+#ifndef UE_MOUNT_STARTUP_ONDEMAND_TOCS_WILDCARD
+#define UE_MOUNT_STARTUP_ONDEMAND_TOCS_WILDCARD UE_ALL_ONDEMAND_TOCS_WILDCARD
+#endif
 
 namespace UE::IoStore::Config
 {
@@ -29,14 +45,6 @@ static FAutoConsoleVariableRef CVar_IoStoreOnDemandInstallCacheEnabled(
 	GIoStoreOnDemandInstallCacheEnabled,
 	TEXT("Whether the on-demand install cache is enabled."),
 	ECVF_ReadOnly
-);
-
-/** Temp cvar to allow the fallback url to be hotfixed in case of problems */
-static FString GDistributedEndpointFallbackUrl;
-static FAutoConsoleVariableRef CVar_DistributedEndpointFallbackUrl(
-	TEXT("ias.DistributedEndpointFallbackUrl"),
-	GDistributedEndpointFallbackUrl,
-	TEXT("CDN url to be used if a distributed endpoint cannot be reached (overrides IoStoreOnDemand.ini)")
 );
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -82,69 +90,31 @@ static bool ApplyEncryptionKeyFromString(const FString& GuidKeyPair)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static bool TryParseConfigContent(const FString& ConfigContent, const FString& ConfigFileName, FOnDemandEndpointConfig& OutEndpoint)
-{
-	if (ConfigContent.IsEmpty())
-	{
-		return false;
-	}
-
-	FConfigFile ConfigFile;
-	ConfigFile.ProcessInputFileContents(ConfigContent, ConfigFileName);
-
-	ConfigFile.GetString(TEXT("Endpoint"), TEXT("DistributionUrl"), OutEndpoint.DistributionUrl);
-	if (!OutEndpoint.DistributionUrl.IsEmpty())
-	{
-		ConfigFile.GetString(TEXT("Endpoint"), TEXT("FallbackUrl"), OutEndpoint.FallbackUrl);
-
-		if (!GDistributedEndpointFallbackUrl.IsEmpty())
-		{
-			OutEndpoint.FallbackUrl = GDistributedEndpointFallbackUrl;
-		}
-	}
-	
-	ConfigFile.GetArray(TEXT("Endpoint"), TEXT("ServiceUrl"), OutEndpoint.ServiceUrls);
-	ConfigFile.GetString(TEXT("Endpoint"), TEXT("TocPath"), OutEndpoint.TocPath);
-
-	if (OutEndpoint.DistributionUrl.EndsWith(TEXT("/")))
-	{
-		OutEndpoint.DistributionUrl = OutEndpoint.DistributionUrl.Left(OutEndpoint.DistributionUrl.Len() - 1);
-	}
-
-	for (FString& ServiceUrl : OutEndpoint.ServiceUrls)
-	{
-		if (ServiceUrl.EndsWith(TEXT("/")))
-		{
-			ServiceUrl.LeftInline(ServiceUrl.Len() - 1);
-		}
-	}
-
-	if (OutEndpoint.TocPath.StartsWith(TEXT("/")))
-	{
-		OutEndpoint.TocPath.RightChopInline(1);
-	}
-
-	FString ContentKey;
-	if (ConfigFile.GetString(TEXT("Endpoint"), TEXT("ContentKey"), ContentKey))
-	{
-		ApplyEncryptionKeyFromString(ContentKey);
-	}
-
-	return OutEndpoint.IsValid();
-}
-
-////////////////////////////////////////////////////////////////////////////////
 int64 ParseSizeParam(FStringView Value)
 {
 	Value = Value.TrimStartAndEnd();
 
-	int64 Size = -1;
+	int64 Size = 0;
 	LexFromString(Size, Value);
-	if (Size >= 0)
+
+	if (Size > 0)
 	{
-		if (Value.EndsWith(TEXT("GB"))) return Size << 30;
-		if (Value.EndsWith(TEXT("MB"))) return Size << 20;
-		if (Value.EndsWith(TEXT("KB"))) return Size << 10;
+		// Now we have a valid integer value we should check to see if any size extension was in the string
+
+		if (Value.EndsWith(TEXT("GB")) || Value.EndsWith(TEXT("GiB")))
+		{
+			return Size << 30;
+		}
+
+		if (Value.EndsWith(TEXT("MB")) || Value.EndsWith(TEXT("MiB")))
+		{
+			return Size << 20;
+		}
+
+		if (Value.EndsWith(TEXT("KB")) || Value.EndsWith(TEXT("KiB")))
+		{
+			return Size << 10;
+		}
 	}
 	return Size;
 }
@@ -159,6 +129,35 @@ int64 ParseSizeParam(const TCHAR* CommandLine, const TCHAR* Param)
 	}
 
 	return ParseSizeParam(ParamValue);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+static void FindTocFiles(const FString& WildCard, TArray<FString>& OutFiles)
+{
+	if (WildCard.IsEmpty())
+	{
+		return;
+	}
+
+	TStringBuilder<128> Sb;
+	Sb << FPaths::ProjectContentDir() << TEXT("Paks/") << WildCard;
+
+	TArray<FString> FileNames;
+	IFileManager::Get().FindFiles(FileNames, Sb.ToString(), true, false);
+
+	const FStringView TocExt = FStringView(UE::IoStore::Serialization::FOnDemandFileExt::Toc);
+	for (const FString& FileName : FileNames)
+	{
+		FStringView Ext = FPathViews::GetExtension(FileName, UE::Paths::EFlags::IncludeDot);
+		if (Ext != TocExt)
+		{
+			continue;
+		}
+
+		Sb.Reset();
+		Sb << FPaths::ProjectContentDir() << TEXT("Paks/") << FileName;
+		OutFiles.Add(Sb.ToString());
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -197,7 +196,6 @@ FIasCacheConfig GetStreamingCacheConfig(const TCHAR* CommandLine)
 	GetConfigInt(TEXT("DiskQuota"),				Ret.DiskQuota);
 	GetConfigInt(TEXT("MemoryQuota"),			Ret.MemoryQuota);
 	GetConfigInt(TEXT("JournalQuota"),			Ret.JournalQuota);
-	GetConfigInt(TEXT("JournalMagic"),			Ret.JournalMagic);
 	GetConfigInt(TEXT("DemandThreshold"),		Ret.Demand.Threshold);
 	GetConfigInt(TEXT("DemandBoost"),			Ret.Demand.Boost);
 	GetConfigInt(TEXT("DemandSuperBoost"),		Ret.Demand.SuperBoost);
@@ -218,105 +216,87 @@ FIasCacheConfig GetStreamingCacheConfig(const TCHAR* CommandLine)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-TIoStatusOr<FOnDemandEndpointConfig> TryParseEndpointConfig(const TCHAR* CommandLine)
+TIoStatusOr<FOnDemandIoStoreConfig> TryParseConfig(const TCHAR* CommandLine)
 {
 	{
 		FString EncryptionKey;
 		if (FParse::Value(CommandLine, TEXT("Ias.EncryptionKey="), EncryptionKey))
 		{
-			ApplyEncryptionKeyFromString(EncryptionKey);
-		}
-	}
-
-#if WITH_EDITOR
-	bool bEnabledInEditor = false;
-	GConfig->GetBool(TEXT("Ias"), TEXT("EnableInEditor"), bEnabledInEditor, GEngineIni);
-
-	if (!bEnabledInEditor)
-	{
-		FIoStatus Status = FIoStatusBuilder(EIoErrorCode::Disabled) << TEXT("Disabled in Editor");
-		return Status;
-	}
-#endif //WITH_EDITOR
-
-#if !UE_BUILD_SHIPPING
-	if (FParse::Param(CommandLine, TEXT("NoIas")))
-	{
-		FIoStatus Status = FIoStatusBuilder(EIoErrorCode::Disabled) << TEXT("Disabled by '-NoIas'");
-		return Status;
-	}
-#endif
-
-	FOnDemandEndpointConfig OutConfig;
-#if !UE_BUILD_SHIPPING
-	FString UrlParam;
-	if (FParse::Value(CommandLine, TEXT("Ias.TocUrl="), UrlParam))
-	{
-		FStringView UrlView(UrlParam);
-		if (UrlView.StartsWith(TEXTVIEW("http://")) && UrlView.EndsWith(TEXTVIEW(".iochunktoc")))
-		{
-			int32 Delim = INDEX_NONE;
-			if (UrlView.RightChop(7).FindChar(TEXT('/'), Delim))
+			if (!ApplyEncryptionKeyFromString(EncryptionKey))
 			{
-				OutConfig.ServiceUrls.Add(FString(UrlView.Left(7 +  Delim)));
-				OutConfig.TocPath = UrlView.RightChop(OutConfig.ServiceUrls[0].Len() + 1);
+				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to parse encryption key from cmdline 'Ias.EncryptionKey'");
 			}
 		}
+	}
 
-		if (OutConfig.IsValid() == false)
+	FOnDemandIoStoreConfig OutConfig;
+
+	const FString GlobalTocPath = FString::Printf(TEXT("%sPaks/global%s"),
+		*FPaths::ProjectContentDir(), UE::IoStore::Serialization::FOnDemandFileExt::Toc);
+
+	//NOTE: Look for the global on-demand TOC file (Legacy)
+	if (IFileManager::Get().FileExists(*GlobalTocPath))
+	{
+		OutConfig.StartupMountArgs.Add(FOnDemandMountArgs
 		{
-			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Failed to parse '-Ias.TocUrl='");
-			return Status;
-		}
-
-		return OutConfig;
+			.MountId	= GlobalTocPath,
+			.FilePath	= GlobalTocPath
+		});
 	}
-#endif
-
-	const FString ConfigFileName = TEXT("IoStoreOnDemand.ini");
-	const FString ConfigPath = FPaths::Combine(TEXT("Cloud"), ConfigFileName);
-
-	if (FPlatformMisc::FileExistsInPlatformPackage(ConfigPath) == false)
+	else
 	{
-		FIoStatus Status = FIoStatusBuilder(EIoErrorCode::NotFound)
-			<< TEXT("Failed to find config file '")
-			<< ConfigPath
-			<< TEXT("'");
-		return Status;
-	}
+		const FString StartupWildCard = TEXT(UE_MOUNT_STARTUP_ONDEMAND_TOCS_WILDCARD);
+		TArray<FString> FilePaths;
+		FindTocFiles(StartupWildCard, FilePaths);
 
-	const FString ConfigContent = FPlatformMisc::LoadTextFileFromPlatformPackage(ConfigPath);
-	if (TryParseConfigContent(ConfigContent, ConfigFileName, OutConfig) == false || OutConfig.IsValid() == false)
-	{
-		FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError)
-			<< TEXT("Failed to read config file '")
-			<< ConfigPath
-			<< TEXT("'");
-		return Status;
-	}
-
-	{
-		TStringBuilder<256> TocFilePath;
-		FPathViews::Append(TocFilePath, TEXT("Cloud"), FPaths::GetBaseFilename(OutConfig.TocPath));
-		TocFilePath.Append(TEXT(".iochunktoc"));
-
-		if (FPlatformMisc::FileExistsInPlatformPackage(*TocFilePath))
+		for (const FString& FilePath : FilePaths)
 		{
-			OutConfig.TocFilePath = TocFilePath;
+			OutConfig.StartupMountArgs.Add(FOnDemandMountArgs
+			{
+				.MountId	= FilePath,
+				.FilePath	= FilePath
+			});
 		}
 	}
+
+	//TODO: Read host groups from config
 
 #if !UE_BUILD_SHIPPING
 	FString HostsOverride;
 	if (FParse::Value(CommandLine, TEXT("Iax.DefaultHostGroup="), HostsOverride))
 	{
-		OutConfig.DistributionUrl.Empty();
-		OutConfig.ServiceUrls.Empty();
-		HostsOverride.ParseIntoArray(OutConfig.ServiceUrls, TEXT(","), true);
-		for (FString& Host : OutConfig.ServiceUrls)
+		FOnDemandHostGroupConfig& HostConfig = OutConfig.HostConfigs.AddDefaulted_GetRef();
+		HostConfig.HostGroupName = FOnDemandHostGroup::DefaultName;
+		TArray<FString> Urls;
+		HostsOverride.ParseIntoArray(Urls, TEXT(","), true);
+		for (FString& Url : Urls)
 		{
-			Host.TrimStartAndEndInline();
+			Url.TrimStartAndEndInline();
+			if (!Url.StartsWith(TEXT("http")))
+			{
+				// Default to HTTPS if no scheme specified
+				Url = TEXT("https://") + Url;
+			}
+			HostConfig.Urls.Add(*Url);
 		}
+	}
+	else if (FParse::Param(CommandLine, TEXT("Iax.Zen")))
+	{
+		FOnDemandHostGroupConfig& HostConfig = OutConfig.HostConfigs.AddDefaulted_GetRef();
+		HostConfig.HostGroupName = FOnDemandHostGroup::DefaultName;
+		HostConfig.Urls.Add(TEXT("http://localhost:8558"));
+	}
+#endif
+
+	if (GConfig)
+	{
+		GConfig->GetBool(TEXT("Ias"), TEXT("UsePerContainerTocs"), OutConfig.bUsePerContainerTocs, GEngineIni);
+	}
+
+#if !UE_BUILD_SHIPPING
+	if (FParse::Param(CommandLine, TEXT("Ias.UsePerContainerTocs")))
+	{
+		OutConfig.bUsePerContainerTocs = true;
 	}
 #endif
 
@@ -324,7 +304,7 @@ TIoStatusOr<FOnDemandEndpointConfig> TryParseEndpointConfig(const TCHAR* Command
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-static FString GetInstallCacheDirectory(const TCHAR* CommandLine)
+FString GetInstallCacheDirectory(const TCHAR* CommandLine)
 {
 	FString DirName;
 
@@ -338,22 +318,29 @@ static FString GetInstallCacheDirectory(const TCHAR* CommandLine)
 		{
 			if (!FForkProcessHelper::IsForkedChildProcess())
 			{
-				UE_LOG(LogIoStoreOnDemand, Fatal, TEXT("Attempting to create install cache before forking!"));
+				UE_LOGF(LogIoStoreOnDemand, Fatal, "Attempting to create install cache before forking!");
 			}
 
 			FString CommandLineDir;
 			bool bUsePathFromCommandLine = FParse::Value(CommandLine, TEXT("ServerIOInstallCacheDir="), CommandLineDir);
 			if (bUsePathFromCommandLine)
 			{
+				FPaths::NormalizeDirectoryName(CommandLineDir);
+
 				if (!FPaths::ValidatePath(CommandLineDir))
 				{
 					bUsePathFromCommandLine = false;
-					UE_LOG(LogIoStoreOnDemand, Error, TEXT("Invalid ServerIOInstallCacheDir from command line: %s"), *CommandLineDir);
+					UE_LOGF(LogIoStoreOnDemand, Error, "Invalid ServerIOInstallCacheDir from command line: %ls", *CommandLineDir);
+				}
+				else if (!FPaths::CollapseRelativeDirectories(CommandLineDir))
+				{
+					bUsePathFromCommandLine = false;
+					UE_LOGF(LogIoStoreOnDemand, Error, "ServerIOInstallCacheDir from command line would end up outside of the PersistentDownloadDirectory: %ls", *CommandLineDir);
 				}
 				else if (!FPaths::IsRelative(CommandLineDir))
 				{
 					bUsePathFromCommandLine = false;
-					UE_LOG(LogIoStoreOnDemand, Error, TEXT("ServerIOInstallCacheDir from command line is not relative: %s"), *CommandLineDir);
+					UE_LOGF(LogIoStoreOnDemand, Error, "ServerIOInstallCacheDir from command line is not relative: %ls", *CommandLineDir);
 				}
 
 				if (bUsePathFromCommandLine)
@@ -400,31 +387,31 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 
 	FOnDemandInstallCacheConfig OutConfig;
 
-	const int64 DiskQuota = [CommandLine]
+	const FString ICSName = [CommandLine]
 	{
-		if (FString ParamValue; FParse::Value(CommandLine, TEXT("-Iad.FileCache.DiskQuota="), ParamValue))
+		if (FString ParamValue; FParse::Value(CommandLine, TEXT("-Iad.IndexedCacheStorage.IndexName="), ParamValue))
 		{
-			return Config::ParseSizeParam(ParamValue);
+			return ParamValue;
 		}
-		else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), TEXT("FileCache.DiskQuota"), ValueStr, GEngineIni))
+		else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), TEXT("IndexedCacheStorage.IndexName"), ValueStr, GEngineIni))
 		{
-			return Config::ParseSizeParam(ValueStr);
+			return ValueStr;
 		}
-		return int64(-1);
+		return FString();
 	}();
 
-	if (DiskQuota > 0)
+	if (ICSName.IsEmpty() == false)
 	{
-		OutConfig.DiskQuota = DiskQuota;
+		OutConfig.IndexedCacheStorageName = ICSName;
 	}
 
 	const int64 JournalMaxSize = [CommandLine]
 	{
-		if (FString ParamValue; FParse::Value(CommandLine, TEXT("-Iad.FileCache.JournalMaxSize="), ParamValue))
+		if (FString ParamValue; FParse::Value(CommandLine, TEXT("-Iad.Journal.MaxSize="), ParamValue))
 		{
 			return Config::ParseSizeParam(ParamValue);
 		}
-		else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), TEXT("FileCache.JournalMaxSize"), ValueStr, GEngineIni))
+		else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), TEXT("Journal.MaxSize"), ValueStr, GEngineIni))
 		{
 			return Config::ParseSizeParam(ValueStr);
 		}
@@ -436,30 +423,202 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 		OutConfig.JournalMaxSize = JournalMaxSize;
 	}
 
-	const double LastAccessGranularitySeconds = [CommandLine]
-	{
-		if (double ParamValue; FParse::Value(CommandLine, TEXT("-Iad.FileCache.LastAccessGranularitySeconds="), ParamValue))
-		{
-			return ParamValue;
-		}
-		else if (GConfig->GetDouble(TEXT("OnDemandInstall"), TEXT("FileCache.LastAccessGranularitySeconds"), ParamValue, GEngineIni))
-		{
-			return ParamValue;
-		}
-		return double(-1.0);
-	}();
-
-	if (LastAccessGranularitySeconds >= 0)
-	{
-		OutConfig.LastAccessGranularitySeconds = LastAccessGranularitySeconds;
-	}
-
-	OutConfig.RootDirectory = Config::GetInstallCacheDirectory(CommandLine);
 #if !UE_BUILD_SHIPPING
 	OutConfig.bDropCache = FParse::Param(CommandLine, TEXT("Iad.DropCache"));
 #endif
 
+	const TCHAR* ConfigPrefixByType[EOnDemandInstallCasType::Count];
+	ConfigPrefixByType[EOnDemandInstallCasType::General] = TEXT("FileCache");
+	ConfigPrefixByType[EOnDemandInstallCasType::MMap] = TEXT("MMapCache");
+	
+	auto TryParseCasConfig = [&ConfigPrefixByType, CommandLine](FOnDemandInstallCasConfig& OutConfig, EOnDemandInstallCasType CasType)
+	{
+		const TCHAR* ConfigPrefix = ConfigPrefixByType[CasType];
+
+		const int64 DiskQuota = [ConfigPrefix, CommandLine]
+		{
+			const FString Param = FString::Printf(TEXT("-Iad.%s.DiskQuota="), ConfigPrefix);
+			const FString ConfigKey = FString::Printf(TEXT("%s.DiskQuota"), ConfigPrefix);
+
+			if (FString ParamValue; FParse::Value(CommandLine, *Param, ParamValue))
+			{
+				return Config::ParseSizeParam(ParamValue);
+			}
+			else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), *ConfigKey, ValueStr, GEngineIni))
+			{
+				return Config::ParseSizeParam(ValueStr);
+			}
+			return int64(-1);
+		}();
+
+		if (DiskQuota > 0)
+		{
+			OutConfig.DiskQuota = DiskQuota;
+		}
+
+		const int64 MinBlockSize = [ConfigPrefix, CommandLine]
+		{
+			const FString Param = FString::Printf(TEXT("-Iad.%s.MinBlockSize="), ConfigPrefix);
+			const FString ConfigKey = FString::Printf(TEXT("%s.MinBlockSize"), ConfigPrefix);
+
+			if (FString ParamValue; FParse::Value(CommandLine, *Param, ParamValue))
+			{
+				return Config::ParseSizeParam(ParamValue);
+			}
+			else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), *ConfigKey, ValueStr, GEngineIni))
+			{
+				return Config::ParseSizeParam(ValueStr);
+			}
+			return int64(-1);
+		}();
+
+		if (MinBlockSize > 0)
+		{
+			OutConfig.MinBlockSize = MinBlockSize;
+		}
+
+		const int64 MaxBlockSize = [ConfigPrefix, CommandLine]
+		{
+			const FString Param = FString::Printf(TEXT("-Iad.%s.MaxBlockSize="), ConfigPrefix);
+			const FString ConfigKey = FString::Printf(TEXT("%s.MaxBlockSize"), ConfigPrefix);
+
+			if (FString ParamValue; FParse::Value(CommandLine, *Param, ParamValue))
+			{
+				return Config::ParseSizeParam(ParamValue);
+			}
+			else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), *ConfigKey, ValueStr, GEngineIni))
+			{
+				return Config::ParseSizeParam(ValueStr);
+			}
+			return int64(-1);
+		}();
+
+		if (MaxBlockSize > 0)
+		{
+			OutConfig.MaxBlockSize = MaxBlockSize;
+		}
+
+		const double LastAccessGranularitySeconds = [ConfigPrefix, CommandLine]
+		{
+			const FString Param = FString::Printf(TEXT("-Iad.%s.LastAccessGranularitySeconds="), ConfigPrefix);
+			const FString ConfigKey = FString::Printf(TEXT("%s.LastAccessGranularitySeconds"), ConfigPrefix);
+
+			if (double ParamValue; FParse::Value(CommandLine, *Param, ParamValue))
+			{
+				return ParamValue;
+			}
+			else if (GConfig->GetDouble(TEXT("OnDemandInstall"), *ConfigKey, ParamValue, GEngineIni))
+			{
+				return ParamValue;
+			}
+			return double(-1.0);
+		}();
+
+		if (LastAccessGranularitySeconds >= 0)
+		{
+			OutConfig.LastAccessGranularitySeconds = LastAccessGranularitySeconds;
+		}
+
+		const uint32 EagerDefragBlockCount = [ConfigPrefix, CommandLine]() -> uint32
+		{
+			const FString Param = FString::Printf(TEXT("-Iad.%s.EagerDefragBlockCount="), ConfigPrefix);
+			const FString ConfigKey = FString::Printf(TEXT("%s.EagerDefragBlockCount"), ConfigPrefix);
+
+			if (FString ParamValue; FParse::Value(CommandLine, *Param, ParamValue))
+			{
+				uint32 Count = 0;
+				LexFromString(Count, ParamValue);
+				return Count;
+			}
+			else if (int32 Count; GConfig->GetInt(TEXT("OnDemandInstall"), *ConfigKey, Count, GEngineIni))
+			{
+				if (Count > 0)
+				{
+					return static_cast<uint32>(Count);
+				}
+			}
+			return 0u;
+		}();
+
+		if (EagerDefragBlockCount > 0)
+		{
+			OutConfig.EagerDefragBlockCount = EagerDefragBlockCount;
+		}
+	};
+
+	// Always make the general CAS
+	FOnDemandInstallCasConfig& GeneralCasConfig = OutConfig.CasConfig.Emplace_GetRef();
+	GeneralCasConfig.Type = EOnDemandInstallCasType::General;
+	GeneralCasConfig.CasSubdirectory = TEXT("blocks");
+
+	TryParseCasConfig(GeneralCasConfig, GeneralCasConfig.Type);
+
+	// Conditionally make MMap CAS
+	bool bUseMMapCache = false;
+	GConfig->GetBool(TEXT("OnDemandInstall"), TEXT("MMapCache.Enabled"), bUseMMapCache, GEngineIni);
+	if (bUseMMapCache)
+	{
+		constexpr bool bPlatformSupportsMmap = FPlatformProperties::SupportsMemoryMappedFiles();
+		UE_CLOGF(!bPlatformSupportsMmap, LogIoStoreOnDemand, Error, "MMap cache cannot be enabled on a platform that does not support memory mapping!");
+
+		if constexpr (bPlatformSupportsMmap)
+		{
+			ensure(bPlatformSupportsMmap);
+			FOnDemandInstallCasConfig& CasConfig = OutConfig.CasConfig.Emplace_GetRef();
+			CasConfig.Type = EOnDemandInstallCasType::MMap;
+			CasConfig.CasSubdirectory = TEXT("mmap");
+			CasConfig.EagerDefragBlockCount = 2; // Default for mmap because long lived mmap handles can prevent the usual lazy purge/defrag
+
+			TryParseCasConfig(CasConfig, CasConfig.Type);
+		}
+	}
+
 	return OutConfig;
 }
+
+#if WITH_IOSTORE_ONDEMAND_TESTS
+
+TEST_CASE("IoStore::OnDemand::ParseSizeParam", "[IoStoreOnDemand][Ias]")
+{
+	SECTION("ParseFromString")
+	{
+		CHECK(ParseSizeParam(TEXT("0")) == 0);
+		CHECK(ParseSizeParam(TEXT("1")) == 1);
+		CHECK(ParseSizeParam(TEXT("1")) != 2);
+
+		CHECK(ParseSizeParam(TEXT("1024")) == 1024);
+		CHECK(ParseSizeParam(TEXT("1KB")) == 1024);
+		CHECK(ParseSizeParam(TEXT("1KiB")) == 1024);
+		CHECK(ParseSizeParam(TEXT("2KB")) != 1024);
+		CHECK(ParseSizeParam(TEXT("2KiB")) != 1024);
+
+		CHECK(ParseSizeParam(TEXT("1048576")) == 1048576);
+		CHECK(ParseSizeParam(TEXT("1MB")) == 1048576);
+		CHECK(ParseSizeParam(TEXT("1MiB")) == 1048576);
+		CHECK(ParseSizeParam(TEXT("2MB")) != 1048576);
+		CHECK(ParseSizeParam(TEXT("2MiB")) != 1048576);
+
+		CHECK(ParseSizeParam(TEXT("1073741824")) == 1073741824);
+		CHECK(ParseSizeParam(TEXT("1GB")) == 1073741824);
+		CHECK(ParseSizeParam(TEXT("1GiB")) == 1073741824);
+		CHECK(ParseSizeParam(TEXT("2GB")) != 1073741824);
+		CHECK(ParseSizeParam(TEXT("2GiB")) != 1073741824);
+
+		CHECK(ParseSizeParam(TEXT("Invalid")) == 0);
+	}
+
+	SECTION("ParseFromCommandLine")
+	{
+		const TCHAR* CommandLine = TEXT("-BasicTestValue=1092387456 -SmallTestValue=1KB -MediumTestValue=2MiB -LargeTestValue=3GiB");
+
+		CHECK(ParseSizeParam(CommandLine, TEXT("MissingValue=")) == -1);
+		CHECK(ParseSizeParam(CommandLine, TEXT("BasicTestValue=")) == 1092387456);
+		CHECK(ParseSizeParam(CommandLine, TEXT("SmallTestValue=")) == 1024);
+		CHECK(ParseSizeParam(CommandLine, TEXT("MediumTestValue=")) == 2097152);
+		CHECK(ParseSizeParam(CommandLine, TEXT("LargeTestValue=")) == 3221225472);
+	}
+}
+
+#endif // WITH_IOSTORE_ONDEMAND_TESTS
 
 } // namespace UE::IoStore

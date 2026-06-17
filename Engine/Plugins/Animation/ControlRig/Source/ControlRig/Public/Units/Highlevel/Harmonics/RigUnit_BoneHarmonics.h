@@ -175,9 +175,11 @@ struct FRigUnit_ItemHarmonics : public FRigUnit_HighlevelBaseMutable
 	UPROPERTY(meta = (Input, Constant))
 	TArray<FRigUnit_Harmonics_TargetItem> Targets;
 
+	// The speed of the wave to use
 	UPROPERTY(meta = (Input))
 	FVector WaveSpeed;
 
+	// The frequency of the wave to use
 	UPROPERTY(meta = (Input))
 	FVector WaveFrequency;
 
@@ -185,21 +187,27 @@ struct FRigUnit_ItemHarmonics : public FRigUnit_HighlevelBaseMutable
 	UPROPERTY(meta = (Input))
 	FVector WaveAmplitude;
 
+	// The positional offset of the wave
 	UPROPERTY(meta = (Input))
 	FVector WaveOffset;
 
+	// The amount of noise to apply to the wave
 	UPROPERTY(meta = (Input))
 	FVector WaveNoise;
 
+	// The easing function to apply to the wave
 	UPROPERTY(meta = (Input))
 	ERigVMAnimEasingType WaveEase;
 
+	// The minimum value for the wave
 	UPROPERTY(meta = (Input))
 	float WaveMinimum;
 
+	// The maximum value for the wave
 	UPROPERTY(meta = (Input))
 	float WaveMaximum;
 
+	// The rotation order to use when encoding the rotation
 	UPROPERTY(meta = (Input))
 	EEulerRotationOrder RotationOrder;
 

@@ -179,7 +179,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PassInfo)
 	uint32 bMainViewResolution : 1;
 
-	/** Render with main view camera.  Enables Main View Family and Resolution.  Temporal AA jitter is matched with main view. */
+	/** Render with main view camera.  Enables Main View Family.  Temporal AA jitter is matched with main view if Main View Resolution is enabled and no Resolution Divisor is set. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=PassInfo)
 	uint32 bMainViewCamera : 1;
 
@@ -214,12 +214,12 @@ public:
 
 	inline bool ShouldRenderWithMainViewResolution() const
 	{
-		return bMainViewResolution || bMainViewCamera || (ShouldRenderInMainRenderer() && (!UserSceneTextureBaseColor.IsNone() || !UserSceneTextureNormal.IsNone() || !UserSceneTextureSceneColor.IsNone()));
+		return bMainViewResolution || (ShouldRenderInMainRenderer() && (!UserSceneTextureBaseColor.IsNone() || !UserSceneTextureNormal.IsNone() || !UserSceneTextureSceneColor.IsNone()));
 	}
 
 	inline bool ShouldRenderWithMainViewFamily() const
 	{
-		return bMainViewFamily || ShouldRenderWithMainViewResolution();
+		return bMainViewFamily || bMainViewCamera || ShouldRenderWithMainViewResolution();
 	}
 
 	inline bool ShouldRenderWithMainViewCamera() const

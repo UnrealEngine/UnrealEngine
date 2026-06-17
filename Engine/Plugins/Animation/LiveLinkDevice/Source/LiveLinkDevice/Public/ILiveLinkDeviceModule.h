@@ -11,6 +11,8 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnDeviceSelectionChangedDelegate, ULiveLink
 
 DECLARE_LOG_CATEGORY_EXTERN(LogLiveLinkDevice, Log, All);
 
+class FMenuBuilder;
+
 /**
 * The public interface to this module
 */
@@ -36,4 +38,7 @@ public:
 	* @return Returns the device selection changed delegate
 	*/
 	virtual FOnDeviceSelectionChangedDelegate& OnSelectionChanged() = 0;
+
+	/** Populate a menu builder with entries for every device registered with the device subsystem. */
+	virtual void CreateDeviceMenuEntries(FMenuBuilder& Builder) = 0;
 };

@@ -40,10 +40,14 @@ TEST_CASE_NAMED(FPagedArrayReserveWithoutDataTest, "System::Core::Containers::TP
 	ArrayType PagedArray;
 	CHECK(!PagedArray.Max());
 	CHECK(!PagedArray.Num());
+	CHECK(!PagedArray.MaxPages());
+	CHECK(!PagedArray.NumPages());
 	CHECK(PagedArray.IsEmpty());
 	PagedArray.Reserve(ArrayType::MaxPerPage());
 	CHECK(PagedArray.Max() == ArrayType::MaxPerPage());
 	CHECK(!PagedArray.Num());
+	CHECK(PagedArray.MaxPages() == 1);
+	CHECK(!PagedArray.NumPages());
 	CHECK(PagedArray.IsEmpty());
 	CHECK(int32Token::EvenConstructionDestructionCalls(0));
 }
@@ -66,14 +70,20 @@ TEST_CASE_NAMED(
 		CHECK(PagedArray.Max() >= 1);
 		CHECK(PagedArray.Max() == ArrayType::MaxPerPage());
 		CHECK(PagedArray.Num() == 1);
+		CHECK(PagedArray.MaxPages() == 1);
+		CHECK(PagedArray.NumPages() == 1);
 
 		PagedArray.Reserve(ArrayType::MaxPerPage());
 		CHECK(PagedArray.Max() == ArrayType::MaxPerPage());
 		CHECK(PagedArray.Num() == 1);
+		CHECK(PagedArray.MaxPages() == 1);
+		CHECK(PagedArray.NumPages() == 1);
 
 		PagedArray.Reserve(1 + ArrayType::MaxPerPage());
 		CHECK(PagedArray.Max() == ArrayType::MaxPerPage() * 2);
 		CHECK(PagedArray.Num() == 1);
+		CHECK(PagedArray.MaxPages() == 2);
+		CHECK(PagedArray.NumPages() == 1);
 	}
 	CHECK(int32Token::EvenConstructionDestructionCalls(1));
 }
@@ -613,6 +623,8 @@ TEST_CASE_NAMED(FPagedArraySetNumAfterResetTest, "System::Core::Containers::TPag
 
 		// Reset and set same number of elements
 		PagedArray.Reset();
+		CHECK(PagedArray.MaxPages() == 3);
+		CHECK(!PagedArray.NumPages());
 		PagedArray.SetNum(ArrayType::MaxPerPage() * 3);
 		CHECK(PagedArray.Num() == ArrayType::MaxPerPage() * 3);
 		CHECK(PagedArray.NumPages() == 3);
@@ -631,6 +643,8 @@ TEST_CASE_NAMED(FPagedArraySetNumAfterResetTest, "System::Core::Containers::TPag
 
 		// Reset and set a greater number of elements
 		PagedArray.Reset();
+		CHECK(PagedArray.MaxPages() == 3);
+		CHECK(!PagedArray.NumPages());
 		PagedArray.SetNum(ArrayType::MaxPerPage() * 5);
 		CHECK(PagedArray.Num() == ArrayType::MaxPerPage() * 5);
 		CHECK(PagedArray.NumPages() == 5);

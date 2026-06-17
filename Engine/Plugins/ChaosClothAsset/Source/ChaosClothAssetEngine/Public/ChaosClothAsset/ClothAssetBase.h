@@ -9,12 +9,35 @@
 
 #define UE_API CHAOSCLOTHASSETENGINE_API
 
+class FSkeletalMeshModel;
 class FSkeletalMeshRenderData;
 class FSkinnedAssetCompilationContext;
+class ITargetPlatform;
 class UDataflow;
 class UActorComponent;
+class UMaterialInterface;
 struct FChaosClothSimulationModel;
 struct FManagedArrayCollection;
+
+/**
+ * Async build property lock identifiers for UChaosClothAssetBase.
+ * Bits 0-31 are reserved for the base class. Derived classes (e.g. UChaosClothAsset, UChaosOutfitAsset)
+ * use bits 32-63 via the generic AcquireAsyncProperty/ReleaseAsyncProperty/WaitUntilAsyncPropertyReleased
+ * templates declared on the base, which left-shift derived enum values by 32. 
+ * The base class uses these bits directly via the EChaosClothAssetBaseAsyncProperties specializations.
+ */
+UENUM()
+enum class EChaosClothAssetBaseAsyncProperties : uint32
+{
+	None = 0,
+	RenderData = 1 << 0,
+	RefSkeleton = 1 << 1,
+	HasVertexColors = 1 << 2,
+	OverlayMaterial = 1 << 3,
+	OverlayMaterialMaxDrawDistance = 1 << 4,
+	All = MAX_uint32
+};
+ENUM_CLASS_FLAGS(EChaosClothAssetBaseAsyncProperties);
 
 /**
  * Base cloth asset class.
@@ -61,8 +84,32 @@ public:
 	PURE_VIRTUAL(UChaosClothAssetBase::GetAssetGuid, return FGuid(););
 
 #if WITH_EDITOR
-	/** Load the platform render data from the DDC if cached, otherwise generate the data and cache it. */
-	virtual void CacheDerivedData(FSkinnedAssetCompilationContext* /*Context*/) {}
+	/** Load the running-platform render data from the DDC if cached, otherwise leave the render data untouched for the caller to rebuild. */
+	UE_API virtual void CacheDerivedData(FSkinnedAssetCompilationContext* Context);
+
+	/**
+	 * Create a simplified copy of this asset suitable for preview rendering (thumbnails, etc.).
+	 * @param Outer The outer object for the preview copy.
+	 * @param Flags Object flags for the preview copy.
+	 * @return A transient asset copy, or nullptr if this asset can be used directly for previewing.
+	 */
+	virtual UChaosClothAssetBase* CreatePreviewAssetCopy(UObject* Outer, EObjectFlags Flags) const { return nullptr; }
+
+	/**
+	 * Create a transient asset with render data built from the source asset's simulation models.
+	 * Used for preview rendering when an asset has no render data, or for rendering the
+	 * sim model specifically (e.g. Cloth3DSimView).
+	 * @param SourceAsset Asset to read simulation models from.
+	 * @param Outer The outer object for the preview asset.
+	 * @param Flags Object flags for the preview asset.
+	 * @param Material Material to apply. Use FClothEngineTools::GetSimPreviewMaterial() for the default.
+	 * @return A transient asset, or nullptr if the source has no valid simulation models.
+	 */
+	static UE_API UChaosClothAssetBase* CreateSimModelPreviewAsset(
+		const UChaosClothAssetBase& SourceAsset,
+		UObject* Outer,
+		EObjectFlags Flags,
+		UMaterialInterface* Material);
 #endif
 
 	/** Set the specified reference skeleton or a default reference skeleton with a simple root if ReferenceSkeleton is nullptr. */
@@ -85,8 +132,13 @@ public:
 	UE_API virtual bool IsReadyForFinishDestroy() override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	UE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+	UE_API virtual void ClearAllCachedCookedPlatformData() override;
 #endif
 	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~ End UObject interface
@@ -225,6 +277,13 @@ public:
 		return 0;
 	}
 #endif
+#if WITH_EDITORONLY_DATA
+	/** Default GetImportedModel returns the inherited MeshModel; derived classes override to add async-property waits. */
+	virtual FSkeletalMeshModel* GetImportedModel() const override
+	{
+		return MeshModel.Get();
+	}
+#endif
 	//~ End USkinnedAsset interface
 
 	const FPerQualityLevelInt& GetQualityLevelMinLod() const
@@ -255,12 +314,37 @@ public:
 	/** Return the Dataflow graph asset associated to this asset if any, const version. */
 	UE_API const UDataflow* GetDataflow() const;
 
+	/**
+	 * Return whether there is a Dataflow graph associated with this asset.
+	 * This function can be used in EditCondition.
+	 */
+	UFUNCTION()
+	bool HasDataflow() const
+	{
+		return GetDataflow() != nullptr;
+	}
+
 #if WITH_EDITORONLY_DATA
 	UE_API void SetPreviewSceneSkeletalMesh(class USkeletalMesh* Mesh);
 	UE_API class USkeletalMesh* GetPreviewSceneSkeletalMesh() const;
 
 	UE_API void SetPreviewSceneAnimation(class UAnimationAsset* Animation);
 	UE_API class UAnimationAsset* GetPreviewSceneAnimation() const;
+
+	class UAssetImportData* GetAssetImportData() const
+	{
+		return AssetImportData;
+	}
+
+	void SetAssetImportData(class UAssetImportData* InAssetImportData)
+	{
+		AssetImportData = InAssetImportData;
+	}
+
+	static FName GetAssetImportDataMemberName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UChaosClothAssetBase, AssetImportData);
+	}
 #endif
 
 	UE_API void SetHasVertexColors(bool InbHasVertexColors);
@@ -276,8 +360,45 @@ public:
 #endif
 
 protected:
+#if WITH_EDITOR
+	/** DDC key prefix that distinguishes this asset type's cache entries, e.g. "CHAOSOUTFIT", "CHAOSCLOTH". */
+	virtual const TCHAR* GetDerivedDataPrefix() const
+	PURE_VIRTUAL(UChaosClothAssetBase::GetDerivedDataPrefix, return TEXT(""););
+
+	/** DDC key version GUID; bump to invalidate cached entries when the on-disk layout changes. */
+	virtual const TCHAR* GetDerivedDataVersion() const
+	PURE_VIRTUAL(UChaosClothAssetBase::GetDerivedDataVersion, return TEXT(""););
+
+	/** Append build settings to a DDC key suffix: GPU bone limits, bone influences, LODInfo GUIDs. */
+	UE_API void AppendBuildSettingsToDDCKey(FString& InOutKeySuffix, const ITargetPlatform* TargetPlatform);
+
+	/** Store the current running-platform render data to DDC and set the head DerivedDataKey. */
+	UE_API void StoreDerivedData();
+
+	/** True once the head render data carries a DerivedDataKey: set by Build->Store, DDC hit, or cooked-load. */
+	UE_API virtual bool IsInitialBuildDone() const override;
+
+	/** Prepare an empty FSkeletalMeshModel sized to the current head render data, used by BuildLODModel on a Cache miss. */
+	UE_API virtual void PrepareMeshModel();
+
+	/** Maintain the cooked-load head invariant: head holds running-platform render data with matching DerivedDataKey. */
+	UE_API void EstablishCookedHeadKey();
+
+	/** Cooked-save render data switch on Ar.CookingTarget(); builds the per-platform variant on miss. */
+	UE_API FSkeletalMeshRenderData* GetSerializeRenderData(FArchive& Ar);
+
+	/** Asset-specific BeginPostLoadInternal work, called on the game thread. */
+	virtual void BeginPostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context) {}
+
+	/** Asset-specific ExecutePostLoadInternal work, may run on a worker thread. */
+	virtual void ExecutePostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context) {}
+#endif
+
+	/** Resolve the names of base-class async property bits (bits 0-31) for diagnostic logging. */
+	UE_API virtual FString GetAsyncPropertyName(uint64 Property) const override;
+
 	/** Update all properties for components currently using this asset. */
-	UE_API void OnPropertyChanged() const;
+	UE_API void OnPropertyChanged(const bool bReregisterComponents = false) const;
 
 	/** Update all components currently using this asset. */
 	UE_API void OnAssetChanged(const bool bReregisterComponents = true) const;
@@ -328,12 +449,15 @@ protected:
 	/** Pre-calculate refpose-to-local transforms. */
 	UE_API void CalculateInvRefMatrices();
 
-	UE_DEPRECATED(5.6, "This property isn't deprecated, but the proper getter and setter should be used instead in oreder to preserve correct behavior.")
+	/** Calculate bounds from the render data's position vertex buffer. */
+	UE_API void CalculateBounds();
+
+	UE_DEPRECATED(5.6, "This property isn't deprecated, but the proper getter and setter should be used instead in order to preserve correct behavior.")
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
 	FDataflowInstance DataflowInstance;
 
 	/** List of materials for this cloth asset. Set by the Dataflow evaluation. */
-	UPROPERTY(EditAnywhere, Category = Materials, Meta = (EditCondition = "!bHasDataflowAsset"))
+	UPROPERTY(EditAnywhere, Category = Materials, Meta = (EditCondition = "!HasDataflow()"))
 	TArray<FSkeletalMaterial> Materials;
 
 	/** Struct containing information for each LOD level, such as materials to use, and when use the LOD. Not currently editable or customizable through the Dataflow. */
@@ -347,7 +471,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = LODSettings)
 	FPerPlatformBool DisableBelowMinLodStripping;
 
-	/** Set the Minimum LOD by platform. This property is overriden by "Quality Level Minimum LOD" when "Use Cloth Asset Min LOD Per Quality Levels" is set at the Project level.*/
+	/** Set the Minimum LOD by platform. This property is overridden by "Quality Level Minimum LOD" when "Use Cloth Asset Min LOD Per Quality Levels" is set at the Project level.*/
 	UPROPERTY(EditAnywhere, Category = LODSettings, Meta = (DisplayName = "Minimum LOD"))
 	FPerPlatformInt MinLod = 0;
 
@@ -385,9 +509,12 @@ protected:
 	FReferenceSkeleton RefSkeleton;
 
 #if WITH_EDITORONLY_DATA
-	/** Property used in various edit conditions to enable property changes when this asset has no Dataflow asset. */
-	UPROPERTY(VisibleAnywhere, Category = Dataflow)
+	UE_DEPRECATED(5.8, "Use HasDataflow instead.")
+	UPROPERTY()
 	bool bHasDataflowAsset = false;
+
+	/** Transient source mesh model used to feed BuildLODModel during Cache(); built in PrepareMeshModel() and reset once GetPlatformSkeletalMeshRenderData() finishes caching. */
+	TSharedPtr<FSkeletalMeshModel> MeshModel;
 #endif
 
 	/** Bounds for this asset. */
@@ -398,37 +525,52 @@ protected:
 	FRenderCommandFence ReleaseResourcesFence;
 
 private:
-	enum class EAsyncProperties : uint32;
-	FRIEND_ENUM_CLASS_FLAGS(EAsyncProperties);
-
-	/** Lock properties that should not be modified/accessed during async build. */
+	/** Lock base-class async property bits (0-31) directly, without the derived-class left-shift by 32. */
 	template <>
-	void AcquireAsyncProperty<EAsyncProperties>(const EAsyncProperties AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType)
+	void AcquireAsyncProperty<EChaosClothAssetBaseAsyncProperties>(const EChaosClothAssetBaseAsyncProperties AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType)
 	{
 		Super::AcquireAsyncProperty((uint64)AsyncProperties, LockType);
 	}
 
-	/** Release properties that should not be modified/accessed during async build. */
+	/** Release base-class async property bits (0-31) directly, without the derived-class left-shift by 32. */
 	template <>
-	void ReleaseAsyncProperty<EAsyncProperties>(const EAsyncProperties  AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType)
+	void ReleaseAsyncProperty<EChaosClothAssetBaseAsyncProperties>(const EChaosClothAssetBaseAsyncProperties AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType)
 	{
 		Super::ReleaseAsyncProperty((uint64)AsyncProperties, LockType);
 	}
 
-	/**
-	 * Wait for the asset to finish compilation to protect internal skinned asset data from race conditions during async build.
-	 * This should be called before accessing all async accessible properties.
-	 */
+	/** Wait for base-class async property bits (0-31) directly, without the derived-class left-shift by 32. */
 	template <>
-	void WaitUntilAsyncPropertyReleased<EAsyncProperties>(const EAsyncProperties AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType) const
+	void WaitUntilAsyncPropertyReleased<EChaosClothAssetBaseAsyncProperties>(const EChaosClothAssetBaseAsyncProperties AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType) const
 	{
 		WaitUntilAsyncPropertyReleasedInternal((uint64)AsyncProperties, LockType);
 	}
 
+	//~ Begin USkinnedAsset interface
+	UE_API virtual void BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
+	UE_API virtual void ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
+	/** Complete the postload process - shared by all cloth asset types. */
+	UE_API virtual void FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
+	//~ End USkinnedAsset interface
+
 	/** Update simulation actor/components from the asset data */
 	void UpdateSimulationActor(TObjectPtr<AActor>& SimulationActor) const;
 
+#if WITH_EDITOR
+	/** Register the OnPackageReloaded delegate to call OnAssetChanged() when reloading this asset. */
+	void RegisterOnPackageReloadedDelegate();
+	/** Unregister the OnPackageReloaded delegate. */
+	void UnregisterOnPackageReloadedDelegate();
+
+	/** Get or build platform-specific render data for cooking via the linked-list pattern. */
+	UE_API FSkeletalMeshRenderData& GetPlatformSkeletalMeshRenderData(const ITargetPlatform* TargetPlatform, bool bIsSerializeSaving);
+#endif
+
 #if WITH_EDITORONLY_DATA
+	/** Helper function to move deprecated Cloth Editor preview assets to the new BP variable system. */
+	template<typename T>
+	void SyncBPPreviewAsset(TSoftObjectPtr<T>& PreviewAsset, const TCHAR* const VarName);
+
 	// The following PreviewScene properties are modeled after PreviewSkeletalMesh in USkeleton
 	//	- they are inside WITH_EDITORONLY_DATA because they are not used at game runtime
 	//	- TSoftObjectPtrs since that will make it possible to avoid loading these assets until the PreviewScene asks for them
@@ -442,6 +584,10 @@ private:
 	/** Optional animation attached to PreviewSceneSkeletalMesh in the Preview Scene in the Cloth Editor */
 	UPROPERTY(DuplicateTransient, AssetRegistrySearchable)
 	TSoftObjectPtr<class UAnimationAsset> PreviewSceneAnimation;
+
+	/** Asset data to be used when re-importing */
+	UPROPERTY(VisibleAnywhere, Instanced, Category = ImportSettings)
+	TObjectPtr<class UAssetImportData> AssetImportData;
 #endif
 
 	/** Rendering data. */

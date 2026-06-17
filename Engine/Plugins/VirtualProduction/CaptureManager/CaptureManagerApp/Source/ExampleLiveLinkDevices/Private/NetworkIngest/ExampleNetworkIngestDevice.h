@@ -20,8 +20,11 @@ class UExampleNetworkIngestDeviceSettings : public ULiveLinkDeviceSettings
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Example Network Ingest Device")
-	FString DisplayName = TEXT("Example Network Ingest Device");
+
+	UExampleNetworkIngestDeviceSettings()
+	{
+		DisplayName = TEXT("Example Network Ingest Device");
+	}
 	
 	UPROPERTY(EditAnywhere, Category = "Example Network Ingest Device")
 	FString IpAddress;
@@ -56,7 +59,7 @@ private:
 	virtual FString GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const override;
 
 	//~ Begin ULiveLinkDeviceCapability_Ingest interface
-	virtual void UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback) override;
+	virtual void RunUpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback) override;
 	virtual void RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle,
 							   const UIngestCapability_Options* InIngestOptions) override;
 	virtual void CancelIngestProcess_Implementation(const UIngestCapability_ProcessHandle* InProcessHandle) override;

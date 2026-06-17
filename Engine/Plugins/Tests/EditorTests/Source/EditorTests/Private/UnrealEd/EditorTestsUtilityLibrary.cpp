@@ -170,7 +170,7 @@ void UEditorTestsUtilityLibrary::CreateProxyMesh(const TArray<UStaticMeshCompone
 		UStaticMesh* ProxyMesh = nullptr;
 		if (!AssetsToSync.FindItemByClass(&ProxyMesh))
 		{
-			UE_LOG(LogEditorTestsUtilityLibrary, Error, TEXT("CreateProxyMesh failed. No mesh was created."));
+			UE_LOGF(LogEditorTestsUtilityLibrary, Error, "CreateProxyMesh failed. No mesh was created.");
 			return;
 		}
 
@@ -186,7 +186,7 @@ void UEditorTestsUtilityLibrary::CreateProxyMesh(const TArray<UStaticMeshCompone
 		AStaticMeshActor* MergedActor = World->SpawnActor<AStaticMeshActor>(Params);
 		if (!MergedActor)
 		{
-			UE_LOG(LogEditorTestsUtilityLibrary, Error, TEXT("CreateProxyMesh failed. Internal error while creating the merged actor."));
+			UE_LOGF(LogEditorTestsUtilityLibrary, Error, "CreateProxyMesh failed. Internal error while creating the merged actor.");
 			return;
 		}
 

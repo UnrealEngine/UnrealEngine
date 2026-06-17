@@ -12,6 +12,7 @@
 #include "UniversalObjectLocatorFragmentType.h"
 #include "Component/AnimNextComponent.h"
 #include "Components/VerticalBox.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/PropertyViewer/IFieldExpander.h"
 #include "Framework/PropertyViewer/IFieldIterator.h"
@@ -160,7 +161,7 @@ TSharedRef<SWidget> FUniversalObjectLocatorBindingType::CreateEditWidget(const T
 				return;
 			}
 
-			UObject* Context = UAnimNextComponent::StaticClass()->GetDefaultObject();
+			UObject* Context = UUAFComponent::StaticClass()->GetDefaultObject();
 			const UStruct* Struct = LocatorEditor->ResolveClass(*Locator.GetLastFragment(), Context);
 			if(Struct == nullptr)
 			{
@@ -196,11 +197,11 @@ TSharedRef<SWidget> FUniversalObjectLocatorBindingType::CreateEditWidget(const T
 
 					if(LibraryClass->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
 					{
+						const UBlueprintGeneratedClass* BPClass = Cast<UBlueprintGeneratedClass>(LibraryClass);
+						
 						// Make sure we skip any out-of-date or skeleton classes
-						// It appears that the only way to detect skeleton classes is via the SKEL_ prefix
 						if(LibraryClass->HasAnyClassFlags(CLASS_NewerVersionExists) ||
-							LibraryClass->GetName().Contains(TEXT("SKEL_")) ||
-							LibraryClass->GetName().Contains(TEXT("REINST_")))
+							(BPClass && BPClass->IsInternalClass()))
 						{
 							continue;
 						}
@@ -489,6 +490,10 @@ FText FUniversalObjectLocatorBindingType::GetDisplayText(TConstStructView<FAnimN
 		{
 			Property->GetFName().AppendString(StringBuilder);
 		}
+		else if (!LocatorBinding->Property.IsPathToFieldEmpty())
+		{
+			StringBuilder.Append(TEXT("???"));
+		}
 		else
 		{
 			StringBuilder.Append(TEXT("None"));
@@ -503,6 +508,10 @@ FText FUniversalObjectLocatorBindingType::GetDisplayText(TConstStructView<FAnimN
 		if(UFunction* Function = LocatorBinding->Function.Get())
 		{
 			Function->GetFName().AppendString(StringBuilder);
+		}
+		else if (!LocatorBinding->Function.IsNull())
+		{
+			StringBuilder.Append(TEXT("???"));
 		}
 		else
 		{
@@ -558,6 +567,10 @@ FText FUniversalObjectLocatorBindingType::GetTooltipText(TConstStructView<FAnimN
 		{
 			Property->GetFName().AppendString(StringBuilder);
 		}
+		else if (!LocatorBinding->Property.IsPathToFieldEmpty())
+		{
+			StringBuilder.Append(TEXT("???"));
+		}
 		else
 		{
 			StringBuilder.Append(TEXT("None"));
@@ -568,6 +581,10 @@ FText FUniversalObjectLocatorBindingType::GetTooltipText(TConstStructView<FAnimN
 		if(UFunction* Function = LocatorBinding->Function.Get())
 		{
 			Function->GetFName().AppendString(StringBuilder);
+		}
+		else if (!LocatorBinding->Function.IsNull())
+		{
+			StringBuilder.Append(TEXT("???"));
 		}
 		else
 		{
@@ -586,7 +603,58 @@ FText FUniversalObjectLocatorBindingType::GetTooltipText(TConstStructView<FAnimN
 	LocatorBinding->Locator.ToString(ScopeStringBuilder);
 	TextBuilder.AppendLine(FText::Format(LOCTEXT("ParameterUOLTooltipFormat", "UOL: {0}"), FText::FromStringView(ScopeStringBuilder)));
 
+	FText ValidationError;
+	if (!Validate(InBindingData, ValidationError))
+	{
+		TextBuilder.AppendLine(FText::Format(LOCTEXT("ValidationErrorFormat", "Error: {0}"), ValidationError));
+	}
+
 	return TextBuilder.ToText();
+}
+
+bool FUniversalObjectLocatorBindingType::Validate(TConstStructView<FAnimNextVariableBindingData> InBindingData, FText& OutError) const
+{
+	const FAnimNextUniversalObjectLocatorBindingData& LocatorBinding = InBindingData.Get<FAnimNextUniversalObjectLocatorBindingData>();
+	if (LocatorBinding.Locator.IsEmpty())
+	{
+		return true;
+	}
+
+	switch(LocatorBinding.Type)
+	{
+	case FAnimNextUniversalObjectLocatorBindingType::UOL:
+		return true;
+	case FAnimNextUniversalObjectLocatorBindingType::Property:
+	{
+		if (LocatorBinding.Property.Get() == nullptr)
+		{
+			OutError = FText::Format(LOCTEXT("PropertyBindingError", "Property binding '{0}' could not be found"), FText::FromString(LocatorBinding.Property.ToString()));
+			return false;
+		}
+		return true;
+	}
+	case FAnimNextUniversalObjectLocatorBindingType::Function:
+	{
+		if(LocatorBinding.Function.Get() == nullptr)
+		{
+			OutError = FText::Format(LOCTEXT("FunctionBindingError", "Function '{0}' could not be found"), FText::FromString(LocatorBinding.Function.ToString()));
+			return false;
+		}
+		return true;
+	}
+	case FAnimNextUniversalObjectLocatorBindingType::HoistedFunction:
+	{
+		if(LocatorBinding.Function.Get() == nullptr)
+		{
+			OutError = FText::Format(LOCTEXT("HoistedFunctionBindingError", "Function '{0}' could not be found"), FText::FromString(LocatorBinding.Function.ToString()));
+			return false;
+		}
+		return true;
+	}
+	default:
+		checkNoEntry();
+		return false;
+	}
 }
 
 void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMCompileSettings& InSettings, const FBindingGraphFragmentArgs& InArgs, URigVMPin*& OutExecTail, FVector2D& OutLocation) const
@@ -627,13 +695,13 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 		if(ResolverNode == nullptr)
 		{
 			InSettings.ReportError(TEXT("Could not spawn UOL resolver function"));
-			return;
+			continue;
 		}
 		URigVMPin* LocatorPin = ResolverNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_ResolveUniversalObjectLocator, Locator));
 		if(LocatorPin == nullptr)
 		{
 			InSettings.ReportError(TEXT("Could find Locator pin"));
-			return;
+			continue;
 		}
 		FString DefaultLocatorValue;
 		FUniversalObjectLocator::StaticStruct()->ExportText(DefaultLocatorValue, &LocatorDataPair.Key, nullptr, nullptr, PPF_None, nullptr);
@@ -641,19 +709,27 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 		if(!bLocatorPinDefaultValueSet)
 		{
 			InSettings.ReportError(TEXT("Could not set Locator pin's default value"));
-			return;
+			continue;
 		}
 		URigVMPin* ResolvedObjectPin = ResolverNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_ResolveUniversalObjectLocator, Object));
 		if(ResolvedObjectPin == nullptr)
 		{
 			InSettings.ReportError(TEXT("Could not find UOL resolver object pin"));
-			return;
+			continue;
 		}
 
 		// Add unit nodes to call function or fetch property and set appropriate variables
 		float AccumulatedYOffset = 0.0f;
 		for(const FBindingGraphInput* Input : LocatorDataPair.Value.Inputs)
 		{
+			FText ValidationError;
+			if (!Validate(Input->BindingData, ValidationError))
+			{
+				FText ValidationErrorReport = FText::Format(LOCTEXT("ValidationErrorReport", "Variable '{0}': {1}"), FText::FromName(Input->VariableName), ValidationError);
+				InSettings.ReportError(ValidationErrorReport.ToString());
+				continue;
+			}
+
 			const FAnimNextUniversalObjectLocatorBindingData& LocatorBinding = Input->BindingData.Get<FAnimNextUniversalObjectLocatorBindingData>();
 			URigVMTemplateNode* GetterNode = nullptr;
 			switch(LocatorBinding.Type)
@@ -662,28 +738,49 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 				break;
 			case FAnimNextUniversalObjectLocatorBindingType::Property:
 			{
+				if (LocatorBinding.Property.Get() == nullptr)
+				{
+					InSettings.ReportErrorf(TEXT("Property binding '%s' for variable '%s' could not be found"), *LocatorBinding.Property.ToString(), *Input->VariableName.ToString());
+					continue;
+				}
+
 				GetterNode = InArgs.Controller->AddTemplateNode(FRigVMDispatch_GetObjectProperty().GetTemplateNotation(), FVector2D(200.0f, YOffset + AccumulatedYOffset), TEXT(""), false);
 				if(GetterNode == nullptr)
 				{
 					InSettings.ReportError(TEXT("Could not spawn Get Object Property node"));
-					return;
+					continue;
 				}
 				URigVMPin* PropertyPin = GetterNode->FindPin(FRigVMDispatch_GetObjectProperty::PropertyName.ToString());
 				if(PropertyPin == nullptr)
 				{
 					InSettings.ReportError(TEXT("Could not find Property pin"));
-					return;
+					continue;
 				}
+
 				FString DefaultPathValue;
 				FAnimNextFieldPath AnimNextFieldPath;
-				AnimNextFieldPath.FieldPath = LocatorBinding.Property; 
+				AnimNextFieldPath.FieldPath = LocatorBinding.Property;
 				FAnimNextFieldPath::StaticStruct()->ExportText(DefaultPathValue, &AnimNextFieldPath, nullptr, nullptr, PPF_None, nullptr);
 				bool bPropertyDefaultValueSet = InArgs.Controller->SetPinDefaultValue(PropertyPin, DefaultPathValue, true, false, false);
 				if(!bPropertyDefaultValueSet)
 				{
 					InSettings.ReportError(TEXT("Could not set Property pin's default value"));
-					return;
+					continue;
 				}
+
+				URigVMPin* ValuePin = GetterNode->FindPin(FRigVMDispatch_GetObjectProperty::ValueName.ToString());
+				if (ValuePin == nullptr)
+				{
+					InSettings.ReportError(TEXT("Could not find Value pin"));
+					continue;
+				}
+
+				if (!InArgs.Controller->ResolveWildCardPin(ValuePin->GetPinPath(), FRigVMRegistry::Get().GetTypeIndex(*Input->CPPType, Input->CPPTypeObject), false))
+				{
+					InSettings.ReportError(TEXT("Could not resolve wildcard pin to function's return type"));
+					continue;
+				}
+
 				break;
 			}
 			case FAnimNextUniversalObjectLocatorBindingType::Function:
@@ -692,7 +789,7 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 				if(Function == nullptr)
 				{
 					InSettings.ReportErrorf(TEXT("Could not resolve function call %s"), *LocatorBinding.Function.ToString());
-					return;
+					continue;
 				}
 
 				// Determine the call specialization we need (native vs script)
@@ -710,13 +807,13 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 				if(GetterNode == nullptr)
 				{
 					InSettings.ReportError(TEXT("Could not spawn Call Object Accessor Function node"));
-					return;
+					continue;
 				}
 				URigVMPin* FunctionPin = GetterNode->FindPin(FRigVMDispatch_CallObjectAccessorFunctionBase::FunctionName.ToString());
 				if(FunctionPin == nullptr)
 				{
 					InSettings.ReportError(TEXT("Could not find Function pin"));
-					return;
+					continue;
 				}
 				FString DefaultPtrValue;
 				FAnimNextSoftFunctionPtr AnimNextSoftFunctionPtr;
@@ -726,8 +823,22 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 				if(!bFunctionDefaultValueSet)
 				{
 					InSettings.ReportError(TEXT("Could not set Function pin's default value"));
-					return;
+					continue;
 				}
+
+				URigVMPin* ValuePin = GetterNode->FindPin(FRigVMDispatch_CallObjectAccessorFunctionBase::ValueName.ToString());
+				if (ValuePin == nullptr)
+				{
+					InSettings.ReportError(TEXT("Could not find Value pin"));
+					continue;
+				}
+
+				if (!InArgs.Controller->ResolveWildCardPin(ValuePin->GetPinPath(), FRigVMRegistry::Get().GetTypeIndex(*Input->CPPType, Input->CPPTypeObject), false))
+				{
+					InSettings.ReportError(TEXT("Could not resolve wildcard pin to function's return type"));
+					continue;
+				}
+
 				break;
 			}
 			case FAnimNextUniversalObjectLocatorBindingType::HoistedFunction:
@@ -736,7 +847,7 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 				if(Function == nullptr)
 				{
 					InSettings.ReportErrorf(TEXT("Could not resolve hoisted function call %s"), *LocatorBinding.Function.ToString());
-					return;
+					continue;
 				}
 
 				// Determine the call specialization we need (native vs script)
@@ -754,13 +865,13 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 				if(GetterNode == nullptr)
 				{
 					InSettings.ReportError(TEXT("Could not spawn Call Hoisted Accessor Function node"));
-					return;
+					continue;
 				}
-				URigVMPin* FunctionPin = GetterNode->FindPin(FRigVMDispatch_CallObjectAccessorFunctionBase::FunctionName.ToString());
+				URigVMPin* FunctionPin = GetterNode->FindPin(FRigVMDispatch_CallHoistedAccessorFunctionBase::FunctionName.ToString());
 				if(FunctionPin == nullptr)
 				{
 					InSettings.ReportError(TEXT("Could not find Function pin"));
-					return;
+					continue;
 				}
 				FString DefaultValue;
 				FAnimNextSoftFunctionPtr AnimNextSoftFunctionPtr;
@@ -770,8 +881,22 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 				if(!bFunctionDefaultValueSet)
 				{
 					InSettings.ReportError(TEXT("Could not set Function pin's default value"));
-					return;
+					continue;
 				}
+
+				URigVMPin* ValuePin = GetterNode->FindPin(FRigVMDispatch_CallHoistedAccessorFunctionBase::ValueName.ToString());
+				if (ValuePin == nullptr)
+				{
+					InSettings.ReportError(TEXT("Could not find Value pin"));
+					continue;
+				}
+
+				if (!InArgs.Controller->ResolveWildCardPin(ValuePin->GetPinPath(), FRigVMRegistry::Get().GetTypeIndex(*Input->CPPType, Input->CPPTypeObject), false))
+				{
+					InSettings.ReportError(TEXT("Could not resolve wildcard pin to function's return type"));
+					continue;
+				}
+
 				break;  
 			}
 			default:
@@ -787,19 +912,19 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 				if(ObjectPin == nullptr)
 				{
 					InSettings.ReportError(TEXT("Could not find object input pin"));
-					return;
+					continue;
 				}
 				bool bObjectPinLinked = InArgs.Controller->AddLink(ResolvedObjectPin, ObjectPin, false);
 				if(!bObjectPinLinked)
 				{
 					InSettings.ReportError(TEXT("Could not link object pins"));
-					return;
+					continue;
 				}
 				OutputValuePin = GetterNode->FindPin(FRigVMDispatch_GetObjectProperty::ValueName.ToString());
 				if(OutputValuePin == nullptr)
 				{
 					InSettings.ReportError(TEXT("Could find output value pin"));
-					return;
+					continue;
 				}
 			}
 			else
@@ -812,32 +937,32 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 			if(VariableSetNode == nullptr)
 			{
 				InSettings.ReportError(TEXT("Could not spawn Variable Set node"));
-				return;
+				continue;
 			}
 			URigVMPin* VariableExecPin = VariableSetNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
 			if(VariableExecPin == nullptr)
 			{
 				InSettings.ReportError(TEXT("Could not find Variable Set Execute pin"));
-				return;
+				continue;
 			}
 			bool bExecPinLinked = InArgs.Controller->AddLink(ExecTail, VariableExecPin, false);
 			if(!bExecPinLinked)
 			{
 				InSettings.ReportError(TEXT("Could not link Variable Set Execute pin"));
-				return;
+				continue;
 			}
 			ExecTail = VariableExecPin;
 			URigVMPin* VariableInputPin = VariableSetNode->GetValuePin();
 			if(VariableInputPin == nullptr)
 			{
 				InSettings.ReportError(TEXT("Could not find Variable Set Value pin"));
-				return;
+				continue;
 			}
 			bool bValuePinLinked = InArgs.Controller->AddLink(OutputValuePin, VariableInputPin, false, ERigVMPinDirection::Invalid, /*bCreateCastNode*/true);
 			if(!bValuePinLinked)
 			{
 				InSettings.ReportError(TEXT("Could not link Variable Set Value pin"));
-				return;
+				continue;
 			}
 
 			AccumulatedYOffset += 100.0f;
@@ -873,7 +998,7 @@ const UClass* FUniversalObjectLocatorBindingType::GetClass(TConstStructView<FAni
 		return nullptr;
 	}
 
-	UObject* Context = UAnimNextComponent::StaticClass()->GetDefaultObject();
+	UObject* Context = UUAFComponent::StaticClass()->GetDefaultObject();
 	return LocatorEditor->ResolveClass(*LocatorBinding->Locator.GetLastFragment(), Context);
 }
 

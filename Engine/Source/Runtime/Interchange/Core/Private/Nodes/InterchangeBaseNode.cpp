@@ -2,12 +2,23 @@
 #include "Nodes/InterchangeBaseNode.h"
 
 #include "CoreMinimal.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/SecureHash.h"
 #include "Types/AttributeStorage.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "InterchangeHelper.h"
+#include "InterchangeLogPrivate.h"
+
+static bool GUseNodeUidAsName = false;
+static FAutoConsoleVariableRef CvarGUseInterchangeUidAsName(
+	TEXT("Interchange.FeatureFlags.UseNodeUidAsName"),
+	GUseNodeUidAsName,
+	TEXT("Whether to use the InterchangeBaseNode <DisplayName | UniqueUid> as the UObject Name. Useful for debugging."),
+	ECVF_Default);
+
+#define INTERCHANGE_USE_NODE_UID_AS_NAME (WITH_EDITOR && !UE_BUILD_SHIPPING)
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeBaseNode)
 
@@ -87,6 +98,24 @@ UInterchangeBaseNode::UInterchangeBaseNode()
 	RegisterAttribute<uint8>(UE::Interchange::FBaseNodeStaticData::NodeContainerTypeKey(), static_cast<uint8>(EInterchangeNodeContainerType::None));
 }
 
+#if INTERCHANGE_USE_NODE_UID_AS_NAME
+static void UpdateNameForDebugging(UInterchangeBaseNode* Node)
+{
+	if (!GUseNodeUidAsName)
+	{
+		return;
+	}
+
+	//For debugging purpose
+	const FString Name = Node->GetDisplayLabel() + TEXT(" | ") + Node->GetUniqueID();
+
+	if (Name.Len() < NAME_SIZE && Node->Rename(*Name, nullptr, REN_Test))
+	{
+		Node->Rename(*Name, nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
+	}
+}
+#endif
+
 void UInterchangeBaseNode::InitializeNode(const FString& UniqueID, const FString& DisplayLabel, const EInterchangeNodeContainerType NodeContainerType)
 {
 	UE::Interchange::EAttributeStorageResult Result = Attributes->RegisterAttribute(UE::Interchange::FBaseNodeStaticData::UniqueIDKey(), UniqueID, UE::Interchange::EAttributeProperty::NoHash);
@@ -107,11 +136,15 @@ void UInterchangeBaseNode::InitializeNode(const FString& UniqueID, const FString
 	}
 
 	bIsInitialized = true;
+
+#if INTERCHANGE_USE_NODE_UID_AS_NAME
+	UpdateNameForDebugging(this);
+#endif
 }
 
 FString UInterchangeBaseNode::GetTypeName() const
 {
-	const FString TypeName = TEXT("BaseNode");
+	const FString TypeName = "BaseNode";
 	return TypeName;
 }
 
@@ -160,13 +193,7 @@ FString UInterchangeBaseNode::GetKeyDisplayName(const UE::Interchange::FAttribut
 	}
 	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FBaseNodeStaticData::TargetAssetIDsKey().ToString()))
 	{
-		KeyDisplayName = TEXT("Target Asset Index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = NodeAttributeKeyString.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < NodeAttributeKeyString.Len())
-		{
-			KeyDisplayName += NodeAttributeKeyString.RightChop(IndexPosition);
-		}
+		KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Target Asset Index "), NodeAttributeKeyString);
 	}
 	
 	return KeyDisplayName;
@@ -209,7 +236,7 @@ bool UInterchangeBaseNode::ShouldHideAttribute(const UE::Interchange::FAttribute
 
 FString UInterchangeBaseNode::GetAttributeCategory(const UE::Interchange::FAttributeKey& NodeAttributeKey) const
 {
-	FString CategoryName = TEXT("Attributes");
+	FString CategoryName = "Attributes";
 	const FString NodeAttributeString = NodeAttributeKey.ToString();
 	if (NodeAttributeString.StartsWith(TEXT("UserDefined_")) && NodeAttributeString.EndsWith(TEXT("_Value")))
 	{
@@ -350,13 +377,23 @@ bool UInterchangeBaseNode::SetDisplayLabel(const FString& InDisplayLabel)
 	//This can still be bypassed by using the Attributes system directly.
 	FString Sanitized = UE::Interchange::MakeSanitizedName(InDisplayLabel);
 
+	bool bSuccess = false;
+
 	UE::Interchange::EAttributeStorageResult Result = Attributes->RegisterAttribute(UE::Interchange::FBaseNodeStaticData::DisplayLabelKey(), Sanitized);
 	if (IsAttributeStorageResultSuccess(Result))
 	{
 		UE::Interchange::FAttributeStorage::TAttributeHandle<FString> Handle = Attributes->GetAttributeHandle<FString>(UE::Interchange::FBaseNodeStaticData::DisplayLabelKey());
-		return Handle.IsValid();
+		bSuccess = Handle.IsValid();
 	}
-	return false;
+
+#if INTERCHANGE_USE_NODE_UID_AS_NAME
+	if (bIsInitialized && bSuccess)
+	{
+		UpdateNameForDebugging(this);
+	}
+#endif
+
+	return bSuccess;
 }
 
 bool UInterchangeBaseNode::GetNamespace(FString& OutNamespace) const

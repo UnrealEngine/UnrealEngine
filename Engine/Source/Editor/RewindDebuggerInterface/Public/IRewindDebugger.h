@@ -4,14 +4,27 @@
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "CoreMinimal.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-#include "RewindDebuggerTypes.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "TraceServices/Model/Frames.h"
 #include "UObject/NameTypes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
+#include "RewindDebuggerTypes.h"
 #include "IRewindDebugger.generated.h"
 
 REWINDDEBUGGERINTERFACE_API DECLARE_LOG_CATEGORY_EXTERN(LogRewindDebugger, Log, All);
 
-namespace TraceServices { class IAnalysisSession; }
+namespace TraceServices
+{
+	class IAnalysisSession;
+}
+
+namespace UE::TraceBasedDebuggers
+{
+	struct FSessionInfo;
+}
+
 namespace RewindDebugger
 {
 	class FRewindDebuggerTrack;
@@ -45,6 +58,16 @@ struct FDebugObjectInfo
 	UE_DEPRECATED(5.7, "Use ObjectIdentifier instead")
 	uint64 ObjectId = 0;
 #endif
+};
+
+struct FScrubTimeInformation
+{
+	/** Elapsed simulation/world time */
+	double ElapsedTime = 0;
+	/** Profiling/Tracing time */
+	double ProfileTime = 0;
+	/** Scrub Frame Index */
+	int64 FrameIndex = 0;
 };
 
 UCLASS(MinimalAPI)
@@ -84,14 +107,37 @@ public:
 	/** @return the time the debugger is scrubbed to, in seconds since the recording started */
 	virtual double GetScrubTime() const = 0;
 
+	/** Moves the scrub cursor to Time (seconds since the recording started), clamping to the recording range and disabling auto-scroll-with-recording. */
+	virtual void SetScrubTime(double Time) = 0;
+
+	/** Re-centers the visible view range on Time, preserving the current view width. Independent of the scrub cursor. */
+	virtual void CenterViewOnTime(double Time) = 0;
+
 	/** @return the current visible range in trace/profiler units (same units as CurrentTraceTime) */
 	virtual const TRange<double>& GetCurrentTraceRange() const = 0;
 
 	/** @return the current visible range in Rewind Debugger recording time units */
 	virtual const TRange<double>& GetCurrentViewRange() const = 0;
 
-	/** @return the current analysis session */
+	/**
+	 * Returns shared pointer to the selected debug session (PIE or remote).
+	 * @return the currently selected debug session
+	 */
+	virtual TSharedPtr<UE::TraceBasedDebuggers::FSessionInfo> GetSelectedDebugSessionInfo() const = 0;
+
+	/**
+	 * Returns pointer to the current analysis sessions for immediate access.
+	 * If the goal is to store in a variable for later access then GetAnalysisSessionAsShared should be used instead.
+	 * @return the current analysis session
+	 * @see GetAnalysisSessionAsShared
+	 */
 	virtual const TraceServices::IAnalysisSession* GetAnalysisSession() const = 0;
+
+	/**
+	 * Returns shared pointer to the current analysis sessions.
+	 * @return the current analysis session
+	 */
+	virtual TSharedPtr<const TraceServices::IAnalysisSession> GetAnalysisSessionAsShared() const = 0;
 
 	/** @return insights id for the root object currently debugged */
 	virtual uint64 GetRootObjectId() const = 0;
@@ -155,7 +201,11 @@ public:
 	virtual bool IsRecording() const = 0;
 
 	/** @return whether a trace file is loaded from disk */
-	virtual bool IsTraceFileLoaded() const = 0;
+	UE_DEPRECATED(5.8, "Method is no longer used and will be removed.")
+	virtual bool IsTraceFileLoaded() const final
+	{
+		return false;
+	}
 
 	/** @return PIE is running and not paused */
 	virtual bool IsPIESimulating() const = 0;

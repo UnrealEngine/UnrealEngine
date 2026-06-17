@@ -31,6 +31,12 @@ void FChaosVehicleManagerAsyncCallback::ProcessInputs_Internal(int32 PhysicsStep
 
 	for (const TUniquePtr<FChaosVehicleAsyncInput>& VehicleInput : AsyncInput->VehicleInputs)
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		if (UChaosVehicleMovementComponent* VehicleComp = VehicleInput->Vehicle)
+		{
+			VehicleComp->ApplyMigratedVehicleState();
+		}
+#endif
 		UChaosVehicleSimulation* VehicleSim = VehicleInput->Vehicle->VehicleSimulationPT.Get();
 
 		if (VehicleSim == nullptr || !VehicleInput->Vehicle->bUsingNetworkPhysicsPrediction)
@@ -51,8 +57,16 @@ void FChaosVehicleManagerAsyncCallback::ProcessInputs_Internal(int32 PhysicsStep
 
 		APlayerController* PlayerController = VehicleInput->Vehicle->GetPlayerController();
 		if(PlayerController && PlayerController->IsLocalController() && !bIsResimming)
-		{ 
+		{
 			VehicleSim->VehicleInputs = VehicleInput->PhysicsInputs.NetworkInputs.VehicleInputs;
+
+			// Apply the GT's gear decision to the PT transmission so it's authoritative
+			// for the current frame and gets captured correctly by BuildData
+			if (VehicleSim->PVehicle && VehicleSim->PVehicle->HasTransmission())
+			{
+				Chaos::FSimpleTransmissionSim& Transmission = VehicleSim->PVehicle->GetTransmission();
+				Transmission.SetGear(VehicleInput->PhysicsInputs.NetworkInputs.TransmissionTargetGear, true);
+			}
 		}
 		else
 		{
@@ -138,7 +152,7 @@ TUniquePtr<FChaosVehicleAsyncOutput> FChaosVehicleAsyncInput::Simulate(UWorld* W
 {
 	TUniquePtr<FChaosVehicleAsyncOutput> Output = MakeUnique<FChaosVehicleAsyncOutput>();
 
-	//UE_LOG(LogChaos, Warning, TEXT("Vehicle Physics Thread Tick %f"), DeltaSeconds);
+	//UE_LOGF(LogChaos, Warning, "Vehicle Physics Thread Tick %f", DeltaSeconds);
 
 	//support nullptr because it allows us to go wide on filling the async inputs
 	if (Proxy == nullptr)
@@ -175,6 +189,11 @@ bool FNetworkVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap* Map, b
 	Ar << VehicleInputs.RollInput;
 	Ar << VehicleInputs.YawInput;
 	Ar << VehicleInputs.HandbrakeInput;
+
+	Ar << VehicleInputs.ParkingEnabled;
+	Ar << VehicleInputs.GearUpInput;
+	Ar << VehicleInputs.GearDownInput;
+	Ar << VehicleInputs.TransmissionType;
 
 	Ar << TransmissionChangeTime;
 	Ar << TransmissionCurrentGear;
@@ -230,9 +249,8 @@ void FNetworkVehicleInputs::InterpolateData(const FNetworkPhysicsData& MinData, 
 	const FNetworkVehicleInputs& MinInput = static_cast<const FNetworkVehicleInputs&>(MinData);
 	const FNetworkVehicleInputs& MaxInput = static_cast<const FNetworkVehicleInputs&>(MaxData);
 
-	const float LerpFactor = MaxInput.LocalFrame == LocalFrame 
-	? 1.0f / (MaxInput.LocalFrame - MinInput.LocalFrame + 1) // Merge from min into max
-	: (LocalFrame - MinInput.LocalFrame) / (MaxInput.LocalFrame - MinInput.LocalFrame); // Interpolate from min to max
+	const int32 FrameSpan = MaxInput.LocalFrame - MinInput.LocalFrame;
+	const float LerpFactor = FrameSpan > 0 ? static_cast<float>(LocalFrame - MinInput.LocalFrame) / static_cast<float>(FrameSpan) : 1.0f;
 
 	TransmissionChangeTime = FMath::Lerp(MinInput.TransmissionChangeTime, MaxInput.TransmissionChangeTime, LerpFactor);
 	TransmissionCurrentGear = LerpFactor < 0.5 ? MinInput.TransmissionCurrentGear : MaxInput.TransmissionCurrentGear;
@@ -254,13 +272,29 @@ void FNetworkVehicleInputs::InterpolateData(const FNetworkPhysicsData& MinData, 
 
 void FNetworkVehicleInputs::MergeData(const FNetworkPhysicsData& FromData)
 {
-	// Perform merge through InterpolateData
-	InterpolateData(FromData, *this);
+	const FNetworkVehicleInputs& From = static_cast<const FNetworkVehicleInputs&>(FromData);
+
+	// Floats: average adjacent frames
+	TransmissionChangeTime = (TransmissionChangeTime + From.TransmissionChangeTime) * 0.5f;
+	VehicleInputs.BrakeInput = (VehicleInputs.BrakeInput + From.VehicleInputs.BrakeInput) * 0.5f;
+	VehicleInputs.HandbrakeInput = (VehicleInputs.HandbrakeInput + From.VehicleInputs.HandbrakeInput) * 0.5f;
+	VehicleInputs.PitchInput = (VehicleInputs.PitchInput + From.VehicleInputs.PitchInput) * 0.5f;
+	VehicleInputs.RollInput = (VehicleInputs.RollInput + From.VehicleInputs.RollInput) * 0.5f;
+	VehicleInputs.ThrottleInput = (VehicleInputs.ThrottleInput + From.VehicleInputs.ThrottleInput) * 0.5f;
+	VehicleInputs.SteeringInput = (VehicleInputs.SteeringInput + From.VehicleInputs.SteeringInput) * 0.5f;
+	VehicleInputs.YawInput = (VehicleInputs.YawInput + From.VehicleInputs.YawInput) * 0.5f;
+
+	// Booleans: additive (true if either frame had it true)
+	VehicleInputs.ParkingEnabled |= From.VehicleInputs.ParkingEnabled;
+
+	// Discrete values: TransmissionCurrentGear, TransmissionTargetGear, VehicleInputs.TransmissionType are kept from *this (the newer/accumulated frame) and left unchanged here.
+	// Note, also keep GearUpInput and GearDownInput from the latest input as to not apply a previous gear up on top of the latest TransmissionCurrentGear, TransmissionTargetGear
 }
 
 void FNetworkVehicleInputs::DecayData(float DecayAmount)
 {
-	// Local adjustment to DecayAmount for vehicle implementation
+	// Vehicle steering inputs are more sensitive to stale predictions; apply 2x the base
+	// decay rate to pull them toward neutral faster during input extrapolation.
 	DecayAmount = FMath::Min(DecayAmount * 2, 1.0f);
 
 	// Apply decay on steering inputs
@@ -326,10 +360,16 @@ void FNetworkVehicleStates::ApplyData(UActorComponent* NetworkComponent) const
 		
 		if (TUniquePtr<Chaos::FSimpleWheeledVehicle>& Vehicle = VehicleSimulation->PVehicle)
 		{
-			Vehicle->GetEngine().SetEngineOmega(EngineOmega);
-		
+			if (Vehicle->HasEngine())
+			{
+				Vehicle->GetEngine().SetEngineOmega(EngineOmega);
+			}
+
+			// get the size of the source data - all arrays are always going to be the same length		
+			const int32 NumWheels = FMath::Min(SuspensionLastSpringLength.Num(), Vehicle->Wheels.Num());
+
 			int32 LengthCount = 0;
-			for (int32 WheelIdx = 0, NumWheels = Vehicle->Wheels.Num(); WheelIdx < NumWheels; ++WheelIdx)
+			for (int32 WheelIdx = 0; WheelIdx < NumWheels; ++WheelIdx)
 			{
 				Chaos::FSimpleSuspensionSim& Suspension = Vehicle->GetSuspension(WheelIdx);
 				Suspension.SetLastSpringLength(SuspensionLastSpringLength[WheelIdx]);
@@ -359,7 +399,10 @@ void FNetworkVehicleStates::BuildData(const UActorComponent* NetworkComponent)
 			StateLastVelocity = VehicleSimulation->VehicleState.LastFrameVehicleLocalVelocity;
 			if (const TUniquePtr<Chaos::FSimpleWheeledVehicle>& Vehicle = VehicleSimulation->PVehicle)
 			{
-				EngineOmega = Vehicle->GetEngine().GetEngineOmega();
+				if (Vehicle->HasEngine())
+				{
+					EngineOmega = Vehicle->GetEngine().GetEngineOmega();
+				}
 				
 				const int32 NumWheels = Vehicle->Wheels.Num();
 				

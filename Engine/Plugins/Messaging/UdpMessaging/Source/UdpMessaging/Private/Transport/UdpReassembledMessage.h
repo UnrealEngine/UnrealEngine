@@ -4,7 +4,8 @@
 
 #include "IMessageContext.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
-#include "Misc/DateTime.h"
+#include "Shared/UdpMessagingTime.h"
+#include "Trace/UdpMessagingTrace.h"
 #include "UdpMessagingPrivate.h"
 
 // IMessageContext forward declaration
@@ -22,9 +23,6 @@ public:
 		PendingDelivery,
 		Delivered
 	};
-		
-	/** Default constructor. */
-	FUdpReassembledMessage() = default;
 
 	/**
 	 * Creates and initializes a new inbound message info.
@@ -50,13 +48,13 @@ public:
 		// without causing overflow issues.
 		if (MessageSize > static_cast<int64>(TNumericLimits<int32>::Max()) || MessageSize <= 0)
 		{
-			UE_LOG(LogUdpMessaging, Warning, TEXT("FUdpReassembledMessage: Invalid MessageSize, marking message malformed. Message=%s, MessageSize=%lli"),
+			UE_LOGF(LogUdpMessaging, Warning, "FUdpReassembledMessage: Invalid MessageSize, marking message malformed. Message=%ls, MessageSize=%lli",
 				*Describe(), MessageSize);
 			bIsMalformed = true;
 		}
 		if (SegmentCount > static_cast<uint32>(TNumericLimits<int32>::Max()) || SegmentCount == 0)
 		{
-			UE_LOG(LogUdpMessaging, Warning, TEXT("FUdpReassembledMessage: Invalid SegmentCount, marking message malformed. Message=%s, SegmentCount=%u"),
+			UE_LOGF(LogUdpMessaging, Warning, "FUdpReassembledMessage: Invalid SegmentCount, marking message malformed. Message=%ls, SegmentCount=%u",
 				*Describe(), SegmentCount);
 			bIsMalformed = true;
 		}
@@ -110,7 +108,7 @@ public:
 	 *
 	 * @return Last receive time.
 	 */
-	FDateTime GetLastSegmentTime() const
+	FUdpMessagingTime GetLastSegmentTime() const
 	{
 		return LastSegmentTime;
 	}
@@ -197,24 +195,33 @@ public:
 	}
 
 	/**
-	 * Checks whether this message has pending acknowledgments to send.
-	 *
-	 * @return true if the message has pending acknowledgments, false otherwise.
+	 * @return How many acknowledgments are currently pending send.
 	 */
-	bool HasPendingAcknowledgements() const
+	int32 NumPendingAcknowledgements() const
 	{
-		return PendingAcknowledgments.Num() > 0;
+		return PendingAcknowledgments.Num();
 	}
 
 	/**
-	 * Get the list of pending Acknowledgments up to the size of one segment size and clear them
-	 *
-	 * @return The array of pending acknowledgments removed
+	 * @return The time at which any acknowledgments were last transmitted for this message.
 	 */
-	TArray<uint32> GetPendingAcknowledgments() 
+	FUdpMessagingTime GetLastAckTime() const
 	{
+		return LastAckTime;
+	}
+
+	/**
+	 * Gets at most the specified number of pending acknowledgments and clears them, updating LastAckTime.
+	 *
+	 * @return The array of pending acknowledgments removed.
+	 */
+	TArray<uint32> TakePendingAcknowledgments(int32 MaxAckNum, FUdpMessagingTime CurrentTime)
+	{
+		check(MaxAckNum > 0);
+
+		LastAckTime = CurrentTime;
+
 		TArray<uint32> Temp;
-		const int32 MaxAckNum = (UDP_MESSAGING_SEGMENT_SIZE / sizeof(uint32));
 		if (PendingAcknowledgments.Num() < MaxAckNum)
 		{
 			Swap(Temp, PendingAcknowledgments);
@@ -280,7 +287,7 @@ public:
 	 * @param SegmentData The segment data.
 	 * @param CurrentTime The current time.
 	 */
-	void Reassemble(int32 SegmentNumber, int32 SegmentOffset, const TArray<uint8>& SegmentData, const FDateTime& CurrentTime)
+	void Reassemble(int32 SegmentNumber, int32 SegmentOffset, const TArray<uint8>& SegmentData, const FUdpMessagingTime CurrentTime)
 	{
 		if (IsPendingDelivery() || IsMalformed() || !IsInitialized() || SegmentData.Num() == 0)
 		{
@@ -288,7 +295,7 @@ public:
 		}
 		else if (!PendingSegments.IsValidIndex(SegmentNumber))
 		{
-			UE_LOG(LogUdpMessaging, Warning, TEXT("FUdpReassembledMessage::Reassemble: Invalid Segment Number, ignoring segment. Message=%s, Segment=%d"),
+			UE_LOGF(LogUdpMessaging, Warning, "FUdpReassembledMessage::Reassemble: Invalid Segment Number, ignoring segment. Message=%ls, Segment=%d",
 				*Describe(), SegmentNumber);
 			return;
 		}
@@ -298,7 +305,7 @@ public:
 			const int32 MaxAllowableOffset = Data.Num() - SegmentData.Num();
 			if (SegmentOffset < 0 || SegmentOffset > MaxAllowableOffset)
 			{
-				UE_LOG(LogUdpMessaging, Warning, TEXT("FUdpReassembledMessage::Reassemble: SegmentOffset is invalid or would overflow Data. Message=%s, Segment=%d, SegmentOffset=%d, SegmentSize=%d, DataSize=%d"),
+				UE_LOGF(LogUdpMessaging, Warning, "FUdpReassembledMessage::Reassemble: SegmentOffset is invalid or would overflow Data. Message=%ls, Segment=%d, SegmentOffset=%d, SegmentSize=%d, DataSize=%d",
 					*Describe(), SegmentNumber, SegmentOffset, SegmentData.Num(), Data.Num());
 				return;
 			}
@@ -312,7 +319,7 @@ public:
 
 		LastSegmentTime = CurrentTime;
 
-		// Send acknowledgement for unreliable messages
+		// Send acknowledgment for reliable messages
 		if (EnumHasAnyFlags(GetFlags(), EMessageFlags::Reliable))
 		{
 			PendingAcknowledgments.AddUnique(SegmentNumber);
@@ -353,6 +360,26 @@ public:
 	{
 		TypeInfo = MoveTemp(InTypeInfo);
 	}
+
+#if UDPMESSAGINGTRACE_ENABLED
+	struct FTraceMetadata
+	{
+		uint16 SenderShortId = 0;
+		uint16 RecipientShortId = 0;
+		int32 MessageId = 0;
+	};
+
+	const FTraceMetadata& GetTraceMetadata() const
+	{
+		return TraceMetadata;
+	}
+
+	FTraceMetadata& GetTraceMetadata()
+	{
+		return TraceMetadata;
+	}
+#endif
+
 private:
 	/** Holds the message's type information. */
 	TWeakObjectPtr<UScriptStruct> TypeInfo;
@@ -367,7 +394,7 @@ private:
 	TArray<uint8> Data;
 
 	/** Holds the time at which the last segment was received. */
-	FDateTime LastSegmentTime;
+	FUdpMessagingTime LastSegmentTime;
 
 	/** Holds an array of bits that indicate which segments still need to be received. */
 	TBitArray<> PendingSegments;
@@ -377,6 +404,9 @@ private:
 
 	/** Acknowledgment yet to be sent about segments we received */
 	TArray<uint32> PendingAcknowledgments;
+
+	/** Holds the time at which any pending acknowledgments were last transmitted. */
+	FUdpMessagingTime LastAckTime;
 
 	/** Holds the number of bytes received so far. */
 	int32 ReceivedBytes;
@@ -395,4 +425,8 @@ private:
 
 	/** Indicates whether or not this message is malformed. */
 	bool bIsMalformed = false;
+
+#if UDPMESSAGINGTRACE_ENABLED
+	FTraceMetadata TraceMetadata;
+#endif
 };

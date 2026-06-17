@@ -118,7 +118,7 @@ UOpenColorIODisplayExtensionWrapper* UOpenColorIODisplayExtensionWrapper::Create
 		// Activate the SVE if it is the game's primary viewport.
 		if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine))
 		{
-			if (GameEngine->SceneViewport.IsValid() && (GameEngine->SceneViewport->GetViewport() == Context.Viewport))
+			if (GameEngine->SceneViewport.IsValid() && (GameEngine->SceneViewport.Get() == Context.Viewport))
 			{
 				return TOptional<bool>(bIsEnabled);
 			}

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mac/MacConsoleOutputDevice.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/ConfigCacheIni.h"
@@ -10,6 +11,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeLock.h"
 #include "Mac/CocoaThread.h"
+
 #include "HAL/PlatformApplicationMisc.h"
 #include "CoreGlobals.h"
 
@@ -295,7 +297,7 @@ void FMacConsoleOutputDevice::SetDefaultTextColor()
 	// Only force exit when we are not already exiting
 	if (!IsEngineExitRequested() && !MacApplication && [[NSApp orderedWindows] count] == 1)
 	{
-		UE_LOG(LogCore, Warning, TEXT("*** INTERRUPTED *** : Console Window Closed, Shutting Down"));
+		UE_LOGF(LogCore, Warning, "*** INTERRUPTED *** : Console Window Closed, Shutting Down");
 		if (GLog)
 		{
 			GLog->Panic();

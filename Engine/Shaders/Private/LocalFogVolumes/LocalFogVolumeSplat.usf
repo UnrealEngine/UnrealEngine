@@ -94,9 +94,7 @@ void LocalFogVolumeTiledPS(
 	float DeviceZ = LookupDeviceZ(uint2(SVPos.xy));
 #endif
 
-#if HAS_INVERTED_Z_BUFFER
 	DeviceZ = max(0.000000000001, DeviceZ);	// Make sure SvPositionToWorld does not return bad values when DeviceZ is far=0 when using inverted z
-#endif
 	float3 DepthBufferTranslatedWorldPos = SvPositionToResolvedTranslatedWorld(float4(ViewRectSVPos, DeviceZ, 1.0));
 
 #if LFV_HALFRES_PS

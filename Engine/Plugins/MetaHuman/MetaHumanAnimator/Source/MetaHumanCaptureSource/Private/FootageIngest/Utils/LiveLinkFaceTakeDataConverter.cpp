@@ -211,7 +211,7 @@ void FLiveLinkFaceTakeDataConverter::ConvertMovToWav(const FIngestTask& InTask, 
 	}
 
 	const FString MOVFilePath = TakeInfo.GetMOVFilePath();
-	UE_LOG(LogMetaHumanCaptureSource, Display, TEXT("Convert Mov To Wav: %s"), *MOVFilePath);
+	UE_LOGF(LogMetaHumanCaptureSource, Display, "Convert Mov To Wav: %ls", *MOVFilePath);
 
 	const FString WAVFileName = FPaths::ChangeExtension(FPaths::GetCleanFilename(MOVFilePath), TEXT(".wav"));
 	TargetWAVFilePath = TargetIngestDirectory / WAVFileName;
@@ -295,8 +295,8 @@ bool FLiveLinkFaceTakeDataConverter::ConvertVideoToImageSequenceImplementation(c
 	const FString MOVFilePath = TakeInfo.GetMOVFilePath();
 	TargetVideoSequenceDirectory = TargetIngestDirectory / TEXT("Video_Frames");
 
-	UE_LOG(LogMetaHumanCaptureSource, Display, TEXT("Convert Mov To Image Sequence Start: %s"), *MOVFilePath);
-	UE_LOG(LogMetaHumanCaptureSource, Display, TEXT("Writing the video frames into %s"), *TargetVideoSequenceDirectory);
+	UE_LOGF(LogMetaHumanCaptureSource, Display, "Convert Mov To Image Sequence Start: %ls", *MOVFilePath);
+	UE_LOGF(LogMetaHumanCaptureSource, Display, "Writing the video frames into %ls", *TargetVideoSequenceDirectory);
 
 	if (!IFileManager::Get().DirectoryExists(*TargetVideoSequenceDirectory))
 	{
@@ -367,7 +367,7 @@ bool FLiveLinkFaceTakeDataConverter::ConvertVideoToImageSequenceImplementation(c
 		}
 	}
 
-	UE_LOG(LogTemp, Display, TEXT("Convert Mov To Image Sequence Finished: %s"), *MOVFilePath);
+	UE_LOGF(LogTemp, Display, "Convert Mov To Image Sequence Finished: %ls", *MOVFilePath);
 	return true;
 }
 
@@ -382,8 +382,8 @@ void FLiveLinkFaceTakeDataConverter::ConvertVideoToDepth(const FIngestTask& InTa
 	const FString MOVFilePath = TakeInfo.GetMOVFilePath();
 	TargetDepthSequenceDirectory = TargetIngestDirectory / TEXT("Depth_Frames");
 
-	UE_LOG(LogMetaHumanCaptureSource, Display, TEXT("Convert Mov To Depth Sequence Start: %s"), *MOVFilePath);
-	UE_LOG(LogMetaHumanCaptureSource, Display, TEXT("Writing the depth frames into %s"), *TargetDepthSequenceDirectory);
+	UE_LOGF(LogMetaHumanCaptureSource, Display, "Convert Mov To Depth Sequence Start: %ls", *MOVFilePath);
+	UE_LOGF(LogMetaHumanCaptureSource, Display, "Writing the depth frames into %ls", *TargetDepthSequenceDirectory);
 
 	if (!IFileManager::Get().DirectoryExists(*TargetDepthSequenceDirectory))
 	{
@@ -454,7 +454,7 @@ void FLiveLinkFaceTakeDataConverter::ConvertVideoToDepth(const FIngestTask& InTa
 
 	DepthConverter.WaitAsync();
 
-	UE_LOG(LogMetaHumanCaptureSource, Display, TEXT("Convert Mov To Depth Sequence Finished: %s"), *MOVFilePath);
+	UE_LOGF(LogMetaHumanCaptureSource, Display, "Convert Mov To Depth Sequence Finished: %ls", *MOVFilePath);
 }
 
 void FLiveLinkFaceTakeDataConverter::BuildVideoDepthSyncMap(const TArray<TPair<double, bool>>& InVideoFrameTimeInSeconds,

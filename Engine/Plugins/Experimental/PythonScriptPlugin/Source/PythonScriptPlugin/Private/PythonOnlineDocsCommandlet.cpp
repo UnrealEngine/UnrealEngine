@@ -40,7 +40,7 @@ int32 UPythonOnlineDocsCommandlet::Main(const FString& Params)
 
 	if (Switches.Contains(TEXT("IncludeEnterprise")))
 	{
-		UE_LOG(LogPythonOnlineDocsCommandlet, Warning, TEXT("\n\nIncludeEnterprise is deprecated, as Enterprise is now considered part of Engine. Please update callsites to use IncludeEngine."));
+		UE_LOGF(LogPythonOnlineDocsCommandlet, Warning, "\n\nIncludeEnterprise is deprecated, as Enterprise is now considered part of Engine. Please update callsites to use IncludeEngine.");
 		DocGenFlags |= EPyOnlineDocsFilterFlags::IncludeEngine;
 	}
 
@@ -53,12 +53,12 @@ int32 UPythonOnlineDocsCommandlet::Main(const FString& Params)
 	// For the documentation, use the the light typing version, avoid listing all type coercions which make the API harder to read.
 	PyGenUtil::SetTypeHintingMode(ETypeHintingMode::AutoCompletion);
 
-	UE_LOG(LogPythonOnlineDocsCommandlet, Display, TEXT("\n\nGenerating Python documentation..."));
+	UE_LOGF(LogPythonOnlineDocsCommandlet, Display, "\n\nGenerating Python documentation...");
 	FPyWrapperTypeRegistry::Get().GenerateStubCodeForWrappedTypes(DocGenFlags);
 
 #else	// WITH_PYTHON
 	
-	UE_LOG(LogPythonOnlineDocsCommandlet, Error, TEXT("Python docs cannot be generated as the plugin was built as a stub!"));
+	UE_LOGF(LogPythonOnlineDocsCommandlet, Error, "Python docs cannot be generated as the plugin was built as a stub!");
 	return -1;
 
 #endif	// WITH_PYTHON

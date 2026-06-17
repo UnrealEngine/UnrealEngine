@@ -52,19 +52,25 @@ void FDMMaterialModelPropertyRowGenerator::AddMaterialModelProperties(FDMCompone
 			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, ShadingModel));
 
 		AddVariable(InParams, EditorOnlyData,
-			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, bHasPixelAnimation));
+			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, UsageFlags));
 
 		AddVariable(InParams, EditorOnlyData,
-			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, bTwoSided));
+			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, GeneralFlags));
 
 		AddVariable(InParams, EditorOnlyData,
-			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, bResponsiveAAEnabled));
+			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, LightingFlags));
 
 		AddVariable(InParams, EditorOnlyData,
-			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, bOutputTranslucentVelocityEnabled));
+			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, TranslucencyFlags));
 
 		AddVariable(InParams, EditorOnlyData,
-			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, bNaniteTessellationEnabled));
+			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, OpacityMaskClipValue));
+
+		AddVariable(InParams, EditorOnlyData,
+			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, MotionFlags));
+
+		AddVariable(InParams, EditorOnlyData,
+			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, ForwardRendererFlags));
 
 		AddVariable(InParams, EditorOnlyData,
 			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, DisplacementMagnitude));

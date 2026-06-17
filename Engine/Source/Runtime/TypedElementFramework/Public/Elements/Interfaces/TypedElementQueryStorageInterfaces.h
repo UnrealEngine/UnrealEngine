@@ -7,6 +7,7 @@
 #include "DataStorage/Handles.h"
 #include "DataStorage/MapKey.h"
 #include "DataStorage/Queries/Types.h"
+#include "Elements/Framework/TypedElementQueryCapabilities.h"
 #include "UObject/Class.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Templates/Function.h"
@@ -26,7 +27,10 @@ namespace UE::Editor::DataStorage
 	/**
 	 * Base interface for any contexts provided to query callbacks.
 	 */
-	struct ICommonQueryContext
+	struct ICommonQueryContext : public 
+		Queries::ITableInfo<
+		Queries::IDynamicColumnInfo<
+		Queries::IContextCapability>>
 	{
 		virtual ~ICommonQueryContext() = default;
 
@@ -96,14 +100,6 @@ namespace UE::Editor::DataStorage
 		template<TDynamicColumnTemplate DynamicColumnTemplate>
 		bool HasColumn(RowHandle Row, const FName& Identifier) const;
 
-		/**
-		 * Finds the type of a dynamic column
-		 * @return The UScriptStruct for a previously created Dynamic Column.  If no column exists, then nullptr
-		 */
-		virtual const UScriptStruct* FindDynamicColumnType(const FDynamicColumnDescription& Description) const = 0;
-		template<TDynamicColumnTemplate TemplateType>
-		const UScriptStruct* FindDynamicColumnType(const FName& Identifier) const;
-
 		// Sets the Target's Parent if the query has a configured Hierarchy
 		virtual void SetParentRow(
 			RowHandle Target,
@@ -122,6 +118,18 @@ namespace UE::Editor::DataStorage
 		// Gets the Target's Parent if the query has a configured Hierarchy
 		virtual RowHandle GetParentRow(
 			RowHandle Target) const = 0;
+
+		/**
+		 * Defers a relation change until the end of the current chunk loop.
+		 * Removes any existing relation of this type where Target is the Subject,
+		 * then creates a new one with NewObject as the Object.
+		 * Pass InvalidRowHandle for NewObject to remove the existing relation without creating a new one.
+		 * Safe to call from within a processor callback — does not call ICoreProvider directly.
+		 */
+		virtual void SetRelation(
+			RelationTypeHandle Type,
+			RowHandle Target,
+			RowHandle NewObject) = 0;
 
 		/** Returns the amount of time now and the last update in seconds. */
 		virtual float GetDeltaTimeSeconds() const = 0;
@@ -350,7 +358,8 @@ namespace UE::Editor::DataStorage
 	ENUM_CLASS_FLAGS(EDirectQueryExecutionFlags);
 
 	// For now this is an exact mirror of EDirectQueryExecutionFlags (except deprecated flags) in order to separate the old and the new 
-	// query callbacks/context. Please keep both in sync until the old query callbacks/context has been fully deprecated.
+	// query callbacks/context. Please keep both in sync, except for new entries, until the old query callbacks/context has been fully 
+	// deprecated.
 	enum class ERunQueryFlags : uint32
 	{
 		Default = 0, //< No settings, use the default behavior.
@@ -492,33 +501,15 @@ namespace UE::Editor::DataStorage
 	template <TDynamicColumnTemplate DynamicColumnTemplate>
 	bool ICommonQueryContext::HasColumn(RowHandle Row, const FName& Identifier) const
 	{
-		if (const UScriptStruct* DynamicColumnType = FindDynamicColumnType<DynamicColumnTemplate>(Identifier))
-		{
-			return HasColumn(DynamicColumnType);
-		}
-		return false;
-	}
-
-	template <TDynamicColumnTemplate TemplateType>
-	const UScriptStruct* ICommonQueryContext::FindDynamicColumnType(const FName& Identifier) const
-	{
-		return FindDynamicColumnType(FDynamicColumnDescription
-			{
-				.TemplateType = TemplateType::StaticStruct(),
-				.Identifier = Identifier
-			});
+		const UScriptStruct* DynamicColumnType = FindDynamicColumnType<DynamicColumnTemplate>(Identifier);
+		return DynamicColumnType ? HasColumn(Row, DynamicColumnType) : false;
 	}
 
 	template <typename DynamicColumnTemplate>
 	const DynamicColumnTemplate* ICommonQueryWithEnvironmentContext::GetColumn(const FName& Identifier) const
 	{
 		using namespace UE::Editor::DataStorage;
-		const FDynamicColumnDescription Description
-		{
-			.TemplateType = DynamicColumnTemplate::StaticStruct(),
-			.Identifier = Identifier
-		};
-		const UScriptStruct* StructInfo = FindDynamicColumnType(Description);
+		const UScriptStruct* StructInfo = FindDynamicColumnType(*DynamicColumnTemplate::StaticStruct(), Identifier);
 		if (StructInfo)
 		{
 			const void* ColumnData = GetColumn(StructInfo);
@@ -531,12 +522,7 @@ namespace UE::Editor::DataStorage
 	DynamicColumnTemplate* ICommonQueryWithEnvironmentContext::GetMutableColumn(const FName& Identifier)
 	{
 		using namespace UE::Editor::DataStorage;
-		const FDynamicColumnDescription Description
-		{
-			.TemplateType = DynamicColumnTemplate::StaticStruct(),
-			.Identifier = Identifier
-		};
-		const UScriptStruct* StructInfo = FindDynamicColumnType(Description);
+		const UScriptStruct* StructInfo = FindDynamicColumnType(*DynamicColumnTemplate::StaticStruct(), Identifier);
 		if (StructInfo)
 		{
 			const void* ColumnData = GetMutableColumn(StructInfo);
@@ -549,12 +535,7 @@ namespace UE::Editor::DataStorage
 	bool ICommonQueryWithEnvironmentContext::HasColumn(const FName& Identifier) const
 	{
 		using namespace UE::Editor::DataStorage;
-		const FDynamicColumnDescription Description
-		{
-			.TemplateType = DynamicColumnTemplate::StaticStruct(),
-			.Identifier = Identifier
-		};
-		const UScriptStruct* StructInfo = FindDynamicColumnType(Description);
+		const UScriptStruct* StructInfo = FindDynamicColumnType(*DynamicColumnTemplate::StaticStruct(), Identifier);
 		if (StructInfo)
 		{
 			return ICommonQueryContext::HasColumn(StructInfo);
@@ -566,12 +547,7 @@ namespace UE::Editor::DataStorage
 	bool ICommonQueryWithEnvironmentContext::HasColumn(RowHandle Row, const FName& Identifier) const
 	{
 		using namespace UE::Editor::DataStorage;
-		const FDynamicColumnDescription Description
-		{
-			.TemplateType = DynamicColumnTemplate::StaticStruct(),
-			.Identifier = Identifier
-		};
-		const UScriptStruct* StructInfo = FindDynamicColumnType(Description);
+		const UScriptStruct* StructInfo = FindDynamicColumnType(*DynamicColumnTemplate::StaticStruct(), Identifier);
 		if (StructInfo)
 		{
 			return ICommonQueryContext::HasColumn(Row, StructInfo);
@@ -691,7 +667,7 @@ namespace UE::Editor::DataStorage
 				[](void*)
 				{
 					T Instance;
-					Instance->operator()();
+					Instance.operator()();
 				}, nullptr);
 		}
 		else

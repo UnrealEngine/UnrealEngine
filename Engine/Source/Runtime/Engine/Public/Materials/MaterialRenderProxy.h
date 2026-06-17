@@ -6,7 +6,6 @@
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
 #include "RenderResource.h"
-#include "RHIImmutableSamplerState.h"
 #include "Async/Mutex.h"
 #include "Tasks/Task.h"
 #include "Engine/BlendableInterface.h"
@@ -26,6 +25,7 @@ class URuntimeVirtualTexture;
 class USparseVolumeTexture;
 class USubsurfaceProfile;
 class USpecularProfile;
+class UToonProfile;
 class UNeuralProfile;
 class UTexture;
 class UTextureCollection;
@@ -49,6 +49,8 @@ struct FUniformExpressionCache
 {
 	/** Material uniform buffer. */
 	FUniformBufferRHIRef UniformBuffer;
+	/** Material uniform buffer used only by VS */
+	FUniformBufferRHIRef UniformBufferVS;
 	/** Allocated virtual textures, one for each entry in FUniformExpressionSet::VTStacks */
 	TArray<IAllocatedVirtualTexture*> AllocatedVTs;
 	/** Allocated virtual textures that will need destroying during a call to ResetAllocatedVTs() */
@@ -104,9 +106,6 @@ public:
 
 	/** Cached uniform expressions. */
 	mutable FUniformExpressionCacheContainer UniformExpressionCache;
-
-	/** Cached external texture immutable samplers */
-	mutable FImmutableSamplerState ImmutableSamplerState;
 
 	/** Default constructor. */
 	ENGINE_API FMaterialRenderProxy(FString InMaterialName);
@@ -238,6 +237,14 @@ public:
 	void SetSpecularProfileOverrideRT(const USpecularProfile* Ptr) { SpecularProfileOverrideRT = Ptr; }
 	const USpecularProfile* GetSpecularProfileOverrideRT() const { return SpecularProfileOverrideRT; }
 
+	// Toon profiles
+	void AddToonProfileRT(const UToonProfile* Ptr) { ToonProfilesRT.Add(Ptr); }
+	const UToonProfile* GetToonProfileRT(uint32 Index) const { check(Index<uint32(ToonProfilesRT.Num())); return ToonProfilesRT[Index]; }
+	const uint32 NumToonProfileRT() const { return ToonProfilesRT.Num(); }
+	// Toon profiles override
+	void SetToonProfileOverrideRT(const UToonProfile* Ptr) { ToonProfileOverrideRT = Ptr; }
+	const UToonProfile* GetToonProfileOverrideRT() const { return ToonProfileOverrideRT; }
+
 	// Neural profiles
 	void SetNeuralProfileRT(const UNeuralProfile* Ptr) { NeuralProfileRT = Ptr; }
 	const UNeuralProfile* GetNeuralProfileRT() const { return NeuralProfileRT; }
@@ -268,6 +275,8 @@ private:
 	const USpecularProfile* SpecularProfileOverrideRT = nullptr;
 	const UNeuralProfile* NeuralProfileRT;
 	FString MaterialName;
+	TArray<const UToonProfile*> ToonProfilesRT;
+	const UToonProfile* ToonProfileOverrideRT = nullptr;
 
 	/** Incremented each time UniformExpressionCache is modified */
 	mutable int32 UniformExpressionCacheSerialNumber = 0;

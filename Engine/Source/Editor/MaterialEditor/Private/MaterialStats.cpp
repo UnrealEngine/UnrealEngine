@@ -93,7 +93,7 @@ FText FShaderPlatformSettings::GetSelectedShaderViewComboText(EMaterialQualityLe
 		return FText::FromString(TEXT("-Compiling-Shaders-"));
 	}
 
-	return FText::FromString(Instance.ComboBoxSelectedEntry.Text);
+	return FText::FromString(Instance.ComboBoxSelectedEntry.ShaderName);
 }
 
 void FShaderPlatformSettings::OnShaderViewComboSelectionChanged(TSharedPtr<FMaterialShaderEntry> Item, EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex)
@@ -106,7 +106,7 @@ void FShaderPlatformSettings::OnShaderViewComboSelectionChanged(TSharedPtr<FMate
 	}
 }
 
-FText FShaderPlatformSettings::GetShaderCode(const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex)
+FText FShaderPlatformSettings::GetShaderCodeText(const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex)
 {
 	if (PlatformData[QualityType].Instances.IsEmpty())
 	{
@@ -150,6 +150,59 @@ FText FShaderPlatformSettings::GetShaderCode(const EMaterialQualityLevel::Type Q
 	}
 
 	return Instance.ShaderCode;
+}
+
+FText FShaderPlatformSettings::GetShaderCountText(const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex)
+{
+	// Preview material always gets translated, so use its parameters
+	const UMaterialInterface* CurrentMaterial = MaterialInstance ? static_cast<UMaterialInterface*>(MaterialInstance) : static_cast<UMaterialInterface*>(Material);
+
+	if (!CurrentMaterial)
+	{
+		return FText::GetEmpty();
+	}
+
+	const FMaterialResource* CurrentMatResource = CurrentMaterial->GetMaterialResource(PlatformShaderID, QualityType);
+
+	if (!CurrentMatResource)
+	{
+		return FText::GetEmpty();
+	}
+
+	const FMaterialShaderMap* ShaderMap = CurrentMatResource->GetGameThreadShaderMap();
+
+	if (!ShaderMap)
+	{
+		return FText::GetEmpty();
+	}
+
+	FPlatformTypeLayoutParameters LayoutParams;
+	LayoutParams.InitializeForPlatform(nullptr);
+
+	// Dummy FMaterialResource to use Preview Material Shader Parameters without
+	// FPreviewMaterial::ShouldCache, which eliminates shaders for editor performance
+	FMaterialResource MatResShaderCount;
+	MatResShaderCount.SetMaterial(nullptr, nullptr, CurrentMatResource->GetShaderPlatform(), CurrentMatResource->GetQualityLevel());
+
+	TArray<FDebugShaderTypeInfo> ShaderInfos;
+	const FCompilationShaderParameters MaterialParameters(CurrentMatResource, ShaderMap->GetCompilationOutput());
+	MatResShaderCount.GetShaderTypes(LayoutParams, ShaderInfos, MaterialParameters);
+
+	int TotalShadersForMaterial = 0;
+	for (const FDebugShaderTypeInfo& ShaderInfo : ShaderInfos)
+	{
+		TotalShadersForMaterial += ShaderInfo.ShaderTypes.Num();
+
+		for (const FDebugShaderPipelineInfo& PipelineInfo : ShaderInfo.Pipelines)
+		{
+			TotalShadersForMaterial += PipelineInfo.ShaderTypes.Num();
+		}
+	}
+
+	return FText::Format(
+		NSLOCTEXT("MaterialEditor", "NumShadersText", "Shaders: {0}"),
+		TotalShadersForMaterial
+	);
 }
 
 /** returns all shaders' stats concatenated together*/
@@ -320,56 +373,74 @@ bool FShaderPlatformSettings::Update()
 	// if a shader compilation has been requested check if completed and extract shader names needed by code viewer combo-box
 	for (int32 QualityLevelIndex = 0; QualityLevelIndex < EMaterialQualityLevel::Num; ++QualityLevelIndex)
 	{
-		auto &Data = PlatformData[QualityLevelIndex];
+		auto& Data = PlatformData[QualityLevelIndex];
 
 		for (int32 InstanceIndex = 0; InstanceIndex < Data.Instances.Num(); ++InstanceIndex)
 		{
-			auto& Instance = Data.Instances[InstanceIndex]; 
+			auto& Instance = Data.Instances[InstanceIndex];
 
-			if (Instance.bCompilingShaders)
+			if (!Instance.bCompilingShaders)
 			{
-				FMaterialResource* Resource = Instance.MaterialResourcesStats;
+				continue;
+			}
 
-				// if compilation is complete extract the list of compiled shader names
-				const bool bCompilationFinished = Resource->IsCompilationFinished();
-				if (bCompilationFinished)
+			FMaterialResource* Resource = Instance.MaterialResourcesStats;
+
+			// if compilation is complete extract the list of compiled shader names
+			const bool bCompilationFinished = Resource->IsCompilationFinished();
+			if (!bCompilationFinished)
+			{
+				continue;
+			}
+
+			Instance.bCompilingShaders = false;
+			Instance.bUpdateShaderCode = true;
+
+			if (const FMaterialShaderMap * MaterialShaderMap = Resource->GetGameThreadShaderMap())
+			{
+				TMap<FShaderId, TShaderRef<FShader>> ShaderMap;
+				MaterialShaderMap->GetShaderList(ShaderMap);
+
+				Instance.ArrShaderEntries.Empty();
+				for (const auto& Entry : ShaderMap)
 				{
-					Instance.bCompilingShaders = false;
-					Instance.bUpdateShaderCode = true;
+					FShaderType* EntryShader = Entry.Value.GetType();
+					FVertexFactoryType* VertexFactory = Entry.Value.GetVertexFactoryType();
+					
+					FString ShaderName = FString::Printf(TEXT("%s/%s"), VertexFactory ? VertexFactory->GetName() : TEXT("NullVF"), EntryShader->GetName());
+					FString ShaderFullName = ShaderName;
 
-					const FMaterialShaderMap* MaterialShaderMap = Resource->GetGameThreadShaderMap();
-					if (MaterialShaderMap != nullptr)
+					if (FString PermutationName = EntryShader->GetPermutationIdString(Entry.Key.PermutationId, /*bFullNames = */false); !PermutationName.IsEmpty())
 					{
-						TMap<FShaderId, TShaderRef<FShader>> ShaderMap;
-						MaterialShaderMap->GetShaderList(ShaderMap);
-
-						Instance.ArrShaderEntries.Empty();
-						for (const auto& Entry : ShaderMap)
-						{
-							FShaderType* EntryShader = Entry.Value.GetType();
-							FVertexFactoryType* VertexFactory = Entry.Value.GetVertexFactoryType();
-							FString ShaderName = FString::Printf(TEXT("%s/%s"), VertexFactory ? VertexFactory->GetName() : TEXT("NullVF"), EntryShader->GetName());
-							Instance.ArrShaderEntries.Add(MakeShareable(new FMaterialShaderEntry{ Entry.Key, ShaderName }));
-						}
-
-						if (Instance.ArrShaderEntries.Num() > 0)
-						{
-							Instance.ArrShaderEntries.Sort([](const TSharedPtr<FMaterialShaderEntry>& First, const TSharedPtr<FMaterialShaderEntry>& Second)
-								{
-									return First->Text < Second->Text;
-								});
-
-							Instance.ComboBoxSelectedEntry = *Instance.ArrShaderEntries[0];
-						}
+						// Add a (shortened) permutation string to the shader name if applicable, so that we don't see multiple identical shader names when their permutation differs
+						ShaderName += FString::Printf(TEXT("[%s]"), *PermutationName);
+					}
+					if (FString PermutationFullName = EntryShader->GetPermutationIdString(Entry.Key.PermutationId, /*bFullNames = */true); !PermutationFullName.IsEmpty())
+					{
+						// In the tooltip, we have room to display the full permutation name, which is already line-formatted 
+						ShaderFullName += FString::Printf(TEXT("\n%s"), *PermutationFullName);
 					}
 
-					FMaterialStatsUtils::ExtractMatertialStatsInfo(PlatformShaderID, Instance.ShaderStatsInfo, Resource);
-
-					Instance.bNeedToWarnAboutCompilationErrors = Resource->GetCompileErrors().Num() > 0;
-
-					bRetValue = true;
+					Instance.ArrShaderEntries.Add(MakeShareable(new FMaterialShaderEntry{ .ShaderId = Entry.Key, .ShaderName = ShaderName, .ShaderFullName = ShaderFullName }));
 				}
+
+				if (Instance.ArrShaderEntries.Num() > 0)
+				{
+					Instance.ArrShaderEntries.Sort([](const TSharedPtr<FMaterialShaderEntry>& First, const TSharedPtr<FMaterialShaderEntry>& Second)
+						{
+							return First->ShaderName < Second->ShaderName;
+						});
+
+					Instance.ComboBoxSelectedEntry = *Instance.ArrShaderEntries[0];
+				}
+
+				FMaterialStatsUtils::ExtractMatertialStatsInfo(PlatformShaderID, Instance.ShaderStatsInfo, Resource);
+
+				Instance.bNeedToWarnAboutCompilationErrors = Resource->GetCompileErrors().Num() > 0;
+
+				bRetValue = true;
 			}
+
 		}
 	}
 
@@ -614,6 +685,7 @@ void FMaterialStats::BuildShaderPlatformDB(const bool bAllowIgnoringCompilationE
 	// iOS
 	AddShaderPlatform(EPlatformCategoryType::IOS, SP_METAL_ES3_1_IOS, TEXT("IOS Metal ES3_1"), true, TEXT("iOS, Metal, Mobile"));
 	AddShaderPlatform(EPlatformCategoryType::IOS, SP_METAL_SM5_IOS, TEXT("IOS Metal SM5"), true, TEXT("iOS, Metal, Shader Model 5"));
+	AddShaderPlatform(EPlatformCategoryType::IOS, SP_METAL_SM6_IOS, TEXT("IOS Metal SM6"), true, TEXT("iOS, Metal, Shader Model 6"));
 	AddShaderPlatform(EPlatformCategoryType::IOS, SP_METAL_SIM, TEXT("Metal Simulator"), true, TEXT("iOS, Metal, Mobile"));
 
 	ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
@@ -782,15 +854,26 @@ TSharedPtr<FShaderPlatformSettings> FMaterialStats::GetPlatformSettings(const FN
 	return GetPlatformSettings(PlatformID);
 }
 
-FText FMaterialStats::GetShaderCode(const EShaderPlatform PlatformID, const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex)
+FText FMaterialStats::GetShaderCodeText(const EShaderPlatform PlatformID, const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex)
 {
 	auto* Entry = ShaderPlatformStatsDB.Find(PlatformID);
 	if (Entry == nullptr)
 	{
-		return FText::FromString(TEXT("Shader code compiling or not available!"));
+		return NSLOCTEXT("MaterialStats", "ShaderStatsNotAvailableMsg", "Shader code compiling or not available!");
 	}
 
-	return (*Entry)->GetShaderCode(QualityType, InstanceIndex);
+	return (*Entry)->GetShaderCodeText(QualityType, InstanceIndex);
+}
+
+FText FMaterialStats::GetShaderCountText(const EShaderPlatform PlatformID, const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex)
+{
+	auto* Entry = ShaderPlatformStatsDB.Find(PlatformID);
+	if (Entry == nullptr)
+	{
+		return NSLOCTEXT("MaterialStats", "ShaderCountNotAvailableMsg", "Shader count not available!");
+	}
+
+	return (*Entry)->GetShaderCountText(QualityType, InstanceIndex);
 }
 
 FString FMaterialStats::GetShadersStats() const
@@ -1107,39 +1190,49 @@ TSharedRef<SDockTab> FMaterialStats::SpawnTab_ShaderCode(const FSpawnTabArgs& Ar
 
 	if (ShaderEntriesPtr == nullptr)
 	{
-		// SComboBox needs a valid pointer otherwise follow up SetItemsSource will fail.
+		// SListView needs a valid pointer otherwise follow up SetItemsSource will fail.
 		static TArray<TSharedPtr<FMaterialShaderEntry>> EmptyShaderEntriesArray = {};
 		ShaderEntriesPtr = &EmptyShaderEntriesArray;
 	}
 
-	ensure(ShaderEntriesPtr != nullptr);
-	TSharedRef<SComboBox<TSharedPtr<FMaterialShaderEntry>>> ShaderBox = SNew(SComboBox<TSharedPtr<FMaterialShaderEntry>>)
-		.OptionsSource(ShaderEntriesPtr)
-		.OnGenerateWidget_Lambda([](TSharedPtr<FMaterialShaderEntry> Value) { return SNew(STextBlock).Text(FText::FromString(Value->Text)); })
-		.OnSelectionChanged_Lambda([PlatformPtr, QualityLevel, InstanceIndex](TSharedPtr<FMaterialShaderEntry> Item, ESelectInfo::Type SelectInfo) { PlatformPtr->OnShaderViewComboSelectionChanged(Item, QualityLevel, InstanceIndex); })
-		[
-			SNew(STextBlock)
-			.Text_Lambda([PlatformPtr, QualityLevel, InstanceIndex]() { return PlatformPtr->GetSelectedShaderViewComboText(QualityLevel, InstanceIndex); })
-		];
+	// Use an external scrollbar for the SListView, so that the vertical scrollbar remains visible all the time (and the SListView's horizontal one can still be used to peek at the full shader names)
+	TSharedRef<SScrollBar> ExternalScrollbar = SNew(SScrollBar).Orientation(EOrientation::Orient_Vertical);
 
-	// Refresh ShaderBox when shaders are updated
-	FDelegateHandle ShaderBoxUpdater = RefreshDependentTabs.AddLambda([PlatformPtrWeakPtr = PlatformPtr.ToWeakPtr(), ShaderBoxWeakPtr = ShaderBox.ToWeakPtr(), QualityLevel, InstanceIndex]()
+	ensure(ShaderEntriesPtr != nullptr);
+	TSharedRef<SListView<TSharedPtr<FMaterialShaderEntry>>> ShaderListView = SNew(SListView<TSharedPtr<FMaterialShaderEntry>>)
+		.ListItemsSource(ShaderEntriesPtr)
+		.SelectionMode(ESelectionMode::Single)
+		.ExternalScrollbar(ExternalScrollbar)
+		.OnGenerateRow_Lambda([](TSharedPtr<FMaterialShaderEntry> Value, const TSharedRef<STableViewBase>& OwnerTable) {
+			return SNew(STableRow<TSharedPtr<FMaterialShaderEntry>>, OwnerTable)
+			[
+				SNew(STextBlock)
+					.AutoWrapText(false)
+					.Text(FText::FromString(Value->ShaderName))
+					.ToolTipText(FText::FromString(Value->ShaderFullName))
+			];
+		})
+		.OnSelectionChanged_Lambda([PlatformPtr, QualityLevel, InstanceIndex](TSharedPtr<FMaterialShaderEntry> Item, ESelectInfo::Type SelectInfo) { PlatformPtr->OnShaderViewComboSelectionChanged(Item, QualityLevel, InstanceIndex); });
+
+	// Refresh ShaderList when shaders are updated
+	FDelegateHandle ShaderListUpdater = RefreshDependentTabs.AddLambda([PlatformPtrWeakPtr = PlatformPtr.ToWeakPtr(), ShaderListWeakPtr = ShaderListView.ToWeakPtr(), QualityLevel, InstanceIndex]()
 	{
 		TSharedPtr<FShaderPlatformSettings> PlatformPtr = PlatformPtrWeakPtr.Pin();
-		TSharedPtr<SComboBox<TSharedPtr<FMaterialShaderEntry>>> ShaderBox = ShaderBoxWeakPtr.Pin();
-		if (PlatformPtr.IsValid() && ShaderBox.IsValid())
+		TSharedPtr<SListView<TSharedPtr<FMaterialShaderEntry>>> ShaderListView = ShaderListWeakPtr.Pin();
+		if (PlatformPtr.IsValid() && ShaderListView.IsValid())
 		{
-			ShaderBox->SetItemsSource(PlatformPtr->GetShaderEntries(QualityLevel, InstanceIndex));
+			ShaderListView->SetItemsSource(PlatformPtr->GetShaderEntries(QualityLevel, InstanceIndex));
+			ShaderListView->RequestListRefresh();
 		}
 	});
 
 	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
-		.OnTabClosed_Lambda([MaterialStatsWeakPtr = this->AsWeak(), ShaderBoxUpdater](TSharedRef<SDockTab> Tab)
+		.OnTabClosed_Lambda([MaterialStatsWeakPtr = this->AsWeak(), ShaderListUpdater](TSharedRef<SDockTab> Tab)
 		{
 			TSharedPtr<FMaterialStats> MaterialStats = MaterialStatsWeakPtr.Pin();
-			if (MaterialStats.IsValid() && ShaderBoxUpdater.IsValid())
+			if (MaterialStats.IsValid() && ShaderListUpdater.IsValid())
 			{
-				MaterialStats->RefreshDependentTabs.Remove(ShaderBoxUpdater);
+				MaterialStats->RefreshDependentTabs.Remove(ShaderListUpdater);
 			}
 		})
 		[
@@ -1147,38 +1240,48 @@ TSharedRef<SDockTab> FMaterialStats::SpawnTab_ShaderCode(const FSpawnTabArgs& Ar
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				SNew(SVerticalBox)
-				// Copy Button
-				+ SVerticalBox::Slot()
-				.AutoHeight()
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2.0f, 2.0f)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Left)
+				[
+					SNew(STextBlock)
+						.Text(FText::FromString(FullPlatformName))
+				]
+			]
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				SNew(SSplitter)
+				.Orientation(EOrientation::Orient_Horizontal)
+				+ SSplitter::Slot()
+				.Value(0.3f)
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(2.0f, 2.0f)
-					.VAlign(VAlign_Center)
-					.HAlign(HAlign_Left)
+					.FillWidth(1.0f)
 					[
-						SNew(STextBlock)
-						.Text(FText::FromString(FullPlatformName))
+						SNew(SScrollBox)
+						.Orientation(EOrientation::Orient_Horizontal)
+						.ConsumeMouseWheel(EConsumeMouseWheel::Never)
+						+ SScrollBox::Slot()
+						[
+							ShaderListView
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						ExternalScrollbar
 					]
 				]
-				// Separator
-				+ SVerticalBox::Slot()
-				.FillHeight(1)
+				+ SSplitter::Slot()
+				.Value(0.7f)
 				[
-					SNew(SSeparator)
+					PlatformPtr->GetShaderViewerScrollBox(QualityLevel).ToSharedRef()
 				]
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				ShaderBox
-			]
-			+ SVerticalBox::Slot()
-			.FillHeight(1)
-			[
-				PlatformPtr->GetShaderViewerScrollBox(QualityLevel).ToSharedRef()
 			]
 		];
 
@@ -1273,7 +1376,7 @@ void FMaterialStats::BuildViewShaderCodeMenus()
 							auto StatsPtr = MaterialStats.Pin();
 							if (StatsPtr.IsValid())
 							{
-								return StatsPtr->GetShaderCode(PlatformID, QualityLevel, InstanceIndex);
+								return StatsPtr->GetShaderCodeText(PlatformID, QualityLevel, InstanceIndex);
 							}
 							return FText::FromString(TEXT("Error reading shader code!"));
 						},
@@ -1281,7 +1384,7 @@ void FMaterialStats::BuildViewShaderCodeMenus()
 							auto StatsPtr = MaterialStats.Pin();
 							if (StatsPtr.IsValid())
 							{
-								FText ShaderCode = StatsPtr->GetShaderCode(PlatformID, QualityLevel, InstanceIndex);
+								FText ShaderCode = StatsPtr->GetShaderCodeText(PlatformID, QualityLevel, InstanceIndex);
 								FPlatformApplicationMisc::ClipboardCopy(*ShaderCode.ToString());
 								return FReply::Handled();
 							}

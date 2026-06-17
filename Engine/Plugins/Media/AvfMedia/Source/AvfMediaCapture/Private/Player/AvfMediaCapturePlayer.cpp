@@ -5,6 +5,8 @@
 #include "Misc/MessageDialog.h"
 
 #include "IMetalDynamicRHI.h"
+#include "Apple/AppleStringUtils.h"
+#include "Apple/ScopeAutoreleasePool.h"
 
 inline FString FStringFromAppleFourCharWordCode(uint32 Word)
 {
@@ -724,7 +726,7 @@ void FAvfMediaCapturePlayer::ProcessSampleBufferVideo(CMSampleBufferRef SampleBu
 		
 		if (!MetalTextureCache)
 		{
-            id<MTLDevice> Device = (__bridge id<MTLDevice>)GDynamicRHI->RHIGetNativeDevice();
+            id<MTLDevice> Device = (__bridge id<MTLDevice>)GetIMetalDynamicRHI()->RHIGetDevice();
 			check(Device);
 			
 			CVReturn Return = CVMetalTextureCacheCreate(kCFAllocatorDefault, nullptr, Device, nullptr, &MetalTextureCache);
@@ -741,8 +743,12 @@ void FAvfMediaCapturePlayer::ProcessSampleBufferVideo(CMSampleBufferRef SampleBu
 
 		FIntPoint Dim(Width, Height);
 
+		// Retain the pixel buffer so it survives past this callback. The render command
+		// will pass it to FAvfMediaTextureSample which takes its own retain, then we release ours.
+		CFRetain(PixelBuffer);
+
 		ENQUEUE_RENDER_COMMAND(FAvfMediaCapturePlayer_ProcessSampleBufferVideo_CreateTexture)(
-            [WeakPlayer = this->AsWeak(), Dim, SampleDuration, TextureRef](FRHICommandListImmediate& RHICmdList)
+            [WeakPlayer = this->AsWeak(), Dim, SampleDuration, TextureRef, PixelBuffer](FRHICommandListImmediate& RHICmdList)
             {
             	if (const TSharedPtr<FAvfMediaCapturePlayer> Player = WeakPlayer.Pin())
             	{
@@ -751,11 +757,17 @@ void FAvfMediaCapturePlayer::ProcessSampleBufferVideo(CMSampleBufferRef SampleBu
 					TRefCountPtr<FRHITexture> ShaderResource = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(PF_B8G8R8A8, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, TextureRef);
 					CFRelease(TextureRef);
 					
-					
 					TSharedRef<FAvfMediaTextureSample, ESPMode::ThreadSafe> VideoSample = Player->VideoSamplePool.AcquireShared();
-					VideoSample->Initialize(ShaderResource, Dim, Dim, Player->CurrentTime, SampleDuration);
+					VideoSample->Initialize(ShaderResource, Dim, Dim, Player->CurrentTime, SampleDuration, PixelBuffer);
+					CFRelease(PixelBuffer);
             
 					Player->MediaSamples->AddVideo(VideoSample);
+            	}
+            	else
+            	{
+            		// Player was destroyed — still need to release our retains
+            		CFRelease(TextureRef);
+            		CFRelease(PixelBuffer);
             	}
         });
 	}

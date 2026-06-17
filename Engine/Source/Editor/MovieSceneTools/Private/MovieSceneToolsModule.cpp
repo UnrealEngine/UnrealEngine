@@ -145,8 +145,49 @@
 #include "Conditions/MovieSceneDirectorBlueprintConditionUtils.h"
 #include "Conditions/MovieSceneDirectorBlueprintConditionCustomization.h"
 #include "Conditions/MovieScenePlatformConditionCustomization.h"
+#include "IMovieSceneRootMotionOffsetProvider.h"
+#include "IMovieSceneEditingContextLayerResolver.h"
+#include "Systems/MovieSceneSkeletalAnimationSystem.h"
+#include "EntitySystem/MovieSceneEntitySystemLinker.h"
 
 #define LOCTEXT_NAMESPACE "FMovieSceneToolsModule"
+
+FName IMovieSceneRootMotionOffsetProvider::GetModularFeatureName()
+{
+	static FName Name(TEXT("MovieSceneRootMotionOffsetProvider"));
+	return Name;
+}
+
+FName IMovieSceneEditingContextLayerResolver::GetModularFeatureName()
+{
+	static FName Name(TEXT("MovieSceneEditingContextLayerResolver"));
+	return Name;
+}
+
+FTransform FSkeletalAnimationRootMotionOffsetProvider::GetRootMotionOffset(const UMovieSceneEntitySystemLinker* Linker, UObject* AnimatedObject) const
+{
+	if (!Linker)
+	{
+		return FTransform::Identity;
+	}
+	if (const UMovieSceneSkeletalAnimationSystem* System = Linker->FindSystem<UMovieSceneSkeletalAnimationSystem>())
+	{
+		return System->GetRootMotionOffset(AnimatedObject);
+	}
+	return FTransform::Identity;
+}
+
+void FSkeletalAnimationRootMotionOffsetProvider::UpdateRootMotionOffset(UMovieSceneEntitySystemLinker* Linker, UObject* AnimatedObject)
+{
+	if (!Linker)
+	{
+		return;
+	}
+	if (UMovieSceneSkeletalAnimationSystem* System = Linker->FindSystem<UMovieSceneSkeletalAnimationSystem>())
+	{
+		System->UpdateRootMotionOffset(AnimatedObject);
+	}
+}
 
 TAutoConsoleVariable<bool> CVarDuplicateLinkedAnimSequence(TEXT("Sequencer.DuplicateLinkedAnimSequence"), false, TEXT("When true when we duplicate a level sequence that has a linked anim sequence it will duplicate and link the anim sequencel, if false we leave any link alone."));
 
@@ -249,7 +290,7 @@ void FMovieSceneToolsModule::StartupModule()
 		SequencerModule.RegisterChannelInterface<FMovieSceneStringChannel>();
 		SequencerModule.RegisterChannelInterface<FMovieSceneTextChannel>();
 		SequencerModule.RegisterChannelInterface<FMovieSceneParticleChannel>();
-		SequencerModule.RegisterChannelInterface<FMovieSceneActorReferenceData>();
+		SequencerModule.RegisterChannelInterface<FMovieSceneActorReferenceChannel>();
 		SequencerModule.RegisterChannelInterface<FMovieSceneEventSectionData>();
 		SequencerModule.RegisterChannelInterface<FMovieSceneObjectPathChannel>();
 		SequencerModule.RegisterChannelInterface<FMovieSceneTimeWarpChannel>();
@@ -330,10 +371,14 @@ void FMovieSceneToolsModule::StartupModule()
 	// register UTransformableComponentHandle animatable interface
 	FConstraintChannelInterfaceRegistry& ConstraintChannelInterfaceRegistry = FConstraintChannelInterfaceRegistry::Get();
 	ConstraintChannelInterfaceRegistry.RegisterConstraintChannelInterface<UTransformableComponentHandle>(MakeUnique<FComponentConstraintChannelInterface>());
+
+	// Register legacy skeletal animation root motion offset provider
+	IModularFeatures::Get().RegisterModularFeature(IMovieSceneRootMotionOffsetProvider::GetModularFeatureName(), &SkeletalAnimRootMotionProvider);
 }
 
 void FMovieSceneToolsModule::ShutdownModule()
 {
+	IModularFeatures::Get().UnregisterModularFeature(IMovieSceneRootMotionOffsetProvider::GetModularFeatureName(), &SkeletalAnimRootMotionProvider);
 	UMovieScene::FixupDynamicBindingPayloadParameterNameEvent.Remove(FixupDynamicBindingPayloadParameterNameHandle);
 	UMovieSceneEventSectionBase::FixupPayloadParameterNameEvent.Remove(FixupEventSectionPayloadParameterNameHandle);
 	UMovieSceneEventSectionBase::UpgradeLegacyEventEndpoint = UMovieSceneEventSectionBase::FUpgradeLegacyEventEndpoint();

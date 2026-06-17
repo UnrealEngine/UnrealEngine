@@ -238,6 +238,15 @@ void FPackageAutoSaver::ForceMinimumTimeTillAutoSave(const float TimeTillAutoSav
 	AutoSaveCount = (MinumumTime < AutoSaveCount) ? MinumumTime : AutoSaveCount;
 }
 
+void FPackageAutoSaver::ResumeAutoSave()
+{
+	--AutoSaveSuspendedCounter;
+	if (!ensureMsgf(AutoSaveSuspendedCounter >= 0, TEXT("FPackageAutoSaver::ResumeAutoSave() called more times than FPackageAutoSaver::SuspendAutoSave(), those calls should come in pair.")))
+	{
+		AutoSaveSuspendedCounter = 0;
+	}
+}
+
 bool FPackageAutoSaver::AttemptAutoSave(const bool bForceAutoSave)
 {
 	const UEditorLoadingSavingSettings* LoadingSavingSettings = GetDefault<UEditorLoadingSavingSettings>();
@@ -292,7 +301,7 @@ bool FPackageAutoSaver::AttemptAutoSave(const bool bForceAutoSave)
 	}
 
 	// Don't auto-save if disabled or if it is not yet time to auto-save.
-	const bool bTimeToAutosave = bForceAutoSave || (LoadingSavingSettings->bAutoSaveEnable && AutoSaveCount >= LoadingSavingSettings->AutoSaveTimeMinutes * 60.0f);
+	const bool bTimeToAutosave = bForceAutoSave || (!IsAutoSaveSuspended() && LoadingSavingSettings->bAutoSaveEnable && AutoSaveCount >= LoadingSavingSettings->AutoSaveTimeMinutes * 60.0f);
 	bool bAutosaveHandled = false;
 	bool bDidAutoSaveSuccessfully = false;
 
@@ -540,8 +549,12 @@ bool FPackageAutoSaver::AttemptAutoSave(const bool bForceAutoSave)
 
 									if (FilesToRevertAndDelete.Num() > 0)
 									{
-										Provider.Execute(ISourceControlOperation::Create<FRevert>(), FilesToRevertAndDelete);
-										Provider.Execute(ISourceControlOperation::Create<FDelete>(), FilesToRevertAndDelete);
+										TSharedRef<FRevert, ESPMode::ThreadSafe> RevertOperation = ISourceControlOperation::Create<FRevert>();
+										RevertOperation->SetSoftRevert(Provider.UsesSoftRevertOnDelete());
+										Provider.Execute(RevertOperation, FilesToRevertAndDelete);
+
+										TSharedRef<FDelete, ESPMode::ThreadSafe> DeleteOperation = ISourceControlOperation::Create<FDelete>();
+										Provider.Execute(DeleteOperation, FilesToRevertAndDelete);
 
 										// Make sure the source control operations didn't leave any files on disk
 										for (const FString& PackageFilename : FilesToRevertAndDelete)
@@ -794,7 +807,7 @@ void FPackageAutoSaver::OnEndFrame()
 				{
 					TGuardValue<EPackageAutoSaveType> IsAutoSavingScope(CurrentAutoSaveType, EPackageAutoSaveType::Transient); // Set EPackageAutoSaveType::Transient so this doesn't get re-added to the auto-save queue
 					Pkg->MarkPackageDirty();
-					UE_LOG(LogPackageAutoSaver, Log, TEXT("Package '%s' was marked dirty by the auto-save uncontrolled changelist"), FNameBuilder(Pkg->GetFName()).ToString());
+					UE_LOGF(LogPackageAutoSaver, Log, "Package '%ls' was marked dirty by the auto-save uncontrolled changelist", FNameBuilder(Pkg->GetFName()).ToString());
 				}
 			};
 
@@ -1564,4 +1577,34 @@ void PackageAutoSaverJson::SaveRestoreFile(const bool bRestoreEnabled, const TMa
 		FJsonSerializer::Serialize(RootObject.ToSharedRef(), Writer);		
 		FileAr->Close();
 	}
+}
+
+FPackageAutoSaverScopeGuard::FPackageAutoSaverScopeGuard()
+{
+	if (GUnrealEd)
+	{
+		GUnrealEd->GetPackageAutoSaver().SuspendAutoSave();
+		bSuspended = true;
+	}
+}
+
+FPackageAutoSaverScopeGuard::FPackageAutoSaverScopeGuard(FPackageAutoSaverScopeGuard&& Other)
+	: bSuspended(Other.bSuspended)
+{
+	Other.bSuspended = false;
+}
+
+FPackageAutoSaverScopeGuard::~FPackageAutoSaverScopeGuard()
+{
+	if (bSuspended && GUnrealEd)
+	{
+		GUnrealEd->GetPackageAutoSaver().ResumeAutoSave();
+	}
+}
+
+FPackageAutoSaverScopeGuard& FPackageAutoSaverScopeGuard::operator=(FPackageAutoSaverScopeGuard&& Other)
+{
+	bSuspended = Other.bSuspended;
+	Other.bSuspended = false;
+	return *this;
 }

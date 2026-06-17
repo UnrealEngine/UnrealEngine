@@ -31,12 +31,13 @@ class TActorDescList
 	};
 
 protected:
-	using FGuidActorDescMap = TMap<FGuid, TUniquePtr<DescType>*, FDefaultSetAllocator, FActorGuidKeyFuncs>;
 	using FActorDescArray = TChunkedArray<TUniquePtr<DescType>>;
 
 public:
+	using FGuidActorDescMap = TMap<FGuid, TUniquePtr<DescType>*, FDefaultSetAllocator, FActorGuidKeyFuncs>;
+
 	TActorDescList() : bIsProxy(false) {}
-	virtual ~TActorDescList() {}
+	virtual ~TActorDescList() = default;
 
 	// Non-copyable
 	TActorDescList(const TActorDescList&) = delete;
@@ -211,7 +212,7 @@ void TActorDescList<DescType>::AddActorDescriptor(DescType* ActorDesc)
 
 	if (TUniquePtr<DescType>* ExistingActorDesc = ActorsByGuid.FindRef(ActorDesc->GetGuid()))
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("Duplicated actor descriptor detected:\n\tExisting: %s\n\t     New: %s"), 
+		UE_LOGF(LogWorldPartition, Error, "Duplicated actor descriptor detected:\n\tExisting: %ls\n\t     New: %ls", 
 			*ExistingActorDesc->Get()->ToString(FWorldPartitionActorDesc::EToStringMode::Full), *ActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::Full));
 	}
 	else
@@ -227,9 +228,9 @@ void TActorDescList<DescType>::RemoveActorDescriptor(DescType* ActorDesc)
 	check(!bIsProxy);
 	check(ActorDesc);
 	
-	if (!ensure((ActorsByGuid.Remove(ActorDesc->GetGuid()))))
+	if (!ActorsByGuid.Remove(ActorDesc->GetGuid()))
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("Removing unknown actor descriptor: %s"), *ActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::Full));
+		UE_LOGF(LogWorldPartition, Error, "Removing unknown actor descriptor: %ls", *ActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::Full));
 	}
 }
 

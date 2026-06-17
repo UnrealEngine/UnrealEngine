@@ -2,6 +2,7 @@
 
 #include "Data/PCGPolygon2DData.h"
 
+#include "Containers/StaticArray.h"
 #include "PCGContext.h"
 #include "PCGCustomVersion.h"
 #include "Data/PCGPointData.h"
@@ -15,8 +16,6 @@
 #include "SegmentTypes.h"
 #include "Serialization/ArchiveCrc32.h"
 #include "UObject/Package.h"
-
-#include "Data/PCGPolygon2DData.inl"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPolygon2DData)
 
@@ -155,7 +154,7 @@ namespace PCGPolygon2DData
 			default:
 				if (!bQuiet)
 				{
-					UE_LOG(LogPCG, Error, TEXT("EPCGPolygon2DProperties value '%d' does not exist."), Property);
+					UE_LOGF(LogPCG, Error, "EPCGPolygon2DProperties value '%d' does not exist.", EnumToUnderlyingType(Property));
 				}
 				return TUniquePtr<IPCGAttributeAccessor>();
 			}
@@ -165,9 +164,9 @@ namespace PCGPolygon2DData
 			switch (Property)
 			{
 			case EPCGPolygon2DProperties::Position:
-				return MakeUnique<PCGTemporary::FPCGPolygon2DVerticesAccessor<FVector, EPCGPolygon2DProperties::Position>>(bConst);
+				return MakeUnique<FPCGPolygon2DVerticesAccessor<FVector, EPCGPolygon2DProperties::Position>>(bConst);
 			case EPCGPolygon2DProperties::LocalPosition:
-				return MakeUnique<PCGTemporary::FPCGPolygon2DVerticesAccessor<FVector2d, EPCGPolygon2DProperties::LocalPosition>>(bConst);
+				return MakeUnique<FPCGPolygon2DVerticesAccessor<FVector2d, EPCGPolygon2DProperties::LocalPosition>>(bConst);
 			case EPCGPolygon2DProperties::Rotation: //fall-through
 			case EPCGPolygon2DProperties::SegmentIndex: //fall-through
 			case EPCGPolygon2DProperties::HoleIndex: //fall-through
@@ -175,13 +174,13 @@ namespace PCGPolygon2DData
 			case EPCGPolygon2DProperties::LocalRotation:
 				if (!bQuiet)
 				{
-					UE_LOG(LogPCG, Error, TEXT("EPCGPolygon2DProperties value '%d' is read-only."), Property);
+					UE_LOGF(LogPCG, Error, "EPCGPolygon2DProperties value '%d' is read-only.", EnumToUnderlyingType(Property));
 				}
 				return TUniquePtr<IPCGAttributeAccessor>();
 			default:
 				if (!bQuiet)
 				{
-					UE_LOG(LogPCG, Error, TEXT("EPCGPolygon2DProperties value '%d' does not exist."), Property);
+					UE_LOGF(LogPCG, Error, "EPCGPolygon2DProperties value '%d' does not exist.", EnumToUnderlyingType(Property));
 				}
 				return TUniquePtr<IPCGAttributeAccessor>();
 			}
@@ -217,7 +216,7 @@ namespace PCGPolygon2DData
 			default:
 				if (!bQuiet)
 				{
-					UE_LOG(LogPCG, Error, TEXT("EPCGPolygon2DDataProperties value '%d' does not exist."), DataProperty);
+					UE_LOGF(LogPCG, Error, "EPCGPolygon2DDataProperties value '%d' does not exist.", EnumToUnderlyingType(DataProperty));
 				}
 				return TUniquePtr<IPCGAttributeAccessor>();
 			}
@@ -277,6 +276,20 @@ void UPCGPolygon2DData::Serialize(FArchive& InArchive)
 	{
 		UpdateMappings();
 	}
+}
+
+void UPCGPolygon2DData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(
+		sizeof(UE::Geometry::FGeneralPolygon2d) +
+		Polygon.GetAllocatedSize() +
+		sizeof(Transform) +
+		VertexEntryKeys.GetAllocatedSize() +
+		SegmentIndexToSegmentAndHoleIndices.GetAllocatedSize() +
+		SegmentAndHoleIndicesToSegmentIndex.GetAllocatedSize() +
+		sizeof(int));
 }
 
 void UPCGPolygon2DData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const

@@ -12,8 +12,8 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using EpicGames.Core;
-using EpicGames.Horde.Storage;
 using EpicGames.Serialization;
+using Jupiter.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -71,10 +71,10 @@ namespace Jupiter.Controllers
 		[HttpGet("{ns}")]
 		public async Task<IActionResult> VerifyAsync([FromRoute][Required] NamespaceId ns)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.ReadObject });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			return Ok();

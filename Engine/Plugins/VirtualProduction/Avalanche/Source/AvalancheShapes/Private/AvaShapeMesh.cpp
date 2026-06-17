@@ -46,7 +46,7 @@ void FAvaShapeMesh::EnqueueTriangleIndex(int32 A)
 		}
 		else
 		{
-			UE_LOG(LogTemp, Log, TEXT("FAvaShapeMesh: Bad Triangle! %d %d %d"), NewTriangleQueue[0], NewTriangleQueue[1], NewTriangleQueue[2]);
+			UE_LOGF(LogTemp, Log, "FAvaShapeMesh: Bad Triangle! %d %d %d", NewTriangleQueue[0], NewTriangleQueue[1], NewTriangleQueue[2]);
 		}
 
 		NewTriangleQueue.Empty();

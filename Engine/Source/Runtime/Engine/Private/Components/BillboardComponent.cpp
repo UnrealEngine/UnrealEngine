@@ -128,9 +128,9 @@ public:
 					float ViewedSizeX = Scale * UL;
 					float ViewedSizeY = Scale * VL;
 
-					if (bIsScreenSizeScaled && (View->ViewMatrices.GetProjectionMatrix().M[3][3] != 1.0f))
+					if (bIsScreenSizeScaled && (View->ViewMatrices.GetViewToClip().M[3][3] != 1.0f))
 					{
-						const float ZoomFactor	= FMath::Min<float>(View->ViewMatrices.GetProjectionMatrix().M[0][0], View->ViewMatrices.GetProjectionMatrix().M[1][1]);
+						const float ZoomFactor	= FMath::Min<float>(View->ViewMatrices.GetViewToClip().M[0][0], View->ViewMatrices.GetViewToClip().M[1][1]);
 
 						if(ZoomFactor != 0.0f)
 						{

@@ -4,15 +4,13 @@
 
 #include "CoreMinimal.h"
 #include "RHI.h"
-#include "RendererInterface.h"
 #include "RenderGraphDefinitions.h"
 #include "VariableRateShadingImageManager.h"
-#include "Engine/Engine.h"
 
 class FFoveatedImageGenerator : public IVariableRateShadingImageGenerator
 {
 public:
-	virtual ~FFoveatedImageGenerator() override {};
+	virtual ~FFoveatedImageGenerator() override = default;
 	virtual FRDGTextureRef GetImage(FRDGBuilder& GraphBuilder, const FViewInfo& ViewInfo, FVariableRateShadingImageManager::EVRSImageType ImageType, bool bGetSoftwareImage = false) override;
 	virtual void PrepareImages(FRDGBuilder& GraphBuilder, const FSceneViewFamily& ViewFamily, const FMinimalSceneTextures& SceneTextures, bool bPrepareHardwareImages, bool bPrepareSoftwareImages) override;
 	virtual bool IsEnabled() const override;

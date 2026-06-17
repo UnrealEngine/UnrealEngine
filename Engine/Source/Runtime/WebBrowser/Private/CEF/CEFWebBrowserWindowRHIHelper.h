@@ -32,8 +32,9 @@ public:
 	static uint64_t GetRHIAdapterLuid();
 
 public:
-	FSlateUpdatableTexture* CreateSlateUpdatableTexture(const FUintPoint& TextureSize);
+	FSlateUpdatableTexture* CreateSlateUpdatableTexture(const FIntPoint& TextureSize);
 	void ReleaseSlateUpdatableTexture(FSlateUpdatableTexture* SlateTexture);
+	FSlateUpdatableTexture* ResizeSlateUpdatableTexture(FSlateUpdatableTexture* SlateTexture, const FIntPoint& TextureSize);
 
 	bool CopySharedTextureSync(FSlateUpdatableTexture* SlateTexture, void* SharedHandle, const FIntRect& DirtyIn);
 

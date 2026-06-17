@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using EpicGames.Core;
 
 namespace EpicGames.BuildGraph.Expressions
@@ -49,7 +48,7 @@ namespace EpicGames.BuildGraph.Expressions
 		public override BgFileSet Constant(object value)
 		{
 			BgObjectDef obj = (BgObjectDef)value;
-			BgNodeOutput[] outputs = obj.Deserialize<BgNodeOutputExprDef>().Flatten().ToArray();
+			BgNodeOutput[] outputs = [.. obj.Deserialize<BgNodeOutputExprDef>().Flatten()];
 			return new BgFileSetInputExpr(outputs);
 		}
 

@@ -6,17 +6,19 @@
 #include "Import/MetaHumanImport.h"
 #include "MetaHumanAssetReport.h"
 #include "MetaHumanSDKEditor.h"
-#include "MetaHumanSDKSettings.h"
+#include "ProjectUtilities/MetaHumanDependencyWalker.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 #include "Verification/MetaHumanCharacterTypesVerificationExtensionBase.h"
 #include "Verification/MetaHumanCharacterVerification.h"
 
 #include "Animation/Skeleton.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Developer/FileUtilities/Public/FileUtilities/ZipArchiveReader.h"
 #include "Developer/FileUtilities/Public/FileUtilities/ZipArchiveWriter.h"
 #include "EditorAssetLibrary.h"
+#include "Engine/Blueprint.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "EngineAnalytics.h"
@@ -74,6 +76,32 @@ void WriteUAssetToArchive(const FString& Package, const FString& RootPackagePath
 	if (IFileManager::Get().FileExists(*PackageFilename))
 	{
 		Contents.Files.Add(WriteToArchive(PackageFilename, RootPackagePath, ArchiveWriter, Version, ArchiveSubFolder));
+	}
+}
+
+// Writes a uasset to the archive at an explicit archive-relative path (for remapped external dependencies).
+void WriteUAssetToArchiveAt(const FString& Package, const FString& ArchiveRelativePath, FZipArchiveWriter& ArchiveWriter, FMetaHumanArchiveContents& Contents, const FString& ArchiveSubFolder)
+{
+	FString Version = TEXT("0.0");
+	FString MainAssetName = FPaths::GetPath(Package) / FString::Format(TEXT("{0}.{0}"), {FPaths::GetBaseFilename(Package)});
+	if (const UObject* Asset = LoadObject<UObject>(nullptr, *MainAssetName))
+	{
+		if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(Asset))
+		{
+			if (const FString* VersionMetaData = Metadata->Find(TEXT("MHAssetVersion")))
+			{
+				Version = *VersionMetaData;
+			}
+		}
+	}
+
+	FString PackageFilename = GetFilename(Package);
+	if (IFileManager::Get().FileExists(*PackageFilename))
+	{
+		TArray<uint8> Data;
+		FFileHelper::LoadFileToArray(Data, *PackageFilename);
+		ArchiveWriter.AddFile(ArchiveSubFolder / ArchiveRelativePath, Data, FDateTime::Now());
+		Contents.Files.Add({ArchiveRelativePath, Version});
 	}
 }
 
@@ -395,9 +423,40 @@ bool UMetaHumanAssetManager::CreateArchive(const TArray<FMetaHumanAssetDescripti
 
 		FString RootPackageFolder = FPaths::GetPath(RootPackagePath);
 
+		// Determine the package-space root path for detecting external dependencies.
+		FString RootPackageName = Asset.AssetData.PackagePath.ToString();
+		if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
+		{
+			RootPackageName = FPaths::GetPath(RootPackageName);
+		}
+
+		// We need a mutable copy of the asset to record redirects into the manifest.
+		FMetaHumanAssetDescription MutableAsset = Asset;
+
 		for (const FName& Dependency : Asset.DependentPackages)
 		{
-			Private::WriteUAssetToArchive(Dependency.ToString(), RootPackagePath, ArchiveWriter, Contents, ArchiveSubFolder);
+			const FString DependencyStr = Dependency.ToString();
+			if (FPaths::IsUnderDirectory(DependencyStr, RootPackageName))
+			{
+				// Internal dependency — write at its normal relative path.
+				Private::WriteUAssetToArchive(DependencyStr, RootPackagePath, ArchiveWriter, Contents, ArchiveSubFolder);
+			}
+			else
+			{
+				// External dependency — remap into the archive under the asset's name folder.
+				// e.g. /Game/Outfits/CaptainOutfit/OA_Captain -> TestCharacter/Outfits/CaptainOutfit/OA_Captain.uasset
+				FString ExternalRelativePath = DependencyStr;
+				ExternalRelativePath.RemoveFromStart(TEXT("/Game/"));
+				const FString ArchiveRelativePath = Asset.Name.ToString() / ExternalRelativePath + FPackageName::GetAssetPackageExtension();
+
+				Private::WriteUAssetToArchiveAt(DependencyStr, ArchiveRelativePath, ArchiveWriter, Contents, ArchiveSubFolder);
+
+				// Record redirect: archive-relative package path -> original source path.
+				// On import, this tells the importer to register a redirect from the original
+				// path so that existing references in other assets resolve to the imported copy.
+				const FString ArchiveRelativePackage = Asset.Name.ToString() / ExternalRelativePath;
+				MutableAsset.PackageRedirects.Add(ArchiveRelativePackage, DependencyStr);
+			}
 		}
 
 		// Add in optional extra MetaHuman data files
@@ -419,11 +478,11 @@ bool UMetaHumanAssetManager::CreateArchive(const TArray<FMetaHumanAssetDescripti
 				Contents.Files.Add(Private::WriteToArchive(CommonVersionFile, RootPackagePath, ArchiveWriter, TEXT("0.0"), ArchiveSubFolder));
 			}
 		}
-		Private::AddJsonToArchive(Asset, ArchiveSubFolder / TEXT("Manifest.json"), ArchiveWriter);
+		Private::AddJsonToArchive(MutableAsset, ArchiveSubFolder / TEXT("Manifest.json"), ArchiveWriter);
 		Private::AddJsonToArchive(Contents, ArchiveSubFolder / TEXT("FileList.json"), ArchiveWriter);
 		if (bMultiAssetArchive && bFirstAsset)
 		{
-			Private::AddJsonToArchive(Asset, TEXT("Manifest.json"), ArchiveWriter);
+			Private::AddJsonToArchive(MutableAsset, TEXT("Manifest.json"), ArchiveWriter);
 		}
 
 		if (bFirstAsset)
@@ -446,55 +505,56 @@ bool UMetaHumanAssetManager::CreateArchive(const TArray<FMetaHumanAssetDescripti
 
 FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMetaHumanAssetDescription& Asset)
 {
+	using namespace UE::MetaHuman::DependencyWalker;
+
 	// Find all dependent packages
 	Asset.DependentPackages.Reset();
 
+	// Build the seed list separately from DependentPackages so the visitor can grow
+	// DependentPackages freely without aliasing the walker's seed view.
+	TArray<FName> Seeds;
+	Seeds.Add(Asset.AssetData.PackageName);
 	Asset.DependentPackages.Add(Asset.AssetData.PackageName);
 
 	// Add in optional WardrobeItem files as dependency roots
 	if (Asset.AssetType == EMetaHumanAssetType::OutfitClothing || Asset.AssetType == EMetaHumanAssetType::SkeletalClothing || Asset.AssetType == EMetaHumanAssetType::Groom)
 	{
-		FName WardrobeItem = GetWardrobeItemPackage(Asset.AssetData.PackageName);
+		const FName WardrobeItem = GetWardrobeItemPackage(Asset.AssetData.PackageName);
 		if (!WardrobeItem.IsNone())
 		{
+			Seeds.Add(WardrobeItem);
 			Asset.DependentPackages.Add(WardrobeItem);
 		}
-	}
-
-	TSet<FName> Seen(Asset.DependentPackages);
-	TQueue<FName> ToProcess;
-	for (const FName& Package : Asset.DependentPackages)
-	{
-		ToProcess.Enqueue(Package);
 	}
 
 	FString RootPath = Asset.AssetData.PackagePath.ToString();
 	if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
 	{
+		// CharacterAssembly goes one level up to include Common/ sibling folder.
 		RootPath = FPaths::GetPath(RootPath);
 	}
-
-	FName ThisPackage;
-	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-	while (ToProcess.Dequeue(ThisPackage))
+	else
 	{
-		TArray<FName> Dependencies;
-		AssetRegistry.GetDependencies(ThisPackage, Dependencies);
-		for (const FName& Dependency : Dependencies)
-		{
-			if (!Seen.Contains(Dependency))
-			{
-				Seen.Add(Dependency);
-				// Note we are excluding all dependencies outside the root folder for the asset. Verification will have
-				// to check that any references to packages outside that folder are allowed (i.e. Engine, HairStrands etc.).
-				if (FPaths::IsUnderDirectory(Dependency.ToString(), RootPath))
-				{
-					Asset.DependentPackages.Add(Dependency);
-					ToProcess.Enqueue(Dependency);
-				}
-			}
-		}
+		// Non-assembly types can reference dependencies anywhere under /Game/.
+		RootPath = TEXT("/Game");
 	}
+
+	WalkDependencies(Seeds, [&Asset, &RootPath](const FName& /*Source*/, const FName& Dependency) -> EVisitResult
+	{
+		// Skip excluded sub-asset roots and their entire dependency subtrees.
+		if (Asset.ExcludedSubAssetRoots.Contains(Dependency))
+		{
+			return EVisitResult::Skip;
+		}
+		// Exclude dependencies outside the allowed root. For CharacterAssembly this is
+		// the parent folder (to include Common/); for other types it is /Game/.
+		if (!FPaths::IsUnderDirectory(Dependency.ToString(), RootPath))
+		{
+			return EVisitResult::Skip;
+		}
+		Asset.DependentPackages.Add(Dependency);
+		return EVisitResult::Follow;
+	});
 
 	return Asset;
 }
@@ -536,24 +596,7 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDetails(FMetaHuma
 
 FString UMetaHumanAssetManager::GetPackagingFolderForAssetType(const EMetaHumanAssetType AssetType)
 {
-	const UMetaHumanSDKSettings* ProjectSettings = GetDefault<UMetaHumanSDKSettings>();
-	if (AssetType == EMetaHumanAssetType::Groom)
-	{
-		return ProjectSettings->GroomPackagingPath.Path;
-	}
-	if (AssetType == EMetaHumanAssetType::SkeletalClothing)
-	{
-		return ProjectSettings->SkeletalClothingPackagingPath.Path;
-	}
-	if (AssetType == EMetaHumanAssetType::OutfitClothing)
-	{
-		return ProjectSettings->OutfitPackagingPath.Path;
-	}
-	if (AssetType == EMetaHumanAssetType::Character)
-	{
-		return ProjectSettings->CharacterAssetPackagingPath.Path;
-	}
-	return ProjectSettings->CharacterAssemblyPackagingPath.Path;
+	return FString();
 }
 
 FTopLevelAssetPath UMetaHumanAssetManager::GetMainAssetClassPathForAssetType(const EMetaHumanAssetType AssetType)
@@ -602,36 +645,53 @@ TArray<FMetaHumanAssetDescription> UMetaHumanAssetManager::FindAssetsForPackagin
 {
 	using namespace UE::MetaHuman;
 
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 	TArray<FMetaHumanAssetDescription> FoundAssets;
+
 	if (AssetType == EMetaHumanAssetType::CharacterAssembly)
 	{
-		FString CharactersRoot;
-		if (FPackageName::TryConvertLongPackageNameToFilename(GetPackagingFolderForAssetType(EMetaHumanAssetType::CharacterAssembly), CharactersRoot))
+		// Find CharacterAssembly assets: query for UBlueprint assets under /Game/ that follow
+		// the MetaHuman naming convention (BP_<Name>).
+		FARFilter Filter;
+		Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
+		Filter.PackagePaths.Add(FName(TEXT("/Game")));
+		Filter.bRecursivePaths = true;
+
+		TArray<FAssetData> AllBlueprints;
+		AssetRegistry.GetAssets(Filter, AllBlueprints);
+		for (const FAssetData& AssetData : AllBlueprints)
 		{
-			const FString CharactersRootSearchpath = CharactersRoot / TEXT("*");
-			TArray<FString> DirectoryList;
-			IFileManager::Get().FindFiles(DirectoryList, *CharactersRootSearchpath, false, true);
-			for (const FString& Name : DirectoryList)
+			const FString AssetName = AssetData.AssetName.ToString();
+			if (!AssetName.StartsWith(TEXT("BP_")))
 			{
-				TArray<FInstalledMetaHuman> FoundMetaHumans = FInstalledMetaHuman::GetInstalledMetaHumans(CharactersRoot / Name, CharactersRoot / Name / "Common");
-				if (!FoundMetaHumans.IsEmpty())
-				{
-					FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath::ConstructFromStringPath(FoundMetaHumans[0].GetRootAsset()), true);
-					FoundAssets.Emplace(AssetData, EMetaHumanAssetType::CharacterAssembly, FName(FoundMetaHumans[0].GetName()));
-				}
+				continue;
 			}
+
+			// Verify this is a MetaHuman by checking for the correct folder structure.
+			const FString CharacterName = AssetName.Mid(3); // Strip "BP_" prefix
+			const FString FolderName = FPaths::GetBaseFilename(AssetData.PackagePath.ToString());
+			const FString RootPath = FPaths::GetPath(AssetData.PackagePath.ToString());
+			if (FolderName != CharacterName || !AssetRegistry.PathExists(RootPath / TEXT("Common")))
+			{
+				continue;
+			}
+
+			FoundAssets.Emplace(AssetData, EMetaHumanAssetType::CharacterAssembly, FName(CharacterName));
 		}
 	}
 	else
 	{
+		// For non-assembly types, find all assets of the matching class under /Game/.
+		FARFilter Filter;
+		Filter.ClassPaths.Add(GetMainAssetClassPathForAssetType(AssetType));
+		Filter.PackagePaths.Add(FName(TEXT("/Game")));
+		Filter.bRecursivePaths = true;
+
 		TArray<FAssetData> PotentialAssets;
-		IAssetRegistry::GetChecked().GetAssetsByClass(GetMainAssetClassPathForAssetType(AssetType), PotentialAssets);
+		AssetRegistry.GetAssets(Filter, PotentialAssets);
 		for (const FAssetData& AssetData : PotentialAssets)
 		{
-			if (FPaths::GetPath(FPaths::GetPath(AssetData.PackageName.ToString())) == GetPackagingFolderForAssetType(AssetType))
-			{
-				FoundAssets.Emplace(AssetData, AssetType);
-			}
+			FoundAssets.Emplace(AssetData, AssetType);
 		}
 	}
 
@@ -640,13 +700,7 @@ TArray<FMetaHumanAssetDescription> UMetaHumanAssetManager::FindAssetsForPackagin
 
 bool UMetaHumanAssetManager::IsAssetOfType(const FName& RootPackage, EMetaHumanAssetType AssetType)
 {
-	// Ensure the assets are in the correct folder.
-	if (!FPaths::IsUnderDirectory(RootPackage.ToString(), GetPackagingFolderForAssetType(AssetType)))
-	{
-		return false;
-	}
-
-	// Ensure the assets are the correct type.
+	// Ensure the asset is the correct type.
 	TArray<FAssetData> PackageAssets;
 	IAssetRegistry::GetChecked().GetAssetsByPackageName(RootPackage, PackageAssets);
 	if (PackageAssets.IsEmpty() || PackageAssets[0].AssetClassPath != GetMainAssetClassPathForAssetType(AssetType))
@@ -700,7 +754,8 @@ TFuture<bool> UMetaHumanAssetManager::ImportArchive(const FString& ArchivePath, 
 			ImportOptions.bForceUpdate,
 			false,
 			ZipReader,
-			Report
+			Report,
+			SourceDescription.PackageRedirects
 		};
 		return FMetaHumanAssetUpdateHandler::Enqueue(ImportParams);
 	}
@@ -716,4 +771,64 @@ TFuture<bool> UMetaHumanAssetManager::ImportArchive(const FString& ArchivePath, 
 	return ImportResultFuture;
 }
 
+TArray<FMetaHumanExcludableSubAsset> UMetaHumanAssetManager::FindExcludableSubAssets(const FMetaHumanAssetDescription& Asset)
+{
+	TArray<FMetaHumanExcludableSubAsset> ExcludableSubAssets;
+
+	// Only CharacterAssembly and Character types have meaningful sub-assets to exclude.
+	if (Asset.AssetType != EMetaHumanAssetType::CharacterAssembly && Asset.AssetType != EMetaHumanAssetType::Character)
+	{
+		return ExcludableSubAssets;
+	}
+
+	// Find WardrobeItem packages (WI_*) in the dependency tree.
+	// These represent discrete sub-assets (Grooms, Clothing) that can be individually excluded.
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	for (const FName& Package : Asset.DependentPackages)
+	{
+		const FString PackageLeaf = FPackageName::GetShortName(Package);
+		if (!PackageLeaf.StartsWith(TEXT("WI_")))
+		{
+			continue;
+		}
+
+		// Determine the sub-asset type from the WardrobeItem's dependencies.
+		EMetaHumanAssetType SubAssetType = EMetaHumanAssetType::None;
+		FName DisplayName = Package;
+		TArray<FName> WIDeps;
+		AssetRegistry.GetDependencies(Package, WIDeps);
+		for (const FName& WIDep : WIDeps)
+		{
+			TArray<FAssetData> DepAssets;
+			AssetRegistry.GetAssetsByPackageName(WIDep, DepAssets);
+			for (const FAssetData& DepAsset : DepAssets)
+			{
+				if (DepAsset.AssetClassPath == GetMainAssetClassPathForAssetType(EMetaHumanAssetType::Groom))
+				{
+					SubAssetType = EMetaHumanAssetType::Groom;
+					DisplayName = DepAsset.AssetName;
+				}
+				else if (DepAsset.AssetClassPath == GetMainAssetClassPathForAssetType(EMetaHumanAssetType::SkeletalClothing))
+				{
+					SubAssetType = EMetaHumanAssetType::SkeletalClothing;
+					DisplayName = DepAsset.AssetName;
+				}
+				else if (DepAsset.AssetClassPath == GetMainAssetClassPathForAssetType(EMetaHumanAssetType::OutfitClothing))
+				{
+					SubAssetType = EMetaHumanAssetType::OutfitClothing;
+					DisplayName = DepAsset.AssetName;
+				}
+			}
+		}
+
+		FMetaHumanExcludableSubAsset SubAsset;
+		SubAsset.Name = DisplayName;
+		SubAsset.AssetType = SubAssetType;
+		SubAsset.RootPackage = Package;
+		SubAsset.bIncluded = !Asset.ExcludedSubAssetRoots.Contains(Package);
+		ExcludableSubAssets.Add(MoveTemp(SubAsset));
+	}
+
+	return ExcludableSubAssets;
+}
 #undef LOCTEXT_NAMESPACE

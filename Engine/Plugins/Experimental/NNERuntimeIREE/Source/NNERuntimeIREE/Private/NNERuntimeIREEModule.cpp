@@ -38,14 +38,14 @@ namespace UE::NNERuntimeIREE::Private
 
 			if (!FPaths::FileExists(Path))
 			{
-				UE_LOG(LogNNERuntimeIREE, Error, TEXT("Failed to find the third party library %s."), *Path);
+				UE_LOGF(LogNNERuntimeIREE, Error, "Failed to find the third party library %ls.", *Path);
 				return nullptr;
 			}
 			
 			Result = FPlatformProcess::GetDllHandle(*Path);
 			if (!Result)
 			{
-				UE_LOG(LogNNERuntimeIREE, Error, TEXT("Failed to load the third party library %s."), *Path);
+				UE_LOGF(LogNNERuntimeIREE, Error, "Failed to load the third party library %ls.", *Path);
 				return nullptr;
 			}
 
@@ -80,26 +80,26 @@ void FNNERuntimeIREEModule::StartupModule()
 
 #if WITH_EDITOR
 	const FString PluginDir = IPluginManager::Get().FindPlugin("NNERuntimeIREE")->GetBaseDir();
-	const FString MlirToolsSharedLibPath = FPaths::Combine(PluginDir, TEXT(PREPROCESSOR_TO_STRING(NNEMLIRTOOLS_SHAREDLIB_PATH)));
+	const FString MlirToolsSharedLibPath = FPaths::Combine(PluginDir, TEXT(UE_STRINGIZE(NNEMLIRTOOLS_SHAREDLIB_PATH)));
 
 	DllHandle = DllHelper::GetDllHandle(MlirToolsSharedLibPath);
 	if (!DllHandle)
 	{
-		UE_LOG(LogNNERuntimeIREE, Error, TEXT("Failed to load MLIR Tools shared library."));
+		UE_LOGF(LogNNERuntimeIREE, Error, "Failed to load MLIR Tools shared library.");
 		return;
 	}
 
 	auto* GetInterface = reinterpret_cast<const NNEMlirApi* (NNEMLIR_CALL*)(std::uint32_t)>(FPlatformProcess::GetDllExport(DllHandle, TEXT("NNEMlirGetInterface")));
 	if (!GetInterface)
 	{
-		UE_LOG(LogNNERuntimeIREE, Error, TEXT("MLIR Tools shared library symbol 'NNEMlirGetInterface' not found."));
+		UE_LOGF(LogNNERuntimeIREE, Error, "MLIR Tools shared library symbol 'NNEMlirGetInterface' not found.");
 		return;
 	}
 
 	const NNEMlirApi* ApiPtr = GetInterface(NNEMLIR_ABI_VERSION);
 	if (!ApiPtr)
 	{
-		UE_LOG(LogNNERuntimeIREE, Error, TEXT("MLIR Tools shared library ABI mismatch (want %d)."), NNEMLIR_ABI_VERSION);
+		UE_LOGF(LogNNERuntimeIREE, Error, "MLIR Tools shared library ABI mismatch (want %d).", NNEMLIR_ABI_VERSION);
 		return;
 	}
 

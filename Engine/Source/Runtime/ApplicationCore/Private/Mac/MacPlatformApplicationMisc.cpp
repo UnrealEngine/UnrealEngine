@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mac/MacPlatformApplicationMisc.h"
+#include "Apple/AppleAsyncTask.h"
 #include "Mac/MacPlatformMisc.h"
 #include "Mac/MacApplication.h"
 #include "Math/Color.h"
@@ -33,6 +34,9 @@
 #include <notify.h>
 #include <uuid/uuid.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
+
+#include "Apple/ScopeAutoreleasePool.h"
+#include "Apple/AppleStringUtils.h"
 #include "Apple/PostAppleSystemHeaders.h"
 
 
@@ -519,38 +523,6 @@ float FMacPlatformApplicationMisc::GetDPIScaleFactorAtPoint(float X, float Y)
 	return 1.0f;
 }
 
-CGDisplayModeRef FMacPlatformApplicationMisc::GetSupportedDisplayMode(CGDirectDisplayID DisplayID, uint32 Width, uint32 Height)
-{
-	CGDisplayModeRef BestMatchingMode = nullptr;
-	uint32 BestWidth = 0;
-	uint32 BestHeight = 0;
-
-	CFArrayRef AllModes = CGDisplayCopyAllDisplayModes(DisplayID, nullptr);
-	if (AllModes)
-	{
-		const int32 NumModes = CFArrayGetCount(AllModes);
-		for (int32 Index = 0; Index < NumModes; Index++)
-		{
-			CGDisplayModeRef Mode = (CGDisplayModeRef)CFArrayGetValueAtIndex(AllModes, Index);
-			const int32 ModeWidth = (int32)CGDisplayModeGetWidth(Mode);
-			const int32 ModeHeight = (int32)CGDisplayModeGetHeight(Mode);
-
-			const bool bIsEqualOrBetterWidth = FMath::Abs((int32)ModeWidth - (int32)Width) <= FMath::Abs((int32)BestWidth - (int32)Width);
-			const bool bIsEqualOrBetterHeight = FMath::Abs((int32)ModeHeight - (int32)Height) <= FMath::Abs((int32)BestHeight - (int32)Height);
-			if (!BestMatchingMode || (bIsEqualOrBetterWidth && bIsEqualOrBetterHeight))
-			{
-				BestWidth = ModeWidth;
-				BestHeight = ModeHeight;
-				BestMatchingMode = Mode;
-			}
-		}
-		BestMatchingMode = CGDisplayModeRetain(BestMatchingMode);
-		CFRelease(AllModes);
-	}
-
-	return BestMatchingMode;
-}
-
 void FMacPlatformApplicationMisc::PumpMessages(bool bFromMainLoop)
 {
 	if( bFromMainLoop )
@@ -601,7 +573,7 @@ void FMacPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 		}
 		else
 		{
-			UE_LOG(LogMac, Warning, TEXT("Failed to create NSString to copy text to the pasteboard."));
+			UE_LOGF(LogMac, Warning, "Failed to create NSString to copy text to the pasteboard.");
 		}
 	}
 }
@@ -620,6 +592,20 @@ void FMacPlatformApplicationMisc::ClipboardPaste(class FString& Result)
 	{
 		Result = TEXT("");
 	}
+}
+
+void* FMacPlatformApplicationMisc::GetActiveWindowPtr()
+{
+	return [NSApp keyWindow];
+}
+
+void FMacPlatformApplicationMisc::ProcessAsyncTasks()
+{
+	[FAppleAsyncTask ProcessAsyncTasks];
+}
+bool FMacPlatformApplicationMisc::IsMainThread()
+{
+	return [NSThread isMainThread];
 }
 
 void FMacPlatformApplicationMisc::ActivateApplication()

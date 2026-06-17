@@ -2048,9 +2048,9 @@ public:
 		Margin = FMargin( 20 );
 
 		JustificationTypeOptions.Empty();
-		JustificationTypeOptions.Add( MakeShareable( new FString( TEXT("Left") ) ) );
-		JustificationTypeOptions.Add( MakeShareable( new FString( TEXT("Center") ) ) );
-		JustificationTypeOptions.Add( MakeShareable( new FString( TEXT("Right") ) ) );
+		JustificationTypeOptions.Add( MakeShareable( new FString( "Left" ) ) );
+		JustificationTypeOptions.Add( MakeShareable( new FString( "Center" ) ) );
+		JustificationTypeOptions.Add( MakeShareable( new FString( "Right" ) ) );
 		Justification = ETextJustify::Left;
 
 		//// Drop shadow border
@@ -3677,7 +3677,7 @@ protected:
 		TSharedRef<FSlateHyperlinkRun> HyperlinkRun = FSlateHyperlinkRun::Create(
 			RunInfo, 
 			MakeShareable(new FString(Name.ToString())), 
-			FTestStyle::Get().GetWidgetStyle<FHyperlinkStyle>(FName(TEXT("RichText.Editor.Hyperlink"))), 
+			FTestStyle::Get().GetWidgetStyle<FHyperlinkStyle>(FName("RichText.Editor.Hyperlink")), 
 			OnHyperlinkClicked,
 			FSlateHyperlinkRun::FOnGenerateTooltip(),
 			FSlateHyperlinkRun::FOnGetTooltipText()
@@ -5897,7 +5897,7 @@ static TSharedPtr<FTabManager> TestSuite1TabManager;
 
 TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 {
-	if (TabIdentifier == FName(TEXT("AnimationTestTab")))
+	if (TabIdentifier == FName("AnimationTestTab"))
 	{
 		return SNew(SDockTab)
 			.Label( LOCTEXT("AnimationTestTabLabel", "Animation Test") )
@@ -5954,7 +5954,7 @@ TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 				.AddMetaData<FTagMetaData>(FTagMetaData("DocumentSpawner"))
 			];
 	}
-	else if (TabIdentifier == FName(TEXT("TableViewTestTab")))
+	else if (TabIdentifier == FName("TableViewTestTab"))
 	{
 		return SNew(SDockTab)
 			.Label( LOCTEXT("ListViewTestTab", "ListView Test") )
@@ -5964,7 +5964,7 @@ TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 				MakeTableViewTesting()
 			];
 	}
-	else if (TabIdentifier == FName(TEXT("LayoutExampleTab")))
+	else if (TabIdentifier == FName("LayoutExampleTab"))
 	{
 		return SNew(SDockTab)
 			.Label( LOCTEXT("LayoutExampleTab", "Layout Example") )
@@ -5975,7 +5975,7 @@ TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 		];
 	}
 #if WITH_FANCY_TEXT
-	else if (TabIdentifier == FName(TEXT("RichTextTab")))
+	else if (TabIdentifier == FName("RichTextTab"))
 	{
 		return SNew(SDockTab)
 			.Label( LOCTEXT("RichTextTestTab", "Rich Text") )
@@ -5986,7 +5986,7 @@ TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 				.RenderTransformPivot_Static(&::GetTestRenderTransformPivot)
 			];
 	}
-	else if ( TabIdentifier == FName( TEXT( "MultiLineEditTab" ) ) )
+	else if ( TabIdentifier == FName( "MultiLineEditTab" ) )
 	{
 		return SNew(SDockTab)
 			.Label( LOCTEXT("MultiLineEditTab", "MultiLine Edit") )
@@ -6002,7 +6002,7 @@ TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 			];
 	}
 #endif //WITH_FANCY_TEXT
-	else if (TabIdentifier == FName(TEXT("EditableTextTab")))
+	else if (TabIdentifier == FName("EditableTextTab"))
 	{
 		return SNew(SDockTab)
 			.Label( LOCTEXT("EditableTextTestTab", "Editable Text") )
@@ -6015,7 +6015,7 @@ TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 		];
 	}
 #if WITH_FANCY_TEXT
-	else if (TabIdentifier == FName(TEXT("RichEditableTextTab")))
+	else if (TabIdentifier == FName("RichEditableTextTab"))
 	{
 		return SNew(SDockTab)
 			.Label( LOCTEXT("RichEditableTextTestTab", "Rich Editable Text") )
@@ -6039,7 +6039,7 @@ TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 			.RenderTransformPivot_Static(&::GetTestRenderTransformPivot)
 		];
 	}
-	else if (TabIdentifier == FName(TEXT("SplineTestTab")))
+	else if (TabIdentifier == FName("SplineTestTab"))
 	{
 		return SNew(SDockTab)
 			.Clipping(EWidgetClipping::ClipToBounds)
@@ -6099,7 +6099,7 @@ TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 				
 			];
 	}
-	else if (TabIdentifier == FName(TEXT("ElementTestsTab")))
+	else if (TabIdentifier == FName("ElementTestsTab"))
 	{
 		return SNew(SDockTab)
 			. Label( LOCTEXT("ElementTestsTab", "Element Tests") )
@@ -6111,7 +6111,7 @@ TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 			.RenderTransformPivot_Static(&::GetTestRenderTransformPivot)
 		];
 	}
-	else if (TabIdentifier == FName(TEXT("SplitterTestTab")))
+	else if (TabIdentifier == FName("SplitterTestTab"))
 	{
 		return SNew(SDockTab)
 			.Label( LOCTEXT("SplitterTestTab", "Splitter Test") )
@@ -6123,7 +6123,7 @@ TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 			.RenderTransformPivot_Static(&::GetTestRenderTransformPivot)
 		];
 	}
-	else if (TabIdentifier == FName(TEXT("MultiBoxTestTab")))
+	else if (TabIdentifier == FName("MultiBoxTestTab"))
 	{
 		return SNew(SDockTab)
 			.Label( LOCTEXT("MultiBoxTextTab", "MultiBox Text") )
@@ -6135,7 +6135,7 @@ TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 			.RenderTransformPivot_Static(&::GetTestRenderTransformPivot)
 		];
 	}
-	else if (TabIdentifier == FName(TEXT("ColorPickerTestTab")))
+	else if (TabIdentifier == FName("ColorPickerTestTab"))
 	{
 		return SNew(SDockTab)
 			.Label( LOCTEXT("ColorPickerTestTab", "Color Picker Test") )
@@ -6157,7 +6157,7 @@ TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 			.RenderTransformPivot_Static(&::GetTestRenderTransformPivot)
 		];
 	}
-	else if ( TabIdentifier == FName(TEXT("InvalidationTest")) )
+	else if ( TabIdentifier == FName("InvalidationTest") )
 	{
 		return SNew(SDockTab)
 			.Clipping(EWidgetClipping::ClipToBounds)
@@ -6167,7 +6167,7 @@ TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 				.RenderTransformPivot_Static(&::GetTestRenderTransformPivot)
 			];
 	}
-	else if ( TabIdentifier == FName(TEXT("GammaTest")) )
+	else if ( TabIdentifier == FName("GammaTest") )
 	{
 		return SNew(SDockTab)
 			.Clipping(EWidgetClipping::ClipToBounds)
@@ -6177,7 +6177,7 @@ TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 				.RenderTransformPivot_Static(&::GetTestRenderTransformPivot)
 			];
 	}
-	else if (TabIdentifier == FName(TEXT("NotificationListTestTab")))
+	else if (TabIdentifier == FName("NotificationListTestTab"))
 	{
 		return SNew(SDockTab)
 			.Label( LOCTEXT("NotificationListTestTab", "Notification List Test") )

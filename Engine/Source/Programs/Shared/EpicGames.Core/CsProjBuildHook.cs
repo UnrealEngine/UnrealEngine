@@ -15,7 +15,7 @@ namespace EpicGames.Core
 	/// in EpicGames.MsBuild.  If they are, there is a strong chance of running into an issue 
 	/// gathering types (Assembly.GetTypes()) on EpicGames.Build.  
 	/// </summary>
-	public interface CsProjBuildHook
+	public interface CsProjBuildHook : IMsBuildRegistration
 	{
 		/// <summary>
 		/// Test the cache for a given file to get the last write time of the given file 
@@ -62,15 +62,5 @@ namespace EpicGames.Core
 		/// Unreal engine directory
 		/// </summary>
 		DirectoryReference EngineDirectory { get; }
-
-		/// <summary>
-		/// Dotnet directory shipped with the engine
-		/// </summary>
-		DirectoryReference DotnetDirectory { get; }
-
-		/// <summary>
-		/// Dotnet program
-		/// </summary>
-		FileReference DotnetPath { get; }
 	}
 }

@@ -16,6 +16,7 @@
 #include "SortHelper.h"
 
 #include "ActorTreeItem.h"
+#include "SceneOutlinerHelpers.h"
 
 #define LOCTEXT_NAMESPACE "SequencerInfoColumn"
 
@@ -35,17 +36,12 @@ struct FGetActorInfo
 		{
 			return FString();
 		}
-		if (const FActorTreeItem* ActorItem = Item.CastTo<FActorTreeItem>())
-		{
-			AActor* Actor = ActorItem->Actor.Get();
-			if (Actor)
-			{
-				const FSequencerInfoColumn& Column = *WeakColumn.Pin();
 
-				return Column.GetTextForActor(Actor);
-			}
+		const FSequencerInfoColumn& Column = *WeakColumn.Pin();
+		if (const TWeakObjectPtr<AActor> Actor = Column.GetActorFromItem(Item); Actor.IsValid())
+		{
+			return Column.GetTextForActor(Actor.Get());
 		}
-		
 		return FString();
 	}
 
@@ -124,6 +120,11 @@ void FSequencerInfoColumn::SortItems(TArray<FSceneOutlinerTreeItemPtr>& OutItems
 			.Primary(FGetActorInfo(*this), SortMode)
 			.Sort(OutItems);
 	}
+}
+
+TWeakObjectPtr<AActor> FSequencerInfoColumn::GetActorFromItem(const ISceneOutlinerTreeItem& Item) const
+{
+	return SceneOutliner::FSceneOutlinerHelpers::GetActorFromOutlinerTreeItem(Item, WeakSceneOutliner.Pin());
 }
 
 FString FSequencerInfoColumn::GetTextForActor(AActor* InActor) const

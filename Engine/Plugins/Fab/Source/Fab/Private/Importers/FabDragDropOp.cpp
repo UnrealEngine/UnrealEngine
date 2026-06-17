@@ -113,11 +113,12 @@ void FFabDragDropOp::DestroyWindow()
 
 void FFabDragDropOp::DestroySpawnedActor()
 {
-	if (SpawnedActor && (DragAssetType == EDragAssetType::Mesh || DragAssetType == EDragAssetType::Decal))
+	if (SpawnedActor.IsValid() && (DragAssetType == EDragAssetType::Mesh || DragAssetType == EDragAssetType::Decal))
 	{
 		SpawnedActor->Destroy();
-		SpawnedActor = nullptr;
 	}
+
+	SpawnedActor = nullptr;
 }
 
 void FFabDragDropOp::Cancel()

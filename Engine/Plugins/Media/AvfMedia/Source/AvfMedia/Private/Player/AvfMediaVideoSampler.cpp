@@ -193,7 +193,7 @@ void FAvfMediaVideoSampler::ProcessFrame(CVPixelBufferRef Frame, FTimespan Sampl
 	{
 		if (!MetalTextureCache)
 		{
-            id<MTLDevice> Device = (__bridge id<MTLDevice>)GDynamicRHI->RHIGetNativeDevice();
+            id<MTLDevice> Device = (__bridge id<MTLDevice>)GetIMetalDynamicRHI()->RHIGetDevice();
 			check(Device);
 			
 			CVReturn Return = CVMetalTextureCacheCreate(kCFAllocatorDefault, nullptr, Device, nullptr, &MetalTextureCache);
@@ -293,7 +293,7 @@ void FAvfMediaVideoSampler::ProcessFrame(CVPixelBufferRef Frame, FTimespan Sampl
 	
 	if(ShaderResource.IsValid())
 	{
-		if (VideoSample->Initialize(ShaderResource, Dim, OutputDim, SampleTime, SampleDuration))
+		if (VideoSample->Initialize(ShaderResource, Dim, OutputDim, SampleTime, SampleDuration, Frame))
 		{
 			ProcessOutputSample(VideoSample);
 		}

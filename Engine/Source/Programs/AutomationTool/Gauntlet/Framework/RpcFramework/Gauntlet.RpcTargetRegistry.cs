@@ -11,6 +11,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.NetworkInformation;
 using UnrealBuildTool;
+using static Gauntlet.RpcExecutor;
 
 namespace Gauntlet
 {
@@ -25,12 +26,20 @@ namespace Gauntlet
 		public string TargetName;
 		public List<RpcDefinition> AvailableRPCs;
 		/// <summary>
-		/// If this is true, we know the target is capable of sending messages to us and we no longer need to manually poll those processes for messages.
+		/// If this is true, we know the target is capable of sending messages to us and has available RPCs and we no longer need to manually poll those processes for messages.
 		/// </summary>
 		public bool HasSentMessage = false;
+
+		/// <summary>
+		/// Returns true if a valid numeric IP address has been set, a valid IP has been received from the game via /updateip,
+		/// or the address is localhost (which is a valid local target on Win64 even without a /updateip update).
+		/// Returns false if the address is still an unresolved hostname or placeholder.
+		/// </summary>
+		public bool HasValidIpAddress => IPAddress.TryParse(IpAddress, out _) ||
+			string.Equals(IpAddress, "localhost", StringComparison.OrdinalIgnoreCase);
 		public bool IsDeferStart = false;
 		protected bool bIsInvalidated = false;
-
+		public ConcurrentQueue<GauntletIncomingRpcMessage> IncomingMessageQueue = new ();
 
 		public RpcTarget(string InIpAddress, int InPort, string InName, UnrealTargetRole InType = UnrealTargetRole.Client)
 		{
@@ -83,6 +92,10 @@ namespace Gauntlet
 						{
 							Log.Error($"Failed to call {StatusUrl} - The RPC was not identified by the target \"{TargetName}\".");
 						}
+						else if(ResponseString.Contains("mismatched_content_length_body_too_large"))
+						{
+							Log.Warning($"Failed to call {StatusUrl} (\"{TargetName}\") - Response body exceeded the declared Content-Length. The target's RPC list may have changed during serialization. This is typically transient and will resolve on the next update.");
+						}
 						else
 						{
 							Log.Error($"Failed to call {StatusUrl} (\"{TargetName}\") - Reason unknown. Please check the following Response String and update the error handler: {ResponseString}");
@@ -100,7 +113,7 @@ namespace Gauntlet
 				// Not sure what to put here as RpcRegistry could quite possibly not be initialized by design.
 				return false;
 			}
-			return true;
+			return AvailableRPCs.Count > 0;
 		}
 
 		// Logging Helper extensions that prepends the TargetName to the log message to help identify which process it came from
@@ -233,9 +246,15 @@ namespace Gauntlet
 		#endregion // RPC Target Configuration Base Values
 
 		/// <summary>
+		/// Roles which have a RpcTarget registered, only one target should register for a single role
+		/// </summary>
+		private readonly ConcurrentDictionary<UnrealTestRole, RpcTarget> RoleTargets = new(); 
+
+		/// <summary>
 		/// All registered RPC Targets stored here, in a thread-safe container.
 		/// </summary>
-		public ConcurrentDictionary<string, RpcTarget> RpcTargets = new ConcurrentDictionary<string, RpcTarget>();
+		public readonly ConcurrentDictionary<string, RpcTarget> RpcTargets = new();
+
 
 		public RpcTargetRegistry()
 		{
@@ -258,6 +277,7 @@ namespace Gauntlet
 			if (GetTarget(InTarget.IpAddress, InTarget.Port) == null)
 			{
 				RpcTargets.TryAdd(InTarget.TargetName, InTarget);
+				CacheFirstRpcTargetByType(InTarget.TargetName, InTarget.TargetType);
 			}
 		}
 
@@ -288,8 +308,7 @@ namespace Gauntlet
 			RpcTarget InTarget = GetTarget(InMessage.SenderId);
 			if (InTarget != null)
 			{
-				InTarget.HasSentMessage = true;
-				InTarget.UpdateAvailableRpcs();
+				InTarget.HasSentMessage = InTarget.UpdateAvailableRpcs();
 			}
 		}
 
@@ -307,6 +326,16 @@ namespace Gauntlet
 		public List<RpcTarget> GetAllTargetsOfType(UnrealTargetRole InTargetType)
 		{
 			return RpcTargets.Values.Where(t => t.TargetType == InTargetType).ToList();
+		}
+
+		public List<RpcTarget> GetAllClients()
+		{
+			return GetAllTargetsOfType(UnrealTargetRole.Client);
+		}
+
+		public List<RpcTarget> GetAllServers()
+		{
+			return GetAllTargetsOfType(UnrealTargetRole.Server);
 		}
 
 		public virtual void UpdateTargetIp(string MessageBody, ResponseData CallResponse)
@@ -401,46 +430,54 @@ namespace Gauntlet
 		#endregion
 
 		#region Target Config Helpers
+
+		private bool InitialTargetRoleIsSet(UnrealTargetRole TargetRoleType) => TargetRoleType switch
+		{
+			UnrealTargetRole.Client => ClientTarget is not null,
+			UnrealTargetRole.EditorGame => ClientTarget is not null,
+			UnrealTargetRole.Server => ServerTarget is not null,
+			UnrealTargetRole.EditorServer => ServerTarget is not null,
+			UnrealTargetRole.Editor => EditorTarget is not null,
+			UnrealTargetRole.CookedEditor => EditorTarget is not null,
+			_ => false,
+		};
+		
 		/// <summary>
 		/// Caches the first retrieved Client, Editor or Server to a class variables for simplified access.
 		/// </summary>
 		/// <param name="RpcTargetName">TargetName of the RpcTarget we are trying to cache</param>
-		/// <param name="TargetType"></param>
+		/// <param name="TargetType">The <see cref="UnrealTargetRole"/> being cached.</param>
 		private void CacheFirstRpcTargetByType(string RpcTargetName, UnrealTargetRole TargetType)
 		{
-			RpcTarget RpcTargetToBeCached = GetTarget(RpcTargetName);
-			switch (TargetType)
+			if (!InitialTargetRoleIsSet(TargetType))
 			{
-				case UnrealTargetRole.Client:
-				case UnrealTargetRole.EditorGame:
-					if (ClientTarget == null)
-					{
+				RpcTarget RpcTargetToBeCached = GetTarget(RpcTargetName);
+				switch (TargetType)
+				{
+					case UnrealTargetRole.Client:
+					case UnrealTargetRole.EditorGame:
 						ClientTarget = RpcTargetToBeCached;
-					}
-					break;
-				case UnrealTargetRole.Editor:
-				case UnrealTargetRole.CookedEditor:
-					if (EditorTarget == null)
-					{
+						break;
+					case UnrealTargetRole.Editor:
+					case UnrealTargetRole.CookedEditor:
 						EditorTarget = RpcTargetToBeCached;
-					}
-					break;
-				case UnrealTargetRole.Server:
-				case UnrealTargetRole.EditorServer:
-					if (ServerTarget == null)
-					{
+						break;
+					case UnrealTargetRole.Server:
+					case UnrealTargetRole.EditorServer:
 						ServerTarget = RpcTargetToBeCached;
-					}
-					break;
-				default:
-					Log.Error("Trying to initialize RPC Target without a RpcTargetType!");
-					break;
+						break;
+					case UnrealTargetRole.Unknown:
+					case UnrealTargetRole.Host:
+					default:
+						Log.Error($"No handling for setting {TargetType} client/editor/server target property on {nameof(RpcTargetRegistry)}.");
+						break;
+				}
 			}
 		}
 
 		/// <summary>
 		/// This is a command config helper to quickly add the correct command line parameters to Enable RPC's for the desired role
-		/// and register the RpcTarget with the RpcTargetRegistry.
+		/// and register the RpcTarget with the RpcTargetRegistry, if not already registered.
 		/// </summary>
 		/// <param name="TestRole">Role to enable </param>
 		/// <param name="PortOverride"></param>
@@ -450,47 +487,55 @@ namespace Gauntlet
 		{
 			try
 			{
-				RpcTarget NewRpcTarget = GetNextAvailableRpcTarget(TestRole.Type);
+				RpcTarget CurrentTarget;
+				if (RoleTargets.TryGetValue(TestRole, out CurrentTarget))
+				{
+					Log.Verbose($"RPC already enabled for {TestRole.Type}:{TestRole.GetHashCode()}");
+				}
+				else
+				{
+					CurrentTarget = GetNextAvailableRpcTarget(TestRole.Type);
+					if(RoleTargets.TryAdd(TestRole, CurrentTarget))
+					{
+						AddNewTarget(CurrentTarget);
+						CacheFirstRpcTargetByType(CurrentTarget.TargetName, TestRole.Type);
+					}
+					else
+					{
+						// somewhere else raced to add the same key
+						CurrentTarget = RoleTargets[TestRole];
+						Log.VeryVerbose($"RPC already enabled while trying to register for {TestRole.Type}:{TestRole.GetHashCode()}");
+					}
+					Log.Verbose($"RPC enabled for {TestRole.Type}:{TestRole.GetHashCode()}");
+				}
 
-				// override port if one was provided
 				if (PortOverride != 0)
 				{
-					NewRpcTarget.Port = PortOverride;
+					CurrentTarget.Port = PortOverride;
 				}
 
-				if (NewRpcTarget == null)
-				{
-					Log.Error("UnrealTargetRole Unrecognized! Value: {0}", TestRole.Type.ToString());
-					// Shouldn't continue, as we were not able to recognize the role
-					throw new Exception(string.Format("UnrealTargetRole Unrecognized! Value: {0}", TestRole.Type.ToString()));
-				}
-
-				// Get IP address of the target, using multi-home logic.
-				NewRpcTarget.IpAddress = ResolveProcessUri(TestRole);
-
-				// if a URI was provided, us that over everything else.
 				if (!string.IsNullOrEmpty(UriOverride))
 				{
-					NewRpcTarget.IpAddress = UriOverride;
+					CurrentTarget.IpAddress = UriOverride;
+				}
+				else
+				{
+					CurrentTarget.IpAddress = ResolveProcessUri(TestRole);
 				}
 
 				if (TestRole.DeferredLaunch)
 				{
-					NewRpcTarget.IsDeferStart = true;
+					CurrentTarget.IsDeferStart = true;
 				}
 
 				// defines the port the role's process should listen on and adds to command line
-				TestRole.CommandLineParams.AddRawCommandline(string.Format("-rpcport={0}", NewRpcTarget.Port));
+				TestRole.CommandLineParams.AddRawCommandline(string.Format("-rpcport={0}", CurrentTarget.Port));
 				// Override HTTPServer.Listeners .ini settings
-				TestRole.CommandLineParams.AddRawCommandline(string.Format("-ini:Engine:[HTTPServer.Listeners]:DefaultBindAddress={0},[HTTPServer.Listeners]:DefaultReuseAddressAndPort=true -logcmds=\"LogSockets VeryVerbose\"", NewRpcTarget.IpAddress));
+				TestRole.CommandLineParams.AddRawCommandline(string.Format("-ini:Engine:[HTTPServer.Listeners]:DefaultBindAddress={0},[HTTPServer.Listeners]:DefaultReuseAddressAndPort=true -logcmds=\"LogSockets VeryVerbose\"", CurrentTarget.IpAddress));
 				// tells process what its sender ID is
-				TestRole.CommandLineParams.Add("rpcsenderid", NewRpcTarget.TargetName);
+				TestRole.CommandLineParams.Add("rpcsenderid", CurrentTarget.TargetName);
 				// setup gauntlet ip and port so messages can be sent from process
 				TestRole.CommandLineParams.Add("externalrpclistenaddress", RpcExecutor.GetListenAddressAndPort());
-				// add to RpcTargetManager
-				AddNewTarget(NewRpcTarget);
-
-				CacheFirstRpcTargetByType(NewRpcTarget.TargetName, TestRole.Type);
 			}
 			catch (TestException)
 			{
@@ -501,6 +546,40 @@ namespace Gauntlet
 				string ErrorMsg = string.Format("EnableRpcForRole failed due to general exception: Message: {0}, Call Stack: {1}", Ex.Message, Ex.StackTrace);
 				Log.Error(ErrorMsg);
 				throw new TestException(ErrorMsg);
+			}
+		}
+
+		/// <summary>
+		/// Replace the current IP address values with the values obtained during devices reservation.
+		/// IP addresses are replaced for all remote devices, as well as for local non-desktop devices.
+		/// </summary>
+		/// <param name="UnrealApp"></param>
+		/// <param name="ActionReportInterrupt">Required for correct completion of test in case of failure and facilitating debugging.</param>
+		/// <exception cref="TestException"></exception>
+		public void UpdateIPsForRemoteAndNonDesktopTargets(UnrealSession UnrealApp, Action<string, object[]> ActionReportInterrupt)
+		{
+			foreach (ITargetDevice ReservedDevice in UnrealApp.UnrealDeviceReservation.ReservedDevices)
+			{
+				bool IsLocalDevice = ReservedDevice.Name.StartsWith("LocalDevice");
+
+				if ((ReservedDevice is not TargetDeviceDesktopCommon) || (!IsLocalDevice))
+				{
+					UnrealSessionRole TargetRole = UnrealApp.RolesToDevices.FirstOrDefault(x => x.Value == ReservedDevice).Key;
+					string RpcTargetName = TargetRole.CommandLineParams.GetParamValue("rpcsenderid").ToString();
+
+					try
+					{
+						this.RpcTargets[RpcTargetName].IpAddress = ReservedDevice.Name;
+					}
+					catch (KeyNotFoundException Ex)
+					{
+						string ErrorMsg = string.Format("Test failed due to absence of required RpcTargetName in RpcTargets dictionary." +
+														" Message: {0}, Call Stack: {1}", Ex.Message, Ex.StackTrace);
+						ActionReportInterrupt(ErrorMsg, [Ex]);
+						
+						throw new TestException(ErrorMsg);
+					}
+				}
 			}
 		}
 
@@ -547,24 +626,24 @@ namespace Gauntlet
 			}
 
 			// see if ip was overridden on command line
-			string RequestedServerIP = Globals.Params.ParseValue("serverip", "");
-			string RequestedClientIP = Globals.Params.ParseValue("clientip", "");
-			string ServerIP = string.IsNullOrEmpty(RequestedServerIP) ? LocalAddress.ToString() : RequestedServerIP;
-			string ClientIP = string.IsNullOrEmpty(RequestedClientIP) ? LocalAddress.ToString() : RequestedClientIP;
+			string RequestedServerIp = Globals.Params.ParseValue("serverip", "");
+			string RequestedClientIp = Globals.Params.ParseValue("clientip", "");
+			string ServerIp = string.IsNullOrEmpty(RequestedServerIp) ? LocalAddress.ToString() : RequestedServerIp;
+			string ClientIp = string.IsNullOrEmpty(RequestedClientIp) ? LocalAddress.ToString() : RequestedClientIp;
 
 			// Do we need to bind to a specific IP?
-			if (TestRole.Type.IsServer() && (MultipleInterfaces || !string.IsNullOrEmpty(RequestedServerIP)))
+			if (TestRole.Type.IsServer() && (MultipleInterfaces || !string.IsNullOrEmpty(RequestedServerIp)))
 			{
-				ProcessUri = ServerIP;
+				ProcessUri = ServerIp;
 			}
 
 			// client too, but only desktop platforms
-			if (TestRole.Type.IsClient() && (MultipleInterfaces || !string.IsNullOrEmpty(RequestedClientIP)))
+			if (TestRole.Type.IsClient() && (MultipleInterfaces || !string.IsNullOrEmpty(RequestedClientIp)))
 			{
 				string Platform = BuildHostPlatform.Current.Platform.ToString();
 				if (Platform == "Win64" || Platform == "Mac")
 				{
-					ProcessUri = ClientIP;
+					ProcessUri = ClientIp;
 				}
 			}
 

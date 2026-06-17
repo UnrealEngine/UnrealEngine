@@ -38,14 +38,8 @@ TSoftClassPtr<> UAssetDefinition_EditorUtilityWidgetBlueprint::GetAssetClass() c
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_EditorUtilityWidgetBlueprint::GetAssetCategories() const
 {
-	IBlutilityModule* BlutilityModule = FModuleManager::GetModulePtr<IBlutilityModule>("Blutility");
-	if (BlutilityModule)
-	{
-		return BlutilityModule->GetAssetCategories();
-	}
-
-	static const TArray<FAssetCategoryPath, TFixedAllocator<1>> FallbackCategory = { EAssetCategoryPaths::Misc };
-	return FallbackCategory;
+	static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Blueprint, LOCTEXT("EditorUtilityWidgetBlueprint_SubMenus", "Editor Utilities"), ECategoryMenuType::Section) };
+	return Categories;
 }
 
 EAssetCommandResult UAssetDefinition_EditorUtilityWidgetBlueprint::OpenAssets(const FAssetOpenArgs& OpenArgs) const

@@ -10,7 +10,7 @@
 class FOnlineSubsystemEOS;
 class FSocketSubsystemEOS;
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	#include "eos_p2p_types.h"
 	#include "eos_types.h"
 #endif
@@ -94,7 +94,7 @@ private:
 
 	TArray<FInternetAddrEOS> ClosedRemotes;
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	typedef TEOSGlobalCallback<EOS_P2P_OnIncomingConnectionRequestCallback, EOS_P2P_OnIncomingConnectionRequestInfo, FCallbackBase> FConnectNotifyCallback;
 	typedef TEOSGlobalCallback<EOS_P2P_OnRemoteConnectionClosedCallback, EOS_P2P_OnRemoteConnectionClosedInfo, FCallbackBase> FClosedNotifyCallback;
 

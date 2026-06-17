@@ -32,7 +32,6 @@ namespace UE::PixelStreaming2
 		// Begin EpicRtcVideoBufferInterface
 		virtual void* GetData() override
 		{
-			unimplemented();
 			return nullptr;
 		}
 

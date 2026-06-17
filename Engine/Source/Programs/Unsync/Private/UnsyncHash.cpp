@@ -232,34 +232,57 @@ HexCharToUint8(char C, uint8& Output)
 	return true;
 }
 
-bool
-ParseHashFromHexString(EStrongHashAlgorithmID StrongHasher, std::string_view HexString, FGenericHash& Output)
+// Decodes hex character pairs into bytes. HexString must have exactly NumBytes*2 characters.
+// When bReverseOrder is true, bytes are written in reverse order (for big-endian hex into little-endian memory).
+template<bool bReverseOrder = false>
+inline bool
+ParseBytesFromHexString(std::string_view HexString, uint8* OutputBytes, uint64 NumBytes)
 {
-	EHashType HashType = ToHashType(StrongHasher);
-
-	FGenericHash Result = {};
-	Result.Type			= HashType;
-
-	if (Result.Size() != HexString.length() / 2)
+	if (HexString.length() != NumBytes * 2)
 	{
 		return false;
 	}
 
-	const uint64 NumOutputBytes = Result.Size();
-
-	for (uint64 Index = 0; Index < NumOutputBytes; ++Index)
+	for (uint64 Index = 0; Index < NumBytes; ++Index)
 	{
-		uint8 L = 0, H = 0;
+		uint8 H = 0, L = 0;
 		bool  bValid = HexCharToUint8(HexString[Index * 2 + 0], H) && HexCharToUint8(HexString[Index * 2 + 1], L);
 		if (!bValid)
 		{
 			return false;
 		}
-		Result.Data[Index] = (H << 4) | L;
+		uint64 OutputIndex = bReverseOrder ? (NumBytes - 1 - Index) : Index;
+		OutputBytes[OutputIndex] = (H << 4) | L;
+	}
+
+	return true;
+}
+
+bool
+ParseHashFromHexString(EStrongHashAlgorithmID StrongHasher, std::string_view HexString, FGenericHash& Output)
+{
+	FGenericHash Result = {};
+	Result.Type			= ToHashType(StrongHasher);
+
+	if (!ParseBytesFromHexString(HexString, Result.Data, Result.Size()))
+	{
+		return false;
 	}
 
 	Output = Result;
+	return true;
+}
 
+bool
+ParseUint64FromHexString(std::string_view HexString, uint64& Output)
+{
+	uint64 Result = 0;
+	if (!ParseBytesFromHexString</*bReverseOrder*/ true>(HexString, reinterpret_cast<uint8*>(&Result), 8))
+	{
+		return false;
+	}
+
+	Output = Result;
 	return true;
 }
 

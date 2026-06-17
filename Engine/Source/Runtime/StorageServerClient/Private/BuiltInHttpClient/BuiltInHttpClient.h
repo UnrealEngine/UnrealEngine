@@ -16,6 +16,11 @@ public:
 	virtual bool Recv(uint8* Data, const uint64 DataSize, uint64& BytesRead, ESocketReceiveFlags::Type ReceiveFlags) = 0;
 	virtual bool HasPendingData(uint64& PendingDataSize) const                                                       = 0;
 	virtual void Close()                                                                                             = 0;
+
+	// Probe whether a pooled socket is still usable. Returns true only when the
+	// connection is open and idle (no buffered data, no peer-closed state). A busy
+	// server can reap idle keep-alive connections, so pools must check before reusing.
+	virtual bool IsAlive() const = 0;
 };
 
 class IBuiltInHttpClientSocketPool
@@ -33,6 +38,8 @@ public:
 	FBuiltInHttpClient(TUniquePtr<IBuiltInHttpClientSocketPool> InSocketPool, FString InHostname);
 	virtual ~FBuiltInHttpClient() override = default;
 
+	virtual void SetPersistentHeaders(TArrayView<const FAnsiString> InHeaders) override;
+
 	virtual FResult RequestSync(
 		FAnsiStringView Url,
 		EStorageServerContentType Accept,
@@ -43,7 +50,7 @@ public:
 		float TimeoutSeconds,
 		const bool bReportErrors
 	) override;
-	
+
 	virtual void RequestAsync(
 		FResultCallback&& Callback,
 		FAnsiStringView Url,
@@ -62,6 +69,7 @@ public:
 private:
 	TUniquePtr<IBuiltInHttpClientSocketPool> SocketPool;
 	FString Hostname;
+	TArray<FAnsiString> PersistentHeaders;
 };
 
 #endif

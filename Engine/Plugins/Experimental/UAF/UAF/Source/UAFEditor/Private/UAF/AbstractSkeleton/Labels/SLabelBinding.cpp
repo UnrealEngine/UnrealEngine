@@ -22,9 +22,9 @@
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/Views/STreeView.h"
 
-#define LOCTEXT_NAMESPACE "UE::UAF::Labels::SLabelBinding"
+#define LOCTEXT_NAMESPACE "UE::UAF::Editor::SLabelBinding"
 
-namespace UE::UAF::Labels
+namespace UE::UAF::Editor
 {
 	void SLabelBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonLabelBinding> InLabelBinding, TSharedPtr<ILabelsTab> InLabelsTabInterface)
 		{
@@ -329,7 +329,6 @@ namespace UE::UAF::Labels
 										.FillColorAndOpacity(NumUnbound == 0 ? FAppStyle::Get().GetSlateColor("Colors.AccentGreen") : FAppStyle::Get().GetSlateColor("Colors.AccentBlue"))
 										.FillImage(FAppStyle::Get().GetBrush("WhiteBrush"))
 										.Percent(static_cast<float>(NumBound) / LabelBindings.Num())
-										.RefreshRate(0)
 								]
 						]
 						+ SHorizontalBox::Slot()

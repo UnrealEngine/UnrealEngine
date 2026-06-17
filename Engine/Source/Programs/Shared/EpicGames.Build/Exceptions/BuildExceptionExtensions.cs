@@ -1,7 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Linq;
 using System.Text.Json;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -26,14 +25,14 @@ namespace UnrealBuildBase
 			}
 			else if (ex is JsonException jsonException)
 			{
-				FileReference source = new FileReference(jsonException.Path ?? jsonException.Source ?? "unknown");
+				FileReference source = new(jsonException.Path ?? jsonException.Source ?? "unknown");
 				LogValue fileValue = LogValue.SourceFile(source, source.GetFileName());
 				long line = jsonException.LineNumber ?? 0;
 				logger.LogError(KnownLogEvents.Compiler, "{File}({Line}): error: {Message}", fileValue, line, ExceptionUtils.FormatExceptionDetails(ex));
 			}
 			else if (ex is AggregateException aggregateException)
 			{
-				logger.LogError(ex, "Unhandled {Count} aggregate exceptions", aggregateException.InnerExceptions.Count);
+				logger.LogInformation(ex, "Unhandled {Count} aggregate exceptions", aggregateException.InnerExceptions.Count);
 
 				foreach (Exception innerException in aggregateException.InnerExceptions)
 				{
@@ -53,10 +52,26 @@ namespace UnrealBuildBase
 		/// <returns>CompilationResult</returns>
 		public static CompilationResult GetCompilationResult(this Exception ex)
 		{
-			return (ex as CompilationResultException)?.Result
-				?? (ex.InnerException as CompilationResultException)?.Result
-				?? (ex as AggregateException)?.InnerExceptions.OfType<CompilationResultException>().FirstOrDefault()?.Result
-				?? CompilationResult.OtherCompilationError;
+			if (ex is CompilationResultException compilationResultsException)
+			{
+				return compilationResultsException.Result;
+			}
+			else if (ex is AggregateException aggregateException)
+			{
+				foreach (Exception innerException in aggregateException.InnerExceptions)
+				{
+					CompilationResult result = GetCompilationResult(innerException);
+					if (result != CompilationResult.OtherCompilationError)
+					{
+						return result;
+					}
+				}
+			}
+			else if (ex.InnerException != null)
+			{
+				return GetCompilationResult(ex.InnerException);
+			}
+			return CompilationResult.OtherCompilationError;
 		}
 	}
 }

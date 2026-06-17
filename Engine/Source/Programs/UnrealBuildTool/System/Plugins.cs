@@ -1,14 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -244,6 +243,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		static ConcurrentDictionary<DirectoryReference, Lazy<List<PluginInfo>>> PluginDirectoryCache = [];
 
+#pragma warning disable CA1707 // Identifiers should not contain underscores - public facing API
 		/// <summary>
 		/// Invalidate cached plugin data so that we can pickup new things
 		/// Warning: Will make subsequent plugin lookups and directory scans slow until the caches are repopulated
@@ -255,6 +255,7 @@ namespace UnrealBuildTool
 			PluginsBase.InvalidateCache_SLOW();
 			DirectoryItem.ResetAllCachedInfo_SLOW();
 		}
+#pragma warning restore CA1707
 
 		/// <summary>
 		/// Add a means to retrieve a plugin to determine if it is present.
@@ -488,7 +489,7 @@ namespace UnrealBuildTool
 				{
 					foreach (ModuleDescriptor ChildModule in Child.Descriptor.Modules)
 					{
-						ModuleDescriptor? ParentModule = Parent.Descriptor.Modules.FirstOrDefault(x => x.Name.Equals(ChildModule.Name) && x.Type == ChildModule.Type);
+						ModuleDescriptor? ParentModule = Parent.Descriptor.Modules.FirstOrDefault(x => x.Name.Equals(ChildModule.Name, StringComparison.Ordinal) && x.Type == ChildModule.Type);
 						if (ParentModule != null)
 						{
 							// merge allow/deny lists (if the parent had a list, and child didn't specify a list, just add the child platform to the parent list - for allow/deny lists!)
@@ -560,7 +561,6 @@ namespace UnrealBuildTool
 									MergePlatformArchitectureLists(ParentModule.PlatformArchitectureDenyList, ChildModule.PlatformArchitectureDenyList);
 								}
 							}
-
 						}
 						else
 						{
@@ -581,7 +581,7 @@ namespace UnrealBuildTool
 				{
 					foreach (PluginReferenceDescriptor ChildPluginReference in Child.Descriptor.Plugins)
 					{
-						PluginReferenceDescriptor? ParentPluginReference = Parent.Descriptor.Plugins.FirstOrDefault(x => x.Name.Equals(ChildPluginReference.Name));
+						PluginReferenceDescriptor? ParentPluginReference = Parent.Descriptor.Plugins.FirstOrDefault(x => x.Name.Equals(ChildPluginReference.Name, StringComparison.Ordinal));
 						if (ParentPluginReference != null)
 						{
 							// we only need to explicitly list the platform in an allow list if the parent also had an allow list (otherwise, we could mistakenly remove all other platforms)
@@ -635,21 +635,17 @@ namespace UnrealBuildTool
 				Dictionary<PluginInfo, FileReference> ChildPlugins = new Dictionary<PluginInfo, FileReference>();
 				List<PluginInfo> AllParentPlugins = new List<PluginInfo>();
 
+				// Create all in parallel
+				ConcurrentDictionary<FileReference, PluginInfo> CreatedInfos = [];
+				Parallel2.ForEach(RootDirectories.SelectMany(Dir => PluginsBase.EnumeratePlugins(Dir)), (PluginFileName) =>
+				{
+					CreatedInfos.TryAdd(PluginFileName, new PluginInfo(PluginFileName, Type));
+				});
+
+				// Then add them properly sorted
 				foreach (DirectoryReference Dir in RootDirectories)
 				{
-					if (!DirectoryReference.Exists(Dir))
-					{
-						continue;
-					}
-
-					List<FileReference> PluginsInDir = PluginsBase.EnumeratePlugins(Dir);
-					ConcurrentDictionary<FileReference, PluginInfo> CreatedInfos = [];
-					Parallel2.ForEach(PluginsInDir, (PluginFileName) =>
-					{
-						CreatedInfos.TryAdd(PluginFileName, new PluginInfo(PluginFileName, Type));
-					});
-
-					foreach (FileReference PluginFileName in PluginsInDir)
+					foreach (FileReference PluginFileName in PluginsBase.EnumeratePlugins(Dir))
 					{
 						PluginInfo Plugin = CreatedInfos[PluginFileName];
 

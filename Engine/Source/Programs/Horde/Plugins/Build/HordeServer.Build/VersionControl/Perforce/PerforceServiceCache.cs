@@ -10,6 +10,7 @@ using EpicGames.Perforce;
 using EpicGames.Redis;
 using HordeServer.Server;
 using HordeServer.Streams;
+using HordeServer.Telemetry;
 using HordeServer.Users;
 using HordeServer.Utilities;
 using Microsoft.Extensions.Hosting;
@@ -47,7 +48,7 @@ namespace HordeServer.VersionControl.Perforce
 			public Dictionary<StreamId, int> MinChanges { get; set; } = new Dictionary<StreamId, int>();
 		}
 
-		class CommitTagInfo
+		internal class CommitTagInfo
 		{
 			public CommitTag Name { get; }
 			public FileFilter Filter { get; }
@@ -59,7 +60,7 @@ namespace HordeServer.VersionControl.Perforce
 			}
 		}
 
-		class StreamInfo
+		internal class StreamInfo
 		{
 			public StreamConfig StreamConfig { get; set; }
 			public PerforceViewMap View { get; }
@@ -107,12 +108,19 @@ namespace HordeServer.VersionControl.Perforce
 		{
 			public string ClusterName { get; }
 			public BackgroundTask? Task { get; set; }
-			public List<StreamInfo> Streams { get; set; }
+
+			// Volatile ensures the reference assignment is immediately visible to reader threads. The list contents are never mutated after assignment.
+			private volatile List<StreamInfo> _streams;
+			public List<StreamInfo> Streams
+			{
+				get => _streams;
+				set => _streams = value;
+			}
 
 			public ClusterTicker(string name, List<StreamInfo> streamInfos)
 			{
 				ClusterName = name;
-				Streams = streamInfos;
+				_streams = streamInfos;
 			}
 
 			public async ValueTask DisposeAsync()
@@ -150,7 +158,11 @@ namespace HordeServer.VersionControl.Perforce
 			public string BasePath { get; set; }
 			public DateTime DateUtc { get; set; }
 
-			public List<CommitTag> CommitTags { get; set; } = new List<CommitTag>();
+			public List<CommitTag> CommitTags { get; set; } = [];
+			public List<string> Files { get; set; } = [];
+
+			[BsonElement("haf")]
+			public bool HasAllFiles { get; set; } = true;
 
 			[BsonConstructor]
 			CachedCommitDoc()
@@ -158,10 +170,11 @@ namespace HordeServer.VersionControl.Perforce
 				Description = null!;
 				BasePath = null!;
 
-				CommitTags = new List<CommitTag>();
+				CommitTags = [];
+				Files = [];
 			}
 
-			public CachedCommitDoc(ICommit commit, List<CommitTag> commitTags)
+			public CachedCommitDoc(ICommit commit, List<CommitTag> commitTags, List<string> files, bool hasAllFiles)
 			{
 				StreamId = commit.StreamId;
 				Number = commit.Id.GetPerforceChange();
@@ -180,12 +193,16 @@ namespace HordeServer.VersionControl.Perforce
 				DateUtc = commit.DateUtc;
 
 				CommitTags = commitTags;
+				Files = files;
+				HasAllFiles = hasAllFiles;
 			}
 
 			public static async Task<CachedCommitDoc> FromCommitAsync(ICommit commit, CancellationToken cancellationToken)
 			{
-				List<CommitTag> commitTags = new List<CommitTag>(await commit.GetTagsAsync(cancellationToken));
-				return new CachedCommitDoc(commit, commitTags);
+				List<CommitTag> commitTags = new(await commit.GetTagsAsync(cancellationToken));
+				List<string> files = new(await commit.GetFilesAsync(null, MaxFiles, cancellationToken));
+				bool hasAllFiles = files.Count < MaxFiles;
+				return new CachedCommitDoc(commit, commitTags, files, hasAllFiles);
 			}
 
 			public void PostLoad(PerforceServiceCache owner, StreamConfig streamConfig)
@@ -201,22 +218,27 @@ namespace HordeServer.VersionControl.Perforce
 
 			public async ValueTask<bool> MatchesFilterAsync(FileFilter filter, CancellationToken cancellationToken)
 			{
-				ICommit? other = await _owner!.GetChangeDetailsAsync(_streamConfig, Number, cancellationToken);
-				if (other == null)
+				if (HasAllFiles)
 				{
-					return false;
+					return filter.ApplyTo(Files).Any();
 				}
-				return await other.MatchesFilterAsync(filter, cancellationToken);
+
+				IReadOnlyList<string> files = await GetFilesAsync(null, null, cancellationToken);
+				return filter.ApplyTo(files).Any();
 			}
 
 			public async ValueTask<IReadOnlyList<string>> GetFilesAsync(int? minFiles, int? maxFiles, CancellationToken cancellationToken)
 			{
-				ICommit? other = await _owner!.GetChangeDetailsAsync(_streamConfig, Number, cancellationToken);
-				if (other == null)
+				if (HasAllFiles)
 				{
-					return Array.Empty<string>();
+					return Files;
 				}
-				return await other.GetFilesAsync(minFiles, maxFiles, cancellationToken);
+
+				// The cached commit document does not have a complete list of files for the CL because it exceeded max files to be saved
+				// Query Perforce server for the complete list and return that, but do not store it
+				using IPooledPerforceConnection perforce = await _owner.ConnectAsync(_streamConfig.ClusterName, null, cancellationToken);
+				DescribeRecord describeRecord = await perforce.DescribeAsync(DescribeOptions.None, maxFiles ?? -1, Number, cancellationToken);
+				return await perforce.GetStreamFilesAsync(_streamConfig, describeRecord, cancellationToken);
 			}
 		}
 
@@ -225,6 +247,7 @@ namespace HordeServer.VersionControl.Perforce
 		readonly IDowntimeService _downtimeService;
 		readonly IMongoCollection<CachedCommitDoc> _commits;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
+		readonly ITelemetryWriter _telemetryWriter;
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
 
@@ -235,7 +258,7 @@ namespace HordeServer.VersionControl.Perforce
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public PerforceServiceCache(PerforceLoadBalancer loadBalancer, IMongoService mongoService, IRedisService redisService, IDowntimeService downtimeService, IUserCollection userCollection, IClock clock, IOptions<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<PerforceService> logger)
+		public PerforceServiceCache(PerforceLoadBalancer loadBalancer, IMongoService mongoService, IRedisService redisService, IDowntimeService downtimeService, IUserCollection userCollection, IClock clock, IOptions<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, ITelemetryWriter telemetryWriter, Tracer tracer, ILogger<PerforceService> logger)
 			: base(loadBalancer, userCollection, settings, buildConfig, tracer, logger)
 		{
 			_mongoService = mongoService;
@@ -248,6 +271,7 @@ namespace HordeServer.VersionControl.Perforce
 			_commits = mongoService.GetCollection<CachedCommitDoc>("CommitsV3", indexes);
 
 			_buildConfig = buildConfig;
+			_telemetryWriter = telemetryWriter;
 			_tracer = tracer;
 			_logger = logger;
 
@@ -301,13 +325,22 @@ namespace HordeServer.VersionControl.Perforce
 							}
 						}
 
-						// Start any new tickers that don't exist yet
+						// Start any new tickers that don't exist yet, or update existing ones
 						foreach ((string clusterName, List<StreamInfo> streamInfos) in clusterToStreams)
 						{
 							if (!clusterToTicker.ContainsKey(clusterName))
 							{
 								ClusterTicker ticker = StartTicker(clusterName, streamInfos);
 								clusterToTicker.Add(ticker.ClusterName, ticker);
+							}
+							else
+							{
+								// Update existing ticker's stream list (includes refreshed Views from P4 stream changes)
+								if (!clusterToTicker[clusterName].Streams.Select(x => x.Hash).SequenceEqual(streamInfos.Select(x => x.Hash)))
+							{
+								_logger.LogInformation("Refreshing stream definitions for cluster {ClusterName}", clusterName);
+							}
+								clusterToTicker[clusterName].Streams = streamInfos;
 							}
 						}
 					}
@@ -330,8 +363,8 @@ namespace HordeServer.VersionControl.Perforce
 		{
 			IReadOnlyList<StreamConfig> streams = _buildConfig.CurrentValue.Streams;
 
-			Dictionary<string, List<StreamInfo>> clusters = new (StringComparer.OrdinalIgnoreCase);
-			foreach (IGrouping<string, StreamConfig> group in streams.GroupBy(x => x.ClusterName, StringComparer.OrdinalIgnoreCase))
+			Dictionary<string, List<StreamInfo>> clusters = new(StringComparer.OrdinalIgnoreCase);
+			foreach (IGrouping<string, StreamConfig> group in streams.Where(x => x.VCS.Equals("Perforce", StringComparison.OrdinalIgnoreCase)).GroupBy(x => x.ClusterName, StringComparer.OrdinalIgnoreCase))
 			{
 				try
 				{
@@ -384,9 +417,6 @@ namespace HordeServer.VersionControl.Perforce
 
 		async Task UpdateClusterAsync(ClusterTicker ticker, CancellationToken cancellationToken)
 		{
-			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PerforceServiceCache)}.{nameof(UpdateClusterAsync)}");
-			span.SetAttribute("ClusterName", ticker.ClusterName);
-
 			while (!cancellationToken.IsCancellationRequested)
 			{
 				// Update the cluster state
@@ -394,6 +424,8 @@ namespace HordeServer.VersionControl.Perforce
 				{
 					try
 					{
+						using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PerforceServiceCache)}.{nameof(UpdateClusterAsync)}");
+						span.SetAttribute("ClusterName", ticker.ClusterName);
 						await UpdateClusterInternalAsync(ticker.ClusterName, ticker.Streams, span.Context, cancellationToken);
 					}
 					catch (OperationCanceledException)
@@ -411,9 +443,9 @@ namespace HordeServer.VersionControl.Perforce
 			}
 		}
 
-		async Task UpdateClusterInternalAsync(string clusterName, List<StreamInfo> streamInfos, SpanContext parentContext, CancellationToken cancellationToken)
+		internal async Task UpdateClusterInternalAsync(string clusterName, List<StreamInfo> streamInfos, SpanContext? parentContext, CancellationToken cancellationToken)
 		{
-			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PerforceServiceCache)}.{nameof(UpdateClusterInternalAsync)}", parentContext: parentContext);
+			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PerforceServiceCache)}.{nameof(UpdateClusterInternalAsync)}", parentContext: parentContext ?? default);
 
 			// Get the current state of this cluster
 			CacheState cacheState = await _mongoService.GetSingletonAsync<CacheState>(cancellationToken);
@@ -500,9 +532,6 @@ namespace HordeServer.VersionControl.Perforce
 				// Create a buffer for files
 				List<string> files = new List<string>();
 
-				// Maximum number of files to query by default
-				const int MaxFiles = 1000;
-
 				// Describe the changes and create records for them
 				PerforceResponseList<DescribeRecord> describeRecordResponses = await perforce.TryDescribeAsync(DescribeOptions.None, MaxFiles, changeNumbers.ToArray(), cancellationToken);
 				foreach (StreamInfo streamInfo in streamInfos)
@@ -537,17 +566,40 @@ namespace HordeServer.VersionControl.Perforce
 
 						if (files.Count > 0)
 						{
-							bool hasAllFiles = describeRecord.Files.Count < MaxFiles;
+							try
+							{
+								bool hasAllFiles = describeRecord.Files.Count < MaxFiles;
 
-							ICommit commit = await CreateCommitAsync(perforce, streamInfo.StreamConfig, describeRecord, hasAllFiles, info, cancellationToken);
-							_logger.LogInformation("Replicating {StreamId} commit {Change}", streamInfo.StreamConfig.Id, describeRecord.Number);
+								ICommit commit = await CreateCommitAsync(perforce, streamInfo.StreamConfig, describeRecord, hasAllFiles, info, cancellationToken, files.ToList());
+								_logger.LogInformation("Replicating {StreamId} commit {Change}", streamInfo.StreamConfig.Id, describeRecord.Number);
 
-							IReadOnlyList<CommitTag> commitTags = await commit.GetTagsAsync(cancellationToken);
+								IReadOnlyList<CommitTag> commitTags = await commit.GetTagsAsync(cancellationToken);
+								List<string> cappedFiles = files.Take(MaxFiles).ToList();
+								CachedCommitDoc commitDoc = new(commit, commitTags.ToList(), cappedFiles, hasAllFiles);
+								await AddCachedCommitAsync(commitDoc, cancellationToken);
 
-							CachedCommitDoc commitDoc = new CachedCommitDoc(commit, commitTags.ToList());
-							await AddCachedCommitAsync(commitDoc, cancellationToken);
+								await _redisService.PublishAsync(s_commitUpdateChannel, streamInfo.StreamConfig.Id, CommandFlags.FireAndForget);
 
-							await _redisService.PublishAsync(s_commitUpdateChannel, streamInfo.StreamConfig.Id, CommandFlags.FireAndForget);
+								// Emit telemetry
+								if (!streamInfo.StreamConfig.TelemetryStoreId.IsEmpty)
+								{
+									try
+									{
+										CommitTelemetry newTelemetry = await CommitTelemetry.CreateCommitTelemetryWithUserIdAsync(UserCollection, commit, CommitDescriptionTagContainer.Create(commitDoc.Description));
+										_telemetryWriter.WriteEvent(streamInfo.StreamConfig.TelemetryStoreId, newTelemetry);
+									}
+									catch (Exception ex)
+									{
+										_logger.LogError(ex, "Failed to publish Commit telemetry.");
+									}
+								}
+							}
+							catch (PerforceException ex)
+							{
+								// We want to make sure a single perforce exception doesn't create batch abandonment for other streams, and records.
+								// We are currently keeping this narrow to PerforceException to prevent too wide a capture, in the event there is something more systemic.
+								_logger.LogError(ex, "Skipping CL {Change} for stream {StreamId}: {Message}", describeRecord.Number, streamInfo.StreamConfig.Id, ex.Message);
+							}
 						}
 					}
 				}
@@ -614,7 +666,7 @@ namespace HordeServer.VersionControl.Perforce
 				_owner = owner;
 			}
 
-			public override async IAsyncEnumerable<ICommit> FindAsync(int? minChange = null, bool includeMinChange = true, int? maxChange = null, bool includeMaxChange = true, int? maxResults = null, IReadOnlyList<CommitTag>? tags = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+			public override async IAsyncEnumerable<ICommit> FindAsync(int? minChange = null, bool includeMinChange = true, int? maxChange = null, bool includeMaxChange = true, int? maxResults = null, IReadOnlyList<CommitTag>? tags = null, CommitSortOrder sortOrder = CommitSortOrder.Descending, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 			{
 				if (minChange != null && !includeMinChange)
 				{
@@ -632,6 +684,13 @@ namespace HordeServer.VersionControl.Perforce
 
 				int numResults = 0;
 				_owner._logger.LogDebug("Querying Perforce cache for {StreamId} commits from {MinChange} to {MaxChange} (max: {MaxResults}, tags: {Tags})", StreamConfig.Id, minChange ?? -2, maxChange ?? -2, maxResults ?? -1, (tags == null || tags.Count == 0) ? "none" : String.Join("/", tags.Select(x => x.ToString())));
+
+				using TelemetrySpan span = _owner._tracer.StartActiveSpan($"{nameof(Perforce.PerforceService)}.{nameof(CachedCommitSource)}.{nameof(FindAsync)}");
+				span.SetAttribute("stream", StreamConfig.Name);
+				span.SetAttribute("minChange", minChange ?? -2);
+				span.SetAttribute("maxChange", maxChange ?? -2);
+				span.SetAttribute("maxResults", maxResults ?? -1);
+				span.SetAttribute("sortOrder", sortOrder.ToString());
 
 				CacheState state = await _owner._mongoService.GetSingletonAsync<CacheState>(cancellationToken);
 				if (state.Clusters.TryGetValue(StreamConfig.ClusterName, out ClusterState? clusterState))
@@ -671,7 +730,11 @@ namespace HordeServer.VersionControl.Perforce
 							filter &= Builders<CachedCommitDoc>.Filter.Gte(x => x.Number, minReplicatedChange);
 						}
 
-						using (IAsyncCursor<CachedCommitDoc> cursor = await _owner._commits.Find(filter).SortByDescending(x => x.Number).Limit(maxResults).ToCursorAsync(cancellationToken))
+						IFindFluent<CachedCommitDoc, CachedCommitDoc> query = _owner._commits.Find(filter);
+						query = sortOrder == CommitSortOrder.Ascending
+							? query.SortBy(x => x.Number)
+							: query.SortByDescending(x => x.Number);
+						using (IAsyncCursor<CachedCommitDoc> cursor = await query.Limit(maxResults).ToCursorAsync(cancellationToken))
 						{
 							while (await cursor.MoveNextAsync(cancellationToken))
 							{
@@ -711,13 +774,14 @@ namespace HordeServer.VersionControl.Perforce
 								maxUnfilteredResults = 2 * maxResults.Value;
 							}
 
-							await foreach (ICommit commit in base.FindAsync(minChange, true, maxChange, true, maxUnfilteredResults, null, cancellationToken))
+							await foreach (ICommit commit in base.FindAsync(minChange, true, maxChange, true, maxUnfilteredResults, null, sortOrder, cancellationToken))
 							{
 								CachedCommitDoc cachedCommit = await CachedCommitDoc.FromCommitAsync(commit, cancellationToken);
 								cachedCommit.PostLoad(_owner, StreamConfig);
 								await _owner.AddCachedCommitAsync(cachedCommit, cancellationToken);
 								await _owner._mongoService.UpdateSingletonAsync<CacheState>(x => TryUpdateRange(x, StreamConfig, commit.Id.GetPerforceChange(), maxChange), cancellationToken);
-								_owner._logger.LogDebug("Adding new cached commit for {StreamId} at change {Change}", StreamConfig.Id, commit.Id);
+								_owner._logger.LogDebug("Adding new cached commit for {StreamId} at change {Change} with {NumFiles} (hasAllFiles={HasAllFiles})",
+									StreamConfig.Id, commit.Id, cachedCommit.Files.Count, cachedCommit.HasAllFiles);
 
 								if (tags == null || tags.Any(x => cachedCommit.CommitTags.Contains(x)))
 								{
@@ -741,7 +805,7 @@ namespace HordeServer.VersionControl.Perforce
 				{
 					_owner._logger.LogDebug("Querying Perforce server for {StreamId} commits from {MinChange} to {MaxChange} (max: {MaxResults}, tags: {Tags})", StreamConfig.Id, minChange ?? -2, maxChange ?? -2, maxResults ?? -1, (tags == null || tags.Count == 0) ? "none" : String.Join("/", tags.Select(x => x.ToString())));
 
-					await foreach (ICommit commit in base.FindAsync(minChange, true, maxChange, true, maxResults, tags, cancellationToken))
+					await foreach (ICommit commit in base.FindAsync(minChange, true, maxChange, true, maxResults, tags, sortOrder, cancellationToken))
 					{
 						yield return commit;
 					}

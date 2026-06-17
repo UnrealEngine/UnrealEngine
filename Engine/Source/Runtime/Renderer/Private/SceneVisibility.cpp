@@ -36,6 +36,7 @@
 #include "GPUScene.h"
 #include "TranslucentRendering.h"
 #include "TranslucentLighting.h"
+#include "FrontLayerTranslucency.h"
 #include "Async/ParallelFor.h"
 #include "HairStrands/HairStrandsRendering.h"
 #include "HairStrands/HairStrandsData.h"
@@ -49,7 +50,7 @@
 #include "RayTracing/RayTracingInstanceCulling.h"
 #include "RayTracing/RayTracing.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
-#include "RendererModule.h"
+
 #include "SceneViewExtension.h"
 #include "RenderCore.h"
 #include "UnrealEngine.h"
@@ -59,6 +60,9 @@
 #include "DecalRenderingCommon.h"
 #include "CompositionLighting/PostProcessDeferredDecals.h"
 #include "DecalRenderingShared.h"
+#include "SceneCulling/SceneCullingRenderer.h"
+#include "VelocityRendering.h"
+#include "SceneViewState.h"
 
 bool GDistanceCullToSphereEdge = true;
 static FAutoConsoleVariableRef CVarDistanceCullToSphereEdge(
@@ -180,7 +184,7 @@ static TAutoConsoleVariable<float> CVarAutomaticViewMipBiasMin(
 
 static TAutoConsoleVariable<float> CVarAutomaticViewMipBiasOffset(
 	TEXT("r.ViewTextureMipBias.Offset"),
-	-0.3,
+	-0.3f,
 	TEXT("Automatic view mip bias's constant offset (default to -0.3)."),
 	ECVF_RenderThreadSafe);
 
@@ -667,6 +671,52 @@ inline bool ShouldCullForRayTracing(const FScene& Scene, FViewInfo& View, int32 
 };
 #endif //RHI_RAYTRACING
 
+///////////////////////////////////////////////////////////////////////////////
+
+// (brad.blankenship): This is an initial prototype of the work for having objects cull themselves by
+// their projected screen size. It's very simple right now, only taking into account the r^2 vs. the cutoff. 
+// as part of the future work for the prototype we are looking at enabling a fade between visible and not visible
+// to reduce popin, as well as seeing what it would take to piggyback off of other features such as closeness to
+// screen center, view relevance, etc.
+float GMinScreenBoundsRadius = 0.0f;
+static FAutoConsoleVariableRef CVarFrustumCullMinScreenBoundsRadius(
+	TEXT("r.MinScreenBoundsRadius.Experimental"),
+	GMinScreenBoundsRadius,
+	TEXT("Specifies a minimum value for the screen space radius of the projected bounding sphere for visibility tests. ")
+	TEXT("Value must be from 0.0 (disabled) to 1.0 (100% of the longest dimension of the screen). "),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+float GMinScreenBoundsSphereRadiusCutoff = 1.0f;
+static FAutoConsoleVariableRef CVarFrustumCullMinScreenBoundsSphereRadiusCutoff(
+	TEXT("r.MinScreenBoundsSphereRadiusCutoff.Experimental"),
+	GMinScreenBoundsSphereRadiusCutoff,
+	TEXT("Specifies a minimum value for the minimum size of a sphere radius needed for testing objects. ")
+	TEXT("This helps to account for objects with near zero bounds that have not been properly updated or ")
+	TEXT("are setup to not be dependent on their bounds for rendering checks. Defaults to 1.0 (in world units)."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+float GMinScreenBoundsIgnoreDistance = 0.0f;
+static FAutoConsoleVariableRef CVarFrustumCullMinScreenBoundsIgnoreDistance(
+	TEXT("r.MinScreenBoundsIgnoreDistance.Experimental"),
+	GMinScreenBoundsIgnoreDistance,
+	TEXT("Specifies a minimum distance at which screen bounds radius testing will begin and anything less will be ignored. ")
+	TEXT("Value must be from 0.0 (disabled) and upwards (in world units). "),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+float GMinScreenBoundsRadiusRuntimeReflection = 0.02f;
+static FAutoConsoleVariableRef CVarMinScreenBoundsRadiusRuntimeReflection(
+	TEXT("r.MinScreenBoundsRadius.RuntimeReflection"),
+	GMinScreenBoundsRadiusRuntimeReflection,
+	TEXT("Specifies a minimum value for the screen space radius of the projected bounding sphere for visibility tests, for runtime reflection captures. ")
+	TEXT("Value must be from 0.0 (disabled) to 1.0 (100% of the longest dimension of the screen). "),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+///////////////////////////////////////////////////////////////////////////////
+
 inline void ComputeDistances(const FPrimitiveBounds& Bounds, const FVector& ViewOriginForDistanceCulling, float& OutClosestDistSq, float& OutFurthestDistSq)
 {
 	float Dist = (Bounds.BoxSphereBounds.Origin - ViewOriginForDistanceCulling).Length();
@@ -770,6 +820,43 @@ static void UpdateAlwaysVisible(const FScene& Scene, FViewInfo& View, FFrustumCu
 	}
 }
 
+float ScreenVisibilityGetMinScreenBoundsRadiusSquared(const FSceneView& View)
+{
+	// Values above 1 are considered invalid, and disable size culling
+	const float MinRadiusToUse = View.IsRuntimeReflectionCapture() ? GMinScreenBoundsRadiusRuntimeReflection : GMinScreenBoundsRadius;
+	float MinScreenBoundsRadiusSquared = FMath::Square(MinRadiusToUse);
+	if (MinScreenBoundsRadiusSquared > 1.0f)
+	{
+		MinScreenBoundsRadiusSquared = 0.0f;
+	}
+
+	return MinScreenBoundsRadiusSquared;
+}
+
+bool IsScreenSizeCullingElligible(FViewInfo& View, const FBoxSphereBounds& Bounds, const float MinScreenBoundsRadiusSquared)
+{
+	// Never cull if we do not specify the value
+	if (MinScreenBoundsRadiusSquared <= 0.0f)
+	{
+		return false;
+	}
+
+	// Never cull objects whose sphere radius is not properly set or too small
+	if (Bounds.SphereRadius < GMinScreenBoundsSphereRadiusCutoff)
+	{
+		return false;
+	}
+
+	// Never cull if we are close enough to the object to be culled
+	if (GMinScreenBoundsIgnoreDistance > 0.0f &&
+		((Bounds.Origin - View.CullingOrigin).Length() - Bounds.SphereRadius) < GMinScreenBoundsIgnoreDistance)
+	{
+		return false;
+	}
+
+	return true;
+}
+
 static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFlags Flags, float MaxDrawDistanceScale, const FHLODVisibilityState* const HLODState, const FSceneBitArray* VisibleNodes, const FVisibilityTaskConfig& TaskConfig, int32 TaskIndex)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FrustumCull_Loop);
@@ -795,6 +882,8 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 
 	const bool bRayTracingEnabled = IsRayTracingEnabled(View.GetShaderPlatform()) && View.IsRayTracingAllowedForView();
 #endif
+
+	const float MinScreenBoundsRadiusSquared = ScreenVisibilityGetMinScreenBoundsRadiusSquared(View);
 
 	for (int32 WordIndex = TaskWordOffset; WordIndex < TaskWordOffset + int32(TaskConfig.FrustumCull.NumWordsPerTask) && WordIndex * NumBitsPerDWORD < BitArrayNumInner; WordIndex++)
 	{
@@ -878,6 +967,12 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 
 						bIsVisible = !bPartiallyOutside || IsPrimitiveVisible(View, PermutedPlanePtr, ViewCullingFrustum, Bounds, VisibilityId, Flags);
 					}
+				}
+
+				// Screen size culling next
+				if (bIsVisible && IsScreenSizeCullingElligible(View, Bounds.BoxSphereBounds, MinScreenBoundsRadiusSquared))
+				{
+					bIsVisible = !IsScreenSizeCulled(View, Bounds.BoxSphereBounds, MinScreenBoundsRadiusSquared);
 				}
 
 				// Distance cull if frustum cull passed
@@ -1236,6 +1331,7 @@ FRelevancePacket::FRelevancePacket(
 	const FViewInfo& InView,
 	int32 InViewIndex,
 	const FFilterStaticMeshesForViewData& InViewData,
+	FSceneCullingRendererHierarchicalCullingQuery* InSceneCullingQuery,
 	uint8* InMarkMasks,
 	const UE::Tasks::FTask& InPrerequisitesTask)
 	: CurrentWorldTime(InView.Family->Time.GetWorldTimeSeconds())
@@ -1248,6 +1344,7 @@ FRelevancePacket::FRelevancePacket(
 	, ViewBit(1 << InViewIndex)
 	, ViewData(InViewData)
 	, DynamicPrimitiveViewMasks(TaskData.DynamicMeshElements.PrimitiveViewMasks)
+	, SceneCullingQuery(InSceneCullingQuery)
 	, MarkMasks(InMarkMasks)
 	, PrerequisitesTask(InPrerequisitesTask)
 	, Input(TaskConfig.Relevance.NumPrimitivesPerPacket)
@@ -1308,13 +1405,6 @@ void FRelevancePacket::Finalize()
 
 	TaskConfig.Relevance.NumPrimitivesProcessed += Input.Prims.Num();
 
-#if WITH_EDITOR
-	WriteView.EditorVisualizeLevelInstancesNanite.Append(EditorVisualizeLevelInstancesNanite);
-	WriteView.EditorSelectedInstancesNanite.Append(EditorSelectedInstancesNanite);
-	WriteView.EditorSelectedInstancesNanite.Append(EditorOverlaidInstancesNanite);
-	WriteView.EditorSelectedNaniteHitProxyIds.Append(EditorSelectedNaniteHitProxyIds);
-#endif
-
 	WriteView.ShadingModelMaskInView |= CombinedShadingModelMask;
 	WriteView.bUsesGlobalDistanceField |= bUsesGlobalDistanceField;
 	WriteView.bUsesLightingChannels |= bUsesLightingChannels;
@@ -1332,6 +1422,7 @@ void FRelevancePacket::Finalize()
 	NaniteCustomDepthInstances.AppendTo(WriteView.NaniteCustomDepthInstances);
 	WriteView.bUsesCustomDepth |= bUsesCustomDepth;
 	WriteView.bUsesMotionVectorWorldOffset |= bUsesMotionVectorWorldOffset;
+	WriteView.bSLWUsesMotionVectorWorldOffset |= bSLWUsesMotionVectorWorldOffset;
 	WriteView.bUsesCustomStencil |= bUsesCustomStencil;
 	WriteView.SubstrateViewData.MaxClosurePerPixel = FMath::Max(WriteView.SubstrateViewData.MaxClosurePerPixel, 8u - FMath::CountLeadingZeros8(SubstrateClosureCountMask));
 	WriteView.SubstrateViewData.MaxBytesPerPixel = FMath::Max(WriteView.SubstrateViewData.MaxBytesPerPixel, SubstrateUintPerPixel * 4u);
@@ -1400,6 +1491,32 @@ void FRelevancePacket::Finalize()
 	}
 }
 
+FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 PrimitiveIndex, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery)
+{
+	const FDesiredLODLevel DesiredLODLevel = PrimitiveSceneProxy->GetDesiredLODLevel_RenderThread(&View);
+	// Always perform this first, since it will also calculate culling results that are needed for rendering (not just LOD selection).
+	TOptional<FLODMask> InstanceLODMask;
+	if (SceneCullingQuery)
+	{
+		InstanceLODMask = SceneCullingQuery->ComputeCulling(PrimitiveIndex, Bounds, View, ViewForcedLODLevel, DesiredLODLevel, ViewLODScale);
+	}
+
+	check(DesiredLODLevel.LOD >= 0);
+	if (DesiredLODLevel.IsFixed())
+	{
+		FLODMask LODToRender;
+		LODToRender.SetLOD(DesiredLODLevel.LOD);
+		return LODToRender;
+	}
+	else if (InstanceLODMask.IsSet())
+	{
+		return InstanceLODMask.GetValue();
+	}
+
+	float MeshScreenSizeSquared = 0.0f;
+	return ComputeLODForMeshes(PrimitiveSceneInfo->StaticMeshRelevances, View, Bounds.Origin, Bounds.SphereRadius, PrimitiveSceneInfo->GpuLodInstanceRadius, ViewForcedLODLevel, MeshScreenSizeSquared, DesiredLODLevel.LOD, ViewLODScale);
+}
+
 void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimitiveIndexList)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeViewRelevance);
@@ -1418,7 +1535,9 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 	bTranslucentSurfaceLighting = false;
 	const EShadingPath ShadingPath = GetFeatureLevelShadingPath(Scene.GetFeatureLevel());
 	const bool bHairStrandsEnabled = IsHairStrandsEnabled(EHairStrandsShaderType::All, Scene.GetShaderPlatform());
+	const bool bIsLumenTranslucencyRadianceCacheEnabled = ShouldRenderLumenDiffuseGI(&Scene, View);
 	const bool bIsTLVUsingVoxelMarking = IsTranslucencyLightingVolumeUsingVoxelMarking();
+	const bool bIsFrontLayerTranslucencyEnabled = ShouldRenderFrontLayerTranslucency(View);
 
 	int32 NumVisibleStaticMeshElements = 0;
 	FViewInfo& WriteView = const_cast<FViewInfo&>(View);
@@ -1427,10 +1546,9 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 	const bool bMobileBasePassAlwaysUsesCSM = (ShadingPath == EShadingPath::Mobile) && MobileBasePassAlwaysUsesCSM(Scene.GetShaderPlatform());
 	const bool bVelocityPassWritesDepth = Scene.EarlyZPassMode == DDM_AllOpaqueNoVelocity;
 	const bool bIsTranslucentHoldoutEnabled = IsPrimitiveAlphaHoldoutEnabled(View);
-	const bool bIsTranslucentClippedDepthEnabled = NeedTSRThinGeometryDetectionPass(View);
+	const bool bIsTranslucentClippedDepthEnabled = NeedTSRTranslucentClippedDepthPass(View);
 	const bool bHLODActive = Scene.SceneLODHierarchy.IsActive();
-	const bool bRenderCustomDepth = (ShadingPath == EShadingPath::Mobile) ? FMobileSceneRenderer::ShouldRenderCustomDepth(View) : true;
-	const bool bMobileSupportsSM5MaterialNodes = MobileSupportsSM5MaterialNodes(View.GetShaderPlatform());
+	const bool bUsingSingleLayerWaterFallback = IsUsingSingleLayerWaterFallback(View.GetShaderPlatform());
 	const FHLODVisibilityState* const HLODState = bHLODActive && ViewState ? &ViewState->HLODVisibilityState : nullptr;
 	float MaxDrawDistanceScale = GetCachedScalabilityCVars().ViewDistanceScale;
 	MaxDrawDistanceScale *= GetCachedScalabilityCVars().CalculateFieldOfViewDistanceScale(View.DesiredFOV);
@@ -1498,10 +1616,11 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 		const bool bDynamicRelevance = ViewRelevance.bDynamicRelevance;
 		const bool bShadowRelevance = ViewRelevance.bShadowRelevance;
 		const bool bEditorRelevance = ViewRelevance.bEditorPrimitiveRelevance;
-		const bool bEditorVisualizeLevelInstanceRelevance = ViewRelevance.bEditorVisualizeLevelInstanceRelevance;
-		const bool bEditorSelectionRelevance = ViewRelevance.bEditorStaticSelectionRelevance;
 		const bool bTranslucentRelevance = ViewRelevance.HasTranslucency();
 		const bool bHairStrandsRelevance = bHairStrandsEnabled && ViewRelevance.bHairStrands;
+		// Filter out hair strands geometry, as custom depth is handled in a custom manner. This is only for hair strands, hair cards/meshes use the regular path. 
+		// Use !bRenderInMainPass as a discriminant for filtering only hair strands geometry.
+		const bool bIsCompatibleWithCustomDepth = !(bHairStrandsRelevance && !ViewRelevance.bRenderInMainPass);
 
 		if (View.bIsReflectionCapture && !PrimitiveSceneProxy->IsVisibleInReflectionCaptures())
 		{
@@ -1511,26 +1630,11 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 
 		if (bStaticRelevance && (bDrawRelevance || bShadowRelevance))
 		{
-			const FDesiredLODLevel DesiredLODLevel = PrimitiveSceneProxy->GetDesiredLODLevel_RenderThread(&View);
-
 			int32 PrimitiveIndex = BitIndex;
 			const FPrimitiveBounds& Bounds = Scene.PrimitiveBounds[PrimitiveIndex];
 			const bool bIsPrimitiveDistanceCullFading = View.PrimitiveFadeUniformBufferMap[PrimitiveIndex];
 
-			check(DesiredLODLevel.LOD >= 0);
-			float MeshScreenSizeSquared = 0;
-
-			FLODMask LODToRender;
-
-			if (DesiredLODLevel.IsFixed())
-			{
-				LODToRender.SetLOD(DesiredLODLevel.LOD);
-			}
-			else
-			{
-				LODToRender = ComputeLODForMeshes(PrimitiveSceneInfo->StaticMeshRelevances, View, Bounds.BoxSphereBounds.Origin, Bounds.BoxSphereBounds.SphereRadius, PrimitiveSceneInfo->GpuLodInstanceRadius, ViewData.ForcedLODLevel, MeshScreenSizeSquared, DesiredLODLevel.LOD, ViewData.LODScale);
-			}
-
+			FLODMask LODToRender = ComputePrimitiveMeshLODs(View, ViewData.ForcedLODLevel, ViewData.LODScale, PrimitiveSceneProxy, PrimitiveSceneInfo, PrimitiveIndex, Bounds.BoxSphereBounds, SceneCullingQuery);
 			PrimitivesLODMask.AddPrim(FRelevancePacket::FPrimitiveLODMask(PrimitiveIndex, LODToRender));
 
 			const bool bIsHLODFading = HLODState ? HLODState->IsNodeFading(PrimitiveIndex) : false;
@@ -1691,7 +1795,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 								// Specific logic for mobile packets
 								if (ShadingPath == EShadingPath::Mobile)
 								{
-									if (StaticMeshRelevance.bUseSingleLayerWaterMaterial && bMobileSupportsSM5MaterialNodes)
+									if (StaticMeshRelevance.bUseSingleLayerWaterMaterial && !bUsingSingleLayerWaterFallback)
 									{
 										DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::SingleLayerWaterPass);
 									}
@@ -1725,6 +1829,11 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 									{
 										DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::SingleLayerWaterPass);
 										DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::SingleLayerWaterDepthPrepass);
+
+										if (PrimitiveSceneProxy->AnyMaterialUsesMotionVectorWorldOffset())
+										{
+											bSLWUsesMotionVectorWorldOffset = true;
+										}
 									}
 								}
 
@@ -1733,7 +1842,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 									DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::AnisotropyPass);
 								}
 
-								if (ViewRelevance.bRenderCustomDepth && bRenderCustomDepth)
+								if (ViewRelevance.bRenderCustomDepth && bIsCompatibleWithCustomDepth)
 								{
 									DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::CustomDepth);
 								}
@@ -1812,14 +1921,14 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 								DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::TranslucencyHoldout);
 							}
 
-							if (ViewRelevance.bTranslucentSurfaceLighting || bIsTLVUsingVoxelMarking)
+							if ((ViewRelevance.bTranslucentSurfaceLighting && bIsLumenTranslucencyRadianceCacheEnabled) || bIsTLVUsingVoxelMarking)
 							{
 								DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::LumenTranslucencyRadianceCacheMark);
 							}
 
-							if (ViewRelevance.bTranslucentSurfaceLighting)
+							if (ViewRelevance.bTranslucentSurfaceLighting && bIsFrontLayerTranslucencyEnabled)
 							{
-								DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::LumenFrontLayerTranslucencyGBuffer);
+								DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::FrontLayerTranslucencyGBuffer);
 							}
 
 							if (ViewRelevance.bDistortion)
@@ -1905,96 +2014,9 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 			continue;
 		}
 
-#if WITH_EDITOR
-		auto CollectNaniteInstanceDraws = [](
-			const FPrimitiveSceneInfo& PrimitiveSceneInfo,
-			const FPrimitiveSceneProxy* PrimitiveSceneProxy,
-			TArray<Nanite::FInstanceDraw>& OutSelectedInstanceDraws,
-			TArray<Nanite::FInstanceDraw>* OutOverlaidInstanceDraws,
-			TArray<uint32>* OutSelectedInstanceHitProxyIDs,
-			bool bSelectedInstancesOnly
-		)
-		{
-			if (!PrimitiveSceneProxy->IsNaniteMesh())
-			{
-				return;
-			}
-
-			auto* NaniteProxy = static_cast<const Nanite::FSceneProxyBase*>(PrimitiveSceneProxy);
-
-			if (bSelectedInstancesOnly)
-			{
-				if (!NaniteProxy->IsSelected() && !NaniteProxy->WantsEditorEffects())
-				{
-					// We're only concerned with selected instances or those with editor effects
-					return;
-				}
-				if (NaniteProxy->IsSelected() && !NaniteProxy->HasSelectedInstances() && OutSelectedInstanceHitProxyIDs != nullptr)
-				{
-					// Primitive is selected but not individual instances, so just add the primitive's hit proxy IDs
-					for (auto& HitProxyId : NaniteProxy->GetHitProxyIds())
-					{
-						const uint32 HitProxyID = HitProxyId.GetColor().ToPackedABGR();
-						OutSelectedInstanceHitProxyIDs->Add(HitProxyID);
-					}
-				}
-			}
-
-			const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = PrimitiveSceneInfo.GetInstanceSceneDataBuffers();
-			const bool bCollectInstanceHitProxyIds = bSelectedInstancesOnly &&
-				NaniteProxy->HasSelectedInstances() &&
-				OutSelectedInstanceHitProxyIDs != nullptr &&
-				InstanceSceneDataBuffers != nullptr &&
-				!InstanceSceneDataBuffers->IsInstanceDataGPUOnly();
-			const bool bOverlaidDraws = OutOverlaidInstanceDraws &&
-				NaniteProxy->WantsEditorEffects() &&
-				!NaniteProxy->IsSelected();
-			
-			const int32 MaxInstances = PrimitiveSceneInfo.GetNumInstanceSceneDataEntries();
-			TArray<Nanite::FInstanceDraw>& OutDrawArray = bOverlaidDraws ? *OutOverlaidInstanceDraws : OutSelectedInstanceDraws;
-			OutDrawArray.Reserve(OutDrawArray.Num() + MaxInstances);
-
-			for (int32 Idx = 0; Idx < MaxInstances; ++Idx)
-			{
-				if (bCollectInstanceHitProxyIds)
-				{
-					FInstanceSceneDataBuffers::FReadView ProxyData = InstanceSceneDataBuffers->GetReadView();
-					// If we have per-instance editor data, exclude instance draws of unselected instances
-					// draws of unselected instances
-					if (ProxyData.InstanceEditorData.IsValidIndex(Idx))
-					{
-						FColor HitProxyColor;
-						bool bSelected;
-						FInstanceEditorData::Unpack(ProxyData.InstanceEditorData[Idx], HitProxyColor, bSelected);
-						if (!bSelected)
-						{
-							continue;
-						}
-							
-						const uint32 HitProxyID = HitProxyColor.ToPackedABGR();
-						OutSelectedInstanceHitProxyIDs->Add(HitProxyID);
-					}
-				}
-
-				OutDrawArray.Add(
-					Nanite::FInstanceDraw {
-						uint32(PrimitiveSceneInfo.GetInstanceSceneDataOffset() + Idx),
-						0u
-					}
-				);
-			}
-		};
-
-		if (bEditorVisualizeLevelInstanceRelevance)
-		{
-			CollectNaniteInstanceDraws(*PrimitiveSceneInfo, PrimitiveSceneProxy, EditorVisualizeLevelInstancesNanite, nullptr, nullptr, false);
-		}
-
-		if (bEditorSelectionRelevance)
-		{
-			CollectNaniteInstanceDraws(*PrimitiveSceneInfo, PrimitiveSceneProxy, EditorSelectedInstancesNanite, &EditorOverlaidInstancesNanite, &EditorSelectedNaniteHitProxyIds, true);
-		}
-#endif
+		// Note: Nanite editor draw lists (selection outline + visualize-level-instance) used to be populated
+		// here per-packet into FViewInfo::NaniteEditorDraws. That data has moved to Nanite::FEditorSceneExtension
+		// and is now built scene-wide by the extension's updater via an RDG setup task.
 
 		if (bEditorRelevance)
 		{
@@ -2075,7 +2097,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 		bHasSingleLayerWaterMaterial |= ViewRelevance.bUsesSingleLayerWaterMaterial;
 		bUsesSecondStageDepthPass |= ViewRelevance.bRenderInSecondStageDepthPass && ShadingPath!=EShadingPath::Mobile;
 
-		if (ViewRelevance.bRenderCustomDepth)
+		if (ViewRelevance.bRenderCustomDepth && bIsCompatibleWithCustomDepth)
 		{
 			bHasCustomDepthPrimitives = true;
 			CustomDepthStencilValues.Add(PrimitiveSceneInfo->Proxy->GetCustomDepthStencilValue());
@@ -2102,7 +2124,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 		PrimitiveSceneInfo->LastRenderTime = CurrentWorldTime;
 
 		// Update the last component render time only if we know for certain the primitive is un-occluded.
-		if ((View.PrimitiveDefinitelyUnoccludedMap[BitIndex] || View.Family->EngineShowFlags.Wireframe) && !PrimitiveSceneProxy->IsAlwaysVisible())
+		if ((View.PrimitiveDefinitelyUnoccludedMap[BitIndex].AtomicGet() || View.Family->EngineShowFlags.Wireframe) && !PrimitiveSceneProxy->IsAlwaysVisible())
 		{
 			const bool bUpdateLastRenderTimeOnScreen = true;
 			PrimitiveSceneInfo->UpdateComponentLastRenderTime(CurrentWorldTime, bUpdateLastRenderTimeOnScreen);
@@ -2140,6 +2162,11 @@ FComputeAndMarkRelevance::FComputeAndMarkRelevance(FVisibilityTaskData& InTaskDa
 	, bLaunchOnAddPrimitive(TaskData.TaskConfig.Schedule == EVisibilityTaskSchedule::Parallel)
 	, bFinished(!bLaunchOnAddPrimitive)
 {
+	if (FSceneCullingRenderer* SceneCullingRenderer = TaskData.SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>())
+	{
+		SceneCullingQuery = SceneCullingRenderer->GetPrimaryViewHierarchicalCullingQuery(View.SceneRendererPrimaryViewId);
+	}
+	
 	MarkMasks = (uint8*)TaskData.Allocator.Malloc(NumMeshes + 31, 8); // some padding to simplify the high speed transpose
 	FMemory::Memzero(MarkMasks, NumMeshes + 31);
 	Packets.Reserve(InTaskData.TaskConfig.Relevance.NumEstimatedPackets);
@@ -2378,7 +2405,9 @@ void FComputeAndMarkRelevance::Finalize()
 static void ComputeDynamicMeshRelevance(
 	EShadingPath ShadingPath,
 	bool bAddLightmapDensityCommands,
+	bool bIsLumenTranslucencyRadianceCacheEnabled,
 	bool bIsTLVUsingVoxelMarking,
+	bool bIsFrontLayerTranslucencyEnabled,
 	const FPrimitiveViewRelevance& ViewRelevance,
 	const FMeshBatchAndRelevance& MeshBatch,
 	FViewInfo& View,
@@ -2387,7 +2416,10 @@ static void ComputeDynamicMeshRelevance(
 	const FPrimitiveBounds& Bounds)
 {
 	const int32 NumElements = MeshBatch.Mesh->Elements.Num();
-	const bool bIsTranslucentClippedDepthEnabled = NeedTSRThinGeometryDetectionPass(View);
+	const bool bIsTranslucentClippedDepthEnabled = NeedTSRTranslucentClippedDepthPass(View);
+	// Filter out hair strands geometry, as custom depth is handled in a custom manner. This is only for hair strands, hair cards/meshes use the regular path. 
+	// Use !bRenderInMainPass as a discriminant for filtering only hair strands geometry.
+	const bool bIsCompatibleWithCustomDepth = !(ViewRelevance.bHairStrands && !ViewRelevance.bRenderInMainPass);
 
 	if (ViewRelevance.bDrawRelevance && (ViewRelevance.bRenderInMainPass || ViewRelevance.bRenderCustomDepth || ViewRelevance.bRenderInDepthPass))
 	{
@@ -2425,7 +2457,7 @@ static void ComputeDynamicMeshRelevance(
 				View.NumVisibleDynamicMeshElements[EMeshPass::MobileBasePassCSM] += NumElements;
 			}
 
-			if (ViewRelevance.bRenderCustomDepth)
+			if (ViewRelevance.bRenderCustomDepth && bIsCompatibleWithCustomDepth)
 			{
 				PassMask.Set(EMeshPass::CustomDepth);
 				View.NumVisibleDynamicMeshElements[EMeshPass::CustomDepth] += NumElements;
@@ -2486,6 +2518,11 @@ static void ComputeDynamicMeshRelevance(
 				View.NumVisibleDynamicMeshElements[EMeshPass::SingleLayerWaterPass] += NumElements;
 				PassMask.Set(EMeshPass::SingleLayerWaterDepthPrepass);
 				View.NumVisibleDynamicMeshElements[EMeshPass::SingleLayerWaterDepthPrepass] += NumElements;
+
+				if (MeshBatch.PrimitiveSceneProxy->AnyMaterialUsesMotionVectorWorldOffset())
+				{
+					View.bSLWUsesMotionVectorWorldOffset = true;
+				}
 			}
 		}
 	}
@@ -2537,16 +2574,16 @@ static void ComputeDynamicMeshRelevance(
 			View.NumVisibleDynamicMeshElements[EMeshPass::TranslucencyHoldout] += NumElements;
 		}
 
-		if (ViewRelevance.bTranslucentSurfaceLighting || bIsTLVUsingVoxelMarking)
+		if ((ViewRelevance.bTranslucentSurfaceLighting && bIsLumenTranslucencyRadianceCacheEnabled) || bIsTLVUsingVoxelMarking)
 		{
 			PassMask.Set(EMeshPass::LumenTranslucencyRadianceCacheMark);
 			View.NumVisibleDynamicMeshElements[EMeshPass::LumenTranslucencyRadianceCacheMark] += NumElements;
 		}
 
-		if (ViewRelevance.bTranslucentSurfaceLighting)
+		if (ViewRelevance.bTranslucentSurfaceLighting && bIsFrontLayerTranslucencyEnabled)
 		{
-			PassMask.Set(EMeshPass::LumenFrontLayerTranslucencyGBuffer);
-			View.NumVisibleDynamicMeshElements[EMeshPass::LumenFrontLayerTranslucencyGBuffer] += NumElements;
+			PassMask.Set(EMeshPass::FrontLayerTranslucencyGBuffer);
+			View.NumVisibleDynamicMeshElements[EMeshPass::FrontLayerTranslucencyGBuffer] += NumElements;
 		}
 
 		if (ViewRelevance.bDistortion)
@@ -2668,7 +2705,7 @@ FGPUOcclusionPacket::FGPUOcclusionPacket(FVisibilityViewPacket& InViewPacket, co
 	, NeverOcclusionTestDistanceSquared(GNeverOcclusionTestDistance* GNeverOcclusionTestDistance)
 	, bUseOcclusionFeedback(View.FeatureLevel == ERHIFeatureLevel::ES3_1 && OcclusionFeedback.IsInitialized())
 	, bNewlyConsideredBBoxExpandActive(
-		GExpandNewlyOcclusionTestedBBoxesAmount > 0.0f && GExpandNewlyOcclusionTestedBBoxesScreenSpace > 0.0f &&
+		(GExpandNewlyOcclusionTestedBBoxesAmount > 0.0f || GExpandNewlyOcclusionTestedBBoxesScreenSpace > 0.0f) &&
 		GFramesToExpandNewlyOcclusionTestedBBoxes > 0 && GFramesNotOcclusionTestedToExpandBBoxes > 0)
 {}
 
@@ -2732,7 +2769,7 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 	FVector4 ViewProjectionHomogeneousVector;
 	if (GExpandAllTestedBBoxesScreenSpace > 0.0f || GExpandNewlyOcclusionTestedBBoxesScreenSpace > 0.0f)
 	{
-		const FMatrix& InvViewProjectionMatrix = View.ViewMatrices.GetInvViewProjectionMatrix();
+		const FMatrix& InvViewProjectionMatrix = View.ViewMatrices.GetClipToWorld();
 
 		float ExtentNewly = GExpandAllTestedBBoxesScreenSpace + GExpandNewlyOcclusionTestedBBoxesScreenSpace;
 		FVector4 ExpansionScreenSpaceNewlyConsidered = FVector4(ExtentNewly / View.ViewRect.Width(), ExtentNewly / View.ViewRect.Height(), 0.0f, 0.0f);
@@ -2742,7 +2779,7 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 		FVector4 ExpansionScreenSpaceNotNewlyConsidered = FVector4(ExtentNotNewly / View.ViewRect.Width(), ExtentNotNewly / View.ViewRect.Height(), 0.0f, 0.0f);
 		ExpansionWorldSpaceNotNewlyConsidered = InvViewProjectionMatrix.TransformFVector4(ExpansionScreenSpaceNotNewlyConsidered);
 
-		const FMatrix& ViewProjectionMatrix = View.ViewMatrices.GetViewProjectionMatrix();
+		const FMatrix& ViewProjectionMatrix = View.ViewMatrices.GetWorldToClip();
 		ViewProjectionHomogeneousVector = FVector4(ViewProjectionMatrix.M[0][3], ViewProjectionMatrix.M[1][3], ViewProjectionMatrix.M[2][3], ViewProjectionMatrix.M[3][3]);
 	}
 
@@ -2924,8 +2961,7 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 			else if (!View.IsPerspectiveProjection())
 			{
 				// Transform parallel near plane
-				static_assert((int32)ERHIZBuffer::IsInverted != 0, "Check equation for culling!");
-				bAllowBoundsTest = View.WorldToScreen(OcclusionBounds.Origin).Z - View.ViewMatrices.GetProjectionMatrix().M[2][2] * OcclusionBounds.SphereRadius < 1;
+				bAllowBoundsTest = View.WorldToScreen(OcclusionBounds.Origin).Z - View.ViewMatrices.GetViewToClip().M[2][2] * OcclusionBounds.SphereRadius < 1;
 			}
 			else
 			{
@@ -3420,7 +3456,7 @@ void FGPUOcclusionParallel::Finalize()
 
 	for (FGPUOcclusionParallelPacket* Packet : Packets)
 	{
-		FGPUOcclusionPacket::FProcessVisitor ProcessVisitor(*Packet, *RHICmdList, DynamicVertexBuffer);
+		FGPUOcclusionPacket::FProcessVisitor ProcessVisitor(*Packet, DynamicVertexBuffer);
 		ProcessVisitor.Replay(Packet->RecordVisitor);
 	}
 
@@ -3538,7 +3574,7 @@ FVisibilityTaskConfig::FVisibilityTaskConfig(const FScene& Scene, TConstArrayVie
 
 	if (Schedule == EVisibilityTaskSchedule::Parallel)
 	{
-		if (!FApp::ShouldUseThreadingForPerformance() || !GIsThreadedRendering || !GSupportsParallelOcclusionQueries || GVisualizeOccludedPrimitives > 0 || GVisualizePrimitiveBBoxes > 0 || IsMobilePlatform(Scene.GetShaderPlatform()))
+		if (!FApp::ShouldUseThreadingForPerformance() || !GIsThreadedRendering || !GSupportsParallelOcclusionQueries || GVisualizeOccludedPrimitives > 0 || GVisualizePrimitiveBBoxes > 0)
 		{
 			Schedule = EVisibilityTaskSchedule::RenderThread;
 		}
@@ -3568,6 +3604,15 @@ FVisibilityTaskConfig::FVisibilityTaskConfig(const FScene& Scene, TConstArrayVie
 
 		// Ensure that the dword alignment code is correct and we never have partial dword offsets
 		check(uint32(NumTestedPrimitives % NumBitsPerDWORD) == 0u);
+	}
+
+	// Clear out the list of primitives if we are rendering timesliced shadows only.  This makes visibility and mesh command generation a NOP,
+	// more or less.  Completely disabling the visibility task might be another option, but it requires still running light visibility (handled
+	// by the visibility task), and several other downstream changes.  This approach of just not processing any primitives for visibility is
+	// presumed to be simpler to maintain, and we could always do something more aggressive later.
+	if (IsMobilePlatform(Scene.GetShaderPlatform()) && Views[0]->IsRuntimeReflectionCapture() && Scene.ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT == 0)
+	{
+		NumTestedPrimitives = 0;
 	}
 
 	const uint32 NumWorkerThreads = FMath::Min(LowLevelTasks::FScheduler::Get().GetNumWorkers(), 16u);
@@ -3949,7 +3994,7 @@ void FVisibilityViewPacket::BeginInitVisibility()
 					// Skip rendering of small objects when in wireframe mode for performance since wireframe doesn't enable occlusion culling.
 					if (View.Family->EngineShowFlags.Wireframe)
 					{
-						const float ScreenSizeScale = FMath::Max(View.ViewMatrices.GetProjectionMatrix().M[0][0] * View.ViewRect.Width(), View.ViewMatrices.GetProjectionMatrix().M[1][1] * View.ViewRect.Height());
+						const float ScreenSizeScale = FMath::Max(View.ViewMatrices.GetViewToClip().M[0][0] * View.ViewRect.Width(), View.ViewMatrices.GetViewToClip().M[1][1] * View.ViewRect.Height());
 
 						for (FSceneSetBitIterator BitIt(View.PrimitiveVisibilityMap, PrimitiveRange.StartIndex); BitIt.GetIndex() < PrimitiveRange.EndIndex; ++BitIt)
 						{
@@ -4103,6 +4148,8 @@ FGraphEventRef FDynamicMeshElementContext::LaunchRenderThreadTask(FDynamicPrimit
 {
 	return FFunctionGraphTask::CreateAndDispatchWhenReady([this, PrimitiveIndexList = MoveTemp(PrimitiveIndexList)]
 	{
+		SCOPED_NAMED_EVENT(GatherDynamicMeshElements, FColor::Magenta);
+
 		for (FDynamicPrimitiveIndex PrimitiveIndex : PrimitiveIndexList.Primitives)
 		{
 			GatherDynamicMeshElementsForPrimitive(Primitives[PrimitiveIndex.Index], PrimitiveIndex.ViewMask);
@@ -4122,6 +4169,9 @@ UE::Tasks::FTask FDynamicMeshElementContext::LaunchAsyncTask(FDynamicPrimitiveIn
 	return Pipe.Launch(UE_SOURCE_LOCATION, [this, PrimitiveIndexQueue]
 	{
 		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+
+		SCOPED_NAMED_EVENT(GatherDynamicMeshElements, FColor::Magenta);
+
 		FDynamicPrimitiveIndex PrimitiveIndex;
 
 		while (PrimitiveIndexQueue->Pop(PrimitiveIndex))
@@ -4463,7 +4513,7 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 		if (ViewPackets.Num() == 1)
 		{
 			// When using a single view, dynamic mesh elements are pushed into a pipe that is executed on the render thread which allows for some overlap with compute relevance work.
-			DynamicMeshElements.CommandPipe = Allocator.Create<TCommandPipe<FDynamicPrimitiveIndexList>>(TEXT("GatherDynamicMeshElements"));
+			DynamicMeshElements.CommandPipe = Allocator.Create<TCommandPipe<FDynamicPrimitiveIndexList>>(TEXT("GatherDynamicMeshElementsPipe"));
 
 			DynamicMeshElements.CommandPipe->SetCommandFunction([this](FDynamicPrimitiveIndexList&& DynamicPrimitiveIndexList)
 			{
@@ -4517,7 +4567,7 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 
 		// Parallel occlusion culling is not supported on mobile
 		check(!Views.IsEmpty())
-		checkf(!Views[0]->bIsMobileMultiViewEnabled, TEXT("This culling path was not tested with MMV"));
+		checkf(!Views[0]->UsesMobileMultiViewShaders(), TEXT("This culling path was not tested with MMV"));
 
 		for (FVisibilityViewPacket& ViewPacket : ViewPackets)
 		{
@@ -4594,7 +4644,7 @@ void FVisibilityTaskData::GatherDynamicMeshElements(FDynamicPrimitiveIndexList&&
 
 	if (!RenderThreadDynamicPrimitiveIndexList.IsEmpty())
 	{
-		Tasks.DynamicMeshElementsRenderThread = DynamicMeshElements.ContextContainer.LaunchRenderThreadTask(MoveTemp(RenderThreadDynamicPrimitiveIndexList));
+		DynamicMeshElements.ContextContainer.LaunchRenderThreadTask(MoveTemp(RenderThreadDynamicPrimitiveIndexList));
 	}
 
 	if (!DynamicPrimitiveIndexList.IsEmpty())
@@ -4675,9 +4725,18 @@ void FVisibilityTaskData::SetupMeshPasses(FExclusiveDepthStencil::Type BasePassD
 	{
 		SCOPED_NAMED_EVENT(DynamicRelevance, FColor::Magenta);
 
+		TArray<bool, TInlineAllocator<LUMEN_MAX_VIEWS>> IsLumenTranslucencyRadianceCacheEnabledForView;
+		IsLumenTranslucencyRadianceCacheEnabledForView.Reserve(Views.Num());
+
+		TArray<bool, TInlineAllocator<LUMEN_MAX_VIEWS>> IsFrontLayerTranslucencyEnabledForView;
+		IsFrontLayerTranslucencyEnabledForView.Reserve(Views.Num());
+
 		for (FViewInfo* View : Views)
 		{
 			View->DynamicMeshElementsPassRelevance.SetNum(View->DynamicMeshElements.Num());
+
+			IsLumenTranslucencyRadianceCacheEnabledForView.Add(ShouldRenderLumenDiffuseGI(&Scene, *View));
+			IsFrontLayerTranslucencyEnabledForView.Add(ShouldRenderFrontLayerTranslucency(*View));
 		}
 
 		const bool bIsTLVUsingVoxelMarking = IsTranslucencyLightingVolumeUsingVoxelMarking();
@@ -4689,12 +4748,26 @@ void FVisibilityTaskData::SetupMeshPasses(FExclusiveDepthStencil::Type BasePassD
 			FViewInfo& View = *Views[DynamicPrimitive.ViewIndex];
 			const FPrimitiveViewRelevance& ViewRelevance = View.PrimitiveViewRelevanceMap[DynamicPrimitive.PrimitiveIndex];
 
+			const bool bIsLumenTranslucencyRadianceCacheEnabled = IsLumenTranslucencyRadianceCacheEnabledForView[DynamicPrimitive.ViewIndex];
+			const bool bIsFrontLayerTranslucencyEnabled = IsFrontLayerTranslucencyEnabledForView[DynamicPrimitive.ViewIndex];
+
 			for (int32 ElementIndex = DynamicPrimitive.StartElementIndex; ElementIndex < DynamicPrimitive.EndElementIndex; ++ElementIndex)
 			{
 				const FMeshBatchAndRelevance& MeshBatch = View.DynamicMeshElements[ElementIndex];
 				FMeshPassMask& PassRelevance = View.DynamicMeshElementsPassRelevance[ElementIndex];
 
-				ComputeDynamicMeshRelevance(ShadingPath, bAddLightmapDensityCommands, bIsTLVUsingVoxelMarking, ViewRelevance, MeshBatch, View, PassRelevance, PrimitiveSceneInfo, Bounds);
+				ComputeDynamicMeshRelevance(
+					ShadingPath,
+					bAddLightmapDensityCommands,
+					bIsLumenTranslucencyRadianceCacheEnabled,
+					bIsTLVUsingVoxelMarking,
+					bIsFrontLayerTranslucencyEnabled,
+					ViewRelevance,
+					MeshBatch,
+					View,
+					PassRelevance,
+					PrimitiveSceneInfo,
+					Bounds);
 			}
 		}
 	}
@@ -4703,27 +4776,8 @@ void FVisibilityTaskData::SetupMeshPasses(FExclusiveDepthStencil::Type BasePassD
 	{
 		FViewInfo& View = *Views[ViewIndex];
 
-	#if WITH_EDITOR
-		{
-			// Sort the selected Nanite hit proxy IDs
-			Algo::Sort(View.EditorSelectedNaniteHitProxyIds);
-
-			// Make sure it is power of 2 as it is searched in the shader with binary search that only works with power2 buffer sizes
-			int32 PreviousCount = View.EditorSelectedNaniteHitProxyIds.Num();
-			int32 NewCount = FMath::RoundUpToPowerOfTwo(PreviousCount);
-			
-			if (PreviousCount > 0)
-			{
-				const uint32 LastValue = View.EditorSelectedNaniteHitProxyIds.Last();
-				View.EditorSelectedNaniteHitProxyIds.SetNumUninitialized(NewCount);
-				// Pad the end with the last value to ensure still sorted
-				for (int32 Index = PreviousCount; Index < NewCount; ++Index)
-				{
-					View.EditorSelectedNaniteHitProxyIds[Index] = LastValue;
-				}
-			}
-		}
-	#endif
+		// Note: The per-view Nanite editor hit-proxy sort + power-of-two pad has moved to
+		// Nanite::FEditorSceneExtension::FUpdater's setup task (scene-wide, runs once per frame).
 
 	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		FSceneViewState* ViewState = static_cast<FSceneViewState*>(View.State);
@@ -4858,10 +4912,7 @@ void FVisibilityTaskData::ProcessRenderThreadTasks()
 	}
 
 	// Now process all gather dynamic mesh element tasks that were queued up to run on the render thread.
-	if (Tasks.DynamicMeshElementsRenderThread)
-	{
-		Tasks.DynamicMeshElementsRenderThread->Wait(ENamedThreads::GetRenderThread_Local());
-	}
+	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GetRenderThread_Local());
 
 	Tasks.LightVisibility.Wait();
 	Tasks.FinalizeRelevance.Wait();
@@ -4920,9 +4971,9 @@ void FVisibilityTaskData::Finish()
 static bool IsLargeCameraMovement(FSceneView& View, const FMatrix& PrevViewMatrix, const FVector& PrevViewOrigin, float CameraRotationThreshold, float CameraTranslationThreshold)
 {
 	float RotationThreshold = FMath::Cos(FMath::DegreesToRadians(CameraRotationThreshold));
-	float ViewRightAngle = View.ViewMatrices.GetViewMatrix().GetColumn(0) | PrevViewMatrix.GetColumn(0);
-	float ViewUpAngle = View.ViewMatrices.GetViewMatrix().GetColumn(1) | PrevViewMatrix.GetColumn(1);
-	float ViewDirectionAngle = View.ViewMatrices.GetViewMatrix().GetColumn(2) | PrevViewMatrix.GetColumn(2);
+	float ViewRightAngle = View.ViewMatrices.GetWorldToView().GetColumn(0) | PrevViewMatrix.GetColumn(0);
+	float ViewUpAngle = View.ViewMatrices.GetWorldToView().GetColumn(1) | PrevViewMatrix.GetColumn(1);
+	float ViewDirectionAngle = View.ViewMatrices.GetWorldToView().GetColumn(2) | PrevViewMatrix.GetColumn(2);
 
 	FVector Distance = FVector(View.ViewMatrices.GetViewOrigin()) - PrevViewOrigin;
 	return 
@@ -5096,12 +5147,6 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 
 	bool bFreezeTemporalSequences = bFreezeTemporalHistories || CVarFreezeTemporalSequences.GetValueOnRenderThread() != 0;
 #endif
-
-	// Load this field once so it has a consistent value for all views (and to avoid the atomic load in the loop).
-	// While the value may not be perfectly in sync when we render other view families, this is ok as this
-	// invalidation mechanism is only used for interactive rendering where we expect to be constantly drawing the scene.
-	// Therefore it is acceptable for some view families to be a frame or so behind others.
-	uint32 CurrentPathTracingInvalidationCounter = Scene->PathTracingInvalidationCounter.Load();
 
 	// Setup motion blur parameters (also check for camera movement thresholds)
 	for(int32 ViewIndex = 0;ViewIndex < AllViews.Num();ViewIndex++)
@@ -5324,8 +5369,8 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 				//   ..B
 				//   .C.
 				// Rolling circle pattern (A,B,C).
-				float SamplesX[] = { -2.0f/3.0f,  2.0/3.0f,  0.0/3.0f };
-				float SamplesY[] = { -2.0f/3.0f,  0.0/3.0f,  2.0/3.0f };
+				float SamplesX[] = { -2.0f/3.0f,  2.0f/3.0f,  0.0f/3.0f };
+				float SamplesY[] = { -2.0f/3.0f,  0.0f/3.0f,  2.0f/3.0f };
 				check(TemporalAASamples == UE_ARRAY_COUNT(SamplesX));
 				SampleX = SamplesX[ TemporalSampleIndex ];
 				SampleY = SamplesY[ TemporalSampleIndex ];
@@ -5404,6 +5449,25 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 
 			View.ViewMatrices.HackAddTemporalAAProjectionJitter(FVector2D(SampleX * 2.0f / View.ViewRect.Width(), SampleY * -2.0f / View.ViewRect.Height()));
 		}
+	}
+}
+
+void FSceneRenderer::PrepareViewStatePrevFrameViewInfo()
+{
+	// Load this field once so it has a consistent value for all views (and to avoid the atomic load in the loop).
+	// While the value may not be perfectly in sync when we render other view families, this is ok as this
+	// invalidation mechanism is only used for interactive rendering where we expect to be constantly drawing the scene.
+	// Therefore it is acceptable for some view families to be a frame or so behind others.
+	uint32 CurrentPathTracingInvalidationCounter = Scene->PathTracingInvalidationCounter.Load();
+
+	for (int32 ViewIndex = 0; ViewIndex < AllViews.Num(); ViewIndex++)
+	{
+		FViewInfo& View = *AllViews[ViewIndex];
+		FSceneViewState* ViewState = View.ViewState;
+
+#if DO_CHECK || USING_CODE_ANALYSIS
+		check(View.VerifyMembersChecks());
+#endif
 
 		// Setup a new FPreviousViewInfo from current frame infos.
 		FPreviousViewInfo NewPrevViewInfo;
@@ -5425,7 +5489,7 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 			const bool bFirstFrameOrTimeWasReset = DeltaTime < -0.0001f || ViewState->LastRenderTime < 0.0001f;
 			const bool bIsLargeCameraMovement = IsLargeCameraMovement(
 				View,
-				ViewState->PrevFrameViewInfo.ViewMatrices.GetViewMatrix(),
+				ViewState->PrevFrameViewInfo.ViewMatrices.GetWorldToView(),
 				ViewState->PrevFrameViewInfo.ViewMatrices.GetViewOrigin(),
 				75.0f, GCameraCutTranslationThreshold);
 			const bool bResetCamera = (bFirstFrameOrTimeWasReset || View.bCameraCut || bIsLargeCameraMovement || View.bForceCameraVisibilityReset);
@@ -5450,12 +5514,14 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 				// for interactive usage - any movement or scene change should restart the path tracer
 
 				// Note: 0.18 deg is the minimum angle for avoiding numerical precision issue (which would cause constant invalidation)
+				// The translation tolerance is because camera movement in the engine has a bit of falloff animation which takes a few seconds to fully settle.
+				// Allowing the path tracer to ignore this imperceptible drift helps the path tracer start accumulating frames sooner.
 				const bool bIsCameraMove = IsLargeCameraMovement(
 					View,
-					ViewState->PrevFrameViewInfo.ViewMatrices.GetViewMatrix(),
+					ViewState->PrevFrameViewInfo.ViewMatrices.GetWorldToView(),
 					ViewState->PrevFrameViewInfo.ViewMatrices.GetViewOrigin(),
-					0.18f /*degree*/, 0.1f /*cm*/);
-				const bool bIsProjMatrixDifferent = View.ViewMatrices.GetProjectionNoAAMatrix() != View.ViewState->PrevFrameViewInfo.ViewMatrices.GetProjectionNoAAMatrix();
+					0.18f /*degree*/, 0.001f /*cm*/);
+				const bool bIsProjMatrixDifferent = View.ViewMatrices.GetViewToClipNoAA() != View.ViewState->PrevFrameViewInfo.ViewMatrices.GetViewToClipNoAA();
 
 				// For each view, we remember what the invalidation counter was set to last time we were here so we can catch all changes
 				const bool bNeedsInvalidation = ViewState->PathTracingInvalidationCounter != CurrentPathTracingInvalidationCounter;
@@ -5527,7 +5593,7 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 				View.bIgnoreExistingQueries = true;
 			}
 
-			ViewState->PrevViewMatrixForOcclusionQuery = FMatrix44f(View.ViewMatrices.GetViewMatrix());	// LWC_TODO: Precision loss
+			ViewState->PrevViewMatrixForOcclusionQuery = FMatrix44f(View.ViewMatrices.GetWorldToView());	// LWC_TODO: Precision loss
 			ViewState->PrevViewOriginForOcclusionQuery = View.ViewMatrices.GetViewOrigin();
 
 			// we don't use DeltaTime as it can be 0 (in editor) and is computed by subtracting floats (loses precision over time)
@@ -5891,10 +5957,7 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 	}
 #endif
 
-	if (!ViewFamily.EngineShowFlags.HitProxies)
-	{
-		TaskDatas.Decals = FDecalVisibilityTaskData::Launch(GraphBuilder, *Scene, Views);
-	}
+	TaskDatas.Decals = FDecalVisibilityTaskData::Launch(GraphBuilder, *Scene, AllViews);
 
 	// Attempt to launch dynamic shadow tasks early before finalizing visibility.
 	if (bRendererOutputFinalSceneColor)
@@ -5912,7 +5975,7 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 		InstanceCullingManager.InstanceOcclusionQueryBufferFormat = Scene->InstanceCullingOcclusionQueryRenderer->InstanceOcclusionQueryBufferFormat;
 	}
 
-	LumenScenePDIVisualization();
+	LumenScenePDIVisualization(TaskDatas.LumenFrameTemporaries);
 
 	// This must happen before we start initialising and using views.
 	UpdateSkyIrradianceGpuBuffer(GraphBuilder, ViewFamily.EngineShowFlags, Scene->SkyLight, Scene->SkyIrradianceEnvironmentMap);
@@ -5989,7 +6052,7 @@ void FSceneRenderer::SetupSceneReflectionCaptureBuffer(FRHICommandListImmediate&
 			{
 				const FSphere BoundingSphere(SortedCaptures[CaptureIndex].Position.GetVector3d(), SortedCaptures[CaptureIndex].Radius);
 
-				const float Distance = View.ViewMatrices.GetViewMatrix().TransformPosition(BoundingSphere.Center).Z + BoundingSphere.W;
+				const float Distance = View.ViewMatrices.GetWorldToView().TransformPosition(BoundingSphere.Center).Z + BoundingSphere.W;
 
 				View.FurthestReflectionCaptureDistance = FMath::Max(View.FurthestReflectionCaptureDistance, Distance);
 			}
@@ -6020,13 +6083,13 @@ void FDeferredShadingSceneRenderer::EndInitViews(
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_PostVisibilityFrameSetup_IndirectLightingCache_Update);
 		check(!TaskDatas.ILCUpdatePrim);
-		Scene->IndirectLightingCache.UpdateCache(Scene, *this, true);
+		Scene->IndirectLightingCache.UpdateCache(RHICmdList, Scene, *this, true);
 	}
 
 	// If we kicked off ILC update via task, wait and finalize.
 	if (TaskDatas.ILCUpdatePrim)
 	{
-		Scene->IndirectLightingCache.FinalizeCacheUpdates(Scene, *this, *TaskDatas.ILCUpdatePrim);
+		Scene->IndirectLightingCache.FinalizeCacheUpdates(RHICmdList, Scene, *this, *TaskDatas.ILCUpdatePrim);
 	}
 
 	{
@@ -6061,10 +6124,10 @@ void FLODSceneTree::AddChildNode(const FPrimitiveComponentId ParentId, FPrimitiv
 			// Create parent SceneNode, assign correct SceneInfo
 			Parent = &SceneNodes.Add(ParentId, FLODSceneNode());
 
-			int32 ParentIndex = Scene->PrimitiveComponentIds.Find(ParentId);
-			if (ParentIndex != INDEX_NONE)
+			FPrimitiveSceneInfo* ParentSceneInfo = Scene->GetPrimitiveSceneInfo(ParentId);
+			if (ParentSceneInfo)
 			{
-				Parent->SceneInfo = Scene->Primitives[ParentIndex];
+				Parent->SceneInfo = ParentSceneInfo;
 				check(Parent->SceneInfo->PrimitiveComponentId == ParentId);
 			}
 		}
@@ -6413,4 +6476,12 @@ void FLODSceneTree::HideNodeChildren(FSceneViewState* ViewState, FLODSceneNode& 
 			}
 		}
 	}
+}
+
+float CalcStaticMeshLODScreenMultipleForRadius(const FMatrix& ProjMatrix, float ViewLODDistanceFactor)
+{
+	const float LODDistanceScale = GetCachedScalabilityCVars().StaticMeshLODDistanceScale * ViewLODDistanceFactor;
+	// Note: to calculate the factor to use with the primitive/instance radius, we omit the 0.5 factor needed here that is used elswhere when used with the "size" AKA diameter of the object.
+	const float ScreenMultiple = FMath::Max(ProjMatrix.M[0][0], ProjMatrix.M[1][1]) / LODDistanceScale;
+	return ScreenMultiple;
 }

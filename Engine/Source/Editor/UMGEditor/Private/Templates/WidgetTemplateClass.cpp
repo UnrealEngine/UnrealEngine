@@ -113,27 +113,25 @@ const FSlateBrush* FWidgetTemplateClass::GetIcon() const
 
 TSharedRef<IToolTip> FWidgetTemplateClass::GetToolTip() const
 {
+	const FString ExcerptName = WidgetClass.IsValid() ? WidgetClass->GetName() : Name.ToString();
+	return IDocumentation::Get()->CreateToolTip(GetToolTipText(), nullptr, FString(TEXT("Shared/Types/")) + ExcerptName, TEXT("Class"));
+}
+
+FText FWidgetTemplateClass::GetToolTipText() const
+{
 	if (WidgetClass.IsValid())
 	{
-		return IDocumentation::Get()->CreateToolTip(WidgetClass->GetToolTipText(), nullptr, FString(TEXT("Shared/Types/")) + WidgetClass->GetName(), TEXT("Class"));
+		return WidgetClass->GetToolTipText();
 	}
-	else
+
+	FString DescriptionStr = WidgetAssetData.GetTagValueRef<FString>(GET_MEMBER_NAME_CHECKED(UBlueprint, BlueprintDescription));
+	if (!DescriptionStr.IsEmpty())
 	{
-		FText Description;
-
-		FString DescriptionStr = WidgetAssetData.GetTagValueRef<FString>(GET_MEMBER_NAME_CHECKED(UBlueprint, BlueprintDescription));
-		if (!DescriptionStr.IsEmpty())
-		{
-			DescriptionStr.ReplaceInline(TEXT("\\n"), TEXT("\n"));
-			Description = FText::FromString(MoveTemp(DescriptionStr));
-		}
-		else
-		{
-			Description = Name;
-		}
-
-		return IDocumentation::Get()->CreateToolTip(Description, nullptr, FString(TEXT("Shared/Types/")) + Name.ToString(), TEXT("Class"));
+		DescriptionStr.ReplaceInline(TEXT("\\n"), TEXT("\n"));
+		return FText::FromString(MoveTemp(DescriptionStr));
 	}
+
+	return Name;
 }
 
 void FWidgetTemplateClass::GetFilterStrings(TArray<FString>& OutStrings) const

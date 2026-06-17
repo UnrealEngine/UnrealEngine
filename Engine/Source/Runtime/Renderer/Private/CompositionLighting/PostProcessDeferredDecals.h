@@ -17,7 +17,7 @@ class FViewInfo;
 
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 
-bool AreDecalsEnabled(const FSceneViewFamily& ViewFamily);
+bool AreDecalsEnabled(const FViewInfo& View);
 bool IsDBufferEnabled(const FSceneViewFamily& ViewFamily, EShaderPlatform ShaderPlatform);
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FDecalPassUniformParameters, )
@@ -45,7 +45,6 @@ struct FDeferredDecalPassTextures
 FDeferredDecalPassTextures GetDeferredDecalPassTextures(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
-	const FSubstrateSceneData& SubstrateSceneData,
 	const FSceneTextures& SceneTextures,
 	FDBufferTextures* DBufferTextures,
 	EDecalRenderStage DecalRenderStage);

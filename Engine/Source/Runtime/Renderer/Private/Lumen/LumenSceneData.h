@@ -12,6 +12,7 @@
 #include "Lumen/LumenSceneGPUDrivenUpdate.h"
 #include "Lumen/LumenSurfaceCacheFeedback.h"
 #include "Lumen/LumenUniqueList.h"
+#include "StochasticLighting/StochasticLighting.h"
 #include "LumenDefinitions.h"
 #include "MeshCardRepresentation.h"
 #include "RenderTransform.h"
@@ -41,11 +42,6 @@ class FViewUniformShaderParameters;
 class FRDGScatterUploadBuilder;
 struct FLumenPageTableEntry;
 
-namespace StochasticLighting
-{
-	class FHistoryScreenParameters;
-}
-
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenCardScene, )
 	SHADER_PARAMETER(uint32, NumCards)
 	SHADER_PARAMETER(uint32, NumMeshCards)
@@ -63,7 +59,6 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenCardScene, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PageTableBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, SceneInstanceIndexToMeshCardsIndexBuffer)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AlbedoAtlas)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OpacityAtlas)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, NormalAtlas)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EmissiveAtlas)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DepthAtlas)
@@ -240,14 +235,22 @@ struct FLumenCardSharingInfoPendingAdd
 
 struct FLumenSurfaceMipMap
 {
-	uint8 SizeInPagesX = 0;
-	uint8 SizeInPagesY = 0;
-	uint8 ResLevelX = 0;
-	uint8 ResLevelY = 0;
+	static constexpr uint32 SizeInPagesNumBits = 5;
+	static constexpr uint32 ResLevelNumBits = 4;
+	static constexpr uint32 PageTableSpanSizeNumBits = 9;
 
+	uint32 bLocked : 1 = false;
+	uint32 SizeInPagesX : SizeInPagesNumBits = 0;
+	uint32 SizeInPagesY : SizeInPagesNumBits = 0;
+	uint32 ResLevelX : ResLevelNumBits = 0;
+	uint32 ResLevelY : ResLevelNumBits = 0;
+
+	uint32 PageTableSpanSize : PageTableSpanSizeNumBits = 0;
 	int32 PageTableSpanOffset = -1;
-	uint16 PageTableSpanSize = 0;
-	bool bLocked = false;
+	
+	static_assert(Lumen::MaxMipSizeInPages < (1u << SizeInPagesNumBits), "Not enough bits for max SizeInPagesX/Y");
+	static_assert(Lumen::MaxResLevel < (1u << ResLevelNumBits), "Not enough bits for max ResLevelX/Y");
+	static_assert(Lumen::MaxMipSizeInPages * Lumen::MaxMipSizeInPages < (1u << PageTableSpanSizeNumBits), "Not enough bits for max PageTableSpanSize");
 
 	bool IsAllocated() const
 	{
@@ -275,46 +278,78 @@ struct FLumenMipMapDesc
 	bool bSubAllocation;
 };
 
+class FLumenCardCullingInfo
+{
+public:
+	uint32 bVisible : 1 = false;
+	uint32 AxisZIndex : 2;
+	
+	// Requested res level based on distance. Actual allocated res level may be lower if atlas is out of space. Used for stats
+	uint32 DesiredLockedResLevel : 8 = 0;
+
+	// Similar to DesiredLockedResLevel but only updated on successful allocation from the atlas. Used to adjust surface cache request priorities
+	uint32 DesiredLockedResLevelOnLastAlloc : 8 = 0;
+
+	FVector3f MeshCardsSpaceCenter;
+	FVector3f MeshCardsSpaceExtent;
+
+	FLumenCardCullingInfo() = default;
+
+	void Initialize(const FLumenCard& Card);
+
+	void SetTransform(const FLumenCard& Card);
+
+	float GetMaxCardExtent() const;
+
+	int32 SetDesiredLockedResLevel(int32 NewLevel, const class FLumenCard& Card);
+};
+
 class FLumenCard
 {
 public:
-	FLumenCard();
+	static constexpr uint32 DilationModeNumBits = 1;
+
+	static_assert(uint32(ELumenCardDilationMode::Num) <= (1u << DilationModeNumBits), "Not enough bits for DilationMode");
+
+	FLumenCard() = default;
 	~FLumenCard();
 
-	FLumenCardOBBf LocalOBB;
-	FLumenCardOBBd WorldOBB;
-	FLumenCardOBBf MeshCardsOBB;
+	uint32 bHeightfield : 1 = false;
+	uint32 bFarField : 1 = false;
+	uint32 bAxisXFlipped : 1 = false;
+	uint32 DilationMode : DilationModeNumBits = uint32(ELumenCardDilationMode::Disabled);
 
-	bool bVisible = false;
-	bool bHeightfield = false;
-	bool bAxisXFlipped = false;
+	uint32 LocalOBBAxisX : 3 = 1;
+	uint32 LocalOBBAxisY : 3 = 3;
+	uint32 LocalOBBAxisZ : 3 = 5;
+	FVector3f LocalOBBOrigin = FVector3f::ZeroVector;
+	FVector3f LocalOBBExtent = FVector3f::ZeroVector;
 
-	ELumenCardDilationMode DilationMode = ELumenCardDilationMode::Disabled;
+	FVector3f WorldOBBAxisX = FVector3f::XAxisVector;
+	FVector3f WorldOBBAxisY = FVector3f::YAxisVector;
+	FVector3f WorldOBBAxisZ = FVector3f::ZAxisVector;
+	FVector WorldOBBOrigin = FVector::ZeroVector;
+
+	FVector3f LocalToWorldScale = FVector3f::ZeroVector;
 
 	// First and last allocated mip map
 	uint8 MinAllocatedResLevel = UINT8_MAX;
 	uint8 MaxAllocatedResLevel = 0;
 
-	// Requested res level based on distance. Actual allocated res level may be lower if atlas is out of space.
-	uint8 DesiredLockedResLevel = 0;
-
 	// Surface cache allocations per mip map, indexed by [ResLevel - Lumen::MinResLevel]
 	FLumenSurfaceMipMap SurfaceMipMaps[Lumen::NumResLevels];
 
 	int32 MeshCardsIndex = -1;
-	int32 IndexInMeshCards = -1;
+	uint8 IndexInMeshCards = UINT8_MAX;
 	uint8 IndexInBuildData = UINT8_MAX;
 	uint8 AxisAlignedDirectionIndex = UINT8_MAX;
-	float ResolutionScale = 1.0f;
+	// Derived from CardAspect = WorldOBB.Extent.X / WorldOBB.Extent.Y, which can't change during reallocation
+	uint8 PackedResLevelXYBias = 0;
 
-	// Initial WorldOBB.Extent.X / WorldOBB.Extent.Y, which can't change during reallocation
-	float CardAspect = 1.0f;
-
-	FLumenCardId CardSharingId = FLumenCardId::GetInvalidId();
 	int32 CardSharingListIndex = INDEX_NONE;
+	FLumenCardId CardSharingId = FLumenCardId::GetInvalidId();
 
 	void Initialize(
-		float InResolutionScale,
 		uint32 CustomId,
 		const FMatrix& LocalToWorld,
 		const FLumenMeshCards& InMeshCardsInstance,
@@ -341,7 +376,7 @@ public:
 		uint32 DroppedResLevels = 0;
 	};
 
-	void GetSurfaceStats(const TSparseSpanArray<FLumenPageTableEntry>& PageTable, FSurfaceStats& Stats) const;
+	void GetSurfaceStats(const FLumenCardCullingInfo& CardCullingInfo, const TSparseSpanArray<FLumenPageTableEntry>& PageTable, FSurfaceStats& Stats) const;
 
 	FLumenSurfaceMipMap& GetMipMap(int32 ResLevel)
 	{
@@ -359,6 +394,25 @@ public:
 		check(MipIndex >= 0 && MipIndex < UE_ARRAY_COUNT(SurfaceMipMaps));
 		return SurfaceMipMaps[MipIndex];
 	}
+
+	ELumenCardDilationMode GetDilationMode() const
+	{
+		return ELumenCardDilationMode(DilationMode);
+	}
+
+	FLumenCardOBBf GetLocalOBB() const;
+	FLumenCardOBBd GetWorldOBB() const;
+	FLumenCardOBBf GetMeshCardsOBB() const;
+
+private:
+	void SetLocalOBB(const FLumenCardOBBf& In);
+
+	FVector3f RotateCardToLocal(const FVector3f& CardPosition) const;
+	FVector3f RotateCardToLocalNoFlip(const FVector3f& CardPosition) const;
+	FVector3f RotateLocalToCard(const FVector3f& LocalPosition) const;
+	FVector3f RotateLocalToCardNoFlip(const FVector3f& LocalPosition) const;
+
+	void ComputeAndSetResLevelXYBias(float CardAspect);
 };
 
 class FLumenPrimitiveGroupRemoveInfo
@@ -378,8 +432,29 @@ public:
 // Defines a group of scene primitives for a given LOD level 
 class FLumenPrimitiveGroup
 {
+private:
+	static constexpr SIZE_T PrimitivesArrayElementSize = sizeof(FPrimitiveSceneInfo*);
+
+	union
+	{
+		FPrimitiveSceneInfo* PrimitiveInlined = nullptr;
+		FPrimitiveSceneInfo** PrimitivesArray;
+	};
+
+	uint32 NumPrimitives : 24 = 0;
+	uint32 bValidMeshCards : 1 = false;
+	uint32 bFarField : 1 = false;
+	uint32 bHeightfield : 1 = false;
+	uint32 bEmissiveLightSource : 1 = false;
+	uint32 bOpaqueOrMasked : 1 = true;
+	/** Note that non-landscape proxies may be represented through a "heightfield"-like projection */
+	uint32 bLandscape : 1 = false;
+
+	uint32 PrimitivesArrayMax : 24 = 0;
+	// Use 4 bits to match FLumenCardGPUData::FillData but should really only need 3 bits
+	uint32 LightingChannelMask : 4 = 0xF;
+
 public:
-	TArray<FPrimitiveSceneInfo*, TInlineAllocator<1>> Primitives;
 	int32 PrimitiveInstanceIndex = -1;
 	int32 MeshCardsIndex = -1;
 	int32 HeightfieldIndex = -1;
@@ -390,16 +465,44 @@ public:
 	Experimental::FHashElementId RayTracingGroupMapElementId;
 	float CardResolutionScale = 1.0f;
 
-	uint8 bValidMeshCards : 1 = false;
-	uint8 bFarField : 1 = false;
-	uint8 bHeightfield : 1 = false;
-	uint8 bEmissiveLightSource : 1 = false;
-	uint8 bOpaqueOrMasked : 1 = true;
+	FLumenPrimitiveGroup() = default;
+	~FLumenPrimitiveGroup();
 
-	/** Note that non-landscape proxies may be represented through a "heightfield"-like projection */
-	uint8 bLandscape : 1 = false;
+	FLumenPrimitiveGroup(const FLumenPrimitiveGroup& Other);
+	FLumenPrimitiveGroup(FLumenPrimitiveGroup&& Other);
 
-	uint8 LightingChannelMask = MAX_uint8;
+	FLumenPrimitiveGroup& operator=(const FLumenPrimitiveGroup& Other);
+	FLumenPrimitiveGroup& operator=(FLumenPrimitiveGroup&& Other);
+
+	void AddPrimitive(FPrimitiveSceneInfo* PrimitiveSceneInfo);
+	void RemovePrimitiveAtSwap(int32 Index, EAllowShrinking AllowShrinking = EAllowShrinking::Default);
+	TConstArrayView<FPrimitiveSceneInfo*> GetPrimitives() const;
+
+	SIZE_T GetPrimitivesArrayAllocatedSize() const
+	{
+		return PrimitivesArrayMax * PrimitivesArrayElementSize;
+	}
+
+	void SetHasValidMeshCards(bool bValue) { bValidMeshCards = bValue; }
+	bool HasValidMeshCards() const { return bValidMeshCards; }
+
+	void SetIsFarField(bool bValue) { bFarField = bValue; }
+	bool IsFarField() const { return bFarField; }
+
+	void SetIsHeightfield(bool bValue) { bHeightfield = bValue; }
+	bool IsHeightfield() const { return bHeightfield; }
+
+	void SetIsEmissiveLightSource(bool bValue) { bEmissiveLightSource = bValue; }
+	bool IsEmissiveLightSource() const { return bEmissiveLightSource; }
+
+	void SetIsOpaqueOrMasked(bool bValue) { bOpaqueOrMasked = bValue; }
+	bool IsOpaqueOrMasked() const { return bOpaqueOrMasked; }
+
+	void SetIsLandscape(bool bValue) { bLandscape = bValue; }
+	bool IsLandscape() const { return bLandscape; }
+
+	void SetLightingChannelMask(uint8 InLightingChannelMask) { LightingChannelMask = InLightingChannelMask; }
+	uint8 GetLightingChannelMask() const { return LightingChannelMask; }
 
 	bool HasMergedInstances() const;
 
@@ -407,6 +510,14 @@ public:
 	{
 		return RayTracingGroupMapElementId.IsValid();
 	}
+
+private:
+	bool HasPrimitivesArray() const
+	{
+		return NumPrimitives > 1u;
+	}
+
+	void FreePrimitivesArray();
 };
 
 struct FLumenPrimitiveGroupCullingInfo
@@ -430,10 +541,10 @@ struct FLumenPrimitiveGroupCullingInfo
 
 	FLumenPrimitiveGroupCullingInfo(const FRenderBounds& Bounds, const FLumenPrimitiveGroup& PrimitiveGroup, int32 InPrimitiveGroupIndex)
 		: bVisible(false)
-		, bValidMeshCards(PrimitiveGroup.bValidMeshCards)
-		, bFarField(PrimitiveGroup.bFarField)
-		, bEmissiveLightSource(PrimitiveGroup.bEmissiveLightSource)
-		, bOpaqueOrMasked(PrimitiveGroup.bOpaqueOrMasked)
+		, bValidMeshCards(PrimitiveGroup.HasValidMeshCards())
+		, bFarField(PrimitiveGroup.IsFarField())
+		, bEmissiveLightSource(PrimitiveGroup.IsEmissiveLightSource())
+		, bOpaqueOrMasked(PrimitiveGroup.IsOpaqueOrMasked())
 		, NumInstances(0)
 		, PrimitiveGroupIndex(InPrimitiveGroupIndex)
 		, WorldSpaceBoundingBox(Bounds)
@@ -498,9 +609,9 @@ class FSurfaceCacheRequest
 {
 public:
 	int32 CardIndex = -1;
-	uint16 ResLevel = 0;
 	uint16 LocalPageIndex = UINT16_MAX;
-	float Distance = 0.0f;
+	uint8 ResLevel = 0;
+	uint8 DistanceBin = UINT8_MAX;
 
 	bool IsLockedMip() const { return LocalPageIndex == UINT16_MAX; }
 };
@@ -816,20 +927,6 @@ enum class ESurfaceCacheCompression : uint8
 
 ESurfaceCacheCompression GetSurfaceCacheCompression();
 
-class FLumenSharedRT
-{
-public:
-	FRDGTextureRef CreateSharedRT(FRDGBuilder& Builder, const FRDGTextureDesc& Desc, FIntPoint VisibleExtent, const TCHAR* Name, ERDGTextureFlags Flags = ERDGTextureFlags::None);
-	
-	FRDGTextureRef GetRenderTarget() const
-	{
-		return RenderTarget;
-	}
-
-private:
-	FRDGTextureRef RenderTarget = nullptr;
-};
-
 // Unique view origin.  Typically one per view, but for the case of cube captures, a single view origin is shared.
 // The advantage of sharing an origin is that Lumen scene data can be shared and updated once.  In the future, we could
 // allow origins to be shared for other use cases, such as nDisplay inner frustums, or imagine a sim with a wide angle
@@ -900,11 +997,12 @@ struct FLumenSceneFrameTemporaries
 {
 	FLumenSceneFrameTemporaries(const TArray<FViewInfo>& Views);
 
+	StochasticLighting::FFrameTemporaries StochasticLighting;
+
 	// Current frame's buffers for writing feedback
 	FLumenSurfaceCacheFeedback::FFeedbackResources SurfaceCacheFeedbackResources;
 
 	FRDGTextureRef AlbedoAtlas = nullptr;
-	FRDGTextureRef OpacityAtlas = nullptr;
 	FRDGTextureRef NormalAtlas = nullptr;
 	FRDGTextureRef EmissiveAtlas = nullptr;
 	FRDGTextureRef DepthAtlas = nullptr;
@@ -932,6 +1030,8 @@ struct FLumenSceneFrameTemporaries
 	FRDGBufferUAV* CardPageHighResLastUsedBufferUAV = nullptr;
 	FRDGBufferSRV* CardPageHighResLastUsedBufferSRV = nullptr;
 
+	TArray<FRDGTextureRef, TInlineAllocator<LUMEN_MAX_VIEWS>> ScreenProbeGatherRadianceCacheIndirectionTextures;
+
 	TRDGUniformBufferRef<FLumenCardScene> LumenCardSceneUniformBuffer = nullptr;
 
 	FRHIGPUBufferReadback* SceneAddOpsReadbackBuffer = nullptr;
@@ -942,8 +1042,6 @@ struct FLumenSceneFrameTemporaries
 	bool bReallocateAtlas = false;
 
 	TArray<FLumenViewOrigin, TFixedAllocator<LUMEN_MAX_VIEWS>> ViewOrigins;
-	// Only non-resource parameters are populated
-	TArray<const StochasticLighting::FHistoryScreenParameters*, TInlineAllocator<LUMEN_MAX_VIEWS>> HistoryScreenParameters;
 
 	FIntPoint ViewExtent;
 	
@@ -962,25 +1060,13 @@ struct FLumenSceneFrameTemporaries
 	FLumenSharedRT NewRoughSpecularIndirect;
 	FLumenSharedRT NewHistoryFastUpdateMode_NumFramesAccumulated;
 	FLumenSharedRT NewResolveVariance;
-	FLumenSharedRT DepthHistory;
-	FLumenSharedRT NormalHistory;
+	FLumenSharedRT ClosureHistory;
 
 	FLumenSharedRT ReservoirRayDirection;
 	FLumenSharedRT ReservoirTraceRadiance;
 	FLumenSharedRT ReservoirTraceHitDistance;
 	FLumenSharedRT ReservoirTraceHitNormal;
 	FLumenSharedRT ReservoirWeights;
-	FLumenSharedRT DownsampledSceneDepth2x1;
-	FLumenSharedRT DownsampledWorldNormal2x1;
-	FLumenSharedRT DownsampledSceneDepth2x2;
-	FLumenSharedRT DownsampledWorldNormal2x2;
-
-	FLumenSharedRT LumenTileBitmask;
-	FLumenSharedRT MegaLightsTileBitmask;
-
-	FLumenSharedRT EncodedHistoryScreenCoord;
-	FLumenSharedRT LumenPackedPixelData;
-	FLumenSharedRT MegaLightsPackedPixelData;
 
 	// Optional debug data enabled with stats visualization
 	// Contains cursor point cards information
@@ -1020,6 +1106,7 @@ public:
 	bool bReuploadSceneRequest = false;
 
 	TSparseSpanArray<FLumenCard> Cards;
+	TSparseSpanArray<FLumenCardCullingInfo> CardCullingInfos;
 	FUniqueIndexList CardIndicesToUpdateInBuffer;
 	TRefCountPtr<FRDGPooledBuffer> CardBuffer;
 	FRDGAsyncScatterUploadBuffer CardUploadBuffer;
@@ -1071,7 +1158,6 @@ public:
 
 	// Captured from the triangle scene
 	TRefCountPtr<IPooledRenderTarget> AlbedoAtlas;
-	TRefCountPtr<IPooledRenderTarget> OpacityAtlas;
 	TRefCountPtr<IPooledRenderTarget> NormalAtlas;
 	TRefCountPtr<IPooledRenderTarget> EmissiveAtlas;
 	TRefCountPtr<IPooledRenderTarget> DepthAtlas;
@@ -1116,6 +1202,9 @@ public:
 	// Scale factor to adjust atlas size for tuning memory usage
 	float SurfaceCacheResolution = 1.0f;
 
+	// Number of surface cache texels wanted by cards passed culling
+	int32 NumDesiredSurfaceCacheTexels = 0;
+
 	// Multi-view multi-GPU information
 	bool bViewSpecific = false;
 #if WITH_MGPU
@@ -1123,7 +1212,7 @@ public:
 	FRHIGPUMask ViewSpecificMask;
 #endif
 
-	FLumenSceneData(EShaderPlatform ShaderPlatform, EWorldType::Type WorldType);
+	FLumenSceneData(EShaderPlatform ShaderPlatform, EWorldType::Type WorldType, bool bAllowTrackAllPrimitivesInPreviewWorld);
 	FLumenSceneData(bool bInTrackAllPrimitives);
 	~FLumenSceneData();
 
@@ -1151,6 +1240,7 @@ public:
 	void FillFrameTemporaries(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries);
 
 	void AllocateCardAtlases(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FSceneViewFamily* ViewFamily);
+	void AllocateRadiosityCardAtlases(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries);
 	void ReallocVirtualSurface(FLumenCard& Card, int32 CardIndex, int32 ResLevel, bool bLockPages);
 	void FreeVirtualSurface(FLumenCard& Card, uint8 FromResLevel, uint8 ToResLevel);
 
@@ -1185,10 +1275,9 @@ public:
 		uint32 NumElements = 0;
 	};
 
-	void UpdateSurfaceCacheFeedback(FFeedbackData Data, const TArray<FVector, TInlineAllocator<2>>& LumenSceneCameraOrigins, TArray<FSurfaceCacheRequest>& MeshCardsUpdate, const FViewFamilyInfo& ViewFamily, int32 RequestHistogram[Lumen::NumDistanceBuckets]);
+	void UpdateSurfaceCacheFeedback(FFeedbackData Data, const TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>>& LumenSceneCameraOrigins, TArray<FSurfaceCacheRequest>& MeshCardsUpdate, const FViewFamilyInfo& ViewFamily, int32 RequestHistogram[Lumen::NumDistanceBuckets]);
 
 	void ProcessLumenSurfaceCacheRequests(
-		const FViewInfo& MainView,
 		float MaxCardUpdateDistanceFromCamera,
 		int32 MaxTileCapturesPerFrame,
 		FLumenCardRenderer& LumenCardRenderer,
@@ -1197,10 +1286,11 @@ public:
 
 	int32 GetMeshCardsIndex(const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 InstanceIndex) const;
 
+	void UpdatePrimitiveGroupGPUBufferEntry(int32 PrimitiveGroupIndex);
 	FLumenPrimitiveGroupCullingInfo& GetPrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, bool bForcePrimitiveLevel = false);
 	const FLumenPrimitiveGroupCullingInfo& GetPrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, bool bForcePrimitiveLevel = false) const;
 	void RemovePrimitiveGroupCullingInfo(FLumenPrimitiveGroup& PrimitiveGroup);
-	void UpdatePrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, const FRenderBounds& NewWorldBounds, bool bForcePrimitiveLevel = false);
+	void UpdatePrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, const FRenderBounds& NewWorldBounds, bool bForcePrimitiveLevel = false, bool bAdditive = false);
 
 	// Copy initial data from default Lumen scene data to a view specific Lumen scene data
 	void CopyInitialData(const FLumenSceneData& SourceSceneData);
@@ -1215,7 +1305,7 @@ private:
 	void AddMeshCardsFromBuildData(int32 PrimitiveGroupIndex, const FMatrix& LocalToWorld, const FMeshCardsBuildData& MeshCardsBuildData, FLumenPrimitiveGroup& PrimitiveGroup);
 
 	void UnmapSurfaceCachePage(bool bLocked, FLumenPageTableEntry& Page, int32 PageIndex);
-	bool RecaptureCardPage(const FViewInfo& MainView, FLumenCardRenderer& LumenCardRenderer, FLumenSurfaceCacheAllocator& CaptureAtlasAllocator, FRHIGPUMask GPUMask, int32 PageTableIndex);
+	bool RecaptureCardPage(FLumenCardRenderer& LumenCardRenderer, FLumenSurfaceCacheAllocator& CaptureAtlasAllocator, FRHIGPUMask GPUMask, int32 PageTableIndex);
 
 	// Try to find a card with the same ID and has a MinAllocatedResLevel >= ResLevel
 	const FLumenCardSharingInfo* FindMatchingCardForCopy(const FLumenCardId& CardId, uint32 ResLevel) const;

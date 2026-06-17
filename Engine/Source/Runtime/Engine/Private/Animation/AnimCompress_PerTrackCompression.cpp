@@ -446,11 +446,11 @@ protected:
 
 			if (!DecompressedQ.IsNormalized())
 			{
-				UE_LOG(LogAnimationCompression, Log, TEXT("Error: Loss of normalization!"));
-				UE_LOG(LogAnimationCompression, Log, TEXT("  Track: %i, Key: %i"), 0, i);
-				UE_LOG(LogAnimationCompression, Log, TEXT("  Q : %s"), *Q.ToString());
-				UE_LOG(LogAnimationCompression, Log, TEXT("  Q': %s"), *DecompressedQ.ToString());
-				UE_LOG(LogAnimationCompression, Log, TEXT(" XYZ: %i, %i, %i"), X, Y, Z);
+				UE_LOGF(LogAnimationCompression, Log, "Error: Loss of normalization!");
+				UE_LOGF(LogAnimationCompression, Log, "  Track: %i, Key: %i", 0, i);
+				UE_LOGF(LogAnimationCompression, Log, "  Q : %ls", *Q.ToString());
+				UE_LOGF(LogAnimationCompression, Log, "  Q': %ls", *DecompressedQ.ToString());
+				UE_LOGF(LogAnimationCompression, Log, " XYZ: %i, %i, %i", X, Y, Z);
 			}
 
 			check(DecompressedQ.IsNormalized());
@@ -554,12 +554,12 @@ protected:
 
 			if (!DecompressedQ.IsNormalized())
 			{
-				UE_LOG(LogAnimationCompression, Log, TEXT("Error: Loss of normalization!"));
-				UE_LOG(LogAnimationCompression, Log, TEXT("  Track: %i, Key: %i"), 0, i);
-				UE_LOG(LogAnimationCompression, Log, TEXT("  Q : %s"), *Q.ToString());
-				UE_LOG(LogAnimationCompression, Log, TEXT("  Q': %s"), *DecompressedQ.ToString());
-				UE_LOG(LogAnimationCompression, Log, TEXT(" XYZ: %f, %f, %f, %f"), QRenorm.X, QRenorm.Y, QRenorm.Z, QRenorm.W);
-				UE_LOG(LogAnimationCompression, Log, TEXT(" Mins(%f, %f, %f)   Maxs(%f, %f,%f)"), KeyBounds.Min.X, KeyBounds.Min.Y, KeyBounds.Min.Z, KeyBounds.Max.X, KeyBounds.Max.Y, KeyBounds.Max.Z);
+				UE_LOGF(LogAnimationCompression, Log, "Error: Loss of normalization!");
+				UE_LOGF(LogAnimationCompression, Log, "  Track: %i, Key: %i", 0, i);
+				UE_LOGF(LogAnimationCompression, Log, "  Q : %ls", *Q.ToString());
+				UE_LOGF(LogAnimationCompression, Log, "  Q': %ls", *DecompressedQ.ToString());
+				UE_LOGF(LogAnimationCompression, Log, " XYZ: %f, %f, %f, %f", QRenorm.X, QRenorm.Y, QRenorm.Z, QRenorm.W);
+				UE_LOGF(LogAnimationCompression, Log, " Mins(%f, %f, %f)   Maxs(%f, %f,%f)", KeyBounds.Min.X, KeyBounds.Min.Y, KeyBounds.Min.Z, KeyBounds.Max.X, KeyBounds.Max.Y, KeyBounds.Max.Z);
 			}
 			check(DecompressedQ.IsNormalized());
 			const float Error = FQuat4f::ErrorAutoNormalize(Q, DecompressedQ);
@@ -853,7 +853,7 @@ public:
 			//case ACF_Fixed32NoW:
 			//case ACF_Float32NoW:
 		default:
-			UE_LOG(LogAnimationCompression, Fatal,TEXT("Unsupported translation compression format"));
+			UE_LOGF(LogAnimationCompression, Fatal,"Unsupported translation compression format");
 			break;
 		}
 
@@ -893,7 +893,7 @@ public:
 			CompressRotation_Float32(RotationData);
 			break;
 		default:
-			UE_LOG(LogAnimationCompression, Fatal,TEXT("Unsupported rotation compression format"));
+			UE_LOGF(LogAnimationCompression, Fatal,"Unsupported rotation compression format");
 			break;
 		}
 
@@ -927,7 +927,7 @@ public:
 			//case ACF_Fixed32NoW:
 			//case ACF_Float32NoW:
 		default:
-			UE_LOG(LogAnimationCompression, Fatal,TEXT("Unsupported Scale compression format"));
+			UE_LOGF(LogAnimationCompression, Fatal,"Unsupported Scale compression format");
 			break;
 		}
 
@@ -1199,7 +1199,7 @@ void UAnimCompress_PerTrackCompression::CompressUsingUnderlyingCompressor(
 	
 #if 0
 		// This block outputs information about each individual track during compression, which is useful for debugging the compressors
-		UE_LOG(LogAnimationCompression, Warning, TEXT("   Compressed track %i, Trans=%s_%i (#keys=%i, err=%f), Rot=%s_%i (#keys=%i, err=%f)  (height=%i max pos=%f, angle=%f)"), 
+		UE_LOGF(LogAnimationCompression, Warning, "   Compressed track %i, Trans=%ls_%i (#keys=%i, err=%f), Rot=%ls_%i (#keys=%i, err=%f)  (height=%i max pos=%f, angle=%f)", 
 			TrackIndex,
 			*FAnimationUtils::GetAnimationCompressionFormatString(static_cast<AnimationCompressionFormat>(BestTranslation.ActualCompressionMode)),
 			BestTranslation.ActualCompressionMode != ACF_Identity ? ( ( *( (const int32*)BestTranslation.CompressedBytes.GetTypedData() ) ) >> 24) & 0xF : 0,

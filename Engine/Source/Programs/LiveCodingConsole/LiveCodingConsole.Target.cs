@@ -1,13 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using UnrealBuildTool;
-using System.Collections.Generic;
+using Microsoft.Extensions.Logging;
 
 [SupportedPlatforms("Win64")]
 public class LiveCodingConsoleTarget : TargetRules
 {
 	public LiveCodingConsoleTarget(TargetInfo Target) : base(Target)
 	{
+		bool UseLiveCoding2ToNotGetCompileWarning = LiveCoding.UseLiveCoding2;
+		if (UseLiveCoding2ToNotGetCompileWarning && !bGenerateProjectFiles)
+		{
+			throw new BuildException("ERROR: LiveCodingConsole is not used when LiveCoding2 is enabled. You should not build this target");
+		}
+
 		Type = TargetType.Program;
 		LinkType = TargetLinkType.Monolithic;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;

@@ -284,7 +284,7 @@ bool FNonManifoldSourceVertexIdAttributeChange::Apply(FDynamicMeshAttributeBase*
 }
 
 
-FName FNonManifoldMappingSupport::NonManifoldMeshVIDsAttrName = FName(TEXT("NonManifoldVIDAttr"));
+FName FNonManifoldMappingSupport::NonManifoldMeshVIDsAttrName = FName("NonManifoldVIDAttr");
 
 
 FNonManifoldMappingSupport::FNonManifoldMappingSupport(const FDynamicMesh3& MeshIn)

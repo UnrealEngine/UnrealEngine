@@ -13,7 +13,7 @@ struct FKismetCompilerOptions;
 class IAnimBlueprintPostExpansionStepContext
 {
 public:
-	virtual ~IAnimBlueprintPostExpansionStepContext() {}
+	virtual ~IAnimBlueprintPostExpansionStepContext() = default;
 
 	// Get the message log for the current compilation
 	FCompilerResultsLog& GetMessageLog() const { return GetMessageLogImpl(); }

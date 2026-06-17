@@ -25,6 +25,7 @@ enum class EGooglePlayBillingResponseCode : int8
 	Error = 6,
 	ItemAlreadyOwned = 7,
 	ItemNotOwned = 8,
+	NetworkError = 12,
 };
 
 /* Possible transaction states returned from the Java GooglePlay billing interface.*/
@@ -63,6 +64,8 @@ inline const TCHAR* const LexToString(EGooglePlayBillingResponseCode InResponseC
 			return TEXT("DeveloperError");
 		case EGooglePlayBillingResponseCode::Error:
 			return TEXT("Error");
+		case EGooglePlayBillingResponseCode::NetworkError:
+			return TEXT("NetworkError");
 		default:
 			return TEXT("UnknownError");
 	}

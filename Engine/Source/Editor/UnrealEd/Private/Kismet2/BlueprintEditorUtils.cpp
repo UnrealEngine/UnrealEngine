@@ -368,6 +368,41 @@ static void GetAllChildGraphVariables(UEdGraph* Graph, TArray<UK2Node_Variable*>
 	}
 }
 
+namespace UE::Private
+{
+	static void ForEachObjectReference(const UObject* RootObject, TFunctionRef<void(const UObject*)> Function);
+}
+
+void UE::Private::ForEachObjectReference(const UObject* RootObject, TFunctionRef<void(const UObject*)> Function)
+{
+	TSet<const UObject*> VisitedObjects;
+	TArray<const UObject*> Queue;
+	Queue.Add(RootObject);
+	VisitedObjects.Add(RootObject);
+	while(Queue.Num() != 0)
+	{
+		const UObject* CurrentObject = Queue.Pop();
+
+		TArray<UObject*> References;
+		FReferenceFinder Finder( References );
+		Finder.FindReferences( const_cast<UObject*>(CurrentObject) );
+
+		for(UObject* Obj: References) //-V1078
+		{
+			if(VisitedObjects.Contains(Obj))
+			{
+				continue;
+			}
+			if(Obj->IsIn(RootObject))
+			{
+				Queue.Add(Obj);
+			}
+			VisitedObjects.Add(Obj);
+			Function(Obj);
+		}
+	}
+}
+
 FBlueprintEditorUtils::FOnRenameVariableReferences FBlueprintEditorUtils::OnRenameVariableReferencesEvent;
 
 void FBlueprintEditorUtils::RenameVariableReferences(UBlueprint* Blueprint, UClass* VariableClass, const FName& OldVarName, const FName& NewVarName)
@@ -670,8 +705,8 @@ void FBlueprintEditorUtils::RefreshAllNodes(UBlueprint* Blueprint)
 {
 	if (!Blueprint || (Blueprint->HasAllFlags(RF_WasLoaded) && !Blueprint->HasAllFlags(RF_LoadCompleted)))
 	{
-		UE_LOG(LogBlueprint, Warning, 
-			TEXT("RefreshAllNodes was called on an invalid or incompletely loaded blueprint '%s'"), 
+		UE_LOGF(LogBlueprint, Warning, 
+			"RefreshAllNodes was called on an invalid or incompletely loaded blueprint '%ls'", 
 			Blueprint ? *Blueprint->GetFullName() : TEXT("NULL"));
 		return;
 	}
@@ -723,8 +758,8 @@ void FBlueprintEditorUtils::ReconstructAllNodes(UBlueprint* Blueprint)
 {
 	if (!Blueprint || (Blueprint->HasAllFlags(RF_WasLoaded) && !Blueprint->HasAllFlags(RF_LoadCompleted)))
 	{
-		UE_LOG(LogBlueprint, Warning,
-			TEXT("ReconstructAllNodes was called on an invalid or incompletely loaded blueprint '%s'"),
+		UE_LOGF(LogBlueprint, Warning,
+			"ReconstructAllNodes was called on an invalid or incompletely loaded blueprint '%ls'",
 			Blueprint ? *Blueprint->GetFullName() : TEXT("NULL"));
 		return;
 	}
@@ -756,8 +791,8 @@ void FBlueprintEditorUtils::RefreshExternalBlueprintDependencyNodes(UBlueprint* 
 
 	if (!Blueprint || (Blueprint->HasAllFlags(RF_WasLoaded) && !Blueprint->HasAllFlags(RF_LoadCompleted)))
 	{
-		UE_LOG(LogBlueprint, Warning,
-			TEXT("RefreshExternalBlueprintDependencyNodes was called on an invalid or incompletely loaded blueprint '%s'"),
+		UE_LOGF(LogBlueprint, Warning,
+			"RefreshExternalBlueprintDependencyNodes was called on an invalid or incompletely loaded blueprint '%ls'",
 			Blueprint ? *Blueprint->GetFullName() : TEXT("NULL"));
 		return;
 	}
@@ -1260,7 +1295,7 @@ void FBlueprintEditorUtils::RemoveStaleFunctions(UBlueprintGeneratedClass* Class
 		OrphanedClass->ClassFlags |= CLASS_CompiledFromBlueprint;
 		OrphanedClass->ClassGeneratedBy = Class->ClassGeneratedBy;
 
-		const ERenameFlags RenFlags = REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty;
+		const ERenameFlags RenFlags = REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty | (Blueprint->bIsRegeneratingOnLoad ? REN_AllowPackageLinkerMismatch : 0);
 
 		while (Fn)
 		{
@@ -1441,8 +1476,7 @@ void FBlueprintEditorUtils::PatchCDOSubobjectsIntoExport(UObject* PreviousCDO, U
 		{
 			// Find all subobjects outered to the old object.
 			TArray<UObject*> OldSubObjects;
-			constexpr bool bIncludeNestedObjects = false;
-			GetObjectsWithOuter(OldObj, OldSubObjects, bIncludeNestedObjects);
+			GetObjectsWithOuter(OldObj, OldSubObjects, EGetObjectsFlags::None);
 
 			// Exit now if we don't have any subobjects to process.
 			if (OldSubObjects.Num() == 0)
@@ -1457,7 +1491,7 @@ void FBlueprintEditorUtils::PatchCDOSubobjectsIntoExport(UObject* PreviousCDO, U
 			{
 				NewSubObjLookupTable.Add(NewSubObj->GetFName(), NewSubObj);
 			},
-				bIncludeNestedObjects);
+				EGetObjectsFlags::None);
 
 			// For each subobject that's outered to the old object, find the corresponding new subobject that matches its name and patch it into the export table.
 			// This includes any editinline subobjects that are instanced at edit time; the outer object (e.g. CDO) may not have a matching archetype in that case.
@@ -1855,6 +1889,11 @@ void FBlueprintEditorUtils::UpdateDelegatesInBlueprint(UBlueprint* Blueprint)
 // Blueprint has materially changed.  Recompile the skeleton, notify observers, and mark the package as dirty.
 void FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(UBlueprint* Blueprint)
 {
+	if (Blueprint->bSuppressStructurallyModified)
+	{
+		return;
+	}
+
 	// The Blueprint has been structurally modified and this means that some node titles will need to be refreshed
 	GetDefault<UEdGraphSchema_K2>()->ForceVisualizationCacheClear();
 
@@ -1947,6 +1986,47 @@ void FBlueprintEditorUtils::MarkBlueprintAsModified(UBlueprint* Blueprint, FProp
 	}
 }
 
+void FBlueprintEditorUtils::RecompileBeforeSaveIfNeeded(UBlueprint* Blueprint)
+{
+	if (Blueprint->GeneratedClass == nullptr)
+	{
+		return; // no class, nothing could be out of date.. it could be that we need to regenerate it here
+	}
+
+	if (Blueprint->Status == EBlueprintStatus::BS_UpToDate)
+	{
+		return; // the UDS editor marks blueprint as out of date, we can rely on that flag
+	}
+
+	if (Blueprint->CachedUDSDependencies.Num() == 0)
+	{
+		return;
+	}
+
+	// Detect references to out of date UUserDefinedStructs (or other UScriptStructs):
+	TSet<const UScriptStruct*> OutOfDateStructs;
+	UE::Private::ForEachObjectReference(Blueprint->GeneratedClass, [&OutOfDateStructs](const UObject*Obj){
+		if (const UScriptStruct* Struct = Cast<UScriptStruct>(Obj))
+		{
+			const bool bStructOutOfDate = 
+				(Struct->StructFlags & STRUCT_NewerVersionExists) != 0
+				|| (!Struct->IsNative() && Struct->HasAnyFlags(RF_Transient));
+			if (bStructOutOfDate)
+			{
+				OutOfDateStructs.Add(Struct);
+			}
+		}
+	});
+	const bool bHasOutOfDateStructs = OutOfDateStructs.Num() != 0;
+	if (bHasOutOfDateStructs)
+	{
+		// full compile, really we just need to regenerate the class *and reinstance* if necessary,
+		// compile is just a convenient way to do that:
+		FKismetEditorUtilities::CompileBlueprint(
+			Blueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+	}
+}
+
 bool FBlueprintEditorUtils::ShouldRegenerateBlueprint(UBlueprint* Blueprint)
 {
 	return !IsCompileOnLoadDisabled(Blueprint)
@@ -1966,8 +2046,8 @@ bool FBlueprintEditorUtils::IsCompileOnLoadDisabled(UBlueprint* Blueprint)
 		if(!bHasWarned)
 		{
 			bHasWarned = true;
-			UE_LOG(LogBlueprint, Warning, 
-				TEXT("Blueprints are loading but RecompileOnLoad is disabled - no bytecode will be available unless SkipByteCodeSerialization is disabled"));
+			UE_LOGF(LogBlueprint, Warning, 
+				"Blueprints are loading but RecompileOnLoad is disabled - no bytecode will be available unless SkipByteCodeSerialization is disabled");
 		}
 	}
 	if(Blueprint->GetLinker())
@@ -1991,7 +2071,7 @@ UBlueprint* FBlueprintEditorUtils::FindBlueprintForNode(const UEdGraphNode* Node
 }
 
 // Helper function to get the blueprint that ultimately owns a node.  Cannot fail.
-UBlueprint* FBlueprintEditorUtils::FindBlueprintForNodeChecked(const UEdGraphNode* Node)
+TNotNull<UBlueprint*> FBlueprintEditorUtils::FindBlueprintForNodeChecked(const UEdGraphNode* Node)
 {
 	UBlueprint* Result = FindBlueprintForNode(Node);
 	checkf(Result, TEXT("FBlueprintEditorUtils::FindBlueprintForNodeChecked(%s) failed to find a Blueprint."), *GetPathNameSafe(Node));
@@ -2014,7 +2094,7 @@ UBlueprint* FBlueprintEditorUtils::FindBlueprintForGraph(const UEdGraph* Graph)
 }
 
 // Helper function to get the blueprint that ultimately owns a graph.  Cannot fail.
-UBlueprint* FBlueprintEditorUtils::FindBlueprintForGraphChecked(const UEdGraph* Graph)
+TNotNull<UBlueprint*> FBlueprintEditorUtils::FindBlueprintForGraphChecked(const UEdGraph* Graph)
 {
 	UBlueprint* Result = FBlueprintEditorUtils::FindBlueprintForGraph(Graph);
 	checkf(Result, TEXT("FBlueprintEditorUtils::FindBlueprintForGraphChecked(%s) failed to find a Blueprint."), *GetPathNameSafe(Graph));
@@ -2153,7 +2233,7 @@ UEdGraph* FBlueprintEditorUtils::CreateNewGraph(UObject* ParentScope, const FNam
 				// Rename the old graph out of the way - this may confuse the user somewhat - and even
 				// break their logic. But name collisions are not avoidable e.g. someone can add
 				// a function to an interface that conflicts with something in a class hierarchy
-				ExistingObject->Rename(nullptr, ExistingObject->GetOuter(), REN_DoNotDirty);
+				ExistingObject->Rename(nullptr, ExistingObject->GetOuter(), REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 			}
 			else if (ExistingObject->IsA<UObjectRedirector>())
 			{
@@ -2182,7 +2262,7 @@ UEdGraph* FBlueprintEditorUtils::CreateNewGraph(UObject* ParentScope, const FNam
 	// Now move to where we want it to. Workaround to ensure transaction buffer is correctly utilized
 	if (bRename)
 	{
-		NewGraph->Rename(*(GraphName.ToString()), ParentScope, REN_DoNotDirty);
+		NewGraph->Rename(*(GraphName.ToString()), ParentScope, REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 	}
 	return NewGraph;
 }
@@ -2508,7 +2588,7 @@ void FBlueprintEditorUtils::RemoveGraph(UBlueprint* Blueprint, class UEdGraph* G
 				// See comment related to macro graphs in FBlueprintEditorUtils::RenameGraph
 				// involving conditional assignment of REN_DontCreateRedirectors
 				TArray<UObject*> Inners;
-				GetObjectsWithOuter(Blueprint, Inners, false);
+				GetObjectsWithOuter(Blueprint, Inners, EGetObjectsFlags::None);
 				for(UObject* Object : Inners)
 				{
 					if(UObjectRedirector* Redirector = Cast<UObjectRedirector>(Object))
@@ -2637,6 +2717,10 @@ void FBlueprintEditorUtils::RenameGraph(UEdGraph* Graph, const FString& NewNameS
 		};
 
 		ERenameFlags RenameFlagsToApply = REN_None;
+		if (Blueprint->bIsRegeneratingOnLoad)
+		{
+			RenameFlagsToApply |= REN_AllowPackageLinkerMismatch;
+		}
 
 		// Macro library graphs are referenced indirectly and resolved at edit/compile time via GUID (see FGraphReference).
 		// However, they will be exported by name at save time, so renaming a macro library graph implies we should also
@@ -2662,7 +2746,7 @@ void FBlueprintEditorUtils::RenameGraph(UEdGraph* Graph, const FString& NewNameS
 			{
 				if (FunctionGraph->GetFName() == OldGraphName)
 				{
-					RenameGraphLambda(FunctionGraph, OldGraphName, NewGraphName, REN_DontCreateRedirectors);
+					RenameGraphLambda(FunctionGraph, OldGraphName, NewGraphName, (InChildBP->bIsRegeneratingOnLoad ? REN_AllowPackageLinkerMismatch : 0) | REN_DontCreateRedirectors);
 				}
 			}
 
@@ -2742,7 +2826,7 @@ void FBlueprintEditorUtils::RenameGraphWithSuggestion(class UEdGraph* Graph, TSh
 	FString NewName = DesiredName;
 	NameValidator->FindValidString(NewName);
 	UBlueprint* BP = FBlueprintEditorUtils::FindBlueprintForGraphChecked(Graph);
-	Graph->Rename(*NewName, Graph->GetOuter(), REN_DontCreateRedirectors);
+	Graph->Rename(*NewName, Graph->GetOuter(), (BP->bIsRegeneratingOnLoad ? REN_AllowPackageLinkerMismatch : 0) | REN_DontCreateRedirectors);
 }
 
 /** 
@@ -4966,7 +5050,7 @@ void FBlueprintEditorUtils::RenameMemberVariable(UBlueprint* Blueprint, const FN
 				}
 				else
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("Could not find default value of renamed variable '%s' (previously '%s') in %s"), *NewName.ToString(), *OldName.ToString(), *GetPathNameSafe(Blueprint));
+					UE_LOGF(LogBlueprint, Warning, "Could not find default value of renamed variable '%ls' (previously '%ls') in %ls", *NewName.ToString(), *OldName.ToString(), *GetPathNameSafe(Blueprint));
 				}
 
 				// Validate child blueprints and adjust variable names to avoid a potential name collision
@@ -5065,7 +5149,7 @@ bool FBlueprintEditorUtils::VerifyUserWantsToSearch(FText Reason, const FString&
 	FText LocalizedMessage = FText::Format( 
 		LOCTEXT( "SearchSkipped", "{0} - search skipped as requested by editor settings, consider searching \"{1}\""),
 		Reason, FText::FromString(SearchString));
-	UE_LOG(LogBlueprint, Warning, TEXT("%s"), *LocalizedMessage.ToString());
+	UE_LOGF(LogBlueprint, Warning, "%ls", *LocalizedMessage.ToString());
 	
 	return false;
 }
@@ -5480,7 +5564,7 @@ void FBlueprintEditorUtils::RemoveLocalVariable(UBlueprint* InBlueprint, const U
 		// Check if we found the local variable, it is a problem if we do not.
 		if(!bFoundLocalVariable)
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Could not find local variable '%s'!"), *InVarName.ToString());
+			UE_LOGF(LogBlueprint, Warning, "Could not find local variable '%ls'!", *InVarName.ToString());
 		}
 	}
 }
@@ -5581,7 +5665,7 @@ void FBlueprintEditorUtils::RenameLocalVariable(UBlueprint* InBlueprint, const U
 		const bool bHasExistingProperty = ExistingProperty && ExistingProperty != OldProperty;
 		if (bHasExistingProperty)
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Cannot name local variable '%s'. The name is already used."), *InNewName.ToString());
+			UE_LOGF(LogBlueprint, Warning, "Cannot name local variable '%ls'. The name is already used.", *InNewName.ToString());
 		}
 
 		if (LocalVariable && !bHasExistingProperty)
@@ -5607,12 +5691,6 @@ void FBlueprintEditorUtils::RenameLocalVariable(UBlueprint* InBlueprint, const U
 			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(InBlueprint);
 		}
 	}
-}
-
-FBPVariableDescription* FBlueprintEditorUtils::FindLocalVariable(UBlueprint* InBlueprint, const UStruct* InScope, const FName InVariableName)
-{
-	UK2Node_FunctionEntry* DummyFunctionEntry = nullptr;
-	return FindLocalVariable(InBlueprint, InScope, InVariableName, &DummyFunctionEntry);
 }
 
 FBPVariableDescription* FBlueprintEditorUtils::FindLocalVariable(const UBlueprint* InBlueprint, const UEdGraph* InScopeGraph, const FName InVariableName, class UK2Node_FunctionEntry** OutFunctionEntry)
@@ -5656,7 +5734,7 @@ FBPVariableDescription* FBlueprintEditorUtils::FindLocalVariable(const UBlueprin
 	return FindLocalVariable(InBlueprint, ScopeGraph, InVariableName, OutFunctionEntry);
 }
 
-FName FBlueprintEditorUtils::FindLocalVariableNameByGuid(UBlueprint* InBlueprint, const FGuid& InVariableGuid)
+FName FBlueprintEditorUtils::FindLocalVariableNameByGuid(const UBlueprint* InBlueprint, const FGuid& InVariableGuid)
 {
 	// Search through all function entry nodes for a local variable with the passed Guid
 	TArray<UK2Node_FunctionEntry*> FunctionEntryNodes;
@@ -5683,7 +5761,7 @@ FName FBlueprintEditorUtils::FindLocalVariableNameByGuid(UBlueprint* InBlueprint
 	return ReturnVariableName;
 }
 
-FGuid FBlueprintEditorUtils::FindLocalVariableGuidByName(UBlueprint* InBlueprint, const UStruct* InScope, const FName InVariableName)
+FGuid FBlueprintEditorUtils::FindLocalVariableGuidByName(const UBlueprint* InBlueprint, const UStruct* InScope, const FName InVariableName)
 {
 	FGuid ReturnGuid;
 	if(FBPVariableDescription* LocalVariable = FindLocalVariable(InBlueprint, InScope, InVariableName))
@@ -5694,7 +5772,7 @@ FGuid FBlueprintEditorUtils::FindLocalVariableGuidByName(UBlueprint* InBlueprint
 	return ReturnGuid;
 }
 
-FGuid FBlueprintEditorUtils::FindLocalVariableGuidByName(UBlueprint* InBlueprint, const UEdGraph* InScopeGraph, const FName InVariableName)
+FGuid FBlueprintEditorUtils::FindLocalVariableGuidByName(const UBlueprint* InBlueprint, const UEdGraph* InScopeGraph, const FName InVariableName)
 {
 	FGuid ReturnGuid;
 	if(FBPVariableDescription* LocalVariable = FindLocalVariable(InBlueprint, InScopeGraph, InVariableName))
@@ -5932,7 +6010,15 @@ bool FBlueprintEditorUtils::IsVariableUsed(const UBlueprint* Blueprint, const FN
 
 	// Retrieve the corresponding variable guid from the blueprint
 	FGuid VariableGuid;
-	UBlueprint::GetGuidFromClassByFieldName<FProperty>(Blueprint->SkeletonGeneratedClass, VariableName, VariableGuid);
+
+	if (LocalGraphScope)
+	{
+		VariableGuid = FindLocalVariableGuidByName(Blueprint, LocalGraphScope, VariableName);
+	}
+	else
+	{
+		UBlueprint::GetGuidFromClassByFieldName<FProperty>(Blueprint->SkeletonGeneratedClass, VariableName, VariableGuid);
+	}
 	
 	if (!VariableGuid.IsValid())
 	{
@@ -6092,7 +6178,7 @@ bool FBlueprintEditorUtils::ValidateAllMemberVariables(UBlueprint* InBlueprint, 
 		{
 			FName NewChildName = FBlueprintEditorUtils::FindUniqueKismetName(InBlueprint, InVariableName.ToString(), InParentBlueprint ? InParentBlueprint->SkeletonGeneratedClass : InBlueprint->ParentClass);
 
-			UE_LOG(LogBlueprint, Warning, TEXT("Blueprint %s (child of/implements %s) has a member variable with a conflicting name (%s). Changing to %s."), *InBlueprint->GetName(), *GetNameSafe(InParentBlueprint), *InVariableName.ToString(), *NewChildName.ToString());
+			UE_LOGF(LogBlueprint, Warning, "Blueprint %ls (child of/implements %ls) has a member variable with a conflicting name (%ls). Changing to %ls.", *InBlueprint->GetName(), *GetNameSafe(InParentBlueprint), *InVariableName.ToString(), *NewChildName.ToString());
 
 			FBlueprintEditorUtils::RenameMemberVariable(InBlueprint, InBlueprint->NewVariables[VariableIdx].VarName, NewChildName);
 			return true;
@@ -6114,7 +6200,7 @@ bool FBlueprintEditorUtils::ValidateAllComponentMemberVariables(UBlueprint* InBl
 			{
 				FName NewChildName = FBlueprintEditorUtils::FindUniqueKismetName(InBlueprint, InVariableName.ToString());
 
-				UE_LOG(LogBlueprint, Warning, TEXT("Blueprint %s (child of/implements %s) has a component variable with a conflicting name (%s). Changing to %s."), *InBlueprint->GetName(), *InParentBlueprint->GetName(), *InVariableName.ToString(), *NewChildName.ToString());
+				UE_LOGF(LogBlueprint, Warning, "Blueprint %ls (child of/implements %ls) has a component variable with a conflicting name (%ls). Changing to %ls.", *InBlueprint->GetName(), *InParentBlueprint->GetName(), *InVariableName.ToString(), *NewChildName.ToString());
 
 				FBlueprintEditorUtils::RenameComponentMemberVariable(InBlueprint, SCS_Node, NewChildName);
 				return true;
@@ -6136,7 +6222,7 @@ bool FBlueprintEditorUtils::ValidateAllTimelines(UBlueprint* InBlueprint, UBluep
 				FName NewName = FBlueprintEditorUtils::FindUniqueKismetName(InBlueprint, TimelineTemplate->GetName());
 				FBlueprintEditorUtils::RenameTimeline(InBlueprint, TimelineTemplate->GetFName(), NewName);
 
-				UE_LOG(LogBlueprint, Warning, TEXT("Blueprint %s (child of/implements %s) has a timeline with a conflicting name (%s). Changing to %s."), *InBlueprint->GetName(), *InParentBlueprint->GetName(), *InVariableName.ToString(), *NewName.ToString());
+				UE_LOGF(LogBlueprint, Warning, "Blueprint %ls (child of/implements %ls) has a timeline with a conflicting name (%ls). Changing to %ls.", *InBlueprint->GetName(), *InParentBlueprint->GetName(), *InVariableName.ToString(), *NewName.ToString());
 				return true;
 			}
 		}
@@ -6155,7 +6241,7 @@ bool FBlueprintEditorUtils::ValidateAllFunctionGraphs(UBlueprint* InBlueprint, U
 			FName NewName = FBlueprintEditorUtils::FindUniqueKismetName(InBlueprint, FunctionGraph->GetName());
 			FBlueprintEditorUtils::RenameGraph(FunctionGraph, NewName.ToString());
 
-			UE_LOG(LogBlueprint, Warning, TEXT("Blueprint %s (child of/implements %s) has a function graph with a conflicting name (%s). Changing to %s."), *InBlueprint->GetName(), *InParentBlueprint->GetName(), *InVariableName.ToString(), *NewName.ToString());
+			UE_LOGF(LogBlueprint, Warning, "Blueprint %ls (child of/implements %ls) has a function graph with a conflicting name (%ls). Changing to %ls.", *InBlueprint->GetName(), *InParentBlueprint->GetName(), *InVariableName.ToString(), *NewName.ToString());
 			return true;
 		}
 	}
@@ -6194,7 +6280,7 @@ void FBlueprintEditorUtils::FixupVariableDescription(UBlueprint* Blueprint, FBPV
 				}
 				else
 				{
-					UE_LOG(LogBlueprint, Error, TEXT("Enum %s cannot be loaded"), *BitmaskEnumTypePath);
+					UE_LOGF(LogBlueprint, Error, "Enum %ls cannot be loaded", *BitmaskEnumTypePath);
 				}
 			}
 			else
@@ -6344,14 +6430,14 @@ static void ShowNotification(const FText& Message, EMessageSeverity::Type Severi
 		switch(Severity)
 		{
 		case EMessageSeverity::Error:
-			UE_LOG(LogBlueprint, Error, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogBlueprint, Error, "%ls", *Message.ToString());
 			break;
 		case EMessageSeverity::PerformanceWarning:
 		case EMessageSeverity::Warning:
-			UE_LOG(LogBlueprint, Warning, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogBlueprint, Warning, "%ls", *Message.ToString());
 			break;
 		case EMessageSeverity::Info:
-			UE_LOG(LogBlueprint, Log, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogBlueprint, Log, "%ls", *Message.ToString());
 			break;
 		}
 	}
@@ -6650,12 +6736,21 @@ void FBlueprintEditorUtils::RemoveInterface(UBlueprint* Blueprint, FTopLevelAsse
 						const UFunction* PreviousSignatureFunction = EventNode->FindEventSignatureFunction();
 						check(PreviousSignatureFunction);
 						UK2Node_CustomEvent* NewEvent = UK2Node_CustomEvent::CreateFromFunction(PreviousNodePos, EventNode->GetGraph(), PreviousNodeName, PreviousSignatureFunction, false);
+						const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+
 						// Move the pin links from the old pin to the new pin to preserve connections
 						for (UEdGraphPin* CurrentPin : EventNode->Pins)
 						{
-							UEdGraphPin* TargetPin = NewEvent->FindPinChecked(CurrentPin->PinName);
-							const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
-							Schema->MovePinLinks(*CurrentPin, *TargetPin);
+							if (UEdGraphPin* TargetPin = NewEvent->FindPin(CurrentPin->PinName))
+							{
+								Schema->MovePinLinks(*CurrentPin, *TargetPin);
+							}
+							else
+							{
+								UE_LOGF(LogBlueprint, Warning,
+									"Failed to transfer pin %ls on function %ls while removing interface from blueprint %ls",
+									*CurrentPin->PinName.ToString(), *PreviousSignatureFunction->GetPathName(), *Blueprint->GetPathName());
+							}
 						}
 					}
 
@@ -6776,7 +6871,6 @@ void FBlueprintEditorUtils::CleanNullGraphReferencesRecursive(UEdGraph* Graph)
 		}
 		else
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Found NULL graph reference in children of '%s', removing it!"), *Graph->GetPathName());
 			Graph->SubGraphs.RemoveAt(GraphIndex);
 		}
 	}
@@ -6793,7 +6887,6 @@ void FBlueprintEditorUtils::CleanNullGraphReferencesInArray(UBlueprint* Blueprin
 		}
 		else
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Found NULL graph reference in '%s', removing it!"), *Blueprint->GetPathName());
 			GraphArray.RemoveAt(GraphIndex);
 		}
 	}
@@ -6805,6 +6898,78 @@ void FBlueprintEditorUtils::PurgeNullGraphs(UBlueprint* Blueprint)
 	CleanNullGraphReferencesInArray(Blueprint, MutableView(Blueprint->FunctionGraphs));
 	CleanNullGraphReferencesInArray(Blueprint, MutableView(Blueprint->DelegateSignatureGraphs));
 	CleanNullGraphReferencesInArray(Blueprint, MutableView(Blueprint->MacroGraphs));
+}
+
+void FBlueprintEditorUtils::RemoveInvalidStructureMemberVariableFromBlueprint(UBlueprint* Blueprint)
+{
+	if (!Blueprint)
+	{
+		return;
+	}
+
+	const UScriptStruct* FallbackStruct = GetFallbackStruct();
+
+	const auto IsValidStruct = [FallbackStruct](const UScriptStruct* Struct)
+	{
+		if(Struct == nullptr || !IsValid(Struct))
+		{
+			return false;
+		}
+
+		if(Struct == FallbackStruct)
+		{
+			return false;
+		}
+
+		if(!Struct->IsNative() && Struct->HasAnyFlags(RF_Transient))
+		{
+			return false;
+		}
+		return true;
+	};
+
+	FString DisplayList;
+	TArray<FName> ZombieMemberNames;
+	for (int32 VarIndex = 0; VarIndex < Blueprint->NewVariables.Num(); ++VarIndex)
+	{
+		const FBPVariableDescription& Var = Blueprint->NewVariables[VarIndex];
+
+		bool bIsInvalid = false;
+
+		if (Var.VarType.PinCategory == UEdGraphSchema_K2::PC_Struct)
+		{
+			// The variable is invalid if the struct object is null, or it points to the fallback struct
+			UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Var.VarType.PinSubCategoryObject.Get());
+
+			bIsInvalid = !IsValidStruct(ScriptStruct);
+		}
+		else if (Var.VarType.IsMap() && Var.VarType.PinValueType.TerminalCategory == UEdGraphSchema_K2::PC_Struct)
+		{
+			// If there is no ValueType object then the variable is invalid
+			bIsInvalid = !IsValidStruct(Cast<UScriptStruct>(Var.VarType.PinValueType.TerminalSubCategoryObject.Get()));
+		}
+
+		// If this variable is invalid then display a warning
+		if (bIsInvalid)
+		{
+			DisplayList += Var.FriendlyName.IsEmpty() ? Var.VarName.ToString() : Var.FriendlyName;
+			DisplayList += TEXT("\n");
+			ZombieMemberNames.Add(Var.VarName);
+		}
+	}
+
+	if (ZombieMemberNames.Num())
+	{
+		UE_LOGF(LogBlueprint, Warning, "The following member variables in blueprint '%ls' have invalid type. Removing them.\n\n%ls", *Blueprint->GetFullName(), *DisplayList);
+
+		Blueprint->Modify();
+
+		for (const FName& Name : ZombieMemberNames)
+		{
+			Blueprint->NewVariables.RemoveAll([Name](const FBPVariableDescription& Desc){ return Desc.VarName == Name; });
+			FBlueprintEditorUtils::RemoveVariableNodes(Blueprint, Name);
+		}
+	}
 }
 
 struct FConformCallsToParentFunctionUtils
@@ -7079,8 +7244,8 @@ namespace
 				ensure(TargetFunction != ActualTargetFunction);
 				if (!ensure(!TargetFunction || TargetFunction->IsSignatureCompatibleWith(ActualTargetFunction)))
 				{
-					UE_LOG(LogBlueprint, Error
-						, TEXT("FixOverriddenEventSignature function \"%s\" is not compatible with \"%s\" node \"%s\"")
+					UE_LOGF(LogBlueprint, Error
+						, "FixOverriddenEventSignature function \"%ls\" is not compatible with \"%ls\" node \"%ls\""
 						, *GetPathNameSafe(ActualTargetFunction), *GetPathNameSafe(TargetFunction), *GetPathNameSafe(EventNode));
 				}
 
@@ -7407,10 +7572,11 @@ static void ConformInterfaceByName(UBlueprint* Blueprint, FBPInterfaceDescriptio
 
 					// rename to free up the graph's name.. which may be needed by an inherited function
 					// alternatively we could move this into the functions list?
+					// REN_AllowPackageLinkerMismatch is passed to not have to force load completion before renaming
 					CurrentGraph->Rename(
 						nullptr,
 						CurrentGraph->GetOuter(),
-						REN_DoNotDirty | REN_DontCreateRedirectors);
+						REN_DoNotDirty | REN_DontCreateRedirectors | (Blueprint->bIsRegeneratingOnLoad ? REN_AllowPackageLinkerMismatch : 0));
 					// removing from root, standalone, and public is defensive to make sure it is not saved:
 					CurrentGraph->ClearFlags(RF_Standalone | RF_Public);
 					CurrentGraph->RemoveFromRoot();
@@ -7550,7 +7716,7 @@ void FBlueprintEditorUtils::UpdateOutOfDateAnimBlueprints(UBlueprint* InBlueprin
 					UEdGraph* FuncGraph = AnimBlueprint->FunctionGraphs[i];
 					if ((FuncGraph != nullptr) && (FuncGraph->GetFName() == UEdGraphSchema_K2::GN_AnimGraph))
 					{
-						UE_LOG(LogBlueprint, Log, TEXT("!!! Removing AnimGraph from %s, because it has a parent anim blueprint that defines the AnimGraph"), *AnimBlueprint->GetPathName());
+						UE_LOGF(LogBlueprint, Log, "!!! Removing AnimGraph from %ls, because it has a parent anim blueprint that defines the AnimGraph", *AnimBlueprint->GetPathName());
 						AnimBlueprint->FunctionGraphs.RemoveAt(i);
 						break;
 					}
@@ -7588,9 +7754,9 @@ void FBlueprintEditorUtils::UpdateOutOfDateCompositeWithOuter(UBlueprint* Bluepr
 				if (BoundGraph->GetOuter() != Node)
 				{
 					// change the outer of the BoundGraph to be the composite node instead of the OuterGraph
-					if (false == BoundGraph->Rename(*BoundGraph->GetName(), Node, REN_DontCreateRedirectors))
+					if (false == BoundGraph->Rename(*BoundGraph->GetName(), Node, (BoundGraph->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad) ? REN_AllowPackageLinkerMismatch : 0) | REN_DontCreateRedirectors))
 					{
-						UE_LOG(LogBlueprintDebug, Log, TEXT("CompositeNode: On Blueprint '%s' could not fix Outer() for BoundGraph of composite node '%s'"), *Blueprint->GetPathName(), *Node->GetName());
+						UE_LOGF(LogBlueprintDebug, Log, "CompositeNode: On Blueprint '%ls' could not fix Outer() for BoundGraph of composite node '%ls'", *Blueprint->GetPathName(), *Node->GetName());
 					}
 				}
 			}
@@ -7623,8 +7789,8 @@ void FBlueprintEditorUtils::UpdateComponentTemplates(UBlueprint* Blueprint)
 			// fix up AddComponent nodes that don't have their own unique template objects
 			if (ReferencedTemplates.Contains(ActorComp))
 			{
-				UE_LOG(LogBlueprint, Warning,
-					TEXT("Blueprint '%s' has an AddComponent node '%s' with a non-unique component template name (%s). Moving it to a new template object with a unique name. Re-save the Blueprint to remove this warning on the next load."),
+				UE_LOGF(LogBlueprint, Warning,
+					"Blueprint '%ls' has an AddComponent node '%ls' with a non-unique component template name (%ls). Moving it to a new template object with a unique name. Re-save the Blueprint to remove this warning on the next load.",
 					*Blueprint->GetPathName(), *ComponentNode->GetPathName(), *ActorComp->GetName());
 
 				ComponentNode->MakeNewComponentTemplate();
@@ -7954,7 +8120,7 @@ UTimelineTemplate* FBlueprintEditorUtils::AddNewTimeline(UBlueprint* Blueprint, 
 	UTimelineTemplate* Timeline = Blueprint->FindTimelineTemplateByVariableName(TimelineVarName);
 	if (Timeline != nullptr)
 	{
-		UE_LOG(LogBlueprint, Log, TEXT("AddNewTimeline: Blueprint '%s' already contains a timeline called '%s'"), *Blueprint->GetPathName(), *TimelineVarName.ToString());
+		UE_LOGF(LogBlueprint, Log, "AddNewTimeline: Blueprint '%ls' already contains a timeline called '%ls'", *Blueprint->GetPathName(), *TimelineVarName.ToString());
 		return nullptr;
 	}
 	else
@@ -8073,7 +8239,7 @@ bool FBlueprintEditorUtils::RenameTimeline(UBlueprint* Blueprint, const FName Ol
 			{
 				ExistingObject->Rename(*MakeUniqueObjectName(ExistingObject->GetOuter(), ExistingObject->GetClass(), ExistingObject->GetFName()).ToString());
 			}
-			Template->Rename(*NewTemplateName, Template->GetOuter(), REN_None);
+			Template->Rename(*NewTemplateName, Template->GetOuter(), (Blueprint->bIsRegeneratingOnLoad ? REN_AllowPackageLinkerMismatch : REN_None));
 			Blueprint->Timelines.Add(Template);
 
 			// Validate child blueprints and adjust variable names to avoid a potential name collision
@@ -8260,13 +8426,13 @@ public:
 				for (int i = 0; i < ChildElementHandles.Num(); ++i)
 				{
 					FTypedElementHandle ChildElementHandle = ChildElementHandles[i];
-					if (ITypedElementHierarchyInterface* ChildElementHierarchyInterface = Registry->GetElementInterface<ITypedElementHierarchyInterface>(ChildElementHandle))
+					if (TTypedElement<ITypedElementHierarchyInterface> ChildElementHierarchyInterface = Registry->GetElement<ITypedElementHierarchyInterface>(ChildElementHandle))
 					{
-						ChildElementHierarchyInterface->GetChildElements(ChildElementHandle, ChildElementHandles, true);
+						ChildElementHierarchyInterface.GetChildElements(ChildElementHandles, true);
 					}
-					if (ITypedElementObjectInterface* ChildElementObjectInterface = Registry->GetElementInterface<ITypedElementObjectInterface>(ChildElementHandle))
+					if (TTypedElement<ITypedElementObjectInterface> ChildElementObjectInterface = Registry->GetElement<ITypedElementObjectInterface>(ChildElementHandle))
 					{
-						if (UObject* ChildObject = ChildElementObjectInterface->GetObject(ChildElementHandle))
+						if (UObject* ChildObject = ChildElementObjectInterface.GetObject())
 						{
 							OutPotentialReferencerObjects.Add(ChildObject);
 						}
@@ -8546,7 +8712,7 @@ bool FBlueprintEditorUtils::KismetDiagnosticExec(const TCHAR* InStream, FOutputD
 	}
 	else if (FParse::Command(&Str, TEXT("ListOrphanClasses")))
 	{
-		UE_LOG(LogBlueprintDebug, Log, TEXT("--- LISTING ORPHANED CLASSES ---"));
+		UE_LOGF(LogBlueprintDebug, Log, "--- LISTING ORPHANED CLASSES ---");
 		for( TObjectIterator<UClass> it; it; ++it )
 		{
 			UClass* CurrClass = *it;
@@ -8556,7 +8722,7 @@ bool FBlueprintEditorUtils::KismetDiagnosticExec(const TCHAR* InStream, FOutputD
 				{
 					if( CurrClass != GeneratingBP->GeneratedClass && CurrClass != GeneratingBP->SkeletonGeneratedClass )
 					{
-						UE_LOG(LogBlueprintDebug, Log, TEXT(" - %s"), *CurrClass->GetFullName());				
+						UE_LOGF(LogBlueprintDebug, Log, " - %ls", *CurrClass->GetFullName());				
 					}
 				}	
 			}
@@ -8566,13 +8732,13 @@ bool FBlueprintEditorUtils::KismetDiagnosticExec(const TCHAR* InStream, FOutputD
 	}
 	else if (FParse::Command(&Str, TEXT("ListRootSetObjects")))
 	{
-		UE_LOG(LogBlueprintDebug, Log, TEXT("--- LISTING ROOTSET OBJ ---"));
+		UE_LOGF(LogBlueprintDebug, Log, "--- LISTING ROOTSET OBJ ---");
 		for( FThreadSafeObjectIterator it; it; ++it )
 		{
 			UObject* CurrObj = *it;
 			if( CurrObj->IsRooted() )
 			{
-				UE_LOG(LogBlueprintDebug, Log, TEXT(" - %s"), *CurrObj->GetFullName());
+				UE_LOGF(LogBlueprintDebug, Log, " - %ls", *CurrObj->GetFullName());
 			}
 		}
 	}
@@ -8620,6 +8786,7 @@ public:
 			InFilterFuncs->IfInChildOfClassesSet(DisallowedChildrenOfClasses, InClass) != EFilterReturn::Passed && 
 			InFilterFuncs->IfInClassesSet(DisallowedClasses, InClass) != EFilterReturn::Passed &&
 			!InClass->HasAnyClassFlags(CLASS_Deprecated) &&
+			(!InClass->HasAnyFlags(RF_Transient) || InClass->IsNative()) && InClass->GetPackage() != GetTransientPackage() &&
 			((bShowNativeOnly && InClass->HasAnyClassFlags(CLASS_Native)) || !bShowNativeOnly);
 	}
 
@@ -8943,6 +9110,15 @@ void FBlueprintEditorUtils::PostEditChangeBlueprintActors(UBlueprint* Blueprint,
 		{
 			// We know the class was derived from AActor because we checked the Blueprint->GeneratedClass.
 			AActor* Actor = static_cast<AActor*>(MatchingObj);
+			
+			// If worlds leak or GC hasn't been performed we'll have actors in invalid worlds and reconstructing
+			// them in PostEditChange will crash
+			UWorld* ActorWorld = Actor->GetWorld();
+			if (ActorWorld && (!IsValid(ActorWorld) || ActorWorld->IsCleanedUp()))
+			{
+				continue;
+			}
+
 			Actor->PostEditChange();
 
 			// Broadcast edit notification if necessary so that the level editor's detail panel is refreshed
@@ -9198,10 +9374,10 @@ bool FBlueprintEditorUtils::PropertyValueFromString_Direct(const FProperty* Prop
 			}
 			else
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogBlueprint,
 					Warning,
-					TEXT("Member 'Enum' of EnumProperty is nullptr, copy   operation would fail. You could ignore this message if you moved the enum class. EnumProperty name:'%s', OwningObject: '%s', outer of OwningObject: '%s', outer of outer: '%s'"),
+					"Member 'Enum' of EnumProperty is nullptr, copy   operation would fail. You could ignore this message if you moved the enum class. EnumProperty name:'%ls', OwningObject: '%ls', outer of OwningObject: '%ls', outer of outer: '%ls'",
 					*EnumProperty->GetName(),
 					*GetNameSafe(OwningObject),
 					*GetNameSafe(OwningObject ? OwningObject->GetOuter() : nullptr),
@@ -10194,6 +10370,22 @@ struct FComponentInstancingDataUtils
 	// Recursively gathers properties that differ from class/struct defaults, and fills out the cooked property list structure.
 	static void RecursivePropertyGather(UStruct* InStruct, const uint8* DataPtr, const uint8* DefaultDataPtr, FBlueprintCookedComponentInstancingData& OutData)
 	{
+		// Determines if a struct value matches the default value using native comparison only (if implemented).
+		auto IsNativeIdentical = [](const UScriptStruct* InStruct, const uint8* InValuePtr, const uint8* InDefaultValuePtr, uint32 PortFlags)
+		{
+			bool bIsIdentical = false;
+			UScriptStruct::ICppStructOps* CppStructOps = InStruct->GetCppStructOps();
+			if (CppStructOps
+				&& CppStructOps->HasIdentical()
+				&& CppStructOps->Identical(InValuePtr, InDefaultValuePtr, PortFlags, bIsIdentical))
+			{
+				return bIsIdentical;
+			}
+
+			// Not bound or no actual comparison was performed at the native level.
+			return true;
+		};
+
 		for (FProperty* Property = InStruct->PropertyLink; Property; Property = Property->PropertyLinkNext)
 		{
 			// Skip editor-only properties since they won't be compiled in a non-editor configuration. Also skip transient and deprecated properties since they won't be serialized on save/duplicate. 
@@ -10216,8 +10408,9 @@ struct FComponentInstancingDataUtils
 
 						RecursivePropertyGather(StructProperty->Struct, PropertyValue, DefaultPropertyValue, OutData);
 
-						// Prepend the struct property only if there is at least one changed sub-property.
-						if (NumChangedProperties < OutData.ChangedPropertyList.Num())
+						// Prepend the struct property only if there is at least one changed sub-property, or otherwise if there are any native differences.
+						if (NumChangedProperties < OutData.ChangedPropertyList.Num()
+							|| !IsNativeIdentical(StructProperty->Struct, PropertyValue, DefaultPropertyValue, PPF_None))
 						{
 							OutData.ChangedPropertyList.Insert(ChangedPropertyInfo, NumChangedProperties);
 						}
@@ -10245,8 +10438,9 @@ struct FComponentInstancingDataUtils
 
 									RecursivePropertyGather(InnerStructProperty->Struct, ArrayPropertyValue, DefaultArrayPropertyValue, OutData);
 
-									// Prepend the struct property only if there is at least one changed sub-property.
-									if (NumChangedArrayProperties < OutData.ChangedPropertyList.Num())
+									// Prepend the struct property only if there is at least one changed sub-property, or otherwise if there are any native differences.
+									if (NumChangedArrayProperties < OutData.ChangedPropertyList.Num()
+										|| !IsNativeIdentical(InnerStructProperty->Struct, ArrayPropertyValue, DefaultArrayPropertyValue, PPF_None))
 									{
 										OutData.ChangedPropertyList.Insert(ChangedArrayPropertyInfo, NumChangedArrayProperties);
 									}
@@ -10503,8 +10697,8 @@ static FAutoConsoleCommand AuditThreadSafeFunctions(
 	TEXT("Audit currently loaded thread safe functions. Writes results to the log."),
 	FConsoleCommandDelegate::CreateLambda([]()
 		{
-			UE_LOG(LogBlueprint, Display, TEXT("--- BEGIN audit all BlueprintThreadSafe functions ---"));
-			UE_LOG(LogBlueprint, Display, TEXT("Name, Path, Type, BPCallType"));
+			UE_LOGF(LogBlueprint, Display, "--- BEGIN audit all BlueprintThreadSafe functions ---");
+			UE_LOGF(LogBlueprint, Display, "Name, Path, Type, BPCallType");
 
 			for (TObjectIterator<UFunction> It; It; ++It)
 			{
@@ -10521,11 +10715,11 @@ static FAutoConsoleCommand AuditThreadSafeFunctions(
 
 						return TEXT("NotCallable");
 					}();
-					UE_LOG(LogBlueprint, Display, TEXT("%s, %s, %s, %s"), *Function->GetName(), *Function->GetPathName(), Native, Purity);
+					UE_LOGF(LogBlueprint, Display, "%ls, %ls, %ls, %ls", *Function->GetName(), *Function->GetPathName(), Native, Purity);
 				}
 			}
 
-			UE_LOG(LogBlueprint, Display, TEXT("--- END audit all BlueprintThreadSafe functions ---"));
+			UE_LOGF(LogBlueprint, Display, "--- END audit all BlueprintThreadSafe functions ---");
 		}));
 
 static FAutoConsoleCommand AuditFunctionCallsForBlueprint(
@@ -10542,18 +10736,18 @@ static FAutoConsoleCommand AuditFunctionCallsForBlueprint(
 			UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *InArgs[0]);
 			if (Blueprint == nullptr)
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("--- Could not load Blueprint %s ---"), *InArgs[0]);
+				UE_LOGF(LogBlueprint, Warning, "--- Could not load Blueprint %ls ---", *InArgs[0]);
 				return;
 			}
 
 			if (Blueprint->GeneratedClass == nullptr)
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("--- Blueprint %s as a null GeneratedClass ---"), *InArgs[0]);
+				UE_LOGF(LogBlueprint, Warning, "--- Blueprint %ls as a null GeneratedClass ---", *InArgs[0]);
 				return;
 			}
 
-			UE_LOG(LogBlueprint, Display, TEXT("--- BEGIN audit function calls for Blueprint %s ---"), *InArgs[0]);
-			UE_LOG(LogBlueprint, Display, TEXT("Name, Path, Type, BPCallType"));
+			UE_LOGF(LogBlueprint, Display, "--- BEGIN audit function calls for Blueprint %ls ---", *InArgs[0]);
+			UE_LOGF(LogBlueprint, Display, "Name, Path, Type, BPCallType");
 
 			struct FFunctionReferenceProcessor : public FSimpleReferenceProcessorBase
 			{
@@ -10571,7 +10765,7 @@ static FAutoConsoleCommand AuditFunctionCallsForBlueprint(
 
 							return TEXT("NotCallable");
 						}();
-						UE_LOG(LogBlueprint, Display, TEXT("%s, %s, %s, %s"), *Function->GetName(), *Function->GetOuterUClass()->GetPathName(), Native, Purity);
+						UE_LOGF(LogBlueprint, Display, "%ls, %ls, %ls, %ls", *Function->GetName(), *Function->GetOuterUClass()->GetPathName(), Native, Purity);
 					}
 				}
 			} Processor;
@@ -10582,7 +10776,7 @@ static FAutoConsoleCommand AuditFunctionCallsForBlueprint(
 			Context.SetInitialObjectsUnpadded(InitialObjects);
 			CollectReferences(Processor, Context);
 
-			UE_LOG(LogBlueprint, Display, TEXT("--- END audit all BlueprintThreadSafe functions ---"));
+			UE_LOGF(LogBlueprint, Display, "--- END audit all BlueprintThreadSafe functions ---");
 		}));
 
 

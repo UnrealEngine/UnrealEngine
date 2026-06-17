@@ -143,20 +143,21 @@ FUniqueNetIdRepl GetFirstPlayerAccountId(UWorld* World)
 }
 }
 
-bool AOnlineBeaconClient::InitClient(FURL& URL)
+bool AOnlineBeaconClient::InitClient(const FOnlineBeaconClientInitParams& Params)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_OnlineBeaconClient_InitClient);
 
 	bool bSuccess = false;
 
-	if(URL.Valid)
+	if(Params.URL.Valid)
 	{
 		if (InitBase() && NetDriver)
 		{
 			NetDriver->SetWorld(GetWorld());
+			NetDriver->SetReplicateTransactionally(Params.bReplicateTransactionally);
 
 			FString Error;
-			if (NetDriver->InitConnect(this, URL, Error))
+			if (NetDriver->InitConnect(this, Params.URL, Error))
 			{
 				check(NetDriver->ServerConnection);
 				UWorld* World = GetWorld();
@@ -210,35 +211,42 @@ bool AOnlineBeaconClient::InitClient(FURL& URL)
 					else
 					{
 						// an error must have occurred during BeginHandshaking
-						UE_LOG(LogBeacon, Warning, TEXT("AOnlineBeaconClient::InitClient BeginHandshaking failed"));
+						UE_LOGF(LogBeacon, Warning, "AOnlineBeaconClient::InitClient BeginHandshaking failed");
 
 						// if the connection is still pending, notify of failure
 						if (GetConnectionState() == EBeaconConnectionState::Pending)
 						{
 							SetConnectionState(EBeaconConnectionState::Invalid);
-							OnFailure();
+							AOnlineBeacon::OnFailure(EBeaconFailureReason::InitFailure, TEXTVIEW("beacon_client_init_handshake_failure"));
 						}
 					}
 				}
 				else
 				{
 					// error initializing the network stack, no world...
-					UE_LOG(LogBeacon, Log, TEXT("AOnlineBeaconClient::InitClient failed - no world"));
+					UE_LOGF(LogBeacon, Log, "AOnlineBeaconClient::InitClient failed - no world");
 					SetConnectionState(EBeaconConnectionState::Invalid);
-					OnFailure();
+					AOnlineBeacon::OnFailure(EBeaconFailureReason::InitFailure, TEXTVIEW("beacon_client_init_no_world"));
 				}
 			}
 			else
 			{
 				// error initializing the network stack...
-				UE_LOG(LogBeacon, Log, TEXT("AOnlineBeaconClient::InitClient failed"));
+				UE_LOGF(LogBeacon, Log, "AOnlineBeaconClient::InitClient failed");
 				SetConnectionState(EBeaconConnectionState::Invalid);
-				OnFailure();
+				AOnlineBeacon::OnFailure(EBeaconFailureReason::InitFailure, TEXTVIEW("beacon_client_init_failure"));
 			}
 		}
 	}
 
 	return bSuccess;
+}
+
+bool AOnlineBeaconClient::InitClient(FURL& URL)
+{
+	FOnlineBeaconClientInitParams Params;
+	Params.URL = URL;
+	return InitClient(Params);
 }
 
 void AOnlineBeaconClient::Tick(float DeltaTime)
@@ -250,8 +258,8 @@ void AOnlineBeaconClient::Tick(float DeltaTime)
 		if (((ConnectionState == EBeaconConnectionState::Pending) || (ConnectionState == EBeaconConnectionState::Open)) &&
 			(NetDriver->ServerConnection->GetConnectionState() == USOCK_Closed))
 		{
-			UE_LOG(LogBeacon, Verbose, TEXT("Client beacon (%s) socket has closed, triggering failure."), *GetName());
-			OnFailure();
+			UE_LOGF(LogBeacon, Verbose, "Client beacon (%ls) socket has closed, triggering failure.", *GetName());
+			AOnlineBeacon::OnFailure(EBeaconFailureReason::TransportError, TEXTVIEW("beacon_client_connection_closed_remotely"));
 		}
 	}
 }
@@ -306,20 +314,22 @@ void AOnlineBeaconClient::SendInitialJoin()
 		}
 		else if (GetConnectionState() == EBeaconConnectionState::Pending)
 		{
-			UE_LOG(LogNet, Error, TEXT("AOnlineBeaconClient::SendInitialJoin: EncryptionToken is empty when 'net.AllowEncryption' requires it."));
+			UE_LOGF(LogNet, Error, "AOnlineBeaconClient::SendInitialJoin: EncryptionToken is empty when 'net.AllowEncryption' requires it.");
 
 			SetConnectionState(EBeaconConnectionState::Invalid);
-			OnFailure();
+			Super::OnFailure(EBeaconFailureReason::EncryptionFailure, TEXTVIEW("beacon_client_empty_encryption_token"));
 		}
 	}
 }
 
 void AOnlineBeaconClient::OnFailure()
 {
-	UE_LOG(LogBeacon, Verbose, TEXT("Client beacon (%s) connection failure, handling connection timeout."), *GetName());
+	UE_LOGF(LogBeacon, Verbose, "Client beacon (%ls) connection failure, handling connection timeout.", *GetName());
 	SetConnectionState(EBeaconConnectionState::Invalid);
 	HostConnectionFailure.ExecuteIfBound();
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Super::OnFailure();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 
@@ -327,7 +337,7 @@ void AOnlineBeaconClient::OnFailure()
 
 void AOnlineBeaconClient::ClientOnConnected_Implementation()
 {
-	UE_LOG(LogBeacon, Verbose, TEXT("%s: Received first RPC from server"), *GetName());
+	UE_LOGF(LogBeacon, Verbose, "%ls: Received first RPC from server", *GetName());
 
 	SetConnectionState(EBeaconConnectionState::Open);
 	BeaconConnection->SetConnectionState(USOCK_Open);
@@ -390,7 +400,7 @@ void AOnlineBeaconClient::NotifyControlMessage(UNetConnection* Connection, uint8
 
 		// We are the client
 #if !(UE_BUILD_SHIPPING && WITH_EDITOR)
-		UE_LOG(LogBeacon, Log, TEXT("%s[%s] Client received: %s"), *GetName(), *Connection->GetName(), FNetControlMessageInfo::GetName(MessageType));
+		UE_LOGF(LogBeacon, Log, "%ls[%ls] Client received: %ls", *GetName(), *Connection->GetName(), FNetControlMessageInfo::GetName(MessageType));
 #endif
 		switch (MessageType)
 		{
@@ -414,8 +424,8 @@ void AOnlineBeaconClient::NotifyControlMessage(UNetConnection* Connection, uint8
 					else
 					{
 						// Force close the session
-						UE_LOG(LogBeacon, Warning, TEXT("%s: No delegate available to handle encryption ack, disconnecting."), *Connection->GetName());
-						OnFailure();
+						UE_LOGF(LogBeacon, Warning, "%ls: No delegate available to handle encryption ack, disconnecting.", *Connection->GetName());
+						AOnlineBeacon::OnFailure(EBeaconFailureReason::EncryptionFailure, TEXTVIEW("beacon_client_encryption_delegate_missing"));
 					}
 				}
 				break;
@@ -453,8 +463,8 @@ void AOnlineBeaconClient::NotifyControlMessage(UNetConnection* Connection, uint8
 			else
 			{
 				// Force close the session
-				UE_LOG(LogBeacon, Warning, TEXT("%s: Unable to parse challenge request message."), *Connection->GetName());
-				OnFailure();
+				UE_LOGF(LogBeacon, Warning, "%ls: Unable to parse challenge request message.", *Connection->GetName());
+				AOnlineBeacon::OnFailure(EBeaconFailureReason::TransportError, TEXTVIEW("beacon_client_parse_challenge_error"));
 			}
 			break;
 		}
@@ -472,8 +482,8 @@ void AOnlineBeaconClient::NotifyControlMessage(UNetConnection* Connection, uint8
 				else
 				{
 					// Force close the session
-					UE_LOG(LogBeacon, Log, TEXT("Beacon close from invalid beacon type"));
-					OnFailure();
+					UE_LOGF(LogBeacon, Log, "Beacon close from invalid beacon type");
+					AOnlineBeacon::OnFailure(EBeaconFailureReason::VersionMismatch, TEXTVIEW("beacon_client_invalid_beacon_type"));
 				}
 				break;
 			}
@@ -496,16 +506,21 @@ void AOnlineBeaconClient::NotifyControlMessage(UNetConnection* Connection, uint8
 						if (!Connection->Driver->bNoTimeouts)
 						{
 							float Timeout = Connection->GetTimeoutValue();
-							UE_LOG(LogBeacon, Verbose, TEXT("%s: Waiting for first RPC from server, timeout: %.3f"), *GetName(), Timeout);
-							FTimerDelegate TimerDelegate = FTimerDelegate::CreateUObject(this, &AOnlineBeaconClient::OnFailure);
+							UE_LOGF(LogBeacon, Verbose, "%ls: Waiting for first RPC from server, timeout: %.3f", *GetName(), Timeout);
+							FTimerDelegate TimerDelegate;
+							TimerDelegate.BindWeakLambda(this, [this]() mutable
+								{
+									this->AOnlineBeacon::OnFailure(EBeaconFailureReason::TimeOut, TEXTVIEW("beacon_client_rpc_timeout"));
+								});
+							
 							GetWorldTimerManager().SetTimer(TimerHandle_OnFailure, TimerDelegate, Timeout, false);
 						}
 					}
 					else
 					{
 						// Force close the session
-						UE_LOG(LogBeacon, Log, TEXT("Beacon close from invalid NetGUID"));
-						OnFailure();
+						UE_LOGF(LogBeacon, Log, "Beacon close from invalid NetGUID");
+						AOnlineBeacon::OnFailure(EBeaconFailureReason::TransportError, TEXTVIEW("beacon_client_invalid_netguid"));
 					}
 				}
 
@@ -546,8 +561,8 @@ void AOnlineBeaconClient::NotifyControlMessage(UNetConnection* Connection, uint8
 					}
 
 					// Force close the session
-					UE_LOG(LogBeacon, Log, TEXT("Beacon close from NMT_Failure %s"), *ErrorMsg);
-					OnFailure();
+					UE_LOGF(LogBeacon, Log, "Beacon close from NMT_Failure %ls", *ErrorMsg);
+					AOnlineBeacon::OnFailure(EBeaconFailureReason::TransportError, TEXTVIEW("beacon_client_nmt_failure"));
 				}
 
 				break;
@@ -557,8 +572,8 @@ void AOnlineBeaconClient::NotifyControlMessage(UNetConnection* Connection, uint8
 		default:
 			{
 				// Force close the session
-				UE_LOG(LogBeacon, Log, TEXT("Beacon close from unexpected control message"));
-				OnFailure();
+				UE_LOGF(LogBeacon, Log, "Beacon close from unexpected control message");
+				AOnlineBeacon::OnFailure(EBeaconFailureReason::TransportError, TEXTVIEW("beacon_client_unexpected_control_message"));
 				break;
 			}
 		}
@@ -596,20 +611,20 @@ void AOnlineBeaconClient::FinalizeEncryptedConnection(const FEncryptionKeyRespon
 			else
 			{
 				FString ResponseStr(LexToString(Response.Response));
-				UE_LOG(LogBeacon, Warning, TEXT("AOnlineBeaconClient::FinalizeEncryptedConnection: encryption failure [%s] %s"), *ResponseStr, *Response.ErrorMsg);
-				OnFailure();
+				UE_LOGF(LogBeacon, Warning, "AOnlineBeaconClient::FinalizeEncryptedConnection: encryption failure [%ls] %ls", *ResponseStr, *Response.ErrorMsg);
+				AOnlineBeacon::OnFailure(EBeaconFailureReason::EncryptionFailure, TEXTVIEW("beacon_client_encryption_failure"));
 			}
 		}
 		else
 		{
-			UE_LOG(LogBeacon, Warning, TEXT("AOnlineBeaconClient::FinalizeEncryptedConnection: connection in invalid state. %s"), *Connection->Describe());
-			OnFailure();
+			UE_LOGF(LogBeacon, Warning, "AOnlineBeaconClient::FinalizeEncryptedConnection: connection in invalid state. %ls", *Connection->Describe());
+			AOnlineBeacon::OnFailure(EBeaconFailureReason::TransportError, TEXTVIEW("beacon_client_invalid_state_connection"));
 		}
 	}
 	else
 	{
-		UE_LOG(LogBeacon, Warning, TEXT("AOnlineBeaconClient::FinalizeEncryptedConnection: Connection is null."));
-		OnFailure();
+		UE_LOGF(LogBeacon, Warning, "AOnlineBeaconClient::FinalizeEncryptedConnection: Connection is null.");
+		AOnlineBeacon::OnFailure(EBeaconFailureReason::TransportError, TEXTVIEW("beacon_client_null_connection"));
 	}
 }
 

@@ -84,13 +84,13 @@ void UWebSocketConnection::LowLevelSend(void* Data, int32 CountBits, FOutPacketT
 
 	if (CountBits > (MaxPacket * 8))
 	{
-		UE_LOG( LogNet, Warning, TEXT( "UWebSocketConnection::LowLevelSend: CountBytes > MaxPacketSize! Count: %i, MaxPacket: %i %s" ), CountBytes, MaxPacket, *Describe() );
+		UE_LOGF( LogNet, Warning, "UWebSocketConnection::LowLevelSend: CountBytes > MaxPacketSize! Count: %i, MaxPacket: %i %ls", CountBytes, MaxPacket, *Describe() );
 	}
 
 	bool bBlockSend = false;
 
 #if !UE_BUILD_SHIPPING
-	UE_LOG(LogNetTraffic, VeryVerbose, TEXT("UWebSocketConnection::LowLevelSend: Address: %s, CountBytes: %i"), *LowLevelGetRemoteAddress(true), CountBytes);
+	UE_LOGF(LogNetTraffic, VeryVerbose, "UWebSocketConnection::LowLevelSend: Address: %ls, CountBytes: %i", *LowLevelGetRemoteAddress(true), CountBytes);
 
 	LowLevelSendDel.ExecuteIfBound((void*)DataToSend, CountBytes, bBlockSend);
 #endif
@@ -149,7 +149,7 @@ void UWebSocketConnection::FinishDestroy()
 void UWebSocketConnection::ReceivedRawPacket(void* Data,int32 Count)
 {
 #if !UE_BUILD_SHIPPING
-	UE_LOG(LogNetTraffic, VeryVerbose, TEXT("UWebSocketConnection::ReceivedRawPacket: Address: %s, Count: %i"), *LowLevelGetRemoteAddress(true), Count);
+	UE_LOGF(LogNetTraffic, VeryVerbose, "UWebSocketConnection::ReceivedRawPacket: Address: %ls, Count: %i", *LowLevelGetRemoteAddress(true), Count);
 #endif
 
 	if (Count == 0 ||   // nothing to process
@@ -179,7 +179,7 @@ void UWebSocketConnection::ReceivedRawPacket(void* Data,int32 Count)
 			if (!UnProcessedPacket.bError && StatelessConnect->HasPassedChallenge(IncomingAddress, bRestartedHandshake) &&
 					!bRestartedHandshake)
 			{
-				UE_LOG(LogNet, Log, TEXT("Server accepting post-challenge connection from: %s"), *(IncomingAddress->ToString(false)));
+				UE_LOGF(LogNet, Log, "Server accepting post-challenge connection from: %ls", *(IncomingAddress->ToString(false)));
 				// Set the initial packet sequence from the handshake data
 				if (StatelessConnectComponent.IsValid())
 				{
@@ -195,7 +195,7 @@ void UWebSocketConnection::ReceivedRawPacket(void* Data,int32 Count)
 				}
 
 				bChallengeHandshake = false; // i.e. bPassedChallenge
-				UE_LOG(LogNet, Warning, TEXT("UWebSocketConnection::bChallengeHandshake: %s"), *LowLevelDescribe());
+				UE_LOGF(LogNet, Warning, "UWebSocketConnection::bChallengeHandshake: %ls", *LowLevelDescribe());
 				Count = FMath::DivideAndRoundUp(UnProcessedPacket.CountBits, 8);
 				if (Count > 0)
 				{

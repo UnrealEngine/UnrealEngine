@@ -193,7 +193,7 @@ void FPacketCaptureArchive::SerializePacket(void* PacketData, uint32& PacketSize
 		// Max 128MB packet - excessive, but this is not meant to be a perfect security check
 		if (PacketBufferSize < PacketSize || !ensure(PacketSize <= 134217728))
 		{
-			UE_LOG(OodleNetworkHandlerComponentLog, Warning, TEXT("Bad PacketSize value '%i' in loading packet capture file"), PacketSize);
+			UE_LOGF(OodleNetworkHandlerComponentLog, Warning, "Bad PacketSize value '%i' in loading packet capture file", PacketSize);
 			SetError();
 
 			return;
@@ -253,7 +253,7 @@ void FPacketCaptureArchive::AppendPacketFile(FPacketCaptureArchive& InPacketFile
 
 		if (InPacketFile.IsError())
 		{
-			UE_LOG(OodleNetworkHandlerComponentLog, Warning, TEXT("Error reading packet capture data. Skipping rest of file."));
+			UE_LOGF(OodleNetworkHandlerComponentLog, Warning, "Error reading packet capture data. Skipping rest of file.");
 
 			break;
 		}
@@ -317,7 +317,7 @@ uint32 FPacketCaptureArchive::GetPacketCount()
 			}
 			else
 			{
-				UE_LOG(OodleNetworkHandlerComponentLog, Warning, TEXT("Skipping packet file because it is malformed."));
+				UE_LOGF(OodleNetworkHandlerComponentLog, Warning, "Skipping packet file because it is malformed.");
 			}
 		}
 	}

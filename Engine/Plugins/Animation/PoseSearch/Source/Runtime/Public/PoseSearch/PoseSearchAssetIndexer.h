@@ -112,24 +112,21 @@ public:
 #endif // ENABLE_ANIM_DEBUG
 
 private:
-	POSESEARCH_API int32 GetVectorIdx(int32 SampleIdx) const;
+	int32 GetVectorIdx(int32 SampleIdx) const;
 
 	// Returns the animation (world) space transform of the bone Schema.BoneReferences[SchemaBoneIdx] at time SampleTime
-	// bClamped will be true if SampleTime is outside the animation duration boundaries
-	POSESEARCH_API FTransform GetTransform(float SampleTime, const FRole& Role, bool& bClamped, int8 SchemaBoneIdx = RootSchemaBoneIdx);
-	POSESEARCH_API FTransform GetTransform(float SampleTime, int32 RoleIndex, bool& bClamped, const FBoneReference& BoneReference);
+	FTransform GetTransform(float SampleTime, const FRole& Role, int8 SchemaBoneIdx = RootSchemaBoneIdx);
+	FTransform GetTransform(float SampleTime, int32 RoleIndex, const FBoneReference& BoneReference);
 	
 	// Returns the value of float curve CurveName at time SampleTime
-	POSESEARCH_API float GetSampleCurveValueInternal(float SampleTime, const FName& CurveName, const FRole& Role);
+	float GetSampleCurveValueInternal(float SampleTime, const FName& CurveName, const FRole& Role);
 
 	// Returns the component space transform of the bone Schema.BoneReferences[SchemaBoneIdx] at time SampleTime
-	// bClamped will be true if SampleTime is outside the animation duration boundaries
-	POSESEARCH_API FTransform GetComponentSpaceTransform(float SampleTime, const FRole& Role, bool& bClamped, int8 SchemaBoneIdx = RootSchemaBoneIdx);
+	FTransform GetComponentSpaceTransform(float SampleTime, const FRole& Role, int8 SchemaBoneIdx = RootSchemaBoneIdx);
 
 	// Returns OutSamplePosition as the displacement of the bone Schema.BoneReferences[SchemaSampleBoneIdx] position at time SampleTime relative to the
 	// position of the bone Schema.BoneReferences[SchemaOriginBoneIdx] at time OriginTime in root bone space
-	// bClamped will be true if SampleTime or OriginTime are outside the animation duration boundaries
-	POSESEARCH_API bool GetSamplePositionInternal(FVector& OutSamplePosition, float SampleTime, float OriginTime, bool& bClamped, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, int32 SamplingAttributeId);
+	bool GetSamplePositionInternal(FVector& OutSamplePosition, float SampleTime, float OriginTime, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, int32 SamplingAttributeId);
 
 	struct FCachedCSPose : public FCSPose<FCompactHeapPose>
 	{
@@ -145,7 +142,6 @@ private:
 	struct FCachedEntry
 	{
 		float SampleTime = 0.f;
-		bool bClamped = false;
 
 		// RootTransform and ComponentSpacePose are stored mirrored in case SearchIndexAsset.IsMirrored
 		TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> RootTransform;
@@ -153,12 +149,11 @@ private:
 		TArray<FBlendedHeapCurve, TInlineAllocator<PreallocatedRolesNum>> Curves;
 	};
 
-	POSESEARCH_API void GetSampleInfo(float SampleTime, int32 RoleIndex, FTransform& OutRootTransform, float& OutClipTime, bool& bOutClamped) const;
-	POSESEARCH_API FTransform MirrorTransform(const FTransform& Transform, int32 RoleIndex) const;
-	POSESEARCH_API FCachedEntry& GetEntry(float SampleTime);
-	POSESEARCH_API FTransform CalculateComponentSpaceTransform(FCachedEntry& Entry, const FBoneReference& BoneReference, int32 RoleIndex);
+	FTransform MirrorTransform(const FTransform& Transform, int32 RoleIndex) const;
+	FCachedEntry& GetEntry(float SampleTime);
+	FTransform CalculateComponentSpaceTransform(FCachedEntry& Entry, const FBoneReference& BoneReference, int32 RoleIndex);
 
-	POSESEARCH_API void ComputeStats();
+	void ComputeStats();
 
 	TArray<FBoneContainer> BoneContainers;
 	TMap<float, FCachedEntry> CachedEntries;

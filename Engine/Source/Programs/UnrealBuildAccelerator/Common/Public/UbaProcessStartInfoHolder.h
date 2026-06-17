@@ -18,7 +18,7 @@ namespace uba
 		u64 workingDirLen = 0;
 		if (workingDir)
 			workingDirLen = TStrlen(workingDir);
-		FixPath2(fileName, workingDir, workingDirLen, buffer, sizeof_array(buffer), &charLen);
+		FixPath2(fileName, ~0u, workingDir, workingDirLen, buffer, sizeof_array(buffer), &charLen);
 		out.Append(buffer);
 	}
 
@@ -51,6 +51,9 @@ namespace uba
 
 			breadcrumbsStr = si.breadcrumbs;
 			breadcrumbs = breadcrumbsStr.c_str();
+
+			overlayFilesStr = si.overlayFiles;
+			overlayFiles = overlayFilesStr.c_str();
 		}
 
 		void Write(BinaryWriter& writer, const StringView& applicationOverride)
@@ -60,7 +63,7 @@ namespace uba
 				writer.WriteString(applicationOverride);
 			else
 				writer.WriteString(applicationStr);
-			writer.WriteString(argumentsStr);
+			writer.WriteLongString(argumentsStr, 1000);
 			writer.WriteString(workingDirStr);
 			writer.WriteString(logFileStr);
 			// ignore breadcrumbs here
@@ -74,7 +77,7 @@ namespace uba
 		{
 			descriptionStr = reader.ReadString();
 			applicationStr = reader.ReadString();
-			argumentsStr = reader.ReadString();
+			argumentsStr = reader.ReadLongString();
 			workingDirStr = reader.ReadString();
 			logFileStr = reader.ReadString();
 			// ignore breadcrumbs here
@@ -93,6 +96,10 @@ namespace uba
 			arguments = argumentsStr.c_str();
 			workingDir = workingDirStr.c_str();
 			logFile = logFileStr.c_str();
+
+			// The wire form was written by Write() from a Holder that had
+			// already been Expanded on the host — do not re-wrap it here.
+			expanded = true;
 		}
 
 		ProcessStartInfoHolder(const ProcessStartInfoHolder& o)
@@ -116,8 +123,16 @@ namespace uba
 			logFile = logFileStr.c_str();
 			breadcrumbsStr = o.breadcrumbsStr;
 			breadcrumbs = breadcrumbsStr.c_str();
+			overlayFilesStr = o.overlayFiles;
+			overlayFiles = overlayFilesStr.c_str();
 
 			weight = o.weight;
+			// Propagate the "already-expanded" flag so callers that copy an
+			// expanded Holder into a new one (ProcessImpl::Start does this via
+			// m_startInfo = startInfo) don't trigger a second wrap on the same
+			// command — the second wrap produces `-c "sh -c \"\\"...\""` which
+			// ParseArguments can't re-tokenize correctly.
+			expanded = o.expanded;
 		}
 
 		bool Expand();
@@ -130,6 +145,7 @@ namespace uba
 		TString workingDirStr;
 		TString logFileStr;
 		TString breadcrumbsStr;
+		TString overlayFilesStr;
 		float weight = 1.0f;
 
 		bool InternalExpand(const tchar* firstArgBegin, const tchar* firstArgEnd);

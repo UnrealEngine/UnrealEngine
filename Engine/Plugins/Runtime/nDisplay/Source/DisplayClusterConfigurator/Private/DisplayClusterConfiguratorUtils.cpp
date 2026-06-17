@@ -58,7 +58,7 @@ UDisplayClusterBlueprint* FDisplayClusterConfiguratorUtils::CreateBlueprintFromR
 		FNotificationInfo Info(FText::Format(LOCTEXT("FileExists", "Cannot create a new nDisplay blueprint with the name '{0}'. The file already exists."),
 			FText::FromName(BlueprintName)));
 
-		UE_LOG(DisplayClusterConfiguratorLog, Error, TEXT("Cannot create a new nDisplay blueprint with the name '%s'. The file already exists. To re-import right click on the file and use the context option instead."),
+		UE_LOGF(DisplayClusterConfiguratorLog, Error, "Cannot create a new nDisplay blueprint with the name '%ls'. The file already exists. To re-import right click on the file and use the context option instead.",
 			*BlueprintNameStr);
 		
 		Info.bUseLargeFont = false;

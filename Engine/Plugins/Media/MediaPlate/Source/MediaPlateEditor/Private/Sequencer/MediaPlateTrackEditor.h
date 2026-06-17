@@ -61,6 +61,10 @@ public:
 
 private:
 	/**
+	 * Callback for enabling the action to add a media track to an object binding.
+	 */
+	bool HandleAddMediaTrackToObjectBindingMenuEntryCanExecute(TArray<FGuid> InObjectBindingID);
+	/**
 	 * Callback for adding a media track to an object binding.
 	 */
 	void HandleAddMediaTrackToObjectBindingMenuEntryExecute(TArray<FGuid> InObjectBindingID);

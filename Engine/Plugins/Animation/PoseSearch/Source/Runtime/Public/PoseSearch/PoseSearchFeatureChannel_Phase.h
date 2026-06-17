@@ -62,6 +62,10 @@ public:
 	virtual FName GetNormalizationGroup() const override { return NormalizationGroup; }
 	virtual const UE::PoseSearch::FRole GetDefaultRole() const override { return SampleRole; }
 #endif
+
+#if WITH_EDITORONLY_DATA
+	virtual FLinearColor GetDebugColor() const override { return DebugColor; }
+#endif // WITH_EDITORONLY_DATA
 };
 
 #undef UE_API

@@ -21,16 +21,36 @@ namespace UE::DaySequence
 	TEXT("When true, Day Sequence Modifier Volumes attempt to initialize transient modifier components for all local players."),
 	ECVF_Default
 	);
+
+	static TAutoConsoleVariable<bool> CVarModifierVolumeCanDisableModifiersDuringSplitscreen(
+	TEXT("DaySequence.ModifierVolume.CanDisableModifiersDuringSplitscreen"),
+	true,
+	TEXT("When true and splitscreen support is not enabled, the modifier volume will disable all managed modifier components."),
+	ECVF_Default
+	);
+
+	static TAutoConsoleVariable<bool> CVarModifierVolumeCanReplaceBlendTargets(
+	TEXT("DaySequence.ModifierVolume.CanReplaceBlendTargets"),
+	true,
+	TEXT("When true, the modifier will attempt to detect when a local player is assigned a new player controller and will use the new controller for the associated modifier's blend target."),
+	ECVF_Default
+	);
 }
 
 ADaySequenceModifierVolume::ADaySequenceModifierVolume(const FObjectInitializer& Init)
 : Super(Init)
 , bEnableSplitscreenSupport(false)
 {
-	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bCanEverTick = false;
+
+#if WITH_EDITORONLY_DATA
+	// This is not generally safe. It is only safe if the modifier is in volume mode and
+	// the spatial loading threshold distance is greater than the radius of the volume.
+	bIsSpatiallyLoaded = false;
+#endif
 	
 	DaySequenceModifier = CreateDefaultSubobject<UDaySequenceModifierComponent>(TEXT("DaySequenceModifier"));
-	DaySequenceModifier->SetupAttachment(RootComponent);
+	SetRootComponent(DaySequenceModifier);
 
 	DefaultBox = CreateDefaultSubobject<UBoxComponent>(TEXT("Box"));
 	DefaultBox->SetupAttachment(DaySequenceModifier);
@@ -80,6 +100,11 @@ void ADaySequenceModifierVolume::Initialize()
 		return;
 	}
 
+	if (DaySequenceModifier)
+	{
+		DaySequenceModifier->GetOnPostEnableModifier().AddUniqueDynamic(this, &ADaySequenceModifierVolume::OnPostEnableModifier);
+	}
+
 	if (const UWorld* World = GetWorld())
 	{
 #if WITH_EDITOR
@@ -97,11 +122,11 @@ void ADaySequenceModifierVolume::Initialize()
 		
 		if (World->IsGameWorld())
 		{
-			auto HandleNewPlayerController = [this](APlayerController* PlayerController)
+			auto HandleNewPlayerController = [](ADaySequenceModifierVolume* DSMV, APlayerController* PlayerController)
 			{
-				if (PlayerController->IsLocalController())
+				if (DSMV && PlayerController->IsLocalController())
 				{
-					CreatePlayer(PlayerController);
+					DSMV->CreatePlayer(PlayerController);
 				}
 			};
 
@@ -110,15 +135,21 @@ void ADaySequenceModifierVolume::Initialize()
 			{
 				if (APlayerController* PlayerController = Iterator->Get())
 				{
-					HandleNewPlayerController(PlayerController);
+					HandleNewPlayerController(this, PlayerController);
 				}
 			}
 
-			ActorSpawnedHandle = World->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateWeakLambda(this, [HandleNewPlayerController](AActor* SpawnedActor)
+			ActorSpawnedHandle = World->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateWeakLambda(this, [this, HandleNewPlayerController, World](AActor* SpawnedActor)
 			{
 				if (APlayerController* PlayerController = Cast<APlayerController>(SpawnedActor))
 				{
-					HandleNewPlayerController(PlayerController);
+					World->GetTimerManager().SetTimerForNextTick([WeakThis = TWeakObjectPtr(this), HandleNewPlayerController, PlayerController]()
+					{
+						if (TStrongObjectPtr<ADaySequenceModifierVolume> PinnedThis = WeakThis.Pin())
+						{
+							HandleNewPlayerController(PinnedThis.Get(), PlayerController);
+						}
+					});
 				}
 			}));
 		}
@@ -152,6 +183,11 @@ void ADaySequenceModifierVolume::Deinitialize()
 			ReplayScrubbedHandle.Reset();
 		}
 	}
+
+	if (DaySequenceModifier)
+	{
+		DaySequenceModifier->GetOnPostEnableModifier().RemoveAll(this);
+	}
 }
 
 void ADaySequenceModifierVolume::DaySequenceActorSetup()
@@ -167,8 +203,10 @@ void ADaySequenceModifierVolume::BindToDaySequenceActor()
 		DaySequenceModifier->BindToDaySequenceActor(DaySequenceActor);
 		for (auto AdditionalPlayerIterator = AdditionalPlayers.CreateIterator(); AdditionalPlayerIterator; ++AdditionalPlayerIterator)
 		{
-			UDaySequenceModifierComponent* ModifierComponent = AdditionalPlayerIterator->Value;
-			ModifierComponent->BindToDaySequenceActor(DaySequenceActor);
+			if(UDaySequenceModifierComponent* ModifierComponent = AdditionalPlayerIterator->Value)
+			{
+				ModifierComponent->BindToDaySequenceActor(DaySequenceActor);
+			}
 		}
 
 		OnDaySequenceActorBound(DaySequenceActor);
@@ -210,30 +248,50 @@ void ADaySequenceModifierVolume::SetupDaySequenceSubsystemCallbacks()
 
 void ADaySequenceModifierVolume::CreatePlayer(APlayerController* InPC)
 {
-	if (CachedPlayerController == InPC || AdditionalPlayers.Find(InPC))
+	if (!InPC || !InPC->GetLocalPlayer())
 	{
 		return;
 	}
 
-	UDaySequenceModifierComponent* PlayerModifier;
-	
-	if (CachedPlayerController == nullptr)
+	if (UE::DaySequence::CVarModifierVolumeCanReplaceBlendTargets.GetValueOnAnyThread())
 	{
-		CachedPlayerController = InPC;
+		// See if the primary player controller is being replaced.
+		if (CachedPlayer == InPC->Player)
+		{
+			DaySequenceModifier->SetBlendTarget(InPC);
+			return;
+		}
+
+		// See if any additional player controllers are being replaced.
+		for (TPair<TObjectPtr<UPlayer>, TObjectPtr<UDaySequenceModifierComponent>> AdditionalPlayer : AdditionalPlayers)
+		{
+			if (AdditionalPlayer.Key == InPC->Player)
+			{
+				if (AdditionalPlayer.Value) { AdditionalPlayer.Value->SetBlendTarget(InPC); }
+				return;
+			}
+		}
+	}
+
+	UDaySequenceModifierComponent* PlayerModifier = nullptr;
+
+	if (CachedPlayer == nullptr)
+	{
+		CachedPlayer = InPC->Player;
 		PlayerModifier = DaySequenceModifier;
 	}
 	else if (IsSplitscreenSupported())
 	{
         PlayerModifier = DuplicateObject<UDaySequenceModifierComponent>(DaySequenceModifier, this, TEXT("AdditionalPlayerModifier"));
-		AdditionalPlayers.FindOrAdd(InPC) = PlayerModifier;
+		AdditionalPlayers.FindOrAdd(InPC->Player) = PlayerModifier;
 	}
 	else
 	{
-		// If CachedPlayerController is not null (points to the first local player) and we don't support splitscreen, just bail out.
-		return;
+		// If CachedPlayer is not null and we don't support splitscreen, just track the player.
+		AdditionalPlayers.FindOrAdd(InPC->Player) = nullptr;
 	}
 
-	if (ensureMsgf(PlayerModifier, TEXT("PlayerModifier is nullptr!")))
+	if (PlayerModifier)
 	{
 		if (!PlayerModifier->IsRegistered())
 		{
@@ -245,6 +303,24 @@ void ADaySequenceModifierVolume::CreatePlayer(APlayerController* InPC)
 
 		PlayerModifier->SetBlendTarget(InPC);
 		PlayerModifier->BindToDaySequenceActor(DaySequenceActor);
+	}
+	else if (!IsSplitscreenSupported() && UE::DaySequence::CVarModifierVolumeCanDisableModifiersDuringSplitscreen.GetValueOnAnyThread())
+	{
+		// If we get here, we have multiple local players and do not have splitscreen support enabled and our CVar state allows us to disable the managed modifiers.
+		// In this case, we will just disable all modifiers.
+		
+		for (TPair<TObjectPtr<UPlayer>, TObjectPtr<UDaySequenceModifierComponent>> AdditionalPlayer : AdditionalPlayers)
+		{
+			if (AdditionalPlayer.Value)
+			{
+				AdditionalPlayer.Value->DisableComponent();
+			}
+		}
+		
+		if (DaySequenceModifier)
+		{
+			DaySequenceModifier->DisableComponent();
+		}
 	}
 }
 

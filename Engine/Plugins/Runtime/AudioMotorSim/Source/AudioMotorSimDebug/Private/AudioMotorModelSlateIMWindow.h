@@ -6,15 +6,16 @@
 #include "MotorSimComponentDetailWindow.h"
 #include "SlateIMWidgetBase.h"
 
-class FAudioMotorModelSlateIMWindow : public FSlateIMWindowBase
+class FAudioMotorModelSlateIMWindow : public FSlateIMNomadTabBase
 {
 public:
 	FAudioMotorModelSlateIMWindow(const TCHAR* Command, const TCHAR* CommandHelp);
 
-	virtual void DrawWindow(float DeltaTime) override;
+	virtual void DrawContent(float DeltaTime) override;
 
 	FAudioMotorModelDebugWidget DebugWidget;
 };
+
 
 class FAudioMotorModelSlateIMViewportWidget : public FSlateIMWidgetWithCommandBase              
 {                                                                                    

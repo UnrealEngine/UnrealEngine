@@ -216,7 +216,7 @@ struct FRigUnit_ChainInfo : public FRigUnit_HighlevelBase
 	float ChainLength;
 
     /* 
-	* The length of the interpolated chain
+	* The parametric length of the interpolated chain
 	*/
 	UPROPERTY(meta = (Output))
 	float ParamLength;

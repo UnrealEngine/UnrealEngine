@@ -30,18 +30,49 @@ FRigUnit_SetControlVisibility_Execute()
 	URigHierarchy* Hierarchy = ExecuteContext.Hierarchy;
 	if (Hierarchy)
 	{
-		TArray<FRigElementKey> Keys;
-
+		auto UpdateVisibility = [&ExecuteContext, Hierarchy, bNewVisibility = bVisible](const FCachedRigElement& CachedControlIndex)
+		{
+			if (CachedControlIndex.IsValid())
+			{
+#if WITH_EDITOR
+				if (const FRigControlElement* ControlElement = Hierarchy->Get<FRigControlElement>(CachedControlIndex))
+				{
+					if (ControlElement->Settings.AnimationType == ERigControlAnimationType::ProxyControl &&
+						ControlElement->Settings.ShapeVisibility == ERigControlVisibility::BasedOnSelection)
+					{
+						UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(
+						TEXT("SetControlVisibility: visibility of '%s' is based on selection, and cannot be modified through SetControlVisibility. "
+						"In order to be able to modify the control's visibility, set the ShapeVisibility to UserDefined."),
+						*ControlElement->GetKey().ToString());
+					}
+				}
+#endif
+				Hierarchy->SetControlVisibility(CachedControlIndex, bNewVisibility);
+			}
+		};
+		
 		if (Item.IsValid())
 		{
 			if (Item.Type != ERigElementType::Control)
 			{
 				return;
 			}
+			
+			if (CachedControlIndices.Num() != 1)
+			{
+				CachedControlIndices.Reset();
+				CachedControlIndices.SetNumZeroed(1);
+			}
 
-			Keys.Add(Item);
+			if (CachedControlIndices[0].UpdateCache(Item, Hierarchy))
+			{
+				UpdateVisibility(CachedControlIndices[0]);
+			} 
+			return;
 		}
-		else if (!Pattern.IsEmpty())
+
+		TArray<FRigElementKey> Keys;
+		if (!Pattern.IsEmpty())
 		{
 			Hierarchy->ForEach<FRigControlElement>([&Keys, Pattern](FRigControlElement* ControlElement) -> bool
 			{
@@ -59,29 +90,14 @@ FRigUnit_SetControlVisibility_Execute()
 			CachedControlIndices.SetNumZeroed(Keys.Num());
 		}
 
-		for (int32 Index = 0; Index < Keys.Num(); Index++)
+		if (!CachedControlIndices.IsEmpty())
 		{
-			CachedControlIndices[Index].UpdateCache(Keys[Index], Hierarchy);
-		}
-
-		for (const FCachedRigElement& CachedControlIndex : CachedControlIndices)
-		{
-			if (CachedControlIndex.IsValid())
+			for (int32 Index = 0; Index < Keys.Num(); Index++)
 			{
-#if WITH_EDITOR
-				if (const FRigControlElement* ControlElement = Cast<FRigControlElement>(Hierarchy->Find(CachedControlIndex.GetKey())))
+				if (CachedControlIndices[Index].UpdateCache(Keys[Index], Hierarchy))
 				{
-					if (ControlElement->Settings.AnimationType == ERigControlAnimationType::ProxyControl &&
-						ControlElement->Settings.ShapeVisibility == ERigControlVisibility::BasedOnSelection)
-					{
-						UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(
-						TEXT("SetControlVisibility: visibility of '%s' is based on selection, and cannot be modified through SetControlVisibility. "
-						"In order to be able to modify the control's visibility, set the ShapeVisibility to UserDefined."),
-						*ControlElement->GetKey().ToString());
-					}
+					UpdateVisibility(CachedControlIndices[Index]);
 				}
-#endif
-				Hierarchy->SetControlVisibility(CachedControlIndex, bVisible);
 			}
 		}
 	}

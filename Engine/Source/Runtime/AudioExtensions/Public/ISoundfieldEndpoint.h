@@ -40,7 +40,7 @@ template <typename FuncType> class TFunctionRef;
 class ISoundfieldEndpointSettingsProxy
 {
 public:
-	virtual ~ISoundfieldEndpointSettingsProxy() {};
+	virtual ~ISoundfieldEndpointSettingsProxy() = default;
 };
 
 /**
@@ -68,7 +68,7 @@ public:
 	 */
 	AUDIOEXTENSIONS_API ISoundfieldEndpoint(int32 NumRenderCallbacksToBuffer);
 
-	virtual ~ISoundfieldEndpoint() {};
+	virtual ~ISoundfieldEndpoint() = default;
 
 	/**
 	 * Push a soundfield packet to the buffer.
@@ -168,9 +168,7 @@ class ISoundfieldEndpointFactory : public ISoundfieldFactory
 {
 public:
 	/** Virtual destructor */
-	virtual ~ISoundfieldEndpointFactory()
-	{
-	}
+	virtual ~ISoundfieldEndpointFactory() = default;
 
 	/** Get the name for the endpoint type that this factory produces.  */
 	virtual FName GetEndpointTypeName() = 0;
@@ -178,7 +176,7 @@ public:
 	/** This is the FName used to register Soundfield Endpoint factories with the modular feature system. */
 	static FName GetModularFeatureName()
 	{
-		static FName SoundfieldEndpointName = FName(TEXT("Soundfield Endpoint"));
+		static FName SoundfieldEndpointName = FName("Soundfield Endpoint");
 		return SoundfieldEndpointName;
 	}
 

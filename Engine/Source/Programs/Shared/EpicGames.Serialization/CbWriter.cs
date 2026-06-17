@@ -86,12 +86,12 @@ namespace EpicGames.Serialization
 		/// <summary>
 		/// Implicit conversion from a string
 		/// </summary>
-		public static implicit operator CbFieldName(string text) => new CbFieldName(new Utf8String(text));
+		public static implicit operator CbFieldName(string text) => new(new Utf8String(text));
 
 		/// <summary>
 		/// Implicit conversion from a utf8 string
 		/// </summary>
-		public static implicit operator CbFieldName(Utf8String text) => new CbFieldName(text);
+		public static implicit operator CbFieldName(Utf8String text) => new(text);
 	}
 
 	/// <summary>
@@ -144,9 +144,9 @@ namespace EpicGames.Serialization
 			}
 		}
 
-		readonly Scope _rootScope = new Scope { _fieldType = CbFieldType.Array };
-		readonly Stack<Scope> _openScopes = new Stack<Scope>();
-		readonly Stack<Scope> _freeScopes = new Stack<Scope>();
+		readonly Scope _rootScope = new() { _fieldType = CbFieldType.Array };
+		readonly Stack<Scope> _openScopes = new();
+		readonly Stack<Scope> _freeScopes = new();
 
 		Memory<byte> _buffer = Memory<byte>.Empty;
 		int _bufferPos = 0; // Offset of the first field in the current buffer
@@ -1105,7 +1105,7 @@ namespace EpicGames.Serialization
 		/// <param name="writer">Writer for output data</param>
 		/// <param name="name">Name of the field</param>
 		/// <param name="value">Value to be written</param>
-		public static void WriteUuid(this ICbWriter writer, CbFieldName name,  Guid value)
+		public static void WriteUuid(this ICbWriter writer, CbFieldName name, Guid value)
 		{
 			Span<byte> buffer = writer.WriteField(CbFieldType.Uuid, name, 16);
 			value.TryWriteBytes(buffer, true, out _);
@@ -1175,7 +1175,7 @@ namespace EpicGames.Serialization
 		/// </summary>
 		/// <param name="writer">Writer for output data</param>
 		/// <param name="value">Value to be written</param>
-		public static void WriteBinaryArrayValue(this ICbWriter writer, ReadOnlyMemory<byte> value) => writer.WriteBinarySpanValue(value.Span);
+		public static void WriteBinaryArrayValue(this ICbWriter writer, byte[] value) => writer.WriteBinarySpanValue(value);
 
 		/// <summary>
 		/// Writes a named binary value
@@ -1183,6 +1183,6 @@ namespace EpicGames.Serialization
 		/// <param name="writer">Writer for output data</param>
 		/// <param name="name">Name of the field</param>
 		/// <param name="value">Value to be written</param>
-		public static void WriteBinaryArray(this ICbWriter writer, CbFieldName name, ReadOnlyMemory<byte> value) => writer.WriteBinarySpan(name, value.Span);
+		public static void WriteBinaryArray(this ICbWriter writer, CbFieldName name, byte[] value) => writer.WriteBinarySpan(name, value);
 	}
 }

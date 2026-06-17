@@ -64,6 +64,14 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
+	TEXT3D_API void SetLocationStagger(bool bInStagger);
+
+	bool GetLocationStagger() const
+	{
+		return bLocationStagger;
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
 	TEXT3D_API void SetRotationEnabled(bool bEnabled);
 
 	bool GetRotationEnabled() const
@@ -109,6 +117,14 @@ public:
 	UCurveFloat* GetRotationEaseCurve() const
 	{
 		return RotationEaseCurve;
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
+	TEXT3D_API void SetRotationStagger(bool bInStagger);
+
+	bool GetRotationStagger() const
+	{
+		return bRotationStagger;
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
@@ -159,6 +175,13 @@ public:
 		return ScaleEaseCurve;
 	}
 
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
+	TEXT3D_API void SetScaleStagger(bool bInStagger);
+
+	bool GetScaleStagger() const
+	{
+		return bScaleStagger;
+	}
 
 protected:
 	UText3DLayoutTransformEffect();
@@ -177,7 +200,7 @@ protected:
 	void OnTransformOptionsChanged();
 
 	int32 GetEffectPosition(int32 Index, int32 Total, EText3DCharacterEffectOrder Order) const;
-	float CalculateEffect(int32 InIndex, int32 InTotal, EText3DCharacterEffectOrder InOrder, float InProgress, const UCurveFloat* InEaseCurve) const;
+	float CalculateEffect(int32 InIndex, int32 InTotal, EText3DCharacterEffectOrder InOrder, float InProgress, const UCurveFloat* InEaseCurve, bool bInStagger) const;
 
 	// Location
 
@@ -200,6 +223,9 @@ protected:
 	UPROPERTY(EditAnywhere, Setter, Getter, Category = "Transform", meta = (EditCondition = "bLocationEnabled", EditConditionHides))
 	TObjectPtr<UCurveFloat> LocationEaseCurve;
 
+	UPROPERTY(EditAnywhere, Getter="GetLocationStagger", Setter="SetLocationStagger", Category = "Transform", meta = (EditCondition = "bLocationEnabled", EditConditionHides))
+	bool bLocationStagger = false; 
+
 	// Rotate
 
 	UPROPERTY(EditAnywhere, Getter="GetRotationEnabled", Setter="SetRotationEnabled", Category = "Transform")
@@ -221,6 +247,9 @@ protected:
 	UPROPERTY(EditAnywhere, Setter, Getter, Category = "Transform", meta = (EditCondition = "bRotationEnabled", EditConditionHides))
 	TObjectPtr<UCurveFloat> RotationEaseCurve;
 
+	UPROPERTY(EditAnywhere, Getter="GetRotationStagger", Setter="SetRotationStagger", Category = "Transform", meta = (EditCondition = "bRotationEnabled", EditConditionHides))
+	bool bRotationStagger = false;
+
 	// Scale
 
 	UPROPERTY(EditAnywhere, Getter="GetScaleEnabled", Setter="SetScaleEnabled", Category = "Transform")
@@ -241,4 +270,7 @@ protected:
 	/** Provide a 0-1 ease curve, leaving this unset will result in linear ease */
 	UPROPERTY(EditAnywhere, Setter, Getter, Category = "Transform", meta = (EditCondition = "bScaleEnabled", EditConditionHides))
 	TObjectPtr<UCurveFloat> ScaleEaseCurve;
+
+	UPROPERTY(EditAnywhere, Getter="GetScaleStagger", Setter="SetScaleStagger", Category = "Transform", meta = (EditCondition = "bScaleEnabled", EditConditionHides))
+	bool bScaleStagger = false;
 };

@@ -77,13 +77,24 @@ int2 OutputResolution;
 uint bComposeDofDepth;
 uint bHasHoldout;
 
+#if PERMUTATION_READ_SLW_DEPTH
+#define SLW_COMPOSE_NONE 0
+#define SLW_COMPOSE_BEHIND_WATER 1
+#define SLW_COMPOSE_INFRONTOF_WATER 2
+uint SLWComposeType;
+Texture2D<float> SLWDepthTexture;
+#endif
+
 Texture2D<float>	HairDOFDepthTexture;
 Texture2D<float4>	HairLightingSampleBuffer;
 
 void ComposeSamplePS(
 	in FScreenVertexOutput Input,
-	out float4 OutColor : SV_Target0,
-	out float  OutDepth : SV_DEPTH)
+	out float4 OutColor : SV_Target0
+	#if PERMUTATION_WRITE_DEPTH
+	,out float  OutDepth : SV_DEPTH
+	#endif
+)
 #if PERMUTATION_DEBUG == 0
 {
 	OutColor = 0.0f;
@@ -103,12 +114,16 @@ void ComposeSamplePS(
 		discard;
 	}
 
+	#if PERMUTATION_READ_SLW_DEPTH
+	const float SLWDepth = SLWDepthTexture.Load(PixelCoord);
+	#endif
 	const uint TotalNodeCount = HairStrands.HairSampleCount[0];
 	const uint2 Resolution = GetHairSampleResolution(TotalNodeCount);
 
 	const float3 ClosetPointWorldPosition = DFHackToFloat(SvPositionToWorld(float4(Input.Position.xy, HairDeviceZ, 1.0)));
 	const float4 Volumetric = EvaluateVolumetric(ClosetPointWorldPosition, ConvertFromDeviceZ(HairDeviceZ));
 
+	bool bSkipComposition = false;
 	bool bHoldout = false;
 	float3 LocalAccColor = 0;
 	LOOP
@@ -121,11 +136,33 @@ void ComposeSamplePS(
 			bHoldout = bHoldout || HasHairFlags(Sample.Flags, HAIR_FLAGS_HOLDOUT);
 		}
 		#endif
+		
+		#if PERMUTATION_READ_SLW_DEPTH
+		{
+			const FHairSample Sample = UnpackHairSample(HairStrands.HairSampleData[NodeDesc.Offset + SampleIt]);
+			if (SLWComposeType == SLW_COMPOSE_BEHIND_WATER)
+			{
+				bSkipComposition = bSkipComposition || Sample.Depth >= SLWDepth;
+			}
+			else if (SLWComposeType == SLW_COMPOSE_INFRONTOF_WATER)
+			{
+				bSkipComposition = bSkipComposition || Sample.Depth < SLWDepth;
+			}
+		}
+		#endif
 
 		const uint LinearCoord = NodeDesc.Offset + SampleIt;
 		const uint2 Coord = GetHairSampleCoord(LinearCoord, Resolution);
 		LocalAccColor += HairLightingSampleBuffer.Load(uint3(Coord, 0)).xyz;
 	}
+
+	#if PERMUTATION_READ_SLW_DEPTH
+	if (bSkipComposition)
+	{
+		discard;
+	}
+
+	#endif
 
 	// If any sample support holdout, then the lighting contribution is set to 0 to mask out the current hair pixel 
 	// but fog from camera to hair pixel needs to be accounted for
@@ -136,11 +173,13 @@ void ComposeSamplePS(
 	OutColor.rgb = (LocalAccColor * Volumetric.a + Volumetric.rgb) * PixelCoverage;
 	OutColor.a = PixelCoverage;
 
+	#if PERMUTATION_WRITE_DEPTH
 	OutDepth = HairDeviceZ;
 	if (bComposeDofDepth)
 	{
 		OutDepth = HairDOFDepthTexture.Load(PixelCoord);
 	}
+	#endif
 }
 #else // PERMUTATION_DEBUG == 1
 {
@@ -172,7 +211,9 @@ void ComposeSamplePS(
 
 	OutColor.rgb *= PixelCoverage;
 	OutColor.a = PixelCoverage;
+	#if PERMUTATION_WRITE_DEPTH
 	OutDepth = HairDeviceZ;
+	#endif
 }
 #endif
 
@@ -414,7 +455,7 @@ void MainPS(
 
 	#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
 		const bool bWriteHairData = bWriteDummyData == 0;
-		FSubstrateBSDF HairBSDF = GetSubstrateHairBSDF(Samples_BaseColor, 0.f /*Scatter*/, Samples_Specular, Samples_Roughness, Samples_Backlit, 0 /*Emissive*/, 0/*SharedLocalBasisIndex*/).InlinedBSDF;
+		FSubstrateBSDF HairBSDF = GetSubstrateHairBSDF(Samples_BaseColor, 0.f /*Scatter*/, Samples_Specular, Samples_Roughness, Samples_Backlit, 0 /*Emissive*/, true /*bComplexTransmittance*/, 0/*SharedLocalBasisIndex*/).InlinedBSDF;
 
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelCoord.xy, uint2(ResolvedView.BufferSizeAndInvSize.xy), MaxBytesPerPixel);
 		FSubstratePixelHeader SubstratePixelHeader = InitialiseSubstratePixelHeader();

@@ -21,7 +21,7 @@ AActor* UMassRepresentationActorManagement::GetOrSpawnActor(UMassRepresentationS
 {
 	TSharedRef<FMassEntityManager> SharedEntityManager = EntityManager.AsShared();
 
-	return RepresentationSubsystem.GetOrSpawnActorFromTemplate(MassAgent, Transform, TemplateActorIndex, InOutSpawnRequestHandle, Priority,
+	return RepresentationSubsystem.GetOrRequestSpawnActorFromTemplate(MassAgent, Transform, TemplateActorIndex, InOutSpawnRequestHandle, Priority,
 		FMassActorPreSpawnDelegate::CreateUObject(this, &UMassRepresentationActorManagement::OnPreActorSpawn, SharedEntityManager),
 		FMassActorPostSpawnDelegate::CreateUObject(this, &UMassRepresentationActorManagement::OnPostActorSpawn, SharedEntityManager));
 }
@@ -53,6 +53,11 @@ void UMassRepresentationActorManagement::TeleportActor(const FTransform& Transfo
 			Actor.SetActorTransform(Transform, /*bSweep*/false, /*OutSweepHitResult*/nullptr, ETeleportType::TeleportPhysics);
 		});
 	}
+}
+
+bool UMassRepresentationActorManagement::IsActorReadyForRepresentation(const AActor& Actor) const
+{
+	return true;
 }
 
 void UMassRepresentationActorManagement::OnPreActorSpawn(const FMassActorSpawnRequestHandle& SpawnRequestHandle, FConstStructView SpawnRequest, TSharedRef<FMassEntityManager> EntityManager) const
@@ -104,7 +109,7 @@ EMassActorSpawnRequestAction UMassRepresentationActorManagement::OnPostActorSpaw
 		}
 
 		// by default we keep the spawn request since there's code in other places that will consume this request by 
-		// calling RemoveActorSpawnRequest (like UMassRepresentationSubsystem::GetOrSpawnActorFromTemplate)
+		// calling RemoveActorSpawnRequest (like UMassRepresentationSubsystem::GetOrRequestSpawnActorFromTemplate)
 		return EMassActorSpawnRequestAction::Keep;
 	}
 

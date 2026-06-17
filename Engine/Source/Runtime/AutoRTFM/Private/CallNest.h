@@ -4,6 +4,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "AutoRTFM.h"
 #include "LongJump.h"
 
 namespace AutoRTFM
@@ -11,22 +12,21 @@ namespace AutoRTFM
 
 class FContext;
 
-class FCallNest final
+class AUTORTFM_DISABLE FCallNest final
 {
 public:
-	FCallNest(FContext* Context)
-		: Context(Context)
-	{}
+	FCallNest(FCallNest* Parent, TransactionID Transaction) : Parent(Parent), Transaction(Transaction) {}
 
-	FCallNest* Parent{ nullptr };
-	FContext* Context;
+	FCallNest* const Parent;
+	TransactionID const Transaction;
 	FLongJump AbortJump;
+	ETransactionStatus Status = ETransactionStatus::Executing;
 
 	// Whether this succeeded or not is reflected in Context::GetStatus().
-	template<typename TTryFunctor>
-	void Try(const TTryFunctor& TryFunctor);
+	template <typename TTryFunctor>
+	ETransactionStatus Try(const TTryFunctor& TryFunctor);
 };
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

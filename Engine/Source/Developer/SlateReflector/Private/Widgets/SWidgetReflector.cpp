@@ -21,6 +21,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SToolTip.h"
@@ -43,6 +44,8 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Navigation/SBreadcrumbTrail.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/SVisualElementsTab.h"
+#include "Widgets/SWidgetSearchPanel.h"
 #include "Widgets/SWidgetSnapshotVisualizer.h"
 #include "WidgetSnapshotService.h"
 #include "Types/ReflectionMetadata.h"
@@ -134,6 +137,8 @@ namespace WidgetReflectorTabID
 	static const FName WidgetEvents = "WidgetReflector.WidgetEventsTab";
 	static const FName HittestGrid = "WidgetReflector.HittestGridTab";
 	static const FName WidgetList = "WidgetReflector.WidgetList";
+	static const FName VisualElements = "WidgetReflector.VisualElements";
+	static const FName WidgetSearch = "WidgetReflector.WidgetSearch";
 }
 
 namespace WidgetReflectorText
@@ -154,6 +159,11 @@ namespace WidgetReflectorIcon
 	static const FName Filter = "Icon.Filter";
 	static const FName LoadSnapshot = "Icon.LoadSnapshot";
 	static const FName TakeSnapshot = "Icon.TakeSnapshot";
+}
+
+namespace VisualCaptureEnabled
+{
+	static const FName WidgetPickingMode = "WidgetPickingMode";
 }
 
 enum class EWidgetPickingMode : uint8
@@ -185,6 +195,8 @@ class SWidgetReflector : public ::SWidgetReflector
 public:
 	virtual ~SWidgetReflector();
 
+	virtual void UpdateColumnWidth(TSharedRef<FWidgetReflectorNodeBase> InItem, FName InColumn) override;
+
 private:
 	virtual void Construct( const FArguments& InArgs) override;
 	//~ End ::SWidgetReflector implementation
@@ -207,6 +219,10 @@ private:
 #endif
 
 	TSharedRef<SDockTab> SpawnWidgetList(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnVisualElementsTab(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnWidgetSearchTab(const FSpawnTabArgs& Args);
+
+	float GetColumnWidth(FName InColumn, float InDefault) const;
 
 public:
 
@@ -251,9 +267,32 @@ public:
 		SourceAccessDelegate = InDelegate;
 	}
 
+	bool HandleSourceAccessDelegate(const FString& FileName, int32 LineNumber, int32 ColumnNumber) const
+	{
+		if (SourceAccessDelegate.IsBound())
+		{
+			return SourceAccessDelegate.Execute(FileName, LineNumber, ColumnNumber);
+		}
+		return false;
+	}
+
 	virtual void SetAssetAccessDelegate(FAccessAsset InDelegate) override
 	{
-		AsseetAccessDelegate = InDelegate;
+		AssetAccessDelegate = InDelegate;
+	}
+
+	bool HandleAssetAccessDelegate(UObject* Asset) const
+	{
+		if (AssetAccessDelegate.IsBound())
+		{
+			return AssetAccessDelegate.Execute(Asset);
+		}
+		return false;
+	}
+	
+	virtual void SetDebugObjectAccessDelegate(FAccessDebugObject InDelegate)override
+	{
+		DebugObjectAccessDelegate = InDelegate;
 	}
 
 	virtual void SetWidgetsToVisualize( const FWidgetPath& InWidgetsToVisualize ) override;
@@ -302,6 +341,15 @@ public:
 	/** Clear previous selection and set the selection to the live widget. */
 	void SelectLiveWidget( TSharedPtr<const SWidget> InWidget );
 
+	/** Clear previous selection and select the given node in the reflector tree by expanding its path and scrolling it into view. */
+	void SelectReflectorNode(TSharedRef<FWidgetReflectorNodeBase> InNode);
+
+	/** Get all selected live widgets. */
+	TArray<TSharedPtr<const SWidget>> GetSelectedLiveWidgets() const;
+
+	/** Returns true when Drawable picking mode is active. */
+	bool IsDrawablePickingActive() const { return PickingMode == EWidgetPickingMode::Drawable; }
+
 	/** Set the given nodes as the root of the tree. */
 	void SetNodesAsReflectorTreeRoot(TArray<TSharedRef<FWidgetReflectorNodeBase>> RootNodes);
 
@@ -329,24 +377,32 @@ public:
 	{
 		if (PickingMode != InMode)
 		{
-			// Disable visual picking, and re-enable widget caching.
-			VisualCapture.Disable();
+			// If leaving Drawable mode, remove its entry from the enablers.
+			if (PickingMode == EWidgetPickingMode::Drawable)
+			{
+				DisableVisualCapture(VisualCaptureEnabled::WidgetPickingMode);
+			}
 
 			// Enable the picking mode.
 			PickingMode = InMode;
 
-			// If we're enabling hit test, reset the visual capture entirely, we don't want to use the visual tree.
-			if (PickingMode == EWidgetPickingMode::HitTesting)
+			// If we're entering Drawable mode, add its entry to the enablers.
+			if (PickingMode == EWidgetPickingMode::Drawable)
+			{
+				EnableVisualCapture(VisualCaptureEnabled::WidgetPickingMode);
+			}
+			else if (PickingMode != EWidgetPickingMode::None && !VisualCapture.IsEnabled())
 			{
 				VisualCapture.Reset();
 			}
-			// If we're using the drawing picking mode enable it!
-			else if (PickingMode == EWidgetPickingMode::Drawable)
-			{
-				VisualCapture.Enable();
-			}
 		}
 	}
+
+	/** Enable the VisualCapture. */
+	void EnableVisualCapture(FName Enabler);
+
+	/** Disable the VisualCapture if there are other enablers. */
+	void DisableVisualCapture(FName Enabler);
 
 	/** Callback to see whether the "Snapshot Target" combo should be enabled */
 	bool IsSnapshotTargetComboEnabled() const;
@@ -472,7 +528,8 @@ private:
 	FGuid RemoteSnapshotRequestId;
 
 	FAccessSourceCode SourceAccessDelegate;
-	FAccessAsset AsseetAccessDelegate;
+	FAccessAsset AssetAccessDelegate;
+	FAccessDebugObject DebugObjectAccessDelegate;
 
 	EWidgetReflectorUIMode CurrentUIMode;
 	EWidgetPickingMode PickingMode;
@@ -485,8 +542,12 @@ private:
 #if WITH_SLATE_DEBUGGING
 	TWeakPtr<SWidgetHittestGrid> WidgetHittestGrid;
 #endif
+	TSharedPtr<SVisualElementsTab> VisualElementsTabWidget;
+	TWeakPtr<UE::SlateReflector::SWidgetSearchPanel> SearchPanel;
 
 	FVisualTreeCapture VisualCapture;
+	/** Controls whether VisualCapture is active. Each entry is a named reason for keeping it enabled. */
+	TArray<FName> VisualCaptureEnablers;
 
 private:
 	float SnapshotDelay;
@@ -496,6 +557,8 @@ private:
 	bool bTransactedPIEObject;
 #endif
 	double TimeOfScheduledSnapshot;
+
+	TMap<FName, float> ColumnWidths;
 };
 
 void SWidgetReflector::Construct( const FArguments& InArgs )
@@ -572,11 +635,13 @@ void SWidgetReflector::Construct( const FArguments& InArgs )
 					->SetHideTabWell(true)
 					->SetSizeCoefficient(0.3f)
 					->AddTab(WidgetReflectorTabID::SnapshotWidgetPicker, ETabState::ClosedTab)
+					->AddTab(WidgetReflectorTabID::WidgetSearch, ETabState::ClosedTab)
 #if WITH_SLATE_DEBUGGING
 					->AddTab(WidgetReflectorTabID::WidgetEvents, ETabState::ClosedTab)
 					->AddTab(WidgetReflectorTabID::HittestGrid, ETabState::ClosedTab)
 #endif
 					->AddTab(WidgetReflectorTabID::WidgetList, ETabState::ClosedTab)
+					->AddTab(WidgetReflectorTabID::VisualElements, ETabState::ClosedTab)
 				)
 			)
 #if WITH_EDITOR
@@ -608,12 +673,6 @@ void SWidgetReflector::Construct( const FArguments& InArgs )
 	RegisterTrackedTabSpawner(WidgetReflectorTabID::SlateOptions, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnSlateOptionWidgetTab))
 		.SetDisplayName(LOCTEXT("OptionsTab", "Toolbar"));
 
-	RegisterTrackedTabSpawner(WidgetReflectorTabID::WidgetHierarchy, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnWidgetHierarchyTab))
-		.SetDisplayName(LOCTEXT("WidgetHierarchyTab", "Widget Hierarchy"));
-
-	RegisterTrackedTabSpawner(WidgetReflectorTabID::SnapshotWidgetPicker, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnSnapshotWidgetPicker))
-		.SetDisplayName(LOCTEXT("SnapshotWidgetPickerTab", "Snapshot Widget Picker"));
-
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
@@ -625,12 +684,27 @@ void SWidgetReflector::Construct( const FArguments& InArgs )
 #if WITH_SLATE_DEBUGGING
 	RegisterTrackedTabSpawner(WidgetReflectorTabID::WidgetEvents, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnWidgetEvents))
 		.SetDisplayName(LOCTEXT("WidgetEventsTab", "Widget Events"));
-	RegisterTrackedTabSpawner(WidgetReflectorTabID::HittestGrid, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnWidgetHittestGrid))
-		.SetDisplayName(LOCTEXT("HitTestGridTab", "Hit Test Grid"));
-#endif
+#endif // WITH_SLATE_DEBUGGING
+
+	RegisterTrackedTabSpawner(WidgetReflectorTabID::WidgetHierarchy, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnWidgetHierarchyTab))
+		.SetDisplayName(LOCTEXT("WidgetHierarchyTab", "Widget Hierarchy"));
 
 	RegisterTrackedTabSpawner(WidgetReflectorTabID::WidgetList, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnWidgetList))
 		.SetDisplayName(LOCTEXT("WidgetListTab", "Widget List"));
+
+	RegisterTrackedTabSpawner(WidgetReflectorTabID::WidgetSearch, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnWidgetSearchTab))
+		.SetDisplayName(LOCTEXT("WidgetSearchTab", "Widget Search"));
+
+	RegisterTrackedTabSpawner(WidgetReflectorTabID::VisualElements, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnVisualElementsTab))
+		.SetDisplayName(LOCTEXT("VisualElementsTab", "Elements"));
+
+#if WITH_SLATE_DEBUGGING
+	RegisterTrackedTabSpawner(WidgetReflectorTabID::HittestGrid, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnWidgetHittestGrid))
+		.SetDisplayName(LOCTEXT("HitTestGridTab", "Hit Test Grid"));
+#endif // WITH_SLATE_DEBUGGING
+
+	RegisterTrackedTabSpawner(WidgetReflectorTabID::SnapshotWidgetPicker, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnSnapshotWidgetPicker))
+		.SetDisplayName(LOCTEXT("SnapshotWidgetPickerTab", "Snapshot Widget Picker"));
 
 #if WITH_EDITOR
 	if (GIsEditor)
@@ -738,6 +812,42 @@ TSharedRef<SDockTab> SWidgetReflector::SpawnSlateOptionWidgetTab(const FSpawnTab
 			SNew(SSlateOptions)
 		];
 	return SpawnedTab;
+}
+
+float SWidgetReflector::GetColumnWidth(FName InColumn, float InDefault) const
+{
+	if (const float* Width = ColumnWidths.Find(InColumn))
+	{
+		return FMath::Max(*Width, InDefault);
+	}
+
+	return InDefault;
+}
+
+void SWidgetReflector::UpdateColumnWidth(TSharedRef<FWidgetReflectorNodeBase> InItem, FName InColumn)
+{
+	if (ReflectorTree.IsValid())
+	{
+		if (TSharedPtr<SReflectorTreeWidgetItem> Row = StaticCastSharedPtr<SReflectorTreeWidgetItem>(ReflectorTree->WidgetFromItem(InItem)))
+		{
+			if (const TSharedRef<SWidget>* WidgetPtr = Row->GetWidgetFromColumnId(InColumn))
+			{
+				const float WidgetWidth = (*WidgetPtr)->GetDesiredSize().X;
+				float& Width = ColumnWidths.FindOrAdd(InColumn);
+
+				if (WidgetWidth > Width)
+				{
+					Width = WidgetWidth;
+
+					if (ReflectorTree.IsValid())
+					{
+						ReflectorTree->GetHeaderRow()->SetColumnWidth(InColumn, WidgetWidth);
+						ReflectorTree->GetHeaderRow()->OnColumnsChanged();
+					}
+				}
+			}
+		}
+	}
 }
 
 TSharedRef<SDockTab> SWidgetReflector::SpawnWidgetHierarchyTab(const FSpawnTabArgs& Args)
@@ -871,6 +981,9 @@ TSharedRef<SDockTab> SWidgetReflector::SpawnWidgetHierarchyTab(const FSpawnTabAr
 	ToolbarBuilderGlobal.EndSection();
 	ToolbarBuilderGlobal.SetStyle(&FAppStyle::Get(), "SlimToolBar");
 
+	TSharedPtr<SScrollBar> VerticalScrollBar;
+	TSharedPtr<SScrollBar> HorizontalScrollBar;
+
 	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
 
 		.Label(LOCTEXT("WidgetHierarchyTab", "Widget Hierarchy"))
@@ -918,72 +1031,120 @@ TSharedRef<SDockTab> SWidgetReflector::SpawnWidgetHierarchyTab(const FSpawnTabAr
 				.Padding(0.f)
 				.BorderImage(FCoreStyle::Get().GetBrush("ToolPanel.GroupBorder"))
 				[
-					// The tree view that shows all the info that we capture.
-					SAssignNew(ReflectorTree, SReflectorTree)
-					.TreeItemsSource(&FilteredTreeRoot)
-					.OnGenerateRow(this, &SWidgetReflector::HandleReflectorTreeGenerateRow)
-					.OnGetChildren(this, &SWidgetReflector::HandleReflectorTreeGetChildren)
-					.OnSelectionChanged(this, &SWidgetReflector::HandleReflectorTreeSelectionChanged)
-					.OnContextMenuOpening(this, &SWidgetReflector::HandleReflectorTreeContextMenuPtr)
-					.OnMouseButtonClick(this, &SWidgetReflector::HandleReflectorTreeOnMouseClick)
-					.HighlightParentNodesForSelection(true)
-					.HeaderRow
-					(
-						SNew(SHeaderRow)
-						.CanSelectGeneratedColumn(true)
-						.HiddenColumnsList(HiddenColumnsList)
-						.OnHiddenColumnsListChanged(this, &SWidgetReflector::HandleReflectorTreeHiddenColumnsListChanged)
+					SNew(SGridPanel)
+					.FillColumn(0, 1.f)
+					.FillRow(0, 1.f)
 
-						+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_WidgetName)
-						.DefaultLabel(LOCTEXT("WidgetName", "Widget Name"))
-						.FillWidth(1.f)
-						.ShouldGenerateWidget(true)
+					+ SGridPanel::Slot(0, 1)
+					[
+						SAssignNew(HorizontalScrollBar, SScrollBar)
+						.Orientation(Orient_Horizontal)
+						.AlwaysShowScrollbar(false)
+						.AlwaysShowScrollbarTrack(true)
+					]
 
-						+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_ForegroundColor)
-						.DefaultLabel(LOCTEXT("ForegroundColor", "FG"))
-						.DefaultTooltip(LOCTEXT("ForegroundColorToolTip", "Foreground Color"))
-						.FixedWidth(24.0f)
-
-						+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Visibility)
-						.DefaultLabel(LOCTEXT("Visibility", "Visibility"))
-						.DefaultTooltip(LOCTEXT("VisibilityTooltip", "Visibility"))
-						.FillSized(125.0f)
+					+ SGridPanel::Slot(1, 0)
+					[
+						SAssignNew(VerticalScrollBar, SScrollBar)
+						.Orientation(Orient_Vertical)
+						.AlwaysShowScrollbar(false)
+						.AlwaysShowScrollbarTrack(true)
+					]
+					
+					+ SGridPanel::Slot(0, 0)
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Fill)
+					[
+						SNew(SScrollBox)
+						.ExternalScrollbar(HorizontalScrollBar)
+						.Orientation(Orient_Horizontal)
+						.ScrollBarAlwaysVisible(true)
 						
-						+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Enabled)
-						.DefaultLabel(LOCTEXT("Enabled", "Enabled"))
-						.DefaultTooltip(LOCTEXT("EnabledToolTip", "Enabled"))
-						.FillSized(60.0f)
+						+ SScrollBox::Slot()
+						.AutoSize()
+						.HAlign(HAlign_Fill)
+						.VAlign(VAlign_Fill)
+						[
+							SNew(SScrollBox)
+							.ExternalScrollbar(VerticalScrollBar)
+							.Orientation(Orient_Vertical)
+							.ScrollBarAlwaysVisible(true)
 
-						+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Focusable)
-						.DefaultLabel(LOCTEXT("Focus", "Focus"))
-						.DefaultTooltip(LOCTEXT("FocusableTooltip", "Focusability (Note that for hit-test directional navigation to work it must be Focusable and \"Visible\"!)"))
-						.FillSized(60.0f)
+							+ SScrollBox::Slot()
+							.AutoSize()
+							.HAlign(HAlign_Fill)
+							.VAlign(VAlign_Fill)
+							[
+								// The tree view that shows all the info that we capture.
+								SAssignNew(ReflectorTree, SReflectorTree)
+								.TreeItemsSource(&FilteredTreeRoot)
+								.OnGenerateRow(this, &SWidgetReflector::HandleReflectorTreeGenerateRow)
+								.OnGetChildren(this, &SWidgetReflector::HandleReflectorTreeGetChildren)
+								.OnSelectionChanged(this, &SWidgetReflector::HandleReflectorTreeSelectionChanged)
+								.OnContextMenuOpening(this, &SWidgetReflector::HandleReflectorTreeContextMenuPtr)
+								.OnMouseButtonClick(this, &SWidgetReflector::HandleReflectorTreeOnMouseClick)
+								.HighlightParentNodesForSelection(true)
+								.ScrollBarStyle(&FWidgetReflectorStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar.Hidden"))
+								.HeaderRow
+								(
+									SNew(SHeaderRow)
+									.CanSelectGeneratedColumn(true)
+									.HiddenColumnsList(HiddenColumnsList)
+									.OnHiddenColumnsListChanged(this, &SWidgetReflector::HandleReflectorTreeHiddenColumnsListChanged)
 
-						+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_HasActiveTimer)
-						.DefaultLabel(LOCTEXT("HasActiveTimer", "Timer"))
-						.DefaultTooltip(LOCTEXT("HasActiveTimerTooltip", "Has Active Timer"))
-						.FillSized(60.0f)
+									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_WidgetName)
+									.DefaultLabel(LOCTEXT("WidgetName", "Widget Name"))								
+									.ShouldGenerateWidget(true)
+									.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_WidgetName, 100.f)
 
-						+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Clipping)
-						.DefaultLabel(LOCTEXT("Clipping", "Clipping" ))
-						.FillSized(100.0f)
+									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_ForegroundColor)
+									.DefaultLabel(LOCTEXT("ForegroundColor", "FG"))
+									.DefaultTooltip(LOCTEXT("ForegroundColorToolTip", "Foreground Color"))
+									.FixedWidth(24.0f)
 
-						+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_LayerId)
-						.DefaultLabel(LOCTEXT("LayerId", "LayerId"))
-						.FillSized(35.f)
+									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Visibility)
+									.DefaultLabel(LOCTEXT("Visibility", "Visibility"))
+									.DefaultTooltip(LOCTEXT("VisibilityTooltip", "Visibility"))
+									.FixedWidth(125.0f)
+						
+									+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Enabled)
+									.DefaultLabel(LOCTEXT("Enabled", "Enabled"))
+									.DefaultTooltip(LOCTEXT("EnabledToolTip", "Enabled"))
+									.FixedWidth(28.0f)
 
-						+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_ActualSize)
-						.DefaultLabel(LOCTEXT("ActualSize", "Size"))
-						.FillSized(100.0f)
+									+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Focusable)
+									.DefaultLabel(LOCTEXT("Focus", "Focus"))
+									.DefaultTooltip(LOCTEXT("FocusableTooltip", "Focusability (Note that for hit-test directional navigation to work it must be Focusable and \"Visible\"!)"))
+									.FixedWidth(28.0f)
 
-						+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_WidgetInfo)
-						.DefaultLabel(LOCTEXT("Source", "Source" ))
-						.FillSized(200.f)
+									+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_HasActiveTimer)
+									.DefaultLabel(LOCTEXT("HasActiveTimer", "Timer"))
+									.DefaultTooltip(LOCTEXT("HasActiveTimerTooltip", "Has Active Timer"))
+									.FixedWidth(28.0f)
 
-						+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Address)
-						.DefaultLabel( LOCTEXT("Address", "Address") )
-						.FillSized(170.0f)
-					)
+									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Clipping)
+									.DefaultLabel(LOCTEXT("Clipping", "Clipping" ))
+									.FixedWidth(36.0f)
+
+									+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_LayerId)
+									.DefaultLabel(LOCTEXT("LayerId", "LayerId"))
+									.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_LayerId, 100.f)
+
+									+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_ActualSize)
+									.DefaultLabel(LOCTEXT("ActualSize", "Size"))
+									.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_ActualSize, 100.f)
+
+									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_WidgetInfo)
+									.DefaultLabel(LOCTEXT("Source", "Source" ))
+									.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_WidgetInfo, 200.f)
+
+									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Address)
+									.DefaultLabel( LOCTEXT("Address", "Address") )
+									.FixedWidth(150.f)
+								)
+							]
+						]
+					]
 				]
 			]
 		];
@@ -1098,9 +1259,40 @@ TSharedRef<SDockTab> SWidgetReflector::SpawnWidgetList(const FSpawnTabArgs& Args
 		.Label(LOCTEXT("WidgetListTab", "Widget List"))
 		[
 			SNew(SWidgetList)
-			.OnAccessSource(SourceAccessDelegate)
-			.OnAccessAsset(AsseetAccessDelegate)
+			.OnAccessSource(FAccessSourceCode::CreateSP(this, &SWidgetReflector::HandleSourceAccessDelegate))
+			.OnAccessAsset(FAccessAsset::CreateSP(this, &SWidgetReflector::HandleAssetAccessDelegate))
 		];
+}
+
+TSharedRef<SDockTab> SWidgetReflector::SpawnVisualElementsTab(const FSpawnTabArgs& Args)
+{
+	return SNew(SDockTab)
+		.Label(LOCTEXT("DrawVisualElementsTab", "Draw Elements"))
+		[
+			SAssignNew(VisualElementsTabWidget, SVisualElementsTab, &VisualCapture)
+			.OnWidgetSelected(this, &SWidgetReflector::SelectLiveWidget)
+			.FilterWidgets(this, &SWidgetReflector::GetSelectedLiveWidgets)
+			.IsPickingActive(this, &SWidgetReflector::IsDrawablePickingActive)
+		];
+}
+
+TSharedRef<SDockTab> SWidgetReflector::SpawnWidgetSearchTab(const FSpawnTabArgs& Args)
+{
+	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
+		.Label(LOCTEXT("WidgetSearchTab", "Widget Search"))
+		[
+			SNew(UE::SlateReflector::SWidgetSearchPanel)
+			.OnSelectNode(this, &SWidgetReflector::SelectReflectorNode)
+			.OnSelectLiveWidget(this, &SWidgetReflector::SelectLiveWidget)
+			.OnGetRootNodes_Lambda([this]() -> TArray<TSharedRef<FWidgetReflectorNodeBase>>
+			{
+				return ReflectorTreeRoot;
+			})
+			.OnAccessSourceCode(FAccessSourceCode::CreateSP(this, &SWidgetReflector::HandleSourceAccessDelegate))
+			.OnAccessAsset(FAccessAsset::CreateSP(this, &SWidgetReflector::HandleAssetAccessDelegate))
+		];
+
+	return SpawnedTab;
 }
 
 void SWidgetReflector::HandleTabManagerPersistLayout(const TSharedRef<FTabManager::FLayout>& LayoutToSave)
@@ -1172,6 +1364,7 @@ void SWidgetReflector::SetUIMode(const EWidgetReflectorUIMode InNewMode)
 		PickedWidgetPath.Reset();
 		ReflectorTreeRoot.Reset();
 		FilteredTreeRoot.Reset();
+		ColumnWidths.Empty();
 		ReflectorTree->RequestTreeRefresh();
 
 		if (CurrentUIMode == EWidgetReflectorUIMode::Snapshot)
@@ -1209,6 +1402,12 @@ void SWidgetReflector::Tick( const FGeometry& AllottedGeometry, const double InC
 
 		TakeSnapshot();
 	}
+
+	//if (VisualCapture.IsEnabled() && VisualElementsTabWidget.IsValid())
+	//{
+	//	VisualElementsTabWidget->SetDrawablePickingActive(PickingMode == EWidgetPickingMode::Drawable);
+	//	VisualElementsTabWidget->Refresh();
+	//}
 }
 
 
@@ -1226,6 +1425,7 @@ void SWidgetReflector::SetWidgetsToVisualize( const FWidgetPath& InWidgetsToVisu
 	FilteredTreeRoot.Reset();
 	PickedWidgetPath.Reset();
 	SelectedNodes.Reset();
+	ColumnWidths.Empty();
 
 	if (InWidgetsToVisualize.IsValid())
 	{
@@ -1253,8 +1453,8 @@ int32 SWidgetReflector::Visualize( const FWidgetPath& InWidgetsToVisualize, FSla
 
 	if (PickingMode == EWidgetPickingMode::Drawable)
 	{
-		TSharedPtr<FVisualTreeSnapshot> Tree = VisualCapture.GetVisualTreeForWindow(OutDrawElements.GetPaintWindow());
-		if (Tree.IsValid())
+		TSharedPtr<const FVisualTreeSnapshot> Tree = VisualCapture.GetVisualTreeForWindow(OutDrawElements.GetPaintWindow());
+		if (Tree)
 		{
 			const FVector2f AbsPoint = FSlateApplication::Get().GetCursorPos();
 			const FVector2f WindowPoint = AbsPoint - OutDrawElements.GetPaintWindow()->GetPositionInScreen();
@@ -1309,6 +1509,57 @@ void SWidgetReflector::SelectLiveWidget(TSharedPtr<const SWidget> InWidget)
 	{
 		ReflectorTree->ClearSelection();
 	}
+
+	if (bFound && TabManager.IsValid())
+	{
+		TabManager->TryInvokeTab(WidgetReflectorTabID::WidgetHierarchy);
+	}
+}
+
+void SWidgetReflector::SelectReflectorNode(TSharedRef<FWidgetReflectorNodeBase> InNode)
+{
+	if (!ReflectorTree.IsValid())
+	{
+		return;
+	}
+
+	ReflectorTree->ClearSelection();
+
+	// Walk up the parent chain and expand each ancestor so the node is visible in the tree.
+	TArray<TSharedRef<FWidgetReflectorNodeBase>> PathToExpand;
+	TSharedPtr<FWidgetReflectorNodeBase> Parent = InNode->GetParentNode();
+	while (Parent.IsValid())
+	{
+		PathToExpand.Add(Parent.ToSharedRef());
+		Parent = Parent->GetParentNode();
+	}
+
+	for (int32 Index = PathToExpand.Num() - 1; Index >= 0; --Index)
+	{
+		const TSharedRef<FWidgetReflectorNodeBase>& PathNode = PathToExpand[Index];
+		ReflectorTree->SetItemExpansion(PathNode, true);
+	}
+
+	ReflectorTree->SetSelection(InNode);
+	ReflectorTree->RequestScrollIntoView(InNode);
+}
+
+TArray<TSharedPtr<const SWidget>> SWidgetReflector::GetSelectedLiveWidgets() const
+{
+	TArray<TSharedPtr<const SWidget>> Result;
+	if (ReflectorTree)
+	{
+		TArray<TSharedRef<FWidgetReflectorNodeBase>> SelectedItems;
+		ReflectorTree->GetSelectedItems(SelectedItems);
+		for (const TSharedRef<FWidgetReflectorNodeBase>& Item : SelectedItems)
+		{
+			if (TSharedPtr<const SWidget> Widget = Item->GetLiveWidget())
+			{
+				Result.Add(Widget);
+			}
+		}
+	}
+	return Result;
 }
 
 namespace WidgetReflectorRecursive
@@ -1356,6 +1607,7 @@ void SWidgetReflector::SetNodesAsReflectorTreeRoot(TArray<TSharedRef<FWidgetRefl
 	{
 		FilteredTreeRoot.Reset();
 		FilteredTreeRoot.Append(FilteredNodes);
+		ColumnWidths.Empty();
 		ReflectorTree->RequestTreeRefresh();
 		TSharedPtr<FWidgetReflectorNodeBase> FirstNodeParent = FilteredNodes[0]->GetParentNode();
 		if (FirstNodeParent.IsValid())
@@ -1659,6 +1911,24 @@ void SWidgetReflector::HandlePickButtonClicked(EWidgetPickingMode InPickingMode)
 	}
 }
 
+void SWidgetReflector::EnableVisualCapture(FName Enabler)
+{
+	VisualCaptureEnablers.AddUnique(Enabler);
+	if (!VisualCapture.IsEnabled())
+	{
+		VisualCapture.Enable();
+	}
+}
+
+void SWidgetReflector::DisableVisualCapture(FName Enabler)
+{
+	VisualCaptureEnablers.RemoveSingleSwap(Enabler);
+	if (VisualCaptureEnablers.Num() == 0 && VisualCapture.IsEnabled())
+	{
+		VisualCapture.Disable();
+	}
+}
+
 bool SWidgetReflector::IsSnapshotTargetComboEnabled() const
 {
 	if (bIsPendingDelayedSnapshot)
@@ -1774,9 +2044,11 @@ void SWidgetReflector::TakeSnapshot()
 		SnapshotData.TakeSnapshot(bRequestNavigationSimulation);
 
 		// Rebuild the reflector tree from the snapshot data
+		VisualCapture.Reset();
 		SelectedNodes.Reset();
 		PickedWidgetPath.Reset();
 		ReflectorTreeRoot = FilteredTreeRoot = SnapshotData.GetWindowsRef();
+		ColumnWidths.Empty();
 		ReflectorTree->RequestTreeRefresh();
 
 		WidgetSnapshotVisualizer->SnapshotDataUpdated();
@@ -1872,6 +2144,7 @@ void SWidgetReflector::HandleRemoteSnapshotReceived(const TArray<uint8>& InSnaps
 	SelectedNodes.Reset();
 	PickedWidgetPath.Reset();
 	ReflectorTreeRoot = FilteredTreeRoot = SnapshotData.GetWindowsRef();
+	ColumnWidths.Empty();
 	ReflectorTree->RequestTreeRefresh();
 
 	WidgetSnapshotVisualizer->SnapshotDataUpdated();
@@ -1904,6 +2177,7 @@ void SWidgetReflector::HandleLoadSnapshotButtonClicked()
 
 			// Rebuild the reflector tree from the snapshot data
 			ReflectorTreeRoot = SnapshotData.GetWindowsRef();
+			ColumnWidths.Empty();
 			ReflectorTree->RequestTreeRefresh();
 
 			WidgetSnapshotVisualizer->SnapshotDataUpdated();
@@ -2026,10 +2300,12 @@ void SWidgetReflector::HandleAvailableSnapshotComboSelectionChanged(TSharedPtr<F
 TSharedRef<ITableRow> SWidgetReflector::HandleReflectorTreeGenerateRow( TSharedRef<FWidgetReflectorNodeBase> InReflectorNode, const TSharedRef<STableViewBase>& OwnerTable )
 {
 	return SNew(SReflectorTreeWidgetItem, OwnerTable)
+		.WidgetReflector(SharedThis(this))
 		.WidgetInfoToVisualize(InReflectorNode)
 		.ToolTip(GenerateToolTipForReflectorNode(InReflectorNode))
-		.SourceCodeAccessor(SourceAccessDelegate)
-		.AssetAccessor(AsseetAccessDelegate);
+		.SourceCodeAccessor(FAccessSourceCode::CreateSP(this, &SWidgetReflector::HandleSourceAccessDelegate))
+		.AssetAccessor(AssetAccessDelegate)
+		.DebugObjectAccessor(DebugObjectAccessDelegate);
 }
 
 void SWidgetReflector::HandleReflectorTreeGetChildren(TSharedRef<FWidgetReflectorNodeBase> InReflectorNode, TArray<TSharedRef<FWidgetReflectorNodeBase>>& OutChildren)
@@ -2185,6 +2461,7 @@ void SWidgetReflector::HandleBreadcrumbOnClick(const TSharedRef<FWidgetReflector
 	FilteredTreeRoot.Reset();
 	FilteredTreeRoot.Add(InReflectorNode);
 	BreadCrumb->PopCrumb();
+	ColumnWidths.Empty();
 	ReflectorTree->RequestTreeRefresh();
 }
 
@@ -2252,6 +2529,7 @@ void SWidgetReflector::HandleResetFilteredTreeRoot()
 	BreadCrumb->ClearCrumbs();
 	bFilterReflectorTreeRootWithUMG = false;
 	UpdateFilteredTreeRoot();
+	ColumnWidths.Empty();
 	ReflectorTree->RequestTreeRefresh();
 }
 
@@ -2259,6 +2537,7 @@ void SWidgetReflector::HandleStartTreeWithUMG()
 {
 	bFilterReflectorTreeRootWithUMG = !bFilterReflectorTreeRootWithUMG;
 	UpdateFilteredTreeRoot();
+	ColumnWidths.Empty();
 	ReflectorTree->RequestTreeRefresh();
 }
 
@@ -2322,7 +2601,7 @@ void DumpFontAtlasesCommand(const TArray<FString>& Args)
 	// We append the timestamp on to the directory names to differentiate between various runs of the command.
 	SaveDirectoryName = FString::Format(TEXT("{0}_{1}"), {SaveDirectoryName, FDateTime::Now().ToString()});
 	SaveDirectoryName = FPaths::ConvertRelativePathToFull(SaveDirectoryName);
-	UE_LOG(LogSlate, Display, TEXT("Dumping all current font atlases to directory '%s'. All textures will be saved with a user provided file prefix of '%s'"), *SaveDirectoryName, *SaveFilePrefix);
+	UE_LOGF(LogSlate, Display, "Dumping all current font atlases to directory '%ls'. All textures will be saved with a user provided file prefix of '%ls'", *SaveDirectoryName, *SaveFilePrefix);
 	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
 	TSharedRef<FSlateFontCache>  FontCache = FSlateApplication::Get().GetRenderer()->GetFontCache();
 	int32 NumFontAtlases = FontCache->GetNumAtlasPages();
@@ -2332,7 +2611,7 @@ void DumpFontAtlasesCommand(const TArray<FString>& Args)
 		ISlateFontTexture* FontTexture = FontCache->GetFontTexture(Index);
 		if (!FontTexture)
 		{
-			UE_LOG(LogSlate, Warning, TEXT("Font texture page %d is not a valid font texture. This page will not be saved."), Index);
+			UE_LOGF(LogSlate, Warning, "Font texture page %d is not a valid font texture. This page will not be saved.", Index);
 			continue;
 		}
 
@@ -2340,14 +2619,14 @@ void DumpFontAtlasesCommand(const TArray<FString>& Args)
 		FontTexture->GetAtlasDataCopy(FontTextureData);
 		if (FontTextureData.IsEmpty())
 		{
-			UE_LOG(LogSlate, Log, TEXT("Texture page %d has no texture data. The texture will not be saved."), Index);
+			UE_LOGF(LogSlate, Log, "Texture page %d has no texture data. The texture will not be saved.", Index);
 			continue;
 		}
 		// We need this to get access to the height and width of the texture 
 		FSlateShaderResource* ShaderResource = FontTexture->GetSlateTexture();
 		if (!ShaderResource)
 		{
-			UE_LOG(LogSlate, Log, TEXT("Unable to retrieve the shader resource for texture page %d. Skipping saving this texture."), Index);
+			UE_LOGF(LogSlate, Log, "Unable to retrieve the shader resource for texture page %d. Skipping saving this texture.", Index);
 			continue;
 		}
 		ESlateFontAtlasContentType ContentType = FontTexture->GetContentType();
@@ -2377,15 +2656,15 @@ void DumpFontAtlasesCommand(const TArray<FString>& Args)
 		{
 			FString SaveFileName = FString::Format(TEXT("{0}FontAtlasPage_{1}.png"), { SaveFilePrefix, FString::FromInt(Index)});
 			FString AbsoluteSaveFileName = SaveDirectoryName / SaveFileName;
-			UE_LOG(LogSlate, Display, TEXT("Saving font texture '%s'"), *AbsoluteSaveFileName);
+			UE_LOGF(LogSlate, Display, "Saving font texture '%ls'", *AbsoluteSaveFileName);
 			if (!FFileHelper::SaveArrayToFile(SaveImageBuffer, *AbsoluteSaveFileName))
 			{
-				UE_LOG(LogSlate, Warning, TEXT("Failed to save font texture '%s'"), *AbsoluteSaveFileName);
+				UE_LOGF(LogSlate, Warning, "Failed to save font texture '%ls'", *AbsoluteSaveFileName);
 			}
 		}
 		else
 		{
-			UE_LOG(LogSlate, Warning, TEXT("Failed to convert texture page %d to a buffer to be saved."), Index);
+			UE_LOGF(LogSlate, Warning, "Failed to convert texture page %d to a buffer to be saved.", Index);
 		}
 	}
 }

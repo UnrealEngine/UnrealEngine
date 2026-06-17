@@ -11,6 +11,7 @@
 #include "Editor.h"
 #include "IPropertyTable.h"
 #include "IPropertyTableCell.h"
+#include "PropertyPath.h"
 #include "ScopedTransaction.h"
 #include "StatsViewerUtils.h"
 #include "Widgets/Input/SHyperlink.h"

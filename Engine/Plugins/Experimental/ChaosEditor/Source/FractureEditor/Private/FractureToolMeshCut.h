@@ -31,7 +31,7 @@ public:
 
 	/** Static Mesh Actor to be used as a cutting surface. For best results, use a closed, watertight mesh */
 	UPROPERTY(EditAnywhere, Category = MeshCut, meta = (DisplayName = "Cutting Actor"))
-	TLazyObjectPtr<AStaticMeshActor> CuttingActor;
+	TSoftObjectPtr<AStaticMeshActor> CuttingActor;
 
 	/** How to arrange the mesh cuts in space */
 	UPROPERTY(EditAnywhere, Category = Distribution)

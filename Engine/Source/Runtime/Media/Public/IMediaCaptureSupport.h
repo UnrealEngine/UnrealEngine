@@ -96,5 +96,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaCaptureSupport() { }
+	virtual ~IMediaCaptureSupport() = default;
 };

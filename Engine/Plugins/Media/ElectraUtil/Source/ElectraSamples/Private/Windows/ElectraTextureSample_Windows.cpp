@@ -2,9 +2,11 @@
 
 #include "CoreMinimal.h"
 
-#if PLATFORM_WINDOWS && !UE_SERVER
+#if PLATFORM_WINDOWS
 
 #include "ElectraTextureSample.h"
+
+#if !UE_SERVER
 #include "ElectraSamplesModule.h"
 
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
@@ -52,6 +54,11 @@ FElectraTextureSample::~FElectraTextureSample()
 	{
 		struct FRefCountedObjs
 		{
+			~FRefCountedObjs()
+			{
+				TextureDX11.SafeRelease();
+				D3D11Device.SafeRelease();
+			}
 			TRefCountPtr<ID3D11Texture2D> TextureDX11;
 			TRefCountPtr<ID3D11Device> D3D11Device;
 		};
@@ -397,7 +404,7 @@ FRHITexture* FElectraTextureSample::GetTexture() const
 						Result = DxgiResource->GetSharedHandle(&SharedHandle);
 						if (SUCCEEDED(Result))
 						{
-							Result = GetID3D12DynamicRHI()->RHIGetDevice(0)->OpenSharedHandle(SharedHandle, __uuidof(ID3D12Resource), (void**)TextureCommonDX12.GetInitReference());
+							Result = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU()->OpenSharedHandle(SharedHandle, __uuidof(ID3D12Resource), (void**)TextureCommonDX12.GetInitReference());
 						}
 					}
 				}
@@ -452,7 +459,7 @@ struct FRHICommandCopyResourceDX11 final : public FRHICommand<FRHICommandCopyRes
 	void Execute(FRHICommandListBase& CmdList)
 	{
 		LLM_SCOPE(ELLMTag::MediaStreaming);
-		ID3D11Device* D3D11Device = static_cast<ID3D11Device*>(GDynamicRHI->RHIGetNativeDevice());
+		ID3D11Device* D3D11Device = GetID3D11DynamicRHI()->RHIGetDevice();
 		ID3D11DeviceContext* D3D11DeviceContext = nullptr;
 
 		D3D11Device->GetImmediateContext(&D3D11DeviceContext);
@@ -499,11 +506,11 @@ struct FRHICommandCopyResourceDX11 final : public FRHICommand<FRHICommandCopyRes
 										else if (Result == ((HRESULT)WAIT_TIMEOUT))
 										{
 											// If key 1 cannot be acquired, the resource has already been shutdown or consumed by another reader
-											UE_LOG(LogElectraSamples, Warning, TEXT("AcquireSync timed out, DecoderOutput has likely been shut down already!"));
+											UE_LOGF(LogElectraSamples, Warning, "AcquireSync timed out, DecoderOutput has likely been shut down already!");
 										}
 										else
 										{
-											UE_LOG(LogElectraSamples, Warning, TEXT("AcquireSync failed with 0x%08x!"), Result);
+											UE_LOGF(LogElectraSamples, Warning, "AcquireSync failed with 0x%08x!", Result);
 										}
 									}
 								}
@@ -533,12 +540,11 @@ bool FElectraTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTextu
 	LLM_SCOPE(ELLMTag::MediaStreaming);
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MediaWinDecoder_Convert, "MediaWinDecoder_Convert");
-	SCOPED_GPU_STAT(RHICmdList, MediaWinDecoder_Convert);
 
 	// Is this YCoCg data?
 	if (SampleFormat == EMediaTextureSampleFormat::YCoCg_DXT5_Alpha_BC4)
 	{
-		UE_LOG(LogElectraSamples, Error, TEXT("EMediaTextureSampleFormat::YCoCg_DXT5_Alpha_BC4 special conversion code not yet implemented!"));
+		UE_LOGF(LogElectraSamples, Error, "EMediaTextureSampleFormat::YCoCg_DXT5_Alpha_BC4 special conversion code not yet implemented!");
 		return false;
 	}
 
@@ -547,7 +553,8 @@ bool FElectraTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTextu
 	if (bHaveTexture && (RHIGetInterfaceType() == ERHIInterfaceType::D3D12))
 	{
 		uint64 SyncFenceValue;
-		TRefCountPtr<IUnknown> SyncCommon = GetSync(SyncFenceValue);
+		TSharedPtr<std::atomic<bool>> bFenceSignalled;
+		TRefCountPtr<IUnknown> SyncCommon = GetSync(SyncFenceValue, bFenceSignalled);
 		if (SyncCommon)
 		{
 			//
@@ -557,9 +564,9 @@ bool FElectraTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTextu
 			HRESULT Result = SyncCommon->QueryInterface(__uuidof(ID3D12Fence), (void**)SyncFence.GetInitReference());
 			if (SUCCEEDED(Result))
 			{
-				RHICmdList.EnqueueLambda([SyncFence, SyncFenceValue](FRHICommandList& RHICmdList)
+				RHICmdList.EnqueueLambda([SyncFence, SyncFenceValue, bFenceSignalled](FRHICommandList& RHICmdList)
 				{
-					GetID3D12DynamicRHI()->RHIWaitManualFence(RHICmdList, SyncFence, SyncFenceValue);
+					GetID3D12DynamicRHI()->RHIWaitManualFence(RHICmdList, SyncFence, SyncFenceValue, bFenceSignalled);
 				});
 				return true;
 			}
@@ -640,8 +647,9 @@ bool FElectraTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTextu
 	}
 
 	uint64 SyncValue = 0;
+	TSharedPtr<std::atomic<bool>> bFenceSignalled;
 	TRefCountPtr<IUnknown> TextureCommon = GetTextureD3D();
-	TRefCountPtr<IUnknown> SyncCommon = GetSync(SyncValue);
+	TRefCountPtr<IUnknown> SyncCommon = GetSync(SyncValue, bFenceSignalled);
 
 #ifdef ELECTRA_HAVE_DX11
 	// DX11 texture?
@@ -675,7 +683,7 @@ bool FElectraTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTextu
 
 const void* FElectraTextureSample::GetBuffer()
 {
-	return Buffer->GetData();
+	return Buffer ? Buffer->GetData() : nullptr;
 }
 
 
@@ -696,18 +704,20 @@ float FElectraTextureSample::GetSampleDataScale(bool b10Bit) const
 }
 
 
-TRefCountPtr<IUnknown> FElectraTextureSample::GetSync(uint64& OutSyncValue)
+TRefCountPtr<IUnknown> FElectraTextureSample::GetSync(uint64& OutSyncValue, TSharedPtr<std::atomic<bool>>& OutFenceSignalled)
 {
 	if (TextureDX11)
 	{
 		TRefCountPtr<IUnknown> KeyedMutex;
 		/*HRESULT Result =*/ TextureDX11->QueryInterface(_uuidof(IDXGIKeyedMutex), (void**)&KeyedMutex);
 		OutSyncValue = 0;
+		OutFenceSignalled = nullptr;
 		return KeyedMutex;
 	}
 	else if (TextureDX12)
 	{
 		OutSyncValue = FenceValue;
+		OutFenceSignalled = FenceSignalled;
 		return static_cast<IUnknown*>(D3DFence.GetReference());
 	}
 	return nullptr;
@@ -719,4 +729,54 @@ TRefCountPtr<IUnknown> FElectraTextureSample::GetTextureD3D() const
 }
 
 
-#endif
+#else // !UE_SERVER
+
+FElectraTextureSample::~FElectraTextureSample()
+{ }
+
+void FElectraTextureSample::ClearDX11Vars()
+{ }
+
+void FElectraTextureSample::ClearDX12Vars()
+{ }
+
+void FElectraTextureSample::ClearBufferVars()
+{ }
+
+bool FElectraTextureSample::FinishInitialization()
+{ return false; }
+
+#if WITH_ENGINE
+FRHITexture* FElectraTextureSample::GetTexture() const
+{ return nullptr; }
+#endif //WITH_ENGINE
+
+
+IMediaTextureSampleConverter* FElectraTextureSample::GetMediaTextureSampleConverter()
+{ return nullptr; }
+
+bool FElectraTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints)
+{ return false; }
+
+const void* FElectraTextureSample::GetBuffer()
+{ return nullptr; }
+
+
+uint32 FElectraTextureSample::GetStride() const
+{ return 0; }
+
+EMediaTextureSampleFormat FElectraTextureSample::GetFormat() const
+{ return EMediaTextureSampleFormat::Undefined; }
+
+float FElectraTextureSample::GetSampleDataScale(bool b10Bit) const
+{ return 1.0f; }
+
+TRefCountPtr<IUnknown> FElectraTextureSample::GetSync(uint64& OutSyncValue, TSharedPtr<std::atomic<bool>>& OutFenceSignalled)
+{ OutSyncValue = 0; if(OutFenceSignalled){*OutFenceSignalled=false;} return nullptr; }
+
+TRefCountPtr<IUnknown> FElectraTextureSample::GetTextureD3D() const
+{ return nullptr; }
+
+
+#endif // !UE_SERVER
+#endif // PLATFORM_WINDOWS

@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using EpicGames.UHT.Tables;
@@ -11,7 +10,7 @@ namespace EpicGames.UHT.Types
 {
 
 	/// <summary>
-	/// FVValueProperty
+	/// FVerseValueProperty
 	/// </summary>
 	[UnrealHeaderTool]
 	[UhtEngineClass(Name = "VerseValueProperty", IsProperty = true)]
@@ -19,7 +18,7 @@ namespace EpicGames.UHT.Types
 	{
 		/// <inheritdoc/>
 		// Note that this is a type alias which resolves differently depending on which VM is being used for Verse
-		public override string EngineClassName => "VerseValueProperty"; 
+		public override string EngineClassName => "VerseValueProperty";
 
 		/// <inheritdoc/>
 		protected override string CppTypeText => "FVerseValue";
@@ -30,6 +29,12 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.EngineClass;
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FVerseValuePropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::VerseValue";
+
 		/// <summary>
 		/// Construct a new property
 		/// </summary>
@@ -39,32 +44,28 @@ namespace EpicGames.UHT.Types
 			PropertyCaps |= UhtPropertyCaps.SupportsVerse;
 		}
 
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtVerseValueProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+		}
+
 		/// <inheritdoc/>
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
 			builder.AppendPropertyText(this, UhtPropertyTextType.Construction).Append("()");
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
-		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FVerseValuePropertyParams");
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
-		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FVerseValuePropertyParams", "UECodeGen_Private::EPropertyGenFlags::VerseValue");
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
-		{
-			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			AppendConstInitMemberDefEnd(builder, context);
 			return builder;
 		}
 
@@ -83,7 +84,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "FVerseValue", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? VerseProperty(UhtPropertyResolveArgs args)
+		private static UhtVerseValueProperty? VerseProperty(UhtPropertyResolveArgs args)
 		{
 			UhtVerseValueProperty property = new(args.PropertySettings);
 			return property;

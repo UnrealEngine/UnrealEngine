@@ -66,7 +66,7 @@ void FWorldPartitionDestructibleHLODState::SetActorHealth(int32 InActorIndex, ui
 {
 	if (InActorIndex < 0 || InActorIndex >= NumDestructibleActors)
 	{
-		UE_LOG(LogHLODDestruction, Error, TEXT("Invalid actor index provided to SetActorHealth() (%d, max = %d)"), InActorIndex, NumDestructibleActors);
+		UE_LOGF(LogHLODDestruction, Error, "Invalid actor index provided to SetActorHealth() (%d, max = %d)", InActorIndex, NumDestructibleActors);
 		return;
 	}
 
@@ -117,13 +117,13 @@ void FWorldPartitionDestructibleHLODState::PostReplicatedAdd(const TArrayView<in
 
 void FWorldPartitionDestructibleHLODState::PostReplicatedChange(const TArrayView<int32>& ChangedIndices, int32 FinalSize)
 {
-	check(IsClient());
-
 	// Component may still be null if replication occurs before the component BeginPlay() is called, 
 	// in which case FWorldPartitionDestructibleHLODState::Initialize() will not have been called.
 	// DamagedActors will be process directly in Initialize() if that's the case
 	if (OwnerComponent)
 	{
+		check(IsClient());
+
 		for (int32 ChangedIndex : ChangedIndices)
 		{			
 			ApplyDamagedActorState(ChangedIndex);
@@ -142,7 +142,7 @@ void FWorldPartitionDestructibleHLODState::ApplyDamagedActorState(int32 DamagedA
 	}
 	else
 	{
-		UE_LOG(LogHLODDestruction, Error, TEXT("Invalid damaged actor index %d (num = %d)"), DamagedActorIndex, DamagedActors.Num());
+		UE_LOGF(LogHLODDestruction, Error, "Invalid damaged actor index %d (num = %d)", DamagedActorIndex, DamagedActors.Num());
 	}
 }
 
@@ -212,7 +212,10 @@ void UWorldPartitionDestructibleHLODComponent::ApplyDamagedActorState(int32 Acto
 		DestructibleHLODInstancesMappingData.ForEachActorInstancingMapping(ActorIndex, [](UHLODInstancedStaticMeshComponent* HLODComponent, uint32 InstancesStart, uint32 InstancesCount)
 		{
 			// Clear all instances associated with the actor
-			HLODComponent->BatchUpdateInstancesTransform(InstancesStart, InstancesCount, ZeroedTransform, false, true, false);
+			if (ensure(IsValid(HLODComponent)))
+			{
+				HLODComponent->BatchUpdateInstancesTransform(InstancesStart, InstancesCount, ZeroedTransform, false, true, false);
+			}
 		});
 	}
 }

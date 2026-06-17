@@ -9,7 +9,7 @@
 class IExecutionResource : public IRefCountedObject
 {
 public:
-	virtual ~IExecutionResource() {};
+	virtual ~IExecutionResource() = default;
 };
 
 /**

@@ -2,7 +2,7 @@
 
 #include "MuT/TypeInfo.h"
 
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Types.h"
 
 namespace UE::Mutable::Private
@@ -69,7 +69,7 @@ namespace UE::Mutable::Private
 		"Tangent",
 		"Binormal",
 		"Tex Coords",
-		"Colour",
+		"Color",
 		"Bone Weights",
 		"Bone Indices",
 

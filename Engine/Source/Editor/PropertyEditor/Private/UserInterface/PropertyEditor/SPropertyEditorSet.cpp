@@ -6,6 +6,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Layout/Children.h"
 #include "Presentation/PropertyEditor/PropertyEditor.h"
+#include "PropertyEditorHelpers.h"
 #include "PropertyNode.h"
 #include "UObject/UnrealType.h"
 #include "Widgets/Text/STextBlock.h"
@@ -53,7 +54,8 @@ void SPropertyEditorSet::GetDesiredWidth( float& OutMinDesiredWidth, float& OutM
 
 FText SPropertyEditorSet::GetSetTextValue() const
 {
-	return FText::Format(LOCTEXT("NumSetItemsFmt", "{0} Set elements"), FText::AsNumber(PropertyEditor->GetPropertyNode()->GetNumChildNodes()));
+	check(PropertyEditor.IsValid());
+	return PropertyEditorHelpers::GetNumElementsText(LOCTEXT("SetText", "Set"), *PropertyEditor.Get());
 }
 
 FText SPropertyEditorSet::GetSetTooltipText() const

@@ -72,7 +72,7 @@ public:
 
 private:
 	TArray<const ANSICHAR*> CatchArgs;
-	FStringBuilderBase ExtraArgs;
+	TStringBuilder<0> ExtraArgs;
 	FTestRunnerOutputDeviceError ErrorOutputDevice;
 	bool bGlobalSetup = true;
 	bool bLogOutput = false;
@@ -301,6 +301,8 @@ int RunTests(int32 ArgC, const ANSICHAR* ArgV[])
 		UE::Sanitizer::RaceDetector::Shutdown();
 	};
 #endif
+
+	FTaskTagScope Scope(ETaskTag::EGameThread);
 
 	UE::LowLevelTests::FTestRunner TestRunner;
 

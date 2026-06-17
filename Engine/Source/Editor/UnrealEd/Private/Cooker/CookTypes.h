@@ -3,10 +3,12 @@
 #pragma once
 
 #include "AssetRegistry/PackageReader.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
-#include "Cooker/CookProfiling.h"
+#include "Cooker/CookProfilingPrivate.h"
 #include "Cooker/MPCollector.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h" // ECookTickFlags
 #include "DerivedDataRequestOwner.h"
@@ -27,10 +29,10 @@
 
 class FCbFieldView;
 class FCbWriter;
-class ICookArtifactReader;
 class ITargetPlatform;
 struct FWeakObjectPtr;
 namespace UE::DerivedData { class FBuildDefinition; }
+namespace UE::Cook { class ICookArtifactReader; }
 namespace UE::Cook { enum class EReachability : uint8; }
 namespace UE::Cook { struct FBeginCookConfigSettings; }
 namespace UE::Cook { struct FCookByTheBookOptions; }
@@ -428,7 +430,7 @@ namespace UE::Cook
 	void SetIsSchedulerThread(bool bValue);
 
 
-	/** Placeholder to handle executing BuildDefintions for requested but not-yet-loaded packages. */
+	/** Placeholder to handle executing BuildDefinitions for requested but not-yet-loaded packages. */
 	class FBuildDefinitions
 	{
 	public:
@@ -497,6 +499,8 @@ namespace UE::Cook
 
 		FString CookShowInstigator;
 		bool bLegacyBuildDependencies = false;
+		bool bLegacyBuildDependenciesDueToNoZenStore = false;
+		bool bDependencyTrackingEnabled = true;
 		bool bCookIncrementalAllowAllClasses = false;
 		TArray<FName> NeverCookPackageList;
 		TMap<const ITargetPlatform*, TSet<FName>> PlatformSpecificNeverCookPackages;
@@ -512,6 +516,7 @@ namespace UE::Cook
 	TConstArrayView<TCHAR> GetCommandLineDelimiterChars();
 
 	extern FGuid CookIncrementalVersion;
+	extern FGuid ProjectCookIncrementalVersion;
 
 	constexpr FStringView MPCookTransferRootRelPath(TEXTVIEW("MPCookTransfer"));
 } // namespace UE::Cook
@@ -564,7 +569,7 @@ public:
 	/** Should we generate streaming install manifests (only valid option in cook by the book) */
 	bool							bGenerateStreamingInstallManifests = false;
 
-	/** Should we generate a seperate manifest for map dependencies */
+	/** Should we generate a separate manifest for map dependencies */
 	bool							bGenerateDependenciesForMaps = false;
 
 	/** error when detecting engine content being used in this cook */
@@ -576,6 +581,8 @@ public:
 	bool							bCookSoftPackageReferences = false;
 	bool							bCookAgainstFixedBase = false;
 	bool							bDlcLoadMainAssetRegistry = false;
+	/** True when performing a DLC plugin only cook, always ignores references outside the DLC path. */
+	bool							bDlcPluginOnly = false;
 	/** True if CookByTheBook is being run in cooklist mode and will not be loading/saving packages. */
 	bool							bCookList = false;
 
@@ -670,6 +677,8 @@ struct FCookArtifactsCurrentSettings
 	bool bRequestInvalidate = false;
 };
 
+FString InstigatorChainToString(TConstArrayView<FInstigator> Chain, FStringView FinalTargetToAppend = FStringView());
+
 } // namespace UE::Cook
 
 
@@ -755,7 +764,6 @@ struct FBeginCookContextForWorker
 FCbWriter& operator<<(FCbWriter& Writer, const FBeginCookContextForWorker& Value);
 bool LoadFromCompactBinary(FCbFieldView Field, FBeginCookContextForWorker& Value);
 
-void LogCookerMessage(const FString& MessageText, EMessageSeverity::Type Severity);
 LLM_DECLARE_TAG(Cooker);
 
 #define REMAPPED_PLUGINS TEXTVIEW("RemappedPlugins")

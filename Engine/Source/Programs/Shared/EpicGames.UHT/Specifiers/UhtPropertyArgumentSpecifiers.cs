@@ -19,21 +19,21 @@ namespace EpicGames.UHT.Parsers
 	public static class UhtPropertyArgumentSpecifiers
 	{
 		#region Argument Property Specifiers
-		[UhtSpecifier(Extends = UhtTableNames.PropertyArgument, ValueType = UhtSpecifierValueType.Legacy)]
+		[UhtSpecifier(Extends = UhtTableNames.PropertyArgument, ValueType = UhtSpecifierValueType.None)]
 		private static void ConstSpecifier(UhtSpecifierContext specifierContext)
 		{
 			UhtPropertySpecifierContext context = (UhtPropertySpecifierContext)specifierContext;
 			context.PropertySettings.PropertyFlags |= EPropertyFlags.ConstParm;
 		}
 
-		[UhtSpecifier(Extends = UhtTableNames.PropertyArgument, ValueType = UhtSpecifierValueType.Legacy)]
+		[UhtSpecifier(Extends = UhtTableNames.PropertyArgument, ValueType = UhtSpecifierValueType.None)]
 		private static void RefSpecifier(UhtSpecifierContext specifierContext)
 		{
 			UhtPropertySpecifierContext context = (UhtPropertySpecifierContext)specifierContext;
 			context.PropertySettings.PropertyFlags |= EPropertyFlags.OutParm | EPropertyFlags.ReferenceParm;
 		}
 
-		[UhtSpecifier(Extends = UhtTableNames.PropertyArgument, ValueType = UhtSpecifierValueType.Legacy)]
+		[UhtSpecifier(Extends = UhtTableNames.PropertyArgument, ValueType = UhtSpecifierValueType.None)]
 		private static void NotReplicatedSpecifier(UhtSpecifierContext specifierContext)
 		{
 			UhtPropertySpecifierContext context = (UhtPropertySpecifierContext)specifierContext;
@@ -47,7 +47,7 @@ namespace EpicGames.UHT.Parsers
 				context.MessageSite.LogError("Only parameters in service request functions can be marked NotReplicated");
 			}
 		}
-		
+
 		[UhtSpecifier(Extends = UhtTableNames.PropertyArgument, ValueType = UhtSpecifierValueType.None)]
 		private static void RequiredSpecifier(UhtSpecifierContext specifierContext)
 		{

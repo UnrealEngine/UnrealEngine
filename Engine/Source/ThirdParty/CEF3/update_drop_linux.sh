@@ -31,7 +31,7 @@ if [ -d "$SCRIPT_DIR/$CEF_DROP_NAME" ]; then
 fi
 
 echo "Updating CEF3 sources into Engine/Sources/ThirdParty/CEF3/$CEF_DROP_NAME"
-rsync -a -v --delete --exclude="libcef_dll" --exclude="tests" --exclude="Resources" --exclude="*.so" --exclude="*.so.1" --exclude="*.bin" --exclude="chrome-sandbox" --exclude="vk_swiftshader_icd.json" "$CEF_DROP_SRC_DIR" "$SCRIPT_DIR"
+rsync -a -v --delete --exclude="bazel" --exclude="cmake" --exclude="libcef_dll" --exclude="tests" --exclude="Resources" --exclude="*.so" --exclude="*.so.1" --exclude="*.bin" --exclude="*.txt" --exclude="*.md" --exclude="*.html" --exclude="*.bazel" --exclude="*.gypi" --exclude="chrome-sandbox" --exclude="vk_swiftshader_icd.json" --exclude="Doxyfile" --exclude="WORKSPACE" "$CEF_DROP_SRC_DIR" "$SCRIPT_DIR"
 
 RUNTIME_DIR=$SCRIPT_DIR/../../../Binaries/ThirdParty/CEF3/Linux/$CEF_VERSION
 mkdir -p $RUNTIME_DIR

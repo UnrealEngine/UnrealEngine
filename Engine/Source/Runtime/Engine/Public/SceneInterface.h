@@ -14,8 +14,9 @@
 #include "PathTracingOutputInvalidateReason.h"
 
 class AWorldSettings;
-struct FAnimBankDesc;
-struct FAnimBankRecordHandle;
+class IAnimBankTransformProvider;
+class IAnimSequenceTransformProvider;
+class IAnimRuntimeTransformProvider;
 class FArchive;
 class FFloat16Color;
 class FInstanceCullingManager;
@@ -73,6 +74,7 @@ struct FExponentialHeightFogDynamicState;
 struct FPrimitiveSceneDesc;
 struct FInstancedStaticMeshSceneDesc;
 struct FLightSceneDesc;
+struct FPrimitiveUniformShaderParametersBuilder;
 
 enum EBasePassDrawListType
 {
@@ -97,6 +99,18 @@ enum class EUpdateAllPrimitiveSceneInfosAsyncOps
 	All = CacheMeshDrawCommands | CreateLightPrimitiveInteractions | CacheMaterialUniformExpressions
 };
 ENUM_CLASS_FLAGS(EUpdateAllPrimitiveSceneInfosAsyncOps);
+
+enum class EPrimitiveDirtyRayTracingState
+{
+	None = 0,
+	MeshCommandsAndInstances = 1 << 0,
+	DrawInGame = 1 << 1,
+	LightingChannelMask = 1 << 2,
+
+	Default = MeshCommandsAndInstances,
+	All = MeshCommandsAndInstances | DrawInGame | LightingChannelMask
+};
+ENUM_CLASS_FLAGS(EPrimitiveDirtyRayTracingState);
 
 /**
  * An interface to the private scene manager implementation of a scene.  Use GetRendererModule().AllocateScene to create.
@@ -180,18 +194,42 @@ public:
 	 * @param Light - light component to add
 	 */
 	virtual void AddLight(ULightComponent* Light) = 0;
+
 	/** 
 	 * Removes a light component from the scene
 	 * 
 	 * @param Light - light component to remove
 	 */
 	virtual void RemoveLight(ULightComponent* Light) = 0;
+
 	/** 
 	 * Adds a new light component to the scene which is currently invisible, but needed for editor previewing
 	 * 
 	 * @param Light - light component to add
 	 */
 	virtual void AddInvisibleLight(ULightComponent* Light) = 0;
+
+	/**
+	 * Adds new lights to the scene
+	 *
+	 * @param InLights - lights to add
+	 */
+	virtual void BatchAddLights(TArrayView<FLightSceneDesc> InLights) = 0;
+
+	/**
+	 * Removes lights from the scene
+	 *
+	 * @param InLights - lights to remove
+	 */
+	virtual void BatchRemoveLights(TArrayView<FLightSceneDesc> InLights) = 0;
+
+	/**
+	 * Adds new invisible lights to the scene
+	 *
+	 * @param InLights - lights to add
+	 */
+	virtual void BatchAddInvisibleLights(TArrayView<FLightSceneDesc> InLights) = 0;
+
 	virtual void SetSkyLight(FSkyLightSceneProxy* Light) = 0;
 	virtual void DisableSkyLight(FSkyLightSceneProxy* Light) = 0;
 
@@ -248,26 +286,14 @@ public:
 	  */
 	virtual void ResetReflectionCaptures(bool bOnlyIfOOM) {}
 
-	UE_DEPRECATED(5.1, "This method now accepts a bInsideTick parameter, which specifies whether it's called during the frame Tick.")
-	inline void AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent*>& NewCaptures, const TCHAR* CaptureReason, bool bVerifyOnlyCapturing, bool bCapturingForMobile)
-	{
-		AllocateReflectionCaptures(NewCaptures, CaptureReason, bVerifyOnlyCapturing, bCapturingForMobile, false);
-	}
-
 	/** 
 	 * Updates the contents of the given sky capture by rendering the scene. 
 	 * This must be called on the game thread.
 	 */
 	virtual void UpdateSkyCaptureContents(const USkyLightComponent* CaptureComponent, bool bCaptureEmissiveOnly, UTextureCube* SourceCubemap, FTexture* OutProcessedTexture, float& OutAverageBrightness, FSHVectorRGB3& OutIrradianceEnvironmentMap, TArray<FFloat16Color>* OutRadianceMap, FLinearColor* SpecifiedCubemapColorScale) {}
 
-	UE_DEPRECATED(5.2, "AllocateAndCaptureFrameSkyEnvMap now takes an FRDGExternalAccessQueue")
-	virtual void AllocateAndCaptureFrameSkyEnvMap(FRDGBuilder& GraphBuilder, FSceneRenderer& SceneRenderer, FViewInfo& MainView, bool bShouldRenderSkyAtmosphere, bool bShouldRenderVolumetricCloud, FInstanceCullingManager& InstanceCullingManager) {}
-
 	virtual void AllocateAndCaptureFrameSkyEnvMap(FRDGBuilder& GraphBuilder, FSceneRenderer& SceneRenderer, FViewInfo& MainView, bool bShouldRenderSkyAtmosphere, bool bShouldRenderVolumetricCloud, FInstanceCullingManager& InstanceCullingManager, FRDGExternalAccessQueue& ExternalAccessQueue) {}
 	virtual void ValidateSkyLightRealTimeCapture(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SceneColorTexture) {}
-
-	UE_DEPRECATED(5.4, "This method has been refactored to be a proper visualization post process. It should have never been added on the FSceneInterface in the first place.")
-	ENGINE_API virtual void ProcessAndRenderIlluminanceMeter(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, FRDGTextureRef SceneColorTexture);
 
 	virtual void AddPlanarReflection(class UPlanarReflectionComponent* Component) {}
 	virtual void RemovePlanarReflection(class UPlanarReflectionComponent* Component) {}
@@ -303,8 +329,6 @@ public:
 	 *  there are more pages being updated than can be handled in a given frame (when throttling) 
 	 */
 	virtual void InvalidateRuntimeVirtualTexture(URuntimeVirtualTextureComponent* Component, FBoxSphereBounds const& WorldBounds, EVTInvalidatePriority InvalidatePriority) {}
-	UE_DEPRECATED(5.6, "Use the alternate prototype with the Priority param")
-	virtual void InvalidateRuntimeVirtualTexture(URuntimeVirtualTextureComponent* Component, FBoxSphereBounds const& WorldBounds) {}
 
 	/** Request preload of an area of a runtime virtual texture at a given mip level. */
 	virtual void RequestPreloadRuntimeVirtualTexture(class URuntimeVirtualTextureComponent* Component, FBoxSphereBounds const& WorldBounds, int32 Level) {}
@@ -316,9 +340,15 @@ public:
 	virtual void InvalidateLumenSurfaceCache_GameThread(UPrimitiveComponent* Component) {}
 
 	/** 
-	 * Retrieves primitive uniform shader parameters that are internal to the renderer.
+	 * Retrieves primitive uniform shader parameters that are internal to the renderer. 
+	 * NOTE: prefer BuildPrimitiveUniformShaderParameters_RenderThread since it is more efficient and general.
 	 */
-	virtual void GetPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool& bHasPrecomputedVolumetricLightmap, FMatrix& PreviousLocalToWorld, int32& SingleCaptureIndex, bool& OutputVelocity) const {}
+	virtual void GetPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool& bHasPrecomputedVolumetricLightmap, FMatrix& PreviousLocalToWorld, int32& SingleCaptureIndex, bool& OutputVelocity) const = 0;
+
+	/**
+	 * Sets up primitive uniform shader parameters that are internal to the renderer.
+	 */
+	virtual void BuildPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPrimitiveUniformShaderParametersBuilder& Builder) const = 0;
 	 
 	/** 
 	 * Updates the transform of a light which has already been added to the scene. 
@@ -341,7 +371,7 @@ public:
 	/** Sets the precomputed volume distance field for the scene, or NULL to clear the current one. */
 	virtual void SetPrecomputedVolumeDistanceField(const class FPrecomputedVolumeDistanceField* PrecomputedVolumeDistanceField) {}
 
-	/** Updates all static draw lists. */
+	UE_DEPRECATED(5.8, "No longer implemented. For similar use-cases refer to IRendererModule::UpdateStaticDrawListsForMaterials.")
 	virtual void UpdateStaticDrawLists() {}
 
 	/** Update render states that possibly cached inside renderer, like mesh draw commands. More lightweight than re-registering the scene proxy. */
@@ -408,8 +438,9 @@ public:
 	virtual void AddSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) = 0;
 	virtual void RemoveSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) = 0;
 
-	virtual TArray<FAnimBankRecordHandle> RegisterAnimBank(const TConstArrayView<FAnimBankDesc> Descs) = 0;
-	virtual void UnregisterAnimBank(const TConstArrayView<FAnimBankRecordHandle> Handles) = 0;
+	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() = 0;
+	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() = 0;
+	virtual IAnimSequenceTransformProvider* GetAnimSequenceTransformProvider() = 0;
 
 	/**
 	 * Adds the unique volumetric cloud component to the scene
@@ -476,9 +507,6 @@ public:
 	 */
 	virtual void UpdatePhysicsField(FRDGBuilder& GraphBuilder, FViewInfo& View) = 0;
 
-	UE_DEPRECATED(5.0, "This method has been refactored to use an FRDGBuilder instead.")
-	virtual void UpdatePhysicsField(FRHICommandListImmediate& RHICmdList, FViewInfo& View) {}
-
 	/**
 	 * Returns the scene's unique info if it exists
 	 */
@@ -536,10 +564,6 @@ public:
 	 */
 	virtual FRHIUniformBuffer* GetSpeedTreeUniformBuffer(const FVertexFactory* VertexFactory) const = 0;
 
-	virtual void AddLumenSceneCard(class ULumenSceneCardComponent* LumenSceneCardComponent) {};
-	virtual void UpdateLumenSceneCardTransform(class ULumenSceneCardComponent* LumenSceneCardComponent) {};
-	virtual void RemoveLumenSceneCard(class ULumenSceneCardComponent* LumenSceneCardComponent) {};
-
 	// FPrimtiveDesc version for primitive/light scene interactions
 	virtual void AddPrimitive(FPrimitiveSceneDesc* Primitive) = 0;
 	virtual void RemovePrimitive(FPrimitiveSceneDesc* Primitive) = 0;
@@ -559,10 +583,10 @@ public:
 	UE_EXPERIMENTAL(5.6, "Experimental API, scene writing delegate may be internalized in the future.")
 	virtual void UpdatePrimitiveInstancesFromCompute(FPrimitiveSceneDesc* Primitive, FGPUSceneWriteDelegate&& DataWriterGPU) = 0;
 
-	UE_DEPRECATED(5.6, "StaticMeshBounds is no longer a parameter of this interface, please update FPrimitiveSceneDesc version.")
-	virtual void UpdatePrimitiveInstances(FInstancedStaticMeshSceneDesc* Primitive) = 0;	
+	UE_DEPRECATED(5.8, "Use UpdatePrimitivesIsDrawn_RenderThread instead.")
+	virtual void UpdatePrimitivesDrawnInGame_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bDrawnInGame) final {}
 
-	virtual void UpdatePrimitivesDrawnInGame_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bDrawnInGame) = 0;
+	virtual void UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bIsDrawn) = 0;
 
 	/**
 	 * Release this scene and remove it from the rendering thread
@@ -575,11 +599,19 @@ public:
 	 * @param	RelevantLights	[out]	Array of lights interacting with primitive
 	 */
 	virtual void GetRelevantLights( UPrimitiveComponent* Primitive, TArray<const ULightComponent*>* RelevantLights ) const = 0;
+
+	/**
+	 * Retrieves the number of lights interacting with the passed in primitive.
+	 *
+	 * @param	Primitive				Primitive to retrieve interacting lights for
+	 */
+	virtual int32 GetRelevantLightCount(UPrimitiveComponent* Primitive) const = 0;
 	/**
 	 * Indicates if hit proxies should be processed by this scene
 	 *
 	 * @return true if hit proxies should be rendered in this scene.
 	 */
+	UE_DEPRECATED(5.8, "No longer exposed, only used internally.")
 	virtual bool RequiresHitProxies() const = 0;
 	/**
 	 * Get the optional UWorld that is associated with this scene
@@ -628,12 +660,6 @@ public:
 
 	virtual IPrimitiveTransformUpdater* CreatePrimitiveTransformUpdater(int32 MaxPrimitives) { return nullptr; }
 	virtual void UpdatePrimitiveTransforms(IPrimitiveTransformUpdater* Updater) {}
-
-	UE_DEPRECATED(5.6, "Use IPrimitiveTransformUpdater instead")
-	virtual void StartUpdatePrimitiveTransform(int32 NumPrimitives) {};
-	
-	UE_DEPRECATED(5.6, "Use IPrimitiveTransformUpdater instead")
-	virtual void FinishUpdatePrimitiveTransform() {};
 
 	/**
 	* Gets the GPU Skin Cache system associated with the scene.
@@ -703,7 +729,7 @@ public:
 
 	ERHIFeatureLevel::Type GetFeatureLevel() const { return FeatureLevel; }
 
-	ENGINE_API EShaderPlatform GetShaderPlatform() const;
+	EShaderPlatform GetShaderPlatform() const { return ShaderPlatform; }
 
 	static ENGINE_API EShadingPath GetShadingPath(ERHIFeatureLevel::Type InFeatureLevel);
 
@@ -744,12 +770,12 @@ public:
 	virtual uint32 GetFrameNumber() const { return 0; }
 	virtual void IncrementFrameNumber() {}
 
-	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy) {}
-	
-	UE_DEPRECATED(5.6, "FRayTracingDynamicGeometryCollection has been removed - all raytracing dynamic geometries are collected via the FRayTracingInstanceCollector during GetDynamicRayTracingInstances on the proxy.")
-	virtual class FRayTracingDynamicGeometryCollection* GetRayTracingDynamicGeometryCollection() { return nullptr; }
-	UE_DEPRECATED(5.6, "FRayTracingSkinnedGeometryUpdateQueue has been removed - all raytracing dynamic geometries are collected via the FRayTracingInstanceCollector during GetDynamicRayTracingInstances on the proxy.")
-	virtual class FRayTracingSkinnedGeometryUpdateQueue* GetRayTracingSkinnedGeometryUpdateQueue() { return nullptr; }
+	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy, EPrimitiveDirtyRayTracingState PrimitiveDirtyState) {}
+
+	void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy)
+	{
+		UpdateCachedRayTracingState(SceneProxy, EPrimitiveDirtyRayTracingState::Default);
+	}
 
 	virtual bool RequestGPUSceneUpdate(FPrimitiveSceneInfo& PrimitiveSceneInfo, EPrimitiveDirtyState PrimitiveDirtyState) { return false; }
 	virtual bool RequestUniformBufferUpdate(FPrimitiveSceneInfo& PrimitiveSceneInfo) { return false; }
@@ -787,10 +813,13 @@ public:
 	virtual bool AddCustomRenderPass(const FSceneViewFamily* ViewFamily, const FCustomRenderPassRendererInput& CustomRenderPassInput) { return false; }
 
 protected:
-	virtual ~FSceneInterface() {}
+	virtual ~FSceneInterface() = default;
 
 	/** This scene's feature level */
 	ERHIFeatureLevel::Type FeatureLevel;
+
+	/** The shader platform this scene was created with */
+	EShaderPlatform ShaderPlatform;
 
 	friend class FSceneViewStateReference;
 };

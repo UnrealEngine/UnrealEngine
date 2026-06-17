@@ -14,18 +14,20 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Blake3;
 using EpicGames.AspNet;
+using EpicGames.Compression;
 using EpicGames.Core;
+using EpicGames.Serialization;
+using Jupiter.Controllers;
 using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Serilog;
 using Serilog.Core;
-using EpicGames.Serialization;
-using Jupiter.Controllers;
-using Jupiter.Tests.Functional;
 
 namespace Jupiter.FunctionalTests.CompressedBlobs
 {
@@ -116,14 +118,19 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			TestServer server = new TestServer(new WebHostBuilder()
-				.UseConfiguration(configuration)
-				.UseEnvironment("Testing")
-				.ConfigureServices(collection => collection.AddSerilog(logger))
-				.UseStartup<JupiterStartup>()
-			);
-			Client = server.CreateClient();
-			Server = server;
+			IHost host = new HostBuilder()
+				.ConfigureWebHost(webHostBuilder =>
+				{
+					webHostBuilder.UseTestServer()
+						.UseConfiguration(configuration)
+						.UseEnvironment("Testing")
+						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.UseStartup<JupiterStartup>();
+				}).Build();
+			
+			await host.StartAsync();
+			Server = host.GetTestServer();
+			Client = Server.CreateClient();
 
 			// Seed storage
 			await SeedAsync(Server.Services);
@@ -140,12 +147,10 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 		}
 
 		[TestMethod]
-		[DataTestMethod]
 		[DataRow("7835c353d7dc67e8a0531c88fbc75ddfda10dee4", "7835c353d7dc67e8a0531c88fbc75ddfda10dee4")]
 		[DataRow("4958689fe783e02fb35b13c14b0c3d7beb91e50c", "4958689fe783e02fb35b13c14b0c3d7beb91e50c")]
 		[DataRow("dce31eb416f3dcb4c8250ac545eda3930919d3ff", "dce31eb416f3dcb4c8250ac545eda3930919d3ff")]
 		[DataRow("05d7c699a2668efdecbe48f10db0d621d736f449.uecomp", "05D7C699A2668EFDECBE48F10DB0D621D736F449")]
-		[DataRow("dce31eb416f3dcb4c8250ac545eda3930919d3ff", "dce31eb416f3dcb4c8250ac545eda3930919d3ff")]
 		[DataRow("UncompressedTexture_CAS_dea81b6c3b565bb5089695377c98ce0f1c13b0c3.udd", "DEA81B6C3B565BB5089695377C98CE0F1C13B0C3")]
 		[DataRow("Oodle-f895ea954b37217270e88d8b728bd3c09152689c", "F895EA954B37217270E88D8B728BD3C09152689C")]
 		[DataRow("Oodle-f0b9c675fe21951ca27699f9baab9f9f5040b202", "F0B9C675FE21951CA27699F9BAAB9F9F5040B202")]
@@ -278,7 +283,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 
 					await using FileStream fs = tempCompressedFile.OpenWrite();
 					CompressedBufferUtils bufferUtils = Server!.Services.GetService<CompressedBufferUtils>()!;
-					bufferUtils.CompressContent(fs, OoodleCompressorMethod.Mermaid, OoodleCompressionLevel.HyperFast4, blocksToCompress, blockSize);
+					CompressedBuffer.CompressContent(fs, OodleCompressorType.Mermaid, OodleCompressionLevel.HyperFast4, blocksToCompress, blockSize);
 				}
 
 				logger.Information("Hashing generated file");

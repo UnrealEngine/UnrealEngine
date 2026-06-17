@@ -102,6 +102,7 @@ void FChaosSimModuleManagerAsyncCallback::OnPreSimulate_Internal()
 	// beware running the vehicle simulation in parallel, code must remain threadsafe
 	auto LambdaParallelUpdate = [World, DeltaTime, SimTime, &InputVehiclesBatch, &OutputVehiclesBatch](int32 Idx)
 	{
+		QUICK_SCOPE_CYCLE_COUNTER(Stat_LambdaParallelUpdate);
 		const FModularVehicleAsyncInput& VehicleInput = *InputVehiclesBatch[Idx];
 
 		if (VehicleInput.Proxy == nullptr)
@@ -111,7 +112,7 @@ void FChaosSimModuleManagerAsyncCallback::OnPreSimulate_Internal()
 
 		bool bWake = false;
 		OutputVehiclesBatch[Idx] = VehicleInput.Simulate(World, DeltaTime, SimTime, bWake);
-
+		OutputVehiclesBatch[Idx]->Vehicle = VehicleInput.GetVehicle();
 	};
 
 	bool ForceSingleThread = !GSimModuleDebugParams.EnableMultithreading;
@@ -184,6 +185,7 @@ void FChaosSimModuleManagerAsyncCallback::OnContactModification_Internal(Chaos::
 
 TUniquePtr<FModularVehicleAsyncOutput> FModularVehicleAsyncInput::Simulate(UWorld* World, const float DeltaSeconds, const float TotalSeconds, bool& bWakeOut) const
 {
+	QUICK_SCOPE_CYCLE_COUNTER(Stat_FModularVehicleAsyncInput_Simulate);
 	TUniquePtr<FModularVehicleAsyncOutput> Output = MakeUnique<FModularVehicleAsyncOutput>();
 
 	//support nullptr because it allows us to go wide on filling the async inputs
@@ -199,8 +201,20 @@ TUniquePtr<FModularVehicleAsyncOutput> FModularVehicleAsyncInput::Simulate(UWorl
 			// FILL OUTPUT DATA HERE THAT WILL GET PASSED BACK TO THE GAME THREAD
 			Sim->Simulate(World, DeltaSeconds, *this, *Output.Get(), Proxy);
 
-			FModularVehicleAsyncOutput& OutputData = *Output.Get();
-			Sim->FillOutputState(OutputData);
+			Chaos::FPhysicsSolver* Solver = Proxy->GetSolver<Chaos::FPhysicsSolver>();
+			if (Solver && Solver->GetEvolution())
+			{
+				if (!Solver->GetEvolution()->IsResimming())
+				{
+					FModularVehicleAsyncOutput& OutputData = *Output.Get();
+					Sim->FillOutputState(OutputData);
+				}
+			}
+			else
+			{
+				FModularVehicleAsyncOutput& OutputData = *Output.Get();
+				Sim->FillOutputState(OutputData);
+			}
 		}
 	}
 
@@ -254,7 +268,7 @@ void FModularVehicleAsyncInput::ProcessInputs()
 		}
 	}
 
-	if (GetVehicle()->IsLocallyControlled() && !bIsResimming)
+	if (bIsLocallyControlled && !bIsResimming)
 	{
 		VehicleSim->VehicleInputs = PhysicsInputs.NetworkInputs.VehicleInputs;
 	}
@@ -266,10 +280,17 @@ void FModularVehicleAsyncInput::ProcessInputs()
 
 bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
+	static FNetworkModularVehicleInputs LocalDefaultDeltaSource;
 	EModuleInputQuantizationType InputQuantizationType = EModuleInputQuantizationType::Default_16Bits;
 	if (const UModularVehicleBaseComponent* ModularVehicleBaseComponent = Cast<UModularVehicleBaseComponent>(ImplementationComponent.Get()))
 	{
 		InputQuantizationType = ModularVehicleBaseComponent->InputQuantizationType;	
+	}
+
+	// If we should use delta source but the source is null, use a default source so that we at least consume the replicated bits correctly and doesn't cause a crash.
+	if (bIsUsingDeltaSerialization && !DeltaSourceData)
+	{
+		DeltaSourceData = &LocalDefaultDeltaSource;
 	}
 
 	FNetworkPhysicsData::SerializeFrames(Ar);
@@ -278,7 +299,7 @@ bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap*
 	Ar.SerializeBits(&VehicleInputs.KeepAwake, 1);
 	bOutSuccess = true;
 	FNetworkModularVehicleInputs* DeltaSource = static_cast<FNetworkModularVehicleInputs*>(DeltaSourceData);
-	if (DeltaSource && ChaosModularVehicleCVars::bEnableInputReducedBandwidth)
+	if (ChaosModularVehicleCVars::bEnableInputReducedBandwidth && bIsUsingDeltaSerialization && DeltaSource)
 	{
 		using namespace UE::Net;
 		bOutSuccess = true;
@@ -401,7 +422,7 @@ void FNetworkModularVehicleStateNetTokenData::Init(const Chaos::FModuleNetDataAr
 
 bool FNetworkModularVehicleStates::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
-	if (ChaosModularVehicleCVars::bEnableStateReducedBandwidth && DeltaSourceData != nullptr)
+	if (ChaosModularVehicleCVars::bEnableStateReducedBandwidth && bIsUsingDeltaSerialization)
 	{
 		return DeltaNetSerialize(Ar, Map, bOutSuccess);
 	}
@@ -493,15 +514,22 @@ bool FNetworkModularVehicleStates::NetSerialize(FArchive& Ar, class UPackageMap*
 
 bool FNetworkModularVehicleStates::DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
+	static FNetworkModularVehicleStates LocalDefaultDeltaSource;
 	const bool bPrintDebugInfo = ChaosModularVehicleCVars::bEnableStateNetSerializeDebugPrinting;
 	FBitReader* BitReader = (FBitReader*)&Ar;
 	FBitWriter* BitWriter = (FBitWriter*)&Ar;
 	using namespace UE::Net;
 
+	// If we should use delta source but the source is null, use a default source so that we at least consume the replicated bits correctly and doesn't cause a crash.
+	if (!DeltaSourceData)
+	{
+		DeltaSourceData = &LocalDefaultDeltaSource;
+	}
+
 	FNetworkPhysicsData::SerializeFrames(Ar);
 
 	FNetworkModularVehicleStates* DeltaSource = static_cast<FNetworkModularVehicleStates*>(DeltaSourceData);
-	UE_CLOG(bPrintDebugInfo,LogModularVehicleSim, Warning, TEXT("====DeltaNetSerialize Saving: %d. ServerFrame: %d. DeltaSource_ServerFrame: %d Starting Bit: %lld"), Ar.IsSaving(), ServerFrame, DeltaSource->ServerFrame, Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits());
+	UE_CLOGF(bPrintDebugInfo,LogModularVehicleSim, Warning, "====DeltaNetSerialize Saving: %d. ServerFrame: %d. DeltaSource_ServerFrame: %d Starting Bit: %lld", Ar.IsSaving(), ServerFrame, DeltaSource->ServerFrame, Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits());
 	
 	FNetworkModularVehicleStateNetTokenData VehicleStateData;
 	VehicleStateData.Init(ModuleData);
@@ -525,11 +553,11 @@ bool FNetworkModularVehicleStates::DeltaNetSerialize(FArchive& Ar, UPackageMap* 
 		}
 		if (DeltaData == nullptr)
 		{
-			UE_CLOG(bPrintDebugInfo,LogModularVehicleSim, Warning, TEXT("==DeltaNetSerialize Generating Default Data for DeltaData Module %u"), InModuleTypeHash);
+			UE_CLOGF(bPrintDebugInfo,LogModularVehicleSim, Warning, "==DeltaNetSerialize Generating Default Data for DeltaData Module %u", InModuleTypeHash);
 			DeltaData = Chaos::FModuleFactoryRegister::Get().GenerateNetData(InModuleTypeHash, InSimArrayIndex);
 			if (DeltaData == nullptr)
 			{
-				UE_LOG(LogModularVehicleSim, Error, TEXT("Unable to generate net data for delta source when delta is invalid"));
+				UE_LOGF(LogModularVehicleSim, Error, "Unable to generate net data for delta source when delta is invalid");
 				bOutSuccess = false;
 			}
 			else
@@ -557,7 +585,7 @@ bool FNetworkModularVehicleStates::DeltaNetSerialize(FArchive& Ar, UPackageMap* 
 			{
 				BitString += VehicleStateData.ModuleShouldSerialize[NetModuleIdx] ? "1" : "0";
 			}
-			UE_CLOG(bPrintDebugInfo,LogModularVehicleSim, Warning, TEXT("==DeltaNetSerialize LOADING. Using ModuleShouldSerialize: %s"),*BitString);
+			UE_CLOGF(bPrintDebugInfo,LogModularVehicleSim, Warning, "==DeltaNetSerialize LOADING. Using ModuleShouldSerialize: %ls",*BitString);
 		}
 		for (uint32 I = 0; I < NumNetModules; I++)
 		{
@@ -567,7 +595,7 @@ bool FNetworkModularVehicleStates::DeltaNetSerialize(FArchive& Ar, UPackageMap* 
 			if (TSharedPtr<Chaos::FModuleNetData> Data = Chaos::FModuleFactoryRegister::Get().GenerateNetData(ModuleTypeHash, SimArrayIndex))
 			{
 				int32 StartBit = Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits();
-				UE_CLOG(bPrintDebugInfo,LogModularVehicleSim, Warning, TEXT("==DeltaNetSerialize LOADING. ModuleData: %d STA. Bit: %lld"),I,Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits());
+				UE_CLOGF(bPrintDebugInfo,LogModularVehicleSim, Warning, "==DeltaNetSerialize LOADING. ModuleData: %d STA. Bit: %lld",I,Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits());
 				ModuleData[I] = Data;
 				check(ModuleTypeHash == Chaos::FModuleFactoryRegister::GetModuleHash(Data->GetSimType()));
 				if (VehicleStateData.ModuleShouldSerialize[I])
@@ -580,7 +608,7 @@ bool FNetworkModularVehicleStates::DeltaNetSerialize(FArchive& Ar, UPackageMap* 
 					ModuleData[I]->ApplyDefaultState();
 				}
 				int32 EndBit = Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits();
-				UE_CLOG(bPrintDebugInfo,LogModularVehicleSim, Warning, TEXT("==DeltaNetSerialize LOADING. ModuleData: %d END. Bit: %lld Total: %d Error: %d"),I,Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits(), EndBit-StartBit,Ar.IsError());
+				UE_CLOGF(bPrintDebugInfo,LogModularVehicleSim, Warning, "==DeltaNetSerialize LOADING. ModuleData: %d END. Bit: %lld Total: %d Error: %d",I,Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits(), EndBit-StartBit,Ar.IsError());
 			}
 		}
 	}
@@ -593,12 +621,12 @@ bool FNetworkModularVehicleStates::DeltaNetSerialize(FArchive& Ar, UPackageMap* 
 			{
 				BitString += VehicleStateData.ModuleShouldSerialize[I] ? "1" : "0";
 			}
-			UE_CLOG(bPrintDebugInfo,LogModularVehicleSim, Warning, TEXT("==DeltaNetSerialize SAVING. Using ModuleShouldSerialize: %s"),*BitString);
+			UE_CLOGF(bPrintDebugInfo,LogModularVehicleSim, Warning, "==DeltaNetSerialize SAVING. Using ModuleShouldSerialize: %ls",*BitString);
 		}
 		for (uint32 I = 0; I < NumNetModules; I++)
 		{
 			int32 StartBit = Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits();
-			UE_CLOG(bPrintDebugInfo,LogModularVehicleSim, Warning, TEXT("==DeltaNetSerialize SAVING. ModuleData: %d STA. Bit: %lld - %s"),I, Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits(), *ModuleData[I]->GetSimType().ToString());
+			UE_CLOGF(bPrintDebugInfo,LogModularVehicleSim, Warning, "==DeltaNetSerialize SAVING. ModuleData: %d STA. Bit: %lld - %ls",I, Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits(), *ModuleData[I]->GetSimType().ToString());
 			if (VehicleStateData.ModuleShouldSerialize[I])
 			{
 				const int32 SimArrayIndex = VehicleStateData.Indexes[I];
@@ -607,7 +635,7 @@ bool FNetworkModularVehicleStates::DeltaNetSerialize(FArchive& Ar, UPackageMap* 
 				ModuleData[I]->DeltaSerializeWithStash(Ar, DeltaData.Get(), SerializationStash);
 			}
 			int32 EndBit = Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits();
-			UE_CLOG(bPrintDebugInfo,LogModularVehicleSim, Warning, TEXT("==DeltaNetSerialize SAVING. ModuleData: %d END. Bit: %lld Size: %d - %s"),I, Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits(), EndBit-StartBit, *ModuleData[I]->GetSimType().ToString());
+			UE_CLOGF(bPrintDebugInfo,LogModularVehicleSim, Warning, "==DeltaNetSerialize SAVING. ModuleData: %d END. Bit: %lld Size: %d - %ls",I, Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits(), EndBit-StartBit, *ModuleData[I]->GetSimType().ToString());
 		}
 	}
 	
@@ -643,6 +671,11 @@ void FNetworkModularVehicleStates::InterpolateData(const FNetworkPhysicsData& Mi
 
 	const float LerpFactor = (LocalFrame - MinState.LocalFrame) / (MaxState.LocalFrame - MinState.LocalFrame);
 
+	if (ModuleData.Num() != MinState.ModuleData.Num() || ModuleData.Num() != MaxState.ModuleData.Num())
+	{
+		UE_LOGF(LogModularVehicleSim, Error, "Mismatch in module data num when interpolating between min and max states!");
+		return;
+	}
 	for (int I = 0; I < ModuleData.Num(); I++)
 	{
 		// if these don't match then something has gone terribly wrong

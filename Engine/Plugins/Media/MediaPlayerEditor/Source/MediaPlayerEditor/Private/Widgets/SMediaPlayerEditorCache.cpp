@@ -109,12 +109,12 @@ void SMediaPlayerEditorCache::DrawSampleCache(EMediaTrackType TrackType, const F
 	CacheRangeSet.Empty();
 
 	PlayerFacade->QueryCacheState(TrackType, EMediaCacheState::Loaded, CacheRangeSet);
-	DrawSampleStates(CacheRangeSet, AllottedGeometry, OutDrawElements, LayerId, InWidgetStyle, FLinearColor(0.10616, 0.48777, 0.10616), YPos, YScale);
+	DrawSampleStates(CacheRangeSet, AllottedGeometry, OutDrawElements, LayerId, InWidgetStyle, FLinearColor(0.10616f, 0.48777f, 0.10616f), YPos, YScale);
 
 	CacheRangeSet.Empty();
 
 	PlayerFacade->QueryCacheState(TrackType, EMediaCacheState::Cached, CacheRangeSet);
-	DrawSampleStates(CacheRangeSet, AllottedGeometry, OutDrawElements, LayerId, InWidgetStyle, FLinearColor(0.07059, 0.32941, 0.07059), YPos, YScale);
+	DrawSampleStates(CacheRangeSet, AllottedGeometry, OutDrawElements, LayerId, InWidgetStyle, FLinearColor(0.07059f, 0.32941f, 0.07059f), YPos, YScale);
 }
 
 

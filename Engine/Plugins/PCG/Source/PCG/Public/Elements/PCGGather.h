@@ -30,6 +30,9 @@ protected:
 	virtual TArray<FPCGPinProperties> StaticInputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
+#if WITH_EDITOR
+	virtual bool IsGPUFriendly(const FPCGPreConfiguredSettingsInfo* PreconfiguredInfo = nullptr) const override { return true; }
+#endif
 	//~End UPCGSettings interface
 
 	//~Begin PCGSettingsWithDynamicInputs interface

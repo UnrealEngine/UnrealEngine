@@ -10,7 +10,6 @@
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanVideoBaseLiveLinkSourceProcessing, Log, All);
 
 
-
 FMetaHumanVideoBaseLiveLinkSubject::FMetaHumanVideoBaseLiveLinkSubject(ILiveLinkClient* InLiveLinkClient, const FGuid& InSourceGuid, const FName& InSubjectName, UMetaHumanVideoBaseLiveLinkSubjectSettings* InSettings) : FMetaHumanMediaSamplerLiveLinkSubject(InLiveLinkClient, InSourceGuid, InSubjectName, InSettings)
 {
 	VideoBaseLiveLinkSubjectSettings = InSettings;
@@ -26,9 +25,11 @@ FMetaHumanVideoBaseLiveLinkSubject::FMetaHumanVideoBaseLiveLinkSubject(ILiveLink
 	NeutralFrame = MakeShared<UE::MetaHuman::Pipeline::FNeutralFrameNode>("NeutralFrame");
 
 	RealtimeMonoSolver = MakeShared<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode>("RealtimeMonoSolver");
+
+	RealtimeMonoSolver->SetModels(InSettings->MonocularAnimationPipelineModels);
 	if (!RealtimeMonoSolver->LoadModels())
 	{
-		UE_LOG(LogMetaHumanVideoBaseLiveLinkSourceProcessing, Warning, TEXT("Failed to load realtime model"));
+		UE_LOGF(LogMetaHumanVideoBaseLiveLinkSourceProcessing, Warning, "Failed to load realtime model");
 	}
 
 	Pipeline.AddNode(VideoSource);
@@ -109,7 +110,7 @@ void FMetaHumanVideoBaseLiveLinkSubject::SetRotation(EMetaHumanVideoRotation InR
 			break;
 
 		default:
-			UE_LOG(LogMetaHumanVideoBaseLiveLinkSourceProcessing, Warning, TEXT("Unsupported rotation"));
+			UE_LOGF(LogMetaHumanVideoBaseLiveLinkSourceProcessing, Warning, "Unsupported rotation");
 			break;
 	};
 

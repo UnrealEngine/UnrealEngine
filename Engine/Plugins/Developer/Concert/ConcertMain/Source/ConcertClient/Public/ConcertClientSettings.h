@@ -85,6 +85,26 @@ struct FConcertClientSettings
 	/** A key used to identify the clients during server discovery. If the server was configured to restrict access, the client key must be know of the server. Can be left empty. */
 	UPROPERTY(config)
 	FString ClientAuthenticationKey;
+
+	/**
+	 * Specifies if we should use a file sharing service for larger assets that are saved in a Multi-user session. Note the specified folder must be
+	 * visible to all clients.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "File Sharing")
+	bool bEnableFileSharing = false;
+
+	/**
+	 * Indicates that the file sharing content should be removed on exit. If this is false then it will be left in place and must be removed by the user.
+	 */
+	UPROPERTY(Config, EditAnywhere, meta=(EditCondition="bEnableFileSharing"), Category = "File Sharing")
+	bool bCleanSessionFilesOnDisconnect = true;
+
+	/**
+	 * The path for that shares files across clients. This path must be visible to all nodes. A challenge request will be sent to the server to confirm that it can see the path.
+	 * If the server cannot see the path then it will reject file sharing for this node and it will fallback to a non-fileshare code flow. 
+	 */
+	UPROPERTY(Config, EditAnywhere, meta=(EditCondition="bEnableFileSharing"), Category = "File Sharing")
+	FDirectoryPath CloudFileSharingPath;
 };
 
 UENUM()

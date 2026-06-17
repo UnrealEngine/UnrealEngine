@@ -25,8 +25,11 @@ public:
 	using Super = FExternalUIEOSGS;
 
 	ONLINESERVICESEOS_API FExternalUIEOS(FOnlineServicesEpicCommon& InOwningSubsystem);
+	ONLINESERVICESEOS_API virtual ~FExternalUIEOS();
+
 	ONLINESERVICESEOS_API virtual void Initialize() override;
 	ONLINESERVICESEOS_API virtual void UpdateConfig() override;
+
 	ONLINESERVICESEOS_API virtual TOnlineAsyncOpHandle<FExternalUIShowLoginUI> ShowLoginUI(FExternalUIShowLoginUI::Params&& Params) override;
 	ONLINESERVICESEOS_API virtual TOnlineAsyncOpHandle<FExternalUIShowFriendsUI> ShowFriendsUI(FExternalUIShowFriendsUI::Params&& Params) override;
 

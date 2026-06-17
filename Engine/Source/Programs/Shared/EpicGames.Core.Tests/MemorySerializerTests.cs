@@ -14,7 +14,7 @@ namespace EpicGames.Core.Tests
 		{
 			byte[] data;
 			{
-				ByteArrayBuilder writer = new ByteArrayBuilder();
+				ByteArrayBuilder writer = new();
 				writer.WriteInt32(12345);
 				writer.WriteInt32(-12345);
 				writer.WriteInt8(SByte.MinValue);
@@ -28,7 +28,7 @@ namespace EpicGames.Core.Tests
 				data = writer.ToByteArray();
 			}
 			{
-				MemoryReader reader = new MemoryReader(data);
+				MemoryReader reader = new(data);
 				Assert.AreEqual(12345, reader.ReadInt32());
 				Assert.AreEqual(-12345, reader.ReadInt32());
 				Assert.AreEqual(SByte.MinValue, reader.ReadInt8());
@@ -48,7 +48,7 @@ namespace EpicGames.Core.Tests
 		{
 			byte[] data;
 			{
-				ByteArrayBuilder writer = new ByteArrayBuilder();
+				ByteArrayBuilder writer = new();
 				writer.WriteUInt32(12345);
 				writer.WriteUInt8(Byte.MaxValue);
 				writer.WriteUInt16(UInt16.MaxValue);
@@ -57,7 +57,7 @@ namespace EpicGames.Core.Tests
 				data = writer.ToByteArray();
 			}
 			{
-				MemoryReader reader = new MemoryReader(data);
+				MemoryReader reader = new(data);
 				Assert.AreEqual(12345U, reader.ReadUInt32());
 				Assert.AreEqual(Byte.MaxValue, reader.ReadUInt8());
 				Assert.AreEqual(UInt16.MaxValue, reader.ReadUInt16());
@@ -72,13 +72,13 @@ namespace EpicGames.Core.Tests
 		{
 			byte[] data;
 			{
-				ByteArrayBuilder writer = new ByteArrayBuilder();
+				ByteArrayBuilder writer = new();
 				writer.WriteVariableLengthBytes([1, 2, 3]);
 				writer.WriteVariableLengthBytes([4, 5, 6]);
 				data = writer.ToByteArray();
 			}
 			{
-				MemoryReader reader = new MemoryReader(data);
+				MemoryReader reader = new(data);
 				Assert.IsTrue(reader.ReadVariableLengthBytes().Span.SequenceEqual(new byte[] { 1, 2, 3 }));
 				Assert.IsTrue(reader.ReadVariableLengthBytes().Span.SequenceEqual(new byte[] { 4, 5, 6 }));
 				reader.CheckEmpty();
@@ -90,14 +90,14 @@ namespace EpicGames.Core.Tests
 		{
 			byte[] data;
 			{
-				ByteArrayBuilder writer = new ByteArrayBuilder();
+				ByteArrayBuilder writer = new();
 				writer.WriteString("hello", Encoding.UTF8);
 				writer.WriteString("there", Encoding.Unicode);
 				writer.WriteString("world", Encoding.UTF32);
 				data = writer.ToByteArray();
 			}
 			{
-				MemoryReader reader = new MemoryReader(data);
+				MemoryReader reader = new(data);
 				Assert.AreEqual("hello", reader.ReadString(Encoding.UTF8));
 				Assert.AreEqual("there", reader.ReadString(Encoding.Unicode));
 				Assert.AreEqual("world", reader.ReadString(Encoding.UTF32));

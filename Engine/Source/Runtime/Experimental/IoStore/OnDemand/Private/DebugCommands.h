@@ -29,6 +29,9 @@ private:
 	void UnbindConsoleCommands();
 
 	void RunRequestTest(const TArray<FString>& Args) const;
+	void RunLatencyTests() const;
+
+	void RecordReplayStop();
 
 	FOnDemandIoStore* OnDemandIoStore = nullptr;
 

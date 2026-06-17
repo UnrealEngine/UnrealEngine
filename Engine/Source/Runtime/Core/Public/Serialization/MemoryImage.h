@@ -48,7 +48,7 @@ class FMemoryImageString;
 class FPointerTableBase
 {
 public:
-	virtual ~FPointerTableBase() {}
+	virtual ~FPointerTableBase() = default;
 	virtual int32 AddIndexedPointer(const FTypeLayoutDesc& TypeDesc, void* Ptr) = 0;
 	virtual void* GetIndexedPointer(const FTypeLayoutDesc& TypeDesc, uint32 i) const = 0;
 
@@ -391,10 +391,7 @@ public:
 	inline TMemoryImagePtr& operator=(T* InPtr) { UnfrozenPtr = InPtr; check(!Frozen.IsFrozen()); return *this; }
 	inline TMemoryImagePtr& operator=(const TMemoryImagePtr<T>& InPtr) { UnfrozenPtr = InPtr.Get(); check(!Frozen.IsFrozen()); return *this; }
 
-	inline ~TMemoryImagePtr() 
-	{
-
-	}
+	inline ~TMemoryImagePtr() = default; 
 
 	inline int64 GetFrozenOffsetFromThis() const { check(IsFrozen()); return Frozen.GetOffsetFromThis(); }
 	inline int32 GetFrozenTypeIndex() const { check(IsFrozen()); return Frozen.GetTypeIndex(); }

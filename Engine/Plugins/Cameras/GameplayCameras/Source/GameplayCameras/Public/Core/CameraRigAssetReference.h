@@ -248,8 +248,8 @@ struct FCameraRigAssetReference : public FBaseCameraObjectReference
 
 public:
 
-	FCameraRigAssetReference();
-	FCameraRigAssetReference(UCameraRigAsset* InCameraRig);
+	GAMEPLAYCAMERAS_API FCameraRigAssetReference();
+	GAMEPLAYCAMERAS_API FCameraRigAssetReference(UCameraRigAsset* InCameraRig);
 
 	/** Returns whether this reference points to a valid camera rig. */
 	bool IsValid() const
@@ -279,18 +279,26 @@ public:
 		}
 	}
 
+public:
+
+	/** Ensure the variable and data tables have the allocations for our referenced camera rig. */
+	void EnsureAllocationInfo(UE::Cameras::FCameraNodeEvaluationResult& OutResult) const;
+
 	/** Applies the parameter override values to the given variable table. */
 	void ApplyParameterOverrides(UE::Cameras::FCameraVariableTable& OutVariableTable, bool bDrivenOnly) const;
+
 	/** Applies the parameter override values to the given variable and context data tables. */
 	void ApplyParameterOverrides(UE::Cameras::FCameraVariableTable& OutVariableTable, UE::Cameras::FCameraContextDataTable& OutContextDataTable, bool bDrivenOnly) const;
+
 	/** Applies the parameter override values to the given evaluation result. */
 	void ApplyParameterOverrides(UE::Cameras::FCameraNodeEvaluationResult& OutResult, bool bDrivenOnly) const;
-	/** Applies the parameter override values to the given evaluation result. */
-	void ApplyParameterOverrides(const FInstancedPropertyBag& CachedParameters, UE::Cameras::FCameraNodeEvaluationResult& OutResult) const;
+
+	/** Applies the parameter override values, or the default value if not overriden, to the given evaluation result. */
+	void ApplyParameterOverridesAndDefaults(UE::Cameras::FCameraNodeEvaluationResult& OutResult) const;
 
 private:
 
-	void ApplyParameterOverridesImpl(UE::Cameras::FCameraVariableTable* OutVariableTable, UE::Cameras::FCameraContextDataTable* OutContextDataTable, bool bDrivenOnly) const;
+	void ApplyParameterOverridesImpl(UE::Cameras::FCameraVariableTable* OutVariableTable, UE::Cameras::FCameraContextDataTable* OutContextDataTable, bool bDrivenOnly, bool bApplyUnwrittenDefaults) const;
 
 public:
 

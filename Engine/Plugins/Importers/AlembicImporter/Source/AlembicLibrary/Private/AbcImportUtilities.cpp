@@ -285,7 +285,7 @@ ESampleReadFlags AbcImporterUtilities::GenerateAbcMeshSampleReadFlags(const Alem
 		}
 
 		// Currently face sets are not animated when coming from Maya, so this screws us over :)
-		if (true || !bConstantFaceSets)
+		//if (true || !bConstantFaceSets)
 		{
 			Flags |= ESampleReadFlags::MaterialIndices;
 		}
@@ -459,6 +459,12 @@ bool AbcImporterUtilities::GenerateAbcMeshSampleDataForFrame(const Alembic::AbcG
 		{
 			Alembic::Abc::V3fArraySamplePtr VelocitiesSample = MeshSample.getVelocities();
 			bRetrievalResult &= RetrieveTypedAbcData<Alembic::Abc::V3fArraySamplePtr, FVector3f>(VelocitiesSample, Sample->Velocities);
+			if (!bRetrievalResult)
+			{
+				TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Error, LOCTEXT("NoVelocities", "Could not retrieve velocities. Try importing without velocities as motion vectors."));
+				FAbcImportLogger::AddImportMessage(Message);
+				return false;
+			}
 		}
 	}
 

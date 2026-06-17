@@ -17,9 +17,9 @@ void UNetObjectConnectionFilter::SetReplicateToConnection(UE::Net::FNetRefHandle
 		return;
 	}
 
-	const UE::Net::Private::FInternalNetRefIndex ObjectIndex = GetObjectIndex(RefHandle);
+	const UE::Net::FInternalNetRefIndex ObjectIndex = GetObjectIndex(RefHandle);
 
-	if (ObjectIndex == UE::Net::Private::FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectIndex == UE::Net::InvalidInternalNetRefIndex)
 	{
 		return;
 	}
@@ -68,7 +68,7 @@ void UNetObjectConnectionFilter::RemoveConnection(uint32 ConnectionId)
 	ConnInfo = FPerConnectionInfo();
 }
 
-bool UNetObjectConnectionFilter::AddObject(uint32 ObjectIndex, FNetObjectFilterAddObjectParams& Params)
+bool UNetObjectConnectionFilter::AddObject(UE::Net::FInternalNetRefIndex ObjectIndex, FNetObjectFilterAddObjectParams& Params)
 {
 	const uint32 LocalIndex = UsedLocalInfoIndices.FindFirstZero();
 	if (LocalIndex == UE::Net::FNetBitArrayBase::InvalidIndex)
@@ -77,7 +77,7 @@ bool UNetObjectConnectionFilter::AddObject(uint32 ObjectIndex, FNetObjectFilterA
 		return false;
 	}
 
-	UE_LOG(LogIris, Verbose, TEXT("UNetObjectConnectionFilter::AddObject added %u | Mapped to LocalIndex %u"), ObjectIndex, LocalIndex);
+	UE_LOGF(LogIris, Verbose, "UNetObjectConnectionFilter::AddObject added %u | Mapped to LocalIndex %u", ObjectIndex, LocalIndex);
 
 	UsedLocalInfoIndices.SetBit(LocalIndex);
 	LocalToNetRefIndex[LocalIndex] = ObjectIndex;
@@ -88,7 +88,7 @@ bool UNetObjectConnectionFilter::AddObject(uint32 ObjectIndex, FNetObjectFilterA
 	return true;
 }
 
-void UNetObjectConnectionFilter::RemoveObject(uint32 ObjectIndex, const FNetObjectFilteringInfo& InInfo)
+void UNetObjectConnectionFilter::RemoveObject(UE::Net::FInternalNetRefIndex ObjectIndex, const FNetObjectFilteringInfo& InInfo)
 {
 	bObjectRemoved = true;
 
@@ -97,10 +97,10 @@ void UNetObjectConnectionFilter::RemoveObject(uint32 ObjectIndex, const FNetObje
 	const uint16 LocalIndex = Info.GetLocalObjectIndex();
 	UsedLocalInfoIndices.ClearBit(LocalIndex);
 
-	UE_LOG(LogIris, Verbose, TEXT("UNetObjectConnectionFilter::RemoveObject removed %u | Mapped to LocalIndex %u"), ObjectIndex, LocalIndex);
+	UE_LOGF(LogIris, Verbose, "UNetObjectConnectionFilter::RemoveObject removed %u | Mapped to LocalIndex %u", ObjectIndex, LocalIndex);
 
 	// For good measure. It's not strictly needed.
-	LocalToNetRefIndex[LocalIndex] = UE::Net::Private::FNetRefHandleManager::InvalidInternalIndex;
+	LocalToNetRefIndex[LocalIndex] = UE::Net::InvalidInternalNetRefIndex;
 }
 
 void UNetObjectConnectionFilter::PreFilter(FNetObjectPreFilteringParams& Params)

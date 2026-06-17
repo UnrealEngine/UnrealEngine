@@ -64,7 +64,7 @@ namespace UE::Mass::Private
 			}
 		}
 
-		// Finding the cycle length by finding the other occurence of cycle-starting node
+		// Finding the cycle length by finding the other occurrence of cycle-starting node
 		const int32 CycleLength = MakeArrayView(&CycleIndices[CycleStartElementIndex + 1], CycleIndices.Num() - CycleStartElementIndex - 1).Find(CycleIndices[CycleStartElementIndex]) + 1;
 		check(CycleLength > 0);
 
@@ -87,13 +87,13 @@ namespace UE::Mass::Private
 		{
 			InOutReportedCycleHashes.Add(CycleHash);
 
-			UE_LOG(LogMassDependencies, Error, TEXT("Detected processing dependency cycle:"));
+			UE_LOGF(LogMassDependencies, Error, "Detected processing dependency cycle:");
 
 			for (const int32 CycleNodeIndex : CycleView)
 			{
 				if (const UMassProcessor* Processor = AllNodes[CycleNodeIndex].Processor)
 				{
-					UE_LOG(LogMassDependencies, Warning, TEXT("\t%s, group: %s, before: %s, after %s")
+					UE_LOGF(LogMassDependencies, Warning, "\t%ls, group: %ls, before: %ls, after %ls"
 						, *Processor->GetName()
 						, *Processor->GetExecutionOrder().ExecuteInGroup.ToString()
 						, *NameViewToString(Processor->GetExecutionOrder().ExecuteBefore)
@@ -102,7 +102,7 @@ namespace UE::Mass::Private
 				else
 				{
 					// group
-					UE_LOG(LogMassDependencies, Warning, TEXT("\tGroup %s"), *AllNodes[CycleNodeIndex].Name.ToString());
+					UE_LOGF(LogMassDependencies, Warning, "\tGroup %ls", *AllNodes[CycleNodeIndex].Name.ToString());
 				}
 			}
 		}
@@ -127,7 +127,7 @@ namespace UE::Mass::Private
 				ECVF_Default)
 		};
 	}
-}
+} // namespace UE::Mass::Private
 
 //----------------------------------------------------------------------//
 //  FMassExecutionRequirements
@@ -137,9 +137,11 @@ void FMassExecutionRequirements::Append(const FMassExecutionRequirements& Other)
 	for (int i = 0; i < EMassAccessOperation::MAX; ++i)
 	{
 		Fragments[i] += Other.Fragments[i];
+		IndirectFragments[i] += Other.IndirectFragments[i];
 		ChunkFragments[i] += Other.ChunkFragments[i];
 		SharedFragments[i] += Other.SharedFragments[i];
 		RequiredSubsystems[i] += Other.RequiredSubsystems[i];
+		SparseElements[i] += Other.SparseElements[i];
 	}
 	ConstSharedFragments.Read += Other.ConstSharedFragments.Read;
 
@@ -159,9 +161,11 @@ void FMassExecutionRequirements::CountResourcesUsed()
 	for (int i = 0; i < EMassAccessOperation::MAX; ++i)
 	{
 		ResourcesUsedCount += Fragments[i].CountStoredTypes();
+		ResourcesUsedCount += IndirectFragments[i].CountStoredTypes();
 		ResourcesUsedCount += ChunkFragments[i].CountStoredTypes();
 		ResourcesUsedCount += SharedFragments[i].CountStoredTypes();
 		ResourcesUsedCount += RequiredSubsystems[i].CountStoredTypes();
+		ResourcesUsedCount += SparseElements[i].CountStoredTypes();
 	}
 }
 
@@ -175,14 +179,15 @@ int32 FMassExecutionRequirements::GetTotalBitsUsedCount()
 
 bool FMassExecutionRequirements::IsEmpty() const
 {
-	return Fragments.IsEmpty() && ChunkFragments.IsEmpty() 
+	return Fragments.IsEmpty() && IndirectFragments.IsEmpty() && ChunkFragments.IsEmpty()
 		&& SharedFragments.IsEmpty() && ConstSharedFragments.IsEmpty() && RequiredSubsystems.IsEmpty()
+		&& SparseElements.IsEmpty()
 		&& RequiredAllTags.IsEmpty() && RequiredAnyTags.IsEmpty() && RequiredNoneTags.IsEmpty();
 }
 
 FMassArchetypeCompositionDescriptor FMassExecutionRequirements::AsCompositionDescriptor() const
 {
-	return FMassArchetypeCompositionDescriptor(Fragments.Read + Fragments.Write
+	return FMassArchetypeCompositionDescriptor(Fragments.Read + Fragments.Write + IndirectFragments.Read + IndirectFragments.Write
 		, RequiredAllTags + RequiredAnyTags
 		, ChunkFragments.Read + ChunkFragments.Write
 		, SharedFragments.Read + SharedFragments.Write
@@ -198,21 +203,24 @@ FMassProcessorDependencySolver::FResourceUsage::FResourceUsage(const TArray<FNod
 	for (int i = 0; i < EMassAccessOperation::MAX; ++i)
 	{
 		FragmentsAccess[i].Access.AddZeroed(FMassFragmentBitSet::GetMaxNum());
+		IndirectFragmentsAccess[i].Access.AddZeroed(FMassFragmentBitSet::GetMaxNum());
 		ChunkFragmentsAccess[i].Access.AddZeroed(FMassChunkFragmentBitSet::GetMaxNum());
 		SharedFragmentsAccess[i].Access.AddZeroed(FMassSharedFragmentBitSet::GetMaxNum());
 		RequiredSubsystemsAccess[i].Access.AddZeroed(FMassExternalSubsystemBitSet::GetMaxNum());
+		SparseElementsAccess[i].Access.AddZeroed(FMassElementBitSet::GetMaxNum());
 	}
 }
 
 template<typename TBitSet>
 void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExecutionAccess<FResourceAccess>& ElementAccess
-	, const TMassExecutionAccess<TBitSet>& TestedRequirements, FMassProcessorDependencySolver::FNode& InOutNode, const int32 NodeIndex)
+	, const TMassExecutionAccess<TBitSet>& TestedRequirements, FMassProcessorDependencySolver::FNode& InOutNode, const int32 NodeIndex, bool bSkipArchetypeOverlapTest)
 {
 	using UE::Mass::Private::DoArchetypeContainersOverlap;
 
 	// when considering subsystem access we don't care about archetypes, so we cache the information whether
 	// we're dealing with subsystems and use that to potentially short-circuit the checks below.
 	constexpr bool bSubsystems = std::is_same_v<TBitSet, FMassExternalSubsystemBitSet>;
+	bSkipArchetypeOverlapTest = bSkipArchetypeOverlapTest || bSubsystems;
 
 	// for every bit set in TestedRequirements we do the following:
 	// 1. For every read-only requirement we make InOutNode depend on the currently stored Writer of this resource
@@ -238,7 +246,7 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 	{
 		for (int32 UserIndex : ElementAccess.Write.Access[*It].Users)
 		{
-			if (bSubsystems || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes))
+			if (UserIndex != NodeIndex && (bSkipArchetypeOverlapTest || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes)))
 			{
 				InOutNode.OriginalDependencies.Add(UserIndex);
 			}
@@ -251,7 +259,7 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 		for (int32 i = ElementAccess.Read.Access[*It].Users.Num() - 1; i >= 0; --i)
 		{
 			const int32 UserIndex = ElementAccess.Read.Access[*It].Users[i];
-			if (bSubsystems || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes))
+			if (UserIndex != NodeIndex && (bSkipArchetypeOverlapTest || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes)))
 			{	
 				InOutNode.OriginalDependencies.Add(UserIndex);
 				ElementAccess.Read.Access[*It].Users.RemoveAtSwap(i);
@@ -261,7 +269,7 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 		for (int32 i = ElementAccess.Write.Access[*It].Users.Num() - 1; i >= 0; --i)
 		{
 			const int32 UserIndex = ElementAccess.Write.Access[*It].Users[i];
-			if (bSubsystems || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes))
+			if (UserIndex != NodeIndex && (bSkipArchetypeOverlapTest || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes)))
 			{
 				InOutNode.OriginalDependencies.Add(UserIndex);
 				ElementAccess.Write.Access[*It].Users.RemoveAtSwap(i);
@@ -325,23 +333,68 @@ bool FMassProcessorDependencySolver::FResourceUsage::HasArchetypeConflict(TMassE
 	return false;
 }
 
-bool FMassProcessorDependencySolver::FResourceUsage::CanAccessRequirements(const FMassExecutionRequirements& TestedRequirements, const TArray<FMassArchetypeHandle>& InArchetypes) const
+bool FMassProcessorDependencySolver::FResourceUsage::CanAccessRequirements(
+	const FMassExecutionRequirements& Tested, const TArray<FMassArchetypeHandle>& InArchetypes) const
 {
-	// note that on purpose we're not checking ConstSharedFragments - those are always only read, no danger of conflicting access
-	bool bCanAccess = (CanAccess<FMassFragmentBitSet>(Requirements.Fragments, TestedRequirements.Fragments) || !HasArchetypeConflict(FragmentsAccess, InArchetypes))
-		&& (CanAccess<FMassChunkFragmentBitSet>(Requirements.ChunkFragments, TestedRequirements.ChunkFragments) || !HasArchetypeConflict(ChunkFragmentsAccess, InArchetypes))
-		&& (CanAccess<FMassSharedFragmentBitSet>(Requirements.SharedFragments, TestedRequirements.SharedFragments) || !HasArchetypeConflict(SharedFragmentsAccess, InArchetypes))
-		&& CanAccess<FMassExternalSubsystemBitSet>(Requirements.RequiredSubsystems, TestedRequirements.RequiredSubsystems);
+	// Direct fragments: allow archetype fallback.
+	const bool bDirectOK =
+		(CanAccess<FMassFragmentBitSet>(Requirements.Fragments, Tested.Fragments) ||
+			!HasArchetypeConflict(FragmentsAccess, InArchetypes));
 
-	return bCanAccess;
+	// Indirect fragments: archetype-agnostic -> no fallback permitted.
+	const bool bIndirectOK =
+		CanAccess<FMassFragmentBitSet>(Requirements.IndirectFragments, Tested.IndirectFragments);
+
+	// Cross-type contention: whenever either side is indirect, treat as global (no archetype fallback).
+	const bool bIndirectVsDirectOK =
+		!(Tested.IndirectFragments.Write.HasAny(Requirements.Fragments.Write)
+			|| Tested.IndirectFragments.Write.HasAny(Requirements.Fragments.Read)
+			|| Tested.IndirectFragments.Read.HasAny(Requirements.Fragments.Write));
+
+	const bool bDirectVsIndirectOK =
+		!(Tested.Fragments.Write.HasAny(Requirements.IndirectFragments.Write)
+			|| Tested.Fragments.Write.HasAny(Requirements.IndirectFragments.Read)
+			|| Tested.Fragments.Read.HasAny(Requirements.IndirectFragments.Write));
+
+	const bool bChunkOK =
+		(CanAccess<FMassChunkFragmentBitSet>(Requirements.ChunkFragments, Tested.ChunkFragments) ||
+			!HasArchetypeConflict(ChunkFragmentsAccess, InArchetypes));
+
+	const bool bSharedOK =
+		(CanAccess<FMassSharedFragmentBitSet>(Requirements.SharedFragments, Tested.SharedFragments) ||
+			!HasArchetypeConflict(SharedFragmentsAccess, InArchetypes));
+
+	const bool bSubsystemsOK =
+		CanAccess<FMassExternalSubsystemBitSet>(Requirements.RequiredSubsystems, Tested.RequiredSubsystems);
+
+	const bool bSparseElementsOK =
+		CanAccess<FMassElementBitSet>(Requirements.SparseElements, Tested.SparseElements);
+
+	return bDirectOK && bIndirectOK && bIndirectVsDirectOK && bDirectVsIndirectOK
+		&& bChunkOK && bSharedOK && bSubsystemsOK && bSparseElementsOK;
 }
+
 
 void FMassProcessorDependencySolver::FResourceUsage::SubmitNode(const int32 NodeIndex, FNode& InOutNode)
 {
+	// Populate Node data access dependencies:
+	// Fragments Direct-Direct:
 	HandleElementType<FMassFragmentBitSet>(FragmentsAccess, InOutNode.Requirements.Fragments, InOutNode, NodeIndex);
+	// Fragments Indirect-Indirect:
+	HandleElementType<FMassFragmentBitSet>(IndirectFragmentsAccess, InOutNode.Requirements.IndirectFragments, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ true);
+	// Fragments Indirect-Direct:
+	HandleElementType<FMassFragmentBitSet>(IndirectFragmentsAccess, InOutNode.Requirements.Fragments, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ true);
+	// Fragments Direct-Indirect:
+	HandleElementType<FMassFragmentBitSet>(FragmentsAccess, InOutNode.Requirements.IndirectFragments, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ true);
+	// Chunk Fragments:
 	HandleElementType<FMassChunkFragmentBitSet>(ChunkFragmentsAccess, InOutNode.Requirements.ChunkFragments, InOutNode, NodeIndex);
+	// (Mutable) Shared Fragments:
 	HandleElementType<FMassSharedFragmentBitSet>(SharedFragmentsAccess, InOutNode.Requirements.SharedFragments, InOutNode, NodeIndex);
+	// Subsystems:
 	HandleElementType<FMassExternalSubsystemBitSet>(RequiredSubsystemsAccess, InOutNode.Requirements.RequiredSubsystems, InOutNode, NodeIndex);
+	// Sparse Elements (archetype-agnostic like indirect fragments):
+	HandleElementType<FMassElementBitSet>(SparseElementsAccess, InOutNode.Requirements.SparseElements, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ true);
+
 	// note that on purpose we're not pushing ConstSharedFragments - those are always only read, no danger of conflicting access
 	// so there's no point in tracking them
 
@@ -401,6 +454,7 @@ bool FMassProcessorDependencySolver::FNode::IncreaseWaitingNodesCountAndPriority
 
 	return true;
 }
+
 //----------------------------------------------------------------------//
 //  FProcessorDependencySolver
 //----------------------------------------------------------------------//
@@ -455,7 +509,7 @@ bool FMassProcessorDependencySolver::PerformSolverStep(FResourceUsage& ResourceU
 		// But that can't last forever, at some point we'll end up in a situation where every node left waits for 
 		// something that has been submitted already. Then we just pick one of the waiting ones (the one indicated by 
 		// FallbackAcceptedNodeIndex), "run it" and proceed.
-		UE_CLOG(AcceptedNodeIndex == INDEX_NONE, LogMassDependencies, Verbose, TEXT("No dependency-free node can be picked, due to resource requirements. Picking %s as the next node.")
+		UE_CLOGF(AcceptedNodeIndex == INDEX_NONE, LogMassDependencies, Verbose, "No dependency-free node can be picked, due to resource requirements. Picking %ls as the next node."
 			, *Node.Name.ToString());
 
 		ResourceUsage.SubmitNode(NodeIndex, Node);
@@ -512,12 +566,12 @@ int32 FMassProcessorDependencySolver::CreateNodes(UMassProcessor& Processor)
 	{
 		if (Processor.ShouldAllowMultipleInstances())
 		{
-			UE_LOG(LogMassDependencies, Warning, TEXT("%hs Processor %s, name %s, already registered. This processor class does suport duplicates, but individual instances need to have a unique name.")
+			UE_LOGF(LogMassDependencies, Warning, "%s Processor %ls, name %ls, already registered. This processor class does suport duplicates, but individual instances need to have a unique name."
 				, __FUNCTION__, *Processor.GetFullName(), *ProcName.ToString());
 		}
 		else
 		{
-			UE_LOG(LogMassDependencies, Warning, TEXT("%hs Processor %s already registered. Duplicates are not supported by this processor class.")
+			UE_LOGF(LogMassDependencies, Warning, "%s Processor %ls already registered. Duplicates are not supported by this processor class."
 				, __FUNCTION__, *ProcName.ToString());
 		}
 		return *NodeIndexPtr;
@@ -607,7 +661,7 @@ void FMassProcessorDependencySolver::BuildDependencies()
 				NodeIndexMap.Add(BeforeDependencyName, DependentNodeIndex);
 				AllNodes.Add({ BeforeDependencyName, nullptr, DependentNodeIndex });
 
-				UE_LOG(LogMassDependencies, Log, TEXT("Unable to find dependency \"%s\" declared by %s. Creating a dummy dependency node.")
+				UE_LOGF(LogMassDependencies, Log, "Unable to find dependency \"%ls\" declared by %ls. Creating a dummy dependency node."
 					, *BeforeDependencyName.ToString(), *AllNodes[NodeIndex].Name.ToString());
 			}
 			else
@@ -648,7 +702,7 @@ void FMassProcessorDependencySolver::BuildDependencies()
 				NodeIndexMap.Add(AfterDependencyName, PrerequisiteNodeIndex);
 				AllNodes.Add({ AfterDependencyName, nullptr, PrerequisiteNodeIndex });
 
-				UE_LOG(LogMassDependencies, Log, TEXT("Unable to find dependency \"%s\" declared by %s. Creating a dummy dependency node.")
+				UE_LOGF(LogMassDependencies, Log, "Unable to find dependency \"%ls\" declared by %ls. Creating a dummy dependency node."
 					, *AfterDependencyName.ToString(), *AllNodes[NodeIndex].Name.ToString());
 			}
 			else
@@ -706,7 +760,7 @@ void FMassProcessorDependencySolver::LogNode(const FNode& Node, int Indent)
 
 	if (Node.IsGroup())
 	{
-		UE_LOG(LogMassDependencies, Log, TEXT("%*s%s before:%s after:%s"), Indent, TEXT(""), *Node.Name.ToString()
+		UE_LOGF(LogMassDependencies, Log, "%*ls%ls before:%ls after:%ls", Indent, TEXT(""), *Node.Name.ToString()
 			, *NameViewToString(Node.ExecuteBefore)
 			, *NameViewToString(Node.ExecuteAfter));
 
@@ -718,7 +772,7 @@ void FMassProcessorDependencySolver::LogNode(const FNode& Node, int Indent)
 	else
 	{
 		CA_ASSUME(Node.Processor); // as implied by Node.IsGroup() == false
-		UE_LOG(LogMassDependencies, Log, TEXT("%*s%s before:%s after:%s"), Indent, TEXT(""), *Node.Name.ToString()
+		UE_LOGF(LogMassDependencies, Log, "%*ls%ls before:%ls after:%ls", Indent, TEXT(""), *Node.Name.ToString()
 			, *NameViewToString(Node.Processor->GetExecutionOrder().ExecuteBefore)
 			, *NameViewToString(Node.Processor->GetExecutionOrder().ExecuteAfter));
 	}
@@ -815,7 +869,7 @@ void FMassProcessorDependencySolver::Solve(TArray<FMassProcessorOrderInfo>& OutR
 
 		if (bStepSuccessful == false)
 		{
-			UE_LOG(LogMassDependencies, Error, TEXT("Encountered processing dependency cycle - cutting the chain at an arbitrary location."));
+			UE_LOGF(LogMassDependencies, Error, "Encountered processing dependency cycle - cutting the chain at an arbitrary location.");
 
 			// remove first dependency
 			// note that if we're in a cycle handling scenario every node does have some dependencies left
@@ -861,7 +915,7 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 		DependencyGraphFileName = InOutOptionalResult->DependencyGraphFileName;
 	}
 
-	UE_LOG(LogMassDependencies, Log, TEXT("Gathering dependencies data:"));
+	UE_LOGF(LogMassDependencies, Log, "Gathering dependencies data:");
 
 	AllNodes.Reset();
 	NodeIndexMap.Reset();
@@ -889,7 +943,7 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 	{
 		if (Processor == nullptr)
 		{
-			UE_LOG(LogMassDependencies, Warning, TEXT("%s nullptr found in Processors collection being processed"), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogMassDependencies, Warning, "%ls nullptr found in Processors collection being processed", ANSI_TO_TCHAR(__FUNCTION__));
 			continue;
 		}
 
@@ -900,10 +954,18 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 			// this line is a part of a nice trick we're doing here utilizing EntityManager's archetype creation based on 
 			// what each processor expects, and EntityQuery's capability to cache archetypes matching its requirements (used below)
 			EntityManager->CreateArchetype(AllNodes[ProcessorNodeIndex].Requirements.AsCompositionDescriptor());
+
+			if (AllNodes[ProcessorNodeIndex].Processor->HasEntityCreationRequirements())
+			{
+				AllNodes[ProcessorNodeIndex].Processor->ClearArchetypesCreatedHandles();
+
+				// ResolveRequestedArchetypes creates the actual archetypes
+				AllNodes[ProcessorNodeIndex].Processor->ResolveRequestedArchetypes(*EntityManager.Get());
+			}
 		}
 	}
 
-	UE_LOG(LogMassDependencies, Verbose, TEXT("Pruning processors..."));
+	UE_LOGF(LogMassDependencies, Verbose, "Pruning processors...");
 
 	int32 PrunedProcessorsCount = 0;
 	for (FNode& Node : AllNodes)
@@ -920,17 +982,24 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 			// that will let the user know their processor is misconfigured.
 			// We do collect archetype information for the processors that never get pruned because we're
 			// using this information for the dependency calculations, regardless of ShouldAllowQueryBasedPruning
-			if (bDoQueryBasedPruning || Node.Processor->GetOwnedQueriesNum())
+			if (bDoQueryBasedPruning || Node.Processor->GetOwnedQueriesNum() || Node.Processor->HasEntityCreationRequirements())
 			{
 				// for each processor-representing node we cache information on which archetypes among the once we've created 
 				// above (see the EntityManager.CreateArchetype call in the previous loop) match this processor. 
 				Node.Processor->GetArchetypesMatchingOwnedQueries(*EntityManager.Get(), Node.ValidArchetypes);
+				Node.Processor->ExportArchetypesCreated(Node.ValidArchetypes);
+			}
+
+			if (bCreateVirtualArchetypes)
+			{
+				// reset the archetype handles if they're virtual
+				Node.Processor->ClearArchetypesCreatedHandles();
 			}
 
 			// prune the archetype-less processors
 			if (Node.ValidArchetypes.Num() == 0 && bDoQueryBasedPruning)
 			{
-				UE_LOG(LogMassDependencies, Verbose, TEXT("\t%s"), *Node.Processor->GetName());
+				UE_LOGF(LogMassDependencies, Verbose, "\t%ls", *Node.Processor->GetName());
 
 				if (InOutOptionalResult)
 				{
@@ -945,7 +1014,7 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 		}
 	}
 
-	UE_LOG(LogMassDependencies, Verbose, TEXT("Number of processors pruned: %d"), PrunedProcessorsCount);
+	UE_LOGF(LogMassDependencies, Verbose, "Number of processors pruned: %d", PrunedProcessorsCount);
 
 	check(AllNodes.Num());
 	LogNode(AllNodes[0]);
@@ -958,10 +1027,10 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 
 	Solve(OutResult);
 
-	UE_LOG(LogMassDependencies, Verbose, TEXT("Dependency order:"));
+	UE_LOGF(LogMassDependencies, Verbose, "Dependency order:");
 	for (const FMassProcessorOrderInfo& Info : OutResult)
 	{
-		UE_LOG(LogMassDependencies, Verbose, TEXT("\t%s"), *Info.Name.ToString());
+		UE_LOGF(LogMassDependencies, Verbose, "\t%ls", *Info.Name.ToString());
 	}
 
 	int32 MaxSequenceLength = 0;
@@ -970,7 +1039,7 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 		MaxSequenceLength = FMath::Max(MaxSequenceLength, Node.SequencePositionIndex);
 	}
 
-	UE_LOG(LogMassDependencies, Verbose, TEXT("Max sequence length: %d"), MaxSequenceLength);
+	UE_LOGF(LogMassDependencies, Verbose, "Max sequence length: %d", MaxSequenceLength);
 
 	if (InOutOptionalResult)
 	{
@@ -981,22 +1050,14 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 
 bool FMassProcessorDependencySolver::IsResultUpToDate(const FMassProcessorDependencySolver::FResult& InResult, TSharedPtr<FMassEntityManager> EntityManager)
 {
-	if (InResult.PrunedProcessors.Num() == 0 
-		|| !EntityManager 
-		|| InResult.ArchetypeDataVersion == EntityManager->GetArchetypeDataVersion())
-	{
-		return true;
-	}
-
-	// Would be more efficient if we had a common place where all processors live, both active and inactive, so that we can utilize those. 
-	for (UMassProcessor* PrunedProcessor : InResult.PrunedProcessors)
-	{
-		if (PrunedProcessor && PrunedProcessor->DoesAnyArchetypeMatchOwnedQueries(*EntityManager.Get()))
-		{
-			return false;
-		}
-	}
-	return true;
+	// Any archetype version change invalidates the cached result. New archetypes can introduce
+	// fragment-access overlap between processors whose ValidArchetypes lists were disjoint at
+	// solve time (see FResourceUsage::HandleElementType - Read<->Write dependency edges are
+	// gated on DoArchetypeContainersOverlap). A previously edge-free pair becomes a data race
+	// if a single new archetype matches both processors' queries, so a pure version check is
+	// the correct invalidation signal - this also subsumes pruned-processor revival, since any
+	// revival requires a new matching archetype, which always bumps the version.
+	return EntityManager && (InResult.ArchetypeDataVersion == EntityManager->GetArchetypeDataVersion());
 }
 
 void FMassProcessorDependencySolver::GatherSubsystemInformation(const UE::Mass::FTypeManager& TypeManager)
@@ -1018,7 +1079,7 @@ void FMassProcessorDependencySolver::GatherSubsystemInformation(const UE::Mass::
 			{
 				const UClass* SubsystemClass = SubsystemTypeIterator->GetClass();
 				check(SubsystemClass);
-				MultiThreadedSystemsBitSet.Add(*SubsystemClass);
+				MultiThreadedSystemsBitSet.Add(SubsystemClass);
 			}
 		}
 	}

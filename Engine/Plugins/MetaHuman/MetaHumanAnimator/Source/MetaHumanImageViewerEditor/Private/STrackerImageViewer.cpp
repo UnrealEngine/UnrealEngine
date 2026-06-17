@@ -18,16 +18,17 @@ namespace
 
 void STrackerImageViewer::Construct(const FArguments& InArgs)
 {
-	PointSize = 5;
+	PointSize = 5.f;
 	bShouldDrawPoints = InArgs._ShouldDrawPoints;
 	bShouldDrawCurves = InArgs._ShouldDrawCurves;
 
-	OnGeometryChanged.AddSP(this, &STrackerImageViewer::UpdateDisplayedDataForWidget);
+	DefaultCurvesColor = InArgs._DefaultCurvesColor;
+	DefaultPointsColor = InArgs._DefaultPointsColor;
+	HighlightedColor = InArgs._HighlightedColor;
+	SelectedColor = InArgs._SelectedColor;
+	DeactivatedColor = InArgs._DeactivatedColor;
 
-	DefaultColor = FLinearColor::Green;
-	HighlightedColor = FLinearColor::White;
-	SelectedColor = FLinearColor::Yellow;
-	DeactivatedColor = FLinearColor::Gray;
+	OnGeometryChanged.AddSP(this, &STrackerImageViewer::UpdateDisplayedDataForWidget);
 
 	SABImage::Construct(SABImage::FArguments()
 							.Image(InArgs._Image));
@@ -69,6 +70,10 @@ FReply STrackerImageViewer::OnMouseButtonDown(const FGeometry& InGeometry, const
 	if (Reply.IsEventHandled())
 	{
 		Reply.CaptureMouse(SharedThis(this));
+	}
+	else if (InMouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
+	{
+		Reply = FReply::Handled();
 	}
 
 	return Reply;
@@ -222,6 +227,19 @@ int32 STrackerImageViewer::OnPaint(const FPaintArgs& InArgs, const FGeometry& In
 	return LayerId;
 }
 
+bool STrackerImageViewer::ContainsData() const
+{
+	bool bContainsData = false;
+
+	const UMetaHumanContourData* ContourData = CurveDataController.IsValid() ? CurveDataController->GetContourData() : nullptr;
+	if (ContourData)
+	{
+		bContainsData = ContourData->FrameTrackingContourData.ContainsData();
+	}
+
+	return bContainsData;
+}
+
 void STrackerImageViewer::SetTrackerImageSize(const FIntPoint& InTrackerImageSize)
 {
 	TrackerImageSize = FVector2D(InTrackerImageSize.X, InTrackerImageSize.Y);
@@ -293,6 +311,21 @@ void STrackerImageViewer::SetDataControllerForCurrentFrame(const TSharedPtr<FMet
 void STrackerImageViewer::SetEditCurvesAndPointsEnabled(bool bInCanEdit)
 {
 	bCanEditPointsAndCurves = bInCanEdit;
+}
+
+void STrackerImageViewer::SetCurvesColor(FLinearColor InColor)
+{
+	DefaultCurvesColor = InColor;
+}
+
+void STrackerImageViewer::SetPointsColor(FLinearColor InColor)
+{
+	DefaultPointsColor = InColor;
+}
+
+void STrackerImageViewer::SetPointsSize(float InSize)
+{
+	PointSize = InSize;
 }
 
 void STrackerImageViewer::ResetView()
@@ -435,7 +468,7 @@ FLinearColor STrackerImageViewer::GetPointColor(const int32 InPointID) const
 		return HighlightedColor;
 	}
 	
-	FLinearColor Color = DefaultColor;
+	FLinearColor Color = DefaultPointsColor;
 	TArray<FString> CurveNames = CurveDataController->GetCurveNamesForPointId(InPointID);
 	bool bActive = false;
 
@@ -459,7 +492,7 @@ FLinearColor STrackerImageViewer::GetPointColor(const int32 InPointID) const
 
 FLinearColor STrackerImageViewer::GetCurveColor(const FString& InCurveName) const
 {
-	FLinearColor Color = DefaultColor;
+	FLinearColor Color = DefaultCurvesColor;
 	const TPair<bool, bool> SelectedActiveState = CurveDataController->GetCurveSelectedAndActiveStatus(InCurveName);
 	
 	if(InCurveName == ViewState.HighlightedCurveName)
@@ -561,7 +594,7 @@ void STrackerImageViewer::DrawControlVertices(FSlateWindowElementList& OutDrawEl
 	for (const FControlVertex& Point : ViewState.ControlVerticesForDraw)
 	{
 		FLinearColor Color = GetPointColor(Point.PointId);
-		FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, Point.LinePoints, ESlateDrawEffect::None, Color);
+		FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, Point.LinePoints, ESlateDrawEffect::None, Color, true, 2.f);
 	}
 }
 
@@ -574,7 +607,7 @@ void STrackerImageViewer::DrawTrackingCurves(FSlateWindowElementList& OutDrawEle
 		if(Points.Value.Num() > 1)
 		{
 			FLinearColor Color = GetCurveColor(Points.Key);
-			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, Points.Value, ESlateDrawEffect::None, Color);
+			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, Points.Value, ESlateDrawEffect::None, Color, true, 1.5f);
 		}
 	}
 }
@@ -589,7 +622,7 @@ void STrackerImageViewer::DrawTrackingCurvesFromAllPoints(FSlateWindowElementLis
 		if (Points.Value.Num() > 1)
 		{
 			FLinearColor Color = FLinearColor::Blue;
-			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, Points.Value, ESlateDrawEffect::None, Color);
+			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, MyGeometry, Points.Value, ESlateDrawEffect::None, Color, true, 1.5f);
 		}
 	}
 }
@@ -749,10 +782,20 @@ bool STrackerImageViewer::SetManipulationStateForMouseClick(const FPointerEvent&
 {
 	bool bClickedOnSelectedCurve = ViewState.SelectedCurveNames.Contains(ViewState.HighlightedCurveName);
 	bool bClickedOnSelectedPoint = ViewState.SelectedPointIds.Contains(ViewState.HighlightedPointID);
-	bool bMovingPoints = (bClickedOnSelectedCurve || bClickedOnSelectedPoint) && !InMouseEvent.IsControlDown() && !InMouseEvent.GetModifierKeys().AnyModifiersDown();
-	bool bMovingSelectionMarque = !bMovingPoints && InMouseEvent.IsShiftDown();
+	bool bMovingPoints = bClickedOnSelectedPoint && !InMouseEvent.IsControlDown() && !InMouseEvent.GetModifierKeys().AnyModifiersDown();
+	bool bMovingCurves = bClickedOnSelectedCurve && !InMouseEvent.IsControlDown() && !InMouseEvent.GetModifierKeys().AnyModifiersDown();
+	bool bMovingSelectionMarque = (!bMovingPoints && !bMovingCurves) && InMouseEvent.IsShiftDown();
 
 	if (bMovingPoints)
+	{
+		TUniquePtr<FMetaHumanPointDragOperation> KeyDrag = MakeUnique<FMetaHumanPointDragOperation>();
+		KeyDrag->Initialize(CurveDataController, ViewState.SelectedPointIds);
+		KeyDrag->OnGetPostionOnImageDelegate.BindSP(this, &STrackerImageViewer::GetPointPositionOnImage);
+
+		DragOperation = FMetaHumanCurveEditorDelayedDrag(InMousePos, InMouseEvent.GetEffectingButton());
+		DragOperation->DragImpl = MoveTemp(KeyDrag);
+	}
+	else if(bMovingCurves)
 	{
 		TUniquePtr<FMetaHumanPointDragOperation> KeyDrag = MakeUnique<FMetaHumanPointDragOperation>();
 		KeyDrag->Initialize(CurveDataController, ViewState.SelectedPointIds);
@@ -771,5 +814,5 @@ bool STrackerImageViewer::SetManipulationStateForMouseClick(const FPointerEvent&
 		DragOperation->DragImpl = MoveTemp(DrawMarque);
 	}
 
-	return bMovingPoints|| bMovingSelectionMarque;
+	return bMovingPoints || bMovingCurves || bMovingSelectionMarque;
 }

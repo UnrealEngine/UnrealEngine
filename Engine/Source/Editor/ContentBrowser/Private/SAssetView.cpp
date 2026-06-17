@@ -3,6 +3,7 @@
 #include "SAssetView.h"
 
 #include "Algo/AnyOf.h"
+#include "Algo/Count.h"
 #include "Algo/Compare.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/Transform.h"
@@ -37,6 +38,7 @@
 #include "EditorWidgetsModule.h"
 #include "Engine/Blueprint.h"
 #include "Engine/Level.h"
+#include "Experimental/ContentBrowserSearchOverrideInternal.h"
 #include "Factories/Factory.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -77,7 +79,7 @@
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
-
+#include "Widgets/Text/SMultiLineEditableText.h"
 #include "ISourceControlModule.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
 
@@ -136,7 +138,7 @@ namespace UE::AssetView
 	bool AreBackendFiltersDifferent(const FARFilter& A, const FARFilter& B)
 	{
 		if (A.PackageNames.Num() != B.PackageNames.Num()
-		|| A.PackagePaths.Num() != B.PackageNames.Num() 
+		|| A.PackagePaths.Num() != B.PackagePaths.Num()
 		|| A.SoftObjectPaths.Num() != B.SoftObjectPaths.Num()
 		|| A.ClassPaths.Num() != B.ClassPaths.Num()
 		|| A.TagsAndValues.Num() != B.TagsAndValues.Num()
@@ -1014,7 +1016,7 @@ void FAssetViewItemCollection::UpdateItemFiltering(
 		}
 
 		FrontendFilterProgress = End;
-	} while(FPlatformTime::Seconds() < InEndTime);
+	} while(FPlatformTime::Seconds() < InEndTime && FrontendFilterProgress < Items.Num());
 
 	// Append items which have passed both text and frontend filtering to OutItems
 	int32 CanPublish = FMath::Min(FrontendFilterProgress, bAllItemsPassedTextFilter ? Items.Num() : TextFilterProgress);
@@ -1031,7 +1033,7 @@ void FAssetViewItemCollection::UpdateItemFiltering(
 		}
 	}
 
-	// Publish items which originally failed filtering and then were updated to pass it 
+	// Publish items which originally failed filtering and then were updated to pass it
 	for (int32 Index : ItemsPendingPriorityPublish)
 	{
 		if (ensureMsgf(!FilterState[Index].Published, TEXT("Priority-publish item %d was already published. PublishProgress: %d CanPublish: %d"), Index, PublishProgress, CanPublish))
@@ -1213,10 +1215,29 @@ SAssetView::~SAssetView()
 	// Remove the listener for when view settings are changed
 	UContentBrowserSettings::OnSettingChanged().RemoveAll(this);
 
+	TSet<TSharedPtr<ICollectionContainer>> UniqueCollectionContainers;
+	for (const FCollectionRef& Collection : ContentSources.GetCollections())
+	{
+		bool bIsAlreadyInSet = false;
+		UniqueCollectionContainers.Add(Collection.Container, &bIsAlreadyInSet);
+		if (!bIsAlreadyInSet)
+		{
+			Collection.Container->OnAssetsAddedToCollection().RemoveAll(this);
+			Collection.Container->OnAssetsRemovedFromCollection().RemoveAll(this);
+			Collection.Container->OnCollectionRenamed().RemoveAll(this);
+			Collection.Container->OnCollectionUpdated().RemoveAll(this);
+		}
+	}
+
 	if ( FrontendFilters.IsValid() )
 	{
 		// Clear the frontend filter changed delegate
 		FrontendFilters->OnChanged().RemoveAll( this );
+	}
+
+	if (TextFilter.IsValid())
+	{
+		TextFilter->OnChanged().RemoveAll(this);
 	}
 }
 
@@ -1387,6 +1408,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 	OnNewItemRequested = InArgs._OnNewItemRequested;
 	OnItemSelectionChanged = InArgs._OnItemSelectionChanged;
 	OnItemsActivated = InArgs._OnItemsActivated;
+	OnItemsDragged = InArgs._OnItemsDragged;
 	OnGetItemContextMenu = InArgs._OnGetItemContextMenu;
 	OnItemRenameCommitted = InArgs._OnItemRenameCommitted;
 	OnAssetTagWantsToBeDisplayed = InArgs._OnAssetTagWantsToBeDisplayed;
@@ -1400,11 +1422,14 @@ void SAssetView::Construct( const FArguments& InArgs )
 	AllowThumbnailHintLabel = InArgs._AllowThumbnailHintLabel;
 	InitialCategoryFilter = InArgs._InitialCategoryFilter;
 	AssetShowWarningText = InArgs._AssetShowWarningText;
+	AssetShowWarningTextJustification = InArgs._AssetShowWarningTextJustification;
+	AssetShowWarningTextSelectable = InArgs._AssetShowWarningTextSelectable;
 	bAllowDragging = InArgs._AllowDragging;
 	bAllowFocusOnSync = InArgs._AllowFocusOnSync;
 	HiddenColumnNames = DefaultHiddenColumnNames = InArgs._HiddenColumnNames;
 	ListHiddenColumnNames = DefaultListHiddenColumnNames = InArgs._ListHiddenColumnNames;
 	CustomColumns = InArgs._CustomColumns;
+	OnColumnVisibilityChanged = InArgs._OnColumnVisibilityChanged;
 	OnSearchOptionsChanged = InArgs._OnSearchOptionsChanged;
 	bShowPathViewFilters = InArgs._bShowPathViewFilters;
 	OnExtendAssetViewOptionsMenuContext = InArgs._OnExtendAssetViewOptionsMenuContext;
@@ -1507,13 +1532,15 @@ void SAssetView::Construct( const FArguments& InArgs )
 				SNew(SScrollBox)
 				.Visibility( this, &SAssetView::IsAssetShowWarningTextVisible )
 				+SScrollBox::Slot()
+				.Padding(8.f)
 				[
-					// A warning to display when there are no assets to show
-					SNew( STextBlock )
-					.Justification( ETextJustify::Center )
-					.Text( this, &SAssetView::GetAssetShowWarningText )
-					.Visibility( this, &SAssetView::IsAssetShowWarningTextVisible )
-					.AutoWrapText( true )
+					// A warning to display when there are no assets to show, allow text copy
+					SNew(SMultiLineEditableText)
+					.IsReadOnly(true)
+					.Justification(AssetShowWarningTextJustification)
+					.Text(this, &SAssetView::GetAssetShowWarningText)
+					.AutoWrapText(true)
+					.IsEnabled(AssetShowWarningTextSelectable)
 				]
 			]
 
@@ -1837,7 +1864,7 @@ void SAssetView::NewFolderItemRequested(const FContentBrowserItemTemporaryContex
 	DeferredItemToCreate = MakeUnique<FCreateDeferredItemData>();
 	DeferredItemToCreate->ItemContext = NewItemContext;
 
-	UE_LOG(LogContentBrowser, Log, TEXT("Deferred new asset folder creation: %s"), *NewItemContext.GetItem().GetItemName().ToString());
+	UE_LOGF(LogContentBrowser, Log, "Deferred new asset folder creation: %ls", *NewItemContext.GetItem().GetItemName().ToString());
 }
 
 void SAssetView::NewFileItemRequested(const FContentBrowserItemDataTemporaryContext& NewItemContext)
@@ -1878,7 +1905,7 @@ void SAssetView::NewFileItemRequested(const FContentBrowserItemDataTemporaryCont
 	DeferredItemToCreate = MakeUnique<FCreateDeferredItemData>();
 	DeferredItemToCreate->ItemContext.AppendContext(CopyTemp(NewItemContext));
 
-	UE_LOG(LogContentBrowser, Log, TEXT("Deferred new asset file creation: %s"), *NewItemContext.GetItemData().GetItemName().ToString());
+	UE_LOGF(LogContentBrowser, Log, "Deferred new asset file creation: %ls", *NewItemContext.GetItemData().GetItemName().ToString());
 }
 
 void SAssetView::BeginCreateDeferredItem()
@@ -1896,7 +1923,7 @@ void SAssetView::BeginCreateDeferredItem()
 		SetSelection(NewItem);
 		RequestScrollIntoView(NewItem);
 
-		UE_LOG(LogContentBrowser, Log, TEXT("Creating deferred item: %s"), *NewItem->GetItem().GetItemName().ToString());
+		UE_LOGF(LogContentBrowser, Log, "Creating deferred item: %ls", *NewItem->GetItem().GetItemName().ToString());
 	}
 }
 
@@ -1930,7 +1957,7 @@ FContentBrowserItem SAssetView::EndCreateDeferredItem(const TSharedPtr<FAssetVie
 	// Always reset the deferred item to avoid having it dangle, which can lead to potential crashes.
 	DeferredItemToCreate.Reset();
 
-	UE_LOG(LogContentBrowser, Log, TEXT("End creating deferred item %s"), *InItem->GetItem().GetItemName().ToString());
+	UE_LOGF(LogContentBrowser, Log, "End creating deferred item %ls", *InItem->GetItem().GetItemName().ToString());
 
 	return FinalizedItem;
 }
@@ -1944,6 +1971,8 @@ void SAssetView::RenameItem(const FContentBrowserItem& ItemToRename)
 {
 	if (const TSharedPtr<FAssetViewItem> Item = Items->FindItemForRename(ItemToRename))
 	{
+		CancelPendingRename();
+
 		AwaitingScrollIntoViewForRename = Item;
 		
 		SetSelection(Item);
@@ -1976,10 +2005,7 @@ void SAssetView::SyncToVirtualPaths(TArrayView<const FName> VirtualPathsToSync, 
 
 void SAssetView::SyncToLegacy(TArrayView<const FAssetData> AssetDataList, TArrayView<const FString> FolderList, const bool bFocusOnSync)
 {
-	PendingSyncItems.Reset();
-	ContentBrowserUtils::ConvertLegacySelectionToVirtualPaths(AssetDataList, FolderList, /*UseFolderPaths*/false, PendingSyncItems.SelectedVirtualPaths);
-	InitDeferredPendingSyncItems();
-	bPendingFocusOnSync = bFocusOnSync;
+	SyncToItems(ContentBrowserUtils::ConvertLegacySelectionToItems(AssetDataList, FolderList), bFocusOnSync);
 }
 
 void SAssetView::InitDeferredPendingSyncItems()
@@ -2379,6 +2405,11 @@ void SAssetView::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 
 	if (HasItemsPendingFilter() || bForceViewUpdate)
 	{
+		if (bForceViewUpdate)
+		{
+			RefreshList();
+		}
+
 		bForceViewUpdate = false;
 
 		const double TickStartTime = FPlatformTime::Seconds();
@@ -2557,6 +2588,7 @@ void SAssetView::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 		}
 		else if (OwnerWindow->HasAnyUserFocusOrFocusedDescendants())
 		{
+			CancelPendingRename();
 			AssetAwaitingRename->OnRenameRequested().ExecuteIfBound();
 			AwaitingRename = nullptr;
 		}
@@ -2631,6 +2663,12 @@ void SAssetView::CalculateThumbnailHintColorAndOpacity()
 
 bool SAssetView::HasItemsPendingFilter() const
 {
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	if (AssetSearchOverride.IsValid() && AssetSearchOverride->IsOverrideActive() && (AssetSearchOverride->HasPendingResults() || !AssetSearchOverride->GetInternalApi().PublishedResults.IsEmpty()))
+	{
+		return true;
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	return Items->HasItemsPendingFilter();
 }
 
@@ -2651,7 +2689,42 @@ void SAssetView::ProcessItemsPendingFilter(const double TickStartTime)
 	FAssetViewFrontendFilterHelper FrontendFilterHelper(this);
 	const bool bFlushAllPendingItems = TickStartTime < 0;
 	int32 OldCount = FilteredAssetItems.Num();
-	Items->UpdateItemFiltering(FrontendFilterHelper, bFlushAllPendingItems ? MAX_dbl : TickStartTime + MaxSecondsPerFrame, FilteredAssetItems);
+	TArray<TSharedPtr<FAssetViewItem>> FilterResults;
+
+	Items->UpdateItemFiltering(FrontendFilterHelper, bFlushAllPendingItems ? MAX_dbl : TickStartTime + MaxSecondsPerFrame, FilterResults);
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		if (AssetSearchOverride.IsValid() && AssetSearchOverride->IsOverrideActive())
+		{
+			AssetSearchOverride->OnItemsAvailable(MakeArrayView(FilterResults));
+			FilterResults.Reset();
+
+			FilterResults.Append(MoveTemp(AssetSearchOverride->GetInternalApi().PublishedResults));
+			AssetSearchOverride->GetInternalApi().PublishedResults.Reset();
+
+			if (!Items->HasItemsPendingFilter())
+			{
+				AssetSearchOverride->GetInternalApi().OnAllKnownItemsAvailable();
+			}
+		}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+
+	// exclude duplicates
+	for (TSharedPtr<FAssetViewItem>& Result : FilterResults)
+	{
+		bool bAlreadyAdded = false;
+		const FContentBrowserItem& Item = Result->GetItem();
+		
+		if (FSoftObjectPath ItemPath; Item.IsValid() && Item.GetItemAliasedPath(ItemPath))
+		{
+			AlreadyAddedOriginalAssets.Add(ItemPath, &bAlreadyAdded);
+		}
+		if (!bAlreadyAdded)
+		{
+			FilteredAssetItems.Add(MoveTemp(Result));
+		}
+	}
 
 	if (CurrentViewType == EAssetViewType::Column)
 	{
@@ -2672,7 +2745,7 @@ void SAssetView::ProcessItemsPendingFilter(const double TickStartTime)
 		RefreshList();
 	}
 
-	UE_LOG(LogContentBrowser, VeryVerbose, TEXT("AssetView - ProcessItemsPendingFilter completed in %0.4f seconds"), FPlatformTime::Seconds() - ProcessItemsPendingFilterStartTime);
+	UE_LOGF(LogContentBrowser, VeryVerbose, "AssetView - ProcessItemsPendingFilter completed in %0.4f seconds", FPlatformTime::Seconds() - ProcessItemsPendingFilterStartTime);
 }
 
 void SAssetView::OnDragLeave( const FDragDropEvent& DragDropEvent )
@@ -3018,6 +3091,7 @@ TSharedRef<SAssetListView> SAssetView::CreateListView()
 			.HAlignCell(HAlign_Center)
 			.VAlignCell(VAlign_Center)
 			.DefaultLabel( LOCTEXT("Column_RC", "Revision Control") )
+			.DefaultTooltip(LOCTEXT("Column_RC_Tooltip", "Revision Control Status"))
 			[
 				RevisionControlColumnIcon
 			]
@@ -3398,7 +3472,7 @@ void SAssetView::RefreshSourceItems()
 	Telemetry.NumBackendItems = Items->Num();
 	Telemetry.RefreshSourceItemsDurationSeconds = FPlatformTime::Seconds() - RefreshSourceItemsStartTime;
 	FTelemetryRouter::Get().ProvideTelemetry(Telemetry);
-	UE_LOG(LogContentBrowser, VeryVerbose, TEXT("AssetView - RefreshSourceItems completed in %0.4f seconds"), 
+	UE_LOGF(LogContentBrowser, VeryVerbose, "AssetView - RefreshSourceItems completed in %0.4f seconds", 
 		FPlatformTime::Seconds() - RefreshSourceItemsStartTime);
 }
 
@@ -3709,12 +3783,11 @@ bool SAssetView::ShouldFilterRecursively() const
 		// Otherwise, check if there are any non-inverse frontend filters selected
 		if (FrontendFilters.IsValid())
 		{
-			for (int32 FilterIndex = 0; FilterIndex < FrontendFilters->Num(); ++FilterIndex)
+			for (const TSharedPtr<IFilter<FAssetFilterType>>& Filter : *FrontendFilters.Get())
 			{
-				const auto* Filter = static_cast<FFrontendFilter*>(FrontendFilters->GetFilterAtIndex(FilterIndex).Get());
-				if (Filter)
+				if (const auto* FrontendFilter = static_cast<FFrontendFilter*>(Filter.Get()))
 				{
-					if (!Filter->IsInverseFilter())
+					if (!FrontendFilter->IsInverseFilter())
 					{
 						return true;
 					}
@@ -3738,8 +3811,17 @@ void SAssetView::RefreshFilteredItems()
 	const double RefreshFilteredItemsStartTime = FPlatformTime::Seconds();
 
 	OnInterruptFiltering();
-	
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	if (AssetSearchOverride.IsValid() && AssetSearchOverride->IsOverrideActive())
+	{
+		UE::Editor::ContentBrowser::Extension::FInternalApiWrapper& SearchOverrideApi = AssetSearchOverride->GetInternalApi();
+		SearchOverrideApi.OnFilteringReset();
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 	FilteredAssetItems.Reset();
+	AlreadyAddedOriginalAssets.Reset();
 	FilteredAssetItemTypeCounts.Reset();
 	RelevantThumbnails.Reset();
 
@@ -3765,18 +3847,18 @@ void SAssetView::RefreshFilteredItems()
 		const bool bInvalidateFilterCache = false;
 		const FContentBrowserDataFilter DataFilter = CreateBackendDataFilter(bInvalidateFilterCache);
 
-		for (int32 FilterIdx = 0; FilterIdx < FrontendFilters->Num(); ++FilterIdx)
+		for (const TSharedPtr<IFilter<FAssetFilterType>>& Filter : *FrontendFilters.Get())
 		{
 			// There are only FFrontendFilters in this collection
-			const TSharedPtr<FFrontendFilter>& Filter = StaticCastSharedPtr<FFrontendFilter>(FrontendFilters->GetFilterAtIndex(FilterIdx));
-			if (Filter.IsValid())
+			const TSharedPtr<FFrontendFilter>& FrontendFilter = StaticCastSharedPtr<FFrontendFilter>(Filter);
+			if (FrontendFilter.IsValid())
 			{
-				Filter->SetCurrentFilter(DataSourcePaths, DataFilter);
+				FrontendFilter->SetCurrentFilter(DataSourcePaths, DataFilter);
 			}
 		}
 	}
 
-	UE_LOG(LogContentBrowser, VeryVerbose, TEXT("AssetView - RefreshFilteredItems completed in %0.4f seconds"), FPlatformTime::Seconds() - RefreshFilteredItemsStartTime);
+	UE_LOGF(LogContentBrowser, VeryVerbose, "AssetView - RefreshFilteredItems completed in %0.4f seconds", FPlatformTime::Seconds() - RefreshFilteredItemsStartTime);
 }
 
 FContentBrowserInstanceConfig* SAssetView::GetContentBrowserConfig() const
@@ -4053,13 +4135,14 @@ void SAssetView::SetMajorityAssetType(FName NewMajorityAssetType)
 
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
 
-	bool bHasDynamicColumns = ContentBrowserModule.IsDynamicTagAssetClass(NewMajorityAssetType);
+	bool bHasDynamicColumns = ContentBrowserModule.IsDynamicTagAssetClass(FTopLevelAssetPath(NewMajorityAssetType.ToString()));
 
 	if ( NewMajorityAssetType != MajorityAssetType || bHasDynamicColumns)
 	{
-		UE_LOG(LogContentBrowser, Verbose, TEXT("The majority of assets in the view are of type: %s"), *NewMajorityAssetType.ToString());
+		UE_LOGF(LogContentBrowser, Verbose, "The majority of assets in the view are of type: %ls", *NewMajorityAssetType.ToString());
 
 		MajorityAssetType = NewMajorityAssetType;
+		MajorityAssetTypeText = FText::GetEmpty();
 
 		TArray<FName> AddedColumns;
 		TSharedPtr<SListView<TSharedPtr<FAssetViewItem>>> ViewToUse = ColumnView;
@@ -4158,6 +4241,8 @@ void SAssetView::SetMajorityAssetType(FName NewMajorityAssetType)
 					}
 				}
 			}
+
+			MajorityAssetTypeText = MajorityAssetItem ? MajorityAssetItem->GetAssetClassText() : FText::GetEmpty();
 
 			// Determine the columns by querying the reference item
 			if (MajorityAssetItem)
@@ -4312,12 +4397,12 @@ void SAssetView::OnFrontendFiltersChanged()
 	if (TextFilter.IsValid() && FrontendFilters.IsValid())
 	{ 
 		TArray<FText> CustomTextFilters;
-		for (int32 i = 0; i < FrontendFilters->Num(); ++i)
+		for (const TSharedPtr<IFilter<FAssetFilterType>>& Filter : *FrontendFilters.Get())
 		{
-			TSharedPtr<FFrontendFilter> Filter = StaticCastSharedPtr<FFrontendFilter>(FrontendFilters->GetFilterAtIndex(i));
+			const TSharedPtr<FFrontendFilter> FrontendFilter = StaticCastSharedPtr<FFrontendFilter>(Filter);
 			if (Filter.IsValid())
 			{
-				TOptional<FText> Text = Filter->GetAsCustomTextFilter();
+				TOptional<FText> Text = FrontendFilter->GetAsCustomTextFilter();
 				if (Text.IsSet())
 				{
 					CustomTextFilters.Add(Text.GetValue());
@@ -4351,7 +4436,16 @@ void SAssetView::SortList(bool bSyncToSelection)
 
 	if ( !IsRenamingAsset() )
 	{
-		SortManager->SortList(FilteredAssetItems, MajorityAssetType, CustomColumns);
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		if (AssetSearchOverride.IsValid() && AssetSearchOverride->IsOverrideActive() && AssetSearchOverride->IsSortOverridden())
+		{
+			AssetSearchOverride->SortItemList(FilteredAssetItems);
+		}
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		else
+		{
+			SortManager->SortList(FilteredAssetItems, MajorityAssetType, CustomColumns);
+		}
 
 		// Update the thumbnails we were using since the order has changed
 		bPendingUpdateThumbnails = true;
@@ -4456,10 +4550,14 @@ void SAssetView::PopulateSortingButtonMenu(UToolMenu* InToolMenu)
 		static const TOptional<const EColumnSortPriority::Type> UnsetSortPriority;
 		static const TOptional<const EColumnSortMode::Type> UnsetSortMode;
 
-		static const FName SortableColumnIds[] = { FAssetViewSortManager::NameColumnId, FAssetViewSortManager::DiskSizeColumnId };
-		for (const FName SortableColumnId : SortableColumnIds)
+		static const TPair<FName, FText> SortableColumnIds[] =
 		{
-			const TOptional<const FName> ColumnId = SortableColumnId;
+			{ FAssetViewSortManager::NameColumnId, LOCTEXT("SortByOptionLabel_Name", "Name") }, { FAssetViewSortManager::DiskSizeColumnId, LOCTEXT("SortByOptionLabel_Size", "Size") }
+		};
+
+		for (const TPair<FName, FText>& SortableColumnId : SortableColumnIds)
+		{
+			const TOptional<const FName> ColumnId = SortableColumnId.Key;
 
 			FToolUIAction SortByAction;
 			SortByAction.ExecuteAction =
@@ -4487,13 +4585,12 @@ void SAssetView::PopulateSortingButtonMenu(UToolMenu* InToolMenu)
 
 						return ECheckBoxState::Unchecked;
 					},
-					SortableColumnId);
+					*ColumnId);
 
-			// @todo: should this be localized?
-			FText SortableColumnLabel = FText::FromName(SortableColumnId);
+			const FText& SortableColumnLabel = SortableColumnId.Value;
 
 			SortBySection.AddMenuEntry(
-				SortableColumnId,
+				*ColumnId,
 				SortableColumnLabel,
 				FText::Format(LOCTEXT("SortByOptionToolTip", "Sorts the items by {0}"), SortableColumnLabel),
 				FSlateIcon(),
@@ -5383,7 +5480,7 @@ TSharedRef<ITableRow> SAssetView::MakeTileViewWidget(TSharedPtr<FAssetViewItem> 
 		TSharedPtr<FAssetThumbnail>& AssetThumbnail = RelevantThumbnails.FindOrAdd(AssetItem);
 		if (!AssetThumbnail)
 		{
-			AssetThumbnail = MakeShared<FAssetThumbnail>(FAssetData(), TileViewThumbnailResolution, TileViewThumbnailResolution, AssetThumbnailPool);
+			AssetThumbnail = MakeShared<FAssetThumbnail>(FAssetData(), CurrentThumbnailSize, CurrentThumbnailSize, AssetThumbnailPool);
 			AssetItem->GetItem().UpdateThumbnail(*AssetThumbnail);
 			AssetThumbnail->GetViewportRenderTargetTexture(); // Access the texture once to trigger it to render
 		}
@@ -5464,23 +5561,7 @@ void SAssetView::AssetItemWidgetDestroyed(const TSharedPtr<FAssetViewItem>& Item
 {
 	if(RenamingAsset.Pin().Get() == Item.Get())
 	{
-		/* Check if the item is in a temp state and if it is, commit using the default name so that it does not entirely vanish on the user.
-		   This keeps the functionality consistent for content to never be in a temporary state */
-
-		if (Item && Item->IsTemporary())
-		{
-			if (Item->IsFile())
-			{
-				FText OutErrorText;
-				EndCreateDeferredItem(Item, Item->GetItem().GetItemName().ToString(), /*bFinalize*/true, OutErrorText);
-			}
-			else
-			{
-				DeferredItemToCreate.Reset();
-			}
-		}
-
-		RenamingAsset.Reset();
+		CancelPendingRename();
 	}
 
 	if ( VisibleItems.Remove(Item) != INDEX_NONE )
@@ -5647,11 +5728,7 @@ TSharedPtr<SWidget> SAssetView::OnGetContextMenuContent()
 {
 	if (CanOpenContextMenu())
 	{
-		if (IsRenamingAsset())
-		{
-			RenamingAsset.Pin()->OnRenameCanceled().ExecuteIfBound();
-			RenamingAsset.Reset();
-		}
+		CancelPendingRename();
 
 		OnInteractDuringFiltering();
 		const TArray<FContentBrowserItem> SelectedItems = GetSelectedItems();
@@ -5766,6 +5843,7 @@ FReply SAssetView::OnDraggingAssetItem( const FGeometry& MyGeometry, const FPoin
 
 			if (TSharedPtr<FDragDropOperation> DragDropOp = DragDropHandler::CreateDragOperation(SelectedItems))
 			{
+				OnItemsDragged.ExecuteIfBound(SelectedItems);
 				return FReply::Handled().BeginDragDrop(DragDropOp.ToSharedRef());
 			}
 		}
@@ -5803,7 +5881,7 @@ void SAssetView::AssetRenameBegin(const TSharedPtr<FAssetViewItem>& Item, const 
 
 	if (DeferredItemToCreate.IsValid())
 	{
-		UE_LOG(LogContentBrowser, Log, TEXT("Renaming the item being created (Deferred Item: %s)."), *Item->GetItem().GetItemName().ToString());
+		UE_LOGF(LogContentBrowser, Log, "Renaming the item being created (Deferred Item: %ls).", *Item->GetItem().GetItemName().ToString());
 	}
 }
 
@@ -5812,7 +5890,7 @@ void SAssetView::AssetRenameCommit(const TSharedPtr<FAssetViewItem>& Item, const
 	FText ErrorMessage;
 	TSharedPtr<FAssetViewItem> UpdatedItem;
 
-	UE_LOG(LogContentBrowser, Log, TEXT("Attempting asset rename: %s -> %s"), *Item->GetItem().GetItemName().ToString(), *NewName);
+	UE_LOGF(LogContentBrowser, Log, "Attempting asset rename: %ls -> %ls", *Item->GetItem().GetItemName().ToString(), *NewName);
 
 	if (DeferredItemToCreate.IsValid() && DeferredItemToCreate->bWasAddedToView)
 	{
@@ -5969,6 +6047,36 @@ FText SAssetView::GetAssetCountText() const
 	}
 
 	return AssetCount;
+}
+
+EVisibility SAssetView::GetMajorityAssetTypeTextVisibility() const
+{
+	return (CurrentViewType == EAssetViewType::Column) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+FText SAssetView::GetMajorityAssetTypeText() const
+{
+	if ((CurrentViewType != EAssetViewType::Column) || MajorityAssetType.IsNone() || MajorityAssetTypeText.IsEmpty())
+	{
+		return FText::GetEmpty();
+	}
+
+	const uint32 NumVisibleColumns = IntCastChecked<uint32>(Algo::CountBy(ColumnView->GetHeaderRow()->GetColumns(), /*InValue = */true, &SHeaderRow::FColumn::bIsVisible));
+
+	return FText::Format(LOCTEXT("MajorityAssetTypeText", "Showing {0} {0}|plural(one=column,other=columns) for asset type \"{1}\""), 
+		FText::AsNumber(NumVisibleColumns), MajorityAssetTypeText);
+}
+
+FText SAssetView::GetMajorityAssetTypeToolTipText() const
+{
+	if ((CurrentViewType != EAssetViewType::Column) || MajorityAssetType.IsNone() || MajorityAssetTypeText.IsEmpty())
+	{
+		return FText::GetEmpty();
+	}
+
+	return LOCTEXT("MajorityAssetTypeTooltip", "This view shows columns for the asset type with the most occurrences. \n\r"
+		"\n\r"
+		"If you need to see data for a different asset type, try filtering the view to show only assets of that type.");
 }
 
 EVisibility SAssetView::GetEditModeLabelVisibility() const
@@ -6197,7 +6305,7 @@ float SAssetView::GetTileViewThumbnailDimension() const
 	return GetThumbnailSizeValue();
 }
 
-float SAssetView::GetTileViewItemBaseWidth() const //-V524
+float SAssetView::GetTileViewItemBaseWidth() const
 {
 	return UE::Editor::ContentBrowser::IsNewStyleEnabled()
 		? GetTileViewThumbnailDimension()
@@ -6277,7 +6385,8 @@ void SAssetView::SetSortParameters(
 
 EVisibility SAssetView::IsAssetShowWarningTextVisible() const
 {
-	return (FilteredAssetItems.Num() > 0 || bQuickFrontendListRefreshRequested) ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
+	const bool bTextSelectable = AssetShowWarningTextSelectable.Get(/* Default **/false);
+	return (FilteredAssetItems.Num() > 0 || bQuickFrontendListRefreshRequested) ? EVisibility::Collapsed : (bTextSelectable ? EVisibility::SelfHitTestInvisible : EVisibility::HitTestInvisible);
 }
 
 FText SAssetView::GetAssetShowWarningText() const
@@ -6314,7 +6423,7 @@ FText SAssetView::GetAssetShowWarningText() const
 		DropText = LOCTEXT( "DropFilesOrRightClick", "Drop files here or right click to create content." );
 	}
 	
-	return NothingToShowText.IsEmpty() ? DropText : FText::Format(LOCTEXT("NothingToShowPattern", "{0}\n\n{1}"), NothingToShowText, DropText);
+	return NothingToShowText.IsEmpty() ? DropText : FText::Format(LOCTEXT("NothingToShowPattern", "{0}\n{1}"), NothingToShowText, DropText);
 }
 
 bool SAssetView::HasSingleCollectionSource() const
@@ -6354,6 +6463,14 @@ FText SAssetView::GetQuickJumpTerm() const
 
 EVisibility SAssetView::IsQuickJumpVisible() const
 {
+	if (const UContentBrowserSettings* ContentBrowserSettings = GetDefault<UContentBrowserSettings>())
+	{
+		if (!ContentBrowserSettings->bDisplayQuickJumpText)
+		{
+			return EVisibility::Collapsed;
+		}
+	}
+
 	return (QuickJumpData.JumpTerm.IsEmpty()) ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
 }
 
@@ -6610,6 +6727,8 @@ void SAssetView::OnHiddenColumnsChanged()
 
 		UAssetViewConfig::Get()->SaveEditorConfig();
 	}
+
+	OnColumnVisibilityChanged.ExecuteIfBound(*HiddenColumnsToUse);
 }
 
 bool SAssetView::ShouldColumnGenerateWidget(const FString ColumnName) const
@@ -6781,6 +6900,10 @@ void SAssetView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataU
 			RemoveItem(FContentBrowserMinimalItemData(ItemData));
 			break;
 
+		case EContentBrowserItemUpdateType::Unmounted:
+			RemoveItem(FContentBrowserMinimalItemData(ItemData));
+			break;
+
 		default:
 			checkf(false, TEXT("Unexpected EContentBrowserItemUpdateType!"));
 			break;
@@ -6798,7 +6921,7 @@ void SAssetView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataU
 		RefreshList();
 	}
 
-	UE_LOG(LogContentBrowser, VeryVerbose, TEXT("AssetView - HandleItemDataUpdated completed in %0.4f seconds for %d items (%d available items)"), 
+	UE_LOGF(LogContentBrowser, VeryVerbose, "AssetView - HandleItemDataUpdated completed in %0.4f seconds for %d items (%d available items)", 
 		FPlatformTime::Seconds() - HandleItemDataUpdatedStartTime, InUpdatedItems.Num(), Items->Num());
 }
 
@@ -6819,6 +6942,17 @@ void SAssetView::SetFilterBar(TSharedPtr<SFilterList> InFilterBar)
 void SAssetView::SetShouldFilterItem(FOnShouldFilterItem InCallback)
 {
 	OnShouldFilterItem = MoveTemp(InCallback);
+	RequestQuickFrontendListRefresh();
+}
+
+void SAssetView::SetAssetSearchOverride(TSharedPtr<UE::Editor::ContentBrowser::Extension::ICBSearchOverrideInstance> InOverride)
+{
+	AssetSearchOverride = MoveTemp(InOverride);
+	if (AssetSearchOverride.IsValid())
+	{
+		AssetSearchOverride->GetInternalApi().OnRequestSetUserSearching.BindSP(this, &SAssetView::SetUserSearching);
+		AssetSearchOverride->GetInternalApi().OnRequestQuickFrontendListRefresh.BindSP(this, &SAssetView::RequestQuickFrontendListRefresh);
+	}
 	RequestQuickFrontendListRefresh();
 }
 
@@ -6851,6 +6985,40 @@ void SAssetView::OnInteractDuringFiltering()
 	if (CurrentFrontendFilterTelemetry.FilterSessionCorrelationGuid.IsValid() && !CurrentFrontendFilterTelemetry.TimeUntilInteraction.IsSet())
 	{
 		CurrentFrontendFilterTelemetry.TimeUntilInteraction = FPlatformTime::Seconds() - AmortizeStartTime;
+	}
+}
+
+void SAssetView::CancelPendingRename()
+{
+	if (IsRenamingAsset())
+	{
+		if (TSharedPtr<FAssetViewItem> Item = RenamingAsset.Pin())
+		{
+			/**
+			 * Check if the item is in a temp state and if it is, commit using the default name so that it does not entirely vanish on the user.
+			 * This keeps the functionality consistent for content to never be in a temporary state
+			 */
+
+			if (Item && Item->IsTemporary())
+			{
+				if (Item->IsFile())
+				{
+					FText OutErrorText;
+					EndCreateDeferredItem(Item, Item->GetItem().GetItemName().ToString(), /*bFinalize*/true, OutErrorText);
+				}
+				else
+				{
+					DeferredItemToCreate.Reset();
+					Item->OnRenameCanceled().ExecuteIfBound();
+				}
+			}
+			else
+			{
+				Item->OnRenameCanceled().ExecuteIfBound();
+			}
+
+			RenamingAsset.Reset();
+		}
 	}
 }
 

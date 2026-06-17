@@ -3,7 +3,7 @@
 #include "MuT/ASTOpMeshMorph.h"
 
 #include "MuT/ASTOpMeshAddMetadata.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "HAL/PlatformMath.h"
@@ -14,7 +14,7 @@ namespace UE::Mutable::Private
 
 	//---------------------------------------------------------------------------------------------
 	ASTOpMeshMorph::ASTOpMeshMorph()
-		: Factor(this), Base(this), Target(this)
+		: Factor(this), Base(this)
 	{
 	}
 
@@ -28,71 +28,67 @@ namespace UE::Mutable::Private
 
 
 	//---------------------------------------------------------------------------------------------
-	bool ASTOpMeshMorph::IsEqual(const ASTOp& otherUntyped) const
+	bool ASTOpMeshMorph::IsEqual(const ASTOp& OtherUntyped) const
 	{
-		if (otherUntyped.GetOpType() == GetOpType())
+		if (OtherUntyped.GetOpType() == GetOpType())
 		{
-			const ASTOpMeshMorph* other = static_cast<const ASTOpMeshMorph*>(&otherUntyped);
-			return Factor == other->Factor && Base == other->Base && Target == other->Target;
+			const ASTOpMeshMorph* Other = static_cast<const ASTOpMeshMorph*>(&OtherUntyped);
+			return Name == Other->Name && Factor == Other->Factor && Base == Other->Base;
 		}
 		return false;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshMorph::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMeshMorph::Clone(MapChildFuncRef MapChild) const
 	{
-		Ptr<ASTOpMeshMorph> n = new ASTOpMeshMorph();
-		n->Name = Name;
-		n->Factor = mapChild(Factor.child());
-		n->Base = mapChild(Base.child());
-		n->Target = mapChild(Target.child());
-		return n;
+		Ptr<ASTOpMeshMorph> New = new ASTOpMeshMorph();
+		New->Name = Name;
+		New->Factor = MapChild(Factor.child());
+		New->Base = MapChild(Base.child());
+		return New;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-	void ASTOpMeshMorph::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
+	void ASTOpMeshMorph::ForEachChild(const TFunctionRef<void(ASTChild&)> Func)
 	{
-		f(Factor);
-		f(Base);
-		f(Target);
+		Func(Factor);
+		Func(Base);
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-	uint64 ASTOpMeshMorph::Hash() const
+	uint32 ASTOpMeshMorph::Hash() const
 	{
-		uint64 res = GetTypeHash(Name);
-		hash_combine(res, Factor.child().get());
-		hash_combine(res, Base.child().get());
-		hash_combine(res, Target.child().get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Name));
+		Result = HashCombineFast(Result, GetTypeHash(Factor));
+		Result = HashCombineFast(Result, GetTypeHash(Base));
+		
+		return Result;
 	}
 
 
 	//---------------------------------------------------------------------------------------------
-	void ASTOpMeshMorph::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshMorph::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			FOperation::MeshMorphArgs Args;
+			FMemory::Memzero(Args);
 
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_MORPH);
 
-			OP::ADDRESS NameAt = program.AddConstant(Name.ToString());
-			AppendCode(program.ByteCode, NameAt);
+			Args.Name = Program.AddConstant(Name.ToString());
+			Args.Base = Base ? Base->LinkedAddress : 0;
+			Args.Factor = Factor ? Factor->LinkedAddress : 0;
+
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 			
-			OP::ADDRESS FactorAt = Factor ? Factor->linkedAddress : 0;
-			AppendCode(program.ByteCode, FactorAt);
-
-			OP::ADDRESS BaseAt = Base ? Base->linkedAddress : 0;
-			AppendCode(program.ByteCode, BaseAt);
-
-			OP::ADDRESS TargetAt = Target ? Target->linkedAddress : 0;
-			AppendCode(program.ByteCode, TargetAt);
 		}
 	}
 
@@ -131,32 +127,6 @@ namespace UE::Mutable::Private
 		default:
 			break;
 
-		}
-
-		// If not optimized yet
-		if (!NewOp && Target)
-		{
-			// Target optimizations
-			EOpType MorphType = Target.child()->GetOpType();
-			switch (MorphType)
-			{
-
-			case EOpType::ME_ADDMETADATA:
-			{
-				// Ignore the morph target tags
-				const ASTOpMeshAddMetadata* AddMetadata = static_cast<const ASTOpMeshAddMetadata*>(Target.child().get());
-
-				Ptr<ASTOpMeshMorph> New = UE::Mutable::Private::Clone<ASTOpMeshMorph>(this);
-				New->Target = AddMetadata->Source.child();
-				NewOp = New;
-
-				break;
-			}
-
-			default:
-				break;
-
-			}
 		}
 
 		return NewOp;

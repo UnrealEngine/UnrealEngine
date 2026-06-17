@@ -724,6 +724,9 @@ protected:
 	UPROPERTY(replicated)
 	FMovieSceneSequencePlaybackSettings PlaybackSettings;
 
+	/** Cached playback settings for restoring when playback stops. This is used for temporary playback overrides, e.g. PlayLooping **/
+	TOptional<FMovieSceneSequencePlaybackSettings> CachedPlaybackSettings;
+
 	/** The root template instance we're evaluating */
 	UPROPERTY(transient)
 	FMovieSceneRootEvaluationTemplateInstance RootTemplateInstance;

@@ -20,7 +20,7 @@
 // the GUI configurator as well as other policies are.
 static TAutoConsoleVariable<bool> CVarUseNvidiaPresentBarrierPolicy(
 	TEXT("nDisplay.sync.nvidia.UsePresentBarrierPolicy"),
-	false,
+	true,
 	TEXT("NVIDIA Present Barrier synchronization policy (experimental)"),
 	ECVF_ReadOnly
 );
@@ -64,16 +64,17 @@ TSharedPtr<IDisplayClusterRenderSyncPolicy> FDisplayClusterRenderSyncPolicyFacto
 #if PLATFORM_WINDOWS
 		if (RHIType == ERHIInterfaceType::D3D12 && CVarUseNvidiaPresentBarrierPolicy.GetValueOnGameThread() && WITH_NVAPI)
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("Experimental NVIDIA synchronization approach will be used!"));
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "NVIDIA Present Barrier (new) synchronization approach will be used!");
 			return MakeShared<FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier>(Parameters);
 		}
-		else if (RHIType == ERHIInterfaceType::D3D11 || RHIType == ERHIInterfaceType::D3D12 && WITH_NVAPI)
+		else if ((RHIType == ERHIInterfaceType::D3D11 || RHIType == ERHIInterfaceType::D3D12) && WITH_NVAPI)
 		{
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "NVIDIA Swap Barrier (old) synchronization approach will be used!");
 			return MakeShared<FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier>(Parameters);
 		}
 		else if (RHIType == ERHIInterfaceType::Vulkan)
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Warning, TEXT("Sync policy '%s' has not been implemented for 'Vulkan' RHI. Default '%s' will be used."),
+			UE_LOGF(LogDisplayClusterRenderSync, Warning, "Sync policy '%ls' has not been implemented for 'Vulkan' RHI. Default '%ls' will be used.",
 				DisplayClusterConfigurationStrings::config::cluster::render_sync::Nvidia,
 				DisplayClusterConfigurationStrings::config::cluster::render_sync::EthernetBarrier);
 
@@ -82,7 +83,7 @@ TSharedPtr<IDisplayClusterRenderSyncPolicy> FDisplayClusterRenderSyncPolicyFacto
 #elif PLATFORM_LINUX
 		if (RHIType == ERHIInterfaceType::Vulkan)
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Warning, TEXT("Sync policy '%s' has not been implemented for 'Vulkan' RHI. Default '%s' will be used."),
+			UE_LOGF(LogDisplayClusterRenderSync, Warning, "Sync policy '%ls' has not been implemented for 'Vulkan' RHI. Default '%ls' will be used.",
 				DisplayClusterConfigurationStrings::config::cluster::render_sync::Nvidia,
 				DisplayClusterConfigurationStrings::config::cluster::render_sync::EthernetBarrier);
 

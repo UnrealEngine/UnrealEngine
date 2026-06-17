@@ -14,8 +14,8 @@ class FControlRigLegacyEditor : public IControlRigLegacyEditor, public FControlR
 public:
 
 	
-	virtual void InitRigVMEditor(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, FRigVMAssetInterfacePtr InRigVMBlueprint) override { return FControlRigBaseEditor::InitRigVMEditorImpl(Mode, InitToolkitHost, InRigVMBlueprint); }
-	virtual void InitRigVMEditorSuper(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, FRigVMAssetInterfacePtr InRigVMBlueprint) override { return IControlRigLegacyEditor::InitRigVMEditor(Mode, InitToolkitHost, InRigVMBlueprint); }
+	virtual void InitRigVMEditor(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, FRigVMEditorAssetInterfacePtr InRigVMBlueprint) override { return FControlRigBaseEditor::InitRigVMEditorImpl(Mode, InitToolkitHost, InRigVMBlueprint); }
+	virtual void InitRigVMEditorSuper(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, FRigVMEditorAssetInterfacePtr InRigVMBlueprint) override { return IControlRigLegacyEditor::InitRigVMEditor(Mode, InitToolkitHost, InRigVMBlueprint); }
 
 	virtual const FName GetEditorAppName() const override { return FControlRigBaseEditor::GetEditorAppNameImpl(); }
 	virtual const FName GetEditorModeName() const override { return FControlRigBaseEditor::GetEditorModeNameImpl(); }
@@ -33,7 +33,7 @@ public:
 	virtual TSharedRef<const IRigVMEditor> SharedRigVMEditorRef() const override { return StaticCastSharedRef<const IRigVMEditor>(SharedThis(this)); }
 	
 	virtual bool IsControlRigLegacyEditor() const override { return true; };
-	virtual FRigVMAssetInterfacePtr GetRigVMAssetInterface() const override { return IControlRigLegacyEditor::GetRigVMAssetInterface(); }
+	virtual FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() const override { return IControlRigLegacyEditor::GetRigVMAssetInterface(); }
 	UControlRigBlueprint* GetControlRigBlueprint() { return Cast<UControlRigBlueprint>(GetRigVMAssetInterface().GetObject()); }
 	UControlRigBlueprint* GetControlRigBlueprint() const { return Cast<UControlRigBlueprint>(GetRigVMAssetInterface().GetObject()); }
 	virtual URigVMHost* GetRigVMHost() const { return FRigVMEditorBase::GetRigVMHost(); }
@@ -89,6 +89,10 @@ public:
 	// BlueprintEditor interface
 	virtual FReply OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2f& InPosition, UEdGraph* InGraph) override { return FControlRigBaseEditor::OnSpawnGraphNodeByShortcutImpl(InChord, InPosition, InGraph); }
 	virtual FReply OnSpawnGraphNodeByShortcutSuper(FInputChord InChord, const FVector2f& InPosition, UEdGraph* InGraph) override { return IControlRigLegacyEditor::OnSpawnGraphNodeByShortcut(InChord, InPosition, InGraph); }
+
+	// FAssetEditorToolkit interface
+	virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 ZOrder = INDEX_NONE) override { if (PreviewViewport.IsValid()) { PreviewViewport->AddOverlayWidget(InViewportOverlayWidget, ZOrder); } }
+	virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget) override { if (PreviewViewport.IsValid()) { PreviewViewport->RemoveOverlayWidget(InViewportOverlayWidget); } }
 #if WITH_RIGVMLEGACYEDITOR
 	virtual bool IsSectionVisible(NodeSectionID::Type InSectionID) const override;
 	virtual bool NewDocument_IsVisibleForType(FBlueprintEditor::ECreatedDocumentType GraphType) const override;
@@ -136,9 +140,11 @@ protected:
 	virtual void HandleVMExecutedEvent(URigVMHost* InHost, const FName& InEventName) override { return FControlRigBaseEditor::HandleVMExecutedEventImpl(InHost, InEventName); }
 	virtual void HandleVMExecutedEventSuper(URigVMHost* InHost, const FName& InEventName) override { return IControlRigLegacyEditor::HandleVMExecutedEvent(InHost, InEventName); }
 
+	virtual bool CanRunGraphOnce() const override { return IsRunningForwardSolve(); }
+	virtual void OnRunGraphOnceToggled(bool bRunGraphOnceEnabled) override { OnRunGraphOnceToggledImpl(bRunGraphOnceEnabled); }
+
 	// FBaseToolKit overrides
 	virtual void CreateEditorModeManager() override { return FControlRigBaseEditor::CreateEditorModeManagerImpl(); }
-
 private:
 	/** Fill the toolbar with content */
 	virtual void FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSection = true) override { return FControlRigBaseEditor::FillToolbarImpl(ToolbarBuilder, bEndSection); }
@@ -166,8 +172,8 @@ private:
 
 	virtual void GenerateEventQueueMenuContent(FMenuBuilder& MenuBuilder) override { return FControlRigBaseEditor::GenerateEventQueueMenuContentImpl(MenuBuilder); }
 
-	virtual void HandleRefreshEditorFromBlueprint(FRigVMAssetInterfacePtr InBlueprint) override { return FControlRigBaseEditor::HandleRefreshEditorFromBlueprintImpl(InBlueprint); }
-	virtual void HandleRefreshEditorFromBlueprintSuper(FRigVMAssetInterfacePtr InBlueprint) override { return IControlRigLegacyEditor::HandleRefreshEditorFromBlueprint(InBlueprint); }
+	virtual void HandleRefreshEditorFromBlueprint(FRigVMEditorAssetInterfacePtr InBlueprint) override { return FControlRigBaseEditor::HandleRefreshEditorFromBlueprintImpl(InBlueprint); }
+	virtual void HandleRefreshEditorFromBlueprintSuper(FRigVMEditorAssetInterfacePtr InBlueprint) override { return IControlRigLegacyEditor::HandleRefreshEditorFromBlueprint(InBlueprint); }
 
 	
 	/** delegate for changing property */

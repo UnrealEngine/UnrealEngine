@@ -2,22 +2,23 @@
 
 #include "LiveLinkFaceDevice.h"
 
-#include "Settings/CaptureManagerSettings.h"
-
-#include "ILiveLinkRecordingSessionInfo.h"
-
 #include "Control/Messages/Constants.h"
 #include "Control/Messages/ControlUpdate.h"
 
-#include "Protocol/CPSDataStream.h"
-#include "Protocol/CPSFileStream.h"
+#include "HAL/FileManager.h"
+
+#include "LiveLinkHub/ILiveLinkRecordingSession.h"
+
+#include "CPSDataStream.h"
+#include "CPSFileStream.h"
 
 #include "LiveLinkFaceMetadata.h"
-#include "StereoCameraMetadataParseUtils.h"
-#include "Utils/CaptureExtractTimecode.h"
-#include "Utils/ParseTakeUtils.h"
+#include "LiveLinkFaceMetadataExtractor.h"
+#include "Settings/CaptureManagerSettings.h"
 
-#include "HAL/FileManager.h"
+#include "RtspMediaSource.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogLiveLinkFaceDevice, Log, All);
 
 const ULiveLinkFaceDeviceSettings* ULiveLinkFaceDevice::GetSettings() const
 {
@@ -29,19 +30,36 @@ TSubclassOf<ULiveLinkDeviceSettings> ULiveLinkFaceDevice::GetSettingsClass() con
 	return ULiveLinkFaceDeviceSettings::StaticClass();
 }
 
-FText ULiveLinkFaceDevice::GetDisplayName() const
-{
-	return FText::FromString(GetSettings()->DisplayName);
-}
-
 EDeviceHealth ULiveLinkFaceDevice::GetDeviceHealth() const
 {
-	return EDeviceHealth::Nominal;
+	const ULiveLinkFaceDeviceSettings* DeviceSettings = GetSettings();
+	if (DeviceSettings->IpAddress.IpAddressString.IsEmpty())
+	{
+		return EDeviceHealth::Info;
+	}
+
+	if (!Device || !Device->IsConnected())
+	{
+		return EDeviceHealth::Warning;
+	}
+
+	return EDeviceHealth::Good;
 }
 
 FText ULiveLinkFaceDevice::GetHealthText() const
 {
-	return FText::FromString("Example Health");
+	const ULiveLinkFaceDeviceSettings* DeviceSettings = GetSettings();
+	if (DeviceSettings->IpAddress.IpAddressString.IsEmpty())
+	{
+		return NSLOCTEXT("LiveLinkFaceDevice", "HealthText_NoAddress", "IP address not set");
+	}
+
+	if (!Device || !Device->IsConnected())
+	{
+		return NSLOCTEXT("LiveLinkFaceDevice", "HealthText_NotConnected", "Not connected");
+	}
+
+	return FText::GetEmpty();
 }
 
 void ULiveLinkFaceDevice::OnDeviceAdded()
@@ -63,6 +81,44 @@ void ULiveLinkFaceDevice::OnDeviceRemoved()
 	Super::OnDeviceRemoved();
 }
 
+void ULiveLinkFaceDevice::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkDeviceSettings, DisplayName))
+	{
+		SetMediaSourceName(GetDisplayName().ToString());
+	}
+
+	Super::OnSettingChanged(InPropertyChangedEvent);
+}
+
+TMap<TSubclassOf<ULiveLinkDeviceCapability>, TObjectPtr<UObject>> ULiveLinkFaceDevice::OnSaveDeviceCapabilityData() const
+{
+	TMap<TSubclassOf<ULiveLinkDeviceCapability>, TObjectPtr<UObject>> CapabilityData;
+
+	if (TObjectPtr<URtspMediaSource> MediaSource = Cast<URtspMediaSource>(GetMediaSource_Implementation()))
+	{
+		CapabilityData.Add(ULiveLinkDeviceCapability_Streaming::StaticClass(), MediaSource);
+	}
+	
+	return CapabilityData;
+}
+
+void ULiveLinkFaceDevice::OnLoadDeviceCapabilityData(TMap<TSubclassOf<ULiveLinkDeviceCapability>, TObjectPtr<UObject>> InCapabilityDataMap)
+{
+	for (const TPair<TSubclassOf<ULiveLinkDeviceCapability>, TObjectPtr<UObject>>& CapabilityData : InCapabilityDataMap)
+	{
+		if (CapabilityData.Key == ULiveLinkDeviceCapability_Streaming::StaticClass())
+		{
+			if (TObjectPtr<URtspMediaSource> MediaSource = Cast<URtspMediaSource>(CapabilityData.Value))
+			{
+				SetMediaSource(MediaSource);
+				SetMediaSourceName(GetDisplayName().ToString());
+				StartStreaming_Implementation();
+			}
+		}
+	}
+}
+
 FString ULiveLinkFaceDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
 {
 	FScopeLock Lock(&DownloadedTakesMutex);
@@ -74,7 +130,7 @@ FString ULiveLinkFaceDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeI
 	return FString();
 }
 
-void ULiveLinkFaceDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
+void ULiveLinkFaceDevice::RunUpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
 	using namespace UE::CaptureManager;
 
@@ -142,25 +198,35 @@ void ULiveLinkFaceDevice::RunConvertAndUploadTake(const UIngestCapability_Proces
 	TStrongObjectPtr<const UIngestCapability_Options> IngestOptions(InIngestOptions);
 
 	TSharedPtr<FTaskProgress> TaskProgress = MakeShared<FTaskProgress>
-		(NumberOfTasks, FTaskProgress::FProgressReporter::CreateLambda([this, ProcessHandle](double InProgress)
-		 {
-			 ExecuteProcessProgressReporter(ProcessHandle.Get(), InProgress);
-		 }));
+		(NumberOfTasks, FTaskProgress::FProgressReporter::CreateLambda([WeakThis = TWeakObjectPtr<ULiveLinkFaceDevice>(this), ProcessHandle](double InProgress)
+			{
+				TStrongObjectPtr<ULiveLinkFaceDevice> This = WeakThis.Pin();
+
+				if (!This.IsValid())
+				{
+					// Don't log this one, just because it's called so frequently
+					return;
+				}
+
+				This->ExecuteProcessProgressReporter(ProcessHandle.Get(), InProgress);
+			}));
 
 	// Free the current thread that is waiting on next download
-	TWeakObjectPtr<ULiveLinkFaceDevice> WeakThis(this);
-	AsyncTask(ENamedThreads::Type::AnyThread, [WeakThis = MoveTemp(WeakThis), ProcessHandle, IngestOptions, TaskProgress = MoveTemp(TaskProgress)]()
-	{
-		TStrongObjectPtr<ULiveLinkFaceDevice> StrongThis = WeakThis.Pin();
-
-		if (!StrongThis.IsValid())
+	auto Task = [WeakThis = TWeakObjectPtr<ULiveLinkFaceDevice>(this), ProcessHandle, IngestOptions, TaskProgress = MoveTemp(TaskProgress)]()
 		{
-			return;
-		}
+			TStrongObjectPtr<ULiveLinkFaceDevice> This = WeakThis.Pin();
 
-		StrongThis->Super::IngestTake(ProcessHandle.Get(), IngestOptions.Get(), TaskProgress);
-		StrongThis->RemoveDownloadedTakeData(ProcessHandle->GetTakeId());
-	});
+			if (!This.IsValid())
+			{
+				UE_LOGF(LogLiveLinkFaceDevice, Warning, "Failed to ingest take, the device has been destroyed");
+				return;
+			}
+
+			This->Super::IngestTake(ProcessHandle.Get(), IngestOptions.Get(), TaskProgress);
+			This->RemoveDownloadedTakeData(ProcessHandle->GetTakeId());
+		};
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Task), UE::Tasks::ETaskPriority::BackgroundNormal);
 }
 
 void ULiveLinkFaceDevice::CancelIngestProcess_Implementation(const UIngestCapability_ProcessHandle* InProcessHandle)
@@ -238,17 +304,27 @@ bool ULiveLinkFaceDevice::Connect_Implementation()
 
 bool ULiveLinkFaceDevice::Disconnect_Implementation()
 {
-	AsyncTask(ENamedThreads::AnyThread, [this]()
-	{
-		if (Device)
+	auto Task = [WeakThis = TWeakObjectPtr<ULiveLinkFaceDevice>(this)]()
 		{
-			Device->Stop();
-			Device->UnsubscribeAll();
-			bIsConnecting = false;
-			Device = nullptr;
-		}
-	});
-	
+			TStrongObjectPtr<ULiveLinkFaceDevice> This = WeakThis.Pin();
+
+			if (!This.IsValid())
+			{
+				UE_LOGF(LogLiveLinkFaceDevice, Warning, "Failed to disconnect, the device has been destroyed");
+				return;
+			}
+
+			if (This->Device)
+			{
+				This->Device->Stop();
+				This->Device->UnsubscribeAll();
+				This->bIsConnecting = false;
+				This->Device = nullptr;
+			}
+		};
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Task), UE::Tasks::ETaskPriority::BackgroundNormal);
+
 	return true;
 }
 
@@ -261,7 +337,7 @@ bool ULiveLinkFaceDevice::StartRecording_Implementation()
 
 	using namespace UE::CaptureManager;
 
-	ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
+	ILiveLinkRecordingSession& SessionInfo = ILiveLinkRecordingSession::Get();
 	if (SessionInfo.GetSlateName().IsEmpty() || SessionInfo.GetTakeNumber() == -1)
 	{
 		return false;
@@ -304,7 +380,28 @@ void ULiveLinkFaceDevice::HandleConnectionChanged(TSharedPtr<const UE::CaptureMa
 	}
 	else if (Event->ConnectionState == FConnectionStateChangedEvent::EState::Connected)
 	{
+		// Don't register if it is already registered
+		if (!GetMediaSource_Implementation())
+		{
+			TObjectPtr<URtspMediaSource> RtspMediaSource = NewObject<URtspMediaSource>();
+			RtspMediaSource->Host = GetSettings()->IpAddress.IpAddressString;
+			RtspMediaSource->DecoderBufferSize = 1; // Using 1 for minimum latency
+			RtspMediaSource->bProvideCpuBuffer = true;
+
+			ConfigureMediaSource(RtspMediaSource);
+
+			SetMediaSource(RtspMediaSource);
+			SetMediaSourceName(GetDisplayName().ToString());
+		}
+
+		// Start streaming as soon as device is connected
+		StartStreaming_Implementation();
+
 		bIsConnecting = false;
+	}
+	else if (Event->ConnectionState == FConnectionStateChangedEvent::EState::Disconnected)
+	{
+		StopStreaming_Implementation();
 	}
 
 	auto GetConnectionState = [](FConnectionStateChangedEvent::EState InConnectionState) -> ELiveLinkDeviceConnectionStatus
@@ -427,9 +524,19 @@ void ULiveLinkFaceDevice::OnExportFinished(UE::CaptureManager::TProtocolResult<v
 
 	if (InResult.HasValue())
 	{
-		// Blocking function
-		TOptional<FTakeMetadata> MaybeTakeMetadata = ParseTake(DownloadedStorage, InTakeName);
-		if (MaybeTakeMetadata.IsSet())
+		FExtractionConfig ExtractionConfig;
+		if (const UCaptureManagerSettings* CaptureManagerSettings = GetDefault<UCaptureManagerSettings>())
+		{
+			if (CaptureManagerSettings->bEnableThirdPartyEncoder && !CaptureManagerSettings->ThirdPartyEncoder.FilePath.IsEmpty())
+			{
+				ExtractionConfig.bUseFFprobe = CaptureManagerSettings->bEnableThirdPartyEncoder;
+				ExtractionConfig.FFmpegPath = CaptureManagerSettings->ThirdPartyEncoder.FilePath;
+			}
+		}
+
+		TValueOrError<FTakeMetadata, ELiveLinkFaceExtractionError> ExtractResult = ExtractLiveLinkFaceMetadata(DownloadedTake, ExtractionConfig);
+
+		if (ExtractResult.HasValue())
 		{
 			FTakeId TakeId = InProcessHandle->GetTakeId();
 
@@ -437,11 +544,7 @@ void ULiveLinkFaceDevice::OnExportFinished(UE::CaptureManager::TProtocolResult<v
 			DownloadedTakes.Add(TakeId, DownloadedTake);
 			Lock.Unlock();
 
-			FTakeMetadata TakeMetadata = MaybeTakeMetadata.GetValue();
-			
-			ExtractTimecodeIfNotSet(TakeMetadata);
-			
-			UpdateTake(TakeId, MoveTemp(TakeMetadata));
+			UpdateTake(TakeId, ExtractResult.StealValue());
 
 			ExecuteProcessFinishedReporter(InProcessHandle.Get(), MakeValue());
 		}
@@ -460,44 +563,6 @@ void ULiveLinkFaceDevice::OnExportFinished(UE::CaptureManager::TProtocolResult<v
 	}
 }
 
-TOptional<FTakeMetadata> ULiveLinkFaceDevice::ParseTake(const FString& InTakeDirectory, const FString& InTakeName)
-{
-	using namespace UE::CaptureManager;
-
-	const FString TakeDirectory = InTakeDirectory;
-	const FString TakePath = FPaths::Combine(TakeDirectory, InTakeName);
-
-	TArray<FString> TakeFiles;
-	IFileManager::Get().FindFiles(TakeFiles, *TakePath, *FTakeMetadata::FileExtension);
-	if (!TakeFiles.IsEmpty())
-	{
-		check(TakeFiles.Num() == 1);
-
-		FTakeMetadataParser TakeMetadataParser;
-		TValueOrError<FTakeMetadata, FTakeMetadataParserError> TakeMetadataResult = TakeMetadataParser.Parse(TakePath / TakeFiles[0]);
-		if (!TakeMetadataResult.HasError())
-		{
-			return TakeMetadataResult.StealValue();
-		}
-	}
-
-	TArray<FText> ValidationFailures;
-	TOptional<FTakeMetadata> ParseOldMetadataResult = LiveLinkMetadata::ParseOldLiveLinkTakeMetadata(TakePath, ValidationFailures);
-
-	if (ParseOldMetadataResult.IsSet())
-	{
-		return ParseOldMetadataResult.GetValue();
-	}
-
-	ParseOldMetadataResult = StereoCameraMetadata::ParseOldStereoCameraMetadata(TakePath, ValidationFailures);
-
-	if (ParseOldMetadataResult.IsSet())
-	{
-		return ParseOldMetadataResult.GetValue();
-	}
-
-	return {};
-}
 
 void ULiveLinkFaceDevice::FetchPreIngestFiles(TMap<FString, UE::CaptureManager::FTakeId> InNameToIdMap)
 {
@@ -531,11 +596,11 @@ void ULiveLinkFaceDevice::FetchPreIngestFiles(TMap<FString, UE::CaptureManager::
 
 						FCPSDataStream::FData Data = Result.GetValue();
 
-						if (FileName == "thumbnail.jpg")
+						if (FileName == TEXT("thumbnail.jpg"))
 						{
 							TakeMetadata.Thumbnail = FTakeThumbnailData(MoveTemp(Data));
 						}
-						else if (FileName == "video_metadata.json")
+						else if (FileName == TEXT("video_metadata.json"))
 						{
 
 							FString DataString = FString(StringCast<UTF8CHAR>(reinterpret_cast<const char*>(Data.GetData()), Data.Num()));
@@ -556,7 +621,7 @@ void ULiveLinkFaceDevice::FetchPreIngestFiles(TMap<FString, UE::CaptureManager::
 
 	TUniquePtr<FCPSDataStream> DataStream = MakeUnique<FCPSDataStream>(MoveTemp(OnFileExportFinishedCallback));
 
-	Device->FetchFiles(MoveTemp(DataStream), { FString("thumbnail.jpg"), FString("video_metadata.json") });
+	Device->FetchFiles(MoveTemp(DataStream), { TEXT("thumbnail.jpg"), TEXT("video_metadata.json") });
 }
 
 void ULiveLinkFaceDevice::RemoveDownloadedTakeData(const UE::CaptureManager::FTakeId InTakeId)
@@ -572,48 +637,3 @@ void ULiveLinkFaceDevice::RemoveDownloadedTakeData(const UE::CaptureManager::FTa
 	IFileManager::Get().DeleteDirectory(**DownloadedTake, false, true);
 }
 
-void ULiveLinkFaceDevice::ExtractTimecodeIfNotSet(FTakeMetadata& InOutTakeMetadata)
-{
-	using namespace UE::CaptureManager;
-
-	bool bVideoFrameRateSet = false;
-	FFrameRate VideoFrameRate;
-	for (FTakeMetadata::FVideo& Video : InOutTakeMetadata.Video)
-	{
-		if (!Video.TimecodeStart.IsSet())
-		{
-			FCaptureExtractVideoInfo::FResult ExtractorOpt = FCaptureExtractVideoInfo::Create(Video.Path);
-			if (ExtractorOpt.IsValid())
-			{
-				FCaptureExtractVideoInfo Extractor = ExtractorOpt.StealValue();
-				Video.TimecodeStart = Extractor.GetTimecode().ToString();
-				if (FMath::IsNearlyZero(Video.FrameRate))
-				{
-					Video.FrameRate = static_cast<float>(Extractor.GetFrameRate().AsDecimal());
-				}
-			}
-		}
-
-		if (!bVideoFrameRateSet)
-		{
-			VideoFrameRate = UE::CaptureManager::ParseFrameRate(Video.FrameRate);
-		}
-	}
-
-	for (FTakeMetadata::FAudio& Audio : InOutTakeMetadata.Audio)
-	{
-		if (!Audio.TimecodeStart.IsSet() && !Audio.TimecodeRate.IsSet())
-		{
-			TSharedPtr<FCaptureExtractAudioTimecode> Extractor = MakeShareable(new FCaptureExtractAudioTimecode(Audio.Path));
-
-			// The video frame rate will be used to calculate the timecode rate if the timecode rate cannot be extracted from the audio file
-			FCaptureExtractAudioTimecode::FTimecodeInfoResult TimecodeInfoResult = Extractor->Extract(VideoFrameRate);
-			if (TimecodeInfoResult.IsValid())
-			{
-				FTimecodeInfo TimecodeInfo = TimecodeInfoResult.GetValue();
-				Audio.TimecodeStart = TimecodeInfo.Timecode.ToString();
-				Audio.TimecodeRate = static_cast<float>(TimecodeInfo.TimecodeRate.AsDecimal());
-			}
-		}
-	}
-}

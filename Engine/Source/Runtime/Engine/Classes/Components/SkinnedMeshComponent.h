@@ -4,6 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ActorSkinnedMeshComponentInterface.h"
 #include "GPUSkinPublicDefs.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
@@ -16,6 +17,7 @@
 #include "LODSyncInterface.h"
 #include "BoneContainer.h"
 #include "ClothingSystemRuntimeTypes.h"
+#include "Rendering/SkinWeightProfile.h"
 #include "StateStream/SkinnedMeshStateStreamHandle.h"
 #include "Async/RecursiveMutex.h"
 #include "Misc/ScopeLock.h"
@@ -54,6 +56,7 @@ namespace Nanite
 namespace UE::Anim
 {
 	struct FSkinnedMeshComponentExtensions;
+	ENGINE_API extern bool bUseSafeMeshPoseIndices;
 }
 
 DECLARE_DELEGATE_OneParam(FOnAnimUpdateRateParamsCreated, FAnimUpdateRateParameters*)
@@ -180,20 +183,24 @@ struct FSkelMeshComponentLODInfo
 	TArray<bool> HiddenMaterials;
 
 	/** Vertex buffer used to override vertex colors */
-	FColorVertexBuffer* OverrideVertexColors;
+	FColorVertexBuffer* OverrideVertexColors = nullptr;
 
 	/** Vertex buffer used to override skin weights */
-	FSkinWeightVertexBuffer* OverrideSkinWeights;
+	FSkinWeightVertexBuffer* OverrideSkinWeights = nullptr;
 
 	/** Vertex buffer used to override skin weights from one of the profiles */
-	FSkinWeightVertexBuffer* OverrideProfileSkinWeights;
-
+	FSkinWeightVertexBuffer* OverrideProfileSkinWeights = nullptr;
+	
 	ENGINE_API FSkelMeshComponentLODInfo();
 	ENGINE_API ~FSkelMeshComponentLODInfo();
+
+	ENGINE_API void SetActiveSkinWeightProfileStack(const FSkinWeightProfileStack& InProfileStack);
+	ENGINE_API bool GetActiveSkinWeightProfileStack(FSkinWeightProfileStack& OutProfileStack) const;
 
 	ENGINE_API void ReleaseOverrideVertexColorsAndBlock();
 	ENGINE_API bool BeginReleaseOverrideVertexColors();
 	ENGINE_API void EndReleaseOverrideVertexColors();
+
 private:
 	void CleanUpOverrideVertexColors();
 
@@ -201,8 +208,11 @@ public:
 	ENGINE_API void ReleaseOverrideSkinWeightsAndBlock();
 	ENGINE_API bool BeginReleaseOverrideSkinWeights();
 	ENGINE_API void EndReleaseOverrideSkinWeights();
+
 private:
 	void CleanUpOverrideSkinWeights();
+	
+	FSkinWeightProfileStack ProfileStackRequest;
 };
 
 
@@ -257,7 +267,9 @@ UCLASS(hidecategories=Object, config=Engine, editinlinenew, abstract, MinimalAPI
 class USkinnedMeshComponent : public UMeshComponent, public ILODSyncInterface, public IClothSimulationDataProvider
 {
 	GENERATED_UCLASS_BODY()
+	UE_DECLARE_COMPONENT_ACTOR_INTERFACE(SkinnedMeshComponent)
 
+public:
 	/** Access granted to the render state recreator in order to trigger state rebuild */
 	friend class FSkinnedMeshComponentRecreateRenderStateContext;
 
@@ -271,6 +283,19 @@ private:
 	UE_DEPRECATED(5.1, "This property isn't deprecated, but getter and setter must be used instead in order to preserve backward compatibility with the SkeletalMesh pointer.")
 	UPROPERTY(BlueprintGetter = GetSkinnedAsset, Category = "Mesh")
 	TObjectPtr<class USkinnedAsset> SkinnedAsset;
+
+#if WITH_EDITOR
+	/** Used to track down when SkinnedAsset has been modified for notification purpose */
+	USkinnedAsset* KnownSkinnedAsset = nullptr;
+#endif
+
+#if WITH_EDITOR
+	/** Called when the SkinnedAsset property gets overwritten without us knowing about it */
+	ENGINE_API void OutdatedKnownSkinnedAssetDetected() const;
+#endif
+
+protected:
+	ENGINE_API void NotifyIfSkinnedAssetChanged();
 
 public:
 	ENGINE_API USkinnedMeshComponent(FVTableHelper& Helper);
@@ -345,6 +370,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Components|SkinnedMesh")
 	ENGINE_API UMeshDeformerInstance* GetMeshDeformerInstance() const;
 
+	/** Returns the MeshDeformerInstanceSettings pointer. (can be nullptr) */
+	ENGINE_API UMeshDeformerInstanceSettings* GetMeshDeformerInstanceSettings() const;
+	
 	/** 
 	 * Gets the MeshDeformer for the given LOD.
 	 * 
@@ -358,7 +386,7 @@ public:
 	ENGINE_API virtual int32 GetMeshDeformerMaxLOD() const;
 
 #if WITH_EDITORONLY_DATA
-private:
+protected:
 	TArray<TUniquePtr<FMeshDeformerGeometryReadbackRequest>> GeometryReadbackRequests;
 public:
 	/**
@@ -406,6 +434,7 @@ public:
 	ENGINE_API void ForceMotionVector();
 
 private:
+	ENGINE_API void UpdateSkinWeightProfileReadbackIfNeeded(int32 LODIndex);
 	ENGINE_API void UpdateBoneTransformRevisionNumber();
 	ENGINE_API EPreviousBoneTransformUpdateMode GetPreviousBoneTransformUpdateMode();
 
@@ -419,6 +448,12 @@ private:
 
 	/** Temporary array of of component-space bone matrices, update each frame and used for rendering the mesh. */
 	TArray<FTransform> ComponentSpaceTransformsArray[2];
+
+	/**
+	 * Mesh Pose (sized to our skinned asset's ref skeleton) bit array of valid bone indices. 
+	 * This should be populated by derived classes to avoid children copying invalid transforms through i.e. leader pose/copy pose.
+	 */
+	TBitArray<> ValidMeshPoseTransforms;
 
 #if WITH_STATE_STREAM_ACTOR
 	FSkinnedMeshHandle MeshHandle;
@@ -521,6 +556,7 @@ protected:
 
 public:
 	const TArray<int32>& GetLeaderBoneMap() const { return LeaderBoneMap; }
+	TArray<int32>& GetMutableLeaderBoneMap() { return LeaderBoneMap; }
 
 	UE_DEPRECATED(5.1, "This method has been deprecated. Please use the GetLeaderBoneMap.")
 	const TArray<int32>& GetMasterBoneMap() const { return GetLeaderBoneMap(); }
@@ -708,6 +744,27 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Rendering)
 	float NanitePixelProgrammableDistance;
 
+	/** Distance at which to disable World Position Offset for an entire instance (0 = Never disable WPO). */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Rendering)
+	int32 WorldPositionOffsetDisableDistance = 0;
+
+	/** Whether to evaluate World Position Offset. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = Rendering)
+	uint8 bEvaluateWorldPositionOffset : 1;
+
+	/** Forces this component to use fallback (non-Nanite) rendering even if the asset has Nanite resources. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = Rendering)
+	uint8 bDisallowNanite : 1;
+
+	/** Forces this component to use fallback mesh for rendering if Nanite is enabled on the mesh (run-time override). */
+	UPROPERTY()
+	uint8 bForceDisableNanite : 1;
+
+	bool IsDisallowNanite() const { return bDisallowNanite; }
+	bool IsForceDisableNanite() const { return bForceDisableNanite; }
+	int32 GetWorldPositionOffsetDisableDistance() const { return WorldPositionOffsetDisableDistance; }
+	bool EvaluateWorldPositionOffset() const { return bEvaluateWorldPositionOffset; }
+
 protected:
 	/** Non-URO-based interpolation alpha */
 	float ExternalInterpolationAlpha;
@@ -752,12 +809,21 @@ protected:
 	/** used to cache previous bone transform or not */
 	uint8 bHasValidBoneTransform:1;
 
+	/** used to cache our valid mesh pose transform list for the current animation update. */
+	uint8 bValidMeshPoseTransformsUpToDate : 1;
+
 	/** Whether or not a Skin Weight profile is currently set for this component */
 	uint8 bSkinWeightProfileSet:1;
 
 	/** Whether or not a Skin Weight profile is currently pending load and creation for this component */
 	uint8 bSkinWeightProfilePending:1;
+
+	/** Whether actual Skin Weight Profile buffer is currently pending override */
+	uint8 bSkinWeightProfileBufferOverridePending : 1;
 public:
+	/** Do skin weight profile management on render thread exclusively */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = SkeletalMesh)
+	uint8 bSkinWeightProfileOnRenderThread: 1;
 
 	/** Whether we should use the min lod specified in MinLodModel for this component instead of the min lod in the mesh */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = LOD)
@@ -1059,6 +1125,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Lighting")
 	ENGINE_API void SetCapsuleIndirectShadowMinVisibility(float NewValue);
 
+	/** Set whether World Position Offset is evaluated for this component. Toggles WPO on/off without rebuilding the proxy. */
+	UFUNCTION(BlueprintCallable, Category = "Rendering|LOD")
+	ENGINE_API void SetEvaluateWorldPositionOffset(bool bNewValue);
+
+	/** Set the distance beyond which World Position Offset is suppressed for this component (0 disables). */
+	UFUNCTION(BlueprintCallable, Category = "Rendering|LOD")
+	ENGINE_API void SetWorldPositionOffsetDisableDistance(int32 NewValue);
+
+	/** Force disable Nanite for this component at runtime. When true, the component renders via the classic skinned path. */
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	ENGINE_API void SetForceDisableNanite(bool bInForceDisableNanite);
+
 	/**
 	*  Returns the number of bones in the skeleton.
 	*/
@@ -1212,6 +1290,7 @@ public:
 	ENGINE_API bool GetTwistAndSwingAngleOfDeltaRotationFromRefPose(FName BoneName, float& OutTwistAngle, float& OutSwingAngle) const;
 
 	ENGINE_API bool IsSkinCacheAllowed(int32 LodIdx) const;
+	ENGINE_API bool IsSkinCacheAllowed(int32 LodIdx, ERHIFeatureLevel::Type FeatureLevel) const;
 
 	ENGINE_API bool HasMeshDeformer() const;
 	ENGINE_API bool HasMeshDeformer(int32 LodIdx) const;
@@ -1239,16 +1318,27 @@ public:
 	ENGINE_API virtual void BeginDestroy() override;
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual void PostLoad() override;
+	ENGINE_API virtual void PostApplyToComponent() override;
+	ENGINE_API virtual void PostReinitProperties() override;
+	ENGINE_API virtual void PostInitProperties() override;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ENGINE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
+#endif
 	ENGINE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	ENGINE_API virtual FString GetDetailedInfoInternal() const override;
 #if WITH_EDITOR
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	ENGINE_API virtual void PostEditUndo() override;
+	ENGINE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	ENGINE_API virtual void PostEditImport() override;
 	ENGINE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif // WITH_EDITOR
 
 protected:
 	//~ Begin UActorComponent Interface
+	ENGINE_API virtual void InitializeComponent() override;
+	ENGINE_API virtual void OnPreRegister() override;
 	ENGINE_API virtual void OnRegister() override;
 	ENGINE_API virtual void OnUnregister() override;
 	ENGINE_API virtual void BeginPlay() override;
@@ -1285,6 +1375,7 @@ public:
 	ENGINE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 	ENGINE_API virtual bool GetMaterialStreamingData(int32 MaterialIndex, FPrimitiveMaterialInfo& MaterialData) const override;
 	ENGINE_API virtual void GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const override;
+	ENGINE_API virtual void OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex) override;
 	ENGINE_API virtual int32 GetNumMaterials() const override;
 	virtual float GetStreamingScale() const override { return GetComponentTransform().GetMaximumAxisScale(); }
 	ENGINE_API virtual void GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const override;
@@ -1493,6 +1584,8 @@ public:
 	/** Check whether a skin weight profile is currently pending load / create */
 	bool IsSkinWeightProfilePending() const { return bSkinWeightProfilePending; }
 
+	bool IsSkinWeightProfileManagementOnRenderThread() const;
+
 	/** Queues an update of the Skin Weight Buffer used by the current MeshObject */
 	ENGINE_API void UpdateSkinWeightOverrideBuffer();
 protected:
@@ -1547,6 +1640,14 @@ protected:
 	/** Traverse the attachment tree and compute the highest streaming LOD index clamp among components with SyncAttachParentLOD enabled */
 	uint8 ComputeMaxFirstLODIdxInAttachmentTree() const;
 
+private:
+
+	/** Called by OnRegister/OnPreRegister before calling Super. */
+	void InitializeBeforeRegister();
+
+	/** Called by OnRegister/OnPreRegister after calling Super. */
+	void InitializeOnRegister();
+
 public:
 	/**
 	 * Tick Pose, this function ticks and do whatever it needs to do in this frame, should be called before RefreshBoneTransforms
@@ -1588,9 +1689,6 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-protected:
-	friend class FSkeletalMeshStreamOut;
-
 	/** Set predicted LOD level. */
 	virtual void SetPredictedLODLevel(int32 InPredictedLODLevel)
 	{
@@ -1598,6 +1696,11 @@ protected:
 		PredictedLODLevel = InPredictedLODLevel;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+
+protected:
+	friend class FSkeletalMeshStreamOut;
+
+	inline TBitArray<>& GetMutableValidMeshPoseTransforms() { return ValidMeshPoseTransforms; }
 
 public:
 	virtual void UpdateVisualizeLODString(FString& DebugString) {}
@@ -1624,6 +1727,7 @@ public:
 	/**
 	 * Toggles whether this skinned mesh component can issue duplicate transform updates
 	 */
+	UE_DEPRECATED(5.8, "Duplicate transform control will be removed.")
 	ENGINE_API void AllowDuplicateTransformUpdates(bool bAllow);
 
 	/** Access ComponentSpaceTransforms for reading */
@@ -1648,6 +1752,8 @@ public:
 	{ 
 		return GetComponentSpaceTransforms().Num(); 
 	}
+
+	inline const TBitArray<>& GetValidMeshPoseTransforms() const { return ValidMeshPoseTransforms; }
 
 	/** Access BoneVisibilityStates for reading */
 	const TArray<uint8>& GetBoneVisibilityStates() const 
@@ -1855,6 +1961,13 @@ public:
 	/** @return true if this component has any attach children that are attached via sockets */
 	ENGINE_API bool HasAnyAttachedSockets() const;
 
+protected:
+	/**
+	 * Returns whether the bone transforms are valid.
+	 */
+	ENGINE_API virtual bool AreBoneTransformsValid() const;
+
+public:
 	/** 
 	 * Get Bone Matrix from index
 	 *
@@ -1908,13 +2021,13 @@ public:
 	ENGINE_API void GetBoneNames(TArray<FName>& BoneNames);
 
 	/**
-	 * Tests if BoneName is child of (or equal to) ParentBoneName.
+	 * Tests if BoneName is child of ParentBoneName.
 	 *
 	 * @param BoneName Name of the bone
 	 * @param ParentBone Name to check
 	 *
 	 * @return true if child (strictly, not same). false otherwise
-	 * Note - will return false if ChildBoneIndex is the same as ParentBoneIndex ie. must be strictly a child.
+	 * Note - will return false if ChildBoneIndex is the same as ParentBoneIndex i.e. must be strictly a child.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Components|SkinnedMesh")
 	ENGINE_API bool BoneIsChildOf(FName BoneName, FName ParentBoneName) const;
@@ -2201,7 +2314,7 @@ public:
 		{
 			if (!bWasInitiallyRegistered)
 			{
-				UE_LOG(LogSkeletalMesh, Warning, TEXT("Created a FRenderStateRecreator with an unregistered component: %s"), *Component->GetPathName());
+				UE_LOGF(LogSkeletalMesh, Warning, "Created a FRenderStateRecreator with an unregistered component: %ls", *Component->GetPathName());
 			}
 
 			Component->DestroyRenderState_Concurrent();
@@ -2251,5 +2364,5 @@ FVector3f GetTypedSkinnedVertexPosition(
 );
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Animation/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfile.h"
 #endif

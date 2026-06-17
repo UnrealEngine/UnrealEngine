@@ -10,6 +10,8 @@ public class UbaCore : ModuleRules
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		StaticAnalyzerDisabledCheckers.Clear();
 
+		bRequiresPlatformSDK = true;
+
 		PrivatePCHHeaderFile = "Public/UbaCorePch.h";
 		SharedPCHHeaderFile = "Public/UbaCorePch.h";
 

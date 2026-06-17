@@ -10,6 +10,8 @@ public class UnrealFrontend : ModuleRules
 	{
 		PublicIncludePathModuleNames.Add("Launch");
 
+		bRequiresPlatformSDK = true;
+
 		PrivateIncludePaths.AddRange(
 			new string[] {
 				"Programs/UnrealFrontend/Private/Commands",

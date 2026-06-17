@@ -135,6 +135,20 @@ namespace UnrealGameSync
 			}
 		}
 
+		public bool Save(ILogger logger, FileReference globalSettingsJsonFile)
+		{
+			try
+			{
+				Utility.SaveJson(globalSettingsJsonFile, Global);
+				return true;
+			}
+			catch (Exception ex)
+			{
+				logger.LogError(ex, "Unable to save {File}: {Message}", globalSettingsJsonFile, ex.Message);
+				return false;
+			}
+		}
+
 		public WorkspaceStateWrapper FindOrAddWorkspaceState(UserWorkspaceSettings settings)
 		{
 			return FindOrAddWorkspaceState(settings.RootDir, settings.ClientName, settings.BranchPath);
@@ -157,7 +171,7 @@ namespace UnrealGameSync
 			return wrapper;
 		}
 
-		public UserWorkspaceSettings FindOrAddWorkspaceSettings(DirectoryReference rootDir, string? serverAndPort, string? userName, string clientName, string branchPath, string projectPath, ILogger logger)
+		public UserWorkspaceSettings FindOrAddWorkspaceSettings(DirectoryReference rootDir, string? serverAndPort, string? userName, string clientName, string branchPath, string projectPath, string localPath, ILogger logger)
 		{
 			ProjectInfo.ValidateBranchPath(branchPath);
 			ProjectInfo.ValidateProjectPath(projectPath);
@@ -170,7 +184,7 @@ namespace UnrealGameSync
 				ImportWorkspaceSettings(rootDir, clientName, branchPath, settings);
 			}
 
-			settings.Init(serverAndPort, userName, clientName, branchPath, projectPath);
+			settings.Init(serverAndPort, userName, clientName, branchPath, projectPath, localPath);
 			settings.Save(logger);
 
 			return settings;
@@ -184,7 +198,7 @@ namespace UnrealGameSync
 			FilterSettings workspaceFilter,
 			ConfigSection? perforceSection)
 		{
-			ISet<string> lines = new HashSet<string>();
+			List<string> lines = new List<string>();
 			foreach (string viewLine in Enumerable.Concat(globalFilter.View, workspaceFilter.View).Select(x => x.Trim()).Where(x => x.Length > 0 && !x.StartsWith(";", StringComparison.Ordinal)))
 			{
 				lines.Add(viewLine);
@@ -242,12 +256,10 @@ namespace UnrealGameSync
 				}
 			}
 
-			// If there are no filtering lines then we can assume that AdditionalPathsToSync is covered and we do not
-			// need to add them manually.
-			if (lines.Count > 0 && perforceSection != null)
+			if (perforceSection != null)
 			{
 				IEnumerable<string> additionalPaths = perforceSection.GetValues("AdditionalPathsToSync", Array.Empty<string>());
-				lines.UnionWith(additionalPaths);
+				lines.AddRange(additionalPaths);
 			}
 
 			return lines.ToArray();

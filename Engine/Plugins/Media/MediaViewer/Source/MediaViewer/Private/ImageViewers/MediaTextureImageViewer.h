@@ -83,6 +83,7 @@ public:
 	virtual bool OnOwnerCleanup(UObject* InObject) override;
 	virtual TOptional<TVariant<FColor, FLinearColor>> GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const override;
 	virtual TSharedPtr<FStructOnScope> GetCustomSettingsOnScope() const override;
+	virtual void OnMirrored() override;
 	//~ End FMediaImageViewer
 
 	//~ Begin FGCObject
@@ -90,7 +91,15 @@ public:
 	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
 	//~ End FGCObject
 
+	//~ Begin FNotifyHook
+	virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged) override;
+	//~ End FNotifyHook
+
 protected:
+	//~ Begin FMediaImageViewer
+	virtual void PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry) override;
+	//~ End FMediaImageViewer
+
 	FMediaTextureImageViewerSettings MediaTextureSettings;
 	TSharedPtr<FTextureSampleCache> SampleCache;
 };

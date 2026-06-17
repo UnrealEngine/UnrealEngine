@@ -78,12 +78,12 @@ namespace
 
 	void DNxUncompressedErrorHandler(const char* Message, void* /*UserData*/)
 	{
-		UE_LOG(LogAvidDNxMedia, Error, TEXT("DNxUncompressed Error: %S"), Message);
+		UE_LOGF(LogAvidDNxMedia, Error, "DNxUncompressed Error: %s", Message);
 	}
 
 	void MXFerrorHandler(const char* Message, void* /*UserData*/)
 	{
-		UE_LOG(LogAvidDNxMedia, Error, TEXT("Error initializing DNX MXF SDK: %S"), Message);
+		UE_LOGF(LogAvidDNxMedia, Error, "Error initializing DNX MXF SDK: %s", Message);
 	}
 }
 
@@ -179,7 +179,7 @@ bool UAvidDNxEncoderProtocol::InitializeHRencoder(unsigned int& OutEncodedBuffer
 	{
 		char ErrorMessage[256];
 		DNX_GetErrorString(InitResult, &ErrorMessage[0]);
-		UE_LOG(LogAvidDNxMedia, Error, TEXT("Error initializing DNX SDK: %S"), ErrorMessage);
+		UE_LOGF(LogAvidDNxMedia, Error, "Error initializing DNX SDK: %s", ErrorMessage);
 		return false;
 	}
 
@@ -236,7 +236,7 @@ bool UAvidDNxEncoderProtocol::InitializeHRencoder(unsigned int& OutEncodedBuffer
 	{
 		char ErrorMessage[256];
 		DNX_GetErrorString(CreateResult, &ErrorMessage[0]);
-		UE_LOG(LogAvidDNxMedia, Error, TEXT("Error initializing DNX Encoder: %S"), ErrorMessage);
+		UE_LOGF(LogAvidDNxMedia, Error, "Error initializing DNX Encoder: %s", ErrorMessage);
 		return false;
 	}
 
@@ -274,7 +274,7 @@ bool UAvidDNxEncoderProtocol::InitializeMXFwriter()
 
 	if (DNXMXF_CreateWriter(&MXFoptions, &MXFwriterParams, &MXFwriter) != DNXMXF_SUCCESS)
 	{
-		UE_LOG(LogAvidDNxMedia, Error, TEXT("Could not create MXF writer"));
+		UE_LOGF(LogAvidDNxMedia, Error, "Could not create MXF writer");
 		return false;
 	}
 
@@ -353,7 +353,7 @@ void UAvidDNxEncoderProtocol::ProcessFrame(FCapturedFrameData InFrame)
 			DNX_GetErrorString(EncodeStatus, ErrorString);
 			FVideoFrameData* FramePayload = InFrame.GetPayload<FVideoFrameData>();
 			int32 FrameNumberDisplay = FramePayload->Metrics.FrameNumber;
-			UE_LOG(LogAvidDNxMedia, Error, TEXT("Unable to encode Frame:%d %S"), FrameNumberDisplay, ErrorString);
+			UE_LOGF(LogAvidDNxMedia, Error, "Unable to encode Frame:%d %s", FrameNumberDisplay, ErrorString);
 		}
 
 		bEncodingSuccessful = EncodeStatus == DNX_NO_ERROR;
@@ -371,7 +371,7 @@ void UAvidDNxEncoderProtocol::ProcessFrame(FCapturedFrameData InFrame)
 	const double TotalDeltaTimeMs = (EndTime - StartTime) * 1000.0;
 
 	FVideoFrameData* FramePayload = InFrame.GetPayload<FVideoFrameData>();
-	UE_LOG(LogAvidDNxMedia, Verbose, TEXT("Processing Frame:%dx%d Frame:%d Conversion:%fms Codec:%fms Total:%fms"),
+	UE_LOGF(LogAvidDNxMedia, Verbose, "Processing Frame:%dx%d Frame:%d Conversion:%fms Codec:%fms Total:%fms",
 		InFrame.BufferSize.X,
 		InFrame.BufferSize.Y,
 		FramePayload->Metrics.FrameNumber,
@@ -405,7 +405,7 @@ void UAvidDNxEncoderProtocol::DestroyMXFwriter()
 	{
 		if (DNXMXF_FinishWrite(MXFwriter) != DNXMXF_SUCCESS)
 		{
-			UE_LOG(LogAvidDNxMedia, Error, TEXT("Could not finish writing to MXF"));
+			UE_LOGF(LogAvidDNxMedia, Error, "Could not finish writing to MXF");
 		}
 		DNXMXF_DestroyWriter(MXFwriter);
 	}

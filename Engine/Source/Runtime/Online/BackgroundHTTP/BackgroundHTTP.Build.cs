@@ -6,6 +6,9 @@ public class BackgroundHTTP : ModuleRules
 {
     public BackgroundHTTP(ReadOnlyTargetRules Target) : base(Target)
     {
+		bRequiresPlatformSDK = true;
+
+
         PublicIncludePathModuleNames.AddRange(
             new string[] {
                 "HTTP",
@@ -20,8 +23,13 @@ public class BackgroundHTTP : ModuleRules
                 "ApplicationCore",
                 "Engine",
                 "HTTP",
-                "BackgroundHTTPFileHash",
+                "BackgroundHTTPFileHash"
             }
         );
+
+ 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS))
+		{
+			PublicDependencyModuleNames.Add("BackgroundHttpIOS");
+		}
     }
 }

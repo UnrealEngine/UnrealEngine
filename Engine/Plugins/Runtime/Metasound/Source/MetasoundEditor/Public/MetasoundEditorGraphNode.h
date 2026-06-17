@@ -136,7 +136,10 @@ public:
 	virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	// End of UObject interface
 
-	virtual FSlateIcon GetNodeTitleIcon() const { return FSlateIcon(); }
+	virtual bool ShouldShowTitleIcon() const { return true; }
+	virtual const FSlateBrush* GetNodeTitleIconBrush() const;
+	virtual FLinearColor GetNodeTitleIconColor() const { return FLinearColor::White; }
+	virtual FText GetNodeTitleIconTooltipText() const { return FText(); }
 	virtual FName GetCornerIcon() const { return FName(); }
 	virtual bool CanAddInputPin() const { return false; }
 
@@ -162,6 +165,9 @@ public:
 
 	UObject* GetMetasound() const;
 	UObject& GetMetasoundChecked() const;
+
+	const FMetasoundFrontendClass* GetNodeFrontendClass() const;
+	const UClass* GetNodeAssetClass() const;
 
 	virtual bool RemoveFromDocument() const;
 
@@ -272,6 +278,8 @@ public:
 protected:
 	virtual FString GetFindReferenceSearchString_Impl(EGetFindReferenceSearchStringFlags InFlags) const override;
 
+	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual FLinearColor GetNodeTitleIconColor() const override;
 };
 
 /** Node that represents a graph output */
@@ -312,8 +320,8 @@ protected:
 	UPROPERTY()
 	FMetasoundEditorGraphVertexNodeBreadcrumb Breadcrumb;
 
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetNodeTitleIcon() const override;
+	virtual FLinearColor GetNodeTitleTextColor() const override;
+	virtual const FSlateBrush* GetNodeTitleIconBrush() const override;
 	virtual void SetNodeID(FGuid InNodeID) override;
 
 	// Friended to enable mutation of Frontend NodeID & direct breadcrumb access
@@ -340,10 +348,11 @@ protected:
 	bool bIsClassNative = true;
 
 public:
-	virtual const FMetasoundEditorGraphNodeBreadcrumb& GetBreadcrumb() const;
+	virtual const FMetasoundEditorGraphNodeBreadcrumb& GetBreadcrumb() const override;
 	virtual FGuid GetNodeID() const override { return NodeID; }
 	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetNodeTitleIcon() const override;
+	virtual const FSlateBrush* GetNodeTitleIconBrush() const override;
+	virtual FText GetNodeTitleIconTooltipText() const override;
 	virtual bool ShouldDrawNodeAsControlPointOnly(int32& OutInputPinIndex, int32& OutOutputPinIndex) const override;
 
 	virtual void ReconstructNode() override;
@@ -412,7 +421,7 @@ protected:
 	FMetasoundEditorGraphMemberNodeBreadcrumb Breadcrumb;
 
 	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FSlateIcon GetNodeTitleIcon() const override;
+	virtual const FSlateBrush* GetNodeTitleIconBrush() const override;
 	virtual void SetNodeID(FGuid InNodeID) override;
 
 	// Friended to enable mutation of Frontend NodeID & direct breadcrumb access

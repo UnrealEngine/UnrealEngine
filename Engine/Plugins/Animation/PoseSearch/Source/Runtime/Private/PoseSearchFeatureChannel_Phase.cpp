@@ -363,11 +363,13 @@ void UPoseSearchFeatureChannel_Phase::DebugDraw(const UE::PoseSearch::FDebugDraw
 
 	if (DrawParams.IsAnyWeightRelevant(this))
 	{
+		Super::DebugDraw(DrawParams, PoseVector);
+
 		FColor Color;
 #if WITH_EDITORONLY_DATA
 		Color = DebugColor.ToFColor(true);
 #else // WITH_EDITORONLY_DATA
-		Color = FLinearColor::Yellow.ToFColor(true);
+		Color = FColor::Yellow;
 #endif // WITH_EDITORONLY_DATA
 
 		const FVector2D Phase = FFeatureVectorHelper::DecodeVector2D(PoseVector, ChannelDataOffset);
@@ -401,7 +403,7 @@ bool UPoseSearchFeatureChannel_Phase::IndexAsset(UE::PoseSearch::FAssetIndexer& 
 	if (Indexer.GetNumIndexedPoses() <= 1)
 	{
 		// We must have at least 2 poses in order to index phase properly.
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchFeatureChannel_Phase::IndexAsset - Attempt to index animation asset with single pose is not supported. Asset name: %s"), *Indexer.GetAssetName());
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchFeatureChannel_Phase::IndexAsset - Attempt to index animation asset with single pose is not supported. Asset name: %ls", *Indexer.GetAssetName());
 		return false;
 	}
 

@@ -41,7 +41,12 @@ public class nghttp2 : ModuleRules
 			PublicSystemIncludePaths.Add(IncludePath);
 			AddAdditionalDependencies();
 		}
-		else if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+		else if (Target.Platform == UnrealTargetPlatform.IOS)
+		{
+			PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "IOS", "Release", "libnghttp2.a"));
+			PublicSystemIncludePaths.Add(IncludePath);
+		}
+		else if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 		{
 			string PlatformSubdir = "Win64";
 			if (Target.Architecture == UnrealArch.Arm64)
@@ -52,7 +57,10 @@ public class nghttp2 : ModuleRules
 			PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, PlatformSubdir, "Release", "nghttp2.lib"));
 			PublicSystemIncludePaths.Add(IncludePath);
 			PublicDefinitions.Add("NGHTTP2_STATICLIB=1");
-			AddAdditionalDependencies();
+			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+			{
+				AddAdditionalDependencies();
+			}
 		}
 	}
 

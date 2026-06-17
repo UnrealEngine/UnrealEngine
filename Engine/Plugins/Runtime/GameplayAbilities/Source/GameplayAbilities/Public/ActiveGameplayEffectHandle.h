@@ -16,21 +16,38 @@ class UAbilitySystemComponent;
 USTRUCT(BlueprintType)
 struct FActiveGameplayEffectHandle
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
-	FActiveGameplayEffectHandle()
-		: Handle(INDEX_NONE),
-		bPassedFiltersAndWasExecuted(false)
-	{
-	}
+	/** Construct an invalid handle typically used to indicate failure of a Gameplay Effect to execute */
+	FActiveGameplayEffectHandle() = default;
 
+	/**
+	 * This constructor has been deprecated since it leaks internal implementation, leaves the Owning ASC undefined,
+	 * and it's not always clear what the intent of the caller is.  It's been replaced by two factory functions:
+	 * 1. GenerateNewHandle which will give you a valid, properly constructed Handle
+	 * 2. GetInstantExecutedHandle which will give you a special handle, deemed to be invalid since it already executed instantly.
+	 */
+	UE_DEPRECATED(5.8, "Use GenerateNewHandle (for properly constructed, valid handle) or GetInstantExecutedHandle (see comments)")
 	FActiveGameplayEffectHandle(int32 InHandle)
 		: Handle(InHandle),
 		bPassedFiltersAndWasExecuted(true)
 	{
 	}
 
-	/** True if this is tracking an active ongoing gameplay effect */
+	/** Generates a new handle, it will be set to successfully applied. It is up to the caller to associate it with an FActiveGameplayEffect. */
+	static UE_API FActiveGameplayEffectHandle GenerateNewHandle(UAbilitySystemComponent* OwningComponent);
+
+	/** Get a handle that represents an Instant (non-duration) Gameplay Effect. We use this as a sentinel value for FActiveGameplayEffectHandle
+	 * returned from functions where the underlying GE has already completed execution (instantly) and thus cannot be queried further.
+	 * 
+	 * Such a handle has the following rules:
+	 * IsValid() unintuitively returns false, as it does not represent an Active Gameplay Effect.
+	 * WasSuccessfullyApplied() returns true, as it is assumed this represents the execution of the Instant GE.
+	 * GetOwningAbilitySystemComponent() returns an undefined value and should not be relied upon.
+	 */
+	UE_API static FActiveGameplayEffectHandle GetInstantExecutedHandle();
+
+	/** True if this is/was tracking an active (non-instant) gameplay effect. Will continue to return true if the GE was removed. */
 	bool IsValid() const
 	{
 		return Handle != INDEX_NONE;
@@ -42,17 +59,15 @@ struct FActiveGameplayEffectHandle
 		return bPassedFiltersAndWasExecuted;
 	}
 
-	/** Creates a new handle, will be set to successfully applied */
-	static UE_API FActiveGameplayEffectHandle GenerateNewHandle(UAbilitySystemComponent* OwningComponent);
-
-	/** Resets the map that supports GetOwningAbilitySystemComponent */
-	static UE_API void ResetGlobalHandleMap();
-
-	/** Returns the ability system component that created this handle */
+	/** Returns the ability system component that currently has the ActiveGameplayEffect this handle represents.
+	 * Note: If the GameplayEffect has been removed, this will return nullptr regardless of where the ActiveGE was applied. */
 	UE_API UAbilitySystemComponent* GetOwningAbilitySystemComponent() const;
 
-	/** Remove this from the GetOwningAbilitySystemComponent map */
-	UE_API void RemoveFromGlobalMap();
+	UE_DEPRECATED(5.8, "We no longer use a global TMap to get the Owning ASC. You can remove this function.")
+	static void ResetGlobalHandleMap() {}
+
+	UE_DEPRECATED(5.8, "We no longer use a global TMap to get the Owning ASC. You can remove this function.")
+	void RemoveFromGlobalMap() {}
 
 	bool operator==(const FActiveGameplayEffectHandle& Other) const
 	{
@@ -74,18 +89,23 @@ struct FActiveGameplayEffectHandle
 		return FString::Printf(TEXT("%d"), Handle);
 	}
 
+	/** Reset the handle to a default (invalid) state */
 	void Invalidate()
 	{
-		Handle = INDEX_NONE;
+		*this = FActiveGameplayEffectHandle{};
 	}
 
 private:
+	UE_API FActiveGameplayEffectHandle(UAbilitySystemComponent* InOwningASC);
 
 	UPROPERTY()
-	int32 Handle;
+	TWeakObjectPtr<UAbilitySystemComponent> WeakOwningASC = {};
 
 	UPROPERTY()
-	bool bPassedFiltersAndWasExecuted;
+	int32 Handle = INDEX_NONE;
+
+	UPROPERTY()
+	bool bPassedFiltersAndWasExecuted = false;
 };
 
 #undef UE_API

@@ -24,6 +24,7 @@
 #include "Misc/ScopeLock.h"
 #include <Algo/RemoveIf.h>
 #include "Modules/BuildVersion.h"
+#include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Outstanding Tasks"), STAT_ShaderPipelineTaskCount, STATGROUP_PipelineStateCache );
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Waiting Tasks"), STAT_ShaderPipelineWaitingTaskCount, STATGROUP_PipelineStateCache );
@@ -35,6 +36,11 @@ DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Total Pipelines Pre-Compiled"), STAT_PreCom
 DECLARE_DWORD_COUNTER_STAT(TEXT("# Pipelines Pre-Compiled"), STAT_PreCompileShadersNum, STATGROUP_PipelineStateCache);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Total Batches Pre-Compiled"), STAT_PreCompileBatchTotal, STATGROUP_PipelineStateCache);
 DECLARE_DWORD_COUNTER_STAT(TEXT("# Batches Pre-Compiled"), STAT_PreCompileBatchNum, STATGROUP_PipelineStateCache);
+
+DECLARE_DWORD_COUNTER_STAT(TEXT("Graphic PSOs Compiled"), STAT_GraphicPSOsCompiled, STATGROUP_PipelineStateCache);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Graphic PSOs Skipped"), STAT_GraphicPSOsSkipped, STATGROUP_PipelineStateCache);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Compute PSOs Compiled"), STAT_ComputePSOsCompiled, STATGROUP_PipelineStateCache);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Compute PSOs Skipped"), STAT_ComputePSOsSkipped, STATGROUP_PipelineStateCache);
 
 namespace FShaderPipelineCacheConstants
 {
@@ -75,6 +81,12 @@ static TAutoConsoleVariable<int32> CVarPSOFileCachePrecompileBatchSize(
 															 TEXT("Set the number of PipelineStateObjects to compile in a single batch operation when pre-optimizing the cache. Defaults to a maximum of 50 per frame, due to async. file IO it is less in practice."),
 															 ECVF_Default | ECVF_RenderThreadSafe
 															 );
+static TAutoConsoleVariable<int32> CVarPSOFileCachePSOPrecacheThreadPool(
+															 TEXT("r.ShaderPipelineCache.PSOPrecacheThreadPoolBatchSize"),
+															 500,
+															 TEXT("Set the number of PipelineStateObjects to compile in a single batch operation when using the PSO precaching thread pool (only used when PSOPrecaching is enabled and r.ShaderPipelineCache.UsePrecachingThreadPool=1. Defaults to a maximum of 500 per frame, due to async. file IO it is less in practice."),
+															 ECVF_Default | ECVF_RenderThreadSafe
+															 );
 static TAutoConsoleVariable<float> CVarPSOFileCacheBackgroundBatchTime(
 														  TEXT("r.ShaderPipelineCache.BackgroundBatchTime"),
 														  0.0f,
@@ -93,6 +105,12 @@ static TAutoConsoleVariable<float> CVarPSOFileCachePrecompileBatchTime(
 															 TEXT("The target time (in ms) to spend precompiling each frame when cpre-optimizing or 0.0 to disable. When precompiling is faster the batch size will grow and when slower will shrink to attempt to occupy the full amount. Defaults to 10.0 (off)."),
 															 ECVF_Default | ECVF_RenderThreadSafe
 															 );
+static TAutoConsoleVariable<float> CVarPSOFileCachePSOPrecacheThreadPoolBatchTime(
+														   TEXT("r.ShaderPipelineCache.PSOPrecacheThreadPoolBatchTime"),
+														   16.0f,
+														   TEXT("The target time (in ms) to spend precompiling each frame when compiling takes priority or 0.0 to disable. When precompiling is faster the batch size will grow and when slower will shrink to attempt to occupy the full amount. Defaults to 16.0 (max. ms per-frame of precompilation)."),
+														   ECVF_Default | ECVF_RenderThreadSafe
+														   );
 static TAutoConsoleVariable<int32> CVarPSOFileCacheSaveAfterPSOsLogged(
 														   TEXT("r.ShaderPipelineCache.SaveAfterPSOsLogged"),
 														   0,
@@ -169,6 +187,17 @@ static TAutoConsoleVariable<int32> CVarPSOFileCacheOnlyOpenUserCache(
 																TEXT("If > 0, only the user cache file will be opened, and the static file cache will not be opened. Defaults to 0."),
 																ECVF_ReadOnly
                                                                 );
+
+static int32 GPSOPrecacheIncludeMode = 2;
+static FAutoConsoleVariableRef CVarPSOFileCachePSOPrecacheIncludeMode(
+	TEXT("r.ShaderPipelineCache.PSOPrecacheIncludeMode"),
+	GPSOPrecacheIncludeMode,
+	TEXT("Defines which PSOs from the file cache are compiled depending on the PSOPrecacheResult which is stored during collection:\n") \
+	TEXT("0: Include all PSOs independent of PSO precache result\n") \
+	TEXT("1: Only include PSOs which were not successfully compiled with PSO precaching (Missed, Untracked & TooLate)\n") \
+	TEXT("2: Same as 1, but always precache all PSOs coming from global shaders (default)"),
+	ECVF_ReadOnly
+);
 
 static bool GetShaderPipelineCacheSaveBoundPSOLog()
 {
@@ -279,6 +308,18 @@ static FAutoConsoleVariableRef CVarShaderPipelineCacheDoNotPrecompileRayTracingP
 	ECVF_Default
 );
 
+int32 GShaderPipelineCacheUsePrecachingThreadPool = 1;
+static FAutoConsoleVariableRef CVarShaderPipelineCacheUsePrecachingThreadPool(
+	TEXT("r.ShaderPipelineCache.UsePrecachingThreadPool"),
+	GShaderPipelineCacheUsePrecachingThreadPool,
+	TEXT("Use the PSO precaching thread pool when PSO precaching is enabled (default 1)"),
+	ECVF_Default
+);
+
+static bool UsePSOPrecachingThreadPool()
+{
+	return GShaderPipelineCacheUsePrecachingThreadPool && PipelineStateCache::IsPSOPrecachingEnabled();
+}
 
 uint32 FShaderPipelineCache::BatchSize = 0;
 float FShaderPipelineCache::BatchTime = 0.0f;
@@ -339,15 +380,6 @@ namespace UE
 	namespace ShaderPipeline
 	{
 
-		FString LibNameToPSOFCName(FString const& Name, int32 ComponentID)
-		{
-			if (ComponentID == -1)
-			{
-				return Name;
-			}
-			return FString::Printf(TEXT("%s_Chunk%d"), *Name, ComponentID);
-		}
-
 		bool ShouldLoadUserCache()
 		{
 			return GetShaderPipelineCacheSaveBoundPSOLog() || GetPSOFileCacheSaveUserCache();
@@ -387,7 +419,7 @@ namespace UE
 			 * @param OutRequiredShaders shader hashes of shaders that are actually required by this PSO
 			 * @param bOutCompatible if set to false, then this PSO type isn't supported (RTX as of now)
 			 */
-			bool PreloadShaders(TSet<FSHAHash>& OutRequiredShaders, bool& bOutCompatible);
+			bool PreloadShaders(TSet<FShaderHash>& OutRequiredShaders, bool& bOutCompatible);
 
 			/**
 			 * Releases preloaded entries for the shaders in the PSO. Symmetric to to PreloadShaders.
@@ -427,12 +459,12 @@ public:
 	bool Precompile(FRHICommandListImmediate& RHICmdList, EShaderPlatform Platform, FPipelineCacheFileFormatPSO const& PSO);
 	void PreparePipelineBatch(TDoubleLinkedList<FPipelineCacheFileFormatPSORead*>& PipelineBatch);
 	bool ReadyForPrecompile();
-	void PrecompilePipelineBatch();
+	void PrecompilePipelineBatch(FRHICommandListImmediate& RHICmdList);
 	bool ReadyForNextBatch() const;
 	bool ReadyForAutoSave() const;
 	void PollShutdownItems();
 	void Flush();
-	void Tick(float DeltaTime);
+	void Tick(FRHICommandListImmediate& RHICmdList, float DeltaTime);
 	bool OnShaderLibraryStateChanged(FShaderPipelineCache::ELibraryState State, EShaderPlatform Platform, FString const& Name, int32 ComponentID);
 private:
 	FString PSOCacheKey;
@@ -683,13 +715,13 @@ bool FShaderPipelineCache::SetGameUsageMaskWithComparison(uint64 InMask, FPSOMas
 
 				bMaskChanged = false;
 						
-				UE_LOG(LogRHI, Display, TEXT("New ShaderPipelineCacheTask GameUsageMask [%llu=>%llu], queued %d cache(s) for precompile."), OldMask, InMask, PendingPSOCacheCount);
+				UE_LOGF(LogRHI, Display, "New ShaderPipelineCacheTask GameUsageMask [%llu=>%llu], queued %d cache(s) for precompile.", OldMask, InMask, PendingPSOCacheCount);
 
 				return OldMask != InMask;
 			}
 			else
 			{
-				UE_LOG(LogRHI, Display, TEXT("ShaderPipelineCache::SetGameUsageMaskWithComparison failed to set a new mask because the game mask was not different"));
+				UE_LOGF(LogRHI, Display, "ShaderPipelineCache::SetGameUsageMaskWithComparison failed to set a new mask because the game mask was not different");
 			}
 		}
 		else
@@ -697,13 +729,13 @@ bool FShaderPipelineCache::SetGameUsageMaskWithComparison(uint64 InMask, FPSOMas
 			uint64 OldMask = FPipelineFileCacheManager::SetGameUsageMaskWithComparison(InMask, InComparisonFnPtr);
 			bMaskChanged |= OldMask != InMask;
 
-			UE_LOG(LogRHI, Display, TEXT("ShaderPipelineCache::SetGameUsageMaskWithComparison set a new mask but did not attempt to setup any tasks because there are no PSO caching tasks."));
+			UE_LOGF(LogRHI, Display, "ShaderPipelineCache::SetGameUsageMaskWithComparison set a new mask but did not attempt to setup any tasks because there are no PSO caching tasks.");
 			return OldMask != InMask;
 		}
 	}
 	else
 	{
-		UE_LOG(LogRHI, Display, TEXT("ShaderPipelineCache::SetGameUsageMaskWithComparison failed to set a new mask because the cache was not open or game mask is not enabled"));
+		UE_LOGF(LogRHI, Display, "ShaderPipelineCache::SetGameUsageMaskWithComparison failed to set a new mask because the cache was not open or game mask is not enabled");
 	}
 	
 	return bMaskChanged;
@@ -756,7 +788,7 @@ void FShaderPipelineCache::PauseBatching()
 	if (ShaderPipelineCache)
     {
         ShaderPipelineCache->PausedCount++;
-        UE_LOG(LogRHI, Display, TEXT("ShaderPipelineCache: Paused Batching. %d"), ShaderPipelineCache->PausedCount);
+        UE_LOGF(LogRHI, Display, "ShaderPipelineCache: Paused Batching. %d", ShaderPipelineCache->PausedCount);
         if (ShaderPipelineCache->PausedCount > 0)
         {
             ShaderPipelineCache->bPaused = true;
@@ -778,31 +810,39 @@ void FShaderPipelineCache::SetBatchMode(BatchMode Mode)
 	if (ShaderPipelineCache)
 	{
 		uint32 PreviousBatchSize = ShaderPipelineCache->BatchSize;
-		float PreviousBatchTime = ShaderPipelineCache->BatchTime;
-		switch (Mode)
+		float PreviousBatchTime = ShaderPipelineCache->BatchTime;		
+		if (UsePSOPrecachingThreadPool())
 		{
-			case BatchMode::Precompile:
+			BatchSize = CVarPSOFileCachePSOPrecacheThreadPool.GetValueOnAnyThread();
+			BatchTime = CVarPSOFileCachePSOPrecacheThreadPoolBatchTime.GetValueOnAnyThread();
+		}
+		else
+		{
+			switch (Mode)
 			{
-				ShaderPipelineCache->BatchSize = CVarPSOFileCachePrecompileBatchSize.GetValueOnAnyThread();
-				ShaderPipelineCache->BatchTime = CVarPSOFileCachePrecompileBatchTime.GetValueOnAnyThread();
-				break;
-			}
-			case BatchMode::Fast:
-			{
-				ShaderPipelineCache->BatchSize = CVarPSOFileCacheBatchSize.GetValueOnAnyThread();
-				ShaderPipelineCache->BatchTime = CVarPSOFileCacheBatchTime.GetValueOnAnyThread();
-				break;
-			}
-			case BatchMode::Background:
-			default:
-			{
-				ShaderPipelineCache->BatchSize = CVarPSOFileCacheBackgroundBatchSize.GetValueOnAnyThread();
-				ShaderPipelineCache->BatchTime = CVarPSOFileCacheBackgroundBatchTime.GetValueOnAnyThread();
-				break;
+				case BatchMode::Precompile:
+				{
+					ShaderPipelineCache->BatchSize = CVarPSOFileCachePrecompileBatchSize.GetValueOnAnyThread();
+					ShaderPipelineCache->BatchTime = CVarPSOFileCachePrecompileBatchTime.GetValueOnAnyThread();
+					break;
+				}
+				case BatchMode::Fast:
+				{
+					ShaderPipelineCache->BatchSize = CVarPSOFileCacheBatchSize.GetValueOnAnyThread();
+					ShaderPipelineCache->BatchTime = CVarPSOFileCacheBatchTime.GetValueOnAnyThread();
+					break;
+				}
+				case BatchMode::Background:
+				default:
+				{
+					ShaderPipelineCache->BatchSize = CVarPSOFileCacheBackgroundBatchSize.GetValueOnAnyThread();
+					ShaderPipelineCache->BatchTime = CVarPSOFileCacheBackgroundBatchTime.GetValueOnAnyThread();
+					break;
+				}
 			}
 		}
-		UE_CLOG(PreviousBatchSize != ShaderPipelineCache->BatchSize || PreviousBatchTime != ShaderPipelineCache->BatchTime, LogRHI, Log,
-			TEXT("ShaderPipelineCache: Batch mode changed (%d): Size: %d -> %d, Time: %f -> %f"), (uint32)Mode, PreviousBatchSize, ShaderPipelineCache->BatchSize, PreviousBatchTime, ShaderPipelineCache->BatchTime);
+		UE_CLOGF(PreviousBatchSize != ShaderPipelineCache->BatchSize || PreviousBatchTime != ShaderPipelineCache->BatchTime, LogRHI, Log,
+			"ShaderPipelineCache: Batch mode changed (%d): Size: %d -> %d, Time: %f -> %f", (uint32)Mode, PreviousBatchSize, ShaderPipelineCache->BatchSize, PreviousBatchTime, ShaderPipelineCache->BatchTime);
 	}
 }
 
@@ -811,10 +851,10 @@ void FShaderPipelineCache::ResumeBatching()
 	if (ShaderPipelineCache)
     {
         ShaderPipelineCache->PausedCount--;
-        UE_LOG(LogRHI, Display, TEXT("ShaderPipelineCache: Resumed Batching. %d"), ShaderPipelineCache->PausedCount);
+        UE_LOGF(LogRHI, Display, "ShaderPipelineCache: Resumed Batching. %d", ShaderPipelineCache->PausedCount);
         if (ShaderPipelineCache->PausedCount <= 0)
         {
-            UE_LOG(LogRHI, Display, TEXT("ShaderPipelineCache: Batching Resumed."));
+            UE_LOGF(LogRHI, Display, "ShaderPipelineCache: Batching Resumed.");
             ShaderPipelineCache->PausedCount = 0;
             ShaderPipelineCache->bPaused = false;
         }
@@ -853,7 +893,7 @@ bool FShaderPipelineCache::OpenPipelineFileCache(EShaderPlatform Platform)
 {
 	if (CVarPSOFileCacheOnlyOpenUserCache.GetValueOnAnyThread())
 	{
-		UE_LOG(LogRHI, Log, TEXT("Ignoring request to open static pipeline file cache because r.ShaderPipelineCache.OnlyOpenUserCache is set."));
+		UE_LOGF(LogRHI, Log, "Ignoring request to open static pipeline file cache because r.ShaderPipelineCache.OnlyOpenUserCache is set.");
 		return false;
 	}
 
@@ -915,7 +955,7 @@ bool FShaderPipelineCache::SavePipelineFileCache(FPipelineFileCacheManager::Save
 		FScopeLock Lock(&ShaderPipelineCache->Mutex);
 
 		bool bOK = FPipelineFileCacheManager::SavePipelineFileCache(Mode);
-		UE_CLOG(!bOK, LogRHI, Warning, TEXT("Failed to save shader pipeline cache for using save mode %d."), (uint32)Mode);
+		UE_CLOGF(!bOK, LogRHI, Warning, "Failed to save shader pipeline cache for using save mode %d.", (uint32)Mode);
 
 		ShaderPipelineCache->LastAutoSaveTime = FPlatformTime::Seconds();
 
@@ -959,7 +999,7 @@ void FShaderPipelineCache::ShaderLibraryStateChanged(ELibraryState State, EShade
 {
 	if (ShaderPipelineCache)
 	{
-		const FString PSOCacheName = UE::ShaderPipeline::LibNameToPSOFCName(PSOCacheBaseName, ComponentID);
+		const FString PSOCacheName = UE::ShaderLibrary::Private::GetShaderLibraryNameForChunk(PSOCacheBaseName, ComponentID);
 		// Key == Name for bundles PSOFCs
 		const FString& PSOCacheKey = PSOCacheName;
 
@@ -1004,16 +1044,50 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 	bool bOk = false;
 	
 	if(PSO.Verify())
-	{
+	{		
+		FString GlobalLibraryName(TEXT("Global"));
+
+		auto IsGlobalShader = [GlobalLibraryName](bool bGlobalShader, const FShaderHash& Hash)
+		{
+			return bGlobalShader && FShaderCodeLibrary::ContainsShaderCode(Hash, GlobalLibraryName);
+		};
+
+		auto ShouldCompilePSO = [PSO](bool bGlobalShader)
+		{
+			// Check if we should skip compiling this PSO due to PSO precaching state
+			if (GPSOPrecacheIncludeMode > 0)
+			{
+				bool bIsPrecached = PSO.PSOPrecacheResult == EPSOPrecacheResult::Complete;
+
+				// Include all global shaders when mode > 1
+				if (GPSOPrecacheIncludeMode > 1)
+				{
+					if (bIsPrecached && !bGlobalShader)
+					{
+						return false;
+					}
+				}
+				// Otherwise ignore all PSOs which are precached correctly
+				else if (bIsPrecached)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		};
+
 		if(FPipelineCacheFileFormatPSO::DescriptorType::Graphics == PSO.Type)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FShaderPipelineCache::PrecompileGraphics);
 
 			FGraphicsPipelineStateInitializer GraphicsInitializer;
+			bool bOnlyGlobalShaders = true;
+
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(STAT_FShaderPipelineCache_PrepareInitializer);
 
-				if (PSO.GraphicsDesc.MeshShader != FSHAHash())
+				if (PSO.GraphicsDesc.MeshShader != FShaderHash())
 				{
 					// Skip creation of mesh shaders if RHI doesn't support them
 					if (!GRHISupportsMeshShadersTier0)
@@ -1024,10 +1098,11 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 					FMeshShaderRHIRef MeshShader = FShaderCodeLibrary::CreateMeshShader(Platform, PSO.GraphicsDesc.MeshShader);
 					GraphicsInitializer.BoundShaderState.SetMeshShader(MeshShader);
 
-					if (PSO.GraphicsDesc.AmplificationShader != FSHAHash())
+					if (PSO.GraphicsDesc.AmplificationShader != FShaderHash())
 					{
 						FAmplificationShaderRHIRef AmplificationShader = FShaderCodeLibrary::CreateAmplificationShader(Platform, PSO.GraphicsDesc.AmplificationShader);
 						GraphicsInitializer.BoundShaderState.SetAmplificationShader(AmplificationShader);
+						bOnlyGlobalShaders = IsGlobalShader(bOnlyGlobalShaders, PSO.GraphicsDesc.AmplificationShader);
 					}
 				}
 				else
@@ -1036,27 +1111,30 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 					GraphicsInitializer.BoundShaderState.VertexDeclarationRHI = VertexDesc;
 
 					FVertexShaderRHIRef VertexShader;
-					if (PSO.GraphicsDesc.VertexShader != FSHAHash())
+					if (PSO.GraphicsDesc.VertexShader != FShaderHash())
 					{
 						VertexShader = FShaderCodeLibrary::CreateVertexShader(Platform, PSO.GraphicsDesc.VertexShader);
 						GraphicsInitializer.BoundShaderState.VertexShaderRHI = VertexShader;
+						bOnlyGlobalShaders = IsGlobalShader(bOnlyGlobalShaders, PSO.GraphicsDesc.VertexShader);
 					}
 
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 					FGeometryShaderRHIRef GeometryShader;
-					if (PSO.GraphicsDesc.GeometryShader != FSHAHash())
+					if (PSO.GraphicsDesc.GeometryShader != FShaderHash())
 					{
 						GeometryShader = FShaderCodeLibrary::CreateGeometryShader(Platform, PSO.GraphicsDesc.GeometryShader);
 						GraphicsInitializer.BoundShaderState.SetGeometryShader(GeometryShader);
+						bOnlyGlobalShaders = IsGlobalShader(bOnlyGlobalShaders, PSO.GraphicsDesc.GeometryShader);
 					}
 #endif
 				}
 
 				FPixelShaderRHIRef FragmentShader;
-				if (PSO.GraphicsDesc.FragmentShader != FSHAHash())
+				if (PSO.GraphicsDesc.FragmentShader != FShaderHash())
 				{
 					FragmentShader = FShaderCodeLibrary::CreatePixelShader(Platform, PSO.GraphicsDesc.FragmentShader);
 					GraphicsInitializer.BoundShaderState.PixelShaderRHI = FragmentShader;
+					bOnlyGlobalShaders = IsGlobalShader(bOnlyGlobalShaders, PSO.GraphicsDesc.FragmentShader);
 				}
 
 				auto BlendState = FShaderPipelineCache::Get()->GetOrCreateBlendState(PSO.GraphicsDesc.BlendState);
@@ -1083,6 +1161,9 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 				GraphicsInitializer.MultiViewCount = PSO.GraphicsDesc.MultiViewCount;
 				GraphicsInitializer.bHasFragmentDensityAttachment = PSO.GraphicsDesc.bHasFragmentDensityAttachment;
 
+				GraphicsInitializer.bAllowVariableRateShading = PSO.GraphicsDesc.bAllowVariableRateShading;
+				GraphicsInitializer.ShadingRate = PSO.GraphicsDesc.ShadingRate;
+
 				GraphicsInitializer.bDepthBounds = PSO.GraphicsDesc.bDepthBounds;
 
 				GraphicsInitializer.DepthStencilTargetFormat = PSO.GraphicsDesc.DepthStencilFormat;
@@ -1107,14 +1188,42 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 				}
 #endif
 			}
-			// Use SetGraphicsPipelineState to call down into PipelineStateCache and also handle the fallback case used by OpenGL.
-			// we lose track of our PSO precompile jobs through here. they may not be RHI dependencies and could persist beyond the next tick.
-			// GetNumActivePipelinePrecompileTasks() is tracking non-rhi dependent precompiles.
-			// It's being used for rate limiting and ensuring tasks are done before calling OnPrecompilationComplete delegate.
+
+			if (ShouldCompilePSO(bOnlyGlobalShaders))
 			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_FShaderPipelineCache_SetGraphicsPipelineState);
-				SetGraphicsPipelineState(RHICmdList, GraphicsInitializer, 0, EApplyRendertargetOption::DoNothing, false);
+				// Use SetGraphicsPipelineState to call down into PipelineStateCache and also handle the fallback case used by OpenGL.
+				// we lose track of our PSO precompile jobs through here. they may not be RHI dependencies and could persist beyond the next tick.
+				// GetNumActivePipelinePrecompileTasks() is tracking non-rhi dependent precompiles.
+				// It's being used for rate limiting and ensuring tasks are done before calling OnPrecompilationComplete delegate.
+				if (UsePSOPrecachingThreadPool())
+				{
+					// Remove file cache flag because it's going over precaching code path				
+					GraphicsInitializer.bFromPSOFileCache = false;
+					GraphicsInitializer.StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(GraphicsInitializer);
+
+					static FString BundledGlobalGraphicsPSOCollectorName = TEXT("BundledGlobalGraphicsPSO");
+					static FString BundledMeshPassGraphicsPSOCollectorName = TEXT("BundledMeshPassGraphicsPSO");
+
+					// Async compile requests
+					FPSOPrecacheRequestParams PrecacheRequestParams;
+					PrecacheRequestParams.PrecachePriority = bOnlyGlobalShaders ? EPSOPrecachePriority::High : EPSOPrecachePriority::Medium;
+					PrecacheRequestParams.InMemoryMode = bOnlyGlobalShaders ? EPSOPrecacheInMemoryMode::Cached : EPSOPrecacheInMemoryMode::Uncached;
+					PrecacheRequestParams.CollectorName = bOnlyGlobalShaders ? *BundledGlobalGraphicsPSOCollectorName : *BundledMeshPassGraphicsPSOCollectorName;
+					PipelineStateCache::PrecacheGraphicsPipelineState(GraphicsInitializer, PrecacheRequestParams);
+				}
+				else
+				{
+					QUICK_SCOPE_CYCLE_COUNTER(STAT_FShaderPipelineCache_SetGraphicsPipelineState);
+					SetGraphicsPipelineState(RHICmdList, GraphicsInitializer, 0, EApplyRendertargetOption::DoNothing, false);
+				}
+
+				INC_DWORD_STAT(STAT_GraphicPSOsCompiled);
 			}
+			else
+			{
+				INC_DWORD_STAT(STAT_GraphicPSOsSkipped);
+			}
+
 			bOk = true;
 		}
 		else if(FPipelineCacheFileFormatPSO::DescriptorType::Compute == PSO.Type)
@@ -1123,11 +1232,42 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 			
 			if (LIKELY(!GShaderPipelineCacheDoNotPrecompileComputePSO))
 			{
-				FComputeShaderRHIRef ComputeInitializer = FShaderCodeLibrary::CreateComputeShader(Platform, PSO.ComputeDesc.ComputeShader);
-				if (ComputeInitializer.IsValid())
+				FComputeShaderRHIRef ComputeShaderRef = FShaderCodeLibrary::CreateComputeShader(Platform, PSO.ComputeDesc.ComputeShader);
+				if (ComputeShaderRef.IsValid() && !ComputeShaderRef->HasSpecializationConstants())  // :todo-jn: add specialization support to CS precaching
 				{
-					FComputePipelineState* ComputeResult = PipelineStateCache::GetAndOrCreateComputePipelineState(RHICmdList, ComputeInitializer, true);
-					bOk = ComputeResult != nullptr;
+					bool bIsGlobalShader = IsGlobalShader(true, PSO.ComputeDesc.ComputeShader);
+
+					if (ShouldCompilePSO(bIsGlobalShader))
+					{
+						FComputePipelineStateInitializer ComputeInitializer(ComputeShaderRef);
+						if (UsePSOPrecachingThreadPool())
+						{
+							static FString BundledGlobalComputePSOCollectorName = TEXT("BundledGlobalComputePSO");
+							static FString BundledMeshPassComputePSOCollectorName = TEXT("BundledMeshPassComputePSO");
+						
+							FPSOPrecacheRequestParams PrecacheRequestParams;
+							PrecacheRequestParams.PrecachePriority = bIsGlobalShader ? EPSOPrecachePriority::High : EPSOPrecachePriority::Medium;
+							PrecacheRequestParams.InMemoryMode = bIsGlobalShader ? EPSOPrecacheInMemoryMode::Cached : EPSOPrecacheInMemoryMode::Uncached;
+							PrecacheRequestParams.CollectorName = bIsGlobalShader ? *BundledGlobalComputePSOCollectorName : *BundledMeshPassComputePSOCollectorName;
+
+							PipelineStateCache::PrecacheComputePipelineState(ComputeInitializer, PrecacheRequestParams);
+							bOk = true;
+						}
+						else
+						{
+							ComputeInitializer.bFromPSOFileCache = true;
+
+							FComputePipelineState* ComputeResult = PipelineStateCache::GetAndOrCreateComputePipelineState(RHICmdList, ComputeInitializer);
+							bOk = ComputeResult != nullptr;
+						}
+
+						INC_DWORD_STAT(STAT_ComputePSOsCompiled);
+					}
+					else
+					{
+						INC_DWORD_STAT(STAT_ComputePSOsSkipped);
+						bOk = true;
+					}
 				}
 			}
 			else
@@ -1191,7 +1331,7 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 #if !UE_BUILD_SHIPPING
 	else
 	{
-		UE_LOG(LogRHI, Warning, TEXT("FShaderPipelineCache::Precompile() - PSO Verify failure - Did not attempt to precompile"));
+		UE_LOGF(LogRHI, Warning, "FShaderPipelineCache::Precompile() - PSO Verify failure - Did not attempt to precompile");
 	}
 #endif
 	
@@ -1206,67 +1346,67 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 	return bOk;
 }
 
-bool UE::ShaderPipeline::CompileJob::PreloadShaders(TSet<FSHAHash>& OutRequiredShaders, bool &bOutCompatible)
+bool UE::ShaderPipeline::CompileJob::PreloadShaders(TSet<FShaderHash>& OutRequiredShaders, bool &bOutCompatible)
 {
-	static FSHAHash EmptySHA;
+	static FShaderHash EmptyHash;
 	bool bOK = true;
-	TArray<FSHAHash> ShadersToUnpreloadInCaseOfFailure;
+	TArray<FShaderHash> ShadersToUnpreloadInCaseOfFailure;
 
-	auto PreloadShader = [&bOK, &ShadersToUnpreloadInCaseOfFailure](const FSHAHash& ShaderHash, FShaderPipelineCacheArchive* ReadReqs)
+	auto PreloadShader = [&bOK, &ShadersToUnpreloadInCaseOfFailure](const FShaderHash& ShaderHash, FShaderPipelineCacheArchive* ReadReqs)
 	{
-		if (bOK && ShaderHash != EmptySHA)
+		if (bOK && ShaderHash != EmptyHash)
 		{
 			bOK &= FShaderCodeLibrary::PreloadShader(ShaderHash, ReadReqs);
 			if (bOK)
 			{
 				ShadersToUnpreloadInCaseOfFailure.Add(ShaderHash);
 			}
-			UE_CLOG(!bOK, LogRHI, Verbose, TEXT("Failed to read shader: %s"), *(ShaderHash.ToString()));
+			UE_CLOGF(!bOK, LogRHI, Verbose, "Failed to read shader: %ls", *(ShaderHash.ToString()));
 		}
 	};
 
 	if (PSO.Type == FPipelineCacheFileFormatPSO::DescriptorType::Graphics)
 	{
 		// See if the shaders exist in the current code libraries, before trying to load the shader data
-		if (PSO.GraphicsDesc.MeshShader != EmptySHA)
+		if (PSO.GraphicsDesc.MeshShader != EmptyHash)
 		{
 			OutRequiredShaders.Add(PSO.GraphicsDesc.MeshShader);
 			bOK &= FShaderCodeLibrary::ContainsShaderCode(PSO.GraphicsDesc.MeshShader);
-			UE_CLOG(!bOK, LogRHI, Verbose, TEXT("Failed to find MeshShader shader: %s"), *(PSO.GraphicsDesc.MeshShader.ToString()));
+			UE_CLOGF(!bOK, LogRHI, Verbose, "Failed to find MeshShader shader: %ls", *(PSO.GraphicsDesc.MeshShader.ToString()));
 
-			if (PSO.GraphicsDesc.AmplificationShader != EmptySHA)
+			if (PSO.GraphicsDesc.AmplificationShader != EmptyHash)
 			{
 				OutRequiredShaders.Add(PSO.GraphicsDesc.AmplificationShader);
 				bOK &= FShaderCodeLibrary::ContainsShaderCode(PSO.GraphicsDesc.AmplificationShader);
-				UE_CLOG(!bOK, LogRHI, Verbose, TEXT("Failed to find AmplificationShader shader: %s"), *(PSO.GraphicsDesc.AmplificationShader.ToString()));
+				UE_CLOGF(!bOK, LogRHI, Verbose, "Failed to find AmplificationShader shader: %ls", *(PSO.GraphicsDesc.AmplificationShader.ToString()));
 			}
 		}
-		else if (PSO.GraphicsDesc.VertexShader != EmptySHA)
+		else if (PSO.GraphicsDesc.VertexShader != EmptyHash)
 		{
 			OutRequiredShaders.Add(PSO.GraphicsDesc.VertexShader);
 			bOK &= FShaderCodeLibrary::ContainsShaderCode(PSO.GraphicsDesc.VertexShader);
-			UE_CLOG(!bOK, LogRHI, Verbose, TEXT("Failed to find VertexShader shader: %s"), *(PSO.GraphicsDesc.VertexShader.ToString()));
+			UE_CLOGF(!bOK, LogRHI, Verbose, "Failed to find VertexShader shader: %ls", *(PSO.GraphicsDesc.VertexShader.ToString()));
 
-			if (PSO.GraphicsDesc.GeometryShader != EmptySHA)
+			if (PSO.GraphicsDesc.GeometryShader != EmptyHash)
 			{
 				OutRequiredShaders.Add(PSO.GraphicsDesc.GeometryShader);
 				bOK &= FShaderCodeLibrary::ContainsShaderCode(PSO.GraphicsDesc.GeometryShader);
-				UE_CLOG(!bOK, LogRHI, Verbose, TEXT("Failed to find GeometryShader shader: %s"), *(PSO.GraphicsDesc.GeometryShader.ToString()));
+				UE_CLOGF(!bOK, LogRHI, Verbose, "Failed to find GeometryShader shader: %ls", *(PSO.GraphicsDesc.GeometryShader.ToString()));
 			}
 		}
 		else
 		{
 			// if we don't have a vertex shader then we won't bother to add any shaders to the list of outstanding shaders to load
 			// Later on this PSO will be killed forever because it is truly bogus.
-			UE_LOG(LogRHI, Error, TEXT("PSO Entry has no vertex shader!"));
+			UE_LOGF(LogRHI, Error, "PSO Entry has no vertex shader!");
 			bOK = false;
 		}
 
-		if (PSO.GraphicsDesc.FragmentShader != EmptySHA)
+		if (PSO.GraphicsDesc.FragmentShader != EmptyHash)
 		{
 			OutRequiredShaders.Add(PSO.GraphicsDesc.FragmentShader);
 			bOK &= FShaderCodeLibrary::ContainsShaderCode(PSO.GraphicsDesc.FragmentShader);
-			UE_CLOG(!bOK, LogRHI, Verbose, TEXT("Failed to find FragmentShader shader: %s"), *(PSO.GraphicsDesc.FragmentShader.ToString()));
+			UE_CLOGF(!bOK, LogRHI, Verbose, "Failed to find FragmentShader shader: %ls", *(PSO.GraphicsDesc.FragmentShader.ToString()));
 		}
 
 		// If everything is OK then we can issue reads of the actual shader code
@@ -1278,7 +1418,7 @@ bool UE::ShaderPipeline::CompileJob::PreloadShaders(TSet<FSHAHash>& OutRequiredS
 	}
 	else if (PSO.Type == FPipelineCacheFileFormatPSO::DescriptorType::Compute)
 	{
-		if (PSO.ComputeDesc.ComputeShader != EmptySHA)
+		if (PSO.ComputeDesc.ComputeShader != EmptyHash)
 		{
 			OutRequiredShaders.Add(PSO.ComputeDesc.ComputeShader);
 			PreloadShader(PSO.ComputeDesc.ComputeShader, ReadRequests);
@@ -1286,14 +1426,14 @@ bool UE::ShaderPipeline::CompileJob::PreloadShaders(TSet<FSHAHash>& OutRequiredS
 		else
 		{
 			bOK = false;
-			UE_LOG(LogRHI, Error, TEXT("Invalid PSO entry in pipeline cache!"));
+			UE_LOGF(LogRHI, Error, "Invalid PSO entry in pipeline cache!");
 		}
 	}
 	else if (PSO.Type == FPipelineCacheFileFormatPSO::DescriptorType::RayTracing)
 	{
 		if (IsRayTracingEnabled())
 		{
-			if (PSO.RayTracingDesc.ShaderHash != EmptySHA)
+			if (PSO.RayTracingDesc.ShaderHash != EmptyHash)
 			{
 				OutRequiredShaders.Add(PSO.RayTracingDesc.ShaderHash);
 				PreloadShader(PSO.RayTracingDesc.ShaderHash, ReadRequests);
@@ -1301,7 +1441,7 @@ bool UE::ShaderPipeline::CompileJob::PreloadShaders(TSet<FSHAHash>& OutRequiredS
 			else
 			{
 				bOK = false;
-				UE_LOG(LogRHI, Error, TEXT("Invalid PSO entry in pipeline cache!"));
+				UE_LOGF(LogRHI, Error, "Invalid PSO entry in pipeline cache!");
 			}
 		}
 		else
@@ -1312,12 +1452,12 @@ bool UE::ShaderPipeline::CompileJob::PreloadShaders(TSet<FSHAHash>& OutRequiredS
 	else
 	{
 		bOK = false;
-		UE_LOG(LogRHI, Error, TEXT("Invalid PSO entry in pipeline cache!"));
+		UE_LOGF(LogRHI, Error, "Invalid PSO entry in pipeline cache!");
 	}
 
 	if (!bOK)
 	{
-		for (const FSHAHash& PreloadedShader : ShadersToUnpreloadInCaseOfFailure)
+		for (const FShaderHash& PreloadedShader : ShadersToUnpreloadInCaseOfFailure)
 		{
 			FShaderCodeLibrary::ReleasePreloadedShader(PreloadedShader);
 		}
@@ -1332,11 +1472,11 @@ void UE::ShaderPipeline::CompileJob::ReleasePreloadedShaders()
 {
 	if (bShadersPreloaded)
 	{
-		static FSHAHash EmptySHA;
+		static FShaderHash EmptyHash;
 
-		auto ReleasePreloadedShader = [](const FSHAHash& ShaderHash)
+		auto ReleasePreloadedShader = [](const FShaderHash& ShaderHash)
 		{
-			if (ShaderHash != EmptySHA)
+			if (ShaderHash != EmptyHash)
 			{
 				FShaderCodeLibrary::ReleasePreloadedShader(ShaderHash);
 			}
@@ -1394,7 +1534,7 @@ void FShaderPipelineCacheTask::PreparePipelineBatch(TDoubleLinkedList<FPipelineC
 			bool bCompatible = true;
 	
             // Shaders required.
-            TSet<FSHAHash> RequiredShaders;
+            TSet<FShaderHash> RequiredShaders;
 			
 			UE::ShaderPipeline::CompileJob AsyncJob;
 			AsyncJob.PSO = PSO;
@@ -1421,7 +1561,7 @@ void FShaderPipelineCacheTask::PreparePipelineBatch(TDoubleLinkedList<FPipelineC
 				}
 				else if (bCompatible)
 				{
-					UE_LOG(LogRHI, Error, TEXT("Invalid PSO entry in pipeline cache: %u!"), PSORead->Hash);
+					UE_LOGF(LogRHI, Error, "Invalid PSO entry in pipeline cache: %u!", PSORead->Hash);
 				}
 				// Go to async shutdown instead - some shader code reads may have been requested - let it handle this
 				UE::ShaderPipeline::FShutdownContainer::Get()->AbandonCompileJob(MoveTemp(AsyncJob));
@@ -1432,7 +1572,7 @@ void FShaderPipelineCacheTask::PreparePipelineBatch(TDoubleLinkedList<FPipelineC
 		}
         else if (!PSORead->bValid)
         {
-            UE_LOG(LogRHI, Error, TEXT("Invalid PSO entry in pipeline cache: %u!"), PSORead->Hash);
+            UE_LOGF(LogRHI, Error, "Invalid PSO entry in pipeline cache: %u!", PSORead->Hash);
             
             // Invalid PSOs can be deleted
 			TotalActiveTasks--;
@@ -1483,7 +1623,7 @@ bool FShaderPipelineCacheTask::ReadyForPrecompile()
 		&& PipelineStateCache::GetNumActivePipelinePrecompileTasks() < GMinPipelinePrecompileTasksInFlightThreshold;
 }
 
-void FShaderPipelineCacheTask::PrecompilePipelineBatch()
+void FShaderPipelineCacheTask::PrecompilePipelineBatch(FRHICommandListImmediate& RHICmdList)
 {
 	INC_DWORD_STAT(STAT_PreCompileBatchTotal);
 	INC_DWORD_STAT(STAT_PreCompileBatchNum);
@@ -1498,10 +1638,8 @@ void FShaderPipelineCacheTask::PrecompilePipelineBatch()
 		
 		check(CompileTask.ReadRequests && CompileTask.ReadRequests->PollExternalReadDependencies());
 		
-		FRHICommandListImmediate& RHICmdList = GRHICommandList.GetImmediateCommandList();
-		
 		uint32 PSOHash = GetTypeHash(CompileTask.PSO);
-		UE_LOG(LogRHI, Verbose, TEXT("Precompiling PSO %u (type %d) (%d/%d)"), PSOHash, int(CompileTask.PSO.Type), i+1, NumToPrecompile);
+		UE_LOGF(LogRHI, Verbose, "Precompiling PSO %u (type %d) (%d/%d)", PSOHash, int(CompileTask.PSO.Type), i+1, NumToPrecompile);
 		Precompile(RHICmdList, GMaxRHIShaderPlatform, CompileTask.PSO);
 		FShaderPipelineCache::Get()->CompiledHashes.Add(PSOHash);
 
@@ -1585,27 +1723,35 @@ FShaderPipelineCache::FShaderPipelineCache(EShaderPlatform Platform)
     SET_DWORD_STAT(STAT_ShaderPipelineWaitingTaskCount, 0);
     SET_DWORD_STAT(STAT_ShaderPipelineActiveTaskCount, 0);
 	
-	int32 Mode = CVarPSOFileCacheStartupMode.GetValueOnAnyThread();
-	switch (Mode)
+	if (UsePSOPrecachingThreadPool())
 	{
-		case 0:
-			BatchSize = CVarPSOFileCacheBatchSize.GetValueOnAnyThread();
-			BatchTime = CVarPSOFileCacheBatchTime.GetValueOnAnyThread();
-			PausedCount = 1;
-			bPaused = true;
-			UE_LOG(LogRHI, Display, TEXT("ShaderPipelineCache: Starting paused. %d"), PausedCount);
-			break;
-		case 2:
-			BatchSize = CVarPSOFileCacheBackgroundBatchSize.GetValueOnAnyThread();
-			BatchTime = CVarPSOFileCacheBackgroundBatchTime.GetValueOnAnyThread();
-			break;
-		case 1:
-		default:
-			BatchSize = CVarPSOFileCacheBatchSize.GetValueOnAnyThread();
-			BatchTime = CVarPSOFileCacheBatchTime.GetValueOnAnyThread();
-			break;
+		BatchSize = CVarPSOFileCachePSOPrecacheThreadPool.GetValueOnAnyThread();
+		BatchTime = CVarPSOFileCachePSOPrecacheThreadPoolBatchTime.GetValueOnAnyThread();
 	}
-	
+	else
+	{
+		int32 Mode = CVarPSOFileCacheStartupMode.GetValueOnAnyThread();
+		switch (Mode)
+		{
+			case 0:
+				BatchSize = CVarPSOFileCacheBatchSize.GetValueOnAnyThread();
+				BatchTime = CVarPSOFileCacheBatchTime.GetValueOnAnyThread();
+				PausedCount = 1;
+				bPaused = true;
+				UE_LOGF(LogRHI, Display, "ShaderPipelineCache: Starting paused. %d", PausedCount);
+				break;
+			case 2:
+				BatchSize = CVarPSOFileCacheBackgroundBatchSize.GetValueOnAnyThread();
+				BatchTime = CVarPSOFileCacheBackgroundBatchTime.GetValueOnAnyThread();
+				break;
+			case 1:
+			default:
+				BatchSize = CVarPSOFileCacheBatchSize.GetValueOnAnyThread();
+				BatchTime = CVarPSOFileCacheBatchTime.GetValueOnAnyThread();
+				break;
+		}
+	}
+
 	FString StableShaderKeyFile;
 	if (FParse::Value(FCommandLine::Get(), TEXT("-shkfile="), StableShaderKeyFile) && !StableShaderKeyFile.IsEmpty())
 	{
@@ -1746,7 +1892,7 @@ void FShaderPipelineCache::BeginNextPrecompileCacheTaskInternal()
 		PendingPrecompilePSOCacheKeys.RemoveAtSwap(0);
 		FShaderPipelineCacheTask* NextPrecompileTask = ShaderCacheTasks.Find(CurrentPrecompilingPSOFCKey)->Get();
 		check(NextPrecompileTask->bReady);
-		UE_LOG(LogRHI, Log, TEXT("FShaderPipelineCache::BeginNextPrecompileCacheTask() - %s begining compile."), *CurrentPrecompilingPSOFCKey);			
+		UE_LOGF(LogRHI, Log, "FShaderPipelineCache::BeginNextPrecompileCacheTask() - %ls begining compile.", *CurrentPrecompilingPSOFCKey);			
 		NextPrecompileTask->BeginPrecompilingPipelineCache();
 
 		// FShaderPipelineCache::OnCachePreOpen can set bReady=false, if so we cannot precompile that task.
@@ -1757,7 +1903,7 @@ void FShaderPipelineCache::BeginNextPrecompileCacheTaskInternal()
 		}
 		else
 		{
-			UE_LOG(LogRHI, Warning, TEXT("FShaderPipelineCache::BeginNextPrecompileCacheTask() - skipping %s, not ready for precompile."), *CurrentPrecompilingPSOFCKey);
+			UE_LOGF(LogRHI, Warning, "FShaderPipelineCache::BeginNextPrecompileCacheTask() - skipping %ls, not ready for precompile.", *CurrentPrecompilingPSOFCKey);
 			CurrentPrecompilingPSOFCKey.Empty();
 		}
 	}
@@ -1765,7 +1911,7 @@ void FShaderPipelineCache::BeginNextPrecompileCacheTaskInternal()
 	if (PendingPrecompilePSOCacheKeys.IsEmpty() && CurrentPrecompilingPSOFCKey.IsEmpty())
 	{
 		// all jobs done.
-		UE_LOG(LogRHI, Log, TEXT("FShaderPipelineCache::BeginNextPrecompileCacheTask() - Finished, no jobs remaining."));
+		UE_LOGF(LogRHI, Log, "FShaderPipelineCache::BeginNextPrecompileCacheTask() - Finished, no jobs remaining.");
 		bHasShaderPipelineTask = false;
 	}
 }
@@ -1811,7 +1957,7 @@ void FShaderPipelineCache::Tick(FRHICommandListImmediate& RHICmdList, float Delt
 
 		if (bHasCurrentCacheTaskCompleted)
 		{
-			UE_LOG(LogRHI, Warning, TEXT("FShaderPipelineCache %s completed %u tasks in %.2fs (%.2fs wall time since intial open)."), *CurrentCacheTask->PSOCacheKey, (uint32)FShaderPipelineCacheTask::TotalCompleteTasks, FPlatformTime::ToSeconds64(FShaderPipelineCacheTask::TotalPrecompileTime), FShaderPipelineCacheTask::TotalPrecompileWallTime);
+			UE_LOGF(LogRHI, Warning, "FShaderPipelineCache %ls completed %u tasks in %.2fs (%.2fs wall time since intial open).", *CurrentCacheTask->PSOCacheKey, (uint32)FShaderPipelineCacheTask::TotalCompleteTasks, FPlatformTime::ToSeconds64(FShaderPipelineCacheTask::TotalPrecompileTime), FShaderPipelineCacheTask::TotalPrecompileWallTime);
 			if (OnPrecompilationComplete.IsBound())
 			{
 				OnPrecompilationComplete.Broadcast((uint32)FShaderPipelineCacheTask::TotalCompleteTasks, FPlatformTime::ToSeconds64(FShaderPipelineCacheTask::TotalPrecompileTime), CurrentCacheTask->PrecompileContext);
@@ -1859,7 +2005,7 @@ void FShaderPipelineCache::Tick(FRHICommandListImmediate& RHICmdList, float Delt
 
 	if(CurrentCacheTask)
 	{
-		CurrentCacheTask->Tick(DeltaTime);
+		CurrentCacheTask->Tick(RHICmdList, DeltaTime);
 	}
 }
 
@@ -1869,7 +2015,7 @@ void FShaderPipelineCache::Tick(float DeltaTime)
 	Tick(FRHICommandListImmediate::Get(), DeltaTime);
 }
 
-void FShaderPipelineCacheTask::Tick(float DeltaTime)
+void FShaderPipelineCacheTask::Tick(FRHICommandListImmediate& RHICmdList, float DeltaTime)
 {
 	if (PrecompileStartTime > 0.0)
 	{
@@ -1888,7 +2034,7 @@ void FShaderPipelineCacheTask::Tick(float DeltaTime)
 		
 		uint32 Start = FPlatformTime::Cycles();
 
-		PrecompilePipelineBatch();
+		PrecompilePipelineBatch(RHICmdList);
 
 		uint32 End = FPlatformTime::Cycles();
 
@@ -1907,7 +2053,7 @@ void FShaderPipelineCacheTask::Tick(float DeltaTime)
 				}
 				else
 				{
-					UE_LOG(LogRHI, Warning, TEXT("FShaderPipelineCache: Cannot reduce BatchSize below 1 to meet target of %f ms, elapsed time was %f ms)"), FShaderPipelineCache::BatchTime, ElapsedMs);
+					UE_LOGF(LogRHI, Warning, "FShaderPipelineCache: Cannot reduce BatchSize below 1 to meet target of %f ms, elapsed time was %f ms)", FShaderPipelineCache::BatchTime, ElapsedMs);
 				}
 			}
 		}
@@ -1930,7 +2076,7 @@ void FShaderPipelineCacheTask::Tick(float DeltaTime)
             for (int32 Index = OrderedCompileTasks.Num() - 1; Index >= 0 && Num > 0; --Index)
             {
                 bool bHasShaders = true;
-                for (FSHAHash const& Hash : OrderedCompileTasks[Index].Shaders)
+                for (FShaderHash const& Hash : OrderedCompileTasks[Index].Shaders)
                 {
                     bHasShaders &= FShaderCodeLibrary::ContainsShaderCode(Hash);
                 }
@@ -1956,7 +2102,7 @@ void FShaderPipelineCacheTask::Tick(float DeltaTime)
 
         if (static_cast<uint32>(FetchTasks.Num()) > FShaderPipelineCache::BatchSize)
         {
-            UE_LOG(LogRHI, Warning, TEXT("FShaderPipelineCache: Attempting to pre-compile more jobs (%d) than the batch size (%d)"), FetchTasks.Num(), FShaderPipelineCache::BatchSize);
+            UE_LOGF(LogRHI, Warning, "FShaderPipelineCache: Attempting to pre-compile more jobs (%d) than the batch size (%d)", FetchTasks.Num(), FShaderPipelineCache::BatchSize);
         }
         
 		PreparePipelineBatch(FetchTasks);
@@ -1971,7 +2117,7 @@ void FShaderPipelineCacheTask::Tick(float DeltaTime)
 			CompletedMasks.Add(Mask, &bAlreadyInSet);
 			if(!bAlreadyInSet)
 			{
-				UE_LOG(LogRHI, Display, TEXT("ShaderPipelineCache: GameUsageMask [%llu] precompile complete."), Mask);
+				UE_LOGF(LogRHI, Display, "ShaderPipelineCache: GameUsageMask [%llu] precompile complete.", Mask);
 			}
 		}
 	}
@@ -2085,13 +2231,13 @@ void FShaderPipelineCacheTask::BeginPrecompilingPipelineCache()
 		int64 EligibleTaskCount = LocalPreFetchedTasks.Num();
 
 		// Only interested in global shaders when PSO precaching is enabled
-		FString LibraryName(TEXT("Global"));
+		FString LibraryName("Global");
 
 		int32 MissingShaders = 0;
 		int32 NewSize = Algo::StableRemoveIf(LocalPreFetchedTasks, [&MissingShaders, LibraryName](FPipelineCachePSOHeader& Task)
 		{
 			bool bHasShaders = true;
-			for (FSHAHash const& Hash : Task.Shaders)
+			for (FShaderHash const& Hash : Task.Shaders)
 			{
 				if (PipelineStateCache::IsPSOPrecachingEnabled() && CVarPSOGlobalShadersOnlyWhenPSOPrecaching.GetValueOnAnyThread() > 0)
 				{
@@ -2143,7 +2289,7 @@ void FShaderPipelineCacheTask::BeginPrecompilingPipelineCache()
 	}
 	else
 	{
-		UE_LOG(LogRHI, Display, TEXT("FShaderPipelineCache pipeline cache %s - precompile deferred on UsageMask."), *PSOCacheKey);
+		UE_LOGF(LogRHI, Display, "FShaderPipelineCache pipeline cache %ls - precompile deferred on UsageMask.", *PSOCacheKey);
 	}
 }
 
@@ -2179,7 +2325,7 @@ bool FShaderPipelineCacheTask::OnShaderLibraryStateChanged(FShaderPipelineCache:
 		// for bundled files the key == name
 		const FString& Key = Name;
 		bool bDidOpen = Open(Key, Name, Platform);
-		UE_LOG(LogRHI, Display, TEXT("Shader library state change %d, pipeline cache %s was opened=%d"), State, *Name, bDidOpen);
+		UE_LOGF(LogRHI, Display, "Shader library state change %d, pipeline cache %ls was opened=%d", State, *Name, bDidOpen);
 		return bDidOpen;
 	}
 

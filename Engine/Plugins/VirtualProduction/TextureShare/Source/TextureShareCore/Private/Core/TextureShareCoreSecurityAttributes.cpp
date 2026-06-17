@@ -108,7 +108,7 @@ bool FWindowsSecurityAttributesHelper::Initialize(const ETextureShareSecurityAtt
 		0, 0, 0, 0, 0, 0, 0,
 		&pEveryoneSID))
 	{
-		UE_LOG(LogTextureShareCoreWindows, Error, TEXT("AllocateAndInitializeSid Error %u"), GetLastError());
+		UE_LOGF(LogTextureShareCoreWindows, Error, "AllocateAndInitializeSid Error %u", GetLastError());
 		Release();
 
 		return false;
@@ -132,7 +132,7 @@ bool FWindowsSecurityAttributesHelper::Initialize(const ETextureShareSecurityAtt
 		0, 0, 0, 0, 0, 0,
 		&pAdminSID))
 	{
-		UE_LOG(LogTextureShareCoreWindows, Error, TEXT("AllocateAndInitializeSid Error %u"), GetLastError());
+		UE_LOGF(LogTextureShareCoreWindows, Error, "AllocateAndInitializeSid Error %u", GetLastError());
 		Release();
 
 		return false;
@@ -152,7 +152,7 @@ bool FWindowsSecurityAttributesHelper::Initialize(const ETextureShareSecurityAtt
 	dwRes = SetEntriesInAcl(2, ExplicitAccess, NULL, &pACL);
 	if (ERROR_SUCCESS != dwRes)
 	{
-		UE_LOG(LogTextureShareCoreWindows, Error, TEXT("SetEntriesInAcl Error %u"), GetLastError());
+		UE_LOGF(LogTextureShareCoreWindows, Error, "SetEntriesInAcl Error %u", GetLastError());
 		Release();
 
 		return false;
@@ -163,7 +163,7 @@ bool FWindowsSecurityAttributesHelper::Initialize(const ETextureShareSecurityAtt
 	SecurityDescriptorPtr = (PSECURITY_DESCRIPTOR)LocalAlloc(LPTR, SECURITY_DESCRIPTOR_MIN_LENGTH);
 	if (NULL == SecurityDescriptorPtr)
 	{
-		UE_LOG(LogTextureShareCoreWindows, Error, TEXT("LocalAlloc Error %u"), GetLastError());
+		UE_LOGF(LogTextureShareCoreWindows, Error, "LocalAlloc Error %u", GetLastError());
 		Release();
 
 		return false;
@@ -172,7 +172,7 @@ bool FWindowsSecurityAttributesHelper::Initialize(const ETextureShareSecurityAtt
 
 	if (!InitializeSecurityDescriptor(SecurityDescriptorPtr, SECURITY_DESCRIPTOR_REVISION))
 	{
-		UE_LOG(LogTextureShareCoreWindows, Error, TEXT("InitializeSecurityDescriptor Error %u"), GetLastError());
+		UE_LOGF(LogTextureShareCoreWindows, Error, "InitializeSecurityDescriptor Error %u", GetLastError());
 		Release();
 
 		return false;
@@ -184,7 +184,7 @@ bool FWindowsSecurityAttributesHelper::Initialize(const ETextureShareSecurityAtt
 		pACL,
 		false))   // not a default DACL 
 	{
-		UE_LOG(LogTextureShareCoreWindows, Error, TEXT("SetSecurityDescriptorDacl Error %u"), GetLastError());
+		UE_LOGF(LogTextureShareCoreWindows, Error, "SetSecurityDescriptorDacl Error %u", GetLastError());
 		Release();
 
 		return false;

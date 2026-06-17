@@ -88,8 +88,7 @@ namespace Audio
 	{
 		ensure(SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), NULL, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&DeviceEnumerator))) && DeviceEnumerator);
 		
-		EnumerateEndpoints();
-		EnumerateDefaults();
+		Refresh();
 	}
 
 	FWindowsMMDeviceCache::FWindowsMMDeviceCache() :
@@ -97,6 +96,32 @@ namespace Audio
 	{
 	}
 
+	void FWindowsMMDeviceCache::Refresh()
+	{
+		UE_LOGF(LogAudioEnumeration, Display, "Refreshing FWindowsMMDeviceCache");
+		// Hold the write lock across both phases so a reader landing between
+		// the two cannot observe a fully repopulated Cache map paired with
+		// stale DefaultRenderId / DefaultCaptureId arrays.
+		FWriteScopeLock WriteLock(CacheMutationLock);
+		EnumerateEndpoints_NoLock();
+		EnumerateDefaults_NoLock();
+	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	void FWindowsMMDeviceCache::EnumerateEndpoints()
+	{
+		// Deprecated wrapper: takes the lock then forwards to the no-lock implementation.
+		FWriteScopeLock WriteLock(CacheMutationLock);
+		EnumerateEndpoints_NoLock();
+	}
+
+	void FWindowsMMDeviceCache::EnumerateDefaults()
+	{
+		// Deprecated wrapper: takes the lock then forwards to the no-lock implementation.
+		FWriteScopeLock WriteLock(CacheMutationLock);
+		EnumerateDefaults_NoLock();
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool FWindowsMMDeviceCache::EnumerateChannelMask(uint32 InMask, FCacheEntry& OutInfo)
 	{
@@ -151,7 +176,7 @@ namespace Audio
 		// We didn't match channel masks for all channels, revert to a default ordering
 		if (ChanCount < (uint32)OutInfo.NumChannels)
 		{
-			UE_CLOG(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Warning, TEXT("FWindowsMMDeviceCache: Did not find the channel type flags for audio device '%s'. Reverting to a default channel ordering."), *OutInfo.FriendlyName);
+			UE_CLOGF(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Warning, "FWindowsMMDeviceCache: Did not find the channel type flags for audio device '%ls'. Reverting to a default channel ordering.", *OutInfo.FriendlyName);
 
 			OutInfo.OutputChannels.Reset();
 
@@ -308,7 +333,7 @@ namespace Audio
 			else
 			{
 				// Log a warning if this device is active as we failed to ask for a format
-				UE_CLOG(DeviceState == DEVICE_STATE_ACTIVE, LogAudioEnumeration, Warning, TEXT("FWindowsMMDeviceCache: Failed to get Format for active device '%s'"), *OutInfo.FriendlyName);
+				UE_CLOGF(DeviceState == DEVICE_STATE_ACTIVE, LogAudioEnumeration, Warning, "FWindowsMMDeviceCache: Failed to get Format for active device '%ls'", *OutInfo.FriendlyName);
 			}
 		}
 
@@ -331,7 +356,7 @@ namespace Audio
 		HRESULT Result = InDevice->Activate(__uuidof(IDeviceTopology), CLSCTX_ALL, NULL, (void**)&RenderEndpointTopology);
 		if (FAILED(Result))
 		{
-			UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache::EnumerateHardwareTopology failed to fetch IDeviceTopology: 0x%x"), Result);
+			UE_LOGF(LogAudioEnumeration, Verbose, "FWindowsMMDeviceCache::EnumerateHardwareTopology failed to fetch IDeviceTopology: 0x%x", Result);
 			return false;
 		}
 
@@ -339,7 +364,7 @@ namespace Audio
 		Result = RenderEndpointTopology->GetConnector(0, &Connector);
 		if (FAILED(Result))
 		{
-			UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache::EnumerateHardwareTopology failed to fetch connector: 0x%x"), Result);
+			UE_LOGF(LogAudioEnumeration, Verbose, "FWindowsMMDeviceCache::EnumerateHardwareTopology failed to fetch connector: 0x%x", Result);
 			return false;
 		}
 
@@ -347,7 +372,7 @@ namespace Audio
 		Result = Connector->GetDeviceIdConnectedTo(&RenderFilterId);
 		if (FAILED(Result) || !RenderFilterId)
 		{
-			UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache::EnumerateHardwareTopology failed to fetch render filter Id: 0x%x"), Result);
+			UE_LOGF(LogAudioEnumeration, Verbose, "FWindowsMMDeviceCache::EnumerateHardwareTopology failed to fetch render filter Id: 0x%x", Result);
 			return false;
 		}
 
@@ -358,7 +383,7 @@ namespace Audio
 		Result = DeviceEnumerator->GetDevice(*TempFilterId, &RenderDevnode);
 		if (FAILED(Result))
 		{
-			UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache::EnumerateHardwareTopology failed to fetch render node: 0x%x"), Result);
+			UE_LOGF(LogAudioEnumeration, Verbose, "FWindowsMMDeviceCache::EnumerateHardwareTopology failed to fetch render node: 0x%x", Result);
 			return false;
 		}
 
@@ -366,7 +391,7 @@ namespace Audio
 		Result = RenderDevnode->OpenPropertyStore(STGM_READ, &PropertyStore);
 		if (FAILED(Result))
 		{
-			UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache::EnumerateHardwareTopology failed to open property store: 0x%x"), Result);
+			UE_LOGF(LogAudioEnumeration, Verbose, "FWindowsMMDeviceCache::EnumerateHardwareTopology failed to open property store: 0x%x", Result);
 			return false;
 		}
 
@@ -375,7 +400,7 @@ namespace Audio
 		Result = PropertyStore->GetValue(PKEY_Device_InstanceId, &HardwareId);
 		if (FAILED(Result) || !HardwareId.pwszVal)
 		{
-			UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache::EnumerateHardwareTopology failed to fetch hardward Id: 0x%x"), Result);
+			UE_LOGF(LogAudioEnumeration, Verbose, "FWindowsMMDeviceCache::EnumerateHardwareTopology failed to fetch hardward Id: 0x%x", Result);
 			return false;
 		}
 
@@ -390,10 +415,11 @@ namespace Audio
 	#endif //PLATFORM_WINDOWS
 	}
 
-	void FWindowsMMDeviceCache::EnumerateEndpoints()
+	void FWindowsMMDeviceCache::EnumerateEndpoints_NoLock()
 	{
 		SCOPED_NAMED_EVENT(FWindowsMMDeviceCache_EnumerateEndpoints, FColor::Blue);
 
+		// Caller must hold CacheMutationLock for write.
 		// Build a new cache from scratch.
 		TMap<FName, FCacheEntry> NewCache;
 
@@ -426,7 +452,7 @@ namespace Audio
 								EnumerateHardwareTopology(Device, Info);
 							}
 
-							UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache: %s Device '%s' ID='%s'"),
+							UE_LOGF(LogAudioEnumeration, Verbose, "FWindowsMMDeviceCache: %ls Device '%ls' ID='%ls'",
 								Info.Type == EDeviceEndpointType::Capture ? TEXT("Capture") :
 								Info.Type == EDeviceEndpointType::Render ? TEXT("Render") :
 								TEXT("UNKNOWN!"),
@@ -441,19 +467,16 @@ namespace Audio
 				}
 			}
 
-			// Finally, Replace cache with new one.
-			{
-				FWriteScopeLock Lock(CacheMutationLock);
-				Cache = MoveTemp(NewCache);
-			}
+			// Finally, Replace cache with new one. Caller already holds the write lock.
+			Cache = MoveTemp(NewCache);
 		}
 	}
 
-	void FWindowsMMDeviceCache::EnumerateDefaults()
+	void FWindowsMMDeviceCache::EnumerateDefaults_NoLock()
 	{
 		if (!DeviceEnumerator.IsValid())
 		{
-			UE_LOG(LogAudioEnumeration, Warning, TEXT("FWindowsMMDeviceCache::EnumerateDefaults() NULL device enumerator"));
+			UE_LOGF(LogAudioEnumeration, Warning, "FWindowsMMDeviceCache::EnumerateDefaults() NULL device enumerator");
 			return;
 		}
 		
@@ -475,26 +498,25 @@ namespace Audio
 				}
 				else
 				{
-					UE_LOG(LogAudioEnumeration, Display, TEXT("FWindowsMMDeviceCache::EnumerateDefaults() NULL default device for InDataFlow: %d InRole: %d"), InDataFlow, InRole);
+					UE_LOGF(LogAudioEnumeration, Display, "FWindowsMMDeviceCache::EnumerateDefaults() NULL default device for InDataFlow: %d InRole: %d", InDataFlow, InRole);
 				}
 			}
 			return bSuccess;
 		};
 
-		// Get defaults (render, capture).
-		FWriteScopeLock Lock(CacheMutationLock);
+		// Get defaults (render, capture). Caller must hold CacheMutationLock for write.
 		static_assert((int32)EAudioDeviceRole::COUNT == ERole_enum_count, "EAudioDeviceRole should be the same as ERole");
 		for (int32 i = 0; i < ERole_enum_count; ++i)
 		{
 			FName DeviceIdName;
 			if (GetDefaultDeviceID(eRender, static_cast<ERole>(i), DeviceIdName))
 			{
-				UE_CLOG(!DeviceIdName.IsNone(), LogAudioEnumeration, Display, TEXT("FWindowsMMDeviceCache: Default Render Role='%s', Device='%s'"), ToString((EAudioDeviceRole)i), *GetFriendlyName(DeviceIdName));
+				UE_CLOGF(!DeviceIdName.IsNone(), LogAudioEnumeration, Display, "FWindowsMMDeviceCache: Default Render Role='%ls', Device='%ls'", ToString((EAudioDeviceRole)i), *GetFriendlyName(DeviceIdName));
 				DefaultRenderId[i] = DeviceIdName;
 			}
 			if (GetDefaultDeviceID(eCapture, static_cast<ERole>(i), DeviceIdName))
 			{
-				UE_CLOG(!DeviceIdName.IsNone(), LogAudioEnumeration, Display, TEXT("FWindowsMMDeviceCache: Default Capture Role='%s', Device='%s'"), ToString((EAudioDeviceRole)i), *GetFriendlyName(DeviceIdName));
+				UE_CLOGF(!DeviceIdName.IsNone(), LogAudioEnumeration, Display, "FWindowsMMDeviceCache: Default Capture Role='%ls', Device='%ls'", ToString((EAudioDeviceRole)i), *GetFriendlyName(DeviceIdName));
 				DefaultCaptureId[i] = DeviceIdName;
 			}
 		}
@@ -522,7 +544,7 @@ namespace Audio
 			if (FCacheEntry* Entry = Cache.Find(NewDeviceEntry->DeviceId))
 			{
 				*Entry = MoveTemp(*NewDeviceEntry);
-				UE_LOG(LogAudioEnumeration, Warning, TEXT("FWindowsMMDeviceCache::OnDeviceAdded: Device already in cache. Replacing entry for DeviceID='%s'"), *DeviceId);
+				UE_LOGF(LogAudioEnumeration, Warning, "FWindowsMMDeviceCache::OnDeviceAdded: Device already in cache. Replacing entry for DeviceID='%ls'", *DeviceId);
 			}
 			else
 			{
@@ -531,7 +553,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudioEnumeration, Warning, TEXT("FWindowsMMDeviceCache::OnDeviceAdded: Failed to add DeviceID='%s' to cache. "), *DeviceId);
+			UE_LOGF(LogAudioEnumeration, Warning, "FWindowsMMDeviceCache::OnDeviceAdded: Failed to add DeviceID='%ls' to cache. ", *DeviceId);
 		}
 	}
 
@@ -539,7 +561,7 @@ namespace Audio
 	{
 		FWriteScopeLock WriteLock(CacheMutationLock);
 		FName DeviceIdName = *DeviceId;
-		UE_CLOG(!Cache.Contains(DeviceIdName), LogAudioEnumeration, Warning, TEXT("FWindowsMMDeviceCache::OnDeviceRemoved: DeviceId='%s' was not in the cache. "), *DeviceId);
+		UE_CLOGF(!Cache.Contains(DeviceIdName), LogAudioEnumeration, Warning, "FWindowsMMDeviceCache::OnDeviceRemoved: DeviceId='%ls' was not in the cache. ", *DeviceId);
 		Cache.Remove(DeviceIdName);
 	}
 
@@ -582,10 +604,36 @@ namespace Audio
 			// Inner Write-Lock on Entry.
 			FWriteScopeLock WriteLock(Entry->MutationLock);
 
-			UE_CLOG(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache: DeviceName='%s' - DeviceID='%s' state changed from '%s' to '%s'."),
+			UE_CLOGF(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, "FWindowsMMDeviceCache: DeviceName='%ls' - DeviceID='%ls' state changed from '%ls' to '%ls'.",
 				*Entry->FriendlyName, *DeviceId, ToString(Entry->State), ToString(InState));
 
 			Entry->State = InState;
+		}
+	}
+
+	void FWindowsMMDeviceCache::InvalidateDevice(FName InDeviceId)
+	{
+		// Called when a consumer observes that a device reported Active is actually unreachable.
+		// Cheap, surgical: flip one entry Active -> NotPresent under per-entry write lock so the
+		// next swap-retry iteration sees it correctly and stops looping on the zombie ID.
+		if (InDeviceId.IsNone())
+		{
+			return;
+		}
+
+		// Map read-lock is sufficient because we are not adding or removing entries; we are only
+		// mutating an existing entry's State. The per-entry write lock serializes that mutation.
+		FReadScopeLock ReadLock(CacheMutationLock);
+
+		if (FCacheEntry* Entry = Cache.Find(InDeviceId))
+		{
+			FWriteScopeLock WriteLock(Entry->MutationLock);
+			if (Entry->State == EAudioDeviceState::Active)
+			{
+				UE_LOGF(LogAudioEnumeration, Warning, "FWindowsMMDeviceCache::InvalidateDevice: FriendlyName='%ls' DeviceID='%ls' marked NotPresent; caller observed it unreachable.",
+					*Entry->FriendlyName, *InDeviceId.ToString());
+				Entry->State = EAudioDeviceState::NotPresent;
+			}
 		}
 	}
 
@@ -607,20 +655,20 @@ namespace Audio
 
 			if (EntryCopy.NumChannels != InFormat.NumChannels)
 			{
-				UE_CLOG(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache: DeviceID='%s', Name='%s' changed default format from %d channels to %d."), *InDeviceId, *EntryCopy.FriendlyName, EntryCopy.NumChannels, InFormat.NumChannels);
+				UE_CLOGF(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, "FWindowsMMDeviceCache: DeviceID='%ls', Name='%ls' changed default format from %d channels to %d.", *InDeviceId, *EntryCopy.FriendlyName, EntryCopy.NumChannels, InFormat.NumChannels);
 				EntryCopy.NumChannels = InFormat.NumChannels;
 				bNeedToEnumerateChannels = true;
 				bDirty = true;
 			}
 			if (EntryCopy.SampleRate != InFormat.SampleRate)
 			{
-				UE_CLOG(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache: DeviceID='%s', Name='%s' changed default format from %dhz to %dhz."), *InDeviceId, *EntryCopy.FriendlyName, EntryCopy.SampleRate, InFormat.SampleRate);
+				UE_CLOGF(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, "FWindowsMMDeviceCache: DeviceID='%ls', Name='%ls' changed default format from %dhz to %dhz.", *InDeviceId, *EntryCopy.FriendlyName, EntryCopy.SampleRate, InFormat.SampleRate);
 				EntryCopy.SampleRate = InFormat.SampleRate;
 				bDirty = true;
 			}
 			if (EntryCopy.ChannelBitmask != InFormat.ChannelBitmask)
 			{
-				UE_CLOG(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache: DeviceID='%s', Name='%s' changed default format from 0x%x to 0x%x bitmask"), *InDeviceId, *EntryCopy.FriendlyName, EntryCopy.ChannelBitmask, InFormat.ChannelBitmask);
+				UE_CLOGF(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, "FWindowsMMDeviceCache: DeviceID='%ls', Name='%ls' changed default format from 0x%x to 0x%x bitmask", *InDeviceId, *EntryCopy.FriendlyName, EntryCopy.ChannelBitmask, InFormat.ChannelBitmask);
 				EntryCopy.ChannelBitmask = InFormat.ChannelBitmask;
 				bNeedToEnumerateChannels = true;
 				bDirty = true;
@@ -628,9 +676,9 @@ namespace Audio
 
 			if (bNeedToEnumerateChannels)
 			{
-				UE_CLOG(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache: Channel Change, DeviceID='%s', Name='%s' OLD=[%s]"), *InDeviceId, *EntryCopy.FriendlyName, *ToFString(EntryCopy.OutputChannels));
+				UE_CLOGF(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, "FWindowsMMDeviceCache: Channel Change, DeviceID='%ls', Name='%ls' OLD=[%ls]", *InDeviceId, *EntryCopy.FriendlyName, *ToFString(EntryCopy.OutputChannels));
 				EnumerateChannelMask(InFormat.ChannelBitmask, EntryCopy);
-				UE_CLOG(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache: Channel Change, DeviceID='%s', Name='%s' NEW=[%s]"), *InDeviceId, *EntryCopy.FriendlyName, *ToFString(EntryCopy.OutputChannels));
+				UE_CLOGF(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, "FWindowsMMDeviceCache: Channel Change, DeviceID='%ls', Name='%ls' NEW=[%ls]", *InDeviceId, *EntryCopy.FriendlyName, *ToFString(EntryCopy.OutputChannels));
 			}
 
 			// Update the entire entry with one write.
@@ -891,6 +939,17 @@ namespace Audio
 		}
 		
 		return 0;
+	}
+
+	FName FWindowsMMDeviceCache::GetDefaultOutputDevice(EAudioDeviceRole InRole) const
+	{
+		FReadScopeLock MapReadLock(CacheMutationLock);
+
+		if (ensure(InRole >= EAudioDeviceRole::Console && InRole < EAudioDeviceRole::COUNT))
+		{
+			return DefaultRenderId[(int32)InRole];
+		}
+		return NAME_None;
 	}
 
 	FName FWindowsMMDeviceCache::GetDefaultOutputDevice_NoLock() const

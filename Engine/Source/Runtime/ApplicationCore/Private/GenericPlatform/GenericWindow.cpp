@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GenericPlatform/GenericWindow.h"
+#include "Misc/App.h"
+
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
@@ -26,7 +29,7 @@ bool FGenericWindow::GetFullScreenInfo( int32& X, int32& Y, int32& Width, int32&
 	if (!FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")))
 	{
 		// this function cannot return valid results, and should not be needed on consoles, etc
-		UE_LOG(LogGenericPlatformWindow, Fatal, TEXT("GetFullScreenInfo is not expected to be called on this platform"));
+		UE_LOGF(LogGenericPlatformWindow, Fatal, "GetFullScreenInfo is not expected to be called on this platform");
 	}
 	return false;
 }
@@ -107,10 +110,10 @@ bool FGenericWindow::IsVisible() const
 
 bool FGenericWindow::GetRestoredDimensions(int32& X, int32& Y, int32& Width, int32& Height)
 {
-	if (!FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")))
+	if (!FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")) && FApp::CanEverRender())
 	{
 		// this function cannot return valid results, and should not be needed on consoles, etc
-		UE_LOG(LogGenericPlatformWindow, Fatal, TEXT("GetRestoredDimensions is not expected to be called on this platform"));
+		UE_LOGF(LogGenericPlatformWindow, Fatal, "GetRestoredDimensions is not expected to be called on this platform");
 	}
 	return false;
 }
@@ -157,6 +160,11 @@ bool FGenericWindow::IsForegroundWindow() const
 {
 	// empty default functionality
 	return true;
+}
+
+bool FGenericWindow::SupportsDynamicCursorLock() const
+{
+	return false;
 }
 
 bool FGenericWindow::IsFullscreenSupported() const
@@ -213,4 +221,9 @@ void FGenericWindow::DrawAttention(const FWindowDrawAttentionParameters& Paramet
 void FGenericWindow::SetNativeWindowButtonsVisibility(bool bVisible)
 {
 	// empty default functionality
+}
+
+bool FGenericWindow::IsRenderingOffScreen() const
+{
+	return false;
 }

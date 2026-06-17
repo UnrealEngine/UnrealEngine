@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "SceneManagement.h"
 #include "SceneRendererInterface.h"
 #include "StaticMeshBatch.h"
 #include "MeshPassProcessor.h"
@@ -11,6 +12,7 @@ class FVisibilityTaskData;
 class FSceneRenderer;
 class FInstanceCullingManager;
 class FVirtualTextureUpdater;
+class FSceneCullingRendererHierarchicalCullingQuery;
 
 class FViewCommands
 {
@@ -32,7 +34,7 @@ public:
 class IVisibilityTaskData
 {
 public:
-	virtual ~IVisibilityTaskData() {}
+	virtual ~IVisibilityTaskData() = default;
 
 	/** [Optional] Call to allow early processing of async GDME tasks when it is safe to do so. Otherwise, this is automatically called from ProcessRenderThreadTasks. */
 	virtual void StartGatherDynamicMeshElements() = 0;
@@ -68,3 +70,31 @@ public:
 };
 
 extern IVisibilityTaskData* LaunchVisibilityTasks(FRHICommandListImmediate& RHICmdList, FSceneRenderer& SceneRenderer, const UE::Tasks::FTask& BeginInitVisibilityTaskPrerequisites);
+
+/**
+ * Helper function to calculate the correct screen multiple for static mesh LOD selection based on the _radius_ of the rendered object (instance/primitive). 
+ */
+float CalcStaticMeshLODScreenMultipleForRadius(const FMatrix& ProjMatrix, float ViewLODDistanceFactor);
+
+inline float CalcStaticMeshLODScreenMultipleForRadiusSquared(const FMatrix& ProjMatrix, float ViewLODDistanceFactor)
+{
+	return FMath::Square(CalcStaticMeshLODScreenMultipleForRadius(ProjMatrix, ViewLODDistanceFactor));
+}
+
+extern float ScreenVisibilityGetMinScreenBoundsRadiusSquared(const FSceneView& View);
+
+inline bool IsScreenSizeCulled(const FSceneView& View, const FBoxSphereBounds& Bounds, float MinScreenBoundsRadiusSquared)
+{
+	if (!MinScreenBoundsRadiusSquared)
+	{
+		return false;
+	}
+
+	const float ComputedScreenRadiusSquared = ComputeBoundsScreenRadiusSquared(Bounds.Origin, Bounds.SphereRadius, View);
+	return ComputedScreenRadiusSquared < MinScreenBoundsRadiusSquared;
+}
+
+/**
+ * Compute the static mesh LODs for a primitive.
+ */
+FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 PrimitiveIndex, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery);

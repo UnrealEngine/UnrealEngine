@@ -15,6 +15,11 @@
 
 class STabSidebar;
 
+namespace UE::Slate::Private
+{
+	void SetAreaNodeWindowPlacementValues(TSharedPtr<FTabManager::FArea>& AreaToSet, const SWindow& InWindow);
+}
+
 /** List of tabs that should be in each sidebar */
 struct FSidebarTabLists
 {
@@ -124,7 +129,21 @@ public:
 	 *
 	 * @true if the drawer was opened, false if the tab is not in a drawer
 	 */
-	SLATE_API bool TryOpenSidebarDrawer(TSharedRef<SDockTab> TabToOpen) const;
+	SLATE_API bool TryOpenSidebarDrawer(TSharedRef<SDockTab> TabToModify) const;
+
+	/**
+	 * Attempts to dismiss a sidebar drawer that might be open for the tab
+	 *
+	 * @true if the drawer was dismissed, false if the tab is pinned or not in a drawer
+	 */
+	SLATE_API bool TryDismissSidebarDrawer(TSharedRef<SDockTab> TabToModify) const;
+
+	/**
+	 * Attempts to toggle a sidebar drawer that may own the given tab
+	 *
+	 * @true if the drawer toggled, false if not found or some other setting prevented toggling
+	 */
+	SLATE_API bool TryToggleSidebarDrawer(TSharedRef<SDockTab> TabToModify) const;
 
 	/**
 	 * Adds all tabs back to a sidebar that were saved in a sidebar from a previous session

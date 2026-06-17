@@ -7,11 +7,9 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/CString.h"
 #include "Misc/Char.h"
+#include "Templates/TupleFwd.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Traits/IsCharType.h"
-
-template <typename... Types>
-struct TTuple;
 
 /** 
  * CRC hash generation for different types of input data
@@ -331,7 +329,3 @@ struct TStringPointerMapKeyFuncs_DEPRECATED
 		return FCrc::Strihash_DEPRECATED(ToCStr(Key));
 	}
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Templates/EnableIf.h"
-#endif

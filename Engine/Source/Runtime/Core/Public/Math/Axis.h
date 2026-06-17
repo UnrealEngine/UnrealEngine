@@ -3,11 +3,12 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 
 // Generic axis enum (mirrored for property use in Object.h)
 namespace EAxis
 {
-	enum Type
+	enum Type : int
 	{
 		None,
 		X,
@@ -16,11 +17,15 @@ namespace EAxis
 	};
 }
 
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EAxis::Type>();
+#endif
+
 
 // Extended axis enum for more specialized usage
 namespace EAxisList
 {
-	enum Type
+	enum Type : int
 	{
 		None		= 0,
 		X			= 1 << 0,
@@ -50,6 +55,10 @@ namespace EAxisList
 		LeftUpForward	= Left | Up | Forward,
 	};
 }
+
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_NON_ATTRIBUTED_API UEnum* StaticEnum<EAxisList::Type>();
+#endif
 
 namespace EAxis
 {

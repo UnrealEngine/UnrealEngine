@@ -282,4 +282,23 @@ TEST_CLASS(TestConvertToString, "TestFramework.CQTest.Core")
 		auto asStr = CQTestConvert::ToString(value);
 		ASSERT_THAT(IsTrue(asStr.Contains(TEXT("3.14"))));
 	}
+
+	TEST_METHOD(Pointer_ConvertToString_ReturnsPointerAsString)
+	{
+		int32 Value = 3;
+		int32* PtrToValue = &Value;
+		ASSERT_THAT(AreEqual(FString::Printf(TEXT("0x%p"), PtrToValue), CQTestConvert::ToString(PtrToValue)));
+	}
+
+	TEST_METHOD(OptionalWithValue_ConvertToString_ReturnsValueAsString)
+	{
+		TOptional<int32> Value(3);
+		ASSERT_THAT(AreEqual(FString(TEXT("3")), CQTestConvert::ToString(Value)));
+	}
+
+	TEST_METHOD(OptionalWithoutValue_ConvertToString_ReturnsNotSetAsString)
+	{
+		TOptional<int32> Value;
+		ASSERT_THAT(AreEqual(FString(TEXT("[NotSet]")), CQTestConvert::ToString(Value)));
+	}
 };

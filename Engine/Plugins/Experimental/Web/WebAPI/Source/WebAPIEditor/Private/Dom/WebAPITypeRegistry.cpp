@@ -181,7 +181,7 @@ TObjectPtr<UWebAPITypeInfo> UWebAPITypeRegistry::GetOrMakeGeneratedType(
 	TypeInfo->SetName(InName);
 
 #if WITH_WEBAPI_DEBUG
-	UE_LOG(LogWebAPIEditor, Display, TEXT("New Type Path: %s"), *TypeInfo->GetPathName());
+	UE_LOGF(LogWebAPIEditor, Display, "New Type Path: %ls", *TypeInfo->GetPathName());
 	TypeInfo->DebugString += TEXT(">Created in GetOrMakeGeneratedType");
 #endif
 
@@ -207,7 +207,7 @@ TObjectPtr<UWebAPITypeInfo> UWebAPITypeRegistry::GetOrMakeGeneratedType(
 	ensureAlways(!InName.IsEmpty());
 
 #if WITH_WEBAPI_DEBUG
-	UE_LOG(LogWebAPIEditor, Display, TEXT("Template Type Path: %s"), *InTemplateTypeInfo->GetPathName());	
+	UE_LOGF(LogWebAPIEditor, Display, "Template Type Path: %ls", *InTemplateTypeInfo->GetPathName());	
 #endif
 	
 	if(const TObjectPtr<UWebAPITypeInfo>* FoundType = FindGeneratedType(InSchemaType, InName))
@@ -220,7 +220,7 @@ TObjectPtr<UWebAPITypeInfo> UWebAPITypeRegistry::GetOrMakeGeneratedType(
 	const TObjectPtr<UWebAPITypeInfo>& TypeInfo = GeneratedTypes.Last();
 
 #if WITH_WEBAPI_DEBUG
-	UE_LOG(LogWebAPIEditor, Display, TEXT("Duplicate Type Path: %s"), *TypeInfo->GetPathName());
+	UE_LOGF(LogWebAPIEditor, Display, "Duplicate Type Path: %ls", *TypeInfo->GetPathName());
 #endif
 
 	TypeInfo->Name = InName;
@@ -331,7 +331,7 @@ FName UE::WebAPI::MakeTypeInfoName(UObject* InOuter, const EWebAPISchemaType& In
 	}
 
 #if WITH_WEBAPI_DEBUG
-	UE_LOG(LogWebAPIEditor, Display, TEXT("MakeTypeName: %s"), *Result.ToString());
+	UE_LOGF(LogWebAPIEditor, Display, "MakeTypeName: %ls", *Result.ToString());
 #endif
 	
 	return Result;

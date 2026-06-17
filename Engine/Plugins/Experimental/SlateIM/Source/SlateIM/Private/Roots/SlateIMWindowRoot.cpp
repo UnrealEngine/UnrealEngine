@@ -4,10 +4,12 @@
 #include "SlateIMWindowRoot.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SImWrapper.h"
 
 FSlateIMWindowRoot::FSlateIMWindowRoot(TSharedRef<SWindow> Window)
 	: RootWindow(Window)
+	, RootTab(SNew(SDockTab))
 {}
 
 FSlateIMWindowRoot::~FSlateIMWindowRoot()
@@ -60,4 +62,9 @@ void FSlateIMWindowRoot::UpdateWindow(const FStringView& Title)
 TSharedPtr<SWindow> FSlateIMWindowRoot::GetWindow() const
 {
 	return RootWindow.Pin();
+}
+
+TSharedRef<SDockTab> FSlateIMWindowRoot::GetRootTab() const
+{
+	return RootTab;
 }

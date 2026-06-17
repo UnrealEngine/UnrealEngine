@@ -12,7 +12,7 @@ namespace ElectraColorimetryUtils
 	static constexpr uint8 DefaultMPEGMatrixCoefficients = 2;
 	static constexpr uint8 DefaultMPEGTransferCharacteristics = 2;
 
-	UE::Color::EColorSpace TranslateMPEGColorPrimaries(uint8 InPrimaries)
+	inline UE::Color::EColorSpace TranslateMPEGColorPrimaries(uint8 InPrimaries)
 	{
 		switch (InPrimaries)
 		{
@@ -38,7 +38,7 @@ namespace ElectraColorimetryUtils
 		return UE::Color::EColorSpace::sRGB;
 	}
 
-	UE::Color::EColorSpace TranslateMPEGMatrixCoefficients(uint8 InMatrixCoefficients)
+	inline UE::Color::EColorSpace TranslateMPEGMatrixCoefficients(uint8 InMatrixCoefficients)
 	{
 		switch (InMatrixCoefficients)
 		{
@@ -68,7 +68,7 @@ namespace ElectraColorimetryUtils
 		return UE::Color::EColorSpace::sRGB;
 	}
 
-	UE::Color::EEncoding TranslateMPEGTransferCharacteristics(uint8 InTransferCharacteristics)
+	inline UE::Color::EEncoding TranslateMPEGTransferCharacteristics(uint8 InTransferCharacteristics)
 	{
 		switch (InTransferCharacteristics)
 		{
@@ -80,9 +80,9 @@ namespace ElectraColorimetryUtils
 			{
 				return UE::Color::EEncoding::sRGB;	// using sRGB in place of HLG for now
 			}
-			case 18: // Rec. ITU-R BT.2100-2
+			case 18: // Rec. ITU-R BT.2100-2 (HLG)
 			{
-				return UE::Color::EEncoding::sRGB;	// using sRGB in place of HLG for now
+				return UE::Color::EEncoding::HLG;
 			}
 			case 2:				// unknown
 			{

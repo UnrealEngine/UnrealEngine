@@ -22,12 +22,6 @@ struct FDynamicAllocReadBuffer : public FDynamicReadBuffer
 	int32 NumFramesUnused = 0;
 
 	TArray<FShaderResourceViewRHIRef> SubAllocations;
-	
-	UE_DEPRECATED(5.3, "Lock now requires a command list.")
-	void Lock() { Lock(FRHICommandListImmediate::Get()); }
-	
-	UE_DEPRECATED(5.3, "Lock now requires a command list.")
-	void Unlock() { Unlock(FRHICommandListImmediate::Get()); }
 
 	void Lock(FRHICommandListBase& RHICmdList)
 	{
@@ -95,9 +89,6 @@ public:
 	*		remain valid only until the next call to Allocate!
 	*/
 	RENDERCORE_API void Commit(FRHICommandListImmediate& RHICmdList);
-
-	UE_DEPRECATED(5.3, "Commit now requires a command list.")
-	void Commit() { Commit(FRHICommandListImmediate::Get()); }
 
 	/** Returns true if log statements should be made because we exceeded GMaxVertexBytesAllocatedPerFrame */
 	RENDERCORE_API bool IsRenderAlarmLoggingEnabled() const;

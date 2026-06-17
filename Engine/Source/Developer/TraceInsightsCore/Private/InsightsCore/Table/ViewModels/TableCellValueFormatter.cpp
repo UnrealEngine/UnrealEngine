@@ -121,7 +121,7 @@ FText FBoolValueFormatterAsOnOff::FormatValue(const TOptional<FTableCellValue>& 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FText FInt64ValueFormatterAsUInt32InfinteNumber::FormatValue(const TOptional<FTableCellValue>& InValue) const
+FText FInt64ValueFormatterAsUInt32InfiniteNumber::FormatValue(const TOptional<FTableCellValue>& InValue) const
 {
 	if (InValue.IsSet())
 	{
@@ -137,7 +137,7 @@ FText FInt64ValueFormatterAsUInt32InfinteNumber::FormatValue(const TOptional<FTa
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FText FInt64ValueFormatterAsUInt32InfinteNumber::FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const
+FText FInt64ValueFormatterAsUInt32InfiniteNumber::FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const
 {
 	if (InValue.IsSet())
 	{
@@ -328,6 +328,33 @@ FText FDoubleValueFormatterAsCustomNumber::FormatValue(const TOptional<FTableCel
 		else
 		{
 			return FText::AsNumber(Value, &FormattingOptions);
+		}
+	}
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText FDoubleValueFormatterAsPercent::FormatValue(const TOptional<FTableCellValue>& InValue) const
+{
+	if (InValue.IsSet())
+	{
+		const double Value = InValue.GetValue().Double;
+		if (std::isnan(Value))
+		{
+			return FText::FromString(TEXT("NaN"));
+		}
+		else if (Value == 0.0)
+		{
+			return FText::FromString(TEXT("0%"));
+		}
+		else if (Value == 1.0)
+		{
+			return FText::FromString(TEXT("100%"));
+		}
+		else
+		{
+			return FText::AsPercent(Value, &FormattingOptions);
 		}
 	}
 	return FText::GetEmpty();

@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using System.Diagnostics;
 using System.Reflection;
 using EpicGames.Core;
+using EpicGames.LogMatchers;
 using System.IO;
 using System.Collections.Generic;
 using UnrealBuildBase;
@@ -39,8 +40,9 @@ namespace AutomationToolDriver
 			bool bGlobalParam = AutomationToolCommandLine.TrySetGlobal(CurrentParam);
 
 			// Global value parameters, handled explicitly
-			string Option_ScriptsForProject = "-ScriptsForProject";
-			string Option_ScriptDir = "-ScriptDir";
+			string Option_ScriptsForProject = "-ScriptsForProject";	// restrict game search directories to the the specified uproject
+			string Option_ScriptDir = "-ScriptDir";					// additional search directory for .csproj files
+			string Option_AutomationProjects = "-AutomationProject";// filter the found .csproj projects to build and load, specified as name1+name2+...+nameN
 			string Option_Telemetry = "-Telemetry";
 			string Option_WaitForStdStreams = "-WaitForStdStreams";
 
@@ -98,6 +100,20 @@ namespace AutomationToolDriver
 					{
 						throw new Exception($"Specified ScriptDir doesn't exist relative to any entries in *.uprojectdirs: {ScriptDir}");
 					}
+				}
+			}
+			else if (CurrentParam.StartsWith(Option_AutomationProjects + "=", StringComparison.InvariantCultureIgnoreCase))
+            {
+				string AutomationProjectString = CurrentParam.Substring(CurrentParam.IndexOf('=') + 1);
+				List<string> AutomationProjects = AutomationProjectString.Split("+".ToCharArray()).ToList();
+				if (AutomationProjects.Count > 0)
+				{
+					// AutomationUtils is a necessity, see MainProc()
+					if (!AutomationProjects.Contains("AutomationUtils"))
+					{
+						AutomationProjects.Add("AutomationUtils");
+					}
+					AutomationToolCommandLine.SetUnchecked(Option_AutomationProjects, AutomationProjects);
 				}
 			}
 			else if (CurrentParam.StartsWith(Option_Telemetry + "=", StringComparison.InvariantCultureIgnoreCase))
@@ -183,7 +199,7 @@ namespace AutomationToolDriver
 
 		private static void ParseDictionary(Dictionary<string, object> Value, List<string> Arguments)
 		{
-			foreach (var Pair in Value)
+			foreach (KeyValuePair<string, object> Pair in Value)
 			{
 				if ((Pair.Value as string) != null && !string.IsNullOrEmpty(Pair.Value as string))
 				{
@@ -244,8 +260,8 @@ namespace AutomationToolDriver
 				{
 					// find if the command has been specified
 					var text = File.ReadAllText(Profile);
-					var RawObject = fastJSON.JSON.Instance.Parse(text) as Dictionary<string, object>;
-					var Params = RawObject["scripts"] as List<object>;
+					Dictionary<string, object> RawObject = fastJSON.JSON.Instance.Parse(text) as Dictionary<string, object>;
+					List<object> Params = RawObject["scripts"] as List<object>;
 					foreach (var Script in Params)
 					{
 						string ScriptName = (Script as Dictionary<string, object>)["script"] as string;
@@ -286,6 +302,7 @@ namespace AutomationToolDriver
 					{"-UTF8Output", ""},
 					{"-AllowStdOutLogVerbosity", ""},
 					{"-NoAutoSDK", ""},
+					{"-CompileOnly", "Run without a command to compile all out-of-date script modules."},
 					{"-Compile", "Force all script modules to be compiled"},
 					{"-NoCompile", "Do not attempt to compile any script modules - attempts to run with whatever is up to date" },
 					{"-IgnoreBuildRecords", "Ignore build records (Intermediate/ScriptModule/ProjectName.json) files when determining if script modules are up to date" },
@@ -322,7 +339,11 @@ namespace AutomationToolDriver
 			}
 
 			// Validate
-			var Result = AutomationToolCommandLine.CommandsToExecute.Count > 0 || AutomationToolCommandLine.IsSetGlobal("-Help") || AutomationToolCommandLine.IsSetGlobal("-List");
+			var Result =
+				AutomationToolCommandLine.CommandsToExecute.Count > 0 ||
+				AutomationToolCommandLine.IsSetGlobal("-Help") ||
+				AutomationToolCommandLine.IsSetGlobal("-List") ||
+				AutomationToolCommandLine.IsSetGlobal("-CompileOnly");
 			if (AutomationToolCommandLine.CommandsToExecute.Count > 0)
 			{
 				Logger.LogDebug("Found {NumScripts} scripts to execute:", AutomationToolCommandLine.CommandsToExecute.Count);
@@ -345,10 +366,7 @@ namespace AutomationToolDriver
 			}
 		}
 
-
 		static ParsedCommandLine AutomationToolCommandLine;
-		static StartupTraceListener StartupListener = new StartupTraceListener();
-
 
 		/// <summary>
 		/// Main entry point
@@ -359,7 +377,7 @@ namespace AutomationToolDriver
 			ILogger Logger = Log.Logger;
 
 			// Initialize the log system, buffering the output until we can create the log file
-			Log.AddTraceListener(StartupListener);
+			Log.AddStartupTraceListener();
 			Logger.LogInformation("Starting AutomationTool...");
 
 			// Populate AutomationToolCommandLine and CommandsToExecute
@@ -374,7 +392,7 @@ namespace AutomationToolDriver
 			}
 
 			// Wait for a debugger to be attached
-			if (AutomationToolCommandLine.IsSetGlobal("-WaitForDebugger"))	
+			if (AutomationToolCommandLine.IsSetGlobal("-WaitForDebugger"))
 			{
 				Console.WriteLine("Waiting for debugger to be attached...");
 				while (Debugger.IsAttached == false)
@@ -385,12 +403,12 @@ namespace AutomationToolDriver
 			}
 
 			Stopwatch Timer = Stopwatch.StartNew();
-			
+
 			// Ensure UTF8Output flag is respected, since we are initializing logging early in the program.
 			if (AutomationToolCommandLine.IsSetGlobal("-UTF8Output"))
-            {
-                Console.OutputEncoding = new System.Text.UTF8Encoding(false, false);
-            }
+			{
+				Console.OutputEncoding = new System.Text.UTF8Encoding(false, false);
+			}
 
 			// Parse the log level argument
 			if (AutomationToolCommandLine.IsSetGlobal("-Verbose"))
@@ -405,9 +423,7 @@ namespace AutomationToolDriver
 			// Configure log timestamps
 			Log.IncludeTimestamps = AutomationToolCommandLine.IsSetGlobal("-Timestamps");
 
-			// Configure the structured logging event parser with matchers from UBT
-			Assembly UnrealBuildToolAssembly = typeof(UnrealBuildTool.BuildVersion).Assembly;
-			Log.EventParser.AddMatchersFromAssembly(UnrealBuildToolAssembly);
+			Log.EventParser.AddMatchers(LogMatcherCollections.UBTMatchers);
 
 			// when running frmo RunUAT.sh (Mac/Linux) we need to install a Ctrl-C handler, or hitting Ctrl-C from a terminal
 			// can leave dotnet process in a zombie state (some order of process destruction is failing)
@@ -429,7 +445,6 @@ namespace AutomationToolDriver
 
 				// Ensure we can resolve any external assemblies as necessary.
 				DirectoryReference AutomationToolLocation = new DirectoryReference(Path.GetDirectoryName(Assembly.GetEntryAssembly().GetOriginalLocation()));
-				AssemblyUtils.InstallAssemblyResolver(AutomationToolLocation.FullName);
 				AssemblyUtils.InstallRecursiveAssemblyResolver(AutomationToolLocation.FullName);
 
 				// Log the operating environment. Since we usually compile to AnyCPU, we may be executed using different system paths under WOW64.
@@ -453,36 +468,37 @@ namespace AutomationToolDriver
 				ReturnCode = await ProcessSingleton.RunSingleInstanceAsync(MainProc, bWaitForUATMutex, Log.Logger);
 			}
 			catch (Exception Ex)
-            {
+			{
 				Logger.LogError(Ex, "Unhandled exception: {Message}", ExceptionUtils.FormatException(Ex));
-            }
-            finally
-            {
+			}
+			finally
+			{
 				// If there was an error before a log writer was attached, do so now
 				if (!Log.HasFileWriter() && ReturnCode != ExitCode.Success)
 				{
-					FileReference errorLogFile = FileReference.Combine(Unreal.WritableEngineDirectory, "Programs/AutomationTool/Saved/Logs/ErrorLog.txt");
+					FileReference errorLogFile = FileReference.Combine(Unreal.WritableEngineDirectory, "Programs", "AutomationTool", "Saved", "Logs", "ErrorLog.txt");
 					Log.AddFileWriterWithoutBackup("UnhandledFileLogListener", errorLogFile);
-					Logger.LogError("AutomationTool encountered an error before a log file was set, see '{File}' for more details", errorLogFile);
+					Logger.LogInformation("AutomationTool encountered an error before a log file was set, see '{File}' for more details", errorLogFile.FullName);
 				}
 
 				// Write the exit code
-                Logger.LogInformation("AutomationTool executed for {Time}", Timer.Elapsed.ToString("h'h 'm'm 's's'"));
-                Logger.LogInformation("AutomationTool exiting with ExitCode={ExitCode} ({ExitReason})", (int)ReturnCode, ReturnCode);
+				Logger.LogInformation("AutomationTool executed for {Time}", Timer.Elapsed.ToString("h'h 'm'm 's's'"));
+				Logger.LogInformation("AutomationTool exiting with ExitCode={ExitCode} ({ExitReason})", (int)ReturnCode, ReturnCode);
 
-                // Can't use NoThrow here because the code logs exceptions. We're shutting down logging!
-                Trace.Close();
-            }
-            return (int)ReturnCode;
-        }
+				// Can't use NoThrow here because the code logs exceptions. We're shutting down logging!
+				Trace.Close();
+			}
+			return (int)ReturnCode;
+		}
 
 		static async Task<ExitCode> MainProc()
 		{
 			ILogger Logger = Log.Logger;
 			Logger.LogInformation("Initializing script modules...");
-			var StartTime = DateTime.UtcNow;
+			Stopwatch Timer = Stopwatch.StartNew();
 			string ScriptsForProject = (string)AutomationToolCommandLine.GetValueUnchecked("-ScriptsForProject");
 			List<string> AdditionalScriptDirs = (List<string>) AutomationToolCommandLine.GetValueUnchecked("-ScriptDir");
+			List<string> AutomationProjects = (List<string>) AutomationToolCommandLine.GetValueUnchecked("-AutomationProject");
 			bool bForceCompile = AutomationToolCommandLine.IsSetGlobal("-Compile");
 			bool bNoCompile = AutomationToolCommandLine.IsSetGlobal("-NoCompile");
 			bool bUseBuildRecords = !AutomationToolCommandLine.IsSetGlobal("-IgnoreBuildRecords");
@@ -491,17 +507,20 @@ namespace AutomationToolDriver
 				: AutomationToolCommandLine.CommandsToExecute;
 			bool bBuildSuccess;
 			HashSet<FileReference> ScriptModuleAssemblyPaths = CompileScriptModule.InitializeScriptModules(
-					Rules.RulesFileType.AutomationModule, ScriptsForProject, AdditionalScriptDirs, bForceCompile, bNoCompile, bUseBuildRecords, 
-					out bBuildSuccess, (int Count) =>
-                    {
-						Logger.LogInformation("Building {Count} projects...", Count);
-					},
-					Log.Logger);
+					Rules.RulesFileType.AutomationModule,
+					ScriptsForProject,
+					AdditionalScriptDirs,
+					AutomationProjects,
+					bForceCompile,
+					bNoCompile,
+					bUseBuildRecords, 
+					out bBuildSuccess,
+					Logger);
 
 			if (!bBuildSuccess)
-            {
+			{
 				return ExitCode.Error_Unknown;
-            }
+			}
 
 			// when the engine is installed, or UAT is invoked with -NoCompile, we expect to find at least one script module (AutomationUtils is a necessity)
 			if (ScriptModuleAssemblyPaths.Count == 0)
@@ -515,17 +534,15 @@ namespace AutomationToolDriver
 			Assembly AutomationUtilsAssembly = AssemblyPath != null ? Assembly.LoadFrom(AssemblyPath.FullName) : null;
 
 			if (AutomationUtilsAssembly == null)
-            {
+			{
 				throw new Exception("Did not find an AutomationUtils.Automation.dll");
-            }
+			}
 
-			// Call into AutomationTool.Automation.Process()
-
+			// Call into AutomationTool.Automation.ProcessAsync()
 			Type AutomationTools_Automation = AutomationUtilsAssembly.GetType("AutomationTool.Automation");
 			MethodInfo Automation_Process = AutomationTools_Automation.GetMethod("ProcessAsync");
-			Logger.LogInformation("Total script module initialization time: {InitTime:0.00} s.", (DateTime.UtcNow - StartTime).TotalMilliseconds / 1000);
-			return await (Task<ExitCode>) Automation_Process.Invoke(null,
-				new object[] {AutomationToolCommandLine, StartupListener, ScriptModuleAssemblyPaths});
+			Logger.LogInformation("Total script module initialization time: {InitTime:0.00} s.", Timer.Elapsed.TotalSeconds);
+			return await (Task<ExitCode>) Automation_Process.Invoke(null, [AutomationToolCommandLine, ScriptModuleAssemblyPaths]);
 		}
 	}
 }

@@ -30,6 +30,8 @@ public:
 	virtual bool Close() = 0; // Must be called from the game thread
 
 	static FString BundleURL;
+	static FString MediaSourceURL;
+	static FString MediaProfileURL;
 
 	double StartTimeout = 5;
 	double FormatWaitTime = 0.1;

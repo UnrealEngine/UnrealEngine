@@ -6,6 +6,7 @@
 
 #include "PCGElement.h"
 #include "PCGSettings.h"
+#include "Helpers/PCGPropertyHelpers.h"
 
 #include "PCGUserParameterGet.generated.h"
 
@@ -33,13 +34,26 @@ public:
 	UPROPERTY()
 	FName PropertyName;
 
-	/** If the property is a struct/object supported by metadata, this option can be toggled to force extracting all (compatible) properties contained in this property. Automatically true if unsupported by metadata. For now, only supports direct child properties (and not deeper). */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	bool bForceObjectAndStructExtraction = false;
-
 	/** If the output attribute name has special characters, remove them. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bSanitizeOutputAttributeName = true;
+	
+	/** How we should extract the structs. (cf. enum tooltips) */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	EPCGStructExtractorBehavior StructExtractorBehavior = EPCGStructExtractorBehavior::ExtractRootOnly;
+		
+	/** How we should extract the objects. (cf. enum tooltips) */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	EPCGObjectExtractorBehavior ObjectExtractorBehavior = EPCGObjectExtractorBehavior::NoExtract;
+		
+	/** How we should extract the containers. (cf. enum tooltips) */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	EPCGContainerExtractorBehavior ContainerExtractorBehavior = EPCGContainerExtractorBehavior::FlattenLastAndDiscardNested;
+	
+	/** If the property is a struct/object supported by metadata, this option can be toggled to force extracting all (compatible) properties contained in this property. Automatically true if unsupported by metadata. For now, only supports direct child properties (and not deeper). */
+	UE_DEPRECATED(5.8, "Use the different extractor behavior options")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the different extractor behavior options"))
+	bool bForceObjectAndStructExtraction = false;
 	
 	void UpdatePropertyName(FName InNewName);
 
@@ -87,10 +101,6 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	FString PropertyPath;
 
-	/** If the property is a struct/object supported by metadata, this option can be toggled to force extracting all (compatible) properties contained in this property. Automatically true if unsupported by metadata. For now, only supports direct child properties (and not deeper). */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
-	bool bForceObjectAndStructExtraction = false;
-
 	/** If the output attribute name has special characters, remove them. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bSanitizeOutputAttributeName = true;
@@ -103,6 +113,23 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bQuiet = false;
+	
+	/** How we should extract the structs. (cf. enum tooltips) */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	EPCGStructExtractorBehavior StructExtractorBehavior = EPCGStructExtractorBehavior::ExtractRootOnly;
+		
+	/** How we should extract the objects. (cf. enum tooltips) */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	EPCGObjectExtractorBehavior ObjectExtractorBehavior = EPCGObjectExtractorBehavior::NoExtract;
+		
+	/** How we should extract the containers. (cf. enum tooltips) */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	EPCGContainerExtractorBehavior ContainerExtractorBehavior = EPCGContainerExtractorBehavior::FlattenLastAndDiscardNested;
+	
+	/** If the property is a struct/object supported by metadata, this option can be toggled to force extracting all (compatible) properties contained in this property. Automatically true if unsupported by metadata. For now, only supports direct child properties (and not deeper). */
+	UE_DEPRECATED(5.8, "Use the different extractor behavior options")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the different extractor behavior options"))
+	bool bForceObjectAndStructExtraction = false;
 
 	//~Begin UObject interface
 	virtual void PostLoad() override;
@@ -120,7 +147,6 @@ protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override { return {}; }
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
-	virtual bool HasExecutionDependencyPin() const override { return false; }
 
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName("GetGenericGraphParameter"); }
@@ -136,8 +162,7 @@ protected:
 class FPCGUserParameterGetElement : public IPCGElement
 {
 public:
-	// Graph parameters access is not thread safe
-	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
+	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override;
 	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
 
 protected:

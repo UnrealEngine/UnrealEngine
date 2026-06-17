@@ -23,5 +23,4 @@ TEST_F(TestSkinWeightPool, Weights) {
     assertSkinWeightPoolValues(weights, expectedWeights);
 }
 
-
 }  // namespace gs4

@@ -6,6 +6,7 @@
 #include "GPUFeedbackCompaction.h"
 #include "LumenSceneData.h"
 #include "Lumen.h"
+#include "LumenRadiosity.h"
 #include "LumenReflections.h"
 #include "LumenVisualize.h"
 #include "ScenePrivate.h"
@@ -298,7 +299,7 @@ FRHIGPUBufferReadback* FLumenSurfaceCacheFeedback::GetLatestReadbackBuffer()
 	return LatestReadbackBuffer;
 }
 
-void FLumenSceneData::UpdateSurfaceCacheFeedback(FFeedbackData FeedbackData, const TArray<FVector, TInlineAllocator<2>>& LumenSceneCameraOrigins, TArray<FSurfaceCacheRequest>& SurfaceCacheRequests, const FViewFamilyInfo& ViewFamily, int32 RequestHistogram[Lumen::NumDistanceBuckets])
+void FLumenSceneData::UpdateSurfaceCacheFeedback(FFeedbackData FeedbackData, const TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>>& LumenSceneCameraOrigins, TArray<FSurfaceCacheRequest>& SurfaceCacheRequests, const FViewFamilyInfo& ViewFamily, int32 RequestHistogram[Lumen::NumDistanceBuckets])
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateSurfaceCacheFeedback);
 
@@ -351,11 +352,12 @@ void FLumenSceneData::UpdateSurfaceCacheFeedback(FFeedbackData FeedbackData, con
 				}
 				else
 				{
+					const FLumenCardOBBd& CardWorldOBB = Card.GetWorldOBB();
 					float DistanceSquared = FLT_MAX; // LWC_TODO
 
 					for (FVector CameraOrigin : LumenSceneCameraOrigins)
 					{
-						DistanceSquared = FMath::Min(DistanceSquared, Card.WorldOBB.ComputeSquaredDistanceToPoint(CameraOrigin));
+						DistanceSquared = FMath::Min(DistanceSquared, CardWorldOBB.ComputeSquaredDistanceToPoint(CameraOrigin));
 					}
 					float Distance = FMath::Sqrt(DistanceSquared);
 
@@ -363,16 +365,16 @@ void FLumenSceneData::UpdateSurfaceCacheFeedback(FFeedbackData FeedbackData, con
 					const float NormalizeNumberOfHits = PageHitNum / float(Lumen::GetFeedbackBufferSize(ViewFamily));
 					Distance += 2500.0f + 2500.0f * (1.0f - NormalizeNumberOfHits);
 
+					uint32 Bin = Lumen::GetMeshCardDistanceBin(Distance);
+					RequestHistogram[Bin]++;
+
 					// Requested missing page
 					FSurfaceCacheRequest Request;
 					Request.CardIndex = PageIndex.CardIndex;
 					Request.ResLevel = PageIndex.ResLevel;
 					Request.LocalPageIndex = PageIndex.LocalPageIndex;
-					Request.Distance = Distance;
+					Request.DistanceBin = Bin;
 					SurfaceCacheRequests.Add(Request);
-
-					uint32 Bin = Lumen::GetMeshCardDistanceBin(Distance);
-					RequestHistogram[Bin]++;
 
 					ensure(!Request.IsLockedMip());
 
@@ -430,7 +432,7 @@ void FDeferredShadingSceneRenderer::BeginGatheringLumenSurfaceCacheFeedback(FRDG
 	}
 }
 
-void FDeferredShadingSceneRenderer::FinishGatheringLumenSurfaceCacheFeedback(FRDGBuilder& GraphBuilder, const FViewInfo& View, FLumenSceneFrameTemporaries& FrameTemporaries, const FFrontLayerTranslucencyData& FrontLayerTranslucencyData, const FMinimalSceneTextures& SceneTextures)
+void FDeferredShadingSceneRenderer::FinishGatheringLumenSurfaceCacheFeedback(FRDGBuilder& GraphBuilder, const FViewInfo& View, FLumenSceneFrameTemporaries& FrameTemporaries, const FMinimalSceneTextures& SceneTextures)
 {
 	const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
 	const bool bLumenActive = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen;
@@ -459,12 +461,9 @@ void FDeferredShadingSceneRenderer::FinishGatheringLumenSurfaceCacheFeedback(FRD
 
 		GraphBuilder.QueueTextureExtraction(FrameTemporaries.DepthAtlas, &LumenSceneData.DepthAtlas);
 		GraphBuilder.QueueTextureExtraction(FrameTemporaries.AlbedoAtlas, &LumenSceneData.AlbedoAtlas);
-		GraphBuilder.QueueTextureExtraction(FrameTemporaries.OpacityAtlas, &LumenSceneData.OpacityAtlas);
 		GraphBuilder.QueueTextureExtraction(FrameTemporaries.NormalAtlas, &LumenSceneData.NormalAtlas);
 		GraphBuilder.QueueTextureExtraction(FrameTemporaries.EmissiveAtlas, &LumenSceneData.EmissiveAtlas);
 		GraphBuilder.QueueTextureExtraction(FrameTemporaries.DirectLightingAtlas, &LumenSceneData.DirectLightingAtlas);
-		GraphBuilder.QueueTextureExtraction(FrameTemporaries.IndirectLightingAtlas, &LumenSceneData.IndirectLightingAtlas);
-		GraphBuilder.QueueTextureExtraction(FrameTemporaries.RadiosityNumFramesAccumulatedAtlas, &LumenSceneData.RadiosityNumFramesAccumulatedAtlas);
 		GraphBuilder.QueueTextureExtraction(FrameTemporaries.FinalLightingAtlas, &LumenSceneData.FinalLightingAtlas);
 		GraphBuilder.QueueBufferExtraction(FrameTemporaries.TileShadowDownsampleFactorAtlas, &LumenSceneData.TileShadowDownsampleFactorAtlas);
 
@@ -479,23 +478,18 @@ void FDeferredShadingSceneRenderer::FinishGatheringLumenSurfaceCacheFeedback(FRD
 		}
 	}
 
-	QueueExtractStochasticLighting(GraphBuilder, FrameTemporaries, SceneTextures);
-
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	FLumenSceneData* LumenSceneData = Scene->GetLumenSceneData(View);
+	if (LumenSceneData)
 	{
-		FViewInfo& ViewInfo = Views[ViewIndex];
-
-		if (ViewInfo.ViewState && !ViewInfo.bStatePrevViewInfoIsReadOnly)
+		if (FrameTemporaries.IndirectLightingAtlas && FrameTemporaries.RadiosityNumFramesAccumulatedAtlas && LumenRadiosity::IsEnabled(*View.Family))
 		{
-			if (FrontLayerTranslucencyData.SceneDepth)
-			{
-				GraphBuilder.QueueTextureExtraction(FrontLayerTranslucencyData.SceneDepth, &ViewInfo.ViewState->Lumen.TranslucentReflectionState.LayerSceneDepthHistory);
-			}
-
-			if (FrontLayerTranslucencyData.Normal)
-			{
-				GraphBuilder.QueueTextureExtraction(FrontLayerTranslucencyData.Normal, &ViewInfo.ViewState->Lumen.TranslucentReflectionState.LayerSceneNormalHistory);
-			}
+			GraphBuilder.QueueTextureExtraction(FrameTemporaries.IndirectLightingAtlas, &LumenSceneData->IndirectLightingAtlas);
+			GraphBuilder.QueueTextureExtraction(FrameTemporaries.RadiosityNumFramesAccumulatedAtlas, &LumenSceneData->RadiosityNumFramesAccumulatedAtlas);
+		}
+		else
+		{
+			LumenSceneData->IndirectLightingAtlas = nullptr;
+			LumenSceneData->RadiosityNumFramesAccumulatedAtlas = nullptr;
 		}
 	}
 }

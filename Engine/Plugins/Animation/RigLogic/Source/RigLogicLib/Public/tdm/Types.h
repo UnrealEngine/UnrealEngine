@@ -99,18 +99,15 @@ template<typename T>
 using rad = ang<T, impl::radians>;
 
 template<typename T>
-using deg3 = vec3<deg<T> >;
+using deg3 = vec3<deg<T>>;
 
 template<typename T>
-using rad3 = vec3<rad<T> >;
+using rad3 = vec3<rad<T>>;
 
 using fdeg = deg<float>;
 using fdeg3 = deg3<float>;
 using frad = rad<float>;
 using frad3 = rad3<float>;
-
-template<typename T>
-struct axis_angle;
 
 // Quaternion types
 
@@ -119,7 +116,7 @@ struct quat;
 
 using fquat = quat<float>;
 
-enum class handedness {
+enum class chirality {
     left = -1,
     right = 1
 };
@@ -132,5 +129,27 @@ enum class rot_seq {
     zxy,
     zyx
 };
+
+enum class rot_dir {
+    negative = -1,
+    positive = 1
+};
+
+struct rot_sign {
+    rot_dir x;
+    rot_dir y;
+    rot_dir z;
+};
+
+enum class axis_dir {
+    left,
+    right,
+    up,
+    down,
+    front,
+    back
+};
+
+struct coord_sys;
 
 }  // namespace tdm

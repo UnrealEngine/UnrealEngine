@@ -44,7 +44,7 @@ FName UAudioInsightsEditorSettings::GetCategoryName() const
 
 FText UAudioInsightsEditorSettings::GetSectionText() const
 {
-	return LOCTEXT("AudioInsightsEditorSettings_SectionText", "Audio Insights");
+	return LOCTEXT("AudioInsightsEditorSettings_SectionText", "Audio Insights (Editor)");
 }
 
 FText UAudioInsightsEditorSettings::GetSectionDescription() const
@@ -69,6 +69,17 @@ void UAudioInsightsEditorSettings::PostInitProperties()
 		FSoundDashboardSettings::OnWriteSettings.Broadcast(SoundDashboardSettings);
 		SaveConfig();
 	});
+
+	OnRequestReadSignalFlowSettingsHandle = FSignalFlowSettings::OnRequestReadSettings.AddLambda([this]()
+	{
+		FSignalFlowSettings::OnReadSettings.Broadcast(SignalFlowSettings);
+	});
+
+	OnRequestWriteSignalFlowSettingsHandle = FSignalFlowSettings::OnRequestWriteSettings.AddLambda([this]()
+	{
+		FSignalFlowSettings::OnWriteSettings.Broadcast(SignalFlowSettings);
+		SaveConfig();
+	});
 }
 
 void UAudioInsightsEditorSettings::BeginDestroy()
@@ -80,6 +91,9 @@ void UAudioInsightsEditorSettings::BeginDestroy()
 
 	FSoundDashboardSettings::OnRequestReadSettings.Remove(OnRequestReadSoundDashboardSettingsHandle);
 	FSoundDashboardSettings::OnRequestWriteSettings.Remove(OnRequestWriteSoundDashboardSettingsHandle);
+
+	FSignalFlowSettings::OnRequestReadSettings.Remove(OnRequestReadSignalFlowSettingsHandle);
+	FSignalFlowSettings::OnRequestWriteSettings.Remove(OnRequestWriteSignalFlowSettingsHandle);
 }
 
 void UAudioInsightsEditorSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
@@ -98,6 +112,11 @@ void UAudioInsightsEditorSettings::PostEditChangeChainProperty(FPropertyChangedC
 		return;
 	}
 
+	if (ActiveMemberNode->GetValue()->GetFName() == GET_MEMBER_NAME_CHECKED(UAudioInsightsEditorSettings, bOnlyTraceAudioChannels))
+	{
+		OnOnlyTraceAudioChannelsPropertyChanged.Broadcast(bOnlyTraceAudioChannels);
+	}
+
 	if (ActiveMemberNode->GetValue()->GetFName() == GET_MEMBER_NAME_CHECKED(UAudioInsightsEditorSettings, EventLogSettings))
 	{
 		if (VerifyEventLogInput(*ActiveMemberNode, PropertyChangedEvent))
@@ -110,6 +129,11 @@ void UAudioInsightsEditorSettings::PostEditChangeChainProperty(FPropertyChangedC
 	{
 		FSoundDashboardSettings::OnReadSettings.Broadcast(SoundDashboardSettings);
 	}
+
+	if (ActiveMemberNode->GetValue()->GetFName() == GET_MEMBER_NAME_CHECKED(UAudioInsightsEditorSettings, SignalFlowSettings))
+	{
+		FSignalFlowSettings::OnReadSettings.Broadcast(SignalFlowSettings);
+	}
 }
 
 void UAudioInsightsEditorSettings::PostEditUndo()
@@ -118,6 +142,7 @@ void UAudioInsightsEditorSettings::PostEditUndo()
 
 	FAudioEventLogSettings::OnReadSettings.Broadcast(EventLogSettings);
 	FSoundDashboardSettings::OnReadSettings.Broadcast(SoundDashboardSettings);
+	FSignalFlowSettings::OnReadSettings.Broadcast(SignalFlowSettings);
 }
 
 bool UAudioInsightsEditorSettings::VerifyEventLogInput(const TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode& ActiveMemberNode, FPropertyChangedChainEvent& PropertyChangedEvent)
@@ -248,7 +273,7 @@ bool UAudioInsightsEditorSettings::VerifyCustomEventNameEdit(const FPropertyChan
 	FAudioEventLogCustomEvents* Events = EventLogSettings.CustomCategoriesToEvents.Find(*EditedCategoryName);
 	if (Events == nullptr)
 	{
-		UE_LOG(LogAudioInsights, Warning, TEXT("Could not find category with name %s in EventLogSettings.CustomCategoriesToEvents"), **EditedCategoryName);
+		UE_LOGF(LogAudioInsights, Warning, "Could not find category with name %ls in EventLogSettings.CustomCategoriesToEvents", **EditedCategoryName);
 		return false;
 	}
 
@@ -306,7 +331,7 @@ FString* UAudioInsightsEditorSettings::GetEditedCategoryKey(const FPropertyChang
 
 	if (!MapHelper.IsValidIndex(MapIndex))
 	{
-		UE_LOG(LogAudioInsights, Warning, TEXT("Detected invalid index in CustomCategoriesToEvents TMap when trying to validate custom event log edit"));
+		UE_LOGF(LogAudioInsights, Warning, "Detected invalid index in CustomCategoriesToEvents TMap when trying to validate custom event log edit");
 		return nullptr;
 	}
 
@@ -340,7 +365,7 @@ UAudioInsightsEditorSettings::EditedEvent UAudioInsightsEditorSettings::GetEdite
 			}
 		}
 
-		UE_LOG(LogAudioInsights, Warning, TEXT("Could not locate newly added event name element in EventNames set"));
+		UE_LOGF(LogAudioInsights, Warning, "Could not locate newly added event name element in EventNames set");
 		return { nullptr };
 	}
 	else
@@ -349,7 +374,7 @@ UAudioInsightsEditorSettings::EditedEvent UAudioInsightsEditorSettings::GetEdite
 		const int32 SetIndex = SetHelper.FindInternalIndex(EditedEventIndex);
 		if (!SetHelper.IsValidIndex(SetIndex))
 		{
-			UE_LOG(LogAudioInsights, Warning, TEXT("Detected invalid index in EventNames TSet when trying to validate custom event log edit"));
+			UE_LOGF(LogAudioInsights, Warning, "Detected invalid index in EventNames TSet when trying to validate custom event log edit");
 			return { nullptr };
 		}
 

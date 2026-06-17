@@ -508,7 +508,7 @@ void FNiagaraBakerRendererOutputVolumeTexture::BakeFrame(FNiagaraBakerFeedbackCo
 			{
 				if (!PlatformFile.CreateDirectoryTree(*FileDirectory))
 				{
-					UE_LOG(LogNiagaraBaker, Warning, TEXT("Cannot Create Directory : %s"), *FileDirectory);
+					UE_LOGF(LogNiagaraBaker, Warning, "Cannot Create Directory : %ls", *FileDirectory);
 					return;
 				}
 			}
@@ -574,17 +574,17 @@ void FNiagaraBakerRendererOutputVolumeTexture::EndBake(FNiagaraBakerFeedbackCont
 
 					// if (!LoadedCache)
 					// {
-					// 	UE_LOG(LogNiagaraBaker, Warning, TEXT("Could not load cache into memory: %s"), *FullPath);
+					// 	UE_LOGF(LogNiagaraBaker, Warning, "Could not load cache into memory: %ls", *FullPath);
 					// }
 				}
 				else
 				{
-					UE_LOG(LogNiagaraBaker, Warning, TEXT("Output cache has no voxels : %s"), *FullPath);
+					UE_LOGF(LogNiagaraBaker, Warning, "Output cache has no voxels : %ls", *FullPath);
 				}
 			}
 			else
 			{
-				UE_LOG(LogNiagaraBaker, Warning, TEXT("No frames written : %s"), *FullPath);
+				UE_LOGF(LogNiagaraBaker, Warning, "No frames written : %ls", *FullPath);
 			}
 		}
 	}

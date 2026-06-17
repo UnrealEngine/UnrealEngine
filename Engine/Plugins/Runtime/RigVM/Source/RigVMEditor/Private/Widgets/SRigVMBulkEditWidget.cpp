@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SRigVMBulkEditWidget.h"
+#include "RigVMDeveloperModule.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/SRigVMLogWidget.h"
 #include "Widgets/Input/SButton.h"
@@ -251,7 +252,7 @@ void SRigVMBulkEditWidget::Tick(const FGeometry& AllottedGeometry, const double 
 				const TSharedRef<FRigVMTreePhase>& Phase = GetActivePhase();
 
 				TSharedPtr<TGuardValue<FRigVMReportDelegate>> ReportDelegateGuard; 
-				if(FRigVMAssetInterfacePtr Blueprint = Task->GetRigVMAsset(Phase))
+				if(FRigVMEditorAssetInterfacePtr Blueprint = Task->GetRigVMAsset(Phase))
 				{
 					ReportDelegateGuard = MakeShareable(new TGuardValue<FRigVMReportDelegate>(
 						Blueprint->GetVMCompileSettings().ASTSettings.ReportDelegate,
@@ -274,11 +275,11 @@ void SRigVMBulkEditWidget::Tick(const FGeometry& AllottedGeometry, const double 
 									{
 										if(WeakSubject.IsValid())
 										{
-											if(UBlueprint* Blueprint = WeakSubject.Get()->GetTypedOuter<UBlueprint>())
+											if (FRigVMEditorAssetInterfacePtr EditorAsset = IRigVMEditorAssetInterface::GetInterfaceOuter(WeakSubject.Get()))
 											{
-												GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
+												GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(EditorAsset->GetAssetObjectForEditor());
 														
-												if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Blueprint, true))
+												if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(EditorAsset.GetObject(), true))
 												{
 													if (FRigVMEditorBase* RigVMEditor = FRigVMEditorBase::GetFromAssetEditorInstance(Editor))
 													{

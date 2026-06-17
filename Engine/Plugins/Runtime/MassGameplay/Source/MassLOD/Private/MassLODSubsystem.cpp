@@ -8,7 +8,10 @@
 #include "Engine/World.h"
 #include "MassSimulationSubsystem.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "GameFramework/Pawn.h"
+#include "SceneView.h"
 #if WITH_EDITOR
 #include "CoreGlobals.h" // GIsEditor
 #include "Editor.h" // GEditor
@@ -17,6 +20,12 @@
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassLODSubsystem)
+
+namespace UE::Mass::ProcessorGroupNames
+{
+	const FName LODCollector = TEXT("LODCollector");
+	const FName LOD = TEXT("LOD");
+}
 
 namespace UE::MassLOD
 {
@@ -48,26 +57,26 @@ namespace UE::MassLOD
 		{
 			if (!World)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Error: invalid world"));
+				UE_LOGF(LogConsoleResponse, Display, "Error: invalid world");
 				return false;
 			}
 
 			OutMassLODSubsystem = World->GetSubsystem<UMassLODSubsystem>();
 			if (OutMassLODSubsystem == nullptr)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Error: Unable to fetch MassLODSubsystem instance"));
+				UE_LOGF(LogConsoleResponse, Display, "Error: Unable to fetch MassLODSubsystem instance");
 				return false;
 			}
 
 			if (Args.Num() < 1)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Error: Expecting 1 parameter"));
+				UE_LOGF(LogConsoleResponse, Display, "Error: Expecting 1 parameter");
 				return false;
 			}
 
 			if (!LexTryParseString<bool>(bOutBool, *Args[0]))
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Error: parameter must be an integer or a boolean"));
+				UE_LOGF(LogConsoleResponse, Display, "Error: parameter must be an integer or a boolean");
 				return false;
 			}
 
@@ -369,13 +378,24 @@ void UMassLODSubsystem::SynchronizeViewers()
 				ViewerInfo.Rotation = PlayerCameraRotation;
 			}
 
-			// Try to fetch a more precise FOV
-			if (ViewerAsPlayerController->PlayerCameraManager)
+			// LocalPlayer is null on a dedicated server; leave FOV / AspectRatio at their defaults.
+			const ULocalPlayer* LocalPlayer = ViewerAsPlayerController->GetLocalPlayer();
+			if (LocalPlayer && LocalPlayer->ViewportClient && LocalPlayer->ViewportClient->Viewport)
 			{
-				ViewerInfo.FOV = ViewerAsPlayerController->PlayerCameraManager->GetFOVAngle();
-
-				// @todo need to find a way to retrieve aspect ratio, this does not seems to work
-				//ViewerInfo.AspectRatio = MinViewInfo.AspectRatio;
+				FSceneViewProjectionData ProjectionData;
+				if (LocalPlayer->GetProjectionData(LocalPlayer->ViewportClient->Viewport, ProjectionData))
+				{
+					const FMatrix& Proj = ProjectionData.ProjectionMatrix;
+					// M[3][3] == 0 for perspective matrices, 1 for orthographic. FOV / aspect
+					// recovery from M[0][0] / M[1][1] only makes sense for perspective.
+					if (FMath::Abs(Proj.M[3][3]) < UE_KINDA_SMALL_NUMBER)
+					{
+						const double TanHalfH = (FMath::Abs(Proj.M[0][0]) > UE_KINDA_SMALL_NUMBER) ? 1.0 / FMath::Abs(Proj.M[0][0]) : 1.0;
+						const double TanHalfV = (FMath::Abs(Proj.M[1][1]) > UE_KINDA_SMALL_NUMBER) ? 1.0 / FMath::Abs(Proj.M[1][1]) : 1.0;
+						ViewerInfo.FOV = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan(TanHalfH) * 2.0));
+						ViewerInfo.AspectRatio = static_cast<float>(TanHalfH / TanHalfV);
+					}
+				}
 			}
 		}
 		else if (AActor* Actor = ViewerInfo.ActorViewer.Get())
@@ -525,6 +545,14 @@ void UMassLODSubsystem::AddActorViewer(AActor& ActorViewer)
 #if WITH_EDITOR
 void UMassLODSubsystem::AddEditorViewer(const int32 HashValue, const int32 ClientIndex)
 {
+	using ClientIndexType = decltype(FViewerInfo::EditorViewportClientIndex);
+	if (!ensureMsgf(ClientIndex >= std::numeric_limits<ClientIndexType>::min() && ClientIndex <= std::numeric_limits<ClientIndexType>::max()
+		, TEXT("Editor viewport client index %d does not fit in storage type (range %d..%d); skipping LOD viewer registration.")
+		, ClientIndex, int32(std::numeric_limits<ClientIndexType>::min()), int32(std::numeric_limits<ClientIndexType>::max())))
+	{
+		return;
+	}
+
 	FMassViewerHandle& ViewerHandle = ViewerMap.FindOrAdd(HashValue, FMassViewerHandle());
 	// only add new viewer if it hasn't been added yet
 	if (ViewerHandle.IsValid() == false)
@@ -533,8 +561,6 @@ void UMassLODSubsystem::AddEditorViewer(const int32 HashValue, const int32 Clien
 		const int NewIdx = bAddNew ? Viewers.Num() : ViewerFreeIndices.Pop();
 		FViewerInfo& NewViewerInfo = bAddNew ? Viewers.AddDefaulted_GetRef() : Viewers[NewIdx];
 
-		using ClientIndexType = decltype(NewViewerInfo.EditorViewportClientIndex);
-		check(ClientIndex >= std::numeric_limits<ClientIndexType>::min() && ClientIndex <= std::numeric_limits<ClientIndexType>::max());
 		NewViewerInfo.EditorViewportClientIndex = static_cast<ClientIndexType>(ClientIndex);
 		NewViewerInfo.Handle.Index = NewIdx;
 		NewViewerInfo.Handle.SerialNumber = GetNextViewerSerialNumber();

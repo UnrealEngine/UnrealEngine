@@ -4,21 +4,19 @@
 
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectCompilerTypes.h"
-#include "MuCO/CustomizableObjectClothingTypes.h"
-#include "MuCO/CustomizableObjectStreamedResourceData.h"
 #include "MuCO/StateMachine.h"
 #include "MuCO/CustomizableObjectUIData.h"
 #include "MuCO/CustomizableObjectIdentifier.h"
 #include "MuR/ResourceID.h"
 #include "Serialization/BulkData.h"
 #include "Templates/SharedPointer.h"
-#include "UObject/WeakObjectPtr.h"
 #include "UObject/SoftObjectPtr.h"
-#include "MuR/Types.h"
 
 #if WITH_EDITOR
 #include "Misc/Guid.h"
 #include "Engine/DataTable.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataCachePolicy.h"
 #endif
 
 #include "CustomizableObjectPrivate.generated.h"
@@ -28,7 +26,6 @@ class UCustomizableObjectSkeletalMesh;
 namespace UE::Mutable::Private 
 { 
 	class FModel;
-	struct FBoneName;
 }
 
 #if WITH_EDITOR
@@ -54,6 +51,7 @@ class UAnimInstance;
 class UAssetUserData;
 class USkeletalMeshLODSettings;
 class UModelResources;
+class ITargetPlatform;
 struct FModelStreamableBulkData;
 struct FObjectAndNameAsStringProxyArchive;
 struct FCustomizableObjectInstanceDescriptor;
@@ -68,109 +66,6 @@ FString CUSTOMIZABLEOBJECT_API GetModelResourcesNameForPlatform(const UCustomiza
 FGuid CUSTOMIZABLEOBJECT_API GenerateDataDistributionIdentifier(const UCustomizableObject& CustomizableObject);
 
 #endif
-
-// A USTRUCT version of FMeshToMeshVertData in SkeletalMeshTypes.h
-// We are taking advantage of the padding data to store from which asset this data comes from
-// maintaining the same memory footprint than the original.
-USTRUCT()
-struct FCustomizableObjectMeshToMeshVertData
-{
-	GENERATED_USTRUCT_BODY()
-
-	FCustomizableObjectMeshToMeshVertData() = default;
-
-	explicit FCustomizableObjectMeshToMeshVertData(const FMeshToMeshVertData& Original)
-		: Weight(Original.Weight)
-	{
-		for (int32 i = 0; i < 4; ++i)
-		{
-			PositionBaryCoordsAndDist[i] = Original.PositionBaryCoordsAndDist[i];
-			NormalBaryCoordsAndDist[i] = Original.NormalBaryCoordsAndDist[i];
-			TangentBaryCoordsAndDist[i] = Original.TangentBaryCoordsAndDist[i];
-			SourceMeshVertIndices[i] = Original.SourceMeshVertIndices[i];
-		}
-	}
-		
-
-	explicit operator FMeshToMeshVertData() const
-	{
-		FMeshToMeshVertData ReturnValue;
-
-		for (int32 i = 0; i < 4; ++i)
-		{
-			ReturnValue.PositionBaryCoordsAndDist[i] = PositionBaryCoordsAndDist[i];
-			ReturnValue.NormalBaryCoordsAndDist[i] = NormalBaryCoordsAndDist[i];
-			ReturnValue.TangentBaryCoordsAndDist[i] = TangentBaryCoordsAndDist[i];
-			ReturnValue.SourceMeshVertIndices[i] = SourceMeshVertIndices[i];
-		}
-		ReturnValue.Weight = Weight;
-		ReturnValue.Padding = 0;
-
-		return ReturnValue;
-	}
-
-	
-	// Barycentric coords and distance along normal for the position of the final vert
-	UPROPERTY()
-	float PositionBaryCoordsAndDist[4] = {0.f};
-
-	// Barycentric coords and distance along normal for the location of the unit normal endpoint
-	// Actual normal = ResolvedNormalPosition - ResolvedPosition
-	UPROPERTY()
-	float NormalBaryCoordsAndDist[4] = {0.f};
-
-	// Barycentric coords and distance along normal for the location of the unit Tangent endpoint
-	// Actual normal = ResolvedNormalPosition - ResolvedPosition
-	UPROPERTY()
-	float TangentBaryCoordsAndDist[4] = {0.f};
-
-	// Contains the 3 indices for verts in the source mesh forming a triangle, the last element
-	// is a flag to decide how the skinning works, 0xffff uses no simulation, and just normal
-	// skinning, anything else uses the source mesh and the above skin data to get the final position
-	UPROPERTY()
-	uint16	 SourceMeshVertIndices[4] = {0u, 0u, 0u, 0u};
-
-	UPROPERTY()
-	float Weight = 0.0f;
-
-	// Non serialized, unused padding. This is present in the FMeshToMeshVertData struct as Padding for alignment.
-	uint32 UnusedPadding = 0;
-
-	/**
-	 * Serializer
-	 *
-	 * @param Ar - archive to serialize with
-	 * @param V - vertex to serialize
-	 * @return archive that was used
-	 */
-	friend FArchive& operator<<(FArchive& Ar, FCustomizableObjectMeshToMeshVertData& V)
-	{
-		Ar << V.PositionBaryCoordsAndDist[0];
-		Ar << V.PositionBaryCoordsAndDist[1];
-		Ar << V.PositionBaryCoordsAndDist[2];
-		Ar << V.PositionBaryCoordsAndDist[3];
-		Ar << V.NormalBaryCoordsAndDist[0];
-		Ar << V.NormalBaryCoordsAndDist[1];
-		Ar << V.NormalBaryCoordsAndDist[2];
-		Ar << V.NormalBaryCoordsAndDist[3];
-		Ar << V.TangentBaryCoordsAndDist[0];
-		Ar << V.TangentBaryCoordsAndDist[1];
-		Ar << V.TangentBaryCoordsAndDist[2];
-		Ar << V.TangentBaryCoordsAndDist[3];
-
-		Ar << V.SourceMeshVertIndices[0];
-		Ar << V.SourceMeshVertIndices[1];
-		Ar << V.SourceMeshVertIndices[2];
-		Ar << V.SourceMeshVertIndices[3];
-
-		Ar << V.Weight;
-
-		return Ar;
-	}
-};
-static_assert(sizeof(FCustomizableObjectMeshToMeshVertData) == sizeof(float)*4*3 + sizeof(uint16)*4 + sizeof(float) + sizeof(uint32));
-template<> struct TCanBulkSerialize<FCustomizableObjectMeshToMeshVertData> { enum { Value = true }; };
-
 
 // Warning! MutableCompiledDataHeader must be the first data serialized in a stream
 struct MutableCompiledDataStreamHeader
@@ -189,27 +84,6 @@ struct MutableCompiledDataStreamHeader
 		return Ar;
 	}
 };
-
-struct FCustomizableObjectStreameableResourceId
-{
-	enum class EType : uint8
-	{
-		None                  = 0,
-		AssetUserData         = 1,
-		RealTimeMorphTarget   = 2,
-		Clothing              = 3,
-		Socket	              = 4,
-	};
-
-	uint64 Id   : 64 - 8;
-	uint64 Type : 8;
-
-	friend bool operator==(FCustomizableObjectStreameableResourceId A, FCustomizableObjectStreameableResourceId B)
-	{
-		return BitCast<uint64>(A) == BitCast<uint64>(B);
-	}
-};
-static_assert(sizeof(FCustomizableObjectStreameableResourceId) == sizeof(uint64));
 
 
 USTRUCT()
@@ -261,20 +135,20 @@ struct FMutableModelParameterProperties
 };
 
 
-class FMeshCache
+class FSkeletalMeshCache
 {
 public:
-	UCustomizableObjectSkeletalMesh* Get(const TArray<UE::Mutable::Private::FMeshId>& Key);
+	TStrongObjectPtr<UCustomizableObjectSkeletalMesh> Get(const UE::Mutable::Private::FSkeletalMeshId& Key);
 
-	void Add(const TArray<UE::Mutable::Private::FMeshId>& Key, UCustomizableObjectSkeletalMesh* Value);
+	void Add(const UE::Mutable::Private::FSkeletalMeshId& Key, UCustomizableObjectSkeletalMesh* Value);
+
+	void Clear();
 
 private:
-	using FMeshCacheRegistry = TRegistry<TArray<UE::Mutable::Private::FMeshId>, TWeakObjectPtr<UCustomizableObjectSkeletalMesh>>;
-	
-	TSharedPtr<FMeshCacheRegistry> GeneratedMeshes = MakeShared<FMeshCacheRegistry>();
+	TMap<UE::Mutable::Private::FSkeletalMeshId, TWeakObjectPtr<UCustomizableObjectSkeletalMesh>> GeneratedSkeletalMeshes;
 
-public:
-	typedef FMeshCacheRegistry::FHandle FId;
+	
+	UE::FMutex Lock;
 };
 
 
@@ -288,36 +162,39 @@ public:
 
 		int32 SkippedMips = 0;
 
-#if WITH_EDITORONLY_DATA
-		// TODO: Remove this bool and make the actual generation of the textures a step prior to the build of the materials
 		bool bIsBake = false;
-#endif
 		
 		bool operator==(const FId&) const = default;
 
 		friend uint32 GetTypeHash(const FId& Key);
 	};
-
-	UTexture2D* Get(const FId& Key);
 	
+	TStrongObjectPtr<UTexture2D> Get(const FId& Key);
+
 	void Add(const FId& Key, UTexture2D* Value);
 
 	void Remove(const UTexture2D& Value);
 
+	void Clear();
+
 private:
 	TMap<FId, TWeakObjectPtr<UTexture2D>> GeneratedTextures;
+	
+	UE::FMutex Lock;
 };
 
 
 class FSkeletonCache
 {
 public:
-	USkeleton* Get(const TArray<uint16>& Key);
+	USkeleton* Get(const TArray<FName>& Key);
 
-	void Add(const TArray<uint16>& Key, USkeleton* Value);
+	void Add(const TArray<FName>& Key, USkeleton* Value);
+
+	void Clear();
 
 private:
-	TMap<TArray<uint16>, TWeakObjectPtr<USkeleton>> MergedSkeletons;
+	TMap<TArray<FName>, TWeakObjectPtr<USkeleton>> MergedSkeletons;
 };
 
 
@@ -435,71 +312,10 @@ struct FMutableRefSocket
 	UPROPERTY()
 	bool bForceAlwaysAnimated = false;
 
-	// When two sockets have the same name, the one with higher priority will be picked and the other discarded
-	UPROPERTY()
-	int32 Priority = -1;
-
 	CUSTOMIZABLEOBJECT_API bool operator ==(const FMutableRefSocket& Other) const;
 
 #if WITH_EDITORONLY_DATA
 	CUSTOMIZABLEOBJECT_API friend FArchive& operator<<(FArchive& Ar, FMutableRefSocket& Data);
-#endif
-};
-
-
-USTRUCT()
-struct FMutableRefLODInfo
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	float ScreenSize = 0.f;
-
-	UPROPERTY()
-	float LODHysteresis = 0.f;
-
-	UPROPERTY()
-	bool bSupportUniformlyDistributedSampling = false;
-
-	UPROPERTY()
-	bool bAllowCPUAccess = false;
-
-#if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FMutableRefLODInfo& Data);
-#endif
-};
-
-
-USTRUCT()
-struct FMutableRefLODRenderData
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	bool bIsLODOptional = false;
-
-	UPROPERTY()
-	bool bStreamedDataInlined = false;
-
-#if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FMutableRefLODRenderData& Data);
-#endif
-};
-
-
-USTRUCT()
-struct FMutableRefLODData
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FMutableRefLODInfo LODInfo;
-
-	UPROPERTY()
-	FMutableRefLODRenderData RenderData;
-
-#if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FMutableRefLODData& Data);
 #endif
 };
 
@@ -537,11 +353,7 @@ struct FMutableRefSkeletalMeshData
 	// Optional USkeletalMeshLODSettings
 	UPROPERTY()
 	TObjectPtr<USkeletalMeshLODSettings> SkeletalMeshLODSettings;
-
-	// LOD info
-	UPROPERTY()
-	TArray<FMutableRefLODData> LODData;
-
+	
 	// Sockets
 	UPROPERTY()
 	TArray<FMutableRefSocket> Sockets;
@@ -570,10 +382,6 @@ struct FMutableRefSkeletalMeshData
 	UPROPERTY()
 	TObjectPtr<UPhysicsAsset> ShadowPhysicsAsset;
 
-	// Asset user data
-	UPROPERTY()
-	TArray<int32> AssetUserDataIndices;
-
 #if WITH_EDITORONLY_DATA
 	friend FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshData& Data);
 #endif
@@ -589,45 +397,12 @@ struct FAnimBpOverridePhysicsAssetsInfo
 	TSoftClassPtr<UAnimInstance> AnimInstanceClass;
 
 	UPROPERTY()
-	TSoftObjectPtr<UPhysicsAsset> SourceAsset;
-
-	UPROPERTY()
 	int32 PropertyIndex = -1;
 
 	CUSTOMIZABLEOBJECT_API bool operator==(const FAnimBpOverridePhysicsAssetsInfo& Rhs) const;
 
 #if WITH_EDITORONLY_DATA
 	friend FArchive& operator<<(FArchive& Ar, FAnimBpOverridePhysicsAssetsInfo& Info);
-#endif
-};
-
-
-USTRUCT()
-struct FMutableSkinWeightProfileInfo
-{
-	GENERATED_USTRUCT_BODY()
-
-	FMutableSkinWeightProfileInfo() {};
-
-	FMutableSkinWeightProfileInfo(FName InName, uint32 InNameId, bool InDefaultProfile, int8 InDefaultProfileFromLODIndex) : Name(InName),
-		NameId(InNameId), DefaultProfile(InDefaultProfile), DefaultProfileFromLODIndex(InDefaultProfileFromLODIndex) {};
-
-	UPROPERTY()
-	FName Name;
-
-	UPROPERTY()
-	uint32 NameId = 0;
-
-	UPROPERTY()
-	bool DefaultProfile = false;
-
-	UPROPERTY(meta = (ClampMin = 0))
-	int8 DefaultProfileFromLODIndex = 0;
-
-	CUSTOMIZABLEOBJECT_API bool operator==(const FMutableSkinWeightProfileInfo& Other) const;
-
-#if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FMutableSkinWeightProfileInfo& Info);
 #endif
 };
 
@@ -661,144 +436,9 @@ struct FMutableStreamableBlock
 static_assert(sizeof(FMutableStreamableBlock) == 8 * 2);
 
 
-USTRUCT()
-struct FRealTimeMorphStreamable
-{
-	GENERATED_USTRUCT_BODY()
-	
-	UPROPERTY()
-	TArray<FName> NameResolutionMap;
-
-	UPROPERTY()
-	FMutableStreamableBlock Block;
-
-	UPROPERTY()
-	uint32 Size = 0;
-
-	UPROPERTY()
-	uint32 SourceId = 0;
-
-	friend FArchive& operator<<(FArchive& Ar, FRealTimeMorphStreamable& Elem)
-	{
-		Ar << Elem.NameResolutionMap;
-		Ar << Elem.Size;
-		Ar << Elem.Block;
-		Ar << Elem.SourceId;
-
-		return Ar;
-	}
-};
-
-USTRUCT()
-struct FMutableMeshMetadata
-{
-	GENERATED_USTRUCT_BODY()
-	
-	UPROPERTY()
-	uint32 MorphMetadataId = 0;
-
-	UPROPERTY()
-	uint32 ClothingMetadataId = 0;
-
-	UPROPERTY()
-	uint32 SurfaceMetadataId = 0;
-
-	friend FArchive& operator<<(FArchive& Ar, FMutableMeshMetadata& Elem)
-	{
-		Ar << Elem.MorphMetadataId;
-		Ar << Elem.ClothingMetadataId;
-		Ar << Elem.SurfaceMetadataId;
-
-		return Ar;
-	}
-};
-
-
-USTRUCT()
-struct FMutableSurfaceMetadata
-{
-	GENERATED_USTRUCT_BODY()
-	
-	UPROPERTY()
-	FName MaterialSlotName = FName{};
-	
-	UPROPERTY()
-	bool bCastShadow = true;
-
-	friend FArchive& operator<<(FArchive& Ar, FMutableSurfaceMetadata& Elem)
-	{
-		Ar << Elem.MaterialSlotName;
-		Ar << Elem.bCastShadow;
-
-		return Ar;
-	}
-};
-
-
-USTRUCT()
-struct FClothingStreamable
-{
-	GENERATED_USTRUCT_BODY()
-	
-	UPROPERTY()
-	int32 ClothingAssetIndex = INDEX_NONE;
-	
-	UPROPERTY()
-	int32 ClothingAssetLOD = INDEX_NONE;
-	
-	UPROPERTY()
-	int32 PhysicsAssetIndex = INDEX_NONE;
-
-	UPROPERTY()
-	uint32 Size = 0;
-
-	UPROPERTY()
-	FMutableStreamableBlock Block;
-
-	UPROPERTY()
-	uint32 SourceId = 0;
-
-	friend FArchive& operator<<(FArchive& Ar, FClothingStreamable& Elem)
-	{
-		Ar << Elem.ClothingAssetIndex;
-		Ar << Elem.ClothingAssetLOD;
-		Ar << Elem.PhysicsAssetIndex;
-		Ar << Elem.Size;
-		Ar << Elem.Block;
-		Ar << Elem.SourceId;
-		return Ar;
-	}
-};
-
-USTRUCT()
-struct FMorphTargetVertexData
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY()
-	FVector3f PositionDelta = FVector3f::ZeroVector;
-
-	UPROPERTY()
-	FVector3f TangentZDelta = FVector3f::ZeroVector;
-	
-	UPROPERTY()
-	uint32 MorphNameIndex = 0;
-
-	friend FArchive& operator<<(FArchive& Ar, FMorphTargetVertexData& Data)
-	{
-		Ar << Data.PositionDelta;
-		Ar << Data.TangentZDelta;
-		Ar << Data.MorphNameIndex;
-
-		return Ar;
-	}
-};
-static_assert(sizeof(FMorphTargetVertexData) == sizeof(FVector3f)*2 + sizeof(uint32)); // Make sure no padding is present.
-template<> struct TCanBulkSerialize<FMorphTargetVertexData> { enum { Value = true }; };
-
-
 struct FMutableParameterIndex
 {
+
 	FMutableParameterIndex(int32 InIndex, int32 InTypedIndex)
 	{
 		Index = InIndex;
@@ -857,7 +497,7 @@ struct FIntegerParameterUIData
 USTRUCT()
 struct FMutableParameterData
 {
-	GENERATED_BODY()
+	GENERATED_BODY()	
 
 	FMutableParameterData() = default;
 	
@@ -902,10 +542,7 @@ struct FMutableStateData
 	/** If this is enabled, texture streaming won't be used for this state, and full images will be generated when an instance is first updated. */
 	UPROPERTY()
 	bool bDisableTextureStreaming = false;
-
-	UPROPERTY()
-	bool bReuseInstanceTextures = false;
-
+	
 	UPROPERTY()
 	TMap<FString, FString> ForcedParameterValues;
 
@@ -917,7 +554,9 @@ struct FMutableStateData
 enum class EMutableFileFlags : uint8
 {
 	None	= 0,
-	HighRes = 1 << 0
+	HighRes = 1 << 0,
+	DoesExist = 1 << 1,
+	DoesExistCached = 1 << 2
 };
 
 
@@ -927,9 +566,7 @@ namespace UE::Mutable::Private
 	{
 		None = 0,
 		Model,
-		RealTimeMorph,
-		Clothing,
-
+		
 		DataTypeCount
 	};
 
@@ -1099,12 +736,6 @@ namespace UE::Mutable::Private
 		/** Struct containing map of RomId to RomBytes. */
 		FModelStreamableData ModelStreamableData;
 
-		/** */
-		FModelStreamableData MorphStreamableData;
-
-		/** */
-		FModelStreamableData ClothingStreamableData;
-
 		/** List of files to serialize. Each file has a list of binary blocks to be serialized. */
 		TArray<FFile> BulkDataFiles;
 	};
@@ -1160,10 +791,7 @@ struct FModelStreamableBulkData
 	/** Map of Hash to Streaming blocks, used to stream a block of data representing a resource from the BulkData */
 	TMap<uint32, FMutableStreamableBlock> ModelStreamables;
 
-	TMap<uint32, FClothingStreamable> ClothingStreamables;
-
-	TMap<uint32, FRealTimeMorphStreamable> RealTimeMorphStreamables;
-
+	TArray<EMutableFileFlags> BulkDataFlags;
 	TArray<FByteBulkData> StreamableBulkData;
 
 #if WITH_EDITORONLY_DATA
@@ -1183,8 +811,6 @@ struct FModelStreamableBulkData
 	friend FArchive& operator<<(FArchive& Ar, FModelStreamableBulkData& Data)
 	{
 		Ar << Data.ModelStreamables;
-		Ar << Data.ClothingStreamables;
-		Ar << Data.RealTimeMorphStreamables;
 		Ar << Data.DDCValues;
 		// Don't serialize FByteBulkData manually, the data will be skipped.
 		
@@ -1229,49 +855,26 @@ class UModelResources : public UObject
 	GENERATED_BODY()
 
 public:
-	/** 
+	/** Key is FComponentId.
 	 * All the SkeletalMeshes generated for this CustomizableObject instances will use the Reference Skeletal Mesh
 	 * properties for everything that Mutable doesn't create or modify. This struct stores the information used from
 	 * the Reference Skeletal Meshes to avoid having them loaded at all times. This includes data like LOD distances,
-	 * LOD render data settings, Mesh sockets, Bounding volumes, etc.
-	 * 
-	 * Index with CustomizableObject Component index
-	 */
+	 * LOD render data settings, Mesh sockets, Bounding volumes, etc. */
 	UPROPERTY()
 	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;	
-
-	/** Skeletons used by the compiled UE::Mutable::Private::FModel. */
+	
 	UPROPERTY()
-	TArray<TSoftObjectPtr<USkeleton>> Skeletons;
-
-	/** Materials used by the compiled UE::Mutable::Private::FModel */
-	UPROPERTY()
-	TArray<TSoftObjectPtr<UMaterialInterface>> Materials;
-
-	/** PassThrough textures used by the UE::Mutable::Private::FModel. */
-	UPROPERTY()
-	TArray<TSoftObjectPtr<UTexture>> PassThroughTextures;
-
-	/** PassThrough meshes used by the UE::Mutable::Private::FModel. */
-	UPROPERTY()
-	TArray<TSoftObjectPtr<UStreamableRenderAsset>> PassThroughMeshes;
-
+	TMap<uint32, TSoftObjectPtr<UObject>> PassthroughObjects;
+	
 #if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	TArray<uint32> DuplicateObjects;
+	
 	/** Runtime referenced textures used by the UE::Mutable::Private::FModel. */
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UTexture2D>> RuntimeReferencedTextures;
-	
-	/** Runtime referenced meshes used by the UE::Mutable::Private::FModel.
-	* TODO: Move to FMutableSourceMeshData when runtime is really implemented.
-	*/
-	UPROPERTY()
-	TArray<TSoftObjectPtr<const UStreamableRenderAsset>> RuntimeReferencedMeshes;
 #endif
 	
-	/** Physics assets gathered from the SkeletalMeshes, to be used in mesh generation in-game */
-	UPROPERTY()
-	TArray<TSoftObjectPtr<UPhysicsAsset>> PhysicsAssets;
-
 	/** UAnimBlueprint assets gathered from the SkeletalMesh, to be used in mesh generation in-game */
 	UPROPERTY()
 	TArray<TSoftClassPtr<UAnimInstance>> AnimBPs;
@@ -1280,29 +883,9 @@ public:
 	UPROPERTY()
 	TArray<FAnimBpOverridePhysicsAssetsInfo> AnimBpOverridePhysiscAssetsInfo;
 
-	/** Material slot names for the materials referenced by the surfaces. */
-	UPROPERTY()
-	TArray<FName> MaterialSlotNames;
-
-	UPROPERTY()
-	TMap<FString, uint32> BoneNamesMap;
-
-	/** Mesh sockets provided by the part skeletal meshes, to be merged in the generated meshes */
-	UPROPERTY()
-	TMap<uint32, FMutableRefSocket> Sockets;
-
-	UPROPERTY()
-	TArray<FMutableSkinWeightProfileInfo> SkinWeightProfilesInfo;
-
 	UPROPERTY()
 	TArray<FMutableModelImageProperties> ImageProperties;
-
-	UPROPERTY()
-	TMap<uint32, FMutableMeshMetadata> MeshMetadata;
-
-	UPROPERTY()
-	TMap<uint32, FMutableSurfaceMetadata> SurfaceMetadata;
-
+	
 	/** Parameter UI metadata information for all the dependencies of this Customizable Object. */
 	UPROPERTY()
 	TMap<FString, FMutableParameterData> ParameterUIDataMap;
@@ -1317,13 +900,6 @@ public:
 	TMap<FIntegerParameterOptionKey, FIntegerParameterOptionDataTable> IntParameterOptionDataTable;
 #endif
 	
-	UPROPERTY()
-	TArray<FCustomizableObjectClothConfigData> ClothSharedConfigsData;	
-
-	UPROPERTY()
-	TArray<FCustomizableObjectClothingAssetData> ClothingAssetsData;
-
-
 	/** Currently not used, this option should be selectable from editor maybe as a compilation flag */
 	UPROPERTY()
 	bool bAllowClothingPhysicsEditsPropagation = true;
@@ -1356,58 +932,34 @@ public:
 	  * Updated each time the CO is compiled and saved in the Derived Data. */
 	UPROPERTY()
 	TMap<FName, FGuid> ParticipatingObjects;
-
-	UPROPERTY()
-	TArray<FCustomizableObjectResourceData> StreamedResourceDataEditor;
-
-	UPROPERTY()
-	TArray<FCustomizableObjectResourceData> StreamedExtensionDataEditor;
 #endif
-
-	// Constant Resources streamed in on demand when generating meshes
-	UPROPERTY()
-	TArray<FCustomizableObjectStreamedResourceData> StreamedResourceData;
-
-	// UE::Mutable::Private::FExtensionData::Index is an index into this array when UE::Mutable::Private::ExtensionData::Origin is ConstantAlwaysLoaded
-	UPROPERTY()
-	TArray<FCustomizableObjectResourceData> AlwaysLoadedExtensionData;
-
-	// UE::Mutable::Private::FExtensionData::Index is an index into this array when UE::Mutable::Private::ExtensionData::Origin is ConstantStreamed
-	UPROPERTY()
-	TArray<FCustomizableObjectStreamedResourceData> StreamedExtensionData;
 	
-	/** Max number of LODs in the compiled Model. */
+	// Key is UE::Mutable::Private::OP::ADDRESS. UPROPERTY does not support typedefs. 
 	UPROPERTY()
-	TMap<FName, uint8> NumLODsAvailable;
-
-	/** Max number of LODs to stream. Mutable will always generate at least one LOD. */
+	TMap<uint32, FInstancedStruct> ExternalOperations;
+	
+	// Value is the compiled version of the operation.
 	UPROPERTY()
-	TMap<FName, uint8> NumLODsToStream;
-
-	/** First LOD available, some platforms may remove lower LODs when cooking, this MinLOD represents the first LOD we can generate */
-	UPROPERTY()
-	TMap<FName, uint8> FirstLODAvailable;
-
-	/** Name of all possible components. Index is the ObjectComponentIndex. */
+	TMap<TObjectPtr<const UScriptStruct>, uint32> ExternalOperationVersions;
+	
+	/** Key is FComponentId. Name of all possible components. */
 	UPROPERTY()
 	TArray<FName> ComponentNamesPerObjectComponent;
 
-	/** Minimum LOD to render per Platform. */
 	UPROPERTY()
-	TMap<FName, FPerPlatformInt> MinLODPerComponent;
-
-	/** Minimum LOD to render per Quality level. */
-	UPROPERTY()
-	TMap<FName, FPerQualityLevelInt> MinQualityLevelLODPerComponent;
+	TMap<FString, TObjectPtr<UTexture>> TextureParameterDefaultValues;
 
 	UPROPERTY()
-	TMap<FName, TObjectPtr<UTexture>> TextureParameterDefaultValues;
+	TMap<FString, TObjectPtr<USkeletalMesh>> SkeletalMeshParameterDefaultValues;
 
 	UPROPERTY()
-	TMap<FName, TObjectPtr<USkeletalMesh>> SkeletalMeshParameterDefaultValues;
+	TMap<FString, TObjectPtr<UMaterialInterface>> MaterialParameterDefaultValues;
 
 	UPROPERTY()
-	TMap<FName, TObjectPtr<UMaterialInterface>> MaterialParameterDefaultValues;
+	TMap<FString, FInstancedStruct> ExternalTypeParameterDefaultValues;
+	
+	UPROPERTY()
+	TMap<FString, TObjectPtr<const UScriptStruct>> ExternalTypeParameterTypes;
 	
 	UPROPERTY()
 	FString ReleaseVersion;
@@ -1421,40 +973,7 @@ public:
 		* compilation setting than the stored in the COE.*/
 	UPROPERTY()
 	bool bCompiledWithHDTextureCompression = false;
-	
-	CUSTOMIZABLEOBJECT_API void InitCookData(UObject& InCustomizableObject);
 #endif
-};
-
-
-UCLASS(MinimalAPI, config = Engine)
-class UCustomizableObjectBulk : public UObject
-{
-public:
-	GENERATED_BODY()
-
-	//~ Begin UObject Interface
-	CUSTOMIZABLEOBJECT_API virtual void PostLoad() override;
-	//~ End UObject Interface
-
-	/**  */
-	const FString& GetBulkFilePrefix() const { return BulkFilePrefix; }
-
-	CUSTOMIZABLEOBJECT_API TUniquePtr<IAsyncReadFileHandle> OpenFileAsyncRead(uint32 FileId, uint32 Flags) const;
-
-#if WITH_EDITOR
-
-	//~ Begin UObject Interface
-	CUSTOMIZABLEOBJECT_API virtual void CookAdditionalFilesOverride(const TCHAR*, const ITargetPlatform*, TFunctionRef<void(const TCHAR*, void*, int64)>) override;
-	//~ End UObject Interface
-#endif
-
-#if WITH_EDITOR
-private:
-#endif
-
-	/** Prefix to locate bulkfiles for loading, using the file ids in each FMutableStreamableBlock. */
-	FString BulkFilePrefix;
 };
 
 
@@ -1477,43 +996,6 @@ struct FMutableMeshComponentData
 	* "SetReplaceDiscardedWithReferenceMeshEnabled" (See the c++ section). */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	TObjectPtr<USkeletalMesh> ReferenceSkeletalMesh;
-};
-
-
-
-/** Strongly typed index for the index of a component in a UCustomizableObject. */
-USTRUCT()
-struct FCustomizableObjectComponentIndex
-{
-	GENERATED_BODY()
-
-private:
-
-	int32 Index = 0;
-
-public:
-
-	explicit inline FCustomizableObjectComponentIndex(int32 InIndex=0)
-		: Index(InIndex)
-	{
-	}
-
-	inline void Invalidate()
-	{
-		Index = INDEX_NONE;
-	}
-
-	inline bool IsValid() const
-	{
-		return Index != INDEX_NONE;
-	}
-
-	inline int32 GetValue() const
-	{
-		return Index;
-	}
-
-	inline bool operator==(const FCustomizableObjectComponentIndex&) const = default;
 };
 
 
@@ -1735,9 +1217,137 @@ enum class ECustomizableObjectVersions : int32
 
 	FixSkinWeightProfilesConversion,
 
+	MaterialIDMovedToArgs,
+	
 	FixMissingLODSettings,
 
 	FixSocketPriority,
+
+	FixDefaultBehaviourAndsWithoutOperants,
+
+	BumpVersionDDCCrash,
+
+	ImageParameterConvert,
+
+	InstancedStructType,
+
+	SkeletalMeshParameter,
+
+	RelevantParameters,
+
+	DeduplicateFMaterials,
+
+	AddBonePosePriority,
+
+	RemovedMaterialLayerEncoding,
+	
+	AddedSkeletalMeshBreakNode,
+
+	ReplaceSurfaceIdWithSharedSurfaceId,
+
+	Deduplicate_MI_CONSTANT,
+	
+	AddOverrideMaterials,
+
+	TexutreParametersFormatFromReferenceTexture,
+
+	AddMaterialModify,
+
+	AddImageMultiCompose,
+	
+	DeduplicateFMaterialsSharingPassthroughObject,
+
+	RemovedReuseTextures,
+	
+	ComponentId,
+
+	PassthroughTexturesForBreakNodes,
+	
+	VersionBumpBackout,
+	
+	ComponentId2,
+
+	BackoutGenerateBulkFileWithDataLimit,
+
+	ClothCore,
+
+	ConvertBoneIdsToBoneNames,
+	
+	AddLayerIndexToMatParamTextures,
+	
+	ClothCoreSerializationIssue,
+	
+	ClothCoreSerializationIssue2,
+
+	MovePhysicsAssetCore,
+
+	ChangedLayerIndexDataType,
+
+	MutableSkeletonToPassthroughObject,
+
+	UseCompressedMorphsForAllMorphData,
+
+	TestMoveSocketsToCore,
+
+	RemoveMorphTarget,
+	
+	AssetUserDataPassthroughObject2,
+
+	NewProgramAddressFormat,
+	
+	IS_SWITCH,
+	
+	SkeletalMeshConditionalSwitch,
+
+	GenerateSkeletalMesh,
+
+	SourceImageNoMipmapsSettingPreserve,
+	
+	MaterialSlotNameToCore,
+
+	GenerateMutableSourceSkeletalMesh,
+
+	AddSkeletalMeshMorphAndSkeletalMaterialModifyOps,
+	
+	FixSkeletalMeshParameterNotWorking,
+
+	AddSkeletalMeshMergeV1,
+	
+	SK_CLIPMESHWITHMESH,
+
+	SKO_CONVERT,
+	
+	SKO_CONVERTBackout,
+
+	SKO_CONVERTRestore,
+	
+	SK_TRANSFORM,
+
+	SK_TRANSFORMWITHBONE,
+	
+	SurfaceModifiers,
+
+	MultipleMeshesPerLOD,
+
+	SK_CONVERT,
+	
+	MI_SKELETALMESHOBJECT_BREAK,
+
+	ReshapeMorphInvertedSelection,
+	
+	RemovedMorphReshapeOp,
+
+	RemoveSurfaceMetadata,
+
+	SK_RESHAPE,
+	
+	SkinWeightProfilesCore,
+	
+	MaterialModifyIssues,
+
+	FixMinQualityLODLevels,
+
+	AddedClothAssetLODIndexMetadata,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
@@ -1775,13 +1385,17 @@ class UCustomizableObjectPrivate : public UObject
 #endif
 
 public:
+	// UObject interface
+	virtual void PostLoad() override;
+
 	/** Must be called after unlocking the CustomizableObject. */
-	CUSTOMIZABLEOBJECT_API void SetModel(const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe>& Model, const FGuid Identifier);
-	CUSTOMIZABLEOBJECT_API const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe>& GetModel();
-	CUSTOMIZABLEOBJECT_API const TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> GetModel() const;
+	CUSTOMIZABLEOBJECT_API void SetModel(const TSharedPtr<UE::Mutable::Private::FModel>& Model, const FGuid Identifier, bool bIsCooking);
+	CUSTOMIZABLEOBJECT_API const TSharedPtr<UE::Mutable::Private::FModel>& GetModel();
+	CUSTOMIZABLEOBJECT_API const TSharedPtr<const UE::Mutable::Private::FModel> GetModel() const;
 
 	CUSTOMIZABLEOBJECT_API UModelResources* GetModelResources();
 	CUSTOMIZABLEOBJECT_API const UModelResources* GetModelResources() const;
+	CUSTOMIZABLEOBJECT_API UModelResources& GetModelResourcesChecked();
 	CUSTOMIZABLEOBJECT_API const UModelResources& GetModelResourcesChecked() const;
 
 
@@ -1814,9 +1428,6 @@ public:
 	CUSTOMIZABLEOBJECT_API void PostCompile();
 #endif
 
-	/** Returns a pointer to the BulkData subobject, only valid in packaged builds. */
-	CUSTOMIZABLEOBJECT_API const UCustomizableObjectBulk* GetStreamableBulkData() const;
-
 	CUSTOMIZABLEOBJECT_API UCustomizableObject* GetPublic() const;
 
 #if WITH_EDITOR
@@ -1847,16 +1458,11 @@ public:
 
 	// Regenerate the DataDistributionId. Used to keep the same cooked data distribution between builds.
 	CUSTOMIZABLEOBJECT_API void UpdateDataDistributionId();
-	
-	// Add a profile that stores the values of the parameters used by the CustomInstance.
-	CUSTOMIZABLEOBJECT_API FReply AddNewParameterProfile(FString Name, class UCustomizableObjectInstance& CustomInstance);
-
-
 
 	/** Generic Load methods to read compiled data */
 	CUSTOMIZABLEOBJECT_API bool LoadModelResources(FArchive& Ar, const ITargetPlatform* InTargetPlatform, bool bSkipEditorOnlyData = false);
 	CUSTOMIZABLEOBJECT_API void LoadModelStreamableBulk(FArchive& Ar, bool bIsCooking);
-	CUSTOMIZABLEOBJECT_API void LoadModel(FArchive& Ar);
+	CUSTOMIZABLEOBJECT_API void LoadModel(FArchive& Ar, bool bIsCooking);
 
 	/** Load compiled data for the running platform from disk, this is used to load Editor Compilations. */
 	CUSTOMIZABLEOBJECT_API void LoadCompiledDataFromDisk();
@@ -1874,13 +1480,7 @@ public:
 	CUSTOMIZABLEOBJECT_API bool TryUpdateIsChildObject();
 
 	CUSTOMIZABLEOBJECT_API void SetIsChildObject(bool bIsChildObject);
-
-	/** Return the names used by mutable to identify which UE::Mutable::Private::FImage should be considered of LowPriority. */
-	CUSTOMIZABLEOBJECT_API void GetLowPriorityTextureNames(TArray<FString>& OutTextureNames);
-
-	/** Return the MinLOD index to generate based on the active LODSettings (PerPlatformMinLOD or PerQualityLevelMinLOD) */
-	CUSTOMIZABLEOBJECT_API uint8 GetMinLODIndex(const FName& ComponentName) const;
-
+	
 #if WITH_EDITOR
 	/** See ICustomizableObjectEditorModule::IsCompilationOutOfDate. */
 	CUSTOMIZABLEOBJECT_API bool IsCompilationOutOfDate(bool bSkipIndirectReferences, TArray<FName>& OutOfDatePackages, TArray<FName>& AddedPackages, TArray<FName>& RemovedPackages, bool& bReleaseVersionDiff) const;
@@ -1893,37 +1493,29 @@ public:
     CUSTOMIZABLEOBJECT_API TMap<FString, FParameterTags>& GetCustomizableObjectParametersTags();
 
 #if WITH_EDITORONLY_DATA
-	CUSTOMIZABLEOBJECT_API TArray<FProfileParameterDat>& GetInstancePropertiesProfiles();
-#endif
-
-#if WITH_EDITORONLY_DATA
 	CUSTOMIZABLEOBJECT_API TObjectPtr<UEdGraph>& GetSource() const;
-
-	CUSTOMIZABLEOBJECT_API FCompilationOptions GetCompileOptions() const;
 #endif
 
 	CUSTOMIZABLEOBJECT_API void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion);
 
-	CUSTOMIZABLEOBJECT_API FName GetComponentName(FCustomizableObjectComponentIndex ObjectComponentIndex) const;
+	CUSTOMIZABLEOBJECT_API FName GetComponentName(UE::Mutable::Private::FComponentId ComponentId) const;
 
 #if WITH_EDITORONLY_DATA
 	CUSTOMIZABLEOBJECT_API EMutableCompileMeshType GetMeshCompileType() const;
 	
 	CUSTOMIZABLEOBJECT_API const TArray<TSoftObjectPtr<UCustomizableObject>>& GetWorkingSet() const;
-
-	CUSTOMIZABLEOBJECT_API bool IsAssetUserDataMergeEnabled() const;
 	
 	CUSTOMIZABLEOBJECT_API bool IsTableMaterialsParentCheckDisabled() const;
 
 	CUSTOMIZABLEOBJECT_API bool IsRealTimeMorphTargetsEnabled() const;
-
-	CUSTOMIZABLEOBJECT_API bool IsClothingEnabled() const;
 	
 	CUSTOMIZABLEOBJECT_API bool Is16BitBoneWeightsEnabled() const;
 	
 	CUSTOMIZABLEOBJECT_API bool IsAltSkinWeightProfilesEnabled() const;
 	
 	CUSTOMIZABLEOBJECT_API bool IsPhysicsAssetMergeEnabled() const;
+	
+	CUSTOMIZABLEOBJECT_API bool ShouldUseLegacyLayouts() const;
 	
 	CUSTOMIZABLEOBJECT_API bool IsEnabledAnimBpPhysicsAssetsManipulation() const;
 #endif
@@ -1939,21 +1531,23 @@ public:
 	CUSTOMIZABLEOBJECT_API int32 GetStateParameterIndex(int32 StateIndex, int32 ParameterIndex) const;
 
 	CUSTOMIZABLEOBJECT_API bool IsParameterMultidimensional(const int32& InParamIndex) const;
-	
-	/** Cache of generated Skeletal Meshes. Passthrough Skeletal Meshes are not contemplated. */
-	FMeshCache MeshCache;
+
+	/** Cache of generated Skeletal Meshes. Only takes into account geometry. Materials may be different. Passthrough Skeletal Meshes are not contemplated. */
+	FSkeletalMeshCache SkeletalMeshCache;
 
 	/** Cache of generated Textures. Passthrough Textures are not contemplated. */
 	FTextureCache TextureCache;
 	
 	/** Cache of merged Skeletons */
 	FSkeletonCache SkeletonCache;
-
-	TSharedRef<UE::Mutable::Private::FMeshIdRegistry> MeshIdRegistry = MakeShared<UE::Mutable::Private::FMeshIdRegistry>();
 	
 	TSharedRef<UE::Mutable::Private::FImageIdRegistry> ImageIdRegistry = MakeShared<UE::Mutable::Private::FImageIdRegistry>();
 
 	TSharedRef<UE::Mutable::Private::FMaterialIdRegistry> MaterialIdRegistry = MakeShared<UE::Mutable::Private::FMaterialIdRegistry>();
+
+	TSharedRef<UE::Mutable::Private::FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry = MakeShared<UE::Mutable::Private::FSkeletalMeshIdRegistry>();
+
+	TSharedPtr<UE::Mutable::Private::FModel> SerializedModel;
 	
 	// See UCustomizableObjectSystem::LockObject. Must only be modified from the game thread
 	bool bLocked = false;
@@ -1997,22 +1591,10 @@ public:
 	UPROPERTY()
 	int32 OptimizationLevel = UE_MUTABLE_MAX_OPTIMIZATION;
 
-	/** Use the disk to store intermediate compilation data. This slows down the object compilation
-	 * but it may be necessary for huge objects. */
-	UPROPERTY()
-	bool bUseDiskCompilation = false;
-
-	/** High limit of the size in bytes of the packaged data when cooking this object.
-	 * This limit is before any pak or filesystem compression. This limit will be broken if a single piece of data is bigger because data is not fragmented for packaging purposes.	*/
-	UPROPERTY()
-	uint64 PackagedDataBytesLimit = 256 * 1024 * 1024;
 	
 	/** High (inclusive) limit of the size in bytes of a data block to be included into the compiled object directly instead of stored in a streamable file. */
 	UPROPERTY()
 	uint64 EmbeddedDataBytesLimit = 1024;
-
-	UPROPERTY()
-	int32 ImageTiling = 0;
 
 	UPROPERTY()
 	bool bDisableTableMissingDataWarning = false;
@@ -2021,10 +1603,12 @@ public:
 	  * This Id is part of the DDC key of the cooked data distribution. */
 	UPROPERTY()
 	FGuid CookedDataDistributionId;
-
 #endif
+
+	/** Editor Log list to print all the messages related to this CO. */
+	TSharedPtr<class IMutableEditorLogger> CompilationLogger;
 	
-	static constexpr int32 DerivedDataVersion = 0x290ba346;
+	static constexpr int32 DerivedDataVersion = 0x2850e5a1;
 };
 
 #if WITH_EDITOR

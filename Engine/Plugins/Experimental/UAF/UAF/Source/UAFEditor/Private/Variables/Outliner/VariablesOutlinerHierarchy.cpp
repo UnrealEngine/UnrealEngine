@@ -5,75 +5,58 @@
 #include "AnimNextRigVMAsset.h"
 #include "ISceneOutlinerMode.h"
 #include "AnimNextRigVMAssetEditorData.h"
-#include "VariablesOutlinerAssetItem.h"
 #include "VariablesOutlinerCategoryItem.h"
 #include "VariablesOutlinerStructSharedVariablesItem.h"
 #include "VariablesOutlinerMode.h"
 #include "VariablesOutlinerEntryItem.h"
+#include "VariablesOutlinerRigVMAssetSharedVariablesItem.h"
+#include "Common/Outliner/OutlinerAssetItem.h"
+#include "Common/Outliner/SCommonOutliner.h"
 #include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
+#include "Net/RepLayout.h"
 #include "Variables/SVariablesView.h"
 #include "Variables/AnimNextSharedVariables.h"
+#include "VerseVM/VVMNativeRef.h"
 
 namespace UE::UAF::Editor
 {
 
-TAutoConsoleVariable<bool> GOutputHierarchyDebugInformationCvar(TEXT("VariablesOutliner.OutputHierarchyDebugInformation"), false, TEXT("If enabled will output debug information about the hierarchy generation to the output log")); 
-
 FVariablesOutlinerHierarchy::FVariablesOutlinerHierarchy(ISceneOutlinerMode* Mode)
-	: ISceneOutlinerHierarchy(Mode)
+	: FOutlinerHierarchy(Mode)
 {
-}
-
-void FVariablesOutlinerHierarchy::CreateItems(TArray<FSceneOutlinerTreeItemPtr>& OutItems) const
-{
-	SVariablesOutliner* Outliner = static_cast<FVariablesOutlinerMode* const>(Mode)->GetOutliner();
-
-	WeakProcessedAssets.Reset();
-	WeakProcessedStructs.Reset();
-
-	if(Outliner->Assets.Num())
-	{
-		// Process first asset only for now
-		const int32 NumAssets = Outliner->Assets.Num();
-		for(int32 Index = 0; Index < NumAssets; Index++)
-		{
-			const TSoftObjectPtr<UAnimNextRigVMAsset>& SoftAsset = Outliner->Assets[Index];
-			TArray<const FSoftObjectPath> SharedVariableSourcePaths;
-			ProcessAsset(SoftAsset, (NumAssets - Index), OutItems, SharedVariableSourcePaths);
-		}
-	}
 }
 
 FSceneOutlinerTreeItemPtr FVariablesOutlinerHierarchy::FindOrCreateParentItem(const ISceneOutlinerTreeItem& Item, const TMap<FSceneOutlinerTreeItemID, FSceneOutlinerTreeItemPtr>& Items, bool bCreate)
 {
 	uint32 ParentHash = INDEX_NONE;
+	FSoftObjectPath OwnerPath;
+	FStringView CategoryPath;
 	
 	if (const FVariablesOutlinerEntryItem* EntryItem = Item.CastTo<FVariablesOutlinerEntryItem>())
 	{
-		const UAnimNextSharedVariablesEntry* SharedVariablesEntry = EntryItem->WeakSharedVariablesEntry.Get();
+		const UUAFSharedVariablesEntry* SharedVariablesEntry = EntryItem->WeakSharedVariablesEntry.Get();
 		
-		FSoftObjectPath OwnerPath;
 		if(SharedVariablesEntry != nullptr)
 		{
 			OwnerPath = SharedVariablesEntry->GetObjectPath();
 		}
 		else
 		{
-			UAnimNextRigVMAssetEntry* Entry = EntryItem->WeakEntry.Get();
+			UUAFRigVMAssetEntry* Entry = EntryItem->WeakEntry.Get();
 			if (Entry == nullptr)
 			{
 				return nullptr;
 			}
 
-			UAnimNextRigVMAsset* Asset = Entry->GetTypedOuter<UAnimNextRigVMAsset>();
-			if (Entry == nullptr)
+			UUAFRigVMAsset* Asset = Entry->GetTypedOuter<UUAFRigVMAsset>();
+			if (Asset == nullptr)
 			{
 				return nullptr;
 			}
 
-			TSoftObjectPtr<UAnimNextRigVMAsset> SoftObjectPtr(Asset);
+			TSoftObjectPtr<UUAFRigVMAsset> SoftObjectPtr(Asset);
 			OwnerPath = Asset;
 			
 		}
@@ -85,22 +68,23 @@ FSceneOutlinerTreeItemPtr FVariablesOutlinerHierarchy::FindOrCreateParentItem(co
 		{
 			if (!VariableEntry->GetVariableCategory().IsEmpty())
 			{
-				CategoryHash = GetTypeHash(VariableEntry->GetVariableCategory());
+				CategoryPath = VariableEntry->GetVariableCategory();
+				CategoryHash = GetTypeHash(CategoryPath);
 			}
 		}
 
 		check(OwnerPath.IsValid());
-		ParentHash = CategoryHash != INDEX_NONE ? HashCombine(GetTypeHash(OwnerPath), CategoryHash) : GetTypeHash(OwnerPath);		
-		
+		ParentHash = CategoryHash != INDEX_NONE ? HashCombine(GetTypeHash(OwnerPath), CategoryHash) : GetTypeHash(OwnerPath);
 	}
 
 	if (const FVariablesOutlinerCategoryItem* CategoryItem = Item.CastTo<FVariablesOutlinerCategoryItem>())
 	{
-		if (UAnimNextRigVMAsset* Asset = CategoryItem->WeakOwner.Get())
+		if (UUAFRigVMAsset* Asset = CategoryItem->WeakOwner.Get())
 		{
-			const FSoftObjectPath OwnerPath = Asset;
+			OwnerPath = Asset;
 			const uint32 AssetHash = GetTypeHash(OwnerPath);
 			const FStringView ParentCategory = CategoryItem->ParentCategoryName;
+			CategoryPath = ParentCategory;
 			ParentHash = ParentCategory.Len() ? HashCombine(AssetHash, GetTypeHash(ParentCategory)) : AssetHash;
 		}
 	}
@@ -110,50 +94,73 @@ FSceneOutlinerTreeItemPtr FVariablesOutlinerHierarchy::FindOrCreateParentItem(co
 		return *ParentItem;
 	}
 
+	TSoftObjectPtr<UUAFRigVMAsset> SoftAsset = Cast<UUAFRigVMAsset>(OwnerPath.ResolveObject());
+
+	if (!CategoryPath.IsEmpty())
+	{
+		UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(SoftAsset.Get());
+		const int32 CategoryIndex = EditorData->VariableAndFunctionCategories.IndexOfByKey(CategoryPath);
+		ensure(CategoryIndex != INDEX_NONE);
+		
+		FStringView ParentCategoryName;
+		FStringView SubCategoryName;
+
+		int32 Index = INDEX_NONE;
+		if (CategoryPath.FindLastChar('|', Index))
+		{
+			ParentCategoryName = CategoryPath.Left(Index);
+			SubCategoryName = CategoryPath.RightChop(Index+1);
+		}
+		else
+		{
+			SubCategoryName = CategoryPath;
+		}
+		
+		return Mode->CreateItemFor<FVariablesOutlinerCategoryItem>(FOutlinerCategoryItem::FItemData{UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(EditorData), CategoryIndex, SubCategoryName, ParentCategoryName, CategoryPath}, bCreate);
+	}
+	else if (OwnerPath.IsValid())
+	{
+		TArray<const FSoftObjectPath> SharedVariableSourcePaths;
+		
+		if (SoftAsset.IsValid())
+		{
+			RetrieveSharedAssetPaths(SoftAsset, SharedVariableSourcePaths);
+			const FSceneOutlinerTreeItemPtr AssetItem = Mode->CreateItemFor<FOutlinerAssetItem>(FOutlinerAssetItem::FItemData{SoftAsset, 0, SharedVariableSourcePaths}, bCreate);
+			
+			UE_CLOGF(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(), LogAnimation, Warning, "* FOutlinerAssetItem: %ls %i", *SoftAsset.GetAssetName(), 0);
+			return AssetItem;
+		}
+		else if (const UScriptStruct* Struct = Cast<UScriptStruct>(OwnerPath.ResolveObject()))
+		{
+			return Mode->CreateItemFor<FVariablesOutlinerStructSharedVariablesItem>(Struct, bCreate);
+		}
+		else if (TScriptInterface<IRigVMRuntimeAssetInterface> RigVMAssetInterface = OwnerPath.ResolveObject())
+		{
+			return Mode->CreateItemFor<FVariablesOutlinerRigVMAssetSharedVariablesItem>(RigVMAssetInterface, bCreate);
+		}
+	}
+
 	return nullptr;
 }
 
-void FVariablesOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UAnimNextRigVMAsset>& InSoftAsset, int32 Depth, TArray<FSceneOutlinerTreeItemPtr>& OutItems, TArray<const FSoftObjectPath>& OutSharedVariableSourcePaths) const
+void FVariablesOutlinerHierarchy::CreateItemsForAsset(const UUAFRigVMAssetEditorData* EditorData, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const
 {
-	UAnimNextRigVMAsset* Asset = InSoftAsset.Get();
-	if(Asset == nullptr)
-	{
-		return;
-	}
-		
-	const UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
-	if (EditorData == nullptr)
-	{
-		return;
-	}
-
-	if (WeakProcessedAssets.Contains(Asset))
-	{
-		return;
-	}
-
-	WeakProcessedAssets.Add(Asset);
-
-	UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(),LogAnimation, Warning, TEXT("ProcessAsset: %s %i"), *InSoftAsset.GetAssetName(), Depth);
-		
 	TArray<FSceneOutlinerTreeItemPtr> ParentItems;
-	EditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([this, &OutSharedVariableSourcePaths, &ParentItems, Depth, &OutItems](UAnimNextSharedVariablesEntry* InSharedVariablesEntry)
+	EditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([this, /*&OutSharedVariableSourcePaths,*/ &ParentItems, /*Depth,*/ &OutItems](UUAFSharedVariablesEntry* InSharedVariablesEntry)
 	{
-		SVariablesOutliner* Outliner = static_cast<FVariablesOutlinerMode* const>(Mode)->GetOutliner();
+		SCommonOutliner* Outliner = static_cast<FCommonOutlinerMode* const>(Mode)->GetOutliner();
 
 		switch (InSharedVariablesEntry->Type)
 		{
 		case EAnimNextSharedVariablesType::Asset:
 			{
-				if (const UAnimNextSharedVariables* SharedVariables = InSharedVariablesEntry->GetAsset())
+				if (const UUAFSharedVariables* SharedVariables = InSharedVariablesEntry->GetAsset())
 				{
-					OutSharedVariableSourcePaths.Add(SharedVariables);
-				
 					// Would have expected shared variable (assets) to be part of the outer export chain, so should have been handled as regular assets.
-					if (!Outliner->Assets.Contains(SharedVariables))
+					if (!Outliner->GetAssetsView().Contains(SharedVariables))
 					{	
 						TArray<const FSoftObjectPath> SharedVariableSourcePaths;
-						ProcessAsset( const_cast<UAnimNextSharedVariables*>(SharedVariables), Depth - 1, ParentItems, SharedVariableSourcePaths);
+						ProcessAsset( const_cast<UUAFSharedVariables*>(SharedVariables), 0, ParentItems, SharedVariableSourcePaths);
 					}
 				}				
 			}
@@ -170,31 +177,68 @@ void FVariablesOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UAnimNextRig
 
 					WeakProcessedStructs.Add(Struct);
 
-					if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerStructSharedVariablesItem>(InSharedVariablesEntry))
+					if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerStructSharedVariablesItem>(Struct))
 					{
 						OutItems.Add(Item);
 					}
 					
-					UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("~ FVariablesOutlinerStructSharedVariablesItem: %s %i"), *InSharedVariablesEntry->GetObjectPath().ToString(), Depth);
+					UE_CLOGF(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(), LogAnimation, Warning, "~ FVariablesOutlinerStructSharedVariablesItem: %ls %i", *InSharedVariablesEntry->GetObjectPath().ToString(), 0);
 					
-					OutSharedVariableSourcePaths.Add(Struct);
 					int32 Index = 0;
 					for (TFieldIterator<FProperty> It(Struct); It; ++It)
 					{
 						const FProperty* Property = *It;
-						if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerEntryItem>(Property))
+						if ((Property->GetPropertyFlags() & CPF_NativeAccessSpecifierPublic) == 0)
+						{
+							continue;
+						}
+						
+						if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerEntryItem>(FVariablesOutlinerEntryItem::FItemData{nullptr, Property, Index++}))
 						{
 							FVariablesOutlinerEntryItem* EntryItem = Item->CastTo<FVariablesOutlinerEntryItem>();
 							EntryItem->WeakSharedVariablesEntry = InSharedVariablesEntry;
-							EntryItem->SortValue = Index++;
 							OutItems.Add(Item);
-
-							UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("\t- FVariablesOutlinerEntryItem: %s %i"), *Property->GetName(), EntryItem->SortValue);
 						}
 					}
 				}
 			}
 			break;
+
+		case EAnimNextSharedVariablesType::RigVMAsset:
+			{
+				if (const IRigVMRuntimeAssetInterface* RigVMAsset = InSharedVariablesEntry->GetRigVMAsset().GetInterface())
+				{
+					const UObject* RigVMAssetObject = InSharedVariablesEntry->GetRigVMAsset().GetObject();
+					check(RigVMAssetObject);
+					if (WeakProcessedRigVMAssets.Contains(RigVMAssetObject))
+					{
+						return true;
+					}
+
+					WeakProcessedRigVMAssets.Add(RigVMAssetObject);
+					
+					if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerRigVMAssetSharedVariablesItem>(InSharedVariablesEntry->GetRigVMAsset()))
+					{
+						OutItems.Add(Item);
+					}
+
+					TArray<FRigVMExternalVariable> ExternalVariables = const_cast<IRigVMRuntimeAssetInterface*>(RigVMAsset)->GetExternalVariables();
+					for (int32 i = 0; i < ExternalVariables.Num(); i++)
+					{
+						// We only add the public variables to the list
+						if (ExternalVariables[i].IsPublic())
+						{
+							if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerEntryItem>(FVariablesOutlinerEntryItem::FItemData{nullptr, ExternalVariables[i].GetProperty(), i}))
+							{
+								FVariablesOutlinerEntryItem* EntryItem = Item->CastTo<FVariablesOutlinerEntryItem>();
+								EntryItem->WeakSharedVariablesEntry = InSharedVariablesEntry;
+								EntryItem->SetAccessSpecifier(EAnimNextExportAccessSpecifier::Public);
+								OutItems.Add(Item);
+							}
+						}
+					}
+				}
+			}
 		}		
 		
 		return true;
@@ -202,8 +246,7 @@ void FVariablesOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UAnimNextRig
 
 	OutItems.Append(ParentItems);
 
-	TMap<FString, TSharedPtr<FVariablesOutlinerCategoryItem>> CategoryItems;
-
+	TSet<FString> ParsedCategories;
 	for (int32 CategoryIndex = 0; CategoryIndex < EditorData->VariableAndFunctionCategories.Num(); ++CategoryIndex)
 	{
 		const FString& CategoryName = EditorData->VariableAndFunctionCategories[CategoryIndex];
@@ -223,60 +266,37 @@ void FVariablesOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UAnimNextRig
 			
 			const FString FullCategoryName = RebuildCategories;
 
-			if (!CategoryItems.Contains(FullCategoryName))
+			if (!ParsedCategories.Contains(FullCategoryName))
 			{
-				if (TSharedPtr<FVariablesOutlinerCategoryItem> Item = StaticCastSharedPtr<FVariablesOutlinerCategoryItem>( Mode->CreateItemFor<FVariablesOutlinerCategoryItem>(FVariablesOutlinerCategoryItem::FItemData{Asset, SubCategoryName, ParentCategoryName, FullCategoryName})))
+				if (TSharedPtr<FVariablesOutlinerCategoryItem> Item = StaticCastSharedPtr<FVariablesOutlinerCategoryItem>(Mode->CreateItemFor<FVariablesOutlinerCategoryItem>(FVariablesOutlinerCategoryItem::FItemData{UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(EditorData), CategoryIndex, SubCategoryName, ParentCategoryName, FullCategoryName})))
 				{
-					Item->CastTo<FVariablesOutlinerCategoryItem>()->SortValue = CategoryIndex;
-					CategoryItems.Add(FullCategoryName, Item);
+					ParsedCategories.Add(FullCategoryName);
+					OutItems.AddUnique(Item);
 
-					UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(),LogAnimation, Warning, TEXT("+ FVariablesOutlinerCategoryItem: %s  %i"), *FullCategoryName, CategoryIndex);
+					UE_CLOGF(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(),LogAnimation, Warning, "+ FVariablesOutlinerCategoryItem: %ls  %i", *FullCategoryName, CategoryIndex);
 				}
 			}
 		}
 	}
 
-	// Adjust asset depth to ensure SharedVariables are always pinned to 0 depth
-	const int32 AssetDepth = Asset->GetClass() && Asset->GetClass() == UAnimNextSharedVariables::StaticClass() ? 0 : Depth;
-
 	constexpr int32 NumberOfVariableSortValueEntriesInCategory = 1024;
-
-	auto EnsureCategoryItemExists = [&CategoryItems, &OutItems](const FString& CategoryName)
-	{		 
-		TSharedPtr<FVariablesOutlinerCategoryItem>& CategoryItemToAdd = CategoryItems.FindChecked(CategoryName);
-		OutItems.AddUnique(CategoryItemToAdd);
-
-		auto CategoryPtr = CategoryItems.Find(CategoryItemToAdd->ParentCategoryName);
-		while (CategoryPtr)
-		{
-			OutItems.AddUnique(*CategoryPtr);
-			CategoryPtr = CategoryItems.Find((*CategoryPtr)->ParentCategoryName);
-		}
-	};
-
-	if (FSceneOutlinerTreeItemPtr AssetItem = Mode->CreateItemFor<FVariablesOutlinerAssetItem>(FVariablesOutlinerAssetItem::FItemData{InSoftAsset, AssetDepth, OutSharedVariableSourcePaths}))
+	
 	{
-		OutItems.Add(AssetItem);
-
-		UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("* FVariablesOutlinerAssetItem: %s %i"), *InSoftAsset.GetAssetName(), AssetDepth);
-
 		int32 Index = 1;
-		EditorData->ForEachEntryOfType<UAnimNextVariableEntry>([this, &OutItems, EnsureCategoryItemExists, &Index, EditorData](UAnimNextVariableEntry* InVariable)
+		EditorData->ForEachEntryOfType<UAnimNextVariableEntry>([this, &OutItems, &Index, EditorData](UAnimNextVariableEntry* InVariable)
 		{
-			if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerEntryItem>(CastChecked<UAnimNextVariableEntry>(InVariable)))
+			const int32 CategoryIndex = EditorData->VariableAndFunctionCategories.IndexOfByKey(InVariable->Category);
+			if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerEntryItem>(
+				FVariablesOutlinerEntryItem::FItemData
+				{
+					CastChecked<UAnimNextVariableEntry>(InVariable),
+					nullptr,
+					(CategoryIndex != INDEX_NONE ? ((CategoryIndex + 1) * NumberOfVariableSortValueEntriesInCategory) : NumberOfVariableSortValueEntriesInCategory) + Index++
+				}))
 			{
-				FVariablesOutlinerEntryItem* EntryItem = Item->CastTo<FVariablesOutlinerEntryItem>();
-				const int32 CategoryIndex = EditorData->VariableAndFunctionCategories.IndexOfByKey(InVariable->Category);
-				EntryItem->SortValue = (CategoryIndex != INDEX_NONE ? ((CategoryIndex + 1) * NumberOfVariableSortValueEntriesInCategory) : 0) + Index++;
 				OutItems.Add(Item);
 				
-				UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("\t- FVariablesOutlinerEntryItem: %s %i %s"), *InVariable->GetEntryName().ToString(), Item->CastTo<FVariablesOutlinerEntryItem>()->SortValue, InVariable->GetVariableCategory().GetData());
-
-				// Add category item on demand (to ensure we do not end up with empty category item hierarchies)
-				if (!InVariable->Category.IsEmpty())
-				{
-					EnsureCategoryItemExists(InVariable->Category);
-				}
+				UE_CLOGF(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(), LogAnimation, Warning, "\t- FVariablesOutlinerEntryItem: %ls %i %ls", *InVariable->GetEntryName().ToString(), Item->CastTo<FVariablesOutlinerEntryItem>()->SortValue, InVariable->GetVariableCategory().GetData());
 			}
 			return true;
 		});

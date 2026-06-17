@@ -612,11 +612,11 @@ static bool IsCsvSafeString(const FString& String)
 		{
 			if (DisallowedCharacter.First)
 			{
-				UE_LOG(LogSummarizeTrace, Display, TEXT("A string contains disallowed character '%c'. See log for full list."), DisallowedCharacter.Character);
+				UE_LOGF(LogSummarizeTrace, Display, "A string contains disallowed character '%c'. See log for full list.", DisallowedCharacter.Character);
 				DisallowedCharacter.First = false;
 			}
 
-			UE_LOG(LogSummarizeTrace, Verbose, TEXT("String '%s' contains disallowed character '%c', skipping..."), *String, DisallowedCharacter.Character);
+			UE_LOGF(LogSummarizeTrace, Verbose, "String '%ls' contains disallowed character '%c', skipping...", *String, DisallowedCharacter.Character);
 			bDisallowed = true;
 		}
 
@@ -991,23 +991,23 @@ int32 USummarizeTraceCommandlet::Main(const FString& CmdLineParams)
 	// Display help
 	if (Switches.Contains("help"))
 	{
-		UE_LOG(LogSummarizeTrace, Log, TEXT("SummarizeTrace"));
-		UE_LOG(LogSummarizeTrace, Log, TEXT("This commandlet will summarize a utrace into something more easily ingestable by a reporting tool (csv)."));
-		UE_LOG(LogSummarizeTrace, Log, TEXT("Options:"));
-		UE_LOG(LogSummarizeTrace, Log, TEXT(" Required: -inputfile=<utrace path>   (The utrace you wish to process)"));
-		UE_LOG(LogSummarizeTrace, Log, TEXT(" Optional: -testname=<string>         (Test name to use in telemetry csv)"));
-		UE_LOG(LogSummarizeTrace, Log, TEXT(" Optional: -alltelemetry              (Dump all data to telemetry csv)"));
+		UE_LOGF(LogSummarizeTrace, Log, "SummarizeTrace");
+		UE_LOGF(LogSummarizeTrace, Log, "This commandlet will summarize a utrace into something more easily ingestable by a reporting tool (csv).");
+		UE_LOGF(LogSummarizeTrace, Log, "Options:");
+		UE_LOGF(LogSummarizeTrace, Log, " Required: -inputfile=<utrace path>   (The utrace you wish to process)");
+		UE_LOGF(LogSummarizeTrace, Log, " Optional: -testname=<string>         (Test name to use in telemetry csv)");
+		UE_LOGF(LogSummarizeTrace, Log, " Optional: -alltelemetry              (Dump all data to telemetry csv)");
 		return 0;
 	}
 
 	FString TraceFileName;
 	if (FParse::Value(*CmdLineParams, TEXT("inputfile="), TraceFileName, true))
 	{
-		UE_LOG(LogSummarizeTrace, Display, TEXT("Loading trace from %s"), *TraceFileName);
+		UE_LOGF(LogSummarizeTrace, Display, "Loading trace from %ls", *TraceFileName);
 	}
 	else
 	{
-		UE_LOG(LogSummarizeTrace, Error, TEXT("You must specify a utrace file using -inputfile=<path>"));
+		UE_LOGF(LogSummarizeTrace, Error, "You must specify a utrace file using -inputfile=<path>");
 		return 1;
 	}
 
@@ -1038,7 +1038,7 @@ int32 USummarizeTraceCommandlet::Main(const FString& CmdLineParams)
 
 	if (!bFound)
 	{
-		UE_LOG(LogSummarizeTrace, Error, TEXT("Trace file '%s' was not found"), *TraceFileName);
+		UE_LOGF(LogSummarizeTrace, Error, "Trace file '%ls' was not found", *TraceFileName);
 		return 1;
 	}
 
@@ -1046,7 +1046,7 @@ int32 USummarizeTraceCommandlet::Main(const FString& CmdLineParams)
 	UE::Trace::FFileDataStream* DataStream = new UE::Trace::FFileDataStream();
 	if (!DataStream->Open(*TraceFileName))
 	{
-		UE_LOG(LogSummarizeTrace, Error, TEXT("Unable to open trace file '%s' for read"), *TraceFileName);
+		UE_LOGF(LogSummarizeTrace, Error, "Unable to open trace file '%ls' for read", *TraceFileName);
 		delete DataStream;
 		return 1;
 	}
@@ -1145,7 +1145,7 @@ int32 USummarizeTraceCommandlet::Main(const FString& CmdLineParams)
 		IngestScope(DeduplicatedScopes, ScopeItem.Value);
 	}
 
-	UE_LOG(LogSummarizeTrace, Display, TEXT("Sorting %d events by total time accumulated..."), DeduplicatedScopes.Num());
+	UE_LOGF(LogSummarizeTrace, Display, "Sorting %d events by total time accumulated...", DeduplicatedScopes.Num());
 	TArray<FSummarizeScope> SortedScopes;
 	for (const FSummarizeScope& Scope : DeduplicatedScopes)
 	{
@@ -1192,12 +1192,12 @@ TUniquePtr<IFileHandle> USummarizeTraceCommandlet::OpenCSVFile(const FString& Na
 {
 	FString CsvFileName = TraceFileBasename + Name;
     CsvFileName = FPaths::Combine(TracePath, FPaths::SetExtension(CsvFileName, "csv"));
-    UE_LOG(LogSummarizeTrace, Display, TEXT("Writing %s..."), *CsvFileName);
+    UE_LOGF(LogSummarizeTrace, Display, "Writing %ls...", *CsvFileName);
     TUniquePtr<IFileHandle> CsvHandle(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*CsvFileName));
 
     if (!CsvHandle)
     {
-    	UE_LOG(LogSummarizeTrace, Error, TEXT("Unable to open csv '%s' for write"), *CsvFileName);
+    	UE_LOGF(LogSummarizeTrace, Error, "Unable to open csv '%ls' for write", *CsvFileName);
     }
 
 	return CsvHandle;
@@ -1307,14 +1307,14 @@ bool USummarizeTraceCommandlet::GenerateTelemetryCSV(const FString& TestName,
 		FString GlobalStatisticsFileName = FPaths::RootDir() / TEXT("Engine") / TEXT("Build") / TEXT("EditorPerfStats.csv");
 		if (FPaths::FileExists(GlobalStatisticsFileName))
 		{
-			UE_LOG(LogSummarizeTrace, Display, TEXT("Loading global statistics from %s"), *GlobalStatisticsFileName);
+			UE_LOGF(LogSummarizeTrace, Display, "Loading global statistics from %ls", *GlobalStatisticsFileName);
 			bool bCSVOk = StatisticDefinition::LoadFromCSV(GlobalStatisticsFileName, NameToDefinitionMap, CpuScopeNamesWithWildcards);
 			check(bCSVOk);
 		}
 		FString ProjectStatisticsFileName = FPaths::ProjectDir() / TEXT("Build") / TEXT("EditorPerfStats.csv");
 		if (FPaths::FileExists(ProjectStatisticsFileName))
 		{
-			UE_LOG(LogSummarizeTrace, Display, TEXT("Loading project statistics from %s"), *ProjectStatisticsFileName);
+			UE_LOGF(LogSummarizeTrace, Display, "Loading project statistics from %ls", *ProjectStatisticsFileName);
 			bool bCSVOk = StatisticDefinition::LoadFromCSV(ProjectStatisticsFileName, NameToDefinitionMap, CpuScopeNamesWithWildcards);
 			check(bCSVOk);
 		}
@@ -1450,7 +1450,7 @@ bool USummarizeTraceCommandlet::GenerateTelemetryCSV(const FString& TestName,
 		}
 		if (FPaths::FileExists(BaselineTelemetryCsvFilePath))
 		{
-			UE_LOG(LogSummarizeTrace, Display, TEXT("Comparing telemetry to baseline telemetry %s..."), *BaselineTelemetryCsvFilePath);
+			UE_LOGF(LogSummarizeTrace, Display, "Comparing telemetry to baseline telemetry %ls...", *BaselineTelemetryCsvFilePath);
 
 			// each context (scope name or coutner name) and data point (statistic name) pair form a key, an item to check
 			TMap<TPair<FString, FString>, TelemetryDefinition> ContextAndDataPointToDefinitionMap;
@@ -1500,14 +1500,14 @@ bool USummarizeTraceCommandlet::GenerateTelemetryCSV(const FString& TestName,
 									FString BaselineRelPath = FPaths::ConvertRelativePathToFull(BaselineTelemetryCsvFilePath);
 									FPaths::MakePathRelativeTo(BaselineRelPath, *FPaths::RootDir());
 
-									UE_LOG(LogSummarizeTrace, Warning, TEXT("Telemetry %s,%s,%s,%s significantly within baseline value %s using warning threshold %s. Please submit a new baseline to %s or adjust the threshold in the statistics file."),
+									UE_LOGF(LogSummarizeTrace, Warning, "Telemetry %ls,%ls,%ls,%ls significantly within baseline value %ls using warning threshold %ls. Please submit a new baseline to %ls or adjust the threshold in the statistics file.",
 										*Telemetry.TestName, *Telemetry.Context, *Telemetry.DataPoint, *Telemetry.Measurement,
 										*BaselineTelemetry->Measurement, *RelatedStatistic->BaselineWarningThreshold,
 										*BaselineRelPath);
 								}
 								else // it's within tolerance, just report that it's ok
 								{
-									UE_LOG(LogSummarizeTrace, Verbose, TEXT("Telemetry %s,%s,%s,%s within baseline value %s using warning threshold %s"),
+									UE_LOGF(LogSummarizeTrace, Verbose, "Telemetry %ls,%ls,%ls,%ls within baseline value %ls using warning threshold %ls",
 										*Telemetry.TestName, *Telemetry.Context, *Telemetry.DataPoint, *Telemetry.Measurement,
 										*BaselineTelemetry->Measurement, *RelatedStatistic->BaselineWarningThreshold);
 								}
@@ -1517,13 +1517,13 @@ bool USummarizeTraceCommandlet::GenerateTelemetryCSV(const FString& TestName,
 								// it's outside warning threshold, check if it's inside the error threshold to just issue a warning
 								if (TelemetryDefinition::MeasurementWithinThreshold(Telemetry.Measurement, BaselineTelemetry->Measurement, RelatedStatistic->BaselineErrorThreshold))
 								{
-									UE_LOG(LogSummarizeTrace, Warning, TEXT("Telemetry %s,%s,%s,%s beyond baseline value %s using warning threshold %s. This could be a performance regression!"),
+									UE_LOGF(LogSummarizeTrace, Warning, "Telemetry %ls,%ls,%ls,%ls beyond baseline value %ls using warning threshold %ls. This could be a performance regression!",
 										*Telemetry.TestName, *Telemetry.Context, *Telemetry.DataPoint, *Telemetry.Measurement,
 										*BaselineTelemetry->Measurement, *RelatedStatistic->BaselineWarningThreshold);
 								}
 								else // it's outside the error threshold, hard error
 								{
-									UE_LOG(LogSummarizeTrace, Error, TEXT("Telemetry %s,%s,%s,%s beyond baseline value %s using error threshold %s. This could be a performance regression!"),
+									UE_LOGF(LogSummarizeTrace, Error, "Telemetry %ls,%ls,%ls,%ls beyond baseline value %ls using error threshold %ls. This could be a performance regression!",
 										*Telemetry.TestName, *Telemetry.Context, *Telemetry.DataPoint, *Telemetry.Measurement,
 										*BaselineTelemetry->Measurement, *RelatedStatistic->BaselineErrorThreshold);
 								}
@@ -1532,7 +1532,7 @@ bool USummarizeTraceCommandlet::GenerateTelemetryCSV(const FString& TestName,
 					}
 					else
 					{
-						UE_LOG(LogSummarizeTrace, Display, TEXT("Telemetry for %s,%s has no baseline measurement, skipping..."), *Telemetry.Context, *Telemetry.DataPoint);
+						UE_LOGF(LogSummarizeTrace, Display, "Telemetry for %ls,%ls has no baseline measurement, skipping...", *Telemetry.Context, *Telemetry.DataPoint);
 					}
 				}
 			}
@@ -1546,12 +1546,12 @@ bool USummarizeTraceCommandlet::GenerateTelemetryCSV(const FString& TestName,
 
 		for (const TPair<FString, StatisticDefinition>& Statistic : NameToDefinitionMap)
 		{
-			UE_LOG(LogSummarizeTrace, Error, TEXT("Failed to find resolve telemety data for statistic \"%s\""), *Statistic.Value.Name);
+			UE_LOGF(LogSummarizeTrace, Error, "Failed to find resolve telemety data for statistic \"%ls\"", *Statistic.Value.Name);
 		}
 
 		if (!NameToDefinitionMap.IsEmpty())
 		{
-			UE_LOG(LogSummarizeTrace, Error, TEXT("Exiting..."));
+			UE_LOGF(LogSummarizeTrace, Error, "Exiting...");
 			return false;
 		}
 	}

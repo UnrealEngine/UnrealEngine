@@ -2,10 +2,12 @@
 
 #include "CameraCalibrationSubsystem.h"
 
+#include "CameraCalibrationCharucoBoard.h"
 #include "CameraCalibrationCoreLog.h"
 #include "CameraCalibrationSettings.h"
 #include "CineCameraComponent.h"
 #include "Engine/TimecodeProvider.h"
+#include "Engine/Texture2D.h"
 #include "GameFramework/Actor.h"
 #include "Misc/CoreDelegates.h"
 #include "UObject/UObjectIterator.h"
@@ -192,9 +194,9 @@ TArray<FName> UCameraCalibrationSubsystem::GetCameraCalibrationSteps() const
 	return OutKeys;
 }
 
-void UCameraCalibrationSubsystem::SetLensDistortionSVEState(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState, ULensDistortionModelHandlerBase* LensDistortionHandler)
+void UCameraCalibrationSubsystem::SetLensDistortionSVEState(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState, ULensDistortionModelHandlerBase* LensDistortionHandler, EDistortionRenderingMode InRenderingMode)
 {
-	SceneViewExtension->UpdateDistortionState_AnyThread(CameraActor, DistortionState, LensDistortionHandler);
+	SceneViewExtension->UpdateDistortionState_AnyThread(CameraActor, DistortionState, LensDistortionHandler, InRenderingMode);
 }
 
 void UCameraCalibrationSubsystem::ClearLensDistortionSVEState(ACameraActor* CameraActor)
@@ -207,13 +209,31 @@ const TSharedPtr<FLensDistortionSceneViewExtension, ESPMode::ThreadSafe>& UCamer
 	return SceneViewExtension;
 }
 
+void UCameraCalibrationSubsystem::SetCharucoBoardTextureGenerator(FGenerateCharucoBoardDelegate InDelegate)
+{
+	CharucoBoardTextureGenerator = InDelegate;
+}
+
+UTexture2D* UCameraCalibrationSubsystem::GenerateCharucoBoardTexture(const FCharucoBoardConfigShadow& BoardConfig, FIntPoint ImageSize, int32 MarginSize)
+{
+	if (CharucoBoardTextureGenerator.IsBound())
+	{
+		return CharucoBoardTextureGenerator.Execute(BoardConfig, ImageSize, MarginSize);
+	}
+	else
+	{
+		UE_LOGF(LogCameraCalibrationCore, Warning, "Charuco board texture generator not registered. OpenCV dependency may not be available.");
+		return nullptr;
+	}
+}
+
 void UCameraCalibrationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
 	SceneViewExtension = FSceneViewExtensions::NewExtension<FLensDistortionSceneViewExtension>();
 
-	PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda([&]()
+	PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda([&]()
 	{
 		// Find Image Center Algos
 		{
@@ -270,7 +290,7 @@ void UCameraCalibrationSubsystem::Deinitialize()
 
 	if (PostEngineInitHandle.IsValid())
 	{
-		FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
+		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
 	}
 
 	Super::Deinitialize();

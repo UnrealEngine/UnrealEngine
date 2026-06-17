@@ -40,7 +40,7 @@ class FContextSwitchesStateCommands : public TCommands<FContextSwitchesStateComm
 {
 public:
 	FContextSwitchesStateCommands();
-	virtual ~FContextSwitchesStateCommands() {}
+	virtual ~FContextSwitchesStateCommands() = default;
 	virtual void RegisterCommands() override;
 
 	// Commands for the Tracks Filter menu.
@@ -66,7 +66,7 @@ class FContextSwitchesSharedState : public Timing::ITimingViewExtender, public T
 	class ITimingViewSettings
 	{
 	public:
-		virtual ~ITimingViewSettings() {}
+		virtual ~ITimingViewSettings() = default;
 
 		virtual bool IsToggleOptionEnabled(const TCHAR* Key) const = 0;
 		virtual void SetToggleOption(const TCHAR* Key, bool Value) = 0;
@@ -80,9 +80,7 @@ class FContextSwitchesSharedState : public Timing::ITimingViewExtender, public T
 		{
 		}
 
-		virtual ~FTimingViewPersistentSettings()
-		{
-		}
+		virtual ~FTimingViewPersistentSettings() = default;
 
 		const FName& GetName() const
 		{
@@ -118,7 +116,7 @@ class FContextSwitchesSharedState : public Timing::ITimingViewExtender, public T
     {
     public:
     	FTimingViewLocalSettings() {}
-    	virtual ~FTimingViewLocalSettings() {}
+    	virtual ~FTimingViewLocalSettings() = default;
 
     	virtual bool IsToggleOptionEnabled(const TCHAR* Key) const override              { return Settings.IsToggleOptionEnabled(Key); }
     	virtual void SetToggleOption(const TCHAR* Key, bool Value) override              { Settings.SetToggleOption(Key, Value); }

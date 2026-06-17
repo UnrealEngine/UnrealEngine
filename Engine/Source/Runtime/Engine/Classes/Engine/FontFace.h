@@ -88,6 +88,9 @@ private:
 #endif // WITH_EDITOR
 	//~ End UObject Interface
 
+#if WITH_EDITOR
+	FString GetStandaloneFilename() const;
+#endif
 public:
 	/** The filename of the font face we were created from. This may not always exist on disk, as we may have previously loaded and cached the font data inside this asset. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=FontFace)

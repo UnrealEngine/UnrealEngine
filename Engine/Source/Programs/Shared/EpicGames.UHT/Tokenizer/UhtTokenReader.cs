@@ -273,7 +273,7 @@ namespace EpicGames.UHT.Tokenizer
 		/// </summary>
 		public UhtTokenList Last
 		{
-			get 
+			get
 			{
 				UhtTokenList last = this;
 				while (last.Next != null)

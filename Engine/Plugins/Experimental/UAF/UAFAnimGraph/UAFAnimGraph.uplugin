@@ -42,11 +42,6 @@
 			"Name" : "UAFAnimGraphUncookedOnly",
 			"Type" : "UncookedOnly",
 			"LoadingPhase" : "Default"
-		},
-		{
-			"Name" : "UAFAnimGraphTestSuite",
-			"Type" : "UncookedOnly",
-			"LoadingPhase" : "Default"
 		}
 	]
 }

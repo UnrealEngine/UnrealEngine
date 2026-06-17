@@ -33,7 +33,7 @@ void AYUVConvertPS(
 	out float4 OutColor : SV_Target0)
 {
 	float4 AYUV = AYUVConvertUB.Texture.Sample(AYUVConvertUB.Sampler, InUV.xy);
-	
+
 	OutColor.xyz = YuvToRgb(AYUV.zyx, AYUVConvertUB.ColorTransform, AYUVConvertUB.SrgbToLinear);
 	OutColor.w = AYUV.w;
 }
@@ -69,6 +69,7 @@ void BMPConvertPS(
 #define UE_Color_EEncoding_CanonLog		14u
 #define UE_Color_EEncoding_ProTune		15u
 #define UE_Color_EEncoding_VLog			16u
+#define UE_Color_EEncoding_HLG				17u
 
 #define ToneMapMethod_None           0u
 #define ToneMapMethod_Hable          1u
@@ -79,9 +80,10 @@ float3 ApplyColorProcessingRGB(float3 Color, float4x4 CSMtx, uint EOTF, uint Ton
 	// Go linear
 	switch(EOTF)
 	{
-	case UE_Color_EEncoding_sRGB:	Color = sRGBToLinear(Color); break;
-	case UE_Color_EEncoding_ST2084: Color = ST2084ToLinear(Color); break;
-	case UE_Color_EEncoding_SLog3:	Color = SLog3ToLinear(Color); break;
+	case UE_Color_EEncoding_sRGB:			Color = sRGBToLinear(Color); break;
+	case UE_Color_EEncoding_ST2084:			Color = ST2084ToLinear(Color); break;
+	case UE_Color_EEncoding_SLog3:			Color = SLog3ToLinear(Color); break;
+	case UE_Color_EEncoding_HLG:			Color = HLGToLinear(Color); break;
 	default: break;
 	}
 
@@ -131,7 +133,7 @@ void NV12ConvertPS(
 	YUV.yz = NV12ConvertUB.SwapChroma != 0u ? YUV.zy : YUV.yz;
 
 	// Output with solid alpha
-	OutColor = float4(ApplyColorProcessing(YUV, NV12ConvertUB.ColorTransform, NV12ConvertUB.CSTransform, NV12ConvertUB.EOTF, NV12ConvertUB.ToneMapMethod), 1.0f); 
+	OutColor = float4(ApplyColorProcessing(YUV, NV12ConvertUB.ColorTransform, NV12ConvertUB.CSTransform, NV12ConvertUB.EOTF, NV12ConvertUB.ToneMapMethod), 1.0f);
 }
 
 
@@ -158,7 +160,7 @@ void NV12ConvertAsBytesPS(
 	YUV.z = NV12ConvertAsBytesUB.Texture.Sample(NV12ConvertAsBytesUB.SamplerP, float2(VPos, ScaledUV.y)).x;
 	YUV.yz = NV12ConvertAsBytesUB.SwapChroma != 0u ? YUV.zy : YUV.yz;
 
-	OutColor = float4(ApplyColorProcessing(YUV, NV12ConvertAsBytesUB.ColorTransform, NV12ConvertAsBytesUB.CSTransform, NV12ConvertAsBytesUB.EOTF, NV12ConvertAsBytesUB.ToneMapMethod), 1.0f); 
+	OutColor = float4(ApplyColorProcessing(YUV, NV12ConvertAsBytesUB.ColorTransform, NV12ConvertAsBytesUB.CSTransform, NV12ConvertAsBytesUB.EOTF, NV12ConvertAsBytesUB.ToneMapMethod), 1.0f);
 }
 
 
@@ -213,7 +215,7 @@ void YCoCgConvertPS(
 	float4 CoCgSY = YCoCgConvertUB.Texture.Sample(YCoCgConvertUB.Sampler, ScaledUV);
 
 	CoCgSY += kYCoCgOffsets;
-	
+
 	float Scale = (CoCgSY.z * (255.0 / 8.0)) + 1.0;
 	float Co = CoCgSY.x / Scale;
 	float Cg = CoCgSY.y / Scale;
@@ -232,7 +234,7 @@ void YCbCrConvertPS(
 	float3 YUV;
 	YUV.x = YCbCrConvertUB.LumaTexture.Sample(YCbCrConvertUB.LumaSampler, InUV.xy).x;
 	YUV.yz = YCbCrConvertUB.CbCrTexture.Sample(YCbCrConvertUB.CbCrSampler, InUV.xy).xy;
-	
+
 	OutColor.xyz = YuvToRgb(YUV, YCbCrConvertUB.ColorTransform, YCbCrConvertUB.SrgbToLinear);
 	OutColor.w = 1.0f;
 }
@@ -312,7 +314,7 @@ void YUVv216ConvertPS(
 		YUV.yz = YUVSampled.yz;
 	}
 
-	OutColor = float4(ApplyColorProcessing(YUV, YUVv216ConvertUB.ColorTransform, YUVv216ConvertUB.CSTransform, YUVv216ConvertUB.EOTF, YUVv216ConvertUB.ToneMapMethod), 1.0f); 
+	OutColor = float4(ApplyColorProcessing(YUV, YUVv216ConvertUB.ColorTransform, YUVv216ConvertUB.CSTransform, YUVv216ConvertUB.EOTF, YUVv216ConvertUB.ToneMapMethod), 1.0f);
 }
 
 
@@ -325,10 +327,10 @@ void YUVv210ConvertPS(
 	float2 InUV : TEXCOORD0,
 	out float4 OutColor : SV_Target0)
 {
-	uint PosX = InUV.x * YUVv210ConvertUB.OutputDimX;
+	uint PosX = uint(InPosition.x);
 
 	uint PixelIndex = Mod(PosX, 6);
-	uint3 PosUV = uint3(4 * (PosX / 6), InUV.y * YUVv210ConvertUB.OutputDimY, 0u);
+	uint3 PosUV = uint3(4 * (PosX / 6), uint(InPosition.y), 0u);
 
 	float3 In0 = YUVv210ConvertUB.YUVTexture.Load(PosUV, int2(0,0)).rgb;	// Cb0, Y0, Cr0
 	float3 In1 = YUVv210ConvertUB.YUVTexture.Load(PosUV, int2(1,0)).rgb;	// Y1, Cb1, Y2
@@ -339,7 +341,7 @@ void YUVv210ConvertPS(
 	if (PixelIndex == 0)
 	{
 		YUV = In0.yxz;
-	} 
+	}
 	else if (PixelIndex == 1)
 	{
 		YUV = float3(In1.x, In0.xz);
@@ -361,7 +363,50 @@ void YUVv210ConvertPS(
 		YUV = float3(In3.z, In2.z, In3.y);
 	}
 
-	OutColor = float4(ApplyColorProcessing(YUV, YUVv210ConvertUB.ColorTransform, YUVv210ConvertUB.CSTransform, YUVv210ConvertUB.EOTF, YUVv210ConvertUB.ToneMapMethod), 1.0f); 
+	/**
+	 * Interpolate chroma for odd pixels within each chroma pair (co-sited left positioning).
+	 * Without this, Cb/Cr values show hard steps at every 2-pixel boundary.
+	 *
+	 * TODO: Same fix could be applied to the other 4:2:2 shaders (UYVYConvertPS, YUVv216ConvertPS, YUY2ConvertPS, YVYUConvertPS).
+	 * Their existing hardware bilinear read of the half-width packed texture is off-phase (0.75/0.25 weights rather than 0.5/0.5).
+	 */
+	const bool bIsOddPixel = (PixelIndex & 1u) != 0u;
+	BRANCH
+	if (YUVv210ConvertUB.InterpolateChroma != 0u && bIsOddPixel)
+	{
+		// Branch on which odd pixel (1, 3, or 5) to determine which chroma pair to blend toward.
+		float2 NextChroma;
+		if (PixelIndex < 2u)
+		{
+			// Pixel 1: blend chroma pair 0 toward pair 1
+			NextChroma = float2(In1.y, In2.x); // Cb1, Cr1
+		}
+		else if (PixelIndex < 4u)
+		{
+			// Pixel 3: blend chroma pair 1 toward pair 2
+			NextChroma = float2(In2.z, In3.y); // Cb2, Cr2
+		}
+		else
+		{
+			// Pixel 5: blend chroma pair 2 toward next group's pair 0 (requires reading ahead).
+			BRANCH
+			if (PosX + 1u < YUVv210ConvertUB.OutputDimX)
+			{
+				// Within bounds: read next group's chroma.
+				float3 In0Next = YUVv210ConvertUB.YUVTexture.Load(PosUV, int2(4, 0)).rgb;
+				NextChroma = float2(In0Next.x, In0Next.z);	// Cb0', Cr0'
+			}
+			else
+			{
+				// At right boundary: keep current chroma, no blend.
+				NextChroma = YUV.yz;
+			}
+		}
+		
+		YUV.yz = lerp(YUV.yz, NextChroma, 0.5);
+	}
+
+	OutColor = float4(ApplyColorProcessing(YUV, YUVv210ConvertUB.ColorTransform, YUVv210ConvertUB.CSTransform, YUVv210ConvertUB.EOTF, YUVv210ConvertUB.ToneMapMethod), 1.0f);
 }
 
 
@@ -374,7 +419,7 @@ void YUVY416ConvertPS(
 	float4 AVYU = YUVY416ConvertUB.SRV_Y.Sample(YUVY416ConvertUB.BilinearClampedSamplerUV, InUV);
 	AVYU = (YUVY416ConvertUB.bIsARGBFmt != 0u) ? AVYU.zyxw : AVYU;	// PF_ARGB8 vs. PF_ABGR16 ordering
 
-	OutColor = float4(ApplyColorProcessing(AVYU.yzw, YUVY416ConvertUB.ColorTransform, YUVY416ConvertUB.CSTransform, YUVY416ConvertUB.EOTF, YUVY416ConvertUB.ToneMapMethod), AVYU.x); 
+	OutColor = float4(ApplyColorProcessing(AVYU.yzw, YUVY416ConvertUB.ColorTransform, YUVY416ConvertUB.CSTransform, YUVY416ConvertUB.EOTF, YUVY416ConvertUB.ToneMapMethod), AVYU.x);
 }
 
 
@@ -406,10 +451,31 @@ void YUVConvertPS(
 	YUV.x = YUVConvertUB.YTexture.Sample(YUVConvertUB.YSampler, ScaledUV).x;
 	YUV.y = YUVConvertUB.UTexture.Sample(YUVConvertUB.USampler, ScaledUV).x;
 	YUV.z = YUVConvertUB.VTexture.Sample(YUVConvertUB.VSampler, ScaledUV).x;
-	
+
 	OutColor.xyz = YuvToRgb(YUV, YUVConvertUB.ColorTransform, YUVConvertUB.SrgbToLinear);
 	OutColor.w = 1.0f;
 }
+
+
+// shader to convert Y, U, and V textures to RGBA
+void YUVScaledConvertPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	float2 ScaledUV = InUV * YUVScaledConvertUB.UVScale;
+
+	float3 YUV;
+	YUV.x = YUVScaledConvertUB.YTexture.Sample(YUVScaledConvertUB.YSampler, ScaledUV).x;
+	YUV.y = YUVScaledConvertUB.UTexture.Sample(YUVScaledConvertUB.USampler, ScaledUV).x;
+	YUV.z = YUVScaledConvertUB.VTexture.Sample(YUVScaledConvertUB.VSampler, ScaledUV).x;
+
+	YUV *= YUVScaledConvertUB.YUVScale;
+
+	OutColor.xyz = YuvToRgb(YUV, YUVScaledConvertUB.ColorTransform, YUVScaledConvertUB.SrgbToLinear);
+	OutColor.w = 1.0f;
+}
+
 
 // shader to convert a YUY2 texture to RGBA
 void YUY2ConvertPS(
@@ -461,7 +527,7 @@ void P010ConvertPS(
 	YUV.x = P010ConvertUB.SRV_Y.Sample(P010ConvertUB.SamplerB, ScaledUV).x;
 	YUV.yz = P010ConvertUB.SRV_UV.Sample(P010ConvertUB.SamplerP, ScaledUV).xy;
 
-	OutColor = float4(ApplyColorProcessing(YUV, P010ConvertUB.ColorTransform, P010ConvertUB.CSTransform, P010ConvertUB.EOTF, P010ConvertUB.ToneMapMethod), 1.0f); 
+	OutColor = float4(ApplyColorProcessing(YUV, P010ConvertUB.ColorTransform, P010ConvertUB.CSTransform, P010ConvertUB.EOTF, P010ConvertUB.ToneMapMethod), 1.0f);
 }
 
 // shader to convert a P010 texture to RGBA (P010 data, packed into a G16 texture; manually addressed)
@@ -486,7 +552,7 @@ void P010ConvertAsUINT16sPS(
 	YUV.y = P010ConvertAsUINT16sUB.Texture.Sample(P010ConvertAsUINT16sUB.SamplerP, float2(UPos, ScaledUV.y)).x;
 	YUV.z = P010ConvertAsUINT16sUB.Texture.Sample(P010ConvertAsUINT16sUB.SamplerP, float2(VPos, ScaledUV.y)).x;
 
-	OutColor = float4(ApplyColorProcessing(YUV, P010ConvertAsUINT16sUB.ColorTransform, P010ConvertAsUINT16sUB.CSTransform, P010ConvertAsUINT16sUB.EOTF, P010ConvertAsUINT16sUB.ToneMapMethod), 1.0f); 
+	OutColor = float4(ApplyColorProcessing(YUV, P010ConvertAsUINT16sUB.ColorTransform, P010ConvertAsUINT16sUB.CSTransform, P010ConvertAsUINT16sUB.EOTF, P010ConvertAsUINT16sUB.ToneMapMethod), 1.0f);
 }
 
 
@@ -514,7 +580,7 @@ void P010_2101010ConvertPS(
 	YUV.y = dot(P010_2101010ConvertUB.SRV_U.Sample(P010_2101010ConvertUB.SamplerP, ScaledUV_UV).xyz, SelUV);
 	YUV.z = dot(P010_2101010ConvertUB.SRV_V.Sample(P010_2101010ConvertUB.SamplerP, ScaledUV_UV).xyz, SelUV);
 
-	OutColor = float4(ApplyColorProcessing(YUV, P010_2101010ConvertUB.ColorTransform, P010_2101010ConvertUB.CSTransform, P010_2101010ConvertUB.EOTF, P010_2101010ConvertUB.ToneMapMethod), 1.0f); 
+	OutColor = float4(ApplyColorProcessing(YUV, P010_2101010ConvertUB.ColorTransform, P010_2101010ConvertUB.CSTransform, P010_2101010ConvertUB.EOTF, P010_2101010ConvertUB.ToneMapMethod), 1.0f);
 #else
 	OutColor = float4(1,0,1,1);
 #endif // COMPILER_GLSL_ES3_1
@@ -554,7 +620,7 @@ void ReadTextureExternalPS(
 	OutColor = float4(sRGBToLinear(RGBOut.xyz), 1.0);
 }
 
-/* Media Capture Pixel shaders 
+/* Media Capture Pixel shaders
 =============================================================================*/
 
 Texture2D InputTexture;
@@ -577,7 +643,7 @@ void RGB8toUYVY8ConvertPS(
 
 	float3 YUV0 = RgbToYuv(RGB0, ColorTransform, DoLinearToSrgb);
 	float3 YUV1 = RgbToYuv(RGB1, ColorTransform, DoLinearToSrgb);
-	
+
 	OutColor.xyzw = float4(YUV0.z, YUV0.x, YUV0.y, YUV1.x);
 }
 
@@ -623,7 +689,7 @@ void VYUConvertPS(
 	float3 YUV = VYUConvertUB.Texture.Sample(VYUConvertUB.Sampler, ScaledUV).gbr;
 
 	// Output with solid alpha
-	OutColor = float4(ApplyColorProcessing(YUV, VYUConvertUB.ColorTransform, VYUConvertUB.CSTransform, VYUConvertUB.EOTF, VYUConvertUB.ToneMapMethod), 1.0f); 
+	OutColor = float4(ApplyColorProcessing(YUV, VYUConvertUB.ColorTransform, VYUConvertUB.CSTransform, VYUConvertUB.EOTF, VYUConvertUB.ToneMapMethod), 1.0f);
 }
 
 // Following defines must reflect values in EMediaCaptureConversionOperation in MediaOutput

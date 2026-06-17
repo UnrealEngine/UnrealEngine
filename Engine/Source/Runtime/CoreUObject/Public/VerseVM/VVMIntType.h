@@ -20,7 +20,7 @@ struct VIntType : VType
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VIntType& New(FAllocationContext Context, VInt InMin, VInt InMax)
+	AUTORTFM_DISABLE static VIntType& New(FAllocationContext Context, VInt InMin, VInt InMax)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VIntType))) VIntType(Context, InMin, InMax);
 	}
@@ -35,15 +35,15 @@ struct VIntType : VType
 		return Max.Get();
 	}
 
-	bool SubsumesImpl(FAllocationContext Context, VValue);
+	AUTORTFM_DISABLE bool SubsumesImpl(FAllocationContext Context, VValue);
 
-	COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs);
-	COREUOBJECT_API VValue FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
 
 	static constexpr bool SerializeIdentity = false;
-	static void SerializeLayout(FAllocationContext Context, VIntType*& This, FStructuredArchiveVisitor& Visitor);
-	void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VIntType*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor& Visitor);
 
 private:
 	explicit VIntType(FAllocationContext& Context, VInt InMin, VInt InMax)

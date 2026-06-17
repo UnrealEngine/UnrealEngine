@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Engine/EngineTypes.h"
 #include "Text3DExtensionBase.h"
 #include "Text3DTypes.h"
 #include "Text3DGeometryExtensionBase.generated.h"
@@ -38,6 +39,11 @@ public:
 	virtual EText3DVerticalTextAlignment GetGlyphVAlignment() const
 	{
 		return EText3DVerticalTextAlignment::Bottom;
+	}
+
+	virtual ECollisionEnabled::Type GetGlyphCollisionEnabled() const
+	{
+		return ECollisionEnabled::QueryAndPhysics;
 	}
 
 	virtual const FGlyphMeshParameters* GetGlyphMeshParameters() const

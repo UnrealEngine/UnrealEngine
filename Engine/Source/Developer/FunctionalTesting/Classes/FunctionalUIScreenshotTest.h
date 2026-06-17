@@ -7,6 +7,7 @@
 #include "ScreenshotFunctionalTestBase.h"
 #include "AutomationScreenshotOptions.h"
 #include "Blueprint/UserWidget.h"
+#include "Delegates/IDelegateInstance.h"
 
 #include "FunctionalUIScreenshotTest.generated.h"
 
@@ -66,4 +67,15 @@ private:
 	bool bWasPreviouslyUsingFixedDeltaTime;
 	double PreviousFixedDeltaTime;
 	const double TestFixedDeltaTime = 1 / 60.0;
+
+	struct FScreenshotData
+	{
+		TArray<FColor> ColorData;
+		FIntPoint Size;
+	};
+
+	TFuture<FScreenshotData> Future;
+	FDelegateHandle Handle;
+
+	static void ReadBackBufferData(TPromise<FScreenshotData>& Promise, FRHITexture* Texture);
 };

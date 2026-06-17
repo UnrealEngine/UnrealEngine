@@ -77,6 +77,11 @@ public:
 	}
 
 	/**
+	 * Utility function to build a unique and deterministic UID and Name for a given texture file path.
+	 */
+	static INTERCHANGENODES_API bool ExtractNodeUidAndNameFromFilePath(const FStringView TextureFilePath, FString& OutNodeUid, FString& OutNodeName);
+
+	/**
 	 * Return the node type name of the class. This is used when reporting errors.
 	 */
 	virtual FString GetTypeName() const override
@@ -84,6 +89,12 @@ public:
 		const FString TypeName = TEXT("TextureNode");
 		return TypeName;
 	}
+
+	virtual FName GetIconName() const override
+	{
+		return FName(TEXT("ClassIcon.Texture2D"));
+	}
+
 #if WITH_EDITOR
 	virtual FString GetKeyDisplayName(const UE::Interchange::FAttributeKey& NodeAttributeKey) const override
 	{

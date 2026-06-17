@@ -12,6 +12,7 @@ public class EditorPerformance : ModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
+				"CrashDiagnostics",
 				"Engine",
 				"Slate",
 				"ApplicationCore",
@@ -29,7 +30,8 @@ public class EditorPerformance : ModuleRules
 				"DerivedDataCache",
 				"Virtualization",
 				"StudioTelemetry",
-				"StallLogSubsystem"
+				"StallLogSubsystem",
+				"TypedElementFramework"
 			});
 
 		PrivateIncludePathModuleNames.AddRange

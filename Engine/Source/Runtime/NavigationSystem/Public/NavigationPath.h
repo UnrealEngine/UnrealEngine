@@ -2,9 +2,6 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#endif
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "NavigationData.h"
@@ -65,6 +62,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "AI|Navigation")
 	NAVIGATIONSYSTEM_API double GetPathLength() const;
+
+	/** returns the remaining length of the path from Position, including the distance from Position to the NextPathPoint */
+	UFUNCTION(BlueprintCallable, Category = "AI|Navigation")
+	NAVIGATIONSYSTEM_API double GetLengthFromPosition(FVector Position, int32 NextPathPointIndex) const;
 
 	UFUNCTION(BlueprintCallable, Category = "AI|Navigation")
 	NAVIGATIONSYSTEM_API double GetPathCost() const;

@@ -85,7 +85,7 @@ class UTextureRenderTargetCube : public UTextureRenderTarget
 	virtual float GetSurfaceWidth() const  override { return static_cast<float>(SizeX); }
 	// PVS-Studio notices that the implementation of GetSurfaceWidth is identical to this one
 	// and warns us. In this case, it is intentional, so we disable the warning:
-	virtual float GetSurfaceHeight()const  override { return static_cast<float>(SizeX); }	 //-V524
+	virtual float GetSurfaceHeight()const  override { return static_cast<float>(SizeX); }
 	virtual float GetSurfaceDepth() const override { return 0.0f; }
 	virtual uint32 GetSurfaceArraySize() const override { return 6; }
 	virtual FTextureResource* CreateResource() override;

@@ -24,7 +24,7 @@ UCustomizableObjectInstance* ACustomizableSkeletalMeshActor::GetCustomizableObje
 {
 	for (const UCustomizableSkeletalComponent* Component : CustomizableSkeletalComponents)
 	{
-		if (UCustomizableObjectInstance* COInstance = Component->CustomizableObjectInstance)
+		if (UCustomizableObjectInstance* COInstance = Component->GetCustomizableObjectInstance())
 		{
 			return COInstance;
 		}
@@ -76,45 +76,48 @@ void UCustomizableSkeletalMeshActorPrivate::Init(UCustomizableObjectInstance* In
 		return;
 	}
 	
-	for (int32 ObjectComponentIndex = 0; ObjectComponentIndex < Object->GetComponentCount(); ++ObjectComponentIndex)
+	const int32 NumComponents = Object->GetComponentCount();
+	
+	for (TObjectPtr<USkeletalMeshComponent> Component : GetPublic()->SkeletalMeshComponents)
 	{
-		const FName& ComponentName = Object->GetComponentName(ObjectComponentIndex);
+		Component->DestroyComponent();
+	}
+
+	GetPublic()->SkeletalMeshComponents.Empty(NumComponents);
+
+	for (TObjectPtr<UCustomizableSkeletalComponent> Component : GetPublic()->CustomizableSkeletalComponents)
+	{
+		Component->DestroyComponent();
+	}
+
+	GetPublic()->CustomizableSkeletalComponents.Empty(NumComponents);
+	
+	for (UE::Mutable::Private::FComponentId ComponentId = 0; ComponentId < NumComponents; ++ComponentId)
+	{
+		const FName& ComponentName = Object->GetComponentName(ComponentId);
 		const FString ComponentNameString = ComponentName.ToString();
 
-		USkeletalMeshComponent* Component;
-		if (ObjectComponentIndex == 0)
+		const FString SkeletalMeshComponentName = FString::Printf(TEXT("SkeletalMeshComponent %s"), *ComponentNameString);
+		USkeletalMeshComponent* Component = NewObject<USkeletalMeshComponent>(GetPublic(), USkeletalMeshComponent::StaticClass(), FName(*SkeletalMeshComponentName));
+		Component->CreationMethod = EComponentCreationMethod::Native;
+		
+		if (ComponentId == 0)
 		{
-			Component = GetPublic()->SkeletalMeshComponents[0];
-			// Renaming the component will make it disappear. Keep it as it is.
+			GetPublic()->SetRootComponent(Component);
 		}
 		else
 		{
-			const FString SkeletalMeshComponentName = FString::Printf(TEXT("SkeletalMeshComponent %s"), *ComponentNameString);
-			Component = NewObject<USkeletalMeshComponent>(GetPublic(), USkeletalMeshComponent::StaticClass(), FName(*SkeletalMeshComponentName));
-			Component->CreationMethod = EComponentCreationMethod::Native;
 			Component->AttachToComponent(GetPublic()->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
-			Component->RegisterComponent();
 		}
-					
-		if (!Component)
-		{
-			continue;
-		}
-
+		
+		Component->RegisterComponent();
+		
 		UCustomizableSkeletalComponent* CustomizableComponent;
-		if (ObjectComponentIndex == 0)
-		{
-			CustomizableComponent = GetPublic()->CustomizableSkeletalComponents[0];
-			// Renaming the component will make it disappear. Keep it as it is.
-		}
-		else
-		{
-			const FString CustomizableComponentName = FString::Printf(TEXT("CustomizableSkeletalComponent %s"), *ComponentNameString);
-			CustomizableComponent = NewObject<UCustomizableSkeletalComponent>(GetPublic(), UCustomizableSkeletalComponent::StaticClass(), FName(CustomizableComponentName));
-		}
+		const FString CustomizableComponentName = FString::Printf(TEXT("CustomizableSkeletalComponent %s"), *ComponentNameString);
+		CustomizableComponent = NewObject<UCustomizableSkeletalComponent>(GetPublic(), UCustomizableSkeletalComponent::StaticClass(), FName(CustomizableComponentName));
 
 		CustomizableComponent->AttachToComponent(Component, FAttachmentTransformRules::KeepRelativeTransform);
-		CustomizableComponent->CustomizableObjectInstance = Instance;
+		CustomizableComponent->SetCustomizableObjectInstance(Instance);
 		CustomizableComponent->SetComponentName(ComponentName);
 		CustomizableComponent->RegisterComponent();
 		
@@ -181,20 +184,20 @@ void ACustomizableSkeletalMeshActor::SwitchComponentsMaterials(UCustomizableObje
 			return;
 		}
 
-		for (int32 ObjectComponentIndex = 0; ObjectComponentIndex < SkeletalMeshComponents.Num(); ++ObjectComponentIndex)
+		for (UE::Mutable::Private::FComponentId ComponentId = 0; ComponentId < SkeletalMeshComponents.Num(); ++ComponentId)
 		{
-			int32 NumMaterials = SkeletalMeshComponents[ObjectComponentIndex]->GetNumMaterials();
+			int32 NumMaterials = SkeletalMeshComponents[ComponentId]->GetNumMaterials();
 
 			if (bDebugMaterialEnabled)
 			{
 				for (int32 MatIndex = 0; MatIndex < NumMaterials; ++MatIndex)
 				{
-					SkeletalMeshComponents[ObjectComponentIndex]->SetMaterial(MatIndex, DebugMaterial);
+					SkeletalMeshComponents[ComponentId]->SetMaterial(MatIndex, DebugMaterial);
 				}
 			}
 			else // Remove debugmaterial
 			{
-				const FName ComponentName = CustomizableSkeletalComponents[ObjectComponentIndex]->GetComponentName();
+				const FName ComponentName = CustomizableSkeletalComponents[ComponentId]->GetComponentName();
 				
 				// check if original materials already overriden
 				const TArray<UMaterialInterface*> OverrideMaterials = COInstance->GetSkeletalMeshComponentOverrideMaterials(ComponentName);
@@ -204,12 +207,12 @@ void ACustomizableSkeletalMeshActor::SwitchComponentsMaterials(UCustomizableObje
 				{
 					for (int32 MatIndex = 0; MatIndex < OverrideMaterials.Num(); ++MatIndex)
 					{
-						SkeletalMeshComponents[ObjectComponentIndex]->SetMaterial(MatIndex, OverrideMaterials[MatIndex]);
+						SkeletalMeshComponents[ComponentId]->SetMaterial(MatIndex, OverrideMaterials[MatIndex]);
 					}
 				}
 				else
 				{
-					SkeletalMeshComponents[ObjectComponentIndex]->EmptyOverrideMaterials();
+					SkeletalMeshComponents[ComponentId]->EmptyOverrideMaterials();
 				}
 
 				bRemoveDebugMaterial = false;

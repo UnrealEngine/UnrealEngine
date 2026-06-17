@@ -30,7 +30,8 @@ namespace FacialRigMapping
 		const int32 NumNodes = Definition->Inputs.Num()
 			+ Definition->Features.Multiply.Num()
 			+ Definition->Features.WeightedSums.Num()
-			+ Definition->Features.SDKs.Num();
+			+ Definition->Features.SDKs.Num()
+			+ Definition->Features.MathOps.Num();
 
 		Nodes.Reserve(NumNodes);
 
@@ -60,6 +61,11 @@ namespace FacialRigMapping
 		for (int32 Index = 0; Index < Definition->Features.SDKs.Num(); ++Index)
 		{
 			Nodes.Add(FName(*Definition->Features.SDKs[Index].Name), FNodePtr{ ENodeType::PiecewiseLinear, Index});
+		}
+
+		for (int32 Index = 0; Index < Definition->Features.MathOps.Num(); ++Index)
+		{
+			Nodes.Add(FName(*Definition->Features.MathOps[Index].Name), FNodePtr{ ENodeType::MathOp, Index });
 		}
 
 		OutputNodes.Reserve(Definition->Outputs.Num());
@@ -99,6 +105,13 @@ namespace FacialRigMapping
 			{
 				const FRigMapperSdkFeature& Feature = Definition->Features.SDKs[Index];
 				NodeCollection.PiecewiseLinearNodes[Index].Initialize(Feature, Nodes);
+			}
+
+			NodeCollection.MathOpNodes.AddDefaulted(Definition->Features.MathOps.Num());
+			for (int32 Index = 0; Index < NodeCollection.MathOpNodes.Num(); ++Index)
+			{
+				const FRigMapperMathFeature& Feature = Definition->Features.MathOps[Index];
+				NodeCollection.MathOpNodes[Index].Initialize(Feature, Nodes);
 			}
 		}
 
@@ -237,6 +250,8 @@ namespace FacialRigMapping
 			return NodeCollection.PiecewiseLinearNodes[DataIndex].TryGetValue(NodeCollection, OutValue);
 		case ENodeType::Multiply:
 			return NodeCollection.MultiplyNodes[DataIndex].TryGetValue(NodeCollection, OutValue);
+		case ENodeType::MathOp:
+			return NodeCollection.MathOpNodes[DataIndex].TryGetValue(NodeCollection, OutValue);
 		}
 		return false;
 	}
@@ -253,6 +268,8 @@ namespace FacialRigMapping
 			return NodeCollection.PiecewiseLinearNodes[DataIndex].IsInitialized();
 		case ENodeType::Multiply:
 			return NodeCollection.MultiplyNodes[DataIndex].IsInitialized();
+		case ENodeType::MathOp:
+			return NodeCollection.MathOpNodes[DataIndex].IsInitialized();
 		}
 		return false;
 	}
@@ -276,6 +293,8 @@ namespace FacialRigMapping
 			return NodeCollection.PiecewiseLinearNodes[DataIndex].SetDirect(Value);
 		case ENodeType::Multiply:
 			return NodeCollection.MultiplyNodes[DataIndex].SetDirect(Value);
+		case ENodeType::MathOp:
+			return NodeCollection.MathOpNodes[DataIndex].SetDirect(Value);
 		}
 	}
 
@@ -291,6 +310,8 @@ namespace FacialRigMapping
 			return NodeCollection.PiecewiseLinearNodes[DataIndex].Reset();
 		case ENodeType::Multiply:
 			return NodeCollection.MultiplyNodes[DataIndex].Reset();
+		case ENodeType::MathOp:
+			return NodeCollection.MathOpNodes[DataIndex].Reset();
 		}
 	}
 
@@ -383,7 +404,7 @@ namespace FacialRigMapping
 
 		if (!Evaluate_Static(InputValue, Keys, OutValue))
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("PiecewiseLinear could not calculate the output value"))
+			UE_LOGF(LogRigMapper, Warning, "PiecewiseLinear could not calculate the output value")
 				return false;
 		}
 
@@ -472,5 +493,183 @@ namespace FacialRigMapping
 		}
 
 		return bInputEvaluated;
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////
+	// FEvalNodeMathOp
+	////////////////////////////////////////////////////////////////////////////////////
+
+	void FEvalNodeMathOp::Initialize(const FRigMapperMathFeature& FeatureDefinition, const TMap<FName, FNodePtr>& Nodes)
+	{
+		Operation = FeatureDefinition.Operation;
+		LinkedInputs.Reserve(FeatureDefinition.Inputs.Num());
+
+		bInitialized = true;
+		for (int32 i = 0; i < FeatureDefinition.Inputs.Num(); ++i)
+		{
+			FMathInput& Input = LinkedInputs.AddDefaulted_GetRef();
+
+			const FString& NodeName = FeatureDefinition.Inputs[i].NodeName;
+			if (!NodeName.IsEmpty())
+			{
+				if (const FNodePtr* FoundNode = Nodes.Find(FName(*NodeName)))
+				{
+					Input.Node = *FoundNode;
+				}
+				else
+				{
+					// Will be considered not initialized if any named node could not be found
+					bInitialized = false;
+					break;
+				}
+			}
+			
+			Input.ConstantValue = FeatureDefinition.Inputs[i].ConstantValue;
+		}
+	}
+
+	bool FEvalNodeMathOp::Evaluate(const FNodeCollection& NodeCollection, double& OutValue) const
+	{
+		auto GetInputValue = [this, &NodeCollection](int32 Index, double& Value) -> bool
+			{
+				const FMathInput& Input = LinkedInputs[Index];
+			
+				if (Input.Node.IsValid())
+				{
+					return Input.Node.TryGetValue(NodeCollection, Value);
+				}
+				// Node not connected, use constant value
+				Value = Input.ConstantValue;
+				return true;
+			};
+
+		if (LinkedInputs.IsEmpty()) return false;
+
+		double First = 0.0;
+		if (!GetInputValue(0, First)) return false;
+
+		switch (Operation)
+		{
+		case ERigMapperMathOperation::Abs:      OutValue = FMath::Abs(First); break;
+		case ERigMapperMathOperation::Negate:   OutValue = -First; break;
+		case ERigMapperMathOperation::Floor:    OutValue = FMath::FloorToDouble(First); break;
+		case ERigMapperMathOperation::Ceil:     OutValue = FMath::CeilToDouble(First); break;
+		case ERigMapperMathOperation::Round:    OutValue = FMath::RoundToDouble(First); break;
+		case ERigMapperMathOperation::Min:
+		{
+			OutValue = First;
+			for (int32 i = 1; i < LinkedInputs.Num(); ++i)
+			{
+				double Val; 
+				if (!GetInputValue(i, Val)) return false;
+				OutValue = FMath::Min(OutValue, Val);
+			}
+			break;
+		}
+		case ERigMapperMathOperation::Max:
+		{
+			OutValue = First;
+			for (int32 i = 1; i < LinkedInputs.Num(); ++i)
+			{
+				double Val;
+				if (!GetInputValue(i, Val)) return false;
+				OutValue = FMath::Max(OutValue, Val);
+			}
+			break;
+		}
+		case ERigMapperMathOperation::Average:
+		{
+			double Sum = First;
+			for (int32 i = 1; i < LinkedInputs.Num(); ++i)
+			{
+				double Val;
+				if (!GetInputValue(i, Val)) return false;
+				Sum += Val;
+			}
+			OutValue = Sum / LinkedInputs.Num();
+			break;
+		}
+		case ERigMapperMathOperation::Multiply:
+		{
+			double Product = First;
+			for (int32 i = 1; i < LinkedInputs.Num(); ++i)
+			{
+				if (FMath::IsNearlyZero(Product))
+				{
+					break;
+				}
+				double Val;
+				if (!GetInputValue(i, Val))	return false;
+				Product *= Val;
+			}
+			OutValue = Product;
+			break;
+		}
+		case ERigMapperMathOperation::Divide:
+		{
+			double Quotient = First;
+			for (int32 i = 1; i < LinkedInputs.Num(); ++i)
+			{
+				if (FMath::IsNearlyZero(Quotient)) break;
+				double Divisor;
+				if (!GetInputValue(i, Divisor)) return false;
+				Quotient = FMath::IsNearlyZero(Divisor) ? 0.0 : Quotient / Divisor;
+			}
+			OutValue = Quotient;
+			break;
+		}
+		case ERigMapperMathOperation::Sum:
+		{
+			double Sum = First;
+			for (int32 i = 1; i < LinkedInputs.Num(); ++i)
+			{
+				double Val;
+				if (!GetInputValue(i, Val))	return false;
+				Sum += Val;
+			}
+			OutValue = Sum;
+			break;
+		}
+		case ERigMapperMathOperation::Clamp:
+		{
+			double MinVal, MaxVal;
+			if (LinkedInputs.Num() < 3)
+			{
+				return false;
+			}
+			if (!GetInputValue(1, MinVal))
+			{
+				return false;
+			}
+			if (!GetInputValue(2, MaxVal))
+			{
+				return false;
+			}
+			OutValue = FMath::Clamp(First, MinVal, MaxVal);
+			break;
+		}
+		case ERigMapperMathOperation::Lerp:
+		{
+			double B, Alpha;
+			if (LinkedInputs.Num() < 3)
+			{
+				return false;
+			}
+			if (!GetInputValue(1, B))
+			{
+				return false;
+			}
+			if (!GetInputValue(2, Alpha))
+			{
+				return false;
+			}
+			OutValue = FMath::Lerp(First, B, Alpha);
+			break;
+		}
+		default:
+			OutValue = First;
+			return false;
+		}
+		return true;
 	}
 }

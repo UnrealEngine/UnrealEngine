@@ -30,8 +30,9 @@ public:
 	virtual void InitializeFromComponent(UActorComponent* Component) override;
 #endif
 	//~ End FFastGeoComponent interface
-	
+
 	//~ Begin FFastGeoPrimitiveComponent interface
+	virtual void ForEachMaterial(TFunctionRef<void(UMaterialInterface*, bool bIsNaniteOverride)> Func) const override;
 	virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const override;
 	virtual int32 GetNumMaterials() const override;
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
@@ -59,14 +60,25 @@ protected:
 	virtual FSkinnedMeshSceneProxyDesc& GetSkinnedMeshSceneProxyDesc() = 0;
 	virtual const FSkinnedMeshSceneProxyDesc& GetSkinnedMeshSceneProxyDesc() const = 0;
 	virtual FPrimitiveSceneProxy* AllocateSceneProxy() = 0;
-	virtual void UpdateSkinning() = 0;
+	/** Default implementation builds ref-pose DynamicData and calls RunMeshObjectUpdate. Paths
+	 *  whose FSkeletalMeshObject consumes only LODIndex (e.g. the instanced path) override this
+	 *  to skip the ref-pose fill. */
+	virtual void UpdateSkinning();
 	//~ End FastGeoSkinnedMeshComponent interface
+
+	/** Shared MeshObject->Update plumbing: LOD compute + clamp + asset/render-data validation +
+	 *  the Update call itself. Callers provide a pre-built DynamicData; this routine fills in
+	 *  the LOD index and does the safety guards. */
+	void RunMeshObjectUpdate(FSkinnedMeshSceneProxyDynamicData& InOutDynamicData);
 
 	FBoxSphereBounds CalcMeshBound(const FVector3f& InRootOffset, bool bInUsePhysicsAsset, const FTransform& InLocalToWorld) const;
 	USkinnedAsset* GetSkinnedAsset() const { return GetSkinnedMeshSceneProxyDesc().GetSkinnedAsset(); }
 	FSkeletalMeshObject* GetMeshObject() { return MeshObject; }
 	const FSkeletalMeshObject* GetMeshObject() const { return MeshObject; }
 	void DestroyMeshObject();
+
+	bool IsDisallowNanite() const { return GetSkinnedMeshSceneProxyDesc().IsDisallowNanite(); }
+	bool IsForceDisableNanite() const { return GetSkinnedMeshSceneProxyDesc().IsForceDisableNanite(); }
 
 	//~ Begin Unsupported
 	UPhysicsAsset* GetPhysicsAsset() const { return nullptr; }
@@ -110,8 +122,7 @@ protected:
 	virtual FSkinnedMeshSceneProxyDesc& GetSkinnedMeshSceneProxyDesc() override { return SceneProxyDesc; }
 	virtual const FSkinnedMeshSceneProxyDesc& GetSkinnedMeshSceneProxyDesc() const override { return SceneProxyDesc; }
 	virtual FPrimitiveSceneProxy* AllocateSceneProxy() override;
-	virtual void UpdateSkinning() override;
-	//~ End FFastGeoSkinnedMeshComponentBase interface	
+	//~ End FFastGeoSkinnedMeshComponentBase interface
 
 private:
 	friend class FSkinnedMeshComponentHelper;

@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -23,10 +23,17 @@ namespace UnrealBuildTool
 			Logger = InLogger;
 		}
 
+		/// <summary>
+		/// Prepares the environment for building
+		/// </summary>
 		public virtual void SetEnvironmentVariables()
 		{
 		}
 
+		/// <summary>
+		/// Returns the version info for the toolchain. This will be output before building.
+		/// </summary>
+		/// <returns>String describing the current toolchain</returns>>
 		public virtual void GetVersionInfo(List<string> Lines)
 		{
 		}
@@ -50,7 +57,7 @@ namespace UnrealBuildTool
 			}
 			if (Path.DirectorySeparatorChar == '\\')
 			{
-				path = path.Replace("\\", "/");
+				path = path.Replace("\\", "/", StringComparison.Ordinal);
 			}
 			return path;
 		}
@@ -117,7 +124,7 @@ namespace UnrealBuildTool
 					//					string ArchReplacement = (Arch == ArchitectureWithoutMarkup()) ? "" : ArchConfig.GetFolderNameForArchitecture(Arch);
 
 					string PlatformArchitecturesString = ArchConfig.GetFolderNameForArchitectures(CompileEnvironment.Architectures);
-					DirectoryReference ArchOutputDir = new(OutputDir.FullName.Replace(PlatformArchitecturesString, ArchConfig.GetFolderNameForArchitecture(Arch)));
+					DirectoryReference ArchOutputDir = new(OutputDir.FullName.Replace(PlatformArchitecturesString, ArchConfig.GetFolderNameForArchitecture(Arch), StringComparison.Ordinal));
 
 					CppCompileEnvironment ArchEnvironment = new(CompileEnvironment, Arch);
 					if (ArchEnvironment.UserIncludePaths.Remove(OutputDir))
@@ -135,7 +142,13 @@ namespace UnrealBuildTool
 
 		public virtual CPPOutput CompileRCFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
+			return new();
+		}
+
+		public virtual CPPOutput ConvertRCFiles(LinkEnvironment LinkEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
+		{
 			CPPOutput Result = new();
+			Result.ObjectFiles.AddRange(InputFiles);
 			return Result;
 		}
 
@@ -151,7 +164,7 @@ namespace UnrealBuildTool
 				foreach (UnrealArch Arch in CompileEnvironment.Architectures.Architectures)
 				{
 					string PlatformArchitecturesString = ArchConfig.GetFolderNameForArchitectures(CompileEnvironment.Architectures);
-					DirectoryReference ArchOutputDir = new(OutputDir.FullName.Replace(PlatformArchitecturesString, ArchConfig.GetFolderNameForArchitecture(Arch)));
+					DirectoryReference ArchOutputDir = new(OutputDir.FullName.Replace(PlatformArchitecturesString, ArchConfig.GetFolderNameForArchitecture(Arch), StringComparison.Ordinal));
 
 					CppCompileEnvironment ArchEnvironment = new(CompileEnvironment, Arch);
 					CPPOutput ArchResult = CompileISPCFiles(ArchEnvironment, InputFiles, ArchOutputDir, Graph);
@@ -175,7 +188,7 @@ namespace UnrealBuildTool
 				foreach (UnrealArch Arch in CompileEnvironment.Architectures.Architectures)
 				{
 					string PlatformArchitecturesString = ArchConfig.GetFolderNameForArchitectures(CompileEnvironment.Architectures);
-					DirectoryReference ArchOutputDir = new(OutputDir.FullName.Replace(PlatformArchitecturesString, ArchConfig.GetFolderNameForArchitecture(Arch)));
+					DirectoryReference ArchOutputDir = new(OutputDir.FullName.Replace(PlatformArchitecturesString, ArchConfig.GetFolderNameForArchitecture(Arch), StringComparison.Ordinal));
 
 					CppCompileEnvironment ArchEnvironment = new(CompileEnvironment, Arch);
 					CPPOutput ArchResult = GenerateISPCHeaders(ArchEnvironment, InputFiles, ArchOutputDir, Graph);
@@ -221,7 +234,7 @@ namespace UnrealBuildTool
 					//string ArchReplacement = Arch == ArchitectureWithoutMarkup() ? "" : ArchConfig.GetFolderNameForArchitecture(Arch);
 					string PlatformArchitecturesString = ArchConfig.GetFolderNameForArchitectures(LinkEnvironment.Architectures);
 
-					ArchEnvironment.OutputFilePaths = [.. LinkEnvironment.OutputFilePaths.Select(x => new FileReference(x.FullName.Replace(PlatformArchitecturesString, ArchConfig.GetFolderNameForArchitecture(Arch))))];
+					ArchEnvironment.OutputFilePaths = [.. LinkEnvironment.OutputFilePaths.Select(x => new FileReference(x.FullName.Replace(PlatformArchitecturesString, ArchConfig.GetFolderNameForArchitecture(Arch), StringComparison.Ordinal)))];
 
 					FileItem? LinkFile = LinkFiles(ArchEnvironment, bBuildImportLibraryOnly, Graph);
 					if (LinkFile != null)
@@ -269,12 +282,11 @@ namespace UnrealBuildTool
 		private static FileReference GetResponseFileName(FileReference Location) => Location.ChangeExtension($"{Location.GetExtension()}{ResponseExt}");
 
 		/// <summary>
-		/// Get the name of the response file for the current compile environment and output file
+		/// Get the name of the response file for the output file
 		/// </summary>
-		/// <param name="CompileEnvironment"></param>
 		/// <param name="OutputFile"></param>
 		/// <returns></returns>
-		public static FileReference GetResponseFileName(CppCompileEnvironment CompileEnvironment, FileItem OutputFile) => GetResponseFileName(OutputFile.Location);
+		public static FileReference GetResponseFileName(FileItem OutputFile) => GetResponseFileName(OutputFile.Location);
 
 		/// <summary>
 		/// Get the name of the response file for the current linker environment and output file
@@ -311,7 +323,7 @@ namespace UnrealBuildTool
 			if (thinLtoCache != null)
 			{
 				GlobalLinkEnvironment.RootPaths.AddExtraPath(("ThinLTOCache", thinLtoCache.FullName));
-				EpicGames.UBA.Utils.RegisterPathHash(thinLtoCache.FullName, $"{Target.Platform}-ThinLTOCache");
+				EpicGames.UBA.Utils.RegisterPathHash(thinLtoCache, $"{Target.Platform}-ThinLTOCache");
 			}
 		}
 
@@ -323,7 +335,7 @@ namespace UnrealBuildTool
 		{
 		}
 
-		public virtual void FinalizeOutput(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder)
+		public virtual void FinalizeOutput(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder, DirectoryReference ExeDir)
 		{
 		}
 

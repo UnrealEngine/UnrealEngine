@@ -8,6 +8,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "ShaderFormatD3D.h"
 #include "ShaderCompilerCommon.h"
+#include "ShaderCompilerCommonInternal.h"
 #include "ShaderCompilerDefinitions.h"
 #include "ShaderCompileWorkerUtil.h"
 #include "ShaderMinifier.h"
@@ -270,7 +271,7 @@ static FString D3D11CreateShaderCompileCommandLine(
 			break;
 
 		default:
-			Output.Errors.Emplace(TEXT("Unknown D3DCOMPILE optimization level"));
+			Output.AddErrorf(TEXT("Unknown D3DCOMPILE optimization level"));
 			break;
 	}
 
@@ -403,7 +404,7 @@ private:
 		CompilerDLL = LoadLibrary(*CompilerPath);
 		if (!CompilerDLL)
 		{
-			UE_LOG(LogD3DShaderCompiler, Fatal, TEXT("Cannot find the compiler DLL '%s'"), *CompilerPath);
+			UE_LOGF(LogD3DShaderCompiler, Fatal, "Cannot find the compiler DLL '%ls'", *CompilerPath);
 		}
 		Compile = (pD3DCompile)(void*)GetProcAddress(CompilerDLL, "D3DCompile");
 		Reflect = (pD3DReflect)(void*)GetProcAddress(CompilerDLL, "D3DReflect");
@@ -528,7 +529,7 @@ static bool PatchHlslWithReorderedIOVariables(
 	{
 		for (FString& Error : ParsingErrors)
 		{
-			OutErrors.Add(FShaderCompilerError(MoveTemp(Error)));
+			OutErrors.Emplace(MoveTemp(Error));
 		}
 		return false;
 	}
@@ -836,8 +837,17 @@ static bool CompileAndProcessD3DShaderFXCExt(
 		}
 
 		// Some materials give FXC a hard time to optimize and the compiler fails with an internal error.
-		if (bPrecompileWithDXC || Result == HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW) || Result == E_OUTOFMEMORY || Result == E_FAIL || (Result != S_OK && CompileErrorsContainInternalError(Errors.GetReference())))
+		const bool bFxcCompilerFailed = Result == HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW) || Result == E_OUTOFMEMORY || Result == E_FAIL || (Result != S_OK && CompileErrorsContainInternalError(Errors.GetReference()));
+		if (bPrecompileWithDXC || bFxcCompilerFailed)
 		{
+			// If we're cross-compiling HLSL to simplified HLSL due to an FXC error, force diagnostics output and dump debug information.
+			// This is meant to help track down potential issues that only occur at PSO creation time.
+			if (bFxcCompilerFailed)
+			{
+				Output.bForceDumpDebugInfo = true;
+				Output.bForceLogDiagnosticMessages = true;
+			}
+
 			// If we ran out of memory, it's likely the next attempt will crash, too.
 			// Report the error now in case CompileHlslToSpirv throws an exception.
 			if (Result == E_OUTOFMEMORY)
@@ -954,7 +964,7 @@ static bool CompileAndProcessD3DShaderFXCExt(
 			// Compile again with FXC and disable special compiler rule to simplify control flow - 2nd try
 			if (Result == E_FAIL && D3DCompileErrorContainsValidationErrors(Errors.GetReference()))
 			{
-				Output.Errors.Add(FShaderCompilerError(TEXT("Validation error in FXC encountered: Compiling intermediate HLSL a second time with simplified control flow")));
+				Output.AddErrorf(TEXT("Validation error in FXC encountered: Compiling intermediate HLSL a second time with simplified control flow"));
 
 				// Rule 0x08024065 is described as "simplify flow control that writes the same value in each flow control path"
 				const FAnsiStringView PragmaDirectiveCode = "#pragma ruledisable 0x08024065\n";
@@ -965,20 +975,20 @@ static bool CompileAndProcessD3DShaderFXCExt(
 				// If FXC compilation still fails with a validation error, compile again and skip optimizations entirely as a last resort - 3rd try
 				if (Result == E_FAIL && D3DCompileErrorContainsValidationErrors(Errors.GetReference()))
 				{
-					Output.Errors.Add(FShaderCompilerError(TEXT("Validation error in FXC encountered: Compiling intermediate HLSL a third time without optimization (D3DCOMPILE_SKIP_OPTIMIZATION)")));
+					Output.AddErrorf(TEXT("Validation error in FXC encountered: Compiling intermediate HLSL a third time without optimization (D3DCOMPILE_SKIP_OPTIMIZATION)"));
 
 					const uint32 CompileFlagsSkipOptimizations = CompileFlagsNoWarningsAsErrors | D3DCOMPILE_SKIP_OPTIMIZATION;
 					Result = CompileCrossCompiledHlsl(CrossCompiledSource, CompileFlagsSkipOptimizations);
 				}
 			}
 
-			if (!bPrecompileWithDXC && SUCCEEDED(Result))
+			if (bFxcCompilerFailed && SUCCEEDED(Result))
 			{
 				// Reset our previously set error code
 				FSCWErrorCode::Reset();
 
 				// Let the user know this shader had to be cross-compiled due to a crash in FXC. Only shows up if CVar 'r.ShaderDevelopmentMode' is enabled.
-				Output.Errors.Add(FShaderCompilerError(TEXT("Cross-compiled shader to intermediate HLSL after first attempt crashed FXC")));
+				Output.AddErrorf(TEXT("Cross-compiled shader to intermediate HLSL after first attempt crashed FXC"));
 
 				// Output the errors from the initial run so that the user can know what failed and eventually correct it or at least make an informed decision about whether to bypass the error using DXC pre-compilation:
 				Algo::Transform(InitialFXCRunFilteredErrors, Output.Errors, [](const FString& InInitialError) { return FShaderCompilerError(*InInitialError); });
@@ -987,9 +997,7 @@ static bool CompileAndProcessD3DShaderFXCExt(
 	}
 	else
 	{
-		FShaderCompilerError NewError;
-		NewError.StrippedErrorMessage = TEXT("Couldn't find D3D shader compiler DLL");
-		Output.Errors.Add(NewError);
+		Output.AddErrorf(TEXT("Couldn't find D3D shader compiler DLL"));
 		Result = E_FAIL;
 	}
 
@@ -1023,7 +1031,7 @@ static bool CompileAndProcessD3DShaderFXCExt(
 			{
 				NewError.StrippedErrorMessage = CurrentError;
 			}
-			Output.Errors.Add(NewError);
+			Output.Errors.Emplace(MoveTemp(NewError));
 		}
 	}
 
@@ -1052,9 +1060,7 @@ static bool CompileAndProcessD3DShaderFXCExt(
 					// dcl_globalFlags will contain enableDoublePrecisionFloatOps when the shader uses doubles, even though the docs on dcl_globalFlags don't say anything about this
 					if (DisassemblyStringW.Contains(TEXT("enableDoublePrecisionFloatOps")))
 					{
-						FShaderCompilerError NewError;
-						NewError.StrippedErrorMessage = TEXT("Shader uses double precision floats, which are not supported on all D3D11 hardware!");
-						Output.Errors.Add(NewError);
+						Output.AddErrorf(TEXT("Shader uses double precision floats, which are not supported on all D3D11 hardware!"));
 						return false;
 					}
 				}
@@ -1068,9 +1074,7 @@ static bool CompileAndProcessD3DShaderFXCExt(
 					// https://docs.microsoft.com/en-us/windows/win32/direct3ddxgi/format-support-for-direct3d-11-0-feature-level-hardware
 					if (DisassemblyStringW.Contains(TEXT("Typed UAV Load Additional Formats")))
 					{
-						FShaderCompilerError NewError;
-						NewError.StrippedErrorMessage = TEXT("Shader uses UAV loads from additional typed formats, which are not supported on all D3D11 hardware! Set r.D3D.CheckedForTypedUAVs=0 if you want to allow typed UAV loads for your project, or individual shaders can opt-in by specifying CFLAG_AllowTypedUAVLoads.");
-						Output.Errors.Add(NewError);
+						Output.AddErrorf(TEXT("Shader uses UAV loads from additional typed formats, which are not supported on all D3D11 hardware! Set r.D3D.CheckedForTypedUAVs=0 if you want to allow typed UAV loads for your project, or individual shaders can opt-in by specifying CFLAG_AllowTypedUAVLoads."));
 						return false;
 					}
 				}
@@ -1098,7 +1102,7 @@ static bool CompileAndProcessD3DShaderFXCExt(
 			Result = D3DReflectFunc(Shader->GetBufferPointer(), Shader->GetBufferSize(), IID_ID3D11ShaderReflectionForCurrentCompiler, (void**)Reflector.GetInitReference());
 			if (FAILED(Result))
 			{
-				UE_LOG(LogD3DShaderCompiler, Fatal, TEXT("D3DReflect failed: Result=%08x"), Result);
+				UE_LOGF(LogD3DShaderCompiler, Fatal, "D3DReflect failed: Result=%08x", Result);
 			}
 
 			// Read the constant table description.
@@ -1168,9 +1172,7 @@ static bool CompileAndProcessD3DShaderFXCExt(
 		}
 		else
 		{
-			FShaderCompilerError NewError;
-			NewError.StrippedErrorMessage = TEXT("Couldn't find shader reflection function in D3D Compiler DLL");
-			Output.Errors.Add(NewError);
+			Output.AddErrorf(TEXT("Couldn't find shader reflection function in D3D Compiler DLL"));
 			Result = E_FAIL;
 			Output.bSucceeded = false;
 		}
@@ -1184,9 +1186,7 @@ static bool CompileAndProcessD3DShaderFXCExt(
 		// Check for resource limits for feature level 11.0
 		if (CompileData.NumUAVs > GD3DMaximumNumUAVs)
 		{
-			FShaderCompilerError NewError;
-			NewError.StrippedErrorMessage = FString::Printf(TEXT("Number of UAVs exceeded limit: %d slots used, but limit is %d due to maximum feature level 11.0"), CompileData.NumUAVs, GD3DMaximumNumUAVs);
-			Output.Errors.Add(NewError);
+			Output.AddErrorf(TEXT("Number of UAVs exceeded limit: %d slots used, but limit is %d due to maximum feature level 11.0"), CompileData.NumUAVs, GD3DMaximumNumUAVs);
 			Result = E_FAIL;
 			Output.bSucceeded = false;
 		}
@@ -1249,9 +1249,7 @@ static bool CompileAndProcessD3DShaderFXCExt(
 						}
 						else
 						{
-							FShaderCompilerError NewError;
-							NewError.StrippedErrorMessage = TEXT("Symbol generation was requested, but no PDB blob exists in the compiler output.");
-							Output.Errors.Add(NewError);
+							Output.AddErrorf(TEXT("Symbol generation was requested, but no PDB blob exists in the compiler output."));
 							Result = E_FAIL;
 							Output.bSucceeded = false;
 						}
@@ -1262,9 +1260,7 @@ static bool CompileAndProcessD3DShaderFXCExt(
 				}
 				else
 				{
-					FShaderCompilerError NewError;
-					NewError.StrippedErrorMessage = TEXT("Symbol or symbols info generation was requested, but no debug name blob exists in the compiler output.");
-					Output.Errors.Add(NewError);
+					Output.AddErrorf(TEXT("Symbol or symbols info generation was requested, but no debug name blob exists in the compiler output."));
 					Output.bSucceeded = false;
 				}
 			}
@@ -1282,7 +1278,7 @@ static bool CompileAndProcessD3DShaderFXCExt(
 
 				if (FAILED(Result))
 				{
-					UE_LOG(LogD3DShaderCompiler, Fatal, TEXT("D3DStripShader failed: Result=%08x"), Result);
+					UE_LOGF(LogD3DShaderCompiler, Fatal, "D3DStripShader failed: Result=%08x", Result);
 				}
 			}
 			else
@@ -1444,7 +1440,7 @@ struct FD3DShaderParameterParserPlatformConfiguration : public FShaderParameterP
 	const FString HitGroupSystemVertexBufferName;
 };
 
-void CompileD3DShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& InPreprocessOutput, FShaderCompilerOutput& Output, const FString& WorkingDirectory, ED3DShaderModel ShaderModel)
+void CompileD3DShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& InPreprocessOutput, FShaderCompilerOutput& Output, ED3DShaderModel ShaderModel)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CompileD3DShader);
 
@@ -1452,7 +1448,7 @@ void CompileD3DShader(const FShaderCompilerInput& Input, const FShaderPreprocess
 
 	if (!ShaderProfile)
 	{
-		Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("Unrecognized shader frequency %s"), GetShaderFrequencyString((EShaderFrequency)Input.Target.Frequency))));
+		Output.AddErrorf(TEXT("Unrecognized shader frequency %s"), GetShaderFrequencyString(Input.Target.GetFrequency()));
 		return;
 	}
 
@@ -1518,24 +1514,7 @@ void CompileD3DShader(const FShaderCompilerInput& Input, const FShaderPreprocess
 		};
 		ScopedDeclarations.Emplace(TConstArrayView<FStringView>(), GlobalSymbols);
 
-		TArray<FString> Errors;
-		if (!UE::HlslParser::RemoveUnusedOutputs(PreprocessedSource, UsedOutputs, Exceptions, ScopedDeclarations, EntryPointName, Errors))
-		{
-			UE_LOG(LogD3DShaderCompiler, Warning, TEXT("Failed to remove unused outputs from shader: %s"), *Input.GenerateShaderName());
-			for (const FString& ErrorReport : Errors)
-			{
-				// Add error to shader output but also make sure the error shows up on build farm by emitting a log entry
-				UE_LOG(LogD3DShaderCompiler, Warning, TEXT("%s"), *ErrorReport);
-				FShaderCompilerError NewError;
-				NewError.StrippedErrorMessage = ErrorReport;
-				Output.Errors.Add(NewError);
-			}
-		}
-		else
-		{
-			Output.ModifiedEntryPointName = EntryPointName;
-			Output.ModifiedShaderSource = PreprocessedSource;
-		}
+		(void)UE::ShaderCompilerCommon::RemoveUnusedOutputs(Input, Output, PreprocessedSource, EntryPointName, UsedOutputs, Exceptions, ScopedDeclarations);
 	}
 
 	const bool bSuccess = DoesShaderModelRequireDXC(ShaderModel)
@@ -1544,7 +1523,7 @@ void CompileD3DShader(const FShaderCompilerInput& Input, const FShaderPreprocess
 
 	if (!bSuccess && !Output.Errors.Num())
 	{
-		Output.Errors.Add(TEXT("Compile failed without errors!"));
+		Output.AddErrorf(TEXT("Compile failed without errors!"));
 	}
 
 	ShaderParameterParser.ValidateShaderParameterTypes(Input, Output);

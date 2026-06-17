@@ -3,7 +3,6 @@
 
 #include "uLang/Common/Common.h" // for uintptr_t
 #include "uLang/Common/Containers/SharedPointer.h" // for CSharedMix
-#include "uLang/Common/Templates/Conditionals.h"
 #include "uLang/Common/Templates/TypeTraits.h"
 
 namespace uLang
@@ -18,7 +17,7 @@ namespace Private
     class IModularFeature : public CSharedMix
     {
     public:
-        virtual ~IModularFeature() {}
+        virtual ~IModularFeature() = default;
         virtual int32_t GetPriority() const = 0;
     };
 }

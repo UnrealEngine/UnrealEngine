@@ -150,10 +150,6 @@ void FHeadMountedDisplayBase::CalculateStereoViewOffset(const int32 ViewIndex, F
 	}
 }
 
-void FHeadMountedDisplayBase::InitCanvasFromView(FSceneView* InView, UCanvas* Canvas)
-{
-}
-
 bool FHeadMountedDisplayBase::IsSpectatorScreenActive() const
 {
 	ISpectatorScreenController const * Controller = GetSpectatorScreenController();
@@ -183,7 +179,7 @@ void FHeadMountedDisplayBase::CVarSinkHandler()
 			float NewPixelDensity = SecondaryScreenPercentageHMDCVar->GetFloat() / 100.0f;
 			if (NewPixelDensity < PixelDensityMin || NewPixelDensity > PixelDensityMax)
 			{
-				UE_LOG(LogHMD, Warning, TEXT("Invalid secondary screen percentage. Valid values must be within the range: [%f, %f]."), PixelDensityMin * 100, PixelDensityMax * 100);
+				UE_LOGF(LogHMD, Warning, "Invalid secondary screen percentage. Valid values must be within the range: [%f, %f].", PixelDensityMin * 100, PixelDensityMax * 100);
 				NewPixelDensity = FMath::Clamp(NewPixelDensity, PixelDensityMin, PixelDensityMax);
 			}
 			HMDDevice->SetPixelDensity(NewPixelDensity);
@@ -192,30 +188,3 @@ void FHeadMountedDisplayBase::CVarSinkHandler()
 }
 
 FAutoConsoleVariableSink FHeadMountedDisplayBase::CVarSink(FConsoleCommandDelegate::CreateStatic(&FHeadMountedDisplayBase::CVarSinkHandler));
-
-void FHeadMountedDisplayBase::CopyTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FIntRect SrcRect,
-	FRHITexture* DstTexture, FIntRect DstRect, bool bClearBlack, bool bNoAlpha) const
-{
-	check(IsInRenderingThread());
-
-	RHICmdList.Transition(FRHITransitionInfo(DstTexture, ERHIAccess::Unknown, ERHIAccess::RTV));
-	RHICmdList.Transition(FRHITransitionInfo(SrcTexture, ERHIAccess::Unknown, ERHIAccess::SRVMask));
-
-	FXRCopyTextureOptions Options(GMaxRHIFeatureLevel);
-	Options.LoadAction = ERenderTargetLoadAction::ELoad;
-	Options.bClearBlack = bClearBlack;
-	// This call only comes from the spectator screen so we expect alpha to be premultiplied.
-	Options.BlendMod = bNoAlpha ?
-		EXRCopyTextureBlendModifier::Opaque :
-		EXRCopyTextureBlendModifier::PremultipliedAlphaBlend;
-	Options.SetDisplayMappingOptions(const_cast<FHeadMountedDisplayBase*>(this)->GetRenderTargetManager());
-
-	FRHIRenderPassInfo RenderPassInfo(DstTexture, ERenderTargetActions::Load_Store);
-	RHICmdList.BeginRenderPass(RenderPassInfo, TEXT("OpenXRHMD_CopyTexture"));
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	XRCopyTexture_InRenderPass(RHICmdList, SrcTexture, SrcRect, DstTexture, DstRect, Options);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	RHICmdList.EndRenderPass();
-
-	RHICmdList.Transition(FRHITransitionInfo(DstTexture, ERHIAccess::RTV, ERHIAccess::Present));
-}

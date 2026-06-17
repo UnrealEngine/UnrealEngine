@@ -3,14 +3,8 @@
 #pragma once
 
 #include "Subsystems/Subsystem.h"
-#include "UObject/ObjectMacros.h"
-#include "UObject/UObjectGlobals.h"
 
 #include "EditorSubsystem.generated.h"
-
-#define UE_API EDITORSUBSYSTEM_API
-
-class UObject;
 
 /**
  * UEditorSubsystem
@@ -22,14 +16,9 @@ class UObject;
  * If the subsystem collection is created post module load then the instances will be created at
  * collection initialization time.
  */
-
 UCLASS(MinimalAPI, Abstract)
 class UEditorSubsystem : public UDynamicSubsystem
 {
 	GENERATED_BODY()
-
-public:
-	UE_API UEditorSubsystem();
 };
 
-#undef UE_API

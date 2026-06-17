@@ -14,7 +14,7 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
-			if (Target.bBuildWithEditorOnlyData)
+			if (Target.bBuildWithEditorOnlyData && Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop))
 			{
 				PrivateDependencyModuleNames.Add("DerivedDataCache");
 			}

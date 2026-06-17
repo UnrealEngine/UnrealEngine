@@ -12,67 +12,66 @@
 namespace {
 
 class SkinWeightsDNAReader : public dna::FakeDNACReader {
-    public:
-        explicit SkinWeightsDNAReader(dnac::MemoryResource* memRes = nullptr) :
-            skinWeightsValues{memRes},
-            skinWeightsJointIndices{memRes} {
+public:
+    explicit SkinWeightsDNAReader(dnac::MemoryResource* memRes = nullptr) :
+        skinWeightsValues{memRes},
+        skinWeightsJointIndices{memRes} {
 
-            skinWeightsJointIndices.resize(4u);
-            skinWeightsJointIndices[0].assign({0, 1, 2});
-            skinWeightsJointIndices[1].assign({0, 1});
-            skinWeightsJointIndices[2].assign({1, 2});
-            skinWeightsJointIndices[3].assign({1});
+        skinWeightsJointIndices.resize(4u);
+        skinWeightsJointIndices[0].assign({0, 1, 2});
+        skinWeightsJointIndices[1].assign({0, 1});
+        skinWeightsJointIndices[2].assign({1, 2});
+        skinWeightsJointIndices[3].assign({1});
 
-            skinWeightsValues.resize(4u);
-            skinWeightsValues[0].assign({0.1f, 0.7f, 0.2f});
-            skinWeightsValues[1].assign({0.2f, 0.8f});
-            skinWeightsValues[2].assign({0.4f, 0.6f});
-            skinWeightsValues[3].assign({1.0f});
-        }
+        skinWeightsValues.resize(4u);
+        skinWeightsValues[0].assign({0.1f, 0.7f, 0.2f});
+        skinWeightsValues[1].assign({0.2f, 0.8f});
+        skinWeightsValues[2].assign({0.4f, 0.6f});
+        skinWeightsValues[3].assign({1.0f});
+    }
 
-        std::uint16_t getLODCount() const override {
-            return 1;
-        }
+    std::uint16_t getLODCount() const override {
+        return 1;
+    }
 
-        std::uint16_t getMeshCount() const override {
-            return 1;
-        }
+    std::uint16_t getMeshCount() const override {
+        return 1;
+    }
 
-        dnac::StringView getMeshName(std::uint16_t  /*unused*/) const override {
-            return dnac::StringView{"M", 1ul};
-        }
+    dnac::StringView getMeshName(std::uint16_t /*unused*/) const override {
+        return dnac::StringView{"M", 1ul};
+    }
 
-        std::uint32_t getSkinWeightsCount(std::uint16_t  /*unused*/) const override {
-            return static_cast<std::uint32_t>(skinWeightsJointIndices.size());
-        }
+    std::uint32_t getSkinWeightsCount(std::uint16_t /*unused*/) const override {
+        return static_cast<std::uint32_t>(skinWeightsJointIndices.size());
+    }
 
-        dnac::ConstArrayView<float> getSkinWeightsValues(std::uint16_t  /*unused*/, std::uint32_t vertexIndex) const override {
-            return dnac::ConstArrayView<float>{skinWeightsValues[vertexIndex]};
-        }
+    dnac::ConstArrayView<float> getSkinWeightsValues(std::uint16_t /*unused*/, std::uint32_t vertexIndex) const override {
+        return dnac::ConstArrayView<float>{skinWeightsValues[vertexIndex]};
+    }
 
-        dnac::ConstArrayView<std::uint16_t> getSkinWeightsJointIndices(std::uint16_t  /*unused*/,
-                                                                       std::uint32_t vertexIndex) const override {
-            return dnac::ConstArrayView<std::uint16_t>{skinWeightsJointIndices[vertexIndex]};
-        }
+    dnac::ConstArrayView<std::uint16_t> getSkinWeightsJointIndices(std::uint16_t /*unused*/,
+                                                                   std::uint32_t vertexIndex) const override {
+        return dnac::ConstArrayView<std::uint16_t>{skinWeightsJointIndices[vertexIndex]};
+    }
 
-    private:
-        dnac::Matrix<float> skinWeightsValues;
-        dnac::Matrix<std::uint16_t> skinWeightsJointIndices;
+private:
+    dnac::Matrix<float> skinWeightsValues;
+    dnac::Matrix<std::uint16_t> skinWeightsJointIndices;
 };
 
 class SetSkinWeightsCommandTest : public ::testing::Test {
-    protected:
-        void SetUp() override {
-            SkinWeightsDNAReader fixtures;
-            output = dnac::makeScoped<dnac::DNACalibDNAReader>(&fixtures);
-        }
+protected:
+    void SetUp() override {
+        SkinWeightsDNAReader fixtures;
+        output = dnac::makeScoped<dnac::DNACalibDNAReader>(&fixtures);
+    }
 
-        void TearDown() override {
-        }
+    void TearDown() override {
+    }
 
-    protected:
-        dnac::ScopedPtr<dnac::DNACalibDNAReader, dnac::FactoryDestroy<dnac::DNACalibDNAReader> > output;
-
+protected:
+    dnac::ScopedPtr<dnac::DNACalibDNAReader, dnac::FactoryDestroy<dnac::DNACalibDNAReader>> output;
 };
 
 }  // namespace
@@ -80,7 +79,9 @@ class SetSkinWeightsCommandTest : public ::testing::Test {
 TEST_F(SetSkinWeightsCommandTest, UpdateSkinWeights) {
     static const float weights[] = {0.5f, 0.5f};
     static const std::uint16_t jointIndices[] = {3, 4};
-    dnac::SetSkinWeightsCommand cmd(0u, 0u, dnac::ConstArrayView<float>{weights, 2ul},
+    dnac::SetSkinWeightsCommand cmd(0u,
+                                    0u,
+                                    dnac::ConstArrayView<float>{weights, 2ul},
                                     dnac::ConstArrayView<std::uint16_t>{jointIndices, 2ul});
     cmd.run(output.get());
 

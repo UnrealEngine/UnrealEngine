@@ -16,6 +16,7 @@ SkeletalMeshUpdate.cpp: Helpers to stream in and out skeletal mesh LODs.
 #include "Streaming/RenderAssetUpdate.inl"
 #include "RHIResourceReplace.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 extern int32 GStreamingMaxReferenceChecks;
 
@@ -82,7 +83,7 @@ void FSkeletalMeshStreamIn::FIntermediateBuffers::TransferBuffers(FSkeletalMeshL
 
 void FSkeletalMeshStreamIn::FIntermediateRayTracingGeometry::CreateFromCPUData(FRHICommandListBase& RHICmdList, FRayTracingGeometry& RayTracingGeometry)
 {
-	Initializer = RayTracingGeometry.Initializer;
+	Initializer = RayTracingGeometry.GetInitializer();
 	Initializer.Type = ERayTracingGeometryInitializerType::StreamingSource;
 
 	if (RayTracingGeometry.RawData.Num())
@@ -274,21 +275,11 @@ void FSkeletalMeshStreamOut::ConditionalMarkComponentsDirty(const FContext& Cont
 	{
 		RenderData->PendingFirstLODIdx = ResourceState.LODCountToAssetFirstLODIdx(ResourceState.NumRequestedLODs);
 
-		TArray<const UPrimitiveComponent*> Comps;
-		IStreamingManager::Get().GetTextureStreamingManager().GetAssetComponents(Mesh, Comps, [](const UPrimitiveComponent* Comp)
+		TArray<const IPrimitiveComponent*> Comps;
+		IStreamingManager::Get().GetRenderAssetStreamingManager().GetAssetComponents(Mesh, Comps);
+		for (const IPrimitiveComponent* Component : Comps)
 		{
-			return !Comp->IsComponentTickEnabled();
-		});
-		for (int32 Idx = 0; Idx < Comps.Num(); ++Idx)
-		{
-			check(Comps[Idx]->IsA<USkinnedMeshComponent>());
-			USkinnedMeshComponent* Comp = (USkinnedMeshComponent*)Comps[Idx];
-			if (Comp->GetPredictedLODLevel() < RenderData->PendingFirstLODIdx)
-			{
-				Comp->SetPredictedLODLevel(RenderData->PendingFirstLODIdx);
-				Comp->bForceMeshObjectUpdate = true;
-				Comp->MarkRenderDynamicDataDirty();
-			}
+			const_cast<IPrimitiveComponent*>(Component)->OnRenderAssetFirstLodChange(Mesh, RenderData->PendingFirstLODIdx);
 		}
 	}
 	else
@@ -318,7 +309,7 @@ void FSkeletalMeshStreamOut::WaitForReferences(const FContext& Context)
 		if (NumExternalReferences > PreviousNumberOfExternalReferences && NumReferenceChecks > 0)
 		{
 			PreviousNumberOfExternalReferences = NumExternalReferences;
-			UE_LOG(LogSkeletalMesh, Warning, TEXT("[%s] Streamed out LODResources got referenced while in pending stream out."), *Mesh->GetName());
+			UE_LOGF(LogSkeletalMesh, Warning, "[%ls] Streamed out LODResources got referenced while in pending stream out.", *Mesh->GetName());
 		}
 	}
 
@@ -337,7 +328,7 @@ void FSkeletalMeshStreamOut::WaitForReferences(const FContext& Context)
 		++NumReferenceChecks;
 		if (NumReferenceChecks >= GStreamingMaxReferenceChecks)
 		{
-			UE_LOG(LogSkeletalMesh, Warning, TEXT("[%s] Streamed out LODResources references are not getting released."), *Mesh->GetName());
+			UE_LOGF(LogSkeletalMesh, Warning, "[%ls] Streamed out LODResources references are not getting released.", *Mesh->GetName());
 		}
 
 		bDeferExecution = true;
@@ -535,7 +526,7 @@ void FSkeletalMeshStreamIn_IO::ReportIOError(const FContext& Context)
 			StreamingManager.MarkMountedStateDirty(Context.Mesh->GetMipIoFilenameHash(MipIndex));
 		}
 
-		UE_LOG(LogContentStreaming, Warning, TEXT("[%s] SkeletalMesh stream in request failed due to IO error (LOD %d-%d)."), *Context.Mesh->GetName(), PendingFirstLODIdx, CurrentFirstLODIdx - 1);
+		UE_LOGF(LogContentStreaming, Warning, "[%ls] SkeletalMesh stream in request failed due to IO error (LOD %d-%d).", *Context.Mesh->GetName(), PendingFirstLODIdx, CurrentFirstLODIdx - 1);
 	}
 }
 
@@ -562,8 +553,8 @@ void FSkeletalMeshStreamIn_IO::SerializeLODData(const FContext& Context)
 			// Attempt to recover from possibly corrupted data
 			if (Ar.IsError())
 			{
-				UE_LOG(LogContentStreaming, Error,
-					TEXT("[%s] SkeletalMesh stream in failed due to possibly corrupted data. LOD %d %d-%d. BulkData %#x offset %lld size %lld flags %#x. bForceKeepCPUResources %d. bNeedsCPUAccess %d."),
+				UE_LOGF(LogContentStreaming, Error,
+					"[%ls] SkeletalMesh stream in failed due to possibly corrupted data. LOD %d %d-%d. BulkData %#x offset %lld size %lld flags %#x. bForceKeepCPUResources %d. bNeedsCPUAccess %d.",
 					*Mesh->GetPathName(),
 					LODIndex,
 					PendingFirstLODIdx,
@@ -582,7 +573,7 @@ void FSkeletalMeshStreamIn_IO::SerializeLODData(const FContext& Context)
 #else
 				GLog->FlushThreadedLogs();
 				GLog->Flush();
-				UE_LOG(LogContentStreaming, Fatal, TEXT("Possibly corrupted skeletal mesh LOD data detected."));
+				UE_LOGF(LogContentStreaming, Fatal, "Possibly corrupted skeletal mesh LOD data detected.");
 #endif
 			}
 		}

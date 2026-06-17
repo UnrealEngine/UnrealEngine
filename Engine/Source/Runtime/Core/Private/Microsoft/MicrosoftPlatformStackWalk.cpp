@@ -14,11 +14,7 @@ bool FMicrosoftPlatformStackWalk::ExtractInfoFromModule(void* ProcessHandle, voi
 	MODULEINFO ModuleInfo = { 0 };
 	WCHAR ModuleName[MAX_PATH] = { 0 };
 	WCHAR ImageName[MAX_PATH] = { 0 };
-#if PLATFORM_64BITS
 	static_assert(sizeof(MODULEINFO) == 24, "Broken alignment for 64bit Windows include.");
-#else
-	static_assert(sizeof(MODULEINFO) == 12, "Broken alignment for 32bit Windows include.");
-#endif
 	GetModuleInformation(ProcessHandle, (HMODULE)Module, &ModuleInfo, sizeof(ModuleInfo));
 	GetModuleFileNameEx(ProcessHandle, (HMODULE)Module, ImageName, MAX_PATH);
 	GetModuleBaseName(ProcessHandle, (HMODULE)Module, ModuleName, MAX_PATH);
@@ -154,7 +150,7 @@ int32 FMicrosoftPlatformStackWalk::CaptureStackTraceInternal(uint64* OutBacktrac
 	}
 
 #else
-	UE_LOG(LogCore, Fatal, TEXT("Stack trace via RtlLookupFunctionEntry only implemented for x86-64 Microsoft platforms."));
+	UE_LOGF(LogCore, Fatal, "Stack trace via RtlLookupFunctionEntry only implemented for x86-64 Microsoft platforms.");
 #endif
 	return EXCEPTION_EXECUTE_HANDLER;
 }

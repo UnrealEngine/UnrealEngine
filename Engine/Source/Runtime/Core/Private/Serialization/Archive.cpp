@@ -8,6 +8,7 @@
 #include "Containers/UnrealString.h"
 #include "UObject/NameTypes.h"
 #include "Logging/LogMacros.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/Parse.h"
 #include "UObject/ObjectVersion.h"
 #include "Serialization/NameAsStringProxyArchive.h"
@@ -54,6 +55,36 @@ FArchive& SerializeByteOrderSwapped(FArchive& Ar, T& Value)
 
 } // namespace ArchiveUtil
 
+#if UE_INTERNAL_LINKER_BOUNDS
+FArchiveBoundsScope::FArchiveBoundsScope(FArchive* InOwner, FArchiveBounds InOriginalBounds)
+	: Owner(InOwner)
+	, OriginalBounds(InOriginalBounds)
+{
+	check(Owner);
+}
+
+FArchiveBoundsScope::~FArchiveBoundsScope()
+{
+	check(Owner);
+	Owner->SetBoundsImpl(OriginalBounds);
+}
+
+FArchiveBoundsScope FArchive::SetBounds(int64_t Size)
+{
+	FArchiveBounds PrevBounds = GetBoundsImpl();
+	SetBoundsImpl({ Tell(), Size});
+	return FArchiveBoundsScope(this, PrevBounds);
+}
+
+void FArchive::SetBoundsImpl(FArchiveBounds NewBounds)
+{
+}
+
+FArchiveBounds FArchive::GetBoundsImpl() const
+{
+	return {};
+}
+#endif // UE_INTERNAL_LINKER_BOUNDS
 
 /*-----------------------------------------------------------------------------
 	FArchive implementation.
@@ -321,6 +352,13 @@ void FArchiveState::SetCriticalError()
 	ForEachState([](FArchiveState& State) { State.ArIsError = State.ArIsCriticalError = true; });
 }
 
+#if UE_INTERNAL_LINKER_BOUNDS
+void FArchiveState::ClearCriticalError()
+{
+	ForEachState([](FArchiveState& State) { State.ArIsError = State.ArIsCriticalError = false; });
+}
+#endif // UE_INTERNAL_LINKER_BOUNDS
+
 void FArchiveState::ClearError()
 {
 	ForEachState([](FArchiveState& State) { State.ArIsError = false; });
@@ -475,35 +513,35 @@ FArchive& FArchive::operator<<( FText& Value )
 FArchive& FArchive::operator<<(struct FLazyObjectPtr& Value)
 {
 	// The base FArchive does not implement this method. Use FArchiveUObject instead.
-	UE_LOG(LogSerialization, Fatal, TEXT("FArchive does not support FLazyObjectPtr serialization. Use FArchiveUObject instead."));
+	UE_LOGF(LogSerialization, Fatal, "FArchive does not support FLazyObjectPtr serialization. Use FArchiveUObject instead.");
 	return *this;
 }
 
 FArchive& FArchive::operator<<(struct FObjectPtr& Value)
 {
 	// The base FArchive does not implement this method. Use FArchiveUObject instead.
-	UE_LOG(LogSerialization, Fatal, TEXT("FArchive does not support FObjectPtr serialization. Use FArchiveUObject instead."));
+	UE_LOGF(LogSerialization, Fatal, "FArchive does not support FObjectPtr serialization. Use FArchiveUObject instead.");
 	return *this;
 }
 
 FArchive& FArchive::operator<<(struct FSoftObjectPtr& Value)
 {
 	// The base FArchive does not implement this method. Use FArchiveUObject instead.
-	UE_LOG(LogSerialization, Fatal, TEXT("FArchive does not support FSoftObjectPtr serialization. Use FArchiveUObject instead."));
+	UE_LOGF(LogSerialization, Fatal, "FArchive does not support FSoftObjectPtr serialization. Use FArchiveUObject instead.");
 	return *this;
 }
 
 FArchive& FArchive::operator<<(struct FSoftObjectPath& Value)
 {
 	// The base FArchive does not implement this method. Use FArchiveUObject instead.
-	UE_LOG(LogSerialization, Fatal, TEXT("FArchive does not support FSoftObjectPath serialization. Use FArchiveUObject instead."));
+	UE_LOGF(LogSerialization, Fatal, "FArchive does not support FSoftObjectPath serialization. Use FArchiveUObject instead.");
 	return *this;
 }
 
 FArchive& FArchive::operator<<(struct FWeakObjectPtr& Value)
 {
 	// The base FArchive does not implement this method. Use FArchiveUObject instead.
-	UE_LOG(LogSerialization, Fatal, TEXT("FArchive does not support FWeakObjectPtr serialization. Use FArchiveUObject instead."));
+	UE_LOGF(LogSerialization, Fatal, "FArchive does not support FWeakObjectPtr serialization. Use FArchiveUObject instead.");
 	return *this;
 }
 
@@ -528,7 +566,7 @@ void FArchive::SerializeBool( bool& D )
 
 	if (OldUBoolValue > 1)
 	{
-		UE_LOG(LogSerialization, Error, TEXT("Invalid boolean encountered while reading archive %s - stream is most likely corrupted."), *GetArchiveName());
+		UE_LOGFMT(LogSerialization, Error, "Invalid boolean encountered while reading archive {ArchiveName} - stream is most likely corrupted.", GetArchiveName());
 
 		this->SetError();
 	}
@@ -789,12 +827,12 @@ void FArchive::SerializeCompressedNew(void* V, int64 Length, FName CompressionFo
 		}
 		else
 		{
-			UE_LOG(LogSerialization, Log, TEXT("ArchiveName: %s"), *GetArchiveName());
-			UE_LOG(LogSerialization, Log, TEXT("Archive UE Version: %d"), UEVer().ToValue());
-			UE_LOG(LogSerialization, Log, TEXT("Archive Licensee Version: %d"), LicenseeUEVer());
-			UE_LOG(LogSerialization, Log, TEXT("Position: %lld"), Tell());
-			UE_LOG(LogSerialization, Log, TEXT("Read Size: %lld"), Length);
-			UE_LOG(LogSerialization, Fatal, TEXT("BulkData compressed header read error. This package may be corrupt!"));
+			UE_LOGF(LogSerialization, Log, "ArchiveName: %ls", *GetArchiveName());
+			UE_LOGF(LogSerialization, Log, "Archive UE Version: %d", UEVer().ToValue());
+			UE_LOGF(LogSerialization, Log, "Archive Licensee Version: %d", LicenseeUEVer());
+			UE_LOGF(LogSerialization, Log, "Position: %lld", Tell());
+			UE_LOGF(LogSerialization, Log, "Read Size: %lld", Length);
+			UE_LOGF(LogSerialization, Fatal, "BulkData compressed header read error. This package may be corrupt!");
 		}
 		
 		if ( ! bReadCompressionFormat )
@@ -802,7 +840,7 @@ void FArchive::SerializeCompressedNew(void* V, int64 Length, FName CompressionFo
 			// upgrade old flag method
 			if ((Flags & COMPRESS_DeprecatedFormatFlagsMask) != 0)
 			{
-				UE_LOG(LogSerialization, Warning, TEXT("Old style compression flags are being used with FAsyncCompressionChunk, please update any code using this!"));
+				UE_LOGF(LogSerialization, Warning, "Old style compression flags are being used with FAsyncCompressionChunk, please update any code using this!");
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				CompressionFormatToDecode = FCompression::GetCompressionFormatFromDeprecatedFlags(Flags);
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -825,20 +863,20 @@ void FArchive::SerializeCompressedNew(void* V, int64 Length, FName CompressionFo
 				// go ahead and do it but warn :
 				CompressionFormatToDecode = FName(ZlibReplacement);
 
-				UE_LOG(LogSerialization, Warning, TEXT("Archive v2 header with ZLib not ZlibReplacement: %s"), *CompressionFormatToDecode.ToString());
+				UE_LOGF(LogSerialization, Warning, "Archive v2 header with ZLib not ZlibReplacement: %ls", *CompressionFormatToDecode.ToString());
 			}
 		}
 
 		// CompressionFormatToDecode came from disk, need to validate it :
 		if ( ! FCompression::IsFormatValid(CompressionFormatToDecode) )
 		{
-			UE_LOG(LogSerialization, Log, TEXT("ArchiveName: %s"), *GetArchiveName());
-			UE_LOG(LogSerialization, Log, TEXT("Archive UE Version: %d"), UEVer().ToValue());
-			UE_LOG(LogSerialization, Log, TEXT("Archive Licensee Version: %d"), LicenseeUEVer());
-			UE_LOG(LogSerialization, Log, TEXT("Position: %lld"), Tell());
-			UE_LOG(LogSerialization, Log, TEXT("Read Size: %lld"), Length);
-			UE_LOG(LogSerialization, Log, TEXT("CompressionFormatToDecode not found : %s"), *CompressionFormatToDecode.ToString());
-			UE_LOG(LogSerialization, Fatal, TEXT("BulkData compressed header read error. This package may be corrupt!"));
+			UE_LOGF(LogSerialization, Log, "ArchiveName: %ls", *GetArchiveName());
+			UE_LOGF(LogSerialization, Log, "Archive UE Version: %d", UEVer().ToValue());
+			UE_LOGF(LogSerialization, Log, "Archive Licensee Version: %d", LicenseeUEVer());
+			UE_LOGF(LogSerialization, Log, "Position: %lld", Tell());
+			UE_LOGF(LogSerialization, Log, "Read Size: %lld", Length);
+			UE_LOGF(LogSerialization, Log, "CompressionFormatToDecode not found : %ls", *CompressionFormatToDecode.ToString());
+			UE_LOGF(LogSerialization, Fatal, "BulkData compressed header read error. This package may be corrupt!");
 		}
 
 		// Read in base summary, contains total sizes :
@@ -852,8 +890,8 @@ void FArchive::SerializeCompressedNew(void* V, int64 Length, FName CompressionFo
 			PackageFileTag.UncompressedSize = BYTESWAP_ORDER64(PackageFileTag.UncompressedSize);
 		}
 		
-		UE_CLOG(Summary.CompressedSize < 0 || Summary.CompressedSize > (INT64_MAX/2) , LogSerialization, Fatal, TEXT(" Archive SerializedCompressed CompressedSize (%lld) invalid"), (int64)Summary.CompressedSize);
-		UE_CLOG(Summary.UncompressedSize < 0 || Summary.UncompressedSize > (INT64_MAX/2) , LogSerialization, Fatal, TEXT(" Archive SerializedCompressed UncompressedSize (%lld) invalid"), (int64)Summary.UncompressedSize);
+		UE_CLOGF(Summary.CompressedSize < 0 || Summary.CompressedSize > (INT64_MAX/2) , LogSerialization, Fatal, " Archive SerializedCompressed CompressedSize (%lld) invalid", (int64)Summary.CompressedSize);
+		UE_CLOGF(Summary.UncompressedSize < 0 || Summary.UncompressedSize > (INT64_MAX/2) , LogSerialization, Fatal, " Archive SerializedCompressed UncompressedSize (%lld) invalid", (int64)Summary.UncompressedSize);
 
 		// Handle change in compression chunk size in backward compatible way.
 		int64 LoadingCompressionChunkSize = PackageFileTag.UncompressedSize;
@@ -863,13 +901,13 @@ void FArchive::SerializeCompressedNew(void* V, int64 Length, FName CompressionFo
 		}
 
 		UE_CLOG(LoadingCompressionChunkSize <= 0, LogSerialization, Fatal, TEXT(" Archive SerializedCompressed LoadingCompressionChunkSize (%lld) <= 0"), LoadingCompressionChunkSize);
-		UE_CLOG(LoadingCompressionChunkSize >= INT32_MAX, LogSerialization, Fatal, TEXT(" Archive SerializedCompressed LoadingCompressionChunkSize (%lld) >= INT32_MAX"), LoadingCompressionChunkSize);
+		UE_CLOGF(LoadingCompressionChunkSize >= INT32_MAX, LogSerialization, Fatal, " Archive SerializedCompressed LoadingCompressionChunkSize (%lld) >= INT32_MAX", LoadingCompressionChunkSize);
 
 		// check Summary.UncompressedSize vs [V,Length] passed in
 		if ( OutPartialReadLength == nullptr )
 		{
 			// UncompressedSize must == Length
-			UE_CLOG( Summary.UncompressedSize != Length, LogSerialization, Fatal, TEXT(" Archive SerializedCompressed UncompressedSize (%lld) != Length (%lld)"), (int64)Summary.UncompressedSize, (int64) Length );
+			UE_CLOGF( Summary.UncompressedSize != Length, LogSerialization, Fatal, " Archive SerializedCompressed UncompressedSize (%lld) != Length (%lld)", (int64)Summary.UncompressedSize, (int64) Length );
 		}
 		else
 		{
@@ -907,8 +945,8 @@ void FArchive::SerializeCompressedNew(void* V, int64 Length, FName CompressionFo
 		}
 		
 		// verify the CompressionChunks[] sizes we read add up to the total we read
-		UE_CLOG( TotalChunkCompressedSize != Summary.CompressedSize, LogSerialization, Fatal, TEXT(" Archive SerializedCompressed TotalChunkCompressedSize (%lld) != Summary.CompressedSize (%lld)"), (int64)TotalChunkCompressedSize, (int64) Summary.CompressedSize );
-		UE_CLOG( TotalChunkUncompressedSize != Summary.UncompressedSize, LogSerialization, Fatal, TEXT(" Archive SerializedCompressed TotalChunkUncompressedSize (%lld) != Summary.UnompressedSize (%lld)"), (int64)TotalChunkUncompressedSize, (int64) Summary.UncompressedSize );
+		UE_CLOGF( TotalChunkCompressedSize != Summary.CompressedSize, LogSerialization, Fatal, " Archive SerializedCompressed TotalChunkCompressedSize (%lld) != Summary.CompressedSize (%lld)", (int64)TotalChunkCompressedSize, (int64) Summary.CompressedSize );
+		UE_CLOGF( TotalChunkUncompressedSize != Summary.UncompressedSize, LogSerialization, Fatal, " Archive SerializedCompressed TotalChunkUncompressedSize (%lld) != Summary.UnompressedSize (%lld)", (int64)TotalChunkUncompressedSize, (int64) Summary.UncompressedSize );
 
 		// Set up destination pointer and allocate memory for compressed chunk[s] (one at a time).
 		check( ! bTreatBufferAsFileReader );
@@ -925,7 +963,7 @@ void FArchive::SerializeCompressedNew(void* V, int64 Length, FName CompressionFo
 			// check Serialize error before trying to decode
 			if ( IsError() )
 			{
-				UE_LOG(LogSerialization,Error, TEXT("Failed to serialize compress chunk in %s, Chunk.CompressedSize=%d"), *GetArchiveName(), (int)Chunk.CompressedSize);
+				UE_LOGF(LogSerialization,Error, "Failed to serialize compress chunk in %ls, Chunk.CompressedSize=%d", *GetArchiveName(), (int)Chunk.CompressedSize);
 				break;
 			}
 
@@ -934,7 +972,7 @@ void FArchive::SerializeCompressedNew(void* V, int64 Length, FName CompressionFo
 
 			if ( ! bUncompressMemorySucceeded )
 			{
-				UE_LOG(LogSerialization,Error, TEXT("Failed to uncompress data in %s, CompressionFormatToDecode=%s"), *GetArchiveName(), *CompressionFormatToDecode.ToString());
+				UE_LOGF(LogSerialization,Error, "Failed to uncompress data in %ls, CompressionFormatToDecode=%ls", *GetArchiveName(), *CompressionFormatToDecode.ToString());
 				SetError();
 				break;
 			}
@@ -955,7 +993,7 @@ void FArchive::SerializeCompressedNew(void* V, int64 Length, FName CompressionFo
 		if ((Flags & COMPRESS_DeprecatedFormatFlagsMask) != 0)
 		{
 			check( CompressionFormatToEncode == NAME_Zlib );
-			UE_LOG(LogSerialization, Warning, TEXT("Old style compression flags are being used with FAsyncCompressionChunk, please update any code using this!"));
+			UE_LOGF(LogSerialization, Warning, "Old style compression flags are being used with FAsyncCompressionChunk, please update any code using this!");
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			CompressionFormatToEncode = FCompression::GetCompressionFormatFromDeprecatedFlags(Flags);
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -1348,7 +1386,7 @@ void FArchive::SerializeIntPacked(uint32& Value)
 
 			more = NextByte & 1;				// Check 1 bit to see if theres more after this
 			NextByte = NextByte >> 1;			// Shift to get actual 7 bit value
-			TempValue += (uint32)NextByte << (7 * cnt++);	// Add to total value
+			TempValue += (uint32)((uint64)NextByte << (7 * cnt++));	// Add to total value
 		}
 
 		Value = TempValue;

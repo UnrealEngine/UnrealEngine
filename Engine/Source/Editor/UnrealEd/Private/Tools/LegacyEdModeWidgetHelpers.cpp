@@ -416,7 +416,7 @@ bool FLegacyEdModeWidgetHelper::ShouldDrawWidget() const
 
 	bool bDrawWidget = false;
 	bool bHadSelectableComponents = false;
-	if (Owner->GetSelectedComponents()->Num() > 0)
+	if (Owner->GetSelectedComponents() && Owner->GetSelectedComponents()->Num() > 0)
 	{
 		// when components are selected, only show the widget when one or more are scene components
 		for (FSelectedEditableComponentIterator It(*Owner->GetSelectedComponents()); It; ++It)
@@ -557,6 +557,11 @@ bool FLegacyEdModeWidgetHelper::AllowsViewportDragTool() const
 	return true;
 }
 
+bool FLegacyEdModeWidgetHelper::RequiresLegacyViewportInteractions() const
+{
+	return true;
+}
+
 bool FLegacyEdModeWidgetHelper::InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale)
 {
 	if (UsesPropertyWidgets())
@@ -682,7 +687,7 @@ void FLegacyEdModeWidgetHelper::Render(const FSceneView* View, FViewport* Viewpo
 				const FMatrix WidgetTM(WorldWidgetTransform.ToMatrixWithScale());
 
 				const double WidgetSize = 0.035;
-				const double ZoomFactor = FMath::Min(View->ViewMatrices.GetProjectionMatrix().M[0][0], View->ViewMatrices.GetProjectionMatrix().M[1][1]);
+				const double ZoomFactor = FMath::Min(View->ViewMatrices.GetViewToClip().M[0][0], View->ViewMatrices.GetViewToClip().M[1][1]);
 				const float WidgetRadius = static_cast<float>(View->Project(WorldWidgetTransform.GetTranslation()).W * (WidgetSize / ZoomFactor));
 
 				if (bHitTesting) PDI->SetHitProxy(new HPropertyWidgetProxy(WidgetInfo.PropertyName, WidgetInfo.PropertyIndex, WidgetInfo.bIsTransform, WidgetInfo.bLocalSpace));
@@ -939,5 +944,10 @@ void UBaseLegacyWidgetEdMode::ActorSelectionChangeNotify()
 bool UBaseLegacyWidgetEdMode::AllowsViewportDragTool() const
 {
 	return WidgetHelper->AllowsViewportDragTool();
+}
+
+bool UBaseLegacyWidgetEdMode::RequiresLegacyViewportInteractions() const
+{
+	return WidgetHelper->RequiresLegacyViewportInteractions();
 }
 

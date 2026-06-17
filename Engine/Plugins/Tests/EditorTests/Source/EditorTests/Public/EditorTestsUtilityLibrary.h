@@ -46,8 +46,3 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "User Interface|Test")
 	static EUINavigationRule GetEditorWidgetNavigationRule(UWidget* Widget, EUINavigation Nav);
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Engine/MeshMerging.h"
-#endif

@@ -7,6 +7,8 @@
 #include "Templates/ValueOrError.h"
 #include "CaptureManagerTakeMetadata.h"
 
+#include "Async/StopToken.h"
+
 #include "Ingest/IngestCapability_Options.h"
 #include "Ingest/IngestCapability_ProcessHandle.h"
 #include "Ingest/IngestCapability_UpdateTakeList.h"
@@ -58,6 +60,9 @@ public:
 	void UpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback);
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Ingest")
+	void RequestAbortUpdateTakeList();
+
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Ingest")
 	UIngestCapability_TakeInformation* GetTakeInformation(int32 InTakeId) const;
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Ingest")
@@ -67,7 +72,9 @@ public:
 	void RunIngestProcess_Implementation(UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InOptions);
 	virtual void CancelIngestProcess_Implementation(const UIngestCapability_ProcessHandle* InProcessHandle) PURE_VIRTUAL(ILiveLinkDeviceCapability_Ingest::CancelIngestProcess_Implementation);
 
-	virtual void UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback) PURE_VIRTUAL(ILiveLinkDeviceCapability_Ingest::UpdateTakeList_Implementation);
+	void UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback);
+	void RequestAbortUpdateTakeList_Implementation();
+
 	UIngestCapability_TakeInformation* GetTakeInformation_Implementation(int32 InTakeId) const;
 	TArray<int32> GetTakeIdentifiers_Implementation() const;
 
@@ -83,6 +90,7 @@ protected:
 	void RemoveTake(int32 InTakeId);
 	void RemoveAllTakes();
 	bool UpdateTake(int32 InTakeId, FTakeMetadata InTakeMetadata);
+	bool IsUpdateTakeListAbortRequested() const;
 
 private:
 
@@ -92,6 +100,10 @@ private:
 
 	virtual void RunDownloadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions) = 0;
 	virtual void RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions) = 0;
+	virtual void RunUpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback) = 0;
+
+	UE::CaptureManager::FStopRequester StopRequester;
+	UE::CaptureManager::FStopToken StopToken;
 
 	mutable FCriticalSection TakeMetadataMutex;
 	TMap<int32, FTakeMetadata> TakeMetadataMap;

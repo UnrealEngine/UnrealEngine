@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Features/IModularFeature.h"
 #include "UObject/NameTypes.h"
 
 namespace UE::DerivedData
@@ -17,11 +16,9 @@ namespace UE::DerivedData
  * An example consumer is the DDCCleanup commandlet which uses this to boost priority and wait on
  * the completion of maintenance by cache stores.
  */
-class ICacheStoreMaintainer : public IModularFeature
+class ICacheStoreMaintainer
 {
 public:
-	static inline const FLazyName FeatureName{"CacheStoreMaintainer"};
-
 	/**
 	 * True when maintenance is not active.
 	 *

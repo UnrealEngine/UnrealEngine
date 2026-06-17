@@ -135,9 +135,9 @@ void FEventNode::Describe() const
 		NamesSize += Info->Fields[i].NameSize;
 	}
 
-	// Allocate the new event event in the log stream.
+	// Allocate the "NewEvent" event in the log stream.
 	uint32 EventSize = sizeof(FNewEventEvent);
-	EventSize += sizeof(FNewEventEvent::Fields[0]) * Info->FieldCount;
+	EventSize += sizeof(FNewEventField) * Info->FieldCount;
 	EventSize += NamesSize;
 	EventSize = (EventSize + 1) & ~1; // align to 2 to keep UBSAN happy
 
@@ -164,7 +164,7 @@ void FEventNode::Describe() const
 	for (uint32 i = 0; i < Info->FieldCount; ++i)
 	{
 		const FFieldDesc& Field = Info->Fields[i];
-		auto& Out = Event.Fields[i];
+		FNewEventField& Out = Event.Fields[i];
 		if (i == DefinitionIdFieldIdx)
 		{
 			Out.FieldType = EFieldFamily::DefinitionId;

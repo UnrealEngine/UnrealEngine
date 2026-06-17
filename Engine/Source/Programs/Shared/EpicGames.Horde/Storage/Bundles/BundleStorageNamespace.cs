@@ -37,7 +37,7 @@ namespace EpicGames.Horde.Storage.Bundles
 		readonly IStorageBackend _backend;
 		readonly BundleCache _cache;
 		readonly BundleOptions _options;
-		readonly PacketReaderStats _packetReaderStats = new PacketReaderStats();
+		readonly PacketReaderStats _packetReaderStats = new();
 		readonly Bundles.V1.BundleReader _bundleReader;
 		readonly ILogger _logger;
 
@@ -86,7 +86,7 @@ namespace EpicGames.Horde.Storage.Bundles
 		/// </summary>
 		public static BundleStorageNamespace CreateInMemory(BundleOptions? options, ILogger logger)
 		{
-			MemoryStorageBackend backend = new MemoryStorageBackend();
+			MemoryStorageBackend backend = new();
 			return new BundleStorageNamespace(backend, BundleCache.None, options, logger);
 		}
 
@@ -101,7 +101,7 @@ namespace EpicGames.Horde.Storage.Bundles
 		/// </summary>
 		public static BundleStorageNamespace CreateFromDirectory(DirectoryReference rootDir, BundleCache cache, MemoryMappedFileCache memoryMappedFileCache, BundleOptions? options, ILogger logger)
 		{
-			FileStorageBackend backend = new FileStorageBackend(new FileObjectStore(rootDir, memoryMappedFileCache), logger);
+			FileStorageBackend backend = new(new FileObjectStore(rootDir, memoryMappedFileCache), logger);
 			return new BundleStorageNamespace(backend, cache, options, logger);
 		}
 
@@ -142,12 +142,12 @@ namespace EpicGames.Horde.Storage.Bundles
 
 		IEnumerable<BlobLocator> ReadImportsFromDataV2(ReadOnlyMemory<byte> data)
 		{
-			HashSet<BlobLocator> locators = new HashSet<BlobLocator>();
+			HashSet<BlobLocator> locators = [];
 			while (data.Length > 0)
 			{
 				BundleSignature signature = BundleSignature.Read(data.Span);
 
-				using IRefCountedHandle<Bundles.V2.Packet> packet = Bundles.V2.Packet.Decode(data, Cache.Allocator, nameof(ReadImportsFromDataV2));
+				using IRefCountedHandle<Bundles.V2.Packet> packet = Packet.Decode(data, Cache.Allocator, nameof(ReadImportsFromDataV2));
 				for (int idx = 0; idx < packet.Target.GetImportCount(); idx++)
 				{
 					PacketImport import = packet.Target.GetImport(idx);
@@ -176,7 +176,7 @@ namespace EpicGames.Horde.Storage.Bundles
 				throw new Exception($"{locator} is not valid");
 			}
 
-			FlushedBundleHandle bundleHandle = new FlushedBundleHandle(this, baseLocator);
+			FlushedBundleHandle bundleHandle = new(this, baseLocator);
 
 			int exportIdx;
 			if (Utf8Parser.TryParse(fragment.Span, out exportIdx, out int numBytesRead) && numBytesRead == fragment.Length)

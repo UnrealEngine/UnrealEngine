@@ -3,6 +3,7 @@
 #include "Helpers/PCGActorHelpers.h"
 
 #include "PCGComponent.h"
+#include "PCGIsolatedActor.h"
 #include "PCGManagedResource.h"
 #include "PCGModule.h"
 #include "Elements/PCGSplineMeshParams.h"
@@ -20,9 +21,14 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGActorHelpers)
 
 #if WITH_EDITOR
+#include "ChangeTracking/PCGChangeTrackingRegistry.h"
+
 #include "Editor.h"
 #include "Selection.h"
 #include "UnrealEdGlobals.h"
+#include "ActorFactories/ActorFactory.h"
+#include "Builders/CubeBuilder.h"
+#include "Components/BrushComponent.h"
 #include "Engine/Level.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Editor/UnrealEdEngine.h"
@@ -71,9 +77,9 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 	return GetOrCreateManagedISMC(InTargetActor, InSourceComponent, InParams);
 }
 
-UInstancedStaticMeshComponent* UPCGActorHelpers::GetOrCreateISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, const FPCGISMComponentBuilderParams& InParams, FPCGContext* OptionalContext)
+UInstancedStaticMeshComponent* UPCGActorHelpers::GetOrCreateISMC(AActor* InTargetActor, IPCGGraphExecutionSource* ExecutionSource, const FPCGISMComponentBuilderParams& InParams, FPCGContext* OptionalContext)
 {
-	UPCGManagedISMComponent* MISMC = GetOrCreateManagedISMC(InTargetActor, InSourceComponent, InParams, OptionalContext);
+	UPCGManagedISMComponent* MISMC = GetOrCreateManagedISMC(InTargetActor, ExecutionSource, InParams, OptionalContext);
 	if (MISMC)
 	{
 		return MISMC->GetComponent();
@@ -84,11 +90,19 @@ UInstancedStaticMeshComponent* UPCGActorHelpers::GetOrCreateISMC(AActor* InTarge
 	}
 }
 
-UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, const FPCGISMComponentBuilderParams& InParams, FPCGContext* OptionalContext)
+UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTargetActor, IPCGGraphExecutionSource* InExecutionSource, const FPCGISMComponentBuilderParams& InParams, FPCGContext* OptionalContext)
 {
-	check(InTargetActor && InSourceComponent);
+	check(InTargetActor && InExecutionSource);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::GetOrCreateManagedISMC);
+
+	UObject* ExecutionSourceObject = CastChecked<UObject>(InExecutionSource);
+	
+	FPCGManagedResourceContainerHelper ContainerHelper(InExecutionSource);
+	if (!ContainerHelper.IsValid())
+	{
+		return nullptr;
+	}
 
 	FISMComponentDescriptor Descriptor(InParams.Descriptor);
 
@@ -98,10 +112,10 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 		return nullptr;
 	}
 
-	auto AddTagsToComponent = [InSourceComponent, &InParams](UInstancedStaticMeshComponent* ISMC)
+	auto AddTagsToComponent = [ExecutionSourceObject, &InParams](UInstancedStaticMeshComponent* ISMC)
 	{
 		ISMC->ComponentTags.AddUnique(PCGHelpers::DefaultPCGTag);
-		ISMC->ComponentTags.AddUnique(InSourceComponent->GetFName());
+		ISMC->ComponentTags.AddUnique(ExecutionSourceObject->GetFName());
 			
 		for (FName ComponentTag : InParams.Descriptor.ComponentTags)
 		{
@@ -147,7 +161,10 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 		UPCGManagedISMComponent* MatchingResource = nullptr;
 		if(InParams.SettingsCrc.IsValid())
 		{
-			InSourceComponent->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor](UPCGManagedResource* InResource)
+			// If we explicitely are trying to find a RF_Transient through the params or if the Execution source itself is in preview mode
+			const bool bTransient = InParams.bTransient || (InExecutionSource->GetExecutionState().IsInPreviewMode());
+
+			ContainerHelper.ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor, bTransient](UPCGManagedResource* InResource)
 			{
 				// Early out if already found a match
 				if (MatchingResource)
@@ -170,7 +187,8 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 							ISMC->GetOwner() == InTargetActor &&
 							ISMC->NumCustomDataFloats == InParams.NumCustomDataFloats &&
 							Resource->GetDescriptor() == Descriptor &&
-							ISMC->HasAnyFlags(RF_Transient) == InParams.bTransient)
+							ISMC->HasAnyFlags(RF_Transient) == bTransient &&
+							Algo::Compare(ISMC->GetDefaultCustomPrimitiveData().Data, InParams.CustomPrimitiveData, [](const float LHS, const float RHS) { return FMath::IsNearlyEqual(LHS, RHS); }))
 						{
 							MatchingResource = Resource;
 						}
@@ -187,7 +205,7 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 			UInstancedStaticMeshComponent* ISMC = Cast<UInstancedStaticMeshComponent>(MatchingResource->GeneratedComponent.Get());
 			if (ensure(ISMC))
 			{
-				ISMC->Modify(!InSourceComponent->IsInPreviewMode());
+				ISMC->Modify(!InExecutionSource->GetExecutionState().IsInPreviewMode());
 				AddTagsToComponent(ISMC);
 			}
 
@@ -196,7 +214,7 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 	}
 
 	// No matching ISM component found, let's create a new one
-	InTargetActor->Modify(!InSourceComponent->IsInPreviewMode());
+	InTargetActor->Modify(!InExecutionSource->GetExecutionState().IsInPreviewMode());
 
 	FString ComponentName;
 
@@ -211,7 +229,7 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 
 	ComponentName += StaticMesh->GetName();
 
-	EObjectFlags ObjectFlags = (InSourceComponent->IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
+	EObjectFlags ObjectFlags = (InExecutionSource->GetExecutionState().IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
 
 	// Used for debug data visualization
 	if (InParams.bTransient)
@@ -230,12 +248,20 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 	{
 		PCGLog::Component::LogComponentAttachmentFailedWarning(OptionalContext);
 	}
-	
+
+	if (InParams.CustomPrimitiveData.Num() > FCustomPrimitiveData::NumCustomPrimitiveDataFloats)
+	{
+		PCGLog::LogWarningOnGraph(FText::Format(NSLOCTEXT("PCGActorHelpers", "TooManyPrimitiveDataFloats", "Too many custom primitive data {0}, max is {1}. Will be truncated."),
+			InParams.CustomPrimitiveData.Num(), FCustomPrimitiveData::NumCustomPrimitiveDataFloats), OptionalContext);
+	}
+
+	ISMC->SetDefaultCustomPrimitiveDataFloatArray(0, InParams.CustomPrimitiveData);
+
 	// Implementation note: Because we've used the FISMComponentDescriptor here (Descriptor vs InParams.Descriptor) which takes care of the loading, we still need to apply tags manually.
 	AddTagsToComponent(ISMC);
 
 	// Create managed resource on source component
-	UPCGManagedISMComponent* Resource = NewObject<UPCGManagedISMComponent>(InSourceComponent, NAME_None, InParams.bTransient ? RF_Transient : RF_NoFlags);
+	UPCGManagedISMComponent* Resource = NewObject<UPCGManagedISMComponent>(ExecutionSourceObject, NAME_None, InParams.bTransient ? RF_Transient : RF_NoFlags);
 	Resource->SetComponent(ISMC);
 	Resource->SetDescriptor(Descriptor);
 	if (InTargetActor->GetRootComponent())
@@ -244,16 +270,24 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 	}
 	
 	Resource->SetSettingsCrc(InParams.SettingsCrc);
-	InSourceComponent->AddToManagedResources(Resource);
+	ContainerHelper.AddManagedResource(Resource);
 
 	return Resource;
 }
 
-UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, const FPCGSkinnedMeshComponentBuilderParams& InParams, FPCGContext* OptionalContext)
+UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTargetActor, IPCGGraphExecutionSource* InExecutionSource, const FPCGSkinnedMeshComponentBuilderParams& InParams, FPCGContext* OptionalContext)
 {
-	check(InTargetActor && InSourceComponent);
+	check(InTargetActor && InExecutionSource);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::GetOrCreateManagedABMC);
+
+	UObject* ExecutionSourceObject = CastChecked<UObject>(InExecutionSource);
+
+	FPCGManagedResourceContainerHelper ContainerHelper(InExecutionSource);
+	if (!ContainerHelper.IsValid())
+	{
+		return nullptr;
+	}
 
 	FSkinnedMeshComponentDescriptor Descriptor(InParams.Descriptor);
 
@@ -263,14 +297,20 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 		return nullptr;
 	}
 
-	auto AddTagsToComponent = [InSourceComponent, &InParams](UInstancedSkinnedMeshComponent* ISKMC)
+	auto AddTagsToComponent = [ExecutionSourceObject, &InParams](UInstancedSkinnedMeshComponent* ISKMC)
 	{
 		ISKMC->ComponentTags.AddUnique(PCGHelpers::DefaultPCGTag);
-		ISKMC->ComponentTags.AddUnique(InSourceComponent->GetFName());
+		ISKMC->ComponentTags.AddUnique(ExecutionSourceObject->GetFName());
 			
 		for (const FName& ComponentTag : InParams.Descriptor.ComponentTags)
 		{
 			ISKMC->ComponentTags.AddUnique(ComponentTag);
+		}
+
+		const TArray<FString> AdditionalComponentTags = PCGHelpers::GetStringArrayFromCommaSeparatedList(InParams.Descriptor.AdditionalCommaSeparatedTags);
+		for (const FString& AdditionalComponentTag : AdditionalComponentTags)
+		{
+			ISKMC->ComponentTags.AddUnique(FName(AdditionalComponentTag));
 		}
 	};
 
@@ -284,7 +324,7 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 		UPCGManagedISKMComponent* MatchingResource = nullptr;
 		if(InParams.SettingsCrc.IsValid())
 		{
-			InSourceComponent->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor](UPCGManagedResource* InResource)
+			ContainerHelper.ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor](UPCGManagedResource* InResource)
 			{
 				// Early out if already found a match
 				if (MatchingResource)
@@ -322,7 +362,7 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 			UInstancedSkinnedMeshComponent* ISKMC = Cast<UInstancedSkinnedMeshComponent>(MatchingResource->GeneratedComponent.Get());
 			if (ensure(ISKMC))
 			{
-				ISKMC->Modify(!InSourceComponent->IsInPreviewMode());
+				ISKMC->Modify(!InExecutionSource->GetExecutionState().IsInPreviewMode());
 				AddTagsToComponent(ISKMC);
 			}
 
@@ -331,11 +371,11 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 	}
 
 	// No matching ABM component found, let's create a new one
-	InTargetActor->Modify(!InSourceComponent->IsInPreviewMode());
+	InTargetActor->Modify(!InExecutionSource->GetExecutionState().IsInPreviewMode());
 
 	FString ComponentName = TEXT("ABM_") + SkinnedAsset->GetName();
 
-	EObjectFlags ObjectFlags = (InSourceComponent->IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
+	EObjectFlags ObjectFlags = (InExecutionSource->GetExecutionState().IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
 
 	// Used for debug data visualization
 	if (InParams.bTransient)
@@ -359,7 +399,7 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 	AddTagsToComponent(ISKMC);
 
 	// Create managed resource on source component
-	UPCGManagedISKMComponent* Resource = NewObject<UPCGManagedISKMComponent>(InSourceComponent, NAME_None, InParams.bTransient ? RF_Transient : RF_NoFlags);
+	UPCGManagedISKMComponent* Resource = NewObject<UPCGManagedISKMComponent>(ExecutionSourceObject, NAME_None, InParams.bTransient ? RF_Transient : RF_NoFlags);
 	Resource->SetComponent(ISKMC);
 	Resource->SetDescriptor(Descriptor);
 	if (InTargetActor->GetRootComponent())
@@ -368,7 +408,8 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 	}
 	
 	Resource->SetSettingsCrc(InParams.SettingsCrc);
-	InSourceComponent->AddToManagedResources(Resource);
+
+	ContainerHelper.AddManagedResource(Resource);
 
 	return Resource;
 }
@@ -386,9 +427,9 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 	return GetOrCreateManagedSplineMeshComponent(InTargetActor, InSourceComponent, InParams);
 }
 
-USplineMeshComponent* UPCGActorHelpers::GetOrCreateSplineMeshComponent(AActor* InTargetActor, UPCGComponent* InSourceComponent, const FPCGSplineMeshComponentBuilderParameters& InParams, FPCGContext* OptionalContext)
+USplineMeshComponent* UPCGActorHelpers::GetOrCreateSplineMeshComponent(AActor* InTargetActor, IPCGGraphExecutionSource* InExecutionSource, const FPCGSplineMeshComponentBuilderParameters& InParams, FPCGContext* OptionalContext)
 {
-	UPCGManagedSplineMeshComponent* ManagedComponent = GetOrCreateManagedSplineMeshComponent(InTargetActor, InSourceComponent, InParams, OptionalContext);
+	UPCGManagedSplineMeshComponent* ManagedComponent = GetOrCreateManagedSplineMeshComponent(InTargetActor, InExecutionSource, InParams, OptionalContext);
 	if (ManagedComponent)
 	{
 		return ManagedComponent->GetComponent();
@@ -399,9 +440,15 @@ USplineMeshComponent* UPCGActorHelpers::GetOrCreateSplineMeshComponent(AActor* I
 	}
 }
 
-UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshComponent(AActor* InTargetActor, UPCGComponent* InSourceComponent, const FPCGSplineMeshComponentBuilderParameters& InParams, FPCGContext* OptionalContext)
+UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshComponent(AActor* InTargetActor, IPCGGraphExecutionSource* InExecutionSource, const FPCGSplineMeshComponentBuilderParameters& InParams, FPCGContext* OptionalContext)
 {
-	check(InTargetActor && InSourceComponent);
+	check(InTargetActor && InExecutionSource);
+
+	FPCGManagedResourceContainerHelper ContainerHelper(InExecutionSource);
+	if (!ContainerHelper.IsValid())
+	{
+		return nullptr;
+	}
 
 	const UStaticMesh* StaticMesh = InParams.Descriptor.StaticMesh;
 
@@ -440,7 +487,7 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 		UPCGManagedSplineMeshComponent* MatchingResource = nullptr;
 		if(InParams.SettingsCrc.IsValid())
 		{
-			InSourceComponent->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor](UPCGManagedResource* InResource)
+			ContainerHelper.ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor](UPCGManagedResource* InResource)
 			{
 				// Early out if already found a match
 				if (MatchingResource)
@@ -477,7 +524,7 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 			USplineMeshComponent* SplineMeshComponent = MatchingResource->GetComponent();
 			if (ensure(SplineMeshComponent))
 			{
-				SplineMeshComponent->Modify(!InSourceComponent->IsInPreviewMode());
+				SplineMeshComponent->Modify(!InExecutionSource->GetExecutionState().IsInPreviewMode());
 
 				const USceneComponent* RootComponent = InTargetActor->GetRootComponent();
 				
@@ -496,10 +543,10 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 	}
 
 	// No matching component found, let's create a new one.
-	InTargetActor->Modify(!InSourceComponent->IsInPreviewMode());
+	InTargetActor->Modify(!InExecutionSource->GetExecutionState().IsInPreviewMode());
 
 	FString ComponentName = TEXT("PCGSplineMeshComponent_") + StaticMesh->GetName();
-	const EObjectFlags ObjectFlags = (InSourceComponent->IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
+	const EObjectFlags ObjectFlags = (InExecutionSource->GetExecutionState().IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
 	USplineMeshComponent* SplineMeshComponent = InParams.Descriptor.CreateComponent(InTargetActor, MakeUniqueObjectName(InTargetActor, InParams.Descriptor.ComponentClass, FName(ComponentName)), ObjectFlags);
 
 	// Init Component
@@ -525,16 +572,18 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 
 	AttachToRoot(SplineMeshComponent);
 
-	SplineMeshComponent->ComponentTags.Add(InSourceComponent->GetFName());
+	UObject* ExecutionSourceObject = CastChecked<UObject>(InExecutionSource);
+	SplineMeshComponent->ComponentTags.Add(ExecutionSourceObject->GetFName());
 	SplineMeshComponent->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
 
 	// Create managed resource on source component
-	UPCGManagedSplineMeshComponent* Resource = NewObject<UPCGManagedSplineMeshComponent>(InSourceComponent);
+	UPCGManagedSplineMeshComponent* Resource = NewObject<UPCGManagedSplineMeshComponent>(ExecutionSourceObject);
 	Resource->SetComponent(SplineMeshComponent);
 	Resource->SetDescriptor(InParams.Descriptor);
 	Resource->SetSplineMeshParams(InParams.SplineMeshParams);
 	Resource->SetSettingsCrc(InParams.SettingsCrc);
-	InSourceComponent->AddToManagedResources(Resource);
+	
+	ContainerHelper.AddManagedResource(Resource);
 
 	return Resource;
 }
@@ -579,7 +628,7 @@ bool UPCGActorHelpers::DeleteActors(UWorld* World, const TArray<TSoftObjectPtr<A
 	{
 		if (!ensure(World->DestroyActor(ActorToDestroy)))
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Actor %s failed to be destroyed."), *ActorToDestroy->GetPathName());
+			UE_LOGF(LogPCG, Warning, "Actor %ls failed to be destroyed.", *ActorToDestroy->GetPathName());
 		}
 	}
 
@@ -667,16 +716,22 @@ AActor* UPCGActorHelpers::SpawnDefaultActor(const FSpawnDefaultActorParams& Para
 
 	if (PCGHelpers::IsRuntimeOrPIE() || Params.bIsPreviewActor)
 	{
-		SpawnParams.ObjectFlags |= RF_Transient | RF_NonPIEDuplicateTransient;
+		SpawnParams.ObjectFlags |= RF_Transient;
+
+		// Only allow actors to be duplicated in PIE if they aren't generated at runtime (Treat editor as viewport code path which runs runtime gen in an editor world)
+		if (!Params.bIsRuntime)
+		{
+			SpawnParams.ObjectFlags |= RF_NonPIEDuplicateTransient;
+		}
 	}
 
 #if WITH_EDITOR
 	// Capture label before potentially changing it for previewing
-	FString Label = SpawnParams.Name.IsNone() ? FString() : SpawnParams.Name.ToString();
+	FString DefaultLabel = SpawnParams.Name.IsNone() ? FString() : SpawnParams.Name.ToString();
 
-	// If we are spawning a preview actor in a world partition world, we need to assign it an external package as Data Layers are not supported on non OFPA actors.
+	// If we are spawning a non-runtime preview actor in a world partition world, we need to assign it an external package as Data Layers are not supported on non OFPA actors.
 	// Note: this could at somepoint become an option in the FActorSpawnParameters to allow RF_Transient actors to create their own package in UWorld::SpawnActor.
-	if (Params.bIsPreviewActor && SpawnParams.OverrideLevel->GetWorldPartition() && !Params.World->IsGameWorld())
+	if (Params.bIsPreviewActor && !Params.bIsRuntime && SpawnParams.OverrideLevel->GetWorldPartition() && !Params.World->IsGameWorld())
 	{
 		// Remove trailing _C from BP generated class
 		FString ActorClassName = Params.ActorClass->GetName();
@@ -688,9 +743,9 @@ AActor* UPCGActorHelpers::SpawnDefaultActor(const FSpawnDefaultActorParams& Para
 		SpawnParams.Name = FActorSpawnUtils::MakeUniqueActorName(SpawnParams.OverrideLevel, Params.ActorClass, *ActorClassName, /*bGloballyUniqueName*/true);
 		
 		// If Label wasn't empty add suffix to it, if not use basename as label
-		if (Label.IsEmpty())
+		if (DefaultLabel.IsEmpty())
 		{
-			Label = ActorClassName;
+			DefaultLabel = ActorClassName;
 		}
 		
 		SpawnParams.OverridePackage = UPCGActorHelpers::CreatePreviewPackage(SpawnParams.OverrideLevel, SpawnParams.Name.ToString());
@@ -700,7 +755,13 @@ AActor* UPCGActorHelpers::SpawnDefaultActor(const FSpawnDefaultActorParams& Para
 		}
 	}
 
-	SpawnParams.InitialActorLabel = Label;
+	if (SpawnParams.InitialActorLabel.IsEmpty())
+	{
+		SpawnParams.InitialActorLabel = DefaultLabel;
+	}
+
+	// Avoid creating an actor package for runtime actors
+	SpawnParams.bCreateActorPackage &= !Params.bIsRuntime;
 
 	// Find External Data Layer if it exists so we can create scope that will allow actor to be properly created
 	const UExternalDataLayerInstance* ExternalDataLayerInstance = nullptr;
@@ -761,6 +822,13 @@ AActor* UPCGActorHelpers::SpawnDefaultActor(const FSpawnDefaultActorParams& Para
 			{
 				DataLayerInstance->AddActor(NewActor);
 			}
+		}
+
+		// If the spawed actor is a volume, we potentially need to fix its brush/brush setup/brush component
+		if (AVolume* NewVolume = Cast<AVolume>(NewActor))
+		{
+			UCubeBuilder* DefaultBrushBuilder = NewObject<UCubeBuilder>();
+			UActorFactory::CreateBrushForVolumeActor(NewVolume, DefaultBrushBuilder);
 		}
 	}
 #endif // WITH_EDITOR
@@ -856,4 +924,175 @@ int UPCGActorHelpers::ComputeHashFromActorTagsAndReference(const AActor* InActor
 	}
 
 	return Result;
+}
+
+TArray<APCGIsolatedActor*> UPCGActorHelpers::GetIsolatedActorsOriginatingFrom(const AActor* InActor)
+{
+	TArray<APCGIsolatedActor*> IsolatedActors;
+
+	if (InActor)
+	{
+		TSoftObjectPtr<const AActor> ActorPtr(InActor);
+
+		ForEachActorInWorld(InActor->GetWorld(), APCGIsolatedActor::StaticClass(), [&IsolatedActors, &ActorPtr](AActor* IsolatedActorCandidate)
+		{
+			APCGIsolatedActor* IsolatedActor = Cast<APCGIsolatedActor>(IsolatedActorCandidate);
+			if (IsolatedActor && IsolatedActor->Origin == ActorPtr)
+			{
+				IsolatedActors.Add(IsolatedActor);
+			}
+
+			return true;
+		});
+	}
+
+	return IsolatedActors;
+}
+
+AActor* UPCGActorHelpers::IsolateFromActor(AActor* Actor, const TArray<FName>& RequiredTags)
+{
+	FPCGMoveResourceParams Params
+	{
+		.TemplateTargetClass = APCGIsolatedActor::StaticClass(),
+		.RequiredTags = RequiredTags
+	};
+
+	return IsolateFromActor(Actor, Params);
+}
+
+AActor* UPCGActorHelpers::IsolateFromActor(AActor* Actor, const FPCGMoveResourceParams& InParams)
+{
+	UPCGComponent* PCGComponent = Actor ? Actor->GetComponentByClass<UPCGComponent>() : nullptr;
+
+	if (!PCGComponent)
+	{
+		return nullptr;
+	}
+
+	// Will store data temporarily (output from the ClearPCGLink) until we move it to the created actor
+	FPCGMoveResourceParams Params = InParams;
+
+	if (!Params.TemplateTargetClass)
+	{
+		Params.TemplateTargetClass = APCGIsolatedActor::StaticClass();
+	}
+
+	check(Params.TemplateTargetClass);
+
+	FPCGDataCollection TempCollection;
+	bool bMoveCollectionToIsolatedActor = !Params.TargetDataCollection && Params.TemplateTargetClass->IsChildOf(APCGIsolatedActor::StaticClass());
+
+	if (bMoveCollectionToIsolatedActor)
+	{
+		Params.TargetDataCollection = &TempCollection;
+	}
+
+	AActor* IsolatedActor = PCGComponent->ClearPCGLink(Params);
+
+	// Setup isolated actor data if we're created one.
+	if (APCGIsolatedActor* IsolatedPCGActor = Cast<APCGIsolatedActor>(IsolatedActor))
+	{
+		IsolatedPCGActor->Origin = Actor;
+
+		// Move collection to isolated actor
+		if (bMoveCollectionToIsolatedActor)
+		{
+			IsolatedPCGActor->Data = MoveTemp(*Params.TargetDataCollection);
+		}
+
+		// Re-outer data
+		for (FPCGTaggedData& TaggedData : IsolatedPCGActor->Data.TaggedData)
+		{
+			TaggedData.Data->VisitDataNetwork([IsolatedPCGActor](const UPCGData* InData)
+			{
+				const_cast<UPCGData*>(InData)->Rename(nullptr, IsolatedPCGActor, REN_DontCreateRedirectors);
+			});
+		}
+	}
+
+	// @todo_pcg: Push tags onto newly created actor?
+
+	// Remove PCG Generated tags, so they don't get ignored elsewhere.
+	// This is a bit more complex, as we need to tackle the "new actor" case and the "moved in place" case.
+	if(IsolatedActor && IsolatedActor != Params.GetTarget<AActor>())
+	{
+		IsolatedActor->ForEachComponent(/*bIncludeFromChildActors=*/true, [](UActorComponent* Component)
+		{
+			Component->ComponentTags.Remove(PCGHelpers::DefaultPCGTag);
+		});
+	}
+	// In the case of a general target, we need to make sure that we untag just the proper components,
+	// And not any that would have been tracked by a PCG component - especially in the "move to self" case.
+	// Note that this isn't foolproof though, because we could have components that are owned by a PCG component on another actor
+	// but we don't know this unfortunately.
+	else if (AActor* TargetActor = Params.GetTarget<AActor>())
+	{
+		TArray<UPCGComponent*> PCGComponents;
+		TargetActor->GetComponents<UPCGComponent>(PCGComponents);
+
+		TargetActor->ForEachComponent(/*bIncludeFromChildActors=*/true, [&PCGComponents](UActorComponent* Component)
+		{
+			if (Component->ComponentTags.Contains(PCGHelpers::DefaultPCGTag))
+			{
+				bool bRemoveTag = true;
+				const UObject* PtrOnComponent = Component;
+
+				TArrayView<const UObject*> ViewOnComponent = MakeArrayView(&PtrOnComponent, 1);
+
+				for (UPCGComponent* PCGComponent : PCGComponents)
+				{
+					bRemoveTag &= !PCGComponent->IsAnyObjectManagedByResource(ViewOnComponent);
+				}
+
+				if (bRemoveTag)
+				{
+					Component->ComponentTags.Remove(PCGHelpers::DefaultPCGTag);
+				}
+			}
+		});
+	}
+
+	return IsolatedActor;
+}
+
+TArray<IPCGGraphExecutionSource*> UPCGActorHelpers::GetExecutionSourcesFromSelectionKey(const FPCGGetExecutionSourcesFromSelectionKeyParams& InParams)
+{
+	const AActor* InActor = Cast<const AActor>(InParams.SelectionKey.GetObjectFromPath());
+
+	if (!InActor)
+	{
+		return TArray<IPCGGraphExecutionSource*>();
+	}
+
+	TArray<UActorComponent*, TInlineAllocator<64>> ActorComponents;
+
+	if (InParams.ActorFilter == EPCGActorFilter::Self || InParams.ActorFilter == EPCGActorFilter::Original)
+	{
+		InActor->GetComponents(UPCGComponent::StaticClass(), ActorComponents);
+	}
+	else if (InParams.ActorFilter == EPCGActorFilter::Parent || (InParams.ActorFilter == EPCGActorFilter::Root && !InActor->GetParentActor()))
+	{
+		TArray<AActor*> ActorsToCheck;
+		InActor->GetAllChildActors(ActorsToCheck, /*bIncludeDescendants=*/InParams.ActorFilter == EPCGActorFilter::Root);
+		ActorsToCheck.Add(const_cast<AActor*>(InActor));
+		TArray<UActorComponent*, TInlineAllocator<64>> TempActorComponents;
+		for (AActor* Current : ActorsToCheck)
+		{
+			// TempActorComponents is reset in GetComponents
+			Current->GetComponents(UPCGComponent::StaticClass(), TempActorComponents);
+			ActorComponents.Append(TempActorComponents);
+		}
+	}
+
+	TArray<IPCGGraphExecutionSource*> FoundExecutionSources;
+	FoundExecutionSources.Reserve(ActorComponents.Num());
+	for (UActorComponent* ActorComponent : ActorComponents)
+	{
+		if (IPCGGraphExecutionSource* ExecutionSource = Cast<IPCGGraphExecutionSource>(ActorComponent))
+		{
+			FoundExecutionSources.Add(ExecutionSource);
+		}
+	}
+
+	return FoundExecutionSources;
 }

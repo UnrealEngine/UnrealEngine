@@ -3,10 +3,10 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "HAL/CriticalSection.h"
+#include "Async/UniqueLock.h"
 #include "HAL/ThreadSafeCounter.h"
+#include "HAL/PlatformMutex.h"
 #include "HAL/PlatformProcess.h"
-#include "Misc/ScopeLock.h"
 #include "Templates/AlignmentTemplates.h"
 
 class FVirtualAllocator
@@ -24,7 +24,7 @@ class FVirtualAllocator
 		FFreeLink* FirstFree = nullptr;
 	};
 
-	FCriticalSection CriticalSection;
+	UE::FPlatformRecursiveMutex Mutex;
 
 	uint8* LowAddress;
 	uint8* HighAddress;
@@ -68,6 +68,7 @@ class FVirtualAllocator
 				RecycledLinks = NewLink;
 			}
 			LinkSize += MaximumAlignment;
+			checkSlow(RecycledLinks); // To suppress a static analysis warning about RecycledLinks being null below.
 		}
 
 		FFreeLink* Link = RecycledLinks;
@@ -81,12 +82,18 @@ class FVirtualAllocator
 	}
 protected:
 	size_t SpaceConsumed;
+	size_t SpaceConsumedPeak;
+
 	virtual uint8* AllocNewVM(size_t AlignedSize)
 	{
 		uint8* Result = NextAlloc;
 		check(IsAligned(Result, MaximumAlignment) && IsAligned(AlignedSize, MaximumAlignment));
 		NextAlloc = Result + AlignedSize;
 		SpaceConsumed = NextAlloc - LowAddress;
+		if (SpaceConsumed > SpaceConsumedPeak)
+		{
+			SpaceConsumedPeak = SpaceConsumed;
+		}
 		return Result;
 	}
 
@@ -102,6 +109,7 @@ public:
 		, LinkSize(0)
 		, bBacksMalloc(bInBacksMalloc)
 		, SpaceConsumed(0)
+		, SpaceConsumedPeak(0)
 	{
 		TotalSize = HighAddress - LowAddress;
 		check(LowAddress && HighAddress && LowAddress < HighAddress && IsAligned(LowAddress, MaximumAlignment));
@@ -144,7 +152,7 @@ public:
 		}
 		FPerBlockSize& Block = Blocks[BlockIndex];
 
-		FScopeLock Lock(&CriticalSection);
+		UE::TUniqueLock Lock(Mutex);
 
 
 		uint8* Result;
@@ -203,7 +211,7 @@ public:
 		size_t AlignedSize = size_t(1) << BlockIndex;
 
 		FPerBlockSize& Block = Blocks[BlockIndex];
-		FScopeLock Lock(&CriticalSection);
+		UE::TUniqueLock Lock(Mutex);
 		FreeVirtualByBlock(Ptr, Block, AlignedSize);
 	}
 
@@ -227,11 +235,12 @@ public:
 
 	void GetStats(FVirtualAllocatorStats& OutStats)
 	{
-		FScopeLock Lock(&CriticalSection);
+		UE::TUniqueLock Lock(Mutex);
 		OutStats.PageSize = PageSize;
 		OutStats.MaximumAlignment = MaximumAlignment;
 		OutStats.VMSpaceTotal = HighAddress - LowAddress;
 		OutStats.VMSpaceConsumed = SpaceConsumed;
+		OutStats.VMSpaceConsumedPeak = SpaceConsumedPeak;
 		OutStats.FreeListLinks = LinkSize;
 
 		for (int32 Index = 0; Index < 64; Index++)
@@ -241,3 +250,8 @@ public:
 		}
 	}
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#	include "HAL/CriticalSection.h"
+#	include "Misc/ScopeLock.h"
+#endif

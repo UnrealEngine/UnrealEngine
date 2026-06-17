@@ -38,11 +38,11 @@ void ALearningAgentsGymsManager::SpawnGyms()
 			if (SpawnCountOverride > 0)
 			{
 				GymTemplate.SpawnCount = SpawnCountOverride;
-				UE_LOG(LogLearning, Log, TEXT("Commandline flag -GymsCountOverride is active! Generating %d Gyms for the template %s."), GymTemplate.GetCount(), *GymTemplate.GymClass->GetName());
+				UE_LOGF(LogLearning, Log, "Commandline flag -GymsCountOverride is active! Generating %d Gyms for the template %ls.", GymTemplate.GetCount(), *GymTemplate.GymClass->GetName());
 			}
 			else
 			{
-				UE_LOG(LogLearning, Log, TEXT("Commandline flag -GymsCountOverride was passed an invalid input. Generating %d Gyms for the template %s."), GymTemplate.GetCount(), *GymTemplate.GymClass->GetName());
+				UE_LOGF(LogLearning, Log, "Commandline flag -GymsCountOverride was passed an invalid input. Generating %d Gyms for the template %ls.", GymTemplate.GetCount(), *GymTemplate.GymClass->GetName());
 			}
 		}
 
@@ -103,7 +103,7 @@ void ALearningAgentsGymsManager::SpawnGyms()
 	}
 	else
 	{
-		UE_LOG(LogLearning, Log, TEXT("Unable to build navigation system due to invalid navigation system reference!"));
+		UE_LOGF(LogLearning, Log, "Unable to build navigation system due to invalid navigation system reference!");
 	}
 }
 
@@ -139,18 +139,18 @@ void ALearningAgentsGymsManager::InitializeRandomStream()
 		if (RandomSeedInput.StartsWith(TEXT("=")))
 		{
 			RandomSeedInput = RandomSeedInput.RightChop(1);
-			UE_LOG(LogLearning, Log, TEXT("Removed leading '=' from RandomSeedInput: %s"), *RandomSeedInput);
+			UE_LOGF(LogLearning, Log, "Removed leading '=' from RandomSeedInput: %ls", *RandomSeedInput);
 		}
 		RandomSeed = FCString::Atoi(*RandomSeedInput);
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("GymsManagerRandomizeNoSeed")))
 	{
 		RandomSeed = FDateTime::Now().GetTicks();
-		UE_LOG(LogLearning, Log, TEXT("Commandline flag -GymsManagerRandomizeNoSeed is active! Using randomly generated seed from timestamp: %d."), RandomSeed);
+		UE_LOGF(LogLearning, Log, "Commandline flag -GymsManagerRandomizeNoSeed is active! Using randomly generated seed from timestamp: %d.", RandomSeed);
 	}
 	RandomStream = MakeShareable(new FRandomStream);
 	RandomStream->Initialize(RandomSeed);
-	UE_LOG(LogLearning, Log, TEXT("GymsManager initialized with seed %d!"), RandomSeed);
+	UE_LOGF(LogLearning, Log, "GymsManager initialized with seed %d!", RandomSeed);
 }
 
 void ALearningAgentsGymsManager::Start()

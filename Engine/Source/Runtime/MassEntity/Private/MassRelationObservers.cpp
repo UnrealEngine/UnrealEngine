@@ -24,18 +24,20 @@ void UMassRelationObserver::InitializeInternal(UObject& Owner, const TSharedRef<
 
 void UMassRelationObserver::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	check(ObservedType);
-	checkf(UE::Mass::IsA<FMassFragment>(ObservedType) || UE::Mass::IsA<FMassTag>(ObservedType)
+	checkf(!ObservedTypes.IsEmpty(), TEXT("ObservedTypes must be populated before ConfigureQueries is called"));
+	const UScriptStruct* PrimaryObservedType = GetSingleObservedTypeChecked();
+	check(PrimaryObservedType);
+	checkf(UE::Mass::IsA<FMassFragment>(PrimaryObservedType) || UE::Mass::IsA<FMassTag>(PrimaryObservedType)
 		, TEXT("Only tags and fragments are valid observed types for RelationObservers. Received %s")
-		, *ObservedType->GetName());
+		, *PrimaryObservedType->GetName());
 
-	if (UE::Mass::IsA<FMassTag>(ObservedType))
+	if (UE::Mass::IsA<FMassTag>(PrimaryObservedType))
 	{
-		EntityQuery.AddTagRequirement(*ObservedType, EMassFragmentPresence::All);
+		EntityQuery.AddTagRequirement(*PrimaryObservedType, EMassFragmentPresence::All);
 	}
-	else // UE::Mass::IsA<FMassFragment>(ObservedType)
+	else // UE::Mass::IsA<FMassFragment>(PrimaryObservedType)
 	{
-		EntityQuery.AddRequirement(ObservedType, ObservedTypeAccess);
+		EntityQuery.AddRequirement(PrimaryObservedType, ObservedTypeAccess);
 	}
 
 	if (bAutoAddRelationFragmentRequirement || bAutoAddRelationTagRequirement)
@@ -46,7 +48,7 @@ void UMassRelationObserver::ConfigureQueries(const TSharedRef<FMassEntityManager
 		if (bAutoAddRelationTagRequirement)
 		{
 			const TNotNull<const UScriptStruct*> RelationTag = RelationData.Traits.GetRelationTagType();
-			if (RelationTag != ObservedType)
+			if (RelationTag != PrimaryObservedType)
 			{
 				EntityQuery.AddTagRequirement(*RelationTag, EMassFragmentPresence::All);
 			}
@@ -55,7 +57,7 @@ void UMassRelationObserver::ConfigureQueries(const TSharedRef<FMassEntityManager
 		if (bAutoAddRelationFragmentRequirement)
 		{
 			const TNotNull<const UScriptStruct*> RelationFragmentType = RelationData.Traits.RelationFragmentType;
-			if (UE::Mass::IsA<FMassFragment>(RelationFragmentType) && RelationFragmentType != ObservedType)
+			if (UE::Mass::IsA<FMassFragment>(RelationFragmentType) && RelationFragmentType != PrimaryObservedType)
 			{
 				EntityQuery.AddRequirement(RelationFragmentType, RelationFragmentAccessType, EMassFragmentPresence::All);
 			}
@@ -63,13 +65,14 @@ void UMassRelationObserver::ConfigureQueries(const TSharedRef<FMassEntityManager
 	}
 
 	DebugDescription = FString::Printf(TEXT("RelationType: %s ObservedType: %s Operation: %s")
-		, *RelationTypeHandle.ToString(), *ObservedType->GetName()
+		, *RelationTypeHandle.ToString(), *PrimaryObservedType->GetName()
 		, *LexToString(ObservedOperations));
 }
 
 bool UMassRelationObserver::ConfigureRelationObserver(UE::Mass::FTypeHandle InRegisteredTypeHandle, const UE::Mass::FRelationTypeTraits& Traits)
 {
-	ObservedType = &const_cast<UScriptStruct&>(*Traits.RelationFragmentType);
+	ObservedTypes.Reset();
+	ObservedTypes.Add(Traits.RelationFragmentType);
 	RelationTypeHandle = InRegisteredTypeHandle;
 	return true;
 }
@@ -81,7 +84,7 @@ UMassRelationEntityCreation::UMassRelationEntityCreation()
 {
 	ObservedOperations = EMassObservedOperationFlags::CreateEntity;
 	ExecutionPriority = RelationCreationObserverExecutionPriority;
-};
+}
 
 void UMassRelationEntityCreation::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
@@ -97,7 +100,7 @@ void UMassRelationEntityCreation::Execute(FMassEntityManager& EntityManager, FMa
 	};
 
 	TArray<FRelationInstanceRegistration> RelationInstances;
-	EntityQuery.ForEachEntityChunk(Context, [&RelationInstances, ObservedType = ObservedType](FMassExecutionContext& ExecutionContext)
+	EntityQuery.ForEachEntityChunk(Context, [&RelationInstances, ObservedType = GetSingleObservedTypeChecked()](FMassExecutionContext& ExecutionContext)
 	{
 		TConstArrayView<FMassRelationFragment> RelationFragments = ExecutionContext.GetFragmentView<FMassRelationFragment>(ObservedType);
 		for (FMassExecutionContext::FEntityIterator EntityIt = ExecutionContext.CreateEntityIterator(); EntityIt; ++EntityIt)
@@ -136,13 +139,13 @@ void UMassRelationEntityGuardDog::Execute(FMassEntityManager& EntityManager, FMa
 UMassRelationEntityDestruction::UMassRelationEntityDestruction()
 {
 	ObservedOperations = EMassObservedOperationFlags::DestroyEntity;
-};
+}
 
 void UMassRelationEntityDestruction::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
 	TArray<TPair<FMassEntityHandle, FMassEntityHandle>> EntitiesToClearOut;
 
-	EntityQuery.ForEachEntityChunk(Context, [&EntitiesToClearOut, ObservedType = ObservedType](FMassExecutionContext& ExecutionContext)
+	EntityQuery.ForEachEntityChunk(Context, [&EntitiesToClearOut, ObservedType = GetSingleObservedTypeChecked()](FMassExecutionContext& ExecutionContext)
 	{
 		TConstArrayView<FMassRelationFragment> RelationFragments = ExecutionContext.GetFragmentView<FMassRelationFragment>(ObservedType);
 		for (FMassExecutionContext::FEntityIterator EntityIt = ExecutionContext.CreateEntityIterator(); EntityIt; ++EntityIt)
@@ -182,7 +185,7 @@ UMassRelationRoleDestruction::UMassRelationRoleDestruction()
 	ObservedOperations = EMassObservedOperationFlags::DestroyEntity;
 	bAutoAddRelationFragmentRequirement = false;
 	bAutoAddRelationTagRequirement = false;
-};
+}
 
 void UMassRelationRoleDestruction::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
@@ -208,7 +211,7 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 	static_assert(static_cast<uint8>(UE::Mass::ERelationRole::MAX) == 2, "Current implementation relies on there being only two roles.");
 
 	const int32 RoleAsIndex = RelationRole != UE::Mass::ERelationRole::MAX ? static_cast<int32>(RelationRole) : 0;
-	const int32 OppositeRoleIndex = (RoleAsIndex + 1) % 2;
+	const int32 OppositeRoleIndex = static_cast<int32>((RelationRole == UE::Mass::ERelationRole::Object) ? UE::Mass::ERelationRole::Subject : UE::Mass::ERelationRole::Object);
 	bool bExecutionFunctionAssigned = false;
 
 	// this processor is specifically implemented for handling destruction of regular entities
@@ -218,14 +221,15 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 
 	// note there we're deliberately not calling Super::ConfigureRelationObserver, since we're going to observe role-specific elements
 	RelationTypeHandle = InRegisteredTypeHandle;
+	ObservedTypes.Reset();
 	if (Traits.RoleTraits[RoleAsIndex].Element)
 	{
-		ObservedType = Traits.RoleTraits[RoleAsIndex].Element;
+		ObservedTypes.Add(Traits.RoleTraits[RoleAsIndex].Element);
 	}
 	else
 	{
 		TNotNull<const UScriptStruct*> RelationTypeTag = RelationTypeHandle.GetScriptStruct();
-		ObservedType = RelationTypeTag;
+		ObservedTypes.Add(RelationTypeTag);
 	}
 
 	switch (Traits.RoleTraits[RoleAsIndex].DestructionPolicy)
@@ -327,7 +331,7 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 			bExecutionFunctionAssigned = true;
 			break;
 		case UE::Mass::ERemovalPolicy::Splice:
-			// use my Object as my Subject's Object, and vive versa
+			// use my Object as my Subject's Object, and vice versa
 			ExecuteFunction = [InRegisteredTypeHandle](FMassExecutionContext& ExecutionContext)
 			{
 				static auto DestroyRelationEntitiesAndGetRoleEntities = [](
@@ -362,7 +366,7 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 			};
 			bExecutionFunctionAssigned = true;
 			break;
-		case UE::Mass::ERemovalPolicy::Custom: // fall through on purse
+		case UE::Mass::ERemovalPolicy::Custom: // fall through on purpose
 		default: ;
 	}
 
@@ -371,9 +375,9 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 
 void UMassRelationRoleDestruction::AddObserverInstances(FMassObserverManager& ObserverManager, UE::Mass::FTypeHandle InRegisteredTypeHandle, const UE::Mass::FRelationTypeTraits& Traits)
 {
-	static_assert(static_cast<int32>(UE::Mass::ERelationRole::MAX) == 2, "This implementation is tailored the there being only two roles to any relation");
+	static_assert(static_cast<int32>(UE::Mass::ERelationRole::MAX) == 2, "This implementation is tailored to there being only two roles to any relation");
 
-	// is we both roles have the same policy and the same element, we can get away with creating only one observer
+	// if both roles have the same policy and the same element, we can get away with creating only one observer
 	// as long as we configure it appropriately
 	if (Traits.RoleTraits[1].Element == Traits.RoleTraits[0].Element && Traits.RoleTraits[1].DestructionPolicy == Traits.RoleTraits[0].DestructionPolicy)
 	{

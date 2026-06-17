@@ -61,7 +61,7 @@ public:
 	}
 
 	/** Virtual destructor for derived objects, ideally no other virtuals should exist in this chain */
-	virtual ~TPhysicsProxy() {}
+	virtual ~TPhysicsProxy() = default;
 
 	/**
 	 * The following functions are to be implemented by all solver objects as we're using CRTP / F-Bound to

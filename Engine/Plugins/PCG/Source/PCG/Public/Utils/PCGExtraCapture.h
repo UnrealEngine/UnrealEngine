@@ -17,7 +17,9 @@ class IPCGElement;
 
 namespace PCGUtils
 {
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
+
+	/** Timing data for one PCG element execution. */
 	struct FCallTime
 	{
 		double PrepareDataStartTime = MAX_dbl;
@@ -32,13 +34,17 @@ namespace PCGUtils
 
 		int32 ExecutionFrameCount = 0;
 		int32 PrepareDataFrameCount = 0;
-		uint64 OutputDataMemorySize = 0;
+		TOptional<uint64> OutputCPUMemorySize;
+		TOptional<uint64> OutputGPUMemorySize;
+		TOptional<double> GPUTime;
 
 		double PrepareDataWallTime() const { return PrepareDataEndTime - PrepareDataStartTime; }
 		double ExecutionWallTime() const { return ExecutionEndTime - ExecutionStartTime; }
 		double TotalTime() const { return ExecutionTime + PrepareDataTime; }
 		double TotalWallTime() const { return ExecutionEndTime - PrepareDataStartTime; }
 	};
+
+#if WITH_EDITOR
 
 	struct FCapturedMessage
 	{
@@ -55,6 +61,9 @@ namespace PCGUtils
 		FString Name; // overriden name for the task, will take precedence over the node name if not empty
 		FCallTime CallTime;
 
+		// Store the number of tasks executed within this call.
+		int32 NumberOfTasks = 1;
+
 		TArray<FCallTreeInfo> Children;
 	};
 
@@ -62,38 +71,35 @@ namespace PCGUtils
 
 	struct FScopedCallOutputDevice : public FOutputDevice
 	{
-		FScopedCallOutputDevice();
-		virtual ~FScopedCallOutputDevice();
+		UE_API FScopedCallOutputDevice();
+		UE_API virtual ~FScopedCallOutputDevice();
 
 		// FOutputDevice
 		virtual bool IsMemoryOnly() const override { return true; }
 		virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
 		virtual bool CanBeUsedOnAnyThread() const override { return true; }
-		virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override;
+		UE_API virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override;
 
 		FScopedCall* ScopedCall = nullptr;
 		const uint32 ThreadID;
 	};
 
-	struct FScopedCall
+#else // !WITH_EDITOR
+
+	struct FScopedCallOutputDevice
 	{
-		FScopedCall(const IPCGElement& InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice);
-		virtual ~FScopedCall();
-
-		const IPCGElement& Owner;
-		FPCGContext* Context;
-		double StartTime;
-		EPCGExecutionPhase Phase;
-		TArray<FCapturedMessage> CapturedMessages;
-
-		FScopedCallOutputDevice& OutputDevice;
 	};
+
+#endif // WITH_EDITOR
+
+	struct FScopedCall;
 
 	class FExtraCapture
 	{
 	public:
 		UE_API void Update(const FScopedCall& InScopedCall);
 
+#if WITH_EDITOR
 		UE_API void ResetCapturedMessages();
 
 		using TCapturedMessageMap = TMap<TWeakObjectPtr<const UPCGNode>, TArray<FCapturedMessage>>;
@@ -103,19 +109,38 @@ namespace PCGUtils
 		UE_API FCallTreeInfo CalculateCallTreeInfo(const IPCGGraphExecutionSource* ExecutionSource, const FPCGStack& RootStack) const;
 
 	private:
+		mutable PCG::FLock Lock;
 		TCapturedMessageMap CapturedMessages;
-		mutable FCriticalSection Lock;
+#endif // WITH_EDITOR
 	};
-#else
+
+	struct FScopedCall
+	{
+		UE_API FScopedCall(const IPCGElement* InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice);
+		UE_API ~FScopedCall();
+
+		const IPCGElement* Owner;
+		FPCGContext* Context;
+		double StartTime;
+		EPCGExecutionPhase Phase;
+#if WITH_EDITOR
+		TArray<FCapturedMessage> CapturedMessages;
+#endif
+		FScopedCallOutputDevice& OutputDevice;
+	};
+
+#else // PCG_PROFILING_ENABLED
+
 	struct FScopedCallOutputDevice
 	{
 	};
 
 	struct FScopedCall
 	{
-		FScopedCall(const IPCGElement& InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice) {}
+		FScopedCall(const IPCGElement* InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice) {}
 	};
-#endif // WITH_EDITOR
+
+#endif // PCG_PROFILING_ENABLED
 }
 
 #undef UE_API

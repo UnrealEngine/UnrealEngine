@@ -34,7 +34,7 @@ struct FRigUnit_AnimNextRunAnimationGraph_v2 : public FRigUnit_AnimNextBase
 	RIGVM_METHOD()
 	UE_API void Execute();
 
-	static UE_API const UAnimNextAnimationGraph* GetHostGraphToRun(FAnimNextExecuteContext& InExecuteContext);
+	static UE_API const UUAFAnimGraph* GetHostGraphToRun(FAnimNextExecuteContext& InExecuteContext);
 
 	// The graph to run
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input, ShowOnlyInnerProperties, ExportAsReference="true"))
@@ -52,6 +52,10 @@ struct FRigUnit_AnimNextRunAnimationGraph_v2 : public FRigUnit_AnimNextBase
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))
 	FAnimNextVariableOverridesCollection Overrides;
 
+	// The name of the attribute set to execute with, if 'None' will include everything
+	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))
+	FName AttributeSet;
+
 	// Pose result
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Output))
 	FAnimNextGraphLODPose Result;
@@ -63,6 +67,9 @@ struct FRigUnit_AnimNextRunAnimationGraph_v2 : public FRigUnit_AnimNextBase
 	// The execution result
 	UPROPERTY(EditAnywhere, DisplayName = "Execute", Category = "BeginExecution", meta = (Input, Output))
 	FAnimNextExecuteContext ExecuteContext;
+	
+	RIGVM_METHOD()
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 #undef UE_API

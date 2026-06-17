@@ -7,6 +7,7 @@
 #include "Async/Async.h"
 #include "Containers/Ticker.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Stats/Stats.h"
@@ -24,6 +25,8 @@
 #include "eos_rtc.h"
 #include "eos_rtc_audio.h"
 
+#define CONFIG_SECTION_NAME TEXT("EOSVoiceChat")
+#define CONFIG_FILE GEngineIni
 #define CHECKPIN() FEOSVoiceChatPtr StrongThis = WeakThis.Pin(); if(!StrongThis) return
 
 DEFINE_LOG_CATEGORY(LogEOSVoiceChat);
@@ -36,9 +39,42 @@ int64 FEOSVoiceChat::StaticInstanceIdCount = 0;
 
 #define EOS_VOICE_TODO 0
 
+// Added for tests
+#if !UE_BUILD_SHIPPING
+namespace
+{
+enum class EEOSVoiceInitializationPath : uint8
+{
+	None,
+	PlatformHandleInjected,  // SetPlatformHandle
+	NamedConfig,             // SDKManager.CreatePlatform(ConfigName)
+	LegacyInlineConfig       // EOSPlatformCreate with inline credentials
+};
+
+const TCHAR* LexToString(EEOSVoiceInitializationPath Path)
+{
+	switch (Path)
+	{
+		default: case EEOSVoiceInitializationPath::None:			return TEXT("None");
+		case EEOSVoiceInitializationPath::PlatformHandleInjected:	return TEXT("PlatformHandleInjected");
+		case EEOSVoiceInitializationPath::NamedConfig:				return TEXT("NamedConfig");
+		case EEOSVoiceInitializationPath::LegacyInlineConfig:		return TEXT("LegacyInlineConfig");
+	}
+}
+}
+#endif // !UE_BUILD_SHIPPING
+
 FEOSVoiceChat::FEOSVoiceChat(IEOSSDKManager& InSDKManager, const IEOSPlatformHandlePtr& InPlatformHandle)
 	: SDKManager(InSDKManager)
-	, EosPlatformHandle(InPlatformHandle)
+{
+	SetPlatformHandle(InPlatformHandle);
+#if !UE_BUILD_SHIPPING
+	InitializationPath = static_cast<uint8>(EEOSVoiceInitializationPath::None);
+#endif // !UE_BUILD_SHIPPING
+}
+
+FEOSVoiceChat::FEOSVoiceChat(IEOSSDKManager& InSDKManager)
+	: SDKManager(InSDKManager)
 {
 }
 
@@ -82,87 +118,119 @@ void FEOSVoiceChat::Initialize(const FOnVoiceChatInitializeCompleteDelegate& Ini
 	case EInitializationState::Uninitialized:
 	{
 		bool bEnabled = true;
-		GConfig->GetBool(TEXT("EOSVoiceChat"), TEXT("bEnabled"), bEnabled, GEngineIni);
+		GConfig->GetBool(CONFIG_SECTION_NAME, TEXT("bEnabled"), bEnabled, CONFIG_FILE);
+		FString PlatformConfigName;
+		if (OverridePlatformConfigName.IsSet())
+		{
+			PlatformConfigName = OverridePlatformConfigName.GetValue();
+		}
+		else if (!GConfig->GetString(CONFIG_SECTION_NAME, TEXT("PlatformConfigName"), PlatformConfigName, CONFIG_FILE) || PlatformConfigName.IsEmpty())
+		{
+			PlatformConfigName = SDKManager.GetDefaultPlatformConfigName();
+		}
+
 		if (bEnabled)
 		{
 			InitSession.State = EInitializationState::Initializing;
+
+#if !UE_BUILD_SHIPPING
+			if (EosPlatformHandle)
+			{
+				InitializationPath = static_cast<uint8>(EEOSVoiceInitializationPath::PlatformHandleInjected);
+			}
+#endif // !UE_BUILD_SHIPPING
 
 			if (!EosPlatformHandle)
 			{
 				if (SDKManager.IsInitialized())
 				{
-					FString ConfigProductId;
-					FString ConfigSandboxId;
-					FString ConfigDeploymentId;
-					FString ConfigClientId;
-					FString ConfigClientSecret;
-					FString ConfigEncryptionKey;
-					FString ConfigOverrideCountryCode;
-					FString ConfigOverrideLocaleCode;
-
-					GConfig->GetString(TEXT("EOSVoiceChat"), TEXT("ProductId"), ConfigProductId, GEngineIni);
-					GConfig->GetString(TEXT("EOSVoiceChat"), TEXT("SandboxId"), ConfigSandboxId, GEngineIni);
-					GConfig->GetString(TEXT("EOSVoiceChat"), TEXT("DeploymentId"), ConfigDeploymentId, GEngineIni);
-					GConfig->GetString(TEXT("EOSVoiceChat"), TEXT("ClientId"), ConfigClientId, GEngineIni);
-					GConfig->GetString(TEXT("EOSVoiceChat"), TEXT("ClientSecret"), ConfigClientSecret, GEngineIni);
-					GConfig->GetString(TEXT("EOSVoiceChat"), TEXT("ClientEncryptionKey"), ConfigEncryptionKey, GEngineIni);
-					GConfig->GetString(TEXT("EOSVoiceChat"), TEXT("OverrideCountryCode"), ConfigOverrideCountryCode, GEngineIni);
-					GConfig->GetString(TEXT("EOSVoiceChat"), TEXT("OverrideLocaleCode"), ConfigOverrideLocaleCode, GEngineIni);
-
-					const FTCHARToUTF8 Utf8ProductId(*ConfigProductId);
-					const FTCHARToUTF8 Utf8SandboxId(*ConfigSandboxId);
-					const FTCHARToUTF8 Utf8DeploymentId(*ConfigDeploymentId);
-					const FTCHARToUTF8 Utf8ClientId(*ConfigClientId);
-					const FTCHARToUTF8 Utf8ClientSecret(*ConfigClientSecret);
-					const FTCHARToUTF8 Utf8EncryptionKey(*ConfigEncryptionKey);
-					const FTCHARToUTF8 Utf8OverrideCountryCode(*ConfigOverrideCountryCode);
-					const FTCHARToUTF8 Utf8OverrideLocaleCode(*ConfigOverrideLocaleCode);
-
-					EOS_Platform_Options PlatformOptions = {};
-					PlatformOptions.ApiVersion = 14;
-					UE_EOS_CHECK_API_MISMATCH(EOS_PLATFORM_OPTIONS_API_LATEST, 14);
-					PlatformOptions.Reserved = nullptr;
-					PlatformOptions.SystemSpecificOptions = nullptr;
-					PlatformOptions.ProductId = ConfigProductId.IsEmpty() ? nullptr : Utf8ProductId.Get();
-					PlatformOptions.SandboxId = ConfigSandboxId.IsEmpty() ? nullptr : Utf8SandboxId.Get();
-					PlatformOptions.ClientCredentials.ClientId = ConfigClientId.IsEmpty() ? nullptr : Utf8ClientId.Get();
-					PlatformOptions.ClientCredentials.ClientSecret = ConfigClientSecret.IsEmpty() ? nullptr : Utf8ClientSecret.Get();
-					PlatformOptions.bIsServer = false;
-					PlatformOptions.EncryptionKey = ConfigEncryptionKey.IsEmpty() ? nullptr : Utf8EncryptionKey.Get();
-					PlatformOptions.OverrideCountryCode = ConfigOverrideCountryCode.IsEmpty() ? nullptr : Utf8OverrideCountryCode.Get();
-					PlatformOptions.OverrideLocaleCode = ConfigOverrideLocaleCode.IsEmpty() ? nullptr : Utf8OverrideLocaleCode.Get();
-					PlatformOptions.DeploymentId = ConfigDeploymentId.IsEmpty() ? nullptr : Utf8DeploymentId.Get();
-					PlatformOptions.Flags = EOS_PF_DISABLE_OVERLAY;
-					PlatformOptions.CacheDirectory = nullptr;
-					PlatformOptions.TickBudgetInMilliseconds = 1;
-					PlatformOptions.IntegratedPlatformOptionsContainerHandle = nullptr;
-					PlatformOptions.TaskNetworkTimeoutSeconds = nullptr;
-#if UE_EDITOR
-					//PlatformCreateOptions.Flags |= EOS_PF_LOADING_IN_EDITOR;
-#endif
-
-					EOS_Platform_RTCOptions PlatformRTCOptions = {};
-					PlatformRTCOptions.ApiVersion = 3;
-					UE_EOS_CHECK_API_MISMATCH(EOS_PLATFORM_RTCOPTIONS_API_LATEST, 3);
-					PlatformRTCOptions.Reserved = nullptr;
-					PlatformRTCOptions.BackgroundMode = EOS_ERTCBackgroundMode::EOS_RTCBM_KeepRoomsAlive;
-					FString RTCBackgroundModeStr;
-					if(GConfig->GetString(TEXT("EOSVoiceChat"), TEXT("RTCBackgroundMode"), RTCBackgroundModeStr, GEngineIni))
+					if (!PlatformConfigName.IsEmpty())
 					{
-						LexFromString(PlatformRTCOptions.BackgroundMode, *RTCBackgroundModeStr);					
-					}
-					PlatformOptions.RTCOptions = &PlatformRTCOptions;
+						// UE-193389: now the named config mechanism in SDKManager loads all credentials from its own config
+						EosPlatformHandle = SDKManager.CreatePlatform(PlatformConfigName);
 
-					EosPlatformHandle = EOSPlatformCreate(PlatformOptions);
+#if !UE_BUILD_SHIPPING
+						InitializationPath = static_cast<uint8>(EEOSVoiceInitializationPath::NamedConfig);
+#endif // !UE_BUILD_SHIPPING
+
+					}
+					else
+					{
+						// Legacy path: read credentials inline and build platform options
+						FString ConfigProductId;
+						FString ConfigSandboxId;
+						FString ConfigDeploymentId;
+						FString ConfigClientId;
+						FString ConfigClientSecret;
+						FString ConfigEncryptionKey;
+						FString ConfigOverrideCountryCode;
+						FString ConfigOverrideLocaleCode;
+						GConfig->GetString(CONFIG_SECTION_NAME, TEXT("ProductId"), ConfigProductId, CONFIG_FILE);
+						GConfig->GetString(CONFIG_SECTION_NAME, TEXT("SandboxId"), ConfigSandboxId, CONFIG_FILE);
+						GConfig->GetString(CONFIG_SECTION_NAME, TEXT("DeploymentId"), ConfigDeploymentId, CONFIG_FILE);
+						GConfig->GetString(CONFIG_SECTION_NAME, TEXT("ClientId"), ConfigClientId, CONFIG_FILE);
+						GConfig->GetString(CONFIG_SECTION_NAME, TEXT("ClientSecret"), ConfigClientSecret, CONFIG_FILE);
+						GConfig->GetString(CONFIG_SECTION_NAME, TEXT("ClientEncryptionKey"), ConfigEncryptionKey, CONFIG_FILE);
+						GConfig->GetString(CONFIG_SECTION_NAME, TEXT("OverrideCountryCode"), ConfigOverrideCountryCode, CONFIG_FILE);
+						GConfig->GetString(CONFIG_SECTION_NAME, TEXT("OverrideLocaleCode"), ConfigOverrideLocaleCode, CONFIG_FILE);
+						const FTCHARToUTF8 Utf8ProductId(*ConfigProductId);
+						const FTCHARToUTF8 Utf8SandboxId(*ConfigSandboxId);
+						const FTCHARToUTF8 Utf8DeploymentId(*ConfigDeploymentId);
+						const FTCHARToUTF8 Utf8ClientId(*ConfigClientId);
+						const FTCHARToUTF8 Utf8ClientSecret(*ConfigClientSecret);
+						const FTCHARToUTF8 Utf8EncryptionKey(*ConfigEncryptionKey);
+						const FTCHARToUTF8 Utf8OverrideCountryCode(*ConfigOverrideCountryCode);
+						const FTCHARToUTF8 Utf8OverrideLocaleCode(*ConfigOverrideLocaleCode);
+						EOS_Platform_Options PlatformOptions = { };
+						PlatformOptions.ApiVersion = 14;
+						UE_EOS_CHECK_API_MISMATCH(EOS_PLATFORM_OPTIONS_API_LATEST, 15);
+						PlatformOptions.Reserved = nullptr;
+						PlatformOptions.SystemSpecificOptions = nullptr;
+						PlatformOptions.ProductId = ConfigProductId.IsEmpty() ? nullptr : Utf8ProductId.Get();
+						PlatformOptions.SandboxId = ConfigSandboxId.IsEmpty() ? nullptr : Utf8SandboxId.Get();
+						PlatformOptions.ClientCredentials.ClientId = ConfigClientId.IsEmpty() ? nullptr : Utf8ClientId.Get();
+						PlatformOptions.ClientCredentials.ClientSecret = ConfigClientSecret.IsEmpty() ? nullptr : Utf8ClientSecret.Get();
+						PlatformOptions.bIsServer = false;
+						PlatformOptions.EncryptionKey = ConfigEncryptionKey.IsEmpty() ? nullptr : Utf8EncryptionKey.Get();
+						PlatformOptions.OverrideCountryCode = ConfigOverrideCountryCode.IsEmpty() ? nullptr : Utf8OverrideCountryCode.Get();
+						PlatformOptions.OverrideLocaleCode = ConfigOverrideLocaleCode.IsEmpty() ? nullptr : Utf8OverrideLocaleCode.Get();
+						PlatformOptions.DeploymentId = ConfigDeploymentId.IsEmpty() ? nullptr : Utf8DeploymentId.Get();
+						PlatformOptions.Flags = EOS_PF_DISABLE_OVERLAY;
+						PlatformOptions.CacheDirectory = nullptr;
+						PlatformOptions.TickBudgetInMilliseconds = 1;
+						PlatformOptions.IntegratedPlatformOptionsContainerHandle = nullptr;
+						PlatformOptions.TaskNetworkTimeoutSeconds = nullptr;
+#if UE_EDITOR
+						//PlatformCreateOptions.Flags |= EOS_PF_LOADING_IN_EDITOR;
+#endif
+						EOS_Platform_RTCOptions PlatformRTCOptions = {};
+						PlatformRTCOptions.ApiVersion = 3;
+						UE_EOS_CHECK_API_MISMATCH(EOS_PLATFORM_RTCOPTIONS_API_LATEST, 3);
+						PlatformRTCOptions.Reserved = nullptr;
+						PlatformRTCOptions.BackgroundMode = EOS_ERTCBackgroundMode::EOS_RTCBM_KeepRoomsAlive;
+						FString RTCBackgroundModeStr;
+						if(GConfig->GetString(CONFIG_SECTION_NAME, TEXT("RTCBackgroundMode"), RTCBackgroundModeStr, CONFIG_FILE))
+						{
+							LexFromString(PlatformRTCOptions.BackgroundMode, *RTCBackgroundModeStr);					
+						}
+						PlatformOptions.RTCOptions = &PlatformRTCOptions;
+						EosPlatformHandle = EOSPlatformCreate(PlatformOptions);
+
+#if !UE_BUILD_SHIPPING
+						InitializationPath = static_cast<uint8>(EEOSVoiceInitializationPath::LegacyInlineConfig);
+#endif // !UE_BUILD_SHIPPING
+
+					}
+
 					if (!EosPlatformHandle)
 					{
-						UE_LOG(LogEOSVoiceChat, Warning, TEXT("FEOSVoiceChat::Initialize CreatePlatform failed"));
+						UE_LOGF(LogEOSVoiceChat, Warning, "FEOSVoiceChat::Initialize CreatePlatform failed");
 						Result = FVoiceChatResult(EVoiceChatResult::ImplementationError);
 					}
 				}
 				else
 				{
-					UE_LOG(LogEOSVoiceChat, Warning, TEXT("FEOSVoiceChat::Initialize SDKManager not initialized"));
+					UE_LOGF(LogEOSVoiceChat, Warning, "FEOSVoiceChat::Initialize SDKManager not initialized");
 					Result = FVoiceChatResult(EVoiceChatResult::ImplementationError);
 				}
 			}
@@ -180,7 +248,7 @@ void FEOSVoiceChat::Initialize(const FOnVoiceChatInitializeCompleteDelegate& Ini
 				}
 				else
 				{
-					UE_LOG(LogEOSVoiceChat, Warning, TEXT("FEOSVoiceChat::Initialize failed to get interface handles"));
+					UE_LOGF(LogEOSVoiceChat, Warning, "FEOSVoiceChat::Initialize failed to get interface handles");
 					Result = FVoiceChatResult(EVoiceChatResult::ImplementationError);
 				}
 			}
@@ -198,12 +266,12 @@ void FEOSVoiceChat::Initialize(const FOnVoiceChatInitializeCompleteDelegate& Ini
 		break;
 	}
 	case EInitializationState::Uninitializing:
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("FEOSVoiceChat::Initialize call unexpected while State=Uninitializing"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "FEOSVoiceChat::Initialize call unexpected while State=Uninitializing");
 		Result = VoiceChat::Errors::InvalidState();
 		break;
 	case EInitializationState::Initializing:
 		checkNoEntry(); // Should not be possible, Initialize is a synchronous call.
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("FEOSVoiceChat::Initialize call unexpected while State=Initializing"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "FEOSVoiceChat::Initialize call unexpected while State=Initializing");
 		Result = VoiceChat::Errors::InvalidState();
 		break;
 	case EInitializationState::Initialized:
@@ -225,7 +293,7 @@ void FEOSVoiceChat::Uninitialize(const FOnVoiceChatUninitializeCompleteDelegate&
 		InitSession.UninitializeCompleteDelegates.Emplace(UninitCompleteDelegate);
 		break;
 	case EInitializationState::Initializing:
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("FEOSVoiceChat::Uninitialize call unexpected while State=Initializing"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "FEOSVoiceChat::Uninitialize call unexpected while State=Initializing");
 		UninitCompleteDelegate.ExecuteIfBound(VoiceChat::Errors::InvalidState());
 		break;
 	case EInitializationState::Initialized:
@@ -255,7 +323,7 @@ void FEOSVoiceChat::Uninitialize(const FOnVoiceChatUninitializeCompleteDelegate&
 				}
 				else
 				{
-					UE_LOG(LogEOSVoiceChat, Warning, TEXT("FEOSVoiceChat::Uninitialize failed %s"), *LexToString(Result));
+					UE_LOGF(LogEOSVoiceChat, Warning, "FEOSVoiceChat::Uninitialize failed %ls", *LexToString(Result));
 
 					InitSession.State = EInitializationState::Initialized;
 
@@ -295,14 +363,14 @@ void FEOSVoiceChat::ReleaseUser(IVoiceChatUser* User)
 			&& IsConnected()
 			&& User->IsLoggedIn())
 		{
-			UE_LOG(LogEOSVoiceChat, Log, TEXT("ReleaseUser User=[%p] Logging out"), User);
+			UE_LOGF(LogEOSVoiceChat, Log, "ReleaseUser User=[%p] Logging out", User);
 			User->Logout(FOnVoiceChatLogoutCompleteDelegate::CreateLambda([this, WeakThis = AsWeak(), User](const FString& PlayerName, const FVoiceChatResult& Result)
 			{
 				CHECKPIN();
 
 				if (!Result.IsSuccess())
 				{
-					UE_LOG(LogEOSVoiceChat, Warning, TEXT("ReleaseUser User=[%p] Logout failed, Result=[%s]"), User, *LexToString(Result))
+					UE_LOGF(LogEOSVoiceChat, Warning, "ReleaseUser User=[%p] Logout failed, Result=[%ls]", User, *LexToString(Result))
 				}
 
 				ScheduleReleaseUser(User);
@@ -427,7 +495,7 @@ void FEOSVoiceChat::Connect(const FOnVoiceChatConnectCompleteDelegate& Delegate)
 
 	if (!Result.IsSuccess())
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("Connect %s"), *LexToString(Result));
+		UE_LOGF(LogEOSVoiceChat, Warning, "Connect %ls", *LexToString(Result));
 		Delegate.ExecuteIfBound(Result);
 	}
 	else if (IsConnected())
@@ -489,7 +557,7 @@ void FEOSVoiceChat::Disconnect(const FOnVoiceChatDisconnectCompleteDelegate& Del
 				{
 					if (!PlayerResult.IsSuccess())
 					{
-						UE_LOG(LogEOSVoiceChat, Warning, TEXT("Disconnect LogoutCompleteDelegate PlayerName=[%s] Result=%s"), *PlayerName, *LexToString(PlayerResult));
+						UE_LOGF(LogEOSVoiceChat, Warning, "Disconnect LogoutCompleteDelegate PlayerName=[%ls] Result=%ls", *PlayerName, *LexToString(PlayerResult));
 						DisconnectState->Result = PlayerResult;
 					}
 
@@ -595,9 +663,21 @@ FOnVoiceChatChannelExitedDelegate& FEOSVoiceChat::OnVoiceChatChannelExited()
 	return GetVoiceChatUser().OnVoiceChatChannelExited();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FOnVoiceChatCallStatsUpdatedDelegate& FEOSVoiceChat::OnVoiceChatCallStatsUpdated()
 {
 	return GetVoiceChatUser().OnVoiceChatCallStatsUpdated();
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+FOnVoiceChatCallStatsUpdatedDelegate2& FEOSVoiceChat::OnVoiceChatCallStatsUpdated2()
+{
+	return GetVoiceChatUser().OnVoiceChatCallStatsUpdated2();
+}
+
+TOptional<FVoiceChatCallStats> FEOSVoiceChat::GetChannelCallStats(const FString& ChannelName) const
+{
+	return GetVoiceChatUser().GetChannelCallStats(ChannelName);
 }
 
 void FEOSVoiceChat::Set3DPosition(const FString& ChannelName, const FVector& Position)
@@ -735,14 +815,24 @@ void FEOSVoiceChat::UnregisterOnVoiceChatBeforeCaptureAudioSentDelegate(FDelegat
 	GetVoiceChatUser().UnregisterOnVoiceChatBeforeCaptureAudioSentDelegate(Handle);
 }
 
-FDelegateHandle FEOSVoiceChat::RegisterOnVoiceChatBeforeRecvAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate)
+FDelegateHandle FEOSVoiceChat::RegisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate)
 {
-	return GetVoiceChatUser().RegisterOnVoiceChatBeforeRecvAudioRenderedDelegate(Delegate);
+	return GetVoiceChatUser().RegisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(Delegate);
 }
 
-void FEOSVoiceChat::UnregisterOnVoiceChatBeforeRecvAudioRenderedDelegate(FDelegateHandle Handle)
+void FEOSVoiceChat::UnregisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(FDelegateHandle Handle)
 {
-	GetVoiceChatUser().UnregisterOnVoiceChatBeforeRecvAudioRenderedDelegate(Handle);
+	GetVoiceChatUser().UnregisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(Handle);
+}
+
+FDelegateHandle FEOSVoiceChat::RegisterOnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate)
+{
+	return GetVoiceChatUser().RegisterOnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate(Delegate);
+}
+
+void FEOSVoiceChat::UnregisterOnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate(FDelegateHandle Handle)
+{
+	GetVoiceChatUser().UnregisterOnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate(Handle);
 }
 
 FString FEOSVoiceChat::InsecureGetLoginToken(const FString& PlayerName)
@@ -764,10 +854,13 @@ void FEOSVoiceChat::BindInitCallbacks()
 	InitSession.OnAudioDevicesChangedNotificationId = EOS_RTCAudio_AddNotifyAudioDevicesChanged(EOS_RTC_GetAudioInterface(GetRtcInterface()), &AudioDevicesChangedOptions, this, &FEOSVoiceChat::OnAudioDevicesChangedStatic);
 	if (InitSession.OnAudioDevicesChangedNotificationId == EOS_INVALID_NOTIFICATIONID)
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("BindInitCallbacks EOS_RTC_AddNotifyAudioDevicesChanged failed"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "BindInitCallbacks EOS_RTC_AddNotifyAudioDevicesChanged failed");
 	}
 
 	OnAudioDevicesChanged();
+
+	FCoreDelegates::TSOnConfigSectionsChanged().AddThreadSafeSP(this, &FEOSVoiceChat::OnConfigSectionsChanged);
+	LoadConfig();
 }
 
 void FEOSVoiceChat::UnbindInitCallbacks()
@@ -777,6 +870,8 @@ void FEOSVoiceChat::UnbindInitCallbacks()
 		EOS_RTCAudio_RemoveNotifyAudioDevicesChanged(EOS_RTC_GetAudioInterface(GetRtcInterface()), InitSession.OnAudioDevicesChangedNotificationId);
 		InitSession.OnAudioDevicesChangedNotificationId = EOS_INVALID_NOTIFICATIONID;
 	}
+
+	FCoreDelegates::TSOnConfigSectionsChanged().RemoveAll(this);
 }
 
 void FEOSVoiceChat::OnAudioDevicesChangedStatic(const EOS_RTCAudio_AudioDevicesChangedCallbackInfo* CallbackInfo)
@@ -789,12 +884,12 @@ void FEOSVoiceChat::OnAudioDevicesChangedStatic(const EOS_RTCAudio_AudioDevicesC
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnAudioDevicesChangedStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnAudioDevicesChangedStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnAudioDevicesChangedStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnAudioDevicesChangedStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -806,11 +901,65 @@ void FEOSVoiceChat::OnAudioDevicesChanged()
 
 		if (!Result.IsSuccess())
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnAudioDevicesChanged RefreshAudioDevicesCompletionDelegate failed, Result=[%s]"), *LexToString(Result));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnAudioDevicesChanged RefreshAudioDevicesCompletionDelegate failed, Result=[%ls]", *LexToString(Result));
 		}
 
 		StrongThis->OnVoiceChatAvailableAudioDevicesChangedDelegate.Broadcast();
 	}));
+}
+
+void FEOSVoiceChat::OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames)
+{
+	if (IniFilename == CONFIG_FILE)
+	{
+		LoadConfig();
+	}
+}
+
+void FEOSVoiceChat::LoadConfig()
+{
+	// Helper lambda to apply a single RTC setting
+	auto ApplyRTCSetting = [this](const TCHAR* SettingName, const TCHAR* SettingValue)
+	{
+		const FTCHARToUTF8 Utf8Key(SettingName);
+		const FTCHARToUTF8 Utf8Value(SettingValue);
+
+		EOS_RTC_SetSettingOptions SetSettingOptions = { };
+		SetSettingOptions.ApiVersion = EOS_RTC_SETSETTING_API_LATEST;
+		static_assert(EOS_RTC_SETSETTING_API_LATEST == 1, "EOS_RTC_SetSettingOptions updated, check new fields");
+		SetSettingOptions.SettingName = Utf8Key.Get();
+		SetSettingOptions.SettingValue = Utf8Value.Get();
+		const EOS_EResult Result = EOS_RTC_SetSetting(GetRtcInterface(), &SetSettingOptions);
+		UE_CLOGF(Result != EOS_EResult::EOS_Success, LogEOSVoiceChat, Warning,
+			"SetSetting Key=%ls Value=%ls Result=%ls", SettingName, SettingValue, *LexToString(Result));
+	};
+
+	// Legacy config load: RTCSetting_<SettingName>=<Value>
+	auto SetFromConfig = [this, &ApplyRTCSetting](const TCHAR* InSettingName)
+	{
+		const FString ConfigKey(FString::Printf(TEXT("RTCSetting_%s"), InSettingName));
+		FString ConfigValue;
+		if (GConfig->GetString(CONFIG_SECTION_NAME, *ConfigKey, ConfigValue, CONFIG_FILE))
+		{
+			ApplyRTCSetting(InSettingName, *ConfigValue);
+		}
+	};
+	SetFromConfig(TEXT("MaxTickInterval"));
+
+	// New config load: Get RTCSettings array with Key=Value entries to apply
+	TArray<FString> RTCSettings;
+	GConfig->GetArray(CONFIG_SECTION_NAME, TEXT("RTCSettings"), RTCSettings, CONFIG_FILE);
+	for (const FString& RTCSetting : RTCSettings)
+	{
+		TArray<FString> Split;
+		RTCSetting.ParseIntoArray(Split, TEXT("="));
+		UE_CLOGF(Split.Num() != 2, LogEOSVoiceChat, Warning, "LoadConfig Cannot parse [%ls]", *RTCSetting);
+
+		if (Split.Num() == 2)
+		{
+			ApplyRTCSetting(*Split[0], *Split[1]);
+		}
+	}
 }
 
 void FEOSVoiceChat::ScheduleReleaseUser(IVoiceChatUser* User)
@@ -825,7 +974,7 @@ void FEOSVoiceChat::ScheduleReleaseUser(IVoiceChatUser* User)
 
 		while (ReleasedVoiceChatUsers.Num() > 0)
 		{
-			UE_LOG(LogEOSVoiceChat, Log, TEXT("Releasing User=[%p]"), &ReleasedVoiceChatUsers[0].Get());
+			UE_LOGF(LogEOSVoiceChat, Log, "Releasing User=[%p]", &ReleasedVoiceChatUsers[0].Get());
 			ReleasedVoiceChatUsers.RemoveAtSwap(0);
 		}
 	});
@@ -855,7 +1004,7 @@ bool FEOSVoiceChat::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 #define EOS_EXEC_LOG(Fmt, ...) 
 #endif
 
-	if (FParse::Command(&Cmd, TEXT("EOSVOICECHAT")))
+	if (FParse::Command(&Cmd, CONFIG_SECTION_NAME))
 	{
 		const TCHAR* SubCmd = Cmd;
 		if (FParse::Command(&Cmd, TEXT("LIST")))
@@ -879,6 +1028,15 @@ bool FEOSVoiceChat::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 			if (FParse::Command(&Cmd, TEXT("INFO")))
 			{
 				EOS_EXEC_LOG(TEXT("Initialized: %s"), *LexToString(IsInitialized()));
+
+#if !UE_BUILD_SHIPPING
+				EOS_EXEC_LOG(TEXT("Initialization Path: %s"), LexToString(static_cast<EEOSVoiceInitializationPath>(InitializationPath)));
+				if (OverridePlatformConfigName.IsSet())
+				{
+					EOS_EXEC_LOG(TEXT("OverridePlatformConfigName: %s"), *OverridePlatformConfigName.GetValue());
+				}
+#endif // !UE_BUILD_SHIPPING
+
 				if (IsInitialized())
 				{
 					EOS_EXEC_LOG(TEXT("Connection Status: %s"), LexToString(ConnectionState));
@@ -895,9 +1053,13 @@ bool FEOSVoiceChat::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 	#if !UE_BUILD_SHIPPING
 			else if (FParse::Command(&Cmd, TEXT("INITIALIZE")))
 			{
-				Initialize(FOnVoiceChatInitializeCompleteDelegate::CreateLambda([](const FVoiceChatResult& Result)
+				Initialize(FOnVoiceChatInitializeCompleteDelegate::CreateLambda([this](const FVoiceChatResult& Result)
 				{
-					UE_LOG(LogEOSVoiceChat, Display, TEXT("EOS INITIALIZE success:%s"), *LexToString(Result));
+					UE_LOGF(LogEOSVoiceChat, Display, "EOS INITIALIZE success:%ls, Initialization Path: %ls", *LexToString(Result), LexToString(static_cast<EEOSVoiceInitializationPath>(InitializationPath)));
+					if (OverridePlatformConfigName.IsSet())
+					{
+						UE_LOGF(LogEOSVoiceChat, Display, "OverridePlatformConfigName: %ls", *OverridePlatformConfigName.GetValue());
+					}
 				}));
 				return true;
 			}
@@ -905,7 +1067,7 @@ bool FEOSVoiceChat::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 			{
 				Uninitialize(FOnVoiceChatUninitializeCompleteDelegate::CreateLambda([](const FVoiceChatResult& Result)
 				{
-					UE_LOG(LogEOSVoiceChat, Display, TEXT("EOS UNINITIALIZE success:%s"), *LexToString(Result));
+					UE_LOGF(LogEOSVoiceChat, Display, "EOS UNINITIALIZE success:%ls", *LexToString(Result));
 				}));
 				return true;
 			}
@@ -913,7 +1075,7 @@ bool FEOSVoiceChat::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 			{
 				Connect(FOnVoiceChatConnectCompleteDelegate::CreateLambda([](const FVoiceChatResult& Result)
 				{
-					UE_LOG(LogEOSVoiceChat, Display, TEXT("EOS CONNECT result:%s"), *LexToString(Result));
+					UE_LOGF(LogEOSVoiceChat, Display, "EOS CONNECT result:%ls", *LexToString(Result));
 				}));
 				return true;
 			}
@@ -921,7 +1083,7 @@ bool FEOSVoiceChat::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 			{
 				Disconnect(FOnVoiceChatDisconnectCompleteDelegate::CreateLambda([](const FVoiceChatResult& Result)
 				{
-					UE_LOG(LogEOSVoiceChat, Display, TEXT("EOS DISCONNECT result:%s"), *LexToString(Result));
+					UE_LOGF(LogEOSVoiceChat, Display, "EOS DISCONNECT result:%ls", *LexToString(Result));
 				}));
 				return true;
 			}
@@ -1047,5 +1209,7 @@ const TCHAR* LexToString(FEOSVoiceChat::EConnectionState State)
 }
 
 #undef CHECKPIN
+#undef CONFIG_FILE
+#undef CONFIG_SECTION_NAME
 
 #endif // WITH_EOSVOICECHAT

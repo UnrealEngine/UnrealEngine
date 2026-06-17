@@ -49,7 +49,7 @@ bool FTextureShareDisplayClusterAPI::StartupModule()
 {
 	if (!IDisplayCluster::IsAvailable())
 	{
-		UE_LOG(LogTextureShareDisplayCluster, Error, TEXT("nDisplay plugin not found."));
+		UE_LOGF(LogTextureShareDisplayCluster, Error, "nDisplay plugin not found.");
 
 		return false;
 	}
@@ -59,21 +59,21 @@ bool FTextureShareDisplayClusterAPI::StartupModule()
 	{
 		for (auto it = ProjectionPolicyFactories.CreateIterator(); it; ++it)
 		{
-			UE_LOG(LogTextureShareDisplayCluster, Verbose, TEXT("Registering <%s> projection policy factory..."), *it->Key);
+			UE_LOGF(LogTextureShareDisplayCluster, Verbose, "Registering <%ls> projection policy factory...", *it->Key);
 
 			if (!RenderMgr->RegisterProjectionPolicyFactory(it->Key, it->Value))
 			{
-				UE_LOG(LogTextureShareDisplayCluster, Warning, TEXT("Couldn't register <%s> projection policy factory"), *it->Key);
+				UE_LOGF(LogTextureShareDisplayCluster, Warning, "Couldn't register <%ls> projection policy factory", *it->Key);
 			}
 		}
 
 		for (TPair<FString, TSharedPtr<IDisplayClusterPostProcessFactory>>& PPFactoryIt : PostprocessAssets)
 		{
-			UE_LOG(LogTextureShareDisplayCluster, Verbose, TEXT("Registering <%s> postprocess factory..."), *PPFactoryIt.Key);
+			UE_LOGF(LogTextureShareDisplayCluster, Verbose, "Registering <%ls> postprocess factory...", *PPFactoryIt.Key);
 
 			if (!RenderMgr->RegisterPostProcessFactory(PPFactoryIt.Key, PPFactoryIt.Value))
 			{
-				UE_LOG(LogTextureShareDisplayCluster, Warning, TEXT("Couldn't register <%s> postprocess factory"), *PPFactoryIt.Key);
+				UE_LOGF(LogTextureShareDisplayCluster, Warning, "Couldn't register <%ls> postprocess factory", *PPFactoryIt.Key);
 			}
 		}
 	}
@@ -94,21 +94,21 @@ void FTextureShareDisplayClusterAPI::ShutdownModule()
 		{
 			for (auto it = ProjectionPolicyFactories.CreateConstIterator(); it; ++it)
 			{
-				UE_LOG(LogTextureShareDisplayCluster, Verbose, TEXT("Un-registering <%s> projection factory..."), *it->Key);
+				UE_LOGF(LogTextureShareDisplayCluster, Verbose, "Un-registering <%ls> projection factory...", *it->Key);
 
 				if (!RenderMgr->UnregisterProjectionPolicyFactory(it->Key))
 				{
-					UE_LOG(LogTextureShareDisplayCluster, Warning, TEXT("An error occurred during un-registering the <%s> projection factory"), *it->Key);
+					UE_LOGF(LogTextureShareDisplayCluster, Warning, "An error occurred during un-registering the <%ls> projection factory", *it->Key);
 				}
 			}
 
 			for (TPair<FString, TSharedPtr<IDisplayClusterPostProcessFactory>>& PPFactoryIt : PostprocessAssets)
 			{
-				UE_LOG(LogTextureShareDisplayCluster, Verbose, TEXT("Un-registering <%s> postprocess factory..."), *PPFactoryIt.Key);
+				UE_LOGF(LogTextureShareDisplayCluster, Verbose, "Un-registering <%ls> postprocess factory...", *PPFactoryIt.Key);
 
 				if (!RenderMgr->UnregisterPostProcessFactory(PPFactoryIt.Key))
 				{
-					UE_LOG(LogTextureShareDisplayCluster, Warning, TEXT("An error occurred during un-registering the <%s> postprocess  factory"), *PPFactoryIt.Key);
+					UE_LOGF(LogTextureShareDisplayCluster, Warning, "An error occurred during un-registering the <%ls> postprocess  factory", *PPFactoryIt.Key);
 				}
 			}
 		}

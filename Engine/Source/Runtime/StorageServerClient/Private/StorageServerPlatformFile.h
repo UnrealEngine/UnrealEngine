@@ -8,6 +8,9 @@
 #include "Containers/DirectoryTree.h"
 #include "IO/IoDispatcher.h"
 #include "IStorageServerPlatformFile.h"
+#include "StorageServerConnection.h"
+#include "StorageServerIoDispatcherBackend.h"
+#include "StorageServerPackageStore.h"
 
 #if !UE_BUILD_SHIPPING
 
@@ -99,6 +102,7 @@ public:
 	virtual bool IterateDirectoryRecursively(const TCHAR* Directory, FDirectoryVisitor& Visitor) override;
 	virtual bool IterateDirectoryStat(const TCHAR* Directory, FDirectoryStatVisitor& Visitor) override;
 	virtual FOpenMappedResult OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None, int64 MaximumSize = 0) override;
+	virtual FOpenMappedResult OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions = EOpenMappedFlags::None, int64 MaximumSize = 0) override;
 	virtual FString GetFilenameOnDisk(const TCHAR* Filename) override;
 	virtual bool DeleteFile(const TCHAR* Filename) override;
 	virtual bool MoveFile(const TCHAR* To, const TCHAR* From) override;
@@ -126,7 +130,17 @@ public:
 	{
 		CustomProjectStorePath = InProjectStorePath;
 	}
+	
 	void UpdateFileList() override;
+
+	bool IsConnectionValid() const
+	{
+		return Connection.IsValid();
+	}
+
+	TSharedPtr<IPackageStoreBackend> CreatePackageStoreBackend() const;
+	TSharedPtr<IIoDispatcherBackend> CreateIoDispatcherBackend() const;
+
 private:
 	friend class FStorageServerFileHandle;
 	template<typename ParentVisitorClass, typename DataType> friend class FUniqueDirectoryStatVisitor;
@@ -169,6 +183,7 @@ private:
 	TDirectoryTree<FString> RemapDirectoriesTree;
 	mutable TArray<FString> HostAddrs;
 	mutable uint16 HostPort = 8558;
+	TArray<FAnsiString> AuthHeaders;
 	bool bAllowPackageIo = true;
 	bool bAbortOnConnectionFailure = true;
 };

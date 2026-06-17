@@ -176,7 +176,7 @@ namespace AutomationTool
 				Logger.LogDebug("RecursivelyDeleteDirectory {Path}", Path);
 			}
 			// Delete all files. This will also delete read-only files.
-			var FilesInDirectory = Directory.EnumerateFiles(Path);
+			IEnumerable<string> FilesInDirectory = Directory.EnumerateFiles(Path);
 			foreach (string Filename in FilesInDirectory)
 			{
 				if (SafeDeleteFile(Filename, bQuiet) == false)
@@ -186,7 +186,7 @@ namespace AutomationTool
 			}
 
 			// Recursively delete all files from sub-directories.
-			var FoldersInDirectory = Directory.EnumerateDirectories(Path);
+			IEnumerable<string> FoldersInDirectory = Directory.EnumerateDirectories(Path);
 			foreach (string Folder in FoldersInDirectory)
 			{
 				if (RecursivelyDeleteDirectory(Folder, bQuiet) == false)
@@ -477,7 +477,9 @@ namespace AutomationTool
 					bool bSkipSizeCheck = false;
 					// BinaryConfig.ini is a special case with binary data, but with same extension to handle all ini 
 					// file chunking/packaging/etc rules
-					if ((IniKeyDenyList != null || IniSectionDenyList != null || IniSectionAllowList != null) && Path.GetExtension(SourceName) == ".ini" && Path.GetFileName(SourceName) != "BinaryConfig.ini")
+					string FileName = Path.GetFileName(SourceName);
+					bool bIsNotBinaryConfigIni = string.Equals(Path.GetExtension(SourceName), ".ini", StringComparison.OrdinalIgnoreCase) && Path.GetFileName(SourceName).IndexOf("BinaryConfig", StringComparison.OrdinalIgnoreCase) == -1;
+					if ((IniKeyDenyList != null || IniSectionDenyList != null || IniSectionAllowList != null) && bIsNotBinaryConfigIni)
 					{
 						FilterIniFile(SourceName, TargetName, IniKeyDenyList, IniSectionDenyList, IniSectionAllowList);
 						// ini files may change size, don't check
@@ -1030,7 +1032,7 @@ namespace AutomationTool
 				yield break;
 			}
 
-			using (var Reader = new StringReader(Str))
+			using (StringReader Reader = new StringReader(Str))
 			{
 				string line = Reader.ReadLine();
 				while (line != null)
@@ -1093,13 +1095,13 @@ namespace AutomationTool
         /// <returns>Version that puts the Major/Minor/Patch fields in the Major/Minor/Build fields, respectively.</returns>
         public static Version ReadVersionFromFile(string Filename)
         {
-            var regex = new Regex(@"#define.+_(?<Type>MAJOR|MINOR|PATCH)_VERSION\s+(?<Value>.+)", RegexOptions.ExplicitCapture | RegexOptions.IgnoreCase);
-            var foundElements = new Dictionary<string, int>(3);
+			Regex regex = new Regex(@"#define.+_(?<Type>MAJOR|MINOR|PATCH)_VERSION\s+(?<Value>.+)", RegexOptions.ExplicitCapture | RegexOptions.IgnoreCase);
+			Dictionary<string, int> foundElements = new Dictionary<string, int>(3);
             foreach (var line in File.ReadLines(Filename))
             {
                 try
                 {
-                    var match = regex.Match(line);
+					Match match = regex.Match(line);
                     if (match.Success)
                     {
                         foundElements.Add(match.Groups["Type"].Value, int.Parse(match.Groups["Value"].Value));
@@ -1166,7 +1168,7 @@ namespace AutomationTool
 
 		public override bool Equals(object obj)
 		{
-			var that = obj as FEngineVersionSupport;
+			FEngineVersionSupport that = obj as FEngineVersionSupport;
 			if (that == null)
 				return false;
 			return this.ToString() == that.ToString();

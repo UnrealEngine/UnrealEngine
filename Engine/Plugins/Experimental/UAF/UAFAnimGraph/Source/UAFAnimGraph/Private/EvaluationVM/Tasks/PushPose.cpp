@@ -25,15 +25,22 @@ FAnimNextPushPoseTask& FAnimNextPushPoseTask::operator=(const FAnimNextPushPoseT
 
 void FAnimNextPushPoseTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
-	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Task_PushPose);
-
 	using namespace UE::UAF;
 
+	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Task_PushPose);
+
+	if (VM.GetActiveNamedSet())
+	{
+		// TODO: Implement with new attribute runtime
+		FValueBundleStack Collection(VM.GetActiveNamedSet());
+		Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+
+		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
+		return;
+	}
+
 	FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(GraphPose->LODPose.IsAdditive());
-
-	Keyframe.Pose.CopyFrom(GraphPose->LODPose);
-	Keyframe.Curves.CopyFrom(GraphPose->Curves);
-	Keyframe.Attributes.CopyFrom(GraphPose->Attributes);
-
+	// CopyFrom transparently remaps if the source skeleton differs from the target (cross-skeleton input).
+	Keyframe.CopyFrom(*GraphPose);
 	VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(Keyframe)));
 }

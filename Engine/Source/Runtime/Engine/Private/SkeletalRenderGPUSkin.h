@@ -22,8 +22,7 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Animation/MeshDeformerGeometry.h"
 #include "SkinnedMeshSceneProxyDesc.h"
-#include "InstancedSkinnedMeshSceneProxy.h"
-#include "Animation/AnimBank.h"
+#include "InstancedSkeletalMeshObject.h"
 
 enum class EGPUSkinCacheEntryMode;
 class FGPUSkinCache;
@@ -48,7 +47,7 @@ enum class ESkeletalMeshGPUSkinTechnique : uint8
 * Stores the updated matrices needed to skin the verts.
 * Created by the game thread and sent to the rendering thread as an update 
 */
-class FDynamicSkelMeshObjectDataGPUSkin final : public TSkeletalMeshDynamicData<FDynamicSkelMeshObjectDataGPUSkin>
+class FDynamicSkelMeshObjectDataGPUSkin final : public TPooledSkeletalMeshDynamicData<FDynamicSkelMeshObjectDataGPUSkin>
 {
 	friend class TSkeletalMeshDynamicDataPool<FDynamicSkelMeshObjectDataGPUSkin>;
 
@@ -86,13 +85,10 @@ public:
 
 	/** Previous ref pose to local space transform */
 	TArray<FMatrix44f> PreviousReferenceToLocal;
-	TArray<FMatrix44f> PreviousReferenceToLocalForRayTracing;
 
 	TConstArrayView<FMatrix44f> GetPreviousReferenceToLocal(EGPUSkinCacheEntryMode Mode) const;
 	TConstArrayView<FMatrix44f> GetReferenceToLocal(EGPUSkinCacheEntryMode Mode) const;
 	int32 GetLODIndex(EGPUSkinCacheEntryMode Mode) const;
-
-	void BuildBoneTransforms(FDynamicSkelMeshObjectDataGPUSkin* PreviousDynamicData);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) 
 	/** component space bone transforms*/
@@ -105,7 +101,6 @@ public:
 	EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode;
 
 	/** currently LOD for bones being updated */
-	int32 LODIndex;
 #if RHI_RAYTRACING
 	int32 RayTracingLODIndex;
 #endif
@@ -133,9 +128,6 @@ public:
 
     /** store transform of the cloth object **/
     FMatrix ClothObjectLocalToWorld;
-
-	/** store transform of the object **/
-	FMatrix LocalToWorld;
 
 	/** a weight factor to blend between simulated positions and skinned positions */	
 	float ClothBlendWeight;
@@ -321,7 +313,7 @@ private:
 /**
 * Pooled morph vertex buffers that store the vertex deltas.
 */
-class FMorphVertexBufferPool : public FThreadSafeRefCountedObject
+class FMorphVertexBufferPool : public FRefCountedObject
 {
 public:
 	FMorphVertexBufferPool(FSkeletalMeshRenderData* InSkelMeshRenderData, int32 InLOD, ERHIFeatureLevel::Type InFeatureLevel)
@@ -350,9 +342,17 @@ public:
 	uint32 GetUpdatedFrameNumber() const			{ return UpdatedFrameNumber; }
 	void SetCurrentRevisionNumber(uint32 RevisionNumber);
 	const FMorphVertexBuffer& GetMorphVertexBufferForReading(bool bPrevious) const;
+	/**
+	 * Non-asserting variant of GetMorphVertexBufferForReading. Returns nullptr if the underlying
+	 * VertexBufferRHI isn't valid yet
+	 */
+	const FMorphVertexBuffer* TryGetMorphVertexBufferForReading(bool bPrevious) const;
 	FMorphVertexBuffer& GetMorphVertexBufferForWriting();
 
 private:
+	/** Resolves which MorphVertexBuffers[] slot a reader should observe */
+	uint32 GetReadingIndex(bool bPrevious) const;
+
 	/** Vertex buffer that stores the morph target vertex deltas. */
 	FMorphVertexBuffer MorphVertexBuffers[2];
 	/** If data is preserved when recreating render state, resources will already be initialized, so we need a flag to track that. */
@@ -384,12 +384,16 @@ public:
 	virtual void InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc) override;
 	virtual void ReleaseResources() override;
 	virtual void Update(int32 LODIndex, const FSkinnedMeshSceneProxyDynamicData& InSkeletalMeshDynamicData, const FPrimitiveSceneProxy* InSceneProxy, const USkinnedAsset* InSkinnedAsset, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& InMorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData) override;
-	void UpdateDynamicData_RenderThread(FRHICommandList& RHICmdList, FDynamicSkelMeshObjectDataGPUSkin* InDynamicData);
 	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex,int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
+	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const override;
+	virtual void UpdateSceneExtensionHeader(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const override;
 	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override;
 	virtual TConstArrayView<FMatrix44f> GetReferenceToLocalMatrices() const override;
 	virtual TConstArrayView<FMatrix44f> GetPrevReferenceToLocalMatrices() const override;
+	FBoneTransforms GetBoneTransforms() const override;
+	FBoneBufferSRV GetSectionBoneBuffer(int32 InLODIndex, int32 InSectionIndex, bool bPreviousFrame) const override;
+
 	virtual bool GetCachedGeometry(FRDGBuilder& GraphBuilder, FCachedGeometry& OutCachedGeometry) const override;
 	
 	FMeshDeformerGeometry& GetDeformerGeometry(int32 LODIndex);
@@ -471,7 +475,7 @@ public:
 	/** Check if a given morph set is active or not. If so, we will process it. */
 	bool IsExternalMorphSetActive(int32 MorphSetID, const FExternalMorphSet& MorphSet) const;
 
-	const FSkinWeightVertexBuffer* GetSkinWeightVertexBuffer(int32 LODIndex) const;
+	FSkinWeightVertexBufferInfo GetSkinWeightVertexBuffer_RenderThread(int32 LODIndex) const override;
 
 	/** 
 	 * Get the skin vertex factory for direct skinning. 
@@ -493,8 +497,6 @@ public:
 		uint32 NumVertices = 0;
 	};
 
-	FMatrix GetTransform() const;
-	virtual void SetTransform(const FMatrix& InNewLocalToWorld, uint32 FrameNumber) override;
 	virtual void RefreshClothingTransforms(const FMatrix& InNewLocalToWorld, uint32 FrameNumber) override;
 	virtual void UpdateSkinWeightBuffer(const TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) override;
 
@@ -519,7 +521,8 @@ private:
 		uint32 NumBones,
 		uint32 BoneOffset,
 		uint32 BaseVertexIndex,
-		bool bUsedForPassthroughVertexFactory);
+		bool bUsedForPassthroughVertexFactory,
+		bool bUnifiedBoneBuffer);
 
 	static void UpdateRayTracingGeometry_Internal(
 		FSkeletalMeshLODRenderData& LODModel, uint32 LODIndex, TArray<FBufferRHIRef>& VertexBuffers,
@@ -554,7 +557,8 @@ private:
 			const TArray<FSkelMeshRenderSection>& Sections,
 			ERHIFeatureLevel::Type FeatureLevel,
 			FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
-			ESkeletalMeshGPUSkinTechnique GPUSkinTechnique);
+			ESkeletalMeshGPUSkinTechnique GPUSkinTechnique,
+			bool bUnifiedBoneMap);
 
 		void ReleaseVertexFactories();
 
@@ -574,24 +578,12 @@ private:
 	/** vertex data for rendering a single LOD */
 	struct FSkeletalMeshObjectLOD
 	{
-		FSkeletalMeshObjectLOD(FSkeletalMeshRenderData* InSkelMeshRenderData, int32 InLOD, ERHIFeatureLevel::Type InFeatureLevel, FMorphVertexBufferPool* InRecreateBufferPool, ESkeletalMeshGPUSkinTechnique InSkinTechnique)
-			: SkelMeshRenderData(InSkelMeshRenderData)
-			, LODIndex(InLOD)
-			, FeatureLevel(InFeatureLevel)
-			, MeshObjectWeightBuffer(nullptr)
-			, MeshObjectWeightBuffer_RenderThread(nullptr)
-			, MeshObjectColorBuffer(nullptr)
-			, GPUSkinTechnique(InSkinTechnique)
-		{
-			if (InRecreateBufferPool)
-			{
-				MorphVertexBufferPool = InRecreateBufferPool;
-			}
-			else
-			{
-				MorphVertexBufferPool = new FMorphVertexBufferPool(InSkelMeshRenderData, LODIndex, FeatureLevel);
-			}
-		}
+		FSkeletalMeshObjectLOD(
+			FSkeletalMeshRenderData* InSkelMeshRenderData,
+			int32 InLOD,
+			ERHIFeatureLevel::Type InFeatureLevel,
+			FMorphVertexBufferPool* InRecreateBufferPool,
+			ESkeletalMeshGPUSkinTechnique InSkinTechnique);
 
 		/** 
 		 * Init rendering resources for this LOD 
@@ -603,7 +595,9 @@ private:
 			const FSkelMeshObjectLODInfo& MeshLODInfo,
 			const FSkelMeshComponentLODInfo* CompLODInfo,
 			ERHIFeatureLevel::Type FeatureLevel,
-			FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask);
+			FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
+			EBoneTransformStorageMode BoneTransformStorageMode,
+			EBoneTransformAllocationMode InBoneTransformAllocationMode);
 
 		/** 
 		 * Release rendering resources for this LOD 
@@ -632,6 +626,9 @@ private:
 
 		ERHIFeatureLevel::Type FeatureLevel;
 
+		/** Unified bone buffer across the entire LOD when the mesh supports it. */
+		TUniquePtr<FUnifiedBoneBuffer> UnifiedBoneBuffer;
+
 		/** Pooled vertex buffers that store the morph target vertex deltas. */
 		TRefCountPtr<FMorphVertexBufferPool> MorphVertexBufferPool;
 
@@ -639,11 +636,11 @@ private:
 		FVertexFactoryData GPUSkinVertexFactories;
 
 		/** Skin weight buffer to use, could be from asset or component override */
-		const FSkinWeightVertexBuffer* MeshObjectWeightBuffer;
-		const FSkinWeightVertexBuffer* MeshObjectWeightBuffer_RenderThread;
+		const FSkinWeightVertexBuffer* MeshObjectWeightBuffer = nullptr;
+		FSkinWeightVertexBufferInfo MeshObjectWeightBuffer_RenderThread;
 
 		/** Color buffer to user, could be from asset or component override */
-		FColorVertexBuffer* MeshObjectColorBuffer;
+		FColorVertexBuffer* MeshObjectColorBuffer = nullptr;
 
 		/** Mesh deformer output buffers */
 		FMeshDeformerGeometry DeformerGeometry;
@@ -668,14 +665,17 @@ private:
 										const TArray<int32>& SectionIdsUseByActiveMorphTargets, const FName& OwnerName, EGPUSkinCacheEntryMode Mode, FMorphVertexBuffer& MorphVertexBuffer,
 										bool bClearMorphVertexBuffer, bool bNormalizePass, const FVector4& MorphScale, const FVector4& InvMorphScale);
 
-		void UpdateSkinWeights(const FSkelMeshComponentLODInfo* CompLODInfo);
+		void UpdateSkinWeights(const FSkelMeshComponentLODInfo* CompLODInfo, EBoneTransformStorageMode BoneTransformStorageMode);
 
 		/**
 		 * Determine the current vertex buffers valid for this LOD
 		 *
 		 * @param OutVertexBuffers output vertex buffers
 		 */
-		void GetVertexBuffers(FVertexFactoryBuffers& OutVertexBuffers, FSkeletalMeshLODRenderData& LODData);
+		void GetVertexBuffers(
+			FVertexFactoryBuffers& OutVertexBuffers,
+			FSkeletalMeshLODRenderData& LODData,
+			EBoneTransformStorageMode StorageMode);
 
 		// Temporary arrays used on UpdateMorphVertexBuffer(); these grow to the max and are not thread safe.
 		static TArray<float> MorphAccumulatedWeightArray;
@@ -686,6 +686,7 @@ private:
 
 	/** Data that is updated dynamically and is needed for rendering */
 	FDynamicSkelMeshObjectDataGPUSkin* DynamicData = nullptr;
+	FDynamicSkelMeshObjectDataGPUSkin* PreviousDynamicData = nullptr;
 
 	FSkeletalMeshObjectGPUSkin(const FSkeletalMeshObjectGPUSkin&);
 	FSkeletalMeshObjectGPUSkin& operator=(const FSkeletalMeshObjectGPUSkin&);
@@ -715,85 +716,22 @@ private:
 	FGPUSkinCache* GPUSkinCache = nullptr;
 	FMorphVertexBuffer* MorphVertexBuffer = nullptr;
 	uint32 LastRayTracingBoneTransformUpdate = INDEX_NONE;
+	EBoneTransformAllocationMode BoneTransformAllocationMode = EBoneTransformAllocationMode::VertexFactory;
 	bool bMorphResourcesInitialized = false;
 	bool bMorphNeedsUpdate = false;
 
+	/** Cached scene extension bone data, set in UpdateSceneExtensionHeader, reset in ProcessUpdatedDynamicData. */
+	mutable struct
+	{
+		FRHIShaderResourceView* TransformBufferSRV = nullptr;
+		uint32 TransformBufferOffset = 0;
+		uint32 MaxTransformCount = 0;
+		uint32 CurrentTransformSlot = 0;
+
+	} SceneExtensionBoneBuffer;
+
 	friend FSkeletalMeshUpdater;
 	friend FSkeletalMeshUpdatePacketGPUSkin;
-};
-
-//////////////////////////////////////////////////////////////////////////
-
-class FInstancedSkeletalMeshObjectGPUSkin : public FSkeletalMeshObject
-{
-public:
-	FInstancedSkeletalMeshObjectGPUSkin(
-		const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc,
-		FSkeletalMeshRenderData* InRenderData,
-		ERHIFeatureLevel::Type InFeatureLevel);
-
-	FInstancedSkeletalMeshObjectGPUSkin(USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel);
-
-	virtual void InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc) override;
-	virtual void ReleaseResources() override;
-
-	virtual void Update(
-		int32 LODIndex,
-		const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
-		const FPrimitiveSceneProxy* InSceneProxy,
-		const USkinnedAsset* InSkinnedAsset,
-		const FMorphTargetWeightMap& InActiveMorphTargets,
-		const TArray<float>& MorphTargetWeights,
-		EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode,
-		const FExternalMorphWeightData& InExternalMorphWeightData) override
-	{}
-
-	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) override;
-
-	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
-
-	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
-
-	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override { return nullptr; }
-
-	virtual TConstArrayView<FMatrix44f> GetReferenceToLocalMatrices() const override { return {}; }
-
-	virtual TConstArrayView<FMatrix44f> GetPrevReferenceToLocalMatrices() const override { return {}; }
-
-	virtual int32 GetLOD() const override { return 0; }
-
-	virtual bool HaveValidDynamicData() const override { return false; }
-
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
-
-	virtual void UpdateSkinWeightBuffer(const TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) override {}
-
-	virtual bool IsGPUSkinMesh() const override { return true; }
-
-#if RHI_RAYTRACING
-	// TODO: Support skinning in ray tracing (currently representing with static geometry)
-	virtual const FRayTracingGeometry* GetStaticRayTracingGeometry() const override;
-#endif
-
-private:
-	struct FSkeletalMeshObjectLOD
-	{
-		FSkeletalMeshRenderData* RenderData;
-		FLocalVertexFactory	LocalVertexFactory;
-		TArray<TUniquePtr<FGPUBaseSkinVertexFactory>> VertexFactories;
-		int32 LODIndex;
-		ERHIFeatureLevel::Type FeatureLevel;
-		bool bInitialized = false;
-		bool bStaticRayTracingGeometryInitialized = false;
-
-		FSkeletalMeshObjectLOD(ERHIFeatureLevel::Type InFeatureLevel, FSkeletalMeshRenderData* InRenderData, int32 InLOD);
-
-		void InitResources(const FSkelMeshComponentLODInfo* InLODInfo);
-		void ReleaseResources();
-	};
-
-	TObjectPtr<UTransformProviderData> TransformProvider;
-	TArray<FSkeletalMeshObjectLOD> LODs;
 };
 
 class FGPUMorphUpdateCS : public FGlobalShader

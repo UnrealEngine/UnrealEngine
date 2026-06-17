@@ -64,7 +64,7 @@ FName UAnimNextController::AddTraitStruct(URigVMUnitNode* InNode, const TInstanc
 	// Must use struct name for name to allow for consistent pathing in node layouts
 	const FName TraitName = InTraitDefaults.GetScriptStruct()->GetFName();
 
-	FName NewTraitName = Super::AddTrait(InNode, CppDecoratorStruct, TraitName, DefaultValue, InTraitIndex, bSetupUndoRedo);
+	const FName NewTraitName = Super::AddTrait(InNode, CppDecoratorStruct, TraitName, DefaultValue, InTraitIndex, bSetupUndoRedo);
 	if (NewTraitName != NAME_None)
 	{
 		// Append defaults for shared data
@@ -85,15 +85,24 @@ FName UAnimNextController::AddTraitStruct(URigVMUnitNode* InNode, const TInstanc
 						PostProcessDefaultValue(SubPin, MemberValue);
 						if (!MemberValue.IsEmpty())
 						{
-							SetPinDefaultValue(SubPin, MemberValue, true, true, true, true);
+							SetPinDefaultValue(SubPin, MemberValue, true, bSetupUndoRedo, true, true);
 						}
 					}
 				}
 			}
 		}
 	}
+	
+	if(!NewTraitName.IsNone() && bPrintPythonCommand)
+	{
+		const TArray<FString> TraitCommands = GetAddTraitPythonCommands(InNode, NewTraitName);
+		for(const FString& TraitCommand : TraitCommands)
+		{
+			RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), TraitCommand);
+		}
+	}
 
-	return TraitName;
+	return NewTraitName;
 }
 
 FName UAnimNextController::AddTraitByName(FName InNodeName, FName InNewTraitTypeName, int32 InPinIndex, const FString& InNewTraitDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand)
@@ -298,7 +307,7 @@ URigVMUnitNode* UAnimNextController::AddUnitNodeWithPins(UScriptStruct* InScript
 		OpenUndoBracket(TEXT("Add unit node with pins"));
 	}
 
-	URigVMUnitNode* Node = AddUnitNode(InScriptStruct, UAnimNextUnitNode::StaticClass(), InMethodName, InPosition, InNodeName, bSetupUndoRedo, bPrintPythonCommand);
+	URigVMUnitNode* Node = AddUnitNodeOfClass(InScriptStruct->GetPathName(), UAnimNextUnitNode::StaticClass()->GetPathName(), InMethodName, InPosition, InNodeName, bSetupUndoRedo, bPrintPythonCommand);
 
 	if (Node == nullptr)
 	{
@@ -332,4 +341,136 @@ URigVMUnitNode* UAnimNextController::AddUnitNodeWithPins(UScriptStruct* InScript
 	}
 
 	return Node;
+}
+
+bool UAnimNextController::UpgradeTraitByName(FName InNodeName, FName InTraitInstanceName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!IsTransacting() && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	if (InNodeName == NAME_None)
+	{
+		ReportError(TEXT("Invalid node name."));
+		return false;
+	}
+
+	const URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	URigVMNode* Node = Graph->FindNodeByName(InNodeName);
+	if (Node == nullptr)
+	{
+		ReportError(TEXT("This graph does not contain a node with the provided name."));
+		return false;
+	}
+	
+	URigVMPin* TraitPin = Node->FindTrait(InTraitInstanceName);
+	if (TraitPin == nullptr)
+	{
+		ReportError(TEXT("The node does not contain a Trait with the provided name."));
+		return false;
+	}
+
+	// Avoid multiple VM recompilations for internal operations
+	FRigVMControllerCompileBracketScope CompileScope(this);
+
+	TMap<FString, FString> RedirectedPinPaths;
+	TMap<FString, FPinState> PinStates = GetPinStates(Node, true);
+	EjectAllInjectedNodes(Node, bSetupUndoRedo);
+
+	FRigVMBaseAction Action(this);
+	if(bSetupUndoRedo)
+	{
+		Action.SetTitle(TEXT("Upgrade trait"));
+		GetActionStack()->BeginAction(Action);
+	}
+
+	if (TSharedPtr<FStructOnScope> ScopedTrait = Node->GetTraitInstance(TraitPin->GetFName()))
+	{
+		const FRigVMTrait* OldTrait = (FRigVMTrait*)ScopedTrait->GetStructMemory();
+		if (const UScriptStruct* TraitSharedInstanceData = OldTrait->GetTraitSharedDataStruct())
+		{
+			UE::UAF::FTraitRegistry& TraitRegistry = UE::UAF::FTraitRegistry::Get();
+			if (const UE::UAF::FTrait* OldUAFTrait = TraitRegistry.Find(TraitSharedInstanceData))
+			{
+				FRigVMStructUpgradeInfo UpgradeInfo = OldUAFTrait->GetUpgradeInfo();
+				if (UpgradeInfo.IsValid())
+				{
+					if(UpgradeInfo.GetNewStruct()->IsChildOf(FAnimNextTraitSharedData::StaticStruct()))
+					{
+						if (!RemoveTraitByName(InNodeName, InTraitInstanceName, bSetupUndoRedo, bPrintPythonCommand))
+						{
+							if(bSetupUndoRedo)
+							{
+								GetActionStack()->CancelAction(Action);
+							}
+							ReportErrorf(TEXT("Unable to upgrade trait %s."), *InTraitInstanceName.ToString());
+							return false;
+						}
+
+						TInstancedStruct<FAnimNextTraitSharedData> Defaults(UpgradeInfo.GetNewStruct());
+						FName NewTraitName = AddTraitStruct(CastChecked<URigVMUnitNode>(Node), Defaults, TraitPin->GetPinIndex(), bSetupUndoRedo, bPrintPythonCommand);
+						if (NewTraitName.IsNone())
+						{
+							if(bSetupUndoRedo)
+							{
+								GetActionStack()->CancelAction(Action);
+							}
+							ReportErrorf(TEXT("Unable to upgrade trait %s."), *InTraitInstanceName.ToString());
+							return false;
+						}
+
+						URigVMPin* NewTraitPin = Node->FindTrait(NewTraitName);
+						check(NewTraitPin);
+
+						for(URigVMPin* Pin : NewTraitPin->GetSubPins())
+						{
+							const FString DefaultValue = UpgradeInfo.GetDefaultValueForPin(Pin->GetFName());
+							if(!DefaultValue.IsEmpty())
+							{
+								SetPinDefaultValue(Pin, DefaultValue, true, bSetupUndoRedo, false);
+
+								if(FPinState* PinState = PinStates.Find(Pin->GetPinPath()))
+								{
+									PinState->DefaultValue.Reset();
+								}
+							}
+						}
+						
+						// redirect pin state paths
+						for(TPair<FString, FPinState>& PinState : PinStates)
+						{
+							for(int32 TrueFalse = 0; TrueFalse < 2; TrueFalse++)
+							{
+								const FString RemappedInputPath = UpgradeInfo.RemapPin(PinState.Key, TrueFalse == 0, false);
+								if(RemappedInputPath != PinState.Key)
+								{
+									if(!RedirectedPinPaths.Contains(PinState.Key))
+									{
+										RedirectedPinPaths.Add(PinState.Key, RemappedInputPath);
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	ApplyPinStates(Node, PinStates, RedirectedPinPaths, bSetupUndoRedo);
+
+	if(bSetupUndoRedo)
+	{
+		GetActionStack()->EndAction(Action);
+	}
+	
+	return true;
 }

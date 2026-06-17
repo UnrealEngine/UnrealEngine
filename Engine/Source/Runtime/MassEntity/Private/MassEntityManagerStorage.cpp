@@ -2,9 +2,10 @@
 
 #include "MassEntityManagerStorage.h"
 #include "MassEntityManagerConstants.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "MassEntityTypes.h"
 #include "Templates/SharedPointer.h"
+#include "Async/UniqueLock.h"
 
 namespace UE::Mass
 {
@@ -31,7 +32,7 @@ namespace UE::Mass
 	//-----------------------------------------------------------------------------
 	// FSingleThreadedEntityStorage
 	//-----------------------------------------------------------------------------
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	void FSingleThreadedEntityStorage::Initialize(const FMassEntityManager_InitParams_SingleThreaded&)
 	{
 		// Index 0 is reserved so we can treat that index as an invalid entity handle
@@ -239,6 +240,8 @@ namespace UE::Mass
 	{
 		return SerialNumber != 0 && CurrentArchetype.IsValid();
 	}
+	
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	//-----------------------------------------------------------------------------
 	// FConcurrentEntityStorage
@@ -372,8 +375,8 @@ namespace UE::Mass
 
 		// Size of page pointer array
 		const uint32 MaxEntities = 1 << MaximumEntityCountShift;
-		const uint32 MagPageCount = (MaxEntities / MaxEntitiesPerPage);
-		const SIZE_T PagePointerArraySizeBytes = MagPageCount * sizeof(FEntityData**);
+		const uint32 MaxPageCount = (MaxEntities / MaxEntitiesPerPage);
+		const SIZE_T PagePointerArraySizeBytes = MaxPageCount * sizeof(FEntityData**);
 	
 		return PageAllocatedSizeBytes + PagePointerArraySizeBytes + EntityFreeListSizeBytes;
 	}
@@ -615,7 +618,7 @@ namespace UE::Mass
 
 	int32 FConcurrentEntityStorage::Num() const
 	{
-		return MaxEntitiesPerPage * PageCount;;
+		return MaxEntitiesPerPage * PageCount;
 	}
 
 	int32 FConcurrentEntityStorage::ComputeFreeSize() const
@@ -661,7 +664,7 @@ namespace UE::Mass
 
 		if (DefaultData != ZeroedData)
 		{
-			UE_LOG(LogMass, Error, TEXT("%hs assumption about default FEntityData values is no longer true."), __FUNCTION__);
+			UE_LOGF(LogMass, Error, "%s assumption about default FEntityData values is no longer true.", __FUNCTION__);
 			return false;
 		}
 
@@ -685,4 +688,4 @@ namespace UE::Mass
 			&& GenerationId == Other.GenerationId
 			&& bIsAllocated == Other.bIsAllocated;
 	}
-}
+} // namespace UE::Mass

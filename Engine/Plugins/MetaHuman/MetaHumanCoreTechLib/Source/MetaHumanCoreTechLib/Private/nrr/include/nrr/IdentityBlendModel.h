@@ -137,22 +137,4 @@ private:
     TITAN_NAMESPACE::Pimpl<Private> m;
 };
 
-/**
- * IdentityBlendModel class extension to accommodate separate global joints and global blendshapes models
- */
-template<class T, int D = 3>
-class GlobalExpressionPCAModel : public IdentityBlendModel<T, D>
-{
-public:
-    /**
-     * @brief Load joints and blendshapes models from binary file and create IdentityBlendModel that unifies the two models
-     * 
-     * @param[in] jointsPCAModelFile - joints pca model path
-     * @param[in] blendshapesPCAModelFile - blendshapes pca model path
-     */
-    void LoadModelBinary(const std::string &jointsPCAModelFile, const std::string &blendshapesPCAModelFile);
-
-    void LoadModelBinary(const std::string& jointsPCAModelFile);
-};
-
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

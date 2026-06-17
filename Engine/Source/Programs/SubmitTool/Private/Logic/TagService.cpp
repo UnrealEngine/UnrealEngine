@@ -5,7 +5,7 @@
 #include "Logging/SubmitToolLog.h"
 
 
-FTagService::FTagService(const FSubmitToolParameters& InParameters, TSharedPtr<FChangelistService> CLService) :
+FTagService::FTagService(const FSubmitToolParameters& InParameters, TSharedPtr<IChangelistService> CLService) :
 	Parameters(InParameters),
 	ChangelistService(CLService)
 {
@@ -35,6 +35,30 @@ void FTagService::ParseCLDescription()
 	}
 }
 
+void FTagService::ReApplyTags()
+{
+	TArray<FTag*> TagsToReApply;
+
+	for (TPair<FString, FTag>& TagPair : RegisteredTags)
+	{
+		if (TagPair.Value.StartPos != std::numeric_limits<size_t>::max() && !GetCLDescription().Contains(TagPair.Value.Definition.TagId))
+		{
+			TagPair.Value.StartPos = std::numeric_limits<size_t>::max();
+			TagPair.Value.LastSize = std::numeric_limits<size_t>::max();
+			TagPair.Value.SetTagState(ETagState::Unchecked);
+			TagsToReApply.Add(&TagPair.Value);
+		}
+	}
+
+	for (FTag* Tag : TagsToReApply)
+	{
+		ApplyTag(*Tag);
+	}
+
+	// Parse to ensure we're matching the current description
+	ParseCLDescription();
+}
+
 void FTagService::ApplyTag(const FString& tagID)
 {
 	FTag* tag = GetTag(tagID);
@@ -46,11 +70,11 @@ void FTagService::ApplyTag(const FString& tagID)
 
 void FTagService::ApplyTag(FTag& Tag)
 {
-	UE_LOG(LogSubmitToolDebug, Log, TEXT("Trying to apply tag: %s"), *Tag.Definition.GetTagId());
+	UE_LOGF(LogSubmitToolDebug, Log, "Trying to apply tag: %ls", *Tag.Definition.GetTagId());
 
 	if(Tag.StartPos != std::numeric_limits<size_t>::max())
 	{
-		UE_LOG(LogSubmitTool, Error, TEXT("Tried to apply an already applied Tag: %s. Something has gone wrong."), *Tag.Definition.GetTagId());
+		UE_LOGF(LogSubmitTool, Error, "Tried to apply an already applied Tag: %ls. Something has gone wrong.", *Tag.Definition.GetTagId());
 	}
 	else
 	{
@@ -76,7 +100,7 @@ void FTagService::ApplyTag(FTag& Tag)
 		const FString& FullTag = Tag.GetFullTag();
 		Tag.bIsDirty = false;
 
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("Tag applied: %s"), *FullTag.TrimChar(TEXT('\n')));
+		UE_LOGF(LogSubmitToolDebug, Log, "Tag applied: %ls", *FullTag.TrimChar(TEXT('\n')));
 
 		CLDescription.Append(FullTag);
 		Tag.LastSize = CLDescription.Len() - Tag.StartPos;
@@ -123,7 +147,7 @@ void FTagService::RemoveTag(FTag& Tag)
 {
 	if(Tag.IsEnabled())
 	{
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("Removing tag: %s"), *Tag.Definition.GetTagId());
+		UE_LOGF(LogSubmitToolDebug, Log, "Removing tag: %ls", *Tag.Definition.GetTagId());
 
 		GetCLDescription().RemoveAt(Tag.StartPos, Tag.LastSize);
 		UpdateTagsPositions(Tag.StartPos, -static_cast<int32>(Tag.LastSize));

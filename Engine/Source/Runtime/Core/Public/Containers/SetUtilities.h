@@ -8,10 +8,26 @@
 #include "Templates/Tuple.h"
 #include "Templates/UnrealTypeTraits.h"
 
+// These divisors will determine at what point it's more optimal to individually remove elements from the hash table vs just using memset to reset the whole thing at once
+// Sparse set stores the hashtable index so it's fairly cheap to remove vs compact set that has to recalculate the hash key which is more expensive
+#define UE_SET_UNHASH_THRESHOLD_STORED_KEY 4
+#define UE_SET_UNHASH_THRESHOLD_CALCULATE_KEY 32
+
 /**
- * Traits class which determines whether or not a type is a TSet.
+ * Traits which determine whether or not a type is a TSet.
  */
-template <typename T> struct TIsTSet { enum { Value = false }; };
+template <typename T>
+inline constexpr bool TIsTSet_V = false;
+
+template <typename T> inline constexpr bool TIsTSet_V<const          T> = TIsTSet_V<T>;
+template <typename T> inline constexpr bool TIsTSet_V<      volatile T> = TIsTSet_V<T>;
+template <typename T> inline constexpr bool TIsTSet_V<const volatile T> = TIsTSet_V<T>;
+
+template <typename T>
+struct TIsTSet
+{
+	static inline constexpr bool Value = TIsTSet_V<T>;
+};
 
 /**
  * The base KeyFuncs type with some useful definitions for all KeyFuncs; meant to be derived from instead of used directly.
@@ -25,7 +41,7 @@ struct BaseKeyFuncs
 	typedef typename TCallTraits<InKeyType>::ParamType KeyInitType;
 	typedef typename TCallTraits<ElementType>::ParamType ElementInitType;
 
-	enum { bAllowDuplicateKeys = bInAllowDuplicateKeys };
+	static inline constexpr bool bAllowDuplicateKeys = bInAllowDuplicateKeys;
 };
 
 /**

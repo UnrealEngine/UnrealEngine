@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
 
 public class AssetRegistry : ModuleRules
@@ -25,5 +26,6 @@ public class AssetRegistry : ModuleRules
 		}
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		PublicDebugVisualizerPaths.Add(Path.Combine(ModuleDirectory, "AssetRegistry.natvis"));
 	}
 }

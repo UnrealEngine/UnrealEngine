@@ -12,7 +12,7 @@ bool UWarpUtilsBlueprintLibrary::SavePFM(const FString& File, const int TexWidth
 {
 	if (Vertices.Num() != (TexWidth * TexHeight))
 	{
-		UE_LOG(LogWarpUtilsBlueprint, Error, TEXT("Wrong pixels amount: TexWidth %d, TexHeight %d, TexWidth*TexHeight == %d, Vertices %d"),
+		UE_LOGF(LogWarpUtilsBlueprint, Error, "Wrong pixels amount: TexWidth %d, TexHeight %d, TexWidth*TexHeight == %d, Vertices %d",
 			TexWidth, TexHeight, TexWidth * TexHeight, Vertices.Num());
 
 		return false;
@@ -47,7 +47,7 @@ bool UWarpUtilsBlueprintLibrary::SavePFM(const FString& File, const int TexWidth
 	TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*File));
 	if (!FileWriter.IsValid())
 	{
-		UE_LOG(LogWarpUtilsBlueprint, Error, TEXT("Couldn't create a file writer %s"), *File);
+		UE_LOGF(LogWarpUtilsBlueprint, Error, "Couldn't create a file writer %ls", *File);
 		return false;
 	}
 
@@ -62,7 +62,7 @@ bool UWarpUtilsBlueprintLibrary::SavePFMEx(const FString& File, const int TexWid
 {
 	if (Vertices.Num() != (TexWidth * TexHeight))
 	{
-		UE_LOG(LogWarpUtilsBlueprint, Error, TEXT("Wrong pixels amount: TexWidth %d, TexHeight %d, TexWidth*TexHeight == %d, Vertices %d"),
+		UE_LOGF(LogWarpUtilsBlueprint, Error, "Wrong pixels amount: TexWidth %d, TexHeight %d, TexWidth*TexHeight == %d, Vertices %d",
 			TexWidth, TexHeight, TexWidth * TexHeight, Vertices.Num());
 
 		return false;
@@ -70,7 +70,7 @@ bool UWarpUtilsBlueprintLibrary::SavePFMEx(const FString& File, const int TexWid
 
 	if (Vertices.Num() != VertexValidityFlags.Num())
 	{
-		UE_LOG(LogWarpUtilsBlueprint, Error, TEXT("Vertices amount not equals to the validity flags amount (%d != %d)"), Vertices.Num(), VertexValidityFlags.Num());
+		UE_LOGF(LogWarpUtilsBlueprint, Error, "Vertices amount not equals to the validity flags amount (%d != %d)", Vertices.Num(), VertexValidityFlags.Num());
 		return false;
 	}
 
@@ -98,7 +98,7 @@ bool UWarpUtilsBlueprintLibrary::GeneratePFM(
 	// Check input data that is used in this function
 	if (TilesHorizontal < 1 || TilesVertical < 1)
 	{
-		UE_LOG(LogWarpUtilsBlueprint, Error, TEXT("Both horizontal and vertical tiles amounts must be more than 1"));
+		UE_LOGF(LogWarpUtilsBlueprint, Error, "Both horizontal and vertical tiles amounts must be more than 1");
 		return false;
 	}
 
@@ -126,7 +126,7 @@ bool UWarpUtilsBlueprintLibrary::GeneratePFMEx(
 	// Check all input data
 	if (File.IsEmpty() || !PFMOrigin || TilesHorizontal < 1 || TilesVertical < 1 || TileSizeHorizontal < 1.f || TileSizeVertical < 1.f || TilePixelsHorizontal < 2 || TilePixelsVertical < 2 || TilesValidityFlags.Num() != TilesHorizontal * TilesVertical)
 	{
-		UE_LOG(LogWarpUtilsBlueprint, Error, TEXT("Wrong input data"));
+		UE_LOGF(LogWarpUtilsBlueprint, Error, "Wrong input data");
 		return false;
 	}
 

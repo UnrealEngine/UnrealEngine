@@ -94,32 +94,32 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Location of this dependency cache
 		/// </summary>
-		FileReference Location;
+		readonly FileReference Location;
 
 		/// <summary>
 		/// Directory for files to cache dependencies for.
 		/// </summary>
-		DirectoryReference BaseDirectory;
+		readonly DirectoryReference BaseDirectory;
 
 		/// <summary>
 		/// The parent cache.
 		/// </summary>
-		SourceFileMetadataCache? Parent;
+		readonly SourceFileMetadataCache? Parent;
 
 		/// <summary>
 		/// Map from file item to source file info
 		/// </summary>
-		ConcurrentDictionary<FileItem, SourceFileInfo> FileToSourceFileInfo = new ConcurrentDictionary<FileItem, SourceFileInfo>();
+		readonly ConcurrentDictionary<FileItem, SourceFileInfo> FileToSourceFileInfo = new ConcurrentDictionary<FileItem, SourceFileInfo>();
 
 		/// <summary>
 		/// Map from file item to header file info
 		/// </summary>
-		ConcurrentDictionary<FileItem, HeaderFileInfo> FileToHeaderFileInfo = new ConcurrentDictionary<FileItem, HeaderFileInfo>();
+		readonly ConcurrentDictionary<FileItem, HeaderFileInfo> FileToHeaderFileInfo = new ConcurrentDictionary<FileItem, HeaderFileInfo>();
 
 		/// <summary>
 		/// Map from file item to source file
 		/// </summary>
-		ConcurrentDictionary<FileItem, SourceFile> FileToSourceFile = new ConcurrentDictionary<FileItem, SourceFile>();
+		readonly ConcurrentDictionary<FileItem, SourceFile> FileToSourceFile = new ConcurrentDictionary<FileItem, SourceFile>();
 
 		/// <summary>
 		/// Whether the cache has been modified and needs to be saved
@@ -129,12 +129,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Logger for output
 		/// </summary>
-		ILogger Logger;
+		readonly ILogger Logger;
 
 		/// <summary>
 		/// Regex that matches C++ code with UObject declarations which we will need to generated code for.
 		/// </summary>
-		static readonly Regex ReflectionMarkupRegex = new Regex("^\\s*(UCLASS|USTRUCT|UENUM|UINTERFACE|UDELEGATE|VMODULE)\\b", RegexOptions.Compiled);
+		static readonly Regex ReflectionMarkupRegex = new Regex("^\\s*(UCLASS|USTRUCT|UENUM|UINTERFACE|UDELEGATE|UPARTIAL|VMODULE)\\b", RegexOptions.Compiled);
 
 		/// <summary>
 		/// Regex that matches #include UE_INLINE_GENERATED_CPP_BY_NAME(****) statements.
@@ -154,7 +154,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Static cache of all constructed dependency caches
 		/// </summary>
-		static ConcurrentDictionary<FileReference, SourceFileMetadataCache> Caches = new ConcurrentDictionary<FileReference, SourceFileMetadataCache>();
+		static readonly ConcurrentDictionary<FileReference, Lazy<SourceFileMetadataCache>> Caches = new();
 
 		/// <summary>
 		/// Constructs a dependency cache. This method is private; call CppDependencyCache.Create() to create a cache hierarchy for a given project.
@@ -192,7 +192,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				Func<FileItem, SourceFileInfo> UpdateSourceFileInfo = (FileItem SourceFile) =>
+				SourceFileInfo UpdateSourceFileInfo(FileItem SourceFile)
 				{
 					SourceFileInfo SourceFileInfo = new SourceFileInfo();
 					string FileText = FileReference.ReadAllText(SourceFile.Location);
@@ -211,7 +211,7 @@ namespace UnrealBuildTool
 
 					bModified = true;
 					return SourceFileInfo;
-				};
+				}
 
 				return FileToSourceFileInfo.AddOrUpdate(SourceFile, _ =>
 				{
@@ -305,7 +305,7 @@ namespace UnrealBuildTool
 		/// Read entire header file to find markup and includes
 		/// </summary>
 		/// <returns>A HeaderInfo struct containing information about header</returns>
-		private void ParseHeader(HeaderFileInfo HeaderFileInfo, string[] FileText)
+		private static void ParseHeader(HeaderFileInfo HeaderFileInfo, string[] FileText)
 		{
 			bool bContainsMarkup = false;
 			bool bUsesAPIDefine = false;
@@ -398,7 +398,7 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					int HeaderUnitIndex = Line.IndexOf("HEADER_UNIT_");
+					int HeaderUnitIndex = Line.IndexOf("HEADER_UNIT_", StringComparison.Ordinal);
 					if (HeaderUnitIndex != -1)
 					{
 						ReadOnlySpan<char> Span = Line.AsSpan(HeaderUnitIndex + "HEADER_UNIT_".Length);
@@ -559,11 +559,11 @@ namespace UnrealBuildTool
 		/// <returns>Reference to a dependency cache with the given settings</returns>
 		static SourceFileMetadataCache FindOrAddCache(FileReference Location, DirectoryReference BaseDirectory, SourceFileMetadataCache? Parent, ILogger Logger)
 		{
-			SourceFileMetadataCache Cache = Caches.GetOrAdd(Location, _ =>
+			SourceFileMetadataCache Cache = Caches.GetOrAdd(Location, new Lazy<SourceFileMetadataCache>(() =>
 			{
 				return new SourceFileMetadataCache(Location, BaseDirectory, Parent, Logger);
 				;
-			});
+			})).Value;
 
 			Debug.Assert(Cache.BaseDirectory == BaseDirectory);
 			Debug.Assert(Cache.Parent == Parent);
@@ -576,8 +576,9 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static void SaveAll()
 		{
-			Parallel.ForEach(Caches.Values, Cache =>
+			Parallel.ForEach(Caches.Values, CacheLazy =>
 			{
+				SourceFileMetadataCache Cache = CacheLazy.Value;
 				if (Cache.bModified)
 				{
 					Cache.Write();

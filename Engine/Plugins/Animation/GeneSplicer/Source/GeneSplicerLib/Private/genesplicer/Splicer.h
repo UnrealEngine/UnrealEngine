@@ -15,14 +15,13 @@ class GeneSplicerDNAReader;
 class SpliceData;
 
 class Splicer {
-    public:
-        explicit Splicer(MemoryResource* memRes);
-        virtual void splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* output) = 0;
-        virtual ~Splicer();
+public:
+    explicit Splicer(MemoryResource* memRes);
+    virtual void splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* output) = 0;
+    virtual ~Splicer();
 
-    protected:
-        MemoryResource* memRes;
-
+protected:
+    MemoryResource* memRes;
 };
 
 }  // namespace gs4

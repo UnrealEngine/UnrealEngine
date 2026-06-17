@@ -22,8 +22,9 @@ FName FViewportSettings::GetMaterialMappingInfo(const FName MaterialInput)
 
 bool FViewportSettings::ContainsMaterialMappingInfo(const FName InMaterialInput)
 {
-	for(const FMaterialMappingInfo& MappingInfo : MaterialMappingInfos)
+	if (MaterialMappingInfos.Num() > 0)
 	{
+		const FMaterialMappingInfo& MappingInfo = MaterialMappingInfos[0];
 		return MappingInfo.MaterialInput == InMaterialInput;
 	}
 

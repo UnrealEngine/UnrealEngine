@@ -98,8 +98,7 @@ void UCustomizableObjectNodeTunnel::AllocateDefaultPins(UCustomizableObjectNodeR
 			UCustomizableObjectNodeTunnelPinData* PinData = NewObject<UCustomizableObjectNodeTunnelPinData>(this);
 			PinData->VariableId = Variable->UniqueId;
 
-			const FName PinName = Variable->Name;
-			UEdGraphPin* Pin = CustomCreatePin(PinDirection, Variable->PinCategoryType, PinName, PinData);
+			CustomCreatePin(PinDirection, Variable->PinCategoryType, Variable->Name, FText::FromName(Variable->Name), PinData);
 		}
 	}
 }

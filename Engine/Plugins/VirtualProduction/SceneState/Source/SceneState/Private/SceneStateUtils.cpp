@@ -28,7 +28,7 @@ TArray<FStructView> GetStructViews(FInstancedStructContainer& InStructContainer,
 
 	if (!InStructContainer.IsValidIndex(InRange.Index) || !InStructContainer.IsValidIndex(InRange.GetLastIndex()))
 	{
-		UE_LOG(LogSceneState, Error, TEXT("GetStructViews failed. Range [%d, %d] out of bounds. Struct Container Num: %d")
+		UE_LOGF(LogSceneState, Error, "GetStructViews failed. Range [%d, %d] out of bounds. Struct Container Num: %d"
 			, InRange.Index
 			, InRange.GetLastIndex()
 			, InStructContainer.Num());
@@ -115,24 +115,7 @@ bool ApplyBatch(const FSceneStateExecutionContext& InContext, const FApplyBatchP
 
 void* ResolveVisitedPath(const UScriptStruct* InRootObject, void* InRootData, const FPropertyVisitorPath& InPath)
 {
-	if (!InRootObject || !InRootData)
-	{
-		return nullptr;
-	}
-
-	const TArray<FPropertyVisitorInfo>& PathArray = InPath.GetPath();
-	if (PathArray.IsEmpty())
-	{
-		return nullptr;
-	}
-
-	void* PropertyData = InRootObject->ResolveVisitedPathInfo(InRootData, PathArray[0]);
-	for (int32 PathIndex = 1; PropertyData && PathIndex < PathArray.Num(); ++PathIndex)
-	{
-		const FPropertyVisitorInfo& PreviousInfo = PathArray[PathIndex - 1];
-		PropertyData = PreviousInfo.Property->ResolveVisitedPathInfo(PropertyData, PathArray[PathIndex]);
-	}
-	return PropertyData;
+	return PropertyVisitorHelpers::ResolveVisitedPath(InRootObject, InRootData, InPath);
 }
 
 void DiscardObject(UObject* InObjectToDiscard)
@@ -165,19 +148,19 @@ bool ReplaceObject(UObject*& InOutObject
 {
 	if (!InOuter)
 	{
-		UE_LOG(LogSceneState, Error, TEXT("ReplaceObjectSafe did not take place (Context: %s). Outer is invalid."), InContextName);
+		UE_LOGF(LogSceneState, Error, "ReplaceObjectSafe did not take place (Context: %ls). Outer is invalid.", InContextName);
 		return false;
 	}
 
 	if (!InObjectName)
 	{
-		UE_LOG(LogSceneState, Error, TEXT("ReplaceObjectSafe did not take place (Context: %s). Object Name is invalid."), InContextName);
+		UE_LOGF(LogSceneState, Error, "ReplaceObjectSafe did not take place (Context: %ls). Object Name is invalid.", InContextName);
 		return false;
 	}
 
 	if (InOutObject && InOutObject->GetName() != InObjectName)
 	{
-		UE_LOG(LogSceneState, Error, TEXT("ReplaceObjectSafe did not take place (Context: %s). Object Name '%s' does not match existing object name '%s'.")
+		UE_LOGF(LogSceneState, Error, "ReplaceObjectSafe did not take place (Context: %ls). Object Name '%ls' does not match existing object name '%ls'."
 			, InContextName
 			, InObjectName
 			, *InOutObject->GetName());
@@ -186,7 +169,7 @@ bool ReplaceObject(UObject*& InOutObject
 
 	if (InOutObject && InClass && InOutObject->GetClass() == InClass)
 	{
-		UE_LOG(LogSceneState, Log, TEXT("ReplaceObjectSafe did not take place (Context: %s). '%s' (%p) as is already of class %s.")
+		UE_LOGF(LogSceneState, Log, "ReplaceObjectSafe did not take place (Context: %ls). '%ls' (%p) as is already of class %ls."
 			, InContextName
 			, *InOutObject->GetName()
 			, InOutObject
@@ -216,5 +199,36 @@ bool ReplaceObject(UObject*& InOutObject
 
 	return true;
 }
+
+#if WITH_EDITOR
+namespace Editor
+{
+
+bool StructHasMetaData(const UStruct* InStruct, FName InMetaData, bool bInIncludeSuperStructs)
+{
+	return InStruct && StructHasAnyMetaData(InStruct, MakeArrayView(&InMetaData, 1), bInIncludeSuperStructs);
+}
+
+bool StructHasAnyMetaData(const UStruct* InStruct, TConstArrayView<FName> InMetaData, bool bInIncludeSuperStructs)
+{
+	for (const UStruct* Struct = InStruct; Struct; Struct = Struct->GetSuperStruct())
+	{
+		for (const FName& MetaData : InMetaData)
+		{
+			if (Struct->HasMetaData(MetaData))
+			{
+				return true;
+			}
+		}
+		if (!bInIncludeSuperStructs)
+		{
+			return false;
+		}
+	}
+	return false;
+}
+
+} // UE::SceneState::Editor
+#endif
 
 } // UE::SceneState

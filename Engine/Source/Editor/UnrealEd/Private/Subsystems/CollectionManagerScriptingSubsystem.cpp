@@ -5,9 +5,11 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CollectionManagerModule.h"
+#include "ContentBrowserModule.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "ICollectionSource.h"
+#include "IContentBrowserSingleton.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CollectionManagerScriptingSubsystem)
 
@@ -20,7 +22,7 @@ namespace CollectionManagerScriptingSubsystemUtil
 
 void LogLastCollectionManagerWarning(const FText& Warning)
 {
-	UE_LOG(LogCollectionManagerScripting, Warning, TEXT("%s"), *Warning.ToString());
+	UE_LOGF(LogCollectionManagerScripting, Warning, "%ls", *Warning.ToString());
 }
 
 FString ECollectionScriptingShareType_To_String(const ECollectionScriptingShareType ShareType)
@@ -481,6 +483,77 @@ bool UCollectionManagerScriptingSubsystem::GetAssetsInCollection(const FCollecti
 	return true;
 }
 
+bool UCollectionManagerScriptingSubsystem::GetCollectionColor(const FCollectionScriptingRef& Collection, FLinearColor& OutColor)
+{
+	OutColor = FLinearColor::White;
+
+	const TSharedPtr<ICollectionContainer> CollectionContainer = FCollectionManagerModule::GetModule().Get().FindCollectionContainer(Collection.Container);
+	if (!CollectionContainer.IsValid())
+	{
+		CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerWarning(FText::Format(CollectionManagerScriptingSubsystemUtil::FConstants::Get().ContainerNotFound, { FText::FromName(Collection.Container) }));
+		return false;
+	}
+
+	if (!CollectionContainer->CollectionExists(Collection.Name, CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(Collection.ShareType)))
+	{
+		CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerWarning(FText::Format(CollectionManagerScriptingSubsystemUtil::FConstants::Get().CollectionNotFound,
+			{ FText::FromName(Collection.Name), FText::FromString(CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_String(Collection.ShareType)), FText::FromName(Collection.Container) }));
+		return false;
+	}
+
+	TOptional<FLinearColor> Color;
+	FText Error;
+	if (!CollectionContainer->GetCollectionColor(Collection.Name, CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(Collection.ShareType), Color, &Error))
+	{
+		CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerWarning(Error);
+		return false;
+	}
+
+	if (!Color.IsSet())
+	{
+		return false;
+	}
+
+	OutColor = Color.GetValue();
+	return true;
+}
+
+bool UCollectionManagerScriptingSubsystem::SetCollectionColor(const FCollectionScriptingRef& Collection, const FLinearColor& Color)
+{
+	return SetCollectionColor(Collection, TOptional<FLinearColor>(Color));
+}
+
+bool UCollectionManagerScriptingSubsystem::ClearCollectionColor(const FCollectionScriptingRef& Collection)
+{
+	return SetCollectionColor(Collection, TOptional<FLinearColor>());
+}
+
+bool UCollectionManagerScriptingSubsystem::SetCollectionColor(const FCollectionScriptingRef& Collection, const TOptional<FLinearColor>& Color)
+{
+	const TSharedPtr<ICollectionContainer> CollectionContainer = FCollectionManagerModule::GetModule().Get().FindCollectionContainer(Collection.Container);
+	if (!CollectionContainer.IsValid())
+	{
+		CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerWarning(FText::Format(CollectionManagerScriptingSubsystemUtil::FConstants::Get().ContainerNotFound, { FText::FromName(Collection.Container) }));
+		return false;
+	}
+
+	if (!CollectionContainer->CollectionExists(Collection.Name, CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(Collection.ShareType)))
+	{
+		CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerWarning(FText::Format(CollectionManagerScriptingSubsystemUtil::FConstants::Get().CollectionNotFound,
+			{ FText::FromName(Collection.Name), FText::FromString(CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_String(Collection.ShareType)), FText::FromName(Collection.Container) }));
+		return false;
+	}
+
+	FText Error;
+	if (!CollectionContainer->SetCollectionColor(Collection.Name, CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(Collection.ShareType), Color, &Error))
+	{
+		CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerWarning(Error);
+		return false;
+	}
+
+	return true;
+}
+
 bool UCollectionManagerScriptingSubsystem::GetCollectionsContainingAsset(const FCollectionScriptingContainerSource Container, const FSoftObjectPath& AssetPath, TArray<FCollectionScriptingRef>& OutCollections)
 {
 	const TSharedPtr<ICollectionContainer> CollectionContainer = FCollectionManagerModule::GetModule().Get().FindCollectionContainer(Container.Name);
@@ -520,6 +593,39 @@ FCollectionScriptingContainerSource UCollectionManagerScriptingSubsystem::GetBas
 	Container.Title = CollectionContainer->GetCollectionSource()->GetTitle();
 
 	return Container;
+}
+
+void UCollectionManagerScriptingSubsystem::SyncBrowserToCollections(const TArray<FCollectionScriptingRef>& Collections)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	TArray<FCollectionRef> CollectionsToSync;
+	CollectionsToSync.Reserve(Collections.Num());
+	for (const FCollectionScriptingRef& Collection : Collections)
+	{
+		const TSharedPtr<ICollectionContainer> CollectionContainer = FCollectionManagerModule::GetModule().Get().FindCollectionContainer(Collection.Container);
+		if (!CollectionContainer.IsValid())
+		{
+			CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerWarning(FText::Format(CollectionManagerScriptingSubsystemUtil::FConstants::Get().ContainerNotFound, { FText::FromName(Collection.Container) }));
+			continue;
+		}
+
+		const ECollectionShareType::Type ShareType = CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(Collection.ShareType);
+		if (!CollectionContainer->CollectionExists(Collection.Name, ShareType))
+		{
+			CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerWarning(FText::Format(CollectionManagerScriptingSubsystemUtil::FConstants::Get().CollectionNotFound,
+				{ FText::FromName(Collection.Name), FText::FromString(CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_String(Collection.ShareType)), FText::FromName(Collection.Container) }));
+			continue;
+		}
+
+		CollectionsToSync.Emplace(CollectionContainer, Collection.Name, ShareType);
+	}
+
+	if (!CollectionsToSync.IsEmpty())
+	{
+		FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+		ContentBrowserModule.Get().SyncBrowserToCollections(CollectionsToSync);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -21,6 +21,7 @@ public:
 	TSharedPtr<FUICommandInfo> AddSelectedActorsCommand;
 	TSharedPtr<FUICommandInfo> SwitchOnSelectedVariantCommand;
 	TSharedPtr<FUICommandInfo> CreateThumbnailCommand;
+	TSharedPtr<FUICommandInfo> SelectThumbnailAssetCommand;
 	TSharedPtr<FUICommandInfo> LoadThumbnailCommand;
 	TSharedPtr<FUICommandInfo> ClearThumbnailCommand;
 	TSharedPtr<FUICommandInfo> AddPropertyCaptures;

@@ -87,16 +87,16 @@ namespace ChaosTest {
 				auto BoxDynamic = DynamicParticles[DynamicParticleIndex++];
 				BoxDynamic->SetGeometry(Box);
 				BoxDynamic->SetX(Offset + FVec3(x * Interval, y * Interval, Height));
-				BoxDynamic->I() = TVec3<FRealSingle>(100000.);
-				BoxDynamic->InvI() = TVec3<FRealSingle>(1. / 100000.);
+				BoxDynamic->I() = TVec3<FRealSingle>(100000.f);
+				BoxDynamic->InvI() = TVec3<FRealSingle>(1.f / 100000.f);
 				Evolution.SetPhysicsMaterial(BoxDynamic, Material);
 				ParticleHandles.Add(BoxDynamic);
 
 				auto SphereDynamic = DynamicParticles[DynamicParticleIndex++];
 				SphereDynamic->SetGeometry(Sphere);
 				SphereDynamic->SetX(Offset + FVec3(x * Interval, y * Interval, Height * (FReal)0.5));
-				SphereDynamic->I() = TVec3<FRealSingle>(100000.);
-				SphereDynamic->InvI() = TVec3<FRealSingle>(1. / 100000.);
+				SphereDynamic->I() = TVec3<FRealSingle>(100000.f);
+				SphereDynamic->InvI() = TVec3<FRealSingle>(1.f / 100000.f);
 				Evolution.SetPhysicsMaterial(SphereDynamic, Material);
 				ParticleHandles.Add(SphereDynamic);
 
@@ -139,7 +139,7 @@ namespace ChaosTest {
 			auto finish = std::chrono::high_resolution_clock::now();
 			std::chrono::duration<double> elapsed = finish - start;
 
-			//UE_LOG(LogChaos, Log, TEXT("[%d/%d] PerfTests_Sim (RealSize = %d)- Elapsed Time = %fs"), Sample, NumSamples, sizeof(FReal), elapsed.count());
+			//UE_LOGF(LogChaos, Log, "[%d/%d] PerfTests_Sim (RealSize = %d)- Elapsed Time = %fs", Sample, NumSamples, sizeof(FReal), elapsed.count());
 
 			TotalTime += elapsed.count();
 
@@ -148,7 +148,7 @@ namespace ChaosTest {
 		}
 
 		const double AvgTime = TotalTime / (double)NumSamples;
-		UE_LOG(LogChaos, Log, TEXT("[SUMMARY] PerfTests_Sim (RealSize = %d) - Min Time = %fs | Avg Time = %fs | Max Time = %fs"), sizeof(FReal), MinTime, AvgTime, MaxTime);
+		UE_LOGF(LogChaos, Log, "[SUMMARY] PerfTests_Sim (RealSize = %d) - Min Time = %fs | Avg Time = %fs | Max Time = %fs", sizeof(FReal), MinTime, AvgTime, MaxTime);
 	}
 }
 

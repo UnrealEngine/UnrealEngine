@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mac/MacPlatformFramePacer.h"
+#include "Mac/MacSystemIncludes.h"
 #include "Containers/Array.h"
 #include "HAL/ThreadingBase.h"
 #include "Misc/ConfigCacheIni.h"

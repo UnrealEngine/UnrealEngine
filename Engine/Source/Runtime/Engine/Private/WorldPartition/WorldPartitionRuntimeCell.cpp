@@ -19,6 +19,13 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionRuntimeCell)
 
+static_assert(std::is_same<std::underlying_type<EDataLayerRuntimeState>::type, uint8>::value);
+static_assert(std::is_same<std::underlying_type<EWorldPartitionRuntimeCellState>::type, uint8>::value);
+
+static_assert(static_cast<uint8>(EWorldPartitionRuntimeCellState::Unloaded) == static_cast<uint8>(EDataLayerRuntimeState::Unloaded));
+static_assert(static_cast<uint8>(EWorldPartitionRuntimeCellState::Loaded) == static_cast<uint8>(EDataLayerRuntimeState::Loaded));
+static_assert(static_cast<uint8>(EWorldPartitionRuntimeCellState::Activated) == static_cast<uint8>(EDataLayerRuntimeState::Activated));
+
 UWorldPartitionRuntimeCell::UWorldPartitionRuntimeCell(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, bIsAlwaysLoaded(false)
@@ -74,14 +81,6 @@ bool UWorldPartitionRuntimeCell::NeedsActorToCellRemapping() const
 
 void UWorldPartitionRuntimeCell::SetDataLayers(const TArray<const UDataLayerInstance*>& InDataLayerInstances)
 {
-	check(DataLayers.IsEmpty());
-	check(!ExternalDataLayerAsset);
-
-	if (InDataLayerInstances.IsEmpty())
-	{
-		return;
-	}
-
 	// Validate that we have maximum 1 External Data Layer
 	check(Algo::CountIf(InDataLayerInstances, [](const UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->IsA<UExternalDataLayerInstance>(); }) <= 1);
 	// Validate that all Data Layers are Runtime
@@ -100,16 +99,19 @@ void UWorldPartitionRuntimeCell::SetDataLayers(const TArray<const UDataLayerInst
 			return false;
 		}
 
-		return A->GetDataLayerFName().ToString() < B->GetDataLayerFName().ToString();
+		return A->GetFName().ToString() < B->GetFName().ToString();
 	});
 
 	TArray<FName> SortedDataLayerInstanceNames;
 	bool bIsFirstDataLayerExternal = false;
-	Algo::Transform(SortedDataLayerInstances, SortedDataLayerInstanceNames, [](const UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->GetDataLayerFName(); });
-	if (const UExternalDataLayerInstance* ExternalDataLayerInstance = Cast<UExternalDataLayerInstance>(SortedDataLayerInstances[0]))
+	Algo::Transform(SortedDataLayerInstances, SortedDataLayerInstanceNames, [](const UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->GetFName(); });
+	if (SortedDataLayerInstances.Num() > 0)
 	{
-		bIsFirstDataLayerExternal = true;
-		ExternalDataLayerAsset = ExternalDataLayerInstance->GetExternalDataLayerAsset();
+		if (const UExternalDataLayerInstance* ExternalDataLayerInstance = Cast<UExternalDataLayerInstance>(SortedDataLayerInstances[0]))
+		{
+			bIsFirstDataLayerExternal = true;
+			ExternalDataLayerAsset = ExternalDataLayerInstance->GetExternalDataLayerAsset();
+		}
 	}
 	DataLayers = FDataLayerInstanceNames(SortedDataLayerInstanceNames, bIsFirstDataLayerExternal);
 }
@@ -119,6 +121,15 @@ void UWorldPartitionRuntimeCell::DumpStateLog(FHierarchicalLogArchive& Ar) const
 	Ar.Printf(TEXT("Actor Count: %d"), GetActorCount());
 	Ar.Printf(TEXT("Always Loaded: %s"), IsAlwaysLoaded() ? TEXT("True") : TEXT("False"));
 	Ar.Printf(TEXT("Spatially Loaded: %s"), IsSpatiallyLoaded() ? TEXT("True") : TEXT("False"));
+
+	if (TArray<const UDataLayerInstance*> DataLayerInstances = GetDataLayerInstances(); DataLayerInstances.Num() > 0)
+	{
+		UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintfIndent(TEXT("Data Layers:")));
+		for (const UDataLayerInstance* DataLayerInstance : DataLayerInstances)
+		{
+			Ar.Printf(TEXT("%s"), *DataLayerInstance->GetDataLayerFullName());
+		}
+	}
 
 	RuntimeCellData->DumpStateLog(Ar);
 }
@@ -146,18 +157,24 @@ EDataLayerRuntimeState UWorldPartitionRuntimeCell::GetCellEffectiveWantedState(c
 {
 	if (!HasDataLayers())
 	{
-		EffectiveWantedState = EDataLayerRuntimeState::Activated;
+		UE::TWriteScopeLock WriteLock(EffectiveWantedStateLock);
+		return EffectiveWantedState = EDataLayerRuntimeState::Activated;
 	}
-	else
+
+	const int32 ResolvingDataLayersRuntimeStateEpoch = Context.GetResolvingDataLayersRuntimeStateEpoch();
 	{
-		const int32 ResolvingDataLayersRuntimeStateEpoch = Context.GetResolvingDataLayersRuntimeStateEpoch();
-		if (EffectiveWantedStateEpoch != ResolvingDataLayersRuntimeStateEpoch)
+		UE::TReadScopeLock ReadLock(EffectiveWantedStateLock);
+		if (EffectiveWantedStateEpoch == ResolvingDataLayersRuntimeStateEpoch)
 		{
-			EffectiveWantedState = Context.ResolveDataLayerRuntimeState(DataLayers);
-			EffectiveWantedStateEpoch = ResolvingDataLayersRuntimeStateEpoch;
+			return EffectiveWantedState;
 		}
 	}
 
+	// Epoch mismatch - resolve outside lock, then cache under write lock
+	const EDataLayerRuntimeState ResolvedState = Context.ResolveDataLayerRuntimeState(DataLayers);
+	UE::TWriteScopeLock WriteLock(EffectiveWantedStateLock);
+	EffectiveWantedState = ResolvedState;
+	EffectiveWantedStateEpoch = ResolvingDataLayersRuntimeStateEpoch;
 	return EffectiveWantedState;
 }
 
@@ -187,7 +204,7 @@ bool UWorldPartitionRuntimeCell::HasContentBundle() const
 
 bool UWorldPartitionRuntimeCell::ContainsDataLayer(const UDataLayerInstance* DataLayerInstance) const
 {
-	return GetDataLayersInline().Contains(DataLayerInstance->GetDataLayerFName());
+	return GetDataLayersInline().Contains(DataLayerInstance->GetFName());
 }
 
 FName UWorldPartitionRuntimeCell::GetLevelPackageName() const

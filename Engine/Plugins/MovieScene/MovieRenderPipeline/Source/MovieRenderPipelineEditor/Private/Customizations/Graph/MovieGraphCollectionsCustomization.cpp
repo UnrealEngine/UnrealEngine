@@ -417,7 +417,7 @@ void FMovieGraphConditionGroupQueryBuilder::AddQueryTypeWidgets(TWeakObjectPtr<U
 		
 		// Get the property handle for the property within the query. This is needed in order to get the name/value widgets for it.
 		TSharedPtr<IPropertyHandle> QueryPropertyHandle =
-			DetailLayoutBuilder->AddObjectPropertyData({QueryProperty->GetOwnerUObject()}, QueryProperty->GetFName());
+			DetailLayoutBuilder->AddObjectPropertyData({WeakQuery.Get()}, QueryProperty->GetFName());
 
 		if (!QueryPropertyHandle || !QueryPropertyHandle.IsValid())
 		{
@@ -463,15 +463,8 @@ FMovieGraphConditionGroupBuilder::FMovieGraphConditionGroupBuilder(IDetailLayout
 
 FName FMovieGraphConditionGroupBuilder::GetName() const
 {
-	if (WeakCollection.IsValid())
-	{
-		const TArray<UMovieGraphConditionGroup*>& ConditionGroups = WeakCollection->GetConditionGroups();
-		if (ConditionGroups.IsValidIndex(ConditionGroupIndex))
-		{
-			return FName(ConditionGroups[ConditionGroupIndex]->GetId().ToString());
-		}
-	}
-
+	// NAME_None prevents the details panel from restoring (absent) saved expansion state, which would collapse new nodes.
+	// This ensures InitiallyCollapsed() == false is respected and condition groups start expanded.
 	return NAME_None;
 }
 
@@ -489,7 +482,6 @@ void FMovieGraphConditionGroupBuilder::GenerateHeaderRowContent(FDetailWidgetRow
 	.DragDropHandler(MakeShared<FMovieGraphCollectionDragDropHandler>(bIsConditionGroup, DetailLayoutBuilder, WeakCollection.Get(), ConditionGroupIndex, InvalidQuery, InvalidQueryIndex))
 	.OverrideResetToDefault(FResetToDefaultOverride::Hide())
 	.FilterString(FText::FromString(GroupName))
-	.RowTag(GetName())
 	.PropertyHandleList({ConditionGroupProperty})
 	.NameContent()
 	[
@@ -966,9 +958,13 @@ void SMovieGraphCollectionTreeQueryTypeSelectorWidget::SetQueryType(UClass* InNe
 	
 	const int32 ExistingQueryIndex = WeakConditionGroup->GetQueries().Find(WeakQuery.Get());
 
+	// Preserve the operation type from the old query so it doesn't reset to Add.
+	const EMovieGraphConditionGroupQueryOpType PreviousOpType = WeakQuery->GetOperationType();
+
 	// Swap the old query with a new one.
 	// Add the new query at the index of the current query. If the query couldn't be found for some reason, default to the end of the array (-1)
 	UMovieGraphConditionGroupQueryBase* NewQuery = WeakConditionGroup->AddQuery(InNewQueryType, ExistingQueryIndex != INDEX_NONE ? ExistingQueryIndex : -1);
+	NewQuery->SetOperationType(PreviousOpType);
 	WeakConditionGroup->RemoveQuery(WeakQuery.Get());
 	WeakQuery = MakeWeakObjectPtr(NewQuery);
 

@@ -16,12 +16,13 @@ struct FNaniteMaterialSlot
 {
 	struct FPacked
 	{
-		uint32 Data[2];
+		uint32 Data[4];
 	};
 
 	FNaniteMaterialSlot()
 	: TriangleShadingBin(0xFFFF)
 	, VoxelShadingBin(0xFFFF)
+	, CurveShadingBin(0xFFFF)
 	, RasterBin(0xFFFF)
 	, FallbackRasterBin(0xFFFF)
 	{
@@ -32,11 +33,14 @@ struct FNaniteMaterialSlot
 		FPacked Ret;
 		Ret.Data[0] = (TriangleShadingBin | (VoxelShadingBin << 16u));
 		Ret.Data[1] = (RasterBin | (FallbackRasterBin << 16u));
+		Ret.Data[2] = (CurveShadingBin);
+		Ret.Data[3] = 0;
 		return Ret;
 	}
 
 	uint16 TriangleShadingBin;
 	uint16 VoxelShadingBin;
+	uint16 CurveShadingBin;
 	uint16 RasterBin;
 	uint16 FallbackRasterBin;
 };

@@ -585,10 +585,11 @@ void FAnimNode_SingleNode::Update_AnyThread(const FAnimationUpdateContext& Conte
 				BlendSpace, Proxy->BlendSpacePosition, Proxy->BlendSampleData, Proxy->BlendFilter, Proxy->bLooping, 
 				NewPlayRate, false, false, 1.f, /*inout*/ Proxy->CurrentTime, Proxy->MarkerTickRecord);
 			TickRecord.DeltaTimeRecord = &(Proxy->DeltaTimeRecord);
-			
+#if ANIM_TRACE_ENABLED
+			TickRecord.SourceProxy = Context.AnimInstanceProxy;
+#endif
 			SyncScope.AddTickRecord(TickRecord);
 
-			TRACE_ANIM_TICK_RECORD(Context, TickRecord);
 #if WITH_EDITORONLY_DATA
 			PreviewBasePose = BlendSpace->PreviewBasePose;
 #endif
@@ -597,10 +598,10 @@ void FAnimNode_SingleNode::Update_AnyThread(const FAnimationUpdateContext& Conte
 		{
 			FAnimTickRecord TickRecord(Sequence, Proxy->bLooping, NewPlayRate, false, 1.f, /*inout*/ Proxy->CurrentTime, Proxy->MarkerTickRecord);
 			TickRecord.DeltaTimeRecord = &(Proxy->DeltaTimeRecord);
-			
+#if ANIM_TRACE_ENABLED
+			TickRecord.SourceProxy = Context.AnimInstanceProxy;
+#endif
 			SyncScope.AddTickRecord(TickRecord);
-
-			TRACE_ANIM_TICK_RECORD(Context, TickRecord);
 
 			// if it's not looping, just set play to be false when reached to end
 			if (!Proxy->bLooping)
@@ -616,10 +617,11 @@ void FAnimNode_SingleNode::Update_AnyThread(const FAnimationUpdateContext& Conte
 		{
 			FAnimTickRecord TickRecord(Streamable, Proxy->bLooping, NewPlayRate, false, 1.f, /*inout*/ Proxy->CurrentTime, Proxy->MarkerTickRecord);
 			TickRecord.DeltaTimeRecord = &(Proxy->DeltaTimeRecord);
+#if ANIM_TRACE_ENABLED
+			TickRecord.SourceProxy = Context.AnimInstanceProxy;
+#endif
 			
 			SyncScope.AddTickRecord(TickRecord);
-
-			TRACE_ANIM_TICK_RECORD(Context, TickRecord);
 
 			// if it's not looping, just set play to be false when reached to end
 			if (!Proxy->bLooping)
@@ -635,10 +637,11 @@ void FAnimNode_SingleNode::Update_AnyThread(const FAnimationUpdateContext& Conte
 		{
 			FAnimTickRecord TickRecord(Composite, Proxy->bLooping, NewPlayRate, false, 1.f, /*inout*/ Proxy->CurrentTime, Proxy->MarkerTickRecord);
 			TickRecord.DeltaTimeRecord = &(Proxy->DeltaTimeRecord);
+#if ANIM_TRACE_ENABLED
+			TickRecord.SourceProxy = Context.AnimInstanceProxy;
+#endif
 			
 			SyncScope.AddTickRecord(TickRecord);
-
-			TRACE_ANIM_TICK_RECORD(Context, TickRecord);
 
 			// if it's not looping, just set play to be false when reached to end
 			if (!Proxy->bLooping)
@@ -677,10 +680,11 @@ void FAnimNode_SingleNode::Update_AnyThread(const FAnimationUpdateContext& Conte
 		{
 			FAnimTickRecord TickRecord(PoseAsset, 1.f);
 			TickRecord.DeltaTimeRecord = &(Proxy->DeltaTimeRecord);
+#if ANIM_TRACE_ENABLED
+			TickRecord.SourceProxy = Context.AnimInstanceProxy;
+#endif
 
 			SyncScope.AddTickRecord(TickRecord);
-
-			TRACE_ANIM_TICK_RECORD(Context, TickRecord);
 		}
 	}
 

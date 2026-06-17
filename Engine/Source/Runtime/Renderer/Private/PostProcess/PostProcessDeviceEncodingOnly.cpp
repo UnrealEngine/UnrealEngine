@@ -7,17 +7,15 @@
 #include "PostProcess/PostProcessDeviceEncodingOnly.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "EngineGlobals.h"
-#include "ScenePrivate.h"
-#include "RendererModule.h"
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessCombineLUTs.h"
 #include "PostProcess/PostProcessMobile.h"
-#include "PostProcess/PostProcessing.h"
 #include "ClearQuad.h"
 #include "PipelineStateCache.h"
 #include "HDRHelper.h"
 #include "ACESUtils.h"
+#include "SceneRendering.h"
 
 namespace
 {
@@ -41,18 +39,22 @@ FDeviceEncodingOnlyOutputDeviceParameters GetDeviceEncodingOnlyOutputDeviceParam
 	static TConsoleVariableData<float>* CVarOutputGamma = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.TonemapperGamma"));
 
 	EDisplayOutputFormat OutputDeviceValue;
+	bool bIsHDR;
 
 	if (Family.SceneCaptureSource == SCS_FinalColorHDR)
 	{
 		OutputDeviceValue = EDisplayOutputFormat::HDR_LinearNoToneCurve;
+		bIsHDR = true;
 	}
 	else if (Family.SceneCaptureSource == SCS_FinalToneCurveHDR)
 	{
 		OutputDeviceValue = EDisplayOutputFormat::HDR_LinearWithToneCurve;
+		bIsHDR = true;
 	}
 	else
 	{
 		OutputDeviceValue = Family.RenderTarget->GetDisplayOutputFormat();
+		bIsHDR = Family.RenderTarget->GetSceneHDREnabled();
 	}
 
 	float Gamma = CVarOutputGamma->GetValueOnRenderThread();
@@ -67,6 +69,7 @@ FDeviceEncodingOnlyOutputDeviceParameters GetDeviceEncodingOnlyOutputDeviceParam
 	if (Gamma > 0.0f && (OutputDeviceValue == EDisplayOutputFormat::SDR_sRGB || OutputDeviceValue == EDisplayOutputFormat::SDR_Rec709))
 	{
 		OutputDeviceValue = EDisplayOutputFormat::SDR_ExplicitGammaMapping;
+		bIsHDR = false;
 	}
 
 	FVector InvDisplayGammaValue;
@@ -78,7 +81,10 @@ FDeviceEncodingOnlyOutputDeviceParameters GetDeviceEncodingOnlyOutputDeviceParam
 	Parameters.InverseGamma = (FVector3f)InvDisplayGammaValue;
 	Parameters.OutputDevice = static_cast<uint32>(OutputDeviceValue);
 	Parameters.OutputGamut = static_cast<uint32>(Family.RenderTarget->GetDisplayColorGamut());
-	Parameters.OutputMaxLuminance = HDRGetDisplayMaximumLuminance();
+	static const IConsoleVariable* const CVarHDRDisplayOverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
+	Parameters.OutputMaxLuminance = CVarHDRDisplayOverrideOSMaxLuminance->GetBool() ?
+		(bIsHDR ? HDRGetDisplayMaximumLuminance() : 100.f) :
+		Family.RenderTarget->GetMaximumLuminanceInNits();
 	return Parameters;
 }
 
@@ -91,6 +97,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDeviceEncodingACESTonemapShaderParameters, )
 	SHADER_PARAMETER(float, ACESCoefsHigh_4)
 	SHADER_PARAMETER(float, ACESSceneColorMultiplier)
 	SHADER_PARAMETER(float, ACESGamutCompression)
+	SHADER_PARAMETER(uint32, bScaleWhite)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESReachTable)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGamutTable)
 	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGammaTable)
@@ -106,6 +113,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDeviceEncodingOnlyParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ColorTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, ColorSampler)
 	SHADER_PARAMETER(float, EditorNITLevel)
+	SHADER_PARAMETER(float, TotalSceneColorMultiplier)
 END_SHADER_PARAMETER_STRUCT()
 
 class FDeviceEncodingOnlyPS : public FGlobalShader
@@ -160,6 +168,8 @@ public:
 };
 
 IMPLEMENT_GLOBAL_SHADER(FDeviceEncodingOnlyCS, "/Engine/Private/PostProcessDeviceEncodingOnly.usf", "MainCS", SF_Compute);
+
+extern uint32 DoesGamutWhitePointMatch(uint32 OutputGamut, const UE::Color::FColorSpace& ColorSpace);
 
 FScreenPassTexture AddDeviceEncodingOnlyPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FDeviceEncodingOnlyInputs& Inputs)
 {
@@ -223,10 +233,14 @@ FScreenPassTexture AddDeviceEncodingOnlyPass(FRDGBuilder& GraphBuilder, const FV
 	CommonParameters.OutputDevice = GetDeviceEncodingOnlyOutputDeviceParameters(ViewFamily);
 	CommonParameters.Color = GetScreenPassTextureViewportParameters(SceneColorViewport);
 	CommonParameters.Output = GetScreenPassTextureViewportParameters(OutputViewport);
+
 	GetACESTonemapParameters(CommonParameters.ACESTonemapParameters);
+	const UE::Color::FColorSpace& LimitingColorSpace = ViewFamily.RenderTarget->GetLimitingColorSpace();
+	CommonParameters.ACESTonemapParameters.bScaleWhite = !DoesGamutWhitePointMatch(CommonParameters.OutputDevice.OutputGamut, LimitingColorSpace);
 	UE::Color::ACES::GetTransformResources(
 		GraphBuilder,
-		HDRGetDisplayMaximumLuminance(),
+		CommonParameters.OutputDevice.OutputMaxLuminance,
+		LimitingColorSpace,
 		CommonParameters.ACESTonemapParameters.ACESReachTable,
 		CommonParameters.ACESTonemapParameters.ACESGamutTable,
 		CommonParameters.ACESTonemapParameters.ACESGammaTable
@@ -235,6 +249,9 @@ FScreenPassTexture AddDeviceEncodingOnlyPass(FRDGBuilder& GraphBuilder, const FV
 	CommonParameters.ColorTexture = Inputs.SceneColor.Texture;
 	CommonParameters.ColorSampler = BilinearClampSampler;
 	CommonParameters.EditorNITLevel = EditorNITLevel;
+
+	const float HDRPaperWhiteRatio = ViewFamily.RenderTarget->GetHDRPaperWhiteInNits() / 203.f;
+	CommonParameters.TotalSceneColorMultiplier = HDRPaperWhiteRatio * CommonParameters.ACESTonemapParameters.ACESSceneColorMultiplier;
 
 	// Generate permutation vector for the desktop tonemapper.
 	DeviceEncodingOnlyPermutation::FDesktopDomain DesktopPermutationVector;

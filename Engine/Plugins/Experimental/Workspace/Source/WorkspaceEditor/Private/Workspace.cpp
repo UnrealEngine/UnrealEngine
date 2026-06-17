@@ -17,6 +17,12 @@ REGISTER_ASSETDEPENDENCY_GATHERER(FExternalAssetDependencyGatherer, UWorkspace);
 
 bool UWorkspace::AddAsset(const FAssetData& InAsset, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	if (!GetSchema()->SupportsMultipleAssets() && !AssetEntries.IsEmpty())
+	{
+		ReportError(TEXT("UWorkspace::AddAssets: Schema does not support adding multiple assets."));
+		return false;
+	}
+	
 	if(!IsAssetSupported(InAsset))
 	{
 		ReportError(TEXT("UWorkspace::AddAsset: Unsupported asset supplied."));
@@ -28,11 +34,14 @@ bool UWorkspace::AddAsset(const FAssetData& InAsset, bool bSetupUndoRedo, bool b
 		Modify(false);
 	}
 
-	int32 NewIndex = INDEX_NONE; 
-	if (!AssetEntries.ContainsByPredicate([&InAsset](const UWorkspaceAssetEntry* AssetEntry)-> bool
-	{
-		return AssetEntry->Asset.ToSoftObjectPath() == InAsset.ToSoftObjectPath();
-	}))
+	int32 NewIndex = INDEX_NONE;
+
+	const bool bAssetNotInWorkspace = !AssetEntries.ContainsByPredicate([&InAsset](const UWorkspaceAssetEntry* AssetEntry)-> bool
+		{
+			return AssetEntry->Asset.ToSoftObjectPath() == InAsset.ToSoftObjectPath();
+		});
+
+	if (bAssetNotInWorkspace)
 	{
 		// If we are a transient asset, dont use external packages
 		const UObject* Asset = InAsset.GetAsset();
@@ -40,7 +49,14 @@ bool UWorkspace::AddAsset(const FAssetData& InAsset, bool bSetupUndoRedo, bool b
 		if(!Asset->HasAnyFlags(RF_Transient))
 		{
 			UWorkspaceAssetEntry* NewEntry = NewObject<UWorkspaceAssetEntry>(this, UWorkspaceAssetEntry::StaticClass(), NAME_None, RF_Transactional);
-			FExternalPackageHelper::SetPackagingMode(NewEntry, this, true, false, PKG_None);
+
+			// Only use external packaging when this workspace is savable otherwise
+			// we want assets housed in our transient workspace.
+			if (GetSchema()->CanSaveWorkspace())
+			{
+				check(!HasAnyFlags(RF_Transient));
+				FExternalPackageHelper::SetPackagingMode(NewEntry, this, true, false, PKG_None);
+			}
 
 			NewEntry->Asset = TSoftObjectPtr<UObject>(InAsset.GetSoftObjectPath());
 			NewIndex = AssetEntries.Add(NewEntry);
@@ -120,6 +136,14 @@ bool UWorkspace::AddAssets(const TArray<UObject*>& InAssets, bool bSetupUndoRedo
 
 bool UWorkspace::RemoveAsset(const FAssetData& InAsset, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	const bool bIsRootLevelAsset = GetRootAsset() == InAsset.GetAsset();
+	
+	if (bIsRootLevelAsset)
+	{
+		ReportError(TEXT("UWorkspace::RemoveAsset: Cannot remove the root-level asset."));
+		return false;
+	}
+
 	if(!IsAssetSupported(InAsset))
 	{
 		ReportError(TEXT("UWorkspace::RemoveAsset: Unsupported asset supplied."));
@@ -139,7 +163,7 @@ bool UWorkspace::RemoveAsset(const FAssetData& InAsset, bool bSetupUndoRedo, boo
 	if (EntryIndex != INDEX_NONE)
 	{
 		UWorkspaceAssetEntry* EntryToRemove = AssetEntries[EntryIndex];		
-		check(AssetEntries.Remove(EntryToRemove) == 1);
+		verify(AssetEntries.Remove(EntryToRemove) == 1);
 		EntryToRemove->MarkAsGarbage();
 		EntryToRemove->MarkPackageDirty();
 		
@@ -244,6 +268,8 @@ UWorkspaceState* UWorkspace::GetState() const
 
 void UWorkspace::BroadcastModified()
 {
+	EntriesAssetData.Reset();
+	
 	if(!bSuspendNotifications)
 	{
 		ModifiedDelegate.Broadcast(this);
@@ -260,16 +286,26 @@ void UWorkspace::GetAssets(TArray<TObjectPtr<UObject>>& OutAssets) const
 			{
 				OutAssets.Add(Asset);
 			}
-		}	
+		}
 	}
 }
 
-void UWorkspace::GetAssetDataEntries(TArray<FAssetData>& OutAssetDataEntries) const
+TConstArrayView<FAssetData> UWorkspace::GetAssetDataEntriesView(bool bRefresh) const
 {
-	FARFilter Filter;
-	Algo::Transform(AssetEntries, Filter.SoftObjectPaths, [](const UWorkspaceAssetEntry* AssetEntry) { return AssetEntry != nullptr ? AssetEntry->Asset.ToSoftObjectPath() : nullptr; });
-	const IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
-	AssetRegistry.GetAssets(Filter, OutAssetDataEntries);
+	if (EntriesAssetData.Num() == 0 || bRefresh)
+	{
+		EntriesAssetData.Reset();
+		const IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
+		for (const UWorkspaceAssetEntry* AssetEntry : AssetEntries)
+		{
+			if (AssetEntry != nullptr)
+			{
+				EntriesAssetData.Add(AssetRegistry.GetAssetByObjectPath(AssetEntry->Asset.ToSoftObjectPath()));
+			}
+		}
+	}
+	
+	return EntriesAssetData;
 }
 
 bool UWorkspace::HasValidEntries() const
@@ -305,6 +341,8 @@ void UWorkspace::PostLoadExternalPackages()
 		check(IsValid(InLoadedEntry));
 		AssetEntries.Add(InLoadedEntry);
 	});
+
+	EntriesAssetData.Reset();
 }
 
 void UWorkspace::Serialize(FArchive& Ar)
@@ -370,4 +408,19 @@ void UWorkspace::PostDuplicate(bool bDuplicateForPIE)
 	Super::PostDuplicate(bDuplicateForPIE);
 
 	Guid = FGuid::NewGuid();
+}
+
+UObject* UWorkspace::GetRootAsset() const
+{
+	if (!GetSchema()->HasPersistentRootAsset())
+	{
+		return nullptr;
+	}
+
+	check(!AssetEntries.IsEmpty());
+	UWorkspaceAssetEntry* RootAssetEntry = AssetEntries[0];
+	UObject* RootAsset = RootAssetEntry->Asset.LoadSynchronous();
+	check(RootAsset);
+	
+	return RootAsset;
 }

@@ -11,7 +11,13 @@
 #include "UObject/ObjectRedirector.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/PurgingReferenceCollector.h"
+
+#if WITH_EDITOR
+#include "CoreGlobals.h"
+#include "ObjectTools.h"
+#endif
 
 #if WITH_PYTHON
 
@@ -33,6 +39,7 @@ void FPyReferenceCollector::RemoveWrappedInstance(FPyWrapperBase* InInstance)
 
 void FPyReferenceCollector::AddReferencedObjects(FReferenceCollector& InCollector)
 {
+	if (!PythonWrappedInstances.IsEmpty())
 	{
 		FPyScopedGIL GIL;
 		for (FPyWrapperBase* PythonWrappedInstance : PythonWrappedInstances)
@@ -69,7 +76,7 @@ void FPyReferenceCollector::PurgeUnrealObjectReferences(const TArrayView<const U
 			ForEachObjectWithOuter(Object, [&PurgingReferenceCollector](UObject* InnerObject)
 			{
 				PurgingReferenceCollector.AddObjectToPurge(InnerObject);
-			}, true);
+			}, EGetObjectsFlags::IncludeNestedObjects);
 		}
 	}
 
@@ -81,6 +88,28 @@ void FPyReferenceCollector::PurgeUnrealObjectReferences(const TArrayView<const U
 
 void FPyReferenceCollector::PurgeUnrealGeneratedTypes()
 {
+#if WITH_EDITOR
+	// Only do the reference cleaning when the editor is not shuthing down to avoid wasting time.
+	if (!IsEngineExitRequested())
+	{
+		// Preclean to only grab the object that are refered by other systems
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+		TArray<UObject*> PythonObjectInstances;
+		ForEachObjectOfClass(UPythonGeneratedClass::StaticClass(), [&PythonObjectInstances](UObject* InObject)
+			{
+				UPythonGeneratedClass* PythonGeneratedClass = CastChecked<UPythonGeneratedClass>(InObject);
+				ForEachObjectOfClass(PythonGeneratedClass, [&PythonObjectInstances](UObject* InInnerObject)
+					{
+						PythonObjectInstances.Add(InInnerObject);
+					}, false, RF_NoFlags, EInternalObjectFlags::Native);
+			}, false, RF_ClassDefaultObject, EInternalObjectFlags::Native);
+
+		ObjectTools::ForceReplaceReferences(nullptr, PythonObjectInstances);
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	}
+#endif //WITH_EDITOR
+
 	FPurgingReferenceCollector PurgingReferenceCollector;
 	TArray<FWeakObjectPtr> WeakReferencesToPurgedObjects;
 
@@ -199,10 +228,8 @@ void FPyReferenceCollector::PurgeUnrealGeneratedTypes()
 
 	if (PurgingReferenceCollector.HasObjectToPurge())
 	{
-		Py_BEGIN_ALLOW_THREADS
 		AddReferencedObjects(PurgingReferenceCollector);
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
-		Py_END_ALLOW_THREADS
 
 		for (const FWeakObjectPtr& WeakReferencesToPurgedObject : WeakReferencesToPurgedObjects)
 		{
@@ -210,16 +237,21 @@ void FPyReferenceCollector::PurgeUnrealGeneratedTypes()
 			{
 				if (IPythonResourceOwner* PythonResourceOwner = Cast<IPythonResourceOwner>(FailedToPurgeObject))
 				{
-					UE_LOG(LogPython, Display, TEXT("Object '%s' was externally referenced when shutting down Python. Forcibly releasing its Python resources!"), *FailedToPurgeObject->GetPathName());
+					UE_LOGF(LogPython, Display, "Object '%ls' was externally referenced when shutting down Python. Forcibly releasing its Python resources!", *FailedToPurgeObject->GetPathName());
 					PythonResourceOwner->ReleasePythonResources();
 				}
 				else
 				{
-					UE_LOG(LogPython, Warning, TEXT("Object '%s' was externally referenced when shutting down Python and could not gracefully cleaned-up. This may lead to crashes!"), *FailedToPurgeObject->GetPathName());
+					UE_LOGF(LogPython, Warning, "Object '%ls' was externally referenced when shutting down Python and could not gracefully cleaned-up. This may lead to crashes!", *FailedToPurgeObject->GetPathName());
 				}
 			}
 		}
 	}
+}
+
+void FPyReferenceCollector::Shutdown()
+{
+	PythonWrappedInstances.Reset();
 }
 
 void FPyReferenceCollector::AddReferencedObjectsFromDelegate(FReferenceCollector& InCollector, FScriptDelegate& InDelegate)
@@ -296,22 +328,22 @@ void FPyReferenceCollector::AddReferencedObjectsFromPropertyInternal(FReferenceC
 	{
 		if (EnumHasAnyFlags(InFlags, EPyReferenceCollectorFlags::IncludeInterfaces))
 		{
-		  for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
-		  {
-			  void* ValuePtr = CastProp->ContainerPtrToValuePtr<void>(InBaseAddr, ArrIndex);
-			  UObject* CurObjVal = CastProp->GetPropertyValue(ValuePtr).GetObject();
-			  if (CurObjVal)
-			  {
-				  TObjectPtr<UObject> NewObjVal = CurObjVal;
-          InCollector.AddReferencedObject(NewObjVal);
-  
-				  if (NewObjVal != CurObjVal)
-				  {
-					  OutValueChanged = true;
-					  CastProp->SetPropertyValue(ValuePtr, FScriptInterface(NewObjVal, NewObjVal ? NewObjVal->GetInterfaceAddress(CastProp->InterfaceClass) : nullptr));
-				  }
-			  }
-		  }
+			for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
+			{
+				void* ValuePtr = CastProp->ContainerPtrToValuePtr<void>(InBaseAddr, ArrIndex);
+				UObject* CurObjVal = CastProp->GetPropertyValue(ValuePtr).GetObject();
+				if (CurObjVal)
+				{
+					TObjectPtr<UObject> NewObjVal = CurObjVal;
+					InCollector.AddReferencedObject(NewObjVal);
+
+					if (NewObjVal != CurObjVal)
+					{
+						OutValueChanged = true;
+						CastProp->SetPropertyValue(ValuePtr, FScriptInterface(NewObjVal, NewObjVal ? NewObjVal->GetInterfaceAddress(CastProp->InterfaceClass) : nullptr));
+					}
+				}
+			}
 		}
 		return;
 	}
@@ -332,8 +364,8 @@ void FPyReferenceCollector::AddReferencedObjectsFromPropertyInternal(FReferenceC
 	{
 		if (EnumHasAnyFlags(InFlags, EPyReferenceCollectorFlags::IncludeDelegates))
 		{
-		for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
-		{
+			for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
+			{
 				FScriptDelegate* Value = CastProp->GetPropertyValuePtr(CastProp->ContainerPtrToValuePtr<void>(InBaseAddr, ArrIndex));
 				AddReferencedObjectsFromDelegate(InCollector, *Value);
 			}
@@ -360,13 +392,13 @@ void FPyReferenceCollector::AddReferencedObjectsFromPropertyInternal(FReferenceC
 	{
 		if (EnumHasAnyFlags(InFlags, EPyReferenceCollectorFlags::IncludeArrays))
 		{
-		for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
-		{
-			FScriptArrayHelper_InContainer ScriptArrayHelper(CastProp, InBaseAddr, ArrIndex);
-
-			const int32 ElementCount = ScriptArrayHelper.Num();
-			for (int32 ElementIndex = 0; ElementIndex < ElementCount; ++ElementIndex)
+			for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
 			{
+				FScriptArrayHelper_InContainer ScriptArrayHelper(CastProp, InBaseAddr, ArrIndex);
+
+				const int32 ElementCount = ScriptArrayHelper.Num();
+				for (int32 ElementIndex = 0; ElementIndex < ElementCount; ++ElementIndex)
+				{
 					AddReferencedObjectsFromPropertyInternal(InCollector, CastProp->Inner, ScriptArrayHelper.GetRawPtr(ElementIndex), InFlags, OutValueChanged);
 				}
 			}
@@ -378,21 +410,21 @@ void FPyReferenceCollector::AddReferencedObjectsFromPropertyInternal(FReferenceC
 	{
 		if (EnumHasAnyFlags(InFlags, EPyReferenceCollectorFlags::IncludeSets))
 		{
-		for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
-		{
-			bool bSetValuesChanged = false;
-			FScriptSetHelper_InContainer ScriptSetHelper(CastProp, InBaseAddr, ArrIndex);
-			for (FScriptSetHelper::FIterator It(ScriptSetHelper); It; ++It)
+			for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
 			{
-				AddReferencedObjectsFromPropertyInternal(InCollector, ScriptSetHelper.GetElementProperty(), ScriptSetHelper.GetElementPtr(It), InFlags, bSetValuesChanged);
-			}
+				bool bSetValuesChanged = false;
+				FScriptSetHelper_InContainer ScriptSetHelper(CastProp, InBaseAddr, ArrIndex);
+				for (FScriptSetHelper::FIterator It(ScriptSetHelper); It; ++It)
+				{
+					AddReferencedObjectsFromPropertyInternal(InCollector, ScriptSetHelper.GetElementProperty(), ScriptSetHelper.GetElementPtr(It), InFlags, bSetValuesChanged);
+				}
 
-			if (bSetValuesChanged)
-			{
-				OutValueChanged = true;
-				ScriptSetHelper.Rehash();
+				if (bSetValuesChanged)
+				{
+					OutValueChanged = true;
+					ScriptSetHelper.Rehash();
+				}
 			}
-		}
 		}
 		return;
 	}
@@ -401,28 +433,41 @@ void FPyReferenceCollector::AddReferencedObjectsFromPropertyInternal(FReferenceC
 	{
 		if (EnumHasAnyFlags(InFlags, EPyReferenceCollectorFlags::IncludeMaps))
 		{
-		for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
-		{
-			bool bMapKeysChanged = false;
-			bool bMapValuesChanged = false;
-			FScriptMapHelper_InContainer ScriptMapHelper(CastProp, InBaseAddr, ArrIndex);
-
-			for (FScriptMapHelper::FIterator It(ScriptMapHelper); It; ++It)
+			for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
 			{
+				bool bMapKeysChanged = false;
+				bool bMapValuesChanged = false;
+				FScriptMapHelper_InContainer ScriptMapHelper(CastProp, InBaseAddr, ArrIndex);
+
+				for (FScriptMapHelper::FIterator It(ScriptMapHelper); It; ++It)
+				{
 					// Note: We use the pair pointer below as AddReferencedObjectsFromPropertyInternal expects a base address and the key/value property will apply the correct offset from the base
 					AddReferencedObjectsFromPropertyInternal(InCollector, ScriptMapHelper.GetKeyProperty(), ScriptMapHelper.GetPairPtr(It), InFlags, bMapKeysChanged);
 					AddReferencedObjectsFromPropertyInternal(InCollector, ScriptMapHelper.GetValueProperty(), ScriptMapHelper.GetPairPtr(It), InFlags, bMapValuesChanged);
-			}
+				}
 
-			if (bMapKeysChanged || bMapValuesChanged)
-			{
-				OutValueChanged = true;
-				if (bMapKeysChanged)
+				if (bMapKeysChanged || bMapValuesChanged)
 				{
-					ScriptMapHelper.Rehash();
+					OutValueChanged = true;
+					if (bMapKeysChanged)
+					{
+						ScriptMapHelper.Rehash();
+					}
 				}
 			}
 		}
+		return;
+	}
+
+	if (const FOptionalProperty* CastProp = CastField<FOptionalProperty>(InProp))
+	{
+		for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
+		{
+			void* ValuePtr = CastProp->ContainerPtrToValuePtr<void>(InBaseAddr, ArrIndex);
+			if (CastProp->IsSet(ValuePtr))
+			{
+				AddReferencedObjectsFromPropertyInternal(InCollector, CastProp->GetValueProperty(), CastProp->GetValuePointerForReadOrReplace(ValuePtr), InFlags, OutValueChanged);
+			}
 		}
 		return;
 	}

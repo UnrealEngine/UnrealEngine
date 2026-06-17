@@ -157,7 +157,7 @@ void UOnsetNRT::GetChannelOnsetsBetweenTimes(const float InStartSeconds, const f
 		if (!OnsetResult->ContainsChannel(InChannel))
 		{
 			// invalid channel index.
-			UE_LOG(LogAudioSynesthesia, Warning, TEXT("OnsetNRT does not contain channel %d"), InChannel);
+			UE_LOGF(LogAudioSynesthesia, Warning, "OnsetNRT does not contain channel %d", InChannel);
 			return;
 		}
 
@@ -178,7 +178,7 @@ void UOnsetNRT::GetNormalizedChannelOnsetsBetweenTimes(const float InStartSecond
 		if (!OnsetResult->ContainsChannel(InChannel))
 		{
 			// Invalid channel index.
-			UE_LOG(LogAudioSynesthesia, Warning, TEXT("OnsetNRT does not contain channel %d"), InChannel);
+			UE_LOGF(LogAudioSynesthesia, Warning, "OnsetNRT does not contain channel %d", InChannel);
 			return;
 		}
 

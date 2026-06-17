@@ -10,7 +10,7 @@
 #include "Nodes/RigVMFunctionEntryNode.h"
 #include "Nodes/RigVMFunctionReturnNode.h"
 #include "RigVMCompiler/RigVMAST.h"
-#include "UObject/Interface.h"
+#include "ScribbleGraph.h"
 #include "RigVMGraph.generated.h"
 
 #define UE_API RIGVMDEVELOPER_API
@@ -151,6 +151,10 @@ public:
     UFUNCTION(BlueprintCallable, Category = RigVMGraph)
     UE_API TArray<FRigVMGraphVariableDescription> GetOutputArguments() const;
 
+	// Returns the input variables of this function
+	UFUNCTION(BlueprintCallable, Category = RigVMGraph)
+	UE_API TArray<FRigVMGraphVariableDescription> GetInputVariables() const;
+
 	// Returns the schema used by this graph
 	UFUNCTION(BlueprintCallable, Category = RigVMGraph)
 	UE_API URigVMSchema* GetSchema() const;
@@ -190,6 +194,8 @@ public:
 	UE_API TArray<FRigVMGraphSection> GetMatchingSections(const FRigVMGraphSection& InSection) const;
 	UE_API void UpdateSections(bool bForce = false);
 
+	UE_API TSharedPtr<FScribbleGraphData> SetupScribbleGraph(bool bCreateIfMissing = false);
+	
 private:
 
 	FRigVMGraphModifiedEvent ModifiedEvent;
@@ -243,16 +249,24 @@ private:
 	TArray<FRigVMGraphSection> SectionsMatchingTheSelection;
 
 	UE_API bool IsNameAvailable(const FString& InName) const;
+	UE_API bool IsNameAvailable(FName InName) const;
+
+	UPROPERTY()
+	FScribbleGraph ScribbleGraph;
 
 	friend class URigVMController;
 	friend class URigVMBlueprint;
-	friend class IRigVMAssetInterface;
+	friend class IRigVMEditorAssetInterface;
 	friend class FRigVMControllerCompileBracketScope;
 	friend class URigVMCompiler;
 	friend class URigVMSchema;
 	friend class URigVMNode;
 	friend struct FRigVMClient;
 	friend struct FRigVMControllerObjectFactory;
+	friend class FRigVMFunctionArgumentLayout;
+	friend class FRigVMFunctionArgumentReorderDragDropHandler;
+	friend class FRigVMGraphDetailCustomizationImpl;
+	friend class URigVMLibraryNode;
 };
 
 #undef UE_API

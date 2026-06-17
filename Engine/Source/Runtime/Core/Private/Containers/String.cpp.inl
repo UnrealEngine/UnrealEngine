@@ -11,6 +11,10 @@
  *********************************************************************************************************************/
 #define UE_INCLUDETOOL_IGNORE_INCONSISTENT_STATE
 
+#if PLATFORM_MAC
+#include <MacTypes.h>
+#endif
+
 #ifndef UE_STRING_CLASS
 	#error "String.cpp.inl should only be included after defining UE_STRING_CLASS"
 #endif
@@ -19,6 +23,10 @@
 #endif
 #ifndef UE_STRING_CHARTYPE_IS_TCHAR
 	#error "String.cpp.inl should only be included after defining UE_STRING_CHARTYPE_IS_TCHAR"
+#endif
+
+#if PLATFORM_APPLE
+#import <CoreFoundation/CoreFoundation.h>
 #endif
 
  /* String implementation
@@ -43,7 +51,7 @@ namespace UE::Core::Private
 				break;
 			}
 
-			if (!Compare(*Target, WCh))
+			if (TargetLength == 0 || !Compare(*Target, WCh))
 			{
 				return false;
 			}
@@ -54,14 +62,22 @@ namespace UE::Core::Private
 			--WildcardLength;
 		}
 
-		// Test for common suffix
+		// Test for common suffix. If we make it here, WildcardLength != 0, and *Wildcard
+		// is an actual wildcard character. (Postcondition of previous loop.)
 		const UE_STRING_CHARTYPE* TPtr = Target   + TargetLength;
 		const UE_STRING_CHARTYPE* WPtr = Wildcard + WildcardLength;
 		for (;;)
 		{
+			if (TargetLength == 0)
+			{
+				break;
+			}
+
 			--TPtr;
 			--WPtr;
 
+			// Since *Wildcard is a wildcard character, which we will dereference here when
+			// WildcardLength is 1, we know we won't decrement WildcardLength past 1.
 			UE_STRING_CHARTYPE WCh = *WPtr;
 			if (WCh == CHARTEXT(UE_STRING_CHARTYPE, '*') || WCh == CHARTEXT(UE_STRING_CHARTYPE, '?'))
 			{
@@ -75,11 +91,6 @@ namespace UE::Core::Private
 
 			--TargetLength;
 			--WildcardLength;
-
-			if (TargetLength == 0)
-			{
-				break;
-			}
 		}
 
 		// Match * against anything and ? against single (and zero?) chars
@@ -349,19 +360,39 @@ NSString* UE_STRING_CLASS::GetNSString() const
 }
 #endif
 
+#if PLATFORM_APPLE && UE_STRING_CHARTYPE_IS_TCHAR
+
+#include "Apple/AppleStringUtils.h"
+#include "Misc/AssertionMacros.h"
+UE_STRING_CLASS::UE_STRING_CLASS(const CFStringRef In)
+{
+	uint32_t StringLength = In ? CFStringGetLength(In) : 0;
+
+	if (StringLength > 0)
+	{
+		// Convert the NSString data into the native TCHAR format for UE4
+		// This returns a buffer of bytes, but they can be safely cast to a buffer of TCHARs
+		const CFStringEncoding Encoding = kCFStringEncodingUTF16LE;
+		CFRange Range = CFRangeMake(0, StringLength);
+		CFIndex BytesNeeded;
+		if (CFStringGetBytes(In, Range, Encoding, '?', false, NULL, 0, &BytesNeeded) > 0)
+		{
+			const size_t Length = BytesNeeded / sizeof(TCHAR);
+			Data.Reserve(Length + 1);
+			Data.AddUninitialized(Length + 1);
+			CFStringGetBytes(In, Range, Encoding, '?', false, (uint8*)Data.GetData(), Length * sizeof(TCHAR) + 1, NULL);
+			Data[Length] = 0;
+		}
+	}
+}
+
+#endif
+
 #if PLATFORM_APPLE
 /** Convert string to bridgeable CFString */
 CFStringRef UE_STRING_CLASS::GetCFString() const
 {
-    CFStringRef OutString;
-    
-#if PLATFORM_TCHAR_IS_4_BYTES
-    OutString = CFStringCreateWithBytes(kCFAllocatorDefault, (UInt8*)Data.GetData(), Len() * sizeof(ElementType), kCFStringEncodingUTF32LE, false);
-#else
-    OutString = CFStringCreateWithBytes(kCFAllocatorDefault, (UInt8*)Data.GetData(), Len() * sizeof(ElementType), kCFStringEncodingUTF16LE, false);
-#endif
-    
-    return OutString;
+	return CFStringCreateWithBytes(kCFAllocatorDefault, (UInt8*)Data.GetData(), Len() * sizeof(ElementType), kCFStringEncodingUTF16LE, false);
 }
 #endif
 
@@ -714,7 +745,7 @@ namespace UE::String::Private
 {
 
 template <typename LhsType, typename RhsType>
-[[nodiscard]] FORCEINLINE UE_STRING_CLASS PREPROCESSOR_JOIN(ConcatStrings_, UE_STRING_CLASS)(LhsType&& Lhs, RhsType&& Rhs)
+[[nodiscard]] FORCEINLINE UE_STRING_CLASS UE_JOIN(ConcatStrings_, UE_STRING_CLASS)(LhsType&& Lhs, RhsType&& Rhs)
 {
 	Lhs.CheckInvariants();
 	Rhs.CheckInvariants();
@@ -733,7 +764,7 @@ template <typename LhsType, typename RhsType>
 }
 
 template <typename LhsCharType, typename RhsType>
-[[nodiscard]] FORCEINLINE UE_STRING_CLASS PREPROCESSOR_JOIN(ConcatRangeString_, UE_STRING_CLASS)(const LhsCharType* Lhs, int32 LhsLen, RhsType&& Rhs)
+[[nodiscard]] FORCEINLINE UE_STRING_CLASS UE_JOIN(ConcatRangeString_, UE_STRING_CLASS)(const LhsCharType* Lhs, int32 LhsLen, RhsType&& Rhs)
 {
 	using ElementType = UE_STRING_CLASS::ElementType;
 
@@ -762,7 +793,7 @@ template <typename LhsCharType, typename RhsType>
 }
 
 template <typename LhsType, typename RhsCharType>
-[[nodiscard]] FORCEINLINE UE_STRING_CLASS PREPROCESSOR_JOIN(ConcatStringRange_, UE_STRING_CLASS)(LhsType&& Lhs, const RhsCharType* Rhs, int32 RhsLen)
+[[nodiscard]] FORCEINLINE UE_STRING_CLASS UE_JOIN(ConcatStringRange_, UE_STRING_CLASS)(LhsType&& Lhs, const RhsCharType* Rhs, int32 RhsLen)
 {
 	Lhs.CheckInvariants();
 	checkSlow(RhsLen >= 0);
@@ -778,7 +809,7 @@ template <typename LhsType, typename RhsCharType>
 }
 
 template <typename LhsCharType, typename RhsType>
-[[nodiscard]] FORCEINLINE UE_STRING_CLASS PREPROCESSOR_JOIN(ConcatPtrString_, UE_STRING_CLASS)(const LhsCharType* Lhs, RhsType&& Rhs)
+[[nodiscard]] FORCEINLINE UE_STRING_CLASS UE_JOIN(ConcatPtrString_, UE_STRING_CLASS)(const LhsCharType* Lhs, RhsType&& Rhs)
 {
 	checkSlow(Lhs);
 	if (!Lhs)
@@ -786,34 +817,34 @@ template <typename LhsCharType, typename RhsType>
 		return Forward<RhsType>(Rhs);
 	}
 
-	return PREPROCESSOR_JOIN(ConcatRangeString_, UE_STRING_CLASS)(Lhs, TCString<LhsCharType>::Strlen(Lhs), Forward<RhsType>(Rhs));
+	return UE_JOIN(ConcatRangeString_, UE_STRING_CLASS)(Lhs, TCString<LhsCharType>::Strlen(Lhs), Forward<RhsType>(Rhs));
 }
 
 template <typename LhsType, typename RhsCharType>
-[[nodiscard]] FORCEINLINE UE_STRING_CLASS PREPROCESSOR_JOIN(ConcatStringPtr_, UE_STRING_CLASS)(LhsType&& Lhs, const RhsCharType* Rhs)
+[[nodiscard]] FORCEINLINE UE_STRING_CLASS UE_JOIN(ConcatStringPtr_, UE_STRING_CLASS)(LhsType&& Lhs, const RhsCharType* Rhs)
 {
 	checkSlow(Rhs);
 	if (!Rhs)
 	{
 		return Forward<LhsType>(Lhs);
 	}
-	return PREPROCESSOR_JOIN(ConcatStringRange_, UE_STRING_CLASS)(Forward<LhsType>(Lhs), Rhs, TCString<RhsCharType>::Strlen(Rhs));
+	return UE_JOIN(ConcatStringRange_, UE_STRING_CLASS)(Forward<LhsType>(Lhs), Rhs, TCString<RhsCharType>::Strlen(Rhs));
 }
 
 } // namespace UE::String::Private
 
-UE_STRING_CLASS UE_STRING_CLASS::ConcatFF(const UE_STRING_CLASS& Lhs, const UE_STRING_CLASS& Rhs)				{ return UE::String::Private::PREPROCESSOR_JOIN(ConcatStrings_,     UE_STRING_CLASS)(Lhs, Rhs); }
-UE_STRING_CLASS UE_STRING_CLASS::ConcatFF(UE_STRING_CLASS&& Lhs, const UE_STRING_CLASS& Rhs)					{ return UE::String::Private::PREPROCESSOR_JOIN(ConcatStrings_,     UE_STRING_CLASS)(MoveTemp(Lhs), Rhs); }
-UE_STRING_CLASS UE_STRING_CLASS::ConcatFF(const UE_STRING_CLASS& Lhs, UE_STRING_CLASS&& Rhs)					{ return UE::String::Private::PREPROCESSOR_JOIN(ConcatStrings_,     UE_STRING_CLASS)(Lhs, MoveTemp(Rhs)); }
-UE_STRING_CLASS UE_STRING_CLASS::ConcatFF(UE_STRING_CLASS&& Lhs, UE_STRING_CLASS&& Rhs)							{ return UE::String::Private::PREPROCESSOR_JOIN(ConcatStrings_,     UE_STRING_CLASS)(MoveTemp(Lhs), MoveTemp(Rhs)); }
-UE_STRING_CLASS UE_STRING_CLASS::ConcatFC(const UE_STRING_CLASS& Lhs, const ElementType* Rhs)					{ return UE::String::Private::PREPROCESSOR_JOIN(ConcatStringPtr_,   UE_STRING_CLASS)(Lhs, Rhs); }
-UE_STRING_CLASS UE_STRING_CLASS::ConcatFC(UE_STRING_CLASS&& Lhs, const ElementType* Rhs)						{ return UE::String::Private::PREPROCESSOR_JOIN(ConcatStringPtr_,   UE_STRING_CLASS)(MoveTemp(Lhs), Rhs); }
-UE_STRING_CLASS UE_STRING_CLASS::ConcatCF(const ElementType* Lhs,	const UE_STRING_CLASS& Rhs)					{ return UE::String::Private::PREPROCESSOR_JOIN(ConcatPtrString_,   UE_STRING_CLASS)(Lhs, Rhs); }
-UE_STRING_CLASS UE_STRING_CLASS::ConcatCF(const ElementType* Lhs, UE_STRING_CLASS&& Rhs)						{ return UE::String::Private::PREPROCESSOR_JOIN(ConcatPtrString_,   UE_STRING_CLASS)(Lhs, MoveTemp(Rhs)); }
-UE_STRING_CLASS UE_STRING_CLASS::ConcatFR(const UE_STRING_CLASS& Lhs, const ElementType* Rhs, int32 RhsLen)		{ return UE::String::Private::PREPROCESSOR_JOIN(ConcatStringRange_, UE_STRING_CLASS)(Lhs, Rhs, RhsLen); }
-UE_STRING_CLASS UE_STRING_CLASS::ConcatFR(UE_STRING_CLASS&& Lhs, const ElementType* Rhs, int32 RhsLen)			{ return UE::String::Private::PREPROCESSOR_JOIN(ConcatStringRange_, UE_STRING_CLASS)(MoveTemp(Lhs), Rhs, RhsLen); }
-UE_STRING_CLASS UE_STRING_CLASS::ConcatRF(const ElementType* Lhs, int32 LhsLen, const UE_STRING_CLASS& Rhs)		{ return UE::String::Private::PREPROCESSOR_JOIN(ConcatRangeString_, UE_STRING_CLASS)(Lhs, LhsLen, Rhs); }
-UE_STRING_CLASS UE_STRING_CLASS::ConcatRF(const ElementType* Lhs, int32 LhsLen, UE_STRING_CLASS&& Rhs)			{ return UE::String::Private::PREPROCESSOR_JOIN(ConcatRangeString_, UE_STRING_CLASS)(Lhs, LhsLen, MoveTemp(Rhs)); }
+UE_STRING_CLASS UE_STRING_CLASS::ConcatFF(const UE_STRING_CLASS& Lhs, const UE_STRING_CLASS& Rhs)				{ return UE::String::Private::UE_JOIN(ConcatStrings_,     UE_STRING_CLASS)(Lhs, Rhs); }
+UE_STRING_CLASS UE_STRING_CLASS::ConcatFF(UE_STRING_CLASS&& Lhs, const UE_STRING_CLASS& Rhs)					{ return UE::String::Private::UE_JOIN(ConcatStrings_,     UE_STRING_CLASS)(MoveTemp(Lhs), Rhs); }
+UE_STRING_CLASS UE_STRING_CLASS::ConcatFF(const UE_STRING_CLASS& Lhs, UE_STRING_CLASS&& Rhs)					{ return UE::String::Private::UE_JOIN(ConcatStrings_,     UE_STRING_CLASS)(Lhs, MoveTemp(Rhs)); }
+UE_STRING_CLASS UE_STRING_CLASS::ConcatFF(UE_STRING_CLASS&& Lhs, UE_STRING_CLASS&& Rhs)							{ return UE::String::Private::UE_JOIN(ConcatStrings_,     UE_STRING_CLASS)(MoveTemp(Lhs), MoveTemp(Rhs)); }
+UE_STRING_CLASS UE_STRING_CLASS::ConcatFC(const UE_STRING_CLASS& Lhs, const ElementType* Rhs)					{ return UE::String::Private::UE_JOIN(ConcatStringPtr_,   UE_STRING_CLASS)(Lhs, Rhs); }
+UE_STRING_CLASS UE_STRING_CLASS::ConcatFC(UE_STRING_CLASS&& Lhs, const ElementType* Rhs)						{ return UE::String::Private::UE_JOIN(ConcatStringPtr_,   UE_STRING_CLASS)(MoveTemp(Lhs), Rhs); }
+UE_STRING_CLASS UE_STRING_CLASS::ConcatCF(const ElementType* Lhs,	const UE_STRING_CLASS& Rhs)					{ return UE::String::Private::UE_JOIN(ConcatPtrString_,   UE_STRING_CLASS)(Lhs, Rhs); }
+UE_STRING_CLASS UE_STRING_CLASS::ConcatCF(const ElementType* Lhs, UE_STRING_CLASS&& Rhs)						{ return UE::String::Private::UE_JOIN(ConcatPtrString_,   UE_STRING_CLASS)(Lhs, MoveTemp(Rhs)); }
+UE_STRING_CLASS UE_STRING_CLASS::ConcatFR(const UE_STRING_CLASS& Lhs, const ElementType* Rhs, int32 RhsLen)		{ return UE::String::Private::UE_JOIN(ConcatStringRange_, UE_STRING_CLASS)(Lhs, Rhs, RhsLen); }
+UE_STRING_CLASS UE_STRING_CLASS::ConcatFR(UE_STRING_CLASS&& Lhs, const ElementType* Rhs, int32 RhsLen)			{ return UE::String::Private::UE_JOIN(ConcatStringRange_, UE_STRING_CLASS)(MoveTemp(Lhs), Rhs, RhsLen); }
+UE_STRING_CLASS UE_STRING_CLASS::ConcatRF(const ElementType* Lhs, int32 LhsLen, const UE_STRING_CLASS& Rhs)		{ return UE::String::Private::UE_JOIN(ConcatRangeString_, UE_STRING_CLASS)(Lhs, LhsLen, Rhs); }
+UE_STRING_CLASS UE_STRING_CLASS::ConcatRF(const ElementType* Lhs, int32 LhsLen, UE_STRING_CLASS&& Rhs)			{ return UE::String::Private::UE_JOIN(ConcatRangeString_, UE_STRING_CLASS)(Lhs, LhsLen, MoveTemp(Rhs)); }
 
 /**
  * Concatenate this path with given path ensuring the / character is used between them
@@ -1625,7 +1656,7 @@ UE_STRING_CLASS UE_STRING_CLASS::ReplaceQuotesWithEscapedQuotes() &&
 	return MoveTemp(*this);
 }
 
-static const UE_STRING_CHARTYPE* PREPROCESSOR_JOIN(CharToEscapeSeqMap_, UE_STRING_CLASS)[6][2] =
+static const UE_STRING_CHARTYPE* UE_JOIN(CharToEscapeSeqMap_, UE_STRING_CLASS)[6][2] =
 {
 	// Always replace \\ first to avoid double-escaping characters
 	{ CHARTEXT(UE_STRING_CHARTYPE, "\\"), CHARTEXT(UE_STRING_CHARTYPE, "\\\\") },
@@ -1640,7 +1671,7 @@ void UE_STRING_CLASS::ReplaceCharWithEscapedCharInline(const TArray<ElementType>
 {
 	if (Len() > 0 && (Chars == nullptr || Chars->Num() > 0))
 	{
-		const auto& CharToEscapeSeqMap = PREPROCESSOR_JOIN(CharToEscapeSeqMap_, UE_STRING_CLASS);
+		const auto& CharToEscapeSeqMap = UE_JOIN(CharToEscapeSeqMap_, UE_STRING_CLASS);
 
 		for (uint32 ChIdx = 0; ChIdx < UE_ARRAY_COUNT(CharToEscapeSeqMap); ChIdx++)
 		{
@@ -1657,7 +1688,7 @@ void UE_STRING_CLASS::ReplaceEscapedCharWithCharInline(const TArray<ElementType>
 {
 	if (Len() > 0 && (Chars == nullptr || Chars->Num() > 0))
 	{
-		const auto& CharToEscapeSeqMap = PREPROCESSOR_JOIN(CharToEscapeSeqMap_, UE_STRING_CLASS);
+		const auto& CharToEscapeSeqMap = UE_JOIN(CharToEscapeSeqMap_, UE_STRING_CLASS);
 
 		// Spin CharToEscapeSeqMap backwards to ensure we're doing the inverse of ReplaceCharWithEscapedChar
 		for (int32 ChIdx = UE_ARRAY_COUNT(CharToEscapeSeqMap); ChIdx > 0; )
@@ -1774,7 +1805,7 @@ void UE_STRING_CLASS::AppendfImpl(UE_STRING_CLASS& AppendToMe, const ElementType
 	}
 }
 
-static_assert(PLATFORM_LITTLE_ENDIAN, PREPROCESSOR_TO_STRING(UE_STRING_CLASS) " serialization needs updating to support big-endian platforms!");
+static_assert(PLATFORM_LITTLE_ENDIAN, UE_STRINGIZE(UE_STRING_CLASS) " serialization needs updating to support big-endian platforms!");
 
 FArchive& operator<<(FArchive& Ar, UE_STRING_CLASS& Str)
 {
@@ -1799,7 +1830,7 @@ FArchive& operator<<(FArchive& Ar, UE_STRING_CLASS& Str)
 				if (SaveNum == MIN_int32)
 				{
 					Ar.SetCriticalError();
-					UE_LOG(LogCore, Error, TEXT("Archive is corrupted"));
+					UE_LOGF(LogCore, Error, "Archive is corrupted");
 					return Ar;
 				}
 
@@ -1809,7 +1840,7 @@ FArchive& operator<<(FArchive& Ar, UE_STRING_CLASS& Str)
 			if (SaveNum < 0)
 			{
 				Ar.SetCriticalError();
-				UE_LOG(LogCore, Error, TEXT("Archive is corrupted"));
+				UE_LOGF(LogCore, Error, "Archive is corrupted");
 				return Ar;
 			}
 		#endif
@@ -1845,9 +1876,6 @@ FArchive& operator<<(FArchive& Ar, UE_STRING_CLASS& Str)
 					// Ensure the string has a null terminator
 					Passthru.Get()[SaveNum - 1] = '\0';
 					Passthru.Apply();
-
-					// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-					StringConv::InlineCombineSurrogates(Str);
 
 					// Since Microsoft's vsnwprintf implementation raises an invalid parameter warning
 					// with a character of 0xffff, scan for it and terminate the string there.

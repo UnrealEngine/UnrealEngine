@@ -115,7 +115,7 @@ void ULandscapePatchEditLayer::NotifyOfPatchRemoval(ULandscapePatchComponent* Pa
 	int32 RemovedIndex = 0;
 	if (!PatchToIndex.RemoveAndCopyValue(Patch, RemovedIndex))
 	{
-		UE_LOG(LogLandscapePatch, Warning, TEXT("LandscapePatchEditLayer: Received NotifyOfPatchRemoval call for an unregistered patch."));
+		UE_LOGF(LogLandscapePatch, Warning, "LandscapePatchEditLayer: Received NotifyOfPatchRemoval call for an unregistered patch.");
 		return;
 	}
 
@@ -153,7 +153,7 @@ void ULandscapePatchEditLayer::NotifyOfPriorityChange(ULandscapePatchComponent* 
 	int32* OriginalIndexPtr = PatchToIndex.Find(PatchSoftPtr);
 	if (!OriginalIndexPtr)
 	{
-		UE_LOG(LogLandscapePatch, Warning, TEXT("LandscapePatchEditLayer: Received NotifyOfPriorityChange call for an unregistered patch."));
+		UE_LOGF(LogLandscapePatch, Warning, "LandscapePatchEditLayer: Received NotifyOfPriorityChange call for an unregistered patch.");
 		return;
 	}
 

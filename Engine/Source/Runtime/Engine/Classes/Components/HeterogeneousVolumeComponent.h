@@ -98,7 +98,7 @@ class UHeterogeneousVolumeComponent : public UMeshComponent
 	UFUNCTION(BlueprintCallable, Category = "SparseVolumeTextureStreaming")
 	ENGINE_API void SetStreamingMipBias(int32 NewValue);
 
-	~UHeterogeneousVolumeComponent() {}
+	~UHeterogeneousVolumeComponent() = default;
 
 public:
 	//~ Begin USceneComponent Interface.

@@ -5,7 +5,6 @@
 
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Containers/RangeView.h"
-#include "uLang/Common/Templates/Conditionals.h"
 #include "uLang/Common/Templates/Invoke.h"
 #include "uLang/Common/Templates/TypeTraits.h"
 #include "uLang/Common/Memory/MemoryOps.h"
@@ -26,7 +25,8 @@ namespace uLang
  * Generically gets the data pointer of a contiguous container
  * Named differently from GetData() in UnrealTemplate.h to avoid ambiguous overload resolution.
  */
-template<typename T, typename = typename TEnableIf<TIsContiguousContainer<T>::Value>::Type>
+template<typename T>
+requires (TIsContiguousContainer<T>::Value)
 auto ULangGetData(T&& Container) -> decltype(Container.GetData())
 {
     return Container.GetData();
@@ -54,7 +54,8 @@ constexpr FirstIterator ULangGetData(const TRangeView<FirstIterator, LastIterato
 * Generically gets the number of items in a contiguous container
  * Named differently from GetNum() in UnrealTemplate.h to avoid ambiguous overload resolution.
 */
-template<typename T, typename = typename TEnableIf<TIsContiguousContainer<T>::Value>::Type>
+template<typename T>
+requires (TIsContiguousContainer<T>::Value)
 size_t ULangGetNum(T&& Container)
 {
     return (size_t)Container.Num();
@@ -90,9 +91,9 @@ constexpr int32_t ULangGetNum(const TRangeView<FirstIterator, LastIterator>& Vie
  * @return The value aligned up to the specified alignment.
  */
 template <typename T>
-ULANG_FORCEINLINE constexpr T AlignUp(T Val, uint64_t Alignment)
+constexpr T AlignUp(T Val, uint64_t Alignment)
 {
-    static_assert(TIsIntegral<T>::Value || TIsPointer<T>::Value, "Align expects an integer or pointer type");
+    static_assert(std::is_integral_v<T> || std::is_pointer_v<T>, "Align expects an integer or pointer type");
 
     return (T)(((uint64_t)Val + Alignment - 1) & ~(Alignment - 1));
 }
@@ -127,7 +128,7 @@ template <typename T>
 struct TUseBitwiseSwap
 {
     // We don't use bitwise swapping for 'register' types because this will force them into memory and be slower.
-    enum { Value = !TOrValue<__is_enum(T), TIsPointer<T>, TIsArithmetic<T>>::Value };
+    static constexpr bool Value = !(std::is_enum_v<T> || std::is_pointer_v<T> || std::is_arithmetic_v<T>);
 };
 
 
@@ -135,7 +136,8 @@ struct TUseBitwiseSwap
  * Swap two values.  Assumes the types are trivially relocatable.
  */
 template <typename T>
-inline typename TEnableIf<TUseBitwiseSwap<T>::Value>::Type Swap(T& A, T& B)
+requires (TUseBitwiseSwap<T>::Value)
+inline void Swap(T& A, T& B)
 {
     if (ULANG_LIKELY(&A != &B))
     {
@@ -149,7 +151,8 @@ inline typename TEnableIf<TUseBitwiseSwap<T>::Value>::Type Swap(T& A, T& B)
 }
 
 template <typename T>
-inline typename TEnableIf<!TUseBitwiseSwap<T>::Value>::Type Swap(T& A, T& B)
+requires (!TUseBitwiseSwap<T>::Value)
+inline void Swap(T& A, T& B)
 {
     T Temp = uLang::Move(A);
     A = uLang::Move(B);
@@ -207,7 +210,7 @@ struct TGuardValue : private CNoncopyable
 	 *
 	 * @return	a const reference to the original data value
 	 */
-	ULANG_FORCEINLINE const AssignedType& operator*() const
+	const AssignedType& operator*() const
 	{
 		return OldValue;
 	}
@@ -220,7 +223,8 @@ private:
 template <typename Function>
 struct TGuard : private CNoncopyable
 {
-    template <typename... TArgs, typename = TEnableIfT<std::is_constructible_v<Function, TArgs&&...>>>
+    template <typename... TArgs>
+    requires (std::is_constructible_v<Function, TArgs&&...>)
     explicit TGuard(TArgs&&... Args)
         : _Function(uLang::ForwardArg<TArgs>(Args)...)
     {

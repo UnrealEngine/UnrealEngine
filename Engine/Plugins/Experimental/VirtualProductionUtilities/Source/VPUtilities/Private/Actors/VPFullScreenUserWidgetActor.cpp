@@ -2,7 +2,7 @@
 
 #include "Actors/VPFullScreenUserWidgetActor.h"
 
-#include "Widgets/VPFullScreenUserWidget.h"
+#include "ViewportWidgetOverlay.h"
 
 #define LOCTEXT_NAMESPACE "VPFullScreenUserWidgetActor"
 
@@ -15,7 +15,7 @@ AFullScreenUserWidgetActor::AFullScreenUserWidgetActor(const FObjectInitializer&
 	, bEditorDisplayRequested(false)
 #endif //WITH_EDITOR
 {
-	ScreenUserWidget = CreateDefaultSubobject<UVPFullScreenUserWidget>(TEXT("ScreenUserWidget"));
+	ScreenUserWidget = CreateDefaultSubobject<UViewportWidgetOverlay>(TEXT("ScreenUserWidget"));
 
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = true;

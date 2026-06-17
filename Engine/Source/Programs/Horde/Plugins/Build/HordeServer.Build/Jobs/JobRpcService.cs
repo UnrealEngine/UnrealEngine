@@ -24,11 +24,11 @@ using HordeServer.Artifacts;
 using HordeServer.Jobs.Graphs;
 using HordeServer.Jobs.TestData;
 using HordeServer.Logs;
-using HordeServer.VersionControl.Perforce;
 using HordeServer.Server;
 using HordeServer.Streams;
 using HordeServer.Tasks;
 using HordeServer.Utilities;
+using HordeServer.VersionControl.Perforce;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -166,9 +166,14 @@ namespace HordeServer.Jobs
 
 			RpcGetJobResponse response = new RpcGetJobResponse();
 			response.StreamId = job.StreamId.ToString();
-			response.Change = job.CommitId.GetPerforceChange();
-			response.CodeChange = job.CodeCommitId?.GetPerforceChange() ?? 0;
-			response.PreflightChange = job.PreflightCommitId?.GetPerforceChange() ?? 0;
+			response.Change = job.CommitId.TryGetPerforceChange() ?? 0;
+			response.CodeChange = job.CodeCommitId?.TryGetPerforceChange() ?? 0;
+			response.PreflightChange = job.PreflightCommitId?.TryGetPerforceChange() ?? 0;
+			response.CommitId = job.CommitId.ToString();
+			if (job.PreflightCommitId != null)
+			{
+				response.PreflightCommitId = job.PreflightCommitId.ToString();
+			}
 			response.Arguments.Add(job.Arguments);
 			return response;
 		}
@@ -234,9 +239,14 @@ namespace HordeServer.Jobs
 			response.StreamId = streamConfig.Id.ToString();
 			response.StreamName = streamConfig.Name;
 			response.EnginePath = streamConfig.EnginePath;
-			response.Change = job.CommitId.GetPerforceChange();
-			response.CodeChange = job.CodeCommitId?.GetPerforceChange() ?? 0;
-			response.PreflightChange = job.PreflightCommitId?.GetPerforceChange() ?? 0;
+			response.Change = job.CommitId.TryGetPerforceChange() ?? 0;
+			response.CodeChange = job.CodeCommitId?.TryGetPerforceChange() ?? 0;
+			response.PreflightChange = job.PreflightCommitId?.TryGetPerforceChange() ?? 0;
+			response.CommitId = job.CommitId.ToString();
+			if (job.PreflightCommitId != null)
+			{
+				response.PreflightCommitId = job.PreflightCommitId.ToString();
+			}
 			response.Arguments.AddRange(job.Arguments);
 			if (agentConfig.TempStorageDir != null)
 			{
@@ -247,6 +257,13 @@ namespace HordeServer.Jobs
 				response.Environment.Add(agentConfig.Environment);
 			}
 			response.ValidAgentTypes.Add(streamConfig.AgentTypes.Keys);
+
+			bool expandedIgnorePatterns = _buildConfig.Value.EnableExpandedIgnorePatterns;
+			response.EnableExpandedIgnorePatterns = expandedIgnorePatterns;
+			if (expandedIgnorePatterns && streamConfig.IgnorePatternFiles != null)
+			{
+				response.IgnorePatternFiles.AddRange(streamConfig.IgnorePatternFiles);
+			}
 
 			return response;
 		}
@@ -377,6 +394,12 @@ namespace HordeServer.Jobs
 					response.Inputs.Add($"{inputNode.Name}/{inputNode.OutputNames[input.OutputIdx]}");
 				}
 
+				foreach (NodeOutputRef optionalInput in node.OptionalInputs)
+				{
+					INode optionalInputNode = graph.GetNode(optionalInput.NodeRef);
+					response.OptionalInputs.Add($"{optionalInputNode.Name}/{optionalInputNode.OutputNames[optionalInput.OutputIdx]}");
+				}
+
 				response.OutputNames.Add(node.OutputNames);
 
 				foreach (INodeGroup otherGroup in graph.Groups)
@@ -385,6 +408,13 @@ namespace HordeServer.Jobs
 					{
 						//						AnomalyDetectorConfiguration INPUTDEPENDENCIES
 						foreach (NodeOutputRef outputRef in otherGroup.Nodes.SelectMany(x => x.Inputs))
+						{
+							if (outputRef.NodeRef.GroupIdx == batch.GroupIdx && outputRef.NodeRef.NodeIdx == step.NodeIdx && !response.PublishOutputs.Contains(outputRef.OutputIdx))
+							{
+								response.PublishOutputs.Add(outputRef.OutputIdx);
+							}
+						}
+						foreach (NodeOutputRef outputRef in otherGroup.Nodes.SelectMany(x => x.OptionalInputs))
 						{
 							if (outputRef.NodeRef.GroupIdx == batch.GroupIdx && outputRef.NodeRef.NodeIdx == step.NodeIdx && !response.PublishOutputs.Contains(outputRef.OutputIdx))
 							{
@@ -678,7 +708,7 @@ namespace HordeServer.Jobs
 					List<NewNode> newNodes = new List<NewNode>();
 					foreach (RpcCreateNodeRequest node in group.Nodes)
 					{
-						NewNode newNode = new NewNode(node.Name, node.Inputs.ToList(), node.Outputs.ToList(), node.InputDependencies.ToList(), node.OrderDependencies.ToList(), (Priority)node.Priority, node.AllowRetry, node.RunEarly, node.Warnings, new Dictionary<string, string>(node.Credentials), new Dictionary<string, string>(node.Properties), new NodeAnnotations(node.Annotations));
+						NewNode newNode = new NewNode(node.Name, node.Inputs.ToList(), node.OptionalInputs.ToList(), node.Outputs.ToList(), node.InputDependencies.ToList(), node.OptionalInputDependencies.ToList(), node.OrderDependencies.ToList(), (Priority)node.Priority, node.AllowRetry, node.RunEarly, node.Warnings, new Dictionary<string, string>(node.Credentials), new Dictionary<string, string>(node.Properties), new NodeAnnotations(node.Annotations));
 						newNodes.Add(newNode);
 					}
 					newGroups.Add(new NewGroup(group.AgentType, newNodes));
@@ -962,7 +992,7 @@ namespace HordeServer.Jobs
 
 			IJobStepBatch batch = AuthorizeBatch(job, JobStepBatchId.Parse(request.BatchId), context);
 
-			JobReport newReport = new JobReport { Name = request.Name, Placement = (JobReportPlacement)request.Placement, Content = request.Content };
+			JobReport newReport = new JobReport { Name = request.Name, Placement = (JobReportPlacement)request.Placement, Content = request.Content, Message = request.Message, Severity = request.Severity };
 			if (request.Scope == RpcReportScope.Job)
 			{
 				_logger.LogDebug("Adding report to job {JobId}: {Name} -> {Content}", job.Id, request.Name, request.Content);
@@ -970,8 +1000,28 @@ namespace HordeServer.Jobs
 			}
 			else
 			{
+				JobStepId stepId = JobStepId.Parse(request.StepId);
 				_logger.LogDebug("Adding report to step {JobId}:{BatchId}:{StepId}: {Name} -> {Content}", job.Id, batch.Id, request.StepId, request.Name, request.Content);
-				await _jobService.UpdateStepAsync(job, batch.Id, JobStepId.Parse(request.StepId), streamConfig, newReports: new List<JobReport> { newReport });
+				await _jobService.UpdateStepAsync(job, batch.Id, stepId, streamConfig, newReports: new List<JobReport> { newReport });
+
+				if (!String.IsNullOrEmpty(newReport.Message))
+				{
+					List<string> reportMetaData = new List<string>() { $"{JobReportMetadataKeys.MessageKey}={newReport.Message}"};
+
+					if (!String.IsNullOrEmpty(newReport.Severity))
+					{
+						reportMetaData.Add($"{JobReportMetadataKeys.MessageSeverityKey}={newReport.Severity}");
+					}
+
+					if (!String.IsNullOrEmpty(newReport.Color))
+					{
+						reportMetaData.Add($"{JobReportMetadataKeys.ColorKey}={newReport.Color}");
+					}
+
+					Dictionary<JobStepId, List<string>> stepMetaData = new Dictionary<JobStepId, List<string>>() { { stepId, reportMetaData } };					
+					
+					await _jobService.UpdateMetadataAsync(job.Id, null, stepMetaData, context.CancellationToken);
+				}
 			}
 
 			return new RpcCreateReportResponse();

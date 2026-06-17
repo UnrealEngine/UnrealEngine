@@ -7,10 +7,12 @@
 #include "OptimusDataType.h"
 #include "ComputeFramework/ComputeDataProvider.h"
 
+#include "PrimitiveComponentId.h"
 #include "OptimusDataInterfaceSkinWeightsAsVertexMask.generated.h"
 
 #define UE_API OPTIMUSCORE_API
 
+class FSceneInterface;
 class FSkinWeightsAsVertexMaskDataInterfaceParameters;
 class FSkeletalMeshObject;
 class USkeletalMeshComponent;
@@ -137,8 +139,9 @@ public:
 
 	using FParameters = FSkinWeightsAsVertexMaskDataInterfaceParameters;
 
-	FSkeletalMeshObject* SkeletalMeshObject = nullptr;
-	
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
+
 	FName SkinWeightProfile = NAME_None;
 
 	TArray<TArray<TArray<uint32>>> BoneIsSelectedPerSectionPerLod;

@@ -51,7 +51,7 @@ UObject* UNiagaraScriptFactoryNew::FactoryCreateNew(UClass* Class, UObject* InPa
 	}
 	else
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Default Script \"%s\" could not be loaded. Creating graph procedurally."), *SettingDefaultScript.ToString());
+		UE_LOGF(LogNiagaraEditor, Log, "Default Script \"%ls\" could not be loaded. Creating graph procedurally.", *SettingDefaultScript.ToString());
 
 		NewScript = NewObject<UNiagaraScript>(InParent, Class, Name, Flags | RF_Transactional);
 		NewScript->Usage = GetScriptUsage();

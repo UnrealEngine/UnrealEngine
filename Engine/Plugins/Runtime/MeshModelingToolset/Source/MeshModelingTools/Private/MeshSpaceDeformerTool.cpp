@@ -155,8 +155,8 @@ void UMeshSpaceDeformerTool::Setup()
 	ToolSetupUtil::ApplyRenderingConfigurationToPreview(OriginalMeshPreview, Target);
 	OriginalMeshPreview->UpdatePreview(OriginalDynamicMesh.Get());
 	OriginalMeshPreview->SetMaterial(0, ToolSetupUtil::GetCustomDepthOffsetMaterial(GetToolManager(), FLinearColor::White,
-		-0.5,  // depth offset, 0.5% inward
-		0.4)); // opacity
+		-0.5f,  // depth offset, 0.5% inward
+		0.4f)); // opacity
 	OriginalMeshPreview->SetVisible(Settings->bShowOriginalMesh);
 
 	// The gizmo gets initialized to the center point of the object-space bounding box,

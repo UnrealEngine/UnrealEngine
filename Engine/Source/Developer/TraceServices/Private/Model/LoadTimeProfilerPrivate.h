@@ -22,7 +22,7 @@ public:
 	typedef TMonotonicTimeline<FLoadTimeProfilerCpuEvent> CpuTimelineInternal;
 
 	explicit FLoadTimeProfilerProvider(IAnalysisSession& Session, IEditableCounterProvider& EditableCounterProvider);
-	virtual ~FLoadTimeProfilerProvider() {}
+	virtual ~FLoadTimeProfilerProvider() = default;
 
 	virtual uint32 GetTimelineCount() const override { return CpuTimelines.Num(); }
 	virtual bool GetCpuThreadTimelineIndex(uint32 ThreadId, uint32& OutTimelineIndex) const override;
@@ -83,7 +83,7 @@ private:
 		};
 
 		FLoaderFrameCounter(ELoaderFrameCounterType Type, const TPagedArray<FLoaderFrame>& Frames);
-		virtual ~FLoaderFrameCounter() {}
+		virtual ~FLoaderFrameCounter() = default;
 
 		virtual const TCHAR* GetName() const override;
 		virtual const TCHAR* GetGroup() const override;

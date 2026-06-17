@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IKeyArea.h"
+#include "ISequencerDecorationEditor.h"
 #include "ISequencerModule.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/SNullWidget.h"
@@ -17,10 +18,9 @@
 #include "CurveEditorSettings.h"
 #include "CurveEditorTypes.h"
 
-IKeyArea::IKeyArea(TWeakPtr<ISequencerSection> InSection, FMovieSceneChannelHandle InChannel , const FCurveModelID& InCurveId)
+IKeyArea::IKeyArea(TWeakPtr<ISequencerSection> InSection, FMovieSceneChannelHandle InChannel)
 	: TreeSerialNumber(0)
 	, ChannelHandle(InChannel)
-	, CurveModelID(MakePimpl<FCurveModelID>(InCurveId))
 {
 	Reinitialize(InSection, InChannel);
 }
@@ -97,6 +97,26 @@ FKeyHandle IKeyArea::AddOrUpdateKey(FFrameNumber Time, const FGuid& ObjectBindin
 	ISequencerChannelInterface* EditorInterface = FindChannelEditorInterface();
 	FMovieSceneChannel* Channel = ChannelHandle.Get();
 	UMovieSceneSection* Section = GetOwningSection();
+	check(Section != nullptr);
+
+	// Decoration-owned channels route through the decoration editor for keying.
+	auto [DecorationEditor, Decoration] = InSequencer.FindDecorationOwner(ChannelHandle, Section);
+	if (DecorationEditor)
+	{
+		return DecorationEditor->AddOrUpdateKey(*Decoration, *Section, ChannelHandle, Time, ObjectBindingID, InSequencer);
+	}
+
+	UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
+	if (!Track)
+	{
+		return FKeyHandle();
+	}
+
+	// If track does not allow auto expanding sections, check if key time is within bounds. We include exclusive end frame to allow keyframes to visually align with section rendering
+	if (!Track->bAutoExpandToKeyframes && (Time < Section->GetInclusiveStartFrame() || Time > Section->GetExclusiveEndFrame()))
+	{
+		return FKeyHandle();
+	}
 
 	if (const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData())
 	{
@@ -291,9 +311,25 @@ TSharedRef<SWidget> IKeyArea::CreateKeyEditor(TWeakPtr<ISequencer> Sequencer, co
 	const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 	if (EditorInterface && OwningSection && MetaData)
 	{
+		// Let decoration editors customize key editors for their channels
+		UObject* OwningObject = MetaData->WeakOwningObject.Get();
+		if (OwningObject && OwningObject != OwningSection)
+		{
+			if (TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin())
+			{
+				if (ISequencerDecorationEditor* DecorationEditor = SequencerPtr->FindDecorationEditor(OwningObject->GetClass()))
+				{
+					if (TSharedPtr<SWidget> CustomEditor = DecorationEditor->CreateKeyEditor(*OwningObject, *OwningSection, ChannelHandle, Sequencer, ObjectBindingID))
+					{
+						return CustomEditor.ToSharedRef();
+					}
+				}
+			}
+		}
+
 		FCreateKeyEditorParams Params{
 			OwningSection,
-			MetaData->WeakOwningObject.Get(),
+			OwningObject,
 			Sequencer.Pin().ToSharedRef(),
 			ObjectBindingID,
 			PropertyBindingsPtr
@@ -489,13 +525,6 @@ TUniquePtr<FCurveModel> IKeyArea::CreateCurveEditorModel(TSharedRef<ISequencer> 
 					CurveModel->SetColor(SettingColor.GetValue());
 				}
 			}
-
-			// Make sure the curve consistently has the same ID.
-			// If the curve is added, removed, then added again to curve editor, systems will recognize this curve as the "same".
-			// This is relevant e.g. for undo / redo.
-			// You can undo / redo selecting keys: if undo past a transaction that called FCurveEditor::AddCurve,
-			// redoing that transaction needs to add back the same curve ID so redoing the key selection also works.
-			CurveModel->InitCurveId(*CurveModelID);
 		}
 		return CurveModel;
 	}

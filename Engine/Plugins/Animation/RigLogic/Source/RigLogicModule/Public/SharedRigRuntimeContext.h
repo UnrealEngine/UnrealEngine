@@ -15,7 +15,7 @@ struct FSharedRigRuntimeContext
 	};
 
 	// Redundant but stored here as well so the runtime context can be updated / queried atomically
-	TSharedPtr<IDNAReader> BehaviorReader;
+	TSharedPtr<IDNAReader> DNAReader;
 
 	/** RigLogic itself is stateless, and is designed to be shared between
 	  * multiple rig instances based on the same DNA.
@@ -27,6 +27,11 @@ struct FSharedRigRuntimeContext
 
 	TArray<FQuat> InverseNeutralJointRotations;
 
+	// Deprecated default constructor for ABI compatibility
+	UE_DEPRECATED(5.8, "Default constructor is deprecated. Use the explicit constructor instead.")
+	FSharedRigRuntimeContext();
+
+	FSharedRigRuntimeContext(TSharedPtr<IDNAReader> InBehaviorReader, TSharedPtr<FRigLogic> InRigLogic);
 	void CacheVariableJointIndices();
 	void CacheInverseNeutralJointRotations();
 

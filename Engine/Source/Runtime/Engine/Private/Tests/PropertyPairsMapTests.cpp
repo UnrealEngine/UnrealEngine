@@ -18,7 +18,7 @@ namespace PropertyPairsMapTests
 
 		TestFalse(TEXT("PropertyPairsMap.HasProperty(Invalid)"), PropertyPairsMap.HasProperty(TEXT("Invalid")));
 
-		FName WithoutValueValue(TEXT("Invalid"));
+		FName WithoutValueValue("Invalid");
 		PropertyPairsMap.AddProperty(TEXT("WithoutValue"));
 		TestTrue(TEXT("PropertyPairsMap.HasProperty(WithoutValue)"), PropertyPairsMap.HasProperty(TEXT("WithoutValue")));
 		TestTrue(TEXT("PropertyPairsMap.GetProperty(WithoutValue)"), PropertyPairsMap.GetProperty(TEXT("WithoutValue")));
@@ -26,7 +26,7 @@ namespace PropertyPairsMapTests
 		TestTrue(TEXT("PropertyPairsMap.GetProperty(WithVoutValue)"), PropertyPairsMap.GetProperty(TEXT("WithoutValue"), &WithoutValueValue));
 		TestTrue(TEXT("WithoutValueValue is None"), WithoutValueValue.IsNone());
 
-		FName WithValueValue(TEXT("Invalid"));
+		FName WithValueValue("Invalid");
 		PropertyPairsMap.AddProperty(TEXT("WithValue"), TEXT("Value1"));
 		TestTrue(TEXT("PropertyPairsMap.HasProperty(WithValue)"), PropertyPairsMap.HasProperty(TEXT("WithValue")));
 		TestTrue(TEXT("PropertyPairsMap.GetProperty(WithValue)"), PropertyPairsMap.GetProperty(TEXT("WithValue")));

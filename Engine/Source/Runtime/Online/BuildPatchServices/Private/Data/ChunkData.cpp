@@ -6,9 +6,14 @@
 #include "Memory/SharedBuffer.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Compression.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Common/Crypto.h"
 #include "Common/FileSystem.h"
+#include "Common/StatsCollector.h"
 #include "BuildPatchHash.h"
 #include "BuildPatchManifest.h"
+#include "BuildPatchServicesPrivate.h"
+#include "Installer/CloudChunkSource.h"
 
 // The chunk header magic codeword, for quick checking that the opened file is a chunk file.
 #define CHUNK_HEADER_MAGIC      0xB1FE3AA2
@@ -16,11 +21,19 @@
 // The chunkdb header magic codeword, for quick checking that the opened file is a chunkdb file.
 #define CHUNKDB_HEADER_MAGIC    0xB1FE3AA3
 
+// Some logs are spammy, but used in automated tests, so default to suppress them in shipping.
+#if UE_BUILD_SHIPPING
+DEFINE_LOG_CATEGORY_STATIC(LogChunkData, Log, All);
+#else
+DEFINE_LOG_CATEGORY_STATIC(LogChunkData, Verbose, All);
+#endif // UE_BUILD_SHIPPING
+
+
 namespace BuildPatchServices
 {
 	const TCHAR* ToString(const EChunkLoadResult& ChunkLoadResult)
 	{
-		switch(ChunkLoadResult)
+		switch (ChunkLoadResult)
 		{
 			case EChunkLoadResult::Success:
 				return TEXT("Success");
@@ -51,7 +64,8 @@ namespace BuildPatchServices
 
 	const TCHAR* ToString(const EChunkSaveResult& ChunkSaveResult)
 	{
-		switch(ChunkSaveResult)
+		static_assert((uint32)EChunkSaveResult::InvalidOrMax == 6, "Please adjust the switch below for new values.");
+		switch (ChunkSaveResult)
 		{
 			case EChunkSaveResult::Success:
 				return TEXT("Success");
@@ -61,9 +75,23 @@ namespace BuildPatchServices
 				return TEXT("BadArchive");
 			case EChunkSaveResult::SerializationError:
 				return TEXT("SerializationError");
+			case EChunkSaveResult::MissingEncryptionKey:
+				return TEXT("MissingEncryptionKey");
+			case EChunkSaveResult::EncryptionFail:
+				return TEXT("EncryptionFail");
 			default:
 				return TEXT("Unknown");
 		}
+	}
+
+	bool ConsideredFailure(const EChunkLoadResult& ChunkLoadResult)
+	{
+		return ChunkLoadResult != EChunkLoadResult::Success && ChunkLoadResult != EChunkLoadResult::MissingSecretKey;
+	}
+
+	bool ConsideredFailure(const EChunkSaveResult& ChunkSaveResult)
+	{
+		return ChunkSaveResult != EChunkSaveResult::Success;
 	}
 
 	/**
@@ -75,6 +103,7 @@ namespace BuildPatchServices
 		Original,
 		StoresShaAndHashType,
 		StoresDataSizeUncompressed,
+		StoresEncryptionData,
 
 		// Always after the latest version, signifies the latest version plus 1 to allow initialization simplicity.
 		LatestPlusOne,
@@ -93,9 +122,11 @@ namespace BuildPatchServices
 		// StoresShaAndHashType is 62 bytes (328b Original, 160b SHA1, 8b HashType).
 		62,
 		// StoresDataSizeUncompressed is 66 bytes (496b StoresShaAndHashType, 32b DataSizeUncompressed).
-		66
+		66,
+		// StoresEncryptionData is 98 bytes (496b StoresDataSizeUncompressed, 4x32b GUID, 128b AuthTag).
+		98
 	};
-	static_assert((uint32)EChunkVersion::LatestPlusOne == 4, "Please adjust ChunkHeaderVersionSizes values accordingly.");
+	static_assert((uint32)EChunkVersion::LatestPlusOne == 5, "Please adjust ChunkHeaderVersionSizes values accordingly.");
 
 	namespace HeaderHelpers
 	{
@@ -114,6 +145,7 @@ namespace BuildPatchServices
 
 		EChunkVersion FeatureLevelToChunkVersion(EFeatureLevel FeatureLevel)
 		{
+			static_assert((uint32)EFeatureLevel::Latest == 24, "Please adjust the switch below for new feature levels.");
 			switch (FeatureLevel)
 			{
 				case BuildPatchServices::EFeatureLevel::Original:
@@ -137,20 +169,26 @@ namespace BuildPatchServices
 				case BuildPatchServices::EFeatureLevel::VariableSizeChunks:
 				case BuildPatchServices::EFeatureLevel::UsesRuntimeGeneratedBuildId:
 				case BuildPatchServices::EFeatureLevel::UsesBuildTimeGeneratedBuildId:
+				case BuildPatchServices::EFeatureLevel::StoresFileMD5HashesAndMIMEType:
+				case BuildPatchServices::EFeatureLevel::StoresFileSHA256Hashes:
+				case BuildPatchServices::EFeatureLevel::StoresUninstallActions:
 					return EChunkVersion::StoresDataSizeUncompressed;
+				case BuildPatchServices::EFeatureLevel::ChunkEncryptionSupport:
+				case BuildPatchServices::EFeatureLevel::ChunksStoredBySecret:
+				case BuildPatchServices::EFeatureLevel::ManifestEncryptionSupport:
+					return EChunkVersion::StoresEncryptionData;
 			}
-			checkf(false, TEXT("Unhandled FeatureLevel %s"), FeatureLevelToString(FeatureLevel));
+			checkf(false, TEXT("Unhandled FeatureLevel %s"), LexToString(FeatureLevel));
 			return EChunkVersion::Invalid;
 		}
 	}
-	static_assert((uint32)EFeatureLevel::Latest == 18, "Please adjust HeaderHelpers::FeatureLevelToChunkVersion for new feature levels.");
 
 	FChunkHeader::FChunkHeader()
 		: Version((uint32)EChunkVersion::Latest)
 		, HeaderSize(ChunkHeaderVersionSizes[(uint32)EChunkVersion::Latest])
 		, DataSizeCompressed(0)
 		, DataSizeUncompressed(1024 * 1024)
-		, StoredAs(EChunkStorageFlags::None)
+		, StoredAs(EChunkStorageFlags::RawData)
 		, HashType(EChunkHashFlags::RollingPoly64)
 		, RollingHash(0)
 	{
@@ -210,6 +248,19 @@ namespace BuildPatchServices
 				}
 				ExpectedSerializedBytes = ChunkHeaderVersionSizes[(uint32)EChunkVersion::StoresDataSizeUncompressed];
 			}
+
+			// Serialse encryption ID and auth tag required by this chunk
+			if (bSuccess && Header.Version >= (uint32)EChunkVersion::StoresEncryptionData)
+			{
+				bSuccess = Ar.IsSaving() || (ArchiveSizeLeft >= ChunkHeaderVersionSizes[(uint32)EChunkVersion::StoresEncryptionData]);
+				if (bSuccess)
+				{
+					Ar << Header.EncryptionSecretId;
+					Ar.Serialize(Header.AESAuthTag.AuthTag, AES256_GCM_AuthTagSizeInBytes);
+					bSuccess = !Ar.IsError();
+				}
+				ExpectedSerializedBytes = ChunkHeaderVersionSizes[(uint32)EChunkVersion::StoresEncryptionData];
+			}
 		}
 
 		// Make sure the expected number of bytes were serialized. In practice this will catch errors where type
@@ -236,18 +287,6 @@ namespace BuildPatchServices
 		}
 
 		return Ar;
-	}
-
-	/* FChunkInfo implementation
-	*****************************************************************************/
-	FChunkInfo::FChunkInfo()
-		: Guid()
-		, Hash(0)
-		, ShaHash()
-		, GroupNumber(0)
-		, WindowSize(1048576)
-		, FileSize(0)
-	{
 	}
 
 	/* FChunkPart implementation
@@ -488,11 +527,26 @@ namespace BuildPatchServices
 
 	class FChunkDataSerialization : public IChunkDataSerialization
 	{
+		int64 MinCompressionBytes = 64 * 1024;
+		int32 MinCompressionPct = 10;
+
 	public:
-		FChunkDataSerialization(IFileSystem* InFileSystem, EFeatureLevel InFeatureLevel)
+		FChunkDataSerialization(IFileSystem* InFileSystem, ICrypto* InCrypto, FChunkDataSerializationConfig InConfig)
 			: FileSystem(InFileSystem)
-			, FeatureLevel(InFeatureLevel)
+			, Crypto(InCrypto)
+			, Config(InConfig)
+			, WriteEncryptionSecretKey(Config.EncryptionSecrets.Find(Config.WriteEncryptionSecretId))
+			// UE5 MERGE TODO: , CloudChunkSourceStat(Config.CloudChunkSourceStat)
 		{
+			// UE5 MERGE TODO: check(CloudChunkSourceStat);
+			GConfig->GetInt64(TEXT("BuildPatchTool"), TEXT("MinCompressionBytes"), MinCompressionBytes, GEngineIni);
+			GConfig->GetInt(TEXT("BuildPatchTool"), TEXT("MinCompressionPct"), MinCompressionPct, GEngineIni);
+
+			FParse::Value(FCommandLine::Get(), TEXT("MinCompressionPct="), MinCompressionPct);
+			FParse::Value(FCommandLine::Get(), TEXT("MinCompressionBytes="), MinCompressionBytes);
+
+			UE_LOGF(LogChunkData, Display, "Using MinCompressionPct=%d", MinCompressionPct);
+			UE_LOGF(LogChunkData, Display, "Using MinCompressionBytes=%lld", MinCompressionBytes);
 		}
 
 		~FChunkDataSerialization()
@@ -526,38 +580,48 @@ namespace BuildPatchServices
 
 			if (!OutHeader.Guid.IsValid() || // Must have a valid guid
 				(!EnumHasAnyFlags(OutHeader.HashType, EChunkHashFlags::RollingPoly64) && !EnumHasAnyFlags(OutHeader.HashType, EChunkHashFlags::Sha1)) || // Must have a valid hash
-				((OutHeader.StoredAs & EChunkStorageFlags::Encrypted) != EChunkStorageFlags::None) || // Must not be encrypted
 				(InDestinationBuffer.GetSize() > OutHeader.DataSizeUncompressed)) // Unexpected buffer size.
 			{
+				UE_LOGF(LogBuildPatchServices, Error, "Failed to validate chunk. Header reported Guid=%ls HashType=%d StoredAs=%d UncompressedSize=%d DestinationSize=%llu",
+					*WriteToString<64>(OutHeader.Guid),
+					EnumToUnderlyingType(OutHeader.HashType),
+					EnumToUnderlyingType(OutHeader.StoredAs),
+					OutHeader.DataSizeUncompressed,
+					InDestinationBuffer.GetSize());
 				return false;
 			}
 
 			// If the chunk isn't compressed and is the entire block, we can read directly in to the destination buffer.
 			// We seem to be getting chunkinfos that report window sizes that are not the full chunk size, so we need to be
 			// able to catch these subchunks and copy them out as needed.
-			if ((OutHeader.StoredAs & EChunkStorageFlags::Compressed) == EChunkStorageFlags::None &&
+			uint64 ReadSize;
+			if (OutHeader.StoredAs == EChunkStorageFlags::RawData &&
 				InDestinationBuffer.GetSize() == OutHeader.DataSizeUncompressed)
 			{
+				ReadSize = InDestinationBuffer.GetSize();
 				InArchive.Serialize(InDestinationBuffer.GetData(), InDestinationBuffer.GetSize());
 			}
 			else
 			{
-				// We need to allocate and read in to another buffer for decompression.
+				// We need to allocate and read in to another buffer for decompression/decryption.
+				ReadSize = OutHeader.DataSizeCompressed;
 				OutCompressedBuffer = FUniqueBuffer::Alloc(OutHeader.DataSizeCompressed);
 				InArchive.Serialize(OutCompressedBuffer.GetData(), OutCompressedBuffer.GetSize());
 			}
 
 			if (InArchive.IsError())
 			{
+				UE_LOGF(LogBuildPatchServices, Error, "Archive error while deserializing chunk %ls, ReadSize = %llu", *WriteToString<64>(OutHeader.Guid), ReadSize);
 				return false;
 			}
 			return true;
 		}
 
-
-		virtual bool DecompressValidatedRead(const FChunkHeader& InHeader, FMutableMemoryView InDestinationBuffer, const FUniqueBuffer& InCompressedBuffer) const override
-		{			
+		virtual bool DecompressAndDecryptValidatedRead(const FChunkHeader& InHeader, FMutableMemoryView InDestinationBuffer, const FUniqueBuffer& InCompressedBuffer) const override
+		{
 			FMutableMemoryView UseDestinationBuffer = InDestinationBuffer;
+			FMemoryView UseCompressedBuffer = InCompressedBuffer.GetView();
+			TArray<uint8> DecryptedData;
 
 			FUniqueBuffer TempDestinationBuffer;
 			if (InHeader.DataSizeUncompressed != InDestinationBuffer.GetSize())
@@ -566,29 +630,83 @@ namespace BuildPatchServices
 				UseDestinationBuffer = TempDestinationBuffer.GetView();
 			}
 
-			if ((InHeader.StoredAs & EChunkStorageFlags::Compressed) != EChunkStorageFlags::None)
+			// Decrypt if necessary	
+			if (EnumHasAllFlags(InHeader.StoredAs, EChunkStorageFlags::Encrypted))
+			{
+				const TArray<uint8>* EncryptionSecretKey = Config.EncryptionSecrets.Find(InHeader.EncryptionSecretId);
+
+				if (EncryptionSecretKey == nullptr)
+				{
+					UE_LOGF(LogChunkData, Error, "Decryption failed for chunk: %ls EncryptionSecretKey is empty.", *InHeader.Guid.ToString());
+					return false;
+				}
+
+				// Attempt to decrypt the data
+				const uint8* CompressedData = (const uint8*)InCompressedBuffer.GetData();
+				TArrayView<const uint8> Ciphertext(CompressedData, InCompressedBuffer.GetSize());
+				TArrayView<const uint8> InitializationVector(InHeader.SHAHash.Hash, AES256_GCM_InitializationVectorSizeInBytes);
+				TArrayView<const uint8> AESAuthTag(InHeader.AESAuthTag.AuthTag, AES256_GCM_AuthTagSizeInBytes);
+				bool bDecryptResult = false;
+				uint64 DecryptStartCycles = FStatsCollector::GetCycles();
+				DecryptedData = Crypto->Decrypt_AES_256_GCM(Ciphertext, *EncryptionSecretKey, InitializationVector, AESAuthTag, bDecryptResult);
+				// UE5 MERGE TODO: CloudChunkSourceStat->OnChunkDecrypted(FStatsCollector::GetCycles() - DecryptStartCycles);
+				if (bDecryptResult)
+				{
+					UseCompressedBuffer = FMemoryView(DecryptedData.GetData(), DecryptedData.Num());
+				}
+				else
+				{
+					UE_LOGF(LogChunkData, Error, "Decryption failed for chunk: %ls (EncryptionSecretId=\"%ls\").", *InHeader.Guid.ToString(), *InHeader.EncryptionSecretId.ToString());
+					return false;
+				}
+			}
+
+			if (EnumHasAnyFlags(InHeader.StoredAs, EChunkStorageFlags::Compressed))
 			{
 				if (!FCompression::UncompressMemory(
 					NAME_Zlib,
 					UseDestinationBuffer.GetData(),
 					UseDestinationBuffer.GetSize(),
-					InCompressedBuffer.GetData(),
-					InCompressedBuffer.GetSize()))
+					UseCompressedBuffer.GetData(),
+					UseCompressedBuffer.GetSize()))
 				{
 					return false;
 				}
 			}
+			else if (EnumHasAnyFlags(InHeader.StoredAs, EChunkStorageFlags::Encrypted))
+			{
+				// Encrypted but not compressed, copy before checking hashes
+				FMemory::Memcpy(UseDestinationBuffer.GetData(), UseCompressedBuffer.GetData(), FMath::Min(UseDestinationBuffer.GetSize(), UseCompressedBuffer.GetSize()));
+			}
+			
+			// Uncompressed - where ValidateAndRead put the data depends on whether the destination buffer
+			// was big enough for the full chunk.
+			FMemoryView HashCheckBuffer;
+			if ((InHeader.StoredAs == EChunkStorageFlags::RawData) &&
+			    (InHeader.DataSizeUncompressed != InDestinationBuffer.GetSize()))
+			{
+				HashCheckBuffer = InCompressedBuffer.GetView();
+			}
+			else
+			{
+				HashCheckBuffer = UseDestinationBuffer;
+			}
 
-			bool bHashMatches = CheckChunkHash(InHeader, UseDestinationBuffer.GetData(), UseDestinationBuffer.GetSize());
+			bool bHashMatches = CheckChunkHash(InHeader, HashCheckBuffer.GetData(), HashCheckBuffer.GetSize());
 			if (bHashMatches && InHeader.DataSizeUncompressed != InDestinationBuffer.GetSize())
 			{
+				// Destination buffer should always be <= the chunk size.
+				if (InDestinationBuffer.GetSize() > TempDestinationBuffer.GetSize())
+				{
+					UE_LOGF(LogChunkData, Error, "Invalid destination buffer size for chunk %ls", *WriteToString<64>(InHeader.Guid));
+					return false;
+				}
 				// We routed through a temp buffer, copy out as necessary.
-				FMemory::Memcpy(InDestinationBuffer.GetData(), TempDestinationBuffer.GetData(), InDestinationBuffer.GetSize());
+				FMemory::Memcpy(InDestinationBuffer.GetData(), HashCheckBuffer.GetData(), InDestinationBuffer.GetSize());
 			}
 
 			return bHashMatches;
 		}
-
 
 		virtual IChunkDataAccess* LoadFromFile(const FString& Filename, EChunkLoadResult& OutLoadResult) const override
 		{
@@ -630,7 +748,7 @@ namespace BuildPatchServices
 			}
 		}
 
-		virtual EChunkSaveResult SaveToFile(const FString& Filename, const IChunkDataAccess* ChunkDataAccess) const override
+		virtual EChunkSaveResult SaveToFile(const FString& Filename, IChunkDataAccess* ChunkDataAccess) const override
 		{
 			EChunkSaveResult SaveResult;
 			TUniquePtr<FArchive> FileOut(FileSystem->CreateFileWriter(*Filename));
@@ -645,13 +763,13 @@ namespace BuildPatchServices
 			return SaveResult;
 		}
 
-		virtual EChunkSaveResult SaveToMemory(TArray<uint8>& Memory, const IChunkDataAccess* ChunkDataAccess) const override
+		virtual EChunkSaveResult SaveToMemory(TArray<uint8>& Memory, IChunkDataAccess* ChunkDataAccess) const override
 		{
 			FMemoryWriter MemoryWriter(Memory);
 			return Save(MemoryWriter, ChunkDataAccess, true);
 		}
 
-		virtual EChunkSaveResult SaveToArchive(FArchive& Archive, const IChunkDataAccess* ChunkDataAccess) const override
+		virtual EChunkSaveResult SaveToArchive(FArchive& Archive, IChunkDataAccess* ChunkDataAccess) const override
 		{
 			if (Archive.IsSaving())
 			{
@@ -663,7 +781,7 @@ namespace BuildPatchServices
 			}
 		}
 
-		virtual EChunkSaveResult SaveToArchiveUncompressed(FArchive& Archive, const IChunkDataAccess* ChunkDataAccess) const override
+		virtual EChunkSaveResult SaveToArchiveUncompressed(FArchive& Archive, IChunkDataAccess* ChunkDataAccess) const override
 		{
 			if (Archive.IsSaving())
 			{
@@ -675,24 +793,35 @@ namespace BuildPatchServices
 			}
 		}
 
-		virtual void InjectShaToChunkData(TArray<uint8>& Memory, const FSHAHash& ShaHashData) const override
+		virtual bool InjectShaToChunkData(TArray<uint8>& Memory, const FSHAHash& ShaHashData) const override
 		{
 			const uint32 StoresShaAndHashTypeUint = (uint32)EChunkVersion::StoresShaAndHashType;
-			const uint32 StoresShaAndHashTypeHeaderSize = ChunkHeaderVersionSizes[StoresShaAndHashTypeUint];
 			FMemoryReader MemoryReader(Memory);
-			FMemoryWriter MemoryWriter(Memory);
 
 			FChunkHeader Header;
 			MemoryReader << Header;
-			Header.HashType |= BuildPatchServices::EChunkHashFlags::Sha1;
+			if (MemoryReader.IsError())
+			{
+				return false;
+			}
+			// Chunk already contains SHA by itself and doesn't need injection
+			if (EnumHasAnyFlags(Header.HashType, EChunkHashFlags::Sha1))
+			{
+				return true;
+			}
+
+			FMemoryWriter MemoryWriter(Memory);
+			EnumAddFlags(Header.HashType, EChunkHashFlags::Sha1);
 			Header.SHAHash = ShaHashData;
 			if (Header.Version < StoresShaAndHashTypeUint)
 			{
+				const uint32 StoresShaAndHashTypeHeaderSize = ChunkHeaderVersionSizes[StoresShaAndHashTypeUint];
 				check(Header.HeaderSize <= StoresShaAndHashTypeHeaderSize);
 				Header.Version = StoresShaAndHashTypeUint;
 				Memory.InsertZeroed(0, StoresShaAndHashTypeHeaderSize - Header.HeaderSize);
 			}
 			MemoryWriter << Header;
+			return !MemoryWriter.IsError();
 		}
 
 		// IChunkDataAccess interface end.
@@ -724,7 +853,8 @@ namespace BuildPatchServices
 					{
 						if ((HeaderCheck.HeaderSize + HeaderCheck.DataSizeCompressed) <= AvailableSize)
 						{
-							if ((HeaderCheck.StoredAs & EChunkStorageFlags::Encrypted) == EChunkStorageFlags::None)
+							constexpr EChunkStorageFlags AllSupportedStorage = EChunkStorageFlags::Compressed | EChunkStorageFlags::Encrypted;
+							if ((HeaderCheck.StoredAs & AllSupportedStorage) == HeaderCheck.StoredAs)
 							{
 								// Create the data.
 								ChunkData = FChunkDataAccessFactory::Create(FileSize);
@@ -743,8 +873,41 @@ namespace BuildPatchServices
 								if (Reader.IsError() == false)
 								{
 									OutLoadResult = EChunkLoadResult::Success;
+									// Decrypt.
+									if (EnumHasAllFlags(Header->StoredAs, EChunkStorageFlags::Encrypted))
+									{
+										const TArray<uint8>* EncryptionSecretKey = Config.EncryptionSecrets.Find(Header->EncryptionSecretId);
+										if (EncryptionSecretKey != nullptr)
+										{
+											// Attempt to decrypt the data
+											TArrayView<const uint8> Ciphertext(Data, Header->DataSizeCompressed);
+											TArrayView<const uint8> InitializationVector(Header->SHAHash.Hash, AES256_GCM_InitializationVectorSizeInBytes);
+											TArrayView<const uint8> AESAuthTag(Header->AESAuthTag.AuthTag, AES256_GCM_AuthTagSizeInBytes);
+											bool bDecryptResult = false;
+											uint64 DecryptStartCycles = FStatsCollector::GetCycles();
+											TArray<uint8> DecryptedData = Crypto->Decrypt_AES_256_GCM(Ciphertext, *EncryptionSecretKey, InitializationVector, AESAuthTag, bDecryptResult);
+											// UE5 MERGE TODO: CloudChunkSourceStat->OnChunkDecrypted(FStatsCollector::GetCycles() - DecryptStartCycles);
+											if (bDecryptResult)
+											{
+												// If successful, remove the encryption flag
+												EnumRemoveFlags(Header->StoredAs, EChunkStorageFlags::Encrypted);
+												// Copy the decrypted data
+												FMemory::Memcpy(Data, DecryptedData.GetData(), Header->DataSizeCompressed);
+											}
+											else
+											{
+												OutLoadResult = EChunkLoadResult::DecryptionFailure;
+												UE_LOGF(LogChunkData, Error, "Decryption failed for chunk: %ls (EncryptionSecretId=\"%ls\").", *Header->Guid.ToString(), *Header->EncryptionSecretId.ToString());
+											}
+										}
+										else
+										{
+											OutLoadResult = EChunkLoadResult::MissingSecretKey;
+											UE_LOGF(LogChunkData, Verbose, "The security key is not ready for chunk: %ls (EncryptionSecretId=\"%ls\").", *Header->Guid.ToString(), *Header->EncryptionSecretId.ToString());
+										}
+									}
 									// Decompress.
-									if ((Header->StoredAs & EChunkStorageFlags::Compressed) != EChunkStorageFlags::None)
+									if (OutLoadResult == EChunkLoadResult::Success && EnumHasAllFlags(Header->StoredAs, EChunkStorageFlags::Compressed))
 									{
 										// Create a new data instance.
 										IChunkDataAccess* NewChunkData = FChunkDataAccessFactory::Create(Header->DataSizeUncompressed);
@@ -763,7 +926,7 @@ namespace BuildPatchServices
 										if (bSuccess)
 										{
 											FMemory::Memcpy(*NewHeader, *Header);
-											NewHeader->StoredAs = EChunkStorageFlags::None;
+											EnumRemoveFlags(NewHeader->StoredAs, EChunkStorageFlags::Compressed);
 											NewHeader->DataSizeCompressed = Header->DataSizeUncompressed;
 											ChunkData->ReleaseDataLock();
 											delete ChunkData;
@@ -781,11 +944,9 @@ namespace BuildPatchServices
 										}
 									}
 									// Verify.
-
 									// If we have both hashes, only check Sha1 instead of both.
 									bool bHasRollingHash = EnumHasAnyFlags(Header->HashType, EChunkHashFlags::RollingPoly64);
 									bool bHasSha1Hash = EnumHasAnyFlags(Header->HashType, EChunkHashFlags::Sha1);
-
 									if (OutLoadResult == EChunkLoadResult::Success && bHasRollingHash && !bHasSha1Hash) // Don't bother verifying the rolling hash if we have a sha1
 									{
 										if (Header->DataSizeCompressed != Header->DataSizeUncompressed || Header->RollingHash != FRollingHash::GetHashForDataSet(Data, Header->DataSizeUncompressed))
@@ -840,7 +1001,7 @@ namespace BuildPatchServices
 				ChunkData->ReleaseDataLock();
 
 				// Delete data if failed
-				if (OutLoadResult != EChunkLoadResult::Success)
+				if (ConsideredFailure(OutLoadResult))
 				{
 					delete ChunkData;
 					ChunkData = nullptr;
@@ -850,28 +1011,34 @@ namespace BuildPatchServices
 			return ChunkData;
 		}
 
-		EChunkSaveResult Save(FArchive& Writer, const IChunkDataAccess* ChunkDataAccess, bool bTryCompress) const
+		EChunkSaveResult Save(FArchive& Writer, IChunkDataAccess* ChunkDataAccess, bool bTryCompress) const
 		{
-			EChunkSaveResult SaveResult;
-			const uint8* ChunkDataSource;
-			const FChunkHeader* ChunkAccessHeader;
+			EChunkSaveResult SaveResult = EChunkSaveResult::Success;
+			uint8* ChunkDataSource;
+			FChunkHeader* ChunkAccessHeader;
 			ChunkDataAccess->GetDataLock(&ChunkDataSource, &ChunkAccessHeader);
 			// Setup to handle compression.
 			bool bDataIsCompressed = false;
 			TArray<uint8> TempCompressedData;
-			int32 CompressedSize = ChunkAccessHeader->DataSizeUncompressed;
-			if (FeatureLevel >= EFeatureLevel::ChunkCompressionSupport && bTryCompress)
+			int64 CompressedSize = ChunkAccessHeader->DataSizeUncompressed;
+			if (Config.FeatureLevel >= EFeatureLevel::ChunkCompressionSupport && bTryCompress)
 			{
 				TempCompressedData.Empty(ChunkAccessHeader->DataSizeUncompressed);
 				TempCompressedData.AddUninitialized(ChunkAccessHeader->DataSizeUncompressed);
-				// Compression can increase data size, too. This call will return false in that case.
-				bDataIsCompressed = FCompression::CompressMemory(
+				// Compression can increase data size, too. This call will set bDataIsCompressed false in that case.
+				const bool bCompressSuccess = FCompression::CompressMemoryIfWorthDecompressing
+				(
 					NAME_Zlib,
+					bDataIsCompressed,
+					MinCompressionBytes,
+					MinCompressionPct,
 					TempCompressedData.GetData(),
 					CompressedSize,
 					ChunkDataSource,
 					ChunkAccessHeader->DataSizeUncompressed,
-					COMPRESS_BiasMemory);
+					COMPRESS_BiasMemory
+				);
+				bDataIsCompressed = bDataIsCompressed && bCompressSuccess;
 			}
 
 			// If compression succeeded, set data vars.
@@ -884,34 +1051,61 @@ namespace BuildPatchServices
 				CompressedSize = ChunkAccessHeader->DataSizeUncompressed;
 			}
 
-			// Setup Header.
-			FChunkHeader Header;
-			FMemory::Memcpy(Header, *ChunkAccessHeader);
-			Header.Version = (uint32)HeaderHelpers::FeatureLevelToChunkVersion(FeatureLevel);
-			const int64 StartPos = Writer.Tell();
-			Writer << Header;
-			Header.HeaderSize = Writer.Tell() - StartPos;
-			Header.StoredAs = bDataIsCompressed ? EChunkStorageFlags::Compressed : EChunkStorageFlags::None;
-			Header.DataSizeCompressed = CompressedSize;
-			Header.DataSizeUncompressed = ChunkAccessHeader->DataSizeUncompressed;
-			// Make sure we at least have rolling hash.
-			if ((Header.HashType & EChunkHashFlags::RollingPoly64) == EChunkHashFlags::None)
+			TArray<uint8> TempEncryptedData;
+			TArray<uint8> TempEncryptionAuthTag;
+			bool bDataIsEncrypted = Config.FeatureLevel >= EFeatureLevel::ChunkEncryptionSupport && Config.WriteEncryptionSecretId.IsValid();
+			if (bDataIsEncrypted)
 			{
-				Header.HashType = EChunkHashFlags::RollingPoly64;
+				if (WriteEncryptionSecretKey != nullptr)
+				{
+					TArrayView<const uint8> SourceData(ChunkDataSource, CompressedSize);
+					TArrayView<const uint8> InitializationVector(ChunkAccessHeader->SHAHash.Hash, AES256_GCM_InitializationVectorSizeInBytes);
+					bool bEncryptResult = false;
+					TempEncryptedData = Crypto->Encrypt_AES_256_GCM(SourceData, *WriteEncryptionSecretKey, InitializationVector, TempEncryptionAuthTag, bEncryptResult);
+					if (bEncryptResult)
+					{
+						ChunkDataSource = TempEncryptedData.GetData();
+					}
+					else
+					{
+						SaveResult = EChunkSaveResult::EncryptionFail;
+					}
+				}
+				else
+				{
+					SaveResult = EChunkSaveResult::MissingEncryptionKey;
+				}
 			}
 
-			// Write out files.
-			Writer.Seek(StartPos);
-			Writer << Header;
-			// We must use const_cast here due to FArchive::Serialize supporting both read and write. We created a writer.
-			Writer.Serialize(const_cast<uint8*>(ChunkDataSource), CompressedSize);
-			if (!Writer.IsError())
+			if (SaveResult == EChunkSaveResult::Success)
 			{
-				SaveResult = EChunkSaveResult::Success;
-			}
-			else
-			{
-				SaveResult = EChunkSaveResult::SerializationError;
+				// Setup Header.
+				ChunkAccessHeader->Version = (uint32)HeaderHelpers::FeatureLevelToChunkVersion(Config.FeatureLevel);
+				const int64 StartPos = Writer.Tell();
+				Writer << *ChunkAccessHeader;
+				ChunkAccessHeader->HeaderSize = Writer.Tell() - StartPos;
+				ChunkAccessHeader->StoredAs = bDataIsCompressed ? EChunkStorageFlags::Compressed : EChunkStorageFlags::RawData;
+				if (bDataIsEncrypted)
+				{
+					ChunkAccessHeader->StoredAs |= EChunkStorageFlags::Encrypted;
+					ChunkAccessHeader->EncryptionSecretId = Config.WriteEncryptionSecretId;
+					FMemory::Memcpy(ChunkAccessHeader->AESAuthTag.AuthTag, TempEncryptionAuthTag.GetData(), AES256_GCM_AuthTagSizeInBytes);
+				}
+				ChunkAccessHeader->DataSizeCompressed = CompressedSize;
+				// Make sure we at least have rolling hash.
+				if ((ChunkAccessHeader->HashType & EChunkHashFlags::RollingPoly64) == EChunkHashFlags::None)
+				{
+					ChunkAccessHeader->HashType = EChunkHashFlags::RollingPoly64;
+				}
+
+				// Write out files.
+				Writer.Seek(StartPos);
+				Writer << *ChunkAccessHeader;
+				Writer.Serialize(ChunkDataSource, CompressedSize);
+				if (Writer.IsError())
+				{
+					SaveResult = EChunkSaveResult::SerializationError;
+				}
 			}
 			ChunkDataAccess->ReleaseDataLock();
 			return SaveResult;
@@ -919,12 +1113,15 @@ namespace BuildPatchServices
 
 	private:
 		IFileSystem* const FileSystem;
-		const EFeatureLevel FeatureLevel;
+		ICrypto* const Crypto;
+		const FChunkDataSerializationConfig Config;
+		const TArray<uint8>* const WriteEncryptionSecretKey;
+		// UE5 MERGE TODO: ICloudChunkSourceStat* CloudChunkSourceStat;
 	};
 
-	IChunkDataSerialization* FChunkDataSerializationFactory::Create(IFileSystem* FileSystem, EFeatureLevel FeatureLevel)
+	IChunkDataSerialization* FChunkDataSerializationFactory::Create(IFileSystem* FileSystem, ICrypto* Crypto, FChunkDataSerializationConfig Config)
 	{
 		check(FileSystem != nullptr);
-		return new FChunkDataSerialization(FileSystem, FeatureLevel);
+		return new FChunkDataSerialization(FileSystem, Crypto, Config);
 	}
 }

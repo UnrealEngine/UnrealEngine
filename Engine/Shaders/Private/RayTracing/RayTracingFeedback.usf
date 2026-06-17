@@ -16,9 +16,9 @@ uint NumGeometries;
 uint NumInstances;
 
 StructuredBuffer<uint> GeometryHitCountBuffer;
-StructuredBuffer<int> GeometryHandleBuffer;
+StructuredBuffer<uint> GeometryHandleBuffer;
 StructuredBuffer<uint> AccelerationStructureIndexBuffer;
-RWStructuredBuffer<int> RWGeometryHandleBuffer;
+RWStructuredBuffer<uint> RWGeometryHandleBuffer;
 RWBuffer<uint> RWGeometryHandleAllocator;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]

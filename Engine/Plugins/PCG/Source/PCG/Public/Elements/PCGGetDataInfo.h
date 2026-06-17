@@ -24,12 +24,19 @@ public:
 protected:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
+#if WITH_EDITOR
+	virtual bool IsGPUFriendly(const FPCGPreConfiguredSettingsInfo* PreconfiguredInfo = nullptr) const override { return true; }
+#endif
 	//~End UPCGSettings interface
 
 public:
 	/** Creates a 'Values' attribute and stores the values of the valued tags (e.g. 'Tag:Value' tags) as a string. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bExtractTagValues = false;
+
+	/** Creates a 'Tags' attribute that stores the full tag string (e.g. "Tag:Value") as a string. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	bool bExtractFullTagStrings = false;
 };
 
 class FPCGGetTagsElement : public IPCGElement
@@ -38,6 +45,7 @@ protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual EPCGElementExecutionLoopMode ExecutionLoopMode(const UPCGSettings* Settings) const override { return EPCGElementExecutionLoopMode::SinglePrimaryPin; }
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
+	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
 };
 
 /** Extracts the list of attribute on data to an attribute set with one entry per attribute. */

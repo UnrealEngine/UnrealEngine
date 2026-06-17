@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaFileAccessor.h"
+#include "UbaDefinitions.h"
+#include "UbaEvent.h"
 #include "UbaFile.h"
 #include "UbaLogger.h"
 #include "UbaStats.h"
@@ -19,10 +21,8 @@ namespace uba
 
 	#if PLATFORM_WINDOWS
 	void GetProcessHoldingFile(StringBufferBase& out, const tchar* fileName);
-	HANDLE asHANDLE(FileHandle fh);
 	#else
-	int asFileDescriptor(FileHandle fh);
-	Atomic<u32> g_tempFileCounter;
+	Atomic<u32> g_tempFileCounter = 0;
 	#endif
 		
 #if PLATFORM_WINDOWS
@@ -31,7 +31,7 @@ namespace uba
 		ExtendedTimerScope ts(KernelStats::GetCurrent().setFileInfo);
 		FILE_DISPOSITION_INFO info;
 		info.DeleteFile = value;
-		if (!::SetFileInformationByHandle(asHANDLE(handle), FileDispositionInfo, &info, sizeof(info)))
+		if (!::SetFileInformationByHandle(AsHANDLE(handle), FileDispositionInfo, &info, sizeof(info)))
 			return logger.Error(TC("SetFileInformationByHandle (FileDispositionInfo) failed on %llu %s (%s)"), uintptr_t(handle), fileName, LastErrorToText().data);
 		return true;
 	}
@@ -39,7 +39,7 @@ namespace uba
 	u64 GetFilePointer(Logger& logger, FileHandle& handle)
 	{
 		LARGE_INTEGER pos;
-		if (SetFilePointerEx(asHANDLE(handle), ToLargeInteger(0), &pos, FILE_CURRENT))
+		if (SetFilePointerEx(AsHANDLE(handle), ToLargeInteger(0), &pos, FILE_CURRENT))
 			return pos.QuadPart;
 		logger.Error(TC("SetFilePointerEx failed (%s)"), LastErrorToText().data);
 		return ~0ull;
@@ -64,6 +64,11 @@ namespace uba
 
 	bool FileAccessor::InternalCreateWrite(bool allowRead, u32 flagsAndAttributes, u64 fileSize, const tchar* tempPath, bool isMemoryMap)
 	{
+		#if PLATFORM_WINDOWS
+		UBA_ASSERT((flagsAndAttributes & FILE_FLAG_OVERLAPPED) == 0 || EventIsNative);
+		#endif
+
+
 		UBA_ASSERT(flagsAndAttributes != 0);
 		m_size = fileSize;
 		m_flagsAndAttributes = flagsAndAttributes;
@@ -104,11 +109,19 @@ namespace uba
 			}
 			u32 lastError = GetLastError();
 			#if PLATFORM_WINDOWS
-			if (lastError == ERROR_SHARING_VIOLATION || lastError == ERROR_USER_MAPPED_FILE || lastError == ERROR_ACCESS_DENIED)
+			constexpr u32 ERROR_INSUFFICIENT_RESOURCES = 1450;
+			if (lastError == ERROR_SHARING_VIOLATION || lastError == ERROR_USER_MAPPED_FILE || lastError == ERROR_ACCESS_DENIED || lastError == ERROR_INSUFFICIENT_RESOURCES)
 			{
 				// Since we have unmap of files in jobs it might be that the file is not unmapped yet, therefor we should retry
 				if (retryCount == 1)
 					GetProcessHoldingFile(additionalInfo, m_fileName);
+
+				// File can also be read-only for whatever reason
+				FileBasicInformation info;
+				if (lastError == ERROR_ACCESS_DENIED && !additionalInfo.count)
+					if (GetFileBasicInformation(info, m_logger, realFileName, false))
+						if (IsReadOnly(info.attributes))
+							additionalInfo.Append(TCV(" - File has read-only attribute set"));
 
 				if (retryCount < 40)
 				{
@@ -119,7 +132,7 @@ namespace uba
 			}
 			#endif
 			const tchar* retryText = retryCount ? TC(" after retrying for 20 seconds") : TC("");
-			return m_logger.Error(TC("ERROR opening file %s for write%s (%s%s)"), realFileName, retryText, LastErrorToText(lastError).data, additionalInfo.data);
+			return m_logger.Warning(TC("ERROR opening file %s for write%s (%s%s)"), realFileName, retryText, LastErrorToText(lastError).data, additionalInfo.data);
 		}
 
 #if PLATFORM_WINDOWS
@@ -137,7 +150,7 @@ namespace uba
 
 			#if UBA_USE_SPARSE_FILE
 			{
-				HANDLE handle = asHANDLE(m_fileHandle);
+				HANDLE handle = AsHANDLE(m_fileHandle);
 				DWORD dwTemp;
 				if (!::DeviceIoControl(handle, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &dwTemp, NULL))
 				{
@@ -153,7 +166,7 @@ namespace uba
 			{
 				FILE_ALLOCATION_INFO info;
 				info.AllocationSize = ToLargeInteger(allocSize);
-				if (!::SetFileInformationByHandle(asHANDLE(m_fileHandle), FileAllocationInfo, &info, sizeof(info)))
+				if (!::SetFileInformationByHandle(AsHANDLE(m_fileHandle), FileAllocationInfo, &info, sizeof(info)))
 					if (!IsRunningWine())
 						return m_logger.Error(TC("SetFileInformationByHandle (FileDispositionInfo) failed on %llu %s (%s)"), uintptr_t(m_fileHandle), realFileName, LastErrorToText().data);
 			}
@@ -162,9 +175,9 @@ namespace uba
 #elif PLATFORM_LINUX
 		if (isMemoryMap && fileSize != 0) // We want to make sure we allocate memory on the file system to catch out-of-diskspace
 		{
-			if (fallocate(asFileDescriptor(m_fileHandle), 0, 0, fileSize) == -1)
+			if (fallocate(AsFileDescriptor(m_fileHandle), 0, 0, fileSize) == -1)
 				if (errno != ENOSYS && errno != EOPNOTSUPP)
-					return m_logger.Error(TC("fallocate failed on %i %s (%s)"), asFileDescriptor(m_fileHandle), realFileName, strerror(errno));
+					return m_logger.Error(TC("fallocate failed on %i %s (%s)"), AsFileDescriptor(m_fileHandle), realFileName, strerror(errno));
 		}
 #endif
 		m_isWrite = true;
@@ -187,11 +200,18 @@ namespace uba
 			realFileName = tempFile.Append(m_tempPath).Append("Temp_").AppendValue(m_tempFileIndex).data;
 		#endif
 
-		m_mappingHandle = uba::CreateFileMappingW(m_logger, m_fileHandle, PAGE_READWRITE, size, realFileName);
+		// Size 0 can never be written to so just return a pointer to some memory
+		if (size == 0)
+		{
+			m_data = (u8*)"";
+			return true;
+		}
+
+		m_mappingHandle = FileMapping_CreateFromFile(m_logger, m_fileHandle, PAGE_READWRITE, size, realFileName);
 		if (!m_mappingHandle.IsValid())
 			return m_logger.Error(TC("Failed to create memory map %s with size %llu (%s)"), realFileName, size, LastErrorToText().data);
 
-		m_data = MapViewOfFile(m_logger, m_mappingHandle, FILE_MAP_WRITE, 0, size);
+		m_data = FileMapping_Map(m_logger, m_mappingHandle, FILE_MAP_WRITE, 0, size);
 		if (!m_data)
 			return m_logger.Error(TC("Failed to map view of file %s with size %llu, for write (%s)"), realFileName, size, LastErrorToText().data);
 
@@ -281,7 +301,7 @@ namespace uba
 					ol[0].hEvent = ev[0].GetHandle();
 					ol[0].Offset = ToLow(lastOffset);
 					ol[0].OffsetHigh = ToHigh(lastOffset);
-					if (!::WriteFile(asHANDLE(m_fileHandle), experiment, WriteUnit, NULL, ol))
+					if (!::WriteFile(AsHANDLE(m_fileHandle), experiment, WriteUnit, NULL, ol))
 					{
 						u32 lastError = GetLastError();
 						if (lastError != ERROR_IO_PENDING)
@@ -298,7 +318,7 @@ namespace uba
 				u64 index = i % BlockCount;
 
 				if (i < BlockCount)
-					ev[i].Create(true);
+					ev[i].Create(EventResetType_Manual);
 				else
 				{
 					if (!WaitAndCheckError(index))
@@ -339,7 +359,7 @@ namespace uba
 				ol[index].OffsetHigh = ToHigh(writeOffset);
 				ev[index].Reset();
 
-				if (!::WriteFile(asHANDLE(m_fileHandle), pos, u32(toActuallyWrite), NULL, ol + index))
+				if (!::WriteFile(AsHANDLE(m_fileHandle), pos, u32(toActuallyWrite), NULL, ol + index))
 				{
 					u32 lastError = GetLastError();
 					if (lastError != ERROR_IO_PENDING)
@@ -359,6 +379,7 @@ namespace uba
 		}
 #endif
 
+		u32 retryIndex = 0;
 		u64 writeLeft = dataLen;
 		u8* pos = (u8*)data;
 		while (writeLeft)
@@ -368,9 +389,21 @@ namespace uba
 
 #if PLATFORM_WINDOWS
 			DWORD written;
-			if (!::WriteFile(asHANDLE(m_fileHandle), pos, toActuallyWrite, &written, NULL))
+			if (!::WriteFile(AsHANDLE(m_fileHandle), pos, toActuallyWrite, &written, NULL))
 			{
 				DWORD lastError = GetLastError();
+				if ((lastError == ERROR_WORKING_SET_QUOTA || lastError == ERROR_PAGEFILE_QUOTA) && retryIndex < 5)
+				{
+					if (retryIndex == 0)
+					{
+						const tchar* quotaType = lastError == ERROR_WORKING_SET_QUOTA ? TC("Workingset") : TC("Pagefile");
+						m_logger.Info(TC("Insufficient %s quota while writing %s. Will retry..."), quotaType, m_fileName);
+					}
+					++retryIndex;
+					Sleep(retryIndex*1000);
+					continue;
+				}
+
 				m_logger.Error(TC("ERROR writing file %s writing %u bytes (%llu bytes written out of %llu. FilePos: %llu) (%s)"), m_fileName, toActuallyWrite, (dataLen - writeLeft), dataLen, GetFilePointer(m_logger, m_fileHandle), LastErrorToText(lastError).data);
 
 				if (lastError == ERROR_DISK_FULL)
@@ -381,7 +414,7 @@ namespace uba
 			if (written > toWrite)
 				written = toWrite;
 #else
-			ssize_t written = write(asFileDescriptor(m_fileHandle), pos, toActuallyWrite);
+			ssize_t written = write(AsFileDescriptor(m_fileHandle), pos, toActuallyWrite);
 			if (written == -1)
 				return m_logger.Error(TC("ERROR writing file %s writing %u bytes (%llu bytes written out of %llu) (%s)"), m_fileName, toActuallyWrite, (dataLen - writeLeft), dataLen, strerror(errno));
 #endif
@@ -401,7 +434,7 @@ namespace uba
 	bool FileAccessor::OpenMemoryRead(u64 offset, bool errorOnFail)
 	{
 		if (!OpenFileSequentialRead(m_logger, m_fileName, m_fileHandle))
-			return errorOnFail ? m_logger.Error(TC("Failed to open file %s for read"), m_fileName) : false;
+			return errorOnFail ? m_logger.Error(TC("Failed to open file %s for read (%s)"), m_fileName, LastErrorToText().data) : false;
 
 		FileBasicInformation info;
 		if (!GetFileBasicInformationByHandle(info))
@@ -410,18 +443,19 @@ namespace uba
 		m_size = info.size;
 #if PLATFORM_WINDOWS
 		if (m_size)
-			m_mappingHandle = uba::CreateFileMappingW(m_logger, m_fileHandle, PAGE_READONLY, m_size, m_fileName);
+			m_mappingHandle = FileMapping_CreateFromFile(m_logger, m_fileHandle, PAGE_READONLY, m_size, m_fileName);
 		else
-			m_mappingHandle = uba::CreateFileMappingW(m_logger, InvalidFileHandle, PAGE_READONLY, 1, m_fileName);
+			m_mappingHandle = FileMapping_CreateFromFile(m_logger, InvalidFileHandle, PAGE_READONLY, 1, m_fileName);
 
 		if (!m_mappingHandle.IsValid())
 			return m_logger.Error(TC("Failed to create mapping handle for %s with size %llu (%s)"), m_fileName, m_size, LastErrorToText().data);
 #else
-		m_mappingHandle = { asFileDescriptor(m_fileHandle) };
+		m_mappingHandle.internal = ~0ull;
+		m_mappingHandle.shmFd = AsFileDescriptor(m_fileHandle);
 		if (offset == m_size)
 			return true;
 #endif
-		m_data = MapViewOfFile(m_logger, m_mappingHandle, FILE_MAP_READ, offset, m_size);
+		m_data = FileMapping_Map(m_logger, m_mappingHandle, FILE_MAP_READ, offset, m_size);
 		if (!m_data)
 			return m_logger.Error(TC("%s - MapViewOfFile failed (%s)"), m_fileName, LastErrorToText().data);
 
@@ -437,14 +471,14 @@ namespace uba
 	{
 		if (m_data)
 		{
-			if (!UnmapViewOfFile(m_logger, m_data, m_size, m_fileName))
+			if (m_size && !FileMapping_Unmap(m_logger, m_data, m_size, m_fileName))
 				return m_logger.Error(TC("Failed to unmap memory for %s (%s)"), m_fileName, LastErrorToText().data);
 			m_data = nullptr;
 		}
 
 		if (m_mappingHandle.IsValid())
 		{
-			if (!CloseFileMapping(m_logger, m_mappingHandle, m_fileName))
+			if (!FileMapping_Close(m_logger, m_mappingHandle, m_fileName))
 				return m_logger.Error(TC("Failed to close file mapping for %s (%s)"), m_fileName, LastErrorToText().data);
 			m_mappingHandle = {};
 		}
@@ -517,7 +551,7 @@ namespace uba
 					if (targetFd == -1)
 						return m_logger.Error(TC("Failed to create file %s for move from temporary file %s (%s)"), m_fileName, realFileName, strerror(errno));
 						
-					int sourceFd = asFileDescriptor(m_fileHandle);
+					int sourceFd = AsFileDescriptor(m_fileHandle);
 					#if PLATFORM_MAC
 					if (fcopyfile(sourceFd, targetFd, 0, COPYFILE_ALL) == -1)
 						return m_logger.Error(TC("Failed to do fcopyfile from temporary %s to file %s (%s)"), realFileName, m_fileName, strerror(errno));

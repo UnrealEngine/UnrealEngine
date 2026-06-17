@@ -63,7 +63,7 @@ void FAudioBufferConfig::SetNumChannels(int32 InNumChannels)
 	NumChannels = InNumChannels;
 	if (NumChannels < FAudioBuffer::GetNumChannelsInChannelLayout(ChannelLayout) && ChannelLayout != EAudioBufferChannelLayout::Raw)
 	{
-		UE_LOG(LogAudioBufferConfig, Warning, TEXT("NumChannels Set below number of channels required by channel layout!"));
+		UE_LOGF(LogAudioBufferConfig, Warning, "NumChannels Set below number of channels required by channel layout!");
 	}
 }
 
@@ -87,7 +87,7 @@ void FAudioBufferConfig::SetChannelLayout(EAudioBufferChannelLayout InChannelLay
 	ChannelLayout = InChannelLayout;
 	if (NumChannels < FAudioBuffer::GetNumChannelsInChannelLayout(ChannelLayout) && ChannelLayout != EAudioBufferChannelLayout::Raw)
 	{
-		UE_LOG(LogAudioBufferConfig, Warning, TEXT("New Channel Layout requires more channels!"));
+		UE_LOGF(LogAudioBufferConfig, Warning, "New Channel Layout requires more channels!");
 	}
 }
 

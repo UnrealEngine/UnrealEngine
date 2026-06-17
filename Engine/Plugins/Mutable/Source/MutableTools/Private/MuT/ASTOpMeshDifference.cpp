@@ -3,7 +3,7 @@
 #include "MuT/ASTOpMeshDifference.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "MuT/ASTOpConditional.h"
@@ -66,38 +66,39 @@ namespace UE::Mutable::Private
 
 
 	//---------------------------------------------------------------------------------------------
-	uint64 ASTOpMeshDifference::Hash() const
+	uint32 ASTOpMeshDifference::Hash() const
 	{
-		uint64 res = std::hash<ASTOp*>()(Base.child().get());
-		hash_combine(res, Target.child().get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Base));
+		Result = HashCombineFast(Result, GetTypeHash(Target));
+		
+		return Result;
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	void ASTOpMeshDifference::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshDifference::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			AppendCode(Program.ByteCode, GetOpType());
 
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_DIFFERENCE);
+			FOperation::ADDRESS BaseAt = Base ? Base->LinkedAddress : 0;
+			AppendCode(Program.ByteCode, BaseAt);
 
-			OP::ADDRESS BaseAt = Base ? Base->linkedAddress : 0;
-			AppendCode(program.ByteCode, BaseAt);
+			FOperation::ADDRESS TargetAt = Target ? Target->LinkedAddress : 0;
+			AppendCode(Program.ByteCode, TargetAt);
 
-			OP::ADDRESS TargetAt = Target ? Target->linkedAddress : 0;
-			AppendCode(program.ByteCode, TargetAt);
+			AppendCode(Program.ByteCode, (uint8)bIgnoreTextureCoords);
 
-			AppendCode(program.ByteCode, (uint8)bIgnoreTextureCoords);
-
-			AppendCode(program.ByteCode, (uint8)Channels.Num());
+			AppendCode(Program.ByteCode, (uint8)Channels.Num());
 			for (const FChannel& b : Channels)
 			{
-				AppendCode(program.ByteCode, b.Semantic);
-				AppendCode(program.ByteCode, b.SemanticIndex);
+				AppendCode(Program.ByteCode, b.Semantic);
+				AppendCode(Program.ByteCode, b.SemanticIndex);
 			}
 		}
 	}

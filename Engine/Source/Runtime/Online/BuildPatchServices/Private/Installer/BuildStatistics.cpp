@@ -49,6 +49,9 @@ namespace BuildPatchServices
 		virtual double GetDownloadByteSpeed() const override;
 		virtual double GetDiskReadByteSpeed() const override;
 		virtual double GetDiskWriteByteSpeed() const override;
+		virtual int64 GetDownloadedBytes() const override;
+		virtual int64 GetDiskReadBytes() const override;
+		virtual int64 GetDiskWrittenBytes() const override;
 		virtual int32 GetNumVerifyErrors() const override;
 		virtual TMap<EVerifyError, int32> GetVerifyErrorCounts() const override;
 		// IBuildStatistics interface end.
@@ -127,17 +130,33 @@ namespace BuildPatchServices
 
 	double FBuildStatistics::GetDownloadByteSpeed() const
 	{
-		return Installer->GetDownloadSpeedRecorder()->GetAverageSpeed(10.0f);
+		return Installer->GetDownloadSpeed();
 	}
 
 	double FBuildStatistics::GetDiskReadByteSpeed() const
 	{
-		return Installer->GetDiskReadSpeedRecorder()->GetAverageSpeed(10.0f);
+		return Installer->GetDiskReadSpeedRecorder()->GetAverageSpeed(10.0f, true);
 	}
 
 	double FBuildStatistics::GetDiskWriteByteSpeed() const
 	{
-		return Installer->GetDiskWriteSpeedRecorder()->GetAverageSpeed(10.0f);
+		return Installer->GetDiskWriteSpeedRecorder()->GetAverageSpeed(10.0f, true);
+	}
+
+	int64 FBuildStatistics::GetDownloadedBytes() const
+	{
+		return Installer->GetCloudChunkSourceStatistics()->GetDownloadedBytes();
+	}
+
+	int64 FBuildStatistics::GetDiskReadBytes() const
+	{
+		return Installer->GetInstallChunkSourceStatistics()->GetBytesRead()
+		     + Installer->GetVerifierStatistics()->GetBytesVerified();
+	}
+
+	int64 FBuildStatistics::GetDiskWrittenBytes() const
+	{
+		return Installer->GetFileConstructorStatistics()->GetBytesConstructed();
 	}
 
 	int32 FBuildStatistics::GetNumVerifyErrors() const

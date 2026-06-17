@@ -122,9 +122,9 @@ public:
 
 	// Same function but const
 	template <typename ObjectType>
-	bool GetKey(int32 InStart, ObjectType const*& OutObject)
+	bool GetKey(int32 InStart, ObjectType const*& OutObject) const
 	{
-		return GetKeys(InStart, TArrayView<ObjectType*>(&OutObject, 1));
+		return GetKeys(InStart, TArrayView<const ObjectType*>(&OutObject, 1));
 	}
 
 	/**

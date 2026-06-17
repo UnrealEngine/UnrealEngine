@@ -119,14 +119,7 @@ FString UInterchangeAnimSequenceFactoryNode::GetKeyDisplayName(const UE::Interch
 	}
 	else if (KeyDisplayName.StartsWith(UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedMorphTargetDependenciesKey().ToString()))
 	{
-		KeyDisplayName = TEXT("Animated Morph Targets Index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = KeyDisplayName.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < KeyDisplayName.Len())
-		{
-			KeyDisplayName += KeyDisplayName.RightChop(IndexPosition);
-		}
-		return KeyDisplayName;
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Animated Morph Targets Index "), KeyDisplayName);
 	}
 	else if (NodeAttributeKey == UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedAttributeCurveNamesKey())
 	{
@@ -135,14 +128,7 @@ FString UInterchangeAnimSequenceFactoryNode::GetKeyDisplayName(const UE::Interch
 	}
 	else if (KeyDisplayName.StartsWith(UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedAttributeCurveNamesKey().ToString()))
 	{
-		KeyDisplayName = TEXT("Animated Attribute Curves Index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = KeyDisplayName.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < KeyDisplayName.Len())
-		{
-			KeyDisplayName += KeyDisplayName.RightChop(IndexPosition);
-		}
-		return KeyDisplayName;
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Animated Attribute Curves Index "), KeyDisplayName);
 	}
 	else if (NodeAttributeKey == UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedAttributeStepCurveNamesKey())
 	{
@@ -151,14 +137,7 @@ FString UInterchangeAnimSequenceFactoryNode::GetKeyDisplayName(const UE::Interch
 	}
 	else if (KeyDisplayName.StartsWith(UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedAttributeStepCurveNamesKey().ToString()))
 	{
-		KeyDisplayName = TEXT("Animated Attribute Step Curves Index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = KeyDisplayName.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < KeyDisplayName.Len())
-		{
-			KeyDisplayName += KeyDisplayName.RightChop(IndexPosition);
-		}
-		return KeyDisplayName;
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Animated Attribute Step Curves Index "), KeyDisplayName);
 	}
 	else if (NodeAttributeKey == UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedMaterialCurveSuffixesKey())
 	{
@@ -167,14 +146,7 @@ FString UInterchangeAnimSequenceFactoryNode::GetKeyDisplayName(const UE::Interch
 	}
 	else if (KeyDisplayName.StartsWith(UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedMaterialCurveSuffixesKey().ToString()))
 	{
-		KeyDisplayName = TEXT("Animated Material Curve Suffixes Index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = KeyDisplayName.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < KeyDisplayName.Len())
-		{
-			KeyDisplayName += KeyDisplayName.RightChop(IndexPosition);
-		}
-		return KeyDisplayName;
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Animated Material Curve Suffixes Index "), KeyDisplayName);
 	}
 	else if (NodeAttributeKey == UE::Interchange::FAnimSequenceNodeStaticData::GetSceneNodeAnimationPayloadKeyUidMapKey())
 	{
@@ -642,61 +614,61 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInterchangeAnimSequenceTest, "System.Runtime.I
 bool FInterchangeAnimSequenceTest::RunTest(const FString& Parameters)
 {
 	FFrameRate FrameRate;
-	FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(120.0);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 120.0 to FFrameRate"), FrameRate.Numerator, 120);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 120.0 to FFrameRate"), FrameRate.Denominator, 1);
+	FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(120.0);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 120.0 to FFrameRate"), FrameRate.Numerator, 120);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 120.0 to FFrameRate"), FrameRate.Denominator, 1);
 
-	FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(100.0);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 100.0 to FFrameRate"), FrameRate.Numerator, 100);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 100.0 to FFrameRate"), FrameRate.Denominator, 1);
+	FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(100.0);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 100.0 to FFrameRate"), FrameRate.Numerator, 100);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 100.0 to FFrameRate"), FrameRate.Denominator, 1);
 
-	FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(60.0);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 60.0 to FFrameRate"), FrameRate.Numerator, 60);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 60.0 to FFrameRate"), FrameRate.Denominator, 1);
+	FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(60.0);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 60.0 to FFrameRate"), FrameRate.Numerator, 60);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 60.0 to FFrameRate"), FrameRate.Denominator, 1);
 
-	FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(50.0);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 50.0 to FFrameRate"), FrameRate.Numerator, 50);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 50.0 to FFrameRate"), FrameRate.Denominator, 1);
+	FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(50.0);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 50.0 to FFrameRate"), FrameRate.Numerator, 50);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 50.0 to FFrameRate"), FrameRate.Denominator, 1);
 
-	FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(48.0);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 48.0 to FFrameRate"), FrameRate.Numerator, 48);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 48.0 to FFrameRate"), FrameRate.Denominator, 1);
+	FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(48.0);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 48.0 to FFrameRate"), FrameRate.Numerator, 48);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 48.0 to FFrameRate"), FrameRate.Denominator, 1);
 
-	FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(30.0);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 30.0 to FFrameRate"), FrameRate.Numerator, 30);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 30.0 to FFrameRate"), FrameRate.Denominator, 1);
+	FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(30.0);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 30.0 to FFrameRate"), FrameRate.Numerator, 30);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 30.0 to FFrameRate"), FrameRate.Denominator, 1);
 
-	FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(29.97);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 29.97 to FFrameRate"), FrameRate.Numerator, 2997);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 29.97 to FFrameRate"), FrameRate.Denominator, 100);
+	FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(29.97);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 29.97 to FFrameRate"), FrameRate.Numerator, 2997);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 29.97 to FFrameRate"), FrameRate.Denominator, 100);
 
-	FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(25.0);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 25.0 to FFrameRate"), FrameRate.Numerator, 25);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 25.0 to FFrameRate"), FrameRate.Denominator, 1);
+	FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(25.0);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 25.0 to FFrameRate"), FrameRate.Numerator, 25);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 25.0 to FFrameRate"), FrameRate.Denominator, 1);
 
-	FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(24.0);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 24.0 to FFrameRate"), FrameRate.Numerator, 24);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 24.0 to FFrameRate"), FrameRate.Denominator, 1);
+	FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(24.0);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 24.0 to FFrameRate"), FrameRate.Numerator, 24);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 24.0 to FFrameRate"), FrameRate.Denominator, 1);
 
-	FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(23.976);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 23.976 to FFrameRate"), FrameRate.Numerator, 2997);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 23.976 to FFrameRate"), FrameRate.Denominator, 125);
+	FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(23.976);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 23.976 to FFrameRate"), FrameRate.Numerator, 2997);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 23.976 to FFrameRate"), FrameRate.Denominator, 125);
 
-	FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(96.0);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 96.0 to FFrameRate"), FrameRate.Numerator, 96);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 96.0 to FFrameRate"), FrameRate.Denominator, 1);
+	FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(96.0);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 96.0 to FFrameRate"), FrameRate.Numerator, 96);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 96.0 to FFrameRate"), FrameRate.Denominator, 1);
 
-	FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(72.0);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 72.0 to FFrameRate"), FrameRate.Numerator, 72);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 72.0 to FFrameRate"), FrameRate.Denominator, 1);
+	FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(72.0);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 72.0 to FFrameRate"), FrameRate.Numerator, 72);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 72.0 to FFrameRate"), FrameRate.Denominator, 1);
 
-	FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(59.94);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 59.94 to FFrameRate"), FrameRate.Numerator, 2997);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 59.94 to FFrameRate"), FrameRate.Denominator, 50);
+	FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(59.94);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 59.94 to FFrameRate"), FrameRate.Numerator, 2997);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 59.94 to FFrameRate"), FrameRate.Denominator, 50);
 
-	FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(119.88);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 119.88 to FFrameRate"), FrameRate.Numerator, 2997);
-	TestEqual(TEXT("`ConvertSampleRatetoFrameRate` Error converting 119.88 to FFrameRate"), FrameRate.Denominator, 25);
+	FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(119.88);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 119.88 to FFrameRate"), FrameRate.Numerator, 2997);
+	TestEqual(TEXT("`ConvertSampleRateToFrameRate` Error converting 119.88 to FFrameRate"), FrameRate.Denominator, 25);
 
 	return true;
 }

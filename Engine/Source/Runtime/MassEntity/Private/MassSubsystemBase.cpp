@@ -61,7 +61,7 @@ namespace UE::Mass
 				, ECVF_Default }
 			};
 		}
-	} // UE::Mass::Private
+	} // namespace UE::Mass::Private
 } // namespace UE::Mass
 
 //-----------------------------------------------------------------------------

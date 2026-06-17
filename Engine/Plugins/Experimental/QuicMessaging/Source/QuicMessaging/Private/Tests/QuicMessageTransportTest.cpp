@@ -171,9 +171,9 @@ private:
 
 		if (!AuthMessage)
 		{
-			UE_LOG(LogTemp, Error,
-				TEXT("[QuicMessageTest::OnQuicMetaMessageReceived] "
-					"AuthMessage ptr not valid."));
+			UE_LOGF(LogTemp, Error,
+				"[QuicMessageTest::OnQuicMetaMessageReceived] "
+					"AuthMessage ptr not valid.");
 
 			return;
 		}
@@ -206,9 +206,9 @@ private:
 
 		if (!AuthResponseMessage)
 		{
-			UE_LOG(LogTemp, Error,
-				TEXT("[QuicMessageTest::OnQuicMetaMessageReceived] "
-					"AuthResponseMessage ptr not valid."));
+			UE_LOGF(LogTemp, Error,
+				"[QuicMessageTest::OnQuicMetaMessageReceived] "
+					"AuthResponseMessage ptr not valid.");
 
 			return;
 		}
@@ -217,9 +217,9 @@ private:
 
 		if (!bIsAuthenticated)
 		{
-			UE_LOG(LogTemp, Error,
-				TEXT("[QuicMessageTest::OnQuicAuthResponseMessageReceived] "
-					"Authentication failed. Reason: %s"), *AuthResponseMessage->Reason);
+			UE_LOGF(LogTemp, Error,
+				"[QuicMessageTest::OnQuicAuthResponseMessageReceived] "
+					"Authentication failed. Reason: %ls", *AuthResponseMessage->Reason);
 		}
 	}
 
@@ -255,8 +255,8 @@ public:
 
 		if (!FIPv4Endpoint::Parse(RemoteEndpoint, ParsedRemoteEndpoint))
 		{
-			UE_LOG(LogTemp, Error,
-				TEXT("[QuicMessageTest::GetNodeId] Endpoint string could not be parsed."));
+			UE_LOGF(LogTemp, Error,
+				"[QuicMessageTest::GetNodeId] Endpoint string could not be parsed.");
 
 			return TOptional<FGuid>();
 		}

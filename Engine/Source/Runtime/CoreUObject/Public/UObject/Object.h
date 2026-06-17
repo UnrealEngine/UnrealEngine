@@ -6,6 +6,8 @@
 	Object.h: Direct base class for all UE objects
 =============================================================================*/
 
+// IWYU pragma: begin_exports
+
 #include "UObject/Script.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectBaseUtility.h"
@@ -50,6 +52,8 @@ namespace UE::Net
 		struct FNetHandleLegacyPushModelHelper;
 	}
 }
+
+// IWYU pragma: end_exports
 
 DECLARE_LOG_CATEGORY_EXTERN(LogObj, Log, All);
 
@@ -217,7 +221,7 @@ protected:
 public:
 	/**
 	 * Called after the C++ constructor and after the properties have been initialized, including those loaded from config.
-	 * This is called before any serialization or other setup has happened.
+	 * This is called before any serialization, Verse construction, or other setup has occurred.
 	 */
 	COREUOBJECT_API virtual void PostInitProperties();
 	
@@ -244,15 +248,6 @@ public:
 	 * eg) caching the name/count of properties of a certain type, or inspecting the properties on the class and using their meta-data and CDO default values to derive game data.
 	 */
 	virtual void PostCDOCompiled(const FPostCDOCompiledContext& Context)
-	{
-	}
-
-	/**
-	 * Called after the Blueprint compiler has finished generating the Class Default Object (CDO) for a class. This can only happen in the editor.
-	 * @note This version is deprecated as it wasn't called for skeleton-only compilation. Use the version taking FPostCDOCompiledContext instead.
-	 */
-	UE_DEPRECATED(5.1, "Use version that takes FPostCDOCompiledContext instead.")
-	virtual void PostCDOCompiled()
 	{
 	}
 #endif
@@ -414,13 +409,18 @@ public:
 	 *        class because each class calls Super::DeclareConstructClasses.
 	 */
 	static COREUOBJECT_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	/**
+	 * Allows class to inject items into the linker tables of the package that is loading an export of this class, for example
+	 * adding dynamically determined imports. Only objects with RF_HasDynamicImports currently invoke this.
+	 * @param Linker  A reference to the linker used for loading the export
+	 * @param Export  The export being processed
+	 * @param OutDynamicImports  The dynamic imports to inject
+	 */
+	static COREUOBJECT_API void InjectDynamicImportsFor(const class FLinkerLoad& Linker, const struct FObjectExport& Export, TArray<struct FDynamicImport>& OutDynamicImports);
 #endif
 
-	/** After a critical error, perform any mission-critical cleanup, such as restoring the video mode orreleasing hardware resources. */
+	/** After a critical error, perform any mission-critical cleanup, such as restoring the video mode or releasing hardware resources. */
 	virtual void ShutdownAfterError() {}
-
-	UE_DEPRECATED(5.3, "Matinee has been removed in 5.0, nothing is calling PostInterpChange anymore")
-	virtual void PostInterpChange(FProperty* PropertyThatChanged) {}
 
 #if WITH_EDITOR
 	/** 
@@ -545,7 +545,7 @@ public:
 	/**
 	 * Called when an object is about to be migrated and after it's been migrated to another process.
 	 */
-	virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) {}
+	COREUOBJECT_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext);
 
 	virtual bool IsMigrationRoot() const { return false; }
 #endif
@@ -615,14 +615,6 @@ public:
 	{
 		return false;
 	}
-
-	/**
-	* Called during garbage collection to determine if an object can have its destructor called on a worker thread.
-	*
-	* @return	true if this object's destructor is thread safe
-	*/
-	UE_DEPRECATED(5.5, "Multithreaded destruction of UObjects is no longer supported.")
-	COREUOBJECT_API virtual bool IsDestructionThreadSafe() const;
 
 	/**
 	* Called during cooking. Must return all objects that will be Preload()ed when this is serialized at load time. Only used by the EDL.
@@ -773,7 +765,7 @@ public:
 	 */
 	virtual FName GetExporterName( void )
 	{
-		return( FName( TEXT( "" ) ) );
+		return( FName() );
 	}
 
 	/**
@@ -890,10 +882,11 @@ public:
 	};
 
 	/**
-	 * Gathers a list of asset registry searchable tags which are name/value pairs with some type information
-	 * This only needs to be implemented for asset objects
-	 *
+	 * Gathers a list of asset registry searchable tags which are name/value pairs with some type information.
+	 * This only needs to be implemented for asset objects.
+	 * For editor localization please also implement GetAssetRegistryTagMetadata.
 	 * @param	OutTags		A list of key-value pairs associated with this object and their types
+	 * @see GetAssetRegistryTagMetadata
 	 */
 	COREUOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
@@ -926,11 +919,6 @@ public:
 	static COREUOBJECT_API const FName& SourceFileTagName();
 
 #if WITH_EDITOR
-
-	UE_DEPRECATED(5.5, "This function is no longer called. If you require this functionality, please implement ThreadedPostLoadAssetRegistryTagsOverride. " \
-		"Note that this function MUST be safe to call on a background thread. If you have functionality that doesn't meet that requirement, " \
-		"consider using the AssetRegistry's AssetAddedEvent which fires on the game thread.")
-	virtual void PostLoadAssetRegistryTags(const FAssetData& InAssetData, TArray<FAssetRegistryTag>& OutTagsAndValuesToUpdate) const final {}
 
 	/** Contains an AssetData referencing the asset to be processed and an array of tags and values to be updated on that asset */
 	struct FPostLoadAssetRegistryTagsContext
@@ -1030,7 +1018,11 @@ public:
 	COREUOBJECT_API virtual FPrimaryAssetId GetPrimaryAssetId() const;
 
 	/** Returns true if this object is considered a localized resource. */
+
+#if !UE_STRIP_DEPRECATED_PROPERTIES 
+	UE_DEPRECATED(5.8, "Use FPackageName::IsLocalizedPackage instead")
 	COREUOBJECT_API virtual bool IsLocalizedResource() const;
+#endif
 
 	/** Returns true if this object is safe to add to the root set. */
 	COREUOBJECT_API virtual bool IsSafeForRootSet() const;
@@ -1072,8 +1064,10 @@ public:
 	COREUOBJECT_API virtual bool IsSupportedForNetworking() const;
 
 	/** Returns a list of sub-objects that have stable names for networking */
+#if !UE_STRIP_DEPRECATED_PROPERTIES 
 	UE_DEPRECATED(5.7, "This function is useless now and will be deleted")
 	virtual void GetSubobjectsWithStableNamesForNetworking(TArray<UObject*> &ObjList) {}
+#endif
 
 	/** Called right before receiving a bunch */
 	COREUOBJECT_API virtual void PreNetReceive();
@@ -1096,19 +1090,6 @@ public:
 	 *         the rules. Returns NotValidated if no rules are set for this object.
 	 */
 	COREUOBJECT_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const;
-
-	UE_DEPRECATED(5.3, "Please use the the const version of IsDataValid(FDataValidationContext&)")
-	COREUOBJECT_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context);
-
-	/**
-	 * Generic function to validate objects during changelist validations, etc.
-	 *
-	 * @param	ValidationErrors	the array of validation errors.
-	 * @return Valid if this object has data validation rules set up for it and the data for this object is valid. Returns Invalid if it does not pass 
-	 *         the rules. Returns NotValidated if no rules are set for this object.
-	 */
-	UE_DEPRECATED(5.3, "Please use IsDataValid(FDataValidationContext&) const as the FDataValidationContext will allow distinguishing between Warnings and Errors.")
-	COREUOBJECT_API virtual EDataValidationResult IsDataValid(TArray<FText>& ValidationErrors);
 #endif // WITH_EDITOR
 
 	/*----------------------------------------------------------
@@ -1287,13 +1268,6 @@ public:
 	 */
 	COREUOBJECT_API virtual void BuildSubobjectMapping(UObject* OtherObject, TMap<UObject*, UObject*>& ObjectMapping) const;
 
-	/** 
-	 * Gets all subobjects inside this object that return true for IsDefaultSubobject.
-	 * The nested behavior is inconsistent because IsDefaultSubobject does not work reliably for nested subobjects and it is less efficient than GetDefaultSubobjects
-	 */
-	UE_DEPRECATED(5.4, "Call GetDefaultSubobjects for top level subobjects or use ForEachObjectWithOuter with a more precise check")
-	COREUOBJECT_API void CollectDefaultSubobjects( TArray<UObject*>& OutDefaultSubobjects, bool bIncludeNestedSubobjects=false ) const;
-
 	/**
 	 * Checks default sub-object assumptions.
 	 *
@@ -1321,12 +1295,6 @@ public:
 		FString OverrideConfigSectionName;
 	};
 	COREUOBJECT_API void SaveConfig(const FSaveConfigContext& Context);
-
-	/**
-	 * Saves just the section(s) for this class into the default ini file for the class (with just the changes from base)
-	 */
-	UE_DEPRECATED(5.0, "TryUpdateDefaultConfigFile replaces UpdateDefaultConfigFile")
-	COREUOBJECT_API void UpdateDefaultConfigFile(const FString& SpecificFileLocation = "");
 
 	/**
 	 * Try to Saves just the section(s) for this class into the default ini file for the class (with just the changes from base)
@@ -1422,6 +1390,29 @@ public:
 		uint32 PropagationFlags = UE::LCPF_None, class FProperty* PropertyToLoad = nullptr,
 		TArray<UE::ConfigAccessTracking::FConfigAccessData>* OutAccessedKeys = nullptr);
 
+	struct FLoadConfigParams 
+	{
+		FLoadConfigParams() = default;
+				
+		// the class to look in the config system for (defaults to Obj's Class if null)
+		UClass* ConfigClass = nullptr;
+		// the config system to read from (defaults to GConfig if null)
+		FConfigCacheIni* ConfigSystem = nullptr;
+		
+		// an optional filename to use to look up in the ConfigSystem
+		FString Filename;
+		// flags to control if we want to propagate LoadConfig to instances of the class, child classes, etc. see ELoadConfigPropagationFlags
+		uint32 PropagationFlags = UE::LCPF_None;
+		// if this is set, only a single property of the class will be loaded from config
+		class FProperty* PropertyToLoad = nullptr;
+		// if this is set, we only track what sections/keys are read from the config system, without modifying the Object at all
+		TArray<UE::ConfigAccessTracking::FConfigAccessData>* AccessedValues = nullptr;
+		// if set, this values will be read from this COnfigFile instead of looking up in ConfigSystem
+		FConfigFile* OverrideFile = nullptr;
+	};
+
+	COREUOBJECT_API void LoadConfig(const FLoadConfigParams& Context);
+	
 	/**
 	 * Wrapper method for LoadConfig that is used when reloading the config data for objects at runtime which have already loaded their config data at least once.
 	 * Allows the objects the receive a callback that its configuration data has been reloaded.
@@ -1557,8 +1548,14 @@ public:
 	 * Called on the target when a class is loaded with ClassGeneratedBy is loaded.  Should regenerate the class if needed, and return the updated class
 	 * @return	Updated instance of the class, if needed, or NULL if no regeneration was necessary
 	 */
-	virtual UClass* RegenerateClass(UClass* ClassToRegenerate, UObject* PreviousCDO) { return NULL; };
-
+#if WITH_EDITOR
+	virtual UClass* RegenerateClass(UClass* ClassToRegenerate, UObject* PreviousCDO) { return nullptr; };
+#else
+#if !UE_STRIP_DEPRECATED_PROPERTIES 
+	UE_DEPRECATED(5.8, "This function is now editor only")
+	virtual UClass* RegenerateClass(UClass* ClassToRegenerate, UObject* PreviousCDO) { return nullptr; };
+#endif
+#endif
 	/** 
 	 * Returns whether this object is contained in or part of a blueprint object
 	 */
@@ -1570,7 +1567,14 @@ public:
 	COREUOBJECT_API void DestroyNonNativeProperties();
 
 	/** Called during subobject creation to mark this component as editor only, which causes it to get stripped in packaged builds */
+#if WITH_EDITORONLY_DATA
 	virtual void MarkAsEditorOnlySubobject() { }
+#else
+#if !UE_STRIP_DEPRECATED_PROPERTIES 
+	UE_DEPRECATED(5.8, "This function is now editor only")
+	virtual void MarkAsEditorOnlySubobject() { }
+#endif
+#endif
 
 	/**
 	 * Abort with a member function call at the top of the callstack, helping to ensure that most platforms will stuff this object's memory into the resulting minidump.
@@ -1763,6 +1767,7 @@ public:
 	DECLARE_FUNCTION(execAutoRtfmTransact);
 	DECLARE_FUNCTION(execAutoRtfmStopTransact);
 	DECLARE_FUNCTION(execAutoRtfmAbortIfNot);
+	DECLARE_FUNCTION(execAutoRtfmAbort);
 
 
 	/**
@@ -1804,7 +1809,12 @@ public:
 		NETFIELD_REP_END = -1
 	};
 
-	virtual void ValidateGeneratedRepEnums(const TArray<struct FRepRecord>& ClassReps) const {}	
+#if VALIDATE_CLASS_REPS
+	virtual void ValidateGeneratedRepEnums(const TArray<struct FRepRecord>& ClassReps) const {}
+#elif !UE_STRIP_DEPRECATED_PROPERTIES 
+	UE_DEPRECATED(5.8, "VALIDATE_CLASS_REPS is not defined")
+	virtual void ValidateGeneratedRepEnums(const TArray<struct FRepRecord>& ClassReps) const {}
+#endif
 
 private:
 	
@@ -1817,7 +1827,7 @@ private:
 	}
 
 	// Here for UHT to be happy
-	friend COREUOBJECT_API UClass* Z_Construct_UClass_UObject_NoRegister();
+	friend COREUOBJECT_API UClass* Z_Construct_UClass_UObject(ETypeConstructPhase);
 
 public:
 
@@ -1845,9 +1855,10 @@ struct FInternalUObjectBaseUtilityIsValidFlagsChecker
 {
 	inline static bool CheckObjectValidBasedOnItsFlags(const UObject* Test)
 	{
+		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(Test->InternalIndex);
 		// Here we don't really check if the flags match but if the end result is the same
-		checkSlow(GUObjectArray.IndexToObject(Test->InternalIndex)->HasAnyFlags(EInternalObjectFlags::Garbage) == Test->HasAnyFlags(RF_MirroredGarbage));
-		return !Test->HasAnyFlags(RF_MirroredGarbage);
+		checkSlow(ObjectItem->HasAnyFlags(EInternalObjectFlags::Garbage) == Test->HasAnyFlags(RF_MirroredGarbage));
+		return !ObjectItem->HasAnyFlags(EInternalObjectFlags::Garbage | EInternalObjectFlags::Unreachable);
 	}
 };
 
@@ -1870,7 +1881,7 @@ private:
 * Test validity of object
 *
 * @param	Test			The object to test
-* @return	Return true if the object is usable: non-null and not pending kill or garbage
+* @return	Return true if the object is usable: non-null, reachable and not pending kill or garbage
 */
 UE_FORCEINLINE_HINT bool IsValid(const UObject *Test)
 {
@@ -1881,7 +1892,7 @@ UE_FORCEINLINE_HINT bool IsValid(const UObject *Test)
 * Test validity of object similar to IsValid(Test) however the null pointer test is skipped
 *
 * @param	Test			The object to test
-* @return	Return true if the object is usable: not pending kill or garbage
+* @return	Return true if the object is usable: reachable and not pending kill or garbage
 */
 inline bool IsValidChecked(const UObject* Test)
 {

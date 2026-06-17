@@ -448,7 +448,7 @@ namespace RHIValidation
 		FTextureResource() = default;
 		RHI_API FTextureResource(FRHITextureCreateDesc const& CreateDesc);
 
-		virtual ~FTextureResource() {}
+		virtual ~FTextureResource() = default;
 
 		virtual FResource* GetTrackerResource() { return &PRIVATE_TrackerResource; }
 
@@ -529,7 +529,6 @@ namespace RHIValidation
 
 		RHI_API FShaderBindingTable(const FRayTracingShaderBindingTableInitializer& InInitializer);
 
-		RHI_API void Clear();
 		RHI_API void SetBindingsOnShaderBindingTable(FRayTracingPipelineState* RayTracingPipelineState, uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings, ERayTracingBindingType BindingType);
 		RHI_API void Commit();
 
@@ -1076,6 +1075,16 @@ namespace RHIValidation
 				ResetUAVState(EUAVMode(Index));
 			}
 		}
+		
+		void SetExecutingCmdList(FRHICommandListBase* InCmdList)
+		{
+			ExecutingCmdList = InCmdList;
+		}
+		
+		FRHICommandListBase* GetExecutingCmdList()
+		{
+			return ExecutingCmdList;
+		}
 
 		static FOpQueueState& GetQueue(ERHIPipeline Pipeline);
 
@@ -1085,7 +1094,8 @@ namespace RHIValidation
 		const ERHIPipeline Pipeline;
 		TArray<FOperation> CurrentList;
 		FUAVTracker UAVTrackers[int32(EUAVMode::Num)];
-
+		FRHICommandListBase* ExecutingCmdList = nullptr;
+		
 		friend FOperation;
 		static RHI_API FOpQueueState OpQueues[int32(ERHIPipeline::Num)];
 	};

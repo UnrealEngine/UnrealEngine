@@ -102,12 +102,12 @@ static void SplitPartitioner
 		{
 			case SP_Coplanar:
 				// May occasionally happen.
-//				UE_LOG(LogBSPOps, Log,  TEXT("FilterBound: Got inficoplanar") );
+//				UE_LOGF(LogBSPOps, Log,  "FilterBound: Got inficoplanar" );
 				break;
 
 			case SP_Front:
 				// Shouldn't happen if hull is correct.
-//				UE_LOG(LogBSPOps, Log,  TEXT("FilterBound: Got infifront") );
+//				UE_LOGF(LogBSPOps, Log,  "FilterBound: Got infifront" );
 				return;
 
 			case SP_Split:
@@ -206,7 +206,7 @@ static void FilterBound
 		switch( Poly->SplitWithPlane( Base, Normal, FrontPoly, BackPoly, 0 ) )
 		{
 			case SP_Coplanar:
-//				UE_LOG(LogBSPOps, Log,  TEXT("FilterBound: Got coplanar") );
+//				UE_LOGF(LogBSPOps, Log,  "FilterBound: Got coplanar" );
 				FrontList[nFront++] = Poly;
 				BackList[nBack++] = Poly;
 				break;
@@ -233,7 +233,7 @@ static void FilterBound
 				break;
 
 			default:
-				UE_LOG(LogBSPOps, Fatal, TEXT("FZoneFilter::FilterToLeaf: Unknown split code") );
+				UE_LOGF(LogBSPOps, Fatal, "FZoneFilter::FilterToLeaf: Unknown split code" );
 		}
 	}
 	if( nFront && nBack )
@@ -246,8 +246,8 @@ static void FilterBound
 	}
 	else
 	{
-// 		if( !nFront ) UE_LOG(LogBSPOps, Log,  TEXT("FilterBound: Empty fronthull") );
-// 		if( !nBack  ) UE_LOG(LogBSPOps, Log,  TEXT("FilterBound: Empty backhull") );
+// 		if( !nFront ) UE_LOGF(LogBSPOps, Log,  "FilterBound: Empty fronthull" );
+// 		if( !nBack  ) UE_LOGF(LogBSPOps, Log,  "FilterBound: Empty backhull" );
 	}
 
 	// Recursively update all our childrens' bounding volumes.
@@ -315,7 +315,7 @@ static FPoly *FindBestSplit
 	//PortalBias -- added by Legend on 4/12/2000
 	float	PortalBias = InPortalBias / 100.0f;
 	Balance &= 0xFF;								// keep only the low byte to recover "Balance"
-	//UE_LOG(LogBSPOps, Log, TEXT("Balance=%d PortalBias=%f"), Balance, PortalBias );
+	//UE_LOGF(LogBSPOps, Log, "Balance=%d PortalBias=%f", Balance, PortalBias );
 
 	if		(Opt==FBSPOps::BSP_Optimal)  Inc = 1;					// Test lots of nodes.
 	else if (Opt==FBSPOps::BSP_Good)		Inc = FMath::Max(1,NumPolys/20);	// Test 20 nodes.
@@ -396,7 +396,7 @@ static FPoly *FindBestSplit
 			//
 			Score -= static_cast<float>(( 100.0 - float(Balance) ) * Splits * PortalBias); // ignore PortalBias of the split polys -- bias toward portal selection for cutting planes!
 		}
-		//UE_LOG(LogBSPOps, Log,  "  %4d: Score = %f (Front = %4d, Back = %4d, Splits = %4d, Flags = %08X)", Index, Score, Front, Back, Splits, Poly->PolyFlags ); //LEC
+		//UE_LOGF(LogBSPOps, Log,  "  %4d: Score = %f (Front = %4d, Back = %4d, Splits = %4d, Flags = %08X)", Index, Score, Front, Back, Splits, Poly->PolyFlags ); //LEC
 
 		if( Score<BestScore || !Best )
 		{
@@ -521,7 +521,7 @@ void FBSPOps::SplitPolyList
 void FBSPOps::csgPrepMovingBrush( ABrush* Actor )
 {
 	check(Actor);
-//	UE_LOG(LogBSPOps, Log,  TEXT("Preparing brush %s"), *Actor->GetName() );  // moved here so that we can easily debug when an actor has lost parts of its brush
+//	UE_LOGF(LogBSPOps, Log,  "Preparing brush %ls", *Actor->GetName() );  // moved here so that we can easily debug when an actor has lost parts of its brush
 
 	check(Actor->GetBrushComponent());
 	check(Actor->Brush);
@@ -793,7 +793,7 @@ void FBSPOps::bspBuild( UModel* Model, enum EBspOptimization Opt, int32 Balance,
 		Mark.Pop();
 	}
 
-//	UE_LOG(LogBSPOps, Log,  TEXT("bspBuild built %i convex polys into %i nodes"), OriginalPolys, Model->Nodes.Num() );
+//	UE_LOGF(LogBSPOps, Log,  "bspBuild built %i convex polys into %i nodes", OriginalPolys, Model->Nodes.Num() );
 }
 
 /**
@@ -838,7 +838,7 @@ void FBSPOps::bspRefresh( UModel* Model, bool NoRemapSurfs )
 				PolyRef[i]=n++;
 			}
 		}
-		//UE_LOG(LogBSPOps, Log,  TEXT("Polys: %i -> %i"), NumSurfs, n );
+		//UE_LOGF(LogBSPOps, Log,  "Polys: %i -> %i", NumSurfs, n );
 		Model->Surfs.RemoveAt( n, NumSurfs-n );
 		NumSurfs = n;
 	}
@@ -854,7 +854,7 @@ void FBSPOps::bspRefresh( UModel* Model, bool NoRemapSurfs )
 				NodeRef[i]=n++;
 			}
 		}
-		//UE_LOG(LogBSPOps, Log,  TEXT("Nodes: %i -> %i"), NumNodes, n );
+		//UE_LOGF(LogBSPOps, Log,  "Nodes: %i -> %i", NumNodes, n );
 		Model->Nodes.RemoveAt( n, NumNodes-n );
 		NumNodes = n;
 	}
@@ -905,7 +905,7 @@ void FBSPOps::bspRefresh( UModel* Model, bool NoRemapSurfs )
 			Model->Points[n] = Model->Points[i];
 			PointRef[i] = n++;
 		}
-		//UE_LOG(LogBSPOps, Log,  TEXT("Points: %i -> %i"), NumPoints, n );
+		//UE_LOGF(LogBSPOps, Log,  "Points: %i -> %i", NumPoints, n );
 		Model->Points.RemoveAt( n, NumPoints-n );
 		NumPoints = n;
 	}
@@ -918,7 +918,7 @@ void FBSPOps::bspRefresh( UModel* Model, bool NoRemapSurfs )
 			Model->Vectors[n] = Model->Vectors[i];
 			VectorRef[i] = n++;
 		}
-		//UE_LOG(LogBSPOps, Log,  TEXT("Vectors: %i -> %i"), NumVectors, n );
+		//UE_LOGF(LogBSPOps, Log,  "Vectors: %i -> %i", NumVectors, n );
 		Model->Vectors.RemoveAt( n, NumVectors-n );
 		NumVectors = n;
 	}
@@ -1017,7 +1017,7 @@ void FBSPOps::bspBuildBounds( UModel* Model )
 	for( int32 i=0; i<Model->Nodes.Num(); i++ )
 		Model->Nodes[i].iCollisionBound  = INDEX_NONE;
 	FilterBound( Model, NULL, 0, PolyList, 6, Model->RootOutside );
-//	UE_LOG(LogBSPOps, Log,  TEXT("bspBuildBounds: Generated %i hulls"), Model->LeafHulls.Num() );
+//	UE_LOGF(LogBSPOps, Log,  "bspBuildBounds: Generated %i hulls", Model->LeafHulls.Num() );
 }
 
 /**
@@ -1063,7 +1063,7 @@ void FBSPOps::bspValidateBrush( UModel* Brush, bool ForceValidate, bool DoStatus
 				}
 			}
 		}
-// 		UE_LOG(LogBSPOps, Log,  TEXT("BspValidateBrush linked %i of %i polys"), n, Brush->Polys->Element.Num() );
+// 		UE_LOGF(LogBSPOps, Log,  "BspValidateBrush linked %i of %i polys", n, Brush->Polys->Element.Num() );
 	}
 
 	// Build bounds.
@@ -1259,7 +1259,7 @@ int32	FBSPOps::bspAddNode( UModel* Model, int32 iParent, ENodePlace NodePlace, u
 		if( Node.NumVertices < 3 )
 		{
 			GErrors++;
-// 			UE_LOG(LogBSPOps, Warning, TEXT("bspAddNode: Infinitesimal polygon %i (%i)"), Node.NumVertices, EdPoly->Vertices.Num() );
+// 			UE_LOGF(LogBSPOps, Warning, "bspAddNode: Infinitesimal polygon %i (%i)", Node.NumVertices, EdPoly->Vertices.Num() );
 			Node.NumVertices = 0;
 		}
 

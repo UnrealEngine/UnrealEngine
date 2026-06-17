@@ -60,9 +60,26 @@ enum class ECollisionShapeType : uint8
 /** Helper struct holding physics body filter data during initialisation */
 struct FBodyCollisionFilterData
 {
+	// These must be explicitly declared to get rid of deprecation warnings.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FBodyCollisionFilterData() = default;
+	FBodyCollisionFilterData(const FBodyCollisionFilterData&) = default;
+	FBodyCollisionFilterData(FBodyCollisionFilterData&&) = default;
+
+	FBodyCollisionFilterData& operator=(const FBodyCollisionFilterData&) = default;
+	FBodyCollisionFilterData& operator=(FBodyCollisionFilterData&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	UE_DEPRECATED(5.8, "Use the FilterInstanceData and Simple/Complex ShapeFilterData objects instead")
 	FCollisionFilterData SimFilter;
+	UE_DEPRECATED(5.8, "Use the FilterInstanceData and Simple/Complex ShapeFilterData objects instead")
 	FCollisionFilterData QuerySimpleFilter;
+	UE_DEPRECATED(5.8, "Use the FilterInstanceData and Simple/Complex ShapeFilterData objects instead")
 	FCollisionFilterData QueryComplexFilter;
+
+	Chaos::Filter::FInstanceData FilterInstanceData;
+	Chaos::Filter::FShapeFilterData SimpleShapeFilterData;
+	Chaos::Filter::FShapeFilterData ComplexShapeFilterData;
 };
 
 struct FBodyCollisionFlags
@@ -174,8 +191,11 @@ struct FKShapeElem;
 /** Forward declarations */
 struct FKShapeElem;
 struct FCustomChaosPayload;
-struct FPhysicsObject;
 struct FChaosUserEntityAppend;
+namespace Chaos
+{
+	struct FPhysicsObject;
+}
 
 namespace EChaosUserDataType
 {
@@ -209,7 +229,7 @@ public:
 	FChaosUserData(FConstraintInstance* InPayload)		:Type(EChaosUserDataType::ConstraintInstance), Payload(InPayload) {}
 	FChaosUserData(UPrimitiveComponent* InPayload)		:Type(EChaosUserDataType::PrimitiveComponent), Payload(InPayload) {}
 	FChaosUserData(FKShapeElem* InPayload)				:Type(EChaosUserDataType::AggShape), Payload(InPayload) {}
-	FChaosUserData(FPhysicsObject* InPayload)			:Type(EChaosUserDataType::PhysicsObject), Payload(InPayload) {}
+	FChaosUserData(Chaos::FPhysicsObject* InPayload) 	:Type(EChaosUserDataType::PhysicsObject), Payload(InPayload) {}
 	FChaosUserData(FChaosUserEntityAppend* InPayload)	:Type(EChaosUserDataType::ChaosUserEntity), Payload(InPayload) {}
 	FChaosUserData(FCustomChaosPayload* InPayload)		:Type(EChaosUserDataType::CustomPayload), Payload(InPayload) {}
 	
@@ -232,7 +252,7 @@ template <> FORCEINLINE FPhysScene* FChaosUserData::Get(void* UserData)				{ if 
 template <> FORCEINLINE FConstraintInstance* FChaosUserData::Get(void* UserData)	{ if (!UserData || ((FChaosUserData*)UserData)->Type != EChaosUserDataType::ConstraintInstance) { return nullptr; } return (FConstraintInstance*)((FChaosUserData*)UserData)->Payload; }
 template <> FORCEINLINE UPrimitiveComponent* FChaosUserData::Get(void* UserData)	{ if (!UserData || ((FChaosUserData*)UserData)->Type != EChaosUserDataType::PrimitiveComponent) { return nullptr; } return (UPrimitiveComponent*)((FChaosUserData*)UserData)->Payload; }
 template <> FORCEINLINE FKShapeElem* FChaosUserData::Get(void* UserData)	{ if (!UserData || ((FChaosUserData*)UserData)->Type != EChaosUserDataType::AggShape) { return nullptr; } return (FKShapeElem*)((FChaosUserData*)UserData)->Payload; }
-template <> FORCEINLINE FPhysicsObject* FChaosUserData::Get(void* UserData) { if (!UserData || ((FChaosUserData*)UserData)->Type != EChaosUserDataType::PhysicsObject) { return nullptr; } return (FPhysicsObject*)((FChaosUserData*)UserData)->Payload; }
+template <> FORCEINLINE Chaos::FPhysicsObject* FChaosUserData::Get(void* UserData) { if (!UserData || ((FChaosUserData*)UserData)->Type != EChaosUserDataType::PhysicsObject) { return nullptr; } return (Chaos::FPhysicsObject*)((FChaosUserData*)UserData)->Payload; }
 template <> FORCEINLINE FChaosUserEntityAppend* FChaosUserData::Get(void* UserData) { if (!UserData || ((FChaosUserData*)UserData)->Type != EChaosUserDataType::ChaosUserEntity) { return nullptr; } return (FChaosUserEntityAppend*)((FChaosUserData*)UserData)->Payload; }
 template <> FORCEINLINE FCustomChaosPayload* FChaosUserData::Get(void* UserData) { if (!UserData || ((FChaosUserData*)UserData)->Type != EChaosUserDataType::CustomPayload) { return nullptr; } return (FCustomChaosPayload*)((FChaosUserData*)UserData)->Payload; }
 
@@ -242,11 +262,11 @@ template <> FORCEINLINE void FChaosUserData::Set(void* UserData, FPhysScene* Pay
 template <> FORCEINLINE void FChaosUserData::Set(void* UserData, FConstraintInstance* Payload)		{ check(UserData); ((FChaosUserData*)UserData)->Type = EChaosUserDataType::ConstraintInstance; ((FChaosUserData*)UserData)->Payload = Payload; }
 template <> FORCEINLINE void FChaosUserData::Set(void* UserData, UPrimitiveComponent* Payload)		{ check(UserData); ((FChaosUserData*)UserData)->Type = EChaosUserDataType::PrimitiveComponent; ((FChaosUserData*)UserData)->Payload = Payload; }
 template <> FORCEINLINE void FChaosUserData::Set(void* UserData, FKShapeElem* Payload)	{ check(UserData); ((FChaosUserData*)UserData)->Type = EChaosUserDataType::AggShape; ((FChaosUserData*)UserData)->Payload = Payload; }
-template <> FORCEINLINE void FChaosUserData::Set(void* UserData, FPhysicsObject* Payload) { check(UserData); ((FChaosUserData*)UserData)->Type = EChaosUserDataType::PhysicsObject; ((FChaosUserData*)UserData)->Payload = Payload; }
+template <> FORCEINLINE void FChaosUserData::Set(void* UserData, Chaos::FPhysicsObject* Payload) { check(UserData); ((FChaosUserData*)UserData)->Type = EChaosUserDataType::PhysicsObject; ((FChaosUserData*)UserData)->Payload = Payload; }
 template <> FORCEINLINE void FChaosUserData::Set(void* UserData, FChaosUserEntityAppend* Payload) { check(UserData); ((FChaosUserData*)UserData)->Type = EChaosUserDataType::ChaosUserEntity; ((FChaosUserData*)UserData)->Payload = Payload; }
 template <> FORCEINLINE void FChaosUserData::Set(void* UserData, FCustomChaosPayload* Payload) { check(UserData); ((FChaosUserData*)UserData)->Type = EChaosUserDataType::CustomPayload; ((FChaosUserData*)UserData)->Payload = Payload; }
 
-struct FChaosFilterData
+struct UE_DEPRECATED(5.8, "Use Chaos::Filter::FQueryFilterData instead") FChaosFilterData
 {
 	FORCEINLINE FChaosFilterData()
 	{
@@ -386,7 +406,8 @@ inline FChaosQueryFlags U2CQueryFlags(FQueryFlags Flags)
 	return (FChaosQueryFlags)Result;
 }
 
-struct FChaosQueryFilterData
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+struct UE_DEPRECATED(5.8, "Use ChaosInterface::FSceneQueryCommonParams instead.") FChaosQueryFilterData
 {
 	explicit FORCEINLINE FChaosQueryFilterData() : flags(FChaosQueryFlag::eDYNAMIC | FChaosQueryFlag::eSTATIC), clientId(0) {}
 
@@ -398,6 +419,7 @@ struct FChaosQueryFilterData
 	FChaosQueryFlags	flags;
 	uint8 clientId;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 template <typename enumtype, typename storagetype>
 FORCEINLINE ChaosFlags<enumtype, storagetype>::ChaosFlags(void)

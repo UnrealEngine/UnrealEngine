@@ -4,6 +4,8 @@
 
 #include "DynamicMeshBrushTool.h"
 #include "GroupTopology.h"
+#include "ISkeletalMeshGeometryIsolationAwareTool.h"
+#include "IHotkeyHintProvider.h"
 #include "BaseTools/MeshSurfacePointMeshEditingTool.h"
 
 #include "SkeletalMeshNotifier.h"
@@ -14,11 +16,13 @@
 #include "Mechanics/RectangleMarqueeMechanic.h"
 #include "Misc/EnumClassFlags.h"
 #include "Selection/MeshTopologySelectionMechanic.h"
+#include "Framework/Commands/Commands.h"
 
 #include "SkeletonEditingTool.generated.h"
 
 #define UE_API MESHMODELINGTOOLSEDITORONLY_API
 
+class SReferenceSkeletonTree;
 class USingleClickInputBehavior;
 class UGizmoViewContext;
 class UTransformGizmo;
@@ -58,6 +62,38 @@ private:
 };
 	
 }
+
+class FSkeletonEditingToolCommands : public TCommands<FSkeletonEditingToolCommands>
+{
+public:
+	FSkeletonEditingToolCommands();
+
+	virtual void RegisterCommands() override;
+
+	// Skeleton Editing commands
+	TSharedPtr<FUICommandInfo> NewBone;
+	TSharedPtr<FUICommandInfo> RemoveBone;
+	TSharedPtr<FUICommandInfo> UnParentBone;
+	TSharedPtr<FUICommandInfo> RenameBone;
+	TSharedPtr<FUICommandInfo> SearchAndReplace;
+	TSharedPtr<FUICommandInfo> AddPrefix;
+	TSharedPtr<FUICommandInfo> AddSuffix;
+
+	// Copy & Paste commands
+	TSharedPtr<FUICommandInfo> CopyBones;
+	TSharedPtr<FUICommandInfo> CopyBoneTransforms;
+	TSharedPtr<FUICommandInfo> PasteBonesLocal;
+	TSharedPtr<FUICommandInfo> PasteBonesGlobal;		
+	TSharedPtr<FUICommandInfo> PasteBoneTransformsLocal;
+	TSharedPtr<FUICommandInfo> PasteBoneTransformsGlobal;
+	
+	TSharedPtr<FUICommandInfo> DuplicateBones;
+
+	TSharedPtr<FUICommandInfo> ImportBonesFromAssignedSkeleton;
+	
+	UE_DEPRECATED(5.8, "Instead use PasteBonesLocal")
+	TSharedPtr<FUICommandInfo> PasteBones;
+};	
 
 /**
  * USkeletonEditingToolBuilder
@@ -103,11 +139,15 @@ UCLASS(MinimalAPI)
 class USkeletonEditingTool :
 	public USingleSelectionTool,
 	public IClickDragBehaviorTarget,
-	public ISkeletalMeshEditingInterface
+	public ISkeletalMeshEditingInterface,
+	public ISkeletalMeshGeometryIsolationAwareTool,
+	public IInteractiveToolManageGeometrySelectionAPI,
+	public IHotkeyHintProvider
 {
 	GENERATED_BODY()
 
 public:
+	static constexpr const TCHAR* ActionCommandsContextName = TEXT("SkeletalMeshModelingToolsSkeletonEditing");
 
 	UE_API void Init(const FToolBuilderState& InSceneState);
 	
@@ -155,13 +195,23 @@ public:
 	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 	// ISkeletalMeshEditingInterface overrides
-	UE_API virtual TWeakObjectPtr<USkeletonModifier> GetModifier() const override;
+	UE_API virtual bool CanModifySkeleton() const override;
+	UE_API virtual TSharedPtr<SWidget> GetCustomSkeletonTreeWidget(TSharedPtr<ISkeletalMeshEditorBinding> EditorBinding) override;
+	
 
 	UE_API EEditingOperation GetOperation() const;
 	UE_API void SetOperation(const EEditingOperation InOperation, const bool bUpdateGizmo = true);
 
 	UE_API bool HasSelectedComponent() const;
 	
+	// ISkeletalMeshGeometryIsolationAwareTool
+	UE_API virtual bool IsInputIsolationValidOnOutput() const override;
+	
+	// IInteractiveToolManageGeometrySelectionAPI
+	UE_API virtual bool IsInputSelectionValidOnOutput() override;
+
+	// IHotkeyHintProvider
+	UE_API virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
 protected:
 
 	// UInteractiveTool overrides
@@ -237,6 +287,24 @@ protected:
 	friend class SkeletonEditingTool::FRefSkeletonChange;
 	
 private:
+	/** Copies bone transforms to clipboard */
+	void HandleCopyBoneTransforms() const;
+	
+	/** Returns true if bone transforms can be copied to the clipboard */
+	bool CanCopyBoneTransforms() const;
+	
+	/** Pastes bone transforms from the clipboard to selected bones  */
+	void HandlePasteBoneTransforms(const bool bUsingGlobalTransforms);
+	
+	/** Returns true if bone transforms can be pasted from the clipboard to selected bones */
+	bool CanPasteBoneTransforms() const;
+
+	/** Merges bones from the assigned USkeleton asset into the mesh skeleton currently being edited. */
+	void HandleImportBonesFromAssignedSkeleton();
+
+	/** Returns true if the target has an assigned USkeleton asset that can be merged in. */
+	bool CanImportBonesFromAssignedSkeleton() const;
+
 	UE_API TArray<int32> GetSelectedBoneIndexes() const;
 	
 	enum class EBoneSelectionMode : uint8
@@ -276,11 +344,18 @@ private:
 	UE_API void RegisterParentAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterUnParentAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterCopyAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
-	UE_API void RegisterPasteAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterPasteBonesLocalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterPasteBonesGlobalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterCopyBoneTransformsAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterPasteBoneTransformsLocalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	UE_API void RegisterPasteBoneTransformsGlobalAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterDuplicateAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterSelectComponentsAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterSelectionFilterCyclingAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
 	UE_API void RegisterSnapAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId);
+	
+	void PerformPasteBonesAction(const bool bUsingGlobalTransforms);
+	void PerformPasteBoneTransformsAction(const bool bUsingGlobalTransforms);
 
 	UE_API TArray<int32> GetSelectedComponents() const;
 
@@ -291,7 +366,9 @@ private:
 	
 	int32 ParentIndex = INDEX_NONE;
 
-	TFunction<void()> PendingFunction;
+	TFunction<void()> PendingClickFunction;
+	TFunction<void()> PendingReleaseFunction;
+	TFunction<void()> DeferredFocusFunction;
 
 	TUniquePtr<UE::Geometry::FTriangleGroupTopology> Topology = nullptr;
 
@@ -299,6 +376,11 @@ private:
 	bool bDeferUntilFocused = false;
 
 	TWeakObjectPtr<USkeletalMesh> WeakMesh = nullptr;
+
+	TUniquePtr<FSkeletalMeshNotifierBindScope> SkeletonTreeNotifierBindScope;
+	
+	/** The skeleton tree this tool displays */
+	TSharedPtr<SReferenceSkeletonTree> SkeletonTree;
 };
 
 ENUM_CLASS_FLAGS(USkeletonEditingTool::EBoneSelectionMode);
@@ -322,12 +404,6 @@ public:
 	
 	UPROPERTY(EditAnywhere, Category = "Details")
 	bool bUpdateChildren = false;
-
-	UPROPERTY(EditAnywhere, Category = "Viewport Axis Settings",  meta = (DisplayPriority = 10, ClampMin = "0.0", UIMin = "0.0"))
-	float AxisLength = 1.f;
-
-	UPROPERTY(EditAnywhere, Category = "Viewport Axis Settings",  meta = (DisplayPriority = 10, ClampMin = "0.0", UIMin = "0.0"))
-	float AxisThickness = 0.f;
 
 	UPROPERTY()
 	bool bEnableComponentSelection = false;

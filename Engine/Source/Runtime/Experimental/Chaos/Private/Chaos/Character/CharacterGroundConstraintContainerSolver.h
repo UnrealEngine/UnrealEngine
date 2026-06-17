@@ -20,8 +20,6 @@ namespace Chaos
 
 			virtual int32 GetNumConstraints() const override final { return SolvedConstraints.Num(); }
 
-			virtual void Reset(const int32 InMaxConstraints) override final;
-
 			/// Add all constraints from the constraint container in the order that they appear there
 			virtual void AddConstraints() override final;
 
@@ -41,16 +39,24 @@ namespace Chaos
 
 			/// Apply a single position solve iteration for all constraints
 			virtual void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final;
+			virtual void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final;
 
 			/// Apply a single velocity solve iteration for all constraints
 			/// Note: Currently not used for character ground constraints
 			virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final;
+			virtual void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final;
 
 			/// Apply a single projection solve iteration for all constraints
 			/// Note: Currently not used for character ground constraints
 			virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts) override final;
+			virtual void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex) override final;
 
 		private:
+			virtual void ResetImpl(const int32 InMaxConstraints) override final;
+			virtual bool SupportsPartitioning() const override final { return true; }
+			virtual bool SortConstraintsByPartitionIndex(const TArray<int32>& PartitionIndices, const TArray<int32>& PrefixSum) override final;
+			virtual void GetAllConstrainedParticles(TArray<const FGeometryParticleHandle*>& ParticleHandles) const override final;
+
 			void AddConstraint(FCharacterGroundConstraintHandle* Constraint);
 
 			FCharacterGroundConstraintContainer& ConstraintContainer;

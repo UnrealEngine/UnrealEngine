@@ -14,8 +14,8 @@
 /**
 * 
 */
-
-class FPIEPreviewDeviceContainerCategory
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+class UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") FPIEPreviewDeviceContainerCategory
 {
 public:
 	FPIEPreviewDeviceContainerCategory(const FString& InSubDirectoryPath, FText DisplayName) : 
@@ -40,7 +40,7 @@ protected:
 	friend class FPIEPreviewDeviceContainer;
 };
 
-class FPIEPreviewDeviceContainer
+class UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") FPIEPreviewDeviceContainer
 {
 public:
 	// Recursively iterate through 'RootDir' for all device json files.
@@ -67,5 +67,5 @@ private:
 	UE_API void EnumerateDeviceSpecifications(TSharedPtr<FPIEPreviewDeviceContainerCategory> SubCategory);
 	UE_API void EnumerateDeviceLocalizedNames();
 };
-
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #undef UE_API

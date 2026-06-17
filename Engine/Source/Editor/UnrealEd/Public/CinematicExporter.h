@@ -21,7 +21,7 @@ namespace fbxsdk
 class INodeNameAdapter
 {
 public:
-	virtual ~INodeNameAdapter() {}
+	virtual ~INodeNameAdapter() = default;
 	virtual FString GetActorNodeName(const AActor* InActor) { return InActor->GetName(); }
 	virtual void AddFbxNode(UObject* InObject, fbxsdk::FbxNode* InFbxNode) {}
 	virtual fbxsdk::FbxNode* GetFbxNode(UObject* InObject) { return nullptr; }
@@ -34,7 +34,7 @@ public:
 class FCinematicExporter
 {
 public:
-	virtual ~FCinematicExporter() {}
+	virtual ~FCinematicExporter() = default;
 
 	/**
 	* Load the export option from the last save state and show the dialog if bShowOptionDialog is true.

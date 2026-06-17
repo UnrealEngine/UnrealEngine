@@ -12,6 +12,7 @@
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibraryEditor.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
+#include "MuR/MutableEditorLogger.h"
 #include "Toolkits/ToolkitManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -227,6 +228,13 @@ FLogParameters& FLogParameters::SpamBin(const ELoggerSpamBin SpamBin)
 }
 
 
+FLogParameters& FLogParameters::CustomizableObject(UCustomizableObject* Object)
+{
+	ParamCustomizableObject = Object;
+	return *this;
+}
+
+
 void FLogParameters::Log()
 {
 	Logger.Log(*this);
@@ -276,6 +284,17 @@ void FCustomizableObjectEditorLogger::Log(FLogParameters& LogParameters)
 		{
 			Message->AddToken(FTextToken::Create(FText::FromString(TEXT(" "))));
 			Message->AddToken(FUObjectToken::Create(Context)->OnMessageTokenActivated(FOnMessageTokenActivated::CreateStatic(&OnMessageLogLinkActivated)));
+		}
+	}
+
+	Message->SetIndentationLevel(LogParameters.ParamSeverity == EMessageSeverity::Info ? 0 : 1);
+
+	if (UCustomizableObject* CustomizableObject = LogParameters.ParamCustomizableObject.Get())
+	{
+		if (CustomizableObject->GetPrivate()->CompilationLogger && CustomizableObject->GetPrivate()->CompilationLogger->LogMessage(Message))
+		{
+			// Since we are compiling from an editor, we do not need to send any popup notification 
+			return;
 		}
 	}
 

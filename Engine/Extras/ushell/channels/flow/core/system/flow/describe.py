@@ -56,10 +56,12 @@ class Command(object):
 #-------------------------------------------------------------------------------
 class Channel(object):
     def __init__(self):
+        self._name = None
         self._parent = ""
         self._pips = []
         self._version = None
 
+    def name(self, name):       self._name = name
     def parent(self, parent):   self._parent = parent
     def version(self, version): self._version = version
 

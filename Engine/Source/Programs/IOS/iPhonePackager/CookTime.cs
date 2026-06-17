@@ -11,7 +11,6 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Linq;
 using System.Threading;
-using System.Windows.Forms;
 using Ionic.Zip;
 using Ionic.Zlib;
 

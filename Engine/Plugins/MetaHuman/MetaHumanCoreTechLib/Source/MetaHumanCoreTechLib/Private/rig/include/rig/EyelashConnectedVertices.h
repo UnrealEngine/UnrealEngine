@@ -5,6 +5,11 @@
 #include <nls/geometry/Mesh.h>
 #include <nls/serialization/AffineSerialization.h>
 
+namespace trio
+{
+class BoundedIOStream;
+}
+
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 // a little struct to represent eyelash connected vertices and how they should be transformed relative to the head mesh
@@ -36,6 +41,9 @@ bool ToBinaryFile(FILE* pFile, const EyelashConnectedVertices<T>& eyelashConnect
 
 template <class T>
 bool FromBinaryFile(FILE* pFile, EyelashConnectedVertices<T>& eyelashConnectedVertices);
+
+template <class T>
+bool FromBinaryFile(trio::BoundedIOStream* stream, EyelashConnectedVertices<T>& eyelashConnectedVertices);
 
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

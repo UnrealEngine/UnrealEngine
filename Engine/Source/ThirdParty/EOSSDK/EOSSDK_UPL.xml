@@ -6,9 +6,6 @@
 		<log text="EOSSDK init"/>
 	
 		<setBool result="bSupported" value="false"/>
-		<isArch arch="armeabi-v7a">
-			<setBool result="bSupported" value="true"/>
-		</isArch>
 		<isArch arch="arm64-v8a">
 			<setBool result="bSupported" value="true"/>
 		</isArch>

@@ -98,7 +98,7 @@ FScreenReaderReply USlateScreenReaderEngineSubsystem::ActivateUser(UPARAM(Displa
 		User->Activate();
 		return FScreenReaderReply::Handled();
 	}
-	UE_LOG(LogSlateScreenReader, Warning, TEXT("No screen reader user with %d Id exists. Did you forget to register the user Id?"), InUserId);
+	UE_LOGF(LogSlateScreenReader, Warning, "No screen reader user with %d Id exists. Did you forget to register the user Id?", InUserId);
 	return FScreenReaderReply::Unhandled();
 }
 
@@ -112,7 +112,7 @@ FScreenReaderReply USlateScreenReaderEngineSubsystem::DeactivateUser(UPARAM(Disp
 		User->Deactivate();
 		return FScreenReaderReply::Handled();
 	}
-	UE_LOG(LogSlateScreenReader, Warning, TEXT("No screen reader user with %d Id exists. Did you forget to register the user Id?"), InUserId);
+	UE_LOGF(LogSlateScreenReader, Warning, "No screen reader user with %d Id exists. Did you forget to register the user Id?", InUserId);
 	return FScreenReaderReply::Unhandled();
 }
 

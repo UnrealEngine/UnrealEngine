@@ -2,20 +2,17 @@
 
 #pragma once
 
+#include "Interfaces/IEditorMainFrameProvider.h"
+
 #include "Framework/Docking/TabManager.h"
 
 class FAssetEditorToolkit;
-class FLiveLinkHubSessionTabBase;
-class FOutputLogController;
-class ILiveLinkClient;
-class FModalWindowManager;
 class SWindow;
 
 /** Responsible for creating the Slate window for the hub. */
-class FLiveLinkHubWindowController : public TSharedFromThis<FLiveLinkHubWindowController>
+class FLiveLinkHubWindowController : public TSharedFromThis<FLiveLinkHubWindowController>, public IEditorMainFrameProvider
 {
 public:
-	
 	FLiveLinkHubWindowController();
 	~FLiveLinkHubWindowController();
 
@@ -23,27 +20,25 @@ public:
 	TSharedPtr<SWindow> GetRootWindow() const { return RootWindow; }
 	/** Restore the window's layout from a config. */
 	void RestoreLayout(TSharedPtr<FAssetEditorToolkit> AssetEditorToolkit);
+
+	//~ Begin IEditorMainFrameProvider
+	virtual bool IsRequestingMainFrameControl() const { return true; }
+	virtual FMainFrameWindowOverrides GetDesiredWindowConfiguration() const;
+	virtual TSharedRef<SWidget> CreateMainFrameContentWidget() const;
+	//~ End IEditorMainFrameProvider
+
 private:
 	/** Create the main window. */
 	TSharedRef<SWindow> CreateWindow();
-	/** Create the slate application that hosts the livelink hub. */
-	TSharedPtr<FModalWindowManager> InitializeSlateApplication();
 	/** Override to handle confirming if the user wants to quit. */
 	void CloseRootWindowOverride(const TSharedRef<SWindow>& Window);
 	/** Window closed handler. */
 	void OnWindowClosed(const TSharedRef<SWindow>& Window);
 private:
-	/** Pointer to the livelink client. */
-	ILiveLinkClient* LiveLinkClient = nullptr;
-	/** The ini file to use for saving the layout */
-	FString LiveLinkHubLayoutIni;
-	/** Holds the current layout for saving later. */
-	TSharedPtr<FTabManager::FLayout> PersistentLayout;
 	/** The main window being managed */
 	TSharedPtr<SWindow> RootWindow;
-	/** Manages modal windows for the application. */
-	TSharedPtr<FModalWindowManager> ModalWindowManager;
-	/** Menu bar widget for the hub. */
-	TSharedPtr<class SWindowTitleBar> WindowTitleBar;
-
+	/** Default layout for the app. */
+	TSharedPtr<FTabManager::FLayout> DefaultLayout;
+	/** Tab ID of the main LiveLinkHub  */
+	static const FName LiveLinkHubTabId;
 };

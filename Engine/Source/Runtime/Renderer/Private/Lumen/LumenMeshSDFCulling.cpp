@@ -4,7 +4,6 @@
 	LumenMeshSDFCulling.cpp
 =============================================================================*/
 
-#include "RendererPrivate.h"
 #include "LightRendering.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
@@ -108,7 +107,7 @@ class FCullMeshSDFObjectsForViewCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -138,7 +137,7 @@ class FCombineObjectIndexBuffersCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -174,7 +173,7 @@ class FMeshSDFObjectCullVS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 };
 
@@ -235,7 +234,7 @@ class FMeshSDFObjectCullPS : public FGlobalShader
 			return false;
 		}
 
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 };
 
@@ -277,7 +276,7 @@ class FCompactCulledObjectsCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static int32 GetGroupSize()
@@ -321,7 +320,7 @@ class FComputeCulledObjectsStartOffsetCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -458,7 +457,7 @@ class FCullHeightfieldObjectsForViewCS : public FGlobalShader
 	using FPermutationDomain = TShaderPermutationDomain<>;
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		return DoesPlatformSupportLumenGI(Parameters.Platform) && ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)

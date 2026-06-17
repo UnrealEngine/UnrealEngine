@@ -59,19 +59,23 @@ void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 				.Font(FCoreStyle::GetDefaultFontStyle("Mono", 9))
 		];
 
-	FText ArchetypeDescription = FText::Format(LOCTEXT("ArchetypeDescrption", "EntitiesCount: {0}\
+	FText ArchetypeDescription = FText::Format(LOCTEXT("ArchetypeDescription", "EntitiesCount: {0}\
 		\nBytesPerEntity: {1}\
 		\nEntitiesCountPerChunk: {2}\
 		\nChunksCount: {3}\
 		\nAllocated memory: {4}\
-		\nWasted memory : {5} ({6}%)")
+		\nWasted memory : {5} ({6}%)\
+		\nSparseElements bookkeeping: {7}")
 		, FText::AsNumber(ArchetypeDebugData.ArchetypeStats.EntitiesCount)
 		, FText::AsMemory(ArchetypeDebugData.ArchetypeStats.BytesPerEntity)
 		, FText::AsNumber(ArchetypeDebugData.ArchetypeStats.EntitiesCountPerChunk)
 		, FText::AsNumber(ArchetypeDebugData.ArchetypeStats.ChunksCount)
 		, FText::AsMemory(ArchetypeDebugData.ArchetypeStats.AllocatedSize)
 		, FText::AsMemory(ArchetypeDebugData.ArchetypeStats.WastedEntityMemory)
-		, FText::AsNumber(float(ArchetypeDebugData.ArchetypeStats.WastedEntityMemory) * 100.f / ArchetypeDebugData.ArchetypeStats.AllocatedSize)
+		, FText::AsNumber((ArchetypeDebugData.ArchetypeStats.AllocatedSize != 0
+			? static_cast<float>(ArchetypeDebugData.ArchetypeStats.WastedEntityMemory) * 100.f / ArchetypeDebugData.ArchetypeStats.AllocatedSize
+			: 0.f))
+		, FText::AsMemory(ArchetypeDebugData.ArchetypeStats.SparseElementsBookkeepingSize)
 	);
 
 	Box->AddSlot()
@@ -82,10 +86,10 @@ void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 			.Text(ArchetypeDescription)
 		];
 
-	if (ArchetypeDebugData.ArchetypeStats.EntitiesCount != 0 && ArchetypeDebugData.ArchetypeStats.ChunksCount != 0)
+	if (ArchetypeDebugData.ArchetypeStats.EntitiesCountPerChunk != 0 && ArchetypeDebugData.ArchetypeStats.ChunksCount != 0)
 	{
 		const float AverageEntitiesPerChunkActual = float(ArchetypeDebugData.ArchetypeStats.EntitiesCount) / ArchetypeDebugData.ArchetypeStats.ChunksCount;
-		FText DerivedArchetypeDescription = FText::Format(LOCTEXT("ArchetypeDescrptionAux", "Actual average Entities per Chunk: {0}\nChunk occupancy: {1}")
+		FText DerivedArchetypeDescription = FText::Format(LOCTEXT("ArchetypeDescriptionAux", "Actual average Entities per Chunk: {0}\nChunk occupancy: {1}")
 			, FText::AsNumber(AverageEntitiesPerChunkActual)
 			, FText::AsNumber(AverageEntitiesPerChunkActual / ArchetypeDebugData.ArchetypeStats.EntitiesCountPerChunk));
 
@@ -105,20 +109,22 @@ void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 	{
 		const FMassArchetypeCompositionDescriptor& ParentComposition = BaseArchetypeDebugData->Composition;
 
-		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.GetFragments(), Composition.GetFragments(), TEXT("Fragments"), Brush, Prune, InDebuggerModel);
-		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.GetTags(), Composition.GetTags(), TEXT("Tags"), Brush, Prune, InDebuggerModel);
-		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.GetChunkFragments(), Composition.GetChunkFragments(), TEXT("Chunk Fragments"), Brush, Prune, InDebuggerModel);
-		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.GetSharedFragments(), Composition.GetSharedFragments(), TEXT("Shared Fragments"), Brush, Prune, InDebuggerModel);
-		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.GetConstSharedFragments(), Composition.GetConstSharedFragments(), TEXT("Const Shared Fragments"), Brush, Prune, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.DebugGetFragments(), Composition.DebugGetFragments(), TEXT("Fragments"), Brush, Prune, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.DebugGetTags(), Composition.DebugGetTags(), TEXT("Tags"), Brush, Prune, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.DebugGetChunkFragments(), Composition.DebugGetChunkFragments(), TEXT("Chunk Fragments"), Brush, Prune, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.DebugGetSharedFragments(), Composition.DebugGetSharedFragments(), TEXT("Shared Fragments"), Brush, Prune, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.DebugGetConstSharedFragments(), Composition.DebugGetConstSharedFragments(), TEXT("Const Shared Fragments"), Brush, Prune, InDebuggerModel);
 	}
 	else
 	{
-		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.GetFragments(), TEXT("Fragments"), Brush, InDebuggerModel);
-		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.GetTags(), TEXT("Tags"), Brush, InDebuggerModel);
-		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.GetChunkFragments(), TEXT("Chunk Fragments"), Brush, InDebuggerModel);
-		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.GetSharedFragments(), TEXT("Shared Fragments"), Brush, InDebuggerModel);
-		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.GetConstSharedFragments(), TEXT("Const Shared Fragments"), Brush, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.DebugGetFragments(), TEXT("Fragments"), Brush, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.DebugGetTags(), TEXT("Tags"), Brush, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.DebugGetChunkFragments(), TEXT("Chunk Fragments"), Brush, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.DebugGetSharedFragments(), TEXT("Shared Fragments"), Brush, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.DebugGetConstSharedFragments(), TEXT("Const Shared Fragments"), Brush, InDebuggerModel);
 	}
+
+	UE::Mass::Debugger::UI::AddBitSet(Box, ArchetypeData->SparseElementsBitset, TEXT("Sparse Elements"), Brush, InDebuggerModel);
 
 	TSharedRef<SVerticalBox> MainBox = SNew(SVerticalBox);
 

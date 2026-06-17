@@ -2,6 +2,7 @@
 
 #include "SMontageView.h"
 #include "AnimationProvider.h"
+#include "Common/ProviderLock.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "GameplayProvider.h"
 #include "IRewindDebugger.h"
@@ -22,7 +23,8 @@ void SMontageView::GetVariantsAtFrame(const TraceServices::FFrame& InFrame, TArr
 
 	if(AnimationProvider && GameplayProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
+		TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 		
 		AnimationProvider->ReadMontageTimeline(ObjectId, [this, &InFrame, &AnimationProvider, &GameplayProvider, &OutVariants](const FAnimationProvider::AnimMontageTimeline& InTimeline)
 		{

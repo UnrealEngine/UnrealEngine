@@ -340,16 +340,6 @@ private:
 
 } // namespace UE::AssetRegistry
 
-FAssetData::FAssetData(FName InPackageName, FName InPackagePath, FName InAssetName, FName InAssetClass, FAssetDataTagMap InTags, TArrayView<const int32> InChunkIDs, uint32 InPackageFlags)
-	: FAssetData(InPackageName, InPackagePath, InAssetName, FAssetData::TryConvertShortClassNameToPathName(InAssetClass), InTags, InChunkIDs, InPackageFlags)
-{
-}
-
-FAssetData::FAssetData(const FString& InLongPackageName, const FString& InObjectPath, FName InAssetClass, FAssetDataTagMap InTags, TArrayView<const int32> InChunkIDs, uint32 InPackageFlags)
-	: FAssetData(InLongPackageName, InObjectPath, FAssetData::TryConvertShortClassNameToPathName(InAssetClass), InTags, InChunkIDs, InPackageFlags)
-{
-}
-
 FAssetData::FAssetData(FName InPackageName, FName InPackagePath, FName InAssetName, FTopLevelAssetPath InAssetClassPathName, FAssetDataTagMap InTags, TArrayView<const int32> InChunkIDs, uint32 InPackageFlags)
 	: PackageName(InPackageName)
 	, PackagePath(InPackagePath)
@@ -371,8 +361,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	SetChunkIDs(InChunkIDs);
 }
 
-FAssetData::FAssetData(const FString& InLongPackageName, const FString& InObjectPath, FTopLevelAssetPath InAssetClassPathName, FAssetDataTagMap InTags, TArrayView<const int32> InChunkIDs, uint32 InPackageFlags)
-	: PackageName(*InLongPackageName)
+FAssetData::FAssetData(FStringView InLongPackageName, FStringView InObjectPath, FTopLevelAssetPath InAssetClassPathName, FAssetDataTagMap InTags, TArrayView<const int32> InChunkIDs, uint32 InPackageFlags)
+	: PackageName(InLongPackageName)
 	, AssetClassPath(InAssetClassPathName)
 	, PackageFlags(InPackageFlags)
 {
@@ -380,14 +370,24 @@ FAssetData::FAssetData(const FString& InLongPackageName, const FString& InObject
 
 #if WITH_EDITORONLY_DATA
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ObjectPath = *InObjectPath;
+	ObjectPath = FName(InObjectPath);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	SetTagsAndAssetBundles(MoveTemp(InTags));
 
-	PackagePath = FName(*FPackageName::GetLongPackagePath(InLongPackageName));
-
+	// Note: This emulates the logic of FPackageName::GetLongPackagePath, which does not have a FStringView overload, 
+	//       but which returns InLongPackageName if the given value has no path separator, vs FPathViews::GetPath 
+	//       which returns an empty string in that case
+	PackagePath = FName(FPathViews::GetPath(InLongPackageName));
+	if (PackagePath.IsNone())
+	{
+		if (int32 Unused = INDEX_NONE;
+			!InLongPackageName.FindChar(TEXT('/'), Unused))
+		{
+			PackagePath = PackageName;
+		}
+	}
 
 	const FAssetPathParts Parts = SplitIntoOuterPathAndAssetName(InObjectPath);
 	AssetName = FName(Parts.InnermostName);
@@ -468,6 +468,13 @@ bool FAssetData::IsUAsset(UObject* InAsset)
 	{
 		return false;
 	}
+
+#if WITH_EDITORONLY_DATA
+	if (InAsset->IsPackageExternal())
+	{
+		return false;
+	}
+#endif //WITH_EDITORONLY_DATA
 
 	const UPackage* Package = InAsset->GetPackage();
 
@@ -592,16 +599,6 @@ UClass* FAssetData::GetClass(EResolveClass ResolveClass) const
 
 FAssetData::FChunkArrayView FAssetData::GetChunkIDs() const
 {
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Modifying the chunk IDs directly is no longer supported; use AddChunkID/SetChunkIDs/ClearChunkIDs instead
-	if (!ChunkIDs.IsEmpty())
-	{
-		UE_LOG(LogAssetData, Error, TEXT("Modifying FAssetData::ChunkIDs directly is no longer supported; use AddChunkID/SetChunkIDs/ClearChunkIDs instead."));
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
-
 	return UE::AssetRegistry::GChunkArrayRegistry.GetChunkIDs(ChunkArrayRegistryHandle);
 }
 
@@ -1117,21 +1114,17 @@ void FAssetPackageData::SerializeForCacheOldVersion(FArchive& Ar, FAssetRegistry
 	SerializeForCacheInternal(Ar, *this, Version);
 }
 
+#if WITH_EDITORONLY_DATA
 FIoHash FAssetPackageData::GetPackageSavedHash() const
 {
-#if WITH_EDITORONLY_DATA
 	return PackageSavedHash;
-#else
-	return FIoHash();
-#endif
 }
 
 void FAssetPackageData::SetPackageSavedHash(const FIoHash& InHash)
 {
-#if WITH_EDITORONLY_DATA
 	PackageSavedHash = InHash;
-#endif
 }
+#endif
 
 inline FCbWriter& operator<<(FCbWriter& Writer, const TPair<FIoChunkId, FIoHash>& Value)
 {
@@ -1263,7 +1256,7 @@ void FARFilter::PostSerialize(const FArchive& Ar)
 		{
 			FString ShortClassName = ShortClassFName.ToString();
 			ClassPathName = UClass::TryConvertShortTypeNameToPathName<UStruct>(*ShortClassName, ELogVerbosity::Warning, TEXT("FARFilter::PostSerialize"));
-			UE_CLOG(ClassPathName.IsNull(), LogAssetData, Error, TEXT("Failed to convert short class name %s to class path name."), *ShortClassName);
+			UE_CLOGF(ClassPathName.IsNull(), LogAssetData, Error, "Failed to convert short class name %ls to class path name.", *ShortClassName);
 		}
 		return ClassPathName;
 	};

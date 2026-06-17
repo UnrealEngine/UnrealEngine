@@ -18,6 +18,7 @@
 #include "AssetCompilingManager.h"
 #include "Math/OrthoMatrix.h"
 #include "WorldPartition/WorldPartitionMiniMap.h"
+#include "WorldPartition/WorldPartitionHelpers.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogWorldPartitionMiniMapHelper, All, All);
 
@@ -25,7 +26,7 @@ AWorldPartitionMiniMap* FWorldPartitionMiniMapHelper::GetWorldPartitionMiniMap(U
 {
 	if (!World->IsPartitionedWorld())
 	{
-		UE_LOG(LogWorldPartitionMiniMapHelper, Error, TEXT("No WorldPartition Found. WorldPartition must exist to get WorldPartitionMiniMap"));
+		UE_LOGF(LogWorldPartitionMiniMapHelper, Error, "No WorldPartition Found. WorldPartition must exist to get WorldPartitionMiniMap");
 		return nullptr;
 	}
 
@@ -108,6 +109,7 @@ void FWorldPartitionMiniMapHelper::CaptureBoundsMiniMapToTexture(UWorld* InWorld
 	for (uint32 i = 0; i < InNumWarmupFrames; i++)
 	{
 		WarmupTickCallback();
+		FWorldPartitionHelpers::FakeEngineTick(InWorld);
 		CaptureComponent->CaptureScene();
 	}
 
@@ -130,7 +132,7 @@ void FWorldPartitionMiniMapHelper::CaptureBoundsMiniMapToTexture(UWorld* InWorld
 		}
 		else
 		{
-			UE_LOG(LogWorldPartitionMiniMapHelper, Error, TEXT("Couldn't copy render target to internal texture: %s"), *ErrorMessage.ToString());
+			UE_LOGF(LogWorldPartitionMiniMapHelper, Error, "Couldn't copy render target to internal texture: %ls", *ErrorMessage.ToString());
 		}
 	}
 }

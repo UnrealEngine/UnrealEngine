@@ -2,6 +2,8 @@
 
 #pragma once
 
+UE_DEPRECATED_HEADER(5.8, "This file is unused and will be removed")  
+
 #include "PhysicsCore.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 
@@ -14,7 +16,9 @@
 #define SQ_REPLAY_TEST(cond) bEnsureOnMismatch ? ensure(cond) : (cond)
 #endif
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 template <bool bHasPhysX = false>
+UE_DEPRECATED(5.8, "This is unused and will be removed")
 void SQPerfComparisonHelper(const FString& TestName, FPhysTestSerializer& Serializer, bool bEnsureOnMismatch = false)
 {
 	using namespace Chaos;
@@ -80,17 +84,18 @@ void SQPerfComparisonHelper(const FString& TestName, FPhysTestSerializer& Serial
 
 	if (bHasPhysX)
 	{
-		UE_LOG(LogPhysicsCore, Warning, TEXT("Perf Test:%s\nPhysX:%f(us), Chaos:%f(us)"), *TestName, PhysXAvgUs, ChaosAvgUs);
+		UE_LOGF(LogPhysicsCore, Warning, "Perf Test:%ls\nPhysX:%f(us), Chaos:%f(us)", *TestName, PhysXAvgUs, ChaosAvgUs);
 	}
 	else
 	{
-		UE_LOG(LogPhysicsCore, Warning, TEXT("Perf Test:%s\nChaos:%f(us), Total:%f(ms)"), *TestName, ChaosAvgUs, ChaosMs);
-		//UE_LOG(LogPhysicsCore, Warning, TEXT("Perf Test:%s\nChaos:%f(us)"), *TestName, AvgChaos);
+		UE_LOGF(LogPhysicsCore, Warning, "Perf Test:%ls\nChaos:%f(us), Total:%f(ms)", *TestName, ChaosAvgUs, ChaosMs);
+		//UE_LOGF(LogPhysicsCore, Warning, "Perf Test:%ls\nChaos:%f(us)", *TestName, AvgChaos);
 	}
 }
 
 
 #if 0
+UE_DEPRECATED(5.8, "This is unused and will be removed")
 bool SQComparisonHelper(FPhysTestSerializer& Serializer, bool bEnsureOnMismatch = false)
 {
 	using namespace Chaos;
@@ -210,6 +215,7 @@ bool SQComparisonHelper(FPhysTestSerializer& Serializer, bool bEnsureOnMismatch 
 
 #endif
 
+UE_DEPRECATED(5.8, "This is unused and will be removed")
 bool SQValidityHelper(FPhysTestSerializer& Serializer)
 {
 	using namespace Chaos;
@@ -275,5 +281,5 @@ bool SQValidityHelper(FPhysTestSerializer& Serializer)
 
 	return bTestPassed;
 }
-
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 

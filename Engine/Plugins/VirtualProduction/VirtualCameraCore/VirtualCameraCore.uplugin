@@ -94,6 +94,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "EngineAssetDefinitions",
+			"Enabled": true
+		},
+		{
 			"Name": "PixelStreaming",
 			"Enabled": true,
 			"PlatformAllowList": [ "Win64", "Linux", "Mac" ]
@@ -110,6 +114,10 @@
 		},
 		{
 			"Name": "MultiUserClient",
+			"Enabled": true
+		},
+		{
+			"Name": "ViewportWidgetOverlay",
 			"Enabled": true
 		}
 	]

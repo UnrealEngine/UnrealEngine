@@ -5,13 +5,14 @@
 #include "Components/SceneComponent.h"
 
 #include "MuCO/CustomizableObjectInstance.h"
-#include "MuCO/CustomizableObject.h"
+
 
 #include "CustomizableSkeletalComponent.generated.h"
 
 #define UE_API CUSTOMIZABLEOBJECT_API
 
 class UCustomizableSkeletalComponentPrivate;
+class UCustomizableObjectInstanceUsage;
 
 DECLARE_DELEGATE(FCustomizableSkeletalComponentUpdatedDelegate);
 
@@ -21,49 +22,45 @@ class UCustomizableSkeletalComponent : public USceneComponent
 {
 	friend UCustomizableSkeletalComponentPrivate;
 
-public:
 	GENERATED_BODY()
-	
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = CustomizableSkeletalComponent)
-	TObjectPtr<UCustomizableObjectInstance> CustomizableObjectInstance;
 
-	/** This component index refers to the object list of components 
+public:
+	/** This component index refers to the object list of components
 	* DEPRECATED: Use FNames instead with Get/SetComponentName
 	*/
 	UPROPERTY(BlueprintReadWrite, Category = CustomizableSkeletalComponent)
 	int32 ComponentIndex;
 
 private:
-	/** Only used if the ComponentIndex is INDEX_NONE.
-	 *  Editing this property will set ComponentIndex to INDEX_NONE. */
+
+	UPROPERTY(EditAnywhere, Category = CustomizableSkeletalComponent)
+	TObjectPtr<UCustomizableObjectInstance> CustomizableObjectInstance;
+
 	UPROPERTY(EditAnywhere, Category = CustomizableSkeletalComponent)
 	FName ComponentName;
 
 	UPROPERTY(EditAnywhere, Category = CustomizableSkeletalComponent)
 	bool bSkipSetReferenceSkeletalMesh = false;
-	
-public:
-	FCustomizableSkeletalComponentUpdatedDelegate UpdatedDelegate;
 
-private:
-	UPROPERTY()
-	bool bSkipSkipSetSkeletalMeshOnAttach = false;
+	UPROPERTY(EditAnywhere, Category = CustomizableSkeletalComponent)
+	bool bSkipSetSkeletalMeshOnAttach = false;
 	
 	UPROPERTY(Instanced)
 	TObjectPtr<UCustomizableSkeletalComponentPrivate> Private;
 
 public:
 	
-	UE_API UCustomizableSkeletalComponent();
-	
-protected:
-
-	// USceneComponent interface
-	UE_API virtual void OnAttachmentChanged() override;
-
-public:
 	// Own interface
-	
+	UE_API UCustomizableSkeletalComponent();
+
+#if WITH_EDITOR
+	UE_API virtual void PostLoad();
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
+	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalComponent)
+	UE_API UCustomizableObjectInstanceUsage* GetInstanceUsage();
+
 	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalComponent)
 	UE_API void SetComponentName(const FName& Name);
 
@@ -81,27 +78,26 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalComponent)
 	UE_API void SetSkipSetReferenceSkeletalMesh(bool bSkip);
 
-	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalComponent)
-	UE_API bool GetSkipSetReferenceSkeletalMesh() const;
-
 	/** Set to true to avoid automatically replacing the Skeletal Mesh of the parent Skeletal Mesh Component with any mesh. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstanceUsage)
 	UE_API void SetSkipSetSkeletalMeshOnAttach(bool bSkip);
-
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstanceUsage)
-	UE_API bool GetSkipSetSkeletalMeshOnAttach() const;
 	
 	/** Update Skeletal Mesh asynchronously. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalComponent)
-	UE_API void UpdateSkeletalMeshAsync(bool bNeverSkipUpdate = false);
+	UE_API void UpdateSkeletalMeshAsync(bool bForceUpdate = false);
 
 	/** Update Skeletal Mesh asynchronously. Callback will be called once the update finishes, even if it fails. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalComponent)
 	UE_API void UpdateSkeletalMeshAsyncResult(FInstanceUpdateDelegate Callback, bool bIgnoreCloseDist = false, bool bForceHighPriority = false);
 
+protected:
+
 	UE_API UCustomizableSkeletalComponentPrivate* GetPrivate();
 
 	UE_API const UCustomizableSkeletalComponentPrivate* GetPrivate() const;
+
+	// USceneComponent interface
+	UE_API virtual void OnAttachmentChanged() override;
 };
 
 #undef UE_API

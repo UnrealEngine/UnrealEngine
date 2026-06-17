@@ -59,7 +59,7 @@ namespace EpicGames.Horde.Compute
 	sealed class ClusterIdCbConverter : CbConverter<ClusterId>
 	{
 		/// <inheritdoc/>
-		public override ClusterId Read(CbField field) => new ClusterId(field.AsString());
+		public override ClusterId Read(CbField field) => new(field.AsString());
 
 		/// <inheritdoc/>
 		public override void Write(CbWriter writer, ClusterId value) => writer.WriteStringValue(value.ToString());
@@ -74,7 +74,7 @@ namespace EpicGames.Horde.Compute
 	sealed class ClusterIdJsonConverter : JsonConverter<ClusterId>
 	{
 		/// <inheritdoc/>
-		public override ClusterId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new ClusterId(reader.GetString() ?? String.Empty);
+		public override ClusterId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new(reader.GetString() ?? String.Empty);
 
 		/// <inheritdoc/>
 		public override void Write(Utf8JsonWriter writer, ClusterId value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToString());

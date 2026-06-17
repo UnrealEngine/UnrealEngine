@@ -7,21 +7,34 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Implementations/PVRemoveBranches.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVRemoveBranchesSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVRemoveBranchesSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::PostGrowthModifiers;
+}
+
+FText UPVRemoveBranchesSettings::GetCategoryOverride() const
+{
+	return PV::Categories::PostGrowthModifiers;
+}
+
+
 FText UPVRemoveBranchesSettings::GetDefaultNodeTitle() const
 { 
 	return LOCTEXT("NodeTitle", "Remove Branches");
 }
 
 FText UPVRemoveBranchesSettings::GetNodeTooltipText() const
-{ 
+{
 	return LOCTEXT("NodeTooltip",
-		"Removes certain branches on the basis of Length, Radius, Light (How exposed a branch is to the light), Age and Generation"
-		"\n\nPress Ctrl + L to lock/unlock node output"
-	); 
+		"Remove branches that meet a criterion (length, radius, light, age, or generation)."
+		"\n\n"
+		"Filters out branches based on a single per-branch attribute. Use to mimic natural pruning (shade-pruning short or thin twigs), to simplify a plant for performance, or to clean up the silhouette."
+	);
 }
 #endif
 

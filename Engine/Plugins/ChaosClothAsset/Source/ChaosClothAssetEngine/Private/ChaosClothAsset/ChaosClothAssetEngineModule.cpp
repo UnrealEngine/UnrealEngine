@@ -8,6 +8,8 @@
 #include "Modules/ModuleManager.h"
 #if WITH_EDITOR
 #include "ChaosClothAsset/ClothComponent.h"
+#include "ChaosClothAsset/ClothAssetInteractorDataAsset.h"
+#include "PropertyBagDetails.h"
 #include "PropertyEditorModule.h"
 #endif
 
@@ -33,6 +35,9 @@ namespace UE::Chaos::ClothAsset
 			FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 			const TSharedPtr<FPropertySection> Section = PropertyModule.FindOrCreateSection(UChaosClothComponent::StaticClass()->GetFName(), TEXT("ClothSim"), LOCTEXT("ClothSim", "Cloth Sim"));
 			Section->AddCategory("Cloth Component");
+
+			PropertyModule.RegisterCustomPropertyTypeLayout(FClothAssetInteractorPropertyBag::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPropertyBagDetails::MakeInstance));
+
 			PropertyModule.NotifyCustomizationModuleChanged();
 #endif
 			IModularFeatures::Get().RegisterModularFeature(IClothingSimulationFactoryClassProvider::FeatureName, static_cast<IClothingSimulationFactoryClassProvider*>(this));
@@ -47,6 +52,8 @@ namespace UE::Chaos::ClothAsset
 				// Remove sections
 				FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 				PropertyModule.RemoveSection(UChaosClothComponent::StaticClass()->GetFName(), TEXT("ClothSim"));
+
+				PropertyModule.UnregisterCustomPropertyTypeLayout(FClothAssetInteractorPropertyBag::StaticStruct()->GetFName());
 			}
 #endif
 		}

@@ -6,11 +6,11 @@
 #include "GuiToRawControlsUtils.h"
 #include "ControlsTestData.h"
 #include "MetaHumanConfig.h"
-#include "DNAAsset.h"
 #include "DNAUtils.h"
 #include "MetaHumanCommonDataUtils.h"
 #include "MetaHumanFaceTrackerInterface.h"
 #include "Features/IModularFeatures.h"
+#include "DNA.h"
 
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -91,11 +91,11 @@ bool FGuiToRawControlsConversionTest::RunTest(const FString& InParameters)
 		check(DeviceConfig);
 		
 		const FString PathToDNA = FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath();
-		TObjectPtr<UDNAAsset> DNAAsset = GetDNAAssetFromFile(PathToDNA, GetTransientPackage());
+		TObjectPtr<UDNA> DNAAsset = ReadDNAAssetFromFile(PathToDNA, GetTransientPackage());
 		UTEST_NOT_NULL("DNAAsset should be valid", DNAAsset.Get());
 
 		UTEST_TRUE("Check init post process tracker", Tracker->Init(DeviceConfig->GetSolverTemplateData(), DeviceConfig->GetSolverConfigData()));
-		UTEST_TRUE("Check dna load post process tracker", Tracker->LoadDNA(DNAAsset.Get(), DeviceConfig->GetSolverHierarchicalDefinitionsData()));
+		UTEST_TRUE("Check dna load post process tracker", Tracker->LoadDNA(DNAAsset->GetDNAReader(), DeviceConfig->GetSolverHierarchicalDefinitionsData()));
 
 		UTEST_TRUE("Convert solve controls using post processing tracker", Tracker->ConvertUIControlsToRawControls(InputGuiControls, OutputRawControls));
 	}

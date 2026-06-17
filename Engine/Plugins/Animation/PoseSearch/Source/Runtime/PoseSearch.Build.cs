@@ -30,7 +30,9 @@ public class PoseSearch : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 		new string[]{
 			"AnimationWarpingRuntime",
+			"DeveloperSettings",
 			"GameplayTags",
+			"MotionWarping",
 			"RewindDebuggerRuntimeInterface"
 		}
 		);
@@ -42,6 +44,8 @@ public class PoseSearch : ModuleRules
 					"AnimationModifiers",
 					"AnimationBlueprintLibrary",
 					"DerivedDataCache",
+					"RigVM",
+					"RigVMDeveloper",
 					"UnrealEd"
 				}
 			);

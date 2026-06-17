@@ -3,11 +3,12 @@
 #include "Factory/AnimGraphBuilderContext.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "TraitCore/TraitWriter.h"
+#include "UAFAssetInstanceComponent.h"
 
 namespace UE::UAF
 {
 
-const UAnimNextAnimationGraph* FAnimGraphBuilderContext::Build()
+const UUAFAnimGraph* FAnimGraphBuilderContext::Build()
 {
 	if(!ensure(TraitWriter.GetGraphSharedData().Num() > 0))
 	{
@@ -19,20 +20,37 @@ const UAnimNextAnimationGraph* FAnimGraphBuilderContext::Build()
 		return nullptr;
 	}
 
-	// Create our anim graph
-	UAnimNextAnimationGraph* AnimationGraph = NewObject<UAnimNextAnimationGraph>(GetTransientPackage(), NAME_None, RF_Transient);
+	{
+		FGCScopeGuard GCSCope;
 
-	FAnimNextGraphEntryPoint& EntryPoint = AnimationGraph->EntryPoints.AddDefaulted_GetRef();
-	EntryPoint.EntryPointName = AnimationGraph->DefaultEntryPoint;
-	EntryPoint.RootTraitHandle = RootTraitHandle;
-	AnimationGraph->ReferencedVariableStructs = VariableStructs;
-	AnimationGraph->GraphReferencedObjects = TraitWriter.GetGraphReferencedObjects();
-	AnimationGraph->GraphReferencedSoftObjects = TraitWriter.GetGraphReferencedSoftObjects();
-	ensure(AnimationGraph->LoadFromArchiveBuffer(TraitWriter.GetGraphSharedData()));
+		// Create our anim graph
+		UUAFAnimGraph* AnimationGraph = NewObject<UUAFAnimGraph>(GetTransientPackage(), NAME_None, RF_Transient);
 
-	// Clear async flag to make the object visible to GC
-	(void)AnimationGraph->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
-	return AnimationGraph;
+		FAnimNextGraphEntryPoint& EntryPoint = AnimationGraph->EntryPoints.AddDefaulted_GetRef();
+		EntryPoint.EntryPointName = AnimationGraph->DefaultEntryPoint;
+		EntryPoint.RootTraitHandle = RootTraitHandle;
+		AnimationGraph->ReferencedVariableStructs = VariableStructs;
+		AnimationGraph->GraphReferencedObjects = TraitWriter.GetGraphReferencedObjects();
+		AnimationGraph->GraphReferencedSoftObjects = TraitWriter.GetGraphReferencedSoftObjects();
+		ensure(AnimationGraph->LoadFromArchiveBuffer(TraitWriter.GetGraphSharedData()));
+
+		AnimationGraph->Components.Reserve(ComponentStructs.Num());
+		for (const UScriptStruct* ComponentStruct : ComponentStructs)
+		{
+			TInstancedStruct<FUAFAssetInstanceComponent> ComponentInstance;
+			ComponentInstance.InitializeAsScriptStruct(ComponentStruct);
+			AnimationGraph->Components.Add(MoveTemp(ComponentInstance));
+		}
+
+		AnimationGraph->ReferencedVariableRigVMAssets = ReferencedVariableRigVMAssets.Array();
+		AnimationGraph->ReferencedVariableAssets = ReferencedVariableAssets.Array();
+
+		// Clear async flag to make the object visible to GC
+		(void)AnimationGraph->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+
+		return AnimationGraph;
+	}
+
 }
 
 }

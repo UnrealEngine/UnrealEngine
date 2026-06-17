@@ -4,6 +4,7 @@
 
 #include "PCGPin.h"
 #include "Compute/PCGDataDescription.h"
+#include "Data/PCGTextureData.h"
 
 #include "PCGPinPropertiesGPU.generated.h"
 
@@ -13,24 +14,25 @@
 UENUM()
 enum class EPCGPinInitMode : uint8
 {
-	FromInputPins UMETA(Tooltip = "Initialize from one or more input pins."),
-	Custom UMETA(Tooltip = "Initialize from fixed values."),
+	FromInputPins UMETA(DisplayName = "FromInput", Tooltip = "Initialize structure of data (data count, element count, attribute definitions, etc) from one or more input pins."),
+	Custom UMETA(Tooltip = "Initialize structure of data (data count, element count, attribute definitions, etc) from fixed values."),
 };
 
+// @todo_pcg: Data/Element count mode could be consolidated with the generic EPCGPropertyInheritanceMode below.
 /** Method for computing data count. */
 UENUM()
 enum class EPCGDataCountMode : uint8
 {
-	FromInputData,
-	Fixed,
+	FromInputData UMETA(DisplayName = "FromInput"),
+	Fixed UMETA(DisplayName = "Custom"),
 };
 
 /** Method for computing element count. */
 UENUM()
 enum class EPCGElementCountMode : uint8
 {
-	FromInputData,
-	Fixed,
+	FromInputData UMETA(DisplayName = "FromInput"),
+	Fixed UMETA(DisplayName = "Custom"),
 };
 
 /** Method for combining two or more data counts. */
@@ -57,6 +59,14 @@ enum class EPCGAttributeInheritanceMode : uint8
 	CopyAttributeSetup UMETA(Tooltip = "Take attribute names and types from initialization pins. Pins declared first will take priority during conflicts. Does not copy values."),
 	// TODO: Mode to automatically copy values. Requires code-gen to loop on batches of elements for pins based on the total number of elements and total number of threads.
 	//CopyAttributeSetupAndValues UMETA(Tooltip = "Take attribute names, types, and initial values from initialization pins. Pins declared first will take priority during conflicts."),
+};
+
+/** Method for inheriting properties from input pins. */
+UENUM()
+enum class EPCGPropertyInheritanceMode : uint8
+{
+	FromInput,
+	Custom
 };
 
 /** Helper struct to nest GPU pin properties inside a UI category. */
@@ -97,22 +107,63 @@ struct FPCGPinPropertiesGPUStruct
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, DisplayName = "Num Elements", meta = (EditCondition = "bAllowEditInitMode && (InitializationMode == EPCGPinInitMode::Custom || ElementCountMode == EPCGElementCountMode::Fixed) && !bShowTexturePinSettings", EditConditionHides, ClampMin = 1))
 	int ElementCount = 1;
 
-	// @todo_pcg: Show texture data type info, e.g. Dimension, Format, etc.
-
 	/** Fixed number of elements to create in each output data. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, DisplayName = "Num Elements", meta = (EditCondition = "bAllowEditInitMode && (InitializationMode == EPCGPinInitMode::Custom || ElementCountMode == EPCGElementCountMode::Fixed) && bShowTexturePinSettings", EditConditionHides, ClampMin = 1))
 	FIntPoint NumElements2D = FIntPoint(64, 64);
+
+	/** Method for inheriting texture format. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && bShowTexturePinSettings && InitializationMode == EPCGPinInitMode::FromInputPins", EditConditionHides, HideEditConditionToggle))
+	EPCGPropertyInheritanceMode TextureFormatInheritanceMode = EPCGPropertyInheritanceMode::FromInput;
+
+	/** Format for all texture data produced on this pin. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && (InitializationMode == EPCGPinInitMode::Custom || TextureFormatInheritanceMode == EPCGPropertyInheritanceMode::Custom) && bShowTexturePinSettings", EditConditionHides, HideEditConditionToggle))
+	EPCGRenderTargetFormat TextureFormat = EPCGRenderTargetFormat::RGBA16f;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && bShowTexturePinSettings", EditConditionHides, HideEditConditionToggle))
+	bool bInitializeTextureTransformFromGenerationVolume = false;
+
+	/** Method for inheriting texture transform. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && bShowTexturePinSettings && !bInitializeTextureTransformFromGenerationVolume", EditConditionHides, HideEditConditionToggle))
+	EPCGPropertyInheritanceMode TextureTransformInheritanceMode = EPCGPropertyInheritanceMode::FromInput;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && (InitializationMode == EPCGPinInitMode::Custom || TextureTransformInheritanceMode == EPCGPropertyInheritanceMode::Custom) && bShowTexturePinSettings && !bInitializeTextureTransformFromGenerationVolume", EditConditionHides, HideEditConditionToggle))
+	FTransform TextureTransform = FTransform::Identity;
+
+	/** Method for inheriting texture filter. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && bShowTexturePinSettings && InitializationMode == EPCGPinInitMode::FromInputPins", EditConditionHides, HideEditConditionToggle))
+	EPCGPropertyInheritanceMode TextureFilterInheritanceMode = EPCGPropertyInheritanceMode::FromInput;
+
+	/** Method used to determine the value for a sample based on the value of nearby texels. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && (InitializationMode == EPCGPinInitMode::Custom || TextureFilterInheritanceMode == EPCGPropertyInheritanceMode::Custom) && bShowTexturePinSettings", EditConditionHides, HideEditConditionToggle))
+	EPCGTextureFilter TextureFilter = EPCGTextureFilter::Bilinear;
+
+	/** Method for inheriting texture array size. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && bShowTextureArrayPinSettings && InitializationMode == EPCGPinInitMode::FromInputPins", EditConditionHides, HideEditConditionToggle))
+	EPCGPropertyInheritanceMode TextureArraySizeInheritanceMode = EPCGPropertyInheritanceMode::FromInput;
+
+	/** Number of layers in the texture array created by this pin. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && (InitializationMode == EPCGPinInitMode::Custom || TextureArraySizeInheritanceMode == EPCGPropertyInheritanceMode::Custom) && bShowTextureArrayPinSettings", EditConditionHides, ClampMin = 1))
+	int TextureArraySize = 1;
 
 	/** Scalar on the fixed number of elements to create in each output data. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && (InitializationMode == EPCGPinInitMode::Custom || ElementCountMode == EPCGElementCountMode::FromInputData)", EditConditionHides, ClampMin = 1))
 	int ElementCountMultiplier = 1;
 
+	/** Statically initialize data to 0 from CPU before execution. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bShowInitializeToZeroSetting", EditConditionHides, HideEditConditionToggle))
+	bool bInitializeToZero = false;
+
+	/** Automatically initialize output data from input before executing the kernel. When enabled the kernel only needs to write elements that differ from input.
+	* Warning: Use with caution - unwritten data will have unitialized data and can intermittently fail or trigger undefined behaviour downstream. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bShowAutoInitializeOutput", EditConditionHides, HideEditConditionToggle))
+	bool bAutoInitializeOutput = true;
+
 	/** How to inherit attribute names, types, and values. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && InitializationMode == EPCGPinInitMode::FromInputPins && !bShowTexturePinSettings", EditConditionHides))
 	EPCGAttributeInheritanceMode AttributeInheritanceMode = EPCGAttributeInheritanceMode::CopyAttributeSetup;
 
-	/** Add entries to create new attributes on data emitted by this pin. */
-	UPROPERTY(EditAnywhere, DisplayName = "Attributes to Create", Category = Settings, meta = (EditCondition = "!bShowTexturePinSettings", EditConditionHides, HideEditConditionToggle))
+	/** Add entries to create new attributes on data emitted by this pin. This is optional, as of 5.8 attributes are automatically created when written from HLSL. */
+	UPROPERTY(EditAnywhere, DisplayName = "Attributes to Create", Category = Settings, meta = (EditCondition = "!bShowTexturePinSettings && bShowCreatedAttributesSettings", EditConditionHides, HideEditConditionToggle))
 	TArray<FPCGKernelAttributeKey> CreatedKernelAttributeKeys;
 
 #if WITH_EDITORONLY_DATA
@@ -128,6 +179,19 @@ struct FPCGPinPropertiesGPUStruct
 
 	UPROPERTY(Transient)
 	bool bShowTexturePinSettings = false;
+
+	UPROPERTY(Transient)
+	bool bShowTextureArrayPinSettings = false;
+
+	UPROPERTY(Transient)
+	bool bShowInitializeToZeroSetting = false;
+
+	UPROPERTY(Transient)
+	bool bShowAutoInitializeOutput = false;
+
+	/** Driven by UPCGCustomHLSLSettings::bPerPinAttributeCreationSettings. Shows/hides the CreatedKernelAttributeKeys array. */
+	UPROPERTY(Transient)
+	bool bShowCreatedAttributesSettings = false;
 #endif // WITH_EDITORONLY_DATA
 };
 

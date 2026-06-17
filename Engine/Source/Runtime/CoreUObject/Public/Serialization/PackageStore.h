@@ -7,10 +7,11 @@
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
+#include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
+#include "Hash/ShaderHash.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/PackagePath.h"
-#include "Misc/SecureHash.h"
 #include "IO/PackageId.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
@@ -42,6 +43,7 @@ enum class EPackageStoreEntryStatus
 	Pending,
 	Ok,
 };
+const TCHAR* LexToString(EPackageStoreEntryStatus PackageLoader);
 
 /**
  * Package store entry.
@@ -61,7 +63,7 @@ struct FPackageStoreEntry
 	EPackageLoader LoaderType = EPackageLoader::Zen;
 
 	TArrayView<const FPackageId> ImportedPackageIds;
-	TArrayView<const FSHAHash> ShaderMapHashes;
+	TArrayView<const FShaderHash> ShaderMapHashes;
 #if WITH_EDITOR
 	TArrayView<const FPackageId> OptionalSegmentImportedPackageIds;
 	bool bHasOptionalSegment = false;
@@ -127,7 +129,7 @@ struct FPackageStoreEntryResource
 	/** Imported package IDs. */
 	TArray<FPackageId> ImportedPackageIds;
 	/** Referenced shader map hashes. */
-	TArray<FSHAHash> ShaderMapHashes;
+	TArray<FShaderHash> ShaderMapHashes;
 	/** Editor data imported package IDs. */
 	TArray<FPackageId> OptionalSegmentImportedPackageIds;
 	/** Soft package references. */
@@ -189,7 +191,7 @@ class IPackageStoreBackend
 {
 public:
 	/* Destructor. */
-	virtual ~IPackageStoreBackend() { }
+	virtual ~IPackageStoreBackend() = default;
 
 	/** Returns what possible loader types are supported by this PackageStore backend */
 	virtual EPackageLoader GetSupportedLoaders()
@@ -220,6 +222,8 @@ public:
 	}
 };
 
+using FVisitPackageStoreBackend = TFunction<bool(IPackageStoreBackend&)>;
+
 /**
  * Stores information about available packages that can be loaded.
  */
@@ -232,8 +236,7 @@ public:
 	COREUOBJECT_API void Mount(TSharedRef<IPackageStoreBackend> Backend, int32 Priority = 0);
 
 	/* Returns the package store entry data with export info and imported packages for the specified package ID. */
-	COREUOBJECT_API EPackageStoreEntryStatus GetPackageStoreEntry(FPackageId PackageId, FName PackageName, 
-		FPackageStoreEntry& OutPackageStoreEntry);
+	COREUOBJECT_API EPackageStoreEntryStatus GetPackageStoreEntry(FPackageId PackageId, FName PackageName, FPackageStoreEntry& OutPackageStoreEntry);
 
 	/* Returns the redirected package ID and source package name for the specified package ID if it's being redirected. */
 	COREUOBJECT_API bool GetPackageRedirectInfo(FPackageId PackageId, FName& OutSourcePackageName, FPackageId& OutRedirectedToPackageId);
@@ -246,9 +249,12 @@ public:
 	COREUOBJECT_API bool HasAnyBackendsMounted() const;
 
 private:
+	friend class FPackageStoreInternal;
+	friend class FPackageStoreReadScope;
+
 	FPackageStore();
 
-	friend class FPackageStoreReadScope;
+	COREUOBJECT_API void IterateBackends(FVisitPackageStoreBackend&& Visit);
 
 	TSharedRef<FPackageStoreBackendContext> BackendContext;
 	

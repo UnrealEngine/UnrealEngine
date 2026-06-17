@@ -20,6 +20,11 @@ void FOnDemandMountResult::LogResult()
 ///////////////////////////////////////////////////////////////////////////////
 FOnDemandWeakContentHandle FOnDemandWeakContentHandle::FromUnsafeHandle(UPTRINT HandleId)
 {
+	if (HandleId == 0)
+	{
+		return FOnDemandWeakContentHandle{};
+	}
+
 	FOnDemandInternalContentHandle& ContentHandle = *reinterpret_cast<FOnDemandInternalContentHandle*>(HandleId);
 	return FOnDemandWeakContentHandle
 	{
@@ -29,6 +34,16 @@ FOnDemandWeakContentHandle FOnDemandWeakContentHandle::FromUnsafeHandle(UPTRINT 
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+FOnDemandInternalContentHandle::FOnDemandInternalContentHandle()
+	: FOnDemandInternalContentHandle(FSharedString(TEXT("NoName")))
+{
+}
+
+FOnDemandInternalContentHandle::FOnDemandInternalContentHandle(FSharedString InDebugName)
+	: DebugName(MoveTemp(InDebugName))
+{
+}
+
 FOnDemandInternalContentHandle::~FOnDemandInternalContentHandle()
 {
 	if (TSharedPtr<IOnDemandIoStore, ESPMode::ThreadSafe> Pinned = IoStore.Pin(); Pinned.IsValid())
@@ -38,14 +53,6 @@ FOnDemandInternalContentHandle::~FOnDemandInternalContentHandle()
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-FOnDemandContentHandle::FOnDemandContentHandle()
-{
-}
-
-FOnDemandContentHandle::~FOnDemandContentHandle()
-{
-}
-
 FOnDemandContentHandle FOnDemandContentHandle::Create()
 {
 	FOnDemandContentHandle NewHandle;
@@ -71,33 +78,6 @@ FString LexToString(const FOnDemandContentHandle& Handle)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-FOnDemandInstallRequest::FOnDemandInstallRequest()
-{
-}
-
-FOnDemandInstallRequest::FOnDemandInstallRequest(FWeakOnDemandIoStore InIoStore, FSharedInternalInstallRequest InternalRequest)
-	: IoStore(InIoStore)
-	, Request(InternalRequest)
-{
-}
-
-FOnDemandInstallRequest::~FOnDemandInstallRequest()
-{
-}
-
-FOnDemandInstallRequest::FOnDemandInstallRequest(FOnDemandInstallRequest&& Other)
-	: IoStore(MoveTemp(Other.IoStore))
-	, Request(MoveTemp(Other.Request))
-{
-}
-
-FOnDemandInstallRequest& FOnDemandInstallRequest::operator=(FOnDemandInstallRequest&& Other)
-{
-	Request = MoveTemp(Other.Request);
-	IoStore = MoveTemp(Other.IoStore);
-	return *this;
-}
-
 FOnDemandInstallRequest::EStatus FOnDemandInstallRequest::GetStatus() const
 {
 	return Request.IsValid() ? Request->Status.load(std::memory_order_relaxed) : EStatus::None; 
@@ -107,7 +87,7 @@ void FOnDemandInstallRequest::Cancel()
 {
 	if (IsPending())
 	{
-		if (TSharedPtr<IOnDemandIoStore, ESPMode::ThreadSafe> Pinned = IoStore.Pin(); Pinned.IsValid())
+		if (TSharedPtr<IOnDemandIoStore, ESPMode::ThreadSafe> Pinned = Request->IoStore.Pin(); Pinned.IsValid())
 		{
 			Pinned->CancelInstallRequest(Request);
 		}
@@ -118,7 +98,7 @@ void FOnDemandInstallRequest::UpdatePriority(int32 NewPriority)
 {
 	if (IsPending())
 	{
-		if (TSharedPtr<IOnDemandIoStore, ESPMode::ThreadSafe> Pinned = IoStore.Pin(); Pinned.IsValid())
+		if (TSharedPtr<IOnDemandIoStore, ESPMode::ThreadSafe> Pinned = Request->IoStore.Pin(); Pinned.IsValid())
 		{
 			Pinned->UpdateInstallRequestPriority(Request, NewPriority);
 		}
@@ -130,5 +110,5 @@ void FOnDemandInstallRequest::UpdatePriority(int32 NewPriority)
 ////////////////////////////////////////////////////////////////////////////////
 FString LexToString(const UE::IoStore::FOnDemandInternalContentHandle& Handle)
 {
-	return FString::Printf(TEXT("Id=0x%llX DebugName='%s'"), Handle.HandleId(), *Handle.DebugName);
+	return FString::Printf(TEXT("Id=0x%" UPTRINT_X_FMT " DebugName='%s'"), Handle.HandleId(), *Handle.DebugName);
 }

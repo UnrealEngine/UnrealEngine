@@ -15,9 +15,7 @@
 
 void UCustomizableObjectNodeReroute::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	UEdGraphPin* MyInputPin = CreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("InputPin"));
-	MyInputPin->bDefaultValueIsIgnored = true;
-
+	CreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("InputPin"));
 	CreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("OutputPin"));
 }
 
@@ -31,7 +29,7 @@ void UCustomizableObjectNodeReroute::ReconstructNode(UCustomizableObjectNodeRema
 
 bool UCustomizableObjectNodeReroute::IsSingleOutputNode() const
 {
-	return true;
+	return false;
 }
 
 
@@ -49,11 +47,11 @@ FText UCustomizableObjectNodeReroute::GetNodeTitle(ENodeTitleType::Type TitleTyp
 	}
 	else if (TitleType == ENodeTitleType::MenuTitle)
 	{
-		return LOCTEXT("KnotListTitle", "Add Reroute Node...");
+		return LOCTEXT("KnotListTitle", "Add Reroute...");
 	}
 	else
 	{
-		return LOCTEXT("KnotTitle", "Reroute Node");
+		return LOCTEXT("KnotTitle", "Reroute");
 	}
 }
 

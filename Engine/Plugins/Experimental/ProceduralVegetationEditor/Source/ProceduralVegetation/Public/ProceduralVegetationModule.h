@@ -6,7 +6,7 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogProceduralVegetation, Log, All);
 
-class FProceduralVegetationModule : public FDefaultGameModuleImpl
+class FProceduralVegetationModule : public IModuleInterface
 {
 
 public:

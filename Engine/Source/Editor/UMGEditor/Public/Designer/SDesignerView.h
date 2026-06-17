@@ -131,6 +131,7 @@ public:
 	UE_API const UWidgetEditingProjectSettings* GetRelevantSettings() const;
 
 protected:
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	UE_API virtual void OnPaintBackground(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override;
 	UE_API void DrawResolution(const FDebugResolution& Resolution, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
 
@@ -309,7 +310,11 @@ private:
 
 	UE_API void DeselectNonSequencerWidgets();
 
-	UE_API EVisibility GetSelectionLimitedTextVisibility() const;
+	UE_API void ToggleViewportSelectionLimited();
+	
+	UE_API bool CanToggleViewportSelectionLimited() const;
+
+	UE_API bool IsViewportSelectionLimited() const;
 
 private:
 	/** A reference to the BP Editor that owns this designer */

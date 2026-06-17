@@ -33,7 +33,7 @@
 
 #define LOCTEXT_NAMESPACE "UNiagaraRendererProperties"
 
-static int GNiagaraPSOPrecacheReverseCulling = 1;
+static int GNiagaraPSOPrecacheReverseCulling = 0;
 static FAutoConsoleVariableRef CVarPSOPrecacheProjectedShadows(
 	TEXT("fx.Niagara.PSOPrecache.ReverseCulling"),
 	GNiagaraPSOPrecacheReverseCulling,
@@ -491,7 +491,7 @@ void UNiagaraRendererProperties::RenameEmitter(const FName& InOldName, const UNi
 TArray<FNiagaraVariable> UNiagaraRendererProperties::GetBoundAttributes() const
 {
 	TArray<FNiagaraVariable> BoundAttributes;
-	BoundAttributes.Reserve(AttributeBindings.Num());
+	BoundAttributes.Reserve(AttributeBindings.Num() + 1);
 
 	for (const FNiagaraVariableAttributeBinding* AttributeBinding : AttributeBindings)
 	{
@@ -500,6 +500,11 @@ TArray<FNiagaraVariable> UNiagaraRendererProperties::GetBoundAttributes() const
 		{
 			BoundAttributes.Add(BoundAttribute);
 		}
+	}
+
+	if (RendererEnabledBinding.IsValid())
+	{
+		BoundAttributes.AddUnique(RendererEnabledBinding.GetParamMapBindableVariable());
 	}
 
 	return BoundAttributes;
@@ -627,17 +632,17 @@ bool UNiagaraRendererProperties::UpdateMaterialStaticParameters(const FNiagaraRe
 	return false;
 }
 
-void UNiagaraRendererProperties::UpdateMaterialParametersMIC(const FNiagaraRendererMaterialParameters& MaterialParameters, TObjectPtr<UMaterialInterface>& InOutMaterial, TObjectPtr<UMaterialInstanceConstant>& InOutMIC)
+void UNiagaraRendererProperties::UpdateMaterialParametersMIC(const FNiagaraRendererMaterialParameters& MaterialParameters, TObjectPtr<UMaterialInterface>& InOutMaterial, TObjectPtr<UMaterialInstanceConstant>& InOutMIC, FMaterialUpdateContext* OptionalMaterialUpdateContext)
 {
 	TArray<UMaterialInterface*> LocalMaterials = { InOutMaterial };
 	TArray<TObjectPtr<UMaterialInstanceConstant>> LocalMICs = { InOutMIC };
 
-	UpdateMaterialParametersMIC(MaterialParameters, LocalMaterials, LocalMICs);
+	UpdateMaterialParametersMIC(MaterialParameters, LocalMaterials, LocalMICs, OptionalMaterialUpdateContext);
 
 	InOutMIC = LocalMICs.IsEmpty() ? nullptr : LocalMICs[0];
 }
 
-void UNiagaraRendererProperties::UpdateMaterialParametersMIC(const FNiagaraRendererMaterialParameters& MaterialParameters, TArrayView<UMaterialInterface*> Materials, TArray<TObjectPtr<UMaterialInstanceConstant>>& InOutMICs)
+void UNiagaraRendererProperties::UpdateMaterialParametersMIC(const FNiagaraRendererMaterialParameters& MaterialParameters, TArrayView<UMaterialInterface*> Materials, TArray<TObjectPtr<UMaterialInstanceConstant>>& InOutMICs, FMaterialUpdateContext* OptionalMaterialUpdateContext)
 {
 	// Create a pool of unique MICs that we can potentially reuse
 	TArray<UMaterialInstanceConstant*> MICPool;
@@ -664,6 +669,8 @@ void UNiagaraRendererProperties::UpdateMaterialParametersMIC(const FNiagaraRende
 	{
 		return;
 	}
+
+	FMaterialUpdateContext DefaultMaterialUpdateContext(FMaterialUpdateContext::EOptions::SkipRecacheStaticPermutations | FMaterialUpdateContext::EOptions::SkipUpdateStaticDrawLists);
 
 	// Loop over each material to see if we need to generate a MIC for it
 	for ( int i=0; i < Materials.Num(); ++i )
@@ -706,8 +713,8 @@ void UNiagaraRendererProperties::UpdateMaterialParametersMIC(const FNiagaraRende
 					const EInternalObjectFlags InternalFlags = ExistingObject->GetInternalFlags();
 					const EObjectFlags Flags = ExistingObject->GetFlags();
 
-					UE_LOG(LogNiagara, Log, TEXT("While trying to allocate %s UNiagaraRendererProperties::UpdateMaterialParametersMIC() found a pre-existing object.  This will result in a re-allocation!  FullName: %s | InternalFlags: %x | Flags: %x"),
-						*NameBuilder, *FullName, InternalFlags, Flags);
+					UE_LOGF(LogNiagara, Log, "While trying to allocate %ls UNiagaraRendererProperties::UpdateMaterialParametersMIC() found a pre-existing object.  This will result in a re-allocation!  FullName: %ls | InternalFlags: %x | Flags: %x",
+						*NameBuilder, *FullName, EnumToUnderlyingType(InternalFlags), EnumToUnderlyingType(Flags));
 
 					if (UMaterialInstanceConstant* ExistingMIC = Cast<UMaterialInstanceConstant>(ExistingObject))
 					{
@@ -719,7 +726,7 @@ void UNiagaraRendererProperties::UpdateMaterialParametersMIC(const FNiagaraRende
 				MIC->SetParentEditorOnly(Material);
 			}
 
-			MIC->UpdateStaticPermutation(MaterialParameterSet);
+			MIC->UpdateStaticPermutation(MaterialParameterSet, OptionalMaterialUpdateContext ? OptionalMaterialUpdateContext : &DefaultMaterialUpdateContext);
 			MIC->PostEditChange();
 
 			InOutMICs.SetNum(i + 1);
@@ -907,7 +914,7 @@ void UNiagaraRendererProperties::GetMaterialUsageFeedback(EMaterialUsage Usage, 
 		}
 
 		bool bOutHasUsage = false;
-		BaseMaterial->NeedsSetMaterialUsage_Concurrent(bOutHasUsage, Usage);
+		Material->NeedsSetMaterialUsage_Concurrent(bOutHasUsage, Usage);
 		if (bOutHasUsage == false)
 		{
 			AppendToString(FailedUsageNames, Material->GetName());
@@ -961,8 +968,9 @@ FText UNiagaraRendererProperties::GetWidgetDisplayName() const
 
 bool UNiagaraRendererProperties::SupportsEmitterMode() const
 {
-	FVersionedNiagaraEmitter VersionedEmitter = GetOuterEmitter();
-	return VersionedEmitter.Emitter != nullptr;
+	// LWE don't support emitter mode
+	// Doing the reverse test does not work as the outer might be the clipboard
+	return GetTypedOuter<UNiagaraStatelessEmitter>() == nullptr;
 }
 
 ENiagaraRendererSourceDataMode UNiagaraRendererProperties::ValidateSourceMode(ENiagaraRendererSourceDataMode InSourceMode) const
@@ -1250,8 +1258,7 @@ void UNiagaraRendererProperties::PostInitProperties()
 	{
 		SetFlags(RF_Transactional);
 
-		FNiagaraVariableBase EnabledDefaultVariable(FNiagaraTypeDefinition::GetBoolDef(), NAME_None);
-		RendererEnabledBinding.Setup(EnabledDefaultVariable, EnabledDefaultVariable, ENiagaraRendererSourceDataMode::Emitter);
+		InitRendererBaseBindings();
 	}
 #endif
 }
@@ -1392,6 +1399,37 @@ FVersionedNiagaraEmitterBase UNiagaraRendererProperties::GetOuterEmitterBase() c
 		return FVersionedNiagaraEmitterBase(SrcEmitter, OuterEmitterVersion);
 	}
 	return FVersionedNiagaraEmitterBase();
+}
+
+#if WITH_EDITORONLY_DATA
+bool UNiagaraRendererProperties::IsContainedInEmitterRendererArray() const
+{
+	FVersionedNiagaraEmitterBase VersionedEmitter = GetOuterEmitterBase();
+	if (VersionedEmitter.Emitter)
+	{
+		if (UNiagaraEmitter* Emitter = Cast<UNiagaraEmitter>(VersionedEmitter.Emitter))
+		{
+			if (FVersionedNiagaraEmitterData* EmitterData = Emitter->GetEmitterData(VersionedEmitter.Version))
+			{
+				return EmitterData->GetRenderers().Contains(this);
+			}
+		}
+		else if (UNiagaraStatelessEmitter* StatelessEmitter = Cast<UNiagaraStatelessEmitter>(VersionedEmitter.Emitter))
+		{
+			return StatelessEmitter->GetRenderers().Contains(this);
+		}
+	}
+	return false;
+}
+#endif
+
+void UNiagaraRendererProperties::InitRendererBaseBindings()
+{
+	if (!RendererEnabledBinding.IsValid())
+	{
+		FNiagaraVariableBase EnabledDefaultVariable(FNiagaraTypeDefinition::GetBoolDef(), NAME_None);
+		RendererEnabledBinding.Setup(EnabledDefaultVariable, EnabledDefaultVariable, ENiagaraRendererSourceDataMode::Emitter);
+	}
 }
 
 bool UNiagaraRendererProperties::NeedsPreciseMotionVectors() const

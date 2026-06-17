@@ -255,6 +255,8 @@ protected:
 
 	/** Reference to the menu content that's displayed when the type button is clicked on */
 	TSharedPtr<SMenuOwner> MenuContent;
+	FEdGraphPinType MenuContextPinType;
+	 
 	UE_API virtual TSharedRef<SWidget>	GetMenuContent(bool bForSecondaryType);
 	UE_API TSharedRef<SWidget> GetPinContainerTypeMenuContent();
 
@@ -320,7 +322,7 @@ protected:
 class IPinTypeSelectorFilter
 {
 public:
-	virtual ~IPinTypeSelectorFilter() {}
+	virtual ~IPinTypeSelectorFilter() = default;
 
 	/** (Required) - Implement this method to filter the given pin type item and determine whether or not it should be displayed. */
 	virtual bool ShouldShowPinTypeTreeItem(FPinTypeTreeItem InItem) const = 0;

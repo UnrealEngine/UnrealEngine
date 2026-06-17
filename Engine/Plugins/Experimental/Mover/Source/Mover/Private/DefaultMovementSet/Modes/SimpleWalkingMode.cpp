@@ -4,15 +4,30 @@
 
 #include "MoverComponent.h"
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
+#include "MoveLibrary/RollbackBlackboardLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleWalkingMode)
 
-void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep,
+const FName USimpleWalkingMode::DidGenerateMoveEntry = TEXT("DidGenerateMove");
+
+
+void USimpleWalkingMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
+{
+	Super::OnRegistered(ModeName, SimContext);
+
+	URollbackBlackboard::EntrySettings DidGenerateMoveEntrySettings = URollbackBlackboardLibrary::MakeSingleFrameEntrySettings();
+	DidGenerateMoveEntrySettings.PersistencePolicy = EBlackboardPersistencePolicy::ThroughNextFrame;
+
+	SimContext.Blackboard.CreateEntry<bool>(DidGenerateMoveEntry, DidGenerateMoveEntrySettings);
+}
+
+
+void USimpleWalkingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep,
                                                    FProposedMove& OutProposedMove) const
 {
 	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 
-	if (CommonLegacySettings.Get() == nullptr || !StartingSyncState)
+	if (!StartingSyncState)
 	{
 		return;
 	}
@@ -42,29 +57,36 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 		MoveInputType = EMoveInputType::DirectionalIntent;
 		DesiredFacingDir = StartingSyncState->GetOrientation_WorldSpace().Quaternion().GetForwardVector();
 	}
-	float MaxMoveSpeed = MaxSpeedOverride >= 0.0f ? MaxSpeedOverride : CommonLegacySettings->MaxSpeed;
+
+	const bool bHasMaxMoveSpeed = MaxSpeedOverride >= 0.0f || CommonLegacySettings;
+	float MaxMoveSpeed = MaxSpeedOverride >= 0.0f ? MaxSpeedOverride : (CommonLegacySettings ? CommonLegacySettings->MaxSpeed : 0.0f);
+
+	const UMoverComponent* MoverComponent = GetMoverComponent();
+	const FVector UpVector = MoverComponent ? MoverComponent->GetUpDirection() : FVector::UpVector;
 
 	// Subtract vertical component but keep same magnitude
 	float DesiredVelMag = DesiredVelocity.Length();
-	DesiredVelocity -= DesiredVelocity.ProjectOnTo(GetMoverComponent()->GetUpDirection());
+	DesiredVelocity -= DesiredVelocity.ProjectOnTo(UpVector);
 	float DesiredVel2DSquaredLength = DesiredVelocity.SquaredLength(); 
 	if (DesiredVel2DSquaredLength > 0.0f)
 	{
 		DesiredVelocity *= DesiredVelMag / FMath::Sqrt(DesiredVel2DSquaredLength); 
 	}
 
+	const float DefaultDirectionalIntentSpeed = 100.0f;
+
 	switch (MoveInputType)
 	{
 	case EMoveInputType::DirectionalIntent:
 		{
 			OutProposedMove.DirectionIntent = DesiredVelocity;	// here, DesiredVelocity is already in "intent space" (unit length for "max intent") so we can use it directly
-			DesiredVelocity *= MaxMoveSpeed;
+			DesiredVelocity = bHasMaxMoveSpeed ? DesiredVelocity * MaxMoveSpeed : DesiredVelocity * DefaultDirectionalIntentSpeed;
 		}
 		break;
 	case EMoveInputType::Velocity:
 		{
 			// Clamp to max move speed
-			DesiredVelocity = DesiredVelocity.GetClampedToMaxSize(MaxMoveSpeed);
+			DesiredVelocity = bHasMaxMoveSpeed ? DesiredVelocity.GetClampedToMaxSize(MaxMoveSpeed) : DesiredVelocity;
 			OutProposedMove.DirectionIntent = MaxMoveSpeed > UE_KINDA_SMALL_NUMBER ? DesiredVelocity / MaxMoveSpeed : FVector::ZeroVector; // here, DesiredVelocity is converted to "intent space"
 		}
 		break;
@@ -72,7 +94,7 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 	case EMoveInputType::Invalid:
 	default:
 		{
-			UE_LOG(LogMover, Warning, TEXT("Unhandled MoveInputType %i in USpringWalkingMode"), MoveInputType);
+			UE_LOGF(LogMover, Warning, "Unhandled MoveInputType %i in USimpleWalkingMode", EnumToUnderlyingType(MoveInputType));
 			DesiredVelocity = FVector::ZeroVector;
 			OutProposedMove.DirectionIntent = FVector::ZeroVector;
 		}
@@ -80,7 +102,7 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 	}
 
 	OutProposedMove.bHasDirIntent = !OutProposedMove.DirectionIntent.IsNearlyZero();
-	DesiredFacingDir -= DesiredFacingDir.ProjectOnTo(GetMoverComponent()->GetUpDirection());
+	DesiredFacingDir -= DesiredFacingDir.ProjectOnTo(UpVector);
 	FQuat CurrentFacing = StartingSyncState->GetOrientation_WorldSpace().Quaternion();
 	FQuat DesiredFacing = CurrentFacing;
 	
@@ -90,19 +112,18 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 	}
 
 	OutProposedMove.LinearVelocity = StartingSyncState->GetVelocity_WorldSpace();
-	FVector AngularVelocityDegrees = StartingSyncState->GetAngularVelocityDegrees_WorldSpace();
+	OutProposedMove.AngularVelocityDegrees = StartingSyncState->GetAngularVelocityDegrees_WorldSpace();
 	
 	// Hack const_cast stuff
 	// Why is this needed?
 	// Because some modes want to mutate their data inside the generate walk move
 	USimpleWalkingMode* MutableSimpleWalkMode  = const_cast<USimpleWalkingMode*>(this);
-	MutableSimpleWalkMode->GenerateWalkMove(const_cast<FMoverTickStartData&>(StartState), DeltaSeconds, DesiredVelocity, DesiredFacing, CurrentFacing, AngularVelocityDegrees, OutProposedMove.LinearVelocity);
+	MutableSimpleWalkMode->GenerateWalkMove(const_cast<FMoverTickStartData&>(StartState), DeltaSeconds, SimContext, DesiredVelocity, DesiredFacing, CurrentFacing, OutProposedMove.AngularVelocityDegrees, OutProposedMove.LinearVelocity);
 
-	// Calc angular velocity from final facing
-	OutProposedMove.AngularVelocityDegrees = AngularVelocityDegrees;
+	SimContext.Blackboard.TrySet(DidGenerateMoveEntry, true);
 }
 
-void USimpleWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
+void USimpleWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FMoverSimContext& SimContext, const FVector& DesiredVelocity,
 	const FQuat& DesiredFacing, const FQuat& CurrentFacing, FVector& InOutAngularVelocityDegrees, FVector& InOutVelocity)
 {
 	InOutVelocity = DesiredVelocity;

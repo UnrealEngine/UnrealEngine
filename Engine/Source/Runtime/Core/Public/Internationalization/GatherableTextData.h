@@ -21,6 +21,9 @@ struct FTextSourceSiteContext
 	FString SiteDescription;
 	bool IsEditorOnly;
 	bool IsOptional;
+#if WITH_EDITORONLY_DATA
+	FString DevNotes;
+#endif
 	FLocMetadataObject InfoMetaData;
 	FLocMetadataObject KeyMetaData;
 

@@ -33,7 +33,7 @@ FImgMediaLoaderWork::FImgMediaLoaderWork(const TSharedRef<FImgMediaLoader, ESPMo
  *****************************************************************************/
 
 void FImgMediaLoaderWork::Initialize(int32 InJobID, int32 InFrameNumber,
-	TMap<int32, FImgMediaTileSelection> InMipTiles,
+	TMap<int32, FMediaTileSelection> InMipTiles,
 	TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> InExistingFrame)
 {
 	JobID = InJobID;
@@ -62,7 +62,7 @@ void FImgMediaLoaderWork::DoThreadedWork()
 {
 	TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> Frame;
 	float WorkTime = 0.0f;
-	UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Starting to read %i"), this, FrameNumber);
+	UE_LOGF(LogImgMedia, Verbose, "Loader %p: Starting to read %i", this, FrameNumber);
 
 	if (FrameNumber == INDEX_NONE)
 	{

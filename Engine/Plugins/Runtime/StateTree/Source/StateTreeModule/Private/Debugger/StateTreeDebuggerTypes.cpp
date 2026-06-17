@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_STATETREE_TRACE_DEBUGGER
-
 #include "Debugger/StateTreeDebuggerTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeDebuggerTypes)
+
+#if WITH_STATETREE_TRACE_DEBUGGER
 
 namespace UE::StateTreeDebugger
 {

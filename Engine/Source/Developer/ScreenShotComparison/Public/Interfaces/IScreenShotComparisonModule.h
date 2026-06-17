@@ -31,5 +31,5 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~IScreenShotComparisonModule( ) { }
+	virtual ~IScreenShotComparisonModule( ) = default;
 };

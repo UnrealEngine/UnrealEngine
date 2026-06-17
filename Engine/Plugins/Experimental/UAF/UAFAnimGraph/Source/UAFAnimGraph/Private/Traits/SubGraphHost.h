@@ -11,35 +11,7 @@
 #include "TraitInterfaces/IUpdate.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextGraphInstance.h"
-
-#include "SubGraphHost.generated.h"
-
-/** A trait that hosts and manages a sub-graph instance. */
-USTRUCT(meta = (DisplayName = "SubGraph", ShowTooltip=true))
-struct FAnimNextSubGraphHostTraitSharedData : public FAnimNextTraitSharedData
-{
-	GENERATED_BODY()
-
-	/** Asset to use as a sub-graph */
-	UPROPERTY(EditAnywhere, Category = "Default", meta=(ExportAsReference="true"))
-	TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
-
-	/** A dummy child that we can use to output the bind pose. This property is hidden and automatically populated during compilation. */
-	UPROPERTY(meta = (Hidden))
-	FAnimNextTraitHandle ReferencePoseChild;
-
-	/** Entry point in the Subgraph that we will use */
-	UPROPERTY(EditAnywhere, Category = "Default", meta=(CustomWidget = "ParamName", AllowedParamType = "FAnimNextEntryPoint"))
-	FName EntryPoint;
-
-	// Latent pin support boilerplate
-	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
-		GeneratorMacro(AnimationGraph) \
-		GeneratorMacro(EntryPoint) \
-
-	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextSubGraphHostTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
-	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
-};
+#include "Traits/SubGraphHostTraitData.h"
 
 namespace UE::UAF
 {
@@ -62,7 +34,7 @@ namespace UE::UAF
 		struct FSubGraphSlot
 		{
 			// The animation graph to use
-			TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
+			TObjectPtr<const UUAFAnimGraph> AnimationGraph;
 
 			// The graph instance
 			TSharedPtr<FAnimNextGraphInstance> GraphInstance;
@@ -82,7 +54,6 @@ namespace UE::UAF
 		struct FInstanceData : FTrait::FInstanceData
 		{
 			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
-			void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 
 			// List of sub-graph slots
 			TArray<FSubGraphSlot> SubGraphSlots;

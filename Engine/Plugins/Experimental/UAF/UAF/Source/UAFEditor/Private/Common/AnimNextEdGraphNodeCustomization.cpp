@@ -14,6 +14,7 @@
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
 #include "IWorkspaceEditor.h"
+#include "RigVMDeveloperTypeUtils.h"
 #include "Features/IModularFeatures.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Widgets/SRigVMNodeLayoutWidget.h"
@@ -512,7 +513,8 @@ void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& D
 
 		const TWeakPtr<FTraitStackDetailsData> WeakTraitData = TraitData.ToWeakPtr();
 		const TWeakPtr<IPropertyHandle> WeakPropertyHandle = InPropertyHandle.ToWeakPtr();
-		InPropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([WeakTraitData, WeakPropertyHandle]()
+
+		InPropertyHandle->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateLambda([WeakTraitData, WeakPropertyHandle](const FPropertyChangedEvent& InPropertyChangedEvent)
 		{
 			TSharedPtr<IPropertyHandle> PinnedPropertyHandle = WeakPropertyHandle.Pin(); 
 			if(!PinnedPropertyHandle.IsValid())
@@ -525,12 +527,19 @@ void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& D
 			{
 				return;
 			}
-
+				
+			// Early out if the change type is interactive e.g. from dragging of a slier, to avoid recompilation spam
+			// This will be followed by a ValueSet when finished
+			if ((InPropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) != 0)
+			{
+				return;
+			}	
+				
 			// Avoid VM recompilation for each Set Default Value
 			URigVMController* Controller = PinnedTraitData->EdGraphNodes[0]->GetController();
 			FRigVMControllerCompileBracketScope CompileScope(Controller);
 
-			PinnedPropertyHandle->EnumerateConstRawData([&PinnedTraitData, &PinnedPropertyHandle, Controller](const void* InRawData, const int32 InDataIndex, const int32 InNumDatas)
+			PinnedPropertyHandle->EnumerateConstRawData([&PinnedTraitData, &PinnedPropertyHandle, Controller, &InPropertyChangedEvent](const void* InRawData, const int32 InDataIndex, const int32 InNumDatas)
 			{
 				check(InNumDatas == PinnedTraitData->ScopedSharedDataInstances.Num());
 				check(InNumDatas == PinnedTraitData->EdGraphNodes.Num());
@@ -542,28 +551,37 @@ void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& D
 					return true;
 				}
 
-				const FProperty* Property = PinnedPropertyHandle->GetProperty();
-				const FString ValueStr = FRigVMStruct::ExportToFullyQualifiedText(Property, (uint8*)InRawData, false);
-
 				// Transform property path into pin path
-				FString PropertyPath(PinnedPropertyHandle->GetPropertyPath());
-
-				// Replace delimiter
-				FString PinPath = PropertyPath.Replace(TEXT("->"), TEXT("."));
-				// Replace array element delimiter
-				PinPath = PinPath.Replace(TEXT("["), TEXT("."));
-				PinPath = PinPath.Replace(TEXT("]."), TEXT("."));
-				PinPath = PinPath.Replace(TEXT("]"), TEXT(""));
-				// Replace struct root with trait root
-				const FString RootPropertyPath(PinnedTraitData->RootPropertyHandle->GetPropertyPath());
-				PinPath = PinPath.Replace(*RootPropertyPath, *PinnedTraitData->Name.ToString());
-				// Prefix node path
-				const FString NodePath = EdGraphNode->GetModelNodePath();
-				const bool bIsTrait = PinnedTraitData->Type == FCategoryDetailsData::EType::TraitStack;
-				PinPath = bIsTrait ? NodePath + TEXT(".") + PinnedTraitData->Name.ToString() + TEXT(".") + PinPath : NodePath + TEXT(".") + PinPath;
-				if(!Controller->SetPinDefaultValue(PinPath, ValueStr))
+				auto PropertyPathToPinPath = [](const TSharedPtr<IPropertyHandle>& InPropertyHandle, const TSharedPtr<FTraitStackDetailsData>& InTraitData, const UAnimNextEdGraphNode* InEdGraphNode)
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("Could not set default value for pin '%s'"), *PinPath);
+					// Transform property path into pin path
+					FString PropertyPath(InPropertyHandle->GetPropertyPath());
+
+					// Replace delimiter
+					FString PinPath = PropertyPath.Replace(TEXT("->"), TEXT("."));
+					// Replace array element delimiter
+					PinPath = PinPath.Replace(TEXT("["), TEXT("."));
+					PinPath = PinPath.Replace(TEXT("]."), TEXT("."));
+					PinPath = PinPath.Replace(TEXT("]"), TEXT(""));
+					// Replace struct root with trait root
+					const FString RootPropertyPath(InTraitData->RootPropertyHandle->GetPropertyPath());
+					PinPath = PinPath.Replace(*RootPropertyPath, *InTraitData->Name.ToString());
+					// Prefix node path
+					const FString NodePath = InEdGraphNode->GetModelNodePath();
+					const bool bIsTrait = InTraitData->Type == FCategoryDetailsData::EType::TraitStack;
+					return bIsTrait ? (NodePath + TEXT(".") + InTraitData->Name.ToString() + TEXT(".") + PinPath) : (NodePath + TEXT(".") + PinPath);
+				};
+
+				const FString PinPath = PropertyPathToPinPath(PinnedPropertyHandle, PinnedTraitData, EdGraphNode.Get());
+				if ((InPropertyChangedEvent.ChangeType & EPropertyChangeType::ResetToDefault) != 0)
+				{
+					Controller->ResetPinDefaultValue(PinPath);
+				}
+				else
+				{
+					const FProperty* Property = PinnedPropertyHandle->GetProperty();
+					const FString ValueStr = FRigVMStruct::ExportToFullyQualifiedText(Property, (uint8*)InRawData, false);
+					Controller->SetPinDefaultValue(PinPath, ValueStr);
 				}
 
 				return true;

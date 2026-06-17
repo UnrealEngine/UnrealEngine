@@ -25,7 +25,7 @@ public:
 	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 	// Update the overlays for all SCC rows that contain the Column specified
-	void UpdateOverlaysForSCCState(UE::Editor::DataStorage::ICoreProvider* DataStorage, const UScriptStruct* Column) const;
+	void UpdateOverlaysForSCCState(UE::Editor::DataStorage::ICoreProvider* DataStorage) const;
 
 	// Update the color for all actors that currently have an overlay
 	void UpdateOverlayColors(UE::Editor::DataStorage::ICoreProvider* DataStorage) const;
@@ -37,6 +37,7 @@ private:
 	void RegisterRemoveOverlays(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	void RegisterGeneralQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 
+	UE::Editor::DataStorage::QueryHandle MonitorNewPackagesHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle FetchUpdates = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle StopFetchUpdates = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle ApplyOverlaysObjectToSCC = UE::Editor::DataStorage::InvalidQueryHandle;
@@ -45,6 +46,11 @@ private:
 	UE::Editor::DataStorage::QueryHandle SelectionAdded = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle SelectionRemoved = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle PackageReferenceAdded = UE::Editor::DataStorage::InvalidQueryHandle;
+
+	UE::Editor::DataStorage::QueryHandle RemoveStatusUpdateEndedTagQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle RemoveStatusUpdateRequiredTagQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+
+	UE::Editor::DataStorage::QueryHandle RemoveSccStateDirtyTagQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 
 	// Query to fetch all rows with overlays
 	UE::Editor::DataStorage::QueryHandle UpdateOverlays = UE::Editor::DataStorage::InvalidQueryHandle;

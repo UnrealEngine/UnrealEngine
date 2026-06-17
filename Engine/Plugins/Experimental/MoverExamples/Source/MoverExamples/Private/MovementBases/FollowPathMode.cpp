@@ -13,7 +13,7 @@ UFollowPathMode::UFollowPathMode(const FObjectInitializer& ObjectInitializer)
 {
 }
 
-void UFollowPathMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UFollowPathMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	// TODO: Rework to maintain the split between generating and executing moves
 }
@@ -37,8 +37,6 @@ void UFollowPathMode::SimulationTick_Implementation(const FSimulationTickParams&
 	// If we don't already have a valid pathing state, we need to initialize 
 	if (!StartingPathState || !StartingPathState->HasValidPathState())
 	{
-		UpdateControlPoints(true);
-
 		// Indicates we haven't started pathing yet. Finalize control points and capture origins
 		OutputPathState.BaseLocation = UpdatedComponent->GetComponentLocation();
 		OutputPathState.CurrentPathPos = 0.f;
@@ -57,8 +55,6 @@ void UFollowPathMode::SimulationTick_Implementation(const FSimulationTickParams&
 		// Move the component to the first path location
 		FHitResult IgnoredHit(1.f);
 		UpdatedComponent->MoveComponent(StartingLocation - OutputPathState.BaseLocation, UpdatedComponent->GetComponentRotation(), false, &IgnoredHit);
-
-		TimeMultiplier = 1.f / Duration;
 	}
 
 	float RemainingSecs = DeltaSeconds;
@@ -107,6 +103,14 @@ void UFollowPathMode::SimulationTick_Implementation(const FSimulationTickParams&
 											  nullptr ); // no movement base
 
 	UpdatedComponent->ComponentVelocity = Velocity;
+}
+
+void UFollowPathMode::Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState)
+{
+	Super::Activate(Context, PrevModeName, SimContext, StartState, OutSyncState, OutAuxState);
+	
+	UpdateControlPoints(true);
+	TimeMultiplier = 1.f / (Duration > UE_KINDA_SMALL_NUMBER ? Duration : UE_KINDA_SMALL_NUMBER);
 }
 
 void UFollowPathMode::UpdateControlPoints(bool InForceUpdate)
@@ -322,7 +326,7 @@ FRotator UFollowPathMode::ComputeMoveOrientation(const float TargetPathPos, cons
 	}
 	else
 	{
-		UE_LOG(LogMover, Warning, TEXT("EFollowPathRotationType %i is not supported yet. Using default orietation instead"), int(RotationType));
+		UE_LOGF(LogMover, Warning, "EFollowPathRotationType %i is not supported yet. Using default orietation instead", int(RotationType));
 		ReturnOrientation = DefaultOrientation;
 	}
 

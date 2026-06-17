@@ -36,7 +36,7 @@ void IMassEQSRequestInterface::FMassEQSRequestHandler::SendOrRecieveRequest(FEnv
 #if WITH_EDITOR
 	if (QueryInstance.World->IsEditorWorld() && !QueryInstance.World->IsPlayInEditor())
 	{
-		UE_LOG(LogEQS, Warning, TEXT("Asynchronous request type [%s] is only available when simulating the game."), *MassEQSRequestInterface.GetRequestClass()->GetName());
+		UE_LOGF(LogEQS, Warning, "Asynchronous request type [%ls] is only available when simulating the game.", *MassEQSRequestInterface.GetRequestClass()->GetName());
 		return;
 	}
 #endif

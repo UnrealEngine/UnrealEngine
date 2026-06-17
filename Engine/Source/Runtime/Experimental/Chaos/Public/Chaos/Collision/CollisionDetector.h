@@ -18,7 +18,7 @@ namespace Chaos
 		{
 		}
 
-		virtual ~FCollisionDetector() {}
+		virtual ~FCollisionDetector() = default;
 
 		UE_DEPRECATED(5.2, "Moved to FPBDCollisionConstraints")
 		CHAOS_API const FCollisionDetectorSettings& GetSettings() const;

@@ -24,7 +24,9 @@ TAutoConsoleVariable<float> CVarLensDistortionPaniniD(
 	TEXT("Implementation from research paper \"Pannini: A New Projection for Rendering Wide Angle Perspective Images\"\n")
 	TEXT(" 0: off (default)\n")
 	TEXT(">0: enabled (requires an extra post processing pass if upsampling wasn't used - see r.ScreenPercentage)\n")
-	TEXT(" 1: Panini cylindrical stereographic projection"),
+	TEXT(" 1: Panini cylindrical stereographic projection\n")
+	TEXT("Note: the projection is automatically disabled when the view FOV is too wide for Panini to\n")
+	TEXT("represent (beyond ~140 degrees at D=1); the LUT cannot be built and the effect is skipped."),
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<float> CVarLensDistortionPaniniS(
@@ -148,6 +150,15 @@ FLensDistortionLUT FPaniniProjectionConfig::GenerateLUTPasses(FRDGBuilder& Graph
 	const FVector2f FOVPerAxis = FVector2f(View.ViewMatrices.ComputeHalfFieldOfViewPerAxis());
 	const FVector2f ScreenPosToPaniniFactor = FVector2f(FMath::Tan(FOVPerAxis.X), FMath::Tan(FOVPerAxis.Y));
 
+	/** 
+	* Panini is undefined at/near a 180 degree FOV.
+	* Bail out with a disabled LUT so callers (which gate on FLensDistortionLUT::IsEnabled) simply skip the pass.
+	*/
+	if (!FMath::IsFinite(ScreenPosToPaniniFactor.X) || !FMath::IsFinite(ScreenPosToPaniniFactor.Y))
+	{
+		return FLensDistortionLUT();
+	}
+
 	// Compute the overscan adjustment.
 	float ScreenPosScale;
 	{
@@ -177,9 +188,10 @@ FLensDistortionLUT FPaniniProjectionConfig::GenerateLUTPasses(FRDGBuilder& Graph
 		FVector2f ResolutionFractionVector = UndistortedScreenPos / DistortedScreenPos;
 		ResolutionFraction = FMath::Max(ResolutionFractionVector.X, ResolutionFractionVector.Y);
 
-		check(FMath::IsFinite(ResolutionFraction));
-		check(ResolutionFraction > 1.0f);
-		check(ResolutionFraction < 2.0f);
+		if (!FMath::IsFinite(ResolutionFraction) || ResolutionFraction <= 1.0f || ResolutionFraction >= 2.0f)
+		{
+			return FLensDistortionLUT();
+		}
 	}
 
 	FLensDistortionLUT LensDistortionLUT;

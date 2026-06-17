@@ -118,7 +118,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "ChaosClothAssetEditor",
+			"Name": "ChaosClothAssetEditorCore",
 			"Enabled": true
 		},
 		{
@@ -138,28 +138,15 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ScriptableToolsFramework",
+			"Enabled": true
+		},
+		{
 			"Name": "GeometryScripting",
 			"Enabled": true,
 			"TargetAllowList": [
 				"Editor"
 			]
-		}
-	],
-	"LocalizationTargets": [
-		{
-			"Name": "MetaHumanCharacter",
-			"LoadingPolicy": "Editor",
-			"ConfigGenerationPolicy": "Auto"
-		},
-		{
-			"Name": "MetaHumanCharacter_Properties",
-			"LoadingPolicy": "PropertyNames",
-			"ConfigGenerationPolicy": "Auto"
-		},
-		{
-			"Name": "MetaHumanCharacter_Tooltips",
-			"LoadingPolicy": "ToolTips",
-			"ConfigGenerationPolicy": "Auto"
 		}
 	]
 }

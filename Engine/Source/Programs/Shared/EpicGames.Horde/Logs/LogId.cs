@@ -21,7 +21,7 @@ namespace EpicGames.Horde.Logs
 		public static LogId Empty { get; } = new LogId(default);
 
 		/// <inheritdoc cref="BinaryId.Parse(System.String)"/>
-		public static LogId Parse(string text) => new LogId(BinaryId.Parse(text));
+		public static LogId Parse(string text) => new(BinaryId.Parse(text));
 
 		/// <inheritdoc cref="BinaryId.TryParse(System.String, out BinaryId)"/>
 		public static bool TryParse(string text, out LogId id)
@@ -48,7 +48,7 @@ namespace EpicGames.Horde.Logs
 	class LogIdConverter : BinaryIdConverter<LogId>
 	{
 		/// <inheritdoc/>
-		public override LogId FromBinaryId(BinaryId id) => new LogId(id);
+		public override LogId FromBinaryId(BinaryId id) => new(id);
 
 		/// <inheritdoc/>
 		public override BinaryId ToBinaryId(LogId value) => value.Id;

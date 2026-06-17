@@ -39,7 +39,7 @@ namespace NavCollisionCookStats
 }
 #endif
 
-static const FName NAVCOLLISION_FORMAT = TEXT("NavCollision_Chaos");
+static const FName NAVCOLLISION_FORMAT = "NavCollision_Chaos";
 
 class FNavCollisionDataReader
 {
@@ -323,6 +323,16 @@ void UNavCollision::GetNavigationModifier(FCompositeNavModifier& Modifier, const
 
 	const TSubclassOf<UNavArea> UseAreaClass = AreaClass ? AreaClass : (const TSubclassOf<UNavArea>)(FNavigationSystem::GetDefaultObstacleArea());
 
+	// For non-dynamic obstacles with surface area, pass area class only without convex modifiers.
+	if (!bIsDynamicObstacle && bUseSurfaceArea && AreaClass)
+	{
+		FAreaNavModifier AreaModifier;
+		AreaModifier.SetAreaClass(UseAreaClass);
+		Modifier.Add(AreaModifier);
+
+		return;
+	}
+
 	// rebuild collision data if needed
 	if (!bHasConvexGeometry)
 	{
@@ -365,6 +375,11 @@ void UNavCollision::GetNavigationModifier(FCompositeNavModifier& Modifier, const
 	{
 		AddModFunc(TriMeshCollision.VertexBuffer, 0, TriMeshCollision.VertexBuffer.Num() - 1);
 	}
+}
+
+bool UNavCollision::HasSurfaceAreaClass() const
+{
+	return bUseSurfaceArea && AreaClass != nullptr;
 }
 
 bool UNavCollision::ExportGeometry(const FTransform& LocalToWorld, FNavigableGeometryExport& GeoExport) const
@@ -457,6 +472,18 @@ void UNavCollision::InvalidateCollision()
 	bForceGeometryRebuild = true;
 }
 
+void UNavCollision::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// Force a geometry rebuild when bUseSurfaceArea or AreaClass changes to prevent stale cached data.
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UNavCollision, AreaClass) ||
+		PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UNavCollision, bUseSurfaceArea))
+	{
+		InvalidateCollision();
+	}
+}
+
 void UNavCollision::InvalidatePhysicsData()
 {
 	ClearCollision();
@@ -505,7 +532,7 @@ void UNavCollision::Serialize(FArchive& Ar)
 
 	if (FPlatformProperties::RequiresCookedData() && !bCooked && Ar.IsLoading())
 	{
-		UE_LOG(LogNavigation, Fatal, TEXT("This platform requires cooked packages, and NavCollision data was not cooked into %s."), *GetFullName());
+		UE_LOGF(LogNavigation, Fatal, "This platform requires cooked packages, and NavCollision data was not cooked into %ls.", *GetFullName());
 	}
 
 	const bool bUseConvexCollisionVer3 = bGatherConvexGeometry || (CylinderCollision.Num() == 0 && BoxCollision.Num() == 0);
@@ -579,7 +606,7 @@ FByteBulkData* UNavCollision::GetCookedData(FName Format)
 	{
 		if (FPlatformProperties::RequiresCookedData())
 		{
-			UE_LOG(LogNavigation, Error, TEXT("Attempt to build nav collision data for %s when we are unable to. This platform requires cooked packages."), *GetPathName());
+			UE_LOGF(LogNavigation, Error, "Attempt to build nav collision data for %ls when we are unable to. This platform requires cooked packages.", *GetPathName());
 			return nullptr;
 		}
 		
@@ -602,7 +629,7 @@ FByteBulkData* UNavCollision::GetCookedData(FName Format)
 		}
 	}
 
-	UE_CLOG(!Result, LogNavigation, Error, TEXT("Failed to read CoockedDataFormat for %s."), *GetPathName());
+	UE_CLOGF(!Result, LogNavigation, Error, "Failed to read CoockedDataFormat for %ls.", *GetPathName());
 	return (Result && Result->GetBulkDataSize() > 0) ? Result : nullptr; // we don't return empty bulk data...but we save it to avoid thrashing the DDC
 }
 
@@ -640,5 +667,6 @@ void UNavCollision::CopyUserSettings(const UNavCollision& OtherData)
 	BoxCollision = OtherData.BoxCollision;
 	AreaClass = OtherData.AreaClass;
 	bIsDynamicObstacle = OtherData.bIsDynamicObstacle;
+	bUseSurfaceArea = OtherData.bUseSurfaceArea;
 	bGatherConvexGeometry = OtherData.bGatherConvexGeometry;
 }

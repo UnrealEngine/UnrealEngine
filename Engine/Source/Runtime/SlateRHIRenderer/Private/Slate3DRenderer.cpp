@@ -10,6 +10,7 @@
 #include "Types/SlateVector2.h"
 #include "RenderGraphUtils.h"
 #include "SlatePostProcessor.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 DECLARE_GPU_STAT_NAMED(Slate3D, TEXT("Slate 3D"));
 
@@ -47,7 +48,7 @@ FSlateDrawBuffer& FSlate3DRenderer::AcquireDrawBuffer()
 	{
 		FlushRenderingCommands();
 
-		UE_LOG(LogSlate, Log, TEXT("Slate: Had to block on waiting for a draw buffer"));
+		UE_LOGF(LogSlate, Log, "Slate: Had to block on waiting for a draw buffer");
 		FreeBufferIndex = (FreeBufferIndex + 1) % NumDrawBuffers;
 
 		Buffer = &DrawBuffers[FreeBufferIndex];
@@ -116,7 +117,7 @@ void FSlate3DRenderer::DrawWindowToTarget_RenderThread(FRDGBuilder& GraphBuilder
 {
 	QUICK_SCOPE_CYCLE_COUNTER(Stat_Slate_WidgetRendererRenderThread);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, Slate3D, "SlateRenderToTarget");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, Slate3D);
+
 	check(Context.RenderTarget);
 
 	const TArray<TSharedRef<FSlateWindowElementList>>& WindowsToDraw = Context.WindowDrawBuffer->GetWindowElementLists();

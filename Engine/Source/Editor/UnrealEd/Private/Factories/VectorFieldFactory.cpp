@@ -326,12 +326,12 @@ EReimportResult::Type UReimportVectorFieldStaticFactory::Reimport( UObject* Obj 
 
 	FString ReImportFilename = VectorFieldStatic->AssetImportData->GetFirstFilename();
 
-	UE_LOG(LogVectorFieldFactory, Log, TEXT("Performing atomic reimport of [%s]"), *ReImportFilename);
+	UE_LOGF(LogVectorFieldFactory, Log, "Performing atomic reimport of [%ls]", *ReImportFilename);
 
 	// Ensure that the file provided by the path exists
 	if (IFileManager::Get().FileSize(*ReImportFilename) == INDEX_NONE)
 	{
-		UE_LOG(LogVectorFieldFactory, Warning, TEXT("Cannot reimport: source file cannot be found.") );
+		UE_LOGF(LogVectorFieldFactory, Warning, "Cannot reimport: source file cannot be found." );
 		return EReimportResult::Failed;
 	}
 
@@ -339,17 +339,17 @@ EReimportResult::Type UReimportVectorFieldStaticFactory::Reimport( UObject* Obj 
 
 	if (ImportObject(VectorFieldStatic->GetClass(), VectorFieldStatic->GetOuter(), *VectorFieldStatic->GetName(), RF_Public|RF_Standalone, ReImportFilename, nullptr, OutCanceled) != nullptr)
 	{
-		UE_LOG(LogVectorFieldFactory, Log, TEXT("Reimported successfully") );
+		UE_LOGF(LogVectorFieldFactory, Log, "Reimported successfully" );
 		VectorFieldStatic->AssetImportData->Update(ReImportFilename);
 		VectorFieldStatic->MarkPackageDirty();
 	}
 	else if (OutCanceled)
 	{
-		UE_LOG(LogVectorFieldFactory, Warning, TEXT("-- import canceled"));
+		UE_LOGF(LogVectorFieldFactory, Warning, "-- import canceled");
 	}
 	else
 	{
-		UE_LOG(LogVectorFieldFactory, Warning, TEXT("-- import failed"));
+		UE_LOGF(LogVectorFieldFactory, Warning, "-- import failed");
 	}
 
 	return EReimportResult::Succeeded;
@@ -408,7 +408,7 @@ bool UVectorFieldExporter::ExportText(const FExportObjectInnerContext* Context, 
 		return true;
 	}
 
-	UE_LOG(LogVectorFieldFactory, Warning, TEXT("Failed to export [%s] unabled to acquire bulk data"), *Object->GetFullName());
+	UE_LOGF(LogVectorFieldFactory, Warning, "Failed to export [%ls] unabled to acquire bulk data", *Object->GetFullName());
 	return false;
 }
 

@@ -117,11 +117,13 @@ void SWebBrowserView::Construct(const FArguments& InArgs, const TSharedPtr<IWebB
 			Settings.bInterceptLoadRequests = InArgs._InterceptLoadRequests;
 			Settings.bThumbMouseButtonNavigation = InArgs._SupportsThumbMouseButtonNavigation;
 			Settings.ContentsToLoad = InArgs._ContentsToLoad;
+			Settings.UserAgentApplication = InArgs._UserAgentApplication;
 			Settings.bShowErrorMessage = InArgs._ShowErrorMessage;
 			Settings.BackgroundColor = InArgs._BackgroundColor;
 			Settings.BrowserFrameRate = InArgs._BrowserFrameRate;
 			Settings.Context = InArgs._ContextSettings;
 			Settings.AltRetryDomains = InArgs._AltRetryDomains;
+			Settings.bEnablePaymentRequest = InArgs._EnablePaymentRequest;
 
 			// IWebBrowserModule::Get() was already callled in WebBrowserWidgetModule.cpp so we don't need to force the load again here
 			if (IWebBrowserModule::IsAvailable() && IWebBrowserModule::Get().IsWebModuleAvailable())
@@ -296,6 +298,40 @@ FReply SWebBrowserView::OnFocusReceived(const FGeometry& MyGeometry, const FFocu
 	return Reply;
 }
 
+void SWebBrowserView::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (BrowserWindow.IsValid())
+	{
+		BrowserWindow->OnDragEnter(MyGeometry, DragDropEvent);
+	}
+}
+
+FReply SWebBrowserView::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (BrowserWindow.IsValid())
+	{
+		return BrowserWindow->OnDragOver(MyGeometry, DragDropEvent);
+	}
+	return FReply::Unhandled();
+}
+
+void SWebBrowserView::OnDragLeave(const FDragDropEvent& DragDropEvent)
+{
+	if (BrowserWindow.IsValid())
+	{
+		BrowserWindow->OnDragLeave(DragDropEvent);
+	}
+}
+
+FReply SWebBrowserView::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (BrowserWindow.IsValid())
+	{
+		return BrowserWindow->OnDrop(MyGeometry, DragDropEvent);
+	}
+	return FReply::Unhandled();
+}
+
 void SWebBrowserView::HandleWindowActivated()
 {
 	if (BrowserViewport.IsValid())
@@ -312,7 +348,7 @@ void SWebBrowserView::LoadURL(FString NewURL)
 	AddressBarUrl = FText::FromString(NewURL);
 	if (BrowserWindow.IsValid())
 	{
-		BrowserWindow->LoadURL(NewURL);
+		BrowserWindow->LoadURL(MoveTemp(NewURL));
 	}
 }
 
@@ -320,7 +356,7 @@ void SWebBrowserView::LoadString(FString Contents, FString DummyURL)
 {
 	if (BrowserWindow.IsValid())
 	{
-		BrowserWindow->LoadString(Contents, DummyURL);
+		BrowserWindow->LoadString(MoveTemp(Contents), MoveTemp(DummyURL));
 	}
 }
 
@@ -684,49 +720,29 @@ void SWebBrowserView::HandleShowPopup(const FIntRect& PopupSize)
 				.EnableGammaCorrection(false)
 				.EnableBlending(false)
 				.IgnoreTextureAlpha(true)
-#if WITH_CEF3
-				.RenderTransform(this, &SWebBrowserView::GetPopupRenderTransform)
-#endif
 				.Visibility(EVisibility::Visible);
 		MenuViewport = MakeShareable(new FWebBrowserViewport(BrowserWindow, true));
 	MenuContent->SetViewportInterface(MenuViewport.ToSharedRef());
+
 	FWidgetPath WidgetPath;
 	FSlateApplication::Get().GeneratePathToWidgetUnchecked(SharedThis(this), WidgetPath);
+
 	if (WidgetPath.IsValid())
 	{
 		TSharedRef< SWidget > MenuContentRef = MenuContent.ToSharedRef();
 		const FGeometry& BrowserGeometry = WidgetPath.Widgets.Last().Geometry;
 		const FVector2D NewPosition = BrowserGeometry.LocalToAbsolute(PopupSize.Min);
 
-
 		// Open the pop-up. The popup method will be queried from the widget path passed in.
 		TSharedPtr<IMenu> NewMenu = FSlateApplication::Get().PushMenu(SharedThis(this), WidgetPath, MenuContentRef, NewPosition, FPopupTransitionEffect( FPopupTransitionEffect::ComboButton ), false);
-		NewMenu->GetOnMenuDismissed().AddSP(this, &SWebBrowserView::HandleMenuDismissed);
-		PopupMenuPtr = NewMenu;
-	}
 
-}
-
-TOptional <FSlateRenderTransform> SWebBrowserView::GetPopupRenderTransform() const
-{
-	if (BrowserWindow.IsValid())
-	{
-#if !defined(DUMMY_WEB_BROWSER) && WITH_CEF3
-		TOptional<FSlateRenderTransform> LocalRenderTransform = FSlateRenderTransform();
-		if (static_cast<FWebBrowserWindow*>(BrowserWindow.Get())->UsingAcceleratedPaint())
+		if (NewMenu.IsValid())
 		{
-			// the accelerated renderer for CEF generates inverted textures (compared to the slate co-ord system), so flip it here
-			LocalRenderTransform = FSlateRenderTransform(Concatenate(FScale2D(1, -1), FVector2D(0, PopupMenuPtr.Pin()->GetContent()->GetDesiredSize().Y)));
+			NewMenu->GetOnMenuDismissed().AddSP(this, &SWebBrowserView::HandleMenuDismissed);
+			PopupMenuPtr = NewMenu;
 		}
-		return LocalRenderTransform;
-#else
-		return FSlateRenderTransform();
-#endif
 	}
-	else
-	{
-		return FSlateRenderTransform();
-	}
+
 }
 
 void SWebBrowserView::HandleMenuDismissed(TSharedRef<IMenu>)

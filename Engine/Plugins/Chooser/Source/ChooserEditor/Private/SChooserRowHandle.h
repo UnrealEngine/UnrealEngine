@@ -8,7 +8,7 @@ class UChooserTable;
 namespace UE::ChooserEditor
 {
 
-class FChooserTableEditor;
+class FChooserTableViewModel;
 
 class FChooserRowDragDropOp : public FDecoratedDragDropOp
 {
@@ -17,10 +17,10 @@ public:
 
 	UChooserTable* RowData = nullptr;
 	int32 TransactionIndex = -1;
-	FChooserTableEditor* Editor = nullptr;
+	TSharedPtr<FChooserTableViewModel> ChooserViewModel;
 
 	/** Constructs the drag drop operation */
-	static TSharedRef<FChooserRowDragDropOp> New(FChooserTableEditor* InEditor, uint32 InRowIndex);
+	static TSharedRef<FChooserRowDragDropOp> New(TSharedPtr<FChooserTableViewModel> InViewModel, uint32 InRowIndex);
 
 	virtual void OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent) override;
 };
@@ -31,18 +31,17 @@ public:
 	SLATE_BEGIN_ARGS(SChooserRowHandle)
 	{}
 	SLATE_DEFAULT_SLOT(FArguments, Content)
-	SLATE_ARGUMENT(FChooserTableEditor*, ChooserEditor)
+	SLATE_ARGUMENT(TSharedPtr<FChooserTableViewModel>, ViewModel)
 	SLATE_ARGUMENT(uint32, RowIndex)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, bool bShowImage);
 	
-	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
 	FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 private:
-	FChooserTableEditor* ChooserEditor = nullptr;
+	TSharedPtr<FChooserTableViewModel> ChooserViewModel;
 	uint32 RowIndex = 0;
 };
 

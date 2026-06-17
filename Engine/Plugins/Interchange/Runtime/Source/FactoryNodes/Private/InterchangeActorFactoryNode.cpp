@@ -187,10 +187,6 @@ bool UInterchangeActorFactoryNode::ApplyCustomActorVisibilityToAsset(UObject* As
 		if (Actor)
 		{
 			Actor->SetActorHiddenInGame(!bVisible);
-#if WITH_EDITOR
-			// This also hides the actor on the editor viewport
-			Actor->SetIsTemporarilyHiddenInEditor(!bVisible);
-#endif	  // WITH_EDITOR
 			return true;
 		}
 	}

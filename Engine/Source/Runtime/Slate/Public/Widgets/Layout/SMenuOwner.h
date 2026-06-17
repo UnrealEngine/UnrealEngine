@@ -7,6 +7,13 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Input/SMenuAnchor.h"
 
+template <>
+struct TWidgetTypeTraits<class SMenuOwner>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+
 /**
  * Any widget that wants to own lists of items that may have sub-menus that should be handled in the same way as multibox menus (mouse can cross other items without sub-menu closing)
  */

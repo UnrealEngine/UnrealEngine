@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaObjectFile.h"
-#include "UbaDirectoryIterator.h"
-#include "UbaFileAccessor.h"
+#include "UbaEnvironment.h"
+#include "UbaFile.h"
 #include "UbaImportLibWriter.h"
+#include "UbaMap.h"
 #include "UbaPathUtils.h"
 #include "UbaVersion.h"
 #include "UbaWorkManager.h"
@@ -58,6 +59,11 @@ namespace uba
 	{
 		using namespace uba;
 
+		//#if !PLATFORM_LINUX
+		//AddExceptionHandler();
+		//#endif
+		InitMemory();
+
 		TString objFile;
 		bool printSymbols = false;
 		bool writeImpLib = false;
@@ -87,7 +93,7 @@ namespace uba
 				else
 				{
 					const tchar* colon = TStrchr(arg,':');
-					if (colon && colon[1] != '\\' && colon[1] != '/')
+					if (colon && (!IsWindows || (colon[1] != '\\' && colon[1] != '/')))
 					{
 						name.Append(arg, colon - arg);
 						const tchar* valueStart = colon+1;
@@ -104,9 +110,20 @@ namespace uba
 					}
 				}
 
+				auto checkHasValue = [&]()
+					{
+						if (value.count)
+							return true;
+						LoggerWithWriter(g_consoleLogWriter, TC("")).Error(TC("   ERROR: %s needs a filename"), name.data);
+						return false;
+					};
+
 				if (isImpLibRsp)
 				{
 					if (name.Equals(TCV("/NOLOGO")))
+					{
+					}
+					else if (name.Equals(TCV("/WX")))
 					{
 					}
 					else if (name.Equals(TCV("/errorReport")))
@@ -135,12 +152,17 @@ namespace uba
 					}
 					else if (name.Equals(TCV("/OUT")))
 					{
+						if (!checkHasValue())
+							return -1;
 						impLibFile = value.data;
 					}
 					else if (name.Equals(TCV("/IGNORE")))
 					{
 					}
 					else if (name.Equals(TCV("/NODEFAULTLIB")))
+					{
+					}
+					else if (name.StartsWith(TCV("/ALTERNATENAME")))
 					{
 					}
 					else if (name.Equals(TCV("/LTCG")))
@@ -156,22 +178,32 @@ namespace uba
 				}
 				else if (name.StartsWith(TC("/D")))
 				{
+					if (!checkHasValue())
+						return -1;
 					objFilesDependencies.push_back(value.data);
 				}
 				else if (name.StartsWith(TC("/S")))
 				{
+					if (!checkHasValue())
+						return -1;
 					objFilesToExport.push_back(value.data);
 				}
 				else if (name.StartsWith(TC("/O")))
 				{
+					if (!checkHasValue())
+						return -1;
 					extraObjFile = value.data;
 				}
 				else if (name.StartsWith(TC("/T")))
 				{
+					if (!checkHasValue())
+						return -1;
 					platform = value.data;
 				}
 				else if (name.StartsWith(TC("/M")))
 				{
+					if (!checkHasValue())
+						return -1;
 					moduleName = value.data;
 				}
 				else if (name.StartsWith(TC("/E")))
@@ -187,6 +219,8 @@ namespace uba
 				}
 				else if (name.Equals(TCV("-writeimplib")))
 				{
+					if (!checkHasValue())
+						return -1;
 					impLibFile = value.data;
 					writeImpLib = true;
 					allowLibInputs = true;

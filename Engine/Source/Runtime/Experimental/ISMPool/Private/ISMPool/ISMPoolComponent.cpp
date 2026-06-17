@@ -10,6 +10,21 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ISMPoolComponent)
 
+static void ISMPoolComponent_EnableTicksForPoolManagedComponents(IConsoleVariable*)
+{
+	//exclude CDOs & garbage
+	constexpr EObjectFlags ExclusionFlags = RF_ClassDefaultObject;
+	constexpr EInternalObjectFlags InternalExclusionFlags = EInternalObjectFlags::Garbage;
+	
+	constexpr bool bIncludeDerivedClasses = true;
+
+	for (TObjectIterator<UISMPoolComponent> It(ExclusionFlags, bIncludeDerivedClasses, InternalExclusionFlags); It; ++It)
+	{
+		//non-pool managed components don't need their tick re-enabling
+		It->EnableComponentTickIfPoolManagementEnabled();
+	}
+}
+
 // Don't release ISM components when they empty, but keep them (and their scene proxy) alive.
 // This can remove the high cost associated with repeated registration, scene proxy creation and mesh draw command creation.
 // But it can also have a high memory overhead since the ISMs retain hard references to their static meshes.
@@ -17,7 +32,8 @@ static bool GComponentKeepAlive = false;
 FAutoConsoleVariableRef CVarISMPoolComponentKeepAlive(
 	TEXT("r.ISMPool.ComponentKeepAlive"),
 	GComponentKeepAlive,
-	TEXT("Keep ISM components alive when all their instances are removed."));
+	TEXT("Keep ISM components alive when all their instances are removed."),
+	FConsoleVariableDelegate::CreateStatic(ISMPoolComponent_EnableTicksForPoolManagedComponents));
 
 // Use a FreeList to enable recycling of ISM components.
 // ISM components aren't unregistered, but their scene proxy is destroyed.
@@ -29,7 +45,8 @@ static bool GComponentRecycle = true;
 FAutoConsoleVariableRef CVarISMPoolComponentRecycle(
 	TEXT("r.ISMPool.ComponentRecycle"),
 	GComponentRecycle,
-	TEXT("Recycle ISM components to a free list for reuse when all their instances are removed."));
+	TEXT("Recycle ISM components to a free list for reuse when all their instances are removed."),
+	FConsoleVariableDelegate::CreateStatic(ISMPoolComponent_EnableTicksForPoolManagedComponents));
 
 static bool GISMPoolClearComponentMeshOnRecycle = true;
 FAutoConsoleVariableRef CVarISMPoolClearComponentMeshOnRecycle(
@@ -43,7 +60,8 @@ static int32 GComponentFreeListTargetSize = 50;
 FAutoConsoleVariableRef CVarISMPoolComponentFreeListTargetSize(
 	TEXT("r.ISMPool.ComponentFreeListTargetSize"),
 	GComponentFreeListTargetSize,
-	TEXT("Target size for number of ISM components in the recycling free list."));
+	TEXT("Target size for number of ISM components in the recycling free list."),
+	FConsoleVariableDelegate::CreateStatic(ISMPoolComponent_EnableTicksForPoolManagedComponents));
 
 // Keep copies of all custom instance data for restoration on readding an instance.
 static bool GShadowCopyCustomData = false;
@@ -89,7 +107,7 @@ bool FISMPoolMeshGroup::BatchUpdateInstancesTransforms(FISMPool& ISMPool, FMeshI
 	{
 		return ISMPool.BatchUpdateInstancesTransforms(MeshInfos[MeshId], StartInstanceIndex, NewInstancesTransforms, bWorldSpace, bMarkRenderStateDirty, bTeleport, bAllowPerInstanceRemoval);
 	}
-	UE_LOG(LogChaos, Warning, TEXT("UISMPoolComponent : Invalid mesh Id (%d) for this mesh group"), MeshId);
+	UE_LOGF(LogChaos, Warning, "UISMPoolComponent : Invalid mesh Id (%d) for this mesh group", MeshId);
 	return false;
 }
 
@@ -168,7 +186,6 @@ void FISMPoolISM::InitISM(const FISMPoolStaticMeshInstance& InMeshInstance, bool
 		bDisallowNanite |= Material->GetBlendMode() == BLEND_Translucent;
 	}
 
-	ISMComponent->SetStaticMesh(StaticMesh);
 	ISMComponent->SetMobility((MeshInstance.Desc.Flags & FISMPoolComponentDescription::StaticMobility) != 0 ? EComponentMobility::Static : EComponentMobility::Movable);
 
 	ISMComponent->NumCustomDataFloats = MeshInstance.Desc.NumCustomDataFloats;
@@ -227,10 +244,15 @@ void FISMPoolISM::InitISM(const FISMPoolStaticMeshInstance& InMeshInstance, bool
 	ISMComponent->bDisallowNanite = bDisallowNanite;
 	ISMComponent->SetMeshDrawCommandStatsCategory(MeshInstance.Desc.StatsCategory);
 	ISMComponent->ComponentTags = MeshInstance.Desc.Tags;
+	ISMComponent->SetRenderCustomDepth(MeshInstance.Desc.Flags & FISMPoolComponentDescription::UsesCustomDepthStencil);
+	ISMComponent->SetCustomDepthStencilValue(MeshInstance.Desc.CustomDepthStencilValue);
 
 	// Use a fixed seed to avoid getting a different seed at every run (see UInstancedStaticMeshComponent::OnRegister())
 	// A possible improvement would be to compute a hash from the owner component and use that as the seed.
 	ISMComponent->InstancingRandomSeed = 1;	
+
+	// Make sure this is called at the end so the full state is set, since SetStaticMesh implicitly calls PrecachePSO()
+	ISMComponent->SetStaticMesh(StaticMesh);
 }
 
 FISMPoolInstanceGroups::FInstanceGroupId FISMPoolISM::AddInstanceGroup(int32 InstanceCount, TArrayView<const float> CustomDataFloats)
@@ -324,7 +346,7 @@ bool FISMPool::BatchUpdateInstancesTransforms(FISMPoolMeshInfo& MeshInfo, int32 
 {
 	if (!ISMs.IsValidIndex(MeshInfo.ISMIndex))
 	{
-		UE_LOG(LogChaos, Warning, TEXT("UISMPoolComponent : Invalid ISM Id (%d) when updating the transform "), MeshInfo.ISMIndex);
+		UE_LOGF(LogChaos, Warning, "UISMPoolComponent : Invalid ISM Id (%d) when updating the transform ", MeshInfo.ISMIndex);
 		return false;
 	}
 		
@@ -586,6 +608,11 @@ void FISMPool::UpdateAbsoluteTransforms(const FTransform& BaseTransform, EUpdate
 	}
 }
 
+bool FISMPool::RequiresTick() const
+{
+	return !PrellocationQueue.IsEmpty() || (FreeListISM.Num() > GComponentFreeListTargetSize);
+}
+
 void FISMPool::Tick(UISMPoolComponent* OwningComponent)
 {
 	// Recache component lifecycle state from cvar.
@@ -648,6 +675,7 @@ void UISMPoolComponent::TickComponent(float DeltaTime, enum ELevelTick TickType,
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	Pool.Tick(this);
+	SetComponentTickEnabled(Pool.RequiresTick());
 }
 
 UISMPoolComponent::FMeshGroupId  UISMPoolComponent::CreateMeshGroup(bool bAllowPerInstanceRemoval)
@@ -674,7 +702,7 @@ UISMPoolComponent::FMeshId UISMPoolComponent::AddMeshToGroup(FMeshGroupId MeshGr
 		const FISMPoolMeshInfo ISMInstanceInfo = Pool.AddInstancesToISM(this, MeshInstance, InstanceCount, CustomDataFloats);
 		return MeshGroup->AddMesh(MeshInstance, InstanceCount, ISMInstanceInfo, CustomDataFloats);
 	}
-	UE_LOG(LogChaos, Warning, TEXT("UISMPoolComponent : Trying to add a mesh to a mesh group (%d) that does not exists"), MeshGroupId);
+	UE_LOGF(LogChaos, Warning, "UISMPoolComponent : Trying to add a mesh to a mesh group (%d) that does not exists", MeshGroupId);
 	return INDEX_NONE;
 }
 
@@ -689,7 +717,7 @@ bool UISMPoolComponent::BatchUpdateInstancesTransforms(FMeshGroupId MeshGroupId,
 	{
 		return MeshGroup->BatchUpdateInstancesTransforms(Pool, MeshId, StartInstanceIndex, NewInstancesTransforms, bWorldSpace, bMarkRenderStateDirty, bTeleport);
 	}
-	UE_LOG(LogChaos, Warning, TEXT("%s's ISMPoolComponent is trying to update instance with mesh group (%d) that not exists"), GetOwner() ? *GetOwner()->GetName() : TEXT(""), MeshGroupId) ;
+	UE_LOGF(LogChaos, Warning, "%ls's ISMPoolComponent is trying to update instance with mesh group (%d) that not exists", GetOwner() ? *GetOwner()->GetName() : TEXT(""), MeshGroupId) ;
 	return false;
 }
 
@@ -700,17 +728,19 @@ bool UISMPoolComponent::BatchUpdateInstanceCustomData(FMeshGroupId MeshGroupId, 
 		MeshGroup->BatchUpdateInstanceCustomData(Pool, CustomFloatIndex, CustomFloatValue);
 		return true;
 	}
-	UE_LOG(LogChaos, Warning, TEXT("%s's ISMPoolComponent is trying to update instance with mesh group (%d) that not exists"), GetOwner() ? *GetOwner()->GetName() : TEXT(""), MeshGroupId) ;
+	UE_LOGF(LogChaos, Warning, "%ls's ISMPoolComponent is trying to update instance with mesh group (%d) that not exists", GetOwner() ? *GetOwner()->GetName() : TEXT(""), MeshGroupId) ;
 	return false;
 }
 
 void UISMPoolComponent::PreallocateMeshInstance(const FISMPoolStaticMeshInstance& MeshInstance)
 {
 	Pool.RequestPreallocateMeshInstance(MeshInstance);
+	SetComponentTickEnabled(Pool.RequiresTick());
 }
 
 void UISMPoolComponent::SetTickablePoolManagement(bool bEnablePoolManagement)
 {
+	bIsPoolManagementEnabled = bEnablePoolManagement;
 	if (!bEnablePoolManagement)
 	{
 		// Disable the keep alive and recycle pool management systems.
@@ -720,6 +750,14 @@ void UISMPoolComponent::SetTickablePoolManagement(bool bEnablePoolManagement)
 	}
 	// Disable the Tick that is used to manage the pool.
 	PrimaryComponentTick.SetTickFunctionEnable(bEnablePoolManagement);
+}
+
+void UISMPoolComponent::EnableComponentTickIfPoolManagementEnabled()
+{
+	if (bIsPoolManagementEnabled)
+	{
+		SetComponentTickEnabled(true);
+	}
 }
 
 void UISMPoolComponent::SetOverrideTransformUpdates(bool bOverrideUpdates)

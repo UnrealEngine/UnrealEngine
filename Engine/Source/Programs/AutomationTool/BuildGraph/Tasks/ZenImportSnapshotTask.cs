@@ -459,7 +459,7 @@ namespace AutomationTool.Tasks
 				oplogCreateCommandLine.AppendFormat(" --hosturl {0}", host);
 
 				StringBuilder oplogImportCommandLine = new StringBuilder();
-				oplogImportCommandLine.AppendFormat("oplog-import {0} {1} {2} --ignore-missing-attachments --clean", projectId, oplogName, projectStoreFile.FullName);
+				oplogImportCommandLine.AppendFormat("oplog-import {0} {1} {2} --clean", projectId, oplogName, projectStoreFile.FullName);
 				oplogImportCommandLine.AppendFormat(" --hosturl {0}", host);
 
 				if (_parameters.ForceImport)

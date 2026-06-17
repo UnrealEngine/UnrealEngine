@@ -3,7 +3,7 @@
 #pragma once
 
 #include "AVConstants.h"
-#include "EpicRtcVideoCommon.h"
+#include "EpicRtcContainers.h"
 #include "HAL/PlatformFileManager.h"
 #include "IPixelCaptureOutputFrame.h"
 #include "Video/Encoders/Configs/VideoEncoderConfigAV1.h"

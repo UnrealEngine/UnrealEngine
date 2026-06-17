@@ -2,7 +2,7 @@
 
 #include "Directors/BlueprintCameraDirector.h"
 
-#include "Build/CameraBuildLog.h"
+#include "Build/CameraBuildContext.h"
 #include "Components/ActorComponent.h"
 #include "Core/CameraAsset.h"
 #include "Core/CameraDirectorEvaluator.h"
@@ -17,6 +17,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/ControllerGameplayCameraEvaluationComponent.h"
 #include "GameplayCameras.h"
+#include "GameplayCamerasSettings.h"
 #include "Helpers/OutgoingReferenceFinder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintCameraDirector)
@@ -83,7 +84,7 @@ void FBlueprintCameraDirectorEvaluator::OnInitialize(const FCameraDirectorInitia
 	}
 	else
 	{
-		UE_LOG(LogCameraSystem, Error, TEXT("No Blueprint class set on camera director for '%s'."), *CameraAsset->GetPathName());
+		UE_LOGF(LogCameraSystem, Error, "No Blueprint class set on camera director for '%ls'.", *CameraAsset->GetPathName());
 	}
 }
 
@@ -100,7 +101,7 @@ void FBlueprintCameraDirectorEvaluator::OnActivate(const FCameraDirectorActivate
 	}
 	else
 	{
-		UE_LOG(LogCameraSystem, Error, TEXT("Can't activate Blueprint camera director, no Blueprint class was set!"));
+		UE_LOGF(LogCameraSystem, Error, "Can't activate Blueprint camera director, no Blueprint class was set!");
 	}
 }
 
@@ -500,14 +501,14 @@ FCameraDirectorEvaluatorPtr UBlueprintCameraDirector::OnBuildEvaluator(FCameraDi
 	return Builder.BuildEvaluator<FBlueprintCameraDirectorEvaluator>();
 }
 
-void UBlueprintCameraDirector::OnBuildCameraDirector(UE::Cameras::FCameraBuildLog& BuildLog)
+void UBlueprintCameraDirector::OnBuildCameraDirector(UE::Cameras::FCameraBuildContext& BuildContext)
 {
 	using namespace UE::Cameras;
 
 	// Check that a camera director evaluator Blueprint was specified.
 	if (!CameraDirectorEvaluatorClass)
 	{
-		BuildLog.AddMessage(EMessageSeverity::Error, LOCTEXT("MissingBlueprintClass", "No evaluator Blueprint class is set."));
+		BuildContext.BuildLog.AddMessage(EMessageSeverity::Error, LOCTEXT("MissingBlueprintClass", "No evaluator Blueprint class is set."));
 		return;
 	}
 }
@@ -531,6 +532,10 @@ void UBlueprintCameraDirector::OnGatherRigUsageInfo(FCameraDirectorRigUsageInfo&
 
 	TArray<UClass*> RefClasses { UCameraRigAsset::StaticClass(), UCameraRigProxyAsset::StaticClass() };
 	FOutgoingReferenceFinder ReferenceFinder(EvaluatorBlueprint, RefClasses);
+	ReferenceFinder.MaxDistance = GetDefault<UGameplayCamerasSettings>()->MaxUsageSearchDistance;
+	// Find camera rigs and proxies, but don't look at *their* outgoing references, otherwise we might pick rig prefabs,
+	// or rigs referenced in transition conditions.
+	ReferenceFinder.ExcludeClasses = RefClasses;
 	ReferenceFinder.CollectReferences();
 	ReferenceFinder.GetReferencesOfClass<UCameraRigAsset>(UsageInfo.CameraRigs);
 	ReferenceFinder.GetReferencesOfClass<UCameraRigProxyAsset>(UsageInfo.CameraRigProxies);

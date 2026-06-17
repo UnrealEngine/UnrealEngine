@@ -114,14 +114,14 @@ namespace AutomationTool
 			Logger.LogDebug("Creating platforms.");
 
 			// Create all available platforms.
-			foreach (var ScriptAssembly in AssembliesWithPlatforms)
+			foreach (Assembly ScriptAssembly in AssembliesWithPlatforms)
 			{
 				CreatePlatformsFromAssembly(ScriptAssembly);
 			}
 			// Create dummy platforms for platforms we don't support
 			foreach (UnrealTargetPlatform PlatformType in UnrealTargetPlatform.GetValidPlatforms())
 			{
-				var TargetDesc = new TargetPlatformDescriptor(PlatformType);
+				TargetPlatformDescriptor TargetDesc = new TargetPlatformDescriptor(PlatformType);
 				Platform ExistingInstance;
 				if (AllPlatforms.TryGetValue(TargetDesc, out ExistingInstance) == false)
 				{
@@ -144,11 +144,11 @@ namespace AutomationTool
 				Logger.LogError("Failed to get assembly types for {Location}", ScriptAssembly.Location);
 				if (Ex is ReflectionTypeLoadException)
 				{
-					var TypeLoadException = (ReflectionTypeLoadException)Ex;
+					ReflectionTypeLoadException TypeLoadException = (ReflectionTypeLoadException)Ex;
 					if (!IsNullOrEmpty(TypeLoadException.LoaderExceptions))
 					{
 						Logger.LogError("Loader Exceptions:");
-						foreach (var LoaderException in TypeLoadException.LoaderExceptions)
+						foreach (Exception LoaderException in TypeLoadException.LoaderExceptions)
 						{
 							Logger.LogError(LoaderException, "{Text}", LogUtils.FormatException(LoaderException));
 						}
@@ -161,13 +161,13 @@ namespace AutomationTool
 				// Re-throw, this is still a critical error!
 				throw;
 			}
-			foreach (var PotentialPlatformType in AllTypes)
+			foreach (Type PotentialPlatformType in AllTypes)
 			{
 				if (PotentialPlatformType != typeof(Platform) && typeof(Platform).IsAssignableFrom(PotentialPlatformType) && !PotentialPlatformType.IsAbstract)
 				{
 					Logger.LogDebug("Creating platform {Platform} from {Location}.", PotentialPlatformType.Name, ScriptAssembly.Location);
-					var PlatformInstance = Activator.CreateInstance(PotentialPlatformType) as Platform;
-					var PlatformDesc = PlatformInstance.GetTargetPlatformDescriptor();
+					Platform PlatformInstance = Activator.CreateInstance(PotentialPlatformType) as Platform;
+					TargetPlatformDescriptor PlatformDesc = PlatformInstance.GetTargetPlatformDescriptor();
 
 					Platform ExistingInstance;
 					if (!AllPlatforms.TryGetValue(PlatformDesc, out ExistingInstance))
@@ -185,8 +185,8 @@ namespace AutomationTool
 			}
 		}
 
-		protected UnrealTargetPlatform TargetPlatformType;
-		protected UnrealTargetPlatform TargetIniPlatformType;
+		public UnrealTargetPlatform TargetPlatformType { get; protected set; }
+		public UnrealTargetPlatform TargetIniPlatformType { get; protected set; }
 
 		public Platform(UnrealTargetPlatform PlatformType)
 		{
@@ -775,14 +775,6 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Returns the ICU data version we use for this platform
-		/// </summary>
-		public virtual string ICUDataVersion
-		{
-			get { return "icudt64l"; }
-		}
-
-		/// <summary>
 		/// Returns true if the platform wants patches to generate a small .pak file containing the difference
 		/// of current data against a shipped pak file.
 		/// </summary>
@@ -830,6 +822,11 @@ namespace AutomationTool
 				Logger.LogWarning("StripSymbols() has not been implemented for {Arg0}; copying files", PlatformType.ToString());
 				File.Copy(SourceFile.FullName, TargetFile.FullName, true);
 			}
+		}
+
+		public virtual void StripAllSymbols(FileReference SourceFile, FileReference TargetFile)
+		{
+			StripSymbols(SourceFile, TargetFile);
 		}
 
 		public virtual bool PublishSymbols(DirectoryReference SymbolStoreDirectory, List<FileReference> Files,

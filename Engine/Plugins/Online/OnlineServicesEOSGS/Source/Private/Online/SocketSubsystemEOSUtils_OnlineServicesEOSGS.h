@@ -16,7 +16,9 @@ public:
 	FSocketSubsystemEOSUtils_OnlineServicesEOS(FOnlineServicesEOSGS& InServicesEOS);
 	virtual ~FSocketSubsystemEOSUtils_OnlineServicesEOS();
 
+#if WITH_EOS_P2P
 	virtual EOS_ProductUserId GetLocalUserId() override;
+#endif
 	virtual FString GetSessionId() override;
 	virtual FName GetSubsystemInstanceName() override;
 	virtual bool IsLoggedIn() override;

@@ -28,9 +28,9 @@ FText UPCGCullPointsOutsideActorBoundsSettings::GetNodeTooltipText() const
 	return LOCTEXT("NodeTooltip", "Culls points that lie outside the current actor bounds.");
 }
 
-void UPCGCullPointsOutsideActorBoundsSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
+void UPCGCullPointsOutsideActorBoundsSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
-	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
+	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
 	PCGKernelHelpers::CreateKernel<UPCGCullPointsOutsideActorBoundsKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 
 	// @todo_pcg: Inject a compaction kernel to automatically compact after culling. Perhaps with a threshold to only compact if 10%+ of points were culled?

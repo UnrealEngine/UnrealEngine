@@ -110,6 +110,8 @@ EActiveTimerReturnType SViewport::EnsureTick(double InCurrentTime, float InDelta
 
 int32 SViewport::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
+	using namespace UE::Slate;
+
 	SCOPED_NAMED_EVENT(SViewport_OnPaint, FColor::Purple);
 	SCOPE_CYCLE_COUNTER(STAT_ViewportPaintTime);
 
@@ -149,10 +151,14 @@ int32 SViewport::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 
 	TSharedPtr<ISlateViewport> ViewportInterfacePin = ViewportInterface.Pin();
 
-	// Tell the interface that we are drawing.
+	TUniquePtr<FPaintScope> PaintScope;
 	if (ViewportInterfacePin.IsValid())
 	{
+		PaintScope = ViewportInterfacePin->Paint(AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ViewportInterfacePin->OnDrawViewport( AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled );
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// Only draw a quad if not rendering directly to the backbuffer
@@ -174,7 +180,10 @@ int32 SViewport::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 
 	if( ViewportInterfacePin.IsValid() && ViewportInterfacePin->IsSoftwareCursorVisible() )
 	{
-		const FVector2f CursorPosScreenSpace = FSlateApplication::Get().GetCursorPos();		
+		const FVector2D ToViewportPixelScale = UE::Slate::Viewport::GetViewportLocalToPixelScale(AllottedGeometry, ViewportInterfacePin->GetSize());
+		FVector2f CursorPositionLocalSpace = UE::Slate::CastToVector2f(ViewportInterfacePin->GetSoftwareCursorPosition() / ToViewportPixelScale);
+
+		const FVector2f CursorPosScreenSpace = FSlateApplication::Get().GetCursorPos();
 		// @todo Slate: why are we calling OnCursorQuery in here?
 		FCursorReply Reply = ViewportInterfacePin->OnCursorQuery( AllottedGeometry,
 			FPointerEvent(
@@ -185,24 +194,52 @@ int32 SViewport::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 				TSet<FKey>(),
 				FModifierKeysState() )
 		 );
-		EMouseCursor::Type CursorType = Reply.GetCursorType();
 
-		const FSlateBrush* Brush = FCoreStyle::Get().GetBrush(TEXT("SoftwareCursor_Grab"));
-		if( CursorType == EMouseCursor::CardinalCross )
+		// Check if a cursor widget should be used instead of the standard brush
+		TOptional<TSharedRef<SWidget>> MappedCursorWidget = ViewportInterfacePin->OnMapCursor(Reply);
+		if (MappedCursorWidget.IsSet())
 		{
-			Brush = FCoreStyle::Get().GetBrush(TEXT("SoftwareCursor_CardinalCross"));
+			TSharedRef<SWidget> CursorWidget = MappedCursorWidget.GetValue();
+			CursorWidget->SetVisibility(EVisibility::HitTestInvisible);
+			CursorWidget->SlatePrepass(AllottedGeometry.Scale);
+
+			const FVector2f CursorSize = UE::Slate::CastToVector2f(CursorWidget->GetDesiredSize());
+
+			LayerId++;
+			CursorWidget->Paint(
+				Args,
+				AllottedGeometry.MakeChild(CursorSize, FSlateLayoutTransform(CursorPositionLocalSpace - (CursorSize * 0.5f))),
+				MyCullingRect,
+				OutDrawElements, LayerId, InWidgetStyle, bEnabled);
 		}
-		const FVector2f CursorSize = Brush->ImageSize / AllottedGeometry.Scale;
+		else
+		{
+			EMouseCursor::Type CursorType = Reply.GetCursorType();
 
-		FVector2f CursorPositionLocalSpace = UE::Slate::CastToVector2f(ViewportInterfacePin->GetSoftwareCursorPosition()) / AllottedGeometry.Scale;
+			const FSlateBrush* Brush = [CursorType]
+			{
+				switch (CursorType)
+				{
+				case EMouseCursor::CardinalCross:
+					return FCoreStyle::Get().GetBrush(TEXT("SoftwareCursor_CardinalCross"));
+				case EMouseCursor::GrabHand:
+					return FCoreStyle::Get().GetBrush(TEXT("SoftwareCursor_Hand"));
+				case EMouseCursor::GrabHandClosed:
+				default: // Default is included here for legacy compatability; grab was the default.
+					return FCoreStyle::Get().GetBrush(TEXT("SoftwareCursor_Grab"));
+				}
+			}();
 
-		LayerId++;
-		FSlateDrawElement::MakeBox(
-			OutDrawElements,
-			LayerId,
-			AllottedGeometry.ToPaintGeometry( CursorSize, FSlateLayoutTransform(CursorPositionLocalSpace - (CursorSize *.5f )) ),
-			Brush
-		);
+			const FVector2f CursorSize = Brush->ImageSize / AllottedGeometry.Scale;
+
+			LayerId++;
+			FSlateDrawElement::MakeBox(
+				OutDrawElements,
+				LayerId,
+				AllottedGeometry.ToPaintGeometry( CursorSize, FSlateLayoutTransform(CursorPositionLocalSpace - (CursorSize * .5f)) ),
+				Brush
+			);
+		}
 	}
 
 	// If there are any custom hit testable widgets in the 3D world we need to register their custom hit test path here.
@@ -235,7 +272,21 @@ FCursorReply SViewport::OnCursorQuery( const FGeometry& MyGeometry, const FPoint
 
 TOptional<TSharedRef<SWidget>> SViewport::OnMapCursor(const FCursorReply& CursorReply) const
 {
-	return ViewportInterface.IsValid() ? ViewportInterface.Pin()->OnMapCursor(CursorReply) : TOptional<TSharedRef<SWidget>>();
+	if (ViewportInterface.IsValid())
+	{
+		TSharedPtr<ISlateViewport> ViewportPin = ViewportInterface.Pin();
+
+		// When the software cursor is active, OnPaint handles cursor widget drawing
+		// at the software cursor position. Don't also let Slate draw it at the
+		// hardware cursor position via DrawCursor.
+		if (ViewportPin->IsSoftwareCursorVisible())
+		{
+			return TOptional<TSharedRef<SWidget>>();
+		}
+
+		return ViewportPin->OnMapCursor(CursorReply);
+	}
+	return TOptional<TSharedRef<SWidget>>();
 }
 
 FReply SViewport::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
@@ -444,4 +495,17 @@ TOptional<FVirtualPointerPosition> SViewport::TranslateMouseCoordinateForCustomH
 FNavigationReply SViewport::OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent)
 {
 	return ViewportInterface.IsValid() ? ViewportInterface.Pin()->OnNavigation(MyGeometry, InNavigationEvent) : FNavigationReply::Stop();
+}
+
+FVector2D UE::Slate::Viewport::GetViewportLocalToPixelScale(const FGeometry& InGeometry, const FVector2D& InViewportSize)
+{
+	const FDeprecateVector2DResult SlateSize = InGeometry.GetAbsoluteSize();
+
+	// Check for invalid sizes, return identity scalar in such a case
+	if (SlateSize.IsNearlyZero() || InViewportSize.IsNearlyZero())
+	{
+		return FVector2D(1.0f, 1.0f);
+	}
+
+	return InGeometry.Scale * (InViewportSize / SlateSize);
 }

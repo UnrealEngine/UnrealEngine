@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.IO.Enumeration;
+using System.Linq;
 using EpicGames.Core;
 using UnrealBuildBase;
-using System;
 
 namespace UnrealBuildTool
 {
@@ -24,18 +24,20 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Specifies which language standard to use. This enum should be kept in order, so that toolchains can check whether the requested setting is >= values that they support.
 	/// </summary>
+#pragma warning disable CA1027 // Mark enums with FlagsAttribute
 	public enum CppStandardVersion
+#pragma warning restore CA1027 // Mark enums with FlagsAttribute
 	{
 		/// <summary>
 		/// Obsolete C++14 standard. No longer allowed, code will not compile with this version.
 		/// </summary>
-		[Obsolete("C++14 is no longer allowed, code will not compile with this version")]
+		[Obsolete("Deprecated in UE5.8. C++14 is no longer allowed, code will not compile with this version")]
 		Cpp14,
 
 		/// <summary>
 		/// Obsolete C++17 standard. No longer allowed, code will not compile with this version.
 		/// </summary>
-		[Obsolete("C++17 is no longer allowed, code will not compile with this version")]
+		[Obsolete("Deprecated in UE5.8. C++17 is no longer allowed, code will not compile with this version")]
 		Cpp17,
 
 		/// <summary>
@@ -72,7 +74,9 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Specifies which C language standard to use. This enum should be kept in order, so that toolchains can check whether the requested setting is >= values that they support.
 	/// </summary>
+#pragma warning disable CA1027 // Mark enums with FlagsAttribute
 	public enum CStandardVersion
+#pragma warning restore CA1027 // Mark enums with FlagsAttribute
 	{
 		/// <summary>
 		/// Supports no additional standard version flag
@@ -115,7 +119,10 @@ namespace UnrealBuildTool
 	/// Note that by enabling this you are changing the minspec for the PC platform, and the resultant executable will crash on machines without AVX support.
 	/// For more details please see https://learn.microsoft.com/en-us/cpp/build/reference/arch-x64
 	/// </summary>
+#pragma warning disable CA1707 // Identifiers should not contain underscores - public facing API
+#pragma warning disable CA1027 // Mark enums with FlagsAttribute
 	public enum MinimumCpuArchitectureX64
+#pragma warning restore CA1027 // Mark enums with FlagsAttribute
 	{
 		/// <summary>
 		/// No minimum architecture
@@ -152,6 +159,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		Default = None,
 	}
+#pragma warning restore CA1707
 
 	/// <summary>
 	/// Target ARM64 CPU for codegen. This defines different ARM ISA and extension targets
@@ -169,9 +177,23 @@ namespace UnrealBuildTool
 		Graviton2,
 
 		/// <summary>
-		/// AWS Graviton3 CPU - ARM Neoverse V1 uArch with AMRv8.4-A ISA + SVE + bf16 + rng + crypto extensions
+		/// AWS Graviton SVE (Graviton3+) - targets Neoverse 512TVB with SVE + bf16 + crypto.
+		/// Cross-generation target compatible with Graviton3, Graviton4, and future SVE-capable
+		/// Graviton processors. NOT compatible with Graviton2 (no SVE support).
+		/// For Graviton2, use the Graviton2 target. For full Graviton4 optimizations (SVE2,
+		/// ARMv9.0-A), use the Graviton4 target.
+		/// </summary>
+		GravitonSVE,
+
+		/// <summary>
+		/// AWS Graviton3 CPU - ARM Neoverse V1 uArch with ARMv8.4-A ISA + SVE + bf16 + rng + crypto extensions
 		/// </summary>
 		Graviton3,
+
+		/// <summary>
+		/// AWS Graviton4 CPU - ARM Neoverse V2 uArch with ARMv9.0-A ISA + SVE2 + bf16 + rng + crypto extensions
+		/// </summary>
+		Graviton4,
 	}
 
 	/// <summary>
@@ -349,7 +371,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// AutoRTFM external open -> closed mapping files
 		/// </summary>
-		public HashSet<FileItem> AutoRTFMExternalMappingFiles = [];
+		public HashSet<FileItem> AutoRTFMExternalMappingFiles;
 
 		/// <summary>
 		/// Whether we should run an extra LLVM verification pass after the AutoRTFM compiler pass.
@@ -360,6 +382,11 @@ namespace UnrealBuildTool
 		/// Whether we should link closed function declarations statically.
 		/// </summary>
 		public bool bAutoRTFMClosedStaticLinkage = false;
+
+		/// <summary>
+		/// Whether we should instrument all memory accesses for redirection
+		/// </summary>
+		public bool bAutoRTFMRedirectionInstrumentation = false;
 
 		/// <summary>
 		/// If unity builds are enabled this can be used to override if this specific module will build using Unity.
@@ -436,27 +463,27 @@ namespace UnrealBuildTool
 		/// The static analyzer rulesets that should be used to filter warnings. This is only supported for MSVC.
 		/// See https://learn.microsoft.com/en-us/cpp/code-quality/using-rule-sets-to-specify-the-cpp-rules-to-run
 		/// </summary>
-		public HashSet<FileReference> StaticAnalyzerRulesets = [];
+		public HashSet<FileReference> StaticAnalyzerRulesets;
 
 		/// <summary>
 		/// The static analyzer checkers that should be enabled rather than the defaults. This is only supported for Clang.
 		/// </summary>
-		public HashSet<string> StaticAnalyzerCheckers = [];
+		public HashSet<string> StaticAnalyzerCheckers;
 
 		/// <summary>
 		/// The static analyzer default checkers that should be disabled. Unused if StaticAnalyzerCheckers is populated. This is only supported for Clang.
 		/// </summary>
-		public HashSet<string> StaticAnalyzerDisabledCheckers = [];
+		public HashSet<string> StaticAnalyzerDisabledCheckers;
 
 		/// <summary>
 		/// The static analyzer non-default checkers that should be enabled. Unused if StaticAnalyzerCheckers is populated. This is only supported for Clang.
 		/// </summary>
-		public HashSet<string> StaticAnalyzerAdditionalCheckers = [];
+		public HashSet<string> StaticAnalyzerAdditionalCheckers;
 
 		/// <summary>
 		/// The PVS Studio analysis warnings that should be disabled.
 		/// </summary>
-		public HashSet<string> StaticAnalyzerPVSDisabledErrors = [];
+		public HashSet<string> StaticAnalyzerPVSDisabledErrors;
 
 		/// <summary>
 		/// Whether to disable all dynamic analysis (such as Address Sanitizer)
@@ -636,22 +663,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// List of header files to force include
 		/// </summary>
-		public List<FileItem> ForceIncludeFiles = [];
+		public List<FileItem> ForceIncludeFiles;
 
 		/// <summary>
 		/// List of files that need to be up to date before compile can proceed
 		/// </summary>
-		public List<FileItem> AdditionalPrerequisites = [];
+		public List<FileItem> AdditionalPrerequisites;
 
 		/// <summary>
 		/// A dictionary of the source file items and the inlined gen.cpp files contained in it
 		/// </summary>
-		public Dictionary<FileItem, HashSet<FileItem>> FileInlineSourceMap = [];
+		public Dictionary<FileItem, HashSet<FileItem>> FileInlineSourceMap;
 		
 		/// <summary>
 		/// Non-default naming conventions that generated CPP files can have (this uses a filter to check the file name for matches) 
 		/// </summary>
-		public List<string> ExtraGeneratedCPPFileTypes = [];
+		public List<string> ExtraGeneratedCPPFileTypes;
 
 		/// <summary>
 		/// FileItems with colliding names. (Which means they would overwrite each other in intermediate folder
@@ -661,12 +688,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The C++ preprocessor definitions to use.
 		/// </summary>
-		public List<string> Definitions = [];
+		public List<string> Definitions;
 
 		/// <summary>
 		/// Additional response files that will be used by main response file
 		/// </summary>
-		public List<FileItem> AdditionalResponseFiles = [];
+		public List<FileItem> AdditionalResponseFiles;
 
 		/// <summary>
 		/// Whether the compile environment has a response file in AdditionalResponseFiles that contains global compiler arguments.
@@ -681,7 +708,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// A list of additional frameworks whose include paths are needed.
 		/// </summary>
-		public List<UEBuildFramework> AdditionalFrameworks = [];
+		public List<UEBuildFramework> AdditionalFrameworks;
 
 		/// <summary>
 		/// A dictionary of PCH files for multiple architectures
@@ -750,6 +777,12 @@ namespace UnrealBuildTool
 		public MinimumCpuArchitectureX64 MinCpuArchX64 = MinimumCpuArchitectureX64.Default;
 
 		/// <summary>
+		/// Direct the compiler to compile with APX support for X64.
+		/// Note that by enabling this you are changing the minspec for the PC platform, and the resultant executable will crash on machines without APX support.
+		/// </summary>
+		public bool bMinCpuArchAPX = false;
+
+		/// <summary>
 		/// Select a minimum ARM64 target CPU. This will change what ARMv8(9)-A ISA + extension code will be compiled for.
 		/// Changing it from default will guarantee not to work on all ARM64 CPUs.
 		/// Currently supported by clang compiler only
@@ -794,6 +827,11 @@ namespace UnrealBuildTool
 		public bool bValidateExperimentalApi = false;
 
 		/// <summary>
+		/// Experimental: Whether this module requires platform specific SDK files. Not supported on all platforms yet.
+		/// </summary>
+		public bool bRequiresPlatformSDK = false;
+
+		/// <summary>
 		/// Directory where to put crash report files for platforms that support it
 		/// </summary>
 		public string? CrashDiagnosticDirectory;
@@ -802,7 +840,7 @@ namespace UnrealBuildTool
 		/// File to use as an LLVM FPass Plugin:
 		///    'clang -fpass-plugin=[FPassPlugin]' 
 		/// </summary>
-		public List<string> FPassPlugins = [];
+		public List<string> FPassPlugins;
 
 		/// <summary>
 		/// Default constructor.
@@ -820,6 +858,20 @@ namespace UnrealBuildTool
 			SharedUserIncludePaths = [];
 			SharedSystemIncludePaths = [];
 			ModuleInterfacePaths = [];
+			ForceIncludeFiles = [];
+			AdditionalPrerequisites = [];
+			FileInlineSourceMap = [];
+			Definitions = [];
+			AdditionalResponseFiles = [];
+			AdditionalFrameworks = [];
+			AutoRTFMExternalMappingFiles = [];
+			ExtraGeneratedCPPFileTypes = [];
+			StaticAnalyzerRulesets = [];
+			StaticAnalyzerCheckers = [];
+			StaticAnalyzerDisabledCheckers = [];
+			StaticAnalyzerAdditionalCheckers = [];
+			StaticAnalyzerPVSDisabledErrors = [];
+			FPassPlugins = [];
 			CppCompileWarnings = new CppCompileWarnings();
 		}
 
@@ -844,6 +896,7 @@ namespace UnrealBuildTool
 			bUseStackProtection = Other.bUseStackProtection;
 			bUseInlining = Other.bUseInlining;
 			bCompileISPC = Other.bCompileISPC;
+			bEnableBufferSecurityChecks = Other.bEnableBufferSecurityChecks;
 			bUseUnity = Other.bUseUnity;
 			MinSourceFilesForUnityBuildOverride = Other.MinSourceFilesForUnityBuildOverride;
 			MinFilesUsingPrecompiledHeaderOverride = Other.MinFilesUsingPrecompiledHeaderOverride;
@@ -856,19 +909,20 @@ namespace UnrealBuildTool
 			CppCompileWarnings = CppCompileWarnings.CreateShallowCopy(Other.CppCompileWarnings);
 			bWarningsAsErrors = Other.bWarningsAsErrors;
 			bDisableStaticAnalysis = Other.bDisableStaticAnalysis;
-			StaticAnalyzerCheckers = [.. Other.StaticAnalyzerCheckers];
-			StaticAnalyzerDisabledCheckers = [.. Other.StaticAnalyzerDisabledCheckers];
-			StaticAnalyzerAdditionalCheckers = [.. Other.StaticAnalyzerAdditionalCheckers];
-			StaticAnalyzerPVSDisabledErrors = [.. Other.StaticAnalyzerPVSDisabledErrors];
+			StaticAnalyzerCheckers = new(Other.StaticAnalyzerCheckers);
+			StaticAnalyzerDisabledCheckers = new(Other.StaticAnalyzerDisabledCheckers);
+			StaticAnalyzerAdditionalCheckers = new(Other.StaticAnalyzerAdditionalCheckers);
+			StaticAnalyzerPVSDisabledErrors = new(Other.StaticAnalyzerPVSDisabledErrors);
 			bStaticAnalyzerExtensions = Other.bStaticAnalyzerExtensions;
-			StaticAnalyzerRulesets = [.. Other.StaticAnalyzerRulesets];
+			StaticAnalyzerRulesets = new(Other.StaticAnalyzerRulesets);
 			bOptimizeCode = Other.bOptimizeCode;
 			bUseAutoRTFMCompiler = Other.bUseAutoRTFMCompiler;
 			bDisableAutoRTFMInstrumentation = Other.bDisableAutoRTFMInstrumentation;
 			bEnableAutoRTFMVerification = Other.bEnableAutoRTFMVerification;
-			AutoRTFMExternalMappingFiles = [.. Other.AutoRTFMExternalMappingFiles];
+			AutoRTFMExternalMappingFiles = new(Other.AutoRTFMExternalMappingFiles);
 			bAutoRTFMVerify = Other.bAutoRTFMVerify;
 			bAutoRTFMClosedStaticLinkage = Other.bAutoRTFMClosedStaticLinkage;
+			bAutoRTFMRedirectionInstrumentation = Other.bAutoRTFMRedirectionInstrumentation;
 			bCodeCoverage = Other.bCodeCoverage;
 			OptimizationLevel = Other.OptimizationLevel;
 			FPSemantics = Other.FPSemantics;
@@ -896,21 +950,21 @@ namespace UnrealBuildTool
 			bAllowRemotelyCompiledPCHs = Other.bAllowRemotelyCompiledPCHs;
 			bHasSharedResponseFile = Other.bHasSharedResponseFile;
 			bUseHeaderUnitsForPch = Other.bUseHeaderUnitsForPch;
-			UserIncludePaths = [.. Other.UserIncludePaths];
-			SystemIncludePaths = [.. Other.SystemIncludePaths];
-			SharedUserIncludePaths = [.. Other.SharedUserIncludePaths];
-			SharedSystemIncludePaths = [.. Other.SharedSystemIncludePaths];
-			ModuleInterfacePaths = [.. Other.ModuleInterfacePaths];
+			UserIncludePaths = new(Other.UserIncludePaths);
+			SystemIncludePaths = new(Other.SystemIncludePaths);
+			SharedUserIncludePaths = new(Other.SharedUserIncludePaths);
+			SharedSystemIncludePaths = new(Other.SharedSystemIncludePaths);
+			ModuleInterfacePaths = new(Other.ModuleInterfacePaths);
 			bCheckSystemHeadersForModification = Other.bCheckSystemHeadersForModification;
-			ForceIncludeFiles.AddRange(Other.ForceIncludeFiles);
-			AdditionalPrerequisites.AddRange(Other.AdditionalPrerequisites);
+			ForceIncludeFiles = new(Other.ForceIncludeFiles);
+			AdditionalPrerequisites = new(Other.AdditionalPrerequisites);
 			ExtraGeneratedCPPFileTypes = Other.ExtraGeneratedCPPFileTypes;
 			CollidingNames = Other.CollidingNames;
 			FileInlineSourceMap = new(Other.FileInlineSourceMap);
-			Definitions.AddRange(Other.Definitions);
-			AdditionalResponseFiles.AddRange(Other.AdditionalResponseFiles);
+			Definitions = new(Other.Definitions);
+			AdditionalResponseFiles = new(Other.AdditionalResponseFiles);
 			AdditionalArguments = Other.AdditionalArguments;
-			AdditionalFrameworks.AddRange(Other.AdditionalFrameworks);
+			AdditionalFrameworks = new(Other.AdditionalFrameworks);
 			PCHInstance = Other.PCHInstance;
 			ParentPCHInstance = Other.ParentPCHInstance;
 			bHackHeaderGenerator = Other.bHackHeaderGenerator;
@@ -920,6 +974,7 @@ namespace UnrealBuildTool
 			CppStandard = Other.CppStandard;
 			CStandard = Other.CStandard;
 			MinCpuArchX64 = Other.MinCpuArchX64;
+			bMinCpuArchAPX = Other.bMinCpuArchAPX;
 			MinArm64CpuTarget = Other.MinArm64CpuTarget;
 			bEnableCoroutines = Other.bEnableCoroutines;
 			IncludeOrderVersion = Other.IncludeOrderVersion;
@@ -928,6 +983,7 @@ namespace UnrealBuildTool
 			bValidateFormatStrings = Other.bValidateFormatStrings;
 			bValidateInternalApi = Other.bValidateInternalApi;
 			bValidateExperimentalApi = Other.bValidateExperimentalApi;
+			bRequiresPlatformSDK = Other.bRequiresPlatformSDK;
 			FPassPlugins = Other.FPassPlugins;
 		}
 

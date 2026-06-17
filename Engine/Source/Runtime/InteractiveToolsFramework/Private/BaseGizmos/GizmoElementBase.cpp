@@ -21,6 +21,12 @@ namespace GizmoElementBaseLocals
 		OutViewDirection = View->GetViewDirection();
 		OutViewUp = View->GetViewUp();
 	}
+	
+	static TAutoConsoleVariable<bool> CVarAllowFlattenedRendering(
+		TEXT("ITF.Gizmos.AllowFlattenedRendering"),
+		true,
+		TEXT("When enabled, gizmo rendering will be flattened when possible, improving display at very large orthographic zoom levels"),
+		ECVF_RenderThreadSafe);
 }
 
 bool UGizmoElementBase::GetViewDependentVisibility(const FSceneView* View, const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter) const
@@ -128,7 +134,7 @@ bool UGizmoElementBase::GetViewAlignRot(const FVector& InViewLocation, const FVe
 		Right.Normalize();
 		FVector Up = ViewAlignNormal ^ Right;
 
-		FVector LocalViewUp = WorldToLocalTransform.TransformVector(InViewUp);
+		FVector LocalViewUp = WorldToLocalTransform.TransformVectorNoScale(InViewUp);
 		FVector TargetFwd = -LocalViewDir;
 		FVector TargetRight = LocalViewUp ^ TargetFwd;
 		TargetRight.Normalize();
@@ -169,57 +175,43 @@ void UGizmoElementBase::ApplyViewDepthOffset(const FVector& InViewLocation, cons
 
 void UGizmoElementBase::ApplyViewDepthOffset(const FVector& InViewLocation, const FVector& InViewDirection, const bool bInIsPerspectiveView, const double& InViewDepthOffset, FTransform& InOutTransform) const
 {
-	FVector ViewLocation = InViewLocation;
-	const FVector ObjectLocation = InOutTransform.GetLocation();
-
-	FVector CameraToObject = ObjectLocation - ViewLocation;
-	double DistanceToObject = FVector::DotProduct(CameraToObject, InViewDirection);
-
-	const double ScaledViewDepthOffset = InViewDepthOffset * InOutTransform.GetScale3D().X;
-
-	// Orthographic view
-	if (!bInIsPerspectiveView)
+	if (bInIsPerspectiveView)
 	{
-		// Back-project the effective view location based solely on the distance to the object along the view direction
-		// So that in screen space they'd overlap exactly
-		ViewLocation = ObjectLocation - InViewDirection * DistanceToObject;
+		// Perspective views need to move the object away from the camera while also scaling so that they have the correct size.
+		FVector CameraToObject = InOutTransform.GetLocation() - InViewLocation;
+		const double DistanceToObject = CameraToObject.Length();
+		
+		// Clamp to camera near plane
+		constexpr double MinDistance = UE_DOUBLE_KINDA_SMALL_NUMBER;
+		if (DistanceToObject < MinDistance)
+		{
+			// Object is at or behind the camera - move along the forward vector without accounting for scale
+			InOutTransform.SetLocation(InViewLocation + InViewDirection * InViewDepthOffset * InOutTransform.GetScale3D().X);
+			return;
+		}
+		
+		double TargetDistance = DistanceToObject + InViewDepthOffset;
+		if (TargetDistance <= MinDistance)
+		{
+			// Prevent negative/zero
+			TargetDistance = MinDistance;
+		}
+		
+		// Calculate scale factor to maintain constant visual size
+		const double ScaleFactor = TargetDistance / DistanceToObject;
+
+		// Calculate the new position that maintains the same apparent position in view
+		CameraToObject.Normalize(); // Normalize the vector to get direction
+
+		// Update the transform with new location and scale
+		InOutTransform.SetLocation(InViewLocation + CameraToObject * TargetDistance);
+		InOutTransform.SetScale3D(InOutTransform.GetScale3D() * ScaleFactor);
 	}
 	else
 	{
-		DistanceToObject = CameraToObject.Length();
+		// Orthographic cameras can simply shift the location along the camera forward axis without any scaling applied
+		InOutTransform.SetLocation(InOutTransform.GetLocation() + InViewDirection * InViewDepthOffset);
 	}
-
-	// Clamp to camera near plane
-	constexpr double MinDistance = UE_DOUBLE_KINDA_SMALL_NUMBER;
-	if (DistanceToObject < MinDistance)
-	{
-		// Object is at or behind the camera - move along the forward vector without accounting for scale
-		InOutTransform.SetLocation(ViewLocation + InViewDirection * ScaledViewDepthOffset);
-		return;
-	}
-
-	double TargetDistance = DistanceToObject + InViewDepthOffset;
-	if (TargetDistance <= UE_KINDA_SMALL_NUMBER)
-	{
-		// Prevent negative/zero
-		TargetDistance = UE_KINDA_SMALL_NUMBER;
-	}
-
-	if (TargetDistance <= MinDistance)
-	{
-		// Prevent negative/zero
-		TargetDistance = 1;
-	}
-
-	// Calculate scale factor to maintain constant visual size
-	const double ScaleFactor = TargetDistance / DistanceToObject;
-
-	// Calculate the new position that maintains the same apparent position in view
-	CameraToObject.Normalize(); // Normalize the vector to get direction
-
-	// Update the transform with new location and scale
-	InOutTransform.SetLocation(ViewLocation + CameraToObject * TargetDistance);
-	InOutTransform.SetScale3D(InOutTransform.GetScale3D() * ScaleFactor);
 }
 
 bool UGizmoElementBase::VerifyUniformScale(const FVector& Scale) const
@@ -230,7 +222,7 @@ bool UGizmoElementBase::VerifyUniformScale(const FVector& Scale) const
 		static bool bNonUniformScaleWarning = true;
 		if (bNonUniformScaleWarning)
 		{
-			UE_LOG(LogGizmoElementBase, Warning, TEXT("Gizmo element library view-dependent alignment does not currently support non-uniform scale (%f %f %f)."),
+			UE_LOGF(LogGizmoElementBase, Warning, "Gizmo element library view-dependent alignment does not currently support non-uniform scale (%f %f %f).",
 				Scale.X, Scale.Y, Scale.Z);
 			bNonUniformScaleWarning = false;
 		}
@@ -382,18 +374,31 @@ bool UGizmoElementBase::GetSubElementsRecursive(TArray<TObjectPtr<UGizmoElementB
 	return !OutElements.IsEmpty();
 }
 
+bool UGizmoElementBase::IsVisible(
+	const FSceneView* View,
+	EViewInteractionState InCurrentViewInteractionState,
+	EGizmoElementInteractionState InCurrentInteractionState,
+	const FTransform& InLocalToWorldTransform,
+	const FVector& InLocalCenter) const
+{
+	return (GetVisibleState() &&
+		(!IsVisibleFunction.IsSet() || IsVisibleFunction(View, InCurrentViewInteractionState, InCurrentInteractionState, InLocalToWorldTransform, InLocalCenter)) &&
+		GetEnabledForInteractionState(InCurrentInteractionState) &&
+		GetEnabledForViewProjection(View->IsPerspectiveProjection()) &&
+		GetViewDependentVisibility(View, InLocalToWorldTransform, InLocalCenter));
+}
+
 bool UGizmoElementBase::IsVisible(const FSceneView* View, EGizmoElementInteractionState InCurrentInteractionState,
 	const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter) const
 {
-	return (GetVisibleState() &&
-		GetEnabledForInteractionState(InCurrentInteractionState) && 
-		GetEnabledForViewProjection(View->IsPerspectiveProjection()) &&
-		GetViewDependentVisibility(View, InLocalToWorldTransform, InLocalCenter));
+	// Call with "All" view interaction state, as this (deprecated) call path is unaware of the actual state
+	return IsVisible(View, EViewInteractionState::All, InCurrentInteractionState, InLocalToWorldTransform, InLocalCenter);
 }
 
 bool UGizmoElementBase::IsHittable(const UGizmoViewContext* ViewContext, const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter) const
 {
 	return (GetHittableState() &&
+		(!IsHittableFunction.IsSet() || IsHittableFunction(ViewContext, InLocalToWorldTransform, InLocalCenter)) &&
 		GetEnabledForInteractionState(EGizmoElementInteractionState::None) &&
 		GetEnabledForViewProjection(ViewContext->IsPerspectiveProjection()) &&
 		(!GetVisibleState() || GetViewDependentVisibility(ViewContext, InLocalToWorldTransform, InLocalCenter)));
@@ -422,7 +427,7 @@ bool UGizmoElementBase::UpdateRenderState(IToolsContextRenderAPI* RenderAPI, con
 
 	InOutRenderState.MeshRenderState.Update(MeshRenderAttributes);
 
-	if (IsVisible(View, InOutRenderState.InteractionState, InOutRenderState.LocalToWorldTransform, InLocalCenter))
+	if (IsVisible(View, RenderAPI->GetViewInteractionState(), InOutRenderState.InteractionState, InOutRenderState.LocalToWorldTransform, InLocalCenter))
 	{
 		bool bIsPerspectiveView;
 		FVector ViewLocation, ViewDirection, ViewUp;
@@ -490,6 +495,45 @@ FInputRayHit UGizmoElementBase::MakeRayHit(const double InHitDepth, FLineTraceOu
 bool UGizmoElementBase::GetVisibleState() const
 {
 	return (static_cast<uint8>(ElementState) & static_cast<uint8>(EGizmoElementState::Visible));
+}
+
+void UGizmoElementBase::FRenderTraversalState::Initialize(const UE::GizmoRenderingUtil::ISceneViewInterface& InView, const FTransform& InTransform, const double InDPIScale)
+{
+	LocalToWorldTransform = InTransform;
+	PixelToWorldScale = UE::GizmoRenderingUtil::CalculateViewDependentScaleAndFlatten(&InView, InTransform.GetLocation(), 0.5, FlattenScale) * InDPIScale;
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void UGizmoElementBase::FRenderTraversalState::Initialize(const FSceneView* InSceneView, FTransform InTransform, const double InDPIScale)
+{
+	UE::GizmoRenderingUtil::FSceneViewWrapper Wrapper(*InSceneView);
+	Initialize(Wrapper, InTransform, InDPIScale);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+FScaleMatrix UGizmoElementBase::FRenderTraversalState::SafeFlattenMatrix() const
+{
+	return SafeFlattenMatrix(LocalToWorldTransform);
+}
+
+FScaleMatrix UGizmoElementBase::FRenderTraversalState::SafeFlattenMatrix(const FTransform& InLocalToWorldTransform) const
+{
+	if (GizmoElementBaseLocals::CVarAllowFlattenedRendering.GetValueOnAnyThread() && InLocalToWorldTransform.GetRotation().IsIdentity())
+	{
+		return FScaleMatrix(FlattenScale);
+	}
+	return FScaleMatrix(FVector::One());
+}
+
+void UGizmoElementBase::FLineTraceTraversalState::Initialize(const UGizmoViewContext* InGizmoViewContext, FTransform InTransform)
+{
+	check(InGizmoViewContext);
+
+	LocalToWorldTransform = InTransform;
+	bIsPerspectiveProjection = InGizmoViewContext->IsPerspectiveProjection();
+
+	constexpr bool bUseDPIScaleFromViewContext = true;
+	PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale<double>(InGizmoViewContext, InTransform.GetLocation(), bUseDPIScaleFromViewContext);
 }
 
 void UGizmoElementBase::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI, const FRenderTraversalState& RenderState)
@@ -606,6 +650,19 @@ void UGizmoElementBase::SetEnabledForSubduedState(bool bInEnabledForSubduedState
 bool UGizmoElementBase::GetEnabledForSubduedState()
 {
 	return bEnabledForSubduedState;
+}
+
+void UGizmoElementBase::SetIsVisibleFunction(
+	TUniqueFunction<bool(const FSceneView* InView, EViewInteractionState InCurrentViewInteractionState, EGizmoElementInteractionState InCurrentInteractionState, const FTransform&
+	InLocalToWorldTransform, const FVector& InLocalCenter)>&& InIsVisibleFunction)
+{
+	IsVisibleFunction = MoveTemp(InIsVisibleFunction);
+}
+
+void UGizmoElementBase::SetIsHittableFunction(
+	TUniqueFunction<bool(const UGizmoViewContext* InViewContext, const FTransform& InLocalToWorldTransform, const FVector& InLocalCenter)>&& InIsHittableFunction)
+{
+	IsHittableFunction = MoveTemp(InIsHittableFunction);
 }
 
 void UGizmoElementBase::SetPartIdentifier(uint32 InPartIdentifier)

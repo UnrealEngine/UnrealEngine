@@ -67,7 +67,7 @@ public:
 	FTakeSection( UMovieSceneSection& InSection, TWeakPtr<ISequencer> InSequencer);
 
 	/** Virtual destructor. */
-	virtual ~FTakeSection() { }
+	virtual ~FTakeSection() = default;
 
 public:
 

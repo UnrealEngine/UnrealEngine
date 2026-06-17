@@ -23,6 +23,7 @@ enum EShowFlagGroup
 	SFG_LightingComponents,
 	SFG_LightingFeatures,
 	SFG_Lumen,
+	SFG_MegaLights,
 	SFG_Nanite,
 	SFG_Hidden,
 	SFG_Transient, // Hidden, and don't serialize it
@@ -109,8 +110,8 @@ struct FEngineShowFlags
 
 		if (LocNames.Num() == 0)
 		{
-			#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,b,c) LocNames.Add( TEXT(PREPROCESSOR_TO_STRING(a)), c);
-			#define SHOWFLAG_FIXED_IN_SHIPPING(v,a,b,c) LocNames.Add( TEXT(PREPROCESSOR_TO_STRING(a)), c);
+			#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,b,c) LocNames.Add( TEXT(UE_STRINGIZE(a)), c);
+			#define SHOWFLAG_FIXED_IN_SHIPPING(v,a,b,c) LocNames.Add( TEXT(UE_STRINGIZE(a)), c);
 			#include "ShowFlagsValues.inl"
 
 			// Additional strings that don't correspond to a showflag variable:
@@ -349,7 +350,7 @@ struct FEngineShowFlags
 
 	/**
 	 * @param InIndex can be from FindIndexByName() or IterateAllFlags()
-	 * @return empty string if not found, otherwise name of the flag e.g. FString(TEXT("PostProcessing"))
+	 * @return empty string if not found, otherwise name of the flag e.g. FString("PostProcessing")
 	 */
 	ENGINE_API static FString FindNameByIndex(uint32 InIndex);
 	
@@ -363,7 +364,7 @@ struct FEngineShowFlags
 	 */
 	template <class T> static void IterateAllFlags(T& Sink)
 	{
-		#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) if( !Sink.OnEngineShowFlag((uint32)SF_##a, TEXT(PREPROCESSOR_TO_STRING(a))) ) { return; }
+		#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) if( !Sink.OnEngineShowFlag((uint32)SF_##a, TEXT(UE_STRINGIZE(a))) ) { return; }
 		#include "ShowFlagsValues.inl"
 
 		IterateCustomFlags([&](uint32 Index, const FString& Name) { return Sink.OnCustomShowFlag(Index, Name); });
@@ -414,6 +415,7 @@ private:
 		SetVisualizeVirtualTexture(false);
 		SetVectorFields(false);
 		SetGBufferHints(false);
+		SetVisualizeColorGrading(false);
 		SetCompositeEditorPrimitives(InitMode == ESFIM_Editor || InitMode == ESFIM_VREditing);
 #if UE_ENABLE_DEBUG_DRAWING
 		SetCompositeDebugPrimitives(true);
@@ -442,6 +444,10 @@ private:
 		SetLightMapDensity(false);
 		SetLODColoration(false);
 		SetHLODColoration(false);
+		SetStreamingTextureDeficit(false);
+		SetStreamingTextureResidency(false);
+		SetStreamingMeshLODDeficit(false);
+		SetStreamingMeshLODResidency(false);
 		SetVisualizeGPUSkinCache(false);
 		SetVisualizeLWCComplexity(false);
 		SetVisualizeShadowCasters(false);

@@ -2,27 +2,35 @@
 
 #pragma once
 
-#include "AnimNextSoftVariableReference.generated.h"
+#include "AnimNextVariableReference.h"
+#include "UObject/SoftObjectPath.h"
+#include "Param/ParamType.h"
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 struct FAnimNextVariableReference;
 
 // A soft reference to an AnimNext variable
-USTRUCT(BlueprintType)
 struct FAnimNextSoftVariableReference
 {
-	GENERATED_BODY()
-
 	FAnimNextSoftVariableReference() = default;
 
-	// Construct a soft reference to an asset/struct variable
-	explicit FAnimNextSoftVariableReference(FName InName, const FSoftObjectPath& InSoftObjectPath)
-		: Name(InName)
-		, SoftObjectPath(InSoftObjectPath)
-	{}
+	// Construct a soft reference from a FName
+	static FAnimNextSoftVariableReference FromName(FName InName, const FSoftObjectPath& InSoftObjectPath)
+	{
+		return FAnimNextSoftVariableReference(InName, InSoftObjectPath, TOptional<FAnimNextParamType>());
+	}
 
-	// Construct a soft reference from a hard reference
-	UAF_API explicit FAnimNextSoftVariableReference(const FAnimNextVariableReference& InVariableReference);
+#if WITH_EDITOR
+	static FAnimNextSoftVariableReference FromNameAndType(FName InName, const FSoftObjectPath& InSoftObjectPath, FAnimNextParamType InType)
+	{
+		return FAnimNextSoftVariableReference(InName, InSoftObjectPath, InType);
+	}
+#endif // WITH_EDITOR
+
+	explicit FAnimNextSoftVariableReference(const FAnimNextVariableReference& VariableReference) : Name(VariableReference.GetName()), SoftObjectPath(VariableReference.GetObject()) 
+	{
+		ensureAlwaysMsgf(!UE::UAF::IsInternalVariableName(Name), TEXT("Attempting to create soft variable reference using a variable name indicative of a programmatic variable %s"), *Name.ToString());
+	}
 
 	// Get the name of the variable
 	FName GetName() const
@@ -47,11 +55,24 @@ struct FAnimNextSoftVariableReference
 	{
 		Name = NAME_None; 
 		SoftObjectPath.Reset();
+		OptionalType.Reset();
+	}
+	
+	// Whether parameter type was set
+	bool HasType() const
+	{
+		return OptionalType.IsSet();
+	}
+	
+	// Return reference parameter type, only when set otherwise will assert (use HasType for checking validity)
+	FAnimNextParamType GetType() const
+	{
+		return OptionalType.GetValue();
 	}
 
 	bool operator==(const FAnimNextSoftVariableReference& InOther) const
 	{
-		return Name == InOther.Name && SoftObjectPath == InOther.SoftObjectPath;
+		return Name == InOther.Name && SoftObjectPath == InOther.SoftObjectPath && OptionalType == InOther.OptionalType;
 	}
 
 	bool operator!=(const FAnimNextSoftVariableReference& InOther) const
@@ -61,15 +82,23 @@ struct FAnimNextSoftVariableReference
 
 	friend uint32 GetTypeHash(const FAnimNextSoftVariableReference& InKey)
 	{
-		return HashCombineFast(GetTypeHash(InKey.Name), GetTypeHash(InKey.SoftObjectPath));
+		return HashCombineFast(GetTypeHash(InKey.Name), GetTypeHash(InKey.SoftObjectPath), GetTypeHash(InKey.OptionalType));
 	}
+private:
+	FAnimNextSoftVariableReference(FName InName, const FSoftObjectPath& InSoftObjectPath, const TOptional<FAnimNextParamType> InType = TOptional<FAnimNextParamType>())
+		   : Name(InName)
+		   , SoftObjectPath(InSoftObjectPath)
+		   , OptionalType(InType)
+	{}
 
 private:
 	// The name of the variable
-	UPROPERTY(EditAnywhere, Category = Variable)
 	FName Name;
 
 	// The asset or struct that the variable reference is contained in
-	UPROPERTY(EditAnywhere, Category = Variable)
 	FSoftObjectPath SoftObjectPath;
+	
+	// (Expected) type when used for searching references
+	TOptional<FAnimNextParamType> OptionalType;
 };
+

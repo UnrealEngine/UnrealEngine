@@ -99,7 +99,7 @@ namespace Harmonix::Dsp::Ramper::Tests
 		Test.RampTimeMs = 1000.0f;
 
 		
-		Test.Expected.NormalIncrement = 0.1;
+		Test.Expected.NormalIncrement = 0.1f;
 		Test.Expected.Increment = 10.0f;
 		Test.Expected.ShouldReachTarget = true;
 		Test.Expected.Values = {

@@ -154,7 +154,6 @@ bool UAvaSequenceExporter::ExportText(const FExportObjectInnerContext* InContext
 			return false;
 		};
 
-	constexpr bool bIncludeNestedObjects  = true;
 	constexpr EObjectFlags ExclusionFlags = RF_Transient | RF_TextExportTransient | RF_BeginDestroyed | RF_FinishDestroyed;
 
 	for (AActor* const Actor : Context.GetBoundActors())
@@ -162,7 +161,7 @@ bool UAvaSequenceExporter::ExportText(const FExportObjectInnerContext* InContext
 		if (TryGetBinding(Actor))
 		{
 			TArray<UObject*> Subobjects;
-			GetObjectsWithOuter(Actor, Subobjects, bIncludeNestedObjects, ExclusionFlags);
+			GetObjectsWithOuter(Actor, Subobjects, EGetObjectsFlags::IncludeNestedObjects, ExclusionFlags);
 
 			for (UObject* const Subobject : Subobjects)
 			{

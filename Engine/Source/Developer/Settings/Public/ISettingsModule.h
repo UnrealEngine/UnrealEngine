@@ -109,5 +109,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ISettingsModule() { }
+	virtual ~ISettingsModule() = default;
 };

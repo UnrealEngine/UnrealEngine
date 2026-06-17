@@ -12,6 +12,7 @@ void* StbMalloc(size_t Size);
 void* StbRealloc(void* Pointer, size_t Size);
 void StbFree(void* Pointer);
 char* StbStrDup(const char* String);
+size_t StbLcgNext();
 #ifdef __cplusplus
 }
 #endif
@@ -20,3 +21,4 @@ char* StbStrDup(const char* String);
 #define STB_COMMON_REALLOC(Pointer, Size) StbRealloc(Pointer, Size)
 #define STB_COMMON_FREE(Pointer) StbFree(Pointer)
 #define STB_COMMON_STRDUP(String) StbStrDup(String)
+#define STB_LCG_NEXT() StbLcgNext()

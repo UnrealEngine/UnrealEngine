@@ -66,9 +66,12 @@ void UInstancedActorsRepresentationActorManagement::SetActorEnabled(const EMassA
 		if (Actor.GetActorEnableCollision())
 		{
 			// Deferring this as there is a callback internally that could end up doing things outside of the game thread and will fire checks(Chaos mostly)
-			CommandBuffer.PushCommand<FMassDeferredSetCommand>([&Actor](FMassEntityManager&)
+			CommandBuffer.PushCommand<FMassDeferredSetCommand>([WeakActor = TWeakObjectPtr<AActor>(&Actor)](FMassEntityManager&)
 				{
-					Actor.SetActorEnableCollision(true);
+					if (AActor* ActorPtr = WeakActor.Get())
+					{
+						ActorPtr->SetActorEnableCollision(true);
+					}
 				});
 		}
 
@@ -188,6 +191,7 @@ AActor* UInstancedActorsRepresentationActorManagement::FindOrInstantlySpawnActor
 		RepresentationLOD.LOD = EMassLOD::High;
 
 		// ALSO: need to hide the ISM instance
+		// @todo Duplicated Code could be solved with a "trait" pattern - collect all relevant classes in one declaration per mesh-type and use that. 
 		if (Representation.CurrentRepresentation == EMassRepresentationType::StaticMeshInstance)
 		{
 			FMassInstancedStaticMeshInfoArrayView ISMInfosView = RepresentationSubsystem.GetMutableInstancedStaticMeshInfos();
@@ -199,6 +203,19 @@ AActor* UInstancedActorsRepresentationActorManagement::FindOrInstantlySpawnActor
 
 				ISMInfo.RemoveInstance(EntityView.GetEntity(), Representation.PrevLODSignificance);
 				ISMInfo.RemoveInstance(EntityView.GetEntity(), RepresentationLOD.LODSignificance);
+			}
+		}
+		else if (Representation.CurrentRepresentation == EMassRepresentationType::SkinnedMeshInstance)
+		{
+			FMassInstancedSkinnedMeshInfoArrayView SkinnedMeshInfosView = RepresentationSubsystem.GetMutableInstancedSkinnedMeshInfos();
+
+			const int32 SkinnedMeshInfoIndex = Representation.SkinnedMeshDescHandle.ToIndex();
+			if (ensureMsgf(SkinnedMeshInfosView.IsValidIndex(SkinnedMeshInfoIndex), TEXT("Invalid handle index %u for SkinnedMeshInfosView"), SkinnedMeshInfoIndex))
+			{
+				FMassInstancedSkinnedMeshInfo& SkinnedMeshInfo = SkinnedMeshInfosView[SkinnedMeshInfoIndex];
+
+				SkinnedMeshInfo.RemoveInstance(EntityView.GetEntity(), Representation.PrevLODSignificance);
+				SkinnedMeshInfo.RemoveInstance(EntityView.GetEntity(), RepresentationLOD.LODSignificance);
 			}
 		}
 

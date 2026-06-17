@@ -5,42 +5,53 @@
 #include "CoreMinimal.h"
 
 /**
-* Rendering Mode.
-*/
-enum class EDisplayClusterRenderFrameMode: uint8
+ * Defines the rendering output mode.
+ */
+enum class EDisplayClusterRenderFrameMode : uint8
 {
 	Unknown = 0,
 
-	// Render to single backbuffer texture
+	// Monoscopic rendering to a backbuffer texture.
 	Mono,
 
-	// Render to two separated backbuffer textures
+	// Stereoscopic rendering to a layered backbuffer texture (quad-buffer).
 	Stereo,
 
-	// Special render: render to two separated backbuffer textures, with half size X
+	// Stereoscopic rendering packed into one texture:
+	// left eye in the left half, right eye in the right half.
 	SideBySide,
 
-	// Special render: render to two separated backbuffer textures, with half size Y
+	// Stereoscopic rendering packed into one texture:
+	// left eye in the top half, right eye in the bottom half.
 	TopBottom,
 
-
-	// Monoscopic rendering in PIE
+	// Monoscopic rendering in Play In Editor (PIE).
 	PIE_Mono,
 
-	// Stereoscopic side-by-side rendering in PIE
+	// Stereoscopic rendering in PIE packed into one texture:
+	// left eye in the left half, right eye in the right half.
 	PIE_SideBySide,
 
-	// Stereoscopic top-bottom rendering in PIE
+	// Stereoscopic rendering in PIE packed into one texture:
+	// left eye in the top half, right eye in the bottom half.
 	PIE_TopBottom,
 
-	// Monoscopic rendering for MRQ
+	// Monoscopic rendering for Movie Render Queue (MRQ).
 	MRQ_Mono,
 
+	// Stereoscopic rendering for Movie Render Queue (MRQ).
+	MRQ_Stereo,
 
-	// Special render for preview in scene
+	// Monoscopic rendering for Movie Render Graph (MRG).
+	MRG_Mono,
+
+	// Stereoscopic rendering for Movie Render Graph (MRG).
+	MRG_Stereo,
+
+	// Rendering mode used for in-scene preview.
 	PreviewInScene,
 
-	// Special render of ProxyHit for preview in scene
-	// *** Not implemented.
+	// ProxyHit rendering mode used for in-scene preview.
+	// Not implemented.
 	PreviewProxyHitInScene,
 };

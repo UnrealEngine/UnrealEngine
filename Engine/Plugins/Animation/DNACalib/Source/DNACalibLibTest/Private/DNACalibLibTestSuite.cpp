@@ -11,24 +11,24 @@ class FDNACalibTestPrinter
 {
 	virtual void OnTestStart(const ::testing::TestInfo& InTestInfo) override
 	{
-		UE_LOG(LogDNACalibLibTest, Verbose, TEXT("Test %s.%s Starting"), *FString(InTestInfo.test_suite_name()), *FString(InTestInfo.name()));
+		UE_LOGF(LogDNACalibLibTest, Verbose, "Test %ls.%ls Starting", *FString(InTestInfo.test_suite_name()), *FString(InTestInfo.name()));
 	}
 
 	virtual void OnTestPartResult(const ::testing::TestPartResult& InTestPartResult) override
 	{
 		if (InTestPartResult.failed())
 		{
-			UE_LOG(LogDNACalibLibTest, Error, TEXT("FAILED in %s:%d\n%s"), *FString(InTestPartResult.file_name()), InTestPartResult.line_number(), *FString(InTestPartResult.summary()));
+			UE_LOGF(LogDNACalibLibTest, Error, "FAILED in %ls:%d\n%ls", *FString(InTestPartResult.file_name()), InTestPartResult.line_number(), *FString(InTestPartResult.summary()));
 		}
 		else
 		{
-			UE_LOG(LogDNACalibLibTest, Verbose, TEXT("Succeeded in %s:%d\n%s"), *FString(InTestPartResult.file_name()), InTestPartResult.line_number(), *FString(InTestPartResult.summary()));
+			UE_LOGF(LogDNACalibLibTest, Verbose, "Succeeded in %ls:%d\n%ls", *FString(InTestPartResult.file_name()), InTestPartResult.line_number(), *FString(InTestPartResult.summary()));
 		}
 	}
 
 	virtual void OnTestEnd(const ::testing::TestInfo& InTestInfo) override
 	{
-		UE_LOG(LogDNACalibLibTest, Verbose, TEXT("Test %s.%s Ending"), *FString(InTestInfo.test_suite_name()), *FString(InTestInfo.name()));
+		UE_LOGF(LogDNACalibLibTest, Verbose, "Test %ls.%ls Ending", *FString(InTestInfo.test_suite_name()), *FString(InTestInfo.name()));
 	}
 };
 

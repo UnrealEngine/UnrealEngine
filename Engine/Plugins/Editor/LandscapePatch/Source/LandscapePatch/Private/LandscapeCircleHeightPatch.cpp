@@ -137,8 +137,17 @@ bool ULandscapeCircleHeightPatch::ApplyCirclePatch(UE::Landscape::EditLayers::FR
 		return false;
 	}
 
+	const ULandscapePatchEditLayer* PatchEditLayer = GetBoundEditLayer();
+	check(PatchEditLayer != nullptr);
+	const float EditLayerHeightmapAlpha = PatchEditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Heightmap);
+	const float EditLayerWeightmapAlpha = PatchEditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Weightmap);
+
 	double ToHeightmapRadiusScale = GetComponentTransform().GetScale3D().X / HeightmapCoordsToWorld.GetScale3D().X;
 	FVector3d CircleCenterWorld = GetComponentTransform().GetTranslation();
+
+	// Apply patch's edit layer alpha (range [-1, 1]) to the height (negative alpha inverts heightmap effect)
+	CircleCenterWorld.Z *= EditLayerHeightmapAlpha;
+
 	FVector3d CenterInHeightmapCoordinates = HeightmapCoordsToWorld.InverseTransformPosition(CircleCenterWorld);
 	float RadiusAdjustment = bExclusiveRadius ? 0 : 1;
 	float HeightmapRadius = Radius * ToHeightmapRadiusScale + RadiusAdjustment;
@@ -186,6 +195,7 @@ bool ULandscapeCircleHeightPatch::ApplyCirclePatch(UE::Landscape::EditLayers::FR
 		, CenterInHeightmapCoordinates
 		, HeightmapRadius
 		, HeightmapFalloff
+		, EditLayerWeightmapAlpha
 		, bEditVisibility = bEditVisibility](FRDGBuilder& GraphBuilder)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeCircleHeightPatch);
@@ -197,6 +207,7 @@ bool ULandscapeCircleHeightPatch::ApplyCirclePatch(UE::Landscape::EditLayers::FR
 			ShaderParams->InCenter = (FVector3f)CenterInHeightmapCoordinates;
 			ShaderParams->InRadius = HeightmapRadius;
 			ShaderParams->InFalloff = HeightmapFalloff;
+			ShaderParams->InEditLayerWeightmapAlpha = EditLayerWeightmapAlpha;
 			
 			ShaderParams->RenderTargets[0] = FRenderTargetBinding(DestinationTexture, ERenderTargetLoadAction::ENoAction,
 				/*InMipIndex = */0, LandscapeTextureSliceIndex);

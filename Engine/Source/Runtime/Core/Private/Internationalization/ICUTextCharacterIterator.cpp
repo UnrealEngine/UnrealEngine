@@ -10,7 +10,7 @@
 UOBJECT_DEFINE_RTTI_IMPLEMENTATION(FICUTextCharacterIterator_NativeUTF16)
 
 FICUTextCharacterIterator_NativeUTF16::FICUTextCharacterIterator_NativeUTF16(FString&& InString)
-	: InternalString(InString)
+	: InternalString(MoveTemp(InString))
 	, StringRef(InternalString)
 {
 	SetTextFromStringRef();
@@ -46,7 +46,13 @@ int32 FICUTextCharacterIterator_NativeUTF16::SourceIndexToInternalIndex(const in
 	return InSourceIndex;
 }
 
+// ICU 78 changed UCharCharacterIterator::clone() to return UCharCharacterIterator* instead of CharacterIterator*.
+// Our override follows the same covariant pattern, returning our concrete type.
+#if WITH_ICU_V78
+FICUTextCharacterIterator_NativeUTF16* FICUTextCharacterIterator_NativeUTF16::clone() const
+#else
 icu::CharacterIterator* FICUTextCharacterIterator_NativeUTF16::clone() const
+#endif
 {
 	return new FICUTextCharacterIterator_NativeUTF16(*this);
 }
@@ -105,7 +111,13 @@ int32 FICUTextCharacterIterator_ConvertToUnicodeString::SourceIndexToInternalInd
 	return InSourceIndex == INDEX_NONE ? INDEX_NONE : ICUUtilities::GetUnicodeStringLength(*SourceString, 0, InSourceIndex);
 }
 
+// ICU 78 changed StringCharacterIterator::clone() to return StringCharacterIterator* instead of CharacterIterator*.
+// Our override follows the same covariant pattern, returning our concrete type.
+#if WITH_ICU_V78
+FICUTextCharacterIterator_ConvertToUnicodeString* FICUTextCharacterIterator_ConvertToUnicodeString::clone() const
+#else
 icu::CharacterIterator* FICUTextCharacterIterator_ConvertToUnicodeString::clone() const
+#endif
 {
 	return new FICUTextCharacterIterator_ConvertToUnicodeString(*this);
 }

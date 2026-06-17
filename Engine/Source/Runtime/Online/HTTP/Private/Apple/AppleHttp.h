@@ -15,6 +15,8 @@
  */
 DECLARE_DELEGATE(FNewAppleHttpEventDelegate);
 
+@class NSMutableURLRequest;
+
 /**
  * Apple implementation of an Http request
  */
@@ -25,7 +27,6 @@ public:
 	friend class FAppleHttpResponse;
 
 	//~ Begin IHttpBase Interface
-	virtual FString GetHeader(const FString& HeaderName) const override;
 	virtual TArray<FString> GetAllHeaders() const override;	
 	virtual FString GetContentType() const override;
 	virtual uint64 GetContentLength() const override;

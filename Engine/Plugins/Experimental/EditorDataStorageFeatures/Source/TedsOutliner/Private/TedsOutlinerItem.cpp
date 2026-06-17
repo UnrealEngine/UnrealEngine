@@ -6,13 +6,17 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "TedsOutlinerImpl.h"
+#include "TedsTableViewerUtils.h"
 
 #include "UObject/PropertyBagRepository.h"
 
+#include "ActorFolders/ActorFolderColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "GameFramework/Actor.h"
 
 
 #include "UObject/InstanceDataObjectUtils.h"
@@ -29,7 +33,16 @@ FTedsOutlinerTreeItem::FTedsOutlinerTreeItem(const DataStorage::RowHandle& InRow
 	, RowHandle(InRowHandle)
 	, TedsOutlinerImpl(InTedsOutlinerImpl)
 {
+	if (const TSharedPtr<const FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
+	{
+		const FTedsOutlinerExpansionStateBridge& Bridge = TedsOutlinerImplPin->GetExpansionStateBridge();
+		
+		if (Bridge.GetExpansionState.IsSet())
+		{
+			Flags.bIsExpanded = Bridge.GetExpansionState(RowHandle);
+		}
 	
+	}
 }
 
 bool FTedsOutlinerTreeItem::IsValid() const
@@ -40,6 +53,23 @@ bool FTedsOutlinerTreeItem::IsValid() const
 FSceneOutlinerTreeItemID FTedsOutlinerTreeItem::GetID() const
 {
 	return FSceneOutlinerTreeItemID(RowHandle);
+}
+
+FFolder::FRootObject FTedsOutlinerTreeItem::GetRootObject() const
+{
+	using namespace UE::Editor::DataStorage;
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!Storage)
+	{
+		return FFolder::GetInvalidRootObject();
+	}
+
+	if (const FRootObjectColumn* RootObjectColumn = Storage->GetColumn<FRootObjectColumn>(RowHandle))
+	{
+		return RootObjectColumn->RootObject;
+	}
+
+	return FFolder::GetInvalidRootObject();
 }
 
 FString FTedsOutlinerTreeItem::GetDisplayString() const
@@ -64,13 +94,21 @@ FString FTedsOutlinerTreeItem::GetDisplayString() const
 
 bool FTedsOutlinerTreeItem::CanInteract() const
 {
-	return Flags.bInteractive;
+	if(!Flags.bInteractive)
+	{
+		return false;
+	}
+	return WeakSceneOutliner.Pin()->GetMode()->CanInteract(*this);
 }
 
 TSharedRef<SWidget> FTedsOutlinerTreeItem::GenerateLabelWidget(ISceneOutliner& Outliner,
 	const STableRow<FSceneOutlinerTreeItemPtr>& InRow)
 {
-	return TedsOutlinerImpl.IsValid() ? TedsOutlinerImpl.Pin()->CreateLabelWidgetForItem(RowHandle, *this, InRow, CanInteract()) : SNullWidget::NullWidget;
+	if (TSharedPtr TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
+	{
+		return TedsOutlinerImplPin->CreateLabelWidgetForItem(RowHandle, *this, InRow, CanInteract());
+	}
+	return SNullWidget::NullWidget;
 }
 
 void FTedsOutlinerTreeItem::GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner)
@@ -80,9 +118,22 @@ void FTedsOutlinerTreeItem::GenerateContextMenu(UToolMenu* Menu, SSceneOutliner&
 
 	if (FTedsOutlinerContextMenuColumn* Column = DataStorageInterface->GetColumn<FTedsOutlinerContextMenuColumn>(RowHandle))
 	{
-		if (Column->OnCreateContextMenu.IsBound())
+		if (Column->OnCreateContextMenu && Column->OnCreateContextMenu->IsBound())
 		{
-			Column->OnCreateContextMenu.Execute(Menu, Outliner);
+			Column->OnCreateContextMenu->Execute(Menu, Outliner);
+		}
+	}
+}
+
+void FTedsOutlinerTreeItem::OnExpansionChanged()
+{
+	if (TSharedPtr<const FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
+	{
+		const FTedsOutlinerExpansionStateBridge& Bridge = TedsOutlinerImplPin->GetExpansionStateBridge();
+		
+		if (Bridge.SetExpansionState.IsSet())
+		{
+			Bridge.SetExpansionState(RowHandle, Flags.bIsExpanded);
 		}
 	}
 }

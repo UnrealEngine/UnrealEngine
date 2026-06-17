@@ -129,8 +129,8 @@ namespace UESetProperty_Private
 
 IMPLEMENT_FIELD(FSetProperty)
 
-FSetProperty::FSetProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FSetProperty::FSetProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 	// This is expected to be set post-construction by AddCppProperty
 	ElementProp = nullptr;
@@ -187,7 +187,7 @@ void FSetProperty::LinkInternal(FArchive& Ar)
 	Super::LinkInternal(Ar);
 }
 
-bool FSetProperty::Identical(const void* A, const void* B, uint32 PortFlags) const
+bool FSetProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	checkSlow(ElementProp);
 
@@ -218,7 +218,7 @@ void FSetProperty::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 	}
 }
 
-void FSetProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, const void* Defaults) const
+void FSetProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, const void* Defaults) const
 {
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 	FStructuredArchive::FRecord Record = Slot.EnterRecord();
@@ -349,7 +349,15 @@ void FSetProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 			}
 		}
 
-		SetHelper.Rehash();
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		// In UE_INTERNAL_UNIVERSAL_PLACEHOLDERS environs we may lose user types
+		// and contained data will thus be unhashable - we could fix this
+		// with even better placeholder support
+		if(ElementProp->HasAnyPropertyFlags(CPF_HasGetValueTypeHash)) 
+#endif
+		{
+			SetHelper.Rehash();
+		}
 	}
 	else
 	{
@@ -426,9 +434,9 @@ void FSetProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 	}
 }
 
-bool FSetProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8>* MetaData ) const
+bool FSetProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData) const
 {
-	UE_LOG( LogProperty, Error, TEXT( "Replicated TSets are not supported." ) );
+	UE_LOGF( LogProperty, Error, "Replicated TSets are not supported." );
 	return 1;
 }
 
@@ -488,7 +496,7 @@ FString FSetProperty::GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlag
 	return GetCPPTypeCustom(ExtendedTypeText, CPPExportFlags, ElementTypeText, ElementExtendedTypeText);
 }
 
-void FSetProperty::ExportText_Internal(FString& ValueStr, const void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
+void FSetProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	checkSlow(ElementProp);
 
@@ -614,7 +622,7 @@ void FSetProperty::ExportText_Internal(FString& ValueStr, const void* ContainerO
 	}
 }
 
-const TCHAR* FSetProperty::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FSetProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	checkSlow(ElementProp);
 
@@ -730,6 +738,11 @@ void FSetProperty::AddCppProperty(FProperty* Property)
 void FSetProperty::CopyValuesInternal(void* Dest, void const* Src, int32 Count) const
 {
 	check(Count == 1);
+	
+	if (Dest == Src)
+	{
+		return;
+	}
 
 	FScriptSetHelper SrcSetHelper (this, Src);
 	FScriptSetHelper DestSetHelper(this, Dest);
@@ -741,6 +754,8 @@ void FSetProperty::CopyValuesInternal(void* Dest, void const* Src, int32 Count) 
 	{
 		return;
 	}
+
+	checkf(SrcSetHelper.GetMaxIndex() >= Num, TEXT("Corrupt source set: Num = %d, MaxIndex = %d"), Num, SrcSetHelper.GetMaxIndex());
 
 	for (int32 SrcIndex = 0; Num; ++SrcIndex)
 	{
@@ -1011,7 +1026,7 @@ EConvertFromTypeResult FSetProperty::ConvertFromType(const FPropertyTag& Tag, FS
 	// if we could not convert the property ourself, then indicate that calling code needs to advance the property
 	if (!bConversionSucceeded)
 	{
-		UE_LOG(LogClass, Warning, TEXT("Set Element Type mismatch in %s - Previous (%s) Current (%s) for package: %s"),
+		UE_LOGF(LogClass, Warning, "Set Element Type mismatch in %ls - Previous (%ls) Current (%ls) for package: %ls",
 			*WriteToString<32>(Tag.Name), *WriteToString<32>(InnerPropertyTag.GetType()), *WriteToString<32>(UE::FPropertyTypeName(ElementProp)), *UnderlyingArchive.GetArchiveName());
 	}
 
@@ -1089,7 +1104,7 @@ bool FSetProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTag* 
 	}
 
 	const UE::FPropertyTypeName ElementType = Type.GetParameter(0);
-	FField* Field = FField::TryConstruct(ElementType.GetName(), this, GetFName(), RF_NoFlags);
+	FField* Field = FField::TryConstruct(ElementType.GetName(), this, GetFName());
 	if (FProperty* Property = CastField<FProperty>(Field); Property && Property->LoadTypeName(ElementType, Tag))
 	{
 		ElementProp = Property;

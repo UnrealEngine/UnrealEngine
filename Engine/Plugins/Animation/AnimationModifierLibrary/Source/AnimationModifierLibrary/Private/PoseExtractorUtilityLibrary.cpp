@@ -13,7 +13,7 @@ FPoseExtractorUtilityLibrary::FPoseExtractorUtilityLibrary(UAnimSequence* Animat
 {
 	if (!Animation)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("FPoseExtractorUtilityLibrary failed. Reason: Invalid Animation"));
+		UE_LOGF(LogAnimation, Error, "FPoseExtractorUtilityLibrary failed. Reason: Invalid Animation");
 		return;
 	}
 
@@ -22,21 +22,21 @@ FPoseExtractorUtilityLibrary::FPoseExtractorUtilityLibrary(UAnimSequence* Animat
 
 	if (!AnimationModel)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("FPoseExtractorUtilityLibrary failed. Reason: Invalid Data Model. Animation: %s"), *GetNameSafe(Animation));
+		UE_LOGF(LogAnimation, Error, "FPoseExtractorUtilityLibrary failed. Reason: Invalid Data Model. Animation: %ls", *GetNameSafe(Animation));
 		return;
 	}
 
 	USkeleton* AnimationSkeleton = Animation->GetSkeleton();
 	if (!AnimationSkeleton)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("FPoseExtractorUtilityLibrary failed. Reason: Invalid Skeleton. Animation: %s"), *GetNameSafe(Animation));
+		UE_LOGF(LogAnimation, Error, "FPoseExtractorUtilityLibrary failed. Reason: Invalid Skeleton. Animation: %ls", *GetNameSafe(Animation));
 		return;
 	}
 
 	const FReferenceSkeleton& RefSkeleton = AnimationSkeleton->GetReferenceSkeleton();
 	if (RefSkeleton.GetNum() == 0)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("FPoseExtractorUtilityLibrary failed. Reason: Ref Skeleton. Animation: %s"), *GetNameSafe(Animation));
+		UE_LOGF(LogAnimation, Error, "FPoseExtractorUtilityLibrary failed. Reason: Ref Skeleton. Animation: %ls", *GetNameSafe(Animation));
 		return;
 	}
 
@@ -57,7 +57,7 @@ bool FPoseExtractorUtilityLibrary::AddBone(const FBoneReference& Bone)
 	TempBone.Initialize(Skeleton);
 	if (!TempBone.HasValidSetup())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("FPoseExtractorUtilityLibrary::AddBone failed. Reason: Bone %s has invalid setup"), *TempBone.BoneName.ToString());
+		UE_LOGF(LogAnimation, Error, "FPoseExtractorUtilityLibrary::AddBone failed. Reason: Bone %ls has invalid setup", *TempBone.BoneName.ToString());
 		return false;
 	}
 
@@ -73,7 +73,7 @@ bool FPoseExtractorUtilityLibrary::AddBone(const FName& BoneName, int32 BoneInde
 		return true;
 	}
 	
-	UE_LOG(LogAnimation, Error, TEXT("FPoseExtractorUtilityLibrary::AddBone failed. Reason: Bone %s has invalid BoneIndex %d"), *BoneName.ToString(), BoneIndex);
+	UE_LOGF(LogAnimation, Error, "FPoseExtractorUtilityLibrary::AddBone failed. Reason: Bone %ls has invalid BoneIndex %d", *BoneName.ToString(), BoneIndex);
 	return false;
 }
 
@@ -86,7 +86,7 @@ bool FPoseExtractorUtilityLibrary::CacheGlobalBoneTransforms()
 
 	if (BoneIndicesWithParents.IsEmpty())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FPoseExtractorUtilityLibrary::CacheGlobalBoneTransforms no weighted bones?"));
+		UE_LOGF(LogAnimation, Warning, "FPoseExtractorUtilityLibrary::CacheGlobalBoneTransforms no weighted bones?");
 		return false;
 	}
 

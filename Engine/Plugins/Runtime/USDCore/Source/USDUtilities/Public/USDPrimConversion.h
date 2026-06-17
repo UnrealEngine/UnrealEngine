@@ -326,13 +326,18 @@ namespace UnrealToUsd
 	 * which ones given the chosen export LOD range.
 	 * Leaving the LOD range at default of INDEX_NONE will author the material override opinions assuming all LODs of the MeshAsset were exported.
 	 * MeshAsset should be an UStaticMesh, USkeletalMesh or UGeometryCache.
+	 *
+	 * If bCheckAssetUserData is enabled, this function will check the asset's USD Asset User Data in order to determine the mapping between
+	 * material slot and prim path, which is useful when exporting multiple slots to geom subsets or LOD prims. If this is false, The overrides
+	 * will be authored to standard paths used by the USDImporter plugin (i.e. LOD<N> prims when needed, UsdGeomSubsets named "Section<N>")
 	 */
 	USDUTILITIES_API bool ConvertMaterialOverrides(
 		const UObject* MeshAsset,
 		const TArray<UMaterialInterface*> MaterialOverrides,
 		pxr::UsdPrim& UsdPrim,
 		int32 LowestLOD = INDEX_NONE,
-		int32 HighestLOD = INDEX_NONE
+		int32 HighestLOD = INDEX_NONE,
+		bool bCheckAssetUserData = true
 	);
 
 	/**
@@ -449,9 +454,6 @@ namespace UnrealToUsd
 		TSet<FName>& OutPropertyPathsToRefresh
 	);
 
-	UE_DEPRECATED(5.5, "This function has moved to the UsdUtils namespace")
-	USDUTILITIES_API TArray<UE::FUsdAttribute> GetAttributesForProperty(const UE::FUsdPrim& Prim, const FName& PropertyPath);
-
 	/**
 	 * Converts the properties values from UUsdDrawModeComponent into attribute values of a prim with UsdGeomModelAPI.
 	 * Note that this will even apply the schema itself to UsdPrim if it doesn't already have it, and potentially author
@@ -520,6 +522,18 @@ namespace UsdUtils
 	 *          [UnrealIdentifiers::SourceWidthPropertyName, UnrealIdentifiers::SourceHeightPropertyName].
 	 */
 	USDUTILITIES_API TArray<FName> GetPropertiesForAttribute(const UE::FUsdPrim& Prim, const FString& AttrName);
+
+	/**
+	 * Checks if the given property requires frame-by-frame baking due to non-linear attribute
+	 * interactions (e.g. light intensity = inputs:intensity * 2^inputs:exposure).
+	 * If so, densifies InOutTimeSamples to include every integer time code between the first and last
+	 * existing sample, ensuring the non-linear combination is properly captured as linear keyframes.
+	 */
+	USDUTILITIES_API void DensifyTimeSamplesIfNeeded(
+		const UE::FUsdPrim& Prim,
+		const FName& PropertyPath,
+		TArray<double>& InOutTimeSamples
+	);
 }
 
 #endif	  // #if USE_USD_SDK

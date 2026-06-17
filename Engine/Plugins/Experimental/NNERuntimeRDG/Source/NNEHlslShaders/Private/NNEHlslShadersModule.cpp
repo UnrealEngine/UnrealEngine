@@ -21,7 +21,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Shaders directory not added. Failed to find NNERuntimeRDG plugin"));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Shaders directory not added. Failed to find NNERuntimeRDG plugin");
 		}
 
 	}

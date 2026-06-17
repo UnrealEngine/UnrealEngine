@@ -35,12 +35,12 @@ CSymbolTable::~CSymbolTable()
     }
 }
 
-ULANG_FORCEINLINE uint32_t CSymbolTable::GetBucketIndex(const CUTF8StringView & Text) const
+uint32_t CSymbolTable::GetBucketIndex(const CUTF8StringView & Text) const
 {
     return CCRC16::Generate(Text._Begin, Text._End) & (_HashBuckets.Num() - 1);
 }
 
-ULANG_FORCEINLINE const CSymbolTable::SEntry * CSymbolTable::AddInternal(const CUTF8StringView & Text, uint32_t BucketIndex, bool bIsGenerated)
+const CSymbolTable::SEntry * CSymbolTable::AddInternal(const CUTF8StringView & Text, uint32_t BucketIndex, bool bIsGenerated)
 {
     // Allocate a new entry
     const uint32_t ByteLength = Text.ByteLen();
@@ -87,7 +87,7 @@ ULANG_FORCEINLINE const CSymbolTable::SEntry * CSymbolTable::AddInternal(const C
     return NewEntry;
 }
 
-ULANG_FORCEINLINE const CSymbolTable::SEntry * CSymbolTable::FindOrAddInternal(const CUTF8StringView & Text, bool bIsGenerated)
+const CSymbolTable::SEntry * CSymbolTable::FindOrAddInternal(const CUTF8StringView & Text, bool bIsGenerated)
 {
     // The null symbol corresponds to the empty string
     if (Text.IsEmpty())

@@ -10,6 +10,7 @@
 #include "RenderingThread.h"
 #include "Engine/AssetUserData.h"
 #include "HairStrandsVertexFactory.h"
+#include "HairStrandsInterface.h"
 #include "Misc/Paths.h"
 #include "RHIStaticStates.h"
 #include "RHIUtilities.h"
@@ -1088,12 +1089,11 @@ void FHairCardsDeformedResource::InternalAllocate(FRDGBuilder& GraphBuilder)
 		InternalCreateVertexBufferRDG<FHairCardsPositionFormat>(GraphBuilder, BulkData.GetNumVertices(), DeformedPositionBuffer[1], ToHairResourceDebugName(TEXT("Hair.CardsDeformedPosition(Previous)"), ResourceName), OwnerName, EHairResourceUsageType::Dynamic);
 
 		InternalCreateVertexBufferRDG<FHairCardsNormalFormat>(GraphBuilder, BulkData.GetNumVertices() * FHairCardsNormalFormat::ComponentCount, DeformedNormalBuffer, ToHairResourceDebugName(TEXT("Hair.CardsDeformedNormal"), ResourceName), OwnerName, EHairResourceUsageType::Dynamic);
-
-		// Manually transit to SRVs, in case of the cards are rendered not visible, but still rendered (in shadows for instance). In such a case, the cards deformation pass is not called, and thus the 
-		// buffers are never transit from UAV (clear) to SRV for rasterization. 
-		GraphBuilder.UseExternalAccessMode(Register(GraphBuilder, DeformedPositionBuffer[0], ERDGImportedBufferFlags::CreateSRV).Buffer, ERHIAccess::SRVMask, ERHIPipeline::All);
-		GraphBuilder.UseExternalAccessMode(Register(GraphBuilder, DeformedPositionBuffer[1], ERDGImportedBufferFlags::CreateSRV).Buffer, ERHIAccess::SRVMask);
 	}
+
+	// Transition to SRV in case the deformation pass does not run in this graph (e.g. rendered only in shadows or captures).
+	GraphBuilder.UseExternalAccessMode(Register(GraphBuilder, DeformedPositionBuffer[0], ERDGImportedBufferFlags::CreateSRV).Buffer, ERHIAccess::SRVMask, ERHIPipeline::All);
+	GraphBuilder.UseExternalAccessMode(Register(GraphBuilder, DeformedPositionBuffer[1], ERDGImportedBufferFlags::CreateSRV).Buffer, ERHIAccess::SRVMask);
 
 	FRDGImportedBuffer CardsDeformedNormalRDGBuffer = Register(GraphBuilder, DeformedNormalBuffer, ERDGImportedBufferFlags::CreateSRV);
 	GraphBuilder.UseExternalAccessMode(CardsDeformedNormalRDGBuffer.Buffer, ERHIAccess::SRVMask);
@@ -1184,6 +1184,10 @@ void FHairMeshesDeformedResource::InternalAllocate(FRDGBuilder& GraphBuilder)
 		InternalCreateVertexBufferRDG<FHairCardsPositionFormat>(GraphBuilder, BulkData.GetNumVertices(), DeformedPositionBuffer[0], ToHairResourceDebugName(TEXT("Hair.MeshesDeformed(Current)"), ResourceName), OwnerName, EHairResourceUsageType::Dynamic);
 		InternalCreateVertexBufferRDG<FHairCardsPositionFormat>(GraphBuilder, BulkData.GetNumVertices(), DeformedPositionBuffer[1], ToHairResourceDebugName(TEXT("Hair.MeshesDeformed(Previous)"), ResourceName), OwnerName, EHairResourceUsageType::Dynamic);
 	}
+
+	// Transition to SRV in case the mesh RBF deformation pass does not run in this graph (e.g. lazy allocation in a capture render).
+	GraphBuilder.UseExternalAccessMode(Register(GraphBuilder, DeformedPositionBuffer[0], ERDGImportedBufferFlags::CreateSRV).Buffer, ERHIAccess::SRVMask, ERHIPipeline::All);
+	GraphBuilder.UseExternalAccessMode(Register(GraphBuilder, DeformedPositionBuffer[1], ERDGImportedBufferFlags::CreateSRV).Buffer, ERHIAccess::SRVMask);
 }
 
 void FHairMeshesDeformedResource::InternalRelease()
@@ -1613,9 +1617,7 @@ FHairStrandsLODRestRootResource::FHairStrandsLODRestRootResource(TArray<FHairStr
 	FHairCommonResource(EHairStrandsAllocationType::Deferred, InResourceName, InOwnerName),
 	BulkDataArray(InBulkDataArray), BulkDataIndex(InBulkDataIndex), CurveType(InCurveType), MeshLODIndex(InMeshLODIndex)
 {
-	// MaxAvailableCurveCount is not set to 0, as we need to track the loaded curve data *per LOD*. 
-	// This is done through callback to InternalIsLODDataLoaded()
-	// MaxAvailableCurveCount = 0;
+	MaxAvailableCurveCount = 0;
 
 	Reset();
 }
@@ -1981,16 +1983,25 @@ void FHairCardsInterpolationResource::InternalRelease()
 
 #if RHI_RAYTRACING
 bool GetSupportHairStrandsProceduralPrimitive(EShaderPlatform InShaderPlatform);
+bool GetSupportHairStrandsLinearSweptSpheres(EShaderPlatform InShaderPlatform);
 
-static void ConvertPointToRaytracingVertexCount(bool bProceduralPrimitive, uint32 InPointCount, uint32& OutVertexCount, uint32& OutIndexCount)
+static void ConvertPointToRaytracingVertexCount(EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType, uint32 InPointCount, uint32& OutVertexCount, uint32& OutIndexCount)
 {
-	if (bProceduralPrimitive)
+	if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::LinearSweptSphere)
+	{
+		// 1 vertex at the beginning to indicate invalid hair strand
+		OutVertexCount = InPointCount + 1;
+		OutIndexCount  = InPointCount * 2;
+	}
+	else if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::Procedural)
 	{
 		// only allocate space for primitive AABBs
 		OutVertexCount = InPointCount * 2 * STRANDS_PROCEDURAL_INTERSECTOR_MAX_SPLITS;
+		OutIndexCount  = 0;
 	}
 	else
 	{
+		// triangle fallback path
 		OutVertexCount = InPointCount * 4;
 		OutIndexCount  = InPointCount * 8 * 3;
 	}
@@ -2011,7 +2022,16 @@ FHairStrandsRaytracingResource::FHairStrandsRaytracingResource(const FHairStrand
 	MaxVertexCount = 0;
 	MaxIndexCount = 0;
 	MaxAvailableCurveCount = 0;
-	bProceduralPrimitive = GetSupportHairStrandsProceduralPrimitive(GMaxRHIShaderPlatform);
+
+	RayTracingPrimitiveType = EHairStrandsRayTracingPrimitiveType::Triangle;
+	if (GetSupportHairStrandsLinearSweptSpheres(GMaxRHIShaderPlatform) && IsHairStrandsLinearSweptSpheresEnabled())
+	{
+		RayTracingPrimitiveType = EHairStrandsRayTracingPrimitiveType::LinearSweptSphere;
+	}
+	else if (GetSupportHairStrandsProceduralPrimitive(GMaxRHIShaderPlatform))
+	{
+		RayTracingPrimitiveType = EHairStrandsRayTracingPrimitiveType::Procedural;
+	}
 }
 
 FHairStrandsRaytracingResource::FHairStrandsRaytracingResource(const FHairCardsBulkData& InData, const FHairResourceName& ResourceName, const FName& InOwnerName) :
@@ -2028,7 +2048,7 @@ void FHairStrandsRaytracingResource::InternalAllocate(FRDGBuilder& GraphBuilder,
 {
 	if (bOwnBuffers)
 	{
-		ConvertPointToRaytracingVertexCount(bProceduralPrimitive, InPointCount, MaxVertexCount, MaxIndexCount);
+		ConvertPointToRaytracingVertexCount(RayTracingPrimitiveType, InPointCount, MaxVertexCount, MaxIndexCount);
 
 		InternalCreateVertexBufferRDG<FHairStrandsRaytracingFormat>(GraphBuilder, MaxVertexCount, PositionBuffer, ToHairResourceDebugName(TEXT("Hair.StrandsRaytracing_PositionBuffer"), ResourceName), OwnerName, EHairResourceUsageType::Dynamic);
 		InternalCreateStructuredBufferRDG<FHairStrandsIndexFormat>(GraphBuilder, MaxIndexCount, IndexBuffer, ToHairResourceDebugName(TEXT("Hair.StrandsRaytracing_IndexBuffer"), ResourceName), OwnerName, EHairResourceUsageType::Dynamic);

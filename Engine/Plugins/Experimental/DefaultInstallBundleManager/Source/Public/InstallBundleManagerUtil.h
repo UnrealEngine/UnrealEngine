@@ -11,6 +11,11 @@ class FConfigFile;
 
 #define INSTALL_BUNDLE_ALLOW_ERROR_SIMULATION (!UE_BUILD_SHIPPING)
 
+#if !defined(WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE)
+	#define WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE 0
+#endif
+
+class IPlatformDLC;
 class IInstallBundleSource;
 struct FAnalyticsEventAttribute;
 class IAnalyticsProviderET;
@@ -24,7 +29,14 @@ namespace InstallBundleManagerUtil
 	DEFAULTINSTALLBUNDLEMANAGER_API TSharedPtr<IInstallBundleSource> MakeBundleSource(FInstallBundleSourceType Type);
 
 #if WITH_PLATFORM_INSTALL_BUNDLE_SOURCE
+	DEFAULTINSTALLBUNDLEMANAGER_API IPlatformChunkInstall* GetPlatformChunkInstall();
+
+	UE_DEPRECATED(5.8, "Implement InstallBundleManagerUtil::GetPlatformChunkInstall instead.")
 	DEFAULTINSTALLBUNDLEMANAGER_API TSharedPtr<IInstallBundleSource> MakePlatformBundleSource();
+#endif
+
+#if WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE
+	DEFAULTINSTALLBUNDLEMANAGER_API TSharedPtr<IPlatformDLC> GetPlatformDLC();
 #endif
 
 	// Returns a thread pool with one thread suitible for running in-order journal tasks
@@ -278,6 +290,15 @@ namespace InstallBundleManagerAnalytics
 	*/
 	DEFAULTINSTALLBUNDLEMANAGER_API void FireEvent_InitBundleSourcePlatformChunkInstallComplete(IAnalyticsProviderET* AnalyticsProvider,
 		const FString InitResultString);
+	/**
+	* @EventName InstallBundleManager.FireEvent_InitBundleSourcePlatformDLCComplete
+	* @Trigger Bundle Manager finished async initialization
+	* @Type Client
+	* @EventParam InitResultString String Result code
+	* @Comments
+	*/
+	DEFAULTINSTALLBUNDLEMANAGER_API void FireEvent_InitBundleSourcePlatformDLCComplete(IAnalyticsProviderET* AnalyticsProvider,
+		const FString InitResultString);
 
 	/**
 	 * @EventName InstallBundleManager.BundleLatestClientCheckComplete
@@ -369,6 +390,10 @@ namespace InstallBundleManagerAnalytics
 	 * @EventParam TotalDownloadedBytes (uint64) Total bytes downloaded
 	 * @EventParam EstimatedFullDownloadBytes (uint64) Estimated bytes that needed download
 	 * @EventParam BPTErrorCode (string) Any BPT Error
+	 * @EventParam DownloadType (string) Type of download
+	 * @EventParam AsyncStartupDelay (double) How long (in seconds) before the async install task starts
+	 * @EventParam AsyncExitDelay (double) How long (in seconds) before the async OnComplete is processed
+	 * @EventParam AsyncPlacedInBackground (bool) True if app was placed in background during install step
 	 * @EventParam ChunkDownloadCompleteInfos (string) Detail metrics of each chunk downloaded, if any
 	*/
 	DEFAULTINSTALLBUNDLEMANAGER_API void FireEvent_BundleRequestCompleteDetailed(IAnalyticsProviderET* AnalyticsProvider,

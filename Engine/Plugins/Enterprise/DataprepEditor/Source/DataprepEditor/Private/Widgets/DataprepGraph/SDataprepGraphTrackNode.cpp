@@ -424,8 +424,6 @@ void SDataprepGraphTrackNode::UpdateGraphNode()
 		}
 	}
 
-	ContentScale.Bind( this, &SGraphNode::GetContentScale );
-
 	GetOrAddSlot( ENodeZone::Center )
 	.HAlign(HAlign_Fill)
 	.VAlign(VAlign_Center)
@@ -538,7 +536,7 @@ void SDataprepGraphTrackNode::OnActionsOrderChanged()
 
 bool SDataprepGraphTrackNode::RefreshLayout()
 {
-	if(OwnerGraphPanelPtr.IsValid() && OwnerGraphPanelPtr.Pin()->GetAllChildren()->Num() > 0)
+	if(OwnerGraphPanelPtr.IsValid() && OwnerGraphPanelPtr.Pin()->GetManagedChildren()->Num() > 0)
 	{
 		ensure(TrackWidgetPtr.IsValid());
 
@@ -705,16 +703,6 @@ void SDataprepGraphTrackNode::OnStartNodeDrag(const TSharedRef<SDataprepGraphBas
 	LastDragDirection = 0.f;
 
 	TrackWidgetPtr->OnStartNodeDrag(ActionNode->GetExecutionOrder());
-
-	const FGeometry& PanelGeometry = GetOwnerPanel()->GetTickSpaceGeometry();
-
-	const FVector2f PanelPosition = PanelGeometry.AbsolutePosition;
-	const FVector2D PanelSize = PanelGeometry.GetLocalSize();
-	RECT Boundaries;
-	Boundaries.left = FMath::RoundToInt(PanelPosition.X);
-	Boundaries.top = FMath::RoundToInt(PanelPosition.Y);
-	Boundaries.right = Boundaries.left + FMath::RoundToInt(PanelSize.X);
-	Boundaries.bottom = Boundaries.top + FMath::RoundToInt(PanelSize.Y);
 
 	TSharedPtr<ICursor> PlatformCursor = FSlateApplication::Get().GetPlatformCursor();
 	PlatformCursor->SetType(EMouseCursor::None);

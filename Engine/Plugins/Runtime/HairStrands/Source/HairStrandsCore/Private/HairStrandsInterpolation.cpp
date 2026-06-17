@@ -27,9 +27,12 @@
 #include "GroomManager.h"
 #include "GroomInstance.h"
 #include "SystemTextures.h"
+#include "ShaderCompilerCore.h"
 #include "ShaderPrintParameters.h"
 #include "HairStrandsClusterCulling.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "GroomVisualizationData.h"
 
 static float GHairRaytracingRadiusScale = 0;
 static FAutoConsoleVariableRef CVarHairRaytracingRadiusScale(TEXT("r.HairStrands.RaytracingRadiusScale"), GHairRaytracingRadiusScale, TEXT("Override the per instance scale factor for raytracing hair strands geometry (0: disabled, >0:enabled)"));
@@ -64,7 +67,22 @@ static FAutoConsoleVariableRef CVarHairStrands_ScaleHairRadiusByTransform(TEXT("
 static int32 GVarHairStrands_AddDeformerStrandsDisplacement = 0;
 static FAutoConsoleVariableRef CVarHairStrands_AddDeformerStrandsDisplacement(TEXT("r.HairStrands.Strands.AddDeformerStrandsDisplacement"), GVarHairStrands_AddDeformerStrandsDisplacement, TEXT("Add the deformer displacement to the current position. If set to 0 the deformer position will overwrite the deformed one"));
 
+static int32 GVarHairStrands_BindingDataValidation = 0;
+static FAutoConsoleVariableRef CVarVarHairStrands_BindingDataValidation(TEXT("r.HairStrands.Strands.BindingDataValidation"), GVarHairStrands_BindingDataValidation, TEXT("Add binding data validation at runtime (for debugging purpose)"));
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool GetHairStrandsBindingDataValidation()
+{
+	#if WITH_EDITORONLY_DATA
+	return GVarHairStrands_BindingDataValidation > 0;
+	#else
+	return false;
+	#endif
+}
+
+bool GetSupportHairStrandsProceduralPrimitive(EShaderPlatform InShaderPlatform);
+bool GetSupportHairStrandsLinearSweptSpheres(EShaderPlatform InShaderPlatform);
 
 uint32 GetHairStrandsForceSingleGuideInterpolation()
 {
@@ -552,7 +570,8 @@ class FHairInterpolationCS : public FGlobalShader
 
 public:
 	static uint32 GetGroupSize() { return 32;}
-	static bool DoesSupportsWaveOps(EShaderPlatform InPlatform, uint32 InPointPerCurve)
+
+	static bool DoesPlatformSupportWaveOps(EShaderPlatform InPlatform, uint32 InPointPerCurve)
 	{
 		// D3D11 / SM5 or preview do not support, or work well with, wave-ops by default (or SM5 preview has issues with wave intrinsics too)
 		if (InPointPerCurve != 32 || InPlatform == SP_PCD3D_SM5 || FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(InPlatform))
@@ -561,19 +580,31 @@ public:
 		}
 		return FDataDrivenShaderPlatformInfo::GetSupportsWaveOperations(InPlatform) != ERHIFeatureSupport::Unsupported && FDataDrivenShaderPlatformInfo::GetMinimumWaveSize(InPlatform) <= 32 && FDataDrivenShaderPlatformInfo::GetMaximumWaveSize(InPlatform) >= 32;
 	}
+
+	// Runtime check for platforms that have varying wave size support depending on GPU.
+	static bool DoesSupportWaveOps(EShaderPlatform InPlatform, uint32 InPointPerCurve)
+	{
+		return DoesPlatformSupportWaveOps(InPlatform, InPointPerCurve) && GRHIMinimumWaveSize <= 32 && GRHIMaximumWaveSize >= 32;
+	}
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
 	{ 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FWaveOps>() && !DoesSupportsWaveOps(Parameters.Platform, PermutationVector.Get<FPointPerCurve>()))
+		if (PermutationVector.Get<FWaveOps>() && !DoesPlatformSupportWaveOps(Parameters.Platform, PermutationVector.Get<FPointPerCurve>()))
 		{
 			return false;
 		}
 		return IsHairStrandsSupported(EHairStrandsShaderType::All, Parameters.Platform); 
 	}
+
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters) 
 	{ 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		
+		if (PermutationVector.Get<FWaveOps>() && !DoesSupportWaveOps(Parameters.Platform, PermutationVector.Get<FPointPerCurve>()))
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
 		// single guide can't be disabled when GetHairStrandsForceSingleGuideInterpolation() is set
 		if (!PermutationVector.Get<FSingleGuide>() && GetHairStrandsForceSingleGuideInterpolation())
 		{
@@ -611,6 +642,9 @@ void AddHairStrandsInterpolationPass(
 	const FHairGroupInstance* Instance,
 	const uint32 VertexCount,
 	const uint32 CurveCount,
+	const FHairStrandsRestResource* RenRestResource,
+	const FHairStrandsRestResource* SimRestResource,
+	const bool bSimDataValid,
 	const uint32 MaxPointPerCurve,
 	const int32 MeshLODIndex,
 	const float HairLengthScale,
@@ -671,17 +705,25 @@ void AddHairStrandsInterpolationPass(
 		ShaderPrint::SetParameters(GraphBuilder, *ShaderPrintData, Parameters->ShaderDrawParameters);
 	}
 	
-	const bool bSupportDynamicMesh = 
+	const bool bSupportDynamicMesh_Ren = 
 		RenRestRootResources &&
 		RenRestRootResources->GetRootCount() > 0 && 
 		MeshLODIndex >= 0 && 
 		RenRestRootResources->IsValid(MeshLODIndex) &&
 		RenDeformedRootResources->IsValid(MeshLODIndex);
 
+	const bool bSupportDynamicMesh_Sim =
+		SimRestRootResources &&
+		SimDeformedRootResources && 
+		SimRestRootResources->GetRootCount() > 0 && 
+		MeshLODIndex >= 0 &&
+		SimRestRootResources->IsValid(MeshLODIndex) &&
+		SimDeformedRootResources->IsValid(MeshLODIndex);
+
 	// Guides
 	// Guide interpolation with dynamic mesh geometry is now support with guide cache. It implicitly assumes that the guide-cache follows correctly the binding surface
 	bool bSupportGlobalInterpolation = false;
-	if (bSupportDynamicMesh && (Instance->Guides.bIsSimulationEnable || Instance->Guides.bHasGlobalInterpolation || Instance->Guides.bIsDeformationEnable || Instance->Guides.bIsSimulationCacheEnable))
+	if (bSupportDynamicMesh_Sim && (Instance->Guides.bIsSimulationEnable || Instance->Guides.bHasGlobalInterpolation || Instance->Guides.bIsDeformationEnable || Instance->Guides.bIsSimulationCacheEnable))
 	{
 		const FHairStrandsLODRestRootResource& Sim_RestLODDatas = *SimRestRootResources->GetLOD(MeshLODIndex);
 		const FHairStrandsLODDeformedRootResource& Sim_DeformedLODDatas = *SimDeformedRootResources->GetLOD(MeshLODIndex);
@@ -694,10 +736,15 @@ void AddHairStrandsInterpolationPass(
 		{
 			Parameters->SimRootDeformedPositionBuffer = RegisterAsSRV(GraphBuilder, Sim_DeformedLODDatas.GetDeformedUniqueTrianglePositionBuffer(DeformedFrame));
 		}
+
+		if (bSimDataValid && GetHairStrandsBindingDataValidation())
+		{
+			check(SimRestResource->BulkData.Header.Hash == Sim_RestLODDatas.GetBulkData().Header.Hash);
+		}
 	}
 
 	// Strands
-	if (bSupportDynamicMesh)
+	if (bSupportDynamicMesh_Ren)
 	{
 		const FHairStrandsLODRestRootResource& Ren_RestLODDatas = *RenRestRootResources->GetLOD(MeshLODIndex);
 		const FHairStrandsLODDeformedRootResource& Ren_DeformedLODDatas = *RenDeformedRootResources->GetLOD(MeshLODIndex);
@@ -709,6 +756,11 @@ void AddHairStrandsInterpolationPass(
 		{
 			Parameters->RenRootDeformedPositionBuffer = RegisterAsSRV(GraphBuilder, Ren_DeformedLODDatas.GetDeformedUniqueTrianglePositionBuffer(DeformedFrame));
 		}
+
+		if (GetHairStrandsBindingDataValidation())
+		{
+			check(RenRestResource->BulkData.Header.Hash == Ren_RestLODDatas.GetBulkData().Header.Hash);
+		}
 	}
 
 	const bool bSupportDeformer = RenDeformerPositionBuffer != nullptr;
@@ -718,6 +770,11 @@ void AddHairStrandsInterpolationPass(
 	}
 
 	const bool bHasLocalDeformation = Instance->Guides.bIsSimulationEnable || bSupportGlobalInterpolation || Instance->Guides.bIsDeformationEnable || Instance->Guides.bIsSimulationCacheEnable;
+
+	// Enable support for dynamic mesh (skinning) only if roots data are valids
+	// * If there is no need of Sim data, only rely on Ren resources
+	// * If there is need of Sim data, rely on both Sim and Ren resources
+	const bool bSupportDynamicMesh = bHasLocalDeformation ? (bSupportDynamicMesh_Ren && bSupportDynamicMesh_Sim) : bSupportDynamicMesh_Ren;
 
 	// Select dynamic geometry permutation, based on the Simulation/RBF/InterpolationType
 	int32 DynamicGeometryType = 0;
@@ -741,7 +798,7 @@ void AddHairStrandsInterpolationPass(
 	Parameters->DispatchCountX = DispatchInfo.DispatchCount.X;
 
 	const bool bSingleGuidePermutation = bUseSingleGuide || GetHairStrandsForceSingleGuideInterpolation();
-	const bool bWaveOps = FHairInterpolationCS::DoesSupportsWaveOps(InPlatform, DispatchInfo.PointPerCurve);
+	const bool bWaveOps = FHairInterpolationCS::DoesSupportWaveOps(InPlatform, DispatchInfo.PointPerCurve);
 
 	// Deformer type : 0 no deformer, 1 add deformer displacement, 2 overwrite deformed position with the deformer one
 	const int32 DeformerType = !bSupportDeformer ? 0 : GVarHairStrands_AddDeformerStrandsDisplacement ? 1 : 2;
@@ -1221,8 +1278,8 @@ class FHairRaytracingGeometryCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FHairRaytracingGeometryCS, FGlobalShader);
 
 	class FCulling : SHADER_PERMUTATION_BOOL("PERMUTATION_CULLING");
-	class FProceduralPrimitive : SHADER_PERMUTATION_BOOL("PERMUTATION_PROCEDURAL_PRIMITIVE"); 
-	using FPermutationDomain = TShaderPermutationDomain<FCulling, FProceduralPrimitive>;
+	class FPrimitiveType : SHADER_PERMUTATION_ENUM_CLASS("PRIMITIVE_TYPE", EHairStrandsRayTracingPrimitiveType);
+	using FPermutationDomain = TShaderPermutationDomain<FCulling, FPrimitiveType>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, PointCount)
@@ -1247,7 +1304,29 @@ class FHairRaytracingGeometryCS : public FGlobalShader
 
 public:
 	static uint32 GetGroupSize() { return HAIR_VERTEXCOUNT_GROUP_SIZE; }
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
+	{ 
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		const EHairStrandsRayTracingPrimitiveType PrimitiveType = PermutationVector.Get<FPrimitiveType>();
+
+		if ((PrimitiveType == EHairStrandsRayTracingPrimitiveType::LinearSweptSphere) && !GetSupportHairStrandsLinearSweptSpheres(Parameters.Platform))
+		{
+			return false;
+		}
+
+		if ((PrimitiveType == EHairStrandsRayTracingPrimitiveType::Procedural) && !GetSupportHairStrandsProceduralPrimitive(Parameters.Platform))
+		{
+			return false;
+		}
+
+		if ((PrimitiveType == EHairStrandsRayTracingPrimitiveType::Triangle) && GetSupportHairStrandsProceduralPrimitive(Parameters.Platform))
+		{
+			return false;
+		}
+
+		return IsHairStrandsSupported(EHairStrandsShaderType::Strands, Parameters.Platform); 
+	}
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -1272,8 +1351,9 @@ void AddGenerateRaytracingGeometryPass(
 	FGlobalShaderMap* ShaderMap,
 	const FShaderPrintData* ShaderPrintData,
 	uint32 InstanceRegisteredIndex,
-	uint32 PointCount,
-	bool bProceduralPrimitive,
+	uint32 ActivePointCount,
+	uint32 TotalPointCount,
+	EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType,
 	int ProceduralSplits,
 	float HairRadius,
 	float RootScale,
@@ -1286,7 +1366,7 @@ void AddGenerateRaytracingGeometryPass(
 	const FRDGBufferUAVRef& OutIndexBuffer)
 {
 	FHairRaytracingGeometryCS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairRaytracingGeometryCS::FParameters>();
-	Parameters->PointCount = PointCount;
+	Parameters->PointCount = ActivePointCount;
 	Parameters->PositionOffsetBuffer = HairWorldOffsetBuffer;
 	Parameters->HairStrandsVF_RegisteredIndex = InstanceRegisteredIndex;
 	Parameters->HairStrandsVF_HairRadius = HairRadius;
@@ -1314,13 +1394,13 @@ void AddGenerateRaytracingGeometryPass(
 
 	FHairRaytracingGeometryCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FHairRaytracingGeometryCS::FCulling>(bCullingEnable);
-	PermutationVector.Set<FHairRaytracingGeometryCS::FProceduralPrimitive>(bProceduralPrimitive);
+	PermutationVector.Set<FHairRaytracingGeometryCS::FPrimitiveType>(RayTracingPrimitiveType);
 	TShaderMapRef<FHairRaytracingGeometryCS> ComputeShader(ShaderMap, PermutationVector);
 
-	const FIntVector DispatchCount(FMath::DivideAndRoundUp(PointCount, FHairRaytracingGeometryCS::GetGroupSize()), 1, 1);
+	const FIntVector DispatchCount(FMath::DivideAndRoundUp(TotalPointCount, FHairRaytracingGeometryCS::GetGroupSize()), 1, 1);
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
-		RDG_EVENT_NAME("HairStrands::GenerateRaytracingGeometry(bCulling:%d, Procedural:%d)", bCullingEnable, bProceduralPrimitive),
+		RDG_EVENT_NAME("HairStrands::GenerateRaytracingGeometry(bCulling:%d, PrimitiveType:%d)", bCullingEnable, (int32)RayTracingPrimitiveType),
 		ComputeShader,
 		Parameters,
 		DispatchCount);
@@ -1380,7 +1460,7 @@ static void UpdateHairAccelerationStructure(FRHICommandList& RHICmdList, FRayTra
 	FRayTracingGeometryBuildParams Params;
 	Params.BuildMode = InMode;
 	Params.Geometry = RayTracingGeometry->GetRHI();
-	Params.Segments = RayTracingGeometry->Initializer.Segments;
+	Params.Segments = RayTracingGeometry->GetInitializer().Segments;
 
 	RHICmdList.BuildAccelerationStructures(MakeArrayView(&Params, 1));
 }
@@ -1395,7 +1475,7 @@ static void BuildHairAccelerationStructure_Strands(
 	const FString& AssetDebugName,
 	const FString& MeshComponentName,
 	uint32 LODIndex,
-	bool bProceduralPrimitive,
+	EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType,
 	int ProceduralSplits)
 {
 	FRayTracingGeometryInitializer Initializer;
@@ -1411,7 +1491,15 @@ static void BuildHairAccelerationStructure_Strands(
 	const FName OwnerName(FString::Printf(TEXT("%s [LOD%d]"), *MeshComponentName, LODIndex));
 	Initializer.OwnerName = OwnerName;
 #endif
-	if (bProceduralPrimitive)
+	
+	if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::LinearSweptSphere)
+	{
+		Initializer.IndexBuffer = IndexBuffer;
+		Initializer.IndexBufferOffset = 0;
+		Initializer.GeometryType = RTGT_LinearSweptSpheres;
+		Initializer.TotalPrimitiveCount = RayTracingIndexCount / 2;
+	}
+	else if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::Procedural)
 	{
 		Initializer.GeometryType = RTGT_Procedural;
 		Initializer.TotalPrimitiveCount = (RaytracingVertexCount / (2 * STRANDS_PROCEDURAL_INTERSECTOR_MAX_SPLITS)) * ProceduralSplits;
@@ -1429,7 +1517,14 @@ static void BuildHairAccelerationStructure_Strands(
 	FRayTracingGeometrySegment Segment;
 	Segment.VertexBuffer = PositionBuffer;
 	Segment.VertexBufferElementType = FHairStrandsRaytracingFormat::VertexElementType;
-	if (bProceduralPrimitive)
+
+	if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::LinearSweptSphere)
+	{
+		Segment.VertexBufferStride = FHairStrandsRaytracingFormat::SizeInByte;
+		Segment.MaxVertices = RaytracingVertexCount;
+		Segment.NumPrimitives = Initializer.TotalPrimitiveCount;
+	}
+	else if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::Procedural)
 	{
 		// stride covers one AABB (which is made up of two vertices)
 		Segment.VertexBufferStride = FHairStrandsRaytracingFormat::SizeInByte * 2;
@@ -1445,7 +1540,10 @@ static void BuildHairAccelerationStructure_Strands(
 	Initializer.Segments.Add(Segment);
 
 	OutRayTracingGeometry->SetInitializer(Initializer);
-	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Immediate);
+
+	// Build inline rather than queuing through the geometry manager so the same-frame dynamic RT instance gather sees this geometry as built.
+	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
+	UpdateHairAccelerationStructure(RHICmdList, OutRayTracingGeometry, EAccelerationStructureBuildMode::Build);
 }
 
 static void BuildHairAccelerationStructure_Cards(FRHICommandList& RHICmdList,
@@ -1491,7 +1589,10 @@ static void BuildHairAccelerationStructure_Cards(FRHICommandList& RHICmdList,
 	Initializer.Segments.Add(Segment);
 
 	OutRayTracingGeometry->SetInitializer(Initializer);
-	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Immediate);
+
+	// Build inline rather than queuing through the geometry manager so the same-frame dynamic RT instance gather sees this geometry as built.
+	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
+	UpdateHairAccelerationStructure(RHICmdList, OutRayTracingGeometry, EAccelerationStructureBuildMode::Build);
 }
 
 static void BuildHairAccelerationStructure_Meshes(FRHICommandList& RHICmdList,
@@ -1532,7 +1633,10 @@ static void BuildHairAccelerationStructure_Meshes(FRHICommandList& RHICmdList,
 	Initializer.Segments.Add(Segment);
 
 	OutRayTracingGeometry->SetInitializer(Initializer);
-	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Immediate);
+
+	// Build inline rather than queuing through the geometry manager so the same-frame dynamic RT instance gather sees this geometry as built.
+	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
+	UpdateHairAccelerationStructure(RHICmdList, OutRayTracingGeometry, EAccelerationStructureBuildMode::Build);
 }
 
 void AddBuildStrandsAccelerationStructurePass(
@@ -1544,7 +1648,7 @@ void AddBuildStrandsAccelerationStructurePass(
 	FRDGBufferRef Raytracing_IndexBuffer)
 {
 	const uint32 HairLODIndex = Instance->HairGroupPublicData->GetIntLODIndex();
-	const bool bProceduralPrimitive = Instance->Strands.RenRaytracingResource->bProceduralPrimitive;
+	const EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType = Instance->Strands.RenRaytracingResource->RayTracingPrimitiveType;
 
 	FStrandsResourceBLASParameters* Parameters = GraphBuilder.AllocParameters < FStrandsResourceBLASParameters > ();
 	Parameters->PositionBuffer = Raytracing_PositionBuffer;
@@ -1554,7 +1658,7 @@ void AddBuildStrandsAccelerationStructurePass(
 		RDG_EVENT_NAME("HairStrands::UpdateBLAS(Strands)"),
 		Parameters,
 		ERDGPassFlags::NeverCull | ERDGPassFlags::Compute,
-		[Instance, HairLODIndex, bNeedUpdate, bProceduralPrimitive, ProceduralSplits](FRHICommandListImmediate& RHICmdList)
+		[Instance, HairLODIndex, bNeedUpdate, RayTracingPrimitiveType, ProceduralSplits](FRHICommandListImmediate& RHICmdList)
 		{
 			SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
 	
@@ -1564,7 +1668,13 @@ void AddBuildStrandsAccelerationStructurePass(
 				FBufferRHIRef PositionBuffer(Instance->Strands.RenRaytracingResource->PositionBuffer.Buffer->GetRHI());
 	
 				// no index buffer needed for procedural primitive
-				FBufferRHIRef IndexBuffer(bProceduralPrimitive ? nullptr : Instance->Strands.RenRaytracingResource->IndexBuffer.Buffer->GetRHI());
+				FBufferRHIRef IndexBuffer = nullptr;
+				if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::Triangle ||
+				    RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::LinearSweptSphere)
+				{
+					IndexBuffer = Instance->Strands.RenRaytracingResource->IndexBuffer.Buffer->GetRHI();
+				}
+
 				Instance->Strands.CachedProceduralSplits = ProceduralSplits;
 				BuildHairAccelerationStructure_Strands(
 					RHICmdList,
@@ -1576,7 +1686,7 @@ void AddBuildStrandsAccelerationStructurePass(
 					Instance->Debug.GroomAssetName,
 					Instance->Debug.MeshComponentName,
 					HairLODIndex,
-					bProceduralPrimitive,
+					RayTracingPrimitiveType,
 					ProceduralSplits
 				);
 			}
@@ -1819,6 +1929,7 @@ FHairGroupPublicData::FVertexFactoryInput InternalComputeHairStrandsVertexInputD
 	OutVFInput.Strands.Common.RootScale = Instance->Strands.Modifier.HairRootScale;
 	OutVFInput.Strands.Common.TipScale = Instance->Strands.Modifier.HairTipScale;
 	OutVFInput.Strands.Common.RaytracingRadiusScale = (GHairRaytracingRadiusScale > 0 ? GHairRaytracingRadiusScale : Instance->Strands.Modifier.HairRaytracingRadiusScale);
+	OutVFInput.Strands.Common.RaytracingRadiusScale /= InstanceScale; // In raytracing, the BLAS is automatically scaled by the instance transform, so cancel out the InstanceScale factor above to avoid applying it twice
 	OutVFInput.Strands.Common.Length = Instance->Strands.Modifier.HairLength;
 	OutVFInput.Strands.Common.Density = Instance->Strands.Modifier.HairShadowDensity;
 	OutVFInput.Strands.Common.Flags = 0;

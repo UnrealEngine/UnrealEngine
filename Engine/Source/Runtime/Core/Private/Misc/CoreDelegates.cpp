@@ -83,8 +83,10 @@ FCurrentlyMountedPaksDelegate& FCoreInternalDelegates::GetCurrentlyMountedPaksDe
 
 TMulticastDelegate<void(bool, int32, int32)> FCoreDelegates::OnUserLoginChangedEvent;
 TMulticastDelegate<void()> FCoreDelegates::OnSafeFrameChangedEvent;
+TMulticastDelegate<void(const ANSICHAR*, const ANSICHAR*, int32, const TCHAR*, const TCHAR*)> FCoreDelegates::OnEnsureFailed;
 TMulticastDelegate<void()> FCoreDelegates::OnHandleSystemEnsure;
 TMulticastDelegate<void()> FCoreDelegates::OnHandleSystemError;
+TMulticastDelegate<void()> FCoreDelegates::OnHandleSystemHang;
 
 TMulticastDelegate<void(AActor*)> FCoreDelegates::OnActorLabelChanged;
 
@@ -112,8 +114,12 @@ TDelegate<void(TArray<uint8>&, TArray<uint8>&)>& FCoreDelegates::GetPakSigningKe
 #if WITH_EDITOR
 	FSimpleMulticastDelegate FCoreDelegates::PreModal;
 	FSimpleMulticastDelegate FCoreDelegates::PostModal;
+	FCoreDelegates::FPrePostSlateModalWithContextDelegate FCoreDelegates::PreSlateModalWithContext;
+	FCoreDelegates::FPrePostSlateModalWithContextDelegate FCoreDelegates::PostSlateModalWithContext;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
     FSimpleMulticastDelegate FCoreDelegates::PreSlateModal;
     FSimpleMulticastDelegate FCoreDelegates::PostSlateModal;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif	//WITH_EDITOR
 #if ALLOW_OTHER_PLATFORM_CONFIG
 	TDelegate<FCoreDelegates::FCVarKeyValueMap(const FString&)> FCoreDelegates::GatherDeviceProfileCVars;
@@ -121,7 +127,9 @@ TDelegate<void(TArray<uint8>&, TArray<uint8>&)>& FCoreDelegates::GetPakSigningKe
 FSimpleMulticastDelegate FCoreDelegates::OnShutdownAfterError;
 FSimpleMulticastDelegate FCoreDelegates::OnInit;
 FSimpleMulticastDelegate FCoreDelegates::OnOutputDevicesInit;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FSimpleMulticastDelegate FCoreDelegates::OnPostEngineInit;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 FSimpleMulticastDelegate FCoreDelegates::OnAllModuleLoadingPhasesComplete;
 FSimpleMulticastDelegate FCoreDelegates::OnFEngineLoopInitComplete;
 FSimpleMulticastDelegate FCoreDelegates::OnCommandletPreMain;
@@ -177,6 +185,14 @@ TMulticastDelegate<void(FString, int, int)> FCoreDelegates::ApplicationReceivedL
 
 TMulticastDelegate<void()> FCoreDelegates::ApplicationPerformFetchDelegate;
 TMulticastDelegate<void(FString)> FCoreDelegates::ApplicationBackgroundSessionEventDelegate;
+
+TMulticastDelegate<void(bool)> FCoreDelegates::AudioFocusChangedDelegate;
+
+FSimpleMulticastDelegate& FCoreDelegates::GetOnPostEngineInit()
+{
+	static FSimpleMulticastDelegate Singleton;
+	return Singleton;
+}
 
 TTSMulticastDelegate<void(const TCHAR*, int32&)>& FCoreDelegates::TSCountPreLoadConfigFileRespondersDelegate()
 {
@@ -238,6 +254,18 @@ TTSMulticastDelegate<void(const FString&, const TSet<FString>&)>& FCoreDelegates
 	return Singleton;
 }
 
+TTSMulticastDelegate<void(const TCHAR*)>& FCoreDelegates::TSOnConfigBranchUnloaded()
+{
+	static TTSMulticastDelegate<void(const TCHAR*)> Singleton;
+	return Singleton;
+}
+
+TTSMulticastDelegate<void(const TCHAR*, float)>& FCoreDelegates::TSOnConfigBranchReloaded()
+{
+	static TTSMulticastDelegate<void(const TCHAR*, float)> Singleton;
+	return Singleton;
+}
+
 TMulticastDelegate<void(const TCHAR*, const TCHAR*, uint32, bool)> FCoreDelegates::OnApplyCVarFromIni;
 TMulticastDelegate<void(uint32, uint32)> FCoreDelegates::OnSystemResolutionChanged;
 
@@ -252,6 +280,8 @@ TMulticastDelegate<void(const TCHAR*)> FCoreDelegates::StatDisabled;
 TMulticastDelegate<void(const bool)> FCoreDelegates::StatDisableAll;
 
 TMulticastDelegate<void()> FCoreDelegates::ApplicationLicenseChange;
+TTSMulticastDelegate<void()> FCoreDelegates::ApplicationHeartbeat;
+
 TMulticastDelegate<void(EConvertibleLaptopMode)> FCoreDelegates::PlatformChangedLaptopMode;
 
 TMulticastDelegate<void()> FCoreDelegates::VRHeadsetTrackingInitializingAndNeedsHMDToBeTrackedDelegate;
@@ -306,8 +336,10 @@ TTSMulticastDelegate<void(FCoreDelegates::FExtraBinaryConfigData&)>& FCoreDelega
 	return Singleton;
 }
 
-TDelegate<void(TArrayView<const FSHAHash>, FCoreDelegates::FAttachShaderReadRequestFunc)> FCoreDelegates::PreloadPackageShaderMaps;
-TDelegate<void(TArrayView<const FSHAHash>)> FCoreDelegates::ReleasePreloadedPackageShaderMaps;
+
+TDelegate<void(TArrayView<const FShaderHash>, FCoreDelegates::FIoChunkIdResolvedFunc)> FCoreDelegates::ResolvePackageShaderMaps;
+TDelegate<void(TArrayView<const FShaderHash>, FCoreDelegates::FAttachShaderReadRequestFunc)> FCoreDelegates::PreloadPackageShaderMaps;
+TDelegate<void(TArrayView<const FShaderHash>)> FCoreDelegates::ReleasePreloadedPackageShaderMaps;
 TMulticastDelegate<void(const FLogCategoryName&, ELogVerbosity::Type, ELogVerbosity::Type)> FCoreDelegates::OnLogVerbosityChanged;
 
 TMulticastDelegate<void(bool)> FCoreDelegates::ApplicationNetworkInitializationChanged;
@@ -387,3 +419,5 @@ TMulticastDelegate<void(EForkProcessRole /* ProcessRole */)> FCoreDelegates::OnP
 FSimpleMulticastDelegate FCoreDelegates::OnChildEndFramePostFork;
 FCoreDelegates::FOnDisallowedExecCommandCalled FCoreDelegates::OnDisallowedExecCommandCalled;
 FCoreDelegates::FOnNamedCommandParsed FCoreDelegates::OnNamedCommandParsed;
+
+FSimpleMulticastDelegate FCoreDelegates::OnLowLevelMemTrackerTick;

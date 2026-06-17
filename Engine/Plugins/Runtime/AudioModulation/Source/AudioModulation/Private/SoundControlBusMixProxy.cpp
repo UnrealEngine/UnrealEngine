@@ -4,7 +4,6 @@
 #include "Audio/AudioAddressPattern.h"
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
-#include "AudioMixerTrace.h"
 #include "AudioModulation.h"
 #include "AudioModulationLogging.h"
 #include "AudioModulationProfileSerializer.h"
@@ -64,9 +63,9 @@ namespace AudioModulation
 			}
 			else
 			{
-				UE_LOG(LogAudioModulation, VeryVerbose,
-					TEXT("USoundControlBusMix '%s' has stage with no bus specified. "
-						"Mix instance initialized with stage ignored."),
+				UE_LOGF(LogAudioModulation, VeryVerbose,
+					"USoundControlBusMix '%ls' has stage with no bus specified. "
+						"Mix instance initialized with stage ignored.",
 					*InBusMix.GetFullName());
 			}
 		}
@@ -189,7 +188,7 @@ namespace AudioModulation
 			}
 			else
 			{
-				UE_LOG(LogAudioModulation, Warning, TEXT("Bus '%s' Not currently applied to Bus Mix '%s'. Please ensure that all your Mix Profiles have the same Control Buses."), *NewStage.Address, *BusMixName);
+				UE_LOGF(LogAudioModulation, Warning, "Bus '%ls' Not currently applied to Bus Mix '%ls'. Please ensure that all your Mix Profiles have the same Control Buses.", *NewStage.Address, *BusMixName);
 			}
 		}
 	}
@@ -234,7 +233,7 @@ namespace AudioModulation
 			TimeRemaining -= InElapsed;
 			if (TimeRemaining <= 0.0)
 			{
-				UE_LOG(LogAudioModulation, Display, TEXT("Automatically deactivating mix after %.3f seconds"), FMath::Max(Duration, 0));
+				UE_LOGF(LogAudioModulation, Display, "Automatically deactivating mix after %.3f seconds", FMath::Max(Duration, 0));
 				SetStopping();
 			}
 		}
@@ -270,13 +269,6 @@ namespace AudioModulation
 		if (bRequestStop)
 		{
 			Status = EStatus::Stopped;
-			
-#if	UE_AUDIO_PROFILERTRACE_ENABLED
-			UE_TRACE_LOG(Audio, ModulatingSourceDeactivate, AudioChannel)
-				<< ModulatingSourceDeactivate.DeviceId(ModSystem->GetAudioDeviceId())
-				<< ModulatingSourceDeactivate.SourceId(GetId())
-				<< ModulatingSourceDeactivate.Timestamp(FPlatformTime::Cycles64());
-#endif
 		}
 	}
 

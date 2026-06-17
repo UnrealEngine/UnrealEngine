@@ -36,7 +36,7 @@ public:
 	explicit FNiagaraCrashReporterScope(const FNiagaraSystemInstance* Inst) {}
 	explicit FNiagaraCrashReporterScope(const FNiagaraSystemSimulation* Sim) {}
 	explicit FNiagaraCrashReporterScope(const UNiagaraSystem* System) {}
-	~FNiagaraCrashReporterScope() {}
+	~FNiagaraCrashReporterScope() = default;
 };
 
 #endif //WITH_NIAGARA_CRASHREPORTER

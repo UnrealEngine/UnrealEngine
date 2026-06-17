@@ -127,8 +127,8 @@ public:
 
 // A scope macro used to construct a scene render group scope.
 #define SCENE_RENDER_GROUP_SCOPE(SceneRenderBuilder, Name, Flags) \
-	FSceneRenderGroupScope PREPROCESSOR_JOIN(__SceneRenderGroup_ScopeRef_,__LINE__)( \
-		  (SceneRenderBuilder)                                                       \
-		, Forward<FString&&>(Name)                                                   \
-		, Flags                                                                      \
+	FSceneRenderGroupScope UE_JOIN(__SceneRenderGroup_ScopeRef_,__LINE__)( \
+		  (SceneRenderBuilder)                                             \
+		, Forward<FString&&>(Name)                                         \
+		, Flags                                                            \
 	)

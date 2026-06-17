@@ -49,6 +49,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = MeshElementVisualization, meta = (EditCondition = "bVisible"))
 	bool bShowColorSeams = true;
 
+	/** Should polygroup boundary edges be shown */
+	UPROPERTY(EditAnywhere, Category = MeshElementVisualization, meta = (EditCondition = "bVisible"))
+	bool bShowGroupBoundaries = false;
+
 	/** Helper function to set all the bShow... booleans to the same value. */
 	UE_API void ShowAllElements(bool bShow);
 
@@ -80,9 +84,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = MeshElementVisualization, AdvancedDisplay, meta = (EditCondition = "bVisible"))
 	FColor ColorSeamColor = FColor(46, 204, 113);
 
+	/** Color of polygroup boundary edges */
+	UPROPERTY(EditAnywhere, Category = MeshElementVisualization, AdvancedDisplay, meta = (EditCondition = "bVisible"))
+	FColor GroupBoundaryColor = FColor(220, 100, 220);
+
 	/** Depth bias used to slightly shift depth of lines */
 	UPROPERTY(EditAnywhere, Category = MeshElementVisualization, AdvancedDisplay, meta = (UIMin = -2.0, UIMax = 2.0, EditCondition = "bVisible"))
-	float DepthBias = 0.2;
+	float DepthBias = 0.2f;
 
 	//~ Will be removed- generally not desirable with percentage-wise depth offset
 	UPROPERTY()

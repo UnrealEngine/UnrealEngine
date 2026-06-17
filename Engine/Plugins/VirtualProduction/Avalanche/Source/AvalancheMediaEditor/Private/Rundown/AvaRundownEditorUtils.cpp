@@ -125,7 +125,7 @@ namespace UE::AvaRundownEditor::Utils::Private
 			DestinationPage.SetTemplateId(InTemplateId);
 			return true;
 		}
-		UE_LOG(LogAvaRundown, Error, TEXT("Failed to copy page in place: page id %d is not found in destination rundown."), InPageId);
+		UE_LOGF(LogAvaRundown, Error, "Failed to copy page in place: page id %d is not found in destination rundown.", InPageId);
 		return false;
 	}
 }
@@ -243,14 +243,14 @@ TArray<FAvaRundownPage> UE::AvaRundownEditor::Utils::DeserializePagesFromJson(co
 
 	if (!FJsonSerializer::Deserialize(Reader, RootJsonObject))
 	{
-		UE_LOG(LogAvaRundown, Warning, TEXT("Unable to serialize the pasted text into Json format"));
+		UE_LOGF(LogAvaRundown, Warning, "Unable to serialize the pasted text into Json format");
 		return {};
 	}
 
 	const TArray<TSharedPtr<FJsonValue>>* PageEntries;
 	if (!RootJsonObject->TryGetArrayField(Private::PageEntriesName, PageEntries))
 	{
-		UE_LOG(LogAvaRundown, Warning, TEXT("Missing %s entry field in pasted text"), *Private::PageEntriesName);
+		UE_LOGF(LogAvaRundown, Warning, "Missing %ls entry field in pasted text", *Private::PageEntriesName);
 		return {};
 	}
 
@@ -260,7 +260,7 @@ TArray<FAvaRundownPage> UE::AvaRundownEditor::Utils::DeserializePagesFromJson(co
 	{
 		if (!PageEntry.IsValid() || PageEntry->Type != EJson::Object)
 		{
-			UE_LOG(LogAvaRundown, Warning, TEXT("Invalid page entry. Not an object"));
+			UE_LOGF(LogAvaRundown, Warning, "Invalid page entry. Not an object");
 			continue;
 		}
 
@@ -274,7 +274,7 @@ TArray<FAvaRundownPage> UE::AvaRundownEditor::Utils::DeserializePagesFromJson(co
 		}
 		else
 		{
-			UE_LOG(LogAvaRundown, Warning, TEXT("Unable to convert Page Entry Json Object to Motion Design Page Struct"));
+			UE_LOGF(LogAvaRundown, Warning, "Unable to convert Page Entry Json Object to Motion Design Page Struct");
 		}
 	}
 	return Pages;
@@ -647,7 +647,7 @@ bool UE::AvaRundownEditor::Utils::ForceUpdatePageSummary(int32 InPageId, UAvaRun
 				if (!AllControllerValuesBackup.SetControllerValue(Controller->Id, Preset, /*bInIsDefault*/ false))
 				{
 					// Don't risk stomping preset controllers.
-					UE_LOG(LogAvaRundown, Error, TEXT("Unable to backup preset controllers. Aborting page summary update."));
+					UE_LOGF(LogAvaRundown, Error, "Unable to backup preset controllers. Aborting page summary update.");
 					return false;
 				}
 			}

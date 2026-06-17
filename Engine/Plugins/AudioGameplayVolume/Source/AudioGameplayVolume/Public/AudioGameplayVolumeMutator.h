@@ -43,18 +43,6 @@ struct FAudioProxyActiveSoundParams
 };
 
 /**
- *  FAudioProxyMutatorPriorities - Used for finding the highest priority mutators on a proxy
- */
-struct FAudioProxyMutatorPriorities
-{
-	using PayloadFlags = AudioGameplay::EComponentPayload;
-
-	TMap<FName, int32> PriorityMap;
-	PayloadFlags PayloadType = PayloadFlags::AGCP_None;
-	bool bFilterPayload = true;
-};
-
-/**
  *  FProxyVolumeMutator - An audio thread representation of the payload for an AudioGameplayVolumeComponent.
  */
 class FProxyVolumeMutator : public TSharedFromThis<FProxyVolumeMutator>
@@ -66,10 +54,7 @@ public:
 
 	using PayloadFlags = AudioGameplay::EComponentPayload;
 
-	UE_API virtual void UpdatePriority(FAudioProxyMutatorPriorities& Priorities) const;
-	UE_API virtual bool CheckPriority(const FAudioProxyMutatorPriorities& Priorities) const;
-
-	UE_API virtual void Apply(FInteriorSettings& InteriorSettings) const;
+	virtual void Apply(FInteriorSettings& InteriorSettings) const;
 	virtual void Apply(FAudioProxyActiveSoundParams& Params) const {}
 	virtual void Apply(FAudioGameplayVolumeListener& Listener) const {}
 

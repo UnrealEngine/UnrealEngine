@@ -14,17 +14,22 @@ namespace UE::PixelStreaming2
 	{
 		ParseFilterString(UPixelStreaming2PluginSettings::CVarEpicRtcLogFilter.GetValueOnAnyThread());
 
-		if (UPixelStreaming2PluginSettings::FDelegates* Delegates = UPixelStreaming2PluginSettings::Delegates())
+		if (UPixelStreaming2PluginSettings::FDelegates* Delegates = UPixelStreaming2PluginSettings::Delegates(); Delegates)
 		{
 			EpicRtcLogFilterChangedHandle = Delegates->OnEpicRtcLogFilterChanged.AddRaw(this, &FEpicRtcLogFilter::OnEpicRtcLogFilterChanged);
 		}
 	}
 
+	FEpicRtcLogFilter::FEpicRtcLogFilter(const TArray<FRegexPattern>& RegexPatterns)
+		: RegexPatterns(RegexPatterns)
+	{
+	}
+
 	FEpicRtcLogFilter::~FEpicRtcLogFilter()
 	{
-		if (UPixelStreaming2PluginSettings::FDelegates* Delegates = UPixelStreaming2PluginSettings::Delegates())
+		if (UPixelStreaming2PluginSettings::FDelegates* Delegates = UPixelStreaming2PluginSettings::Delegates(); Delegates && EpicRtcLogFilterChangedHandle.IsValid())
 		{
-			Delegates->OnSimulcastEnabledChanged.Remove(EpicRtcLogFilterChangedHandle);
+			Delegates->OnEpicRtcLogFilterChanged.Remove(EpicRtcLogFilterChangedHandle);
 		}
 	}
 

@@ -136,6 +136,8 @@ struct FShowUserProfile
 class IUserInfo
 {
 public:
+	virtual ~IUserInfo() = default;
+
 	/*
 	 * Queries the user info for a list of account ids.
 	 * Upon success, user info can be accessed with GetUserInfo.

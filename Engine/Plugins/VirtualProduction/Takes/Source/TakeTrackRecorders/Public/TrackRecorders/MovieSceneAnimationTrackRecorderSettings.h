@@ -6,7 +6,8 @@
 #include "Misc/FrameRate.h"
 #include "MovieSceneTrackRecorderSettings.h"
 #include "Curves/RichCurve.h"
-#include "AnimationRecorder.h"
+#include "TimecodeBoneMethod.h"
+
 #include "MovieSceneAnimationTrackRecorderSettings.generated.h"
 
 #define UE_API TAKETRACKRECORDERS_API
@@ -18,7 +19,9 @@ class UMovieSceneAnimationTrackRecorderEditorSettings : public UMovieSceneTrackR
 public:
 	UE_API UMovieSceneAnimationTrackRecorderEditorSettings(const FObjectInitializer& ObjInit);
 
+#if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
 
 	/** Name of the recorded animation track. */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Animation Recorder Settings", meta = (NamingTokens))
@@ -65,6 +68,10 @@ public:
 	/** If true we remove the root animation and move it to a transform track, if false we leave it on the root bone in the anim sequence*/
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Animation Recorder Settings")
 	bool bRemoveRootAnimation;
+
+	/** If true we set the retarget source asset on the saved anim sequence, if not we do not*/
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Animation Recorder Settings")
+	bool bSetRetargetSourceAsset;
 
 	/** The method to record timecode values onto bones */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Animation Recorder Settings", meta = (ShowOnlyInnerProperties))

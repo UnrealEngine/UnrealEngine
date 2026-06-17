@@ -91,13 +91,13 @@ void FPatchCheck::RefreshConfig()
 
 	GConfig->GetBool(TEXT("PatchCheck"), TEXT("bPlatformEnvironmentDetectionEnabled"), bPlatformEnvironmentDetectionEnabled, GEngineIni);
 
-	UE_LOG(LogPatchCheck, VeryVerbose, TEXT("[%hs] [bCheckPlatformOSSForUpdate=%s], [bCheckOSSForUpdate=%s], [bPlatformEnvironmentDetectionEnabled=%s]"),
+	UE_LOGF(LogPatchCheck, VeryVerbose, "[%s] [bCheckPlatformOSSForUpdate=%ls], [bCheckOSSForUpdate=%ls], [bPlatformEnvironmentDetectionEnabled=%ls]",
 		__FUNCTION__, *LexToString(bCheckPlatformOSSForUpdate), *LexToString(bCheckOSSForUpdate), *LexToString(bPlatformEnvironmentDetectionEnabled));
 }
 
 void FPatchCheck::OnDetectPlatformEnvironmentComplete(const FOnlineError& Result)
 {
-	UE_LOG(LogPatchCheck, VeryVerbose, TEXT("[%hs] [Result=%s]"), __FUNCTION__, *Result.ToLogString());
+	UE_LOGF(LogPatchCheck, VeryVerbose, "[%s] [Result=%ls]", __FUNCTION__, *Result.ToLogString());
 	if (TSharedPtr<IPatchCheckStatsCollector> StrongStats = Stats.Pin())
 	{
 		StrongStats->OnPatchCheckStep_DetectEnvironmentComplete(Result.WasSuccessful(), Result.ToLogString());
@@ -112,20 +112,20 @@ void FPatchCheck::OnDetectPlatformEnvironmentComplete(const FOnlineError& Result
 	{
 		if (Result.GetErrorCode().Contains(TEXT("getUserAccessCode failed : 0x8055000f"), ESearchCase::IgnoreCase))
 		{
-			UE_LOG(LogPatchCheck, Warning, TEXT("[%hs] Failed to complete login because patch is required"), __FUNCTION__);
+			UE_LOGF(LogPatchCheck, Warning, "[%s] Failed to complete login because patch is required", __FUNCTION__);
 			PatchCheckComplete(EPatchCheckResult::PatchRequired);
 		}
 		else
 		{
 			if (Result.GetErrorCode().Contains(TEXT("com.epicgames.identity.notloggedin"), ESearchCase::IgnoreCase))
 			{
-				UE_LOG(LogPatchCheck, Warning, TEXT("[%hs] Failed to detect online environment for the platform, no user signed in"), __FUNCTION__);
+				UE_LOGF(LogPatchCheck, Warning, "[%s] Failed to detect online environment for the platform, no user signed in", __FUNCTION__);
 				PatchCheckComplete(EPatchCheckResult::NoLoggedInUser);
 			}
 			else
 			{
 				// just a platform env error, assume production and keep going
-				UE_LOG(LogPatchCheck, Warning, TEXT("[%hs] Failed to detect online environment for the platform"), __FUNCTION__);
+				UE_LOGF(LogPatchCheck, Warning, "[%s] Failed to detect online environment for the platform", __FUNCTION__);
 				bPlatformEnvironmentDetected = true;
 				HandleOSSPatchCheck();
 			}
@@ -135,7 +135,7 @@ void FPatchCheck::OnDetectPlatformEnvironmentComplete(const FOnlineError& Result
 
 void FPatchCheck::StartPatchCheck()
 {
-	UE_LOG(LogPatchCheck, VeryVerbose, TEXT("[%hs] [bIsCheckInProgress=%s], [bPlatformEnvironmentDetectionEnabled=%s], [bPlatformEnvironmentDetected=%s]"),
+	UE_LOGF(LogPatchCheck, VeryVerbose, "[%s] [bIsCheckInProgress=%ls], [bPlatformEnvironmentDetectionEnabled=%ls], [bPlatformEnvironmentDetected=%ls]",
 		__FUNCTION__, *LexToString(bIsCheckInProgress), *LexToString(bPlatformEnvironmentDetectionEnabled), *LexToString(bPlatformEnvironmentDetected));
 	if (bIsCheckInProgress)
 		return;
@@ -168,7 +168,7 @@ void FPatchCheck::StartPatchCheck()
 
 void FPatchCheck::HandleOSSPatchCheck()
 {
-	UE_LOG(LogPatchCheck, VeryVerbose, TEXT("[%hs]"), __FUNCTION__);
+	UE_LOGF(LogPatchCheck, VeryVerbose, "[%s]", __FUNCTION__);
 	if (bCheckPlatformOSSForUpdate && IOnlineSubsystem::GetByPlatform() != nullptr)
 	{
 		bIsCheckInProgress = true;
@@ -181,7 +181,7 @@ void FPatchCheck::HandleOSSPatchCheck()
 	}
 	else
 	{
-		UE_LOG(LogPatchCheck, Warning, TEXT("Patch check disabled for both Platform and Default OSS"));
+		UE_LOGF(LogPatchCheck, Warning, "Patch check disabled for both Platform and Default OSS");
 	}
 }
 
@@ -202,7 +202,7 @@ void FPatchCheck::RegisterStatsCollector(const TSharedPtr<IPatchCheckStatsCollec
 
 void FPatchCheck::StartPlatformOSSPatchCheck()
 {
-	UE_LOG(LogPatchCheck, VeryVerbose, TEXT("[%hs]"), __FUNCTION__);
+	UE_LOGF(LogPatchCheck, VeryVerbose, "[%s]", __FUNCTION__);
 	if (TSharedPtr<IPatchCheckStatsCollector> StrongStats = Stats.Pin())
 	{
 		StrongStats->OnPatchCheckStep_CheckPlatformPatchStarted();
@@ -231,7 +231,7 @@ void FPatchCheck::StartPlatformOSSPatchCheck()
 		}
 		else
 		{
-			UE_LOG(LogPatchCheck, Warning, TEXT("No valid platform user id when starting patch check!"));
+			UE_LOGF(LogPatchCheck, Warning, "No valid platform user id when starting patch check!");
 			PatchResult = EPatchCheckResult::NoLoggedInUser;
 		}
 	}
@@ -246,7 +246,7 @@ void FPatchCheck::StartPlatformOSSPatchCheck()
 void FPatchCheck::StartOSSPatchCheck()
 {
 	const bool bSkipPatchCheck = SkipPatchCheck();
-	UE_LOG(LogPatchCheck, Verbose, TEXT("[%hs] [bSkipPatchCheck=%s]"), __FUNCTION__, *LexToString(bSkipPatchCheck));
+	UE_LOGF(LogPatchCheck, Verbose, "[%s] [bSkipPatchCheck=%ls]", __FUNCTION__, *LexToString(bSkipPatchCheck));
 	if (TSharedPtr<IPatchCheckStatsCollector> StrongStats = Stats.Pin())
 	{
 		StrongStats->OnPatchCheckStep_CheckOnlineServicePatchStarted();
@@ -328,7 +328,7 @@ bool FPatchCheck::SkipPatchCheck() const
 	const bool bForceSkipCheck = FParse::Param(FCommandLine::Get(), TEXT("SkipPatchCheck"));
 	const bool bSkipPatchCheck = !bForcePatchCheck && (!bEnvironmentWantsPatchCheck || bSkipDueToEditor || bSkipDueToDedicatedServer || bForceSkipCheck || bSkipDueToUnattended);
 
-	UE_LOG(LogPatchCheck, VeryVerbose, TEXT("[%hs] [bSkipPatchCheck=%s], [bForcePatchCheck=%s], [bEnvironmentWantsPatchCheck=%s], [bSkipDueToEditor=%s], [bSkipDueToDedicatedServer=%s], [bForceSkipCheck=%s], [bSkipDueToUnattended=%s]"),
+	UE_LOGF(LogPatchCheck, VeryVerbose, "[%s] [bSkipPatchCheck=%ls], [bForcePatchCheck=%ls], [bEnvironmentWantsPatchCheck=%ls], [bSkipDueToEditor=%ls], [bSkipDueToDedicatedServer=%ls], [bForceSkipCheck=%ls], [bSkipDueToUnattended=%ls]",
 		__FUNCTION__, *LexToString(bSkipPatchCheck), *LexToString(bForcePatchCheck), *LexToString(bEnvironmentWantsPatchCheck), *LexToString(bSkipDueToEditor), *LexToString(bSkipDueToDedicatedServer), *LexToString(bForceSkipCheck), *LexToString(bSkipDueToUnattended));
 
 	return bSkipPatchCheck;
@@ -367,7 +367,7 @@ void FPatchCheck::OnCheckForPatchComplete(const FUniqueNetId& UniqueId, EUserPri
 	static bool bPatchCheckMockFailure = FParse::Param(FCommandLine::Get(), TEXT("PatchCheckMockFailure"));
 	if (bPatchCheckMockFailure)
 	{
-		UE_LOG(LogPatchCheck, Log, TEXT("[%hs] Simulating patch check failure."), __FUNCTION__);
+		UE_LOGF(LogPatchCheck, Log, "[%s] Simulating patch check failure.", __FUNCTION__);
 		Result = EPatchCheckResult::PatchCheckFailure;
 	}
 
@@ -375,12 +375,12 @@ void FPatchCheck::OnCheckForPatchComplete(const FUniqueNetId& UniqueId, EUserPri
 	static bool bPatchCheckMockPatchRequired = FParse::Param(FCommandLine::Get(), TEXT("PatchCheckMockPatchRequired"));
 	if (bPatchCheckMockPatchRequired)
 	{
-		UE_LOG(LogPatchCheck, Log, TEXT("[%hs] Simulating required patch available."), __FUNCTION__);
+		UE_LOGF(LogPatchCheck, Log, "[%s] Simulating required patch available.", __FUNCTION__);
 		Result = EPatchCheckResult::PatchRequired;
 	}
 #endif
 
-	UE_LOG(LogPatchCheck, Verbose, TEXT("[%hs] [Type=%s], [Privilege=%s], [PrivilegeResult=%s], [PrivilegeResultValue=%d], [PatchCheckResult=%s]"),
+	UE_LOGF(LogPatchCheck, Verbose, "[%s] [Type=%ls], [Privilege=%ls], [PrivilegeResult=%ls], [PrivilegeResultValue=%d], [PatchCheckResult=%ls]",
 		__FUNCTION__, bConsoleCheck ? TEXT("PlatformOSS") : TEXT("DefaultOSS"), *ToDebugString(Privilege), *ToDebugString(static_cast<IOnlineIdentity::EPrivilegeResults>(PrivilegeResult)), PrivilegeResult, LexToString(Result));
 
 	// Publish stats.
@@ -407,7 +407,7 @@ void FPatchCheck::OnCheckForPatchComplete(const FUniqueNetId& UniqueId, EUserPri
 			{
 				return CachedSuccess.IsSet() ? FString::Printf(TEXT("%f seconds ago"), FPlatformTime::Seconds() - CachedSuccess->ResultTime) : TEXT("Never");
 			};
-			UE_LOG(LogPatchCheck, Log, TEXT("[%hs] Remapping failure to NoPatchRequired. [Type=%s], [LastSuccess=%s]"),
+			UE_LOGF(LogPatchCheck, Log, "[%s] Remapping failure to NoPatchRequired. [Type=%ls], [LastSuccess=%ls]",
 				__FUNCTION__, bConsoleCheck ? TEXT("PlatformOSS") : TEXT("DefaultOSS"), *GetLastSuccessString(PreviousCachedSuccess));
 			Result = EPatchCheckResult::NoPatchRequired;
 		}
@@ -431,7 +431,7 @@ void FPatchCheck::OnCheckForPatchComplete(const FUniqueNetId& UniqueId, EUserPri
 
 void FPatchCheck::PatchCheckComplete(EPatchCheckResult PatchResult)
 {
-	UE_LOG(LogPatchCheck, Log, TEXT("[%hs] [PatchResult=%s]"), __FUNCTION__, LexToString(PatchResult));
+	UE_LOGF(LogPatchCheck, Log, "[%s] [PatchResult=%ls]", __FUNCTION__, LexToString(PatchResult));
 	if (TSharedPtr<IPatchCheckStatsCollector> StrongStats = Stats.Pin())
 	{
 		StrongStats->OnPatchCheckComplete(PatchResult);

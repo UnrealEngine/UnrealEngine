@@ -334,14 +334,14 @@ bool UWorldPartitionLevelStreamingPolicy::RemoveExternalStreamingObject(URuntime
 		if (TWeakObjectPtr<URuntimeHashExternalStreamingObjectBase>* RemovedExternalStreamingObjectPtr = SubObjectsToExternalStreamingObjectsRemapping.Find(Pair.Key))
 		{
 			TWeakObjectPtr<URuntimeHashExternalStreamingObjectBase> RemovedExternalStreamingObject = *RemovedExternalStreamingObjectPtr;
-			UE_CLOG(RemovedExternalStreamingObject != ExternalStreamingObject, LogWorldPartition, Log, TEXT("Mismatch in SubObjectsToExternalStreamingObjectsRemapping map. Found: %s. Expected: %s"),
+			UE_CLOGF(RemovedExternalStreamingObject != ExternalStreamingObject, LogWorldPartition, Log, "Mismatch in SubObjectsToExternalStreamingObjectsRemapping map. Found: %ls. Expected: %ls",
 				(RemovedExternalStreamingObject.IsValid() && RemovedExternalStreamingObject->GetPackage()) ? *RemovedExternalStreamingObject->GetPackage()->GetName() : TEXT("<Invalid>"),
 				ExternalStreamingObject->GetPackage() ? *ExternalStreamingObject->GetPackage()->GetName() : TEXT("<Invalid>"));
 			SubObjectsToExternalStreamingObjectsRemapping.Remove(Pair.Key);
 		}
 		else
 		{
-			UE_LOG(LogWorldPartition, Log, TEXT("Mismatch in SubObjectsToExternalStreamingObjectsRemapping map. Subobject %s not found"), *Pair.Key.ToString());
+			UE_LOGF(LogWorldPartition, Log, "Mismatch in SubObjectsToExternalStreamingObjectsRemapping map. Subobject %ls not found", *Pair.Key.ToString());
 		}
 	}
 

@@ -46,6 +46,7 @@ protected:
 	virtual bool PostInitializeCaptureViewport(TSharedPtr<FSceneViewport>& InSceneViewport) override;
 	virtual bool UpdateSceneViewportImpl(TSharedPtr<FSceneViewport>& InSceneViewport) override;
 	virtual bool UpdateRenderTargetImpl(UTextureRenderTarget2D* InRenderTarget) override;
+	virtual bool UpdateMediaTextureImpl(UMediaTexture* InMediaTexture) override;
 	virtual bool UpdateAudioDeviceImpl(const FAudioDeviceHandle& InAudioDeviceHandle) override;
 	virtual void StopCaptureImpl(bool bAllowPendingFrameToBeProcess) override;
 	virtual void PostCaptureCleanupImpl() override;
@@ -63,6 +64,12 @@ protected:
 	virtual bool SupportsAnyThreadCapture() const override;
 	virtual const FMatrix& GetRGBToYUVConversionMatrix() const override;
 	virtual void WaitForGPU(FRHITexture* InRHITexture) override;
+
+#if WITH_EDITOR
+	virtual FString GetAnalyticsEventPrefix() const override;
+	virtual void GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const override;
+#endif
+
 private:
 	struct FAjaOutputCallback;
 	friend FAjaOutputCallback;

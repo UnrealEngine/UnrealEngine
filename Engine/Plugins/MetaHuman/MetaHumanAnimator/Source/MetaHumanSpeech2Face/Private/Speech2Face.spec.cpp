@@ -105,7 +105,7 @@ void TSpeech2FaceTest::GenerateValidationData(const FString& InPathToJson, const
 {
 	TSharedRef<FJsonObject> RootJsonObject = MakeShareable(new FJsonObject());
 	TSharedRef<FJsonObject> SequenceJsonObject = MakeShareable(new FJsonObject());
-	RootJsonObject->SetObjectField("sequence", SequenceJsonObject);
+	RootJsonObject->SetObjectField(TEXT("sequence"), SequenceJsonObject);
 
 	for (int32 FrameIndex = 0; FrameIndex < InValidationData.Num(); ++FrameIndex)
 	{
@@ -143,13 +143,13 @@ bool TSpeech2FaceTest::LoadValidationDataFromJsonFile(const FString& InPathToJso
 	for (int32 I = 0; I < FrameCountJson; ++I)
 	{
 		TSharedPtr<FJsonObject> FrameObject = SequenceObject->GetObjectField(FString::FromInt(I));
-		TArray<FString> FrameObjectKeys;
+		TArray<FJsonObject::FStringType> FrameObjectKeys;
 		FrameObject->Values.GetKeys(FrameObjectKeys);
 
 		FSpeech2Face::FAnimationFrame AnimFrame;
-		for (const FString& Key : FrameObjectKeys)
+		for (const FJsonObject::FStringType& Key : FrameObjectKeys)
 		{
-			AnimFrame.Add(Key, static_cast<float>(FrameObject->GetNumberField(Key)));
+			AnimFrame.Add(FString(Key), static_cast<float>(FrameObject->GetNumberField(Key)));
 		}
 		OutValidationData.Emplace(MoveTemp(AnimFrame));
 	}

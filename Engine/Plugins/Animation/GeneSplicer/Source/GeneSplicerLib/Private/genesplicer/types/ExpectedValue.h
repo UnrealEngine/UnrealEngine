@@ -9,7 +9,9 @@ struct ExpectedValue {
     T expected;
     T got;
 
-    explicit ExpectedValue(const T& value) : expected{value}, got{} {
+    explicit ExpectedValue(const T& value) :
+        expected{value},
+        got{} {
     }
 
     template<class Archive>
@@ -28,7 +30,6 @@ struct ExpectedValue {
     bool matches() const {
         return (expected == got);
     }
-
 };
 
 }  // namespace gs4

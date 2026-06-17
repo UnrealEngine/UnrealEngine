@@ -28,11 +28,11 @@ UTransformableHandle* UConstraintsScriptingLibrary::CreateTransformableHandle(UW
 	{
 		if (InAttachmentName == NAME_None)
 		{
-			UE_LOG(LogTemp, Error, TEXT("CreateTransformableHandle: InObject in null."));
+			UE_LOGF(LogTemp, Error, "CreateTransformableHandle: InObject in null.");
 		}
 		else
 		{
-			UE_LOG(LogTemp, Error, TEXT("CreateTransformableHandle ('%s'): InObject in null."), *InAttachmentName.ToString());
+			UE_LOGF(LogTemp, Error, "CreateTransformableHandle ('%ls'): InObject in null.", *InAttachmentName.ToString());
 		}
 		return nullptr;	
 	}
@@ -44,7 +44,7 @@ UTransformableHandle* UConstraintsScriptingLibrary::CreateTransformableHandle(UW
 		return CreateFunction(InObject, InAttachmentName);
 	}
 
-	UE_LOG(LogTemp, Error, TEXT("CreateTransformableHandle: Object Class '%s' not supported."), *InObject->GetClass()->GetName());
+	UE_LOGF(LogTemp, Error, "CreateTransformableHandle: Object Class '%ls' not supported.", *InObject->GetClass()->GetName());
 	return nullptr;
 }
 
@@ -62,20 +62,20 @@ bool UConstraintsScriptingLibrary::AddConstraint(UWorld* InWorld, UTransformable
 {
 	if (!InWorld)
 	{
-		UE_LOG(LogTemp, Error, TEXT("AddConstraint: Need Valid World."));
+		UE_LOGF(LogTemp, Error, "AddConstraint: Need Valid World.");
 		return false;
 	}
 	
 	if (!InConstraint)
 	{
-		UE_LOG(LogTemp, Error, TEXT("AddConstraint: InConstraint is null."));
+		UE_LOGF(LogTemp, Error, "AddConstraint: InConstraint is null.");
 		return false;
 	}
 	
 	const bool bAdded = UE::TransformConstraintUtil::AddConstraint(InWorld, InParentHandle, InChildHandle,InConstraint, bMaintainOffset);
 	if (!bAdded)
 	{
-		UE_LOG(LogTemp, Error, TEXT("AddConstraint: Constraint not added"));
+		UE_LOGF(LogTemp, Error, "AddConstraint: Constraint not added");
 		return false;
 	}
 	

@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Resources;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-[assembly: NeutralResourcesLanguage("en-US")]
+[assembly: Parallelize(Workers = 0, Scope = ExecutionScope.MethodLevel)]

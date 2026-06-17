@@ -146,7 +146,6 @@ namespace Electra
 	FOutputHandlerAudio::~FOutputHandlerAudio()
 	{
 		AudioVars.Reset();
-		// TBD: Would there be a reason to explicitly unbind the delegates or reset the output sample pool?
 	}
 
 	bool FOutputHandlerAudio::PreparePool(const FParamDict& InParameters)
@@ -202,10 +201,14 @@ namespace Electra
 		}
 		PendingOutputSamplesLock.Unlock();
 
-		// Notify the registered sample flush delegate.
-		if (!bIsDetached)
+		// Flush any samples in the media queue.
+		auto MediaSamples = CurrentMediaSamples;
+		if (MediaSamples.IsValid())
 		{
-			OutputQueueFlushSamplesDelegate().ExecuteIfBound();
+			TRange<FTimespan> AllTime(FTimespan::MinValue(), FTimespan::MaxValue());
+			TSharedPtr<IMediaAudioSample, ESPMode::ThreadSafe> FlushSample;
+			while(MediaSamples->FetchAudio(AllTime, FlushSample))
+			{ }
 		}
 
 		// Anything that has not been returned by now we drop from the sample info stats.
@@ -232,29 +235,10 @@ namespace Electra
 		OutputAudioSamplePool = MoveTemp(InOutputAudioSamplePool);
 	}
 
-	void FOutputHandlerAudio::DetachPlayer()
-	{
-		bIsDetached = true;
-	}
-
-	FOutputHandlerAudio::FCanOutputQueueReceive& FOutputHandlerAudio::CanOutputQueueReceiveDelegate()
-	{
-		return CanOutputQueueReceiveDlg;
-	}
-
-	FOutputHandlerAudio::FOutputQueueReceiveSample& FOutputHandlerAudio::OutputQueueReceiveSampleDelegate()
-	{
-		return OutputQueueReceiveSampleDlg;
-	}
-
-	FOutputHandlerAudio::FOutputQueueFlushSamples& FOutputHandlerAudio::OutputQueueFlushSamplesDelegate()
-	{
-		return OutputQueueFlushSamplesDlg;
-	}
-
 	bool FOutputHandlerAudio::CanReceiveOutputSample()
 	{
-		if (bIsDetached)
+		auto MediaSamples = CurrentMediaSamples;
+		if (!MediaSamples.IsValid())
 		{
 			return false;
 		}
@@ -266,7 +250,7 @@ namespace Electra
 		{
 			return false;
 		}
-		CanOutputQueueReceiveDelegate().ExecuteIfBound(bCanRcv, 1 + NumPendingOutputSamples);
+		bCanRcv = MediaSamples->CanReceiveAudioSamples(1 + NumPendingOutputSamples);
 		return bCanRcv;
 	}
 
@@ -282,7 +266,8 @@ namespace Electra
 
 	void FOutputHandlerAudio::ReturnOutputSample(FElectraAudioSamplePtr InAudioSampleToReturn, EReturnSampleType InSendToOutputQueueType)
 	{
-		if (InAudioSampleToReturn && InSendToOutputQueueType != EReturnSampleType::DontSendToQueue && !bIsDetached)
+		auto MediaSamples = CurrentMediaSamples;
+		if (InAudioSampleToReturn && InSendToOutputQueueType != EReturnSampleType::DontSendToQueue && MediaSamples.IsValid())
 		{
 			TArray<FElectraAudioSamplePtr> ProcessedSampleBlocks;
 			double Rate = GetPlayRateScale();
@@ -327,11 +312,14 @@ namespace Electra
 
 	void FOutputHandlerAudio::SendPendingSamples()
 	{
+		auto MediaSamples = CurrentMediaSamples;
+		if (!MediaSamples.IsValid())
+		{
+			return;
+		}
 		while(bSendOutput)
 		{
-			bool bCanRcv = false;
-			CanOutputQueueReceiveDelegate().ExecuteIfBound(bCanRcv, 1);
-			if (!bCanRcv)
+			if (!MediaSamples->CanReceiveAudioSamples(1))
 			{
 				return;
 			}
@@ -346,9 +334,9 @@ namespace Electra
 				FPendingSample ps = PendingOutputSamples[0];
 				PendingOutputSamples.RemoveAt(0);
 				PendingOutputSamplesLock.Unlock();
-				if (!bIsDetached && !ps.SampleInfo.bIsDummy)
+				if (!ps.SampleInfo.bIsDummy)
 				{
-					OutputQueueReceiveSampleDelegate().ExecuteIfBound(MoveTemp(ps.Sample));
+					MediaSamples->AddAudio(ps.Sample.ToSharedRef());
 				}
 				ps.Sample.Reset();
 			}
@@ -727,7 +715,7 @@ namespace Electra
 							FSampleBlockInfo si = SampleBlockInfos[0];
 							SampleBlockInfos.RemoveAt(0);
 							NewSample->SetParameters(si.SampleRate, si.Timestamp, si.Duration);
-//UE_LOG(LogTemp, Log, TEXT("%lld (%lld): %u -> %u"), (long long int)si.Timestamp.GetTime().GetTicks(), (long long int)si.Duration.GetTicks(), si.NumFrames, NumCurrentFrames);
+//UE_LOGF(LogTemp, Log, "%lld (%lld): %u -> %u", (long long int)si.Timestamp.GetTime().GetTicks(), (long long int)si.Duration.GetTicks(), si.NumFrames, NumCurrentFrames);
 							PullOutput(NewSample, NumCurrentFrames);
 							OutProcessedSamples.Emplace(MoveTemp(NewSample));
 							bGotSample = true;
@@ -774,7 +762,7 @@ namespace Electra
 						FSampleBlockInfo si = SampleBlockInfos[0];
 						SampleBlockInfos.RemoveAt(0);
 						NewSample->SetParameters(si.SampleRate, si.Timestamp, si.Duration);
-//UE_LOG(LogTemp, Log, TEXT("%lld (%lld): %u -> %u"), (long long int)si.Timestamp.GetTime().GetTicks(), (long long int)si.Duration.GetTicks(), si.NumFrames, NumCurrentFrames);
+//UE_LOGF(LogTemp, Log, "%lld (%lld): %u -> %u", (long long int)si.Timestamp.GetTime().GetTicks(), (long long int)si.Duration.GetTicks(), si.NumFrames, NumCurrentFrames);
 						PullOutput(NewSample, NumCurrentFrames);
 						OutProcessedSamples.Emplace(MoveTemp(NewSample));
 						break;

@@ -156,6 +156,15 @@ namespace GLTF
 			bool bHasAnisotropy = false;
 		};
 
+		struct FVolume
+		{
+			FTextureMap ThicknessTexture;
+			float Thickness = 0.f;
+			float AttenuationDistance = 10.f; // Theoretically +∞, should definitely not be 0, 10.f if a good compromise as it renders no attenuation
+			FVector AttenuationColor{ 1, 1, 1 };
+			bool bHasVolume = false;
+		};
+
 		FString Name;
 
 		// PBR properties
@@ -195,6 +204,7 @@ namespace GLTF
 		bool            bHasEmissiveStrength;
 		FIridescence    Iridescence;
 		FAnisotropy		Anisotropy;
+		FVolume         Volume;
 
 		TMap<FString, FString> Extras;
 

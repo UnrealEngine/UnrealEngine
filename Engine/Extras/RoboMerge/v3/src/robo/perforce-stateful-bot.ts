@@ -151,7 +151,7 @@ export abstract class PerforceStatefulBot implements BotIPC {
 		bot.lastCl = change.change;
 	}
 
-	abstract forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock: boolean): number;
+	abstract forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock: boolean, isSkip?: boolean): number;
 	abstract setGateCl(value: number, culprit: string, reason: string): Promise<number | null>;
 
 	async _getChange(changeCl: number) : Promise<Change | string> {

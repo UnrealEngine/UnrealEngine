@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
@@ -25,7 +24,7 @@ namespace EpicGames.Horde.Projects
 			public Project(GetProjectResponse response)
 			{
 				_response = response;
-				_projectStreams = (IReadOnlyList<ProjectStream>?)response.Streams?.ConvertAll(x => new ProjectStream(x)) ?? Array.Empty<ProjectStream>();
+				_projectStreams = (IReadOnlyList<ProjectStream>?)response.Streams?.ConvertAll(x => new ProjectStream(x)) ?? [];
 			}
 		}
 
@@ -33,7 +32,7 @@ namespace EpicGames.Horde.Projects
 		{
 			readonly GetProjectStreamResponse _response;
 
-			public StreamId Id => new StreamId(_response.Id);
+			public StreamId Id => new(_response.Id);
 			public string Name => _response.Name;
 
 			public ProjectStream(GetProjectStreamResponse response)

@@ -34,7 +34,7 @@ public:
     /**
      * Constructor
      */
-    ULANG_FORCEINLINE TSPtrSetG(RawAllocatorArgsType&&... RawAllocatorArgs)
+    TSPtrSetG(RawAllocatorArgsType&&... RawAllocatorArgs)
         : Super(uLang::ForwardArg<RawAllocatorArgsType>(RawAllocatorArgs)...)
     {}
 
@@ -43,7 +43,7 @@ public:
      *
      * @param Other The source array to copy.
      */
-    ULANG_FORCEINLINE TSPtrSetG(const TSPtrSetG & Other)
+    TSPtrSetG(const TSPtrSetG & Other)
         : Super(Other)
     {
     }
@@ -55,7 +55,7 @@ public:
      * @param ExtraSlack Tells how much extra memory should be preallocated
      *                   at the end of the array in the number of elements.
      */
-    ULANG_FORCEINLINE TSPtrSetG(const TSPtrSetG & Other, int32_t ExtraSlack)
+    TSPtrSetG(const TSPtrSetG & Other, int32_t ExtraSlack)
         : Super(Other, ExtraSlack)
     {
     }
@@ -65,7 +65,7 @@ public:
      *
      * @param Other Array to move from.
      */
-    ULANG_FORCEINLINE TSPtrSetG(TSPtrSetG && Other)
+    TSPtrSetG(TSPtrSetG && Other)
         : Super(ForwardArg<Super>(Other))
     {
     }
@@ -129,7 +129,7 @@ public:
      * @returns Pointer to the first matching element, or nullptr if none is found.
      * @see Find
      */
-    ULANG_FORCEINLINE TOptional<PointerType> Find(const KeyType& Key) const
+    TOptional<PointerType> Find(const KeyType& Key) const
     {
         int32_t UpperBound = Helper::GetUpperBound(_PointerStorage, Key);
         if (UpperBound < Num())
@@ -216,7 +216,7 @@ public:
      * @return      Index to the new item
      */
     template <typename... CtorArgsType>
-    ULANG_FORCEINLINE int32_t AddNew(CtorArgsType&&... CtorArgs)
+    int32_t AddNew(CtorArgsType&&... CtorArgs)
     {
         ElementType * Item = new(_PointerStorage.GetRawAllocator()) ElementType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...);
         Item->Reference();
@@ -236,7 +236,7 @@ public:
      * @return Index to the new item
      * @see AddDefaulted, AddUnique, AddZeroed, Append, Insert
      */
-    ULANG_FORCEINLINE int32_t Add(const PointerType& Item)
+    int32_t Add(const PointerType& Item)
     {
         int32_t UpperBound = Helper::GetUpperBound(_PointerStorage, *Item);
         ULANG_ASSERTF(UpperBound == Num() || KeyType(*_PointerStorage[UpperBound]) != KeyType(*Item), "Tried to add duplicate item!");
@@ -286,20 +286,20 @@ using TSRefSetA = TSPtrSetG<ElementType, false, KeyType, TDefaultElementAllocato
 template <typename ElementType, bool AllowNull, typename KeyType, typename ElementAllocatorType, typename... RawAllocatorArgsType>
 struct TIsZeroConstructType<TSPtrSetG<ElementType, AllowNull, KeyType, ElementAllocatorType, RawAllocatorArgsType...>>
 {
-    enum { Value = TAllocatorTraits<ElementAllocatorType>::IsZeroConstruct };
+    static constexpr bool Value = TAllocatorTraits<ElementAllocatorType>::IsZeroConstruct;
 };
 
 template <typename ElementType, bool AllowNull, typename KeyType, typename ElementAllocatorType, typename... RawAllocatorArgsType>
 struct TContainerTraits<TSPtrSetG<ElementType, AllowNull, KeyType, ElementAllocatorType, RawAllocatorArgsType...>> : public TContainerTraitsBase<TSPtrSetG<ElementType, AllowNull, ElementAllocatorType, RawAllocatorArgsType...>>
 {
-    static_assert(TAllocatorTraits<ElementAllocatorType>::SupportsMove, "TSPtrArray no longer supports move-unaware allocators");
-    enum { MoveWillEmptyContainer = TAllocatorTraits<ElementAllocatorType>::SupportsMove };
+    static_assert(TAllocatorTraits<ElementAllocatorType>::SupportsMove, "TSPtrSet no longer supports move-unaware allocators");
+    static constexpr bool MoveWillEmptyContainer = TAllocatorTraits<ElementAllocatorType>::SupportsMove;
 };
 
 template <typename ElementType, bool AllowNull, typename KeyType, typename ElementAllocatorType, typename... RawAllocatorArgsType>
 struct TIsContiguousContainer<TSPtrSetG<ElementType, AllowNull, KeyType, ElementAllocatorType, RawAllocatorArgsType...>>
 {
-    enum { Value = true };
+    static constexpr bool Value = true;
 };
 
 }

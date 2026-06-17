@@ -73,6 +73,7 @@ void FGroomVisualizationMenuCommands::InternalBuildVisualisationSubMenu(FMenuBui
 			}
 			Commands.AddCommandTypeToMenu(Menu, EGroomViewMode::Group);
 			Commands.AddCommandTypeToMenu(Menu, EGroomViewMode::LODColoration);
+			Commands.AddCommandTypeToMenu(Menu, EGroomViewMode::Bounds);
 			Menu.EndSection();
 		}
 

@@ -348,10 +348,10 @@ void AHUD::ShowHUD()
 
 namespace ShowDebugNames
 {
-	static const FName Reset(TEXT("Reset"));
-	static const FName HitBox(TEXT("HitBox"));
-	static const FName Animation(TEXT("Animation"));
-	static const FName Physics(TEXT("Physics"));
+	static const FName Reset("Reset");
+	static const FName HitBox("HitBox");
+	static const FName Animation("Animation");
+	static const FName Physics("Physics");
 }
 
 void AHUD::ShowDebug(FName DebugType)
@@ -744,6 +744,12 @@ void AHUD::DrawDebugTextList()
 				TextItem.Scale = FVector2D(DebugTextList[Idx].FontScale, DebugTextList[Idx].FontScale);
 				DebugCanvas->DrawItem(TextItem, FVector2D(FMath::CeilToFloat(ScreenLoc.X), FMath::CeilToFloat(ScreenLoc.Y)));
 			}
+
+			UE_LOGF(LogHUD, VeryVerbose, "[%f] %ls: \"%ls\" Loc: [%ls] "
+				, GetWorld()->GetTimeSeconds()
+				, *GetNameSafe(DebugTextList[Idx].SrcActor)
+				, *DebugTextList[Idx].DebugText
+				, *WorldTextLoc.ToString());
 
 			// do this at the end so even small durations get at least one frame
 			if (DebugTextList[Idx].TimeRemaining != -1.f)
@@ -1348,7 +1354,7 @@ void AHUD::AddHitBox(FVector2D Position, FVector2D Size, FName Name, bool bConsu
 	}
 	else
 	{
-		UE_LOG(LogHUD, Warning, TEXT("Failed to add hitbox named %s as a hitbox with this name already exists"), *Name.ToString());
+		UE_LOGF(LogHUD, Warning, "Failed to add hitbox named %ls as a hitbox with this name already exists", *Name.ToString());
 	}
 }
 

@@ -19,7 +19,8 @@ namespace EpicGames.Core
 	public static class ProcessUtils
 	{
 		const uint PROCESS_TERMINATE = 0x0001;
-		const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+		internal const int PROCESS_VM_READ = 0x0010;
+		internal const int PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 
 		[DllImport("kernel32.dll", SetLastError = true)]
 		static extern SafeProcessHandle OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint processId);
@@ -30,11 +31,11 @@ namespace EpicGames.Core
 
 		[DllImport("kernel32.dll", SetLastError = true)]
 #pragma warning disable CA1838 // Avoid 'StringBuilder' parameters for P/Invokes
-		static extern int QueryFullProcessImageName([In]SafeProcessHandle hProcess, [In]int dwFlags, [Out]StringBuilder lpExeName, ref int lpdwSize);
+		static extern int QueryFullProcessImageName([In] SafeProcessHandle hProcess, [In] int dwFlags, [Out] StringBuilder lpExeName, ref int lpdwSize);
 #pragma warning restore CA1838 // Avoid 'StringBuilder' parameters for P/Invokes
 
 		[DllImport("Psapi.dll", SetLastError = true)]
-		static extern bool EnumProcesses([MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.U4)] [In][Out] uint[] processIds, int arraySizeBytes, [MarshalAs(UnmanagedType.U4)] out int bytesCopied);
+		static extern bool EnumProcesses([MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.U4)][In][Out] uint[] processIds, int arraySizeBytes, [MarshalAs(UnmanagedType.U4)] out int bytesCopied);
 
 		const uint WAIT_FAILED = 0xffffffff;
 
@@ -53,8 +54,34 @@ namespace EpicGames.Core
 			public IntPtr _inheritedFromUniqueProcessId;
 		}
 
+		[StructLayout(LayoutKind.Sequential)]
+		struct UnicodeString
+		{
+			public ushort _length;
+			public ushort _maximumLength;
+			public IntPtr _buffer;
+		}
+
+		const int ProcessBasicInformationClass = 0;
+
 		[DllImport("ntdll.dll")]
 		private static extern int NtQueryInformationProcess(IntPtr processHandle, int processInformationClass, ref ProcessBasicInformation processInformation, int processInformationLength, out int returnLength);
+
+		[DllImport("kernel32.dll", SetLastError = true)]
+		static extern bool ReadProcessMemory(
+			IntPtr hProcess,
+			IntPtr lpBaseAddress,
+			byte[] lpBuffer,
+			int dwSize,
+			out int lpNumberOfBytesRead);
+
+		[DllImport("kernel32.dll", SetLastError = true)]
+		static extern bool ReadProcessMemory(
+			IntPtr hProcess,
+			IntPtr lpBaseAddress,
+			ref IntPtr lpBuffer,
+			int dwSize,
+			out int lpNumberOfBytesRead);
 
 		/// <summary>
 		/// Attempts to terminate all processes matching a predicate
@@ -86,7 +113,7 @@ namespace EpicGames.Core
 		static bool TerminateProcessesWin32(Predicate<FileReference> predicate, ILogger logger, CancellationToken cancellationToken)
 		{
 			Dictionary<int, int> processToCount = [];
-			for(; ;)
+			for (; ; )
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 
@@ -122,10 +149,10 @@ namespace EpicGames.Core
 							if (!handle.IsInvalid)
 							{
 								int characters = 260;
-								StringBuilder buffer = new StringBuilder(characters);
+								StringBuilder buffer = new(characters);
 								if (QueryFullProcessImageName(handle, 0, buffer, ref characters) > 0)
 								{
-									FileReference imageFile = new FileReference(buffer.ToString(0, characters));
+									FileReference imageFile = new(buffer.ToString(0, characters));
 									if (predicate(imageFile))
 									{
 										logger.LogInformation("Terminating {ImageName} ({ProcessId})", imageFile, processId);
@@ -155,7 +182,7 @@ namespace EpicGames.Core
 					}
 
 					// Wait for them all to complete
-					if (WaitForMultipleObjects(waitHandles.Count, waitHandles.Select(x => x.DangerousGetHandle()).ToArray(), true, 10 * 1000) == WAIT_FAILED)
+					if (WaitForMultipleObjects(waitHandles.Count, [.. waitHandles.Select(x => x.DangerousGetHandle())], true, 10 * 1000) == WAIT_FAILED)
 					{
 						logger.LogInformation("Failed call to WaitForMultipleObjects ({Code})", Marshal.GetLastWin32Error());
 					}
@@ -278,7 +305,7 @@ namespace EpicGames.Core
 		{
 			try
 			{
-				ProcessBasicInformation pbi = new ProcessBasicInformation();
+				ProcessBasicInformation pbi = new();
 				if (NtQueryInformationProcess(process.Handle, 0, ref pbi, Marshal.SizeOf(pbi), out _) == 0)
 				{
 					return Process.GetProcessById(pbi._inheritedFromUniqueProcessId.ToInt32());
@@ -315,6 +342,222 @@ namespace EpicGames.Core
 			{
 				yield return parentProcess;
 				parentProcess = GetParentProcess(parentProcess);
+			}
+		}
+
+		/// <summary>
+		/// Gets the command line for a process by reading its PEB (Windows only)
+		/// </summary>
+		/// <param name="hProcess">Handle to the process (must have PROCESS_QUERY_LIMITED_INFORMATION and PROCESS_VM_READ access)</param>
+		/// <returns>The command line string, or null if it could not be retrieved</returns>
+		[SupportedOSPlatform("windows")]
+		public static string? GetProcessCommandLine(SafeProcessHandle hProcess)
+		{
+			if (hProcess == null || hProcess.IsInvalid)
+			{
+				return null;
+			}
+
+			if (!GetProcessBasicInfo(hProcess, out IntPtr pebBaseAddress, out _))
+			{
+				return null;
+			}
+
+			if (pebBaseAddress == IntPtr.Zero)
+			{
+				return null;
+			}
+
+			return GetProcessCommandLineFromPeb(hProcess.DangerousGetHandle(), pebBaseAddress);
+		}
+
+		/// <summary>
+		/// Gets the command line for a process by process ID (Windows only)
+		/// </summary>
+		/// <param name="processId">The process ID</param>
+		/// <returns>The command line string, or null if it could not be retrieved</returns>
+		[SupportedOSPlatform("windows")]
+		public static string? GetProcessCommandLine(int processId)
+		{
+			try
+			{
+				using SafeProcessHandle hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, false, (uint)processId);
+				return GetProcessCommandLine(hProcess);
+			}
+			catch
+			{
+				return null;
+			}
+		}
+
+		/// <summary>
+		/// Gets the full image path for a process (Windows only)
+		/// </summary>
+		/// <param name="hProcess">Handle to the process (must have PROCESS_QUERY_LIMITED_INFORMATION access)</param>
+		/// <returns>The full path to the process executable, or null if it could not be retrieved</returns>
+		[SupportedOSPlatform("windows")]
+		public static string? GetProcessImageName(SafeProcessHandle hProcess)
+		{
+			if (hProcess == null || hProcess.IsInvalid)
+			{
+				return null;
+			}
+
+			int capacity = 260;
+			StringBuilder imageNameBuilder = new(capacity);
+			if (QueryFullProcessImageName(hProcess, 0, imageNameBuilder, ref capacity) > 0)
+			{
+				return imageNameBuilder.ToString(0, capacity);
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Gets the full image path for a process by process ID (Windows only)
+		/// </summary>
+		/// <param name="processId">The process ID</param>
+		/// <returns>The full path to the process executable, or null if it could not be retrieved</returns>
+		[SupportedOSPlatform("windows")]
+		public static string? GetProcessImageName(int processId)
+		{
+			try
+			{
+				using SafeProcessHandle hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)processId);
+				return GetProcessImageName(hProcess);
+			}
+			catch
+			{
+				return null;
+			}
+		}
+
+		/// <summary>
+		/// Gets the parent process ID for a process (Windows only)
+		/// </summary>
+		/// <param name="hProcess">Handle to the process (must have PROCESS_QUERY_LIMITED_INFORMATION access)</param>
+		/// <returns>The parent process ID, or 0 if it could not be retrieved</returns>
+		[SupportedOSPlatform("windows")]
+		public static int GetParentProcessId(SafeProcessHandle hProcess)
+		{
+			if (hProcess == null || hProcess.IsInvalid)
+			{
+				return 0;
+			}
+
+			if (GetProcessBasicInfo(hProcess, out _, out int parentPid))
+			{
+				return parentPid;
+			}
+			return 0;
+		}
+
+		/// <summary>
+		/// Gets basic process information including PEB address and parent PID
+		/// </summary>
+		[SupportedOSPlatform("windows")]
+		private static bool GetProcessBasicInfo(SafeProcessHandle hProcess, out IntPtr pebBaseAddress, out int parentPid)
+		{
+			pebBaseAddress = IntPtr.Zero;
+			parentPid = 0;
+
+			try
+			{
+				ProcessBasicInformation pbi = new();
+				int status = NtQueryInformationProcess(
+					hProcess.DangerousGetHandle(),
+					ProcessBasicInformationClass,
+					ref pbi,
+					Marshal.SizeOf(pbi),
+					out _);
+
+				if (status != 0)
+				{
+					return false;
+				}
+
+				pebBaseAddress = pbi._pebBaseAddress;
+				parentPid = pbi._inheritedFromUniqueProcessId.ToInt32();
+				return true;
+			}
+			catch
+			{
+				return false;
+			}
+		}
+
+		/// <summary>
+		/// Gets the command line for a process by reading its PEB
+		/// </summary>
+		[SupportedOSPlatform("windows")]
+		private static string? GetProcessCommandLineFromPeb(IntPtr hProcess, IntPtr pebBaseAddress)
+		{
+			try
+			{
+				// PEB layout differs by architecture:
+				// 64-bit: ProcessParameters at offset 0x20
+				// 32-bit: ProcessParameters at offset 0x10
+				int processParametersOffset = IntPtr.Size == 8 ? 0x20 : 0x10;
+
+				IntPtr processParametersPtr = IntPtr.Zero;
+				if (!ReadProcessMemory(
+					hProcess,
+					pebBaseAddress + processParametersOffset,
+					ref processParametersPtr,
+					IntPtr.Size,
+					out _))
+				{
+					return null;
+				}
+
+				// RTL_USER_PROCESS_PARAMETERS layout:
+				// 64-bit: CommandLine UNICODE_STRING at offset 0x70
+				// 32-bit: CommandLine UNICODE_STRING at offset 0x40
+				int commandLineOffset = IntPtr.Size == 8 ? 0x70 : 0x40;
+
+				// Read the UNICODE_STRING structure
+				byte[] unicodeStringBytes = new byte[Marshal.SizeOf<UnicodeString>()];
+				if (!ReadProcessMemory(
+					hProcess,
+					processParametersPtr + commandLineOffset,
+					unicodeStringBytes,
+					unicodeStringBytes.Length,
+					out _))
+				{
+					return null;
+				}
+
+				GCHandle handle = GCHandle.Alloc(unicodeStringBytes, GCHandleType.Pinned);
+				try
+				{
+					UnicodeString unicodeString = Marshal.PtrToStructure<UnicodeString>(handle.AddrOfPinnedObject());
+
+					if (unicodeString._length == 0 || unicodeString._buffer == IntPtr.Zero)
+					{
+						return null;
+					}
+
+					// Read the actual command line string
+					byte[] commandLineBytes = new byte[unicodeString._length];
+					if (!ReadProcessMemory(
+						hProcess,
+						unicodeString._buffer,
+						commandLineBytes,
+						commandLineBytes.Length,
+						out _))
+					{
+						return null;
+					}
+
+					return Encoding.Unicode.GetString(commandLineBytes);
+				}
+				finally
+				{
+					handle.Free();
+				}
+			}
+			catch
+			{
+				return null;
 			}
 		}
 	}

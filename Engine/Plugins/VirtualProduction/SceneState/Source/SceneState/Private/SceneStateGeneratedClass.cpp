@@ -22,11 +22,7 @@ USceneStateGeneratedClass::USceneStateGeneratedClass()
 void USceneStateGeneratedClass::Link(FArchive& Ar, bool bInRelinkExistingProperties)
 {
 	Super::Link(Ar, bInRelinkExistingProperties);
-
-	if (TemplateData && IsFullClass())
-	{
-		TemplateData->Link(this);
-	}
+	LinkData();
 }
 
 void USceneStateGeneratedClass::PurgeClass(bool bInRecompilingOnLoad)
@@ -41,12 +37,21 @@ void USceneStateGeneratedClass::PurgeClass(bool bInRecompilingOnLoad)
 void USceneStateGeneratedClass::PostLoad()
 {
 	Super::PostLoad();
+	LinkData();
 	ResolveBindings();
 }
 
 void USceneStateGeneratedClass::BeginDestroy()
 {
 	Super::BeginDestroy();
+}
+
+void USceneStateGeneratedClass::LinkData()
+{
+	if (TemplateData && IsFullClass())
+	{
+		TemplateData->Link(this);
+	}
 }
 
 void USceneStateGeneratedClass::ResolveBindings()

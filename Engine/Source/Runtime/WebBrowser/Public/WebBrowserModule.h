@@ -50,6 +50,16 @@ public:
 	}
 
 	/**
+	 * Returns a string suitable for use as the application (or product) part of a browser's user agent string.
+	 * Includes the formatted application/product name and version, followed by the engine name and version.
+	 *
+	 * @param ApplicationName the application/product name
+	 * @param ApplicationVersion the application/product version, will default to 1.0 if empty
+	 * @return The user agent application string
+	 */
+	WEBBROWSER_API static FString MakeUserAgentApplication(const FString& ApplicationName, const FString& ApplicationVersion = FString());
+
+	/**
 	 * Customize initialization settings. You must call this before the first GetSingleton call, in order to override init settings.
 	 * 
 	 * @param WebBrowserInitSettings The custom settings.

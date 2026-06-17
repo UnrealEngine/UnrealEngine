@@ -175,9 +175,9 @@ void UDisplayClusterMoviePipelineViewportPassBase::BlendPostProcessSettings(FSce
 			// Use DCRA as a camera
 			FVector ViewLocation = DCViews[InViewportIndex].ViewLocation;
 
-			for (IInterface_PostProcessVolume* PPVolume : GetWorld()->PostProcessVolumes)
+			for (IInterface_PostProcessVolume& PPVolume : GetWorld()->GetPostProcessVolumeIterator())
 			{
-				const FPostProcessVolumeProperties VolumeProperties = PPVolume->GetProperties();
+				const FPostProcessVolumeProperties VolumeProperties = PPVolume.GetProperties();
 
 				// Skip any volumes which are disabled
 				if (!VolumeProperties.bIsEnabled)
@@ -190,7 +190,7 @@ void UDisplayClusterMoviePipelineViewportPassBase::BlendPostProcessSettings(FSce
 				if (!VolumeProperties.bIsUnbound)
 				{
 					float DistanceToPoint = 0.0f;
-					PPVolume->EncompassesPoint(ViewLocation, 0.0f, &DistanceToPoint);
+					PPVolume.EncompassesPoint(ViewLocation, 0.0f, &DistanceToPoint);
 
 					if (DistanceToPoint >= 0 && DistanceToPoint < VolumeProperties.BlendRadius)
 					{
@@ -300,7 +300,7 @@ FSceneView* UDisplayClusterMoviePipelineViewportPassBase::GetSceneViewForSampleS
 		{
 			// WarpBlend isn't supported when using tiled rendering
 			bFrameWarpBlend = false;
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("DCRA WarpBlend isn't supported when using tiling! (Viewport '%s')"), *ViewportId);
+			UE_LOGF(LogMovieRenderPipeline, Warning, "DCRA WarpBlend isn't supported when using tiling! (Viewport '%ls')", *ViewportId);
 		}
 
 		FIntPoint OffsetMin = FIntPoint::ZeroValue;
@@ -325,12 +325,12 @@ FSceneView* UDisplayClusterMoviePipelineViewportPassBase::GetSceneViewForSampleS
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("DCRA render failed for viewport '%s')"), *ViewportId);
+			UE_LOGF(LogMovieRenderPipeline, Error, "DCRA render failed for viewport '%ls')", *ViewportId);
 		}
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("DCRA render failed: undefined viewport index, skipped"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "DCRA render failed: undefined viewport index, skipped");
 	}
 
 	FSceneView* SceneView = Super::GetSceneViewForSampleState(ViewFamily, InOutSampleState, OptPayload);
@@ -435,13 +435,15 @@ void UDisplayClusterMoviePipelineViewportPassBase::ReleaseDisplayCluster()
 	ADisplayClusterRootActor* DCRootActor = GetRootActor();
 	if (DCRootActor)
 	{
-		// Delete all used rendering resources
-		DCRootActor->RemoveViewportManager();
+		if (IDisplayClusterViewportManager* ViewportManager = DCRootActor->GetViewportManager())
+		{
+			// Re-enable preview/PIE rendering for this DCRA.
+			ViewportManager->GetConfiguration().SetExclusiveLockOnRootActors(false);
+		}
 
-#if WITH_EDITORONLY_DATA
-		// Exit from the exclusive mode for MRQ rendering.
-		DCRootActor->bMoviePipelineRenderPass = false;
-#endif
+		// Delete all used rendering resources
+		// Note: FDisplayClusterViewportManager::Release() remove exclusive locks on release.
+		DCRootActor->RemoveViewportManager();
 	}
 
 	// Reset all runtime values
@@ -463,7 +465,7 @@ bool UDisplayClusterMoviePipelineViewportPassBase::InitializeDisplayCluster()
 	UWorld* CurrentWorld = GetWorld();
 	if (CurrentWorld == nullptr)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to find current world for nDisplay render"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to find current world for nDisplay render");
 
 		return false;
 	}
@@ -475,29 +477,26 @@ bool UDisplayClusterMoviePipelineViewportPassBase::InitializeDisplayCluster()
 			ADisplayClusterRootActor* DCRootActor = DCMoviePipelineSettings->GetRootActor(CurrentWorld);
 			if (DCRootActor == nullptr)
 			{
-				UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to find nDisplay RootActor"));
+				UE_LOGF(LogMovieRenderPipeline, Error, "Failed to find nDisplay RootActor");
 
 				return false;
 			}
 
 			if (!DCMoviePipelineSettings->GetViewports(CurrentWorld, DisplayClusterViewports, DisplayClusterViewportSizes))
 			{
-				UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to find nDisplay viewports"));
+				UE_LOGF(LogMovieRenderPipeline, Error, "Failed to find nDisplay viewports");
 
 				return false;
 			}
 
 			if (IDisplayClusterViewportManager* ViewportManager = DCRootActor->GetOrCreateViewportManager())
 			{
+				// Disable preview/PIE rendering for this DCRA.
+				ViewportManager->GetConfiguration().SetExclusiveLockOnRootActors(true);
+
 				// Update local node viewports (update\create\delete) and build new render frame
 				if (ViewportManager->GetConfiguration().UpdateConfigurationForViewportsList(EDisplayClusterRenderFrameMode::MRQ_Mono, GetWorld(), DisplayClusterViewports))
 				{
-
-#if WITH_EDITORONLY_DATA
-					// Enter to the exclusive mode for MRQ rendering.
-					DCRootActor->bMoviePipelineRenderPass = true;
-#endif
-
 					// Finally set this DCRA for rendering
 					RootActorWeakPtr = DCRootActor;
 
@@ -507,7 +506,7 @@ bool UDisplayClusterMoviePipelineViewportPassBase::InitializeDisplayCluster()
 		}
 	}
 
-	UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to initialize nDisplay render"));
+	UE_LOGF(LogMovieRenderPipeline, Error, "Failed to initialize nDisplay render");
 	ReleaseDisplayCluster();
 
 	return false;
@@ -635,7 +634,7 @@ void UDisplayClusterMoviePipelineViewportPass_PathTracer::SetupImpl(const MovieP
 {
 	if (!CheckIfPathTracerIsSupported())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Cannot render a nDisplay Path Tracer pass, Path Tracer is not enabled by this project."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Cannot render a nDisplay Path Tracer pass, Path Tracer is not enabled by this project.");
 		GetPipeline()->Shutdown(true);
 		return;
 	}

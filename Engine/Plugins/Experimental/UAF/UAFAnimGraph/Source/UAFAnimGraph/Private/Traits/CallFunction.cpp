@@ -9,7 +9,7 @@
 #include "TraitCore/NodeInstance.h"
 #include "AnimNextAnimGraphStats.h"
 #include "AnimNextExecuteContext.h"
-#include "UAFRigVMComponent.h"
+#include "Script/UAFRigVMComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CallFunction)
 
@@ -57,29 +57,15 @@ namespace UE::UAF
 
 		FNodeInstance* ParentNodeInstance = InBinding.GetTraitPtr().GetNodeInstance();
 		FAnimNextGraphInstance& GraphInstance = ParentNodeInstance->GetOwner();
-		const UAnimNextAnimationGraph* AnimationGraph = GraphInstance.GetAnimationGraph();
-		if(AnimationGraph == nullptr)
+		FUAFRigVMComponent* RigVMComponent = GraphInstance.TryGetComponent<FUAFRigVMComponent>();
+		if (RigVMComponent == nullptr)
 		{
 			return;
 		}
 
-		// TODO: const_cast: Can ExecuteVM be made const?
-		URigVM* VM = const_cast<URigVM*>(AnimationGraph->GetRigVM());
-		if (VM == nullptr)
-		{
-			return;
-		}
-
-		FUAFRigVMComponent& RigVMComponent = GraphInstance.GetComponent<FUAFRigVMComponent>();
-		FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
+		FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent->GetExtendedExecuteContext();
 		FAnimNextExecuteContext& AnimNextContext = ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
-
-		// Propagate delta time
-		AnimNextContext.SetDeltaTime(InTraitState.GetDeltaTime());
-
-		FAnimNextGraphContextData ContextData(GraphInstance.GetModuleInstance(), &GraphInstance);
-		UE::UAF::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
-
-		VM->ExecuteVM(ExtendedExecuteContext, SharedData.FunctionEvent);
+		FAnimNextGraphContextData ContextData(GraphInstance, SharedData.FunctionEvent, AnimNextContext.GetDeltaTime<float>());
+		RigVMComponent->CallEventByName(ContextData);
 	}
 }

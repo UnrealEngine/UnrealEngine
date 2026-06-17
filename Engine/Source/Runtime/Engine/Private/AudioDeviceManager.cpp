@@ -9,8 +9,8 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Features/IModularFeatures.h"
-#include "Misc/App.h"
 #include "GameFramework/GameUserSettings.h"
+#include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "UObject/UObjectIterator.h"
@@ -67,6 +67,24 @@ FAutoConsoleVariableRef CVarNeverMuteNonRealtimeAudioDevices(
 	TEXT("When set to 1, nonrealtime audio devices will be exempt from normal audio device muting (for example, when a window goes out of focus.\n")
 	TEXT("0: Not Disabled, 1: Disabled"),
 	ECVF_Default);
+
+#if WITH_EDITOR
+	static int32 GCVarForcePieClientsToShareAudio = 0;
+	FAutoConsoleVariableRef CVarForcePieClientsToShareAudio(
+		TEXT("au.ForcePieClientsToShareAudio"),
+		GCVarForcePieClientsToShareAudio,
+		TEXT("When set to 1, pie clients will always share audio devices instead of spawning a new one, ignoring the bCreateNewAudioDeviceForPlayInEditor setting."),
+		ECVF_Default);
+#endif
+
+static FString AudioMixerModuleNameHotfixCVar;
+static FString AudioMixerModuleNameHotfixCVarName = TEXT("au.AudioMixerModuleName");
+FAutoConsoleVariableRef CVarAudioMixerModuleNameCVar(
+	*AudioMixerModuleNameHotfixCVarName,
+	AudioMixerModuleNameHotfixCVar,
+	TEXT("Selects an audio mixer device for Microsoft platforms. \n")
+	TEXT("AudioMixerWasapi or AudioMixerXAudio2"),
+	ECVF_SaveForNextBoot);
 
 static FAutoConsoleCommand GReportAudioDevicesCommand(
 	TEXT("au.ReportAudioDevices"),
@@ -200,7 +218,7 @@ FAudioDeviceManager::FAudioDeviceManager()
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FAudioDeviceManager::~FAudioDeviceManager()
 {
-	UE_LOG(LogAudio, Display, TEXT("Beginning Audio Device Manager Shutdown (Module: %s)..."), *AudioMixerModuleName);
+	UE_LOGF(LogAudio, Display, "Beginning Audio Device Manager Shutdown (Module: %ls)...", *AudioMixerModuleName);
 
 	TArray<Audio::FDeviceId> DeviceIds;
 	{
@@ -210,11 +228,14 @@ FAudioDeviceManager::~FAudioDeviceManager()
 
 	if (DeviceIds.Num() > 0)
 	{
-		UE_LOG(LogAudio, Display, TEXT("Destroying %d Remaining Audio Device(s)..."), DeviceIds.Num());
+		UE_LOGF(LogAudio, Display, "Destroying %d Remaining Audio Device(s)...", DeviceIds.Num());
 
 		// Notify anyone listening to the device manager that we are about to destroy the audio device.
 		for (Audio::FDeviceId DeviceId : DeviceIds)
 		{
+			// Fire pre-destroy first so async tasks (e.g. operator pool removals) can
+			// be drained before OnAudioDeviceDestroyed subscribers attempt pool mutations.
+			FAudioDeviceManagerDelegates::OnPreAudioDeviceDestroyed.Broadcast(DeviceId);
 			FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.Broadcast(DeviceId);
 		}
 	}
@@ -276,6 +297,11 @@ FAudioDeviceParams FAudioDeviceManager::GetDefaultParamsForNewWorld()
 	{
 		bCreateNewAudioDeviceForPlayInEditor = GetDefault<ULevelEditorMiscSettings>()->bCreateNewAudioDeviceForPlayInEditor;
 	}
+
+	if (GCVarForcePieClientsToShareAudio)
+	{
+		bCreateNewAudioDeviceForPlayInEditor = false;
+	}
 #endif
 
 	FAudioDeviceParams Params;
@@ -322,7 +348,7 @@ void FAudioDeviceManager::RegisterWorld(UWorld* InWorld, Audio::FDeviceId Device
 	{
 		if (!DeviceContainer->WorldsUsingThisDevice.Contains(InWorld))
 		{
-			UE_LOG(LogAudio, Display, TEXT("Audio Device (ID: %d) registered with world '%s'."), DeviceId, *InWorld->GetName());
+			UE_LOGF(LogAudio, Display, "Audio Device (ID: %d) registered with world '%ls'.", DeviceId, *InWorld->GetName());
 			DeviceContainer->WorldsUsingThisDevice.AddUnique(InWorld);
 			FAudioDeviceWorldDelegates::OnWorldRegisteredToAudioDevice.Broadcast(InWorld, DeviceId);
 		}
@@ -340,7 +366,7 @@ void FAudioDeviceManager::UnregisterWorld(UWorld* InWorld, Audio::FDeviceId Devi
 	{
 		if (DeviceContainer->WorldsUsingThisDevice.Contains(InWorld))
 		{
-			UE_LOG(LogAudio, Display, TEXT("Audio Device unregistered from world '%s'."), *InWorld->GetName());
+			UE_LOGF(LogAudio, Display, "Audio Device unregistered from world '%ls'.", *InWorld->GetName());
 			DeviceContainer->WorldsUsingThisDevice.Remove(InWorld);
 			FAudioDeviceWorldDelegates::OnWorldUnregisteredWithAudioDevice.Broadcast(InWorld, DeviceId);
 		}
@@ -363,7 +389,7 @@ void FAudioDeviceManager::RegisterAudioInfoFactories()
 			TEXT("OpusAudioDecoder"), TEXT("VorbisAudioDecoder"), TEXT("AdpcmAudioDecoder"), TEXT("BinkAudioDecoder"), TEXT("RadAudioDecoder")
 		};
 		AudioInfoModules.Append(DefaultInfoModuleNames);
-		UE_LOG(LogAudio, Warning, TEXT("Audio:AudioInfoModules is not defined, defaulting to built in formats. (%s)"),
+		UE_LOGF(LogAudio, Warning, "Audio:AudioInfoModules is not defined, defaulting to built in formats. (%ls)",
 			*FString::JoinBy(AudioInfoModules, TEXT(", "), [](const FString& i) { return i; }));
 	}
 
@@ -430,7 +456,6 @@ bool FAudioDeviceManager::InitializeManager()
 
 #if WITH_EDITOR
 			IAudioEditorModule* AudioEditorModule = &FModuleManager::LoadModuleChecked<IAudioEditorModule>("AudioEditor");
-			AudioEditorModule->RegisterAudioMixerAssetActions();
 			AudioEditorModule->RegisterEffectPresetAssetActions();
 #endif
 
@@ -457,7 +482,7 @@ bool FAudioDeviceManager::CreateMainAudioDevice()
 
 		if (!MainAudioDeviceHandle)
 		{
-			UE_LOG(LogAudio, Display, TEXT("Main audio device could not be initialized. Please check the value for AudioMixerModuleName in [Platform]Engine.ini."));
+			UE_LOGF(LogAudio, Display, "Main audio device could not be initialized. Please check the value for AudioMixerModuleName in [Platform]Engine.ini.");
 			return false;
 		}
 
@@ -475,15 +500,26 @@ bool FAudioDeviceManager::LoadDefaultAudioDeviceModule()
 {
 	check(!AudioDeviceModule);
 
+	if (!AudioMixerModuleNameHotfixCVar.IsEmpty())
+	{
+		UE_LOGF(LogAudio, Display, "Current AudioMixerModuleName hotfixed to be: %ls", *AudioMixerModuleNameHotfixCVar);
+		AudioMixerModuleName = AudioMixerModuleNameHotfixCVar;
+	}
+
 	bool bForceNonRealtimeRenderer = FParse::Param(FCommandLine::Get(), TEXT("DeterministicAudio"));
-	bool bFoundModuleName = false;
 	
 #if WITH_EDITOR
 	// Check to see if the editor pref has been set. If not, fall back to engine setting.
-	bFoundModuleName = GConfig->GetString(TEXT("/Script/AudioEditor.AudioEditorSettings"), TEXT("AudioMixerModuleName"), AudioMixerModuleName, GEditorSettingsIni);
+	FString TempMixerModuleName;
+	GConfig->GetString(TEXT("/Script/AudioEditor.AudioEditorSettings"), TEXT("AudioMixerModuleName"), TempMixerModuleName, GEditorSettingsIni);
+	if (!TempMixerModuleName.IsEmpty())
+	{
+		AudioMixerModuleName = TempMixerModuleName;
+	}
+	
 #endif //WITH_EDITOR
 
-	if (!bFoundModuleName || AudioMixerModuleName.IsEmpty())
+	if (AudioMixerModuleName.IsEmpty())
 	{
 		// If not using command line switch to use audio mixer, check the game platform engine ini file (e.g. WindowsEngine.ini) which enables it for player
 		GConfig->GetString(TEXT("Audio"), TEXT("AudioMixerModuleName"), AudioMixerModuleName, GEngineIni);
@@ -508,14 +544,14 @@ FAudioDeviceHandle FAudioDeviceManager::CreateNewDevice(const FAudioDeviceParams
 	const Audio::FDeviceId DeviceID = GetNewDeviceID();
 
 	FString DeviceInfo = AudioDeviceManagerUtils::PrintDeviceInfo(DeviceID, InParams.Scope, InParams.bIsNonRealtime);
-	UE_LOG(LogAudio, Display, TEXT("Creating Audio Device: %s"), *DeviceInfo);
+	UE_LOGF(LogAudio, Display, "Creating Audio Device: %ls", *DeviceInfo);
 	Devices.Emplace(DeviceID, FAudioDeviceContainer(InParams, DeviceID, this));
 
 	FAudioDeviceContainer* ContainerPtr = Devices.Find(DeviceID);
 	check(ContainerPtr);
 	if (!ContainerPtr->Device)
 	{
-		UE_LOG(LogAudio, Display, TEXT("Destroying Audio Device %d: could not be initialized. Check AudioMixerModuleName in [Platform]Engine.ini."), DeviceID);
+		UE_LOGF(LogAudio, Display, "Destroying Audio Device %d: could not be initialized. Check AudioMixerModuleName in [Platform]Engine.ini.", DeviceID);
 
 		// Initializing the audio device failed. Remove the device container and return an empty handle.
 		Devices.Remove(DeviceID);
@@ -568,6 +604,9 @@ void FAudioDeviceManager::DecrementDevice(Audio::FDeviceId DeviceID, UWorld* InW
 			if (Container.NumberOfHandlesToThisDevice == 1)
 			{
 				bDestroyingDevice = true;
+				// Fire pre-destroy first so async tasks (e.g. operator pool removals) can
+				// be drained before OnAudioDeviceDestroyed subscribers attempt pool mutations.
+				FAudioDeviceManagerDelegates::OnPreAudioDeviceDestroyed.Broadcast(DeviceID);
 				FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.Broadcast(DeviceID);
 
 				// Subsystems deinitialization
@@ -697,14 +736,14 @@ bool FAudioDeviceManager::PreInitialize()
 
 	if (FAudioDeviceManager* Adm = GetOrCreate())
 	{
-		UE_LOG(LogAudio, Display, TEXT("Pre-Initializing Audio Device Manager..."));
+		UE_LOGF(LogAudio, Display, "Pre-Initializing Audio Device Manager...");
 		if (Adm->PreInitializeManager())
 		{
-			UE_LOG(LogAudio, Display, TEXT("Audio Device Manager Pre-Initialized"));
+			UE_LOGF(LogAudio, Display, "Audio Device Manager Pre-Initialized");
 		}
 		else
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Audio Device Manager Pre-Initialization Failed!"));
+			UE_LOGF(LogAudio, Warning, "Audio Device Manager Pre-Initialization Failed!");
 			delete Adm;
 			Singleton = nullptr;
 		}
@@ -716,14 +755,14 @@ bool FAudioDeviceManager::Initialize()
 {
 	if (FAudioDeviceManager* Adm = GetOrCreate())
 	{
-		UE_LOG(LogAudio, Display, TEXT("Initializing Audio Device Manager..."));
+		UE_LOGF(LogAudio, Display, "Initializing Audio Device Manager...");
 		if (Adm->InitializeManager())
 		{
-			UE_LOG(LogAudio, Display, TEXT("Audio Device Manager Initialized"));
+			UE_LOGF(LogAudio, Display, "Audio Device Manager Initialized");
 		}
 		else
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Audio Device Manager Initialization Failed!"));			
+			UE_LOGF(LogAudio, Warning, "Audio Device Manager Initialization Failed!");			
 			delete Adm;
 			Singleton = nullptr;
 		}
@@ -753,7 +792,7 @@ FAudioDeviceManager* FAudioDeviceManager::GetOrCreate()
 			static bool bDoOnce = false;
 			if (!bDoOnce)
 			{
-				UE_LOG(LogAudio, Display, TEXT("Audio Device Manager not initializing due to all audio being disabled. If this is not intentional, please check command line arguments for \"-nosound\"."));
+				UE_LOGF(LogAudio, Display, "Audio Device Manager not initializing due to all audio being disabled. If this is not intentional, please check command line arguments for \"-nosound\".");
 
 				Audio::Analytics::RecordEvent_Usage(TEXT("AllAudioDisabled"));
 				bDoOnce = true;
@@ -768,7 +807,7 @@ void FAudioDeviceManager::Shutdown()
 	{
 		delete Singleton;
 		Singleton = nullptr;
-		UE_LOG(LogAudio, Display, TEXT("Audio Device Manager Shutdown"));
+		UE_LOGF(LogAudio, Display, "Audio Device Manager Shutdown");
 	}
 }
 
@@ -1105,7 +1144,7 @@ void FAudioDeviceManager::LogListOfAudioDevices()
 		);
 	}
 
-	UE_LOG(LogAudio, Display, TEXT("Active Audio Devices:\n%s"), *ListOfDevices);
+	UE_LOGF(LogAudio, Display, "Active Audio Devices:\n%ls", *ListOfDevices);
 }
 
 Audio::FAudioFormatSettings& FAudioDeviceManager::GetAudioFormatSettings() const
@@ -1413,7 +1452,7 @@ void FAudioDeviceHandle::AddStackDumpToAudioDeviceContainer()
 
 	FPlatformStackWalk::StackWalkAndDump(PlatformDump, MaxPlatformWalkStringCount - 1, 2);
 
-	FString FormattedDump = TEXT("New Handle Created:\n");
+	FString FormattedDump = "New Handle Created:\n";
 
 	int32 DumpLength = FCStringAnsi::Strlen(PlatformDump);
 
@@ -1601,7 +1640,7 @@ FAudioDeviceManager::FAudioDeviceContainer::FAudioDeviceContainer(const FAudioDe
 	}
 	else
 	{
-		UE_LOG(LogAudio, Warning, TEXT("FAudioDevice::Init Failed!"));
+		UE_LOGF(LogAudio, Warning, "FAudioDevice::Init Failed!");
 		Device->Teardown();
 		delete Device;
 		Device = nullptr;
@@ -1642,7 +1681,7 @@ FAudioDeviceManager::FAudioDeviceContainer::~FAudioDeviceContainer()
 	// Shutdown the audio device.
 	if (NumberOfHandlesToThisDevice != 0)
 	{
-		UE_LOG(LogAudio, Display, TEXT("Shutting down audio device while %d references to it are still alive. For more information, compile with INSTRUMENT_AUDIODEVICE_HANDLES."), NumberOfHandlesToThisDevice);
+		UE_LOGF(LogAudio, Display, "Shutting down audio device while %d references to it are still alive. For more information, compile with INSTRUMENT_AUDIODEVICE_HANDLES.", NumberOfHandlesToThisDevice);
 
 #if INSTRUMENT_AUDIODEVICE_HANDLES
 		FString ActiveDeviceHandles;
@@ -1652,7 +1691,7 @@ FAudioDeviceManager::FAudioDeviceContainer::~FAudioDeviceContainer()
 			ActiveDeviceHandles += TEXT("\n\n");
 		}
 
-		UE_LOG(LogAudio, Warning, TEXT("List Of Active Handles: \n%s"), *ActiveDeviceHandles);
+		UE_LOGF(LogAudio, Warning, "List Of Active Handles: \n%ls", *ActiveDeviceHandles);
 #endif
 	}
 
@@ -1666,4 +1705,5 @@ FAudioDeviceManager::FAudioDeviceContainer::~FAudioDeviceContainer()
 }
 
 FAudioDeviceManagerDelegates::FOnAudioDeviceCreated FAudioDeviceManagerDelegates::OnAudioDeviceCreated;
+FAudioDeviceManagerDelegates::FOnPreAudioDeviceDestroyed FAudioDeviceManagerDelegates::OnPreAudioDeviceDestroyed;
 FAudioDeviceManagerDelegates::FOnAudioDeviceDestroyed FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed;

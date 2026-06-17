@@ -1,15 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Traits/BlendSpacePlayer.h"
-#include "AnimationRuntime.h"
 #include "TraitCore/ExecutionContext.h"
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/Tasks/NormalizeRotations.h"
 #include "Graph/AnimNextAnimationGraph.h"
-#include "AnimNextAnimGraphSettings.h"
+#include "Asset/UAFAnimGraphAssetData.h"
 #include "Factory/AnimGraphFactory.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
 #include "Graph/AnimNextGraphInstance.h"
+#include "Module/AnimNextModuleInstance.h"
 #include "TraitCore/NodeInstance.h"
 #include "TraitInterfaces/IGraphFactory.h"
 
@@ -30,22 +30,7 @@ namespace UE::UAF
 
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FBlendSpacePlayerTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
-
-	void FBlendSpacePlayerTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FTrait::FInstanceData::Construct(Context, Binding);
-
-		IGarbageCollection::RegisterWithGC(Context, Binding);
-
-	}
-
-	void FBlendSpacePlayerTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FTrait::FInstanceData::Destruct(Context, Binding);
-
-		IGarbageCollection::UnregisterWithGC(Context, Binding);
-	}
-
+	
 	void FBlendSpacePlayerTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
@@ -118,18 +103,38 @@ namespace UE::UAF
 				for (int32 CurSampleIndex = 0; CurSampleIndex < BlendSamples.Num(); CurSampleIndex++)
 				{
 					const UAnimSequence* CurSequence = BlendSamples[CurSampleIndex].Animation;
+					const EAnimAssetLoopMode LoopMode = SharedData->GetLoopMode(Binding);
+					const float StartPosition = SharedData->GetStartPosition(Binding);
 
-					FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForClass(CurSequence->GetClass());
-					FactoryParams.PushPublicTrait(
-						FSequencePlayerData(
+					FUAFGraphFactoryAsset_Animation Asset(CurSequence);
+
+					FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForAsset(Asset);
+					FactoryParams.AddInitializeTask([SharedData, InstanceData, CurSequence, CurSampleIndex, StartPosition, LoopMode](const FInstanceTaskContext& InContext)
+					{
+						InContext.AccessVariablesStruct<FSequencePlayerData>([SharedData, InstanceData, CurSequence, CurSampleIndex, StartPosition, LoopMode](FSequencePlayerData& InSequencePlayerData)
 						{
-							.AnimSequence = CurSequence,
-							// Assume start position is normalized.
-							.StartPosition = SharedData->GetStartPosition(Binding) * BlendSamples[CurSampleIndex].GetSamplePlayLength(),
-							.bLoop = SharedData->GetbLoop(Binding)
-						}));
+							InSequencePlayerData.AnimSequence = CurSequence;
 
-					const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, CurSequence, FactoryParams);
+							// Assume start position is normalized.
+							const TArray<FBlendSample>& BlendSamples = InstanceData->BlendSpace->GetBlendSamples();
+							InSequencePlayerData.StartPosition = StartPosition * BlendSamples[CurSampleIndex].GetSamplePlayLength();
+							// Blendspace has authority over loopness, since non-looping and looping assets can't sync together.
+							InSequencePlayerData.LoopMode = [&InstanceData, LoopMode]()
+							{
+								switch (LoopMode)
+								{
+								case EAnimAssetLoopMode::Auto:
+									return InstanceData->BlendSpace->bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
+								case EAnimAssetLoopMode::ForceLoop:
+								case EAnimAssetLoopMode::ForceNonLoop:
+								default:
+									return LoopMode;
+							}
+							}();
+						});
+					});
+
+					const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, Asset, FactoryParams);
 					if (AnimationGraph != nullptr)
 					{
 						FSampleGraphState& TargetGraphState = InstanceData->SampleGraphs[CurSampleIndex];
@@ -138,13 +143,15 @@ namespace UE::UAF
 						FAnimNextGraphInstance& Owner = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 						TargetGraphState.Instance = AnimationGraph->AllocateInstance(
 							{
-								.ModuleInstance = Owner.GetModuleInstance(),
-								.ParentContext = &Context,
-								.ParentGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(),
-								.EntryPoint = EntryPoint
-							});
-						TargetGraphState.ChildPtr = TargetGraphState.Instance->GetGraphRootPtr();
-						FactoryParams.InitializeInstance(*TargetGraphState.Instance.Get());
+								.SystemReference = Owner.GetModuleInstance()->GetReference(),
+								.ParentGraphInstance = Owner.AsShared(),
+								.EntryPoint = EntryPoint,
+							},
+							MoveTemp(FactoryParams));
+						if (TargetGraphState.Instance.IsValid())
+						{
+							TargetGraphState.ChildPtr = TargetGraphState.Instance->GetGraphRootPtr();
+						}
 					}
 				}
 			}
@@ -278,7 +285,7 @@ namespace UE::UAF
 		}
 	}
 
-	FTimelineState FBlendSpacePlayerTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	bool FBlendSpacePlayerTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineState& OutTimelineState) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
@@ -303,11 +310,11 @@ namespace UE::UAF
 				UE::UAF::TTraitBinding<UE::UAF::ITimeline> Timeline;
 				if (ChildTraitStack.GetInterface<UE::UAF::ITimeline>(Timeline))
 				{
-					return Timeline.GetState(Context);
+					return Timeline.GetState(Context, OutTimelineState);
 				}
 			}
 		}
-		return FTimelineState();
+		return false;
 	}
 
 	void FBlendSpacePlayerTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const

@@ -96,7 +96,7 @@ void FNiagaraSystemGpuComputeProxy::AddToRenderThread(FNiagaraGpuComputeDispatch
 			for (FNiagaraComputeExecutionContext* ComputeContext : ComputeContexts)
 			{
 				ComputeContext->bHasTickedThisFrame_RT = false;
-				ComputeContext->CurrentNumInstances_RT = 0;
+				ComputeContext->SetCurrentNumInstances(0);
 				ComputeContext->CurrentMaxInstances_RT = 0;
 
 				ComputeContext->EmitterInstanceReadback.CPUCount = 0;
@@ -162,9 +162,15 @@ void FNiagaraSystemGpuComputeProxy::ClearTicksFromRenderThread(FNiagaraGpuComput
 	);
 }
 
-void FNiagaraSystemGpuComputeProxy::QueueTick(const FNiagaraGPUSystemTick& Tick)
+void FNiagaraSystemGpuComputeProxy::QueueTick(FNiagaraGPUSystemTick& Tick)
 {
 	check(IsInRenderingThread());
+
+	if(Tick.IsValid() == false)
+	{
+		Tick.Destroy();
+		return;
+	}
 
 	//if ( !FNiagaraUtilities::AllowGPUParticles(GetShaderPlatform()) )
 	//{

@@ -3,14 +3,15 @@
 #include "VirtualTextureChunkManager.h"
 
 #include "RHI.h"
+#include "RHICommandList.h"
 #include "RenderUtils.h"
+#include "RenderingThread.h"
 #include "UploadingVirtualTexture.h"
 #include "VT/VirtualTextureBuiltData.h"
 #include "VT/VirtualTextureTranscodeCache.h"
 #include "VT/VirtualTextureUploadCache.h"
 
 #if WITH_EDITOR
-#include "RenderingThread.h"
 #include "VirtualTextureChunkDDCCache.h"
 #endif
 
@@ -69,7 +70,7 @@ FVTRequestPageResult FVirtualTextureChunkStreamingManager::RequestTile(FRHIComma
 	const uint32 TileOffset = VTData->GetTileOffset(vLevel, vAddress, 0);
 	if (TileOffset == ~0u)
 	{
-		UE_LOG(LogConsoleResponse, Verbose, TEXT("vAddr %i@%i has an invalid tile (-1)."), vAddress, vLevel);
+		UE_LOGF(LogConsoleResponse, Verbose, "vAddr %i@%i has an invalid tile (-1).", vAddress, vLevel);
 	
 		return EVTRequestPageStatus::Invalid;
 	}

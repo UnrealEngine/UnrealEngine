@@ -10,7 +10,7 @@ public class FoundationTests : TestModuleRules
 			TestMetadata = new Metadata();
 			TestMetadata.TestName = "Foundation";
 			TestMetadata.TestShortName = "Foundation";
-			TestMetadata.ReportType = "xml";
+			TestMetadata.ReportType = "testdata";
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Linux);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Mac);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Android);
@@ -50,8 +50,14 @@ public class FoundationTests : TestModuleRules
 				"CoreUObject",
 				"TelemetryUtils",
 				"AssetRegistry",
-				"Serialization",
+				"Serialization"
 			});
+
+		// ZenOplogUtils relies on BuildServerInterface which only runs on desktop platforms
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop))
+		{
+			PrivateDependencyModuleNames.Add("ZenOplogUtils");
+		}
 
 		PrivateIncludePathModuleNames.AddRange(new string[] { 
 			"NetCore"

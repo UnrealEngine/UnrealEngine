@@ -45,6 +45,12 @@ namespace GeometryCollection::Facades
 		CHAOS_API void InitWeightedBoundedGroup(FName GroupName, FName DependencyGroup, FName BoneDependencyGroup);
 
 	public:
+		enum class EErrorCode
+		{
+			None = 0,
+			SelectionGroupCantBeFound = 1,
+			AttributeCantBeFound = 2
+		};
 
 		// groups
 		static CHAOS_API const FName UnboundGroup;
@@ -86,12 +92,12 @@ namespace GeometryCollection::Facades
 		/**
 		* Add the indices to the FVertexSetInterface::BoundGroup
 		*/
-		CHAOS_API FSelectionKey AddSelection(const int32 BoneIndex, const TArray<int32>& Indices, FName DependencyGroup, FName BoneDependencyGroup = FName(""));
+		CHAOS_API FSelectionKey AddSelection(const int32 BoneIndex, const TArray<int32>& Indices, FName DependencyGroup, FName BoneDependencyGroup = FName());
 
 		/**
 		* Add the indices to the FVertexSetInterface::BoundGroup
 		*/
-		CHAOS_API FSelectionKey AddSelection(const int32 BoneIndex, const TArray<int32>& Indices, const TArray<float>& Weights, FName DependencyGroup, FName BoneDependencyGroup = FName(""));
+		CHAOS_API FSelectionKey AddSelection(const int32 BoneIndex, const TArray<int32>& Indices, const TArray<float>& Weights, FName DependencyGroup, FName BoneDependencyGroup = FName());
 
 		/**
 		* Return the vertex list from the given key 
@@ -126,12 +132,17 @@ namespace GeometryCollection::Facades
 		*/
 		CHAOS_API void GetSelection(const FSelectionKey& Key, int32& BoneIndex, TArray<int32>& Indices, TArray<float>& Weights) const;
 
-	private:
+		CHAOS_API void AddSelectionToCollection(const FName InGroupName, const TBitArray<>& InSelectionArray, const FString InAttribute, const bool bStoreAsFloat);
 
+		CHAOS_API EErrorCode GetSelectionFromCollection(const FName InGroupName, const FString& InAttribute, TBitArray<>& OutSelectionArray) const;
+
+	private:
 		// const collection will be a null pointer, 
 		// while non-const will be valid.
 		const FManagedArrayCollection& ConstCollection;
 		FManagedArrayCollection* Collection = nullptr;
+
+		void RegisterSelectionInCollection(const FName InGroupName, FString InAttribute);
 	};
 
 }

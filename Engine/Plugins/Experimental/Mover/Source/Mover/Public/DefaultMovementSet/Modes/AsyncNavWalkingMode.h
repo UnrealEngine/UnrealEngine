@@ -29,9 +29,9 @@ class UAsyncNavWalkingMode : public UBaseMovementMode
 public:
 	UE_API UAsyncNavWalkingMode();
 
-	UE_API virtual void Activate() override;
+	UE_API virtual void Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState) override;
 	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
-	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	UE_API virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 
 	/**
 	 * Whether or not the actor should sweep for collision geometry while walking.
@@ -64,7 +64,11 @@ public:
 	/** Speed at which to interpolate agent navmesh offset between traces. 0: Instant (no interp) > 0: Interp speed") */
 	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite, meta = (editcondition = "bProjectNavMeshWalking", ClampMin = "0", UIMin = "0"))
 	float NavMeshProjectionInterpSpeed;
-
+	
+	/** What to do when we are projecting nav movement onto geometry from the nav mesh */
+	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite, meta=(editcondition = "bProjectNavMeshWalking"))
+	EProjectNavMeshToGeometryBehavior ProjectNavMeshToGeometryBehavior = EProjectNavMeshToGeometryBehavior::UseTopGeometry;
+	
 	/** What should we do if we stray off the nav mesh? */
 	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite)
 	EOffNavMeshBehavior BehaviorOffNavMesh = EOffNavMeshBehavior::SwitchToWalking;
@@ -126,8 +130,8 @@ protected:
 	UE_API virtual FVector ProjectLocationFromNavMesh(float DeltaSeconds, const FVector& CurrentFeetLocation, const FVector& TargetNavLocation, float UpOffset, float DownOffset);
 
 
-	UE_API virtual void OnRegistered(const FName ModeName) override;
-	UE_API virtual void OnUnregistered() override;
+	UE_API virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
+	UE_API virtual void OnUnregistered(const FMoverSimContext& SimContext) override;
 
 	UE_API void CaptureOutputState(const FMoverDefaultSyncState& StartSyncState, const FVector& FinalLocation, const FRotator& FinalRotation, const FMovementRecord& Record, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState, FMoverTickEndData& OutputState) const;
 

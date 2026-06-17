@@ -200,7 +200,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			ERestAngleConstructionType::Use3DRestAngles, bTrimKinematicConstraints, MaxStiffness)
 	{}
 
-	virtual ~FPBDBendingConstraintsBase() {}
+	virtual ~FPBDBendingConstraintsBase() = default;
 
 	// Update stiffness values
 	void SetProperties(const FSolverVec2& InStiffness, const FSolverVec2& InBucklingRatio, const FSolverVec2& InBucklingStiffness)

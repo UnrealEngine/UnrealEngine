@@ -83,7 +83,7 @@ struct FClothCollisionPrim_ConvexFace
 	}
 
 	UPROPERTY()
-	FPlane Plane;
+	FPlane Plane; 
 
 	UPROPERTY()
 	TArray<int32> Indices;
@@ -106,15 +106,21 @@ struct FClothCollisionPrim_Convex
 	FClothCollisionPrim_Convex(
 		TArray<FClothCollisionPrim_ConvexFace>&& InFaces,
 		TArray<FVector>&& InSurfacePoints,
-		int32 InBoneIndex = INDEX_NONE)
+		int32 InBoneIndex = INDEX_NONE,
+		const FVector& InLocalPosition = FVector::ZeroVector,
+		const FQuat& InLocalRotation = FQuat::Identity)
 		: Faces(InFaces)
 		, SurfacePoints(InSurfacePoints)
+		, LocalPosition(InLocalPosition)
+		, LocalRotation(InLocalRotation)
 		, BoneIndex(InBoneIndex)
 	{}
 
 	bool operator==(const FClothCollisionPrim_Convex& Other) const
 	{
 		if (BoneIndex == Other.BoneIndex &&
+			LocalPosition == Other.LocalPosition &&
+			LocalRotation == Other.LocalRotation && 
 			Faces == Other.Faces &&
 			SurfacePoints.Num() == Other.SurfacePoints.Num())
 		{
@@ -140,6 +146,12 @@ struct FClothCollisionPrim_Convex
 
 	UPROPERTY()
 	TArray<FVector> SurfacePoints;  // Surface points, used by Chaos and also for visualization
+
+	UPROPERTY()
+	FVector LocalPosition = FVector::ZeroVector;
+
+	UPROPERTY()
+	FQuat LocalRotation = FQuat::Identity;
 
 	UPROPERTY()
 	int32 BoneIndex;
@@ -179,6 +191,64 @@ struct FClothCollisionPrim_Box
 
 	UPROPERTY()
 	FVector HalfExtents;
+
+	UPROPERTY()
+	int32 BoneIndex;
+};
+
+/** Data for an extruded tapered capsule primitive. */
+USTRUCT()
+struct FClothCollisionPrim_ExtrudedTaperedCapsule
+{
+	GENERATED_BODY()
+
+	explicit FClothCollisionPrim_ExtrudedTaperedCapsule(
+		const FVector& InLocalPosition = FVector::ZeroVector,
+		const FQuat& InLocalRotation = FQuat::Identity,
+		float InLength = 0.f,
+		float InWidth = 0.f,
+		float InRadius1 = 0.f,
+		float InRadius2 = 0.f,
+		int32 InBoneIndex = INDEX_NONE)
+		: LocalPosition(InLocalPosition)
+		, LocalRotation(InLocalRotation)
+		, Length(InLength)
+		, Width(InWidth)
+		, Radius1(InRadius1)
+		, Radius2(InRadius2)
+		, BoneIndex(InBoneIndex)
+	{
+	}
+
+	bool operator==(const FClothCollisionPrim_ExtrudedTaperedCapsule& Other) const
+	{
+		return
+			BoneIndex == Other.BoneIndex &&
+			LocalPosition.Equals(Other.LocalPosition) &&
+			LocalRotation.Equals(Other.LocalRotation) &&
+			Length == Other.Length &&
+			Width == Other.Width &&
+			Radius1 == Other.Radius1 &&
+			Radius2 == Other.Radius2;
+	}
+
+	UPROPERTY()
+	FVector LocalPosition;
+
+	UPROPERTY()
+	FQuat LocalRotation;
+
+	UPROPERTY()
+	float Length;
+
+	UPROPERTY()
+	float Width;
+
+	UPROPERTY()
+	float Radius1;
+
+	UPROPERTY()
+	float Radius2;
 
 	UPROPERTY()
 	int32 BoneIndex;

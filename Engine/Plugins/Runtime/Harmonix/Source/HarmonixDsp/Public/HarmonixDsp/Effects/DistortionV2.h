@@ -19,7 +19,7 @@ namespace Harmonix::Dsp::Effects
 	public:
 		UE_API FDistortionV2(uint32 SampleRate = 48000, uint32 MaxRenderBufferSize = 128);
 		UE_API void Setup(uint32 SampleRate, uint32 MaxRenderBufferSize);
-		virtual ~FDistortionV2() {};
+		virtual ~FDistortionV2() = default;
 
 		UE_API void Process(const TArray<TArrayView<const float>>& InBuffer, const TArray<TArrayView<float>>& OutBuffer);
 

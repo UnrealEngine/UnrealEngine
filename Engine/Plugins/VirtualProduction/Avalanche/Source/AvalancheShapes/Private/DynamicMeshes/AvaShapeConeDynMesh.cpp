@@ -512,6 +512,11 @@ bool UAvaShapeConeDynamicMesh::CreateUVs(FAvaShapeMesh& InMesh, FAvaShapeMateria
 	return Super::CreateUVs(InMesh, InParams);
 }
 
+bool UAvaShapeConeDynamicMesh::CanUpdateMeshInAnyThread() const
+{
+	return GetClass() == UAvaShapeConeDynamicMesh::StaticClass();
+}
+
 bool UAvaShapeConeDynamicMesh::CreateMesh(FAvaShapeMesh& InMesh)
 {
 	if (!Super::CreateMesh(InMesh))

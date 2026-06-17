@@ -17,7 +17,7 @@ class FUICommandList
 public:
 
 	/** Virtual destructor */
-	virtual ~FUICommandList() {}
+	virtual ~FUICommandList() = default;
 
 	/** Determines if this UICommandList is capable of producing an action for the supplied command */
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FCanProduceActionForCommand, const TSharedRef<const FUICommandInfo>& /*Command*/);

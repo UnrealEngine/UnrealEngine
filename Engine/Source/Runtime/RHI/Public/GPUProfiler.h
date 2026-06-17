@@ -17,7 +17,7 @@
 #include "Containers/SpscQueue.h"
 #include "Containers/StaticArray.h"
 
-#if RHI_NEW_GPU_PROFILER
+struct FRHIEndFrameArgs;
 
 namespace UE::RHI::GPUProfiler
 {
@@ -96,12 +96,15 @@ namespace UE::RHI::GPUProfiler
 
 			// The index of the frame that just ended.
 			// Very first frame of the engine is frame 0 (from boot to first call to RHIEndFrame).
-			uint32 FrameNumber;
+			uint32 const FrameNumber;
+
+			// When true, triggers the profiling of the next frame
+			bool const bProfileNextFrame;
 
 		#if STATS
 			// Should be TOptional<int64> but it is not trivially destructible
-			bool bStatsFrameSet;
-			int64 StatsFrame;
+			bool const bStatsFrameSet;
+			int64 const StatsFrame;
 		#endif
 
 		#if WITH_RHI_BREADCRUMBS
@@ -109,26 +112,7 @@ namespace UE::RHI::GPUProfiler
 			FRHIBreadcrumbNode* const Breadcrumb;
 		#endif
 
-			FFrameBoundary(
-				  uint64 CPUTimestamp
-				, uint32 FrameNumber
-			#if WITH_RHI_BREADCRUMBS
-				, FRHIBreadcrumbNode* Breadcrumb
-			#endif
-			#if STATS
-				, TOptional<int64> StatsFrame
-			#endif
-				)
-				: CPUTimestamp(CPUTimestamp)
-				, FrameNumber(FrameNumber)
-			#if STATS
-				, bStatsFrameSet(StatsFrame.IsSet())
-				, StatsFrame(StatsFrame.IsSet() ? *StatsFrame : 0)
-			#endif
-			#if WITH_RHI_BREADCRUMBS
-				, Breadcrumb(Breadcrumb)
-			#endif
-			{}
+			RHI_API FFrameBoundary(ERHIPipeline Pipeline, FRHIEndFrameArgs const& Args, uint64 CPUTimestamp);
 		};
 
 		// When present in the stream, overrides the total GPU time stat with the value it contains.
@@ -194,10 +178,19 @@ namespace UE::RHI::GPUProfiler
 
 		struct FStats
 		{
-			uint32 NumDraws;
-			uint32 NumDispatches;
-			uint32 NumPrimitives;
-			uint32 NumVertices;
+			uint32 NumDraws      = 0;
+			uint32 NumDispatches = 0;
+			uint32 NumPrimitives = 0;
+			uint32 NumVertices   = 0;
+
+			FStats& operator += (FStats const& RHS)
+			{
+				NumDraws      += RHS.NumDraws;
+				NumDispatches += RHS.NumDispatches;
+				NumPrimitives += RHS.NumPrimitives;
+				NumVertices   += RHS.NumVertices;
+				return *this;
+			}
 
 			operator bool() const
 			{
@@ -308,8 +301,6 @@ namespace UE::RHI::GPUProfiler
 
 	class FEventStream
 	{
-		friend struct FEventSink;
-
 	private:
 		struct FChunk
 		{
@@ -317,6 +308,7 @@ namespace UE::RHI::GPUProfiler
 			{
 				FChunk* Next = nullptr;
 				uint32 Num = 0;
+				uint32 Iter = 0;
 
 			#if WITH_RHI_BREADCRUMBS
 				FRHIBreadcrumbAllocatorArray BreadcrumbAllocators;
@@ -462,59 +454,12 @@ namespace UE::RHI::GPUProfiler
 			Other.Current = nullptr;
 			Other.First = nullptr;
 		}
-	};
 
-	struct FEventSink
-	{
-	protected:
-		struct FIterator
-		{
-			friend FEventSink;
+	private:
+		friend struct FGPUProfiler;
 
-		private:
-			TSharedRef<FEventStream> Stream;
-
-			FEventStream::FChunk* Current;
-			uint32 Index = 0;
-
-		public:
-			FIterator(TSharedRef<FEventStream> const& Stream)
-				: Stream(Stream)
-				, Current(Stream->First)
-			{}
-
-			FEvent const* Peek() const
-			{
-				return Current ? Current->GetElement(Index) : nullptr;
-			}
-
-			FEvent const* Pop()
-			{
-				FEvent const* Result = Peek();
-				if (Result)
-				{
-					++Index;
-
-					while (Current && Index >= Current->Header.Num)
-					{
-						Current = Current->Header.Next;
-						Index = 0;
-					}
-				}
-
-				return Result;
-			}
-		};
-
-		RHI_API FEventSink();
-		RHI_API ~FEventSink();
-
-		FEventSink(FEventSink const&) = delete;
-		FEventSink(FEventSink&&) = delete;
-
-	public:
-		virtual void ProcessStreams(TConstArrayView<TSharedRef<FEventStream>> EventStreams) = 0;
-		virtual void InitializeQueues(TConstArrayView<FQueue> Queues) = 0;
+		FEvent const* Peek() const;
+		void Pop();
 	};
 
 	RHI_API void ProcessEvents(TArrayView<FEventStream> EventStreams);
@@ -531,6 +476,7 @@ namespace UE::RHI::GPUProfiler
 
 		TCHAR const* const StatName;
 		TCHAR const* const DisplayName;
+		FRHIDrawStatsCategory const* const DrawStatsCategory;
 
 	#if CSV_PROFILER_STATS
 		TOptional<FCsvDeclaredStat> CsvStat;
@@ -549,7 +495,6 @@ namespace UE::RHI::GPUProfiler
 			FStatCategory(FQueue Queue);
 
 			static TMap<FQueue, TUniquePtr<FStatCategory>> Categories;
-			static FStatCategory& GetCategory(FQueue Queue);
 		};
 
 		struct FStatInstance
@@ -571,10 +516,23 @@ namespace UE::RHI::GPUProfiler
 	#endif
 
 	public:
-		FGPUStat(TCHAR const* StatName, TCHAR const* DisplayName)
-			: StatName   (StatName)
-			, DisplayName(DisplayName)
+		bool bEmitToEngineStats = true;
+
+		FGPUStat(TCHAR const* StatName, TCHAR const* DisplayName, FRHIDrawStatsCategory const* DrawStatsCategory)
+			: StatName         (StatName)
+			, DisplayName      (DisplayName)
+			, DrawStatsCategory(DrawStatsCategory)
 		{}
+
+		virtual ~FGPUStat() = default;
+
+		enum class EOnTimingResultsAction : uint8
+		{
+			Keep,   // Stat object lifetime is managed by the caller (static/global stats).
+			Delete, // Profiler will delete this object after all per-queue OnTimingResults calls for the frame have fired.
+		};
+
+		virtual EOnTimingResultsAction OnTimingResults(FQueue Queue, double BusyMs, double IdleMs, double WaitMs) { return EOnTimingResultsAction::Keep; }
 
 	#if STATS
 		TStatId GetStatId(FQueue Queue, EType Type);
@@ -584,8 +542,8 @@ namespace UE::RHI::GPUProfiler
 	template <typename TNameProvider>
 	struct TGPUStat : public FGPUStat
 	{
-		TGPUStat()
-			: FGPUStat(TNameProvider::GetStatName(), TNameProvider::GetDisplayName())
+		TGPUStat(FRHIDrawStatsCategory const* DrawStatsCategory = nullptr)
+			: FGPUStat(TNameProvider::GetStatName(), TNameProvider::GetDisplayName(), DrawStatsCategory)
 		{}
 	};
 
@@ -593,336 +551,19 @@ namespace UE::RHI::GPUProfiler
 	struct TGPUStatWithDrawcallCategory : public TGPUStat<TNameProvider>
 	{
 	#if HAS_GPU_STATS
-		FRHIDrawStatsCategory DrawcallCategory;
+		FRHIDrawStatsCategory DrawStatsCategory;
+
+		TGPUStatWithDrawcallCategory()
+			: TGPUStat<TNameProvider>(&DrawStatsCategory)
+			, DrawStatsCategory(FName(TNameProvider::GetStatName()))
+		{}
 	#endif
 	};
 
 	RHI_API bool IsProfiling();
+
+	RHI_API bool ShouldProfileNextFrame();
 }
-
-#else
-
-/** Stats for a single perf event node. */
-class FGPUProfilerEventNodeStats : public FRefCountedObject
-{
-public:
-	FGPUProfilerEventNodeStats() :
-		NumDraws(0),
-		NumPrimitives(0),
-		NumVertices(0),
-		NumDispatches(0),
-		GroupCount(FIntVector(0, 0, 0)),
-		NumTotalDispatches(0),
-		NumTotalDraws(0),
-		NumTotalPrimitives(0),
-		NumTotalVertices(0),
-		TimingResult(0),
-		NumEvents(0)
-	{
-	}
-
-	FGPUProfilerEventNodeStats(const FGPUProfilerEventNodeStats& rhs)
-	{
-		NumDraws = rhs.NumDraws;
-		NumPrimitives = rhs.NumPrimitives;
-		NumVertices = rhs.NumVertices;
-		NumDispatches = rhs.NumDispatches;
-		NumTotalDispatches = rhs.NumTotalDispatches;
-		NumTotalDraws = rhs.NumDraws;
-		NumTotalPrimitives = rhs.NumPrimitives;
-		NumTotalVertices = rhs.NumVertices;
-		TimingResult = rhs.TimingResult;
-		NumEvents = rhs.NumEvents;
-	}
-
-	/** Exclusive number of draw calls rendered in this event. */
-	uint32 NumDraws;
-
-	/** Exclusive number of primitives rendered in this event. */
-	uint32 NumPrimitives;
-
-	/** Exclusive number of vertices rendered in this event. */
-	uint32 NumVertices;
-
-	/** Compute stats */
-	uint32 NumDispatches;
-	FIntVector GroupCount;
-	uint32 NumTotalDispatches;
-
-	/** Inclusive number of draw calls rendered in this event and children. */
-	uint32 NumTotalDraws;
-
-	/** Inclusive number of primitives rendered in this event and children. */
-	uint32 NumTotalPrimitives;
-
-	/** Inclusive number of vertices rendered in this event and children. */
-	uint32 NumTotalVertices;
-
-	/** GPU time spent inside the perf event's begin and end, in ms. */
-	float TimingResult;
-
-	/** Inclusive number of other perf events that this is the parent of. */
-	uint32 NumEvents;
-
-	const FGPUProfilerEventNodeStats operator+=(const FGPUProfilerEventNodeStats& rhs)
-	{
-		NumDraws += rhs.NumDraws;
-		NumPrimitives += rhs.NumPrimitives;
-		NumVertices += rhs.NumVertices;
-		NumDispatches += rhs.NumDispatches;
-		NumTotalDispatches += rhs.NumTotalDispatches;
-		NumTotalDraws += rhs.NumDraws;
-		NumTotalPrimitives += rhs.NumPrimitives;
-		NumTotalVertices += rhs.NumVertices;
-		TimingResult += rhs.TimingResult;
-		NumEvents += rhs.NumEvents;
-
-		return *this;
-	}
-};
-
-/** Stats for a single perf event node. */
-class FGPUProfilerEventNode : public FGPUProfilerEventNodeStats
-{
-public:
-	FGPUProfilerEventNode(const TCHAR* InName, FGPUProfilerEventNode* InParent) :
-		FGPUProfilerEventNodeStats(),
-		Name(InName),
-		Parent(InParent)
-	{
-	}
-
-	~FGPUProfilerEventNode() {}
-
-	FString Name;
-
-	/** Pointer to parent node so we can walk up the tree on appEndDrawEvent. */
-	FGPUProfilerEventNode* Parent;
-
-	/** Children perf event nodes. */
-	TArray<TRefCountPtr<FGPUProfilerEventNode> > Children;
-
-	virtual float GetTiming() { return 0.0f; }
-	virtual void StartTiming() {}
-	virtual void StopTiming() {}
-};
-
-/** An entire frame of perf event nodes, including ancillary timers. */
-struct FGPUProfilerEventNodeFrame
-{
-	virtual ~FGPUProfilerEventNodeFrame() {}
-
-	/** Root nodes of the perf event tree. */
-	TArray<TRefCountPtr<FGPUProfilerEventNode> > EventTree;
-
-	/** Start this frame of per tracking */
-	virtual void StartFrame() {}
-
-	/** End this frame of per tracking, but do not block yet */
-	virtual void EndFrame() {}
-
-	/** Dumps perf event information, blocking on GPU. */
-	RHI_API void DumpEventTree();
-
-	/** Calculates root timing base frequency (if needed by this RHI) */
-	virtual float GetRootTimingResults() { return 0.0f; }
-
-	/** D3D11 Hack */
-	virtual void LogDisjointQuery() {}
-
-	virtual bool PlatformDisablesVSync() const { return false; }
-};
-
-/**
-* Two timestamps performed on GPU and CPU at nearly the same time.
-* This can be used to visualize GPU and CPU timing events on the same timeline.
-*/
-struct FGPUTimingCalibrationTimestamp
-{
-	uint64 GPUMicroseconds = 0;
-	uint64 CPUMicroseconds = 0;
-};
-
-/**
- * Holds information if this platform's GPU allows timing
- */
-struct FGPUTiming
-{
-public:
-	/**
-	 * Whether GPU timing measurements are supported by the driver.
-	 *
-	 * @return true if GPU timing measurements are supported by the driver.
-	 */
-	static bool IsSupported()
-	{
-		return GIsSupported;
-	}
-
-	/**
-	 * Returns the frequency for the timing values, in number of ticks per seconds.
-	 *
-	 * @return Frequency for the timing values, in number of ticks per seconds, or 0 if the feature isn't supported.
-	 */
-	static uint64 GetTimingFrequency(uint32 GPUIndex = 0)
-	{
-		return GTimingFrequency[GPUIndex];
-	}
-
-	/**
-	* Returns a pair of timestamps performed on GPU and CPU at nearly the same time, in microseconds.
-	*
-	* @return CPU and GPU timestamps, in microseconds. Both are 0 if feature isn't supported.
-	*/
-	static FGPUTimingCalibrationTimestamp GetCalibrationTimestamp(uint32 GPUIndex = 0)
-	{
-		return GCalibrationTimestamp[GPUIndex];
-	}
-
-	typedef void (PlatformStaticInitialize)(void*);
-	static void StaticInitialize(void* UserData, PlatformStaticInitialize* PlatformFunction)
-	{
-		if (!GAreGlobalsInitialized && PlatformFunction)
-		{
-			(*PlatformFunction)(UserData);
-
-			if (GetTimingFrequency() != 0)
-			{
-				GIsSupported = true;
-			}
-			else
-			{
-				GIsSupported = false;
-			}
-
-			GAreGlobalsInitialized = true;
-		}
-	}
-
-protected:
-	/** Whether the static variables have been initialized. */
-	RHI_API static bool		GAreGlobalsInitialized;
-
-	/** Whether GPU timing measurements are supported by the driver. */
-	RHI_API static bool		GIsSupported;
-
-	static void SetTimingFrequency(uint64 TimingFrequency, uint32 GPUIndex = 0)
-	{
-		GTimingFrequency[GPUIndex] = TimingFrequency;
-	}
-
-	static void SetCalibrationTimestamp(FGPUTimingCalibrationTimestamp CalibrationTimestamp, uint32 GPUIndex = 0)
-	{
-		GCalibrationTimestamp[GPUIndex] = CalibrationTimestamp;
-	}
-
-private:
-	/** Frequency for the timing values, in number of ticks per seconds, or 0 if the feature isn't supported. */
-	RHI_API static TStaticArray<uint64, MAX_NUM_GPUS>	GTimingFrequency;
-
-	/**
-	* Two timestamps performed on GPU and CPU at nearly the same time.
-	* This can be used to visualize GPU and CPU timing events on the same timeline.
-	* Both values may be 0 if timer calibration is not available on current platform.
-	*/
-	RHI_API static TStaticArray<FGPUTimingCalibrationTimestamp, MAX_NUM_GPUS> GCalibrationTimestamp;
-};
-
-/** 
- * Encapsulates GPU profiling logic and data. 
- * There's only one global instance of this struct so it should only contain global data, nothing specific to a frame.
- */
-struct FGPUProfiler
-{
-	/** Whether we are currently tracking perf events or not. */
-	bool bTrackingEvents;
-
-	/** Whether we are currently tracking data for gpucrash debugging or not */
-	bool bTrackingGPUCrashData;
-
-	/** A latched version of GTriggerGPUProfile. This is a form of pseudo-thread safety. We read the value once a frame only. */
-	bool bLatchedGProfilingGPU;
-
-	/** A latched version of GTriggerGPUHitchProfile. This is a form of pseudo-thread safety. We read the value once a frame only. */
-	bool bLatchedGProfilingGPUHitches;
-
-	/** The previous latched version of GTriggerGPUHitchProfile.*/
-	bool bPreviousLatchedGProfilingGPUHitches;
-
-	/** Original state of GEmitDrawEvents before it was overridden for profiling. */
-	bool bOriginalGEmitDrawEvents;
-
-	/** GPU hitch profile history debounce...after a hitch, we just ignore frames for a while */
-	int32 GPUHitchDebounce;
-
-	/** scope depth to record crash data depth. to limit perf/mem requirements */
-	int32 GPUCrashDataDepth;
-
-	/** Current perf event node frame. */
-	FGPUProfilerEventNodeFrame* CurrentEventNodeFrame = nullptr;
-
-	/** Current perf event node. */
-	FGPUProfilerEventNode* CurrentEventNode;
-
-	int32 StackDepth;
-
-	FGPUProfiler() :
-		bTrackingEvents(false),
-		bTrackingGPUCrashData(false),
-		bLatchedGProfilingGPU(false),
-		bLatchedGProfilingGPUHitches(false),
-		bPreviousLatchedGProfilingGPUHitches(false),
-		bOriginalGEmitDrawEvents(false),
-		GPUHitchDebounce(0),
-		GPUCrashDataDepth(-1),
-		CurrentEventNodeFrame(NULL),
-		CurrentEventNode(NULL),
-		StackDepth(0)
-	{
-	}
-
-	virtual ~FGPUProfiler()
-	{
-	}
-
-	void RegisterGPUWork(uint32 NumDraws, uint32 NumPrimitives, uint32 NumVertices)
-	{
-		if (bTrackingEvents && CurrentEventNode)
-		{
-			check(IsInRenderingThread() || IsInRHIThread());
-			CurrentEventNode->NumDraws += NumDraws;
-			CurrentEventNode->NumPrimitives += NumPrimitives;
-			CurrentEventNode->NumVertices += NumVertices;
-		}
-	}
-
-	void RegisterGPUWork(uint32 NumPrimitives = 0, uint32 NumVertices = 0)
-	{
-		RegisterGPUWork(1, NumPrimitives, NumVertices);
-	}
-
-	void RegisterGPUDispatch(FIntVector GroupCount)
-	{
-		if (bTrackingEvents && CurrentEventNode)
-		{
-			check(IsInRenderingThread() || IsInRHIThread());
-			CurrentEventNode->NumDispatches++;
-			CurrentEventNode->GroupCount = GroupCount;
-		}
-	}
-
-	virtual FGPUProfilerEventNode* CreateEventNode(const TCHAR* InName, FGPUProfilerEventNode* InParent)
-	{
-		return new FGPUProfilerEventNode(InName, InParent);
-	}
-
-	RHI_API virtual void PushEvent(const TCHAR* Name, FColor Color);
-	RHI_API virtual void PopEvent();
-
-	bool IsProfilingGPU() const { return bTrackingEvents; }
-};
-
-#endif
 
 //
 // Type used to pipe GPU frame timings from the end-of-pipe / RHI threads up to the game / render threads.

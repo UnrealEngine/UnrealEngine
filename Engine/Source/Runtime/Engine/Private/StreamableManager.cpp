@@ -18,6 +18,8 @@
 #include "Tickable.h"
 #include "Serialization/LoadTimeTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/StreamableManagerProfiling.h"
+#include "StreamableAsyncLoader.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
 #include <type_traits>
@@ -75,12 +77,36 @@ static FAutoConsoleVariableRef CVarLogStreamableFailuresAsErrors(
 		ECVF_Default
 	);
 
+static bool GStreamableEnableJITAsyncLoading = false;
+static FAutoConsoleVariableRef CVarStreamableEnableJITAsyncLoading(
+	TEXT("s.StreamableEnableJITAsyncLoading"),
+	GStreamableEnableJITAsyncLoading,
+	TEXT("If enabled, streamable manager will trickle async load requests followed by just in time processing of subsequent requests, providing opportunities for reprioritization/cancels between requests"),
+	ECVF_Default
+);
+
+static bool GStreamableEnableJITAsyncLoadingGlobally = false;
+static FAutoConsoleVariableRef CVarStreamableEnableJITAsyncLoadingGlobally(
+	TEXT("s.StreamableEnableJITAsyncLoadingGlobally"),
+	GStreamableEnableJITAsyncLoadingGlobally,
+	TEXT("If enabled, streamable manager will trickle async load requests regardless of if it was specified in the request parameters"),
+	ECVF_Default
+);
+
 #if !UE_BUILD_SHIPPING
-static FString GStreamableErrorOnRequest = "";
+static FString GStreamableErrorOnRequest;
 static FAutoConsoleVariableRef CVarStreamableErrorOnRequest(
 		TEXT("s.errorOnRequest"),
 		GStreamableErrorOnRequest,
 		TEXT("If this is set and the errorOnRequest string partially matches the current debug name of the asset being loaded, then an error will be thrown instead of completion."),
+		ECVF_Default
+	);
+
+static FString GStreamableDebugOnRequest = "";
+static FAutoConsoleVariableRef CVarStreamableDebugOnRequest(
+		TEXT("s.debugOnRequest"),
+		GStreamableDebugOnRequest,
+		TEXT("If this is set then a log will fire when any requested asset string matches in part this variable, set breakpoint to debug the caller."),
 		ECVF_Default
 	);
 #endif
@@ -94,10 +120,10 @@ bool FStreamableDownloadCachePin::operator==(FStreamableDownloadCachePin& Other)
 	return ContentHandle == Other.ContentHandle;
 }
 
-const FString FStreamableHandle::HandleDebugName_Preloading = FString(TEXT("Preloading"));
-const FString FStreamableHandle::HandleDebugName_AssetList = FString(TEXT("LoadAssetList"));
-const FString FStreamableHandle::HandleDebugName_CombinedHandle = FString(TEXT("CreateCombinedHandle"));
-const FString FStreamableHandle::HandleDebugName_Error = FString(TEXT("CreateErrorHandle"));
+const FString FStreamableHandle::HandleDebugName_Preloading = FString("Preloading");
+const FString FStreamableHandle::HandleDebugName_AssetList = FString("LoadAssetList");
+const FString FStreamableHandle::HandleDebugName_CombinedHandle = FString("CreateCombinedHandle");
+const FString FStreamableHandle::HandleDebugName_Error = FString("CreateErrorHandle");
 
 /** Helper class that defers streamable manager delegates until the next frame */
 class FStreamableDelegateDelayHelper : public FTickableGameObject
@@ -177,6 +203,23 @@ public:
 	/** Calls all delegates, call from synchronous flushes */
 	void FlushDelegates()
 	{
+		if (!PendingDelegates.Head)
+		{
+			return;
+		}
+
+		if (AutoRTFM::IsTransactional())
+		{
+			ensureMsgf(false, TEXT("%hs was not expected to be called inside a transaction (it won't complete until the tx ends, so no side effects will be visible during the tx)"), __func__);
+
+			AutoRTFM::OnCommit([this]()
+			{
+				FlushDelegates();
+			});
+
+			return;
+		}
+
 		while (PendingDelegates.Head)
 		{
 			Tick(0.0f);
@@ -189,6 +232,17 @@ public:
 	{
 		if (!PendingDelegates.Head)
 		{
+			return;
+		}
+
+		if (AutoRTFM::IsTransactional())
+		{
+			// Complete this transaction, then call this function again outside the transaction
+			AutoRTFM::OnCommit([this, DeltaTime]()
+			{
+				Tick(DeltaTime);
+			});
+
 			return;
 		}
 
@@ -405,6 +459,7 @@ namespace UE::StreamableManager::Private
 		FStreamableDownloadPriority Priority = FStreamableManager::DownloadDefaultPriority;
 		bool bInstallSoftReferences = false;
 		bool bDownloadOnly = false;
+		bool bAllowMissingDependencies = false;
 
 		bool IsStarted() const
 		{
@@ -456,7 +511,7 @@ namespace UE::StreamableManager::Private
 			UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
 			if (!IoStore)
 			{
-				CompleteLoad(OwningHandle, UE::UnifiedError::StreamableManager::IoStoreNotFound::MakeError());
+				CompleteLoad(OwningHandle, ::StreamableManager::IoStoreNotFound());
 				OwningHandle->DownloadContext = nullptr; // Destroy self
 				return;
 			}
@@ -476,6 +531,10 @@ namespace UE::StreamableManager::Private
 			{
 				InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
 			}
+			if (bAllowMissingDependencies)
+			{
+				InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::AllowMissingDependencies;
+			}
 
 			InstallArgs.Priority = Priority;
 
@@ -490,7 +549,7 @@ namespace UE::StreamableManager::Private
 					}
 					else
 					{
-						UE_LOG(LogStreamableManager, Warning, TEXT("Owning handle was cleaned up before completion event was run. Owning handle name %s"), *DebugString);
+						UE_LOGF(LogStreamableManager, Warning, "Owning handle was cleaned up before completion event was run. Owning handle name %ls", *DebugString);
 					}
 				},
 				[WeakOwningHandle = OwningHandle.ToWeakPtr()](const UE::IoStore::FOnDemandInstallProgress& InProgress)
@@ -512,7 +571,7 @@ namespace UE::StreamableManager::Private
 
 			if (!OnDemandInstallResult.IsOk())
 			{
-				if (OwningHandle->WasCanceled() && UE::UnifiedError::IsCancellationError(OnDemandInstallResult.Error.GetValue()))
+				if (OwningHandle->WasCanceled() && UE::Core::IsCancellationError(OnDemandInstallResult.Error.GetValue()))
 				{
 					CompleteLoad(OwningHandle);
 				}
@@ -648,7 +707,7 @@ EAsyncPackageState::Type FStreamableHandle::WaitUntilComplete(float Timeout, boo
 			if (Handle->IsStalled())
 			{
 				// If we were stalled, start us now to avoid deadlocks
-				UE_LOG(LogStreamableManager, Warning, TEXT("FStreamableHandle::WaitUntilComplete called on stalled handle %s, forcing load even though resources may not have been acquired yet"), *Handle->GetDebugName());
+				UE_LOGF(LogStreamableManager, Warning, "FStreamableHandle::WaitUntilComplete called on stalled handle %ls, forcing load even though resources may not have been acquired yet", *Handle->GetDebugName());
 				Handle->StartStalledHandle();
 			}
 
@@ -665,6 +724,15 @@ EAsyncPackageState::Type FStreamableHandle::WaitUntilComplete(float Timeout, boo
 	// If we have have a timeout we can't call FlushAsyncLoading so use ProcessAsyncLoadingUntilComplete 
 	if (Timeout == 0.0f && !GStreamableFlushAllAsyncLoadRequestsOnWait)
 	{
+#if UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING
+		// Below queues pending requests without using the JIT async loader so we can flush these below.
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FStreamableManager::CancelJITLoadsRecursively);
+
+			// Recursively disable JIT loads and enqueue pending async load requests if needed.
+			OwningManager->CancelJITLoadsRecursively(AsShared());
+		}
+#endif // UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING
 		TArray<int32> RequestIds = OwningManager->GetAsyncLoadRequestIds(AsShared());
 		FlushAsyncLoading(RequestIds);	
 		if (ensureMsgf(HasLoadCompletedOrStalled(), TEXT("Flushing async loading by request id did not complete loading for streamable handle %s"), *GetDebugName()))
@@ -756,6 +824,11 @@ void FStreamableHandle::SetDebugNameIfEmptyOrDefault(const FString& NewName)
 	{
 		DebugName = NewName;
 	}
+}
+
+void FStreamableHandle::SetPriority(TAsyncLoadPriority InPriority)
+{
+	Priority = InPriority;
 }
 
 TOptional<FStreamableDownloadPriority> FStreamableHandle::GetDownloadPriority() const
@@ -950,6 +1023,8 @@ void FStreamableHandle::CancelHandle()
 		}
 	}
 
+	bUseJustInTimeAsyncLoader = false;
+
 	if (DownloadContext)
 	{
 		// This may destroy DownloadContext if its not pending
@@ -1028,11 +1103,13 @@ void FStreamableHandle::ReleaseHandle()
 		CanceledChildCount = 0;
 
 		OwningManager = nullptr;
+		bUseJustInTimeAsyncLoader = false;
 	}
 	else
 	{
 		// Set to release on complete
 		bReleaseWhenLoaded = true;
+		bUseJustInTimeAsyncLoader = false;
 	}
 }
 
@@ -1094,17 +1171,19 @@ void FStreamableHandle::CompleteLoad()
 	{
 		if (GStreamableLogStreamableFailuresAsErrors)
 		{
-			UE_LOG(LogStreamableManager, Error, TEXT("Encounted error: %s"), *Error->GetErrorMessage(true).ToString());
+			UE_LOGF(LogStreamableManager, Error, "Encountered error: %ls", *Error->GetErrorMessage(true).ToString());
 		}
 		else
 		{
-			UE_LOG(LogStreamableManager, Verbose, TEXT("Encounted error: %s"), *Error->GetErrorMessage(true).ToString());
+			UE_LOGF(LogStreamableManager, Verbose, "Encountered error: %ls", *Error->GetErrorMessage(true).ToString());
 		}
 	}
 	// Only complete if it's still active
 	if (IsActive())
 	{
 		bLoadCompleted = true;
+
+		bUseJustInTimeAsyncLoader = false;
 
 		ExecuteDelegate(MoveTemp(CompleteDelegate), AsShared(), MoveTemp(CancelDelegate));
 		UnbindDelegates();
@@ -1242,7 +1321,7 @@ void FStreamableHandle::SetError(const UE::UnifiedError::FError& InError)
 	{
 		Error = InError;
 		// add some additional context for this specific request 
-		UE::UnifiedError::StreamableManager::FStreamableManagerRequestContext RequestContext = { DebugName, RequestedAssets };
+		::StreamableManager::FRequestContext RequestContext = { DebugName, RequestedAssets, DownloadCachePin.IsValid() };
 		Error->PushErrorContext(MoveTemp(RequestContext), UE::UnifiedError::EDetailFilter::Default);
 
 		SetErrorOnParents(Error.GetValue());
@@ -1274,11 +1353,8 @@ void FStreamableHandle::AsyncLoadCallbackWrapper(const FName& PackageName, UPack
 
 		if (Result != EAsyncLoadingResult::Succeeded)
 		{
-			MaybeError = UE::UnifiedError::StreamableManager::GetStreamableError(Result);
-			/*TRefCountPtr<UE::UnifiedError::IErrorDetails> ErrorDetails(new UE::UnifiedError::StreamableManager::FStreamableManagerErrorDetails(TargetName.ToString()));
-			MaybeError->PushErrorDetails(ErrorDetails);*/
-
-			UE::UnifiedError::StreamableManager::FStreamableManagerAdditionalContext MoreContext = {PackageName.ToString(), TargetName.ToString()};
+			MaybeError = ::StreamableManager::GetStreamableError(Result);
+			::StreamableManager::FAdditionalContext MoreContext = {PackageName.ToString(), TargetName.ToString()};
 			MaybeError->PushErrorContext(MoveTemp(MoreContext), UE::UnifiedError::EDetailFilter::Default);
 
 			SetError(*MaybeError);
@@ -1293,7 +1369,7 @@ void FStreamableHandle::AsyncLoadCallbackWrapper(const FName& PackageName, UPack
 	}
 	else if (!bCanceled)
 	{
-		UE_LOG(LogStreamableManager, Verbose, TEXT("FStreamableHandle::AsyncLoadCallbackWrapper called on request %s with result %d with no active manager!"), *DebugName, (int32)Result);
+		UE_LOGF(LogStreamableManager, Verbose, "FStreamableHandle::AsyncLoadCallbackWrapper called on request %ls with result %d with no active manager!", *DebugName, (int32)Result);
 	}
 }
 
@@ -1445,8 +1521,13 @@ struct FStreamable
 	/** Handles waiting for this to load. Handles may be duplicated with redirectors. */
 	TArray< TSharedRef< FStreamableHandle> > LoadingHandles;
 
+#if UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING
+	/** Id for async load request with async loading system */
+	std::atomic<int32> RequestId = INDEX_NONE;
+#else
 	/** Id for async load request with async loading system */
 	int32 RequestId = INDEX_NONE;
+#endif // UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING
 
 	/** If this object is currently being loaded */
 	bool bAsyncLoadRequestOutstanding = false;
@@ -1516,15 +1597,26 @@ void RemoveActiveHandle(FStreamable& Streamable, FStreamableHandle& Handle)
 	
 
 FStreamableManager::FStreamableManager()
-	: FGCObject(EFlags::AddStableNativeReferencesOnly)
+	: FGCObject(EFlags::AddStableNativeReferencesOnly | EFlags::RegisterLater)
 {
+#if UE_STREAMABLE_MANAGER_PROFILING_ENABLED
+	FStreamableManagerProfiling::TryInitialize();
+#endif // UE_STREAMABLE_MANAGER_PROFILING_ENABLED
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddRaw(this, &FStreamableManager::OnPreGarbageCollect);
 	bForceSynchronousLoads = false;
 	ManagerName = TEXT("StreamableManager");
+
+	// Needs to be called in the most derived constructor to avoid still
+	// having pure virtual calls in the virtual table at registration time.
+	RegisterGCObject();
 }
 
 FStreamableManager::~FStreamableManager()
 {
+	// Needs to be called in the most derived destructor to avoid leaving
+	// a registered object with half its virtual table destroyed.
+	UnregisterGCObject();
+
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().RemoveAll(this);
 
 	for (const TPair<FSoftObjectPath, FStreamable*>& Pair : StreamableItems)
@@ -1658,10 +1750,10 @@ FStreamable* FStreamableManager::FindStreamable(const FSoftObjectPath& Target) c
 	return Existing;
 }
 
-FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetName, TAsyncLoadPriority Priority, TSharedRef<FStreamableHandle> Handle)
+FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetName, TAsyncLoadPriority Priority, TSharedRef<FStreamableHandle> Handle, TSharedRef<IStreamableAsyncLoader> AsyncLoader)
 {
 	check(IsInGameThread());
-	UE_LOG(LogStreamableManager, Verbose, TEXT("Asynchronous load %s"), *InTargetName.ToString());
+	UE_LOGF(LogStreamableManager, Verbose, "Asynchronous load %ls", *InTargetName.ToString());
 
 	FSoftObjectPath TargetName = ResolveRedirects(InTargetName);
 	FStreamable* Existing = StreamableItems.FindRef(TargetName);
@@ -1669,16 +1761,19 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 	{
 		if (Existing->bAsyncLoadRequestOutstanding)
 		{
-			UE_LOG(LogStreamableManager, Verbose, TEXT("     Already in progress %s"), *TargetName.ToString());
+			UE_LOGF(LogStreamableManager, Verbose, "     Already in progress %ls", *TargetName.ToString());
 			check(!Existing->Target); // should not be a load request unless the target is invalid
-			check(Existing->RequestId != INDEX_NONE);
+			check(Existing->RequestId != INDEX_NONE || Existing->ActiveHandles.ContainsByPredicate([](const FStreamableHandle* Handle)
+			{
+				return Handle->bUseJustInTimeAsyncLoader;
+			}));
 			ensure(IsAsyncLoading()); // Nothing should be pending if there is no async loading happening
 
 			// Don't return as we potentially want to sync load it
 		}
 		if (Existing->Target)
 		{
-			UE_LOG(LogStreamableManager, Verbose, TEXT("     Already Loaded %s"), *TargetName.ToString());
+			UE_LOGF(LogStreamableManager, Verbose, "     Already Loaded %ls", *TargetName.ToString());
 			return Existing;
 		}
 	}
@@ -1703,16 +1798,16 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 			switch(FMath::Rand() / (RAND_MAX / 4))
 			{
 			case 0:
-				Error = UE::UnifiedError::StreamableManager::PackageLoadFailed::MakeError();
+				Error = ::StreamableManager::PackageLoadFailed();
 				break;
 			case 1:
-				Error = UE::UnifiedError::StreamableManager::PackageLoadCanceled::MakeError();
+				Error = ::StreamableManager::PackageLoadCanceled();
 				break;
 			case 2:
-				Error = UE::UnifiedError::StreamableManager::DownloadError::MakeError();
+				Error = ::StreamableManager::DownloadError();
 				break;
 			default:
-				Error = UE::UnifiedError::StreamableManager::PackageNameInvalid::MakeError();
+				Error = ::StreamableManager::PackageNameInvalid();
 				break;
 			}
 
@@ -1734,7 +1829,7 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 		// If async loading isn't safe or it's forced on, we have to do a sync load which will flush all async loading
 		if (GIsInitialLoad || ThreadContext.IsInConstructor > 0 || bForceSynchronousLoads)
 		{
-			UE_LOG(LogStreamableManager, Verbose, TEXT("     Static loading %s"), *TargetName.ToString());
+			UE_LOGF(LogStreamableManager, Verbose, "     Static loading %ls", *TargetName.ToString());
 			Existing->Target = StaticLoadObject(UObject::StaticClass(), nullptr, *TargetName.ToString());
 
 			// Need to manually detect redirectors because the above call only expects to load a UObject::StaticClass() type
@@ -1746,14 +1841,14 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 
 			if (Existing->Target)
 			{
-				UE_LOG(LogStreamableManager, Verbose, TEXT("     Static loaded %s"), *Existing->Target->GetFullName());
+				UE_LOGF(LogStreamableManager, Verbose, "     Static loaded %ls", *Existing->Target->GetFullName());
 			}
 			else
 			{
 				Existing->bLoadFailed = true;
-				UE_LOG(LogStreamableManager, Log, TEXT("Failed attempt to load %s"), *TargetName.ToString());
+				UE_LOGF(LogStreamableManager, Log, "Failed attempt to load %ls", *TargetName.ToString());
 
-				Handle->SetError(UE::UnifiedError::StreamableManager::PackageLoadFailed::MakeError(*TargetName.ToString()));
+				Handle->SetError(::StreamableManager::PackageLoadFailed(*TargetName.ToString()));
 			}
 			Existing->bAsyncLoadRequestOutstanding = false;
 		}
@@ -1770,11 +1865,11 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 			FPackagePath PackagePath;
 			if (!FPackagePath::TryFromPackageName(Package, PackagePath))
 			{
-				UE_LOG(LogStreamableManager, Error, TEXT("Failed attempt to load %s; it is not a valid LongPackageName"), *Package);
+				UE_LOGF(LogStreamableManager, Error, "Failed attempt to load %ls; it is not a valid LongPackageName", *Package);
 				Existing->bLoadFailed = true;
 				Existing->bAsyncLoadRequestOutstanding = false;
 
-				Handle->SetError(UE::UnifiedError::StreamableManager::PackageNameInvalid::MakeError(Package));
+				Handle->SetError(::StreamableManager::PackageNameInvalid(Package));
 			}
 			else
 			{
@@ -1786,17 +1881,77 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 #if WITH_EDITOR
 				FCookLoadScope CookLoadScope(Handle->GetCookLoadType());
 #endif
-				// This may overwrite an existing request id, this is intentional - see comment above re: cancellation
-				Existing->RequestId = LoadPackageAsync(PackagePath,
-					NAME_None /* PackageNameToCreate */,
-					FLoadPackageAsyncDelegate::CreateSP(Handle, &FStreamableHandle::AsyncLoadCallbackWrapper, TargetName),
-					PKG_None /* InPackageFlags */,
-					INDEX_NONE /* InPIEInstanceID */,
-					Priority /* InPackagePriority */);
+				uint32 RequestStartTime = FPlatformTime::Cycles();
+				TWeakPtr<FStreamableHandle> WeakHandle = Handle;
+				FLoadPackageAsyncDelegate LoadPackageAsyncDelegate = FLoadPackageAsyncDelegate::CreateLambda(
+					[WeakHandle, TargetName, RequestStartTime](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
+					{
+#if UE_STREAMABLE_MANAGER_PROFILING_ENABLED
+						double SecondsPassed = double(FPlatformTime::Cycles() - RequestStartTime) * FPlatformTime::GetSecondsPerCycle();
+						FStreamableManagerProfiling::OnStreamableCompleted(SecondsPassed);
+#endif // UE_STREAMABLE_MANAGER_PROFILING_ENABLED
+						if (TSharedPtr<FStreamableHandle> Handle = WeakHandle.Pin())
+						{
+							Handle->AsyncLoadCallbackWrapper(LoadedPackageName, LoadedPackage, Result, TargetName);
+						}
+					});
+
+				FStreamableAsyncLoaderRequestQueuedDelegate RequestQueuedDelegate = FStreamableAsyncLoaderRequestQueuedDelegate::CreateLambda(
+					[WeakHandle, Existing](int32 InRequestID)
+					{
+#if UE_STREAMABLE_MANAGER_PROFILING_ENABLED
+						FStreamableManagerProfiling::OnStreamableQueuedForAsyncLoad();
+#endif // UE_STREAMABLE_MANAGER_PROFILING_ENABLED
+						if (WeakHandle.IsValid())
+						{
+							Existing->RequestId = InRequestID;
+						}
+					});
+
+				AsyncLoader->AddAsyncLoadRequest(
+					PackagePath,
+					MoveTemp(RequestQueuedDelegate),
+					MoveTemp(LoadPackageAsyncDelegate),
+					Handle->GetPriority()
+				);
 			}
 		}
 	}
 	return Existing;
+}
+
+void FStreamableManager::CancelJITLoadsRecursively(TSharedRef<FStreamableHandle> Handle)
+{
+	if (Handle->bUseJustInTimeAsyncLoader)
+	{
+		// JIT loader does not populate StreamableItem RequestIDs until they are queued. This block here will:
+		// 1. Cancel the JIT loader (bUseJustInTimeAsyncLoader = false)
+		// 2. If there are streamables not found in memory, will queue async load requests as normal thus populating their RequestIDs (needed in the next step when flushing).
+		Handle->bUseJustInTimeAsyncLoader = false;
+		for (int32 i = 0; i < Handle->RequestedAssets.Num(); i++)
+		{
+			// TODO split StreamInternal further so below is not duplicated?
+			FSoftObjectPath TargetName = ResolveRedirects(Handle->RequestedAssets[i]);
+			FStreamable* Existing = StreamableItems.FindRef(TargetName);
+			if (!Existing)
+			{
+				continue;
+			}
+			if (Existing->RequestId != INDEX_NONE)
+			{
+				continue;
+			}
+
+			Existing->bAsyncLoadRequestOutstanding = false;
+			TSharedRef<FStreamableAsyncLoader> AsyncLoader = MakeShared<FStreamableAsyncLoader>();
+			StreamInternal(Handle->RequestedAssets[i], Handle->Priority, Handle, AsyncLoader);
+		}
+	}
+
+	for (TSharedPtr<FStreamableHandle>& ChildHandle : Handle->ChildHandles)
+	{
+		CancelJITLoadsRecursively(ChildHandle.ToSharedRef());
+	}
 }
 
 bool FStreamableManager::ShouldStripDebugName()
@@ -1819,6 +1974,9 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(FStreamableAs
 	NewRequest->UpdateDelegate = MoveTemp(Params.OnUpdate);
 	NewRequest->OwningManager = this;
 	NewRequest->RequestedAssets = MoveTemp(Params.TargetsToStream);
+#if UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING
+	NewRequest->bUseJustInTimeAsyncLoader = (GStreamableEnableJITAsyncLoading && Params.bUseJustInTimeAsyncLoader) || GStreamableEnableJITAsyncLoadingGlobally;
+#endif // UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING
 	if (!ShouldStripDebugName())
 	{
 		NewRequest->DebugName = MoveTemp(DebugName);
@@ -1842,6 +2000,20 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(FStreamableAs
 	TSet<FSoftObjectPath> TargetSet;
 	TargetSet.Reserve(NumValidRequests);
 
+#if !UE_BUILD_SHIPPING
+	if (!GStreamableDebugOnRequest.IsEmpty())
+	{
+
+		for (const FSoftObjectPath& RequestedAsset : NewRequest->RequestedAssets)
+		{
+			if (RequestedAsset.ToString().Contains(GStreamableDebugOnRequest))
+			{
+				UE_LOGF(LogStreamableManager, Warning, "Debug on request hit on asset:%ls, debug request:%ls, place breakpoint here to debug", *RequestedAsset.ToString(), *GStreamableDebugOnRequest);
+			}
+		}
+	}
+#endif
+
 	for (const FSoftObjectPath& TargetName : NewRequest->RequestedAssets)
 	{
 		if (TargetName.IsNull())
@@ -1851,7 +2023,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(FStreamableAs
 		}
 		else if (FPackageName::IsShortPackageName(TargetName.GetLongPackageFName()))
 		{
-			UE_LOG(LogStreamableManager, Error, TEXT("RequestAsyncLoad(%s) called with invalid package name %s"), *NewRequest->DebugName, *TargetName.ToString());
+			UE_LOGF(LogStreamableManager, Error, "RequestAsyncLoad(%ls) called with invalid package name %ls", *NewRequest->DebugName, *TargetName.ToString());
 			NewRequest->CancelDelegate.Unbind(); // cancel delegate is not exepected since a null handle is returned
 			NewRequest->CancelHandle();
 			return nullptr;
@@ -1862,7 +2034,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(FStreamableAs
 	if (NumValidRequests == 0)
 	{
 		// Original array was empty or all null
-		UE_LOG(LogStreamableManager, Display, TEXT("RequestAsyncLoad(%s) called with empty or only null assets!"), *NewRequest->DebugName);
+		UE_LOGF(LogStreamableManager, Display, "RequestAsyncLoad(%ls) called with empty or only null assets!", *NewRequest->DebugName);
 		NewRequest->CancelDelegate.Unbind(); // cancel delegate is not exepected since a null handle is returned
 		NewRequest->CancelHandle();
 		return nullptr;
@@ -1888,7 +2060,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(FStreamableAs
 		}
 
 		// Some valid, some null
-		UE_LOG(LogStreamableManager, Display, TEXT("RequestAsyncLoad(%s) called with both valid and null assets, null assets removed from %s!"), *NewRequest->DebugName, *RequestedSet);
+		UE_LOGF(LogStreamableManager, Display, "RequestAsyncLoad(%ls) called with both valid and null assets, null assets removed from %ls!", *NewRequest->DebugName, *RequestedSet);
 	}
 
 	if (TargetSet.Num() != NewRequest->RequestedAssets.Num())
@@ -1905,7 +2077,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(FStreamableAs
 			RequestedSet += Asset.ToString();
 		}
 
-		UE_LOG(LogStreamableManager, Verbose, TEXT("RequestAsyncLoad(%s) called with duplicate assets, duplicates removed from %s!"), *NewRequest->DebugName, *RequestedSet);
+		UE_LOGF(LogStreamableManager, Verbose, "RequestAsyncLoad(%ls) called with duplicate assets, duplicates removed from %ls!", *NewRequest->DebugName, *RequestedSet);
 #endif
 
 		NewRequest->RequestedAssets = TargetSet.Array();
@@ -1928,6 +2100,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(FStreamableAs
 		NewRequest->DownloadContext = MakeUnique<UE::StreamableManager::Private::FDownloadContext>();
 		NewRequest->DownloadContext->Priority = Params.DownloadParams->Priority;
 		NewRequest->DownloadContext->bInstallSoftReferences = Params.DownloadParams->bInstallSoftReferences;
+		NewRequest->DownloadContext->bAllowMissingDependencies = Params.DownloadParams->bAllowMissingDependencies;
 		NewRequest->DownloadContext->bDownloadOnly = Params.DownloadParams->bDownloadOnly;
 	}
 
@@ -1945,11 +2118,6 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(FStreamableAs
 
 TSharedPtr<FStreamableHandle> FStreamableManager::RequestSyncLoadInternal(TArray<FSoftObjectPath>&& TargetsToStream, bool bManageActiveHandle, FString&& DebugName, UE::FSourceLocation&& Location)
 {
-	// If in async loading thread or from callback always do sync as recursive tick is unsafe
-	// If in EDL always do sync as EDL internally avoids flushing
-	// Otherwise, only do a sync load if there are no background sync loads, this is faster but will cause a sync flush
-	bForceSynchronousLoads = IsInAsyncLoadingThread() || IsEventDrivenLoaderEnabled() || !IsAsyncLoading();
-
 	FStreamableAsyncLoadParams AsyncParams;
 	AsyncParams.TargetsToStream = MoveTemp(TargetsToStream);
 	AsyncParams.Priority = AsyncLoadHighPriority;
@@ -1957,8 +2125,6 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestSyncLoadInternal(TArray
 
 	// Do an async load and wait to complete. In some cases this will do a sync load due to safety issues
 	TSharedPtr<FStreamableHandle> Request = RequestAsyncLoad(MoveTemp(AsyncParams), MoveTemp(DebugName), MoveTemp(Location));
-
-	bForceSynchronousLoads = false;
 
 	if (Request.IsValid())
 	{
@@ -1974,7 +2140,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestSyncLoadInternal(TArray
 
 		if (bBadPackageState || bLoadNotComplete)
 		{
-			Request->SetError(UE::UnifiedError::StreamableManager::SyncLoadIncomplete::MakeError(Request->DebugName));
+			Request->SetError(::StreamableManager::SyncLoadIncomplete(Request->DebugName));
 		}
 	}
 
@@ -1997,14 +2163,26 @@ void FStreamableManager::StartHandleRequests(TSharedRef<FStreamableHandle> Handl
 	TArray<FStreamable *> ExistingStreamables;
 	ExistingStreamables.Reserve(Handle->RequestedAssets.Num());
 
+	TSharedPtr<IStreamableAsyncLoader> AsyncLoader;
+	if (Handle->bUseJustInTimeAsyncLoader)
+	{
+		AsyncLoader = MakeShared<FStreamableJustInTimeAsyncLoader>(Handle);
+	}
+	else
+	{
+		AsyncLoader = MakeShared<FStreamableAsyncLoader>();
+	}
+
 	for (int32 i = 0; i < Handle->RequestedAssets.Num(); i++)
 	{
-		FStreamable* Existing = StreamInternal(Handle->RequestedAssets[i], Handle->Priority, Handle);
+		FStreamable* Existing = StreamInternal(Handle->RequestedAssets[i], Handle->Priority, Handle, AsyncLoader.ToSharedRef());
 		check(Existing);
 
 		ExistingStreamables.Add(Existing);
 		Existing->AddLoadingRequest(Handle);
 	}
+
+	AsyncLoader->StartAsyncLoadRequests();
 
 	// Go through and complete loading anything that's already in memory, this may call the callback right away
 	for (int32 i = 0; i < Handle->RequestedAssets.Num(); i++)
@@ -2062,7 +2240,7 @@ UObject* FStreamableManager::LoadSynchronous(const FSoftObjectPath& Target, bool
 	TSharedPtr<FStreamableHandle> Request = RequestSyncLoadInternal(
 		TArray<FSoftObjectPath>{Target},
 		bManageActiveHandle,
-		FString(TEXT("LoadSynchronous")),
+		FString("LoadSynchronous"),
 		MoveTemp(Location));
 
 	if (RequestHandlePointer)
@@ -2076,7 +2254,7 @@ UObject* FStreamableManager::LoadSynchronous(const FSoftObjectPath& Target, bool
 
 		if (!Result)
 		{
-			UE_LOG(LogStreamableManager, Verbose, TEXT("LoadSynchronous failed for load of %s! File is missing or there is a loading system problem"), *Target.ToString());
+			UE_LOGF(LogStreamableManager, Verbose, "LoadSynchronous failed for load of %ls! File is missing or there is a loading system problem", *Target.ToString());
 		}
 
 		return Result;
@@ -2089,7 +2267,7 @@ void FStreamableManager::FindInMemory(FSoftObjectPath& InOutTargetName, struct F
 {
 	check(Existing);
 	check(!Existing->bAsyncLoadRequestOutstanding);
-	UE_LOG(LogStreamableManager, Verbose, TEXT("     Searching in memory for %s"), *InOutTargetName.ToString());
+	UE_LOGF(LogStreamableManager, Verbose, "     Searching in memory for %ls", *InOutTargetName.ToString());
 	Existing->Target = nullptr;
 
 	UObject* Asset = nullptr;
@@ -2141,7 +2319,7 @@ void FStreamableManager::FindInMemory(FSoftObjectPath& InOutTargetName, struct F
 
 	if (Existing->Target)
 	{
-		UE_LOG(LogStreamableManager, Verbose, TEXT("     Found in memory %s"), *Existing->Target->GetFullName());
+		UE_LOGF(LogStreamableManager, Verbose, "     Found in memory %ls", *Existing->Target->GetFullName());
 		Existing->bLoadFailed = false;
 	}
 }
@@ -2152,7 +2330,7 @@ void FStreamableManager::AsyncLoadCallback(FSoftObjectPath TargetName, UPackage*
 
 	FStreamable* Existing = FindStreamable(TargetName);
 
-	UE_LOG(LogStreamableManager, Verbose, TEXT("Stream Complete callback %s"), *TargetName.ToString());
+	UE_LOGF(LogStreamableManager, Verbose, "Stream Complete callback %ls", *TargetName.ToString());
 	if (Existing)
 	{
 		const bool bCompleteRequests = Existing->bAsyncLoadRequestOutstanding;
@@ -2167,12 +2345,12 @@ void FStreamableManager::AsyncLoadCallback(FSoftObjectPath TargetName, UPackage*
 		}
 		else
 		{
-			UE_LOG(LogStreamableManager, Verbose, TEXT("AsyncLoadCallback called for %s when not waiting on a load request, was loaded early by sync load"), *TargetName.ToString());
+			UE_LOGF(LogStreamableManager, Verbose, "AsyncLoadCallback called for %ls when not waiting on a load request, was loaded early by sync load", *TargetName.ToString());
 		}
 
 		if (Existing->Target)
 		{
-			UE_LOG(LogStreamableManager, Verbose, TEXT("    Found target %s"), *Existing->Target->GetFullName());
+			UE_LOGF(LogStreamableManager, Verbose, "    Found target %ls", *Existing->Target->GetFullName());
 		}
 		else
 		{
@@ -2210,7 +2388,7 @@ void FStreamableManager::AsyncLoadCallback(FSoftObjectPath TargetName, UPackage*
 		{
 			for (const TSharedRef<FStreamableHandle>& Handle : Existing->LoadingHandles)
 			{
-				Handle->SetError(UE::UnifiedError::StreamableManager::PackageLoadFailed::MakeError(TargetName.ToString()));
+				Handle->SetError(::StreamableManager::PackageLoadFailed(TargetName.ToString()));
 			}
 		}
 
@@ -2222,7 +2400,7 @@ void FStreamableManager::AsyncLoadCallback(FSoftObjectPath TargetName, UPackage*
 	else
 	{
 		// should this be an error?  Is it an error if no handles are waiting for it? 
-		UE_LOG(LogStreamableManager, Error, TEXT("Can't find streamable for %s in AsyncLoadCallback!"), *TargetName.ToString());
+		UE_LOGF(LogStreamableManager, Error, "Can't find streamable for %ls in AsyncLoadCallback!", *TargetName.ToString());
 	}
 }
 
@@ -2351,7 +2529,7 @@ void FStreamableManager::Unload(const FSoftObjectPath& Target)
 	}
 	else
 	{
-		UE_LOG(LogStreamableManager, Verbose, TEXT("Attempt to unload %s, but it isn't loaded"), *Target.ToString());
+		UE_LOGF(LogStreamableManager, Verbose, "Attempt to unload %ls, but it isn't loaded", *Target.ToString());
 	}
 }
 
@@ -2551,7 +2729,7 @@ FSoftObjectPath FStreamableManager::ResolveRedirects(const FSoftObjectPath& Targ
 	if (Redir)
 	{
 		check(Target != Redir->NewPath);
-		UE_LOG(LogStreamableManager, Verbose, TEXT("Redirected %s -> %s"), *Target.ToString(), *Redir->NewPath.ToString());
+		UE_LOGF(LogStreamableManager, Verbose, "Redirected %ls -> %ls", *Target.ToString(), *Redir->NewPath.ToString());
 		return Redir->NewPath;
 	}
 
@@ -2564,7 +2742,7 @@ FSoftObjectPath FStreamableManager::ResolveRedirects(const FSoftObjectPath& Targ
 
 FSoftObjectPath FStreamableManager::HandleLoadedRedirector(UObjectRedirector* LoadedRedirector, FSoftObjectPath RequestedPath, FStreamable* RequestedStreamable)
 {
-	UE_LOG(LogStreamableManager, Verbose, TEXT("     Found redirect %s"), *LoadedRedirector->GetPathName());
+	UE_LOGF(LogStreamableManager, Verbose, "     Found redirect %ls", *LoadedRedirector->GetPathName());
 
 	// Need to follow the redirector chain
 	while (UObjectRedirector* Redirector = Cast<UObjectRedirector>(RequestedStreamable->Target))
@@ -2574,14 +2752,14 @@ FSoftObjectPath FStreamableManager::HandleLoadedRedirector(UObjectRedirector* Lo
 		if (!RequestedStreamable->Target)
 		{
 			RequestedStreamable->bLoadFailed = true;
-			UE_LOG(LogStreamableManager, Warning, TEXT("Destination of redirector was not found %s -> %s."), *RequestedPath.ToString(), *Redirector->GetPathName());
+			UE_LOGF(LogStreamableManager, Warning, "Destination of redirector was not found %ls -> %ls.", *RequestedPath.ToString(), *Redirector->GetPathName());
 
 			return RequestedPath;
 		}
 	}
 
 	FSoftObjectPath NewPath(RequestedStreamable->Target->GetPathName());
-	UE_LOG(LogStreamableManager, Verbose, TEXT("     Which redirected to %s"), *NewPath.ToString());
+	UE_LOGF(LogStreamableManager, Verbose, "     Which redirected to %ls", *NewPath.ToString());
 
 	// We add the originally loaded redirector to GC keep alive, this will keep entire chain alive
 	StreamableRedirects.Add(RequestedPath, FRedirectedPath(NewPath, LoadedRedirector));

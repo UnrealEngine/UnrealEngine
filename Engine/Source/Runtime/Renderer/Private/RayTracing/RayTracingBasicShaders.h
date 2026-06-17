@@ -7,6 +7,7 @@
 #if RHI_RAYTRACING
 
 #include "RayTracingPayloadType.h"
+#include "ShaderParameterStruct.h"
 
 // C++ counter-part of FBasicRayData declared in RayTracingCommon.ush
 struct FBasicRayTracingRay

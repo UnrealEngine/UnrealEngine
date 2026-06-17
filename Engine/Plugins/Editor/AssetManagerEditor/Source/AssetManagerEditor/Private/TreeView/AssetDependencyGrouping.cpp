@@ -226,7 +226,7 @@ void FPluginDependencyGrouping::GroupNodes(const TArray<UE::Insights::FTableTree
 			{
 				if (PluginInfo.IsRootPlugin())
 				{
-					UE_LOG(LogInsights, Error, TEXT("Plugin %s contains assets but is marked as a root plugin."), PluginName);
+					UE_LOGF(LogInsights, Error, "Plugin %ls contains assets but is marked as a root plugin.", PluginName);
 				}
 				NonRootPlugins->AddChildAndSetParent(PluginAndDependenciesGroup);
 			}

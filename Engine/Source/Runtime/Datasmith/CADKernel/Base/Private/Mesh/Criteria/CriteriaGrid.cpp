@@ -4,11 +4,6 @@
 #include "Mesh/Criteria/Criterion.h"
 #include "Geo/Surfaces/Surface.h"
 #include "Topo/TopologicalFace.h"
-#include "UI/Display.h"
-
-#ifdef CADKERNEL_DEV
-#include "UI/DefineForDebug.h"
-#endif
 
 namespace UE::CADKernel
 {

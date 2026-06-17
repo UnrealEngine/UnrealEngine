@@ -12,6 +12,7 @@
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/PackageName.h"
 #include "MoviePipeline.h"
+#include "MoviePipelineTelemetry.h"
 #include "Playback/AvaPlaybackUtils.h"
 #include "Rundown/AvaRundown.h"
 
@@ -62,8 +63,8 @@ void UAvaMRQRundownPageSetting::SetupForPipelineImpl(UMoviePipeline* InPipeline)
 	UAvaRundown* Rundown = RundownPage.Rundown.LoadSynchronous();
 	if (!Rundown)
 	{
-		UE_LOG(LogAvaMRQSequenceData, Error
-			, TEXT("Motion Design Rundown '%s' was not valid and could not be loaded.")
+		UE_LOGF(LogAvaMRQSequenceData, Error
+			, "Motion Design Rundown '%ls' was not valid and could not be loaded."
 			, *RundownPage.Rundown.ToString());
 		return;
 	}
@@ -71,8 +72,8 @@ void UAvaMRQRundownPageSetting::SetupForPipelineImpl(UMoviePipeline* InPipeline)
 	const FAvaRundownPage& Page = Rundown->GetPage(RundownPage.PageId);
 	if (!Page.IsValidPage())
 	{
-		UE_LOG(LogAvaMRQSequenceData, Error
-			, TEXT("Motion Design Rundown '%s' did not have a valid page in %d.")
+		UE_LOGF(LogAvaMRQSequenceData, Error
+			, "Motion Design Rundown '%ls' did not have a valid page in %d."
 			, *Rundown->GetFullName()
 			, RundownPage.PageId);
 		return;
@@ -87,8 +88,8 @@ void UAvaMRQRundownPageSetting::SetupForPipelineImpl(UMoviePipeline* InPipeline)
 
 		if (CurrentPath != SourcePath)
 		{
-			UE_LOG(LogAvaMRQSequenceData, Error
-				, TEXT("Asset path '%s' in Page '%d' of Motion Design Rundown '%s' did not match the provided PIE sanitized world path '%s'")
+			UE_LOGF(LogAvaMRQSequenceData, Error
+				, "Asset path '%ls' in Page '%d' of Motion Design Rundown '%ls' did not match the provided PIE sanitized world path '%ls'"
 				, *SourcePath.ToString()
 				, Page.GetPageId()
 				, *Rundown->GetFullName()
@@ -102,8 +103,8 @@ void UAvaMRQRundownPageSetting::SetupForPipelineImpl(UMoviePipeline* InPipeline)
 	IAvaSceneInterface* Scene = UAvaSceneSubsystem::FindSceneInterface(Level);
 	if (!Scene)
 	{
-		UE_LOG(LogAvaMRQSequenceData, Error
-			, TEXT("Motion Design Scene Interface was not found in the provided World '%s'.")
+		UE_LOGF(LogAvaMRQSequenceData, Error
+			, "Motion Design Scene Interface was not found in the provided World '%ls'."
 			, *World->GetFullName());
 		return;
 	}
@@ -111,8 +112,8 @@ void UAvaMRQRundownPageSetting::SetupForPipelineImpl(UMoviePipeline* InPipeline)
 	URemoteControlPreset* RemoteControlPreset = Scene->GetRemoteControlPreset();
 	if (!RemoteControlPreset)
 	{
-		UE_LOG(LogAvaMRQSequenceData, Error
-			, TEXT("A Remote Control Preset was not found in the provided World '%s'.")
+		UE_CLOGF(Scene->IsRemoteControlPresetExpectedToBePresent(), LogAvaMRQSequenceData, Error
+			, "A Remote Control Preset was not found in the provided World '%ls'."
 			, *World->GetFullName());
 		return;
 	}
@@ -140,4 +141,9 @@ void UAvaMRQRundownPageSetting::SetupForPipelineImpl(UMoviePipeline* InPipeline)
 	}
 
 	RemoteControlValues.ApplyEntityValuesToRemoteControlPreset(RemoteControlPreset);
+}
+
+void UAvaMRQRundownPageSetting::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesMotionDesignRundown = true;
 }

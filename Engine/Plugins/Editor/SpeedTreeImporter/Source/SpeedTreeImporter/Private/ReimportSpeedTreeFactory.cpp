@@ -84,17 +84,17 @@ EReimportResult::Type UReimportSpeedTreeFactory::Reimport(UObject* Obj)
 	if (!(Filename.Len()))
 	{
 		// Since this is a new system most static meshes don't have paths, so logging has been commented out
-		//UE_LOG(LogEditorFactories, Warning, TEXT("-- cannot reimport: static mesh resource does not have path stored."));
+		//UE_LOGF(LogEditorFactories, Warning, "-- cannot reimport: static mesh resource does not have path stored.");
 		return EReimportResult::Failed;
 	}
 
-	UE_LOG(LogEditorFactories, Log, TEXT("Performing atomic reimport of [%s]"), *Filename);
+	UE_LOGF(LogEditorFactories, Log, "Performing atomic reimport of [%ls]", *Filename);
 
 	bool OutCanceled = false;
 
 	if (ImportObject(Mesh->GetClass(), Mesh->GetOuter(), *Mesh->GetName(), RF_Public | RF_Standalone, Filename, nullptr, OutCanceled) != nullptr)
 	{
-		UE_LOG(LogEditorFactories, Log, TEXT("-- imported successfully"));
+		UE_LOGF(LogEditorFactories, Log, "-- imported successfully");
 
 		Mesh->GetAssetImportData()->Update(Filename);
 		Mesh->MarkPackageDirty();
@@ -103,11 +103,11 @@ EReimportResult::Type UReimportSpeedTreeFactory::Reimport(UObject* Obj)
 	}
 	else if (OutCanceled)
 	{
-		UE_LOG(LogEditorFactories, Warning, TEXT("-- import canceled"));
+		UE_LOGF(LogEditorFactories, Warning, "-- import canceled");
 	}
 	else
 	{
-		UE_LOG(LogEditorFactories, Warning, TEXT("-- import failed"));
+		UE_LOGF(LogEditorFactories, Warning, "-- import failed");
 	}
 #endif // #if WITH_SPEEDTREE
 

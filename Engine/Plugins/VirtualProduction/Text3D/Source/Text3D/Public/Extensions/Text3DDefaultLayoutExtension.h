@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Extensions/Text3DLayoutExtensionBase.h"
+#include "Fonts/FontCache.h"
 #include "Text3DDefaultLayoutExtension.generated.h"
 
 class FRichTextLayoutMarshaller;
@@ -146,6 +147,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Layout")
 	void SetScaleProportionally(const bool Value);
 
+	/** Get the current method of shaping text */
+	UFUNCTION(BlueprintPure, Category = "Text3D|Layout")
+	ETextShapingMethod GetTextShapingMethod() const
+	{
+		return TextShapingMethod;
+	}
+
+	/** Set the method to shape text */
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Layout")
+	void SetTextShapingMethod(ETextShapingMethod InTextShapingMethod);
+
 protected:
 	//~ Begin UObject
 #if WITH_EDITOR
@@ -161,12 +173,14 @@ protected:
 	//~ End UText3DLayoutExtensionBase
 
 	//~ Begin UText3DExtensionBase
+	virtual void PrepareBuild(EText3DRendererFlags InUpdateFlags) override;
 	virtual EText3DExtensionResult PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) override;
 	virtual EText3DExtensionResult PostRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) override;
 	//~ End UText3DExtensionBase
 
 	void CalculateTextScale();
 	void OnLayoutOptionsChanged();
+	void OnTextShapingMethodChanged();
 
 	/** Horizontal text alignment */
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (AllowPrivateAccess = "true", CustomAlignmentWidget))
@@ -189,28 +203,32 @@ protected:
 	float WordSpacing = 0.0f;
 
 	/** Sets a maximum width to the 3D Text */
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (EditCondition = "bUseMaxWidth", ClampMin = 1, AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (EditCondition = "bUseMaxWidth", DisplayAfter="bUseMaxWidth", ClampMin = 1, AllowPrivateAccess = "true"))
 	float MaxWidth = 500.f;
 
 	/** Dictates how to handle the text if it exceeds the max width */
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (HideEditConditionToggle, EditCondition="bUseMaxWidth", AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (EditCondition="bUseMaxWidth", DisplayAfter="MaxWidth", AllowPrivateAccess = "true"))
 	EText3DMaxWidthHandling MaxWidthBehavior = EText3DMaxWidthHandling::Scale;
 
 	/** Sets a maximum height to the 3D Text */
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (EditCondition = "bUseMaxHeight", ClampMin = 1, AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (EditCondition = "bUseMaxHeight", DisplayAfter="bUseMaxHeight", ClampMin = 1, AllowPrivateAccess = "true"))
 	float MaxHeight = 500.0f;
 
 	/** Enables a maximum width to the 3D Text */
-	UPROPERTY(EditAnywhere, Getter = "GetUseMaxWidth", Setter = "SetUseMaxWidth", Category = "Layout", meta = (InlineEditConditionToggle, AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Getter = "GetUseMaxWidth", Setter = "SetUseMaxWidth", Category = "Layout", meta = (AllowPrivateAccess = "true"))
 	bool bUseMaxWidth = false;
-	
+
 	/** Enables a maximum height to the 3D Text */
-	UPROPERTY(EditAnywhere, Getter = "GetUseMaxHeight", Setter = "SetUseMaxHeight", Category = "Layout", meta = (InlineEditConditionToggle, AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Getter = "GetUseMaxHeight", Setter = "SetUseMaxHeight", Category = "Layout", meta = (AllowPrivateAccess = "true"))
 	bool bUseMaxHeight = false;
 
 	/** Should the mesh scale proportionally when Max Width/Height is set */
 	UPROPERTY(EditAnywhere, Getter = "GetScalesProportionally", Setter = "SetScaleProportionally", Category = "Layout", meta = (AllowPrivateAccess = "true"))
 	bool bScaleProportionally = true;
+
+	/** The method to use for shaping the text */
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (AllowPrivateAccess = "true"), AdvancedDisplay)
+	ETextShapingMethod TextShapingMethod = ETextShapingMethod::Auto;
 
 private:
 	/** Additional scale to apply to the text. */
@@ -224,4 +242,7 @@ private:
 
 	/** Determines how text is laid out, ie. parsing line breaks. */
 	TSharedPtr<FRichTextLayoutMarshaller> TextLayoutMarshaller;
+
+	/** Temporary storage for the glyph handles while text is built */
+	TArray<UE::Text3D::Geometry::FCachedFontFaceGlyphHandle> GlyphHandles;
 };

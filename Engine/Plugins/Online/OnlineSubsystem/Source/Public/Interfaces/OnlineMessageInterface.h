@@ -202,7 +202,7 @@ class IOnlineMessage
 
 public:
 
-	virtual ~IOnlineMessage() { }
+	virtual ~IOnlineMessage() = default;
 
 	/**
 	 * Enumerate list of available message headers from user's inbox

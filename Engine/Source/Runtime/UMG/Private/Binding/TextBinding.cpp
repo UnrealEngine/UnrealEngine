@@ -24,12 +24,12 @@ void UTextBinding::Bind(FProperty* Property, FScriptDelegate* Delegate)
 {
 	if ( IsConcreteTypeCompatibleWithReflectedType<FText>(Property) )
 	{
-		static const FName BinderFunction(TEXT("GetTextValue"));
+		static const FName BinderFunction("GetTextValue");
 		Delegate->BindUFunction(this, BinderFunction);
 	}
 	else if ( IsConcreteTypeCompatibleWithReflectedType<FString>(Property) )
 	{
-		static const FName BinderFunction(TEXT("GetStringValue"));
+		static const FName BinderFunction("GetStringValue");
 		Delegate->BindUFunction(this, BinderFunction);
 	}
 }

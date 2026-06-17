@@ -1,18 +1,46 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FXRenderingUtils.h"
-
+#include "CoreMinimal.h"
+#include "Containers/ArrayView.h"
 #include "Containers/StridedView.h"
 #include "DistanceFieldLightingShared.h"
+#include "ExtensibleUniformBuffer.h"
+#include "FrontLayerTranslucency.h"
+#include "GlobalDistanceFieldParameters.h"
+#include "GPUScene.h"
+#include "Logging/LogMacros.h"
 #include "Lumen/LumenScreenProbeGather.h"
+#include "MaterialDomain.h"
 #include "MaterialShared.h"
+#include "Misc/LargeWorldCoordinates.h"
 #include "PrimitiveSceneProxy.h"
+#include "RayTracing/RaytracingOptions.h"
+#include "RenderGraphBuilder.h"
+#include "RenderResource.h"
+#include "RHI.h"
+#include "RHICommandList.h"
+#include "RHIResources.h"
 #include "RHIResourceUtils.h"
+#include "RHIStaticStates.h"
 #include "SceneInterface.h"
 #include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneRenderTargetParameters.h"
+#include "SceneTextures.h"
+#include "SceneUniformBuffer.h"
+#include "SceneView.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "Stats/Stats.h"
+#include "Substrate/Substrate.h"
 #include "SystemTextures.h"
 
 #if RHI_RAYTRACING
+#include "RayTracing/RaytracingOptions.h"
+#include "RayTracing/RayTracingScene.h"
+#include "RayTracing/RayTracingShaderBindingTable.h"
+#include "RayTracingMeshDrawCommands.h"
 #include "RayTracingDefinitions.h"
 #endif
 
@@ -43,7 +71,7 @@ bool UE::FXRenderingUtils::CanMaterialRenderBeforeFXPostOpaque(
 	const FScene* Scene = SceneProxy.GetScene().GetRenderScene();
 	if (Scene 
 		&& (CanMaterialRenderInLumenTranslucencyRadianceCacheMarkPass(*Scene, ViewFamily, SceneProxy, Material)
-			|| CanMaterialRenderInLumenFrontLayerTranslucencyGBufferPass(*Scene, ViewFamily, SceneProxy, Material)))
+			|| CanMaterialRenderInFrontLayerTranslucencyGBufferPass(*Scene, ViewFamily, SceneProxy, Material)))
 	{
 		return true;
 	}
@@ -112,6 +140,14 @@ TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> UE::FXRenderingUtils:
 	}
 
 	return MobileSceneTexturesUniformParams;
+}
+
+TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> UE::FXRenderingUtils::GetSubstratePublicGlobalUniformBuffer(
+	FRDGBuilder& GraphBuilder,
+	TConstStridedView<FSceneView> Views)
+{
+	const FSceneTextures* SceneTextures = Views.Num() > 0 ? static_cast<const FViewInfo*>(&Views[0])->GetSceneTexturesChecked() : nullptr;
+	return ::Substrate::CreatePublicGlobalUniformBuffer(GraphBuilder, SceneTextures ? SceneTextures->SubstrateSceneData.Get() : nullptr);
 }
 
 const FShaderParametersMetadata* UE::FXRenderingUtils::DistanceFields::GetObjectBufferParametersMetadata()
@@ -263,6 +299,17 @@ FRHIRayTracingScene* UE::FXRenderingUtils::RayTracing::GetRayTracingScene(const 
 	return nullptr;
 }
 
+FRHIShaderResourceView* UE::FXRenderingUtils::RayTracing::GetInlineRayTracingBindingDataBuffer(const FSceneInterface& InScene)
+{
+	FRHIShaderResourceView *InlineRayTracingBindingDataBufferSRV = nullptr;
+	if (const FScene* Scene = InScene.GetRenderScene())
+	{
+		InlineRayTracingBindingDataBufferSRV = Scene->RayTracingSBT.GetPersistentInlineBindingDataBufferSRV(Scene->RayTracingPersistentSBTState.InlineSBT.ID);
+
+	}
+	return InlineRayTracingBindingDataBufferSRV;
+}
+
 FRHIShaderResourceView* UE::FXRenderingUtils::RayTracing::GetRayTracingSceneView(FRHICommandListBase& RHICmdList, const FSceneInterface& InScene, const FSceneView& InView)
 {
 	if (const FScene* Scene = InScene.GetRenderScene())
@@ -270,6 +317,17 @@ FRHIShaderResourceView* UE::FXRenderingUtils::RayTracing::GetRayTracingSceneView
 		check(InView.bIsViewInfo);
 		const FViewInfo& View = static_cast<const FViewInfo&>(InView);
 		return Scene->RayTracingScene.CreateLayerViewRHI(RHICmdList, ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
+	}
+
+	return nullptr;
+}
+
+FRDGBufferSRVRef UE::FXRenderingUtils::RayTracing::GetRayTracingSceneViewRDG(const FSceneInterface& InScene, const FSceneView& InView)
+{
+	if (const FScene* Scene = InScene.GetRenderScene())
+	{
+		const FViewInfo& View = static_cast<const FViewInfo&>(InView);
+		return Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
 	}
 
 	return nullptr;

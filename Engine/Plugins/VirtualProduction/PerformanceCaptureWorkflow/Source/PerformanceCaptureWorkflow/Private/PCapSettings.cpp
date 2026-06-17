@@ -64,6 +64,7 @@ void UPerformanceCaptureSettings::PostEditChangeProperty(FPropertyChangedEvent& 
 		OnPCapSettingsChanged.Broadcast();
 	}
 }
+
 #endif
 
 #undef LOCTEXT_NAMESPACE

@@ -28,6 +28,29 @@ CSV_DEFINE_CATEGORY(ChaosPhysicsSolver, true);
 
 namespace Chaos
 {	
+	CHAOS_API int32 RewindBeforeAdvance = 1;
+	FAutoConsoleVariableRef CVarReorderRewindResimulation(TEXT("p.Resim.RewindBeforeAdvance"), RewindBeforeAdvance, TEXT("Whether to apply the rewind before or after the advance"));
+
+	CHAOS_API int32 ResimulateOnSpecifiedStep = 1;
+	FAutoConsoleVariableRef CVarResimulateOnSpecifiedStep(TEXT("p.Resim.ResimulateOnSpecifiedStep"), ResimulateOnSpecifiedStep
+		, TEXT("0 = Resimulation can trigger on any physics step. \n -1 or other negative values = Resimulation only happens on the last physics step (if multiple are queued up at the same time). \n N = Resimulation only happens on the specified step or last, whichever comes first (if multiple are queued up at the same time)"));
+
+	/** Check if we can enable debugging informations for network physics */
+	static int32 DebugNetworkPhysicsPrediction = 0;
+	static FAutoConsoleVariableRef CVarDebugNetworkPhysicsPrediction(TEXT("np2.DebugNetworkPhysicsPrediction"), DebugNetworkPhysicsPrediction, TEXT("Debugs network physics prediction"));
+	/*static*/ bool FPhysicsSolverBase::CanDebugNetworkPhysicsPrediction()
+	{
+		return !!DebugNetworkPhysicsPrediction;
+	}
+
+	/** Return the interpolation lerp in case the resim is off */
+	static float NetworkPhysicsPredictionInterpLerp = 0.1f;
+	static FAutoConsoleVariableRef CVarNetworkPhysicsPredictionInterpLerp(TEXT("np2.NetworkPhysicsPredictionInterpLerp"), NetworkPhysicsPredictionInterpLerp, TEXT("State lerp value in between the target state and the current one in case resim is disabled or if the pawn is not possessed (continuous correction)"));
+	/*static*/ float FPhysicsSolverBase::NetworkPhysicsInterpolationLerp()
+	{
+		return NetworkPhysicsPredictionInterpLerp;
+	}
+
 	extern int GSingleThreadedPhysics;
 	void FPhysicsSolverBase::ChangeBufferMode(EMultiBufferMode InBufferMode)
 	{
@@ -95,6 +118,11 @@ namespace Chaos
 		return PhysicsRunsOnGT == 0 ? CPrio_FPhysicsTickTask.Get() : ENamedThreads::GameThread;
 	}
 
+	ENamedThreads::Type FPhysicsSolverRewindTask::GetDesiredThread()
+	{
+		return PhysicsRunsOnGT == 0 ? CPrio_FPhysicsTickTask.Get() : ENamedThreads::GameThread;
+	}
+
 	void FPhysicsSolverProcessPushDataTask::ProcessPushData()
 	{
 		using namespace Chaos;
@@ -102,7 +130,7 @@ namespace Chaos
 		LLM_SCOPE(ELLMTag::ChaosUpdate);
 		SCOPE_CYCLE_COUNTER(STAT_ChaosTick);
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Physics);
-		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver);
+		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_PushData);
 		
 		CVD_SCOPE_CONTEXT(Solver.GetChaosVDContextData());
 
@@ -122,7 +150,7 @@ namespace Chaos
 		LLM_SCOPE(ELLMTag::ChaosUpdate);
 		SCOPE_CYCLE_COUNTER(STAT_ChaosTick);
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Physics);
-		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver);
+		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_GTPreSimCallbacks);
 
 		//We are on GT, but we know PhysicsThread is waiting so we're actually going to operate on PT data
 #if PHYSICS_THREAD_CONTEXT
@@ -136,6 +164,42 @@ namespace Chaos
 		
 	}
 
+	void FPhysicsSolverRewindTask::RewindSolver()
+	{
+		LLM_SCOPE(ELLMTag::ChaosUpdate);
+		SCOPE_CYCLE_COUNTER(STAT_ChaosTick);
+		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Physics);
+		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_RewindData);
+
+		CVD_SCOPE_CONTEXT(Solver.GetChaosVDContextData());
+
+#if PHYSICS_THREAD_CONTEXT
+		FPhysicsThreadContextScope Scope(/*IsPhysicsThreadContext=*/true);
+#endif
+
+		if (PushData && !Solver.IsResimming())
+		{
+			if (RewindBeforeAdvance != 0)
+			{
+				Solver.AddResimulationRequest_Internal(*PushData);
+			}
+
+			// Check if a resimulation is allowed based on which step to resim on when multiple physics steps are scheduled in a row from the game thread
+			const int32 SpecifiedStep = ResimulateOnSpecifiedStep < 0
+				? PushData->IntervalNumSteps // Only resimulate on the last frame
+				: FMath::Min(ResimulateOnSpecifiedStep, PushData->IntervalNumSteps); // Resimulate on specified step or last if not enough steps
+
+			const bool bAllowResimulation = ResimulateOnSpecifiedStep == 0 
+				? true // Always allow resimulation
+				: (PushData->IntervalStep + 1) == SpecifiedStep; // Allow resimulation on specific step
+
+			if (bAllowResimulation)
+			{
+				SCOPE_CYCLE_COUNTER(STAT_ConditionalApplyRewind);
+				Solver.ConditionalApplyRewind_Internal();
+			}
+		}
+	}
 
 	FPhysicsSolverAdvanceTask::FPhysicsSolverAdvanceTask(FPhysicsSolverBase& InSolver, FPushPhysicsData* InPushData)
 		: Solver(InSolver)
@@ -155,7 +219,18 @@ namespace Chaos
 
 	void FPhysicsSolverAdvanceTask::AdvanceSolver()
 	{
-		CVD_SCOPE_TRACE_SOLVER_FRAME(FPhysicsSolverBase, Solver);
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		// TOptional lets us conditionally construct the scoped CVD frame tracer while
+		// keeping it alive for the entire AdvanceSolver() scope. During resimulation the CVD
+		// frame is managed by ConditionalApplyRewind_Internal instead, so that all
+		// resim stages (RewindToFrame, StepNonResimParticles, ApplyTargets, solver
+		// evolution, etc.) appear as stages within a single frame per physics step.
+		TOptional<FChaosVDScopeSolverFrame<FPhysicsSolverBase>> ScopeSolverFrame;
+		if (!Solver.IsResimming())
+		{
+			ScopeSolverFrame.Emplace(Solver);
+		}
+#endif
 		LLM_SCOPE(ELLMTag::ChaosUpdate);
 		SCOPE_CYCLE_COUNTER(STAT_ChaosTick);
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Physics);
@@ -173,20 +248,14 @@ namespace Chaos
 		// StepFraction: how much of the remaining time this step represents while substepping, used to interpolate kinematic targets
 		// E.g., for 4 steps this will be: 1/4, 1/3, 1/2, 1
 		const FReal PseudoFraction = PushData->bSolverSubstepped ? (FReal)1 / (FReal)(PushData->IntervalNumSteps - PushData->IntervalStep) : 1.0f;
+		const FSubStepInfo SubStepInfo = { PseudoFraction, PushData->IntervalStep, PushData->IntervalNumSteps, PushData->bSolverSubstepped };
 
-		Solver.AdvanceSolverBy(FSubStepInfo{ PseudoFraction, PushData->IntervalStep, PushData->IntervalNumSteps, PushData->bSolverSubstepped });
-
+		Solver.AdvanceSolverBy(SubStepInfo);
 		{
 			SCOPE_CYCLE_COUNTER(STAT_ResetMarshallingData);
 			Solver.GetMarshallingManager().FreeDataToHistory_Internal(PushData);	//cannot use push data after this point
 			PushData = nullptr;
 		}
-
-		{
-			SCOPE_CYCLE_COUNTER(STAT_ConditionalApplyRewind);
-			Solver.ConditionalApplyRewind_Internal();
-		}
-
 		Solver.NumPendingSolverAdvanceTasks--;
 	}
 
@@ -253,7 +322,7 @@ namespace Chaos
 		, bStealAdvanceTasksForTesting(false)
 #endif
 	{
-		UE_LOG(LogChaos, Verbose, TEXT("FPhysicsSolverBase::AsyncDt:%f"), IsUsingAsyncResults() ? AsyncDt : -1);
+		UE_LOGF(LogChaos, Verbose, "FPhysicsSolverBase::AsyncDt:%f", IsUsingAsyncResults() ? AsyncDt : -1);
 
 		//If user is running with -PhysicsRunsOnGT override the cvar (doing it here to avoid parsing every time task is scheduled)
 		if(FParse::Param(FCommandLine::Get(), TEXT("PhysicsRunsOnGT")))
@@ -282,13 +351,13 @@ namespace Chaos
 	void FPhysicsSolverBase::EnableAsyncMode(FReal FixedDt)
 	{
 		AsyncDt = FixedDt;
-		UE_LOG(LogChaos, Verbose, TEXT("FPhysicsSolverBase::AsyncDt:%f"), IsUsingAsyncResults() ? AsyncDt : -1);
+		UE_LOGF(LogChaos, Verbose, "FPhysicsSolverBase::AsyncDt:%f", IsUsingAsyncResults() ? AsyncDt : -1);
 	}
 
 	void FPhysicsSolverBase::DisableAsyncMode()
 	{
 		AsyncDt = -1;
-		UE_LOG(LogChaos, Verbose, TEXT("FPhysicsSolverBase::AsyncDt:%f"), AsyncDt);
+		UE_LOGF(LogChaos, Verbose, "FPhysicsSolverBase::AsyncDt:%f", AsyncDt);
 	}
 
 	FPhysicsSolverBase::~FPhysicsSolverBase()
@@ -349,6 +418,86 @@ namespace Chaos
 		//ensure(InSolver.SimCallbacks.Num() == 0);
 
 		delete &InSolver;
+	}
+	
+	void FPhysicsSolverBase::AddResimulationRequest_Internal(FPushPhysicsData& PushData)
+	{
+		// Add resimulation request from rewind callbacks inputs
+		if (!IsShuttingDown() && !bGameThreadFrozen && MRewindCallback)
+		{
+			// Set all the input on the matching callbacks so they are available for the resimulation request below.
+			// Note: ProcessPushData_Internal also calls SetCurrentInput_Internal for the general sim callback flow.
+			for (FSimCallbackInputAndObject& InputAndCallbackObj : PushData.SimCallbackInputs)
+			{
+				if(InputAndCallbackObj.CallbackObject)
+				{
+					InputAndCallbackObj.CallbackObject->SetCurrentInput_Internal(InputAndCallbackObj.Input);
+				}
+			}
+
+			QUICK_SCOPE_CYCLE_COUNTER(Chaos_RewindCallback_ProcessInputs_Internal);
+			MRewindCallback->AddResimulationRequest_Internal(PushData.InternalStep, (float)MLastDt);
+		}
+	}
+
+	void FPhysicsSolverBase::ApplyCallbacks_Internal()
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(ApplySimCallbacks);
+
+		//if delta time is 0 we are flushing data, user callbacks should not be triggered because there is no sim
+		if (MLastDt > 0)
+		{
+			const FReal SimTime = GetSolverTime();
+
+			for (ISimCallbackObject* Callback : SimCallbackObjects)
+			{
+				if (Callback->HasOption(ESimCallbackOptions::RunOnFrozenGameThread) == bGameThreadFrozen)
+				{
+					Callback->SetSimAndDeltaTime_Internal(SimTime, MLastDt);
+				}
+			}
+
+			if (FPushPhysicsData* PushData = MarshallingManager.GetConsumerData_Internal())
+			{
+				if (MRewindCallback && !IsShuttingDown() && !bGameThreadFrozen)
+				{
+					QUICK_SCOPE_CYCLE_COUNTER(Chaos_RewindCallback_PreProcessInputs_Internal);
+					MRewindCallback->PreProcessInputs_Internal(PushData->InternalStep);
+				}
+
+				for (ISimCallbackObject* Callback : ProcessInputsWatchers)
+				{
+					if (Callback->HasOption(ESimCallbackOptions::RunOnFrozenGameThread) == bGameThreadFrozen)
+					{
+						FScopedTraceSolverCallback TraceCallback(Callback);
+
+						Callback->ProcessInputs_Internal(PushData->InternalStep);
+					}
+				}
+
+				if (MRewindCallback && !IsShuttingDown() && !bGameThreadFrozen)
+				{
+					{
+						QUICK_SCOPE_CYCLE_COUNTER(Chaos_RewindCallback_ProcessInputs_Internal);
+						MRewindCallback->ProcessInputs_Internal(PushData->InternalStep, PushData->SimCallbackInputs);
+					}
+					{
+						QUICK_SCOPE_CYCLE_COUNTER(Chaos_RewindCallback_PostProcessInputs_Internal);
+						MRewindCallback->PostProcessInputs_Internal(PushData->InternalStep);
+					}
+				}
+			}
+
+			for (ISimCallbackObject* Callback : SimCallbackObjects)
+			{
+				if (Callback->HasOption(ESimCallbackOptions::RunOnFrozenGameThread) == bGameThreadFrozen)
+				{
+					FScopedTraceSolverCallback TraceCallback(Callback);
+
+					Callback->PreSimulate_Internal();
+				}
+			}
+		}
 	}
 
 	void FPhysicsSolverBase::UpdateParticleInAccelerationStructure_External(FGeometryParticle* Particle, EPendingSpatialDataOperation InOperation)
@@ -508,9 +657,22 @@ namespace Chaos
 
 		while(FPushPhysicsData* PushData = MarshallingManager.StepInternalTime_External())
 		{
-			if(MRewindCallback && !bIsShuttingDown)
+			if (!bIsShuttingDown)
 			{
-				MRewindCallback->ProcessInputs_External(PushData->InternalStep, PushData->SimCallbackInputs);
+				for (FSimCallbackInputAndObject& Callback : PushData->SimCallbackInputs)
+				{
+					if (Callback.CallbackObject && Callback.CallbackObject->HasOption(ESimCallbackOptions::ProcessInputsExternal))
+					{
+						FScopedTraceSolverCallback TraceCallback(Callback.CallbackObject);
+
+						Callback.CallbackObject->ProcessInputs_External(PushData->InternalStep);
+					}
+				}
+
+				if (MRewindCallback)
+				{
+					MRewindCallback->ProcessInputs_External(PushData->InternalStep, PushData->SimCallbackInputs);
+				}
 			}
 
 			if(ThreadingMode == EThreadingModeTemp::SingleThread)
@@ -544,16 +706,38 @@ namespace Chaos
 					Prereqs.Add(PendingTasks);
 				}
 
-				PendingTasks = TGraphTask<FPhysicsSolverProcessPushDataTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
-				Prereqs.Add(PendingTasks);
-
-				if (bSolverHasFrozenGameThreadCallbacks)
-				{
-					PendingTasks = TGraphTask<FPhysicsSolverFrozenGTPreSimCallbacks>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this);
+				if(RewindBeforeAdvance == 0)
+				{ 
+					PendingTasks = TGraphTask<FPhysicsSolverProcessPushDataTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
 					Prereqs.Add(PendingTasks);
-				}
 
-				PendingTasks = TGraphTask<FPhysicsSolverAdvanceTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
+					if (bSolverHasFrozenGameThreadCallbacks)
+					{
+						PendingTasks = TGraphTask<FPhysicsSolverFrozenGTPreSimCallbacks>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this);
+						Prereqs.Add(PendingTasks);
+					}
+
+					PendingTasks = TGraphTask<FPhysicsSolverAdvanceTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
+					Prereqs.Add(PendingTasks);
+
+					PendingTasks = TGraphTask<FPhysicsSolverRewindTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
+				}
+				else
+				{
+					PendingTasks = TGraphTask<FPhysicsSolverRewindTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
+					Prereqs.Add(PendingTasks);
+
+					PendingTasks = TGraphTask<FPhysicsSolverProcessPushDataTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
+					Prereqs.Add(PendingTasks);
+
+					if (bSolverHasFrozenGameThreadCallbacks)
+					{
+						PendingTasks = TGraphTask<FPhysicsSolverFrozenGTPreSimCallbacks>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this);
+						Prereqs.Add(PendingTasks);
+					}
+
+					PendingTasks = TGraphTask<FPhysicsSolverAdvanceTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
+				}
 
 				if (IsUsingAsyncResults() == false)
 				{
@@ -578,14 +762,35 @@ namespace Chaos
 
 	void FAllSolverTasks::AdvanceSolver()
 	{
-		ProcessPushData.ProcessPushData();
-		GTPreSimCallbacks.GTPreSimCallbacks();
-		AdvanceTask.AdvanceSolver();
+		if (RewindBeforeAdvance == 0)
+		{
+			ProcessPushData.ProcessPushData();
+			GTPreSimCallbacks.GTPreSimCallbacks();
+			AdvanceTask.AdvanceSolver();
+			RewindTask.RewindSolver();
+		}
+		else
+		{
+			RewindTask.RewindSolver();
+			ProcessPushData.ProcessPushData();
+			GTPreSimCallbacks.GTPreSimCallbacks();
+			AdvanceTask.AdvanceSolver();
+		}
 	}
 
 	void FSolverTasksPTOnly::AdvanceSolver()
 	{
-		ProcessPushData.ProcessPushData();
-		AdvanceTask.AdvanceSolver();
+		if (RewindBeforeAdvance == 0)
+		{
+			ProcessPushData.ProcessPushData();
+			AdvanceTask.AdvanceSolver();
+			RewindTask.RewindSolver();
+		}
+		else
+		{
+			RewindTask.RewindSolver();
+			ProcessPushData.ProcessPushData();
+			AdvanceTask.AdvanceSolver();
+		}
 	}
 }

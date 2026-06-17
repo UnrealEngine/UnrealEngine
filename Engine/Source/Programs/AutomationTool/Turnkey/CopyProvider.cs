@@ -8,9 +8,9 @@ using System.Text;
 using System.Threading.Tasks;
 using System.IO;
 using AutomationTool;
-using Ionic.Zip;
 using UnrealBuildTool;
 using EpicGames.Core;
+using System.IO.Compression;
 
 namespace Turnkey
 {
@@ -157,13 +157,8 @@ namespace Turnkey
 						{
 							try
 							{
-								using (ZipFile ZipFile = ZipFile.Read(OutputPath))
-								{
-									TurnkeyUtils.Log("Unzipping {0} to {1}...", OutputPath, DecompressLocation);
-
-									// extract the zip to it
-									ZipFile.ExtractAll(DecompressLocation);
-								}
+								TurnkeyUtils.Log("Unzipping {0} to {1}...", OutputPath, DecompressLocation);
+								ZipFile.ExtractToDirectory(OutputPath, DecompressLocation, overwriteFiles: true);
 							}
 							catch (Exception Ex)
 							{

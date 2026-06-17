@@ -5,6 +5,7 @@
 #include "NNEDenoiserShadersAutoExposureCS.h"
 #include "NNEDenoiserUtils.h"
 #include "RenderGraphBuilder.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 DECLARE_GPU_STAT_NAMED(FAutoExposure, TEXT("AutoExposure"));
 DECLARE_GPU_STAT_NAMED(FAutoExposureDownsample, TEXT("AutoExposure.Downsample"));
@@ -116,7 +117,6 @@ void FAutoExposure::EnqueueRDG(FRDGBuilder& GraphBuilder, FRDGTextureRef InputTe
 		TShaderMapRef<FAutoExposureDownsampleCS> Shader(GlobalShaderMap);
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FAutoExposureDownsample, "AutoExposure.Downsample");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, FAutoExposureDownsample);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -139,7 +139,6 @@ void FAutoExposure::EnqueueRDG(FRDGBuilder& GraphBuilder, FRDGTextureRef InputTe
 		TShaderMapRef<FAutoExposureReduceCS> Shader(GlobalShaderMap);
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FAutoExposureReduce, "AutoExposure.Recude");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, FAutoExposureReduce);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -161,7 +160,6 @@ void FAutoExposure::EnqueueRDG(FRDGBuilder& GraphBuilder, FRDGTextureRef InputTe
 		TShaderMapRef<FAutoExposureReduceFinalCS> Shader(GlobalShaderMap);
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FAutoExposureReduceFinal, "AutoExposure.RecudeFinal");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, FAutoExposureReduceFinal);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,

@@ -110,7 +110,7 @@ void FVirtualShadowMapVisualizationData::ConfigureConsoleCommand()
 	for (TModeMap::TConstIterator It = ModeMap.CreateConstIterator(); It; ++It)
 	{
 		const FModeRecord& Record = It.Value();
-		AvailableVisualizationModes += FString(TEXT("\n  "));
+		AvailableVisualizationModes += FString("\n  ");
 		AvailableVisualizationModes += Record.ModeString;
 	}
 
@@ -194,7 +194,7 @@ bool FVirtualShadowMapVisualizationData::Update(const FName& InViewMode)
 					const int32  ModeID   = GetModeID(ModeName);
 					if (ModeID == INDEX_NONE)
 					{
-						UE_LOG(LogVirtualShadowMapVisualization, Warning, TEXT("Unknown virtual shadow map visualization mode '%s'"), *ConsoleVisualizationMode);
+						UE_LOGF(LogVirtualShadowMapVisualization, Warning, "Unknown virtual shadow map visualization mode '%ls'", *ConsoleVisualizationMode);
 					}
 					else
 					{

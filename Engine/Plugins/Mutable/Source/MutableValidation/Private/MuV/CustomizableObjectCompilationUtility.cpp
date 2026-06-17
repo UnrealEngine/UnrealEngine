@@ -2,7 +2,7 @@
 
 #include "CustomizableObjectCompilationUtility.h"
 
-#include "ICustomizableObjectEditorModulePrivate.h"
+#include "MuCOE/ICustomizableObjectEditorModulePrivate.h"
 #include "ScopedLogSection.h"
 #include "Commandlets/Commandlet.h"
 #include "MuCO/CustomizableObject.h"
@@ -14,6 +14,7 @@
 #include "MuCOE/CompileRequest.h"
 #include "MuCOE/CustomizableObjectEditorFunctionLibrary.h"
 #include "HAL/FileManager.h"
+#include "MuCOE/CompilationOptions.h"
 
 
 bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomizableObject& InCustomizableObject, const bool bShouldLogMutableLogs /* = true */, const FCompilationOptions* InCompilationOptionsOverride  /* nullptr */)
@@ -31,19 +32,19 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 	if (bOverrideCompilationOptions)
 	{
 		CompilationOptions = *InCompilationOptionsOverride;
-		UE_LOG(LogMutable,Display,TEXT("CO Compilation options overriden by the user defined ones."));
+		UE_LOGF(LogMutable,Display, "CO Compilation options overriden by the user defined ones.");
 	}
 	else
 	{
-		CompilationOptions = CustomizableObject->GetPrivate()->GetCompileOptions();
-		UE_LOG(LogMutable,Display,TEXT("Compiling CO using it's own compilation options."));
+		CompilationOptions = GetCompilationOptions(*CustomizableObject);
+		UE_LOGF(LogMutable,Display, "Compiling CO using it's own compilation options.");
 	}
 
 	// Ensure that the user has provided a target compilation platform.
 	// Mutable is able to run without one but we want to be explicit in the context of testing.
 	if (!CompilationOptions.TargetPlatform)
 	{
-		UE_LOG(LogMutable, Error, TEXT("The compilation of the %s model could not be started : No explicit platform was provided."), *CustomizableObject->GetName());
+		UE_LOGF(LogMutable, Error, "The compilation of the %ls model could not be started : No explicit platform was provided.", *CustomizableObject->GetName());
 		return false;
 	}
 
@@ -52,12 +53,10 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 	// when we are sure we do not require it.
 	if (bShouldLogMutableLogs)
 	{
-		UE_LOG(LogMutable, Log, TEXT("(string) model_compile_options_overriden : %s "), bOverrideCompilationOptions ? TEXT("true") : TEXT("false"));
-		UE_LOG(LogMutable, Log, TEXT("(int) model_optimization_level : %d "), CompilationOptions.OptimizationLevel);
-		UE_LOG(LogMutable, Log, TEXT("(string) model_texture_compression : %s "), *UEnum::GetValueAsString(CompilationOptions.TextureCompression));
-		UE_LOG(LogMutable, Log, TEXT("(string) model_disk_compilation : %s "), CompilationOptions.bUseDiskCompilation ? TEXT("true") : TEXT("false"));
-		UE_LOG(LogMutable, Log, TEXT("(string) model_compile_platform_name : %s "), *CompilationOptions.TargetPlatform->PlatformName());
-		UE_LOG(LogMutable, Log, TEXT("(int) model_package_data_bytes_limit_bytes : %llu "), CompilationOptions.PackagedDataBytesLimit);
+		UE_LOGF(LogMutable, Log, "(string) model_compile_options_overriden : %s ", "false");
+		UE_LOGF(LogMutable, Log, "(int) model_optimization_level : %d ", CompilationOptions.OptimizationLevel);
+		UE_LOGF(LogMutable, Log, "(string) model_texture_compression : %ls ", *UEnum::GetValueAsString(CompilationOptions.TextureCompression));
+		UE_LOGF(LogMutable, Log, "(string) model_compile_platform_name : %ls ", *CompilationOptions.TargetPlatform->PlatformName());
 	}
 
 	// Delete data from previous compilations just to be sure it does not affect the new compilation operation
@@ -65,14 +64,14 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 	const FString CompiledDataDirectory = GetCompiledDataFolderPath();
 	if (CustomizableObject->IsCompiled() && FileManager.DirectoryExists(*CompiledDataDirectory))
 	{
-		UE_LOG(LogMutable,Display,TEXT("Deleting old mutable compiled data from '%s'..."), *CompiledDataDirectory);
+		UE_LOGF(LogMutable,Display, "Deleting old mutable compiled data from '%ls'...", *CompiledDataDirectory);
 		if ( !FileManager.DeleteDirectory( *CompiledDataDirectory, false, true) )
 		{
-			UE_LOG(LogMutable,Warning,TEXT("Failed to delete old compiled data directory '%s'. This could affect the compilation of the CO."), *CompiledDataDirectory);
+			UE_LOGF(LogMutable,Warning, "Failed to delete old compiled data directory '%ls'. This could affect the compilation of the CO.", *CompiledDataDirectory);
 		}
 		else
 		{
-			UE_LOG(LogMutable, Display, TEXT("Directory deleted successfully"));
+			UE_LOGF(LogMutable, Display, "Directory deleted successfully");
 		}
 	}
 	
@@ -94,7 +93,7 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 		
 		if (FLowLevelMemTracker::IsEnabled())
 		{
-			UE_LOG(LogMutable,Display,TEXT("LLM system enabled: Peak memory usage during mutable CO compilation will be logged after said compilation takes place."));
+			UE_LOGF(LogMutable,Display, "LLM system enabled: Peak memory usage during mutable CO compilation will be logged after said compilation takes place.");
 			
 			LowLevelMemoryTracker.UpdateStatsPerFrame();
 			CompilationStartTotalBytes = LowLevelMemoryTracker.GetTagAmountForTracker(ELLMTracker::Default, ELLMTag::Total, UE::LLM::ESizeParams::ReportCurrent);
@@ -105,7 +104,7 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 		const int64 CompilationStartMutableBytes = UE::Mutable::Private::FGlobalMemoryCounter::GetAbsoluteCounter();
 		UE::Mutable::Private::FGlobalMemoryCounter::Zero();
 		
-		UE_LOG(LogMutable,Display,TEXT("Compiling Customizable Object..."));
+		UE_LOGF(LogMutable,Display, "Compiling Customizable Object...");
 		
 		TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*CustomizableObject);
 		CompileRequest->bSilentCompilation = false;
@@ -148,29 +147,29 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 
 		// Report the time we took to run the compilation
 		const double CompilationEndSeconds = FPlatformTime::Seconds() - CompilationStartSeconds;
-		UE_LOG(LogMutable, Display, TEXT("The compilation of the %s CO model took %f seconds."), *CustomizableObject->GetName(), CompilationEndSeconds);
+		UE_LOGF(LogMutable, Display, "The compilation of the %ls CO model took %f seconds.", *CustomizableObject->GetName(), CompilationEndSeconds);
 		if (bShouldLogMutableLogs)
 		{
-			UE_LOG(LogMutable, Log, TEXT("(double) model_compile_time_ms : %f "), CompilationEndSeconds * 1000);
+			UE_LOGF(LogMutable, Log, "(double) model_compile_time_ms : %f ", CompilationEndSeconds * 1000);
 
 			// Also report compilation end status
 			const ECustomizableObjectCompilationState CompilationEndResult = bCompilationSuccess ? ECustomizableObjectCompilationState::Completed
 				: ECustomizableObjectCompilationState::Failed;
-			UE_LOG(LogMutable, Log, TEXT("(string) model_compile_end_state : %s "), *UEnum::GetValueAsString(CompilationEndResult));
+			UE_LOGF(LogMutable, Log, "(string) model_compile_end_state : %ls ", *UEnum::GetValueAsString(CompilationEndResult));
 		}
 		
 		// Get the peak mutable memory used during the compilation operation
 		const int64 CompilationEndPeakMutableBytes = UE::Mutable::Private::FGlobalMemoryCounter::GetPeak();
 		const int64 CompilationEndRealMutablePeakBytes = CompilationStartMutableBytes + CompilationEndPeakMutableBytes;
-		UE_LOG(LogMutable, Display, TEXT("Pre-Compilation Mutable memory usage : %lld"), CompilationStartMutableBytes);
-		UE_LOG(LogMutable, Display, TEXT("Compilation Mutable peak memory usage : %lld"), CompilationEndPeakMutableBytes);
-		UE_LOG(LogMutable, Display, TEXT("Compilation Mutable real peak memory usage : %lld"), CompilationEndRealMutablePeakBytes);
+		UE_LOGF(LogMutable, Display, "Pre-Compilation Mutable memory usage : %lld", CompilationStartMutableBytes);
+		UE_LOGF(LogMutable, Display, "Compilation Mutable peak memory usage : %lld", CompilationEndPeakMutableBytes);
+		UE_LOGF(LogMutable, Display, "Compilation Mutable real peak memory usage : %lld", CompilationEndRealMutablePeakBytes);
 		if (bShouldLogMutableLogs)
 		{
 			// Mutable system reported memory usage
-			UE_LOG(LogMutable, Log, TEXT("(int) model_compilation_start_bytes : %lld "), CompilationStartMutableBytes);
-			UE_LOG(LogMutable, Log, TEXT("(int) model_compilation_end_peak_bytes : %lld "), CompilationEndPeakMutableBytes);
-			UE_LOG(LogMutable, Log, TEXT("(int) model_compilation_end_real_peak_bytes : %lld "), CompilationEndRealMutablePeakBytes);
+			UE_LOGF(LogMutable, Log, "(int) model_compilation_start_bytes : %lld ", CompilationStartMutableBytes);
+			UE_LOGF(LogMutable, Log, "(int) model_compilation_end_peak_bytes : %lld ", CompilationEndPeakMutableBytes);
+			UE_LOGF(LogMutable, Log, "(int) model_compilation_end_real_peak_bytes : %lld ", CompilationEndRealMutablePeakBytes);
 		}
 
 		
@@ -178,18 +177,18 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 		if (FLowLevelMemTracker::IsEnabled())
 		{
-			UE_LOG(LogMutable, Display, TEXT("LLM Pre-Compilation Total memory usage (bytes) : %lld"), CompilationStartTotalBytes);
+			UE_LOGF(LogMutable, Display, "LLM Pre-Compilation Total memory usage (bytes) : %lld", CompilationStartTotalBytes);
 			// CompilationPeakBytes : Peak memory recorded during the compilation subtracting from it the memory in use before the compilation itself.
 			// It should reflect the peak memory usage OF the compilation (as direct result of the compilation itself) but it should be used as an approximation
 			// since we can never be too sure no other system is doing work in parallel that is not part of the mutable compilation operation.
 			const int64 CompilationEndTotalPeakBytes = CompilationEndTotalRealPeakBytes - CompilationStartTotalBytes;
-			UE_LOG(LogMutable, Display, TEXT("LLM Total Compilation Peak memory usage (bytes) : %lld"), CompilationEndTotalPeakBytes);
-			UE_LOG(LogMutable, Display, TEXT("LLM Total Compilation Real Peak memory usage (bytes) : %lld"), CompilationEndTotalRealPeakBytes);
+			UE_LOGF(LogMutable, Display, "LLM Total Compilation Peak memory usage (bytes) : %lld", CompilationEndTotalPeakBytes);
+			UE_LOGF(LogMutable, Display, "LLM Total Compilation Real Peak memory usage (bytes) : %lld", CompilationEndTotalRealPeakBytes);
 			if (bShouldLogMutableLogs)
 			{
-				UE_LOG(LogMutable, Log, TEXT("(int) model_compilation_llm_total_start_bytes : %lld "), CompilationStartTotalBytes);
-				UE_LOG(LogMutable, Log, TEXT("(int) model_compilation_llm_total_end_peak_bytes : %lld "), CompilationEndTotalPeakBytes);
-				UE_LOG(LogMutable, Log, TEXT("(int) model_compilation_llm_total_end_real_peak_bytes : %lld "), CompilationEndTotalRealPeakBytes);
+				UE_LOGF(LogMutable, Log, "(int) model_compilation_llm_total_start_bytes : %lld ", CompilationStartTotalBytes);
+				UE_LOGF(LogMutable, Log, "(int) model_compilation_llm_total_end_peak_bytes : %lld ", CompilationEndTotalPeakBytes);
+				UE_LOGF(LogMutable, Log, "(int) model_compilation_llm_total_end_real_peak_bytes : %lld ", CompilationEndTotalRealPeakBytes);
 			}
 		}
 #endif

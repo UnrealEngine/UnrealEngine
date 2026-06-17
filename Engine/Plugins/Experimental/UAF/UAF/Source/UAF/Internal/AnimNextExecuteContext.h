@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "RigVMCore/RigVMExecuteContext.h"
 #include "Module/AnimNextModuleContextData.h"
+#include "Logging/StructuredLog.h"
+
 #include "AnimNextExecuteContext.generated.h"
 
 struct FUAFAssetInstance;
@@ -31,22 +33,45 @@ struct FAnimNextExecuteContext : public FRigVMExecuteContext
 		ContextData = OtherContext->ContextData;
 	}
 
+	virtual void Log(const FRigVMLogSettings& InLogSettings, const FString& InMessage) const override
+	{
+		if (RuntimeSettings.LogFunction.IsValid())
+		{
+			(*RuntimeSettings.LogFunction)(InLogSettings, this, InMessage);
+		}
+		else
+		{
+			if (InLogSettings.Severity == EMessageSeverity::Error)
+			{
+				UE_LOGFMT(LogAnimation, Error, "{FunctionName}: {Message} [Actor: {ActorPath}]", GetFunctionName(), InMessage, FSoftObjectPath(GetOwningActor()));
+			}
+			else if (InLogSettings.Severity == EMessageSeverity::Warning)
+			{
+				UE_LOGFMT(LogAnimation, Warning, "{FunctionName}: {Message} [Actor: {ActorPath}]", GetFunctionName(), InMessage, FSoftObjectPath(GetOwningActor()));
+			}
+			else
+			{
+				UE_LOGFMT(LogAnimation, Display, "{FunctionName}: {Message} [Actor: {ActorPath}]", GetFunctionName(), InMessage, FSoftObjectPath(GetOwningActor()));
+			}
+		}
+	}
+
 	// Get the context data as the specified type. This will assert if the type differs from the last call to SetContextData.
 	template<typename ContextType>
 	const ContextType& GetContextData() const
 	{
-		return ContextData.Get<const ContextType>();
+		return ContextData.Get<ContextType>();
 	}
 
 protected:
 	// Setup the context data to the specified type
-	void SetContextData(TStructView<FAnimNextModuleContextData> InContextData)
+	void SetContextData(TConstStructView<FUAFScriptContextData> InContextData)
 	{
 		ContextData = InContextData;
 	}
 
 	// Context data for this execution
-	TStructView<FAnimNextModuleContextData> ContextData;
+	TConstStructView<FUAFScriptContextData> ContextData;
 
 	friend struct UE::UAF::FScopedExecuteContextData;
 };
@@ -59,7 +84,7 @@ struct FScopedExecuteContextData
 {
 	FScopedExecuteContextData() = delete;
 
-	explicit FScopedExecuteContextData(FAnimNextExecuteContext& InContext, TStructView<FAnimNextModuleContextData> InContextData)
+	explicit FScopedExecuteContextData(FAnimNextExecuteContext& InContext, TConstStructView<FUAFScriptContextData> InContextData)
 		: Context(InContext)
 	{
 		Context.SetContextData(InContextData);
@@ -67,7 +92,7 @@ struct FScopedExecuteContextData
 
 	~FScopedExecuteContextData()
 	{
-		Context.SetContextData(TStructView<FAnimNextModuleContextData>());
+		Context.SetContextData(TStructView<FUAFScriptContextData>());
 	}
 
 	FAnimNextExecuteContext& Context;

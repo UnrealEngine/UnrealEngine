@@ -209,9 +209,6 @@ RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgType
 	#define UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE()
 #endif // !UE_BUILD_SHIPPING
 
-#define _DebugBreakAndPromptForRemote() \
-	UE_DEPRECATED_MACRO(5.1, "Use UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE.")
-
 #if !UE_BUILD_SHIPPING
 	extern CORE_API bool GIgnoreDebugger;
 	// This is named with PLATFORM_ prefix because UE_DEBUG_BREAK* are conditional on a debugger being detected, and PLATFORM_BREAK isn't
@@ -245,6 +242,10 @@ RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgType
 				} \
 				CA_ASSUME(false); \
 			} \
+			else \
+			{ \
+				CA_ASSUME(true); \
+			} \
 		}
 	
 	/**
@@ -268,6 +269,10 @@ RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgType
 					PLATFORM_BREAK(); \
 				} \
 				CA_ASSUME(false); \
+			} \
+			else \
+			{ \
+				CA_ASSUME(true); \
 			} \
 		}
 
@@ -389,9 +394,9 @@ RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgType
 		}
 	};
 
-	CORE_API bool UE_COLD UE_DEBUG_SECTION VARARGS CheckEnsureFailed(bool bAlways, const std::atomic<uint8>& bExecuted);
+	CORE_API bool UE_COLD UE_DEBUG_SECTION CheckEnsureFailed(bool bAlways, std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr);
+	CORE_API bool UE_COLD UE_DEBUG_SECTION CheckEnsureFailed(bool bAlways, const std::atomic<uint8>& bExecuted);
 	CORE_API bool UE_COLD UE_DEBUG_SECTION VARARGS EnsureFailed(std::atomic<uint8>& bExecuted, const FStaticEnsureRecord* Ensure, ...);
-	CORE_API bool UE_COLD UE_DEBUG_SECTION ExecCheckImplInternal(std::atomic<uint8>& bExecuted, bool bAlways, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr);
 
 	} // UE::Assert::Private
 
@@ -426,9 +431,9 @@ RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgType
 		( \
 			LIKELY(!!(InExpression)) || \
 			( \
-				::UE::Assert::Private::ExecCheckImplInternal( \
-					::bGEnsureHasExecuted<FileLineHashForEnsure(__FILE__, __LINE__)>, \
+				::UE::Assert::Private::CheckEnsureFailed( \
 					Always, \
+					::bGEnsureHasExecuted<FileLineHashForEnsure(__FILE__, __LINE__)>, \
 					__FILE__, \
 					__LINE__, \
 					#InExpression \
@@ -464,7 +469,7 @@ RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgType
 	#define ensure(           InExpression                ) (LIKELY(!!(InExpression)))
 	#define ensureMsgf(       InExpression, InFormat, ... ) (LIKELY(!!(InExpression)))
 	#define ensureAlways(     InExpression                ) (LIKELY(!!(InExpression)))
-#define ensureAlwaysMsgf( InExpression, InFormat, ... ) (LIKELY(!!(InExpression)))
+	#define ensureAlwaysMsgf( InExpression, InFormat, ... ) (LIKELY(!!(InExpression)))
 
 #endif	// DO_ENSURE && !USING_CODE_ANALYSIS
 
@@ -479,9 +484,9 @@ namespace UEAsserts_Private
 	bool GetMemberNameCheckedJunk(R(*)(Args...));
 }
 
-// Returns FName(TEXTVIEW("EnumeratorName")), while statically verifying that the enumerator exists in the enum
+// Returns FName(ANSITEXTVIEW("EnumeratorName")), while statically verifying that the enumerator exists in the enum
 #define GET_ENUMERATOR_NAME_CHECKED(EnumName, EnumeratorName) \
-	(FName(GET_ENUMERATOR_NAME_STRING_VIEW_CHECKED(EnumName, EnumeratorName)))
+	(FName(GET_ENUMERATOR_NAME_ANSI_STRING_VIEW_CHECKED(EnumName, EnumeratorName)))
 
 #define GET_ENUMERATOR_NAME_STRING_CHECKED(EnumName, EnumeratorName) \
 	((void)sizeof(UEAsserts_Private::GetMemberNameCheckedJunk(EnumName::EnumeratorName)), TEXT(#EnumeratorName))
@@ -489,9 +494,15 @@ namespace UEAsserts_Private
 #define GET_ENUMERATOR_NAME_STRING_VIEW_CHECKED(EnumName, EnumeratorName) \
 	((void)sizeof(UEAsserts_Private::GetMemberNameCheckedJunk(EnumName::EnumeratorName)), TEXTVIEW(#EnumeratorName))
 
-// Returns FName(TEXTVIEW("MemberName")), while statically verifying that the member exists in ClassName
+#define GET_ENUMERATOR_NAME_ANSI_STRING_CHECKED(EnumName, EnumeratorName) \
+	((void)sizeof(UEAsserts_Private::GetMemberNameCheckedJunk(EnumName::EnumeratorName)), #EnumeratorName)
+
+#define GET_ENUMERATOR_NAME_ANSI_STRING_VIEW_CHECKED(EnumName, EnumeratorName) \
+	((void)sizeof(UEAsserts_Private::GetMemberNameCheckedJunk(EnumName::EnumeratorName)), ANSITEXTVIEW(#EnumeratorName))
+
+// Returns FName(ANSITEXTVIEW("MemberName")), while statically verifying that the member exists in ClassName
 #define GET_MEMBER_NAME_CHECKED(ClassName, MemberName) \
-	(FName(GET_MEMBER_NAME_STRING_VIEW_CHECKED(ClassName, MemberName)))
+	(FName(GET_MEMBER_NAME_ANSI_STRING_VIEW_CHECKED(ClassName, MemberName)))
 
 #define GET_MEMBER_NAME_STRING_CHECKED(ClassName, MemberName) \
 	((void)sizeof(UEAsserts_Private::GetMemberNameCheckedJunk(((ClassName*)0)->MemberName)), TEXT(#MemberName))
@@ -499,9 +510,15 @@ namespace UEAsserts_Private
 #define GET_MEMBER_NAME_STRING_VIEW_CHECKED(ClassName, MemberName) \
 	((void)sizeof(UEAsserts_Private::GetMemberNameCheckedJunk(((ClassName*)0)->MemberName)), TEXTVIEW(#MemberName))
 
-// Returns FName(TEXTVIEW("FunctionName")), while statically verifying that the function exists in ClassName
+#define GET_MEMBER_NAME_ANSI_STRING_CHECKED(ClassName, MemberName) \
+	((void)sizeof(UEAsserts_Private::GetMemberNameCheckedJunk(((ClassName*)0)->MemberName)), #MemberName)
+
+#define GET_MEMBER_NAME_ANSI_STRING_VIEW_CHECKED(ClassName, MemberName) \
+	((void)sizeof(UEAsserts_Private::GetMemberNameCheckedJunk(((ClassName*)0)->MemberName)), ANSITEXTVIEW(#MemberName))
+
+// Returns FName(ANSITEXTVIEW("FunctionName")), while statically verifying that the function exists in ClassName
 #define GET_FUNCTION_NAME_CHECKED(ClassName, FunctionName) \
-	(FName(GET_FUNCTION_NAME_STRING_VIEW_CHECKED(ClassName, FunctionName)))
+	(FName(GET_FUNCTION_NAME_ANSI_STRING_VIEW_CHECKED(ClassName, FunctionName)))
 
 #define GET_FUNCTION_NAME_STRING_CHECKED(ClassName, FunctionName) \
 	((void)sizeof(&ClassName::FunctionName), TEXT(#FunctionName))
@@ -509,31 +526,49 @@ namespace UEAsserts_Private
 #define GET_FUNCTION_NAME_STRING_VIEW_CHECKED(ClassName, FunctionName) \
 	((void)sizeof(&ClassName::FunctionName), TEXTVIEW(#FunctionName))
 
-// Returns FName(TEXT("FunctionName")), while statically verifying that the function exists in ClassName
+#define GET_FUNCTION_NAME_ANSI_STRING_CHECKED(ClassName, FunctionName) \
+	((void)sizeof(&ClassName::FunctionName), #FunctionName)
+
+#define GET_FUNCTION_NAME_ANSI_STRING_VIEW_CHECKED(ClassName, FunctionName) \
+	((void)sizeof(&ClassName::FunctionName), ANSITEXTVIEW(#FunctionName))
+
+// Returns FName("FunctionName"), while statically verifying that the function exists in ClassName
 // Handles overloaded functions by specifying the argument of the overload to use
 #define GET_FUNCTION_NAME_CHECKED_OneParam(ClassName, FunctionName, ArgType) \
-	(FName(GET_FUNCTION_NAME_STRING_CHECKED_OneParam(ClassName, FunctionName, ArgType)))
+	(FName(GET_FUNCTION_NAME_ANSI_STRING_CHECKED_OneParam(ClassName, FunctionName, ArgType)))
 
 #define GET_FUNCTION_NAME_CHECKED_TwoParams(ClassName, FunctionName, ArgType1, ArgType2) \
-	(FName(GET_FUNCTION_NAME_STRING_CHECKED_TwoParams(ClassName, FunctionName, ArgType1, ArgType2)))
+	(FName(GET_FUNCTION_NAME_ANSI_STRING_CHECKED_TwoParams(ClassName, FunctionName, ArgType1, ArgType2)))
 
 #define GET_FUNCTION_NAME_CHECKED_ThreeParams(ClassName, FunctionName, ArgType1, ArgType2, ArgType3) \
-	(FName(GET_FUNCTION_NAME_STRING_CHECKED_ThreeParams(ClassName, FunctionName, ArgType1, ArgType2, ArgType3)))
+	(FName(GET_FUNCTION_NAME_ANSI_STRING_CHECKED_ThreeParams(ClassName, FunctionName, ArgType1, ArgType2, ArgType3)))
 
 #define GET_FUNCTION_NAME_CHECKED_FourParams(ClassName, FunctionName, ArgType1, ArgType2, ArgType3, ArgType4) \
-	(FName(GET_FUNCTION_NAME_STRING_CHECKED_FourParams(ClassName, FunctionName, ArgType1, ArgType2, ArgType3, ArgType4)))
+	(FName(GET_FUNCTION_NAME_ANSI_STRING_CHECKED_FourParams(ClassName, FunctionName, ArgType1, ArgType2, ArgType3, ArgType4)))
 
 #define GET_FUNCTION_NAME_STRING_CHECKED_OneParam(ClassName, FunctionName, ArgType) \
-	((void)sizeof((std::declval<ClassName&>().FunctionName(std::declval<PREPROCESSOR_REMOVE_OPTIONAL_PARENS(ArgType)>()), (int)0)), TEXT(#FunctionName))
+	((void)sizeof((std::declval<ClassName&>().FunctionName(std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType)>()), (int)0)), TEXT(#FunctionName))
 
 #define GET_FUNCTION_NAME_STRING_CHECKED_TwoParams(ClassName, FunctionName, ArgType1, ArgType2) \
-	((void)sizeof((std::declval<ClassName&>().FunctionName(std::declval<PREPROCESSOR_REMOVE_OPTIONAL_PARENS(ArgType1)>(), std::declval<PREPROCESSOR_REMOVE_OPTIONAL_PARENS(ArgType2)>()), (int)0)), TEXT(#FunctionName))
+	((void)sizeof((std::declval<ClassName&>().FunctionName(std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType1)>(), std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType2)>()), (int)0)), TEXT(#FunctionName))
 
 #define GET_FUNCTION_NAME_STRING_CHECKED_ThreeParams(ClassName, FunctionName, ArgType1, ArgType2, ArgType3) \
-	((void)sizeof((std::declval<ClassName&>().FunctionName(std::declval<PREPROCESSOR_REMOVE_OPTIONAL_PARENS(ArgType1)>(), std::declval<PREPROCESSOR_REMOVE_OPTIONAL_PARENS(ArgType2)>(), std::declval<PREPROCESSOR_REMOVE_OPTIONAL_PARENS(ArgType3)>()), (int)0)), TEXT(#FunctionName))
+	((void)sizeof((std::declval<ClassName&>().FunctionName(std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType1)>(), std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType2)>(), std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType3)>()), (int)0)), TEXT(#FunctionName))
 
 #define GET_FUNCTION_NAME_STRING_CHECKED_FourParams(ClassName, FunctionName, ArgType1, ArgType2, ArgType3, ArgType4) \
-	((void)sizeof((std::declval<ClassName&>().FunctionName(std::declval<PREPROCESSOR_REMOVE_OPTIONAL_PARENS(ArgType1)>(), std::declval<PREPROCESSOR_REMOVE_OPTIONAL_PARENS(ArgType2)>(), std::declval<PREPROCESSOR_REMOVE_OPTIONAL_PARENS(ArgType3)>(), std::declval<PREPROCESSOR_REMOVE_OPTIONAL_PARENS(ArgType4)>()), (int)0)), TEXT(#FunctionName))
+	((void)sizeof((std::declval<ClassName&>().FunctionName(std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType1)>(), std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType2)>(), std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType3)>(), std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType4)>()), (int)0)), TEXT(#FunctionName))
+
+#define GET_FUNCTION_NAME_ANSI_STRING_CHECKED_OneParam(ClassName, FunctionName, ArgType) \
+	((void)sizeof((std::declval<ClassName&>().FunctionName(std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType)>()), (int)0)), #FunctionName)
+
+#define GET_FUNCTION_NAME_ANSI_STRING_CHECKED_TwoParams(ClassName, FunctionName, ArgType1, ArgType2) \
+	((void)sizeof((std::declval<ClassName&>().FunctionName(std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType1)>(), std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType2)>()), (int)0)), #FunctionName)
+
+#define GET_FUNCTION_NAME_ANSI_STRING_CHECKED_ThreeParams(ClassName, FunctionName, ArgType1, ArgType2, ArgType3) \
+	((void)sizeof((std::declval<ClassName&>().FunctionName(std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType1)>(), std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType2)>(), std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType3)>()), (int)0)), #FunctionName)
+
+#define GET_FUNCTION_NAME_ANSI_STRING_CHECKED_FourParams(ClassName, FunctionName, ArgType1, ArgType2, ArgType3, ArgType4) \
+	((void)sizeof((std::declval<ClassName&>().FunctionName(std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType1)>(), std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType2)>(), std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType3)>(), std::declval<UE_REMOVE_OPTIONAL_PARENS(ArgType4)>()), (int)0)), #FunctionName)
 
 /*----------------------------------------------------------------------------
 	Low level error macros
@@ -542,6 +577,8 @@ namespace UEAsserts_Private
 namespace UE::Assert::Private
 {
 	CORE_API void UE_COLD UE_DEBUG_SECTION VARARGS ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const TCHAR* Format, ...);
+	CORE_API void UE_COLD UE_DEBUG_SECTION VARARGS ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const ANSICHAR* Format, ...);
+	CORE_API void UE_COLD UE_DEBUG_SECTION VARARGS ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const UTF8CHAR* Format, ...);
 } // UE::Assert::Private
 
 template <typename... ArgTypes>

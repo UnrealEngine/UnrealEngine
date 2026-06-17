@@ -11,7 +11,7 @@
 #include "RHIFeatureLevel.h"
 #include "MaterialExpressionRequiredSamplersSwitch.generated.h"
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta=(MIR_OnDemandInputRequest))
 class UMaterialExpressionRequiredSamplersSwitch : public UMaterialExpression
 {
 	GENERATED_BODY()

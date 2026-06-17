@@ -41,7 +41,7 @@ public:
 	void RecordFrameData(const FLiveLinkSubjectKey& SubjectKey, const FLiveLinkFrameDataStruct& FrameData);
 
 	/** Record from an existing recording. */
-	void RecordFromExistingAndSave(const ULiveLinkUAssetRecording* InRecording, const FString& InFilePath);
+	void RecordFromExistingAndSave(ULiveLinkRecording* InRecording, const FString& InFilePath, bool bUpgradeInPlace = false);
 
 	/** Open a save as window and retrieve a file path. */
 	bool OpenSaveAsPrompt(FString& OutName, const FString& InInitialName) const;

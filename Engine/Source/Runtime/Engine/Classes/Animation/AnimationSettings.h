@@ -6,18 +6,8 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
-#include "Templates/SubclassOf.h"
-#include "Animation/AnimSequence.h"
-#endif
 #include "Engine/DeveloperSettings.h"
 #include "CustomAttributes.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "MirrorDataTable.h"
-#include "StructUtils/UserDefinedStruct.h"
-#endif
 #include "AnimationSettings.generated.h"
 
 class UUserDefinedStruct;
@@ -109,6 +99,14 @@ class UAnimationSettings : public UDeveloperSettings
 	UPROPERTY(config, EditAnywhere, Category = Mirroring)
 	TArray<FMirrorFindReplaceExpression> MirrorFindReplaceExpressions;
 
+	/** When a mirror pair is not found map to self instead of none.  */
+	UPROPERTY(config, EditAnywhere, Category = Mirroring)
+	bool bOnMirrorPairFindReplaceFailedMapToSelf = true;
+
+	/** When enabled, automatically validates the mirror data table when it is opened in the editor. Only shows a notification if issues are found. */
+	UPROPERTY(config, EditAnywhere, Category = Mirroring)
+	bool bValidateMirrorDataTableOnOpen = true;
+	
 	/** Project specific default frame-rate used when (re)initializing any animation based data */
 	UPROPERTY(config, EditAnywhere, Category = AnimationData)
 	FFrameRate DefaultFrameRate;

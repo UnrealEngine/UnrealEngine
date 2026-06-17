@@ -951,9 +951,9 @@ bool FPhysInterface_Chaos::LineTrace_Geom(FHitResult& OutHit, const FBodyInstanc
 						}
 
 						// Filter so we trace against the right kind of collision
-						FCollisionFilterData ShapeFilter = Shape->GetQueryData();
-						const bool bShapeIsComplex = (ShapeFilter.Word3 & EPDF_ComplexCollision) != 0;
-						const bool bShapeIsSimple = (ShapeFilter.Word3 & EPDF_SimpleCollision) != 0;
+						const Chaos::Filter::FShapeFilterData& ShapeFilter = Shape->GetShapeFilterData();
+						const bool bShapeIsComplex = ShapeFilter.HasFlag(Chaos::EFilterFlags::ComplexCollision);
+						const bool bShapeIsSimple = ShapeFilter.HasFlag(Chaos::EFilterFlags::SimpleCollision);
 						if ((bTraceComplex && bShapeIsComplex) || (!bTraceComplex && bShapeIsSimple))
 						{
 
@@ -983,13 +983,13 @@ bool FPhysInterface_Chaos::LineTrace_Geom(FHitResult& OutHit, const FBodyInstanc
 						BestHit.WorldPosition = WorldTM.TransformPositionNoScale(BestHit.WorldPosition);
 						SetFlags(BestHit, EHitFlags::Distance | EHitFlags::Normal | EHitFlags::Position);
 
-						// we just like to make sure if the hit is made, set to test touch
-						FCollisionFilterData QueryFilter;
-						QueryFilter.Word2 = 0xFFFFF;
+						// Verify the hit is made by doing an overlap test.
+						const Chaos::Filter::FQueryFilterData QueryFilter = Chaos::Filter::FQueryTraceFilterBuilder::BuildOverlapAll();
 
 						FTransform StartTM(WorldStart);
-						const UPrimitiveComponent* OwnerComponentInst = InInstance->OwnerComponent.Get();
-						ConvertQueryImpactHit(OwnerComponentInst ? OwnerComponentInst->GetWorld() : nullptr, BestHit, OutHit, DeltaMag, QueryFilter, WorldStart, WorldEnd, nullptr, StartTM, true, bExtractPhysMaterial);
+						const UWorld* World = InInstance->GetWorld();
+
+						ConvertQueryImpactHit(World, BestHit, OutHit, DeltaMag, QueryFilter, WorldStart, WorldEnd, nullptr, StartTM, true, bExtractPhysMaterial);
 						bHitSomething = true;
 					}
 				}
@@ -1019,7 +1019,7 @@ bool FPhysInterface_Chaos::Sweep_Geom(FHitResult& OutHit, const FBodyInstance* I
 
 		FPhysicsCommand::ExecuteRead(TargetInstance->GetPhysicsActor(), [&](const FPhysicsActorHandle& Actor)
 		{
-			if (Actor && InInstance->OwnerComponent.Get())
+			if (Actor)
 			{
 				FPhysicsShapeAdapter ShapeAdapter(InShapeRotation, InShape);
 
@@ -1028,9 +1028,7 @@ bool FPhysInterface_Chaos::Sweep_Geom(FHitResult& OutHit, const FBodyInstance* I
 				
 				const FTransform ActorTM(Actor->GetGameThreadAPI().R(), Actor->GetGameThreadAPI().X());
 
-				UPrimitiveComponent* OwnerComponentInst = InInstance->OwnerComponent.Get();
 				FTransform StartTM(ShapeAdapter.GetGeomOrientation(), InStart);
-				FTransform CompTM(OwnerComponentInst->GetComponentTransform());
 
 				const Chaos::FVec3 Dir = DeltaMag > 0 ? (Delta / DeltaMag) : Chaos::FVec3(1, 0, 0);
 
@@ -1056,9 +1054,9 @@ bool FPhysInterface_Chaos::Sweep_Geom(FHitResult& OutHit, const FBodyInstance* I
 					}
 
 					// Filter so we trace against the right kind of collision
-					FCollisionFilterData ShapeFilter = Shape->GetQueryData();
-					const bool bShapeIsComplex = (ShapeFilter.Word3 & EPDF_ComplexCollision) != 0;
-					const bool bShapeIsSimple = (ShapeFilter.Word3 & EPDF_SimpleCollision) != 0;
+					const Chaos::Filter::FShapeFilterData& ShapeFilter = Shape->GetShapeFilterData();
+					const bool bShapeIsComplex = ShapeFilter.HasFlag(Chaos::EFilterFlags::ComplexCollision);
+					const bool bShapeIsSimple = ShapeFilter.HasFlag(Chaos::EFilterFlags::SimpleCollision);
 					if ((bSweepComplex && bShapeIsComplex) || (!bSweepComplex && bShapeIsSimple))
 					{
 						//question: this is returning first result, is that valid? Keeping it the same as physx for now
@@ -1082,8 +1080,7 @@ bool FPhysInterface_Chaos::Sweep_Geom(FHitResult& OutHit, const FBodyInstance* I
 						if (bShapeHit && FloatDistance < Hit.Distance)
 						{
 							// we just like to make sure if the hit is made
-							FCollisionFilterData QueryFilter;
-							QueryFilter.Word2 = 0xFFFFF;
+							const Chaos::Filter::FQueryFilterData QueryFilter = Chaos::Filter::FQueryTraceFilterBuilder::BuildOverlapAll();
 
 							// we don't get Shape information when we access via PShape, so I filled it up
 							Hit.Shape = Shape;
@@ -1100,7 +1097,9 @@ bool FPhysInterface_Chaos::Sweep_Geom(FHitResult& OutHit, const FBodyInstance* I
 							SetFlags(Hit, EHitFlags::Distance | EHitFlags::Normal | EHitFlags::Position | EHitFlags::FaceIndex);
 
 							FTransform StartTransform(InStart);
-							ConvertQueryImpactHit(OwnerComponentInst->GetWorld(), Hit, OutHit, DeltaMag, QueryFilter, InStart, InEnd, &QueryGeometry, StartTransform, true, false);
+							const UWorld* World = InInstance->GetWorld();
+
+							ConvertQueryImpactHit(World, Hit, OutHit, DeltaMag, QueryFilter, InStart, InEnd, &QueryGeometry, StartTransform, true, false);
 							bSweepHit = true;
 						}
 					}
@@ -1141,9 +1140,9 @@ bool Overlap_GeomInternal(const FBodyInstance* InInstance, const Chaos::FImplici
 		const Chaos::FPerShapeData* Shape = ShapeRef.Shape;
 		check(Shape);
 
-		FCollisionFilterData ShapeFilter = Shape->GetQueryData();
-		const bool bShapeIsComplex = (ShapeFilter.Word3 & EPDF_ComplexCollision) != 0;
-		const bool bShapeIsSimple = (ShapeFilter.Word3 & EPDF_SimpleCollision) != 0;
+		const Chaos::Filter::FShapeFilterData& ShapeFilter = Shape->GetShapeFilterData();
+		const bool bShapeIsComplex = ShapeFilter.HasFlag(Chaos::EFilterFlags::ComplexCollision);
+		const bool bShapeIsSimple = ShapeFilter.HasFlag(Chaos::EFilterFlags::SimpleCollision);
 		if ((bTraceComplex && bShapeIsComplex) || (!bTraceComplex && bShapeIsSimple))
 		{
 			if (TargetInstance->IsShapeBoundToBody(ShapeRef))
@@ -1258,7 +1257,7 @@ bool FPhysInterface_Chaos::GetSquaredDistanceToBody(const FBodyInstance* InInsta
 
 	if (!bFoundValidBody && !bEarlyOut)
 	{
-		UE_LOG(LogPhysics, Verbose, TEXT("GetDistanceToBody: Component (%s) has no simple collision and cannot be queried for closest point."), InInstance->OwnerComponent.Get() ? *(InInstance->OwnerComponent->GetPathName()) : TEXT("NONE"));
+		UE_LOGF(LogPhysics, Verbose, "GetDistanceToBody: Component (%ls) has no simple collision and cannot be queried for closest point.", InInstance->OwnerComponent.Get() ? *(InInstance->OwnerComponent->GetPathName()) : TEXT("NONE"));
 	}
 
 	return bFoundValidBody;

@@ -26,6 +26,12 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Audio")
 	static UE_API FFrameRate GetFrameRate(const USoundWave* InSoundWave);
+
+	UFUNCTION(BlueprintCallable, Category = "Audio")
+	static UE_API bool HasTimecode(const USoundWave* InSoundWave);
+
+	UFUNCTION(BlueprintCallable, Category = "Audio")
+	static UE_API bool HasTimecodeRate(const USoundWave* InSoundWave);
 };
 
 #undef UE_API

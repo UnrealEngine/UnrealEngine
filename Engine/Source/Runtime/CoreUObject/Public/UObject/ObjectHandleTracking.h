@@ -129,7 +129,7 @@ namespace UE::CoreUObject::Private
 namespace UE::CoreUObject::Private
 {
 	inline void OnHandleRead(const UObject* Object) { }
-	inline void OnHandleRead(TArrayView<const UObject*> Objects) { }
+	inline void OnHandleRead(TArrayView<const UObject* const> Objects) { }
 	inline void OnClassReferenceResolved(const FObjectRef& ObjectRef, UPackage* Package, UClass* Class) { }
 	inline void OnReferenceResolved(const FObjectRef& ObjectRef, UPackage* Package, UClass* Class) { }
 	inline void OnReferenceLoaded(const FObjectRef& ObjectRef, UPackage* Package, UObject* Object) { }

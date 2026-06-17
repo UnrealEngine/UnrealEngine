@@ -80,7 +80,7 @@ namespace EpicGames.Horde.Storage
 	{
 		readonly IStorageBackend _storageBackend;
 		readonly CancellationToken _cancellationToken;
-		UpdateMetadataRequest _request = new UpdateMetadataRequest();
+		UpdateMetadataRequest _request = new();
 
 		/// <summary>
 		/// Constructor

@@ -1,9 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Globalization;
 using System.Reflection;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using EpicGames.Core;
 using EpicGames.Horde.Commits;
@@ -17,6 +15,7 @@ using EpicGames.Horde.Users;
 using HordeServer.Commits;
 using HordeServer.Jobs;
 using HordeServer.Logs;
+using HordeServer.RCA;
 using HordeServer.Streams;
 using HordeServer.Users;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,6 +44,9 @@ namespace HordeServer.Issues
 
 		/// <inheritdoc/>
 		public IUser? ResolvedBy { get; }
+
+		/// <inheritdoc/>
+		public IUser? RootCauseOwner { get; }
 
 		/// <inheritdoc/>
 		public IUser? QuarantinedBy { get; set; }
@@ -85,13 +87,14 @@ namespace HordeServer.Issues
 		/// <param name="resolvedBy"></param>
 		/// <param name="quarantinedBy"></param>
 		/// <param name="forceClosedBy"></param>
+		/// <param name="rootCauseOwner"></param>
 		/// <param name="spans">Spans for this issue</param>
 		/// <param name="steps">Steps for this issue</param>
 		/// <param name="suspects"></param>
 		/// <param name="suspectUsers"></param>
 		/// <param name="showDesktopAlerts"></param>
 		/// <param name="externalIssueKey"></param>
-		public IssueDetails(IIssue issue, IUser? owner, IUser? nominatedBy, IUser? resolvedBy, IUser? quarantinedBy, IUser? forceClosedBy, IReadOnlyList<IIssueSpan> spans, IReadOnlyList<IIssueStep> steps, IReadOnlyList<IIssueSuspect> suspects, IReadOnlyList<IUser> suspectUsers, bool showDesktopAlerts, string? externalIssueKey)
+		public IssueDetails(IIssue issue, IUser? owner, IUser? nominatedBy, IUser? resolvedBy, IUser? quarantinedBy, IUser? forceClosedBy, IUser? rootCauseOwner, IReadOnlyList<IIssueSpan> spans, IReadOnlyList<IIssueStep> steps, IReadOnlyList<IIssueSuspect> suspects, IReadOnlyList<IUser> suspectUsers, bool showDesktopAlerts, string? externalIssueKey)
 		{
 			Issue = issue;
 			Owner = owner;
@@ -100,6 +103,7 @@ namespace HordeServer.Issues
 			QuarantinedBy = quarantinedBy;
 			QuarantineTimeUtc = issue.QuarantineTimeUtc;
 			ForceClosedBy = forceClosedBy;
+			RootCauseOwner = rootCauseOwner;
 			Spans = spans;
 			Steps = steps;
 			Suspects = suspects;
@@ -188,18 +192,12 @@ namespace HordeServer.Issues
 			public override string ToString() => Fingerprint.ToString();
 		}
 
-		/// <summary>
-		/// Maximum number of changes to query from Perforce in one go
-		/// </summary>
-		const int MaxChanges = 1000;
-
 		record class CompleteStep(JobId JobId, JobStepBatchId BatchId, JobStepId StepId);
 
 		readonly JobService _jobService;
 		readonly IJobStepRefCollection _jobStepRefs;
 		readonly IIssueCollection _issueCollection;
 		readonly ICommitService _commitService;
-		readonly IStreamCollection _streams;
 		readonly IUserCollection _userCollection;
 		readonly ILogCollection _logCollection;
 		readonly IClock _clock;
@@ -251,11 +249,12 @@ namespace HordeServer.Issues
 		public IReadOnlyList<IIssueDetails> CachedOpenIssues => _cachedIssues;
 
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
+		readonly IRcaEnqueuer? _rcaEnqueuer;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public IssueService(JobService jobService, IIssueCollection issueCollection, ICommitService commitService, IJobStepRefCollection jobStepRefs, IStreamCollection streams, IUserCollection userCollection, ILogCollection logCollection, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<IssueService> logger)
+		public IssueService(JobService jobService, IIssueCollection issueCollection, ICommitService commitService, IJobStepRefCollection jobStepRefs, IUserCollection userCollection, ILogCollection logCollection, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<IssueService> logger, IRcaEnqueuer? rcaEnqueuer = null)
 		{
 			Type[] issueTypes = Assembly.GetExecutingAssembly().GetTypes().Where(x => !x.IsAbstract && typeof(IIssue).IsAssignableFrom(x)).ToArray();
 			foreach (Type issueType in issueTypes)
@@ -267,8 +266,7 @@ namespace HordeServer.Issues
 			_jobService = jobService;
 			_issueCollection = issueCollection;
 			_commitService = commitService;
-			_jobStepRefs = jobStepRefs;
-			_streams = streams;
+			_jobStepRefs = jobStepRefs;			
 			_userCollection = userCollection;
 			_logCollection = logCollection;
 			_clock = clock;
@@ -278,6 +276,7 @@ namespace HordeServer.Issues
 			_buildConfig = buildConfig;
 			_tracer = tracer;
 			_logger = logger;
+			_rcaEnqueuer = rcaEnqueuer;
 
 			// Find all the issue handler types
 			List<(Type Type, IssueHandlerAttribute Attribute)> handlerTypes = new List<(Type, IssueHandlerAttribute)>();
@@ -428,6 +427,7 @@ namespace HordeServer.Issues
 			IUser? resolvedBy = (issue.ResolvedById.HasValue && issue.ResolvedById != IIssue.ResolvedByTimeoutId && issue.ResolvedById != IIssue.ResolvedByUnknownId) ? await _userCollection.GetCachedUserAsync(issue.ResolvedById.Value, cancellationToken) : null;
 			IUser? quarantinedBy = issue.QuarantinedByUserId.HasValue ? await _userCollection.GetCachedUserAsync(issue.QuarantinedByUserId.Value, cancellationToken) : null;
 			IUser? forceClosedBy = issue.ForceClosedByUserId.HasValue ? await _userCollection.GetCachedUserAsync(issue.ForceClosedByUserId.Value, cancellationToken) : null;
+			IUser? rootCauseOwner = issue.RootCauseOwnerId.HasValue ? await _userCollection.GetCachedUserAsync(issue.RootCauseOwnerId.Value, cancellationToken) : null;
 
 			IReadOnlyList<IIssueSpan> spans = await _issueCollection.FindSpansAsync(issue.Id, cancellationToken);
 			IReadOnlyList<IIssueStep> steps = await _issueCollection.FindStepsAsync(spans.Select(x => x.Id), cancellationToken);
@@ -443,7 +443,7 @@ namespace HordeServer.Issues
 				}
 			}
 
-			return new IssueDetails(issue, owner, nominatedBy, resolvedBy, quarantinedBy, forceClosedBy, spans, steps, suspects, suspectUsers, ShowDesktopAlertsForIssue(issue, spans), issue.ExternalIssueKey);
+			return new IssueDetails(issue, owner, nominatedBy, resolvedBy, quarantinedBy, forceClosedBy, rootCauseOwner, spans, steps, suspects, suspectUsers, ShowDesktopAlertsForIssue(issue, spans), issue.ExternalIssueKey);
 		}
 
 		/// <inheritdoc/>
@@ -483,6 +483,11 @@ namespace HordeServer.Issues
 		/// <param name="declinedById">Name of the user that has declined this issue</param>
 		/// <param name="fixCommitId">Fix changelist for the issue</param>
 		/// <param name="fixSystemic">There was a systemic fix for this issue</param>
+		/// <param name="rootCommitId">Root changelist for the issue</param>
+		/// <param name="rootCauseOwnerId">New owner of the root cause</param>
+		/// <param name="rootCauseCategory">Root cause category for the issue</param>
+		/// <param name="rootCauseSummary">Root cause summary for the issue</param>
+		/// <param name="duplicateIssueId">Duplicate issue id</param>
 		/// <param name="resolvedById">Whether the issue has been resolved</param>
 		/// <param name="addSpanIds">Add spans to this issue</param>
 		/// <param name="removeSpanIds">Remove spans from this issue</param>
@@ -490,10 +495,10 @@ namespace HordeServer.Issues
 		/// <param name="quarantinedById">User who has quarantined the issue</param>
 		/// <param name="forceClosedById">User who has force closed the issue</param>
 		/// <param name="initiatedById">User initiating the changes, for auditing purposes</param>
-		/// <param name="workflowThreadUrl">The workfloe thread created for the issue</param>
+		/// <param name="workflowThreadUrl">The workflow thread created for the issue</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>True if the issue was updated</returns>
-		public async Task<bool> UpdateIssueAsync(int id, string? summary = null, string? description = null, bool? promoted = null, UserId? ownerId = null, UserId? nominatedById = null, bool? acknowledged = null, UserId? declinedById = null, CommitId? fixCommitId = null, bool? fixSystemic = null, UserId? resolvedById = null, List<ObjectId>? addSpanIds = null, List<ObjectId>? removeSpanIds = null, string? externalIssueKey = null, UserId? quarantinedById = null, UserId? forceClosedById = null, UserId? initiatedById = null, Uri? workflowThreadUrl = null, CancellationToken cancellationToken = default)
+		public async Task<bool> UpdateIssueAsync(int id, string? summary = null, string? description = null, bool? promoted = null, UserId? ownerId = null, UserId? nominatedById = null, bool? acknowledged = null, UserId? declinedById = null, CommitId? fixCommitId = null, bool? fixSystemic = null, CommitId? rootCommitId = null, UserId? rootCauseOwnerId = null, string? rootCauseCategory = null, string? rootCauseSummary = null, int? duplicateIssueId = null, UserId? resolvedById = null, List<ObjectId>? addSpanIds = null, List<ObjectId>? removeSpanIds = null, string? externalIssueKey = null, UserId? quarantinedById = null, UserId? forceClosedById = null, UserId? initiatedById = null, Uri? workflowThreadUrl = null, CancellationToken cancellationToken = default)
 		{
 			using TelemetrySpan tracerSpan = _tracer.StartActiveSpan($"{nameof(IssueService)}.{nameof(UpdateIssueAsync)}");
 			
@@ -507,14 +512,14 @@ namespace HordeServer.Issues
 					return false;
 				}
 
-				issue = await _issueCollection.TryUpdateIssueAsync(issue, initiatedById, new UpdateIssueOptions { UserSummary = summary, Description = description, Promoted = promoted, OwnerId = ownerId ?? resolvedById, NominatedById = nominatedById, DeclinedById = declinedById, Acknowledged = acknowledged, FixCommitId = fixCommitId, FixSystemic = fixSystemic, ResolvedById = resolvedById, ExcludeSpanIds = removeSpanIds, ExternalIssueKey = externalIssueKey, QuarantinedById = quarantinedById, ForceClosedById = forceClosedById, WorkflowThreadUrl = workflowThreadUrl }, cancellationToken: cancellationToken);
+				issue = await _issueCollection.TryUpdateIssueAsync(issue, initiatedById, new UpdateIssueOptions { UserSummary = summary, Description = description, Promoted = promoted, OwnerId = ownerId ?? resolvedById, NominatedById = nominatedById, DeclinedById = declinedById, Acknowledged = acknowledged, FixCommitId = fixCommitId, FixSystemic = fixSystemic, RootCommitId = rootCommitId, RootCauseOwnerId = rootCauseOwnerId, RootCauseCategory = rootCauseCategory, RootCauseSummary = rootCauseSummary, DuplicateIssueId = duplicateIssueId, ResolvedById = resolvedById, ExcludeSpanIds = removeSpanIds, ExternalIssueKey = externalIssueKey, QuarantinedById = quarantinedById, ForceClosedById = forceClosedById, WorkflowThreadUrl = workflowThreadUrl }, cancellationToken: cancellationToken);
 				if (issue != null)
 				{
 					break;
 				}
 			}
 
-			await using IAsyncDisposable csLock = await _issueCollection.EnterCriticalSectionAsync();
+			await using IAsyncDisposable csLock = await _issueCollection.EnterCriticalSectionAsync(nameof(UpdateIssueAsync));
 
 			List<IIssue> updateIssues = new List<IIssue>();
 			updateIssues.Add(issue);
@@ -579,25 +584,36 @@ namespace HordeServer.Issues
 
 		async Task UpdateCompleteStepsAsync(CancellationToken cancellationToken)
 		{
-			using TelemetrySpan tracerSpan = _tracer.StartActiveSpan($"{nameof(IssueService)}.{nameof(UpdateCompleteStepsAsync)}");
-			while (await _completeSteps.Reader.WaitToReadAsync(cancellationToken))
+			try
 			{
-				CompleteStep? completeStep;
-				if (_completeSteps.Reader.TryRead(out completeStep))
+				while (await _completeSteps.Reader.WaitToReadAsync(cancellationToken))
 				{
-					IJob? job = await _jobService.GetJobAsync(completeStep.JobId, cancellationToken);
-					if (job != null)
+					if (!_completeSteps.Reader.TryRead(out CompleteStep? completeStep))
 					{
-						try
+						continue;
+					}
+					
+					try
+					{
+						IJob? job = await _jobService.GetJobAsync(completeStep.JobId, cancellationToken);
+						if (job != null)
 						{
 							await UpdateCompleteStepAsync(job, job.Graph, completeStep.BatchId, completeStep.StepId, CancellationToken.None);
 						}
-						catch (Exception ex)
-						{
-							_logger.LogError(ex, "Exception while updating issues for {JobId}:{BatchId}:{StepId} - {Message}", completeStep.JobId, completeStep.BatchId, completeStep.StepId, ex.Message);
-						}
+					}
+					catch (Exception ex)
+					{
+						_logger.LogError(ex, "Exception while updating issues for {JobId}:{BatchId}:{StepId} - {Message}", completeStep.JobId, completeStep.BatchId, completeStep.StepId, ex.Message);
 					}
 				}
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Fatal error in {MethodName} - background thread stopping", nameof(UpdateCompleteStepsAsync));
+				throw;
 			}
 		}
 
@@ -670,7 +686,7 @@ namespace HordeServer.Issues
 			HashSet<IssueEventGroupInternal> eventGroups = await GetEventGroupsForStepAsync(job, batch, step, node, annotations, workflow, cancellationToken);
 
 			// Try to update all the events. We may need to restart this due to optimistic transactions, so keep track of any existing spans we do not need to check against.
-			await using (IAsyncDisposable issueLock = await _issueCollection.EnterCriticalSectionAsync())
+			await using (IAsyncDisposable issueLock = await _issueCollection.EnterCriticalSectionAsync(nameof(UpdateCompleteStepAsync)))
 			{
 				HashSet<ObjectId> checkedSpanIds = new HashSet<ObjectId>();
 				for (; ; )
@@ -736,10 +752,12 @@ namespace HordeServer.Issues
 			{
 				throw new ArgumentException($"Unable to retrieve log {step.LogId}");
 			}
+			
+			BuildConfig buildConfig = _buildConfig.CurrentValue;
 
 			// Create the DI container for issue handlers
 			ServiceCollection services = new ServiceCollection();
-			services.AddSingleton(new IssueHandlerContext(job.StreamId, job.TemplateId, node.Name, node.Annotations));
+			services.AddSingleton(new IssueHandlerContext(job.StreamId, job.TemplateId, node.Name, buildConfig.IssueChannelGroups, node.Annotations));
 
 			using ServiceProvider serviceProvider = services.BuildServiceProvider();
 
@@ -761,10 +779,17 @@ namespace HordeServer.Issues
 			List<ILogAnchor> stepAnchors = await log.GetAnchorsAsync(cancellationToken: cancellationToken);
 			List<IssueEventInternal> issueEvents = new List<IssueEventInternal>();
 
+			bool createWarningIssues = annotations.CreateWarningIssues ?? true;
+
 			bool found = false;
 			foreach (ILogAnchor stepAnchor in stepAnchors)
 			{
 				ILogEventData stepEventData = await stepAnchor.GetDataAsync(cancellationToken);
+
+				if (!createWarningIssues && stepEventData.Severity == LogEventSeverity.Warning)
+				{
+					continue;
+				}
 
 				bool general = stepEventData.EventId.HasValue && generalEvents.Contains(stepEventData.EventId.Value);
 
@@ -787,7 +812,7 @@ namespace HordeServer.Issues
 			{
 				// Attach issue audit log buffers to each issue event
 				issueEvent.AuditLogger = new IssueAuditLogger();
-				issueEvent.AuditLogger.LogDebug("Logging events from Job {JobId}, step {StepId}", job.Id, step.Id);
+				issueEvent.AuditLogger.LogInformation("Logging events from Job {JobId}, step {StepId}", job.Id, step.Id);
 
 				foreach (IssueHandler handler in handlers)
 				{
@@ -957,25 +982,8 @@ namespace HordeServer.Issues
 			{
 				foreach (IssueAuditLogEntry e in uniqueEntries)
 				{
-					object[]? args = e.GetArgs() ?? [];
-
 					#pragma warning disable CA2254 // Template should be a static 
-					if (e.GetLogLevel() == LogLevel.Error)
-					{
-						auditLogger.LogError(e.GetMessageTemplate(), args);
-					}
-					else if (e.GetLogLevel() == LogLevel.Warning)
-					{
-						auditLogger.LogWarning(e.GetMessageTemplate(), args);
-					}
-					else if (e.GetLogLevel() == LogLevel.Information)
-					{
-						auditLogger.LogInformation(e.GetMessageTemplate(), args);
-					}
-					else
-					{
-						auditLogger.LogDebug(e.GetMessageTemplate(), args);
-					}
+					auditLogger.Log(e.GetLogLevel(), e.GetMessageTemplate(), e.GetArgs() ?? []);
 					#pragma warning restore CA2254 // Template should be a static 
 				}
 			}
@@ -1028,11 +1036,14 @@ namespace HordeServer.Issues
 				// Get the span data
 				NewIssueSpanData spanData = new NewIssueSpanData(streamConfig.Id, streamConfig.Name, job.TemplateId, node.Name, eventGroup.Fingerprint, stepData);
 
+				// References to events, and thus their audit loggers, are lost when we create spans, so we take first audit logger in event group and use that downstream. Doesn't matter which as they're all emitted to same issue audit log.
+				ILogger? groupAuditLogger = eventGroup.Events.FirstOrDefault(e => e.AuditLogger != null)?.AuditLogger;
+
 				IJobStepRef? prevJob = await _jobStepRefs.GetPrevStepForNodeAsync(job.StreamId, job.TemplateId, node.Name, job.CommitId, JobStepOutcome.Success, true);
 				if (prevJob != null)
 				{
 					spanData.LastSuccess = new NewIssueStepData(prevJob);
-					spanData.Suspects = await FindSuspectsForSpanAsync(streamConfig, spanData.Fingerprint, spanData.LastSuccess.CommitId, spanData.FirstFailure.CommitId, cancellationToken);
+					(spanData.Suspects, spanData.MaxSuspectRank) = await FindSuspectsForSpanAsync(streamConfig, spanData.Fingerprint, spanData.LastSuccess.CommitId, spanData.LastSuccess.StepTime, spanData.FirstFailure.CommitId, spanData.FirstFailure.StepTime, groupAuditLogger, cancellationToken);
 				}
 
 				IJobStepRef? nextJob = await _jobStepRefs.GetNextStepForNodeAsync(job.StreamId, job.TemplateId, node.Name, job.CommitId, JobStepOutcome.Success, true);
@@ -1042,7 +1053,7 @@ namespace HordeServer.Issues
 				}
 
 				// Add all the new objects
-				IIssue newIssue = await FindOrAddIssueForSpanAsync(spanData, cancellationToken);
+				IIssue newIssue = await FindOrAddIssueForSpanAsync(spanData, groupAuditLogger, cancellationToken);
 				IIssueSpan newSpan = await _issueCollection.AddSpanAsync(newIssue.Id, spanData, cancellationToken);
 				IIssueStep newStep = await _issueCollection.AddStepAsync(newSpan.Id, stepData, cancellationToken);
 
@@ -1062,6 +1073,9 @@ namespace HordeServer.Issues
 			}
 			return true;
 		}
+
+		internal Task<IIssue?> UpdateDerivedDataAsync(int issueId, CancellationToken cancellationToken)
+			=> UpdateIssueDerivedDataAsync(issueId, cancellationToken);
 
 		async Task<IIssue?> UpdateIssueDerivedDataAsync(int issueId, CancellationToken cancellationToken)
 		{
@@ -1359,7 +1373,7 @@ namespace HordeServer.Issues
 		/// <summary>
 		/// Maximum number of files to look at when looking for suspects
 		/// </summary>
-		const int MaxFilesForSuspects = 1000;
+		const int MaxFilesForSuspects = 100;
 
 		/// <summary>
 		/// Find suspects that can match a given span
@@ -1367,121 +1381,325 @@ namespace HordeServer.Issues
 		/// <param name="streamConfig">The stream name</param>
 		/// <param name="fingerprint">The fingerprint for the span</param>
 		/// <param name="lastSuccess">The last successful commit</param>
+		/// <param name="lastSuccessTime">The time of the last successful commit</param>
 		/// <param name="firstFailure">The first failing commit</param>
+		/// <param name="firstFailureTime">The time of the first failing commit</param>
+		/// <param name="issueLogger">The audit logger for the issue that the span is associated with</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>List of suspects</returns>
-		async Task<List<NewIssueSpanSuspectData>> FindSuspectsForSpanAsync(StreamConfig streamConfig, IIssueFingerprint fingerprint, CommitId lastSuccess, CommitId firstFailure, CancellationToken cancellationToken)
+		async Task<(List<NewIssueSpanSuspectData> Suspects, int? MaxRank)> FindSuspectsForSpanAsync(StreamConfig streamConfig, IIssueFingerprint fingerprint, CommitId lastSuccess, DateTime lastSuccessTime, CommitId firstFailure, DateTime firstFailureTime, ILogger? issueLogger, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(IssueService)}.{nameof(FindSuspectsForSpanAsync)}");
-			
+
 			List<NewIssueSpanSuspectData> suspects = new List<NewIssueSpanSuspectData>();
-			if (!String.IsNullOrEmpty(fingerprint.ChangeFilter))
+			int maxRank = -1;
+
+			try
 			{
-				_logger.LogDebug("Querying for changes in {StreamName} between {LastSuccess} and {FirstFailure}", streamConfig.Name, lastSuccess, firstFailure);
-
-				// Use fingerprint type to get commit tags and narrow search window
-				List<CommitTag>? tags = null;
-				if (fingerprint.Type.StartsWith("Compile", StringComparison.OrdinalIgnoreCase))
+				if (!String.IsNullOrEmpty(fingerprint.ChangeFilter))
 				{
-					tags = [CommitTag.Code];
-				}
-
-				// Get the submitted changes before this job
-				List<ICommit> changes = await _commitService.GetCollection(streamConfig).FindAsync(lastSuccess, includeMinCommit: false, firstFailure, includeMaxCommit: true, MaxChanges, tags, cancellationToken: cancellationToken).ToListAsync(cancellationToken);
-				_logger.LogDebug("Found {NumResults} changes", changes.Count);
-
-				// Get all the parameters used to rank suspects
-				FileFilter filter = new FileFilter(fingerprint.ChangeFilter.Split(";", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-
-				// Build a set of all the files to include as suspects
-				HashSet<string> suspectFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-				foreach (IssueKey key in fingerprint.Keys)
-				{
-					if (key.Type == IssueKeyType.File)
+					if (lastSuccessTime == default || firstFailureTime == default)
 					{
-						suspectFiles.Add(key.Name);
+						LoggerUtils.MultiLog([(_logger, LogLevel.Warning), (issueLogger, LogLevel.Debug)], "Skipping IssueFindSuspectsMaxSuccessDays check, due to default time value for commit {DefaultTimeCommit}.", lastSuccessTime == default ? lastSuccess.Name : firstFailure.Name);
 					}
-				}
-
-				if (fingerprint.Metadata != null)
-				{
-					foreach (IssueMetadata metadata in fingerprint.Metadata)
+					else
 					{
-						if (metadata.Key == "File")
+						TimeSpan delta = firstFailureTime - lastSuccessTime;
+
+						if (Math.Abs(delta.TotalDays) >= _buildConfig.CurrentValue.IssueFindSuspectsMaxSuccessDays)
 						{
-							suspectFiles.Add(metadata.Value);
+							LoggerUtils.MultiLog([(_logger, LogLevel.Warning), (issueLogger, LogLevel.Debug)], "Ignoring commits for {StreamName}: {LastSuccess} and {FirstFailure}, delta is {DeltaDays}", streamConfig.Name, lastSuccess.Name, firstFailure.Name, delta.TotalDays);
+							return (suspects, null);
 						}
 					}
-				}
 
-				// Build a set of 'notes' to include as suspects
-				HashSet<string> suspectNotes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-				foreach (IssueKey key in fingerprint.Keys)
-				{
-					if (key.Type == IssueKeyType.Note)
+					LoggerUtils.MultiLog([(_logger, LogLevel.Debug), (issueLogger, LogLevel.Debug)], "Querying for changes in {StreamName} between {LastSuccess} and {FirstFailure}", streamConfig.Name, lastSuccess, firstFailure);
+
+					// Use fingerprint type to get commit tags and narrow search window
+					List<CommitTag>? tags = null;
+					if (fingerprint.Type.StartsWith("Compile", StringComparison.OrdinalIgnoreCase))
 					{
-						suspectNotes.Add(key.Name);
+						tags = [CommitTag.Code];
 					}
-				}
 
-				// Build a set of symbols to include as suspects
-				HashSet<string> suspectSymbols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-				foreach (IssueKey key in fingerprint.Keys)
-				{
-					if (key.Type == IssueKeyType.Symbol)
-					{
-						suspectSymbols.UnionWith(key.Name.Split("::", StringSplitOptions.RemoveEmptyEntries));
-					}
-				}
+					// Get the submitted changes before this job
+					int maxChanges = _buildConfig.CurrentValue.IssueFindSuspectsMaxChanges;
+					List<ICommit> changes;
 
-				// Get the filter for changes to include in the suspect list
-				int maxRank = -1;
-				foreach (ICommit commit in changes)
-				{
-					int rank = -1;
-					try
+					if (_buildConfig.CurrentValue.IssueFindSuspectsEnableBidirectionalQuery)
 					{
-						rank = await GetChangeScoreAsync(commit, filter, suspectFiles, suspectNotes, suspectSymbols, _tracer);
-					}
-					catch (NullReferenceException nullRefEx)
-					{
-						_logger.LogError("Exception ranking suspect change {Commit}: {Message} - {Callstack}", commit.Id, nullRefEx.Message, nullRefEx.StackTrace);
+						// Bidirectional query: Get commits from both ends of the range to capture
+						// both recent commits (likely to fix) and old commits (likely root cause)
+						int halfLimit = maxChanges / 2;
 
-					}
-					catch (EpicGames.Perforce.PerforceException perforceEx)
-					{
-						_logger.LogError("Exception ranking suspect change {Commit}: {Message} - {Callstack}", commit.Id, perforceEx.Message, perforceEx.StackTrace);
+						// Query from firstFailure going backwards (descending - newest first near the failure)
+						List<ICommit> recentChanges = await _commitService.GetCollection(streamConfig)
+							.FindAsync(lastSuccess, includeMinCommit: false, firstFailure, includeMaxCommit: true, halfLimit, tags, CommitSortOrder.Descending, cancellationToken)
+							.ToListAsync(cancellationToken);
 
-						// re-throw any perforce exceptions that aren't known or expected here
-						if (!perforceEx.Message.Contains("does not contain any files in", System.StringComparison.OrdinalIgnoreCase))
+						// Query from lastSuccess going forwards (ascending - oldest first near the last success)
+						List<ICommit> oldChanges = await _commitService.GetCollection(streamConfig)
+							.FindAsync(lastSuccess, includeMinCommit: false, firstFailure, includeMaxCommit: true, halfLimit, tags, CommitSortOrder.Ascending, cancellationToken)
+							.ToListAsync(cancellationToken);
+
+						// Merge and deduplicate, maintaining descending order by commit number
+						HashSet<int> seenChanges = new HashSet<int>();
+						changes = new List<ICommit>();
+						foreach (ICommit commit in recentChanges.Concat(oldChanges).OrderByDescending(c => c.Id.Order))
 						{
-							throw;
+							if (seenChanges.Add(commit.Id.GetPerforceChange()))
+							{
+								changes.Add(commit);
+							}
+						}
+
+						LoggerUtils.MultiLog([(_logger, LogLevel.Debug), (issueLogger, LogLevel.Debug)],
+							"Found {NumResults} changes using bidirectional query (recent: {RecentCount}, old: {OldCount})",
+							changes.Count, recentChanges.Count, oldChanges.Count);
+
+						span.SetAttribute("horde.suspects.bidirectional_query", true);
+						span.SetAttribute("horde.suspects.recent_commits_count", recentChanges.Count);
+						span.SetAttribute("horde.suspects.old_commits_count", oldChanges.Count);
+					}
+					else
+					{
+						// Standard single-direction query (descending - newest first)
+						// Explicitly pass CommitSortOrder.Descending to ensure original behavior when bidirectional is disabled
+						changes = await _commitService.GetCollection(streamConfig).FindAsync(lastSuccess, includeMinCommit: false, firstFailure, includeMaxCommit: true, maxChanges, tags, CommitSortOrder.Descending, cancellationToken).ToListAsync(cancellationToken);
+						LoggerUtils.MultiLog([(_logger, LogLevel.Debug), (issueLogger, LogLevel.Debug)], "Found {NumResults} changes", changes.Count);
+						span.SetAttribute("horde.suspects.bidirectional_query", false);
+					}
+
+					// Get all the parameters used to rank suspects
+					FileFilter filter = new FileFilter(fingerprint.ChangeFilter.Split(";", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+					// Build a set of all the files to include as suspects
+					HashSet<string> suspectFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+					foreach (IssueKey key in fingerprint.Keys)
+					{
+						if (key.Type == IssueKeyType.File)
+						{
+							suspectFiles.Add(key.Name);
 						}
 					}
-					if (rank > maxRank)
+
+					if (fingerprint.Metadata != null)
 					{
-						suspects.Clear();
-						maxRank = rank;
+						foreach (IssueMetadata metadata in fingerprint.Metadata)
+						{
+							if (metadata.Key == "File")
+							{
+								suspectFiles.Add(metadata.Value);
+							}
+						}
 					}
 
-					if (rank == maxRank)
+					// Build a set of 'notes' to include as suspects
+					HashSet<string> suspectNotes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+					foreach (IssueKey key in fingerprint.Keys)
 					{
-						NewIssueSpanSuspectData suspect = new NewIssueSpanSuspectData(commit.Id, commit.AuthorId == UserId.Empty || commit.AuthorId == UserId.Anonymous ? commit.OwnerId : commit.AuthorId);
-						suspect.SourceCommitId = commit.OriginalCommitId;
-						suspects.Add(suspect);
+						if (key.Type == IssueKeyType.Note)
+						{
+							suspectNotes.Add(key.Name);
+						}
 					}
+
+					// Build a set of symbols to include as suspects
+					HashSet<string> suspectSymbols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+					foreach (IssueKey key in fingerprint.Keys)
+					{
+						if (key.Type == IssueKeyType.Symbol)
+						{
+							suspectSymbols.UnionWith(key.Name.Split("::", StringSplitOptions.RemoveEmptyEntries));
+						}
+					}
+
+					DateTime scoringStart = DateTime.Now;
+
+					// Get the filter for changes to include in the suspect list
+					if (_buildConfig.CurrentValue.IssueFindSuspectsEnableParallelScoring)
+					{
+						// Phase 1: Score all commits in parallel
+						int maxParallelism = _buildConfig.CurrentValue.IssueFindSuspectsMaxParallelism;
+						using SemaphoreSlim semaphore = new SemaphoreSlim(maxParallelism);
+						using CancellationTokenSource timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(_buildConfig.CurrentValue.IssueFindSuspectsMaxScoringSeconds));
+						using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+
+						// Track errors to avoid log flooding from parallel tasks
+						int scoringErrorCount = 0;
+
+						List<Task<(ICommit commit, int rank)>> scoringTasks = changes.Select(async commit =>
+						{
+							await semaphore.WaitAsync(linkedCts.Token);
+							try
+							{
+								int rank = -1;
+								try
+								{
+									rank = await GetChangeScoreAsync(commit, filter, suspectFiles, suspectNotes, suspectSymbols, _tracer, issueLogger);
+								}
+								catch (NullReferenceException)
+								{
+									Interlocked.Increment(ref scoringErrorCount);
+								}
+								catch (EpicGames.Perforce.PerforceException perforceEx)
+								{
+									Interlocked.Increment(ref scoringErrorCount);
+									if (!perforceEx.Message.Contains("does not contain any files in", System.StringComparison.OrdinalIgnoreCase))
+									{
+										throw;
+									}
+								}
+								return (commit, rank);
+							}
+							finally
+							{
+								semaphore.Release();
+							}
+						}).ToList();
+
+						(ICommit commit, int rank)[] scoredCommits;
+						try
+						{
+							scoredCommits = await Task.WhenAll(scoringTasks);
+						}
+						catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
+						{
+							LoggerUtils.MultiLog([(_logger, LogLevel.Warning), (issueLogger, LogLevel.Information)], "Parallel scoring timed out after {ScoringSeconds} seconds", _buildConfig.CurrentValue.IssueFindSuspectsMaxScoringSeconds);
+							scoredCommits = scoringTasks
+								.Where(t => t.IsCompletedSuccessfully)
+								.Select(t => t.Result)
+								.ToArray();
+						}
+
+						// Log error summary instead of individual errors to avoid log flooding
+						if (scoringErrorCount > 0)
+						{
+							LoggerUtils.MultiLog([(_logger, LogLevel.Warning), (issueLogger, LogLevel.Information)], "Parallel scoring encountered {ErrorCount} errors out of {TotalCount} commits", scoringErrorCount, changes.Count);
+						}
+
+						// Phase 2: Find max rank and filter (sequential, fast)
+						if (scoredCommits.Length > 0)
+						{
+							maxRank = scoredCommits.Max(x => x.rank);
+							if (maxRank >= 0)
+							{
+								foreach ((ICommit commit, int rank) in scoredCommits.Where(x => x.rank == maxRank))
+								{
+									NewIssueSpanSuspectData suspect = new NewIssueSpanSuspectData(commit.Id, commit.AuthorId == UserId.Empty || commit.AuthorId == UserId.Anonymous ? commit.OwnerId : commit.AuthorId);
+									suspect.SourceCommitId = commit.OriginalCommitId;
+									suspects.Add(suspect);
+								}
+							}
+						}
+
+						span.SetAttribute("horde.suspects.parallel_scoring", true);
+						span.SetAttribute("horde.suspects.max_parallelism", maxParallelism);
+						span.SetAttribute("horde.suspects.scoring_errors", scoringErrorCount);
+					}
+					else
+					{
+						// Sequential scoring (original implementation)
+						bool earlyExitEnabled = _buildConfig.CurrentValue.IssueFindSuspectsEnableEarlyExit;
+						int theoreticalMaxScore = earlyExitEnabled ? CalculateTheoreticalMaxScore(suspectFiles, suspectSymbols) : int.MaxValue;
+						bool earlyExitTriggered = false;
+
+						foreach (ICommit commit in changes)
+						{
+							TimeSpan scoringDuration = DateTime.Now - scoringStart;
+							if (scoringDuration.TotalSeconds >= _buildConfig.CurrentValue.IssueFindSuspectsMaxScoringSeconds)
+							{
+								LoggerUtils.MultiLog([(_logger, LogLevel.Warning), (issueLogger, LogLevel.Information)], "Scoring suspect commits took longer than {ScoringSeconds} seconds, giving up", _buildConfig.CurrentValue.IssueFindSuspectsMaxScoringSeconds);
+								break;
+							}
+
+							int rank = -1;
+							try
+							{
+								rank = await GetChangeScoreAsync(commit, filter, suspectFiles, suspectNotes, suspectSymbols, _tracer, issueLogger);
+							}
+							catch (NullReferenceException nullRefEx)
+							{
+								LoggerUtils.MultiLog([(_logger, LogLevel.Error), (issueLogger, LogLevel.Information)], "Exception ranking suspect change {CommitId}: {Message} - {Callstack}", commit.Id, nullRefEx.Message, nullRefEx.StackTrace);
+
+							}
+							catch (EpicGames.Perforce.PerforceException perforceEx)
+							{
+								LoggerUtils.MultiLog([(_logger, LogLevel.Error), (issueLogger, LogLevel.Information)], "Exception ranking suspect change {CommitId}: {Message} - {Callstack}", commit.Id, perforceEx.Message, perforceEx.StackTrace);
+
+								// re-throw any perforce exceptions that aren't known or expected here
+								if (!perforceEx.Message.Contains("does not contain any files in", System.StringComparison.OrdinalIgnoreCase))
+								{
+									throw;
+								}
+							}
+							if (rank > maxRank)
+							{
+								suspects.Clear();
+								maxRank = rank;
+							}
+
+							if (rank == maxRank)
+							{
+								NewIssueSpanSuspectData suspect = new NewIssueSpanSuspectData(commit.Id, commit.AuthorId == UserId.Empty || commit.AuthorId == UserId.Anonymous ? commit.OwnerId : commit.AuthorId);
+								suspect.SourceCommitId = commit.OriginalCommitId;
+								suspects.Add(suspect);
+							}
+
+							// Early exit ONLY if we've achieved the theoretical maximum score
+							if (earlyExitEnabled && maxRank >= theoreticalMaxScore && suspects.Count > 0)
+							{
+								LoggerUtils.MultiLog([(_logger, LogLevel.Debug), (issueLogger, LogLevel.Debug)], "Early exit: achieved theoretical max score {MaxRank} with {Count} suspects", maxRank, suspects.Count);
+								earlyExitTriggered = true;
+								break;
+							}
+						}
+
+						span.SetAttribute("horde.suspects.parallel_scoring", false);
+						span.SetAttribute("horde.suspects.early_exit_enabled", earlyExitEnabled);
+						span.SetAttribute("horde.suspects.early_exit_triggered", earlyExitTriggered);
+						if (earlyExitEnabled)
+						{
+							span.SetAttribute("horde.suspects.theoretical_max_score", theoreticalMaxScore);
+						}
+					}
+
+					// Temporary logging to gather information on how long these are taking
+					TimeSpan totalScoringDuration = DateTime.Now - scoringStart;
+					int warningDuration = 20;
+					if (totalScoringDuration.TotalSeconds >= warningDuration)
+					{
+						LoggerUtils.MultiLog([(_logger, LogLevel.Warning), (issueLogger, LogLevel.Information)], "Scoring all suspect commits took {TotalScoringSeconds} seconds", totalScoringDuration.TotalSeconds);
+					}
+
+					issueLogger?.LogDebug("Max rank of {MaxRank} achieved during suspect finding", maxRank);
+
+					// Add telemetry attributes for suspect finding metrics
+					span.SetAttribute("horde.suspects.commits_examined", changes.Count);
+					span.SetAttribute("horde.suspects.max_changes_limit", maxChanges);
+					span.SetAttribute("horde.suspects.truncated", changes.Count >= maxChanges);
+					span.SetAttribute("horde.suspects.found_count", suspects.Count);
+					span.SetAttribute("horde.suspects.max_rank", maxRank);
+					span.SetAttribute("horde.suspects.scoring_duration_ms", totalScoringDuration.TotalMilliseconds);
+					span.SetAttribute("horde.suspects.stream_id", streamConfig.Id.ToString());
+					span.SetAttribute("horde.suspects.fingerprint_type", fingerprint.Type);
 				}
 			}
-			return suspects;
+			catch (Exception ex)
+			{
+				LoggerUtils.MultiLog([(_logger, LogLevel.Error), (issueLogger, LogLevel.Information)], ex, "Exception finding suspects for {StreamName}: {LastSuccess} and {FirstFailure}", streamConfig.Name, lastSuccess, firstFailure.Name);
+			}
+			return (suspects, maxRank >= 0 ? maxRank : null);
 		}
 
-		static async ValueTask<int> GetChangeScoreAsync(ICommit commit, FileFilter filter, HashSet<string> suspectFiles, HashSet<string> suspectNotes, HashSet<string> suspectSymbols, Tracer tracer)
+		static async ValueTask<int> GetChangeScoreAsync(ICommit commit, FileFilter filter, HashSet<string> suspectFiles, HashSet<string> suspectNotes, HashSet<string> suspectSymbols, Tracer tracer, ILogger? issueLogger)
 		{
 			using TelemetrySpan span = tracer.StartActiveSpan($"{nameof(IssueService)}.{nameof(GetChangeScoreAsync)}");
 			
 			int rank = -1;
 
-			IReadOnlyList<string> commitFiles = await commit.GetFilesAsync(MaxFilesForSuspects, CancellationToken.None);
+			using CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+			IReadOnlyList<string> commitFiles = await commit.GetFilesAsync(MaxFilesForSuspects, cts.Token);
 			foreach (string commitFile in commitFiles)
 			{
 				if (filter.Matches(commitFile))
@@ -1492,10 +1710,12 @@ namespace HordeServer.Issues
 					if (suspectFiles.Contains(fileName))
 					{
 						fileRank += 20;
+						issueLogger?.LogDebug("Commit {CommitId} suspect rank increased based on file: {File}", commit.Id, fileName);
 					}
 					else if (suspectNotes.Contains(fileName))
 					{
 						fileRank += 10;
+						issueLogger?.LogDebug("Commit {CommitId} suspect rank increased based on note: {Note}", commit.Id, fileName);
 					}
 
 					if (suspectSymbols.Count > 0)
@@ -1505,6 +1725,7 @@ namespace HordeServer.Issues
 						{
 							fileRank = Math.Max(fileRank, 10 + (10 * matches));
 							fileRank += 10 + (10 * matches);
+							issueLogger?.LogDebug("Commit {CommitId} suspect rank increased based on {Matches} symbol matches.", commit.Id, matches);
 						}
 					}
 
@@ -1513,6 +1734,33 @@ namespace HordeServer.Issues
 			}
 
 			return rank;
+		}
+
+		/// <summary>
+		/// Calculate the theoretical maximum score for a fingerprint.
+		/// Used for early exit optimization when the best possible score has been achieved.
+		/// </summary>
+		/// <param name="suspectFiles">Set of files to match</param>
+		/// <param name="suspectSymbols">Set of symbols to match</param>
+		/// <returns>The theoretical maximum score</returns>
+		static int CalculateTheoreticalMaxScore(HashSet<string> suspectFiles, HashSet<string> suspectSymbols)
+		{
+			int maxScore = 0;
+
+			// File match = 20
+			if (suspectFiles.Count > 0)
+			{
+				maxScore = 20;
+			}
+
+			// Symbol matches add to score: 10 + (10 * numMatches)
+			// Assume all symbols could match in one file
+			if (suspectSymbols.Count > 0)
+			{
+				maxScore += 10 + (10 * suspectSymbols.Count);
+			}
+
+			return Math.Max(maxScore, 20); // At least file match level
 		}
 
 		/// <summary>
@@ -1525,7 +1773,7 @@ namespace HordeServer.Issues
 		{
 			using TelemetrySpan tracerSpan = _tracer.StartActiveSpan($"{nameof(IssueService)}.{nameof(FindOrAddIssueForSpanAsync)}");
 			IReadOnlyList<IIssue> existingIssues;
-			if (span.LastSuccess == null)
+			if (span.LastSuccess == null) // TODO: Do we want to add 'span.Suspects.Count == 0' condition here too? 
 			{
 				existingIssues = await _issueCollection.FindIssuesAsync(streamId: span.StreamId, minCommitId: span.FirstFailure.CommitId, maxCommitId: span.FirstFailure.CommitId, resolved: false, cancellationToken: cancellationToken);
 			}
@@ -1547,35 +1795,147 @@ namespace HordeServer.Issues
 		/// Find an existing issue that may match one of the given suspect changes
 		/// </summary>
 		/// <param name="span">The span to find an issue for</param>
+		/// <param name="issueLogger">The buffered logger used to write to the issue's eventual audit log</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>The matching issue</returns>
-		async Task<IIssue> FindOrAddIssueForSpanAsync(NewIssueSpanData span, CancellationToken cancellationToken)
+		async Task<IIssue> FindOrAddIssueForSpanAsync(NewIssueSpanData span, ILogger? issueLogger, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan tracerSpan = _tracer.StartActiveSpan($"{nameof(IssueService)}.{nameof(FindOrAddIssueForSpanAsync)}.NewIssueSpan");
 			IReadOnlyList<IIssue> existingIssues;
-			if (span.LastSuccess == null)
+			if (span.LastSuccess == null || span.Suspects.Count == 0)
 			{
 				existingIssues = await _issueCollection.FindIssuesAsync(streamId: span.StreamId, minCommitId: span.FirstFailure.CommitId, maxCommitId: span.FirstFailure.CommitId, resolved: false, cancellationToken: cancellationToken);
-				_logger.LogDebug("Found {NumIssues} open issues at {Change} in {StreamId}", existingIssues.Count, span.FirstFailure.CommitId, span.StreamId);
+				LoggerUtils.MultiLog([(_logger, LogLevel.Debug), (issueLogger, LogLevel.Debug)], "Found {NumIssues} open issues at {Change} in {StreamId}", existingIssues.Count, span.FirstFailure.CommitId, span.StreamId);
 			}
 			else
 			{
 				existingIssues = await _issueCollection.FindIssuesForChangesAsync(span.Suspects.ConvertAll(x => x.SourceCommitId ?? x.CommitId), cancellationToken);
-				_logger.LogDebug("Found {NumIssues} open issues in {StreamId} from [{ChangeList}]", existingIssues.Count, span.StreamId, String.Join(", ", span.Suspects.ConvertAll(x => (x.SourceCommitId ?? x.CommitId).ToString())));
+				LoggerUtils.MultiLog([(_logger, LogLevel.Debug), (issueLogger, LogLevel.Debug)], "Found {NumIssues} open issues in {StreamId} from [{ChangeList}]", existingIssues.Count, span.StreamId, String.Join(", ", span.Suspects.ConvertAll(x => (x.SourceCommitId ?? x.CommitId).ToString())));
 			}
 
 			IIssue? issue = existingIssues.FirstOrDefault(x => x.VerifiedAt == null && x.Fingerprints.Any(y => y.IsMatch(span.Fingerprint)));
+
+			// Fingerprint-based fallback: When no suspects found and no matching issue at the commit,
+			// search for recent issues with matching fingerprints to prevent duplicates
+			if (issue == null && span.Suspects.Count == 0 && _buildConfig.CurrentValue.IssueFindSuspectsEnableFingerprintFallback)
+			{
+				issue = await TryFindIssueByFingerprintFallbackAsync(span, issueLogger, cancellationToken);
+				if (issue != null)
+				{
+					tracerSpan.SetAttribute("horde.issue.fingerprint_fallback_matched", true);
+				}
+			}
+
 			if (issue == null)
 			{
 				string summary = GetSummary(span.Fingerprint, span.FirstFailure.Severity);
 				issue = await _issueCollection.AddIssueAsync(summary, cancellationToken);
-				_logger.LogInformation("Created issue {IssueId}", issue.Id);
+				LoggerUtils.MultiLog([(_logger, LogLevel.Information), (issueLogger, LogLevel.Information)], "Created issue {IssueId}", issue.Id);
+
+				if (_rcaEnqueuer != null)
+				{
+					WorkflowId? workflowId = span.FirstFailure.Annotations?.WorkflowId;
+					await _rcaEnqueuer.EnqueueAsync(issue.Id, span.StreamId, workflowId, cancellationToken);
+				}
 			}
 			else
 			{
-				_logger.LogInformation("Matched to issue {IssueId}", issue.Id);
+				LoggerUtils.MultiLog([(_logger, LogLevel.Information), (issueLogger, LogLevel.Information)], "Matched to issue {IssueId}", issue.Id);
 			}
 			return issue;
+		}
+
+		/// <summary>
+		/// Attempt to find a matching issue by fingerprint when no suspects were found.
+		/// This helps prevent duplicate issues when the commit range exceeds MaxChanges.
+		/// </summary>
+		async Task<IIssue?> TryFindIssueByFingerprintFallbackAsync(NewIssueSpanData span, ILogger? issueLogger, CancellationToken cancellationToken)
+		{
+			// Don't use fingerprint fallback for generic issue types that match too broadly
+			List<string> excludedTypes = _buildConfig.CurrentValue.IssueFingerprintFallbackExcludedTypes;
+			if (excludedTypes.Any(t => span.Fingerprint.Type.Equals(t, StringComparison.OrdinalIgnoreCase)))
+			{
+				LoggerUtils.MultiLog([(_logger, LogLevel.Debug), (issueLogger, LogLevel.Debug)],
+					"Skipping fingerprint fallback for generic type: {Type}", span.Fingerprint.Type);
+				return null;
+			}
+
+			// Search for recent unresolved issues with matching fingerprints
+			int maxAgeDays = _buildConfig.CurrentValue.IssueFingerprintFallbackMaxAgeDays;
+			DateTime cutoffTime = DateTime.UtcNow.AddDays(-maxAgeDays);
+
+			IReadOnlyList<IIssue> recentIssues = await _issueCollection.FindIssuesAsync(
+				streamId: span.StreamId,
+				resolved: false,
+				cancellationToken: cancellationToken);
+
+			// Filter to issues created after cutoff and match fingerprint
+			foreach (IIssue candidateIssue in recentIssues)
+			{
+				if (candidateIssue.CreatedAt < cutoffTime)
+				{
+					continue;
+				}
+
+				if (candidateIssue.VerifiedAt != null)
+				{
+					continue;
+				}
+
+				foreach (IIssueFingerprint fingerprint in candidateIssue.Fingerprints)
+				{
+					int matchScore = CalculateFingerprintMatchScore(span.Fingerprint, fingerprint);
+					if (matchScore >= _buildConfig.CurrentValue.IssueFingerprintFallbackMinScore)
+					{
+						LoggerUtils.MultiLog([(_logger, LogLevel.Information), (issueLogger, LogLevel.Information)],
+							"Fingerprint fallback matched issue {IssueId} with score {Score} (type: {Type})",
+							candidateIssue.Id, matchScore, span.Fingerprint.Type);
+						return candidateIssue;
+					}
+				}
+			}
+
+			LoggerUtils.MultiLog([(_logger, LogLevel.Debug), (issueLogger, LogLevel.Debug)],
+				"No fingerprint fallback match found for type {Type}", span.Fingerprint.Type);
+			return null;
+		}
+
+		/// <summary>
+		/// Calculate a match score between two fingerprints.
+		/// Higher scores indicate stronger matches.
+		/// </summary>
+		static int CalculateFingerprintMatchScore(IIssueFingerprint spanFingerprint, IIssueFingerprint issueFingerprint)
+		{
+			// Must be the same type
+			if (!spanFingerprint.Type.Equals(issueFingerprint.Type, StringComparison.OrdinalIgnoreCase))
+			{
+				return 0;
+			}
+
+			int score = 0;
+
+			// Type match gives base score
+			score += 20;
+
+			// Check for matching keys
+			HashSet<IssueKey> spanKeys = new HashSet<IssueKey>(spanFingerprint.Keys);
+			HashSet<IssueKey> issueKeys = new HashSet<IssueKey>(issueFingerprint.Keys);
+			int matchingKeys = spanKeys.Intersect(issueKeys).Count();
+			int totalKeys = Math.Max(spanKeys.Count, issueKeys.Count);
+
+			if (totalKeys > 0)
+			{
+				// More matching keys = higher score
+				score += (matchingKeys * 60) / totalKeys;
+			}
+
+			// Bonus for exact key match
+			if (spanKeys.SetEquals(issueKeys))
+			{
+				score += 20;
+			}
+
+			return score;
 		}
 
 		/// <summary>
@@ -1711,9 +2071,10 @@ namespace HordeServer.Issues
 				if (job.CommitId < span.FirstFailure.CommitId && (span.LastSuccess == null || job.CommitId > span.LastSuccess.CommitId))
 				{
 					NewIssueStepData newLastSuccess = new NewIssueStepData(job.CommitId, IssueSeverity.Unspecified, job.Name, job.Id, batch.Id, step.Id, step.StartTimeUtc ?? default, step.LogId, null, false);
-					List<NewIssueSpanSuspectData> newSuspects = await FindSuspectsForSpanAsync(streamConfig, span.Fingerprint, job.CommitId, span.FirstFailure.CommitId, cancellationToken);
+					ILogger issueLogger = _issueCollection.GetLogger(span.IssueId);
+					(List<NewIssueSpanSuspectData> newSuspects, int? newMaxSuspectRank) = await FindSuspectsForSpanAsync(streamConfig, span.Fingerprint, newLastSuccess.CommitId, newLastSuccess.StepTime, span.FirstFailure.CommitId, span.FirstFailure.StepTime, issueLogger, cancellationToken);
 
-					if (await _issueCollection.TryUpdateSpanAsync(span, newLastSuccess: newLastSuccess, newSuspects: newSuspects, cancellationToken: cancellationToken) == null)
+					if (await _issueCollection.TryUpdateSpanAsync(span, newLastSuccess: newLastSuccess, newSuspects: newSuspects, newMaxSuspectRank: newMaxSuspectRank, cancellationToken: cancellationToken) == null)
 					{
 						return false;
 					}
@@ -1752,25 +2113,6 @@ namespace HordeServer.Issues
 				}
 			}
 			return true;
-		}
-
-		/// <summary>
-		/// Attempts to parse the Robomerge source from this commit information
-		/// </summary>
-		/// <param name="description">Description text to parse</param>
-		/// <returns>The parsed source changelist, or null if no #ROBOMERGE-SOURCE tag was present</returns>
-		static int? ParseRobomergeSource(string description)
-		{
-			// #ROBOMERGE-SOURCE: CL 13232051 in //Fortnite/Release-12.60/... via CL 13232062 via CL 13242953
-			Match match = Regex.Match(description, @"^#ROBOMERGE-SOURCE: CL (\d+)", RegexOptions.Multiline);
-			if (match.Success)
-			{
-				return Int32.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
-			}
-			else
-			{
-				return null;
-			}
 		}
 	}
 }

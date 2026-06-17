@@ -2,29 +2,39 @@
 
 #include "PropertyBagDetails.h"
 
-#include "StructUtilsEditorUtils.h"
+#include "DataHierarchyViewModelBase.h"
+#include "StructUtilsEditorUtilsPrivate.h"
 
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "Editor.h"
 #include "IDetailChildrenBuilder.h"
 #include "IDetailGroup.h"
 #include "IPropertyUtilities.h"
 #include "PropertyBagDragDropHandler.h"
+#include "PropertyCustomizationHelpers.h"
+#include "PropertyPath.h"
 #include "ScopedTransaction.h"
 #include "SDraggableBox.h" // Custom widget for drag and drop sections
+#include "StructUtilsEditorModule.h"
 #include "StructUtilsMetadata.h"
 #include "STypeSelector.h" // Custom widget for pill type selector
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "HierarchyEditor/PropertyBagHierarchyViewModel.h"
+#include "HierarchyEditor/SPropertyBagHierarchyEditor.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "StructUtils/UserDefinedStruct.h"
-#include "Templates/ValueOrError.h"
 #include "UObject/EnumProperty.h"
-#include "UObject/TextProperty.h"
+#include "Layout/Visibility.h"
 
+#include "Widgets/SDataHierarchyEditor.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
-#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
+#include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyBagDetails)
@@ -32,6 +42,9 @@
 #define LOCTEXT_NAMESPACE "StructUtilsEditor"
 
 ////////////////////////////////////
+
+TWeakPtr<SPropertyBagHierarchyEditor> FPropertyBagDetails::PropertyBagHierarchyEditor;
+TWeakPtr<SWindow> FPropertyBagDetails::PropertyBagHierarchyEditorWindow;
 
 namespace UE::StructUtils
 {
@@ -54,102 +67,127 @@ void SetPropertyDescFromPin(FPropertyBagPropertyDesc& Desc, const FEdGraphPinTyp
 		Desc.ContainerTypes.Add(EPropertyBagContainerType::Set);
 		break;
 	case EPinContainerType::Map:
-		ensureMsgf(false, TEXT("Unsuported container type [Map] "));
+		Desc.ContainerTypes.Add(EPropertyBagContainerType::Map);
 		break;
 	default:
 		break;
 	}
-
-	// Value type
-	if (PinType.PinCategory == UEdGraphSchema_K2::PC_Boolean)
+	
+	auto SetDescTypeFromPinType = [](
+		const FName& Category,
+		const FName& SubCategory,
+		const TWeakObjectPtr<UObject>& SubCategoryObject,
+		EPropertyBagPropertyType& OutType,
+		TObjectPtr<const UObject>& OutTypeObject)
 	{
-		Desc.ValueType = EPropertyBagPropertyType::Bool;
-		Desc.ValueTypeObject = nullptr;
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Byte)
-	{
-		if (UEnum* Enum = Cast<UEnum>(PinType.PinSubCategoryObject))
+		if (Category == UEdGraphSchema_K2::PC_Boolean)
 		{
-			Desc.ValueType = EPropertyBagPropertyType::Enum;
-			Desc.ValueTypeObject = PinType.PinSubCategoryObject.Get();
+			OutType = EPropertyBagPropertyType::Bool;
+			OutTypeObject = nullptr;
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Byte)
+		{
+			if (UEnum* Enum = Cast<UEnum>(SubCategoryObject))
+			{
+				OutType = EPropertyBagPropertyType::Enum;
+				OutTypeObject = SubCategoryObject.Get();
+			}
+			else
+			{
+				OutType = EPropertyBagPropertyType::Byte;
+				OutTypeObject = nullptr;
+			}
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Int)
+		{
+			OutType = EPropertyBagPropertyType::Int32;
+			OutTypeObject = nullptr;
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Int64)
+		{
+			OutType = EPropertyBagPropertyType::Int64;
+			OutTypeObject = nullptr;
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Real)
+		{
+			if (SubCategory == UEdGraphSchema_K2::PC_Float)
+			{
+				OutType = EPropertyBagPropertyType::Float;
+				OutTypeObject = nullptr;
+			}
+			else if (SubCategory == UEdGraphSchema_K2::PC_Double)
+			{
+				OutType = EPropertyBagPropertyType::Double;
+				OutTypeObject = nullptr;
+			}
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Name)
+		{
+			OutType = EPropertyBagPropertyType::Name;
+			OutTypeObject = nullptr;
+		}
+		else if (Category == UEdGraphSchema_K2::PC_String)
+		{
+			OutType = EPropertyBagPropertyType::String;
+			OutTypeObject = nullptr;
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Text)
+		{
+			OutType = EPropertyBagPropertyType::Text;
+			OutTypeObject = nullptr;
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Enum)
+		{
+			OutType = EPropertyBagPropertyType::Enum;
+			OutTypeObject = SubCategoryObject.Get();
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Struct)
+		{
+			OutType = EPropertyBagPropertyType::Struct;
+			OutTypeObject = SubCategoryObject.Get();
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Object)
+		{
+			OutType = EPropertyBagPropertyType::Object;
+			OutTypeObject = SubCategoryObject.Get();
+		}
+		else if (Category == UEdGraphSchema_K2::PC_SoftObject)
+		{
+			OutType = EPropertyBagPropertyType::SoftObject;
+			OutTypeObject = SubCategoryObject.Get();
+		}
+		else if (Category == UEdGraphSchema_K2::PC_Class)
+		{
+			OutType = EPropertyBagPropertyType::Class;
+			OutTypeObject = SubCategoryObject.Get();
+		}
+		else if (Category == UEdGraphSchema_K2::PC_SoftClass)
+		{
+			OutType = EPropertyBagPropertyType::SoftClass;
+			OutTypeObject = SubCategoryObject.Get();
 		}
 		else
 		{
-			Desc.ValueType = EPropertyBagPropertyType::Byte;
-			Desc.ValueTypeObject = nullptr;
+			ensureMsgf(false, TEXT("Unhandled pin category %s"), *Category.ToString());
 		}
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Int)
+	};
+
+	if (PinType.ContainerType == EPinContainerType::Map)
 	{
-		Desc.ValueType = EPropertyBagPropertyType::Int32;
-		Desc.ValueTypeObject = nullptr;
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Int64)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::Int64;
-		Desc.ValueTypeObject = nullptr;
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Real)
-	{
-		if (PinType.PinSubCategory == UEdGraphSchema_K2::PC_Float)
+		SetDescTypeFromPinType(PinType.PinCategory, PinType.PinSubCategory, PinType.PinSubCategoryObject, Desc.KeyType, Desc.KeyTypeObject);
+		
+		if (PinType.PinValueType.TerminalCategory == NAME_None)
 		{
-			Desc.ValueType = EPropertyBagPropertyType::Float;
-			Desc.ValueTypeObject = nullptr;
+			SetDescTypeFromPinType(PinType.PinCategory, PinType.PinSubCategory, PinType.PinSubCategoryObject, Desc.ValueType, Desc.ValueTypeObject);
 		}
-		else if (PinType.PinSubCategory == UEdGraphSchema_K2::PC_Double)
+		else
 		{
-			Desc.ValueType = EPropertyBagPropertyType::Double;
-			Desc.ValueTypeObject = nullptr;
+			SetDescTypeFromPinType(PinType.PinValueType.TerminalCategory, PinType.PinValueType.TerminalSubCategory, PinType.PinValueType.TerminalSubCategoryObject, Desc.ValueType, Desc.ValueTypeObject);
 		}
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Name)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::Name;
-		Desc.ValueTypeObject = nullptr;
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_String)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::String;
-		Desc.ValueTypeObject = nullptr;
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Text)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::Text;
-		Desc.ValueTypeObject = nullptr;
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Enum)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::Enum;
-		Desc.ValueTypeObject = PinType.PinSubCategoryObject.Get();
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Struct)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::Struct;
-		Desc.ValueTypeObject = PinType.PinSubCategoryObject.Get();
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Object)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::Object;
-		Desc.ValueTypeObject = PinType.PinSubCategoryObject.Get();
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_SoftObject)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::SoftObject;
-		Desc.ValueTypeObject = PinType.PinSubCategoryObject.Get();
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_Class)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::Class;
-		Desc.ValueTypeObject = PinType.PinSubCategoryObject.Get();
-	}
-	else if (PinType.PinCategory == UEdGraphSchema_K2::PC_SoftClass)
-	{
-		Desc.ValueType = EPropertyBagPropertyType::SoftClass;
-		Desc.ValueTypeObject = PinType.PinSubCategoryObject.Get();
 	}
 	else
 	{
-		ensureMsgf(false, TEXT("Unhandled pin category %s"), *PinType.PinCategory.ToString());
+		SetDescTypeFromPinType(PinType.PinCategory, PinType.PinSubCategory, PinType.PinSubCategoryObject, Desc.ValueType, Desc.ValueTypeObject);
 	}
 }
 
@@ -175,79 +213,144 @@ FEdGraphPinType GetPropertyDescAsPin(const FPropertyBagPropertyDesc& Desc)
 	case EPropertyBagContainerType::Set:
 		PinType.ContainerType = EPinContainerType::Set;
 		break;
+	case EPropertyBagContainerType::Map:
+		PinType.ContainerType = EPinContainerType::Map;
+		break;
 	default:
 		PinType.ContainerType = EPinContainerType::None;
 	}
 
-	// Value type
-	switch (Desc.ValueType)
+	auto SetPinTypeFromDescType = [](
+		const EPropertyBagPropertyType& Type,
+		const TObjectPtr<const UObject>& TypeObject,
+		FName& OutCategory,
+		FName& OutSubCategory,
+		TWeakObjectPtr<UObject>& OutSubCategoryObject)
 	{
-	case EPropertyBagPropertyType::Bool:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Boolean;
-		break;
-	case EPropertyBagPropertyType::Byte:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Byte;
-		break;
-	case EPropertyBagPropertyType::Int32:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Int;
-		break;
-	case EPropertyBagPropertyType::Int64:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Int64;
-		break;
-	case EPropertyBagPropertyType::Float:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Real;
-		PinType.PinSubCategory = UEdGraphSchema_K2::PC_Float;
-		break;
-	case EPropertyBagPropertyType::Double:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Real;
-		PinType.PinSubCategory = UEdGraphSchema_K2::PC_Double;
-		break;
-	case EPropertyBagPropertyType::Name:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Name;
-		break;
-	case EPropertyBagPropertyType::String:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_String;
-		break;
-	case EPropertyBagPropertyType::Text:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Text;
-		break;
-	case EPropertyBagPropertyType::Enum:
-		// @todo: some pin coloring is not correct due to this (byte-as-enum vs enum). 
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Enum;
-		PinType.PinSubCategoryObject = const_cast<UObject*>(Desc.ValueTypeObject.Get());
-		break;
-	case EPropertyBagPropertyType::Struct:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
-		PinType.PinSubCategoryObject = const_cast<UObject*>(Desc.ValueTypeObject.Get());
-		break;
-	case EPropertyBagPropertyType::Object:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Object;
-		PinType.PinSubCategoryObject = const_cast<UObject*>(Desc.ValueTypeObject.Get());
-		break;
-	case EPropertyBagPropertyType::SoftObject:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_SoftObject;
-		PinType.PinSubCategoryObject = const_cast<UObject*>(Desc.ValueTypeObject.Get());
-		break;
-	case EPropertyBagPropertyType::Class:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Class;
-		PinType.PinSubCategoryObject = const_cast<UObject*>(Desc.ValueTypeObject.Get());
-		break;
-	case EPropertyBagPropertyType::SoftClass:
-		PinType.PinCategory = UEdGraphSchema_K2::PC_SoftClass;
-		PinType.PinSubCategoryObject = const_cast<UObject*>(Desc.ValueTypeObject.Get());
-		break;
-	case EPropertyBagPropertyType::UInt32:	// Warning : Type only partially supported (Blueprint does not support unsigned type)
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Int;
-		break;
-	case EPropertyBagPropertyType::UInt64:	// Warning : Type only partially supported (Blueprint does not support unsigned type)
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Int64;
-		break;
-	default:
-		ensureMsgf(false, TEXT("Unhandled value type %s"), *UEnum::GetValueAsString(Desc.ValueType));
-		break;
+		switch (Type)
+		{
+		case EPropertyBagPropertyType::Bool:
+			OutCategory = UEdGraphSchema_K2::PC_Boolean;
+			break;
+		case EPropertyBagPropertyType::Byte:
+			OutCategory = UEdGraphSchema_K2::PC_Byte;
+			break;
+		case EPropertyBagPropertyType::Int32:
+			OutCategory = UEdGraphSchema_K2::PC_Int;
+			break;
+		case EPropertyBagPropertyType::Int64:
+			OutCategory = UEdGraphSchema_K2::PC_Int64;
+			break;
+		case EPropertyBagPropertyType::Float:
+			OutCategory = UEdGraphSchema_K2::PC_Real;
+			OutSubCategory = UEdGraphSchema_K2::PC_Float;
+			break;
+		case EPropertyBagPropertyType::Double:
+			OutCategory = UEdGraphSchema_K2::PC_Real;
+			OutSubCategory = UEdGraphSchema_K2::PC_Double;
+			break;
+		case EPropertyBagPropertyType::Name:
+			OutCategory = UEdGraphSchema_K2::PC_Name;
+			break;
+		case EPropertyBagPropertyType::String:
+			OutCategory = UEdGraphSchema_K2::PC_String;
+			break;
+		case EPropertyBagPropertyType::Text:
+			OutCategory = UEdGraphSchema_K2::PC_Text;
+			break;
+		case EPropertyBagPropertyType::Enum:
+			//Always use the byte type. The compiler will generate the proper FByteProperty or FEnumProperty
+			OutCategory = UEdGraphSchema_K2::PC_Byte;
+			OutSubCategoryObject = const_cast<UObject*>(TypeObject.Get());
+			break;
+		case EPropertyBagPropertyType::Struct:
+			OutCategory = UEdGraphSchema_K2::PC_Struct;
+			OutSubCategoryObject = const_cast<UObject*>(TypeObject.Get());
+			break;
+		case EPropertyBagPropertyType::Object:
+			OutCategory = UEdGraphSchema_K2::PC_Object;
+			OutSubCategoryObject = const_cast<UObject*>(TypeObject.Get());
+			break;
+		case EPropertyBagPropertyType::SoftObject:
+			OutCategory = UEdGraphSchema_K2::PC_SoftObject;
+			OutSubCategoryObject = const_cast<UObject*>(TypeObject.Get());
+			break;
+		case EPropertyBagPropertyType::Class:
+			OutCategory = UEdGraphSchema_K2::PC_Class;
+			OutSubCategoryObject = const_cast<UObject*>(TypeObject.Get());
+			break;
+		case EPropertyBagPropertyType::SoftClass:
+			OutCategory = UEdGraphSchema_K2::PC_SoftClass;
+			OutSubCategoryObject = const_cast<UObject*>(TypeObject.Get());
+			break;
+		case EPropertyBagPropertyType::Int8:	// Warning : Type only partially supported (Blueprint does not support the int8 type)
+			OutCategory = UEdGraphSchema_K2::PC_Int;
+			break;
+		case EPropertyBagPropertyType::Int16:	// Warning : Type only partially supported (Blueprint does not support the int16 type)
+			OutCategory = UEdGraphSchema_K2::PC_Int;
+			break;
+		case EPropertyBagPropertyType::UInt16:	// Warning : Type only partially supported (Blueprint does not support the uint16 type)
+			OutCategory = UEdGraphSchema_K2::PC_Int;
+			break;
+		case EPropertyBagPropertyType::UInt32:	// Warning : Type only partially supported (Blueprint does not support the uint32 type)
+			OutCategory = UEdGraphSchema_K2::PC_Int;
+			break;
+		case EPropertyBagPropertyType::UInt64:	// Warning : Type only partially supported (Blueprint does not support the uint64 type)
+			OutCategory = UEdGraphSchema_K2::PC_Int64;
+			break;
+		default:
+			ensureMsgf(false, TEXT("Unhandled value type %s"), *UEnum::GetValueAsString(Type));
+			break;
+		}
+	};
+
+	if (PinType.ContainerType == EPinContainerType::Map)
+	{
+		SetPinTypeFromDescType(Desc.KeyType, Desc.KeyTypeObject, PinType.PinCategory, PinType.PinSubCategory, PinType.PinSubCategoryObject);
+		SetPinTypeFromDescType(Desc.ValueType, Desc.ValueTypeObject, PinType.PinValueType.TerminalCategory, PinType.PinValueType.TerminalSubCategory, PinType.PinValueType.TerminalSubCategoryObject);
+	}
+	else
+	{
+		SetPinTypeFromDescType(Desc.ValueType, Desc.ValueTypeObject, PinType.PinCategory, PinType.PinSubCategory, PinType.PinSubCategoryObject);
 	}
 
 	return PinType;
+}
+
+bool CanCreateValidGraphPinTypeForPropertyDesc(const FPropertyBagPropertyDesc& Desc)
+{
+	auto IsValidType = [](EPropertyBagPropertyType Type, const TObjectPtr<const UObject>& TypeObject)
+		{
+			switch (Type)
+			{
+			case EPropertyBagPropertyType::Int8:
+			case EPropertyBagPropertyType::Int16:
+			case EPropertyBagPropertyType::UInt16:
+			case EPropertyBagPropertyType::UInt32:
+				return false;
+			case EPropertyBagPropertyType::Enum:
+			case EPropertyBagPropertyType::Struct:
+			case EPropertyBagPropertyType::Object:
+			case EPropertyBagPropertyType::SoftObject:
+			case EPropertyBagPropertyType::Class:
+			case EPropertyBagPropertyType::SoftClass:
+				return TypeObject != nullptr;
+			default:
+				return true;
+			}
+		};
+
+	if (Desc.ContainerTypes.Num() > 1)
+	{
+		return false;
+	}
+
+	if (Desc.KeyType != EPropertyBagPropertyType::None && !IsValidType(Desc.KeyType, Desc.KeyTypeObject))
+	{
+		return false;
+	}
+
+	return IsValidType(Desc.ValueType, Desc.ValueTypeObject);
 }
 
 namespace Private
@@ -277,36 +380,6 @@ bool HasMissingType(const TSharedPtr<IPropertyHandle>& PropertyHandle)
 	}
 
 	return false;
-}
-
-/** @return property bag struct common to all edited properties. */
-const UPropertyBag* GetCommonBagStruct(TSharedPtr<IPropertyHandle> StructProperty)
-{
-	const UPropertyBag* CommonBagStruct = nullptr;
-
-	if (ensure(IsScriptStruct<FInstancedPropertyBag>(StructProperty)))
-	{
-		StructProperty->EnumerateConstRawData([&CommonBagStruct](const void* RawData, const int32 /*DataIndex*/, const int32 /*NumDatas*/)
-		{
-			if (RawData)
-			{
-				const FInstancedPropertyBag* Bag = static_cast<const FInstancedPropertyBag*>(RawData);
-
-				const UPropertyBag* BagStruct = Bag->GetPropertyBagStruct();
-				if (CommonBagStruct && CommonBagStruct != BagStruct)
-				{
-					// Multiple struct types on the sources - show nothing set
-					CommonBagStruct = nullptr;
-					return false;
-				}
-				CommonBagStruct = BagStruct;
-			}
-
-			return true;
-		});
-	}
-
-	return CommonBagStruct;
 }
 
 /** @return property descriptors of the property bag struct common to all edited properties. */
@@ -398,54 +471,6 @@ bool IsUniqueName(const FName NewName, const FName OldName, const TSharedPtr<IPr
 	return !bFound;
 }
 
-template<typename TFunc>
-void ApplyChangesToPropertyDescs(const FText& SessionName, const TSharedPtr<IPropertyHandle>& StructProperty, const TSharedPtr<IPropertyUtilities>& PropUtils, TFunc&& Function)
-{
-	if (!StructProperty || !StructProperty.Get()->IsValidHandle() || !PropUtils)
-	{
-		return;
-	}
-
-	FScopedTransaction Transaction(SessionName);
-	TArray<FPropertyBagPropertyDesc> PropertyDescs = GetCommonPropertyDescs(StructProperty);
-	StructProperty->NotifyPreChange();
-
-	Function(PropertyDescs);
-
-	SetPropertyDescs(StructProperty, PropertyDescs);
-
-	StructProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
-	StructProperty->NotifyFinishedChangingProperties();
-	if (PropUtils)
-	{
-		PropUtils->ForceRefresh();
-	}
-}
-
-template <typename TFunc>
-void ApplyChangesToSinglePropertyDesc(const FText& SessionName, const TSharedPtr<IPropertyHandle> PropertyHandle, const TSharedPtr<IPropertyHandle>& StructProperty, const TSharedPtr<IPropertyUtilities>& PropUtils, TFunc Function)
-{
-	ApplyChangesToPropertyDescs(SessionName, StructProperty, PropUtils, [Function = std::move(Function), Property = PropertyHandle->GetProperty()](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
-	{
-		if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([Property](const FPropertyBagPropertyDesc& OutDesc) { return OutDesc.CachedProperty == Property; }))
-		{
-			Function(*Desc);
-		}
-	});
-}
-
-template <typename TFunc>
-void ApplyChangesToSinglePropertyDesc(const FText& SessionName, const FPropertyBagPropertyDesc& PropertyDesc, const TSharedPtr<IPropertyHandle>& StructProperty, const TSharedPtr<IPropertyUtilities>& PropUtils, TFunc Function)
-{
-	ApplyChangesToPropertyDescs(SessionName, StructProperty, PropUtils, [Function = std::move(Function), &PropertyDesc](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
-	{
-		if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([&PropertyDesc](const FPropertyBagPropertyDesc& OutDesc) { return OutDesc == PropertyDesc; }))
-		{
-			Function(*Desc);
-		}
-	});
-}
-
 bool CanHaveMemberVariableOfType(const FEdGraphPinType& PinType)
 {
 	if (PinType.PinCategory == UEdGraphSchema_K2::PC_Exec
@@ -521,7 +546,7 @@ void CopyPropertyValue(const FPropertyBagPropertyDesc* InSourcePropertyDesc, con
 	InSourcePropertyDesc->CachedProperty->CopyCompleteValue(TargetValueAddress, SourceValueAddress);
 }
 
-void GetFilteredVariableTypeTree(const TSharedPtr<IPropertyHandle>& BagStructProperty, TArray<TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>>& TypeTree, const ETypeTreeFilter TypeTreeFilter)
+void GetFilteredVariableTypeTree(const TSharedPtr<IPropertyHandle>& BagStructProperty, TArray<TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>>& TypeTree, const ETypeTreeFilter TypeTreeFilter, const UPropertyBagSchema* Schema)
 {
 	// The type selector popup might outlive this details view, so bag struct property can be invalid here.
 	if (!BagStructProperty || !BagStructProperty->IsValidHandle())
@@ -550,9 +575,8 @@ void GetFilteredVariableTypeTree(const TSharedPtr<IPropertyHandle>& BagStructPro
 		}
 	};
 
-	check(GetDefault<UEdGraphSchema_K2>());
 	TArray<TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>> TempTypeTree;
-	GetDefault<UPropertyBagSchema>()->GetVariableTypeTree(TempTypeTree, TypeTreeFilter);
+	Schema->GetVariableTypeTree(TempTypeTree, TypeTreeFilter);
 
 	// Filter
 	for (TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>& PinType : TempTypeTree)
@@ -628,7 +652,6 @@ void DeleteProperty(TSharedPtr<IPropertyHandle> InStructProperty, TSharedPtr<IPr
 	ApplyChangesToPropertyDescs(
 		FText::Format(LOCTEXT("OnPropertyDeleted", "Deleted property: {0}"), ChildPropertyHandle->GetPropertyDisplayName()),
 		InStructProperty,
-		PropUtils,
 		[&ChildPropertyHandle](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
 		{
 			const FProperty* Property = ChildPropertyHandle ? ChildPropertyHandle->GetProperty() : nullptr;
@@ -663,10 +686,9 @@ void PinInfoChanged(TSharedPtr<IPropertyHandle> ChildPropertyHandle, const TShar
 		return;
 	}
 
-	Private::ApplyChangesToPropertyDescs(
+	ApplyChangesToPropertyDescs(
 		FText::Format(LOCTEXT("OnPropertyTypeChanged", "Changed property type: {0}"), ChildPropertyHandle->GetPropertyDisplayName()),
 		InBagStructProperty,
-		InPropUtils,
 		[&PinType, &ChildPropertyHandle](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
 		{
 			// Find and change struct type
@@ -699,16 +721,22 @@ FOptionalSize GetDesiredInputWidgetSizeByType(const TSharedPtr<IPropertyHandle>&
 }
 } // UE::StructUtils::Private
 
-TSharedRef<SWidget> CreateTypeSelectionWidget(TSharedPtr<IPropertyHandle> ChildPropertyHandle, const TSharedPtr<IPropertyHandle>& InBagStructProperty, const TSharedPtr<IPropertyUtilities>& InPropUtils, SPinTypeSelector::ESelectorType SelectorType, const bool bAllowContainers)
+TSharedRef<SWidget> CreateTypeSelectionWidget(TSharedPtr<IPropertyHandle> ChildPropertyHandle, const TSharedPtr<IPropertyHandle>& InBagStructProperty, const TSharedPtr<IPropertyUtilities>& InPropUtils, SPinTypeSelector::ESelectorType SelectorType, const bool bAllowContainers, TSubclassOf<UEdGraphSchema> PropertyBagSchemaClass)
 {
+	const UPropertyBagSchema* Schema = PropertyBagSchemaClass ? GetDefault<UPropertyBagSchema>(PropertyBagSchemaClass) : GetDefault<UPropertyBagSchema>();
+
 	return SNew(SBox)
 		.HAlign(HAlign_Right)
 		.Padding(FMargin(4, 0))
 		[
 			SNew(STypeSelector, FGetPinTypeTree::CreateLambda(
-				[BagStructProperty = InBagStructProperty](TArray<TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>>& TypeTree, const ETypeTreeFilter TypeTreeFilter)
+				[BagStructProperty = InBagStructProperty, SchemaWeak = TWeakObjectPtr<const UPropertyBagSchema>(Schema)]
+				(TArray<TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>>& TypeTree, const ETypeTreeFilter TypeTreeFilter)
 				{
-				UE::StructUtils::Private::GetFilteredVariableTypeTree(BagStructProperty, TypeTree, TypeTreeFilter);
+					if (const UPropertyBagSchema* Schema = SchemaWeak.Get())
+					{
+						UE::StructUtils::Private::GetFilteredVariableTypeTree(BagStructProperty, TypeTree, TypeTreeFilter, Schema);
+					}
 				}))
 			.TargetPinType_Lambda([ChildPropertyHandle = ChildPropertyHandle, BagStructProperty = InBagStructProperty]()
 			{
@@ -718,12 +746,155 @@ TSharedRef<SWidget> CreateTypeSelectionWidget(TSharedPtr<IPropertyHandle> ChildP
 			{
 				return Private::PinInfoChanged(ChildPropertyHandle, BagStructProperty, PropUtils, PinType);
 			})
-			.Schema(GetDefault<UPropertyBagSchema>())
+			.Schema(Schema)
 			.bAllowContainers(bAllowContainers)
 			.SelectorType(SelectorType)
 			.TypeTreeFilter(ETypeTreeFilter::None)
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
+}
+
+const UPropertyBag* GetCommonBagStruct(TSharedPtr<IPropertyHandle> StructProperty)
+{
+	const UPropertyBag* CommonBagStruct = nullptr;
+
+	if (ensure(Private::IsScriptStruct<FInstancedPropertyBag>(StructProperty)))
+	{
+		StructProperty->EnumerateConstRawData([&CommonBagStruct](const void* RawData, const int32 /*DataIndex*/, const int32 /*NumDatas*/)
+		{
+			if (RawData)
+			{
+				const FInstancedPropertyBag* Bag = static_cast<const FInstancedPropertyBag*>(RawData);
+
+				const UPropertyBag* BagStruct = Bag->GetPropertyBagStruct();
+				if (CommonBagStruct && CommonBagStruct != BagStruct)
+				{
+					// Multiple struct types on the sources - show nothing set
+					CommonBagStruct = nullptr;
+					return false;
+				}
+				CommonBagStruct = BagStruct;
+			}
+
+			return true;
+		});
+	}
+
+	return CommonBagStruct;
+}
+
+TSubclassOf<UPropertyBagSchema> ExtractPropertyBagSchemaClass(TSharedRef<IPropertyHandle> InPropertyBagHandle)
+{
+	FString PropertyBagSchemaClassName;
+	
+	/** We first try to extract the instance metadata, if specified. */
+	if (const FString* InstancePropertyBagSchemaClassName = InPropertyBagHandle->GetInstanceMetaData(UE::StructUtils::Metadata::PropertyBagSchemaClassName))
+	{
+		PropertyBagSchemaClassName = *InstancePropertyBagSchemaClassName;
+	}
+	
+	/** If not available, we attempt to use the class metadata. */
+	if (PropertyBagSchemaClassName.IsEmpty())
+	{
+		if (FProperty* MetaDataProperty = InPropertyBagHandle->GetMetaDataProperty())
+		{
+			PropertyBagSchemaClassName = MetaDataProperty->GetMetaData(UE::StructUtils::Metadata::PropertyBagSchemaClassName);
+		}
+	}
+	
+	if (!PropertyBagSchemaClassName.IsEmpty())
+	{
+		return FindObject<UClass>(nullptr, *PropertyBagSchemaClassName);
+	}
+	
+	return nullptr;
+}
+
+const UPropertyBagSchema* ExtractPropertyBagSchemaCDO(TSharedRef<IPropertyHandle> InPropertyBagHandle)
+{
+	TSubclassOf<UPropertyBagSchema> SchemaClass = ExtractPropertyBagSchemaClass(InPropertyBagHandle);
+	
+	if (const UPropertyBagSchema* Schema = SchemaClass ? GetDefault<UPropertyBagSchema>(SchemaClass) : GetDefault<UPropertyBagSchema>())
+	{
+		return Schema;
+	}
+	
+	return nullptr;
+}
+
+UPropertyBagHierarchyRoot* ExtractHierarchyRoot(TSharedRef<IPropertyHandle> InPropertyBagHandle)
+{
+	if (!InPropertyBagHandle->IsValidHandle())
+	{
+		return nullptr;
+	}
+	
+	if (const UPropertyBagSchema* Schema = ExtractPropertyBagSchemaCDO(InPropertyBagHandle))
+	{
+		TArray<UObject*> OuterObjects;
+		InPropertyBagHandle->GetOuterObjects(OuterObjects);
+		return Schema->GetHierarchyRoot(OuterObjects);
+	}
+	
+	return nullptr;
+}
+
+void ApplyChangesToPropertyDescs(const FText& SessionName, const TSharedPtr<IPropertyHandle>& StructProperty, TFunctionRef<void(TArray<FPropertyBagPropertyDesc>&)> Function)
+{
+	if (!StructProperty || !StructProperty.Get()->IsValidHandle())
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(SessionName);
+	TArray<FPropertyBagPropertyDesc> PropertyDescs = Private::GetCommonPropertyDescs(StructProperty);
+	StructProperty->NotifyPreChange();
+	
+	if (UPropertyBagHierarchyRoot* Root = ExtractHierarchyRoot(StructProperty.ToSharedRef()))
+	{
+		Root->Modify();
+	}
+	
+	Function(PropertyDescs);
+
+	Private::SetPropertyDescs(StructProperty, PropertyDescs);
+
+	StructProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
+	StructProperty->NotifyFinishedChangingProperties();
+	
+	StructProperty->RequestRebuildChildren();
+}
+
+void ApplyChangesToPropertyDescs(const FText& SessionName, const TSharedPtr<IPropertyHandle>& StructProperty, const TSharedPtr<IPropertyUtilities>& PropUtils, TFunctionRef<void(TArray<FPropertyBagPropertyDesc>&)> Function)
+{
+	ApplyChangesToPropertyDescs(SessionName, StructProperty, Function);
+}
+
+void ApplyChangesToSinglePropertyDesc(const FText& SessionName, const TSharedPtr<IPropertyHandle> PropertyHandle, const TSharedPtr<IPropertyHandle>& StructProperty, TFunctionRef<void(FPropertyBagPropertyDesc&)> Function)
+{
+	ApplyChangesToPropertyDescs(SessionName, StructProperty, [Function = std::move(Function), Property = PropertyHandle->GetProperty()](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
+		{
+			if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([Property](const FPropertyBagPropertyDesc& OutDesc) { return OutDesc.CachedProperty == Property; }))
+			{
+				Function(*Desc);
+			}
+		});
+}
+
+void ApplyChangesToSinglePropertyDesc(const FText& SessionName, const FPropertyBagPropertyDesc& PropertyDesc, const TSharedPtr<IPropertyHandle>& StructProperty, TFunctionRef<void(FPropertyBagPropertyDesc&)> Function)
+{
+	ApplyChangesToPropertyDescs(SessionName, StructProperty, [Function = std::move(Function), &PropertyDesc](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
+		{
+			if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([&PropertyDesc](const FPropertyBagPropertyDesc& OutDesc) { return OutDesc == PropertyDesc; }))
+			{
+				Function(*Desc);
+			}
+		});
+}
+
+void ApplyChangesToSinglePropertyDesc(const FText& SessionName, const FPropertyBagPropertyDesc& PropertyDesc, const TSharedPtr<IPropertyHandle>& StructProperty, const TSharedPtr<IPropertyUtilities>& PropUtils, TFunctionRef<void(FPropertyBagPropertyDesc&)> Function)
+{
+	ApplyChangesToSinglePropertyDesc(SessionName, PropertyDesc, StructProperty, Function);
 }
 
 namespace Constants
@@ -737,6 +908,225 @@ namespace Constants
 	static constexpr TCHAR InvalidCategoryCharacters[] = TEXT("\"',/.:&!?~\\\n\r\t@#(){}[]<>=;^%$`*+-");
 }
 } // UE::StructUtils
+
+
+/** Drag & drop handler for hierarchy categories in the details panel. Supports both dragging (source) and dropping (target).
+ *  Uses FHierarchyDragDropOp for dragging (categories are not properties), and accepts both FHierarchyDragDropOp and
+ *  FPropertyBagDetailsDragDropOp for drops (properties dragged onto categories use the latter). */
+class FHierarchyCategoryDetailsDragDropHandler : public IDetailDragDropHandler
+{
+public:
+	/** The delegate receives the full drag drop event so it can update decorators, plus the extracted element and drop zone. */
+	DECLARE_DELEGATE_RetVal_ThreeParams(TOptional<EItemDropZone>, FCanAcceptHierarchyDrop, const FDragDropEvent& /*DragDropEvent*/, TSharedPtr<FHierarchyElementViewModel> /*DraggedElement*/, EItemDropZone /*DropZone*/);
+	DECLARE_DELEGATE_RetVal_TwoParams(FReply, FOnHierarchyDrop, TSharedPtr<FHierarchyElementViewModel> /*DroppedElement*/, EItemDropZone /*DropZone*/);
+
+	FHierarchyCategoryDetailsDragDropHandler(TSharedPtr<FHierarchyElementViewModel> InCategoryVM)
+		: CategoryVM(InCategoryVM)
+	{
+	}
+
+	virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation() const override
+	{
+		TSharedPtr<FHierarchyElementViewModel> PinnedVM = CategoryVM.Pin();
+		if (!PinnedVM.IsValid())
+		{
+			return nullptr;
+		}
+
+		TSharedPtr<FHierarchyDragDropOp> DragOp = MakeShared<FHierarchyDragDropOp>(FDataHierarchyDragDropContext({FDraggedElementEntry{PinnedVM}}));
+		DragOp->Construct();
+		return DragOp;
+	}
+
+	virtual bool UseHandleWidget() const override { return true; }
+
+	void BindCanAcceptDrop(FCanAcceptHierarchyDrop&& InDelegate) { CanAcceptDropDelegate = MoveTemp(InDelegate); }
+	void BindOnDrop(FOnHierarchyDrop&& InDelegate) { OnDropDelegate = MoveTemp(InDelegate); }
+
+protected:
+	virtual TOptional<EItemDropZone> CanAcceptDrop(const FDragDropEvent& DragDropSource, EItemDropZone DropZone) const override
+	{
+		TSharedPtr<FHierarchyElementViewModel> DraggedElement = ExtractDraggedElement(DragDropSource);
+		if (DraggedElement.IsValid() && CanAcceptDropDelegate.IsBound())
+		{
+			return CanAcceptDropDelegate.Execute(DragDropSource, DraggedElement, DropZone);
+		}
+		return TOptional<EItemDropZone>();
+	}
+
+	virtual bool AcceptDrop(const FDragDropEvent& DragDropSource, EItemDropZone DropZone) const override
+	{
+		TSharedPtr<FHierarchyElementViewModel> DraggedElement = ExtractDraggedElement(DragDropSource);
+		if (DraggedElement.IsValid() && OnDropDelegate.IsBound())
+		{
+			return OnDropDelegate.Execute(DraggedElement, DropZone).IsEventHandled();
+		}
+		return false;
+	}
+
+private:
+	/** Extracts the hierarchy element from either FPropertyBagDetailsDragDropOp or FHierarchyDragDropOp. */
+	static TSharedPtr<FHierarchyElementViewModel> ExtractDraggedElement(const FDragDropEvent& DragDropEvent)
+	{
+		if (const TSharedPtr<FPropertyBagDetailsDragDropOp> PropertyOp = DragDropEvent.GetOperationAs<FPropertyBagDetailsDragDropOp>())
+		{
+			return PropertyOp->GetHierarchyElement();
+		}
+		if (const TSharedPtr<FHierarchyDragDropOp> HierarchyOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
+		{
+			return HierarchyOp->GetDraggedElement().Pin();
+		}
+		return nullptr;
+	}
+
+	TWeakPtr<FHierarchyElementViewModel> CategoryVM;
+	FCanAcceptHierarchyDrop CanAcceptDropDelegate;
+	FOnHierarchyDrop OnDropDelegate;
+};
+
+/** The category builder will display all sub-categories & parameters contained within a given category in the details panel. */
+class FHierarchyPropertyCategoryBuilder : public IDetailCustomNodeBuilder, public TSharedFromThis<FHierarchyPropertyCategoryBuilder>
+{
+public:
+	FHierarchyPropertyCategoryBuilder(const UPropertyBagHierarchyCategory& InHierarchyCategory, TSharedRef<FPropertyBagInstanceDataDetails> InOwningDetails);
+	
+	virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override;
+	
+	virtual bool InitiallyCollapsed() const override;
+
+	virtual FName GetName() const  override;
+
+	virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
+
+private:
+	TWeakObjectPtr<const UPropertyBagHierarchyCategory> HierarchyCategory;
+	FName CustomBuilderRowName;
+	TWeakPtr<FPropertyBagInstanceDataDetails> OwningDetails;
+};
+
+FHierarchyPropertyCategoryBuilder::FHierarchyPropertyCategoryBuilder(const UPropertyBagHierarchyCategory& InHierarchyCategory, TSharedRef<FPropertyBagInstanceDataDetails> InOwningDetails)
+	: HierarchyCategory(&InHierarchyCategory)
+	, CustomBuilderRowName(HierarchyCategory->GetCategoryName())
+	, OwningDetails(InOwningDetails)
+{	
+}
+
+void FHierarchyPropertyCategoryBuilder::GenerateHeaderRowContent(FDetailWidgetRow& NodeRow)
+{
+	NodeRow.NameContent()
+	[
+		SNew(STextBlock)
+		.Text_UObject(HierarchyCategory.Get(), &UHierarchyCategory::GetCategoryAsText)
+		.ToolTipText_UObject(HierarchyCategory.Get(), &UHierarchyCategory::GetTooltip)
+	];
+
+	NodeRow.FilterString(FText::FromName(CustomBuilderRowName));
+
+	// Add drag & drop support for categories via the hierarchy view model
+	if (OwningDetails.IsValid() && HierarchyCategory.IsValid())
+	{
+		UPropertyBagHierarchyViewModel* HierarchyVM = OwningDetails.Pin()->GetHierarchyViewModel();
+		if (HierarchyVM)
+		{
+			TSharedPtr<FHierarchyRootViewModel> RootVM = HierarchyVM->GetHierarchyRootViewModel();
+			TSharedPtr<FHierarchyElementViewModel> CategoryVM = RootVM ? RootVM->FindViewModelForChild(HierarchyCategory.Get(), true) : nullptr;
+
+			if (CategoryVM.IsValid())
+			{
+				TSharedPtr<FHierarchyCategoryDetailsDragDropHandler> DragDropHandler = MakeShared<FHierarchyCategoryDetailsDragDropHandler>(CategoryVM);
+
+				DragDropHandler->BindCanAcceptDrop(
+					FHierarchyCategoryDetailsDragDropHandler::FCanAcceptHierarchyDrop::CreateLambda(
+						[CategoryVM](const FDragDropEvent& DragDropEvent, TSharedPtr<FHierarchyElementViewModel> DraggedElementVM, EItemDropZone DropZone) -> TOptional<EItemDropZone>
+						{
+							if (!DraggedElementVM.IsValid())
+							{
+								return TOptional<EItemDropZone>();
+							}
+
+							FHierarchyElementViewModel::FResultWithUserFeedback Result = CategoryVM->CanDropOn(DraggedElementVM, DropZone);
+
+							// Update decorators on whichever op type is active
+							if (const TSharedPtr<FPropertyBagDetailsDragDropOp> PropertyOp = DragDropEvent.GetOperationAs<FPropertyBagDetailsDragDropOp>())
+							{
+								TOptional<FPropertyBagDetailsDragDropOp::FDecoration> DecorationOverride;
+								if (Result.UserFeedback.IsSet())
+								{
+									const FSlateBrush* Brush = FAppStyle::Get().GetBrush(Result.bResult ? "Graph.ConnectorFeedback.OK" : "Graph.ConnectorFeedback.Error");
+									DecorationOverride.Emplace(Result.UserFeedback.GetValue(), Brush);
+								}
+								PropertyOp->SetDecoration(Result.bResult ? EPropertyBagDropState::Valid : EPropertyBagDropState::Invalid, MoveTemp(DecorationOverride));
+							}
+							else if (const TSharedPtr<FHierarchyDragDropOp> HierarchyOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
+							{
+								HierarchyOp->SetDescription(Result.UserFeedback.IsSet() ? Result.UserFeedback.GetValue() : FText::GetEmpty());
+							}
+
+							return Result.bResult ? DropZone : TOptional<EItemDropZone>();
+						}));
+
+				DragDropHandler->BindOnDrop(
+					FHierarchyCategoryDetailsDragDropHandler::FOnHierarchyDrop::CreateLambda(
+						[CategoryVM](TSharedPtr<FHierarchyElementViewModel> DroppedElementVM, EItemDropZone DropZone) -> FReply
+						{
+							if (!DroppedElementVM.IsValid())
+							{
+								return FReply::Unhandled();
+							}
+
+							CategoryVM->OnDroppedOn(DroppedElementVM, DropZone);
+							return FReply::Handled();
+						}));
+
+				NodeRow.DragDropHandler(MoveTemp(DragDropHandler));
+			}
+		}
+	}
+}
+
+bool FHierarchyPropertyCategoryBuilder::InitiallyCollapsed() const
+{
+	return false;
+}
+
+FName FHierarchyPropertyCategoryBuilder::GetName() const
+{
+	return CustomBuilderRowName;
+}
+
+void FHierarchyPropertyCategoryBuilder::GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder)
+{
+	if (!OwningDetails.IsValid())
+	{
+		return;
+	}
+	
+	TArray<const UPropertyBagHierarchyCategory*> ContainedCategories;
+	HierarchyCategory->GetChildrenOfType(ContainedCategories, false);
+	
+	for (const UPropertyBagHierarchyCategory* ContainedHierarchyCategory : ContainedCategories)
+	{
+		// Skip categories that don't actually contain a property
+		if (ContainedHierarchyCategory->DoesOneChildExist<UPropertyBagHierarchyProperty>(true))
+		{
+			ChildrenBuilder.AddCustomBuilder(MakeShared<FHierarchyPropertyCategoryBuilder>(*ContainedHierarchyCategory, OwningDetails.Pin().ToSharedRef()));
+		}
+	}
+		
+	TArray<const UPropertyBagHierarchyProperty*> ContainedProperties;
+	HierarchyCategory->GetChildrenOfType<>(ContainedProperties, false);
+	
+	for (const UPropertyBagHierarchyProperty* ContainedHierarchyProperty : ContainedProperties)
+	{
+		TObjectKey<const UPropertyBagHierarchyProperty> Key(ContainedHierarchyProperty);
+		if (const TSharedPtr<IPropertyHandle>* PropertyHandle = OwningDetails.Pin()->GetHierarchyPropertyHandleMap().Find(Key))
+		{
+			IDetailPropertyRow& PropertyRow = ChildrenBuilder.AddProperty(PropertyHandle->ToSharedRef());
+			PropertyRow.Visibility(MakeAttributeSP(OwningDetails.Pin().Get(), &FPropertyBagInstanceDataDetails::ShouldShowHierarchyProperty, PropertyRow.GetPropertyHandle()));
+			OwningDetails.Pin()->OnChildRowAdded(PropertyRow);
+		}
+	}
+}
 
 //----------------------------------------------------------------//
 //  FPropertyBagInstanceDataDetails
@@ -758,6 +1148,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	ensure(UE::StructUtils::Private::IsScriptStruct<FInstancedPropertyBag>(BagStructProperty));
 	ensure(PropUtils != nullptr);
+
+	if (BagStructProperty.IsValid() && BagStructProperty->IsValidHandle())
+	{
+		PropertyBagSchema = UE::StructUtils::ExtractPropertyBagSchemaCDO(BagStructProperty.ToSharedRef());
+
+		HierarchyData.HierarchyRoot = UE::StructUtils::ExtractHierarchyRoot(BagStructProperty.ToSharedRef());
+		if (HierarchyData.HierarchyRoot.IsValid())
+		{
+			HierarchyData.OnNavigateToHierarchyPropertyRequestedDelegate = ConstructParams.HierarchyParams.OnNavigateToHierarchyPropertyRequested;
+			HierarchyData.HierarchyViewModel = ConstructParams.HierarchyParams.HierarchyViewModel;
+		}
+	}
 }
 
 /** For backwards compatibility. */
@@ -774,6 +1176,93 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	ensure(UE::StructUtils::Private::IsScriptStruct<FInstancedPropertyBag>(BagStructProperty));
 	ensure(PropUtils != nullptr);
+
+	if (BagStructProperty.IsValid() && BagStructProperty->IsValidHandle())
+	{
+		PropertyBagSchema = UE::StructUtils::ExtractPropertyBagSchemaCDO(BagStructProperty.ToSharedRef());
+		HierarchyData.HierarchyRoot = UE::StructUtils::ExtractHierarchyRoot(BagStructProperty.ToSharedRef());
+	}
+}
+
+void FPropertyBagInstanceDataDetails::GenerateHierarchyShowAdvancedRow(IDetailChildrenBuilder& ChildrenBuilder)
+{
+	if (!HierarchyData.HierarchyRoot.IsValid())
+	{
+		return;
+	}
+	
+	// At last we add a row for the 'Show Advanced' button. Only displayed if there is at least one advanced property
+	FDetailWidgetRow& AdvancedWidgetRow = ChildrenBuilder.AddCustomRow(INVTEXT("Advanced"));
+	AdvancedWidgetRow.Visibility(TAttribute<EVisibility>::CreateSP(this, &FPropertyBagInstanceDataDetails::GetAdvancedButtonVisibility));
+		
+	AdvancedWidgetRow.WholeRowContent()
+	.HAlign(HAlign_Center)
+	[
+		SAssignNew(ShowAdvancedButton, SButton)
+		.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+		.ToolTipText(LOCTEXT("DisplayedAdvancedProperties", "Display advanced properties"))
+		.OnClicked_Lambda([this]()
+		{
+			bShouldShowAdvanced = !bShouldShowAdvanced;
+			return FReply::Handled();
+		})
+		[
+			SNew(SImage)
+			.Image(this, &FPropertyBagInstanceDataDetails::GetAdvancedImage)
+		]
+	];
+}
+
+void FPropertyBagInstanceDataDetails::AddChildRows(IDetailChildrenBuilder& ChildBuilder, const TArray<TSharedPtr<IPropertyHandle>>& ChildProperties)
+{
+	if (HierarchyData.HierarchyRoot.IsValid() && BagStructProperty.IsValid() && BagStructProperty->IsValidHandle())
+	{		
+		void* BagStructPtr = nullptr;
+		FPropertyAccess::Result Result = BagStructProperty->GetValueData(BagStructPtr);
+		
+		if (Result == FPropertyAccess::Fail)
+		{
+			return;
+		}
+		
+		FInstancedPropertyBag* Bag = static_cast<FInstancedPropertyBag*>(BagStructPtr);
+		
+		// We build a map from hierarchy property to property handle. This is then used in hierarchy category builders to retrieve their handles to add to the details panel.
+		TArray<const UPropertyBagHierarchyProperty*> AllHierarchyProperties;
+		HierarchyData.HierarchyRoot->GetChildrenOfType(AllHierarchyProperties, true);
+		
+		HierarchyData.HierarchyPropertyHandleMap.Empty();
+		HierarchyData.PropertyPathPropertyMap.Empty();
+		for(const UPropertyBagHierarchyProperty* HierarchyProperty : AllHierarchyProperties)
+		{
+			if (const FPropertyBagPropertyDesc* PropertyDesc = Bag->FindPropertyDescByID(HierarchyProperty->GetPropertyId()))
+			{
+				const TSharedPtr<IPropertyHandle>* MatchingPropertyHandle = ChildProperties.FindByPredicate([PropertyDesc](const TSharedPtr<IPropertyHandle>& Candidate)
+				{
+					return Candidate->GetProperty() == PropertyDesc->CachedProperty;
+				});
+				
+				if (MatchingPropertyHandle)
+				{
+					HierarchyData.HierarchyPropertyHandleMap.Add(TObjectKey<const UPropertyBagHierarchyProperty>(HierarchyProperty), *MatchingPropertyHandle);
+					HierarchyData.PropertyPathPropertyMap.Add(FString((*MatchingPropertyHandle)->GetPropertyPath()), HierarchyProperty);
+				}
+			}
+		}
+		
+		// First, we generate the section row
+		GenerateHierarchySectionRow(ChildBuilder);
+		// Then the root level categories & properties
+		GenerateHierarchyRootRows(ChildBuilder);
+		// Then the leftover properties that have not been embedded into the hierarchy
+		GenerateHierarchyLeftoverPropertyRows(ChildBuilder, ChildProperties);
+		// Then the 'Show Advanced' row, if there is any advanced property
+		GenerateHierarchyShowAdvancedRow(ChildBuilder);
+	}
+	else
+	{
+		FInstancedStructDataDetails::AddChildRows(ChildBuilder, ChildProperties);
+	}
 }
 
 void FPropertyBagInstanceDataDetails::OnGroupRowAdded(IDetailGroup& GroupRow, int32 Level, const FString& Category) const
@@ -782,6 +1271,8 @@ void FPropertyBagInstanceDataDetails::OnGroupRowAdded(IDetailGroup& GroupRow, in
 
 	FDetailWidgetRow& FolderRow = GroupRow.HeaderRow();
 	TWeakPtr<const FPropertyBagInstanceDataDetails> WeakSelf = SharedThis<const FPropertyBagInstanceDataDetails>(this);
+	TWeakPtr<IPropertyHandle> WeakPropertyBagHandle = BagStructProperty;
+	
 	FString FullCategoryName = GroupRow.GetGroupName().ToString();
 
 	/*** DRAG AND DROP HANDLER ***/
@@ -818,23 +1309,27 @@ void FPropertyBagInstanceDataDetails::OnGroupRowAdded(IDetailGroup& GroupRow, in
 
 		DragDropHandler->BindOnHandleDragDrop(
 			FOnPropertyBagDetailsRowDropOp::CreateLambda(
-				[WeakSelf, FullCategoryName, BagStructProperty = BagStructProperty, PropUtils = PropUtils](const FPropertyBagPropertyDesc& DroppedPropertyDesc, const EItemDropZone DropZone) -> FReply
+				[WeakSelf, FullCategoryName, BagStructProperty = WeakPropertyBagHandle, PropUtils = PropUtils](const FPropertyBagPropertyDesc& DroppedPropertyDesc, const EItemDropZone DropZone) -> FReply
 				{
+					if (!BagStructProperty.IsValid())
+					{
+						return FReply::Unhandled();
+					}
+						
 					if (ensure(DroppedPropertyDesc.CachedProperty && DropZone == EItemDropZone::OntoItem))
 					{
 						const TSharedPtr<const FPropertyBagInstanceDataDetails> DetailsSP = WeakSelf.Pin();
-						const UPropertyBag* ChildBagStruct = DetailsSP ? Private::GetCommonBagStruct(DetailsSP->BagStructProperty) : nullptr;
+						const UPropertyBag* ChildBagStruct = DetailsSP ? GetCommonBagStruct(DetailsSP->BagStructProperty) : nullptr;
 						// Validate these properties are still part of the bag.
 						if (!ChildBagStruct || !ChildBagStruct->FindPropertyDescByProperty(DroppedPropertyDesc.CachedProperty))
 						{
 							return FReply::Unhandled();
 						}
 
-						Private::ApplyChangesToSinglePropertyDesc(
+						ApplyChangesToSinglePropertyDesc(
 							LOCTEXT("DragToChangeCategory", "Change property category"),
 							DroppedPropertyDesc,
-							BagStructProperty,
-							PropUtils,
+							BagStructProperty.Pin(),
 							[&DroppedPropertyDesc, &FullCategoryName](FPropertyBagPropertyDesc& Desc)
 							{
 								Metadata::SetCategory(Desc, FullCategoryName);
@@ -886,10 +1381,9 @@ void FPropertyBagInstanceDataDetails::OnGroupRowAdded(IDetailGroup& GroupRow, in
 			{
 				using namespace UE::StructUtils;
 
-				Private::ApplyChangesToPropertyDescs(
+				ApplyChangesToPropertyDescs(
 					LOCTEXT("InlineRenameCategory", "Rename category"),
 					BagStructProperty,
-					PropUtils,
 					[&InNewText, OldCategory = FullCategoryName, &Category](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
 					{
 						FString NewCategory = OldCategory;
@@ -941,10 +1435,9 @@ void FPropertyBagInstanceDataDetails::OnGroupRowAdded(IDetailGroup& GroupRow, in
 				.Visibility(bIsFixed ? EVisibility::Collapsed : EVisibility::Visible)
 				.OnClicked_Lambda([GroupName = GroupRow.GetGroupName(), BagStructProperty = BagStructProperty, PropUtils = PropUtils]()
 				{
-					Private::ApplyChangesToPropertyDescs(
+					ApplyChangesToPropertyDescs(
 						LOCTEXT("OnCategoryDeleted", "Delete category"),
 						BagStructProperty,
-						PropUtils,
 						[GroupName](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
 						{
 							for (FPropertyBagPropertyDesc& Desc : PropertyDescs)
@@ -1031,7 +1524,7 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 
 	TWeakPtr<FPropertyBagInstanceDataDetails> WeakSelf = SharedThis<FPropertyBagInstanceDataDetails>(this);
 
-	const UPropertyBag* BagStruct = BagStructProperty ? Private::GetCommonBagStruct(BagStructProperty) : nullptr;
+	const UPropertyBag* BagStruct = BagStructProperty ? GetCommonBagStruct(BagStructProperty) : nullptr;
 	const FProperty* ChildProperty = ChildPropertyHandle->GetProperty();
 	const FPropertyBagPropertyDesc* PropertyDesc = BagStruct ? BagStruct->FindPropertyDescByProperty(ChildProperty) : nullptr;
 
@@ -1040,7 +1533,8 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Validate data and check if it's editable
-	if (!ChildProperty || ChildProperty->HasMetaData(Metadata::HideInDetailPanelsName))
+	// If there's no common bag struct, that might just mean that Multiple Values are selected
+	if (!ChildProperty || ChildProperty->HasMetaData(Metadata::HideInDetailPanelsName) || !BagStruct)
 	{
 		ChildRow.Visibility(EVisibility::Collapsed);
 		return;
@@ -1090,7 +1584,7 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 			}
 		});
 
-		ChildRow.EditCondition(std::move(EditConditionValue), std::move(OnEditConditionChanged));
+		ChildRow.EditCondition(MoveTemp(EditConditionValue), MoveTemp(OnEditConditionChanged));
 
 		FIsResetToDefaultVisible IsResetVisible = FIsResetToDefaultVisible::CreateLambda([WeakSelf](TSharedPtr<IPropertyHandle> PropertyHandle)
 		{
@@ -1144,7 +1638,7 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 				.Padding(1, 0)
 				.AutoWidth()
 				[
-					CreateTypeSelectionWidget(ChildPropertyHandle, BagStructProperty, PropUtils, SPinTypeSelector::ESelectorType::Compact, bAllowContainers)
+					CreateTypeSelectionWidget(ChildPropertyHandle, BagStructProperty, PropUtils, SPinTypeSelector::ESelectorType::Compact, bAllowContainers, GetPropertyBagSchemaClass())
 				];
 		}
 
@@ -1225,10 +1719,9 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 					return;
 				}
 
-				Private::ApplyChangesToPropertyDescs(
+				ApplyChangesToPropertyDescs(
 					FText::Format(LOCTEXT("OnPropertyNameChanged", "Change property name: {0} -> {1}"), FText::FromName(OldName), FText::FromName(NewName)),
 					BagStructProperty,
-					PropUtils,
 					[&NewName, &ChildPropertyHandle](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
 					{
 						const FProperty* Property = ChildPropertyHandle->GetProperty();
@@ -1305,27 +1798,21 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 					.OnClicked_Lambda([ChildPropertyHandle, BagStructProperty = BagStructProperty, PropUtils = PropUtils]()
 					{
 						FProperty* Property = ChildPropertyHandle->GetProperty();
-						Private::ApplyChangesToPropertyDescs(
+						ApplyChangesToSinglePropertyDesc(
 							LOCTEXT("OnPropertyAccessSpecifierChanged", "Set access specifier."),
+							ChildPropertyHandle,
 							BagStructProperty,
-							PropUtils,
-							[Property, BagStructProperty](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
+							[Property, BagStructProperty](FPropertyBagPropertyDesc& Desc)
 							{
-								if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([Property, BagStructProperty](const FPropertyBagPropertyDesc& Desc) { return Desc.CachedProperty == Property; }))
+								const bool bIsPrivate = !Property->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPublic);
+								Desc.PropertyFlags &= ~CPF_NativeAccessSpecifiers;
+								if (bIsPrivate)
 								{
-									BagStructProperty->NotifyPreChange();
-									const bool bIsPrivate = Property->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPrivate | CPF_NativeAccessSpecifierProtected);
-									Desc->PropertyFlags &= ~CPF_NativeAccessSpecifiers;
-									if (bIsPrivate)
-									{
-										Desc->PropertyFlags |= CPF_NativeAccessSpecifierPublic;
-									}
-									else
-									{
-										Desc->PropertyFlags |= CPF_NativeAccessSpecifierPrivate;
-									}
-									BagStructProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
-									BagStructProperty->NotifyFinishedChangingProperties();
+									Desc.PropertyFlags |= CPF_NativeAccessSpecifierPublic;
+								}
+								else
+								{
+									Desc.PropertyFlags |= CPF_NativeAccessSpecifierPrivate;
 								}
 							});
 
@@ -1342,7 +1829,7 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 							if (const FProperty* Property = ChildPropertyHandle->GetProperty())
 							{
 								// For now, treat protected as private. TODO: Add toggle for protected.
-								if (Property->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPrivate | CPF_NativeAccessSpecifierProtected))
+								if (Property->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPublic))
 								{
 									return FAppStyle::Get().GetBrush("Icons.Visible");
 								}
@@ -1371,7 +1858,8 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 						BagStructProperty,
 						PropUtils,
 						SPinTypeSelector::ESelectorType::Full,
-						bAllowContainers),
+						bAllowContainers,
+						GetPropertyBagSchemaClass()),
 					/*InLabel=*/FText::GetEmpty());
 				MenuBuilder.EndSection();
 			}
@@ -1414,145 +1902,114 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 
 				MenuBuilder.EndSection();
 			}
-
-			// BagStructProperty and PropUtils are forwarded straight to OnTextCommitted, so they save a ref count and be refs here.
-			auto BuildMetadataSpecifierSubMenu = [](
-				TAttribute<FText>&& TextAttribute,
-				FOnVerifyTextChanged&& OnVerifyTextDelegate,
-				FOnTextCommitted&& OnTextCommittedDelegate) -> FNewMenuDelegate
+			
+			if (HierarchyData.HierarchyRoot.IsValid())
 			{
-				TSharedRef<SWidget> TextBox = SNew(SMultiLineEditableTextBox)
-					.WrapTextAt(400)
-					.Text(MoveTemp(TextAttribute))
-					.OnVerifyTextChanged(MoveTemp(OnVerifyTextDelegate))
-					.OnTextCommitted(OnTextCommittedDelegate);
-
-				return FNewMenuDelegate::CreateLambda(
-					[TextBox](FMenuBuilder& OutMenuBuilder)
-					{
-						OutMenuBuilder.AddWidget(
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							.HAlign(HAlign_Fill)
-							.MinWidth(Constants::MinSubMenuTextBoxWidth)
-							.MaxWidth(Constants::MaxSubMenuTextBoxWidth)
-							.Padding(Constants::SubMenuTextBoxPadding, 0)
-							.AutoWidth()
-							[
-								TextBox
-							],
-							FText::GetEmpty(),
-							/*bNoIndent=*/true,
-							/*bInSearchable=*/true);
-					});
-			};
-
-			// The property's category (grouping) can be edited here.
-			if (EnumHasAllFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Categories | EPropertyBagChildRowFeatures::Menu_Categories))
-			{
-				MenuBuilder.BeginSection(/*InExtensionHook=*/NAME_None, LOCTEXT("DropDownMenuSectionCategory", "Category"));
-
-				if (ChildPropertyHandle->HasMetaData(Metadata::CategoryName))
+				if (HierarchyData.OnNavigateToHierarchyPropertyRequestedDelegate.IsBound())
 				{
 					MenuBuilder.AddMenuEntry(
-						LOCTEXT("DropDownMenuClearCategory", "Clear category"),
-						LOCTEXT("DropDownMenuClearCategoryToolTip", "Remove the property from its current category."),
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
-						FUIAction(FExecuteAction::CreateLambda([ChildPropertyHandle, StructProperty = BagStructProperty, PropUtils = PropUtils]()
+						LOCTEXT("DropDownMenuEditPropertyInHierarchyEditor", "Edit in Hierarchy Editor"),
+						LOCTEXT("DropDownMenUEditPropertyInHierarchyEditorToolTip", "Edit this property in the Hierarchy Editor"),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.EditHierarchy"),
+						FUIAction(FExecuteAction::CreateLambda([this, PropertyDesc]()
 						{
-							Private::ApplyChangesToSinglePropertyDesc(
-								LOCTEXT("DropDownMenuOnCategoryCleared", "Clear property category"),
-								ChildPropertyHandle,
-								StructProperty,
-								PropUtils,
-								[](FPropertyBagPropertyDesc& Desc)
-								{
-									Metadata::RemoveCategory(Desc);
-								});
-						})));
+							HierarchyData.OnNavigateToHierarchyPropertyRequestedDelegate.Execute(*PropertyDesc);
+						}))
+					);
 				}
-
-				FOnVerifyTextChanged ValidateCategoryNameDelegate = FOnVerifyTextChanged::CreateLambda([](const FText& InText, FText& OutMessage)
-				{
-					if (InText.ToString().Len() > Constants::MaxCategoryLength)
-					{
-						OutMessage = LOCTEXT("DropDownMenuInvalidCategoryName", "Invalid category name");
-						return false;
-					}
-					else
-					{
-						return true;
-					}
-				});
-
-				MenuBuilder.AddSubMenu(
-					FText::FromName(Metadata::CategoryName),
-					LOCTEXT("DropDownMenuSubMenuCategoryTooltip", "Set the category of this property. Subcategories can be created with the '|' character."),
-					BuildMetadataSpecifierSubMenu(
-						TAttribute<FText>::CreateLambda([ChildPropertyHandle]()
-						{
-							FText GroupLabel = FText::FromString("");
-							if (ChildPropertyHandle && ChildPropertyHandle->HasMetaData(Metadata::CategoryName))
-							{
-								GroupLabel = FText::FromString(ChildPropertyHandle->GetMetaData(Metadata::CategoryName));
-							}
-
-							return GroupLabel;
-						}),
-						FOnVerifyTextChanged::CreateLambda([](const FText& InText, FText& OutMessage)
-						{
-							if (InText.ToString().Len() > Constants::MaxCategoryLength)
-							{
-								OutMessage = LOCTEXT("DropDownMenuInvalidCategoryName", "Invalid category name");
-								return false;
-							}
-							else
-							{
-								return true;
-							}
-						}),
-
-						FOnTextCommitted::CreateLambda([StructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle](const FText& CommittedText, const ETextCommit::Type CommitType)
-						{
-							if (CommitType == ETextCommit::OnEnter || CommitType == ETextCommit::OnUserMovedFocus)
-							{
-								Private::ApplyChangesToSinglePropertyDesc(
-									LOCTEXT("DropDownMenuOnCategoryEdited", "Edit property category"),
-									ChildPropertyHandle,
-									StructProperty,
-									PropUtils,
-									[&CommittedText](FPropertyBagPropertyDesc& Desc)
-									{
-										Metadata::SetCategory(Desc, CommittedText.ToString());
-									});
-							}
-						})),
-					/*bInOpenSubMenuOnClick=*/true);
-
-				MenuBuilder.EndSection();
 			}
 
-			// The property's optional metadata specifiers can be edited here.
-			if (EnumHasAllFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Menu_MetadataSpecifiers))
+			// We only add metadata menu entries if we don't have a hierarchy root
+			if (!HierarchyData.HierarchyRoot.IsValid())
 			{
-				MenuBuilder.BeginSection(/*InExtensionHook=*/NAME_None, LOCTEXT("DropDownMenuSectionMetadataSpecifiers", "Specifiers"));
-
-				auto BuildGenericSpecifierSubMenu = [this, ChildPropertyHandle, BuildMetadataSpecifierSubMenu](const FName& SpecifierName, const bool bIsNumeric = false)
+				// PropertyBagHandle and PropUtils are forwarded straight to OnTextCommitted, so they save a ref count and be refs here.
+				auto BuildMetadataSpecifierSubMenu = [](
+					TAttribute<FText>&& TextAttribute,
+					FOnVerifyTextChanged&& OnVerifyTextDelegate,
+					FOnTextCommitted&& OnTextCommittedDelegate) -> FNewMenuDelegate
 				{
-					return BuildMetadataSpecifierSubMenu(
-						TAttribute<FText>::CreateLambda([SpecifierName, ChildPropertyHandle]()
+					TSharedRef<SWidget> TextBox = SNew(SMultiLineEditableTextBox)
+						.WrapTextAt(400)
+						.Text(MoveTemp(TextAttribute))
+						.OnVerifyTextChanged(MoveTemp(OnVerifyTextDelegate))
+						.OnTextCommitted(OnTextCommittedDelegate);
+
+					return FNewMenuDelegate::CreateLambda(
+						[TextBox](FMenuBuilder& OutMenuBuilder)
 						{
-							return ChildPropertyHandle.IsValid()
-									   ? FText::FromString(ChildPropertyHandle->GetMetaData(SpecifierName))
-									   : FText::GetEmpty();
-						}),
-						!bIsNumeric
-							? FOnVerifyTextChanged()
-							: FOnVerifyTextChanged::CreateLambda([](const FText& InText, FText& OutMessage) -> bool
+							OutMenuBuilder.AddWidget(
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot()
+								.HAlign(HAlign_Fill)
+								.MinWidth(Constants::MinSubMenuTextBoxWidth)
+								.MaxWidth(Constants::MaxSubMenuTextBoxWidth)
+								.Padding(Constants::SubMenuTextBoxPadding, 0)
+								.AutoWidth()
+								[
+									TextBox
+								],
+								FText::GetEmpty(),
+								/*bNoIndent=*/true,
+								/*bInSearchable=*/true);
+						});
+				};
+
+				// The property's category (grouping) can be edited here.
+				if (EnumHasAllFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Categories | EPropertyBagChildRowFeatures::Menu_Categories))
+				{
+					MenuBuilder.BeginSection(/*InExtensionHook=*/NAME_None, LOCTEXT("DropDownMenuSectionCategory", "Category"));
+
+					if (ChildPropertyHandle->HasMetaData(Metadata::CategoryName))
+					{
+						MenuBuilder.AddMenuEntry(
+							LOCTEXT("DropDownMenuClearCategory", "Clear category"),
+							LOCTEXT("DropDownMenuClearCategoryToolTip", "Remove the property from its current category."),
+							FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+							FUIAction(FExecuteAction::CreateLambda([ChildPropertyHandle, StructProperty = BagStructProperty, PropUtils = PropUtils]()
 							{
-								if (!InText.IsEmpty() && !InText.IsNumeric())
+								ApplyChangesToSinglePropertyDesc(
+									LOCTEXT("DropDownMenuOnCategoryCleared", "Clear property category"),
+									ChildPropertyHandle,
+									StructProperty,
+									[](FPropertyBagPropertyDesc& Desc)
+										{
+											Metadata::RemoveCategory(Desc);
+										});
+							})));
+					}
+
+					FOnVerifyTextChanged ValidateCategoryNameDelegate = FOnVerifyTextChanged::CreateLambda([](const FText& InText, FText& OutMessage)
+					{
+						if (InText.ToString().Len() > Constants::MaxCategoryLength)
+						{
+							OutMessage = LOCTEXT("DropDownMenuInvalidCategoryName", "Invalid category name");
+							return false;
+						}
+						else
+						{
+							return true;
+						}
+					});
+
+					MenuBuilder.AddSubMenu(
+						FText::FromName(Metadata::CategoryName),
+						LOCTEXT("DropDownMenuSubMenuCategoryTooltip", "Set the category of this property. Subcategories can be created with the '|' character."),
+						BuildMetadataSpecifierSubMenu(
+							TAttribute<FText>::CreateLambda([ChildPropertyHandle]()
+							{
+								FText GroupLabel = FText::FromString("");
+								if (ChildPropertyHandle && ChildPropertyHandle->HasMetaData(Metadata::CategoryName))
 								{
-									OutMessage = LOCTEXT("DropDownMenuSpecifierNumericValueExpected", "Value is not numeric");
+									GroupLabel = FText::FromString(ChildPropertyHandle->GetMetaData(Metadata::CategoryName));
+								}
+
+								return GroupLabel;
+							}),
+							FOnVerifyTextChanged::CreateLambda([](const FText& InText, FText& OutMessage)
+							{
+								if (InText.ToString().Len() > Constants::MaxCategoryLength)
+								{
+									OutMessage = LOCTEXT("DropDownMenuInvalidCategoryName", "Invalid category name");
 									return false;
 								}
 								else
@@ -1560,76 +2017,124 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 									return true;
 								}
 							}),
-						FOnTextCommitted::CreateLambda(
-							[SpecifierName, StructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle]
-							(const FText& CommittedText, const ETextCommit::Type CommitType)
+
+							FOnTextCommitted::CreateLambda([StructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle](const FText& CommittedText, const ETextCommit::Type CommitType)
 							{
-								if (CommitType != ETextCommit::OnCleared)
+								if (CommitType == ETextCommit::OnEnter || CommitType == ETextCommit::OnUserMovedFocus)
 								{
-									Private::ApplyChangesToSinglePropertyDesc(
-										FText::Format(LOCTEXT("DropDownMenuOnSetSpecifier", "Set metadata specifier '{0}' value"), FText::FromName(SpecifierName)),
+									ApplyChangesToSinglePropertyDesc(
+										LOCTEXT("DropDownMenuOnCategoryEdited", "Edit property category"),
 										ChildPropertyHandle,
 										StructProperty,
-										PropUtils,
-										[SpecifierName, &CommittedText](FPropertyBagPropertyDesc& Desc)
-										{
-											// If empty, remove the specifier
-											if (CommittedText.IsEmpty())
+										[&CommittedText](FPropertyBagPropertyDesc& Desc)
 											{
-												Desc.RemoveMetadata(SpecifierName);
-											}
-											else
-											{
-												Desc.SetMetaData(SpecifierName, CommittedText.ToString());
-											}
-										});
+												Metadata::SetCategory(Desc, CommittedText.ToString());
+											});
 								}
-							}));
-				};
-
-				MenuBuilder.AddSubMenu(
-					FText::FromName(Metadata::Specifiers::ToolTipName),
-					LOCTEXT("DropDownMenuSubMenuTooltipTooltip", "Set the tooltip for this property."),
-					BuildGenericSpecifierSubMenu(Metadata::Specifiers::ToolTipName),
-					/*bInOpenSubMenuOnClick=*/true);
-
-				if (Metadata::Specifiers::SupportsClamping(*PropertyDesc))
-				{
-					MenuBuilder.AddSubMenu(
-						FText::FromName(Metadata::Specifiers::ClampMinName),
-						LOCTEXT("DropDownMenuSubMenuClampMinTooltip", "Set the min value for this property."),
-						BuildGenericSpecifierSubMenu(Metadata::Specifiers::ClampMinName, /*bIsNumeric=*/true),
+							})),
 						/*bInOpenSubMenuOnClick=*/true);
 
-					MenuBuilder.AddSubMenu(
-						FText::FromName(Metadata::Specifiers::ClampMaxName),
-						LOCTEXT("DropDownMenuSubMenuClampMaxTooltip", "Set the max value for this property."),
-						BuildGenericSpecifierSubMenu(Metadata::Specifiers::ClampMaxName, /*bIsNumeric=*/true),
-						/*bInOpenSubMenuOnClick=*/true);
-
-					MenuBuilder.AddSubMenu(
-						FText::FromName(Metadata::Specifiers::UIMinName),
-						LOCTEXT("DropDownMenuSubMenuUIMinTooltip", "Set the min UI value for this property."),
-						BuildGenericSpecifierSubMenu(Metadata::Specifiers::UIMinName, /*bIsNumeric=*/true),
-						/*bInOpenSubMenuOnClick=*/true);
-
-					MenuBuilder.AddSubMenu(
-						FText::FromName(Metadata::Specifiers::UIMaxName),
-						LOCTEXT("DropDownMenuSubMenuUIMaxTooltip", "Set the max UI value for this property."),
-						BuildGenericSpecifierSubMenu(Metadata::Specifiers::UIMaxName, /*bIsNumeric=*/true),
-						/*bInOpenSubMenuOnClick=*/true);
+					MenuBuilder.EndSection();
 				}
 
-				if (Metadata::Specifiers::SupportsSettingUnits(*PropertyDesc))
+				// The property's optional metadata specifiers can be edited here.
+				if (EnumHasAllFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Menu_MetadataSpecifiers))
 				{
-					MenuBuilder.AddSubMenu(
-						FText::FromName(Metadata::Specifiers::UnitsName),
-						LOCTEXT("DropDownMenuSubMenuUnitsTooltip", "Set the units descriptor for this property."),
-						BuildGenericSpecifierSubMenu(Metadata::Specifiers::UnitsName),
-						/*bInOpenSubMenuOnClick=*/true);
-				}
+					MenuBuilder.BeginSection(/*InExtensionHook=*/NAME_None, LOCTEXT("DropDownMenuSectionMetadataSpecifiers", "Specifiers"));
 
-				MenuBuilder.EndSection();
+					auto BuildGenericSpecifierSubMenu = [this, ChildPropertyHandle, BuildMetadataSpecifierSubMenu](const FName& SpecifierName, const bool bIsNumeric = false)
+					{
+						return BuildMetadataSpecifierSubMenu(
+							TAttribute<FText>::CreateLambda([SpecifierName, ChildPropertyHandle]()
+							{
+								return ChildPropertyHandle.IsValid()
+										   ? FText::FromString(ChildPropertyHandle->GetMetaData(SpecifierName))
+										   : FText::GetEmpty();
+							}),
+							!bIsNumeric
+								? FOnVerifyTextChanged()
+								: FOnVerifyTextChanged::CreateLambda([](const FText& InText, FText& OutMessage) -> bool
+								{
+									if (!InText.IsEmpty() && !InText.IsNumeric())
+									{
+										OutMessage = LOCTEXT("DropDownMenuSpecifierNumericValueExpected", "Value is not numeric");
+										return false;
+									}
+									else
+									{
+										return true;
+									}
+								}),
+							FOnTextCommitted::CreateLambda(
+								[SpecifierName, StructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle]
+								(const FText& CommittedText, const ETextCommit::Type CommitType)
+								{
+									if (CommitType != ETextCommit::OnCleared)
+									{
+										ApplyChangesToSinglePropertyDesc(
+											FText::Format(LOCTEXT("DropDownMenuOnSetSpecifier", "Set metadata specifier '{0}' value"), FText::FromName(SpecifierName)),
+											ChildPropertyHandle,
+											StructProperty,
+											[SpecifierName, &CommittedText](FPropertyBagPropertyDesc& Desc)
+												{
+													// If empty, remove the specifier
+													if (CommittedText.IsEmpty())
+													{
+														Desc.RemoveMetadata(SpecifierName);
+													}
+													else
+													{
+														Desc.SetMetaData(SpecifierName, CommittedText.ToString());
+													}
+												});
+									}
+								}));
+					};
+
+					MenuBuilder.AddSubMenu(
+						FText::FromName(Metadata::Specifiers::ToolTipName),
+						LOCTEXT("DropDownMenuSubMenuTooltipTooltip", "Set the tooltip for this property."),
+						BuildGenericSpecifierSubMenu(Metadata::Specifiers::ToolTipName),
+						/*bInOpenSubMenuOnClick=*/true);
+
+					if (Metadata::Specifiers::SupportsClamping(*PropertyDesc))
+					{
+						MenuBuilder.AddSubMenu(
+							FText::FromName(Metadata::Specifiers::ClampMinName),
+							LOCTEXT("DropDownMenuSubMenuClampMinTooltip", "Set the min value for this property."),
+							BuildGenericSpecifierSubMenu(Metadata::Specifiers::ClampMinName, /*bIsNumeric=*/true),
+							/*bInOpenSubMenuOnClick=*/true);
+
+						MenuBuilder.AddSubMenu(
+							FText::FromName(Metadata::Specifiers::ClampMaxName),
+							LOCTEXT("DropDownMenuSubMenuClampMaxTooltip", "Set the max value for this property."),
+							BuildGenericSpecifierSubMenu(Metadata::Specifiers::ClampMaxName, /*bIsNumeric=*/true),
+							/*bInOpenSubMenuOnClick=*/true);
+
+						MenuBuilder.AddSubMenu(
+							FText::FromName(Metadata::Specifiers::UIMinName),
+							LOCTEXT("DropDownMenuSubMenuUIMinTooltip", "Set the min UI value for this property."),
+							BuildGenericSpecifierSubMenu(Metadata::Specifiers::UIMinName, /*bIsNumeric=*/true),
+							/*bInOpenSubMenuOnClick=*/true);
+
+						MenuBuilder.AddSubMenu(
+							FText::FromName(Metadata::Specifiers::UIMaxName),
+							LOCTEXT("DropDownMenuSubMenuUIMaxTooltip", "Set the max UI value for this property."),
+							BuildGenericSpecifierSubMenu(Metadata::Specifiers::UIMaxName, /*bIsNumeric=*/true),
+							/*bInOpenSubMenuOnClick=*/true);
+					}
+
+					if (Metadata::Specifiers::SupportsSettingUnits(*PropertyDesc))
+					{
+						MenuBuilder.AddSubMenu(
+							FText::FromName(Metadata::Specifiers::UnitsName),
+							LOCTEXT("DropDownMenuSubMenuUnitsTooltip", "Set the units descriptor for this property."),
+							BuildGenericSpecifierSubMenu(Metadata::Specifiers::UnitsName),
+							/*bInOpenSubMenuOnClick=*/true);
+					}
+
+					MenuBuilder.EndSection();
+				}
 			}
 
 			/*** DROP-DOWN ARROW MENU ***/
@@ -1656,88 +2161,162 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 				];
 		}
 
-		/*** DRAG AND DROP HANDLER ***/
+		/** DRAG AND DROP HANDLER */
 		if (EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::DragAndDrop) && PropertyDesc != nullptr)
 		{
 			TSharedPtr<FPropertyBagDetailsDragDropHandler> DragDropHandler = MakeShared<FPropertyBagDetailsDragDropHandler>(*PropertyDesc);
 
-			// Can accept drag and drop check for if this is a valid drop
-			DragDropHandler->BindCanAcceptDragDrop(
-				FCanAcceptPropertyBagDetailsRowDropOp::CreateLambda(
-					[PropertyDesc](const TSharedPtr<FPropertyBagDetailsDragDropOp>& DropOp, EItemDropZone DropZone) -> TOptional<EItemDropZone>
-					{
-						if (!PropertyDesc || !DropOp.IsValid())
-						{
-							DropOp->SetDecoration(EPropertyBagDropState::Invalid);
-							return TOptional<EItemDropZone>();
-						}
+			if (HierarchyData.HierarchyRoot.IsValid() && HierarchyData.HierarchyViewModel.IsValid())
+			{
+				// Hierarchy-based drag & drop: delegate to the hierarchy view model API
+				UPropertyBagHierarchyViewModel* HierarchyVM = HierarchyData.HierarchyViewModel.Get();
+				TSharedPtr<FHierarchyRootViewModel> RootVM = HierarchyVM->GetHierarchyRootViewModel();
 
-						if (DropZone == EItemDropZone::OntoItem && PropertyDesc->ID != DropOp->PropertyDesc.ID)
-						{
-							DropOp->SetDecoration(EPropertyBagDropState::Invalid);
-							return TOptional<EItemDropZone>();
-						}
+				// Look up the FHierarchyElementViewModel for this property
+				FHierarchyElementIdentity Identity = UPropertyBagHierarchyProperty::ConstructIdentity(*PropertyDesc);
+				TSharedPtr<FHierarchyElementViewModel> ElementVM = RootVM ? RootVM->FindViewModelForChild(Identity, true) : nullptr;
 
-						// No effect to drop in these cases. Either source == target, or moving source above/below target puts source in same location.
-						if (*PropertyDesc == DropOp->PropertyDesc
-							|| (DropZone == EItemDropZone::AboveItem && DropOp->PropertyDesc.GetCachedIndex() == PropertyDesc->GetCachedIndex() - 1)
-							|| (DropZone == EItemDropZone::BelowItem && DropOp->PropertyDesc.GetCachedIndex() == PropertyDesc->GetCachedIndex() + 1))
-						{
-							DropOp->SetDecoration(EPropertyBagDropState::SourceIsTarget);
-							return TOptional<EItemDropZone>();
-						}
+				if (ElementVM.IsValid())
+				{
+					// Set the hierarchy element on the handler so it's attached to drag ops
+					DragDropHandler->SetHierarchyElement(ElementVM);
 
-						DropOp->SetDecoration(EPropertyBagDropState::Valid);
-						return DropZone;
-					}));
-
-			DragDropHandler->BindOnHandleDragDrop(
-				FOnPropertyBagDetailsRowDropOp::CreateLambda(
-					[WeakSelf, PropertyDesc = *PropertyDesc, BagStructProperty = BagStructProperty, PropUtils = PropUtils](const FPropertyBagPropertyDesc& DroppedPropertyDesc, EItemDropZone DropZone) -> FReply
-					{
-						using namespace UE::StructUtils;
-
-						const TSharedPtr<FPropertyBagInstanceDataDetails> DetailsSP = WeakSelf.Pin();
-						const UPropertyBag* ChildBagStruct = DetailsSP ? Private::GetCommonBagStruct(DetailsSP->BagStructProperty) : nullptr;
-						// Validate these properties are still part of the bag.
-						if (!ChildBagStruct
-							|| !ChildBagStruct->FindPropertyDescByProperty(PropertyDesc.CachedProperty)
-							|| !ChildBagStruct->FindPropertyDescByProperty(DroppedPropertyDesc.CachedProperty))
-						{
-							return FReply::Unhandled();
-						}
-
-						EPropertyBagAlterationResult Result = EPropertyBagAlterationResult::InternalError;
-
-						DetailsSP->BagStructProperty->EnumerateRawData([DropZone, &PropertyDesc, &DroppedPropertyDesc, &Result](void* RawData, const int32 /*DataIndex*/, const int32 /*NumData*/)
-						{
-							if (FInstancedPropertyBag* PropertyBag = RawData ? static_cast<FInstancedPropertyBag*>(RawData) : nullptr)
+					// Can accept drag and drop — delegate to CanDropOn
+					DragDropHandler->BindCanAcceptDragDrop(
+						FCanAcceptPropertyBagDetailsRowDropOp::CreateLambda(
+							[ElementVM](const TSharedPtr<FPropertyBagDetailsDragDropOp>& DropOp, EItemDropZone DropZone) -> TOptional<EItemDropZone>
 							{
-								Result = PropertyBag->ReorderProperty(DroppedPropertyDesc.Name, PropertyDesc.Name, DropZone == EItemDropZone::AboveItem);
+								if (!DropOp.IsValid())
+								{
+									return TOptional<EItemDropZone>();
+								}
+
+								TSharedPtr<FHierarchyElementViewModel> DraggedElementVM = DropOp->GetHierarchyElement();
+								if (!DraggedElementVM.IsValid())
+								{
+									DropOp->SetDecoration(EPropertyBagDropState::Invalid);
+									return TOptional<EItemDropZone>();
+								}
+
+								FHierarchyElementViewModel::FResultWithUserFeedback Result = ElementVM->CanDropOn(DraggedElementVM, DropZone);
+								if (Result.bResult)
+								{
+									TOptional<FPropertyBagDetailsDragDropOp::FDecoration> DecorationOverride;
+									if (Result.UserFeedback.IsSet())
+									{
+										const FSlateBrush* Brush = FAppStyle::Get().GetBrush("Graph.ConnectorFeedback.OK");
+										DecorationOverride.Emplace(Result.UserFeedback.GetValue(), Brush);
+									}
+									DropOp->SetDecoration(EPropertyBagDropState::Valid, MoveTemp(DecorationOverride));
+									return DropZone;
+								}
+								else
+								{
+									TOptional<FPropertyBagDetailsDragDropOp::FDecoration> DecorationOverride;
+									if (Result.UserFeedback.IsSet())
+									{
+										const FSlateBrush* Brush = FAppStyle::Get().GetBrush("Graph.ConnectorFeedback.Error");
+										DecorationOverride.Emplace(Result.UserFeedback.GetValue(), Brush);
+									}
+									DropOp->SetDecoration(EPropertyBagDropState::Invalid, MoveTemp(DecorationOverride));
+									return TOptional<EItemDropZone>();
+								}
+							}));
+
+					// Handle the drop — delegate to OnDroppedOn. Uses the hierarchy element directly from the op.
+					DragDropHandler->BindOnHandleHierarchyElementDrop(
+						FOnPropertyBagHierarchyElementDropOp::CreateLambda(
+							[ElementVM](TSharedPtr<FHierarchyElementViewModel> DroppedElementVM, EItemDropZone DropZone) -> FReply
+							{
+								if (!DroppedElementVM.IsValid())
+								{
+									return FReply::Unhandled();
+								}
+
+								ElementVM->OnDroppedOn(DroppedElementVM, DropZone);
+								return FReply::Handled();
+							}));
+				}
+			}
+			else if (!HierarchyData.HierarchyRoot.IsValid())
+			{
+				// Non-hierarchy path: reorder via FInstancedPropertyBag::ReorderProperty
+				DragDropHandler->BindCanAcceptDragDrop(
+					FCanAcceptPropertyBagDetailsRowDropOp::CreateLambda(
+						[PropertyDesc](const TSharedPtr<FPropertyBagDetailsDragDropOp>& DropOp, EItemDropZone DropZone) -> TOptional<EItemDropZone>
+						{
+							if (!PropertyDesc || !DropOp.IsValid())
+							{
+								DropOp->SetDecoration(EPropertyBagDropState::Invalid);
+								return TOptional<EItemDropZone>();
 							}
 
-							return true;
-						});
+							if (DropZone == EItemDropZone::OntoItem && PropertyDesc->ID != DropOp->PropertyDesc.ID)
+							{
+								DropOp->SetDecoration(EPropertyBagDropState::Invalid);
+								return TOptional<EItemDropZone>();
+							}
 
-						if (Result == EPropertyBagAlterationResult::Success)
+							// No effect to drop in these cases. Either source == target, or moving source above/below target puts source in same location.
+							if (*PropertyDesc == DropOp->PropertyDesc
+								|| (DropZone == EItemDropZone::AboveItem && DropOp->PropertyDesc.GetCachedIndex() == PropertyDesc->GetCachedIndex() - 1)
+								|| (DropZone == EItemDropZone::BelowItem && DropOp->PropertyDesc.GetCachedIndex() == PropertyDesc->GetCachedIndex() + 1))
+							{
+								DropOp->SetDecoration(EPropertyBagDropState::SourceIsTarget);
+								return TOptional<EItemDropZone>();
+							}
+
+							DropOp->SetDecoration(EPropertyBagDropState::Valid);
+							return DropZone;
+						}));
+
+				DragDropHandler->BindOnHandleDragDrop(
+					FOnPropertyBagDetailsRowDropOp::CreateLambda(
+						[WeakSelf, PropertyDesc = *PropertyDesc, PropertyBagHandle = BagStructProperty, PropUtils = PropUtils](const FPropertyBagPropertyDesc& DroppedPropertyDesc, EItemDropZone DropZone) -> FReply
 						{
-							Private::ApplyChangesToSinglePropertyDesc(
-								LOCTEXT("DragDropReorderProperties", "Reordered properties"),
-								DroppedPropertyDesc,
-								BagStructProperty,
-								PropUtils,
-								[PropertyDesc](FPropertyBagPropertyDesc& Desc)
+							using namespace UE::StructUtils;
+
+							const TSharedPtr<FPropertyBagInstanceDataDetails> DetailsSP = WeakSelf.Pin();
+							const UPropertyBag* ChildBagStruct = DetailsSP ? GetCommonBagStruct(DetailsSP->BagStructProperty) : nullptr;
+							// Validate these properties are still part of the bag.
+							if (!ChildBagStruct
+								|| !ChildBagStruct->FindPropertyDescByProperty(PropertyDesc.CachedProperty)
+								|| !ChildBagStruct->FindPropertyDescByProperty(DroppedPropertyDesc.CachedProperty))
+							{
+								return FReply::Unhandled();
+							}
+
+							EPropertyBagAlterationResult Result = EPropertyBagAlterationResult::InternalError;
+
+							DetailsSP->BagStructProperty->EnumerateRawData([DropZone, &PropertyDesc, &DroppedPropertyDesc, &Result](void* RawData, const int32 /*DataIndex*/, const int32 /*NumData*/)
+							{
+								if (FInstancedPropertyBag* PropertyBag = RawData ? static_cast<FInstancedPropertyBag*>(RawData) : nullptr)
 								{
-									Metadata::SetCategory(Desc, Metadata::GetCategory(PropertyDesc));
-								});
+									Result = PropertyBag->ReorderProperty(DroppedPropertyDesc.Name, PropertyDesc.Name, DropZone == EItemDropZone::AboveItem);
+								}
 
-							return FReply::Handled();
-						}
-						else
-						{
-							return FReply::Unhandled();
-						}
-					}));
+								return true;
+							});
+
+							if (Result == EPropertyBagAlterationResult::Success)
+							{
+								ApplyChangesToSinglePropertyDesc(
+									LOCTEXT("DragDropReorderProperties", "Reordered properties"),
+									DroppedPropertyDesc,
+									PropertyBagHandle,
+									[PropertyDesc](FPropertyBagPropertyDesc& Desc)
+										{
+											Metadata::SetCategory(Desc, Metadata::GetCategory(PropertyDesc));
+										});
+
+								return FReply::Handled();
+							}
+							else
+							{
+								return FReply::Unhandled();
+							}
+						}));
+			}
 
 			// Bind the drag and drop handler for receiving.
 			ChildRow.DragDropHandler(DragDropHandler);
@@ -1773,8 +2352,9 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 					]
 				];
 		}
-		else // Update the name widget with our new property details composition.
+		else
 		{
+			// Update the name widget with our new property details composition.
 			NameWidget = PropertyDetailsWidget;
 		}
 	}
@@ -1959,34 +2539,72 @@ void FPropertyBagInstanceDataDetails::ResetToDefault(TSharedPtr<IPropertyHandle>
 	ChildPropertyHandle->NotifyFinishedChangingProperties();
 }
 
+EVisibility FPropertyBagInstanceDataDetails::ShouldShowHierarchyProperty(TSharedPtr<IPropertyHandle> ChildPropertyHandle) const
+{
+	if (bShouldShowAdvanced)
+	{
+		return EVisibility::Visible;
+	}
+	
+	// We read directly from the common metadata to check if a property is advanced since the property advanced flag might go out of sync.
+	// This can happen when a property is deleted somehow (parent category deleted), which will re-add at the root automatically but with new metadata
+	// The advanced property flag is pointless anyway in customized UI.
+	if (const TWeakObjectPtr<const UPropertyBagHierarchyProperty>* Property = HierarchyData.PropertyPathPropertyMap.Find(FString(ChildPropertyHandle->GetPropertyPath())))
+	{
+		if (Property != nullptr && Property->IsValid())
+		{
+			if (const FPropertyBagPropertyMetadata_Common* CommonMetaData = (*Property)->FindPropertyMetaDataOfType<FPropertyBagPropertyMetadata_Common>())
+			{
+				return CommonMetaData->bAdvanced ? EVisibility::Collapsed : EVisibility::Visible;
+			}
+		}
+	}
+	
+	return EVisibility::Visible;
+}
+
+TWeakObjectPtr<const UHierarchySection> FPropertyBagInstanceDataDetails::GetActiveHierarchySection() const
+{
+	return HierarchyData.ActiveHierarchySection;
+}
+
+const TMap<TObjectKey<const UPropertyBagHierarchyProperty>, TSharedPtr<IPropertyHandle>>& FPropertyBagInstanceDataDetails::GetHierarchyPropertyHandleMap() const
+{
+	return HierarchyData.HierarchyPropertyHandleMap;
+}
+
+UPropertyBagHierarchyViewModel* FPropertyBagInstanceDataDetails::GetHierarchyViewModel() const
+{
+	return HierarchyData.HierarchyViewModel.Get();
+}
+
 TSharedRef<SWidget> FPropertyBagInstanceDataDetails::OnPropertyNameContent(TSharedPtr<IPropertyHandle> ChildPropertyHandle, TSharedPtr<SInlineEditableTextBlock> InlineWidget) const
 {
 	constexpr bool bInShouldCloseWindowAfterMenuSelection = true;
 	FMenuBuilder MenuBuilder(bInShouldCloseWindowAfterMenuSelection, nullptr);
 
-	auto MoveProperty = [BagStructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle](const int32 Delta)
+	auto MoveProperty = [PropertyBagHandle = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle](const int32 Delta)
 	{
-		if (!BagStructProperty || !BagStructProperty->IsValidHandle() || !ChildPropertyHandle || !ChildPropertyHandle->IsValidHandle())
+		if (!PropertyBagHandle || !PropertyBagHandle->IsValidHandle() || !ChildPropertyHandle || !ChildPropertyHandle->IsValidHandle())
 		{
 			return;
 		}
 
-		UE::StructUtils::Private::ApplyChangesToPropertyDescs(
-		LOCTEXT("OnPropertyMoved", "Move Property"), BagStructProperty, PropUtils,
-		[&ChildPropertyHandle, &Delta](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
-		{
-			// Move
-			if (PropertyDescs.Num() > 1)
-			{
-				const FProperty* Property = ChildPropertyHandle ? ChildPropertyHandle->GetProperty() : nullptr;
-				const int32 PropertyIndex = PropertyDescs.IndexOfByPredicate([Property](const FPropertyBagPropertyDesc& Desc){ return Desc.CachedProperty == Property; });
-				if (PropertyIndex != INDEX_NONE)
+		UE::StructUtils::ApplyChangesToPropertyDescs(
+			LOCTEXT("OnPropertyMoved", "Move Property"), PropertyBagHandle, [&ChildPropertyHandle, &Delta](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
 				{
-					const int32 NewPropertyIndex = FMath::Clamp(PropertyIndex + Delta, 0, PropertyDescs.Num() - 1);
-					PropertyDescs.Swap(PropertyIndex, NewPropertyIndex);
-				}
-			}
-		});
+					// Move
+					if (PropertyDescs.Num() > 1)
+					{
+						const FProperty* Property = ChildPropertyHandle ? ChildPropertyHandle->GetProperty() : nullptr;
+						const int32 PropertyIndex = PropertyDescs.IndexOfByPredicate([Property](const FPropertyBagPropertyDesc& Desc){ return Desc.CachedProperty == Property; });
+						if (PropertyIndex != INDEX_NONE)
+						{
+							const int32 NewPropertyIndex = FMath::Clamp(PropertyIndex + Delta, 0, PropertyDescs.Num() - 1);
+							PropertyDescs.Swap(PropertyIndex, NewPropertyIndex);
+						}
+					}
+				});
 	};
 
 	MenuBuilder.AddWidget(
@@ -1998,7 +2616,8 @@ TSharedRef<SWidget> FPropertyBagInstanceDataDetails::OnPropertyNameContent(TShar
 				BagStructProperty,
 				PropUtils,
 				SPinTypeSelector::ESelectorType::Full,
-				bAllowContainers)
+				bAllowContainers,
+				GetPropertyBagSchemaClass())
 		],
 		FText::GetEmpty());
 
@@ -2040,6 +2659,314 @@ TSharedRef<SWidget> FPropertyBagInstanceDataDetails::OnPropertyNameContent(TShar
 	return MenuBuilder.MakeWidget();
 }
 
+TSubclassOf<UPropertyBagSchema> FPropertyBagInstanceDataDetails::GetPropertyBagSchemaClass() const
+{
+	return PropertyBagSchema.IsValid() ? PropertyBagSchema->GetClass() : UPropertyBagSchema::StaticClass();
+}
+
+void FPropertyBagInstanceDataDetails::GenerateHierarchySectionRow(IDetailChildrenBuilder& ChildrenBuilder)
+{
+	if (!HierarchyData.HierarchyRoot.IsValid())
+	{
+		return;
+	}
+	
+	TArray<const UHierarchySection*> OrderedSections;
+	TMap<const UHierarchySection*, TArray<const UHierarchyCategory*>> SectionCategoryMap;
+
+	UHierarchyRoot* Root = HierarchyData.HierarchyRoot.Get();
+	for(const UHierarchyElement* Child : Root->GetChildren())
+	{
+		if(const UHierarchyCategory* HierarchyCategory = Cast<UHierarchyCategory>(Child))
+		{
+			const FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = HierarchyCategory->FindMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
+			if(SectionAssociation && SectionAssociation->Section.IsValid())
+			{
+				SectionCategoryMap.FindOrAdd(SectionAssociation->Section.Get()).Add(HierarchyCategory);	
+			}
+		}
+	}
+
+	// we create a custom row for user param sections here, but only if we have at least one section specified
+	if(SectionCategoryMap.Num() > 0)
+	{
+		TSharedRef<SWrapBox> SectionsBox = SNew(SWrapBox).UseAllottedSize(true);
+
+		// maps don't guarantee order, so we iterate over the original section data instead
+		for(const TObjectPtr<UHierarchySection>& Section : Root->GetSectionData())
+		{
+			// if the map doesn't contain at the entry, it means there are 0 categories for that section, so we skip it
+			if(!SectionCategoryMap.Contains(Section))
+			{
+				continue;
+			}
+			
+			TArray<const UHierarchyCategory*>& HierarchyCategories = SectionCategoryMap[Section];
+			
+			if(HierarchyCategories.Num() > 0)
+			{
+				// we only want to add a section if any of its categories contain at least one parameter
+				bool bDoesUserParamExist = false;
+				for(const UHierarchyCategory* Category : HierarchyCategories)
+				{
+					bDoesUserParamExist |= Category->DoesOneChildExist<UPropertyBagHierarchyProperty>(true);
+
+					if(bDoesUserParamExist)
+					{
+						break;
+					}
+				}
+
+				if(bDoesUserParamExist)
+				{
+					SectionsBox->AddSlot()
+					.Padding(FMargin(2.f))
+					[
+						SNew(SBox)
+						.Padding(FMargin(0.f, 4.f, 0.f, 0.f))
+						[
+							SNew(SCheckBox)
+							.Style(FAppStyle::Get(), "DetailsView.SectionButton")
+							.OnCheckStateChanged_Lambda([this, Section](ECheckBoxState NewState)
+							{
+								HierarchyData.ActiveHierarchySection = Section;
+								OnRegenerateChildren.ExecuteIfBound();
+							})
+							.IsChecked_Lambda([this, Section]()
+							{
+								return HierarchyData.ActiveHierarchySection == Section ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+							})
+							[
+								SNew(STextBlock)
+								.TextStyle(FAppStyle::Get(), "SmallText")
+								.Text_UObject(Section.Get(), &UHierarchySection::GetSectionNameAsText)
+								.ToolTipText_UObject(Section.Get(), &UHierarchySection::GetTooltip)
+							]
+						]
+					];
+				}
+			}
+		}
+
+		// if we have at least one custom section, we add a default "All" section
+		if(SectionsBox->GetChildren()->Num() > 0)
+		{
+			SectionsBox->AddSlot()
+			.Padding(FMargin(2.f))
+			[
+				SNew(SBox)
+				.Padding(FMargin(0.f, 4.f, 0.f, 0.f))
+				[
+					SNew(SCheckBox)
+					.Style(FAppStyle::Get(), "DetailsView.SectionButton")
+					.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+					{
+						HierarchyData.ActiveHierarchySection = nullptr;
+						OnRegenerateChildren.ExecuteIfBound();
+					})
+					.IsChecked_Lambda([this]()
+					{
+						return HierarchyData.ActiveHierarchySection == nullptr ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+					[
+						SNew(STextBlock)
+						.TextStyle(FAppStyle::Get(), "SmallText")
+						.Text(FText::FromString("All"))
+					]
+				]
+			];
+			
+			FDetailWidgetRow& Row = ChildrenBuilder.AddCustomRow(FText::FromString("Sections"));
+			Row.RowTag(FName("Sections"));
+			
+			Row.WholeRowContent()
+			[
+				SectionsBox
+			];
+		}
+	}
+}
+
+void FPropertyBagInstanceDataDetails::GenerateHierarchyRootRows(IDetailChildrenBuilder& ChildrenBuilder)
+{
+	if (!HierarchyData.HierarchyRoot.IsValid())
+	{
+		return;
+	}
+	
+	// Then, we generate root level categories...
+	TArray<const UPropertyBagHierarchyCategory*> Categories;
+	HierarchyData.HierarchyRoot->GetChildrenOfType(Categories, false);
+		
+	for(const UPropertyBagHierarchyCategory* Category : Categories)
+	{
+		const UHierarchySection* Section = nullptr;
+		if(const FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = Category->FindMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>())
+		{
+			if(SectionAssociation->Section.IsValid())
+			{
+				Section = SectionAssociation->Section.Get();
+			}
+		}
+			
+		// ... but skip categories where the section doesn't match or categories that don't actually contain a property
+		if((HierarchyData.ActiveHierarchySection == nullptr || Section == HierarchyData.ActiveHierarchySection) && Category->DoesOneChildExist<UPropertyBagHierarchyProperty>(true))
+		{
+			ChildrenBuilder.AddCustomBuilder(MakeShared<FHierarchyPropertyCategoryBuilder>(*Category, SharedThis(this)));
+		}
+	}
+		
+	// Then we add root level properties
+	TArray<const UPropertyBagHierarchyProperty*> HierarchyPropertiesUnderRoot;
+	HierarchyData.HierarchyRoot->GetChildrenOfType(HierarchyPropertiesUnderRoot, false);
+	for(const UPropertyBagHierarchyProperty* HierarchyProperty : HierarchyPropertiesUnderRoot)
+	{
+		// we only want to display parameters within the root in the all section
+		if(HierarchyData.ActiveHierarchySection == nullptr)
+		{
+			if (HierarchyData.HierarchyPropertyHandleMap.Contains(HierarchyProperty))
+			{
+				IDetailPropertyRow& PropertyRow = ChildrenBuilder.AddProperty(HierarchyData.HierarchyPropertyHandleMap[HierarchyProperty].ToSharedRef());
+				PropertyRow.Visibility(TAttribute<EVisibility>::CreateSP(this, &FPropertyBagInstanceDataDetails::ShouldShowHierarchyProperty, PropertyRow.GetPropertyHandle()));
+				OnChildRowAdded(PropertyRow);
+			}
+		}
+	}
+}
+
+void FPropertyBagInstanceDataDetails::GenerateHierarchyLeftoverPropertyRows(IDetailChildrenBuilder& ChildrenBuilder, const TArray<TSharedPtr<IPropertyHandle>>& AllChildPropertyHandles)
+{
+	if (!HierarchyData.HierarchyRoot.IsValid())
+	{
+		return;
+	}
+	
+	// Then we add all parameters that haven't been setup in the hierarchy at all, if the active section is set to "All"
+	if (HierarchyData.ActiveHierarchySection == nullptr)
+	{
+		TArray<const UPropertyBagHierarchyProperty*> AllHierarchyProperties;
+		HierarchyData.HierarchyRoot->GetChildrenOfType(AllHierarchyProperties, true);
+		
+		TArray<TSharedPtr<IPropertyHandle>> LeftoverProperties = AllChildPropertyHandles;
+		TArray<TSharedPtr<IPropertyHandle>> PropertyHandlesInHierarchy;
+		HierarchyData.HierarchyPropertyHandleMap.GenerateValueArray(PropertyHandlesInHierarchy);
+			
+		LeftoverProperties.RemoveAll([PropertyHandlesInHierarchy](TSharedPtr<IPropertyHandle> RemovalCandidate)
+		{
+			return PropertyHandlesInHierarchy.Contains(RemovalCandidate);
+		});
+			
+		for (TSharedPtr<IPropertyHandle> LeftoverProperty : LeftoverProperties)
+		{
+			IDetailPropertyRow& PropertyRow = ChildrenBuilder.AddProperty(LeftoverProperty.ToSharedRef());
+			PropertyRow.Visibility(TAttribute<EVisibility>::CreateSP(this, &FPropertyBagInstanceDataDetails::ShouldShowHierarchyProperty, PropertyRow.GetPropertyHandle()));
+			OnChildRowAdded(PropertyRow);
+		}
+	}
+}
+
+const FSlateBrush* FPropertyBagInstanceDataDetails::GetAdvancedImage() const
+{	
+	FName ResourceName;
+	if (bShouldShowAdvanced)
+	{
+		if (ShowAdvancedButton->IsHovered())
+		{
+			static const FName ExpandedHoveredName = "DetailsView.PulldownArrow.Up.Hovered";
+			ResourceName = ExpandedHoveredName;
+		}
+		else
+		{
+			static const FName ExpandedName = "DetailsView.PulldownArrow.Up";
+			ResourceName = ExpandedName;
+		}
+	}
+	else
+	{
+		if (ShowAdvancedButton->IsHovered())
+		{
+			static const FName CollapsedHoveredName = "DetailsView.PulldownArrow.Down.Hovered";
+			ResourceName = CollapsedHoveredName;
+		}
+		else
+		{
+			static const FName CollapsedName = "DetailsView.PulldownArrow.Down";
+			ResourceName = CollapsedName;
+		}
+	}
+	
+	return FAppStyle::GetBrush(ResourceName);
+}
+
+EVisibility FPropertyBagInstanceDataDetails::GetAdvancedButtonVisibility() const
+{
+	if (HierarchyData.HierarchyRoot.IsValid())
+	{
+		// If no section (meaning the All section in UI) is active, we check if any property is advanced
+		if (HierarchyData.ActiveHierarchySection == nullptr)
+		{
+			TArray<UPropertyBagHierarchyProperty*> AllHierarchyProperties;
+			HierarchyData.HierarchyRoot->GetChildrenOfType<UPropertyBagHierarchyProperty>(AllHierarchyProperties, true);
+			
+			for(UPropertyBagHierarchyProperty* Prop : AllHierarchyProperties)
+			{
+				if(FPropertyBagPropertyMetadata_Common* CommonMetaData = Prop->FindPropertyMetaDataOfTypeMutable<FPropertyBagPropertyMetadata_Common>())
+				{
+					if(CommonMetaData->bAdvanced)
+					{
+						return EVisibility::Visible;
+					}
+				}
+			}
+		}
+		// If there is an actual section active, we filter for categories within that section and then check their respective properties
+		else
+		{
+			// We first collect immediate categories visible for the current section
+			TArray<const UPropertyBagHierarchyCategory*> Categories;
+			bool bRecursiveCategoryLoopup = false;
+			HierarchyData.HierarchyRoot->GetChildrenOfType(Categories, bRecursiveCategoryLoopup);
+		
+			for(const UPropertyBagHierarchyCategory* Category : Categories)
+			{
+				const UHierarchySection* CategorySection = nullptr;
+				
+				// We check if they are visible under the current section
+				if(const FDataHierarchyElementMetaData_SectionAssociation* SectionMetaData = Category->FindMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>())
+				{
+					if(SectionMetaData->Section.IsValid())
+					{
+						CategorySection = SectionMetaData->Section.Get();
+					}
+				}
+
+				if(CategorySection != HierarchyData.ActiveHierarchySection)
+				{
+					continue;
+				}
+
+				// Check all properties within this category (recursively)
+				TArray<UPropertyBagHierarchyProperty*> Props;
+				bool bRecursivePropertyLookup = true;
+				Category->GetChildrenOfType<UPropertyBagHierarchyProperty>(Props, bRecursivePropertyLookup);
+
+				for(UPropertyBagHierarchyProperty* Prop : Props)
+				{
+					if(FPropertyBagPropertyMetadata_Common* CommonMetaData = Prop->FindPropertyMetaDataOfTypeMutable<FPropertyBagPropertyMetadata_Common>())
+					{
+						if(CommonMetaData->bAdvanced)
+						{
+							return EVisibility::Visible;
+						}
+					}
+				}
+			}
+		}
+	}
+	
+	return EVisibility::Collapsed;
+}
+
 ////////////////////////////////////
 
 TSharedRef<IPropertyTypeCustomization> FPropertyBagDetails::MakeInstance()
@@ -2054,6 +2981,8 @@ void FPropertyBagDetails::CustomizeHeader(TSharedRef<IPropertyHandle> StructProp
 	StructProperty = StructPropertyHandle;
 	check(StructProperty);
 
+	PropertyBagSchemaCDO = UE::StructUtils::ExtractPropertyBagSchemaCDO(StructPropertyHandle);
+	
 	if (const FProperty* MetaDataProperty = StructProperty->GetMetaDataProperty())
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -2063,7 +2992,7 @@ void FPropertyBagDetails::CustomizeHeader(TSharedRef<IPropertyHandle> StructProp
 		bAllowContainers = MetaDataProperty->HasMetaData(UE::StructUtils::Metadata::AllowContainersName)
 			? MetaDataProperty->GetBoolMetaData(UE::StructUtils::Metadata::AllowContainersName)
 			: true;
-
+		
 		if (MetaDataProperty->HasMetaData(UE::StructUtils::Metadata::DefaultTypeName))
 		{
 			if (UEnum* Enum = StaticEnum<EPropertyBagPropertyType>())
@@ -2103,13 +3032,12 @@ void FPropertyBagDetails::CustomizeHeader(TSharedRef<IPropertyHandle> StructProp
 		}
 	}
 
-	TSharedPtr<SWidget> ValueWidget = SNullWidget::NullWidget;
+	TSharedPtr<SHorizontalBox> ValueWidget = SNew(SHorizontalBox);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (!bFixedLayout && ChildRowFeatures != EPropertyBagChildRowFeatures::Fixed)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		SAssignNew(ValueWidget, SHorizontalBox)
-		+ SHorizontalBox::Slot()
+		ValueWidget->AddSlot()
 		.AutoWidth()
 		[
 			MakeAddPropertyWidget(StructProperty, PropUtils, DefaultType).ToSharedRef()
@@ -2131,73 +3059,441 @@ void FPropertyBagDetails::CustomizeHeader(TSharedRef<IPropertyHandle> StructProp
 
 void FPropertyBagDetails::CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
+	// Extract the hierarchy root for this property bag (if a schema provides one)
+	if (StructProperty.IsValid() && StructProperty->IsValidHandle())
+	{
+		HierarchyRoot = UE::StructUtils::ExtractHierarchyRoot(StructProperty.ToSharedRef());
+	}
+
+	// Create or reuse the hierarchy view model if a hierarchy root exists
+	if (HierarchyRoot.IsValid() && StructProperty.IsValid() && StructProperty->IsValidHandle() && PropUtils.IsValid())
+	{
+		TArray<UObject*> OuterObjects;
+		StructProperty->GetOuterObjects(OuterObjects);
+		TSharedPtr<FPropertyPath> PropertyPath = StructProperty->CreateFPropertyPath();
+
+		if (OuterObjects.Num() == 1 && PropertyPath.IsValid())
+		{
+			FStructUtilsEditorModule& Module = FModuleManager::GetModuleChecked<FStructUtilsEditorModule>("StructUtilsEditor");
+			HierarchyViewModelOwner = Module.AcquireHierarchyViewModel(HierarchyRoot.Get(), OuterObjects[0], PropertyPath.ToSharedRef(), PropUtils.ToSharedRef());
+		}
+	}
+	else
+	{
+		HierarchyViewModelOwner.Reset();
+	}
+
+	FPropertyBagInstanceDataDetails::FConstructParams::FHierarchyParams HierarchyParams;
+	HierarchyParams.OnNavigateToHierarchyPropertyRequested = FPropertyBagInstanceDataDetails::FPropertyBagPropertyDelegate::CreateSP(this, &FPropertyBagDetails::NavigateToHierarchyProperty);
+	HierarchyParams.HierarchyViewModel = HierarchyViewModelOwner.IsValid() ? HierarchyViewModelOwner->Get() : nullptr;
 	FPropertyBagInstanceDataDetails::FConstructParams Params
 	{
 		.BagStructProperty = StructProperty,
 		.PropUtils = PropUtils,
 		.bAllowContainers = bAllowContainers,
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		.ChildRowFeatures = bFixedLayout ? EPropertyBagChildRowFeatures::Fixed : ChildRowFeatures
+		.ChildRowFeatures = bFixedLayout ? EPropertyBagChildRowFeatures::Fixed : ChildRowFeatures,
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		.HierarchyParams = HierarchyParams
 	};
 
+	const UPropertyBagDetailsExtension* Extension = GetDefault<UPropertyBagDetailsExtension>();
+	if (const FString* ExtensionClassName = StructPropertyHandle->GetInstanceMetaData(UE::StructUtils::Metadata::ExtensionClass))
+	{
+		if (UClass* ExtensionClass = FindObject<UClass>(nullptr, *ExtensionClassName))
+		{
+			if (ExtensionClass->IsChildOf(UPropertyBagDetailsExtension::StaticClass()))
+			{
+				if (const UPropertyBagDetailsExtension* CustomExtension = GetDefault<UPropertyBagDetailsExtension>(ExtensionClass))
+				{
+					Extension = CustomExtension;
+				}
+			}
+		}
+	}
+
 	// Show the Value (FInstancedStruct) as child rows.
-	const TSharedRef<FPropertyBagInstanceDataDetails> InstanceDetails = MakeShared<FPropertyBagInstanceDataDetails>(Params);
+	const TSharedRef<FPropertyBagInstanceDataDetails> InstanceDetails = Extension->CreateInstanceDataDetails(Params);
 	StructBuilder.AddCustomBuilder(InstanceDetails);
+}
+
+FReply FPropertyBagDetails::SummonHierarchyEditor(TSharedPtr<IPropertyHandle> InPropertyBagHandle, TSharedPtr<IPropertyUtilities> InPropertyUtilities)
+{
+	if (!InPropertyBagHandle.IsValid() || !InPropertyBagHandle->IsValidHandle() || !InPropertyUtilities.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+	
+	UPropertyBagHierarchyRoot* HierarchyRoot = UE::StructUtils::ExtractHierarchyRoot(InPropertyBagHandle.ToSharedRef());
+	
+	if (!HierarchyRoot)
+	{
+		return FReply::Unhandled();
+	}
+	
+	TArray<UObject*> OuterObjects;
+	InPropertyBagHandle->GetOuterObjects(OuterObjects);
+	
+	if (OuterObjects.Num() != 1)
+	{
+		return FReply::Unhandled();
+	}
+
+	TSharedPtr<FPropertyPath> PropertyPath = InPropertyBagHandle->CreateFPropertyPath();
+	if (!PropertyPath.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	FStructUtilsEditorModule& Module = FModuleManager::GetModuleChecked<FStructUtilsEditorModule>("StructUtilsEditor");
+
+	// Fast path: if the editor is already summoned for the same UHierarchyRoot, don't rebuild the content.
+	if (PropertyBagHierarchyEditorWindow.IsValid()
+		&& PropertyBagHierarchyEditor.IsValid()
+		&& PropertyBagHierarchyEditor.Pin()->GetHierarchyRoot() == HierarchyRoot)
+	{
+		// Refresh the property utilities on the existing view model so it stays bound to the
+		// current details panel. The returned owner is dropped immediately — the window widget
+		// already holds its own ref.
+		Module.AcquireHierarchyViewModel(HierarchyRoot, OuterObjects[0], PropertyPath.ToSharedRef(), InPropertyUtilities.ToSharedRef());
+
+		TSharedPtr<SWindow> ExistingWindow = PropertyBagHierarchyEditorWindow.Pin();
+		FWindowDrawAttentionParameters Parameters;
+		Parameters.RequestType = EWindowDrawAttentionRequestType::UntilActivated;
+		ExistingWindow->DrawAttention(Parameters);
+		bool bForce = false;
+		ExistingWindow->BringToFront(bForce);
+		return FReply::Handled();
+	}
+
+	bool bNewWindow = false;
+
+	TSharedPtr<SWindow> Window;
+
+	FString OwnerName = OuterObjects[0]->GetName();
+	
+	FText Title = FText::FormatOrdered(INVTEXT("{0} - {1}"), FText::FromString(OwnerName), InPropertyBagHandle->GetPropertyDisplayName());
+	// We reuse the existing window if possible
+	if (!PropertyBagHierarchyEditorWindow.IsValid())
+	{
+		Window = SNew(SWindow)
+		.Title(Title)
+		.ClientSize(FVector2f(750.f, 450.f));
+		
+		PropertyBagHierarchyEditorWindow = Window;
+		bNewWindow = true;
+	}
+	else
+	{
+		Window = PropertyBagHierarchyEditorWindow.Pin();
+	}
+	
+	Window->SetTitle(Title);
+
+	TSharedRef<FPropertyBagHierarchyViewModelOwner> ViewModelOwner = Module.AcquireHierarchyViewModel(HierarchyRoot, OuterObjects[0], PropertyPath.ToSharedRef(), InPropertyUtilities.ToSharedRef());
+
+	TSharedPtr<SPropertyBagHierarchyEditor> NewPropertyBagHierarchyEditor = SNew(SPropertyBagHierarchyEditor, ViewModelOwner)
+	.OnCloseRequested_Static(&FPropertyBagDetails::ClosePropertyBagHierarchyEditorWindow);
+	
+	PropertyBagHierarchyEditor = NewPropertyBagHierarchyEditor;
+	Window->SetContent(NewPropertyBagHierarchyEditor.ToSharedRef());
+	
+	if (bNewWindow)
+	{
+		FSlateApplication::Get().AddWindow(Window.ToSharedRef(), true);
+	}
+	else
+	{
+		FWindowDrawAttentionParameters Parameters;
+		Parameters.RequestType = EWindowDrawAttentionRequestType::Stop;
+		Window->DrawAttention(Parameters);
+		Window->BringToFront(false);
+	}
+	
+	return FReply::Handled();
+}
+
+void FPropertyBagDetails::NavigateToHierarchyProperty(const FPropertyBagPropertyDesc& Desc)
+{
+	if (!Desc.ID.IsValid())
+	{
+		return;
+	}
+	
+	if (!PropertyBagHierarchyEditor.IsValid() || !PropertyBagHierarchyEditor.Pin()->GetPropertyBagHandle().IsValid() || !PropertyBagHierarchyEditor.Pin()->GetPropertyBagHandle()->IsSamePropertyNode(StructProperty))
+	{
+		SummonHierarchyEditor(StructProperty.ToSharedRef(), PropUtils.ToSharedRef());
+	}
+	
+	if (PropertyBagHierarchyEditor.IsValid())
+	{
+		PropertyBagHierarchyEditor.Pin()->NavigateToProperty(Desc, true);
+	}
+}
+
+void FPropertyBagDetails::ClosePropertyBagHierarchyEditorWindow()
+{
+	if (PropertyBagHierarchyEditorWindow.IsValid())
+	{
+		PropertyBagHierarchyEditorWindow.Pin()->RequestDestroyWindow();
+	}
 }
 
 TSharedPtr<SWidget> FPropertyBagDetails::MakeAddPropertyWidget(TSharedPtr<IPropertyHandle> InStructProperty, TSharedPtr<IPropertyUtilities> InPropUtils, EPropertyBagPropertyType DefaultType, const FSlateColor IconColor)
 {
-	return SNew(SHorizontalBox)
-		+SHorizontalBox::Slot()
+	const FText RemoveAllPropertiesText = LOCTEXT("OnRemoveAllProperties", "Remove all Properties");
+
+	TSharedRef<SHorizontalBox> Container = SNew(SHorizontalBox)
+	+SHorizontalBox::Slot()
+	.AutoWidth()
+	[
+		SNew(SButton)
+		.VAlign(VAlign_Center)
+		.HAlign(HAlign_Center)
+		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+		.ToolTipText(LOCTEXT("AddProperty_Tooltip", "Add new property"))
+		.OnClicked_Lambda([StructProperty = InStructProperty, PropUtils = InPropUtils, DefaultType]()
+		{
+			constexpr int32 MaxIterations = 100;
+			FName NewName(TEXT("NewProperty"));
+			int32 Number = 1;
+			while (!UE::StructUtils::Private::IsUniqueName(NewName, FName(), StructProperty) && Number < MaxIterations)
+			{
+				Number++;
+				NewName.SetNumber(Number);
+			}
+			if (Number == MaxIterations)
+			{
+				return FReply::Handled();
+			}
+
+			UE::StructUtils::ApplyChangesToPropertyDescs(
+				LOCTEXT("OnPropertyAdded", "Add Property"), StructProperty,
+				[&NewName, DefaultType](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
+				{
+					PropertyDescs.Emplace(NewName, DefaultType);
+				});
+
+			return FReply::Handled();
+
+		})
+		.Content()
+		[
+			SNew(SImage)
+			.Image(FAppStyle::GetBrush("Icons.PlusCircle"))
+			.ColorAndOpacity(IconColor)
+		]
+	]
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(FMargin(0.f, 0.f, 4.f, 0.f))
+	[
+		PropertyCustomizationHelpers::MakeEmptyButton(
+			FSimpleDelegate::CreateLambda([StructProperty = InStructProperty, PropUtils = InPropUtils, RemoveAllPropertiesText]()
+				{
+					UE::StructUtils::ApplyChangesToPropertyDescs(
+						RemoveAllPropertiesText,
+						StructProperty,
+						[](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
+						{
+							PropertyDescs.Empty();
+						});
+				}),
+			RemoveAllPropertiesText
+			)
+	];
+	
+	// We attempt to retrieve a hierarchy root via schema, and display the Edit Hierarchy button if successful
+	if (UPropertyBagHierarchyRoot* Root = UE::StructUtils::ExtractHierarchyRoot(InStructProperty.ToSharedRef()))
+	{		
+		Container->AddSlot()
 		.AutoWidth()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
 		[
 			SNew(SButton)
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Center)
-			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-			.ToolTipText(LOCTEXT("AddProperty_Tooltip", "Add new property"))
-			.OnClicked_Lambda([StructProperty = InStructProperty, PropUtils = InPropUtils, DefaultType]()
-			{
-				constexpr int32 MaxIterations = 100;
-				FName NewName(TEXT("NewProperty"));
-				int32 Number = 1;
-				while (!UE::StructUtils::Private::IsUniqueName(NewName, FName(), StructProperty) && Number < MaxIterations)
-				{
-					Number++;
-					NewName.SetNumber(Number);
-				}
-				if (Number == MaxIterations)
-				{
-					return FReply::Handled();
-				}
-
-				UE::StructUtils::Private::ApplyChangesToPropertyDescs(
-					LOCTEXT("OnPropertyAdded", "Add Property"), StructProperty, PropUtils,
-					[&NewName, DefaultType](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
-					{
-						PropertyDescs.Emplace(NewName, DefaultType);
-					});
-
-				return FReply::Handled();
-
-			})
-			.Content()
+			.ToolTipText(LOCTEXT("EditHierarchy_Tooltip", "Summon Hierarchy Editor to edit categories and metadata."))
+			.ButtonStyle(&FAppStyle::GetWidgetStyle<FButtonStyle>("HoverHintOnly"))
+			.OnClicked_Static(&SummonHierarchyEditor, InStructProperty, InPropUtils)
 			[
 				SNew(SImage)
-				.Image(FAppStyle::GetBrush("Icons.PlusCircle"))
+				.Image(FAppStyle::GetBrush("Icons.EditHierarchy"))
 				.ColorAndOpacity(IconColor)
 			]
 		];
-
+	}
+	
+	return Container;
 }
 
 ////////////////////////////////////
-
-bool UPropertyBagSchema::SupportsPinTypeContainer(TWeakPtr<const FEdGraphSchemaAction> SchemaAction,
-		const FEdGraphPinType& PinType, const EPinContainerType& ContainerType) const
+bool UPropertyBagSchema::SupportsPinTypeContainer(TWeakPtr<const FEdGraphSchemaAction> SchemaAction, const FEdGraphPinType& PinType, const EPinContainerType& ContainerType) const
 {
-	return ContainerType == EPinContainerType::None || ContainerType == EPinContainerType::Array || ContainerType == EPinContainerType::Set;
+	return ContainerType == EPinContainerType::None || ContainerType == EPinContainerType::Array || ContainerType == EPinContainerType::Set || ContainerType == EPinContainerType::Map;
+}
+
+UPropertyBagHierarchyRoot* UPropertyBagSchema::GetHierarchyRoot(const TArray<UObject*>& ObjectsWithProperty) const
+{
+	return nullptr;
+}
+
+TArray<UScriptStruct*> UPropertyBagSchema::GetHierarchyPropertyMetaDataTypes(const FPropertyBagPropertyDesc& Desc) const
+{
+	TArray<UScriptStruct*> Result;
+	
+	Result.Add(FPropertyBagPropertyMetadata_Common::StaticStruct());
+	
+	if (Desc.IsNumericType() && Desc.ValueType != EPropertyBagPropertyType::Bool && Desc.ContainerTypes.IsEmpty())
+	{			
+		Result.Add(FPropertyBagPropertyMetadata_Numeric::StaticStruct());
+	}
+	
+	return Result;
+}
+
+TSubclassOf<UPropertyBagHierarchyCategory> UPropertyBagSchema::GetHierarchyCategoryType() const
+{
+	return UPropertyBagHierarchyCategory::StaticClass();
+}
+
+TSubclassOf<UPropertyBagHierarchySection> UPropertyBagSchema::GetHierarchySectionType() const
+{
+	return UPropertyBagHierarchySection::StaticClass();
+}
+
+void UPropertyBagSchema::TransferPropertyBagMetadataIntoHierarchy(const FInstancedPropertyBag& PropertyBag,	UPropertyBagHierarchyRoot& HierarchyRoot) const
+{
+	if (PropertyBag.GetPropertyBagStruct() == nullptr)
+	{
+		return;
+	}
+	
+	TMap<const FPropertyBagPropertyDesc*, TArray<FString>> PropertyCategoryMap;
+	
+	for (const FPropertyBagPropertyDesc& Desc : PropertyBag.GetPropertyBagStruct()->GetPropertyDescs())
+	{
+		TArray<FString>& Array = PropertyCategoryMap.Add(&Desc);
+		
+		FString CategoryString = Desc.GetMetaData(UE::StructUtils::Metadata::CategoryName);
+		TArray<FString> CategoriesOfDesc;
+		CategoryString.ParseIntoArray(CategoriesOfDesc, TEXT("|"), true);
+		
+		if (CategoriesOfDesc.Num() > 0)
+		{	
+			Array.Append(CategoriesOfDesc);
+		}
+	}
+	
+	auto GenerateHierarchyRecursive = [&](auto&& Self, const FPropertyBagPropertyDesc& Desc, const TArray<FString>& CategoryChain, UHierarchyElement* Outer) -> void
+	{
+		if (CategoryChain.Num() > 0)
+		{				
+			TArray<UPropertyBagHierarchyCategory*> ExistingCategories;
+			Outer->GetChildrenOfType<UPropertyBagHierarchyCategory>(ExistingCategories, false);
+				
+			FString CurrentCategory = CategoryChain[0];
+			
+			UPropertyBagHierarchyCategory* HierarchyCategory = nullptr;
+		
+			UPropertyBagHierarchyCategory** ExistingHierarchyCategory = ExistingCategories.FindByPredicate([CurrentCategory](UPropertyBagHierarchyCategory* Candidate)
+			{
+				return Candidate->GetCategoryName().ToString().Equals(CurrentCategory);
+			});
+		
+			if (ExistingHierarchyCategory)
+			{
+				HierarchyCategory = *ExistingHierarchyCategory;
+			}
+			else
+			{
+				HierarchyCategory = NewObject<UPropertyBagHierarchyCategory>(Outer, GetHierarchyCategoryType());
+				HierarchyCategory->SetCategoryName(FName(CurrentCategory));
+				Outer->GetChildrenMutable().Add(HierarchyCategory);
+			}
+			
+			TArray<FString> ChildCategoryChain = CategoryChain;
+			ChildCategoryChain.RemoveAt(0);
+			Self(Self, Desc, ChildCategoryChain, HierarchyCategory);
+		}
+		else
+		{
+			TArray<UScriptStruct*> PropertyMetaDataTypes = GetHierarchyPropertyMetaDataTypes(Desc);
+			UPropertyBagHierarchyProperty* HierarchyProperty = NewObject<UPropertyBagHierarchyProperty>(Outer);
+			HierarchyProperty->Initialize(Desc);
+			Outer->GetChildrenMutable().Add(HierarchyProperty);
+			
+			for (UScriptStruct* MetaDataScriptStruct : PropertyMetaDataTypes)
+			{
+				HierarchyProperty->PropertyMetadata.Values.Add(FInstancedStruct(MetaDataScriptStruct));
+			}
+			
+			if (FPropertyBagPropertyMetadata_Common* CommonMetaData = HierarchyProperty->FindPropertyMetaDataOfTypeMutable<FPropertyBagPropertyMetadata_Common>())
+			{
+				if (Desc.HasMetaData(UE::StructUtils::Metadata::Specifiers::ToolTipName))
+				{
+					CommonMetaData->Tooltip = FText::FromString(Desc.GetMetaData(UE::StructUtils::Metadata::Specifiers::ToolTipName));
+				}
+			}
+			
+			if (FPropertyBagPropertyMetadata_Numeric* NumericMetaData = HierarchyProperty->FindPropertyMetaDataOfTypeMutable<FPropertyBagPropertyMetadata_Numeric>())
+			{
+				if (Desc.HasMetaData(UE::StructUtils::Metadata::Specifiers::ClampMinName))
+				{
+					float ClampMinValue;
+					if (LexTryParseString(ClampMinValue, *Desc.GetMetaData(UE::StructUtils::Metadata::Specifiers::ClampMinName)))
+					{
+						NumericMetaData->bUseClampMin = true;
+						NumericMetaData->ClampMin = ClampMinValue;	
+					}
+				}
+				
+				if (Desc.HasMetaData(UE::StructUtils::Metadata::Specifiers::ClampMaxName))
+				{
+					float ClampMaxValue;
+					if (LexTryParseString(ClampMaxValue, *Desc.GetMetaData(UE::StructUtils::Metadata::Specifiers::ClampMaxName)))
+					{
+						NumericMetaData->bUseClampMax = true;
+						NumericMetaData->ClampMax = ClampMaxValue;	
+					}
+				}
+				
+				if (Desc.HasMetaData(UE::StructUtils::Metadata::Specifiers::UIMinName))
+				{
+					float UIMinValue;
+					if (LexTryParseString(UIMinValue, *Desc.GetMetaData(UE::StructUtils::Metadata::Specifiers::UIMinName)))
+					{
+						NumericMetaData->bUseUIMin = true;
+						NumericMetaData->UIMin = UIMinValue;	
+					}
+				}
+				
+				if (Desc.HasMetaData(UE::StructUtils::Metadata::Specifiers::UIMaxName))
+				{
+					float UIMaxValue;
+					if (LexTryParseString(UIMaxValue, *Desc.GetMetaData(UE::StructUtils::Metadata::Specifiers::UIMaxName)))
+					{
+						NumericMetaData->bUseUIMax = true;
+						NumericMetaData->UIMax = UIMaxValue;	
+					}
+				}
+				
+				if (Desc.HasMetaData(UE::StructUtils::Metadata::Specifiers::UnitsName))
+				{
+					FString UnitString = Desc.GetMetaData(UE::StructUtils::Metadata::Specifiers::UnitsName);
+					if (TOptional<EUnit> Unit = FUnitConversion::UnitFromString(*UnitString))
+					{
+						NumericMetaData->bUseUnit = true;
+						NumericMetaData->Unit = Unit.GetValue();
+					}
+				}
+			}
+		}
+	};
+	
+	for (const auto& PropertyData : PropertyCategoryMap)
+	{
+		GenerateHierarchyRecursive(GenerateHierarchyRecursive, *PropertyData.Key, PropertyData.Value, &HierarchyRoot);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

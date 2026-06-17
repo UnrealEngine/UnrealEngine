@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Cassandra;
 using Cassandra.Mapping;
-using EpicGames.Horde.Storage;
+using Jupiter.Common;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
 
@@ -118,6 +118,11 @@ namespace Jupiter.Implementation
 						executionProfile = DefaultProfile;
 						continue;
 					}
+					catch (QueryExecutionException e)
+					{
+						// Other communication issues occurred
+						throw new RemoteServiceException("Error communicating with Scylla", e);
+					}
 
 					break;
 				}
@@ -170,17 +175,26 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, int contentWeight, CancellationToken cancellationToken)
+		public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, ulong compressedSize, ulong rawSize, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("ScyllaContentIdStore.PutContentId").SetAttribute("resource.name", contentId.ToString());
-			if (_scyllaSessionManager.IsScylla)
-			{
-				await _mapper.UpdateAsync<ScyllaContentId>("SET chunks = ? WHERE content_id = ? AND content_weight = ?", blobIdentifiers.Select(id => new ScyllaBlobIdentifier(id)).ToArray(), new ScyllaBlobIdentifier(contentId), contentWeight);
 
-			}
-			else
+			int contentWeight = (int)compressedSize;
+			try
 			{
-				await _mapper.UpdateAsync<CassandraContentId>("SET chunks = ? WHERE content_id = ? AND content_weight = ?", blobIdentifiers.Select(id => id.HashData).ToArray(), contentId.HashData, contentWeight);
+				if (_scyllaSessionManager.IsScylla)
+				{
+					await _mapper.UpdateAsync<ScyllaContentId>("SET chunks = ? WHERE content_id = ? AND content_weight = ?", blobIdentifiers.Select(id => new ScyllaBlobIdentifier(id)).ToArray(), new ScyllaBlobIdentifier(contentId), contentWeight);
+
+				}
+				else
+				{
+					await _mapper.UpdateAsync<CassandraContentId>("SET chunks = ? WHERE content_id = ? AND content_weight = ?", blobIdentifiers.Select(id => id.HashData).ToArray(), contentId.HashData, contentWeight);
+				}
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
 		}
 	}

@@ -93,14 +93,14 @@ namespace UE::AvaPlayableRemoteControl::Private
 				return true;
 			}
 			
-			UE_LOG(LogAvaPlayableRemoteControl, Error,
-				TEXT("Couldn\'t resolve object property \"%s\" in object \"%s\": %s"),
+			UE_LOGF(LogAvaPlayableRemoteControl, Error,
+				"Couldn\'t resolve object property \"%ls\" in object \"%ls\": %ls",
 				*InField->FieldName.ToString(), *FieldBoundObject->GetPathName(), *ErrorText);
 		}
 		else
 		{
-			UE_LOG(LogAvaPlayableRemoteControl, Error,
-				TEXT("Couldn\'t resolve object property \"%s\": Invalid Field Bound Object."),
+			UE_LOGF(LogAvaPlayableRemoteControl, Error,
+				"Couldn\'t resolve object property \"%ls\": Invalid Field Bound Object.",
 				*InField->FieldName.ToString());
 		}
 		return false;
@@ -223,8 +223,8 @@ EAvaPlayableRemoteControlResult UE::AvaPlayableRemoteControl::SetValueOfEntity(c
 	if (!bDeserializationSucceeded && !ReaderBackend.GetLastErrorMessage().IsEmpty())
 	{
 		UObject* FieldBoundObject = Field->GetBoundObject();
-		UE_LOG(LogAvaPlayableRemoteControl, Error,
-			TEXT("Couldn\'t set object property \"%s\" in object \"%s\" - Deserializer Error: %s"),
+		UE_LOGF(LogAvaPlayableRemoteControl, Error,
+			"Couldn\'t set object property \"%ls\" in object \"%ls\" - Deserializer Error: %ls",
 			*Field->FieldName.ToString(), IsValid(FieldBoundObject) ? *FieldBoundObject->GetPathName() : TEXT("[InvalidFieldBoundObject]"),
 			*ReaderBackend.GetLastErrorMessage());
 	}

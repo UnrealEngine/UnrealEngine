@@ -5,7 +5,9 @@
 #include "Hash/xxhash.h"
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
+#include "TraceController.h"
 #include "TraceControlMessages.h"
+#include "TraceController.h"
 
 
 //------------------------------------------------------------------------------------------
@@ -41,12 +43,17 @@ TArray<uint32> ResolveChannelNames(TConstArrayView<StringType> ChannelNames, con
 // FTraceControllerCommands
 //------------------------------------------------------------------------------------------
 
-FTraceControllerCommands::FTraceControllerCommands(const TSharedPtr<IMessageBus>& InMessageBus, FMessageAddress Service)
+FTraceControllerCommands::FTraceControllerCommands(const TSharedPtr<IMessageBus>& InMessageBus, FMessageAddress Service, class FTraceController* Controller)
 	: ServiceAddress(Service)
 {
 	TStringBuilder<128> EndpointName;
 	EndpointName << TEXT("FTraceControllerCommands_") << Service.ToString();
-	MessageEndpoint = FMessageEndpoint::Builder(EndpointName.ToString(), InMessageBus.ToSharedRef());
+	MessageEndpoint = FMessageEndpoint::Builder(EndpointName.ToString(), InMessageBus.ToSharedRef())
+		.Handling<FTraceControlSecureResponse>(Controller, &FTraceController::OnSecureResponse)
+		.Handling<FTraceControlStatus>(Controller, &FTraceController::OnStatus)
+		.Handling<FTraceControlChannelsDesc>(Controller, &FTraceController::OnChannelsDesc)
+		.Handling<FTraceControlChannelsStatus>(Controller, &FTraceController::OnChannelsStatus)
+		.Handling<FTraceControlSettings>(Controller, &FTraceController::OnSettings);
 }
 
 FTraceControllerCommands::~FTraceControllerCommands()
@@ -146,9 +153,31 @@ void FTraceControllerCommands::SetStatNamedEventsEnabled(bool bEnabled)
 	MessageEndpoint->Send(Message, ServiceAddress);
 }
 
+void FTraceControllerCommands::SendStatusUpdateRequest()
+{
+	const auto Message = FMessageEndpoint::MakeMessage<FTraceControlStatusPing>();
+
+	MessageEndpoint->Send(Message, ServiceAddress);
+}
+
+void FTraceControllerCommands::SendChannelUpdateRequest()
+{
+	const auto Message = FMessageEndpoint::MakeMessage<FTraceControlChannelsPing>();
+	Message->KnownChannelCount = ChannelCount;
+
+	MessageEndpoint->Send(Message, ServiceAddress);
+}
+
+void FTraceControllerCommands::SendSettingsUpdateRequest()
+{
+	const auto Message = FMessageEndpoint::MakeMessage<FTraceControlSettingsPing>();
+
+	MessageEndpoint->Send(Message, ServiceAddress);
+}
+
 void FTraceControllerCommands::OnChannelsDesc(const FTraceControlChannelsDesc& Message)
 {
-	const int32 ChannelCount = Message.Channels.Num();
+	ChannelCount = Message.Channels.Num();
 	if (ChannelCount != SettableChannels.Num())
 	{
 		for (int32 ChannelIdx = 0; ChannelIdx < ChannelCount; ++ChannelIdx)
@@ -166,3 +195,14 @@ void FTraceControllerCommands::OnChannelsDesc(const FTraceControlChannelsDesc& M
 		}
 	}
 }
+
+void FTraceControllerCommands::SendSecure(FStringView Channels, bool bExcludeTail)
+{
+	//todo: If we had access to the target we could return here is secure connections
+	//are not supported.
+	const auto Message = FMessageEndpoint::MakeMessage<FTraceControlSecure>();
+	Message->Channels = Channels;
+	Message->bExcludeTail = bExcludeTail;
+	MessageEndpoint->Send(Message, ServiceAddress);
+}
+

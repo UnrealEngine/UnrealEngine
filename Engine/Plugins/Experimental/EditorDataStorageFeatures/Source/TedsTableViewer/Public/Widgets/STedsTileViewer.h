@@ -39,6 +39,7 @@ namespace UE::Editor::DataStorage
 			, _TileStyle(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row"))
 			, _TilePadding(FMargin(0.f))
 			, _ItemAlignment(EListItemAlignment::EvenlyDistributed)
+			, _ShowHiddenRows(false)
 		{
 			
 		}
@@ -73,6 +74,9 @@ namespace UE::Editor::DataStorage
 		// Tile View alignment
 		SLATE_ATTRIBUTE( EListItemAlignment, ItemAlignment )
 
+		// If true, rows tagged with FHideRowFromUITag will still be displayed
+		SLATE_ARGUMENT( bool, ShowHiddenRows )
+
 		SLATE_END_ARGS()
 
 	public:
@@ -100,9 +104,15 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API virtual bool IsSelected(RowHandle InRow) const override;
 
 		TEDSTABLEVIEWER_API virtual bool IsSelectedExclusively(RowHandle InRow) const override;
+		
+		// Sets the Table Identifier (Can be used in case data is dynamic and created post widget init)
+        TEDSTABLEVIEWER_API virtual void SetTableViewerIdentifier(const FName& NewIdentifier) override;
+		
+		// Clear the current QueryStack being displayed, set it to the given node, and recreate the sorting nodes 
+        TEDSTABLEVIEWER_API virtual void SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack) override;
 
 		// Clear the current list of columns being displayed and set it to the given list
-		TEDSTABLEVIEWER_API virtual void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& Columns) override;
+		TEDSTABLEVIEWER_API virtual void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns) override;
 
 		// Add a custom per-row widget to the table viewer (that doesn't necessarily map to a TEDS column)
 		TEDSTABLEVIEWER_API virtual void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn) override;

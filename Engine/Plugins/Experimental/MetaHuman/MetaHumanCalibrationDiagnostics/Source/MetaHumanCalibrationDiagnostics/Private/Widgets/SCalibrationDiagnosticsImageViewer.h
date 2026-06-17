@@ -75,11 +75,12 @@ private:
 	FReply OnDetectButtonClicked();
 	bool DetectForFrame(int32 InFrame);
 	bool IsDetectButtonEnabled() const;
+
 	FText HandleMeanErrorTextBlock() const;
 	FText HandleRMSErrorTextBlock() const;
 	FSlateColor HandleRMSErrorColor() const;
 	FText HandleErrorTextBlock(double InError) const;
-	FSlateColor HandleErrorColor(double InError, double InThreshold) const;
+	FSlateColor HandleErrorColor(double InError, double InMinValue, double InThreshold) const;
 
 	TSharedPtr<SWidget> GetViewToolbarWidget(int32 InCameraIndex);
 	TSharedRef<SWidget> FillDisplayOptionsForViewMenu(int32 InCameraIndex);

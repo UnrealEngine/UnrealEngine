@@ -46,14 +46,8 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"Json"
-				}
-			);
-
-			PublicIncludePathModuleNames.AddRange(
-				new string[]
-				{
-					"VoiceChat",
+					"Json",
+					"VoiceChat"
 				}
 			);
 

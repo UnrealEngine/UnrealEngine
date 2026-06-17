@@ -2,10 +2,10 @@
 
 #include "AnimStateTreeTrait.h"
 
-#include "AnimNextStateTreeContext.h"
+#include "UAFStateTreeTraitContext.h"
 #include "AnimNextStateTreeSchema.h"
 #include "StateTreeExecutionContext.h"
-#include "UAFRigVMComponent.h"
+#include "Script/UAFRigVMComponent.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "TraitCore/NodeInstance.h"
@@ -29,13 +29,7 @@ namespace UE::UAF
 #if ENABLE_ANIM_DEBUG 
 	TAutoConsoleVariable<bool> CVarLogPropertyBindingMemoryPtrInfo(TEXT("a.StateTree.LogPropertyBindingMemoryPtrInfo"), false, TEXT("Log information while generating property binding memory pointer mappings between RigVM and StateTree"));
 #endif //ENABLE_ANIM_DEBUG 
-
-	void FStateTreeTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FTrait::FInstanceData::Construct(Context, Binding);
-		IGarbageCollection::RegisterWithGC(Context, Binding);
-	}
-
+	
 	void FStateTreeTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
 	{
 #if WITH_STATETREE_DEBUG
@@ -49,8 +43,8 @@ namespace UE::UAF
 			FAnimNextGraphInstance* OwnerGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 			if(OwnerGraphInstance && StateTreeExecutionContext.GetLastTickStatus() != EStateTreeRunStatus::Failed)
 			{
-				FAnimNextStateTreeTraitContext TraitContext(*const_cast<FExecutionContext*>(&Context), &Binding);
-				StateTreeExecutionContext.SetContextDataByName(UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName, FStateTreeDataView(FAnimNextStateTreeTraitContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext)));
+				FUAFStateTreeTraitContext TraitContext(*const_cast<FExecutionContext*>(&Context), &Binding);
+				StateTreeExecutionContext.SetContextDataByName(UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName, FStateTreeDataView(FUAFStateTreeTraitContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext)));
 				StateTreeExecutionContext.SetExternalGlobalParameters(&StateTreeExternalParameters);
 
 				StateTreeExecutionContext.SetCollectExternalDataCallback(FOnCollectStateTreeExternalData::CreateLambda([this, &TraitContext]( const FStateTreeExecutionContext& Context, const UStateTree* InStateTree, TArrayView<const FStateTreeExternalDataDesc> ExternalDataDescs, TArrayView<FStateTreeDataView> OutDataViews) -> bool
@@ -60,9 +54,9 @@ namespace UE::UAF
 						const FStateTreeExternalDataDesc& ItemDesc = ExternalDataDescs[Index];
 						if (ItemDesc.Struct != nullptr)
 						{
-							if (ItemDesc.Struct->IsChildOf(FAnimNextStateTreeTraitContext::StaticStruct()))
+							if (ItemDesc.Struct->IsChildOf(FUAFStateTreeTraitContext::StaticStruct()))
 							{
-								OutDataViews[Index] = FStateTreeDataView(FAnimNextStateTreeTraitContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext));
+								OutDataViews[Index] = FStateTreeDataView(FUAFStateTreeTraitContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext));
 							}
 						}
 					}
@@ -75,14 +69,13 @@ namespace UE::UAF
 		}*/	
 #endif
 		FTrait::FInstanceData::Destruct(Context, Binding);
-		IGarbageCollection::UnregisterWithGC(Context, Binding);
 	}
 
 	void FStateTreeTrait::OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 	{
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-		InstanceData->StateTree = SharedData->StateTreeReference.GetStateTree();
+		InstanceData->StateTree = SharedData->GetStateTreeReference(Binding).GetStateTree();
 
 		if (InstanceData->StateTree)
 		{
@@ -100,16 +93,23 @@ namespace UE::UAF
 
 			FStateTreeExecutionContext StateTreeExecutionContext(*Owner, *InstanceData->StateTree, InstanceData->InstanceData);
 
-			FAnimNextStateTreeTraitContext TraitContext(Context, Binding);
-			StateTreeExecutionContext.SetContextDataByName(UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName, FStateTreeDataView(FAnimNextStateTreeTraitContext::StaticStruct(), &TraitContext));
+			FUAFStateTreeTraitContext TraitContext(Context, Binding);
+			StateTreeExecutionContext.SetContextDataByName(UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName, FStateTreeDataView(FUAFStateTreeContext::StaticStruct(), &TraitContext));
 
 			FAnimNextGraphInstance& OwnerGraphInstance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 			StateTreeExecutionContext.SetOuterTraceId(OwnerGraphInstance.GetUniqueId());
 
 #if ENABLE_ANIM_DEBUG 
+			if (!InstanceData->StateTree->IsReadyToRun())
+			{
+				UE_LOGF(LogAnimation, Error, "StateTree cannot be ran, may have failed compilation StateTree: %ls", *InstanceData->StateTree->GetOuter()->GetFName().ToString());
+				StateTreeExecutionContext.Stop(EStateTreeRunStatus::Failed);
+				return;
+			}
+
 			if (!OwnerGraphInstance.LayoutMatches(InstanceData->StateTree->GetDefaultParameters()))
 			{
-				UE_LOG(LogAnimation, Error, TEXT("Anim StateTree Parameter Layout Mismatch: %s - StateTree: %s"), *Owner->GetFName().ToString(), *InstanceData->StateTree->GetOuter()->GetFName().ToString());
+				UE_LOGF(LogAnimation, Error, "Anim StateTree Parameter Layout Mismatch: %ls - StateTree: %ls", *Owner->GetFName().ToString(), *InstanceData->StateTree->GetOuter()->GetFName().ToString());
 				StateTreeExecutionContext.Stop(EStateTreeRunStatus::Failed);
 				return;
 			}
@@ -119,7 +119,7 @@ namespace UE::UAF
 			InstanceData->StateTreeExternalParameters.Reset();
 			
 			TArray<int32> StartPropertyOffsets;
-			FUAFRigVMComponent& RigVMComponent = OwnerGraphInstance.GetComponent<FUAFRigVMComponent>();
+			FUAFRigVMComponent& RigVMComponent = OwnerGraphInstance.GetOrAddComponent<FUAFRigVMComponent>();
 			const FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
 
 			const int32 NumVariables = StateTreeParameters.GetNumPropertiesInBag();
@@ -166,11 +166,11 @@ namespace UE::UAF
 						if (InstanceData->StateTreeExternalParameters.Add(Copy, MemoryPtr))
 						{
 #if ENABLE_ANIM_DEBUG 
-							UE_CLOG(CVarLogPropertyBindingMemoryPtrInfo.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("Mapped: Source: %s\nTarget: %sSize: %i\nOffset: %i\nType: %s"), *Copy.SourceLeafProperty->GetName(), *Copy.TargetLeafProperty->GetName(), Copy.CopySize, RequiredOffset, *FindObject<UEnum>(nullptr, TEXT("/Script/PropertyBindingUtils.EPropertyCopyType"))->GetNameStringByValue(static_cast<int64>(Copy.Type)));
+							UE_CLOGF(CVarLogPropertyBindingMemoryPtrInfo.GetValueOnAnyThread(), LogAnimation, Warning, "Mapped: Source: %ls\nTarget: %lsSize: %i\nOffset: %i\nType: %ls", *Copy.SourceLeafProperty->GetName(), *Copy.TargetLeafProperty->GetName(), Copy.CopySize, RequiredOffset, *FindObject<UEnum>(nullptr, TEXT("/Script/PropertyBindingUtils.EPropertyCopyType"))->GetNameStringByValue(static_cast<int64>(Copy.Type)));
 						}
 						else
 						{
-							UE_CLOG(CVarLogPropertyBindingMemoryPtrInfo.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("Skipped: Source: %s\nTarget: %sSize: %i\nOffset: %i\nType: %s"), *Copy.SourceLeafProperty->GetName(), *Copy.TargetLeafProperty->GetName(), Copy.CopySize, RequiredOffset, *FindObject<UEnum>(nullptr, TEXT("/Script/PropertyBindingUtils.EPropertyCopyType"))->GetNameStringByValue(static_cast<int64>(Copy.Type)));
+							UE_CLOGF(CVarLogPropertyBindingMemoryPtrInfo.GetValueOnAnyThread(), LogAnimation, Warning, "Skipped: Source: %ls\nTarget: %lsSize: %i\nOffset: %i\nType: %ls", *Copy.SourceLeafProperty->GetName(), *Copy.TargetLeafProperty->GetName(), Copy.CopySize, RequiredOffset, *FindObject<UEnum>(nullptr, TEXT("/Script/PropertyBindingUtils.EPropertyCopyType"))->GetNameStringByValue(static_cast<int64>(Copy.Type)));
 #endif // ENABLE_ANIM_DEBUG 
 						}
 					}
@@ -185,9 +185,9 @@ namespace UE::UAF
 					const FStateTreeExternalDataDesc& ItemDesc = ExternalDataDescs[Index];
 					if (ItemDesc.Struct != nullptr)
 					{
-						if (ItemDesc.Struct->IsChildOf(FAnimNextStateTreeTraitContext::StaticStruct()))
+						if (ItemDesc.Struct->IsChildOf(FUAFStateTreeContext::StaticStruct()))
 						{
-							OutDataViews[Index] = FStateTreeDataView(FAnimNextStateTreeTraitContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext));
+							OutDataViews[Index] = FStateTreeDataView(FUAFStateTreeContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext));
 						}
 					}
 				}
@@ -205,7 +205,7 @@ namespace UE::UAF
 	void FStateTreeTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 	{
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-		if (InstanceData->StateTree)
+		if (InstanceData->StateTree && InstanceData->StateTree->IsReadyToRun())
 		{
 			UObject* Owner = GetTransientPackage();
 #if ENABLE_ANIM_DEBUG 
@@ -223,8 +223,8 @@ namespace UE::UAF
 			FAnimNextGraphInstance& OwnerGraphInstance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 			if (StateTreeExecutionContext.GetLastTickStatus() != EStateTreeRunStatus::Failed)
 			{
-				FAnimNextStateTreeTraitContext TraitContext(Context, Binding);
-				StateTreeExecutionContext.SetContextDataByName(UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName, FStateTreeDataView(FAnimNextStateTreeTraitContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext)));
+				FUAFStateTreeTraitContext TraitContext(Context, Binding);
+				StateTreeExecutionContext.SetContextDataByName(UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName, FStateTreeDataView(FUAFStateTreeContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext)));
 				StateTreeExecutionContext.SetExternalGlobalParameters(&InstanceData->StateTreeExternalParameters);
 				StateTreeExecutionContext.SetOuterTraceId(OwnerGraphInstance.GetUniqueId());
 				StateTreeExecutionContext.SetCollectExternalDataCallback(FOnCollectStateTreeExternalData::CreateLambda([this, &TraitContext]( const FStateTreeExecutionContext& Context, const UStateTree* StateTree, TArrayView<const FStateTreeExternalDataDesc> ExternalDataDescs, TArrayView<FStateTreeDataView> OutDataViews) -> bool
@@ -234,9 +234,9 @@ namespace UE::UAF
 						const FStateTreeExternalDataDesc& ItemDesc = ExternalDataDescs[Index];
 						if (ItemDesc.Struct != nullptr)
 						{
-							if (ItemDesc.Struct->IsChildOf(FAnimNextStateTreeTraitContext::StaticStruct()))
+							if (ItemDesc.Struct->IsChildOf(FUAFStateTreeContext::StaticStruct()))
 							{
-								OutDataViews[Index] = FStateTreeDataView(FAnimNextStateTreeTraitContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext));
+								OutDataViews[Index] = FStateTreeDataView(FUAFStateTreeContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext));
 							}
 						}
 					}

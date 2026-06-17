@@ -14,6 +14,7 @@
 #include "ConvexVolume.h"
 #include "HairStrandsDefinitions.h"
 #include "HairStrandsInterface.h"
+#include "ScenePrivateBase.h"
 
 class FLightSceneInfo;
 class FPrimitiveSceneProxy;
@@ -243,7 +244,7 @@ struct FHairStrandsDeepShadowData
 	uint32 AtlasSlotIndex = 0;
 
 	FIntPoint AtlasResolution = FIntPoint::ZeroValue;
-	uint32 LightId = ~0;
+	FLightSceneId LightId;
 	bool bIsLightDirectional = false;
 	FVector3f LightDirection;
 	FVector3f TranslatedLightPosition;
@@ -325,61 +326,6 @@ struct FHairStrandsMacroGroupData
 
 struct FHairStrandsDebugData
 {
-	BEGIN_SHADER_PARAMETER_STRUCT(FWriteParameters, )
-		SHADER_PARAMETER(uint32, Debug_MaxShadingPointCount)
-		SHADER_PARAMETER(uint32, Debug_MaxSampleCount)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, Debug_ShadingPointBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer, Debug_ShadingPointCounter)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, Debug_SampleBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer, Debug_SampleCounter)
-		END_SHADER_PARAMETER_STRUCT()
-
-		BEGIN_SHADER_PARAMETER_STRUCT(FReadParameters, )
-		SHADER_PARAMETER(uint32, Debug_MaxShadingPointCount)
-		SHADER_PARAMETER(uint32, Debug_MaxSampleCount)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, Debug_ShadingPointBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, Debug_ShadingPointCounter)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, Debug_SampleBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, Debug_SampleCounter)
-	END_SHADER_PARAMETER_STRUCT()
-
-	// Plot Data
-	struct ShadingInfo
-	{
-		FVector3f	BaseColor;
-		float		Roughness;
-		FVector3f	T;
-		uint32		SampleCount;
-		FVector3f	V;
-		float		SampleOffset;
-	};
-
-	struct Sample
-	{
-		FVector3f	Direction;
-		float		Pdf;
-		FVector3f	Weights;
-		float		Pad;
-	};
-	static const uint32 MaxShadingPointCount = 32;
-	static const uint32 MaxSampleCount = 1024 * 32;
-
-	struct FPlotData
-	{
-		FRDGBufferRef ShadingPointBuffer = nullptr;
-		FRDGBufferRef ShadingPointCounter = nullptr;
-		FRDGBufferRef SampleBuffer = nullptr;
-		FRDGBufferRef SampleCounter = nullptr;
-	} PlotData;
-
-	bool IsPlotDataValid() const
-	{
-		return PlotData.ShadingPointBuffer && PlotData.ShadingPointCounter && PlotData.SampleBuffer && PlotData.SampleCounter;
-	}
-
-	static FPlotData CreatePlotData(FRDGBuilder& GraphBuilder);
-	static void SetParameters(FRDGBuilder& GraphBuilder, const FPlotData& In, FWriteParameters& Out);
-	static void SetParameters(FRDGBuilder& GraphBuilder, const FPlotData& In, FReadParameters& Out);
 
 	// PPLL debug data
 	struct FPPLLData
@@ -474,8 +420,10 @@ struct FHairStrandsViewStateData
 
 namespace HairStrands
 {
-	TRDGUniformBufferRef<FHairStrandsViewUniformParameters> CreateDefaultHairStrandsViewUniformBuffer(FRDGBuilder& GraphBuilder, FViewInfo& View);
+	TRDGUniformBufferRef<FHairStrandsViewUniformParameters> CreateDefaultHairStrandsViewUniformBuffer(FRDGBuilder& GraphBuilder);
 	TRDGUniformBufferRef<FHairStrandsViewUniformParameters> BindHairStrandsViewUniformParameters(const FViewInfo& View);
+
+	TRDGUniformBufferRef<FVirtualVoxelParameters> CreateDefaultHairStrandsVoxelUniformBuffer(FRDGBuilder& GraphBuilder);
 	TRDGUniformBufferRef<FVirtualVoxelParameters> BindHairStrandsVoxelUniformParameters(const FViewInfo& View);
 
 	bool HasViewHairStrandsData(const FViewInfo& View);
@@ -485,6 +433,7 @@ namespace HairStrands
 	bool HasPositionsChanged(FRDGBuilder& GraphBuilder, const FScene& Scene, const FViewInfo& View);
 	void DrawHitProxies(FRDGBuilder& GraphBuilder, const FScene& Scene, const FViewInfo& View, FInstanceCullingManager& InstanceCullingManager, FRDGTextureRef HitProxyTexture, FRDGTextureRef HitProxyDepthTexture);
 	void DrawEditorSelection(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FIntRect& ViewportRect, FRDGTextureRef SelectionDepthTexture);
+	void DrawCustomDepth(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FIntRect& ViewportRect, FRDGTextureRef CustomDepthTexture);
 
 	// Mesh batch helpers
 	FHairGroupPublicData* GetHairData(const FMeshBatch* In);
@@ -496,7 +445,8 @@ namespace HairStrands
 	// Hair helpers
 	bool HasHairInstanceInScene(const FScene& Scene);
 	bool HasHairCardsVisible(const TArray<FViewInfo>& Views);
-	bool HasHairStrandsVisible(const TArray<FViewInfo>& Views);
+	bool HasHairStrandsVisible(TArrayView<const FViewInfo> Views);
+	bool IsHairStrandsVF(const FVertexFactoryType* InVFType);
 
 	void AddVisibleShadowCastingLight(const FScene& Scene, TArray<FViewInfo>& Views, const FLightSceneInfo* LightSceneInfo);
 

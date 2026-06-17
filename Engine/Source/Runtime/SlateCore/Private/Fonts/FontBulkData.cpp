@@ -35,7 +35,7 @@ void UFontBulkData::Initialize(const FString& InFontFilename)
 	}
 	else
 	{
-		UE_LOG(LogSlate, Warning, TEXT("Failed to load font data from '%s'"), *InFontFilename);
+		UE_LOGF(LogSlate, Warning, "Failed to load font data from '%ls'", *InFontFilename);
 	}
 }
 

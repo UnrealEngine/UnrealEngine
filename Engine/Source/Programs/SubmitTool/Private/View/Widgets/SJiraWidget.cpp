@@ -87,7 +87,7 @@ void SJiraWidget::Open(const FTag* InTargetTag)
 			.MinWidth(850)
 			.MinHeight(400);
 
-		ParentWindow->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateLambda([](const TSharedRef<SWindow>& Window) {Window->HideWindow(); }));
+		ParentWindow->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateLambda([this](const TSharedRef<SWindow>& Window) { Window->HideWindow(); }));
 		FSlateApplication::Get().AddWindowAsNativeChild(ParentWindow.ToSharedRef(), MainWindow.ToSharedRef(), false);
 
 		FDeprecateSlateVector2D NewPosition = MainWindow->GetPositionInScreen();
@@ -125,6 +125,7 @@ TSharedPtr<SWidget> SJiraWidget::BuildCredentialsWidget()
 			.AutoHeight()
 			[
 				SNew(SHorizontalBox)
+				.Visibility_Lambda([this]() { return ModelInterface->GetParameters().JiraParameters.OAuthClientId.IsEmpty() ? EVisibility::All : EVisibility::Collapsed; })
 				+SHorizontalBox::Slot()
 				.AutoWidth()
 				.HAlign(EHorizontalAlignment::HAlign_Center)
@@ -144,6 +145,7 @@ TSharedPtr<SWidget> SJiraWidget::BuildCredentialsWidget()
 			.AutoHeight()
 			[
 				SNew(SHorizontalBox)
+				.Visibility_Lambda([this]() { return ModelInterface->GetParameters().JiraParameters.OAuthClientId.IsEmpty() ? EVisibility::All : EVisibility::Collapsed; })
 				+SHorizontalBox::Slot()
 				.AutoWidth()
 				.HAlign(EHorizontalAlignment::HAlign_Center)
@@ -158,6 +160,16 @@ TSharedPtr<SWidget> SJiraWidget::BuildCredentialsWidget()
 				[
 					PasswordField.ToSharedRef()
 				]				
+			]			
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			.HAlign(EHorizontalAlignment::HAlign_Center)
+			.VAlign(EVerticalAlignment::VAlign_Center)
+			.Padding(5)
+			[				
+				SNew(STextBlock)
+				.Visibility_Lambda([this]() { return ModelInterface->GetParameters().JiraParameters.OAuthClientId.IsEmpty() ? EVisibility::Collapsed : EVisibility::All; })
+				.Text(FText::FromString(TEXT("Authentication with Atlassian OAuth is needed.")))				
 			]
 			+SVerticalBox::Slot()
 			.AutoHeight()
@@ -402,8 +414,19 @@ TSharedPtr<SWidget> SJiraWidget::BuildIssuesWidget()
 
 FReply SJiraWidget::Login()
 {
-	ModelInterface->SetLogin(UsernameField->GetText().ToString(), PasswordField->GetText().ToString());
-	JiraService.Pin()->FetchJiraTickets(true);
+	if (ModelInterface->GetParameters().JiraParameters.OAuthClientId.IsEmpty())
+	{
+		ModelInterface->SetLogin(UsernameField->GetText().ToString(), PasswordField->GetText().ToString());
+	}
+	else
+	{
+		JiraService.Pin()->ObtainOAuth([this](bool bSuccess) {
+			if (bSuccess)
+			{
+				JiraService.Pin()->FetchJiraTickets(true);
+			}
+		});
+	}
 
 	return FReply::Handled();
 }
@@ -480,12 +503,17 @@ void SJiraWidget::ProcessIssueSelected(TSharedPtr<FJiraIssue> InIssue)
 		}
 
 		ModelInterface->SetTagValues(*TargetTag, CurrentValues);
+		ModelInterface->ValidateCLDescription();
 	}
 }
 
 FReply SJiraWidget::OnCloseClicked()
 {
-	this->ParentWindow->HideWindow();
+	if (ModelInterface != nullptr)
+	{
+		ModelInterface->ValidateCLDescription();
+	}
+	ParentWindow->HideWindow();
 	return FReply::Handled();
 }
 

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 namespace UnrealBuildTool.Rules
 {
     public class OptimusCore : ModuleRules
@@ -7,6 +8,8 @@ namespace UnrealBuildTool.Rules
         public OptimusCore(ReadOnlyTargetRules Target) : base(Target)
 		{
 			NumIncludedBytesPerUnityCPPOverride = 688128; // best unity size found from using UBT ProfileUnitySizes mode
+
+			PrivateIncludePaths.Add(Path.Combine(EngineDirectory, "Source/Runtime/Renderer/Private"));
 
             PublicDependencyModuleNames.AddRange(
 				new string[]

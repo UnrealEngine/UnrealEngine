@@ -9,6 +9,7 @@
 #include "MuR/System.h"
 #include "Templates/SharedPointer.h"
 #include "HAL/PlatformMath.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Tasks/Task.h"
 
 #define UE_API MUTABLETOOLS_API
@@ -27,7 +28,7 @@ namespace UE::Mutable::Private
     class NodeTransformedObject;
 
 	/** Arguments are Texture ID, output generated texture and a "run immediately" flag. */
-	typedef TFunction<UE::Tasks::FTask(int32, TSharedPtr<TSharedPtr<FImage>>, bool)> FReferencedImageResourceFunc;
+	typedef TFunction<UE::Tasks::FTask(PASSTHROUGH_ID, TSharedPtr<TManagedPtr<FImage>>, bool)> FReferencedImageResourceFunc;
 
 	/** Arguments are 
 	* - Mesh ID, 
@@ -35,7 +36,7 @@ namespace UE::Mutable::Private
 	* - output generated mesh 
 	* - "run immediately" flag. 
 	*/
-	typedef TFunction<UE::Tasks::FTask(int32, const FString&, TSharedPtr<TSharedPtr<FMesh>>, bool)> FReferencedMeshResourceFunc;
+	typedef TFunction<UE::Tasks::FTask(PASSTHROUGH_ID, const FString&, TSharedPtr<TManagedPtr<FMesh>>, bool)> FReferencedMeshResourceFunc;
 
     /** Options used to compile the models with a compiler. */
     class CompilerOptions : public RefCounted
@@ -60,21 +61,12 @@ namespace UE::Mutable::Private
         //!
         UE_API void SetIgnoreStates( bool bIgnore );
 
-        //! If enabled, the disk will be used as temporary memory. This will make the compilation
-        //! process very slow, but will be able to compile very large models.
-        UE_API void SetUseDiskCache( bool bEnabled );
-
 		//! Set the quality for the image compression algorithms. The level value is used internally
 		//! with FSystem::SetImagecompressionQuality
 		UE_API void SetImageCompressionQuality(int32 Quality);
 
-		/** Set the image tiling strategy :
-		 * If 0 (default) there is no tiling. Otherwise, images will be generated in tiles of the given size or less, and assembled afterwards as a final step.
-		 */
-		UE_API void SetImageTiling(int32 Tiling);
-
         //! 
-        UE_API void SetDataPackingStrategy( int32 MinTextureResidentMipCount, uint64 EmbeddedDataBytesLimit, uint64 PackagedDataBytesLimit);
+        UE_API void SetDataPackingStrategy( int32 MinTextureResidentMipCount, uint64 EmbeddedDataBytesLimit);
 
 		/** If enabled it will make sure that the object is compile to generate smaller mips of the images. */
 		UE_API void SetEnableProgressiveImages(bool bEnabled);
@@ -85,8 +77,7 @@ namespace UE::Mutable::Private
 		/** */
 		UE_API void SetReferencedResourceCallback(const FReferencedImageResourceFunc&, const FReferencedMeshResourceFunc&);
 
-        UE_API void SetDisableImageGeneration(bool bDisabled);
-        UE_API void SetDisableMeshGeneration(bool bDisabled);
+        UE_API void SetDisableMaterialGeneration(bool bDisabled);
 
         //! Different data packing strategies
         enum class TextureLayoutStrategy : uint8
@@ -103,9 +94,6 @@ namespace UE::Mutable::Private
 
         //! 
         static UE_API const char* GetTextureLayoutStrategyName( TextureLayoutStrategy s );
-
-		/** Output some stats about the complete compilation to the log. */
-		UE_API void LogStats() const;
 
         //-----------------------------------------------------------------------------------------
         // Interface pattern
@@ -161,7 +149,7 @@ namespace UE::Mutable::Private
         UE_API Compiler( Ptr<CompilerOptions> Options, TFunction<void()>& InWaitCallback );
 
         //! Compile the expression into a run-time model.
-		UE_API TSharedPtr<FModel> Compile( const Ptr<Node>& pNode );
+		UE_API TSharedPtr<FModel> Compile( const Ptr<Node>& pNode, TMap<FOperation::ADDRESS, FInstancedStruct>& ExternalOperations);
 
         //! Return the log of messages of all the compile operations executed so far.
         UE_API TSharedPtr<FErrorLog> GetLog() const;

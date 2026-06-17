@@ -53,7 +53,7 @@ void FThreadProvider::AddThread(uint32 Id, const TCHAR* Name, EThreadPriority Pr
 			ThreadInfo->Name = Session.StoreString(Name);
 		}
 
-		if (!FCString::Strcmp(Name, TEXT("RHIThread"))) //-V1051
+		if (!FCString::Strcmp(Name, TEXT("RHIThread")))
 		{
 			const TCHAR* GroupName = Session.StoreString(TEXT("Render"));
 			SetThreadGroup(Id, GroupName);

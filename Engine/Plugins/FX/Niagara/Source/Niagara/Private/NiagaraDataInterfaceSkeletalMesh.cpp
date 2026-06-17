@@ -30,6 +30,10 @@
 #include "CachedGeometry.h"
 #include "SkeletalRenderPublic.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceSkeletalMesh)
 
 #define LOCTEXT_NAMESPACE "NiagaraDataInterfaceSkeletalMesh"
@@ -60,6 +64,14 @@ struct FNiagaraSkelMeshDIFunctionVersion
 
 namespace NDISkelMeshLocal
 {
+	static bool GUseNewResetRequired = true;
+	static FAutoConsoleVariableRef CUseNewResetRequired(
+		TEXT("fx.Niagara.Rollback.SkeletalMeshDI.UseNewResetRequired"),
+		GUseNewResetRequired,
+		TEXT("Rollback console variable to use the old reset required detection vs the new one which is more concise."),
+		ECVF_Default
+	);
+
 	static FName NAME_GetPreSkinnedLocalBounds("GetPreSkinnedLocalBounds");
 
 	static const TCHAR* CommonShaderFile = TEXT("/Plugin/FX/Niagara/Private/NiagaraDataInterfaceSkeletalMesh.ush");
@@ -130,7 +142,7 @@ namespace NDISkelMeshLocal
 			case ENDISkelMesh_GpuUniformSamplingFormat::Limited_23_9:
 				return TriangleCount * 1;
 			default:
-				UE_LOG(LogNiagara, Fatal, TEXT("GpuUniformSamplingFormat %d is invalid"), Format);
+				UE_LOGF(LogNiagara, Fatal, "GpuUniformSamplingFormat %d is invalid", Format);
 				return 0;
 		}
 	}
@@ -190,18 +202,35 @@ namespace NDISkelMeshLocal
 				break;
 			}
 			default:
-				UE_LOG(LogNiagara, Fatal, TEXT("GpuUniformSamplingFormat %d is invalid"), Format);
+				UE_LOGF(LogNiagara, Fatal, "GpuUniformSamplingFormat %d is invalid", Format);
 				break;
 		}
 	}
 
 	// Calculate which tick group the skeletal mesh component will be ready by
-	ETickingGroup GetComponentTickGroup(USkeletalMeshComponent* Component)
+	ETickingGroup GetComponentTickGroup(USkinnedMeshComponent* SkinnedComponent, USkeletalMeshComponent* SkeletalComponent)
 	{
-		const ETickingGroup ComponentTickGroup = FMath::Max(Component->PrimaryComponentTick.TickGroup, Component->PrimaryComponentTick.EndTickGroup);
-		const ETickingGroup PhysicsTickGroup = Component->bBlendPhysics ? FMath::Max(ComponentTickGroup, TG_EndPhysics) : ComponentTickGroup;
+		const ETickingGroup ComponentTickGroup = FMath::Max(SkinnedComponent->PrimaryComponentTick.TickGroup, SkinnedComponent->PrimaryComponentTick.EndTickGroup);
+		const ETickingGroup PhysicsTickGroup = SkeletalComponent && SkeletalComponent->bBlendPhysics ? FMath::Max(ComponentTickGroup, TG_EndPhysics) : ComponentTickGroup;
 		const ETickingGroup ClampedTickGroup = FMath::Clamp(ETickingGroup(PhysicsTickGroup + 1), NiagaraFirstTickGroup, NiagaraLastTickGroup);
 		return ClampedTickGroup;
+	}
+
+	// Returns a pair where first is the number of lods and second is the first available LOD
+	static const TTuple<int32, int32> GetStreamingLODData(const USkinnedAsset* SkinnedMesh)
+	{
+		const FStreamableRenderResourceState& SRRState = SkinnedMesh->GetStreamableResourceState();
+		if (SRRState.IsValid())
+		{
+			const int32 NumValidLODs = FMath::Min(SRRState.NumRequestedLODs, SRRState.NumResidentLODs);
+			const int32 CurrentFirstLOD = SRRState.LODCountToAssetFirstLODIdx(NumValidLODs);
+			return MakeTuple(NumValidLODs, CurrentFirstLOD);
+		}
+		else if (FSkeletalMeshRenderData* RenderData = SkinnedMesh->GetResourceForRendering())
+		{
+			return MakeTuple(RenderData->LODRenderData.Num(), 0);
+		}
+		return MakeTuple(0, 0);
 	}
 }
 
@@ -222,14 +251,14 @@ float FSkeletalMeshSamplingRegionAreaWeightedSampler::GetWeights(TArray<float>& 
 {
 	check(Owner);
 
-	USkeletalMesh* SkelMesh = Owner->SkeletalMesh.Get();
-	if (SkelMesh == nullptr)
+	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Owner->WeakSkinnedMesh.Get());
+	if (SkeletalMesh == nullptr)
 	{
 		OutWeights.Empty();
 		return 0.0f;
 	}
 
-	check(SkelMesh->IsValidLODIndex(Owner->GetLODIndex()));
+	check(SkeletalMesh->IsValidLODIndex(Owner->GetLODIndex()));
 
 	float Total = 0.0f;
 	int32 NumUsedRegions = Owner->SamplingRegionIndices.Num();
@@ -240,7 +269,7 @@ float FSkeletalMeshSamplingRegionAreaWeightedSampler::GetWeights(TArray<float>& 
 		return 0.0f;
 	}
 
-	const FSkeletalMeshSamplingInfo& SamplingInfo = SkelMesh->GetSamplingInfo();
+	const FSkeletalMeshSamplingInfo& SamplingInfo = SkeletalMesh->GetSamplingInfo();
 	OutWeights.Empty(NumUsedRegions);
 	for (int32 i = 0; i < NumUsedRegions; ++i)
 	{
@@ -305,16 +334,16 @@ void FSkeletalMeshSkinningData::RegisterUser(FSkeletalMeshSkinningDataUsage Usag
 {
 	FRWScopeLock Lock(RWGuard, SLT_Write);
 
-	USkeletalMeshComponent* SkelComp = MeshComp.Get();
-	check(SkelComp);
+	USkinnedMeshComponent* SkinnedComponent = WeakMeshComponent.Get();
+	check(SkinnedComponent);
 
-	USkeletalMesh* SkelMesh = SkelComp->GetSkeletalMeshAsset();
+	USkinnedAsset* SkinnedMesh = SkinnedComponent->GetSkinnedAsset();
 	int32 LODIndex = 0;
 	int32 NumLODInfo = 1;
 
-	if (SkelMesh != nullptr)
+	if (SkinnedMesh != nullptr)
 	{
-		NumLODInfo = SkelMesh->GetLODNum();
+		NumLODInfo = SkinnedMesh->GetLODNum();
 		LODIndex = Usage.GetLODIndex();
 		check(LODIndex != INDEX_NONE);
 		check(LODIndex < NumLODInfo);
@@ -337,7 +366,7 @@ void FSkeletalMeshSkinningData::RegisterUser(FSkeletalMeshSkinningDataUsage Usag
 	if (bNeedsDataImmediately)
 	{
 		check(IsInGameThread());
-		const int32 NumExpectedTransforms = SkelMesh ? SkelMesh->GetRefBasesInvMatrix().Num() : 0;
+		const int32 NumExpectedTransforms = SkinnedMesh ? SkinnedMesh->GetRefBasesInvMatrix().Num() : 0;
 		if (CurrBoneRefToLocals().Num() != NumExpectedTransforms || CurrComponentTransforms().Num() != NumExpectedTransforms)
 		{
 			UpdateBoneTransforms();
@@ -354,12 +383,35 @@ void FSkeletalMeshSkinningData::RegisterUser(FSkeletalMeshSkinningDataUsage Usag
 			PrevComponentTransforms() = CurrComponentTransforms();
 		}
 
-		if (Usage.NeedPreSkinnedVerts() && CurrSkinnedPositions(LODIndex).Num() == 0 && SkelMesh && SkelMesh->GetLODInfo(LODIndex)->bAllowCPUAccess)
+		if (Usage.NeedPreSkinnedVerts() && CurrSkinnedPositions(LODIndex).Num() == 0 && SkinnedMesh && SkinnedMesh->GetLODInfo(LODIndex)->bAllowCPUAccess)
 		{
-			FSkeletalMeshLODRenderData& SkelMeshLODData = SkelMesh->GetResourceForRendering()->LODRenderData[LODIndex];
-			FSkinWeightVertexBuffer* SkinWeightBuffer = SkelComp->GetSkinWeightBuffer(LODIndex);
-			USkeletalMeshComponent::ComputeSkinnedPositions(SkelComp, CurrSkinnedPositions(LODIndex), CurrBoneRefToLocals(), SkelMeshLODData, *SkinWeightBuffer);
-			USkeletalMeshComponent::ComputeSkinnedTangentBasis(SkelComp, CurrSkinnedTangentBasis(LODIndex), CurrBoneRefToLocals(), SkelMeshLODData, *SkinWeightBuffer);
+			TRefCountPtr<const FSkeletalMeshLODRenderData> SkelMeshLODData = &SkinnedMesh->GetResourceForRendering()->LODRenderData[LODIndex];
+			FSkinWeightVertexBuffer* SkinWeightBuffer = SkinnedComponent->GetSkinWeightBuffer(LODIndex);
+			if (USkeletalMeshComponent* SkeletalComponent = Cast<USkeletalMeshComponent>(SkinnedComponent))
+			{
+				USkeletalMeshComponent::ComputeSkinnedPositions(SkeletalComponent, CurrSkinnedPositions(LODIndex), CurrBoneRefToLocals(), *SkelMeshLODData, *SkinWeightBuffer);
+				USkeletalMeshComponent::ComputeSkinnedTangentBasis(SkeletalComponent, CurrSkinnedTangentBasis(LODIndex), CurrBoneRefToLocals(), *SkelMeshLODData, *SkinWeightBuffer);
+			}
+			else
+			{
+				//-TODO: Not supported currently
+				//USkinnedMeshComponent::ComputeSkinnedPositions(SkinnedComponent, CurrSkinnedPositions(LODIndex), CurrBoneRefToLocals(), SkelMeshLODData, *SkinWeightBuffer);
+				//USkinnedMeshComponent::ComputeSkinnedTangentBasis(SkinnedComponent, CurrSkinnedTangentBasis(LODIndex), CurrBoneRefToLocals(), SkelMeshLODData, *SkinWeightBuffer);
+				const int32 NumVertices = SkelMeshLODData->GetNumVertices();
+
+				TArray<FVector3f>& OutPositions = CurrSkinnedPositions(LODIndex);
+				TArray<FVector3f>& OutTangents = CurrSkinnedTangentBasis(LODIndex);
+
+				OutPositions.SetNumUninitialized(NumVertices);
+				OutTangents.SetNumUninitialized(NumVertices * 3);
+				for (int32 i = 0; i < NumVertices; ++i)
+				{
+					OutPositions[i] = FVector3f::ZeroVector;
+					OutTangents[i * 3 + 0] = FVector3f::XAxisVector;
+					OutTangents[i * 3 + 1] = FVector3f::YAxisVector;
+					OutTangents[i * 3 + 2] = FVector3f::ZAxisVector;
+				}
+			}
 
 			//Prime the previous positions if they're missing
 			if (PrevSkinnedPositions(LODIndex).Num() != CurrSkinnedPositions(LODIndex).Num())
@@ -385,8 +437,8 @@ void FSkeletalMeshSkinningData::UnregisterUser(FSkeletalMeshSkinningDataUsage Us
 
 	int32 LODIndex = 0;
 
-	USkeletalMeshComponent* SkelComp = MeshComp.Get();
-	if (SkelComp && SkelComp->GetSkeletalMeshAsset())
+	USkinnedMeshComponent* SkinnedComp = WeakMeshComponent.Get();
+	if (SkinnedComp && SkinnedComp->GetSkinnedAsset())
 	{
 		LODIndex = Usage.GetLODIndex();
 	}
@@ -425,11 +477,11 @@ bool FSkeletalMeshSkinningData::IsUsed() const
 
 void FSkeletalMeshSkinningData::UpdateBoneTransforms()
 {
-	USkeletalMeshComponent* SkelComp = MeshComp.Get();
-	check(SkelComp);
+	USkinnedMeshComponent* SkinnedComponent = WeakMeshComponent.Get();
+	check(SkinnedComponent);
 
-	const USkeletalMesh* SkelMesh = SkelComp->GetSkeletalMeshAsset();
-	if (SkelMesh == nullptr)
+	const USkinnedAsset* SkinnedMesh = SkinnedComponent->GetSkinnedAsset();
+	if (SkinnedMesh == nullptr)
 	{
 		return;
 	}
@@ -437,18 +489,19 @@ void FSkeletalMeshSkinningData::UpdateBoneTransforms()
 	TArray<FMatrix44f>& CurrBones = CurrBoneRefToLocals();
 	TArray<FTransform3f>& CurrTransforms = CurrComponentTransforms();
 
-	if (USkinnedMeshComponent* LeaderComponent = SkelComp->LeaderPoseComponent.Get())
+	if (USkinnedMeshComponent* LeaderComponent = SkinnedComponent->LeaderPoseComponent.Get())
 	{
-		const TArray<int32>& LeaderBoneMap = SkelComp->GetLeaderBoneMap();
+		const TArray<int32>& LeaderBoneMap = SkinnedComponent->GetLeaderBoneMap();
 		const int32 NumBones = LeaderBoneMap.Num();
 
 		if (NumBones == 0)
 		{
-			// This case indicates an invalid leader pose component (e.g. no skeletal mesh)
-			CurrBones.Empty(SkelMesh->GetRefSkeleton().GetNum());
-			CurrBones.AddDefaulted(SkelMesh->GetRefSkeleton().GetNum());
-			CurrTransforms.Empty(SkelMesh->GetRefSkeleton().GetNum());
-			CurrTransforms.AddDefaulted(SkelMesh->GetRefSkeleton().GetNum());
+			// This case indicates an invalid leader pose component (e.g. no skinned mesh)
+			const int32 RefNumBones = SkinnedMesh->GetRefSkeleton().GetNum();
+			CurrBones.Empty(RefNumBones);
+			CurrBones.AddDefaulted(RefNumBones);
+			CurrTransforms.Empty(RefNumBones);
+			CurrTransforms.AddDefaulted(RefNumBones);
 		}
 		else
 		{
@@ -471,8 +524,8 @@ void FSkeletalMeshSkinningData::UpdateBoneTransforms()
 
 				if ( !bFoundLeader)
 				{
-					const int32 ParentIndex = SkelMesh->GetRefSkeleton().GetParentIndex(BoneIndex);
-					FTransform3f BoneTransform = (FTransform3f)SkelMesh->GetRefSkeleton().GetRefBonePose()[BoneIndex];
+					const int32 ParentIndex = SkinnedMesh->GetRefSkeleton().GetParentIndex(BoneIndex);
+					FTransform3f BoneTransform = FTransform3f(SkinnedMesh->GetRefSkeleton().GetRefBonePose()[BoneIndex]);
 					if ((ParentIndex >= 0) && (ParentIndex < BoneIndex))
 					{
 						BoneTransform = BoneTransform * CurrTransforms[ParentIndex];
@@ -480,9 +533,9 @@ void FSkeletalMeshSkinningData::UpdateBoneTransforms()
 					CurrTransforms[BoneIndex] = BoneTransform;
 				}
 
-				if (SkelMesh->GetRefBasesInvMatrix().IsValidIndex(BoneIndex))
+				if (SkinnedMesh->GetRefBasesInvMatrix().IsValidIndex(BoneIndex))
 				{
-					CurrBones[BoneIndex] = SkelMesh->GetRefBasesInvMatrix()[BoneIndex] * CurrTransforms[BoneIndex].ToMatrixWithScale();
+					CurrBones[BoneIndex] = SkinnedMesh->GetRefBasesInvMatrix()[BoneIndex] * CurrTransforms[BoneIndex].ToMatrixWithScale();
 				}
 				else
 				{
@@ -493,8 +546,8 @@ void FSkeletalMeshSkinningData::UpdateBoneTransforms()
 	}
 	else
 	{
-		SkelComp->CacheRefToLocalMatrices(CurrBones);
-		CurrTransforms = UE::LWC::ConvertArrayType<FTransform3f>(SkelComp->GetComponentSpaceTransforms());	// LWC_TODO: Perf pessimization
+		SkinnedComponent->CacheRefToLocalMatrices(CurrBones);
+		CurrTransforms = UE::LWC::ConvertArrayType<FTransform3f>(SkinnedComponent->GetComponentSpaceTransforms());	// LWC_TODO: Perf pessimization
 	}
 }
 
@@ -502,8 +555,9 @@ bool FSkeletalMeshSkinningData::Tick(float InDeltaSeconds, bool bRequirePreskin)
 {
 	FRWScopeLock Lock(RWGuard, SLT_Write);
 
-	USkeletalMeshComponent* SkelComp = MeshComp.Get();
-	check(SkelComp);
+	USkinnedMeshComponent* SkinnedComponent = WeakMeshComponent.Get();
+	check(SkinnedComponent);
+
 	DeltaSeconds = InDeltaSeconds;
 	CurrIndex ^= 1;
 
@@ -523,24 +577,50 @@ bool FSkeletalMeshSkinningData::Tick(float InDeltaSeconds, bool bRequirePreskin)
 		PrevComponentTransforms() = CurrComponentTransforms();
 	}
 
-	if (bRequirePreskin && SkelComp->GetSkeletalMeshAsset() != nullptr)
+	if (bRequirePreskin && SkinnedComponent->GetSkinnedAsset() != nullptr)
 	{
-		const USkeletalMesh* SkeletalMesh = SkelComp->GetSkeletalMeshAsset();
-		const FSkeletalMeshRenderData* RenderData = SkeletalMesh->GetResourceForRendering();
+		USkeletalMeshComponent* SkeletalComponent = Cast<USkeletalMeshComponent>(SkinnedComponent);
+		const USkinnedAsset* SkinnedMesh = SkinnedComponent->GetSkinnedAsset();
+		const FSkeletalMeshRenderData* RenderData = SkinnedMesh->GetResourceForRendering();
 		check(RenderData);
 
 		for (int32 LODIndex = RenderData->PendingFirstLODIdx; LODIndex < LODData.Num(); ++LODIndex)
 		{
 			FLODData& LOD = LODData[LODIndex];
-			if (LOD.PreSkinnedVertsUsers > 0 && SkeletalMesh->GetLODInfo(LODIndex)->bAllowCPUAccess)
+			if (LOD.PreSkinnedVertsUsers > 0 && SkinnedMesh->GetLODInfo(LODIndex)->bAllowCPUAccess)
 			{
 				// Increment ref count to prevent stream out for happening while we are processing the CPU data.
 				TRefCountPtr<const FSkeletalMeshLODRenderData> SkelMeshLODData = &RenderData->LODRenderData[LODIndex];
-				//TODO: If we pass the sections in the usage too, we can probably skin a minimal set of verts just for the used regions.
-				FSkinWeightVertexBuffer* SkinWeightBuffer = SkelComp->GetSkinWeightBuffer(LODIndex);
-				USkeletalMeshComponent::ComputeSkinnedPositions(SkelComp, CurrSkinnedPositions(LODIndex), CurrBoneRefToLocals(), *SkelMeshLODData, *SkinWeightBuffer);
-				USkeletalMeshComponent::ComputeSkinnedTangentBasis(SkelComp, CurrSkinnedTangentBasis(LODIndex), CurrBoneRefToLocals(), *SkelMeshLODData, *SkinWeightBuffer);
-				//check(CurrSkinnedPositions(LODIndex).Num() == SkelMeshLODData.NumVertices);
+
+				if (SkeletalComponent)
+				{
+					//TODO: If we pass the sections in the usage too, we can probably skin a minimal set of verts just for the used regions.
+					FSkinWeightVertexBuffer* SkinWeightBuffer = SkeletalComponent->GetSkinWeightBuffer(LODIndex);
+					USkeletalMeshComponent::ComputeSkinnedPositions(SkeletalComponent, CurrSkinnedPositions(LODIndex), CurrBoneRefToLocals(), *SkelMeshLODData, *SkinWeightBuffer);
+					USkeletalMeshComponent::ComputeSkinnedTangentBasis(SkeletalComponent, CurrSkinnedTangentBasis(LODIndex), CurrBoneRefToLocals(), *SkelMeshLODData, *SkinWeightBuffer);
+					//check(CurrSkinnedPositions(LODIndex).Num() == SkelMeshLODData.NumVertices);
+				}
+				else
+				{
+					//-TODO: Not supported currently
+					//USkinnedMeshComponent::ComputeSkinnedPositions(SkinnedComponent, CurrSkinnedPositions(LODIndex), CurrBoneRefToLocals(), SkelMeshLODData, *SkinWeightBuffer);
+					//USkinnedMeshComponent::ComputeSkinnedTangentBasis(SkinnedComponent, CurrSkinnedTangentBasis(LODIndex), CurrBoneRefToLocals(), SkelMeshLODData, *SkinWeightBuffer);
+					const int32 NumVertices = SkelMeshLODData->GetNumVertices();
+
+					TArray<FVector3f>& OutPositions = CurrSkinnedPositions(LODIndex);
+					TArray<FVector3f>& OutTangents = CurrSkinnedTangentBasis(LODIndex);
+
+					OutPositions.SetNumUninitialized(NumVertices);
+					OutTangents.SetNumUninitialized(NumVertices * 3);
+					for (int32 i = 0; i < NumVertices; ++i)
+					{
+						OutPositions[i] = FVector3f::ZeroVector;
+						OutTangents[i * 3 + 0] = FVector3f::XAxisVector;
+						OutTangents[i * 3 + 1] = FVector3f::YAxisVector;
+						OutTangents[i * 3 + 2] = FVector3f::ZAxisVector;
+					}
+				}
+
 				//Prime the previous positions if they're missing
 				if (PrevSkinnedPositions(LODIndex).Num() != CurrSkinnedPositions(LODIndex).Num())
 				{
@@ -560,7 +640,7 @@ bool FSkeletalMeshSkinningData::Tick(float InDeltaSeconds, bool bRequirePreskin)
 
 //////////////////////////////////////////////////////////////////////////
 
-FSkeletalMeshSkinningDataHandle FNDI_SkeletalMesh_GeneratedData::GetCachedSkinningData(TWeakObjectPtr<USkeletalMeshComponent>& Component, FSkeletalMeshSkinningDataUsage Usage, bool bNeedsDataImmediately)
+FSkeletalMeshSkinningDataHandle FNDI_SkeletalMesh_GeneratedData::GetCachedSkinningData(TWeakObjectPtr<USkinnedMeshComponent> Component, FSkeletalMeshSkinningDataUsage Usage, bool bNeedsDataImmediately)
 {
 	check(Component.Get() != nullptr);
 
@@ -590,7 +670,7 @@ void FNDI_SkeletalMesh_GeneratedData::Tick(ETickingGroup TickGroup, float DeltaS
 
 	// We may want to look at separating out how we manage the ticks here
 	//-OPT: Move into different arrays per tick group, manage promotions, demotions, etc, or add ourselves as a subsequent of the component's tick
-	TArray<TWeakObjectPtr<USkeletalMeshComponent>, TInlineAllocator<32>> ToRemove;
+	TArray<TWeakObjectPtr<USkinnedMeshComponent>, TInlineAllocator<32>> ToRemove;
 	TArray<FSkeletalMeshSkinningData*, TInlineAllocator<32>> ToTickBonesOnly;
 	TArray<FSkeletalMeshSkinningData*, TInlineAllocator<32>> ToTickPreskin;
 	const bool bForceTick = TickGroup == NiagaraLastTickGroup;
@@ -598,9 +678,9 @@ void FNDI_SkeletalMesh_GeneratedData::Tick(ETickingGroup TickGroup, float DeltaS
 	ToTickBonesOnly.Reserve(CachedSkinningData.Num());
 	ToTickPreskin.Reserve(CachedSkinningData.Num());
 
-	for (TPair<TWeakObjectPtr<USkeletalMeshComponent>, TSharedPtr<FSkeletalMeshSkinningData>>& Pair : CachedSkinningData)
+	for (TPair<TWeakObjectPtr<USkinnedMeshComponent>, TSharedPtr<FSkeletalMeshSkinningData>>& Pair : CachedSkinningData)
 	{
-		USkeletalMeshComponent* Component = Pair.Key.Get();
+		USkinnedMeshComponent* SkinnedComponent = Pair.Key.Get();
 		TSharedPtr<FSkeletalMeshSkinningData>& SkinningData = Pair.Value;
 
 		if ( TickGroup == NiagaraFirstTickGroup )
@@ -609,7 +689,7 @@ void FNDI_SkeletalMesh_GeneratedData::Tick(ETickingGroup TickGroup, float DeltaS
 		}
 
 		// Should remove?
-		if ( (Component == nullptr) || SkinningData.IsUnique() || !SkinningData->IsUsed() )
+		if ( (SkinnedComponent == nullptr) || SkinningData.IsUnique() || !SkinningData->IsUsed() )
 		{
 			ToRemove.Add(Pair.Key);
 			continue;
@@ -623,7 +703,8 @@ void FNDI_SkeletalMesh_GeneratedData::Tick(ETickingGroup TickGroup, float DeltaS
 		// Has ticked or can be ticked
 		if (bForceTick == false)
 		{
-			const ETickingGroup PrereqTickGroup = NDISkelMeshLocal::GetComponentTickGroup(Component);
+			USkeletalMeshComponent* SkeletalComponent = Cast<USkeletalMeshComponent>(SkinnedComponent);
+			const ETickingGroup PrereqTickGroup = NDISkelMeshLocal::GetComponentTickGroup(SkinnedComponent, SkeletalComponent);
 			if ( PrereqTickGroup > TickGroup )
 			{
 				continue;
@@ -646,7 +727,7 @@ void FNDI_SkeletalMesh_GeneratedData::Tick(ETickingGroup TickGroup, float DeltaS
 		}
 	}
 
-	for (TWeakObjectPtr<USkeletalMeshComponent> Key : ToRemove)
+	for (TWeakObjectPtr<USkinnedMeshComponent> Key : ToRemove)
 	{
 		CachedSkinningData.Remove(Key);
 	}
@@ -714,7 +795,7 @@ void FNDI_SkeletalMesh_GeneratedData::Tick(ETickingGroup TickGroup, float DeltaS
 	}
 }
 
-FSkeletalMeshUvMappingHandle FNDI_SkeletalMesh_GeneratedData::GetCachedUvMapping(TWeakObjectPtr<USkeletalMesh>& MeshObject, int32 InLodIndex, int32 InUvSetIndex, FMeshUvMappingUsage Usage, bool bNeedsDataImmediately)
+FSkeletalMeshUvMappingHandle FNDI_SkeletalMesh_GeneratedData::GetCachedUvMapping(TWeakObjectPtr<USkinnedAsset> MeshObject, int32 InLodIndex, int32 InUvSetIndex, FMeshUvMappingUsage Usage, bool bNeedsDataImmediately)
 {
 	check(MeshObject.Get() != nullptr);
 
@@ -751,7 +832,7 @@ FSkeletalMeshUvMappingHandle FNDI_SkeletalMesh_GeneratedData::GetCachedUvMapping
 }
 
 
-FSkeletalMeshConnectivityHandle FNDI_SkeletalMesh_GeneratedData::GetCachedConnectivity(TWeakObjectPtr<USkeletalMesh>& MeshObject, int32 InLodIndex, FSkeletalMeshConnectivityUsage Usage, bool bNeedsDataImmediately)
+FSkeletalMeshConnectivityHandle FNDI_SkeletalMesh_GeneratedData::GetCachedConnectivity(TWeakObjectPtr<USkinnedAsset> MeshObject, int32 InLodIndex, FSkeletalMeshConnectivityUsage Usage, bool bNeedsDataImmediately)
 {
 	check(MeshObject.Get() != nullptr);
 
@@ -815,7 +896,7 @@ void FSkeletalMeshGpuSpawnStaticBuffers::Initialise(FNDISkeletalMesh_InstanceDat
 
 	if (InstData)
 	{
-		SceneComponent = InstData->SceneComponent;
+		WeakSceneComponent = InstData->WeakSceneComponent;
 
 		SkeletalMeshSamplingLODBuiltData = MeshSamplingLODBuiltData;
 		bUseGpuUniformlyDistributedSampling = InstData->bIsGpuUniformlyDistributedSampling;
@@ -827,11 +908,11 @@ void FSkeletalMeshGpuSpawnStaticBuffers::Initialise(FNDISkeletalMesh_InstanceDat
 		// TODO: Bring these back when we can know if they are for sure sampling from them. Disabled for now to suppress log spam
 		//if (TriangleCount == 0)
 		//{
-		//	UE_LOG(LogNiagara, Warning, TEXT("FSkeletalMeshGpuSpawnStaticBuffers> TriangleCount(0) is invalid for SkelMesh(%s) System(%s)"), *GetFullNameSafe(InstData->SkeletalMesh.Get()), *GetFullNameSafe(SystemInstance->GetSystem()));
+		//	UE_LOGF(LogNiagara, Warning, "FSkeletalMeshGpuSpawnStaticBuffers> TriangleCount(0) is invalid for SkelMesh(%ls) System(%ls)", *GetFullNameSafe(InstData->SkeletalMesh.Get()), *GetFullNameSafe(SystemInstance->GetSystem()));
 		//}
 		//if (VertexCount == 0)
 		//{
-		//	UE_LOG(LogNiagara, Warning, TEXT("FSkeletalMeshGpuSpawnStaticBuffers> VertexCount(0) is invalid for SkelMesh(%s) System(%s)"), *GetFullNameSafe(InstData->SkeletalMesh.Get()), *GetFullNameSafe(SystemInstance->GetSystem()));
+		//	UE_LOGF(LogNiagara, Warning, "FSkeletalMeshGpuSpawnStaticBuffers> VertexCount(0) is invalid for SkelMesh(%ls) System(%ls)", *GetFullNameSafe(InstData->SkeletalMesh.Get()), *GetFullNameSafe(SystemInstance->GetSystem()));
 		//}
 
 		if (bUseGpuUniformlyDistributedSampling)
@@ -840,7 +921,7 @@ void FSkeletalMeshGpuSpawnStaticBuffers::Initialise(FNDISkeletalMesh_InstanceDat
 			const int32 NumAreaSamples = SkeletalMeshSamplingLODBuiltData->AreaWeightedTriangleSampler.GetNumEntries();
 			if (NumAreaSamples != TriangleCount)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("FSkeletalMeshGpuSpawnStaticBuffers> AreaWeighted Triangle Sampling Count (%d) does not match triangle count (%d), disabling uniform sampling for SkelMesh(%s) System(%s)"), NumAreaSamples, TriangleCount, *GetFullNameSafe(InstData->SkeletalMesh.Get()), *GetFullNameSafe(SystemInstance->GetSystem()));
+				UE_LOGF(LogNiagara, Warning, "FSkeletalMeshGpuSpawnStaticBuffers> AreaWeighted Triangle Sampling Count (%d) does not match triangle count (%d), disabling uniform sampling for SkelMesh(%ls) System(%ls)", NumAreaSamples, TriangleCount, *GetFullNameSafe(InstData->WeakSkinnedMesh.Get()), *GetFullNameSafe(SystemInstance->GetSystem()));
 				bUseGpuUniformlyDistributedSampling = false;
 			}
 		}
@@ -863,45 +944,48 @@ void FSkeletalMeshGpuSpawnStaticBuffers::Initialise(FNDISkeletalMesh_InstanceDat
 		// Create triangle / vertex region sampling data
 		if (InstData->SamplingRegionIndices.Num() > 0)
 		{
-			const FSkeletalMeshSamplingInfo& SamplingInfo = InstData->SkeletalMesh->GetSamplingInfo();
-
-			// Count required regions
-			bSamplingRegionsAllAreaWeighted = true;
-			NumSamplingRegionTriangles = 0;
-			NumSamplingRegionVertices = 0;
-
-			for (const int32 RegionIndex : InstData->SamplingRegionIndices)
+			if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InstData->WeakSkinnedMesh.Get()))
 			{
-				const FSkeletalMeshSamplingRegionBuiltData& SamplingRegionBuildData = SamplingInfo.GetRegionBuiltData(RegionIndex);
-				NumSamplingRegionTriangles += SamplingRegionBuildData.TriangleIndices.Num();
-				NumSamplingRegionVertices += SamplingRegionBuildData.Vertices.Num();
-				bSamplingRegionsAllAreaWeighted &= SamplingRegionBuildData.AreaWeightedSampler.GetNumEntries() == SamplingRegionBuildData.TriangleIndices.Num();
-			}
+				const FSkeletalMeshSamplingInfo& SamplingInfo = SkeletalMesh->GetSamplingInfo();
 
-			// Build buffers
-			SampleRegionsProbAlias.AddUninitialized(NDISkelMeshLocal::GetProbAliasDWORDSize(NumSamplingRegionTriangles));
-			SampleRegionsTriangleIndicies.Reserve(NumSamplingRegionTriangles);
-			SampleRegionsVertices.Reserve(NumSamplingRegionVertices);
+				// Count required regions
+				bSamplingRegionsAllAreaWeighted = true;
+				NumSamplingRegionTriangles = 0;
+				NumSamplingRegionVertices = 0;
 
-			int32 RegionOffset = 0;
-			int32 PABufferOffset = 0;
-			for (const int32 RegionIndex : InstData->SamplingRegionIndices)
-			{
-				const FSkeletalMeshSamplingRegionBuiltData& SamplingRegionBuildData = SamplingInfo.GetRegionBuiltData(RegionIndex);
-				if (bSamplingRegionsAllAreaWeighted)
+				for (const int32 RegionIndex : InstData->SamplingRegionIndices)
 				{
-					NDISkelMeshLocal::PackProbAlias(SampleRegionsProbAlias.GetData() + PABufferOffset, SamplingRegionBuildData.AreaWeightedSampler, RegionOffset);
-					PABufferOffset += NDISkelMeshLocal::GetProbAliasDWORDSize(SamplingRegionBuildData.AreaWeightedSampler.GetNumEntries());
+					const FSkeletalMeshSamplingRegionBuiltData& SamplingRegionBuildData = SamplingInfo.GetRegionBuiltData(RegionIndex);
+					NumSamplingRegionTriangles += SamplingRegionBuildData.TriangleIndices.Num();
+					NumSamplingRegionVertices += SamplingRegionBuildData.Vertices.Num();
+					bSamplingRegionsAllAreaWeighted &= SamplingRegionBuildData.AreaWeightedSampler.GetNumEntries() == SamplingRegionBuildData.TriangleIndices.Num();
 				}
-				for (int v : SamplingRegionBuildData.TriangleIndices)
+
+				// Build buffers
+				SampleRegionsProbAlias.AddUninitialized(NDISkelMeshLocal::GetProbAliasDWORDSize(NumSamplingRegionTriangles));
+				SampleRegionsTriangleIndicies.Reserve(NumSamplingRegionTriangles);
+				SampleRegionsVertices.Reserve(NumSamplingRegionVertices);
+
+				int32 RegionOffset = 0;
+				int32 PABufferOffset = 0;
+				for (const int32 RegionIndex : InstData->SamplingRegionIndices)
 				{
-					SampleRegionsTriangleIndicies.Add(v / 3);
+					const FSkeletalMeshSamplingRegionBuiltData& SamplingRegionBuildData = SamplingInfo.GetRegionBuiltData(RegionIndex);
+					if (bSamplingRegionsAllAreaWeighted)
+					{
+						NDISkelMeshLocal::PackProbAlias(SampleRegionsProbAlias.GetData() + PABufferOffset, SamplingRegionBuildData.AreaWeightedSampler, RegionOffset);
+						PABufferOffset += NDISkelMeshLocal::GetProbAliasDWORDSize(SamplingRegionBuildData.AreaWeightedSampler.GetNumEntries());
+					}
+					for (int v : SamplingRegionBuildData.TriangleIndices)
+					{
+						SampleRegionsTriangleIndicies.Add(v / 3);
+					}
+					for (int v : SamplingRegionBuildData.Vertices)
+					{
+						SampleRegionsVertices.Add(v);
+					}
+					RegionOffset += SamplingRegionBuildData.TriangleIndices.Num();
 				}
-				for (int v : SamplingRegionBuildData.Vertices)
-				{
-					SampleRegionsVertices.Add(v);
-				}
-				RegionOffset += SamplingRegionBuildData.TriangleIndices.Num();
 			}
 		}
 	}
@@ -1171,17 +1255,6 @@ void FSkeletalMeshGpuSpawnStaticBuffers::ReleaseRHI()
 
 //////////////////////////////////////////////////////////////////////////
 //FSkeletalMeshGpuSpawnProxy
-
-FSkeletalMeshGpuDynamicBufferProxy::FSkeletalMeshGpuDynamicBufferProxy()
-{
-	//
-}
-
-FSkeletalMeshGpuDynamicBufferProxy::~FSkeletalMeshGpuDynamicBufferProxy()
-{
-	//
-}
-
 void FSkeletalMeshGpuDynamicBufferProxy::Initialise(const FReferenceSkeleton& RefSkel, const FSkeletalMeshLODRenderData& SkeletalMeshLODRenderData, uint32 InSamplingSocketCount)
 {
 	SectionBoneCount = 0;
@@ -1199,10 +1272,13 @@ void FSkeletalMeshGpuDynamicBufferProxy::InitRHI(FRHICommandListBase& RHICmdList
 #if STATS
 	ensure(GPUMemoryUsage == 0);
 #endif
+	const uint32 SectionBufferNumElements	= 3u * FMath::Max(1u, SectionBoneCount);
+	const uint32 SamplingBufferNumElements	= 3u * FMath::Max(1u, SamplingBoneCount + SamplingSocketCount);
+
 	for (FSkeletalBuffer& Buffer : RWBufferBones)
 	{
 		const FRHIBufferCreateDesc SectionBufferDesc =
-			FRHIBufferCreateDesc::CreateVertex<FVector4f>(TEXT("SkeletalMeshGpuDynamicBuffer"), 3 * SectionBoneCount)
+			FRHIBufferCreateDesc::CreateVertex<FVector4f>(TEXT("SkeletalMeshGpuDynamicBuffer"), SectionBufferNumElements)
 			.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Dynamic)
 			.DetermineInitialState();
 
@@ -1215,7 +1291,7 @@ void FSkeletalMeshGpuDynamicBufferProxy::InitRHI(FRHICommandListBase& RHICmdList
 		);
 
 		const FRHIBufferCreateDesc SamplingBufferDesc =
-			FRHIBufferCreateDesc::CreateVertex<FVector4f>(TEXT("SkeletalMeshGpuDynamicBuffer"), 3 * (SamplingBoneCount + SamplingSocketCount))
+			FRHIBufferCreateDesc::CreateVertex<FVector4f>(TEXT("SkeletalMeshGpuDynamicBuffer"), SamplingBufferNumElements)
 			.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Dynamic)
 			.DetermineInitialState();
 
@@ -1228,8 +1304,8 @@ void FSkeletalMeshGpuDynamicBufferProxy::InitRHI(FRHICommandListBase& RHICmdList
 		);
 
 #if STATS
-		GPUMemoryUsage += sizeof(FVector4f) * 3 * SectionBoneCount;
-		GPUMemoryUsage += sizeof(FVector4f) * 2 * (SamplingBoneCount + SamplingSocketCount);
+		GPUMemoryUsage += sizeof(FVector4f) * SectionBufferNumElements;
+		GPUMemoryUsage += sizeof(FVector4f) * SamplingBufferNumElements;
 #endif
 	}
 #if STATS
@@ -1256,22 +1332,22 @@ void FSkeletalMeshGpuDynamicBufferProxy::ReleaseRHI()
 void FSkeletalMeshGpuDynamicBufferProxy::NewFrame(const FNDISkeletalMesh_InstanceData* InstanceData, int32 LODIndex)
 {
 	// Grab Skeletal Component / Mesh, we must have a mesh at minimum to set the data
-	USkeletalMeshComponent* SkelComp = nullptr;
-	USkeletalMesh* SkelMesh = nullptr;
+	USkinnedMeshComponent* SkinnedComponent = nullptr;
+	USkinnedAsset* SkinnedMesh = nullptr;
 	if (InstanceData != nullptr)
 	{
-		SkelComp = Cast<USkeletalMeshComponent>(InstanceData->SceneComponent.Get());
-		if ( SkelComp != nullptr )
+		SkinnedComponent = Cast<USkinnedMeshComponent>(InstanceData->WeakSceneComponent.Get());
+		if (SkinnedComponent != nullptr )
 		{
-			SkelMesh = SkelComp->GetSkeletalMeshAsset();
+			SkinnedMesh = SkinnedComponent->GetSkinnedAsset();
 		}
-		if (SkelMesh == nullptr)
+		if (SkinnedMesh == nullptr)
 		{
-			SkelMesh = InstanceData->SkeletalMesh.Get();
+			SkinnedMesh = InstanceData->WeakSkinnedMesh.Get();
 		}
 	}
 
-	if ( SkelMesh == nullptr )
+	if (SkinnedMesh == nullptr )
 	{
 		return;
 	}
@@ -1287,7 +1363,7 @@ void FSkeletalMeshGpuDynamicBufferProxy::NewFrame(const FNDISkeletalMesh_Instanc
 			check(BoneTransforms.Num() == SamplingBoneCount);
 
 			// Fill AllSectionsRefToLocalMatrices
-			TIndirectArray<FSkeletalMeshLODRenderData>& LODRenderDataArray = SkelMesh->GetResourceForRendering()->LODRenderData;
+			TIndirectArray<FSkeletalMeshLODRenderData>& LODRenderDataArray = SkinnedMesh->GetResourceForRendering()->LODRenderData;
 			check(0 <= LODIndex && LODIndex < LODRenderDataArray.Num());
 			FSkeletalMeshLODRenderData& LODRenderData = LODRenderDataArray[LODIndex];
 			TArray<FSkelMeshRenderSection>& Sections = LODRenderData.RenderSections;
@@ -1310,7 +1386,7 @@ void FSkeletalMeshGpuDynamicBufferProxy::NewFrame(const FNDISkeletalMesh_Instanc
 					const int32 BoneIndex = Section.BoneMap[m];
 					const FTransform& BoneTransform = BoneTransforms[BoneIndex];
 					// LWC_TODO: precision loss
-					const FMatrix44f BoneMatrix = SkelMesh->GetRefBasesInvMatrix().IsValidIndex(BoneIndex) ? SkelMesh->GetRefBasesInvMatrix()[BoneIndex] * (FMatrix44f)BoneTransform.ToMatrixWithScale() : (FMatrix44f)BoneTransform.ToMatrixWithScale();
+					const FMatrix44f BoneMatrix = SkinnedMesh->GetRefBasesInvMatrix().IsValidIndex(BoneIndex) ? SkinnedMesh->GetRefBasesInvMatrix()[BoneIndex] * (FMatrix44f)BoneTransform.ToMatrixWithScale() : (FMatrix44f)BoneTransform.ToMatrixWithScale();
 					BoneMatrix.To3x4MatrixTranspose(&AllSectionsRefToLocalMatrices[Float4Count].X);
 					Float4Count += 3;
 				}
@@ -1343,12 +1419,12 @@ void FSkeletalMeshGpuDynamicBufferProxy::NewFrame(const FNDISkeletalMesh_Instanc
 		};
 
 	// If we have a component pull transforms from component otherwise grab from skel mesh
-	if (SkelComp)
+	if (SkinnedComponent)
 	{
-		if (USkinnedMeshComponent* LeaderComponent = SkelComp->LeaderPoseComponent.Get())
+		if (USkinnedMeshComponent* LeaderComponent = SkinnedComponent->LeaderPoseComponent.Get())
 		{
 			const FReferenceSkeleton* ReferenceSkeleton = nullptr;
-			const TArray<int32>& LeaderBoneMap = SkelComp->GetLeaderBoneMap();
+			const TArray<int32>& LeaderBoneMap = SkinnedComponent->GetLeaderBoneMap();
 			const int32 NumBones = LeaderBoneMap.Num();
 
 			TArray<FTransform> TempBoneTransforms;
@@ -1361,7 +1437,7 @@ void FSkeletalMeshGpuDynamicBufferProxy::NewFrame(const FNDISkeletalMesh_Instanc
 			}
 			else
 			{
-				ReferenceSkeleton = &SkelMesh->GetRefSkeleton();
+				ReferenceSkeleton = &SkinnedMesh->GetRefSkeleton();
 				const TArray<FTransform>& LeaderTransforms = LeaderComponent->GetComponentSpaceTransforms();
 				for (int32 BoneIndex=0; BoneIndex < NumBones; ++BoneIndex)
 				{
@@ -1388,16 +1464,23 @@ void FSkeletalMeshGpuDynamicBufferProxy::NewFrame(const FNDISkeletalMesh_Instanc
 		}
 		else
 		{
-			const TArray<FTransform>& ComponentTransforms = SkelComp->GetComponentSpaceTransforms();
+			const TArray<FTransform>& ComponentTransforms = SkinnedComponent->GetComponentSpaceTransforms();
 			if (ComponentTransforms.Num() > 0)
 			{
-				FillBuffers(ComponentTransforms, &SkelMesh->GetRefSkeleton());
+				FillBuffers(ComponentTransforms, &SkinnedMesh->GetRefSkeleton());
 			}
 			else
 			{
 				// Trying to catch cause of this case in the wild. Not supposed to be possible with a valid skeletal mesh
-				ensureMsgf(false, TEXT("NiagaraSkelMeshDI: Mesh has no ComponentSpaceTransforms. Component - %s (Registered: %s, Flags: %d), Mesh - %s (Flags: %d)"),
-					*GetFullNameSafe(SkelComp), SkelComp->IsRegistered() ? TEXT("Yes") : TEXT("No"), SkelComp->GetFlags(), *GetFullNameSafe(SkelMesh), SkelMesh->GetFlags());
+				ensureMsgf(
+					false,
+					TEXT("NiagaraSkelMeshDI: Mesh has no ComponentSpaceTransforms. Component - %s (Registered: %s, Flags: %d), Mesh - %s (Flags: %d)"),
+					*GetFullNameSafe(SkinnedComponent),
+					SkinnedComponent && SkinnedComponent->IsRegistered() ? TEXT("Yes") : TEXT("No"),
+					SkinnedComponent ? SkinnedComponent->GetFlags() : 0,
+					*GetFullNameSafe(SkinnedMesh),
+					SkinnedMesh ? SkinnedMesh->GetFlags() : 0
+				);
 
 				TArray<FTransform> TempBoneTransforms;
 				TempBoneTransforms.AddDefaulted(SamplingBoneCount);
@@ -1408,11 +1491,11 @@ void FSkeletalMeshGpuDynamicBufferProxy::NewFrame(const FNDISkeletalMesh_Instanc
 	else
 	{
 		//-TODO: Opt and combine with MaterPoseComponent
-		const FReferenceSkeleton* ReferenceSkeleton = &SkelMesh->GetRefSkeleton();
+		const FReferenceSkeleton* ReferenceSkeleton = &SkinnedMesh->GetRefSkeleton();
 		TArray<FTransform> TempBoneTransforms;
 		TempBoneTransforms.Reserve(SamplingBoneCount);
 
-		const TArray<FTransform>& RefTransforms = SkelMesh->GetRefSkeleton().GetRefBonePose();
+		const TArray<FTransform>& RefTransforms = SkinnedMesh->GetRefSkeleton().GetRefBonePose();
 		for (int32 i=0; i < RefTransforms.Num(); ++i)
 		{
 			FTransform BoneTransform = RefTransforms[i];
@@ -1438,17 +1521,23 @@ void FSkeletalMeshGpuDynamicBufferProxy::NewFrame(const FNDISkeletalMesh_Instanc
 			// Copy bone remap data matrices
 			{
 				const uint32 NumBytes = AllSectionsRefToLocalMatrices.Num() * sizeof(FVector4f);
-				void* DstData = RHICmdList.LockBuffer(ThisProxy->GetRWBufferBone().SectionBuffer, 0, NumBytes, RLM_WriteOnly);
-				FMemory::Memcpy(DstData, AllSectionsRefToLocalMatrices.GetData(), NumBytes);
-				RHICmdList.UnlockBuffer(ThisProxy->GetRWBufferBone().SectionBuffer);
+				if (NumBytes > 0)
+				{
+					void* DstData = RHICmdList.LockBuffer(ThisProxy->GetRWBufferBone().SectionBuffer, 0, NumBytes, RLM_WriteOnly);
+					FMemory::Memcpy(DstData, AllSectionsRefToLocalMatrices.GetData(), NumBytes);
+					RHICmdList.UnlockBuffer(ThisProxy->GetRWBufferBone().SectionBuffer);
+				}
 			}
 
 			// Copy bone sampling data
 			{
 				const uint32 NumBytes = BoneSamplingData.Num() * sizeof(FVector4f);
-				FVector4f* DstData = reinterpret_cast<FVector4f*>(RHICmdList.LockBuffer(ThisProxy->GetRWBufferBone().SamplingBuffer, 0, NumBytes, RLM_WriteOnly));
-				FMemory::Memcpy(DstData, BoneSamplingData.GetData(), NumBytes);
-				RHICmdList.UnlockBuffer(ThisProxy->GetRWBufferBone().SamplingBuffer);
+				if (NumBytes > 0)
+				{
+					FVector4f* DstData = reinterpret_cast<FVector4f*>(RHICmdList.LockBuffer(ThisProxy->GetRWBufferBone().SamplingBuffer, 0, NumBytes, RLM_WriteOnly));
+					FMemory::Memcpy(DstData, BoneSamplingData.GetData(), NumBytes);
+					RHICmdList.UnlockBuffer(ThisProxy->GetRWBufferBone().SamplingBuffer);
+				}
 			}
 		}
 	);
@@ -1518,64 +1607,73 @@ void UNiagaraDataInterfaceSkeletalMesh::ProvidePerInstanceDataForRenderThread(vo
 	Data->ConnectivityBuffer = SourceData->Connectivity.GetProxy();
 }
 
-USkeletalMesh* UNiagaraDataInterfaceSkeletalMesh::GetSkeletalMesh(FNiagaraSystemInstance* SystemInstance, USceneComponent* AttachComponent, TWeakObjectPtr<USceneComponent>& SceneComponent, USkeletalMeshComponent*& FoundSkelComp, FNDISkeletalMesh_InstanceData* InstData)
+USkinnedAsset* UNiagaraDataInterfaceSkeletalMesh::GetSkinnedMesh(FNiagaraSystemInstance* SystemInstance, USceneComponent* AttachComponent, TWeakObjectPtr<USceneComponent>& SceneComponent, USkinnedMeshComponent*& FoundSkinnedComponent, FNDISkeletalMesh_InstanceData* InstData)
 {
-	auto IsValidComponent = [&](const USkeletalMeshComponent* Component, bool bAllowNullMesh=false)
-	{
-		return IsValid(Component) && (bAllowNullMesh || IsValid(Component->GetSkeletalMeshAsset())) &&
-			(ComponentTags.IsEmpty()
-			|| ComponentTags.ContainsByPredicate([&](const FName& Tag) { return Tag == NAME_None || Component->ComponentHasTag(Tag); }));
-	};
+	UClass* TargetComponentClass = OptionalComponentClass.Get() ? OptionalComponentClass.Get() : USkeletalMeshComponent::StaticClass();
+
+	auto ConvertToValidComponent =
+		[&](USceneComponent* Component, bool bAllowNullMesh=false) -> USkinnedMeshComponent*
+		{
+			if (IsValid(Component) && Component->IsA(TargetComponentClass) )
+			{
+				USkinnedMeshComponent* SkinnedComponent = CastChecked<USkinnedMeshComponent>(Component);
+				if ((bAllowNullMesh || IsValid(SkinnedComponent->GetSkinnedAsset())) &&
+					(ComponentTags.IsEmpty() || ComponentTags.ContainsByPredicate([&](const FName& Tag) { return Tag == NAME_None || Component->ComponentHasTag(Tag); })))
+				{
+					return SkinnedComponent;
+				}
+			}
+			return nullptr;
+		};
 
 	// Helper to scour an actor (or its parents) for a valid skeletal mesh component
-	auto FindActorSkelMeshComponent = [&](AActor* Actor, bool bRecurseParents = false) -> USkeletalMeshComponent*
-	{
-		if (ASkeletalMeshActor* SkelMeshActor = Cast<ASkeletalMeshActor>(Actor))
+	auto FindActorSkelMeshComponent =
+		[&](AActor* Actor, bool bRecurseParents = false) -> USkinnedMeshComponent*
 		{
-			USkeletalMeshComponent* Comp = SkelMeshActor->GetSkeletalMeshComponent();
-			if (IsValidComponent(Comp, true))
+			if (ASkeletalMeshActor* SkelMeshActor = Cast<ASkeletalMeshActor>(Actor))
 			{
-				return Comp;
-			}
-		}
-
-		// Fall back on any valid component on the actor
-		while (Actor)
-		{
-			if (USceneComponent* ActorRootComponent = Actor->GetRootComponent())
-			{
-				TArray<USceneComponent*> ActorComponents;
-				ActorRootComponent->GetChildrenComponents(true /*bIncludeAllDescendants*/, ActorComponents);
-				ActorComponents.Insert(ActorRootComponent, 0);
-
-				for (USceneComponent* SceneComponent : ActorComponents)
+				USkinnedMeshComponent* Comp = SkelMeshActor->GetSkeletalMeshComponent();
+				if (ConvertToValidComponent(Comp, true))
 				{
-					if (USkeletalMeshComponent* SkeletalComp = Cast<USkeletalMeshComponent>(SceneComponent))
-					{
-						if (IsValidComponent(SkeletalComp))
-						{
-							return SkeletalComp;
-						}
-					}
+					return Comp;
 				}
 			}
 
-			if (bRecurseParents)
+			// Fall back on any valid component on the actor
+			while (Actor)
 			{
-				Actor = Actor->GetParentActor();
-			}
-			else
-			{
-				break;
-			}
-		}
+				if (USceneComponent* ActorRootComponent = Actor->GetRootComponent())
+				{
+					TArray<USceneComponent*> ActorComponents;
+					ActorRootComponent->GetChildrenComponents(true /*bIncludeAllDescendants*/, ActorComponents);
+					ActorComponents.Insert(ActorRootComponent, 0);
 
-		return nullptr;
-	};
+					for (USceneComponent* SceneComponent : ActorComponents)
+					{
+						if (USkinnedMeshComponent* SkinnedComponent = ConvertToValidComponent(SceneComponent))
+						{
+							return SkinnedComponent;
+						}
+					}
+				}
+
+				if (bRecurseParents)
+				{
+					Actor = Actor->GetParentActor();
+				}
+				else
+				{
+					break;
+				}
+			}
+
+			return nullptr;
+		};
 
 	const bool bTrySource = SourceMode == ENDISkeletalMesh_SourceMode::Default || SourceMode == ENDISkeletalMesh_SourceMode::Source;
 	const bool bTryAttachParent = SourceMode == ENDISkeletalMesh_SourceMode::Default || SourceMode == ENDISkeletalMesh_SourceMode::AttachParent;
 	const bool bTryDefaultMesh = SourceMode == ENDISkeletalMesh_SourceMode::Default || SourceMode == ENDISkeletalMesh_SourceMode::DefaultMeshOnly;
+	const bool bTryChildren = SourceMode == ENDISkeletalMesh_SourceMode::ChildrenOnly;
 
 	if (MeshUserParameter.Parameter.IsValid() && InstData && SystemInstance != nullptr)
 	{
@@ -1589,20 +1687,20 @@ USkeletalMesh* UNiagaraDataInterfaceSkeletalMesh::GetSkeletalMesh(FNiagaraSystem
 			{
 				if (IsValid(UserSkelMeshComp))
 				{
-					FoundSkelComp = UserSkelMeshComp;
+					FoundSkinnedComponent = UserSkelMeshComp;
 				}
 			}
 			else if (AActor* Actor = Cast<AActor>(UserParamObject))
 			{
-				FoundSkelComp = FindActorSkelMeshComponent(Actor);
+				FoundSkinnedComponent = FindActorSkelMeshComponent(Actor);
 			}
 			else
 			{
 				//We have a valid, non-null UObject parameter type but it is not a type we can use to get a skeletal mesh from.
-				UE_LOG(LogNiagara, Warning, TEXT("SkeletalMesh data interface using object parameter with invalid type. Skeletal Mesh Data Interfaces can only get a valid mesh from SkeletalMeshComponents, SkeletalMeshActors or Actors."));
-				UE_LOG(LogNiagara, Warning, TEXT("Invalid Parameter : %s"), *UserParamObject->GetFullName());
-				UE_LOG(LogNiagara, Warning, TEXT("Niagara Component : %s"), *GetFullNameSafe(Cast<UNiagaraComponent>(AttachComponent)));
-				UE_LOG(LogNiagara, Warning, TEXT("System : %s"), *GetFullNameSafe(SystemInstance->GetSystem()));
+				UE_LOGF(LogNiagara, Warning, "SkeletalMesh data interface using object parameter with invalid type. Skeletal Mesh Data Interfaces can only get a valid mesh from SkeletalMeshComponents, SkeletalMeshActors or Actors.");
+				UE_LOGF(LogNiagara, Warning, "Invalid Parameter : %ls", *UserParamObject->GetFullName());
+				UE_LOGF(LogNiagara, Warning, "Niagara Component : %ls", *GetFullNameSafe(Cast<UNiagaraComponent>(AttachComponent)));
+				UE_LOGF(LogNiagara, Warning, "System : %ls", *GetFullNameSafe(SystemInstance->GetSystem()));
 			}
 		}
 		else
@@ -1612,47 +1710,58 @@ USkeletalMesh* UNiagaraDataInterfaceSkeletalMesh::GetSkeletalMesh(FNiagaraSystem
 	}
 	else if (bTrySource && IsValid(SourceComponent))
 	{
-		FoundSkelComp = SourceComponent;
+		FoundSkinnedComponent = SourceComponent;
 	}
 	else if (bTrySource && SoftSourceActor.Get())
 	{
-		FoundSkelComp = FindActorSkelMeshComponent(SoftSourceActor.Get());
+		FoundSkinnedComponent = FindActorSkelMeshComponent(SoftSourceActor.Get());
 	}
 	else if (bTryAttachParent && AttachComponent)
 	{
 		// First, try to find the mesh component up the attachment hierarchy
 		for (USceneComponent* Curr = AttachComponent; Curr; Curr = Curr->GetAttachParent())
 		{
-			USkeletalMeshComponent* ParentComp = Cast<USkeletalMeshComponent>(Curr);
-			if (IsValidComponent(ParentComp, true))
+			if (USkinnedMeshComponent* SkinnedComponent = ConvertToValidComponent(Curr, true))
 			{
-				FoundSkelComp = ParentComp;
+				FoundSkinnedComponent = SkinnedComponent;
 				break;
 			}
 		}
 
-		if (!FoundSkelComp)
+		if (!FoundSkinnedComponent)
 		{
 			// Next, try to find one in our outer chain
-			USkeletalMeshComponent* OuterComp = AttachComponent->GetTypedOuter<USkeletalMeshComponent>();
-			if (IsValidComponent(OuterComp, true))
+			USkinnedMeshComponent* OuterComp = Cast<USkinnedMeshComponent>(AttachComponent->GetTypedOuter(TargetComponentClass));
+			if (ConvertToValidComponent(OuterComp, true))
 			{
-				FoundSkelComp = OuterComp;
+				FoundSkinnedComponent = OuterComp;
 			}
 			else if (AActor* Actor = AttachComponent->GetAttachmentRootActor())
 			{
 				// Final fall-back, look for any mesh component on our root actor or any of its parents
-				FoundSkelComp = FindActorSkelMeshComponent(Actor, true);
+				FoundSkinnedComponent = FindActorSkelMeshComponent(Actor, true);
 			}
 		}
 	}
-
-	USkeletalMesh* Mesh = nullptr;
-	SceneComponent = nullptr;
-	if (FoundSkelComp)
+	else if (bTryChildren && AttachComponent)
 	{
-		Mesh = FoundSkelComp->GetSkeletalMeshAsset();
-		SceneComponent = FoundSkelComp;
+		const int32 NumChildren = AttachComponent->GetNumChildrenComponents();
+		for (int32 iChild = 0; iChild < NumChildren; ++iChild)
+		{
+			if (USkinnedMeshComponent* SkinnedComponent = ConvertToValidComponent(AttachComponent->GetChildComponent(iChild)))
+			{
+				FoundSkinnedComponent = SkinnedComponent;
+				break;
+			}				
+		}
+	}
+
+	USkinnedAsset* Mesh = nullptr;
+	SceneComponent = nullptr;
+	if (FoundSkinnedComponent)
+	{
+		Mesh = FoundSkinnedComponent->GetSkinnedAsset();
+		SceneComponent = FoundSkinnedComponent;
 	}
 	else if (bTryDefaultMesh && DefaultMesh)
 	{
@@ -1662,19 +1771,31 @@ USkeletalMesh* UNiagaraDataInterfaceSkeletalMesh::GetSkeletalMesh(FNiagaraSystem
 	else if (!SystemInstance || !SystemInstance->GetWorld()->IsGameWorld())
 	{
 		// NOTE: We don't fall back on the preview mesh if we have a valid skeletal mesh component referenced
-		Mesh = PreviewMesh.LoadSynchronous();
+		Mesh = PreviewMesh.Get();
+
+		if (!Mesh)
+		{
+			Mesh = PreviewMesh.LoadSynchronous();
+
+			// if the soft object needed to be loaded we need to make sure that all the necessary streaming
+			// meta data has been initialized
+			if (Mesh)
+			{
+				Mesh->GetResourceForRendering();
+			}
+		}
 	}
 #endif
 
 	return Mesh;
 }
 
-USkeletalMesh* UNiagaraDataInterfaceSkeletalMesh::GetSkeletalMesh(UNiagaraComponent* Component)
+USkinnedAsset* UNiagaraDataInterfaceSkeletalMesh::GetSkinnedMesh(UNiagaraComponent* Component)
 {
 	// NOTE: We don't need the system instance when not initializing instance data, and when using a UNiagaraComponent, it is always the attach component
 	TWeakObjectPtr<USceneComponent> SceneComponent;
-	USkeletalMeshComponent* FoundSkelComp = nullptr;
-	return GetSkeletalMesh(nullptr, Component, SceneComponent, FoundSkelComp, nullptr);
+	USkinnedMeshComponent* FoundSkinnedComponent = nullptr;
+	return GetSkinnedMesh(nullptr, Component, SceneComponent, FoundSkinnedComponent, nullptr);
 }
 
 bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Interface, FNiagaraSystemInstance* SystemInstance)
@@ -1683,10 +1804,10 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 	check(SystemInstance);
 
 	// Initialize members
-	SceneComponent = nullptr;
-	CachedAttachParent = nullptr;
+	WeakSceneComponent = nullptr;
+	WeakCachedAttachParent = nullptr;
 	CachedUserParam = nullptr;
-	SkeletalMesh = nullptr;
+	WeakSkinnedMesh = nullptr;
 	Transform = FMatrix::Identity;
 	TransformInverseTransposed = FMatrix::Identity;
 	PrevTransform = FMatrix::Identity;
@@ -1705,13 +1826,13 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 	PreSkinnedLocalBoundsExtents = FVector3f::ZeroVector;
 
 	// Get skel mesh and confirm have valid data
-	USkeletalMeshComponent* NewSkelComp = nullptr;
+	USkinnedMeshComponent* NewSkinnedComponent = nullptr;
 	USceneComponent* AttachComponent = SystemInstance->GetAttachComponent();
-	USkeletalMesh* Mesh = Interface->GetSkeletalMesh(SystemInstance, AttachComponent, SceneComponent, NewSkelComp, this);
+	USkinnedAsset* SkinnedMesh = Interface->GetSkinnedMesh(SystemInstance, AttachComponent, WeakSceneComponent, NewSkinnedComponent, this);
 
-	SkeletalMesh = Mesh;
-	bMeshValid = Mesh != nullptr;
-	bComponentValid = SceneComponent.IsValid();
+	WeakSkinnedMesh = SkinnedMesh;
+	bMeshValid = SkinnedMesh != nullptr;
+	bComponentValid = WeakSceneComponent.IsValid();
 
 	const FTransform ComponentTransform = CalculateComponentTransform(SystemInstance);
 	Transform = ComponentTransform.ToMatrixWithScale();
@@ -1720,7 +1841,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 
 	if (AttachComponent)
 	{
-		CachedAttachParent = AttachComponent->GetAttachParent();
+		WeakCachedAttachParent = AttachComponent->GetAttachParent();
 	}
 
 	bResetOnLODStreamedIn = false;
@@ -1731,15 +1852,15 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 	SamplingRegionIndices.Empty();
 	bool bAllRegionsAreAreaWeighting = true;
 
-	if (Mesh)
+	if (SkinnedMesh)
 	{
 		// Determine the LOD index and sampling region indices
-		const FStreamableRenderResourceState& SRRState = Mesh->GetStreamableResourceState();		
-		const int32 NumValidLODs = FMath::Min(SRRState.NumRequestedLODs, SRRState.NumResidentLODs);
+		const TTuple<int32, int32> StreamingLODData = NDISkelMeshLocal::GetStreamingLODData(SkinnedMesh);
+		const int32 NumValidLODs = StreamingLODData.Get<0>();
 		if (NumValidLODs > 0)
 		{
-			const int32 CurrentFirstLOD = SRRState.LODCountToAssetFirstLODIdx(NumValidLODs);
-			const int32 DesiredLODIndex = Interface->CalculateLODIndexAndSamplingRegions(Mesh, SamplingRegionIndices, bAllRegionsAreAreaWeighting);
+			const int32 CurrentFirstLOD = StreamingLODData.Get<1>();
+			const int32 DesiredLODIndex = Interface->CalculateLODIndexAndSamplingRegions(SkinnedMesh, SamplingRegionIndices, bAllRegionsAreAreaWeighting);
 			if (DesiredLODIndex != INDEX_NONE)
 			{
 				if (DesiredLODIndex >= CurrentFirstLOD)
@@ -1753,7 +1874,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 				}
 
 				// Attempt to cache the LOD
-				if (FSkeletalMeshRenderData* RenderData = Mesh->GetResourceForRendering())
+				if (FSkeletalMeshRenderData* RenderData = SkinnedMesh->GetResourceForRendering())
 				{
 					if (RenderData->LODRenderData.IsValidIndex(CachedLODIdx))
 					{
@@ -1764,15 +1885,15 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 					{
 						// NOTE: Assumption here is that the LOD render data is cacheable from GameThread as long as it's considered resident by
 						// the StreamableRenderResourceState on GameThread. If this warning gets hit, that assumption has become incorrect.
-						UE_LOG(LogNiagara, Log, TEXT("SkeletalMesh data interface failed to cache LOD %d. Sampling will fail. %s"), CachedLODIdx, *Interface->GetFullName());
-						Mesh = nullptr;
+						UE_LOGF(LogNiagara, Log, "SkeletalMesh data interface failed to cache LOD %d. Sampling will fail. %ls", CachedLODIdx, *Interface->GetFullName());
+						SkinnedMesh = nullptr;
 					}
 				}
 				else
 				{
 					// Warn and continue as if the component has no mesh
-					UE_LOG(LogNiagara, Log, TEXT("SkeletalMesh data interface with no Render data. Sampling will fail. %s"), *Interface->GetFullName());
-					Mesh = nullptr;
+					UE_LOGF(LogNiagara, Log, "SkeletalMesh data interface with no Render data. Sampling will fail. %ls", *Interface->GetFullName());
+					SkinnedMesh = nullptr;
 				}
 			}
 			else
@@ -1783,11 +1904,11 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 		else
 		{
 			// Warn and continue as if the component has no mesh
-			UE_LOG(LogNiagara, Log, TEXT("SkeletalMesh data interface with no resident LODs. Sampling will fail. %s"), *Interface->GetFullName());
-			Mesh = nullptr;
+			UE_LOGF(LogNiagara, Log, "SkeletalMesh data interface with no resident LODs. Sampling will fail. %ls", *Interface->GetFullName());
+			SkinnedMesh = nullptr;
 		}
 
-		if (Mesh == nullptr)
+		if (SkinnedMesh == nullptr)
 		{
 			CachedLODIdx = 0;
 			bResetOnLODStreamedIn = false;
@@ -1798,8 +1919,11 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 			// HACK! This only works on systems created by a Niagara component...should maybe move somewhere else to cover non-component systems
 			if (UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(AttachComponent))
 			{
-				Mesh->GetOnMeshChanged().AddUObject(NiagaraComponent, &UNiagaraComponent::ReinitializeSystem);
-				if (USkeleton* Skeleton = Mesh->GetSkeleton())
+				if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SkinnedMesh))
+				{
+					SkeletalMesh->GetOnMeshChanged().AddUObject(NiagaraComponent, &UNiagaraComponent::ReinitializeSystem);
+				}
+				if (USkeleton* Skeleton = SkinnedMesh->GetSkeleton())
 				{
 					Skeleton->RegisterOnSkeletonHierarchyChanged(USkeleton::FOnSkeletonHierarchyChanged::CreateUObject(NiagaraComponent, &UNiagaraComponent::ReinitializeSystem));
 				}
@@ -1807,9 +1931,9 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 		}
 #endif
 
-		if ( Mesh != nullptr )
+		if (SkinnedMesh != nullptr )
 		{
-			const FBoxSphereBounds LocalBounds = Mesh->GetBounds();
+			const FBoxSphereBounds LocalBounds = SkinnedMesh->GetBounds();
 			PreSkinnedLocalBoundsCenter = FVector3f(LocalBounds.Origin);
 			PreSkinnedLocalBoundsExtents = FVector3f(LocalBounds.BoxExtent) * 2.0f;
 		}
@@ -1826,14 +1950,14 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 	);
 
 	// GetSkeletalMeshGeneratedData() is meant to match with the required lod, so don't access unless we are using it.
-	if (NewSkelComp)
+	if (NewSkinnedComponent)
 	{
 		// TODO: This change is temporary to work around a crash that happens when you change the
 		// source mesh on a system which is running in the level from the details panel.
 		// bool bNeedsDataImmediately = SystemInstance->IsSolo();
 		const bool bNeedsDataImmediately = true;
 
-		TWeakObjectPtr<USkeletalMeshComponent> SkelWeakCompPtr = NewSkelComp;
+		TWeakObjectPtr<USkinnedMeshComponent> SkelWeakCompPtr = NewSkinnedComponent;
 		FNDI_SkeletalMesh_GeneratedData& GeneratedData = SystemInstance->GetWorldManager()->EditGeneratedData<FNDI_SkeletalMesh_GeneratedData>();
 		SkinningData = GeneratedData.GetCachedSkinningData(SkelWeakCompPtr, Usage, bNeedsDataImmediately);
 	}
@@ -1850,7 +1974,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 		SystemInstance->EvaluateBoundFunction(FSkeletalMeshInterfaceHelper::GetTriangleCoordAtUVName, UsedByCpuUvMapping, UsedByGpuUvMapping);
 		SystemInstance->EvaluateBoundFunction(FSkeletalMeshInterfaceHelper::GetTriangleCoordInAabbName, UsedByCpuUvMapping, UsedByGpuUvMapping);
 
-		const bool MeshValid = SkeletalMesh.IsValid();
+		const bool MeshValid = SkinnedMesh != nullptr;
 		const bool SupportUvMappingCpu = UsedByCpuUvMapping && MeshValid;
 		const bool SupportUvMappingGpu = UsedByGpuUvMapping && MeshValid && Interface->IsUsedWithGPUScript();
 
@@ -1861,7 +1985,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 			const bool bNeedsDataImmediately = true;
 
 			FNDI_SkeletalMesh_GeneratedData& GeneratedData = SystemInstance->GetWorldManager()->EditGeneratedData<FNDI_SkeletalMesh_GeneratedData>();
-			UvMapping = GeneratedData.GetCachedUvMapping(SkeletalMesh, CachedLODIdx, Interface->UvSetIndex, UvMappingUsage, bNeedsDataImmediately);
+			UvMapping = GeneratedData.GetCachedUvMapping(WeakSkinnedMesh, CachedLODIdx, Interface->UvSetIndex, UvMappingUsage, bNeedsDataImmediately);
 		}
 		else
 		{
@@ -1877,7 +2001,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 		SystemInstance->EvaluateBoundFunction(FSkeletalMeshInterfaceHelper::GetAdjacentTriangleIndexName, UsedByCpuConnectivity, UsedByGpuConnectivity);
 		SystemInstance->EvaluateBoundFunction(FSkeletalMeshInterfaceHelper::GetTriangleNeighborName, UsedByCpuConnectivity, UsedByGpuConnectivity);
 
-		const bool MeshValid = SkeletalMesh.IsValid();
+		const bool MeshValid = SkinnedMesh != nullptr;
 		const bool SupportConnectivityCpu = UsedByCpuConnectivity && MeshValid;
 		const bool SupportConnectivityGpu = UsedByGpuConnectivity && MeshValid && Interface->IsUsedWithGPUScript();
 
@@ -1888,7 +2012,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 			const bool bNeedsDataImmediately = true;
 
 			FNDI_SkeletalMesh_GeneratedData& GeneratedData = SystemInstance->GetWorldManager()->EditGeneratedData<FNDI_SkeletalMesh_GeneratedData>();
-			Connectivity = GeneratedData.GetCachedConnectivity(SkeletalMesh, CachedLODIdx, ConnectivityUsage, bNeedsDataImmediately);
+			Connectivity = GeneratedData.GetCachedConnectivity(WeakSkinnedMesh, CachedLODIdx, ConnectivityUsage, bNeedsDataImmediately);
 		}
 		else
 		{
@@ -1903,7 +2027,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 		SamplingRegionAreaWeightedSampler.Init(this);
 	}
 
-	if (Mesh)
+	if (SkinnedMesh)
 	{
 		check(CachedLODData);
 
@@ -1912,17 +2036,17 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 		check(SkinWeightBuffer);
 
 		// Check for the validity of the Mesh's cpu data.
-		if (Mesh->GetLODInfo(CachedLODIdx)->bAllowCPUAccess)
+		if (SkinnedMesh->GetLODInfo(CachedLODIdx)->bAllowCPUAccess)
 		{
 			const bool LODDataNumVerticesCorrect = CachedLODData->GetNumVertices() > 0;
-			const bool LODDataPositonNumVerticesCorrect = CachedLODData->StaticVertexBuffers.PositionVertexBuffer.GetNumVertices() > 0;
+			const bool LODDataPositionNumVerticesCorrect = CachedLODData->StaticVertexBuffers.PositionVertexBuffer.GetNumVertices() > 0;
 			const bool SkinWeightBufferNumVerticesCorrect = SkinWeightBuffer->GetNumVertices() > 0;
 			const bool bIndexBufferValid = CachedLODData->MultiSizeIndexContainer.IsIndexBufferValid();
 			const bool bIndexBufferFound = bIndexBufferValid && (CachedLODData->MultiSizeIndexContainer.GetIndexBuffer() != nullptr);
 			const bool bIndexBufferNumCorrect = bIndexBufferFound && (CachedLODData->MultiSizeIndexContainer.GetIndexBuffer()->Num() > 0);
 
 			bAllowCPUMeshDataAccess = LODDataNumVerticesCorrect &&
-				LODDataPositonNumVerticesCorrect &&
+				LODDataPositionNumVerticesCorrect &&
 				SkinWeightBufferNumVerticesCorrect &&
 				bIndexBufferValid &&
 				bIndexBufferFound &&
@@ -1934,14 +2058,14 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 		}
 
 		// Generate excluded root bone index (if any)
-		FReferenceSkeleton& RefSkel = Mesh->GetRefSkeleton();
+		FReferenceSkeleton& RefSkel = SkinnedMesh->GetRefSkeleton();
 		ExcludedBoneIndex = INDEX_NONE;
 		if (Interface->bExcludeBone && !Interface->ExcludeBoneName.IsNone())
 		{
 			ExcludedBoneIndex = RefSkel.FindBoneIndex(Interface->ExcludeBoneName);
 			if (ExcludedBoneIndex == INDEX_NONE)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh Data Interface '%s' is missing bone '%s' this is ok but may not exclude what you want Mesh '%s' Component '%s'"), *Interface->GetFullName(), *Interface->ExcludeBoneName.ToString(), *Mesh->GetFullName(), *SceneComponent->GetFullName());
+				UE_LOGF(LogNiagara, Warning, "Skeletal Mesh Data Interface '%ls' is missing bone '%ls' this is ok but may not exclude what you want Mesh '%ls' Component '%ls'", *Interface->GetFullName(), *Interface->ExcludeBoneName.ToString(), *SkinnedMesh->GetFullName(), *GetFullNameSafe(WeakSceneComponent.Get()));
 			}
 		}
 
@@ -1950,7 +2074,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 		{
 			if (RefSkel.GetNum() > TNumericLimits<uint16>::Max())
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh Data Interface '%s' requires more bones '%d' than we currently support '%d' Mesh '%s' Component '%s'"), *Interface->GetFullName(), RefSkel.GetNum(), TNumericLimits<uint16>::Max(), *Mesh->GetFullName(), *SceneComponent->GetFullName());
+				UE_LOGF(LogNiagara, Warning, "Skeletal Mesh Data Interface '%ls' requires more bones '%d' than we currently support '%d' Mesh '%ls' Component '%ls'", *Interface->GetFullName(), RefSkel.GetNum(), TNumericLimits<uint16>::Max(), *SkinnedMesh->GetFullName(), *GetFullNameSafe(WeakSceneComponent.Get()));
 				return false;
 			}
 
@@ -2009,7 +2133,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 
 			if (MissingFilteredBones.Len() > 0)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh Data Interface is trying to sample from filtered bones that don't exist in it's skeleton. Mesh(%s) Bones(%s) System(%s)"), *GetFullNameSafe(Mesh), MissingFilteredBones.ToString(), *GetFullNameSafe(SystemInstance->GetSystem()));
+				UE_LOGF(LogNiagara, Warning, "Skeletal Mesh Data Interface is trying to sample from filtered bones that don't exist in it's skeleton. Mesh(%ls) Bones(%ls) System(%ls)", *GetFullNameSafe(SkinnedMesh), MissingFilteredBones.ToString(), *GetFullNameSafe(SystemInstance->GetSystem()));
 			}
 		}
 		else
@@ -2024,12 +2148,12 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 			FilteredSocketInfo.SetNum(FilteredSockets.Num());
 
 			//-TODO: We may need to handle skinning mode changes here
-			if (NewSkelComp != nullptr)
+			if (NewSkinnedComponent != nullptr)
 			{
 				for (int32 i = 0; i < FilteredSocketInfo.Num(); ++i)
 				{
 					FTransform SocketTransform;
-					NewSkelComp->GetSocketInfoByName(FilteredSockets[i], SocketTransform, FilteredSocketInfo[i].BoneIdx);
+					NewSkinnedComponent->GetSocketInfoByName(FilteredSockets[i], SocketTransform, FilteredSocketInfo[i].BoneIdx);
 					FilteredSocketInfo[i].Transform = (FTransform3f)SocketTransform;
 				}
 			}
@@ -2037,12 +2161,12 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 			{
 				for (int32 i = 0; i < FilteredSocketInfo.Num(); ++i)
 				{
-					FilteredSocketInfo[i].Transform = FTransform3f(FMatrix44f(Mesh->GetComposedRefPoseMatrix(FilteredSockets[i])));
+					FilteredSocketInfo[i].Transform = FTransform3f(FMatrix44f(SkinnedMesh->GetComposedRefPoseMatrix(FilteredSockets[i])));
 					FilteredSocketInfo[i].BoneIdx = INDEX_NONE;
 				}
 			}
 
-			FilteredSocketBoneOffset = Mesh->GetRefSkeleton().GetNum();
+			FilteredSocketBoneOffset = SkinnedMesh->GetRefSkeleton().GetNum();
 
 			FilteredSocketTransformsIndex = 0;
 			FilteredSocketTransforms[0].Reset(FilteredSockets.Num());
@@ -2059,7 +2183,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 				TStringBuilder<512> MissingSockets;
 				for (FName SocketName : FilteredSockets)
 				{
-					if (Mesh->FindSocket(SocketName) == nullptr)
+					if (SkinnedMesh->FindSocket(SocketName) == nullptr)
 					{
 						if (MissingSockets.Len() != 0)
 						{
@@ -2071,7 +2195,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 
 				if (MissingSockets.Len() > 0)
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh Data Interface is trying to sample from filtered sockets that don't exist in it's skeleton. Mesh(%s) Sockets(%s) System(%s)"), *GetFullNameSafe(Mesh), MissingSockets.ToString(), *GetFullNameSafe(SystemInstance->GetSystem()));
+					UE_LOGF(LogNiagara, Warning, "Skeletal Mesh Data Interface is trying to sample from filtered sockets that don't exist in it's skeleton. Mesh(%ls) Sockets(%ls) System(%ls)", *GetFullNameSafe(SkinnedMesh), MissingSockets.ToString(), *GetFullNameSafe(SystemInstance->GetSystem()));
 				}
 			}
 		}
@@ -2088,7 +2212,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 			//check(MeshSkinWeightBufferSrv->IsValid()); // not available in this stream
 			MeshSkinWeightLookupBuffer = SkinWeightBuffer->GetLookupVertexBuffer();
 
-			FSkeletalMeshLODInfo* LODInfo = Mesh->GetLODInfo(CachedLODIdx);
+			FSkeletalMeshLODInfo* LODInfo = SkinnedMesh->GetLODInfo(CachedLODIdx);
 			bIsGpuUniformlyDistributedSampling = LODInfo->bSupportUniformlyDistributedSampling && bAllRegionsAreAreaWeighting;
 
 			const auto MaxInfluenceType = GetDefault<UNiagaraSettings>()->NDISkelMesh_GpuMaxInfluences;
@@ -2097,7 +2221,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 			{
 				MaxInfluenceCount = 4;
 			}
-			else if (MaxInfluenceType == ENDISkelMesh_GpuMaxInfluences::Type::AllowMax8) //-V517
+			else if (MaxInfluenceType == ENDISkelMesh_GpuMaxInfluences::Type::AllowMax8)
 			{
 				MaxInfluenceCount = 8;
 			}
@@ -2108,12 +2232,20 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 
 			if (MaxInfluenceCount > 0 && (static_cast<uint32>(MaxInfluenceCount) < CachedLODData->GetVertexBufferMaxBoneInfluences()))
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh %s has bones extra influence: spawning from it might not work properly."), *Mesh->GetName());
+				UE_LOGF(LogNiagara, Warning, "Skeletal Mesh %ls has bones extra influence: spawning from it might not work properly.", *SkinnedMesh->GetName());
 			}
 
-			const FSkeletalMeshSamplingInfo& SamplingInfo = Mesh->GetSamplingInfo();
-			const FSkeletalMeshSamplingLODBuiltData* MeshSamplingBuiltData = SamplingInfo.GetBuiltData().WholeMeshBuiltData.IsValidIndex(CachedLODIdx) ? &SamplingInfo.GetBuiltData().WholeMeshBuiltData[CachedLODIdx] : nullptr;
-			bIsGpuUniformlyDistributedSampling &= MeshSamplingBuiltData != nullptr;
+			const FSkeletalMeshSamplingLODBuiltData* MeshSamplingBuiltData = nullptr;
+			if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SkinnedMesh))
+			{
+				const FSkeletalMeshSamplingInfo& SamplingInfo = SkeletalMesh->GetSamplingInfo();
+				MeshSamplingBuiltData = SamplingInfo.GetBuiltData().WholeMeshBuiltData.IsValidIndex(CachedLODIdx) ? &SamplingInfo.GetBuiltData().WholeMeshBuiltData[CachedLODIdx] : nullptr;
+				bIsGpuUniformlyDistributedSampling &= MeshSamplingBuiltData != nullptr;
+			}
+			else
+			{
+				bIsGpuUniformlyDistributedSampling = false;
+			}
 
 			MeshGpuSpawnStaticBuffers = new FSkeletalMeshGpuSpawnStaticBuffers();
 			MeshGpuSpawnStaticBuffers->Initialise(this, CachedLODIdx, *CachedLODData, MeshSamplingBuiltData, SystemInstance);
@@ -2122,6 +2254,23 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 			MeshGpuSpawnDynamicBuffers = new FSkeletalMeshGpuDynamicBufferProxy();
 			MeshGpuSpawnDynamicBuffers->Initialise(RefSkel, *CachedLODData, FilteredSocketInfo.Num());
 			BeginInitResource(MeshGpuSpawnDynamicBuffers);
+
+			// Trying to track down an invalid mesh that makes it to the GPU
+			// Currently theory is it's from mutable, the logs should provide more information
+			if (!MeshGpuSpawnDynamicBuffers->GetSectionBufferNumElements() || !MeshGpuSpawnDynamicBuffers->GetSamplingBufferNumElements())
+			{
+				UE_LOGF(
+					LogNiagara, Warning,
+					"SkeletalMeshDataInterface(%ls) has invalid dynamic buffer for LOD(%u). Section Elements(%u) Sampling Elements(%u) Mesh '%ls' Component '%ls' System '%ls'",
+					*Interface->GetFullName(),
+					CachedLODIdx,
+					MeshGpuSpawnDynamicBuffers->GetSectionBufferNumElements(),
+					MeshGpuSpawnDynamicBuffers->GetSamplingBufferNumElements(),
+					*GetFullNameSafe(SkinnedMesh),
+					*GetFullNameSafe(WeakSceneComponent.Get()),
+					*GetFullNameSafe(SystemInstance->GetSystem())
+				);
+			}
 		}
 	}
 
@@ -2130,83 +2279,140 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 
 bool FNDISkeletalMesh_InstanceData::ResetRequired(UNiagaraDataInterfaceSkeletalMesh* Interface, FNiagaraSystemInstance* SystemInstance) const
 {
-	// Reset if the scene component we've cached has been invalidated or unregistered
-	USceneComponent* Comp = SceneComponent.Get();
-	if (bComponentValid && (!Comp || !Comp->IsRegistered()))
+	if (NDISkelMeshLocal::GUseNewResetRequired)
 	{
-		return true;
-	}
-
-	// Reset if any mesh was bound on init, but is now invalidated
-	USkeletalMesh* SkelMesh = SkeletalMesh.Get();
-	if (bMeshValid && !SkelMesh)
-	{
-		return true;
-	}
-
-	if (Interface->MeshUserParameter.Parameter.IsValid())
-	{
-		// Reset if the user object ptr has been changed to look at a new object
-		if (UserParamBinding.GetValue() != CachedUserParam)
-		{
-			return true;
-		}
-	}
-	else if (Interface->GetSourceComponent())
-	{
-		// Reset if the source component changed (or there wasn't one and now there is)
-		if (Interface->GetSourceComponent() != Comp)
-		{
-			return true;
-		}
-	}
-	else if (USceneComponent* AttachComponent = SystemInstance->GetAttachComponent())
-	{
-		// Reset if we detect any attachment change.
-		// TODO: This check is not really comprehensive. What we really need to know is if the mesh we cached comes from a skeletal mesh component in our
-		// attachment hierarchy, and if that hierarchy has changed in the chain between the system instance's attach component and the cached component,
-		// therefore potentially invalidating the cached component and mesh as our best choice.
-		if (CachedAttachParent != AttachComponent->GetAttachParent())
-		{
-			// The scene component our system instance was associated with has changed attachment, so we need to reinit
-			return true;
-		}
-	}
-
-	// Reset if the LOD we relied on was streamed out, or if the LOD we need could now be available.
-	if (SkelMesh != nullptr)
-	{
-		const FStreamableRenderResourceState& SRRState = SkelMesh->GetStreamableResourceState();
-		const int32 NumValidLODs = FMath::Min(SRRState.NumRequestedLODs, SRRState.NumResidentLODs);
-		if (NumValidLODs == 0)
+		// Reset if any parameters changed on the data interface
+		if (Interface->ChangeId != ChangeId)
 		{
 			return true;
 		}
 
-		const int32 CurrentFirstLOD = SRRState.LODCountToAssetFirstLODIdx(NumValidLODs);
-		if (CurrentFirstLOD > CachedLODIdx || (CurrentFirstLOD < CachedLODIdx && bResetOnLODStreamedIn))
+		// Reset if the scene component we've cached has been invalidated or unregistered
+		USceneComponent* ExistingSceneComponent = WeakSceneComponent.Get();
+		if (bComponentValid && (!ExistingSceneComponent || !ExistingSceneComponent->IsRegistered()))
 		{
 			return true;
 		}
-	}
 
-	// Reset if the skeletal mesh on the cached skeletal mesh component changed.
-	if (USkeletalMeshComponent* SkelComp = Cast<USkeletalMeshComponent>(Comp))
-	{
-		if (SkelComp->GetSkeletalMeshAsset() != SkelMesh)
+		// Reset if the skeletal mesh / component we are currently reading has changed
+		TWeakObjectPtr<USceneComponent> WeakFoundSceneComponent;
+		USkinnedMeshComponent* FoundSkinnedMeshComponent = nullptr;
+		USkinnedAsset* FoundSkinnedMesh = Interface->GetSkinnedMesh(SystemInstance, SystemInstance->GetAttachComponent(), WeakFoundSceneComponent, FoundSkinnedMeshComponent, const_cast<FNDISkeletalMesh_InstanceData*>(this));
+
+		if (WeakSceneComponent != WeakFoundSceneComponent)
 		{
+			return true;
+		}
+
+		USkinnedAsset* SkinnedMesh = WeakSkinnedMesh.Get();
+		if (SkinnedMesh != FoundSkinnedMesh)
+		{
+			// Skinning Data is unique per component
+			// Therefore if the component did not change but the SKM did we need to refresh the skinning data to ensure the bones are valid
 			if (SkinningData.SkinningData.IsValid())
 			{
-				SkinningData.SkinningData.Get()->ForceDataRefresh();
+				SkinningData.SkinningData->ForceDataRefresh();
 			}
 			return true;
 		}
-	}
 
-	// Reset if any parameters changed on the data interface
-	if (Interface->ChangeId != ChangeId)
+		// Reset if the LOD we relied on was streamed out, or if the LOD we need could now be available.
+		if (SkinnedMesh != nullptr)
+		{
+			const TTuple<int32, int32> StreamingLODData = NDISkelMeshLocal::GetStreamingLODData(SkinnedMesh);
+			const int32 NumValidLODs = StreamingLODData.Get<0>();
+			if (NumValidLODs == 0)
+			{
+				return true;
+			}
+
+			const int32 CurrentFirstLOD = StreamingLODData.Get<1>();
+			if (CurrentFirstLOD > CachedLODIdx || (CurrentFirstLOD < CachedLODIdx && bResetOnLODStreamedIn))
+			{
+				return true;
+			}
+		}
+	}
+	else
 	{
-		return true;
+		// Reset if the scene component we've cached has been invalidated or unregistered
+		USceneComponent* SceneComponent = WeakSceneComponent.Get();
+		if (bComponentValid && (!SceneComponent || !SceneComponent->IsRegistered()))
+		{
+			return true;
+		}
+
+		// Reset if any mesh was bound on init, but is now invalidated
+		USkinnedAsset* SkinnedMesh = WeakSkinnedMesh.Get();
+		if (bMeshValid && !SkinnedMesh)
+		{
+			return true;
+		}
+
+		if (Interface->MeshUserParameter.Parameter.IsValid())
+		{
+			// Reset if the user object ptr has been changed to look at a new object
+			if (UserParamBinding.GetValue() != CachedUserParam)
+			{
+				return true;
+			}
+		}
+		else if (Interface->GetSourceComponent())
+		{
+			// Reset if the source component changed (or there wasn't one and now there is)
+			if (Interface->GetSourceComponent() != SceneComponent)
+			{
+				return true;
+			}
+		}
+		else if (USceneComponent* AttachComponent = SystemInstance->GetAttachComponent())
+		{
+			// Reset if we detect any attachment change.
+			// TODO: This check is not really comprehensive. What we really need to know is if the mesh we cached comes from a skeletal mesh component in our
+			// attachment hierarchy, and if that hierarchy has changed in the chain between the system instance's attach component and the cached component,
+			// therefore potentially invalidating the cached component and mesh as our best choice.
+			if (WeakCachedAttachParent.Get() != AttachComponent->GetAttachParent())
+			{
+				// The scene component our system instance was associated with has changed attachment, so we need to reinit
+				return true;
+			}
+		}
+
+		// Reset if the LOD we relied on was streamed out, or if the LOD we need could now be available.
+		if (SkinnedMesh != nullptr)
+		{
+			const TTuple<int32, int32> StreamingLODData = NDISkelMeshLocal::GetStreamingLODData(SkinnedMesh);
+			const int32 NumValidLODs = StreamingLODData.Get<0>();
+			if (NumValidLODs == 0)
+			{
+				return true;
+			}
+
+			const int32 CurrentFirstLOD = StreamingLODData.Get<1>();
+			if (CurrentFirstLOD > CachedLODIdx || (CurrentFirstLOD < CachedLODIdx && bResetOnLODStreamedIn))
+			{
+				return true;
+			}
+		}
+
+		// Reset if the skeletal mesh on the cached skeletal mesh component changed.
+		if (USkinnedMeshComponent* SkinnedComponent = Cast<USkinnedMeshComponent>(SceneComponent))
+		{
+			if (SkinnedComponent->GetSkinnedAsset() != SkinnedMesh)
+			{
+				if (SkinningData.SkinningData.IsValid())
+				{
+					SkinningData.SkinningData.Get()->ForceDataRefresh();
+				}
+				return true;
+			}
+		}
+
+		// Reset if any parameters changed on the data interface
+		if (Interface->ChangeId != ChangeId)
+		{
+			return true;
+		}
 	}
 
 	return false;
@@ -2242,9 +2448,9 @@ bool FNDISkeletalMesh_InstanceData::Tick(UNiagaraDataInterfaceSkeletalMesh* Inte
 
 FTransform FNDISkeletalMesh_InstanceData::CalculateComponentTransform(FNiagaraSystemInstance* SystemInstance) const
 {
-	if (USceneComponent* SceneComp = SceneComponent.Get())
+	if (USceneComponent* SceneComponent = WeakSceneComponent.Get())
 	{
-		FTransform ComponentTransform = SceneComp->GetComponentToWorld();
+		FTransform ComponentTransform = SceneComponent->GetComponentToWorld();
 		ComponentTransform.AddToTranslation(FVector(SystemInstance->GetLWCTile()) * -FLargeWorldRenderScalar::GetTileSize());
 		return ComponentTransform;
 	}
@@ -2256,13 +2462,13 @@ FTransform FNDISkeletalMesh_InstanceData::CalculateComponentTransform(FNiagaraSy
 
 void FNDISkeletalMesh_InstanceData::UpdateFilteredSocketTransforms()
 {
-	USkeletalMeshComponent* SkelComp = Cast<USkeletalMeshComponent>(SceneComponent.Get());
+	USkinnedMeshComponent* SceneComponent = Cast<USkinnedMeshComponent>(WeakSceneComponent.Get());
 	TArray<FTransform3f>& WriteBuffer = GetFilteredSocketsWriteBuffer();
 
 	for (int32 i = 0; i < FilteredSocketInfo.Num(); ++i)
 	{
 		const FCachedSocketInfo& SocketInfo = FilteredSocketInfo[i];
-		const FTransform& BoneTransform = SocketInfo.BoneIdx != INDEX_NONE ? SkelComp->GetBoneTransform(SocketInfo.BoneIdx, FTransform::Identity) : FTransform::Identity;
+		const FTransform& BoneTransform = SocketInfo.BoneIdx != INDEX_NONE ? SceneComponent->GetBoneTransform(SocketInfo.BoneIdx, FTransform::Identity) : FTransform::Identity;
 		WriteBuffer[i] = SocketInfo.Transform * FTransform3f(BoneTransform);
 	}
 }
@@ -2364,14 +2570,20 @@ void UNiagaraDataInterfaceSkeletalMesh::PostEditChangeProperty(FPropertyChangedE
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	ChangeId++;
 
-	if (PropertyChangedEvent.Property &&
-		PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceSkeletalMesh, SourceMode) &&
-		SourceMode != ENDISkeletalMesh_SourceMode::Default &&
-		SourceMode != ENDISkeletalMesh_SourceMode::Source)
+	if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceSkeletalMesh, SourceMode))
 	{
-		// Clear out any source that is set to prevent unnecessary references, since we won't even consider them
-		SoftSourceActor = nullptr;
-		SourceComponent = nullptr;
+		if (SourceMode != ENDISkeletalMesh_SourceMode::Default && SourceMode != ENDISkeletalMesh_SourceMode::Source)
+		{
+			// Ensure we don't have any reference to a source actor that we'll never use
+			SoftSourceActor = nullptr;
+			SourceComponent = nullptr;
+		}
+
+		if (SourceMode != ENDISkeletalMesh_SourceMode::Default && SourceMode != ENDISkeletalMesh_SourceMode::DefaultMeshOnly)
+		{
+			// Ensure we don't cook in a default mesh we'll never use
+			DefaultMesh = nullptr;
+		}
 	}
 }
 
@@ -2382,12 +2594,14 @@ bool UNiagaraDataInterfaceSkeletalMesh::CanEditChange(const FProperty* InPropert
 		return false;
 	}
 
-	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceSkeletalMesh, SoftSourceActor) &&
-		SourceMode != ENDISkeletalMesh_SourceMode::Default &&
-		SourceMode != ENDISkeletalMesh_SourceMode::Source)
+	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceSkeletalMesh, SoftSourceActor) || InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceSkeletalMesh, SourceComponent))
 	{
-		// Disable "Source" if it won't be considered
-		return false;
+		return SourceMode == ENDISkeletalMesh_SourceMode::Default || SourceMode == ENDISkeletalMesh_SourceMode::Source;
+	}
+
+	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceSkeletalMesh, DefaultMesh))
+	{
+		return SourceMode == ENDISkeletalMesh_SourceMode::Default || SourceMode == ENDISkeletalMesh_SourceMode::DefaultMeshOnly;
 	}
 
 	return true;
@@ -2438,7 +2652,7 @@ void UNiagaraDataInterfaceSkeletalMesh::GetVMExternalFunction(const FVMExternalF
 	// Bind misc functions
 	if (BindingInfo.Name == NDISkelMeshLocal::NAME_GetPreSkinnedLocalBounds)
 	{
-		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceSkeletalMesh::VMGetPreSkinnedLocalBounds);
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceSkeletalMesh::VMGetPreSkinnedLocalBounds);
 		return;
 	}
 
@@ -2454,9 +2668,9 @@ void UNiagaraDataInterfaceSkeletalMesh::GetVMExternalFunction(const FVMExternalF
 	if (OutFunc.IsBound())
 	{
 		// Only warn about failed access if we are bound to a skeletal mesh, there are cases where the user chooses to have no SKM so this warning is invalid
-		if (!InstData->bAllowCPUMeshDataAccess && InstData->SkeletalMesh.IsValid())
+		if (!InstData->bAllowCPUMeshDataAccess && InstData->WeakSkinnedMesh.IsValid())
 		{
-			UE_LOG(LogNiagara, Log, TEXT("Skeletal Mesh Data Interface is trying to use triangle sampling function '%s', but either no CPU access is set on the mesh or the data is invalid. Interface: %s"),
+			UE_LOGF(LogNiagara, Log, "Skeletal Mesh Data Interface is trying to use triangle sampling function '%ls', but either no CPU access is set on the mesh or the data is invalid. Interface: %ls",
 				*BindingInfo.Name.ToString(), *GetFullName());
 		}
 		return;
@@ -2467,9 +2681,9 @@ void UNiagaraDataInterfaceSkeletalMesh::GetVMExternalFunction(const FVMExternalF
 	if (OutFunc.IsBound())
 	{
 		// Only warn about failed access if we are bound to a skeletal mesh, there are cases where the user chooses to have no SKM so this warning is invalid
-		if (!InstData->bAllowCPUMeshDataAccess && InstData->SkeletalMesh.IsValid())
+		if (!InstData->bAllowCPUMeshDataAccess && InstData->WeakSkinnedMesh.IsValid())
 		{
-			UE_LOG(LogNiagara, Log, TEXT("Skeletal Mesh Data Interface is trying to use vertex sampling function '%s' but either no CPU access is set on the mesh, or the data is invalid. Interface: %s"),
+			UE_LOGF(LogNiagara, Log, "Skeletal Mesh Data Interface is trying to use vertex sampling function '%ls' but either no CPU access is set on the mesh, or the data is invalid. Interface: %ls",
 				*BindingInfo.Name.ToString(), *GetFullName());
 		}
 		return;
@@ -2490,6 +2704,7 @@ bool UNiagaraDataInterfaceSkeletalMesh::CopyToInternal(UNiagaraDataInterface* De
 	OtherTyped->SoftSourceActor = SoftSourceActor;
 	OtherTyped->MeshUserParameter = MeshUserParameter;
 	OtherTyped->ComponentTags = ComponentTags;
+	OtherTyped->OptionalComponentClass = OptionalComponentClass;
 	OtherTyped->SourceComponent = SourceComponent;
 	OtherTyped->SkinningMode = SkinningMode;
 	OtherTyped->SamplingRegions = SamplingRegions;
@@ -2525,6 +2740,7 @@ bool UNiagaraDataInterfaceSkeletalMesh::Equals(const UNiagaraDataInterface* Othe
 		OtherTyped->SoftSourceActor == SoftSourceActor &&
 		OtherTyped->MeshUserParameter == MeshUserParameter &&
 		OtherTyped->ComponentTags == ComponentTags &&
+		OtherTyped->OptionalComponentClass == OptionalComponentClass &&
 		OtherTyped->SourceComponent == SourceComponent &&
 		OtherTyped->SkinningMode == SkinningMode &&
 		OtherTyped->SamplingRegions == SamplingRegions &&
@@ -2550,12 +2766,15 @@ void UNiagaraDataInterfaceSkeletalMesh::DestroyPerInstanceData(void* PerInstance
 	FNDISkeletalMesh_InstanceData* Inst = (FNDISkeletalMesh_InstanceData*)PerInstanceData;
 
 #if WITH_EDITOR
-	if (USkeletalMesh* SkeletalMesh = Inst->SkeletalMesh.Get())
+	if (USkinnedAsset* SkinnedMesh = Inst->WeakSkinnedMesh.Get())
 	{
 		if (UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(SystemInstance->GetAttachComponent()))
 		{
-			SkeletalMesh->GetOnMeshChanged().RemoveAll(NiagaraComponent);
-			if (USkeleton* Skeleton = SkeletalMesh->GetSkeleton())
+			if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SkinnedMesh))
+			{
+				SkeletalMesh->GetOnMeshChanged().RemoveAll(NiagaraComponent);
+			}
+			if (USkeleton* Skeleton = SkinnedMesh->GetSkeleton())
 			{
 				Skeleton->UnregisterOnSkeletonHierarchyChanged(NiagaraComponent);
 			}
@@ -2589,11 +2808,12 @@ void UNiagaraDataInterfaceSkeletalMesh::DrawDebugHud(FNDIDrawDebugHudContext& De
 		return;
 	}
 
-	USceneComponent* SceneComponent = InstanceData_GT->SceneComponent.Get();
-	USkeletalMesh* SkeletalMesh = InstanceData_GT->SkeletalMesh.Get();
-	DebugHudContext.GetOutputString().Appendf(TEXT("Skeleton(%s) SkelComp(%s)"), *GetNameSafe(SkeletalMesh), *GetNameSafe(SceneComponent));
+	USceneComponent* SceneComponent = InstanceData_GT->WeakSceneComponent.Get();
+	AActor* SceneActor = SceneComponent ? SceneComponent->GetAttachmentRootActor() : nullptr;
+	USkinnedAsset* SkinnedMesh = InstanceData_GT->WeakSkinnedMesh.Get();
+	DebugHudContext.GetOutputString().Appendf(TEXT("Skeleton(%s) SkelComp(%s:%s)"), *GetNameSafe(SkinnedMesh), SceneActor ? *SceneActor->GetActorNameOrLabel() : TEXT("None"), *GetNameSafe(SceneComponent));
 
-	if ( DebugHudContext.IsVerbose() && SceneComponent && SkeletalMesh)
+	if ( DebugHudContext.IsVerbose() && SceneComponent && SkinnedMesh)
 	{
 		FSkeletalMeshAccessorHelper MeshAccessor;
 		MeshAccessor.Init<TNDISkelMesh_FilterModeNone, TNDISkelMesh_AreaWeightingOff>(InstanceData_GT);
@@ -2630,16 +2850,15 @@ void UNiagaraDataInterfaceSkeletalMesh::GetFeedback(UNiagaraSystem* Asset, UNiag
 
 	bool bHasCPUAccessWarning = false;
 	bool bHasNoMeshAssignedWarning = false;
-	USkeletalMesh* SkelMesh = GetSkeletalMesh(Component);
+	USkinnedAsset* SkinnedMesh = GetSkinnedMesh(Component);
 
 	// Collect Errors
-#if WITH_EDITORONLY_DATA
-	if (SkelMesh != nullptr)
+	if (SkinnedMesh != nullptr)
 	{
 		bool bHasCPUAccess = true;
-		for (int32 LODIndex = 0, LODNum = SkelMesh->GetLODNum(); LODIndex < LODNum; ++LODIndex)
+		for (int32 LODIndex = 0, LODNum = SkinnedMesh->GetLODNum(); LODIndex < LODNum; ++LODIndex)
 		{
-			if (!SkelMesh->GetLODInfo(LODIndex)->bAllowCPUAccess)
+			if (!SkinnedMesh->GetLODInfo(LODIndex)->bAllowCPUAccess)
 			{
 				bHasCPUAccess = false;
 				break;
@@ -2704,18 +2923,18 @@ void UNiagaraDataInterfaceSkeletalMesh::GetFeedback(UNiagaraSystem* Asset, UNiag
 	}
 
 	// Report Errors/Warnings
-	if (SkelMesh && bHasCPUAccessWarning)
+	if (SkinnedMesh && bHasCPUAccessWarning)
 	{
 		FNiagaraDataInterfaceFeedback CPUAccessNotAllowedWarning(
-			FText::Format(LOCTEXT("CPUAccessNotAllowedError", "This mesh may need CPU access in order to be used properly (even when used by GPU emitters). ({0})"), FText::FromString(SkelMesh->GetName())),
+			FText::Format(LOCTEXT("CPUAccessNotAllowedError", "This mesh may need CPU access in order to be used properly (even when used by GPU emitters). ({0})"), FText::FromString(SkinnedMesh->GetName())),
 			LOCTEXT("CPUAccessNotAllowedErrorSummary", "CPU access error"),
 			FNiagaraDataInterfaceFix::CreateLambda([=]()
 				{
-					SkelMesh->Modify();
+					SkinnedMesh->Modify();
 				
-					for (int32 LODIndex = 0, LODNum = SkelMesh->GetLODNum(); LODIndex < LODNum; ++LODIndex)
+					for (int32 LODIndex = 0, LODNum = SkinnedMesh->GetLODNum(); LODIndex < LODNum; ++LODIndex)
 					{
-						SkelMesh->GetLODInfo(LODIndex)->bAllowCPUAccess = true;
+						SkinnedMesh->GetLODInfo(LODIndex)->bAllowCPUAccess = true;
 					}
 					return true;
 				}));
@@ -2723,27 +2942,59 @@ void UNiagaraDataInterfaceSkeletalMesh::GetFeedback(UNiagaraSystem* Asset, UNiag
 		OutWarnings.Add(CPUAccessNotAllowedWarning);
 	}
 
-	if (SkelMesh && SkelMesh->HasActiveClothingAssets())
+	if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SkinnedMesh))
 	{
-		const FText ClothSummary = LOCTEXT("UsingClothSummary", "Active clothing assets found.  Results may be incorrect.");
-		if (GetDefault<UNiagaraSettings>()->NDISkelMesh_SupportReadingDeformedGeometry == false)
+		if (SkeletalMesh->HasActiveClothingAssets())
 		{
-			OutInfo.Emplace(
-				FText::Format(LOCTEXT("UsingClothNeedsProjectSetting", "Sampling from clothing regions on mesh '{0} will be incorrect.  Please enable reading from deformed geometry is disabled in project settings."), FText::FromString(SkelMesh->GetName())),
-				ClothSummary,
-				FNiagaraDataInterfaceFix()
-			);
+			const FText ClothSummary = LOCTEXT("UsingClothSummary", "Active clothing assets found.  Results may be incorrect.");
+			if (GetDefault<UNiagaraSettings>()->NDISkelMesh_SupportReadingDeformedGeometry == false)
+			{
+				OutInfo.Emplace(
+					FText::Format(LOCTEXT("UsingClothNeedsProjectSetting", "Sampling from clothing regions on mesh '{0} will be incorrect.  Please enable reading from deformed geometry is disabled in project settings."), FText::FromString(SkeletalMesh->GetName())),
+					ClothSummary,
+					FNiagaraDataInterfaceFix()
+				);
+			}
+			else
+			{
+				OutInfo.Emplace(
+					FText::Format(LOCTEXT("UsingClothCheckValid", "Sampling from clothing regions on mesh '{0}' may be incorrect.  Ensure you are using a GPU emitter and the skin cache or deformer graph are enabled."), FText::FromString(SkeletalMesh->GetName())),
+					ClothSummary,
+					FNiagaraDataInterfaceFix()
+				);
+			}
 		}
-		else
+
+		// Do we have any sampling regions enabled, if so check they are valid.
+		if (SkeletalMesh && SamplingRegions.Num() > 0)
 		{
-			OutInfo.Emplace(
-				FText::Format(LOCTEXT("UsingClothCheckValid", "Sampling from clothing regions on mesh '{0}' may be incorrect.  Ensure you are using a GPU emitter and the skin cache or deformer graph are enabled."), FText::FromString(SkelMesh->GetName())),
-				ClothSummary,
-				FNiagaraDataInterfaceFix()
-			);
+			FString MissingRegions;
+
+			const FSkeletalMeshSamplingInfo& SamplingInfo = SkeletalMesh->GetSamplingInfo();
+			for (FName RegionName : SamplingRegions)
+			{
+				const int32 RegionIdx = SamplingInfo.IndexOfRegion(RegionName);
+				if (RegionIdx == INDEX_NONE)
+				{
+					if (!MissingRegions.IsEmpty())
+					{
+						MissingRegions.Append(TEXT(", "));
+					}
+					RegionName.AppendString(MissingRegions);
+				}
+			}
+
+			if (!MissingRegions.IsEmpty())
+			{
+				OutWarnings.Emplace(
+					FText::Format(LOCTEXT("MissingSamplingRegions", "The following regions were not found '{0}'"), FText::FromString(MissingRegions)),
+					LOCTEXT("MissingSamplingRegionsSummary", "Invalid Sampling Regions"),
+					FNiagaraDataInterfaceFix(
+					)
+				);
+			}
 		}
 	}
-#endif
 
 	if (SoftSourceActor.Get() == nullptr && bHasNoMeshAssignedWarning)
 	{
@@ -2754,14 +3005,31 @@ void UNiagaraDataInterfaceSkeletalMesh::GetFeedback(UNiagaraSystem* Asset, UNiag
 		OutWarnings.Add(NoMeshAssignedError);
 	}
 
-	// Look for bones being used that are LOD'ed out
-	if ( (SkelMesh != nullptr) && (SkelMesh->GetResourceForRendering() != nullptr) )
+	if (SourceMode == ENDISkeletalMesh_SourceMode::Default && DefaultMesh != nullptr)
 	{
-		FSkeletalMeshRenderData* SkelResource = SkelMesh->GetResourceForRendering();
+		OutWarnings.Emplace(
+			LOCTEXT("DefaultSourceAndDefaultMesh", "Default Mesh is set but Source Mode is set to Default.  Verify you have not left it set incorrectly to avoid unused meshes being referenced."),
+			LOCTEXT("DefaultSourceAndDefaultMeshSummary", "Potentially unused Default Mesh set!"),
+			FNiagaraDataInterfaceFix::CreateLambda(
+				[this]()
+				{
+					FScopedTransaction ST(LOCTEXT("ClearDefaultMesh", "Clear Default Mesh"));
+					Modify();
+					DefaultMesh = nullptr;
+					return true;
+				}
+			)
+		);
+	}
+
+	// Look for bones being used that are LOD'ed out
+	if ( (SkinnedMesh != nullptr) && (SkinnedMesh->GetResourceForRendering() != nullptr) )
+	{
+		FSkeletalMeshRenderData* SkelResource = SkinnedMesh->GetResourceForRendering();
 		auto IsBoneRequiredInAllLODs =
 			[&](const FName BoneName)
 			{
-				const int32 BoneIndex = SkelMesh->GetRefSkeleton().FindBoneIndex(BoneName);
+				const int32 BoneIndex = SkinnedMesh->GetRefSkeleton().FindBoneIndex(BoneName);
 				if (BoneIndex == INDEX_NONE)
 				{
 					return false;
@@ -3376,8 +3644,8 @@ void UNiagaraDataInterfaceSkeletalMesh::SetShaderParameters(const FNiagaraDataIn
 
 		if (InstanceData->bReadDeformedGeometry)
 		{
-			USkeletalMeshComponent* SkelComp = Cast<USkeletalMeshComponent>(StaticBuffers->GetSceneComponent());
-			FSkeletalMeshObject* SkelMeshObject = SkelComp ? SkelComp->MeshObject : nullptr;
+			USkinnedMeshComponent* SkinnedComponent = Cast<USkinnedMeshComponent>(StaticBuffers->GetSceneComponent());
+			FSkeletalMeshObject* SkelMeshObject = SkinnedComponent ? SkinnedComponent->MeshObject : nullptr;
 			if (SkelMeshObject)
 			{
 				FCachedGeometry CacheGeometry;
@@ -3556,8 +3824,8 @@ void UNiagaraDataInterfaceSkeletalMesh::BindSourceDelegates()
 	}
 	else if (SourceComponent)
 	{
-		UE_CLOG(!UObjectBaseUtility::IsGarbageEliminationEnabled(), 
-			LogNiagara, Warning, TEXT("%s: Unable to bind OnEndPlay for actor-less source component %s, this may extend the lifetime of the component"), 
+		UE_CLOGF(!UObjectBaseUtility::IsGarbageEliminationEnabled(), 
+			LogNiagara, Warning, "%ls: Unable to bind OnEndPlay for actor-less source component %ls, this may extend the lifetime of the component", 
 			*GetFullName(), *SourceComponent->GetPathName());
 	}
 }
@@ -3579,7 +3847,7 @@ void UNiagaraDataInterfaceSkeletalMesh::OnSourceEndPlay(AActor* InSource, EEndPl
 	SourceComponent = nullptr;
 }
 
-void UNiagaraDataInterfaceSkeletalMesh::SetSourceComponentFromBlueprints(USkeletalMeshComponent* ComponentToUse)
+void UNiagaraDataInterfaceSkeletalMesh::SetSourceComponentFromBlueprints(USkinnedMeshComponent* ComponentToUse)
 {
 	// NOTE: When ChangeId changes the next tick will be skipped and a reset of the per-instance data will be initiated.
 	++ChangeId;
@@ -3620,89 +3888,89 @@ void UNiagaraDataInterfaceSkeletalMesh::SetWholeMeshLODFromBlueprints(int32 InWh
 ETickingGroup UNiagaraDataInterfaceSkeletalMesh::CalculateTickGroup(const void* PerInstanceData) const
 {
 	const FNDISkeletalMesh_InstanceData* InstData = static_cast<const FNDISkeletalMesh_InstanceData*>(PerInstanceData);
-	USkeletalMeshComponent* Component = Cast<USkeletalMeshComponent>(InstData->SceneComponent.Get());
-	if (Component && bRequireCurrentFrameData)
+	USkinnedMeshComponent* SkinnedComponent = Cast<USkinnedMeshComponent>(InstData->WeakSceneComponent.Get());
+	if (SkinnedComponent && bRequireCurrentFrameData)
 	{
-		return NDISkelMeshLocal::GetComponentTickGroup(Component);
+		USkeletalMeshComponent* SkeletalComponent = Cast<USkeletalMeshComponent>(SkinnedComponent);
+		return NDISkelMeshLocal::GetComponentTickGroup(SkinnedComponent, SkeletalComponent);
 	}
 	return NiagaraFirstTickGroup;
 }
 
 
-int32 UNiagaraDataInterfaceSkeletalMesh::CalculateLODIndexAndSamplingRegions(USkeletalMesh* InMesh, TArray<int32>& OutSamplingRegionIndices, bool& OutAllRegionsAreAreaWeighting) const
+int32 UNiagaraDataInterfaceSkeletalMesh::CalculateLODIndexAndSamplingRegions(USkinnedAsset* SkinnedMesh, TArray<int32>& OutSamplingRegionIndices, bool& OutAllRegionsAreAreaWeighting) const
 {
-	check(InMesh);
+	check(SkinnedMesh);
 
-	if (!SamplingRegions.Num())
+	if (SamplingRegions.Num())
 	{
-		//If we have no regions, sample the whole mesh at the specified LOD.
-		if (WholeMeshLOD == INDEX_NONE)
+		if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SkinnedMesh))
 		{
-			return InMesh->GetLODNum() - 1;
-		}
-		else
-		{
-			return FMath::Clamp(WholeMeshLOD, 0, InMesh->GetLODNum() - 1);
-		}
-	}
-	else
-	{
-		int32 LastRegionLODIndex = INDEX_NONE;
+			int32 LastRegionLODIndex = INDEX_NONE;
 
-		//Sampling from regions. Gather the indices of the regions we'll sample from.
-		const FSkeletalMeshSamplingInfo& SamplingInfo = InMesh->GetSamplingInfo();
-		for (FName RegionName : SamplingRegions)
-		{
-			const int32 RegionIdx = SamplingInfo.IndexOfRegion(RegionName);
-			if (RegionIdx != INDEX_NONE)
+			//Sampling from regions. Gather the indices of the regions we'll sample from.
+			const FSkeletalMeshSamplingInfo& SamplingInfo = SkeletalMesh->GetSamplingInfo();
+			for (FName RegionName : SamplingRegions)
 			{
-				const FSkeletalMeshSamplingRegion& Region = SamplingInfo.GetRegion(RegionIdx);
-				const FSkeletalMeshSamplingRegionBuiltData& RegionBuiltData = SamplingInfo.GetRegionBuiltData(RegionIdx);
-
-				const int32 RegionLODIndex = Region.LODIndex == INDEX_NONE ?
-					(InMesh->GetLODNum() - 1) :
-					(FMath::Clamp(Region.LODIndex, 0, InMesh->GetLODNum() - 1));
-
-				if (LastRegionLODIndex == INDEX_NONE)
+				const int32 RegionIdx = SamplingInfo.IndexOfRegion(RegionName);
+				if (RegionIdx != INDEX_NONE)
 				{
-					LastRegionLODIndex = RegionLODIndex;
-				}
-				else if (RegionLODIndex != LastRegionLODIndex)
-				{
-					UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh Data Interface is trying to use regions on LODs levels that are either streamed or cooked out. This is currently unsupported.\nInterface: %s\nMesh: %s\nRegion: %s"),
-						*GetFullName(),
-						*InMesh->GetFullName(),
-						*RegionName.ToString());
-					return INDEX_NONE;
-				}
+					const FSkeletalMeshSamplingRegion& Region = SamplingInfo.GetRegion(RegionIdx);
+					const FSkeletalMeshSamplingRegionBuiltData& RegionBuiltData = SamplingInfo.GetRegionBuiltData(RegionIdx);
 
-				if (RegionBuiltData.TriangleIndices.Num() > 0)
-				{
-					OutSamplingRegionIndices.Add(RegionIdx);
-					OutAllRegionsAreAreaWeighting &= Region.bSupportUniformlyDistributedSampling;
+					const int32 RegionLODIndex = Region.LODIndex == INDEX_NONE ? (SkinnedMesh->GetLODNum() - 1) : (FMath::Clamp(Region.LODIndex, 0, SkinnedMesh->GetLODNum() - 1));
+
+					if (LastRegionLODIndex == INDEX_NONE)
+					{
+						LastRegionLODIndex = RegionLODIndex;
+					}
+					else if (RegionLODIndex != LastRegionLODIndex)
+					{
+						UE_LOGF(LogNiagara, Warning, "Skeletal Mesh Data Interface is trying to use regions on LODs levels that are either streamed or cooked out. This is currently unsupported. Interface(%ls) Mesh(%ls) Region(%ls)",
+							*GetFullName(),
+							*SkinnedMesh->GetFullName(),
+							*RegionName.ToString());
+						return INDEX_NONE;
+					}
+
+					if (RegionBuiltData.TriangleIndices.Num() > 0)
+					{
+						OutSamplingRegionIndices.Add(RegionIdx);
+						OutAllRegionsAreAreaWeighting &= Region.bSupportUniformlyDistributedSampling;
+					}
+					else
+					{
+						UE_LOGF(LogNiagara, Warning, "Skeletal Mesh Data Interface is trying to use a region with no associated triangles. LOD(%d) Interface(%ls) Mesh(%ls) Region(%ls)",
+							 RegionLODIndex,
+							*GetFullName(),
+							*SkinnedMesh->GetFullName(),
+							*RegionName.ToString());
+
+						return INDEX_NONE;
+					}
 				}
 				else
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh Data Interface is trying to use a region with no associated triangles.\nLOD: %d\nInterface: %s\nMesh: %s\nRegion: %s"),
-						 RegionLODIndex,
+					UE_LOGF(LogNiagara, Warning, "Skeletal Mesh Data Interface is trying to use a region on a mesh that does not provide this region. Interface(%ls) Mesh(%ls) Region(%ls)",
 						*GetFullName(),
-						*InMesh->GetFullName(),
+						*SkinnedMesh->GetFullName(),
 						*RegionName.ToString());
 
 					return INDEX_NONE;
 				}
 			}
-			else
-			{
-				UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh Data Interface is trying to use a region on a mesh that does not provide this region.\nInterface: %s\nMesh: %s\nRegion: %s"),
-					*GetFullName(),
-					*InMesh->GetFullName(),
-					*RegionName.ToString());
-
-				return INDEX_NONE;
-			}
+			return LastRegionLODIndex;
 		}
-		return LastRegionLODIndex;
+	}
+
+	//If we have no regions, sample the whole mesh at the specified LOD.
+	if (WholeMeshLOD == INDEX_NONE)
+	{
+		return SkinnedMesh->GetLODNum() - 1;
+	}
+	else
+	{
+		return FMath::Clamp(WholeMeshLOD, 0, SkinnedMesh->GetLODNum() - 1);
 	}
 }
 
@@ -3737,8 +4005,8 @@ void UNiagaraDataInterfaceSkeletalMesh::VMGetPreSkinnedLocalBounds(FVectorVMExte
 template<>
 void FSkeletalMeshAccessorHelper::Init<TNDISkelMesh_FilterModeSingle, TNDISkelMesh_AreaWeightingOff>(const FNDISkeletalMesh_InstanceData* InstData)
 {
-	Comp = Cast<USkeletalMeshComponent>(InstData->SceneComponent.Get());
-	Mesh = InstData->SkeletalMesh.Get();
+	Comp = Cast<USkeletalMeshComponent>(InstData->WeakSceneComponent.Get());
+	Mesh = Cast<USkeletalMesh>(InstData->WeakSkinnedMesh.Get());
 	LODData = InstData->CachedLODData;
 	SkinWeightBuffer = InstData->GetSkinWeights();
 	IndexBuffer = LODData ? LODData->MultiSizeIndexContainer.GetIndexBuffer() : nullptr;
@@ -3766,8 +4034,8 @@ void FSkeletalMeshAccessorHelper::Init<TNDISkelMesh_FilterModeSingle, TNDISkelMe
 template<>
 void FSkeletalMeshAccessorHelper::Init<TNDISkelMesh_FilterModeSingle, TNDISkelMesh_AreaWeightingOn>(const FNDISkeletalMesh_InstanceData* InstData)
 {
-	Comp = Cast<USkeletalMeshComponent>(InstData->SceneComponent.Get());
-	Mesh = InstData->SkeletalMesh.Get();
+	Comp = Cast<USkeletalMeshComponent>(InstData->WeakSceneComponent.Get());
+	Mesh = Cast<USkeletalMesh>(InstData->WeakSkinnedMesh.Get());
 	LODData = InstData->CachedLODData;
 	SkinWeightBuffer = InstData->GetSkinWeights();
 	IndexBuffer = LODData ? LODData->MultiSizeIndexContainer.GetIndexBuffer() : nullptr;

@@ -15,7 +15,7 @@ class FGpuFenceRelation : public ITimingEventRelation
 
 public:
 	FGpuFenceRelation(double InSourceTime, int32 InSourceQueueId, double InTargetTime, int32 InTargetQueueId);
-	virtual ~FGpuFenceRelation() {}
+	virtual ~FGpuFenceRelation() = default;
 
 	virtual void Draw(const FDrawContext& DrawContext, const FTimingTrackViewport& Viewport, const ITimingViewDrawHelper& Helper, const ITimingEventRelation::EDrawFilter Filter) override;
 

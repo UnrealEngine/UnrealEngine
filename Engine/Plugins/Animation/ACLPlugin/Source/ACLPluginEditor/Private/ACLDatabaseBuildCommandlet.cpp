@@ -42,7 +42,7 @@ int32 UACLDatabaseBuildCommandlet::Main(const FString& Params)
 
 	TArray<FAssetData> DatabaseAssets;
 	{
-		UE_LOG(LogAnimationCompression, Log, TEXT("Retrieving all ACL databases from current project ..."));
+		UE_LOGF(LogAnimationCompression, Log, "Retrieving all ACL databases from current project ...");
 
 		FARFilter DatabaseFilter;
 		DatabaseFilter.ClassPaths.Add(UAnimationCompressionLibraryDatabase::StaticClass()->GetClassPathName());
@@ -51,13 +51,13 @@ int32 UACLDatabaseBuildCommandlet::Main(const FString& Params)
 
 	if (DatabaseAssets.Num() == 0)
 	{
-		UE_LOG(LogAnimationCompression, Log, TEXT("Failed to find any ACL databases, done"));
+		UE_LOGF(LogAnimationCompression, Log, "Failed to find any ACL databases, done");
 		return 0;
 	}
 
 	TArray<FAssetData> AnimSequenceAssets;
 	{
-		UE_LOG(LogAnimationCompression, Log, TEXT("Retrieving all animation sequences from current project ..."));
+		UE_LOGF(LogAnimationCompression, Log, "Retrieving all animation sequences from current project ...");
 
 		FARFilter AnimSequenceFilter;
 		AnimSequenceFilter.ClassPaths.Add(UAnimSequence::StaticClass()->GetClassPathName());
@@ -66,18 +66,18 @@ int32 UACLDatabaseBuildCommandlet::Main(const FString& Params)
 
 	if (AnimSequenceAssets.Num() == 0)
 	{
-		UE_LOG(LogAnimationCompression, Log, TEXT("Failed to find any animation sequences, done"));
+		UE_LOGF(LogAnimationCompression, Log, "Failed to find any animation sequences, done");
 		return 0;
 	}
 
 	{
-		UE_LOG(LogAnimationCompression, Log, TEXT("Loading %u animation sequences ..."), AnimSequenceAssets.Num());
+		UE_LOGF(LogAnimationCompression, Log, "Loading %u animation sequences ...", AnimSequenceAssets.Num());
 		for (const FAssetData& Asset : AnimSequenceAssets)
 		{
 			UAnimSequence* AnimSeq = Cast<UAnimSequence>(Asset.GetAsset());
 			if (AnimSeq == nullptr)
 			{
-				UE_LOG(LogAnimationCompression, Log, TEXT("Failed to load animation sequence: %s"), *Asset.PackagePath.ToString());
+				UE_LOGF(LogAnimationCompression, Log, "Failed to load animation sequence: %ls", *Asset.PackagePath.ToString());
 				continue;
 			}
 
@@ -87,13 +87,13 @@ int32 UACLDatabaseBuildCommandlet::Main(const FString& Params)
 	}
 
 	{
-		UE_LOG(LogAnimationCompression, Log, TEXT("Loading %u ACL databases ..."), DatabaseAssets.Num());
+		UE_LOGF(LogAnimationCompression, Log, "Loading %u ACL databases ...", DatabaseAssets.Num());
 		for (const FAssetData& Asset : DatabaseAssets)
 		{
 			UAnimationCompressionLibraryDatabase* Database = Cast<UAnimationCompressionLibraryDatabase>(Asset.GetAsset());
 			if (Database == nullptr)
 			{
-				UE_LOG(LogAnimationCompression, Log, TEXT("Failed to load ACL database: %s"), *Asset.PackagePath.ToString());
+				UE_LOGF(LogAnimationCompression, Log, "Failed to load ACL database: %ls", *Asset.PackagePath.ToString());
 				continue;
 			}
 		}
@@ -103,7 +103,7 @@ int32 UACLDatabaseBuildCommandlet::Main(const FString& Params)
 	{
 		for (const FAssetData& Asset : DatabaseAssets)
 		{
-			UE_LOG(LogAnimationCompression, Log, TEXT("Building mapping for ACL database: %s ..."), *Asset.PackagePath.ToString());
+			UE_LOGF(LogAnimationCompression, Log, "Building mapping for ACL database: %ls ...", *Asset.PackagePath.ToString());
 
 			UAnimationCompressionLibraryDatabase* Database = Cast<UAnimationCompressionLibraryDatabase>(Asset.GetAsset());
 			if (Database == nullptr)
@@ -114,7 +114,7 @@ int32 UACLDatabaseBuildCommandlet::Main(const FString& Params)
 			const bool bIsDirty = Database->UpdateReferencingAnimSequenceList();
 			if (bIsDirty)
 			{
-				UE_LOG(LogAnimationCompression, Log, TEXT("    Mapping updated!"));
+				UE_LOGF(LogAnimationCompression, Log, "    Mapping updated!");
 				DirtyDatabasePackages.Add(Asset.GetPackage());
 			}
 		}
@@ -132,18 +132,18 @@ int32 UACLDatabaseBuildCommandlet::Main(const FString& Params)
 				FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(Package, EStateCacheUsage::Use);
 				if (SourceControlState->IsCheckedOutOther())
 				{
-					UE_LOG(LogAnimationCompression, Warning, TEXT("Package %s is already checked out by someone, will not check out"), *SourceControlState->GetFilename());
+					UE_LOGF(LogAnimationCompression, Warning, "Package %ls is already checked out by someone, will not check out", *SourceControlState->GetFilename());
 				}
 				else if (!SourceControlState->IsCurrent())
 				{
-					UE_LOG(LogAnimationCompression, Warning, TEXT("Package %s is not at head, will not check out"), *SourceControlState->GetFilename());
+					UE_LOGF(LogAnimationCompression, Warning, "Package %ls is not at head, will not check out", *SourceControlState->GetFilename());
 				}
 				else if (SourceControlState->CanCheckout())
 				{
 					const ECommandResult::Type StatusResult = SourceControlProvider.Execute(ISourceControlOperation::Create<FCheckOut>(), Package);
 					if (StatusResult != ECommandResult::Succeeded)
 					{
-						UE_LOG(LogAnimationCompression, Log, TEXT("Package %s failed to check out"), *SourceControlState->GetFilename());
+						UE_LOGF(LogAnimationCompression, Log, "Package %ls failed to check out", *SourceControlState->GetFilename());
 						bFailedToSave = true;
 					}
 					else

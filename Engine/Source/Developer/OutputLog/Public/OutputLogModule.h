@@ -3,8 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Widgets/SWidget.h"
+#include "ConsoleInputBoxParameters.h"
+#include "Misc/NamePermissionList.h"
 #include "Modules/ModuleInterface.h"
+#include "OutputLogCreationParams.h"
+#include "Widgets/SWidget.h"
 #include "Widgets/SWindow.h"
 
 class SMultiLineEditableTextBox;
@@ -51,7 +54,17 @@ public:
 	/** Generates a console input box widget.  Remember, this widget will become invalid if the
 		output log DLL is unloaded on the fly. */
 	virtual TSharedRef<SWidget> MakeConsoleInputBox(TSharedPtr<SMultiLineEditableTextBox>& OutExposedEditableTextBox, const FSimpleDelegate& OnCloseConsole, const FSimpleDelegate& OnConsoleCommandExecuted) const;
-	
+
+	/**
+	 * Creates a console input box widget
+	 *
+	 * @note The widget becomes invalid if the OutputLog module is unloaded at runtime
+	 *
+	 * @param InCreationParams Input box creation parameters
+	 * @return Result structure that contains the requested widget and additional data
+	 */
+	virtual UE::OutputLog::FConsoleInputBoxCreationResult MakeConsoleInputBox(const UE::OutputLog::FConsoleInputBoxCreationParams& InCreationParams) const;
+
 	virtual TSharedRef<SWidget> MakeOutputLogDrawerWidget(const FSimpleDelegate& OnCloseConsole);
 
 	virtual TSharedRef<SWidget> MakeOutputLogWidget(const FOutputLogCreationParams& Params);
@@ -107,6 +120,9 @@ public:
 
 	TMulticastDelegate<void()> OnOutputLogDrawerCleared;
 
+	/** Returns list used to filter which command executors are allowed */
+	virtual const TUniquePtr<FNamePermissionList>& GetConsoleCommandExecutorPermissionList() const;
+
 private:
 	TSharedRef<SDockTab> SpawnOutputLogTab(const FSpawnTabArgs& Args);
 	void SaveDockedTabSettings();
@@ -134,4 +150,7 @@ private:
 
 	/** Weak pointer to the widget to focus once they console window closes */
 	TWeakPtr<SWidget> PreviousKeyboardFocusedWidget;
+
+	/** List used to filter which command executors are allowed */
+	TUniquePtr<FNamePermissionList> ConsoleCommandExecutorPermissionList;
 };

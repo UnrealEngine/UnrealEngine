@@ -30,7 +30,7 @@ bool /*URenderGridPropRemoteControl::*/GetObjectRef(const TSharedPtr<FRemoteCont
 					return true;
 				}
 
-				UE_LOG(LogRenderGrid, Warning, TEXT("Couldn\'t resolve object property \"%s\" in object \"%s\": %s"), *Field->FieldName.ToString(), *FieldBoundObject->GetPathName(), (ErrorText ? **ErrorText : TEXT("unknown")));
+				UE_LOGF(LogRenderGrid, Warning, "Couldn\'t resolve object property \"%ls\" in object \"%ls\": %ls", *Field->FieldName.ToString(), *FieldBoundObject->GetPathName(), (ErrorText ? **ErrorText : TEXT("unknown")));
 			}
 		}
 	}

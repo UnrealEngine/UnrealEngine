@@ -18,7 +18,7 @@ FMirrorAnimNodeReference UMirrorAnimLibrary::SetMirror(const FMirrorAnimNodeRefe
 		{
 			if (!InMirrorBaseNode.SetMirror(bInMirror))
 			{
-				UE_LOG(LogMirrorNodeLibrary, Warning, TEXT("Could not set Mirror flag on mirror anim node, value is not dynamic. Set it as Always Dynamic."));
+				UE_LOGF(LogMirrorNodeLibrary, Warning, "Could not set Mirror flag on mirror anim node, value is not dynamic. Set it as Always Dynamic.");
 			}
 		});
 	return MirrorNode;
@@ -31,7 +31,7 @@ FMirrorAnimNodeReference UMirrorAnimLibrary::SetMirrorTransitionBlendTime(const 
 		{
 			if (!InMirrorBaseNode.SetBlendTimeOnMirrorStateChange(InBlendTime))
 			{
-				UE_LOG(LogMirrorNodeLibrary, Warning, TEXT("Could not set Mirror Transition Blend Time on mirror anim node, value is not dynamic. Set it as Always Dynamic."));
+				UE_LOGF(LogMirrorNodeLibrary, Warning, "Could not set Mirror Transition Blend Time on mirror anim node, value is not dynamic. Set it as Always Dynamic.");
 			}
 		});
 	return MirrorNode;

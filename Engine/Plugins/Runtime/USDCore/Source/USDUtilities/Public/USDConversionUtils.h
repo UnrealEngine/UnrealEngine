@@ -9,9 +9,7 @@
 
 #include "UnrealUSDWrapper.h"
 #include "USDProjectSettings.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "USDMemory.h"
-#endif	  // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
+#include "USDSetUtils.h"
 #include "UsdWrappers/ForwardDeclarations.h"
 #include "UsdWrappers/SdfLayer.h"
 #include "UsdWrappers/SdfPath.h"
@@ -58,6 +56,7 @@ class UUsdAssetUserData;
 enum class EUsdDrawMode : int32;
 enum class EUsdDuplicateType : uint8;
 enum class EUsdUpAxis : uint8;
+struct FAnalyticsEventAttribute;
 struct FUsdUnrealAssetInfo;
 template<typename UsdObjectType>
 class TUsdStore;
@@ -87,25 +86,16 @@ namespace UsdUtils
 		return Object;
 	}
 
-	/** Case sensitive hashing function for TMap */
-	template<typename ValueType>
-	struct FCaseSensitiveStringMapFuncs : BaseKeyFuncs<ValueType, FString, /*bInAllowDuplicateKeys*/ false>
-	{
-		static inline const FString& GetSetKey(const TPair<FString, ValueType>& Element)
-		{
-			return Element.Key;
-		}
-
-		static inline bool Matches(const FString& A, const FString& B)
-		{
-			return A.Equals(B, ESearchCase::CaseSensitive);
-		}
-
-		static inline uint32 GetKeyHash(const FString& Key)
-		{
-			return FCrc::StrCrc32<TCHAR>(*Key);
-		}
-	};
+	/**
+	 * Adds or removes a case sensitive hash suffix to the PrimPath string.
+	 *
+	 * We mainly use this to make sure that prim paths that differ only by case don't cause collisions inside
+	 * case insensitive TMaps and TSets. We can sometimes use the case sensitive versions of those containers
+	 * (see USDSetUtils.h), but sometimes that is not possible, due to backwards compatibility or due to the
+	 * container being a UPROPERTY
+	 */
+	USDUTILITIES_API FString AddHashToPrimPath(const FString& PrimPath);
+	USDUTILITIES_API FString RemoveHashFromPrimPath(const FString& HashedPrimPath);
 
 #if USE_USD_SDK
 	template<typename ValueType>
@@ -165,16 +155,6 @@ namespace UsdUtils
 	USDUTILITIES_API TUsdStore<pxr::TfToken> GetUVSetName(int32 UVChannelIndex);
 
 	/**
-	 * Heuristic to try and guess what UV index we should assign this primvar to.
-	 * We need something like this because one material may use st0, and another st_0 (both meaning the same thing),
-	 * but a mesh that binds both materials may interpret these as targeting completely different UV sets
-	 * @param PrimvarName - Name of the primvar that should be used as UV set
-	 * @return UV index that should be used for this primvar
-	 */
-	UE_DEPRECATED(5.3, "This heuristic is no longer used. Check GetUVSetPrimvars for the new behavior.")
-	USDUTILITIES_API int32 GetPrimvarUVIndex(FString PrimvarName);
-
-	/**
 	 * Gets the primvars that should be used as UV sets, per index, for this UsdPrim.
 	 * This will return between 0 and MaxNumPrimvars primvars, where the first item of array is the primvar that should be used for
 	 * UV index 0 (if any), the second the primvar that should be used for UV set 1, etc.
@@ -189,41 +169,6 @@ namespace UsdUtils
 	USDUTILITIES_API TArray<TUsdStore<pxr::UsdGeomPrimvar>> GetUVSetPrimvars(
 		const pxr::UsdPrim& UsdPrim,
 		int32 MaxNumPrimvars = USD_PREVIEW_SURFACE_MAX_UV_SETS
-	);
-
-	/**
-	 * Gets the names of the primvars that should be used as UV sets, per index, for this mesh.
-	 * (e.g. first item of array is primvar for UV set 0, second for UV set 1, etc).
-	 * This overload will only return primvars with 'texcoord2f' role.	 *
-	 * @param UsdMesh - Mesh that contains primvars that can be used as texture coordinates.
-	 * @param MaterialToPrimvarsUVSetNames - Maps from a material prim path, to pairs indicating which primvar names are used as 'st' coordinates, and
-	 * which UVIndex the imported material will sample from (e.g. ["st0", 0], ["myUvSet2", 2], etc). These are supposed to be the materials used by
-	 * the mesh, and we do this because it helps identify which primvars are valid/used as texture coordinates, as the user may have these named as
-	 * 'myUvSet2' and still expect it to work
-	 * @param UsdMeshMaterialAssignmentInfo - Result of calling GetPrimMaterialAssignments on UsdMesh's Prim. This can be provided or will be
-	 * retrieved on-demand using RenderContext
-	 * @param RenderContext - Render context to use when traversing through material shaders looking for used primvars
-	 * @param MaterialPurpose - Specific material purpose to use when parsing the UsdMesh's material bindings
-	 * @return Array where each index gives the primvar that should be used for that UV index
-	 */
-	UE_DEPRECATED(
-		5.3,
-		"Use the signature that just receives an UsdMesh, as the returned primvars no longer depend on material assignment information."
-	)
-	USDUTILITIES_API TArray<TUsdStore<pxr::UsdGeomPrimvar>> GetUVSetPrimvars(
-		const pxr::UsdGeomMesh& UsdMesh,
-		const TMap<FString, TMap<FString, int32>>& MaterialToPrimvarsUVSetNames,
-		const pxr::TfToken& RenderContext = pxr::UsdShadeTokens->universalRenderContext,
-		const pxr::TfToken& MaterialPurpose = pxr::UsdShadeTokens->allPurpose
-	);
-	UE_DEPRECATED(
-		5.3,
-		"Use the signature that just receives an UsdMesh, as the returned primvars no longer depend on material assignment information."
-	)
-	USDUTILITIES_API TArray<TUsdStore<pxr::UsdGeomPrimvar>> GetUVSetPrimvars(
-		const pxr::UsdGeomMesh& UsdMesh,
-		const TMap<FString, TMap<FString, int32>>& MaterialToPrimvarsUVSetNames,
-		const UsdUtils::FUsdPrimMaterialAssignmentInfo& UsdMeshMaterialAssignmentInfo
 	);
 
 	/**
@@ -315,6 +260,9 @@ namespace UsdUtils
 	/** Returns all of the Prim attributes that contain timeSamples */
 	USDUTILITIES_API TArray<UE::FUsdAttribute> GetAnimatedAttributes(const pxr::UsdPrim& Prim);
 
+	/** Returns a list of all the registered property names for a provided APISchema name. Also works for codeless schemas */
+	USDUTILITIES_API TArray<FString> GetAppliedAPISchemaPropertyNames(const FString& SchemaName);
+
 	/** Returns true if this prim has any authored opinion for prim kind */
 	USDUTILITIES_API bool HasAuthoredKind(const pxr::UsdPrim& Prim);
 
@@ -346,6 +294,15 @@ namespace UsdUtils
 	 * Sets how this prim wants to be collapsed: Whether we should always/never try to do it, or whether we should check its kind for that purpose
 	 */
 	USDUTILITIES_API bool SetCollapsingPreference(const pxr::UsdPrim& Prim, ECollapsingPreference NewPreference);
+
+	/** Checks the prim kind and the collapsing schema to determine whether the provided prim should collapse or not */
+	USDUTILITIES_API bool PrimCollapses(
+		const pxr::UsdPrim& Prim,
+		EUsdDefaultKind KindsToCollapse,
+		bool bUsePrimKindsForCollapsing,
+		bool bUseSchemaForCollapsing,
+		bool bCanCollapseByDefault
+	);
 
 	/**
 	 * Returns whether the prim has the UsdGeomModelAPI schema and should be drawn with one of the alternative draw modes, such as cards or bounds.
@@ -427,33 +384,6 @@ namespace UsdUtils
 	/** Returns the earliest possible timecode. Use it to always fetch the first frame of an animated attribute */
 	USDUTILITIES_API double GetEarliestTimeCode();
 
-	UE_DEPRECATED(5.5, "This function has been moved to the UsdUnreal::ObjectUtils namespace, from USDObjectUtils.h")
-	USDUTILITIES_API UUsdAssetImportData* GetAssetImportData(UObject* Asset);
-	UE_DEPRECATED(5.5, "This function has been moved to the UsdUnreal::ObjectUtils namespace, from USDObjectUtils.h")
-	USDUTILITIES_API void SetAssetImportData(UObject* Asset, UAssetImportData* ImportData);
-	UE_DEPRECATED(5.5, "This function has been moved to the UsdUnreal::ObjectUtils namespace, from USDObjectUtils.h")
-	USDUTILITIES_API UUsdAssetUserData* GetAssetUserData(const UObject* Object, TSubclassOf<UUsdAssetUserData> Class = {});
-	template<typename T>
-	UE_DEPRECATED(5.5, "This function has been moved to the UsdUnreal::ObjectUtils namespace, from USDObjectUtils.h")
-	inline T* GetAssetUserData(UObject* Object)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return Cast<T>(GetAssetUserData(Object, T::StaticClass()));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	UE_DEPRECATED(5.5, "This function has been moved to the UsdUnreal::ObjectUtils namespace, from USDObjectUtils.h")
-	USDUTILITIES_API UUsdAssetUserData* GetOrCreateAssetUserData(UObject* Object, TSubclassOf<UUsdAssetUserData> Class = {});
-	template<typename T>
-	UE_DEPRECATED(5.5, "This function has been moved to the UsdUnreal::ObjectUtils namespace, from USDObjectUtils.h")
-	inline T* GetOrCreateAssetUserData(UObject* Object)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return Cast<T>(GetOrCreateAssetUserData(Object, T::StaticClass()));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	UE_DEPRECATED(5.5, "This function has been moved to the UsdUnreal::ObjectUtils namespace, from USDObjectUtils.h")
-	USDUTILITIES_API bool SetAssetUserData(UObject* Object, UUsdAssetUserData* AssetUserData);
-
 #if USE_USD_SDK
 	/**
 	 * Simple utility that generates a prefix that should be added to the hash when using it to cache/query an UsdAssetCache2 object.
@@ -495,6 +425,9 @@ namespace UsdUtils
 	/** Gets the strongest direct reference on Prim with the given FileExtension. Returns true if there was one. */
 	USDUTILITIES_API bool GetReferenceFilePath(const UE::FUsdPrim& Prim, const FString& FileExtension, FString& OutReferenceFilePath);
 
+	/** Returns the filepaths that this prim is referencing or using as a payload, in case it has any external reference or payload authored */
+	USDUTILITIES_API TArray<FString> GetReferenceOrPayloadFilePaths(const UE::FUsdPrim& Prim);
+
 	/**
 	 * Adds a payload on Prim pointing at the layer at AbsoluteFilePath, optionally specifying a target prim inside that layer.
 	 * @param Prim - Prim to receive the payload
@@ -534,23 +467,6 @@ namespace UsdUtils
 	 * @return True if we managed to rename
 	 */
 	USDUTILITIES_API bool RenamePrim(UE::FUsdPrim& Prim, const TCHAR* NewPrimName);
-
-	/**
-	 * Removes any numbered suffix, followed by any number of underscores (e.g. Asset_2, Asset__232_31 or Asset94 all become 'Asset'), making
-	 * sure the string is kept at least one character long. Returns true if it removed anything.
-	 */
-	UE_DEPRECATED(5.5, "This function has been moved to USDObjectUtils.h, within the USDClasses module")
-	USDUTILITIES_API bool RemoveNumberedSuffix(FString& Prefix);
-
-	/**
-	 * Appends numbered suffixes to Name until the result is not contained in UsedNames, and returns it.
-	 * Does not add the result to UsedNames before returning (as it is const).
-	 * @param Name - Received string to make unique (e.g. "MyName")
-	 * @param UsedNames - Strings that cannot be used for the result
-	 * @return Modified Name so that it doesn't match anything in UsedNames (e.g. "MyName" again, or "MyName_0" or "MyName_423")
-	 */
-	UE_DEPRECATED(5.5, "This function has been moved to USDObjectUtils.h, within the USDClasses module")
-	USDUTILITIES_API FString GetUniqueName(FString Name, const TSet<FString>& UsedNames);
 
 #if USE_USD_SDK
 	/**
@@ -695,9 +611,8 @@ namespace UsdUtils
 	USDUTILITIES_API bool ClearNonEssentialPrimMetadata(const pxr::UsdPrim& Prim);
 #endif	  // USE_USD_SDK
 
-	/** Collects how many times each schema shows up on the provided stage and send it as an analytics event */
-	UE_DEPRECATED(5.5, "This function has been moved to the USDSchemasModule")
-	USDUTILITIES_API void CollectSchemaAnalytics(const UE::FUsdStage& Stage, const FString& EventName);
+	/** Collects how many times each schema shows up on the provided stage and appends those attributes to the provided OutAttributes */
+	USDUTILITIES_API void CollectSchemaAnalytics(const UE::FUsdStage& Stage, TArray<FAnalyticsEventAttribute>& OutAttributes);
 
 	/** Parses and stores primary Stage metadata key-info pairs in the MetadataMap */
 	USDUTILITIES_API void ReadStageMetaData(UE::FUsdStage Stage, TMap<FString, FString>& OutMetaDataMap);
@@ -707,7 +622,7 @@ namespace UsdUtils
 
 	// Retrieves the equivalent of this prim in the prototype it's referenced from, where applicable
 	USDUTILITIES_API UE::FUsdPrim GetPrototypePrim(const UE::FUsdPrim& Prim);
-	
+
 	// Retrieves the prototype path for the prim
 	USDUTILITIES_API UE::FSdfPath GetPrototypePrimPath(const UE::FUsdPrim& Prim);
 

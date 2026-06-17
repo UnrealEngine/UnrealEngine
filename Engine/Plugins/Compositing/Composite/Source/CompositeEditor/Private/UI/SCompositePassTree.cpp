@@ -15,10 +15,11 @@
 #include "Filters/SBasicFilterBar.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "CompositeAnalytics.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Misc/StringOutputDevice.h"
 #include "Passes/CompositePassDistortion.h"
-#include "Passes/CompositePassMaterial.h"
+#include "Passes/CompositePassMasking.h"
 #include "Styling/SlateIconFinder.h"
 #include "UObject/Package.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
@@ -159,8 +160,9 @@ public:
 		SLATE_EVENT(FOnFilterNewPassType, OnFilterNewPassType)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs)
+	void Construct(const FArguments& InArgs, const TSharedPtr<ICompositePassListOwner>& InPassListOwner)
 	{
+		PassListOwner = InPassListOwner;
 		OnFilterChanged = InArgs._OnFilterChanged;
 		OnPassAdded = InArgs._OnPassAdded;
 		OnFilterNewPassType = InArgs._OnFilterNewPassType;
@@ -172,7 +174,10 @@ public:
 			.CustomFilters(AllFilters)
 			.OnFilterChanged(this, &SCompositePassTreeToolbar::FilterChanged);
 
-		AllPassesFilter->SetActive(true);
+		if (AllPassesFilter.IsValid())
+		{
+			AllPassesFilter->SetActive(true);
+		}
 		
 		ChildSlot
 		[
@@ -227,9 +232,9 @@ public:
 				return true;
 			}
 		
-			for (int32 Index = 0; Index < NumFilters; ++Index)
+			for (const TSharedPtr<IFilter<FFilterType>>& Filter : *FilterCollection.Get())
 			{
-				if (FilterCollection->GetFilterAtIndex(Index)->PassesFilter(InItem))
+				if (Filter->PassesFilter(InItem))
 				{
 					return true;
 				}
@@ -241,16 +246,34 @@ public:
 		return TreeTextFilter->PassesFilter(InItem) && PassesAnyFilterBarFilter(InItem);
 	}
 
+	/** Returns the group index of the active group filter pill, or INDEX_NONE if "All Passes" (or no filter) is active */
+	int32 GetActiveGroupFilterIndex() const
+	{
+		for (int32 Index = 0; Index < GroupFilters.Num(); ++Index)
+		{
+			if (GroupFilters[Index].IsValid() && GroupFilters[Index]->IsActive())
+			{
+				return Index;
+			}
+		}
+
+		return INDEX_NONE;
+	}
+
 	void ClearFilters()
 	{
 		// Prevent filter changed callback from firing while changing filter status, will invoke once all filters are reset
 		TGuardValue<bool> FilterChangedGuard(bFilterChangedGuard, true);
-		for (const TSharedPtr<FCompositePassTreeFilter>& Filter : PassTypeFilters)
+		for (const TSharedPtr<FCompositePassTreeFilter>& Filter : GroupFilters)
 		{
 			Filter->DeactivateFilter();
 		}
 
-		AllPassesFilter->ActivateFilter();
+		if (AllPassesFilter.IsValid())
+		{
+			AllPassesFilter->ActivateFilter();
+		}
+
 		TextFilterSearchBox->SetText(FText::GetEmpty());
 
 		OnFilterChanged.ExecuteIfBound();
@@ -262,49 +285,47 @@ private:
 	{
 		TSharedPtr<FFilterCategory> BasicFiltersCategory = MakeShared<FFilterCategory>(LOCTEXT("BasicFiltersCategory", "Basic"), FText::GetEmpty());
 
-		static TArray<TTuple<FString, FText, FText>> PassTypeFilterConfigs =
+		const int32 NumGroups = PassListOwner.IsValid() ? PassListOwner->GetNumGroups() : 0;
+		for (int32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
 		{
-			{ TEXT("MediaPassesFilter"), LOCTEXT("MediaPassesFilterName", "Media Passes"),  LOCTEXT("MediaPassesFilterToolTip", "Only show media passes") },
-			//{ TEXT("ScenePassesFilter"), LOCTEXT("ScenePassesFilterName", "Scene Passes"),  LOCTEXT("ScenePassesFilterToolTip", "Only show scene passes")  },
-			{ TEXT("LayerPassesFilter"), LOCTEXT("LayerPassesFilterName", "Layer Passes"),  LOCTEXT("LayerPassesFilterToolTip", "Only show layer passes")  }
-		};
-
-		for (int32 Index = 0; Index < PassTypeFilterConfigs.Num(); ++Index)
-		{
+			ICompositePassListOwner::FGroupFilterConfig FilterConfig = PassListOwner->GetGroupFilterConfig(GroupIndex);
 			TSharedPtr<FCompositePassTreeFilter> PassTypeFilter = MakeShared<FCompositePassTreeFilter>(
 				BasicFiltersCategory,
-				PassTypeFilterConfigs[Index].Get<0>(),
-				PassTypeFilterConfigs[Index].Get<1>(),
-				FGenericFilter<FFilterType>::FOnItemFiltered::CreateLambda([Index](FFilterType InItem)
+				FilterConfig.FilterName,
+				FilterConfig.DisplayName,
+				FGenericFilter<FFilterType>::FOnItemFiltered::CreateLambda([GroupIndex](FFilterType InItem)
 				{
 					if (!InItem.IsValid())
 					{
 						return false;
 					}
 
-					return (int32)InItem->PassType == Index;
+					return InItem->GroupIndex == GroupIndex;
 				}));
 	
-			PassTypeFilter->SetToolTipText(PassTypeFilterConfigs[Index].Get<2>());
-			PassTypeFilter->OnActiveStateChanged.BindSP(this, &SCompositePassTreeToolbar::OnPassTypeFilterStateChanged, Index);
+			PassTypeFilter->SetToolTipText(FilterConfig.ToolTip);
+			PassTypeFilter->OnActiveStateChanged.BindSP(this, &SCompositePassTreeToolbar::OnGroupFilterStateChanged, GroupIndex);
 
-			PassTypeFilters.Add(PassTypeFilter);
+			GroupFilters.Add(PassTypeFilter);
 			OutAllFilters.Add(PassTypeFilter.ToSharedRef());
 		}
-		
-		AllPassesFilter = MakeShared<FCompositePassTreeFilter>(
-				BasicFiltersCategory,
-				TEXT("AllPassesFilter"),
-				LOCTEXT("AllPassesFilterName", "All Passes"),
-				FGenericFilter<FFilterType>::FOnItemFiltered::CreateLambda([](FFilterType InItem)
-				{
-					return true;
-				}));
+
+		if (NumGroups > 0)
+		{
+			AllPassesFilter = MakeShared<FCompositePassTreeFilter>(
+					BasicFiltersCategory,
+					TEXT("AllPassesFilter"),
+					LOCTEXT("AllPassesFilterName", "All Passes"),
+					FGenericFilter<FFilterType>::FOnItemFiltered::CreateLambda([](FFilterType InItem)
+					{
+						return true;
+					}));
 	
-		AllPassesFilter->SetToolTipText(LOCTEXT("AllPassesFilterToolTip", "Show all passes"));
-		AllPassesFilter->OnActiveStateChanged.BindSP(this, &SCompositePassTreeToolbar::OnAllPassesFilterStateChanged);
+			AllPassesFilter->SetToolTipText(LOCTEXT("AllPassesFilterToolTip", "Show all passes"));
+			AllPassesFilter->OnActiveStateChanged.BindSP(this, &SCompositePassTreeToolbar::OnAllPassesFilterStateChanged);
 		
-		OutAllFilters.Add(AllPassesFilter.ToSharedRef());
+			OutAllFilters.Add(AllPassesFilter.ToSharedRef());
+		}
 		
 		TreeTextFilter = MakeShared<FTreeFilter>(FTreeFilter::FItemToStringArray::CreateLambda([](const FFilterType& InItem, TArray<FString>& OutStrings)
 		{
@@ -322,14 +343,11 @@ private:
 					}
 				}
 
-				static FString PassTypeFilterStrings[] =
+				const FString GroupFilterString = InItem->GetGroupFilterString();
+				if (!GroupFilterString.IsEmpty())
 				{
-					TEXT("Media Passes"),
-					// TEXT("Scene Passes"),
-					TEXT("Layer Passes")
-				};
-				
-				OutStrings.Add(PassTypeFilterStrings[(int32)InItem->PassType]);
+					OutStrings.Add(GroupFilterString);
+				}
 			}
 		}));
 		TreeTextFilter->OnChanged().AddSP(this, &SCompositePassTreeToolbar::FilterChanged);
@@ -340,44 +358,64 @@ private:
 		constexpr bool bCloseMenuAfterSelection = true;
 		FMenuBuilder MenuBuilder(bCloseMenuAfterSelection, nullptr);
 
-		TArray<UClass*> BaseLayerTypes;
+		TArray<UClass*> BasePassTypes;
 		const bool bRecursive = false;
-		GetDerivedClasses(UCompositePassBase::StaticClass(), BaseLayerTypes, bRecursive);
+		GetDerivedClasses(UCompositePassBase::StaticClass(), BasePassTypes, bRecursive);
 
 		auto ShouldSkipClass = [](const UClass* InClass)
 			{
 				constexpr EClassFlags InvalidClassFlags = CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Abstract;
 				return InClass->HasAnyClassFlags(InvalidClassFlags) ||
+					InClass->IsChildOf(UCompositeLayerBase::StaticClass()) ||
 					InClass->GetName().StartsWith(TEXT("SKEL_")) ||
 					InClass->GetName().StartsWith(TEXT("REINST_"));
 			};
 		
-		// Add the native child classes of UCompositeLayerBase to the menu first
-		for (const UClass* BaseLayerType : BaseLayerTypes)
+		// Sort name overrides to allow some control over how passes are sorted
+		static TMap<UClass*, FText> SortNameOverrides =
 		{
-			if (ShouldSkipClass(BaseLayerType))
+			// Ultimatte masking pass should display just below regular masking pass in sort order, so override its sort name to "Masking|Ultimatte Masking"
+			{
+				UCompositePassUltimatteMasking::StaticClass(),
+				FText::Format(FText::FromString(TEXT("{0}|{1}")), UCompositePassMasking::StaticClass()->GetDisplayNameText(), UCompositePassUltimatteMasking::StaticClass()->GetDisplayNameText())
+			}
+		};
+		
+		// Sort the types alphabetically based on their display name
+		BasePassTypes.Sort([](const UClass& InClassA, const UClass& InClassB)
+		{
+			FText ADisplayName = SortNameOverrides.Contains(&InClassA) ? SortNameOverrides[&InClassA] : InClassA.GetDisplayNameText();
+			FText BDisplayName = SortNameOverrides.Contains(&InClassB) ? SortNameOverrides[&InClassB] : InClassB.GetDisplayNameText();
+
+			return ADisplayName.CompareToCaseIgnored(BDisplayName) < 0;
+		});
+
+		// Add the native child classes of UCompositePassBase to the menu first
+		for (const UClass* BasePassType : BasePassTypes)
+		{
+			if (ShouldSkipClass(BasePassType))
 			{
 				continue;
 			}
 
 			if (OnFilterNewPassType.IsBound())
 			{
-				if (OnFilterNewPassType.Execute(BaseLayerType))
+				if (OnFilterNewPassType.Execute(BasePassType))
 				{
 					continue;
 				}
 			}
 			
 			MenuBuilder.AddMenuEntry(
-				BaseLayerType->GetDisplayNameText(),
-				TAttribute<FText>(),
-				FSlateIconFinder::FindIconForClass(BaseLayerType),
-				FUIAction(FExecuteAction::CreateSP(this, &SCompositePassTreeToolbar::AddPass, BaseLayerType)));
+				BasePassType->GetDisplayNameText(),
+				BasePassType->GetToolTipText(),
+				FSlateIconFinder::FindIconForClass(BasePassType),
+				FUIAction(FExecuteAction::CreateSP(this, &SCompositePassTreeToolbar::AddPass, BasePassType)));
 		}
 				
 		// Add any blueprint derived classes in a new section of the menu
 		bool bHasAddedSeparator = false;
-		for (const UClass* BaseLayerType : BaseLayerTypes)
+		for (const UClass* BaseLayerType : BasePassTypes)
 		{
 			TArray<UClass*> ChildLayerTypes;
 			GetDerivedClasses(BaseLayerType, ChildLayerTypes);
@@ -391,7 +429,7 @@ private:
 
 				if (OnFilterNewPassType.IsBound())
 				{
-					if (OnFilterNewPassType.Execute(BaseLayerType))
+					if (OnFilterNewPassType.Execute(ChildLayerType))
 					{
 						continue;
 					}
@@ -405,7 +443,7 @@ private:
 
 				MenuBuilder.AddMenuEntry(
 					ChildLayerType->GetDisplayNameText(),
-					TAttribute<FText>(),
+					ChildLayerType->GetToolTipText(),
 					FSlateIconFinder::FindIconForClass(ChildLayerType),
 					FUIAction(FExecuteAction::CreateSP(this, &SCompositePassTreeToolbar::AddPass, ChildLayerType)));
 			}
@@ -419,26 +457,26 @@ private:
 		OnPassAdded.ExecuteIfBound(InPassClass);	
 	}
 
-	void OnPassTypeFilterStateChanged(bool bActive, int32 PassTypeIndex)
+	void OnGroupFilterStateChanged(bool bActive, int32 GroupIndex)
 	{
 		if (bActive)
 		{
-			for (int32 Index = 0; Index < PassTypeFilters.Num(); ++Index)
+			for (int32 Index = 0; Index < GroupFilters.Num(); ++Index)
 			{
-				if (Index != PassTypeIndex && PassTypeFilters[Index]->IsActive())
+				if (Index != GroupIndex && GroupFilters[Index]->IsActive())
 				{
-					PassTypeFilters[Index]->SetActive(false);
+					GroupFilters[Index]->SetActive(false);
 				}
 			}
 			
-			if (AllPassesFilter->IsActive())
+			if (AllPassesFilter.IsValid() && AllPassesFilter->IsActive())
 			{
 				AllPassesFilter->DeactivateFilter();
 			}
 		}
 		else
 		{
-			if (!AllPassesFilter->IsActive())
+			if (AllPassesFilter.IsValid() && !AllPassesFilter->IsActive())
 			{
 				AllPassesFilter->ActivateFilter();
 			}
@@ -449,7 +487,7 @@ private:
 	{
 		if (bActive)
 		{
-			for (TSharedPtr<FCompositePassTreeFilter>& Filter : PassTypeFilters)
+			for (TSharedPtr<FCompositePassTreeFilter>& Filter : GroupFilters)
 			{
 				if (Filter->IsActive())
 				{
@@ -459,9 +497,12 @@ private:
 		}
 		else
 		{
-			if (!PassTypeFilters[0]->IsActive())
+			if (!GroupFilters.IsEmpty())
 			{
-				PassTypeFilters[0]->ActivateFilter();
+				if (!GroupFilters[0]->IsActive())
+				{
+					GroupFilters[0]->ActivateFilter();
+				}
 			}
 		}
 	}
@@ -477,8 +518,10 @@ private:
 	}
 	
 private:
+	TSharedPtr<ICompositePassListOwner> PassListOwner;
+	
 	TSharedPtr<FCompositePassTreeFilter> AllPassesFilter;
-	TArray<TSharedPtr<FCompositePassTreeFilter>> PassTypeFilters;
+	TArray<TSharedPtr<FCompositePassTreeFilter>> GroupFilters;
 	TSharedPtr<FTreeFilter> TreeTextFilter;
 	
 	TSharedPtr<SFilterSearchBox> TextFilterSearchBox;
@@ -499,7 +542,7 @@ class SCompositePassTreeItemRow : public SMultiColumnTableRow<SCompositePassTree
 	using FTreeItemWeakPtr = TWeakPtr<FTreeItem>;
 	
 public:
-	DECLARE_DELEGATE_ThreeParams(FOnPassMoved, const FTreeItemPtr& /* InItemToMove */, SCompositePassTree::EPassType /* InDestPassType */, int32 /* InDestIndex */)
+	DECLARE_DELEGATE_ThreeParams(FOnPassMoved, const FTreeItemPtr& /* InItemToMove */, int32 /* InDestGroupIndex */, int32 /* InDestIndex */)
 
 private:
 	/** Drag/drop operation for changing the order of passes in the tree view */
@@ -575,6 +618,7 @@ private:
 					SNew(SCheckBox)
 					.IsChecked(this, &SCompositePassTreeItemRow::IsItemEnabled)
 					.OnCheckStateChanged(this, &SCompositePassTreeItemRow::OnIsItemEnabledChanged)
+					.IsEnabled(this, &SCompositePassTreeItemRow::CanToggleEnabled)
 				];
 		}
 		if (InColumnName == CompositePassTree::PassTreeColumn_Name)
@@ -607,6 +651,7 @@ private:
 				[
 					SAssignNew(NameTextBlock, SInlineEditableTextBlock)
 					.Text(this, &SCompositePassTreeItemRow::GetItemName)
+					.ToolTipText(this, &SCompositePassTreeItemRow::GetItemToolTip)
 					.OnTextCommitted(this, &SCompositePassTreeItemRow::SetItemName)
 					.IsReadOnly(this, &SCompositePassTreeItemRow::IsItemNameReadOnly)
 					.IsSelected(FIsSelected::CreateSP(this, &SCompositePassTreeItemRow::IsSelectedExclusively))
@@ -618,7 +663,9 @@ private:
 				.BorderImage(FAppStyle::GetBrush("NoBorder"))
 				.Padding(4.5f, 0.0f)
 				[
-					SNew(STextBlock).Text(this, &SCompositePassTreeItemRow::GetItemType)
+					SNew(STextBlock)
+					.Text(this, &SCompositePassTreeItemRow::GetItemType)
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				];
 		}
 		
@@ -628,7 +675,7 @@ private:
 	/** Gets the checkbox state for the row item's Enabled flag */
 	ECheckBoxState IsItemEnabled() const
 	{
-		if (!TreeItem->Plate.IsValid())
+		if (!TreeItem->HasValidOwner())
 		{
 			return ECheckBoxState::Unchecked;
 		}
@@ -637,32 +684,34 @@ private:
 		{
 			if (UCompositePassBase* Pass = TreeItem->GetPass())
 			{
-				return Pass->IsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				return Pass->GetIsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			}
-			
+
 			// In the case where there is a valid pass index, but the pass itself is null
 			return ECheckBoxState::Unchecked;
 		}
 		
-		// Tree item is a pass type group item, so set its checkbox state as the aggregate of all passes of that type
-		TArray<TObjectPtr<UCompositePassBase>>& AllPassesOfType = SCompositePassTree::GetPassList(TreeItem->Plate, TreeItem->PassType);
+		// Tree item is a pass type group item, so set its checkbox state as the aggregate of all its children
 
 		bool bAnyEnabled = false;
 		bool bAnyDisabled = false;
-		for (const TObjectPtr<UCompositePassBase>& Pass : AllPassesOfType)
+		for (const FTreeItemPtr& ChildTreeItem : TreeItem->Children)
 		{
-			if (!IsValid(Pass))
+			if (!ChildTreeItem.IsValid() || !ChildTreeItem->HasValidOwner() || !ChildTreeItem->HasValidPassIndex())
 			{
 				continue;
 			}
-			
-			if (Pass->IsEnabled())
+
+			if (UCompositePassBase* Pass = ChildTreeItem->GetPass())
 			{
-				bAnyEnabled = true;
-			}
-			else
-			{
-				bAnyDisabled = true;
+				if (Pass->GetIsEnabled())
+				{
+					bAnyEnabled = true;
+				}
+				else
+				{
+					bAnyDisabled = true;
+				}
 			}
 		}
 
@@ -670,16 +719,32 @@ private:
 		{
 			return bAnyDisabled ? ECheckBoxState::Undetermined : ECheckBoxState::Checked;
 		}
-		else
+
+		return ECheckBoxState::Unchecked;
+	}
+
+	/** Gets whether the row item's Enabled checkbox can be toggled */
+	bool CanToggleEnabled() const
+	{
+		if (!TreeItem->HasValidOwner())
 		{
-			return bAnyDisabled ? ECheckBoxState::Unchecked : ECheckBoxState::Checked;
+			return false;
 		}
+
+		// Individual pass items can always be toggled
+		if (TreeItem->HasValidPassIndex())
+		{
+			return true;
+		}
+
+		// Group items can only be toggled when they have children
+		return !TreeItem->Children.IsEmpty();
 	}
 
 	/** Raised when the row item's Enabled checkbox has changed state */
 	void OnIsItemEnabledChanged(ECheckBoxState InCheckBoxState)
 	{
-		if (!TreeItem->Plate.IsValid())
+		if (!TreeItem->HasValidOwner())
 		{
 			return;
 		}
@@ -691,7 +756,7 @@ private:
 				FScopedTransaction SetEnabledTransaction(LOCTEXT("SetEnabledTransaction", "Set Enabled"));
 				Pass->Modify();
 
-				Pass->SetEnabled(InCheckBoxState == ECheckBoxState::Checked);
+				Pass->SetIsEnabled(InCheckBoxState == ECheckBoxState::Checked);
 				return;
 			}
 
@@ -699,25 +764,27 @@ private:
 			return;
 		}
 		
-		// Tree item is a pass type group item, so set enable state of all passes of type
-		TArray<TObjectPtr<UCompositePassBase>>& AllPassesOfType = SCompositePassTree::GetPassList(TreeItem->Plate, TreeItem->PassType);
-		if (AllPassesOfType.IsEmpty())
-		{
-			return;
-		}
-		
+		// Tree item is a group item, so set enable state of all child passes
 		FScopedTransaction SetAllEnabledTransaction(LOCTEXT("SetAllEnabledTransaction", "Set All Enabled"));
-		for (const TObjectPtr<UCompositePassBase>& Pass : AllPassesOfType)
+		for (const FTreeItemPtr& ChildTreeItem : TreeItem->Children)
 		{
-			Pass->Modify();
-			Pass->SetEnabled(InCheckBoxState == ECheckBoxState::Checked);
+			if (!ChildTreeItem.IsValid() || !ChildTreeItem->HasValidOwner() || !ChildTreeItem->HasValidPassIndex())
+			{
+				continue;
+			}
+
+			if (UCompositePassBase* Pass = ChildTreeItem->GetPass())
+			{
+				Pass->Modify();
+				Pass->SetIsEnabled(InCheckBoxState == ECheckBoxState::Checked);
+			}
 		}
 	}
 	
 	/** Gets the row item's icon to display next to its name */
 	const FSlateBrush* GetItemIcon() const
 	{
-		if (!TreeItem->Plate.IsValid())
+		if (!TreeItem->HasValidOwner())
 		{
 			return nullptr;
 		}
@@ -733,21 +800,14 @@ private:
 			return nullptr;
 		}
 
-		// Tree item is a pass type group item, so return icon for pass type
-		static const FSlateBrush* PassTypeIcons[] =
-		{
-			FCompositeEditorStyle::Get().GetBrush("CompositeEditor.Passes.Media"),
-			//FCompositeEditorStyle::Get().GetBrush("CompositeEditor.Passes.Scene"),
-			FCompositeEditorStyle::Get().GetBrush("CompositeEditor.Passes.Layer")
-		};
-		
-		return PassTypeIcons[(int32)TreeItem->PassType];
+		// Tree item is a group item, so return icon for the group
+		return TreeItem->GetGroupIcon();
 	}
 
 	/** Gets the row item's display name */
 	FText GetItemName() const
 	{
-		if (!TreeItem->Plate.IsValid())
+		if (!TreeItem->HasValidOwner())
 		{
 			return FText::GetEmpty();
 		}
@@ -763,21 +823,28 @@ private:
 			return LOCTEXT("PassNotSetLabel", "Pass not set");
 		}
 
-		// Tree item is a pass type group item, so return label for pass type
-		static FText PassTypeLabels[] =
+		// Tree item is a group item, so return the label for the group
+		return TreeItem->GetGroupDisplayName();
+	}
+
+	/** Gets the row item's tooltip, drawn from the pass class's documentation. */
+	FText GetItemToolTip() const
+	{
+		if (TreeItem.IsValid() && TreeItem->HasValidOwner() && TreeItem->HasValidPassIndex())
 		{
-			LOCTEXT("MediaPassTypeLabel", "Media Passes"),
-			//LOCTEXT("ScenePassTypeLabel", "Scene Passes"),
-			LOCTEXT("LayerPassTypeLabel", "Layer Passes"),
-		};
-		
-		return PassTypeLabels[(int32)TreeItem->PassType];
+			if (const UCompositePassBase* Pass = TreeItem->GetPass())
+			{
+				return Pass->GetClass()->GetToolTipText();
+			}
+		}
+
+		return FText::GetEmpty();
 	}
 
 	/** Sets this row item's display name */
 	void SetItemName(const FText& InNewText, ETextCommit::Type InCommitType)
 	{
-		if (!TreeItem->Plate.IsValid())
+		if (!TreeItem->HasValidOwner())
 		{
 			return;
 		}
@@ -797,7 +864,7 @@ private:
 	/** Gets whether the row item's display name can be changed */
 	bool IsItemNameReadOnly() const
 	{
-		if (!TreeItem->Plate.IsValid())
+		if (!TreeItem->HasValidOwner())
 		{
 			return true;
 		}
@@ -816,7 +883,7 @@ private:
 	/** Gets the row item's display name */
 	FText GetItemType() const
 	{
-		if (!TreeItem->Plate.IsValid())
+		if (!TreeItem->HasValidOwner())
 		{
 			return FText::GetEmpty();
 		}
@@ -838,7 +905,7 @@ private:
 	/** Raised when a drag start has been detected on this row item */
 	FReply HandleDragDetected(const FGeometry& Geometry, const FPointerEvent& MouseEvent)
 	{
-		if (!TreeItem->Plate.IsValid())
+		if (!TreeItem->HasValidOwner())
 		{
 			return FReply::Unhandled();
 		}
@@ -868,12 +935,12 @@ private:
 		}
 
 		FTreeItemPtr DraggedItem = DragDropOp->DraggedItem.Pin();
-		if (DraggedItem->Plate.IsValid())
+		if (DraggedItem->HasValidOwner() && InTreeItem->HasValidOwner())
 		{
 			if (UCompositePassBase* Pass = DraggedItem->GetPass())
 			{
-				// PPM passes can only be added to the Layer passes list
-				if (Pass->GetClass()->IsChildOf<UCompositePassMaterial>() && InTreeItem->PassType != SCompositePassTree::EPassType::Layer)
+				const int32 DestIndex = InItemDropZone == EItemDropZone::AboveItem ? InTreeItem->PassIndex: InTreeItem->PassIndex + 1;
+				if (!InTreeItem->Owner->CanAddPass(Pass->GetClass(), InTreeItem->GroupIndex, DestIndex))
 				{
 					return TOptional<EItemDropZone>();
 				}
@@ -906,12 +973,12 @@ private:
 
 			// If the destination is further down than the item being moved, we must subtract one from the destination index
 			// to account for the removal of the original item
-			if (InTreeItem->PassIndex > DragDropOp->DraggedItem.Pin()->PassIndex && InTreeItem->PassType == DragDropOp->DraggedItem.Pin()->PassType)
+			if (InTreeItem->PassIndex > DragDropOp->DraggedItem.Pin()->PassIndex && InTreeItem->GroupIndex == DragDropOp->DraggedItem.Pin()->GroupIndex)
 			{
 				--DestIndex;
 			}
 			
-			OnPassMoved.Execute(DragDropOp->DraggedItem.Pin(), InTreeItem->PassType, DestIndex);
+			OnPassMoved.Execute(DragDropOp->DraggedItem.Pin(), InTreeItem->GroupIndex, DestIndex);
 			return FReply::Handled();
 		}
 		
@@ -929,15 +996,19 @@ private:
 	FOnPassMoved OnPassMoved;
 };
 
+bool SCompositePassTree::FPassTreeItem::HasValidOwner() const
+{
+	return Owner.IsValid() && Owner->IsObjectValid();
+}
+
 bool SCompositePassTree::FPassTreeItem::HasValidPassIndex() const
 {
-	if (!Plate.IsValid())
+	if (!Owner.IsValid())
 	{
 		return false;
 	}
 
-	TArray<TObjectPtr<UCompositePassBase>>& PassList = SCompositePassTree::GetPassList(Plate, PassType);
-	return PassList.IsValidIndex(PassIndex);
+	return Owner->IsValidPassIndex(GroupIndex, PassIndex);
 }
 
 UCompositePassBase* SCompositePassTree::FPassTreeItem::GetPass() const
@@ -947,13 +1018,42 @@ UCompositePassBase* SCompositePassTree::FPassTreeItem::GetPass() const
 		return nullptr;
 	}
 
-	TArray<TObjectPtr<UCompositePassBase>>& PassList = SCompositePassTree::GetPassList(Plate, PassType);
-	return PassList[PassIndex];
+	return Owner->GetPass(GroupIndex, PassIndex);
 }
 
-void SCompositePassTree::Construct(const FArguments& InArgs, const TWeakObjectPtr<UCompositeLayerPlate>& InPlate)
+FString SCompositePassTree::FPassTreeItem::GetGroupFilterString() const
 {
-	Plate = InPlate;
+	if (!Owner.IsValid())
+	{
+		return TEXT("");
+	}
+
+	return Owner->GetGroupFilterString(GroupIndex);
+}
+
+const FSlateBrush* SCompositePassTree::FPassTreeItem::GetGroupIcon() const
+{
+	if (!Owner.IsValid())
+	{
+		return nullptr;
+	}
+
+	return Owner->GetGroupIcon(GroupIndex);
+}
+
+FText SCompositePassTree::FPassTreeItem::GetGroupDisplayName() const
+{
+	if (!Owner.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
+	return Owner->GetGroupDisplayName(GroupIndex);
+}
+
+void SCompositePassTree::Construct(const FArguments& InArgs, const TSharedPtr<ICompositePassListOwner>& InPassListOwner)
+{
+	PassListOwner = InPassListOwner;
 	OnSelectionChanged = InArgs._OnSelectionChanged;
 	OnLayoutChanged = InArgs._OnLayoutChanged;
 
@@ -970,7 +1070,7 @@ void SCompositePassTree::Construct(const FArguments& InArgs, const TWeakObjectPt
 		.AutoHeight()
 		.Padding(0.0f, 4.0f)
 		[
-			SAssignNew(Toolbar, SCompositePassTreeToolbar)
+			SAssignNew(Toolbar, SCompositePassTreeToolbar, PassListOwner)
 			.OnFilterChanged(this, &SCompositePassTree::OnFilterChanged)
 			.OnPassAdded(this, &SCompositePassTree::OnPassAdded)
 			.OnFilterNewPassType(this, &SCompositePassTree::OnFilterNewPassType)
@@ -995,6 +1095,7 @@ void SCompositePassTree::Construct(const FArguments& InArgs, const TWeakObjectPt
 					SNew(SCheckBox)
 					.IsChecked(this, &SCompositePassTree::GetGlobalEnabledState)
 					.OnCheckStateChanged(this, &SCompositePassTree::OnGlobalEnabledStateChanged)
+					.IsEnabled(this, &SCompositePassTree::HasAnyPasses)
 				]
 
 				+SHeaderRow::Column(CompositePassTree::PassTreeColumn_Name)
@@ -1056,38 +1157,70 @@ FReply SCompositePassTree::OnKeyDown(const FGeometry& MyGeometry, const FKeyEven
 	return FReply::Unhandled();
 }
 
-TArray<TObjectPtr<UCompositePassBase>>& SCompositePassTree::GetPassList(TWeakObjectPtr<UCompositeLayerPlate> InPlate, EPassType InPassType)
+void SCompositePassTree::PostUndo(bool bSuccess)
 {
-	check(InPlate.IsValid());
-	
-	switch (InPassType)
-	{
-	case EPassType::Media:
-		return InPlate->MediaPasses;
+	constexpr bool bPreserveSelection = true;
+	FillPassTreeItems(bPreserveSelection);
+}
 
-	// case EPassType::Scene:
-	// return InPlate->ScenePasses;
-		
-	case EPassType::Layer:
-	default:
-		return InPlate->LayerPasses;
+void SCompositePassTree::PostRedo(bool bSuccess)
+{
+	PostUndo(bSuccess);
+}
+
+void SCompositePassTree::SelectPasses(const TArray<UCompositePassBase*>& InPasses)
+{
+	if (!TreeView.IsValid())
+	{
+		return;
+	}
+	
+	TreeView->ClearSelection();
+
+	for (UCompositePassBase* Pass : InPasses)
+	{
+		for (const FPassTreeItemPtr& TreeItem : FilteredPassTreeItems)
+		{
+			if (!TreeItem.IsValid())
+			{
+				continue;
+			}
+			
+			FPassTreeItemPtr* TreeItemToSelect = TreeItem->Children.FindByPredicate([Pass](const FPassTreeItemPtr& ChildItem)
+			{
+				return ChildItem.IsValid() && ChildItem->HasValidPassIndex() && ChildItem->GetPass() == Pass;
+			});
+
+			if (TreeItemToSelect)
+			{
+				TreeView->SetItemSelection(*TreeItemToSelect, true);
+			}
+		}
 	}
 }
 
-FProperty* SCompositePassTree::GetPassListProperty(EPassType InPassType)
+TArray<UCompositePassBase*> SCompositePassTree::GetSelectedPasses() const
 {
-	switch (InPassType)
+	TArray<UCompositePassBase*> SelectedPasses;
+	
+	if (TreeView.IsValid())
 	{
-	case EPassType::Media:
-		return FindFProperty<FProperty>(UCompositeLayerPlate::StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, MediaPasses));
+		TArray<FPassTreeItemPtr> SelectedItems = TreeView->GetSelectedItems();
+		for (const FPassTreeItemPtr& SelectedItem : SelectedItems)
+		{
+			if (!SelectedItem.IsValid())
+			{
+				continue;
+			}
 
-	// case EPassType::Scene:
-	// return FindFProperty<FProperty>(UCompositeLayerPlate::StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, ScenePasses));
-		
-	case EPassType::Layer:
-	default:
-		return FindFProperty<FProperty>(UCompositeLayerPlate::StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, LayerPasses));
+			if (UCompositePassBase* Pass = SelectedItem->GetPass())
+			{
+				SelectedPasses.Add(Pass);
+			}
+		}
 	}
+
+	return SelectedPasses;
 }
 
 void SCompositePassTree::BindCommands()
@@ -1121,36 +1254,132 @@ void SCompositePassTree::BindCommands()
 		FCanExecuteAction::CreateSP(this, &SCompositePassTree::CanEnableSelectedItems));
 }
 
-void SCompositePassTree::FillPassTreeItems()
+void SCompositePassTree::FillPassTreeItems(bool bPreserveSelection)
 {
+	// A list of passes to reselect after the list of pass tree items has been regenerated
+	TArray<UCompositePassBase*> PassesToReselect;
+	if (bPreserveSelection)
+	{
+		TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
+		for (const FPassTreeItemPtr& Item : SelectedItems)
+		{
+			if (Item.IsValid() && Item->HasValidPassIndex())
+			{
+				if (UCompositePassBase* Pass = Item->GetPass())
+				{
+					PassesToReselect.Add(Pass);
+				}
+			}
+		}
+	}
+	
 	PassTreeItems.Empty();
 
-	if (Plate.IsValid())
+	if (PassListOwner.IsValid() && PassListOwner->IsObjectValid())
 	{
-		for (int32 TypeIndex = 0; TypeIndex < (int32)EPassType::MAX; ++TypeIndex)
+		const int32 NumGroups = PassListOwner->GetNumGroups();
+		if (NumGroups <= 0)
 		{
-			const EPassType PassType = (EPassType)TypeIndex;
-			FPassTreeItemPtr NewPassTypeTreeItem = MakeShared<FPassTreeItem>();
-			NewPassTypeTreeItem->Plate = Plate;
-			NewPassTypeTreeItem->PassType = PassType;
-			
-			PassTreeItems.Add(NewPassTypeTreeItem);
-			
-			TArray<TObjectPtr<UCompositePassBase>>& Passes = GetPassList(PassType);
+			TArray<TObjectPtr<UCompositePassBase>>& Passes = PassListOwner->GetPassesForGroup(INDEX_NONE);
 			for (int32 Index = 0; Index < Passes.Num(); ++Index)
 			{
 				FPassTreeItemPtr NewPassTreeItem = MakeShared<FPassTreeItem>();
-				NewPassTreeItem->Plate = Plate;
-				NewPassTreeItem->PassType = PassType;
+				NewPassTreeItem->Owner = PassListOwner;
+				NewPassTreeItem->GroupIndex = INDEX_NONE;
 				NewPassTreeItem->PassIndex = Index;
 
-				NewPassTypeTreeItem->Children.Add(NewPassTreeItem);
+				PassTreeItems.Add(NewPassTreeItem);
+			}
+		}
+		else
+		{
+			for (int32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
+			{
+				FPassTreeItemPtr NewPassTypeTreeItem = MakeShared<FPassTreeItem>();
+				NewPassTypeTreeItem->Owner = PassListOwner;
+				NewPassTypeTreeItem->GroupIndex = GroupIndex;
+			
+				PassTreeItems.Add(NewPassTypeTreeItem);
+			
+				TArray<TObjectPtr<UCompositePassBase>>& Passes = PassListOwner->GetPassesForGroup(GroupIndex);
+				for (int32 Index = 0; Index < Passes.Num(); ++Index)
+				{
+					FPassTreeItemPtr NewPassTreeItem = MakeShared<FPassTreeItem>();
+					NewPassTreeItem->Owner = PassListOwner;
+					NewPassTreeItem->GroupIndex = GroupIndex;
+					NewPassTreeItem->PassIndex = Index;
+
+					NewPassTypeTreeItem->Children.Add(NewPassTreeItem);
+				}
 			}
 		}
 	}
 
 	FilterPassTreeItems();
 	RefreshAndExpandTreeView();
+
+	if (TreeView.IsValid())
+	{
+		// Silence any selection changes while re-selecting, and track if the selection has changed (i.e. the originally selected items no longer exist)
+		// If the selection has changed at the end of re-selection, the selection changed delegate will be invoked manually
+		bool bSelectionChanged = false;
+		{
+			TGuardValue<bool> SilenceSelectionChangesGuard(bSilenceSelectionChanges, true);
+
+			auto FindTreeItemForPass = [this](const UCompositePassBase* Pass)->FPassTreeItemPtr
+			{
+				for (const FPassTreeItemPtr& TreeItem : FilteredPassTreeItems)
+				{
+					if (!TreeItem.IsValid() || !TreeItem->HasValidOwner())
+					{
+						continue;
+					}
+
+					if (TreeItem->HasValidPassIndex())
+					{
+						if (TreeItem->GetPass() == Pass)
+						{
+							return TreeItem;
+						}
+
+						continue;
+					}
+					
+					for (const FPassTreeItemPtr& ChildItem : TreeItem->Children)
+					{
+						if (ChildItem->HasValidPassIndex())
+						{
+							if (ChildItem->GetPass() == Pass)
+							{
+								return ChildItem;
+							}
+						}
+					}
+				}
+
+				return nullptr;
+			};
+			
+			for (const UCompositePassBase* PassToReselect : PassesToReselect)
+			{
+				FPassTreeItemPtr TreeItemToReselect = FindTreeItemForPass(PassToReselect);
+
+				if (!TreeItemToReselect.IsValid())
+				{
+					// Pass no longer exists in the displayed list of pass items. Invoke selection changed to clear out selection from other UI elements
+					bSelectionChanged = true;
+					continue;
+				}
+
+				TreeView->SetItemSelection(TreeItemToReselect, true);
+			}
+		}
+
+		if (bSelectionChanged)
+		{
+			OnPassSelectionChanged(nullptr, ESelectInfo::Direct);
+		}
+	}
 }
 
 void SCompositePassTree::FilterPassTreeItems()
@@ -1183,24 +1412,51 @@ void SCompositePassTree::FilterPassTreeItems()
 	}
 }
 
-void SCompositePassTree::RefreshPassType(EPassType InPassType, bool bRefreshTreeView)
+void SCompositePassTree::RefreshGroup(int32 InGroupIndex, bool bRefreshTreeView)
 {
-	FPassTreeItemPtr PassTypeTreeItem = PassTreeItems[(int32)InPassType];
-	PassTypeTreeItem->Children.Empty();
-
-	TArray<TObjectPtr<UCompositePassBase>>& Passes = GetPassList(InPassType);
-	for (int32 Index = 0; Index < Passes.Num(); ++Index)
+	if (InGroupIndex == INDEX_NONE)
 	{
-		FPassTreeItemPtr NewPassTreeItem = MakeShared<FPassTreeItem>();
-		NewPassTreeItem->Plate = Plate;
-		NewPassTreeItem->PassType = InPassType;
-		NewPassTreeItem->PassIndex = Index;
+		// Remove any pass tree items that aren't children of a group
+		PassTreeItems.RemoveAll([](const FPassTreeItemPtr& TreeItem)
+		{
+			return !TreeItem.IsValid() || TreeItem->GroupIndex == INDEX_NONE;
+		});
 
-		PassTypeTreeItem->Children.Add(NewPassTreeItem);
+		TArray<TObjectPtr<UCompositePassBase>>& Passes = PassListOwner->GetPassesForGroup(INDEX_NONE);
+		for (int32 Index = 0; Index < Passes.Num(); ++Index)
+		{
+			FPassTreeItemPtr NewPassTreeItem = MakeShared<FPassTreeItem>();
+			NewPassTreeItem->Owner = PassListOwner;
+			NewPassTreeItem->GroupIndex = INDEX_NONE;
+			NewPassTreeItem->PassIndex = Index;
+
+			PassTreeItems.Add(NewPassTreeItem);
+		}
 	}
+	else
+	{
+		FPassTreeItemPtr PassTypeTreeItem = PassTreeItems[InGroupIndex];
+		PassTypeTreeItem->Children.Empty();
 
-	FilterPassTreeItems();
+		if (!PassListOwner.IsValid() || !PassListOwner->IsObjectValid())
+		{
+			return;
+		}
 	
+		TArray<TObjectPtr<UCompositePassBase>>& Passes = PassListOwner->GetPassesForGroup(InGroupIndex);
+		for (int32 Index = 0; Index < Passes.Num(); ++Index)
+		{
+			FPassTreeItemPtr NewPassTreeItem = MakeShared<FPassTreeItem>();
+			NewPassTreeItem->Owner = PassListOwner;
+			NewPassTreeItem->GroupIndex = InGroupIndex;
+			NewPassTreeItem->PassIndex = Index;
+
+			PassTypeTreeItem->Children.Add(NewPassTreeItem);
+		}
+	}
+	
+	FilterPassTreeItems();
+
 	if (bRefreshTreeView)
 	{
 		RefreshAndExpandTreeView();
@@ -1254,7 +1510,7 @@ TSharedPtr<SWidget> SCompositePassTree::CreateTreeContextMenu()
 
 ECheckBoxState SCompositePassTree::GetGlobalEnabledState() const
 {
-	if (!Plate.IsValid())
+	if (!PassListOwner.IsValid() || !PassListOwner->IsObjectValid())
 	{
 		return ECheckBoxState::Checked;
 	}
@@ -1262,25 +1518,19 @@ ECheckBoxState SCompositePassTree::GetGlobalEnabledState() const
 	// Determine if all passes are disabled, enabled, or if there is a mix
 	bool bAnyPassesEnabled = false;
 	bool bAnyPassesDisabled = false;
-	
-	for (int32 Index = 0; Index < (int32)EPassType::MAX; ++Index)
-	{
-		const TArray<TObjectPtr<UCompositePassBase>>& PassList = GetPassList((EPassType)Index);
 
-		// Consider any pass list that is empty as enabled to align with how the check state of the pass type tree item works
-		if (PassList.IsEmpty())
-		{
-			bAnyPassesEnabled = true;
-		}
-		
+	auto CheckPassListEnabledStatus = [this, &bAnyPassesEnabled, &bAnyPassesDisabled](int32 InGroupIndex)
+	{
+		const TArray<TObjectPtr<UCompositePassBase>>& PassList = PassListOwner->GetPassesForGroup(InGroupIndex);
+
 		for (const TObjectPtr<UCompositePassBase>& Pass : PassList)
 		{
-			if (!IsValid(Pass))
+			if (!Pass)
 			{
 				continue;
 			}
 			
-			if (Pass->IsEnabled())
+			if (Pass->GetIsEnabled())
 			{
 				bAnyPassesEnabled = true;
 			}
@@ -1289,97 +1539,127 @@ ECheckBoxState SCompositePassTree::GetGlobalEnabledState() const
 				bAnyPassesDisabled = true;
 			}
 		}
+	};
+	
+	const int32 NumGroups = PassListOwner->GetNumGroups();
+	if (NumGroups <= 0)
+	{
+		CheckPassListEnabledStatus(INDEX_NONE);
+	}
+	else
+	{
+		for (int32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
+		{
+			CheckPassListEnabledStatus(GroupIndex);
+		}
 	}
 
 	if (bAnyPassesEnabled)
 	{
 		return bAnyPassesDisabled ? ECheckBoxState::Undetermined : ECheckBoxState::Checked;
 	}
-	else
+
+	return ECheckBoxState::Unchecked;
+}
+
+bool SCompositePassTree::HasAnyPasses() const
+{
+	if (!PassListOwner.IsValid() || !PassListOwner->IsObjectValid())
 	{
-		return bAnyPassesDisabled ? ECheckBoxState::Unchecked : ECheckBoxState::Undetermined;
+		return false;
 	}
+
+	const int32 NumGroups = PassListOwner->GetNumGroups();
+	if (NumGroups <= 0)
+	{
+		return !PassListOwner->GetPassesForGroup(INDEX_NONE).IsEmpty();
+	}
+
+	for (int32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
+	{
+		if (!PassListOwner->GetPassesForGroup(GroupIndex).IsEmpty())
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void SCompositePassTree::OnGlobalEnabledStateChanged(ECheckBoxState CheckBoxState)
 {
-	if (!Plate.IsValid())
+	if (!PassListOwner.IsValid())
 	{
 		return;
 	}
 
-	TSharedPtr<FScopedTransaction> AllEnabledTransaction;
-	
-	for (int32 Index = 0; Index < (int32)EPassType::MAX; ++Index)
+	TStrongObjectPtr<UObject> OwnerObject = PassListOwner->GetObject();
+	if (!OwnerObject.IsValid())
 	{
-		const TArray<TObjectPtr<UCompositePassBase>>& PassList = GetPassList((EPassType)Index);
+		return;
+	}
+	
+	TSharedPtr<FScopedTransaction> AllEnabledTransaction;
+
+	auto SetPassListEnabledStatus = [this, &AllEnabledTransaction, &OwnerObject, &CheckBoxState](int32 InGroupIndex)
+	{
+		const TArray<TObjectPtr<UCompositePassBase>>& PassList = PassListOwner->GetPassesForGroup(InGroupIndex);
 
 		for (const TObjectPtr<UCompositePassBase>& Pass : PassList)
 		{
+			if (!Pass)
+			{
+				continue;
+			}
+
 			if (!AllEnabledTransaction.IsValid())
 			{
 				AllEnabledTransaction = MakeShared<FScopedTransaction>(LOCTEXT("AllEnabledTransaction", "Set All Enabled"));
-				Plate->Modify();
+				OwnerObject->Modify();
 			}
 
 			Pass->Modify();
-			Pass->SetEnabled(CheckBoxState == ECheckBoxState::Checked);
+			Pass->SetIsEnabled(CheckBoxState == ECheckBoxState::Checked);
+		}
+	};
+	
+	const int32 NumGroups = PassListOwner->GetNumGroups();
+	if (NumGroups <= 0)
+	{
+		SetPassListEnabledStatus(INDEX_NONE);
+	}
+	else
+	{
+		for (int32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
+		{
+			SetPassListEnabledStatus(GroupIndex);
 		}
 	}
 }
 
-void SCompositePassTree::OnPassMoved(const TSharedPtr<FPassTreeItem>& InTreeItem, EPassType InDestPassType, int InDestIndex)
+void SCompositePassTree::OnPassMoved(const TSharedPtr<FPassTreeItem>& InTreeItem, int32 InDestGroupIndex, int InDestIndex)
 {
 	if (!InTreeItem.IsValid() ||
-		!InTreeItem->Plate.IsValid() ||
+		!InTreeItem->HasValidOwner() ||
 		!InTreeItem->HasValidPassIndex())
 	{
 		return;
 	}
 
 	FScopedTransaction MovePassTransaction(LOCTEXT("MovePassTransaction", "Move Pass"));
-	InTreeItem->Plate->Modify();
+	PassListOwner->MovePass(InTreeItem->GroupIndex, InTreeItem->PassIndex, InDestGroupIndex, InDestIndex);
 	
-	TArray<TObjectPtr<UCompositePassBase>>& SourcePassList = GetPassList(InTreeItem->Plate, InTreeItem->PassType);
-	TArray<TObjectPtr<UCompositePassBase>>& DestPassList = GetPassList(InTreeItem->Plate, InDestPassType);
-
-	FProperty* SourcePassListProperty = GetPassListProperty(InTreeItem->PassType);
-	FProperty* DestPassListProperty = GetPassListProperty(InDestPassType);
-	
-	UCompositePassBase* Pass = SourcePassList[InTreeItem->PassIndex];
-	
-	InTreeItem->Plate->PreEditChange(SourcePassListProperty);
-	SourcePassList.RemoveAt(InTreeItem->PassIndex);
-
-	// If we aren't adding the item back to the same pass list, invoke a property changed event for its removal
-	if (InTreeItem->PassType != InDestPassType)
-	{
-		FPropertyChangedEvent SourceListChangedEvent(SourcePassListProperty, EPropertyChangeType::ArrayRemove);
-		InTreeItem->Plate->PostEditChangeProperty(SourceListChangedEvent);
-
-		InTreeItem->Plate->PreEditChange(DestPassListProperty);
-	}
-	
-	DestPassList.Insert(Pass, InDestIndex);
-
-	// If the item moved from one list to another, invoke a property changed event for the add; otherwise, invoke a move event
-	if (InTreeItem->PassType != InDestPassType)
-	{
-		FPropertyChangedEvent DestListChangedEvent(DestPassListProperty, EPropertyChangeType::ArrayAdd);
-		InTreeItem->Plate->PostEditChangeProperty(DestListChangedEvent);
-	}
-	else
-	{
-		FPropertyChangedEvent MoveChangedEvent(SourcePassListProperty, EPropertyChangeType::ArrayMove);
-		InTreeItem->Plate->PostEditChangeProperty(MoveChangedEvent);
-	}
-	
-	RefreshPassType(InTreeItem->PassType, /* bRefreshTreeView */ false);
-	RefreshPassType(InDestPassType);
+	RefreshGroup(InTreeItem->GroupIndex, /* bRefreshTreeView */ false);
+	RefreshGroup(InDestGroupIndex);
 }
 
 void SCompositePassTree::OnPassSelectionChanged(TSharedPtr<FPassTreeItem> InTreeItem, ESelectInfo::Type SelectInfo)
 {
+	if (bSilenceSelectionChanges)
+	{
+		return;
+	}
+	
 	TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
 	
 	TArray<UObject*> SelectedLayers;
@@ -1387,7 +1667,7 @@ void SCompositePassTree::OnPassSelectionChanged(TSharedPtr<FPassTreeItem> InTree
 
 	for (const FPassTreeItemPtr& Item : SelectedItems)
 	{
-		if (!Item->Plate.IsValid())
+		if (!Item->HasValidOwner())
 		{
 			continue;
 		}
@@ -1412,64 +1692,116 @@ void SCompositePassTree::OnFilterChanged()
 
 void SCompositePassTree::OnPassAdded(const UClass* InPassClass)
 {
-	TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
-	if (SelectedItems.IsEmpty())
+	if (!PassListOwner.IsValid() || !PassListOwner->IsObjectValid())
 	{
-		// If there are no selected items, add the pass to the media passes list, unless it is a PPM pass, which can only get added to the layers passes list
-		if (InPassClass->IsChildOf<UCompositePassMaterial>())
-		{
-			SelectedItems.Add(PassTreeItems[1]);
-		}
-		else
-		{
-			SelectedItems.Add(PassTreeItems[0]);
-		}
+		return;
 	}
-
-	// Item after which the new pass will get added
-	FPassTreeItemPtr AnchorItem = SelectedItems.Last();
-	if (!AnchorItem.IsValid() || !AnchorItem->Plate.IsValid())
+	
+	if (!IsValid(InPassClass) || InPassClass->IsChildOf<UCompositeLayerBase>())
 	{
 		return;
 	}
 
-	// Post-process material pass can only be added to the Layer passes list
-	if (InPassClass->IsChildOf<UCompositePassMaterial>() && AnchorItem->PassType != EPassType::Layer)
+	TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
+	if (SelectedItems.IsEmpty())
+	{
+		// If a group filter pill is active, honour it; otherwise fall back to the class-based default group.
+		const int32 ActiveGroupIndex = Toolbar.IsValid() ? Toolbar->GetActiveGroupFilterIndex() : INDEX_NONE;
+		const int32 DefaultGroupIndex = (ActiveGroupIndex != INDEX_NONE) ? ActiveGroupIndex : PassListOwner->GetDefaultGroupForNewPass(InPassClass);
+		if (DefaultGroupIndex != INDEX_NONE)
+		{
+			if (PassTreeItems.IsValidIndex(DefaultGroupIndex))
+			{
+				SelectedItems.Add(PassTreeItems[DefaultGroupIndex]);
+			}
+			else
+			{
+				SelectedItems.Add(PassTreeItems[0]);
+			}
+		}
+		else
+		{
+			if (!PassTreeItems.IsEmpty())
+			{
+				SelectedItems.Add(PassTreeItems.Last());
+			}
+		}
+	}
+
+	int32 GroupIndex = INDEX_NONE;
+	int32 PassIndex = PassTreeItems.Num();
+	
+	// Item after which the new pass will get added
+	FPassTreeItemPtr AnchorItem = !SelectedItems.IsEmpty() ? SelectedItems.Last() : nullptr;
+	if (AnchorItem.IsValid())
+	{
+		GroupIndex = AnchorItem->GroupIndex;
+		PassIndex = AnchorItem->PassIndex + 1;
+	}
+
+	if (!PassListOwner->CanAddPass(InPassClass, GroupIndex, PassIndex))
 	{
 		return;
 	}
 	
 	FScopedTransaction AddPassTransaction(LOCTEXT("AddPassTransaction", "Add Pass"));
-	AnchorItem->Plate->Modify();
-	
-	UCompositePassBase* NewPass = NewObject<UCompositePassBase>(AnchorItem->Plate.Get(), InPassClass, NAME_None, RF_Transactional);
-	TArray<TObjectPtr<UCompositePassBase>>& PassList = GetPassList(AnchorItem->Plate, AnchorItem->PassType);
+	const int32 NewPassIndex = PassListOwner->AddPass(InPassClass, GroupIndex, PassIndex);
 
-	FProperty* PassListProperty = GetPassListProperty(AnchorItem->PassType);
-	AnchorItem->Plate->PreEditChange(PassListProperty);
-	
-	int32 NewPassIndex = PassList.Insert(NewPass, AnchorItem->PassIndex + 1);
+	// Auto-increment display name if a sibling of the same type already exists
+	if (UCompositePassBase* NewPass = PassListOwner->GetPass(GroupIndex, NewPassIndex))
+	{
+		TArray<TObjectPtr<UCompositePassBase>>& Passes = PassListOwner->GetPassesForGroup(GroupIndex);
+		const FString UniqueName = UCompositePassBase::MakeUniqueDisplayName(NewPass->GetDisplayName(), MakeArrayView(Passes), NewPass);
 
-	FPropertyChangedEvent PropertyChangedEvent(PassListProperty, EPropertyChangeType::ArrayAdd);
-	AnchorItem->Plate->PostEditChangeProperty(PropertyChangedEvent);
+		NewPass->SetDisplayName(UniqueName);
 
-	if (Toolbar.IsValid())
+		Composite::Analytics::RecordPassAdded(*NewPass);
+	}
+
+	// Clear filters so the new pass is visible — but only when no group filter is active.
+	// If a group filter pill is active, the pass was just added to that group and is already visible.
+	if (Toolbar.IsValid() && Toolbar->GetActiveGroupFilterIndex() == INDEX_NONE)
 	{
 		Toolbar->ClearFilters();
 	}
 	
-	RefreshPassType(AnchorItem->PassType);
+	RefreshGroup(GroupIndex);
 
-	FPassTreeItemPtr PassToSelect = PassTreeItems[(int32)AnchorItem->PassType]->Children[NewPassIndex];
+	FPassTreeItemPtr PassToSelect = nullptr;
+	if (GroupIndex != INDEX_NONE)
+	{
+		if (PassTreeItems.IsValidIndex(GroupIndex) && PassTreeItems[GroupIndex]->Children.IsValidIndex(NewPassIndex))
+		{
+			PassToSelect = PassTreeItems[GroupIndex]->Children[NewPassIndex];
+		}
+	}
+	else if (PassTreeItems.IsValidIndex(NewPassIndex) && PassTreeItems[NewPassIndex]->HasValidPassIndex())
+	{
+		PassToSelect = PassTreeItems[NewPassIndex];
+	}
+	
 	if (TreeView.IsValid())
 	{
 		TreeView->ClearSelection();
-		TreeView->SetItemSelection(PassToSelect, true);
+		if (PassToSelect.IsValid())
+		{
+			TreeView->SetItemSelection(PassToSelect, true);
+		}
 	}
 }
 
 bool SCompositePassTree::OnFilterNewPassType(const UClass* InPassType) const
 {
+	if (!PassListOwner.IsValid() || !PassListOwner->IsObjectValid())
+	{
+		return true;
+	}
+	
+	if (!IsValid(InPassType) || InPassType->IsChildOf<UCompositeLayerBase>())
+	{
+		return true;
+	}
+
 	// Filter out Distortion passes as those are implicitly added when there is a lens file on the composite actor camera
 	if (InPassType->IsChildOf<UCompositePassDistortion>())
 	{
@@ -1477,17 +1809,27 @@ bool SCompositePassTree::OnFilterNewPassType(const UClass* InPassType) const
 	}
 
 	TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
-	const bool bLayerPassesSelected = SelectedItems.IsEmpty() || SelectedItems.ContainsByPredicate([](const FPassTreeItemPtr& InSelectedItem)
+	if (SelectedItems.IsEmpty())
 	{
-		return InSelectedItem->PassType == EPassType::Layer;
-	});
+		// No row selected — if a group filter pill is active, validate against that group.
+		const int32 ActiveGroupIndex = Toolbar.IsValid() ? Toolbar->GetActiveGroupFilterIndex() : INDEX_NONE;
+		if (ActiveGroupIndex != INDEX_NONE)
+		{
+			return !PassListOwner->CanAddPass(InPassType, ActiveGroupIndex, INDEX_NONE);
+		}
 
-	// Post-process material pass can only be added to the Layer passes list
-	if (!bLayerPassesSelected && InPassType->IsChildOf<UCompositePassMaterial>())
-	{
-		return true;
+		return false;
 	}
-	
+
+	for (const FPassTreeItemPtr& Item : SelectedItems)
+	{
+		if (!PassListOwner->CanAddPass(InPassType, Item->GroupIndex, Item->PassIndex))
+		{
+			// If the pass type can't be added at even one of the selected items, filter that type out
+			return true;
+		}
+	}
+
 	return false;
 }
 
@@ -1594,20 +1936,18 @@ FSlateColor SCompositePassTree::GetFilterStatusColor() const
 
 void SCompositePassTree::OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)
 {
-	if (!Plate.IsValid())
+	if (!PassListOwner.IsValid())
 	{
 		return;
 	}
 
-	if (InObject != Plate.Get())
+	if (InObject != PassListOwner->GetObject().Get())
 	{
 		return;
 	}
 
 	const FName PropName = InPropertyChangedEvent.GetPropertyName();
-	if (PropName == GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, MediaPasses) ||
-		PropName == GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, ScenePasses) ||
-		PropName == GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, LayerPasses))
+	if (PassListOwner->IsPassListPropertyName(PropName))
 	{
 		FillPassTreeItems();
 	}
@@ -1681,7 +2021,7 @@ public:
 
 	virtual bool CanCreateClass(UClass* ObjectClass, bool& bOmitSubObjs) const override
 	{
-		return ObjectClass->IsChildOf(UCompositePassBase::StaticClass());
+		return ObjectClass->IsChildOf(UCompositePassBase::StaticClass()) && !ObjectClass->IsChildOf(UCompositeLayerBase::StaticClass());
 	}
 
 	virtual void ProcessConstructedObject(UObject* NewObject) override
@@ -1690,7 +2030,10 @@ public:
 
 		if (UCompositePassBase* Pass = Cast<UCompositePassBase>(NewObject))
 		{
-			CompositePasses.Add(Pass);
+			if (!Pass->IsA<UCompositeLayerBase>())
+			{
+				CompositePasses.Add(Pass);
+			}
 		}
 	}
 
@@ -1700,7 +2043,13 @@ public:
 
 void SCompositePassTree::PasteSelectedItems()
 {
-	if (!Plate.IsValid())
+	if (!PassListOwner.IsValid())
+	{
+		return;
+	}
+
+	TStrongObjectPtr<UObject> OwnerObject = PassListOwner->GetObject();
+	if (!OwnerObject.IsValid())
 	{
 		return;
 	}
@@ -1711,24 +2060,24 @@ void SCompositePassTree::PasteSelectedItems()
 		return;
 	}
 
-	// A list of pass types to paste the clipboard contents in, and the index to paste at
-	TMap<EPassType, int32> PassTypesToPasteTo;
+	// A list of groups to paste the clipboard contents in, and the index to paste at
+	TMap<int32, int32> GroupsToPasteTo;
 	for (const FPassTreeItemPtr& SelectedItem : SelectedItems)
 	{
 		if (SelectedItem.IsValid())
 		{
-			if (PassTypesToPasteTo.Contains(SelectedItem->PassType))
+			if (GroupsToPasteTo.Contains(SelectedItem->GroupIndex))
 			{
-				PassTypesToPasteTo[SelectedItem->PassType] = FMath::Max(SelectedItem->PassIndex + 1, PassTypesToPasteTo[SelectedItem->PassType]);
+				GroupsToPasteTo[SelectedItem->GroupIndex] = FMath::Max(SelectedItem->PassIndex + 1, GroupsToPasteTo[SelectedItem->GroupIndex]);
 			}
 			else
 			{
-				PassTypesToPasteTo.Add(SelectedItem->PassType, SelectedItem->PassIndex + 1);
+				GroupsToPasteTo.Add(SelectedItem->GroupIndex, SelectedItem->PassIndex + 1);
 			}
 		}
 	}
 
-	if (PassTypesToPasteTo.IsEmpty())
+	if (GroupsToPasteTo.IsEmpty())
 	{
 		return;
 	}
@@ -1744,35 +2093,18 @@ void SCompositePassTree::PasteSelectedItems()
 		return;
 	}
 
-	TMap<EPassType, TArray<int32>> PassesToSelect;
+	TMap<int32, TArray<int32>> PassesToSelect;
 	FScopedTransaction PastePassesTransaction(LOCTEXT("PastePassesTransaction", "Paste Passes"));
-	Plate->Modify();
-	for (const TPair<EPassType, int32>& Pair : PassTypesToPasteTo)
+	OwnerObject->Modify();
+	for (const TPair<int32, int32>& Pair : GroupsToPasteTo)
 	{
-		EPassType PassTypeToPasteAt = Pair.Key;
+		const int32 GroupToPasteAt = Pair.Key;
 		int32 IndexToPasteAt = Pair.Value;
 
-		TArray<TObjectPtr<UCompositePassBase>>& PassList = GetPassList(PassTypeToPasteAt);
-		
-		PassesToSelect.Add(PassTypeToPasteAt, TArray<int32>());
-		
-		FProperty* PassListProperty = GetPassListProperty(PassTypeToPasteAt);
-		Plate->PreEditChange(PassListProperty);
-		
-		for (UCompositePassBase* PassToPaste : Factory.CompositePasses)
-		{
-			UCompositePassBase* NewPass = DuplicateObject(PassToPaste, Plate.Get());
-			
-			PassList.Insert(NewPass, IndexToPasteAt);
-			PassesToSelect[PassTypeToPasteAt].Add(IndexToPasteAt);
-			++IndexToPasteAt;
-		}
-
-		FPropertyChangedEvent PropertyChangedEvent(PassListProperty, EPropertyChangeType::ArrayAdd);
-		Plate->PostEditChangeProperty(PropertyChangedEvent);
+		PassesToSelect.Add(GroupToPasteAt, PassListOwner->CopyPasses(Factory.CompositePasses, GroupToPasteAt, IndexToPasteAt));
 		
 		constexpr bool bRefreshTree = false;
-		RefreshPassType(PassTypeToPasteAt, bRefreshTree);
+		RefreshGroup(GroupToPasteAt, bRefreshTree);
 	}
 
 	FilterPassTreeItems();
@@ -1780,14 +2112,31 @@ void SCompositePassTree::PasteSelectedItems()
 
 	if (TreeView.IsValid())
 	{
-		for (const TPair<EPassType, TArray<int32>>& Pair : PassesToSelect)
+		for (const TPair<int32, TArray<int32>>& Pair : PassesToSelect)
 		{
-			EPassType PassType = Pair.Key;
-			for (int32 IndexToSelect : Pair.Value)
+			const int32 GroupIndex = Pair.Key;
+
+			if (GroupIndex != INDEX_NONE)
 			{
-				if (PassTreeItems[(int32)PassType]->Children.IsValidIndex(IndexToSelect))
+				if (PassTreeItems.IsValidIndex(GroupIndex))
 				{
-					TreeView->SetItemSelection(PassTreeItems[(int32)PassType]->Children[IndexToSelect], true);
+					for (int32 IndexToSelect : Pair.Value)
+					{
+						if (PassTreeItems[GroupIndex]->Children.IsValidIndex(IndexToSelect))
+						{
+							TreeView->SetItemSelection(PassTreeItems[GroupIndex]->Children[IndexToSelect], true);
+						}
+					}
+				}
+			}
+			else
+			{
+				for (int32 IndexToSelect : Pair.Value)
+				{
+					if (PassTreeItems.IsValidIndex(IndexToSelect) && PassTreeItems[IndexToSelect]->HasValidPassIndex())
+					{
+						TreeView->SetItemSelection(PassTreeItems[IndexToSelect], true);
+					}
 				}
 			}
 		}
@@ -1828,14 +2177,20 @@ bool SCompositePassTree::CanDuplicateSelectedItems()
 
 void SCompositePassTree::DeleteSelectedItems()
 {
-	if (!Plate.IsValid())
+	if (!PassListOwner.IsValid())
+	{
+		return;
+	}
+
+	TStrongObjectPtr<UObject> OwnerObject = PassListOwner->GetObject();
+	if (!OwnerObject.IsValid())
 	{
 		return;
 	}
 	
 	TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
 
-	TMap<EPassType, TArray<int32>> PassesToDelete;
+	TMap<int32, TArray<int32>> PassesToDelete;
 	for (const FPassTreeItemPtr& Item : SelectedItems)
 	{
 		if (!Item.IsValid() || !Item->HasValidPassIndex())
@@ -1843,56 +2198,30 @@ void SCompositePassTree::DeleteSelectedItems()
 			continue;
 		}
 
-		if (PassesToDelete.Contains(Item->PassType))
+		if (PassesToDelete.Contains(Item->GroupIndex))
 		{
-			PassesToDelete[Item->PassType].Add(Item->PassIndex);
+			PassesToDelete[Item->GroupIndex].Add(Item->PassIndex);
 		}
 		else
 		{
-			PassesToDelete.Add(Item->PassType, TArray<int32> { Item->PassIndex });
+			PassesToDelete.Add(Item->GroupIndex, TArray<int32> { Item->PassIndex });
 		}
 	}
 
 	if (PassesToDelete.Num())
 	{
 		FScopedTransaction DeletePassTransaction(LOCTEXT("DeletePassTransaction", "Delete Pass"));
-		Plate->Modify();
+		OwnerObject->Modify();
 		
-		for (TPair<EPassType, TArray<int32>>& PassesToDeleteByType : PassesToDelete)
+		for (TPair<int32, TArray<int32>>& PassesToDeleteByType : PassesToDelete)
 		{
-			const EPassType PassType = PassesToDeleteByType.Key;
-			TArray<TObjectPtr<UCompositePassBase>>& PassList = GetPassList(PassType);
-			
-			// Delete the passes in reverse order so that indices don't get messed up as we delete
+			const int32 GroupIndex = PassesToDeleteByType.Key;
 			TArray<int32>& PassIndicesToDelete = PassesToDeleteByType.Value;
-			PassIndicesToDelete.Sort();
 
-			FProperty* PassListProperty = GetPassListProperty(PassType);
-			Plate->PreEditChange(PassListProperty);
-			
-			for (int32 Index = PassIndicesToDelete.Num() - 1; Index >= 0; --Index)
-			{
-				const int32 PassIndex = PassIndicesToDelete[Index];
-
-				// Here we replicate details panels instanced property array removal code.
-				// The removed instanced pass objects must be moved to the transient package.
-				TObjectPtr<UCompositePassBase>& PassToRemove = PassList[PassIndex];
-				if (IsValid(PassToRemove))
-				{
-					PassToRemove->Modify();
-					PassToRemove->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
-				}
-
-				PassList.RemoveAt(PassIndex, EAllowShrinking::No);
-			}
-
-			PassList.Shrink();
-			
-			FPropertyChangedEvent PropertyChangedEvent(PassListProperty, EPropertyChangeType::ArrayAdd);
-			Plate->PostEditChangeProperty(PropertyChangedEvent);
+			PassListOwner->RemovePasses(GroupIndex, PassIndicesToDelete);
 			
 			constexpr bool bRefreshTreeView = false;
-			RefreshPassType(PassType, bRefreshTreeView);
+			RefreshGroup(GroupIndex, bRefreshTreeView);
 		}
 
 		RefreshAndExpandTreeView();
@@ -1938,6 +2267,17 @@ bool SCompositePassTree::CanRenameSelectedItem()
 
 void SCompositePassTree::EnableSelectedItems()
 {
+	if (!PassListOwner.IsValid())
+	{
+		return;
+	}
+
+	TStrongObjectPtr<UObject> OwnerObject = PassListOwner->GetObject();
+	if (!OwnerObject.IsValid())
+	{
+		return;
+	}
+	
 	TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
 
 	bool bAnyEnabled = false;
@@ -1947,7 +2287,7 @@ void SCompositePassTree::EnableSelectedItems()
 		{
 			if (UCompositePassBase* Pass = Item->GetPass())
 			{
-				if (Pass->IsEnabled())
+				if (Pass->GetIsEnabled())
 				{
 					bAnyEnabled = true;
 				}
@@ -1961,7 +2301,7 @@ void SCompositePassTree::EnableSelectedItems()
 				{
 					if (UCompositePassBase* Pass = ChildItem->GetPass())
 					{
-						if (Pass->IsEnabled())
+						if (Pass->GetIsEnabled())
 						{
 							bAnyEnabled = true;
 						}
@@ -1974,7 +2314,7 @@ void SCompositePassTree::EnableSelectedItems()
 	const bool bSetEnabled = !bAnyEnabled;
 
 	FScopedTransaction SetEnabledTransaction(LOCTEXT("SetEnabledTransaction", "Set Enabled"));
-	Plate->Modify();
+	OwnerObject->Modify();
 
 	for (const FPassTreeItemPtr& Item : SelectedItems)
 	{
@@ -1983,7 +2323,7 @@ void SCompositePassTree::EnableSelectedItems()
 			if (UCompositePassBase* Pass = Item->GetPass())
 			{
 				Pass->Modify();
-				Pass->SetEnabled(bSetEnabled);
+				Pass->SetIsEnabled(bSetEnabled);
 			}
 		}
 		else
@@ -1995,7 +2335,7 @@ void SCompositePassTree::EnableSelectedItems()
 					if (UCompositePassBase* Pass = ChildItem->GetPass())
 					{
 						Pass->Modify();
-						Pass->SetEnabled(bSetEnabled);
+						Pass->SetIsEnabled(bSetEnabled);
 					}
 				}
 			}

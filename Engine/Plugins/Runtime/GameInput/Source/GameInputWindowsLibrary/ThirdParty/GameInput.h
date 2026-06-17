@@ -1,11 +1,10 @@
 // Copyright (c) Microsoft Corporation.  All rights reserved.
 
-#if (_MSC_VER >= 1020)
 #pragma once
-#endif
 
-#ifndef __gameinput_h__
-#define __gameinput_h__
+#ifndef __cplusplus
+#error GameInput requires C++
+#endif
 
 #include <stdint.h>
 #include <unknwn.h>
@@ -13,11 +12,11 @@
 #pragma region Application Family or OneCore Family or Games Family
 #if WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_APP | WINAPI_PARTITION_SYSTEM | WINAPI_PARTITION_GAMES)
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+#define GAMEINPUT_API_VERSION 3
 
-typedef enum GameInputKind
+namespace GameInput { namespace v3 {
+
+enum GameInputKind
 {
     GameInputKindUnknown          = 0x00000000,
     GameInputKindRawDeviceReport  = 0x00000001,
@@ -27,42 +26,44 @@ typedef enum GameInputKind
     GameInputKindController       = 0x0000000E,
     GameInputKindKeyboard         = 0x00000010,
     GameInputKindMouse            = 0x00000020,
-    GameInputKindTouch            = 0x00000100,
-    GameInputKindMotion           = 0x00001000,
+    GameInputKindSensors          = 0x00000040,
     GameInputKindArcadeStick      = 0x00010000,
     GameInputKindFlightStick      = 0x00020000,
     GameInputKindGamepad          = 0x00040000,
     GameInputKindRacingWheel      = 0x00080000,
-    GameInputKindUiNavigation     = 0x01000000
-} GameInputKind;
+};
 
-DEFINE_ENUM_FLAG_OPERATORS(GameInputKind);
+DEFINE_ENUM_FLAG_OPERATORS(GameInputKind)
 
-typedef enum GameInputEnumerationKind
+enum GameInputEnumerationKind
 {
     GameInputNoEnumeration       = 0,
     GameInputAsyncEnumeration    = 1,
     GameInputBlockingEnumeration = 2
-} GameInputEnumerationKind;
+};
 
-typedef enum GameInputFocusPolicy
+enum GameInputFocusPolicy
 {
-    GameInputDefaultFocusPolicy       = 0x00000000,
-    GameInputDisableBackgroundInput   = 0x00000001,
-    GameInputExclusiveForegroundInput = 0x00000002
-} GameInputFocusPolicy;
+    GameInputDefaultFocusPolicy             = 0x00000000,
+    GameInputExclusiveForegroundInput       = 0x00000002,
+    GameInputExclusiveForegroundGuideButton = 0x00000008,
+    GameInputExclusiveForegroundShareButton = 0x00000020,
+    GameInputEnableBackgroundInput          = 0x00000040,
+    GameInputEnableBackgroundGuideButton    = 0x00000080,
+    GameInputEnableBackgroundShareButton    = 0x00000100
+};
 
-DEFINE_ENUM_FLAG_OPERATORS(GameInputFocusPolicy);
+DEFINE_ENUM_FLAG_OPERATORS(GameInputFocusPolicy)
 
-typedef enum GameInputSwitchKind
+enum GameInputSwitchKind
 {
     GameInputUnknownSwitchKind = -1,
     GameInput2WaySwitch        =  0,
     GameInput4WaySwitch        =  1,
     GameInput8WaySwitch        =  2
-} GameInputSwitchKind;
+};
 
-typedef enum GameInputSwitchPosition
+enum GameInputSwitchPosition
 {
     GameInputSwitchCenter    = 0,
     GameInputSwitchUp        = 1,
@@ -73,9 +74,9 @@ typedef enum GameInputSwitchPosition
     GameInputSwitchDownLeft  = 6,
     GameInputSwitchLeft      = 7,
     GameInputSwitchUpLeft    = 8
-} GameInputSwitchPosition;
+};
 
-typedef enum GameInputKeyboardKind
+enum GameInputKeyboardKind
 {
     GameInputUnknownKeyboard = -1,
     GameInputAnsiKeyboard    =  0,
@@ -83,9 +84,9 @@ typedef enum GameInputKeyboardKind
     GameInputKsKeyboard      =  2,
     GameInputAbntKeyboard    =  3,
     GameInputJisKeyboard     =  4
-} GameInputKeyboardKind;
+};
 
-typedef enum GameInputMouseButtons
+enum GameInputMouseButtons
 {
     GameInputMouseNone           = 0x00000000,
     GameInputMouseLeftButton     = 0x00000001,
@@ -95,32 +96,39 @@ typedef enum GameInputMouseButtons
     GameInputMouseButton5        = 0x00000010,
     GameInputMouseWheelTiltLeft  = 0x00000020,
     GameInputMouseWheelTiltRight = 0x00000040
-} GameInputMouseButtons;
+};
 
 DEFINE_ENUM_FLAG_OPERATORS(GameInputMouseButtons)
 
-typedef enum GameInputTouchShape
+enum GameInputMousePositions
 {
-    GameInputTouchShapeUnknown       = -1,
-    GameInputTouchShapePoint         =  0,
-    GameInputTouchShape1DLinear      =  1,
-    GameInputTouchShape1DRadial      =  2,
-    GameInputTouchShape1DIrregular   =  3,
-    GameInputTouchShape2DRectangular =  4,
-    GameInputTouchShape2DElliptical  =  5,
-    GameInputTouchShape2DIrregular   =  6
-} GameInputTouchShape;
+    GameInputMouseNoPosition       = 0x00000000,
+    GameInputMouseAbsolutePosition = 0x00000001,
+    GameInputMouseRelativePosition = 0x00000002
+};
 
-typedef enum GameInputMotionAccuracy
+DEFINE_ENUM_FLAG_OPERATORS(GameInputMousePositions)
+
+enum GameInputSensorsKind
 {
-    GameInputMotionAccuracyUnknown = -1,
-    GameInputMotionUnavailable     =  0,
-    GameInputMotionUnreliable      =  1,
-    GameInputMotionApproximate     =  2,
-    GameInputMotionAccurate        =  3
-} GameInputMotionAccuracy;
+    GameInputSensorsNone            = 0x00000000,
+    GameInputSensorsAccelerometer   = 0x00000001,
+    GameInputSensorsGyrometer       = 0x00000002,
+    GameInputSensorsCompass         = 0x00000004,
+    GameInputSensorsOrientation     = 0x00000008
+};
 
-typedef enum GameInputArcadeStickButtons
+DEFINE_ENUM_FLAG_OPERATORS(GameInputSensorsKind)
+
+enum GameInputSensorAccuracy
+{
+    GameInputSensorAccuracyUnknown      = 0x00000000,
+    GameInputSensorAccuracyUnreliable   = 0x00000001,
+    GameInputSensorAccuracyApproximate  = 0x00000002,
+    GameInputSensorAccuracyHigh         = 0x00000003
+};
+
+enum GameInputArcadeStickButtons
 {
     GameInputArcadeStickNone     = 0x00000000,
     GameInputArcadeStickMenu     = 0x00000001,
@@ -137,198 +145,226 @@ typedef enum GameInputArcadeStickButtons
     GameInputArcadeStickAction6  = 0x00000800,
     GameInputArcadeStickSpecial1 = 0x00001000,
     GameInputArcadeStickSpecial2 = 0x00002000
-} GameInputArcadeStickButtons;
+};
 
 DEFINE_ENUM_FLAG_OPERATORS(GameInputArcadeStickButtons)
 
-typedef enum GameInputFlightStickButtons
+enum GameInputFlightStickButtons
 {
-    GameInputFlightStickNone          = 0x00000000,
-    GameInputFlightStickMenu          = 0x00000001,
-    GameInputFlightStickView          = 0x00000002,
-    GameInputFlightStickFirePrimary   = 0x00000004,
-    GameInputFlightStickFireSecondary = 0x00000008
-} GameInputFlightStickButtons;
+    GameInputFlightStickNone           = 0x00000000,
+    GameInputFlightStickMenu           = 0x00000001,
+    GameInputFlightStickView           = 0x00000002,
+    GameInputFlightStickFirePrimary    = 0x00000004,
+    GameInputFlightStickFireSecondary  = 0x00000008,
+    GameInputFlightStickHatSwitchUp    = 0x00000010,
+    GameInputFlightStickHatSwitchDown  = 0x00000020,
+    GameInputFlightStickHatSwitchLeft  = 0x00000040,
+    GameInputFlightStickHatSwitchRight = 0x00000080,
+    GameInputFlightStickA              = 0x00000100,
+    GameInputFlightStickB              = 0x00000200,
+    GameInputFlightStickX              = 0x00000400,
+    GameInputFlightStickY              = 0x00000800,
+    GameInputFlightStickLeftShoulder   = 0x00001000,
+    GameInputFlightStickRightShoulder  = 0x00002000,
+};
 
 DEFINE_ENUM_FLAG_OPERATORS(GameInputFlightStickButtons)
 
-typedef enum GameInputGamepadButtons
+enum GameInputGamepadButtons
 {
-    GameInputGamepadNone            = 0x00000000,
-    GameInputGamepadMenu            = 0x00000001,
-    GameInputGamepadView            = 0x00000002,
-    GameInputGamepadA               = 0x00000004,
-    GameInputGamepadB               = 0x00000008,
-    GameInputGamepadX               = 0x00000010,
-    GameInputGamepadY               = 0x00000020,
-    GameInputGamepadDPadUp          = 0x00000040,
-    GameInputGamepadDPadDown        = 0x00000080,
-    GameInputGamepadDPadLeft        = 0x00000100,
-    GameInputGamepadDPadRight       = 0x00000200,
-    GameInputGamepadLeftShoulder    = 0x00000400,
-    GameInputGamepadRightShoulder   = 0x00000800,
-    GameInputGamepadLeftThumbstick  = 0x00001000,
-    GameInputGamepadRightThumbstick = 0x00002000
-} GameInputGamepadButtons;
+    GameInputGamepadNone                 = 0x00000000,
+    GameInputGamepadMenu                 = 0x00000001,
+    GameInputGamepadView                 = 0x00000002,
+    GameInputGamepadA                    = 0x00000004,
+    GameInputGamepadB                    = 0x00000008,
+    GameInputGamepadC                    = 0x00004000,
+    GameInputGamepadX                    = 0x00000010,
+    GameInputGamepadY                    = 0x00000020,
+    GameInputGamepadZ                    = 0x00008000,
+    GameInputGamepadDPadUp               = 0x00000040,
+    GameInputGamepadDPadDown             = 0x00000080,
+    GameInputGamepadDPadLeft             = 0x00000100,
+    GameInputGamepadDPadRight            = 0x00000200,
+    GameInputGamepadLeftShoulder         = 0x00000400,
+    GameInputGamepadRightShoulder        = 0x00000800,
+    GameInputGamepadLeftTriggerButton    = 0x00010000,
+    GameInputGamepadRightTriggerButton   = 0x00020000,
+    GameInputGamepadLeftThumbstick       = 0x00001000,
+    GameInputGamepadLeftThumbstickUp     = 0x00040000,
+    GameInputGamepadLeftThumbstickDown   = 0x00080000,
+    GameInputGamepadLeftThumbstickLeft   = 0x00100000,
+    GameInputGamepadLeftThumbstickRight  = 0x00200000,
+    GameInputGamepadRightThumbstick      = 0x00002000,
+    GameInputGamepadRightThumbstickUp    = 0x00400000,
+    GameInputGamepadRightThumbstickDown  = 0x00800000,
+    GameInputGamepadRightThumbstickLeft  = 0x01000000,
+    GameInputGamepadRightThumbstickRight = 0x02000000,
+    GameInputGamepadPaddleLeft1          = 0x04000000,
+    GameInputGamepadPaddleLeft2          = 0x08000000,
+    GameInputGamepadPaddleRight1         = 0x10000000,
+    GameInputGamepadPaddleRight2         = 0x20000000,
+};
 
 DEFINE_ENUM_FLAG_OPERATORS(GameInputGamepadButtons)
 
-typedef enum GameInputRacingWheelButtons
+enum GameInputRawDeviceReportKind
 {
-    GameInputRacingWheelNone         = 0x00000000,
-    GameInputRacingWheelMenu         = 0x00000001,
-    GameInputRacingWheelView         = 0x00000002,
-    GameInputRacingWheelPreviousGear = 0x00000004,
-    GameInputRacingWheelNextGear     = 0x00000008,
-    GameInputRacingWheelDpadUp       = 0x00000010,
-    GameInputRacingWheelDpadDown     = 0x00000020,
-    GameInputRacingWheelDpadLeft     = 0x00000040,
-    GameInputRacingWheelDpadRight    = 0x00000080
-} GameInputRacingWheelButtons;
+    GameInputRawInputReport  = 0,
+    GameInputRawOutputReport = 1,
+};
+
+// Gamepad modules (Groupings of gamepad elements commonly found together)
+const GameInputGamepadButtons GameInputGamepadModuleSystemDuo =
+    GameInputGamepadMenu |
+    GameInputGamepadView;
+
+const GameInputGamepadButtons GameInputGamepadModuleDpad =
+    GameInputGamepadDPadUp |
+    GameInputGamepadDPadDown |
+    GameInputGamepadDPadLeft |
+    GameInputGamepadDPadRight;
+
+const GameInputGamepadButtons GameInputGamepadModuleShoulders =
+    GameInputGamepadLeftShoulder |
+    GameInputGamepadRightShoulder;
+
+const GameInputGamepadButtons GameInputGamepadModuleTriggers =
+    GameInputGamepadLeftTriggerButton |
+    GameInputGamepadRightTriggerButton;
+
+const GameInputGamepadButtons GameInputGamepadModuleThumbsticks =
+    GameInputGamepadLeftThumbstickUp |
+    GameInputGamepadLeftThumbstickDown |
+    GameInputGamepadLeftThumbstickLeft |
+    GameInputGamepadLeftThumbstickRight |
+    GameInputGamepadRightThumbstickUp |
+    GameInputGamepadRightThumbstickDown |
+    GameInputGamepadRightThumbstickLeft |
+    GameInputGamepadRightThumbstickRight;
+
+const GameInputGamepadButtons GameInputGamepadModulePaddles2 =
+    GameInputGamepadPaddleLeft1 |
+    GameInputGamepadPaddleRight1;
+
+const GameInputGamepadButtons GameInputGamepadModulePaddles4 =
+    GameInputGamepadPaddleLeft1 |
+    GameInputGamepadPaddleLeft2 |
+    GameInputGamepadPaddleRight1 |
+    GameInputGamepadPaddleRight2;
+
+// Commonly found gamepad layouts. Custom layouts are possible and encouraged.
+const GameInputGamepadButtons GameInputGamepadLayoutBasic =
+    GameInputGamepadModuleSystemDuo |
+    GameInputGamepadModuleDpad |
+    GameInputGamepadA |
+    GameInputGamepadB;
+
+const GameInputGamepadButtons GameInputGamepadLayoutButtons =
+    GameInputGamepadLayoutBasic |
+    GameInputGamepadX |
+    GameInputGamepadY |
+    GameInputGamepadModuleShoulders;
+
+const GameInputGamepadButtons GameInputGamepadLayoutStandard =
+    GameInputGamepadLayoutButtons |
+    GameInputGamepadModuleTriggers |
+    GameInputGamepadModuleThumbsticks |
+    GameInputGamepadLeftThumbstick |
+    GameInputGamepadRightThumbstick;
+
+const GameInputGamepadButtons GameInputGamepadLayoutElite =
+    GameInputGamepadLayoutStandard |
+    GameInputGamepadModulePaddles4;
+
+enum GameInputRacingWheelButtons
+{
+    GameInputRacingWheelNone            = 0x00000000,
+    GameInputRacingWheelMenu            = 0x00000001,
+    GameInputRacingWheelView            = 0x00000002,
+    GameInputRacingWheelPreviousGear    = 0x00000004,
+    GameInputRacingWheelNextGear        = 0x00000008,
+    GameInputRacingWheelA               = 0x00000100,
+    GameInputRacingWheelB               = 0x00000200,
+    GameInputRacingWheelX               = 0x00000400,
+    GameInputRacingWheelY               = 0x00000800,
+    GameInputRacingWheelDpadUp          = 0x00000010,
+    GameInputRacingWheelDpadDown        = 0x00000020,
+    GameInputRacingWheelDpadLeft        = 0x00000040,
+    GameInputRacingWheelDpadRight       = 0x00000080,
+    GameInputRacingWheelLeftThumbstick  = 0x00001000,
+    GameInputRacingWheelRightThumbstick = 0x00002000,
+};
 
 DEFINE_ENUM_FLAG_OPERATORS(GameInputRacingWheelButtons)
 
-typedef enum GameInputUiNavigationButtons
+enum GameInputSystemButtons
 {
-    GameInputUiNavigationNone        = 0x00000000,
-    GameInputUiNavigationMenu        = 0x00000001,
-    GameInputUiNavigationView        = 0x00000002,
-    GameInputUiNavigationAccept      = 0x00000004,
-    GameInputUiNavigationCancel      = 0x00000008,
-    GameInputUiNavigationUp          = 0x00000010,
-    GameInputUiNavigationDown        = 0x00000020,
-    GameInputUiNavigationLeft        = 0x00000040,
-    GameInputUiNavigationRight       = 0x00000080,
-    GameInputUiNavigationContext1    = 0x00000100,
-    GameInputUiNavigationContext2    = 0x00000200,
-    GameInputUiNavigationContext3    = 0x00000400,
-    GameInputUiNavigationContext4    = 0x00000800,
-    GameInputUiNavigationPageUp      = 0x00001000,
-    GameInputUiNavigationPageDown    = 0x00002000,
-    GameInputUiNavigationPageLeft    = 0x00004000,
-    GameInputUiNavigationPageRight   = 0x00008000,
-    GameInputUiNavigationScrollUp    = 0x00010000,
-    GameInputUiNavigationScrollDown  = 0x00020000,
-    GameInputUiNavigationScrollLeft  = 0x00040000,
-    GameInputUiNavigationScrollRight = 0x00080000
-} GameInputUiNavigationButtons;
+    GameInputSystemButtonNone  = 0x00000000,
+    GameInputSystemButtonGuide = 0x00000001,
+    GameInputSystemButtonShare = 0x00000002
+};
 
-DEFINE_ENUM_FLAG_OPERATORS(GameInputUiNavigationButtons)
+DEFINE_ENUM_FLAG_OPERATORS(GameInputSystemButtons)
 
-typedef enum GameInputDeviceStatus
+enum GameInputFlightStickAxes
 {
-    GameInputDeviceNoStatus      = 0x00000000,
-    GameInputDeviceConnected     = 0x00000001,
-    GameInputDeviceInputEnabled  = 0x00000002,
-    GameInputDeviceOutputEnabled = 0x00000004,
-    GameInputDeviceRawIoEnabled  = 0x00000008,
-    GameInputDeviceAudioCapture  = 0x00000010,
-    GameInputDeviceAudioRender   = 0x00000020,
-    GameInputDeviceSynchronized  = 0x00000040,
-    GameInputDeviceWireless      = 0x00000080,
-    GameInputDeviceUserIdle      = 0x00100000,
-    GameInputDeviceAnyStatus     = 0x00FFFFFF
-} GameInputDeviceStatus;
+    GameInputFlightStickAxesNone = 0x00000000,
+    GameInputFlightStickRoll     = 0x00000010,
+    GameInputFlightStickPitch    = 0x00000020,
+    GameInputFlightStickYaw      = 0x00000040,
+    GameInputFlightStickThrottle = 0x00000080,
+};
 
-DEFINE_ENUM_FLAG_OPERATORS(GameInputDeviceStatus);
+DEFINE_ENUM_FLAG_OPERATORS(GameInputFlightStickAxes)
 
-typedef enum GameInputBatteryStatus
+enum GameInputGamepadAxes
 {
-    GameInputBatteryUnknown     = -1,
-    GameInputBatteryNotPresent  =  0,
-    GameInputBatteryDischarging =  1,
-    GameInputBatteryIdle        =  2,
-    GameInputBatteryCharging    =  3
-} GameInputBatteryStatus;
+    GameInputGamepadAxesNone         = 0x00000000,
+    GameInputGamepadLeftTrigger      = 0x00000001,
+    GameInputGamepadRightTrigger     = 0x00000002,
+    GameInputGamepadLeftThumbstickX  = 0x00000004,
+    GameInputGamepadLeftThumbstickY  = 0x00000008,
+    GameInputGamepadRightThumbstickX = 0x00000010,
+    GameInputGamepadRightThumbstickY = 0x00000020,
+};
 
-typedef enum GameInputDeviceFamily
+DEFINE_ENUM_FLAG_OPERATORS(GameInputGamepadAxes)
+
+enum GameInputRacingWheelAxes
+{
+    GameInputRacingWheelAxesNone       = 0x00000000,
+    GameInputRacingWheelSteering       = 0x00000100,
+    GameInputRacingWheelThrottle       = 0x00000200,
+    GameInputRacingWheelBrake          = 0x00000400,
+    GameInputRacingWheelClutch         = 0x00000800,
+    GameInputRacingWheelHandbrake      = 0x00001000,
+    GameInputRacingWheelPatternShifter = 0x00002000,
+};
+
+DEFINE_ENUM_FLAG_OPERATORS(GameInputRacingWheelAxes)
+
+enum GameInputDeviceStatus
+{
+    GameInputDeviceNoStatus        = 0x00000000,
+    GameInputDeviceConnected       = 0x00000001,
+    GameInputDeviceHapticInfoReady = 0x00200000,
+    GameInputDeviceAnyStatus       = 0xFFFFFFFF
+};
+
+DEFINE_ENUM_FLAG_OPERATORS(GameInputDeviceStatus)
+
+enum GameInputDeviceFamily
 {
     GameInputFamilyVirtual   = -1,
-    GameInputFamilyAggregate =  0,
+    GameInputFamilyUnknown   =  0,
     GameInputFamilyXboxOne   =  1,
     GameInputFamilyXbox360   =  2,
     GameInputFamilyHid       =  3,
-    GameInputFamilyI8042     =  4
-} GameInputDeviceFamily;
+    GameInputFamilyI8042     =  4,
+    GameInputFamilyAggregate =  5,
+};
 
-typedef enum GameInputDeviceCapabilities
-{
-    GameInputDeviceCapabilityNone            = 0x00000000,
-    GameInputDeviceCapabilityAudio           = 0x00000001,
-    GameInputDeviceCapabilityPluginModule    = 0x00000002,
-    GameInputDeviceCapabilityPowerOff        = 0x00000004,
-    GameInputDeviceCapabilitySynchronization = 0x00000008,
-    GameInputDeviceCapabilityWireless        = 0x00000010
-} GameInputDeviceCapabilities;
-
-DEFINE_ENUM_FLAG_OPERATORS(GameInputDeviceCapabilities)
-
-typedef enum GameInputRawDeviceReportKind
-{
-    GameInputRawInputReport   = 0,
-    GameInputRawOutputReport  = 1,
-    GameInputRawFeatureReport = 2
-} GameInputRawDeviceReportKind;
-
-typedef enum GameInputRawDeviceReportItemFlags
-{
-    GameInputDefaultItem    = 0x00000000,
-    GameInputConstantItem   = 0x00000001,
-    GameInputArrayItem      = 0x00000002,
-    GameInputRelativeItem   = 0x00000004,
-    GameInputWraparoundItem = 0x00000008,
-    GameInputNonlinearItem  = 0x00000010,
-    GameInputStableItem     = 0x00000020,
-    GameInputNullableItem   = 0x00000040,
-    GameInputVolatileItem   = 0x00000080,
-    GameInputBufferedItem   = 0x00000100
-} GameInputRawDeviceReportItemFlags;
-
-DEFINE_ENUM_FLAG_OPERATORS(GameInputRawDeviceReportItemFlags)
-
-typedef enum GameInputRawDeviceItemCollectionKind
-{
-    GameInputUnknownItemCollection       = -1,
-    GameInputPhysicalItemCollection      =  0,
-    GameInputApplicationItemCollection   =  1,
-    GameInputLogicalItemCollection       =  2,
-    GameInputReportItemCollection        =  3,
-    GameInputNamedArrayItemCollection    =  4,
-    GameInputUsageSwitchItemCollection   =  5,
-    GameInputUsageModifierItemCollection =  6
-} GameInputRawDeviceItemCollectionKind;
-
-typedef enum GameInputRawDevicePhysicalUnitKind
-{
-    GameInputPhysicalUnitUnknown             = -1,
-    GameInputPhysicalUnitNone                =  0,
-    GameInputPhysicalUnitTime                =  1,
-    GameInputPhysicalUnitFrequency           =  2,
-    GameInputPhysicalUnitLength              =  3,
-    GameInputPhysicalUnitVelocity            =  4,
-    GameInputPhysicalUnitAcceleration        =  5,
-    GameInputPhysicalUnitMass                =  6,
-    GameInputPhysicalUnitMomentum            =  7,
-    GameInputPhysicalUnitForce               =  8,
-    GameInputPhysicalUnitPressure            =  9,
-    GameInputPhysicalUnitAngle               = 10,
-    GameInputPhysicalUnitAngularVelocity     = 11,
-    GameInputPhysicalUnitAngularAcceleration = 12,
-    GameInputPhysicalUnitAngularMass         = 13,
-    GameInputPhysicalUnitAngularMomentum     = 14,
-    GameInputPhysicalUnitAngularTorque       = 15,
-    GameInputPhysicalUnitElectricCurrent     = 16,
-    GameInputPhysicalUnitElectricCharge      = 17,
-    GameInputPhysicalUnitElectricPotential   = 18,
-    GameInputPhysicalUnitEnergy              = 19,
-    GameInputPhysicalUnitPower               = 20,
-    GameInputPhysicalUnitTemperature         = 21,
-    GameInputPhysicalUnitLuminousIntensity   = 22,
-    GameInputPhysicalUnitLuminousFlux        = 23,
-    GameInputPhysicalUnitIlluminance         = 24
-} GameInputRawDevicePhysicalUnitKind;
-
-typedef enum GameInputLabel
+enum GameInputLabel
 {
     GameInputLabelUnknown                  =  -1,
     GameInputLabelNone                     =   0,
@@ -451,25 +487,13 @@ typedef enum GameInputLabel
     GameInputLabelR1                       = 118,
     GameInputLabelR2                       = 119,
     GameInputLabelR3                       = 120,
-    GameInputLabelP1                       = 121,
-    GameInputLabelP2                       = 122,
-    GameInputLabelP3                       = 123,
-    GameInputLabelP4                       = 124
-} GameInputLabel;
+    GameInputLabelPaddleLeft1              = 121,
+    GameInputLabelPaddleLeft2              = 122,
+    GameInputLabelPaddleRight1             = 123,
+    GameInputLabelPaddleRight2             = 124,
+};
 
-typedef enum GameInputLocation
-{
-    GameInputLocationUnknown  = -1,
-    GameInputLocationChassis  =  0,
-    GameInputLocationDisplay  =  1,
-    GameInputLocationAxis     =  2,
-    GameInputLocationButton   =  3,
-    GameInputLocationSwitch   =  4,
-    GameInputLocationKey      =  5,
-    GameInputLocationTouchPad =  6
-} GameInputLocation;
-
-typedef enum GameInputFeedbackAxes
+enum GameInputFeedbackAxes
 {
     GameInputFeedbackAxisNone     = 0x00000000,
     GameInputFeedbackAxisLinearX  = 0x00000001,
@@ -479,18 +503,18 @@ typedef enum GameInputFeedbackAxes
     GameInputFeedbackAxisAngularY = 0x00000010,
     GameInputFeedbackAxisAngularZ = 0x00000020,
     GameInputFeedbackAxisNormal   = 0x00000040
-} GameInputFeedbackAxes;
+};
 
 DEFINE_ENUM_FLAG_OPERATORS(GameInputFeedbackAxes)
 
-typedef enum GameInputFeedbackEffectState
+enum GameInputFeedbackEffectState
 {
     GameInputFeedbackStopped = 0,
     GameInputFeedbackRunning = 1,
     GameInputFeedbackPaused  = 2
-} GameInputFeedbackEffectState;
+};
 
-typedef enum GameInputForceFeedbackEffectKind
+enum GameInputForceFeedbackEffectKind
 {
     GameInputForceFeedbackConstant         = 0,
     GameInputForceFeedbackRamp             = 1,
@@ -503,315 +527,203 @@ typedef enum GameInputForceFeedbackEffectKind
     GameInputForceFeedbackFriction         = 8,
     GameInputForceFeedbackDamper           = 9,
     GameInputForceFeedbackInertia          = 10
-} GameInputForceFeedbackEffectKind;
+};
 
-typedef enum GameInputRumbleMotors
+enum GameInputRumbleMotors
 {
     GameInputRumbleNone          = 0x00000000,
     GameInputRumbleLowFrequency  = 0x00000001,
     GameInputRumbleHighFrequency = 0x00000002,
     GameInputRumbleLeftTrigger   = 0x00000004,
     GameInputRumbleRightTrigger  = 0x00000008
-} GameInputRumbleMotors;
+};
 
 DEFINE_ENUM_FLAG_OPERATORS(GameInputRumbleMotors)
 
-typedef interface IGameInput IGameInput;
-typedef interface IGameInputReading IGameInputReading;
-typedef interface IGameInputDevice IGameInputDevice;
-typedef interface IGameInputDispatcher IGameInputDispatcher;
-typedef interface IGameInputForceFeedbackEffect IGameInputForceFeedbackEffect;
-typedef interface IGameInputRawDeviceReport IGameInputRawDeviceReport;
+interface IGameInput;
+interface IGameInputReading;
+interface IGameInputDevice;
+interface IGameInputDispatcher;
+interface IGameInputForceFeedbackEffect;
+interface IGameInputMapper;
 
 typedef uint64_t GameInputCallbackToken;
 
-#define GAMEINPUT_CURRENT_CALLBACK_TOKEN_VALUE 0xFFFFFFFFFFFFFFFFULL
-#define GAMEINPUT_INVALID_CALLBACK_TOKEN_VALUE 0x0000000000000000ULL
+DEFINE_GUID(GAMEINPUT_HAPTIC_LOCATION_NONE,          0x00000000, 0x0000, 0x0000, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+DEFINE_GUID(GAMEINPUT_HAPTIC_LOCATION_GRIP_LEFT,     0x08c707c2, 0x66bb, 0x406c, 0xa8, 0x4a, 0xdf, 0xe0, 0x85, 0x12, 0x0a, 0x92);
+DEFINE_GUID(GAMEINPUT_HAPTIC_LOCATION_GRIP_RIGHT,    0x155a0b77, 0x8bb2, 0x40db, 0x86, 0x90, 0xb6, 0xd4, 0x11, 0x26, 0xdf, 0xc1);
+DEFINE_GUID(GAMEINPUT_HAPTIC_LOCATION_TRIGGER_LEFT,  0x8de4d896, 0x5559, 0x4081, 0x86, 0xe5, 0x17, 0x24, 0xcc, 0x07, 0xc6, 0xbc);
+DEFINE_GUID(GAMEINPUT_HAPTIC_LOCATION_TRIGGER_RIGHT, 0xff0cb557, 0x3af5, 0x406b, 0x8b, 0x0f, 0x55, 0x5a, 0x2d, 0x92, 0xa2, 0x20);
 
-typedef void (CALLBACK * GameInputReadingCallback)(
-    _In_ GameInputCallbackToken callbackToken,
-    _In_ void * context,
-    _In_ IGameInputReading * reading,
-    _In_ bool hasOverrunOccurred);
+const uint32_t GAMEINPUT_HAPTIC_MAX_LOCATIONS              = 8;
+const uint32_t GAMEINPUT_HAPTIC_MAX_AUDIO_ENDPOINT_ID_SIZE = 256;
 
-typedef void (CALLBACK * GameInputDeviceCallback)(
+typedef void (CALLBACK* GameInputReadingCallback)(
     _In_ GameInputCallbackToken callbackToken,
-    _In_ void * context,
-    _In_ IGameInputDevice * device,
+    _In_ void* context,
+    _In_ IGameInputReading* reading);
+
+typedef void (CALLBACK* GameInputDeviceCallback)(
+    _In_ GameInputCallbackToken callbackToken,
+    _In_ void* context,
+    _In_ IGameInputDevice* device,
     _In_ uint64_t timestamp,
     _In_ GameInputDeviceStatus currentStatus,
     _In_ GameInputDeviceStatus previousStatus);
 
-typedef void (CALLBACK * GameInputGuideButtonCallback)(
+typedef void (CALLBACK* GameInputSystemButtonCallback)(
     _In_ GameInputCallbackToken callbackToken,
-    _In_ void * context,
-    _In_ IGameInputDevice * device,
+    _In_ void* context,
+    _In_ IGameInputDevice* device,
     _In_ uint64_t timestamp,
-    _In_ bool isPressed);
+    _In_ GameInputSystemButtons currentButtons,
+    _In_ GameInputSystemButtons previousButtons);
 
-typedef void (CALLBACK * GameInputKeyboardLayoutCallback)(
+typedef void (CALLBACK* GameInputKeyboardLayoutCallback)(
     _In_ GameInputCallbackToken callbackToken,
-    _In_ void * context,
-    _In_ IGameInputDevice * device,
+    _In_ void* context,
+    _In_ IGameInputDevice* device,
     _In_ uint64_t timestamp,
     _In_ uint32_t currentLayout,
     _In_ uint32_t previousLayout);
 
-typedef struct GameInputKeyState
+struct GameInputKeyState
 {
     uint32_t scanCode;
     uint32_t codePoint;
-    uint8_t virtualKey;
-    bool isDeadKey;
-} GameInputKeyState;
+    uint8_t  virtualKey;
+    bool     isDeadKey;
+};
 
-typedef struct GameInputMouseState
+struct GameInputMouseState
 {
-    GameInputMouseButtons buttons;
-    int64_t positionX;
-    int64_t positionY;
-    int64_t wheelX;
-    int64_t wheelY;
-} GameInputMouseState;
+    GameInputMouseButtons   buttons;
+    GameInputMousePositions positions;
+    int64_t                 positionX;
+    int64_t                 positionY;
+    int64_t                 absolutePositionX;
+    int64_t                 absolutePositionY;
+    int64_t                 wheelX;
+    int64_t                 wheelY;
+};
 
-typedef struct GameInputTouchState
-{
-    uint64_t touchId;
-    uint32_t sensorIndex;
-    float positionX;
-    float positionY;
-    float pressure;
-    float proximity;
-    float contactRectTop;
-    float contactRectLeft;
-    float contactRectRight;
-    float contactRectBottom;
-} GameInputTouchState;
-
-typedef struct GameInputMotionState
-{
-    float accelerationX;
-    float accelerationY;
-    float accelerationZ;
-    float angularVelocityX;
-    float angularVelocityY;
-    float angularVelocityZ;
-    float magneticFieldX;
-    float magneticFieldY;
-    float magneticFieldZ;
-    float orientationW;
-    float orientationX;
-    float orientationY;
-    float orientationZ;
-    GameInputMotionAccuracy accelerometerAccuracy;
-    GameInputMotionAccuracy gyroscopeAccuracy;
-    GameInputMotionAccuracy magnetometerAccuracy;
-    GameInputMotionAccuracy orientationAccuracy;
-} GameInputMotionState;
-
-typedef struct GameInputArcadeStickState
-{
-    GameInputArcadeStickButtons buttons;
-} GameInputArcadeStickState;
-
-typedef struct GameInputFlightStickState
-{
-    GameInputFlightStickButtons buttons;
-    GameInputSwitchPosition hatSwitch;
-    float roll;
-    float pitch;
-    float yaw;
-    float throttle;
-} GameInputFlightStickState;
-
-typedef struct GameInputGamepadState
-{
-    GameInputGamepadButtons buttons;
-    float leftTrigger;
-    float rightTrigger;
-    float leftThumbstickX;
-    float leftThumbstickY;
-    float rightThumbstickX;
-    float rightThumbstickY;
-} GameInputGamepadState;
-
-typedef struct GameInputRacingWheelState
-{
-    GameInputRacingWheelButtons buttons;
-    int32_t patternShifterGear;
-    float wheel;
-    float throttle;
-    float brake;
-    float clutch;
-    float handbrake;
-} GameInputRacingWheelState;
-
-typedef struct GameInputUiNavigationState
-{
-    GameInputUiNavigationButtons buttons;
-} GameInputUiNavigationState;
-
-typedef struct GameInputBatteryState
-{
-    float chargeRate;
-    float maxChargeRate;
-    float remainingCapacity;
-    float fullChargeCapacity;
-    GameInputBatteryStatus status;
-} GameInputBatteryState;
-
-typedef struct GameInputString
-{
-    uint32_t sizeInBytes;
-    uint32_t codePointCount;
-    _Field_z_ char const * data;
-} GameInputString;
-
-typedef struct GameInputUsage
-{
-    uint16_t page;
-    uint16_t id;
-} GameInputUsage;
-
-typedef struct GameInputVersion
+struct GameInputVersion
 {
     uint16_t major;
     uint16_t minor;
     uint16_t build;
     uint16_t revision;
-} GameInputVersion;
+};
 
-typedef struct GameInputRawDeviceItemCollectionInfo
+struct GameInputSensorsState
 {
-    GameInputRawDeviceItemCollectionKind kind;
-    uint32_t childCount;
-    uint32_t siblingCount;
-    uint32_t usageCount;
-    _Field_size_full_(usageCount) GameInputUsage const * usages;
-    _Field_size_full_opt_(1) struct GameInputRawDeviceItemCollectionInfo const * parent;
-    _Field_size_full_opt_(1) struct GameInputRawDeviceItemCollectionInfo const * firstSibling;
-    _Field_size_full_opt_(1) struct GameInputRawDeviceItemCollectionInfo const * previousSibling;
-    _Field_size_full_opt_(1) struct GameInputRawDeviceItemCollectionInfo const * nextSibling;
-    _Field_size_full_opt_(1) struct GameInputRawDeviceItemCollectionInfo const * lastSibling;
-    _Field_size_full_opt_(1) struct GameInputRawDeviceItemCollectionInfo const * firstChild;
-    _Field_size_full_opt_(1) struct GameInputRawDeviceItemCollectionInfo const * lastChild;
-} GameInputRawDeviceItemCollectionInfo;
+    // GameInputSensorsAccelerometer
+    float accelerationInGX;
+    float accelerationInGY;
+    float accelerationInGZ;
 
-typedef struct GameInputRawDeviceReportItemInfo
-{
-    uint32_t bitOffset;
-    uint32_t bitSize;
-    int64_t logicalMin;
-    int64_t logicalMax;
-    double physicalMin;
-    double physicalMax;
-    GameInputRawDevicePhysicalUnitKind physicalUnits;
-    uint32_t rawPhysicalUnits;
-    int32_t rawPhysicalUnitsExponent;
-    GameInputRawDeviceReportItemFlags flags;
-    uint32_t usageCount;
-    _Field_size_full_(usageCount) GameInputUsage const * usages;
-    _Field_size_full_(1) GameInputRawDeviceItemCollectionInfo const * collection;
-    _Field_size_full_opt_(1) GameInputString const * itemString;
-} GameInputRawDeviceReportItemInfo;
+    // GameInputSensorsGyrometer
+    float angularVelocityInRadPerSecX;
+    float angularVelocityInRadPerSecY;
+    float angularVelocityInRadPerSecZ;
 
-typedef struct GameInputRawDeviceReportInfo
-{
-    GameInputRawDeviceReportKind kind;
-    uint32_t id;
-    uint32_t size;
-    uint32_t itemCount;
-    _Field_size_full_opt_(itemCount) GameInputRawDeviceReportItemInfo const * items;
-} GameInputRawDeviceReportInfo;
+    // GameInputSensorsCompass
+    float headingInDegreesFromMagneticNorth;
+    GameInputSensorAccuracy headingAccuracy;
 
-typedef struct GameInputControllerAxisInfo
-{
-    GameInputKind mappedInputKinds;
-    GameInputLabel label;
-    bool isContinuous;
-    bool isNonlinear;
-    bool isQuantized;
-    bool hasRestValue;
-    float restValue;
-    uint64_t resolution;
-    uint16_t legacyDInputIndex;
-    uint16_t legacyHidIndex;
-    uint32_t rawReportIndex;
-    _Field_size_full_(1) GameInputRawDeviceReportInfo const * inputReport;
-    _Field_size_full_(1) GameInputRawDeviceReportItemInfo const * inputReportItem;
-} GameInputControllerAxisInfo;
+    // GameInputSensorsOrientation
+    float orientationW;
+    float orientationX;
+    float orientationY;
+    float orientationZ;
+};
 
-typedef struct GameInputControllerButtonInfo
+struct GameInputArcadeStickState
 {
-    GameInputKind mappedInputKinds;
-    GameInputLabel label;
-    uint16_t legacyDInputIndex;
-    uint16_t legacyHidIndex;
-    uint32_t rawReportIndex;
-    _Field_size_full_(1) GameInputRawDeviceReportInfo const * inputReport;
-    _Field_size_full_(1) GameInputRawDeviceReportItemInfo const * inputReportItem;
-} GameInputControllerButtonInfo;
+    GameInputArcadeStickButtons buttons;
+};
 
-typedef struct GameInputControllerSwitchInfo
+struct GameInputFlightStickState
 {
-    GameInputKind mappedInputKinds;
-    GameInputLabel label;
-    GameInputLabel positionLabels[9];
+    GameInputFlightStickButtons buttons;
+    GameInputSwitchPosition     hatSwitch;
+    float                       roll;
+    float                       pitch;
+    float                       yaw;
+    float                       throttle;
+};
+
+struct GameInputGamepadState
+{
+    GameInputGamepadButtons buttons;
+    float                   leftTrigger;
+    float                   rightTrigger;
+    float                   leftThumbstickX;
+    float                   leftThumbstickY;
+    float                   rightThumbstickX;
+    float                   rightThumbstickY;
+};
+
+struct GameInputRacingWheelState
+{
+    GameInputRacingWheelButtons buttons;
+    int32_t                     patternShifterGear;
+    float                       wheel;
+    float                       throttle;
+    float                       brake;
+    float                       clutch;
+    float                       handbrake;
+};
+
+struct GameInputUsage
+{
+    uint16_t page;
+    uint16_t id;
+};
+
+const uint32_t GAMEINPUT_MAX_SWITCH_STATES = 8;
+
+struct GameInputControllerSwitchInfo
+{
+    GameInputLabel      labels[GAMEINPUT_MAX_SWITCH_STATES];
     GameInputSwitchKind kind;
-    uint16_t legacyDInputIndex;
-    uint16_t legacyHidIndex;
-    uint32_t rawReportIndex;
-    _Field_size_full_(1) GameInputRawDeviceReportInfo const * inputReport;
-    _Field_size_full_(1) GameInputRawDeviceReportItemInfo const * inputReportItem;
-} GameInputControllerSwitchInfo;
+};
 
-typedef struct GameInputKeyboardInfo
+struct GameInputControllerInfo
+{
+    uint32_t                                                                      controllerAxisCount;
+    _Field_size_full_(controllerAxisCount) const GameInputLabel*                  controllerAxisLabels;
+    uint32_t                                                                      controllerButtonCount;
+    _Field_size_full_(controllerButtonCount) const GameInputLabel*                controllerButtonLabels;
+    uint32_t                                                                      controllerSwitchCount;
+    _Field_size_full_(controllerSwitchCount) const GameInputControllerSwitchInfo* controllerSwitchInfo;
+};
+
+struct GameInputKeyboardInfo
 {
     GameInputKeyboardKind kind;
-    uint32_t layout;
-    uint32_t keyCount;
-    uint32_t functionKeyCount;
-    uint32_t maxSimultaneousKeys;
-    uint32_t platformType;
-    uint32_t platformSubtype;
-    _Field_size_full_opt_(1) GameInputString const * nativeLanguage;
-} GameInputKeyboardInfo;
+    uint32_t              layout;
+    uint32_t              keyCount;
+    uint32_t              functionKeyCount;
+    uint32_t              maxSimultaneousKeys;
+    uint32_t              platformType;
+    uint32_t              platformSubtype;
+};
 
-typedef struct GameInputMouseInfo
+struct GameInputMouseInfo
 {
     GameInputMouseButtons supportedButtons;
-    uint32_t sampleRate;
-    uint32_t sensorDpi;
-    bool hasWheelX;
-    bool hasWheelY;
-} GameInputMouseInfo;
+    uint32_t              sampleRate;
+    bool                  hasWheelX;
+    bool                  hasWheelY;
+};
 
-typedef struct GameInputTouchSensorInfo
+struct GameInputSensorsInfo
 {
-    GameInputKind mappedInputKinds;
-    GameInputLabel label;
-    GameInputLocation location;
-    uint32_t locationId;
-    uint64_t resolutionX;
-    uint64_t resolutionY;
-    GameInputTouchShape shape;
-    float aspectRatio;
-    float orientation;
-    float physicalWidth;
-    float physicalHeight;
-    float maxPressure;
-    float maxProximity;
-    uint32_t maxTouchPoints;
-} GameInputTouchSensorInfo;
+    GameInputSensorsKind supportedSensors;
+};
 
-typedef struct GameInputMotionInfo
-{
-    float maxAcceleration;
-    float maxAngularVelocity;
-    float maxMagneticFieldStrength;
-} GameInputMotionInfo;
-
-typedef struct GameInputArcadeStickInfo
+struct GameInputArcadeStickInfo
 {
     GameInputLabel menuButtonLabel;
     GameInputLabel viewButtonLabel;
@@ -827,36 +739,54 @@ typedef struct GameInputArcadeStickInfo
     GameInputLabel actionButton6Label;
     GameInputLabel specialButton1Label;
     GameInputLabel specialButton2Label;
-} GameInputArcadeStickInfo;
+    uint32_t       extraButtonCount;
+    uint32_t       extraAxisCount;
+};
 
-typedef struct GameInputFlightStickInfo
+struct GameInputFlightStickInfo
 {
     GameInputLabel menuButtonLabel;
     GameInputLabel viewButtonLabel;
     GameInputLabel firePrimaryButtonLabel;
     GameInputLabel fireSecondaryButtonLabel;
-    GameInputSwitchKind hatSwitchKind;
-} GameInputFlightStickInfo;
-
-typedef struct GameInputGamepadInfo
-{
-    GameInputLabel menuButtonLabel;
-    GameInputLabel viewButtonLabel;
+    GameInputLabel hatSwitchUpLabel;
+    GameInputLabel hatSwitchDownLabel;
+    GameInputLabel hatSwitchLeftLabel;
+    GameInputLabel hatSwitchRightLabel;
     GameInputLabel aButtonLabel;
     GameInputLabel bButtonLabel;
     GameInputLabel xButtonLabel;
     GameInputLabel yButtonLabel;
-    GameInputLabel dpadUpLabel;
-    GameInputLabel dpadDownLabel;
-    GameInputLabel dpadLeftLabel;
-    GameInputLabel dpadRightLabel;
     GameInputLabel leftShoulderButtonLabel;
     GameInputLabel rightShoulderButtonLabel;
-    GameInputLabel leftThumbstickButtonLabel;
-    GameInputLabel rightThumbstickButtonLabel;
-} GameInputGamepadInfo;
+    uint32_t       extraButtonCount;
+    uint32_t       extraAxisCount;
+};
 
-typedef struct GameInputRacingWheelInfo
+struct GameInputGamepadInfo
+{
+    GameInputGamepadButtons supportedLayout;
+    GameInputLabel          menuButtonLabel;
+    GameInputLabel          viewButtonLabel;
+    GameInputLabel          aButtonLabel;
+    GameInputLabel          bButtonLabel;
+    GameInputLabel          cButtonLabel;
+    GameInputLabel          xButtonLabel;
+    GameInputLabel          yButtonLabel;
+    GameInputLabel          zButtonLabel;
+    GameInputLabel          dpadUpLabel;
+    GameInputLabel          dpadDownLabel;
+    GameInputLabel          dpadLeftLabel;
+    GameInputLabel          dpadRightLabel;
+    GameInputLabel          leftShoulderButtonLabel;
+    GameInputLabel          rightShoulderButtonLabel;
+    GameInputLabel          leftThumbstickButtonLabel;
+    GameInputLabel          rightThumbstickButtonLabel;
+    uint32_t                extraButtonCount;
+    uint32_t                extraAxisCount;
+};
+
+struct GameInputRacingWheelInfo
 {
     GameInputLabel menuButtonLabel;
     GameInputLabel viewButtonLabel;
@@ -866,141 +796,102 @@ typedef struct GameInputRacingWheelInfo
     GameInputLabel dpadDownLabel;
     GameInputLabel dpadLeftLabel;
     GameInputLabel dpadRightLabel;
-    bool hasClutch;
-    bool hasHandbrake;
-    bool hasPatternShifter;
-    int32_t minPatternShifterGear;
-    int32_t maxPatternShifterGear;
-    float maxWheelAngle;
-} GameInputRacingWheelInfo;
+    GameInputLabel aButtonLabel;
+    GameInputLabel bButtonLabel;
+    GameInputLabel xButtonLabel;
+    GameInputLabel yButtonLabel;
+    GameInputLabel leftThumbstickButtonLabel;
+    GameInputLabel rightThumbstickButtonLabel;
+    bool           hasClutch;
+    bool           hasHandbrake;
+    bool           hasPatternShifter;
+    int32_t        minPatternShifterGear;
+    int32_t        maxPatternShifterGear;
+    float          maxWheelAngle;
+    uint32_t       extraButtonCount;
+    uint32_t       extraAxisCount;
+};
 
-typedef struct GameInputUiNavigationInfo
-{
-    GameInputLabel menuButtonLabel;
-    GameInputLabel viewButtonLabel;
-    GameInputLabel acceptButtonLabel;
-    GameInputLabel cancelButtonLabel;
-    GameInputLabel upButtonLabel;
-    GameInputLabel downButtonLabel;
-    GameInputLabel leftButtonLabel;
-    GameInputLabel rightButtonLabel;
-    GameInputLabel contextButton1Label;
-    GameInputLabel contextButton2Label;
-    GameInputLabel contextButton3Label;
-    GameInputLabel contextButton4Label;
-    GameInputLabel pageUpButtonLabel;
-    GameInputLabel pageDownButtonLabel;
-    GameInputLabel pageLeftButtonLabel;
-    GameInputLabel pageRightButtonLabel;
-    GameInputLabel scrollUpButtonLabel;
-    GameInputLabel scrollDownButtonLabel;
-    GameInputLabel scrollLeftButtonLabel;
-    GameInputLabel scrollRightButtonLabel;
-    GameInputLabel guideButtonLabel;
-} GameInputUiNavigationInfo;
-
-typedef struct GameInputForceFeedbackMotorInfo
+struct GameInputForceFeedbackMotorInfo
 {
     GameInputFeedbackAxes supportedAxes;
-    GameInputLocation location;
-    uint32_t locationId;
-    uint32_t maxSimultaneousEffects;
-    bool isConstantEffectSupported;
-    bool isRampEffectSupported;
-    bool isSineWaveEffectSupported;
-    bool isSquareWaveEffectSupported;
-    bool isTriangleWaveEffectSupported;
-    bool isSawtoothUpWaveEffectSupported;
-    bool isSawtoothDownWaveEffectSupported;
-    bool isSpringEffectSupported;
-    bool isFrictionEffectSupported;
-    bool isDamperEffectSupported;
-    bool isInertiaEffectSupported;
-} GameInputForceFeedbackMotorInfo;
+    bool                  isConstantEffectSupported;
+    bool                  isRampEffectSupported;
+    bool                  isSineWaveEffectSupported;
+    bool                  isSquareWaveEffectSupported;
+    bool                  isTriangleWaveEffectSupported;
+    bool                  isSawtoothUpWaveEffectSupported;
+    bool                  isSawtoothDownWaveEffectSupported;
+    bool                  isSpringEffectSupported;
+    bool                  isFrictionEffectSupported;
+    bool                  isDamperEffectSupported;
+    bool                  isInertiaEffectSupported;
+};
 
-typedef struct GameInputHapticWaveformInfo
+struct GameInputRawDeviceReportInfo
 {
-    GameInputUsage usage;
-    bool isDurationSupported;
-    bool isIntensitySupported;
-    bool isRepeatSupported;
-    bool isRepeatDelaySupported;
-    uint64_t defaultDuration;
-} GameInputHapticWaveformInfo;
+    GameInputRawDeviceReportKind kind;
+    uint32_t                     id;
+    uint32_t                     size;
+};
 
-typedef struct GameInputHapticFeedbackMotorInfo
+struct GameInputDeviceInfo
 {
-    GameInputRumbleMotors mappedRumbleMotors;
-    GameInputLocation location;
-    uint32_t locationId;
-    uint32_t waveformCount;
-    _Field_size_full_(waveformCount) GameInputHapticWaveformInfo const * waveformInfo;
-} GameInputHapticFeedbackMotorInfo;
+    uint16_t               vendorId;
+    uint16_t               productId;
+    uint16_t               revisionNumber;
+    GameInputUsage         usage;
+    GameInputVersion       hardwareVersion;
+    GameInputVersion       firmwareVersion;
+    APP_LOCAL_DEVICE_ID    deviceId;
+    APP_LOCAL_DEVICE_ID    deviceRootId;
+    GameInputDeviceFamily  deviceFamily;
+    GameInputKind          supportedInput;
+    GameInputRumbleMotors  supportedRumbleMotors;
+    GameInputSystemButtons supportedSystemButtons;
+    GUID                   containerId;
+    const char*            displayName;
+    const char*            pnpPath;
 
-typedef struct GameInputDeviceInfo
-{
-    uint32_t infoSize;
-    uint16_t vendorId;
-    uint16_t productId;
-    uint16_t revisionNumber;
-    uint8_t interfaceNumber;
-    uint8_t collectionNumber;
-    GameInputUsage usage;
-    GameInputVersion hardwareVersion;
-    GameInputVersion firmwareVersion;
-    APP_LOCAL_DEVICE_ID deviceId;
-    APP_LOCAL_DEVICE_ID deviceRootId;
-    GameInputDeviceFamily deviceFamily;
-    GameInputDeviceCapabilities capabilities;
-    GameInputKind supportedInput;
-    GameInputRumbleMotors supportedRumbleMotors;
-    uint32_t inputReportCount;
-    uint32_t outputReportCount;
-    uint32_t featureReportCount;
-    uint32_t controllerAxisCount;
-    uint32_t controllerButtonCount;
-    uint32_t controllerSwitchCount;
-    uint32_t touchPointCount;
-    uint32_t touchSensorCount;
+    _Field_size_full_opt_(1) const GameInputKeyboardInfo*    keyboardInfo;
+    _Field_size_full_opt_(1) const GameInputMouseInfo*       mouseInfo;
+    _Field_size_full_opt_(1) const GameInputSensorsInfo*     sensorsInfo;
+    _Field_size_full_opt_(1) const GameInputControllerInfo*  controllerInfo;
+    _Field_size_full_opt_(1) const GameInputArcadeStickInfo* arcadeStickInfo;
+    _Field_size_full_opt_(1) const GameInputFlightStickInfo* flightStickInfo;
+    _Field_size_full_opt_(1) const GameInputGamepadInfo*     gamepadInfo;
+    _Field_size_full_opt_(1) const GameInputRacingWheelInfo* racingWheelInfo;
+
     uint32_t forceFeedbackMotorCount;
-    uint32_t hapticFeedbackMotorCount;
-    uint32_t deviceStringCount;
-    uint32_t deviceDescriptorSize;
-    _Field_size_full_opt_(inputReportCount) GameInputRawDeviceReportInfo const * inputReportInfo;
-    _Field_size_full_opt_(outputReportCount) GameInputRawDeviceReportInfo const * outputReportInfo;
-    _Field_size_full_opt_(featureReportCount) GameInputRawDeviceReportInfo const * featureReportInfo;
-    _Field_size_full_opt_(controllerAxisCount) GameInputControllerAxisInfo const * controllerAxisInfo;
-    _Field_size_full_opt_(controllerButtonCount) GameInputControllerButtonInfo const * controllerButtonInfo;
-    _Field_size_full_opt_(controllerSwitchCount) GameInputControllerSwitchInfo const * controllerSwitchInfo;
-    _Field_size_full_opt_(1) GameInputKeyboardInfo const * keyboardInfo;
-    _Field_size_full_opt_(1) GameInputMouseInfo const * mouseInfo;
-    _Field_size_full_opt_(touchSensorCount) GameInputTouchSensorInfo const * touchSensorInfo;
-    _Field_size_full_opt_(1) GameInputMotionInfo const * motionInfo;
-    _Field_size_full_opt_(1) GameInputArcadeStickInfo const * arcadeStickInfo;
-    _Field_size_full_opt_(1) GameInputFlightStickInfo const * flightStickInfo;
-    _Field_size_full_opt_(1) GameInputGamepadInfo const * gamepadInfo;
-    _Field_size_full_opt_(1) GameInputRacingWheelInfo const * racingWheelInfo;
-    _Field_size_full_opt_(1) GameInputUiNavigationInfo const * uiNavigationInfo;
-    _Field_size_full_opt_(forceFeedbackMotorCount) GameInputForceFeedbackMotorInfo const * forceFeedbackMotorInfo;
-    _Field_size_full_opt_(hapticFeedbackMotorCount) GameInputHapticFeedbackMotorInfo const * hapticFeedbackMotorInfo;
-    _Field_size_full_opt_(1) GameInputString const * displayName;
-    _Field_size_full_opt_(deviceStringCount) GameInputString const * deviceStrings;
-    _Field_size_bytes_full_opt_(deviceDescriptorSize) void const * deviceDescriptorData;
-} GameInputDeviceInfo;
+    _Field_size_full_(forceFeedbackMotorCount) const GameInputForceFeedbackMotorInfo* forceFeedbackMotorInfo;
 
-typedef struct GameInputForceFeedbackEnvelope
+    uint32_t inputReportCount;
+    _Field_size_full_opt_(inputReportCount) const GameInputRawDeviceReportInfo* inputReportInfo;
+
+    uint32_t outputReportCount;
+    _Field_size_full_opt_(outputReportCount) const GameInputRawDeviceReportInfo* outputReportInfo;
+};
+
+struct GameInputHapticInfo
+{
+    _Field_z_ wchar_t                                         audioEndpointId[GAMEINPUT_HAPTIC_MAX_AUDIO_ENDPOINT_ID_SIZE];
+    _Field_range_(1, GAMEINPUT_HAPTIC_MAX_LOCATIONS) uint32_t locationCount;
+    _Field_size_full_(locationCount) GUID                     locations[GAMEINPUT_HAPTIC_MAX_LOCATIONS];
+};
+
+struct GameInputForceFeedbackEnvelope
 {
     uint64_t attackDuration;
     uint64_t sustainDuration;
     uint64_t releaseDuration;
-    float attackGain;
-    float sustainGain;
-    float releaseGain;
+    float    attackGain;
+    float    sustainGain;
+    float    releaseGain;
     uint32_t playCount;
     uint64_t repeatDelay;
-} GameInputForceFeedbackEnvelope;
+};
 
-typedef struct GameInputForceFeedbackMagnitude
+struct GameInputForceFeedbackMagnitude
 {
     float linearX;
     float linearY;
@@ -1009,604 +900,411 @@ typedef struct GameInputForceFeedbackMagnitude
     float angularY;
     float angularZ;
     float normal;
-} GameInputForceFeedbackMagnitude;
+};
 
-typedef struct GameInputForceFeedbackConditionParams
+struct GameInputForceFeedbackConditionParams
 {
     GameInputForceFeedbackMagnitude magnitude;
-    float positiveCoefficient;
-    float negativeCoefficient;
-    float maxPositiveMagnitude;
-    float maxNegativeMagnitude;
-    float deadZone;
-    float bias;
-} GameInputForceFeedbackConditionParams;
+    float                           positiveCoefficient;
+    float                           negativeCoefficient;
+    float                           maxPositiveMagnitude;
+    float                           maxNegativeMagnitude;
+    float                           deadZone;
+    float                           bias;
+};
 
-typedef struct GameInputForceFeedbackConstantParams
+struct GameInputForceFeedbackConstantParams
 {
-    GameInputForceFeedbackEnvelope envelope;
+    GameInputForceFeedbackEnvelope  envelope;
     GameInputForceFeedbackMagnitude magnitude;
-} GameInputForceFeedbackConstantParams;
+};
 
-typedef struct GameInputForceFeedbackPeriodicParams
+struct GameInputForceFeedbackPeriodicParams
 {
-    GameInputForceFeedbackEnvelope envelope;
+    GameInputForceFeedbackEnvelope  envelope;
     GameInputForceFeedbackMagnitude magnitude;
-    float frequency;
-    float phase;
-    float bias;
-} GameInputForceFeedbackPeriodicParams;
+    float                           frequency;
+    float                           phase;
+    float                           bias;
+};
 
-typedef struct GameInputForceFeedbackRampParams
+struct GameInputForceFeedbackRampParams
 {
-    GameInputForceFeedbackEnvelope envelope;
+    GameInputForceFeedbackEnvelope  envelope;
     GameInputForceFeedbackMagnitude startMagnitude;
     GameInputForceFeedbackMagnitude endMagnitude;
-} GameInputForceFeedbackRampParams;
+};
 
-typedef struct GameInputForceFeedbackParams
+struct GameInputForceFeedbackParams
 {
     GameInputForceFeedbackEffectKind kind;
     union
     {
-        GameInputForceFeedbackConstantParams constant;
-        GameInputForceFeedbackRampParams ramp;
-        GameInputForceFeedbackPeriodicParams sineWave;
-        GameInputForceFeedbackPeriodicParams squareWave;
-        GameInputForceFeedbackPeriodicParams triangleWave;
-        GameInputForceFeedbackPeriodicParams sawtoothUpWave;
-        GameInputForceFeedbackPeriodicParams sawtoothDownWave;
+        GameInputForceFeedbackConstantParams  constant;
+        GameInputForceFeedbackRampParams      ramp;
+        GameInputForceFeedbackPeriodicParams  sineWave;
+        GameInputForceFeedbackPeriodicParams  squareWave;
+        GameInputForceFeedbackPeriodicParams  triangleWave;
+        GameInputForceFeedbackPeriodicParams  sawtoothUpWave;
+        GameInputForceFeedbackPeriodicParams  sawtoothDownWave;
         GameInputForceFeedbackConditionParams spring;
         GameInputForceFeedbackConditionParams friction;
         GameInputForceFeedbackConditionParams damper;
         GameInputForceFeedbackConditionParams inertia;
     } data;
-} GameInputForceFeedbackParams;
+};
 
-typedef struct GameInputHapticFeedbackParams
-{
-    uint32_t waveformIndex;
-    uint64_t duration;
-    float intensity;
-    uint32_t playCount;
-    uint64_t repeatDelay;
-} GameInputHapticFeedbackParams;
-
-typedef struct GameInputRumbleParams
+struct GameInputRumbleParams
 {
     float lowFrequency;
     float highFrequency;
     float leftTrigger;
     float rightTrigger;
-} GameInputRumbleParams;
+};
 
-#undef INTERFACE
-#define INTERFACE IGameInput
-DECLARE_INTERFACE_IID_(INTERFACE, IUnknown, "11BE2A7E-4254-445A-9C09-FFC40F006918")
+enum GameInputElementKind
 {
-    _Must_inspect_result_ IFACEMETHOD(QueryInterface)(THIS_
-        _In_ REFIID riid,
-        _COM_Outptr_ void ** ppvObj) PURE;
+    GameInputElementKindNone   = 0,
+    GameInputElementKindAxis   = 1,
+    GameInputElementKindButton = 2,
+    GameInputElementKindSwitch = 3
+};
 
-    IFACEMETHOD_(ULONG, AddRef)(THIS) PURE;
+struct GameInputAxisMapping {
+    GameInputElementKind controllerElementKind;
+    uint32_t             controllerIndex;
 
-    IFACEMETHOD_(ULONG, Release)(THIS) PURE;
+    // When axis is mapped from a axis
+    bool isInverted;
 
-    IFACEMETHOD_(uint64_t, GetCurrentTimestamp)(THIS) PURE;
+    // When the axis is mapped from a button
+    bool     fromTwoButtons;
+    uint32_t buttonMinIndexValue;
 
-    _Must_inspect_result_ IFACEMETHOD(GetCurrentReading)(THIS_
+    // When the axis is mapped from a switch
+    GameInputSwitchPosition referenceDirection;
+};
+
+struct GameInputButtonMapping {
+    GameInputElementKind controllerElementKind;
+    uint32_t             controllerIndex;
+
+    // When the button is mapped from an axis
+    bool isInverted;
+
+    // Button mapped from button only needs the index
+
+    // When the button is mapped from a switch
+    GameInputSwitchPosition switchPosition;
+};
+
+const IID IID_IGameInput = {0x20efc1c7, 0x5d9a, 0x43ba, {0xb2, 0x6f, 0xb8, 0x07, 0xfa, 0x48, 0x60, 0x9c}};
+
+DECLARE_INTERFACE_IID_(IGameInput, IUnknown, "20EFC1C7-5D9A-43BA-B26F-B807FA48609C")
+{
+    IFACEMETHOD_(uint64_t, GetCurrentTimestamp)() PURE;
+
+    IFACEMETHOD(GetCurrentReading)(
         _In_ GameInputKind inputKind,
-        _In_opt_ IGameInputDevice * device,
-        _COM_Outptr_ IGameInputReading ** reading) PURE;
+        _In_opt_ IGameInputDevice* device,
+        _COM_Outptr_ IGameInputReading** reading) PURE;
 
-    _Must_inspect_result_ IFACEMETHOD(GetNextReading)(THIS_
-        _In_ IGameInputReading * referenceReading,
+    IFACEMETHOD(GetNextReading)(
+        _In_ IGameInputReading* referenceReading,
         _In_ GameInputKind inputKind,
-        _In_opt_ IGameInputDevice * device,
-        _COM_Outptr_ IGameInputReading ** reading) PURE;
+        _In_opt_ IGameInputDevice* device,
+        _COM_Outptr_ IGameInputReading** reading) PURE;
 
-    _Must_inspect_result_ IFACEMETHOD(GetPreviousReading)(THIS_
-        _In_ IGameInputReading * referenceReading,
+    IFACEMETHOD(GetPreviousReading)(
+        _In_ IGameInputReading* referenceReading,
         _In_ GameInputKind inputKind,
-        _In_opt_ IGameInputDevice * device,
-        _COM_Outptr_ IGameInputReading ** reading) PURE;
+        _In_opt_ IGameInputDevice* device,
+        _COM_Outptr_ IGameInputReading** reading) PURE;
 
-    _Must_inspect_result_ IFACEMETHOD(GetTemporalReading)(THIS_
-        _In_ uint64_t timestamp,
-        _In_ IGameInputDevice * device,
-        _COM_Outptr_ IGameInputReading ** reading) PURE;
-
-    IFACEMETHOD(RegisterReadingCallback)(THIS_
-        _In_opt_ IGameInputDevice * device,
+    IFACEMETHOD(RegisterReadingCallback)(
+        _In_opt_ IGameInputDevice* device,
         _In_ GameInputKind inputKind,
-        _In_ float analogThreshold,
-        _In_opt_ void * context,
+        _In_opt_ void* context,
         _In_ GameInputReadingCallback callbackFunc,
-        _Out_opt_ _Result_zeroonfailure_ GameInputCallbackToken * callbackToken) PURE;
+        _Out_opt_ _Result_zeroonfailure_ GameInputCallbackToken* callbackToken) PURE;
 
-    IFACEMETHOD(RegisterDeviceCallback)(THIS_
-        _In_opt_ IGameInputDevice * device,
+    IFACEMETHOD(RegisterDeviceCallback)(
+        _In_opt_ IGameInputDevice* device,
         _In_ GameInputKind inputKind,
         _In_ GameInputDeviceStatus statusFilter,
         _In_ GameInputEnumerationKind enumerationKind,
-        _In_opt_ void * context,
+        _In_opt_ void* context,
         _In_ GameInputDeviceCallback callbackFunc,
-        _Out_opt_ _Result_zeroonfailure_ GameInputCallbackToken * callbackToken) PURE;
+        _Out_opt_ _Result_zeroonfailure_ GameInputCallbackToken* callbackToken) PURE;
 
-    IFACEMETHOD(RegisterGuideButtonCallback)(THIS_
-        _In_opt_ IGameInputDevice * device,
-        _In_opt_ void * context,
-        _In_ GameInputGuideButtonCallback callbackFunc,
-        _Out_opt_ _Result_zeroonfailure_ GameInputCallbackToken * callbackToken) PURE;
+    IFACEMETHOD(RegisterSystemButtonCallback)(
+        _In_opt_ IGameInputDevice* device,
+        _In_ GameInputSystemButtons buttonFilter,
+        _In_opt_ void* context,
+        _In_ GameInputSystemButtonCallback callbackFunc,
+        _Out_opt_ _Result_zeroonfailure_ GameInputCallbackToken* callbackToken) PURE;
 
-    IFACEMETHOD(RegisterKeyboardLayoutCallback)(THIS_
-        _In_opt_ IGameInputDevice * device,
-        _In_opt_ void * context,
+    IFACEMETHOD(RegisterKeyboardLayoutCallback)(
+        _In_opt_ IGameInputDevice* device,
+        _In_opt_ void* context,
         _In_ GameInputKeyboardLayoutCallback callbackFunc,
-        _Out_opt_ _Result_zeroonfailure_ GameInputCallbackToken * callbackToken) PURE;
+        _Out_opt_ _Result_zeroonfailure_ GameInputCallbackToken* callbackToken) PURE;
 
-    IFACEMETHOD_(void, StopCallback)(THIS_
+    IFACEMETHOD_(void, StopCallback)(
         _In_ GameInputCallbackToken callbackToken) PURE;
 
-    IFACEMETHOD_(bool, UnregisterCallback)(THIS_
-        _In_ GameInputCallbackToken callbackToken,
-        _In_ uint64_t timeoutInMicroseconds) PURE;
+    IFACEMETHOD_(bool, UnregisterCallback)(
+        _In_ GameInputCallbackToken callbackToken) PURE;
 
-    _Must_inspect_result_ IFACEMETHOD(CreateDispatcher)(THIS_
-        _COM_Outptr_ IGameInputDispatcher ** dispatcher) PURE;
+    IFACEMETHOD(CreateDispatcher)(
+        _COM_Outptr_ IGameInputDispatcher** dispatcher) PURE;
 
-    _Must_inspect_result_ IFACEMETHOD(CreateAggregateDevice)(THIS_
-        _In_ GameInputKind inputKind,
-        _COM_Outptr_ IGameInputDevice ** device) PURE;
+    IFACEMETHOD(FindDeviceFromId)(
+        _In_ const APP_LOCAL_DEVICE_ID* value,
+        _COM_Outptr_ IGameInputDevice** device) PURE;
 
-    _Must_inspect_result_ IFACEMETHOD(FindDeviceFromId)(THIS_
-        _In_ APP_LOCAL_DEVICE_ID const * value,
-        _COM_Outptr_ IGameInputDevice ** device) PURE;
-
-    _Must_inspect_result_ IFACEMETHOD(FindDeviceFromObject)(THIS_
-        _In_ IUnknown * value,
-        _COM_Outptr_ IGameInputDevice ** device) PURE;
-
-    _Must_inspect_result_ IFACEMETHOD(FindDeviceFromPlatformHandle)(THIS_
-        _In_ HANDLE value,
-        _COM_Outptr_ IGameInputDevice ** device) PURE;
-
-    _Must_inspect_result_ IFACEMETHOD(FindDeviceFromPlatformString)(THIS_
+    IFACEMETHOD(FindDeviceFromPlatformString)(
         _In_ LPCWSTR value,
-        _COM_Outptr_ IGameInputDevice ** device) PURE;
+        _COM_Outptr_ IGameInputDevice** device) PURE;
 
-    IFACEMETHOD(EnableOemDeviceSupport)(THIS_
-        _In_ uint16_t vendorId,
-        _In_ uint16_t productId,
-        _In_ uint8_t interfaceNumber,
-        _In_ uint8_t collectionNumber) PURE;
-
-    IFACEMETHOD_(void, SetFocusPolicy)(THIS_
+    IFACEMETHOD_(void, SetFocusPolicy)(
         _In_ GameInputFocusPolicy policy) PURE;
+
+    IFACEMETHOD(CreateAggregateDevice)(
+        _In_ GameInputKind inputKind,
+        _Out_ APP_LOCAL_DEVICE_ID* deviceId) PURE;
+
+    IFACEMETHOD(DisableAggregateDevice)(
+        _In_ const APP_LOCAL_DEVICE_ID* deviceId) PURE;
 };
 
-#undef INTERFACE
-#define INTERFACE IGameInputReading
-DECLARE_INTERFACE_IID_(INTERFACE, IUnknown, "2156947A-E1FA-4DE0-A30B-D812931DBD8D")
+DECLARE_INTERFACE_IID_(IGameInputRawDeviceReport, IUnknown, "05A42D89-2CB6-45A3-874D-E635723587AB")
 {
-    _Must_inspect_result_ IFACEMETHOD(QueryInterface)(THIS_
-        _In_ REFIID riid,
-        _COM_Outptr_ void ** ppvObj) PURE;
+    IFACEMETHOD_(void, GetDevice)(
+        _Outptr_ IGameInputDevice** device) PURE;
 
-    IFACEMETHOD_(ULONG, AddRef)(THIS) PURE;
+    IFACEMETHOD_(void, GetReportInfo)(
+        _Out_ GameInputRawDeviceReportInfo* reportInfo) PURE;
 
-    IFACEMETHOD_(ULONG, Release)(THIS) PURE;
+    IFACEMETHOD_(size_t, GetRawDataSize)() PURE;
 
-    IFACEMETHOD_(GameInputKind, GetInputKind)(THIS) PURE;
+    IFACEMETHOD_(size_t, GetRawData)(
+        _In_ size_t bufferSize,
+        _Out_writes_(bufferSize) void* buffer) PURE;
 
-    IFACEMETHOD_(uint64_t, GetSequenceNumber)(THIS_
-        _In_ GameInputKind inputKind) PURE;
-
-    IFACEMETHOD_(uint64_t, GetTimestamp)(THIS) PURE;
-
-    IFACEMETHOD_(void, GetDevice)(THIS_
-        _Outptr_ IGameInputDevice ** device) PURE;
-
-    IFACEMETHOD_(bool, GetRawReport)(THIS_
-        _Outptr_result_maybenull_ IGameInputRawDeviceReport ** report) PURE;
-
-    IFACEMETHOD_(uint32_t, GetControllerAxisCount)(THIS) PURE;
-
-    IFACEMETHOD_(uint32_t, GetControllerAxisState)(THIS_
-        _In_ uint32_t stateArrayCount,
-        _Out_writes_(stateArrayCount) float * stateArray) PURE;
-
-    IFACEMETHOD_(uint32_t, GetControllerButtonCount)(THIS) PURE;
-
-    IFACEMETHOD_(uint32_t, GetControllerButtonState)(THIS_
-        _In_ uint32_t stateArrayCount,
-        _Out_writes_(stateArrayCount) bool * stateArray) PURE;
-
-    IFACEMETHOD_(uint32_t, GetControllerSwitchCount)(THIS) PURE;
-
-    IFACEMETHOD_(uint32_t, GetControllerSwitchState)(THIS_
-        _In_ uint32_t stateArrayCount,
-        _Out_writes_(stateArrayCount) GameInputSwitchPosition * stateArray) PURE;
-
-    IFACEMETHOD_(uint32_t, GetKeyCount)(THIS) PURE;
-
-    IFACEMETHOD_(uint32_t, GetKeyState)(THIS_
-        _In_ uint32_t stateArrayCount,
-        _Out_writes_(stateArrayCount) GameInputKeyState * stateArray) PURE;
-
-    IFACEMETHOD_(bool, GetMouseState)(THIS_
-        _Out_ GameInputMouseState * state) PURE;
-
-    IFACEMETHOD_(uint32_t, GetTouchCount)(THIS) PURE;
-
-    IFACEMETHOD_(uint32_t, GetTouchState)(THIS_
-        _In_ uint32_t stateArrayCount,
-        _Out_writes_(stateArrayCount) GameInputTouchState * stateArray) PURE;
-
-    IFACEMETHOD_(bool, GetMotionState)(THIS_
-        _Out_ GameInputMotionState * state) PURE;
-
-    IFACEMETHOD_(bool, GetArcadeStickState)(THIS_
-        _Out_ GameInputArcadeStickState * state) PURE;
-
-    IFACEMETHOD_(bool, GetFlightStickState)(THIS_
-        _Out_ GameInputFlightStickState * state) PURE;
-
-    IFACEMETHOD_(bool, GetGamepadState)(THIS_
-        _Out_ GameInputGamepadState * state) PURE;
-
-    IFACEMETHOD_(bool, GetRacingWheelState)(THIS_
-        _Out_ GameInputRacingWheelState * state) PURE;
-
-    IFACEMETHOD_(bool, GetUiNavigationState)(THIS_
-        _Out_ GameInputUiNavigationState * state) PURE;
+    IFACEMETHOD_(bool, SetRawData)(
+        _In_ size_t bufferSize,
+        _In_reads_(bufferSize) const void* buffer) PURE;
 };
 
-#undef INTERFACE
-#define INTERFACE IGameInputDevice
-DECLARE_INTERFACE_IID_(INTERFACE, IUnknown, "31DD86FB-4C1B-408A-868F-439B3CD47125")
+DECLARE_INTERFACE_IID_(IGameInputReading, IUnknown, "C81C4CDE-ED1A-4631-A30F-C556A6241A1F")
 {
-    _Must_inspect_result_ IFACEMETHOD(QueryInterface)(THIS_
-        _In_ REFIID riid,
-        _COM_Outptr_ void ** ppvObj) PURE;
+    IFACEMETHOD_(GameInputKind, GetInputKind)() PURE;
 
-    IFACEMETHOD_(ULONG, AddRef)(THIS) PURE;
+    IFACEMETHOD_(uint64_t, GetTimestamp)() PURE;
 
-    IFACEMETHOD_(ULONG, Release)(THIS) PURE;
+    IFACEMETHOD_(void, GetDevice)(
+        _Outptr_ IGameInputDevice** device) PURE;
 
-    IFACEMETHOD_(_Ret_notnull_ GameInputDeviceInfo const *, GetDeviceInfo)(THIS) PURE;
+    IFACEMETHOD_(uint32_t, GetControllerAxisCount)() PURE;
 
-    IFACEMETHOD_(GameInputDeviceStatus, GetDeviceStatus)(THIS) PURE;
+    IFACEMETHOD_(uint32_t, GetControllerAxisState)(
+        _In_ uint32_t stateArrayCount,
+        _Out_writes_(stateArrayCount) float* stateArray) PURE;
 
-    IFACEMETHOD_(void, GetBatteryState)(THIS_
-        _Out_ GameInputBatteryState * state) PURE;
+    IFACEMETHOD_(uint32_t, GetControllerButtonCount)() PURE;
 
-    _Must_inspect_result_ IFACEMETHOD(CreateForceFeedbackEffect)(THIS_
+    IFACEMETHOD_(uint32_t, GetControllerButtonState)(
+        _In_ uint32_t stateArrayCount,
+        _Out_writes_(stateArrayCount) bool* stateArray) PURE;
+
+    IFACEMETHOD_(uint32_t, GetControllerSwitchCount)() PURE;
+
+    IFACEMETHOD_(uint32_t, GetControllerSwitchState)(
+        _In_ uint32_t stateArrayCount,
+        _Out_writes_(stateArrayCount) GameInputSwitchPosition* stateArray) PURE;
+
+    IFACEMETHOD_(uint32_t, GetKeyCount)() PURE;
+
+    IFACEMETHOD_(uint32_t, GetKeyState)(
+        _In_ uint32_t stateArrayCount,
+        _Out_writes_(stateArrayCount) GameInputKeyState* stateArray) PURE;
+
+    IFACEMETHOD_(bool, GetMouseState)(
+        _Out_ GameInputMouseState* state) PURE;
+
+    IFACEMETHOD_(bool, GetSensorsState)(
+        _Out_ GameInputSensorsState* state) PURE;
+
+    IFACEMETHOD_(bool, GetArcadeStickState)(
+        _Out_ GameInputArcadeStickState* state) PURE;
+
+    IFACEMETHOD_(bool, GetFlightStickState)(
+        _Out_ GameInputFlightStickState* state) PURE;
+
+    IFACEMETHOD_(bool, GetGamepadState)(
+        _Out_ GameInputGamepadState* state) PURE;
+
+    IFACEMETHOD_(bool, GetRacingWheelState)(
+        _Out_ GameInputRacingWheelState* state) PURE;
+
+    IFACEMETHOD_(bool, GetRawReport)(
+        _Outptr_result_maybenull_ IGameInputRawDeviceReport** report) PURE;
+};
+
+DECLARE_INTERFACE_IID_(IGameInputDevice, IUnknown, "63E2F38B-A399-4275-8AE7-D4C6E524D12A")
+{
+    IFACEMETHOD(GetDeviceInfo)(
+        _Outptr_ const GameInputDeviceInfo** info) PURE;
+
+    IFACEMETHOD(GetHapticInfo)(
+        _Out_ GameInputHapticInfo* info) PURE;
+
+    IFACEMETHOD_(GameInputDeviceStatus, GetDeviceStatus)() PURE;
+
+    IFACEMETHOD(CreateForceFeedbackEffect)(
         _In_ uint32_t motorIndex,
-        _In_ GameInputForceFeedbackParams const * params,
-        _COM_Outptr_ IGameInputForceFeedbackEffect ** effect) PURE;
+        _In_ const GameInputForceFeedbackParams* params,
+        _COM_Outptr_ IGameInputForceFeedbackEffect** effect) PURE;
 
-    IFACEMETHOD_(bool, IsForceFeedbackMotorPoweredOn)(THIS_
+    IFACEMETHOD_(bool, IsForceFeedbackMotorPoweredOn)(
         _In_ uint32_t motorIndex) PURE;
 
-    IFACEMETHOD_(void, SetForceFeedbackMotorGain)(THIS_
+    IFACEMETHOD_(void, SetForceFeedbackMotorGain)(
         _In_ uint32_t motorIndex,
         _In_ float masterGain) PURE;
 
-    IFACEMETHOD(SetHapticMotorState)(THIS_
-        _In_ uint32_t motorIndex,
-        _In_opt_ GameInputHapticFeedbackParams const * params) PURE;
+    IFACEMETHOD_(void, SetRumbleState)(
+        _In_opt_ const GameInputRumbleParams* params) PURE;
 
-    IFACEMETHOD_(void, SetRumbleState)(THIS_
-        _In_opt_ GameInputRumbleParams const * params) PURE;
+    IFACEMETHOD(DirectInputEscape)(
+        _In_ uint32_t command,
+        _In_reads_bytes_(bufferInSize) const void* bufferIn,
+        _In_ uint32_t bufferInSize,
+        _Out_writes_bytes_(bufferOutSize) void* bufferOut,
+        _In_ uint32_t bufferOutSize,
+        _Out_opt_ uint32_t* bufferOutSizeWritten) PURE;
 
-    IFACEMETHOD_(void, SetInputSynchronizationState)(THIS_
-        _In_ bool enabled) PURE;
+    IFACEMETHOD(CreateInputMapper)(
+        _COM_Outptr_ IGameInputMapper** inputMapper) PURE;
 
-    IFACEMETHOD_(void, SendInputSynchronizationHint)(THIS) PURE;
+    IFACEMETHOD(GetExtraAxisCount)(
+        _In_ GameInputKind inputKind,
+        _Out_ uint32_t* extraAxisCount) PURE;
 
-    IFACEMETHOD_(void, PowerOff)(THIS) PURE;
+    IFACEMETHOD(GetExtraButtonCount)(
+        _In_ GameInputKind inputKind,
+        _Out_ uint32_t* extraButtonCount) PURE;
 
-    _Must_inspect_result_ IFACEMETHOD(CreateRawDeviceReport)(THIS_
+    IFACEMETHOD(GetExtraAxisIndexes)(
+        _In_ GameInputKind inputKind,
+        _In_ uint32_t extraAxisCount,
+        _Out_writes_(extraAxisCount) uint8_t* extraAxisIndexes) PURE;
+
+    IFACEMETHOD(GetExtraButtonIndexes)(
+        _In_ GameInputKind inputKind,
+        _In_ uint32_t extraButtonCount,
+        _Out_writes_(extraButtonCount) uint8_t* extraButtonIndexes) PURE;
+
+    IFACEMETHOD(CreateRawDeviceReport)(
         _In_ uint32_t reportId,
         _In_ GameInputRawDeviceReportKind reportKind,
-        _COM_Outptr_ IGameInputRawDeviceReport ** report) PURE;
+        _COM_Outptr_ IGameInputRawDeviceReport** report) PURE;
 
-    _Must_inspect_result_ IFACEMETHOD(GetRawDeviceFeature)(THIS_
-        _In_ uint32_t reportId,
-        _COM_Outptr_ IGameInputRawDeviceReport ** report) PURE;
-
-    IFACEMETHOD(SetRawDeviceFeature)(THIS_
-        _In_ IGameInputRawDeviceReport * report) PURE;
-
-    IFACEMETHOD(SendRawDeviceOutput)(THIS_
-        _In_ IGameInputRawDeviceReport * report) PURE;
-
-    IFACEMETHOD(SendRawDeviceOutputWithResponse)(THIS_
-        _In_ IGameInputRawDeviceReport * requestReport,
-        _COM_Outptr_ IGameInputRawDeviceReport ** responseReport) PURE;
-
-    IFACEMETHOD(ExecuteRawDeviceIoControl)(THIS_
-        _In_ uint32_t controlCode,
-        _In_ size_t inputBufferSize,
-        _In_reads_bytes_opt_(inputBufferSize) void const * inputBuffer,
-        _In_ size_t outputBufferSize,
-        _Out_writes_bytes_all_opt_(outputBufferSize) void * outputBuffer,
-        _Out_opt_ _Result_zeroonfailure_ size_t * outputSize) PURE;
-
-    IFACEMETHOD_(bool, AcquireExclusiveRawDeviceAccess)(THIS_
-        _In_ uint64_t timeoutInMicroseconds) PURE;
-
-    IFACEMETHOD_(void, ReleaseExclusiveRawDeviceAccess)(THIS) PURE;
+    IFACEMETHOD(SendRawDeviceOutput)(
+        _In_ IGameInputRawDeviceReport* report) PURE;
 };
 
-#undef INTERFACE
-#define INTERFACE IGameInputDispatcher
-DECLARE_INTERFACE_IID_(INTERFACE, IUnknown, "415EED2E-98CB-42C2-8F28-B94601074E31")
+DECLARE_INTERFACE_IID_(IGameInputDispatcher, IUnknown, "415EED2E-98CB-42C2-8F28-B94601074E31")
 {
-    _Must_inspect_result_ IFACEMETHOD(QueryInterface)(THIS_
-        _In_ REFIID riid,
-        _COM_Outptr_ void ** ppvObj) PURE;
-
-    IFACEMETHOD_(ULONG, AddRef)(THIS) PURE;
-
-    IFACEMETHOD_(ULONG, Release)(THIS) PURE;
-
-    IFACEMETHOD_(bool, Dispatch)(THIS_
+    IFACEMETHOD_(bool, Dispatch)(
         _In_ uint64_t quotaInMicroseconds) PURE;
 
-    IFACEMETHOD(OpenWaitHandle)(THIS_
-        _Outptr_result_nullonfailure_ HANDLE * waitHandle) PURE;
+    IFACEMETHOD(OpenWaitHandle)(
+        _Outptr_result_nullonfailure_ HANDLE* waitHandle) PURE;
 };
 
-#undef INTERFACE
-#define INTERFACE IGameInputForceFeedbackEffect
-DECLARE_INTERFACE_IID_(INTERFACE, IUnknown, "51BDA05E-F742-45D9-B085-9444AE48381D")
+DECLARE_INTERFACE_IID_(IGameInputForceFeedbackEffect, IUnknown, "FF61096A-3373-4093-A1DF-6D31846B3511")
 {
-    _Must_inspect_result_ IFACEMETHOD(QueryInterface)(THIS_
-        _In_ REFIID riid,
-        _COM_Outptr_ void ** ppvObj) PURE;
+    IFACEMETHOD_(void, GetDevice)(
+        _Outptr_ IGameInputDevice** device) PURE;
 
-    IFACEMETHOD_(ULONG, AddRef)(THIS) PURE;
+    IFACEMETHOD_(uint32_t, GetMotorIndex)() PURE;
 
-    IFACEMETHOD_(ULONG, Release)(THIS) PURE;
+    IFACEMETHOD_(float, GetGain)() PURE;
 
-    IFACEMETHOD_(void, GetDevice)(THIS_
-        _Outptr_ IGameInputDevice ** device) PURE;
-
-    IFACEMETHOD_(uint32_t, GetMotorIndex)(THIS) PURE;
-
-    IFACEMETHOD_(float, GetGain)(THIS) PURE;
-
-    IFACEMETHOD_(void, SetGain)(THIS_
+    IFACEMETHOD_(void, SetGain)(
         _In_ float gain) PURE;
 
-    IFACEMETHOD_(void, GetParams)(THIS_
-        _Out_ GameInputForceFeedbackParams * params) PURE;
+    IFACEMETHOD_(void, GetParams)(
+        _Out_ GameInputForceFeedbackParams* params) PURE;
 
-    IFACEMETHOD_(bool, SetParams)(THIS_
-        _In_ GameInputForceFeedbackParams const * params) PURE;
+    IFACEMETHOD_(bool, SetParams)(
+        _In_ const GameInputForceFeedbackParams* params) PURE;
 
-    IFACEMETHOD_(GameInputFeedbackEffectState, GetState)(THIS) PURE;
+    IFACEMETHOD_(GameInputFeedbackEffectState, GetState)() PURE;
 
-    IFACEMETHOD_(void, SetState)(THIS_
+    IFACEMETHOD_(void, SetState)(
         _In_ GameInputFeedbackEffectState state) PURE;
 };
 
-#undef INTERFACE
-#define INTERFACE IGameInputRawDeviceReport
-DECLARE_INTERFACE_IID_(INTERFACE, IUnknown, "61F08CF1-1FFC-40CA-A2B8-E1AB8BC5B6DC")
+DECLARE_INTERFACE_IID_(IGameInputMapper, IUnknown, "3C600700-F16C-49CE-9BE6-6A2EF752ED5E")
 {
-    _Must_inspect_result_ IFACEMETHOD(QueryInterface)(THIS_
-        _In_ REFIID riid,
-        _COM_Outptr_ void ** ppvObj) PURE;
+    IFACEMETHOD_(bool, GetArcadeStickButtonMappingInfo)(
+        _In_ GameInputArcadeStickButtons buttonElement,
+		_Out_ GameInputButtonMapping* mapping) PURE;
 
-    IFACEMETHOD_(ULONG, AddRef)(THIS) PURE;
+    IFACEMETHOD_(bool, GetFlightStickAxisMappingInfo)(
+        _In_ GameInputFlightStickAxes axisElement,
+		_Out_ GameInputAxisMapping* mapping) PURE;
 
-    IFACEMETHOD_(ULONG, Release)(THIS) PURE;
+    IFACEMETHOD_(bool, GetFlightStickButtonMappingInfo)(
+        _In_ GameInputFlightStickButtons buttonElement,
+		_Out_ GameInputButtonMapping* mapping) PURE;
 
-    IFACEMETHOD_(void, GetDevice)(THIS_
-        _Outptr_ IGameInputDevice ** device) PURE;
+    IFACEMETHOD_(bool, GetGamepadAxisMappingInfo)(
+        _In_ GameInputGamepadAxes axisElement,
+		_Out_ GameInputAxisMapping* mapping) PURE;
 
-    IFACEMETHOD_(_Ret_notnull_ GameInputRawDeviceReportInfo const *, GetReportInfo)(THIS) PURE;
+    IFACEMETHOD_(bool, GetGamepadButtonMappingInfo)(
+        _In_ GameInputGamepadButtons buttonElement,
+		_Out_ GameInputButtonMapping* mapping) PURE;
 
-    IFACEMETHOD_(size_t, GetRawDataSize)(THIS) PURE;
+    IFACEMETHOD_(bool, GetRacingWheelAxisMappingInfo)(
+        _In_ GameInputRacingWheelAxes axisElement,
+		_Out_ GameInputAxisMapping* mapping) PURE;
 
-    IFACEMETHOD_(size_t, GetRawData)(THIS_
-        _In_ size_t bufferSize,
-        _Out_writes_(bufferSize) void * buffer) PURE;
-
-    IFACEMETHOD_(bool, SetRawData)(THIS_
-        _In_ size_t bufferSize,
-        _In_reads_(bufferSize) void const * buffer) PURE;
-
-    IFACEMETHOD_(bool, GetItemValue)(THIS_
-        _In_ uint32_t itemIndex,
-        _Out_ int64_t * value) PURE;
-
-    IFACEMETHOD_(bool, SetItemValue)(THIS_
-        _In_ uint32_t itemIndex,
-        _In_ int64_t value) PURE;
-
-    IFACEMETHOD_(bool, ResetItemValue)(THIS_
-        _In_ uint32_t itemIndex) PURE;
-
-    IFACEMETHOD_(bool, ResetAllItems)(THIS) PURE;
+    IFACEMETHOD_(bool, GetRacingWheelButtonMappingInfo)(
+        _In_ GameInputRacingWheelButtons buttonElement,
+        _Out_ GameInputButtonMapping* mapping) PURE;
 };
 
-#undef INTERFACE
+STDAPI GameInputInitialize(
+    _In_ REFIID riid,
+    _COM_Outptr_ LPVOID* ppv);
 
-_Must_inspect_result_ STDAPI GameInputCreate(
-    _COM_Outptr_ IGameInput ** gameInput);
+inline HRESULT GameInputCreate(
+    _COM_Outptr_ IGameInput** gameInput)
+{
+    return GameInputInitialize(
+        IID_IGameInput,
+        reinterpret_cast<void**>(gameInput));
+}
 
-#ifdef __cplusplus
-}   // extern "C"
-#endif
+const LONG GAMEINPUT_FACILITY = 0x38A;
 
-#if (!defined(__cplusplus) || defined(CINTERFACE)) && defined(COBJMACROS)
+const HRESULT GAMEINPUT_E_DEVICE_DISCONNECTED               = _HRESULT_TYPEDEF_(0x838A0001L);
+const HRESULT GAMEINPUT_E_DEVICE_NOT_FOUND                  = _HRESULT_TYPEDEF_(0x838A0002L);
+const HRESULT GAMEINPUT_E_READING_NOT_FOUND                 = _HRESULT_TYPEDEF_(0x838A0003L);
+const HRESULT GAMEINPUT_E_REFERENCE_READING_TOO_OLD         = _HRESULT_TYPEDEF_(0x838A0004L);
+const HRESULT GAMEINPUT_E_FEEDBACK_NOT_SUPPORTED            = _HRESULT_TYPEDEF_(0x838A0007L);
+const HRESULT GAMEINPUT_E_OBJECT_NO_LONGER_EXISTS           = _HRESULT_TYPEDEF_(0x838A0008L);
+const HRESULT GAMEINPUT_E_CALLBACK_NOT_FOUND                = _HRESULT_TYPEDEF_(0x838A0009L);
+const HRESULT GAMEINPUT_E_HAPTIC_INFO_NOT_FOUND             = _HRESULT_TYPEDEF_(0x838A000AL);
+const HRESULT GAMEINPUT_E_AGGREGATE_OPERATION_NOT_SUPPORTED = _HRESULT_TYPEDEF_(0x838A000BL);
+const HRESULT GAMEINPUT_E_INPUT_KIND_NOT_PRESENT            = _HRESULT_TYPEDEF_(0x838A000CL);
 
-#define IGameInput_QueryInterface(This, riid, ppvObj) ((This)->lpVtbl->QueryInterface(This, riid, ppvObj))
-#define IGameInput_AddRef(This) ((This)->lpVtbl->AddRef(This))
-#define IGameInput_Release(This) ((This)->lpVtbl->Release(This))
-#define IGameInput_GetCurrentTimestamp(This) ((This)->lpVtbl->GetCurrentTimestamp(This))
-#define IGameInput_GetCurrentReading(This, inputKind, device, reading) ((This)->lpVtbl->GetCurrentReading(This, inputKind, device, reading))
-#define IGameInput_GetNextReading(This, referenceReading, inputKind, device, reading) ((This)->lpVtbl->GetNextReading(This, referenceReading, inputKind, device, reading))
-#define IGameInput_GetPreviousReading(This, referenceReading, inputKind, device, reading) ((This)->lpVtbl->GetPreviousReading(This, referenceReading, inputKind, device, reading))
-#define IGameInput_GetTemporalReading(This, timestamp, device, reading) ((This)->lpVtbl->GetTemporalReading(This, timestamp, device, reading))
-#define IGameInput_RegisterReadingCallback(This, device, inputKind, analogThreshold, context, callbackFunc, callbackToken) ((This)->lpVtbl->RegisterReadingCallback(This, device, inputKind, analogThreshold, context, callbackFunc, callbackToken))
-#define IGameInput_RegisterDeviceCallback(This, device, inputKind, statusFilter, enumerationKind, context, callbackFunc, callbackToken) ((This)->lpVtbl->RegisterDeviceCallback(This, device, inputKind, statusFilter, enumerationKind, context, callbackFunc, callbackToken))
-#define IGameInput_RegisterGuideButtonCallback(This, device, context, callbackFunc, callbackToken) ((This)->lpVtbl->RegisterGuideButtonCallback(This, device, context, callbackFunc, callbackToken))
-#define IGameInput_RegisterKeyboardLayoutCallback(This, device, context, callbackFunc, callbackToken) ((This)->lpVtbl->RegisterKeyboardLayoutCallback(This, device, context, callbackFunc, callbackToken))
-#define IGameInput_StopCallback(This, callbackToken) ((This)->lpVtbl->StopCallback(This, callbackToken))
-#define IGameInput_UnregisterCallback(This, callbackToken, timeoutInMicroseconds) ((This)->lpVtbl->UnregisterCallback(This, callbackToken, timeoutInMicroseconds))
-#define IGameInput_CreateDispatcher(This, dispatcher) ((This)->lpVtbl->CreateDispatcher(This, dispatcher))
-#define IGameInput_CreateAggregateDevice(This, inputKind, device) ((This)->lpVtbl->CreateAggregateDevice(This, inputKind, device))
-#define IGameInput_FindDeviceFromId(This, value, device) ((This)->lpVtbl->FindDeviceFromId(This, value, device))
-#define IGameInput_FindDeviceFromObject(This, value, device) ((This)->lpVtbl->FindDeviceFromObject(This, value, device))
-#define IGameInput_FindDeviceFromPlatformHandle(This, value, device) ((This)->lpVtbl->FindDeviceFromPlatformHandle(This, value, device))
-#define IGameInput_FindDeviceFromPlatformString(This, value, device) ((This)->lpVtbl->FindDeviceFromPlatformString(This, value, device))
-#define IGameInput_EnableOemDeviceSupport(This, vendorId, productId, interfaceNumber, collectionNumber) ((This)->lpVtbl->EnableOemDeviceSupport(This, vendorId, productId, interfaceNumber, collectionNumber))
-#define IGameInput_SetFocusPolicy(This, policy) ((This)->lpVtbl->SetFocusPolicy(This, policy))
+}} // namespace GameInput::v3
 
-#define IGameInputReading_QueryInterface(This, riid, ppvObj) ((This)->lpVtbl->QueryInterface(This, riid, ppvObj))
-#define IGameInputReading_AddRef(This) ((This)->lpVtbl->AddRef(This))
-#define IGameInputReading_Release(This) ((This)->lpVtbl->Release(This))
-#define IGameInputReading_GetInputKind(This) ((This)->lpVtbl->GetInputKind(This))
-#define IGameInputReading_GetSequenceNumber(This, inputKind) ((This)->lpVtbl->GetSequenceNumber(This, inputKind))
-#define IGameInputReading_GetTimestamp(This) ((This)->lpVtbl->GetTimestamp(This))
-#define IGameInputReading_GetDevice(This, device) ((This)->lpVtbl->GetDevice(This, device))
-#define IGameInputReading_GetRawReport(This, report) ((This)->lpVtbl->GetRawReport(This, report))
-#define IGameInputReading_GetControllerAxisCount(This) ((This)->lpVtbl->GetControllerAxisCount(This))
-#define IGameInputReading_GetControllerAxisState(This, stateArrayCount, stateArray) ((This)->lpVtbl->GetControllerAxisState(This, stateArrayCount, stateArray))
-#define IGameInputReading_GetControllerButtonCount(This) ((This)->lpVtbl->GetControllerButtonCount(This))
-#define IGameInputReading_GetControllerButtonState(This, stateArrayCount, stateArray) ((This)->lpVtbl->GetControllerButtonState(This, stateArrayCount, stateArray))
-#define IGameInputReading_GetControllerSwitchCount(This) ((This)->lpVtbl->GetControllerSwitchCount(This))
-#define IGameInputReading_GetControllerSwitchState(This, stateArrayCount, stateArray) ((This)->lpVtbl->GetControllerSwitchState(This, stateArrayCount, stateArray))
-#define IGameInputReading_GetKeyCount(This) ((This)->lpVtbl->GetKeyCount(This))
-#define IGameInputReading_GetKeyState(This, stateArrayCount, stateArray) ((This)->lpVtbl->GetKeyState(This, stateArrayCount, stateArray))
-#define IGameInputReading_GetMouseState(This, state) ((This)->lpVtbl->GetMouseState(This, state))
-#define IGameInputReading_GetTouchCount(This) ((This)->lpVtbl->GetTouchCount(This))
-#define IGameInputReading_GetTouchState(This, stateArrayCount, stateArray) ((This)->lpVtbl->GetTouchState(This, stateArrayCount, stateArray))
-#define IGameInputReading_GetMotionState(This, state) ((This)->lpVtbl->GetMotionState(This, state))
-#define IGameInputReading_GetArcadeStickState(This, state) ((This)->lpVtbl->GetArcadeStickState(This, state))
-#define IGameInputReading_GetFlightStickState(This, state) ((This)->lpVtbl->GetFlightStickState(This, state))
-#define IGameInputReading_GetGamepadState(This, state) ((This)->lpVtbl->GetGamepadState(This, state))
-#define IGameInputReading_GetRacingWheelState(This, state) ((This)->lpVtbl->GetRacingWheelState(This, state))
-#define IGameInputReading_GetUiNavigationState(This, state) ((This)->lpVtbl->GetUiNavigationState(This, state))
-
-#define IGameInputDevice_QueryInterface(This, riid, ppvObj) ((This)->lpVtbl->QueryInterface(This, riid, ppvObj))
-#define IGameInputDevice_AddRef(This) ((This)->lpVtbl->AddRef(This))
-#define IGameInputDevice_Release(This) ((This)->lpVtbl->Release(This))
-#define IGameInputDevice_GetDeviceInfo(This) ((This)->lpVtbl->GetDeviceInfo(This))
-#define IGameInputDevice_GetDeviceStatus(This) ((This)->lpVtbl->GetDeviceStatus(This))
-#define IGameInputDevice_GetBatteryState(This, state) ((This)->lpVtbl->GetBatteryState(This, state))
-#define IGameInputDevice_CreateForceFeedbackEffect(This, motorIndex, params, effect) ((This)->lpVtbl->CreateForceFeedbackEffect(This, motorIndex, params, effect))
-#define IGameInputDevice_IsForceFeedbackMotorPoweredOn(This, motorIndex) ((This)->lpVtbl->IsForceFeedbackMotorPoweredOn(This, motorIndex))
-#define IGameInputDevice_SetForceFeedbackMotorGain(This, motorIndex, masterGain) ((This)->lpVtbl->SetForceFeedbackMotorGain(This, motorIndex, masterGain))
-#define IGameInputDevice_SetHapticMotorState(This, motorIndex, params) ((This)->lpVtbl->SetHapticMotorState(This, motorIndex, params))
-#define IGameInputDevice_SetRumbleState(This, params) ((This)->lpVtbl->SetRumbleState(This, params))
-#define IGameInputDevice_SetInputSynchronizationState(This, enabled) ((This)->lpVtbl->SetInputSynchronizationState(This, enabled))
-#define IGameInputDevice_SendInputSynchronizationHint(This) ((This)->lpVtbl->SendInputSynchronizationHint(This))
-#define IGameInputDevice_PowerOff(This) ((This)->lpVtbl->PowerOff(This))
-#define IGameInputDevice_CreateRawDeviceReport(This, reportId, reportKind, report) ((This)->lpVtbl->CreateRawDeviceReport(This, reportId, reportKind, report))
-#define IGameInputDevice_GetRawDeviceFeature(This, reportId, report) ((This)->lpVtbl->GetRawDeviceFeature(This, reportId, report))
-#define IGameInputDevice_SetRawDeviceFeature(This, report) ((This)->lpVtbl->SetRawDeviceFeature(This, report))
-#define IGameInputDevice_SendRawDeviceOutput(This, report) ((This)->lpVtbl->SendRawDeviceOutput(This, report))
-#define IGameInputDevice_SendRawDeviceOutputWithResponse(This, requestReport, responseReport) ((This)->lpVtbl->SendRawDeviceOutputWithResponse(This, requestReport, responseReport))
-#define IGameInputDevice_ExecuteRawDeviceIoControl(This, controlCode, inputBufferSize, inputBuffer, outputBufferSize, outputBuffer, outputSize) ((This)->lpVtbl->ExecuteRawDeviceIoControl(This, controlCode, inputBufferSize, inputBuffer, outputBufferSize, outputBuffer, outputSize))
-#define IGameInputDevice_AcquireExclusiveRawDeviceAccess(This, timeoutInMicroseconds) ((This)->lpVtbl->AcquireExclusiveRawDeviceAccess(This, timeoutInMicroseconds))
-#define IGameInputDevice_ReleaseExclusiveRawDeviceAccess(This) ((This)->lpVtbl->ReleaseExclusiveRawDeviceAccess(This))
-
-#define IGameInputDispatcher_QueryInterface(This, riid, ppvObj) ((This)->lpVtbl->QueryInterface(This, riid, ppvObj)
-#define IGameInputDispatcher_AddRef(This) ((This)->lpVtbl->AddRef(This)
-#define IGameInputDispatcher_Release(This) ((This)->lpVtbl->Release(This)
-#define IGameInputDispatcher_Dispatch(This, quotaInMicroseconds) ((This)->lpVtbl->Dispatch(This, quotaInMicroseconds)
-#define IGameInputDispatcher_OpenWaitHandle(This, waitHandle) ((This)->lpVtbl->OpenWaitHandle(This, waitHandle)
-
-#define IGameInputForceFeedbackEffect_QueryInterface(This, riid, ppvObj) ((This)->lpVtbl->QueryInterface(This, riid, ppvObj)
-#define IGameInputForceFeedbackEffect_AddRef(This) ((This)->lpVtbl->AddRef(This)
-#define IGameInputForceFeedbackEffect_Release(This) ((This)->lpVtbl->Release(This)
-#define IGameInputForceFeedbackEffect_GetDevice(This, device) ((This)->lpVtbl->GetDevice(This, device)
-#define IGameInputForceFeedbackEffect_GetMotorIndex(This) ((This)->lpVtbl->GetMotorIndex(This)
-#define IGameInputForceFeedbackEffect_GetGain(This) ((This)->lpVtbl->GetGain(This)
-#define IGameInputForceFeedbackEffect_SetGain(This, gain) ((This)->lpVtbl->SetGain(This, gain)
-#define IGameInputForceFeedbackEffect_GetParams(This, params) ((This)->lpVtbl->GetParams(This, params)
-#define IGameInputForceFeedbackEffect_SetParams(This, params) ((This)->lpVtbl->SetParams(This, params)
-#define IGameInputForceFeedbackEffect_GetState(This) ((This)->lpVtbl->GetState(This)
-#define IGameInputForceFeedbackEffect_SetState(This, state) ((This)->lpVtbl->SetState(This, state)
-
-#define IGameInputRawDeviceReport_QueryInterface(This, riid, ppvObj) ((This)->lpVtbl->QueryInterface(This, riid, ppvObj)
-#define IGameInputRawDeviceReport_AddRef(This) ((This)->lpVtbl->AddRef(This)
-#define IGameInputRawDeviceReport_Release(This) ((This)->lpVtbl->Release(This)
-#define IGameInputRawDeviceReport_GetDevice(This, device) ((This)->lpVtbl->GetDevice(This, device)
-#define IGameInputRawDeviceReport_GetReportInfo(This) ((This)->lpVtbl->GetReportInfo(This)
-#define IGameInputRawDeviceReport_GetRawDataSize(This) ((This)->lpVtbl->GetRawDataSize(This)
-#define IGameInputRawDeviceReport_GetRawData(This, bufferSize, buffer) ((This)->lpVtbl->GetRawData(This, bufferSize, buffer)
-#define IGameInputRawDeviceReport_SetRawData(This, bufferSize, buffer) ((This)->lpVtbl->SetRawData(This, bufferSize, buffer)
-#define IGameInputRawDeviceReport_GetItemValue(This, itemIndex, value) ((This)->lpVtbl->GetItemValue(This, itemIndex, value)
-#define IGameInputRawDeviceReport_SetItemValue(This, itemIndex, value) ((This)->lpVtbl->SetItemValue(This, itemIndex, value)
-#define IGameInputRawDeviceReport_ResetItemValue(This, itemIndex) ((This)->lpVtbl->ResetItemValue(This, itemIndex)
-#define IGameInputRawDeviceReport_ResetAllItems(This) ((This)->lpVtbl->ResetAllItems(This)
-
-#endif   // #if (!defined(__cplusplus) || defined(CINTERFACE)) && defined(COBJMACROS)
-
-#endif   // #if WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_APP | WINAPI_PARTITION_SYSTEM | WINAPI_PARTITION_GAMES)
-#pragma endregion
-
-#define FACILITY_GAMEINPUT 906
-
-//
-// MessageId: GAMEINPUT_E_DEVICE_DISCONNECTED
-//
-// MessageText:
-//
-// The device is not currently connected to the system.
-//
-#define GAMEINPUT_E_DEVICE_DISCONNECTED _HRESULT_TYPEDEF_(0x838A0001L)
-
-//
-// MessageId: GAMEINPUT_E_DEVICE_NOT_FOUND
-//
-// MessageText:
-//
-// The requested device could not be found.
-//
-#define GAMEINPUT_E_DEVICE_NOT_FOUND _HRESULT_TYPEDEF_(0x838A0002L)
-
-//
-// MessageId: GAMEINPUT_E_READING_NOT_FOUND
-//
-// MessageText:
-//
-// The requested reading could not be found.
-//
-#define GAMEINPUT_E_READING_NOT_FOUND _HRESULT_TYPEDEF_(0x838A0003L)
-
-//
-// MessageId: GAMEINPUT_E_REFERENCE_READING_TOO_OLD
-//
-// MessageText:
-//
-// The reference reading no longer exists in the reading history.
-//
-#define GAMEINPUT_E_REFERENCE_READING_TOO_OLD _HRESULT_TYPEDEF_(0x838A0004L)
-
-//
-// MessageId: GAMEINPUT_E_TIMESTAMP_OUT_OF_RANGE
-//
-// MessageText:
-//
-// The target timestamp for the temporal reading is too far in the past or future.
-//
-#define GAMEINPUT_E_TIMESTAMP_OUT_OF_RANGE _HRESULT_TYPEDEF_(0x838A0005L)
-
-//
-// MessageId: GAMEINPUT_E_INSUFFICIENT_FORCE_FEEDBACK_RESOURCES
-//
-// MessageText:
-//
-// The device does not have enough resources remaining to create the requested force feedback effect.
-//
-#define GAMEINPUT_E_INSUFFICIENT_FORCE_FEEDBACK_RESOURCES _HRESULT_TYPEDEF_(0x838A0006L)
-
-#endif   // #ifndef __gameinput_h__
+#endif // #if WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_APP | WINAPI_PARTITION_SYSTEM | WINAPI_PARTITION_GAMES)
+#pragma endregion // Application Family or OneCore Family or Games Family

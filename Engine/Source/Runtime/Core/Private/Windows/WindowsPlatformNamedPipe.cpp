@@ -2,6 +2,7 @@
 
 #include "Windows/WindowsPlatformNamedPipe.h"
 #include "Templates/IsPointer.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/AssertionMacros.h"
@@ -12,6 +13,12 @@
 #include "CoreGlobals.h"
 #include "Windows/WindowsHWrapper.h"
 
+static TAutoConsoleVariable<bool> CVarWindowsLogNamedPipeEvents(
+	TEXT("Windows.LogNamedPipeEvents"),
+	false,
+	TEXT("Whether to log named pipe activity"),
+	ECVF_Default);
+
 static void VerifyWinResult(BOOL bResult, const TCHAR* InMessage)
 {
 	if (!bResult)
@@ -21,20 +28,20 @@ static void VerifyWinResult(BOOL bResult, const TCHAR* InMessage)
 		const TCHAR* Buffer = FWindowsPlatformMisc::GetSystemErrorMessage(ErrorBuffer, MAX_SPRINTF, Error);
 		FString Message = FString::Printf(TEXT("FAILED (%s) with GetLastError() %d: %s!\n"), InMessage, Error, ErrorBuffer);
 		FPlatformMisc::LowLevelOutputDebugString(*Message);
-		UE_LOG(LogWindows, Fatal, TEXT("%s"), *Message);
+		UE_LOGF(LogWindows, Fatal, "%ls", *Message);
 	}
 	verify(bResult != 0);
 }
 
 #if PLATFORM_SUPPORTS_NAMED_PIPES
 FWindowsPlatformNamedPipe::FWindowsPlatformNamedPipe() :
-	Pipe(NULL),
-	LastWaitingTime(0.0f),
+	Pipe(INVALID_HANDLE_VALUE),
 	bUseOverlapped(false),
 	bIsServer(false),
 	State(FPlatformNamedPipe::State_Uninitialized)
 {
 	FMemory::Memzero(Overlapped);
+	LogInternals("(Constructor)");
 }
 
 FWindowsPlatformNamedPipe::~FWindowsPlatformNamedPipe()
@@ -76,17 +83,28 @@ bool FWindowsPlatformNamedPipe::Create(const FString& PipeName, bool bAsServer, 
 			);
 	}
 
-	if (!Pipe || Pipe == INVALID_HANDLE_VALUE)
+	const bool bSuccess = Pipe != INVALID_HANDLE_VALUE;
+	if (bSuccess)
 	{
-		return false;
+		FMemory::Memzero(Overlapped);
+
+		State = bAsServer ? State_Created : State_ReadyForRW;
+
+		bUseOverlapped = bAsync;
+		if (bAsync)
+		{
+			Overlapped.hEvent = CreateEventW(NULL, true, true, NULL);
+			VerifyWinResult(Overlapped.hEvent != 0, TEXT("CreateEventW"));
+		}
+
+		LogInternals("Create=Success");
+	}
+	else
+	{
+		LogInternals("Create=Fail");
 	}
 
-	FMemory::Memzero(Overlapped);
-
-	State = bAsServer ? State_Created : State_ReadyForRW;
-
-	bUseOverlapped = bAsync;
-	return true;
+	return bSuccess;
 }
 
 bool FWindowsPlatformNamedPipe::Destroy()
@@ -95,7 +113,7 @@ bool FWindowsPlatformNamedPipe::Destroy()
 
 	bool bFlushBuffers = false;
 	bool bDisconnect = true;
-	switch(State)
+	switch (State)
 	{
 		case State_Created:
 			bFlushBuffers = false;
@@ -141,14 +159,39 @@ bool FWindowsPlatformNamedPipe::Destroy()
 		VerifyWinResult(DisconnectNamedPipe(Pipe), TEXT("Disconnecting Named Pipe"));
 	}
 
-	bUseOverlapped = false;
+	if (bUseOverlapped)
+	{
+		switch (WaitForSingleObject(Overlapped.hEvent, 0))
+		{
+		case WAIT_TIMEOUT:
+			if (Windows::CancelIoEx(Pipe, &Overlapped))
+			{
+				VerifyWinResult(WaitForSingleObject(Overlapped.hEvent, INFINITE) == WAIT_OBJECT_0, TEXT("Wait for Overlapped cancel"));
+			}
+			else
+			{
+				VerifyWinResult(GetLastError() == ERROR_NOT_FOUND, TEXT("CancelIoEx failed for an unexpected reason"));
+			}
+			[[fallthrough]];
+		case WAIT_OBJECT_0:
+			VerifyWinResult(CloseHandle(Overlapped.hEvent), TEXT("Close Overlapped.hEvent"));
+			break;
+		case WAIT_FAILED:
+		default:
+			VerifyWinResult(false, TEXT("Failed to wait for Overlapped.hEvent"));
+			break;
+		}
+
+		bUseOverlapped = false;
+	}
 
 	VerifyWinResult(CloseHandle(Pipe), TEXT("Closing Handle"));
-	Pipe = NULL;
+	Pipe = INVALID_HANDLE_VALUE;
 	Name = TEXT("");
 
 	State = State_Uninitialized;
 
+	LogInternals("Destroy");
 	return true;
 }
 
@@ -158,7 +201,7 @@ bool FWindowsPlatformNamedPipe::OpenConnection()
 	check(State == State_Created);
 	//FPlatformMisc::LowLevelOutputDebugStringf(*FString::Printf(TEXT("*** %s: Opening connection\n"), *Name));
 
-	uint32 Result = Windows::ConnectNamedPipe(Pipe, &Overlapped);
+	uint32 Result = Windows::ConnectNamedPipe(Pipe, bUseOverlapped ? &Overlapped : nullptr);
 	if (!bUseOverlapped)
 	{
 		if (Result == 0)
@@ -166,11 +209,13 @@ bool FWindowsPlatformNamedPipe::OpenConnection()
 			uint32 LastError = GetLastError();
 			if (LastError != ERROR_PIPE_CONNECTED)
 			{
+				LogInternals("OpenConnection=SyncFail");
 				VerifyWinResult(Result, TEXT("During OpenConnection()"));
 				return false;
 			}
 		}
 
+		LogInternals("OpenConnection=SyncSuccess");
 		State = State_ReadyForRW;
 		return true;
 	}
@@ -203,6 +248,7 @@ bool FWindowsPlatformNamedPipe::OpenConnection()
 		}
 	}
 
+	LogInternals("OpenConnection=Pending");
 	return true;
 }
 
@@ -222,7 +268,7 @@ bool FWindowsPlatformNamedPipe::BlockForAsyncIO()
 		switch (State)
 		{
 			case State_Uninitialized:
-				UE_LOG(LogWindows, Fatal, TEXT("Need to Create() first!!\n"));
+				UE_LOGF(LogWindows, Fatal, "Need to Create() first!!\n");
 				check(0);
 				break;
 
@@ -264,14 +310,16 @@ bool FWindowsPlatformNamedPipe::UpdateAsyncStatusAfterRW()
 		case ERROR_NO_DATA:
 			// The pipe got closed
 			State = State_ErrorPipeClosedUnexpectedly;
+			LogInternals("UpdateAsyncStatusAfterRW=ERROR_NO_DATA");
 			break;
 
 		case ERROR_BROKEN_PIPE:
 			State = State_ErrorPipeClosedUnexpectedly;
+			LogInternals("UpdateAsyncStatusAfterRW=ERROR_BROKEN_PIPE");
 			break;
 
 		default:
-			VerifyWinResult(LastError, TEXT("During UpdateAsyncStatusAfterRW()"));
+			VerifyWinResult(false, TEXT("During UpdateAsyncStatusAfterRW()"));
 			break;
 	}
 
@@ -299,6 +347,7 @@ bool FWindowsPlatformNamedPipe::UpdateAsyncStatus()
 				{
 					// Finished
 					State = State_ReadyForRW;
+					LogInternals("UpdateAsyncStatus=ReadyForRW");
 				}
 				else
 				{
@@ -310,10 +359,11 @@ bool FWindowsPlatformNamedPipe::UpdateAsyncStatus()
 
 						case ERROR_BROKEN_PIPE:
 							State = State_ErrorPipeClosedUnexpectedly;
+							LogInternals("UpdateAsyncStatus=ErrorPipeClosedUnexpectedly");
 							return false;
 
 						default:
-							VerifyWinResult(LastError, TEXT("During UpdateAsyncStatus()"));
+							VerifyWinResult(false, TEXT("During UpdateAsyncStatus()"));
 							break;
 					}
 				}
@@ -343,10 +393,10 @@ bool FWindowsPlatformNamedPipe::WriteBytes(int32 NumBytes, const void* Data)
 	check(NumBytes > 0);
 	check(Data);
 
-	switch(State)
+	switch (State)
 	{
 		case State_Created:
-			UE_LOG(LogWindows, Fatal, TEXT("Need to OpenConnection() first!!\n"));
+			UE_LOGF(LogWindows, Fatal, "Need to OpenConnection() first!!\n");
 			check(0);
 			break;
 
@@ -355,7 +405,7 @@ bool FWindowsPlatformNamedPipe::WriteBytes(int32 NumBytes, const void* Data)
 			break;
 
 		case State_Uninitialized:
-			UE_LOG(LogWindows, Fatal, TEXT("Need to Create() first!!\n"));
+			UE_LOGF(LogWindows, Fatal, "Need to Create() first!!\n");
 			check(0);
 			break;
 
@@ -377,8 +427,8 @@ bool FWindowsPlatformNamedPipe::WriteBytes(int32 NumBytes, const void* Data)
 	//FPlatformMisc::LowLevelOutputDebugStringf(*FString::Printf(TEXT("*** %s: Writing %d bytes\n"), *Name, NumBytes));
 
 	uint64 WrittenBytes = 0;
-	Windows::LPDWORD WrittenBytesPtr = bUseOverlapped ? NULL : (Windows::LPDWORD)&WrittenBytes;
-	BOOL Result = Windows::WriteFile(Pipe, Data, NumBytes, WrittenBytesPtr, &Overlapped);
+	Windows::LPDWORD WrittenBytesPtr = bUseOverlapped ? nullptr : (Windows::LPDWORD)&WrittenBytes;
+	BOOL Result = Windows::WriteFile(Pipe, Data, NumBytes, WrittenBytesPtr, bUseOverlapped ? &Overlapped : nullptr);
 	if (!bUseOverlapped)
 	{
 		//FPlatformMisc::LowLevelOutputDebugStringf(*FString::Printf(TEXT("\t\tActually wrote %d bytes\n"), WrittenBytes));
@@ -390,6 +440,7 @@ bool FWindowsPlatformNamedPipe::WriteBytes(int32 NumBytes, const void* Data)
 				case ERROR_BROKEN_PIPE:
 				case ERROR_NO_DATA:
 					State = State_ErrorPipeClosedUnexpectedly;
+					LogInternals("WriteBytes=ErrorPipeClosedUnexpectedly");
 					break;
 
 				default:
@@ -405,6 +456,7 @@ bool FWindowsPlatformNamedPipe::WriteBytes(int32 NumBytes, const void* Data)
 	{
 		// Operation finished
 		State = State_ReadyForRW;
+		LogInternals("WriteBytes=State_ReadyForRW");
 		return true;
 	}
 
@@ -414,16 +466,17 @@ bool FWindowsPlatformNamedPipe::WriteBytes(int32 NumBytes, const void* Data)
 	}
 
 	State = State_WaitingForRW;
+	LogInternals("WriteBytes=State_WaitingForRW");
 	return UpdateAsyncStatus();
 }
 
 bool FWindowsPlatformNamedPipe::ReadBytes(int32 NumBytes, void* OutData)
 {
 	check(NumBytes > 0);
-	switch(State)
+	switch (State)
 	{
 		case State_Created:
-			UE_LOG(LogWindows, Fatal, TEXT("Need to OpenConnection() first!!\n"));
+			UE_LOGF(LogWindows, Fatal, "Need to OpenConnection() first!!\n");
 			check(0);
 			break;
 
@@ -432,7 +485,7 @@ bool FWindowsPlatformNamedPipe::ReadBytes(int32 NumBytes, void* OutData)
 			break;
 
 		case State_Uninitialized:
-			UE_LOG(LogWindows, Fatal, TEXT("Need to Create() first!!\n"));
+			UE_LOGF(LogWindows, Fatal, "Need to Create() first!!\n");
 			check(0);
 			break;
 
@@ -455,8 +508,8 @@ bool FWindowsPlatformNamedPipe::ReadBytes(int32 NumBytes, void* OutData)
 	//FPlatformMisc::LowLevelOutputDebugStringf(*FString::Printf(TEXT("*** %s: Reading %d bytes\n"), *Name, NumBytes));
 
 	Windows::DWORD ReadBytes = 0;
-	Windows::LPDWORD ReadBytesPtr = bUseOverlapped ? NULL : &ReadBytes;
-	BOOL Result = Windows::ReadFile(Pipe, OutData, NumBytes, ReadBytesPtr, &Overlapped);
+	Windows::LPDWORD ReadBytesPtr = bUseOverlapped ? nullptr : &ReadBytes;
+	BOOL Result = Windows::ReadFile(Pipe, OutData, NumBytes, ReadBytesPtr, bUseOverlapped ? &Overlapped : nullptr);
 	if (!bUseOverlapped)
 	{
 		//FPlatformMisc::LowLevelOutputDebugStringf(*FString::Printf(TEXT("\t\tActually read %d bytes\n"), ReadBytes));
@@ -468,6 +521,7 @@ bool FWindowsPlatformNamedPipe::ReadBytes(int32 NumBytes, void* OutData)
 				case ERROR_BROKEN_PIPE:
 				case ERROR_PIPE_NOT_CONNECTED:
 					State = State_ErrorPipeClosedUnexpectedly;
+					LogInternals("ReadBytes=ErrorPipeClosedUnexpectedly");
 					break;
 
 				default:
@@ -476,7 +530,6 @@ bool FWindowsPlatformNamedPipe::ReadBytes(int32 NumBytes, void* OutData)
 			}
 		}
 
-		//VerifyWinResult(Result);
 		return(Result && NumBytes == ReadBytes);
 	}
 
@@ -484,6 +537,7 @@ bool FWindowsPlatformNamedPipe::ReadBytes(int32 NumBytes, void* OutData)
 	{
 		// Operation finished
 		State = State_ReadyForRW;
+		LogInternals("ReadBytes=ReadyForRW");
 		return true;
 	}
 
@@ -493,12 +547,13 @@ bool FWindowsPlatformNamedPipe::ReadBytes(int32 NumBytes, void* OutData)
 	}
 
 	State = State_WaitingForRW;
+	LogInternals("ReadBytes=WaitingForRW");
 	return UpdateAsyncStatus();
 }
 
 bool FWindowsPlatformNamedPipe::IsCreated() const
 {
-	switch(State)
+	switch (State)
 	{
 		case State_Created:
 		case State_ReadyForRW:
@@ -521,7 +576,7 @@ bool FWindowsPlatformNamedPipe::IsCreated() const
 
 bool FWindowsPlatformNamedPipe::HasFailed() const
 {
-	switch(State)
+	switch (State)
 	{
 		case State_ErrorPipeClosedUnexpectedly:
 			return true;
@@ -532,4 +587,23 @@ bool FWindowsPlatformNamedPipe::HasFailed() const
 
 	return false;
 }
+
+void FWindowsPlatformNamedPipe::LogInternals(const char* Context) const
+{
+	if (CVarWindowsLogNamedPipeEvents.GetValueOnGameThread())
+	{
+		UE_LOGF(LogWindows, Log, "[%s] Name=%ls Pipe=0x%llX Overlapped=%llX:%llX:%llX:%llX bUseOverlapped=%d bIsServer=%d State=%d",
+			Context,
+			NamePtr ? **NamePtr : TEXT("[Unknown]"),
+			(unsigned long long)Pipe,
+			Overlapped.Internal,
+			Overlapped.InternalHigh,
+			(unsigned long long)Overlapped.Pointer,
+			(unsigned long long)Overlapped.hEvent,
+			(int32)bUseOverlapped,
+			(int32)bIsServer,
+			(int32)State);
+	}
+}
+
 #endif // PLATFORM_SUPPORTS_NAMED_PIPES

@@ -8,12 +8,12 @@ bool FARSystemSupportBase::OnPinComponentToARPin(USceneComponent* ComponentToPin
 {
 	if (Pin == nullptr)
 	{
-		UE_LOG(LogAR, Warning, TEXT("OnPinComponentToARPin: Pin was null.  Doing nothing."));
+		UE_LOGF(LogAR, Warning, "OnPinComponentToARPin: Pin was null.  Doing nothing.");
 		return false;
 	}
 	if (ComponentToPin == nullptr)
 	{
-		UE_LOG(LogAR, Warning, TEXT("OnPinComponentToARPin: Tried to pin null component to pin %s.  Doing nothing."), *Pin->GetDebugName().ToString());
+		UE_LOGF(LogAR, Warning, "OnPinComponentToARPin: Tried to pin null component to pin %ls.  Doing nothing.", *Pin->GetDebugName().ToString());
 		return false;
 	}
 
@@ -22,12 +22,12 @@ bool FARSystemSupportBase::OnPinComponentToARPin(USceneComponent* ComponentToPin
 		{
 			if (FindResult == Pin)
 			{
-				UE_LOG(LogAR, Warning, TEXT("OnPinComponentToARPin: Component %s is already pinned to pin %s.  Doing nothing."), *ComponentToPin->GetReadableName(), *Pin->GetDebugName().ToString());
+				UE_LOGF(LogAR, Warning, "OnPinComponentToARPin: Component %ls is already pinned to pin %ls.  Doing nothing.", *ComponentToPin->GetReadableName(), *Pin->GetDebugName().ToString());
 				return true;
 			}
 			else
 			{
-				UE_LOG(LogAR, Warning, TEXT("OnPinComponentToARPin: Component %s is pinned to pin %s. Unpinning it from that pin first.  The pin will not be destroyed."), *ComponentToPin->GetReadableName(), *Pin->GetDebugName().ToString());
+				UE_LOGF(LogAR, Warning, "OnPinComponentToARPin: Component %ls is pinned to pin %ls. Unpinning it from that pin first.  The pin will not be destroyed.", *ComponentToPin->GetReadableName(), *Pin->GetDebugName().ToString());
 				FindResult->SetPinnedComponent(nullptr);
 			}
 		}

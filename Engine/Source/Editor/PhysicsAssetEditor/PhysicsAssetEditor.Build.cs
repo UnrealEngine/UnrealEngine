@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class PhysicsAssetEditor : ModuleRules
 {
 	public PhysicsAssetEditor(ReadOnlyTargetRules Target) : base(Target)
@@ -41,6 +42,9 @@ public class PhysicsAssetEditor : ModuleRules
 				"ApplicationCore",
 				"EditorStyle",
 				"ToolWidgets",
+				"TypedElementRuntime",
+				"EditorInteractiveToolsFramework",
+				"InteractiveToolsFramework"
 			}
         );
 		SetupModulePhysicsSupport(Target);

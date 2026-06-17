@@ -23,6 +23,7 @@ constexpr uint32 MONO_PCM_BUFFER_SIZE = MONO_PCM_BUFFER_SAMPLES * MONO_PCM_SAMPL
 
 struct FSoundQualityInfo;
 class FStreamedAudioChunkSeekTable;
+class IAudioDecoderOverride;
 
 /**
  * Interface class to decompress various types of audio data
@@ -130,6 +131,9 @@ public:
 	* @param	QualityInfo		Quality Info (to be filled out)
 	*/
 	ENGINE_API bool StreamCompressedInfo(USoundWave* Wave, struct FSoundQualityInfo* QualityInfo);
+	ENGINE_API bool StreamCompressedInfo(const TSharedRef<const FSoundWaveData>& Wave, struct FSoundQualityInfo* QualityInfo);
+	
+	UE_DEPRECATED(5.8, "Please use the TSharedRef<const FSoundWaveData>& overload instead")
 	ENGINE_API bool StreamCompressedInfo(const FSoundWaveProxyPtr& Wave, struct FSoundQualityInfo* QualityInfo);
 
 	/**
@@ -139,7 +143,12 @@ public:
 
 protected:
 	/** Internal override implemented by subclasses. */
-	virtual bool StreamCompressedInfoInternal(const FSoundWaveProxyPtr& InWaveProxy, struct FSoundQualityInfo* QualityInfo) = 0;
+	ENGINE_API virtual bool StreamCompressedInfoInternal(const TSharedRef<const FSoundWaveData>& InWaveData, struct FSoundQualityInfo* QualityInfo);
+	
+	UE_DEPRECATED(5.8, "Please use the const TSharedRef<const FSoundWaveData>& overload instead")
+	virtual bool StreamCompressedInfoInternal(const TSharedPtr<const FSoundWaveProxy>& InWaveProxy, struct FSoundQualityInfo* QualityInfo) { return false; }
+	
+	
 
 public:
 
@@ -164,8 +173,14 @@ public:
 	 */
 	virtual int32 GetCurrentChunkOffset() const {return -1;}
 
-	/** Return the streaming sound wave used by this decoder. Returns nullptr if there is not a streaming sound wave. */
-	virtual const FSoundWaveProxyPtr& GetStreamingSoundWave() const { return StreamingSoundWave; }
+	/** Return the streaming sound wave data used by this decoder. Returns nullptr if there is not a streaming sound wave. */
+	virtual const TSharedPtr<const FSoundWaveData>& GetStreamingSoundWaveData() const { return StreamingSoundWaveData; }
+	
+	UE_DEPRECATED(5.8, "Use the GetStreamingSoundWaveData() instead, return value points to nullptr")
+	virtual const FSoundWaveProxyPtr& GetStreamingSoundWave() const { static const FSoundWaveProxyPtr EmptyProxy; return EmptyProxy; }
+
+	/** Return a conformed decode size that best matches all codecs. */
+	static int32 ConformDecodeSize(int32 InMaxDesiredDecodeSizeInFrames);
 
 protected:
 	mutable bool bHasError = false;
@@ -182,7 +197,10 @@ protected:
 #endif //UE_BUILD_SHIPPING		
 	}
 	
+	UE_DEPRECATED(5.8, "Use StreamingSoundWaveData instead")
 	FSoundWaveProxyPtr StreamingSoundWave;
+	
+	TSharedPtr<const FSoundWaveData> StreamingSoundWaveData;
 };
 
 /** Struct used to store the results of a decode operation. **/
@@ -224,7 +242,7 @@ public:
 	virtual bool UsesVorbisChannelOrdering() const override { return false; }
 	virtual int GetStreamBufferSize() const override { return  MONO_PCM_BUFFER_SIZE; }
 	virtual bool SupportsStreaming() const override { return true; }
-	ENGINE_API virtual bool StreamCompressedInfoInternal(const FSoundWaveProxyPtr& InWaveProxy, FSoundQualityInfo* QualityInfo) override;
+	ENGINE_API virtual bool StreamCompressedInfoInternal(const TSharedRef<const FSoundWaveData>& InWaveData, FSoundQualityInfo* QualityInfo) override;
 	ENGINE_API virtual bool StreamCompressedData(uint8* Destination, bool bLooping, uint32 BufferSize, int32& OutNumBytesStreamed) override;
 	virtual int32 GetCurrentChunkIndex() const override { return CurrentChunkIndex; }
 	virtual int32 GetCurrentChunkOffset() const override { return SrcBufferOffset; }
@@ -297,8 +315,14 @@ protected:
 	 * @param[out] OutChunkSize the size of the chunk.
 	 * @return a pointer to the chunk if it's loaded, nullptr otherwise.
 	 */
+	ENGINE_API const uint8* GetLoadedChunk(const TSharedRef<const FSoundWaveData>& InSoundWaveData, uint32 ChunkIndex, uint32& OutChunkSize);
+	
+	UE_DEPRECATED(5.8, "Please use the TSharedRef<const FSoundWaveData>& overload instead")
 	ENGINE_API const uint8* GetLoadedChunk(const FSoundWaveProxyPtr& InSoundWave, uint32 ChunkIndex, uint32& OutChunkSize);
 
+	void RetainNextChunkInSequence(const TSharedRef<const FSoundWaveData>& InSoundWaveData, const uint32 InChunkIndex);
+	
+	UE_DEPRECATED(5.8, "Please use the TSharedRef<const FSoundWaveData>& overload instead")
 	void RetainNextChunkInSequence(const FSoundWaveProxyPtr& InSoundWave,const uint32 InChunkIndex);
 
 	/**
@@ -354,7 +378,7 @@ protected:
 		to prime the correct chunk, so it needs an atomic. It's only ever _set_ on one thread, and the read
 		has no timing restrictions, so no lock is necessary. Also the legacy streamer isn't used anymore anyway.
 
-		This and StreamSeekBlockOffset are expected to be set by the codec's SeekToTime() function.
+		This and StreamSeekBlockOffset are expected to be set by the codec's SeekToTime() & SeekToFrame() functions.
 	*/
 	std::atomic<int32> StreamSeekBlockIndex;
 	/** When a streaming seek request comes down, this is the offset in to the block we want to start decoding from. */
@@ -398,16 +422,12 @@ struct IAudioInfoFactoryRegistry
 	virtual void Register(IAudioInfoFactory*, FName) = 0;
 	virtual void Unregister(IAudioInfoFactory*, FName) = 0;
 	virtual IAudioInfoFactory* Find(FName InName) const = 0;
-	
-	// Convenience helper.
-	ICompressedAudioInfo* Create(FName InName) const
-	{
-		if (IAudioInfoFactory* Factory = Find(InName))
-		{
-			return Factory->Create();
-		}
-		return nullptr;
-	}
+	virtual ICompressedAudioInfo* Create(FName InName, FName InAssetName = NAME_None) const = 0;
+
+	UE_EXPERIMENTAL(5.8, "Decoder overriding is experimental and the API may be changed or removed")
+	virtual void RegisterOverride(IAudioDecoderOverride* Override) = 0;
+	UE_EXPERIMENTAL(5.8, "Decoder overriding is experimental and the API may be changed or removed")
+	virtual void UnregisterOverride(IAudioDecoderOverride* Override) = 0;
 };
 
 class FSimpleAudioInfoFactory : public IAudioInfoFactory
@@ -589,7 +609,7 @@ public:
 			RETURN_QUICK_DECLARE_CYCLE_STAT(FAsyncRealtimeAudioProceduralWorker, STATGROUP_ThreadPoolAsyncTasks);
 		}
 		else
-		{ //-V523
+		{
 			RETURN_QUICK_DECLARE_CYCLE_STAT(FAsyncRealtimeAudioDecompressWorker, STATGROUP_ThreadPoolAsyncTasks);
 		}
 	}

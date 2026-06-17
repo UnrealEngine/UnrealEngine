@@ -83,6 +83,10 @@ T FUnitConversion::Convert(T InValue, EUnit From, EUnit To)
 	{
 		return InValue;
 	}
+	else if (From == To)
+	{
+		return InValue;
+	}
 
 	switch(FUnitConversion::GetUnitType(From))
 	{
@@ -130,6 +134,7 @@ T FUnitConversion::Convert(T InValue, EUnit From, EUnit To)
 			}
 		}
 
+		case EUnitType::Loudness:
 		case EUnitType::Impulse:
 		case EUnitType::LuminousIntensity:
 		case EUnitType::Illuminance:

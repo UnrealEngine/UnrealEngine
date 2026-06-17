@@ -101,7 +101,7 @@ void UMeshPaintingSubsystem::CreateComponentMeshPaintTexture(UStaticMeshComponen
 		const uint32 TextureSize = StaticMeshComponent->GetMeshPaintTextureResolution();
 		const uint32 TextureNumMips = FMath::FloorLog2(TextureSize) + 1;
 
-		UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent->GetOutermost());
+		UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent);
 		NewTexture->Source.Init(TextureSize, TextureSize, 1, TextureNumMips, TSF_BGRA8);
 		NewTexture->OwningComponent = MakeWeakObjectPtr(StaticMeshComponent);
 		NewTexture->UpdateResource();
@@ -116,7 +116,7 @@ void UMeshPaintingSubsystem::CreateComponentMeshPaintTexture(UStaticMeshComponen
 	{
 		StaticMeshComponent->Modify();
 
-		UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent->GetOutermost());
+		UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent);
 		NewTexture->Source.Init(InImage);
 		NewTexture->OwningComponent = MakeWeakObjectPtr(StaticMeshComponent);
 		NewTexture->UpdateResource();
@@ -153,52 +153,47 @@ bool UMeshPaintingSubsystem::PropagateColorsToRawMesh(UStaticMesh* StaticMesh, i
 	FStaticMeshRenderData& RenderData = *StaticMesh->GetRenderData();
 	FStaticMeshLODResources& RenderModel = RenderData.LODResources[LODIndex];
 	FColorVertexBuffer& ColorVertexBuffer = *ComponentLODInfo.OverrideVertexColors;
-	if (RenderModel.WedgeMap.Num() > 0 && ColorVertexBuffer.GetNumVertices() == RenderModel.GetNumVertices())
+
+	FMeshDescription* MeshDescription = StaticMesh->GetMeshDescription(LODIndex);
+
+	if (MeshDescription == nullptr)
 	{
-		// Use the wedge map if it is available as it is lossless.
-		FMeshDescription* MeshDescription = StaticMesh->GetMeshDescription(LODIndex);
-
-		if (MeshDescription == nullptr)
-		{
-			//Cannot propagate to a generated LOD, the generated LOD use the source LOD vertex painting. 
-			return false;
-		}
-
-		FStaticMeshAttributes Attributes(*MeshDescription);
-		int32 NumWedges = MeshDescription->VertexInstances().Num();
-		if (RenderModel.WedgeMap.Num() == NumWedges)
-		{
-			TVertexInstanceAttributesRef<FVector4f> Colors = Attributes.GetVertexInstanceColors();
-			int32 VertexInstanceIndex = 0;
-			for (const FVertexInstanceID VertexInstanceID : MeshDescription->VertexInstances().GetElementIDs())
-			{
-				FLinearColor WedgeColor = FLinearColor::White;
-				int32 Index = RenderModel.WedgeMap[VertexInstanceIndex];
-				if (Index != INDEX_NONE)
-				{
-					WedgeColor = FLinearColor(ColorVertexBuffer.VertexColor(Index));
-				}
-				Colors[VertexInstanceID] = WedgeColor;
-				VertexInstanceIndex++;
-			}
-			StaticMesh->CommitMeshDescription(LODIndex);
-			bPropagatedColors = true;
-		}
+		return false;
 	}
-	else
+
+	// Use the wedge map if it is available as it is lossless.
+	if (RenderModel.WedgeMap.Num() > 0 && ColorVertexBuffer.GetNumVertices() == RenderModel.GetNumVertices() && RenderModel.WedgeMap.Num() == MeshDescription->VertexInstances().Num())
 	{
-		FMeshDescription* MeshDescription = StaticMesh->GetMeshDescription(LODIndex);
+		FStaticMeshAttributes Attributes(*MeshDescription);
+		TVertexInstanceAttributesRef<FVector4f> Colors = Attributes.GetVertexInstanceColors();
+
+		int32 VertexInstanceIndex = 0;
+		for (const FVertexInstanceID VertexInstanceID : MeshDescription->VertexInstances().GetElementIDs())
+		{
+			FLinearColor WedgeColor = FLinearColor::White;
+			int32 Index = RenderModel.WedgeMap[VertexInstanceIndex];
+			if (Index != INDEX_NONE)
+			{
+				WedgeColor = FLinearColor(ColorVertexBuffer.VertexColor(Index));
+			}
+			Colors[VertexInstanceID] = WedgeColor;
+			VertexInstanceIndex++;
+		}
+		StaticMesh->CommitMeshDescription(LODIndex);
+		bPropagatedColors = true;
+	}
+	else // Fall back to mapping based on position.
+	{
 		// If there's no raw mesh data, don't try to do any fixup here
-		if (MeshDescription == nullptr || ComponentLODInfo.OverrideVertexColors == nullptr)
+		if (ComponentLODInfo.OverrideVertexColors == nullptr)
 		{
 			return false;
 		}
 
 		FStaticMeshAttributes Attributes(*MeshDescription);
 
-		// Fall back to mapping based on position.
-		TVertexAttributesConstRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
 		TVertexInstanceAttributesRef<FVector4f> Colors = Attributes.GetVertexInstanceColors();
+		TVertexAttributesConstRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
 		TArray<FColor> NewVertexColors;
 		FPositionVertexBuffer TempPositionVertexBuffer;
 		int32 NumVertex = MeshDescription->Vertices().Num();
@@ -288,7 +283,7 @@ void UMeshPaintingSubsystem::ApplyVertexColorPaint(const FMeshPaintParameters &I
 void UMeshPaintingSubsystem::ApplyVertexWeightPaint(const FMeshPaintParameters &InParams, const FLinearColor &OldColor, FLinearColor &NewColor, const float PaintAmount)
 {
 	// Total number of texture blend weights we're using
-	check(InParams.TotalWeightCount > 0);
+	check(InParams.TotalWeightCount > 1);
 	check(InParams.TotalWeightCount <= MeshPaintDefs::MaxSupportedWeights);
 
 	// True if we should assume the last weight index is composed of one minus the sum of all
@@ -1605,7 +1600,7 @@ void UMeshPaintingSubsystem::UpdatePaintSupportState()
 		if (UMeshComponent* MeshComponent = MeshComponentWeak.Get())
 		{
 			TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter = GetAdapterForComponent(MeshComponent);
-			if (!MeshAdapter.IsValid())
+			if (!MeshAdapter.IsValid() || !MeshAdapter->IsValid())
 			{
 				MeshAdapter = FMeshPaintComponentAdapterFactory::CreateAdapterForMesh(MeshComponent, 0);
 				if (MeshAdapter)
@@ -1742,7 +1737,7 @@ TCHAR const* FMeshPaintToolSettingHelpers::GetCacheIdentifier()
 void FMeshPaintToolSettingHelpers::SavePropertiesForClassHeirachy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties)
 {
 	// Properties are saved in a cache on the class CDO. 
-	// So we need to iterate the class structure and save for each class in the hierachy.
+	// So we need to iterate the class structure and save for each class in the hierarchy.
 	// That way classes that share a base class will both use the same cache for their shared properties.
 	// Specifically we keep the same base class brush settings when switching between the different painting tools.
 	const FString CacheIdentifier(GetCacheIdentifier());
@@ -1767,7 +1762,7 @@ void FMeshPaintToolSettingHelpers::SavePropertiesForClassHeirachy(UInteractiveTo
 
 void FMeshPaintToolSettingHelpers::RestorePropertiesForClassHeirachy(UInteractiveTool* InTool, UInteractiveToolPropertySet* InProperties)
 {
-	// Restore from leaf class down the hierachy, with each base class overriding what was written before.
+	// Restore from leaf class down the hierarchy, with each base class overriding what was written before.
 	const FString CacheIdentifier(GetCacheIdentifier());
 	InProperties->RestoreProperties(InTool, CacheIdentifier);
 

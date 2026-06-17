@@ -48,6 +48,21 @@ namespace Interchange
 					}
 				}
 
+				namespace Luminance
+				{
+					const FName Name = TEXT("Luminance");
+
+					namespace Inputs
+					{
+						const FName Input = TEXT("Input");
+					}
+
+					namespace Attributes
+					{
+						const FName LuminanceFactors = TEXT("LuminanceFactors");
+					}
+				}
+
 				namespace Mask
 				{
 					const FName Name = TEXT("ComponentMask");
@@ -213,6 +228,21 @@ namespace Interchange
 					namespace Inputs
 					{
 						const FName Texture = TEXT("TextureUid"); // Type: FString (unique id of a texture node)
+					}
+				}
+
+				namespace TextureProperty
+				{
+					const FName Name = TEXT("TextureProperty");
+
+					namespace Inputs
+					{
+						const FName Texture = TEXT("TextureUid"); // Type: FString (unique id of a texture node)
+					}
+
+					namespace Attributes
+					{
+						const FName Property = TEXT("Property"); // Type: enum
 					}
 				}
 
@@ -631,6 +661,7 @@ namespace Interchange
 					const FName Opaque = TEXT("Substrate StandardSurface Opaque");
 					const FName Translucent = TEXT("Substrate StandardSurface Translucent");
 					const FName Opacity = TEXT("Geometry Opacity");
+					const FName Refraction = TEXT("Refraction (IOR)");
 				}
 			}
 		}

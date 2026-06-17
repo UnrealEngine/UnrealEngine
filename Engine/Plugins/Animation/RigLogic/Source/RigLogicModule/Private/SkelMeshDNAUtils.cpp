@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "SkelMeshDNAUtils.h"
 #include "DNAToSkelMeshMap.h"
+#include "DNAAssetUserData.h"
+#include "DNA.h"
 
 #include "RenderResource.h"
 #include "RHI.h"
@@ -101,31 +103,23 @@ void USkelMeshDNAUtils::UpdateJoints(USkeletalMesh* InSkelMesh, IDNAReader* InDN
 			FTransform DNATransform = FTransform::Identity;
 
 			// Updating bind pose affects just translations.
-			FVector Translate = InDNAReader->GetNeutralJointTranslation(JointIndex);
-			DNATransform.SetTranslation(Translate);
-			FVector RotationVector = InDNAReader->GetNeutralJointRotation(JointIndex);
-			FRotator Rotation(RotationVector.X, RotationVector.Y, RotationVector.Z);
-
+			const FVector JointTranslation = InDNAReader->GetNeutralJointTranslation(JointIndex);
+			const FVector JointRotation = InDNAReader->GetNeutralJointRotation(JointIndex);
+			const ERotationUnit RotationUnit = InDNAReader->GetRotationUnit();
+			const auto Angle2Deg = [RotationUnit](float Value) { return (RotationUnit == ERotationUnit::Degrees) ? tdm::fdeg(Value).value : tdm::fdeg(tdm::frad(Value)).value; };
+			const FQuat Rotation = FQuat::MakeFromEuler({Angle2Deg(JointRotation.X), Angle2Deg(JointRotation.Y), Angle2Deg(JointRotation.Z)});
+			DNATransform.SetTranslation(JointTranslation);
+			DNATransform.SetRotation(Rotation);
 			// Joint 0 (spine_04) is a root of GeneSplicer joint hierarchy, and is a special case
 			// 1) it is parent to itself
-			// 2) it is in DNA space, so we need to rotate it 90 degs on x axis to UE4 space
 			// 3) the head joints below it in the skeletal mesh are not spliced, as they are not in DNA,
 			//    so they will retain female average transforms
-
 			if (InDNAReader->GetJointParentIndex(JointIndex) == JointIndex)  //parent to itself
 			{
-				Rotation.Pitch += 90;
-				DNATransform.SetRotation(Rotation.Quaternion());
-
-				DNATransform.SetTranslation(FVector(Translate.X, Translate.Z, -Translate.Y));
-
 				ComponentTransforms[BoneIndex] = DNATransform;
-
 			}
 			else
 			{
-				DNATransform.SetRotation(Rotation.Quaternion());
-
 				if (ensure(RawBoneInfo[BoneIndex].ParentIndex != INDEX_NONE))
 				{
 					ComponentTransforms[BoneIndex] = DNATransform * ComponentTransforms[RawBoneInfo[BoneIndex].ParentIndex];
@@ -211,7 +205,7 @@ void USkelMeshDNAUtils::UpdateMorphTargets(USkeletalMesh* InSkelMesh, IDNAReader
 	TArray<FDNABlendShapeTarget>& MeshBlendShapeTargets = InDNAToSkelMeshMap->GetMeshBlendShapeTargets();
 	if (MeshBlendShapeTargets.Num() == 0)
 	{
-		UE_LOG(LogDNAUtils, Warning, TEXT("No morph targets updated!"));
+		UE_LOGF(LogDNAUtils, Warning, "No morph targets updated!");
 		return;
 	}
 	FSkeletalMeshModel* ImportedModel = InSkelMesh->GetImportedModel();
@@ -275,7 +269,7 @@ void USkelMeshDNAUtils::UpdateMorphTargets(USkeletalMesh* InSkelMesh, IDNAReader
 					MorphLODModel.Reset();
 				}
 #ifdef DEBUG
-				UE_LOG(LogDNAUtils, Warning, TEXT(" 0 deltas found for mesh %d and blend shape target %d"), MeshTarget.MeshIndex, MeshTarget.TargetIndex);
+				UE_LOGF(LogDNAUtils, Warning, " 0 deltas found for mesh %d and blend shape target %d", MeshTarget.MeshIndex, MeshTarget.TargetIndex);
 #endif 
 			}
 		});
@@ -315,7 +309,7 @@ void USkelMeshDNAUtils::UpdateSkinWeights(USkeletalMesh* InSkelMesh, IDNAReader*
 
 				// Update skin weights only around eyes where blue channel is not 0.
 				if (Vertex.Color.B == 0) {
-					//UE_LOG(LogDNAUtils, Log, TEXT("Skipping vertex UE: %d, DNA: %d"), VertexIndex, DNAVertexIndex );
+					//UE_LOGF(LogDNAUtils, Log, "Skipping vertex UE: %d, DNA: %d", VertexIndex, DNAVertexIndex );
 					continue;
 				}
 				
@@ -399,16 +393,7 @@ void USkelMeshDNAUtils::RebuildRenderData(USkeletalMesh* InSkelMesh)
 	double TimeToInitResources = FPlatformTime::Seconds();
 	{
 		// Re-register scope
-		TArray<UActorComponent*> ComponentsToReregister;
-		for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
-		{
-			USkeletalMeshComponent* MeshComponent = *It;
-			if (MeshComponent && !MeshComponent->IsTemplate() && MeshComponent->GetSkeletalMeshAsset() == InSkelMesh)
-			{
-				ComponentsToReregister.Add(*It);
-			}
-		}
-		FMultiComponentReregisterContext ReregisterContext(ComponentsToReregister);
+		FScopedSkeletalMeshReregisterContexts ReregisterContext(InSkelMesh);
 	}
 }
 
@@ -479,22 +464,72 @@ void USkelMeshDNAUtils::UpdateJointBehavior(USkeletalMeshComponent* InSkelMeshCo
 
 UDNAAsset* USkelMeshDNAUtils::GetMeshDNA(USkeletalMesh* InSkelMesh)
 {
-	if (InSkelMesh && InSkelMesh->GetAssetUserDataArray())
+	if (InSkelMesh)
 	{
-		for (UAssetUserData* UserData : *InSkelMesh->GetAssetUserDataArray())
-		{
-			if (UserData && UserData->IsA<UDNAAsset>())
-			{
-				UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
-				if (DNAAsset->GetBehaviorReader() && DNAAsset->GetGeometryReader())
-				{
-					return DNAAsset;
-				}
-			}
-		}
+		return InSkelMesh->GetAssetUserData<UDNAAsset>();
 	}
 
 	return nullptr;
+}
+
+UDNA* USkelMeshDNAUtils::GetMeshDNAAsset(USkeletalMesh* InSkelMesh)
+{
+	if (InSkelMesh)
+	{
+		if (UDNAAssetUserData* DNAUserData = InSkelMesh->GetAssetUserData<UDNAAssetUserData>())
+		{
+			return DNAUserData->DNAAsset;
+		}
+	}
+	return nullptr;
+}
+
+TSharedPtr<IDNAReader> USkelMeshDNAUtils::GetDNAReader(USkeletalMesh* InSkelMesh)
+{
+	if (InSkelMesh)
+	{
+		if (UDNA* DNAAsset = GetMeshDNAAsset(InSkelMesh))
+		{
+			return DNAAsset->GetDNAReader();
+		}
+
+		// Fallback to old DNA Asset
+		if (UDNAAsset* OldDNAAsset = GetMeshDNA(InSkelMesh))
+		{
+			return OldDNAAsset->GetDNAReader();
+		}
+	}
+	return nullptr;
+}
+
+void USkelMeshDNAUtils::SetDNAReader(USkeletalMesh* InSkelMesh, TSharedPtr<IDNAReader> InDNAReader, EDNACopyPolicy CopyPolicy, ERigLogicInitPolicy InitPolicy)
+{
+	if (InSkelMesh)
+	{
+		UDNA* DNAAsset = GetMeshDNAAsset(InSkelMesh);
+		// Fallback to old DNA Asset (UDNAAsset is being phased out in favor of UDNA)
+		UDNAAsset* OldDNAAsset = GetMeshDNA(InSkelMesh);
+
+		// A skeletal mesh should only ever have one of UDNA or UDNAAsset attached. On asset
+		// upgrade, UDNAAsset is replaced by UDNA. If both ever appear together, the InitPolicy
+		// contract here is ambiguous: only one of them gets paired with a follow-up
+		// RestoreLegacyUEMHCCompatibility at the call site, leaving the other with a stale or
+		// uninitialized RigLogic context.
+		ensureMsgf(!(DNAAsset && OldDNAAsset),
+			TEXT("USkelMeshDNAUtils::SetDNAReader: skeletal mesh '%s' has both UDNA and UDNAAsset attached. ")
+			TEXT("This is not expected -- callers using ERigLogicInitPolicy::Defer assume only one is present."),
+			*InSkelMesh->GetName());
+
+		if (DNAAsset)
+		{
+			DNAAsset->SetDNAReader(InDNAReader, CopyPolicy, InitPolicy);
+		}
+
+		if (OldDNAAsset)
+		{
+			OldDNAAsset->SetDNAReader(InDNAReader, CopyPolicy, InitPolicy);
+		}
+	}
 }
 
 #endif // WITH_EDITORONLY_DATA

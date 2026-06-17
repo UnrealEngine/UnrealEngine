@@ -25,6 +25,14 @@ class FString;
 class UEdGraphPin;
 class UObject;
 
+UENUM()
+enum class EPureState : uint8
+{
+	Pure,
+	Impure,
+	UseDefault
+};
+
 UCLASS(MinimalAPI)
 class UK2Node_DynamicCast : public UK2Node
 {
@@ -110,14 +118,9 @@ protected:
 	bool bIsPureCast;
 
 private:
-	enum class EPureState : uint8
-	{
-		Pure,
-		Impure,
-		UseDefault
-	};
 
 	/** Internal state used to determine purity */
+	UPROPERTY()
 	EPureState PureState;
 
 	/** [DEPRECATED] Receives the old value on load if previously saved */

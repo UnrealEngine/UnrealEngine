@@ -27,6 +27,8 @@ protected:
 	uint64 GetInternalDownloadId() const {return DownloadId;}
 
 	void UpdateProgress();
+	void ResetProgressTracking();
+	void RotateURLList();
 
 	static float BackgroundRequestPriorityToNSURLSessionPriority(const EBackgroundHTTPPriority Priority);
 	float GetNSURLSessionPriority() const

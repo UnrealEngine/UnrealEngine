@@ -33,7 +33,7 @@ public:
 	explicit FSceneViewExtensionContext(FViewport* InViewport) : Viewport(InViewport) {}
 	explicit FSceneViewExtensionContext(FSceneInterface* InScene) : Scene(InScene) {}
 
-	virtual ~FSceneViewExtensionContext() {}
+	virtual ~FSceneViewExtensionContext() = default;
 	
 	// Returns true if the given object is of the same type.
 	bool IsA(const FSceneViewExtensionContext& Other) const

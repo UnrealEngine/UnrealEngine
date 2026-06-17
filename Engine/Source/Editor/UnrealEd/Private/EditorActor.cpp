@@ -2,6 +2,7 @@
 
 
 #include "CoreMinimal.h"
+#include "Misc/ITransaction.h" // GUndo
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/ObjectMacros.h"
@@ -79,12 +80,246 @@
 #include "SDeleteReferencedActorDialog.h"
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 
 #define LOCTEXT_NAMESPACE "UnrealEd.EditorActor"
 
 DEFINE_LOG_CATEGORY_STATIC(LogEditorActor, Log, All);
+
+namespace UE::EditorActor::Private
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	/** 
+	 * Takes a query that provides readonly world and visibility columns, and sets the visibility on the returned columns 
+	 *  if the world matches. Handles undo if a transaction is open.
+	 */ 
+	void RunSetVisibilityQuery(ICoreProvider& DataStorage, QueryHandle Query, UWorld* WorldIn, bool bVisible)
+	{
+		// We'll gather the rows to change in one pass and actually change them in another, to
+		//  avoid trying to add a tag (FVisibilityChangedTag) from within a callback 
+		FRowHandleArray RowsToChange;
+		DataStorage.RunQuery(Query, CreateDirectQueryCallbackBinding(
+			[WorldIn, bVisible, &RowsToChange](RowHandle Row, const FTypedElementWorldColumn& WorldColumn, const FVisibleInEditorColumn& VisibilityColumn)
+		{
+			if (WorldColumn.World.Get() != WorldIn)
+			{
+				return;
+			}
+			if (VisibilityColumn.bIsVisibleInEditor != bVisible)
+			{
+				RowsToChange.Add(Row);
+			}
+		}));
+
+		// Apply the change
+		for (RowHandle Row : RowsToChange.GetRows())
+		{
+			FVisibleInEditorColumn* VisibilityColumn = DataStorage.GetColumn<FVisibleInEditorColumn>(Row);
+			if (ensure(VisibilityColumn))
+			{
+				VisibilityColumn->bIsVisibleInEditor = bVisible;
+				DataStorage.AddColumn<FVisibilityChangedTag>(Row);
+			}
+		}
+
+		// Emit an undo change if a transaction is open
+		if (GUndo && WorldIn)
+		{
+			GUndo->StoreUndo(WorldIn, MakeUnique<FVisibilityColumnChange>(MoveTemp(RowsToChange), bVisible));
+		}
+	}
+
+	/**
+	 * Walks across editor object hierarchies for all selected items and calls VisitFn
+	 */
+	void WalkSelectedHierarchies(ICoreProvider& DataStorage, UWorld* WorldIn, 
+		TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)> VisitFn)
+	{
+		// Gather selected rows with matching world
+		QueryHandle Query = DataStorage.RegisterQuery(
+			Select()
+			.ReadOnly<FTypedElementWorldColumn>()
+			.Where()
+			.None<FTypedElementActorTag>()
+			.All<FTypedElementSelectionColumn>()
+			.Compile());
+		ON_SCOPE_EXIT{ DataStorage.UnregisterQuery(Query); };
+
+		TArray<RowHandle> SelectedRows;
+		DataStorage.RunQuery(Query, CreateDirectQueryCallbackBinding(
+			[WorldIn, &DataStorage, &SelectedRows](RowHandle Row, const FTypedElementWorldColumn& WorldColumn)
+			{
+				if (WorldColumn.World.Get() != WorldIn)
+				{
+					return;
+				}
+				SelectedRows.Add(Row);
+			}));
+
+		// TODO: This should match UTedsEditorHierarchyFactory::EditorObjectHierarchyName when that is not experimental
+		FName EditorObjectHierarchyName("EditorObjectHierarchy");
+		FHierarchyHandle Hierarchy = DataStorage.FindHierarchyByName(EditorObjectHierarchyName);
+		if (!ensure(DataStorage.IsValidHierarchyHandle(Hierarchy)))
+		{
+			return;
+		}
+
+		// Walk the hierarchies for the selected rows
+		for (RowHandle Row : SelectedRows)
+		{
+			DataStorage.WalkDepthFirst(Hierarchy, Row, VisitFn);
+		}
+	}
+
+	void SetSelectedNonActorVisibility(UWorld* WorldIn, bool bVisible, bool bApplyToHierarchy)
+	{
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!DataStorage)
+		{
+			return;
+		}
+
+		if (!bApplyToHierarchy)
+		{
+			// This is the simpler case- just change the selected items.
+
+			// Query gets world and visibility columns for all selected non-actors
+			QueryHandle Query = DataStorage->RegisterQuery(
+				Select()
+				.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
+				.Where()
+				.None<FTypedElementActorTag>()
+				.All<FTypedElementSelectionColumn>()
+				.Compile());
+			ON_SCOPE_EXIT{ DataStorage->UnregisterQuery(Query); };
+
+			RunSetVisibilityQuery(*DataStorage, Query, WorldIn, bVisible);
+			return;
+		}
+
+		// If we got here, we're processing the hierarchy.
+
+		FRowHandleArray RowsToChange;
+		WalkSelectedHierarchies(*DataStorage, WorldIn, [&RowsToChange, bVisible](const ICoreProvider& Context, RowHandle Owner, RowHandle Target)
+		{
+			if (const FVisibleInEditorColumn* VisibilityColumn = Context.GetColumn<FVisibleInEditorColumn>(Target))
+			{
+				if (VisibilityColumn->bIsVisibleInEditor != bVisible)
+				{
+					RowsToChange.Add(Target);
+				}
+			}
+		});
+
+		// Apply the change
+		for (RowHandle Row : RowsToChange.GetRows())
+		{
+			FVisibleInEditorColumn* VisibilityColumn = DataStorage->GetColumn<FVisibleInEditorColumn>(Row);
+			if (ensure(VisibilityColumn))
+			{
+				VisibilityColumn->bIsVisibleInEditor = bVisible;
+				DataStorage->AddColumn<FVisibilityChangedTag>(Row);
+			}
+		}
+
+		// Emit an undo change if a transaction is open
+		if (GUndo && WorldIn)
+		{
+			GUndo->StoreUndo(WorldIn, MakeUnique<FVisibilityColumnChange>(MoveTemp(RowsToChange), bVisible));
+		}
+	}
+
+	void SetAllNonActorVisiblity(UWorld* WorldIn, bool bVisible)
+	{
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!DataStorage)
+		{
+			return;
+		}
+		
+		QueryHandle Query = DataStorage->RegisterQuery(
+			Select()
+			.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
+			.Where()
+			.None<FTypedElementActorTag>()
+			.Compile());
+		ON_SCOPE_EXIT{ DataStorage->UnregisterQuery(Query); };
+		RunSetVisibilityQuery(*DataStorage, Query, WorldIn, bVisible);
+	}
+
+	void SetUnselectedNonActorVisibility(UWorld* WorldIn, bool bVisible)
+	{
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!DataStorage)
+		{
+			return;
+		}
+
+		// Note that it is insufficient to just set the visibility of unselected items, even
+		//  if the selected ones are already visible, because in some cases the visibility handling
+		//  needs to propagate the visibility to some children that might otherwise remain invisible,
+		//  as they are not directly selected. For this reason, we go with this two step approach.
+
+		SetAllNonActorVisiblity(WorldIn, false);
+		SetSelectedNonActorVisibility(WorldIn, true, 
+			// This seems to be the current behavior for actors, so we match it
+			/*bApplyToHierarchy*/ false);
+	}
+
+	bool HaveAnySelectedVisibleNonActor(UWorld* WorldIn, bool bIncludeHierarchy)
+	{
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
+		if (!DataStorage)
+		{
+			return false;
+		}
+
+		bool bHaveVisible = false;
+		if (!bIncludeHierarchy)
+		{
+			// Query gets world and visibility columns for all selected non-actors
+			QueryHandle Query = DataStorage->RegisterQuery(
+				Select()
+				.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
+				.Where()
+				.None<FTypedElementActorTag>()
+				.All<FTypedElementSelectionColumn>()
+				.Compile());
+			ON_SCOPE_EXIT{ DataStorage->UnregisterQuery(Query); };
+
+			DataStorage->RunQuery(Query, CreateDirectQueryCallbackBinding(
+				[WorldIn, &bHaveVisible](RowHandle Row, const FTypedElementWorldColumn& WorldColumn, const FVisibleInEditorColumn& VisibilityColumn)
+			{
+				if (WorldColumn.World.Get() != WorldIn)
+				{
+					return;
+				}
+
+				bHaveVisible = bHaveVisible || VisibilityColumn.bIsVisibleInEditor;
+			}));
+		}
+		else
+		{
+			WalkSelectedHierarchies(*DataStorage, WorldIn, [&bHaveVisible](const ICoreProvider& Context, RowHandle Owner, RowHandle Target)
+			{
+				if (const FVisibleInEditorColumn* VisibilityColumn = Context.GetColumn<FVisibleInEditorColumn>(Target))
+				{
+					bHaveVisible = bHaveVisible || VisibilityColumn->bIsVisibleInEditor;
+				}
+			});
+		}
+
+		return bHaveVisible;
+	}
+} // namespace UE::EditorActor::Private
+
 
 struct FGarbageEliminationScopeGuard
 {
@@ -377,13 +612,12 @@ void UUnrealEdEngine::PasteActors(TArray<AActor*>& OutPastedActors, UWorld* InWo
 
 	// Import the actors.
 	TStrongObjectPtr<ULevelFactory> Factory(NewObject<ULevelFactory>());
-	Factory->FactoryCreateText(ULevel::StaticClass(), InWorld->GetCurrentLevel(), InWorld->GetCurrentLevel()->GetFName(), RF_Transactional, NULL, bDuplicate ? TEXT("move") : TEXT("paste"), Paste, Paste + FCString::Strlen(Paste), GWarn);
+	Factory->LevelFactoryCreateText(ULevel::StaticClass(), InWorld->GetCurrentLevel(), InWorld->GetCurrentLevel()->GetFName(), RF_Transactional, NULL, bDuplicate ? TEXT("move") : TEXT("paste"), Paste, Paste + FCString::Strlen(Paste), GWarn, &OutPastedActors);
 
 	// Reinstate old BSP update setting, and force a rebuild - any levels whose geometry has changed while pasting will be rebuilt
 	GetMutableDefault<ULevelEditorMiscSettings>()->bBSPAutoUpdate = bBSPAutoUpdate;
 	
-	// FactoryCreateText set the selection to the new actors, so copy that into OutPastedActors and restore the original selection
-	ActorSelection->GetSelectedObjects<AActor>(OutPastedActors);
+	// FactoryCreateText sets the selection to the new actors, so restore the original selection
 	FObjectReader(ActorSelection, OriginalSelectionState);
 
 	// Fire ULevel::LevelDirtiedEvent when falling out of scope.
@@ -482,7 +716,7 @@ public:
 		// Check neither level is locked
 		if (FLevelUtils::IsLevelLocked(SrcLevel))
 		{
-			UE_LOG(LogEditorActor, Warning, TEXT("DuplicateActorsToLevel: The requested operation could not be completed because the level is locked."));
+			UE_LOGF(LogEditorActor, Warning, "DuplicateActorsToLevel: The requested operation could not be completed because the level is locked.");
 			return;
 		}
 
@@ -689,7 +923,7 @@ bool UUnrealEdEngine::CanDeleteSelectedActors( const UWorld* InWorld, const bool
 				Arguments.Add(TEXT("Reason"), CannotDeleteReason);
 				LogText = FText::Format(LOCTEXT("CannotDeleteActorWithReason", "Cannot delete actor {Name} - {Reason}"), Arguments);
 			}
-			UE_LOG(LogEditorActor, Log, TEXT("%s"), *LogText.ToString());
+			UE_LOGF(LogEditorActor, Log, "%ls", *LogText.ToString());
 		}
 	}
 	return bContainsDeletable;
@@ -803,7 +1037,7 @@ bool UUnrealEdEngine::DeleteComponents(const TArray<UActorComponent*>& InCompone
 		FText ErrorMsg;
 		if (!CanDeleteComponent(ComponentToDelete, &ErrorMsg))
 		{
-			UE_LOG(LogEditorActor, Log, TEXT("Cannot delete component %s: %s"), *ComponentToDelete->GetFullName(), *ErrorMsg.ToString());
+			UE_LOGF(LogEditorActor, Log, "Cannot delete component %ls: %ls", *ComponentToDelete->GetFullName(), *ErrorMsg.ToString());
 			continue;
 		}
 
@@ -866,7 +1100,7 @@ bool UUnrealEdEngine::DeleteComponents(const TArray<UActorComponent*>& InCompone
 	LegacySyncBatch.Reset();
 	NoteSelectionChange();
 
-	UE_LOG(LogEditorActor, Log, TEXT("Deleted %d Components (%3.3f secs)"), NumDeletedComponents, FPlatformTime::Seconds() - StartSeconds);
+	UE_LOGF(LogEditorActor, Log, "Deleted %d Components (%3.3f secs)", NumDeletedComponents, FPlatformTime::Seconds() - StartSeconds);
 	return NumDeletedComponents > 0;
 }
 
@@ -909,7 +1143,7 @@ bool UUnrealEdEngine::DeleteActors(const TArray<AActor*>& InActorsToDelete, UWor
 			}
 			else
 			{
-				UE_LOG(LogEditorActor, Log, TEXT("Cannot delete actor %s: %s"), *ActorToDelete->GetFullName(), *ErrorMsg.ToString());
+				UE_LOGF(LogEditorActor, Log, "Cannot delete actor %ls: %ls", *ActorToDelete->GetFullName(), *ErrorMsg.ToString());
 			}
 			continue;
 		}
@@ -1053,7 +1287,7 @@ bool UUnrealEdEngine::DeleteActors(const TArray<AActor*>& InActorsToDelete, UWor
 							FText::FromString(Actor->GetActorLabel()),
 							FText::FromString(ReferencingActor->GetActorLabel())
 						);
-						UE_LOG(LogEditorActor, Log, TEXT("%s"), *ActorReferencedMessage.ToString());
+						UE_LOGF(LogEditorActor, Log, "%ls", *ActorReferencedMessage.ToString());
 					}
 				}
 			}
@@ -1189,7 +1423,7 @@ bool UUnrealEdEngine::DeleteActors(const TArray<AActor*>& InActorsToDelete, UWor
 							FText::FromString(Actor->GetActorLabel()),
 							FText::FromString(ReferencingActor->GetActorLabel())
 						);
-						UE_LOG(LogEditorActor, Log, TEXT("%s"), *SubActorRemovedMessage.ToString());
+						UE_LOGF(LogEditorActor, Log, "%ls", *SubActorRemovedMessage.ToString());
 					}
 				}
 			}
@@ -1246,7 +1480,7 @@ bool UUnrealEdEngine::DeleteActors(const TArray<AActor*>& InActorsToDelete, UWor
 			Level->Modify(bShouldDirty);
 		}
 
-		UE_LOG(LogEditorActor, Log, TEXT("Deleted Actor: %s"), *Actor->GetClass()->GetName());
+		UE_LOGF(LogEditorActor, Log, "Deleted Actor: %ls", *Actor->GetClass()->GetName());
 
 		// Destroy actor and clear references.
 		LayersSubsystem->DisassociateActorFromLayers(Actor);
@@ -1293,7 +1527,7 @@ bool UUnrealEdEngine::DeleteActors(const TArray<AActor*>& InActorsToDelete, UWor
 		ULevel::LevelDirtiedEvent.Broadcast();
 	}
 
-	UE_LOG(LogEditorActor, Log, TEXT("Deleted %d Actors (%3.3f secs)"), DeleteCount, (FPlatformTime::Seconds() - StartSeconds) - DialogWaitingSeconds);
+	UE_LOGF(LogEditorActor, Log, "Deleted %d Actors (%3.3f secs)", DeleteCount, (FPlatformTime::Seconds() - StartSeconds) - DialogWaitingSeconds);
 	return true;
 }
 
@@ -1433,7 +1667,7 @@ AActor* UUnrealEdEngine::ReplaceActor( AActor* CurrentActor, UClass* NewActorCla
 		}
 
 		//whenever selection changes, recompute whether the selection contains a locked actor
-		bCheckForLockActors = true;
+		bCheckForMovementLockedItems = true;
 
 		//whenever selection changes, recompute whether the selection contains a world info actor
 		bCheckForWorldSettingsActors = true;
@@ -1597,6 +1831,10 @@ void UUnrealEdEngine::Internal_HideSelected( UWorld* InWorld, bool bApplyToChild
 			}
 		}
 	}
+
+	// Hide selected non-actor elements via TEDS
+	UE::EditorActor::Private::SetSelectedNonActorVisibility(InWorld, false, bApplyToChildHierarchy);
+
 	RedrawLevelEditingViewports();
 }
 
@@ -1641,6 +1879,10 @@ void UUnrealEdEngine::edactHideUnselected( UWorld* InWorld )
 			}
 		}
 	}
+
+	// Hide unselected non-actor elements via TEDS
+	UE::EditorActor::Private::SetUnselectedNonActorVisibility(InWorld, false);
+
 	RedrawLevelEditingViewports();
 }
 
@@ -1685,6 +1927,12 @@ void UUnrealEdEngine::Internal_ToggleSelectedVisibility(UWorld* InWorld, bool bA
 			}
 		}
 	}
+
+	// Check non-actor element visibility to include in the toggle decision
+	if (bTargetVisibility)
+	{
+		bTargetVisibility = !UE::EditorActor::Private::HaveAnySelectedVisibleNonActor(InWorld, bApplyToChildHierarchy);
+	}
 	
 	// Apply the target visibility to the target actors
 	if ( ActorsToConsider.Num() > 0 )
@@ -1716,6 +1964,10 @@ void UUnrealEdEngine::Internal_ToggleSelectedVisibility(UWorld* InWorld, bool bA
 			}
 		}
 	}
+
+	// Apply the target visibility to non-actor elements
+	UE::EditorActor::Private::SetSelectedNonActorVisibility(InWorld, bTargetVisibility, bApplyToChildHierarchy);
+	
 	RedrawLevelEditingViewports();
 }
 
@@ -1758,6 +2010,10 @@ void UUnrealEdEngine::edactUnHideAll( UWorld* InWorld )
 			}
 		}
 	}
+
+	// Unhide all non-actor elements via TEDS
+	UE::EditorActor::Private::SetAllNonActorVisiblity(InWorld, true);
+
 	RedrawLevelEditingViewports();
 }
 
@@ -1989,6 +2245,10 @@ void UUnrealEdEngine::Internal_UnhideSelected(UWorld* InWorld, bool bApplyToChil
 			}
 		}
 	}
+
+	// Show selected non-actor elements via TEDS
+	UE::EditorActor::Private::SetSelectedNonActorVisibility(InWorld, true, bApplyToChildHierarchy);
+
 	RedrawLevelEditingViewports();
 }
 
@@ -2523,7 +2783,7 @@ void UUnrealEdEngine::edactSelectMatchingStaticMesh( bool bAllClasses )
 	}
 	if( SelectedWorlds.Num() == 0 )
 	{
-		UE_LOG(LogEditorActor, Log, TEXT("No worlds found in edactSelectMatchingStaticMesh") );
+		UE_LOGF(LogEditorActor, Log, "No worlds found in edactSelectMatchingStaticMesh" );
 		return;
 	}
 	// Make sure we have only 1 valid world 
@@ -2605,7 +2865,7 @@ void UUnrealEdEngine::edactSelectMatchingSkeletalMesh(bool bAllClasses)
 	}
 	if( SelectedWorlds.Num() == 0 )
 	{
-		UE_LOG(LogEditorActor, Log, TEXT("No worlds found in edactSelectMatchingSkeletalMesh") );
+		UE_LOGF(LogEditorActor, Log, "No worlds found in edactSelectMatchingSkeletalMesh" );
 		return;
 	}
 	// Make sure we have only 1 valid world 
@@ -2694,7 +2954,7 @@ void UUnrealEdEngine::edactSelectMatchingMaterial()
 
 	if( SelectedWorlds.Num() == 0 )
 	{
-		UE_LOG(LogEditorActor, Log, TEXT("No worlds found in edactSelectMatchingMaterial") );
+		UE_LOGF(LogEditorActor, Log, "No worlds found in edactSelectMatchingMaterial" );
 		return;
 	}
 	// Make sure we have only 1 valid world 
@@ -2768,7 +3028,7 @@ void UUnrealEdEngine::edactSelectMatchingEmitter()
 
 	if( SelectedWorlds.Num() == 0 )
 	{
-		UE_LOG(LogEditorActor, Log, TEXT("No worlds found in edactSelectMatchingEmitter") );
+		UE_LOGF(LogEditorActor, Log, "No worlds found in edactSelectMatchingEmitter" );
 		return;
 	}
 	// Make sure we have only 1 valid world 
@@ -2836,14 +3096,14 @@ void UUnrealEdEngine::edactSelectRelevantLights( UWorld* InWorld )
 
 	SelectNone( false, true );
 
-	UE_LOG(LogEditorActor, Log, TEXT("Found %d relevant lights!"), RelevantLightList.Num());
+	UE_LOGF(LogEditorActor, Log, "Found %d relevant lights!", RelevantLightList.Num());
 	for (int32 LightIdx = 0; LightIdx < RelevantLightList.Num(); LightIdx++)
 	{
 		ALight* Light = RelevantLightList[LightIdx];
 		if (Light)
 		{
 			SelectActor(Light, true, false);
-			UE_LOG(LogEditorActor, Log, TEXT("\t%s"), *(Light->GetPathName()));
+			UE_LOGF(LogEditorActor, Log, "\t%ls", *(Light->GetPathName()));
 		}
 	}
 

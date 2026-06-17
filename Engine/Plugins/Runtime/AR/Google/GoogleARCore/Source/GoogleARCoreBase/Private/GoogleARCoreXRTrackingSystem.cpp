@@ -42,7 +42,7 @@ FGoogleARCoreXRTrackingSystem::FGoogleARCoreXRTrackingSystem()
 	, LightEstimate(nullptr)
 	, EventManager(nullptr)
 {
-	UE_LOG(LogGoogleARCoreTrackingSystem, Log, TEXT("Creating GoogleARCore Tracking System."));
+	UE_LOGF(LogGoogleARCoreTrackingSystem, Log, "Creating GoogleARCore Tracking System.");
 	ARCoreDeviceInstance = FGoogleARCoreDevice::GetInstance();
 	check(ARCoreDeviceInstance);
 	
@@ -525,7 +525,7 @@ bool FGoogleARCoreXRTrackingSystem::OnAddRuntimeCandidateImage(UARSessionConfig*
 			ImageWidth, ImageHeight, FriendlyName, PhysicalWidth);
 	}
 
-	UE_LOG(LogGoogleARCoreTrackingSystem, Warning, TEXT("Failed to add runtime candidate image: Unsupported texture format: %s. ARCore only support PF_B8G8R8A8 or PF_G8 for now for adding runtime candidate image in ARCore"), GetPixelFormatString(PixelFormat));
+	UE_LOGF(LogGoogleARCoreTrackingSystem, Warning, "Failed to add runtime candidate image: Unsupported texture format: %ls. ARCore only support PF_B8G8R8A8 or PF_G8 for now for adding runtime candidate image in ARCore", GetPixelFormatString(PixelFormat));
 	return false;
 }
 
@@ -564,7 +564,7 @@ void FGoogleARCoreXRTrackingSystem::OnTrackableAdded(UARTrackedGeometry* InTrack
 {
 	if (ensure(InTrackedGeometry))
 	{
-		UE_LOG(LogGoogleARCoreTrackingSystem, Log, TEXT("OnTrackableAdded: %s %s"), *InTrackedGeometry->GetName(), *InTrackedGeometry->GetDebugName().ToString());
+		UE_LOGF(LogGoogleARCoreTrackingSystem, Log, "OnTrackableAdded: %ls %ls", *InTrackedGeometry->GetName(), *InTrackedGeometry->GetDebugName().ToString());
 		TriggerOnTrackableAddedDelegates(InTrackedGeometry);
 	}
 }
@@ -581,7 +581,7 @@ void FGoogleARCoreXRTrackingSystem::OnTrackableRemoved(UARTrackedGeometry* InTra
 {
 	if (ensure(InTrackedGeometry))
 	{
-		UE_LOG(LogGoogleARCoreTrackingSystem, Log, TEXT("OnTrackableRemoved: %s %s"), *InTrackedGeometry->GetName(), *InTrackedGeometry->GetDebugName().ToString());
+		UE_LOGF(LogGoogleARCoreTrackingSystem, Log, "OnTrackableRemoved: %ls %ls", *InTrackedGeometry->GetName(), *InTrackedGeometry->GetDebugName().ToString());
 		TriggerOnTrackableRemovedDelegates(InTrackedGeometry);
 	}
 }

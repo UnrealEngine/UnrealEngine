@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -52,8 +52,11 @@ namespace UnrealBuildTool
 		protected LinuxToolChainInfo LinuxInfo => (Info as LinuxToolChainInfo)!;
 
 		public LinuxToolChain(UnrealArch InArchitecture, LinuxPlatformSDK InSDK, ClangToolChainOptions InOptions, ILogger InLogger)
-			: this(UnrealTargetPlatform.Linux, InArchitecture, InSDK, InOptions, InLogger)
+			: base(InOptions, InLogger)
 		{
+			Architecture = InArchitecture;
+			PlatformSDK = InSDK;
+
 			// prevent unknown clangs since the build is likely to fail on too old or too new compilers
 			if ((CompilerVersionLessThan(20, 0, 0) || CompilerVersionGreaterOrEqual(21, 0, 0)) && !Options.HasFlag(ClangToolChainOptions.UseAutoRTFMCompiler))
 			{
@@ -61,11 +64,39 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public LinuxToolChain(UnrealTargetPlatform InPlatform, UnrealArch InArchitecture, LinuxPlatformSDK InSDK, ClangToolChainOptions InOptions, ILogger InLogger)
-			: base(InOptions, InLogger)
+		/// <inheritdoc/>
+		public override void GetVersionInfo(List<string> Lines)
 		{
-			Architecture = InArchitecture;
-			PlatformSDK = InSDK;
+			base.GetVersionInfo(Lines);
+			Lines.Add($"Using {(LinuxInfo.BaseLinuxPath == null ? "system toolchain" : $"toolchain located at '{LinuxInfo.BaseLinuxPath}'")}");
+			Lines.Add($"Using {(ShouldUseLibcxx() ? "bundled libc++" : "compiler default (most likely libstdc++)")} standard C++ library.");
+			if (TargetRules != null)
+			{
+				if (TargetRules.Architecture == UnrealArch.X64 && TargetRules.MinCpuArchX64 > MinimumCpuArchitectureX64.None)
+				{
+					Lines.Add($"Targeted minimum X64 CPU architecture: {TargetRules.MinCpuArchX64}");
+				}
+				else if (TargetRules.Architecture == UnrealArch.Arm64 && TargetRules.MinArm64CpuTarget > Arm64TargetCpuType.Default)
+				{
+					Lines.Add($"Targeted minimum ARM64 CPU architecture: {TargetRules.MinArm64CpuTarget}");
+				}
+				if (TargetRules.bCodeCoverage)
+				{
+					Lines.Add("Using --coverage build flag");
+				}
+				if (TargetRules.bEnablePIE)
+				{
+					Lines.Add("Using position independent executables (PIE)");
+				}
+				if (TargetRules.bEnableStackProtection)
+				{
+					Lines.Add("Using stack protection");
+				}
+			}
+			if (Options.HasFlag(ClangToolChainOptions.CompressDebugFile))
+			{
+				Lines.Add("Compressing debug files");
+			}
 		}
 
 		protected override ClangToolChainInfo GetToolChainInfo()
@@ -280,9 +311,6 @@ namespace UnrealBuildTool
 		{
 			base.GetCompileArguments_WarningsAndErrors(CompileEnvironment, Arguments);
 
-			//Arguments.Add("-Wunreachable-code");            // additional warning not normally included in Wall: warns if there is code that will never be executed - not helpful due to bIsGCC and similar
-			Arguments.Add("-Wno-dangling");		// kinda scary, but matches what we currently do on MS platforms when clang is used
-
 			Arguments.Add("-Wno-undefined-bool-conversion"); // hides checking if 'this' pointer is null
 		}
 
@@ -350,7 +378,6 @@ namespace UnrealBuildTool
 				|| Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer) || Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer) || Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer)
 				|| CompileEnvironment.Configuration == CppConfiguration.Debug;
 
-
 			if (CompileEnvironment.Configuration == CppConfiguration.Shipping)
 			{
 
@@ -404,9 +431,20 @@ namespace UnrealBuildTool
 
 			if (CompileEnvironment.bHideSymbolsByDefault)
 			{
-				if (!bMergeModules) // With merge modules we use version-script to control visibility instead.
+				// With merge modules we use version-script to control visibility instead.
+				if (!bMergeModules)
 				{
-					Arguments.Add("-fvisibility-ms-compat");
+					if (CompileEnvironment.bIsBuildingDLL)
+					{
+						Arguments.Add("-fvisibility-ms-compat");
+					}
+					else
+					{
+						// This is a *fun* one, but if we aren't building a DLL lets just mark
+						// all symbols hidden. This avoids us putting symbols into symbol tables
+						// when the only symbol that matters for monolithic is main!
+						Arguments.Add("-fvisibility=hidden");
+					}
 				}
 
 				Arguments.Add("-fvisibility-inlines-hidden");
@@ -454,23 +492,12 @@ namespace UnrealBuildTool
 			if (ShouldUseLibcxx())
 			{
 				Arguments.Add("-nostdinc++");
-				if (PlatformSDK.ForceUseLegacyLibCxx())
+				// LinuxInfo.BaseLinuxPath should only be null in the case that we've been forced to use the system compiler.
+				// In that case, project build.cs files should be adjusted to include the relevant directories to the system include paths
+				if (!PlatformSDK.ForceUseSystemCompiler() && LinuxInfo.BaseLinuxPath != null)
 				{
-					Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "include"), CompileEnvironment));
-					Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "include", "c++", "v1"), CompileEnvironment));
-				}
-				else
-				{
-					if (!PlatformSDK.ForceUseSystemCompiler())
-					{
-						// LinuxInfo.BaseLinuxPath should only be null in the case that we've been forced to use the system compiler.
-						// In that case, project build.cs files should be adjusted to include the relevant directories to the system include paths
-						if(LinuxInfo.BaseLinuxPath != null)
-						{
-							Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(LinuxInfo.BaseLinuxPath, "include"), CompileEnvironment));
-							Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(LinuxInfo.BaseLinuxPath, "include", "c++", "v1"), CompileEnvironment));
-						}
-					}
+					Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(LinuxInfo.BaseLinuxPath, "include"), CompileEnvironment));
+					Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(LinuxInfo.BaseLinuxPath, "include", "c++", "v1"), CompileEnvironment));
 				}
 			}
 
@@ -561,14 +588,14 @@ namespace UnrealBuildTool
 			}
 			if (!String.IsNullOrEmpty(Value))
 			{
-				if (!Value.StartsWith('\"') && (Value.Contains(' ') || Value.Contains('$')))
+				if (!Value.StartsWith('\"') && (Value.Contains(' ', StringComparison.Ordinal) || Value.Contains('$', StringComparison.Ordinal)))
 				{
 					Value = Value.Trim('\"');       // trim any leading or trailing quotes
 					Value = "\"" + Value + "\"";    // ensure wrap string with double quotes
 				}
 
 				// replace double quotes to escaped double quotes if exists
-				Value = Value.Replace("\"", "\\\"");
+				Value = Value.Replace("\"", "\\\"", StringComparison.Ordinal);
 			}
 
 			return Value == null
@@ -606,6 +633,55 @@ namespace UnrealBuildTool
 						TargetFileToSourceFile[SymbolizerTargetPath] = SymbolizerSourcePath;
 					}
 				}
+
+				// Stage the sanitizer runtime .so next to the binary for shared-libsan builds.
+				if (Options.HasFlag(ClangToolChainOptions.EnableSharedSanitizer) && LinuxInfo.BaseLinuxPath != null)
+				{
+					string ArchSubDir = Architecture == UnrealArch.Arm64
+						? "linux"
+						: "x86_64-unknown-linux-gnu";
+					string ArchSuffix = Architecture == UnrealArch.Arm64
+						? "aarch64"
+						: "x86_64";
+
+					DirectoryReference RuntimeDir = DirectoryReference.Combine(
+						LinuxInfo.BaseLinuxPath, "lib", "clang",
+						Info.ClangVersion.Major.ToString(), "lib", ArchSubDir);
+
+					List<string> SanitizerNames = new();
+					if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer))
+					{
+						SanitizerNames.Add("asan");
+					}
+					if (Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer))
+					{
+						SanitizerNames.Add("ubsan_standalone");
+					}
+
+					foreach (string Sanitizer in SanitizerNames)
+					{
+						// Target filename always matches the SONAME the linker baked into DT_NEEDED.
+						string TargetName = $"libclang_rt.{Sanitizer}-{ArchSuffix}.so";
+						FileReference TargetLib = FileReference.Combine(ExeDir, TargetName);
+
+						// Source may live under either layout; prefer the arch-suffixed name when present.
+						FileReference ArchSuffixedSource = FileReference.Combine(RuntimeDir, TargetName);
+						FileReference UnsuffixedSource = FileReference.Combine(RuntimeDir, $"libclang_rt.{Sanitizer}.so");
+						FileReference? SourceLib = FileReference.Exists(ArchSuffixedSource) ? ArchSuffixedSource
+							: FileReference.Exists(UnsuffixedSource) ? UnsuffixedSource
+							: null;
+
+						if (SourceLib != null)
+						{
+							RuntimeDependencies.Add(new RuntimeDependency(TargetLib, StagedFileType.NonUFS));
+							TargetFileToSourceFile[TargetLib] = SourceLib;
+						}
+						else
+						{
+							Logger.LogWarning("Sanitizer runtime {Lib} not found in {Dir} - deployed binary will fail to load", TargetName, RuntimeDir);
+						}
+					}
+				}
 			}
 		}
 
@@ -615,7 +691,7 @@ namespace UnrealBuildTool
 
 			if (Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization) && Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
 			{
-				arguments.Add("-Wl,-mllvm,-disable-auto-upgrade-debug-info, -Wl,-mllvm,-enable-ext-tsp-block-placement=1");
+				arguments.Add("-Wl,-mllvm,-enable-ext-tsp-block-placement=1");
 			}
 		}
 
@@ -716,6 +792,7 @@ namespace UnrealBuildTool
 			Arguments.Add("-Wl,-rpath=${ORIGIN}");
 			Arguments.Add("-Wl,-rpath-link=${ORIGIN}");
 			Arguments.Add("-Wl,-rpath=${ORIGIN}/..");   // for modules that are in sub-folders of the main Engine/Binary/Linux folder
+			Arguments.Add("-Wl,-rpath=${ORIGIN}/NotForLicensees");   // a common subfolder
 			if (LinkEnvironment.Architecture == UnrealArch.X64)
 			{
 				Arguments.Add("-Wl,-rpath=${ORIGIN}/../../../Engine/Binaries/ThirdParty/Qualcomm/Linux");
@@ -782,7 +859,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		static string GetArchiveArguments(LinkEnvironment LinkEnvironment)
+		static string GetArchiveArguments()
 		{
 			return " rcs";
 		}
@@ -795,90 +872,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		private readonly Dictionary<FileItem, FileItem> LinkToPrelinkFileList = [];
 
-
-		/// <summary>
-		/// Tracks that information about used C++ library is only printed once
-		/// </summary>
-		private bool bHasPrintedBuildDetails = false;
-		protected void PrintBuildDetails(CppCompileEnvironment CompileEnvironment, ILogger Logger)
-		{
-			Logger.LogInformation("------- Build details --------");
-			Logger.LogInformation("Using {ToolchainInfo}.", LinuxInfo.BaseLinuxPath == null ? "system toolchain" : $"toolchain located at '{LinuxInfo.BaseLinuxPath}'");
-			Logger.LogInformation("Using clang ({ClangPath}) version '{ClangVersionString}' (string), {ClangVersionMajor} (major), {ClangVersionMinor} (minor), {ClangVersionPatch} (patch)",
-				Info.Clang, Info.ClangVersionString, Info.ClangVersion.Major, Info.ClangVersion.Minor, Info.ClangVersion.Build);
-
-			// inform the user which C++ library the engine is going to be compiled against - important for compatibility with third party code that uses STL
-			Logger.LogInformation("Using {Lib} standard C++ library.", ShouldUseLibcxx() ? "bundled libc++" : "compiler default (most likely libstdc++)");
-			Logger.LogInformation("Using lld linker");
-			Logger.LogInformation("Using llvm-ar ({LlvmAr}) version '{LlvmArVersionString} (string)'", Info.Archiver, Info.ArchiverVersionString);
-
-			if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer) ||
-				Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer) ||
-				Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer) ||
-				Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer) ||
-				Options.HasFlag(ClangToolChainOptions.EnableLibFuzzer))
-			{
-				string SanitizerInfo = "Building with:";
-				string StaticOrShared = Options.HasFlag(ClangToolChainOptions.EnableSharedSanitizer) ? " dynamically" : " statically";
-
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer) ? StaticOrShared + " linked AddressSanitizer" : "";
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer) ? StaticOrShared + " linked ThreadSanitizer" : "";
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer) ? StaticOrShared + " linked UndefinedBehaviorSanitizer" : "";
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer) ? StaticOrShared + " linked MemorySanitizer" : "";
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableLibFuzzer) ? StaticOrShared + " linked LibFuzzer" : "";
-
-				Logger.LogInformation("{SanitizerInfo}", SanitizerInfo);
-			}
-
-			if (Options.HasFlag(ClangToolChainOptions.CompressDebugFile))
-			{
-				Logger.LogInformation("Compressing debug files");
-			}
-
-			Logger.LogInformation("Targeted minimum CPU architecture: {Architecture}", (CompileEnvironment.Architecture == UnrealArch.X64) ? CompileEnvironment.MinCpuArchX64 : CompileEnvironment.MinArm64CpuTarget);
-
-			if (CompileEnvironment.bPGOOptimize)
-			{
-				Logger.LogInformation("Using PGO (profile guided optimization).");
-				Logger.LogInformation("  Directory for PGO data files='{CompileEnvironmentPGODirectory}'", CompileEnvironment.PGODirectory);
-				Logger.LogInformation("  Prefix for PGO data files='{CompileEnvironmentPGOFilenamePrefix}'", CompileEnvironment.PGOFilenamePrefix);
-			}
-
-			if (CompileEnvironment.bCodeCoverage)
-			{
-				Logger.LogInformation("Using --coverage build flag");
-			}
-
-			if (CompileEnvironment.bPGOProfile)
-			{
-				Logger.LogInformation("Using PGI (profile guided instrumentation).");
-			}
-
-			if (Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization))
-			{
-				if (Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
-				{
-					Logger.LogInformation("Using ThinLTO (link-time optimization).");
-				}
-				else
-				{
-					Logger.LogInformation("Using LTO (link-time optimization).");
-				}
-			}
-
-			if (CompileEnvironment.bUsePIE)
-			{
-				Logger.LogInformation("Using position independent executables (PIE)");
-			}
-
-			if (CompileEnvironment.bUseStackProtection)
-			{
-				Logger.LogInformation("Using stack protection");
-			}
-
-			Logger.LogInformation("------------------------------");
-		}
-
 		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph)
 		{
 			if (ShouldSkipCompile(CompileEnvironment))
@@ -889,14 +882,7 @@ namespace UnrealBuildTool
 			List<string> GlobalArguments = [];
 			GetCompileArguments_Global(CompileEnvironment, GlobalArguments);
 
-			//var BuildPlatform = UEBuildPlatform.GetBuildPlatform(CompileEnvironment.Platform);
-
-			if (!bHasPrintedBuildDetails)
-			{
-				PrintBuildDetails(CompileEnvironment, Logger);
-
-				bHasPrintedBuildDetails = true;
-			}
+			//UEBuildPlatform BuildPlatform = UEBuildPlatform.GetBuildPlatform(CompileEnvironment.Platform);
 
 			// Create a compile action for each source file.
 			CPPOutput Result = new();
@@ -916,7 +902,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Creates an action to archive all the .o files into single .a file
 		/// </summary>
-		public FileItem CreateArchiveAndIndex(LinkEnvironment LinkEnvironment, IActionGraphBuilder Graph, ILogger Logger)
+		public FileItem CreateArchiveAndIndex(LinkEnvironment LinkEnvironment, IActionGraphBuilder Graph)
 		{
 			// Create an archive action
 			Action ArchiveAction = Graph.CreateAction(ActionType.Link);
@@ -933,13 +919,13 @@ namespace UnrealBuildTool
 			ArchiveAction.ProducedItems.Add(OutputFile);
 			ArchiveAction.CommandDescription = "Archive";
 			ArchiveAction.StatusDescription = Path.GetFileName(OutputFile.AbsolutePath);
-			ArchiveAction.CommandArguments += $"{GetArchiveArguments(LinkEnvironment)} \"{OutputFile.AbsolutePath}\"";
+			ArchiveAction.CommandArguments += $"{GetArchiveArguments()} \"{OutputFile.AbsolutePath}\"";
 
 			// Add the input files to a response file, and pass the response file on the command-line.
 			List<string> InputFileNames = [];
 			foreach (FileItem InputFile in LinkEnvironment.InputFiles)
 			{
-				string InputAbsolutePath = InputFile.AbsolutePath.Replace("\\", "/");
+				string InputAbsolutePath = InputFile.AbsolutePath.Replace("\\", "/", StringComparison.Ordinal);
 				InputFileNames.Add($"\"{InputAbsolutePath}\"");
 				ArchiveAction.PrerequisiteItems.Add(InputFile);
 			}
@@ -948,14 +934,15 @@ namespace UnrealBuildTool
 			FileReference ResponsePath = GetResponseFileName(LinkEnvironment, OutputFile);
 			if (!ProjectFileGenerator.bGenerateProjectFiles)
 			{
-				FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponsePath, InputFileNames);
+				ArchiveAction.ResponseFileContents = [.. InputFileNames];
+				FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponsePath, ArchiveAction.ResponseFileContents);
 				ArchiveAction.PrerequisiteItems.Add(ResponseFileItem);
 			}
 			ArchiveAction.CommandArguments += $" @\"{ResponsePath.FullName}\"";
 
 			// Add the additional arguments specified by the environment.
 			ArchiveAction.CommandArguments += LinkEnvironment.AdditionalArguments;
-			ArchiveAction.CommandArguments = ArchiveAction.CommandArguments.Replace("\\", "/");
+			ArchiveAction.CommandArguments = ArchiveAction.CommandArguments.Replace("\\", "/", StringComparison.Ordinal);
 
 			if (BuildHostPlatform.Current.ShellType == ShellType.Sh)
 			{
@@ -980,7 +967,7 @@ namespace UnrealBuildTool
 
 			if (LinkEnvironment.bIsBuildingLibrary || bBuildImportLibraryOnly)
 			{
-				return CreateArchiveAndIndex(LinkEnvironment, Graph, Logger);
+				return CreateArchiveAndIndex(LinkEnvironment, Graph);
 			}
 
 			// Create an action that invokes the linker.
@@ -1038,14 +1025,13 @@ namespace UnrealBuildTool
 			if (Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization) && Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
 			{
 				// Set the weight to number of logical cores as lld can max out the available cores
-				LinkAction.Weight = Utils.GetLogicalProcessorCount();
+				LinkAction.Weight = SystemUtils.GetLogicalProcessorCount();
 
 				// Disallow remote to prevent this long running action from running on an agent if remote linking is enabled
 				LinkAction.bCanExecuteRemotely = false;
 			}
 
 			// because the logic choosing between lld and ld is somewhat messy atm (lld fails to link .DSO due to bugs), make the name of the linker clear
-			LinkAction.CommandDescription += " (lld)";
 			LinkAction.CommandVersion = Info.ClangVersionString;
 			LinkAction.StatusDescription = OutputFile.Location.GetFileName();
 			LinkAction.CacheBucket = GetCacheBucket(TargetRules, LinkEnvironment);
@@ -1091,7 +1077,12 @@ namespace UnrealBuildTool
 					}
 				}
 
-				if ((AdditionalLibrary.Contains("Plugins") || AdditionalLibrary.Contains("Binaries/ThirdParty") || AdditionalLibrary.Contains("Binaries\\ThirdParty")) && Path.GetDirectoryName(AdditionalLibrary) != Path.GetDirectoryName(RealOutputFile.AbsolutePath))
+				if ((
+						AdditionalLibrary.Contains("Plugins", StringComparison.Ordinal) ||
+						AdditionalLibrary.Contains("Binaries/", StringComparison.Ordinal) ||
+						AdditionalLibrary.Contains("Binaries\\", StringComparison.Ordinal)
+					) &&
+					Path.GetDirectoryName(AdditionalLibrary) != Path.GetDirectoryName(RealOutputFile.AbsolutePath))
 				{
 					string RelativePath = new FileReference(AdditionalLibrary).Directory.MakeRelativeTo(RealOutputFile.Location.Directory);
 
@@ -1108,10 +1099,10 @@ namespace UnrealBuildTool
 					}
 
 					// On Windows, MakeRelativeTo can silently fail if the engine and the project are located on different drives
-					if (CrossCompiling() && RelativePath.StartsWith(Unreal.RootDirectory.FullName))
+					if (CrossCompiling() && RelativePath.StartsWith(Unreal.RootDirectory.FullName, StringComparison.Ordinal))
 					{
 						// do not replace directly, but take care to avoid potential double slashes or missed slashes
-						string PathFromRootDir = RelativePath.Replace(Unreal.RootDirectory.FullName, "");
+						string PathFromRootDir = RelativePath.Replace(Unreal.RootDirectory.FullName, "", StringComparison.Ordinal);
 						// Path.Combine doesn't combine these properly
 						RelativePath = ((PathFromRootDir.StartsWith('\\') || PathFromRootDir.StartsWith('/')) ? "..\\..\\.." : "..\\..\\..\\") + PathFromRootDir;
 					}
@@ -1151,10 +1142,10 @@ namespace UnrealBuildTool
 				}
 
 				// On Windows, MakeRelativeTo can silently fail if the engine and the project are located on different drives
-				if (CrossCompiling() && RelativePath.StartsWith(Unreal.RootDirectory.FullName))
+				if (CrossCompiling() && RelativePath.StartsWith(Unreal.RootDirectory.FullName, StringComparison.Ordinal))
 				{
 					// do not replace directly, but take care to avoid potential double slashes or missed slashes
-					string PathFromRootDir = RelativePath.Replace(Unreal.RootDirectory.FullName, "");
+					string PathFromRootDir = RelativePath.Replace(Unreal.RootDirectory.FullName, "", StringComparison.Ordinal);
 					// Path.Combine doesn't combine these properly
 					RelativePath = ((PathFromRootDir.StartsWith('\\') || PathFromRootDir.StartsWith('/')) ? "..\\..\\.." : "..\\..\\..\\") + PathFromRootDir;
 				}
@@ -1199,7 +1190,7 @@ namespace UnrealBuildTool
 					FileReference AdditionalLibraryReference = new(AdditionalLibrary);
 
 					// libcrypto/libssl contain number of functions that are being used in different DSOs. FIXME: generalize?
-					if (LinkEnvironment.bIsBuildingDLL && (AdditionalLibraryReference.FullName.Contains("libcrypto") || AdditionalLibraryReference.FullName.Contains("libssl")))
+					if (LinkEnvironment.bIsBuildingDLL && (AdditionalLibraryReference.FullName.Contains("libcrypto", StringComparison.Ordinal) || AdditionalLibraryReference.FullName.Contains("libssl", StringComparison.Ordinal)))
 					{
 						ResponseLines.Add($"--whole-archive \"{NormalizeCommandLinePath(AdditionalLibraryReference, LinkEnvironment.RootPaths)}\" --no-whole-archive");
 					}
@@ -1223,7 +1214,7 @@ namespace UnrealBuildTool
 					}
 
 					string LibName = Path.GetFileNameWithoutExtension(AdditionalLibrary);
-					if (LibName.StartsWith("lib"))
+					if (LibName.StartsWith("lib", StringComparison.Ordinal))
 					{
 						// Remove lib prefix
 						LibName = LibName[3..];
@@ -1260,7 +1251,8 @@ namespace UnrealBuildTool
 			ResponseLines.Add("--end-group");
 
 			FileReference ResponseFileName = GetResponseFileName(LinkEnvironment, OutputFile);
-			FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, ResponseLines);
+			LinkAction.ResponseFileContents = [.. ResponseLines];
+			FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, LinkAction.ResponseFileContents);
 
 			LinkArguments.Add($"-Wl,@\"{NormalizeCommandLinePath(ResponseFileName, LinkEnvironment.RootPaths)}\"");
 			LinkAction.PrerequisiteItems.Add(ResponseFileItem);
@@ -1285,10 +1277,6 @@ namespace UnrealBuildTool
 				// libc++ and its abi lib
 				LinkArguments.Add("-nodefaultlibs");
 				DirectoryReference LibCxxLibDir = DirectoryReference.Combine(LinuxInfo.BaseLinuxPath!, "lib64");
-				if(PlatformSDK.ForceUseLegacyLibCxx())
-				{
-					LibCxxLibDir = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "lib", "Unix", LinkEnvironment.Architecture.LinuxName);
-				}
 				LinkArguments.Add($"\"{NormalizeCommandLinePath(FileReference.Combine(LibCxxLibDir, "libc++.a"), LinkEnvironment.RootPaths)}\"");
 				LinkArguments.Add($"\"{NormalizeCommandLinePath(FileReference.Combine(LibCxxLibDir, "libc++abi.a"), LinkEnvironment.RootPaths)}\"");
 				LinkArguments.Add("-lm");
@@ -1308,8 +1296,8 @@ namespace UnrealBuildTool
 
 			// Add the additional arguments specified by the environment.
 			LinkArguments.Add(LinkEnvironment.AdditionalArguments);
-			LinkArguments = [.. LinkArguments.Select(x => x.Replace("\\\\", "/"))];
-			LinkArguments = [.. LinkArguments.Select(x => x.Replace("\\", "/"))];
+			LinkArguments = [.. LinkArguments.Select(x => x.Replace("\\\\", "/", StringComparison.Ordinal))];
+			LinkArguments = [.. LinkArguments.Select(x => x.Replace("\\", "/", StringComparison.Ordinal))];
 
 			bool bUseCmdExe = BuildHostPlatform.Current.ShellType == ShellType.Cmd;
 			FileReference ShellBinary = BuildHostPlatform.Current.Shell;
@@ -1318,9 +1306,9 @@ namespace UnrealBuildTool
 			// Linux has issues with scripts and parameter expansion from curely brakets
 			if (!bUseCmdExe)
 			{
-				LinkArguments = [.. LinkArguments.Select(x => x.Replace("{", "'{"))];
-				LinkArguments = [.. LinkArguments.Select(x => x.Replace("}", "}'"))];
-				LinkArguments = [.. LinkArguments.Select(x => x.Replace("$'{", "'${"))]; // fixing $'{ORIGIN}' to be '${ORIGIN}'
+				LinkArguments = [.. LinkArguments.Select(x => x.Replace("{", "'{", StringComparison.Ordinal))];
+				LinkArguments = [.. LinkArguments.Select(x => x.Replace("}", "}'", StringComparison.Ordinal))];
+				LinkArguments = [.. LinkArguments.Select(x => x.Replace("$'{", "'${", StringComparison.Ordinal))]; // fixing $'{ORIGIN}' to be '${ORIGIN}'
 			}
 
 			string LinkScriptName = String.Format((bUseCmdExe ? "Link-{0}.bat" : "Link-{0}.sh"), OutputFile.Location.GetFileName());
@@ -1330,7 +1318,8 @@ namespace UnrealBuildTool
 
 			{
 				FileReference LinkResponseFileName = GetResponseFileName(LinkEnvironment, FileItem.GetItemByFileReference(FileReference.Combine(OutputFile.Location.Directory, $"{OutputFile.Name}.link")));
-				FileItem LinkResponseFileItem = Graph.CreateIntermediateTextFile(LinkResponseFileName, LinkArguments);
+				LinkAction.ResponseFileContents = [.. LinkArguments];
+				FileItem LinkResponseFileItem = Graph.CreateIntermediateTextFile(LinkResponseFileName, LinkAction.ResponseFileContents);
 				LinkAction.PrerequisiteItems.Add(LinkResponseFileItem);
 
 				StringWriter LinkWriter = new();
@@ -1393,7 +1382,7 @@ namespace UnrealBuildTool
 				RelinkAction.RootPaths = LinkEnvironment.RootPaths;
 				RelinkAction.WorkingDirectory = LinkAction.WorkingDirectory;
 				RelinkAction.StatusDescription = LinkAction.StatusDescription;
-				RelinkAction.CommandDescription = LinkAction.CommandDescription.Replace("Link", "Relink");
+				RelinkAction.CommandDescription = LinkAction.CommandDescription.Replace("Link", "Relink", StringComparison.Ordinal);
 				RelinkAction.bCanExecuteRemotely = false;
 				RelinkAction.CacheBucket = GetCacheBucket(TargetRules, LinkEnvironment);
 				RelinkAction.ArtifactMode = ArtifactMode.Enabled;
@@ -1426,10 +1415,11 @@ namespace UnrealBuildTool
 					}
 
 					// should be the same as RelinkedFileRef
-					RelinkArguments = [.. RelinkArguments.Select(x => x.Replace(LinkOutputFileString, RelinkedFileString))];
+					RelinkArguments = [.. RelinkArguments.Select(x => x.Replace(LinkOutputFileString, RelinkedFileString, StringComparison.Ordinal))];
 
 					FileReference RelinkResponseFileName = GetResponseFileName(LinkEnvironment, FileItem.GetItemByFileReference(FileReference.Combine(OutputFile.Location.Directory, $"{OutputFile.Name}.relink")));
-					FileItem RelinkResponseFileItem = Graph.CreateIntermediateTextFile(RelinkResponseFileName, RelinkArguments);
+					RelinkAction.ResponseFileContents = [.. RelinkArguments];
+					FileItem RelinkResponseFileItem = Graph.CreateIntermediateTextFile(RelinkResponseFileName, RelinkAction.ResponseFileContents);
 					RelinkAction.PrerequisiteItems.Add(RelinkResponseFileItem);
 
 					if (bUseCmdExe)
@@ -1518,8 +1508,8 @@ namespace UnrealBuildTool
 			{
 				// starting with clang 16.x the directory naming changed to include major version only
 				string ClangVersionString = (Info.ClangVersion.Major >= 16) ? Info.ClangVersion.Major.ToString() : Info.ClangVersion.ToString();
-				ExtraArguments.Add($"-isystem {System.IO.Path.Combine(InternalSdkPath, "lib", "clang", ClangVersionString, "include").Replace("\\", "/")}");
-				ExtraArguments.Add($"-isystem {System.IO.Path.Combine(InternalSdkPath, "usr", "include").Replace("\\", "/")}");
+				ExtraArguments.Add($"-isystem {System.IO.Path.Combine(InternalSdkPath, "lib", "clang", ClangVersionString, "include").Replace("\\", "/", StringComparison.Ordinal)}");
+				ExtraArguments.Add($"-isystem {System.IO.Path.Combine(InternalSdkPath, "usr", "include").Replace("\\", "/", StringComparison.Ordinal)}");
 			}
 		}
 

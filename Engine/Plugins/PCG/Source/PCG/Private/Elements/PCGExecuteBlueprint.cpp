@@ -431,7 +431,9 @@ TArray<FPCGSettingsOverridableParam> UPCGBlueprintSettings::GatherOverridablePar
 	{
 		PCGSettingsHelpers::FPCGGetAllOverridableParamsConfig Config;
 		Config.bExcludeSuperProperties = true;
-		Config.ExcludePropertyFlags = CPF_DisableEditOnInstance | CPF_EditConst | CPF_BlueprintReadOnly;
+		Config.bExtractArrays = true;
+		Config.MaxContainersNum = 1; // Do not support more than 1 container deep.
+		Config.ShouldKeepPropertyFunc = [](const FProperty* InProperty, int32) { return InProperty && !InProperty->HasAnyPropertyFlags(CPF_DisableEditOnInstance | CPF_EditConst | CPF_BlueprintReadOnly); };
 		OverridableParams.Append(PCGSettingsHelpers::GetAllOverridableParams(BPClass, Config));
 	}
 
@@ -583,7 +585,7 @@ void FPCGExecuteBlueprintElement::PostExecuteInternal(FPCGContext* InContext) co
 				if (Output.Data->HasAnyInternalFlags(EInternalObjectFlags::Async) && !Context->ContainsAsyncObject(Output.Data) && !InputObjects.Contains(Output.Data))
 				{
 					Output.Data->ClearInternalFlags(EInternalObjectFlags::Async);
-					ForEachObjectWithOuter(Output.Data, [](UObject* SubObject) { SubObject->ClearInternalFlags(EInternalObjectFlags::Async); }, true);
+					ForEachObjectWithOuter(Output.Data, [](UObject* SubObject) { SubObject->ClearInternalFlags(EInternalObjectFlags::Async); }, EGetObjectsFlags::IncludeNestedObjects);
 				}
 
 				auto ReOuterToTransientPackageIfCreatedFromThis = [Context](UObject* InObject)

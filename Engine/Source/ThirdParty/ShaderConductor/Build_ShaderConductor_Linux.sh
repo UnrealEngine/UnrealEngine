@@ -108,7 +108,7 @@ BuildShaderConductor()
 
   SET(CMAKE_CXX_COMPILER          \${CMAKE_SYSROOT}/bin/clang++)
   SET(CMAKE_CXX_COMPILER_TARGET   \${ARCHITECTURE_TRIPLE})
-  SET(CMAKE_CXX_FLAGS             "-std=c++1z -fms-extensions")
+  SET(CMAKE_CXX_FLAGS             "-std=c++1z -fms-extensions -Wno-invalid-specialization")
   # https://stackoverflow.com/questions/25525047/cmake-generator-expression-differentiate-c-c-code
   add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-nostdinc++>)
 

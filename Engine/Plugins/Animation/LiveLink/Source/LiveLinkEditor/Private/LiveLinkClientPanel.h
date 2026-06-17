@@ -50,27 +50,22 @@ class SLiveLinkClientPanel : public SCompoundWidget, public FGCObject, public FE
 
 private:
 	// Controls whether the editor performance throttling warning should be visible
-	UE_API EVisibility ShowEditorPerformanceThrottlingWarning() const;
+	EVisibility ShowEditorPerformanceThrottlingWarning() const;
 
 	// Handle disabling of editor performance throttling
-	UE_API FReply DisableEditorPerformanceThrottling();
+	FReply DisableEditorPerformanceThrottling();
 
 	// Return the message count text
-	UE_API FText GetMessageCountText() const;
+	FText GetMessageCountText() const;
 
 	// Return the occurrence count and last time occurred text
-	UE_API FText GetSelectedMessageOccurrenceText() const;
-
-	UE_API int32 GetDetailWidgetIndex() const;
-	
-	// Handler for the subject tree context menu opening
-	UE_API TSharedPtr<SWidget> OnOpenVirtualSubjectContextMenu();
+	FText GetSelectedMessageOccurrenceText() const;
 
 	// Returns whether the panel is in read only mode or not.
-	UE_API bool IsInReadOnlyMode() const;
+	bool IsInReadOnlyMode() const;
 
 	/** Get widget visibility according to whether the panel is in read-only mode. */
-	UE_API EVisibility GetVisibilityBasedOnReadOnly() const;
+	EVisibility GetVisibilityBasedOnReadOnly() const;
 
 private:
 	// Handles callback connections between the sources, subjects and details views

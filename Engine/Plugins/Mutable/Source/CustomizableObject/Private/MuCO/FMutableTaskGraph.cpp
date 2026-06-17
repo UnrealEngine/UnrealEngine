@@ -21,7 +21,7 @@ static TAutoConsoleVariable<float> CVarMutableTaskLowPriorityMaxWaitTime(
 
 static TAutoConsoleVariable<float> CVarGameThreadTaskMaxTime(
 	TEXT("mutable.GameThreadTaskMaxTime"),
-	0.5 / 1000.0, // 0.5ms
+	0.5f / 1000.0f, // 0.5ms
 	TEXT("Max time Mutable can execute Game Thread Task each tick. A single task may take longer than the specified time."),
 	ECVF_Scalability);
 
@@ -31,18 +31,11 @@ static TAutoConsoleVariable<bool> CVarEnableMutableTaskLowPriority(
 	TEXT("Enable or disable Mutable Tasks with Low priority. If disabled, all task will have the same priority. "),
 	ECVF_Scalability);
 
-
-/** Status of the Mutable Thread lock. Only used for Insights Regions. */
-enum class ERegionLockStatus
-{
-	Requested,
-	Locked,
-	Unlocked // No region.
-};
-
-
-/** What Insights Region we are currently showing. Used only for debug. */
-static ERegionLockStatus RegionLockStatus;
+TAutoConsoleVariable<bool> CVarEnableParallelUpdates(
+	TEXT("mutable.EnableParallelUpdates"),
+	true,
+	TEXT("Allow initial generation, Mips and LODs to be run in parallel."),
+	ECVF_Scalability);
 
 
 bool FMutableTaskGraph::FGameThreadTask::AreDependenciesComplete() const
@@ -59,37 +52,83 @@ bool FMutableTaskGraph::FGameThreadTask::AreDependenciesComplete() const
 }
 
 
-FMutableTaskGraph::FMutableTaskGraph()
-{
-	MutableThreadUnlockEvent.Trigger();
-}
-
-
 FMutableTaskGraph::~FMutableTaskGraph()
 {
 	GameThreadTasks.Empty();
 }
 
 
-void FMutableTaskGraph::AddGameThreadTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, bool bLockMutableThread, const TArray<UE::Tasks::FTask>& Prerequisites)
+void FMutableTaskGraph::AddGameThreadTask(const TCHAR* DebugName, TUniqueFunction<void(float)>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites)
 {
-	GameThreadTasks.Enqueue({ DebugName, Forward<TUniqueFunction<void()>>(TaskBody), Prerequisites, bLockMutableThread });
+	GameThreadTasks.Enqueue({ DebugName, Forward<TUniqueFunction<void(float)>>(TaskBody), Prerequisites });
 }
 
 
 UE::Tasks::FTask FMutableTaskGraph::AddMutableThreadTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& InPrerequisites)
 {
-	FScopeLock Lock(&MutableTaskLock);
+	if (CVarEnableParallelUpdates.GetValueOnAnyThread())
+	{
+		return AddGenerationTask(DebugName, Forward<TUniqueFunction<void()>>(TaskBody), InPrerequisites);
+	}
+	else
+	{
+		FScopeLock Lock(&MutableTaskLock);
 
-	TArray<UE::Tasks::FTask, TInlineAllocator<2>> Prerequisites = LastMutableTask.IsValid() 
-		? TArray<UE::Tasks::FTask, TInlineAllocator<2>>{LastMutableTask, MutableThreadUnlockEvent } 
-		: TArray<UE::Tasks::FTask, TInlineAllocator<2>>{};
+		TArray<UE::Tasks::FTask, TInlineAllocator<1>> Prerequisites = LastMutableTask.IsValid() ?
+			TArray<UE::Tasks::FTask, TInlineAllocator<1>>{ LastMutableTask } :
+			TArray<UE::Tasks::FTask, TInlineAllocator<1>>{};
+
+		Prerequisites.Append(InPrerequisites);
+	
+		LastMutableTask = UE::Tasks::Launch(DebugName, Forward<TUniqueFunction<void()>>(TaskBody), Prerequisites, TASKGRAPH_PRIORITY);
+	
+		return LastMutableTask;
+	}
+}
+
+
+UE::Tasks::FTask FMutableTaskGraph::AddGenerationTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& InPrerequisites)
+{
+	FScopeLock Lock(&CriticalSectionLastGenerationTask);
+	
+	TArray<UE::Tasks::FTask, TInlineAllocator<1>> Prerequisites = LastMutableTask.IsValid() 
+		? TArray<UE::Tasks::FTask, TInlineAllocator<1>>{ LastMutableTask } 
+		: TArray<UE::Tasks::FTask, TInlineAllocator<1>>{};
 
 	Prerequisites.Append(InPrerequisites);
 	
-	LastMutableTask = UE::Tasks::Launch(DebugName, Forward<TUniqueFunction<void()>>(TaskBody), Prerequisites, TASKGRAPH_PRIORITY);
+	LastGenerationTask = UE::Tasks::Launch(DebugName, Forward<TUniqueFunction<void()>>(TaskBody), Prerequisites, TASKGRAPH_PRIORITY);
+	return LastGenerationTask;
+}
+
+
+UE::Tasks::FTask FMutableTaskGraph::AddImageStreamingTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& InPrerequisites)
+{
+	FScopeLock Lock(&CriticalSectionLastImageStreaming);
 	
-	return LastMutableTask;
+	TArray<UE::Tasks::FTask, TInlineAllocator<1>> Prerequisites = LastImageStreamingTask.IsValid() 
+		? TArray<UE::Tasks::FTask, TInlineAllocator<1>>{ LastImageStreamingTask } 
+		: TArray<UE::Tasks::FTask, TInlineAllocator<1>>{};
+
+	Prerequisites.Append(InPrerequisites);
+  
+	LastImageStreamingTask = UE::Tasks::Launch(DebugName, Forward<TUniqueFunction<void()>>(TaskBody), Prerequisites, TASKGRAPH_PRIORITY);
+	return LastImageStreamingTask;
+}
+
+
+UE::Tasks::FTask FMutableTaskGraph::AddMeshStreamingTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& InPrerequisites)
+{
+	FScopeLock Lock(&CriticalSectionLastMeshStreamingTask);
+	
+	TArray<UE::Tasks::FTask, TInlineAllocator<1>> Prerequisites = LastMeshStreamingTask.IsValid() 
+		? TArray<UE::Tasks::FTask, TInlineAllocator<1>>{ LastMeshStreamingTask } 
+		: TArray<UE::Tasks::FTask, TInlineAllocator<1>>{};
+
+	Prerequisites.Append(InPrerequisites);
+	
+	LastMeshStreamingTask = UE::Tasks::Launch(DebugName, Forward<TUniqueFunction<void()>>(TaskBody), Prerequisites, TASKGRAPH_PRIORITY);
+	return LastMeshStreamingTask;
 }
 
 
@@ -131,12 +170,6 @@ bool FMutableTaskGraph::CancelMutableThreadTaskLowPriority(uint32 Id)
 	return false;
 }
 
-
-void FMutableTaskGraph::AddAnyThreadTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody) const
-{
-	UE::Tasks::Launch(DebugName, MoveTemp(TaskBody));
-}
-	
 
 void FMutableTaskGraph::WaitForMutableTasks()
 {
@@ -260,7 +293,7 @@ void FMutableTaskGraph::TryLaunchMutableTaskLowPriority(bool bFromMutableTask)
 
 	if (bTimeLimit)
 	{
-		UE_LOG(LogMutable, Verbose, TEXT("Low Priority Mutable Task launched due to time limit (%f)! Waited for: %f"), TimeLimit, TimeElapsed)
+		UE_LOGF(LogMutable, Verbose, "Low Priority Mutable Task launched due to time limit (%f)! Waited for: %f", TimeLimit, TimeElapsed)
 	}
 }
 
@@ -288,10 +321,13 @@ void FMutableTaskGraph::TryLaunchGameThreadTask()
 {
 	MUTABLE_CPUPROFILER_SCOPE(AdvanceCurrentOperation);
 
-	double CurrentTime = FPlatformTime::Seconds(); 
-	const double EndTime = CurrentTime + CVarGameThreadTaskMaxTime.GetValueOnGameThread();
+	const double TickTime = CVarGameThreadTaskMaxTime.GetValueOnGameThread();
+	
+	const double StartTime = FPlatformTime::Seconds();
+	double RemainingTime = TickTime;
+	bool bLoop = true;
 
-	while (CurrentTime < EndTime)
+	while (bLoop)
 	{
 		const FGameThreadTask* PendingTask = GameThreadTasks.Peek();
 		if (!PendingTask)
@@ -303,137 +339,32 @@ void FMutableTaskGraph::TryLaunchGameThreadTask()
 		{
 			break;
 		}
-
-		if (PendingTask->bLockMutableThread)
-		{
-			AsyncLockMutableThread();
-
-			if (!IsMutableThreadLocked())
-			{
-				break;
-			}
-		}
-	
+		
 		FGameThreadTask CurrentTask;
 		GameThreadTasks.Dequeue(CurrentTask); // Dequeue now since current task can enqueue new tasks.
 
 		// Careful! From this point, PendingTask is no longer valid.
-		
-		CurrentTask.Body();
 
-		CurrentTime = FPlatformTime::Seconds(); 
+		CurrentTask.Body(RemainingTime);
+
+		RemainingTime = TickTime - (FPlatformTime::Seconds() - StartTime);
+		bLoop = RemainingTime > 0.0;
 	}
-
-	UnlockMutableThread();
 }
 
 
-int32 FMutableTaskGraph::Tick()
+void FMutableTaskGraph::Tick()
 {
 	check(IsInGameThread())
 
 	TryLaunchGameThreadTask();
 	
 	TryLaunchMutableTaskLowPriority(false);
+}
 
-	
+
+int32 FMutableTaskGraph::GetRemainingWork() const
+{
 	return !IsTaskCompleted(LastMutableTask) + !IsTaskCompleted(LastMutableTaskLowPriority) + QueueMutableTasksLowPriority.Num() + !GameThreadTasks.IsEmpty();
-}
-
-
-void UpdateRegions(ERegionLockStatus NewRegionLockStatus)
-{
-	if (RegionLockStatus == NewRegionLockStatus)
-	{
-		return;
-	}
-
-	// End current region.
-	switch (RegionLockStatus)
-	{
-	case ERegionLockStatus::Requested:
-		TRACE_END_REGION(UE_MUTABLE_THREAD_REQUEST_LOCK);
-		break;
-	case ERegionLockStatus::Locked:
-		TRACE_END_REGION(UE_MUTABLE_THREAD_LOCK);
-		break;
-	case ERegionLockStatus::Unlocked:
-		break;
-	default:
-		unimplemented();
-	}
-
-	// Start new region.
-	switch (NewRegionLockStatus)
-	{
-	case ERegionLockStatus::Requested:
-		TRACE_BEGIN_REGION(UE_MUTABLE_THREAD_REQUEST_LOCK);
-		break;
-	case ERegionLockStatus::Locked:
-		TRACE_BEGIN_REGION(UE_MUTABLE_THREAD_LOCK);
-		break;
-	case ERegionLockStatus::Unlocked:
-		break;
-	default:
-		unimplemented();
-	}
-
-	RegionLockStatus = NewRegionLockStatus;
-}
-
-
-void FMutableTaskGraph::AsyncLockMutableThread()
-{
-	MUTABLE_CPUPROFILER_SCOPE(FMutableTaskGraph::AsyncLockMutableThread)
-
-	FScopeLock Lock(&MutableTaskLock);
-	
-	if (!MutableThreadUnlockEvent.IsCompleted()) // Locking already in progress.
-	{
-		return;
-	}
-
-	UpdateRegions(ERegionLockStatus::Requested);
-
-	LastMutableTaskBeforeLock = LastMutableTask;
-	MutableThreadUnlockEvent = UE::Tasks::FTaskEvent(UE_SOURCE_LOCATION);
-}
-
-
-bool FMutableTaskGraph::IsMutableThreadLockedNoLock() const
-{
-	return !MutableThreadUnlockEvent.IsCompleted() && LastMutableTaskBeforeLock.IsCompleted();
-}
-
-
-bool FMutableTaskGraph::IsMutableThreadLocked() const
-{
-	MUTABLE_CPUPROFILER_SCOPE(FMutableTaskGraph::IsMutableThreadLocked)
-
-	FScopeLock Lock(&MutableTaskLock);
-
-	const bool bLocked = IsMutableThreadLockedNoLock();
-
-	UpdateRegions(bLocked ? ERegionLockStatus::Locked : RegionLockStatus);
-	
-	return bLocked;
-}
-
-
-void FMutableTaskGraph::UnlockMutableThread()
-{
-	MUTABLE_CPUPROFILER_SCOPE(FMutableTaskGraph::UnlockMutableThread)
-	
-	FScopeLock Lock(&MutableTaskLock);
-
-	if (!IsMutableThreadLockedNoLock())
-	{
-		return;
-	}
-	
-	UpdateRegions(ERegionLockStatus::Unlocked);
-	
-	LastMutableTaskBeforeLock = {};
-	MutableThreadUnlockEvent.Trigger();
 }
 

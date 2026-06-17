@@ -41,7 +41,6 @@
 #include "EngineModule.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "Components/LineBatchComponent.h"
 #include "SEditorViewport.h"
 #include "AssetEditorModeManager.h"
 #include "PixelInspectorModule.h"
@@ -53,16 +52,15 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "EditorBuildUtils.h"
 #include "AudioDevice.h"
-#include "Editor/EditorPerformanceSettings.h"
 #include "Elements/Framework/TypedElementViewportInteraction.h"
 #include "ImageWriteQueue.h"
-#include "DebugViewModeHelpers.h"
-#include "RayTracingDebugVisualizationMenuCommands.h"
 #include "Misc/ScopedSlowTask.h"
 #include "UnrealEngine.h"
 #include "BufferVisualizationData.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "NaniteVisualizationData.h"
 #include "LumenVisualizationData.h"
+#include "MegaLightsVisualizationData.h"
 #include "RayTracingVisualizationData.h"
 #include "SubstrateVisualizationData.h"
 #include "GroomVisualizationData.h"
@@ -90,6 +88,7 @@
 #include "ViewportInteractions/ViewportInteraction.h"
 #include "WorldPartition/WorldPartition.h"
 #include "RenderViewportFeedback.h"
+#include "Slate/SceneViewport.h"
 
 #define LOCTEXT_NAMESPACE "EditorViewportClient"
 
@@ -135,12 +134,6 @@ static TAutoConsoleVariable<int32> CVarEditorViewGPUMirrorTest(
 	TEXT("difficult, due to lack of interactivity, and multiple scene renders happening per frame.\n"),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarEditorViewportManualOrthographicDepthControl(
-	TEXT("r.Editor.ManualOrthoDepth"),
-	1,
-	TEXT("Enable or disable the new orthographic depth tools."),
-	ECVF_RenderThreadSafe);
-
 static bool GetDefaultLowDPIPreviewValue()
 {
 	static auto CVarEditorViewportHighDPIPtr = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Editor.Viewport.HighDPI"));
@@ -148,16 +141,53 @@ static bool GetDefaultLowDPIPreviewValue()
 }
 
 /**
- * Returns true if any viewport interaction of the specified type is active
+ * Returns true if a viewport interaction with the specified name is enabled and able to act 
+ */
+bool IsViewportInteractionEnabled(const FEditorModeTools* InModeTools, FName InViewportInteraction)
+{
+	if (InModeTools)
+	{
+		if (UViewportInteractionsBehaviorSource* InputToolsBehaviorSource = InModeTools->GetInteractiveToolsContext()->GetViewportInteractionsBehaviorSource())
+		{
+			if (UViewportInteraction* Interaction = InputToolsBehaviorSource->FindInteraction(InViewportInteraction))
+			{
+				return Interaction->IsEnabled();
+			}
+		}
+	}
+
+	return false;
+}
+
+/**
+ * Returns true if a viewport interaction with the specified name is active and currently acting 
  */
 bool IsViewportInteractionActive(const FEditorModeTools* InModeTools, FName InViewportInteraction)
 {
 	if (InModeTools)
 	{
-		if (UViewportInteractionsBehaviorSource* InputToolsBehaviorSource =
-				InModeTools->GetInteractiveToolsContext()->GetViewportInteractionsBehaviorSource())
+		if (UViewportInteractionsBehaviorSource* InputToolsBehaviorSource = InModeTools->GetInteractiveToolsContext()->GetViewportInteractionsBehaviorSource())
 		{
-			return InputToolsBehaviorSource->IsViewportInteractionActive(InViewportInteraction);
+			if (UViewportInteraction* Interaction = InputToolsBehaviorSource->FindInteraction(InViewportInteraction))
+			{
+				return Interaction->IsActive();
+			}
+		}
+	}
+
+	return false;
+}
+
+/**
+ * Returns true if any viewport interaction in the specified group is enabled and able to act. 
+ */
+bool IsViewportInteractionGroupEnabled(const FEditorModeTools* InModeTools, FName InViewportInteractionGroup)
+{
+	if (InModeTools)
+	{
+		if (UViewportInteractionsBehaviorSource* InputToolsBehaviorSource = InModeTools->GetInteractiveToolsContext()->GetViewportInteractionsBehaviorSource())
+		{
+			return InputToolsBehaviorSource->IsAnyInteractionInGroupEnabled(InViewportInteractionGroup);\
 		}
 	}
 
@@ -252,13 +282,10 @@ public:
 FViewportCursorLocation::FViewportCursorLocation(const FSceneView* View, FEditorViewportClient* InViewportClient, int32 X, int32 Y, const bool bInClampToBounds)
 	: Origin(ForceInit), Direction(ForceInit), CursorPos(X, Y)
 {
-	const FVector4 ScreenPos =
-		bInClampToBounds
-		? View->CursorToScreen(static_cast<float>(X), static_cast<float>(Y), 0)
-		: View->PixelToScreen(static_cast<float>(X), static_cast<float>(Y), 0);
+	const FVector4 ScreenPos = View->CursorToScreen(static_cast<float>(X), static_cast<float>(Y), 0.0f, bInClampToBounds);
 
-	const FMatrix InvViewMatrix = View->ViewMatrices.GetInvViewMatrix();
-	const FMatrix InvProjMatrix = View->ViewMatrices.GetInvProjectionMatrix();
+	const FMatrix InvViewMatrix = View->ViewMatrices.GetViewToWorld();
+	const FMatrix InvProjMatrix = View->ViewMatrices.GetClipToView();
 
 	const double ScreenX = ScreenPos.X;
 	const double ScreenY = ScreenPos.Y;
@@ -481,6 +508,7 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 	, CurrentBufferVisualizationMode(NAME_None)
 	, CurrentNaniteVisualizationMode(NAME_None)
 	, CurrentLumenVisualizationMode(NAME_None)
+	, CurrentMegaLightsVisualizationMode(NAME_None)
 	, CurrentSubstrateVisualizationMode(NAME_None)
 	, CurrentGroomVisualizationMode(NAME_None)
 	, CurrentVirtualShadowMapVisualizationMode(NAME_None)
@@ -645,7 +673,7 @@ FEditorViewportClient::~FEditorViewportClient()
 
 	if(Viewport)
 	{
-		UE_LOG(LogEditorViewport, Fatal, TEXT("Viewport != nullptr in FEditorViewportClient destructor."));
+		UE_LOGF(LogEditorViewport, Fatal, "Viewport != nullptr in FEditorViewportClient destructor.");
 	}
 
 	if(GEditor)
@@ -667,6 +695,13 @@ FEditorViewportClient::~FEditorViewportClient()
 	
 	FCoreUObjectDelegates::OnObjectTransacted.RemoveAll(this);
 	FEditorDelegates::MapChange.RemoveAll(this);
+}
+
+FEditorViewportClient::FColorChannelMaskParams::FColorChannelMaskParams()
+	: ColorChannelMask(EColorChannelMask::All)
+	, bInvertAlphaChannelMask(false)
+	, bDrawAlphaBlendedCheckerboard(false)
+{
 }
 
 FLevelEditorViewportClient::FRealtimeOverride::FRealtimeOverride(bool bInIsRealtime, FText InSystemDisplayName)
@@ -971,39 +1006,36 @@ void FEditorViewportClient::FocusViewportOnBox( const FBox& BoundingBox, bool bI
 		}
 		else
 		{
-			if (SupportsManualOrthographicDepthControl())
+			const FVector StartingLocation = ViewTransform.GetLocation();
+			const FVector Forward = GetForwardVector();
+				
+			// Adjust the camera by the current forward instantly
+			const FVector LocationDelta = Position - StartingLocation;
+			const FVector ForwardLocationDelta = LocationDelta.ProjectOnToNormal(Forward);
+			ViewTransform.SetLocation(StartingLocation + ForwardLocationDelta);
+				
+			// Adjust the near & far planes so that they remain fixed in world space
+			const double ForwardDelta = ForwardLocationDelta.Dot(Forward);
+				
+			if (OrthographicNearPlane.IsSet())
 			{
-				const FVector StartingLocation = ViewTransform.GetLocation();
-				const FVector Forward = GetForwardVector();
+				OrthographicNearPlane = OrthographicNearPlane.GetValue() - ForwardDelta;
+			}
 				
-				// Adjust the camera by the current forward instantly
-				const FVector LocationDelta = Position - StartingLocation;
-				const FVector ForwardLocationDelta = LocationDelta.ProjectOnToNormal(Forward);
-				ViewTransform.SetLocation(StartingLocation + ForwardLocationDelta);
+			if (OrthographicFarPlane.IsSet())
+			{
+				OrthographicFarPlane = OrthographicFarPlane.GetValue() - ForwardDelta;
+			}
 				
-				// Adjust the near & far planes so that they remain fixed in world space
-				const double ForwardDelta = ForwardLocationDelta.Dot(Forward);
-				
-				if (OrthographicNearPlane.IsSet())
-				{
-					OrthographicNearPlane = OrthographicNearPlane.GetValue() - ForwardDelta;
-				}
-				
+			if (GetClipToSelectionOnFocus())
+			{
+				// Shift the orthographic near view plane back so that it is just before the object
+				OrthographicNearPlane = -Radius;
+					
+				// Ensure the orthographic far view plane can display the object
 				if (OrthographicFarPlane.IsSet())
 				{
-					OrthographicFarPlane = OrthographicFarPlane.GetValue() - ForwardDelta;
-				}
-				
-				if (GetClipToSelectionOnFocus())
-				{
-					// Shift the orthographic near view plane back so that it is just before the object
-					OrthographicNearPlane = -Radius;
-					
-					// Ensure the orthographic far view plane can display the object
-					if (OrthographicFarPlane.IsSet())
-					{
-						OrthographicFarPlane = FMath::Max(OrthographicFarPlane.GetValue(), Radius);
-					}
+					OrthographicFarPlane = FMath::Max(OrthographicFarPlane.GetValue(), Radius);
 				}
 			}
 		
@@ -1156,9 +1188,14 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 	TimeForForceRedraw = 0.0;
 
 	bool bConstrainAspectRatio = bUseControllingActorViewInfo && ControllingActorViewInfo.bConstrainAspectRatio;
-	if (GEditor != nullptr && GEditor->IsFeatureLevelPreviewActive() && GEditor->GetAllowConstrainedAspectRatioInPreview())
+	if (GEditor != nullptr && GEditor->IsPreviewPlatformActive() && GEditor->GetAllowConstrainedAspectRatioInPreview())
 	{
-		FSlateApplication::Get().OnConstrainedAspectRatioChanged.Broadcast(GEditor->PreviewPlatform.GetConstrainedAspectRatio());
+		float PlatformAspectRatio = GEditor->PreviewPlatform.GetConstrainedAspectRatio();
+		if (GEditor->GetFlipConstrainedAspectRatioInPreview() && PlatformAspectRatio != 0.f)
+		{
+			PlatformAspectRatio = 1 / PlatformAspectRatio;
+		}
+		FSlateApplication::Get().OnConstrainedAspectRatioChanged.Broadcast(PlatformAspectRatio);
 	}
 	else
 	{
@@ -1239,28 +1276,14 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 					// Avoid zero ViewFOV's which cause divide by zero's in projection matrix
 					const float MatrixFOV = FMath::Max(0.001f, ModifiedViewFOV) * (float)PI / 360.0f;
 
-				    if ((bool)ERHIZBuffer::IsInverted)
-				    {
-					    ViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(
-						    MatrixFOV,
-						    MatrixFOV,
-						    1.0f,
-						    AspectRatio,
-						    MinZ,
-						    MaxZ
-						    );
-				    }
-				    else
-				    {
-					    ViewInitOptions.ProjectionMatrix = FPerspectiveMatrix(
-						    MatrixFOV,
-						    MatrixFOV,
-						    1.0f,
-						    AspectRatio,
-						    MinZ,
-						    MaxZ
-						    );
-				    }
+					ViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(
+						MatrixFOV,
+						MatrixFOV,
+						1.0f,
+						AspectRatio,
+						MinZ,
+						MaxZ
+						);
 			    }
 			    else
 			    {
@@ -1296,35 +1319,19 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 						MatrixFOV = FMath::Max(0.001f, ModifiedViewFOV) * (float)UE_PI / 360.0f;
 					}
 
-				    if ((bool)ERHIZBuffer::IsInverted)
-				    {
-					    ViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(
-						    MatrixFOV,
-						    MatrixFOV,
-						    XAxisMultiplier,
-						    YAxisMultiplier,
-						    MinZ,
-						    MaxZ
-						    );
-				    }
-				    else
-				    {
-					    ViewInitOptions.ProjectionMatrix = FPerspectiveMatrix(
-						    MatrixFOV,
-						    MatrixFOV,
-						    XAxisMultiplier,
-						    YAxisMultiplier,
-						    MinZ,
-						    MaxZ
-						    );
-				    }
+					ViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(
+						MatrixFOV,
+						MatrixFOV,
+						XAxisMultiplier,
+						YAxisMultiplier,
+						MinZ,
+						MaxZ
+						);
 			    }
 			}
 		}
 		else
 		{
-			static_assert((bool)ERHIZBuffer::IsInverted, "Check all the Rotation Matrix transformations!");
-
 			//The divisor for the matrix needs to match the translation code.
 			const float Zoom = GetOrthoUnitsPerPixel(Viewport);
 			float OrthoWidth = FMath::Clamp(Zoom * ViewportSize.X/2.0f, 0.0f, UE_LARGE_HALF_WORLD_MAX);
@@ -1396,72 +1403,49 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 			FMatrix::FReal ZScale = 0.5f / UE_OLD_WORLD_MAX;
 			FMatrix::FReal ZOffset = UE_OLD_WORLD_MAX;
 			
-			if (SupportsManualOrthographicDepthControl())
+			//Only lit mode render passes require the restricted depth, so wireframe and unlit can just use the standard path
+			bool bShouldCalculateDepthRange = ViewFamily->ViewMode > VMI_Unlit;
+
+			FMinimalViewInfo CalculatePlanesViewInfo;
+			CalculatePlanesViewInfo.Rotation = ViewInitOptions.ViewRotationMatrix.Rotator();
+			CalculatePlanesViewInfo.AspectRatio = AspectRatio;
+			CalculatePlanesViewInfo.bConstrainAspectRatio = false;
+			CalculatePlanesViewInfo.ProjectionMode = ECameraProjectionMode::Orthographic;
+			CalculatePlanesViewInfo.OrthoWidth = OrthoWidth;
+			CalculatePlanesViewInfo.bAutoCalculateOrthoPlanes = bShouldCalculateDepthRange;
+			CalculatePlanesViewInfo.AutoPlaneShift = 0.0f;
+			CalculatePlanesViewInfo.bUpdateOrthoPlanes = bShouldCalculateDepthRange;
+
+			CalculatePlanesViewInfo.bUseCameraHeightAsViewTarget = false;
+			CalculatePlanesViewInfo.OrthoNearClipPlane = -UE_OLD_WORLD_MAX;
+			CalculatePlanesViewInfo.OrthoFarClipPlane = UE_OLD_WORLD_MAX;
+
+			SDepthBar::FDepthSpace DepthSpace(GetViewLocation(), GetForwardVector(), GetWorldBounds());
+
+			if (OrthographicNearPlane.IsSet())
 			{
-				FMinimalViewInfo CalculatePlanesViewInfo;
-				CalculatePlanesViewInfo.Rotation = ViewInitOptions.ViewRotationMatrix.Rotator();
-				CalculatePlanesViewInfo.AspectRatio = AspectRatio;
-				CalculatePlanesViewInfo.bConstrainAspectRatio = false;
-
-				CalculatePlanesViewInfo.ProjectionMode = ECameraProjectionMode::Orthographic;				
-				CalculatePlanesViewInfo.OrthoWidth = OrthoWidth;
-				CalculatePlanesViewInfo.bAutoCalculateOrthoPlanes = true;
-				CalculatePlanesViewInfo.AutoPlaneShift = 0.0f;
-				CalculatePlanesViewInfo.bUpdateOrthoPlanes = true;
-				CalculatePlanesViewInfo.bUseCameraHeightAsViewTarget = false;
-				CalculatePlanesViewInfo.OrthoNearClipPlane = -UE_OLD_WORLD_MAX;
-				CalculatePlanesViewInfo.OrthoFarClipPlane = UE_OLD_WORLD_MAX;
-
-				SDepthBar::FDepthSpace DepthSpace(GetViewLocation(), GetForwardVector(), GetWorldBounds());
-				
-				if (OrthographicNearPlane.IsSet())
-				{
-					CalculatePlanesViewInfo.OrthoNearClipPlane = OrthographicNearPlane.GetValue();
-				}
-				else if (!ViewFamily->EngineShowFlags.Wireframe)
-				{
-					CalculatePlanesViewInfo.OrthoNearClipPlane = DepthSpace.GetAlignedMin();
-				}
-				
-				if (OrthographicFarPlane.IsSet())
-				{
-					CalculatePlanesViewInfo.OrthoFarClipPlane = OrthographicFarPlane.GetValue();
-				}
-				else if (!ViewFamily->EngineShowFlags.Wireframe)
-				{
-					CalculatePlanesViewInfo.OrthoFarClipPlane = DepthSpace.GetAlignedMax();
-				}
-				
-				ViewInitOptions.UpdateOrthoPlanes(CalculatePlanesViewInfo);
-				const float Denominator = CalculatePlanesViewInfo.OrthoFarClipPlane - CalculatePlanesViewInfo.OrthoNearClipPlane;
-				if (Denominator > 0.0f)
-				{
-					ZScale = 1.0f / Denominator;
-					ZOffset = -CalculatePlanesViewInfo.OrthoNearClipPlane;
-				}
+				CalculatePlanesViewInfo.OrthoNearClipPlane = OrthographicNearPlane.GetValue();
 			}
-			else if(!ViewFamily->EngineShowFlags.Wireframe)
+			else if (!bShouldCalculateDepthRange)
 			{
-				FMinimalViewInfo CalculatePlanesViewInfo;
-				CalculatePlanesViewInfo.Rotation = ViewInitOptions.ViewRotationMatrix.Rotator();
-				CalculatePlanesViewInfo.AspectRatio = AspectRatio;
-				CalculatePlanesViewInfo.bConstrainAspectRatio = false;
+				CalculatePlanesViewInfo.OrthoNearClipPlane = DepthSpace.GetAlignedMin();
+			}
 
-				CalculatePlanesViewInfo.ProjectionMode = ECameraProjectionMode::Orthographic;				
-				CalculatePlanesViewInfo.OrthoWidth = OrthoWidth;
-				CalculatePlanesViewInfo.bAutoCalculateOrthoPlanes = true;
-				CalculatePlanesViewInfo.AutoPlaneShift = 0.0f;
-				CalculatePlanesViewInfo.bUpdateOrthoPlanes = true;
-				CalculatePlanesViewInfo.bUseCameraHeightAsViewTarget = true;
-				CalculatePlanesViewInfo.OrthoNearClipPlane = OrthoWidth * -CVarOrthoEditorDebugClipPlaneScale.GetValueOnAnyThread();
-				CalculatePlanesViewInfo.OrthoFarClipPlane = FarPlane - NearPlane + CalculatePlanesViewInfo.OrthoNearClipPlane;
+			if (OrthographicFarPlane.IsSet())
+			{
+				CalculatePlanesViewInfo.OrthoFarClipPlane = OrthographicFarPlane.GetValue();
+			}
+			else if (!bShouldCalculateDepthRange)
+			{
+				CalculatePlanesViewInfo.OrthoFarClipPlane = DepthSpace.GetAlignedMax();
+			}
 
-				CalculatePlanesViewInfo.AutoCalculateOrthoPlanes(ViewInitOptions);
-				if(ViewInitOptions.UpdateOrthoPlanes(CalculatePlanesViewInfo))
-				{
-					ZScale = 1.0f / (CalculatePlanesViewInfo.OrthoFarClipPlane - CalculatePlanesViewInfo.OrthoNearClipPlane);
-					ZOffset = -CalculatePlanesViewInfo.OrthoNearClipPlane;
-				}
+			ViewInitOptions.UpdateOrthoPlanes(CalculatePlanesViewInfo);
+			const float Denominator = CalculatePlanesViewInfo.OrthoFarClipPlane - CalculatePlanesViewInfo.OrthoNearClipPlane;
+			if (Denominator > 0.0f)
+			{
+				ZScale = 1.0f / Denominator;
+				ZOffset = -CalculatePlanesViewInfo.OrthoNearClipPlane;
 			}
 			
 			ViewInitOptions.ProjectionMatrix = FReversedZOrthoMatrix(
@@ -1614,6 +1598,10 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 	{
 		View->AdditionalSelectionOutlineColors[OutlineColorIndex] = EditorStyle->AdditionalSelectionColors[OutlineColorIndex];
 	}
+	
+	View->CompositePrimitiveParams.OccludedDitheringPatternSize = EditorStyle->OccludedDitheringPatternSize;
+	View->CompositePrimitiveParams.OccludedDithering = EditorStyle->OccludedDithering;
+	View->CompositePrimitiveParams.OccludedBrightness = EditorStyle->OccludedBrightness;
 
 	int32 FamilyIndex = ViewFamily->Views.Add(View);
 	check(FamilyIndex == View->StereoViewIndex || View->StereoViewIndex == INDEX_NONE);
@@ -1690,7 +1678,7 @@ void FEditorViewportClient::Tick(float DeltaTime)
 	
 	if (!CachedWorldBounds.IsValid)
 	{
-		if (UWorld* World = GetWorld())
+		if (UWorld* World = GetWorld(); World && !World->IsGameWorld())
 		{
 			if (UWorldPartition* WorldPartition = World->GetWorldPartition())
 			{
@@ -1739,8 +1727,15 @@ void FEditorViewportClient::Tick(float DeltaTime)
 		// Update any real-time camera movement
 		UpdateCameraMovement( DeltaTime );
 
-		UpdateMouseDelta();
-
+		if (ModeTools && ModeTools->UsesViewportITF())
+		{
+			ConsumeExternalCameraMovement();
+		}
+		else
+		{
+			UpdateMouseDelta();
+		}
+		
 		UpdateGestureDelta();
 
 		EndCameraMovement();
@@ -1941,12 +1936,12 @@ EMouseCursor::Type FEditorViewportClient::GetCursor(FViewport* InViewport,int32 
 	EMouseCursor::Type MouseCursor = EMouseCursor::Default;
 
 	// StaticFindObject is used lower down in this code, and that's not allowed while saving packages.
-	if ( GIsSavingPackage )
+	if ( UE::IsSavingPackage() )
 	{
 		return MouseCursor;
 	}
 
-	bool bMoveCanvasMovement = ShouldUseMoveCanvasMovement();
+	bool bMoveCanvasMovement = !ModeTools->UsesViewportITF() && ShouldUseMoveCanvasMovement();
 
 	if (RequiredCursorVisibiltyAndAppearance.bOverrideAppearance &&
 		RequiredCursorVisibiltyAndAppearance.bHardwareCursorVisible)
@@ -2104,8 +2099,10 @@ bool FEditorViewportClient::IsActiveViewportType(ELevelViewportType InViewportTy
 // Updates real-time camera movement.  Should be called every viewport tick!
 void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 {
+	const bool bIsITFInteractions = ModeTools->UsesViewportITF();
+	
 	// We only want to move perspective cameras around like this
-	if( Viewport != nullptr && IsPerspective() && !ShouldOrbitCamera() )
+	if( Viewport && IsPerspective() && (bIsITFInteractions ? !IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::Orbit) : !ShouldOrbitCamera()))
 	{
 		const bool bEnable = false;
 		ToggleOrbitCamera(bEnable);
@@ -2113,26 +2110,7 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 		const bool bIsUsingTrackpad = FSlateApplication::Get().IsUsingTrackpad();
 
 		// Certain keys are only available while the flight camera input mode is active
-		const bool bUsingFlightInput = IsFlightCameraInputModeActive() || bIsUsingTrackpad || ViewportNavigationHelper->bIsMouseLooking;
-
-		// Is the current press unmodified?
-		const bool bUnmodifiedPress = !IsAltPressed() && !IsShiftPressed() && !IsCtrlPressed() && !IsCmdPressed();
-
-		// Do we want to use the regular arrow keys for flight input?
-		// Because the arrow keys are used for things like nudging actors, we'll only do this while the press is unmodified
-		const bool bRemapArrowKeys = bUnmodifiedPress || IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::CameraTranslate);
-
-		const bool bITFCameraTranslateActive = IsViewportInteractionActive(ModeTools.Get(),UE::Editor::ViewportInteractions::CameraTranslate);
-		const bool bITFCameraRotateActive = IsViewportInteractionActive(ModeTools.Get(),UE::Editor::ViewportInteractions::CameraRotate);
-		const bool bITFFOVActive = IsViewportInteractionActive(ModeTools.Get(),UE::Editor::ViewportInteractions::FOV);
-
-		// Do we want to remap the various WASD keys for flight input?
-		const bool bRemapWASDKeys =
-			(bUnmodifiedPress || (GetDefault<ULevelEditorViewportSettings>()->FlightCameraControlExperimentalNavigation && IsShiftPressed())) &&
-			(GetDefault<ULevelEditorViewportSettings>()->FlightCameraControlType == WASD_Always ||
-			( bUsingFlightInput &&
-			( GetDefault<ULevelEditorViewportSettings>()->FlightCameraControlType == WASD_RMBOnly && (Viewport->KeyState(EKeys::RightMouseButton ) ||Viewport->KeyState(EKeys::MiddleMouseButton) || Viewport->KeyState(EKeys::LeftMouseButton) || bIsUsingTrackpad ) ) ) ) &&
-			!MouseDeltaTracker->UsingDragTool();
+		const bool bUsingFlightInput = (bIsITFInteractions ? ViewportNavigationHelper->bIsMouseLooking : IsFlightCameraInputModeActive()) || bIsUsingTrackpad;
 
 		// Apply impulse from magnify gesture and reset impulses if we're using WASD keys
 		CameraUserImpulseData->MoveForwardBackwardImpulse = GestureMoveForwardBackwardImpulse;
@@ -2145,53 +2123,66 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 		CameraUserImpulseData->RotateRollImpulse = 0.0f;
 
 		GestureMoveForwardBackwardImpulse = 0.0f;
-
-		bool bForwardKeyState = false;
-		bool bBackwardKeyState = false;
-		bool bRightKeyState = false;
-		bool bLeftKeyState = false;
-
-		bool bWorldUpKeyState = false;
-		bool bWorldDownKeyState = false;
-		bool bLocalUpKeyState = false;
-		bool bLocalDownKeyState = false;
-		bool bZoomOutKeyState = false;
-		bool bZoomInKeyState = false;
-
-		bool bRotateUpKeyState = false;
-		bool bRotateDownKeyState = false;
-		bool bRotateLeftKeyState = false;
-		bool bRotateRightKeyState = false;
-		// Iterate through all key mappings to generate key state flags
-		for (uint32 i = 0; i < static_cast<uint8>(EMultipleKeyBindingIndex::NumChords); ++i)
+		
+		if (bIsITFInteractions)
 		{
-			EMultipleKeyBindingIndex ChordIndex = static_cast<EMultipleKeyBindingIndex> (i);
-			bForwardKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Forward->GetActiveChord(ChordIndex)->Key);
-			bBackwardKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Backward->GetActiveChord(ChordIndex)->Key);
-			bRightKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Right->GetActiveChord(ChordIndex)->Key);
-			bLeftKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Left->GetActiveChord(ChordIndex)->Key);
-
-			bWorldUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().WorldUp->GetActiveChord(ChordIndex)->Key);
-			bWorldDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().WorldDown->GetActiveChord(ChordIndex)->Key);
-			bLocalUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().LocalUp->GetActiveChord(ChordIndex)->Key);
-			bLocalDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().LocalDown->GetActiveChord(ChordIndex)->Key);
-			bZoomOutKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().FovZoomOut->GetActiveChord(ChordIndex)->Key);
-			bZoomInKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().FovZoomIn->GetActiveChord(ChordIndex)->Key);
-
-			bRotateUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().RotateUp->GetActiveChord(ChordIndex)->Key);
-			bRotateDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().RotateDown->GetActiveChord(ChordIndex)->Key);
-			bRotateLeftKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().RotateLeft->GetActiveChord(ChordIndex)->Key);
-			bRotateRightKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().RotateRight->GetActiveChord(ChordIndex)->Key);
+			ViewportNavigationHelper->ConsumeImpulseData(*CameraUserImpulseData);
 		}
-
-		if (!CameraController->IsRotating())
+		else
 		{
-			CameraController->GetConfig().bForceRotationalPhysics = false;
-		}
+			// Is the current press unmodified?
+			const bool bUnmodifiedPress = !IsAltPressed() && !IsShiftPressed() && !IsCtrlPressed() && !IsCmdPressed();
 
-		// Check if we need to use legacy translation input
-		if (!bITFCameraTranslateActive)
-		{
+			// Do we want to use the regular arrow keys for flight input?
+			// Because the arrow keys are used for things like nudging actors, we'll only do this while the press is unmodified
+			const bool bRemapArrowKeys = bUnmodifiedPress;
+
+			// Do we want to remap the various WASD keys for flight input?
+			const bool bRemapWASDKeys =
+				(bUnmodifiedPress || (GetDefault<ULevelEditorViewportSettings>()->FlightCameraControlExperimentalNavigation && IsShiftPressed())) &&
+				(GetDefault<ULevelEditorViewportSettings>()->FlightCameraControlType == WASD_Always ||
+				( bUsingFlightInput &&
+				( GetDefault<ULevelEditorViewportSettings>()->FlightCameraControlType == WASD_RMBOnly && (Viewport->KeyState(EKeys::RightMouseButton ) ||Viewport->KeyState(EKeys::MiddleMouseButton) || Viewport->KeyState(EKeys::LeftMouseButton) || bIsUsingTrackpad ) ) ) ) &&
+				!MouseDeltaTracker->UsingDragTool();
+				
+			bool bForwardKeyState = false;
+			bool bBackwardKeyState = false;
+			bool bRightKeyState = false;
+			bool bLeftKeyState = false;
+
+			bool bWorldUpKeyState = false;
+			bool bWorldDownKeyState = false;
+			bool bLocalUpKeyState = false;
+			bool bLocalDownKeyState = false;
+			bool bZoomOutKeyState = false;
+			bool bZoomInKeyState = false;
+
+			bool bRotateUpKeyState = false;
+			bool bRotateDownKeyState = false;
+			bool bRotateLeftKeyState = false;
+			bool bRotateRightKeyState = false;
+			// Iterate through all key mappings to generate key state flags
+			for (uint32 i = 0; i < static_cast<uint8>(EMultipleKeyBindingIndex::NumChords); ++i)
+			{
+				EMultipleKeyBindingIndex ChordIndex = static_cast<EMultipleKeyBindingIndex> (i);
+				bForwardKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Forward->GetActiveChord(ChordIndex)->Key);
+				bBackwardKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Backward->GetActiveChord(ChordIndex)->Key);
+				bRightKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Right->GetActiveChord(ChordIndex)->Key);
+				bLeftKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Left->GetActiveChord(ChordIndex)->Key);
+
+				bWorldUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().WorldUp->GetActiveChord(ChordIndex)->Key);
+				bWorldDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().WorldDown->GetActiveChord(ChordIndex)->Key);
+				bLocalUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().LocalUp->GetActiveChord(ChordIndex)->Key);
+				bLocalDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().LocalDown->GetActiveChord(ChordIndex)->Key);
+				bZoomOutKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().FovZoomOut->GetActiveChord(ChordIndex)->Key);
+				bZoomInKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().FovZoomIn->GetActiveChord(ChordIndex)->Key);
+
+				bRotateUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().RotateUp->GetActiveChord(ChordIndex)->Key);
+				bRotateDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().RotateDown->GetActiveChord(ChordIndex)->Key);
+				bRotateLeftKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().RotateLeft->GetActiveChord(ChordIndex)->Key);
+				bRotateRightKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().RotateRight->GetActiveChord(ChordIndex)->Key);
+			}
+
 			// Forward/back
 			if( ( bRemapWASDKeys && bForwardKeyState ) ||
 				( bRemapArrowKeys && Viewport->KeyState( EKeys::Up ) ) ||
@@ -2243,11 +2234,7 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 			{
 				CameraUserImpulseData->MoveLocalUpDownImpulse -= 1.0f;
 			}
-		}
 
-		// Check if we need to use legacy FOV input
-		if (!bITFFOVActive)
-		{
 			// Zoom FOV out/in
 			if( ( bRemapWASDKeys && bZoomOutKeyState) ||
 				( bUnmodifiedPress && bUseNumpadCameraControl && Viewport->KeyState( EKeys::NumPadOne ) ) )
@@ -2259,11 +2246,7 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 			{
 				CameraUserImpulseData->ZoomOutInImpulse -= 1.0f;
 			}
-		}
 
-		// Check if we need to use legacy rotation input
-		if (!bITFCameraRotateActive)
-		{
 			// Rotate up/down
 			if (bRemapWASDKeys && bRotateUpKeyState)
 			{
@@ -2289,10 +2272,13 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 			}
 		}
 
-		// Add camera inputs coming from ITF, if any
-		if (bITFCameraTranslateActive || bITFCameraRotateActive || bITFFOVActive)
+		if (!CameraController->IsRotating())
 		{
-			ViewportNavigationHelper->ConsumeImpulseData(*CameraUserImpulseData);
+			CameraController->GetConfig().bForceRotationalPhysics = false;
+		}
+		
+		if (CameraUserImpulseData->HasRotationalImpulse())
+		{
 			CameraController->GetConfig().bForceRotationalPhysics = true;
 		}
 
@@ -2354,7 +2340,7 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 		{
 			bHasMovement = true;
 		}
-		bHasMovement = bHasMovement && bIsTracking;
+		bHasMovement = bHasMovement && (bIsITFInteractions || bIsTracking);
 
 		BeginCameraMovement(bHasMovement);
 
@@ -2376,7 +2362,6 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 			CameraUserImpulseData->RotateRollVelocityModifier = 0.0f;
 		}
 
-
 		// Check for rotation difference within a small tolerance, ignoring winding
 		if( !GetViewRotation().GetDenormalized().Equals( FRotator::MakeFromEuler( NewViewEuler ).GetDenormalized(), SMALL_NUMBER ) )
 		{
@@ -2389,13 +2374,15 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 		const bool bFOVDifferent = !FMath::IsNearlyEqual( NewViewFOV, ViewFOV, float(SMALL_NUMBER) );
 
 		// If something has changed, tell the actor
-		if(bTransformDifferent || bFOVDifferent)
+		// However, don't move the actor if input is disabled: the only reason for transform or FOV changes to be reproduced on the actor
+		// is if the user is piloting the actor directly or indirectly, which requires input.
+		if ((bTransformDifferent || bFOVDifferent) && !bDisableInput)
 		{
 			// Something has changed!
-			const bool bInvalidateChildViews=true;
+			constexpr bool bInvalidateChildViews=true;
 
-			// When flying the camera around the hit proxies dont need to be invalidated since we are flying around and not clicking on anything
-			const bool bInvalidateHitProxies= UE::Editor::ViewportInteractions::UseEditorViewportInteractions()
+			// When flying the camera around the hit proxies don't need to be invalidated since we are flying around and not clicking on anything
+			const bool bInvalidateHitProxies = bIsITFInteractions
             	? !ViewportNavigationHelper->bIsMouseLooking
             	: !IsFlightCameraActive();
 			Invalidate(bInvalidateChildViews,bInvalidateHitProxies);
@@ -2418,6 +2405,196 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 			}
 		}
 	}
+}
+
+bool FEditorViewportClient::ConsumeExternalCameraMovement()
+{
+	if (!Viewport || !ViewportNavigationHelper || !ViewportNavigationHelper->HasTransformDelta())
+	{
+		return false;
+	}
+	
+	FVector Translation = FVector::ZeroVector;
+	FRotator Rotation = FRotator::ZeroRotator;
+	FVector Orbit = FVector::ZeroVector;
+	
+	ViewportNavigationHelper->ConsumeTransformDelta(Translation, Rotation, Orbit);
+	
+	BeginCameraMovement(!Translation.IsNearlyZero() || !Rotation.IsNearlyZero() || !Orbit.IsNearlyZero());
+	
+	if (IsPerspective())
+	{
+		bool bCameraHasMoved = false;
+		if (!FMath::IsNearlyZero(Orbit.X) || !FMath::IsNearlyZero(Orbit.Y))
+		{
+			FRotator NewRotation = FRotator::ZeroRotator;
+            NewRotation.Yaw = Orbit.X;
+            NewRotation.Pitch = Orbit.Y;
+
+            OrbitPerspectiveCamera(NewRotation);
+			bCameraHasMoved = true;
+		}
+		
+		if (!FMath::IsNearlyZero(Orbit.Z))
+		{
+			DollyPerspectiveCamera(Orbit.Z);
+			bCameraHasMoved = true;
+		}
+		
+		if (!Translation.IsNearlyZero() || !Rotation.IsNearlyZero())
+		{
+			ToggleOrbitCamera(false);
+			MoveViewportPerspectiveCamera(Translation * GetCameraSpeed(), Rotation);
+			bCameraHasMoved = true;
+		}
+
+		if (bCameraHasMoved)
+		{
+			PerspectiveCameraMoved();
+		}
+	}
+	else
+	{
+		if (!FMath::IsNearlyZero(Orbit.Z))
+		{
+			float NewOrthoRatio = 1 + (FMath::Abs(Orbit.Z) / CAMERA_ZOOM_DAMPEN);
+			if ( Orbit.Z < 0 )
+			{
+				NewOrthoRatio = 1 / NewOrthoRatio;
+			}
+		
+			const float Zoom = GetOrthoZoom() * NewOrthoRatio;
+			SetOrthoZoom( FMath::Clamp<float>( Zoom, GetMinimumOrthoZoom(), MAX_ORTHOZOOM ) );
+		}
+		
+		if (!Translation.IsNearlyZero())
+		{
+			SetViewLocation(GetViewLocation() + Translation);
+		}
+	}
+	
+	return true;
+}
+
+void FEditorViewportClient::OrbitPerspectiveCamera(const FRotator& InOrbit)
+{
+	// This is pulled from InputAxisForOrbit(), with the input checking code removed
+	if (GetDefault<ULevelEditorViewportSettings>()->bOrbitCameraAroundSelection)
+	{
+		FRotator NewRotation = InOrbit;
+		
+		FVector OrbitPoint;
+		if (GetPivotForOrbit(OrbitPoint))
+		{
+			DefaultOrbitLocation = OrbitPoint;
+		}
+
+		// Override the default orbit behavior to allow orbiting around a given pivot
+		// This uses different computations from the default orbit behavior so it must not ToggleOrbitCamera
+		const bool bEnable = false;
+		ToggleOrbitCamera(bEnable);
+		
+		const FRotator ViewRotation = GetViewRotation();
+		
+		// Compute the look-at and view location centered on the orbit point
+		const FVector LookAtOffset = GetLookAtLocation() - DefaultOrbitLocation;
+		const FVector ViewLocationOffset = GetViewLocation() - DefaultOrbitLocation;
+		
+		// When the roll is at 180 degrees, it means the view is upside down, so invert the yaw rotation
+		if (ViewRotation.Roll == 180.f)
+		{
+			NewRotation.Yaw = -NewRotation.Yaw;
+		}
+		
+		// Compute the delta rotation to apply as a transform
+		FRotator DeltaRotation(NewRotation);
+		FRotator ViewRotationNoPitch = ViewRotation;
+		ViewRotationNoPitch.Pitch = 0;
+
+		FTransform ViewRotationTransform = FTransform(ViewRotationNoPitch);
+		FTransform DeltaRotationTransform = ViewRotationTransform.Inverse() * FTransform(DeltaRotation) * ViewRotationTransform;
+
+		// Apply the delta rotation to the view rotation
+		FRotator RotatedView = (FTransform(ViewRotation) * DeltaRotationTransform).Rotator();
+	
+		// Correct the rotation to remove drift in the roll
+		if (FMath::IsNearlyEqual(FMath::Abs(RotatedView.Roll), 180.f, 1.f))
+		{
+			RotatedView.Roll = 180.f;
+		}
+		else if (FMath::IsNearlyZero(RotatedView.Roll, 1.f))
+		{
+			RotatedView.Roll = 0.f;
+		}
+		else
+		{
+			// FTransform::Rotator() returns an invalid RotatedView with roll in it when the initial pitch is at +/-90 degrees due to a singularity
+			// FVector::ToOrientationRotator uses an alternate computation that doesn't suffer from the singularity. However, the roll it returns
+			// is always 0 so it's not possible to tell if it's upside down and its yaw is flipped 180 degrees
+			FVector ViewVector = ViewRotation.Vector();
+			FVector RotatedViewVector = DeltaRotationTransform.TransformVector(ViewVector);
+			FRotator RotatedViewRotator = RotatedViewVector.ToOrientationRotator();
+
+			RotatedView = RotatedViewRotator + FRotator(0.f, -180.f, ViewRotation.Roll);
+		}
+
+		SetViewRotation(RotatedView);
+
+		// Set the new rotated look-at
+		FVector RotatedLookAtOffset = DeltaRotationTransform.TransformVector(LookAtOffset);
+		FVector RotatedLookAt = DefaultOrbitLocation + RotatedLookAtOffset;
+		SetLookAtLocation(RotatedLookAt);
+
+		// Set the new rotated view location
+		FVector RotatedViewOffset = DeltaRotationTransform.TransformVector(ViewLocationOffset);
+		FVector RotatedViewLocation = DefaultOrbitLocation + RotatedViewOffset;
+		SetViewLocation(RotatedViewLocation);
+	}
+	else
+	{
+		ToggleOrbitCamera(true);
+
+		FViewportCameraTransform& ViewTransform = GetViewTransform();
+		
+		SetViewRotation( GetViewRotation() + FRotator( InOrbit.Pitch, -InOrbit.Yaw, InOrbit.Roll ) );
+
+		/*
+		 * Recalculates the view location according to the new SetViewRotation() did earlier.
+		 */
+		SetViewLocation(ViewTransform.ComputeOrbitMatrix().Inverse().GetOrigin());
+	}
+	
+	PerspectiveCameraMoved();
+}
+
+void FEditorViewportClient::DollyPerspectiveCamera(double InDelta)
+{
+	ToggleOrbitCamera(true);
+	
+	FViewportCameraTransform& ViewTransform = GetViewTransform();
+
+	const FVector ViewLocation = GetViewLocation();
+	const FVector LookAtLocation = GetLookAtLocation();
+	const FVector DeltaToTarget = LookAtLocation - ViewLocation;
+
+	const float DistanceToTarget = DeltaToTarget.Length();
+	const float CameraSpeed = GetCameraSpeed();
+	const float CameraSpeedDistanceScale = ShouldScaleCameraSpeedByDistance() ? FMath::Min(DistanceToTarget / 1000.f, 1000.f) : 1.0f;
+	const float DeltaLength = InDelta * CameraSpeed * CameraSpeedDistanceScale;
+
+	// Make sure we don't move past the LookAt
+	FVector DeltaLocation = FVector::UnitY() * FMath::Min(DeltaLength, DistanceToTarget);
+
+	// Orient the delta down the view direction towards the look at
+	FMatrix RotMat =
+		FTranslationMatrix( -LookAtLocation ) *
+		FRotationMatrix( FRotator(0,GetViewRotation().Yaw,0) ) *
+		FRotationMatrix( FRotator(0, 0, GetViewRotation().Pitch));
+
+	FVector TransformedDelta = RotMat.InverseFast().TransformVector(DeltaLocation);
+
+	FMatrix OrbitMatrix = ViewTransform.ComputeOrbitMatrix().InverseFast();
+	SetViewLocation(OrbitMatrix.GetOrigin() + TransformedDelta);
 }
 
 /**
@@ -2664,7 +2841,7 @@ void FEditorViewportClient::UpdateMouseDelta()
 	if( Viewport )
 	{
 		// If mouse delta tracker has delta OR there is transform delta coming from ITF Viewport Interaction, handle it
-		if (!DragDelta.IsNearlyZero() || ViewportNavigationHelper->HasTransformDelta())
+		if (!DragDelta.IsNearlyZero())
 		{
 			const bool LeftMouseButtonDown = Viewport->KeyState(EKeys::LeftMouseButton);
 			const bool MiddleMouseButtonDown = Viewport->KeyState(EKeys::MiddleMouseButton);
@@ -2682,13 +2859,7 @@ void FEditorViewportClient::UpdateMouseDelta()
 			FVector Scale = FVector::ZeroVector;
 			EAxisList::Type CurrentAxis = Widget->GetCurrentAxis();
 
-			// Try to handle ITF Viewport inputs before legacy (currently zoom and camera drag ones)
-			if (IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::Zoom) ||
-				IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::CameraDrag))
-			{
-				ViewportNavigationHelper->ConsumeTransformDelta(Drag, Rot);
-			}
-			else if ( IsOrtho() && ( LeftMouseButtonDown || bIsUsingTrackpad ) && RightMouseButtonDown )
+			if ( IsOrtho() && ( LeftMouseButtonDown || bIsUsingTrackpad ) && RightMouseButtonDown )
 			{
 				bWidgetAxisControlledByDrag = false;
 				Widget->SetCurrentAxis( EAxisList::None );
@@ -2745,7 +2916,7 @@ void FEditorViewportClient::UpdateMouseDelta()
 void FEditorViewportClient::PeformDefaultCameraMovement(FVector& Drag, FRotator& Rot, FVector& Scale)
 {
 	// Check if there is an active ITF Orbit interaction, and if there's an orbit delta it might have generated 
-	const bool bUseITFOrbitDelta = IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::Orbit)
+	const bool bUseITFOrbitDelta = IsViewportInteractionEnabled(ModeTools.Get(), UE::Editor::ViewportInteractions::Orbit)
 					  && !ViewportNavigationHelper->OrbitDelta.IsNearlyZero();
 
 	FVector DragDelta;
@@ -2974,25 +3145,30 @@ void FEditorViewportClient::InputAxisForOrbit(FViewport* InViewport, const FVect
 		}
 		else if ( IsOrbitZoomMode( InViewport ) )
 		{
-		const bool bInvertY = GetDefault<ULevelEditorViewportSettings>()->bInvertRightMouseDollyYAxis;
-
-			FMatrix OrbitMatrix = ViewTransform.ComputeOrbitMatrix().InverseFast();
+			const bool bInvertY = GetDefault<ULevelEditorViewportSettings>()->bInvertRightMouseDollyYAxis;
 
 			const float CameraSpeed = GetCameraSpeed();
 			Drag *= CameraSpeed * CameraSpeedDistanceScale;
 
-			FVector DeltaLocation = bInvertY ? FVector(0, Drag.X + Drag.Y, 0) : FVector(0, Drag.X+ -Drag.Y, 0);
+			const FVector ViewLocation = GetViewLocation();
+			const FVector LookAtLocation = GetLookAtLocation();
+			const FVector DeltaToTarget = LookAtLocation - ViewLocation;
 
-			FVector LookAt = ViewTransform.GetLookAt();
+			const float DistanceToTarget = DeltaToTarget.Length();
+			const float DeltaLength = bInvertY ? Drag.X + Drag.Y : Drag.X+ -Drag.Y;
+
+			// Make sure we don't move past the LookAt
+			FVector DeltaLocation = FVector::UnitY() * FMath::Min(DeltaLength, DistanceToTarget);
 
 			// Orient the delta down the view direction towards the look at
 			FMatrix RotMat =
-				FTranslationMatrix( -LookAt ) *
+				FTranslationMatrix( -LookAtLocation ) *
 				FRotationMatrix( FRotator(0,GetViewRotation().Yaw,0) ) *
 				FRotationMatrix( FRotator(0, 0, GetViewRotation().Pitch));
 
 			FVector TransformedDelta = RotMat.InverseFast().TransformVector(DeltaLocation);
 
+			FMatrix OrbitMatrix = ViewTransform.ComputeOrbitMatrix().InverseFast();
 			SetViewLocation( OrbitMatrix.GetOrigin() + TransformedDelta );
 
 			FEditorViewportStats::Using(IsPerspective() ? FEditorViewportStats::CAT_PERSPECTIVE_MOUSE_ORBIT_ZOOM : FEditorViewportStats::CAT_ORTHOGRAPHIC_MOUSE_ORBIT_ZOOM);
@@ -3153,6 +3329,23 @@ FText FEditorViewportClient::GetCurrentLumenVisualizationModeDisplayName() const
 	return GetLumenVisualizationData().GetModeDisplayName(CurrentLumenVisualizationMode);
 }
 
+void FEditorViewportClient::ChangeMegaLightsVisualizationMode(FName InName)
+{
+	SetViewMode(VMI_VisualizeMegaLights);
+	CurrentMegaLightsVisualizationMode = InName;
+}
+
+bool FEditorViewportClient::IsMegaLightsVisualizationModeSelected(FName InName) const
+{
+	return IsViewModeEnabled(VMI_VisualizeMegaLights) && CurrentMegaLightsVisualizationMode == InName;
+}
+
+FText FEditorViewportClient::GetCurrentMegaLightsVisualizationModeDisplayName() const
+{
+	checkf(IsViewModeEnabled(VMI_VisualizeMegaLights), TEXT("In order to call GetCurrentMegaLightsVisualizationMode(), first you must set ViewMode to VMI_VisualizeMegaLights."));
+	return GetMegaLightsVisualizationData().GetModeDisplayName(CurrentMegaLightsVisualizationMode);
+}
+
 void FEditorViewportClient::ChangeVirtualShadowMapVisualizationMode(FName InName)
 {
 	EViewModeIndex ViewModeIndex = GetVirtualShadowMapVisualizationData().GetViewModeIndexForVisualization(InName);
@@ -3226,6 +3419,7 @@ void FEditorViewportClient::ChangeGroomVisualizationMode(FName InName)
 {
 	SetViewMode(VMI_VisualizeGroom);
 	CurrentGroomVisualizationMode = InName;
+	EngineShowFlags.SetShaderPrint(true);
 }
 
 bool FEditorViewportClient::IsGroomVisualizationModeSelected(FName InName) const
@@ -3284,7 +3478,9 @@ bool FEditorViewportClient::SupportsPreviewResolutionFraction() const
 	{
 	case VMI_BrushWireframe:
 	case VMI_Wireframe:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	case VMI_Lit_Wireframe:
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	case VMI_LightComplexity:
 	case VMI_LightmapDensity:
 	case VMI_LitLightmapDensity:
@@ -3437,7 +3633,7 @@ bool FEditorViewportClient::Internal_InputKey(const FInputKeyEventArgs& EventArg
 	const EInputEvent& Event = EventArgs.Event;
 	const FViewport* InViewport = EventArgs.Viewport;
 
-	bool bRouteToToolsContext = !bIsTracking || UE::Editor::ViewportInteractions::UseEditorViewportInteractions();
+	bool bRouteToToolsContext = !bIsTracking || ModeTools->UsesViewportITF();
 	// Let the current mode have a look at the input before reacting to it. 
 	// Note that bIsTracking tells us whether the viewport client is capturing mouse behavior to fly around,
 	// move objects, etc. In this case we don't want to pass the input the input router, because it is already
@@ -3448,6 +3644,10 @@ bool FEditorViewportClient::Internal_InputKey(const FInputKeyEventArgs& EventArg
 	// input router and we won't need this bIsTracking flag to begin with.
 	if (ModeTools->InputKey(this, Viewport, Key, Event, bRouteToToolsContext))
 	{
+		RequiredCursorVisibiltyAndAppearance.bDontResetCursor = true;
+		UpdateRequiredCursorVisibility();
+		ApplyRequiredCursorVisibility(true);
+	
 		return true;
 	}
 
@@ -3460,7 +3660,9 @@ bool FEditorViewportClient::Internal_InputKey(const FInputKeyEventArgs& EventArg
 	
 	bool bHandled = false;
 
-	if ((IsOrtho() || InputState.IsAltButtonPressed()) && (Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Up || Key == EKeys::Down))
+	const bool bEnableGizmos = UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(ModeTools.Get());
+
+	if ((IsOrtho() || InputState.IsAltButtonPressed()) && (Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Up || Key == EKeys::Down) && !bEnableGizmos)
 	{
 		NudgeSelectedObjects(InputState);
 
@@ -3474,18 +3676,21 @@ bool FEditorViewportClient::Internal_InputKey(const FInputKeyEventArgs& EventArg
 	}
 
 	// If in ortho and right mouse button and ctrl is pressed
-	if (!InputState.IsAltButtonPressed()
-		&& InputState.IsCtrlButtonPressed()
-		&& !InputState.IsButtonPressed(EKeys::LeftMouseButton)
-		&& !InputState.IsButtonPressed(EKeys::MiddleMouseButton)
-		&& InputState.IsButtonPressed(EKeys::RightMouseButton)
-		&& IsOrtho())
+	if (!ModeTools->UsesViewportITF())
 	{
-		ModeTools->SetWidgetModeOverride(UE::Widget::WM_Rotate);
-	}
-	else
-	{
-		ModeTools->SetWidgetModeOverride(UE::Widget::WM_None);
+		if (!InputState.IsAltButtonPressed()
+			&& InputState.IsCtrlButtonPressed()
+			&& !InputState.IsButtonPressed(EKeys::LeftMouseButton)
+			&& !InputState.IsButtonPressed(EKeys::MiddleMouseButton)
+			&& InputState.IsButtonPressed(EKeys::RightMouseButton)
+			&& IsOrtho())
+		{
+			ModeTools->SetWidgetModeOverride(UE::Widget::WM_Rotate);
+		}
+		else
+		{
+			ModeTools->SetWidgetModeOverride(UE::Widget::WM_None);
+		}
 	}
 
 	if (FCachedJoystickState* JoystickState = GetJoystickState(EventArgs.InputDevice.GetId()))
@@ -3519,20 +3724,25 @@ bool FEditorViewportClient::Internal_InputKey(const FInputKeyEventArgs& EventArg
 		bHasMouseMovedSinceClick = false;
 	}
 
+	const bool bIsMultiMouseButtonInteractionEnabled = IsViewportInteractionEnabled(ModeTools.Get(), UE::Editor::ViewportInteractions::CameraDrag);
 
-	// Start tracking if any mouse button is down and it was a tracking event (MouseButton/Ctrl/Shift/Alt):
-	if ( InputState.IsAnyMouseButtonDown()
-		&& (Event == IE_Pressed || Event == IE_Released)
-		&& (InputState.IsMouseButtonEvent() || InputState.IsCtrlButtonEvent() || InputState.IsAltButtonEvent() || InputState.IsShiftButtonEvent() ) )
+	// Make sure ITF viewport interactions dealing with multiple mouse buttons pressed at the same time DO NOT trigger StartTrackingDueToInput when a button is released
+	if (!bIsMultiMouseButtonInteractionEnabled)
 	{
-		StartTrackingDueToInput( InputState, *View );
-		return true;
+		// Start tracking if any mouse button is down and it was a tracking event (MouseButton/Ctrl/Shift/Alt):
+		if ( InputState.IsAnyMouseButtonDown()
+			&& (Event == IE_Pressed || Event == IE_Released)
+			&& (InputState.IsMouseButtonEvent() || InputState.IsCtrlButtonEvent() || InputState.IsAltButtonEvent() || InputState.IsShiftButtonEvent() ) )
+		{
+			StartTrackingDueToInput( InputState, *View );
+			return true;
+		}
 	}
 
-	const bool bIsITFSingleClickActive = IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::SingleClick);
+	const bool bIsITFSingleClickEnabled = IsViewportInteractionGroupEnabled(ModeTools.Get(), UE::Editor::ViewportInteractions::ViewportClick);
 
 	// If we are tracking and no mouse button is down and this input event released the mouse button stop tracking and process any clicks if necessary
-	if ( bIsTracking && !InputState.IsAnyMouseButtonDown() && InputState.IsMouseButtonEvent() && !bIsITFSingleClickActive)
+	if ( bIsTracking && !InputState.IsAnyMouseButtonDown() && InputState.IsMouseButtonEvent() && !bIsITFSingleClickEnabled)
 	{
 		// Handle possible mouse click viewport
 		ProcessClickInViewport( InputState, *View );
@@ -3629,6 +3839,7 @@ void FEditorViewportClient::StopTracking()
 	}
 
 	bHasMouseMovedSinceClick = false;
+	bDraggingByHandle = false;
 }
 
 void FEditorViewportClient::AbortTracking()
@@ -4452,9 +4663,6 @@ void FEditorViewportClient::DrawCanvas(FViewport& InViewport, FSceneView& View, 
 
 	// Render the marquee drag tool
 	RenderDragTool(&View, &Canvas);
-
-	// Draw any HUD from modes
-	ModeTools->DrawHUD(this, &InViewport, &View, &Canvas);
 }
 
 void FEditorViewportClient::SetupViewForRendering(FSceneViewFamily& ViewFamily, FSceneView& View)
@@ -4506,6 +4714,7 @@ void FEditorViewportClient::SetupViewForRendering(FSceneViewFamily& ViewFamily, 
 	View.CurrentBufferVisualizationMode = CurrentBufferVisualizationMode;
 	View.CurrentNaniteVisualizationMode = CurrentNaniteVisualizationMode;
 	View.CurrentLumenVisualizationMode = CurrentLumenVisualizationMode;
+	View.CurrentMegaLightsVisualizationMode = CurrentMegaLightsVisualizationMode;
 	View.CurrentSubstrateVisualizationMode = CurrentSubstrateVisualizationMode;
 	View.CurrentGroomVisualizationMode = CurrentGroomVisualizationMode;
 	View.CurrentVirtualShadowMapVisualizationMode = CurrentVirtualShadowMapVisualizationMode;
@@ -4584,9 +4793,8 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	}
 
 	// Allow HMD to modify the view later, just before rendering
-	const bool bStereoRendering = GEngine->IsStereoscopic3D( InViewport );
-	FCanvas* DebugCanvas = Viewport->GetDebugCanvas();
-	if (DebugCanvas)
+	const bool bStereoRendering = GEngine->IsStereoscopic3D(InViewport);
+	if (FCanvas* DebugCanvas = Viewport->GetDebugCanvas())
 	{
 		DebugCanvas->SetScaledToRenderTarget(bStereoRendering);
 		DebugCanvas->SetStereoRendering(bStereoRendering);
@@ -4612,6 +4820,9 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	ViewFamily.DebugDPIScale = GetDPIScale();
 
 	ViewFamily.EngineShowFlags = UseEngineShowFlags;
+	ViewFamily.ChannelMaskParams.ColorChannelMask = ChannelMaskParams.ColorChannelMask;
+	ViewFamily.ChannelMaskParams.bInvertAlphaChannelMask = ChannelMaskParams.bInvertAlphaChannelMask;
+	ViewFamily.ChannelMaskParams.bDrawAlphaBlendedCheckerboard = ChannelMaskParams.bDrawAlphaBlendedCheckerboard;
 
 	ViewFamily.bIsHDR = Viewport->IsHDRViewport();
 	
@@ -4650,9 +4861,15 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	const bool bRayTracingDebugEnabled = CurrentViewMode == VMI_RayTracingDebug && CurrentRayTracingDebugVisualizationMode != NAME_None;
 	const bool bVisualizeGPUSkinCache = CurrentViewMode == VMI_VisualizeGPUSkinCache && CurrentGPUSkinCacheVisualizationMode != NAME_None;
 	const bool bCanDisableTonemapper = bVisualizeBufferEnabled || bVisualizeGPUSkinCache || (bRayTracingDebugEnabled && !GetRayTracingVisualizationData().GetModeTonemapped(CurrentRayTracingDebugVisualizationMode));
-	
+	const bool bIsGeometryInspectionMode = CurrentViewMode == VMI_Clay || CurrentViewMode == VMI_Zebra || CurrentViewMode == VMI_FrontBackFace || CurrentViewMode == VMI_RandomColor;
+
 	EngineShowFlagOverride(ESFIM_Editor, ViewFamily.ViewMode, ViewFamily.EngineShowFlags, bCanDisableTonemapper);
 	EngineShowFlagOrthographicOverride(IsPerspective(), ViewFamily.EngineShowFlags);
+
+	if (bIsGeometryInspectionMode && bIsGeometryInspectionWireframeOn)
+	{
+		ViewFamily.EngineShowFlags.SetMeshEdges(true);
+	}
 
 	UpdateLightingShowFlags( ViewFamily.EngineShowFlags );
 
@@ -4683,6 +4900,12 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 		}
 	}
 
+	// Setup final resolution multiplier used by system relying on the final pixel size. Only used by the high resolution screenshot
+	if (GIsHighResScreenshot)
+	{
+		ViewFamily.FinalResolutionScale = GetHighResScreenshotConfig().ResolutionMultiplier;
+	}
+
 	FSceneView* View = nullptr;
 
 	// Stereo rendering
@@ -4704,10 +4927,10 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 		if (World)
 		{		
 			FWorldCachedViewInfo& WorldViewInfo = World->CachedViewInfoRenderedLastFrame.AddDefaulted_GetRef();
-			WorldViewInfo.ViewMatrix = View->ViewMatrices.GetViewMatrix();
-			WorldViewInfo.ProjectionMatrix = View->ViewMatrices.GetProjectionMatrix();
-			WorldViewInfo.ViewProjectionMatrix = View->ViewMatrices.GetViewProjectionMatrix();
-			WorldViewInfo.ViewToWorld = View->ViewMatrices.GetInvViewMatrix();
+			WorldViewInfo.ViewMatrix = View->ViewMatrices.GetWorldToView();
+			WorldViewInfo.ProjectionMatrix = View->ViewMatrices.GetViewToClip();
+			WorldViewInfo.ViewProjectionMatrix = View->ViewMatrices.GetWorldToClip();
+			WorldViewInfo.ViewToWorld = View->ViewMatrices.GetViewToWorld();
 			World->LastRenderTime = World->GetTimeSeconds();
 		}
  	}
@@ -4758,6 +4981,9 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	if (View)
 	{
 		DrawCanvas( *Viewport, *View, *Canvas );
+
+		// Draw any HUD from modes
+		ModeTools->DrawHUD(this, Viewport, View, Canvas);
 
 		DrawSafeFrames(*Viewport, *View, *Canvas);
 	}
@@ -4833,28 +5059,21 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 		}
 	}
 
-	// NOTE: DebugCanvasObject will be created by UDebugDrawService::Draw() if it doesn't already exist.
-	UDebugDrawService::Draw(ViewFamily.EngineShowFlags, Viewport, View, DebugCanvas);
-	UCanvas* DebugCanvasObject = FindObjectChecked<UCanvas>(GetTransientPackage(),TEXT("DebugCanvasObject"));
-	DebugCanvasObject->Canvas = DebugCanvas;
-	DebugCanvasObject->Init( Viewport->GetSizeXY().X, Viewport->GetSizeXY().Y, View , DebugCanvas);
-
-
-	// Stats display
-	if( IsRealtime() && ShouldShowStats() && DebugCanvas)
+	if (FCanvas* DebugCanvas = Viewport->GetDebugCanvas())
 	{
-		const int32 XPos = 4;
-		TArray< FDebugDisplayProperty > EmptyPropertyArray;
-		DrawStatsHUD( World, Viewport, DebugCanvas, NULL, EmptyPropertyArray, GetViewLocation(), GetViewRotation() );
-	}
+		// NOTE: DebugCanvasObject will be created by UDebugDrawService::Draw() if it doesn't already exist.
+		UDebugDrawService::Draw(ViewFamily.EngineShowFlags, Viewport, View, DebugCanvas);
+		UCanvas* DebugCanvasObject = FindObjectChecked<UCanvas>(GetTransientPackage(), TEXT("DebugCanvasObject"));
+		DebugCanvasObject->Canvas = DebugCanvas;
+		DebugCanvasObject->Init(Viewport->GetSizeXY().X, Viewport->GetSizeXY().Y, View, DebugCanvas);
 
-	if( bStereoRendering && GEngine->XRSystem.IsValid() )
-	{
-#if 0 && !UE_BUILD_SHIPPING // TODO remove DrawDebug from the IHeadmountedDisplayInterface
-		GEngine->XRSystem->DrawDebug(DebugCanvasObject);
-#endif
+		// Stats display
+		if( IsRealtime() && ShouldShowStats() && DebugCanvas)
+		{
+			TArray< FDebugDisplayProperty > EmptyPropertyArray;
+			DrawStatsHUD( World, Viewport, DebugCanvas, NULL, EmptyPropertyArray, GetViewLocation(), GetViewRotation() );
+		}
 	}
-
 
 	Viewport = ViewportBackup;
 }
@@ -5126,7 +5345,8 @@ bool FEditorViewportClient::Internal_InputAxis(FViewport* InViewport, FInputDevi
 	const float DragX = (Key == EKeys::MouseX) ? Delta : 0.f;
 	const float DragY = (Key == EKeys::MouseY) ? Delta : 0.f;
 
-	if( bLightMoveDown && bMouseButtonDown && PreviewScene )
+	static FName LightRotationViewportInteractionName("LightRotation");
+	if( bLightMoveDown && bMouseButtonDown && PreviewScene && !IsViewportInteractionActive(ModeTools.Get(), LightRotationViewportInteractionName) )
 	{
 		// Adjust the preview light direction
 		FRotator LightDir = PreviewScene->GetLightDirection();
@@ -5167,6 +5387,22 @@ bool FEditorViewportClient::Internal_InputAxis(FViewport* InViewport, FInputDevi
 	return true;
 }
 
+void FEditorViewportClient::AddAssociation(FViewport& InViewport)
+{
+	if (Viewport == nullptr)
+	{
+		Viewport = &InViewport;
+	}
+}
+
+void FEditorViewportClient::RemoveAssociation(FViewport& InViewport)
+{
+	if (Viewport == &InViewport)
+	{
+		Viewport = nullptr;
+	}
+}
+
 static float AdjustGestureCameraRotation(float Delta, float AdjustLimit, float DeltaCutoff)
 {
 	const float AbsDelta = FMath::Abs(Delta);
@@ -5179,7 +5415,7 @@ static float AdjustGestureCameraRotation(float Delta, float AdjustLimit, float D
 	return bIsUsingTrackpad ? Delta : FMath::Clamp(Delta, -DeltaCutoff, DeltaCutoff);
 }
 
-bool FEditorViewportClient::InputGesture(FViewport* InViewport, const FInputDeviceId DeviceId, EGestureEvent GestureType, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice, const uint64 Timestamp)
+bool FEditorViewportClient::InputGesture(FViewport* InViewport, const FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice, const uint64 Timestamp)
 {
 	if (bDisableInput)
 	{
@@ -5533,6 +5769,11 @@ bool FEditorViewportClient::IsFlightCameraInputModeActive() const
 	{
 		if( CameraController != NULL )
 		{
+			if (ModeTools->UsesViewportITF())
+			{
+				return ViewportNavigationHelper->bIsMouseLooking;
+			}
+
 			const bool bLeftMouseButtonDown = Viewport->KeyState(EKeys::LeftMouseButton) && !bLockFlightCamera;
 			const bool bMiddleMouseButtonDown = Viewport->KeyState( EKeys::MiddleMouseButton );
 			const bool bRightMouseButtonDown = Viewport->KeyState( EKeys::RightMouseButton );
@@ -5630,7 +5871,7 @@ void FEditorViewportClient::UpdateRequiredCursorVisibility()
 	bool bOverrideCursorVisibility = false;
 	bool bHardwareCursorVisible = false;
 	bool bSoftwareCursorVisible = false;
-	if (ModeTools->GetOverrideCursorVisibility(bOverrideCursorVisibility, bHardwareCursorVisible, bSoftwareCursorVisible))
+	if (ModeTools->GetCursorVisibilityOverride(bOverrideCursorVisibility, bHardwareCursorVisible, bSoftwareCursorVisible))
 	{
 		if (bOverrideCursorVisibility)
 		{
@@ -5646,7 +5887,7 @@ void FEditorViewportClient::UpdateRequiredCursorVisibility()
 	}
 
 	//if we're using the new move canvas mode, we're in an ortho viewport, and the mouse is down
-	if (IsOrtho() && bMouseButtonDown && !MouseDeltaTracker->UsingDragTool())
+	if (IsOrtho() && bMouseButtonDown && !MouseDeltaTracker->UsingDragTool() && !ModeTools->UsesViewportITF())
 	{
 		//Translating an object, but NOT moving the camera AND the object (shift)
 		if ( ( AltDown == false && ShiftDown == false && ( LeftMouseButtonDown ^ RightMouseButtonDown ) ) &&
@@ -5781,11 +6022,6 @@ float FEditorViewportClient::GetFarClipPlaneOverride() const
 void FEditorViewportClient::OverrideFarClipPlane(const float InFarPlane)
 {
 	FarPlane = InFarPlane;
-}
-
-bool FEditorViewportClient::SupportsManualOrthographicDepthControl() const
-{
-	return CVarEditorViewportManualOrthographicDepthControl.GetValueOnAnyThread() > 0;
 }
 
 TOptional<double> FEditorViewportClient::GetOrthographicNearPlaneOverride() const
@@ -5995,6 +6231,22 @@ void FEditorViewportClient::ConditionalCheckHoveredHitProxy()
 	bShouldCheckHitProxy = false;
 }
 
+void FEditorViewportClient::TranslateViewportCamera(const FVector& InTranslation)
+{
+	SetViewLocation(GetViewLocation() + InTranslation);
+	
+	if (IsPerspective())
+	{
+		SetLookAtLocation(GetLookAtLocation() + InTranslation);	
+		PerspectiveCameraMoved();
+	}
+	else if (IsOrtho())
+	{
+		// Update any linked orthographic viewports.
+		UpdateLinkedOrthoViewports();
+	}
+}
+
 /** Moves a perspective camera */
 void FEditorViewportClient::MoveViewportPerspectiveCamera( const FVector& InDrag, const FRotator& InRot, bool bDollyCamera )
 {
@@ -6174,6 +6426,36 @@ bool FEditorViewportClient::IsSetShowCollisionChecked() const
 	return EngineShowFlags.Collision;
 }
 
+void FEditorViewportClient::ToggleGeometryInspectionShowWireframe()
+{
+	bIsGeometryInspectionWireframeOn = !bIsGeometryInspectionWireframeOn;
+	Invalidate();
+}
+
+bool FEditorViewportClient::IsSetGeometryInspectionShowWireframe() const
+{
+	return bIsGeometryInspectionWireframeOn;
+}
+
+void FEditorViewportClient::SetChannelMask(EColorChannelMask InColorChannelMask)
+{
+	// If the color channel mask is already set to the specified mask, toggle it off by setting the mask to All
+	if (ChannelMaskParams.ColorChannelMask == InColorChannelMask)
+	{
+		ChannelMaskParams.ColorChannelMask = EColorChannelMask::All;
+	}
+	else
+	{
+		ChannelMaskParams.ColorChannelMask = InColorChannelMask;
+	}
+	
+	Invalidate();
+}
+
+bool FEditorViewportClient::IsChannelBeingMasked(EColorChannelMask InColorChannelMask) const
+{
+	return ChannelMaskParams.ColorChannelMask == InColorChannelMask;
+}
 
 void FEditorViewportClient::SetViewMode(EViewModeIndex InViewModeIndex)
 {
@@ -6202,6 +6484,28 @@ void FEditorViewportClient::SetViewMode(EViewModeIndex InViewModeIndex)
 	Invalidate();
 }
 
+void FEditorViewportClient::SetGeometryInspectionViewMode(EViewModeIndex ViewModeIndex)
+{
+	static const IConsoleVariable* ICNaniteVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite"));
+	
+	const bool bNanitesEnabled = (ICNaniteVar == nullptr || ICNaniteVar->GetBool());
+
+	if (bNanitesEnabled)
+	{
+		const FText WarningText(LOCTEXT("GeometryInspectionViewModesDontWorkWithNanite", "Geometry Inspection view modes only display non-Nanite geometry."));
+		UE_LOGF(LogEditorModes, Warning, "%ls", *WarningText.ToString());
+
+		FNotificationInfo Info(WarningText);
+		Info.Image = FAppStyle::GetBrush("Icons.WarningWithColor");
+		Info.ExpireDuration = 5.0f;
+		Info.SubText = LOCTEXT("GeometryInspectionViewModesDontWorkWithNaniteSubText", "View fallback meshes by disabling Nanite in the Details panel (Rendering -> Disallow Nanite).");
+
+		FSlateNotificationManager::Get().AddNotification(Info);
+	}
+
+	SetViewMode(ViewModeIndex);
+}
+
 void FEditorViewportClient::SetZebraViewMode(bool bHorizontalZebraMode)
 {
 	if (UMaterialInstanceDynamic* MaterialInstance = Cast<UMaterialInstanceDynamic>(GEngine->ZebraMaterialInstance))
@@ -6211,7 +6515,7 @@ void FEditorViewportClient::SetZebraViewMode(bool bHorizontalZebraMode)
 		MaterialInstance->SetVectorParameterValue(GeometryInspectionZebraMaterialParameterNames::Orientation, Color);
 	}
 
-	SetViewMode(VMI_Zebra);
+	SetGeometryInspectionViewMode(VMI_Zebra);
 }
 
 bool FEditorViewportClient::IsZebraViewModeEnabled(bool bHorizontal) const
@@ -6243,7 +6547,7 @@ bool FEditorViewportClient::IsZebraViewModeEnabled(bool bHorizontal) const
 
 void FEditorViewportClient::SetZebraViewModeStripeCount(uint8 InStripeCount)
 {
-	if (InStripeCount>0 && InStripeCount<32)
+	if (InStripeCount>0 && InStripeCount<=64)
 	{
 		if (UMaterialInstanceDynamic* MaterialInstance = Cast<UMaterialInstanceDynamic>(GEngine->ZebraMaterialInstance))
 		{
@@ -6392,6 +6696,14 @@ void FEditorViewportClient::CapturedMouseMove( FViewport* InViewport, int32 InMo
 	// Let the current editor mode know about the mouse movement.
 	if (ModeTools->CapturedMouseMove(this, InViewport, InMouseX, InMouseY))
 	{
+		RequiredCursorVisibiltyAndAppearance.bDontResetCursor = true;
+		UpdateRequiredCursorVisibility();
+		ApplyRequiredCursorVisibility();
+		
+		if (Viewport->IsSoftwareCursorVisible())
+		{
+			Viewport->SetSoftwareCursorPosition(FVector2D(InMouseX, InMouseY));
+		}
 		return;
 	}
 
@@ -6493,7 +6805,7 @@ void FEditorViewportClient::TakeScreenshot(FViewport* InViewport, bool bInValida
 	if ( !IFileManager::Get().MakeDirectory(*Directory, true ) )
 	{
 		// Failed to make save directory
-		UE_LOG(LogEditorViewport, Warning, TEXT("Failed to create directory %s"), *FPaths::ConvertRelativePathToFull(Directory));
+		UE_LOGF(LogEditorViewport, Warning, "Failed to create directory %ls", *FPaths::ConvertRelativePathToFull(Directory));
 		SaveMessagePtr->SetText(NSLOCTEXT( "UnrealEd", "ScreenshotFailedFolder", "Screenshot capture failed, unable to create save directory (see log)" ));
 		return;
 	}
@@ -6834,6 +7146,8 @@ void FEditorViewportClient::DrawBoundingBox(FBox &Box, FCanvas* InCanvas, const 
 			}
 		}
 
+		ScreenBoxMax/=InCanvas->GetDPIScale();
+		ScreenBoxMin/=InCanvas->GetDPIScale();
 
 		FCanvasLineItem LineItem( FVector2D( 0.0f, 0.0f ), FVector2D( 0.0f, 0.0f ) );
 		LineItem.SetColor( InColor );
@@ -7113,7 +7427,14 @@ void FEditorViewportClient::OnObjectTransacted(UObject* Object, const FTransacti
 		return;
 	}
 
-	if (Object->GetWorld() == GetWorld())
+	// Skip CDOs - calling GetWorld() on a CDO with a Within specifier triggers an ensure.
+	if (Object->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
+	UWorld* const World = GetWorld();
+	if (World && (Object->GetWorld() == World) && !World->IsGameWorld())
 	{
 		CachedWorldBounds.Init();
 	}
@@ -7121,7 +7442,7 @@ void FEditorViewportClient::OnObjectTransacted(UObject* Object, const FTransacti
 
 void FEditorViewportClient::OnPostLoadMap(uint32 MapChangeFlags)
 {
-	if (GWorld == GetWorld())
+	if (GWorld == GetWorld() && !GWorld->IsGameWorld())
 	{
 		CachedWorldBounds.Init();
 		OrthographicFarPlane.Reset();

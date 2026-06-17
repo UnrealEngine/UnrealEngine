@@ -74,12 +74,12 @@ namespace UE::MovieScene
 
 			if (Target.IsValid() && Target.GetScriptStruct() == FMovieSceneAnimNextInjectionTarget::StaticStruct())
 			{
-				ContextObject = TryFindComponent.template operator()<UAnimNextComponent>(BoundObject);
+				ContextObject = TryFindComponent.template operator()<UUAFComponent>(BoundObject);
 			}
 			else if (!Target.IsValid() || Target.GetScriptStruct() == FMovieSceneMixedAnimationTarget::StaticStruct())
 			{
 				// If we specifically didn't choose a target, try seeing if we should use anim next
-				const UAnimNextComponent* AnimNextComponent = TryFindComponent.template operator()<UAnimNextComponent>(BoundObject);
+				const UUAFComponent* AnimNextComponent = TryFindComponent.template operator()<UUAFComponent>(BoundObject);
 				const USkeletalMeshComponent* SkeletalMeshComponent = TryFindComponent.template operator()<USkeletalMeshComponent>(BoundObject);
 				if (AnimNextComponent && SkeletalMeshComponent && !SkeletalMeshComponent->bEnableAnimation)
 				{
@@ -90,7 +90,10 @@ namespace UE::MovieScene
 			// Fall back to using the skeletal mesh component
 			if (!ContextObject)
 			{
-				ContextObject = TryFindComponent.template operator()<USkeletalMeshComponent>(BoundObject);
+				if (const USkeletalMeshComponent* MeshComponent = TryFindComponent.template operator()<USkeletalMeshComponent>(BoundObject))
+				{
+					ContextObject = MeshComponent->GetAnimInstance();
+				}
 			}
 
 			return ContextObject;

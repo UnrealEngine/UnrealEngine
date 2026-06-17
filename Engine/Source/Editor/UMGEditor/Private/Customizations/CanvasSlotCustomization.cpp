@@ -82,6 +82,7 @@ public:
 			.ButtonStyle(FAppStyle::Get(), "SimpleSharpButton")
 			.ButtonColorAndOpacity(FLinearColor(FColor(40, 40, 40)))
 			.OnClicked(this, &SAnchorPreviewWidget::OnAnchorClicked, AnchorsHandle, AlignmentHandle, OffsetsHandle, Anchors)
+			.AddMetaData<FTagMetaData>(FTagMetaData(FName{ LabelText.ToString() }))
 			.ContentPadding(FMargin(2.0f, 2.0f))
 			[
 				SNew(SVerticalBox)
@@ -102,6 +103,7 @@ public:
 							SNew(SBox)
 							.WidthOverride(this, &SAnchorPreviewWidget::GetCurrentWidth)
 							.HeightOverride(this, &SAnchorPreviewWidget::GetCurrentHeight)
+							.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("AnimatedAnchorPreviewBox")))
 							[
 								SNew(SBorder)
 								.Padding(1)

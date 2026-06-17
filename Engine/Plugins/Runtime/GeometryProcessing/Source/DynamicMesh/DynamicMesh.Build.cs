@@ -25,7 +25,7 @@ public class DynamicMesh : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Eigen",
-				"MeshConversion",
+				"MeshConversion"
 			}
 		);
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

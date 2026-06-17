@@ -32,6 +32,9 @@ public:
 	virtual void SetPinBeingDroppedOnNode(UEdGraphPin* InSourcePin) const override;
 	virtual bool SafeDeleteNodeFromGraph(UEdGraph* Graph, UEdGraphNode* Node) const override;
 	virtual void OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGraphPin* PinB, const FVector2f& GraphPosition) const override;
+	virtual bool IsCacheVisualizationOutOfDate(int32 InVisualizationCacheID) const override;
+	virtual int32 GetCurrentVisualizationCacheID() const override;
+	virtual void ForceVisualizationCacheClear() const override;
 	//~ End EdGraphSchema Interface
 	
 	static void InitMoviePipelineNodeClasses();
@@ -83,6 +86,9 @@ public:
 	
 private:
 	static TArray<UClass*> MoviePipelineNodeClasses;
+
+	/** Counter incremented when cached visualization data (tooltips, titles, etc.) should be refreshed. */
+	mutable int32 CurrentCacheRefreshID = 0;
 
 	/** The pin that is being dropped on another node during a drag-drop operation. Controlled by SupportsDropPinOnNode(). */
 	mutable UEdGraphPin* PinBeingDropped = nullptr;

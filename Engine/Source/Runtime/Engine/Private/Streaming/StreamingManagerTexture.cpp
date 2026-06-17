@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "Streaming/StreamingManagerTexture.h"
+
+#include "Async/ParallelFor.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
@@ -31,10 +33,6 @@
 #include "Streaming/SimpleStreamableAssetManager.h"
 #include "SceneInterface.h"
 #include "Engine/Engine.h"
-
-#if !STATS
-#include "Async/ParallelFor.h"
-#endif
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(CORE_API, Basic);
 
@@ -86,6 +84,13 @@ static TAutoConsoleVariable<int32> CVarFlushDeferredMipLevelChangeCallbacksBefor
 	TEXT("r.Streaming.FlushDeferredMipLevelChangeCallbacksBeforeGC"),
 	1,
 	TEXT("Whether to flush deferred mip level change callbacks before GC."),
+	ECVF_Default);
+
+static int32 GRenderAssetStreamingEnableStreamOutProtection = 1;
+static FAutoConsoleVariableRef CVarStreamingEnableStreamOutProtection(
+	TEXT("r.Streaming.EnableStreamOutProtection"),
+	GRenderAssetStreamingEnableStreamOutProtection,
+	TEXT("Whether streamable render assets can be added to the streaming manager's stream-out protection list."),
 	ECVF_Default);
 
 static int32 GRenderAssetStreamingEnableStrippingDuplicatePrimitiveComponent = 1;
@@ -183,7 +188,7 @@ FRenderAssetStreamingManager::FRenderAssetStreamingManager()
 	}
 	if (GNeverStreamOutRenderAssets)
 	{
-		UE_LOG(LogContentStreaming, Log, TEXT("Textures will NEVER stream out!"));
+		UE_LOGF(LogContentStreaming, Log, "Textures will NEVER stream out!");
 	}
 
 	// Convert from MByte to byte.
@@ -221,9 +226,7 @@ FRenderAssetStreamingManager::FRenderAssetStreamingManager()
 
 	OnPakFileMounted2Handle = FCoreDelegates::GetOnPakFileMounted2().AddLambda([this](const IPakFile& PakFile)
 	{
-		FScopeLock ScopeLock(&MountedStateDirtyFilesCS);
-		bRecacheAllFiles = true;
-		MountedStateDirtyFiles.Empty();
+		InvalidateFileCache();
 	});
 
 	NewFileAddedDelegateHandle = FCoreDelegates::NewFileAddedDelegate.AddLambda([this](const FString& FileName)
@@ -266,7 +269,7 @@ void FRenderAssetStreamingManager::OnPreGarbageCollect()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRenderAssetStreamingManager::OnPreGarbageCollect);
 
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	if (StreamingRenderAssetsSyncEvent.IsValid())
 	{
@@ -330,7 +333,7 @@ void FRenderAssetStreamingManager::MarkMountedStateDirty(FIoFilenameHash Filenam
  */
 void FRenderAssetStreamingManager::CancelForcedResources()
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	TArray<FStreamingRenderAsset>& StreamingRenderAssets = GetStreamingRenderAssetsAsyncSafe();
 
@@ -350,7 +353,7 @@ void FRenderAssetStreamingManager::CancelForcedResources()
 				StreamingRenderAsset.InstanceRemovedTimestamp = -FLT_MAX;
 				StreamingRenderAsset.RenderAsset->InvalidateLastRenderTimeForStreaming();
 #if STREAMING_LOG_CANCELFORCED
-				UE_LOG(LogContentStreaming, Log, TEXT("Canceling forced texture: %s (had %.1f seconds left)"), *StreamingRenderAsset.Texture->GetFullName(), TimeLeft );
+				UE_LOGF(LogContentStreaming, Log, "Canceling forced texture: %ls (had %.1f seconds left)", *StreamingRenderAsset.Texture->GetFullName(), TimeLeft );
 #endif
 			}
 		}
@@ -380,7 +383,7 @@ void FRenderAssetStreamingManager::SetDisregardWorldResourcesForFrames( int32 Nu
  **/
 bool FRenderAssetStreamingManager::StreamOutRenderAssetData( int64 RequiredMemorySize )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 	LLM_SCOPE(ELLMTag::StreamingManager);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
@@ -423,12 +426,14 @@ bool FRenderAssetStreamingManager::StreamOutRenderAssetData( int64 RequiredMemor
 		const int32 MinimalSize = StreamingRenderAsset.GetSize(StreamingRenderAsset.MinAllowedMips);
 		const int32 CurrentSize = StreamingRenderAsset.GetSize(StreamingRenderAsset.ResidentMips);
 
-		if (StreamingRenderAsset.RenderAsset->StreamOut(StreamingRenderAsset.MinAllowedMips))
+		// Protection-aware StreamOut: held by external consumer (e.g. SkinWeightProfile readback)
+		// returns false. Next eviction pass picks the asset up after release.
+		if (StreamOutProtected(StreamingRenderAsset.RenderAsset, StreamingRenderAsset.MinAllowedMips))
 		{
 			MemoryDropped += CurrentSize - MinimalSize; 
 			TempMemoryUsed += MinimalSize;
 
-			StreamingRenderAsset.UpdateStreamingStatus(false);
+			StreamingRenderAsset.UpdateStreamingStatus();
 
 			if (TempMemoryUsed >= MaxTempMemoryAllowed)
 			{
@@ -437,7 +442,6 @@ bool FRenderAssetStreamingManager::StreamOutRenderAssetData( int64 RequiredMemor
 					[](FRHICommandListImmediate& RHICmdList)
 					{				
 						RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
-						RHICmdList.FlushResources();
 					});
 				FlushRenderingCommands();
 				TempMemoryUsed = 0;
@@ -446,7 +450,7 @@ bool FRenderAssetStreamingManager::StreamOutRenderAssetData( int64 RequiredMemor
 	}
 
 	bPauseRenderAssetStreaming = CachedPauseTextureStreaming;
-	UE_LOG(LogContentStreaming, Log, TEXT("Streaming out texture memory! Saved %.2f MB."), float(MemoryDropped)/1024.0f/1024.0f);
+	UE_LOGF(LogContentStreaming, Log, "Streaming out texture memory! Saved %.2f MB.", float(MemoryDropped)/1024.0f/1024.0f);
 	return true;
 }
 
@@ -476,6 +480,7 @@ void FRenderAssetStreamingManager::IncrementalUpdate(float Percentage, bool bUpd
 
 	if (FSimpleStreamableAssetManager::IsEnabled())
 	{
+		FSimpleStreamableAssetManager::ProcessFallbackRegistrations_GameThread();
 		return;
 	}
 	
@@ -542,13 +547,13 @@ void FRenderAssetStreamingManager::TickFastResponseAssets()
 
 		check(RenderAsset == Asset.RenderAsset);
 
-		Asset.UpdateStreamingStatus(false);
+		Asset.UpdateStreamingStatus();
 
 		if (Asset.ResidentMips == Asset.RequestedMips && Asset.ResidentMips < Asset.MaxAllowedMips)
 		{
 			RenderAsset->StreamIn(Asset.MaxAllowedMips, true);
 			RenderAsset->bHasStreamingUpdatePending = true;
-			Asset.bHasUpdatePending = true;
+			Asset.SetFlag(FStreamingRenderAssetFlags::HasUpdatePending, true);
 			VisibleFastResponseRenderAssetIndices.Add(StreamingIdx);
 
 			for (int32 Idx = 0; Idx < PendingMipCopyRequests.Num(); ++Idx)
@@ -561,7 +566,7 @@ void FRenderAssetStreamingManager::TickFastResponseAssets()
 				}
 			}
 
-			Asset.UpdateStreamingStatus(false);
+			Asset.UpdateStreamingStatus();
 			TrackRenderAssetEvent(&Asset, RenderAsset, true, this);
 		}
 	}
@@ -601,16 +606,15 @@ void FRenderAssetStreamingManager::ProcessAddedRenderAssets()
 	// Add new textures or meshes.
 	TArray<FStreamingRenderAsset>& StreamingRenderAssets = GetStreamingRenderAssetsAsyncSafe();
 	StreamingRenderAssets.Reserve(StreamingRenderAssets.Num() + PendingStreamingRenderAssets.Num());
-	for (int32 Idx = 0; Idx < PendingStreamingRenderAssets.Num(); ++Idx)
+
+	for (UStreamableRenderAsset* Asset : PendingStreamingRenderAssets)
 	{
-		UStreamableRenderAsset* Asset = PendingStreamingRenderAssets[Idx];
 		// Could be null if it was removed after being added.
 		if (Asset)
 		{
 			Asset->StreamingIndex = StreamingRenderAssets.Num();
-			const int32* NumStreamedMips = nullptr;
-			const int32 NumLODGroups = GetNumStreamedMipsArray(Asset->GetRenderAssetType(), NumStreamedMips);
-			new (StreamingRenderAssets) FStreamingRenderAsset(Asset, Asset->SimpleStreamableAssetManagerIndex, NumStreamedMips, NumLODGroups, Settings);
+			TConstArrayView<int32> NumStreamedMips = GetNumStreamedMipsArray(Asset->GetRenderAssetType());
+			new (StreamingRenderAssets) FStreamingRenderAsset(Asset, NumStreamedMips, Settings);
 		}
 	}
 	PendingStreamingRenderAssets.Reset();
@@ -654,7 +658,8 @@ void FRenderAssetStreamingManager::ConditionalUpdateStaticData()
 #endif
 
 		// If the material quality changes, everything needs to be updated.
-		if (!FSimpleStreamableAssetManager::IsEnabled() && (bDebugSettingsChanged || PreviousSettings.MaterialQualityLevel != Settings.MaterialQualityLevel))
+		if (!FSimpleStreamableAssetManager::IsEnabled()
+				&& (bDebugSettingsChanged || PreviousSettings.MaterialQualityLevel != Settings.MaterialQualityLevel))
 		{
 			TArray<ULevel*, TInlineAllocator<32> > Levels;
 
@@ -677,12 +682,11 @@ void FRenderAssetStreamingManager::ConditionalUpdateStaticData()
 			}
 
 			// Reinsert dynamic components
-			TArray<const UPrimitiveComponent*> DynamicComponents;
-			DynamicComponentManager.GetReferencedComponents(DynamicComponents);
-			for (const UPrimitiveComponent* Primitive : DynamicComponents)
-			{
-				NotifyPrimitiveUpdated_Concurrent(Primitive);
-			}
+			DynamicComponentManager.ForEachReferencedComponent(
+				[this](const IPrimitiveComponent* PrimitiveComponent)
+				{
+					NotifyPrimitiveUpdated_Concurrent(PrimitiveComponent);
+				});
 		}
 
 		// Update the cache variables.
@@ -765,7 +769,7 @@ void FRenderAssetStreamingManager::UpdatePendingStates(bool bUpdateDynamicCompon
 
 	if (FSimpleStreamableAssetManager::IsEnabled())
 	{
-		return; 
+		return;
 	}
 	
 	if (bUpdateDynamicComponents)
@@ -810,7 +814,7 @@ void FRenderAssetStreamingManager::PrepareAsyncTask(bool bProcessEverything)
  */
 void FRenderAssetStreamingManager::BoostTextures( AActor* Actor, float BoostFactor )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	if ( Actor )
 	{
@@ -875,7 +879,7 @@ void FRenderAssetStreamingManager::AddLevel( ULevel* Level )
 		return;
 	}
 
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 	LLM_SCOPE(ELLMTag::StreamingManager);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
@@ -942,7 +946,7 @@ void FRenderAssetStreamingManager::RemoveLevel( ULevel* Level )
 	{
 		return;
 	}
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	check(Level);
 
@@ -984,7 +988,7 @@ void FRenderAssetStreamingManager::NotifyLevelOffset(ULevel* Level, const FVecto
 		return;
 	}
 	
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	for (FLevelRenderAssetManager* LevelManager : LevelRenderAssetManagers)
 	{
@@ -998,7 +1002,7 @@ void FRenderAssetStreamingManager::NotifyLevelOffset(ULevel* Level, const FVecto
 
 void FRenderAssetStreamingManager::AddStreamingRenderAsset(UStreamableRenderAsset* InAsset)
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 	LLM_SCOPE(ELLMTag::StreamingManager);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
@@ -1027,7 +1031,7 @@ void FRenderAssetStreamingManager::RemoveStreamingRenderAsset( UStreamableRender
 	// FSimpleStreamableAssetManager::UnregisterAsset can be called outside critical Section
 	FSimpleStreamableAssetManager::UnregisterAsset(RenderAsset);
 	
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 	LLM_SCOPE(ELLMTag::StreamingManager);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
@@ -1058,7 +1062,60 @@ void FRenderAssetStreamingManager::RemoveStreamingRenderAsset( UStreamableRender
 	// Remove reference to this texture/mesh.
 	ReferencedRenderAssets.Remove(RenderAsset);
 
+
+	{
+		// Ensure the protected array can never hold a stale pointer.
+		FRWScopeLock Lock(StreamOutProtectedAssetsLock, SLT_Write);
+		StreamOutProtectedAssets.RemoveSingleSwap(RenderAsset, EAllowShrinking::No);
+	}
+
 	STAT(GatheredStats.CallbacksCycles += FPlatformTime::Cycles();)
+}
+
+bool FRenderAssetStreamingManager::TryRegisterStreamOutProtectedAsset(UStreamableRenderAsset* Asset)
+{
+	if (!Asset)
+	{
+		return false;
+	}
+
+	FRWScopeLock Lock(StreamOutProtectedAssetsLock, SLT_Write);
+
+	// HasPendingInitOrStreaming() is tested under the same lock that StreamOut paths
+	// take (read), so concurrent StreamOut paths are either:
+	//  - blocked waiting for this write lock and will see Asset in the array, or
+	//  - already finished — in which case HasPendingInitOrStreaming() reports true
+	//    and we bail.
+	if (Asset->HasPendingInitOrStreaming())
+	{
+		return false;
+	}
+
+	if (GRenderAssetStreamingEnableStreamOutProtection)
+	{
+		StreamOutProtectedAssets.AddUnique(Asset);
+	}
+	return true;
+}
+
+void FRenderAssetStreamingManager::UnregisterStreamOutProtectedAsset(UStreamableRenderAsset* Asset)
+{
+	if (!Asset)
+	{
+		return;
+	}
+	FRWScopeLock Lock(StreamOutProtectedAssetsLock, SLT_Write);
+	StreamOutProtectedAssets.RemoveSingleSwap(Asset, EAllowShrinking::No);
+}
+
+bool FRenderAssetStreamingManager::StreamOutProtected(UStreamableRenderAsset* Asset, int32 NewMipCount)
+{
+	FRWScopeLock Lock(StreamOutProtectedAssetsLock, SLT_ReadOnly);
+	if (StreamOutProtectedAssets.Contains(Asset))
+	{
+		return false;
+	}
+	return Asset->StreamOut(NewMipCount);
 }
 
 bool FRenderAssetStreamingManager::IsFullyStreamedIn(UStreamableRenderAsset* RenderAsset)
@@ -1092,7 +1149,7 @@ void FRenderAssetStreamingManager::NotifyActorDestroyed( AActor* Actor )
 		return;
 	}
 	
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	STAT(GatheredStats.CallbacksCycles = -(int32)FPlatformTime::Cycles();)
 	FRemovedRenderAssetArray RemovedRenderAssets;
@@ -1114,7 +1171,7 @@ void FRenderAssetStreamingManager::NotifyActorDestroyed( AActor* Actor )
 			LevelManager->RemoveActorReferences(Actor);
 			for (UPrimitiveComponent* Component : Components)
 			{
-				LevelManager->RemoveComponentReferences(Component, RemovedRenderAssets);
+				LevelManager->RemoveComponentReferences(Component->GetPrimitiveComponentInterface(), RemovedRenderAssets);
 			}
 		}
 	}
@@ -1122,28 +1179,29 @@ void FRenderAssetStreamingManager::NotifyActorDestroyed( AActor* Actor )
 	for (UPrimitiveComponent* Component : Components)
 	{
 		// Remove any references in the dynamic component manager.
-		DynamicComponentManager.Remove(Component, &RemovedRenderAssets);
+		DynamicComponentManager.Remove(Component->GetPrimitiveComponentInterface(), &RemovedRenderAssets);
 
 		// Reset this now as we have finished iterating over the levels
-		Component->bAttachedToStreamingManagerAsStatic = false;
+		Component->SetAttachedToStreamingManagerAsStatic(false);
 	}
 
 	SetRenderAssetsRemovedTimestamp(RemovedRenderAssets);
 	STAT(GatheredStats.CallbacksCycles += FPlatformTime::Cycles();)
 }
 
-void FRenderAssetStreamingManager::RemoveStaticReferences(const UPrimitiveComponent* Primitive)
+void FRenderAssetStreamingManager::RemoveStaticReferences(const IPrimitiveComponent* Primitive)
 {
 	if (FSimpleStreamableAssetManager::IsEnabled())
 	{
 		return;
 	}
 	
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	check(Primitive);
+	FRenderAssetOwnerStreamingState& StreamingState = Primitive->GetStreamingState();
 
-	if (Primitive->bAttachedToStreamingManagerAsStatic)
+	if (StreamingState.IsAttachedToStreamingManagerAsStatic())
 	{
 		FRemovedRenderAssetArray RemovedRenderAssets;
 		ULevel* Level = Primitive->GetComponentLevel();
@@ -1155,7 +1213,7 @@ void FRenderAssetStreamingManager::RemoveStaticReferences(const UPrimitiveCompon
 				LevelManager->RemoveComponentReferences(Primitive, RemovedRenderAssets);
 			}
 		}
-		Primitive->bAttachedToStreamingManagerAsStatic = false;
+		StreamingState.SetAttachedToStreamingManagerAsStatic(false);
 		// Nothing to do with removed textures/meshes as we are about to reinsert
 	}
 }
@@ -1164,16 +1222,16 @@ void FRenderAssetStreamingManager::RemoveStaticReferences(const UPrimitiveCompon
  * Called when a primitive is detached from an actor or another component.
  * Note: We should not be accessing the primitive or the UTexture after this call!
  */
-void FRenderAssetStreamingManager::NotifyPrimitiveDetached( const UPrimitiveComponent* Primitive )
+void FRenderAssetStreamingManager::NotifyPrimitiveDetached( const IPrimitiveComponent* Primitive )
 {
 	if (FSimpleStreamableAssetManager::IsEnabled())
 	{
 		return;
 	}
 	
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
-	if (!Primitive || !Primitive->IsAttachedToStreamingManager())
+	if (!Primitive || !Primitive->GetStreamingState().IsAttachedToStreamingManager())
 	{
 		return;
 	}
@@ -1182,10 +1240,12 @@ void FRenderAssetStreamingManager::NotifyPrimitiveDetached( const UPrimitiveComp
 	FRemovedRenderAssetArray RemovedRenderAssets;
 
 #if STREAMING_LOG_DYNAMIC
-		UE_LOG(LogContentStreaming, Log, TEXT("NotifyPrimitiveDetached(0x%08x \"%s\"), IsRegistered=%d"), SIZE_T(Primitive), *Primitive->GetReadableName(), Primitive->IsRegistered());
+		UE_LOGF(LogContentStreaming, Log, "NotifyPrimitiveDetached(0x%08x \"%ls\"), IsRegistered=%d", SIZE_T(Primitive), *Primitive->GetReadableName(), Primitive->IsRegistered());
 #endif
 
-	if (Primitive->bAttachedToStreamingManagerAsStatic)
+	FRenderAssetOwnerStreamingState& StreamingState = Primitive->GetStreamingState();
+
+	if (StreamingState.IsAttachedToStreamingManagerAsStatic())
 	{
 		// Here we assume that level can not be changed in game, to allow an optimized path.
 		// If there is not level, then we assume it could be in any level.
@@ -1195,18 +1255,22 @@ void FRenderAssetStreamingManager::NotifyPrimitiveDetached( const UPrimitiveComp
 			// Do a batch remove to prevent handling each component individually.
 			RemoveLevel(Level);
 		}
-		// Unless in editor, we don't want to remove reference in static level data when toggling visibility.
-		else if (GIsEditor || !IsValid(Primitive) || Primitive->HasAnyFlags(RF_BeginDestroyed|RF_FinishDestroyed))
+		else
 		{
-			check(!LevelRenderAssetManagersLock);
-			for (FLevelRenderAssetManager* LevelManager : LevelRenderAssetManagers)
+			const UObject* PrimitiveObject = Primitive->GetUObject();
+			// Unless in editor, we don't want to remove reference in static level data when toggling visibility.
+			if (GIsEditor || !IsValid(PrimitiveObject) || PrimitiveObject->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
 			{
-				if (LevelManager != nullptr && (!Level || LevelManager->GetLevel() == Level))
+				check(!LevelRenderAssetManagersLock);
+				for (FLevelRenderAssetManager* LevelManager : LevelRenderAssetManagers)
 				{
-					LevelManager->RemoveComponentReferences(Primitive, RemovedRenderAssets);
+					if (LevelManager != nullptr && (!Level || LevelManager->GetLevel() == Level))
+					{
+						LevelManager->RemoveComponentReferences(Primitive, RemovedRenderAssets);
+					}
 				}
+				StreamingState.SetAttachedToStreamingManagerAsStatic(false);
 			}
-			Primitive->bAttachedToStreamingManagerAsStatic = false;
 		}
 	}
 	
@@ -1241,39 +1305,47 @@ void FRenderAssetStreamingManager::SetRenderAssetsRemovedTimestamp(const FRemove
 	}
 }
 
-
-void FRenderAssetStreamingManager::NotifyPrimitiveUpdated( const UPrimitiveComponent* Primitive )
+void FRenderAssetStreamingManager::InvalidateFileCache()
 {
-	if (FSimpleStreamableAssetManager::IsEnabled())
+	FScopeLock ScopeLock(&MountedStateDirtyFilesCS);
+	bRecacheAllFiles = true;
+	MountedStateDirtyFiles.Empty();
+}
+
+void FRenderAssetStreamingManager::NotifyPrimitiveUpdated( const IPrimitiveComponent* Primitive )
+{
+	if (FSimpleStreamableAssetManager::IsEnabled() || !Primitive)
 	{
 		return;
 	}
 	
 	STAT(GatheredStats.CallbacksCycles = -(int32)FPlatformTime::Cycles();)
 
+	FRenderAssetOwnerStreamingState& StreamingState = Primitive->GetStreamingState();
+
 	// This can sometime be called from async threads if actor constructor ends up calling SetStaticMesh, for example.
 	// When this happens, the states will be initialized when the components render states will be set.
-	if (IsInGameThread() && bUseDynamicStreaming && Primitive && !Primitive->bIgnoreStreamingManagerUpdate)
+	if (IsInGameThread() && bUseDynamicStreaming && Primitive && !StreamingState.IsIgnoreStreamingManagerUpdate())
 	{
-		FScopeLock ScopeLock(&CriticalSection);
+		UE::TScopeLock ScopeLock(CriticalSection);
 
 		// Check if there is a pending renderstate update, useful since streaming data can be updated in UPrimitiveComponent::CreateRenderState_Concurrent().
 		// We handle this here to prevent the primitive from being updated twice in the same frame.
 		const bool bHasRenderStateUpdateScheduled = !Primitive->IsRegistered() || !Primitive->IsRenderStateCreated() || Primitive->IsRenderStateDirty();
 		bool bUpdatePrimitive = false;
 
-		if (Primitive->bHandledByStreamingManagerAsDynamic)
+		if (StreamingState.IsHandledByStreamingManagerAsDynamic())
 		{
 			// If an update is already scheduled and it is already handled as dynamic, nothing to do.
 			bUpdatePrimitive = !bHasRenderStateUpdateScheduled;
 		}
-		else if (Primitive->bAttachedToStreamingManagerAsStatic)
+		else if (StreamingState.IsAttachedToStreamingManagerAsStatic())
 		{
 			// Change this primitive from being handled as static to being handled as dynamic.
 			// This is required because the static data can not be updated.
 			RemoveStaticReferences(Primitive);
 
-			Primitive->bHandledByStreamingManagerAsDynamic = true;
+			StreamingState.SetHandledByStreamingManagerAsDynamic(true);
 			bUpdatePrimitive = !bHasRenderStateUpdateScheduled;
 		}
 		else
@@ -1297,7 +1369,7 @@ void FRenderAssetStreamingManager::NotifyPrimitiveUpdated( const UPrimitiveCompo
  * Only affects primitives that were already attached.
  * Replaces previous info.
  */
-void FRenderAssetStreamingManager::NotifyPrimitiveUpdated_Concurrent( const UPrimitiveComponent* Primitive )
+void FRenderAssetStreamingManager::NotifyPrimitiveUpdated_Concurrent( const IPrimitiveComponent* Primitive )
 {
 	if (FSimpleStreamableAssetManager::IsEnabled())
 	{
@@ -1309,7 +1381,7 @@ void FRenderAssetStreamingManager::NotifyPrimitiveUpdated_Concurrent( const UPri
 	// The level context is not used currently.
 	if (bUseDynamicStreaming && Primitive)
 	{
-		FScopeLock ScopeLock(&CriticalSection);
+		UE::TScopeLock ScopeLock(CriticalSection);
 		FStreamingTextureLevelContext LevelContext(GetCurrentMaterialQualityLevelChecked());
 		if (DynamicComponentManager.Add(Primitive, LevelContext) == EAddComponentResult::Success)
 		{
@@ -1321,7 +1393,11 @@ void FRenderAssetStreamingManager::NotifyPrimitiveUpdated_Concurrent( const UPri
 	}
 
 	STAT(CallbackCycle += (int32)FPlatformTime::Cycles();)
-	STAT(FPlatformAtomics::InterlockedAdd(&GatheredStats.CallbacksCycles, CallbackCycle));
+
+	UE_AUTORTFM_OPEN
+	{
+		STAT(FPlatformAtomics::InterlockedAdd(&GatheredStats.CallbacksCycles, CallbackCycle));
+	};
 }
 
 void FRenderAssetStreamingManager::SyncStates(bool bCompleteFullUpdateCycle)
@@ -1347,7 +1423,7 @@ void FRenderAssetStreamingManager::SyncStates(bool bCompleteFullUpdateCycle)
  */
 FStreamingRenderAsset* FRenderAssetStreamingManager::GetStreamingRenderAsset( const UStreamableRenderAsset* RenderAsset )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	if (RenderAsset && AsyncUnsafeStreamingRenderAssets.IsValidIndex(RenderAsset->StreamingIndex))
 	{
@@ -1370,7 +1446,7 @@ FStreamingRenderAsset* FRenderAssetStreamingManager::GetStreamingRenderAsset( co
  */
 void FRenderAssetStreamingManager::UpdateIndividualRenderAsset( UStreamableRenderAsset* RenderAsset )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	if (!IStreamingManager::Get().IsStreamingEnabled() || !RenderAsset) return;
 
@@ -1381,12 +1457,10 @@ void FRenderAssetStreamingManager::UpdateIndividualRenderAsset( UStreamableRende
 	FStreamingRenderAsset* StreamingRenderAsset = GetStreamingRenderAsset(RenderAsset);
 	if (!StreamingRenderAsset) return;
 
-	const int32* NumStreamedMips;
-	const int32 NumLODGroups = GetNumStreamedMipsArray(StreamingRenderAsset->RenderAssetType, NumStreamedMips);
+	const TConstArrayView<int32> NumStreamedMips = GetNumStreamedMipsArray(StreamingRenderAsset->RenderAssetType);
+	StreamingRenderAsset->UpdateDynamicData(NumStreamedMips, Settings);
 
-	StreamingRenderAsset->UpdateDynamicData(NumStreamedMips, NumLODGroups, Settings, false);
-
-	if (StreamingRenderAsset->bForceFullyLoad) // Somewhat expected at this point.
+	if (StreamingRenderAsset->GetFlag(FStreamingRenderAssetFlags::ForceFullyLoad)) // Somewhat expected at this point.
 	{
 		StreamingRenderAsset->WantedMips = StreamingRenderAsset->BudgetedMips = StreamingRenderAsset->MaxAllowedMips;
 	}
@@ -1411,7 +1485,7 @@ bool FRenderAssetStreamingManager::FastForceFullyResident(UStreamableRenderAsset
 		const int32 StreamingIdx = RenderAsset->StreamingIndex;
 		FStreamingRenderAsset& Asset = StreamingRenderAssets[StreamingIdx];
 
-		Asset.UpdateStreamingStatus(false);
+		Asset.UpdateStreamingStatus();
 
 		if (Asset.ResidentMips < Asset.MaxAllowedMips)
 		{
@@ -1430,7 +1504,7 @@ bool FRenderAssetStreamingManager::FastForceFullyResident(UStreamableRenderAsset
  * @param StageIndex		Current stage index
  * @param NumUpdateStages	Number of texture update stages
  */
-void FRenderAssetStreamingManager::UpdateStreamingRenderAssets(int32 StageIndex, int32 NumUpdateStages, bool bWaitForMipFading, bool bAsync)
+void FRenderAssetStreamingManager::UpdateStreamingRenderAssets(int32 StageIndex, int32 NumUpdateStages, bool bAsync)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateStreamingRenderAssets);
 	if ( StageIndex == 0 )
@@ -1442,26 +1516,31 @@ void FRenderAssetStreamingManager::UpdateStreamingRenderAssets(int32 StageIndex,
 	int32 StartIndex = CurrentUpdateStreamingRenderAssetIndex;
 	int32 EndIndex = AsyncUnsafeStreamingRenderAssets.Num() * (StageIndex + 1) / NumUpdateStages;
 
-#if !STATS
 	if (GAllowParallelUpdateStreamingRenderAssets)
 	{
 		struct FPacket
 		{
-			FPacket(int32 InStartIndex,
-				int32 InEndIndex,
-				TArray<FStreamingRenderAsset>& InStreamingRenderAssets)
-				: StartIndex(InStartIndex),
-				EndIndex(InEndIndex),
-				StreamingRenderAssets(InStreamingRenderAssets)
+			FPacket(int32 InStartIndex, int32 InEndIndex, TArrayView<FStreamingRenderAsset> InStreamingRenderAssets)
+				: StartIndex(InStartIndex)
+				, EndIndex(InEndIndex)
+				, StreamingRenderAssets(InStreamingRenderAssets)
 			{
 			}
+
+			// Inputs
 			int32 StartIndex;
 			int32 EndIndex;
-			TArray<FStreamingRenderAsset>& StreamingRenderAssets;
+			TArrayView<FStreamingRenderAsset> StreamingRenderAssets;
+
+			// Outputs
 			TArray<int32> LocalInflightRenderAssets;
 			TArray<UStreamableRenderAsset*> LocalDeferredTickCBAssets;
+
+			STAT(int64 MipIOBandwidth = 0;)
+
 			char FalseSharingSpacerBuffer[PLATFORM_CACHE_LINE_SIZE];		// separate Packets to avoid false sharing
 		};
+
 		// In order to pass the InflightRenderAssets and DeferredTickCBAssets to each parallel for loop we need to break this into a number of workgroups.
 		// Cannot be too large or the overhead of consolidating all the arrays will take too long.  Cannot be too small or the parallel for will not have
 		// enough work.  Can be adjusted by CVarStreamingParallelRenderAssetsNumWorkgroups.
@@ -1477,7 +1556,8 @@ void FRenderAssetStreamingManager::UpdateStreamingRenderAssets(int32 StageIndex,
 		for (int32 i = 0; i < NumThreadTasks; ++i)
 		{
 			int32 NumAssetsToProcess = FMath::Min<int32>(NumRemaining, NumItemsPerGroup);
-			Packets.Add(FPacket(Start, Start + NumAssetsToProcess, AsyncUnsafeStreamingRenderAssets));
+			Packets.Emplace(Start, Start + NumAssetsToProcess, AsyncUnsafeStreamingRenderAssets);
+
 			Start += NumAssetsToProcess;
 			NumRemaining -= NumAssetsToProcess;
 			if (NumRemaining <= 0)
@@ -1486,7 +1566,7 @@ void FRenderAssetStreamingManager::UpdateStreamingRenderAssets(int32 StageIndex,
 			}
 		}
 
-		ParallelFor(TEXT("RenderAssetStreaming"), Packets.Num(), 1, [this, &Packets, &bWaitForMipFading, &bAsync](int32 PacketIndex)
+		ParallelFor(TEXT("RenderAssetStreaming"), Packets.Num(), 1, [this, &Packets](int32 PacketIndex)
 		{
 			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 
@@ -1500,30 +1580,35 @@ void FRenderAssetStreamingManager::UpdateStreamingRenderAssets(int32 StageIndex,
 					continue;
 				}
 
-				const int32* NumStreamedMips;
-				const int32 NumLODGroups = GetNumStreamedMipsArray(StreamingRenderAsset.RenderAssetType, NumStreamedMips);
+				STAT(int32 PreviousResidentMips = StreamingRenderAsset.ResidentMips;)
 
-				StreamingRenderAsset.UpdateDynamicData(NumStreamedMips, NumLODGroups, Settings, bWaitForMipFading, &Packets[PacketIndex].LocalDeferredTickCBAssets); // We always use the Deferred CBs when doing the ParallelFor since those CBs are not thread safe.
+				const TConstArrayView<int32> NumStreamedMips = GetNumStreamedMipsArray(StreamingRenderAsset.RenderAssetType);
+
+				StreamingRenderAsset.UpdateDynamicData(NumStreamedMips, Settings, &Packets[PacketIndex].LocalDeferredTickCBAssets); // We always use the Deferred CBs when doing the ParallelFor since those CBs are not thread safe.
 
 				// Make a list of each texture/mesh that can potentially require additional UpdateStreamingStatus
 				if (StreamingRenderAsset.RequestedMips != StreamingRenderAsset.ResidentMips)
 				{
 					Packets[PacketIndex].LocalInflightRenderAssets.Add(Index);
 				}
-			}
 
+#if STATS
+				if (StreamingRenderAsset.ResidentMips > PreviousResidentMips)
+				{
+					Packets[PacketIndex].MipIOBandwidth += StreamingRenderAsset.GetSize(StreamingRenderAsset.ResidentMips) - StreamingRenderAsset.GetSize(PreviousResidentMips);
+				}
+#endif
+			}
 		}, EParallelForFlags::BackgroundPriority);
 
-		for (FPacket Packet : Packets) {
+		for (const FPacket& Packet : Packets)
+		{
 			InflightRenderAssets.Append(Packet.LocalInflightRenderAssets);
 			DeferredTickCBAssets.Append(Packet.LocalDeferredTickCBAssets);
-			Packet.LocalInflightRenderAssets.Empty();
-			Packet.LocalDeferredTickCBAssets.Empty();
+			STAT(GatheredStats.MipIOBandwidth += Packet.MipIOBandwidth;)
 		}
-		Packets.Empty();
 	}
 	else
-#endif
 	{
 		for (int32 Index = StartIndex; Index < EndIndex; ++Index)
 		{
@@ -1535,10 +1620,9 @@ void FRenderAssetStreamingManager::UpdateStreamingRenderAssets(int32 StageIndex,
 
 			STAT(int32 PreviousResidentMips = StreamingRenderAsset.ResidentMips;)
 
-			const int32* NumStreamedMips;
-			const int32 NumLODGroups = GetNumStreamedMipsArray(StreamingRenderAsset.RenderAssetType, NumStreamedMips);
+			const TConstArrayView<int32> NumStreamedMips = GetNumStreamedMipsArray(StreamingRenderAsset.RenderAssetType);
 
-			StreamingRenderAsset.UpdateDynamicData(NumStreamedMips, NumLODGroups, Settings, bWaitForMipFading, bAsync ? &DeferredTickCBAssets : nullptr);
+			StreamingRenderAsset.UpdateDynamicData(NumStreamedMips, Settings, bAsync ? &DeferredTickCBAssets : nullptr);
 
 			// Make a list of each texture/mesh that can potentially require additional UpdateStreamingStatus
 			if (StreamingRenderAsset.RequestedMips != StreamingRenderAsset.ResidentMips)
@@ -1638,7 +1722,7 @@ void FRenderAssetStreamingManager::StreamRenderAssets( bool bProcessEverything )
 			const bool bNewState = StreamingRenderAsset.HasUpdatePending(bPauseRenderAssetStreaming, AsyncTask.HasAnyView());
 
 			// Always update the texture/mesh and the streaming texture/mesh together to make sure they are in sync.
-			StreamingRenderAsset.bHasUpdatePending = bNewState;
+			StreamingRenderAsset.SetFlag(FStreamingRenderAssetFlags::HasUpdatePending, bNewState);
 			if (StreamingRenderAsset.RenderAsset)
 			{
 				StreamingRenderAsset.RenderAsset->bHasStreamingUpdatePending = bNewState;
@@ -1655,7 +1739,7 @@ void FRenderAssetStreamingManager::StreamRenderAssets( bool bProcessEverything )
 		{
 			FStreamingRenderAsset& Asset = StreamingRenderAssets[Idx];
 			Asset.BudgetMipBias = 0;
-			Asset.bIgnoreStreamingMipBias = true;
+			Asset.SetFlag(FStreamingRenderAssetFlags::IgnoreStreamingMipBias, true);
 
 			// If optional mips is available but not counted, they will be counted later in UpdateDynamicData
 			if (Asset.RenderAsset)
@@ -1754,7 +1838,7 @@ void FRenderAssetStreamingManager::CheckUserSettings()
 
 		if (TexturePoolSize != GTexturePoolSize)
 		{
-			UE_LOG(LogContentStreaming,Log,TEXT("Texture pool size now %d MB"), int32(TexturePoolSize/1024/1024));
+			UE_LOGF(LogContentStreaming,Log,"Texture pool size now %d MB", int32(TexturePoolSize/1024/1024));
 			CSV_METADATA(TEXT("StreamingPoolSizeMB"), *WriteToString<32>(int32(TexturePoolSize / 1024 / 1024)));
 			GTexturePoolSize = TexturePoolSize;
 		}
@@ -1838,7 +1922,7 @@ void FRenderAssetStreamingManager::LogViewLocationChange()
 	}
 	if ( bIsLocationOverridden != bWasLocationOveridden )
 	{
-		UE_LOG(LogContentStreaming, Log, TEXT("Texture streaming view location is now %s."), bIsLocationOverridden ? TEXT("OVERRIDDEN") : TEXT("normal") );
+		UE_LOGF(LogContentStreaming, Log, "Texture streaming view location is now %ls.", bIsLocationOverridden ? TEXT("OVERRIDDEN") : TEXT("normal") );
 		bWasLocationOveridden = bIsLocationOverridden;
 	}
 #endif
@@ -1862,17 +1946,11 @@ class FUpdateStreamingRenderAssetsTask
 	FRenderAssetStreamingManager* Manager;
 	int32 StageIdx;
 	int32 NumUpdateStages;
-	bool bWaitForMipFading;
 public:
-	FUpdateStreamingRenderAssetsTask(
-		FRenderAssetStreamingManager* InManager,
-		int32 InStageIdx,
-		int32 InNumUpdateStages,
-		bool bInWaitForMipFading)
+	FUpdateStreamingRenderAssetsTask(FRenderAssetStreamingManager* InManager, int32 InStageIdx, int32 InNumUpdateStages)
 		: Manager(InManager)
 		, StageIdx(InStageIdx)
 		, NumUpdateStages(InNumUpdateStages)
-		, bWaitForMipFading(bInWaitForMipFading)
 	{
 	}
 	static FORCEINLINE TStatId GetStatId()
@@ -1890,13 +1968,13 @@ public:
 	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 	{
 		FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-		Manager->UpdateStreamingRenderAssets(StageIdx, NumUpdateStages, bWaitForMipFading, true);
+		Manager->UpdateStreamingRenderAssets(StageIdx, NumUpdateStages, true);
 	}
 };
 
 void FRenderAssetStreamingManager::UpdateResourceStreaming( float DeltaTime, bool bProcessEverything/*=false*/ )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 	TArray<FStreamingRenderAsset>& StreamingRenderAssets = GetStreamingRenderAssetsAsyncSafe();
 
 	SCOPE_CYCLE_COUNTER(STAT_RenderAssetStreaming_GameThreadUpdateTime);
@@ -1936,7 +2014,7 @@ void FRenderAssetStreamingManager::UpdateResourceStreaming( float DeltaTime, boo
 
 		// Update Thread Data
 		SetLastUpdateTime();
-		UpdateStreamingRenderAssets(0, 1, false);
+		UpdateStreamingRenderAssets(0, 1);
 
 		UpdatePendingStates(true);
 		PrepareAsyncTask(bProcessEverything || Settings.bStressTest);
@@ -1945,6 +2023,9 @@ void FRenderAssetStreamingManager::UpdateResourceStreaming( float DeltaTime, boo
 		TickFastResponseAssets();
 
 		StreamRenderAssets(bProcessEverything);
+
+		// Release the old view now as the destructors can be expensive. Now only the dynamic manager holds a ref.
+		AsyncWork->GetTask().ReleaseAsyncViews();
 
 		STAT(GatheredStats.SetupAsyncTaskCycles = 0);
 		STAT(GatheredStats.UpdateStreamingDataCycles = 0);
@@ -2008,11 +2089,11 @@ void FRenderAssetStreamingManager::UpdateResourceStreaming( float DeltaTime, boo
 			}
 
 			StreamingRenderAssetsSyncEvent = TGraphTask<FUpdateStreamingRenderAssetsTask>::CreateTask(nullptr, ENamedThreads::GameThread)
-			.ConstructAndDispatchWhenReady(this, ProcessingStage - 1, NumRenderAssetProcessingStages, DeltaTime > 0.f);
+			.ConstructAndDispatchWhenReady(this, ProcessingStage - 1, NumRenderAssetProcessingStages);
 		}
 		else
 		{
-			UpdateStreamingRenderAssets(ProcessingStage - 1, NumRenderAssetProcessingStages, DeltaTime > 0.f);
+			UpdateStreamingRenderAssets(ProcessingStage - 1, NumRenderAssetProcessingStages);
 		}
 
 		IncrementalUpdate(1.f / (float)FMath::Max(NumRenderAssetProcessingStages - 1, 1), true); // -1 since we don't want to do anything at stage 0.
@@ -2034,7 +2115,7 @@ void FRenderAssetStreamingManager::UpdateResourceStreaming( float DeltaTime, boo
 		// Since this step is lightweight, tick each texture inflight here, to accelerate the state changes.
 		for (int32 TextureIndex : InflightRenderAssets)
 		{
-			StreamingRenderAssets[TextureIndex].UpdateStreamingStatus(DeltaTime > 0);
+			StreamingRenderAssets[TextureIndex].UpdateStreamingStatus();
 		}
 
 		TickFastResponseAssets();
@@ -2090,7 +2171,7 @@ void FRenderAssetStreamingManager::UpdateResourceStreaming( float DeltaTime, boo
  */
 int32 FRenderAssetStreamingManager::BlockTillAllRequestsFinished( float TimeLimit /*= 0.0f*/, bool bLogResults /*= false*/ )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 	TArray<FStreamingRenderAsset>& StreamingRenderAssets = GetStreamingRenderAssetsAsyncSafe();
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FRenderAssetStreamingManager_BlockTillAllRequestsFinished);
 
@@ -2108,7 +2189,7 @@ int32 FRenderAssetStreamingManager::BlockTillAllRequestsFinished( float TimeLimi
 
 		for (FStreamingRenderAsset& StreamingRenderAsset : StreamingRenderAssets)
 		{
-			const bool bValid = StreamingRenderAsset.UpdateStreamingStatus(false).IsValid();
+			const bool bValid = StreamingRenderAsset.UpdateStreamingStatus().IsValid();
 			if (bValid && StreamingRenderAsset.RequestedMips != StreamingRenderAsset.ResidentMips)
 			{
 				++NumOfInFlights;
@@ -2127,7 +2208,7 @@ int32 FRenderAssetStreamingManager::BlockTillAllRequestsFinished( float TimeLimi
 				float BlockedMillis = (float)(FPlatformTime::Seconds() - StartTime) * 1000;
 				if ( BlockedMillis > 0.1f )
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("Blocking on texture streaming: %.1f ms (%d still in flight)"), BlockedMillis, NumOfInFlights);
+					UE_LOGF(LogContentStreaming, Log, "Blocking on texture streaming: %.1f ms (%d still in flight)", BlockedMillis, NumOfInFlights);
 				}
 			}
 			return NumOfInFlights;
@@ -2138,7 +2219,7 @@ int32 FRenderAssetStreamingManager::BlockTillAllRequestsFinished( float TimeLimi
 
 void FRenderAssetStreamingManager::GetObjectReferenceBounds(const UObject* RefObject, TArray<FBox>& AssetBoxes)
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FRenderAssetStreamingManager_GetObjectReferenceBounds);
 
 	const UStreamableRenderAsset* RenderAsset = Cast<const UStreamableRenderAsset>(RefObject);
@@ -2170,7 +2251,8 @@ void FRenderAssetStreamingManager::GetObjectReferenceBounds(const UObject* RefOb
 			}
 		}
 	}
-	else if (RenderAsset)
+
+	if (RenderAsset && FSimpleStreamableAssetManager::IsEnabled())
 	{
 		FSimpleStreamableAssetManager::GetAssetReferenceBounds(RenderAsset, AssetBoxes);
 	}
@@ -2184,14 +2266,14 @@ static bool IsLevelManagerValid(const FLevelRenderAssetManager* LevelManager)
 static void GatherComponentsFromView(
 	const UStreamableRenderAsset* RenderAsset,
 	const FRenderAssetInstanceView* View,
-	const TFunction<bool(const UPrimitiveComponent*)>& ShouldChoose,
-	TArray<const UPrimitiveComponent*>& OutComps)
+	const TFunction<bool(const IPrimitiveComponent*)>& ShouldChoose,
+	TArray<const IPrimitiveComponent*>& OutComps)
 {
 	if (View)
 	{
 		for (FRenderAssetInstanceView::FRenderAssetLinkConstIterator It = View->GetElementIterator(RenderAsset); It; ++It)
 		{
-			const UPrimitiveComponent* Comp = It.GetComponent();
+			const IPrimitiveComponent* Comp = It.GetComponent();
 			if (Comp && ShouldChoose(Comp))
 			{
 				OutComps.Add(Comp);
@@ -2200,7 +2282,7 @@ static void GatherComponentsFromView(
 	}
 }
 
-void FRenderAssetStreamingManager::GetAssetComponents(const UStreamableRenderAsset* RenderAsset, TArray<const UPrimitiveComponent*>& OutComps, TFunction<bool(const UPrimitiveComponent*)> ShouldChoose)
+void FRenderAssetStreamingManager::GetAssetComponents(const UStreamableRenderAsset* RenderAsset, TArray<const IPrimitiveComponent*>& OutComps, TFunction<bool(const IPrimitiveComponent*)> ShouldChoose)
 {
 	checkSlow(IsInGameThread());
 	
@@ -2211,7 +2293,7 @@ void FRenderAssetStreamingManager::GetAssetComponents(const UStreamableRenderAss
 	
 	if (RenderAsset && RenderAsset->StreamingIndex >= 0)
 	{
-		FScopeLock Lock(&CriticalSection);
+		UE::TScopeLock Lock(CriticalSection);
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FRenderAssetStreamingManager_GetAssetComponents);
 
 		const int32 Idx = RenderAsset->StreamingIndex;
@@ -2243,7 +2325,7 @@ void FRenderAssetStreamingManager::PropagateLightingScenarioChange()
 		return;
 	}
 	
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FRenderAssetStreamingManager_PropagateLightingScenarioChange);
 
 	// Note that dynamic components don't need to be handled because their renderstates are updated, which triggers and update.
@@ -2270,12 +2352,12 @@ void FRenderAssetStreamingManager::PropagateLightingScenarioChange()
 
 void FRenderAssetStreamingManager::AddRenderedTextureStats(TMap<FString, FRenderedTextureStats>& OutRenderedTextureStats)
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 	
 	for (const FStreamingRenderAsset& StreamingRenderAsset : AsyncUnsafeStreamingRenderAssets)
 	{
 		const UStreamableRenderAsset* RenderAsset = StreamingRenderAsset.RenderAsset;
-		if (RenderAsset == nullptr || StreamingRenderAsset.bUseUnkownRefHeuristic
+		if (RenderAsset == nullptr || StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::UseUnkownRefHeuristic)
 			|| StreamingRenderAsset.RenderAssetType != EStreamableRenderAssetType::Texture || StreamingRenderAsset.LastRenderTime == UE_MAX_FLT)
 		{
 			continue;
@@ -2308,7 +2390,7 @@ void FRenderAssetStreamingManager::OnRenderAssetUpdateAbandoned(UStreamableRende
 
 bool FRenderAssetStreamingManager::HandleDumpTextureStreamingStatsCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	float CurrentOccupancyPct = 0.f;
 	float TargetOccupancyPct = 0.f;
@@ -2335,7 +2417,7 @@ bool FRenderAssetStreamingManager::HandleDumpTextureStreamingStatsCommand( const
 
 bool FRenderAssetStreamingManager::HandleListStreamingRenderAssetsCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 	TArray<FStreamingRenderAsset>& StreamingRenderAssets = GetStreamingRenderAssetsAsyncSafe();
 
 	SyncStates(true);
@@ -2367,7 +2449,7 @@ bool FRenderAssetStreamingManager::HandleListStreamingRenderAssetsCommand( const
 	{
 		const FStreamingRenderAsset& StreamingRenderAsset = StreamingRenderAssets[Idx];
 		if (!StreamingRenderAsset.RenderAsset) continue;
-		if (bShouldOnlyListUnkownRef && !StreamingRenderAsset.bUseUnkownRefHeuristic) continue;
+		if (bShouldOnlyListUnkownRef && !StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::UseUnkownRefHeuristic)) continue;
 
 		SortedRenderAssets.Add(StreamingRenderAsset.RenderAsset->GetFullName(), Idx);
 	}
@@ -2386,7 +2468,7 @@ bool FRenderAssetStreamingManager::HandleListStreamingRenderAssetsCommand( const
 			continue;
 		}
 
-		UE_LOG(LogContentStreaming, Log, TEXT("%s [%d] : %s"),
+		UE_LOGF(LogContentStreaming, Log, "%ls [%d] : %ls",
 			FStreamingRenderAsset::GetStreamingAssetTypeStr(AssetType),
 			It.Value(),
 			*RenderAsset->GetFullName());
@@ -2426,14 +2508,14 @@ bool FRenderAssetStreamingManager::HandleListStreamingRenderAssetsCommand( const
 
 			if (StreamingRenderAsset.LastRenderTime != UE_MAX_FLT)
 			{
-				UE_LOG(LogContentStreaming, Log, TEXT("    Current=%s  Wanted=%s MaxAllowed=%s LastRenderTime=%.3f BudgetBias=%d Group=%s"),
+				UE_LOGF(LogContentStreaming, Log, "    Current=%ls  Wanted=%ls MaxAllowed=%ls LastRenderTime=%.3f BudgetBias=%d Group=%ls",
 					*OutputMipsString(CurrentMipIndex), *OutputMipsString(WantedMipIndex), *OutputMipsString(MaxAllowedMipIndex),
 					StreamingRenderAsset.LastRenderTime, StreamingRenderAsset.BudgetMipBias,
 					UTexture::GetTextureGroupString(static_cast<TextureGroup>(StreamingRenderAsset.LODGroup)));
 			}
 			else
 			{
-				UE_LOG(LogContentStreaming, Log, TEXT("    Current=%s Wanted=%s MaxAllowed=%s BudgetBias=%d Group=%s"),
+				UE_LOGF(LogContentStreaming, Log, "    Current=%ls Wanted=%ls MaxAllowed=%ls BudgetBias=%d Group=%ls",
 					*OutputMipsString(CurrentMipIndex), *OutputMipsString(WantedMipIndex), *OutputMipsString(MaxAllowedMipIndex),
 					StreamingRenderAsset.BudgetMipBias,
 					UTexture::GetTextureGroupString(static_cast<TextureGroup>(StreamingRenderAsset.LODGroup)));
@@ -2443,14 +2525,14 @@ bool FRenderAssetStreamingManager::HandleListStreamingRenderAssetsCommand( const
 		{
 			const float LastRenderTime = StreamingRenderAsset.LastRenderTime;
 			const UStaticMesh* StaticMesh = Cast<UStaticMesh>(RenderAsset);
-			FString LODGroupName = TEXT("Unknown");
+			FString LODGroupName = "Unknown";
 #if WITH_EDITORONLY_DATA
 			if (StaticMesh)
 			{
 				LODGroupName = StaticMesh->GetLODGroup().ToString();
 			}
 #endif
-			UE_LOG(LogContentStreaming, Log, TEXT("    CurrentLOD=%d WantedLOD=%d MaxAllowedLOD=%d NumLODs=%d NumForcedLODs=%d LastRenderTime=%s BudgetBias=%d Group=%s"),
+			UE_LOGF(LogContentStreaming, Log, "    CurrentLOD=%d WantedLOD=%d MaxAllowedLOD=%d NumLODs=%d NumForcedLODs=%d LastRenderTime=%ls BudgetBias=%d Group=%ls",
 				CurrentMipIndex,
 				WantedMipIndex,
 				MaxAllowedMipIndex,
@@ -2466,7 +2548,7 @@ bool FRenderAssetStreamingManager::HandleListStreamingRenderAssetsCommand( const
 
 bool FRenderAssetStreamingManager::HandleResetMaxEverRequiredRenderAssetMemoryCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	Ar.Logf(TEXT("OldMax: %u MaxEverRequired Reset."), MaxEverRequired);
 	ResetMaxEverRequired();	
@@ -2475,7 +2557,7 @@ bool FRenderAssetStreamingManager::HandleResetMaxEverRequiredRenderAssetMemoryCo
 
 bool FRenderAssetStreamingManager::HandleLightmapStreamingFactorCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	FString FactorString(FParse::Token(Cmd, 0));
 	float NewFactor = ( FactorString.Len() > 0 ) ? FCString::Atof(*FactorString) : GLightmapStreamingFactor;
@@ -2489,7 +2571,7 @@ bool FRenderAssetStreamingManager::HandleLightmapStreamingFactorCommand( const T
 
 bool FRenderAssetStreamingManager::HandleCancelRenderAssetStreamingCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	UTexture::CancelPendingTextureStreaming();
 	UStaticMesh::CancelAllPendingStreamingActions();
@@ -2499,7 +2581,7 @@ bool FRenderAssetStreamingManager::HandleCancelRenderAssetStreamingCommand( cons
 
 bool FRenderAssetStreamingManager::HandleShadowmapStreamingFactorCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	FString FactorString(FParse::Token(Cmd, 0));
 	float NewFactor = ( FactorString.Len() > 0 ) ? FCString::Atof(*FactorString) : GShadowmapStreamingFactor;
@@ -2513,7 +2595,7 @@ bool FRenderAssetStreamingManager::HandleShadowmapStreamingFactorCommand( const 
 
 bool FRenderAssetStreamingManager::HandleNumStreamedMipsCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	FString NumTextureString(FParse::Token(Cmd, 0));
 	FString NumMipsString(FParse::Token(Cmd, 0));
@@ -2548,7 +2630,7 @@ bool FRenderAssetStreamingManager::HandleNumStreamedMipsCommand( const TCHAR* Cm
 
 bool FRenderAssetStreamingManager::HandleTrackRenderAssetCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	FString AssetName(FParse::Token(Cmd, 0));
 	if ( TrackRenderAsset(AssetName) )
@@ -2560,7 +2642,7 @@ bool FRenderAssetStreamingManager::HandleTrackRenderAssetCommand( const TCHAR* C
 
 bool FRenderAssetStreamingManager::HandleListTrackedRenderAssetsCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	FString NumAssetString(FParse::Token(Cmd, 0));
 	int32 NumAssets = (NumAssetString.Len() > 0) ? FCString::Atoi(*NumAssetString) : -1;
@@ -2575,7 +2657,7 @@ FORCEINLINE float SqrtKeepMax(float V)
 
 bool FRenderAssetStreamingManager::HandleDebugTrackedRenderAssetsCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	// The ENABLE_RENDER_ASSET_TRACKING macro is defined in ContentStreaming.cpp and not available here. This code does not compile any more.
 #ifdef ENABLE_TEXTURE_TRACKING_BROKEN
@@ -2681,7 +2763,7 @@ bool FRenderAssetStreamingManager::HandleDebugTrackedRenderAssetsCommand( const 
 
 bool FRenderAssetStreamingManager::HandleUntrackRenderAssetCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	FString AssetName(FParse::Token(Cmd, 0));
 	if (UntrackRenderAsset(AssetName))
@@ -2693,7 +2775,7 @@ bool FRenderAssetStreamingManager::HandleUntrackRenderAssetCommand( const TCHAR*
 
 bool FRenderAssetStreamingManager::HandleStreamOutCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	FString Parameter(FParse::Token(Cmd, 0));
 	int64 FreeMB = (Parameter.Len() > 0) ? FCString::Atoi(*Parameter) : 0;
@@ -2711,7 +2793,7 @@ bool FRenderAssetStreamingManager::HandleStreamOutCommand( const TCHAR* Cmd, FOu
 
 bool FRenderAssetStreamingManager::HandlePauseRenderAssetStreamingCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 
 	bPauseRenderAssetStreaming = !bPauseRenderAssetStreaming;
 	Ar.Logf( TEXT("Render asset streaming is now \"%s\"."), bPauseRenderAssetStreaming ? TEXT("PAUSED") : TEXT("UNPAUSED") );
@@ -2720,7 +2802,7 @@ bool FRenderAssetStreamingManager::HandlePauseRenderAssetStreamingCommand( const
 
 bool FRenderAssetStreamingManager::HandleStreamingManagerMemoryCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 	TArray<FStreamingRenderAsset>& StreamingRenderAssets = GetStreamingRenderAssetsAsyncSafe();
 
 	SyncStates(true);
@@ -2750,7 +2832,7 @@ bool FRenderAssetStreamingManager::HandleStreamingManagerMemoryCommand( const TC
 
 bool FRenderAssetStreamingManager::HandleLODGroupsCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 	SyncStates(true);
 
 	struct FTextureGroupStats
@@ -2817,7 +2899,7 @@ bool FRenderAssetStreamingManager::HandleLODGroupsCommand( const TCHAR* Cmd, FOu
 
 	// Output stats.
 	{
-		UE_LOG(LogContentStreaming, Log, TEXT("Texture memory usage:"));
+		UE_LOGF(LogContentStreaming, Log, "Texture memory usage:");
 		FTextureGroupStats TotalStats;
 		for (int32 GroupIndex = 0; GroupIndex < TEXTUREGROUP_MAX; ++GroupIndex)
 		{
@@ -2831,7 +2913,7 @@ bool FRenderAssetStreamingManager::HandleLODGroupsCommand( const TCHAR* Cmd, FOu
 				TotalStats.MaxTextureSize += Stat.MaxTextureSize;
 				TotalStats.NonStreamingSize += Stat.NonStreamingSize;
 				TotalStats.NumNoResourceTextures += Stat.NumNoResourceTextures;
-				UE_LOG(LogContentStreaming, Log, TEXT("%34s: NumStreamingTextures=%4d { Current=%8.1f KB, Wanted=%8.1f KB, OnDisk=%8.1f KB }, NumNonStreaming=%4d { Size=%8.1f KB }, NumWithNoResource=%4d"),
+				UE_LOGF(LogContentStreaming, Log, "%34ls: NumStreamingTextures=%4d { Current=%8.1f KB, Wanted=%8.1f KB, OnDisk=%8.1f KB }, NumNonStreaming=%4d { Size=%8.1f KB }, NumWithNoResource=%4d",
 					UTexture::GetTextureGroupString((TextureGroup)GroupIndex),
 					Stat.NumStreamingTextures,
 					Stat.CurrentTextureSize / 1024.0f,
@@ -2842,7 +2924,7 @@ bool FRenderAssetStreamingManager::HandleLODGroupsCommand( const TCHAR* Cmd, FOu
 					Stat.NumNoResourceTextures);
 			}
 		}
-		UE_LOG(LogContentStreaming, Log, TEXT("%34s: NumStreamingTextures=%4d { Current=%8.1f KB, Wanted=%8.1f KB, OnDisk=%8.1f KB }, NumNonStreaming=%4d { Size=%8.1f KB }, NumWithNoResource=%4d"),
+		UE_LOGF(LogContentStreaming, Log, "%34ls: NumStreamingTextures=%4d { Current=%8.1f KB, Wanted=%8.1f KB, OnDisk=%8.1f KB }, NumNonStreaming=%4d { Size=%8.1f KB }, NumWithNoResource=%4d",
 			TEXT("Total"),
 			TotalStats.NumStreamingTextures,
 			TotalStats.CurrentTextureSize / 1024.0f,
@@ -2857,7 +2939,7 @@ bool FRenderAssetStreamingManager::HandleLODGroupsCommand( const TCHAR* Cmd, FOu
 
 bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld)
 {
-	FScopeLock ScopeLock(&CriticalSection);
+	UE::TScopeLock ScopeLock(CriticalSection);
 	TArray<FStreamingRenderAsset>& StreamingRenderAssets = GetStreamingRenderAssetsAsyncSafe();
 	SyncStates(true);
 
@@ -2867,9 +2949,10 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 		FAsyncRenderAssetStreamingData& StreamingData = AsyncWork->GetTask().StreamingData;
 		
 		FSimpleStreamableAssetManager::FScopedLock ScopedLock(FSimpleStreamableAssetManager::GetCriticalSection(), FSimpleStreamableAssetManager::IsEnabled());
+		FSimpleStreamableAssetManager::Process();
+
 		if (FSimpleStreamableAssetManager::IsEnabled())
 		{
-			FSimpleStreamableAssetManager::Process();
 			StreamingData.Init(CurrentViewInfos, LastWorldUpdateTime);
 		}
 		else
@@ -2914,7 +2997,7 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 				int32 WantedMipIndex = ResourceState.LODCountToAssetFirstLODIdx(StreamingRenderAsset.GetPerfectWantedMips());
 				int32 MaxMipIndex = ResourceState.LODCountToAssetFirstLODIdx(StreamingRenderAsset.MaxAllowedMips);
 
-				UE_LOG(LogContentStreaming, Log, TEXT("%s: %s"), FStreamingRenderAsset::GetStreamingAssetTypeStr(AssetType), *AssetName);
+				UE_LOGF(LogContentStreaming, Log, "%ls: %ls", FStreamingRenderAsset::GetStreamingAssetTypeStr(AssetType), *AssetName);
 				FString LODGroupName = Texture ? UTexture::GetTextureGroupString((TextureGroup)StreamingRenderAsset.LODGroup) : TEXT("Unknown");
 #if WITH_EDITORONLY_DATA
 				if (StaticMesh)
@@ -2926,36 +3009,36 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 				const TCHAR* BucketNames[] = { TEXT("Largest"), TEXT("Larger"), TEXT("Default"), TEXT("Smaller"), TEXT("Smallest"), TEXT("Tiniest") };
 				if ((int32)FPlatformMemory::GetMemorySizeBucket() < UE_ARRAY_COUNT(BucketNames))
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  LOD group:       %s [Bucket=%s]"), *LODGroupName, BucketNames[(int32)FPlatformMemory::GetMemorySizeBucket()]);
+					UE_LOGF(LogContentStreaming, Log, "  LOD group:       %ls [Bucket=%ls]", *LODGroupName, BucketNames[(int32)FPlatformMemory::GetMemorySizeBucket()]);
 				}
 				else
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  LOD group:       %s [Unkown Bucket]"), *LODGroupName);
+					UE_LOGF(LogContentStreaming, Log, "  LOD group:       %ls [Unkown Bucket]", *LODGroupName);
 				}
 				if (Texture && Texture->GetRunningPlatformData() && *Texture->GetRunningPlatformData())
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  Format:          %s"), GPixelFormats[(*Texture->GetRunningPlatformData())->PixelFormat].Name);
+					UE_LOGF(LogContentStreaming, Log, "  Format:          %ls", GPixelFormats[(*Texture->GetRunningPlatformData())->PixelFormat].Name);
 				}
 				if (RenderAsset->bGlobalForceMipLevelsToBeResident)
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  Force all mips:  bGlobalForceMipLevelsToBeResident"));
+					UE_LOGF(LogContentStreaming, Log, "  Force all mips:  bGlobalForceMipLevelsToBeResident");
 				}
 				else if (RenderAsset->bForceMiplevelsToBeResident)
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  Force all mips:  bForceMiplevelsToBeResident"));
+					UE_LOGF(LogContentStreaming, Log, "  Force all mips:  bForceMiplevelsToBeResident");
 				}
 				else if (RenderAsset->ShouldMipLevelsBeForcedResident())
 				{
 					float TimeLeft = (float)(RenderAsset->ForceMipLevelsToBeResidentTimestamp - FApp::GetCurrentTime());
-					UE_LOG(LogContentStreaming, Log, TEXT("  Force all mips:  %.1f seconds left"), FMath::Max(TimeLeft, 0.0f));
+					UE_LOGF(LogContentStreaming, Log, "  Force all mips:  %.1f seconds left", FMath::Max(TimeLeft, 0.0f));
 				}
-				else if (StreamingRenderAsset.bForceFullyLoadHeuristic)
+				else if (StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::ForceFullyLoadHeuristic))
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  Force all mips:  bForceFullyLoad"));
+					UE_LOGF(LogContentStreaming, Log, "  Force all mips:  bForceFullyLoad");
 				}
 				else if (ResourceState.MaxNumLODs == 1)
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  Force all mips:  No mip-maps"));
+					UE_LOGF(LogContentStreaming, Log, "  Force all mips:  No mip-maps");
 				}
 				
 				if (Texture && !Texture->IsCurrentlyVirtualTextured() && Texture->GetRunningPlatformData() && *Texture->GetRunningPlatformData())
@@ -2966,29 +3049,29 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 					UTexture2DArray* Texture2DArray = Cast<UTexture2DArray>(Texture);
 					if (Texture2D)
 					{
-						UE_LOG(LogContentStreaming, Log, TEXT("  Current size [2D Mips]: %dx%d [%d]"), TextureMips[CurrentMipIndex].SizeX, TextureMips[CurrentMipIndex].SizeY, StreamingRenderAsset.ResidentMips);
-						UE_LOG(LogContentStreaming, Log, TEXT("  Wanted size [2D Mips]:  %dx%d [%d]"), TextureMips[WantedMipIndex].SizeX, TextureMips[WantedMipIndex].SizeY, StreamingRenderAsset.GetPerfectWantedMips());
+						UE_LOGF(LogContentStreaming, Log, "  Current size [2D Mips]: %dx%d [%d]", TextureMips[CurrentMipIndex].SizeX, TextureMips[CurrentMipIndex].SizeY, StreamingRenderAsset.ResidentMips);
+						UE_LOGF(LogContentStreaming, Log, "  Wanted size [2D Mips]:  %dx%d [%d]", TextureMips[WantedMipIndex].SizeX, TextureMips[WantedMipIndex].SizeY, StreamingRenderAsset.GetPerfectWantedMips());
 					}
 					else if (VolumeTexture)
 					{
-						UE_LOG(LogContentStreaming, Log, TEXT("  Current size [3D Mips]: %dx%dx%d [%d]"), TextureMips[CurrentMipIndex].SizeX, TextureMips[CurrentMipIndex].SizeY, TextureMips[CurrentMipIndex].SizeZ, StreamingRenderAsset.ResidentMips);
-						UE_LOG(LogContentStreaming, Log, TEXT("  Wanted size [3D Mips]:  %dx%dx%d [%d]"), TextureMips[WantedMipIndex].SizeX, TextureMips[WantedMipIndex].SizeY, TextureMips[CurrentMipIndex].SizeZ, StreamingRenderAsset.GetPerfectWantedMips());
+						UE_LOGF(LogContentStreaming, Log, "  Current size [3D Mips]: %dx%dx%d [%d]", TextureMips[CurrentMipIndex].SizeX, TextureMips[CurrentMipIndex].SizeY, TextureMips[CurrentMipIndex].SizeZ, StreamingRenderAsset.ResidentMips);
+						UE_LOGF(LogContentStreaming, Log, "  Wanted size [3D Mips]:  %dx%dx%d [%d]", TextureMips[WantedMipIndex].SizeX, TextureMips[WantedMipIndex].SizeY, TextureMips[CurrentMipIndex].SizeZ, StreamingRenderAsset.GetPerfectWantedMips());
 					}
 					else if (Texture2DArray)
 					{
-						UE_LOG(LogContentStreaming, Log, TEXT("  Current size [2D Array Mips]: %dx%d*%d [%d]"), TextureMips[CurrentMipIndex].SizeX, TextureMips[CurrentMipIndex].SizeY, TextureMips[CurrentMipIndex].SizeZ, StreamingRenderAsset.ResidentMips);
-						UE_LOG(LogContentStreaming, Log, TEXT("  Wanted size [2D Array Mips]:  %dx%d*%d [%d]"), TextureMips[WantedMipIndex].SizeX, TextureMips[WantedMipIndex].SizeY, TextureMips[CurrentMipIndex].SizeZ, StreamingRenderAsset.GetPerfectWantedMips());
+						UE_LOGF(LogContentStreaming, Log, "  Current size [2D Array Mips]: %dx%d*%d [%d]", TextureMips[CurrentMipIndex].SizeX, TextureMips[CurrentMipIndex].SizeY, TextureMips[CurrentMipIndex].SizeZ, StreamingRenderAsset.ResidentMips);
+						UE_LOGF(LogContentStreaming, Log, "  Wanted size [2D Array Mips]:  %dx%d*%d [%d]", TextureMips[WantedMipIndex].SizeX, TextureMips[WantedMipIndex].SizeY, TextureMips[CurrentMipIndex].SizeZ, StreamingRenderAsset.GetPerfectWantedMips());
 					}
 				}
 				else
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  Current LOD index: %d"), CurrentMipIndex);
-					UE_LOG(LogContentStreaming, Log, TEXT("  Wanted LOD index: %d"), WantedMipIndex);
+					UE_LOGF(LogContentStreaming, Log, "  Current LOD index: %d", CurrentMipIndex);
+					UE_LOGF(LogContentStreaming, Log, "  Wanted LOD index: %d", WantedMipIndex);
 				}
-				UE_LOG(LogContentStreaming, Log, TEXT("  Allowed mips:        %d-%d [%d]"), StreamingRenderAsset.MinAllowedMips, StreamingRenderAsset.MaxAllowedMips, ResourceState.MaxNumLODs);
-				UE_LOG(LogContentStreaming, Log, TEXT("  LoadOrder Priority:  %d"), StreamingRenderAsset.LoadOrderPriority);
-				UE_LOG(LogContentStreaming, Log, TEXT("  Retention Priority:  %d"), StreamingRenderAsset.RetentionPriority);
-				UE_LOG(LogContentStreaming, Log, TEXT("  Boost factor:        %.1f"), StreamingRenderAsset.BoostFactor);
+				UE_LOGF(LogContentStreaming, Log, "  Allowed mips:        %d-%d [%d]", StreamingRenderAsset.MinAllowedMips, StreamingRenderAsset.MaxAllowedMips, ResourceState.MaxNumLODs);
+				UE_LOGF(LogContentStreaming, Log, "  LoadOrder Priority:  %d", StreamingRenderAsset.LoadOrderPriority);
+				UE_LOGF(LogContentStreaming, Log, "  Retention Priority:  %d", StreamingRenderAsset.RetentionPriority);
+				UE_LOGF(LogContentStreaming, Log, "  Boost factor:        %.1f", StreamingRenderAsset.BoostFactor);
 
 				FString BiasDesc;
 				{
@@ -3046,7 +3129,7 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 						}
 
 						// Asset cinematic mips : see UTextureLODSettings::CalculateLODBias() and FStreamingRenderAsset::UpdateDynamicData(), included in CachedCombinedLODBias
-						if (RenderAsset->NumCinematicMipLevels && !(StreamingRenderAsset.bForceFullyLoad && RenderAsset->bUseCinematicMipLevels))
+						if (RenderAsset->NumCinematicMipLevels && !(StreamingRenderAsset.GetFlag(FStreamingRenderAssetFlags::ForceFullyLoad) && RenderAsset->bUseCinematicMipLevels))
 						{
 							BiasDesc += FString::Printf(TEXT(" [Asset.Cine:%d]"), RenderAsset->NumCinematicMipLevels);
 							CumuBias += RenderAsset->NumCinematicMipLevels;
@@ -3085,18 +3168,18 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 					}
 				}
 
-				UE_LOG(LogContentStreaming, Log, TEXT("  Mip bias:			  %d %s"), ResourceState.MaxNumLODs - StreamingRenderAsset.MaxAllowedMips, !BiasDesc.IsEmpty() ? *BiasDesc : TEXT("") );
+				UE_LOGF(LogContentStreaming, Log, "  Mip bias:			  %d %ls", ResourceState.MaxNumLODs - StreamingRenderAsset.MaxAllowedMips, !BiasDesc.IsEmpty() ? *BiasDesc : TEXT("") );
 
 				if (InWorld && !GIsEditor)
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  Time: World=%.3f LastUpdate=%.3f "), InWorld->GetTimeSeconds(), LastWorldUpdateTime);
+					UE_LOGF(LogContentStreaming, Log, "  Time: World=%.3f LastUpdate=%.3f ", InWorld->GetTimeSeconds(), LastWorldUpdateTime);
 				}
 
 				for (int32 ViewIndex = 0; ViewIndex < StreamingData.GetViewInfos().Num(); ViewIndex++)
 				{
 					// Calculate distance of viewer to bounding sphere.
 					const FStreamingViewInfo& ViewInfo = StreamingData.GetViewInfos()[ViewIndex];
-					UE_LOG(LogContentStreaming, Log, TEXT("  View%d: Position=(%s) ScreenSize=%f MaxEffectiveScreenSize=%f Boost=%f"), ViewIndex, *ViewInfo.ViewOrigin.ToString(), ViewInfo.ScreenSize, Settings.MaxEffectiveScreenSize, ViewInfo.BoostFactor);
+					UE_LOGF(LogContentStreaming, Log, "  View%d: Position=(%ls) ScreenSize=%f MaxEffectiveScreenSize=%f Boost=%f", ViewIndex, *ViewInfo.ViewOrigin.ToString(), ViewInfo.ScreenSize, Settings.MaxEffectiveScreenSize, ViewInfo.BoostFactor);
 				}
 
 				StreamingData.UpdatePerfectWantedMips_Async(StreamingRenderAsset, Settings, true);

@@ -6,13 +6,13 @@
 
 #include "Containers/StringFwd.h"
 #include "VVMCell.h"
+#include "VVMEnumeration.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
 #include "VVMWriteBarrier.h"
 
 namespace Verse
 {
 enum class EValueStringFormat;
-struct VEnumeration;
 struct VUniqueString;
 
 struct VEnumerator : VHeapValue
@@ -41,10 +41,10 @@ struct VEnumerator : VHeapValue
 		return *new (Context.AllocateFastCell(sizeof(VEnumerator))) VEnumerator(Context, InName, IntValue);
 	}
 
-	COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs);
-	static void SerializeLayout(FAllocationContext Context, VEnumerator*& This, FStructuredArchiveVisitor& Visitor);
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VEnumerator*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
 	COREUOBJECT_API uint32 GetTypeHashImpl();

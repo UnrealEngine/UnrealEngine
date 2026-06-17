@@ -166,7 +166,7 @@ public:
 		bool bShowColumnUserName = true;
 	};
 
-	static UE_API bool PromptForCheckedOut(bool bUseSourceControlStateCache, TArray<FString>& InFileNames, FCheckedOutSetupInfo& InSetupInfo);
+	static UE_API bool PromptForCheckedOut(bool bUseSourceControlStateCache, const TArray<FString>& InFileNames, const FCheckedOutSetupInfo& InSetupInfo);
 
 	/**
 	 * Display file revision history for the provided packages

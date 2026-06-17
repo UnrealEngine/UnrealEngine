@@ -27,7 +27,7 @@ public:
 		IMemoryCacheStore*& OutCache,
 		const TCHAR* InName,
 		const TCHAR* InConfig,
-		ICacheStoreOwner* InOwner);
+		ICacheStoreOwner& InOwner);
 	~FMemoryCacheStore() final;
 
 	// ICacheStore Interface
@@ -56,7 +56,6 @@ public:
 	// ILegacyCacheStore Interface
 
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
-	bool LegacyDebugOptions(FBackendDebugOptions& Options) final;
 
 	// IMemoryCacheStore Interface
 
@@ -73,9 +72,9 @@ private:
 	};
 
 	/** Name of this cache (used for debugging) */
-	FString Name;
+	FSharedString Name;
 
-	ICacheStoreOwner* StoreOwner;
+	ICacheStoreOwner& StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
 
 	/** Set of records in this cache. */
@@ -114,15 +113,13 @@ private:
 	bool bCanBeDisabled = false;
 	bool bShuttingDown  = false;
 
-protected:
-	FBackendDebugOptions DebugOptions;
 };
 
 FMemoryCacheStore::FMemoryCacheStore(
 	IMemoryCacheStore*& OutCache,
 	const TCHAR* InName,
 	const TCHAR* InConfig,
-	ICacheStoreOwner* InOwner)
+	ICacheStoreOwner& InOwner)
 	: Name(InName)
 	, StoreOwner(InOwner)
 	, MaxCacheSize(0)
@@ -138,25 +135,22 @@ FMemoryCacheStore::FMemoryCacheStore(
 	FParse::Value(InConfig, TEXT("MaxCacheSize="), SignedMaxCacheSize);
 	const int64 MaxSupportedCacheSize = 2048; // 2 GB
 	MaxCacheSize = FMath::Min(SignedMaxCacheSize, MaxSupportedCacheSize);
-	UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Max Cache Size: %" INT64_FMT " MB"), *Name, SignedMaxCacheSize);
+	UE_CLOG(SignedMaxCacheSize >= 0, LogDerivedDataCache, Display, TEXT("%s: Max Cache Size: %" INT64_FMT " MB"), *Name, SignedMaxCacheSize);
 	MaxCacheSize = SignedMaxCacheSize < 0 ? 0 : SignedMaxCacheSize * 1024 * 1024;
 
-	if (StoreOwner)
+	ECacheStoreFlags Flags = ECacheStoreFlags::Local | ECacheStoreFlags::Query;
+	if (!FParse::Param(InConfig, TEXT("ReadOnly")))
 	{
-		ECacheStoreFlags Flags = ECacheStoreFlags::Local | ECacheStoreFlags::Query;
-		if (!FParse::Param(InConfig, TEXT("ReadOnly")))
-		{
-			Flags |= ECacheStoreFlags::Store;
-		}
-		if (FParse::Param(InConfig, TEXT("StopGetStore")))
-		{
-			Flags |= ECacheStoreFlags::StopGetStore;
-		}
-		StoreOwner->Add(this, Flags);
-		if (!FParse::Param(InConfig, TEXT("NoStats")))
-		{
-			StoreStats = StoreOwner->CreateStats(this, Flags, TEXTVIEW("Memory"), Name);
-		}
+		Flags |= ECacheStoreFlags::Store;
+	}
+	if (FParse::Param(InConfig, TEXT("StopGetStore")))
+	{
+		Flags |= ECacheStoreFlags::StopGetStore;
+	}
+	StoreOwner.Add(Name, this, Flags);
+	if (!FParse::Param(InConfig, TEXT("NoStats")))
+	{
+		StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("Memory"), Name);
 	}
 }
 
@@ -166,7 +160,7 @@ FMemoryCacheStore::~FMemoryCacheStore()
 	Disable();
 	if (StoreStats)
 	{
-		StoreOwner->DestroyStats(StoreStats);
+		StoreOwner.DestroyStats(StoreStats);
 	}
 }
 
@@ -185,12 +179,6 @@ void FMemoryCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
 	checkNoEntry();
 }
 
-bool FMemoryCacheStore::LegacyDebugOptions(FBackendDebugOptions& InOptions)
-{
-	DebugOptions = InOptions;
-	return true;
-}
-
 void FMemoryCacheStore::Put(
 	const TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
@@ -203,10 +191,13 @@ void FMemoryCacheStore::Put(
 
 	for (const FCachePutRequest& Request : Requests)
 	{
+		FCacheRecord ResponseRecord = Request.Record;
 		EStatus Status = EStatus::Error;
 		ON_SCOPE_EXIT
 		{
-			OnComplete(Request.MakeResponse(Status));
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+			OnComplete({Request.Name, Request.Record.GetKey(), ApplySkipPolicy(ResponseRecord, Request.Policy), Request.UserData, Status});
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 		};
 
 		const FCacheRecord& Record = Request.Record;
@@ -230,24 +221,29 @@ void FMemoryCacheStore::Put(
 
 		FRequestTimer RequestTimer(RequestStats);
 
-		if (Algo::NoneOf(Values, &FValue::HasData))
-		{
-			continue;
-		}
-
-		if (bCanBeDisabled && DebugOptions.ShouldSimulatePutMiss(Key))
-		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for put of %s from '%s'"),
-				*Name, *WriteToString<96>(Key), *Request.Name);
-			continue;
-		}
-
 		const bool bReplaceExisting = !EnumHasAnyFlags(Request.Policy.GetRecordPolicy(), ECachePolicy::QueryLocal);
 
 		FWriteScopeLock ScopeLock(SynchronizationObject);
-		FCacheRecordComponents& Components = CacheRecords.FindOrAdd(Key);
-		const bool bHasExisting = !Components.Values.IsEmpty();
+		bool bHasExisting = false;
+		FCacheRecordComponents& Components = [this, &Key, &bHasExisting]() -> FCacheRecordComponents&
+		{
+			if (FCacheRecordComponents* Existing = CacheRecords.Find(Key))
+			{
+				bHasExisting = true;
+				return *Existing;
+			}
+			return CacheRecords.Add(Key);
+		}();
 		Status = EStatus::Ok;
+
+		ON_SCOPE_EXIT
+		{
+			ResponseRecord = FCacheRecord::CreateByMove(Key, CopyTemp(Components.Meta), CopyTemp(Components.Values));
+			if (!bHasExisting && Status == EStatus::Error)
+			{
+				CacheRecords.Remove(Key);
+			}
+		};
 
 		if (bHasExisting && !bReplaceExisting && Algo::AllOf(Components.Values, &FValue::HasData))
 		{
@@ -317,7 +313,7 @@ void FMemoryCacheStore::Put(
 				     "CurrentSize %" UINT64_FMT " KiB / MaxSize: %" UINT64_FMT " KiB"),
 				CurrentCacheSize / 1024, MaxCacheSize / 1024);
 			bMaxSizeExceeded = true;
-			Status = EStatus::Ok;
+			Status = EStatus::Error;
 			continue;
 		}
 
@@ -417,12 +413,7 @@ void FMemoryCacheStore::Get(
 
 		FRequestTimer RequestTimer(RequestStats);
 
-		if (bCanBeDisabled && DebugOptions.ShouldSimulateGetMiss(Key))
-		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of %s from '%s'"),
-				*Name, *WriteToString<96>(Key), *Request.Name);
-		}
-		else if (FReadScopeLock ScopeLock(SynchronizationObject); const FCacheRecordComponents* FoundComponents = CacheRecords.Find(Key))
+		if (FReadScopeLock ScopeLock(SynchronizationObject); const FCacheRecordComponents* FoundComponents = CacheRecords.Find(Key))
 		{
 			if (!FoundComponents->Values.IsEmpty())
 			{
@@ -502,10 +493,11 @@ void FMemoryCacheStore::PutValue(
 
 	for (const FCachePutValueRequest& Request : Requests)
 	{
+		FValue ResponseValue = Request.Value;
 		EStatus Status = EStatus::Error;
 		ON_SCOPE_EXIT
 		{
-			OnComplete(Request.MakeResponse(Status));
+			OnComplete({Request.Name, Request.Key, ApplySkipPolicy(ResponseValue, Request.Policy), Request.UserData, Status});
 		};
 
 		const FCacheKey& Key = Request.Key;
@@ -528,19 +520,6 @@ void FMemoryCacheStore::PutValue(
 
 		FRequestTimer RequestTimer(RequestStats);
 
-		if (!Value.HasData())
-		{
-			continue;
-		}
-
-		if (bCanBeDisabled && DebugOptions.ShouldSimulatePutMiss(Key))
-		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for put of %s from '%s'"),
-				*Name, *WriteToString<96>(Key), *Request.Name);
-			continue;
-		}
-
-		const int64 ValueSize = Value.GetData().GetCompressedSize();
 		const bool bReplaceExisting = !EnumHasAnyFlags(Request.Policy, ECachePolicy::QueryLocal);
 
 		FWriteScopeLock ScopeLock(SynchronizationObject);
@@ -548,12 +527,13 @@ void FMemoryCacheStore::PutValue(
 
 		if (ExistingValue && !bReplaceExisting)
 		{
+			ResponseValue = *ExistingValue;
 			Status = EStatus::Ok;
 			continue;
 		}
 
 		const int64 ExistingValueSize = ExistingValue ? ExistingValue->GetData().GetCompressedSize() : 0;
-		const int64 RequiredSize = ValueSize - ExistingValueSize;
+		const int64 RequiredSize = Value.HasData() ? Value.GetData().GetCompressedSize() - ExistingValueSize : 0;
 
 		if (MaxCacheSize > 0 && (CurrentCacheSize + RequiredSize) > MaxCacheSize)
 		{
@@ -566,7 +546,13 @@ void FMemoryCacheStore::PutValue(
 		}
 
 		CurrentCacheSize += RequiredSize;
-		if (ExistingValue)
+		if (!Value.HasData())
+		{
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put missing data for put of %ls from '%ls'",
+				*Name, *WriteToString<96>(Key), *Request.Name);
+			continue;
+		}
+		else if (ExistingValue)
 		{
 			*ExistingValue = Value;
 		}
@@ -617,12 +603,7 @@ void FMemoryCacheStore::GetValue(
 
 		FRequestTimer RequestTimer(RequestStats);
 
-		if (bCanBeDisabled && DebugOptions.ShouldSimulateGetMiss(Key))
-		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of %s from '%s'"),
-				*Name, *WriteToString<96>(Key), *Request.Name);
-		}
-		else if (bExistsOnly && bCanBeDisabled)
+		if (bExistsOnly && bCanBeDisabled)
 		{
 		}
 		else if (FReadScopeLock ScopeLock(SynchronizationObject); const FValue* CacheValue = CacheValues.Find(Key))
@@ -684,12 +665,7 @@ void FMemoryCacheStore::GetChunks(
 
 		bool bProcessHit = false;
 		const bool bExistsOnly = EnumHasAnyFlags(Request.Policy, ECachePolicy::SkipData);
-		if (bCanBeDisabled && DebugOptions.ShouldSimulateGetMiss(Request.Key))
-		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of %s from '%s'"),
-				*Name, *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
-		}
-		else if (bHasValue && (ValueKey == Request.Key) && (ValueId == Request.Id) && (bExistsOnly || Reader.HasSource()))
+		if (bHasValue && (ValueKey == Request.Key) && (ValueId == Request.Id) && (bExistsOnly || Reader.HasSource()))
 		{
 			// Value matches the request.
 			bProcessHit = true;
@@ -731,13 +707,14 @@ void FMemoryCacheStore::GetChunks(
 			}
 		}
 
-		if (bProcessHit && Request.RawOffset <= Value.GetRawSize())
+		if (bProcessHit && (Request.RawHash.IsZero() || Request.RawHash == Value.GetRawHash()))
 		{
-			const uint64 RawSize = FMath::Min(Value.GetRawSize() - Request.RawOffset, Request.RawSize);
+			const uint64 RawOffset = FMath::Min(Value.GetRawSize(), Request.RawOffset);
+			const uint64 RawSize = FMath::Min(Value.GetRawSize() - RawOffset, Request.RawSize);
 			FSharedBuffer Buffer;
 			if (Value.HasData() && !bExistsOnly)
 			{
-				Buffer = Reader.Decompress(Request.RawOffset, RawSize);
+				Buffer = Reader.Decompress(RawOffset, RawSize);
 				RequestStats.LogicalReadSize += Buffer.GetSize();
 			}
 			const EStatus Status = bExistsOnly || Buffer ? EStatus::Ok : EStatus::Error;
@@ -753,9 +730,16 @@ void FMemoryCacheStore::GetChunks(
 	}
 }
 
-void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner)
+void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	new FMemoryCacheStore(OutCache, Name, Config, Owner);
+}
+
+ILegacyCacheStore* CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+{
+	IMemoryCacheStore* Cache = nullptr;
+	CreateMemoryCacheStore(Cache, Name, Config, Owner);
+	return Cache;
 }
 
 } // UE::DerivedData

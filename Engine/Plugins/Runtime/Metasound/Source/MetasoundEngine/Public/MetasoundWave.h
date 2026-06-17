@@ -24,21 +24,29 @@ namespace Metasound
 		static constexpr bool Value = true;
 	};
 
-	// Metasound data type that holds onto a weak ptr. Mostly used as a placeholder until we have a proper proxy type.
+	// Metasound data type that holds onto a shared ptr. Mostly used as a placeholder until we have a proper proxy type.
 	class FWaveAsset
 	{
-		FSoundWaveProxyPtr SoundWaveProxy;
+		// todo: this can be TSharedPtr<const FSoundWaveProxy> once depprecated functions are removed
+		TSharedPtr<FSoundWaveProxy, ESPMode::ThreadSafe> SoundWaveProxy;
+	
 	public:
 
 		FWaveAsset() = default;
 		FWaveAsset(const FWaveAsset&) = default;
 		FWaveAsset& operator=(const FWaveAsset& Other) = default;
 
-		UE_API FWaveAsset(const TSharedPtr<Audio::IProxyData>& InInitData);
+		UE_API FWaveAsset(const TSharedPtr<const Audio::IProxyData>& InInitData);
 
 		UE_API bool IsSoundWaveValid() const;
 
+		UE_DEPRECATED(5.8, "Use GetWaveProxy() instead, mutable proxy access is deprecated")
 		const FSoundWaveProxyPtr& GetSoundWaveProxy() const
+		{
+			return SoundWaveProxy;
+		}
+
+		const TSharedPtr<const FSoundWaveProxy> GetWaveProxy() const 
 		{
 			return SoundWaveProxy;
 		}
@@ -48,6 +56,7 @@ namespace Metasound
 			return SoundWaveProxy.Get();
 		}
 
+		UE_DEPRECATED(5.8, "Use GetWaveProxy() for non-const objects instead. (mutable proxy access is deprecated)")
 		FSoundWaveProxy* operator->()
 		{
 			return SoundWaveProxy.Get();
@@ -57,7 +66,9 @@ namespace Metasound
 		{
 			if (InWaveAsset.IsSoundWaveValid())
 			{
-				return GetTypeHash(*InWaveAsset.GetSoundWaveProxy());
+				const TSharedPtr<const FSoundWaveProxy> Proxy = InWaveAsset.GetWaveProxy();
+				check(Proxy);
+				return GetTypeHash(*Proxy);
 			}
 			return INDEX_NONE;
 		}

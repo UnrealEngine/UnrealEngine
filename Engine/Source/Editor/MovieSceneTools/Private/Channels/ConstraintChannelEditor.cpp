@@ -245,7 +245,7 @@ TArray<FKeyBarCurveModel::FBarRange> FConstraintChannelEditor::GetBarRanges(
 		FKeyBarCurveModel::FBarRange& BarRange = Ranges.Emplace_GetRef();
 		
 		BarRange.Name = FName(*LabelStr);
-		BarRange.Color = FLinearColor(.2, .5, .1);
+		BarRange.Color = FLinearColor(.2f, .5f, .1f);
 		static FLinearColor ZebraTint = FLinearColor::White.CopyWithNewOpacity(0.01f);
 		BarRange.Color = BarRange.Color * (1.f - ZebraTint.A) + ZebraTint * ZebraTint.A;
 

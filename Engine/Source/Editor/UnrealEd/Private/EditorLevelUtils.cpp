@@ -127,18 +127,18 @@ int32 UEditorLevelUtils::CopyOrMoveActorsToLevel(const TArray<AActor*>& ActorsTo
 					}
 					else
 					{
-						UE_LOG(LogLevelTools, Warning, TEXT("%s is already in the destination level so it was ignored"), *CurActor->GetName());
+						UE_LOGF(LogLevelTools, Warning, "%ls is already in the destination level so it was ignored", *CurActor->GetName());
 					}
 				}
 				else
 				{
-					UE_LOG(LogLevelTools, Error, TEXT("The source level '%s' is locked so actors could not be moved"), *CurActor->GetLevel()->GetName());
+					UE_LOGF(LogLevelTools, Error, "The source level '%ls' is locked so actors could not be moved", *CurActor->GetLevel()->GetName());
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogLevelTools, Error, TEXT("The destination level '%s' is locked so actors could not be moved"), *DestLevel->GetName());
+			UE_LOGF(LogLevelTools, Error, "The destination level '%ls' is locked so actors could not be moved", *DestLevel->GetName());
 		}
 
 
@@ -220,7 +220,7 @@ int32 UEditorLevelUtils::CopyOrMoveActorsToLevel(const TArray<AActor*>& ActorsTo
 							}
 							else
 							{
-								UE_LOG(LogLevelTools, Error, TEXT("Cannot find remapping for moved actor ID %s, any soft references pointing to it will be broken!"), *Actor->GetPathName());
+								UE_LOGF(LogLevelTools, Error, "Cannot find remapping for moved actor ID %ls, any soft references pointing to it will be broken!", *Actor->GetPathName());
 							}
 							// Reset CopyPasteId on new actors
 							Actor->CopyPasteId = INDEX_NONE;

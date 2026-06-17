@@ -8,21 +8,52 @@
 #include "PropertyEditorModule.h"
 #include "Settings/CaptureManagerSettings.h"
 #include "Settings/CaptureManagerSettingsCustomization.h"
+#include "CaptureManagerEncoderConfig.h"
 
 #define LOCTEXT_NAMESPACE "CaptureManagerSettings"
 
+namespace UE::CaptureManager::Private
+{
+
+// Populate empty encoder command fields with defaults and migrate pre-CL-40536694 placeholder names.
+static void InitializeEncoderCommandDefaults(UCaptureManagerSettings* InSettings)
+{
+	if (InSettings->CustomVideoCommandArguments.IsEmpty())
+	{
+		InSettings->CustomVideoCommandArguments = FString(EncoderDefaults::VideoCommandArgs);
+	}
+
+	if (InSettings->CustomAudioCommandArguments.IsEmpty())
+	{
+		InSettings->CustomAudioCommandArguments = FString(EncoderDefaults::AudioCommandArgs);
+	}
+
+	// CL 40536694 renamed placeholders from {InputFileName}/{OutputFileName}/{ConversionFilters}
+	// to {input}/{output}/{params}. Migrate any stale saved values.
+	InSettings->CustomVideoCommandArguments.ReplaceInline(TEXT("{InputFileName}"), TEXT("{input}"));
+	InSettings->CustomVideoCommandArguments.ReplaceInline(TEXT("{OutputFileName}"), TEXT("{output}"));
+	InSettings->CustomVideoCommandArguments.ReplaceInline(TEXT("{ConversionFilters}"), TEXT("{params}"));
+
+	InSettings->CustomAudioCommandArguments.ReplaceInline(TEXT("{InputFileName}"), TEXT("{input}"));
+	InSettings->CustomAudioCommandArguments.ReplaceInline(TEXT("{OutputFileName}"), TEXT("{output}"));
+}
+
+} // namespace UE::CaptureManager::Private
+
 void FCaptureManagerSettingsModule::StartupModule()
 {
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCaptureManagerSettingsModule::PostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FCaptureManagerSettingsModule::PostEngineInit);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FCaptureManagerSettingsModule::EnginePreExit);
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.RegisterCustomClassLayout(UCaptureManagerSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FCaptureManagerSettingsCustomization::MakeInstance));
+
+	UE::CaptureManager::Private::InitializeEncoderCommandDefaults(GetMutableDefault<UCaptureManagerSettings>());
 }
 
 void FCaptureManagerSettingsModule::ShutdownModule()
 {
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 }
 

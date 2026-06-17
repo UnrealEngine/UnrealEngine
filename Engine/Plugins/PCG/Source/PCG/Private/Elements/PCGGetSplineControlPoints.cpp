@@ -3,6 +3,8 @@
 #include "Elements/PCGGetSplineControlPoints.h"
 
 #include "Data/PCGPolyLineData.h"
+#include "Data/PCGSplineData.h"
+#include "Data/PCGPolygon2DData.h"
 #include "Data/PCGBasePointData.h"
 
 #include "PCGContext.h"
@@ -66,6 +68,8 @@ bool FPCGGetSplineControlPointsElement::ExecuteInternal(FPCGContext* InContext) 
 			continue;
 		}
 
+		const UPCGSplineData* SplineData = Cast<UPCGSplineData>(Input.Data);
+
 		const int32 NumPoints = PolylineData->GetNumVertices();
 		const TConstArrayView<PCGMetadataEntryKey> MetadataEntries = PolylineData->GetConstVerticesEntryKeys();
 
@@ -94,6 +98,23 @@ bool FPCGGetSplineControlPointsElement::ExecuteInternal(FPCGContext* InContext) 
 
 		FPCGMetadataAttribute<FVector>* LeaveTangentAttribute = CreateAndValidateAttribute(Settings->LeaveTangentAttributeName, FVector::ZeroVector);
 		FPCGMetadataAttribute<FVector>* ArriveTangentAttribute = CreateAndValidateAttribute(Settings->ArriveTangentAttributeName, FVector::ZeroVector);
+		FPCGMetadataAttribute<int32>* InterpTypeAttribute = nullptr;
+		
+		TArray<FSplinePoint> SplinePoints;
+		if (SplineData)
+		{
+			InterpTypeAttribute = CreateAndValidateAttribute(Settings->InterpTypeAttributeName, static_cast<int32>(ESplinePointType::CurveCustomTangent));
+			
+			if (InterpTypeAttribute)
+			{
+				SplinePoints = SplineData->GetSplinePoints();
+			}
+		}
+		else if (const UPCGPolygon2DData* PolygonData = Cast<UPCGPolygon2DData>(Input.Data))
+		{
+			// All segments in a polygon are linear
+			InterpTypeAttribute = CreateAndValidateAttribute(Settings->InterpTypeAttributeName, static_cast<int32>(ESplinePointType::Linear));
+		}
 
 		TPCGValueRange<FTransform> PointTransforms = PointData->GetTransformValueRange();
 		TPCGValueRange<int> PointSeeds = PointData->GetSeedValueRange();
@@ -120,6 +141,11 @@ bool FPCGGetSplineControlPointsElement::ExecuteInternal(FPCGContext* InContext) 
 				{
 					ArriveTangentAttribute->SetValue(PointMetadataEntries[i], ArriveTangent);
 				}
+			}
+
+			if (SplineData && InterpTypeAttribute)
+			{
+				InterpTypeAttribute->SetValue(PointMetadataEntries[i], SplinePoints[i].Type);
 			}
 		}
 

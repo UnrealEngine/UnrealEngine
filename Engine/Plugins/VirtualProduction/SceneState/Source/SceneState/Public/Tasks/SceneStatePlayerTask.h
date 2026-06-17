@@ -19,7 +19,7 @@ struct FSceneStatePlayerTaskInstance : public FSceneStateTaskInstance
 };
 
 /** Task that runs a Scene State Object through a Player */
-USTRUCT(DisplayName="Run Player", Category="Core")
+USTRUCT(DisplayName="Run Player", Category="Core", meta=(CoreTask))
 struct FSceneStatePlayerTask : public FSceneStateTask
 {
 	GENERATED_BODY()

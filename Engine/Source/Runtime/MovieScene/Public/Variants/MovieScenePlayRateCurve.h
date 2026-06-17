@@ -7,6 +7,22 @@
 #include "Variants/MovieSceneTimeWarpGetter.h"
 #include "MovieScenePlayRateCurve.generated.h"
 
+class UMovieSceneSection;
+
+
+UENUM()
+enum class EMovieScenePlayRateCurveAnchorMode : uint8
+{
+	/** Anchor the integral at PlaybackStartFrame. For section-scoped curves this is conventionally 0 -
+	 *  the enclosing section pre-shifts time so input frame 0 maps to the section start. */
+	SectionRelative,
+	/** Anchor the integral at MovieScene->GetPlaybackRange().GetLowerBoundValue().
+	 *  Used for sequence-level curves whose input is absolute MovieScene time. */
+	SequencePlaybackStart,
+	/** Anchor the integral at the user-specified PlaybackStartFrame. */
+	Manual,
+};
+
 
 /**
  * A time-warp defined as a play rate curve.
@@ -26,7 +42,7 @@ public:
 	TOptional<FFrameTime> InverseRemapTimeCycled(FFrameTime InValue, FFrameTime InTimeHint, const UE::MovieScene::FInverseTransformTimeParams& Params) const override;
 	TRange<FFrameTime> ComputeTraversedHull(const TRange<FFrameTime>& Range) const override;
 	bool InverseRemapTimeWithinRange(FFrameTime InTime, FFrameTime RangeStart, FFrameTime RangeEnd, const TFunctionRef<bool(FFrameTime)>& VisitorCallback) const override;
-	void InitializeDefaults() override;
+	void InitializeDefaults(UMovieSceneSection* Section) override;
 	EMovieSceneChannelProxyType PopulateChannelProxy(FMovieSceneChannelProxyData& OutProxyData, EAllowTopLevelChannels AllowTopLevel) override;
 	bool DeleteChannel(FMovieSceneTimeWarpVariant& OutVariant, FName ChannelName) override;
 	void ScaleBy(double UnwarpedScaleFactor) override;
@@ -36,6 +52,8 @@ public:
 #if WITH_EDITOR
 	virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 #endif
+
+	MOVIESCENE_API virtual void PostLoad() override;
 
 	MOVIESCENE_API const UE::MovieScene::FPiecewiseCurve& GetTimeWarpCurve() const;
 
@@ -53,6 +71,10 @@ public:
 	FFrameNumber PlaybackStartFrame;
 
 	UPROPERTY(EditAnywhere, Category="TimeWarp")
+	EMovieScenePlayRateCurveAnchorMode AnchorMode = EMovieScenePlayRateCurveAnchorMode::SectionRelative;
+
+	// Legacy. Migrated to AnchorMode in PostLoad. Do not set directly.
+	UPROPERTY()
 	bool bManualPlaybackStart = false;
 
 private:

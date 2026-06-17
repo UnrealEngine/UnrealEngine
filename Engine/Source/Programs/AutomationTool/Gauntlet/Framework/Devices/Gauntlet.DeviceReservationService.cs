@@ -12,6 +12,8 @@ using System.Data;
 using System.Linq;
 using UnrealBuildTool;
 
+#nullable enable
+
 namespace Gauntlet
 {
 	/// <summary>
@@ -19,11 +21,16 @@ namespace Gauntlet
 	/// </summary>
 	public interface IDeviceReservationService : IDisposable
 	{
+		public class Options
+		{ }
+
 		static virtual bool Enabled { get; }
 		List<ITargetDevice> ReservedDevices { get; }
 		bool CanSupportDeviceConstraint(UnrealDeviceTargetConstraint Constraint);
-		bool ReserveDevicesFromService(IEnumerable<UnrealDeviceTargetConstraint> RequestedDevices);
-		void ReleaseDevices(IEnumerable<ITargetDevice> Devices);
+		bool ReserveDevicesFromService(IEnumerable<UnrealDeviceTargetConstraint> RequestedDevices) => ReserveDevicesFromService(RequestedDevices, null);
+		bool ReserveDevicesFromService(IEnumerable<UnrealDeviceTargetConstraint> RequestedDevices, Options? Options);
+		void ReleaseDevices(IEnumerable<ITargetDevice> Devices) => ReleaseDevices(Devices, null);
+		void ReleaseDevices(IEnumerable<ITargetDevice> Devices, Options? Options);
 		void ReportDeviceError(string DeviceName, string ErrorMessage);
 	}
 
@@ -32,6 +39,15 @@ namespace Gauntlet
 	/// </summary>
 	public class HordeDeviceReservationService : IDeviceReservationService
 	{
+		public class Options : IDeviceReservationService.Options
+		{
+			/// <summary>
+			/// If true, reservations will be force deleted.
+			/// Force deleted reservations will also clean any associated reservation blocks regardless of future steps
+			/// </summary>
+			public bool bForceDelete { get; set; } = true;
+		}
+
 		/// <summary>
 		/// Whether or not this reservation service is enabled
 		/// </summary>
@@ -49,13 +65,35 @@ namespace Gauntlet
 		/// The base URL of the horde service to request devices from
 		/// </summary>
 		[AutoParam("")]
-		public string DeviceURL { get; protected set; }
+		public string DeviceURL { get; protected set; } = string.Empty;
 
 		/// <summary>
 		/// Name of the horde device pool to request devices from
 		/// </summary>
 		[AutoParamWithNames(Default: "", "DevicePool")]
-		public string DevicePoolID { get; protected set; }
+		public string DevicePoolID { get; protected set; } = string.Empty;
+
+		/// <summary>
+		/// If true, the horde agent will have it's name appended as a required tag
+		/// This is useful in instances where you want an agent to use a limited number of devices in a larger pool
+		/// </summary>
+		[AutoParam(false)]
+		public bool UseAgentTag;
+
+		/// <summary>
+		/// HTTP client used to collect horde information
+		/// </summary>
+		private static HordeHttpClient? HordeClient = null;
+
+		/// <summary>
+		/// ID of the actively running horde job
+		/// </summary>
+		private static JobId HordeJobId = default;
+
+		/// <summary>
+		/// ID of the actively running horde step
+		/// </summary>
+		private static JobStepId HordeStepId = default;
 
 		/// <summary>
 		/// Endpoint for reservations
@@ -90,15 +128,16 @@ namespace Gauntlet
 		{
 			if (Enabled)
 			{
-				JobId JobId = default;
-				JobStepId StepId = default;
+				HordeClient = CommandUtils.ServiceProvider.GetRequiredService<IHordeClient>().CreateHttpClient();
+
 				try
 				{
-					string JobIdEnvVar = Environment.GetEnvironmentVariable("UE_HORDE_JOBID");
-					JobId = JobId.Parse(JobIdEnvVar);
+					// Allow these to throw null
+					string JobIdEnvVar = Environment.GetEnvironmentVariable("UE_HORDE_JOBID")!;
+					HordeJobId = JobId.Parse(JobIdEnvVar);
 
-					string StepIdEnvVar = Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
-					StepId = JobStepId.Parse(StepIdEnvVar);
+					string StepIdEnvVar = Environment.GetEnvironmentVariable("UE_HORDE_STEPID")!;
+					HordeStepId = JobStepId.Parse(StepIdEnvVar);
 				}
 				catch
 				{
@@ -108,17 +147,9 @@ namespace Gauntlet
 
 				try
 				{
-					// Locate the batch and step
-					HordeHttpClient HordeClient = CommandUtils.ServiceProvider.GetRequiredService<IHordeClient>().CreateHttpClient();
-					GetJobResponse Job = HordeClient.GetJobAsync(JobId).Result;
-					GetJobBatchResponse JobBatch = Job.Batches
-						.Where(Batch => Batch.Steps
-						.Where(Step => Step.Id == StepId)
-						.FirstOrDefault()?.Id == StepId)
-						.First();
-					GetJobStepResponse Step = JobBatch.Steps.Where(Step => Step.Id == StepId).First();
-
-					if (Step.Annotations.TryGetValue("DeviceReserve", out string Value))
+					GetJobBatchResponse Batch = GetBatchInfo(GetJobInfo());
+					GetJobStepResponse Step = GetStepInfo(Batch);
+					if (Step.Annotations != null && Step.Annotations.TryGetValue("DeviceReserve", out string? Value))
 					{
 						bool InstallStep = false;
 						if (Value.Equals("Begin", StringComparison.InvariantCultureIgnoreCase))
@@ -128,8 +159,13 @@ namespace Gauntlet
 						}
 						else if (Value.Equals("Install", StringComparison.InvariantCultureIgnoreCase))
 						{
-							Log.Verbose("Detected running step an explicit install step within a reservation block. Any devices used will be cleaned");
+							Log.Verbose("Detected running step as an explicit install step within a reservation block. Any devices used will be cleaned");
 							InstallStep = true;
+						}
+						else if (Value.Equals("End", StringComparison.OrdinalIgnoreCase))
+						{
+							Log.Verbose("Detected running step as the final step within a reservation block.");
+							DevicePool.DeviceReservationBlockFinalStep = true;
 						}
 
 						if (InstallStep)
@@ -142,14 +178,14 @@ namespace Gauntlet
 					}
 					else
 					{
-						foreach (GetJobStepResponse PreviousStep in JobBatch.Steps)
+						foreach (GetJobStepResponse PreviousStep in Batch.Steps)
 						{
 							if (PreviousStep.Id == Step.Id)
 							{
 								// Ignore steps that occur after this one
 								break;
 							}
-							else if (PreviousStep.Annotations.TryGetValue("DeviceReserve", out Value) && Value.Equals("Begin", StringComparison.InvariantCultureIgnoreCase))
+							else if (PreviousStep.Annotations != null && PreviousStep.Annotations.TryGetValue("DeviceReserve", out Value) && Value.Equals("Begin", StringComparison.InvariantCultureIgnoreCase))
 							{
 								Log.Verbose("Detected running step is within a reservation block. Any devices used will skip installations");
 								DevicePool.IsInstallStep = false;
@@ -158,6 +194,11 @@ namespace Gauntlet
 								DevicePool.FullClean = false;
 								break;
 							}
+						}
+
+						if (Step.Id == Batch.Steps.Last().Id)
+						{
+							DevicePool.DeviceReservationBlockFinalStep = true;
 						}
 					}
 				}
@@ -174,7 +215,7 @@ namespace Gauntlet
 		{
 			AutoParam.ApplyParamsAndDefaults(this, Globals.Params.AllArguments);
 
-			if (!Uri.TryCreate(DeviceURL, UriKind.Absolute, out ReservationServerUri))
+			if (!Uri.TryCreate(DeviceURL, UriKind.Absolute, out ReservationServerUri!))
 			{
 				throw new AutomationException("Failed to resolve \"{0}\" as a valid URI", DeviceURL);
 			}
@@ -236,7 +277,10 @@ namespace Gauntlet
 			return true;
 		}
 
-		public virtual bool ReserveDevicesFromService(IEnumerable<UnrealDeviceTargetConstraint> RequestedConstraints)
+		bool IDeviceReservationService.ReserveDevicesFromService(IEnumerable<UnrealDeviceTargetConstraint> RequestedConstraints, IDeviceReservationService.Options? Options) 
+			=> ReserveDevicesFromService(RequestedConstraints, Options as Options);
+
+		public virtual bool ReserveDevicesFromService(IEnumerable<UnrealDeviceTargetConstraint> RequestedConstraints, Options? Options = null)
 		{
 			// Ensure no duplicate requests of an explicit device
 			HashSet<string> DeviceNames = new HashSet<string>();
@@ -257,7 +301,20 @@ namespace Gauntlet
 			List<ITargetDevice> ScopeReservedDevices = new List<ITargetDevice>();
 			foreach (UnrealDeviceTargetConstraint Constraint in RequestedConstraints)
 			{
-				Reservation NewReservation = Reservation.Create(ReservationServerUri, [Constraint.FormatWithIdentifier()], TimeSpan.FromMinutes(10), RetryMax: 0, PoolID: DevicePoolID, DeviceName: Constraint.DeviceName);
+				Reservation.Tags Tags = Tags = Constraint.Tags;
+				if (UseAgentTag)
+				{
+					// If someone is trying to repro locally without the proper horde envvars, this will throw
+					// We can't guarantee to get the right device without an agent name, so this is preferred over silently reserving a default device
+					string? AgentName = GetBatchInfo(GetJobInfo()).AgentId;
+					if (!string.IsNullOrEmpty(AgentName))
+					{
+						Tags = Tags.Clone();
+						Tags.AddTag(AgentName, Reservation.Tags.Type.Required);
+					}
+				}
+
+				Reservation NewReservation = Reservation.Create(ReservationServerUri, [Constraint.FormatWithIdentifier()], TimeSpan.FromMinutes(10), RetryMax: 0, PoolID: DevicePoolID, DeviceName: Constraint.DeviceName, Tags);
 				DeviceReservationAutoRenew DeviceReservation = new DeviceReservationAutoRenew(DeviceURL, NewReservation);
 
 				if (DeviceReservation == null || DeviceReservation.Devices.Count != 1)
@@ -280,7 +337,7 @@ namespace Gauntlet
 				{
 					Address = Device.IPOrHostName,
 					Name = Device.Name,
-					Platform = UnrealTargetPlatform.Parse(UnrealTargetPlatform.GetValidPlatformNames().FirstOrDefault(Entry => Entry == Device.Type.Replace("-DevKit", "", StringComparison.OrdinalIgnoreCase))),
+					Platform = UnrealTargetPlatform.Parse(UnrealTargetPlatform.GetValidPlatformNames().First(Entry => Entry == Device.Type.Replace("-DevKit", "", StringComparison.OrdinalIgnoreCase))),
 					DeviceData = Device.DeviceData,
 					Model = Device.Model,
 					Tags = Device.Tags
@@ -329,11 +386,14 @@ namespace Gauntlet
 			return false;
 		}
 
+		void IDeviceReservationService.ReleaseDevices(IEnumerable<ITargetDevice> Devices, IDeviceReservationService.Options? Options)
+			=> ReleaseDevices(Devices, Options as Options);
+
 		/// <summary>
 		/// Release all devices in the provided list from our reserved list
 		/// </summary>
 		/// <param name="DeviceList"></param>
-		public void ReleaseDevices(IEnumerable<ITargetDevice> DeviceList)
+		public void ReleaseDevices(IEnumerable<ITargetDevice> DeviceList, Options? Options = null)
 		{
 			if (!DeviceList.Any())
 			{
@@ -355,7 +415,7 @@ namespace Gauntlet
 				}
 
 				// Unregister device
-				if (ServiceReservations.TryGetValue(Device, out DeviceReservationAutoRenew Reservation))
+				if (ServiceReservations.TryGetValue(Device, out DeviceReservationAutoRenew? Reservation))
 				{
 					bool DisposeReservation = ServiceReservations.Count(Entry => Entry.Value == Reservation) == 1;
 
@@ -364,6 +424,11 @@ namespace Gauntlet
 					ServiceReservations.Remove(Device);
 					ServiceDeviceInfo.Remove(Device);
 					InitialConnectionState.Remove(Device);
+
+					if (Options != null && Options.bForceDelete)
+					{
+						Reservation.ForceDelete = true;
+					}
 
 					Device.Dispose();
 					Reservation.Dispose();
@@ -390,7 +455,7 @@ namespace Gauntlet
 		public virtual void ReportDeviceError(string DeviceName, string ErrorMessage)
 		{
 			// TargetDevice name is not always DeviceData name... need to try to resolve target device names
-			ITargetDevice MatchingDevice = null;
+			ITargetDevice? MatchingDevice = null;
 			foreach (ITargetDevice Device in ReservedDevices)
 			{
 				if (Device.Name.Equals(DeviceName, StringComparison.OrdinalIgnoreCase))
@@ -418,7 +483,7 @@ namespace Gauntlet
 		/// <returns>An array containg all tags on the device</returns>
 		public List<string> GetDeviceTags(ITargetDevice Device)
 		{
-			if (ServiceDeviceInfo.TryGetValue(Device, out DeviceDefinition Definition))
+			if (ServiceDeviceInfo.TryGetValue(Device, out DeviceDefinition? Definition))
 			{
 				return Definition.Tags ?? [];
 			}
@@ -435,6 +500,53 @@ namespace Gauntlet
 		public bool DeviceHasTag(ITargetDevice Device, string Tag)
 		{
 			return GetDeviceTags(Device).Contains(Tag, StringComparer.OrdinalIgnoreCase);
+		}
+
+		/// <summary>
+		/// Fetches information about the actively running job
+		/// </summary>
+		/// <returns>Information of the actively running job</returns>
+		/// <exception cref="AutomationException">Throws when calling without the horde environment configured</exception>
+		private static GetJobResponse GetJobInfo()
+		{
+			if (HordeClient == null)
+			{
+				throw new AutomationException("Failed to retrieve Job info because the horde client was not initialized." +
+					"Ensure you're running in a horde environment before calling this function.");
+			}
+
+			return HordeClient.GetJobAsync(HordeJobId).Result;
+		}
+
+		/// <summary>
+		/// Fetches information about the actively running job batch
+		/// </summary>
+		/// <param name="Job">Job the batch is contained in</param>
+		/// <returns>Information of the actively running job batch</returns>
+		/// <exception cref="AutomationException">Throws when the Job doesn't contain batches</exception>
+		private static GetJobBatchResponse GetBatchInfo(GetJobResponse Job)
+		{
+			if (Job.Batches == null)
+			{
+				throw new AutomationException("Failed to retrieve the job's batch info because the batch info was null." +
+					"Ensure the UE_HORDE_JOBID is set to an existing job's id that contains relevant batch info");
+			}
+
+			return Job.Batches
+				.Where(Batch => Batch.Steps
+				.Where(Step => Step.Id == HordeStepId)
+				.FirstOrDefault()?.Id == HordeStepId)
+				.First();
+		}
+
+		/// <summary>
+		/// Fetches information about the actively running job step
+		/// </summary>
+		/// <param name="Batch">Batch the step is contained in</param>
+		/// <returns>Information of the actively running job step</returns>
+		private static GetJobStepResponse GetStepInfo(GetJobBatchResponse Batch)
+		{
+			return Batch.Steps.Where(Step => Step.Id == HordeStepId).First();
 		}
 	}
 }

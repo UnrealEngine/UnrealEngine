@@ -12,6 +12,22 @@
 
 COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogOverridableObject, Warning, All);
 
+struct FOverridableObjectArrayOverrides
+{	
+	COREUOBJECT_API FOverridableObjectArrayOverrides();
+
+	// Returned during loading
+	TArray<UObject*> Added;
+	TArray<UObject*> RemovedArchetypes; // Ptr to the Archetype of the removed object  
+	
+	// Objects that are present in the array (inherited from the archetype or wholly replaced) 
+	// and that are not the result of an Add/Remove  (see next enum for a specific interpretation)
+	TArray<UObject*> Objects; 
+	
+	// Indicates the override operation for the Objects in the previous array 
+	EOverriddenPropertyOperation ObjectsOperation;
+};
+
 struct FArchiveSerializedPropertyChain;
 
 struct FOverridableSerializationLogicInternalAdapter;
@@ -109,6 +125,16 @@ public:
 	COREUOBJECT_API static EOverriddenPropertyOperation GetOverriddenPropertyOperationForPortText(const void* DataPtr, const void* DefaultValue, int32 PortFlags);
 
 	/**
+	 * Retrieve the current overridden property operation to know if it has to be serialized or not from a FArchiveSerializedPropertyChain
+	 * @param PortFlags for the import/export text operation
+	 * @param CurrentPropertyChain the current chain of property leading to the property if any
+	 * @param Property the property about to be serialized, can be null
+	 * @param DataPtr to the memory of that property
+	 * @param DefaultValue memory pointer of that property
+	 * @return the overridden property operation */
+	COREUOBJECT_API static EOverriddenPropertyOperation GetOverriddenPropertyOperation(const int32 PortFlags, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property, const void* DataPtr, const void* DefaultValue);
+
+	/**
 	 * Call during the import text
 	 * @return the current text import property path */
 	COREUOBJECT_API static FPropertyVisitorPath* GetOverriddenPortTextPropertyPath();
@@ -123,10 +149,35 @@ public:
 
 	/** To know if the specified property should shadow serialize its values for OS */
 	COREUOBJECT_API static bool ShouldPropertyShadowSerializeSubObject(TNotNull<const FProperty*> Property);
+	
+	/** Method to determine whether the object should use its own instancing object graph e.g. during import.
+	* When importing hierarchies of objects with instanced sub-objects we don't want to use the
+	* instancing graph of our outer objects since we need our dedicated instances.
+	* For example:
+	*
+	*	A_CDO { SubObj }
+	*	PastedObj { A_1{ SubObj_1 } A_2{ SubObj_1 } }
+	*
+	*	by sharing the instancing graph, we end up with both SubObj_1 being the same pointer
+	*	by using a dedicated instancing graph, both SubObj_1 are newly created object pointer 
+	* 
+	* @param Object The object that should be tested.
+	* @param UsesOverrides Whether the given object has or will have overrides enabled. If unset, this will be determined from the object itself.
+	* @returns True if this object should use its own instancing object graph e.g. during import. Otherwise, false.
+	*/
+	COREUOBJECT_API static bool ShouldUseDedicatedInstancingGraph(TNotNull<const UObject*> Object, TOptional<bool> UsesOverrides = {});
+	/** Method to determine whether the object should use its own instancing object graph e.g. during import.
+	 * @param Class The class that will be used to create the new object.
+	 * @param Flags The flags that will be used to create the new object.
+	 * @param Template The template that will be used to create the new object.
+	 * @param bUsesOverrides Whether the given object has or will have overrides enabled.
+	 * @see The other ShouldUseDedicatedInstancingGraph overload provides more information.
+	 * @returns True if a dedicated instancing object graph should be used when creating and loading the object. Otherwise, false.
+	 */
+	COREUOBJECT_API static bool ShouldUseDedicatedInstancingGraphForNewObject(TNotNull<const UClass*> Class, EObjectFlags Flags,
+		const UObject* Template, bool bUsesOverrides);
 
 private:
-
-	static EOverriddenPropertyOperation GetOverriddenPropertyOperation(const int32 PortFlags, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property, const void* DataPtr, const void* DefaultValue);
 
 	friend struct FOverridableSerializationLogicInternalAdapter;
 	
@@ -183,11 +234,12 @@ enum class EOverriddenPropertyOperation : uint8
 	Add,		/* this element was added in the container */
 	Remove,		/* this element was removed from the container */
 	SubObjectsShadowing, /* only used to serialize/collect the subobjects, this saved data can be skipped at loading unless loading a loose property or in a placeholder which will keep reference to subobjects */
+	Externalized, /* this indicates the elements are stored externally */
 };
 
 inline TOptional<EOverriddenPropertyOperation> GetOverriddenOperationFromString(const FString& OverriddenOperationString)
 {
-	int64 EnumValue = StaticEnum<EOverriddenPropertyOperation>()->GetValueByNameString(StaticEnum<EOverriddenPropertyOperation>()->GetName() + FString(TEXT("::")) + OverriddenOperationString);
+	int64 EnumValue = StaticEnum<EOverriddenPropertyOperation>()->GetValueByNameString(StaticEnum<EOverriddenPropertyOperation>()->GetName() + FString("::") + OverriddenOperationString);
 	if (EnumValue == INDEX_NONE)
 	{
 		return TOptional<EOverriddenPropertyOperation>();
@@ -239,7 +291,7 @@ struct FOverriddenPropertyPath
 		return Path.IsEmpty();
 	}
 
-	FString ToString() const;
+	COREUOBJECT_API FString ToString() const;
 
 private:
 	UPROPERTY()
@@ -252,6 +304,24 @@ private:
 	{
 		return MappableString.CachedHash;
 	}
+};
+
+// helper struct that allocates space to temporarily store/own the value of a property and free the memory when it destructs
+struct FScopedPropertyValue
+{
+	explicit FScopedPropertyValue() = default;
+	explicit FScopedPropertyValue(FProperty* Property);
+	~FScopedPropertyValue();
+	FScopedPropertyValue(FScopedPropertyValue&& Other);
+	FScopedPropertyValue& operator=(FScopedPropertyValue&& Other);
+	FScopedPropertyValue(const FScopedPropertyValue& Other) = delete;
+	FScopedPropertyValue& operator=(const FScopedPropertyValue& Other) = delete;
+	operator bool() const;
+	void* GetData() const;
+
+private:
+	FProperty* Property = nullptr;
+	void* Data = nullptr;
 };
 
 USTRUCT()
@@ -274,6 +344,7 @@ struct FOverriddenPropertyNodeID
 	// Overridden property node map helpers
 	static COREUOBJECT_API FOverriddenPropertyNodeID FromMapKey(const FProperty* KeyProperty, const void* KeyData);
 	COREUOBJECT_API int32 ToMapInternalIndex(FScriptMapHelper& MapHelper) const;
+	COREUOBJECT_API FScopedPropertyValue ToMapKey(FScriptMapHelper& MapHelper) const;
 
 	COREUOBJECT_API bool operator==(const FOverriddenPropertyNodeID& Other) const;
 
@@ -284,7 +355,7 @@ struct FOverriddenPropertyNodeID
 
 	FString ToDebugString() const
 	{
-		return Path.ToString() + FString::Printf(TEXT("(0x%p)"), Object.Get());
+		return Path.ToString() + FString::Printf(TEXT(" (%s 0x%p)"), Object.IsValid() ? *Object->GetName() : TEXT("NULL"), Object.Get());
 	}
 
 	bool IsValid() const
@@ -357,7 +428,7 @@ public:
 		return Operation;
 	}
 
-	void SetOperation(EOverriddenPropertyOperation InOperation, bool* bWasModified = nullptr);
+	void SetOperation(EOverriddenPropertyOperation InOperation);
 
 	TArrayView<FOverriddenPropertyNode> GetSubPropertyNodes()
 	{
@@ -369,16 +440,16 @@ public:
 		return SubPropertyNodes;
 	}
 
-	FOverriddenPropertyNode& FindOrAddNode(const FOverriddenPropertyNodeID& NodeID, bool* bWasModified = nullptr);
+	FOverriddenPropertyNode& FindOrAddNode(const FOverriddenPropertyNodeID& NodeID);
 
-	bool RemoveSubPropertyNode(const FOverriddenPropertyNodeID& NodeID, bool* bWasModified = nullptr);
+	bool RemoveSubPropertyNode(const FOverriddenPropertyNodeID& NodeID);
 
 	bool operator==(const FOverriddenPropertyNode& Other) const
 	{
 		return NodeID == Other.NodeID;
 	}
 
-	void Reset(bool* bWasModified = nullptr);
+	void Reset();
 
 	void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
 	void HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances);
@@ -448,6 +519,12 @@ public:
 	UE_API void OverrideProperty(FPropertyVisitorPath::Iterator PropertyIterator, const void* Data);
 
 	/**
+	 * Utility method that allows to indicate if an array property has its content externalized or not
+	 * @param Property The property in the set that is being externalized/internalized 
+	 * @param bExternal Indicate if the content will be stored externally */
+	UE_API void SetExternalizedOverriddenProperty(const FOverriddenPropertyNodeID& NodeID, bool bExternal);
+
+	/**
 	 * Handling and storing modification on a property of an object
 	 * @param Notification type either pre/post property overridden
 	 * @param PropertyIterator leading to the property that is changing, null means it is the object itself that is changing
@@ -485,6 +562,22 @@ public:
 	 * @return the node containing the information of the overridden property */
 	UE_API const FOverriddenPropertyNode* GetOverriddenPropertyNode(const FArchiveSerializedPropertyChain* CurrentPropertyChain) const;
 	UE_API const FOverriddenPropertyNode* GetOverriddenPropertyNode(const FOverriddenPropertyNodeID& NodeID) const;
+
+	/**
+	 * Retrieve the root overridden property node (read-only variant).
+	 * @return the root node of the property set */
+	const FOverriddenPropertyNode& GetRootOverriddenPropertyNode() const 
+	{ 
+		return RootNode; 
+	}
+
+	/**
+	 * Retrieve the root overridden property node (mutable variant).
+	 * @return the root node of the property set */
+	FOverriddenPropertyNode& GetRootOverriddenPropertyNode() 
+	{ 
+		return RootNode; 
+	}
 
 	/**
 	 * Retrieve the overridable operation given the property key
@@ -537,6 +630,11 @@ public:
 	 * (ex: bWasAdded come from the owner of the object and reinstantiating the object does not preserve it)
 	 * @param FromOverriddenProperties overridable properties to restore from*/
 	UE_API void RestoreOverriddenState(const FOverriddenPropertySet& FromOverriddenProperties);
+
+	/**
+	 * Converts the state of all nodes in the property set into a string (for debug purposes).
+	 * @return a string representing all the nodes in the set */
+	UE_API FString ToDebugString() const;
 
 protected:
 

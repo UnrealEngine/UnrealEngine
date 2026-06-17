@@ -45,15 +45,29 @@ namespace AttenuationSettingsUtils
 
 	void SortCategories(const TMap<FName, IDetailCategoryBuilder*>& AllCategoryMap)
 	{
-		const IDetailCategoryBuilder* AttenuationBuilder = AllCategoryMap.FindRef("Attenuation");
-		if (!AttenuationBuilder)
+		int32 AttenuationSortIndexBase = 0;
+		if (const IDetailCategoryBuilder* AttenuationBuilder = AllCategoryMap.FindRef("Attenuation"))
 		{
-			return;
+			AttenuationSortIndexBase = AttenuationBuilder->GetSortOrder();
 		}
 
+		static const TArray<FName> OrderedCategories = {
+			FName("AttenuationDistance"),
+			FName("AttenuationSpatialization"),
+			FName("AttenuationAirAbsorption"),
+			FName("AttenuationListenerFocus"),
+			FName("AttenuationOcclusion"),
+			FName("AttenuationSubmixSend"),
+			FName("AttenuationReverbSend"),
+			FName("AttenuationPriority"),
+			FName("AttenuationPluginSettings"),
+			FName("AttenuationSourceDataOverride"),
+			FName("AttenuationAudioLink"),
+		};
+		static const int32 FirstNonAttenuationIndexOffsetFromBase = OrderedCategories.Num() + 1;
+		
 		for (const TPair<FName, IDetailCategoryBuilder*>& Pair : AllCategoryMap)
 		{
-			int32 SortOrder = AttenuationBuilder->GetSortOrder();
 			const FName CategoryName = Pair.Key;
 
 			// Early out if attenuation category
@@ -62,68 +76,28 @@ namespace AttenuationSettingsUtils
 				continue;
 			}
 
-			// Organize related categories
-			if (CategoryName == "AttenuationDistance")
+			int32 CategoryNewSortIndex;
+			const int32 CategoryIndex = OrderedCategories.Find(CategoryName);
+			if (CategoryIndex != INDEX_NONE)
 			{
-				SortOrder += 1;
+				CategoryNewSortIndex = AttenuationSortIndexBase + CategoryIndex + 1;
 			}
-			else if (CategoryName == "AttenuationSpatialization")
-			{
-				SortOrder += 2;
-			}
-			else if (CategoryName == "AttenuationOcclusion")
-			{
-				SortOrder += 3;
-			}
-			else if (CategoryName == "AttenuationSubmixSend")
-			{
-				SortOrder += 4;
-			}
-			else if (CategoryName == "AttenuationReverbSend")
-			{
-				SortOrder += 5;
-			}
-			else if (CategoryName == "AttenuationListenerFocus")
-			{
-				SortOrder += 6;
-			}
-			else if (CategoryName == "AttenuationPriority")
-			{
-				SortOrder += 7;
-			}
-			else if (CategoryName == "AttenuationAirAbsorption")
-			{
-				SortOrder += 8;
-			}
-			else if (CategoryName == "AttenuationPluginSettings")
-			{
-				SortOrder += 9;
-			}
-			else if (CategoryName == "AttenuationSourceDataOverride")
-			{
-				SortOrder += 10;
-			}
-			else if (CategoryName == "AttenuationAudioLink")
-			{
-				SortOrder += 11;
-			}
-
 			else
 			{
-				// Add space to any other categories interfering with space for attenuation-related categories
-				const int32 ValueSortOrder = Pair.Value->GetSortOrder();
-				if (ValueSortOrder>= SortOrder)
+				// Add space to any other categories that might be interfering with space for attenuation-related categories
+				const int32 UnrelatedCategorySortIndex = Pair.Value->GetSortOrder();
+				if (AttenuationSortIndexBase <= UnrelatedCategorySortIndex)
 				{
-					SortOrder = ValueSortOrder + 12;
+					CategoryNewSortIndex = UnrelatedCategorySortIndex + FirstNonAttenuationIndexOffsetFromBase;
 				}
-				// Else, leave current sort order alone
+				// Otherwise, this unrelated category index doesn't need to be moved around (it's already before us)
 				else
 				{
 					continue;
 				}
 			}
 
-			Pair.Value->SetSortOrder(SortOrder);
+			Pair.Value->SetSortOrder(CategoryNewSortIndex);
 		}
 	}
 }
@@ -230,108 +204,189 @@ void FBaseAttenuationSettingsCustomization::CustomizeChildren(TSharedRef<IProper
 	LayoutBuilder.AddPropertyToCategory(AttenuationShapeHandle)
 		.Visibility(IsAttenuationOverriddenVisibleAttribute())
 		.EditCondition(GetIsAttenuationEnabledAttribute(), nullptr);
-	
-	LayoutBuilder.AddPropertyToCategory(AttenuationExtentsHandle)
-		.Visibility(TAttribute<EVisibility>(this, &FBaseAttenuationSettingsCustomization::IsBoxSelected))
-		.DisplayName(LOCTEXT("BoxExtentsLabel", "Extents"))
-		.ToolTip(LOCTEXT("BoxExtents", "The dimensions of the of the box."))
-		.EditCondition(GetIsAttenuationEnabledAttribute(), nullptr);
 
 	// Get the attenuation category directly here otherwise our category is going to be incorrect for the following custom rows (e.g. "Vector" vs "Attenuation")
 	IDetailCategoryBuilder& AttenuationCategory = LayoutBuilder.EditCategory("AttenuationDistance");
 
-	const FText RadiusLabel(LOCTEXT("RadiusLabel", "Inner Radius"));
-
-	AttenuationCategory.AddCustomRow(RadiusLabel)
-		.NameContent()
-		[
-			SNew(STextBlock)
-				.Text(RadiusLabel)
-				.ToolTipText(LOCTEXT("RadiusToolTip", "The radius that defines when sound attenuation begins (or when a custom attenuation curve begins). Sounds played at a distance less than this will not be attenuated."))
+	// Attenuation shapes all use the same FVector to store the shape's parameters.
+	// All shapes don't need 3 numbers however, so we only show the relevant ones for each shape.
+	// The Copy/Paste Category feature of the editor expects property handles to be referred exactly once per category, so we can't have multiple
+	// rows for the same property just to, say, change its label/tooltip.
+	// The unreal way is to use slate attributes for customization, and instantiate the property rows exactly once for each coordinate of the vector.
+	
+	// ExtentsX customization
+	{
+		TAttribute<FText> ExtentXLabelAttribute = TAttribute<FText>::CreateSPLambda(this, [this]()
+			{
+				if (IsSphereSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("RadiusLabel", "Inner Radius");
+				}
+				if (IsCapsuleSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("CapsuleHalfHeightLabel", "Capsule Half Height");
+				}
+				if (IsConeSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("ConeRadiusLabel", "Cone Radius");
+				}
+				if (IsBoxSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("BoxXLabel", "Extents X");
+				}
+				return FText();
+			});
+		TAttribute<FText> ExtentXTooltipAttribute = TAttribute<FText>::CreateSPLambda(this, [this]()
+			{
+				if (IsSphereSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("RadiusToolTip", "The radius that defines when sound attenuation begins (or when a custom attenuation curve begins). Sounds played at a distance less than this will not be attenuated.");
+				}
+				if (IsCapsuleSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("CapsuleHalfHeightToolTip", "The attenuation capsule's half height.");
+				}
+				if (IsConeSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("ConeRadiusToolTip", "The attenuation cone's radius.");
+				}
+				if (IsBoxSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("BoxXTooltip", "The X dimension of the box");
+				}
+				return FText();
+			});
+		
+		AttenuationCategory.AddProperty(ExtentXHandle)
+			.Visibility(IsAttenuationOverriddenVisibleAttribute())
+			.IsEnabled(GetIsAttenuationEnabledAttribute())
+			.CustomWidget()
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(ExtentXLabelAttribute)
+				.ToolTipText(ExtentXTooltipAttribute)
 				.Font(StructCustomizationUtils.GetRegularFont())
 				.IsEnabled(GetIsAttenuationEnabledAttribute())
-		]
-		.ValueContent()
-		[
-			ExtentXHandle->CreatePropertyValueWidget()
-		]
-		.Visibility(TAttribute<EVisibility>(this, &FBaseAttenuationSettingsCustomization::IsSphereSelected))
-		.IsEnabled(GetIsAttenuationEnabledAttribute());
+			]
+			.ValueContent()
+			[
+				ExtentXHandle->CreatePropertyValueWidget()
+			];
+	}
+	
+	// ExtentsY customization
+	{
+		TAttribute<FText> ExtentYLabelAttribute = TAttribute<FText>::CreateSPLambda(this, [this]()
+			{
+				if (IsCapsuleSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("CapsuleRadiusLabel", "Capsule Radius");
+				}
+				if (IsConeSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("ConeAngleLabel", "Cone Angle");
+				}
+				if (IsBoxSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("BoxYLabel", "Extents Y");
+				}
+				return FText();
+			});
+		TAttribute<FText> ExtentYTooltipAttribute = TAttribute<FText>::CreateSPLambda(this, [this]()
+			{
+				if (IsCapsuleSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("CapsuleRadiusToolTip", "The attenuation capsule's radius.");
+				}
+				if (IsConeSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("ConeAngleToolTip", "The angle of the inner edge of the attenuation cone's falloff. Inside this angle sounds will be at full volume.");
+				}
+				if (IsBoxSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("BoxYTooltip", "The Y dimension of the box");
+				}
+				return FText();
+			});
+		
+		AttenuationCategory.AddProperty(ExtentYHandle)
+			.IsEnabled(GetIsAttenuationEnabledAttribute())
+			.Visibility(TAttribute<EVisibility>::CreateSPLambda(this, [this]()
+			{
+				return
+					!AttenuationSettingsUtils::GetValue(bOverrideAttenuationHandle)
+		   				? EVisibility::Hidden
+		   				: IsSphereSelected() == EVisibility::Hidden
+							? EVisibility::Visible
+							: EVisibility::Hidden;
+			}))
+			.CustomWidget()
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(ExtentYLabelAttribute)
+				.ToolTipText(ExtentYTooltipAttribute)
+				.Font(StructCustomizationUtils.GetRegularFont())
+				.IsEnabled(GetIsAttenuationEnabledAttribute())
+			]
+			.ValueContent()
+			[
+				ExtentYHandle->CreatePropertyValueWidget()
+			];
+	}
 
-	AttenuationCategory.AddCustomRow(LOCTEXT("CapsuleHalfHeightLabel", "Capsule Half Height"))
-		.NameContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("CapsuleHalfHeightLabel", "Capsule Half Height"))
-			.ToolTipText(LOCTEXT("CapsuleHalfHeightToolTip", "The attenuation capsule's half height."))
-			.Font(StructCustomizationUtils.GetRegularFont())
-		]
-		.ValueContent()
-		[
-			ExtentXHandle->CreatePropertyValueWidget()
-		]
-		.Visibility(TAttribute<EVisibility>(this, &FBaseAttenuationSettingsCustomization::IsCapsuleSelected))
-		.IsEnabled(GetIsAttenuationEnabledAttribute());
-
-	AttenuationCategory.AddCustomRow(LOCTEXT("CapsuleRadiusLabel", "Capsule Radius"))
-		.NameContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("CapsuleRadiusLabel", "Capsule Radius"))
-			.ToolTipText(LOCTEXT("CapsuleRadiusToolTip", "The attenuation capsule's radius."))
-			.Font(StructCustomizationUtils.GetRegularFont())
-		]
-		.ValueContent()
-		[
-			ExtentYHandle->CreatePropertyValueWidget()
-		]
-		.Visibility(TAttribute<EVisibility>(this, &FBaseAttenuationSettingsCustomization::IsCapsuleSelected))
-		.IsEnabled(GetIsAttenuationEnabledAttribute());
-
-	AttenuationCategory.AddCustomRow(LOCTEXT("ConeRadiusLabel", "Cone Radius"))
-		.NameContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("ConeRadiusLabel", "Cone Radius"))
-			.ToolTipText(LOCTEXT("ConeRadiusToolTip", "The attenuation cone's radius."))
-			.Font(StructCustomizationUtils.GetRegularFont())
-		]
-		.ValueContent()
-		[
-			ExtentXHandle->CreatePropertyValueWidget()
-		]
-		.Visibility(TAttribute<EVisibility>(this, &FBaseAttenuationSettingsCustomization::IsConeSelected))
-		.IsEnabled(GetIsAttenuationEnabledAttribute());
-
-	AttenuationCategory.AddCustomRow(LOCTEXT("ConeAngleLabel", "Cone Angle"))
-		.NameContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("ConeAngleLabel", "Cone Angle"))
-			.ToolTipText(LOCTEXT("ConeAngleToolTip", "The angle of the inner edge of the attenuation cone's falloff. Inside this angle sounds will be at full volume."))
-			.Font(StructCustomizationUtils.GetRegularFont())
-		]
-		.ValueContent()
-		[
-			ExtentYHandle->CreatePropertyValueWidget()
-		]
-		.Visibility(TAttribute<EVisibility>(this, &FBaseAttenuationSettingsCustomization::IsConeSelected))
-		.IsEnabled(GetIsAttenuationEnabledAttribute());
-
-	AttenuationCategory.AddCustomRow(LOCTEXT("ConeFalloffAngleLabel", "Cone Falloff Angle"))
-		.NameContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("ConeFalloffAngleLabel", "Cone Falloff Angle"))
-			.ToolTipText(LOCTEXT("ConeFalloffAngleToolTip", "The angle of the outer edge of the attenuation cone's falloff. Outside this angle sounds will be inaudible."))
-			.Font(StructCustomizationUtils.GetRegularFont())
-		]
-		.ValueContent()
-		[
-			ExtentZHandle->CreatePropertyValueWidget()
-		]
-		.Visibility(TAttribute<EVisibility>(this, &FBaseAttenuationSettingsCustomization::IsConeSelected))
-		.IsEnabled(GetIsAttenuationEnabledAttribute());
+	// ExtentsZ customization
+	{
+		TAttribute<FText> ExtentZLabelAttribute = TAttribute<FText>::CreateSPLambda(this, [this]()
+			{
+				if (IsConeSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("ConeFalloffAngleLabel", "Cone Falloff Angle");
+				}
+				if (IsBoxSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("BoxZLabel", "Extents Z");
+				}
+				return FText();
+			});
+		TAttribute<FText> ExtentZTooltipAttribute = TAttribute<FText>::CreateSPLambda(this, [this]()
+			{
+				if (IsConeSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("ConeFalloffAngleToolTip", "The angle of the outer edge of the attenuation cone's falloff. Outside this angle sounds will be inaudible.");
+				}
+				if (IsBoxSelected() == EVisibility::Visible)
+				{
+					return LOCTEXT("BoxZTooltip", "The Z dimension of the box");
+				}
+				return FText();
+			});
+		
+		AttenuationCategory.AddProperty(ExtentZHandle)
+			.IsEnabled(GetIsAttenuationEnabledAttribute())
+			.Visibility(TAttribute<EVisibility>::CreateSPLambda(this, [this]()
+			{
+				if (IsConeSelected() == EVisibility::Visible || IsBoxSelected() == EVisibility::Visible)
+				{
+					return EVisibility::Visible;
+				}
+				return EVisibility::Hidden;
+			}))
+			.CustomWidget()
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(ExtentZLabelAttribute)
+				.ToolTipText(ExtentZTooltipAttribute)
+				.Font(StructCustomizationUtils.GetRegularFont())
+				.IsEnabled(GetIsAttenuationEnabledAttribute())
+			]
+			.ValueContent()
+			[
+				ExtentZHandle->CreatePropertyValueWidget()
+			];
+	}
 
 	LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FBaseAttenuationSettings, ConeOffset)))
 		.Visibility(TAttribute<EVisibility>(this, &FBaseAttenuationSettingsCustomization::IsConeSelected))
@@ -474,15 +529,15 @@ void FSoundAttenuationSettingsCustomization::CustomizeChildren(TSharedRef<IPrope
 		.Visibility(IsAttenuationOverriddenVisibleAttribute())
 		.EditCondition(GetIsSpatializationEnabledAttribute(), nullptr);
 
-	LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FSoundAttenuationSettings, NonSpatializedRadiusStart)))
+	LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FSoundAttenuationSettings, NonSpatializedRadiusMode)))
 		.Visibility(IsAttenuationOverriddenVisibleAttribute())
 		.EditCondition(GetIsSpatializationEnabledAttribute(), nullptr);
-
+	
 	LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FSoundAttenuationSettings, NonSpatializedRadiusEnd)))
 		.Visibility(IsAttenuationOverriddenVisibleAttribute())
 		.EditCondition(GetIsSpatializationEnabledAttribute(), nullptr);
-
-	LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FSoundAttenuationSettings, NonSpatializedRadiusMode)))
+	
+	LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FSoundAttenuationSettings, NonSpatializedRadiusStart)))
 		.Visibility(IsAttenuationOverriddenVisibleAttribute())
 		.EditCondition(GetIsSpatializationEnabledAttribute(), nullptr);
 
@@ -502,6 +557,10 @@ void FSoundAttenuationSettingsCustomization::CustomizeChildren(TSharedRef<IPrope
 		.Visibility(IsAttenuationOverriddenVisibleAttribute())
 		.EditCondition(IsAttenuationOverriddenAttribute(), nullptr);
 
+	LayoutBuilder.AddPropertyToCategory(AbsorptionMethodHandle)
+		.Visibility(IsAttenuationOverriddenVisibleAttribute())
+		.EditCondition(GetIsAirAbsorptionEnabledAttribute(), nullptr);
+	
 	LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FSoundAttenuationSettings, LPFRadiusMin)))
 		.Visibility(IsAttenuationOverriddenVisibleAttribute())
 		.EditCondition(GetIsAirAbsorptionEnabledAttribute(), nullptr);
@@ -527,10 +586,6 @@ void FSoundAttenuationSettingsCustomization::CustomizeChildren(TSharedRef<IPrope
 		.EditCondition(GetIsAirAbsorptionEnabledAttribute(), nullptr);
 
 	LayoutBuilder.AddPropertyToCategory(PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FSoundAttenuationSettings, bEnableLogFrequencyScaling)))
-		.Visibility(IsAttenuationOverriddenVisibleAttribute())
-		.EditCondition(GetIsAirAbsorptionEnabledAttribute(), nullptr);
-
-	LayoutBuilder.AddPropertyToCategory(AbsorptionMethodHandle)
 		.Visibility(IsAttenuationOverriddenVisibleAttribute())
 		.EditCondition(GetIsAirAbsorptionEnabledAttribute(), nullptr);
 
@@ -707,18 +762,33 @@ void FSoundAttenuationSettingsCustomization::CustomizeChildren(TSharedRef<IPrope
 			.EditCondition(IsAttenuationOverriddenAttribute(), nullptr);
 	}
 
-	// Set category display names
-	LayoutBuilder.EditCategory("AttenuationDistance", LOCTEXT("AttenuationVolume", "Attenuation (Volume)"));
-	LayoutBuilder.EditCategory("AttenuationSpatialization", LOCTEXT("AttenuationSpatialization", "Attenuation (Spatialization)"));
-	LayoutBuilder.EditCategory("AttenuationOcclusion", LOCTEXT("AttenuationOcclusion", "Attenuation (Occlusion)"));
-	LayoutBuilder.EditCategory("AttenuationSubmixSend", LOCTEXT("AttenuationSubmixSend", "Attenuation (Submix)"));
-	LayoutBuilder.EditCategory("AttenuationReverbSend", LOCTEXT("AttenuationReverbSend", "Attenuation (Reverb)"));
-	LayoutBuilder.EditCategory("AttenuationListenerFocus", LOCTEXT("AttenuationListenerFocus", "Attenuation (Focus)"));
-	LayoutBuilder.EditCategory("AttenuationPriority", LOCTEXT("AttenuationPriority", "Attenuation (Priority)"));
-	LayoutBuilder.EditCategory("AttenuationAirAbsorption", LOCTEXT("AttenuationAirAbsorption", "Attenuation (Air Absorption)"));
-	LayoutBuilder.EditCategory("AttenuationPluginSettings", LOCTEXT("AttenuationPluginSettings", "Attenuation (Plugin Settings)"));
-	LayoutBuilder.EditCategory("AttenuationSourceDataOverride", LOCTEXT("AttenuationSourceDataOverride", "Attenuation (Source Data Override)"));
-	LayoutBuilder.EditCategory("AttenuationAudioLink", LOCTEXT("AttenuationAudioLink", "Attenuation (AudioLink)"));
+	// Paul Tol's Muted qualitative color scheme (colorblind-safe palette; sRGB)
+	// https://sronpersonalpages.nl/~pault/data/colourschemes.pdf
+	constexpr FLinearColor CategoryColors[] = 
+	{
+		FLinearColor(FColor(51,   34, 136)), // #332288 indigo
+		FLinearColor(FColor(221, 204, 119)), // #DDCC77 sand
+		FLinearColor(FColor(17,  119, 51)),  // #117733 green
+		FLinearColor(FColor(170,  68, 153)), // #AA4499 purple
+		FLinearColor(FColor(136, 204, 238)), // #88CCEE cyan
+		FLinearColor(FColor(136,  34, 85)),  // #882255 wine
+		FLinearColor(FColor(153, 153, 51)),  // #999933 olive
+		FLinearColor(FColor(204, 102, 119)), // #CC6677 rose
+	};
+	constexpr FLinearColor DefaultColor(FColor(221, 221, 221)); // #DDDDDD pale grey
+	
+	// Set category display names & colors
+	LayoutBuilder.EditCategory("AttenuationDistance", LOCTEXT("AttenuationVolume", "Attenuation (Volume)")).SetColor(CategoryColors[0]);
+	LayoutBuilder.EditCategory("AttenuationSpatialization", LOCTEXT("AttenuationSpatialization", "Attenuation (Spatialization)")).SetColor(CategoryColors[1]);
+	LayoutBuilder.EditCategory("AttenuationAirAbsorption", LOCTEXT("AttenuationAirAbsorption", "Attenuation (Air Absorption)")).SetColor(CategoryColors[2]);
+	LayoutBuilder.EditCategory("AttenuationListenerFocus", LOCTEXT("AttenuationListenerFocus", "Attenuation (Focus)")).SetColor(CategoryColors[3]);
+	LayoutBuilder.EditCategory("AttenuationOcclusion", LOCTEXT("AttenuationOcclusion", "Attenuation (Occlusion)")).SetColor(CategoryColors[4]);
+	LayoutBuilder.EditCategory("AttenuationSubmixSend", LOCTEXT("AttenuationSubmixSend", "Attenuation (Submix)")).SetColor(CategoryColors[5]);
+	LayoutBuilder.EditCategory("AttenuationReverbSend", LOCTEXT("AttenuationReverbSend", "Attenuation (Reverb)")).SetColor(CategoryColors[6]);
+	LayoutBuilder.EditCategory("AttenuationPriority", LOCTEXT("AttenuationPriority", "Attenuation (Priority)")).SetColor(CategoryColors[7]);
+	LayoutBuilder.EditCategory("AttenuationPluginSettings", LOCTEXT("AttenuationPluginSettings", "Attenuation (Plugin Settings)")).SetColor(DefaultColor);
+	LayoutBuilder.EditCategory("AttenuationSourceDataOverride", LOCTEXT("AttenuationSourceDataOverride", "Attenuation (Source Data Override)")).SetColor(DefaultColor);
+	LayoutBuilder.EditCategory("AttenuationAudioLink", LOCTEXT("AttenuationAudioLink", "Attenuation (AudioLink)")).SetColor(DefaultColor);
 	LayoutBuilder.SortCategories(AttenuationSettingsUtils::SortCategories);
 
 	if (PropertyHandles.Num() != 70)

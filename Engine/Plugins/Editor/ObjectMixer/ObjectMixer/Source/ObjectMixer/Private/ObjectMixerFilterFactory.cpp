@@ -58,4 +58,13 @@ FString UObjectMixerBlueprintFilterFactory::GetToolTipDocumentationExcerpt() con
 	return TEXT("UObjectMixerBlueprintFilter");
 }
 
+TArray<FAssetCategoryPath> UObjectMixerBlueprintFilterFactory::GetAssetMenuPathsForCategory(FName InCategory) const
+{
+	if (ParentClass)
+	{
+		return GetAssetMenuPaths(ParentClass, InCategory);
+	}
+	return Super::GetAssetMenuPathsForCategory(InCategory);
+}
+
 #undef LOCTEXT_NAMESPACE

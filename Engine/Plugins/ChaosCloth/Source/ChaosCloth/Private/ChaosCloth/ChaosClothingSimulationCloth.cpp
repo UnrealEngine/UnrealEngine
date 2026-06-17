@@ -47,7 +47,6 @@ namespace ClothingSimulationClothDefault
 	constexpr float MaxVelocity = TNumericLimits<float>::Max();
 	constexpr float MaxAcceleration = TNumericLimits<float>::Max();
 	constexpr float FictitiousAngularScale = Softs::FExternalForces::DefaultFictitiousAngularScale; // 1.f;
-	constexpr int32 MultiResCoarseLODIndex = INDEX_NONE;
 }
 
 namespace ClothingSimulationClothConsoleVariables
@@ -61,6 +60,38 @@ namespace ClothingSimulationClothConsoleVariables
 		TEXT("p.ChaosCloth.GravityMultiplier"),
 		1.f,
 		TEXT("Scalar multiplier applied at the final stage of the cloth's gravity formulation."));
+
+	static float GlobalMaxLinearVelocity = 0.f;
+	FAutoConsoleVariableRef CVarMaxLinearVelocity(
+		TEXT("p.ChaosCloth.MaxLinearVelocity"),
+		GlobalMaxLinearVelocity,
+		TEXT("The maximum amount of linear velocity sent to the local cloth space from the reference bone. "
+			 "The console variable value will take precedence when set smaller to the equivalent Velocity Scale config properties."
+			 "Use 0 to disable."));
+
+	static float GlobalMaxAngularVelocity = 0.f;
+	FAutoConsoleVariableRef CVarMaxAngularVelocity(
+		TEXT("p.ChaosCloth.MaxAngularVelocity"),
+		GlobalMaxAngularVelocity,
+		TEXT("The maximum amount of angular velocity sent to the local cloth space from the reference bone. "
+			 "The console variable value will take precedence when set smaller to the equivalent Velocity Scale config properties."
+			 "Use 0 to disable."));
+
+	static float GlobalMaxLinearAcceleration = 0.f;
+	FAutoConsoleVariableRef CVarMaxLinearAcceleration(
+		TEXT("p.ChaosCloth.MaxLinearAcceleration"),
+		GlobalMaxLinearAcceleration,
+		TEXT("The maximum amount of linear acceleration sent to the local cloth space from the reference bone. "
+			 "The console variable value will take precedence when set smaller to the equivalent Velocity Scale config properties."
+			 "Use 0 to disable."));
+
+	static float GlobalMaxAngularAcceleration = 0.f;
+	FAutoConsoleVariableRef CVarMaxAngularAcceleration(
+		TEXT("p.ChaosCloth.MaxAngularAcceleration"),
+		GlobalMaxAngularAcceleration,
+		TEXT("The maximum amount of angular acceleration sent to the local cloth space from the reference bone. "
+			 "The console variable value will take precedence when set smaller to the equivalent Velocity Scale config properties."
+			 "Use 0 to disable."));
 }
 
 using namespace Softs;
@@ -84,7 +115,6 @@ struct FClothingSimulationCloth::FLODData
 		int32 LODIndex;
 		int32 ParticleRangeId;
 		FTriangleMesh OffsetTriangleMesh; // Only used if using PBD solver
-		int32 MultiResCoarseLODIndex = INDEX_NONE;
 
 		TMap<FName, FClothingAccessoryMeshData> AccessoryMeshData;
 	};
@@ -128,11 +158,6 @@ struct FClothingSimulationCloth::FLODData
 	void PreSubstepAccessoryMeshes(FClothingSimulationSolver* Solver, const Softs::FSolverReal InterpolationAlpha);
 
 	void UpdateNormals(FClothingSimulationSolver* Solver) const;
-
-
-	// These are only used in Add, so no need to cache them
-	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(MultiResCoarseLODIndex, int32);
-	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(IsCoarseMultiResLOD, bool);
 
 	// This can update every frame, so should be cached
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(ActiveMorphTarget, float);
@@ -335,45 +360,6 @@ void FClothingSimulationCloth::FLODData::Add(FClothingSimulationSolver* Solver, 
 	check(Cloth->Config);
 	const Softs::FCollectionPropertyFacade& ConfigProperties = Cloth->Config->GetProperties(InLODIndex);
 
-	// Gather multires constraint data.
-	TSharedPtr<Softs::FMultiResConstraints> FineLODMultiResConstraint;
-	const FTriangleMesh* CoarseLODTriangleMesh = nullptr;
-	int32 CoarseLODParticleRangeId = INDEX_NONE;
-	if (!Solver->IsLegacySolver())
-	{
-		// Multi-Res isn't supported by legacy solver
-		if (InLODIndex == 0)
-		{
-			// Only allow LOD0 to be a fine LOD for now.
-			const int32 MultiResCoarseLODIndex = GetMultiResCoarseLODIndex(ConfigProperties, ClothingSimulationClothDefault::MultiResCoarseLODIndex);
-			if (MultiResCoarseLODIndex != INDEX_NONE && MultiResCoarseLODIndex != InLODIndex)
-			{
-				if (Cloth->Config->IsValidLOD(MultiResCoarseLODIndex) && Cloth->LODData.IsValidIndex(MultiResCoarseLODIndex))
-				{
-					// Check if coarse lod is setup correctly.
-					const Softs::FCollectionPropertyFacade& CoarseConfigProperties = Cloth->Config->GetProperties(MultiResCoarseLODIndex);
-					if (GetIsCoarseMultiResLOD(CoarseConfigProperties, false))
-					{
-						CoarseLODTriangleMesh = &Cloth->LODData[MultiResCoarseLODIndex]->NoOffsetTriangleMesh;
-						CoarseLODParticleRangeId = Cloth->LODData[MultiResCoarseLODIndex]->SolverData.FindChecked(Solver).ParticleRangeId;
-						SolverDatum.MultiResCoarseLODIndex = MultiResCoarseLODIndex;
-					}
-				}
-			}
-		}
-		else if (GetIsCoarseMultiResLOD(ConfigProperties, false))
-		{
-			// check that fine lod is setup correctly.
-			const Softs::FCollectionPropertyFacade& FineConfigProperties = Cloth->Config->GetProperties(0);
-			const int32 MultiResCoarseLODIndex = GetMultiResCoarseLODIndex(FineConfigProperties, ClothingSimulationClothDefault::MultiResCoarseLODIndex);
-			if (MultiResCoarseLODIndex == InLODIndex)
-			{
-				const int32 FineLODParticleRangeId = Cloth->LODData[0]->SolverData.FindChecked(Solver).ParticleRangeId;
-				FineLODMultiResConstraint = Solver->GetClothConstraints(FineLODParticleRangeId).GetMultiResConstraints();
-			}
-		}
-	}
-
 	// Setup solver constraints
 	FClothConstraints& ClothConstraints = Solver->GetClothConstraints(ParticleRangeId);
 
@@ -393,7 +379,7 @@ void FClothingSimulationCloth::FLODData::Add(FClothingSimulationSolver* Solver, 
 
 	// Create constraints
 	const bool bEnabled = false;  // Set constraint disabled by default
-	ClothConstraints.AddRules(ConfigProperties, TriangleMesh, &PatternData, WeightMaps, VertexSets, FaceSets, FaceIntMaps, Tethers, MeshScale, bEnabled, CoarseLODTriangleMesh, CoarseLODParticleRangeId, FineLODMultiResConstraint, ComplexColliders, ManagedArrayCollection, &SolverDatum.AccessoryMeshData);
+	ClothConstraints.AddRules(ConfigProperties, TriangleMesh, &PatternData, WeightMaps, VertexSets, FaceSets, FaceIntMaps, Tethers, MeshScale, bEnabled, ComplexColliders, ManagedArrayCollection, &SolverDatum.AccessoryMeshData);
 
 	// Update LOD stats
 	const TConstArrayView<Softs::FSolverReal> InvMasses(Solver->GetParticleInvMasses(ParticleRangeId), NumParticles);
@@ -436,7 +422,7 @@ void FClothingSimulationCloth::FLODData::Update(FClothingSimulationSolver* Solve
 		const FReal LocalSpaceScaleInv = 1. / LocalSpaceScale;
 		const Softs::FSolverReal MeshScale = Cloth->Mesh->GetScale() * LocalSpaceScaleInv;
 		const Softs::FSolverReal MaxDistancesScale = (Softs::FSolverReal)Cloth->MaxDistancesMultiplier;
-		ClothConstraints.Update(Cloth->Config->GetProperties(SolverDatum.LODIndex), WeightMaps, VertexSets, FaceSets, FaceIntMaps, MeshScale, MaxDistancesScale, Solver->GetLocalSpaceRotation(), Cloth->ReferenceSpaceTransform.GetRotation());
+		ClothConstraints.Update(Cloth->Config->GetProperties(SolverDatum.LODIndex), WeightMaps, VertexSets, FaceSets, FaceIntMaps, MeshScale, MaxDistancesScale, Cloth->ReferenceSpaceTransform.GetRotation(), Solver->GetLocalSpaceRotation(), LocalSpaceScale, Solver->GetLocalSpaceLocation());
 
 		if (const TSharedPtr<Softs::FPBDSkinnedTriangleMeshCollisionConstraints>& SkinnedTriangleCollisionConstraint = ClothConstraints.GetSkinnedTriangleCollisionsConstraint())
 		{
@@ -749,13 +735,12 @@ void FClothingSimulationCloth::Add(FClothingSimulationSolver* Solver)
 	int32& LODIndex = LODIndices.Add(Solver);
 	LODIndex = INDEX_NONE;
 
-	// Add all particles first and in reverse order. This is necessary so that any multires coarse lods soft bodies are added first, and all particle offsets are setup
-	// when adding the LOD constraints.
+	// Add all particles first and in reverse order. (was doing this for multi-res constraints, but now just leaving it)
 	for (int32 Index = LODData.Num() - 1; Index >= 0; --Index)
 	{
 		LODData[Index]->AddParticles(Solver, this, Index);
 	}
-	// Now add the LODs themselves. These need to go in normal order since the coarse lod needs the fine lod constraints.
+	// Now add the LODs themselves.
 	for (int32 Index = 0; Index < LODData.Num(); ++Index)
 	{
 		LODData[Index]->Add(Solver, this, Index);
@@ -898,6 +883,31 @@ TConstArrayView<int32> FClothingSimulationCloth::GetFaceIntMapByProperty(const F
 	return GetFaceIntMapByName(Solver, PropertyString);
 }
 
+TSet<FString> FClothingSimulationCloth::GetAllVertexSetNames() const
+{
+	TSet<FString> Names;
+	for (const TUniquePtr<FLODData>& Data : LODData)
+	{
+		TSet<FString> LODNames;
+		Data->VertexSets.GetKeys(LODNames);
+		Names.Append(MoveTemp(LODNames));
+	}
+	return Names;
+}
+
+const TSet<int32>* FClothingSimulationCloth::GetVertexSetByName(const FClothingSimulationSolver* Solver, const FString& Name) const
+{
+	const int32 LODIndex = LODIndices.FindChecked(Solver);
+	return LODData.IsValidIndex(LODIndex) ? LODData[LODIndex]->VertexSets.FindRef(Name) : nullptr;
+}
+
+const TSet<int32>* FClothingSimulationCloth::GetVertexSetByProperty(const FClothingSimulationSolver* Solver, const FName& Property) const
+{
+	check(Config);
+	const FString PropertyString = Config->GetProperties(GetLODIndex(Solver)).GetStringValue(Property);
+	return GetVertexSetByName(Solver, PropertyString);
+}
+
 const TArray<TConstArrayView<TTuple<int32, int32, float>>>& FClothingSimulationCloth::GetTethers(const FClothingSimulationSolver* Solver) const
 {
 	const int32 LODIndex = LODIndices.FindChecked(Solver);
@@ -1017,33 +1027,13 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 
 	Mesh->Update(Solver, PrevLODIndex, LODIndex, PrevParticleRangeId, ParticleRangeId, CurrentLODMorphTargetIndex, CurrentLODMorphTargetWeight);
 
-	const int32 CoarseLODIndex = LODIndex != INDEX_NONE ? LODData[LODIndex]->SolverData.FindChecked(Solver).MultiResCoarseLODIndex : INDEX_NONE;
-	const int32 CoarseParticleRangeId = CoarseLODIndex != INDEX_NONE ? GetParticleRangeId(Solver, CoarseLODIndex) : INDEX_NONE;
-	if (CoarseParticleRangeId != INDEX_NONE)
-	{
-		LODData[CoarseLODIndex]->UpdateCachedProperties(*Mesh, CoarseLODIndex, Config->GetProperties(CoarseLODIndex));
-		LODData[CoarseLODIndex]->Enable(Solver, true);
-		// TODO: interpolate/ reset when LOD switching to enable multires
-		Mesh->Update(Solver, CoarseLODIndex, CoarseLODIndex, CoarseParticleRangeId, CoarseParticleRangeId, LODData[CoarseLODIndex]->ActiveMorphTarget, LODData[CoarseLODIndex]->ActiveMorphTargetWeight);
-		LODData[CoarseLODIndex]->UpdateAccessoryMeshes(Solver);
-	}
-
 	// LOD Switching
 	if (LODIndex != PrevLODIndex)
 	{
 		if (PrevLODIndex != INDEX_NONE)
 		{
-			if (PrevLODIndex != CoarseLODIndex)
-			{
-				// Disable previous LOD's particles
-				LODData[PrevLODIndex]->Enable(Solver, false);
-			}
-			const int32 PrevCoarseLODIndex = LODData[PrevLODIndex]->SolverData.FindChecked(Solver).MultiResCoarseLODIndex;
-			if (PrevCoarseLODIndex != INDEX_NONE && PrevCoarseLODIndex != CoarseLODIndex && PrevCoarseLODIndex != LODIndex)
-			{
-				// Disable previous coarse LOD's particles
-				LODData[PrevCoarseLODIndex]->Enable(Solver, false);
-			}
+			// Disable previous LOD's particles
+			LODData[PrevLODIndex]->Enable(Solver, false);
 		}
 		if (LODIndex != INDEX_NONE)
 		{
@@ -1106,7 +1096,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			OutMaxVelocityScale = 1.f;
 			AppliedReferenceSpaceAngularVelocity = FVec3(0.);
 			AppliedReferenceSpaceVelocity = FVec3(0.);
-			bDisableFictitiousForces = true; // It doesn't actually matter what value we set here since AngularVelocityScale == 1 means fictitious forces will be 0.
+			bDisableFictitiousForces = true;
 
 			// Reset to start pose
 			LODData[LODIndex]->ResetStartPose(Solver);
@@ -1115,11 +1105,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 				Collider->ResetStartPose(Solver, this);
 			}
 
-			if (CoarseLODIndex != INDEX_NONE && CoarseParticleRangeId != INDEX_NONE)
-			{
-				LODData[CoarseLODIndex]->ResetStartPose(Solver);
-			}
-			UE_LOG(LogChaosCloth, Verbose, TEXT("Cloth in group Id %d Needs reset."), GroupId);
+			UE_LOGF(LogChaosCloth, Verbose, "Cloth in group Id %d Needs reset.", GroupId);
 		}
 		else if (bNeedsTeleport)
 		{
@@ -1129,8 +1115,8 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			OutMaxVelocityScale = 1.f;
 			AppliedReferenceSpaceAngularVelocity = FVec3(0.);
 			AppliedReferenceSpaceVelocity = FVec3(0.);
-			bDisableFictitiousForces = true; // Disable fictitious forces. Otherwise they will be applied since AngularVelocityScale < 1.
-			UE_LOG(LogChaosCloth, Verbose, TEXT("Cloth in group Id %d Needs teleport."), GroupId);
+			bDisableFictitiousForces = true;
+			UE_LOGF(LogChaosCloth, Verbose, "Cloth in group Id %d Needs teleport.", GroupId);
 		}
 		else
 		{
@@ -1143,7 +1129,18 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			MaxLinearAcceleration = GetMaxLinearAcceleration(*ConfigProperties, MaxLinearAcceleration);
 			MaxAngularVelocity = GetMaxAngularVelocity(*ConfigProperties, MaxAngularVelocity);
 			MaxAngularAcceleration = GetMaxAngularAcceleration(*ConfigProperties, MaxAngularAcceleration);
+
+			// Apply the cvars clamp, if any are active
+			using namespace ClothingSimulationClothConsoleVariables;
+			MaxLinearVelocity = (GlobalMaxLinearVelocity > 0.f) ? MaxLinearVelocity.ComponentwiseMin(FVec3f(GlobalMaxLinearVelocity)) : MaxLinearVelocity;
+			MaxLinearAcceleration = (GlobalMaxLinearAcceleration > 0.f) ? MaxLinearAcceleration.ComponentwiseMin(FVec3f(GlobalMaxLinearAcceleration)) : MaxLinearAcceleration;
+			MaxAngularVelocity = (GlobalMaxAngularVelocity > 0.f) ? FMath::Min(MaxAngularVelocity, (FRealSingle)GlobalMaxAngularVelocity) : MaxAngularVelocity;
+			MaxAngularAcceleration = (GlobalMaxAngularAcceleration > 0.f) ? FMath::Min(MaxAngularAcceleration, (FRealSingle)GlobalMaxAngularAcceleration) : MaxAngularAcceleration;
 		}
+		using EFictitiousForcesModel = FClothingSimulationSolver::EFictitiousForcesModel;
+		const EFictitiousForcesModel FictitiousForcesModel = bDisableFictitiousForces ?
+			EFictitiousForcesModel::None :
+			(EFictitiousForcesModel)GetFictitiousForcesModel(*ConfigProperties, (int32)EFictitiousForcesModel::Legacy);
 
 		// NOTE: Force-based solver doesn't actually use FictitiousAngularScale here. It gets it from the property collection directly.
 		const FRealSingle FictitiousAngularScale = GetFictitiousAngularScale(*ConfigProperties, ClothingSimulationClothDefault::FictitiousAngularScale);
@@ -1162,7 +1159,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			MaxAngularAcceleration,
 			FictitiousAngularScale,
 			OutMaxVelocityScale,
-			bDisableFictitiousForces);
+			FictitiousForcesModel);
 
 		if (bNeedsReset || bNeedsTeleport)
 		{
@@ -1173,10 +1170,6 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 		if (!Solver->IsLegacySolver())
 		{
 			Solver->SetProperties(ParticleRangeId, *ConfigProperties, LODData[LODIndex]->WeightMaps);
-			if (CoarseLODIndex != INDEX_NONE && CoarseParticleRangeId != INDEX_NONE)
-			{
-				Solver->SetProperties(CoarseParticleRangeId, Config->GetProperties(CoarseLODIndex), LODData[CoarseLODIndex]->WeightMaps);
-			}
 		}
 		else
 		{
@@ -1219,10 +1212,6 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 		if (!Config->IsLegacySingleLOD())
 		{
 			LODData[LODIndex]->Update(Solver, this);
-			if (CoarseLODIndex != INDEX_NONE)
-			{
-				LODData[CoarseLODIndex]->Update(Solver, this);
-			}
 		}
 	}
 

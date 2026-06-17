@@ -102,7 +102,7 @@ private:
 	ILibavDecoderVideoResourceAllocator* VideoResourceAllocator = nullptr;
 
 	AVCodecID CodecID = AV_CODEC_ID_NONE;
-	AVCodec* Codec = nullptr;
+	const AVCodec* Codec = nullptr;
 	AVCodecContext* Context = nullptr;
 	AVPacket* Packet = nullptr;
 	AVHWDeviceType HWDevType = AV_HWDEVICE_TYPE_NONE;
@@ -248,12 +248,12 @@ ILibavDecoder::EDecoderError FLibavDecoderVideoCommon::Initialize(int64 InCodecI
 			if ((DevType = av_hwdevice_find_type_by_name(TCHAR_TO_ANSI(*Pri))) != AV_HWDEVICE_TYPE_NONE)
 			{
 				HWDevType = DevType;
-				UE_LOG(LogLibAV, VeryVerbose, TEXT("Preferred HW accelerator \"%s\" found"), *Pri);
+				UE_LOGF(LogLibAV, VeryVerbose, "Preferred HW accelerator \"%ls\" found", *Pri);
 				break;
 			}
 			else
 			{
-				UE_LOG(LogLibAV, VeryVerbose, TEXT("Preferred HW accelerator \"%s\" not supported"), *Pri);
+				UE_LOGF(LogLibAV, VeryVerbose, "Preferred HW accelerator \"%ls\" not supported", *Pri);
 			}
 		}
 		// None found, see if the "vdpau" is there and use it.
@@ -285,7 +285,7 @@ ILibavDecoder::EDecoderError FLibavDecoderVideoCommon::Initialize(int64 InCodecI
 				const AVCodecHWConfig* HWConfig = avcodec_get_hw_config(Codec, i);
 				if (!HWConfig)
 				{
-					UE_LOG(LogLibAV, Warning, TEXT("Decoder %s does not support device type %s"), *FString(Codec->name), *FString(av_hwdevice_get_type_name(HWDevType)));
+					UE_LOGF(LogLibAV, Warning, "Decoder %ls does not support device type %ls", *FString(Codec->name), *FString(av_hwdevice_get_type_name(HWDevType)));
 					break;
 				}
 				if ((HWConfig->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) != 0 && HWConfig->device_type == HWDevType)
@@ -309,13 +309,16 @@ ILibavDecoder::EDecoderError FLibavDecoderVideoCommon::Initialize(int64 InCodecI
 				else
 				{
 					// HW decoding not possible
-					UE_LOG(LogLibAV, Error, TEXT("Could not create %s hardware context for decoder %s"), *FString(Codec->name), *FString(av_hwdevice_get_type_name(HWDevType)));
+					UE_LOGF(LogLibAV, Error, "Could not create %ls hardware context for decoder %ls", *FString(Codec->name), *FString(av_hwdevice_get_type_name(HWDevType)));
 					return ILibavDecoder::EDecoderError::Error;
 				}
 			}
 
 			Context->opaque = this;
 			Context->flags = AV_CODEC_FLAG_LOW_DELAY;
+#ifdef AV_CODEC_FLAG_COPY_OPAQUE
+			Context->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
+#endif
 			Context->get_format = &FLibavDecoderVideoCommon::_SelectOutputFormat;
 			AVDictionary* Opts = nullptr;
 			LastError = avcodec_open2(Context, Codec, &Opts);
@@ -358,7 +361,15 @@ ILibavDecoder::EDecoderError FLibavDecoderVideoCommon::DecodeAccessUnit(const IL
 		Packet->flags |= AV_PKT_FLAG_DISCARD;
 	}
 	FMemory::Memcpy(Packet->data, InInputAccessUnit.Data, (int)InInputAccessUnit.DataSize);
+#ifdef AV_CODEC_FLAG_COPY_OPAQUE
+	av_buffer_unref(&Packet->opaque_ref);
+	AVBufferRef* OpaqueRef = av_buffer_alloc(sizeof(int64));
+	check(OpaqueRef);
+	FMemory::Memcpy(OpaqueRef->data, &InInputAccessUnit.UserValue, sizeof(int64));
+	Packet->opaque_ref = OpaqueRef;
+#else
 	Context->reordered_opaque = InInputAccessUnit.UserValue;
+#endif
 
 	if (bReinitNeeded)
 	{
@@ -428,7 +439,15 @@ ILibavDecoder::EOutputStatus FLibavDecoderVideoCommon::HaveOutput(ILibavDecoderV
 		if (LastError == 0)
 		{
 			CurrentOutputInfo.PTS = Frame->pts;
+#ifdef AV_CODEC_FLAG_COPY_OPAQUE
+			CurrentOutputInfo.UserValue = 0;
+			if (Frame->opaque_ref)
+			{
+				FMemory::Memcpy(&CurrentOutputInfo.UserValue, Frame->opaque_ref->data, sizeof(int64));
+			}
+#else
 			CurrentOutputInfo.UserValue = Frame->reordered_opaque;
+#endif
 			CurrentOutputInfo.Width = Frame->width;
 			CurrentOutputInfo.Height = Frame->height;
 			CurrentOutputInfo.CropLeft = Frame->crop_left;
@@ -479,7 +498,7 @@ ILibavDecoder::EOutputStatus FLibavDecoderVideoCommon::HaveOutput(ILibavDecoderV
 						{
 							PreferredFormat = pf;
 						}
-						//UE_LOG(LogLibAV, Log, TEXT("xfer %s"), *FString(av_get_pix_fmt_name(pf)));
+						//UE_LOGF(LogLibAV, Log, "xfer %ls", *FString(av_get_pix_fmt_name(pf)));
 					}
 				}
 				av_free(TargetPixelFmts);
@@ -511,7 +530,7 @@ ILibavDecoder::EOutputStatus FLibavDecoderVideoCommon::HaveOutput(ILibavDecoderV
 				}
 				else
 				{
-					UE_LOG(LogLibAV, Warning, TEXT("Hardware decoder output cannot be provided in one of the preferred formats, skipping."));
+					UE_LOGF(LogLibAV, Warning, "Hardware decoder output cannot be provided in one of the preferred formats, skipping.");
 					LastError = AVERROR(EINVAL);
 				}
 			}

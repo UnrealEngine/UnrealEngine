@@ -6,6 +6,7 @@
 #include "Player/AdaptivePlayerOptionKeynames.h"
 #include "Player/HLS/PlaylistHandlerHLS.h"
 #include "Player/mp4/PlaylistReaderMP4.h"
+#include "Player/isobmff/PlaylistReaderISOBMFF.h"
 #include "Player/DASH/PlaylistReaderDASH.h"
 #include "Player/mkv/PlaylistReaderMKV.h"
 #include "Player/mpegaudio/PlaylistReaderMPEGAudio.h"
@@ -13,7 +14,20 @@
 #include "Utilities/StringHelpers.h"
 #include "Utilities/URLParser.h"
 #include "ParameterDictionary.h"
+#include "MediaStreamMetadata.h"
 
+
+/*********************************************************************************************************************/
+
+#include "HAL/IConsoleManager.h"
+static TAutoConsoleVariable<bool> CVarElectraUseLegacyMP4Player(
+	TEXT("Electra.UseLegacyMP4Player"),
+	false,
+	TEXT("Use old sequentially reading mp4 player instead of new player.\n")
+	TEXT(" true: use old player, false use new player"),
+	ECVF_Default);
+
+/*********************************************************************************************************************/
 
 namespace Electra
 {
@@ -196,7 +210,6 @@ void FAdaptiveStreamingPlayer::InternalLoadManifest(const FString& InURL, const 
 	// Remember the original request URL since we may lose the fragment part in requests.
 	ManifestURL = URL;
 	ManifestMimeTypeRequest.Reset();
-	ManifestType = EMediaFormatType::Unknown;
 	if (CurrentState == EPlayerState::eState_Idle)
 	{
 		FString mimeType = MimeType;
@@ -227,29 +240,31 @@ void FAdaptiveStreamingPlayer::InternalLoadManifest(const FString& InURL, const 
 			if (mimeType == Playlist::MIMETypeHLS)
 			{
 				ManifestReader = IPlaylistHandlerHLS::Create(this);
-				ManifestType = EMediaFormatType::HLS;
 				CMCDHandler->SetStreamingFormat(FCMCDHandler::EStreamingFormat::HLS);
 			}
 			else if (mimeType == Playlist::MIMETypeMP4 || mimeType == Playlist::MIMETypeMP4A || mimeType == Playlist::MIMETypeQuickTime)
 			{
-				ManifestReader = IPlaylistReaderMP4::Create(this);
-				ManifestType = EMediaFormatType::ISOBMFF;
+				if (CVarElectraUseLegacyMP4Player.GetValueOnAnyThread())
+				{
+					ManifestReader = IPlaylistReaderMP4::Create(this);
+				}
+				else
+				{
+					ManifestReader = IPlaylistReaderISOBMFF::Create(this);
+				}
 			}
 			else if (mimeType == Playlist::MIMETypeDASH)
 			{
 				ManifestReader = IPlaylistReaderDASH::Create(this);
-				ManifestType = EMediaFormatType::DASH;
 				CMCDHandler->SetStreamingFormat(FCMCDHandler::EStreamingFormat::DASH);
 			}
 			else if (mimeType == Playlist::MIMETypeMKV || mimeType == Playlist::MIMETypeMKA)
 			{
 				ManifestReader = IPlaylistReaderMKV::Create(this);
-				ManifestType = EMediaFormatType::MKV;
 			}
 			else if (mimeType == Playlist::MIMETypeMPEGAudio || mimeType == Playlist::MIMETypeMPEGAudio4)
 			{
 				ManifestReader = IPlaylistReaderMPEGAudio::Create(this);
-				ManifestType = EMediaFormatType::MPEGAudio;
 			}
 			else
 			{
@@ -306,105 +321,106 @@ bool FAdaptiveStreamingPlayer::SelectManifest()
 	if (ManifestReader.IsValid())
 	{
 		check(Manifest == nullptr);
-		if (ManifestType != EMediaFormatType::Unknown)
+		TSharedPtrTS<IManifest> NewPresentation = ManifestReader->GetManifest();
+		check(NewPresentation.IsValid());
+
+		PlaybackState.SetSeekableRange(NewPresentation->GetSeekableTimeRange());
+		PlaybackState.SetTimelineRange(NewPresentation->GetTotalTimeRange());
+		PlaybackState.SetDuration(NewPresentation->GetDuration());
+
+		// Check for playback range restriction. This is currently assumed to come from URL fragment parameters
+		// like example.mp4#r=10.8,18.4
+		// These do not override any user defined range values!
+		FPlaybackRange PlaybackRange;
+		FTimeRange RestrictedPlaybackRange;
+		RestrictedPlaybackRange = NewPresentation->GetPlaybackRange(IManifest::EPlaybackRangeType::LockedPlaybackRange);
+		PlaybackState.GetPlayRange(PlaybackRange);
+		if (RestrictedPlaybackRange.Start.IsValid() && !PlaybackRange.Start.Get(FTimeValue()).IsValid())
 		{
-			TSharedPtrTS<IManifest> NewPresentation = ManifestReader->GetManifest();
-			check(NewPresentation.IsValid());
-
-			PlaybackState.SetSeekableRange(NewPresentation->GetSeekableTimeRange());
-			PlaybackState.SetTimelineRange(NewPresentation->GetTotalTimeRange());
-			PlaybackState.SetDuration(NewPresentation->GetDuration());
-
-			// Check for playback range restriction. This is currently assumed to come from URL fragment parameters
-			// like example.mp4#r=10.8,18.4
-			// These do not override any user defined range values!
-			FPlaybackRange PlaybackRange;
-			FTimeRange RestrictedPlaybackRange;
-			RestrictedPlaybackRange = NewPresentation->GetPlaybackRange(IManifest::EPlaybackRangeType::LockedPlaybackRange);
-			PlaybackState.GetPlayRange(PlaybackRange);
-			if (RestrictedPlaybackRange.Start.IsValid() && !PlaybackRange.Start.Get(FTimeValue()).IsValid())
-			{
-				PlaybackRange.Start = RestrictedPlaybackRange.Start;
-			}
-			if (RestrictedPlaybackRange.End.IsValid() && !PlaybackRange.End.Get(FTimeValue()).IsValid())
-			{
-				PlaybackRange.End = RestrictedPlaybackRange.End;
-			}
-			// Set the new range, but say it did not change. This is the first start and we do not need to issue a seek.
-			PlaybackState.SetPlayRange(PlaybackRange);
-			PlaybackState.ActivateNewPlayRange(nullptr);
-
-			TArray<FTrackMetadata> VideoTrackMetadata;
-			TArray<FTrackMetadata> AudioTrackMetadata;
-			TArray<FTrackMetadata> SubtitleTrackMetadata;
-			NewPresentation->GetTrackMetadata(VideoTrackMetadata, EStreamType::Video);
-			NewPresentation->GetTrackMetadata(AudioTrackMetadata, EStreamType::Audio);
-			NewPresentation->GetTrackMetadata(SubtitleTrackMetadata, EStreamType::Subtitle);
-			PlaybackState.SetTrackMetadata(VideoTrackMetadata, AudioTrackMetadata, SubtitleTrackMetadata);
-			PlaybackState.SetHaveMetadata(true);
-			// Get the supported playback rates for thinned and unthinned playback.
-			PlaybackState.SetPlaybackRates(EPlaybackRateType::Unthinned, NewPresentation->GetPossiblePlaybackRates(IManifest::EPlayRateType::UnthinnedRate));
-			PlaybackState.SetPlaybackRates(EPlaybackRateType::Thinned, NewPresentation->GetPossiblePlaybackRates(IManifest::EPlayRateType::ThinnedRate));
-
-			Manifest = NewPresentation;
-
-			CurrentState = EPlayerState::eState_Ready;
-
-			double minBufTimeMPD = Manifest->GetMinBufferTime().GetAsSeconds();
-			PlayerConfig.InitialBufferMinTimeAvailBeforePlayback = Utils::Min(minBufTimeMPD, PlayerConfig.InitialBufferMinTimeAvailBeforePlayback);
-			PlayerConfig.SeekBufferMinTimeAvailBeforePlayback = Utils::Min(minBufTimeMPD, PlayerConfig.SeekBufferMinTimeAvailBeforePlayback);
-			PlayerConfig.RebufferMinTimeAvailBeforePlayback = Utils::Min(minBufTimeMPD, PlayerConfig.RebufferMinTimeAvailBeforePlayback);
-
-			// For an mp4 or mkv stream we can now get rid of the manifest reader. It is no longer needed and we don't need to have it linger.
-			if (ManifestType == EMediaFormatType::ISOBMFF || ManifestType == EMediaFormatType::MKV || ManifestType == EMediaFormatType::MPEGAudio)
-			{
-				InternalCloseManifestReader();
-			}
-
-			// Let the ABR know the format as well.
-			StreamSelector->SetFormatType(ManifestType);
-
-			// Live streams must not use any cache!
-			if (NewPresentation->GetPresentationType() == IManifest::EType::Live && HttpResponseCache.IsValid())
-			{
-				HttpResponseCache->Disable();
-			}
-
-			// Update the CMCD handler
-			switch(ManifestType)
-			{
-				case EMediaFormatType::HLS:
-				{
-					CMCDHandler->SetStreamingFormat(FCMCDHandler::EStreamingFormat::HLS);
-					CMCDHandler->SetStreamType(NewPresentation->GetPresentationType() == IManifest::EType::OnDemand ? FCMCDHandler::EStreamType::VOD : FCMCDHandler::EStreamType::Live);
-					break;
-				}
-				case EMediaFormatType::DASH:
-				{
-					CMCDHandler->SetStreamingFormat(NewPresentation->GetLowLatencyDescriptor().IsValid() ? FCMCDHandler::EStreamingFormat::LowLatencyDASH : FCMCDHandler::EStreamingFormat::DASH);
-					CMCDHandler->SetStreamType(NewPresentation->GetPresentationType() == IManifest::EType::OnDemand ? FCMCDHandler::EStreamType::VOD : FCMCDHandler::EStreamType::Live);
-					break;
-				}
-				default:
-				{
-					CMCDHandler->SetStreamingFormat(FCMCDHandler::EStreamingFormat::Undefined);
-					break;
-				}
-			}
-
-			return true;
+			PlaybackRange.Start = RestrictedPlaybackRange.Start;
 		}
-		else
+		if (RestrictedPlaybackRange.End.IsValid() && !PlaybackRange.End.Get(FTimeValue()).IsValid())
 		{
-			// Handle other types of playlist here.
-			FErrorDetail err;
-			err.SetFacility(Facility::EFacility::Player);
-			err.SetMessage(TEXT("Unsupported playlist/manifest type"));
-			err.SetCode(INTERR_UNSUPPORTED_FORMAT);
-			PostError(err);
+			PlaybackRange.End = RestrictedPlaybackRange.End;
 		}
+		// Set the new range, but say it did not change. This is the first start and we do not need to issue a seek.
+		PlaybackState.SetPlayRange(PlaybackRange);
+		PlaybackState.ActivateNewPlayRange(nullptr);
+
+		TArray<FTrackMetadata> VideoTrackMetadata;
+		TArray<FTrackMetadata> AudioTrackMetadata;
+		TArray<FTrackMetadata> SubtitleTrackMetadata;
+		NewPresentation->GetTrackMetadata(VideoTrackMetadata, EStreamType::Video);
+		NewPresentation->GetTrackMetadata(AudioTrackMetadata, EStreamType::Audio);
+		NewPresentation->GetTrackMetadata(SubtitleTrackMetadata, EStreamType::Subtitle);
+		PlaybackState.SetTrackMetadata(VideoTrackMetadata, AudioTrackMetadata, SubtitleTrackMetadata);
+		PlaybackState.SetHaveMetadata(true);
+		// Get the supported playback rates for thinned and unthinned playback.
+		PlaybackState.SetPlaybackRates(EPlaybackRateType::Unthinned, NewPresentation->GetPossiblePlaybackRates(IManifest::EPlayRateType::UnthinnedRate));
+		PlaybackState.SetPlaybackRates(EPlaybackRateType::Thinned, NewPresentation->GetPossiblePlaybackRates(IManifest::EPlayRateType::ThinnedRate));
+
+		Manifest = NewPresentation;
+
+		CurrentState = EPlayerState::eState_Ready;
+
+		double minBufTimeMPD = Manifest->GetMinBufferTime().GetAsSeconds();
+		PlayerConfig.InitialBufferMinTimeAvailBeforePlayback = Utils::Min(minBufTimeMPD, PlayerConfig.InitialBufferMinTimeAvailBeforePlayback);
+		PlayerConfig.SeekBufferMinTimeAvailBeforePlayback = Utils::Min(minBufTimeMPD, PlayerConfig.SeekBufferMinTimeAvailBeforePlayback);
+		PlayerConfig.RebufferMinTimeAvailBeforePlayback = Utils::Min(minBufTimeMPD, PlayerConfig.RebufferMinTimeAvailBeforePlayback);
+		// If this is an audio-only stream we set the audio buffer configuration from that of audio-only.
+		if (VideoTrackMetadata.IsEmpty() && !AudioTrackMetadata.IsEmpty())
+		{
+			PlayerConfig.StreamBufferConfigAudio = PlayerConfig.StreamBufferConfigAudioOnly;
+		}
+
+
+		// Let the ABR know the format as well.
+		StreamSelector->SetFormatType(ManifestReader->GetMediaFormatType());
+
+		// Live streams must not use any cache!
+		if (NewPresentation->GetPresentationType() == IManifest::EType::Live && HttpResponseCache.IsValid())
+		{
+			HttpResponseCache->Disable();
+		}
+
+		// Update the CMCD handler
+		switch(ManifestReader->GetMediaFormatType())
+		{
+			case EMediaFormatType::HLS:
+			{
+				CMCDHandler->SetStreamingFormat(FCMCDHandler::EStreamingFormat::HLS);
+				CMCDHandler->SetStreamType(NewPresentation->GetPresentationType() == IManifest::EType::OnDemand ? FCMCDHandler::EStreamType::VOD : FCMCDHandler::EStreamType::Live);
+				break;
+			}
+			case EMediaFormatType::DASH:
+			{
+				CMCDHandler->SetStreamingFormat(NewPresentation->GetLowLatencyDescriptor().IsValid() ? FCMCDHandler::EStreamingFormat::LowLatencyDASH : FCMCDHandler::EStreamingFormat::DASH);
+				CMCDHandler->SetStreamType(NewPresentation->GetPresentationType() == IManifest::EType::OnDemand ? FCMCDHandler::EStreamType::VOD : FCMCDHandler::EStreamType::Live);
+				break;
+			}
+			default:
+			{
+				CMCDHandler->SetStreamingFormat(FCMCDHandler::EStreamingFormat::Undefined);
+				break;
+			}
+		}
+
+		// For formats that do not reload the playlist every so often we can get rid of the manifest reader.
+		if (!Manifest->ReloadsPlaylistPeriodically())
+		{
+			InternalCloseManifestReader();
+		}
+		return true;
 	}
-
+	else
+	{
+		// Handle other types of playlist here.
+		FErrorDetail err;
+		err.SetFacility(Facility::EFacility::Player);
+		err.SetMessage(TEXT("Unsupported playlist/manifest type"));
+		err.SetCode(INTERR_UNSUPPORTED_FORMAT);
+		PostError(err);
+	}
 	return false;
 }
 
@@ -420,7 +436,7 @@ void FAdaptiveStreamingPlayer::UpdateManifest()
 
 FAdaptiveStreamingPlayer::FMediaMetadataUpdate::EResult FAdaptiveStreamingPlayer::FMediaMetadataUpdate::Handle(const FTimeValue& InAtTime)
 {
-	TSharedPtrTS<UtilsMP4::FMetadataParser> NextMetadata;
+	TSharedPtrTS<FMetadataParser> NextMetadata;
 	FTimeValue NextActiveTime;
 	bool bTriggerInternalRefresh = false;
 	while(NextEntries.Num())

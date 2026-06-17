@@ -80,7 +80,7 @@ static void BuildRuntimeDataRecursive(UProxyTable* RootTable, UProxyTable* Table
 			{
 				if (Entry.Proxy != OutEntriesArray[FoundIndex].Proxy)
 				{
-					UE_LOG(LogProxyTable, Error, TEXT("Proxy Assets %s, and %s have the same Guid. They may have been duplicated outside the editor."),
+					UE_LOGF(LogProxyTable, Error, "Proxy Assets %ls, and %ls have the same Guid. They may have been duplicated outside the editor.",
 						*Entry.Proxy.GetName(), *OutEntriesArray[FoundIndex].Proxy.GetName());
 				}
 			}
@@ -89,7 +89,7 @@ static void BuildRuntimeDataRecursive(UProxyTable* RootTable, UProxyTable* Table
 				// fallback for FName based keys
 				if (Entry.Key != OutEntriesArray[FoundIndex].Key)
 				{
-					UE_LOG(LogProxyTable, Error, TEXT("Proxy Key %s, and %s have the same Hash."),
+					UE_LOGF(LogProxyTable, Error, "Proxy Key %ls, and %ls have the same Hash.",
 						*Entry.Key.ToString(), *OutEntriesArray[FoundIndex].Key.ToString());
 				}
 			}
@@ -190,14 +190,14 @@ void UProxyTable::PostLoad()
 	#if WITH_EDITORONLY_DATA
 				if (!StructOutput.Binding.CompileMessage.IsEmpty())
 				{
-					UE_LOG(LogChooser, Error, TEXT("ProxyTable Struct Output Compile Error (%s - %s): %s."), *GetName(), *Entry.ProxyAsset.GetName(), *StructOutput.Binding.CompileMessage.ToString());
+					UE_LOGF(LogChooser, Error, "ProxyTable Struct Output Compile Error (%ls - %ls): %ls.", *GetName(), *Entry.ProxyAsset.GetName(), *StructOutput.Binding.CompileMessage.ToString());
 				}
 	#endif
 			}
 		}
 		else
 		{
-			UE_LOG(LogChooser, Display, TEXT("ProxyTable has an entry with no ProxyAsset assigned (%s)"), *GetName());
+			UE_LOGF(LogChooser, Display, "ProxyTable has an entry with no ProxyAsset assigned (%ls)", *GetName());
 		}
 
 	}
@@ -230,7 +230,7 @@ static void OutputStructData(const UProxyTable* ProxyTable, const FRuntimeProxyV
 			}
 			else
 			{
-				UE_LOG(LogChooser, Warning, TEXT("Proxy Table %s Struct Output Type mismatch for Proxy Asset: %s"),
+				UE_LOGF(LogChooser, Warning, "Proxy Table %ls Struct Output Type mismatch for Proxy Asset: %ls",
 					ToCStr(ProxyTable->GetName()), ToCStr(EntryValueData.ProxyAsset->GetName()));
 			}
 		}
@@ -243,16 +243,54 @@ UObject* UProxyTable::FindProxyObject(const FGuid& Key, FChooserEvaluationContex
 	if (FoundIndex != INDEX_NONE)
 	{
 		const FRuntimeProxyValue& EntryValueData = RuntimeValues[FoundIndex];
-		const FObjectChooserBase &EntryValue = EntryValueData.Value.Get<const FObjectChooserBase>();
-
-		UObject* Result = EntryValue.ChooseObject(Context);
 
 		OutputStructData(this, EntryValueData, Context);
 
-		return Result;
+		if (const FObjectChooserBase *EntryValue = EntryValueData.Value.GetPtr<const FObjectChooserBase>())
+		{
+			return EntryValue->ChooseObject(Context);
+		}
+
+		return nullptr;
 	}
 	
 	return nullptr;
+}
+
+void UProxyTable::FindProxyObject(const FGuid& Key, FChooserEvaluationContext& Context, TSoftObjectPtr<UObject>& Result) const
+{
+	const int FoundIndex = Algo::BinarySearch(Keys, Key);
+	if (FoundIndex != INDEX_NONE)
+	{
+		const FRuntimeProxyValue& EntryValueData = RuntimeValues[FoundIndex];
+		
+		OutputStructData(this, EntryValueData, Context);
+
+		if (const FObjectChooserBase *EntryValue = EntryValueData.Value.GetPtr<const FObjectChooserBase>())
+		{
+			EntryValue->ChooseObject(Context, Result);
+		}
+	}
+}
+
+FObjectChooserBase::EIteratorStatus UProxyTable::FindProxyObjectMulti(const FGuid& Key, FChooserEvaluationContext &Context, FObjectChooserBase::FObjectChooserSoftObjectIteratorCallback Callback) const
+{
+	const int FoundIndex = Algo::BinarySearch(Keys, Key);
+    if (FoundIndex != INDEX_NONE)
+    {
+    	const FRuntimeProxyValue& EntryValueData = RuntimeValues[FoundIndex];
+    	
+    	OutputStructData(this, EntryValueData, Context);
+    	
+    	if (const FObjectChooserBase *EntryValue = EntryValueData.Value.GetPtr<const FObjectChooserBase>())
+    	{
+    		return EntryValue->ChooseMulti(Context, Callback);
+    	}
+    
+    	return FObjectChooserBase::EIteratorStatus::Failed;
+    }
+    	
+    return FObjectChooserBase::EIteratorStatus::Failed;
 }
 
 FObjectChooserBase::EIteratorStatus UProxyTable::FindProxyObjectMulti(const FGuid& Key, FChooserEvaluationContext &Context, FObjectChooserBase::FObjectChooserIteratorCallback Callback) const
@@ -261,16 +299,18 @@ FObjectChooserBase::EIteratorStatus UProxyTable::FindProxyObjectMulti(const FGui
     if (FoundIndex != INDEX_NONE)
     {
     	const FRuntimeProxyValue& EntryValueData = RuntimeValues[FoundIndex];
-    	const FObjectChooserBase &EntryValue = EntryValueData.Value.Get<const FObjectChooserBase>();
-    
-    	FObjectChooserBase::EIteratorStatus Result = EntryValue.ChooseMulti(Context, Callback);
-    
+    	
 		OutputStructData(this, EntryValueData, Context);
+    	
+    	if (const FObjectChooserBase *EntryValue = EntryValueData.Value.GetPtr<const FObjectChooserBase>())
+    	{
+    		return EntryValue->ChooseMulti(Context, Callback);
+    	}
     
-    	return Result;
+    	return FObjectChooserBase::EIteratorStatus::Failed;
     }
     	
-    return FObjectChooserBase::EIteratorStatus::Continue;
+    return FObjectChooserBase::EIteratorStatus::Failed;
 }
 
 FObjectChooserBase::EIteratorStatus UProxyTable::IterateProxyObjects(const FGuid& Key, FChooserEvaluationContext& Context, FObjectChooserBase::FObjectChooserIteratorCallback Callback) const
@@ -285,7 +325,7 @@ FObjectChooserBase::EIteratorStatus UProxyTable::IterateProxyObjects(const FGuid
 		return Result;
 	}
 
-	return FObjectChooserBase::EIteratorStatus::Continue;
+	return FObjectChooserBase::EIteratorStatus::Failed;
 }
 
 FObjectChooserBase::EIteratorStatus UProxyTable::IterateProxyObjects(const FGuid& Key, FObjectChooserBase::FObjectChooserIteratorCallback Callback) const

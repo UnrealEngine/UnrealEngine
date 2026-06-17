@@ -40,6 +40,9 @@ namespace ActorReplication
 	static ENetRole SavedRole;
 }
 
+static bool GbSendPhysicsAttachRep = true;
+static FAutoConsoleVariableRef CVarSendPhysicsAttachRep(TEXT("Net.RepMovement.SendPhysicsAttachRep"), GbSendPhysicsAttachRep, TEXT("Whether to replicate attachment replication info when the actor is simulating physics"), ECVF_ReadOnly);
+
 using namespace UE::Net;
 
 float AActor::GetNetPriority(const FVector& ViewPos, const FVector& ViewDir, AActor* Viewer, AActor* ViewTarget, UActorChannel* InChannel, float Time, bool bLowBandwidth)
@@ -203,8 +206,11 @@ void AActor::OnRep_ReplicatedMovement()
 					DebugColor = FColor::Red;
 					break;
 				case EPhysicsReplicationMode::Default:
-				default:
 					DebugColor = FColor::Cyan;
+					break;
+				case EPhysicsReplicationMode::None:
+				default:
+					DebugColor = FColor::Black;
 					break;
 				}
 			}
@@ -232,7 +238,7 @@ void AActor::OnRep_ReplicatedMovement()
 #if DO_GUARD_SLOW
 			if (!RootComponent->IsSimulatingPhysics())
 			{
-				UE_LOG(LogNet, Warning, TEXT("IsSimulatingPhysics() returned false during physics replication for %s"), *GetName());
+				UE_LOGF(LogNet, Warning, "IsSimulatingPhysics() returned false during physics replication for %ls", *GetName());
 			}
 #endif
 			// If we are welded we just want the parent's update to move us.
@@ -404,7 +410,7 @@ bool AActor::IsNetRelevantFor(const AActor* RealViewer, const AActor* ViewTarget
 
 	if (!RootComponent)
 	{
-		UE_LOG(LogNet, Warning, TEXT("Actor %s / %s has no root component in AActor::IsNetRelevantFor. (Make bAlwaysRelevant=true?)"), *GetClass()->GetName(), *GetName() );
+		UE_LOGF(LogNet, Warning, "Actor %ls / %ls has no root component in AActor::IsNetRelevantFor. (Make bAlwaysRelevant=true?)", *GetClass()->GetName(), *GetName() );
 		return false;
 	}
 
@@ -474,6 +480,27 @@ void AActor::GatherCurrentMovement()
 			{
 				UpdateReplicatePhysicsCondition();
 				bWasRepMovementModified = true;
+			}
+
+			if (GbSendPhysicsAttachRep)
+			{
+				if (RootComponent->GetAttachParent() != nullptr)
+				{
+					// Set the attachment info here to prevent it being detached. If the actor was previously not simulating physics
+					// but now it is and is attached/welded, the attachment should remain
+					AttachmentReplication.AttachParent = RootComponent->GetAttachParentActor();
+					if (AttachmentReplication.AttachParent != nullptr)
+					{
+						AttachmentReplication.LocationOffset = RootComponent->GetRelativeLocation();
+						AttachmentReplication.RotationOffset = RootComponent->GetRelativeRotation();
+						AttachmentReplication.RelativeScale3D = RootComponent->GetRelativeScale3D();
+						AttachmentReplication.AttachComponent = RootComponent->GetAttachParent();
+						AttachmentReplication.AttachSocket = RootComponent->GetAttachSocketName();
+
+						// Technically, the values might have stayed the same, but we'll just assume they've changed.
+						bWasAttachmentModified = true;
+					}
+				}
 			}
 		}
 		else if (RootComponent != nullptr)
@@ -558,8 +585,8 @@ void AActor::GetReplicatedCustomConditionState(FCustomPropertyConditionState& Ou
 {
 	Super::GetReplicatedCustomConditionState(OutActiveState);
 
-	DOREPCUSTOMCONDITION_ACTIVE_FAST(AActor, AttachmentReplication, IsReplicatingMovement());
-	DOREPCUSTOMCONDITION_ACTIVE_FAST(AActor, ReplicatedMovement, RootComponent && !RootComponent->GetIsReplicated());
+	DOREPCUSTOMCONDITION_ACTIVE_FAST(AActor, AttachmentReplication, RootComponent && !RootComponent->GetIsReplicated());
+	DOREPCUSTOMCONDITION_ACTIVE_FAST(AActor, ReplicatedMovement, IsReplicatingMovement());
 }
 
 bool AActor::ReplicateSubobjects(UActorChannel *Channel, FOutBunch *Bunch, FReplicationFlags *RepFlags)
@@ -625,6 +652,11 @@ void AActor::SetReplicatedComponentNetCondition(const UActorComponent* Replicate
 
 void AActor::AddComponentForReplication(UActorComponent* Component)
 {
+	AddComponentForReplication(Component, EAddComponentForReplicationBehavior::Immediate);
+}
+
+void AActor::AddComponentForReplication(UActorComponent* Component, EAddComponentForReplicationBehavior Type)
+{
 	constexpr EObjectFlags CDOFlags = RF_ClassDefaultObject | RF_ArchetypeObject;
 	if (ActorHasBegunPlay == EActorBeginPlayState::HasNotBegunPlay || HasAnyFlags(CDOFlags))
 	{
@@ -665,7 +697,14 @@ void AActor::AddComponentForReplication(UActorComponent* Component)
 
     if (NetCondition != COND_Never)
     {
-		UE::Net::FReplicationSystemUtil::StartReplicatingActorComponent(this, Component);
+		if (Type == EAddComponentForReplicationBehavior::Immediate)
+		{
+			UE::Net::FReplicationSystemUtil::StartReplicatingActorComponent(this, Component);
+		}
+		else if (Type == EAddComponentForReplicationBehavior::Deferred)
+		{
+			UE::Net::FDeferredReplicationSystemCalls::StartReplicatingActorComponentDefer(this, Component);
+		}
     }
 }
 
@@ -700,7 +739,7 @@ void AActor::AddReplicatedSubObject(UObject* SubObject, ELifetimeCondition NetCo
 
 	FSubObjectRegistry::EResult Result = ReplicatedSubObjects.AddSubObjectUnique(SubObject, NetCondition);
 
-	UE_CLOG(Result == FSubObjectRegistry::EResult::NewEntry, LogNetSubObject, Verbose, TEXT("%s (0x%p) added replicated subobject %s (0x%p) [%s]"), 
+	UE_CLOGF(Result == FSubObjectRegistry::EResult::NewEntry, LogNetSubObject, Verbose, "%ls (0x%p) added replicated subobject %ls (0x%p) [%ls]", 
 		*GetName(), this, *SubObject->GetName(), SubObject, *StaticEnum<ELifetimeCondition>()->GetValueAsString(NetCondition));
 
 	// Warn if the subobject was registered with a different net condition.
@@ -718,7 +757,7 @@ bool AActor::RemoveReplicatedSubObjectFromList(UObject* SubObject)
 	check(SubObject);
 	const bool bWasRemoved = ReplicatedSubObjects.RemoveSubObject(SubObject);
 
-	UE_CLOG(bWasRemoved, LogNetSubObject, Verbose, TEXT("%s (0x%p) removed replicated subobject %s (0x%p)"), *GetName(), this, *SubObject->GetName(), SubObject);
+	UE_CLOGF(bWasRemoved, LogNetSubObject, Verbose, "%ls (0x%p) removed replicated subobject %ls (0x%p)", *GetName(), this, *SubObject->GetName(), SubObject);
 	return bWasRemoved;
 }
 
@@ -741,7 +780,7 @@ void AActor::DestroyReplicatedSubObjectOnRemotePeers(UObject* SubObject)
 		return;
 	}
 
-	UE_LOG(LogNetSubObject, Verbose, TEXT("%s (0x%p) requested to Delete replicated subobject: %s (0x%p)"), *GetName(), this, *SubObject->GetName(), SubObject);
+	UE_LOGF(LogNetSubObject, Verbose, "%ls (0x%p) requested to Delete replicated subobject: %ls (0x%p)", *GetName(), this, *SubObject->GetName(), SubObject);
 
 	if (FWorldContext* const Context = GEngine->GetWorldContextFromWorld(GetWorld()))
 	{
@@ -770,7 +809,7 @@ void AActor::DestroyReplicatedSubObjectOnRemotePeers(UActorComponent* OwnerCompo
 		return;
 	}
 
-	UE_LOG(LogNetSubObject, Verbose, TEXT("%s::%s (0x%p) requested to Delete replicated subobject: %s (0x%p)"), *GetName(), *OwnerComponent->GetName(), OwnerComponent, *SubObject->GetName(), SubObject);
+	UE_LOGF(LogNetSubObject, Verbose, "%ls::%ls (0x%p) requested to Delete replicated subobject: %ls (0x%p)", *GetName(), *OwnerComponent->GetName(), OwnerComponent, *SubObject->GetName(), SubObject);
 
 	if (FWorldContext* const Context = GEngine->GetWorldContextFromWorld(GetWorld()))
 	{
@@ -799,7 +838,7 @@ void AActor::TearOffReplicatedSubObjectOnRemotePeers(UActorComponent* OwnerCompo
 		return;
 	}
 
-	UE_LOG(LogNetSubObject, Verbose, TEXT("%s::%s (0x%p) requested to TearOff replicated subobject: %s (0x%p)"), *GetName(), *OwnerComponent->GetName(), this, *SubObject->GetName(), SubObject);
+	UE_LOGF(LogNetSubObject, Verbose, "%ls::%ls (0x%p) requested to TearOff replicated subobject: %ls (0x%p)", *GetName(), *OwnerComponent->GetName(), this, *SubObject->GetName(), SubObject);
 
 	if (FWorldContext* const Context = GEngine->GetWorldContextFromWorld(GetWorld()))
 	{
@@ -828,7 +867,7 @@ void AActor::TearOffReplicatedSubObjectOnRemotePeers(UObject* SubObject)
 		return;
 	}
 
-	UE_LOG(LogNetSubObject, Verbose, TEXT("%s (0x%p) requested to TearOff replicated subobject: %s (0x%p)"), *GetName(), this, *SubObject->GetName(), SubObject);
+	UE_LOGF(LogNetSubObject, Verbose, "%ls (0x%p) requested to TearOff replicated subobject: %ls (0x%p)", *GetName(), this, *SubObject->GetName(), SubObject);
 
 	if (FWorldContext* const Context = GEngine->GetWorldContextFromWorld(GetWorld()))
 	{
@@ -873,7 +912,7 @@ void AActor::AddActorComponentReplicatedSubObject(UActorComponent* OwnerComponen
 		// Add the subobject to the component's list
 		FSubObjectRegistry::EResult Result = ComponentInfo->SubObjects.AddSubObjectUnique(SubObject, NetCondition);
 
-		UE_CLOG(Result == FSubObjectRegistry::EResult::NewEntry, LogNetSubObject, Verbose, TEXT("%s::%s (0x%p) added replicated subobject %s (0x%p) [%s]"),
+		UE_CLOGF(Result == FSubObjectRegistry::EResult::NewEntry, LogNetSubObject, Verbose, "%ls::%ls (0x%p) added replicated subobject %ls (0x%p) [%ls]",
 			*GetName(), *OwnerComponent->GetName(), OwnerComponent, *SubObject->GetName(), SubObject, *StaticEnum<ELifetimeCondition>()->GetValueAsString(NetCondition));
 
 		// Warn if the subobject was registered with a different net condition.
@@ -894,7 +933,7 @@ void AActor::AddActorComponentReplicatedSubObject(UActorComponent* OwnerComponen
 		const int32 Index = ReplicatedComponentsInfo.Emplace(FReplicatedComponentInfo(OwnerComponent, NeverReplicate));
 		ReplicatedComponentsInfo[Index].SubObjects.AddSubObjectUnique(SubObject, NetCondition);
 
-		UE_LOG(LogNetSubObject, Verbose, TEXT("%s::%s (0x%p) added replicated subobject %s (0x%p) [%s]"),
+		UE_LOGF(LogNetSubObject, Verbose, "%ls::%ls (0x%p) added replicated subobject %ls (0x%p) [%ls]",
 			*GetName(), *OwnerComponent->GetName(), OwnerComponent, *SubObject->GetName(), SubObject, *StaticEnum<ELifetimeCondition>()->GetValueAsString(NetCondition));
 	}
 }
@@ -908,7 +947,7 @@ bool AActor::RemoveActorComponentReplicatedSubObjectFromList(UActorComponent* Ow
 	{
 		const bool bWasRemoved = ComponentInfo->SubObjects.RemoveSubObject(SubObject);
 
-		UE_CLOG(bWasRemoved, LogNetSubObject, Verbose, TEXT("%s::%s (0x%p) removed replicated subobject %s (0x%p)"), *GetName(), *OwnerComponent->GetName(), OwnerComponent, *SubObject->GetName(), SubObject);
+		UE_CLOGF(bWasRemoved, LogNetSubObject, Verbose, "%ls::%ls (0x%p) removed replicated subobject %ls (0x%p)", *GetName(), *OwnerComponent->GetName(), OwnerComponent, *SubObject->GetName(), SubObject);
 
 		return bWasRemoved;
 	}
@@ -1049,21 +1088,14 @@ void AActor::FillReplicationParams(const FFillReplicationParamsContext& Context,
 void AActor::OnReplicationStartedForIris(const FOnReplicationStartedParams& Params)
 {
 	UpdateOwningNetConnection();
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// Process any RPCs for this actor and its sub-objects (assumes the actor and its sub-objects have already been registered with Iris).
+	UE::RemoteObject::Serialization::Network::ProcessRPCQueue(this);
+#endif
 }
 
 void AActor::OnStopReplicationForIris(const FOnStopReplicationParams&)
-{
-}
-
-void AActor::BeginReplication(const FActorReplicationParams& Params)
-{
-}
-
-void AActor::BeginReplication()
-{
-}
-
-void AActor::EndReplication(EEndPlayReason::Type EndPlayReason)
 {
 }
 
@@ -1105,7 +1137,14 @@ void AActor::UpdateOwningNetConnection()
 	{
 		if (AActor* Actor = EveryChildren.Pop(EAllowShrinking::No))
 		{
-			EveryChildren.Append(Actor->Children);
+			for (TObjectPtr<AActor>& ActorChildPtr : Actor->Children)
+			{
+				if (ActorChildPtr.GetResidence() != EResidence::Remote)
+				{
+					AActor* ActorChild = ActorChildPtr;
+					EveryChildren.Push(ActorChild);
+				}
+			}
 
 			if (Actor->GetIsReplicated())
 			{

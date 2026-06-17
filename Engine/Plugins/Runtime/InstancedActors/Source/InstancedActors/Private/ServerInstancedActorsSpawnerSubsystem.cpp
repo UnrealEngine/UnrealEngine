@@ -47,15 +47,16 @@ void UServerInstancedActorsSpawnerSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-ESpawnRequestStatus UServerInstancedActorsSpawnerSubsystem::SpawnActor(FConstStructView SpawnRequestView, TObjectPtr<AActor>& OutSpawnedActor, FActorSpawnParameters& InOutSpawnParameters) const
+ESpawnRequestStatus UServerInstancedActorsSpawnerSubsystem::SpawnActor(const FSpawnArgs& Args, FActorSpawnParameters& InOutSpawnParameters) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UServerInstancedActorsSpawnerSubsystem::SpawnActor);
 
-	UWorld* World = GetWorld();
-	check(World);
+	UWorld* World = Args.World;
+	const FMassActorSpawnRequest& SpawnRequest = Args.Request;
+	TObjectPtr<AActor>& OutSpawnedActor = Args.Request.SpawnedActor;
+
 	check(World->GetNetMode() != NM_Client);
 
-	const FMassActorSpawnRequest& SpawnRequest = SpawnRequestView.Get<const FMassActorSpawnRequest>();
 	UInstancedActorsData* InstanceData = UInstancedActorsData::GetInstanceDataForEntity(*EntityManager, SpawnRequest.MassAgent);
 	check(InstanceData);
 	const FInstancedActorsInstanceIndex InstanceIndex = InstanceData->GetInstanceIndexForEntity(SpawnRequest.MassAgent);
@@ -81,7 +82,7 @@ ESpawnRequestStatus UServerInstancedActorsSpawnerSubsystem::SpawnActor(FConstStr
 	{
 		// @todo this is a temporary solution, the whole idea is yucky and needs to be reimplemented.
 		// Before this addition TransientActorBeingSpawned was only being set in Juno's custom 
-		// InOutSpawnParameters.CustomPreSpawnInitalization delegate
+		// InOutSpawnParameters.CustomPreSpawnInitialization delegate
 		TransientActorBeingSpawned = OutSpawnedActor;
 
 		// Add an UInstancedActorsComponent if one isn't present and ensure replication is enabled to replicate the InstanceHandle 

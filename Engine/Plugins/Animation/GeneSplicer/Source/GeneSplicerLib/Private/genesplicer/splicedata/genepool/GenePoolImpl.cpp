@@ -68,9 +68,7 @@ GenePoolImpl::GenePoolImpl(const Reader* deltaArchetype,
     skinWeights{memRes},
     jointBehavior{memRes} {
 
-    auto isMasked = [this](GenePoolMask poolType) {
-            return (metadata.genePoolMask & poolType) != poolType;
-        };
+    auto isMasked = [this](GenePoolMask poolType) { return (metadata.genePoolMask & poolType) != poolType; };
 
     if (!isMasked(GenePoolMask::NeutralMeshes)) {
         neutralMeshes = {deltaArchetype, dnas, memRes};
@@ -194,7 +192,7 @@ Vector3 GenePoolImpl::getArchetypeNeutralJointWorldRotation(std::uint16_t jointI
     return neutralJoints.getArchetypeNeutralJointWorldRotation(jointIndex);
 }
 
-ConstArrayView<XYZTiledMatrix<16u> > GenePoolImpl::getNeutralMeshes() const {
+ConstArrayView<XYZTiledMatrix<16u>> GenePoolImpl::getNeutralMeshes() const {
     return neutralMeshes.getData();
 }
 
@@ -202,15 +200,15 @@ const BlendShapeDeltas<4u>& GenePoolImpl::getBlendShapeTargetDeltas() const {
     return blendShapes.getBlendShapeTargetDeltas();
 }
 
-ConstArrayView<VariableWidthMatrix<std::uint32_t> > GenePoolImpl::getBlendShapeTargetVertexIndices() const {
+ConstArrayView<VariableWidthMatrix<std::uint32_t>> GenePoolImpl::getBlendShapeTargetVertexIndices() const {
     return blendShapes.getVertexIndices();
 }
 
-const VariableWidthMatrix<TiledMatrix2D<16u> >& GenePoolImpl::getSkinWeightValues() const {
+const VariableWidthMatrix<TiledMatrix2D<16u>>& GenePoolImpl::getSkinWeightValues() const {
     return skinWeights.getWeights();
 }
 
-ConstArrayView<VariableWidthMatrix<std::uint16_t> > GenePoolImpl::getSkinWeightJointIndices() const {
+ConstArrayView<VariableWidthMatrix<std::uint16_t>> GenePoolImpl::getSkinWeightJointIndices() const {
     return skinWeights.getJointIndices();
 }
 

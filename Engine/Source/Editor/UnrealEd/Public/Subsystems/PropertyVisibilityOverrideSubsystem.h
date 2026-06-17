@@ -7,6 +7,7 @@
 #include "PropertyVisibilityOverrideSubsystem.generated.h"
 
 class FProperty;
+class IPropertyHandle;
 class UObject;
 
 namespace UE::PropertyVisibility
@@ -14,8 +15,11 @@ namespace UE::PropertyVisibility
 	UNREALED_API bool ConsiderPropertyForOverriddenState(TNotNull<const FProperty*> Property);
 }
 
-/** Bindable event for external objects to hook into ControlRig-level execution */
+/** Delegate for global property visibility checks (FProperty* only, called from multiple contexts) */
 DECLARE_DELEGATE_RetVal_OneParam(bool, FShouldHidePropertyDelegate, const FProperty*);
+
+/** Delegate for details-panel-specific property visibility checks (IPropertyHandle, called only from the details panel) */
+DECLARE_DELEGATE_RetVal_OneParam(bool, FShouldHideDetailsPanelPropertyDelegate, const IPropertyHandle&);
 
 UCLASS(MinimalAPI)
 class UPropertyVisibilityOverrideSubsystem : public UEditorSubsystem
@@ -32,6 +36,17 @@ public:
 
 	UNREALED_API virtual bool ShouldHideProperty(const FProperty* Property) const;
 
+	UNREALED_API void RegisterShouldHideDetailsPanelPropertyDelegate(const FName& DelegateName, const FShouldHideDetailsPanelPropertyDelegate& Delegate);
+	UNREALED_API void UnregisterShouldHideDetailsPanelPropertyDelegate(const FName& DelegateName);
+
+	/**
+	 * Details-panel-specific visibility check.
+	 * Only call from the details panel where FScopedPushContext ensures valid TLS context.
+	 * Returns true if any registered delegate says the property should be hidden.
+	 */
+	UNREALED_API bool ShouldHidePropertyForDetailsPanel(const IPropertyHandle& PropertyHandle) const;
+
 private:
 	TMap<FName, FShouldHidePropertyDelegate> ShouldHidePropertyDelegates;
+	TMap<FName, FShouldHideDetailsPanelPropertyDelegate> DetailsPanelShouldHidePropertyDelegates;
 };

@@ -27,9 +27,14 @@ public sealed class ManagedWorkspaceMaterializer : IWorkspaceMaterializer
 	private readonly WorkspaceInfo _workspace;
 	private readonly Tracer _tracer;
 	private readonly ILogger _logger;
+	private PerforceMetadataLogger? _perforceLogger;
+	private int? _lastSyncedChangeNum;
 
 	/// <inheritdoc/>
-	public DirectoryReference DirectoryPath => _workspace.WorkspaceDir;
+	public DirectoryReference SyncDir => _workspace.WorkspaceDir;
+	
+	/// <inheritdoc/>
+	public DirectoryReference BaseDir => _workspace.MetadataDir;
 	
 	/// <inheritdoc/>
 	public string Name => TypeName;
@@ -93,6 +98,14 @@ public sealed class ManagedWorkspaceMaterializer : IWorkspaceMaterializer
 	}
 
 	/// <inheritdoc/>
+	public ILogger GetLogger(ILogger logger)
+	{
+		_perforceLogger = new PerforceMetadataLogger(logger);
+		AddClientViewToLogger();
+		return _perforceLogger;
+	}
+
+	/// <inheritdoc/>
 	public async Task SyncAsync(int changeNum, int preflightChangeNum, SyncOptions options, CancellationToken cancellationToken)
 	{
 		using TelemetrySpan span = CreateTraceSpan($"{nameof(ManagedWorkspaceMaterializer)}.{nameof(SyncAsync)}");
@@ -108,6 +121,9 @@ public sealed class ManagedWorkspaceMaterializer : IWorkspaceMaterializer
 			span.SetAttribute("horde.change_num_latest", latestChangeNum);
 			changeNum = latestChangeNum;
 		}
+
+		_lastSyncedChangeNum = changeNum;
+		AddClientViewToLogger();
 
 		FileReference cacheFile = FileReference.Combine(_workspace.MetadataDir, "Contents.dat");
 		if (_useCacheFile)
@@ -139,6 +155,13 @@ public sealed class ManagedWorkspaceMaterializer : IWorkspaceMaterializer
 		}
 	}
 
+	/// <inheritdoc/>
+	public Task ConformAsync(bool removeUntrackedFiles, CancellationToken cancellationToken)
+	{
+		// Implemented in PerforceExecutor.ConformAsync
+		return Task.CompletedTask;
+	}
+
 	/// <summary>
 	/// Get info for Perforce workspace
 	/// </summary>
@@ -146,6 +169,14 @@ public sealed class ManagedWorkspaceMaterializer : IWorkspaceMaterializer
 	public WorkspaceInfo? GetWorkspaceInfo()
 	{
 		return _workspace;
+	}
+
+	private void AddClientViewToLogger()
+	{
+		if (_lastSyncedChangeNum is not null)
+		{
+			_perforceLogger?.AddClientView(SyncDir, _workspace.StreamView, _lastSyncedChangeNum.Value);
+		}
 	}
 
 	private TelemetrySpan CreateTraceSpan(string operationName)

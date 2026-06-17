@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
 #include "Logging/LogMacros.h"
 #include "Misc/EnumClassFlags.h"
 #include "TaskDelegate.h"
@@ -10,20 +11,24 @@
 
 #define LOWLEVEL_TASK_SIZE PLATFORM_CACHE_LINE_SIZE
 
+/** This namespace and header is used for the internals of the task system, engine code should include Tasks/Task.h instead */
 namespace LowLevelTasks
 {
 	DECLARE_LOG_CATEGORY_EXTERN(LowLevelTasks, Log, All);
 
+	/** Defines the order that tasks are processed in, starting with High and ending with BackgroundLow */
 	enum class ETaskPriority : int8
 	{
 		High,
 		Normal,
 		Default = Normal,
 		ForegroundCount,
+
 		BackgroundHigh = ForegroundCount,
 		BackgroundNormal,
 		BackgroundLow,
 		Count,
+
 		Inherit, //Inherit the TaskPriority from the launching Task or the Default Priority if not launched from a Task.
 	};
 
@@ -80,6 +85,7 @@ namespace LowLevelTasks
 		return false;
 	}
 
+	/** Flags used to change the behavior of TryCancel */
 	enum class ECancellationFlags : int8
 	{
 		None					= 0 << 0,
@@ -89,6 +95,7 @@ namespace LowLevelTasks
 	};
 	ENUM_CLASS_FLAGS(ECancellationFlags)
 
+	/** Flags defining what operations are possible on a specific task */
 	enum class ETaskFlags : int8
 	{
 		AllowNothing		= 0 << 0,
@@ -99,7 +106,9 @@ namespace LowLevelTasks
 	};
 	ENUM_CLASS_FLAGS(ETaskFlags)
 
-	/*																	       
+	/**
+	 * The state of an individual task, following this state machine:
+	 *
 	 * (I)nitThread:                                                        STORE(I)----------------------CAS(C)----------------------    
 	 * (C)ancelingThread:                                                      --->|         Ready        |<-->|   CanceledAndReady   |   
 	 *                                                                              ----------------------      ----------------------    
@@ -144,10 +153,10 @@ namespace LowLevelTasks
 	};
 	ENUM_CLASS_FLAGS(ETaskState)
 
-	/*
-	* Generic implementation of a Deleter, it often comes up that one has to call a function to cleanup after a Task finished
-	* this can be done by capturing a TDeleter like so: [Deleter(LowLevelTasks::TDeleter<Type, &Type::DeleteFunction>(value))](){}
-	*/
+	/**
+	 * Generic implementation of a Deleter, it often comes up that one has to call a function to cleanup after a Task finished.
+	 * This can be done by capturing a TDeleter like so: [Deleter(LowLevelTasks::TDeleter<Type, &Type::DeleteFunction>(value))](){}
+	 */
 	template<typename Type, void (Type::*DeleteFunction)()>
 	class TDeleter
 	{
@@ -178,13 +187,14 @@ namespace LowLevelTasks
 		}
 	};
 
-	/*
-	* this class is just here to hide some variables away
-	* because we don't want to become too close friends with the FScheduler
-	*/
 	class FTask;
 	namespace Tasks_Impl
 	{
+
+	/**
+	 * This class is just here to hide some variables away
+	 * because we don't want to become too close friends with the FScheduler
+	 */
 	class FTaskBase
 	{
 		class FPackedDataAtomic;
@@ -214,7 +224,6 @@ namespace LowLevelTasks
 				, Priority((uintptr_t)ETaskPriority::Count)
 				, Flags((uintptr_t)ETaskFlags::DefaultFlags)
 			{
-				static_assert(!PLATFORM_32BITS, "32bit Platforms are not supported");
 				static_assert(uintptr_t(ETaskPriority::Count) <= (1ull << 3), "Not enough bits to store ETaskPriority");
 				static_assert(uintptr_t(ETaskState::Count) <= (1ull << 6), "Not enough bits to store ETaskState");
 				static_assert(uintptr_t(ETaskFlags::AllowEverything) < (1ull << 2), "Not enough bits to store ETaskFlags");
@@ -303,9 +312,11 @@ namespace LowLevelTasks
 	};
 	}
 
-	/*
-	* minimal low level task interface
-	*/
+
+	/**
+	 * Low level task implementation, this provides the state machine interface.
+	 * The classes in UE::Tasks handle actual task execution.
+	 */
 	class FTask final : private Tasks_Impl::FTaskBase
 	{		
 		friend class FScheduler;
@@ -315,45 +326,28 @@ namespace LowLevelTasks
 
 	public:
 
-		/*
-		* means the task is completed and this taskhandle can be recycled
-		*/
+		/** If true, this means the task is completed and this taskhandle can be recycled */
 		inline bool IsCompleted(std::memory_order MemoryOrder = std::memory_order_seq_cst) const
 		{
 			ETaskState State = PackedData.load(MemoryOrder).GetState();
 			return EnumHasAnyFlags(State, ETaskState::CompletedFlag);
 		}
 		
-		/*
-		* means the task was canceled but might still need to be launched
-		*/
+		/** If true, this means the task was canceled but might still need to be launched */
 		inline bool WasCanceled() const
 		{
 			ETaskState State = PackedData.load(std::memory_order_relaxed).GetState();
 			return EnumHasAnyFlags(State, ETaskState::CanceledFlag);
 		}
 
-		/*
-		* means the task was expedited or that it already completed
-		*/
+		/** If true, this means the task was expedited or that it already completed */
 		inline bool WasExpedited() const
 		{
 			ETaskState State = PackedData.load(std::memory_order_acquire).GetState();
 			return EnumHasAnyFlags(State, ETaskState::ExpeditedFlag | ETaskState::CompletedFlag);
 		}
 
-	private:
-		//Scheduler internal interface to speed things up
-		inline bool WasCanceledOrIsExpediting() const
-		{
-			ETaskState State = PackedData.load(std::memory_order_relaxed).GetState();
-			return EnumHasAnyFlags(State, ETaskState::CanceledFlag | ETaskState::RunningFlag);
-		}
-
-	public:
-		/*
-		* means the task is ready to be launched but might already been canceled 
-		*/
+		/** If true, this means the task is ready to be launched but might have already been canceled */
 		inline bool IsReady() const 
 		{
 			ETaskState State = PackedData.load(std::memory_order_relaxed).GetState();
@@ -361,9 +355,7 @@ namespace LowLevelTasks
 		}
 
 #if PLATFORM_DESKTOP || !IS_MONOLITHIC
-		/*
-		* get the currently active task if any
-		*/
+		/** Called by internal code to get the low level task executing on the current thread, may return null */
 		CORE_API static const FTask* GetActiveTask();
 #else
 		UE_FORCEINLINE_HINT static const FTask* GetActiveTask()
@@ -372,33 +364,32 @@ namespace LowLevelTasks
 		}
 #endif
 
-		/*
-		* try to cancel the task if it has not been launched yet.
-		*/
+		/** Try to cancel the task if it has not been launched yet */
 		inline bool TryCancel(ECancellationFlags CancellationFlags = ECancellationFlags::DefaultFlags);
 
-		/*
-		* try to revive a canceled task (as in reverting the cancellation as if it never happened).
-		* if it had been canceled and the scheduler has not run it yet it succeeds.
-		*/
+		/** 
+		 * Try to revive a canceled task (as in reverting the cancellation as if it never happened).
+		 * If it had been canceled and the scheduler has not run it yet this will succeed and return true.
+		 */
 		inline bool TryRevive();
 
-		/*
-		* try to expedite the task if succeded it will run immediately 
-		* but it will not set the completed state until the scheduler has executed it, because the scheduler still holds a reference.
-		* to check for completion in the context of expediting use WasExpedited. The TaskHandle canot be reused until IsCompleted returns true.
-		* @param Continuation: optional Continuation that needs to be executed or scheduled by the caller (can only be non null if the operation returned true)
-		*/
+		/**
+		 * Try to expedite the task, if possible it will run immediately 
+		 * but it will not set the completed state until the scheduler has executed it, because the scheduler still holds a reference.
+		 * To check for completion in the context of expediting use WasExpedited. The TaskHandle cannot be reused until IsCompleted returns true.
+		 * @param Continuation: optional Continuation that needs to be executed or scheduled by the caller (can only be non null if the operation returned true)
+		 */
 		inline bool TryExpedite();
 		inline bool TryExpedite(FTask*& Continuation);
 
-		/*
-		* try to execute the task if it has not been launched yet the task will execute immediately.
-		* @param Continuation: optional Continuation that needs to be executed or scheduled by the caller (can only be non null if the operation returned true)
-		*/
+		/**
+		 * Try to execute the task, if it has not been launched yet the task will execute immediately.
+		 * @param Continuation: optional Continuation that needs to be executed or scheduled by the caller (can only be non null if the operation returned true)
+		 */
 		inline bool TryExecute();
 		inline bool TryExecute(FTask*& Continuation);
 
+		/** Initialize a new task and prepare for execution */
 		template<typename TRunnable>
 		inline void Init(const TCHAR* InDebugName, ETaskPriority InPriority, TRunnable&& InRunnable, ETaskFlags Flags = ETaskFlags::DefaultFlags);
 
@@ -422,7 +413,6 @@ namespace LowLevelTasks
 		void* GetUserData() const { return UserData; }
 		void SetUserData(void* NewUserData) const { UserData = NewUserData; }
 
-	public:
 		FTask() = default;
 		inline ~FTask();
 
@@ -430,6 +420,12 @@ namespace LowLevelTasks
 		inline static bool PermitBackgroundWork()
 		{
 			return ActiveTask && ActiveTask->IsBackgroundTask();
+		}
+
+		inline bool WasCanceledOrIsExpediting() const
+		{
+			ETaskState State = PackedData.load(std::memory_order_relaxed).GetState();
+			return EnumHasAnyFlags(State, ETaskState::CanceledFlag | ETaskState::RunningFlag);
 		}
 
 		inline bool TryPrepareLaunch();
@@ -474,7 +470,7 @@ namespace LowLevelTasks
 	template<typename TRunnable>
 	inline void FTask::Init(const TCHAR* InDebugName, ETaskPriority InPriority, TRunnable&& InRunnable, ETaskFlags Flags)
 	{
-		checkf(IsCompleted(), TEXT("State: %d"), PackedData.load(std::memory_order_relaxed).GetState());
+		checkf(IsCompleted(), TEXT("State: %d"), int32{EnumToUnderlyingType(PackedData.load(std::memory_order_relaxed).GetState())});
 		checkSlow(!Runnable.IsSet());
 		
 		//if the Runnable returns an FTask* than enable symetric switching
@@ -513,7 +509,7 @@ namespace LowLevelTasks
 
 	inline FTask::~FTask()
 	{
-		checkf(IsCompleted(), TEXT("State: %d"), PackedData.load(std::memory_order_relaxed).GetState());
+		checkf(IsCompleted(), TEXT("State: %d"), int32{EnumToUnderlyingType(PackedData.load(std::memory_order_relaxed).GetState())});
 	}
 
 	inline bool FTask::TryPrepareLaunch()

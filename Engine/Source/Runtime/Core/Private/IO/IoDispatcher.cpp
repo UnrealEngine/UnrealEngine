@@ -9,9 +9,11 @@
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/Event.h"
+#include "IO/IoChunkId.h"
 #include "IO/IoDispatcherBackend.h"
 #include "IO/IoDispatcherConfig.h"
 #include "IO/IoDispatcherChunkDecoder.h"
+#include "IO/IoDispatcherInternal.h"
 #include "IO/IoDispatcherPrivate.h"
 #include "IO/IoOffsetLength.h"
 #include "IO/PlatformIoDispatcher.h"
@@ -23,6 +25,16 @@
 #include "ProfilingDebugging/IoStoreTrace.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Templates/Greater.h"
+
+#define UE_WITH_CONTAINER_META !UE_BUILD_SHIPPING
+
+#if UE_WITH_CONTAINER_META
+#include "HAL/PlatformFileManager.h"
+#include "IO/IoContainerMeta.h"
+#include "Misc/Paths.h"
+#else
+#include "Containers/Utf8String.h"
+#endif // UE_WITH_CONTAINER_META
 
 DEFINE_LOG_CATEGORY(LogIoDispatcher);
 
@@ -66,11 +78,51 @@ static const TCHAR* const GetIoErrorText_ErrorCodeTextArray[] =
 	TEXT("FileFlush Failed"),
 	TEXT("FileMove Failed"),
 	TEXT("FileClose Failed"),
-	TEXT("File Corrupt")
+	TEXT("File Corrupt"),
+	TEXT("Http Read Error"),
+	TEXT("File Handle Open"),
+	TEXT("Pending Delete")
 };
 static_assert(std::size(GetIoErrorText_ErrorCodeTextArray) == static_cast<uint32>(EIoErrorCode::Last), "GetIoErrorText_ErrorCodeTextArray is missing entries to match EIoErrorCode. Please update the array.");
 
 const TCHAR* const* GetIoErrorText_ErrorCodeText = GetIoErrorText_ErrorCodeTextArray;
+
+FStringBuilderBase& operator<<(FStringBuilderBase& Sb, EIoContainerFlags Flags)
+{
+	static const TCHAR* Names[] =
+	{
+		TEXT("None"),
+		TEXT("Compressed"),
+		TEXT("Encrypted"),
+		TEXT("Signed"),
+		TEXT("Indexed"),
+		TEXT("OnDemand")
+	};
+	constexpr uint32 BitCount = 1 + FMath::CountTrailingZeros(
+		static_cast<std::underlying_type_t<EIoContainerFlags>>(EIoContainerFlags::Last));
+	static_assert(UE_ARRAY_COUNT(Names) == BitCount + 1, "Please update names list");
+
+	for (int32 Idx = 0; Idx < BitCount; ++Idx)
+	{
+		const EIoContainerFlags FlagToTest = static_cast<EIoContainerFlags>(1 << Idx);
+		if (EnumHasAnyFlags(Flags, FlagToTest))
+		{
+			if (Sb.Len())
+			{
+				Sb << TEXT("|");
+			}
+			Sb << Names[Idx + 1];
+		}
+	}
+
+	return Sb;
+}
+
+FString LexToString(EIoContainerFlags Flags)
+{
+	TStringBuilder<128> Sb;
+	return (Sb << Flags).ToString();
+}
 
 #if UE_IODISPATCHER_STATS_ENABLED
 class FIoRequestStats
@@ -343,6 +395,80 @@ private:
 	TBlockAllocator<FIoRequestImpl, 4096> BlockAllocator;
 };
 
+#if UE_WITH_CONTAINER_META
+class FIoMountedContainerMeta
+{
+	struct FContainerMeta
+	{
+		FContainerMeta(FIoContainerMetaReader&& InReader, FString&& InFilePath)
+			: Reader(MoveTemp(InReader))
+			, FilePath(MoveTemp(InFilePath))
+		{ }
+
+		FIoContainerMetaReader	Reader;
+		FString					FilePath;
+	};
+
+public:
+	void			Mount(const FString& FilePath);
+	void			Unmount(const FString& FilePath);
+	FUtf8StringView	GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName) const;
+
+private:
+	mutable UE::FMutex					Mutex;
+	TArray<TUniquePtr<FContainerMeta>>	Meta;
+};
+
+void FIoMountedContainerMeta::Mount(const FString& FilePath)
+{
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/Debug"));
+
+	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
+
+	FString MetaPath = FPaths::ChangeExtension(FilePath, FIoContainerMetaHeader::FileExtension);
+	if (Ipf.FileExists(*MetaPath) == false)
+	{
+		return;
+	}
+
+	TIoStatusOr<FIoContainerMetaReader> MaybeReader = FIoContainerMetaReader::Load(*MetaPath);
+	if (MaybeReader.IsOk() == false)
+	{
+		UE_LOGF(LogIoDispatcher, Warning, "Failed to load container metadata '%ls', reason: %ls", *MetaPath, *MaybeReader.Status().ToString());
+		return;
+	}
+
+	UE_LOGF(LogIoDispatcher, Log, "Mounted container metadata '%ls'", *MetaPath);
+	{
+		UE::TUniqueLock Lock(Mutex);
+		Meta.Add(MakeUnique<FContainerMeta>(MaybeReader.ConsumeValueOrDie(), MoveTemp(MetaPath)));
+	}
+}
+
+FUtf8StringView FIoMountedContainerMeta::GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName) const
+{
+	FUtf8StringView Result;
+	UE::TUniqueLock Lock(Mutex);
+	for (const TUniquePtr<FContainerMeta>& ContainerMeta : Meta)
+	{
+		if (Result = ContainerMeta->Reader.GetFilename(ChunkId, OutFilename, OutContainerName); !Result.IsEmpty())
+		{
+			return Result;
+		}
+	}
+
+	return Result;
+}
+#else
+class FIoMountedContainerMeta
+{
+public:
+	void			Mount(const FString& FilePath) { }
+	void			Unmount(const FString& FilePath) { }
+	FUtf8StringView	GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName) const { return FUtf8StringView(); }
+};
+#endif // UE_WITH_CONTAINER_META
+
 class FIoDispatcherImpl
 	: public FRunnable
 {
@@ -480,23 +606,37 @@ public:
 
 	TIoStatusOr<FIoMappedRegion> OpenMapped(const FIoChunkId& ChunkId, const FIoReadOptions& Options)
 	{
+		TIoStatusOr<FIoMappedRegion> OutResult{FIoStatus(EIoErrorCode::NotFound)};
+
 		if (ChunkId.IsValid())
 		{
 			FReadScopeLock _(BackendsLock);
+
 			for (const FBackendAndPriority& Backend : Backends)
 			{
 				TIoStatusOr<FIoMappedRegion> Result = Backend.Value->OpenMapped(ChunkId, Options);
 				if (Result.IsOk())
 				{
-					return Result;
+					OutResult = MoveTemp(Result);
+					break;
+				}
+
+				if (Result.Status().GetErrorCode() != EIoErrorCode::NotFound)
+				{
+					if (OutResult.Status().GetErrorCode() == EIoErrorCode::NotFound ||
+						OutResult.Status().GetErrorCode() == EIoErrorCode::UnknownChunkID)
+					{
+						OutResult = MoveTemp(Result);
+					}
 				}
 			}
-			return FIoStatus(EIoErrorCode::NotFound);
 		}
 		else
 		{
-			return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("FIoChunkId is not valid"));
+			OutResult = FIoStatus(EIoErrorCode::InvalidParameter, TEXT("FIoChunkId is not valid"));
 		}
+
+		return OutResult;
 	}
 
 	void Mount(TSharedRef<IIoDispatcherBackend> Backend, int32 Priority)
@@ -586,6 +726,16 @@ public:
 		{
 			return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("FIoChunkId is not valid"));
 		}	
+	}
+
+	void MountContainerMeta(const FString& FilePath)
+	{
+		ContainerMeta.Mount(FilePath);
+	}
+
+	FUtf8StringView	GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName) const
+	{
+		return ContainerMeta.GetFilename(ChunkId, OutFilename, OutContainerName);
 	}
 
 	FIoSignatureErrorDelegate& OnSignatureError()
@@ -696,7 +846,7 @@ public:
 
 	int64 GetTotalLoaded() const
 	{
-		return TotalLoaded;
+		return TotalLoaded.load(std::memory_order_relaxed);
 	}
 
 	bool HasMountedBackend() const
@@ -732,8 +882,8 @@ private:
 				}
 				else
 				{
-					UE_CLOG(!CompletedRequestsHead->HasBuffer(), LogStreaming, Fatal, TEXT("Backend provided a completed request without an IoBuiffer. Requests that are not failed or cancelled must have an IoBuffer"));
-					FPlatformAtomics::InterlockedAdd(&TotalLoaded, CompletedRequestsHead->GetBuffer().DataSize());
+					UE_CLOGF(!CompletedRequestsHead->HasBuffer(), LogStreaming, Fatal, "Backend provided a completed request without an IoBuiffer. Requests that are not failed or cancelled must have an IoBuffer");
+					TotalLoaded.fetch_add(CompletedRequestsHead->GetBuffer().DataSize(), std::memory_order_relaxed);
 					CompleteRequest(CompletedRequestsHead, EIoErrorCode::Ok);
 				}
 				CompletedRequestsHead->ReleaseRef();
@@ -950,6 +1100,7 @@ private:
 	using FBatchAllocator = TBlockAllocator<FIoBatchImpl, 4096>;
 	using FBackendAndPriority = TTuple<int32, TSharedRef<IIoDispatcherBackend>>;
 
+	FIoMountedContainerMeta ContainerMeta;
 	TSharedRef<FIoDispatcherBackendContext> BackendContext;
 	FDelegateHandle MemoryTrimDelegateHandle;
 	mutable FRWLock BackendsLock;
@@ -962,9 +1113,8 @@ private:
 	TArray<FIoRequestImpl*> RequestsToCancel;
 	TArray<FIoRequestImpl*> RequestsToReprioritize;
 	TAtomic<bool> bStopRequested { false };
-	FIoDispatcher::FIoContainerUnmountedEvent ContainerUnmountedEvent;
 	uint64 PendingIoRequestsCount = 0;
-	int64 TotalLoaded = 0;
+	std::atomic<int64> TotalLoaded = 0;
 	FIoRequestStats RequestStats;
 	UE::FIoDispatcherChunkBlockDecoder ChunkBlockDecoder;
 	bool bIsInitialized = false;
@@ -1025,6 +1175,16 @@ TIoStatusOr<uint64>
 FIoDispatcher::GetSizeForChunk(const FIoChunkId& ChunkId, const FIoOffsetAndLength& ChunkRange, uint64& OutAvailable) const
 {
 	return Impl->GetSizeForChunk(ChunkId, ChunkRange, OutAvailable);
+}
+
+void FIoDispatcher::MountContainerMeta(const FString& FilePath)
+{
+	Impl->MountContainerMeta(FilePath);
+}
+
+FUtf8StringView	FIoDispatcher::GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName) const
+{
+	return Impl->GetFilename(ChunkId, OutFilename, OutContainerName);
 }
 
 int64
@@ -1306,7 +1466,14 @@ FIoRequest::GetResultOrDie() const
 	const FIoBuffer* Result = GetResult();
 	if (!Result)
 	{
-		UE_LOG(LogIoDispatcher, Fatal, TEXT("I/O Error '%s'"), *Status().ToString());
+		if (Impl)
+		{
+			UE_LOGF(LogIoDispatcher, Fatal, "I/O Error '%ls' (IoChunkId='%ls', Type=%ls)", *Status().ToString(), *LexToString(Impl->ChunkId), *LexToString(Impl->ChunkId.GetChunkType()));
+		}
+		else
+		{
+			UE_LOGF(LogIoDispatcher, Fatal, "I/O Error '%ls'", *Status().ToString());
+		}
 	}
 	return *Result;
 }
@@ -1340,5 +1507,36 @@ FIoRequest::Release()
 	{
 		Impl->ReleaseRef();
 		Impl = nullptr;
+	}
+}
+
+bool
+FIoDispatcherInternal::HasPackageData()
+{
+	// Checking for the global script objects chunk is currently the best means 
+	// to know if the IoDispatcher will be loading packaged data
+	const FIoDispatcher& Dispatcher = FIoDispatcher::Get();
+	static const bool HasScriptObjectsChunk = Dispatcher.DoesChunkExist(CreateIoChunkId(0, 0, EIoChunkType::ScriptObjects));
+	return HasScriptObjectsChunk;
+}
+
+void
+FIoDispatcherInternal::MountContainerMeta(const FString& FilePath)
+{
+	FIoDispatcher::Get().MountContainerMeta(FilePath);
+}
+
+FUtf8StringView
+FIoDispatcherInternal::GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName)
+{
+	return FIoDispatcher::Get().GetFilename(ChunkId, OutFilename, OutContainerName);
+}
+
+void
+FIoDispatcherInternal::GetDebugInfo(const FIoRequest& IoRequest, FIoRequestDebugInfo& OutDebugInfo)
+{
+	if (IoRequest.Impl && IoRequest.Impl->Backend)
+	{
+		OutDebugInfo.BackendName = IoRequest.Impl->Backend->GetName();
 	}
 }

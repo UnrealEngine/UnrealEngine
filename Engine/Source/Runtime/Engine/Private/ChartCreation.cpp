@@ -22,6 +22,7 @@
 #include "Stats/Stats.h"
 #include "UnrealClient.h"
 #include "LegacyScreenPercentageDriver.h"
+#include "RenderTimer.h"
 
 #ifndef FPS_CHART_SUPPORT_CSV_PROFILE
 #define FPS_CHART_SUPPORT_CSV_PROFILE (CSV_PROFILER && !UE_BUILD_SHIPPING)
@@ -221,7 +222,7 @@ void FDumpFPSChartToEndpoint::DumpChart(double InWallClockTimeFromStartOfChartin
 
 	if (TotalTime > WallClockTimeFromStartOfCharting)
 	{
-		UE_LOG(LogChartCreation, Log, TEXT("Weirdness: wall clock time (%f) is smaller than total frame time (%f)"), WallClockTimeFromStartOfCharting, TotalTime);
+		UE_LOGF(LogChartCreation, Log, "Weirdness: wall clock time (%f) is smaller than total frame time (%f)", WallClockTimeFromStartOfCharting, TotalTime);
 	}
 
 	AvgGPUFrameTime = float((Chart.TotalFrameTime_GPU / NumFrames)*1000.0);
@@ -425,7 +426,7 @@ struct FDumpFPSChartToLogEndpoint : public FDumpFPSChartToEndpoint
 
 	virtual void PrintToEndpoint(const FString& Text) override
 	{
-		UE_LOG(LogChartCreation, Log, TEXT("%s"), *Text);
+		UE_LOGF(LogChartCreation, Log, "%ls", *Text);
 	}
 };
 
@@ -649,8 +650,14 @@ void FPerformanceTrackingChart::Reset(const FDateTime& InStartTime)
 	// ignore zero since we can infer that from the frame counter
 	AsyncPackageQueueHistogram.InitFromArray({ 1.0, 250.0, 500.0 });
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	StartTemperatureLevel = -1.0f;
 	StopTemperatureLevel = -1.0f;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	StartTemperature = -1.0f;
+	StopTemperature = -1.0f;
+	StartThermalState = EDeviceThermalState::Unsupported;
+	StopThermalState = EDeviceThermalState::Unsupported;
 
 	StartBatteryLevel = -1;
 	StopBatteryLevel = -1;
@@ -697,7 +704,11 @@ void FPerformanceTrackingChart::AccumulateWith(const FPerformanceTrackingChart& 
 	MinDrawnPrimitives = FMath::Min(MinDrawnPrimitives, Chart.MinDrawnPrimitives);
 	TotalDrawnPrimitives += Chart.TotalDrawnPrimitives;
 	// Assume these charts are appended in order. We won't change the start values, but will update the end values.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	StopTemperatureLevel = Chart.StopTemperatureLevel;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	StopTemperature = Chart.StopTemperature;
+	StopThermalState = Chart.StopThermalState;
 	StopBatteryLevel = Chart.StopBatteryLevel;
 	AccumulatedChartTime += Chart.AccumulatedChartTime;
 	TimeDisregarded += Chart.TimeDisregarded;
@@ -728,7 +739,11 @@ double FPerformanceTrackingChart::GetTotalHitchFrameTime(bool bSubtractHitchThre
 
 void FPerformanceTrackingChart::StartCharting()
 {
-	StartTemperatureLevel = FPlatformMisc::GetDeviceTemperatureLevel();
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	StartTemperatureLevel = FPlatformMisc::GetDeviceTemperatureLevel(); // Deprecated in 5.8 in favor of the two stats below.
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	StartTemperature = FPlatformMisc::GetDeviceTemperature();
+	StartThermalState = FPlatformMisc::GetDeviceThermalState();
 	StartBatteryLevel = FPlatformMisc::GetBatteryLevel();
 	DeviceProfileName = UDeviceProfileManager::Get().GetActiveDeviceProfileName();
 	bIsChartingPaused = false;
@@ -736,7 +751,11 @@ void FPerformanceTrackingChart::StartCharting()
 
 void FPerformanceTrackingChart::StopCharting()
 {
-	StopTemperatureLevel = FPlatformMisc::GetDeviceTemperatureLevel();
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	StopTemperatureLevel = FPlatformMisc::GetDeviceTemperatureLevel(); // Deprecated in 5.8 in favor of the two stats below.
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	StopTemperature = FPlatformMisc::GetDeviceTemperature();
+	StopThermalState = FPlatformMisc::GetDeviceThermalState();
 	StopBatteryLevel = FPlatformMisc::GetBatteryLevel();
 }
 
@@ -890,7 +909,7 @@ void FPerformanceTrackingChart::DumpFPSChart(const FString& InMapName)
 	DumpChartsToOutputLog(AccumulatedChartTime, Charts, InMapName);
 
 	const FString OutputDir = FPerformanceTrackingSystem::CreateOutputDirectory(CaptureStartTime);
-	const FString ChartType = TEXT("FPS");
+	const FString ChartType = "FPS";
 
 #if ALLOW_DEBUG_FILES
 	{
@@ -933,7 +952,7 @@ void FPerformanceTrackingChart::DumpChartsToLogFile(double WallClockElapsed, con
 		delete OutputFile;
 
 		const FString AbsolutePath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*LogFileName);
-		UE_LOG(LogProfilingDebugging, Warning, TEXT("FPS Chart (logfile) saved to %s"), *AbsolutePath);
+		UE_LOGF(LogProfilingDebugging, Warning, "FPS Chart (logfile) saved to %ls", *AbsolutePath);
 
 #if	PLATFORM_DESKTOP
 		if (GFPSChartOpenFolderOnDump.GetValueOnGameThread())
@@ -1040,8 +1059,15 @@ void FPerformanceTrackingChart::DumpChartToAnalyticsParams(const FString& InMapN
 			const float FrameRateLimit = UserSettingsObj->GetFrameRateLimit();
 			InParamArray.Add(FAnalyticsEventAttribute(TEXT("FrameRateLimit"), FrameRateLimit));
 
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			InParamArray.Add(FAnalyticsEventAttribute(TEXT("StartTemp"), StartTemperatureLevel));
 			InParamArray.Add(FAnalyticsEventAttribute(TEXT("StopTemp"), StopTemperatureLevel));
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+			InParamArray.Add(FAnalyticsEventAttribute(TEXT("StartTemperature"), StartTemperature));
+			InParamArray.Add(FAnalyticsEventAttribute(TEXT("StopTemperature"), StopTemperature));
+			InParamArray.Add(FAnalyticsEventAttribute(TEXT("StartThermalState"), (int)StartThermalState));
+			InParamArray.Add(FAnalyticsEventAttribute(TEXT("StopThermalState"), (int)StopThermalState));
 			InParamArray.Add(FAnalyticsEventAttribute(TEXT("StartBatteryLevel"), StartBatteryLevel));
 			InParamArray.Add(FAnalyticsEventAttribute(TEXT("StopBatteryLevel"), StopBatteryLevel));
 		}
@@ -1262,7 +1288,7 @@ IPerformanceDataConsumer::FFrameData FPerformanceTrackingSystem::AnalyzeFrame(fl
 		}
 		else
 		{
-			UE_LOG(LogChartCreation, Warning, TEXT("Idle time for this frame (%f) is larger than delta between FPSChart ticks (%f)"), ThisFrameIdleTime, DeltaSeconds);
+			UE_LOGF(LogChartCreation, Warning, "Idle time for this frame (%f) is larger than delta between FPSChart ticks (%f)", ThisFrameIdleTime, DeltaSeconds);
 		}
 	}
 	FrameData.DeltaSeconds = DeltaSeconds;
@@ -1420,14 +1446,14 @@ void FPerformanceTrackingSystem::StartCharting()
 		GTargetFrameRatesForSummary.Add(FCString::Atoi(*FramerateString));
 	}
 
-	UE_LOG(LogChartCreation, Log, TEXT("Started creating FPS charts at %f seconds"), FPSChartStartTime);
+	UE_LOGF(LogChartCreation, Log, "Started creating FPS charts at %f seconds", FPSChartStartTime);
 }
 
 void FPerformanceTrackingSystem::StopCharting()
 {
 	FPSChartStopTime = FPlatformTime::Seconds();
 
-	UE_LOG(LogChartCreation, Log, TEXT("Stopped creating FPS charts at %f seconds"), FPSChartStopTime);
+	UE_LOGF(LogChartCreation, Log, "Stopped creating FPS charts at %f seconds", FPSChartStopTime);
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -1484,7 +1510,7 @@ void UEngine::AddPerformanceDataConsumer(TSharedPtr<IPerformanceDataConsumer> Co
 
 	Consumer->StartCharting();
 
-	UE_LOG(LogChartCreation, Verbose, TEXT("AddPerformanceDataConsumer DataConsumers Count:%d"), ActivePerformanceDataConsumers.Num());
+	UE_LOGF(LogChartCreation, Verbose, "AddPerformanceDataConsumer DataConsumers Count:%d", ActivePerformanceDataConsumers.Num());
 }
 
 void UEngine::RemovePerformanceDataConsumer(TSharedPtr<IPerformanceDataConsumer> Consumer)
@@ -1498,7 +1524,7 @@ void UEngine::RemovePerformanceDataConsumer(TSharedPtr<IPerformanceDataConsumer>
 		GPerformanceTrackingSystem.StopCharting();
 	}
 
-	UE_LOG(LogChartCreation, Verbose, TEXT("RemovePerformanceDataConsumer DataConsumers Count:%d"), ActivePerformanceDataConsumers.Num());
+	UE_LOGF(LogChartCreation, Verbose, "RemovePerformanceDataConsumer DataConsumers Count:%d", ActivePerformanceDataConsumers.Num());
 }
 
 
@@ -1841,7 +1867,7 @@ void FPerformanceTrackingChart::DumpChartsToHTML(double WallClockElapsed, const 
 	if (FFileHelper::LoadFileToString(FPSChart, *HTMLFilename))
 	{
 		// Split string where we want to insert current row.
-		const FString HeaderSeparator = TEXT("<UE4></UE4>");
+		const FString HeaderSeparator = "<UE4></UE4>";
 		FString FPSChartBeforeCurrentRow, FPSChartAfterCurrentRow;
 		FPSChart.Split(*HeaderSeparator, &FPSChartBeforeCurrentRow, &FPSChartAfterCurrentRow);
 
@@ -1857,6 +1883,6 @@ void FPerformanceTrackingChart::DumpChartsToHTML(double WallClockElapsed, const 
 	// Save the resulting file back to disk.
 	FFileHelper::SaveStringToFile(FPSChart, *HTMLFilename);
 
-	UE_LOG(LogProfilingDebugging, Warning, TEXT( "FPS Chart (HTML) saved to %s" ), *IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*HTMLFilename));
+	UE_LOGF(LogProfilingDebugging, Warning, "FPS Chart (HTML) saved to %ls", *IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*HTMLFilename));
 }
 #endif // ALLOW_DEBUG_FILES

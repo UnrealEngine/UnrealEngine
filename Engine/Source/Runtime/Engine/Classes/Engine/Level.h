@@ -18,9 +18,6 @@
 #include "Misc/EditorPathObjectInterface.h"
 #include "Components/ActorComponent.h"
 
-// TODO: Internal headers should not be included
-#include "Runtime/Engine/Internal/Streaming/AsyncRegisterLevelContext.h"
-
 #include <atomic>
 
 #include "Level.generated.h"
@@ -433,6 +430,9 @@ public:
 
 	/** Array of actors to be exposed to GC in this level. All other actors will be referenced through ULevelActorContainer */
 	TArray<TObjectPtr<AActor>> ActorsForGC;
+
+	/** Number of actors marked for pending unload by GC */
+	int32 NumActorsMarkedForPendingUnloadByGC = 0;
 
 	/** Add actor to list */
 	ENGINE_API bool TryAddActorToList(AActor* InActor, bool bAddUnique);
@@ -866,10 +866,6 @@ private:
 		return PreUnregisteringActorComponents.Num() > 0;
 	}
 
-	ENGINE_API void CreateAsyncRegisterLevelContext();
-	ENGINE_API void DestroyAsyncRegisterLevelContext();
-	
-	TUniquePtr<FAsyncRegisterLevelContext> AsyncRegisterLevelContext;
 	TSet<UActorComponent*> PreUnregisteringActorComponents;
 	TSet<UActorComponent*> PreRegisteringActorComponents;
 	friend struct FLevelRegistrationAccessor;
@@ -1545,6 +1541,10 @@ private:
 	void OnMultipleLSAsPopupClicked();
 	void OnMultipleLSAsPopupDismissed();
 
+	/** Returns the optional cook package name (used by FUpdateLevelVisibilityLevelInfo) */
+	ENGINE_API FName GetCookPackageName() const;
+	friend struct FUpdateLevelVisibilityLevelInfo;
+
 #endif // WITH_EDITOR
 };
 
@@ -1612,21 +1612,6 @@ private:
 	static bool HasPreUnregisteringComponents(const ULevel* InLevel)
 	{
 		return InLevel->HasPreUnregisteringComponents();
-	}
-
-	static void CreateAsyncRegisterLevelContext(ULevel* InLevel)
-	{
-		InLevel->CreateAsyncRegisterLevelContext();
-	}
-
-	static void DestroyAsyncRegisterLevelContext(ULevel* InLevel)
-	{
-		InLevel->DestroyAsyncRegisterLevelContext();
-	}
-
-	static FAsyncRegisterLevelContext* GetAsyncRegisterLevelContext(ULevel* InLevel)
-	{
-		return InLevel ? InLevel->AsyncRegisterLevelContext.Get() : nullptr;
 	}
 
 	friend class FRegisterComponentContext;

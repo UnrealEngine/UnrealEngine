@@ -1,24 +1,39 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Build/CameraBuildContext.h"
 #include "Core/CameraRigAsset.h"
 #include "Misc/AutomationTest.h"
 #include "Nodes/Blends/SmoothBlendCameraNode.h"
 #include "Nodes/Common/CameraRigCameraNode.h"
 #include "Nodes/Common/LensParametersCameraNode.h"
 #include "Nodes/Common/OffsetCameraNode.h"
-#include "Tests/GameplayCamerasTestBuilder.h"
+#include "Build/CameraAssetAssembleUtils.h"
 
 #define LOCTEXT_NAMESPACE "CameraRigAssetBuilderTests"
+
+namespace UE::Cameras::Test
+{
+
+void BuildCameraRigAsIfCooking(UCameraRigAsset* CameraRig)
+{
+	FCameraBuildLog BuildLog;
+	BuildLog.SetForwardMessagesToLogging(true);
+	FCameraBuildContext BuildContext(BuildLog, ECameraBuildReason::Cooking);
+	CameraRig->BuildCameraRig(BuildContext);
+}
+
+}  // namespace UE::Cameras::Test
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCameraRigAssetBuilderNullTest, "System.Engine.GameplayCameras.CameraRigAssetBuilder.Null", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FCameraRigAssetBuilderNullTest::RunTest(const FString& Parameters)
 {
+	using namespace UE::Cameras;
 	using namespace UE::Cameras::Test;
 
-	UCameraRigAsset* CameraRig = FCameraRigAssetTestBuilder(TEXT("EmptyTest")).Get();
+	UCameraRigAsset* CameraRig = FCameraRigAssetAssembler(TEXT("EmptyTest")).Get();
 	UTEST_EQUAL("Dirty status", CameraRig->BuildStatus, ECameraBuildStatus::Dirty);
 
-	CameraRig->BuildCameraRig();
+	UE::Cameras::Test::BuildCameraRigAsIfCooking(CameraRig);
 	UTEST_EQUAL("Clean status", CameraRig->BuildStatus, ECameraBuildStatus::Clean);
 
 	return true;
@@ -30,14 +45,14 @@ bool FCameraRigAssetBuilderSimpleAllocationTest::RunTest(const FString& Paramete
 	using namespace UE::Cameras;
 	using namespace UE::Cameras::Test;
 
-	UCameraRigAsset* CameraRig = FCameraRigAssetTestBuilder()
+	UCameraRigAsset* CameraRig = FCameraRigAssetAssembler()
 		.MakeRootNode<UArrayCameraNode>()
 			.AddChild<UOffsetCameraNode>(&UArrayCameraNode::Children).Done()
 			.Done()
 		.Get();
 
 	UTEST_EQUAL("No evaluator allocation info", CameraRig->AllocationInfo.EvaluatorInfo.TotalSizeof, 0);
-	CameraRig->BuildCameraRig();
+	UE::Cameras::Test::BuildCameraRigAsIfCooking(CameraRig);
 
 	int32 TotalSizeof = UArrayCameraNode::GetEvaluatorAllocationInfo().Key;
 	const TTuple<int32, int32> OffsetEvaluatorInfo = UOffsetCameraNode::GetEvaluatorAllocationInfo();
@@ -50,10 +65,11 @@ bool FCameraRigAssetBuilderSimpleAllocationTest::RunTest(const FString& Paramete
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCameraRigAssetBuilderSimpleParameterTest, "System.Engine.GameplayCameras.CameraRigAssetBuilder.SimpleParameter", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FCameraRigAssetBuilderSimpleParameterTest::RunTest(const FString& Parameters)
 {
+	using namespace UE::Cameras;
 	using namespace UE::Cameras::Test;
 
 	UOffsetCameraNode* OffsetNode = nullptr;
-	UCameraRigAsset* CameraRig = FCameraRigAssetTestBuilder(TEXT("SimpleTest"))
+	UCameraRigAsset* CameraRig = FCameraRigAssetAssembler(TEXT("SimpleTest"))
 		.MakeRootNode<UArrayCameraNode>()
 			.AddChild<UOffsetCameraNode>(&UArrayCameraNode::Children)
 				.Pin(OffsetNode)
@@ -62,7 +78,7 @@ bool FCameraRigAssetBuilderSimpleParameterTest::RunTest(const FString& Parameter
 		.AddBlendableParameter(TEXT("Test"), ECameraVariableType::Vector3d, OffsetNode, GET_MEMBER_NAME_CHECKED(UOffsetCameraNode, TranslationOffset))
 		.Get();
 
-	CameraRig->BuildCameraRig();
+	UE::Cameras::Test::BuildCameraRigAsIfCooking(CameraRig);
 
 	UCameraObjectInterfaceBlendableParameter* Parameter = CameraRig->Interface.BlendableParameters[0];
 	UTEST_EQUAL("Test parameter", Parameter->InterfaceParameterName, TEXT("Test"));
@@ -75,13 +91,14 @@ bool FCameraRigAssetBuilderSimpleParameterTest::RunTest(const FString& Parameter
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCameraRigAssetBuilderDrivenOverridesTest, "System.Engine.GameplayCameras.CameraRigAssetBuilder.DrivenOverrides", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FCameraRigAssetBuilderDrivenOverridesTest::RunTest(const FString& Parameters)
 {
+	using namespace UE::Cameras;
 	using namespace UE::Cameras::Test;
 
 	TSharedRef<FNamedObjectRegistry> Registry = MakeShared<FNamedObjectRegistry>();
 
 	// Make a camera rig with an offset node (10, 20, 30) and a focal length node (20). Expose both parameters
 	// as interface parameters.
-	UCameraRigAsset* InnerCameraRig = FCameraRigAssetTestBuilder(Registry, TEXT("InnerCameraRig"))
+	UCameraRigAsset* InnerCameraRig = FCameraRigAssetAssembler(Registry, TEXT("InnerCameraRig"))
 		.MakeArrayRootNode()
 			.AddArrayChild<UOffsetCameraNode>().Named(TEXT("Offset"))
 				.SetParameter(&UOffsetCameraNode::TranslationOffset, FVector3d(10, 20, 30))
@@ -94,13 +111,13 @@ bool FCameraRigAssetBuilderDrivenOverridesTest::RunTest(const FString& Parameter
 		.AddBlendableParameter(TEXT("FocalLengthParam"), ECameraVariableType::Float, TEXT("Lens"), GET_MEMBER_NAME_CHECKED(ULensParametersCameraNode, FocalLength))
 		.Get();
 
-	InnerCameraRig->BuildCameraRig();
+	UE::Cameras::Test::BuildCameraRigAsIfCooking(InnerCameraRig);
 
 	// Make a camera rig that uses the previous one, with overrides on both the offset (now 15, 25, 35)
 	// and the focal length (now 25). Expose the offset further up as an interface parameter.
 	UCameraRigCameraNode* MiddlePrefabNode = nullptr;
 
-	UCameraRigAsset* MiddleCameraRig = FCameraRigAssetTestBuilder(Registry, TEXT("MiddleCameraRig"))
+	UCameraRigAsset* MiddleCameraRig = FCameraRigAssetAssembler(Registry, TEXT("MiddleCameraRig"))
 		.MakeRootNode<UCameraRigCameraNode>()
 			.Pin(MiddlePrefabNode)
 			.Setup([InnerCameraRig](UCameraRigCameraNode* Node, FNamedObjectRegistry* Registry)
@@ -125,13 +142,13 @@ bool FCameraRigAssetBuilderDrivenOverridesTest::RunTest(const FString& Parameter
 			.AddBlendableParameter(TEXT("MiddleOffsetParam"), ECameraVariableType::Vector3d, MiddlePrefabNode, TEXT("OffsetParam"))
 		.Get();
 
-	MiddleCameraRig->BuildCameraRig();
+	UE::Cameras::Test::BuildCameraRigAsIfCooking(MiddleCameraRig);
 
 	// Make another camera rig that uses the previous one, which makes a total of 3 nesting levels of camera rigs.
 	// This level overrides the offset parameter some more (now 20, 50, 70).
 	UCameraRigCameraNode* OuterPrefabNode = nullptr;
 
-	UCameraRigAsset* OuterCameraRig = FCameraRigAssetTestBuilder(Registry, TEXT("OuterCameraRig"))
+	UCameraRigAsset* OuterCameraRig = FCameraRigAssetAssembler(Registry, TEXT("OuterCameraRig"))
 		.MakeRootNode<UCameraRigCameraNode>()
 			.Pin(OuterPrefabNode)
 			.Setup([MiddleCameraRig](UCameraRigCameraNode* Node, FNamedObjectRegistry* Registry)
@@ -149,7 +166,7 @@ bool FCameraRigAssetBuilderDrivenOverridesTest::RunTest(const FString& Parameter
 			.Done()
 		.Get();
 
-	OuterCameraRig->BuildCameraRig();
+	UE::Cameras::Test::BuildCameraRigAsIfCooking(OuterCameraRig);
 
 	UCameraObjectInterfaceBlendableParameter* OffsetParam = InnerCameraRig->Interface.BlendableParameters[0];
 	UCameraObjectInterfaceBlendableParameter* FocalLengthParam = InnerCameraRig->Interface.BlendableParameters[1];

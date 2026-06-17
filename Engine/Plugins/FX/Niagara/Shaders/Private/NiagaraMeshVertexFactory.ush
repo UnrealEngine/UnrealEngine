@@ -26,10 +26,8 @@
 #define MANUAL_VERTEX_FETCH 0
 #endif
 
-#if MANUAL_VERTEX_FETCH
-	#define VF_ColorIndexMask_Index 0
-	#define VF_NumTexcoords_Index 1
-#endif // MANUAL_VERTEX_FETCH
+#define VF_ColorIndexMask_Index 0
+#define VF_NumTexcoords_Index 1
 
 struct FVertexFactoryInput
 {
@@ -454,10 +452,12 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 	}
 #endif
 
+	Result.LWCData = MakeMaterialLWCData(Result);
+
 #if ENABLE_NEW_HLSL_GENERATOR
+	// This needs to be called after MakeMaterialLWCData, so that GetWorldPosition can be used :
 	EvaluateVertexMaterialAttributes(Result);
 #endif
-	Result.LWCData = MakeMaterialLWCData(Result);
 
 	return Result;
 }
@@ -604,9 +604,9 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	// Particle translated world position.
 	Intermediates.ParticleTranslatedWorldPosition = LWCToFloat(LWCAdd(LWCGetOrigin(Intermediates.ParticleToWorld), ResolvedView.TileOffset.PreViewTranslation));
 
+	const uint NumFetchTexCoords = NiagaraMeshVF.VertexFetch_Parameters[VF_NumTexcoords_Index];
 #if NUM_MATERIAL_TEXCOORDS_VERTEX
 	#if MANUAL_VERTEX_FETCH
-		const uint NumFetchTexCoords = NiagaraMeshVF.VertexFetch_Parameters[VF_NumTexcoords_Index];
 		UNROLL
 		for (uint CoordinateIndex = 0; CoordinateIndex < NUM_MATERIAL_TEXCOORDS_VERTEX; CoordinateIndex++)
 		{
@@ -619,25 +619,25 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 			Intermediates.TexCoords[0] = Input.TexCoords0;
 		#elif NUM_MATERIAL_TEXCOORDS_VERTEX >= 2
 			Intermediates.TexCoords[0] = Input.TexCoords01.xy;
-			Intermediates.TexCoords[1] = Input.TexCoords01.zw;
+			Intermediates.TexCoords[1] = NumFetchTexCoords > 1 ? Input.TexCoords01.zw: Intermediates.TexCoords[0];
 		#endif
 		#if NUM_MATERIAL_TEXCOORDS_VERTEX == 3
-			Intermediates.TexCoords[2] = Input.TexCoords2;
+			Intermediates.TexCoords[2] = NumFetchTexCoords > 2 ? Input.TexCoords2: Intermediates.TexCoords[1];
 		#elif NUM_MATERIAL_TEXCOORDS_VERTEX >= 4
-			Intermediates.TexCoords[2] = Input.TexCoords23.xy;
-			Intermediates.TexCoords[3] = Input.TexCoords23.zw;
+			Intermediates.TexCoords[2] = NumFetchTexCoords > 2 ? Input.TexCoords23.xy : Intermediates.TexCoords[1];
+			Intermediates.TexCoords[3] = NumFetchTexCoords > 3 ? Input.TexCoords23.zw : Intermediates.TexCoords[2];
 		#endif
 		#if NUM_MATERIAL_TEXCOORDS_VERTEX == 5
-			Intermediates.TexCoords[4] = Input.TexCoords4;
+			Intermediates.TexCoords[4] = NumFetchTexCoords > 4 ? Input.TexCoords4 : Intermediates.TexCoords[3];
 		#elif NUM_MATERIAL_TEXCOORDS_VERTEX >= 6
-			Intermediates.TexCoords[4] = Input.TexCoords45.xy;
-			Intermediates.TexCoords[5] = Input.TexCoords45.zw;
+			Intermediates.TexCoords[4] = NumFetchTexCoords > 4 ? Input.TexCoords45.xy : Intermediates.TexCoords[3];
+			Intermediates.TexCoords[5] = NumFetchTexCoords > 5 ? Input.TexCoords45.zw : Intermediates.TexCoords[4];
 		#endif
 		#if NUM_MATERIAL_TEXCOORDS_VERTEX == 7
-			Intermediates.TexCoords[6] = Input.TexCoords6;
+			Intermediates.TexCoords[6] = NumFetchTexCoords > 6 ? Input.TexCoords6 : Intermediates.TexCoords[5];
 		#elif NUM_MATERIAL_TEXCOORDS_VERTEX >= 8
-			Intermediates.TexCoords[6] = Input.TexCoords67.xy;
-			Intermediates.TexCoords[7] = Input.TexCoords67.zw;
+			Intermediates.TexCoords[6] = NumFetchTexCoords > 6 ? Input.TexCoords67.xy : Intermediates.TexCoords[5];
+			Intermediates.TexCoords[7] = NumFetchTexCoords > 7 ? Input.TexCoords67.zw : Intermediates.TexCoords[6];
 		#endif
 	#endif // MANUAL_VERTEX_FETCH
 #endif // NUM_MATERIAL_TEXCOORDS_VERTEX
@@ -862,11 +862,6 @@ uint VertexFactoryGetPrimitiveId(FVertexFactoryInterpolantsVSToPS Interpolants)
 #else
     return 0;
 #endif
-}
-
-float4 VertexFactoryGetInstanceHitProxyId(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
-{
-	return 0;
 }
 
 float4 VertexFactoryGetTranslatedPrimitiveVolumeBounds(FVertexFactoryInterpolantsVSToPS Interpolants)

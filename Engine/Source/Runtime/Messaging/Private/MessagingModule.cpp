@@ -11,6 +11,7 @@
 #include "Bridge/MessageBridge.h"
 #include "IMessagingModule.h"
 #include "INetworkMessagingExtension.h"
+#include "MessagingTrace.h"
 
 
 #ifndef PLATFORM_SUPPORTS_MESSAGEBUS
@@ -18,6 +19,13 @@
 #endif
 
 DEFINE_LOG_CATEGORY(LogMessaging);
+
+#if MESSAGINGTRACE_ENABLED
+UE_TRACE_CHANNEL_DEFINE(MessagingChannel,
+	"UDP messaging traffic emitted by UdpMessagingTrace (node discovery, message summary/type info, lifecycle stages); "
+	"visualized by the UDP Messaging Insights plugin as Timing View tracks.");
+#endif
+
 
 /**
  * Implements the Messaging module.

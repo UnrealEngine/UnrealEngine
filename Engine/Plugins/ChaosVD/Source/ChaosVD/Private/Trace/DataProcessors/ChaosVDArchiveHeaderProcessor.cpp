@@ -64,7 +64,7 @@ bool FChaosVDArchiveHeaderProcessor::ProcessRawData(const TArray<uint8>& InData)
 
 	if (!ensure(ProviderSharedPtr->GetDataProcessedSoFarNum() == DataExpectedToBeProcessedAtThisPoint))
 	{
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Processed an archive header while the recording already had data loaded. That initially loaded data used the default header and serialization errors might have occured | This should not happen..."), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Processed an archive header while the recording already had data loaded. That initially loaded data used the default header and serialization errors might have occured | This should not happen...", ANSI_TO_TCHAR(__FUNCTION__));
 	}
 
 	ProviderSharedPtr->SetHeaderData(RecordedHeaderData);

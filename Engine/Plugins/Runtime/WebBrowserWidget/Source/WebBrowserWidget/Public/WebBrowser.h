@@ -95,6 +95,9 @@ protected:
 
 protected:
 	TSharedPtr<class SWebBrowser> WebBrowserWidget;
+	
+	UMaterialInterface* DefaultMaterial;
+	UMaterialInterface* DefaultTranslucentMaterial;
 
 protected:
 	// UWidget interface

@@ -1356,7 +1356,7 @@ namespace MachObjectHandling
 				xmlNode = xmlNode.NextSibling;
 			}
 
-			Asn1Builder SetBuilder = new Asn1Builder();
+			Asn1Builder SetBuilder = Asn1Builder.Create();
 
 			if (xmlNode != null)
 			{
@@ -1368,7 +1368,7 @@ namespace MachObjectHandling
 					{
 						if (xmlNode.ChildNodes[i].Name == "key")
 						{
-							Asn1Builder KeyValueBuilder = new Asn1Builder();
+							Asn1Builder KeyValueBuilder = Asn1Builder.Create();
 							KeyValueBuilder.AddUTF8String(xmlNode.ChildNodes[i].InnerText);
 
 							i++;
@@ -1390,7 +1390,7 @@ namespace MachObjectHandling
 							}
 							else if (xmlNode.ChildNodes[i].Name == "array")
 							{
-								Asn1Builder ArrayBuilder = new Asn1Builder();
+								Asn1Builder ArrayBuilder = Asn1Builder.Create();
 								foreach (XmlNode child in xmlNode.ChildNodes[i].ChildNodes)
 								{
 									if (child.Name == "string")

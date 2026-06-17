@@ -137,7 +137,12 @@ namespace Chaos
 
 				TUniquePtr<TArray<int32>> OutFaceRemapPtr = MakeUnique<TArray<int32>>(OutFaceRemap);
 				TUniquePtr<TArray<int32>> OutVertexRemapPtr = Chaos::TriMeshPerPolySupport ? MakeUnique<TArray<int32>>(OutVertexRemap) : nullptr;
-				Chaos::FTriangleMeshImplicitObjectPtr TriangleMesh( new Chaos::FTriangleMeshImplicitObject(MoveTemp(TriMeshParticles), MoveTemp(Triangles), MoveTemp(MaterialIndices), MoveTemp(OutFaceRemapPtr), MoveTemp(OutVertexRemapPtr)));
+
+				Chaos::FTriangleMeshImplicitObject::FBuildSettings MeshBuildSettings;
+				MeshBuildSettings.PerFaceBounds = Desc.bReducedMemoryRepresentation ? Chaos::FTrimeshBVH::EPerFaceBoundsRepresentation::Byte : Chaos::FTrimeshBVH::EPerFaceBoundsRepresentation::VectorizedFloat;
+				constexpr bool bCullsBackFaceRaycast = false;
+				Chaos::FTriangleMeshImplicitObjectPtr TriangleMesh( new Chaos::FTriangleMeshImplicitObject(MoveTemp(TriMeshParticles), MoveTemp(Triangles), MoveTemp(MaterialIndices), MoveTemp(OutFaceRemapPtr), MoveTemp(OutVertexRemapPtr),
+					bCullsBackFaceRaycast, MeshBuildSettings));
 
 				// Propagate remapped indices from the FTriangleMeshImplicitObject back to the remap array
 				CopyUpdatedFaceRemapFromTriangleMesh(*TriangleMesh.GetReference(), OutFaceRemap);
@@ -318,13 +323,31 @@ namespace Chaos
 					}
 				}
 
-				TUniquePtr<TArray<int32>> OutFaceRemapPtr = MakeUnique<TArray<int32>>(OutFaceRemap);
-				TUniquePtr<TArray<int32>> OutVertexRemapPtr = Chaos::TriMeshPerPolySupport ? MakeUnique<TArray<int32>>(OutVertexRemap) : nullptr;
-				Chaos::FTriangleMeshImplicitObject* TriangleMesh = new Chaos::FTriangleMeshImplicitObject(MoveTemp(TriMeshParticles), MoveTemp(Triangles), MoveTemp(MaterialIndices), MoveTemp(OutFaceRemapPtr), MoveTemp(OutVertexRemapPtr));
+				
+				// Keep the face remap if either related flag is true, to carry it through initial processing. (It will be stripped later from the cook helper's remap array if bSupportFaceRemap is false.)
+				bool bNeedFaceRemapOnBVH = InParams.bSupportFaceRemap || InParams.bSupportFaceRemapOnMeshBVH;
+				TUniquePtr<TArray<int32>> OutFaceRemapPtr = bNeedFaceRemapOnBVH ? MakeUnique<TArray<int32>>(OutFaceRemap) : nullptr;
+				TUniquePtr<TArray<int32>> OutVertexRemapPtr = (InParams.bSupportVertexRemap && Chaos::TriMeshPerPolySupport) ? MakeUnique<TArray<int32>>(OutVertexRemap) : nullptr;
+				if (!OutFaceRemapPtr)
+				{
+					OutFaceRemap.Empty();
+				}
+				if (!OutVertexRemapPtr)
+				{
+					OutVertexRemap.Empty();
+				}
+				Chaos::FTriangleMeshImplicitObject::FBuildSettings MeshBuildSettings;
+				MeshBuildSettings.PerFaceBounds = InParams.TriangleMeshDesc.bReducedMemoryRepresentation ? Chaos::FTrimeshBVH::EPerFaceBoundsRepresentation::Byte : Chaos::FTrimeshBVH::EPerFaceBoundsRepresentation::VectorizedFloat;
+				constexpr bool bCullsBackFaceRaycast = false;
+				Chaos::FTriangleMeshImplicitObject* TriangleMesh = new Chaos::FTriangleMeshImplicitObject(MoveTemp(TriMeshParticles), MoveTemp(Triangles), MoveTemp(MaterialIndices), MoveTemp(OutFaceRemapPtr), MoveTemp(OutVertexRemapPtr),
+					bCullsBackFaceRaycast, MeshBuildSettings);
 				OutTriangleMeshes.Emplace(TriangleMesh);
 
 				// Propagate remapped indices from the FTriangleMeshImplicitObject back to the remap array
-				CopyUpdatedFaceRemapFromTriangleMesh(*TriangleMesh, OutFaceRemap);
+				if (bNeedFaceRemapOnBVH)
+				{
+					CopyUpdatedFaceRemapFromTriangleMesh(*TriangleMesh, OutFaceRemap);
+				}
 			};
 
 			if(FinalVerts.Num() < TNumericLimits<uint16>::Max())

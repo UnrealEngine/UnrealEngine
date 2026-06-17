@@ -161,7 +161,7 @@ void UBlueprintMapLibrary::GenericMap_GetKeyValueByIndex(const void* TargetMap, 
 				MapHelper.Num(),
 				*MapProperty->GetOwnerVariant().GetPathName()),
 				ELogVerbosity::Warning,
-				FName(TEXT("GetOutOfBoundsWarning")));
+				FName("GetOutOfBoundsWarning"));
 		}
 	}
 }

@@ -34,7 +34,7 @@ void USphereWithOwnerBoostNetObjectPrioritizer::Deinit()
 	OwningConnections.Empty();
 }
 
-bool USphereWithOwnerBoostNetObjectPrioritizer::AddObject(uint32 ObjectIndex, FNetObjectPrioritizerAddObjectParams& Params)
+bool USphereWithOwnerBoostNetObjectPrioritizer::AddObject(UE::Net::FInternalNetRefIndex ObjectIndex, FNetObjectPrioritizerAddObjectParams& Params)
 {
 	if (!Super::AddObject(ObjectIndex, Params))
 	{
@@ -50,7 +50,7 @@ bool USphereWithOwnerBoostNetObjectPrioritizer::AddObject(uint32 ObjectIndex, FN
 	return true;
 }
 
-void USphereWithOwnerBoostNetObjectPrioritizer::RemoveObject(uint32 ObjectIndex, const FNetObjectPrioritizationInfo& Info)
+void USphereWithOwnerBoostNetObjectPrioritizer::RemoveObject(UE::Net::FInternalNetRefIndex ObjectIndex, const FNetObjectPrioritizationInfo& Info)
 {
 	const FObjectLocationInfo& ObjectInfo = static_cast<const FObjectLocationInfo&>(Info);
 	const uint32 OwningConnectionIndex = ObjectInfo.GetLocationIndex();

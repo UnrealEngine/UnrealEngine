@@ -12,7 +12,7 @@ namespace Geometry
 class FMeshImageBaker
 {
 public:
-	virtual ~FMeshImageBaker() {}
+	virtual ~FMeshImageBaker() = default;
 
 	void SetCache(const FMeshImageBakingCache* CacheIn)
 	{

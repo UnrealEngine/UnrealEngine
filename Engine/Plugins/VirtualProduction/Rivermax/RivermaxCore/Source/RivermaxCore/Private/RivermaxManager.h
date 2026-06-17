@@ -45,6 +45,9 @@ namespace UE::RivermaxCore::Private
 		/** Initializes rivermax library */
 		void InitializeLibrary();
 
+		/** Sets CPU affinity for Rivermax*/
+		void SetCPUAffinity(int32 CpuCore);
+
 		/** Verify if system is capable of doing GPUDirect */
 		void VerifyGPUDirectCapability();
 

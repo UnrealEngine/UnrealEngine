@@ -13,8 +13,6 @@ UCLASS(MinimalAPI, BlueprintType, Config=Engine, DefaultConfig, DisplayName="Aut
 class UAutomatedStaticCameraPerfTestProjectSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
-
-	TMap<FString, FSoftObjectPath> MapNameMap; 
 	
 public:
 	UE_API UAutomatedStaticCameraPerfTestProjectSettings(const FObjectInitializer&);
@@ -63,12 +61,6 @@ public:
      */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category="Static Cameras")
 	float CooldownTime;
-
-	/*
-	 * For Static Camera Perf Tests, Separate will output one CSV per map tested, and Granular will output one CSV per camera. 
-	 */
-	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category="Static Cameras")
-	EAutomatedPerfTestCSVOutputMode CSVOutputMode;
 };
 
 /**
@@ -86,9 +78,9 @@ public:
 	UFUNCTION()
 	UE_API virtual void RunTest() override;
 
-	UE_API virtual FString GetTestID() override;
+	UE_API virtual FString GetPerfTestTypeID() const override;
 
-	UE_API virtual bool TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder = FString(), int32 Frames = -1) override;
+	UE_API virtual void GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const override;
 	// ~End UAutomatedPerfTestControllerBase Interface
 	
 	UFUNCTION()
@@ -109,8 +101,7 @@ public:
 	UE_API virtual TArray<ACameraActor*> GetMapCameraActors();
 	
 	UE_API ACameraActor* GetCurrentCamera() const;
-	UE_API FString GetCurrentCameraRegionName();
-	UE_API FString GetCurrentCameraRegionFullName();
+	UE_API FString GetCurrentCameraRegionName() const;
 
 	UE_API void MarkCameraStart();
 	UE_API void MarkCameraEnd();
@@ -119,8 +110,6 @@ protected:
 	UE_API virtual void OnInit() override;
 	UE_API virtual void UnbindAllDelegates() override;
 	UE_API virtual void TriggerExitAfterDelay() override;
-
-	UE_API virtual FString GetCSVFilename() override;
 
 private:
 	UPROPERTY()

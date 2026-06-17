@@ -13,7 +13,6 @@
 #include "Chaos/SimplexVectorized.h"
 #include "Chaos/EPAVectorized.h"
 
-
 #include "ChaosCheck.h"
 #include "ChaosLog.h"
 
@@ -189,11 +188,15 @@ namespace Chaos
 	template <typename T, typename TGeometryA, typename TGeometryB>
 	bool GJKIntersection(const TGeometryA& RESTRICT A, const TGeometryB& RESTRICT B, const TRigidTransform<T, 3>& BToATM, const T InThicknessA = 0, const TVector<T, 3>& InitialDir = TVector<T, 3>(1, 0, 0))
 	{
-		const FReal EpsilonScale = FMath::Max<FReal>(A.TGeometryA::BoundingBox().Extents().Max(), B.TGeometryB::BoundingBox().Extents().Max());
-		return GJKIntersection(A, B, EpsilonScale, BToATM, InThicknessA, InitialDir);
-	}
+		const T EpsilonScale = FMath::Max<T>(A.TGeometryA::BoundingBox().Extents().Max(), B.TGeometryB::BoundingBox().Extents().Max());
 
-	
+		const bool bUseDouble = EpsilonScale > 1.e5;
+		if (bUseDouble)
+		{
+			return GJKIntersectionImpl<T, FReal>(A, B, EpsilonScale, BToATM, InThicknessA, InitialDir);
+		}
+		return GJKIntersectionImpl<T, FRealSingle>(A, B, EpsilonScale, BToATM, InThicknessA, InitialDir);
+	}
 
 	template <typename TGeometryA, typename TGeometryB>
 	bool GJKIntersectionSimd(const TGeometryA& RESTRICT A, const TGeometryB& RESTRICT B, const VectorRegister4Float& Translation, const VectorRegister4Float& Rotation, FRealSingle InThicknessA, const VectorRegister4Float& InitialDir)
@@ -202,19 +205,20 @@ namespace Chaos
 		return GJKIntersectionSimd(A, B, FRealSingle(EpsilonScale), Translation, Rotation, InThicknessA, InitialDir);
 	}
 
-	inline bool GJKIntersectionSimd(const FGeomGJKHelperSIMD& RESTRICT A, const FGeomGJKHelperSIMD& RESTRICT B, FRealSingle EpsilonScale, const VectorRegister4Float& Translation, const VectorRegister4Float& Rotation, FRealSingle InThicknessA, const VectorRegister4Float& InitialDir)
+	template <typename T>
+	inline bool GJKIntersectionSimd(const FGeomGJKHelperSIMD& RESTRICT A, const FGeomGJKHelperSIMD& RESTRICT B, FRealSingle EpsilonScale, const T& Translation, const T& Rotation, FRealSingle InThicknessA, const T& InitialDir)
 	{
-		VectorRegister4Float V = VectorNegate(InitialDir);
+		T V = VectorNegate(InitialDir);
 		V = VectorNormalizeSafe(V, MakeVectorRegisterFloatConstant(-1.f, 0.f, 0.f, 0.f));
 
-		const VectorRegister4Float AToBRotation = VectorQuaternionInverse(Rotation);
+		const T AToBRotation = VectorQuaternionInverse(Rotation);
 		bool bTerminate;
 		bool bNearZero = false;
 		int NumIterations = 0;
-		VectorRegister4Float PrevDist2Simd = MakeVectorRegisterFloatConstant(FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX);
+		T PrevDist2Simd = MakeVectorRegisterFloatConstant(FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX);
 
-		VectorRegister4Float SimplexSimd[4] = { VectorZeroFloat(), VectorZeroFloat(), VectorZeroFloat(), VectorZeroFloat() };
-		VectorRegister4Float BarycentricSimd;
+		T SimplexSimd[4] = { VectorZero(), VectorZero(), VectorZero(), VectorZero() };
+		T BarycentricSimd;
 		int32 NumVerts = 0;
 
 		FRealSingle ThicknessA;
@@ -225,8 +229,8 @@ namespace Chaos
 		EpsilonScale = FMath::Min<FRealSingle>(EpsilonScale, 1e5f);
 		
 		const FRealSingle InflationReal = ThicknessA + ThicknessB + 1e-6f * EpsilonScale;
-		const VectorRegister4Float Inflation = VectorSet1(InflationReal);
-		const VectorRegister4Float Inflation2 = VectorMultiply(Inflation, Inflation);
+		const T Inflation = VectorSet1(InflationReal);
+		const T Inflation2 = VectorMultiply(Inflation, Inflation);
 
 		int32 VertexIndexA = INDEX_NONE, VertexIndexB = INDEX_NONE;
 		do
@@ -235,28 +239,28 @@ namespace Chaos
 			{
 				break;	//if taking too long just stop. This should never happen
 			}
-			const VectorRegister4Float NegVSimd = VectorNegate(V);
-			const VectorRegister4Float SupportASimd = A.SupportFunction(NegVSimd, ThicknessA);
-			const VectorRegister4Float VInBSimd = VectorQuaternionRotateVector(AToBRotation, V);
-			const VectorRegister4Float SupportBLocalSimd = B.SupportFunction(VInBSimd, ThicknessB);
-			const VectorRegister4Float SupportBSimd = VectorAdd(VectorQuaternionRotateVector(Rotation, SupportBLocalSimd), Translation);
-			const VectorRegister4Float WSimd = VectorSubtract(SupportASimd, SupportBSimd);
+			const T NegVSimd = VectorNegate(V);
+			const T SupportASimd = A.SupportFunction(TMakeVectorRegisterFloatFromDouble<T>(NegVSimd), ThicknessA);
+			const T VInBSimd = VectorQuaternionRotateVector(AToBRotation, V);
+			const T SupportBLocalSimd = B.SupportFunction(TMakeVectorRegisterFloatFromDouble<T>(VInBSimd), ThicknessB);
+			const T SupportBSimd = VectorAdd(VectorQuaternionRotateVector(Rotation, SupportBLocalSimd), Translation);
+			const T WSimd = VectorSubtract(SupportASimd, SupportBSimd);
 
-			if (VectorMaskBits(VectorCompareGT(VectorDot3(V, WSimd), Inflation)))
+			if (::VectorMaskBits(VectorCompareGT(VectorDot3(V, WSimd), Inflation)))
 			{
 				return false;
 			}
 
 			SimplexSimd[NumVerts++] = WSimd;
 
-			V = VectorSimplexFindClosestToOrigin<VectorRegister4Float, false>(SimplexSimd, NumVerts, BarycentricSimd, nullptr, nullptr);
+			V = VectorSimplexFindClosestToOrigin<T, false>(SimplexSimd, NumVerts, BarycentricSimd, nullptr, nullptr);
 
-			const VectorRegister4Float NewDist2Simd = VectorDot3(V, V);///
-			bNearZero = VectorMaskBits(VectorCompareLT(NewDist2Simd, Inflation2)) != 0;
+			const T NewDist2Simd = VectorDot3(V, V);
+			bNearZero = ::VectorMaskBits(VectorCompareLT(NewDist2Simd, Inflation2)) != 0;
 
 			//as simplices become degenerate we will stop making progress. This is a side-effect of precision, in that case take V as the current best approximation
 			//question: should we take previous v in case it's better?
-			bool bMadeProgress = VectorMaskBits(VectorCompareLT(NewDist2Simd, PrevDist2Simd)) != 0;
+			bool bMadeProgress = ::VectorMaskBits(VectorCompareLT(NewDist2Simd, PrevDist2Simd)) != 0;
 			bTerminate = bNearZero || !bMadeProgress;
 			PrevDist2Simd = NewDist2Simd;
 
@@ -270,20 +274,19 @@ namespace Chaos
 		return bNearZero;
 	}
 
-	template <typename T>
-	bool GJKIntersection(const FGeomGJKHelperSIMD& RESTRICT A, const FGeomGJKHelperSIMD& RESTRICT B, FReal EpsilonScale, const TRigidTransform<T, 3>& BToATM, const T InThicknessA = 0, const TVector<T, 3>& InitialDir = TVector<T, 3>(1, 0, 0))
+	template <typename PrevT, typename NewT>
+	bool GJKIntersectionImpl(const FGeomGJKHelperSIMD& RESTRICT A, const FGeomGJKHelperSIMD& RESTRICT B, PrevT EpsilonScale, const TRigidTransform<PrevT, 3>& BToATM, const PrevT InThicknessA = 0, const TVector<PrevT, 3>& InitialDir = TVector<PrevT, 3>(1, 0, 0))
 	{
-		const UE::Math::TQuat<T>& RotationDouble = BToATM.GetRotation();
-		VectorRegister4Float RotationSimd = MakeVectorRegisterFloatFromDouble(MakeVectorRegister(RotationDouble.X, RotationDouble.Y, RotationDouble.Z, RotationDouble.W));
+		const UE::Math::TQuat<PrevT>& Rotation = BToATM.GetRotation();
+		TVectorRegisterType<NewT> RotationSimd = MakeVectorRegister(NewT(Rotation.X), NewT(Rotation.Y), NewT(Rotation.Z), NewT(Rotation.W));
 
-		const UE::Math::TVector<T>& TranslationDouble = BToATM.GetTranslation();
-		const VectorRegister4Float TranslationSimd = MakeVectorRegisterFloatFromDouble(MakeVectorRegister(TranslationDouble.X, TranslationDouble.Y, TranslationDouble.Z, 0.0));
-		// Normalize rotation
+		const UE::Math::TVector<PrevT>& TranslationDouble = BToATM.GetTranslation();
+		const TVectorRegisterType<NewT> TranslationSimd = MakeVectorRegister(NewT(TranslationDouble.X), NewT(TranslationDouble.Y), NewT(TranslationDouble.Z), NewT(0.0));
 		RotationSimd = VectorNormalizeSafe(RotationSimd, GlobalVectorConstants::Float0001);
 
-		const VectorRegister4Float InitialDirSimd = MakeVectorRegisterFloatFromDouble(MakeVectorRegister(InitialDir[0], InitialDir[1], InitialDir[2], 0.0));
+		const TVectorRegisterType<NewT> InitialDirSimd = MakeVectorRegister(NewT(InitialDir[0]), NewT(InitialDir[1]), NewT(InitialDir[2]), NewT(0.0));
 
-		return GJKIntersectionSimd(A, B, FRealSingle(EpsilonScale), TranslationSimd, RotationSimd, FRealSingle(InThicknessA), InitialDirSimd);
+		return GJKIntersectionSimd<TVectorRegisterType<NewT>>(A, B, FRealSingle(EpsilonScale), TranslationSimd, RotationSimd, FRealSingle(InThicknessA), InitialDirSimd);
 	}
 
 	/** 
@@ -338,7 +341,7 @@ namespace Chaos
 
 			VectorRegister4Float VDotW = VectorDot3(V, W);
 
-			if (VectorMaskBits(VectorCompareGT(VDotW, InflationSimd)))
+			if (::VectorMaskBits(VectorCompareGT(VDotW, InflationSimd)))
 			{
 				return false;
 			}
@@ -348,11 +351,11 @@ namespace Chaos
 			V = VectorSimplexFindClosestToOrigin<VectorRegister4Float, false>(Simplex, NumVerts, Barycentric, nullptr, nullptr);
 			const VectorRegister4Float NewDist2 = VectorDot3(V, V);
 			
-			bNearZero = static_cast<bool>(VectorMaskBits(VectorCompareGT(Inflation2Simd, NewDist2)));
+			bNearZero = static_cast<bool>(::VectorMaskBits(VectorCompareGT(Inflation2Simd, NewDist2)));
 
 			//as simplices become degenerate we will stop making progress. This is a side-effect of precision, in that case take V as the current best approximation
 			//question: should we take previous v in case it's better?
-			const bool bMadeProgress = static_cast<bool>(VectorMaskBits(VectorCompareGT(PrevDist2, NewDist2)));
+			const bool bMadeProgress = static_cast<bool>(::VectorMaskBits(VectorCompareGT(PrevDist2, NewDist2)));
 			bTerminate = bNearZero || !bMadeProgress;
 
 			PrevDist2 = NewDist2;
@@ -686,12 +689,12 @@ namespace Chaos
 				// and penetration but we keep the position generated by GJK.
 				Normal = MTD;
 				Distance = -Penetration;
-				//UE_LOG(LogChaos, Warning, TEXT("EPA Touching Case"));
+				//UE_LOGF(LogChaos, Warning, "EPA Touching Case");
 				break;
 			case EEPAResult::Degenerate:
 				// We hit a degenerate simplex condition and could not reach a solution so use whatever near touching point GJK came up with.
 				// The result from EPA under these circumstances is not usable.
-				//UE_LOG(LogChaos, Warning, TEXT("EPA Degenerate Case"));
+				//UE_LOGF(LogChaos, Warning, "EPA Degenerate Case");
 				break;
 			}
 		}
@@ -861,7 +864,7 @@ namespace Chaos
 			case EEPAResult::Degenerate:
 				// We hit a degenerate simplex condition and could not reach a solution so use whatever near touching point GJK came up with.
 				// The result from EPA under these circumstances is not usable.
-				//UE_LOG(LogChaos, Warning, TEXT("EPA Degenerate Case"));
+				//UE_LOGF(LogChaos, Warning, "EPA Degenerate Case");
 				break;
 			}
 		}
@@ -1034,12 +1037,12 @@ namespace Chaos
 				// and penetration but we keep the position generated by GJK.
 				Normal = MTD;
 				Distance = -Penetration;
-				//UE_LOG(LogChaos, Warning, TEXT("EPA Touching Case"));
+				//UE_LOGF(LogChaos, Warning, "EPA Touching Case");
 				break;
 			case EEPAResult::Degenerate:
 				// We hit a degenerate simplex condition and could not reach a solution so use whatever near touching point GJK came up with.
 				// The result from EPA under these circumstances is not usable.
-				//UE_LOG(LogChaos, Warning, TEXT("EPA Degenerate Case"));
+				//UE_LOGF(LogChaos, Warning, "EPA Degenerate Case");
 				break;
 			}
 		}
@@ -1192,12 +1195,12 @@ namespace Chaos
 				// and penetration but we keep the position generated by GJK.
 				Normal = MTD;
 				Distance = -Penetration;
-				//UE_LOG(LogChaos, Warning, TEXT("EPA Touching Case"));
+				//UE_LOGF(LogChaos, Warning, "EPA Touching Case");
 				break;
 			case EEPAResult::Degenerate:
 				// We hit a degenerate simplex condition and could not reach a solution so use whatever near touching point GJK came up with.
 				// The result from EPA under these circumstances is not usable.
-				//UE_LOG(LogChaos, Warning, TEXT("EPA Degenerate Case"));
+				//UE_LOGF(LogChaos, Warning, "EPA Degenerate Case");
 				break;
 			}
 		}
@@ -1368,7 +1371,7 @@ namespace Chaos
 			case EEPAResult::Degenerate:
 				// We hit a degenerate simplex condition and could not reach a solution so use whatever near touching point GJK came up with.
 				// The result from EPA under these circumstances is not usable.
-				//UE_LOG(LogChaos, Warning, TEXT("EPA Degenerate Case"));
+				//UE_LOGF(LogChaos, Warning, "EPA Degenerate Case");
 				break;
 			}
 		}
@@ -1678,12 +1681,12 @@ namespace Chaos
 
 			T VDotWGTInflationSimd = VectorCompareGT(VDotW, Inflation);
 
-			if (VectorMaskBits(VDotWGTInflationSimd))
+			if (::VectorMaskBits(VDotWGTInflationSimd))
 			{
 				const T VDotRayDir = VectorDot3(V, RayDir);
 				T VDotRayDirGEZero = VectorCompareGE(VDotRayDir, TVectorZero<T>());
 
-				if (VectorMaskBits(VDotRayDirGEZero))
+				if (::VectorMaskBits(VDotRayDirGEZero))
 				{
 					return false;
 				}
@@ -1692,10 +1695,10 @@ namespace Chaos
 				// @todo(ccaulfield): this can still overflow - the comparisons against zero above should be changed (though not sure to what yet)
 				Lambda = VectorSubtract(Lambda, VectorDivide(VectorSubtract(VDotW, Inflation), VDotRayDir));
 				T LambdaGTPreLambda = VectorCompareGT(Lambda, PreLambda);
-				if (VectorMaskBits(LambdaGTPreLambda))
+				if (::VectorMaskBits(LambdaGTPreLambda))
 				{
 					T LambdaGTRayLength = VectorCompareGT(Lambda, RayLengthSimd);
-					if (VectorMaskBits(LambdaGTRayLength))
+					if (::VectorMaskBits(LambdaGTRayLength))
 					{
 						return false;
 					}
@@ -1721,11 +1724,11 @@ namespace Chaos
 				Simplex[NumVerts++] = W;	//this is really X - P which is what we need for simplex computation
 			}
 
-			if (bInflatedCloseEnough && VectorMaskBits(VectorCompareGE(VDotW, TVectorZero<T>())))
+			if (bInflatedCloseEnough && ::VectorMaskBits(VectorCompareGE(VDotW, TVectorZero<T>())))
 			{
 				//Inflated shapes are close enough, but we want MTD so we need to find closest point on core shape
 				const T VDotW2 = VectorDot3(VDotW, VDotW);
-				bCloseEnough = static_cast<bool>(VectorMaskBits(VectorCompareGE(VectorAdd(Eps2Simd, VDotW), GJKPreDist2)));
+				bCloseEnough = static_cast<bool>(::VectorMaskBits(VectorCompareGE(VectorAdd(Eps2Simd, VDotW), GJKPreDist2)));
 			}
 
 			if (!bCloseEnough)
@@ -1734,13 +1737,13 @@ namespace Chaos
 				V = VectorSimplexFindClosestToOrigin<T>(Simplex, NumVerts, Barycentric, As, Bs);
 
 				T NewDist2 = VectorDot3(V, V);	//todo: relative error
-				bCloseEnough = static_cast<bool>(VectorMaskBits(VectorCompareGT(Inflation2Simd, NewDist2)));
-				bDegenerate = static_cast<bool>(VectorMaskBits(VectorCompareGE(NewDist2, GJKPreDist2)));
+				bCloseEnough = static_cast<bool>(::VectorMaskBits(VectorCompareGT(Inflation2Simd, NewDist2)));
+				bDegenerate = static_cast<bool>(::VectorMaskBits(VectorCompareGE(NewDist2, GJKPreDist2)));
 				GJKPreDist2 = NewDist2;
 
 				if (bComputeMTD && bCloseEnough)
 				{
-					const T LambdaEqZero = VectorCompareEQ(Lambda, TVectorZero<T>());
+					const T LambdaEqZero = ::VectorCompareEQ(Lambda, TVectorZero<T>());
 					const T InGJKPreDist2GTEps2 = VectorCompareGT(GJKPreDist2, Eps2Simd);
 					const T Inflation22GTEps2 = VectorCompareGT(Inflation2Simd, Eps2Simd);
 
@@ -1754,7 +1757,7 @@ namespace Chaos
 					//	bCloseEnough = false;
 					//	bInflatedCloseEnough = true;
 					//}
-					bInflatedCloseEnough = static_cast<bool>(VectorMaskBits(IsInflatCloseEnough)) && Is4GTNumVerts;
+					bInflatedCloseEnough = static_cast<bool>(::VectorMaskBits(IsInflatCloseEnough)) && Is4GTNumVerts;
 					bCloseEnough = !bInflatedCloseEnough;
 				}
 			}
@@ -1828,7 +1831,7 @@ namespace Chaos
 				GJKClosestB = Bs[0];
 			}
 
-			if (VectorMaskBits(IsDone))
+			if (::VectorMaskBits(IsDone))
 			{
 				const T ClosestBInA = VectorAdd(StartPoint, GJKClosestB);
 				const T InGJKPreDist = VectorSqrt(GJKPreDist2);

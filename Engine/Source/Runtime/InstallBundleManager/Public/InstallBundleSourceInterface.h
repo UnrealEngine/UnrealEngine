@@ -29,7 +29,7 @@ DECLARE_DELEGATE_TwoParams(FInstallBundleSourceContentPatchResultDelegate, TShar
 class IInstallBundleSource : public TSharedFromThis<IInstallBundleSource>
 {
 public:
-	virtual ~IInstallBundleSource() {}
+	virtual ~IInstallBundleSource() = default;
 
 	// Returns a unique id for this source
 	virtual FInstallBundleSourceType GetSourceType() const = 0;
@@ -134,10 +134,11 @@ public:
 	virtual void UserResumeBundles(TArrayView<const FName> BundleNames) {}
 
 	// UpdateContentRequestFlags - Allow some flags to be updated for in flight requests
-	// Currently only CheckForCellularDataUsage is supported
+	// Currently only CheckForCellularDataUsage/CheckForLimitedDataUsage are supported
 	virtual EInstallBundleRequestFlags GetModifyableContentRequestFlags() const { return EInstallBundleRequestFlags::None; }
 	virtual void UpdateContentRequestFlags(TArrayView<const FName> BundleNames, EInstallBundleRequestFlags AddFlags, EInstallBundleRequestFlags RemoveFlags) {}
 	virtual void SetCellularPreference(int32 Value) {}
+	virtual void SetLimitedDataPreference(int32 Value) {}
 
 	// Derived classes should implement this if their content install will take a significant amount of time
 	virtual TOptional<FInstallBundleSourceProgress> GetBundleProgress(FName BundleName) const { return TOptional<FInstallBundleSourceProgress>(); }
@@ -160,6 +161,9 @@ public:
 	virtual bool SupportsBundleRequestEventDelegates() const { return false; }
 	virtual void SetBundleRequestStartedDelegate(FInstallBundleRequestStartedDelegate Delegate) {}
 	virtual void SetBundleRequestCompletedDelegate(FInstallBundleRequestCompletedDelegate Delegate) {}
+
+	// Called on the game thread whenever a new analytics provider is to be used than the one passed to Init()
+	virtual void SetAnalyticsProvider(TSharedPtr<IAnalyticsProviderET> AnalyticsProvider) = 0;
 
 private:
 	TArray<FBuildInstallerStat> EmptyStats;

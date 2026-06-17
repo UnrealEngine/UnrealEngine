@@ -18,7 +18,7 @@ enum EObserverId : uint32_t
 
 /// Compute a new CRC32 from a given CRC32 by rotating one bit
 /// Due to the nature of CRCs, this will exactly iterate through all possible 32-bit values except for 0
-ULANG_FORCEINLINE uint32_t RotateCRC32(uint32_t CRC)
+inline uint32_t RotateCRC32(uint32_t CRC)
 {
     constexpr uint32_t ReversedPolynomial = 0xedb88320u; // The bit-reversed version of the famous 0x04c11db7 (posix etc.)
     uint32_t CRCShifted = CRC >> 1;
@@ -42,11 +42,11 @@ public:
     CAllocatorInstance(FAllocate Allocate, FReallocate Reallocate, FDeallocate Deallocate)
         : _Allocate(Allocate), _Reallocate(Reallocate), _Deallocate(Deallocate), _ObserverIdGenerator(EObserverId(uintptr_t(this) | 1)) {}
 
-    ULANG_FORCEINLINE void * Allocate(size_t NumBytes) const { return (*_Allocate)(this, NumBytes); }
-    ULANG_FORCEINLINE void * Reallocate(void * Memory, size_t NumBytes) const { return (*_Reallocate)(this, Memory, NumBytes); }
-    ULANG_FORCEINLINE void   Deallocate(void * Memory) const { (*_Deallocate)(this, Memory); }
+    void * Allocate(size_t NumBytes) const { return (*_Allocate)(this, NumBytes); }
+    void * Reallocate(void * Memory, size_t NumBytes) const { return (*_Reallocate)(this, Memory, NumBytes); }
+    void   Deallocate(void * Memory) const { (*_Deallocate)(this, Memory); }
 
-    ULANG_FORCEINLINE EObserverId GenerateObserverId() { return EObserverId(_ObserverIdGenerator = RotateCRC32(_ObserverIdGenerator)); }
+    EObserverId GenerateObserverId() { return EObserverId(_ObserverIdGenerator = RotateCRC32(_ObserverIdGenerator)); }
 
 private:
     FAllocate   _Allocate;
@@ -63,14 +63,14 @@ private:
 class CHeapRawAllocator
 {
 public:
-    ULANG_FORCEINLINE CHeapRawAllocator() {}
-    ULANG_FORCEINLINE CHeapRawAllocator(EDefaultInit) {}
+    CHeapRawAllocator() {}
+    CHeapRawAllocator(EDefaultInit) {}
 
-    ULANG_FORCEINLINE static void * Allocate(size_t NumBytes)                  { return GetSystemParams()._HeapMalloc(NumBytes); }
-    ULANG_FORCEINLINE static void * Reallocate(void * Memory, size_t NumBytes) { return GetSystemParams()._HeapRealloc(Memory, NumBytes); }
-    ULANG_FORCEINLINE static void   Deallocate(void * Memory)                  { GetSystemParams()._HeapFree(Memory); }
+    static void * Allocate(size_t NumBytes)                  { return GetSystemParams()._HeapMalloc(NumBytes); }
+    static void * Reallocate(void * Memory, size_t NumBytes) { return GetSystemParams()._HeapRealloc(Memory, NumBytes); }
+    static void   Deallocate(void * Memory)                  { GetSystemParams()._HeapFree(Memory); }
 
-    ULANG_FORCEINLINE static EObserverId GenerateObserverId()
+    static EObserverId GenerateObserverId()
     {
         static volatile uint32_t ObserverIdGenerator(0xdeadbeefu);
         uint32_t CRC, NewCRC;
@@ -91,14 +91,14 @@ public:
 class CInstancedRawAllocator
 {
 public:
-    ULANG_FORCEINLINE CInstancedRawAllocator(CAllocatorInstance * AllocatorInstance) : _AllocatorInstance(AllocatorInstance) {}
-    ULANG_FORCEINLINE CInstancedRawAllocator(EDefaultInit) : _AllocatorInstance(nullptr) {} // Requires explicit argument to prevent default initialization by simply passing no arguments
+    CInstancedRawAllocator(CAllocatorInstance * AllocatorInstance) : _AllocatorInstance(AllocatorInstance) {}
+    CInstancedRawAllocator(EDefaultInit) : _AllocatorInstance(nullptr) {} // Requires explicit argument to prevent default initialization by simply passing no arguments
 
-    ULANG_FORCEINLINE void * Allocate(size_t NumBytes) const { return _AllocatorInstance->Allocate(NumBytes); }
-    ULANG_FORCEINLINE void * Reallocate(void * Memory, size_t NumBytes) { return _AllocatorInstance->Reallocate(Memory, NumBytes); }
-    ULANG_FORCEINLINE void   Deallocate(void * Memory) const { _AllocatorInstance->Deallocate(Memory); }
+    void * Allocate(size_t NumBytes) const { return _AllocatorInstance->Allocate(NumBytes); }
+    void * Reallocate(void * Memory, size_t NumBytes) { return _AllocatorInstance->Reallocate(Memory, NumBytes); }
+    void   Deallocate(void * Memory) const { _AllocatorInstance->Deallocate(Memory); }
 
-    ULANG_FORCEINLINE EObserverId GenerateObserverId() const { return _AllocatorInstance->GenerateObserverId(); }
+    EObserverId GenerateObserverId() const { return _AllocatorInstance->GenerateObserverId(); }
 
     CAllocatorInstance * _AllocatorInstance;
 };
@@ -108,14 +108,14 @@ public:
 // Operators new and delete must be defined outside of any namespace
 
 // Deliberately NOT implementing new[] and delete[] here
-ULANG_FORCEINLINE void * operator new(size_t NumBytes, const ::uLang::CHeapRawAllocator & Allocator) { return Allocator.Allocate(NumBytes); }
+inline void * operator new(size_t NumBytes, const ::uLang::CHeapRawAllocator & Allocator) { return Allocator.Allocate(NumBytes); }
 // Unfortunately, C++ does not have a clean syntax to invoke custom delete operators so this is a bit useless...
-ULANG_FORCEINLINE void operator delete(void * Memory, const ::uLang::CHeapRawAllocator & Allocator) { Allocator.Deallocate(Memory); }
+inline void operator delete(void * Memory, const ::uLang::CHeapRawAllocator & Allocator) { Allocator.Deallocate(Memory); }
 
 // Deliberately NOT implementing new[] and delete[] here
-ULANG_FORCEINLINE void * operator new(size_t NumBytes, const ::uLang::CInstancedRawAllocator & Allocator) { return Allocator.Allocate(NumBytes); }
+inline void * operator new(size_t NumBytes, const ::uLang::CInstancedRawAllocator & Allocator) { return Allocator.Allocate(NumBytes); }
 // Unfortunately, C++ does not have a clean syntax to invoke custom delete operators so this is a bit useless...
-ULANG_FORCEINLINE void operator delete(void * Memory, const ::uLang::CInstancedRawAllocator & Allocator) { Allocator.Deallocate(Memory); }
+inline void operator delete(void * Memory, const ::uLang::CInstancedRawAllocator & Allocator) { Allocator.Deallocate(Memory); }
 
 namespace uLang
 {
@@ -134,12 +134,12 @@ enum
 /**
 * TODO: Implement for special allocators such as binned allocators
 */
-ULANG_FORCEINLINE size_t DefaultQuantizeSize(size_t Count, uint32_t Alignment)
+inline size_t DefaultQuantizeSize(size_t Count, uint32_t Alignment)
 {
     return Count;
 }
 
-ULANG_FORCEINLINE int32_t DefaultCalculateSlackShrink(int32_t NumElements, int32_t NumAllocatedElements, size_t BytesPerElement, bool bAllowQuantize, uint32_t Alignment = DEFAULT_ALIGNMENT)
+inline int32_t DefaultCalculateSlackShrink(int32_t NumElements, int32_t NumAllocatedElements, size_t BytesPerElement, bool bAllowQuantize, uint32_t Alignment = DEFAULT_ALIGNMENT)
 {
     int32_t Retval;
     ULANG_ASSERTF(NumElements < NumAllocatedElements, "Invalid shrink parameters.");
@@ -168,7 +168,7 @@ ULANG_FORCEINLINE int32_t DefaultCalculateSlackShrink(int32_t NumElements, int32
     return Retval;
 }
 
-ULANG_FORCEINLINE int32_t DefaultCalculateSlackGrow(int32_t NumElements, int32_t NumAllocatedElements, size_t BytesPerElement, bool bAllowQuantize, uint32_t Alignment = DEFAULT_ALIGNMENT)
+inline int32_t DefaultCalculateSlackGrow(int32_t NumElements, int32_t NumAllocatedElements, size_t BytesPerElement, bool bAllowQuantize, uint32_t Alignment = DEFAULT_ALIGNMENT)
 {
 #if ULANG_AGGRESSIVE_MEMORY_SAVING
     const size_t FirstGrow = 1;
@@ -204,7 +204,7 @@ ULANG_FORCEINLINE int32_t DefaultCalculateSlackGrow(int32_t NumElements, int32_t
     return Retval;
 }
 
-ULANG_FORCEINLINE int32_t DefaultCalculateSlackReserve(int32_t NumElements, size_t BytesPerElement, bool bAllowQuantize, uint32_t Alignment = DEFAULT_ALIGNMENT)
+inline int32_t DefaultCalculateSlackReserve(int32_t NumElements, size_t BytesPerElement, bool bAllowQuantize, uint32_t Alignment = DEFAULT_ALIGNMENT)
 {
     int32_t Retval = NumElements;
     ULANG_ASSERTF(NumElements > 0, "Invalid reserve parameters.");
@@ -258,18 +258,18 @@ public:
     {
     public:
         /** Default constructor. */
-        ULANG_FORCEINLINE ForAnyElementType(EDefaultInit) : _Data(nullptr), _RawAllocator(DefaultInit) {}
+        ForAnyElementType(EDefaultInit) : _Data(nullptr), _RawAllocator(DefaultInit) {}
 
         /** Constructor with given allocator */
-        ULANG_FORCEINLINE ForAnyElementType(const RawAllocatorType & Allocator) : _Data(nullptr), _RawAllocator(Allocator) {}
-        ULANG_FORCEINLINE ForAnyElementType(AllocatorArgsType... AllocatorArgs) : _Data(nullptr), _RawAllocator(AllocatorArgs...) {}
+        ForAnyElementType(const RawAllocatorType & Allocator) : _Data(nullptr), _RawAllocator(Allocator) {}
+        ForAnyElementType(AllocatorArgsType... AllocatorArgs) : _Data(nullptr), _RawAllocator(AllocatorArgs...) {}
 
         /**
          * Moves the state of another allocator into this one.
          * Assumes that the allocator is currently empty, i.e. memory may be allocated but any existing elements have already been destructed (if necessary).
          * @param Other - The allocator to move the state from.  This allocator should be left in a valid empty state.
          */
-        ULANG_FORCEINLINE void MoveToEmpty(ForAnyElementType& Other)
+        void MoveToEmpty(ForAnyElementType& Other)
         {
             ULANG_ASSERTF(this != &Other, "Must not move data onto itself.");
 
@@ -284,7 +284,7 @@ public:
         }
 
         /** Destructor. */
-        ULANG_FORCEINLINE ~ForAnyElementType()
+        ~ForAnyElementType()
         {
             if (_Data)
             {
@@ -293,13 +293,13 @@ public:
         }
 
         /** Accesses the container's current data. */
-        ULANG_FORCEINLINE SScriptContainerElement* GetAllocation() const
+        SScriptContainerElement* GetAllocation() const
         {
             return _Data;
         }
 
         /** Accesses the container's raw allocator. */
-        ULANG_FORCEINLINE const RawAllocatorType & GetRawAllocator() const
+        const RawAllocatorType & GetRawAllocator() const
         {
             return _RawAllocator;
         }
@@ -310,7 +310,7 @@ public:
          * @param NumElements - The number of elements to allocate space for.
          * @param NumBytesPerElement - The number of bytes/element.
          */
-        ULANG_FORCEINLINE void ResizeAllocation(int32_t PreviousNumElements, int32_t NumElements, size_t NumBytesPerElement)
+        void ResizeAllocation(int32_t PreviousNumElements, int32_t NumElements, size_t NumBytesPerElement)
         {
             // Avoid calling FMemory::Realloc( nullptr, 0 ) as ANSI C mandates returning a valid pointer which is not what we want.
             if (_Data || NumElements)
@@ -329,7 +329,7 @@ public:
          * @param CurrentNumSlackElements - The current number of elements allocated.
          * @param NumBytesPerElement - The number of bytes/element.
          */
-        ULANG_FORCEINLINE int32_t CalculateSlackReserve(int32_t NumElements, int32_t NumBytesPerElement) const
+        int32_t CalculateSlackReserve(int32_t NumElements, int32_t NumBytesPerElement) const
         {
             return DefaultCalculateSlackReserve(NumElements, NumBytesPerElement, true);
         }
@@ -340,7 +340,7 @@ public:
         * @param CurrentNumSlackElements - The current number of elements allocated.
         * @param NumBytesPerElement - The number of bytes/element.
         */
-        ULANG_FORCEINLINE int32_t CalculateSlackShrink(int32_t NumElements, int32_t NumAllocatedElements, int32_t NumBytesPerElement) const
+        int32_t CalculateSlackShrink(int32_t NumElements, int32_t NumAllocatedElements, int32_t NumBytesPerElement) const
         {
             return DefaultCalculateSlackShrink(NumElements, NumAllocatedElements, NumBytesPerElement, true);
         }
@@ -351,17 +351,17 @@ public:
         * @param CurrentNumSlackElements - The current number of elements allocated.
         * @param NumBytesPerElement - The number of bytes/element.
         */
-        ULANG_FORCEINLINE int32_t CalculateSlackGrow(int32_t NumElements, int32_t NumAllocatedElements, int32_t NumBytesPerElement) const
+        int32_t CalculateSlackGrow(int32_t NumElements, int32_t NumAllocatedElements, int32_t NumBytesPerElement) const
         {
             return DefaultCalculateSlackGrow(NumElements, NumAllocatedElements, NumBytesPerElement, true);
         }
 
-        ULANG_FORCEINLINE size_t GetAllocatedSize(int32_t NumAllocatedElements, size_t NumBytesPerElement) const
+        size_t GetAllocatedSize(int32_t NumAllocatedElements, size_t NumBytesPerElement) const
         {
             return NumAllocatedElements * NumBytesPerElement;
         }
 
-        ULANG_FORCEINLINE bool HasAllocation()
+        bool HasAllocation()
         {
             return !!_Data;
         }
@@ -387,11 +387,11 @@ public:
     {
     public:
 
-        ULANG_FORCEINLINE ForElementType(EDefaultInit) : ForAnyElementType(DefaultInit) {}
-        ULANG_FORCEINLINE ForElementType(const RawAllocatorType & Allocator) : ForAnyElementType(Allocator) {}
-        ULANG_FORCEINLINE ForElementType(AllocatorArgsType&&... AllocatorArgs) : ForAnyElementType(uLang::ForwardArg<AllocatorArgsType>(AllocatorArgs)...) {}
+        ForElementType(EDefaultInit) : ForAnyElementType(DefaultInit) {}
+        ForElementType(const RawAllocatorType & Allocator) : ForAnyElementType(Allocator) {}
+        ForElementType(AllocatorArgsType&&... AllocatorArgs) : ForAnyElementType(uLang::ForwardArg<AllocatorArgsType>(AllocatorArgs)...) {}
 
-        ULANG_FORCEINLINE ElementType* GetAllocation() const
+        ElementType* GetAllocation() const
         {
             return (ElementType*)ForAnyElementType::GetAllocation();
         }
@@ -430,15 +430,15 @@ public:
         }
 
         /** Constructor with given allocator */
-        ULANG_FORCEINLINE ForElementType(const RawAllocatorType& Allocator) : _SecondaryData(Allocator) {} //-V730
-        ULANG_FORCEINLINE ForElementType(AllocatorArgsType... AllocatorArgs) : _SecondaryData(AllocatorArgs...) {} //-V730
+        ForElementType(const RawAllocatorType& Allocator) : _SecondaryData(Allocator) {} //-V730
+        ForElementType(AllocatorArgsType... AllocatorArgs) : _SecondaryData(AllocatorArgs...) {} //-V730
 
         /**
          * Moves the state of another allocator into this one.
          * Assumes that the allocator is currently empty, i.e. memory may be allocated but any existing elements have already been destructed (if necessary).
          * @param Other - The allocator to move the state from.  This allocator should be left in a valid empty state.
          */
-        ULANG_FORCEINLINE void MoveToEmpty(ForElementType& Other)
+        void MoveToEmpty(ForElementType& Other)
         {
             ULANG_ASSERTF(this != &Other, "Must not move data onto itself.");
 
@@ -453,18 +453,18 @@ public:
             _SecondaryData.MoveToEmpty(Other._SecondaryData);
         }
 
-        ULANG_FORCEINLINE ElementType* GetAllocation() const
+        ElementType* GetAllocation() const
         {
             return _SecondaryData.GetAllocation() ? _SecondaryData.GetAllocation() : GetInlineElements();
         }
 
         /** Accesses the container's raw allocator. */
-        ULANG_FORCEINLINE const RawAllocatorType& GetRawAllocator() const
+        const RawAllocatorType& GetRawAllocator() const
         {
             return _SecondaryData.GetRawAllocator();
         }
 
-        ULANG_FORCEINLINE void ResizeAllocation(int32_t PreviousNumElements, int32_t NumElements, size_t NumBytesPerElement)
+        void ResizeAllocation(int32_t PreviousNumElements, int32_t NumElements, size_t NumBytesPerElement)
         {
             // Check if the new allocation will fit in the inline data area.
             if (uint32_t(NumElements) <= NumInlineElements)
@@ -496,21 +496,21 @@ public:
             }
         }
 
-        ULANG_FORCEINLINE int32_t CalculateSlackReserve(int32_t NumElements, int32_t NumBytesPerElement) const
+        int32_t CalculateSlackReserve(int32_t NumElements, int32_t NumBytesPerElement) const
         {
             // If the elements use less space than the inline allocation, only use the inline allocation as slack.
             return uint32_t(NumElements) <= NumInlineElements ?
                 NumInlineElements :
                 _SecondaryData.CalculateSlackReserve(NumElements, NumBytesPerElement);
         }
-        ULANG_FORCEINLINE int32_t CalculateSlackShrink(int32_t NumElements, int32_t NumAllocatedElements, int32_t NumBytesPerElement) const
+        int32_t CalculateSlackShrink(int32_t NumElements, int32_t NumAllocatedElements, int32_t NumBytesPerElement) const
         {
             // If the elements use less space than the inline allocation, only use the inline allocation as slack.
             return uint32_t(NumElements) <= NumInlineElements ?
                 NumInlineElements :
                 _SecondaryData.CalculateSlackShrink(NumElements, NumAllocatedElements, NumBytesPerElement);
         }
-        ULANG_FORCEINLINE int32_t CalculateSlackGrow(int32_t NumElements, int32_t NumAllocatedElements, int32_t NumBytesPerElement) const
+        int32_t CalculateSlackGrow(int32_t NumElements, int32_t NumAllocatedElements, int32_t NumBytesPerElement) const
         {
             // If the elements use less space than the inline allocation, only use the inline allocation as slack.
             return uint32_t(NumElements) <= NumInlineElements ?
@@ -518,7 +518,7 @@ public:
                 _SecondaryData.CalculateSlackGrow(NumElements, NumAllocatedElements, NumBytesPerElement);
         }
 
-        ULANG_FORCEINLINE size_t GetAllocatedSize(int32_t NumAllocatedElements, size_t NumBytesPerElement) const
+        size_t GetAllocatedSize(int32_t NumAllocatedElements, size_t NumBytesPerElement) const
         {
             if (uint32_t(NumAllocatedElements) > NumInlineElements)
             {
@@ -527,7 +527,7 @@ public:
             return 0;
         }
 
-        ULANG_FORCEINLINE bool HasAllocation() const
+        bool HasAllocation() const
         {
             return _SecondaryData.HasAllocation();
         }

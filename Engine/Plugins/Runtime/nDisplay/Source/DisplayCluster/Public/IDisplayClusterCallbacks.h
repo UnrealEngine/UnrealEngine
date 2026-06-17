@@ -6,7 +6,7 @@
 #include "Render/Viewport/Containers/DisplayClusterViewport_Enums.h"
 
 #include "Delegates/DelegateCombinations.h"
-
+#include "RHIFwd.h"
 
 class FDisplayClusterShaderParameters_ICVFX;
 class FRDGBuilder;
@@ -76,11 +76,11 @@ public:
 	virtual FDisplayClusterPreSubmitViewFamilies& OnDisplayClusterPreSubmitViewFamilies() = 0;
 
 	/** Called before presentation synchronization is initiated **/
-	DECLARE_EVENT(IDisplayClusterCallbacks, FDisplayClusterPresentationPreSynchronization_RHIThread);
+	DECLARE_EVENT_OneParam(IDisplayClusterCallbacks, FDisplayClusterPresentationPreSynchronization_RHIThread, FRHIViewport*);
 	virtual FDisplayClusterPresentationPreSynchronization_RHIThread& OnDisplayClusterPresentationPreSynchronization_RHIThread() = 0;
 
 	/** Called after presentation synchronization is completed **/
-	DECLARE_EVENT(IDisplayClusterCallbacks, FDisplayClusterPresentationPostSynchronization_RHIThread);
+	DECLARE_EVENT_OneParam(IDisplayClusterCallbacks, FDisplayClusterPresentationPostSynchronization_RHIThread, FRHIViewport*);
 	virtual FDisplayClusterPresentationPostSynchronization_RHIThread& OnDisplayClusterPresentationPostSynchronization_RHIThread() = 0;
 
 	/** Called after frame presentation **/

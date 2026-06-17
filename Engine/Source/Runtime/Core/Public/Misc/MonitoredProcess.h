@@ -58,6 +58,17 @@ public:
 	*/
 	CORE_API FMonitoredProcess( const FString& InURL, const FString& InParams, const FString& InWorkingDir, bool InHidden, bool InCreatePipes = true );
 
+	/**
+	 * Helper method for synchronously executing a process and gathering the output
+	 *
+	 * @param InURL The URL of the executable to launch
+	 * @param InParams The command line parameters
+	 * @param OutOutput An array of strings containing the output
+	 * @param Timeout An optional maximum time to wait for the process to exit before cancelling it.
+	 * @return Returns true if the process completed successfully (return code == 0)
+	 */
+	static CORE_API bool RunProcessSynchronous(const FString& InURL, const FString& InParams, TArray<FString>& OutOutput, float Timeout = 0.f);
+
 	/** Destructor. */
 	CORE_API virtual ~FMonitoredProcess();
 

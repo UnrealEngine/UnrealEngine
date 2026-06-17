@@ -31,7 +31,7 @@ FScavengeDatabase::BuildFromFileSyncTasks(const FSyncDirectoryOptions& SyncOptio
 
 	const FPath ExtendedTargetPath = RemoveExtendedPathPrefix(SyncOptions.Target);
 
-	UNSYNC_VERBOSE(L"Scanning '%ls' for usable manifests", SyncOptions.ScavengeRoot.c_str());
+	UNSYNC_VERBOSE(L"Scanning '%ls' for usable manifests", SyncOptions.ScavengeRoot.wstring().c_str());
 
 	for (std::filesystem::recursive_directory_iterator DirIt = RecursiveDirectoryScan(SyncOptions.ScavengeRoot);
 		 DirIt != std::filesystem::recursive_directory_iterator();
@@ -401,7 +401,7 @@ BuildTargetFromScavengedData(FIOWriter&						Output,
 
 			bool bFoundInvalidBlock = false;
 
-			auto ReadCallback = [&Output, &OutScavengedBlocks, &ProgressLogger, &BuildResult, &bFoundInvalidBlock, StrongHasher](
+			auto ReadCallback = [&Output, &OutScavengedBlocks, &LocalSourceFile, &ProgressLogger, &BuildResult, &bFoundInvalidBlock, StrongHasher](
 									FIOBuffer Buffer,
 									uint64	  SourceOffset,
 									uint64	  ReadSize,
@@ -438,7 +438,7 @@ BuildTargetFromScavengedData(FIOWriter&						Output,
 
 				if (bBlockHashOk)
 				{
-					Output.Write(Buffer.GetData(), FirstBlock.TargetOffset, ReadSize);
+					Output.WriteFrom(LocalSourceFile, CopyCommand, Buffer.GetBufferView(), &BuildResult.InSituBytes);
 
 					for (const FNeedBlock& Block : CopyCommand.BlockRange)
 					{

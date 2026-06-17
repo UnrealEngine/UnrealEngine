@@ -3,6 +3,7 @@
 #include "PCGEditorSettings.h"
 #include "PCGEditorCommon.h"
 #include "PCGModule.h"
+#include "PCGSubgraph.h"
 
 #include "EdGraph/EdGraphPin.h"
 #include "PCGSettings.h"
@@ -28,6 +29,7 @@ UPCGEditorSettings::UPCGEditorSettings(const FObjectInitializer& ObjectInitializ
 	SamplerNodeColor = FLinearColor(0.0f, 0.0f, 0.0f);
 	SpawnerNodeColor = FLinearColor(0.0f, 1.0f, 0.69f);
 	SubgraphNodeColor = FLinearColor(1.0f, 0.05f, 0.05f);
+	EmbeddedSubgraphNodeColor = FLinearColor(0.225f, 0.f, 0.f);
 	ParamDataNodeColor = FLinearColor(1.0f, 0.38f, 0.02f);
 	DebugNodeColor = FLinearColor(1.0f, 0.0f, 1.0f);
 	ControlFlowNodeColor = FLinearColor(0.0f, 1.0f, 0.0f);
@@ -48,12 +50,14 @@ UPCGEditorSettings::UPCGEditorSettings(const FObjectInitializer& ObjectInitializ
 	LandscapeDataPinColor = FLinearColor(0.66f, 0.66f, 0.07f);
 	BaseTextureDataPinColor = FLinearColor(0.81f, 0.28f, 0.22f);
 	TextureDataPinColor = FLinearColor(0.79f, 0.08f, 0.01f);
+	DataViewPinColor = FLinearColor(0.69f, 0.92f, 0.23f);
 	RenderTargetDataPinColor = FLinearColor(0.8f, 0.18f, 0.12f);
 	VirtualTextureDataPinColor = FLinearColor(0.8f, 0.48f, 0.22f);
 	VolumeDataPinColor = FLinearColor(0.79f, 0.06f, 0.5f);
 	PrimitiveDataPinColor = FLinearColor(0.22f, 0.05f, 1.0f);
 	DynamicMeshPinColor = FLinearColor(0.42f, 0.25f, 1.0f);
 	StaticMeshResourcePinColor = FLinearColor(0.82f, 0.25f, 0.1f);
+	RawBufferPinColor = FLinearColor(0.6f, 0.7f, 1.0f);
 
 	ParamDataPinColor = FLinearColor(1.0f, 0.38f, 0.02f);
 	UnknownDataPinColor = FLinearColor(0.3f, 0.3f, 0.3f);
@@ -92,7 +96,17 @@ FLinearColor UPCGEditorSettings::GetColor(UPCGSettings* Settings) const
 		case EPCGSettingsType::Spawner:
 			return SpawnerNodeColor;
 		case EPCGSettingsType::Subgraph:
+		{
+			if (UPCGBaseSubgraphSettings* SubGraphSettings = Cast<UPCGBaseSubgraphSettings>(Settings))
+			{
+				if (UPCGGraph* Subgraph = SubGraphSettings->GetSubgraph(); Subgraph && Subgraph->IsEmbeddedSubgraph())
+				{
+					return EmbeddedSubgraphNodeColor;
+				}
+			}
+			
 			return SubgraphNodeColor;
+		}
 		case EPCGSettingsType::Debug:
 			return DebugNodeColor;
 		case EPCGSettingsType::Param:

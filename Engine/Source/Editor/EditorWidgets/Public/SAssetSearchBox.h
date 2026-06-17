@@ -82,6 +82,7 @@ public:
 		, _DelayChangeNotificationsWhileTyping( false )
 		, _MustMatchPossibleSuggestions( false )
 		, _ShowSearchHistory(false)
+		, _SuggestionListHeight(250.f)
 	{}
 
 		/** Where to place the suggestion list */
@@ -123,6 +124,17 @@ public:
 		/** Handler for when the + Button next to a search is clicked */
 		SLATE_EVENT(SFilterSearchBox::FOnSaveSearchClicked, OnSaveSearchClicked)
 
+		/** Height of the suggestion list dropdown */
+		SLATE_ARGUMENT(float, SuggestionListHeight)
+
+		/**
+		 * Optional widget to display on the right side of the search box, after the existing buttons.
+		 * EXPERIMENTAL: This API is subject to change.
+		 */
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		SLATE_ARGUMENT(TSharedPtr<SWidget>, ExtraWidget)
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
@@ -130,6 +142,9 @@ public:
 
 	/** Sets the text string currently being edited */
 	UE_API void SetText(const TAttribute< FText >& InNewText);
+	
+	/** Get the text string currently being edited */
+	UE_API FText GetText() const;
 
 	/** Set or clear the current error reporting information for this search box */
 	UE_API void SetError( const FText& InError );
@@ -185,7 +200,9 @@ private:
 	/** Default implementation of OnAssetSearchBoxSuggestionChosen, if no external implementation is provided */
 	static UE_API FText DefaultSuggestionChosenImpl(const FText& SearchText, const FString& Suggestion);
 
-private:
+	/** Returns the width for the suggestion list */
+	UE_API FOptionalSize GetSuggestionListWidth() const;
+
 	/** The editable text field */
 	TSharedPtr< SFilterSearchBox > InputText;
 

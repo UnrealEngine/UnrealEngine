@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "UObject/WeakObjectPtr.h"
+#include "UObject/WeakInterfacePtr.h"
 #include "Widgets/SCompoundWidget.h"
 
-class UAvaTransitionTree;
+class IAvaTransitionBehavior;
 template <typename OptionType> class SComboBox;
 
 class SAvaTransitionTreeInstancingModeSelector : public SCompoundWidget
@@ -14,7 +14,7 @@ public:
 	SLATE_BEGIN_ARGS(SAvaTransitionTreeInstancingModeSelector){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UAvaTransitionTree* InTransitionTree);
+	void Construct(const FArguments& InArgs, IAvaTransitionBehavior* InTransitionBehavior);
 
 protected:
 	TSharedRef<SWidget> GenerateWidget(FName InItem) const;
@@ -25,7 +25,7 @@ protected:
 	void UpdateItems();
 
 protected:
-	TWeakObjectPtr<UAvaTransitionTree> TransitionTreeWeak;
+	TWeakInterfacePtr<IAvaTransitionBehavior> TransitionBehaviorWeak;
 	TSharedPtr<SComboBox<FName>> Combo;
 	TArray<FName> Items;
 };

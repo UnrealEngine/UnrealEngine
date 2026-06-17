@@ -37,6 +37,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCreateGeometryCollectionFromSourcesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGeometryCollectionToCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBlueprintToCollectionDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAssetRandomSeedDataflowNode);
 	}
 }
 
@@ -541,6 +542,8 @@ void FGeometryCollectionToCollectionDataflowNode::Evaluate(UE::Dataflow::FContex
 FGeometryCollectionToCollectionDataflowNode_v2::FGeometryCollectionToCollectionDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
+	RegisterInputConnection(&GeometryCollection);
+
 	RegisterOutputConnection(&Collection);
 	RegisterOutputConnection(&Materials);
 	RegisterOutputConnection(&InstancedMeshes);
@@ -556,19 +559,20 @@ void FGeometryCollectionToCollectionDataflowNode_v2::Evaluate(UE::Dataflow::FCon
 	TArray<FGeometryCollectionAutoInstanceMesh> OutInstancedMeshes;
 	TArray<FDataflowRootProxyMesh> OutRootProxyMeshes;
 
-	if (GeometryCollection)
+	const TObjectPtr<UGeometryCollection> InGeometryCollection = GetValue(Context, &GeometryCollection);
+	if (InGeometryCollection)
 	{
-		FGeometryCollectionEngineConversion::ConvertGeometryCollectionToGeometryCollection(GeometryCollection, OutCollection, OutMaterials, OutInstancedMeshes);
+		FGeometryCollectionEngineConversion::ConvertGeometryCollectionToGeometryCollection(InGeometryCollection, OutCollection, OutMaterials, OutInstancedMeshes);
 
 		FTransform RootTransform = FTransform::Identity;
-		if (GeometryCollection->GetGeometryCollection())
+		if (InGeometryCollection->GetGeometryCollection())
 		{
-			const GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(*GeometryCollection->GetGeometryCollection());
+			const GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(*InGeometryCollection->GetGeometryCollection());
 			RootTransform = TransformFacade.GetRootTransform();
 		}
 
-		const FGeometryCollectionProxyMeshData& RootProxyData = GeometryCollection->RootProxyData;
-		for (int32 MeshIndex = 0; MeshIndex < GeometryCollection->RootProxyData.ProxyMeshes.Num(); MeshIndex++)
+		const FGeometryCollectionProxyMeshData& RootProxyData = InGeometryCollection->RootProxyData;
+		for (int32 MeshIndex = 0; MeshIndex < InGeometryCollection->RootProxyData.ProxyMeshes.Num(); MeshIndex++)
 		{
 			FDataflowRootProxyMesh RootProxyMesh;
 			RootProxyMesh.Mesh = RootProxyData.ProxyMeshes[MeshIndex];
@@ -705,4 +709,34 @@ void FBlueprintToCollectionDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Con
 	SetValue(Context, MoveTemp(OutMaterials), &Materials);
 	SetValue(Context, MoveTemp(OutInstancedMeshes), &InstancedMeshes);
 	SetValue(Context, MoveTemp(OutRootProxyMeshes), &RootProxyMeshes);
+}
+
+// ===========================================================================================================================
+
+FAssetRandomSeedDataflowNode::FAssetRandomSeedDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Seed);
+	RegisterOutputConnection(&RandomSeed);
+}
+
+void FAssetRandomSeedDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&RandomSeed))
+	{
+		const int32 InSeed = GetValue(Context, &Seed);
+
+		if (const UE::Dataflow::FEngineContext* EngineContext = Context.AsType<UE::Dataflow::FEngineContext>())
+		{
+			if (EngineContext->Owner)
+			{
+				const int32 HashVal = (int32)HashCombine(GetTypeHash(EngineContext->Owner->GetPathName()) + GetTypeHash(InSeed));
+				SetValue(Context, HashVal, &RandomSeed);
+
+				return;
+			}	
+		}
+
+		SetValue(Context, InSeed, &RandomSeed);
+	}
 }

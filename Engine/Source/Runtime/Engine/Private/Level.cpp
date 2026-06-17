@@ -85,6 +85,7 @@ Level.cpp: Level-related functions
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Components/UnregisterComponentContext.h"
+#include "UObject/UObjectGlobalsInternal.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Level)
 
@@ -139,6 +140,12 @@ static FAutoConsoleVariableRef CVarAllowIncrementalPreUnregisterComponents(
 	TEXT("LevelStreaming.AllowIncrementalPreUnregisterComponents"),
 	GAllowIncrementalPreUnregisterComponents,
 	TEXT("Whether to allow level streaming incremental pre-unregistration of actor components."));
+
+bool GUnregisterTickFunctionsOnClearLevelComponents = true;
+static FAutoConsoleVariableRef CVarUnregisterTickFunctionsOnClearLevelComponents(
+	TEXT("s.UnregisterTickFunctionsOnClearLevelComponents"),
+	GUnregisterTickFunctionsOnClearLevelComponents,
+	TEXT("Whether to also unregister actor tick functions when clearing level components"));
 
 #if WITH_EDITOR
 
@@ -228,7 +235,7 @@ void FActorFolderSet::Add(UActorFolder* InActorFolder)
 		{
 			if (AddedFolderPath.IsEqual(Folder->GetPath(), ENameCase::IgnoreCase))
 			{
-				UE_LOG(LogLevel, Error, TEXT("Adding duplicate actor folder %s with path %s."), *InActorFolder->GetName(), *AddedFolderPath.ToString());
+				UE_LOGF(LogLevel, Error, "Adding duplicate actor folder %ls with path %ls.", *InActorFolder->GetName(), *AddedFolderPath.ToString());
 				break;
 			}
 		}
@@ -608,13 +615,13 @@ void ULevel::CleanupLevel(bool bCleanupResources, bool bUnloadFromEditor)
 			if (bInClearStandaloneFlag || bTrashPackage)
 			{
 				// Clear RF_Standalone flag on objects in package
-				ForEachObjectWithPackage(InPackage, [](UObject* Object) { Object->ClearFlags(RF_Standalone); return true; }, false);
+				ForEachObjectWithPackage(InPackage, [](UObject* Object) { Object->ClearFlags(RF_Standalone); return true; }, EGetObjectsFlags::None);
 			}
 #endif
 			if (bTrashPackage && (InPackage != GetTransientPackage()))
 			{
 				// Rename package to make sure it won't be reused
-				FLevelStreamingGCHelper::TrashPackage(InPackage);
+				TrashObject(InPackage);
 			}
 		}
 	};
@@ -636,7 +643,7 @@ void ULevel::CleanupLevel(bool bCleanupResources, bool bUnloadFromEditor)
 			{
 				ProcessPackage(ObjectPackage, true);
 			}
-		}, /*bIncludeNestedObjects*/ true);
+		}, EGetObjectsFlags::IncludeNestedObjects);
 	}
 #endif
 }
@@ -644,6 +651,14 @@ void ULevel::CleanupLevel(bool bCleanupResources, bool bUnloadFromEditor)
 void ULevel::PostInitProperties()
 {
 	Super::PostInitProperties();
+
+#if WITH_EDITOR
+	using namespace UE::Editor::DataStorage;
+	if (ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+	{
+		Compatibility->AddCompatibleObject(this);
+	}
+#endif // WITH_EDITOR
 
 	// Initialize LevelBuildDataId to something unique, in case this is a new ULevel
 	if(!IsTemplate())
@@ -1018,7 +1033,7 @@ void ULevel::AddLoadedActors(const TArray<AActor*>& ActorList, const FTransform*
 		}
 	}
 
-	FScopedSlowTask SlowTask(ActorsQueue.Num() * 3, LOCTEXT("RegisteringActors", "Registering actors..."));
+	FScopedSlowTask SlowTask(ActorsQueue.Num() * 2 + (bAreComponentsCurrentlyRegistered ? ActorsQueue.Num() : 0), LOCTEXT("RegisteringActors", "Registering actors..."));
 	SlowTask.MakeDialogDelayed(1.0f);
 
 	OnLoadedActorAddedToLevelPreEvent.Broadcast(ActorsQueue);
@@ -1047,18 +1062,18 @@ void ULevel::AddLoadedActors(const TArray<AActor*>& ActorList, const FTransform*
 	}
 
 	// Rerun construction scripts
-	for (AActor* Actor : ActorsQueue)
+	if (bAreComponentsCurrentlyRegistered)
 	{
-		// RegisterAllComponents/RerunConstructionScripts can destroy child actors
-		if (IsValid(Actor))
+		for (AActor* Actor : ActorsQueue)
 		{
-			if (bAreComponentsCurrentlyRegistered)
+			// RegisterAllComponents/RerunConstructionScripts can destroy child actors
+			if (IsValid(Actor))
 			{
 				Actor->RerunConstructionScripts();
 			}
-		}
 
-		SlowTask.EnterProgressFrame(1);
+			SlowTask.EnterProgressFrame(1);
+		}
 	}
 
 	using namespace UE::Editor::DataStorage;
@@ -1199,7 +1214,6 @@ void ULevel::RemoveLoadedActors(const TArray<AActor*>& ActorList, const FTransfo
 		// UnregisterAllComponents can destroy child actors
 		if (IsValid(Actor))
 		{
-			Actor->DetachFromActor(FDetachmentTransformRules(EDetachmentRule::KeepWorld, /*bCallModify=*/false));
 			Actor->UnregisterAllComponents();
 			Actor->RegisterAllActorTickFunctions(false, true);
 			Actor->OnLoadedActorRemovedFromLevel();
@@ -1359,7 +1373,7 @@ void ULevel::PostLoad()
 			if (Linker && Linker->IsPackageRelocated())
 			{
 				const FString LevelPackageName = GetPackage()->GetName();
-				UE_LOG(LogLevel, Error, TEXT("The level %s was moved on disk without the editor knowing it. This might cause some loading issues and some saving issue like an actor potentialy stomping the file of another actor."), *LevelPackageName);
+				UE_LOGF(LogLevel, Error, "The level %ls was moved on disk without the editor knowing it. This might cause some loading issues and some saving issue like an actor potentialy stomping the file of another actor.", *LevelPackageName);
 
 				if (GIsEditor)
 				{
@@ -1447,9 +1461,9 @@ void ULevel::PostLoad()
 								bFoundActor = true;
 							}
 							return true;
-						}, false);
+						}, EGetObjectsFlags::None);
 
-					UE_CLOG(!bFoundActor, LogLevel, Error, TEXT("Failed to load Actor for External Actor Package %s"), *ActorPackageName);
+					UE_CLOGF(!bFoundActor, LogLevel, Error, "Failed to load Actor for External Actor Package %ls", *ActorPackageName);
 				}
 			}
 		}
@@ -1490,11 +1504,11 @@ void ULevel::PostLoad()
 			// If there is already something there with that name, rename it to something else.
 			if (UObject* ExistingObject = StaticFindObject(nullptr, LevelScriptBlueprint->GetOuter(), *OuterWorld->GetName()))
 			{
-				ExistingObject->Rename(nullptr, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+				ExistingObject->Rename(nullptr, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 			}
 
 			// Use LevelScriptBlueprint->GetOuter() instead of NULL to make sure the generated top level objects are moved appropriately
-			LevelScriptBlueprint->Rename(*OuterWorld->GetName(), LevelScriptBlueprint->GetOuter(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_SkipGeneratedClasses);
+			LevelScriptBlueprint->Rename(*OuterWorld->GetName(), LevelScriptBlueprint->GetOuter(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_SkipGeneratedClasses | REN_AllowPackageLinkerMismatch);
 		}
 	}
 
@@ -1590,6 +1604,13 @@ void ULevel::ClearLevelComponents()
 		if (Actor)
 		{
 			Actor->UnregisterAllComponents();
+
+			if(GUnregisterTickFunctionsOnClearLevelComponents)
+			{
+				// Match tick function unregistration in IncrementalUnregisterComponents to ensure the same behaviour
+				// when incremental unregister is not permitted.
+				Actor->RegisterAllActorTickFunctions(false, false);
+			}
 		}
 	}
 	bIncrementalUnregisterComponentsCompleted = false;
@@ -1606,6 +1627,14 @@ void ULevel::BeginDestroy()
 		IStreamingManager::Get().RemoveLevel( this );
 	}
 
+#if WITH_EDITOR
+	using namespace UE::Editor::DataStorage;
+	if (ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+	{
+		Compatibility->RemoveCompatibleObject(this);
+	}
+#endif // WITH_EDITOR
+	
 	Super::BeginDestroy();
 
 	// Remove this level from its OwningWorld's collection
@@ -1715,7 +1744,7 @@ static void SortActorsHierarchy(TArray<TObjectPtr<AActor>>& Actors, ULevel* Leve
 				}
 				else
 				{
-					UE_LOG(LogLevel, Warning, TEXT("Detected duplicate WorldSettings actor - UE-62934"));
+					UE_LOGF(LogLevel, Warning, "Detected duplicate WorldSettings actor - UE-62934");
 				}
 			}
 			// The default brush is expected to be the second element in the sorted Actors array
@@ -1738,7 +1767,7 @@ static void SortActorsHierarchy(TArray<TObjectPtr<AActor>>& Actors, ULevel* Leve
 					}
 					VisitedActorLoop += Actor->GetName();
 
-					UE_LOG(LogLevel, Warning, TEXT("Found loop in attachment hierarchy: %s"), *VisitedActorLoop);
+					UE_LOGF(LogLevel, Warning, "Found loop in attachment hierarchy: %ls", *VisitedActorLoop);
 					// Once we find a loop, depth is mostly meaningless, so we'll treat the "end" of the loop as 0
 				}
 				else
@@ -1788,7 +1817,7 @@ static void SortActorsHierarchy(TArray<TObjectPtr<AActor>>& Actors, ULevel* Leve
 	const double ElapsedTime = FPlatformTime::Seconds() - StartTime;
 	if (ElapsedTime > 1.0 && !FApp::IsUnattended())
 	{
-		UE_LOG(LogLevel, Warning, TEXT("SortActorsHierarchy(%s) took %f seconds (CalcAttachDepth: %f StableSort: %f)"), Level ? *GetNameSafe(Level->GetOutermost()) : TEXT("??"), ElapsedTime, CalcAttachDepthTime, StableSortTime);
+		UE_LOGF(LogLevel, Warning, "SortActorsHierarchy(%ls) took %f seconds (CalcAttachDepth: %f StableSort: %f)", Level ? *GetNameSafe(Level->GetOutermost()) : TEXT("??"), ElapsedTime, CalcAttachDepthTime, StableSortTime);
 	}
 
 	// Since all the null entries got sorted to the end, lop them off right now
@@ -1836,7 +1865,6 @@ void ULevel::IncrementalUpdateComponents(int32 NumComponentsToUpdate, bool bReru
 	Context.SetIncrementalUpdateTimeout(InContext ? InContext->GetIncrementalUpdateTimeout() : UE::FTimeout::AlwaysExpired());
 	Context.SetIncrementalUpdateNumComponentsToUpdate(NumComponentsToUpdate);
 	Context.SetIncrementalUpdateAddPrimitiveBatchSize(InContext ? InContext->GetIncrementalUpdateAddPrimitiveBatchSize() : 0);
-	Context.SetAsyncRegisterLevelContext(AsyncRegisterLevelContext.Get());
 
 	bool bAllowLoop;
 	do
@@ -1896,7 +1924,6 @@ void ULevel::IncrementalUpdateComponents(int32 NumComponentsToUpdate, bool bReru
 #endif
 
 		case EIncrementalComponentState::Finalize:
-			check(!AsyncRegisterLevelContext.IsValid() || !AsyncRegisterLevelContext->HasRemainingWork());
 			IncrementalComponentState = EIncrementalComponentState::Init;
 			CurrentActorIndexForIncrementalUpdate = 0;
 			bAreComponentsCurrentlyRegistered = true;
@@ -1958,17 +1985,6 @@ bool ULevel::IncrementalPreRegisterComponents(FRegisterComponentContext& Context
 		return true;
 	}
 	return false;
-}
-
-void ULevel::CreateAsyncRegisterLevelContext()
-{
-	check(!AsyncRegisterLevelContext.IsValid());
-	AsyncRegisterLevelContext = FAsyncRegisterLevelContext::CreateInstance(this);
-}
-
-void ULevel::DestroyAsyncRegisterLevelContext()
-{
-	AsyncRegisterLevelContext.Reset();
 }
 
 bool ULevel::IncrementalRegisterComponents(FRegisterComponentContext& Context)
@@ -2099,13 +2115,15 @@ bool ULevel::IncrementalRunConstructionScripts(bool bProcessAllActors)
 
 bool ULevel::IncrementalPreUnregisterComponents(FUnregisterComponentContext& Context)
 {
-	auto ProcessPreUnregisteringComponents = [this]()
+	const bool bWaitForCompletion = Context.GetIncrementalRemoveTimeout().WillNeverExpire();
+
+	auto ProcessPreUnregisteringComponents = [this, bWaitForCompletion]()
 	{
 		if (HasPreUnregisteringComponents())
 		{
 			if (FPhysScene* PhysScene = OwningWorld->GetPhysicsScene())
 			{
-				PhysScene->ProcessAsyncPhysicsStateJobs();
+				PhysScene->ProcessAsyncPhysicsStateJobs(bWaitForCompletion);
 			}
 		}
 	};
@@ -2153,7 +2171,6 @@ bool ULevel::IncrementalUnregisterComponents(int32 NumComponentsToUnregister, FU
 
 	if (bIncrementalUnregisterComponentsCompleted)
 	{
-		check(bIncrementalUnregisterComponents);
 		check(IncrementalUnregisterComponentState == EIncrementalUnregisterComponentState::Init);
 		return true;
 	}
@@ -2164,7 +2181,7 @@ bool ULevel::IncrementalUnregisterComponents(int32 NumComponentsToUnregister, FU
 		return NetMode == NM_DedicatedServer;
 	};
 
-	auto IncrementalUnregisterComponentsInternal = [this, NumComponentsToUnregister]()
+	auto IncrementalUnregisterComponentsInternal = [this, NumComponentsToUnregister, bIncrementalUnregisterComponents]()
 	{
 		// Find next valid actor to process components unregistration
 		int32 NumComponentsUnregistered = 0;
@@ -2182,7 +2199,7 @@ bool ULevel::IncrementalUnregisterComponents(int32 NumComponentsToUnregister, FU
 				Actor->RegisterAllActorTickFunctions(false, false);
 			}
 			CurrentActorIndexForUnregisterComponents++;
-			if (NumComponentsUnregistered > NumComponentsToUnregister)
+			if (bIncrementalUnregisterComponents && NumComponentsUnregistered > NumComponentsToUnregister)
 			{
 				break;
 			}
@@ -2198,6 +2215,11 @@ bool ULevel::IncrementalUnregisterComponents(int32 NumComponentsToUnregister, FU
 
 	FUnregisterComponentContext LocalContext(OwningWorld);
 	FUnregisterComponentContext& Context = InContext ? *InContext : LocalContext;
+	if (!bIncrementalUnregisterComponents)
+	{
+		Context.SetIncrementalRemoveTimeout(UE::FTimeout::Never());
+	}
+
 	bool bAllowLoop;
 	do
 	{
@@ -2594,7 +2616,7 @@ uint16 ULevel::RegisterStreamableTexture(UTexture* InTexture)
 			// Detect that another texture with the same guid was registered
 			int32 Index = StreamingTextures.Find(*InTexture->GetPathName());
 			check(Index == INDEX_NONE);
-			UE_LOG(LogLevel, Warning, TEXT("Another streamable texture %s was already registered with the same guid. Texture %s needs to be resaved."), *StreamingTextures[ExistingTextureIndex].ToString(), *InTexture->GetPathName());
+			UE_LOGF(LogLevel, Warning, "Another streamable texture %ls was already registered with the same guid. Texture %ls needs to be resaved.", *StreamingTextures[ExistingTextureIndex].ToString(), *InTexture->GetPathName());
 			InTexture->Modify();
 			InTexture->SetLightingGuid();
 		}
@@ -2615,8 +2637,8 @@ uint16 ULevel::RegisterStreamableTexture(const FString& InTextureName, const FGu
 	const int32 TextureGuidIndex = StreamingTextureGuids.Find(InTextureGuid);
 	if (TextureNameIndex != TextureGuidIndex)
 	{
-		UE_CLOG(TextureNameIndex != INDEX_NONE, LogLevel, Warning, TEXT("Failed to register streamable texture Name = %s Guid = %s: An entry already exists for this Name with a different Guid = %s. Consider rebuilding texture streaming."), *InTextureName, *InTextureGuid.ToString(), *StreamingTextureGuids[TextureNameIndex].ToString());
-		UE_CLOG(TextureGuidIndex != INDEX_NONE, LogLevel, Warning, TEXT("Failed to register streamable texture Name = %s Guid = %s: An entry already exists for this Guid with a different Name = %s. Consider modifying & resaving one of these textures (will change its guid) and rebuilding texture streaming."), *InTextureName, *InTextureGuid.ToString(), *StreamingTextures[TextureGuidIndex].ToString());
+		UE_CLOGF(TextureNameIndex != INDEX_NONE, LogLevel, Warning, "Failed to register streamable texture Name = %ls Guid = %ls: An entry already exists for this Name with a different Guid = %ls. Consider rebuilding texture streaming.", *InTextureName, *InTextureGuid.ToString(), *StreamingTextureGuids[TextureNameIndex].ToString());
+		UE_CLOGF(TextureGuidIndex != INDEX_NONE, LogLevel, Warning, "Failed to register streamable texture Name = %ls Guid = %ls: An entry already exists for this Guid with a different Name = %ls. Consider modifying & resaving one of these textures (will change its guid) and rebuilding texture streaming.", *InTextureName, *InTextureGuid.ToString(), *StreamingTextures[TextureGuidIndex].ToString());
 		return InvalidRegisteredStreamableTexture;
 	}
 	else if (TextureNameIndex != INDEX_NONE)
@@ -2686,13 +2708,6 @@ void ULevel::PreEditUndo()
 	if (!IsUsingExternalActors())
 	{
 		Super::PreEditUndo();
-		// Since package don't record their package flag in transaction, sync the level package dynamic import flag
-		GetPackage()->ClearPackageFlags(PKG_DynamicImports);
-	}
-	else
-	{
-		// Since package don't record their package flag in transaction, sync the level package dynamic import flag
-		GetPackage()->SetPackageFlags(PKG_DynamicImports);
 	}
 
 	// Detach existing model components.  These are left in the array, so they are saved for undoing the undo.
@@ -2764,7 +2779,7 @@ void ULevel::PostEditUndo()
 		{
 			Actors.Add(InnerActor);
 		}
-	}, /*bIncludeNestedObjects*/ false, /*ExclusionFlags*/ RF_NoFlags, /* InternalExclusionFlags */ EInternalObjectFlags::Garbage);
+	}, EGetObjectsFlags::None, /*ExclusionFlags*/ RF_NoFlags, /* InternalExclusionFlags */ EInternalObjectFlags::Garbage);
 
 	MarkLevelBoundsDirty();
 }
@@ -2791,6 +2806,12 @@ void ULevel::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 		}
 	}
 } 
+
+FName ULevel::GetCookPackageName() const
+{
+	UWorldPartitionRuntimeCell* Cell = WorldPartitionRuntimeCell.Get();
+	return Cell ? Cell->GetCookPackageName() : NAME_None;
+}
 
 #endif // WITH_EDITOR
 
@@ -2845,7 +2866,7 @@ namespace LevelAssetRegistryHelper
 bool ULevel::GetIsLevelPartitionedFromAsset(const FAssetData& Asset)
 {
 	FString LevelIsPartitionedStr;
-	static const FName NAME_LevelIsPartitioned(TEXT("LevelIsPartitioned"));
+	static const FName NAME_LevelIsPartitioned("LevelIsPartitioned");
 	if (Asset.GetTagValue(NAME_LevelIsPartitioned, LevelIsPartitionedStr))
 	{
 		check(LevelIsPartitionedStr == TEXT("1"));
@@ -2865,7 +2886,7 @@ bool ULevel::GetIsLevelPartitionedFromPackage(FName LevelPackage)
 bool ULevel::GetIsLevelUsingExternalActorsFromAsset(const FAssetData& Asset)
 {
 	FString LevelIsUsingExternalActorsStr;
-	static const FName NAME_LevelIsUsingExternalActors(TEXT("LevelIsUsingExternalActors"));
+	static const FName NAME_LevelIsUsingExternalActors("LevelIsUsingExternalActors");
 	if (Asset.GetTagValue(NAME_LevelIsUsingExternalActors, LevelIsUsingExternalActorsStr))
 	{
 		check(LevelIsUsingExternalActorsStr == TEXT("1"));
@@ -2885,7 +2906,7 @@ bool ULevel::GetIsLevelUsingExternalActorsFromPackage(FName LevelPackage)
 bool ULevel::GetIsLevelUsingActorsDescsFromAsset(const FAssetData& Asset)
 {
 	FString ActorsMetaDataStr;
-	static FName NAME_ActorsMetaData(TEXT("ActorsMetaData"));
+	static FName NAME_ActorsMetaData("ActorsMetaData");
 	if (Asset.GetTagValue(NAME_ActorsMetaData, ActorsMetaDataStr))
 	{
 		return true;
@@ -2904,7 +2925,7 @@ bool ULevel::GetIsLevelUsingActorsDescsFromPackage(FName LevelPackage)
 bool ULevel::GetIsUsingActorFoldersFromAsset(const FAssetData& Asset)
 {
 	FString LevelIsUsingActorFoldersStr;
-	static const FName NAME_LevelIsUsingActorFolders(TEXT("LevelIsUsingActorFolders"));
+	static const FName NAME_LevelIsUsingActorFolders("LevelIsUsingActorFolders");
 	if (Asset.GetTagValue(NAME_LevelIsUsingActorFolders, LevelIsUsingActorFoldersStr))
 	{
 		check(LevelIsUsingActorFoldersStr == TEXT("1"));
@@ -2924,7 +2945,7 @@ bool ULevel::GetIsUsingActorFoldersFromPackage(FName LevelPackage)
 bool ULevel::GetIsStreamingDisabledFromAsset(const FAssetData& Asset)
 {
 	FString LevelHasStreamingDisabledStr;
-	static const FName NAME_LevelHasStreamingDisabled(TEXT("LevelHasStreamingDisabled"));
+	static const FName NAME_LevelHasStreamingDisabled("LevelHasStreamingDisabled");
 	if (Asset.GetTagValue(NAME_LevelHasStreamingDisabled, LevelHasStreamingDisabledStr))
 	{
 		check(LevelHasStreamingDisabledStr == TEXT("1"));
@@ -2936,7 +2957,7 @@ bool ULevel::GetIsStreamingDisabledFromAsset(const FAssetData& Asset)
 bool ULevel::GetWorldExternalActorsReferencesFromAsset(const FAssetData& Asset, TArray<FGuid>& OutWorldExternalActorsReferences)
 {
 	FString WorldExternalActorsReferencesStr;
-	static const FName NAME_WorldExternalActorsReferences(TEXT("WorldExternalActorsReferences"));
+	static const FName NAME_WorldExternalActorsReferences("WorldExternalActorsReferences");
 	if (Asset.GetTagValue(NAME_WorldExternalActorsReferences, WorldExternalActorsReferencesStr))
 	{
 		TArray<FString> WorldReferencesStr;
@@ -2981,10 +3002,10 @@ bool ULevel::GetWorldExternalActorsReferencesFromPackage(FName LevelPackage, TAr
 bool ULevel::GetLevelBoundsFromAsset(const FAssetData& Asset, FBox& OutLevelBounds)
 {
 	FString LevelBoundsLocationStr;
-	static const FName NAME_LevelBoundsLocation(TEXT("LevelBoundsLocation"));
+	static const FName NAME_LevelBoundsLocation("LevelBoundsLocation");
 
 	FString LevelBoundsExtentStr;
-	static const FName NAME_LevelBoundsExtent(TEXT("LevelBoundsExtent"));
+	static const FName NAME_LevelBoundsExtent("LevelBoundsExtent");
 
 	if (Asset.GetTagValue(NAME_LevelBoundsLocation, LevelBoundsLocationStr) &&
 		Asset.GetTagValue(NAME_LevelBoundsExtent, LevelBoundsExtentStr))
@@ -3012,7 +3033,7 @@ bool ULevel::GetLevelBoundsFromPackage(FName LevelPackage, FBox& OutLevelBounds)
 
 FVector ULevel::GetLevelInstancePivotOffsetFromAsset(const FAssetData& Asset)
 {
-	static const FName NAME_LevelInstancePivotOffset(TEXT("LevelInstancePivotOffset"));
+	static const FName NAME_LevelInstancePivotOffset("LevelInstancePivotOffset");
 	FString LevelInstancePivotOffsetStr;
 	if (Asset.GetTagValue(NAME_LevelInstancePivotOffset, LevelInstancePivotOffsetStr))
 	{
@@ -3405,7 +3426,7 @@ void ULevel::FixupActorFolders()
 				UActorFolder* NewParent = DuplicateFolders.FindChecked(FolderToDelete);
 				// First move duplicate folder under the single folder we keep. Use a unique name to avoid dealing with name clash
 				const FFolder OldFolder = FolderToDelete->GetFolder();
-				UE_LOG(LogLevel, Log, TEXT("Merging duplicate actor folder %s."), *OldFolder.GetPath().ToString());
+				UE_LOGF(LogLevel, Log, "Merging duplicate actor folder %ls.", *OldFolder.GetPath().ToString());
 
 				// Since we can't rename to a dest with the same parent hierarchy, do it in 2 passes.
 				// For example: If we want to rename A/B to A/B/B_Dup123, we need to :
@@ -3468,7 +3489,7 @@ void ULevel::OnLevelLoaded()
 		bIsMapBuildDataOwner = (OwningLevel == this);
 	}
 
-	// 1. Cook commandlet does it's own UWorldPartition::Initialize call in FWorldPartitionCookPackageSplitter::GetGenerateList
+	// 1. Cook commandlet does its own UWorldPartition::Initialize call in FWorldPartitionCookPackageSplitter::GetGenerateList
 	// 2. Do not Initialize if World doesn't have a UWorldPartitionSubsystem
 	if (!IsRunningCookCommandlet() && OwningWorld->HasSubsystem<UWorldPartitionSubsystem>())
 	{
@@ -3487,7 +3508,7 @@ void ULevel::OnLevelLoaded()
 			const bool bInitializeForEditor = !bIsOwningWorldGameWorld;
 			const bool bInitializeForGame = bIsOwningWorldGameWorld;
 
-			UE_LOG(LogWorldPartition, Log, TEXT("ULevel::OnLevelLoaded(%s)(bIsOwningWorldGameWorld=%d, bIsOwningWorldPartitioned=%d, InitializeForMainWorld=%d, InitializeForEditor=%d, InitializeForGame=%d)"), 
+			UE_LOGF(LogWorldPartition, Log, "ULevel::OnLevelLoaded(%ls)(bIsOwningWorldGameWorld=%d, bIsOwningWorldPartitioned=%d, InitializeForMainWorld=%d, InitializeForEditor=%d, InitializeForGame=%d)", 
 				*GetTypedOuter<UWorld>()->GetName(), bIsOwningWorldGameWorld ? 1 : 0, bIsOwningWorldPartitioned ? 1 : 0, bIsMainWorldLevel ? 1 : 0, bInitializeForEditor ? 1 : 0, bInitializeForGame ? 1 : 0);
 
 			if (bIsMainWorldLevel || bInitializeForEditor)
@@ -3540,9 +3561,9 @@ void ULevel::BuildStreamingData(UWorld* World, ULevel* TargetLevel/*=NULL*/, UTe
 		//@todo : handle UpdateSpecificTextureOnly
 	}
 
-	UE_LOG(LogLevel, Verbose, TEXT("ULevel::BuildStreamingData took %.3f seconds."), FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(LogLevel, Verbose, "ULevel::BuildStreamingData took %.3f seconds.", FPlatformTime::Seconds() - StartTime);
 #else
-	UE_LOG(LogLevel, Fatal,TEXT("ULevel::BuildStreamingData should not be called on a console"));
+	UE_LOGF(LogLevel, Fatal,"ULevel::BuildStreamingData should not be called on a console");
 #endif
 }
 
@@ -3855,7 +3876,7 @@ void ULevel::RouteActorInitialize(int32 NumActorsToProcess)
 						Actor->PostInitializeComponents();
 						if (!Actor->IsActorInitialized() && IsValidChecked(Actor))
 						{
-							UE_LOG(LogActor, Fatal, TEXT("%s failed to route PostInitializeComponents. Please call Super::PostInitializeComponents() in your <className>::PostInitializeComponents() function."), *Actor->GetFullName());
+							UE_LOGF(LogActor, Fatal, "%ls failed to route PostInitializeComponents. Please call Super::PostInitializeComponents() in your <className>::PostInitializeComponents() function.", *Actor->GetFullName());
 						}
 					}
 				}
@@ -4204,15 +4225,6 @@ bool ULevel::IsUsingExternalActors() const
 void ULevel::SetUseExternalActors(bool bEnable)
 {
 	bUseExternalActors = bEnable;
-	UPackage* LevelPackage = GetPackage();
-	if (bEnable)
-	{
-		LevelPackage->SetPackageFlags(PKG_DynamicImports);
-	}
-	else
-	{
-		LevelPackage->ClearPackageFlags(PKG_DynamicImports);
-	}
 	CreateOrUpdateActorFolders();
 }
 
@@ -4300,7 +4312,7 @@ bool ULevel::SetUseActorFolders(bool bInEnabled, bool bInInteractiveMode)
 
 	if (!bInEnabled)
 	{
-		UE_LOG(LogLevel, Warning, TEXT("Disabling actor folder objects is not supported."));
+		UE_LOGF(LogLevel, Warning, "Disabling actor folder objects is not supported.");
 		if (bInteractiveMode)
 		{
 			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("DisableActorFoldersNotSupported", "Disabling actor folder objects is not supported."));
@@ -4318,7 +4330,7 @@ bool ULevel::SetUseActorFolders(bool bInEnabled, bool bInInteractiveMode)
 			{
 				FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("UseCommandletForActorFoldersOnWorldPartition", "Enabling actor folder objects on a partitioned world requires using the WorldPartitionBuilderCommandlet with the WorldPartitionResaveActorsBuilder (see log for details)."));
 			}
-			UE_LOG(LogLevel, Warning, TEXT("To enable actor folder objects, run WorldPartitionBuilderCommandlet with these options: '-Builder=WorldPartitionResaveActorsBuilder -EnableActorFolders'"));
+			UE_LOGF(LogLevel, Warning, "To enable actor folder objects, run WorldPartitionBuilderCommandlet with these options: '-Builder=WorldPartitionResaveActorsBuilder -EnableActorFolders'");
 			return false;
 		}
 	}
@@ -4333,7 +4345,7 @@ bool ULevel::SetUseActorFolders(bool bInEnabled, bool bInInteractiveMode)
 		{
 			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("UseActorFoldersSaveMap", "You need to save the level before enabling the `Use Actor Folder Objects` option."));
 		}
-		UE_LOG(LogLevel, Warning, TEXT("You need to save the level before enabling the `Use Actor Folder Objects` option."));
+		UE_LOGF(LogLevel, Warning, "You need to save the level before enabling the `Use Actor Folder Objects` option.");
 		return false;
 	}
 
@@ -4724,7 +4736,7 @@ ULevelScriptBlueprint* ULevel::GetLevelScriptBlueprint(bool bDontCreate)
 		// If there is already something there with that name, rename it to something else.
 		if (UObject* ExistingObject = StaticFindObject(nullptr, this, *LevelScriptName))
 		{
-			ExistingObject->Rename(nullptr, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+			ExistingObject->Rename(nullptr, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 		}
 
 		// If no blueprint is found, create one. 
@@ -5056,7 +5068,7 @@ void ULevel::RepairLevelScript()
 
 		if (!SiblingLSAs.IsEmpty())
 		{
-			UE_LOG(LogLevel, Error, TEXT("Detected more than one LevelScriptActor in map '%s'. This can lead to duplicate level blueprint operations during play."), *GetPathName());
+			UE_LOGF(LogLevel, Error, "Detected more than one LevelScriptActor in map '%ls'. This can lead to duplicate level blueprint operations during play.", *GetPathName());
 
 			FNotificationInfo Info(LOCTEXT("MultipleLSAsPopupTitle", "Map Corruption: Multiple Level Script Actors"));
 			Info.ExpireDuration = 10.0f;
@@ -5126,7 +5138,7 @@ void ULevel::RegenerateLevelScriptActor()
 	}
 	else
 	{
-		UE_LOG(LogLevel, Error, TEXT("Skipped regeneration of LevelScriptActor due to blueprint '%s' having no spawnable class. A probable cause is that the blueprint is deriving from an invalid class, and may not function."), *LevelScriptBlueprint->GetName());
+		UE_LOGF(LogLevel, Error, "Skipped regeneration of LevelScriptActor due to blueprint '%ls' having no spawnable class. A probable cause is that the blueprint is deriving from an invalid class, and may not function.", *LevelScriptBlueprint->GetName());
 	}
 }
 
@@ -5142,7 +5154,7 @@ void ULevel::RemoveExtraLevelScriptActors()
 			{
 				for (ALevelScriptActor* LSA : ExtraLSAs)
 				{
-					UE_LOG(LogLevel, Log, TEXT("Deleting extra LevelScriptActor: %s"), *LSA->GetPathName());
+					UE_LOGF(LogLevel, Log, "Deleting extra LevelScriptActor: %ls", *LSA->GetPathName());
 					EditorActorSubsystem->DestroyActor(LSA);
 				}
 			}

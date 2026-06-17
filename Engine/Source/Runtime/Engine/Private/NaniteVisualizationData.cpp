@@ -69,6 +69,7 @@ void FNaniteVisualizationData::Initialize()
 		AddVisualizationMode(TEXT("Voxels"), LOCTEXT("Voxels", "Voxels"), FModeType::Advanced, NANITE_VISUALIZE_VOXELS, false);
 		AddVisualizationMode(TEXT("Assemblies"), LOCTEXT("Assemblies", "Assemblies"), FModeType::Advanced, NANITE_VISUALIZE_ASSEMBLIES, false);
 		AddVisualizationMode(TEXT("Skinning"), LOCTEXT("Skinning", "Skinning"), FModeType::Advanced, NANITE_VISUALIZE_SKINNING, false);
+		AddVisualizationMode(TEXT("Curves"), LOCTEXT("Curves", "Curves"), FModeType::Advanced, NANITE_VISUALIZE_CURVES, false);
 
 		ConfigureConsoleCommand();
 
@@ -82,7 +83,7 @@ void FNaniteVisualizationData::ConfigureConsoleCommand()
 	for (TModeMap::TConstIterator It = ModeMap.CreateConstIterator(); It; ++It)
 	{
 		const FModeRecord& Record = It.Value();
-		AvailableVisualizationModes += FString(TEXT("\n  "));
+		AvailableVisualizationModes += FString("\n  ");
 		AvailableVisualizationModes += Record.ModeString;
 	}
 
@@ -199,7 +200,7 @@ bool FNaniteVisualizationData::Update(const FName& InViewMode)
 
 					if (!Left.IsEmpty() && ModeID == INDEX_NONE)
 					{
-						UE_LOG(LogNaniteVisualization, Warning, TEXT("Unknown Nanite visualization mode '%s'"), *Left);
+						UE_LOGF(LogNaniteVisualization, Warning, "Unknown Nanite visualization mode '%ls'", *Left);
 					}
 					else
 					{
@@ -239,7 +240,7 @@ bool FNaniteVisualizationData::Update(const FName& InViewMode)
 					{
 						if (ConsoleVisualizationMode != CurrentConsoleVisualizationMode)
 						{
-							UE_LOG(LogNaniteVisualization, Warning, TEXT("Unknown Nanite visualization mode '%s'"), *ConsoleVisualizationMode);
+							UE_LOGF(LogNaniteVisualization, Warning, "Unknown Nanite visualization mode '%ls'", *ConsoleVisualizationMode);
 						}
 					}
 					else

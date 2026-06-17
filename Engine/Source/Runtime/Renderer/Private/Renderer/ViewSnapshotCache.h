@@ -4,10 +4,12 @@
 
 class FViewInfo;
 
+enum class EViewSnapshotType;
+
 namespace ViewSnapshotCache
 {
 	// Creates and returns a snapshot from the input view.
-	extern FViewInfo* Create(const FViewInfo* View);
+	extern FViewInfo* Create(const FViewInfo* View, EViewSnapshotType Type);
 
 	// Called on the render thread after rendering to prepare snapshots for destruction.
 	extern void Deallocate();

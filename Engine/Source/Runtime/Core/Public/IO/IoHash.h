@@ -4,20 +4,15 @@
 
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
-#include "Containers/UnrealString.h"
-#include "HAL/Platform.h"
-#include "HAL/PlatformString.h"
 #include "HAL/UnrealMemory.h"
 #include "Hash/Blake3.h"
 #include "Memory/MemoryFwd.h"
 #include "Memory/MemoryView.h"
 #include "Misc/AssertionMacros.h"
-#include "Serialization/Archive.h"
 #include "String/BytesToHex.h"
 #include "String/HexToBytes.h"
 
-class FCompositeBuffer;
-template <typename CharType> class TStringBuilderBase;
+class FArchive;
 
 /**
  * Stores a BLAKE3-160 hash, taken from the first 20 bytes of a BLAKE3-256 hash.
@@ -29,7 +24,7 @@ template <typename CharType> class TStringBuilderBase;
  * When the data to hash is not in a contiguous region of memory, use FIoHashBuilder to hash data
  * in blocks with FIoHashBuilder::Update(Block) followed by FIoHashBuilder::Finalize().
  */
-struct FIoHash
+struct alignas(uint32) FIoHash
 {
 public:
 	using ByteArray = uint8[20];
@@ -62,15 +57,15 @@ public:
 	inline const ByteArray& GetBytes() const { return Hash; }
 
 	/** Calculate the hash of the buffer. */
-	[[nodiscard]] static inline FIoHash HashBuffer(FMemoryView View);
-	[[nodiscard]] static inline FIoHash HashBuffer(const void* Data, uint64 Size);
-	[[nodiscard]] static inline FIoHash HashBuffer(const FCompositeBuffer& Buffer);
+	[[nodiscard]] inline static FIoHash HashBuffer(FMemoryView View);
+	[[nodiscard]] inline static FIoHash HashBuffer(const void* Data, uint64 Size);
+	[[nodiscard]] CORE_API static FIoHash HashBuffer(const FCompositeBuffer& Buffer);
 
 	/** A zero hash. */
 	static const FIoHash Zero;
 
 private:
-	alignas(uint32) ByteArray Hash{};
+	ByteArray Hash{};
 
 	friend inline bool operator==(const FIoHash& A, const FIoHash& B)
 	{
@@ -92,11 +87,7 @@ private:
 		return *reinterpret_cast<const uint32*>(Value.GetBytes());
 	}
 
-	friend inline FArchive& operator<<(FArchive& Ar, FIoHash& InHash)
-	{
-		Ar.Serialize(InHash.GetBytes(), sizeof(decltype(InHash.GetBytes())));
-		return Ar;
-	}
+	friend CORE_API FArchive& operator<<(FArchive& Ar, FIoHash& InHash);
 };
 
 inline const FIoHash FIoHash::Zero;
@@ -163,11 +154,6 @@ inline FIoHash FIoHash::HashBuffer(const void* Data, uint64 Size)
 	return FBlake3::HashBuffer(Data, Size);
 }
 
-inline FIoHash FIoHash::HashBuffer(const FCompositeBuffer& Buffer)
-{
-	return FBlake3::HashBuffer(Buffer);
-}
-
 template <typename CharType>
 inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Builder, const FIoHash& Hash)
 {
@@ -179,6 +165,18 @@ inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Bu
 inline void LexFromString(FIoHash& OutHash, const TCHAR* Buffer)
 {
 	OutHash = FIoHash(Buffer);
+}
+
+/** Construct a hash from a 40-character hex string. */
+template <typename CharType>
+inline bool TryLexFromString(FIoHash& OutHash, TStringView<CharType> String)
+{
+	if (String.Len() == sizeof(FIoHash) * 2)
+	{
+		OutHash = FIoHash(String);
+		return true;
+	}
+	return false;
 }
 
 /** Convert a hash to a 40-character hex string. */
@@ -200,5 +198,10 @@ public:
 	/** Calculate the hash of the buffer. */
 	[[nodiscard]] inline static FIoHash HashBuffer(FMemoryView View) { return FBlake3::HashBuffer(View); }
 	[[nodiscard]] inline static FIoHash HashBuffer(const void* Data, uint64 Size) { return FBlake3::HashBuffer(Data, Size); }
-	[[nodiscard]] inline static FIoHash HashBuffer(const FCompositeBuffer& Buffer) { return FBlake3::HashBuffer(Buffer); }
+	[[nodiscard]] CORE_API static FIoHash HashBuffer(const FCompositeBuffer& Buffer);
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "Containers/UnrealString.h"
+#include "Serialization/Archive.h"
+#endif

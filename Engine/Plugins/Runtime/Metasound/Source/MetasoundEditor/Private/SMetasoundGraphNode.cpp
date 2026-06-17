@@ -21,6 +21,7 @@
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundEditorGraph.h"
 #include "MetasoundEditorGraphBuilder.h"
+#include "MetaSoundGraphPanelPinFactory.h"
 #include "MetasoundEditorGraphInputNode.h"
 #include "MetasoundEditorGraphMemberDefaults.h"
 #include "MetasoundEditorGraphNode.h"
@@ -59,6 +60,7 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
+#include "Widgets/SToolTip.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
@@ -182,9 +184,9 @@ namespace Metasound
 
 						// Don't enable trigger simulation widget if its a trigger provided by an interface
 						// that does not support transmission.
-						const FInterfaceRegistryKey Key = GetInterfaceRegistryKey(Vertex->GetInterfaceVersion());
-						const IInterfaceRegistryEntry* Entry = IInterfaceRegistry::Get().FindInterfaceRegistryEntry(Key);
-						if (Entry && Entry->GetRouterName() != Audio::IParameterTransmitter::RouterName)
+						FName RouterName;
+						if (IInterfaceRegistry::Get().FindInterfaceRouter(Vertex->GetInterfaceVersion(), RouterName)
+							&& RouterName != Audio::IParameterTransmitter::RouterName)
 						{
 							return EVisibility::Hidden;
 						}
@@ -211,7 +213,7 @@ namespace Metasound
 			TSharedPtr<SButton> SimulationButton;
 			TSharedRef<SWidget> SimulationWidget = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
-			.Padding(2.0f, 0.0f, 0.0f, 0.0f)
+			.Padding(7.0f, 0.0f, 0.0f, 0.0f)
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
 			[
@@ -287,8 +289,6 @@ namespace Metasound
 
 		TSharedPtr<SGraphPin> SMetaSoundGraphNode::CreatePinWidget(UEdGraphPin* InPin) const
 		{
-			using namespace Frontend;
-
 			TSharedPtr<SGraphPin> PinWidget;
 
 			if (const UMetasoundEditorGraphSchema* GraphSchema = Cast<const UMetasoundEditorGraphSchema>(InPin->GetSchema()))
@@ -298,52 +298,9 @@ namespace Metasound
 				{
 					PinWidget = SNew(SMetasoundGraphPin, InPin);
 				}
-
-				else if (InPin->PinType.PinCategory == FGraphBuilder::PinCategoryAudio)
+				else
 				{
-					PinWidget = SNew(SMetasoundGraphPin, InPin);
-				}
-
-				else if (InPin->PinType.PinCategory == FGraphBuilder::PinCategoryBoolean)
-				{
-					PinWidget = SNew(SMetasoundGraphPinBool, InPin);
-				}
-				
-				else if (InPin->PinType.PinCategory == FGraphBuilder::PinCategoryFloat
-					|| InPin->PinType.PinCategory == FGraphBuilder::PinCategoryTime)
-				{
-					PinWidget = SNew(SMetasoundGraphPinFloat, InPin);
-				}
-
-				else if (InPin->PinType.PinCategory == FGraphBuilder::PinCategoryInt32)
-				{
-					if (SMetasoundGraphEnumPin::FindEnumInterfaceFromPin(InPin))
-					{
-						PinWidget = SNew(SMetasoundGraphEnumPin, InPin);
-					}
-					else
-					{
-						PinWidget = SNew(SMetasoundGraphPinInteger, InPin);
-					}
-				}
-
-				else if (InPin->PinType.PinCategory == FGraphBuilder::PinCategoryObject)
-				{
-					PinWidget = SNew(SMetasoundGraphPinObject, InPin);
-				}
-
-				else if (InPin->PinType.PinCategory == FGraphBuilder::PinCategoryString)
-				{
-					PinWidget = SNew(SMetasoundGraphPinString, InPin);
-				}
-
-				else if (InPin->PinType.PinCategory == FGraphBuilder::PinCategoryTrigger)
-				{
-					PinWidget = SNew(SMetasoundGraphPin, InPin);
-
-					const FSlateBrush& PinConnectedBrush = Editor::Style::GetSlateBrushSafe("MetasoundEditor.Graph.TriggerPin.Connected");
-					const FSlateBrush& PinDisconnectedBrush = Editor::Style::GetSlateBrushSafe("MetasoundEditor.Graph.TriggerPin.Disconnected");
-					PinWidget->SetCustomPinIcon(&PinConnectedBrush, &PinDisconnectedBrush);
+					PinWidget = FMetaSoundGraphPanelPinFactory::GetChecked()->CreatePin(InPin);
 				}
 			}
 
@@ -352,10 +309,9 @@ namespace Metasound
 				PinWidget = SNew(SMetasoundGraphPin, InPin);
 			}
 
-			IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
 			const FSlateBrush* PinConnectedIcon = nullptr;
 			const FSlateBrush* PinDisconnectedIcon = nullptr;
-			if (EditorModule.GetCustomPinIcons(InPin, PinConnectedIcon, PinDisconnectedIcon))
+			if (FMetaSoundGraphPanelPinFactory::GetChecked()->GetCustomPinIcons(InPin, PinConnectedIcon, PinDisconnectedIcon))
 			{
 				PinWidget->SetCustomPinIcon(PinConnectedIcon, PinDisconnectedIcon);
 			}
@@ -450,45 +406,23 @@ namespace Metasound
 
 		TSharedRef<SWidget> SMetaSoundGraphNode::CreateTitleWidget(TSharedPtr<SNodeTitle> NodeTitle)
 		{
-			Frontend::FConstNodeHandle NodeHandle = GetMetaSoundNode().GetConstNodeHandle();
-			if (!NodeHandle->GetClassStyle().Display.bShowName)
+			TSharedRef<SWidget> DefaultTitle = SGraphNode::CreateTitleWidget(NodeTitle);
+
+			const UMetasoundEditorGraphNode& Node = GetMetaSoundNode();
+			const FMetasoundFrontendClass* FrontendClass = Node.GetFrontendClass();
+			if (!FrontendClass || !FrontendClass->Style.Display.bShowName)
 			{
 				return SNullWidget::NullWidget;
 			}
 
-			TSharedPtr<SHorizontalBox> TitleBoxWidget = SNew(SHorizontalBox);
-
-			FSlateIcon NodeIcon = GetMetaSoundNode().GetNodeTitleIcon();
-			if (const FSlateBrush* IconBrush = NodeIcon.GetIcon())
-			{
-				if (IconBrush != FStyleDefaults::GetNoBrush())
-				{
-					TSharedPtr<SImage> Image;
-					TitleBoxWidget->AddSlot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.HAlign(HAlign_Right)
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.Padding(0.0f, 0.0f, 4.0f, 0.0f)
-						.VAlign(VAlign_Center)
-						.HAlign(HAlign_Right)
-						[
-							SAssignNew(Image, SImage)
-						]
-					];
-					Image->SetColorAndOpacity(TAttribute<FSlateColor>::CreateLambda([this]() { return FSlateColor(GetNodeTitleColorOverride()); }));
-					Image->SetImage(IconBrush);
-				}
-			}
-
-			TitleBoxWidget->AddSlot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SGraphNode::CreateTitleWidget(NodeTitle)
-			];
+			const TSharedPtr<SHorizontalBox> TitleBoxWidget =
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SGraphNode::CreateTitleWidget(NodeTitle)
+				];
 
 			InlineEditableText->SetColorAndOpacity(TAttribute<FLinearColor>::Create(TAttribute<FLinearColor>::FGetter::CreateSP(this, &SMetaSoundGraphNode::GetNodeTitleColorOverride)));
 
@@ -568,87 +502,164 @@ namespace Metasound
 
 		FLinearColor SMetaSoundGraphNode::GetNodeTitleColorOverride() const
 		{
-			FLinearColor ReturnTitleColor = GraphNode->IsDeprecated() ? FLinearColor::Red : GetNodeObj()->GetNodeTitleColor();
-
-			if (!GraphNode->IsNodeEnabled() || GraphNode->IsDisplayAsDisabledForced() || GraphNode->IsNodeUnrelated())
+			const UMetasoundEditorGraphNode& Node = GetMetaSoundNode();
+			FLinearColor TitleColor = GraphNode->IsDeprecated() ? FLinearColor::Red : Node.GetNodeTitleTextColor();
+			if (ClassType != EMetasoundFrontendClassType::External)
 			{
-				ReturnTitleColor *= FLinearColor(0.5f, 0.5f, 0.5f, 0.4f);
-			}
-			else
-			{
-				ReturnTitleColor.A = FadeCurve.GetLerp();
+				TitleColor.A = FadeCurve.GetLerp();
 			}
 
-			return ReturnTitleColor;
+			return TitleColor;
 		}
 
 		void SMetaSoundGraphNode::SetDefaultTitleAreaWidget(TSharedRef<SOverlay> DefaultTitleAreaWidget)
 		{
 			SGraphNode::SetDefaultTitleAreaWidget(DefaultTitleAreaWidget);
 
-			Metasound::Frontend::FConstNodeHandle NodeHandle = GetMetaSoundNode().GetConstNodeHandle();
-			if (NodeHandle->GetClassStyle().Display.bShowName)
-			{
-				DefaultTitleAreaWidget->ClearChildren();
-				TSharedPtr<SNodeTitle> NodeTitle = SNew(SNodeTitle, GraphNode);
+			const UMetasoundEditorGraphNode& Node = GetMetaSoundNode();
 
-				DefaultTitleAreaWidget->AddSlot()
+			FMetasoundFrontendClassStyleDisplay StyleDisplay;
+			if (const FMetasoundFrontendClass* FrontendClass = Node.GetFrontendClass())
+			{
+				StyleDisplay = FrontendClass->Style.Display;
+			}
+
+			if (!StyleDisplay.bShowName)
+			{
+				DefaultTitleAreaWidget->SetVisibility(EVisibility::Collapsed);
+				return;
+			}
+
+			DefaultTitleAreaWidget->ClearChildren();
+
+			const bool bShowTitleIcon = Node.ShouldShowTitleIcon();
+			const TSharedPtr<SNodeTitle> NodeTitle = SNew(SNodeTitle, GraphNode);
+
+			const TSharedRef<SWidget> TitleTextBlock =
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(bShowTitleIcon ? HAlign_Left : HAlign_Center)
+				[
+					CreateTitleWidget(NodeTitle)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(bShowTitleIcon ? HAlign_Left : HAlign_Center)
+				[
+					NodeTitle.ToSharedRef()
+				];
+
+			TSharedRef<SWidget> TitleContent =
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0, 0, 6, 0)
+				[
+					CreateTitleIcon()
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				[
+					TitleTextBlock
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Center)
+				[
+					CreateTitleRightWidget()
+				];
+
+			const TSharedRef<SWidget> MainTitleArea =
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("Graph.Node.ColorSpill"))
+				.Padding(FMargin(10.f, 5.f, 10.f, 3.f))
+				.BorderBackgroundColor(Node.GetNodeTitleColor())
 				.HAlign(HAlign_Fill)
 				.VAlign(VAlign_Center)
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Fill)
-					[
-						SNew(SBorder)
-						.BorderImage(FAppStyle::GetBrush("NoBorder"))
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							[
-								SNew(SVerticalBox)
-								+ SVerticalBox::Slot()
-								.AutoHeight()
-								.HAlign(HAlign_Center)
-								[
-									CreateTitleWidget(NodeTitle)
-								]
-								+ SVerticalBox::Slot()
-								.AutoHeight()
-								[
-									NodeTitle.ToSharedRef()
-								]
-							]
-						]
-					]
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
-					.Padding(0, 0, 5, 0)
-					.AutoWidth()
-					[
-						CreateTitleRightWidget()
-					]
+					TitleContent
 				];
 
-				DefaultTitleAreaWidget->AddSlot()
-				.VAlign(VAlign_Top)
+			DefaultTitleAreaWidget->AddSlot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Center)
+			[
+				MainTitleArea
+			];
+
+			DefaultTitleAreaWidget->AddSlot()
+			.VAlign(VAlign_Top)
+			[
+				SNew(SBorder)
+				.Visibility(EVisibility::HitTestInvisible)
+				.BorderImage( FAppStyle::GetBrush( "Graph.Node.TitleHighlight" ) )
+				.BorderBackgroundColor( this, &SGraphNode::GetNodeTitleIconColor )
+				[
+					SNew(SSpacer)
+					.Size(FVector2D(20,20))
+				]
+			];
+		}
+
+		TSharedRef<SWidget> SMetaSoundGraphNode::CreateTitleIcon() const
+		{
+			const UMetasoundEditorGraphNode& Node = GetMetaSoundNode();
+			if (!Node.ShouldShowTitleIcon())
+			{
+				return SNullWidget::NullWidget;
+			}
+
+			const FText& TooltipText = Node.GetNodeTitleIconTooltipText();
+			const bool bShowTooltip = !TooltipText.IsEmpty();
+
+			TSharedPtr<SToolTip> ToolTip;
+			if (bShowTooltip)
+			{
+				ToolTip =
+					SNew(SToolTip)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(0, 0, 0, 2)
+						[
+							SNew(STextBlock)
+							.Text(TooltipText)
+						]
+					];
+			}
+
+			return SNew(SBox)
+				.WidthOverride(20.f)
+				.HeightOverride(20.f)
+				.ToolTip(ToolTip)
 				[
 					SNew(SBorder)
-					.Visibility(EVisibility::HitTestInvisible)
-					.BorderImage( FAppStyle::GetBrush( "Graph.Node.TitleHighlight" ) )
-					.BorderBackgroundColor( this, &SGraphNode::GetNodeTitleIconColor )
+					.HAlign(HAlign_Fill)
+					.BorderImage_Lambda([]()
+					{
+						static const FSlateRoundedBoxBrush RoundedBoxBrush(FLinearColor::White, 3.f);
+						return &RoundedBoxBrush;
+					})
+					.BorderBackgroundColor(FLinearColor(0, 0, 0, 0.33f))
 					[
-						SNew(SSpacer)
-						.Size(FVector2D(20,20))
+						SNew(SBox)
+						.WidthOverride(16.f)
+						.HeightOverride(16.f)
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(SImage)
+							.Image(Node.GetNodeTitleIconBrush())
+							.ColorAndOpacity(FLinearColor::White)
+						]
 					]
 				];
-
-			}
-			else
-			{
-				DefaultTitleAreaWidget->SetVisibility(EVisibility::Collapsed);
-			}
 		}
 
 		void SMetaSoundGraphNode::MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
@@ -1349,7 +1360,7 @@ namespace Metasound
 			if (!bIsInputWidgetTransacting)
 			{
 				bPostTransaction = true;
-				UE_LOG(LogMetaSound, Warning, TEXT("Unmatched MetaSound editor widget transaction."));
+				UE_LOGF(LogMetaSound, Warning, "Unmatched MetaSound editor widget transaction.");
 			}
 
 			SetValue(BuildPageID, *GraphMember, bPostTransaction);

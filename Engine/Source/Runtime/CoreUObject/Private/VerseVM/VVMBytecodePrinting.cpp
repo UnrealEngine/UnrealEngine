@@ -48,7 +48,7 @@ struct FJumpTargetHandler
 	}
 };
 
-struct FBytecodePrinter
+struct AUTORTFM_DISABLE FBytecodePrinter
 {
 	FBytecodePrinter(FAllocationContext Context, VProcedure& Procedure)
 		: Context(Context)
@@ -130,7 +130,7 @@ struct FBytecodePrinter
 
 				auto GetLiveness = [](const BytecodeAnalysis::FLiveSet& Live) -> FString {
 					bool bDidPrint = false;
-					FString Result = TEXT("[");
+					FString Result = "[";
 					Live.ForEach([&](FRegisterIndex Register) {
 						if (bDidPrint)
 						{
@@ -144,7 +144,7 @@ struct FBytecodePrinter
 				};
 
 				auto GetBlocks = [](const TArray<BytecodeAnalysis::FBasicBlock*>& Blocks) -> FString {
-					FString Result = TEXT("[");
+					FString Result = "[";
 					bool bDidPrint = false;
 					for (BytecodeAnalysis::FBasicBlock* Block : Blocks)
 					{
@@ -250,6 +250,12 @@ private:
 	template <typename CellType>
 	void PrintValueOperand(TWriteBarrier<CellType>& ValueOperand)
 	{
+		if (!ValueOperand)
+		{
+			String += TEXT("Uninitialized");
+			return;
+		}
+
 		if constexpr (TWriteBarrier<CellType>::bIsVValue)
 		{
 			String += ValueOperand.Get().ToString(Context, EValueStringFormat::CellsWithAddresses);
@@ -330,7 +336,6 @@ private:
 		// Right now we just assume that Defs come before Uses, but we could rework this
 		// if this ever breaks printing.
 		Op.ForEachOperand([&](EOperandRole Role, auto& Operand, const TCHAR* Name) {
-			// NOTE: (yiliang.siew) Account for optional operands.
 			switch (Role)
 			{
 				case EOperandRole::ClobberDef:

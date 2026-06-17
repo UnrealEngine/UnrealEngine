@@ -19,6 +19,8 @@ TextureStreamingBuild.cpp : Contains definitions to build texture streaming data
 #include "UObject/UObjectIterator.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #if WITH_EDITOR
 #include "Engine/Texture2D.h"
 #include "Engine/Texture2DArray.h"
@@ -334,10 +336,10 @@ ENGINE_API bool BuildTextureStreamingComponentData(UWorld* InWorld, EMaterialQua
 	// Update TextureStreamer
 	ULevel::BuildStreamingData(InWorld);
 
-	UE_LOG(TextureStreamingBuild, Display, TEXT("Build Texture Streaming took %.3f seconds."), FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(TextureStreamingBuild, Display, "Build Texture Streaming took %.3f seconds.", FPlatformTime::Seconds() - StartTime);
 	return true;
 #else
-	UE_LOG(TextureStreamingBuild, Fatal,TEXT("Build Texture Streaming should not be called on a console"));
+	UE_LOGF(TextureStreamingBuild, Fatal,"Build Texture Streaming should not be called on a console");
 	return false;
 #endif
 }
@@ -457,6 +459,24 @@ FStreamingTextureLevelContext::FStreamingTextureLevelContext(EMaterialQualityLev
 	UpdateQualityAndFeatureLevel(InQualityLevel, GMaxRHIFeatureLevel, Level);
 }
 
+FStreamingTextureLevelContext::FStreamingTextureLevelContext(EMaterialQualityLevel::Type InQualityLevel, const IPrimitiveComponent* Primitive)
+	: TextureGuidToLevelIndex(nullptr)
+	, bUseRelativeBoxes(false)
+	, BuildDataTimestamp(0)
+	, ComponentBuildData(nullptr)
+	, bForceNoUseBuiltData(false)
+{
+	ULevel* Level = nullptr;
+	if (UObject* Owner = Primitive ? Primitive->GetOwner() : nullptr)
+	{
+		if (AActor* OwnerActor = Cast<AActor>(Owner))
+		{
+			Level = OwnerActor->GetLevel();
+		}
+	}
+	UpdateQualityAndFeatureLevel(InQualityLevel, GMaxRHIFeatureLevel, Level);
+}
+
 FStreamingTextureLevelContext::FStreamingTextureLevelContext(EMaterialQualityLevel::Type InQualityLevel, ERHIFeatureLevel::Type InFeatureLevel, bool InUseRelativeBoxes)
 	: TextureGuidToLevelIndex(nullptr)
 	, bUseRelativeBoxes(InUseRelativeBoxes)
@@ -548,6 +568,51 @@ void FStreamingTextureLevelContext::UpdateQualityAndFeatureLevel(EMaterialQualit
 #endif
 	}
 }
+
+TArray<FStreamingRenderAssetPrimitiveInfo> FStreamingTextureLevelContext::GetStreamingRenderAssetInfoWithNULLRemoval(const IPrimitiveComponent* Component)
+{
+	TArray<FStreamingRenderAssetPrimitiveInfo> StreamingRenderAssets;
+
+	const bool bRegistered = Component->IsRegistered();
+
+	// Ignore components that are fully initialized but have no scene proxy (hidden primitive or non game primitive)
+	if (!bRegistered || !Component->IsRenderStateCreated() || Component->GetSceneProxy())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FStreamingTextureLevelContext::GetStreamingRenderAssetInfoWithNULLRemoval);
+
+		const bool bForceMipStreaming = Component->IsMipStreamingForced();
+
+		Component->GetStreamingRenderAssetInfo(*this, StreamingRenderAssets);
+		for (int32 Index = 0; Index < StreamingRenderAssets.Num(); Index++)
+		{
+			const FStreamingRenderAssetPrimitiveInfo& Info = StreamingRenderAssets[Index];
+			if (!Info.RenderAsset || !Info.RenderAsset->IsStreamable())
+			{
+				StreamingRenderAssets.RemoveAtSwap(Index--, EAllowShrinking::No);
+			}
+			else
+			{
+#if DO_CHECK
+				ensure(Info.TexelFactor >= 0.f
+					|| Info.RenderAsset->IsA<UStaticMesh>()
+					|| Info.RenderAsset->IsA<USkeletalMesh>()
+					|| (Info.RenderAsset->IsA<UTexture>() && Info.RenderAsset->GetLODGroupForStreaming() == TEXTUREGROUP_Terrain_Heightmap));
+#endif
+
+				// Other wise check that everything is setup right. If the component is not yet registered, then the bound data is irrelevant.
+				const bool bCanBeStreamedByDistance = Info.CanBeStreamedByDistance(bRegistered);
+
+				if (!bForceMipStreaming && !bCanBeStreamedByDistance && Info.TexelFactor >= 0.f)
+				{
+					StreamingRenderAssets.RemoveAtSwap(Index--, EAllowShrinking::No);
+				}
+			}
+		}
+	}
+
+	return StreamingRenderAssets;
+}
+
 
 bool FStreamingTextureLevelContext::CanUseTextureStreamingBuiltData() const
 {
@@ -642,11 +707,11 @@ int32* FStreamingTextureLevelContext::GetBuildDataIndexRef(UTexture* Texture, bo
 	return nullptr;
 }
 
-void FStreamingTextureLevelContext::ProcessMaterial(const FBoxSphereBounds& ComponentBounds, const FPrimitiveMaterialInfo& MaterialData, float ComponentScaling, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingTextures, bool bIsComponentBuildDataValid, const UPrimitiveComponent* DebugComponent)
+void FStreamingTextureLevelContext::ProcessMaterial(const FBoxSphereBounds& ComponentBounds, const FPrimitiveMaterialInfo& MaterialData, float ComponentScaling, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingTextures, bool bIsComponentBuildDataValid)
 {
 	ensure(MaterialData.IsValid());
 
-	auto ProcessTexture = [this, &ComponentBounds, &MaterialData, ComponentScaling, &OutStreamingTextures](UTexture* Texture, const FTextureSamplingInfo* TextureSamplingInfo = nullptr)
+	auto ProcessTexture = [this, &ComponentBounds, &MaterialData, ComponentScaling, &OutStreamingTextures](UTexture* Texture)
 	{
 #if WITH_EDITOR
 		if (GetTextureIsStreamable(*Texture))
@@ -654,17 +719,7 @@ void FStreamingTextureLevelContext::ProcessMaterial(const FBoxSphereBounds& Comp
 		if (Texture->IsStreamable())
 #endif
 		{
-			float TextureDensity = 0.f;
-#if !WITH_EDITOR
-			if (TextureSamplingInfo)
-			{
-				TextureDensity = MaterialData.Material->GetTextureDensityWithCache(*TextureSamplingInfo, *MaterialData.UVChannelData);
-			}
-			else
-#endif
-			{
-				TextureDensity = MaterialData.Material->GetTextureDensity(Texture->GetFName(), *MaterialData.UVChannelData);
-			}
+			float TextureDensity = MaterialData.Material->GetTextureDensity(Texture->GetFName(), *MaterialData.UVChannelData);
 
 			if (!TextureDensity)
 			{
@@ -735,15 +790,13 @@ void FStreamingTextureLevelContext::ProcessMaterial(const FBoxSphereBounds& Comp
 	}
 	else
 	{
-		if (const FMaterialCachedTexturesSamplingInfo* CachedTexturesSamplingInfo = MaterialData.Material->GetCachedTexturesSamplingInfo())
-		{
-			for (const FTextureSamplingInfo& SamplingInfo : CachedTexturesSamplingInfo->TextureSamplingInfos)
-			{
-				ProcessTexture(SamplingInfo.Texture, &SamplingInfo);
-			}
-		}
-		else
 #endif
+		if (TSharedPtr<const FMaterialCachedTexturesSamplingInfo> CachedSamplingInfo = MaterialData.Material->GetCachedTexturesSamplingInfo())
+		{
+			CachedSamplingInfo->GetStreamingRenderAssetPrimitiveInfo(ComponentBounds, ComponentScaling, *MaterialData.UVChannelData, QualityLevel, OutStreamingTextures);
+		}
+		// This is a legacy code path that is not expected to run on worker threads.
+		else if (IsInGameThread() || IsInParallelGameThread())
 		{
 			TArray<UTexture*> Textures;
 			MaterialData.Material->GetUsedTextures(Textures, QualityLevel, GetFeatureLevelShaderPlatform_Checked(FeatureLevel));

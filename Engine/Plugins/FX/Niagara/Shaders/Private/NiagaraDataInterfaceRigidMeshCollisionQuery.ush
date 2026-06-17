@@ -5,6 +5,8 @@ NiagaraDataInterfaceRigidMeshCollisionQuery.ush
 =============================================================================*/
 
 #include "/Plugin/FX/Niagara/Private/NiagaraDistanceFieldQueries.ush"
+#include "/Plugin/FX/Niagara/Private/NiagaraQuaternionUtils.ush"
+#include "/Plugin/FX/Niagara/Private/NiagaraTransformUtils.ush"
 
 /* -----------------------------------------------------------------
  * static mesh constants and context
@@ -678,6 +680,44 @@ void GetMaxEncodedDistanceMeshDistanceField_{ParameterName}(in int ElementIndex,
 			FDFAssetData DFAssetData = LoadDFAssetData(DFObjectData.AssetIndex, NumMips - 1);
 			MaxEncodedDistance = (DFAssetData.DistanceFieldToVolumeScaleBias.x + DFAssetData.DistanceFieldToVolumeScaleBias.y) * DFObjectData.VolumeScale;
 		}
+	}
+}
+
+void GetElementTransform_{ParameterName}(in int ElementIndex, in float TimeFraction, out float3 OutTranslation, out float4 OutRotation, out float3 OutScale, out bool OutIsValid)
+{
+	OutIsValid = false;
+
+	int ElementCount = -1;
+	GetNumElements_{ParameterName}(ElementCount);
+	if (ElementIndex >= 0 && ElementIndex < ElementCount)
+	{
+		OutIsValid = true;
+
+		FNiagaraTransform PrevTransform = DecomposePackedMatrix(GetPreviousTransform_{ParameterName}(ElementIndex));
+		FNiagaraTransform CurrTransform = DecomposePackedMatrix(GetCurrentTransform_{ParameterName}(ElementIndex));
+
+		OutTranslation = lerp(PrevTransform.Translation, CurrTransform.Translation, TimeFraction);
+		OutRotation = SlerpQuat(PrevTransform.Rotation, CurrTransform.Rotation, TimeFraction);
+		OutScale = lerp(PrevTransform.Scale, CurrTransform.Scale, TimeFraction);
+	}
+}
+
+void GetElementInverseTransform_{ParameterName}(in int ElementIndex, in float TimeFraction, out float3 OutTranslation, out float4 OutRotation, out float3 OutScale, out bool OutIsValid)
+{
+	OutIsValid = false;
+
+	int ElementCount = -1;
+	GetNumElements_{ParameterName}(ElementCount);
+	if (ElementIndex >= 0 && ElementIndex < ElementCount)
+	{
+		OutIsValid = true;
+
+		FNiagaraTransform PrevTransform = DecomposePackedMatrix(GetPreviousInverse_{ParameterName}(ElementIndex));
+		FNiagaraTransform CurrTransform = DecomposePackedMatrix(GetInverseTransform_{ParameterName}(ElementIndex));
+
+		OutTranslation = lerp(PrevTransform.Translation, CurrTransform.Translation, TimeFraction);
+		OutRotation = SlerpQuat(PrevTransform.Rotation, CurrTransform.Rotation, TimeFraction);
+		OutScale = lerp(PrevTransform.Scale, CurrTransform.Scale, TimeFraction);
 	}
 }
 

@@ -42,6 +42,7 @@ UInterchangeBaseNode* FMaterialXSurfaceShader::Translate(MaterialX::NodePtr Surf
 		}
 	}
 
+	AnalyticsAttributes.Emplace(TEXT("ShaderType"), TEXT("Surface (Generic)"));
 	return FunctionSurfaceShaderNode;
 }
 #endif

@@ -28,11 +28,15 @@ protected:
 	//~End UPCGSettings interface
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	FName ArriveTangentAttributeName = PCGSplineSamplerConstants::ArriveTangentAttributeName;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	FName LeaveTangentAttributeName = PCGSplineSamplerConstants::LeaveTangentAttributeName;
+
+	/** Name of the attribute that will contain the interpolation type. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
+	FName InterpTypeAttributeName = PCGSplineSamplerConstants::InterpTypeAttributeName;
 };
 
 class FPCGGetSplineControlPointsElement : public IPCGElement

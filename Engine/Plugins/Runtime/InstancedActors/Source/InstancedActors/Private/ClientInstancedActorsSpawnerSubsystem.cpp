@@ -26,7 +26,7 @@ bool UClientInstancedActorsSpawnerSubsystem::ShouldCreateSubsystem(UObject* Oute
 	return (World != nullptr && World->GetNetMode() == NM_Client);
 }
 
-ESpawnRequestStatus UClientInstancedActorsSpawnerSubsystem::SpawnActor(FConstStructView SpawnRequestView, TObjectPtr<AActor>& OutSpawnedActor, FActorSpawnParameters& InOutSpawnParameters) const
+ESpawnRequestStatus UClientInstancedActorsSpawnerSubsystem::SpawnActor(const FSpawnArgs& Args, FActorSpawnParameters& InOutSpawnParameters) const
 {
 	// UInstancedActorsVisualizationTrait should be setting all LOD representations to StaticMeshInstance to avoid
 	// ever attempting to natively spawn an actor.

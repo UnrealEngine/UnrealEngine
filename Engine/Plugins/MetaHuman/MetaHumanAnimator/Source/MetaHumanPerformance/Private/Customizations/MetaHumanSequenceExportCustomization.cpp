@@ -49,16 +49,16 @@ void FMetaHumanSequenceExportCustomization::CustomizeDetails(IDetailLayoutBuilde
 bool FMetaHumanSequenceExportCustomization::ShouldFilterBlueprint(const FAssetData& InAssetData) const
 {
 	FString ParentPath;
-	if (!InAssetData.GetTagValue(FBlueprintTags::ParentClassPath, ParentPath) || ParentPath.IsEmpty())
+	if (!InAssetData.GetTagValue(FBlueprintTags::NativeParentClassPath, ParentPath) || ParentPath.IsEmpty())
 	{
 		return true; // reject as no parent info
 	}
 
-	// This both loads if needed and enforces AActor inheritance
-	UClass* ParentClass = LoadClass<AActor>(nullptr, *ParentPath);
-	if (!ParentClass)
+	// Native classes are always loaded, so TryFindTypeSlow will find them without triggering any loads.
+	UClass* NativeParentClass = UClass::TryFindTypeSlow<UClass>(FPackageName::ExportTextPathToObjectPath(ParentPath));
+	if (!NativeParentClass || !NativeParentClass->IsChildOf<AActor>())
 	{
-		return true; // not an Actor or couldn’t load
+		return true; // not an Actor subclass or native class not found
 	}
 
 	return false;

@@ -31,6 +31,7 @@ enum EThumbnailPrimType : int
 	TPT_Cube,
 	TPT_Plane,
 	TPT_Cylinder,
+	TPT_ShaderBall,
 	TPT_MAX,
 };
 
@@ -112,6 +113,9 @@ public:
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UStaticMesh> EditorPlane;
+	
+	UPROPERTY(Transient)
+	TObjectPtr<class UStaticMesh> EditorShaderBall;
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UStaticMesh> EditorSkySphere;

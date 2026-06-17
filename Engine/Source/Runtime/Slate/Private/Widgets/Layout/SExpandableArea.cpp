@@ -15,21 +15,11 @@ void SExpandableArea::Construct( const FArguments& InArgs )
 {
 	check(InArgs._Style);
 
-	WidgetStyle = InArgs._Style;
 	bAreaCollapsed = InArgs._InitiallyCollapsed;
 	MinWidth = InArgs._MinWidth;
 	MaxHeight = InArgs._MaxHeight;
 	OnAreaExpansionChanged = InArgs._OnAreaExpansionChanged;
-	CollapsedImage = &InArgs._Style->CollapsedImage;
-	ExpandedImage = &InArgs._Style->ExpandedImage;
-
-	// If it should be initially visible, show it now
-	RolloutCurve = FCurveSequence(0.0f, InArgs._Style->RolloutAnimationSeconds, ECurveEaseFunction::CubicOut);
-
-	if (!bAreaCollapsed)
-	{
-		RolloutCurve.JumpToEnd();
-	}
+	SetStyle(InArgs._Style);
 
 	TSharedRef<SWidget> HeaderContent = InArgs._HeaderContent.Widget;
 	if( HeaderContent == SNullWidget::NullWidget )
@@ -238,7 +228,19 @@ void SExpandableArea::SetMaxHeight(float InMaxHeight)
 
 void SExpandableArea::SetStyle(const FExpandableAreaStyle* InStyle)
 {
+	check(InStyle);
 	WidgetStyle = InStyle;
+	CollapsedImage = &WidgetStyle->CollapsedImage;
+	ExpandedImage = &WidgetStyle->ExpandedImage;
+	RolloutCurve = FCurveSequence(0.0f, WidgetStyle->RolloutAnimationSeconds, ECurveEaseFunction::CubicOut);
+
+	// If it should be visible, show it now
+	if (!bAreaCollapsed)
+	{
+		RolloutCurve.JumpToEnd();
+	}
+
+	Invalidate(EInvalidateWidgetReason::Layout);
 }
 
 void SExpandableArea::SetBorderBrush(const FSlateBrush* InBorderBrush)

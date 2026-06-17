@@ -48,6 +48,14 @@ typedef STreeView< TSharedRef<FDetailTreeNode> > SDetailTree;
 class SDetailsViewBase : public IDetailsViewPrivate
 {
 public:
+
+	/** Global method to remove saved transient detail expansions */
+	static void ResetTransientPerViewDetailExpansion();
+
+	/** Global method to remove saved persistent detail expansions */
+	static void ResetPersistentPerViewDetailExpansion();
+
+public:
 	SDetailsViewBase();
 	virtual ~SDetailsViewBase();
 
@@ -63,6 +71,9 @@ public:
 	{
 		return CurrentFilter.FilterStrings.Num() > 0;
 	}
+	
+	virtual void ClearSearch() override;
+	virtual void SetSearchText(const FText& InSearch) override;
 
 	virtual int32 GetNumVisibleTopLevelObjects() const override
 	{
@@ -137,6 +148,8 @@ public:
 	void SetNodeExpansionState(TSharedRef<FDetailTreeNode> InTreeNode, bool bExpand, bool bRecursive) override;
 	void SaveCustomExpansionState(const FString& NodePath, bool bIsExpanded) override;
 	bool GetCustomSavedExpansionState(const FString& NodePath) const override;
+	virtual FName GetViewIdentifier() const override;
+	virtual FDetailsViewArgs::EExpansionPersistenceMethod GetExpansionPersistenceMethod() const override;
 	virtual void NotifyFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent) override;
 	void RefreshTree() override;
 	virtual void RequestForceRefresh() override;
@@ -194,11 +207,12 @@ public:
 	 */
 	virtual TSharedPtr<FDetailsDisplayManager> GetDisplayManager() override;
 
-	// SWidget interface
+	//~ Begin SWidget
 	virtual bool SupportsKeyboardFocus() const override;
 	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
-	// End of SWidget interface
+	virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	//~ End SWidget
 
 	// IScrollableWidget interface
 	virtual FVector2D GetScrollDistance() override;
@@ -288,6 +302,15 @@ protected:
         /** The time at which this FAnimatingNodeCollection was created, useful for resuming animation on widget reconstruction. */
         double CreationTime = 0.0f;
 	};
+
+	/** Return string key for the given struct in config .ini for this details view's properties */
+	const FString& GetDetailPropertyExpansionSection() const;
+
+	/** Return string key for the given struct in config .ini for this details view's custom widgets */
+	const FString& GetDetailCustomWidgetExpansionSection() const;
+
+	/** Return string key for the given struct in config .ini for this details view */
+	FString GetStructExpansionConfigKey(UStruct* InStruct) const;
 
 	/** Called when a node collection animation completes */
 	void HandleNodeAnimationComplete(FAnimatingNodeCollection* InAnimatedNode);
@@ -474,6 +497,11 @@ protected:
 
 	/** Clear the keyboard focus if it's inside the given widget. */
 	void ClearKeyboardFocusIfWithin(const TSharedRef<SWidget>& Widget) const;
+	
+	/** Creates details filter before filtering nodes */
+	FDetailFilter CreateDetailFilter();
+	
+	void BindCommands();
 
 protected:
 	/** The user defined args for the details view */
@@ -596,4 +624,7 @@ protected:
 
 	/** The EnsureDataIsValid function can be skipped with this member, if set. Useful if your implementation doesn't require this kind of validation each Tick. */
 	FOnValidateDetailsViewPropertyNodes CustomValidatePropertyNodesFunction;
+	
+	/** Internal details commands */
+	TSharedPtr<FUICommandList> InternalCommands;
 };

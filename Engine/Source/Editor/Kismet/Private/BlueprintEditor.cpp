@@ -119,6 +119,7 @@
 #include "SSubobjectBlueprintEditor.h"
 #include "SubobjectDataSubsystem.h"
 #include "SSCSEditorViewport.h"
+#include "AssetEditorModeManager.h"
 #include "SKismetInspector.h"
 #include "SBlueprintPalette.h"
 #include "SBlueprintBookmarks.h"
@@ -129,7 +130,6 @@
 
 // Debugging
 #include "Debugging/SKismetDebuggingView.h"
-#include "WatchPointViewer.h"
 // End of debugging
 
 // Misc diagnostics
@@ -180,10 +180,15 @@
 #include "SSubobjectEditor.h"
 #include "BlueprintActionDatabase.h"
 #include "BlueprintEditorSCSEditorUICustomization.h"
+#include "EditorModeManager.h"
 #include "Algo/MinElement.h"
+#include "AssetEditorModeManager.h"
+#include "BlueprintEditorEdMode.h"
 #include "Editor/EditorEngine.h"
 #include "EditorViewportSelectabilityBridge.h"
+#include "Elements/Component/ComponentElementSubobjectEditorCommonActionsCustomization.h"
 #include "IBlueprintSelectionNotifier.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogBlueprintEditor, Log, All);
 
@@ -795,6 +800,11 @@ bool FBlueprintEditor::IsInAScriptingMode() const
 	return IsModeCurrent(FBlueprintEditorApplicationModes::StandardBlueprintEditorMode) || IsModeCurrent(FBlueprintEditorApplicationModes::BlueprintMacroMode);
 }
 
+void FBlueprintEditor::CreateEditorModeManager()
+{
+	EditorModeManager = MakeShared<FAssetEditorModeManager>();
+}
+
 bool FBlueprintEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 {
 	return FWorkflowCentricApplication::OnRequestClose(InCloseReason);
@@ -802,6 +812,13 @@ bool FBlueprintEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 
 void FBlueprintEditor::OnClose()
 {
+	UTypedElementSelectionSet* SelectionSet = GetEditorModeManager().GetEditorSelectionSet();
+	const bool bHasSelectionSet = SelectionSet != nullptr;
+	if (bHasSelectionSet)
+	{
+		SelectionSet->ClearSelection(FTypedElementSelectionOptions());
+	}
+
 	// Also close the Find Results tab if we're not in full edit mode.
 	TSharedPtr<SDockTab> FindResultsTab = TabManager->FindExistingLiveTab(FBlueprintEditorTabs::FindResultsID);
 	if (FindResultsTab.IsValid() && !IsInAScriptingMode())
@@ -819,6 +836,22 @@ void FBlueprintEditor::OnClose()
 	bEditorMarkedAsClosed = true;
 
 	FWorkflowCentricApplication::OnClose();
+}
+
+void FBlueprintEditor::AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 ZOrder)
+{
+	if (SubobjectViewport.IsValid())
+	{
+		SubobjectViewport->AddOverlayWidget(InViewportOverlayWidget, ZOrder);
+	}
+}
+
+void FBlueprintEditor::RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget)
+{
+	if (SubobjectViewport.IsValid())
+	{
+		SubobjectViewport->RemoveOverlayWidget(InViewportOverlayWidget);
+	}
 }
 
 bool FBlueprintEditor::InEditingMode() const
@@ -1125,6 +1158,13 @@ void FBlueprintEditor::ClearSelectionStateFor(FName SelectionOwner)
 	{	
 		if ( SubobjectEditor.IsValid() )
 		{
+			UTypedElementSelectionSet* SelectionSet = GetEditorModeManager().GetEditorSelectionSet();
+			const bool bHasSelectionSet = SelectionSet != nullptr;
+			if (bHasSelectionSet)
+			{
+				SelectionSet->ClearSelection(FTypedElementSelectionOptions());
+			}
+
 			SubobjectEditor->ClearSelection();
 		}
 	}
@@ -1296,6 +1336,9 @@ void FBlueprintEditor::OnSelectionUpdated(const TArray<TSharedPtr<FSubobjectEdit
 			}
 		}
 
+		const bool bHasSceneComponent = InspectorObjects.ContainsByPredicate([](const UObject* Obj) { return Obj && Obj->IsA<USceneComponent>(); });
+		GetEditorModeManager().SetSelectionHasSceneComponent(bHasSceneComponent);
+
 		// Update the details panel
 		SKismetInspector::FShowDetailsOptions Options(InspectorTitle, true);
 		Options.bShowComponents = bShowComponents;
@@ -1306,7 +1349,14 @@ void FBlueprintEditor::OnSelectionUpdated(const TArray<TSharedPtr<FSubobjectEdit
 	TArray<IBlueprintSelectionNotifier*> Notifiers = IModularFeatures::Get().GetModularFeatureImplementations<IBlueprintSelectionNotifier>(
 		IBlueprintSelectionNotifier::GetModularFeatureName());
 
-	// Notify each registered implementation
+	UTypedElementSelectionSet* SelectionSet = GetEditorModeManager().GetEditorSelectionSet();
+	const bool bHasSelectionSet = SelectionSet != nullptr;
+	if (bHasSelectionSet)
+	{
+		SelectionSet->ClearSelection(FTypedElementSelectionOptions());
+	}
+
+	// Notify each registered implementation (including ModeTools SelectionSet)
 	TArray<FTypedElementHandle> SelectedElements;
 	for (const FSubobjectEditorTreeNodePtrType& SelectedNode : SelectedNodes)
 	{
@@ -1319,6 +1369,11 @@ void FBlueprintEditor::OnSelectionUpdated(const TArray<TSharedPtr<FSubobjectEdit
 				if (ElementHandle.IsSet())
 				{
 					SelectedElements.Add(ElementHandle);
+
+					if (bHasSelectionSet)
+					{
+						SelectionSet->SelectElement(ElementHandle, FTypedElementSelectionOptions());
+					}
 				}
 			}
 		}
@@ -2047,7 +2102,7 @@ struct FLoadObjectsFromAssetRegistryHelper
 
 		const double FinishTime = FPlatformTime::Seconds();
 
-		UE_LOG(LogBlueprint, Log, TEXT("Loading all assets of type: %s took %.2f seconds"), *TObjectType::StaticClass()->GetName(), static_cast<float>(FinishTime - CompileStartTime));
+		UE_LOGF(LogBlueprint, Log, "Loading all assets of type: %ls took %.2f seconds", *TObjectType::StaticClass()->GetName(), static_cast<float>(FinishTime - CompileStartTime));
 	}
 };
 
@@ -2124,6 +2179,19 @@ void FBlueprintEditor::CommonInitialization(const TArray<UBlueprint*>& InitBluep
 	bWasOpenedInDefaultsMode = bShouldOpenInDefaultsMode;
 
 	CreateDefaultTabContents(InitBlueprints);
+
+	// Only register our component common actions customization in Standalone mode.
+	if (!IsWorldCentricAssetEditor())
+	{
+		const TSharedPtr<IToolkitHost> PinnedToolkitHost = ToolkitHost.Pin();
+		if (ensure(PinnedToolkitHost.IsValid()))
+		{
+			TUniquePtr<FComponentElementSubobjectEditorCommonActionsCustomization> ComponentCustomization = MakeUnique<FComponentElementSubobjectEditorCommonActionsCustomization>();
+			ComponentCustomization->SetSubobjectEditor(GetSubobjectEditor());
+
+			PinnedToolkitHost->GetCommonActions()->RegisterInterfaceCustomizationByTypeName(NAME_Components, MoveTemp(ComponentCustomization));
+		}
+	}
 
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.AddSP(this, &FBlueprintEditor::OnPreObjectPropertyChanged);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FBlueprintEditor::OnPostObjectPropertyChanged);
@@ -2232,14 +2300,14 @@ void FBlueprintEditor::LoadLibrariesFromAssetRegistry()
 			if (ExpensiveObjects.Num() > 0)
 			{
 				const double TotalSeconds = FPlatformTime::Seconds() - StartTimeAll;
-				UE_LOG(LogBlueprintEditor, Log, TEXT("Perf: %.1f total seconds to load all %d blueprint libraries in project. Avoid references to content in blueprint libraries to shorten this time."), TotalSeconds, NumLibariesLoaded);
+				UE_LOGF(LogBlueprintEditor, Log, "Perf: %.1f total seconds to load all %d blueprint libraries in project. Avoid references to content in blueprint libraries to shorten this time.", TotalSeconds, NumLibariesLoaded);
 
 				// Log the most expensive objects to load
 				Algo::Sort(ExpensiveObjects, [](FExpensiveObjectRecord& A, FExpensiveObjectRecord& B) { return A.Seconds > B.Seconds; });
 				for (int32 i=0; i < ExpensiveObjects.Num() && i < MaxExpensiveObjectsToList; ++i)
 				{
 					FExpensiveObjectRecord& ExpensiveObjectRecord = ExpensiveObjects[i];
-					UE_LOG(LogBlueprintEditor, Log, TEXT("Perf: %.1f seconds loading: %s"), ExpensiveObjectRecord.Seconds, *ExpensiveObjectRecord.Path.ToString());
+					UE_LOGF(LogBlueprintEditor, Log, "Perf: %.1f seconds loading: %ls", ExpensiveObjectRecord.Seconds, *ExpensiveObjectRecord.Path.ToString());
 				}
 			}
 		}
@@ -2460,7 +2528,13 @@ void FBlueprintEditor::InitBlueprintEditor(
 	const bool bCreateDefaultToolbar = true;
 	const FName BlueprintEditorAppName = FName(TEXT("BlueprintEditorApp"));
 	InitAssetEditor(Mode, InitToolkitHost, BlueprintEditorAppName, FTabManager::FLayout::NullLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, Objects);
-	
+	GetEditorModeManager().SetDefaultMode(UBlueprintEditorEdMode::Id);
+
+	if (UModeManagerInteractiveToolsContext* ToolsContext = GetEditorModeManager().GetInteractiveToolsContext())
+	{
+		ToolsContext->SetViewportInteractionsEnabled(true);
+	}
+
 	CommonInitialization(InBlueprints, bShouldOpenInDefaultsMode);
 
 	InitalizeExtenders();
@@ -2520,6 +2594,15 @@ void FBlueprintEditor::InitBlueprintEditor(
 	if (const TSharedPtr<SSCSEditorViewport> Viewport = GetSubobjectViewport())
 	{
 		ViewportSelectabilityBridge = MakeUnique<FEditorViewportSelectabilityBridge>(Viewport->GetViewportClient());
+
+		if (const TSharedPtr<FEditorViewportClient>& ViewportClient = Viewport->GetViewportClient())
+		{
+			if (FEditorModeTools* const ModeTools = ViewportClient->GetModeTools())
+			{
+				// Opt int to new ITF gizmos and viewport inputs
+				ModeTools->SetSupportsViewportITF(true);
+			}
+		}
 	}
 }
 
@@ -2622,6 +2705,8 @@ void FBlueprintEditor::PostRegenerateMenusAndToolbars()
 
 	if ( BluePrint && !FBlueprintEditorUtils::IsLevelScriptBlueprint( BluePrint ) )
 	{
+		const FText NativeClassNameText = GetParentClassNativeNameText();
+
 		// build and attach the menu overlay
 		TSharedRef<SHorizontalBox> MenuOverlayBox = SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
@@ -2695,7 +2780,8 @@ void FBlueprintEditor::PostRegenerateMenusAndToolbars()
 				.Visibility(this, &FBlueprintEditor::GetNativeParentClassButtonsVisibility)
 				.OnNavigate(this, &FBlueprintEditor::OnEditParentClassNativeCodeClicked)
 				.Text(this, &FBlueprintEditor::GetTextForNativeParentClassHeaderLink)
-				.ToolTipText(FText::Format(LOCTEXT("GoToCode_ToolTip", "Click to open this source file in {0}"), FSourceCodeNavigation::GetSelectedSourceCodeIDE()))
+				.ToolTipText(FText::Format(LOCTEXT("GoToCode_ToolTip", "Click to open the source file for the underlying class ({0}) in {1}"), 
+					NativeClassNameText, FSourceCodeNavigation::GetSelectedSourceCodeIDE()))
 			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -2713,6 +2799,12 @@ FText FBlueprintEditor::GetParentClassNameText() const
 {
 	UClass* ParentClass = (GetBlueprintObj() != nullptr) ? *GetBlueprintObj()->ParentClass : nullptr;
 	return (ParentClass != nullptr) ? ParentClass->GetDisplayNameText() : LOCTEXT("BlueprintEditor_NoParentClass", "None");
+}
+
+FText FBlueprintEditor::GetParentClassNativeNameText() const
+{
+	UClass* ParentClass = (GetBlueprintObj() != nullptr) ? *GetBlueprintObj()->ParentClass : nullptr;
+	return (ParentClass != nullptr) ? FText::FromName(ParentClass->GetFName()) : LOCTEXT("BlueprintEditor_NoParentClass", "None");
 }
 
 bool FBlueprintEditor::IsParentClassABlueprint() const
@@ -2781,7 +2873,7 @@ void FBlueprintEditor::OnEditParentClassNativeCodeClicked()
 FText FBlueprintEditor::GetTextForNativeParentClassHeaderLink() const
 {
 	// it could be done using FSourceCodeNavigation, but it could be slow
-	return FText::FromString(*GetParentClassNameText().ToString());
+	return GetParentClassNameText();
 }
 
 FReply FBlueprintEditor::OnFindParentClassInContentBrowserClicked()
@@ -3088,7 +3180,8 @@ void FBlueprintEditor::CreateSubobjectEditors()
 	LLM_SCOPE_BYNAME(TEXT("BPCreateSubobjectEditorViewportClient"));
 
 	SubobjectViewport = SAssignNew(SubobjectViewport, SSCSEditorViewport)
-		.BlueprintEditor(SharedThis(this));
+		.BlueprintEditor(SharedThis(this))
+		.ModeTools(EditorModeManager);
 
 	if (USubobjectDataSubsystem* SubobjectDataSubsystem = USubobjectDataSubsystem::Get())
 	{
@@ -3442,7 +3535,7 @@ void FBlueprintEditor::OnGenerateSearchIndexForDebugging()
 			DumpFile->Close();
 			delete DumpFile;
 
-			UE_LOG(LogFindInBlueprint, Log, TEXT("Wrote search index to %s"), *FullPath);
+			UE_LOGF(LogFindInBlueprint, Log, "Wrote search index to %ls", *FullPath);
 		}
 	}
 }
@@ -3468,7 +3561,7 @@ void FBlueprintEditor::OnDumpCachedIndexDataForBlueprint()
 			DumpFile->Close();
 			delete DumpFile;
 
-			UE_LOG(LogFindInBlueprint, Log, TEXT("Wrote cached index data to %s"), *FullPath);
+			UE_LOGF(LogFindInBlueprint, Log, "Wrote cached index data to %ls", *FullPath);
 		}
 	}
 }
@@ -3559,7 +3652,7 @@ void FBlueprintEditor::ReparentBlueprint_NewParentChosen(UClass* ChosenClass)
 			TGuardValue<bool> GuardValue(bIsReparentingBlueprint, true);
 
 			const FScopedTransaction Transaction( LOCTEXT("ReparentBlueprint", "Reparent Blueprint") );
-			UE_LOG(LogBlueprint, Warning, TEXT("Reparenting blueprint %s from %s to %s..."), *BlueprintObj->GetFullName(), BlueprintObj->ParentClass ? *BlueprintObj->ParentClass->GetName() : TEXT("[None]"), *ChosenClass->GetName());
+			UE_LOGF(LogBlueprint, Warning, "Reparenting blueprint %ls from %ls to %ls...", *BlueprintObj->GetFullName(), BlueprintObj->ParentClass ? *BlueprintObj->ParentClass->GetName() : TEXT("[None]"), *ChosenClass->GetName());
 			
 			BlueprintObj->Modify();
 			if(USimpleConstructionScript* SCS = BlueprintObj->SimpleConstructionScript)
@@ -4579,7 +4672,7 @@ void FBlueprintEditor::JumpToHyperlink(const UObject* ObjectReference, bool bReq
 	}
 	else
 	{
-		UE_LOG(LogBlueprint, Warning, TEXT("Unknown type of hyperlinked object (%s), cannot focus it"), *GetNameSafe(ObjectReference));
+		UE_LOGF(LogBlueprint, Warning, "Unknown type of hyperlinked object (%ls), cannot focus it", *GetNameSafe(ObjectReference));
 	}
 
 	//@TODO: Hacky way to ensure a message is seen when hitting an exception and doing intraframe debugging
@@ -7552,14 +7645,14 @@ private:
 				{
 					if (!K2Schema->MovePinLinks(*OldPin, *NewPin).CanSafeConnect())
 					{
-						UE_LOG(LogBlueprint, Error, TEXT("FUpdatePastedNodes: Cannot connect pin '%s' node '%s'"),
+						UE_LOGF(LogBlueprint, Error, "FUpdatePastedNodes: Cannot connect pin '%ls' node '%ls'",
 							*OldPin->PinName.ToString(), *OldNode->GetName());
 						bResult = false;
 					}
 				}
 				else
 				{
-					UE_LOG(LogBlueprint, Error, TEXT("FUpdatePastedNodes: Cannot find pin '%s'"), *OldPin->PinName.ToString());
+					UE_LOGF(LogBlueprint, Error, "FUpdatePastedNodes: Cannot find pin '%ls'", *OldPin->PinName.ToString());
 					bResult = false;
 				}
 			}
@@ -7625,7 +7718,7 @@ private:
 			UEdGraphPin* SelfPin = NewCall->FindPinChecked(UEdGraphSchema_K2::PN_Self);
 			if (!K2Schema->TryCreateConnection(SelfPin, NewTarget->GetValuePin()))
 			{
-				UE_LOG(LogBlueprint, Error, TEXT("FUpdatePastedNodes: Cannot connect new self."));
+				UE_LOGF(LogBlueprint, Error, "FUpdatePastedNodes: Cannot connect new self.");
 				bResult = false;
 			}
 		}
@@ -8064,11 +8157,6 @@ void FBlueprintEditor::CloseMergeTool()
 
 		MergeToolPtr->RequestCloseTab();
 	}
-}
-
-TArray<TSharedPtr<class FSCSEditorTreeNode> > FBlueprintEditor::GetSelectedSCSEditorTreeNodes() const
-{
-	return TArray<TSharedPtr<class FSCSEditorTreeNode>>();
 }
 
 TArray<FSubobjectEditorTreeNodePtrType> FBlueprintEditor::GetSelectedSubobjectEditorTreeNodes() const
@@ -8528,16 +8616,6 @@ void FBlueprintEditor::ToggleHideUnrelatedNodes()
 bool FBlueprintEditor::IsToggleHideUnrelatedNodesChecked() const
 {
 	return bHideUnrelatedNodes == true;
-}
-
-bool FBlueprintEditor::ShouldShowToggleHideUnrelatedNodes(bool bIsToolbar) const
-{
-	// Only show the toolbar button when not actively debugging, otherwise the debug buttons won't fit
-	if (bIsToolbar)
-	{
-		return !GIntraFrameDebuggingGameThread;
-	}
-	return GIntraFrameDebuggingGameThread;
 }
 
 TSharedRef<SWidget> FBlueprintEditor::MakeHideUnrelatedNodesOptionsMenu()
@@ -10459,7 +10537,7 @@ AActor* FBlueprintEditor::GetPreviewActor() const
 		// Thus, we test manually for the state of the PreviewScene, to not return an invalid actor.
 		if (AActor* Actor = PreviewActorPtr.Get())
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Expected preview actor '%s' to be garbage collected, but it was not:"), *Actor->GetName());
+			UE_LOGF(LogBlueprint, Warning, "Expected preview actor '%ls' to be garbage collected, but it was not:", *Actor->GetName());
 			GEngine->Exec(Actor->GetWorld(), *FString::Printf(TEXT("obj refs name=\"%s\""), *Actor->GetPathName()));
 		}
 		PreviewActorPtr.Reset();

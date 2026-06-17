@@ -3,9 +3,11 @@
 using System;
 using System.Text;
 using EpicGames.UHT.Tables;
+using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
+	using static EpicGames.UHT.Exporters.CodeGen.UhtExpressionFactory;
 
 	/// <summary>
 	/// FMulticastSparseDelegateProperty
@@ -16,6 +18,12 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override string EngineClassName => "MulticastSparseDelegateProperty";
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FMulticastDelegatePropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::SparseMulticastDelegate";
+
 		/// <summary>
 		/// Construct a new property
 		/// </summary>
@@ -23,6 +31,24 @@ namespace EpicGames.UHT.Types
 		/// <param name="function">Referenced function</param>
 		public UhtMulticastSparseDelegateProperty(UhtPropertySettings propertySettings, UhtFunction function) : base(propertySettings, function)
 		{
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtMulticastSparseDelegateProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
 		}
 
 		/// <inheritdoc/>
@@ -42,27 +68,15 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FMulticastDelegatePropertyParams");
+			return AppendParamsDefRef(builder, context, Function, Exporters.CodeGen.UhtSingletonType.Registered);
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
+		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FMulticastDelegatePropertyParams", "UECodeGen_Private::EPropertyGenFlags::SparseMulticastDelegate");
-			AppendMemberDefRef(builder, context, Function, Exporters.CodeGen.UhtSingletonType.Registered);
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
-		{
-			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			AppendMemberDefRef(builder, context, Function, Exporters.CodeGen.UhtSingletonType.ConstInit);
-			AppendConstInitMemberDefEnd(builder, context);
-			return builder;
+			return builder.Append($"{ConstInitSingletonRef(context, Function, true)}, ");
 		}
 	}
 }

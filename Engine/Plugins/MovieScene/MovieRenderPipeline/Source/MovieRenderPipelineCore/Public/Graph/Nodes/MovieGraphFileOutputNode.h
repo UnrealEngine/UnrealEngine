@@ -71,13 +71,19 @@ public:
 	{
 		return NSLOCTEXT("MovieGraphNodes", "FileOutputGraphNode_Category", "Output Type");
 	}
+
+	/**
+	 * Short display name for use in Basic config toggle buttons (e.g., "EXR", "PNG", etc).
+	 * Return empty FText to exclude this output type from the Basic config UI.
+	 */
+	UE_API virtual FText GetBasicConfigShortDisplayName() const;
 #endif
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_FileNameFormat : 1;
 
 	/** What format string should the final files use? Can include folder prefixes, and format string ({shot_name}, etc.) */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "File Output", meta=(EditCondition="bOverride_FileNameFormat"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "File Output", meta=(EditCondition="bOverride_FileNameFormat", MrgTokenAutocomplete))
 	FString FileNameFormat = "{sequence_name}.{layer_name}.{frame_number}";
 
 protected:

@@ -121,12 +121,6 @@ public:
 	TArray<FMLDeformerCompareActor>& GetCompareActors()		{ return CompareActors; }
 	FColor GetDebugBoundsColor() const						{ return DebugBoundsColor; }
 
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	void SetQualityLevel(int32 InQualityLevel)				{ QualityLevel_DEPRECATED = FMath::Max<int32>(InQualityLevel, 0); }
-
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	int32 GetQualityLevel() const							{ return QualityLevel_DEPRECATED; }
-
 	// Get property names.
 	static FName GetVisualizationModePropertyName()			{ return GET_MEMBER_NAME_CHECKED(UMLDeformerVizSettings, VisualizationMode); }
 	static FName GetMeshSpacingPropertyName()				{ return GET_MEMBER_NAME_CHECKED(UMLDeformerVizSettings, MeshSpacing); }
@@ -152,9 +146,6 @@ public:
 	static FName GetDrawVertexDeltasPropertyName()			{ return GET_MEMBER_NAME_CHECKED(UMLDeformerVizSettings, bDrawDeltas); }
 	static FName GetCompareActorsPropertyName()				{ return GET_MEMBER_NAME_CHECKED(UMLDeformerVizSettings, CompareActors); }
 	static FName GetDebugBoundsColorPropertyName()			{ return GET_MEMBER_NAME_CHECKED(UMLDeformerVizSettings, DebugBoundsColor); }
-
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	static FName GetQualityLevelPropertyName()				{ return GET_MEMBER_NAME_CHECKED(UMLDeformerVizSettings, QualityLevel_DEPRECATED); }
 #endif
 
 protected:

@@ -25,12 +25,13 @@ static FMetaHumanCalibrationFrameResolver::FCameraDescriptor GetCameraDescriptor
 																 MoveTemp(FrameRate));
 }
 
-static TMap<FString, FString> GetTimecodedFrames(const TArray<FString>& InCameraPaths,
+static TArray<TPair<FString, FString>> GetTimecodedFrames(const TArray<FString>& InCameraPaths,
 												 const FTimecode& InTimecode,
 												 const FFrameRate& InFrameRate,
 												 const FFrameRate& InTargetFrameRate)
 {
-	TMap<FString, FString> CameraTimecodedFrame;
+	TArray<TPair<FString, FString>> CameraTimecodedFrame;
+	TArray<FString> SeenTimecode;
 
 	FFrameNumberTransformer Transformer(InTargetFrameRate, InFrameRate);
 	FFrameNumber StartingFrameNumber = InTimecode.ToFrameNumber(InFrameRate);
@@ -40,9 +41,10 @@ static TMap<FString, FString> GetTimecodedFrames(const TArray<FString>& InCamera
 		int32 FrameNumber = Transformer.Transform(StartingFrameNumber.Value + Index);
 		FTimecode NewTimecode = FTimecode::FromFrameNumber(FrameNumber, InTargetFrameRate);
 
-		if (!CameraTimecodedFrame.Contains(NewTimecode.ToString()))
+		if (!SeenTimecode.Contains(NewTimecode.ToString()))
 		{
-			CameraTimecodedFrame.Add(NewTimecode.ToString(), InCameraPaths[Index]);
+			SeenTimecode.Add(NewTimecode.ToString());
+			CameraTimecodedFrame.Add(TPair<FString, FString>(NewTimecode.ToString(), InCameraPaths[Index]));
 		}
 	}
 
@@ -81,12 +83,12 @@ static TArray<FMetaHumanCalibrationFramePaths> GetStereoFramePaths(const FMetaHu
 		FirstFrameRate.AsDecimal() < SecondFrameRate.AsDecimal() ?
 		SecondFrameRate : FirstFrameRate;
 
-	TMap<FString, FString> FirstCameraTimecodedFrames = GetTimecodedFrames(InFirstCamera.GetImagePaths(),
+	TArray<TPair<FString, FString>> FirstCameraTimecodedFrames = GetTimecodedFrames(InFirstCamera.GetImagePaths(),
 																		   InFirstCamera.GetTimecode(),
 																		   FirstFrameRate,
 																		   TargetFrameRate);
 
-	TMap<FString, FString> SecondCameraTimecodedFrames = GetTimecodedFrames(InSecondCamera.GetImagePaths(),
+	TArray<TPair<FString, FString>> SecondCameraTimecodedFrames = GetTimecodedFrames(InSecondCamera.GetImagePaths(),
 																			InSecondCamera.GetTimecode(),
 																			SecondFrameRate,
 																			TargetFrameRate);

@@ -218,7 +218,9 @@ public:
 	 * Allow external code to to edit the internal mesh.
 	 */
 	GEOMETRYFRAMEWORK_API virtual void EditMesh(TFunctionRef<void(UE::Geometry::FDynamicMesh3&)> EditFunc,
-						  EDynamicMeshComponentRenderUpdateMode UpdateMode = EDynamicMeshComponentRenderUpdateMode::FullUpdate);
+						  EDynamicMeshComponentRenderUpdateMode UpdateMode = EDynamicMeshComponentRenderUpdateMode::FullUpdate,
+						  EDynamicMeshChangeType ChangeType = EDynamicMeshChangeType::GeneralEdit,
+						  EDynamicMeshAttributeChangeFlags ChangeFlags = EDynamicMeshAttributeChangeFlags::Unknown);
 
 	/**
 	 * Apply transform to internal mesh. In some cases this can be more efficient than a general edit.
@@ -319,6 +321,17 @@ public:
 	 * If a FMeshRenderDecomposition has not been explicitly set, call is forwarded to FastNotifyVertexAttributesUpdated()
 	 */
 	GEOMETRYFRAMEWORK_API void FastNotifyTriangleVerticesUpdated(const TSet<int32>& Triangles, EMeshRenderAttributeFlags UpdatedAttributes);
+
+	/**
+	 * This function updates vertex positions/attributes of existing SceneProxy render buffers if possible, for the given vertices.
+	 * If a FMeshRenderDecomposition has not been explicitly set, call is forwarded to FastNotifyVertexAttributesUpdated()
+	 */
+	GEOMETRYFRAMEWORK_API void FastNotifyVerticesUpdated(const TArray<int32>& Vertices, EMeshRenderAttributeFlags UpdatedAttributes);
+
+private:
+	// Helper to implement common functionality of above FastNotify-region-Updated methods
+	void FastNotifyDecompositionSetsUpdated(TFunctionRef<TArray<int32>(void)> GetUpdatedDecompositionIndices, EMeshRenderAttributeFlags UpdatedAttributes);
+public:
 
 	/**
 	 * If a Decomposition is set on this Component, and everything is currently valid (proxy/etc), precompute the set of

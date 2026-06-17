@@ -23,8 +23,6 @@
 #include "Animation/DebugSkelMeshComponent.h"
 #endif
 
-extern ENGINE_API int32 GEnableGPUSkinCache;
-
 FSkinnedMeshSceneProxyDesc::FSkinnedMeshSceneProxyDesc(const USkinnedMeshComponent* Component)
 { 
 	InitializeFromSkinnedMeshComponent(Component);
@@ -56,9 +54,16 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 	}
 	StreamingDistanceMultiplier = InComponent->StreamingDistanceMultiplier;
 	NanitePixelProgrammableDistance = InComponent->NanitePixelProgrammableDistance;
+	WorldPositionOffsetDisableDistance = InComponent->WorldPositionOffsetDisableDistance;
+	bEvaluateWorldPositionOffset = InComponent->EvaluateWorldPositionOffset();
+	bDisallowNanite = InComponent->IsDisallowNanite();
+	bForceDisableNanite = InComponent->IsForceDisableNanite();
 	CapsuleIndirectShadowMinVisibility = InComponent->CapsuleIndirectShadowMinVisibility;
 	OverlayMaterialMaxDrawDistance = InComponent->GetOverlayMaterialMaxDrawDistance();
 	PredictedLODLevel = InComponent->GetPredictedLODLevel();
+	MinLODLevel = InComponent->ComputeMinLOD();
+	const ILODSyncInterface* LODInterface = InComponent;
+	ForceStreamedLOD = LODInterface->GetForceStreamedLOD();
 	MaxDistanceFactor = InComponent->MaxDistanceFactor;
 	ComponentScale = InComponent->GetComponentScale();
 	LODInfo = InComponent->LODInfo;
@@ -234,11 +239,16 @@ FSkeletalMeshObject* FSkinnedMeshSceneProxyDesc::CreateMeshObject(const FSkinned
 		}
 		else
 		{
+			// TODO: This should run outside of statestream as well because otherwise resources are leaked and an assert happens inside
+			// SkeletalMeshUpdater. But since there are enqueued commands accessing the NaniteMeshObject, then I don't know if this will work on game thread
+			#if WITH_STATE_STREAM
+			NaniteMeshObject->ReleaseResources();
+			#endif
+
 			delete NaniteMeshObject;
 		}
 	}
-	
-	// Also check if skeletal mesh has too many bones/chunk for GPU skinning.
+
 	if (Desc.bRenderStatic)
 	{
 		// GPU skin vertex buffer + LocalVertexFactory
@@ -248,26 +258,11 @@ FSkeletalMeshObject* FSkinnedMeshSceneProxyDesc::CreateMeshObject(const FSkinned
 	{
 		return ::new FSkeletalMeshObjectCPUSkin(Desc, SkelMeshRenderData, Desc.FeatureLevel);
 	}
-	// don't silently enable CPU skinning for unsupported meshes, just do not render them, so their absence can be noticed and fixed
-	else if (!SkelMeshRenderData->RequiresCPUSkinning( Desc.FeatureLevel, MinLODIndex))
-	{
-		return ::new FSkeletalMeshObjectGPUSkin(Desc, SkelMeshRenderData,  Desc.FeatureLevel);
-	}
-	else
-	{
-		int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(MinLODIndex);
-		int32 MaxSupportedGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
-		int32 NumBoneInfluences = SkelMeshRenderData->GetNumBoneInfluences(MinLODIndex);
-		FString FeatureLevelName; GetFeatureLevelName(Desc.FeatureLevel, FeatureLevelName);
 
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("SkeletalMesh %s, is not supported for current feature level (%s) and will not be rendered. MinLOD %d, NumBones %d (supported %d), NumBoneInfluences: %d"),
-			*GetNameSafe(Desc.GetSkinnedAsset()), *FeatureLevelName, MinLODIndex, MaxBonesPerChunk, MaxSupportedGPUSkinBones, NumBoneInfluences);
-	}
-
-	return nullptr;
+	return ::new FSkeletalMeshObjectGPUSkin(Desc, SkelMeshRenderData,  Desc.FeatureLevel);
 }
 
-FPrimitiveSceneProxy* FSkinnedMeshSceneProxyDesc::CreateSceneProxy(const FSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, int32 MinLODIndex)
+FPrimitiveSceneProxy* FSkinnedMeshSceneProxyDesc::CreateSceneProxy(const FSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin)
 {
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
 	ERHIFeatureLevel::Type SceneFeatureLevel = Desc.FeatureLevel;
@@ -282,21 +277,14 @@ FPrimitiveSceneProxy* FSkinnedMeshSceneProxyDesc::CreateSceneProxy(const FSkinne
 		!bHideSkin &&
 		MeshObject)
 	{
-		// Only create a scene proxy if the bone count being used is supported, or if we don't have a skeleton (this is the case with destructibles)
-		int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(MinLODIndex);
-		int32 MaxSupportedNumBones = MeshObject->IsCPUSkinned() ? MAX_int32 : FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
-		if (MaxBonesPerChunk <= MaxSupportedNumBones)
+		if (MeshObject->IsNaniteMesh())
 		{
-			if (MeshObject->IsNaniteMesh())
-			{
-				check(MeshObject->GetNaniteMaterials());
-				Result = ::new Nanite::FSkinnedSceneProxy(*MeshObject->GetNaniteMaterials(), Desc, SkelMeshRenderData);
-			}
-			else
-			{
-				// TODO: MinLODIndex could work for InClampedLODIndex if it's the true minimum. Otherwise we could pass another parameter. Using 0 for now to ensure meshes render.
-				Result = ::new FSkeletalMeshSceneProxy(Desc, SkelMeshRenderData, 0);
-			}
+			check(MeshObject->GetNaniteMaterials());
+			Result = ::new Nanite::FSkinnedSceneProxy(*MeshObject->GetNaniteMaterials(), Desc, SkelMeshRenderData);
+		}
+		else
+		{
+			Result = ::new FSkeletalMeshSceneProxy(Desc, SkelMeshRenderData);
 		}
 	}
 
@@ -307,7 +295,7 @@ bool FSkinnedMeshSceneProxyDesc::IsSkinCacheAllowed(int32 LodIdx) const
 {
 	const bool bGlobalDefault = GetSkinCacheDefaultBehavior() == ESkinCacheDefaultBehavior::Inclusive;
 
-	if (!GEnableGPUSkinCache || !Scene || !Scene->GetGPUSkinCache())
+	if (!Scene || !Scene->GetGPUSkinCache() || !FGPUSkinCache::IsGPUSkinCacheEnabled(Scene->GetFeatureLevel()))
 	{
 		return false;
 	}
@@ -326,7 +314,7 @@ bool FSkinnedMeshSceneProxyDesc::IsSkinCacheAllowed(int32 LodIdx) const
 
 	if (FSkeletalMeshRenderData* SkelMeshRenderData = GetSkinnedAsset()->GetResourceForRendering())
 	{
-		if (SkelMeshRenderData->bSupportRayTracing && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported() && IsRayTracingEnabled())
+		if (SkelMeshRenderData->bSupportRayTracing && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported(Scene->GetFeatureLevel()) && IsRayTracingEnabled())
 		{
 			return true;
 		}
@@ -363,7 +351,7 @@ bool FSkinnedMeshSceneProxyDynamicData::IsSkinCacheAllowed(int32 LodIdx, const U
 {
 	const bool bGlobalDefault = GetSkinCacheDefaultBehavior() == ESkinCacheDefaultBehavior::Inclusive;
 
-	if (!GEnableGPUSkinCache)
+	if (!FGPUSkinCache::IsGPUSkinCacheEnabled(GMaxRHIFeatureLevel))
 	{
 		return false;
 	}
@@ -382,7 +370,7 @@ bool FSkinnedMeshSceneProxyDynamicData::IsSkinCacheAllowed(int32 LodIdx, const U
 
 	if (FSkeletalMeshRenderData* SkelMeshRenderData = InSkinnedAsset->GetResourceForRendering())
 	{
-		if (SkelMeshRenderData->bSupportRayTracing && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported() && IsRayTracingEnabled())
+		if (SkelMeshRenderData->bSupportRayTracing && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported(GMaxRHIFeatureLevel) && IsRayTracingEnabled())
 		{
 			return true;
 		}
@@ -450,6 +438,7 @@ FSkinnedMeshSceneProxyDynamicData::FSkinnedMeshSceneProxyDynamicData(const USkin
 	, BoneVisibilityStates(InLeaderPoseComponent != nullptr ? InLeaderPoseComponent->GetBoneVisibilityStates() : InSkinnedMeshComponent->GetBoneVisibilityStates())
 	, PreviousBoneVisibilityStates(InLeaderPoseComponent != nullptr ? InLeaderPoseComponent->GetPreviousBoneVisibilityStates() : InSkinnedMeshComponent->GetPreviousBoneVisibilityStates()) 
 	, LeaderBoneMap(InSkinnedMeshComponent->GetLeaderBoneMap())
+	, LeaderValidMeshPoseTransforms(InLeaderPoseComponent != nullptr ? &InLeaderPoseComponent->GetValidMeshPoseTransforms() : nullptr)
 	, SkinCacheUsage(InSkinnedMeshComponent->SkinCacheUsage)
 	, ComponentWorldTransform(InSkinnedMeshComponent->GetComponentTransform())
 	, CurrentBoneTransformRevisionNumber(InSkinnedMeshComponent->GetBoneTransformRevisionNumber())

@@ -276,9 +276,7 @@ class FTaskGraphInterface
 
 public:
 
-	virtual ~FTaskGraphInterface()
-	{
-	}
+	virtual ~FTaskGraphInterface() = default;
 
 	// Startup, shutdown and singleton API
 
@@ -492,7 +490,7 @@ public:
 		checkSlow(NewTasks.Num() == 0);
 		checkSlow(bDeleteOnCompletion);
 		checkSlow(IsNamedThreadTask());
-		verify(TryExecuteTask());
+		TryExecuteTask(); // It's possible retraction already executed this task
 		ReleaseInternalReference(); // named tasks are executed by named threads, outside of the scheduler
 	}
 
@@ -559,13 +557,6 @@ public:
 	void DispatchSubsequents(ENamedThreads::Type CurrentThreadIfKnown = ENamedThreads::AnyThread)
 	{
 		Unlock(CurrentThreadIfKnown);
-	}
-
-	UE_DEPRECATED(5.6, "Call AddPrerequisites separately if you need to add new tasks before dispatch")
-	void DispatchSubsequents(TArray<FBaseGraphTask*>& NewTasks, ENamedThreads::Type CurrentThreadIfKnown = ENamedThreads::AnyThread)
-	{
-		check(NewTasks.Num() == 0); // the feature is not used
-		DispatchSubsequents();
 	}
 
 	void SetDebugName(const TCHAR* InDebugName)
@@ -636,6 +627,14 @@ public:
 		}
 
 	private:
+		struct CGetTaskFlagsProvider
+		{
+			template <typename TaskType>
+			auto Requires(TaskType& Task) -> decltype(
+				Task.GetTaskFlags()
+			);
+		};
+
 		template<typename...T>
 		inline TGraphTask* ConstructAndHoldImpl(T&&... Args)
 		{
@@ -646,7 +645,15 @@ public:
 			UE::Tasks::EExtendedTaskPriority ExtPri;
 			UE::Tasks::Private::TranslatePriority(TaskObject->GetDesiredThread(), Pri, ExtPri);
 
-			Task->Init(Pri, ExtPri);
+			// Only use this when TTask implements GetTaskFlags().
+			if constexpr (TModels_V<CGetTaskFlagsProvider, TTask>)
+			{
+				Task->Init(Pri, ExtPri, TaskObject->GetTaskFlags());
+			}
+			else
+			{
+				Task->Init(Pri, ExtPri);
+			}
 
 			return Task;
 		}
@@ -672,9 +679,9 @@ private:
 	{
 	}
 
-	void Init(UE::Tasks::ETaskPriority InPriority, UE::Tasks::EExtendedTaskPriority InExtendedPriority)
+	void Init(UE::Tasks::ETaskPriority InPriority, UE::Tasks::EExtendedTaskPriority InExtendedPriority, UE::Tasks::ETaskFlags InTaskFlags = UE::Tasks::ETaskFlags::None)
 	{
-		FBaseGraphTask::Init(TEXT("GraphTask"), InPriority, InExtendedPriority);
+		FBaseGraphTask::Init(TEXT("GraphTask"), InPriority, InExtendedPriority, InTaskFlags);
 	}
 
 	struct CGetStatIdProvider
@@ -692,7 +699,7 @@ private:
 		// Only use this scope when GetStatId() is actually implemented on TaskObject for backward compat, sometimes it's not.
 		if constexpr (TModels_V<CGetStatIdProvider, TTask>)
 		{
-			FScopeCycleCounter Scope(TaskObject->GetStatId(), true);
+			SCOPE_CYCLE_COUNTER_STATID(TaskObject->GetStatId());
 			TaskObject->DoTask(TaskObject->GetDesiredThread(), GraphEventRef);
 		}
 		else

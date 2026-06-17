@@ -6,19 +6,20 @@
 
 #include "GameplayCameraActor.generated.h"
 
+class UCineCameraComponent;
 class UGameplayCameraComponent;
 
 /**
  * An actor that can run a camera asset.
  */
-UCLASS(BlueprintType, MinimalAPI, ClassGroup=Camera, HideCategories=(Input, Rendering))
+UCLASS(BlueprintType, MinimalAPI, ClassGroup=Camera, HideCategories=(OutputCamera))
 class AGameplayCameraActor : public AGameplayCameraActorBase
 {
 	GENERATED_BODY()
 
 public:
 
-	AGameplayCameraActor(const FObjectInitializer& ObjectInit);
+	GAMEPLAYCAMERAS_API AGameplayCameraActor(const FObjectInitializer& ObjectInit);
 
 public:
 
@@ -26,19 +27,26 @@ public:
 	UFUNCTION(BlueprintGetter, Category=Camera)
 	UGameplayCameraComponent* GetCameraComponent() const { return CameraComponent; }
 
+	/** Gets the output camera component. */
+	UFUNCTION(BlueprintGetter, Category=Camera)
+	UCineCameraComponent* GetOutputCameraComponent() const { return OutputCameraComponent; }
+
 public:
 
 	// AActor interface.
-	virtual USceneComponent* GetDefaultAttachComponent() const override;
+	GAMEPLAYCAMERAS_API virtual USceneComponent* GetDefaultAttachComponent() const override;
 
 protected:
 
 	// AGameplayCameraActorBase interface.
-	virtual UGameplayCameraComponentBase* GetCameraComponentBase() const override;
+	GAMEPLAYCAMERAS_API virtual UGameplayCameraComponentBase* GetCameraComponentBase() const override;
 
 private:
 
-	UPROPERTY(VisibleAnywhere, Category=Camera, BlueprintGetter="GetCameraComponent", meta=(ExposeFunctionCategories="Camera"))
+	UPROPERTY(VisibleAnywhere, Category=GameplayCamera, BlueprintGetter="GetCameraComponent", meta=(ExposeFunctionCategories="Camera"))
 	TObjectPtr<UGameplayCameraComponent> CameraComponent;
+
+	UPROPERTY(Transient, VisibleAnywhere, Category=OutputCamera, BlueprintGetter="GetOutputCameraComponent")
+	TObjectPtr<UCineCameraComponent> OutputCameraComponent;
 };
 

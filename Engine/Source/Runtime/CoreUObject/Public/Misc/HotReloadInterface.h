@@ -80,12 +80,6 @@ public:
 	virtual void RequestStopCompilation() = 0;
 
 	/**
-	 * Adds a function to re-map after hot-reload.
-	 */
-	UE_DEPRECATED(5.0, "AddHotReloadFunctionRemap has been deprecated, use ReloadNotifyFunctionRemap in Reload.h instead")
-	virtual void AddHotReloadFunctionRemap(FNativeFuncPtr NewFunctionPointer, FNativeFuncPtr OldFunctionPointer) = 0;
-
-	/**
 	 * Performs hot reload from the editor of all currently loaded game modules.
 	 *
 	 * @param	Flags	Flags which to control the hot reload.
@@ -104,14 +98,6 @@ public:
 	 * @return	If bWaitForCompletion was set to true, this will return the result of the compilation, otherwise will return ECompilationResult::Unknown
 	 */
 	virtual ECompilationResult::Type RebindPackages(const TArray<UPackage*>& Packages, EHotReloadFlags Flags, FOutputDevice &Ar) = 0;
-
-	/** Called when a Hot Reload event has completed. 
-	 * 
-	 * @param	bWasTriggeredAutomatically	True if the hot reload was invoked automatically by the hot reload system after detecting a changed DLL
-	 */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FHotReloadEvent, bool /* bWasTriggeredAutomatically */ );
-	UE_DEPRECATED(5.0, "OnHotReload has been deprecated, use FCoreUObjectDelegates::ReloadCompleteDelegate.")
-	virtual FHotReloadEvent& OnHotReload() = 0;
 
 	/**
 	 * Gets an event delegate that is executed when compilation of a module has started.

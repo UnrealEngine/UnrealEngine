@@ -3,9 +3,11 @@
 #include "MetaHumanCharacterAnalytics.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterBodyIdentity.h"
+#include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterPipeline.h"
 #include "MetaHumanCharacterAssetEditor.h"
+#include "MetaHumanCharacterEditorMode.h"
 #include "Cloud/MetaHumanARServiceRequest.h"
 
 #include "Editor.h"
@@ -13,13 +15,14 @@
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
 #include "GeneralProjectSettings.h"
+#include "ToolkitBuilder.h"
 
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Tools/UAssetEditor.h"
 
 namespace UE::MetaHuman::Analytics
 {
-	namespace
+	namespace Private
 	{
 		const FString EventNamePrefix = TEXT("Editor.MetaHumanCharacter.");
 
@@ -70,7 +73,11 @@ namespace UE::MetaHuman::Analytics
 
 		void FinishRecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& EventAttributes)
 		{
-			check(FEngineAnalytics::IsAvailable());
+			// Soft early-return guards a shutdown race: EVENT_BEGIN_BODY checks IsAvailable() but FEngineAnalytics::Shutdown() can fire between the macro's gate and here.
+			if (!FEngineAnalytics::IsAvailable())
+			{
+				return;
+			}
 			const FString FullEventName = EventNamePrefix + EventName;
 			FEngineAnalytics::GetProvider().RecordEvent(FullEventName, EventAttributes);
 		}
@@ -91,35 +98,96 @@ namespace UE::MetaHuman::Analytics
 				}
 			}
 		}
+
+		/**
+		 * Optional overrides for tool-name suffixes. Keyed on the RAW command identifier (e.g. "BeginPresetsTool"). Starts empty
+		 */
+		const TMap<FString, FString>& GetToolNameOverrides()
+		{
+			static const TMap<FString, FString> Overrides = {
+				// Example placeholder, leave empty unless a tool's stripped name reads poorly on the wire.
+				// { TEXT("BeginSomeTool"), TEXT("FriendlyName") },
+			};
+			return Overrides;
+		}
+
+
+		FString DeriveToolEventSuffix(const FString& ToolNameString)
+		{
+			if (ToolNameString.IsEmpty())
+			{
+				return TEXT("Unknown");
+			}
+
+			if (const FString* Override = GetToolNameOverrides().Find(ToolNameString))
+			{
+				return *Override;
+			}
+
+			FString Result = ToolNameString;
+
+			if (Result.StartsWith(TEXT("Begin"), ESearchCase::CaseSensitive))
+			{
+				Result.RightChopInline(5, EAllowShrinking::No);
+			}
+
+			if (Result.EndsWith(TEXT("Tools"), ESearchCase::CaseSensitive))
+			{
+				Result.LeftChopInline(5, EAllowShrinking::No);
+			}
+			else if (Result.EndsWith(TEXT("Tool"), ESearchCase::CaseSensitive))
+			{
+				Result.LeftChopInline(4, EAllowShrinking::No);
+			}
+
+			if (Result.IsEmpty())
+			{
+				return TEXT("Unknown");
+			}
+
+			for (const TCHAR C : Result)
+			{
+				if (!FChar::IsAlnum(C) && C != TEXT('_'))
+				{
+					return TEXT("Unknown");
+				}
+			}
+
+			return Result;
+		}
 	}
 
 #define NO_ANALYTICS_CIRCUIT_BREAK()\
 if (!FEngineAnalytics::IsAvailable()) return
 
+#define EVENT_BEGIN_BODY(EventName)\
+	NO_ANALYTICS_CIRCUIT_BREAK();\
+	const FString EventNameStr = TEXT(#EventName);\
+	TArray<FAnalyticsEventAttribute> EventAttributes;\
+	StartRecordEvent(EventAttributes, InMetaHumanCharacter);\
+	SetSessionIdForCharacter(EventAttributes, InMetaHumanCharacter)
+
+#define EVENT_END_BODY()\
+	FinishRecordEvent(EventNameStr, EventAttributes)
+
 #define BEGIN_RECORD_EVENT(EventName,FuncName,...)\
 void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, __VA_ARGS__)\
 {\
-	const FString EventNameStr = TEXT(#EventName);\
-	if (!FEngineAnalytics::IsAvailable()) return;\
-	TArray<FAnalyticsEventAttribute> EventAttributes;\
-	StartRecordEvent(EventAttributes, InMetaHumanCharacter);\
-	SetSessionIdForCharacter(EventAttributes, InMetaHumanCharacter);
-
+	EVENT_BEGIN_BODY(EventName);
 
 #define END_RECORD_EVENT()\
-FinishRecordEvent(EventNameStr, EventAttributes);\
+	EVENT_END_BODY();\
 }
 
 #define DEFINE_RECORD_EVENT(EventName,FuncName)\
 void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)\
 {\
-	const FString EventNameStr = TEXT(#EventName);\
-	if (!FEngineAnalytics::IsAvailable()) return;\
-	TArray<FAnalyticsEventAttribute> EventAttributes;\
-	StartRecordEvent(EventAttributes, InMetaHumanCharacter);\
-	SetSessionIdForCharacter(EventAttributes, InMetaHumanCharacter);\
-	FinishRecordEvent(EventNameStr, EventAttributes);\
+	EVENT_BEGIN_BODY(EventName);\
+	EVENT_END_BODY();\
 }
+
+	// Event implementations ==============================================================================================================================
+	using namespace Private;
 
 	DEFINE_RECORD_EVENT(New, NewCharacter);
 	DEFINE_RECORD_EVENT(OpenEditor, OpenCharacterEditor);
@@ -172,5 +240,152 @@ void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCha
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SlotName"), SlotName.ToString())); //< this doesn't need to be anonymized since it's something *we* have defined
 	}
 	END_RECORD_EVENT();
+
+	
+	void RecordOnToolStartEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FString& ToolNameString, const FString& ActivePaletteNameString)
+	{
+		NO_ANALYTICS_CIRCUIT_BREAK();
+
+		TArray<FAnalyticsEventAttribute> EventAttributes;
+		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
+		SetSessionIdForCharacter(EventAttributes, InMetaHumanCharacter);
+
+		if (ActivePaletteNameString.Contains(TEXT("Head")))
+		{
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Type"), TEXT("Face")));
+		}
+		else if (ActivePaletteNameString.Contains(TEXT("Body")))
+		{
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Type"), TEXT("Body")));
+		}
+
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ToolNameVersion"), TEXT("2")));
+
+		const FString ToolEventId = Private::DeriveToolEventSuffix(ToolNameString);
+		FinishRecordEvent(TEXT("ToolActivate.") + ToolEventId, EventAttributes);
+	}
+
+	void RecordOnToolStartEvent(UMetaHumanCharacterEditorMode* MetaHumanCharacterEditorMode, FToolkitBuilder* ToolkitBuilder, const FString& ToolName)
+	{
+		if (MetaHumanCharacterEditorMode && ToolkitBuilder)
+		{
+			if (TObjectPtr<UMetaHumanCharacter> Character = MetaHumanCharacterEditorMode->GetCharacter())
+			{
+				UE::MetaHuman::Analytics::RecordOnToolStartEvent(Character, ToolName, ToolkitBuilder->GetActivePaletteName().ToString());
+			}
+		}
+	}
+
+	namespace Private
+	{
+		enum class EConformSource
+		{
+			DNA,
+			Template,
+			Identity,
+		};
+
+		static const TCHAR* OperationToString(EConformOperation Operation)
+		{
+			switch (Operation)
+			{
+				case EConformOperation::Conform:        return TEXT("Conform");
+				case EConformOperation::ImportMesh:     return TEXT("ImportMesh");
+				case EConformOperation::ImportWholeRig: return TEXT("ImportWholeRig");
+				default:                                return TEXT("Unknown");
+			}
+		}
+
+		static const TCHAR* PartsToString(EConformParts Parts)
+		{
+			switch (Parts)
+			{
+				case EConformParts::Head:        return TEXT("Head");
+				case EConformParts::Body:        return TEXT("Body");
+				case EConformParts::HeadAndBody: return TEXT("HeadAndBody");
+				default:                         return TEXT("Unknown");
+			}
+		}
+
+		static const TCHAR* SourceToString(EConformSource Source)
+		{
+			switch (Source)
+			{
+				case EConformSource::DNA:      return TEXT("DNA");
+				case EConformSource::Identity: return TEXT("Identity");
+				case EConformSource::Template: return TEXT("Template");
+				default:                       return TEXT("Unknown");
+			}
+		}
+
+		void RecordConformEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, EConformSource Source, const FConformEventExtras& InExtras)
+		{
+			EVENT_BEGIN_BODY(ToolActivate.Conform);
+
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Source"),    SourceToString(Source)));
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Operation"), OperationToString(InExtras.Operation)));
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Parts"),     PartsToString(InExtras.Parts)));
+
+			// Per-part outcomes — emit iff the caller marked them set (defensive default).
+			if (InExtras.bHeadSuccess.IsSet())
+			{
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("bHeadSuccess"), InExtras.bHeadSuccess.GetValue()));
+			}
+			if (InExtras.bBodySuccess.IsSet())
+			{
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("bBodySuccess"), InExtras.bBodySuccess.GetValue()));
+			}
+
+			// Template-only extras
+			if (InExtras.bImportEyes.IsSet())
+			{
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("bImportEyes"), InExtras.bImportEyes.GetValue()));
+			}
+			if (InExtras.bImportTeeth.IsSet())
+			{
+				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("bImportTeeth"), InExtras.bImportTeeth.GetValue()));
+			}
+
+			for (const FAnalyticsEventAttribute& Attr : InExtras.ExtraAttributes)
+			{
+				EventAttributes.Add(Attr);
+			}
+
+			EVENT_END_BODY();
+		}
+	}
+
+	void RecordConformFromDnaEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FConformEventExtras& InExtras)
+	{
+		RecordConformEvent(InMetaHumanCharacter, EConformSource::DNA, InExtras);
+	}
+
+	void RecordConformFromIdentityEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FConformEventExtras& InExtras)
+	{
+		RecordConformEvent(InMetaHumanCharacter, EConformSource::Identity, InExtras);
+	}
+
+	void RecordConformFromTemplateEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FConformEventExtras& InExtras)
+	{
+		RecordConformEvent(InMetaHumanCharacter, EConformSource::Template, InExtras);
+	}
+
+	void RecordImportJointsEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FImportJointsEventExtras& InExtras)
+	{
+		EVENT_BEGIN_BODY(ToolActivate.ImportJoints);
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Source"), InExtras.Source));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("bSuccess"), InExtras.bSuccess));
+		EVENT_END_BODY();
+	}
+
+	void RecordMeshConformEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FMeshConformEventExtras& InExtras)
+	{
+		EVENT_BEGIN_BODY(ToolActivate.MeshConform);
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Step"), InExtras.Step));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("TargetPartsType"), InExtras.TargetPartsType));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("bSuccess"), InExtras.bSuccess));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("bHasKeyPoints"), InExtras.bHasKeyPoints));
+		EVENT_END_BODY();
+	}
 }
 

@@ -16,21 +16,20 @@ SingleJointBehavior::SingleJointBehavior(const allocator_type& allocator) :
     outputIndexBlocks.resize(9u);
 }
 
-SingleJointBehavior::SingleJointBehavior(const SingleJointBehavior& rhs, const allocator_type& allocator)  :
+SingleJointBehavior::SingleJointBehavior(const SingleJointBehavior& rhs, const allocator_type& allocator) :
     outputIndexBlocks{rhs.outputIndexBlocks, allocator},
     outputOffsets{rhs.outputOffsets, allocator},
     translationCount{rhs.translationCount} {
-
 }
 
 SingleJointBehavior::SingleJointBehavior(SingleJointBehavior&& rhs, const allocator_type& allocator) :
     outputIndexBlocks{std::move(rhs.outputIndexBlocks), allocator},
     outputOffsets{std::move(rhs.outputOffsets), allocator},
     translationCount{rhs.translationCount} {
-
 }
 
-void SingleJointBehavior::setOutputPositionValues(std::uint8_t outPos, std::uint16_t dnaIdx,
+void SingleJointBehavior::setOutputPositionValues(std::uint8_t outPos,
+                                                  std::uint16_t dnaIdx,
                                                   ConstArrayView<float> valuesToOperate) {
     constexpr std::size_t blockSize = 16u;
     auto vBlockCount = outputIndexBlocks[outPos].rowCount();
@@ -48,7 +47,7 @@ void SingleJointBehavior::setOutputPositionValues(std::uint8_t outPos, std::uint
 void SingleJointBehavior::setValues(std::uint16_t inputCount,
                                     std::uint8_t outPos,
                                     ConstArrayView<float> deltaArchValues,
-                                    ConstArrayView<ConstArrayView<float> > dnaOutputIndexBlocks) {
+                                    ConstArrayView<ConstArrayView<float>> dnaOutputIndexBlocks) {
     auto dnaCount = static_cast<std::uint16_t>(dnaOutputIndexBlocks.size());
     std::size_t blockCount = getBlockCount(inputCount);
 
@@ -66,9 +65,7 @@ void SingleJointBehavior::setValues(std::uint16_t inputCount,
     }
     auto archValues = deltaArchValues;
     Vector<float> negativeArch{inputCount, {}, memRes};
-    std::transform(archValues.begin(), archValues.end(), negativeArch.begin(), [](float v) {
-            return v * -1;
-        });
+    std::transform(archValues.begin(), archValues.end(), negativeArch.begin(), [](float v) { return v * -1; });
     for (std::uint16_t dnaIdx = 0; dnaIdx < dnaCount; dnaIdx++) {
         Vector<float> valueHolder{negativeArch, memRes};
         auto dnaValues = dnaOutputIndexBlocks[dnaIdx];
@@ -79,7 +76,7 @@ void SingleJointBehavior::setValues(std::uint16_t inputCount,
     }
 }
 
-ConstArrayView<TiledMatrix2D<16> > SingleJointBehavior::getValues() const {
+ConstArrayView<TiledMatrix2D<16>> SingleJointBehavior::getValues() const {
     return {outputIndexBlocks.data(), outputIndexBlocks.size()};
 }
 

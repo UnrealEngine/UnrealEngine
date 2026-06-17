@@ -25,6 +25,7 @@
 #include "Toolkits/BaseToolkit.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Subsystems/BrushEditingSubsystem.h"
+#include "Tools/DefaultEdMode.h"
 #include "Tools/UEdMode.h"
 #include "InputRouter.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
@@ -70,7 +71,7 @@ FEditorModeTools::FEditorModeTools()
 	, GridBase(ForceInitToZero)
 	, TranslateRotateXAxisAngle(0.0f)
 	, TranslateRotate2DAngle(0.0f)
-	, DefaultModeIDs()
+	, DefaultModeIDs({ FAssetEdModes::EM_AssetDefault })
 	, WidgetMode(UE::Widget::WM_None)
 	, OverrideWidgetMode(UE::Widget::WM_None)
 	, bShowWidget(true)
@@ -80,19 +81,12 @@ FEditorModeTools::FEditorModeTools()
 	, CoordSystem(COORD_World)
 	, bIsTracking(false)
 {
-	DefaultModeIDs.Add( FBuiltinEditorModes::EM_Default );
-
 	InteractiveToolsContext = NewObject<UModeManagerInteractiveToolsContext>(GetTransientPackage(), UModeManagerInteractiveToolsContext::StaticClass(), NAME_None, RF_Transient);
 	InteractiveToolsContext->InitializeContextWithEditorModeManager(this);
 	InteractiveToolsContext->Activate();
 
 	// Load the last used settings
 	LoadConfig();
-
-	// Register our callback for actor selection changes
-	USelection::SelectNoneEvent.AddRaw(this, &FEditorModeTools::OnEditorSelectNone);
-	USelection::SelectionChangedEvent.AddRaw(this, &FEditorModeTools::OnEditorSelectionChanged);
-	USelection::SelectObjectEvent.AddRaw(this, &FEditorModeTools::OnEditorSelectionChanged);
 
 	if( GEditor )
 	{
@@ -101,6 +95,7 @@ FEditorModeTools::FEditorModeTools()
 
 		// This binding ensures the mode is destroyed if the type is unregistered outside of normal shutdown process
 		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnEditorModeUnregistered().AddRaw(this, &FEditorModeTools::OnModeUnregistered);
+		GEditor->OnViewportClientListChanged().AddRaw(this, &FEditorModeTools::OnViewportListChanged);
 	}
 
 	UE::EditorTransformGizmoUtil::RegisterTransformGizmoContextObject(this);
@@ -110,7 +105,7 @@ FEditorModeTools::FEditorModeTools()
 
 FEditorModeTools::~FEditorModeTools()
 {
-	SetDefaultMode(FBuiltinEditorModes::EM_Default);
+	SetDefaultMode( FAssetEdModes::EM_AssetDefault );
 	DeactivateAllModes();
 
 	RemoveAllDelegateHandlers();
@@ -145,8 +140,7 @@ void FEditorModeTools::LoadConfig(void)
 	if (CoordinateSystem == COORD_Parent || CoordinateSystem == COORD_Explicit)
 	{
 		// parent mode is only supported with new trs gizmos for now
-		const bool bUseNewGizmo = UEditorInteractiveGizmoManager::UsesNewTRSGizmos();
-		if (!bUseNewGizmo)
+		if (!(bViewportITF && UEditorInteractiveGizmoManager::UsesNewTRSGizmos()))
 		{
 			CoordSystemAsInt = static_cast<int32>(COORD_Local);
 		}
@@ -183,6 +177,9 @@ void FEditorModeTools::SetToolkitHost(TSharedRef<class IToolkitHost> InHost)
 {
 	checkf(!ToolkitHost.IsValid(), TEXT("SetToolkitHost can only be called once"));
 	ToolkitHost = InHost;
+
+	// Remove the existing context, if it exists
+	InteractiveToolsContext->ContextObjectStore->RemoveContextObjectsOfType<UAssetEditorContextObject>();
 
 	if (HasToolkitHost())
 	{
@@ -395,6 +392,24 @@ EEditAction::Type FEditorModeTools::GetActionEditDuplicate()
 	return ReturnedAction;
 }
 
+EEditAction::Type FEditorModeTools::GetActionDragDuplicate()
+{
+	EEditAction::Type ReturnedAction = EEditAction::Skip;
+	ForEachEdMode([&ReturnedAction](UEdMode* Mode)
+		{
+			const EEditAction::Type EditAction = Mode->GetActionDragDuplicate();
+			if (EditAction == EEditAction::Process || EditAction == EEditAction::Halt)
+			{
+				ReturnedAction = EditAction;
+				return false;
+			}
+
+			return true;
+		});
+
+	return ReturnedAction;
+}
+
 EEditAction::Type FEditorModeTools::GetActionEditDelete()
 {
 	EEditAction::Type ReturnedAction = EEditAction::Skip;
@@ -576,65 +591,6 @@ bool FEditorModeTools::IsOnlyActiveMode(FEditorModeID InMode) const
 	return ActiveScriptableModes.Num() == 1 && ActiveScriptableModes[0]->GetID() == InMode;
 }
 
-void FEditorModeTools::OnEditorSelectionChanged(UObject* NewSelection)
-{
-	if (NewSelection == GetSelectedActors())
-	{
-		// when actors are selected check if there is at least one component selected and cache that off
-		// Editor modes use this primarily to determine of transform gizmos should be drawn.  
-		// Performing this check each frame with lots of actors is expensive so only do this when selection changes
-		bSelectionHasSceneComponent = false;
-		for(FSelectionIterator It(*GetSelectedActors()); It; ++It)
-		{
-			AActor* Actor = Cast<AActor>(*It);
-			if(Actor != nullptr && Actor->FindComponentByClass<USceneComponent>() != nullptr)
-			{
-				bSelectionHasSceneComponent = true;
-				break;
-			}
-		}
-
-	}
-	else
-	{
-		// If selecting an actor, move the pivot location.
-		AActor* Actor = Cast<AActor>(NewSelection);
-		if(Actor != nullptr)
-		{
-			if(Actor->IsSelected())
-			{
-				SetPivotLocation(Actor->GetActorLocation(), false);
-
-				// If this actor wasn't part of the original selection set during pie/sie, clear it now
-				if(GEditor->ActorsThatWereSelected.Num() > 0)
-				{
-					AActor* EditorActor = EditorUtilities::GetEditorWorldCounterpartActor(Actor);
-					if(!EditorActor || !GEditor->ActorsThatWereSelected.Contains(EditorActor))
-					{
-						GEditor->ActorsThatWereSelected.Empty();
-					}
-				}
-			}
-			else if(GEditor->ActorsThatWereSelected.Num() > 0)
-			{
-				// Clear the selection set
-				GEditor->ActorsThatWereSelected.Empty();
-			}
-		}
-	}
-
-	for(const auto& Pair : FEditorModeRegistry::Get().GetFactoryMap())
-	{
-		Pair.Value->OnSelectionChanged(*this, NewSelection);
-	}
-}
-
-void FEditorModeTools::OnEditorSelectNone()
-{
-	GEditor->SelectNone( false, true );
-	GEditor->ActorsThatWereSelected.Empty();
-}
-
 void FEditorModeTools::DrawBrackets(FEditorViewportClient* ViewportClient, FViewport* Viewport, const FSceneView* View, FCanvas* Canvas)
 {
 	if (!ViewportClient->IsPerspective() || !GetDefault<ULevelEditorViewportSettings>()->bHighlightWithBrackets)
@@ -690,16 +646,37 @@ void FEditorModeTools::ExitAllModesPendingDeactivate()
 {
 	bIsExitingModesDuringTick = true;
 
-	// Make a copy so we can modify the pending deactivate modes map during ExitMode
-	TMap<FEditorModeID, UEdMode*> PendingDeactivateModesCopy(ObjectPtrDecay(PendingDeactivateModes));
-	for (auto& Pair : PendingDeactivateModesCopy)
+	// Loop so that exiting one mode can queue the exit of another and have that be processed in the same frame.
+	constexpr int32 MaxCycles = 32; 
+	int32 RemainingCycles = MaxCycles;
+	while (PendingDeactivateModes.Num() && RemainingCycles > 0)
 	{
-		ExitMode(Pair.Value);
+		// Make a copy so we can modify the pending deactivate modes map during ExitMode
+		TMap<FEditorModeID, UEdMode*> PendingDeactivateModesCopy(ObjectPtrDecay(PendingDeactivateModes));
+		for (auto& Pair : PendingDeactivateModesCopy)
+		{
+			ExitMode(Pair.Value);
+			PendingDeactivateModes.Remove(Pair.Key);
+		}
+		
+		--RemainingCycles;
 	}
 
 	bIsExitingModesDuringTick = false;
 
-	check(PendingDeactivateModes.Num() == 0);
+	if (PendingDeactivateModes.Num() > 0)
+	{
+		UE_LOGF(LogEditorModes, Error, "Flushing PendingDeactivateModes had %i items in the list after %i cycles. There may be a loop where modes remove each other.", PendingDeactivateModes.Num(), MaxCycles);
+		for (const auto& Pair : PendingDeactivateModes)
+		{
+			FString ObjectName;
+			if (Pair.Value)
+			{
+				Pair.Value->GetName(ObjectName);
+			}
+			UE_LOGF(LogEditorModes, Log, "  Mode Id: %ls; Mode: %ls", *Pair.Key.ToString(), *ObjectName);
+		}
+	}
 }
 
 void FEditorModeTools::SetPivotLocation( const FVector& Location, const bool bIncGridBase )
@@ -778,6 +755,38 @@ void FEditorModeTools::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool 
 	}
 }
 
+void FEditorModeTools::OnViewportListChanged()
+{
+	bool bFoundHovered = false;
+	bool bFoundFocused = false;
+	
+	if (GEditor)
+	{
+		for (const FEditorViewportClient* Client : GEditor->GetAllViewportClients())
+		{
+			if (Client == HoveredViewportClient)
+			{
+				bFoundHovered = true;
+			}
+			if (Client == FocusedViewportClient)
+			{
+				bFoundFocused = true;
+			}
+		}
+	}
+	
+	// If the hovered or focused clients are not found in the list, they have been removed.
+	// Their pointers are now pointing at garbage and need to be reset.
+	if (!bFoundHovered)
+	{
+		HoveredViewportClient = nullptr;
+	}
+	if (!bFoundFocused)
+	{
+		FocusedViewportClient = nullptr;
+	}
+}
+
 void FEditorModeTools::RemoveAllDelegateHandlers()
 {
 	if (GEditor)
@@ -787,17 +796,11 @@ void FEditorModeTools::RemoveAllDelegateHandlers()
 		{
 			AssetEditorSubsystem->OnEditorModeUnregistered().RemoveAll(this);
 		}
+		
+		GEditor->OnViewportClientListChanged().RemoveAll(this);
 	}
 
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
-	
-	// For now, check that UObjects are even valid, because the level editor has a global static mode tools
-	if (UObjectInitialized())
-	{
-		USelection::SelectionChangedEvent.RemoveAll(this);
-		USelection::SelectNoneEvent.RemoveAll(this);
-		USelection::SelectObjectEvent.RemoveAll(this);
-	}
 
 	OnEditorModeIDChanged().Clear();
 	OnWidgetModeChanged().Clear();
@@ -857,7 +860,7 @@ void FEditorModeTools::DestroyMode( FEditorModeID InID )
 	// Add back the default default mode if we just removed the last valid default.
 	if ( DefaultModeIDs.Num() == 0 )
 	{
-		AddDefaultMode( FBuiltinEditorModes::EM_Default );
+		AddDefaultMode( FAssetEdModes::EM_AssetDefault );
 	}
 
 	// Find the mode from the ID and exit it.
@@ -947,7 +950,7 @@ void FEditorModeTools::ActivateMode(FEditorModeID InID, bool bToggle)
 
 	if (!ScriptableMode)
 	{
-		UE_LOG(LogEditorModes, Log, TEXT("FEditorModeTools::ActivateMode : Couldn't find mode '%s'."), *InID.ToString());
+		UE_LOGF(LogEditorModes, Log, "FEditorModeTools::ActivateMode : Couldn't find mode '%ls'.", *InID.ToString());
 		// Just return and leave the mode list unmodified
 		return;
 	}
@@ -1374,6 +1377,14 @@ bool FEditorModeTools::ShouldDrawBrushVertices() const
 	return true;
 }
 
+void FEditorModeTools::PropagateInvalidations( FEditorViewportClient* ViewportClient )
+{
+	if (InteractiveToolsContext)
+	{
+		InteractiveToolsContext->PropagateInvalidations(ViewportClient);
+	}
+}
+
 /** Ticks all active modes */
 void FEditorModeTools::Tick( FEditorViewportClient* ViewportClient, float DeltaTime )
 {	
@@ -1495,17 +1506,6 @@ bool FEditorModeTools::InputKey(FEditorViewportClient* InViewportClient, FViewpo
 		return true;
 		});
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // Begin AActor::EditorKeyPressed
-	// Finally, pass input to selected actors if nothing else handled the input (Deprecated in 5.4)
-	if (!bHandled)
-	{
-		GetEditorSelectionSet()->ForEachSelectedObject<AActor>([Key, Event](AActor* ActorPtr)
-			{
-				ActorPtr->EditorKeyPressed(Key, Event);
-				return true;
-			});
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS // End AActor::EditorKeyPressed
 	return bHandled;
 }
 
@@ -1782,6 +1782,28 @@ bool FEditorModeTools::DisallowMouseDeltaTracking() const
 	return bDisallow;
 }
 
+bool FEditorModeTools::RequiresLegacyViewportInteractions() const
+{
+	bool bRequiresGizmos = false;
+	ForEachEdMode([&bRequiresGizmos, this](UEdMode* EdMode)
+		{
+			if (ILegacyEdModeViewportInterface* Interface = Cast<ILegacyEdModeViewportInterface>(EdMode))
+			{
+				if (Interface->RequiresLegacyViewportInteractions())
+				{
+					if (bViewportITF)
+					{
+						UE_LOGF(LogEditorModes, Warning, "ITF Gizmos and Controls have been disabled. The \"%ls\" Editor Mode requires the legacy systems.", *EdMode->GetModeInfo().Name.ToString())
+					}
+					
+					bRequiresGizmos = true;
+				}
+			}
+			return true;
+		});
+	return bRequiresGizmos;	
+}
+
 bool FEditorModeTools::GetCursor(EMouseCursor::Type& OutCursor) const
 {
 	bool bHandled = false;
@@ -1813,10 +1835,24 @@ TSharedPtr<SWidget> FEditorModeTools::MapCursor() const
 
 bool FEditorModeTools::GetOverrideCursorVisibility(bool& bWantsOverride, bool& bHardwareCursorVisible, bool bSoftwareCursorVisible) const
 {
+	return GetCursorVisibilityOverride(bWantsOverride, bHardwareCursorVisible, bSoftwareCursorVisible);
+}
+
+bool FEditorModeTools::GetCursorVisibilityOverride(bool& bOutWantsOverride, bool& bOutHardwareCursorVisible, bool& bOutSoftwareCursorVisible) const
+{
+	if (CVarEnableITFCursorOverrideSupport.GetValueOnGameThread() > 0)
+	{
+		if (InteractiveToolsContext->GetCursorVisibilityOverride(bOutHardwareCursorVisible, bOutSoftwareCursorVisible))
+		{
+			bOutWantsOverride = true;
+			return true;
+		}
+	}
+
 	bool bHandled = false;
 	for (const UEdMode* Mode : ActiveScriptableModes)
 	{
-		bHandled |= Mode->GetOverrideCursorVisibility(bWantsOverride, bHardwareCursorVisible, bSoftwareCursorVisible);
+		bHandled |= Mode->GetOverrideCursorVisibility(bOutWantsOverride, bOutHardwareCursorVisible, bOutSoftwareCursorVisible);
 	}
 	return bHandled;
 }
@@ -2074,6 +2110,21 @@ UModeManagerInteractiveToolsContext* FEditorModeTools::GetInteractiveToolsContex
 	return InteractiveToolsContext;
 }
 
+bool FEditorModeTools::UsesViewportITF() const
+{
+	return bViewportITF && InteractiveToolsContext && InteractiveToolsContext->UsesViewportInteractions() && UEditorInteractiveGizmoManager::UsesNewTRSGizmos();
+}
+
+void FEditorModeTools::SetSupportsViewportITF(bool bIsSupported)
+{
+	bViewportITF = bIsSupported;
+}
+
+bool FEditorModeTools::SupportsViewportITF() const
+{
+	return bViewportITF;
+}
+
 IGizmoStateTarget* FEditorModeTools::GetGizmoStateTarget()
 {
 	if (!WeakGizmoStateTarget.IsValid())
@@ -2136,6 +2187,27 @@ bool FEditorModeTools::EndTransform(const FGizmoState& InState) const
 	if (!bHandled && FocusedViewportClient)
 	{
 		bHandled = FocusedViewportClient->EndTransform(InState);
+	}
+
+	// NOTE bHasOngoingTransform is not set to false here but in EndTracking as its needed there.
+	// See header file more more explanations
+	
+	return bHandled;
+}
+
+bool FEditorModeTools::OnTransformCanceled(const FGizmoState& InState) const
+{
+	bool bHandled = false;
+	ForEachEdMode<IGizmoEdModeInterface>([&bHandled, &InState](IGizmoEdModeInterface* GizmoInterface)
+	{
+		bHandled |= GizmoInterface->OnTransformCanceled(InState);
+		return true;
+	});
+
+	// Give the focused VPC an opportunity to close the transform transacting if it has not been handled before 
+	if (!bHandled && FocusedViewportClient)
+	{
+		bHandled = FocusedViewportClient->OnTransformCanceled(InState);
 	}
 
 	// NOTE bHasOngoingTransform is not set to false here but in EndTracking as its needed there.

@@ -1,16 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include <IHasContext.h>
-
-#include "CoreMinimal.h"
 #include "ChooserPropertyAccess.h"
+#include "CoreMinimal.h"
 #include "IChooserColumn.h"
 #include "PoseSearch/Chooser/ChooserParameterPoseHistoryBase.h"
-#include "PoseSearch/PoseSearchLibrary.h"
-#include "Serialization/MemoryReader.h"
+#include "PoseSearch/PoseSearchDatabase.h"
 #include "StructUtils/InstancedStruct.h"
-#include "Templates/SubclassOf.h"
 #include "PoseSearchChooserColumn.generated.h"
 
 #define UE_API POSESEARCH_API
@@ -26,6 +22,44 @@ namespace UE::PoseSearch
 		float RowCost = 0.f;
 	};
 	FArchive& operator<<(FArchive& Ar, FActiveColumnCost& ActiveColumnCost);
+
+	// Experimental, this feature might be removed without warning, not for production use
+	struct FMapping 
+	{
+	private:
+		struct FTableCell 
+		{
+			FPoseSearchColumn* Column = nullptr;
+			int32 RowIndex = INDEX_NONE;
+
+			bool operator == (const FTableCell& Other) const
+			{
+				return Column == Other.Column && RowIndex == Other.RowIndex;
+			}
+		};
+
+		typedef TArray<FTableCell> FTableCells;
+		TMap<UPoseSearchDatabase*, FTableCells> Map;
+	
+		
+	public:
+		explicit FMapping(UChooserTable* Chooser = nullptr);
+		void Init(UChooserTable* Chooser);
+		bool Equals(const FMapping& Other) const;
+		int32 GetNumIndexesInDatabase(const UPoseSearchDatabase* Database) const;
+		int32 FindIndexInDatabase(int32 RowIndex, const FPoseSearchColumn* Column, const UPoseSearchDatabase* Database) const;
+		const FPoseSearchDatabaseAnimationAsset* FindDatabaseAnimationAsset(int32 IndexInDatabase, const UPoseSearchDatabase* Database) const;
+
+#if WITH_EDITORONLY_DATA
+		void SetAnimationAssetAt(const FPoseSearchDatabaseAnimationAsset& AnimationAsset, int32 IndexInDatabase, const UPoseSearchDatabase* Database);
+#endif // WITH_EDITORONLY_DATA
+
+		int32 GetRowIndex(int32 IndexInDatabase, const UPoseSearchDatabase* Database) const;
+		void ApplyMappingToAllColumns();
+
+		static FMapping* FindMapping(UChooserTable* Chooser);
+	};
+
 } // namespace UE::PoseSearch
 
 
@@ -37,7 +71,16 @@ struct FPoseHistoryContextProperty :  public FChooserParameterPoseHistoryBase
 	UPROPERTY(EditAnywhere, Meta = (BindingType = "FPoseHistoryReference", BindingAllowFunctions = "true", BindingColor = "StructPinTypeColor"), Category = "Binding")
 	FChooserPropertyBinding Binding;
 	
-	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, FPoseHistoryReference& OutResult) const override;
+	virtual bool GetValue(FChooserEvaluationContext& Context, FPoseHistoryReference& OutResult) const override
+	{
+		return Binding.GetStructValue(Context, OutResult);
+	}
+
+	virtual bool GetValue(FChooserEvaluationContext& Context, FPoseSearchHistory& OutResult) const override
+	{
+		return Binding.GetStructValue(Context, OutResult);
+	}
+
 	virtual bool IsBound() const override
 	{
 		return Binding.IsBoundToRoot || !Binding.PropertyBindingChain.IsEmpty();
@@ -46,16 +89,38 @@ struct FPoseHistoryContextProperty :  public FChooserParameterPoseHistoryBase
 	CHOOSER_PARAMETER_BOILERPLATE();
 };
 
-// reintroduced just to make the TRACE_CHOOSER_VALUE work, since it relies on ToCStr(InputValue.Get<FChooserParameterBase>().GetDebugName()) to work
 USTRUCT(Experimental)
-struct FPoseSearchColumnNullInputValue : public FChooserParameterBase
+struct FPoseSearchColumnRow
 {
 	GENERATED_BODY()
 
-	virtual void GetDisplayName(FText& OutName) const override
+	UPROPERTY(EditAnywhere, Category = "Data")
+	FPoseSearchDatabaseAnimationAsset Data;
+
+	UPROPERTY(EditAnywhere, Category = "Data")
+	TObjectPtr<UPoseSearchDatabase> Database;
+
+	friend bool operator==(const FPoseSearchColumnRow& A, const FPoseSearchColumnRow& B)
 	{
-		OutName = FText::FromString("FPoseSearchColumn");
+		return A.Data == B.Data && A.Database == B.Database;
 	}
+};
+template<> struct TStructOpsTypeTraits<FPoseSearchColumnRow> : public TStructOpsTypeTraitsBase2<FPoseSearchColumnRow>
+{
+	enum { WithIdenticalViaEquality = true };
+};
+
+USTRUCT(Experimental)
+struct FPoseSearchColumnRowReflection : public FPoseSearchColumnRow
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+	UPROPERTY(EditAnywhere, Category = "Data")
+	TObjectPtr<UChooserTable> RootChooser;
+
+#endif // WITH_EDITORONLY_DATA
 };
 
 USTRUCT(DisplayName = "Pose Match", Meta = (Experimental, Category = "Experimental", Tooltip = "This column filters out all assets except the one which is selected by motion matching query.  Results must be AnimationAssets with a PoseSearchBranchIn notify state.  It also outputs OutputStartTime to specify the frame which matched pose best.  To work as intended it must be placed last (furthest right) in the Chooser so that other filters are applied first."))
@@ -63,11 +128,27 @@ struct FPoseSearchColumn : public FChooserColumnBase
 {
 	GENERATED_BODY()
 	
-	UE_API FPoseSearchColumn();
-
 private:
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	TObjectPtr<UPoseSearchDatabase> InternalDatabase_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
+
 	UPROPERTY(VisibleAnywhere, Category = "Data")
-	TObjectPtr<UPoseSearchDatabase> InternalDatabase;
+	TArray<FPoseSearchColumnRow> RowValues;
+
+	UPROPERTY(VisibleAnywhere, Category = "Data")
+	FPoseSearchColumnRow FallbackValue;
+
+	UPROPERTY(VisibleAnywhere, Category = "Data")
+	TObjectPtr<UChooserTable> Chooser;
+
+	// @todo: currently Mapping is duplicated in every FPoseSearchColumn and it'd be nice to store it somewhere in the RootChooserTable only. 
+	//        That would also speed up the complexity of FMapping::FindMapping.
+	//
+	// structure containing the mapping between (FPoseSearchColumn, RowIndex) to (UPoseSearchDatabase, IndexInDatabase). 
+	// Not serialized, but generated on PostLoad and regenerated when Chooser->GetRootChooser() properties changes
+	UE::PoseSearch::FMapping Mapping;
 
 public:
 	// @todo: expose it as pinnable parameter
@@ -91,11 +172,6 @@ public:
 	UPROPERTY(EditAnywhere, DisplayName = "Pose History", NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/PoseSearch.ChooserParameterPoseHistoryBase"), Category = "Data")
 	FInstancedStruct InputValue;
 	
-	// Experimental, this feature might be removed without warning, not for production use
-	// reintroduced just to make the TRACE_CHOOSER_VALUE work, since it relies on ToCStr(InputValue.Get<FChooserParameterBase>().GetDebugName()) to work
-	UPROPERTY()
-	FPoseSearchColumnNullInputValue NullInputValue;
-
 	// Float output for the start time with the best matching pose
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterFloatBase"), Category = "Output")
 	FInstancedStruct OutputStartTime;
@@ -112,14 +188,39 @@ public:
 	UPROPERTY(EditAnywhere, NoClear, Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserParameterFloatBase"), Category = "Output")
 	FInstancedStruct OutputCost;
 
-	UE_API const UObject* GetDatabaseAsset(int32 RowIndex) const;
-	UE_API const UPoseSearchSchema* GetDatabaseSchema() const;
-	UE_API void SetDatabaseSchema(const UPoseSearchSchema* Schema);
+	FPoseSearchColumn() = default;
+	UE_API FPoseSearchColumn(const FPoseSearchColumn& Other);
+	UE_API FPoseSearchColumn& operator=(const FPoseSearchColumn& Other);
 
+	UE_API virtual void PostLoad() override;
+
+	UE_API UPoseSearchDatabase* GetDatabase(int32 RowIndex) const;
+#if WITH_EDITOR
+	UE_API void SwitchDatabase(UPoseSearchDatabase* NewDatabase, int32 RowIndex);
+#endif // WITH_EDITOR
+
+	const FPoseSearchColumnRow& GetRowValue(int32 RowIndex) const;
+	FPoseSearchColumnRow& EditRowValue(int32 RowIndex);
+
+#if WITH_EDITOR
+	static void InsertAnimationAssetAt(const FPoseSearchDatabaseAnimationAsset& AnimationAsset, int32 AnimationAssetIndex, UChooserTable* Chooser, const UPoseSearchDatabase* Database);
+	static void RemoveAnimationAssetAt(int32 AnimationAssetIndex, UChooserTable* Chooser, const UPoseSearchDatabase* Database);
+	static void SetAnimationAssetAt(const FPoseSearchDatabaseAnimationAsset& AnimationAsset, int32 AnimationAssetIndex, UChooserTable* Chooser, const UPoseSearchDatabase* Database);
+	const UChooserTable* GetChooser() const { return Chooser.Get(); }
+#endif // WITH_EDITOR
+
+	static const FPoseSearchDatabaseAnimationAsset* GetDatabaseAnimationAsset(int32 AnimationAssetIndex, UChooserTable* Chooser, const UPoseSearchDatabase* Database);
+	static int32 GetNumAnimationAssets(UChooserTable* Chooser, const UPoseSearchDatabase* Database);
+
+	UE::PoseSearch::FMapping& GetMapping() { return Mapping; }
+	void UpdateMapping(UE::PoseSearch::FMapping& NewMapping);
+
+	int32 GetNumRows() const { return RowValues.Num(); }
 private:
-	virtual bool HasFilters() const override;
+	virtual bool HasFilters() const override { return true; }
 	virtual void Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut, TArrayView<uint8> ScratchArea) const override;
 	virtual bool HasCosts() const override { return true; }
+	virtual bool HasOutputs() const { return true; }
 	virtual void SetOutputs(FChooserEvaluationContext& Context, int RowIndex, TArrayView<uint8> ScratchArea) const override;
 
 	virtual int32 GetScratchAreaSize() const override;
@@ -138,28 +239,26 @@ private:
 	virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) override;
 
+	virtual void ReplaceReferences(UObject* ReferenceToReplace, UObject* ReplaceWith) override;
+
 	virtual FName RowValuesPropertyName() override;
 	virtual void SetNumRows(int32 NumRows) override;
-	virtual void InsertRows(int Index, int Count) override;
-	virtual void DeleteRows(const TArray<uint32>& RowIndices) override;
-	virtual void MoveRow(int SourceRowIndex, int TargetRowIndex) override;
+	virtual void InsertRows(int Index, int Count);
+	virtual void DeleteRows(TArrayView<int> RowIndices);
+	virtual void MoveRow(int SourceRowIndex, int TargetRowIndex);
 	virtual void CopyRow(FChooserColumnBase& SourceColumn, int SourceRowIndex, int TargetRowIndex) override;
-	virtual UScriptStruct* GetInputBaseType() const override;
-	virtual const UScriptStruct* GetInputType() const override;
-	virtual void SetInputType(const UScriptStruct* Type) override;
+	virtual void CopyFallback(FChooserColumnBase& SourceColumn) override;
 	
 	virtual bool AutoPopulates() const override { return true; }
 	virtual void AutoPopulate(int32 RowIndex, UObject* OutputObject) override;
 
+	virtual UScriptStruct* GetInputBaseType() const override;
+	virtual const UScriptStruct* GetInputType() const override;
+	virtual FInstancedStruct* GetInputValuePtr() override;
+	virtual void SetInputType(const UScriptStruct* Type) override;
 #endif // WITH_EDITOR
-	virtual FChooserParameterBase* GetInputValue() override;
-	const FChooserParameterBase* GetInputValue() const;
 
-#if WITH_EDITOR
-	UObject* GetReferencedObject(int32 RowIndex) const;
-#endif // WITH_EDITOR
-	
-	void CheckConsistency() const;
+	virtual FChooserParameterBase* GetInputValue() override;
 };
 
 #undef UE_API

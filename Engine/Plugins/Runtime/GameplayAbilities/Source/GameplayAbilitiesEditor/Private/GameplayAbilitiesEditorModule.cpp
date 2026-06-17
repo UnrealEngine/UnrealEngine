@@ -33,7 +33,6 @@
 
 #include "AssetToolsModule.h"
 #include "IAssetTypeActions.h"
-#include "AssetTypeActions_GameplayAbilitiesBlueprint.h"
 #include "EdGraphUtilities.h"
 #include "GameplayAbilitiesGraphPanelPinFactory.h"
 #include "GameplayCueTagDetails.h"
@@ -90,16 +89,12 @@ class FGameplayAbilitiesEditorModule : public IGameplayAbilitiesEditorModule
 	}
 
 protected:
-	void RegisterAssetTypeAction(class IAssetTools& AssetTools, TSharedRef<IAssetTypeActions> Action);
 	static void GameplayTagTreeChanged();
 
 private:
 
 	/** Helper function to apply the gameplay mod evaluation channel aliases as display name data to the enum */
 	void ApplyGameplayModEvaluationChannelAliasesToEnumMetadata();
-
-	/** All created asset type actions.  Cached here so that we can unregister it during shutdown. */
-	TArray< TSharedPtr<IAssetTypeActions> > CreatedAssetTypeActions;
 
 	/** Pin factory for abilities graph; Cached so it can be unregistered */
 	TSharedPtr<FGameplayAbilitiesGraphPanelPinFactory> GameplayAbilitiesGraphPanelPinFactory;
@@ -185,11 +180,6 @@ void FGameplayAbilitiesEditorModule::StartupModule()
 	PropertyModule.RegisterCustomClassLayout( "AttributeSet", FOnGetDetailCustomizationInstance::CreateStatic( &FAttributeDetails::MakeInstance ) );
 	PropertyModule.RegisterCustomClassLayout( "GameplayEffect", FOnGetDetailCustomizationInstance::CreateStatic( &FGameplayEffectDetails::MakeInstance ) );
 
-	// Register asset types
-	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	TSharedRef<IAssetTypeActions> GABAction = MakeShareable(new FAssetTypeActions_GameplayAbilitiesBlueprint());
-	RegisterAssetTypeAction(AssetTools, GABAction);
-
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{
 		SettingsModule->RegisterSettings("Project", "Project", "Gameplay Effect Parents",
@@ -250,7 +240,7 @@ void FGameplayAbilitiesEditorModule::HandleNotify_OpenAssetInEditor(FString Asse
 		LevelEditorTabManager->TryInvokeTab(FName("GameplayCueApp"));
 	}
 
-	//UE_LOG(LogTemp, Display, TEXT("HandleNotify_OpenAssetInEditor!!! %s %d"), *AssetName, AssetType);
+	//UE_LOGF(LogTemp, Display, "HandleNotify_OpenAssetInEditor!!! %ls %d", *AssetName, AssetType);
 	if (GameplayCueEditor.IsValid())
 	{
 		GameplayCueEditor.Pin()->HandleNotify_OpenAssetInEditor(AssetName, AssetType);
@@ -267,7 +257,7 @@ void FGameplayAbilitiesEditorModule::HandleNotify_FindAssetInEditor(FString Asse
 		LevelEditorTabManager->TryInvokeTab(FName("GameplayCueApp"));
 	}
 
-	//UE_LOG(LogTemp, Display, TEXT("HandleNotify_FindAssetInEditor!!! %s %d"), *AssetName, AssetType);
+	//UE_LOGF(LogTemp, Display, "HandleNotify_FindAssetInEditor!!! %ls %d", *AssetName, AssetType);
 	if (GameplayCueEditor.IsValid())
 	{
 		GameplayCueEditor.Pin()->HandleNotify_FindAssetInEditor(AssetName, AssetType);
@@ -284,12 +274,6 @@ void FGameplayAbilitiesEditorModule::RegisterDebuggingCallbacks()
 	UAbilitySystemGlobals::Get().AbilityFindAssetInEditorCallbacks.AddLambda([](FString AssetName, int AssetType) {
 		((FGameplayAbilitiesEditorModule *)&IGameplayAbilitiesEditorModule::Get())->HandleNotify_FindAssetInEditor(AssetName, AssetType);
 	});
-}
-
-void FGameplayAbilitiesEditorModule::RegisterAssetTypeAction(IAssetTools& AssetTools, TSharedRef<IAssetTypeActions> Action)
-{
-	AssetTools.RegisterAssetTypeActions(Action);
-	CreatedAssetTypeActions.Add(Action);
 }
 
 void FGameplayAbilitiesEditorModule::GameplayTagTreeChanged()
@@ -329,20 +313,6 @@ void FGameplayAbilitiesEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout("ScalableFloat");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("GameplayAttribute");
 	}
-
-	// Unregister asset type actions
-	if (FModuleManager::Get().IsModuleLoaded("AssetTools"))
-	{
-		IAssetTools& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		for (auto& AssetTypeAction : CreatedAssetTypeActions)
-		{
-			if (AssetTypeAction.IsValid())
-			{
-				AssetToolsModule.UnregisterAssetTypeActions(AssetTypeAction.ToSharedRef());
-			}
-		}
-	}
-	CreatedAssetTypeActions.Empty();
 
 	// Unregister graph factories
 	if (GameplayAbilitiesGraphPanelPinFactory.IsValid())

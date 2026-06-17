@@ -89,9 +89,9 @@ namespace WaveformAudioAnalysis
 		Audio::FLoudnessFactory Analyzer;
 		Audio::FLoudnessSettings Settings;
 		Settings.AnalysisPeriod = 1.f;
-
+		
 		// Could implement bAnalyzeAsSingleBuffer optimization here as above
-
+		
 		TUniquePtr<Audio::IAnalyzerResult> Result = Analyzer.NewResult();
 		TUniquePtr<Audio::IAnalyzerWorker> AnalyzerWorker = Analyzer.NewWorker({ static_cast<int32>(SampleRate), NumChannels }, &Settings);
 

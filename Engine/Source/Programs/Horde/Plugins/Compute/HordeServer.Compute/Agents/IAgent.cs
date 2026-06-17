@@ -308,9 +308,10 @@ namespace HordeServer.Agents
 		/// Attempts to cancel a lease
 		/// </summary>
 		/// <param name="leaseIdx">Index of the lease</param>
+		/// <param name="reason">Reason for cancelling the lease</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>New agent state if it succeeded, otherwise null</returns>
-		Task<IAgent?> TryCancelLeaseAsync(int leaseIdx, CancellationToken cancellationToken = default);
+		Task<IAgent?> TryCancelLeaseAsync(int leaseIdx, LeaseOutcomeReason? reason = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Wait for this agent to be updated
@@ -363,7 +364,9 @@ namespace HordeServer.Agents
 	/// <param name="Capabilities">Capbilities for the session</param>
 	/// <param name="DynamicPools">New list of dynamic pools for the agent</param>
 	/// <param name="Leases">New set of leases</param>
-	public record UpdateSessionOptions(AgentStatus? Status = null, RpcAgentCapabilities? Capabilities = null, IReadOnlyList<PoolId>? DynamicPools = null, IEnumerable<RpcLease>? Leases = null);
+	/// <param name="DefaultLeaseOutcomeReason">Default reason used when terminating leases without agent-provided reasons</param>
+	/// <param name="CapabilityOverrides">Capability overrides to merge into existing agent capabilities</param>
+	public record UpdateSessionOptions(AgentStatus? Status = null, RpcAgentCapabilities? Capabilities = null, IReadOnlyList<PoolId>? DynamicPools = null, IEnumerable<RpcLease>? Leases = null, LeaseOutcomeReason? DefaultLeaseOutcomeReason = null, RpcAgentCapabilities? CapabilityOverrides = null);
 
 	/// <summary>
 	/// Extension methods for IAgent
@@ -496,7 +499,7 @@ namespace HordeServer.Agents
 		/// <returns>Amount of free disk space in bytes</returns>
 		public static long? GetDiskFreeSpace(this IAgent agent)
 		{
-			List<string> values = agent.GetPropertyValues(KnownPropertyNames.DiskFreeSpace).ToList();
+			List<string> values = agent.GetPropertyValues(KnownPropertyNames.WorkingDiskFreeSpace).ToList();
 			return values.Count > 0 && Int64.TryParse(values[0], out long amount) ? amount : null;
 		}
 

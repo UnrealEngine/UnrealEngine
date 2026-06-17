@@ -39,7 +39,7 @@ void UCommonHardwareVisibilityBorder::UpdateVisibility(UCommonUIVisibilitySubsys
 			}
 			else
 			{
-				UE_LOG(LogCommonUI, Verbose, TEXT("[%s] -> ULocalPlayer not available, using PlatformTraits instead"), *GetName());
+				UE_LOGF(LogCommonUI, Verbose, "[%ls] -> ULocalPlayer not available, using PlatformTraits instead", *GetName());
 
 				// If UCommonUIVisibilitySubsystem is unavailable use the hardware traits from UCommonUISettings
 				const FGameplayTagContainer& HardwareTags = ICommonUIModule::GetSettings().GetPlatformTraits();

@@ -58,7 +58,7 @@ class ISkinnedMeshStateStream
 {
 public:
 	DECLARE_STATESTREAM(SkinnedMesh)
-	virtual FSkinnedMeshHandle Game_CreateInstance(const FSkinnedMeshStaticState& Ss, const FSkinnedMeshDynamicState& Ds) = 0;
+	virtual FSkinnedMeshHandle Game_CreateInstance(const FSkinnedMeshStaticState& Ss, const FSkinnedMeshDynamicState& Ds, uint32 LaneId = DefaultLaneId) = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

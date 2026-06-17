@@ -33,7 +33,7 @@ TSharedRef<SWidget> CreateFloatDistanceColumnWidget(UChooserTable* Chooser, FCho
 		// create column header widget
 		
 		const FSlateBrush* ColumnIcon = FCoreStyle::Get().GetBrush("Icons.SortUp");
-		const FText ColumnTooltip = LOCTEXT("Float difference tooltip", "Float Difference Column: rows recieve a Score based on how different the input float is from the row value");
+		const FText ColumnTooltip = LOCTEXT("Float difference tooltip", "Float Difference Column: rows receive a Score based on how different the input float is from the row value");
 		const FText ColumnName = LOCTEXT("Float Difference","Float Difference");
 		
 		TSharedPtr<SWidget> DebugWidget = nullptr;
@@ -52,11 +52,11 @@ TSharedRef<SWidget> CreateFloatDistanceColumnWidget(UChooserTable* Chooser, FCho
 	return SNew(SNumericEntryBox<float>)
 	.Value_Lambda([FloatDistanceColumn, Row]()
 	{
-		return (Row < FloatDistanceColumn->RowValues.Num()) ? FloatDistanceColumn->RowValues[Row].Value : 0;
+		return (FloatDistanceColumn->RowValues.IsValidIndex(Row)) ? FloatDistanceColumn->RowValues[Row].Value : 0;
 	})
 	.OnValueCommitted_Lambda([Chooser, FloatDistanceColumn, Row](float NewValue, ETextCommit::Type CommitType)
 	{
-		if (Row < FloatDistanceColumn->RowValues.Num())
+		if (FloatDistanceColumn->RowValues.IsValidIndex(Row))
 		{
 			const FScopedTransaction Transaction(LOCTEXT("Edit Float Distance Value", "Edit Float Distance Value"));
 			Chooser->Modify(true);

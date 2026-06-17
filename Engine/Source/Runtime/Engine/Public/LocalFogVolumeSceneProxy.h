@@ -27,6 +27,7 @@ public:
 	float FogUniformScale;
 
 	uint8 FogSortPriority;
+	float FogStartDistance;
 
 	float FogPhaseG;
 	FLinearColor FogAlbedo;

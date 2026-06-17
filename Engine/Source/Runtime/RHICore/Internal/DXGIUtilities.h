@@ -5,6 +5,9 @@
 #include "HAL/Platform.h"
 
 #if PLATFORM_MICROSOFT
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
+#include "Templates/RefCounting.h"
 
 #ifndef RHICORE_PLATFORM_DXGI_H
 	#error "Platform needs to define RHICORE_PLATFORM_DXGI_H"
@@ -20,12 +23,12 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
 
-struct FD3DMemoryStats;
+struct FRHIMemoryStats;
 
 namespace UE::DXGIUtilities
 {
 	RHICORE_API const TCHAR* GetFormatString(DXGI_FORMAT Format);
-	RHICORE_API HRESULT GetD3DMemoryStats(IDXGIAdapter* Adapter, FD3DMemoryStats& OutStats);
+	RHICORE_API HRESULT GetD3DMemoryStats(IDXGIAdapter* Adapter, FRHIMemoryStats& OutStats);
 
 	inline DXGI_FORMAT FindSharedResourceFormat(DXGI_FORMAT InFormat, bool bSRGB)
 	{
@@ -492,5 +495,37 @@ namespace UE::DXGIUtilities
 		}
 	}
 } // UE::DXGIUtilities
+
+#if PLATFORM_WINDOWS
+
+class FRHIFrameFlipStatTrackingRunnable : public FRunnable
+{
+	FRunnableThread* Thread = nullptr;
+	TRefCountPtr<IDXGISwapChain1> SwapChain1;
+	bool bInitialized = false;
+	bool bRun = false;
+
+	FRHIFrameFlipStatTrackingRunnable(const FRHIFrameFlipStatTrackingRunnable&) = delete;
+	FRHIFrameFlipStatTrackingRunnable& operator=(const FRHIFrameFlipStatTrackingRunnable&) = delete;
+	FRHIFrameFlipStatTrackingRunnable(FRHIFrameFlipStatTrackingRunnable&&) = delete;
+	FRHIFrameFlipStatTrackingRunnable& operator=(FRHIFrameFlipStatTrackingRunnable&&) = delete;
+
+	FRHIFrameFlipStatTrackingRunnable(TRefCountPtr<IDXGISwapChain1> InSwapChain1);
+	~FRHIFrameFlipStatTrackingRunnable();
+
+	RHICORE_API virtual uint32 Run() override;
+	RHICORE_API virtual void Stop() override;
+	
+	RHICORE_API void StartThread();
+	RHICORE_API void StopThread();
+
+public:
+	// Refcounted process-wide singleton. First Create spins up the tracker thread; the matching final Release tears it down.
+	// One tracker is sufficient because RHIFrameInfoSetVsyncDetails is a global sink, and WaitForVBlank fires per monitor vblank regardless of swap chain count.
+	static RHICORE_API void Create(TRefCountPtr<IDXGISwapChain1> InSwapChain1);
+	static RHICORE_API void Release();
+};
+
+#endif //PLATFORM_WINDOWS
 
 #endif // PLATFORM_MICROSOFT

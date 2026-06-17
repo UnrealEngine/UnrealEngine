@@ -146,8 +146,10 @@ public:
 			Writer
 		};
 		FAccessTag() : WriterTag(0), Kind(EKind::Reader) { }
-		FAccessTag(uint32 InWriterTag) : WriterTag(InWriterTag) , Kind(EKind::Writer) { }
-
+		
+		// WriterTag must be non-zero because 0 is the "no writer" sentinel in CurrentWriterTag
+		FAccessTag(uint32 InWriterTag) : WriterTag(InWriterTag ? InWriterTag : ~0u), Kind(EKind::Writer) {}
+		
 		uint32 WriterTag;
 		EKind Kind;
 	};
@@ -213,9 +215,22 @@ public:
 
 	struct FCompressedSpatialHashItem
 	{
+		bool operator==(const FCompressedSpatialHashItem& Other) const = default;
+
 		// TODO: compress the location - store delta to primitive loc for example
 		RenderingSpatialHash::FLocation64 Location;
 		int32 NumInstances;
+
+		/** Explicit cell-space bounds for this cell's instances. */
+		FRenderBounds ExplicitBounds;
+
+		friend inline FArchive& operator<<(FArchive& Ar, FCompressedSpatialHashItem& Item)
+		{
+			Ar << Item.Location;
+			Ar << Item.NumInstances;
+			Ar << Item.ExplicitBounds;
+			return Ar;
+		}
 	};
 
 	struct FWriteView

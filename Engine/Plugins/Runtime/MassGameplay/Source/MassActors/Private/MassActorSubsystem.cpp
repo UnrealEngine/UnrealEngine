@@ -37,7 +37,7 @@ void FMassActorFragment::ResetAndUpdateHandleMap(UMassActorSubsystem* CachedActo
 		if (CachedActorSubsystem == nullptr)
 		{
 			UWorld* World = Actor->GetWorld();
-			UE_CLOG(World == nullptr, LogMassActor, Warning, TEXT("%hs: got Null while fetching World for actor %s. Can cause issues down the line. Pass in the optional CachedActorSubsystem parameter to address")
+			UE_CLOGF(World == nullptr, LogMassActor, Warning, "%s: got Null while fetching World for actor %ls. Can cause issues down the line. Pass in the optional CachedActorSubsystem parameter to address"
 				, __FUNCTION__, *GetNameSafe(ActorPtr));
 			CachedActorSubsystem = UWorld::GetSubsystem<UMassActorSubsystem>(World);
 		}
@@ -185,6 +185,8 @@ void FMassActorManager::DisconnectActor(const TObjectKey<const AActor> Actor, co
 		if (FMassActorFragment* Data = EntityManager->GetFragmentDataPtr<FMassActorFragment>(Handle))
 		{
 			Data->ResetAndUpdateHandleMap();
+			// Since we're disconnecting the actor, the entity should no longer be registered in the MassActorSubsystem (or MassActorRepresentationProcessor).
+			EntityManager->RemoveFragmentFromEntity(Handle, FMassActorFragment::StaticStruct());
 		}
 	}
 	else

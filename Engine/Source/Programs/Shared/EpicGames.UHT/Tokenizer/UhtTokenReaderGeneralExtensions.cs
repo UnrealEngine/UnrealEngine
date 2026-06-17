@@ -222,7 +222,7 @@ namespace EpicGames.UHT.Tokenizer
 		public static IUhtTokenReader OptionalEndsWith(this IUhtTokenReader tokenReader, string text, Action<string> action)
 		{
 			ref UhtToken token = ref tokenReader.PeekToken();
-			if (token.IsIdentifier() && token.Value.Span.EndsWith(text))
+			if (token.IsIdentifier() && token.Value.Span.EndsWith(text, StringComparison.Ordinal))
 			{
 				tokenReader.ConsumeToken();
 				action(token.Value.Span.ToString());
@@ -247,7 +247,7 @@ namespace EpicGames.UHT.Tokenizer
 					tokenReader.ConsumeToken();
 					tokenReader.Require('(', "deprecation macro");
 					token = tokenReader.GetToken();
-					if (!token.IsConstFloat() && !token.IsIdentifier("all", ignoreCase:true))
+					if (!token.IsConstFloat() && !token.IsIdentifier("all", ignoreCase: true))
 					{
 						throw new UhtTokenException(tokenReader, token, "'all' or constant float version in deprecation macro");
 					}
@@ -280,6 +280,10 @@ namespace EpicGames.UHT.Tokenizer
 				{
 					tokenReader.ConsumeToken();
 					attributeAction?.Invoke("no_unique_address");
+				}
+				else if (token.IsIdentifier("AUTORTFM_DISABLE") || token.IsIdentifier("AUTORTFM_ENABLE") || token.IsIdentifier("AUTORTFM_INFER") || token.IsIdentifier("AUTORTFM_OPEN") || token.IsIdentifier("AUTORTFM_OPEN_NO_VALIDATION"))
+				{
+					tokenReader.ConsumeToken();
 				}
 				else if (token.IsSymbol("[["))
 				{

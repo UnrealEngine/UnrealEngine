@@ -3,12 +3,13 @@
 
 #include "CoreMinimal.h"
 #include "PCGSettings.h"
+#include "PVRenderSettings.h"
 #include "DataTypes/PVData.h"
 #include "Helpers/PVUtilities.h"
 #include "PVBaseSettings.generated.h"
 
-UCLASS(BlueprintType, Abstract, HideCategories=(Debug), ClassGroup = (Procedural))
-class UPVBaseSettings : public UPCGSettings
+UCLASS(BlueprintType, Abstract, HideCategories=(Debug, AssetInfo), ClassGroup = (Procedural))
+class UPVBaseSettings : public UPCGSettings, public IPVRenderSettings
 {
 	GENERATED_BODY()
 
@@ -16,15 +17,32 @@ public:
 	UPVBaseSettings();
 	
 #if WITH_EDITOR
-	bool bLockInspection = false;
-	
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
-	virtual TArray<EPVRenderType> GetDefaultRenderType() const { return TArray<EPVRenderType>(); }
-	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const { return GetDefaultRenderType(); }
-	virtual TArray<EPVRenderType> GetCurrentRenderTypes() const { return CurrentRenderType; }
-	virtual void SetCurrentRenderType(TArray<EPVRenderType> InRenderTypes);
+
+	/**
+	 * Free-form category override for the PV action menu.
+	 * Return an empty FText to fall back to the EPCGSettingsType enum-derived name.
+	 */
+	virtual FText GetCategoryOverride() const { return FText::GetEmpty(); }
+
+	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray<EPVRenderType>(); }
+	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const override { return GetDefaultRenderType(); }
+	virtual TArray<EPVRenderType> GetCurrentRenderTypes() const override { return Visualization.CurrentRenderType; }
+	virtual TMap<UObject*, FTransform> GetViewportObjects() const override { return TMap<UObject*, FTransform>(); }
+	virtual void SetCurrentRenderType (TArray<EPVRenderType> InRenderTypes) override;
 	
-	FPVDebugSettings GetDebugVisualizationSettings() const { return DebugVisualizationSettings; }
+	virtual const FPVDebugSettings& GetDebugVisualizationSettings() const override { return Visualization.DebugSettings; }
+	virtual bool IsDebug() const override { return bDebug; }
+	virtual bool IsCollectionRenderingEnabled() const override { return true; }
+	virtual bool IsVisualizationCollectionsRenderingEnabled() const override { return true; }
+	virtual ELevelViewportType GetPreferredViewportType() const { return ELevelViewportType::LVT_None; }
+
+	virtual bool IsInspectionLocked() const override { return bLockInspection; }
+	virtual void SetInspectionLocked(bool bInLocked) override { bLockInspection = bInLocked; }
+
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	
+	virtual EPCGNodeToolStartBehavior GetNodeToolStartBehaviour() const override { return EPCGNodeToolStartBehavior::OnInspect; }
 #endif
 
 protected:
@@ -36,18 +54,21 @@ protected:
 	virtual FPCGDataTypeIdentifier GetInputPinTypeIdentifier() const;
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const;
 
-#if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+public:
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (PCGNoHash))
+	bool bOnlyExposeInDebugMode = false;
 #endif
-	
-private:
-	
+
+protected:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta=(EditCondition = "bDebug", EditConditionHides))
-	FPVDebugSettings DebugVisualizationSettings;
+	FPVSettingsVisualization Visualization;
+#endif
 
-	UPROPERTY()
-	TArray<EPVRenderType> CurrentRenderType;
+private:
+#if WITH_EDITOR
+	bool bLockInspection = false;
 #endif
 };
 

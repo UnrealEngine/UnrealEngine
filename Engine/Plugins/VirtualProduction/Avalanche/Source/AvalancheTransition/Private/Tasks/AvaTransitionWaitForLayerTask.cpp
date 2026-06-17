@@ -2,8 +2,8 @@
 
 #include "Tasks/AvaTransitionWaitForLayerTask.h"
 #include "AvaTransitionLayerUtils.h"
-#include "AvaTransitionTree.h"
 #include "Behavior/AvaTransitionBehaviorInstance.h"
+#include "Behavior/IAvaTransitionBehavior.h"
 #include "Engine/Level.h"
 #include "Rendering/AvaTransitionRenderingSubsystem.h"
 #include "StateTreeExecutionContext.h"
@@ -87,8 +87,8 @@ bool FAvaTransitionWaitForLayerTask::ShouldHideLevel(const FStateTreeExecutionCo
 	}
 
 	// If Instancing Mode is set to Reuse, and user set to Hide Level regardless, allow Hiding Reused Level
-	const UAvaTransitionTree* TransitionTree = Cast<UAvaTransitionTree>(InContext.GetStateTree());
-	if (TransitionTree && TransitionTree->GetInstancingMode() == EAvaTransitionInstancingMode::Reuse)
+	const IAvaTransitionBehavior* TransitionBehavior = Cast<IAvaTransitionBehavior>(InContext.GetOwner());
+	if (TransitionBehavior && TransitionBehavior->GetInstancingMode() == EAvaTransitionInstancingMode::Reuse)
 	{
 		return InInstanceData.HideMode == EAvaTransitionLevelHideMode::AlwaysHide;
 	}

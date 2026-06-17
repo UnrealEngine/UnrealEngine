@@ -4,14 +4,15 @@
 
 #include "ScopedTransaction.h"
 #include "DetailLayoutBuilder.h"
-#include "EdGraphSchema_K2.h"
 #include "Features/IModularFeatures.h"
 #include "IPropertyAccessEditor.h"
 #include "IPropertyUtilities.h"
 #include "StateTreeAnyEnum.h"
 #include "StateTreeCompiler.h"
 #include "StateTreeEditorPropertyBindings.h"
+#include "StateTreeGraphSchema.h"
 #include "StateTreeNodeBase.h"
+#include "StateTreeTaskBase.h"
 #include "UObject/EnumProperty.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
@@ -27,6 +28,9 @@
 #include "StateTreeEditorData.h"
 #include "StateTreeDelegate.h"
 #include "StateTreeEditorDataClipboardHelpers.h"
+
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/MultiBox/MultiBoxExtender.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
@@ -116,6 +120,18 @@ static bool IsDelegateListenerProperty(const FProperty* InProperty)
 	return false;
 }
 
+static bool CanTargetBindToTaskCompletion(const FProperty* InProperty)
+{
+	return IsDelegateListenerProperty(InProperty);
+}
+
+static bool IsSourceTaskCompletionNode(const UStruct* SourceStruct)
+{
+	// Can only bind to task (or global task) template node.
+	//The InstanceData struct is also in the GetAccessibleStructs array.
+	return SourceStruct != nullptr && SourceStruct->IsChildOf(FStateTreeTaskBase::StaticStruct());
+}
+
 static TSharedPtr<const IPropertyHandle> GetParentPropertyWithNodeID(TSharedPtr<const IPropertyHandle> InPropertyHandle, FGuid& OutStructID)
 {
 	TSharedPtr<const IPropertyHandle> CurrentPropertyHandle = InPropertyHandle;
@@ -191,6 +207,11 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 		}
 	}
 
+	virtual TNotNull<const UEdGraphSchema_K2*> GetEdGraphSchema() const override
+	{
+		return GetDefault<UE::StateTree::Editor::UEdGraphSchema_StateTree>();
+	}
+
 	virtual bool AddBindingInternal(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor,
 		FPropertyBindingPath& InOutSourcePath,
 		const FPropertyBindingPath& InTargetPath) override
@@ -235,8 +256,8 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 		}
 		else if (IsOutputBinding())
 		{
-			if (ensureMsgf(SourceDesc.DataSource == EStateTreeBindableStructSource::Parameter 
-				|| SourceDesc.DataSource == EStateTreeBindableStructSource::StateParameter, 
+			if (ensureMsgf(SourceDesc.DataSource == EStateTreeBindableStructSource::Parameter
+				|| SourceDesc.DataSource == EStateTreeBindableStructSource::StateParameter,
 				TEXT("Output binding can only has Parameter as Source")))
 			{
 				EditorBindings->AddOutputBinding(InOutSourcePath, InTargetPath);
@@ -244,8 +265,29 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 
 			return true;
 		}
+		else if (GetPropertyHandle()
+			&& CanTargetBindToTaskCompletion(GetPropertyHandle()->GetProperty())
+			&& IsSourceTaskCompletionNode(SourceDesc.Struct)
+			&& InOutSourcePath.GetSegments().Num() == 0
+			&& NextCompletionCondition.IsSet())
+		{
+			// To create a task completion binding, SetNextTaskCompletionBinding must be set first
+			EditorBindings->AddTaskCompletionBinding(SourceDesc.ID, InTargetPath, NextCompletionCondition.GetValue());
+			NextCompletionCondition.Reset();
+			return true;
+		}
 
 		return false;
+	}
+
+	void SetNextTaskCompletionBinding(UE::StateTree::ETaskCompletionCondition Condition)
+	{
+		NextCompletionCondition = Condition;
+	}
+
+	void ResetTaskCompletionBinding()
+	{
+		NextCompletionCondition.Reset();
 	}
 
 	virtual void UpdatePropertyReferenceTooltip(const FProperty& InProperty, FTextBuilder& InOutTextBuilder) const override
@@ -274,6 +316,20 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 		{
 			OutString = InSourcePath.ToString(/*HighlightedSegment*/ INDEX_NONE, /*HighlightPrefix*/ nullptr, /*HighlightPostfix*/ nullptr, /*bOutputInstances*/ false, 1);
 		}
+		else if (GetPropertyHandle()
+			&& CanTargetBindToTaskCompletion(GetPropertyHandle()->GetProperty())
+			&& InSourcePath.GetSegments().Num() == 0
+			&& IsSourceTaskCompletionNode(SourceDesc.Struct))
+		{
+			if (const FPropertyBindingBinding* FoundBinding = FindBinding(FPropertyBindingBindingCollection::ESearchMode::Exact))
+			{
+				const FStateTreePropertyPathBinding* Binding = static_cast<const FStateTreePropertyPathBinding*>(FoundBinding);
+				if (Binding->GetCompletionBinding().IsSet())
+				{
+					OutString = FString::Printf(TEXT("(%s)"), *UEnum::GetDisplayValueAsText(Binding->GetCompletionBinding().GetValue()).ToString());
+				}
+			}
+		}
 	}
 
 	virtual void GetSourceDataViewForNewBinding(TNotNull<IPropertyBindingBindingCollectionOwner*> InBindingsOwner, TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, FPropertyBindingDataView& OutSourceDataView) override
@@ -289,30 +345,33 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 		}
 	}
 
-	virtual bool GetPinTypeAndIconForProperty(const FProperty& InProperty, FPropertyBindingDataView InTargetDataView, FEdGraphPinType& OutPinType, const FSlateBrush*& OutIconBrush) const override
+	virtual FPinInfo GetPinInfoForProperty(TNotNull<const FProperty*> InProperty, FPropertyBindingDataView InTargetDataView) const override
 	{
-		const bool bIsPropertyRef = PropertyRefHelpers::IsPropertyRef(InProperty);;
+		const bool bIsPropertyRef = PropertyRefHelpers::IsPropertyRef(*InProperty);
 		if (bIsPropertyRef && InTargetDataView.IsValid())
 		{
+			FPinInfo Result = Super::GetPinInfoForProperty(InProperty, InTargetDataView);
 			// Use internal type to construct PinType if it's property of PropertyRef type.
 			TArray<FPropertyBindingPathIndirection> TargetIndirections;
 			if (ensure(GetTargetPath().ResolveIndirectionsWithValue(InTargetDataView, TargetIndirections)))
 			{
 				const void* PropertyRef = TargetIndirections.Last().GetPropertyAddress();
-				OutPinType = PropertyRefHelpers::GetPropertyRefInternalTypeAsPin(InProperty, PropertyRef);
+				Result.Type = PropertyRefHelpers::GetPropertyRefInternalTypeAsPin(*InProperty, PropertyRef);
 			}
-			OutIconBrush = FAppStyle::GetBrush("Kismet.Tabs.Variables");
-			return true;
+			return Result;
 		}
 
-		if (IsDelegateListenerProperty(&InProperty))
+		if (IsDelegateListenerProperty(InProperty))
 		{
-			OutPinType.PinCategory = UEdGraphSchema_K2::PC_Delegate;
-			OutIconBrush = FAppStyle::GetBrush("Icons.Event");
-			return true;
+			FPinInfo Result;
+			Result.Type.PinCategory = UEdGraphSchema_K2::PC_Struct;
+			Result.Type.PinSubCategoryObject = FStateTreeDelegateListener::StaticStruct();
+			Result.IconBrush = FAppStyle::GetBrush("Icons.Event");
+			Result.IconColor = FLinearColor::White;
+			return Result;
 		}
 
-		return false;
+		return Super::GetPinInfoForProperty(InProperty, InTargetDataView);
 	}
 
 	virtual bool IsPropertyReference(const FProperty& InProperty) override
@@ -589,10 +648,19 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 		return false;
 	}
 
+	virtual bool DeterminePropertyAndContextStructCompatibleInternal(const UStruct* SourceStruct, const FProperty* TargetProperty) const override
+	{
+		if (CanTargetBindToTaskCompletion(TargetProperty) && IsSourceTaskCompletionNode(SourceStruct))
+		{
+			return true;
+		}
+		return FCachedBindingData::DeterminePropertyAndContextStructCompatibleInternal(SourceStruct, TargetProperty);
+	}
+
 	virtual bool GetPropertyFunctionText(FConstStructView InPropertyFunctionStructView, FText& OutText) const override
 	{
 		const FStateTreeEditorNode& EditorNode = InPropertyFunctionStructView.Get<const FStateTreeEditorNode>();
-		if (const FStateTreeNodeBase* Node = EditorNode.Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* Node = EditorNode.GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			IStateTreeEditorPropertyBindingsOwner* BindingOwner = Cast<IStateTreeEditorPropertyBindingsOwner>(GetOwner());
 			const FText Description = Node->GetDescription(GetSourcePath().GetStructID(), EditorNode.GetInstance(), FStateTreeBindingLookup(BindingOwner), EStateTreeNodeFormatting::Text);
@@ -608,7 +676,7 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 	virtual bool GetPropertyFunctionTooltipText(FConstStructView InPropertyFunctionStructView, FText& OutText) const override
 	{
 		const FStateTreeEditorNode& EditorNode = InPropertyFunctionStructView.Get<const FStateTreeEditorNode>();
-		if (const FStateTreeNodeBase* Node = EditorNode.Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* Node = EditorNode.GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			IStateTreeEditorPropertyBindingsOwner* BindingOwner = Cast<IStateTreeEditorPropertyBindingsOwner>(GetOwner());
 			const FText Description = Node->GetDescription(GetSourcePath().GetStructID(), EditorNode.GetInstance(), FStateTreeBindingLookup(BindingOwner), EStateTreeNodeFormatting::Text);
@@ -624,7 +692,7 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 	virtual bool GetPropertyFunctionIconColor(FConstStructView InPropertyFunctionStructView, FLinearColor& OutColor) const override
 	{
 		const FStateTreeEditorNode& EditorNode = InPropertyFunctionStructView.Get<const FStateTreeEditorNode>();
-		if (const FStateTreeNodeBase* Node = EditorNode.Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* Node = EditorNode.GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			if (GetStructSingleOutputProperty(*Node->GetInstanceDataType()))
 			{
@@ -638,7 +706,7 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 	virtual bool GetPropertyFunctionImage(FConstStructView InPropertyFunctionStructView, const FSlateBrush*& OutImage) const override
 	{
 		const FStateTreeEditorNode& EditorNode = InPropertyFunctionStructView.Get<const FStateTreeEditorNode>();
-		if (const FStateTreeNodeBase* Node = EditorNode.Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* Node = EditorNode.GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			if (GetStructSingleOutputProperty(*Node->GetInstanceDataType()))
 			{
@@ -670,6 +738,8 @@ private:
 	}
 
 	EStateTreePropertyUsage HierarchicalPropertyUsage = EStateTreePropertyUsage::Invalid;
+	// Set before the AddBinding. Use to add TaskCompletion binding.
+	TOptional<UE::StateTree::ETaskCompletionCondition> NextCompletionCondition;
 };
 
 /* Provides PropertyFunctionNode instance for a property node. */
@@ -727,7 +797,7 @@ private:
 				if (EditorNodeView.IsValid())
 				{
 					const FStateTreeEditorNode& EditorNode = EditorNodeView.Get<FStateTreeEditorNode>();
-					if (EditorNode.Node.IsValid() && EditorNode.Instance.IsValid())
+					if (EditorNode.GetNode().IsValid() && EditorNode.GetInstance().IsValid())
 					{
 						return EditorNodeView;
 					}
@@ -787,6 +857,8 @@ bool FStateTreeBindingExtension::CanBindToProperty(const FPropertyBindingPath& I
 
 void FStateTreeBindingExtension::UpdateContextStruct(TConstStructView<FPropertyBindingBindableStructDescriptor> InStructDesc, FBindingContextStruct& InOutContextStruct, TMap<FString, FText>& InOutSectionNames) const
 {
+	using namespace UE::StateTree::Editor;
+
 	const FStateTreeBindableStructDesc& StructDesc = InStructDesc.Get<FStateTreeBindableStructDesc>();
 	// Mare sure same section names get exact same FText representation (binding widget uses IsIdentical() to compare the section names).
 	if (const FText* SectionText = InOutSectionNames.Find(StructDesc.StatePath))
@@ -803,7 +875,7 @@ void FStateTreeBindingExtension::UpdateContextStruct(TConstStructView<FPropertyB
 	{
 		if (const FProperty* OutputProperty = UE::StateTree::GetStructSingleOutputProperty(*StructDesc.Struct))
 		{
-			const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+			const UEdGraphSchema_StateTree* Schema = GetDefault<UEdGraphSchema_StateTree>();
 			check(Schema);
 
 			FEdGraphPinType PinType;
@@ -852,6 +924,11 @@ void FStateTreeBindingsChildrenCustomization::CustomizeChildren(IDetailChildrenB
 	}
 }
 
+TNotNull<const UEdGraphSchema_K2*> FStateTreeBindingExtension::GetEdGraphSchema() const
+{
+	return GetDefault<UE::StateTree::Editor::UEdGraphSchema_StateTree>();
+}
+
 void FStateTreeBindingExtension::CustomizeDetailWidgetRow(FDetailWidgetRow& InWidgetRow, const IDetailLayoutBuilder& InDetailBuilder, IPropertyBindingBindingCollectionOwner* InBindingsOwner,
 	TSharedPtr<IPropertyHandle> InPropertyHandle, const FPropertyBindingPath& InTargetPath,
 	TSharedPtr<UE::PropertyBinding::FCachedBindingData> InCachedBindingData) const
@@ -897,7 +974,10 @@ void FStateTreeBindingExtension::CustomizeDetailWidgetRow(FDetailWidgetRow& InWi
 		{
 			TArray<UObject*> OuterObjects;
 			InPropertyHandle->GetOuterObjects(OuterObjects);
-			checkf(OuterObjects.Num() == 1, TEXT("Paste binding is only allowed on single selected object!"));
+			if (OuterObjects.Num() != 1)
+			{
+				return false;
+			}
 
 			constexpr UScriptStruct* TargetType = nullptr;
 			UE::StateTreeEditor::ImportTextAsClipboardEditorData(TargetType, Cast<UStateTreeEditorData>(InBindingsOwner), UE::StateTree::PropertyBinding::FindStateOrEditorDataOwner(OuterObjects[0]), OutClipboard, bInProcessBuffer);
@@ -1057,7 +1137,6 @@ void FStateTreeBindingExtension::CustomizeDetailWidgetRow(FDetailWidgetRow& InWi
 						}
 
 						const FStateTreeBindableStructDesc& SourceStructDesc = static_cast<const FStateTreeBindableStructDesc&>(AccessibleStructs[SourceStructIndex].Get());
-						const bool bBindToContextStruct = SourceStructDesc.DataSource == EStateTreeBindableStructSource::Context;
 
 						TArray<FPropertyBindingPathIndirection> Indirections;
 						constexpr FString* OutError = nullptr;
@@ -1067,10 +1146,13 @@ void FStateTreeBindingExtension::CustomizeDetailWidgetRow(FDetailWidgetRow& InWi
 							return;
 						}
 
-						const FProperty* SourceProperty = Indirections.Num() ? Indirections.Last().GetProperty() : nullptr;
+						const FProperty* SourceProperty = Indirections.Num() != 0 ? Indirections.Last().GetProperty() : nullptr;
 
 						TArray<FBindingChainElement> BindingChain;
 						MakeBindingChainFromBindingPathIndirections(SourceStructIndex, Indirections, BindingChain);
+
+						const bool bBindToContextStruct = SourceStructDesc.DataSource == EStateTreeBindableStructSource::Context
+							|| Indirections.Num() == 0;
 
 						// there are essentially two code paths. One to check if the struct itself is bindable(CanBindToContextStruct).
 						// The other to check if property is bindable(need to pass both CanBindToProperty and CanAcceptPropertyOrChildren)
@@ -1080,7 +1162,29 @@ void FStateTreeBindingExtension::CustomizeDetailWidgetRow(FDetailWidgetRow& InWi
 						bool bIsSourcePropertyCompatible = false;
 						if (bBindToPropertyFunctionNode || bBindToContextStruct)
 						{
-							bIsSourcePropertyCompatible = StateTreeCachedBindingData->CanBindToContextStruct(SourceStructDesc.Struct, BindingChain[0].ArrayIndex);
+							auto IsTaskCompletionBindingValid = [&](const UStruct* Struct)
+								{
+									if (!PropertyBinding.IsTaskCompletionBinding())
+									{
+										return false;
+									}
+									if (Struct == nullptr)
+									{
+										return false;
+									}
+									// bound to a task
+									return StateTreeCachedBindingData->GetAccessibleStructs().ContainsByPredicate(
+										[Struct](const TInstancedStruct<FPropertyBindingBindableStructDescriptor>& StructDesc)
+										{
+											const FStateTreeBindableStructDesc& AccessibleStruct = StructDesc.Get<FStateTreeBindableStructDesc>();
+											const bool bTask = AccessibleStruct.DataSource == EStateTreeBindableStructSource::GlobalTask
+												|| AccessibleStruct.DataSource == EStateTreeBindableStructSource::Task;
+											return Struct == AccessibleStruct.Struct || bTask;
+										});
+								};
+
+							bIsSourcePropertyCompatible = StateTreeCachedBindingData->CanBindToContextStruct(SourceStructDesc.Struct, BindingChain[0].ArrayIndex)
+								|| IsTaskCompletionBindingValid(SourceStructDesc.Struct);
 						}
 						else
 						{
@@ -1165,6 +1269,121 @@ void FStateTreeBindingExtension::CustomizeDetailWidgetRow(FDetailWidgetRow& InWi
 		LOCTEXT("PasteBinding", "Paste Binding"),
 		LOCTEXT("PasteBindingTooltip", "Paste the binding from clipboard into this property"),
 		FSlateIcon());
+}
+
+void FStateTreeBindingExtension::CustomizePropertyBindingWidgetArgs(
+	FPropertyBindingWidgetArgs& Args,
+	IPropertyBindingBindingCollectionOwner* InBindingsOwner,
+	const FPropertyBindingPath& InTargetPath,
+	TSharedPtr<UE::PropertyBinding::FCachedBindingData> InCachedBindingData)
+{
+	// Create a menu for TaskCompletion binding.
+	// For each struct that are Task (Global Task), add an entry (grouped by states) with 3 entry for completes, success and failure.
+	FOnAddBinding& OnAddBinding = Args.OnAddBinding;
+	if (OnAddBinding.IsBound()
+		&& InCachedBindingData
+		&& UE::StateTree::PropertyBinding::CanTargetBindToTaskCompletion(Args.Property))
+	{
+		auto AddBinding = [OnAddBinding, InCachedBindingData](int32 StructIndex, UE::StateTree::ETaskCompletionCondition Condition)
+			{
+				using namespace UE::StateTree::PropertyBinding;
+
+				const FScopedTransaction Transaction(LOCTEXT("BindTaskCompletionDelegate", "Set Task Completion Binding"));
+
+				// Set the condition for AddBinding 
+				static_cast<FStateTreeCachedBindingData*>(InCachedBindingData.Get())->SetNextTaskCompletionBinding(Condition);
+
+				TArray<FBindingChainElement> BindingChain;
+				FBindingChainElement Element = FBindingChainElement((FProperty*)nullptr, StructIndex);
+				BindingChain.Add(Element);
+				OnAddBinding.Execute(FName(), BindingChain);
+
+				// Reset (in case the OnAddBinding fails and the binding could not be added).
+				static_cast<FStateTreeCachedBindingData*>(InCachedBindingData.Get())->ResetTaskCompletionBinding();
+			};
+
+		if (Args.MenuExtender == nullptr)
+		{
+			Args.MenuExtender = MakeShared<FExtender>();
+		}
+		Args.MenuExtender->AddMenuExtension(
+			TEXT("BindingActions"),
+			EExtensionHook::After,
+			/*CommandList*/ nullptr,
+			FMenuExtensionDelegate::CreateLambda([InCachedBindingData, AddBinding](FMenuBuilder& ExtensionMenuBuilder)
+				{
+					ExtensionMenuBuilder.AddSubMenu(
+						LOCTEXT("TaskCompletion", "Task Completion Dispatcher"),
+						LOCTEXT("TaskCompletionTooltip", "Bind a delegate listener to a task completion. When the task completes, it will broadcast the hidden dispatcher and trigger the listener."),
+						FNewMenuDelegate::CreateLambda([InCachedBindingData, AddBinding](FMenuBuilder& StructMenuBuilder)
+							{
+								TConstArrayView<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> AccessibleStructs = InCachedBindingData->GetAccessibleStructs();
+								FString CurrentSection;
+								bool bSectionOpenned = false;
+								for (int32 StructIndex = 0; StructIndex < AccessibleStructs.Num(); ++StructIndex)
+								{
+									const TInstancedStruct<FPropertyBindingBindableStructDescriptor>& InstancedContextStruct = AccessibleStructs[StructIndex];
+									const FStateTreeBindableStructDesc& SourceDesc = InstancedContextStruct.Get<FStateTreeBindableStructDesc>();
+									if (UE::StateTree::PropertyBinding::IsSourceTaskCompletionNode(SourceDesc.Struct))
+									{
+										const FString Section = SourceDesc.GetSection();
+										if (!Section.IsEmpty())
+										{
+											if (CurrentSection != Section)
+											{
+												if (bSectionOpenned)
+												{
+													StructMenuBuilder.EndSection();
+												}
+												CurrentSection = Section;
+												StructMenuBuilder.BeginSection(NAME_None, FText::FromString(Section));
+												bSectionOpenned = true;
+											}
+										}
+
+										StructMenuBuilder.AddSubMenu(
+											FText::FromName(SourceDesc.Name),
+											FText::GetEmpty(),
+											FNewMenuDelegate::CreateLambda([StructIndex, AddBinding](FMenuBuilder& ConditionMenuBuilder)
+												{
+														ConditionMenuBuilder.AddMenuEntry(
+															LOCTEXT("ConditionCompleted", "Completes"),
+															LOCTEXT("ConditionCompletedTooltip", "Broadcast on either Succeeded or Failed (or Stopped for backward compatibility)."),
+															FSlateIcon(),
+															FExecuteAction::CreateLambda([StructIndex, AddBinding]()
+																{
+																	AddBinding(StructIndex, UE::StateTree::ETaskCompletionCondition::Completes);
+																}));
+														ConditionMenuBuilder.AddMenuEntry(
+															LOCTEXT("ConditionSucceeded", "Succeeds"),
+															LOCTEXT("ConditionSucceededTooltip", "Broadcast only when task Succeeded"),
+															FSlateIcon(),
+															FExecuteAction::CreateLambda([StructIndex, AddBinding]()
+																{
+																	AddBinding(StructIndex, UE::StateTree::ETaskCompletionCondition::Succeeds);
+																}));
+														ConditionMenuBuilder.AddMenuEntry(
+															LOCTEXT("ConditionFailed", "Fails"),
+															LOCTEXT("ConditionFailedTooltip", "Broadcast only when task Failed (or Stopped for backward compatibility)."),
+															FSlateIcon(),
+															FExecuteAction::CreateLambda([StructIndex, AddBinding]()
+																{
+																	AddBinding(StructIndex, UE::StateTree::ETaskCompletionCondition::Fails);
+																}));
+												})
+											);
+									}
+								}
+
+								if (bSectionOpenned)
+								{
+									StructMenuBuilder.EndSection();
+								}
+							})
+					);
+				}
+			));
+	}
 }
 
 bool FStateTreeBindingsChildrenCustomization::ShouldCustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle)

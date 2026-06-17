@@ -61,7 +61,6 @@ void SLiveLinkClientPanel::Construct(const FArguments& Args, FLiveLinkClient* In
 	[
 		SNew(SBorder)
 		.BorderImage(FAppStyle::GetBrush("MessageLog.ListBorder")) // set panel background color to same color as message log at the bottom
-		.Padding(FMargin(4.f, 4.f, 4.f, 4.f))
 		[
 			SNew(SVerticalBox)
 			+SVerticalBox::Slot()
@@ -72,61 +71,27 @@ void SLiveLinkClientPanel::Construct(const FArguments& Args, FLiveLinkClient* In
 			]
 			+SVerticalBox::Slot()
 			.FillHeight(1.f)
-			.Padding(FMargin(0.0f, 4.0f, 0.0f, 0.0f))
 			[
 				SNew(SSplitter)
 				.Orientation(EOrientation::Orient_Vertical)
 				+SSplitter::Slot()
-				.Value(0.8f)
+				.Value(0.6f)
 				[
-					SNew(SSplitter)
-					.Orientation(EOrientation::Orient_Horizontal)
-					+SSplitter::Slot()
-					.Value(0.5f)
+					SNew(SBorder)
+					.Clipping(EWidgetClipping::ClipToBounds)
+					.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+					.Padding(FMargin(4.0f, 4.0f))
 					[
-						SNew(SSplitter)
-						.Orientation(EOrientation::Orient_Vertical)
-						+ SSplitter::Slot()
-						.Value(0.5f)
-						[
-							SNew(SBorder)
-							.Clipping(EWidgetClipping::ClipToBounds)
-							.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-							.Padding(FMargin(4.0f, 4.0f))
-							[
-								PanelController->SourcesView->GetWidget()
-							]
-						]
-						+ SSplitter::Slot()
-						[
-							SNew(SBorder)
-							.Clipping(EWidgetClipping::ClipToBounds)
-							.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-							.Padding(FMargin(4.0f, 4.0f))
-							[
-								PanelController->SubjectsView->GetWidget()
-							]
-						]
-					]
-					+SSplitter::Slot()
-					.Value(0.5f)
-					[
-						SNew(SWidgetSwitcher)
-						.WidgetIndex(this, &SLiveLinkClientPanel::GetDetailWidgetIndex)
-						+SWidgetSwitcher::Slot()
-						[
-							//[0] Detail view for Source
-							PanelController->SourcesDetailsView.ToSharedRef()
-						]
-						+SWidgetSwitcher::Slot()
-						[
-							// [1] Detail view for Subject, Frame data & Static data
-							PanelController->SubjectsDetailsView.ToSharedRef()
-						]
+						PanelController->SubjectsView->GetWidget()
 					]
 				]
+				+ SSplitter::Slot()
+				.Value(0.3f)
+				[
+					PanelController->GetCombinedDetailsWidget()
+				]
 				+SSplitter::Slot()
-				.Value(0.2f)
+				.Value(0.1f)
 				[
 					SNew(SOverlay)
 					+SOverlay::Slot()
@@ -179,11 +144,6 @@ void SLiveLinkClientPanel::Construct(const FArguments& Args, FLiveLinkClient* In
 void SLiveLinkClientPanel::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObjects(DetailsPanelEditorObjects);
-}
-
-int32 SLiveLinkClientPanel::GetDetailWidgetIndex() const
-{
-	return PanelController->SubjectsDetailsView->GetSubjectKey().Source.IsValid() && !PanelController->SubjectsDetailsView->GetSubjectKey().SubjectName.IsNone() ? 1 : 0;
 }
 
 bool SLiveLinkClientPanel::IsInReadOnlyMode() const

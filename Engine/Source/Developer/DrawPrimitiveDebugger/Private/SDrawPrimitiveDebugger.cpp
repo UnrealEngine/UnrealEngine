@@ -1968,6 +1968,6 @@ ECheckBoxState SDrawPrimitiveDebuggerListViewRow::IsPinned() const
 
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-#undef LOCTEXT_NAMESPACE
+#endif // WITH_PRIMITIVE_DEBUGGER
 
-#endif
+#undef LOCTEXT_NAMESPACE

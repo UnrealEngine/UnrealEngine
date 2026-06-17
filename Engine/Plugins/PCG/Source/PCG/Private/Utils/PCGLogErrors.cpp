@@ -2,7 +2,35 @@
 
 #include "Utils/PCGLogErrors.h"
 
+#include "PCGContext.h"
+#include "PCGElement.h"
+#include "PCGModule.h"
+
 #define LOCTEXT_NAMESPACE "PCGLog"
+
+void PCGLog::LogErrorOnGraph(const FText& InMsg, const FPCGContext* InContext)
+{
+	if (const FPCGContext* Context = InContext ? InContext : FPCGContext::GetContextForThread())
+	{
+		PCGE_LOG_C(Error, GraphAndLog, Context, InMsg);
+	}
+	else
+	{
+		UE_LOGF(LogPCG, Error, "[NOCONTEXT] %ls", *InMsg.ToString());
+	}
+}
+
+void PCGLog::LogWarningOnGraph(const FText& InMsg, const FPCGContext* InContext)
+{
+	if (const FPCGContext* Context = InContext ? InContext : FPCGContext::GetContextForThread())
+	{
+		PCGE_LOG_C(Warning, GraphAndLog, Context, InMsg);
+	}
+	else
+	{
+		UE_LOGF(LogPCG, Warning, "[NOCONTEXT] %ls", *InMsg.ToString());
+	}
+}
 
 namespace PCGLog::InputOutput
 {
@@ -82,6 +110,11 @@ namespace PCGLog::Metadata
 	void LogInvalidMetadata(const FPCGContext* InContext)
 	{
 		LogErrorOnGraph(Format::InvalidMetadata, InContext);
+	}
+
+	void LogFailToCreateAttributeError(const FPCGMetadataAttributeDesc& AttributeDesc, const FPCGContext* InContext)
+	{
+		LogErrorOnGraph(FText::Format(Format::CreateAttributeFailure, FText::FromName(AttributeDesc.Name), AttributeDesc.GetTypeText()), InContext);
 	}
 
 	void LogInvalidMetadataDomain(const FPCGAttributePropertySelector& Selector, const FPCGContext* InContext)

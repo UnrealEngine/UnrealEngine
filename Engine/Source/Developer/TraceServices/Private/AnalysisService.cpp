@@ -149,12 +149,16 @@ void FAnalysisSession::Start()
 		Context.AddAnalyzer(*Analyzer);
 	}
 	Context.SetMessageDelegate(UE::Trace::FMessageDelegate::CreateRaw(this, &FAnalysisSession::OnAnalysisMessage));
+	Context.SetOnCompletedDelegate(UE::Trace::FOnCompletedDelegate::CreateRaw(this, &FAnalysisSession::OnAnalysisComplete));
 	Processor = Context.Process(*DataStream);
 }
 
 void FAnalysisSession::Stop(bool bAndWait) const
 {
-	DataStream->Close();
+	if (!bDataStreamClosed.exchange(true))
+	{
+		DataStream->Close();
+	}
 	Processor.Stop();
 	if (bAndWait)
 	{
@@ -165,6 +169,14 @@ void FAnalysisSession::Stop(bool bAndWait) const
 void FAnalysisSession::Wait() const
 {
 	Processor.Wait();
+}
+
+void FAnalysisSession::OnAnalysisComplete()
+{
+	if (!bDataStreamClosed.exchange(true))
+	{
+		DataStream->Close();
+	}
 }
 
 void FAnalysisSession::EnumerateMetadata(TFunctionRef<void(const FTraceSessionMetadata& Metadata)> Callback) const
@@ -291,41 +303,12 @@ TSharedPtr<const IAnalysisSession> FAnalysisService::Analyze(const TCHAR* Sessio
 
 TSharedPtr<const IAnalysisSession> FAnalysisService::StartAnalysis(const TCHAR* SessionUri)
 {
-	struct FFileDataStream
-		: public UE::Trace::IInDataStream
+	UE::Trace::FFileDataStream* FileStream = new UE::Trace::FFileDataStream();
+	if (!FileStream->Open(SessionUri, /*bAllowWrite=*/true))
 	{
-		virtual int32 Read(void* Data, uint32 Size) override
-		{
-			if (Remaining <= 0)
-			{
-				return 0;
-			}
-			if (Size > Remaining)
-			{
-				Size = static_cast<uint32>(Remaining);
-			}
-			Remaining -= Size;
-			if (!Handle->Read((uint8*)Data, Size))
-			{
-				return 0;
-			}
-			return Size;
-		}
-
-		TUniquePtr<IFileHandle> Handle;
-		uint64 Remaining;
-	};
-
-	IPlatformFile& FileSystem = IPlatformFile::GetPlatformPhysical();
-	IFileHandle* Handle = FileSystem.OpenRead(SessionUri, true);
-	if (!Handle)
-	{
+		delete FileStream;
 		return nullptr;
 	}
-
-	FFileDataStream* FileStream = new FFileDataStream();
-	FileStream->Handle = TUniquePtr<IFileHandle>(Handle);
-	FileStream->Remaining = Handle->Size();
 
 	TUniquePtr<UE::Trace::IInDataStream> DataStream(FileStream);
 	return StartAnalysis(~0, SessionUri, MoveTemp(DataStream));

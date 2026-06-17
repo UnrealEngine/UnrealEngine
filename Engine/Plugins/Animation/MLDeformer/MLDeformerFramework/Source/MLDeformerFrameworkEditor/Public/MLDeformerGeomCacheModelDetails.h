@@ -34,11 +34,6 @@ namespace UE::MLDeformer
 		// ~END FMLDeformerModelDetails overrides.
 
 	protected:
-		/** Add warnings to the UI about mesh mapping errors when mapping between geometry caches and a skeletal mesh. */
-		UE_DEPRECATED(5.4, "This method will be removed.")
-		void AddGeomCacheMeshMappingWarnings(IDetailCategoryBuilder* InTargetMeshCategoryBuilder, USkeletalMesh* SkeletalMesh, UGeometryCache* GeometryCache) {}
-
-	protected:
 		/** The geometry cache based runtime model. This value gets updated once UpdateMemberPointers gets called. */
 		TObjectPtr<UMLDeformerGeomCacheModel> GeomCacheModel = nullptr;
 

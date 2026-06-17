@@ -184,7 +184,7 @@ void URCRangeMapBehaviour::ExecuteInternal(const TSet<TObjectPtr<URCAction>>& In
 
 	if (InputMax <= InputMin)
 	{
-		UE_LOG(LogRemoteControl, Warning, TEXT("Mapping Behaviour Input Max cannot be equal or smaller than the Minimum."))
+		UE_LOGF(LogRemoteControl, Warning, "Mapping Behaviour Input Max cannot be equal or smaller than the Minimum.")
 		return;
 	}
 

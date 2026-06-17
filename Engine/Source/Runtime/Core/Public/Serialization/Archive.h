@@ -50,14 +50,13 @@ struct FUObjectSerializeContext;
 enum class EFileRegionType : uint8;
 struct FArchiveCookContext;
 
-// Temporary while we shake out the EDL at boot
-#define USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME (1)
+#if !defined(USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME)
+#define USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME UE_DEPRECATED_MACRO(5.8, "USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME has been deprecated because it is no longer necessary.") 1
+#endif 
 
-#if USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME
-	#define EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME (1)
-#else
-	#define EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME (!GIsInitialLoad) 
-#endif
+#if !defined(EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
+#define EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME UE_DEPRECATED_MACRO(5.8, "EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME has been deprecated because it is no longer necessary.") 1
+#endif 
 
 #define DEVIRTUALIZE_FLinkerLoad_Serialize (!WITH_EDITORONLY_DATA)
 
@@ -65,6 +64,36 @@ struct FArchiveCookContext;
 // NOTE: The condition is there to avoid overwriting a value that is the same, especially important to make saving an immutable operation and avoid dirtying cachelines for nothing.
 //       This will also make TSAN happy when multiple threads are hitting the same bitfield during concurrent saves.
 #define FArchive_Serialize_BitfieldBool(ARCHIVE, BITFIELD_BOOL) { bool TEMP_BITFIELD_BOOL = BITFIELD_BOOL; ARCHIVE << TEMP_BITFIELD_BOOL; if (BITFIELD_BOOL != TEMP_BITFIELD_BOOL) { BITFIELD_BOOL = TEMP_BITFIELD_BOOL; } }
+
+#if UE_INTERNAL_LINKER_BOUNDS
+// Named pair to identify bounds, used by some FArchive implementations
+struct FArchiveBounds
+{
+	int64_t BoundsBasis = 0;
+	int64_t BoundsSize = 0;
+	bool operator==(const FArchiveBounds& Other) const = default;
+};
+
+// Helper for scoping bounds of a read from buffer aka load operation
+// meant to be created via FArchive::SetBounds. This is only used in
+// high placeholder environments but could be appropriate for other
+// unreliable reads as well.
+struct FArchiveBoundsScope
+{
+	CORE_API ~FArchiveBoundsScope();
+private:
+	friend class FArchive;
+
+	FArchiveBoundsScope(FArchive* InOwner, FArchiveBounds Bounds);
+	FArchive* Owner;
+	FArchiveBounds OriginalBounds;
+
+	FArchiveBoundsScope& operator=(const FArchiveBoundsScope&) = delete;
+	FArchiveBoundsScope(const FArchiveBoundsScope&) = delete;
+	FArchiveBoundsScope& operator=(FArchiveBoundsScope&&) = delete;
+	FArchiveBoundsScope(FArchiveBoundsScope&&) = delete;
+};
+#endif // UE_INTERNAL_LINKER_BOUNDS
 
 struct FArchiveState
 {
@@ -118,6 +147,13 @@ public:
 	 * Sets the archiver IsCriticalError and IsError to true. Also sets CriticalError in the proxy archiver if one is wrapping this.
 	 */
 	CORE_API void SetCriticalError();
+	
+#if UE_INTERNAL_LINKER_BOUNDS
+	/**
+	 * Sets ArIsError and ArIsCriticalError to false, useful only if recoverable bounds are available
+	 */
+	CORE_API void ClearCriticalError();
+#endif // UE_INTERNAL_LINKER_BOUNDS
 
 	/**
 	 * Called to get the computed size from a size-detecting archive after it has finished serializing.
@@ -666,25 +702,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return SavePackageData;
 	}
 
-	UE_DEPRECATED(5.5, "Use SetSavePackageData.")
-	void SetCookData(FArchiveCookData* InCookData)
-	{
-		// Backwards compatibility for this function is not supported because of the low amount of public usage and the
-		// cost of supporting the backwards compatability (extra memory on FArchiveSavePackageData). Change your code
-		// to use SetSavePackageData, or contact Epic for assistance in adding the backwards compatibility.
-		check(false);
-	}
-
-	UE_DEPRECATED(5.5, "Use GetCookContext or CookingTarget or GetSavePackageData.")
-	FArchiveCookData* GetCookData()
-	{
-		// Backwards compatibility for this function is not supported because of the low amount of public usage and the
-		// cost of supporting the backwards compatability (extra memory on FArchiveSavePackageData). Change your code
-		// to use GetCookContext or CookingTarget or GetSavePackageData, or contact Epic for assistance.
-		check(false);
-		return nullptr;
-	}
-
 	UE_FORCEINLINE_HINT FArchiveCookContext* GetCookContext()
 	{
 		return SavePackageData ? SavePackageData->CookContext : nullptr;
@@ -774,14 +791,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Returns true if the stack of currently serialized properties contains an editor-only property */
 	CORE_API virtual bool IsEditorOnlyPropertyOnTheStack() const;
 #endif
-
-	/** Sets the current UObject serialization context for this archive. */
-	UE_DEPRECATED(5.5, "SetSerializeContext is not supported. Remove calls to it.")
-	virtual void SetSerializeContext(FUObjectSerializeContext* InLoadContext) {}
-
-	/** Gets the current UObject serialization context for this archive. */
-	UE_DEPRECATED(5.5, "GetSerializeContext is not supported. Use FUObjectThreadContext::Get().GetSerializeContext().")
-	virtual FUObjectSerializeContext* GetSerializeContext() { return nullptr; }
 
 #if USE_STABLE_LOCALIZATION_KEYS
 	/**
@@ -1076,8 +1085,8 @@ public:
 // These will be private in FArchive
 protected:
 	/**
-	 * Provider of data and API specific to UPackage::Save2. Required by archives used from UPackage::Save2, and required for cook saves of packages.
-	 * nullptr means the archive is not one from UPackage::Save2 and is not being called from a cook save.
+	 * Provider of data and API specific to UPackage::Save. Required by archives used from UPackage::Save, and required for cook saves of packages.
+	 * nullptr means the archive is not one from UPackage::Save and is not being called from a cook save.
 	 */
 	FArchiveSavePackageData* SavePackageData = nullptr;
 	
@@ -1699,9 +1708,9 @@ public:
 
 #define SerializeBitfield(Ar, BitField) \
 	{ \
-		bool PREPROCESSOR_JOIN(TempBitfield, __LINE__) = BitField; \
-		Ar.SerializeBits(&PREPROCESSOR_JOIN(TempBitfield, __LINE__), 1); \
-		BitField = PREPROCESSOR_JOIN(TempBitfield, __LINE__); \
+		bool UE_JOIN(TempBitfield, __LINE__) = BitField; \
+		Ar.SerializeBits(&UE_JOIN(TempBitfield, __LINE__), 1); \
+		BitField = UE_JOIN(TempBitfield, __LINE__); \
 	}
 
 	virtual void SerializeBits(void* V, int64 LengthBits)
@@ -1741,6 +1750,9 @@ public:
 	using FArchiveState::SetError;
 	using FArchiveState::ClearError;
 	using FArchiveState::SetCriticalError;
+#if UE_INTERNAL_LINKER_BOUNDS
+	using FArchiveState::ClearCriticalError;
+#endif // UE_INTERNAL_LINKER_BOUNDS
 	using FArchiveState::GetInnermostState;
 	using FArchiveState::CountBytes;
 	using FArchiveState::GetArchiveName;
@@ -1938,6 +1950,18 @@ public:
 	 */
 	virtual void MarkScriptSerializationEnd(const UObject* Obj) { }
 
+#if UE_INTERNAL_LINKER_BOUNDS
+	/**
+	 * Update the bounds the archive should be reading from, this is meant to be a number
+	 * of expected bytes from the current archive position (established by Tell()).
+	 * Bounds are expected to be recursively narrowed by the FArchiveBoundsScope, with outer
+	 * bounds restored by inner scopes upon scope exit. This is currently only used in 
+	 * a UE_INTERNAL_LINKER_BOUNDS environment and implemented only by
+	 * FLinkerLoad, but it could be generally useful.
+	 */
+	[[nodiscard]] CORE_API FArchiveBoundsScope SetBounds(int64_t Size);
+#endif // UE_INTERNAL_LINKER_BOUNDS
+
 	/**
 	 * Called to register a reference to a specific name value, of type TypeObject (UEnum or UStruct normally). Const so it can be called from PostSerialize
 	 */
@@ -1947,6 +1971,14 @@ public:
 
 private:
 	CORE_API void VARARGS LogfImpl(const TCHAR* Fmt, ...);
+	
+#if UE_INTERNAL_LINKER_BOUNDS
+	// impl functions for archives that want to support bounds checking
+	// this default implementation does nothing:
+	CORE_API virtual void SetBoundsImpl(FArchiveBounds NewBounds);
+	CORE_API virtual FArchiveBounds GetBoundsImpl() const;
+	friend struct FArchiveBoundsScope;
+#endif // UE_INTERNAL_LINKER_BOUNDS
 
 public:
 	// Logf implementation for convenience.
@@ -2034,25 +2066,8 @@ public:
 	using FArchiveState::IsNetArchive;
 	using FArchiveState::IsCooking;
 	using FArchiveState::CookingTarget;
-	UE_DEPRECATED(5.5, "Use SetSavePackageData.")
-	void SetCookData(FArchiveCookData* InCookData)
-	{
-		// Backwards compatibility for this function is not supported because of the low amount of public usage and the
-		// cost of supporting the backwards compatability (extra memory on FArchiveSavePackageData). Change your code
-		// to use SetSavePackageData, or contact Epic for assistance.
-		check(false);
-	}
 	using FArchiveState::SetSavePackageData;
 	using FArchiveState::GetSavePackageData;
-	UE_DEPRECATED(5.5, "Use GetCookContext or CookingTarget or GetSavePackageData")
-	FArchiveCookData* GetCookData()
-	{
-		// Backwards compatibility for this function is not supported because of the low amount of public usage and the
-		// cost of supporting the backwards compatability (extra memory on FArchiveSavePackageData). Change your code
-		// to use GetCookContext or CookingTarget or GetSavePackageData, or contact Epic for assistance.
-		check(false);
-		return nullptr;
-	}
 	using FArchiveState::GetCookContext;
 	using FArchiveState::UseToResolveEnumerators;
 	using FArchiveState::ShouldSkipProperty;
@@ -2080,9 +2095,6 @@ public:
 #if WITH_EDITORONLY_DATA
 	using FArchiveState::IsEditorOnlyPropertyOnTheStack;
 #endif
-
-	using FArchiveState::SetSerializeContext;
-	using FArchiveState::GetSerializeContext;
 
 	/**
 	 * Adds external read dependency 
@@ -2291,8 +2303,7 @@ public:
 #else
 		FScopeSetDebugSerializationFlags(FArchive& InAr, uint32 NewFlags, bool Remove = false)
 		{}
-		~FScopeSetDebugSerializationFlags()
-		{}
+		~FScopeSetDebugSerializationFlags() = default;
 #endif
 	};
 

@@ -309,14 +309,16 @@ namespace Chaos::Private
 	private:
 		using FTriangleExt = FMeshContactGeneratorTriangle;
 
-		// A contact index combined with a flag to indicate if the normal is roughly along the triangle face
-		struct FVertexContactIndex
+		// Info about a vertex contact that allows us to prevent adding duplicates from all the triangles that 
+		// share the vertex. Contains a contact index combined with a flag to indicate if the normal is roughly 
+		// along the triangle face
+		struct FVertexContactData
 		{
-			FVertexContactIndex()
+			FVertexContactData()
 			{
 			}
 			
-			FVertexContactIndex(const FContactVertexID InID, const int32 InContactIndex, const bool bInIsFaceContact)
+			FVertexContactData(const FContactVertexID& InID, const int32 InContactIndex, const bool bInIsFaceContact)
 				: ID(InID)
 				, ContactIndex(InContactIndex)
 				, bIsFaceContact(bInIsFaceContact)
@@ -325,6 +327,50 @@ namespace Chaos::Private
 
 			FContactVertexID ID;
 			int32 ContactIndex;
+			bool bIsFaceContact;
+		};
+
+		// Info about an edge contact that allows us to prevent adding duplicate edge contacts from the two
+		// triangles that share the edge.
+		struct FEdgeContactData
+		{
+			FEdgeContactData()
+			{
+			}
+
+			FEdgeContactData(const FContactEdgeID& InID, const int32 InLocalTriangleIndex)
+			{
+				Init(InID, InLocalTriangleIndex);
+			}
+
+			void Init(const FContactEdgeID& InID, const int32 InLocalTriangleIndex)
+			{
+				ID = InID;
+				LocalTriangleIndex = InLocalTriangleIndex;
+				ContactIndices[0] = INDEX_NONE;
+				ContactIndices[1] = INDEX_NONE;
+				ContactNormalDotTriangleNormal = 0.0f;
+				bIsFaceContact = false;
+			}
+
+			void AddContact(int32 InContactIndex, const FRealSingle InContactNormalDotTriangleNormal, const bool bInIsFaceContact)
+			{
+				if (ContactIndices[0] == INDEX_NONE)
+				{
+					ContactIndices[0] = InContactIndex;
+				}
+				else
+				{
+					ContactIndices[1] = InContactIndex;
+				}
+				ContactNormalDotTriangleNormal = FMath::Max(ContactNormalDotTriangleNormal, InContactNormalDotTriangleNormal);
+				bIsFaceContact = bIsFaceContact || bInIsFaceContact;
+			}
+
+			FContactEdgeID ID;
+			int32 LocalTriangleIndex;
+			int32 ContactIndices[2];
+			FRealSingle ContactNormalDotTriangleNormal;
 			bool bIsFaceContact;
 		};
 
@@ -419,9 +465,9 @@ namespace Chaos::Private
 
 		bool HasFaceVertexCollision(const FContactVertexID VertexID) const
 		{
-			if (const FVertexContactIndex* ContactIndex = VertexContactIndicesMap.Find(VertexID))
+			if (const FVertexContactData* ContactData = VertexContactDataMap.Find(VertexID))
 			{
-				return ContactIndex->bIsFaceContact;
+				return ContactData->bIsFaceContact;
 			}
 			return false;
 		}
@@ -499,13 +545,21 @@ namespace Chaos::Private
 		};
 		THashMappedArray<FContactEdgeID, FEdgeTriangleIndices, FEdgeTriangleIndicesMapTraits> EdgeTriangleIndicesMap;
 
-		// A map of VertexID to contact index on that vertex - we only ever keep one contact per vertex
-		struct VertexContactIndicesMapTraits
+		// A map of VertexID to contact data for that vertex - we only ever keep one contact per vertex
+		struct FVertexContactIndicesMapTraits
 		{
 			static uint32 GetIDHash(const FContactVertexID& VertexID) { return MurmurFinalize32(VertexID); }
-			static FContactVertexID GetElementID(const FVertexContactIndex& VertexIndex) { return VertexIndex.ID; }
+			static FContactVertexID GetElementID(const FVertexContactData& VertexContactData) { return VertexContactData.ID; }
 		};
-		THashMappedArray<FContactVertexID, FVertexContactIndex, VertexContactIndicesMapTraits> VertexContactIndicesMap;
+		THashMappedArray<FContactVertexID, FVertexContactData, FVertexContactIndicesMapTraits> VertexContactDataMap;
+
+		// A map of EdgeID to contact data for that edge - we only ever keep contacts from one triangle sharing the edge
+		struct FEdgeContactIndicesMapTraits
+		{
+			static uint32 GetIDHash(const FContactEdgeID& EdgeID) { return uint32(MurmurFinalize64(EdgeID.EdgeID)); }
+			static FContactEdgeID GetElementID(const FEdgeContactData& EdgeContactData) { return EdgeContactData.ID; }
+		};
+		THashMappedArray<FContactEdgeID, FEdgeContactData, FEdgeContactIndicesMapTraits> EdgeContactDataMap;
 	};
 
 }

@@ -464,6 +464,8 @@ struct FAuthAccountAttributesChanged
 class IAuth
 {
 public:
+	virtual ~IAuth() = default;
+
 	/**
 	 * Authenticate a local user. If necessary, retrieve and maintain an access token for the
 	 * duration of the auth session.

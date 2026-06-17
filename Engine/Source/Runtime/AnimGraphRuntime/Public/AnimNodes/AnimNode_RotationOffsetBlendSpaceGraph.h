@@ -24,6 +24,10 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Links, meta = (AllowPrivateAccess))
 	FPoseLink BasePose;
 
+	// Apply the rotation additive in root space, effectively ignoring any root bone rotation.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (PinHiddenByDefault, AllowPrivateAccess))
+	bool bApplyAdditiveInRootSpace = false;
+
 	/*
 	* Max LOD that this node is allowed to run
 	* For example if you have LODThreshold to be 2, it will run until LOD 2 (based on 0 index)

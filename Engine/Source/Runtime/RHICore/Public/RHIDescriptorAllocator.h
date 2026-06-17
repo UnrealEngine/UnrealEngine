@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "HAL/CriticalSection.h"
 #include "RHIDefinitions.h"
 #include "Stats/Stats.h"
@@ -41,6 +43,7 @@ public:
 	RHICORE_API void Free(FRHIDescriptorAllocation Allocation);
 
 	RHICORE_API FRHIDescriptorHandle Allocate(ERHIDescriptorType InType);
+	RHICORE_API void Free(TConstArrayView<FRHIDescriptorHandle> InHandles);
 	RHICORE_API void Free(FRHIDescriptorHandle InHandle);
 
 	// Get the range of allocated descriptors. Useful for determining the smallest range to copy between heaps.
@@ -51,6 +54,7 @@ public:
 private:
 
 	RHICORE_API TOptional<FRHIDescriptorAllocation> AllocateInternal(uint32 NumDescriptors);
+	RHICORE_API void FreeInternal(FRHIDescriptorAllocation Allocation);
 
 	void RecordAlloc(uint32 Count)
 	{
@@ -77,6 +81,16 @@ private:
 
 	FCriticalSection CriticalSection;
 
+#if DO_CHECK
+	// Debug tracking of outstanding allocations to detect double-free.
+	struct FDebugDescriptorAllocation
+	{
+		uint32 Count = 0;
+		TArray<uint64, TInlineAllocator<16>> Callstack;
+	};
+	TMap<uint32, FDebugDescriptorAllocation> DebugOutstandingAllocations;
+#endif
+
 #if STATS
 	TArray<TStatId> Stats;
 #endif
@@ -90,6 +104,7 @@ public:
 	RHICORE_API FRHIHeapDescriptorAllocator(ERHIDescriptorTypeMask InTypeMask, uint32 InDescriptorCount, TConstArrayView<TStatId> InStats);
 
 	RHICORE_API FRHIDescriptorHandle Allocate(ERHIDescriptorType InType);
+	RHICORE_API void Free(TConstArrayView<FRHIDescriptorHandle> InHandles);
 	RHICORE_API void Free(FRHIDescriptorHandle InHandle);
 
 	RHICORE_API TOptional<FRHIDescriptorAllocation> Allocate(uint32 NumDescriptors);
@@ -127,15 +142,15 @@ public:
 	RHICORE_API FRHIDescriptorHandle Allocate(ERHIDescriptorType InType);
 	RHICORE_API void Free(FRHIDescriptorHandle InHandle);
 
+	RHICORE_API TOptional<FRHIDescriptorAllocation> Allocate(uint32 NumDescriptors);
+	RHICORE_API void Free(FRHIDescriptorAllocation Allocation);
+
 	using FRHIHeapDescriptorAllocator::GetCapacity;
 	using FRHIHeapDescriptorAllocator::GetTypeMask;
 	using FRHIHeapDescriptorAllocator::HandlesAllocation;
+	using FRHIHeapDescriptorAllocator::HandlesAllocations;
 
 private:
 	// Offset from start of heap we belong to
 	const uint32 HeapOffset;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "RHIDefinitions.h"
-#endif

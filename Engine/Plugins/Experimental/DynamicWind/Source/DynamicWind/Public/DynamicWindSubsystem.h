@@ -13,33 +13,34 @@
 class USkeleton;
 class UInstancedSkinnedMeshComponent;
 class FDynamicWindTransformProvider;
-namespace Nanite { class FSkinnedSceneProxy; }
 
 UCLASS(BlueprintType, ClassGroup = (Rendering, Common))
-class DYNAMICWIND_API UDynamicWindSubsystem : public UWorldSubsystem
+class UDynamicWindSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	DYNAMICWIND_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 
-	virtual void PostInitialize() override;
-	virtual void PreDeinitialize() override;
-
-	UE_DEPRECATED(5.7, "This method no longer has any effect. It shouldn't be used externally and will be removed next release")
-	void RegisterSceneProxy(const Nanite::FSkinnedSceneProxy* InSkinnedProxy);
-	UE_DEPRECATED(5.7, "This method no longer has any effect. It shouldn't be used externally and will be removed next release")
-	void UnregisterSceneProxy(const Nanite::FSkinnedSceneProxy* InSkinnedProxy);
+	DYNAMICWIND_API virtual void PostInitialize() override;
+	DYNAMICWIND_API virtual void PreDeinitialize() override;
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "DynamicWind")
-	float GetBlendedWindAmplitude() const;
+	DYNAMICWIND_API float GetBlendedWindAmplitude() const;
 
 	UFUNCTION(BlueprintCallable, Category = "DynamicWind")
-	void UpdateWindParameters(const FDynamicWindParameters& Parameters);
+	DYNAMICWIND_API void UpdateWindParameters(const FDynamicWindParameters& Parameters);
 
 private:
+	void CreateTransformProvider(UWorld& World);
+	void ReleaseTransformProvider();
+
 	using FTransformProviderPtr = TSharedPtr<FDynamicWindTransformProvider, ESPMode::ThreadSafe>;
 
 	FTransformProviderPtr TransformProvider;
+#if WITH_EDITORONLY_DATA
+	FDelegateHandle OnPreRecreateScene;
+	FDelegateHandle OnPostRecreateScene;
+#endif
 };

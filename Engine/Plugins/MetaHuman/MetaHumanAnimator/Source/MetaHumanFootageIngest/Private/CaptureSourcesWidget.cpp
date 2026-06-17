@@ -709,7 +709,7 @@ void SCaptureSourcesWidget::RefreshCurrentCaptureSource() const
 		}
 		else
 		{
-			UE_LOG(LogCaptureManager, Error, TEXT("Could not start up Capture Source '%s'"), *CurrentCaptureSource->Name.ToString());
+			UE_LOGF(LogCaptureManager, Error, "Could not start up Capture Source '%ls'", *CurrentCaptureSource->Name.ToString());
 		}
 	}
 }

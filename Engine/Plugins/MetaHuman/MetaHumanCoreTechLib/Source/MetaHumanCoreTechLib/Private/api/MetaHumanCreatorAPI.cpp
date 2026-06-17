@@ -51,6 +51,8 @@
 
 #include <nls/serialization/EigenSerialization.h>
 
+#include "resourceloader/MetaHumanFileResourceLoader.h"
+
 using namespace TITAN_NAMESPACE;
 
 namespace TITAN_API_NAMESPACE
@@ -175,10 +177,8 @@ namespace
         //! whether to update body surface joints (should not be done for legacy bodies)
         bool updateBodySurfaceJoints = false;
 
-        bool combineFaceAndBody = true;
         bool updateBodyJoints = true;
         bool useCompatibilityEvaluation = false;
-        bool useBodyDelta = true;
         bool useCanonicalBodyInEvaluation = false;
         bool updateFaceSurfaceJoints = true;
         bool updateFaceVolumetricJoints = true;
@@ -194,7 +194,7 @@ namespace
         DmtGizmoData& dmtGizmoData,
         DmtLandmarkData& dmtLandmarkData)
     {
-        if (!std::filesystem::exists(Utf8Path(filename)))
+        if (!FMetaHumanFileResourceLoader::ResourceExists(filename))
         {
             LOG_ERROR("Failed to load mesh landmarks. File not existing on specified path.");
             return false;
@@ -204,7 +204,8 @@ namespace
         const std::string meshName = rigGeometry.GetMeshName(meshIndex);
 
         auto meshLandmarks = std::make_shared<MeshLandmarks<float>>();
-        meshLandmarks->Load(filename, rigGeometry.GetMesh(meshName), meshName);
+    	auto json = FMetaHumanFileResourceLoader::GetJsonElementForFile(filename);
+        meshLandmarks->DeserializeJson(json, rigGeometry.GetMesh(meshName), meshName);
 
         const auto landmarkIndicesSet = meshLandmarks->GetAllVertexIndices();
         const auto landmarksByName = meshLandmarks->LandmarksBarycentricCoordinates();
@@ -435,6 +436,20 @@ public:
     //! canoncial body vertices (debug)
     std::shared_ptr<const Eigen::Matrix<float, 3, -1>> canoncialBodyVertices;
 
+    //! M2MH residual delta - face mesh only (3 x numFaceVertices). Runtime-only,
+    //! not serialized. Captures target_face - current_evaluated_face so subsequent
+    //! Evaluate calls land on the target. Cleared by ResetM2MHDelta.
+    std::shared_ptr<const Eigen::Matrix<float, 3, -1>> m2mhDelta;
+
+    //! Runtime-only multiplier applied to m2mhDelta during Evaluate. Mirrors body
+    //! VertexDeltaScale lifecycle - not persisted across save/load.
+    float m2mhDeltaScale { 1.0f };
+
+    //! Runtime-only switch - when false, UpdateCombinedState skips the bodyState
+    //! merge so combinedState mirrors faceState. Used by m2mh / preview flows where
+    //! the body-side contribution should be temporarily ignored. Not persisted.
+    bool evaluateBodyState { true };
+
     std::shared_ptr<const std::map<std::string, Eigen::VectorXf>> calibratedModelParameters;
 
     std::shared_ptr<const std::map<std::string, float>> expressionActivations;
@@ -527,6 +542,9 @@ struct MetaHumanCreatorAPI::Private
 
     //! region neighbourhood
     std::vector<std::vector<bool>> isRegionNeighbor;
+	
+	//! face tracking landmarks
+	std::shared_ptr<MeshLandmarks<float>> faceTrackingLandmarks;
 
     //! mesh search struct
     mutable struct MeshQuery
@@ -544,7 +562,7 @@ const std::shared_ptr<const PatchBlendModel<float>::State>& MetaHumanCreatorAPI:
 
 void MetaHumanCreatorAPI::State::Private::UpdateCombinedState()
 {
-    if (bodyState)
+    if (bodyState && evaluateBodyState)
     {
         auto newCombinedState = std::make_shared<PatchBlendModel<float>::State>(*faceState);
         if(settings->UseCompatibilityEvaluation())
@@ -565,10 +583,10 @@ void MetaHumanCreatorAPI::State::Private::UpdateCombinedState()
                     newCombinedState->SetPatchVertexDeltas(regionId, bodyVertexDeltas);
             }
         } else {
-            const Eigen::Matrix3Xf Vertices = mhcApi->m->patchBlendModel->DeformedVertices(*newCombinedState); 
+            const Eigen::Matrix3Xf Vertices = mhcApi->m->patchBlendModel->DeformedVertices(*newCombinedState);
             Eigen::Matrix3Xf vertexDeltas = newCombinedState->EvaluateVertexDeltas(*mhcApi->m->patchBlendModel);
             const int offset = mhcApi->m->patchBlendModelDataManipulator->NumJoints();
-            const Eigen::Matrix3Xf BodyVertices = mhcApi->m->patchBlendModel->DeformedVertices(*bodyState); 
+            const Eigen::Matrix3Xf BodyVertices = mhcApi->m->patchBlendModel->DeformedVertices(*bodyState);
             auto it = mhcApi->m->masks.find(BodyBlendMaskName);
             if (it != mhcApi->m->masks.end())
             {
@@ -588,6 +606,9 @@ void MetaHumanCreatorAPI::State::Private::UpdateCombinedState()
     }
     else
     {
+        // No bodyState (or body eval disabled) - clear combinedState so Evaluate
+        // falls back to faceState directly. combinedScale tracks face only.
+        combinedState.reset();
         combinedScale = faceScale;
     }
 }
@@ -691,23 +712,24 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         dna::BinaryStreamReader* Impl = static_cast<dna::BinaryStreamReader*>(InDnaReader);
         TITAN_CHECK_OR_RETURN(Impl, nullptr, "dna archetype implementation is not valid");
         TITAN_CHECK_OR_RETURN(InMhcDataPath, nullptr, "model path is not valid");
-
-        const std::string PCAModelDescriptionPath = (std::filesystem::path(InMhcDataPath) / "uemhc_rig_calibration_data.json").string();
-        const std::string PresetsPath = (std::filesystem::path(InMhcDataPath) / "presets.json").string();
-        const std::string LandmarksPath = (std::filesystem::path(InMhcDataPath) / "landmarks_config.json").string();
-        const std::string SymmetryPath = (std::filesystem::path(InMhcDataPath) / "symmetry.json").string();
-        const std::string MasksPath = (std::filesystem::path(InMhcDataPath) / "masks_face.json").string();
-        const std::string FaceSurfaceJointsMappingPath = (std::filesystem::path(InMhcDataPath) / "surface_joints_face.json").string();
-        const std::string BodyJointsMappingPath = (std::filesystem::path(InMhcDataPath) / "surface_joints_body.json").string();
-        const std::string EyelashesVariantsPath = (std::filesystem::path(InMhcDataPath) / "eyelashes_variants.binary").string();
-        const std::string TeethVariantsPath = (std::filesystem::path(InMhcDataPath) / "teeth_variants.binary").string();
-        const std::string SpeciesVariantsPath = (std::filesystem::path(InMhcDataPath) / "species_variants.binary").string();
-        const std::string HFVariantsPath = (std::filesystem::path(InMhcDataPath) / "hf_variants.binary").string();
-        const std::string FaceLodGenerationConfigPath = (std::filesystem::path(InMhcDataPath) / "face_lod_generation.binary").string();
-        const std::string VolumetricJointsConfigPath = (std::filesystem::path(InMhcDataPath) / "volumetric_joints.json").string();
-        const std::string AssetGenerationConfigPath = (std::filesystem::path(InMhcDataPath) / "asset_generation.binary").string();
-        const std::string inputSkinningWeightsConfigJsonFilename = (std::filesystem::path(InMhcDataPath) / "skinningWeightsConfig.json").string();
-        const std::string boundsConfigFilename = (std::filesystem::path(InMhcDataPath) / "bounds_config.json").string();
+    	
+    	const std::string PCAModelDescriptionPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "uemhc_rig_calibration_data.json");
+    	const std::string PresetsPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "presets.json");
+    	const std::string LandmarksPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "landmarks_config.json");
+    	const std::string SymmetryPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "symmetry.json");
+    	const std::string MasksPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "masks_face.json");
+    	const std::string FaceSurfaceJointsMappingPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "surface_joints_face.json");
+    	const std::string BodyJointsMappingPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "surface_joints_body.json");
+    	const std::string EyelashesVariantsPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "eyelashes_variants.binary");
+    	const std::string TeethVariantsPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "teeth_variants.binary");
+    	const std::string SpeciesVariantsPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "species_variants.binary");
+    	const std::string HFVariantsPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "hf_variants.binary");
+    	const std::string FaceLodGenerationConfigPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "face_lod_generation.binary");
+    	const std::string VolumetricJointsConfigPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "volumetric_joints.json");
+    	const std::string AssetGenerationConfigPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "asset_generation.binary");
+    	const std::string inputSkinningWeightsConfigJsonFilename = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "skinningWeightsConfig.json");
+    	const std::string boundsConfigFilename = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "bounds_config.json");
+    	const std::string faceTrackingLandmarksFilename = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "face_landmarks.json");
 
         std::shared_ptr<MetaHumanCreatorAPI> mhcApi(new MetaHumanCreatorAPI);
 
@@ -720,7 +742,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         mhcApi->m->rigCalibrationModelData = std::make_shared<ModelData>();
         mhcApi->m->lodGenerationData = nullptr;
 
-        if (std::filesystem::exists(Utf8Path(PCAModelDescriptionPath)))
+        if (FMetaHumanFileResourceLoader::ResourceExists(PCAModelDescriptionPath))
         {
             RigCalibrationDatabaseDescription databaseDescriptionLoader;
             databaseDescriptionLoader.Load(PCAModelDescriptionPath);
@@ -774,13 +796,12 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         auto rigGeometry = std::make_shared<RigGeometry<float>>();
         TITAN_CHECK_OR_RETURN(rigGeometry->Init(Impl, true), nullptr, "cannot load rig geometry");
 
-        if (std::filesystem::exists(Utf8Path(inputSkinningWeightsConfigJsonFilename)))
+        if (FMetaHumanFileResourceLoader::ResourceExists(inputSkinningWeightsConfigJsonFilename))
         {
             JsonElement skinningWeightsConfigJson;
             try
             {
-                const std::string skinningWeightsConfigData = ReadFile(inputSkinningWeightsConfigJsonFilename);
-                skinningWeightsConfigJson = ReadJson(skinningWeightsConfigData);
+            	skinningWeightsConfigJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(inputSkinningWeightsConfigJsonFilename);
             }
             catch (const std::exception& e)
             {
@@ -856,9 +877,10 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         const std::string faceMeshName = rigGeometry->GetMeshName(faceMeshIndex);
         mhcApi->m->faceArchetypeMesh = std::make_shared<Mesh<float>>(rigGeometry->GetMesh(faceMeshIndex));
 
-        if (std::filesystem::exists(Utf8Path(MasksPath)))
+        if (FMetaHumanFileResourceLoader::ResourceExists(MasksPath))
         {
-            mhcApi->m->masks = VertexWeights<float>::LoadAllVertexWeights(MasksPath, rigGeometry->GetMesh(faceMeshIndex).NumVertices());
+        	const JsonElement vertexWeightsJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(MasksPath);
+        	mhcApi->m->masks = VertexWeights<float>::LoadAllVertexWeights(vertexWeightsJson, rigGeometry->GetMesh(faceMeshIndex).NumVertices());
         }
         {
             auto it = mhcApi->m->masks.find(FaceFitMaskName);
@@ -868,18 +890,20 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             }
         }
 
-        if (std::filesystem::exists(Utf8Path(VolumetricJointsConfigPath)) || std::filesystem::exists(Utf8Path(FaceSurfaceJointsMappingPath)))
+        if (FMetaHumanFileResourceLoader::ResourceExists(VolumetricJointsConfigPath) || FMetaHumanFileResourceLoader::ResourceExists(FaceSurfaceJointsMappingPath))
         {
             mhcApi->m->bindPoseJointsCalculation = std::make_shared<BindPoseJointsCalculation>();
         }
 
-        if (std::filesystem::exists(Utf8Path(VolumetricJointsConfigPath)))
+        if (FMetaHumanFileResourceLoader::ResourceExists(VolumetricJointsConfigPath))
         {
-            mhcApi->m->bindPoseJointsCalculation->LoadVolumetricConfig(VolumetricJointsConfigPath);
+        	const JsonElement json = FMetaHumanFileResourceLoader::GetJsonElementForFile(VolumetricJointsConfigPath);
+            mhcApi->m->bindPoseJointsCalculation->LoadVolumetricJointsJson(json);
         }
-        if (std::filesystem::exists(Utf8Path(FaceSurfaceJointsMappingPath)))
+        if (FMetaHumanFileResourceLoader::ResourceExists(FaceSurfaceJointsMappingPath))
         {
-            mhcApi->m->bindPoseJointsCalculation->LoadSurfaceConfig(FaceSurfaceJointsMappingPath);
+        	const JsonElement json = FMetaHumanFileResourceLoader::GetJsonElementForFile(FaceSurfaceJointsMappingPath);
+            mhcApi->m->bindPoseJointsCalculation->LoadSurfaceJointsMapFromJson(json);
         }
 
 
@@ -908,9 +932,9 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         }
         mhcApi->m->meshSmoothing = meshSmoothing;
 
-        if (std::filesystem::exists(Utf8Path(PresetsPath)))
+        if (FMetaHumanFileResourceLoader::ResourceExists(PresetsPath))
         {
-            const auto json = ReadJson(ReadFile(PresetsPath));
+        	const JsonElement json = FMetaHumanFileResourceLoader::GetJsonElementForFile(PresetsPath);
             mhcApi->m->presets.clear();
             for (const auto& [name, obj] : json.Object())
             {
@@ -937,7 +961,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             }
         }
 
-        const auto symmetryJson = ReadJson(ReadFile(SymmetryPath));
+        const JsonElement symmetryJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(SymmetryPath);
         if (symmetryJson.Contains("symmetry"))
         {
             if (symmetryJson["symmetry"].IsObject())
@@ -959,9 +983,9 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         }
 
         mhcApi->m->bodySurfaceJointMap.clear();
-        if (std::filesystem::exists(Utf8Path(BodyJointsMappingPath)))
+        if (FMetaHumanFileResourceLoader::ResourceExists(BodyJointsMappingPath))
         {
-            const JsonElement json = ReadJson(ReadFile(BodyJointsMappingPath));
+            const JsonElement json = FMetaHumanFileResourceLoader::GetJsonElementForFile(BodyJointsMappingPath);
             if (json.Contains("joint_correspondence"))
             {
                 for (const auto& element : json["joint_correspondence"].Array())
@@ -1012,7 +1036,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
 
         auto loadBlendModel = [](const std::string& filename)
         {
-            if (std::filesystem::exists(Utf8Path(filename)))
+            if (FMetaHumanFileResourceLoader::ResourceExists(filename))
             {
                 auto model = std::make_shared<IdentityBlendModel<float>>();
                 if (model->LoadModelBinary(filename))
@@ -1050,7 +1074,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             mhcApi->m->hfVariants = hfMatrix.block(3 * faceRange.first, 0, 3 * (faceRange.second - faceRange.first), hfMatrix.cols());
         }
 
-        if (std::filesystem::exists(Utf8Path(FaceLodGenerationConfigPath)))
+        if (FMetaHumanFileResourceLoader::ResourceExists(FaceLodGenerationConfigPath))
         {
             mhcApi->m->lodGenerationData = std::make_shared<LodGeneration<float>>();
             if (!mhcApi->m->lodGenerationData->LoadModelBinary(FaceLodGenerationConfigPath))
@@ -1106,9 +1130,9 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             mhcApi->m->regionRotationRanges.push_back({ euler - Eigen::Vector3f::Constant(defaultRotationRange), euler + Eigen::Vector3f::Constant(defaultRotationRange) });
             mhcApi->m->regionScaleRanges.push_back({ 0.85f, 1.3f });
         }
-        if (std::filesystem::exists(Utf8Path(boundsConfigFilename)))
+        if (FMetaHumanFileResourceLoader::ResourceExists(boundsConfigFilename))
         {
-            const auto json = ReadJson(ReadFile(boundsConfigFilename));
+            const JsonElement json = FMetaHumanFileResourceLoader::GetJsonElementForFile(boundsConfigFilename);
             if (json.IsArray() && (int)json.Size() == mhcApi->m->patchBlendModel->NumPatches())
             {
                 for (int i = 0; i < mhcApi->m->patchBlendModel->NumPatches(); ++i)
@@ -1227,6 +1251,13 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             }
         }
 
+    	// Load face tracking landmarks
+        mhcApi->m->faceTrackingLandmarks = std::make_shared<MeshLandmarks<float>>();
+        if (FMetaHumanFileResourceLoader::ResourceExists(faceTrackingLandmarksFilename))
+        {
+            mhcApi->m->faceTrackingLandmarks->Load(faceTrackingLandmarksFilename, rigGeometry->GetMesh(faceMeshIndex));
+        }
+
         return mhcApi;
     }
     catch (const std::exception& e)
@@ -1268,6 +1299,28 @@ std::shared_ptr<MetaHumanCreatorAPI::State> MetaHumanCreatorAPI::CreateState() c
 int MetaHumanCreatorAPI::NumVertices() const
 {
     return m->patchBlendModelDataManipulator ? m->patchBlendModelDataManipulator->Size() : 0;
+}
+
+Eigen::Matrix<int, 3, -1> MetaHumanCreatorAPI::GetLod0TriangleIndices() const
+{
+    constexpr int LodIndex = 0;
+    return m->archetypeTriangulatedMeshes[LodIndex].Triangles();
+}
+
+std::shared_ptr<PatchBlendModel<float>> MetaHumanCreatorAPI::GetFacePatchBlendModel() const
+{
+    return m->facePatchBlendModel;
+}
+
+std::shared_ptr<MeshLandmarks<float>> MetaHumanCreatorAPI::GetFaceTrackingLandmarks() const
+{
+	return m->faceTrackingLandmarks;
+}
+
+const VertexWeights<float>* MetaHumanCreatorAPI::GetMask(const std::string& name) const
+{
+    auto it = m->masks.find(name);
+    return (it != m->masks.end()) ? &it->second : nullptr;
 }
 
 int MetaHumanCreatorAPI::GetNeckRegionIndex() const
@@ -1396,8 +1449,9 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
             Vertices *= State.m->combinedScale;
         }
 
-        // update joints and meshes based on the body joints delta
-        if (State.m->settings->m->evaluationSettings.updateBodyJoints && State.m->bodyJointPositions)
+        // update joints and meshes based on the body joints delta — gated on the runtime
+        // evaluateBodyState toggle so face-only render doesn't get warped toward body joints.
+        if (State.m->evaluateBodyState && State.m->settings->m->evaluationSettings.updateBodyJoints && State.m->bodyJointPositions)
         {
             Eigen::Matrix<float, 3, -1> commonBodyJoints = m->faceToBodySkinning->ExtractCommonJointsFromBodyJoints(*State.m->bodyJointPositions);
             Eigen::Matrix<float, 3, -1> commonFaceJoints = m->faceToBodySkinning->ExtractCommonJointsFromFaceJoints(Vertices);
@@ -1410,19 +1464,39 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
             }
         }
 
-        // add body delta
-        if (State.m->settings->CombineFaceAndBodyInEvaluation())
+        // Apply runtime M2MH residual delta into the face mesh range BEFORE the body
+        // delta seam-closure runs. This way the seam blends against the m2mh-corrected
+        // face surface (not raw PCA), and the delta is visible whether body state is
+        // in play or not. Face mesh only; eyes/teeth keep PCA + face-joint output.
+        // Captured by CalculateM2MHDelta in the post-scaling output space, so applied
+        // here after scaling + body joint warp.
+        if (State.m->m2mhDelta && State.m->m2mhDeltaScale != 0.0f)
+        {
+            const auto faceRange = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0);
+            const int numFaceVertices = faceRange.second - faceRange.first;
+            if ((int)State.m->m2mhDelta->cols() == numFaceVertices)
+            {
+                Vertices.block(0, faceRange.first, 3, numFaceVertices) +=
+                    State.m->m2mhDeltaScale * (*State.m->m2mhDelta);
+            }
+            else
+            {
+                LOG_ERROR("M2MH delta size mismatch: {} vs face vertices {}",
+                          State.m->m2mhDelta->cols(), numFaceVertices);
+            }
+        }
+
+        // add body delta — gated solely on evaluateBodyState. Either body is in play
+        // (full body integration: merge + joint warp + seam closure) or it isn't.
+        if (State.m->evaluateBodyState)
         {
             const int offset = m->patchBlendModelDataManipulator->NumJoints();
             auto it = m->masks.find(BodyBlendMaskName);
-            if (it != m->masks.end())
+            if (it != m->masks.end() && State.m->bodyDeltas)
             {
-                if(State.m->bodyDeltas && State.m->settings->UseBodyDeltaInEvaluation())
+                for (const auto& [vID, alpha] : it->second.NonzeroVerticesAndWeights())
                 {
-                    for (const auto& [vID, alpha] : it->second.NonzeroVerticesAndWeights())
-                    {
-                        Vertices.col(offset + vID) += alpha * (*State.m->bodyDeltas).col(vID);
-                    }
+                    Vertices.col(offset + vID) += alpha * (*State.m->bodyDeltas).col(vID);
                 }
             }
         }
@@ -1766,6 +1840,23 @@ bool MetaHumanCreatorAPI::GetParameters(const State& State, Eigen::VectorXf& Out
     }
 }
 
+bool MetaHumanCreatorAPI::SetParameters(State& state, const Eigen::VectorXf& inParameters) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        auto pbmStateConst = state.m->State();
+        auto pbmState = std::const_pointer_cast<PatchBlendModel<float>::State>(pbmStateConst);
+        pbmState->DeserializeFromVector(inParameters);
+        state.m->UpdateCombinedState();
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to set state parameters: {}", e.what());
+    }
+}
+
 bool MetaHumanCreatorAPI::GetModelIdentifier(const State& State, std::string& OutIdentifier) const
 {
     try
@@ -2082,7 +2173,7 @@ bool TITAN_API MetaHumanCreatorAPI::CopyBodyJointsToFace(const dna::Reader* InBo
 
             Eigen::Matrix<float, 3, -1> restPose = Eigen::Matrix<float, 3, -1>(3, numFaceJoints);
             Eigen::Matrix<float, 3, -1> restOrientationEulers = Eigen::Matrix<float, 3, -1>(3, numFaceJoints);
-            const float convertToDegrees = 180 / CARBON_PI;
+            const float convertToDegrees = static_cast<float>(180 / CARBON_PI);
 
             for (std::uint16_t jointIndex = 0; jointIndex < numFaceJoints; jointIndex++)
             {
@@ -2290,7 +2381,8 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
         }
 
         const int headLod0MeshIndex = 0;
-        Eigen::Ref<const Eigen::Matrix<float, 3, -1>> headLod0Vertices = ValidTargetVertices.find(headLod0MeshIndex)->second;
+        auto headIt = ValidTargetVertices.find(headLod0MeshIndex);
+        const bool hasHead = (headIt != ValidTargetVertices.end());
         const int numFaceJoints = m->mhcApi->m->patchBlendModelDataManipulator->NumJoints();
 
         std::map<int, Eigen::Matrix<float, 3, -1>> canonicalMeshVertices;
@@ -2302,101 +2394,189 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
         float inputToArchetypeScale = 1.0f;
         Affine<float, 3, 3> inputToArchetypeTransform;
 
-        const int numHeadLod0Vertices = (int)headLod0Vertices.cols();
-        VertexWeights<float> targetMask(Eigen::VectorXf::Ones(numHeadLod0Vertices));
-        auto it = m->mhcApi->m->masks.find(FaceFitMaskName);
-        if (it != m->mhcApi->m->masks.end())
+        // Eye/teeth-only fit (no head target): the user-picked alignmentOptions
+        // is irrelevant for this path. We do a *per-mesh* Procrustes — each
+        // input mesh (teeth, left eye, right eye) is aligned independently to
+        // the same-meshIndex slice of the current model state with rigid +
+        // uniform scale. A joint Procrustes over concat(eye+teeth) baked all
+        // the per-cluster offsets into one big rigid transform that didn't
+        // actually land each piece in its own slot. Per-mesh fixes that.
+        if (!hasHead)
         {
-            targetMask = it->second;
-        }
+            // `faceTeethEyesPatchBlendModel` is a Reduce() of the full PBM
+            // built from a CONTIGUOUS index list starting at the head's
+            // full-PBM offset (see CreateMHCApi). So its DeformedVertices
+            // output is laid out as [head|teeth|leftEye|rightEye] in
+            // modelMeshIds order with NO joint prefix. We have to slice it
+            // with cumulative offsets, NOT with full-PBM ranges from
+            // patchBlendModelDataManipulator — those would index off into
+            // the wrong region of the reduced matrix.
+            const Eigen::Matrix<float, 3, -1> currentAllVerts =
+                m->mhcApi->m->faceTeethEyesPatchBlendModel->DeformedVertices(*m->faceState);
 
-        if (options.alignmentOptions == AlignmentOptions::None)
-        {
-            // assumes input mesh is in metric scale at the right position relative to the current body
-            if (m->bodyJointPositions && m->mhcApi->m->faceToBodySkinning)
+            std::map<int, std::pair<int, int>> reducedRange; // meshIndex → (startCol, count) in reduced model
+            int cumStart = 0;
+            for (int mi : m->mhcApi->m->modelMeshIds)
             {
-                // get delta of common face/body joints (head, neck_01, neck_02) between input body joints and the face archetype joints
-                auto archetypeFaceJoints = m->mhcApi->m->patchBlendModel->BaseVertices().leftCols(numFaceJoints);
-                Eigen::Matrix3Xf commonFaceJoints = m->mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromFaceJoints(archetypeFaceJoints);
-                Eigen::Matrix3Xf commonBodyJoints = m->mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromBodyJoints(*m->bodyJointPositions);
-                Eigen::Matrix3Xf bodyToFaceJointDeltas = commonFaceJoints - commonBodyJoints / m->bodyScale;
-
-                // scale the input vertices by the body scale and move (using skinning) to the archetype
-                for (auto&& [meshIndex, vertices] : canonicalMeshVertices)
-                {
-                    vertices = vertices / m->bodyScale;
-                    m->mhcApi->m->faceToBodySkinning->UpdateVertices(meshIndex, vertices, bodyToFaceJointDeltas);
-                }
-            }
-        }
-        else
-        {
-            const std::vector<int>& vIDs = targetMask.NonzeroVertices();
-            NeutralPoseFittingParams<float> stabilizationParams;
-            stabilizationParams.numIterations = m->settings->m->fittingSettings.numIterations;
-            switch (options.alignmentOptions)
-            {
-            default:
-            case AlignmentOptions::Translation:
-            case AlignmentOptions::RotationTranslation:
-            {
-                const bool withRotation = (options.alignmentOptions == AlignmentOptions::RotationTranslation);
-                if (m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel() && useStabModel)
-                {
-                    stabilizationParams.rigidFitOptimizeRotation = withRotation;
-                    stabilizationParams.rigidFitOptimizeTranslation = true;
-                    stabilizationParams.rigidFitOptimizeScale = false;
-                }
-                else
-                {
-                    inputToArchetypeTransform = Procrustes<float, 3>::AlignRigid(headLod0Vertices(Eigen::all, vIDs), archetypeFaceVertices(Eigen::all, vIDs), withRotation);
-                }
-            }
-            break;
-            case AlignmentOptions::ScalingTranslation:
-            case AlignmentOptions::ScalingRotationTranslation:
-            {
-                const bool withRotation = (options.alignmentOptions == AlignmentOptions::ScalingRotationTranslation);
-                if (m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel() && useStabModel)
-                {
-                    stabilizationParams.rigidFitOptimizeRotation = withRotation;
-                    stabilizationParams.rigidFitOptimizeTranslation = true;
-                    stabilizationParams.rigidFitOptimizeScale = true;
-                }
-                else
-                {
-                    std::tie(inputToArchetypeScale, inputToArchetypeTransform) = Procrustes<float, 3>::AlignRigidAndScale(headLod0Vertices(Eigen::all, vIDs), archetypeFaceVertices(Eigen::all, vIDs), withRotation);
-                }
-            }
-            break;
-            }
-
-            if (m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel() && useStabModel)
-            {
-                Eigen::VectorXf resultParams;
-                float modelToTargetScale = 1.f;
-                Affine<float, 3, 3> modelToTargetTransform;
-                std::tie(modelToTargetScale, modelToTargetTransform) = NeutralPoseFittingOptimization<float>::RegisterPose(headLod0Vertices,
-                    m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel(),
-                    stabilizationParams,
-                    targetMask.Weights(),
-                    resultParams);
-                // scale from RegisterPose is used as scale * (R * vtx + t) but the code below expects (R * (scale * vtx) + t)
-                modelToTargetTransform.SetTranslation(modelToTargetTransform.Translation() * modelToTargetScale);
-
-                // model to target
-                // v' = R * (s * v) + t
-                // however, we want target in model space
-                // v = 1/s * R.t() * v' - 1/s * R.t() * t
-                // hence the translational part of this inverse is -1/s * R.t() * t
-                inputToArchetypeScale = 1.f / modelToTargetScale;
-                inputToArchetypeTransform.SetLinear(modelToTargetTransform.Linear().transpose());
-                inputToArchetypeTransform.SetTranslation((-1.f) * inputToArchetypeScale * (modelToTargetTransform.Linear().transpose() * modelToTargetTransform.Translation()));
+                const auto fullRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(mi);
+                const int nv = fullRange.second - fullRange.first;
+                reducedRange[mi] = { cumStart, nv };
+                cumStart += nv;
             }
 
             for (auto&& [meshIndex, vertices] : canonicalMeshVertices)
             {
-                vertices = inputToArchetypeTransform.Transform(inputToArchetypeScale * vertices);
+                auto rit = reducedRange.find(meshIndex);
+                if (rit == reducedRange.end())
+                {
+                    LOG_ERROR("FitToTarget(no-head): mesh {} not in modelMeshIds — skipping", meshIndex);
+                    continue;
+                }
+                const int start = rit->second.first;
+                const int nv = rit->second.second;
+                if ((int)vertices.cols() != nv)
+                {
+                    LOG_ERROR("FitToTarget(no-head): mesh {} vert count mismatch ({} vs model {})",
+                              meshIndex, (int)vertices.cols(), nv);
+                    continue;
+                }
+                Eigen::Matrix<float, 3, -1> currentMeshVerts = currentAllVerts.block(0, start, 3, nv);
+
+                const Eigen::Vector3f srcCenter = vertices.rowwise().mean();
+                const Eigen::Vector3f refCenter = currentMeshVerts.rowwise().mean();
+                const Eigen::Vector3f srcMin = vertices.rowwise().minCoeff();
+                const Eigen::Vector3f srcMax = vertices.rowwise().maxCoeff();
+                const Eigen::Vector3f refMin = currentMeshVerts.rowwise().minCoeff();
+                const Eigen::Vector3f refMax = currentMeshVerts.rowwise().maxCoeff();
+
+                float meshScale = 1.0f;
+                Affine<float, 3, 3> meshTransform;
+                std::tie(meshScale, meshTransform) = Procrustes<float, 3>::AlignRigidAndScale(vertices, currentMeshVerts, /*withRotation=*/true);
+
+                vertices = meshTransform.Transform(meshScale * vertices);
+
+                const Eigen::Vector3f dstMin = vertices.rowwise().minCoeff();
+                const Eigen::Vector3f dstMax = vertices.rowwise().maxCoeff();
+                const Eigen::Vector3f dstCenter = vertices.rowwise().mean();
+
+                LOG_INFO("FitToTarget(no-head) per-mesh Procrustes: meshIndex={}, verts={}, reducedStart={}, scale={}",
+                         meshIndex, nv, start, meshScale);
+                LOG_INFO("  src   centroid=({} {} {}) bbox=[{}..{}, {}..{}, {}..{}]",
+                         srcCenter.x(), srcCenter.y(), srcCenter.z(),
+                         srcMin.x(), srcMax.x(), srcMin.y(), srcMax.y(), srcMin.z(), srcMax.z());
+                LOG_INFO("  ref   centroid=({} {} {}) bbox=[{}..{}, {}..{}, {}..{}]",
+                         refCenter.x(), refCenter.y(), refCenter.z(),
+                         refMin.x(), refMax.x(), refMin.y(), refMax.y(), refMin.z(), refMax.z());
+                LOG_INFO("  post  centroid=({} {} {}) bbox=[{}..{}, {}..{}, {}..{}]",
+                         dstCenter.x(), dstCenter.y(), dstCenter.z(),
+                         dstMin.x(), dstMax.x(), dstMin.y(), dstMax.y(), dstMin.z(), dstMax.z());
+            }
+        }
+        else
+        {
+            // Head-target path — bit-identical to UE5.8_Release. The
+            // `headLod0Vertices` / `numHeadLod0Vertices` / `targetMask` setup
+            // is hoisted inside this branch because the no-head path above
+            // doesn't use any of them.
+            Eigen::Ref<const Eigen::Matrix<float, 3, -1>> headLod0Vertices = headIt->second;
+            const int numHeadLod0Vertices = (int)headLod0Vertices.cols();
+            VertexWeights<float> targetMask(Eigen::VectorXf::Ones(numHeadLod0Vertices));
+            auto it = m->mhcApi->m->masks.find(FaceFitMaskName);
+            if (it != m->mhcApi->m->masks.end())
+            {
+                targetMask = it->second;
+            }
+
+            if (options.alignmentOptions == AlignmentOptions::None)
+            {
+                // assumes input mesh is in metric scale at the right position relative to the current body.
+                // Gated on evaluateBodyState so face-only flows skip the body-driven pre-transform — the
+                // input target is then taken as-is in canonical space.
+                if (m->evaluateBodyState && m->bodyJointPositions && m->mhcApi->m->faceToBodySkinning)
+                {
+                    // get delta of common face/body joints (head, neck_01, neck_02) between input body joints and the face archetype joints
+                    auto archetypeFaceJoints = m->mhcApi->m->patchBlendModel->BaseVertices().leftCols(numFaceJoints);
+                    Eigen::Matrix3Xf commonFaceJoints = m->mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromFaceJoints(archetypeFaceJoints);
+                    Eigen::Matrix3Xf commonBodyJoints = m->mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromBodyJoints(*m->bodyJointPositions);
+                    Eigen::Matrix3Xf bodyToFaceJointDeltas = commonFaceJoints - commonBodyJoints / m->bodyScale;
+
+                    // scale the input vertices by the body scale and move (using skinning) to the archetype
+                    for (auto&& [meshIndex, vertices] : canonicalMeshVertices)
+                    {
+                        vertices = vertices / m->bodyScale;
+                        m->mhcApi->m->faceToBodySkinning->UpdateVertices(meshIndex, vertices, bodyToFaceJointDeltas);
+                    }
+                }
+            }
+            else
+            {
+                const std::vector<int>& vIDs = targetMask.NonzeroVertices();
+                NeutralPoseFittingParams<float> stabilizationParams;
+                stabilizationParams.numIterations = m->settings->m->fittingSettings.numIterations;
+                switch (options.alignmentOptions)
+                {
+                default:
+                case AlignmentOptions::Translation:
+                case AlignmentOptions::RotationTranslation:
+                {
+                    const bool withRotation = (options.alignmentOptions == AlignmentOptions::RotationTranslation);
+                    if (m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel() && useStabModel)
+                    {
+                        stabilizationParams.rigidFitOptimizeRotation = withRotation;
+                        stabilizationParams.rigidFitOptimizeTranslation = true;
+                        stabilizationParams.rigidFitOptimizeScale = false;
+                    }
+                    else
+                    {
+                        inputToArchetypeTransform = Procrustes<float, 3>::AlignRigid(headLod0Vertices(Eigen::all, vIDs), archetypeFaceVertices(Eigen::all, vIDs), withRotation);
+                    }
+                }
+                break;
+                case AlignmentOptions::ScalingTranslation:
+                case AlignmentOptions::ScalingRotationTranslation:
+                {
+                    const bool withRotation = (options.alignmentOptions == AlignmentOptions::ScalingRotationTranslation);
+                    if (m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel() && useStabModel)
+                    {
+                        stabilizationParams.rigidFitOptimizeRotation = withRotation;
+                        stabilizationParams.rigidFitOptimizeTranslation = true;
+                        stabilizationParams.rigidFitOptimizeScale = true;
+                    }
+                    else
+                    {
+                        std::tie(inputToArchetypeScale, inputToArchetypeTransform) = Procrustes<float, 3>::AlignRigidAndScale(headLod0Vertices(Eigen::all, vIDs), archetypeFaceVertices(Eigen::all, vIDs), withRotation);
+                    }
+                }
+                break;
+                }
+
+                if (m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel() && useStabModel)
+                {
+                    Eigen::VectorXf resultParams;
+                    float modelToTargetScale = 1.f;
+                    Affine<float, 3, 3> modelToTargetTransform;
+                    std::tie(modelToTargetScale, modelToTargetTransform) = NeutralPoseFittingOptimization<float>::RegisterPose(headLod0Vertices,
+                        m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel(),
+                        stabilizationParams,
+                        targetMask.Weights(),
+                        resultParams);
+                    // scale from RegisterPose is used as scale * (R * vtx + t) but the code below expects (R * (scale * vtx) + t)
+                    modelToTargetTransform.SetTranslation(modelToTargetTransform.Translation() * modelToTargetScale);
+
+                    // model to target
+                    // v' = R * (s * v) + t
+                    // however, we want target in model space
+                    // v = 1/s * R.t() * v' - 1/s * R.t() * t
+                    // hence the translational part of this inverse is -1/s * R.t() * t
+                    inputToArchetypeScale = 1.f / modelToTargetScale;
+                    inputToArchetypeTransform.SetLinear(modelToTargetTransform.Linear().transpose());
+                    inputToArchetypeTransform.SetTranslation((-1.f) * inputToArchetypeScale * (modelToTargetTransform.Linear().transpose() * modelToTargetTransform.Translation()));
+                }
+
+                for (auto&& [meshIndex, vertices] : canonicalMeshVertices)
+                {
+                    vertices = inputToArchetypeTransform.Transform(inputToArchetypeScale * vertices);
+                }
             }
         }
 
@@ -2410,10 +2590,10 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
 
         Eigen::VectorXf targetMaskWeights = Eigen::VectorXf::Ones(m->mhcApi->m->faceTeethEyesPatchBlendModel->NumVertices());
         // always add the face mask if it exists
-        it = m->mhcApi->m->masks.find(FaceFitMaskName);
-        if (it != m->mhcApi->m->masks.end())
+        auto faceFitMaskIt = m->mhcApi->m->masks.find(FaceFitMaskName);
+        if (faceFitMaskIt != m->mhcApi->m->masks.end())
         {
-            const auto& mask = it->second;
+            const auto& mask = faceFitMaskIt->second;
             targetMaskWeights.head(mask.NumVertices()) = mask.Weights();
         }
         VertexWeights<float> targetMaskFaceTeethEyes(targetMaskWeights);
@@ -2436,31 +2616,86 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
 
         Eigen::VectorXi targetVtxIds = Eigen::Map<Eigen::VectorXi>(vtxIds.data(), vtxIds.size());
 
-        NeutralPoseFittingParams<float> params;
-        params.numIterations = m->settings->m->fittingSettings.numIterations;
-        params.fixedRegion = m->settings->m->fittingSettings.fixedRegion;
-        params.modelFitOptimizeRigid = false;
-
-        auto patchBlendModelOptimizationState = m->mhcApi->m->faceTeethEyesPatchBlendModel->CreateOptimizationState();
-
-        Affine<float, 3, 3> modelToTargetRigid;
-        modelToTargetRigid = NeutralPoseFittingOptimization<float>::RegisterPose(allVertices,
-            targetVtxIds,
-            modelToTargetRigid,
-            m->mhcApi->m->faceTeethEyesPatchBlendModel,
-            patchBlendModelOptimizationState,
-            params,
-            targetMaskFaceTeethEyes.Weights());
-
-
+        // Eye/teeth-only fit (no head target): skip the unified PBM solve
+        // entirely. The PBM is identity-coupled across head ↔ eye/teeth, so
+        // running RegisterPose with only eye/teeth targets either deforms the
+        // head shape (regulariser pulls face patches) or, when we tried
+        // pinning the head as targets, collapsed the mesh. Instead, keep the
+        // PBM state as it is — head shape exactly preserved — and capture the
+        // eye/teeth change as per-vertex deltas. `UpdateVertexDeltas` only
+        // writes deltas for meshes present in canonicalMeshVertices, so head
+        // verts stay at zero delta.
         auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
-        patchBlendModelOptimizationState.CopyToState(*newState);
+
+        if (hasHead)
+        {
+            NeutralPoseFittingParams<float> params;
+            params.numIterations = m->settings->m->fittingSettings.numIterations;
+            params.fixedRegion = m->settings->m->fittingSettings.fixedRegion;
+            params.modelFitOptimizeRigid = false;
+
+            auto patchBlendModelOptimizationState = m->mhcApi->m->faceTeethEyesPatchBlendModel->CreateOptimizationState();
+
+            Affine<float, 3, 3> modelToTargetRigid;
+            modelToTargetRigid = NeutralPoseFittingOptimization<float>::RegisterPose(allVertices,
+                targetVtxIds,
+                modelToTargetRigid,
+                m->mhcApi->m->faceTeethEyesPatchBlendModel,
+                patchBlendModelOptimizationState,
+                params,
+                targetMaskFaceTeethEyes.Weights());
+
+            patchBlendModelOptimizationState.CopyToState(*newState);
+        }
 
         m->faceScale = 1.0f;
         m->UpdateBodyDeltas();
 
         // update vertex deltas
-        m->UpdateVertexDeltas(newState, canonicalMeshVertices);
+        if (hasHead)
+        {
+            // Existing behaviour: full rewrite — clears every patch's per-vertex
+            // delta and writes new ones for the meshes that participated in the
+            // fit. Preserved as-is for the head-target path.
+            m->UpdateVertexDeltas(newState, canonicalMeshVertices);
+        }
+        else
+        {
+            // No-head fit (eye/teeth only): surgical update. Anything not in
+            // canonicalMeshVertices keeps its existing per-vertex delta, so a
+            // prior head fit's residual layer + any other already-fitted slot
+            // remain untouched. Only the targeted eye/teeth slots get rewritten.
+            //
+            // currentVerts  = patchBlendModel(state)  (with existing deltas)
+            // existingDelta = EvaluateVertexDeltas(state)
+            // baseEval      = currentVerts − existingDelta  (model without deltas, per-mesh)
+            //
+            // For targeted meshes:          newDelta[mesh] = target − baseEval[mesh]
+            // For un-targeted meshes:       newDelta[mesh] = existingDelta[mesh]  (unchanged)
+            const auto& patchBlendModel = m->mhcApi->m->patchBlendModel;
+            const Eigen::Matrix<float, 3, -1> currentVerts = patchBlendModel->DeformedVertices(*newState);
+            Eigen::Matrix<float, 3, -1> mergedDeltas = newState->EvaluateVertexDeltas(*patchBlendModel);
+
+            int currentPos = m->mhcApi->m->patchBlendModelDataManipulator->NumJoints();
+            for (int meshIndex : m->mhcApi->m->modelMeshIds)
+            {
+                const auto range = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(meshIndex);
+                const int size = range.second - range.first;
+                auto meshIt = canonicalMeshVertices.find(meshIndex);
+                if (meshIt != canonicalMeshVertices.end())
+                {
+                    const auto baseEvalSlice = currentVerts.block(0, currentPos, 3, size)
+                                             - mergedDeltas.block(0, currentPos, 3, size);
+                    mergedDeltas.block(0, currentPos, 3, size) = meshIt->second - baseEvalSlice;
+                }
+                currentPos += size;
+            }
+
+            // Re-bake from scratch so the patch-level deltas reflect mergedDeltas.
+            for (int id = 0; id < patchBlendModel->NumPatches(); ++id)
+                newState->SetPatchVertexDeltas(id, Eigen::Matrix<float, 3, -1>());
+            newState->BakeVertexDeltas(mergedDeltas, *patchBlendModel);
+        }
 
         m->faceState = newState;
         m->UpdateCombinedState();
@@ -2527,6 +2762,51 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const dna::Reader* reader, const Fi
     }
 }
 
+bool MetaHumanCreatorAPI::State::FitToTarget(const Eigen::Matrix<float, 3, -1>& InBodyVertices, const FitToTargetOptions& options)
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        constexpr int faceMeshIndex = 0;
+        std::pair<int, int> faceRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(faceMeshIndex);
+        const int numFaceVertices = faceRange.second - faceRange.first;
+        if (numFaceVertices > InBodyVertices.cols())
+        {
+            return false;
+        }
+
+        std::map<int, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>> HeadPartsVertices;
+        HeadPartsVertices.insert(std::pair<int, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>>(faceMeshIndex, InBodyVertices.leftCols(numFaceVertices)));
+
+        return FitToTarget(HeadPartsVertices, options);
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to fit to target: {}", e.what());
+    }
+}
+
+bool MetaHumanCreatorAPI::State::GetHeadPartVerticesFromBody(const Eigen::Matrix<float, 3, -1>& InBodyVertices, Eigen::Matrix<float, 3, -1>& OutHeadVertices) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        constexpr int faceMeshIndex = 0;
+        const std::pair<int, int> faceRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(faceMeshIndex);
+        const int numFaceVertices = faceRange.second - faceRange.first;
+        if (numFaceVertices > InBodyVertices.cols())
+        {
+            return false;
+        }
+        OutHeadVertices =InBodyVertices.leftCols(numFaceVertices);
+    	return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to get head part vertices from body: {}", e.what());
+    }
+}
+
 bool MetaHumanCreatorAPI::State::AdaptNeck()
 {
     try
@@ -2574,12 +2854,94 @@ bool MetaHumanCreatorAPI::State::AdaptNeck()
     }
 }
 
+bool MetaHumanCreatorAPI::State::CalculateM2MHDelta(const Eigen::Matrix<float, 3, -1>& targetFaceVertices)
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+
+        const auto faceRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0);
+        const int numFaceVertices = faceRange.second - faceRange.first;
+
+        if ((int)targetFaceVertices.cols() != numFaceVertices)
+        {
+            CARBON_CRITICAL("CalculateM2MHDelta: targetFaceVertices has {} cols, expected {}",
+                            targetFaceVertices.cols(), numFaceVertices);
+        }
+
+        // Evaluate without prior m2mhDelta contribution so the residual is captured
+        // against the current PCA + per-patch + body-delta baseline only.
+        m->m2mhDelta.reset();
+
+        const int totalSize = m->mhcApi->m->patchBlendModelDataManipulator->Size();
+        Eigen::Matrix<float, 3, -1> evaluated(3, totalSize);
+        m->mhcApi->Evaluate(*this, evaluated.data());
+
+        m->m2mhDelta = std::make_shared<Eigen::Matrix<float, 3, -1>>(
+            targetFaceVertices - evaluated.block(0, faceRange.first, 3, numFaceVertices));
+    	return true;
+    }
+    catch (const std::exception& e)
+    {
+    	TITAN_HANDLE_EXCEPTION("failure to calculate M2MH delta: {}", e.what());
+    }
+}
+	
+bool MetaHumanCreatorAPI::State::CalculateM2MHDeltaFromBodyVertices(const Eigen::Matrix<float, 3, -1>& InBodyVertices)
+{
+	try
+	{
+		TITAN_RESET_ERROR;
+		constexpr int faceMeshIndex = 0;
+		std::pair<int, int> faceRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(faceMeshIndex);
+		const int numFaceVertices = faceRange.second - faceRange.first;
+		if (numFaceVertices > InBodyVertices.cols())
+		{
+			return false;
+		}
+		
+		Eigen::Ref<const Eigen::Matrix<float, 3, -1>> targetFaceVertices(InBodyVertices.leftCols(numFaceVertices));
+		return CalculateM2MHDelta(targetFaceVertices);
+	}
+	catch (const std::exception& e)
+	{
+		TITAN_HANDLE_EXCEPTION("failure to calculate M2MH delta from body vertices: {}", e.what());
+	}
+}
+
+void MetaHumanCreatorAPI::State::ResetM2MHDelta()
+{
+    m->m2mhDelta.reset();
+    m->m2mhDeltaScale = 1.0f;
+}
+
+void MetaHumanCreatorAPI::State::SetM2MHDeltaScale(float scale)
+{
+    m->m2mhDeltaScale = scale;
+}
+
+float MetaHumanCreatorAPI::State::GetM2MHDeltaScale() const
+{
+	return m->m2mhDeltaScale;
+}
+
+void MetaHumanCreatorAPI::State::SetEvaluateBodyState(bool enabled)
+{
+    m->evaluateBodyState = enabled;
+    m->UpdateCombinedState();
+}
+
 bool MetaHumanCreatorAPI::State::Reset(bool resetBody)
 {
     try
     {
         TITAN_RESET_ERROR;
         m->faceState = m->mhcApi->m->defaultState->m->faceState;
+        // Drop the runtime M2MH residual delta channel - Reset is supposed to bring
+        // the render back to the default face state, leaving the delta in place
+        // would silently re-shift subsequent Evaluate calls.
+        m->m2mhDelta.reset();
+        m->m2mhDeltaScale = 1.0f;
         if (resetBody)
         {
             m->bodyState.reset();
@@ -2642,9 +3004,10 @@ bool MetaHumanCreatorAPI::State::Serialize(std::string& OutArchive) const
         OutArchive.clear();
         JsonElement StateJson(JsonElement::JsonType::Object);
 
-        int Version = 2;
+        int Version = 3;
         StateJson.Insert("Version", JsonElement(Version));
         StateJson.Insert("ModelVersionIdentifier", JsonElement(m->mhcApi->m->rigCalibrationModelData->GetModelVersionIdentifier()));
+        StateJson.Insert("EvaluateBodyState", JsonElement(m->evaluateBodyState));
 
         auto PcaWeights = m->faceState->ConcatenatePatchPcaWeights();
         StateJson.Insert("PcaWeights", io::ToJson(PcaWeights));
@@ -2724,7 +3087,7 @@ bool MetaHumanCreatorAPI::State::Deserialize(const std::string& InArchive)
             return false;
         }
 
-        if (Version != 2)
+        if (Version != 2 && Version != 3)
         {
             return false;
         }
@@ -2814,6 +3177,16 @@ bool MetaHumanCreatorAPI::State::Deserialize(const std::string& InArchive)
 
         m->settings = LocalSettings;
 
+        // EvaluateBodyState added in Version 3 - older blobs default to true.
+        if (Version >= 3 && StateJson.Contains("EvaluateBodyState"))
+        {
+            m->evaluateBodyState = StateJson["EvaluateBodyState"].Boolean();
+        }
+        else
+        {
+            m->evaluateBodyState = true;
+        }
+
         newDmtLandmarkData->vertexIndices = LandmarkIndices;
         newDmtLandmarkData->symmetries = GetSymmetricIndices(newDmtLandmarkData->vertexIndices, m->mhcApi->m->symmetries);
         m->faceState = newState;
@@ -2846,7 +3219,7 @@ bool MetaHumanCreatorAPI::State::Serialize(trio::BoundedIOStream* OutputStream) 
         MHCBinaryOutputArchive archive { OutputStream };
         using SizeType = MHCBinaryOutputArchive::SizeType;
 
-        int32_t Version = 2;
+        int32_t Version = 3;
         archive(m->MagicNumber);
         archive(Version);
         archive(m->mhcApi->m->rigCalibrationModelData->GetModelVersionIdentifier());
@@ -2870,6 +3243,8 @@ bool MetaHumanCreatorAPI::State::Serialize(trio::BoundedIOStream* OutputStream) 
 
         archive(m->settings->GlobalVertexDeltaScale());
         archive(m->settings->DmtWithSymmetry());
+        // Added in Version 3 - runtime body-state-evaluation toggle.
+        archive(m->evaluateBodyState);
 
         return true;
     }
@@ -2901,7 +3276,7 @@ bool MetaHumanCreatorAPI::State::Deserialize(trio::BoundedIOStream* InputStream)
             return false;
         }
         archive(m->serializationVersionOnLoad);
-        if (m->serializationVersionOnLoad > 2)
+        if (m->serializationVersionOnLoad > 3)
         {
             LOG_ERROR("version {} is not supported", m->serializationVersionOnLoad);
             return false;
@@ -2969,6 +3344,16 @@ bool MetaHumanCreatorAPI::State::Deserialize(trio::BoundedIOStream* InputStream)
         LocalSettings->SetDmtWithSymmetry(DmtWithSymmetry);
 
         m->settings = LocalSettings;
+
+        // EvaluateBodyState added in Version 3 - older blobs default to true.
+        if (m->serializationVersionOnLoad >= 3)
+        {
+            archive(m->evaluateBodyState);
+        }
+        else
+        {
+            m->evaluateBodyState = true;
+        }
 
         m->faceState = newState;
         m->dmtLandmarkData = newDmtLandmarkData;
@@ -4040,7 +4425,7 @@ bool MetaHumanCreatorAPI::State::Calibrate()
         const auto neutralParametersState = m->State()->ConcatenatePatchPcaWeights();
         std::map<std::string, Eigen::VectorXf> inputParams;
         inputParams[m->mhcApi->m->rigCalibrationModelData->GetNeutralName()] = neutralParametersState;
-        float lambda = 0.01;
+        float lambda = 0.01f;
 
         const auto calibrationResult = RigCalibrationCore::CalibrateExpressionsAndSkinning(m->mhcApi->m->rigCalibrationModelData, inputParams, { lambda });
         m->calibratedModelParameters = std::make_shared<std::map<std::string, Eigen::VectorXf>>(calibrationResult);
@@ -4159,8 +4544,6 @@ bool MetaHumanCreatorAPI::Settings::LockBodyFaceState() const { return m->evalua
 void MetaHumanCreatorAPI::Settings::SetLockBodyFaceState(bool lockBodyFaceState) { m->evaluationSettings.lockBodyFaceState = lockBodyFaceState; }
 bool MetaHumanCreatorAPI::Settings::LockFaceScale() const { return m->evaluationSettings.lockFaceScale; }
 void MetaHumanCreatorAPI::Settings::SetLockFaceScale(bool lockFaceScale) { m->evaluationSettings.lockFaceScale = lockFaceScale; }
-bool MetaHumanCreatorAPI::Settings::CombineFaceAndBodyInEvaluation() const { return m->evaluationSettings.combineFaceAndBody; }
-void MetaHumanCreatorAPI::Settings::SetCombineFaceAndBodyInEvaluation(bool combineFaceAndBody) { m->evaluationSettings.combineFaceAndBody = combineFaceAndBody; }
 bool MetaHumanCreatorAPI::Settings::UpdateBodyJointsInEvaluation() const { return m->evaluationSettings.updateBodyJoints; }
 void MetaHumanCreatorAPI::Settings::SetUpdateBodyJointsInEvaluation(bool updateBodyJoints) { m->evaluationSettings.updateBodyJoints = updateBodyJoints; }
 bool MetaHumanCreatorAPI::Settings::UpdateFaceSurfaceJointsInEvaluation() const { return m->evaluationSettings.updateFaceSurfaceJoints; }
@@ -4171,8 +4554,6 @@ bool MetaHumanCreatorAPI::Settings::UpdateBodySurfaceJointsInEvaluation() const 
 void MetaHumanCreatorAPI::Settings::SetUpdateBodySurfaceJointsInEvaluation(bool updateBodySurfaceJoints) { m->evaluationSettings.updateBodySurfaceJoints = updateBodySurfaceJoints; }
 bool MetaHumanCreatorAPI::Settings::UseCompatibilityEvaluation() const { return m->evaluationSettings.useCompatibilityEvaluation; }
 void MetaHumanCreatorAPI::Settings::SetUseCompatibilityEvaluation(bool useCompatibilityEvaluation) { m->evaluationSettings.useCompatibilityEvaluation = useCompatibilityEvaluation; }
-bool MetaHumanCreatorAPI::Settings::UseBodyDeltaInEvaluation() const { return m->evaluationSettings.useBodyDelta; }
-void MetaHumanCreatorAPI::Settings::SetUseBodyDeltaInEvaluation(bool useBodyDelta) { m->evaluationSettings.useBodyDelta = useBodyDelta; }
 bool MetaHumanCreatorAPI::Settings::UseScaleInBodyFit() const { return m->bodyFitSettings.withScale; }
 void MetaHumanCreatorAPI::Settings::SetUseScaleInBodyFit(bool useScaleInBodyFit) { m->bodyFitSettings.withScale = useScaleInBodyFit; }
 float MetaHumanCreatorAPI::Settings::BodyFitRegularization() const { return m->bodyFitSettings.regularization; }

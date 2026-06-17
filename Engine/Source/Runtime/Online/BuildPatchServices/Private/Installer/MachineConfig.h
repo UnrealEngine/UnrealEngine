@@ -11,7 +11,7 @@ namespace BuildPatchServices
 		/**
 		 * Virtual destructor.
 		 */
-		virtual ~IMachineConfig() { }
+		virtual ~IMachineConfig() = default;
 
 		/**
 		 * Loads the list of installed prereq ids whose corresponding prerequisites are installed on this computer.

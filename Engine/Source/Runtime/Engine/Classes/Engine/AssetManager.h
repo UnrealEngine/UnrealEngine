@@ -157,9 +157,31 @@ public:
 	ENGINE_API void PushBulkScanning();
 	ENGINE_API void PopBulkScanning();
 
+	/** 
+	 * Removes scan paths. 
+	 * Used by the GameFeaturePlugins system to reset the database to the previous state when plugin unregisters.
+	 * @param PrimaryAssetType Type of asset to look for
+	 * @param Paths				List of file system paths to remove
+	 * @param BaseClass			Base class of all loaded assets, must match the type that were previously added
+	 * @param bHasBlueprintClasses	Flag, must match what was previously added
+	 * @param bIsEditorOnly		Flag, must match what was previously added
+	 */
 	ENGINE_API virtual void RemoveScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetType, const TArray<FString>& Paths, UClass* BaseClass, bool bHasBlueprintClasses, bool bIsEditorOnly = false);
 
+	/** 
+	 * Removes the whole primary asset type. 
+	 * Used by GameFeaturePlugins system to remove types, that are exclusive to the plugin itself.
+	 * @param PrimaryAssetType Type of asset to look for
+	 */
 	ENGINE_API virtual void RemovePrimaryAssetType(FPrimaryAssetType PrimaryAssetType);
+
+	/** 
+	 * Removes tracking of primary assets from the management database.
+	 * Used by GameFeaturePlugins system to unregister plugin's primary assets.
+	 * @param PrimaryAssetType Type of asset to look for
+	 * @param RootPath Mount point path, containing leading and tail path separators "/".
+	 */
+	ENGINE_API virtual void RemovePrimaryAssetsForTypeInMountPoint(FPrimaryAssetType PrimaryAssetType, FStringView RootPath);
 
 protected:
 	/** Should only be called from PushBulkScanning() and override */
@@ -263,6 +285,9 @@ public:
 
 	/** Gets list of all primary asset types infos */
 	ENGINE_API virtual void GetPrimaryAssetTypeInfoList(TArray<FPrimaryAssetTypeInfo>& AssetTypeInfoList) const;
+
+	/** Gets list of all FPrimaryAssetId for a primary asset type beginning with a specific path */
+	ENGINE_API virtual void GetPrimaryAssetsInPath(FPrimaryAssetType PrimaryAssetType, FStringView Path, TArray<FPrimaryAssetId>& PrimaryAssetIdList) const;
 
 	// ASYNC LOADING PRIMARY ASSETS
 
@@ -549,14 +574,14 @@ public:
 		const TArray<FSoftObjectPath>& AssetList,
 		FStreamableDelegate DelegateToCall = FStreamableDelegate(),
 		TAsyncLoadPriority Priority = FStreamableManager::DefaultAsyncLoadPriority,
-		FString&& DebugName = FString(TEXT("LoadAssetList")),
+		FString&& DebugName = FString("LoadAssetList"),
 		UE::FSourceLocation&& Location = UE::FSourceLocation::Current());
 	/** rvalue reference overload for Asset List */
 	TSharedPtr<FStreamableHandle> LoadAssetList(
 		TArray<FSoftObjectPath>&& AssetList,
 		FStreamableDelegate DelegateToCall = FStreamableDelegate(),
 		TAsyncLoadPriority Priority = FStreamableManager::DefaultAsyncLoadPriority,
-		FString&& DebugName = FString(TEXT("LoadAssetList")),
+		FString&& DebugName = FString("LoadAssetList"),
 		UE::FSourceLocation&& Location = UE::FSourceLocation::Current());
 	/**
 	 * lvalue reference overload to load non primary assets with the primary streamable manager.
@@ -572,7 +597,7 @@ public:
 	TSharedPtr<FStreamableHandle> LoadAssetList(
 		const TArray<FSoftObjectPath>& AssetList,
 		FAssetManagerLoadParams&& LoadParams,
-		FString&& DebugName = FString(TEXT("LoadAssetList")),
+		FString&& DebugName = FString("LoadAssetList"),
 		UE::FSourceLocation&& Location = UE::FSourceLocation::Current());
 
 	/**
@@ -589,7 +614,7 @@ public:
 	ENGINE_API virtual TSharedPtr<FStreamableHandle> LoadAssetList(
 		TArray<FSoftObjectPath>&& AssetList,
 		FAssetManagerLoadParams&& LoadParams,
-		FString&& DebugName = FString(TEXT("LoadAssetList")),
+		FString&& DebugName = FString("LoadAssetList"),
 		UE::FSourceLocation&& Location = UE::FSourceLocation::Current());
 
 	/**
@@ -606,13 +631,13 @@ public:
 	TSharedPtr<FStreamableHandle> DownloadAssetList(
 		const TArray<FSoftObjectPath>& AssetList,
 		FAssetManagerLoadParams&& LoadParams,
-		FString&& DebugName = FString(TEXT("DownloadAssetList")),
+		FString&& DebugName = FString("DownloadAssetList"),
 		UE::FSourceLocation&& Location = UE::FSourceLocation::Current());
 	/** rvalue reference overload for Asset List */
 	ENGINE_API TSharedPtr<FStreamableHandle> DownloadAssetList(
 		TArray<FSoftObjectPath>&& AssetList,
 		FAssetManagerLoadParams&& LoadParams,
-		FString&& DebugName = FString(TEXT("DownloadAssetList")),
+		FString&& DebugName = FString("DownloadAssetList"),
 		UE::FSourceLocation&& Location = UE::FSourceLocation::Current());
 
 	/** Returns a single AssetBundleInfo, matching Scope and Name */

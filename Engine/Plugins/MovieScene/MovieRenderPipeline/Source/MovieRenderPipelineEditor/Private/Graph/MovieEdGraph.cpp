@@ -33,6 +33,25 @@ void UMoviePipelineEdGraph::InitFromRuntimeGraph(UMovieGraphConfig* InGraph)
 {
 	check(InGraph);
 
+	// Runtime nodes may carry stale GraphNode pointers from a previous editor graph (e.g., when a graph was
+	// programmatically modified via UMovieGraphConfig APIs after being duplicated from a saved asset, then had
+	// its PipelineEdGraph reset to null). Clear any GraphNode that doesn't belong to this editor graph so fresh
+	// editor nodes are created below. This ensures the editor representation always matches the runtime state.
+	auto ClearStaleGraphNode = [this](UMovieGraphNode* RuntimeNode)
+	{
+		if (RuntimeNode && RuntimeNode->GraphNode
+			&& (!IsValid(RuntimeNode->GraphNode) || RuntimeNode->GraphNode->GetOuter() != this))
+		{
+			RuntimeNode->GraphNode = nullptr;
+		}
+	};
+	ClearStaleGraphNode(InGraph->GetInputNode());
+	ClearStaleGraphNode(InGraph->GetOutputNode());
+	for (const TObjectPtr<UMovieGraphNode>& RuntimeNode : InGraph->GetNodes())
+	{
+		ClearStaleGraphNode(RuntimeNode.Get());
+	}
+
 	TMap<UMovieGraphNode*, UMoviePipelineEdGraphNodeBase*> NodeLookup;
 
 	// Input
@@ -166,7 +185,7 @@ void UMoviePipelineEdGraph::CreateLinks(UMoviePipelineEdGraphNodeBase* InGraphNo
 			UEdGraphPin* EdPin = InGraphNode->FindPin(Pin->Properties.Label, PrimaryDirection);
 			if (!EdPin)
 			{
-				UE_LOG(LogMovieRenderPipeline, Error, TEXT("Invalid Pin for %s"), *Pin->Properties.Label.ToString());
+				UE_LOGF(LogMovieRenderPipeline, Error, "Invalid Pin for %ls", *Pin->Properties.Label.ToString());
 				continue;
 			}
 
@@ -174,7 +193,7 @@ void UMoviePipelineEdGraph::CreateLinks(UMoviePipelineEdGraphNodeBase* InGraphNo
 			{
 				if (!Edge || !Edge->IsValid())
 				{
-					UE_LOG(LogMovieRenderPipeline, Error, TEXT("Invalid edge for Pin: %s"), *Pin->Properties.Label.ToString());
+					UE_LOGF(LogMovieRenderPipeline, Error, "Invalid edge for Pin: %ls", *Pin->Properties.Label.ToString());
 					continue;
 				}
 
@@ -190,7 +209,7 @@ void UMoviePipelineEdGraph::CreateLinks(UMoviePipelineEdGraphNodeBase* InGraphNo
 					}
 					else
 					{
-						UE_LOG(LogMovieRenderPipeline, Error, TEXT("Could not create link to Pin %s from Node %s"), *Pin->Properties.Label.ToString(), *OtherPin->Node->GetFName().ToString());
+						UE_LOGF(LogMovieRenderPipeline, Error, "Could not create link to Pin %ls from Node %ls", *Pin->Properties.Label.ToString(), *OtherPin->Node->GetFName().ToString());
 						continue;
 					}
 				}

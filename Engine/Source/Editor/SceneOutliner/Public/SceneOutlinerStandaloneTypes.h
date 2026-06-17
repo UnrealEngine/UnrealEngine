@@ -195,6 +195,11 @@ public:
 	{
 		return (ID == Other.ID) || (ParentType && ParentType->IsA(Other));
 	}
+	
+	friend uint32 GetTypeHash(const FSceneOutlinerTreeItemType& Type)
+	{
+		return Type.ID; 
+	}
 
 private:
 	static UE_API uint32 NextUniqueID;
@@ -206,6 +211,8 @@ struct FSceneOutlinerCommonLabelData
 {
 	TWeakPtr<ISceneOutliner> WeakSceneOutliner;
 	static UE_API const FLinearColor DarkColor;
+
+	static UE_API TOptional<FLinearColor> GetForegroundColor(TWeakPtr<ISceneOutliner> WeakSceneOutliner, const ISceneOutlinerTreeItem& TreeItem);
 
 	UE_API TOptional<FLinearColor> GetForegroundColor(const ISceneOutlinerTreeItem& TreeItem) const;
 

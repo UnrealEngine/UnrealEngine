@@ -45,23 +45,14 @@ namespace UE::Audio::Insights
 	}
 
 	// FTraceTreeDashboardViewFactory
-	FTraceTreeDashboardViewFactory::FTraceTreeDashboardViewFactory()
-	{
-		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("TraceTreeDashboardViewFactory"), 0.0f, [this](float DeltaTime)
-		{
-			Tick(DeltaTime);
-			return true;
-		});
-	}
-
-	FTraceTreeDashboardViewFactory::~FTraceTreeDashboardViewFactory()
-	{
-		FTSTicker::RemoveTicker(TickerHandle);
-	}
-
 	TSharedPtr<SWidget> FTraceTreeDashboardViewFactory::GetFilterBarButtonWidget()
 	{
 		return nullptr;
+	}
+
+	FTraceTreeDashboardViewFactory::FTraceTreeDashboardViewFactory()
+		: FTraceDashboardViewFactoryBase()
+	{
 	}
 
 	TSharedPtr<SWidget> FTraceTreeDashboardViewFactory::GetFilterBarWidget()
@@ -109,7 +100,7 @@ namespace UE::Audio::Insights
 						SAssignNew(SearchBoxWidget, SSearchBox)
 						.SelectAllTextWhenFocused(true)
 						.HintText(LOCTEXT("TreeDashboardView_SearchBoxHintText", "Search"))
-						.MinDesiredWidth(200)
+						.MinDesiredWidth(100)
 						.OnTextChanged(this, &FTraceTreeDashboardViewFactory::SetSearchBoxFilterText)
 					]
 				]
@@ -181,10 +172,9 @@ namespace UE::Audio::Insights
 
 		for (const auto& [ColumnName, ColumnData] : GetHeaderRowColumns())
 		{
-			const SHeaderRow::FColumn::FArguments ColumnArgs = SHeaderRow::Column(ColumnName)
+			SHeaderRow::FColumn::FArguments ColumnArgs = SHeaderRow::Column(ColumnName)
 				.DefaultLabel(ColumnData.DisplayName)
 				.HAlignCell(ColumnData.Alignment)
-				.FillWidth(ColumnData.FillWidth)
 				.SortMode(this, &FTraceTreeDashboardViewFactory::GetColumnSortMode, ColumnName)
 				.OnSort(this, &FTraceTreeDashboardViewFactory::OnColumnSortModeChanged)
 				.HeaderContent()
@@ -209,6 +199,15 @@ namespace UE::Audio::Insights
 							: SNullWidget::NullWidget
 					]
 				];
+
+			if (ColumnData.FixedWidth.IsSet())
+			{
+				ColumnArgs.FixedWidth(ColumnData.FixedWidth.GetValue());
+			}
+			else
+			{
+				ColumnArgs.FillWidth(ColumnData.FillWidth);
+			}
 
 			// .HiddenColumnsList workaround:
 			// simulate what SHeaderRow::AddColumn( const FColumn::FArguments& NewColumnArgs ) does but allowing us to modify the bIsVisible property
@@ -320,52 +319,9 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FTraceTreeDashboardViewFactory::Tick(float InElapsed)
-	{
-		for (const TSharedPtr<FTraceProviderBase>& Provider : Providers)
-		{
-			if (!Provider.IsValid())
-			{
-				continue;
-			}
-
-			if (Provider->ShouldForceUpdate())
-			{
-				Provider->ResetShouldForceUpdate();
-
-				UpdateFilterReason = EProcessReason::EntriesUpdated;
-			}
-			else if (const uint64* FoundCurrentUpdateId = UpdateIds.Find(Provider->GetName()))
-			{
-				if (*FoundCurrentUpdateId != Provider->GetLastUpdateId())
-				{
-					UpdateFilterReason = EProcessReason::EntriesUpdated;
-				}
-			}
-			else
-			{
-				UpdateFilterReason = EProcessReason::EntriesUpdated;
-			}
-		}
-
-		if (UpdateFilterReason != EProcessReason::None)
-		{
-			ProcessEntries(UpdateFilterReason);
-
-			if (UpdateFilterReason == EProcessReason::EntriesUpdated)
-			{
-				for (const TSharedPtr<FTraceProviderBase>& Provider : Providers)
-				{
-					UpdateIds.FindOrAdd(Provider->GetName()) = Provider->GetLastUpdateId();
-				}
-			}
-
-			RefreshFilteredEntriesListView();
-
-			UpdateFilterReason = EProcessReason::None;
-		}
-
 #if WITH_EDITOR
+	void FTraceTreeDashboardViewFactory::UpdateDebugDraw(const float DeltaTime)
+	{
 		if (IsDebugDrawEnabled())
 		{
 			if (FilteredEntriesListView.IsValid())
@@ -374,15 +330,15 @@ namespace UE::Audio::Insights
 
 				if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
 				{
-					AudioDeviceManager->IterateOverAllDevices([this, &SelectedItems, InElapsed](::Audio::FDeviceId DeviceId, FAudioDevice* Device)
+					AudioDeviceManager->IterateOverAllDevices([this, &SelectedItems, DeltaTime](::Audio::FDeviceId DeviceId, FAudioDevice* Device)
 					{
-						DebugDraw(InElapsed, SelectedItems, DeviceId);
+						DebugDraw(DeltaTime, SelectedItems, DeviceId);
 					});
 				}
 			}
 		}
-#endif // WITH_EDITOR
 	}
+#endif // WITH_EDITOR
 } // namespace UE::Audio::Insights
 
 #undef LOCTEXT_NAMESPACE

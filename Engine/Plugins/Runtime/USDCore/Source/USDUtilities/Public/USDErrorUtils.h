@@ -36,6 +36,8 @@ namespace UsdUtils
 class FUsdLogManager
 {
 public:
+	using FMessageDisplayCallback = TFunction<void(const TArray<TSharedRef<FTokenizedMessage>>&)>;
+
 	// Copied from AssertionMacros.h as it's private there
 	UE_NODEBUG static constexpr uint32 FileHashForEnsure(const char* Filename)
 	{
@@ -66,6 +68,8 @@ public:
 	static UE_API void RegisterDiagnosticDelegate();
 
 	static UE_API void UnregisterDiagnosticDelegate();
+
+	static UE_API void DisplayMessagesOnMessageLog(const TArray<TSharedRef<FTokenizedMessage>>& Messages);
 
 	UE_DEPRECATED(5.6, "Use Log, or ideally the USD_LOG_INFO, USD_LOG_WARNING, etc. macros")
 	static UE_API void LogMessage(EMessageSeverity::Type Severity, const FText& Message);
@@ -111,7 +115,7 @@ public:
 class FScopedUsdMessageLog
 {
 public:
-	UE_API FScopedUsdMessageLog();
+	UE_API FScopedUsdMessageLog(FUsdLogManager::FMessageDisplayCallback = FUsdLogManager::DisplayMessagesOnMessageLog);
 	UE_API ~FScopedUsdMessageLog();
 
 	FScopedUsdMessageLog(const FScopedUsdMessageLog&) = delete;

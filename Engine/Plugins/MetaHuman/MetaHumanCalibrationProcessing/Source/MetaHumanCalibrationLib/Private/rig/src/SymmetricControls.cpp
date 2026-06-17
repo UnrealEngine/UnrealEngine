@@ -71,13 +71,36 @@ SymmetricControls<T>::SymmetricControls(const BodyLogic<T>& refBodyLogic) : m(ne
             triplets.push_back(Eigen::Triplet<T>((int)i, m->solveCount, T(1)));
             m->solveCount++;
         }
-    //    else if (name.find("pose_") != name.npos) {
-    //        if (name.find("length") != name.npos || name.find("width") != name.npos || name.find("extension") != name.npos) {
-    //            m->symmetryMapping[i] = m->solveCount;
-    //            m->solveToGuiControlMapping.push_back({ m->solveCount, i });
-    //            m->solveCount++;
-    //        }
-    //    }
+        else if (name.find("pose_") != name.npos) {
+            const auto pos = name.find("_l.");
+            if (pos != std::string::npos) {
+                std::string rightName = name;
+                rightName.replace(pos, 3, "_r.");
+                const auto symIt = std::find(controls.begin(), controls.end(), rightName);
+                if (symIt != controls.end()) {
+                    const auto symIndex = static_cast<int>(symIt - controls.begin());
+                    m->solveToGuiControlMapping.push_back({ m->solveCount, i });
+                    m->solveToGuiControlMapping.push_back({ m->solveCount, symIndex });
+                    m->symmetryMapping[i] = m->solveCount;
+                    m->symmetryMapping[symIndex] = m->solveCount;
+                    std::string symName = name;
+                    symName.erase(pos, 3);
+                    m->controlNames.push_back(symName);
+
+                    triplets.push_back(Eigen::Triplet<T>((int)i, m->solveCount, T(1)));
+                    triplets.push_back(Eigen::Triplet<T>(symIndex, m->solveCount, T(1)));
+                    m->solveCount++;
+                }
+            }
+            else if (name.find("_r.") == std::string::npos) {
+                // neither left or right control, just keep it as it is
+                m->symmetryMapping[i] = m->solveCount;
+                m->solveToGuiControlMapping.push_back({ m->solveCount, i });
+                m->controlNames.push_back(name);
+                triplets.push_back(Eigen::Triplet<T>((int)i, m->solveCount, T(1)));
+                m->solveCount++;
+            }
+        }
     }
 
     m->solveToGuiControlMatrix = Eigen::SparseMatrix<T>(m->guiControlCount, m->solveCount);
@@ -102,6 +125,50 @@ const std::vector<int> SymmetricControls<T>::GetSymmetryMapping() const {
 template <class T>
 const std::vector<std::string>& SymmetricControls<T>::GetControlNames() const {
     return m->controlNames;
+}
+
+template <class T>
+std::vector<int> SymmetricControls<T>::GuiIndicesToSymmetricIndices(const std::vector<int>& guiIndices) const
+{
+    std::vector<int> symIndices;
+    for (int guiIdx : guiIndices)
+    {
+        if (guiIdx >= 0 && guiIdx < (int)m->symmetryMapping.size())
+        {
+            const int symIdx = m->symmetryMapping[guiIdx];
+            if (std::find(symIndices.begin(), symIndices.end(), symIdx) == symIndices.end())
+                symIndices.push_back(symIdx);
+        }
+    }
+    return symIndices;
+}
+
+template <class T>
+std::vector<int> SymmetricControls<T>::GetSymmetricGuiIndices() const
+{
+    std::vector<int> refCount(m->solveCount, 0);
+    for (int i = 0; i < (int)m->symmetryMapping.size(); ++i)
+        refCount[m->symmetryMapping[i]]++;
+
+    std::vector<int> result;
+    for (int i = 0; i < (int)m->symmetryMapping.size(); ++i)
+        if (refCount[m->symmetryMapping[i]] > 1)
+            result.push_back(i);
+    return result;
+}
+
+template <class T>
+std::vector<int> SymmetricControls<T>::GetNonSymmetricGuiIndices() const
+{
+    std::vector<int> refCount(m->solveCount, 0);
+    for (int i = 0; i < (int)m->symmetryMapping.size(); ++i)
+        refCount[m->symmetryMapping[i]]++;
+
+    std::vector<int> result;
+    for (int i = 0; i < (int)m->symmetryMapping.size(); ++i)
+        if (refCount[m->symmetryMapping[i]] == 1)
+            result.push_back(i);
+    return result;
 }
 
 template <class T>

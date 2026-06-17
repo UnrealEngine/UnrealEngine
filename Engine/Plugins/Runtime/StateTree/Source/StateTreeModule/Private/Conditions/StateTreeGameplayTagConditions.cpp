@@ -17,6 +17,56 @@ namespace UE::StateTree::Conditions
 
 #endif// WITH_EDITOR
 
+//----------------------------------------------------------------------//
+//  FGameplayTagSingleMatchCondition
+//----------------------------------------------------------------------//
+
+bool FGameplayTagSingleMatchCondition::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+
+	SET_NODE_CUSTOM_TRACE_TEXT(Context, Override, TEXT("%s'%s' matches '%s%s'")
+		, *UE::StateTree::DescHelpers::GetInvertText(bInvert, EStateTreeNodeFormatting::Text).ToString()
+		, *InstanceData.Left.ToString()
+		, *UE::StateTree::DescHelpers::GetExactMatchText(bExactMatch, EStateTreeNodeFormatting::Text).ToString()
+		, *InstanceData.Right.ToString());
+
+	return (bExactMatch ? InstanceData.Left.MatchesTagExact(InstanceData.Right) : InstanceData.Left.MatchesTag(InstanceData.Right)) ^ bInvert;
+}
+
+#if WITH_EDITOR
+FText FGameplayTagSingleMatchCondition::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
+{
+	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();
+	check(InstanceData);
+
+	FText LeftValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Left)), Formatting);
+	if (LeftValue.IsEmpty())
+	{
+		LeftValue = FText::FromString(InstanceData->Left.ToString());
+	}
+
+	FText RightValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Right)), Formatting);
+	if (RightValue.IsEmpty())
+	{
+		RightValue = FText::FromString(InstanceData->Right.ToString());
+	}
+
+	const FText InvertText = UE::StateTree::DescHelpers::GetInvertText(bInvert, Formatting);
+	const FText ExactMatchText = UE::StateTree::DescHelpers::GetExactMatchText(bExactMatch, Formatting);
+
+	const FText Format = (Formatting == EStateTreeNodeFormatting::RichText)
+		? LOCTEXT("GameplayTagSingleMatchRich", "{EmptyOrNot}{Left} <s>matches</> {EmptyOrExactly}{Right}")
+		: LOCTEXT("GameplayTagSingleMatch", "{EmptyOrNot}{Left} matches {EmptyOrExactly}{Right}");
+
+	return FText::FormatNamed(Format,
+		TEXT("EmptyOrNot"), InvertText,
+		TEXT("Left"), LeftValue,
+		TEXT("EmptyOrExactly"), ExactMatchText,
+		TEXT("Right"), RightValue);
+}
+#endif // WITH_EDITOR
+
 
 //----------------------------------------------------------------------//
 //  FGameplayTagMatchCondition

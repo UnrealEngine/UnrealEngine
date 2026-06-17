@@ -9,10 +9,7 @@
 
 #define UE_API METAHUMANPIPELINECORE_API
 
-namespace UE::NNE
-{
-	class IModelInstanceGPU;
-}
+class FSpeechAnimationSolverV4;
 
 namespace UE::MetaHuman::Pipeline
 {
@@ -38,6 +35,9 @@ public:
 	UE_API void SetLookahead(int32 InLookahead);
 	UE_API int32 GetLookahead(void);
 
+	UE_API void SetNNEBackend(const FString& InNNEBackend);
+	UE_API FString GetNNEBackend(void) const;
+
 	enum ErrorCode
 	{
 		FailedToInitialize = 0,
@@ -48,23 +48,16 @@ public:
 
 private:
 
-	TSharedPtr<UE::NNE::IModelInstanceGPU> Model = nullptr;
+	TSharedPtr<FSpeechAnimationSolverV4> Solver = nullptr;
 
-	TArray<float> AudioBuffer;
-	TArray<float> CurveValues;
-	TArray<int64> Step;
+	FString NNEBackend;
 
-	EAudioDrivenAnimationMood Mood = EAudioDrivenAnimationMood::Neutral;
+	EAudioDrivenAnimationMood Mood = EAudioDrivenAnimationMood::AutoDetect;
 	float MoodIntensity = 1.0;
 	FCriticalSection MoodMutex;
 
 	int32 Lookahead = 80;
 	FCriticalSection LookaheadMutex;
-
-	TArray<float> InputBuffer;
-	TArray<float> FrameBuffer;
-
-	FFrameAnimationData AnimOut;
 };
 
 }

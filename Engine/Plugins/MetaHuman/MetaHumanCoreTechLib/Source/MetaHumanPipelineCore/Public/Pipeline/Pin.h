@@ -37,18 +37,23 @@ enum class EPinType // Cant replace with std::type_info, due to RTTI
 	DepthMapDiagnostics,
 	Audio,
 	QualifiedFrameTime,
+	Calibration
 };
 
 class FPin
 {
 public:
 
-	UE_API FPin(const FString& InName, EPinDirection InDirection, EPinType InType, int32 InGroup = 0);
+	UE_API FPin(const FString& InName, EPinDirection InDirection, EPinType InType);
+	UE_API FPin(const FString& InName, EPinDirection InDirection, EPinType InType, int32 InGroup);
+	UE_API FPin(const FString& InName, EPinDirection InDirection, EPinType InType, int32 InGroup, bool bInIsPassthrough, bool bInIsOptional);
 
 	FString Name;
 	EPinDirection Direction;
 	EPinType Type;
-	int32 Group;
+	int32 Group = 0;
+	bool bIsPassthrough = true;
+	bool bIsOptional = false;
 
 	FString Address;
 

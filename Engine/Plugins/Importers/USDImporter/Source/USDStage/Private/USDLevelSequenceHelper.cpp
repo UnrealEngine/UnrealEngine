@@ -2606,6 +2606,9 @@ namespace UE::USDLevelSequenceHelper::Private
 		UnrealIdentifiers::OrthoFarClipPlanePropertyName,
 		UnrealIdentifiers::OrthoNearClipPlanePropertyName,
 		UnrealIdentifiers::CustomNearClipppingPlanePropertyName,
+		UnrealIdentifiers::DepthOfFieldFstopPropertyName,
+		UnrealIdentifiers::CameraISOPropertyName,
+		UnrealIdentifiers::CameraShutterSpeedPropertyName
 	};
 }
 
@@ -2765,6 +2768,8 @@ void FUsdLevelSequenceHelperImpl::AddLightTracks(const UUsdPrimTwin& PrimTwin, c
 		{
 			continue;
 		}
+
+		UsdUtils::DensifyTimeSamplesIfNeeded(Prim, PropertyPath, UnionedTimeSamples);
 
 		UE::FSdfLayer AttributeLayer;
 		ULevelSequence* AttributeSequence = FindOrAddSequenceForAttribute(MainAttr, &AttributeLayer);
@@ -3916,8 +3921,14 @@ void FUsdLevelSequenceHelperImpl::RemoveSequenceForPrim(ULevelSequence& Sequence
 				RemoveSubSequenceSection(*ParentSequence, Sequence);
 			}
 
-			LevelSequencesByIdentifier.Remove(PrimTwin.PrimPath);
-			IdentifierByLevelSequence.Remove(&Sequence);
+			FString OldIdentifier;
+			if (IdentifierByLevelSequence.RemoveAndCopyValue(&Sequence, OldIdentifier) && !OldIdentifier.IsEmpty())
+			{
+				LevelSequencesByIdentifier.Remove(OldIdentifier);
+			}
+
+			LayerIdentifierByLevelSequenceName.Remove(Sequence.GetName());
+
 			DirtySequenceHierarchyCache();
 		}
 	}
@@ -4661,6 +4672,9 @@ void FUsdLevelSequenceHelperImpl::HandleMovieSceneChange(UMovieScene& MovieScene
 						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::OrthoFarClipPlanePropertyName);
 						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::OrthoNearClipPlanePropertyName);
 						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::CustomNearClipppingPlanePropertyName);
+						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::DepthOfFieldFstopPropertyName);
+						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::CameraISOPropertyName);
+						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::CameraShutterSpeedPropertyName);
 					}
 					else if (bIsLight)
 					{
@@ -5442,12 +5456,6 @@ void FUsdLevelSequenceHelper::OnStageActorRenamed()
 		UsdSequencerImpl->OnStageActorRenamed();
 	}
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void FUsdLevelSequenceHelper::SetInfoCache(TSharedPtr<FUsdInfoCache> InInfoCache)
-{
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FUsdLevelSequenceHelper::SetPrimLinkCache(UUsdPrimLinkCache* PrimLinkCache)
 {

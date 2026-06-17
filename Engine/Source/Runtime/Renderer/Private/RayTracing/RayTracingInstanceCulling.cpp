@@ -4,8 +4,20 @@
 
 #if RHI_RAYTRACING
 
+#include "HAL/IConsoleManager.h"
+#include "HAL/Platform.h"
+#include "Logging/LogMacros.h"
 #include "Lumen/Lumen.h"
+#include "Math/BoxSphereBounds.h"
+#include "Math/UnrealMathUtility.h"
+#include "Math/Vector.h"
+#include "MegaLights/MegaLights.h"
+#include "PrimitiveSceneProxy.h"
+#include "RayTracing/RaytracingOptions.h"
 #include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneView.h"
+#include "ShowFlags.h"
 
 static TAutoConsoleVariable<int32> CVarRayTracingCulling(
 	TEXT("r.RayTracing.Culling"),
@@ -47,6 +59,12 @@ static TAutoConsoleVariable<int32> CVarRayTracingCullingGroupIds(
 	TEXT("Cull using aggregate ray tracing group id bounds when defined instead of primitive or instance bounds."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarRayTracingCullingUseDistanceToBox(
+	TEXT("r.RayTracing.Culling.UseDistanceToBox"),
+	1,
+	TEXT("Whether to compute distance to objects as a distance to their bbox or bounding sphere."),
+	ECVF_RenderThreadSafe);
+
 RayTracing::ECullingMode RayTracing::GetCullingMode(const FEngineShowFlags& ShowFlags)
 {
 	// Disable culling if path tracer is used, so that path tracer matches raster view
@@ -56,6 +74,11 @@ RayTracing::ECullingMode RayTracing::GetCullingMode(const FEngineShowFlags& Show
 	}
 	
 	return (ECullingMode) FMath::Clamp(CVarRayTracingCulling.GetValueOnRenderThread(), 0, int32(ECullingMode::MAX) - 1);
+}
+
+static bool CullingUseDistanceToBox()
+{
+	return CVarRayTracingCullingUseDistanceToBox.GetValueOnRenderThread() != 0;
 }
 
 float GetRayTracingCullingRadius()
@@ -80,6 +103,7 @@ void FRayTracingCullingParameters::Init(FViewInfo& View)
 	bCullUsingGroupIds = CVarRayTracingCullingGroupIds.GetValueOnRenderThread() != 0;
 	bCullMinDrawDistance = CVarRayTracingCullingUseMinDrawDistance.GetValueOnRenderThread() != 0;
 	bUseInstanceCulling = CVarRayTracingCullingPerInstance.GetValueOnRenderThread() != 0 && bCullAllObjects;
+	bUseDistanceToBox = CullingUseDistanceToBox();
 }
 
 namespace RayTracing
@@ -121,18 +145,34 @@ bool CullBounds(const FRayTracingCullingParameters& CullingParameters, const FBo
 {
 	const float ObjectRadius = ObjectBounds.SphereRadius;
 	const FVector ObjectCenter = ObjectBounds.Origin;
-	float CameraToObjectCenterLengthSq = FVector::DistSquared(ObjectCenter, CullingParameters.ViewOrigin);
+
+	const FVector3f TranslatedObjectCenter = FVector3f(ObjectCenter - CullingParameters.ViewOrigin);
+	const float CameraToObjectCenterLengthSq = TranslatedObjectCenter.SquaredLength();
+
+	float CameraToObjectDistanceSq;
+	if (CullingParameters.bUseDistanceToBox)
+	{
+		const FVector3f BoxExtent = FVector3f(ObjectBounds.BoxExtent);
+		const FVector3f BoxMin = TranslatedObjectCenter - BoxExtent;
+		const FVector3f BoxMax = TranslatedObjectCenter + BoxExtent;
+		CameraToObjectDistanceSq = ComputeSquaredDistanceFromBoxToPoint(BoxMin, BoxMax, FVector3f::Zero());
+	}
+	else
+	{
+		const float DistanceToSphere = FMath::Max(FMath::Sqrt(CameraToObjectCenterLengthSq) - ObjectRadius, 0.0f);
+		CameraToObjectDistanceSq = FMath::Square(DistanceToSphere);
+	}
 
 	if (bIsFarFieldPrimitive)
 	{
-		if (CameraToObjectCenterLengthSq > FMath::Square(CullingParameters.FarFieldCullingRadius + ObjectRadius))
+		if (CameraToObjectDistanceSq > FMath::Square(CullingParameters.FarFieldCullingRadius))
 		{
 			return true;
 		}
 	}
 	else
 	{
-		const bool bIsFarEnoughToCull = CameraToObjectCenterLengthSq > FMath::Square(CullingParameters.CullingRadius + ObjectRadius);
+		const bool bIsFarEnoughToCull = CameraToObjectDistanceSq > FMath::Square(CullingParameters.CullingRadius);
 		const bool bIsNearEnoughToCull = CameraToObjectCenterLengthSq < FMath::Square(MinDrawDistance);
 
 		if (CullingParameters.bCullMinDrawDistance && bIsNearEnoughToCull)

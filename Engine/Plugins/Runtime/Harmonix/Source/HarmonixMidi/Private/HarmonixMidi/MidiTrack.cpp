@@ -80,7 +80,7 @@ void FMidiTrack::SetName(const FString& InName)
 			}
 		}
 	}
-	UE_LOG(LogMIDI, Warning, TEXT("Cannot set name of track to %s: track does not contain a track name event"), *InName);
+	UE_LOGF(LogMIDI, Warning, "Cannot set name of track to %ls: track does not contain a track name event", *InName);
 }
 
 const FString* FMidiTrack::GetName() const

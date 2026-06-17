@@ -2,9 +2,14 @@
 
 #pragma once
 
+#include "UbaMap.h"
 #include "UbaProcessHandle.h"
 #include "UbaStats.h"
 #include "UbaTrace.h"
+
+#if !PLATFORM_WINDOWS
+typedef void* HBITMAP;
+#endif
 
 namespace uba
 {
@@ -15,7 +20,14 @@ namespace uba
 	public:
 		enum ProcessType : u8 { ProcessType_Normal, ProcessType_CacheFetchTest, ProcessType_CacheFetchDownload, ProcessType_Task };
 
-		struct Process
+		struct BitmapCache
+		{
+			HBITMAP bitmap = 0;
+			u32 bitmapOffset = 0;
+			bool bitmapDirty = true;
+		};
+
+		struct Process : BitmapCache
 		{
 			u32 id = 0;
 			u32 exitCode = ~0u;
@@ -24,16 +36,16 @@ namespace uba
 			TString description;
 			TString returnedReason;
 			TString breadcrumbs;
-			HBITMAP bitmap = 0;
-			u32 bitmapOffset = 0;
 			ProcessType type = ProcessType_Normal;
-			bool bitmapDirty = true;
 			bool isRemote = false;
 			bool isReuse = false;
+			bool isRacing = false;
+			bool isIdle = false;
 			u64 createFilesTime = 0;
 			u64 writeFilesTime = 0;
 			Vector<u8> stats;
 			Vector<ProcessLogLine> logLines;
+			const tchar* killReason = nullptr;
 		};
 
 		struct Processor
@@ -49,16 +61,13 @@ namespace uba
 			u32 count = 1;
 		};
 
-		struct WorkRecord
+		struct WorkRecord : BitmapCache
 		{
 			const tchar* description = nullptr;
 			u64 start = 0;
 			u64 stop = 0;
 			Vector<WorkRecordLogEntry> entries;
-			HBITMAP bitmap = 0;
-			u32 bitmapOffset = 0;
 			u32 color = ColorWork;
-			bool bitmapDirty = true;
 		};
 
 		struct WorkTrack
@@ -182,6 +191,13 @@ namespace uba
 			Vector<TString> lines;
 		};
 
+		struct Table
+		{
+			Vector<const tchar*> items;
+			u32 rowCharWidth;
+			u32 rowMaxCount;
+		};
+
 		Vector<Session> sessions;
 		Vector<CacheSummary> cacheSummaries;
 		Vector<WorkTrack> workTracks;
@@ -189,11 +205,14 @@ namespace uba
 		Vector<ActiveProcessCount> activeProcessCounts;
 		Map<u64, StatusUpdate> statusMap;
 		Map<u32, CacheWrite> cacheWrites;
+		Map<u32, Table> tables;
 		u64 realStartTime = 0;
 		u64 traceSystemStartTimeUs = 0;
 		u64 startTime = 0;
 		u64 frequency = 0;
+		double timeMultiplier = 0;
 		u64 lastKillProcessTime = 0;
+		const tchar* lastKillReason = nullptr;
 		u64 lastSpawningDelayStartTime = 0;
 		u64 lastSpawningDelayEndTime = 0;
 		u32 totalProcessActiveCount = 0;
@@ -214,8 +233,6 @@ namespace uba
 	public:
 		TraceReader(Logger& logger);
 		~TraceReader();
-
-		#if PLATFORM_WINDOWS
 
 		// Use for file read
 		bool ReadFile(TraceView& out, const tchar* fileName, bool replay);
@@ -254,8 +271,6 @@ namespace uba
 
 		Vector<u32> m_sessionIndexToSession;
 
-		#endif
-
 		Logger& m_logger;
 		TraceChannel m_channel;
 		FileMappingHandle m_memoryHandle;
@@ -263,7 +278,12 @@ namespace uba
 		u8* m_memoryBegin = nullptr;
 		u8* m_memoryPos = nullptr;
 		u8* m_memoryEnd = nullptr;
-		HANDLE m_hostProcess = NULL;
 		Futex m_memoryFutex;
+
+		#if PLATFORM_WINDOWS
+		HANDLE m_hostProcess = NULL;
+		#else
+		pid_t m_hostProcess = 0;
+		#endif
 	};
 }

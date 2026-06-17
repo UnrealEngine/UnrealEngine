@@ -186,7 +186,7 @@ void UEditorUtilityTest::AddError(const FString& Message)
 	}
 	else
 	{
-		UE_LOG(LogEditorUtilityTest, Error, TEXT("%s"), *Message);
+		UE_LOGF(LogEditorUtilityTest, Error, "%ls", *Message);
 	}
 }
 
@@ -199,7 +199,7 @@ void UEditorUtilityTest::AddWarning(const FString& Message)
 	}
 	else
 	{
-		UE_LOG(LogEditorUtilityTest, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogEditorUtilityTest, Warning, "%ls", *Message);
 	}
 }
 
@@ -212,7 +212,7 @@ void UEditorUtilityTest::AddInfo(const FString& Message)
 	}
 	else
 	{
-		UE_LOG(LogEditorUtilityTest, Log, TEXT("%s"), *Message);
+		UE_LOGF(LogEditorUtilityTest, Log, "%ls", *Message);
 	}
 }
 

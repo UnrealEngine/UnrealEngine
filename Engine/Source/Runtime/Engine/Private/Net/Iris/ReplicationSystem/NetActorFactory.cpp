@@ -24,6 +24,9 @@
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 
 #include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+
+#include "Stats/Stats.h"
 
 #include "UObject/Package.h"
 
@@ -37,7 +40,7 @@ namespace UE::Net::Private
 	SerializeNewActorMaxBunchSize,
 	TEXT("Max allowed bits that can be added to the creation header via OnSerializeNewActor."));
 
-	static FName NetActorFactoryName(TEXT("NetActorFactory"));
+	static FName NetActorFactoryName("NetActorFactory");
 
 	EActorNetSpawnInfoFlags GetSpawnInfoFlags()
 	{
@@ -95,6 +98,55 @@ void UNetActorFactory::OnInit()
 {
 	Super::OnInit();
 	SpawnInfoFlags = UE::Net::Private::GetSpawnInfoFlags();
+}
+
+void UNetActorFactory::FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams)
+{
+	using namespace UE::Net;
+
+	AActor* Actor = Cast<AActor>(Context.Object);
+	if (!Actor)
+	{
+		UE_LOGF(LogIris, Error, "UNetActorFactory only supports AActor derived classes. Got %ls", ToCStr(GetNameSafe(Context.Object ? Context.Object->GetClass() : nullptr)));
+		ensureMsgf(false, TEXT("UNetActorFactory only supports AActor derived classes. Got %s"), ToCStr(GetNameSafe(Context.Object ? Context.Object->GetClass() : nullptr)));
+		return;
+	}
+
+	AActor::FFillReplicationParamsContext ActorParamsContext;
+	FActorReplicationParams ActorParams;
+	Actor->FillReplicationParams(ActorParamsContext, ActorParams);
+
+	OutParams.bNeedsPreUpdate = true,
+		OutParams.bNeedsWorldLocationUpdate = true,
+		OutParams.bIsDormant = Actor->NetDormancy > DORM_Awake,
+		OutParams.StaticPriority = (Actor->bAlwaysRelevant || Actor->bOnlyRelevantToOwner) ? Actor->NetPriority : 0.0f,
+		OutParams.PollFrequency = Actor->GetNetUpdateFrequency();
+
+#if !UE_BUILD_SHIPPING
+	ensureMsgf(!(Actor->bAlwaysRelevant || Actor->bOnlyRelevantToOwner) || OutParams.StaticPriority >= 1.0f, TEXT("Very low NetPriority %.02f for always relevant or owner relevant Actor %s. Set it to 1.0f or higher."), Actor->NetPriority, ToCStr(Actor->GetName()));
+#endif
+
+	// Assign a specific filter if requested
+	if (ActorParams.FilterType != FActorReplicationParams::ConfigFilter)
+	{
+		OutParams.bUseExplicitDynamicFilter = true;
+
+		switch (ActorParams.FilterType)
+		{
+		case FActorReplicationParams::AlwaysRelevant:
+			OutParams.ExplicitDynamicFilterName = NAME_None;
+			break;
+
+		case FActorReplicationParams::DefaultSpatial:
+			OutParams.ExplicitDynamicFilterName = Bridge->GetDefaultSpatialFilterName();
+			break;
+
+		case FActorReplicationParams::ExplicitFilter:
+			ensureMsgf(!ActorParams.ExplicitDynamicFilterName.IsNone(), TEXT("FActorReplicationParams::ExplicitDynamicFilterName must be defined when FilterType is ExplicitFilter"));
+			OutParams.ExplicitDynamicFilterName = ActorParams.ExplicitDynamicFilterName;
+			break;
+		}
+	}
 }
 
 TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetActorFactory::CreateAndFillHeader(UE::Net::FNetRefHandle Handle)
@@ -305,11 +357,17 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 		AActor* Actor = Cast<AActor>(ActorBridge->ResolveObjectReference(StaticHeader->ObjectReference, Context.ResolveContext));
 		if (!Actor)
 		{
-			UE_LOG(LogIris, Error, TEXT("UNetActorFactory::InstantiateNetObjectFromHeader Failed to resolve ObjectReference: %s . Could not find static actor."), *ActorBridge->DescribeObjectReference(StaticHeader->ObjectReference, Context.ResolveContext));
-			return FInstantiateResult();
+			FInstantiateResult InstantiateResult;
+			if (UE_LOG_ACTIVE(LogIris, Error))
+			{
+				const FString FailedObjectReferenceStr = ActorBridge->DescribeObjectReference(StaticHeader->ObjectReference, Context.ResolveContext);
+				UE_LOGF(LogIris, Error, "UNetActorFactory::InstantiateNetObjectFromHeader Failed to resolve ObjectReference: %ls . Could not find static actor.", *FailedObjectReferenceStr);
+				InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Static actor not found. ObjectReference: %s"), *FailedObjectReferenceStr);
+			}
+			return InstantiateResult;
 		}
 
-		UE_LOG(LogIris, Verbose, TEXT("UNetActorFactory::InstantiateNetObjectFromHeader Found static Actor: %s using ObjectReference: %s"), ToCStr(Actor->GetPathName()), *ActorBridge->DescribeObjectReference(StaticHeader->ObjectReference, Context.ResolveContext));
+		UE_LOGF(LogIris, Verbose, "UNetActorFactory::InstantiateNetObjectFromHeader Found static Actor: %ls using ObjectReference: %ls", ToCStr(Actor->GetPathName()), *ActorBridge->DescribeObjectReference(StaticHeader->ObjectReference, Context.ResolveContext));
 
 		FInstantiateResult Result {  .Instance = Actor };
 			
@@ -317,9 +375,6 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 		{
 			Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
 		}
-
-		// Mark actor as pending its PostNetInit
-		Actor->SetActorIsPendingPostNetInit(true);
 
 		return Result;
 	}
@@ -332,8 +387,13 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 		AActor* FoundActor = Cast<AActor>(Bridge->GetPreRegisteredObject(Context.Handle));
 		if (!FoundActor)
 		{
-			UE_LOG(LogIris, Error, TEXT("UNetActorFactory::InstantiateReplicatedObjectFromHeader Unable to find pre-registered actor: %s"), *Context.Handle.ToString());
-			return FInstantiateResult();
+			FInstantiateResult InstantiateResult;
+			if (UE_LOG_ACTIVE(LogIris, Error))
+			{
+				UE_LOGF(LogIris, Error, "UNetActorFactory::InstantiateReplicatedObjectFromHeader Unable to find pre-registered actor: %ls", *Context.Handle.ToString());
+				InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Pre-registered actor not found. Handle: %s"), *Context.Handle.ToString());
+			}
+			return InstantiateResult;
 		}
 
 		FInstantiateResult Result{ .Instance = FoundActor };
@@ -342,9 +402,6 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 		{
 			Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
 		}
-
-		// Mark actor as pending its PostNetInit
-		FoundActor->SetActorIsPendingPostNetInit(true);
 
 		return Result;
 	}
@@ -356,8 +413,14 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 	AActor* Archetype = Cast<AActor>(Bridge->ResolveObjectReference(DynamicHeader->ArchetypeReference, Context.ResolveContext));
 	if (!Archetype)
 	{
-		UE_LOG(LogIris, Error, TEXT("UNetActorFactory::InstantiateNetObjectFromHeader Unable to instantiate actor, failed to resolve archetype: %s"), *Bridge->DescribeObjectReference(DynamicHeader->ArchetypeReference, Context.ResolveContext));
-		return FInstantiateResult();
+		FInstantiateResult InstantiateResult;
+		if (UE_LOG_ACTIVE(LogIris, Error))
+		{
+			const FString FailedArchetypeReferenceStr = Bridge->DescribeObjectReference(DynamicHeader->ArchetypeReference, Context.ResolveContext);
+			UE_LOGF(LogIris, Error, "UNetActorFactory::InstantiateNetObjectFromHeader Unable to instantiate actor, failed to resolve archetype: %ls", *FailedArchetypeReferenceStr);
+			InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Actor archetype not found. Archetype: %s"), *FailedArchetypeReferenceStr);
+		}
+		return InstantiateResult;
 	}
 
 	// Find level
@@ -393,8 +456,20 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 	// For Iris we expect that we will be able to spawn the actor as streaming always is controlled from server
 	if (!Actor)
 	{
-		ensureMsgf(Actor, TEXT("UNetActorFactory::InstantiateNetObjectFromHeader SpawnActor failed. Used Archetype: %s ObjectReference: %s"), *GetNameSafe(Archetype), *ActorBridge->DescribeObjectReference(DynamicHeader->ArchetypeReference, Context.ResolveContext));
-		return FInstantiateResult();
+		FInstantiateResult InstantiateResult;
+		if (UE_LOG_ACTIVE(LogIris, Error))
+		{
+			const FString ArchetypeNameStr = GetNameSafe(Archetype);
+			const FString ObjectReferenceStr = Bridge->DescribeObjectReference(DynamicHeader->ArchetypeReference, Context.ResolveContext);
+			ensureMsgf(Actor, TEXT("UNetActorFactory::InstantiateNetObjectFromHeader SpawnActor failed. Used Archetype: %s ObjectReference: %s"), *ArchetypeNameStr, *ObjectReferenceStr);
+			InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("SpawnActor failed. Archetype: %s, ObjectReference: %s"), *ArchetypeNameStr, *ObjectReferenceStr);
+		}
+		else
+		{
+			// We still want to ensure if the LogIris Error is disabled, but only construct the strings if ensures are enabled.
+			ensureMsgf(Actor, TEXT("UNetActorFactory::InstantiateNetObjectFromHeader SpawnActor failed. Used Archetype: %s ObjectReference: %s"), *GetNameSafe(Archetype), *Bridge->DescribeObjectReference(DynamicHeader->ArchetypeReference, Context.ResolveContext));
+		}
+		return InstantiateResult;
 	}
 
 	static constexpr float Epsilon = UE_KINDA_SMALL_NUMBER;
@@ -418,7 +493,7 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 		Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
 	}
 
-	UE_LOG(LogIris, Verbose, TEXT("UNetActorFactory::InstantiateNetObjectFromHeader Spawned Actor: %s using Archetype: %s"), *Actor->GetPathName(), *GetNameSafe(Archetype));
+	UE_LOGF(LogIris, Verbose, "UNetActorFactory::InstantiateNetObjectFromHeader Spawned Actor: %ls using Archetype: %ls", *Actor->GetPathName(), *GetNameSafe(Archetype));
 
 	// Mark actor as pending its PostNetInit
 	Actor->SetActorIsPendingPostNetInit(true);
@@ -449,7 +524,7 @@ void UNetActorFactory::PostInstantiation(const FPostInstantiationContext& Contex
 
 		if (Bunch.IsError() || Bunch.GetBitsLeft() != 0)
 		{
-			UE_LOG(LogIris, Error, TEXT("UNetActorFactory::PostInstantiation deserialization error in OnActorChannelOpen for Actor: %s"), *Actor->GetPathName());
+			UE_LOGF(LogIris, Error, "UNetActorFactory::PostInstantiation deserialization error in OnActorChannelOpen for Actor: %ls", *Actor->GetPathName());
 			check(false);
 			return;
 		}
@@ -470,6 +545,8 @@ void UNetActorFactory::PostInit(const FPostInitContext& Context)
 		// PostNetInit is only called for dynamic actors
 		if (Context.Handle.IsDynamic())
 		{
+			CSV_SCOPED_TIMING_STAT_EXCLUSIVE(PostNetInit);
+			QUICK_SCOPE_CYCLE_COUNTER(Stat_PostNetInit);
 			LLM_SCOPE_BYNAME(TEXT("UObject/NetworkPostInit"));
 			LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetPackage(), ELLMTagSet::Assets);
 			LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetClass(), ELLMTagSet::AssetClasses);
@@ -489,29 +566,69 @@ void UNetActorFactory::SubObjectCreatedFromReplication(UE::Net::FNetRefHandle Ro
 	}
 }
 
-void UNetActorFactory::DetachedFromReplication(const FDestroyedContext& Context)
+void UNetActorFactory::SubObjectDetachedFromReplication(const FDetachContext& Context, const FSubObjectDetachContext& SubObjectContext)
 {
-	UEngineReplicationBridge* ActorBridge = CastChecked<UEngineReplicationBridge>(Bridge);
-	UNetDriver* NetDriver = ActorBridge->GetNetDriver();
+	using namespace UE::Net;
 
-	if (Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::DoNotDestroy)
+	if (!Context.DetachedInstance)
 	{
 		return;
 	}
 
-	if (AActor* Actor = Cast<AActor>(Context.DestroyedInstance))
+	if (Context.Reason == EDetachReason::TornOff)
 	{
-		if ((Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff) && !NetDriver->ShouldClientDestroyTearOffActors())
+		return;
+	}
+
+	const bool bIsStable = Context.DetachedInstance->IsNameStableForNetworking();
+	const bool bWillBeDestroyed = !bIsStable;
+
+	if (!bWillBeDestroyed)
+	{
+		return;
+	}
+
+	if (AActor* ActorOwner = Cast<AActor>(SubObjectContext.RootObject))
+	{
+		ActorOwner->OnSubobjectDestroyFromReplication(Context.DetachedInstance);
+	}
+}
+
+void UNetActorFactory::DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext)
+{
+	using namespace UE::Net;
+
+	AActor* Actor = Cast<AActor>(Context.DetachedInstance);
+	if (!Actor)
+	{
+		// Nothing to do since the actor instance has been detached already
+		return;
+	}
+
+	UEngineReplicationBridge* ActorBridge = CastChecked<UEngineReplicationBridge>(Bridge);
+	UNetDriver* NetDriver = ActorBridge->GetNetDriver();
+
+	const bool bIsDynamic = !Actor->IsNameStableForNetworking();
+	const bool bCanBeDestroyed = (bIsDynamic || Context.Reason == EDetachReason::StaticDestroyed) && NetDriver->ShouldClientDestroyActor(Actor);
+
+	if (Context.Reason == EDetachReason::TornOff)
+	{
+		if (!NetDriver->ShouldClientDestroyTearOffActors())
 		{
 			NetDriver->ClientSetActorTornOff(Actor);
 		}
-		else if (EnumHasAnyFlags(Context.DestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote))
+		else if (bCanBeDestroyed)
 		{
-			// Note that subobjects have already been detached by the ReplicationBridge
 			Actor->PreDestroyFromReplication();
 			Actor->Destroy(true);
 		}
-	}	
+	}
+	else if (bCanBeDestroyed)
+	{
+		// Note that subobjects have already been detached by the ReplicationBridge
+		Actor->PreDestroyFromReplication();
+		Actor->Destroy(true);
+	}
 }
 
 TOptional<UNetActorFactory::FWorldInfoData> UNetActorFactory::GetWorldInfo(const FWorldInfoContext& Context) const
@@ -522,10 +639,10 @@ TOptional<UNetActorFactory::FWorldInfoData> UNetActorFactory::GetWorldInfo(const
 	if (!Actor)
 	{
 		// This is typical when an actor has been destroyed locally but not replicated to all clients yet.
-		UE_LOG(
+		UE_LOGF(
 			LogIris,
 			VeryVerbose,
-			TEXT("UNetActorFactory::GetWorldInfo requested for non-existent actor (likely destroyed): %s | NetRefHandle: %s"),
+			"UNetActorFactory::GetWorldInfo requested for non-existent actor (likely destroyed): %ls | NetRefHandle: %ls",
 			*GetNameSafe(Context.Instance),
 			*Context.Handle.ToString());
 		return NullOpt;
@@ -543,20 +660,6 @@ TOptional<UNetActorFactory::FWorldInfoData> UNetActorFactory::GetWorldInfo(const
 	}
 
 	return OutData;
-}
-
-float UNetActorFactory::GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance)
-{
-	using namespace UE::Net;
-
-	const AActor* Actor = Cast<AActor>(RootObjectInstance);
-	if (!Actor)
-	{
-		// Return the CDO default value
-		return AActor::StaticClass()->GetDefaultObject<AActor>()->GetNetUpdateFrequency();
-	}
-
-	return Actor->GetNetUpdateFrequency();
 }
 
  namespace UE::Net

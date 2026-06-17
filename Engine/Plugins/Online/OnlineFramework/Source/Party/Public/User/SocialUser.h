@@ -44,6 +44,7 @@ class USocialUser : public UObject
 
 public:
 	UE_API USocialUser();
+	UE_API ~USocialUser();
 
 	UE_API void RegisterInitCompleteHandler(const FOnNewSocialUserInitialized& OnInitializationComplete);
 	bool IsInitialized() const { return bIsInitialized; }
@@ -146,7 +147,7 @@ public:
 
 	UE_API virtual bool HasBeenInvitedToParty(const FOnlinePartyTypeId& PartyTypeId) const;
 	UE_API bool CanInviteToParty(const FOnlinePartyTypeId& PartyTypeId) const;
-	UE_API bool InviteToParty(const FOnlinePartyTypeId& PartyTypeId, const ESocialPartyInviteMethod InviteMethod = ESocialPartyInviteMethod::Other, const FString& MetaData = FString()) const;
+	UE_API virtual bool InviteToParty(const FOnlinePartyTypeId& PartyTypeId, const ESocialPartyInviteMethod InviteMethod = ESocialPartyInviteMethod::Other, const FString& MetaData = FString()) const;
 
 	UE_API virtual bool BlockUser(ESocialSubsystem Subsystem) const;
 	UE_API virtual bool UnblockUser(ESocialSubsystem Subsystem) const;
@@ -195,7 +196,7 @@ protected:
 	UE_API void NotifyFriendInviteRemoved(ESocialSubsystem SubsystemType);
 	UE_API void NotifyUserUnfriended(ESocialSubsystem SubsystemType);
 
-#if WITH_EDITOR
+#if WITH_EDITOR || !UE_BUILD_SHIPPING
 	UE_API void Debug_RandomizePresence();
 	bool bDebug_IsPresenceArtificial = false;
 	EOnlinePresenceState::Type Debug_RandomPresence;
@@ -251,6 +252,9 @@ protected:
 
 	// This method should be extended in derived classes to asynchronously set up the correct CommonAccount state for the given social user.
 	UE_API virtual TFuture<void> SetupCommonAccount();
+	// This method should be extended in derived classes to make any additional subsystem user info checks needed that might modify the services provider used in GetDisplayName
+	UE_API virtual bool ShouldSpecifyDisplayNameServicesProvider(const FSubsystemUserInfo* SubsystemInfo) const;
+	UE_API virtual UE::Online::EOnlinePlatformType GetDisplayNameOnlinePlatformTypeFromUserPlatform(const FString& UserCurrentPlatformStr) const;
 
 	UE_API bool ShouldReadUserInfoFromOnlineServices() const;
 
@@ -279,6 +283,8 @@ private:
 	TMap<ESocialSubsystem, FSubsystemUserInfo> SubsystemInfoByType;
 
 	TArray<IOnlinePartyJoinInfoConstRef> ReceivedPartyInvites;
+
+	FDelegateHandle OnReadUserInfoV2CVarChanged;
 
 	// Initialization delegates that fire only when a specific user has finishing initializing
 	TArray<FOnNewSocialUserInitialized> UserInitializedEvents;

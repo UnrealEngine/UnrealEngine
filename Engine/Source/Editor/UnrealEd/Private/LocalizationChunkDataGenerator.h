@@ -9,6 +9,8 @@
 #include "HAL/Platform.h"
 #include "Templates/SharedPointer.h"
 
+enum class EGenerateLocResFlags : uint8;
+
 class FLocTextHelper;
 class FName;
 class FSandboxPlatformFile;
@@ -26,6 +28,8 @@ public:
 	//~ IChunkDataGenerator
 	virtual void GenerateChunkDataFiles(const int32 InChunkId, const TSet<FName>& InPackagesInChunk, const ITargetPlatform* TargetPlatform, FSandboxPlatformFile* InSandboxFile, TArray<FString>& OutChunkFilenames) override;
 
+	void GenerateChunkDataFilesForPaths(const int32 InChunkId, const TSet<FName>& InPackagesInChunk, const ITargetPlatform* TargetPlatform, const FString& InLocalizationContentRoot, const FString& InLocalizationMetadataRoot, TArray<FString>& OutChunkFilenames);
+
 private:
 	/** Update CachedLocalizationTargetData if needed */
 	void ConditionalCacheLocalizationTargetData();
@@ -39,8 +43,13 @@ private:
 	/** Complete list of cultures to cook data for, including inferred parent cultures */
 	TArray<FString> AllCulturesToCook;
 
-	/** Cached localization target helpers, to avoid redundant work for each chunk */
-	TArray<TSharedPtr<FLocTextHelper>> CachedLocalizationTargetHelpers;
+	struct FCachedLocalizationTargetData
+	{
+		TSharedPtr<FLocTextHelper> LocTextHelper;
+		EGenerateLocResFlags GenerateLocResFlags = {};
+	};
+	/** Cached localization target data, to avoid redundant work for each chunk */
+	TArray<FCachedLocalizationTargetData> CachedLocalizationTargetData;
 
 	/** Array of potential content roots, including plugins that aren't currently loaded */
 	TArray<FString> AllPotentialContentRoots;

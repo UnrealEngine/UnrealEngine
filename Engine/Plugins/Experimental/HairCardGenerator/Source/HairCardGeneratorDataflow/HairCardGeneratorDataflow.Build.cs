@@ -20,7 +20,7 @@ namespace UnrealBuildTool.Rules
 					"DataflowCore",
 					"DataflowEngine",
 					"DataflowEditor",
-					"DataflowNodes",
+					"DataflowEnginePlugin",
 					"HairStrandsCore",
 					"HairStrandsDataflow",
 					"HairStrandsEditor",

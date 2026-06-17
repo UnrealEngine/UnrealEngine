@@ -19,6 +19,7 @@
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "InstanceDataPackers/PCGInstanceDataPackerBase.h"
 #include "MeshSelectors/PCGMeshSelectorByAttribute.h"
+#include "MeshSelectors/PCGMeshSelectorPrimitiveData.h"
 #include "MeshSelectors/PCGMeshSelectorWeighted.h"
 
 #include "ShaderCompilerCore.h"
@@ -100,9 +101,54 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGStaticMeshSpawnerKernel::ComputeOut
 				}
 			}
 		}
+		else if (UPCGMeshSelectorPrimitiveData* SelectorPrimitiveData = Cast<UPCGMeshSelectorPrimitiveData>(SMSettings->MeshSelectorParameters))
+		{
+			TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
+			FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr;
+
+			// Collect output string keys from primitive table.
+			const int32 PrimitiveTableIndex = InBinding->GetFirstInputDataIndex(this, PCGStaticMeshSpawnerKernelConstants::PrimitiveTablePinLabel);
+			const bool bIndexValid = InBinding->GetInputDataCollection().TaggedData.IsValidIndex(PrimitiveTableIndex);
+			const UPCGParamData* PrimitiveData = bIndexValid ? Cast<UPCGParamData>(InBinding->GetInputDataCollection().TaggedData[PrimitiveTableIndex].Data) : nullptr;
+			const UPCGMetadata* PrimitiveMetadata = PrimitiveData ? PrimitiveData->ConstMetadata() : nullptr;
+
+			if (!PrimitiveMetadata)
+			{
+				PCG_KERNEL_VALIDATION_ERR(Context, SMSettings, LOCTEXT("NoPrimitiveData", "No primitive table data found, no primitives will spawn."));
+				return OutDataDesc;
+			}
+
+			const FPCGMetadataAttributeBase* MeshAttributeBase = PrimitiveMetadata->GetConstAttribute(SelectorPrimitiveData->MeshAttribute);
+			const bool bIsString = MeshAttributeBase && MeshAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FString>::Id;
+			const bool bIsSoftObjectPath = MeshAttributeBase && MeshAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FSoftObjectPath>::Id;
+			if (!MeshAttributeBase || (!bIsString && !bIsSoftObjectPath))
+			{
+				PCG_KERNEL_VALIDATION_WARN(Context, SMSettings,
+					FText::Format(LOCTEXT("MeshAttributeInvalid", "Mesh attribute {0} not found in primitive table data, or is not of required type Soft Object Path or String."), FText::FromName(SelectorPrimitiveData->MeshAttribute)));
+				return OutDataDesc;
+			}
+
+			const FPCGMetadataAttribute<FString>* MeshAttributeString = bIsString ? static_cast<const FPCGMetadataAttribute<FString>*>(MeshAttributeBase) : nullptr;
+			const FPCGMetadataAttribute<FSoftObjectPath>* MeshAttributeSoftObjectPath = bIsSoftObjectPath ? static_cast<const FPCGMetadataAttribute<FSoftObjectPath>*>(MeshAttributeBase) : nullptr;
+
+			const int32 NumPrimitiveDataElements = PrimitiveMetadata->GetItemCountForChild();
+
+			for (int32 TableIndex = 0; TableIndex < NumPrimitiveDataElements; ++TableIndex)
+			{
+				const PCGMetadataValueKey ValueKey = MeshAttributeString ? MeshAttributeString->GetValueKey(TableIndex) : MeshAttributeSoftObjectPath->GetValueKey(TableIndex);
+				const FString MeshPath = MeshAttributeString ? MeshAttributeString->GetValue(TableIndex) : MeshAttributeSoftObjectPath->GetValue(TableIndex).ToString();
+				const int32 StringKey = InBinding->GetStringTable().IndexOfByKey(MeshPath);
+				UniqueStringKeys.AddUnique(StringKey);
+			}
+
+			for (FPCGDataDesc& DataDesc : OutDataDesc->GetDataDescriptionsMutable())
+			{
+				DataDesc.AddAttribute(FPCGKernelAttributeKey(SMSettings->OutAttributeName, EPCGKernelAttributeType::StringKey), InBinding, &UniqueStringKeys);
+			}
+		}
 		else if (SMSettings->MeshSelectorParameters)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Mesh selector not supported by GPU Static Mesh Spawner: %s"), *SMSettings->MeshSelectorParameters->GetName());
+			UE_LOGF(LogPCG, Error, "Mesh selector not supported by GPU Static Mesh Spawner: %ls", *SMSettings->MeshSelectorParameters->GetName());
 		}
 
 		// Allocate bounds if the spawner will write more than one unique value for the mesh bounds.
@@ -122,6 +168,19 @@ int UPCGStaticMeshSpawnerKernel::ComputeThreadCount(const UPCGDataBinding* InBin
 }
 
 #if WITH_EDITOR
+FString UPCGStaticMeshSpawnerKernel::GetCookedSource(FPCGGPUCompilationContext& InOutContext) const
+{
+	FString SourceFile;
+	ensure(LoadShaderSourceFile(GetSourceFilePath(), EShaderPlatform::SP_PCD3D_SM5, &SourceFile, nullptr));
+
+	TMap<FString, FStringFormatArg> Defines =
+	{
+		{ TEXT("ProduceOutputPoints"), GetProduceOutputPoints() ? 1 : 0 },
+	};
+
+	return FString::Format(*SourceFile, Defines);
+}
+
 void UPCGStaticMeshSpawnerKernel::CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
 {
 	Super::CreateAdditionalInputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
@@ -137,8 +196,15 @@ void UPCGStaticMeshSpawnerKernel::CreateAdditionalOutputDataInterfaces(FPCGGPUCo
 
 	UPCGInstanceDataInterface* InstanceDI = InOutContext.NewObject_AnyThread<UPCGInstanceDataInterface>(InObjectOuter);
 	InstanceDI->SetProducerKernel(this);
-	InstanceDI->InputPinProvidingData = PCGPinConstants::DefaultInputLabel;
+	InstanceDI->SetInputPinProvidingData(PCGPinConstants::DefaultInputLabel);
+	InstanceDI->SetCullingCellExtent(GetTargetCullingGridSize());
 	OutDataInterfaces.Add(InstanceDI);
+}
+
+bool UPCGStaticMeshSpawnerKernel::UploadInputPinDataToGPU(FName InPinLabel) const
+{
+	// Primitive table is not actually needed on GPU, is only used statically on CPU for scheduling and primitive setup.
+	return InPinLabel != PCGStaticMeshSpawnerKernelConstants::PrimitiveTablePinLabel;
 }
 #endif
 
@@ -164,12 +230,23 @@ void UPCGStaticMeshSpawnerKernel::GetKernelAttributeKeys(TArray<FPCGKernelAttrib
 void UPCGStaticMeshSpawnerKernel::GetInputPins(TArray<FPCGPinProperties>& OutPins) const
 {
 	OutPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point);
+
+	// Used to receive analysis data when using by-attribute spawning.
 	OutPins.Emplace(PCGStaticMeshSpawnerKernelConstants::InstanceCountsPinLabel, bUseRawInstanceCountsBuffer ? FPCGDataTypeInfoRawBuffer::AsId() : FPCGDataTypeInfoParam::AsId());
+
+	// Used when spawning from primitive table. This data is not actually used by the kernel/on the GPU.
+	OutPins.Emplace(PCGStaticMeshSpawnerKernelConstants::PrimitiveTablePinLabel, FPCGDataTypeInfoParam::AsId());
+
+	// Used to receive per-culling-cell min/max position data.
+	OutPins.Emplace(PCGStaticMeshSpawnerKernelConstants::CullingCellMinMaxPositionsPinLabel, FPCGDataTypeInfoRawBuffer::AsId());
 }
 
 void UPCGStaticMeshSpawnerKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const
 {
-	OutPins.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Point);
+	if (GetProduceOutputPoints())
+	{
+		OutPins.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Point);
+	}
 }
 
 #if WITH_EDITOR
@@ -205,10 +282,10 @@ bool UPCGStaticMeshSpawnerKernel::PerformStaticValidation()
 			}
 		}
 	}
-	else if (!SMSettings->MeshSelectorParameters || !SMSettings->MeshSelectorParameters->IsA<UPCGMeshSelectorByAttribute>())
+	else if (!SMSettings->MeshSelectorParameters || (!SMSettings->MeshSelectorParameters->IsA<UPCGMeshSelectorByAttribute>() && !SMSettings->MeshSelectorParameters->IsA<UPCGMeshSelectorPrimitiveData>()))
 	{
 #if PCG_KERNEL_LOGGING_ENABLED
-		AddStaticLogEntry(LOCTEXT("InvalidMeshSelector", "Currently GPU Static Mesh Spawner nodes must use PCGMeshSelectorWeighted or UPCGMeshSelectorByAttribute as the mesh selector type."), EPCGKernelLogVerbosity::Error);
+		AddStaticLogEntry(LOCTEXT("InvalidMeshSelector", "Currently GPU Static Mesh Spawner nodes must use PCGMeshSelectorWeighted or UPCGMeshSelectorByAttribute or UPCGMeshSelectorPrimitiveData as the mesh selector type."), EPCGKernelLogVerbosity::Error);
 #endif
 		return false;
 	}

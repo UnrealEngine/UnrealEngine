@@ -45,10 +45,15 @@ FLinearColor UMovieGraphAvidDNxHRNode::GetNodeTitleColor() const
 
 FSlateIcon UMovieGraphAvidDNxHRNode::GetIconAndTint(FLinearColor& OutColor) const
 {
-	static const FSlateIcon AvidDNxHRIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Cinematics");
+	static const FSlateIcon AvidDNxHRIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderMovieFile");
 
 	OutColor = FLinearColor::White;
 	return AvidDNxHRIcon;
+}
+
+FText UMovieGraphAvidDNxHRNode::GetBasicConfigShortDisplayName() const
+{
+	return NSLOCTEXT("MovieGraphNodes", "BasicConfigShortName_AVID", "AVID");
 }
 #endif // WITH_EDITOR
 
@@ -119,7 +124,7 @@ bool UMovieGraphAvidDNxHRNode::Initialize_EncodeThread(MovieRenderGraph::IVideoC
 	const FAvidWriter* CodecWriter = static_cast<FAvidWriter*>(InWriter);
 	if(!CodecWriter->Writer->Initialize())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to initialize Avid DNxHR writer."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to initialize Avid DNxHR writer.");
 		return false;
 	}
 	

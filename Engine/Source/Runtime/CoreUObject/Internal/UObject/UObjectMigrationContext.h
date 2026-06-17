@@ -60,6 +60,12 @@ UE_API const TCHAR* ToString(EObjectMigrationSendType Value);
 /** Structure that holds context for what we're intending to do during migration */
 struct FUObjectMigrationContext final
 {
+	struct FMigratedObjectStatus
+	{
+		FRemoteServerId OwningServerId;
+		EResidence Residence = EResidence::Local;
+	};
+
 	/** The Object that is being migrated, it may not be the top-level UObject */
 	FRemoteObjectId ObjectId;
 
@@ -69,20 +75,39 @@ struct FUObjectMigrationContext final
 	/** The (New) Owner of the ObjectId as a result of this migration */
 	FRemoteServerId OwnerServerId;
 
-	/** The Server that this Object's Physics reside on */
-	FRemoteServerId PhysicsServerId;
-
-	/** The Local Island Index the Object belongs to for Physics */
-	uint32 PhysicsLocalIslandId;
-
 	/** Which side of the migration does this context apply to? Sending or Receiving? */
 	EObjectMigrationSide MigrationSide = EObjectMigrationSide::Receive;
 
 	/** If valid, the request id of the multi-server commit */
 	FRemoteTransactionId MultiServerCommitRequestId;
 
+	/** Maps remote object Ids to the ownership status on the current server (true means the object was owned by the MigrationSide at the moment the object's data was migrated) */
+	mutable TMap<FRemoteObjectId, FMigratedObjectStatus> CachedObjectStatus;
+
 	/** Are the values of this context valid? */
 	UE_API bool IsValid() const;
+
+	UE_API void CacheObjectStatus(const struct FRemoteObjectData& ObjectData);
+	UE_API const FMigratedObjectStatus& CacheObjectStatus(FRemoteObjectId InObjectId) const;
+
+	inline bool IsOwned(FRemoteObjectId InObjectId) const
+	{
+		return CachedObjectStatus.FindChecked(InObjectId).OwningServerId.IsLocal();
+	}
+
+	inline EResidence GetResidence(FRemoteObjectId InObjectId) const
+	{
+		return CachedObjectStatus.FindChecked(InObjectId).Residence;
+	}
+
+	inline FRemoteServerId TryGetOwningServerId(FRemoteObjectId InObjectId) const
+	{
+		if (FMigratedObjectStatus* Status = CachedObjectStatus.Find(InObjectId))
+		{
+			return Status->OwningServerId;
+		}
+		return FRemoteServerId();
+	}
 
 	/**
 	* During migration, figure out the role of the object being received

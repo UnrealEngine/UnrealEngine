@@ -98,7 +98,7 @@ TSharedPtr<FInternetAddr> GetAddressFromStringWithPort(FStringView Text)
 	{
 		if (PortStartIndex == 0)
 		{
-			UE_LOG(LogSockets, Warning, TEXT("Could not serialize %.*s, it is missing the <Addr>: prefix."),
+			UE_LOGF(LogSockets, Warning, "Could not serialize %.*ls, it is missing the <Addr>: prefix.",
 				Text.Len(), Text.GetData());
 			return TSharedPtr<FInternetAddr>();
 		}
@@ -109,7 +109,7 @@ TSharedPtr<FInternetAddr> GetAddressFromStringWithPort(FStringView Text)
 	}
 	if (PortValue < 0)
 	{
-		UE_LOG(LogSockets, Warning, TEXT("Could not serialize %.*s, it is missing the :<Port> suffix."),
+		UE_LOGF(LogSockets, Warning, "Could not serialize %.*ls, it is missing the :<Port> suffix.",
 			Text.Len(), Text.GetData());
 		return TSharedPtr<FInternetAddr>();
 	}

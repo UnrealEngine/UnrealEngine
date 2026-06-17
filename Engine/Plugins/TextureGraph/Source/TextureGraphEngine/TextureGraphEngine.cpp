@@ -116,7 +116,7 @@ TextureGraphEngine::TextureGraphEngine(bool bInIsTestMode) :
 	RenderDocMgrObj(nullptr),
 	bIsTestMode(bInIsTestMode)
 {
-	UE_LOG(LogTextureGraphEngine, Log, TEXT("Initialising the TextureGraphEngine!"));
+	UE_LOGF(LogTextureGraphEngine, Log, "Initialising the TextureGraphEngine!");
 
 	if (bIsTestMode)
 	{
@@ -206,7 +206,7 @@ TextureGraphEngine::~TextureGraphEngine()
 
 	DeviceManagerObj = nullptr;
 
-	UE_LOG(LogTextureGraphEngine, Log, TEXT("Destroying the TextureGraphEngine!"));
+	UE_LOGF(LogTextureGraphEngine, Log, "Destroying the TextureGraphEngine!");
 	
 	/// Notify the world engine is destroyed
 	if (GObserverSource)
@@ -244,7 +244,7 @@ void TextureGraphEngine::DoneTests()
 
 	// Currently we're only supporting editor only 
 #if WITH_EDITOR
-	if (!GEditor)
+	if (!GEditor || !GInstance || !GInstance->bIsEngineInitDone)
 		return;
 		
 	bGIsEngineDestroying = true;
@@ -294,7 +294,7 @@ void TextureGraphEngine::SetRunEngine()
 
 bool TextureGraphEngine::BlockCommandlets()
 {
-	return !CVarAllowTextureGraphInCommandlets.GetValueOnAnyThread()
+	return (IsRunningCookCommandlet() || IsRunningDLCCookCommandlet() || !CVarAllowTextureGraphInCommandlets.GetValueOnAnyThread())
 	#if WITH_EDITOR
 		&& !(GEditor && FSlateApplication::IsInitialized() && FApp::CanEverRender())
 	#endif
@@ -304,7 +304,7 @@ bool TextureGraphEngine::BlockCommandlets()
 void TextureGraphEngine::FirstRunInit()
 {
 	check(IsInGameThread());
-	UE_LOG(LogTextureGraphEngine, Log, TEXT("Setting TextureGraphEngine to run mode = true!"));
+	UE_LOGF(LogTextureGraphEngine, Log, "Setting TextureGraphEngine to run mode = true!");
 	
 	bRunEngine = true;
 	

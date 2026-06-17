@@ -14,10 +14,10 @@
 
 struct FMetalHitGroupSystemParameters
 {	
+	FHitGroupSystemRootConstants RootConstants;
+	
 	uint32 BindlessHitGroupSystemIndexBuffer;
 	uint32 BindlessHitGroupSystemVertexBuffer;
-	
-	FHitGroupSystemRootConstants RootConstants;
 };
 
 class FMetalRayTracingGeometry : public FRHIRayTracingGeometry
@@ -28,9 +28,13 @@ public:
 
 	void ReleaseUnderlyingResource();
 	void ReleaseDescriptors();
+
+	uint64 GetGPUAddress() const;
 	
 	/** FRHIRayTracingGeometry Interface */
-	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override { return GetGPUAddress(); }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** FRHIRayTracingGeometry Interface */
 
 	void Swap(FMetalRayTracingGeometry& Other);
@@ -89,10 +93,11 @@ public:
 
 	inline const FRayTracingSceneInitializer& GetInitializer() const override final { return Initializer; }
 
-	// Unique list of geometries referenced by all instances in this scene.
-	// Any referenced geometry is kept alive while the scene is alive.
-	TArray<TRefCountPtr<FRHIRayTracingGeometry>> ReferencedGeometries;
-	
+	using FRHIRayTracingAccelerationStructure::SizeInfo;
+	using FRHIRayTracingScene::ReferencedGeometries;
+	using FRHIRayTracingScene::ReferencedBuffers;
+	using FRHIRayTracingScene::SetReferencedResources;
+
 	FMetalAccelerationStructure* GetAccelerationStructure()
 	{
 		check(AccelerationStructureBuffer && AccelerationStructureBuffer->AccelerationStructure);

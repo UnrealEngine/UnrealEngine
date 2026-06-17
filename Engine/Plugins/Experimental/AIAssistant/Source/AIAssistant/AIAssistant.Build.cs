@@ -17,6 +17,7 @@ public class AIAssistant : ModuleRules
 		
 		PublicIncludePaths.AddRange(
 			new string[] {
+				ModuleDirectory + "/Public",
 			}
 			);
 				
@@ -31,6 +32,7 @@ public class AIAssistant : ModuleRules
 			new string[]
 			{
 				"Core",
+				"ToolsetRegistry",
 			}
 			);
 			
@@ -48,6 +50,7 @@ public class AIAssistant : ModuleRules
 				"DeveloperSettings",
 				"Json",
 				"JsonUtilities",
+				"JsonUtilitiesEditor",
 				"EditorSubsystem",
 				"HTTP",
                 "EditorScriptingUtilities",

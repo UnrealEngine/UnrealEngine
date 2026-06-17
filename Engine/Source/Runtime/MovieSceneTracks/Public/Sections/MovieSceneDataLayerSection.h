@@ -4,7 +4,6 @@
 
 #include "CoreTypes.h"
 #include "UObject/ObjectMacros.h"
-#include "WorldPartition/DataLayer/ActorDataLayer.h"
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "EntitySystem/IMovieSceneEntityProvider.h"
 #include "MovieSceneSection.h"

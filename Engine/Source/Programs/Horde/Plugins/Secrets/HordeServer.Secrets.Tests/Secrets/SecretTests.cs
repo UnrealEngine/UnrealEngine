@@ -57,10 +57,9 @@ namespace HordeServer.Tests.Secrets
 		}
 
 		[TestMethod]
-		[ExpectedException(typeof(InvalidCastException))]
 		public async Task GetSecretWithInvalidConfigAsync()
 		{
-			_ = await s_secretCollection.GetAsync(new SecretId(), new BuildConfig());
+			await Assert.ThrowsExactlyAsync<InvalidCastException>(async () => _ = await s_secretCollection.GetAsync(new SecretId(), new BuildConfig()));
 		}
 	}
 }

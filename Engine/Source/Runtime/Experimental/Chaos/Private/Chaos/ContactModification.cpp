@@ -146,13 +146,11 @@ namespace Chaos
 
 	void FContactPairModifier::GetWorldContactLocations(int32 ContactPointIdx, FVec3& OutLocation0, FVec3& OutLocation1) const
 	{
-		Constraint->SetModifierApplied();
-
 		const FRigidTransform3& ShapeTransform0 = Constraint->GetShapeWorldTransform0();
 		const FRigidTransform3& ShapeTransform1 = Constraint->GetShapeWorldTransform1();
 
 		TArrayView<FManifoldPoint> ManifoldPoints = Constraint->GetManifoldPoints();
-		FManifoldPoint& ManifoldPoint = ManifoldPoints[ContactPointIdx];
+		const FManifoldPoint& ManifoldPoint = ManifoldPoints[ContactPointIdx];
 		OutLocation0 = ShapeTransform0.TransformPositionNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactPoints[0]));
 		OutLocation1 = ShapeTransform1.TransformPositionNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactPoints[1]));
 	}
@@ -181,6 +179,24 @@ namespace Chaos
 		Constraint->ResetSavedManifoldPoints();
 
 		Modifier->MarkConstraintForManifoldUpdate(*Constraint);
+	}
+
+	void FContactPairModifier::ModifyEnablePositionSolve(bool bEnable, int32 ContactPointIdx)
+	{
+		Constraint->SetManifoldPointPositionSolveEnabled(ContactPointIdx, bEnable);
+		Constraint->SetModifierApplied();
+	}
+
+	void FContactPairModifier::ModifyEnableVelocitySolve(bool bEnable, int32 ContactPointIdx)
+	{
+		Constraint->SetManifoldPointVelocitySolveEnabled(ContactPointIdx, bEnable);
+		Constraint->SetModifierApplied();
+	}
+
+	void FContactPairModifier::ModifyEnableFriction(bool bEnable, int32 ContactPointIdx)
+	{
+		Constraint->SetManifoldPointFrictionEnabled(ContactPointIdx, bEnable);
+		Constraint->SetModifierApplied();
 	}
 
 	FReal FContactPairModifier::GetRestitution() const
@@ -537,6 +553,20 @@ namespace Chaos
 	{
 		Constraint->DisableManifoldPoint(ContactPointIdx);
 	}
+
+	int32 FContactPairModifier::AddContact(const FVec3& WorldPos0, const FVec3& WorldPos1, const FVec3& WorldNormal) const
+	{
+		FContactPointf ContactPoint;
+		ContactPoint.ShapeContactPoints[0] = Constraint->GetShapeWorldTransform0().InverseTransformPositionNoScale(WorldPos0);
+		ContactPoint.ShapeContactPoints[1] = Constraint->GetShapeWorldTransform1().InverseTransformPositionNoScale(WorldPos1);
+		ContactPoint.ShapeContactNormal = Constraint->GetShapeWorldTransform1().InverseTransformVectorNoScale(WorldNormal);
+		ContactPoint.Phi = FRealSingle(FVec3::DotProduct(WorldPos0 - WorldPos1, WorldNormal));
+	
+		int32 ContactIndex = Constraint->AddManifoldPoint(ContactPoint);
+		Constraint->SetModifierApplied();
+		return ContactIndex;
+	}
+
 
 	const FPBDCollisionConstraintContainerCookie& FContactPairModifier::GetConstraintContainerCookie() const
 	{

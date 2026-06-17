@@ -39,6 +39,7 @@ namespace NiagaraDecalRendererPropertiesLocal
 		{
 			return;
 		}
+		Props->InitRendererBaseBindings();
 		Props->PositionBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_POSITION);
 		Props->DecalOrientationBinding.Setup(UNiagaraDecalRendererProperties::GetDecalOrientationVariable(), UNiagaraDecalRendererProperties::GetDecalOrientationVariable());
 		Props->DecalSizeBinding.Setup(UNiagaraDecalRendererProperties::GetDecalSizeVariable(), UNiagaraDecalRendererProperties::GetDecalSizeVariable());
@@ -313,12 +314,18 @@ void UNiagaraDecalRendererProperties::GetRendererFeedback(const FVersionedNiagar
 TArray<FNiagaraVariable> UNiagaraDecalRendererProperties::GetBoundAttributes() const
 {
 	TArray<FNiagaraVariable> BoundAttributes = Super::GetBoundAttributes();
-	BoundAttributes.Reserve(BoundAttributes.Num() + MaterialParameters.AttributeBindings.Num());
+	BoundAttributes.Reserve(BoundAttributes.Num() + MaterialParameters.AttributeBindings.Num() + 1);
 
 	for (const FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
 	{
 		BoundAttributes.AddUnique(MaterialParamBinding.GetParamMapBindableVariable());
 	}
+
+	if (MaterialParameterBinding.IsSetToDefault() == false)
+	{
+		BoundAttributes.AddUnique(MaterialParameterBinding.AliasedParameter);
+	}
+
 	return BoundAttributes;
 }
 

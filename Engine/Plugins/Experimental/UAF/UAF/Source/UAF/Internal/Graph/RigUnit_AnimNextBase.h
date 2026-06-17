@@ -7,7 +7,10 @@
 #include "AnimNextExecuteContext.h"
 #include "RigUnit_AnimNextBase.generated.h"
 
-USTRUCT(meta=(ExecuteContext="FAnimNextExecuteContext"))
+/*
+ * base class for all UAF rigvm nodes
+ */
+USTRUCT(meta=(ExecuteContext="FAnimNextExecuteContext", DocumentationPolicy = "Strict"))
 struct FRigUnit_AnimNextBase : public FRigVMStruct
 {
 	GENERATED_BODY()

@@ -7,7 +7,7 @@
 #include "UObject/ObjectMacros.h"
 #include "Engine/EngineTypes.h"
 #include "Components/SceneComponent.h"
-#include "PSOPrecache.h"
+#include "PSOPrecacheComponent.h"
 
 #include "DecalComponent.generated.h"
 
@@ -125,11 +125,6 @@ public:
 	ENGINE_API virtual class UMaterialInstanceDynamic* CreateDynamicMaterialInstance();
 
 public:
-#if UE_WITH_PSO_PRECACHING
-	/** Atomic int used to track the last PSO precache events */
-	std::atomic<int> LatestPSOPrecacheJobSetCompleted = 0;
-	int32 LatestPSOPrecacheJobSet = 0;
-#endif
 
 	/** The decal proxy. */
 	FDeferredDecalProxy* SceneProxy;
@@ -146,9 +141,15 @@ protected:
 
 	/** Called when the life span of the decal has been exceeded */
 	ENGINE_API virtual void LifeSpanCallback();
+		
+	/** All PSO related data for the component */
+	FPSOPrecacheComponentData PSOPrecacheComponentData;
 
 public:
-	
+		
+	/** Get the PSO precaching data */
+	FPSOPrecacheComponentData& GetPSOPrecacheComponentData() { return PSOPrecacheComponentData; }
+
 	ENGINE_API void SetLifeSpan(const float LifeSpan);
 
 	/**

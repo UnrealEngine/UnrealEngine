@@ -92,7 +92,7 @@ public:
 
 public:
 
-	virtual ~TJsonWriter() { }
+	virtual ~TJsonWriter() = default;
 
 	inline int32 GetIndentLevel() const { return IndentLevel; }
 
@@ -754,13 +754,9 @@ public:
 
 	virtual bool Close() override
 	{
-		OutString->Reset(Bytes.Num()/sizeof(CharType));
-		for (int32 i = 0; i < Bytes.Num(); i+=sizeof(CharType))
-		{
-			CharType* Char = static_cast<CharType*>(static_cast<void*>(&Bytes[i]));
-			*OutString += *Char;
-		}
-
+		// This makes the slightly questionable assumption that the Bytes array does actually contain a string of contiguous CharType
+		OutString->Reset(Bytes.Num() / sizeof(CharType));
+		OutString->AppendChars((const CharType*)Bytes.GetData(), Bytes.Num() / sizeof(CharType));
 		return TJsonWriter<CharType, PrintPolicy>::Close();
 	}
 

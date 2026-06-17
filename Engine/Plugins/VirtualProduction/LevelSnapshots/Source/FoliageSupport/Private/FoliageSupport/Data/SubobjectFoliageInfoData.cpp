@@ -44,7 +44,7 @@ UFoliageType* UE::LevelSnapshots::Foliage::Private::FSubobjectFoliageInfoData::F
 {
 	if (UObject* FoundObject = StaticFindObjectFast(nullptr, Outer, SubobjectName))
 	{
-		UE_CLOG(FoundObject->GetClass() != Class, LogLevelSnapshots, Warning, TEXT("Name collision for foliage type %s"), *FoundObject->GetPathName());
+		UE_CLOGF(FoundObject->GetClass() != Class, LogLevelSnapshots, Warning, "Name collision for foliage type %ls", *FoundObject->GetPathName());
 		return Cast<UFoliageType>(FoundObject);
 	}
 
@@ -70,7 +70,7 @@ bool UE::LevelSnapshots::Foliage::Private::FSubobjectFoliageInfoData::ApplyToFol
 		; ensureMsgf(MeshFoliageType, TEXT("Only static mesh foliage is supported right now")))
 	{
 		// There used to be a bug where the asset registry was not aware
-		UE_CLOG(!MeshFoliageType->Mesh, LogLevelSnapshots, Error, TEXT("Reference to foliage mesh was corrupted."));
+		UE_CLOGF(!MeshFoliageType->Mesh, LogLevelSnapshots, Error, "Reference to foliage mesh was corrupted.");
 		return MeshFoliageType->Mesh != nullptr;
 	}
 

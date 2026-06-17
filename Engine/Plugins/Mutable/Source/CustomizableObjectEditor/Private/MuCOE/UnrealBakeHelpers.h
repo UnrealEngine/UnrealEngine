@@ -9,6 +9,7 @@
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
+#include "MuCOE/CustomizableObjectInstanceBakingUtils.h"
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
@@ -25,17 +26,16 @@ class FUnrealBakeHelpers
 {
 public:
 
-	static UE_API UObject* BakeHelper_DuplicateAsset(UObject* Object, const FString& ObjName, const FString& PkgName,
-											  TMap<UObject*, UObject*>* ReplacementMap, const bool bGenerateConstantMaterialInstances,
-											  const EPackageSaveResolutionType SaveResolutionType);
+	static UE_API UObject* BakeHelper_DuplicateAsset(UObject* Object,
+											  TMap<UObject*, UObject*>* ReplacementMap, const bool bGenerateConstantMaterialInstances, FResourceBakingData& InOutPackageData);
 
 	/**
 	 * Duplicates a texture asset. Duplicates Mutable and non Mutable textures.
 	 *
 	 * @param OrgTex Original source texture from which a Mutable texture has been generated. Only required when SrcTex is a Mutable texture.
 	 */
-	static UE_API UTexture2D* BakeHelper_CreateAssetTexture(UTexture2D* SourceTexture, const FString& TexObjName, const FString& TexPkgName, const UTexture* OrgTex,
-													 TMap<UObject*, UObject*>* ReplacementMap, const EPackageSaveResolutionType SaveResolutionType);
+	static UE_API UTexture2D* BakeHelper_CreateAssetTexture(UTexture2D* SourceTexture, const UTexture* OrgTex,
+													 TMap<UObject*, UObject*>* ReplacementMap, FResourceBakingData& InOutPackageData);
 
 	template<typename MaterialType>
 	static void CopyAllMaterialParameters(MaterialType& DestMaterial, UMaterialInterface& OriginMaterial, const TMap<int32, UTexture*>& TextureReplacementMap)

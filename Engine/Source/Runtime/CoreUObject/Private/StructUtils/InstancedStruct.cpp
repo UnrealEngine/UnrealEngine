@@ -9,10 +9,7 @@
 #include "UObject/CoreRedirects.h"
 
 #if WITH_EDITOR
-#include "Serialization/MemoryReader.h"
-#include "Serialization/MemoryWriter.h"
-#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
-#include "StructUtils/UserDefinedStruct.h"
+#include "StructUtils/StructReinstancer.h"
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedStruct)
@@ -126,6 +123,46 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 {
 	Ar.UsingCustomVersion(GInstancedStructCustomVersion.GUID);
 
+	const bool bValidDefaults = DefaultsStruct && DefaultsStruct->IsChildOf(FInstancedStruct::StaticStruct());
+	const FInstancedStruct* DefaultInstancedStruct = bValidDefaults ? static_cast<const FInstancedStruct*>(Defaults) : nullptr;
+
+	auto SerializeWithDefaults = [Self = this, &Ar, DefaultInstancedStruct](UScriptStruct* ScriptStruct)
+		{
+			const bool bDuplicate = (0 != (Ar.GetPortFlags() & PPF_Duplicate));
+			const bool bSavingLoading = (Ar.IsSaving() || Ar.IsLoading());
+			const bool bUseDefaults = !bDuplicate
+				&& bSavingLoading
+				&& !Ar.IsCooking()
+				&& !Ar.WantBinaryPropertySerialization();
+
+			if (bUseDefaults)
+			{
+				const bool bSameStruct = DefaultInstancedStruct && DefaultInstancedStruct->GetScriptStruct() == ScriptStruct;
+				if (bSameStruct)
+				{
+					// Use the parent Defaults
+					ScriptStruct->SerializeItem(Ar, Self->GetMutableMemory(), DefaultInstancedStruct->GetMemory());
+				}
+				else
+				{
+					// Create a temporary struct on the stack. The struct has default values.
+					const int32 MinAlignment = ScriptStruct->GetMinAlignment();
+					const int32 RequiredSize = ScriptStruct->GetStructureSize();
+					TArray<uint8, TInlineAllocator<64>> TmpMemoryBuffer;
+					TmpMemoryBuffer.SetNumUninitialized(FMath::Max(1, RequiredSize) + FMath::Max(0, MinAlignment - (int32)MIN_ALIGNMENT));
+					void* TempMemory = Align(TmpMemoryBuffer.GetData(), MinAlignment);
+					ScriptStruct->InitializeStruct(TempMemory);
+					ScriptStruct->SerializeItem(Ar, Self->GetMutableMemory(), TempMemory);
+					ScriptStruct->DestroyStruct(TempMemory);
+				}
+			}
+			else
+			{
+				// Serialize without defaults
+				ScriptStruct->SerializeItem(Ar, Self->GetMutableMemory(), nullptr);
+			}
+		};
+
 	if (Ar.IsLoading())
 	{
 		const int32 CustomVersion = Ar.CustomVer(GInstancedStructCustomVersion.GUID);
@@ -148,18 +185,46 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 		}
 	}
 
-	if (Ar.IsLoading())
+	if (Ar.IsCountingMemory() || Ar.IsModifyingWeakAndStrongReferences() || Ar.IsObjectReferenceCollector())
+	{
+		// Report type
+		Ar << ScriptStruct;
+
+		// Report value
+		if (ScriptStruct != nullptr && ensureMsgf(GetMutableMemory() != nullptr, TEXT("A valid script struct should always have allocated memory")))
+		{
+			SerializeWithDefaults(ConstCast(ScriptStruct));
+		}
+	}
+	else if (Ar.IsLoading())
 	{
 		// UScriptStruct type
-		UScriptStruct* SerializedScriptStruct = nullptr;
+		TObjectPtr<UScriptStruct> SerializedScriptStruct = nullptr;
 		Ar << SerializedScriptStruct;
 		if (SerializedScriptStruct)
 		{
+#if WITH_EDITOR
+			// During reinstantiation, the serialized struct can be the the duplicated struct.
+			//Replace it with the new version.
+			if (const UE::StructUtils::FStructReinstancer* Reinstancer = UE::StructUtils::FStructReinstancer::GetInstance();
+				Reinstancer && Reinstancer->IsSerializingForReinstantiation())
+			{
+				if (const UScriptStruct* CompiledStruct = Reinstancer->GetCompiledReinstantingStruct(SerializedScriptStruct))
+				{
+					SerializedScriptStruct = const_cast<UScriptStruct*>(CompiledStruct);
+				}
+			}
+#endif
+
 			Ar.Preload(SerializedScriptStruct);
 		}
 
-		// Initialize only if the type changes.
-		if (ScriptStruct != SerializedScriptStruct)
+		// Create a new one using the struct default values.
+		if (DefaultInstancedStruct && SerializedScriptStruct && SerializedScriptStruct->IsChildOf(DefaultInstancedStruct->GetScriptStruct()))
+		{
+			InitializeAs(SerializedScriptStruct, DefaultInstancedStruct->GetMemory());
+		}
+		else
 		{
 			InitializeAs(SerializedScriptStruct);
 		}
@@ -175,7 +240,7 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 			// In this case we manually seek in the archive to skip its serialized content. 
 			// We don't want to rely on TaggedSerialization that will mark an error in the archive that
 			// may cause other serialization to fail (e.g. FArchive& operator<<(FArchive& Ar, TArray& A))
-			UE_LOG(LogCore, Warning, TEXT("Unable to find serialized UScriptStruct -> Advance %u bytes in the archive and reset to empty FInstancedStruct. SerializedProperty:%s LinkerRoot:%s"),
+			UE_LOGF(LogCore, Warning, "Unable to find serialized UScriptStruct -> Advance %u bytes in the archive and reset to empty FInstancedStruct. SerializedProperty:%ls LinkerRoot:%ls",
 				SerialSize,
 				*GetPathNameSafe(Ar.GetSerializedProperty()),
 				Ar.GetLinker() ? *GetPathNameSafe(Ar.GetLinker()->LinkerRoot) : TEXT("NoLinker"));
@@ -183,57 +248,42 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 		}
 		else if (ScriptStruct != nullptr && ensureMsgf(GetMutableMemory() != nullptr, TEXT("A valid script struct should always have allocated memory")))
 		{
-			ConstCast(ScriptStruct)->SerializeItem(Ar, GetMutableMemory(), /* Defaults */ nullptr);
+			SerializeWithDefaults(ConstCast(ScriptStruct));
 		}
 	}
-	else if (Ar.IsSaving())
+	else
 	{
-		// UScriptStruct type
-#if WITH_EDITOR
-		const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(ScriptStruct);
-		if (UserDefinedStruct
-			&& UserDefinedStruct->Status == EUserDefinedStructureStatus::UDSS_Duplicate
-			&& UserDefinedStruct->PrimaryStruct.IsValid())
-		{
-			// If saving a duplicated UDS, save the primary type instead, so that the data is loaded with the original struct.
-			// This is used as part of the user defined struct reinstancing logic.
-			UUserDefinedStruct* PrimaryUserDefinedStruct = UserDefinedStruct->PrimaryStruct.Get(); 
-			Ar << PrimaryUserDefinedStruct;
-		}
-		else
-#endif // WITH_EDITOR
-		{
-			Ar << ScriptStruct;
-		}
-	
+		// Saving + inspector archives (e.g. FArchiveCrc32 used by UE::StructUtils::GetStructInstanceCrc32,
+		// or the CityHash64-based archive used by GetStructHash64). The serial-size backpatch is gated on
+		// the archive being seekable - non-seekable archives (FArchive::Tell defaults to INDEX_NONE) don't
+		// need it. Without this branch the FInstancedStruct payload would not contribute to the hash, and
+		// shared fragments differing only in their FInstancedStruct member would be wrongly aliased.
+		Ar << ScriptStruct;
+
 		// Size of the serialized memory (reserve location)
 		const int64 SizeOffset = Ar.Tell(); // Position to write the actual size after struct serialization
 		int32 SerialSize = 0;
-		Ar << SerialSize;
-		
+		if (SizeOffset != INDEX_NONE)
+		{
+			Ar << SerialSize;
+		}
+
 		// Serialized memory
 		const int64 InitialOffset = Ar.Tell(); // Position before struct serialization to compute its serial size
 		if (ScriptStruct != nullptr && ensureMsgf(GetMutableMemory() != nullptr, TEXT("A valid script struct should always have allocated memory")))
 		{
-			ConstCast(ScriptStruct)->SerializeItem(Ar, GetMutableMemory(), /* Defaults */ nullptr);
+			SerializeWithDefaults(ConstCast(ScriptStruct));
 		}
-		const int64 FinalOffset = Ar.Tell(); // Keep current offset to reset the archive pos after write the serial size
 
-		// Size of the serialized memory
-		Ar.Seek(SizeOffset);	// Go back in the archive to write the actual size
-		SerialSize = static_cast<int32>(FinalOffset - InitialOffset);
-		Ar << SerialSize;
-		Ar.Seek(FinalOffset);	// Reset archive to its position
-	}
-	else if (Ar.IsCountingMemory() || Ar.IsModifyingWeakAndStrongReferences() || Ar.IsObjectReferenceCollector())
-	{
-		// Report type
-		Ar << ScriptStruct;
-	
-		// Report value
-		if (ScriptStruct != nullptr && ensureMsgf(GetMutableMemory() != nullptr, TEXT("A valid script struct should always have allocated memory")))
+		if (SizeOffset != INDEX_NONE)
 		{
-			ConstCast(ScriptStruct)->SerializeItem(Ar, GetMutableMemory(), /* Defaults */ nullptr);
+			const int64 FinalOffset = Ar.Tell(); // Keep current offset to reset the archive pos after write the serial size
+
+			// Size of the serialized memory
+			Ar.Seek(SizeOffset);	// Go back in the archive to write the actual size
+			SerialSize = static_cast<int32>(FinalOffset - InitialOffset);
+			Ar << SerialSize;
+			Ar.Seek(FinalOffset);	// Reset archive to its position
 		}
 	}
 
@@ -363,7 +413,7 @@ bool FInstancedStruct::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStru
 					{
 						// We only expect a mismatch here if the underlying struct is no longer available!
 						UnderlyingArchive.SetCriticalError();
-						UE_LOG(LogCore, Error, TEXT("FStructVariant expected to read %lld bytes for struct %s but read %lld bytes!"), StructInstanceSerializedSize, *StructTypePtr->GetName(), StructInstanceEndOffset - StructInstanceStartOffset);
+						UE_LOGF(LogCore, Error, "FStructVariant expected to read %lld bytes for struct %ls but read %lld bytes!", StructInstanceSerializedSize, *StructTypePtr->GetName(), StructInstanceEndOffset - StructInstanceStartOffset);
 					}
 					UnderlyingArchive.Seek(ExpectedStructInstanceEndOffset);
 				}
@@ -435,6 +485,18 @@ bool FInstancedStruct::Identical(const FInstancedStruct* Other, uint32 PortFlags
 
 	if (StructTypePtr)
 	{
+#if WITH_EDITOR
+		// Struct can't be identical when re-instancing. The struct has to serialize to get the new values.
+		if (const UE::StructUtils::FStructReinstancer* Reinstancer = UE::StructUtils::FStructReinstancer::GetInstance())
+		{
+			if (Reinstancer->IsSerializingForReinstantiation()
+				&& Reinstancer->IsReinstanting(StructTypePtr))
+			{
+				return false;
+			}
+		}
+#endif
+
 		return StructTypePtr->CompareScriptStruct(GetMemory(), Other->GetMemory(), PortFlags);
 	}
 
@@ -445,46 +507,15 @@ void FInstancedStruct::AddStructReferencedObjects(FReferenceCollector& Collector
 {
 #if WITH_EDITOR
 	// Reference collector is used to visit all instances of instanced structs and replace their contents.
-	if (const UUserDefinedStruct* StructureToReinstance = UE::StructUtils::Private::GetStructureToReinstantiate())
+	if (UE::StructUtils::FStructReinstancer* Reinstancer = UE::StructUtils::FStructReinstancer::GetInstance())
 	{
-		if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(ScriptStruct))
+		if (ScriptStruct && Reinstancer->IsReinstanting(ScriptStruct))
 		{
-			if (StructureToReinstance->Status == EUserDefinedStructureStatus::UDSS_Duplicate)
+			Reinstancer->MarkAsRequiresReinstantiation();
+			// It is not necessary to change the struct to a duplicated one, but it helps with tracking mistakes and prevents memory stomps.
+			if (const UScriptStruct* Duplicated = Reinstancer->GetDuplicatedReinstantingStruct(ScriptStruct))
 			{
-				// On the first pass we replace the UDS with a duplicate that represents the currently allocated struct.
-				// GStructureToReinstance is the duplicated struct, and StructureToReinstance->PrimaryStruct is the UDS that is being reinstanced.
-				
-				if (UserDefinedStruct == StructureToReinstance->PrimaryStruct)
-				{
-					ScriptStruct = StructureToReinstance;
-				}
-			}
-			else
-			{
-				// On the second pass we reinstantiate the data using serialization.
-				// When saving, the UDSs are written using the duplicate which represents current layout, but PrimaryStruct is serialized as the type.
-				// When reading, the data is initialized with the new type, and the serialization will take care of reading from the old data.
-
-				if (UserDefinedStruct->PrimaryStruct == StructureToReinstance)
-				{
-					if (UObject* Outer = UE::StructUtils::Private::GetCurrentReinstantiationOuterObject())
-					{
-						if (!Outer->IsA<UClass>() && !Outer->HasAnyFlags(RF_ClassDefaultObject))
-						{
-							(void)Outer->MarkPackageDirty();
-						}
-					}
-
-					TArray<uint8> Data;
-					
-					FMemoryWriter Writer(Data);
-					FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/true);
-					Serialize(WriterProxy);
-
-					FMemoryReader Reader(Data);
-					FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
-					Serialize(ReaderProxy);
-				}
+				ScriptStruct = Duplicated;
 			}
 		}
 	}
@@ -513,7 +544,7 @@ bool FInstancedStruct::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSu
 	{
 		if (Ar.IsLoading())
 		{
-			UScriptStruct* SerializedScriptStruct = nullptr;
+			TObjectPtr<UScriptStruct> SerializedScriptStruct = nullptr;
 
 			Ar << SerializedScriptStruct;
 
@@ -525,7 +556,7 @@ bool FInstancedStruct::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSu
 
 			if (!IsValid())
 			{
-				UE_LOG(LogCore, Error, TEXT("FInstancedStruct::NetSerialize: Bad script struct serialized, cannot recover."));
+				UE_LOGF(LogCore, Error, "FInstancedStruct::NetSerialize: Bad script struct serialized, cannot recover.");
 				Ar.SetError();
 				bOutSuccess = false;
 			}
@@ -571,7 +602,7 @@ bool FInstancedStruct::FindInnerPropertyInstance(FName PropertyName, const FProp
 	
 	for (const FProperty* Prop : TFieldRange<FProperty>(ScriptStruct))
 	{
-		if( Prop->GetFName() == PropertyName )
+		if( Prop->GetAuthoredName() == PropertyName )
 		{
 			OutProp = Prop;
 			OutData = StructMemory;

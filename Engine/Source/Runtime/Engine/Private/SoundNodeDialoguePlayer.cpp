@@ -5,6 +5,8 @@
 #include "Sound/DialogueWave.h"
 #include "Sound/DialogueSoundWaveProxy.h"
 
+FOnDialogueSoundWaveProxyParsed USoundNodeDialoguePlayer::OnDialogueSoundWaveProxyParsed;
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundNodeDialoguePlayer)
 
 #define LOCTEXT_NAMESPACE "SoundNodeDialoguePlayer"
@@ -19,6 +21,16 @@ void USoundNodeDialoguePlayer::ParseNodes( FAudioDevice* AudioDevice, const UPTR
 	USoundBase* SoundBase = GetDialogueWave() ? GetDialogueWave()->GetWaveFromContext(DialogueWaveParameter.Context) : NULL;
 	if (SoundBase)
 	{
+		RETRIEVE_SOUNDNODE_PAYLOAD(sizeof(uint8));
+		if (*RequiresInitialization)
+		{
+			*RequiresInitialization = 0;
+			if (const UDialogueSoundWaveProxy* Proxy = Cast<UDialogueSoundWaveProxy>(SoundBase))
+			{
+				OnDialogueSoundWaveProxyParsed.Broadcast(ActiveSound, Proxy);
+			}
+		}
+
 		if (bLooping)
 		{
 			FSoundParseParameters UpdatedParams = ParseParams;

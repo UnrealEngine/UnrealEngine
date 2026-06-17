@@ -17,32 +17,31 @@
 
 namespace gs4 {
 
-
 class TestPool : public ::testing::Test {
-    protected:
-        using ReaderVector = Vector<const dna::Reader*>;
+protected:
+    using ReaderVector = Vector<const dna::Reader*>;
 
-    protected:
-        void SetUp() override {
+protected:
+    void SetUp() override {
 
-            arch = pma::makeScoped<FixtureReader>(static_cast<std::uint16_t>(FixtureReader::archetype));
-            expectedReader = pma::makeScoped<FixtureReader>(static_cast<std::uint16_t>(FixtureReader::expected));
-            dna0 = pma::makeScoped<FixtureReader>(static_cast<std::uint16_t>(0u));
-            dna1 = pma::makeScoped<FixtureReader>(static_cast<std::uint16_t>(1u));
-            readers = ReaderVector{&memRes};
-            readers.push_back(dna0.get());
-            readers.push_back(dna1.get());
-        }
+        arch = pma::makeScoped<FixtureReader>(static_cast<std::uint16_t>(FixtureReader::archetype));
+        expectedReader = pma::makeScoped<FixtureReader>(static_cast<std::uint16_t>(FixtureReader::expected));
+        dna0 = pma::makeScoped<FixtureReader>(static_cast<std::uint16_t>(0u));
+        dna1 = pma::makeScoped<FixtureReader>(static_cast<std::uint16_t>(1u));
+        readers = ReaderVector{&memRes};
+        readers.push_back(dna0.get());
+        readers.push_back(dna1.get());
+    }
 
-    protected:
-        pma::AlignedMemoryResource memRes;
-        pma::ScopedPtr<FixtureReader> arch;
-        pma::ScopedPtr<FixtureReader> dna0;
-        pma::ScopedPtr<FixtureReader> dna1;
-        pma::ScopedPtr<FixtureReader> expectedReader;
+protected:
+    pma::AlignedMemoryResource memRes;
+    pma::ScopedPtr<FixtureReader> arch;
+    pma::ScopedPtr<FixtureReader> dna0;
+    pma::ScopedPtr<FixtureReader> dna1;
+    pma::ScopedPtr<FixtureReader> expectedReader;
 
-        ReaderVector readers;
-        ReaderVector readerOthers;
+    ReaderVector readers;
+    ReaderVector readerOthers;
 };
 
 }  // namespace gs4

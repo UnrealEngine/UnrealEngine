@@ -53,6 +53,13 @@ public:
 	 */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Performance Capture")
 	FTransform OffsetTransform = FTransform::Identity;
+	
+	/**
+	 * Scale the transform from the parent pivot (usually the motion capture stage origin point).
+	 * Scale is only applied to the location, not the scale of the driven mesh. 
+	 */
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Performance Capture")
+	float GlobalScale = 1.0f;
 
 	/**
 	 * Scene Component driven by the LiveLink data. Defaults to Root component of the owning actor.
@@ -106,6 +113,13 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category ="Performance Capture|Prop")
 	void SetOffsetTransform(FTransform NewOffset);
+	
+	/**
+	* Update the scale factor applied to the incoming Live Link poses 
+	* @param NewGlobalScale Global Scale.
+	*/
+	UFUNCTION(BlueprintCallable, Category ="Performance Capture|Prop")
+	void SetGlobalScale(float NewGlobalScale);
 
 	/**
 	* Enable/Disable use of the Dynamic Constraint offset vector. 

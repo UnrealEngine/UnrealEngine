@@ -93,6 +93,16 @@ constexpr const T* GetData(std::initializer_list<T> List)
 }
 
 /**
+ * Forwards to an unqualified GetData(), but can be called from within a scope
+ * where GetData() is a member and hides any other
+ */
+template <typename T>
+[[nodiscard]] UE_REWRITE constexpr auto GetDataHelper(T&& Arg) -> decltype(GetData((T&&)Arg))
+{
+	return GetData((T&&)Arg);
+}
+
+/**
 * Generically gets the number of items in a contiguous container
 */
 template <
@@ -323,7 +333,7 @@ protected:
 	// ensure the class cannot be constructed directly
 	FNoncopyable() {}
 	// the class should not be used polymorphically
-	~FNoncopyable() {}
+	~FNoncopyable() = default;
 private:
 	FNoncopyable(const FNoncopyable&);
 	FNoncopyable& operator=(const FNoncopyable&);
@@ -427,9 +437,9 @@ private:
  * Macro variant on TGuardValue<bool> that can deal with bitfields which cannot be passed by reference in to TGuardValue
  */
 #define FGuardValue_Bitfield(ReferenceValue, NewValue) \
-	const bool PREPROCESSOR_JOIN(TempBitfield, __LINE__) = ReferenceValue; \
+	const bool UE_JOIN(TempBitfield, __LINE__) = ReferenceValue; \
 	ReferenceValue = NewValue; \
-	const TGuardValue_Bitfield_Cleanup<TFunction<void()>> PREPROCESSOR_JOIN(TempBitfieldCleanup, __LINE__)([&](){ ReferenceValue = PREPROCESSOR_JOIN(TempBitfield, __LINE__); });
+	const TGuardValue_Bitfield_Cleanup<TFunction<void()>> UE_JOIN(TempBitfieldCleanup, __LINE__)([&](){ ReferenceValue = UE_JOIN(TempBitfield, __LINE__); });
 
 /** 
  * Commonly used to make sure a value is incremented, and then decremented anyway the function can terminate.
@@ -718,8 +728,7 @@ struct FNoopStruct
 	FNoopStruct()
 	{}
 
-	~FNoopStruct()
-	{}
+	~FNoopStruct() = default;
 };
 
 /**
@@ -769,8 +778,25 @@ UE_INTRINSIC_CAST UE_REWRITE decltype(auto) ForwardAsBase(std::remove_reference_
 	return (TCopyQualifiersAndRefsFromTo_T<T&&, Base>)Obj;
 }
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Templates/AndOrNot.h"
-#include "Templates/EnableIf.h"
-#include "Templates/IsArithmetic.h"
-#endif
+/**
+ * ForwardLike will cast a reference to an object with the cv qualifiers and value category
+ * of another type.  This allows perfect forwarding of subobjects with the same cvrefs as
+ * the outer type.  Qualifiers and refs from each type are composed, so const will never
+ * be cast away, nor will an lvalue be cast to an rvalue.
+ *
+ * Example:
+ *
+ * template <typename T>
+ * void GetInnerA(T&& Outer)
+ * {
+ *     // Has type const TypeOfA& if Outer is a const lvalue.
+ *     // Has type TypeOfA&& if Outer is an rvalue.
+ *     // etc.
+ *     auto&& OuterA = ForwardLike<T>(Outer.A);
+ * }
+ */
+template <typename T, typename U>
+UE_INTRINSIC_CAST UE_REWRITE decltype(auto) ForwardLike(U&& Obj)
+{
+	return (TCopyQualifiersAndRefsFromTo_T<T&&, std::remove_reference_t<U>>)Obj;
+}

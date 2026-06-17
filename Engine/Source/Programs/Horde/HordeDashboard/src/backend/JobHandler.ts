@@ -4,6 +4,7 @@ import { action, makeObservable, observable } from 'mobx';
 import moment from 'moment';
 import backend from '../backend';
 import { JobData, JobState, JobStepOutcome, JobStreamQuery, StreamData } from '../backend/Api';
+import { CommitCache } from './CommitCache';
 
 export type FilterStatus = "Running" | "Complete" | "Succeeded" | "Failed" | "Cancelled" | "Waiting";
 
@@ -12,10 +13,11 @@ const jobsRefreshTime = 10000;
 
 export class JobHandler {
 
-    constructor(includeBatches: boolean = false, jobLimit?: number) {
+    constructor(includeBatches: boolean = false, jobLimit?: number, commitCache?: CommitCache) {
         makeObservable(this);
         this.includeBatches = includeBatches;
         this.jobLimit = jobLimit;
+        this.commitCache = commitCache;
     }
 
 
@@ -77,7 +79,7 @@ export class JobHandler {
         try {
 
             // discover new/updated jobs
-            let filter = "id,streamId,name,change,preflightChange,templateId,templateHash,graphHash,startedByUserInfo,abortedByUserInfo,createTime,state,arguments,updateTime,labels,defaultLabel,preflightDescription,cancellationReason";
+            let filter = "id,streamId,name,change,preflightChange,preflightCommitId,templateId,templateHash,graphHash,startedByUserInfo,abortedByUserInfo,createTime,state,arguments,updateTime,labels,defaultLabel,preflightDescription,cancellationReason";
 
             if (this.includeBatches) {
                 filter += ",batches";
@@ -170,6 +172,12 @@ export class JobHandler {
             if (mjobs.length || this.initial) {
                 this.initial = false;
                 wasUpdated = true;
+            }
+
+            // Populate commit cache with change numbers from jobs
+            if (this.commitCache && this.stream) {
+                const changes = [...new Set(this.jobs.map(j => j.change).filter(change => !!change))] as number[];
+                await this.commitCache.set(this.stream.id, changes);
             }
 
         } catch (reason) {
@@ -299,6 +307,7 @@ export class JobHandler {
     private preflightStartedByUserId?: string;
 
     private jobLimit?: number;
+    private commitCache?: CommitCache;
 
     initial = true;
 

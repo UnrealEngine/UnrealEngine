@@ -11,7 +11,7 @@
 
 namespace UE::Interchange::Private
 {
-	FScopedTranslator::FScopedTranslator(const FString& PayLoadKey, UInterchangeResultsContainer* Results, TSharedPtr<UE::Interchange::FAnalyticsHelper> AnalyticsHelper)
+	FScopedTranslator::FScopedTranslator(const FString& PayLoadKey, UInterchangeResultsContainer* Results, TObjectPtr<UInterchangeAnalyticsHandlerBase> AnalyticsHandler)
 	{
 		PayloadSourceData = UInterchangeManager::GetInterchangeManager().CreateSourceData(PayLoadKey);
 		if (PayloadSourceData)
@@ -21,7 +21,7 @@ namespace UE::Interchange::Private
 			SourceTranslator = UInterchangeManager::GetInterchangeManager().GetTranslatorForSourceData(PayloadSourceData);
 			if (SourceTranslator)
 			{
-				SourceTranslator->AnalyticsHelper = AnalyticsHelper;
+				SourceTranslator->AnalyticsHandler = AnalyticsHandler;
 				SourceTranslator->SetInternalFlags(EInternalObjectFlags::Async);
 				if (Results)
 				{

@@ -38,15 +38,18 @@ namespace Metasound
 
 	void FTrigger::TriggerFrame(int32 InFrameToTrigger)
 	{
-		// Insert trigger frame index into sorted triggered frames
-		TriggeredFrames.Insert(InFrameToTrigger, Algo::LowerBound(TriggeredFrames, InFrameToTrigger));
-
-		if (InFrameToTrigger < NumFramesPerBlock)
+		if (ensureMsgf(InFrameToTrigger >= 0, TEXT("Do not trigger negative frames [%d]"), InFrameToTrigger))
 		{
-			UpdateLastTriggerIndexInBlock();
-		}
+			// Insert trigger frame index into sorted triggered frames
+			TriggeredFrames.Insert(InFrameToTrigger, Algo::LowerBound(TriggeredFrames, InFrameToTrigger));
 
-		bHasTrigger = true;
+			if (InFrameToTrigger < NumFramesPerBlock)
+			{
+				UpdateLastTriggerIndexInBlock();
+			}
+
+			bHasTrigger = true;
+		}
 	}
 
 	void FTrigger::AdvanceBlock()
@@ -155,4 +158,14 @@ namespace Metasound
 	{
 		LastTriggerIndexInBlock = Algo::LowerBound(TriggeredFrames, NumFramesPerBlock);
 	}
+}
+
+const TCHAR* LexToString(const Metasound::FTrigger& Trigger)
+{
+	if (Trigger)
+	{
+		return TEXT("Metasound::FTrigger_True");
+	}
+
+	return TEXT("Metasound::FTrigger_False");
 }

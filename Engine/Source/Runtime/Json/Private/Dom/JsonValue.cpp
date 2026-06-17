@@ -312,9 +312,9 @@ bool FJsonValue::CompareEqual( const FJsonValue& Lhs, const FJsonValue& Rhs )
 				// compare each element
 				for (const auto& It : LhsObject->Values)
 				{
-					const FString& Key = It.Key;
-					const TSharedPtr<FJsonValue>* RhsValue = RhsObject->Values.Find(Key);
-					if (RhsValue == NULL)
+					const FJsonObject::FStringType& Key = It.Key;
+					const TSharedPtr<FJsonValue> RhsValue = RhsObject->GetFieldUntyped(Key);
+					if (!RhsValue.IsValid())
 					{
 						// not found in both objects
 						return false;
@@ -322,14 +322,14 @@ bool FJsonValue::CompareEqual( const FJsonValue& Lhs, const FJsonValue& Rhs )
 
 					const TSharedPtr<FJsonValue>& LhsValue = It.Value;
 
-					if (LhsValue.IsValid() != RhsValue->IsValid())
+					if (LhsValue.IsValid() != RhsValue.IsValid())
 					{
 						return false;
 					}
 
 					if (LhsValue.IsValid())
 					{
-						if (!CompareEqual(*LhsValue.Get(), *RhsValue->Get()))
+						if (!CompareEqual(*LhsValue, *RhsValue))
 						{
 							return false;
 						}
@@ -415,11 +415,11 @@ void FJsonValue::ErrorMessage(const FString& InType) const
 {
 	if (IsNull())
 	{
-		UE_LOG(LogJson, Warning, TEXT("Json Value of type '%s' used as a '%s'."), *GetType(), *InType);
+		UE_LOGF(LogJson, Warning, "Json Value of type '%ls' used as a '%ls'.", *GetType(), *InType);
 	}
 	else
 	{
-		UE_LOG(LogJson, Error, TEXT("Json Value of type '%s' used as a '%s'."), *GetType(), *InType);
+		UE_LOGF(LogJson, Error, "Json Value of type '%ls' used as a '%ls'.", *GetType(), *InType);
 	}
 }
 

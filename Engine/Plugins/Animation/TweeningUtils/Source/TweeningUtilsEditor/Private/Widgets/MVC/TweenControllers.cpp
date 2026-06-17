@@ -53,8 +53,24 @@ FTweenControllers::FTweenControllers(
 		InCommandList
 		)
 	, MouseSlidingController(ToolbarController.MakeSelectedTweenModelAttr(), InCommandList)
+	, MoveSliderByHotkeyController(ToolbarController.MakeSelectedTweenModelAttr(), InCommandList)
 {
 	check(InTweenModels->NumModels() > 0);
 	Private::SetupUserPreferredFunctionConfig(ToolbarController, InTweenModels, UserPreferredFunctionContext);
+}
+
+TOptional<float> FTweenControllers::GetCurrentSliderPosition() const
+{
+	if (const TOptional<float> MouseOverride = MouseSlidingController.GetCurrentSliderPosition())
+	{
+		return MouseOverride;
+	}
+	
+	if (const TOptional<float> CommandOverride = MoveSliderByHotkeyController.GetCurrentSliderPosition())
+	{
+		return CommandOverride;
+	}
+	
+	return {};
 }
 }

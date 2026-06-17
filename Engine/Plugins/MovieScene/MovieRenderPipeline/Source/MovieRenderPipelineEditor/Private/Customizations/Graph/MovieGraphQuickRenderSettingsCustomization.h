@@ -30,9 +30,7 @@ public:
 		return MakeShared<FMovieGraphQuickRenderSettingsCustomization>();
 	}
 
-	virtual ~FMovieGraphQuickRenderSettingsCustomization() override
-	{
-	}
+	virtual ~FMovieGraphQuickRenderSettingsCustomization() override = default;
 
 	virtual void PendingDelete() override
 	{

@@ -327,5 +327,5 @@ public:
 protected:
 
 	/** Hidden destructor. The life time of a message tracer is managed by the message bus. */
-	virtual ~IMessageTracer() { }
+	virtual ~IMessageTracer() = default;
 };

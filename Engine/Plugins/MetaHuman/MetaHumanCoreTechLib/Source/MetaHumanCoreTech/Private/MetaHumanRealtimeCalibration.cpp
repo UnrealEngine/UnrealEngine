@@ -181,7 +181,7 @@ bool FMetaHumanRealtimeCalibration::ProcessFrame(const TArray<FName>& InProperty
 
 		if (PropertyIndex == INDEX_NONE)
 		{
-			UE_LOG(LogMetaHumanRealtimeCalibration, Warning, TEXT("Specified property name %s not found. Check pre processor configuration."), *Property.ToString());
+			UE_LOGF(LogMetaHumanRealtimeCalibration, Warning, "Specified property name %ls not found. Check pre processor configuration.", *Property.ToString());
 			continue;
 		}
 		

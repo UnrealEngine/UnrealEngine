@@ -52,11 +52,11 @@ namespace UE::Dataflow
 {
 	void GeometryCollectionEngineNodes()
 	{
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetCollectionFromAssetDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAppendCollectionAssetsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FPrintStringDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FLogStringDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBoundingBoxDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBoundingBoxRatioDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBoundingBoxAverageExtentsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FExpandBoundingBoxDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetBoxLengthsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FExpandVectorDataflowNode);
@@ -68,7 +68,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetCentroidsFromCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FTransformCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBakeTransformsInCollectionDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FTransformMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FTransformMeshDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCompareIntDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCompareFloatDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBooleanOperationDataflowNode);
@@ -97,12 +97,17 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FPointsToCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionToPointsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSpheresToPointsDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionInfoDataflowNode);
 
-		// Deprecated
+		// Deprecated nodes
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetCollectionFromAssetDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FStringAppendDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FTransformMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBoundingBoxDataflowNode);
 	}
 }
 
+// DEPRECATED 5.7
 void FGetCollectionFromAssetDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<FManagedArrayCollection>(&Collection))
@@ -202,7 +207,7 @@ void FPrintStringDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 	}
 	if (bPrintToLog)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Text, %s"), *Value);
+		UE_LOGF(LogTemp, Warning, "Text, %ls", *Value);
 	}
 }
 
@@ -211,7 +216,7 @@ void FLogStringDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 	if (bPrintToLog)
 	{
 		FString Value = GetValue<FString>(Context, &String);
-		UE_LOG(LogTemp, Warning, TEXT("[Dataflow Log] %s"), *Value);
+		UE_LOGF(LogTemp, Warning, "[Dataflow Log] %ls", *Value);
 	}
 }
 
@@ -231,7 +236,7 @@ void FBoundingBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 {
 	if (Out->IsA(&BoundingBox) || Out->IsA(&Center) || Out->IsA(&Dimensions))
 	{
-		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
 
 		GeometryCollection::Facades::FBoundsFacade BoundsFacade(InCollection);
 		const FBox& BoundingBoxInCollectionSpace = BoundsFacade.GetBoundingBoxInCollectionSpace();
@@ -239,6 +244,75 @@ void FBoundingBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 		SetValue(Context, BoundingBoxInCollectionSpace, &BoundingBox);
 		SetValue(Context, BoundingBoxInCollectionSpace.GetCenter(), &Center);
 		SetValue(Context, BoundingBoxInCollectionSpace.GetSize(), &Dimensions);
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////
+
+FBoundingBoxRatioDataflowNode::FBoundingBoxRatioDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&ReferenceBoxSize);
+
+	RegisterOutputConnection(&BoundingBox);
+	RegisterOutputConnection(&Dimensions);
+	RegisterOutputConnection(&BoxRatio);
+}
+
+void FBoundingBoxRatioDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&BoundingBox) || Out->IsA(&BoxRatio) || Out->IsA(&Dimensions))
+	{
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		const float InReferenceBoxSize = GetValue(Context, &ReferenceBoxSize);
+		const double ReferenceBoxVolume = InReferenceBoxSize * InReferenceBoxSize * InReferenceBoxSize;
+
+		GeometryCollection::Facades::FBoundsFacade BoundsFacade(InCollection);
+		const FBox& BoundingBoxInCollectionSpace = BoundsFacade.GetBoundingBoxInCollectionSpace();
+		const FVector OutBoxDimension = BoundingBoxInCollectionSpace.GetSize();
+		const double BoxVolume = OutBoxDimension.X * OutBoxDimension.Y * OutBoxDimension.Z;
+
+		const float OutBoxRatio = static_cast<float>(BoxVolume / FMath::Max(ReferenceBoxVolume, UE_SMALL_NUMBER));
+
+		SetValue(Context, BoundingBoxInCollectionSpace, &BoundingBox);
+		SetValue(Context, OutBoxDimension, &Dimensions);
+		SetValue(Context, OutBoxRatio, &BoxRatio);
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////
+
+FBoundingBoxAverageExtentsDataflowNode::FBoundingBoxAverageExtentsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&BoundingBox);
+
+	RegisterOutputConnection(&AverageExtents);
+	RegisterOutputConnection(&AverageHalfExtents);
+	RegisterOutputConnection(&MinLength);
+	RegisterOutputConnection(&MaxLength);
+	RegisterOutputConnection(&LengthRatio);
+}
+
+void FBoundingBoxAverageExtentsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&AverageExtents) || Out->IsA(&AverageHalfExtents) || Out->IsA(&MinLength) || Out->IsA(&MaxLength) || Out->IsA(&LengthRatio))
+	{
+		const FBox& InBox = GetValue(Context, &BoundingBox);
+		const FVector BoxSize = InBox.GetSize();
+
+		const float OutAverageExtents = (BoxSize.X + BoxSize.Y + BoxSize.Z) / 3.f;
+		const float OutAverageHalfExtents = OutAverageExtents * 0.5f;
+		const float OutMinLength = BoxSize.GetMin();
+		const float OutMaxLength = BoxSize.GetMax();
+		const float OutLengthRatio = (OutMinLength / FMath::Max(OutMaxLength, UE_SMALL_NUMBER));
+
+		SetValue(Context, OutAverageExtents, &AverageExtents);
+		SetValue(Context, OutAverageHalfExtents, &AverageHalfExtents);
+		SetValue(Context, OutMinLength, &MinLength);
+		SetValue(Context, OutMaxLength, &MaxLength);
+		SetValue(Context, OutLengthRatio, &LengthRatio);
 	}
 }
 
@@ -262,6 +336,19 @@ void FGetBoxLengthsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const
 	}
 }
 
+///////////////////////////////////////////////////////////////////////////////////////////////
+
+FExpandBoundingBoxDataflowNode::FExpandBoundingBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&BoundingBox);
+	RegisterOutputConnection(&Min);
+	RegisterOutputConnection(&Max);
+	RegisterOutputConnection(&Center);
+	RegisterOutputConnection(&HalfExtents);
+	RegisterOutputConnection(&Dimensions);
+	RegisterOutputConnection(&Volume);
+}
 
 void FExpandBoundingBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -283,12 +370,17 @@ void FExpandBoundingBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, c
 	{
 		SetValue(Context, BBox.GetExtent(), &HalfExtents);
 	}
+	else if (Out->IsA<FVector>(&Dimensions))
+	{
+		SetValue(Context, BBox.GetSize(), &Dimensions);
+	}
 	else if (Out->IsA<float>(&Volume))
 	{
 		SetValue(Context, (float)BBox.GetVolume(), &Volume);
 	}
 }
 
+///////////////////////////////////////////////////////////////////////////////////////////////
 
 void FExpandVectorDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -448,45 +540,44 @@ void FHashVectorDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 	}
 }
 
+//-----------------------------------------------------------------------------------------------
 
 void FGetBoundingBoxesFromCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA<TArray<FBox>>(&BoundingBoxes))
+	if (Out->IsA(&BoundingBoxes))
 	{
-		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-		const FDataflowTransformSelection& InTransformSelection = GetValue<FDataflowTransformSelection>(Context, &TransformSelection);
-
-		GeometryCollection::Facades::FBoundsFacade BoundsFacade(InCollection);
-		const TManagedArray<FBox>& InBoundingBoxes = BoundsFacade.GetBoundingBoxes();
-
-		GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(InCollection);
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		const FDataflowTransformSelection& InTransformSelection = GetValue(Context, &TransformSelection);
 
 		TArray<FBox> BoundingBoxesArr;
-		for (int32 Idx = 0; Idx < InBoundingBoxes.Num(); ++Idx)
+
+		GeometryCollection::Facades::FBoundsFacade BoundsFacade(InCollection);
+		GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(InCollection);
+		if (BoundsFacade.IsValid() && TransformFacade.IsValid())
 		{
-			const FBox BoundingBoxInBoneSpace = InBoundingBoxes[Idx];
+			const bool bValidSelection = InTransformSelection.IsValidForCollection(InCollection);
 
-			// Transform from BoneSpace to CollectionSpace
-			const FTransform CollectionSpaceTransform = TransformFacade.ComputeCollectionSpaceTransform(Idx);
-			const FBox BoundingBoxInCollectionSpace = BoundingBoxInBoneSpace.TransformBy(CollectionSpaceTransform);
-
-			if (IsConnected<FDataflowTransformSelection>(&TransformSelection))
+			const TManagedArray<FBox>& InBoundingBoxes = BoundsFacade.GetBoundingBoxes();
+			for (int32 Idx = 0; Idx < InBoundingBoxes.Num(); ++Idx)
 			{
-				if (InTransformSelection.IsSelected(Idx))
+				const FBox BoundingBoxInBoneSpace = InBoundingBoxes[Idx];
+
+				// Transform from BoneSpace to CollectionSpace
+				const FTransform CollectionSpaceTransform = TransformFacade.ComputeCollectionSpaceTransform(Idx);
+				const FBox BoundingBoxInCollectionSpace = BoundingBoxInBoneSpace.TransformBy(CollectionSpaceTransform);
+
+				if (!bValidSelection || InTransformSelection.IsSelected(Idx))
 				{
 					BoundingBoxesArr.Add(BoundingBoxInCollectionSpace);
 				}
 			}
-			else
-			{
-				BoundingBoxesArr.Add(BoundingBoxInCollectionSpace);
-			}
 
+			SetValue(Context, MoveTemp(BoundingBoxesArr), &BoundingBoxes);
 		}
-
-		SetValue(Context, MoveTemp(BoundingBoxesArr), &BoundingBoxes);
 	}
 }
+
+//-----------------------------------------------------------------------------------------------
 
 void FGetRootIndexFromCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -740,6 +831,7 @@ void FBakeTransformsInCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& C
 	}
 }
 
+// -----------------------------------------------------------------------------------------------------------------------------------
 
 void FTransformMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -781,6 +873,72 @@ void FTransformMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const
 		}
 	}
 }
+
+// -----------------------------------------------------------------------------------------------------------------------------------
+
+FTransformMeshDataflowNode_v2::FTransformMeshDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Mesh);
+	RegisterInputConnection(&Translate);
+	RegisterInputConnection(&Rotate);
+	RegisterInputConnection(&Scale);
+	RegisterInputConnection(&UniformScale);
+	RegisterInputConnection(&RotatePivot).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ScalePivot).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bInvertTransformation).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterOutputConnection(&Mesh, &Mesh);
+}
+
+void FTransformMeshDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Mesh))
+	{
+		if (TObjectPtr<UDataflowMesh> InMesh = GetValue(Context, &Mesh))
+		{
+			// Creating a new mesh object from InMesh
+			if (TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>())
+			{
+				NewMesh->SetMesh(*InMesh->GetDynamicMesh());
+
+				const FVector& InTranslate = GetValue(Context, &Translate);
+				const FVector& InRotate = GetValue(Context, &Rotate);
+				const FVector& InScale = GetValue(Context, &Scale);
+				const float InUniformScale = GetValue(Context, &UniformScale);
+				const FVector& InRotatePivot = GetValue(Context, &RotatePivot);
+				const FVector& InScalePivot = GetValue(Context, &ScalePivot);
+				const bool InbInvertTransformation = GetValue(Context, &bInvertTransformation);
+
+				FTransform NewTransform = GeometryCollection::Facades::FCollectionTransformFacade::BuildTransform(
+					InTranslate,
+					(uint8)RotationOrder,
+					InRotate,
+					InScale,
+					InUniformScale,
+					InRotatePivot,
+					InScalePivot,
+					InbInvertTransformation);
+
+				UE::Geometry::FDynamicMesh3& DynamicMesh = NewMesh->GetMeshRef();
+
+				MeshTransforms::ApplyTransform(DynamicMesh, UE::Geometry::FTransformSRT3d(NewTransform), true);
+
+				if (TObjectPtr<UDataflowMesh> NewDataflowMesh = NewObject<UDataflowMesh>())
+				{
+					NewDataflowMesh->SetDynamicMesh(MoveTemp(DynamicMesh));
+					NewDataflowMesh->SetMaterials(InMesh->GetMaterials());
+
+					SetValue(Context, NewDataflowMesh, &Mesh);
+					return;
+				}
+			}
+		}
+
+		SetValue(Context, TObjectPtr<UDataflowMesh>(NewObject<UDataflowMesh>()), &Mesh);
+	}
+}
+
+// -----------------------------------------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -1176,35 +1334,6 @@ void FProximityDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 		}
 	}
 }
-
-#if WITH_EDITOR
-bool FProximityDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FProximityDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Geometry;
-
-	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
-	{
-		if (const FDataflowOutput* Output = FindOutput(&Collection))
-		{
-			const FManagedArrayCollection& OutCollection = Output->GetValue(Context, Collection);
-
-			UE::Dataflow::Utils::DebugDrawProximity(DataflowRenderingInterface,
-				OutCollection,
-				Color,
-				LineWidthMultiplier,
-				CenterSize,
-				CenterColor,
-				bRandomizeColor,
-				ColorRandomSeed);
-		}
-	}
-}
-#endif
 
 /* ---------------------------------------------------------------------------------------------------------------------------------*/
 
@@ -2034,3 +2163,35 @@ void FSpheresToPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, con
 		SetValue(Context, TArray<float>(), &Radii);
 	}
 }
+
+void FCollectionInfoDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+	else if (Out->IsA(&MaxLevel))
+	{
+		if (IsConnected(&Collection))
+		{
+			FManagedArrayCollection InCollection = GetValue(Context, &Collection);
+
+			Chaos::Facades::FCollectionHierarchyFacade HierarchyFacade(InCollection);
+			if (HierarchyFacade.IsValid())
+			{
+				if (!HierarchyFacade.HasLevelAttribute())
+				{
+					HierarchyFacade.GenerateLevelAttribute();
+				}
+
+				int32 MaxLevelAttr = HierarchyFacade.ComputeLevelAttributeMax();
+
+				SetValue(Context, MaxLevelAttr, &MaxLevel);
+				return;
+			}
+		}
+
+		SetValue(Context, -1, &MaxLevel);
+	}
+}
+

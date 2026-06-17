@@ -6,15 +6,12 @@
 
 namespace {
 
-class Base64Test : public ::testing::TestWithParam<std::size_t> {
-};
+class Base64Test : public ::testing::TestWithParam<std::size_t> {};
 
 }  // namespace
 
 TEST_P(Base64Test, EncodeDecodeSize) {
-    auto roundUp = [](std::size_t number, std::size_t multiple) {
-            return ((number + multiple - 1) / multiple) * multiple;
-        };
+    auto roundUp = [](std::size_t number, std::size_t multiple) { return ((number + multiple - 1) / multiple) * multiple; };
 
     const auto dataSize = GetParam();
     // Calculates padded size

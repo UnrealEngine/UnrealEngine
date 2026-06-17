@@ -35,6 +35,7 @@
 #include "Components/ActorComponent.h"
 #include "DesktopPlatformModule.h"
 #include "EditorDirectories.h"
+#include "EditorModeManager.h"
 #include "EditorSupportDelegates.h"
 #include "EditorViewportTabContent.h"
 #include "Engine/Selection.h"
@@ -63,6 +64,7 @@
 #include "Subsystems/PanelExtensionSubsystem.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
+#include "Editor/Kismet/Private/SSCSEditorViewport.h"
 #include "Tools/BaseAssetToolkit.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -146,6 +148,13 @@ TSharedRef<SWidget> FDisplayClusterConfiguratorBlueprintEditor::OnExtendAddCompo
 	}
 
 	return SNullWidget::NullWidget;
+}
+
+FDisplayClusterConfiguratorBlueprintEditor::FDisplayClusterConfiguratorBlueprintEditor()
+	: Super()
+	, SharedModeTools(MakeShared<FEditorModeTools>())
+{
+	SharedModeTools->SetSupportsViewportITF(false);
 }
 
 FDisplayClusterConfiguratorBlueprintEditor::~FDisplayClusterConfiguratorBlueprintEditor()
@@ -439,12 +448,7 @@ void FDisplayClusterConfiguratorBlueprintEditor::SelectAncillaryViewports(const 
 				UDisplayClusterConfigurationViewport* Viewport = ViewportPair.Value;
 
 				FString ComponentName;
-				if (Viewport->ProjectionPolicy.Type.Equals(DisplayClusterProjectionStrings::projection::Simple, ESearchCase::IgnoreCase)
-					&& Viewport->ProjectionPolicy.Parameters.Contains(DisplayClusterProjectionStrings::cfg::simple::Screen))
-				{
-					ComponentName = Viewport->ProjectionPolicy.Parameters[DisplayClusterProjectionStrings::cfg::simple::Screen];
-				}
-				else if (Viewport->ProjectionPolicy.Type.Equals(DisplayClusterProjectionStrings::projection::Mesh, ESearchCase::IgnoreCase)
+				if (Viewport->ProjectionPolicy.Type.Equals(DisplayClusterProjectionStrings::projection::Mesh, ESearchCase::IgnoreCase)
 					&& Viewport->ProjectionPolicy.Parameters.Contains(DisplayClusterProjectionStrings::cfg::mesh::Component))
 				{
 					ComponentName = Viewport->ProjectionPolicy.Parameters[DisplayClusterProjectionStrings::cfg::mesh::Component];
@@ -533,6 +537,11 @@ TSharedRef<IDisplayClusterConfiguratorViewOutputMapping> FDisplayClusterConfigur
 TSharedRef<IDisplayClusterConfiguratorViewTree> FDisplayClusterConfiguratorBlueprintEditor::GetViewCluster() const
 {
 	return ViewCluster.ToSharedRef();
+}
+
+TSharedRef<FEditorModeTools> FDisplayClusterConfiguratorBlueprintEditor::GetModeTools() const
+{
+	return SharedModeTools;
 }
 
 void FDisplayClusterConfiguratorBlueprintEditor::SyncViewports()
@@ -700,7 +709,7 @@ bool FDisplayClusterConfiguratorBlueprintEditor::ExportConfig()
 		// Add log
 		UDisplayClusterConfigurationData* EditorData = GetEditorData();
 		check(EditorData != nullptr);
-		UE_LOG(DisplayClusterConfiguratorLog, Log, TEXT("Successfully exported config with the path: %s"), *EditorData->PathToConfig);
+		UE_LOGF(DisplayClusterConfiguratorLog, Log, "Successfully exported config with the path: %ls", *EditorData->PathToConfig);
 	}
 	
 	return bResult;
@@ -1054,7 +1063,7 @@ void FDisplayClusterConfiguratorBlueprintEditor::ImportConfig_Clicked()
 		// Add log
 		UDisplayClusterConfigurationData* EditorData = GetEditorData();
 		check(EditorData != nullptr);
-		UE_LOG(DisplayClusterConfiguratorLog, Log, TEXT("Successfully imported config with the path: %s"), *EditorData->PathToConfig);
+		UE_LOGF(DisplayClusterConfiguratorLog, Log, "Successfully imported config with the path: %ls", *EditorData->PathToConfig);
 	}
 }
 
@@ -1065,7 +1074,7 @@ void FDisplayClusterConfiguratorBlueprintEditor::ExportToFile_Clicked()
 		// Add log
 		UDisplayClusterConfigurationData* EditorData = GetEditorData();
 		check(EditorData != nullptr);
-		UE_LOG(DisplayClusterConfiguratorLog, Log, TEXT("Successfully exported config with the path: %s"), *EditorData->PathToConfig);
+		UE_LOGF(DisplayClusterConfiguratorLog, Log, "Successfully exported config with the path: %ls", *EditorData->PathToConfig);
 	}
 }
 

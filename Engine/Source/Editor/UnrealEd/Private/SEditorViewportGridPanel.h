@@ -10,6 +10,14 @@ class SEditorViewportGridPanel : public SGridPanel
 	SLATE_DECLARE_WIDGET_API(SEditorViewportGridPanel, SGridPanel, UNREALED_API)
 
 public:
+
+	enum class EAspectRatioMode
+	{
+		Platform = 0,
+		Unconstrained = 1,
+		Constrained = 2
+	};
+
 	SLATE_BEGIN_ARGS(SEditorViewportGridPanel)
 		{}
 		SLATE_ATTRIBUTE(TSharedPtr<SWidget>, ViewportWidget);
@@ -17,9 +25,20 @@ public:
 
 	UNREALED_API void Construct(const FArguments& InArgs);
 	UNREALED_API virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
+
+	// Hook to update the aspect ratio coming from the platform settings - called automatically externally to keep this up to date.
+	// Use SetAspectRatioConstraint and SetAspectRatioMode(EAspectRatioMode::Constrained) to set a fixed aspect ratio.
 	UNREALED_API void UpdateAspectRatio(const float& AspectRatio);
+
+	UNREALED_API void SetAspectRatioMode(EAspectRatioMode ModeIn);
+	UNREALED_API EAspectRatioMode GetAspectRatioMode() const;
+	UNREALED_API void SetAspectRatioConstraint(const float& AspectRatio);
 
 private:
 	TAttribute<TSharedPtr<SWidget>> ViewportWidget;
-	float DebugAspectRatio;
+	
+	EAspectRatioMode AspectRatioMode;
+	float PlatformAspectRatio;
+	float ForcedAspectRatio;
+
 };

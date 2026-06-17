@@ -4,6 +4,7 @@
 
 #include "UbaBinaryReaderWriter.h"
 #include "UbaEvent.h"
+#include "UbaFunctional.h"
 
 #define UBA_TRACK_THREADS 0
 

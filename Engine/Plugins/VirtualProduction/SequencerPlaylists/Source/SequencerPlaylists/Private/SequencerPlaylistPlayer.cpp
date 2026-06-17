@@ -494,7 +494,7 @@ TSharedPtr<ISequencer> USequencerPlaylistPlayer::GetOrCreateSequencer()
 	TSharedPtr<ISequencer> Sequencer = LevelSequenceEditor ? LevelSequenceEditor->GetSequencer() : nullptr;
 	if (!Sequencer)
 	{
-		UE_LOG(LogSequencerPlaylists, Error, TEXT("USequencerPlaylistPlayer::GetSequencer: Unable to open Sequencer for asset"));
+		UE_LOGF(LogSequencerPlaylists, Error, "USequencerPlaylistPlayer::GetSequencer: Unable to open Sequencer for asset");
 	}
 	else
 	{

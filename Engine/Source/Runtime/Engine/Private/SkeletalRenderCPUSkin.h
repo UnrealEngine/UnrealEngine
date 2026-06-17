@@ -103,11 +103,6 @@ public:
 	ENGINE_API virtual TArray<FTransform>* GetComponentSpaceTransforms() const override;
 	ENGINE_API virtual TConstArrayView<FMatrix44f> GetReferenceToLocalMatrices() const override;
 
-	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling)
-	{
-		return nullptr;
-	}
-
 	/**
 	 * Re-skin cached vertices for an LOD and update the vertex buffer. Note that this
 	 * function is called from the render thread!

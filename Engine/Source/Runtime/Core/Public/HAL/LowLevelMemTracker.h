@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "HAL/PlatformMutex.h"
 #include "LowLevelMemTrackerDefines.h" // LLM_ENABLED_IN_CONFIG
 #include "ProfilingDebugging/TagTrace.h"
 #include "AutoRTFM.h"
@@ -19,49 +18,35 @@
 #endif
 #define ENABLE_LOW_LEVEL_MEM_TRACKER (LLM_ENABLED_IN_CONFIG && PLATFORM_SUPPORTS_LLM)
 
+// Deprecated defines no longer used
+#ifndef LLM_ALLOW_ASSETS_TAGS
+#define LLM_ALLOW_ASSETS_TAGS UE_DEPRECATED_MACRO(5.8, "LLM_ALLOW_ASSETS_TAGS is deprecated and should always be considered 1 when ENABLE_LOW_LEVEL_MEM_TRACKER is 1.") ENABLE_LOW_LEVEL_MEM_TRACKER
+#endif
+#ifndef LLM_ALLOW_UOBJECTCLASSES_TAGS
+#define LLM_ALLOW_UOBJECTCLASSES_TAGS UE_DEPRECATED_MACRO(5.8, "LLM_ALLOW_UOBJECTCLASSES_TAGS is deprecated and should always be considered 1 when ENABLE_LOW_LEVEL_MEM_TRACKER is 1.") ENABLE_LOW_LEVEL_MEM_TRACKER
+#endif
+#ifndef LLM_ALLOW_STATS
+#define LLM_ALLOW_STATS UE_DEPRECATED_MACRO(5.8, "LLM_ALLOW_STATS is deprecated and should always be considered 1 when ENABLE_LOW_LEVEL_MEM_TRACKER is 1.") ENABLE_LOW_LEVEL_MEM_TRACKER
+#endif
+#define LLM_ENABLED_STAT_TAGS UE_DEPRECATED_MACRO(5.8, "LLM_ENABLED_STAT_TAGS is deprecated and should always be considered 1 when ENABLE_LOW_LEVEL_MEM_TRACKER is 1.") ENABLE_LOW_LEVEL_MEM_TRACKER
+
+// Define LLM macros to refer to the implementation class if LLM is compiled in, otherwise define them to NOOP.
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 
-// Public defines configuring LLM; see also private defines in LowLevelMemTracker.cpp
-
-// LLM_ALLOW_ASSETS_TAGS: Set to 1 to enable run-time toggling of AssetTags reporting, 0 to disable.
-// Enabling the define causes extra cputime costs to track costs even when AssetTags are toggled off.
-// When defined on, the feature can be toggled on at runtime with commandline -llmtagsets=assets.
+// Notes about LLM CommandLine options
+// LLMTagSets: Assets: the feature can be toggled on at runtime with commandline -llmtagsets=assets.
 // Toggling the feature on causes a huge number of stat ids to be created and has a high cputime cost.
-// When defined on and runtime-toggled on, AssetTags report the asset that is in scope for each allocation
+// When toggled on, AssetTags report the asset that is in scope for each allocation
 // LLM Assets can be viewed in game using 'Stat LLMAssets'.
-#ifndef LLM_ALLOW_ASSETS_TAGS
-	#define LLM_ALLOW_ASSETS_TAGS 0
-#endif
-
-// LLM_ALLOW_UOBJECTCLASSES_TAGS will be enabled when LLM_ALLOW_ASSETS_TAGS is not
-// The intent is to avoid the amount of memory overhead by having 3 active TagSet at once.
-#ifndef LLM_ALLOW_UOBJECTCLASSES_TAGS
-	#define LLM_ALLOW_UOBJECTCLASSES_TAGS !LLM_ALLOW_ASSETS_TAGS
-#endif
-
-// LLM_ALLOW_STATS: Set to 1 to allow stats to be used as tags, 0 to disable.
-// When enabled LLM_SCOPED_TAG_WITH_STAT macros are enabled and create an LLM tag per stat at the cost of more LLM
-// memory usage per allocation. Turning this on uses the same amount of memory per allocation as LLM_ALLOW_NAMES_TAGS.
-// Turning both of them on has no extra cost.
-#ifndef LLM_ALLOW_STATS
-	#define LLM_ALLOW_STATS 0
-#endif
-
-// Enable stat tags if: (1) Stats or (2) Asset tags are allowed (asset tags use the stat macros to record asset scopes)
-#define LLM_ENABLED_STAT_TAGS (LLM_ALLOW_STATS || LLM_ALLOW_ASSETS_TAGS)
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/StringFwd.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformMisc.h"
-#include "Templates/AlignmentTemplates.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
-
-#include <atomic>
 
 class FTagTrace;
 
@@ -113,12 +98,21 @@ bool TrueOnFirstCallOnly(const Type&)
 // (currently only used on PS4 to stop it reserving a large chunk up front. This will go away with the new memory system)
 #define LLM_MEMORY_OVERHEAD (600LL*1024*1024)
 
-/*
+/**
  * LLM Trackers
  */
 enum class ELLMTracker : uint8
 {
+	/**
+	 * "Platform" indicates process heap space that is allocated directly from the kernel.
+	 * This value tracks pages committed by the operating system (VirtualAlloc, mmap).
+	 */
 	Platform,
+
+	/**
+	 * "Default" means memory that is both physically committed and logically allocated.
+	 * This value tracks memory actively in use by Unreal's allocators (FMemory::Malloc/Free, NewObject<T>, etc).
+	 */
 	Default,
 
 	Max,
@@ -130,19 +124,30 @@ enum class ELLMTracker : uint8
 enum class ELLMTagSet : uint8
 {
 	None,
+	/** Create tag for each Asset, and assign allocations for any UObject in a package to the package's asset. */
 	Assets,
+	/**
+	 * Create tag for each UObject class, and assign allocations for any UObject in a package to the class of the
+	 * package's asset.
+	 */
 	AssetClasses,
+	/** Create tag for each UObject class, and assign allocations for any UObject to the class of the UObject. */
 	UObjectClasses,
+	/**
+	 * Create two tags - Code or Content. Assign allocations for any UObject to the Content tag; assign allocations
+	 * shared by multiple objects or unrelated to UObjects to the Code tag.
+	 */
+	CodeOrContent,
 	
-	Max, // note: see FLowLevelMemTracker::ShouldReduceThreads and IsAssetTagForAssets if you add any asset-style tagsets
+	Max, // note: update functions that handle ELLMTagSets if you add any new tagsets
 };
+
+namespace UE::LLM
+{
 
 /*
  * Size parameter flags used when requesting the size of the tracked tag data.
  */
-namespace UE::LLM
-{
-
 enum class ESizeParams : uint8
 {
 	Default = 0,
@@ -152,6 +157,11 @@ enum class ESizeParams : uint8
 };
 
 ENUM_CLASS_FLAGS(ESizeParams);
+
+/*
+ * Returns the preferred directory path for LLM profiling output files (i.e.: Saved/Profiling/LLM/).
+ */
+FString GetLLMProfilingDir();
 
 } // UE::LLM
 
@@ -203,6 +213,7 @@ ENUM_CLASS_FLAGS(ESizeParams);
 	macro(AudioSynthesis,						"AudioSynthesis",				GET_STATFNAME(STAT_AudioSynthesisLLM),						GET_STATFNAME(STAT_AudioSummaryLLM),			ELLMTag::Audio)\
 	macro(RealTimeCommunications,				"RealTimeCommunications",		GET_STATFNAME(STAT_RealTimeCommunicationsLLM),				NAME_None,										-1)\
 	macro(FName,								"FName",						GET_STATFNAME(STAT_FNameLLM),								GET_STATFNAME(STAT_EngineSummaryLLM),			-1)\
+	macro(FNameCompressed,						"FNameCompressed",				GET_STATFNAME(STAT_FNameCompressedLLM),						NAME_None,										ELLMTag::FName)\
 	macro(Networking,							"Networking",					GET_STATFNAME(STAT_NetworkingLLM),							GET_STATFNAME(STAT_NetworkingSummaryLLM),		-1)\
 	macro(Meshes,								"Meshes",						GET_STATFNAME(STAT_MeshesLLM),								GET_STATFNAME(STAT_MeshesSummaryLLM),			-1)\
 	macro(Stats,								"Stats",						GET_STATFNAME(STAT_StatsLLM),								GET_STATFNAME(STAT_EngineSummaryLLM),			-1)\
@@ -328,7 +339,7 @@ extern CORE_API const FName LLMGetUntaggedTagName(ELLMTagSet TagSet);
 #define LLM(x) x
 #define LLM_IF_ENABLED(x) if (FLowLevelMemTracker::IsEnabled()) { x; }
 #define LLM_IS_ENABLED() FLowLevelMemTracker::IsEnabled()
-#define SCOPE_NAME PREPROCESSOR_JOIN(LLMScope,__LINE__)
+#define SCOPE_NAME UE_JOIN(LLMScope,__LINE__)
 
 ///////////////////////////////////////////////////////////////////////////////////////
 // These are the main macros to use externally when tracking memory
@@ -367,18 +378,18 @@ extern CORE_API const FName LLMGetUntaggedTagName(ELLMTagSet TagSet);
 	} while (false) /* do/while is added to require a semicolon */
 
 #define LLM_TAGSET_SCOPE(Tag, TagSet)								FLLMScope SCOPE_NAME(Tag, false /* bIsStaTag */, TagSet, ELLMTracker::Default);
-#define LLM_SCOPE_BYNAME(Tag) 										static FName PREPROCESSOR_JOIN(LLMScope_Name,__LINE__)(Tag);\
-																	FLLMScope SCOPE_NAME(PREPROCESSOR_JOIN(LLMScope_Name,__LINE__), false /* bIsStatTag */, ELLMTagSet::None, ELLMTracker::Default);\
-																	UE_MEMSCOPE(PREPROCESSOR_JOIN(LLMScope_Name,__LINE__));
-#define LLM_SCOPE_BYTAG(TagDeclName)								FLLMScope SCOPE_NAME(PREPROCESSOR_JOIN(LLMTagDeclaration_, TagDeclName).GetUniqueName(), false /* bIsStatTag */, ELLMTagSet::None, ELLMTracker::Default);\
-																	UE_MEMSCOPE(PREPROCESSOR_JOIN(LLMTagDeclaration_,TagDeclName).GetUniqueName());
-#define LLM_SCOPE_RENDER_RESOURCE(Tag)								static const FString PREPROCESSOR_JOIN(LLMScope_NamePrefix,__LINE__)(TEXT("RenderResources.")); \
-																	FName PREPROCESSOR_JOIN(LLMScope_Name,__LINE__)(PREPROCESSOR_JOIN(LLMScope_NamePrefix, __LINE__) + (Tag ? Tag : TEXT("Unknown"))); \
-																	FLLMScope SCOPE_NAME(PREPROCESSOR_JOIN(LLMScope_Name,__LINE__), false /* bIsStatTag */, ELLMTagSet::Assets, ELLMTracker::Default, false /* bOverride */);
+#define LLM_SCOPE_BYNAME(Tag) 										static FName UE_JOIN(LLMScope_Name,__LINE__)(Tag);\
+																	FLLMScope SCOPE_NAME(UE_JOIN(LLMScope_Name,__LINE__), false /* bIsStatTag */, ELLMTagSet::None, ELLMTracker::Default);\
+																	UE_MEMSCOPE(UE_JOIN(LLMScope_Name,__LINE__));
+#define LLM_SCOPE_BYTAG(TagDeclName)								FLLMScope SCOPE_NAME(UE_JOIN(LLMTagDeclaration_, TagDeclName).GetUniqueName(), false /* bIsStatTag */, ELLMTagSet::None, ELLMTracker::Default);\
+																	UE_MEMSCOPE(UE_JOIN(LLMTagDeclaration_,TagDeclName).GetUniqueName());
+#define LLM_SCOPE_RENDER_RESOURCE(Tag)								static const FString UE_JOIN(LLMScope_NamePrefix,__LINE__)(TEXT("RenderResources.")); \
+																	FName UE_JOIN(LLMScope_Name,__LINE__)(UE_JOIN(LLMScope_NamePrefix, __LINE__) + (Tag ? Tag : TEXT("Unknown"))); \
+																	FLLMScope SCOPE_NAME(UE_JOIN(LLMScope_Name,__LINE__), false /* bIsStatTag */, ELLMTagSet::Assets, ELLMTracker::Default, false /* bOverride */);
 #define LLM_PLATFORM_SCOPE(Tag)										FLLMScope SCOPE_NAME(Tag, false /* bIsStatTag */, ELLMTagSet::None, ELLMTracker::Platform);
-#define LLM_PLATFORM_SCOPE_BYNAME(Tag) 								static FName PREPROCESSOR_JOIN(LLMScope_Name,__LINE__)(Tag);\
-																	FLLMScope SCOPE_NAME(PREPROCESSOR_JOIN(LLMScope_Name,__LINE__), false /* bIsStatTag */, ELLMTagSet::None, ELLMTracker::Platform);
-#define LLM_PLATFORM_SCOPE_BYTAG(TagDeclName)						FLLMScope SCOPE_NAME(PREPROCESSOR_JOIN(LLMTagDeclaration_, TagDeclName).GetUniqueName(), false /* bIsStatTag */, ELLMTagSet::None, ELLMTracker::Platform);
+#define LLM_PLATFORM_SCOPE_BYNAME(Tag) 								static FName UE_JOIN(LLMScope_Name,__LINE__)(Tag);\
+																	FLLMScope SCOPE_NAME(UE_JOIN(LLMScope_Name,__LINE__), false /* bIsStatTag */, ELLMTagSet::None, ELLMTracker::Platform);
+#define LLM_PLATFORM_SCOPE_BYTAG(TagDeclName)						FLLMScope SCOPE_NAME(UE_JOIN(LLMTagDeclaration_, TagDeclName).GetUniqueName(), false /* bIsStatTag */, ELLMTagSet::None, ELLMTracker::Platform);
 #define LLM_SCOPE_CLEAR()											FLLMClearScope SCOPE_NAME(ELLMTagSet::None, ELLMTracker::Default);\
 																	UE_MEMSCOPE(0)
 #define LLM_TAGSET_SCOPE_CLEAR(TagSet)								FLLMClearScope SCOPE_NAME(TagSet, ELLMTracker::Default);
@@ -389,7 +400,7 @@ extern CORE_API const FName LLMGetUntaggedTagName(ELLMTagSet TagSet);
 #define LLM_SCOPED_PAUSE_TRACKING(AllocType) 						FLLMPauseScope SCOPE_NAME(ELLMTag::Untagged, false /* bIsStatTag */, 0, ELLMTracker::Max, AllocType);
 #define LLM_SCOPED_PAUSE_TRACKING_FOR_TRACKER(Tracker, AllocType) 	FLLMPauseScope SCOPE_NAME(ELLMTag::Untagged, false /* bIsStatTag */, 0, Tracker, AllocType);
 #define LLM_SCOPED_PAUSE_TRACKING_WITH_ENUM_AND_AMOUNT(Tag, Amount, Tracker, AllocType) FLLMPauseScope SCOPE_NAME(Tag, false /* bIsStatTag */, Amount, Tracker, AllocType);
-#define LLM_SCOPED_PAUSE_TRACKING_WITH_ENUM_AND_AMOUNT_BYTAG(TagDeclName, Amount, Tracker, AllocType) FLLMPauseScope SCOPE_NAME(PREPROCESSOR_JOIN(LLMTagDeclaration_, TagDeclName).GetUniqueName(), false /* bIsStatTag */, Amount, Tracker, AllocType);
+#define LLM_SCOPED_PAUSE_TRACKING_WITH_ENUM_AND_AMOUNT_BYTAG(TagDeclName, Amount, Tracker, AllocType) FLLMPauseScope SCOPE_NAME(UE_JOIN(LLMTagDeclaration_, TagDeclName).GetUniqueName(), false /* bIsStatTag */, Amount, Tracker, AllocType);
 
 /**
  * LLM realloc scope macros. Used when reallocating a pointer and you wish to retain the tagging from the source pointer
@@ -405,18 +416,25 @@ extern CORE_API const FName LLMGetUntaggedTagName(ELLMTagSet TagSet);
 
 /**
  * Define a tag which can be used in LLM_SCOPE_BYTAG or referenced by name in other LLM_SCOPEs.
- * @param UniqueNameWithUnderscores - Modified version of the name of the tag. Used for looking up by name,
+ * @param UniqueNameWithUnderscores - Token useable as c++ variable name.
+ *        Modified version of the name of the tag. Used for looking up by name,
  *        must be unique across all tags passed to LLM_DEFINE_TAG, LLM_SCOPE, or ELLMTag.
  *        The modification: the usual separator / for parents must be replaced with _ in LLM_DEFINE_TAGs.
- * @param DisplayName - (Optional) - The name to display when tracing the tag; joined with "/" to the name of its
+ * @param DisplayName - (Optional) - FName
+*         The name to display when tracing the tag; joined with "/" to the name of its
  *        parent if it has a parent, or NAME_None to use the UniqueName.
- * @param ParentTagName - (Optional) - The unique name of the parent tag, or NAME_None if it has no parent.
- * @param StatName - (Optional) - The name of the stat to populate with this tag's amount when publishing LLM data each
+ * @param ParentTagName - (Optional) - FName
+ *        The unique name of the parent tag, or NAME_None if it has no parent.
+ * @param StatName - (Optional) - FName
+ *        The name of the stat to populate with this tag's amount when publishing LLM data each
  *        frame, or NAME_None if no stat should be populated.
- * @param SummaryStatName - (Optional) - The name of the stat group to add on this tag's amount when publishing LLM
+ * @param SummaryStatName - (Optional) - FName
+ *        The name of the stat group to add on this tag's amount when publishing LLM
  *        data each frame, or NAME_None if no stat group should be added to.
+ * @param TagSet - (Optional) - ELLMTagSet
+ *        The TagSet the FName is assigned to. Default is ELLMTagSet::None.
  */
-#define LLM_DEFINE_TAG(UniqueNameWithUnderscores, ...) FLLMTagDeclaration PREPROCESSOR_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores)(TEXT(#UniqueNameWithUnderscores), ##__VA_ARGS__)
+#define LLM_DEFINE_TAG(UniqueNameWithUnderscores, ...) FLLMTagDeclaration UE_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores)(TEXT(#UniqueNameWithUnderscores), ##__VA_ARGS__)
 
 /**
  * Statically define a tag which can be used in LLM_SCOPE_BYTAG or referenced by name in other LLM_SCOPEs.
@@ -431,7 +449,7 @@ extern CORE_API const FName LLMGetUntaggedTagName(ELLMTagSet TagSet);
  * @param SummaryStatName - (Optional) - The name of the stat group to add on this tag's amount when publishing LLM
  *        data each frame, or NAME_None if no stat group should be added to.
  */
-#define LLM_DEFINE_STATIC_TAG(UniqueNameWithUnderscores, ...) static FLLMTagDeclaration PREPROCESSOR_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores)(TEXT(#UniqueNameWithUnderscores), ##__VA_ARGS__)
+#define LLM_DEFINE_STATIC_TAG(UniqueNameWithUnderscores, ...) static FLLMTagDeclaration UE_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores)(TEXT(#UniqueNameWithUnderscores), ##__VA_ARGS__)
 
  /**
   * Declare a tag defined by LLM_DEFINE_TAG. It is used in LLM_SCOPE_BYTAG or referenced by name in other LLM_SCOPEs.
@@ -441,11 +459,11 @@ extern CORE_API const FName LLMGetUntaggedTagName(ELLMTagSet TagSet);
   *        linkage, aka ENGINE_API. If omitted, no module linkage will be used and the tag will create link errors if
   *        used from another module.
   */
-#define LLM_DECLARE_TAG(UniqueNameWithUnderscores) extern FLLMTagDeclaration PREPROCESSOR_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores)
-#define LLM_DECLARE_TAG_API(UniqueNameWithUnderscores, ModuleAPI) extern ModuleAPI FLLMTagDeclaration PREPROCESSOR_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores)
+#define LLM_DECLARE_TAG(UniqueNameWithUnderscores) extern FLLMTagDeclaration UE_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores)
+#define LLM_DECLARE_TAG_API(UniqueNameWithUnderscores, ModuleAPI) extern ModuleAPI FLLMTagDeclaration UE_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores)
 
 /** Get the unique Name of a Tag. It can be passed to functions such as OnLowLevelAlloc that take a Tag UniqueName. */
-#define LLM_TAG_NAME(UniqueNameWithUnderscores) (PREPROCESSOR_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores).GetUniqueName())
+#define LLM_TAG_NAME(UniqueNameWithUnderscores) (UE_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores).GetUniqueName())
 
 /**
  * The BootStrap versions of LLM_DEFINE_TAG, LLM_SCOPE_BYTAG, and LLM_DECLARE_TAG support use in scopes during global
@@ -453,15 +471,15 @@ extern CORE_API const FName LLMGetUntaggedTagName(ELLMTagSet TagSet);
  * configurations other than shipping, because they use a function static rather than a global variable.
  */
 #define LLM_DEFINE_BOOTSTRAP_TAG(UniqueNameWithUnderscores, ...) \
-	FLLMTagDeclaration& PREPROCESSOR_JOIN(GetLLMTagDeclaration_, UniqueNameWithUnderscores)() \
+	FLLMTagDeclaration& UE_JOIN(GetLLMTagDeclaration_, UniqueNameWithUnderscores)() \
 	{ \
-		static FLLMTagDeclaration PREPROCESSOR_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores)(TEXT(#UniqueNameWithUnderscores), ##__VA_ARGS__); \
-		return PREPROCESSOR_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores); \
+		static FLLMTagDeclaration UE_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores)(TEXT(#UniqueNameWithUnderscores), ##__VA_ARGS__); \
+		return UE_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores); \
 	}
-#define LLM_SCOPE_BY_BOOTSTRAP_TAG(TagDeclName) FLLMScope SCOPE_NAME(PREPROCESSOR_JOIN(GetLLMTagDeclaration_, TagDeclName)().GetUniqueName(), false /* bIsStatTag */, ELLMTagSet::None, ELLMTracker::Default);\
-												UE_MEMSCOPE(PREPROCESSOR_JOIN(GetLLMTagDeclaration_,TagDeclName)().GetUniqueName());
-#define LLM_DECLARE_BOOTSTRAP_TAG(UniqueNameWithUnderscores) extern FLLMTagDeclaration& PREPROCESSOR_JOIN(GetLLMTagDeclaration_, UniqueNameWithUnderscores)();
-#define LLM_DECLARE_BOOTSTRAP_TAG_API(UniqueNameWithUnderscores, ModuleAPI) extern ModuleAPI FLLMTagDeclaration& PREPROCESSOR_JOIN(GetLLMTagDeclaration_, UniqueNameWithUnderscores)();
+#define LLM_SCOPE_BY_BOOTSTRAP_TAG(TagDeclName) FLLMScope SCOPE_NAME(UE_JOIN(GetLLMTagDeclaration_, TagDeclName)().GetUniqueName(), false /* bIsStatTag */, ELLMTagSet::None, ELLMTracker::Default);\
+												UE_MEMSCOPE(UE_JOIN(GetLLMTagDeclaration_,TagDeclName)().GetUniqueName());
+#define LLM_DECLARE_BOOTSTRAP_TAG(UniqueNameWithUnderscores) extern FLLMTagDeclaration& UE_JOIN(GetLLMTagDeclaration_, UniqueNameWithUnderscores)();
+#define LLM_DECLARE_BOOTSTRAP_TAG_API(UniqueNameWithUnderscores, ModuleAPI) extern ModuleAPI FLLMTagDeclaration& UE_JOIN(GetLLMTagDeclaration_, UniqueNameWithUnderscores)();
 
 typedef void*(*LLMAllocFunction)(size_t);
 typedef void(*LLMFreeFunction)(void*, size_t);
@@ -473,92 +491,15 @@ struct FLLMTagSetAllocationFilter;
 namespace UE::LLMPrivate
 {
 
-class FLLMCsvProfilerWriter;
-class FLLMCsvWriter;
-class FLLMThreadState;
-class FLLMTraceWriter;
-class FLLMTracker;
+class FLLMGlobals;
 class FTagData;
-class FTagDataArray;
-class FTagDataNameMap;
+struct FEnableStateScopeLock;
 
-namespace AllocatorPrivate
+enum class EEnabled : uint8
 {
-	struct FBin;
-	struct FPage;
-}
-/**
- * The allocator LLM uses to allocate internal memory. Uses platform defined
- * allocation functions to grab memory directly from the OS.
- */
-class FLLMAllocator
-{
-public:
-	FLLMAllocator();
-	~FLLMAllocator();
-
-	static FLLMAllocator*& Get();
-
-	void Initialise(LLMAllocFunction InAlloc, LLMFreeFunction InFree, int32 InPageSize);
-	void Clear();
-	void* Alloc(size_t Size);
-	void* Malloc(size_t Size);
-	void Free(void* Ptr, size_t Size);
-	void* Realloc(void* Ptr, size_t OldSize, size_t NewSize);
-	int64 GetTotal() const;
-
-	template <typename T, typename... ArgsType>
-	T* New(ArgsType&&... Args)
-	{
-		T* Ptr = reinterpret_cast<T*>(Alloc(sizeof(T)));
-		new (Ptr) T(Forward<ArgsType>(Args)...);
-		return Ptr;
-	}
-
-	template <typename T>
-	void Delete(T* Ptr)
-	{
-		if (Ptr)
-		{
-			Ptr->~T();
-			Free(Ptr, sizeof(T));
-		}
-	}
-
-	LLMAllocFunction GetPlatformAlloc()
-	{
-		return PlatformAlloc;
-	}
-	LLMFreeFunction GetPlatformFree()
-	{
-		return PlatformFree;
-	}
-
-private:
-	void* AllocPages(size_t Size);
-	void FreePages(void* Ptr, size_t Size);
-	int32 GetBinIndex(size_t Size) const;
-
-	UE::FPlatformRecursiveMutex Mutex;
-	LLMAllocFunction PlatformAlloc;
-	LLMFreeFunction PlatformFree;
-	AllocatorPrivate::FBin* Bins;
-	int64 Total;
-	int32 PageSize;
-	int32 NumBins;
-
-	friend struct UE::LLMPrivate::AllocatorPrivate::FPage;
-	friend struct UE::LLMPrivate::AllocatorPrivate::FBin;
-};
-
-enum class ETagReferenceSource
-{
-	Scope,
-	Declare,
-	EnumTag,
-	CustomEnumTag,
-	FunctionAPI,
-	ImplicitParent
+	NotYetKnown = 0,
+	Disabled,
+	Enabled,
 };
 
 typedef void (*FLLMInitialisedCallback)(UPTRINT UserData);
@@ -582,14 +523,6 @@ private:
 
 } // UE::LLMPrivate
 
-struct UE_DEPRECATED(4.27, "FLLMCustomTag was an implementation detail that has been modified, switch to FLLMTagInfo or to your own local struct") FLLMCustomTag
-{
-	int32 Tag;
-	const TCHAR* Name;
-	FName StatName;
-	FName SummaryStatName;
-};
-
 /** A convenient struct for gathering the fields needed to report in RegisterProjectTag */
 struct FLLMTagInfo
 {
@@ -599,7 +532,7 @@ struct FLLMTagInfo
 	int32 ParentTag = -1;
 };
 
-/** The main LLM tracker class. */
+/** The public LLM interface. */
 class FLowLevelMemTracker
 {
 public:
@@ -710,9 +643,6 @@ public:
 	/** Look up the ELLMTag associated with the given display name. */
 	CORE_API bool FindTagByName(const TCHAR* Name, uint64& OutTag, ELLMTagSet InTagSet = ELLMTagSet::None) const;
 
-	UE_DEPRECATED(4.27, "Use FindTagDisplayName instead")
-	CORE_API const TCHAR* FindTagName(uint64 Tag) const;
-
 	/** Get the display name for the given ELLMTag. */
 	CORE_API FName FindTagDisplayName(uint64 Tag) const;
 	CORE_API FName FindPtrDisplayName(void* Ptr) const;
@@ -769,15 +699,8 @@ public:
 
 	CORE_API void OnPreFork();
 
-	UE_FORCEINLINE_HINT bool IsInitialized() const
-	{
-		return bFullyInitialised;
-	}
-
-	UE_FORCEINLINE_HINT bool IsConfigured() const
-	{
-		return bConfigurationComplete;
-	}
+	CORE_API bool IsInitialized() const;
+	CORE_API bool IsConfigured() const;
 
 	/**
 	 * Initialize the data required for tracking allocations if it has not already been done.
@@ -797,55 +720,8 @@ public:
 	CORE_API void FinishInitialise();
 
 private:
-	enum class EEnabled : uint8
-	{
-		NotYetKnown = 0,
-		Disabled,
-		Enabled,
-	};
-	struct FEnableStateScopeLock;
-
-private:
-	FLowLevelMemTracker();
-
-	~FLowLevelMemTracker();
-
-	bool IsBootstrapping() const { return bIsBootstrapping; }
-
-	/** Free all memory. This will put the tracker into a permanently disabled state. */
-	void Clear();
-	void InitialiseProgramSize();
-
-	class UE::LLMPrivate::FLLMTracker* GetTracker(ELLMTracker Tracker);
-	const class UE::LLMPrivate::FLLMTracker* GetTracker(ELLMTracker Tracker) const;
-
-	void TickInternal();
-	void UpdateTags();
-	void SortTags(UE::LLMPrivate::FTagDataArray*& OutOldTagDatas);
-	void PublishDataPerFrame(const TCHAR* LogName);
-
-	void RegisterCustomTagInternal(int32 Tag, ELLMTagSet TagSet, const TCHAR* Name, FName StatName, FName SummaryStatName, int32 ParentTag = -1);
-	/**
-	* Called during C++ global static initialization when GMalloc is available (and hence FNames are unavailable)
-	* Creates the subset of tags necessary to record allocations during GMalloc and FName construction
-	*/
-	void BootstrapTagDatas();
-	void InitialiseTagDatas_SetLLMTagNames();
-	void InitialiseTagDatas_FinishRegister();
-	void InitialiseTagDatas();
-	void ClearTagDatas();
-	void RegisterTagDeclaration(FLLMTagDeclaration& TagDeclaration);
-	UE::LLMPrivate::FTagData& RegisterTagData(FName Name, FName DisplayName, FName ParentName, FName StatName, FName SummaryStatName, bool bHasEnumTag, ELLMTag EnumTag, bool bIsStatTag, UE::LLMPrivate::ETagReferenceSource ReferenceSource, ELLMTagSet TagSet = ELLMTagSet::None);
-	/** Construct if not yet done the data on the given FTagData that relies on the presence of other TagDatas */
-	void FinishConstruct(UE::LLMPrivate::FTagData* TagData, UE::LLMPrivate::ETagReferenceSource ReferenceSource);
-	void ReportDuplicateTagName(UE::LLMPrivate::FTagData* TagData, UE::LLMPrivate::ETagReferenceSource ReferenceSource);
-
-	const UE::LLMPrivate::FTagData* FindOrAddTagData(ELLMTag EnumTag, UE::LLMPrivate::ETagReferenceSource ReferenceSource = UE::LLMPrivate::ETagReferenceSource::FunctionAPI);
-	const UE::LLMPrivate::FTagData* FindOrAddTagData(FName Name, ELLMTagSet TagSet, bool bIsStatData=false, UE::LLMPrivate::ETagReferenceSource ReferenceSource = UE::LLMPrivate::ETagReferenceSource::FunctionAPI);
-	const UE::LLMPrivate::FTagData* FindOrAddTagData(FName Name, ELLMTagSet TagSet, FName StatName, UE::LLMPrivate::ETagReferenceSource ReferenceSource = UE::LLMPrivate::ETagReferenceSource::FunctionAPI);
-	const UE::LLMPrivate::FTagData* FindTagData(ELLMTag EnumTag, UE::LLMPrivate::ETagReferenceSource ReferenceSource = UE::LLMPrivate::ETagReferenceSource::FunctionAPI);
-	const UE::LLMPrivate::FTagData* FindTagData(FName Name, ELLMTagSet TagSet, UE::LLMPrivate::ETagReferenceSource ReferenceSource = UE::LLMPrivate::ETagReferenceSource::FunctionAPI);
-
+	UE::LLMPrivate::FLLMGlobals* GetGlobals();
+	const UE::LLMPrivate::FLLMGlobals* GetGlobals() const;
 	/**
 	 * A function that returns IsEnabled(), but also enters a lock if current state is NotYetKnown and therefore might
 	 * change if the main thread calls ProcessCommandLine and commandline specifies that LLM should disable itself.
@@ -854,59 +730,12 @@ private:
 	 * and delete (OnLowLevelAlloc, etc), since those are the only functions that can be called from other threads
 	 * before ProcessCommandLine.
 	 */
-	inline static bool TryEnterEnabled(FEnableStateScopeLock& ScopeLock);
-
-	friend class FLLMPauseScope;
-	friend class FLLMScope;
-	friend class FLLMScopeDynamic;
-	friend class FLLMScopeFromPtr;
-	friend class UE::LLMPrivate::FLLMCsvWriter;
-	friend class UE::LLMPrivate::FLLMTracker;
-	friend class UE::LLMPrivate::FLLMThreadState;
-	friend class UE::LLMPrivate::FLLMTraceWriter;
-	friend class UE::LLMPrivate::FLLMCsvProfilerWriter;
-	friend void GlobalRegisterTagDeclaration(FLLMTagDeclaration& TagDeclaration);
-
-private:
-	UE::LLMPrivate::FLLMAllocator Allocator;
-	/** All TagDatas that have been constructed, in an array sorted by TagData->GetIndex() */
-	UE::LLMPrivate::FTagDataArray* TagDatas;
-	/** Map from TagData->GetName() to TagData for all names, used to handle LLM_SCOPE with FName */
-	UE::LLMPrivate::FTagDataNameMap* TagDataNameMap;
-	/** Array to Map from ELLMTag to the TagData for that tag, used to handle LLM_SCOPE with ELLMTag */
-	UE::LLMPrivate::FTagData** TagDataEnumMap;
-
-	UE::LLMPrivate::FLLMTracker* Trackers[static_cast<int32>(ELLMTracker::Max)];
-
-	mutable UE::FPlatformSharedMutex TagDataMutex;
-	UE::FPlatformRecursiveMutex UpdateMutex;
-	UE::FPlatformRecursiveMutex BootstrapMutex;
-
-	uint64 ProgramSize;
-	int64 MemoryUsageCurrentOverhead;
-	int64 MemoryUsagePlatformTotalUntracked;
-
-	bool ActiveSets[(int32)ELLMTagSet::Max];
-
-	bool bFirstTimeUpdating;
-	bool bCanEnable;
-	bool bCsvWriterEnabled;
-	bool bTraceWriterEnabled;
-	bool bInitialisedTracking;
-	bool bIsBootstrapping;
-	bool bBeganInitialisedTracking = false;
-	bool bFullyInitialised;
-	std::atomic<bool> bConfigurationComplete;
-	bool bTagAdded;
-	bool bAutoPublish;
-	bool bPublishSingleFrame;
-	bool bCapturedSizeSnapshot;
+	inline static bool TryEnterEnabled(UE::LLMPrivate::FEnableStateScopeLock& ScopeLock);
 
 	static CORE_API FLowLevelMemTracker* TrackerInstance;
-	static CORE_API EEnabled EnabledState;
-public:
-	UE_DEPRECATED(5.5, "Use IsEnabled instead.")
-	static CORE_API bool bIsDisabled;
+	static CORE_API UE::LLMPrivate::EEnabled EnabledState;
+
+	friend UE::LLMPrivate::FLLMGlobals;
 };
 
 /** LLM scope for tracking memory. */
@@ -916,14 +745,25 @@ public:
 	CORE_API explicit FLLMScope(FName TagName, bool bIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride = true);
 	CORE_API explicit FLLMScope(ELLMTag TagEnum, bool bIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride = true);
 	CORE_API explicit FLLMScope(const UE::LLMPrivate::FTagData* TagData, bool bIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride = true);
-	CORE_API ~FLLMScope();
+	~FLLMScope()
+	{
+		if (bEnabled)
+		{
+			Destruct();
+		}
+	}
 
 protected:
 	CORE_API void Destruct();
+	AUTORTFM_DISABLE void DestructInTheOpen();
+	template <typename ShouldEnableType, typename OnEnabledType>
+	void Init(ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride,
+		ShouldEnableType&& ShouldEnable, OnEnabledType&& OnEnable);
 
 	// All fields other than bEnabled are not initialized by constructor unless bEnabled is true
 	ELLMTracker Tracker;
 	bool bEnabled = false;  // Needs to be a uint8 rather than a bitfield to minimize ALU operations
+	bool bPushedCodeOrContent = false;
 	ELLMTagSet TagSet;
 };
 
@@ -986,9 +826,11 @@ public:
 protected:
 	CORE_API void Init(ELLMTracker InTracker, ELLMTagSet InTagSet);
 	CORE_API void Destruct();
+	AUTORTFM_DISABLE void DestructInTheOpen();
 
 	// All fields other than bEnabled are not initialized by constructor unless bEnabled is true
 	const UE::LLMPrivate::FTagData* TagData;
+	const UE::LLMPrivate::FTagData* CodeOrContentTagData;
 	ELLMTracker Tracker;
 	bool bEnabled = false; // Needs to be a uint8 rather than a bitfield to minimize ALU operations
 	ELLMTagSet TagSet;
@@ -1000,13 +842,23 @@ class FLLMPauseScope
 public:
 	CORE_API FLLMPauseScope(FName TagName, bool bIsStatTag, uint64 Amount, ELLMTracker TrackerToPause, ELLMAllocType InAllocType);
 	CORE_API FLLMPauseScope(ELLMTag TagEnum, bool bIsStatTag, uint64 Amount, ELLMTracker TrackerToPause, ELLMAllocType InAllocType);
-	CORE_API ~FLLMPauseScope();
+	~FLLMPauseScope()
+	{
+		if (bEnabled)
+		{
+			Destruct();
+		}
+	}
 protected:
 	CORE_API void Init(FName TagName, ELLMTag EnumTag, bool bIsEnumTag, bool bIsStatTag, uint64 Amount,
 		ELLMTracker TrackerToPause, ELLMAllocType InAllocType);
+	CORE_API void Destruct();
+	AUTORTFM_DISABLE void DestructInTheOpen();
+
+	// All fields other than bEnabled are not initialized by constructor unless bEnabled is true
 	ELLMTracker PausedTracker;
 	ELLMAllocType AllocType;
-	bool bEnabled;
+	bool bEnabled = false;
 };
 
 /** LLM Scope to clear top tag while in scope */
@@ -1021,16 +873,22 @@ class FLLMScopeFromPtr
 {
 public:
 	CORE_API FLLMScopeFromPtr(void* Ptr, ELLMTracker Tracker);
-	CORE_API ~FLLMScopeFromPtr();
-protected:
-	ELLMTracker Tracker;
-	bool bEnabled[static_cast<int32>(ELLMTagSet::Max)];
-
-private:
-	inline void DisableAll()
+	~FLLMScopeFromPtr()
 	{
-		FMemory::Memzero(bEnabled);
+		if (bEnabled)
+		{
+			Destruct();
+		}
 	}
+
+protected:
+	CORE_API void Destruct();
+	AUTORTFM_DISABLE void DestructInTheOpen();
+
+	// All fields other than bEnabled are not initialized by constructor unless bEnabled is true
+	ELLMTracker Tracker;
+	bool bSetEnabled[static_cast<int32>(ELLMTagSet::Max)];
+	bool bEnabled = false;
 };
 
 /** Global instances to provide information about a tag to LLM. */
@@ -1062,7 +920,7 @@ protected:
 	ELLMTagSet TagSet;
 	FLLMTagDeclaration* Next = nullptr;
 
-	friend class FLowLevelMemTracker;
+	friend class UE::LLMPrivate::FLLMGlobals;
 };
 
 /** Used to filter Tag allocations specifying a Name that matches in a TagSet, or TagSet alone or just by Name. */
@@ -1076,18 +934,10 @@ struct FLLMTagSetAllocationFilter
 
 inline bool FLowLevelMemTracker::IsEnabled()
 {
-	return EnabledState != EEnabled::Disabled;
+	return EnabledState != UE::LLMPrivate::EEnabled::Disabled;
 }
 
 #else
-
-#ifndef LLM_ALLOW_ASSETS_TAGS
-	#define LLM_ALLOW_ASSETS_TAGS 0
-#endif
-
-#ifndef LLM_ALLOW_UOBJECTCLASSES_TAGS
-	#define LLM_ALLOW_UOBJECTCLASSES_TAGS 0
-#endif
 
 #define LLM(...)
 #define LLM_IF_ENABLED(...)

@@ -44,8 +44,8 @@ namespace HordeServer.Tests.Tools
 
 			ITool tool = Deref(await collection.GetAsync(_toolId));
 			Assert.AreEqual(tool.Id, new ToolId("ugs"));
-			Assert.AreEqual(tool.Name, "UnrealGameSync");
-			Assert.AreEqual(tool.Description, "Tool for syncing content from source control");
+			Assert.AreEqual("UnrealGameSync", tool.Name);
+			Assert.AreEqual("Tool for syncing content from source control", tool.Description);
 
 			ITool tool2 = Deref(await collection.GetAsync(tool.Id));
 			Assert.AreEqual(tool.Id, tool2.Id);
@@ -73,7 +73,7 @@ namespace HordeServer.Tests.Tools
 				using (ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Create))
 				{
 					ZipArchiveEntry entry = archive.CreateEntry(FileName);
-					using (Stream entryStream = entry.Open())
+					await using (Stream entryStream = await entry.OpenAsync())
 					{
 						await entryStream.WriteAsync(fileData);
 					}
@@ -126,17 +126,63 @@ namespace HordeServer.Tests.Tools
 			using (ZipArchive archive = new ZipArchive(dataStream, ZipArchiveMode.Read))
 			{
 				ZipArchiveEntry entry = archive.Entries.First();
-				Assert.AreEqual(entry.Name, FileName);
+				Assert.AreEqual(FileName, entry.Name);
 
 				byte[] outputFileData;
 				using (MemoryStream stream = new MemoryStream())
 				{
-					using Stream entryStream = entry.Open();
+					await using Stream entryStream = await entry.OpenAsync();
 					await entryStream.CopyToAsync(stream);
 					outputFileData = stream.ToArray();
 				}
 
 				Assert.IsTrue(fileData.AsSpan().SequenceEqual(outputFileData.AsSpan()));
+			}
+		}
+
+		[TestMethod]
+		public async Task MaxDeploymentsExceededPurgesOldestAsync()
+		{
+			// Reconfigure the tool with a low MaxDeployments limit
+			const int MaxDeployments = 3;
+
+			StorageConfig storageConfig = new StorageConfig();
+			storageConfig.Backends.Clear();
+			storageConfig.Backends.Add(new BackendConfig { Id = new BackendId("tools-backend"), Type = StorageBackendType.Memory });
+			storageConfig.Namespaces.Clear();
+			storageConfig.Namespaces.Add(new NamespaceConfig { Id = ToolConfig.DefaultNamespaceId, Backend = new BackendId("tools-backend") });
+
+			ToolsConfig toolsConfig = new ToolsConfig();
+			toolsConfig.Tools.Add(new ToolConfig(_toolId) { Name = "UnrealGameSync", Description = "Tool for syncing content from source control", MaxDeployments = MaxDeployments });
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddStorageConfig(storageConfig);
+			globalConfig.Plugins.AddToolsConfig(toolsConfig);
+			await SetConfigAsync(globalConfig);
+
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			// Create more deployments than the limit
+			List<string> versions = new List<string>();
+			for (int i = 0; i < MaxDeployments + 2; i++)
+			{
+				string version = $"{i + 1}.0";
+				versions.Add(version);
+
+				byte[] zipData = await CreateZipFileDataAsync($"file-{version}.txt", $"content-{version}");
+				using MemoryStream stream = new MemoryStream(zipData);
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = version }, stream, CancellationToken.None));
+			}
+
+			// Verify only MaxDeployments remain and they are the most recent ones
+			tool = Deref(await collection.GetAsync(_toolId));
+			Assert.AreEqual(MaxDeployments, tool.Deployments.Count);
+
+			List<string> expectedVersions = versions.Skip(versions.Count - MaxDeployments).ToList();
+			for (int i = 0; i < MaxDeployments; i++)
+			{
+				Assert.AreEqual(expectedVersions[i], tool.Deployments[i].Version);
 			}
 		}
 
@@ -146,7 +192,7 @@ namespace HordeServer.Tests.Tools
 			using (ZipArchive archive = new(stream, ZipArchiveMode.Create))
 			{
 				ZipArchiveEntry entry = archive.CreateEntry(fileName);
-				await using (Stream entryStream = entry.Open())
+				await using (Stream entryStream = await entry.OpenAsync())
 				{
 					await entryStream.WriteAsync(Encoding.UTF8.GetBytes(fileData));
 				}

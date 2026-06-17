@@ -2,6 +2,7 @@
 #include "AudioMixerSource.h"
 
 #include "Audio/AudioTimingLog.h"
+#include "Audio/AudioTraceUtil.h"
 #include "AudioDefines.h"
 #include "AudioMixerSourceBuffer.h"
 #include "ActiveSound.h"
@@ -24,6 +25,39 @@
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(AUDIOMIXERCORE_API, Audio);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
+UE_TRACE_EVENT_BEGIN(Audio, SoundWaveStart)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorIconName)
+	UE_TRACE_EVENT_FIELD(int32, SourceBusID)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AudioComponentName)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, SoundWaveIsAlivePing)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorIconName)
+	UE_TRACE_EVENT_FIELD(int32, SourceBusID)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AudioComponentName)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, SoundWaveStop)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
+UE_TRACE_EVENT_END()
+
 UE_TRACE_EVENT_BEGIN(Audio, SoundRelativeRenderCost)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
@@ -65,6 +99,16 @@ static FAutoConsoleCommand GSetAudioMixerSourceFadeMin(
 	)
 );
 
+#if ENABLE_AUDIO_DEBUG
+static float RelativeRenderCostLogThresholdCVar = -1.f;
+FAutoConsoleVariableRef CVarRelativeRenderCostLogThreshold(
+	TEXT("au.RelativeRenderCostLogThresholdCVar"),
+	RelativeRenderCostLogThresholdCVar,
+	TEXT("Log (verbose) if the Relative Render Cost of a playing wave exceeds this threshold. " \
+		"Default: -1.f (disabled), Enabled for values >= 0"),
+	ECVF_Default);
+#endif // if ENABLE_AUDIO_DEBUG
+
 namespace Audio
 {
 	namespace MixerSourcePrivate
@@ -82,6 +126,16 @@ namespace Audio
 			}
 		}
 		
+		int32 GetSourceBusID(const TObjectPtr<USoundWave> WaveData)
+		{
+			if (WaveData && WaveData->bIsSourceBus)
+			{
+				const TObjectPtr<USoundSourceBus> SoundSourceBus = CastChecked<USoundSourceBus>(WaveData);
+				return SoundSourceBus->AudioBus ? SoundSourceBus->AudioBus->GetUniqueID() : WaveData->GetUniqueID();
+			}
+
+			return INDEX_NONE;
+		}
 	} // namespace MixerSourcePrivate
 
 	namespace ModulationUtils
@@ -244,7 +298,7 @@ namespace Audio
 
 		if (WaveData->NumChannels == 0)
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Soundwave %s has invalid compressed data."), *(WaveData->GetName()));
+			UE_LOGF(LogAudioMixer, Warning, "Soundwave %ls has invalid compressed data.", *(WaveData->GetName()));
 			FreeResources();
 			return false;
 		}
@@ -291,7 +345,7 @@ namespace Audio
 			if (!MixerSourceVoice)
 			{
 				FreeResources();
-				UE_LOG(LogAudioMixer, Warning, TEXT("Failed to get a mixer source voice for sound %s."), *InWaveInstance->GetName());
+				UE_LOGF(LogAudioMixer, Warning, "Failed to get a mixer source voice for sound %ls.", *InWaveInstance->GetName());
 				return false;
 			}
 
@@ -318,7 +372,7 @@ namespace Audio
 
 			if (WaveInstance->bIsAmbisonics && (WaveData->NumChannels != 4))
 			{
-				UE_LOG(LogAudioMixer, Warning, TEXT("Sound wave %s was flagged as being ambisonics but had a channel count of %d. Currently the audio engine only supports FOA sources that have four channels."), *InWaveInstance->GetName(), WaveData->NumChannels);
+				UE_LOGF(LogAudioMixer, Warning, "Sound wave %ls was flagged as being ambisonics but had a channel count of %d. Currently the audio engine only supports FOA sources that have four channels.", *InWaveInstance->GetName(), WaveData->NumChannels);
 			}
 			if (ActiveSound)
 			{
@@ -431,6 +485,7 @@ namespace Audio
 			InitParams.bEnableBusSends = WaveInstance->bEnableBusSends;
 			InitParams.bEnableBaseSubmix = WaveInstance->bEnableBaseSubmix && !bForceAudioLinkOnAllSourcesCVAr;
 			InitParams.bEnableSubmixSends = WaveInstance->bEnableSubmixSends;
+			InitParams.bHasAttenuationSubmixSends = WaveInstance->AttenuationSubmixSends.Num() > 0;
 			InitParams.PlayOrder = WaveInstance->GetPlayOrder();
 			InitParams.ActiveSoundPlayOrder = WaveInstance->ActiveSound != nullptr ? WaveInstance->ActiveSound->GetPlayOrder() : INDEX_NONE;
 			bPreviousBusEnablement = WaveInstance->bEnableBusSends;
@@ -476,7 +531,7 @@ namespace Audio
 				{
 					if ((SubmixPtr->IsSoundfieldSubmix() || SubmixPtr->IsSoundfieldEndpointSubmix()))
 					{
-						UE_LOG(LogAudioMixer, Warning, TEXT("Ignoring soundfield Base Submix destination being set on SoundWave (%s) because spatialization method is set to Binaural.")
+						UE_LOGF(LogAudioMixer, Warning, "Ignoring soundfield Base Submix destination being set on SoundWave (%ls) because spatialization method is set to Binaural."
 							, *InWaveInstance->GetName());
 					}
 					
@@ -508,6 +563,8 @@ namespace Audio
 					
 					SubmixSend.bIsMainSend = false;
 					SubmixSend.SoundfieldFactory = MixerDevice->GetFactoryForSubmixInstance(SubmixSend.Submix);
+					SubmixSend.Filter = FSendFilterSettings(SendInfo.bEnableLPFCutoff != 0, SendInfo.bEnableHPFCutoff != 0,
+						SendInfo.LPFCutoff, SendInfo.HPFCutoff);
 					InitParams.SubmixSends.Add(SubmixSend);
 				}
 			}
@@ -528,7 +585,7 @@ namespace Audio
 			InitParams.DebugName = WaveInstance->GetName();
 
 			bool bIsDebug = false;
-			FString WaveInstanceName = WaveInstance->GetName(); //-V595
+			FString WaveInstanceName = WaveInstance->GetName();
 			FString TestName = GEngine->GetAudioDeviceManager()->GetDebugger().GetAudioMixerDebugSoundName();
 			if (!TestName.IsEmpty() && WaveInstanceName.Contains(TestName))
 			{
@@ -537,8 +594,8 @@ namespace Audio
 			}
 #endif
 
-			UE_CLOG(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
-				TEXT("FMixerSource::Init Name=%s,BufferType=%d,CachedRealtimeFirstBuffer=0x%p"),*WaveInstance->GetName(),
+			UE_CLOGF(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
+				"FMixerSource::Init Name=%ls,BufferType=%d,CachedRealtimeFirstBuffer=0x%p",*WaveInstance->GetName(),
 					(int32)MixerBuffer->GetType(),WaveData->CachedRealtimeFirstBuffer);
 
 			// Whether or not we're 3D
@@ -597,6 +654,7 @@ namespace Audio
 			InitParams.MixerSourceBuffer = MixerSourceBuffer;
 			MixerSourceBuffer = nullptr;
 
+			UE_LOGF(LogAudioMixer, Verbose, "Initializing mixer source voice: %ls", *InWaveInstance->GetName());
 			if (MixerSourceVoice->Init(InitParams))
 			{
 				// Initialize the propagation interface as soon as we have a valid source id
@@ -615,12 +673,12 @@ namespace Audio
 			else
 			{
 				InitializationState = EMixerSourceInitializationState::NotInitialized;
-				UE_LOG(LogAudioMixer, Warning, TEXT("Failed to initialize mixer source voice '%s'."), *InWaveInstance->GetName());
+				UE_LOGF(LogAudioMixer, Warning, "Failed to initialize mixer source voice '%ls'.", *InWaveInstance->GetName());
 			}
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Num channels was 0 for sound buffer '%s'."), *InWaveInstance->GetName());
+			UE_LOGF(LogAudioMixer, Warning, "Num channels was 0 for sound buffer '%ls'.", *InWaveInstance->GetName());
 		}
 
 		FreeResources();
@@ -652,7 +710,10 @@ namespace Audio
 					{
 						BusSend.SendLevel = 0;
 					}
-					
+
+					BusSend.Filter = FSendFilterSettings(InSendInfo.bEnableLPFCutoff != 0, InSendInfo.bEnableHPFCutoff != 0,
+						InSendInfo.LPFCutoff, InSendInfo.HPFCutoff);
+
 					if (AudioBusSends)
 					{
 						AudioBusSends[InBusSendType].Add(BusSend);
@@ -671,6 +732,8 @@ namespace Audio
 					NewDynamicBusSendInfo.MinSendDistance = InSendInfo.MinSendDistance;
 					NewDynamicBusSendInfo.MaxSendDistance = InSendInfo.MaxSendDistance;
 					NewDynamicBusSendInfo.CustomSendLevelCurve = InSendInfo.CustomSendLevelCurve;
+					NewDynamicBusSendInfo.Filter = FSendFilterSettings(InSendInfo.bEnableLPFCutoff != 0, InSendInfo.bEnableHPFCutoff != 0,
+						InSendInfo.LPFCutoff, InSendInfo.HPFCutoff);
 
 					// Copy the bus SourceBusSendInfo structs to a local copy so we can update it in the update tick
 					bool bIsNew = true;
@@ -678,7 +741,10 @@ namespace Audio
 					{
 						if (BusSendInfo.BusId == NewDynamicBusSendInfo.BusId)
 						{
+							// Detect filter param changes before overwriting so the dirty-check can dispatch them.
+							const bool bFilteringChanged = BusSendInfo.Filter.HasChanged(NewDynamicBusSendInfo.Filter);
 							BusSendInfo = NewDynamicBusSendInfo;
+							BusSendInfo.bFilterStateChanged |= bFilteringChanged;
 							BusSendInfo.bIsInit = false;
 							bIsNew = false;
 							break;
@@ -765,8 +831,8 @@ namespace Audio
 
 		++TickCount;
 		
-		UE_CLOG(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
-			TEXT("FMixerSource::Update, Name=%s, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, MixerSourceBufferValid=%s, TickCount=%d"),
+		UE_CLOGF(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
+			"FMixerSource::Update, Name=%ls, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, MixerSourceBufferValid=%ls, TickCount=%d",
 			*WaveInstance->GetName(), WaveInstance->StartTime, WaveInstance->WaveData->bProcedural, WaveInstance->WaveData->bIsSourceBus,
 			WaveInstance->WaveData->CachedRealtimeFirstBuffer,ToCStr(LexToString(MixerSourceBuffer.IsValid())), TickCount);
 
@@ -811,6 +877,10 @@ namespace Audio
 
 		Audio::FAudioDebugger::DrawDebugInfo(*this);
 #endif // ENABLE_AUDIO_DEBUG
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		UpdateIsAlivePingTraceMessage();
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
 	bool FMixerSource::PrepareForInitialization(FWaveInstance* InWaveInstance)
@@ -930,8 +1000,8 @@ namespace Audio
 			}
 		}
 		
-		UE_CLOG(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
-			TEXT("FMixerSource::PrepareForInitialization, Name=%s, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, MixerSourceBufferValid=%s"),
+		UE_CLOGF(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
+			"FMixerSource::PrepareForInitialization, Name=%ls, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, MixerSourceBufferValid=%ls",
 			*WaveInstance->GetName(), WaveInstance->StartTime, WaveInstance->WaveData->bProcedural, WaveInstance->WaveData->bIsSourceBus,
 			WaveInstance->WaveData->CachedRealtimeFirstBuffer,ToCStr(LexToString(MixerSourceBuffer.IsValid())));
 		
@@ -951,8 +1021,8 @@ namespace Audio
 			if (MixerSourceBuffer->IsAsyncTaskInProgress())
 			{
 				const bool bAsyncTaskDone = MixerSourceBuffer->IsAsyncTaskDone();
-				UE_CLOG(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
-					TEXT("FMixerSource::IsPreparedToInit (not ready), Name=%s, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, IsAyncTaskDone=%s, (IsAsyncTaskInProgress)"),
+				UE_CLOGF(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
+					"FMixerSource::IsPreparedToInit (not ready), Name=%ls, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, IsAyncTaskDone=%ls, (IsAsyncTaskInProgress)",
 					*WaveInstance->GetName(), WaveInstance->StartTime, WaveInstance->WaveData->bProcedural, WaveInstance->WaveData->bIsSourceBus, WaveInstance->WaveData->CachedRealtimeFirstBuffer,ToCStr(LexToString(bAsyncTaskDone)));
 				
 				// not ready
@@ -969,10 +1039,10 @@ namespace Audio
 				{
 					// Now check to see if we need to kick off a decode the first chunk of audio
 					const EBufferType::Type BufferType = MixerBuffer->GetType();
-					if ((BufferType == EBufferType::PCMRealTime || BufferType == EBufferType::Streaming) && WaveInstance->WaveData && !(WaveInstance->WaveData->bProcedural && DirectProceduralRenderingCVar))
+					if ((BufferType == EBufferType::PCMRealTime || BufferType == EBufferType::Streaming) && WaveInstance->WaveData && !WaveInstance->WaveData->bProcedural)
 					{
 						// If any of these conditions meet, we need to do an initial async decode before we're ready to start playing the sound
-						if (WaveInstance->StartTime > 0.0f || WaveInstance->WaveData->bProcedural || WaveInstance->WaveData->bIsSourceBus || !WaveInstance->WaveData->CachedRealtimeFirstBuffer)
+						if (WaveInstance->StartTime > 0.0f || WaveInstance->WaveData->bIsSourceBus || !WaveInstance->WaveData->CachedRealtimeFirstBuffer)
 						{
 							// Before reading more PCMRT data, we first need to seek the buffer
 							if (WaveInstance->IsSeekable())
@@ -982,8 +1052,8 @@ namespace Audio
 
 							check(MixerSourceBuffer.IsValid());
 
-							UE_CLOG(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
-								TEXT("FMixerSource::IsPreparedToInit (not ready), Name=%s, StartTime=%.2f bProcecural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, (Kicking Off Initial Async Decode)"),
+							UE_CLOGF(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
+								"FMixerSource::IsPreparedToInit (not ready), Name=%ls, StartTime=%.2f bProcecural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, (Kicking Off Initial Async Decode)",
 								*WaveInstance->GetName(), WaveInstance->StartTime, WaveInstance->WaveData->bProcedural, WaveInstance->WaveData->bIsSourceBus, WaveInstance->WaveData->CachedRealtimeFirstBuffer);
 
 							ICompressedAudioInfo* Decoder = MixerBuffer->GetDecompressionState(false);
@@ -998,8 +1068,8 @@ namespace Audio
 
 			return true;
 		}
-		UE_CLOG(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
-			TEXT("FMixerSource::IsPreparedToInit (not ready), Name=%s, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, MixerBuffer=0x%p, IsRealTimeSourceReady=%s (realtime source not ready, or no mixer buffer)"),
+		UE_CLOGF(Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
+			"FMixerSource::IsPreparedToInit (not ready), Name=%ls, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, MixerBuffer=0x%p, IsRealTimeSourceReady=%ls (realtime source not ready, or no mixer buffer)",
 			*WaveInstance->GetName(), WaveInstance->StartTime, WaveInstance->WaveData->bProcedural, WaveInstance->WaveData->bIsSourceBus, WaveInstance->WaveData->CachedRealtimeFirstBuffer,
 				MixerBuffer, ToCStr(LexToString(MixerBuffer->IsRealTimeSourceReady())));
 		
@@ -1027,14 +1097,14 @@ namespace Audio
 
 		if (bIsStopping)
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Restarting a source which was stopping. Stopping now."));
+			UE_LOGF(LogAudioMixer, Warning, "Restarting a source which was stopping. Stopping now.");
 			return;
 		}
 
 		AUDIO_MIXER_TRACE_CPUPROFILER_EVENT_SCOPE(AudioMixerSource::Play);
 
-		UE_CLOG(WaveInstance && Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose, 
-			TEXT("FMixerSource::Play, Name=%s, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, MixerSourceBufferValid=%s, TickCount=%d, InitState=%s"),
+		UE_CLOGF(WaveInstance && Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose, 
+			"FMixerSource::Play, Name=%ls, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, MixerSourceBufferValid=%ls, TickCount=%d, InitState=%ls",
 			*WaveInstance->GetName(), WaveInstance->StartTime, WaveInstance->WaveData->bProcedural, WaveInstance->WaveData->bIsSourceBus,
 			WaveInstance->WaveData->CachedRealtimeFirstBuffer,ToCStr(LexToString(MixerSourceBuffer.IsValid())), TickCount, ToCStr(LexToString(InitializationState)));
 
@@ -1042,13 +1112,17 @@ namespace Audio
 		// we'll just not actually play the source here. Instead we'll call play when the sound finishes loading.
 		if (MixerSourceVoice && InitializationState == EMixerSourceInitializationState::Initialized)
 		{
-			UE_CLOG(WaveInstance && Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
-				TEXT("FMixerSourceVoice::Play, Name=%s, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, MixerSourceBufferValid=%s, TickCount=%d, InitState=%s"),
+			UE_CLOGF(WaveInstance && Audio::MatchesLogFilter(*WaveInstance->GetName()), LogAudioTiming, Verbose,
+				"FMixerSourceVoice::Play, Name=%ls, StartTime=%.2f bProcedural=%d, bIsSourceBus=%d, CachedRealTimeFirstBuffer=0x%p, MixerSourceBufferValid=%ls, TickCount=%d, InitState=%ls",
 				*WaveInstance->GetName(), WaveInstance->StartTime, WaveInstance->WaveData->bProcedural, WaveInstance->WaveData->bIsSourceBus,
 				WaveInstance->WaveData->CachedRealtimeFirstBuffer,ToCStr(LexToString(MixerSourceBuffer.IsValid())), TickCount, ToCStr(LexToString(InitializationState)));
 
 			MixerSourceVoice->Play();
 		}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		SendSoundWaveStartTraceMessage();
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		bIsStopping = false;
 		Paused = false;
@@ -1130,6 +1204,10 @@ namespace Audio
 		{
 			if (MixerSourceVoice && Playing)
 			{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				SendSoundWaveStopTraceMessage();
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 				MixerSourceVoice->Stop();
 			}
 
@@ -1390,7 +1468,7 @@ namespace Audio
 				{
 					FMixerSubmixWeakPtr CurrReturnSubmixWeakPtr = MixerDevice->GetSubmixInstance(ReturnSubmix);
 					FMixerSubmixPtr CurrReturnSubmixPtr = CurrReturnSubmixWeakPtr.Pin();
-					while (CurrReturnSubmixPtr && CurrReturnSubmixPtr->IsValid())
+					while (CurrReturnSubmixPtr && CurrReturnSubmixPtr->IsOwnerValid())
 					{
 						ReturnSubmixAncestors.Add(CurrReturnSubmixPtr->GetId());
 
@@ -1406,7 +1484,7 @@ namespace Audio
 		FMixerSubmixWeakPtr CurrSubmixWeakPtr = MixerDevice->GetSubmixInstance(WaveInstance->SoundSubmix);
 		FMixerSubmixPtr CurrSubmixPtr = CurrSubmixWeakPtr.Pin();
 		// Check the submix and all its parents in the graph for active modulation
-		while (CurrSubmixPtr && CurrSubmixPtr->IsValid())
+		while (CurrSubmixPtr && CurrSubmixPtr->IsOwnerValid())
 		{
 			// Matching ID means the external spatializer has returned to the submix graph at this point,
 			// so we no longer need to manually apply volume modulation
@@ -1415,16 +1493,8 @@ namespace Audio
 				break;
 			}
 
-			FModulationDestination* SubmixOutVolDest = CurrSubmixPtr->GetOutputVolumeDestination();
-			FModulationDestination* SubmixWetVolDest = CurrSubmixPtr->GetWetVolumeDestination();
-			if (SubmixOutVolDest)
-			{
-				SubmixModVolume *= SubmixOutVolDest->GetValue();
-			}
-			if (SubmixWetVolDest)
-			{
-				SubmixModVolume *= SubmixWetVolDest->GetValue();
-			}
+			SubmixModVolume *= CurrSubmixPtr->GetOutputVolumeModulationValueThreadSafe();
+			SubmixModVolume *= CurrSubmixPtr->GetWetVolumeModulationValueThreadSafe();
 
 			CurrSubmixWeakPtr = CurrSubmixPtr->GetParent();
 			CurrSubmixPtr = CurrSubmixWeakPtr.Pin();
@@ -1492,11 +1562,7 @@ namespace Audio
 			OutTouchedSubmixes.Add(SubmixInstance);
 
 			// calculate send level based on distance if that method is enabled
-			if (!WaveInstance->bEnableSubmixSends)
-			{
-				SendLevel = 0.0f;
-			}
-			else if (InSendInfo.SendLevelControlMethod == ESendLevelControlMethod::Manual)
+			if (InSendInfo.SendLevelControlMethod == ESendLevelControlMethod::Manual)
 			{
 				if (InSendInfo.DisableManualSendClamp)
 				{
@@ -1526,7 +1592,9 @@ namespace Audio
 			}
 
 			// set the level and stage for this send
-			MixerSourceVoice->SetSubmixSendInfo(SubmixInstance, SendLevel, InSendStage);
+			MixerSourceVoice->SetSubmixSendInfo(SubmixInstance, SendLevel, InSendStage,
+				FSendFilterSettings(InSendInfo.bEnableLPFCutoff != 0, InSendInfo.bEnableHPFCutoff != 0,
+					InSendInfo.LPFCutoff, InSendInfo.HPFCutoff));
 		}
 	}
 
@@ -1613,16 +1681,22 @@ namespace Audio
 		TouchedSubmixes.Add(PreviousSubmixResolved);
 
 		// Attenuation Submix Sends. (these come from Attenuation assets).
-		// These are largely identical to SoundSubmix Sends, but don't specify a send stage, so we pass one here.		
+		// Gated independently by FSoundAttenuationSettings::bEnableSubmixSends upstream in
+		// FActiveSound::ParseAttenuation, so we do NOT gate them on the SoundBase's flag here.
 		for (const FAttenuationSubmixSendSettings& SendSettings : WaveInstance->AttenuationSubmixSends)
 		{
 			UpdateSubmixSendLevels(SendSettings, EMixerSourceSubmixSendStage::PostDistanceAttenuation, TouchedSubmixes);
 		}
-		
-		// Sound submix Sends. (these come from SoundBase derived assets).
-		for (FSoundSubmixSendInfo& SendInfo : WaveInstance->SoundSubmixSends)
+
+		// Sound submix Sends. (these come from SoundBase derived assets) — gated by SoundBase->bEnableSubmixSends.
+		// When the gate is closed the loop is skipped; the cleanup loop below will call ClearSubmixSendInfo
+		// for any submix that was previously sent to but is no longer in TouchedSubmixes.
+		if (WaveInstance->bEnableSubmixSends)
 		{
-			UpdateSubmixSendLevels(SendInfo, MixerSourcePrivate::SubmixSendStageToMixerSourceSubmixSendStage(SendInfo.SendStage), TouchedSubmixes);
+			for (FSoundSubmixSendInfo& SendInfo : WaveInstance->SoundSubmixSends)
+			{
+				UpdateSubmixSendLevels(SendInfo, MixerSourcePrivate::SubmixSendStageToMixerSourceSubmixSendStage(SendInfo.SendStage), TouchedSubmixes);
+			}
 		}
 		
 		// Anything we haven't touched this update we should now clear.
@@ -1701,8 +1775,26 @@ namespace Audio
 					BusName = NewSend.Value.SoundSourceBus->GetPathName();
 #endif // if ENABLE_AUDIO_DEBUG
 
-					MixerSourceVoice->SetAudioBusSendInfo(NewSend.Key, NewSend.Value.SoundSourceBus->GetUniqueID(), NewSend.Value.SendLevel, BusName);
+					// Match SetupBusData: prefer the underlying AudioBus ID when present (explicit bus),
+					// otherwise fall back to the SoundSourceBus own ID (automatic source bus).
+					const uint32 BusId = NewSend.Value.SoundSourceBus->AudioBus
+						? NewSend.Value.SoundSourceBus->AudioBus->GetUniqueID()
+						: NewSend.Value.SoundSourceBus->GetUniqueID();
+					MixerSourceVoice->SetAudioBusSendInfo(NewSend.Key, BusId, NewSend.Value.SendLevel, BusName,
+						FSendFilterSettings(NewSend.Value.bEnableLPFCutoff != 0, NewSend.Value.bEnableHPFCutoff != 0,
+							NewSend.Value.LPFCutoff, NewSend.Value.HPFCutoff));
 					bSendingAudioToBuses = true;
+					// Sync DynamicBusSendInfos so the per-tick dirty-check does not double-dispatch this send.
+					for (FDynamicBusSendInfo& DynamicInfo : DynamicBusSendInfos)
+					{
+						if (DynamicInfo.BusId == BusId)
+						{
+							DynamicInfo.SendLevel = NewSend.Value.SendLevel;
+							DynamicInfo.Filter = FSendFilterSettings(NewSend.Value.bEnableLPFCutoff != 0, NewSend.Value.bEnableHPFCutoff != 0,
+								NewSend.Value.LPFCutoff, NewSend.Value.HPFCutoff);
+							DynamicInfo.bFilterStateChanged = false;
+						}
+					}
 				}
 
 				if (NewSend.Value.AudioBus)
@@ -1713,8 +1805,22 @@ namespace Audio
 					BusName = NewSend.Value.AudioBus->GetPathName();
 #endif // if ENABLE_AUDIO_DEBUG
 
-					MixerSourceVoice->SetAudioBusSendInfo(NewSend.Key, NewSend.Value.AudioBus->GetUniqueID(), NewSend.Value.SendLevel, BusName);
+					const uint32 AudioBusId = NewSend.Value.AudioBus->GetUniqueID();
+					MixerSourceVoice->SetAudioBusSendInfo(NewSend.Key, AudioBusId, NewSend.Value.SendLevel, BusName,
+						FSendFilterSettings(NewSend.Value.bEnableLPFCutoff != 0, NewSend.Value.bEnableHPFCutoff != 0,
+							NewSend.Value.LPFCutoff, NewSend.Value.HPFCutoff));
 					bSendingAudioToBuses = true;
+					// Sync DynamicBusSendInfos so the per-tick dirty-check does not double-dispatch this send.
+					for (FDynamicBusSendInfo& DynamicInfo : DynamicBusSendInfos)
+					{
+						if (DynamicInfo.BusId == AudioBusId)
+						{
+							DynamicInfo.SendLevel = NewSend.Value.SendLevel;
+							DynamicInfo.Filter = FSendFilterSettings(NewSend.Value.bEnableLPFCutoff != 0, NewSend.Value.bEnableHPFCutoff != 0,
+								NewSend.Value.LPFCutoff, NewSend.Value.HPFCutoff);
+							DynamicInfo.bFilterStateChanged = false;
+						}
+					}
 				}
 			}
 
@@ -1751,11 +1857,13 @@ namespace Audio
 			// If the send level changed, then we need to send an update to the audio render thread
 			const bool bSendLevelChanged = !FMath::IsNearlyEqual(SendLevel, DynamicBusSendInfo.SendLevel);
 			const bool bBusEnablementChanged = bPreviousBusEnablement != WaveInstance->bEnableBusSends;
+			const bool bFilterStateChanged = DynamicBusSendInfo.bFilterStateChanged;
 
-			if (bSendLevelChanged || bBusEnablementChanged)
+			if (bSendLevelChanged || bBusEnablementChanged || bFilterStateChanged)
 			{
 				DynamicBusSendInfo.SendLevel = SendLevel;
 				DynamicBusSendInfo.bIsInit = false;
+				DynamicBusSendInfo.bFilterStateChanged = false;
 
 				FString BusName;
 
@@ -1763,7 +1871,8 @@ namespace Audio
 				BusName = DynamicBusSendInfo.BusName;
 #endif // if ENABLE_AUDIO_DEBUG
 
-				MixerSourceVoice->SetAudioBusSendInfo(DynamicBusSendInfo.BusSendType, DynamicBusSendInfo.BusId, SendLevel, BusName);
+				MixerSourceVoice->SetAudioBusSendInfo(DynamicBusSendInfo.BusSendType, DynamicBusSendInfo.BusId, SendLevel, BusName,
+					DynamicBusSendInfo.Filter);
 
 				bPreviousBusEnablement = WaveInstance->bEnableBusSends;
 			}
@@ -1805,6 +1914,19 @@ namespace Audio
 			{
 				FScopeLock DebugInfoLock(&DebugInfo->CS);
 				DebugInfo->RelativeRenderCost = RelativeRenderCost;
+
+				// au.RelativeRenderCostLogThresholdCVar logging
+				static constexpr float RelativeRenderCostLogTolerance = 0.1f;
+				if (RelativeRenderCostLogThresholdCVar >= 0 &&
+					RelativeRenderCost > RelativeRenderCostLogThresholdCVar &&
+					RelativeRenderCost - DebugInfo->MaxLoggedRelativeRenderCost > RelativeRenderCostLogTolerance)
+				{
+					UE_LOGF(LogAudioMixer, Verbose, "New peak Relative Render Cost: %f (exceeds log threshold %f) for wave %ls.",
+						RelativeRenderCost,
+						RelativeRenderCostLogThresholdCVar,
+						*WaveInstance->GetName());
+					DebugInfo->MaxLoggedRelativeRenderCost = RelativeRenderCost;
+				}
 			}
 #endif // if ENABLE_AUDIO_DEBUG
 
@@ -1837,6 +1959,85 @@ namespace Audio
 	}
 #endif // if ENABLE_AUDIO_DEBUG
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	void FMixerSource::SendSoundWaveStartTraceMessage() const
+	{
+		using namespace MixerSourcePrivate;
+
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+		if (bChannelEnabled && WaveInstance && WaveInstance->WaveData && WaveInstance->ActiveSound && WaveInstance->SoundClass)
+		{
+			const TObjectPtr<UObject> SoundWaveObjectPtr = FSoftObjectPath(WaveInstance->WaveData->GetPathName()).ResolveObject();
+			if (SoundWaveObjectPtr)
+			{
+				const FString SoundWaveBaseAssetName = Audio::Trace::Util::GetSoundBaseAssetName(SoundWaveObjectPtr->GetClass());
+				const FString OwnerActorLabel = Audio::Trace::Util::GetOwnerActorLabel(*WaveInstance->ActiveSound);
+				const int32 SourceBusID = GetSourceBusID(WaveInstance->WaveData);
+
+				UE_TRACE_LOG(Audio, SoundWaveStart, AudioChannel)
+					<< SoundWaveStart.DeviceId(AudioDevice->DeviceID)
+					<< SoundWaveStart.Timestamp(FPlatformTime::Cycles64())
+					<< SoundWaveStart.PlayOrder(WaveInstance->GetPlayOrder())
+					<< SoundWaveStart.ActiveSoundPlayOrder(WaveInstance->ActiveSound->GetPlayOrder())
+					<< SoundWaveStart.AssetPath(*SoundWaveObjectPtr->GetPathName())
+					<< SoundWaveStart.SoundClassName(*SoundWaveBaseAssetName)
+					<< SoundWaveStart.ActorLabel(*OwnerActorLabel)
+					<< SoundWaveStart.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(*WaveInstance->ActiveSound).ToString())
+					<< SoundWaveStart.SourceBusID(SourceBusID)
+					<< SoundWaveStart.AudioComponentName(*Audio::Trace::Util::GetAudioComponentName(*WaveInstance->ActiveSound));
+			}
+		}
+	}
+
+	void FMixerSource::SendSoundWaveStopTraceMessage() const
+	{
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+		if (bChannelEnabled && MixerDevice && WaveInstance && WaveInstance->ActiveSound)
+		{
+			UE_TRACE_LOG(Audio, SoundWaveStop, AudioChannel)
+				<< SoundWaveStop.DeviceId(MixerDevice->DeviceID)
+				<< SoundWaveStop.Timestamp(FPlatformTime::Cycles64())
+				<< SoundWaveStop.PlayOrder(WaveInstance->GetPlayOrder())
+				<< SoundWaveStop.ActiveSoundPlayOrder(WaveInstance->ActiveSound->GetPlayOrder());
+		}
+	}
+
+	void FMixerSource::UpdateIsAlivePingTraceMessage() const
+	{
+		using namespace MixerSourcePrivate;
+
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+
+		if (bChannelEnabled && WaveInstance && WaveInstance->IsPlaying() && WaveInstance->WaveData && WaveInstance->ActiveSound && WaveInstance->SoundClass)
+		{
+			// Occasionally send a ping to Audio Insights to confirm the sound is still playing.
+			// This is to ensure long duration sounds (such as ambiences) will still appear in snapshot files if their start action was before the snapshot start
+			if (FMath::Floor(WaveInstance->ActiveSound->PlaybackTimeUnscaled + AudioDevice->GetDeviceDeltaTime()) - FMath::Floor(WaveInstance->ActiveSound->PlaybackTimeUnscaled) > 0.0f)
+			{
+				const TObjectPtr<UObject> SoundWaveObjectPtr = FSoftObjectPath(WaveInstance->WaveData->GetPathName()).ResolveObject();
+				if (SoundWaveObjectPtr)
+				{
+					const FString SoundWaveBaseAssetName = Audio::Trace::Util::GetSoundBaseAssetName(SoundWaveObjectPtr->GetClass());
+					const FString OwnerActorLabel = Audio::Trace::Util::GetOwnerActorLabel(*WaveInstance->ActiveSound);
+					const int32 SourceBusID = GetSourceBusID(WaveInstance->WaveData);
+
+					UE_TRACE_LOG(Audio, SoundWaveIsAlivePing, AudioChannel)
+						<< SoundWaveIsAlivePing.DeviceId(AudioDevice->DeviceID)
+						<< SoundWaveIsAlivePing.Timestamp(FPlatformTime::Cycles64())
+						<< SoundWaveIsAlivePing.PlayOrder(WaveInstance->GetPlayOrder())
+						<< SoundWaveIsAlivePing.ActiveSoundPlayOrder(WaveInstance->ActiveSound->GetPlayOrder())
+						<< SoundWaveIsAlivePing.AssetPath(*SoundWaveObjectPtr->GetPathName())
+						<< SoundWaveIsAlivePing.SoundClassName(*SoundWaveBaseAssetName)
+						<< SoundWaveIsAlivePing.ActorLabel(*OwnerActorLabel)
+						<< SoundWaveIsAlivePing.ActorIconName(*Audio::Trace::Util::GetOwnerActorIconName(*WaveInstance->ActiveSound).ToString())
+						<< SoundWaveIsAlivePing.SourceBusID(SourceBusID)
+						<< SoundWaveIsAlivePing.AudioComponentName(*Audio::Trace::Util::GetAudioComponentName(*WaveInstance->ActiveSound));
+				}
+			}
+		}
+	}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 	bool FMixerSource::ComputeMonoChannelMap(Audio::FAlignedFloatBuffer& OutChannelMap)
 	{
 		if (IsUsingObjectBasedSpatialization())
@@ -1844,7 +2045,7 @@ namespace Audio
 			if (WaveInstance->SpatializationMethod != ESoundSpatializationAlgorithm::SPATIALIZATION_HRTF && !bEditorWarnedChangedSpatialization)
 			{
 				bEditorWarnedChangedSpatialization = true;
-				UE_LOG(LogAudioMixer, Warning, TEXT("Changing the spatialization method on a playing sound is not supported (WaveInstance: %s)"), *WaveInstance->WaveData->GetFullName());
+				UE_LOGF(LogAudioMixer, Warning, "Changing the spatialization method on a playing sound is not supported (WaveInstance: %ls)", *WaveInstance->WaveData->GetFullName());
 			}
 
 			// Treat the source as if it is a 2D stereo source:

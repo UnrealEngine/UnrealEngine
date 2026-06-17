@@ -58,6 +58,8 @@ struct FExternalUIStatusChanged
 class IExternalUI
 {
 public:
+	virtual ~IExternalUI() = default;
+
 	/**
 	 * Shows the online service's login UI
 	 */

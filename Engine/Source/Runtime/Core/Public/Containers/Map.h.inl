@@ -4,12 +4,12 @@
 #error "Map.h.inl should only be included after defining UE_TMAP_PREFIX"
 #endif
 
-#define TMAPBASE PREPROCESSOR_JOIN(UE_TMAP_PREFIX, MapBase)
-#define TSORTABLEMAPBASE PREPROCESSOR_JOIN(UE_TMAP_PREFIX, SortableMapBase)
-#define TMAP PREPROCESSOR_JOIN(UE_TMAP_PREFIX, Map)
-#define TMAPPRIVATEFRIEND PREPROCESSOR_JOIN(TMAP,PrivateFriend)
-#define TMULTIMAP PREPROCESSOR_JOIN(UE_TMAP_PREFIX, MultiMap)
-#define TSET PREPROCESSOR_JOIN(UE_TMAP_PREFIX, Set)
+#define TMAPBASE UE_JOIN(UE_TMAP_PREFIX, MapBase)
+#define TSORTABLEMAPBASE UE_JOIN(UE_TMAP_PREFIX, SortableMapBase)
+#define TMAP UE_JOIN(UE_TMAP_PREFIX, Map)
+#define TMAPPRIVATEFRIEND UE_JOIN(TMAP,PrivateFriend)
+#define TMULTIMAP UE_JOIN(UE_TMAP_PREFIX, MultiMap)
+#define TSET UE_JOIN(UE_TMAP_PREFIX, Set)
 #define TMAP_STRINGIFY(name) #name
 
 /** 
@@ -31,12 +31,15 @@ class TMAPBASE
 	friend class TMAPBASE;
 
 public:
+	UE_DEPRECATED(5.8, "KeyConstPointerType is deprecated - use KeyInitType instead.")
 	typedef typename TTypeTraits<KeyType  >::ConstPointerType KeyConstPointerType;
-	typedef typename TTypeTraits<KeyType  >::ConstInitType    KeyInitType;
+	typedef typename KeyFuncs::KeyInitType                    KeyInitType;
 	typedef typename TTypeTraits<ValueType>::ConstInitType    ValueInitType;
 	typedef TPair<KeyType, ValueType> ElementType;
 
 protected:
+	using ElementSetType = TSET<ElementType, KeyFuncs, SetAllocator>;
+
 	[[nodiscard]] constexpr TMAPBASE() = default;
 	[[nodiscard]] explicit consteval TMAPBASE(EConstEval)
 	: Pairs(ConstEval)
@@ -168,7 +171,7 @@ public:
 	}
 
 	/** Compacts the pair set to remove holes. Does not change the iteration order of the elements. */
-	UE_FORCEINLINE_HINT void CompactStable()
+	UE_FORCEINLINE_HINT void CompactStable() requires (&ElementSetType::CompactStable != nullptr)
 	{
 		Pairs.CompactStable();
 	}
@@ -403,13 +406,13 @@ public:
 	 * @param InKey The key to remove associated values for.
 	 * @return The number of values that were associated with the key.
 	 */
-	inline int32 Remove(KeyConstPointerType InKey)
+	inline int32 Remove(KeyInitType InKey)
 	{
 		const int32 NumRemovedPairs = Pairs.Remove(InKey);
 		return NumRemovedPairs;
 	}
 
-	inline int32 RemoveStable(KeyConstPointerType InKey)
+	inline int32 RemoveStable(KeyInitType InKey)
 	{
 		const int32 NumRemovedPairs = Pairs.RemoveStable(InKey);
 		return NumRemovedPairs;
@@ -483,7 +486,7 @@ public:
 	 * @return A pointer to the value associated with the specified key, or nullptr if the key isn't contained in this map.  The pointer
 	 *			is only valid until the next change to any key in the map.
 	 */
-	[[nodiscard]] inline ValueType* Find(KeyConstPointerType Key)
+	[[nodiscard]] inline ValueType* Find(KeyInitType Key)
 	{
 		if (auto* Pair = Pairs.Find(Key))
 		{
@@ -492,7 +495,7 @@ public:
 
 		return nullptr;
 	}
-	[[nodiscard]] UE_FORCEINLINE_HINT const ValueType* Find(KeyConstPointerType Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ValueType* Find(KeyInitType Key) const
 	{
 		return const_cast<TMAPBASE*>(this)->Find(Key);
 	}
@@ -571,7 +574,7 @@ private:
 
 	/**
 	 * Find the value associated with a specified key, or if none exists,
-	 * adds the value
+	 * adds the value.
 	 *
 	 * @param Key The key to search for.
 	 * @param Value The value to associate with the key.
@@ -606,7 +609,7 @@ public:
 
 	/**
 	 * Find the value associated with a specified key, or if none exists, 
-	 * adds a value using the default constructor.
+	 * adds the value.
 	 *
 	 * @param Key The key to search for.
 	 * @param Value The value to associate with the key.
@@ -629,7 +632,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return The value associated with the specified key, or triggers an assertion if the key does not exist.
 	 */
-	[[nodiscard]] inline const ValueType& FindChecked(KeyConstPointerType Key) const
+	[[nodiscard]] inline const ValueType& FindChecked(KeyInitType Key) const
 	{
 		const auto* Pair = Pairs.Find(Key);
 		check(Pair != nullptr);
@@ -642,7 +645,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return The value associated with the specified key, or triggers an assertion if the key does not exist.
 	 */
-	[[nodiscard]] inline ValueType& FindChecked(KeyConstPointerType Key)
+	[[nodiscard]] inline ValueType& FindChecked(KeyInitType Key)
 	{
 		auto* Pair = Pairs.Find(Key);
 		check(Pair != nullptr);
@@ -655,7 +658,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return The value associated with the specified key, or the default value for the ValueType if the key isn't contained in this map.
 	 */
-	[[nodiscard]] inline ValueType FindRef(KeyConstPointerType Key) const
+	[[nodiscard]] inline ValueType FindRef(KeyInitType Key) const
 	{
 		if (const auto* Pair = Pairs.Find(Key))
 		{
@@ -672,7 +675,7 @@ public:
 	 * @param DefaultValue The fallback value if the key is not found.
 	 * @return The value associated with the specified key, or DefaultValue if the key isn't contained in this map.
 	 */
-	[[nodiscard]] inline ValueType FindRef(KeyConstPointerType Key, ValueType DefaultValue) const
+	[[nodiscard]] inline ValueType FindRef(KeyInitType Key, ValueType DefaultValue) const
 	{
 		if (const auto* Pair = Pairs.Find(Key))
 		{
@@ -704,7 +707,7 @@ public:
 	 * @param Key The key to check for.
 	 * @return true if the map contains the key.
 	 */
-	[[nodiscard]] UE_FORCEINLINE_HINT bool Contains(KeyConstPointerType Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool Contains(KeyInitType Key) const
 	{
 		return Pairs.Contains(Key);
 	}
@@ -761,30 +764,32 @@ public:
 	}
 
 protected:
-	using ElementSetType = TSET<ElementType, KeyFuncs, SetAllocator>;
-
 	/** The base of TMAPBASE iterators. */
-	template<bool bConst>
-	class TBaseIterator
+	template<bool bConst, bool bKeyIterator>
+	class TCommonBaseIterator
 	{
-	public:
-		typedef std::conditional_t<
-			bConst,
-		typename ElementSetType::TConstIterator,
-		typename ElementSetType::TIterator
-			> PairItType;
 	private:
-		typedef std::conditional_t<bConst, const KeyType, KeyType> ItKeyType;
-		typedef std::conditional_t<bConst, const ValueType, ValueType> ItValueType;
-		typedef std::conditional_t<bConst, const typename ElementSetType::ElementType, typename ElementSetType::ElementType> PairType;
+		using BaseIteratorType = std::conditional_t<bConst, typename ElementSetType::TConstIterator, typename ElementSetType::TIterator>;
+		using KeyIteratorType = std::conditional_t<bConst, typename ElementSetType::TConstKeyIterator, typename ElementSetType::TKeyIterator>;
 
-	public:
-		[[nodiscard]] UE_FORCEINLINE_HINT TBaseIterator(const PairItType& InElementIt)
+	protected:
+		using MapType = std::conditional_t<bConst, const TMAPBASE, TMAPBASE>;
+		using PairType = std::conditional_t<bConst, const typename ElementSetType::ElementType, typename ElementSetType::ElementType>;
+
+		using PairItType = std::conditional_t<bKeyIterator, KeyIteratorType, BaseIteratorType>;
+
+		using ItKeyType = std::conditional_t<bConst, const KeyType, KeyType>;
+		using ItValueType = std::conditional_t<bConst, const ValueType, ValueType>;
+
+	protected:
+		[[nodiscard]] explicit UE_FORCEINLINE_HINT TCommonBaseIterator(const PairItType& InElementIt)
 		: PairIt(InElementIt)
 		{
 		}
 
-		UE_FORCEINLINE_HINT TBaseIterator& operator++()
+	public:
+
+		UE_FORCEINLINE_HINT TCommonBaseIterator& operator++()
 		{
 			++PairIt;
 			return *this;
@@ -801,11 +806,11 @@ protected:
 			return !(bool)*this;
 		}
 
-		[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TBaseIterator& Rhs) const
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TCommonBaseIterator& Rhs) const
 		{
 			return PairIt == Rhs.PairIt;
 		}
-		[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TBaseIterator& Rhs) const
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TCommonBaseIterator& Rhs) const
 		{
 			return PairIt != Rhs.PairIt;
 		}
@@ -836,64 +841,41 @@ protected:
 	protected:
 		PairItType PairIt;
 	};
-
+	
 	/** The base type of iterators that iterate over the values associated with a specified key. */
 	template<bool bConst>
-	class TBaseKeyIterator
+	class TBaseIterator : public TCommonBaseIterator<bConst, false>
 	{
 	private:
-		typedef std::conditional_t<bConst, typename ElementSetType::TConstKeyIterator, typename ElementSetType::TKeyIterator> SetItType;
-		typedef std::conditional_t<bConst, const KeyType, KeyType> ItKeyType;
-		typedef std::conditional_t<bConst, const ValueType, ValueType> ItValueType;
+		using Super = TCommonBaseIterator<bConst, false>;
+		using MapType = typename Super::MapType;
+		using PairItType = typename Super::PairItType;
 
 	public:
 		/** Initialization constructor. */
-		[[nodiscard]] UE_FORCEINLINE_HINT TBaseKeyIterator(const SetItType& InSetIt)
-		: SetIt(InSetIt)
+		[[nodiscard]] explicit UE_FORCEINLINE_HINT TBaseIterator(MapType& Map)
+		: Super(PairItType(Map.Pairs))
 		{
 		}
+	};
 
-		UE_FORCEINLINE_HINT TBaseKeyIterator& operator++()
-		{
-			++SetIt;
-			return *this;
-		}
+	/** The base type of iterators that iterate over the values associated with a specified key. */
+	template<bool bConst>
+	class TBaseKeyIterator : public TCommonBaseIterator<bConst, true>
+	{
+	private:
+		using Super = TCommonBaseIterator<bConst, true>;
+		using MapType = typename Super::MapType;
+		using PairItType = typename Super::PairItType;
 
-		/** conversion to "bool" returning true if the iterator is valid. */
-		[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
-		{
-			return !!SetIt; 
-		}
-		/** inverse of the "bool" operator */
-		[[nodiscard]] UE_FORCEINLINE_HINT bool operator !() const 
-		{
-			return !(bool)*this;
-		}
+	public:
+		using KeyArgumentType = typename PairItType::KeyArgumentType;
 
-		[[nodiscard]] UE_FORCEINLINE_HINT FSetElementId GetId() const
+		/** Initialization constructor. */
+		[[nodiscard]] explicit UE_FORCEINLINE_HINT TBaseKeyIterator(MapType& Map, KeyArgumentType InKey)
+		: Super(PairItType(Map.Pairs, InKey))
 		{
-			return SetIt.GetId();
 		}
-		[[nodiscard]] UE_FORCEINLINE_HINT ItKeyType& Key() const
-		{
-			return SetIt->Key;
-		}
-		[[nodiscard]] UE_FORCEINLINE_HINT ItValueType& Value() const
-		{
-			return SetIt->Value;
-		}
-
-		[[nodiscard]] UE_FORCEINLINE_HINT decltype(auto) operator*() const
-		{
-			return SetIt.operator*();
-		}
-		[[nodiscard]] UE_FORCEINLINE_HINT decltype(auto) operator->() const
-		{
-			return SetIt.operator->();
-		}
-
-	protected:
-		SetItType SetIt;
 	};
 
 	/** A set of the key-value pairs in the map. */
@@ -918,11 +900,22 @@ public:
 	/** Map iterator. */
 	class TIterator : public TBaseIterator<false>
 	{
-	public:
+	private:
+		using Super = TBaseIterator<false>;
 
+	public:
 		/** Initialization constructor. */
-		[[nodiscard]] inline TIterator(TMAPBASE& InMap, bool bInRequiresRehashOnRemoval = false)
-		: TBaseIterator<false>(InMap.Pairs.CreateIterator())
+		[[nodiscard]] explicit inline TIterator(TMAPBASE& InMap)
+		: Super(InMap)
+		, Map(InMap)
+		, bElementsHaveBeenRemoved(false)
+		, bRequiresRehashOnRemoval(false)
+		{
+		}
+
+		UE_DEPRECATED(5.8, "TSet::Relax has been deprecated. Memory updates post iteration should be handled manually as necessary.")
+		[[nodiscard]] explicit inline TIterator(TMAPBASE& InMap, bool bInRequiresRehashOnRemoval /* = false */)
+		: Super(InMap.Pairs.CreateIterator())
 		, Map(InMap)
 		, bElementsHaveBeenRemoved(false)
 		, bRequiresRehashOnRemoval(bInRequiresRehashOnRemoval)
@@ -932,10 +925,15 @@ public:
 		/** Destructor. */
 		inline ~TIterator()
 		{
-			if (bElementsHaveBeenRemoved && bRequiresRehashOnRemoval)
-			{
-				Map.Pairs.Relax();
-			}
+		    if constexpr (requires { Map.Pairs.Relax(); })
+		    {
+			    if (bElementsHaveBeenRemoved && bRequiresRehashOnRemoval)
+			    {
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					Map.Pairs.Relax();
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			    }
+		    }
 		}
 
 		/** Removes the current pair from the map without losing the iteration position.
@@ -944,7 +942,7 @@ public:
 		 */
 		inline void RemoveCurrent()
 		{
-			TBaseIterator<false>::PairIt.RemoveCurrent();
+			this->PairIt.RemoveCurrent();
 			bElementsHaveBeenRemoved = true;
 		}
 
@@ -954,56 +952,28 @@ public:
 		bool      bRequiresRehashOnRemoval;
 	};
 
-	/** Const map iterator. */
-	class TConstIterator : public TBaseIterator<true>
-	{
-	public:
-		[[nodiscard]] UE_FORCEINLINE_HINT TConstIterator(const TMAPBASE& InMap)
-		: TBaseIterator<true>(InMap.Pairs.CreateConstIterator())
-		{
-		}
-	};
-
-	using TRangedForIterator = typename ElementSetType::TRangedForIterator;
-	using TRangedForConstIterator = typename ElementSetType::TRangedForConstIterator;
-
-	/** Iterates over values associated with a specified key in a const map. */
-	class TConstKeyIterator : public TBaseKeyIterator<true>
-	{
-	private:
-		using Super        = TBaseKeyIterator<true>;
-		using IteratorType = typename ElementSetType::TConstKeyIterator;
-
-	public:
-		using KeyArgumentType = typename IteratorType::KeyArgumentType;
-
-		[[nodiscard]] UE_FORCEINLINE_HINT TConstKeyIterator(const TMAPBASE& InMap, KeyArgumentType InKey)
-		: Super(IteratorType(InMap.Pairs, InKey))
-		{
-		}
-	};
-
 	/** Iterates over values associated with a specified key in a map. */
 	class TKeyIterator : public TBaseKeyIterator<false>
 	{
 	private:
-		using Super        = TBaseKeyIterator<false>;
-		using IteratorType = typename ElementSetType::TKeyIterator;
+		using Super = TBaseKeyIterator<false>;
 
 	public:
-		using KeyArgumentType = typename IteratorType::KeyArgumentType;
-
-		[[nodiscard]] UE_FORCEINLINE_HINT TKeyIterator(TMAPBASE& InMap, KeyArgumentType InKey)
-		: Super(IteratorType(InMap.Pairs, InKey))
-		{
-		}
+		using Super::Super;
 
 		/** Removes the current key-value pair from the map. */
 		UE_FORCEINLINE_HINT void RemoveCurrent()
 		{
-			TBaseKeyIterator<false>::SetIt.RemoveCurrent();
+			this->PairIt.RemoveCurrent();
 		}
 	};
+
+	/** Const map iterator. */
+	using TConstIterator = TBaseIterator<true>;
+	using TConstKeyIterator = TBaseKeyIterator<true>;
+
+	using TRangedForIterator = typename ElementSetType::TRangedForIterator;
+	using TRangedForConstIterator = typename ElementSetType::TRangedForConstIterator;
 
 	/** Creates an iterator over all the pairs in this map */
 	[[nodiscard]] UE_FORCEINLINE_HINT TIterator CreateIterator()
@@ -1158,7 +1128,7 @@ public:
 	 * TSet index resulting in tighter packing without moving any existing items. Also useful for
 	 * some types of determinism. @see TSparseArray::SortFreeList() for more info.
 	 */
-	void SortFreeList()
+	void SortFreeList() requires (&Super::ElementSetType::SortFreeList != nullptr)
 	{
 		Super::Pairs.SortFreeList();
 	}
@@ -1221,7 +1191,6 @@ public:
 
 	typedef TSORTABLEMAPBASE<KeyType, ValueType, SetAllocator, KeyFuncs> Super;
 	typedef typename Super::KeyInitType KeyInitType;
-	typedef typename Super::KeyConstPointerType KeyConstPointerType;
 
 	[[nodiscard]] constexpr TMAP() = default;
 	[[nodiscard]] explicit consteval TMAP(EConstEval)
@@ -1360,7 +1329,7 @@ public:
 	 * @param Key the key to search for
 	 * @return whether or not the key was found
 	 */
-	inline ValueType FindAndRemoveChecked(KeyConstPointerType Key)
+	inline ValueType FindAndRemoveChecked(KeyInitType Key)
 	{
 		const FSetElementId PairId = Super::Pairs.FindId(Key);
 		check(PairId.IsValidId());
@@ -1403,11 +1372,11 @@ public:
 		}
 	}
 
-	[[nodiscard]] UE_FORCEINLINE_HINT ValueType& operator[](KeyConstPointerType Key)
+	[[nodiscard]] UE_FORCEINLINE_HINT ValueType& operator[](KeyInitType Key)
 	{
 		return this->FindChecked(Key);
 	}
-	[[nodiscard]] UE_FORCEINLINE_HINT const ValueType& operator[](KeyConstPointerType Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ValueType& operator[](KeyInitType Key) const
 	{
 		return this->FindChecked(Key);
 	}
@@ -1446,7 +1415,6 @@ class TMULTIMAP : public TSORTABLEMAPBASE<KeyType, ValueType, SetAllocator, KeyF
 
 public:
 	typedef TSORTABLEMAPBASE<KeyType, ValueType, SetAllocator, KeyFuncs> Super;
-	typedef typename Super::KeyConstPointerType KeyConstPointerType;
 	typedef typename Super::KeyInitType KeyInitType;
 	typedef typename Super::ValueInitType ValueInitType;
 
@@ -1621,7 +1589,7 @@ public:
 	 * @param InKey The key to remove associated values for.
 	 * @return The number of values that were associated with the key.
 	 */
-	UE_FORCEINLINE_HINT int32 Remove(KeyConstPointerType InKey)
+	UE_FORCEINLINE_HINT int32 Remove(KeyInitType InKey)
 	{
 		return Super::Remove(InKey);
 	}
@@ -1809,10 +1777,8 @@ namespace Freeze
 
 DECLARE_TEMPLATE_INTRINSIC_TYPE_LAYOUT((template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>), (TMULTIMAP<KeyType, ValueType, SetAllocator, KeyFuncs>));
 
-template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs> struct TIsTMap<               TMAP<KeyType, ValueType, SetAllocator, KeyFuncs>> { enum { Value = true }; };
-template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs> struct TIsTMap<const          TMAP<KeyType, ValueType, SetAllocator, KeyFuncs>> { enum { Value = true }; };
-template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs> struct TIsTMap<      volatile TMAP<KeyType, ValueType, SetAllocator, KeyFuncs>> { enum { Value = true }; };
-template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs> struct TIsTMap<const volatile TMAP<KeyType, ValueType, SetAllocator, KeyFuncs>> { enum { Value = true }; };
+template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
+inline constexpr bool TIsTMap_V<TMAP<KeyType, ValueType, SetAllocator, KeyFuncs>> = true;
 
 struct TMAPPRIVATEFRIEND
 {

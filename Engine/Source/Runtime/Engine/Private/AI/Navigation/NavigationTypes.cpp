@@ -28,23 +28,22 @@ namespace FNavigationSystem
 
 	bool IsLevelVisibilityChanging(const UObject* Object)
 	{
-		const UActorComponent* ObjectAsComponent = Cast<UActorComponent>(Object);
-		if (ObjectAsComponent)
+		const ULevel* Level = nullptr;
+
+		if (const UActorComponent* ObjectAsComponent = Cast<UActorComponent>(Object))
 		{
-			if (const ULevel* Level = ObjectAsComponent->GetComponentLevel())
-			{
-				return Level->HasVisibilityChangeRequestPending();
-			}
+			Level = ObjectAsComponent->GetComponentLevel();
 		}
 		else if (const AActor* Actor = Cast<AActor>(Object))
 		{
-			if (const ULevel* Level = Actor->GetLevel())
-			{
-				return Level->HasVisibilityChangeRequestPending();
-			}
+			Level = Actor->GetLevel();
+		}
+		else if (const UAssetUserData* AssetUserData = Cast<UAssetUserData>(Object))
+		{
+			Level = AssetUserData->GetTypedOuter<ULevel>();
 		}
 
-		return false;
+		return Level ? Level->HasVisibilityChangeRequestPending() : false;
 	}
 	
 	bool IsInBaseNavmesh(const UObject* Object)
@@ -266,7 +265,7 @@ bool FNavigationRelevantData::IsCollisionDataValid() const
 	const bool bIsValid = FCollisionDataHeader::IsValid(CollisionData.GetData(), CollisionData.Num());
 	if (!ensure(bIsValid))
 	{
-		UE_LOG(LogNavigation, Error, TEXT("NavOctree element has corrupted collision data! Owner:%s Bounds:%s"), *SourceElement->GetName(), *Bounds.ToString());
+		UE_LOGF(LogNavigation, Error, "NavOctree element has corrupted collision data! Owner:%ls Bounds:%ls", *SourceElement->GetName(), *Bounds.ToString());
 		return false;
 	}
 
@@ -496,7 +495,7 @@ UNavAreaBase::UNavAreaBase(const FObjectInitializer& ObjectInitializer)
 
 TSubclassOf<UNavAreaBase> UNavAreaBase::PickAreaClassForAgent(const AActor& Actor, const FNavAgentProperties& NavAgent) const
 {
-	UE_CLOG(IsMetaArea(), LogNavigation, Warning, TEXT("UNavAreaBase::PickAreaClassForAgent called for meta class %s. Please override PickAreaClass.")
+	UE_CLOGF(IsMetaArea(), LogNavigation, Warning, "UNavAreaBase::PickAreaClassForAgent called for meta class %ls. Please override PickAreaClass."
 		, *(GetClass()->GetName()));
 
 	return GetClass();

@@ -49,11 +49,11 @@ namespace Audio
 		bIsRunning = false;
 		if (InputStreamTimeoutsDetected > 0)
 		{
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("WasapiCapture Error: InputStream->WaitOnBuffer() reported %d timeouts during capture"), InputStreamTimeoutsDetected);
+			UE_LOGF(LogAudioCaptureCore, Error, "WasapiCapture Error: InputStream->WaitOnBuffer() reported %d timeouts during capture", InputStreamTimeoutsDetected);
 		}
 		if (InputStreamDeviceErrorsDetected > 0)
 		{
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("WasapiCapture Error: InputStream->WaitOnBuffer() reported %d device during capture"), InputStreamDeviceErrorsDetected);
+			UE_LOGF(LogAudioCaptureCore, Error, "WasapiCapture Error: InputStream->WaitOnBuffer() reported %d device during capture", InputStreamDeviceErrorsDetected);
 		}
 	}
 

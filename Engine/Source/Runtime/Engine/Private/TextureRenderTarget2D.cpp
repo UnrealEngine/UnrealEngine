@@ -18,6 +18,7 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 #if WITH_EDITOR
 #include "Components/SceneCaptureComponent2D.h"
@@ -371,7 +372,7 @@ UTexture2D* UTextureRenderTarget2D::ConstructTexture2D(UObject* InOuter, const F
 	Result = Cast<UTexture2D>(ConstructTexture(InOuter, InNewTextureName, InObjectFlags, static_cast<EConstructTextureFlags>(InFlags), InAlphaOverride, &ErrorMessage));
 	if (Result == nullptr)
 	{ 
-		UE_LOG(LogTexture, Error, TEXT("Couldn't construct texture : %s"), *ErrorMessage.ToString());
+		UE_LOGF(LogTexture, Error, "Couldn't construct texture : %ls", *ErrorMessage.ToString());
 	}
 #endif // WITH_EDITOR
 
@@ -442,7 +443,7 @@ void UTextureRenderTarget2D::UpdateTexture2D(UTexture2D* InTexture2D, ETextureSo
 	bool bSuccess = UpdateTexture(InTexture2D, static_cast<EConstructTextureFlags>(Flags), AlphaOverride, OnTextureChangingDelegate, &ErrorMessage);
 	if (!bSuccess)
 	{
-		UE_LOG(LogTexture, Error, TEXT("Cannot update texture : %s"), *ErrorMessage.ToString());
+		UE_LOGF(LogTexture, Error, "Cannot update texture : %ls", *ErrorMessage.ToString());
 	}
 #endif // WITH_EDITOR
 }
@@ -523,7 +524,8 @@ ETextureCreateFlags FTextureRenderTarget2DResource::GetCreateFlags()
 void FTextureRenderTarget2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Owner->GetPackage(), ELLMTagSet::Assets);
-	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, NAME_None, Owner->GetPackage()->GetFName());
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(FRHITextureCreateDesc().GetTraceClassName(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, FRHITextureCreateDesc().GetTraceClassName(), Owner->GetPackage()->GetFName());
 
 	if( TargetSizeX > 0 && TargetSizeY > 0 )
 	{
@@ -619,7 +621,8 @@ void FTextureRenderTarget2DResource::ReleaseRHI()
 void FTextureRenderTarget2DResource::UpdateDeferredResource( FRHICommandListImmediate& RHICmdList, bool bClearRenderTarget/*=true*/ )
 {
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Owner->GetPackage(), ELLMTagSet::Assets);
-	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, NAME_None, Owner->GetPackage()->GetFName());
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(FRHITextureCreateDesc().GetTraceClassName(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, FRHITextureCreateDesc().GetTraceClassName(), Owner->GetPackage()->GetFName());
 
 	SCOPED_DRAW_EVENT(RHICmdList, GPUResourceUpdate)
 	RemoveFromDeferredUpdateList();

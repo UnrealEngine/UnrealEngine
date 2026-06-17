@@ -698,7 +698,11 @@ void FNotifications::On3dsMaxNotification(void* param, NotifyInfo* info)
 	case NOTIFY_NODE_CREATED:
 	case NOTIFY_NODE_LINKED:
 		{
-			INode* Node = reinterpret_cast<INode*>(info->callParam);
+#if MAX_PRODUCT_YEAR_NUMBER >= 2027
+		INode* Node = GetNotifyParam<NOTIFY_NODE_UNLINKED, NOTIFY_NODE_CREATED, NOTIFY_NODE_LINKED>(info);
+#else
+		INode* Node = reinterpret_cast<INode*>(info->callParam);
+#endif
 			LogDebugNode(NotificationsHandler.ConvertNotificationCodeToString(info->intcode), Node);
 		}
 		break;
@@ -724,8 +728,11 @@ void FNotifications::On3dsMaxNotification(void* param, NotifyInfo* info)
 			// note: INodeEventCallback::Added/Deleted is not used because there's a test case when it fails:
 			//   When a box is being created(dragging corners using mouse interface) and then cancelled during creation(RMB pressed)
 			//   INodeEventCallback::Deleted event is not fired by Max, although Added was called(along with other change events during creation)
-
+#if MAX_PRODUCT_YEAR_NUMBER >= 2027
+			INode* Node = GetNotifyParam<NOTIFY_SCENE_ADDED_NODE>(info);
+#else
 			INode* Node = reinterpret_cast<INode*>(info->callParam);
+#endif
 
 			LogDebugNode(NotificationsHandler.ConvertNotificationCodeToString(info->intcode), Node);
 			SceneTracker.NodeAdded(Node);
@@ -737,36 +744,46 @@ void FNotifications::On3dsMaxNotification(void* param, NotifyInfo* info)
 		{
 			// note: INodeEventCallback::Deleted is not called when object creation was cancelled in the process
 
+#if MAX_PRODUCT_YEAR_NUMBER >= 2027
+			INode* Node = GetNotifyParam<NOTIFY_SCENE_PRE_DELETED_NODE>(info);
+#else
 			INode* Node = reinterpret_cast<INode*>(info->callParam);
+#endif
 			LogDebugNode(NotificationsHandler.ConvertNotificationCodeToString(info->intcode), Node);
 
-			SceneTracker.NodeDeleted(reinterpret_cast<INode*>(info->callParam));
+			SceneTracker.NodeDeleted(Node);
 			break;
 		}
 		case NOTIFY_NODE_UNLINKED:
 		{
+#if MAX_PRODUCT_YEAR_NUMBER >= 2027
+			INode* Node = GetNotifyParam<NOTIFY_NODE_UNLINKED>(info);
+#else
 			INode* Node = reinterpret_cast<INode*>(info->callParam);
-			LogDebugNode(NotificationsHandler.ConvertNotificationCodeToString(info->intcode), Node);
+#endif
+			LogDebugNode(NotificationsHandler.ConvertNotificationCodeToString(NOTIFY_NODE_UNLINKED), Node);
 			break;
 		}
 
 		case NOTIFY_NODE_HIDE:
 		case NOTIFY_NODE_UNHIDE:
 		{
+#if MAX_PRODUCT_YEAR_NUMBER >= 2027
+			INode* Node = GetNotifyParam<NOTIFY_NODE_HIDE, NOTIFY_NODE_UNHIDE>(info);
+#else
 			INode* Node = reinterpret_cast<INode*>(info->callParam);
-			SceneTracker.NodeHideChanged(reinterpret_cast<INode*>(info->callParam));
+#endif
+			SceneTracker.NodeHideChanged(Node);
 			break;
 		}
 
-		case NOTIFY_SCENE_POST_DELETED_NODE:
-		{
-			INode* Node = reinterpret_cast<INode*>(info->callParam);
-			LogDebugNode(NotificationsHandler.ConvertNotificationCodeToString(info->intcode), Node);
-			break;
-		}
 		case NOTIFY_SCENE_XREF_POST_MERGE:
 		{
+#if MAX_PRODUCT_YEAR_NUMBER >= 2027
+			INode* Node = GetNotifyParam<NOTIFY_SCENE_XREF_POST_MERGE>(info);
+#else
 			INode* Node = reinterpret_cast<INode*>(info->callParam);
+#endif
 			LogDebugNode(NotificationsHandler.ConvertNotificationCodeToString(info->intcode), Node);
 
 			SceneTracker.NodeXRefMerged(Node);

@@ -21,7 +21,7 @@ public:
 	//~ Begin UGameFeatureAction interface
 	UE_API virtual void OnGameFeatureRegistering() override;
 	UE_API virtual void OnGameFeatureUnregistering() override;
-	UE_API virtual void OnGameFeatureActivating() override;
+	UE_API virtual void OnGameFeatureActivating(FGameFeatureActivatingContext& Context) override;
 	UE_API virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context) override;
 	//~ End UGameFeatureAction interface
 
@@ -36,7 +36,19 @@ public:
 	const TObjectPtr<const UExternalDataLayerAsset>& GetExternalDataLayerAsset() const { return ExternalDataLayerAsset; }
 #endif
 
+protected:
+	/** External Data Layer used by this action. */
+	UPROPERTY(EditAnywhere, Category = DataLayer)
+	TObjectPtr<const UExternalDataLayerAsset> ExternalDataLayerAsset;
+
+	/** Optional console variable name which (when specified) must return true for the external data layer to be added. If not specified, this condition is skipped. */
+	UPROPERTY(EditAnywhere, Category = DataLayer)
+	FName RequiredCVar;
+
 private:
+	/** Returns whether the external data layer should be activated based on RequiredCVarName. Returns true when no CVar is configured. */
+	UE_API bool ShouldActivateExternalDataLayer() const;
+
 #if WITH_EDITOR
 	UE_API void OnExternalDataLayerAssetChanged(const UExternalDataLayerAsset* OldAsset, const UExternalDataLayerAsset* NewAsset);
 #endif
@@ -44,10 +56,6 @@ private:
 	/** Used to detect changes on the Data Layer Asset in the action. */
 	TWeakObjectPtr<const UExternalDataLayerAsset> PreEditChangeExternalDataLayerAsset;
 	TWeakObjectPtr<const UExternalDataLayerAsset> PreEditUndoExternalDataLayerAsset;
-
-	/** External Data Layer used by this action. */
-	UPROPERTY(EditAnywhere, Category = DataLayer)
-	TObjectPtr<const UExternalDataLayerAsset> ExternalDataLayerAsset;
 
 #if WITH_EDITORONLY_DATA
 	/** Only used when converting from UGameFeatureAction_AddWPContent */

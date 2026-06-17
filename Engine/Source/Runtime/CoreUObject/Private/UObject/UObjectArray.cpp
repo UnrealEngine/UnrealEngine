@@ -140,7 +140,7 @@ void FUObjectArray::OpenDisregardForGC()
 	check(IsInGameThread());
 	check(!OpenForDisregardForGC);
 	OpenForDisregardForGC = true;
-	UE_LOG(LogUObjectArray, Log, TEXT("OpenDisregardForGC: %d/%d objects in disregard for GC pool"), ObjLastNonGCIndex + 1, MaxObjectsNotConsideredByGC);
+	UE_LOGF(LogUObjectArray, Log, "OpenDisregardForGC: %d/%d objects in disregard for GC pool", ObjLastNonGCIndex + 1, MaxObjectsNotConsideredByGC);
 }
 
 void FUObjectArray::CloseDisregardForGC()
@@ -181,10 +181,10 @@ void FUObjectArray::CloseDisregardForGC()
 				NumAlwaysLoadedObjects++;
 			}
 
-			UE_LOG(LogUObjectArray, Log, TEXT("%i objects as part of root set at end of initial load."), NumAlwaysLoadedObjects);
+			UE_LOGF(LogUObjectArray, Log, "%i objects as part of root set at end of initial load.", NumAlwaysLoadedObjects);
 			if (GUObjectArray.DisregardForGCEnabled())
 			{
-				UE_LOG(LogUObjectArray, Log, TEXT("%i objects are not in the root set, but can never be destroyed because they are in the DisregardForGC set."), NumAlwaysLoadedObjects - NumRootObjects);
+				UE_LOGF(LogUObjectArray, Log, "%i objects are not in the root set, but can never be destroyed because they are in the DisregardForGC set.", NumAlwaysLoadedObjects - NumRootObjects);
 			}
 		}
 	}
@@ -194,7 +194,7 @@ void FUObjectArray::CloseDisregardForGC()
 	// can be re-opened later.
 	ObjFirstGCIndex = FMath::Max(ObjFirstGCIndex, ObjLastNonGCIndex + 1);
 
-	UE_LOG(LogUObjectArray, Log, TEXT("CloseDisregardForGC: %d/%d objects in disregard for GC pool"), ObjLastNonGCIndex + 1, MaxObjectsNotConsideredByGC);	
+	UE_LOGF(LogUObjectArray, Log, "CloseDisregardForGC: %d/%d objects in disregard for GC pool", ObjLastNonGCIndex + 1, MaxObjectsNotConsideredByGC);	
 
 	OpenForDisregardForGC = false;
 	GIsInitialLoad = false;
@@ -221,8 +221,11 @@ void FUObjectArray::DisableDisregardForGC()
 	if (!GExitPurge && NumDisregardForGCObjects > 0)
 	{
 		checkf(!IsAsyncLoading(), TEXT("Disregard for GC Set can't be safely disabled while async loading. Consider calling FlushAsyncLoading() first or using gc.MaxObjectsNotConsideredByGC=0 ini setting instead."));
+		checkf(!AutoRTFM::IsTransactional(), TEXT("Disregard for GC can't be changed while inside of a transaction."));
 
-		void OnDisregardForGCSetDisabled(int32 NumObjects);
+		AutoRTFM::UnreachableIfTransactional();
+
+		AUTORTFM_DISABLE void OnDisregardForGCSetDisabled(int32 NumObjects);
 		OnDisregardForGCSetDisabled(NumDisregardForGCObjects);
 	}
 }
@@ -232,10 +235,8 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_UObjectArray);
 	// Clear asset scopes
-#if LLM_ALLOW_ASSETS_TAGS
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
-#endif // LLM_ALLOW_ASSETS_TAGS
 	UE_TRACE_METADATA_CLEAR_SCOPE();
 
 	int32 Index = INDEX_NONE;
@@ -244,7 +245,7 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (!RemoteId.IsValid())
 	{
-		RemoteId = FRemoteObjectId::Generate(Object, *Object->GetFName().ToString(), InitialFlags);
+		RemoteId = FRemoteObjectId::Generate(Object, *Object->GetFName().ToString(), nullptr, InitialFlags);
 	}
 	else
 	{
@@ -263,7 +264,7 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 	{
 		Index = ++ObjLastNonGCIndex;
 		// Check if we're not out of bounds, unless there hasn't been any gc objects yet
-		UE_CLOG(ObjLastNonGCIndex >= MaxObjectsNotConsideredByGC && ObjFirstGCIndex >= 0, LogUObjectArray, Fatal, TEXT("Unable to add more objects to disregard for GC pool (Max: %d)"), MaxObjectsNotConsideredByGC);
+		UE_CLOGF(ObjLastNonGCIndex >= MaxObjectsNotConsideredByGC && ObjFirstGCIndex >= 0, LogUObjectArray, Fatal, "Unable to add more objects to disregard for GC pool (Max: %d)", MaxObjectsNotConsideredByGC);
 		// If we haven't added any GC objects yet, it's fine to keep growing the disregard pool past its initial size.
 		if (ObjLastNonGCIndex >= MaxObjectsNotConsideredByGC)
 		{
@@ -292,7 +293,7 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 	}
 	// Add to global table.
 	FUObjectItem* ObjectItem = IndexToObject(Index);
-	UE_CLOG(ObjectItem->GetObject() != nullptr, LogUObjectArray, Fatal, TEXT("Attempting to add %s at index %d but another object (0x%016llx) exists at that index!"), *Object->GetFName().ToString(), Index, (int64)(PTRINT)ObjectItem->GetObject());
+	UE_CLOGF(ObjectItem->GetObject() != nullptr, LogUObjectArray, Fatal, "Attempting to add %ls at index %d but another object (0x%016llx) exists at that index!", *Object->GetFName().ToString(), Index, (int64)(PTRINT)ObjectItem->GetObject());
 	// At this point all not-compiled-in objects are not fully constructed yet and this is the earliest we can mark them as such
 	ObjectItem->FlagsAndRefCount = (int64)((uint64)EInternalObjectFlags::PendingConstruction << 32);
 	// Objects in the disregad for GC pool don't need the reachable flag set because GC will never process them
@@ -328,7 +329,10 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 
 	UnlockInternalArray();
 
-	//  @todo: threading: lock UObjectCreateListeners
+#if THREADSAFE_UOBJECTS
+	UE::TScopeLock UObjectCreateListenersLock(UObjectCreateListenersCritical);
+#endif
+
 	for (int32 ListenerIndex = 0; ListenerIndex < UObjectCreateListeners.Num(); ListenerIndex++)
 	{
 		UObjectCreateListeners[ListenerIndex]->NotifyUObjectCreated(Object,Index);
@@ -380,9 +384,6 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_UObjectArray);
 
-	// This should only be happening on the game thread (GC runs only on game thread when it's freeing objects)
-	check(IsInGameThread());
-
 	// No need to call LockInternalArray(); here as it should already be locked by GC
 
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
@@ -392,7 +393,13 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 
 	int32 Index = Object->InternalIndex;
 	FUObjectItem* ObjectItem = IndexToObject(Index);
-	UE_CLOG(ObjectItem->GetObject() != Object, LogUObjectArray, Fatal, TEXT("Removing object (0x%016llx) at index %d but the index points to a different object (0x%016llx)!"), (int64)(PTRINT)Object, Index, (int64)(PTRINT)ObjectItem->GetObject());
+	UE_CLOGF(ObjectItem->GetObject() != Object, LogUObjectArray, Fatal, "Removing object (0x%016llx) at index %d but the index points to a different object (0x%016llx)!", (int64)(PTRINT)Object, Index, (int64)(PTRINT)ObjectItem->GetObject());
+
+	// This should only be happening on the game thread (GC runs only on game thread when it's freeing objects)
+	// We loosen the restriction a little bit to allow overwrite of UObjects that are still in the construction loading phase,
+	// this only happens for very narrow cases and should be fine as long as the UObject's in question have thread-safe
+	// destructor and destruction virtuals.
+	check(IsInGameThread() || (IsInAsyncLoadingThread() && ObjectItem->HasAnyFlags(EInternalObjectFlags::AsyncLoadingPhase1)));
 
 	// Can't destroy a refcounted object
 	check(ObjectItem->GetRefCount() == 0 || GExitPurge);
@@ -435,6 +442,10 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
  */
 void FUObjectArray::AddUObjectCreateListener(FUObjectCreateListener* Listener)
 {
+#if THREADSAFE_UOBJECTS
+	UE::TScopeLock UObjectCreateListenersLock(UObjectCreateListenersCritical);
+#endif
+
 	check(!UObjectCreateListeners.Contains(Listener));
 	UObjectCreateListeners.Add(Listener);
 }
@@ -446,6 +457,9 @@ void FUObjectArray::AddUObjectCreateListener(FUObjectCreateListener* Listener)
  */
 void FUObjectArray::RemoveUObjectCreateListener(FUObjectCreateListener* Listener)
 {
+#if THREADSAFE_UOBJECTS
+	UE::TScopeLock UObjectCreateListenersLock(UObjectCreateListenersCritical);
+#endif
 	int32 NumRemoved = UObjectCreateListeners.RemoveSingleSwap(Listener);
 	check(NumRemoved==1);
 }
@@ -490,23 +504,23 @@ bool FUObjectArray::IsValid(const UObjectBase* Object) const
 	int32 Index = Object->InternalIndex;
 	if( Index == INDEX_NONE )
 	{
-		UE_LOG(LogUObjectArray, Warning, TEXT("Object is not in global object array") );
+		UE_LOGF(LogUObjectArray, Warning, "Object is not in global object array" );
 		return false;
 	}
 	if( !ObjObjects.IsValidIndex(Index))
 	{
-		UE_LOG(LogUObjectArray, Warning, TEXT("Invalid object index %i"), Index );
+		UE_LOGF(LogUObjectArray, Warning, "Invalid object index %i", Index );
 		return false;
 	}
 	const FUObjectItem& Slot = ObjObjects[Index];
 	if( Slot.GetObject() == NULL )
 	{
-		UE_LOG(LogUObjectArray, Warning, TEXT("Empty slot") );
+		UE_LOGF(LogUObjectArray, Warning, "Empty slot" );
 		return false;
 	}
 	if( Slot.GetObject() != Object )
 	{
-		UE_LOG(LogUObjectArray, Warning, TEXT("Other object in slot") );
+		UE_LOGF(LogUObjectArray, Warning, "Other object in slot" );
 		return false;
 	}
 	return true;
@@ -518,14 +532,16 @@ int32 FUObjectArray::AllocateSerialNumber(int32 Index)
 	checkSlow(ObjectItem);
 
 	volatile int32 *SerialNumberPtr = &ObjectItem->SerialNumber;
-	int32 SerialNumber = *SerialNumberPtr;
-	if (!SerialNumber)
+	// Open around PrimarySerialNumber. If we fail/abort a transaction, we don't
+	// need to undo this; we simply allow it to grow for the next use.
+	// Disable the AutoRTFM sanitizer for this open as we're performing an
+	// explicitly recorded write to SerialNumber which the AutoRTFM sanitizer
+	// will treat as a false-positive mixed open / closed write.
+	int32 SerialNumber;
+	UE_AUTORTFM_OPEN_NO_SANITIZE
 	{
-		// Open around PrimarySerialNumber. If we fail/abort a transaction, we don't need to undo this; we simply allow it to grow for the next use.
-		// Disable validation for this open as we're performing an explicitly
-		// recorded write to SerialNumber which the memory validator will treat
-		// as a false-positive mixed open / closed write.
-		UE_AUTORTFM_OPEN_NO_VALIDATION
+		SerialNumber = FPlatformAtomics::AtomicRead_Relaxed(SerialNumberPtr);
+		if (!SerialNumber)
 		{
 			SerialNumber = PrimarySerialNumber.Increment();
 			UE_CLOG(SerialNumber <= START_SERIAL_NUMBER, LogUObjectArray, Fatal, TEXT("UObject serial numbers overflowed (trying to allocate serial number %d)."), SerialNumber);
@@ -536,9 +552,10 @@ int32 FUObjectArray::AllocateSerialNumber(int32 Index)
 				// Someone else got it first; use their value.
 				SerialNumber = ValueWas;
 			}
-		};
-	}
+		}
+	};
 	checkSlow(SerialNumber > START_SERIAL_NUMBER);
+	
 	return SerialNumber;
 }
 
@@ -556,21 +573,24 @@ void FUObjectArray::ShutdownUObjectArray()
 			FUObjectDeleteListener* Listener = UObjectDeleteListeners[Index];
 			Listener->OnUObjectArrayShutdown();
 		}
-		UE_CLOG(UObjectDeleteListeners.Num(), LogUObjectArray, Fatal, TEXT("All UObject delete listeners should be unregistered when shutting down the UObject array"));
+		UE_CLOGF(UObjectDeleteListeners.Num(), LogUObjectArray, Fatal, "All UObject delete listeners should be unregistered when shutting down the UObject array");
 	}
 	{
+#if THREADSAFE_UOBJECTS
+		UE::TScopeLock UObjectCreateListenersLock(UObjectCreateListenersCritical);
+#endif
 		for (int32 Index = UObjectCreateListeners.Num() - 1; Index >= 0; --Index)
 		{
 			FUObjectCreateListener* Listener = UObjectCreateListeners[Index];
 			Listener->OnUObjectArrayShutdown();
 		}
-		UE_CLOG(UObjectCreateListeners.Num(), LogUObjectArray, Fatal, TEXT("All UObject delete listeners should be unregistered when shutting down the UObject array"));
+		UE_CLOGF(UObjectCreateListeners.Num(), LogUObjectArray, Fatal, "All UObject delete listeners should be unregistered when shutting down the UObject array");
 	}
 }
 
 void FUObjectArray::DumpUObjectCountsToLog() const
 {
-	UE_LOG(LogUObjectArray, Display, TEXT("Dumping allocated UObject counts to log:"));
+	UE_LOGF(LogUObjectArray, Display, "Dumping allocated UObject counts to log:");
 	struct FClassEntry
 	{
 		UClass* Class = nullptr;
@@ -621,7 +641,7 @@ void FUObjectArray::DumpUObjectCountsToLog() const
 	{		
 		if (ClassEntry.NumInstances > MinInstanceNum && PercentOfInstancesPrinted <= MaxPrintedInstancePercent)
 		{
-			UE_LOG(LogUObjectArray, Display, TEXT("%8d instances of %s"), ClassEntry.NumInstances, *ClassEntry.Class->GetPathName());
+			UE_LOGF(LogUObjectArray, Display, "%8d instances of %ls", ClassEntry.NumInstances, *ClassEntry.Class->GetPathName());
 			NumInstancesPrinted += ClassEntry.NumInstances;
 			PercentOfInstancesPrinted = (double)NumInstancesPrinted / NumUObjects;
 		}
@@ -635,14 +655,14 @@ void FUObjectArray::DumpUObjectCountsToLog() const
 	{
 		if (PercentOfInstancesPrinted > MaxPrintedInstancePercent)
 		{
-			UE_LOG(LogUObjectArray, Display, TEXT("%8d instances in the remaining %.3f%% of instances of %d classes"), NumInstancesSkipped, (1.0f - PercentOfInstancesPrinted) * 100.0f, NumClassesSkipped);
+			UE_LOGF(LogUObjectArray, Display, "%8d instances in the remaining %.3f%% of instances of %d classes", NumInstancesSkipped, (1.0f - PercentOfInstancesPrinted) * 100.0f, NumClassesSkipped);
 		}
 		else
 		{
-			UE_LOG(LogUObjectArray, Display, TEXT("%8d instances of %d classes with less than %d instances per class"), NumInstancesSkipped, NumClassesSkipped, MinInstanceNum);
+			UE_LOGF(LogUObjectArray, Display, "%8d instances of %d classes with less than %d instances per class", NumInstancesSkipped, NumClassesSkipped, MinInstanceNum);
 		}
 	}
-	UE_LOG(LogUObjectArray, Display, TEXT("%d total UObjects (%d classes)"), NumUObjects, NumClasses);
+	UE_LOGF(LogUObjectArray, Display, "%d total UObjects (%d classes)", NumUObjects, NumClasses);
 }
 
 static int32 GVarDumpObjectCountsToLogWhenMaxObjectLimitExceeded = 0;
@@ -659,7 +679,7 @@ void UE::UObjectArrayPrivate::FailMaxUObjectCountExceeded(const int32 MaxUObject
 	{
 		GUObjectArray.DumpUObjectCountsToLog();
 	}
-	UE_LOG(LogUObjectArray, Fatal, TEXT("Maximum number of UObjects (%d) exceeded when trying to add %d object(s), make sure you update MaxObjectsInGame/MaxObjectsInEditor/MaxObjectsInProgram in project settings."), MaxUObjects, NewUObjectCount);
+	UE_LOGF(LogUObjectArray, Fatal, "Maximum number of UObjects (%d) exceeded when trying to add %d object(s), make sure you update MaxObjectsInGame/MaxObjectsInEditor/MaxObjectsInProgram in project settings.", MaxUObjects, NewUObjectCount);
 }
 
 bool verse::CanAllocateUObjects()

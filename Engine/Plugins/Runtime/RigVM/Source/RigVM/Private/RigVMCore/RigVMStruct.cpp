@@ -54,7 +54,7 @@ FRigVMExternalVariable FRigVMUnitNodeCreatedContext::FindVariable(FName InVariab
 	TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariables();
 	for (FRigVMExternalVariable ExternalVariable : ExternalVariables)
 	{
-		if (ExternalVariable.Name == InVariableName)
+		if (ExternalVariable.GetName() == InVariableName)
 		{
 			return ExternalVariable;
 		}
@@ -67,9 +67,9 @@ FName FRigVMUnitNodeCreatedContext::FindFirstVariableOfType(FName InCPPTypeName)
 	TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariables();
 	for (FRigVMExternalVariable ExternalVariable : ExternalVariables)
 	{
-		if (ExternalVariable.TypeName == InCPPTypeName)
+		if (ExternalVariable.GetExtendedCPPType() == InCPPTypeName)
 		{
-			return ExternalVariable.Name;
+			return ExternalVariable.GetName();
 		}
 	}
 	return NAME_None;
@@ -80,9 +80,9 @@ FName FRigVMUnitNodeCreatedContext::FindFirstVariableOfType(UObject* InCPPTypeOb
 	TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariables();
 	for (FRigVMExternalVariable ExternalVariable : ExternalVariables)
 	{
-		if (ExternalVariable.TypeObject == InCPPTypeObject)
+		if (ExternalVariable.GetCPPTypeObject() == InCPPTypeObject)
 		{
-			return ExternalVariable.Name;
+			return ExternalVariable.GetName();
 		}
 	}
 	return NAME_None;
@@ -101,8 +101,13 @@ FRigVMStructUpgradeInfo FRigVMStructUpgradeInfo::MakeFromStructToFactory(UScript
 	check(InFactoryStruct);
 
 	FRigVMRegistry& Registry = FRigVMRegistry::Get();
-	const FRigVMDispatchFactory* Factory = Registry.FindOrAddDispatchFactory(InFactoryStruct);
-	check(Factory);
+	const FName FactoryName = FRigVMDispatchFactory::GetFactoryName(InFactoryStruct);
+	const FRigVMDispatchFactory* Factory = Registry.FindDispatchFactory(FactoryName);
+	if (!Factory)
+	{
+		Factory = Registry.FindOrAddDispatchFactory(InFactoryStruct);
+		check(Factory);
+	}
 	FRigVMTemplateTypeMap Types = GetTypeMapFromStruct(InRigVMStruct);
 	{
 		TArray<FRigVMTemplateArgumentInfo> Infos;
@@ -137,10 +142,10 @@ FRigVMStructUpgradeInfo FRigVMStructUpgradeInfo::MakeFromStructToFactory(UScript
 				}
 				else
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogRigVM,
 						Error, 
-						TEXT("Cannot upgrade node using '%s' to dispatch '%s' - type for argument '%s' cannot be determined.\nYou may need to provide the InArgumentNameMap."),
+						"Cannot upgrade node using '%ls' to dispatch '%ls' - type for argument '%ls' cannot be determined.\nYou may need to provide the InArgumentNameMap.",
 						*InRigVMStruct->GetName(),
 						*InFactoryStruct->GetName(),
 						*Info.Name.ToString()
@@ -322,11 +327,11 @@ FString FRigVMStructUpgradeInfo::AddAggregatePin(FString InPinName)
 	return AggregatePins.Last();
 }
 
-void FRigVMStructUpgradeInfo::SetDefaultValues(const FRigVMStruct* InNewStructMemory)
+void FRigVMStructUpgradeInfo::SetDefaultValues(const void* InNewStructMemory)
 {
 	check(NewStruct);
 	check(InNewStructMemory);
-	DefaultValues = InNewStructMemory->GetDefaultValues(NewStruct);
+	DefaultValues = FRigVMStruct::GetDefaultValues(InNewStructMemory, NewStruct);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -340,9 +345,11 @@ float FRigVMStruct::GetRatioFromIndex(int32 InIndex, int32 InCount)
 	return ((float)FMath::Clamp<int32>(InIndex, 0, InCount - 1)) / ((float)(InCount - 1));
 }
 
+#if WITH_EDITORONLY_DATA
+
 bool FRigVMStruct::IsForLoop() const
 {
-	UE_LOG(LogRigVM, Warning, TEXT("FRigVMStruct::IsForLoop is deprecated. Please call FRigVMStruct::IsControlFlowNode instead."));
+	UE_LOGF(LogRigVM, Warning, "FRigVMStruct::IsForLoop is deprecated. Please call FRigVMStruct::IsControlFlowNode instead.");
 	
 	if(IsControlFlowNode())
 	{
@@ -370,6 +377,7 @@ const TArray<FName>& FRigVMStruct::GetControlFlowBlocks() const
 #endif
 	return Blocks;
 }
+#endif
 
 TArray<FRigVMUserWorkflow> FRigVMStruct::GetWorkflows(ERigVMUserWorkflowType InType, const UObject* InSubject) const
 {
@@ -607,20 +615,62 @@ bool FRigVMStruct::ShouldCreatePinForProperty(const FProperty* InProperty) const
 
 ERigVMPinDirection FRigVMStruct::GetPinDirectionFromProperty(FProperty* InProperty)
 {
-	bool bIsInput = InProperty->HasMetaData(InputMetaName);
-	bool bIsOutput = InProperty->HasMetaData(OutputMetaName);
-	bool bIsVisible = InProperty->HasMetaData(VisibleMetaName);
+	const bool bIsInput = InProperty->HasMetaData(InputMetaName);
+	const bool bIsOutput = InProperty->HasMetaData(OutputMetaName);
+	const bool bIsIO = InProperty->HasMetaData(IOMetaName);
+	const bool bIsVisible = InProperty->HasMetaData(VisibleMetaName);
+	const bool bIsExternalVariable = InProperty->HasMetaData(ExternalVariableMetaName);
+
+	// Validate ExternalVariable usage: only valid as (Input, ExternalVariable) — no other combinations.
+	if (bIsExternalVariable)
+	{
+		if (bIsIO)
+		{
+			// IO already implies mutability; ExternalVariable is redundant and confusing.
+			UE_LOGF(LogRigVM, Warning,
+				"Property '%ls' has ExternalVariable meta combined with IO — IO already implies mutability. Treating as Hidden.",
+				*InProperty->GetName());
+			return ERigVMPinDirection::Hidden;
+		}
+		if (bIsOutput)
+		{
+			// Output (or Input+Output) is incompatible with ExternalVariable.
+			UE_LOGF(LogRigVM, Warning,
+				"Property '%ls' has ExternalVariable meta combined with Output — ExternalVariable is not compatible with Output. Treating as Hidden.",
+				*InProperty->GetName());
+			return ERigVMPinDirection::Hidden;
+		}
+		if (!bIsInput)
+		{
+			// ExternalVariable requires Input — standalone ExternalVariable is invalid.
+			UE_LOGF(LogRigVM, Warning,
+				"Property '%ls' has ExternalVariable meta without Input — ExternalVariable requires Input. Treating as Hidden.",
+				*InProperty->GetName());
+			return ERigVMPinDirection::Hidden;
+		}
+		if (InProperty->HasMetaData(ConstantMetaName))
+		{
+			// Constant forces immutability, which contradicts ExternalVariable's mutable-reference purpose.
+			UE_LOGF(LogRigVM, Warning,
+				"Property '%ls' has ExternalVariable meta combined with Constant — these are contradictory. Treating as Hidden.",
+				*InProperty->GetName());
+			return ERigVMPinDirection::Hidden;
+		}
+
+		// Valid case: (Input, ExternalVariable) — mutable input passed by non-const reference.
+		return ERigVMPinDirection::Input;
+	}
 
 	if (bIsVisible)
 	{
 		return ERigVMPinDirection::Visible;
 	}
-	
+
 	if (bIsInput)
 	{
 		return bIsOutput ? ERigVMPinDirection::IO : ERigVMPinDirection::Input;
-	} 
-	
+	}
+
 	if(bIsOutput)
 	{
 		return ERigVMPinDirection::Output;
@@ -774,6 +824,11 @@ FName FRigVMStruct::GetNextAggregateName(const FName& InLastAggregatePinName) co
 
 TMap<FName, FString> FRigVMStruct::GetDefaultValues(UScriptStruct* InScriptStruct) const
 {
+	return GetDefaultValues(this, InScriptStruct);
+}
+
+TMap<FName, FString> FRigVMStruct::GetDefaultValues(const void* InValue, UScriptStruct* InScriptStruct)
+{
 	check(InScriptStruct);
 
 	TMap<FName, FString> DefaultValues;
@@ -797,7 +852,7 @@ TMap<FName, FString> FRigVMStruct::GetDefaultValues(UScriptStruct* InScriptStruc
 #endif
 			
 			const FName PropertyName = It->GetFName();
-			const uint8* StructMemberMemoryPtr = It->ContainerPtrToValuePtr<uint8>(this);
+			const uint8* StructMemberMemoryPtr = It->ContainerPtrToValuePtr<uint8>(InValue);
 			const FString DefaultValue = ExportToFullyQualifiedText(*It, StructMemberMemoryPtr, false);
 			DefaultValues.Add(PropertyName, DefaultValue);
 		}
@@ -828,7 +883,7 @@ public:
 	{
 		if(Verbosity == ELogVerbosity::Error)
 		{
-			UE_LOG(LogRigVM, Warning, TEXT("Error when applying upgrade data from %s to %s, property %s: %s"),
+			UE_LOGF(LogRigVM, Warning, "Error when applying upgrade data from %ls to %ls, property %ls: %ls",
 				*OldStruct->GetStructCPPName(),
 				*NewStruct->GetStructCPPName(),
 				*PropertyName.ToString(),
@@ -837,7 +892,7 @@ public:
 		}
 		else if(Verbosity == ELogVerbosity::Warning)
 		{
-			UE_LOG(LogRigVM, Warning, TEXT("Warning when applying upgrade data from %s to %s, property %s: %s"),
+			UE_LOGF(LogRigVM, Warning, "Warning when applying upgrade data from %ls to %ls, property %ls: %ls",
 				*OldStruct->GetStructCPPName(),
 				*NewStruct->GetStructCPPName(),
 				*PropertyName.ToString(),
@@ -875,11 +930,13 @@ bool FRigVMStruct::ApplyUpgradeInfo(const FRigVMStructUpgradeInfo& InUpgradeInfo
 	return true;
 }
 
+#if WITH_EDITORONLY_DATA
 const TArray<FName>& FRigVMStruct::GetControlFlowBlocks_Impl() const
 {
 	static const TArray<FName> EmptyArray;
 	return EmptyArray;
 }
+#endif
 
 #if WITH_EDITOR
 

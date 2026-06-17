@@ -64,7 +64,9 @@ inline void FRHIComputeCommandList::SubmitCommandsHint()
 {
 	if (IsImmediate())
 	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		static_cast<FRHICommandListImmediate&>(*this).SubmitCommandsHint();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
@@ -187,9 +189,15 @@ inline FRHIResourceReplaceBatcher::~FRHIResourceReplaceBatcher()
 			return nullptr;
 		}
 
+		UE::RHI::GPUProfiler::FGPUStat* GPUStat = std::get<2>(Args);
+
 		return std::apply([&](auto&&... Values)
 		{
-			return Alloc<UE::RHI::Breadcrumbs::Private::TRHIBreadcrumb<TDesc>>(*this, *Desc, std::forward<decltype(Values)>(Values)...);
+			using TType = UE::RHI::Breadcrumbs::Private::TRHIBreadcrumb<TDesc>;
+			static_assert(std::is_trivially_destructible<TType>::value, "Only trivially destructable types may be used with the RHI breadcrumb allocator.");
+
+			void* Addr = Inner.Alloc(sizeof(TType), alignof(TType));
+			return new (Addr) TType(*this, *Desc, GPUStat, std::forward<decltype(Values)>(Values)...);
 		}, std::get<1>(Args));
 	}
 

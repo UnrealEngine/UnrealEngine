@@ -33,11 +33,18 @@ public:
 	
 	void Construct(const FArguments& Args);
 	
+	bool IsDragHovered() const { return bIsDragHovered; }
+
 protected:
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
 private:
+	bool bIsDragHovered = false;
 	FGuid SelectionSetGuid;
 	SSelectionSets* SelectionSetsWidget = nullptr;
 	void AddSelectionToSet() const;
@@ -54,12 +61,18 @@ private:
 	void KeyAll() const;
 };
 
-class SSelectionSets : public FControlRigBaseDockableView, public SCompoundWidget
+class SSelectionSets : public FControlRigBaseDockableView, public SCompoundWidget, FSelfRegisteringEditorUndoClient
 {
 	SLATE_BEGIN_ARGS(SSelectionSets) {}
 	SLATE_END_ARGS()
 	SSelectionSets();
 	~SSelectionSets();
+
+	/** FSelfRegisteringEditorUndoClient interface */
+	virtual void PostUndo( bool bSuccess );
+	virtual void PostRedo( bool bSuccess );
+	virtual bool MatchesContext( const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts ) const;	
+	/** END FSelfRegisteringEditorUndoClient interface */
 
 	void Construct(const FArguments& InArgs, FControlRigEditMode& InEditMode);
 	//SCompuntWidget
@@ -103,6 +116,7 @@ private:
 	bool ImportLastSelectionSet();
 	bool ImportFromJson();
 	bool ExportToJson();
+	void SaveLastJson();
 	void NewSelectionSet(UAIESelectionSets* NewSelectionSet);
 
 private:
@@ -132,8 +146,7 @@ private:
 	void PopulateUI();
 	void PopulateActiveActors();
 	void PopulateSelectionSets();
-	void PostEditUndo();
-	FDelegateHandle PostUndoRedoHandle;
+
 	//things we handle on next tick
 	bool bSetUpTimerIsSet = false;
 	bool bUpdateBindings = false;

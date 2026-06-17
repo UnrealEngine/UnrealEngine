@@ -74,7 +74,8 @@ public:
 protected:
 	// A local Material Instance Constant is recreated from the reference material assigned through SetMaterialInternal
 	// All static switches permutations are cached in this map and only created on demand
-	TSharedPtr<FMaterialInstanceStaticSwitchPermutationMap> MaterialPermutations;
+	UPROPERTY(Transient)
+	FMaterialInstanceStaticSwitchPermutationMap MaterialPermutations;
 
 	// The list of the material attributes declared in the signature as Output of the expression,
 	TArray<EDrawMaterialAttributeTarget>	AvailableMaterialAttributeIds; // The set of material properties available for rendering

@@ -16,7 +16,7 @@ namespace Geometry
 class FSelfUnionMeshesOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FSelfUnionMeshesOp() {}
+	virtual ~FSelfUnionMeshesOp() = default;
 
 	// inputs
 	TSharedPtr<const FDynamicMesh3, ESPMode::ThreadSafe> CombinedMesh;

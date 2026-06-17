@@ -34,6 +34,14 @@ TSharedPtr<FUICommandInfo> FSequencerTrackFilter_Group::GetToggleCommand() const
 	return FSequencerTrackFilterCommands::Get().ToggleFilter_Groups;
 }
 
+void FSequencerTrackFilter_Group::OnPreFilter()
+{
+	if (const UMovieSceneSequence* const FocusedMovieSceneSequence = GetSequencer().GetFocusedMovieSceneSequence())
+	{
+		UpdateMovieScene(FocusedMovieSceneSequence->GetMovieScene());
+	}
+}
+
 FText FSequencerTrackFilter_Group::GetDisplayName() const
 {
 	return LOCTEXT("SequencerTrackFilter_Group", "Groups");

@@ -322,7 +322,10 @@ void UAttributeEditorTool::InitializeAttributeLists()
 	{
 		UVActions->UVLayerNamesList.Add(FString::Printf(TEXT("UV%d"), k));
 	}
-	UVActions->UVLayer = UVActions->UVLayerNamesList[0];
+	if (!UVActions->UVLayerNamesList.IsEmpty())
+	{
+		UVActions->UVLayer = UVActions->UVLayerNamesList[0];
+	}
 
 	if (bTargetIsStaticMesh && LightmapUVActions != nullptr)
 	{

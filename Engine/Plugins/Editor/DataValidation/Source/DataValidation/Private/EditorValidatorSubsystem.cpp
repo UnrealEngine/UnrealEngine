@@ -9,7 +9,9 @@
 #include "AssetRegistry/AssetDataToken.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/BlueprintSupport.h"
+#include "CoreGlobals.h"
 #include "DataValidationChangelist.h"
+#include "DataValidationTelemetry.h"
 #include "EditorValidatorHelpers.h"
 #include "DirectoryWatcherModule.h"
 #include "Editor.h"
@@ -31,6 +33,8 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/ScopeExit.h"
 #include "PackageTools.h"
+#include "ProfilingDebugging/ScopedTimers.h"
+#include "TelemetryRouter.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/TopLevelAssetPath.h"
 
@@ -39,6 +43,222 @@
 #define LOCTEXT_NAMESPACE "EditorValidationSubsystem"
 
 DEFINE_LOG_CATEGORY(LogContentValidation);
+
+namespace UE::DataValidation
+{
+	static int32 AssetValidationBatchSize = 50;
+	static FAutoConsoleVariableRef CVarAssetValidationBatchSize(
+		TEXT("EditorValidator.AssetValidationBatchSize"),
+		AssetValidationBatchSize,
+		TEXT("Controls number of assets per batch. Affects number of assets preloaded at a time, and number of assets unloaded at a time"));
+
+	static bool bEnablePreloadingAssets = false;
+	static FAutoConsoleVariableRef CVarEnablePreloadingAssets(
+		TEXT("EditorValidator.EnablePreloadingAssets"),
+		bEnablePreloadingAssets,
+		TEXT("Enables preloading assets during validation to improve performance"));
+
+	static int32 MaxAssetBatchPreloads = 20;
+	static FAutoConsoleVariableRef CVarMaxAssetBatchPreloads(
+		TEXT("EditorValidator.MaxAssetBatchPreloads"),
+		MaxAssetBatchPreloads,
+		TEXT("Number of asset batches to preload at a time"));
+
+	void LogLoadingAsset(const FAssetData& AssetData, bool bUnloadAssetsLoadedForValidation)
+	{
+		UE_LOGFMT(LogContentValidation, Log, "Loading asset {Asset} for validation. After the validation we will {Action}unload it",
+			("Asset", AssetData.ToSoftObjectPath()), ("Action", bUnloadAssetsLoadedForValidation ? TEXT("") : TEXT("not ")));
+	};
+
+	struct FAssetToValidate
+	{
+		const FAssetData* Data = nullptr;
+		bool bWasAlreadyLoaded = false;
+	};
+
+	struct FValidationAssetRange
+	{
+		FValidationAssetRange(const TSet<FAssetData>& InAllAssets, const FValidateAssetsSettings& InSettings,
+			TFunctionRef<bool(const FAssetData& Data)> InShouldSkipAsset, TFunction<void()> InOnAssetsLoaded)
+			: OnAssetsLoaded(InOnAssetsLoaded)
+			, BatchSize(FMath::Max(1, AssetValidationBatchSize))
+			, bPreloadAssets(bEnablePreloadingAssets && !InSettings.bCaptureAssetLoadLogs)
+		{
+			Assets.Reserve(FMath::Clamp(InAllAssets.Num(), 0, InSettings.MaxAssetsToValidate));
+			for (const FAssetData& Data : InAllAssets)
+			{
+				if (Assets.Num() >= InSettings.MaxAssetsToValidate)
+				{
+					break;
+				}
+
+				ensure(Data.IsValid());
+
+				bool bAlreadyLoaded = Data.FastGetAsset(false) != nullptr;
+
+				if (InShouldSkipAsset(Data) || (!InSettings.bLoadAssetsForValidation && !bAlreadyLoaded))
+				{
+					++NumSkipped;
+					continue;
+				}
+
+				Assets.Add({ &Data, bAlreadyLoaded });
+			}
+
+			// Kick off the first set of preloads
+			if (bPreloadAssets)
+			{
+				int32 NumBatches = FMath::CeilToInt32(static_cast<float>(Assets.Num()) / BatchSize);
+				int32 InitialPreloads = FMath::Clamp(MaxAssetBatchPreloads, 1, NumBatches);
+				for (int32 i = 0; i < InitialPreloads; ++i)
+				{
+					StartNextPreloadBatch();
+				}
+			}
+		}
+
+		~FValidationAssetRange()
+		{
+			// Flush any remaining async loads before unloading
+			for (const TArray<int32>& Batch : BatchRequestIds)
+			{
+				FlushAsyncLoading(Batch);
+			}
+
+			UnloadTrackedPackages();
+		}
+
+		int32 GetNumSkipped() const { return NumSkipped; }
+
+		void TrackPackageForUnload(UPackage* Package)
+		{
+			if (Package)
+			{
+				PackagesToUnload.Emplace(Package);
+			}
+		}
+
+		struct FIterator
+		{
+			FValidationAssetRange& Owner;
+			int32 Index = 0;
+
+			FAssetToValidate operator*() const { return Owner.Assets[Index]; }
+
+			FIterator& operator++()
+			{
+				++Index;
+				Owner.OnAssetConsumed();
+				return *this;
+			}
+
+			bool operator!=(const FIterator& Other) const { return Index != Other.Index; }
+		};
+
+		FIterator begin()
+		{
+			ensureMsgf(!bBeginCalled, TEXT("FValidationAssetRange does not support multiple iterations"));
+			bBeginCalled = true;
+
+			EnsureCurrentBatchReady();
+
+			return { *this, 0 };
+		}
+
+		FIterator end() { return { *this, Assets.Num() }; }
+
+	private:
+		void UnloadTrackedPackages()
+		{
+			if (PackagesToUnload.IsEmpty())
+			{
+				return;
+			}
+				
+			TArray<UPackage*> LocalPackages;
+			CopyFromWeakArray(LocalPackages, PackagesToUnload);
+			UPackageTools::UnloadPackages(LocalPackages);
+
+			// Remove entries that were successfully unloaded
+			// Keep entries still held alive by other preload handles and we'll try
+			// again in the next batch boundary
+			PackagesToUnload.RemoveAll([](const TWeakObjectPtr<UPackage>& Ptr) { return !Ptr.IsValid(); });
+		}
+
+		void StartNextPreloadBatch()
+		{
+			TArray<int32> RequestIds;
+			RequestIds.Reserve(BatchSize);
+			while (PrefetchIdx < Assets.Num() && RequestIds.Num() < BatchSize)
+			{
+				const FAssetToValidate& Asset = Assets[PrefetchIdx++];
+				if (Asset.bWasAlreadyLoaded)
+				{
+					continue;
+				}
+
+				int32 RequestId = LoadPackageAsync(Asset.Data->PackageName.ToString());
+				RequestIds.Add(RequestId);
+			}
+
+			if (RequestIds.IsEmpty())
+			{
+				return;
+			}
+
+			BatchRequestIds.Add(MoveTemp(RequestIds));
+		}
+
+		void EnsureCurrentBatchReady()
+		{
+			if (!bPreloadAssets || bWaitedForCurrentBatch)
+			{
+				return;
+			}
+
+			if (CurrentBatch < BatchRequestIds.Num())
+			{
+				FlushAsyncLoading(BatchRequestIds[CurrentBatch]);
+				OnAssetsLoaded();
+				bWaitedForCurrentBatch = true;
+			}
+		}
+
+		void OnAssetConsumed()
+		{
+			if (++AssetsConsumedInBatch < BatchSize)
+			{
+				return;
+			}
+
+			if (bPreloadAssets)
+			{
+				++CurrentBatch;
+				bWaitedForCurrentBatch = false;
+
+				// Start the next batch in line
+				StartNextPreloadBatch();
+				EnsureCurrentBatchReady();
+			}
+
+			UnloadTrackedPackages();
+			AssetsConsumedInBatch = 0;
+		}
+
+		TFunction<void()> OnAssetsLoaded;
+		TArray<FAssetToValidate> Assets;
+		TArray<TArray<int32>> BatchRequestIds;
+		TArray<TWeakObjectPtr<UPackage>> PackagesToUnload;		
+		int32 NumSkipped = 0;
+		int32 BatchSize = 1;
+		int32 PrefetchIdx = 0;
+		int32 CurrentBatch = 0;
+		int32 AssetsConsumedInBatch = 0;
+		bool bPreloadAssets;
+		bool bBeginCalled = false;
+		bool bWaitedForCurrentBatch = false;
+	};
+} // namespace UE::DataValidation
 
 FValidateAssetsSettings::FValidateAssetsSettings()
 	: ShowMessageLogSeverity(EMessageSeverity::Warning)
@@ -100,7 +320,7 @@ bool UEditorValidatorSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 void UEditorValidatorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	// C++ registration
-	FCoreDelegates::OnPostEngineInit.AddUObject(this, &UEditorValidatorSubsystem::RegisterNativeValidators);
+	FCoreDelegates::GetOnPostEngineInit().AddUObject(this, &UEditorValidatorSubsystem::RegisterNativeValidators);
 
 	// Blueprint registration
 	if (IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
@@ -115,8 +335,8 @@ void UEditorValidatorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 
 	// Register to SCC pre-submit callback
-	ISourceControlModule::Get().RegisterPreSubmitChangelistValidation(FSourceControlPreSubmitChangelistValidationDelegate::CreateUObject(this, &UEditorValidatorSubsystem::ValidateChangelistPreSubmit));
-	ISourceControlModule::Get().RegisterPreSubmitFilesValidation(FSourceControlPreSubmitFilesValidationDelegate::CreateUObject(this, &UEditorValidatorSubsystem::ValidateFilesPreSubmit));
+	ISourceControlModule::Get().RegisterPreSubmitChangelistValidationEx(FSourceControlPreSubmitChangelistValidationExDelegate::CreateUObject(this, &UEditorValidatorSubsystem::ValidateChangelistPreSubmit));
+	ISourceControlModule::Get().RegisterPreSubmitFilesValidationEx(FSourceControlPreSubmitFilesValidationExDelegate::CreateUObject(this, &UEditorValidatorSubsystem::ValidateFilesPreSubmit));
 }
 
 bool UEditorValidatorSubsystem::ShouldValidateAsset(
@@ -429,6 +649,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateObjectInternal(
 	TMap<FTopLevelAssetPath, FValidatorStatistics>* ValidatorStatistics) const
 {
 	EDataValidationResult Result = EDataValidationResult::NotValidated;
+	UE_LOG_CONTEXT("AssetBeingValidated", InAssetData.GetSoftObjectPath());
 	
 	if (ensure(InObject) && ensure(InAssetData.IsValid()))
 	{
@@ -443,14 +664,31 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateObjectInternal(
 		
 		ForEachEnabledValidator([InObject, &InAssetData, &InContext, &Result, ValidatorStatistics](UEditorValidatorBase* Validator)
 		{
-			UE_LOG(LogContentValidation, Verbose, TEXT("Validating '%s' with '%s'..."), *InObject->GetPathName(), *Validator->GetClass()->GetName());
+			UE_LOGF(LogContentValidation, Verbose, "Validating '%ls' with '%ls'...", *InObject->GetPathName(), *Validator->GetClass()->GetName());
 			GInitRunaway(); // Reset runaway counter, as ValidateLoadedAsset may be implemented in a BP and could overflow the runaway count due to being called in a loop
-			EDataValidationResult NewResult = Validator->ValidateLoadedAsset(InAssetData, InObject, InContext);
-			if (NewResult != EDataValidationResult::NotValidated && ValidatorStatistics)
+
+			EDataValidationResult NewResult = EDataValidationResult::NotValidated;
+			if (ValidatorStatistics)
 			{
-				ValidatorStatistics->FindOrAdd(FTopLevelAssetPath(Validator->GetClass())).AssetsValidated++;
+				double ValidationDuration = 0.0;
+				{
+					FScopedDurationTimer ValidationTimer(ValidationDuration);
+					NewResult = Validator->ValidateLoadedAsset(InAssetData, InObject, InContext);
+				}
+
+				FValidatorStatistics& ThisValidatorStats = ValidatorStatistics->FindOrAdd(Validator->GetClass()->GetClassPathName());
+				if (NewResult != EDataValidationResult::NotValidated)
+				{
+					ThisValidatorStats.AssetsValidated++;
+				}
+				ThisValidatorStats.TotalDurationSeconds += ValidationDuration;
+			}
+			else
+			{
+				NewResult = Validator->ValidateLoadedAsset(InAssetData, InObject, InContext);
 			}
 			Result = CombineDataValidationResults(Result, NewResult);
+
 			return true;
 		});
 	}
@@ -463,6 +701,17 @@ int32 UEditorValidatorSubsystem::ValidateAssetsWithSettings(
 	const FValidateAssetsSettings& InSettings,
 	FValidateAssetsResults& OutResults) const
 {
+	const double StartTime = FPlatformTime::Seconds();
+	EDataValidationResult Result = EDataValidationResult::NotValidated;
+	UE::Telemetry::DataValidation::FValidateAssets Telemetry(InSettings);
+
+	ON_SCOPE_EXIT
+	{
+		Telemetry.SetResults(Result, OutResults);
+		Telemetry.Duration = FPlatformTime::Seconds() - StartTime;
+		FTelemetryRouter::Get().ProvideTelemetry(Telemetry);
+	};
+
 	FMessageLog DataValidationLog(InSettings.MessageLogName);
 	DataValidationLog.SetCurrentPage(InSettings.MessageLogPageTitle);
 
@@ -472,7 +721,7 @@ int32 UEditorValidatorSubsystem::ValidateAssetsWithSettings(
 		NumMessagesPassingFilterPre = DataValidationLog.NumMessages(*Severity);
 	}
 
-	ValidateAssetsInternal(DataValidationLog, TSet<FAssetData>{AssetDataList}, InSettings, OutResults);
+	Result = ValidateAssetsInternal(DataValidationLog, TSet<FAssetData>{AssetDataList}, InSettings, OutResults);
 	
 	if (const EMessageSeverity::Type* Severity = InSettings.ShowMessageLogSeverity.GetPtrOrNull())
 	{
@@ -501,10 +750,10 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 		SlowTask.MakeDialog();
 	}
 	
-	UE_LOG(LogContentValidation, Log, TEXT("Enabled validators:"));
+	UE_LOGF(LogContentValidation, Log, "Enabled validators:");
 	ForEachEnabledValidator([](UEditorValidatorBase* Validator)
 	{
-		UE_LOG(LogContentValidation, Log, TEXT("\t%s"), *Validator->GetClass()->GetClassPathName().ToString());
+		UE_LOGF(LogContentValidation, Log, "\t%ls", *Validator->GetClass()->GetClassPathName().ToString());
 		return true;
 	});
 	
@@ -550,7 +799,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 	
 	// Add any packages which contain those external objects to be validated
 	{
-		FDataValidationContext ValidationContext(false, InSettings.ValidationUsecase, {});
+		FDataValidationContext ValidationContext(false, InSettings.ValidationUsecase, {}, InSettings.MessageLogName);
 		OutResults.NumExternalObjects = 0;
 		for (auto It = AssetsToExternalObjects.CreateIterator(); It; ++It)
 		{
@@ -562,7 +811,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 			}
 			else
 			{
-				UE_LOG(LogContentValidation, Display, TEXT("Package %s (owner of some external objects) being skipped for validation."), 
+				UE_LOGF(LogContentValidation, Display, "Package %ls (owner of some external objects) being skipped for validation.", 
 					*WriteToString<256>(Pair.Key.PackageName));
 				It.RemoveCurrent();
 			}
@@ -576,7 +825,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 
 	OutResults.NumRequested = AssetDataList.Num();
 	
-	UE_LOG(LogContentValidation, Display, TEXT("Starting to validate %d assets (%d associated objects such as actors)"), 
+	UE_LOGF(LogContentValidation, Display, "Starting to validate %d assets (%d associated objects such as actors)", 
 		OutResults.NumRequested,
 		OutResults.NumExternalObjects);
 	
@@ -589,46 +838,41 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 	}
 	
 	EDataValidationResult Result = EDataValidationResult::NotValidated;
-	// Loaded assets ought to have the standalone flag and so not be garbage collected, but keep weak pointers here for memory safety
-	TArray<TWeakObjectPtr<UPackage>> PackagesToUnload;	
 
 	const bool bLoadExternalObjects = InSettings.bLoadExternalObjectsForValidation && InSettings.bLoadAssetsForValidation;
 
-	// Now add to map or update as needed
-	for (const FAssetData& Data : AssetDataList)
+	auto ShouldSkipAsset = [&InSettings, this](const FAssetData& Data) -> bool
 	{
-		ensure(Data.IsValid());
+		if (Data.HasAnyPackageFlags(PKG_Cooked))
+		{
+			return true;
+		}
+
+		if (InSettings.bSkipExcludedDirectories && IsPathExcludedFromValidation(Data.PackageName.ToString()))
+		{
+			return true;
+		}
+
+		return false;
+	};
+
+	auto OnAssetsLoaded = [&InSettings, this]()
+	{
+		WaitForAssetCompilationIfNecessary(InSettings.ValidationUsecase, !InSettings.bSilent);
+	};
+
+	UE::DataValidation::FValidationAssetRange ValidationRange(AssetDataList, InSettings, ShouldSkipAsset, OnAssetsLoaded);
+
+	OutResults.NumSkipped += ValidationRange.GetNumSkipped();
+
+	// Now add to map or update as needed
+	for (UE::DataValidation::FAssetToValidate Asset : ValidationRange)
+	{
+		const FAssetData& Data = *Asset.Data;
 
 		if (!InSettings.bSilent)
 		{
 			SlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("DataValidation.ValidatingFilename", "Validating {0}"), FText::FromString(IAssetTools::Get().GetUserFacingFullName(Data))));
-		}
-		
-		if (OutResults.NumChecked >= InSettings.MaxAssetsToValidate)
-		{
-			OutResults.bAssetLimitReached = true;
-			DataValidationLog.Info(FText::Format(LOCTEXT("DataValidation.MaxAssetCountReached", "MaxAssetsToValidate count {0} reached."), InSettings.MaxAssetsToValidate));
-			break;
-		}
-
-		if (Data.HasAnyPackageFlags(PKG_Cooked))
-		{
-			++OutResults.NumSkipped;
-			continue;
-		}
-
-		// Check exclusion path
-		if (InSettings.bSkipExcludedDirectories && IsPathExcludedFromValidation(Data.PackageName.ToString()))
-		{
-			++OutResults.NumSkipped;
-			continue;
-		}
-
-		const bool bLoadAsset = false;
-		if (!InSettings.bLoadAssetsForValidation && !Data.FastGetAsset(bLoadAsset))
-		{
-			++OutResults.NumSkipped;
-			continue;
 		}
 
 		DataValidationLog.Info()
@@ -643,26 +887,33 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 			ValidationExternalObjects = *ValidationExternalObjectsPtr;
 		}
 
-		FDataValidationContext ValidationContext(false, InSettings.ValidationUsecase, ValidationExternalObjects);
+		// This asset is about to be validated, so remove it from the latent save validation list
+		if (SavedPackagesToValidate.Num() > 0)
+		{
+			SavedPackagesToValidate.Remove(Data.PackageName);
+			for (const FAssetData& ExternalObject : ValidationExternalObjects)
+			{
+				SavedPackagesToValidate.Remove(ExternalObject.PackageName);
+			}
+		}
+
+		bool bWasLoadedForValidation = !Asset.bWasAlreadyLoaded;
+		FDataValidationContext ValidationContext(bWasLoadedForValidation, InSettings.ValidationUsecase, ValidationExternalObjects, InSettings.MessageLogName);
 		EDataValidationResult AssetResult = EDataValidationResult::NotValidated;
 		if (!LoadedAsset)
 		{
-			UE_LOG(LogContentValidation, Log, TEXT("Loading asset %s for validation. After the validation we will %sunload it"), *Data.ToSoftObjectPath().ToString(), InSettings.bUnloadAssetsLoadedForValidation ? TEXT("") : TEXT("not "));
+			UE::DataValidation::LogLoadingAsset(Data, InSettings.bUnloadAssetsLoadedForValidation);
 			UE::DataValidation::FScopedLogMessageGatherer LogGatherer(InSettings.bCaptureAssetLoadLogs);
+			UE_LOG_CONTEXT("AssetBeingValidated", Data.GetSoftObjectPath());
 			
 			// Don't pass the flag to load all external objects. Later we'll load external objects which are also part of the to-validate
 			// set if the settings allow for it.
-			LoadedAsset = Data.GetAsset(); 
+			LoadedAsset = Data.GetAsset();
 
-			ValidationContext.MarkAssetLoadedForValidation();
-
-			if (InSettings.bUnloadAssetsLoadedForValidation && LoadedAsset)
-			{
-				PackagesToUnload.Emplace(LoadedAsset->GetPackage());
-			}
+			bWasLoadedForValidation = true;
 
 			WaitForAssetCompilationIfNecessary(InSettings.ValidationUsecase);
-			
+
 			// Associate any load errors with this asset in the message log
 			TArray<FString> Warnings;
 			TArray<FString> Errors;
@@ -683,6 +934,16 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 					->AddToken(FAssetDataToken::Create(Data))
 					->AddText(LOCTEXT("DataValidation.LoadErrors", "Errors loading asset {0}"), FText::FromStringView(Buffer.ToView()));
 				AssetResult = EDataValidationResult::Invalid;
+			}
+		}
+
+		if (bWasLoadedForValidation)
+		{
+			ValidationContext.MarkAssetLoadedForValidation();
+
+			if (InSettings.bUnloadAssetsLoadedForValidation)
+			{
+				ValidationRange.TrackPackageForUnload(LoadedAsset ? LoadedAsset->GetPackage() : nullptr);
 			}
 		}
 
@@ -805,15 +1066,39 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 		DataValidationLog.Flush();
 		
 		Result = CombineDataValidationResults(Result, AssetResult);
-
-		if (PackagesToUnload.Num() > 0)
-		{
-			TArray<UPackage*> LocalPackages;
-			CopyFromWeakArray(LocalPackages, PackagesToUnload);
-			UPackageTools::UnloadPackages(LocalPackages);
-		}
 	}
 
+	if (OutResults.NumChecked >= InSettings.MaxAssetsToValidate)
+	{
+		OutResults.bAssetLimitReached = true;
+		DataValidationLog.Info(FText::Format(LOCTEXT("DataValidation.MaxAssetCountReached", "MaxAssetsToValidate count {0} reached."), InSettings.MaxAssetsToValidate));
+	}
+
+	int32 NumProcessed = ValidationRange.GetNumSkipped() + OutResults.NumChecked;
+	if (OutResults.bAssetLimitReached)
+	{
+		ensureMsgf(NumProcessed <= AssetDataList.Num(),
+			TEXT("Processed more assets than expected: %d skipped + %d checked > %d total"),
+			ValidationRange.GetNumSkipped(), OutResults.NumChecked, AssetDataList.Num());
+	}
+	else
+	{
+		ensureMsgf(NumProcessed == AssetDataList.Num(),
+			TEXT("Not all assets were processed: %d skipped + %d checked != %d total"),
+			ValidationRange.GetNumSkipped(), OutResults.NumChecked, AssetDataList.Num());
+	}
+
+	ForEachEnabledValidator([&](UEditorValidatorBase* Validator)
+	{
+		Validator->PostAssetValidation(OutResults.ValidatorMessages);
+		return true;
+	});
+
+	for (TSharedRef<FTokenizedMessage> const& Message : OutResults.ValidatorMessages)
+	{
+		DataValidationLog.AddMessage(Message);
+	}
+	
 	UE_LOGFMT_LOC(LogContentValidation, Log, "DataValidation.PostValidateStats.Preface", "Validated asset counts for {ValidatorCount} validators:",
 		("ValidatorCount", OutResults.ValidatorStatistics.Num()));
 	for (const TPair<FTopLevelAssetPath, FValidatorStatistics>& Pair : OutResults.ValidatorStatistics)
@@ -880,9 +1165,11 @@ void UEditorValidatorSubsystem::ValidateOnSave(TArray<FAssetData> AssetDataList,
 	Settings.bShowIfNoFailures = false;
 	Settings.ValidationUsecase = EDataValidationUsecase::Save;
 	Settings.bLoadAssetsForValidation = false;
-	Settings.MessageLogPageTitle = FText::Format(LOCTEXT("MessageLogPageTitle.ValidateSavedAssets", "Asset Save: {0}"), SavedAsset);
+	Settings.MessageLogPageTitle = UE::DataValidation::MakeTimestampedMessageLogPageTitle(FText::Format(LOCTEXT("MessageLogPageTitle.ValidateSavedAssets", "Asset Save: {0}"), SavedAsset));
 
-	if (ValidateAssetsWithSettings(AssetDataList, Settings, Results) > 0)
+	const int32 NumAssetsWithIssues = ValidateAssetsWithSettings(AssetDataList, Settings, Results);
+
+	if (NumAssetsWithIssues > 0 && !Settings.ShowMessageLogSeverity.IsSet()) // Only show the toast if ValidateAssetsWithSettings didn't already open the message log
 	{
 		FMessageLog DataValidationLog(Settings.MessageLogName);
 
@@ -904,7 +1191,7 @@ void UEditorValidatorSubsystem::ValidateSavedPackage(FName PackageName, bool bPr
 		GEditor->GetTimerManager()->SetTimerForNextTick(this, &UEditorValidatorSubsystem::ValidateAllSavedPackages);
 	}
 
-	SavedPackagesToValidate.AddUnique(PackageName);
+	SavedPackagesToValidate.Add(PackageName);
 }
 
 bool UEditorValidatorSubsystem::IsPathExcludedFromValidation(FStringView Path) const
@@ -936,23 +1223,21 @@ void UEditorValidatorSubsystem::ValidateAllSavedPackages()
 	}
 	// We need to query the in-memory data as the disk cache may not be accurate
 	FARFilter Filter;
-	Filter.PackageNames = SavedPackagesToValidate;
+	Filter.PackageNames = SavedPackagesToValidate.Array();
 	Filter.bIncludeOnlyOnDiskAssets = false;
 
 	TArray<FAssetData> Assets;
 	AssetRegistry.GetAssets(Filter, Assets);
 
+	SavedPackagesToValidate.Empty();
+
 	bool bProceduralSave = false; // The optional suppression for ProceduralSaves was checked before adding to SavedPackagesToValidate
 	ValidateOnSave(MoveTemp(Assets), bProceduralSave);
-
-	SavedPackagesToValidate.Empty();
 }
 
 void UEditorValidatorSubsystem::ValidateChangelistPreSubmit(
 	FSourceControlChangelistPtr InChangelist,
-	EDataValidationResult& 		OutResult,
-	TArray<FText>& 				OutValidationErrors,
-	TArray<FText>& 				OutValidationWarnings) const
+	FSourceControlValidationDelegateResult& OutResult) const
 {
 	check(InChangelist.IsValid());
 
@@ -963,28 +1248,36 @@ void UEditorValidatorSubsystem::ValidateChangelistPreSubmit(
 	FValidateAssetsSettings Settings;
 	Settings.ValidationUsecase = EDataValidationUsecase::PreSubmit;
 	Settings.bLoadAssetsForValidation = GetDefault<UDataValidationSettings>()->bLoadAssetsWhenValidatingChangelists;
-	Settings.MessageLogPageTitle = FText::Format(LOCTEXT("MessageLogPageTitle.ValidateChangelist", "Changelist Validation: {0}"), FText::FromString(InChangelist->GetIdentifier()));
+	Settings.MessageLogPageTitle = UE::DataValidation::MakeTimestampedMessageLogPageTitle(FText::Format(LOCTEXT("MessageLogPageTitle.ValidateChangelist", "Changelist Validation: {0}"), FText::FromString(InChangelist->GetIdentifier())));
 	Settings.ShowMessageLogSeverity = { EMessageSeverity::Warning };
 	Settings.bCollectPerAssetDetails = true;
 	Settings.bShowIfNoFailures = false;
 
 	FValidateAssetsResults Results;
-	OutResult = ValidateChangelist(Changelist, Settings, Results);
+	OutResult.Result = ValidateChangelist(Changelist, Settings, Results);
 	
 	for (const TPair<FString, FValidateAssetsDetails>& Pair : Results.AssetsDetails)
 	{
 		const FValidateAssetsDetails& Details = Pair.Value;
 
-		OutValidationWarnings.Append(Details.ValidationWarnings);
-		OutValidationErrors.Append(Details.ValidationErrors);
+		OutResult.Warnings.Append(Details.ValidationWarnings);
+		OutResult.Errors.Append(Details.ValidationErrors);
+		
+		for (TSharedRef<FTokenizedMessage> const& Message : Details.ValidationMessages)
+		{
+			OutResult.AllMessages.Add(Message->ToText());
+		}
+	}
+
+	for (TSharedRef<FTokenizedMessage> const& Message : Results.ValidatorMessages)
+	{
+		OutResult.AllMessages.Add(Message->ToText());
 	}
 }
 
 void UEditorValidatorSubsystem::ValidateFilesPreSubmit(
 	TArray<FSourceControlStateRef>& InStates,
-	EDataValidationResult& OutResult,
-	TArray<FText>& OutValidationErrors,
-	TArray<FText>& OutValidationWarnings) const
+	FSourceControlValidationDelegateResult& OutResult) const
 {
 	// Create temporary changelist object to do most of the heavy lifting
 	UDataValidationChangelist* Changelist = NewObject<UDataValidationChangelist>();
@@ -993,20 +1286,33 @@ void UEditorValidatorSubsystem::ValidateFilesPreSubmit(
 	FValidateAssetsSettings Settings;
 	Settings.ValidationUsecase = EDataValidationUsecase::PreSubmit;
 	Settings.bLoadAssetsForValidation = GetDefault<UDataValidationSettings>()->bLoadAssetsWhenValidatingChangelists;
-	Settings.MessageLogPageTitle = LOCTEXT("MessageLogPageTitle.ValidateFiles", "Files Validation");
+	Settings.MessageLogPageTitle = UE::DataValidation::MakeTimestampedMessageLogPageTitle(LOCTEXT("MessageLogPageTitle.ValidateFiles", "Files Validation"));
 	Settings.ShowMessageLogSeverity = { EMessageSeverity::Warning };
 	Settings.bCollectPerAssetDetails = true;
 	Settings.bShowIfNoFailures = false;
 
 	FValidateAssetsResults Results;
-	OutResult = ValidateChangelist(Changelist, Settings, Results);
+	OutResult.Result = ValidateChangelist(Changelist, Settings, Results);
 
 	for (const TPair<FString, FValidateAssetsDetails>& Pair : Results.AssetsDetails)
 	{
 		const FValidateAssetsDetails& Details = Pair.Value;
 
-		OutValidationWarnings.Append(Details.ValidationWarnings);
-		OutValidationErrors.Append(Details.ValidationErrors);
+		OutResult.Warnings.Append(Details.ValidationWarnings);
+		OutResult.Errors.Append(Details.ValidationErrors);
+
+		for (TSharedRef<FTokenizedMessage> const& Message : Details.ValidationMessages)
+		{
+			if (Message->GetSeverity() == EMessageSeverity::Info)
+			{
+				OutResult.AllMessages.Add(Message->ToText());
+			}
+		}
+	}
+
+	for (TSharedRef<FTokenizedMessage> const& Message : Results.ValidatorMessages)
+	{
+		OutResult.AllMessages.Add(Message->ToText());
 	}
 }
 
@@ -1031,6 +1337,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 	const FValidateAssetsSettings& 				Settings,
 	FValidateAssetsResults& 					OutResults) const
 {
+	const double StartTime = FPlatformTime::Seconds();
 	FScopedSlowTask SlowTask(Changelists.Num(), LOCTEXT("DataValidation.ValidatingChangelistTask", "Validating Changelists"));
 	SlowTask.Visibility = ESlowTaskVisibility::Invisible;
 	if (!Settings.bSilent)
@@ -1042,10 +1349,20 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 
 	if (AssetRegistry.IsLoadingAssets())
 	{
-		UE_CLOG(FApp::IsUnattended(), LogContentValidation, Fatal, TEXT("Unable to perform unattended content validation while asset registry scan is in progress. Callers just wait for asset registry scan to complete."));
+		UE_CLOGF(FApp::IsUnattended(), LogContentValidation, Fatal, "Unable to perform unattended content validation while asset registry scan is in progress. Callers just wait for asset registry scan to complete.");
 		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("DataValidation.UnableToValidate_PendingAssetRegistry", "Unable to validate changelist while asset registry scan is in progress. Wait until asset discovery is complete."));
 		return EDataValidationResult::NotValidated;
 	}
+
+	EDataValidationResult Result = EDataValidationResult::NotValidated;
+	UE::Telemetry::DataValidation::FValidateAssets Telemetry(Settings);
+
+	ON_SCOPE_EXIT
+	{
+		Telemetry.SetResults(Result, OutResults);
+		Telemetry.Duration = FPlatformTime::Seconds() - StartTime;
+		FTelemetryRouter::Get().ProvideTelemetry(Telemetry);
+	};
 
 	FMessageLog DataValidationLog(Settings.MessageLogName);
 
@@ -1063,14 +1380,14 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 		CL->AddToRoot();
 	}
 	
-	ON_SCOPE_EXIT {
+	ON_SCOPE_EXIT 
+	{
 		for (UDataValidationChangelist* CL : Changelists)
 		{
 			CL->RemoveFromRoot();		
 		}
 	};
 
-	EDataValidationResult Result = EDataValidationResult::NotValidated;
 	for (UDataValidationChangelist* Changelist : Changelists)
 	{
 		FText ValidationMessage = FText::Format(LOCTEXT("DataValidation.ValidatingChangelistMessage", "Validating changelist {0}"), Changelist->Description);
@@ -1082,7 +1399,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 
 		FValidateAssetsDetails& Details = OutResults.AssetsDetails.FindOrAdd(Changelist->GetPathName());
 		{
-			FDataValidationContext ValidationContext(false, Settings.ValidationUsecase, {}); // No associated objects for changelist
+			FDataValidationContext ValidationContext(false, Settings.ValidationUsecase, {}, Settings.MessageLogName); // No associated objects for changelist
 			Details.Result = IsObjectValidWithContext(Changelist, ValidationContext);
 			UE::DataValidation::AddAssetValidationMessages(DataValidationLog, ValidationContext);
 			ValidationContext.SplitIssues(Details.ValidationWarnings, Details.ValidationErrors);
@@ -1094,7 +1411,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 	TSet<FAssetData> AssetsToValidate;	
 	for (UDataValidationChangelist* Changelist : Changelists)
 	{
-		FDataValidationContext ValidationContext(false, Settings.ValidationUsecase, {}); // No associated objects for changelist
+		FDataValidationContext ValidationContext(false, Settings.ValidationUsecase, {}, Settings.MessageLogName); // No associated objects for changelist
 		GatherAssetsToValidateFromChangelist(Changelist, Settings, AssetsToValidate, ValidationContext, OutResults);
 		UE::DataValidation::AddAssetValidationMessages(DataValidationLog, ValidationContext);
 		DataValidationLog.Flush();
@@ -1102,12 +1419,12 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 
 	// Filter out assets that we don't want to validate
 	{
-		FDataValidationContext ValidationContext(false, Settings.ValidationUsecase, {}); 
+		FDataValidationContext ValidationContext(false, Settings.ValidationUsecase, {}, Settings.MessageLogName);
 		for (auto It = AssetsToValidate.CreateIterator(); It; ++It)
 		{
 			if (!ShouldValidateAsset(*It, Settings, ValidationContext))
 			{
-				UE_LOG(LogContentValidation, Display, TEXT("Excluding asset %s from validation"), *It->GetSoftObjectPath().ToString());
+				UE_LOGF(LogContentValidation, Display, "Excluding asset %ls from validation", *It->GetSoftObjectPath().ToString());
 				It.RemoveCurrent();
 			}
 		}
@@ -1160,7 +1477,7 @@ void UEditorValidatorSubsystem::GatherAssetsToValidateFromChangelist(
 			{
 				bool bExisted = false;
 				OutAssets.Add(Asset, &bExisted);
-				UE_CLOG(!bExisted, LogContentValidation, Display, TEXT("Asset validator %s adding %s to be validated from changelist %s."), *Validator->GetPathName(), *Asset.GetSoftObjectPath().ToString(), *InChangelist->Description.ToString());
+				UE_CLOGF(!bExisted, LogContentValidation, Display, "Asset validator %ls adding %ls to be validated from changelist %ls.", *Validator->GetPathName(), *Asset.GetSoftObjectPath().ToString(), *InChangelist->Description.ToString());
 			}
 		}
 		const int32 NumAssetsAdded = OutAssets.Num() - OldCount;
@@ -1189,7 +1506,7 @@ void UEditorValidatorSubsystem::GatherAssetsToValidateFromChangelist(
 			}
 			for (const FName& Referencer : PackageReferencers)
 			{
-				UE_LOG(LogContentValidation, Display, TEXT("Adding %s to to validated as it is a referencer of deleted asset %s"), *Referencer.ToString(), *DeletedPackageName.ToString());
+				UE_LOGF(LogContentValidation, Display, "Adding %ls to to validated as it is a referencer of deleted asset %ls", *Referencer.ToString(), *DeletedPackageName.ToString());
 				TArray<FAssetData> NewAssets;
 				AssetRegistry.GetAssetsByPackageName(Referencer, NewAssets, true);
 				OutAssets.Append(NewAssets);
@@ -1274,8 +1591,8 @@ void UEditorValidatorSubsystem::UpdateValidators() const
 
 void UEditorValidatorSubsystem::UpdateValidators()
 {
-	UE_CLOG(!bHasRegisteredNativeValidators, LogContentValidation, Warning, TEXT("UpdateValidators request made before RegisterNativeValidators. Native validators may be missing!"));
-	UE_CLOG(!bHasRegisteredBlueprintValidators, LogContentValidation, Warning, TEXT("UpdateValidators request made before RegisterBlueprintValidators. Blueprint validators may be missing!"));
+	UE_CLOGF(!bHasRegisteredNativeValidators, LogContentValidation, Warning, "UpdateValidators request made before RegisterNativeValidators. Native validators may be missing!");
+	UE_CLOGF(!bHasRegisteredBlueprintValidators, LogContentValidation, Warning, "UpdateValidators request made before RegisterBlueprintValidators. Blueprint validators may be missing!");
 
 	// Remove any existing validators for unloaded modules
 	if (NativeModulesPendingUnload.Num() > 0)

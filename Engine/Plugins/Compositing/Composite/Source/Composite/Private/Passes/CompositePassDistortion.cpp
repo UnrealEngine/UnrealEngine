@@ -5,7 +5,9 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "CameraCalibrationSubsystem.h"
+#include "CameraCalibrationTypes.h"
 #include "CompositeActor.h"
+#include "CompositeModule.h"
 #include "LensDistortionSceneViewExtension.h"
 #include "ScreenPass.h"
 #include "SystemTextures.h"
@@ -13,16 +15,15 @@
 #include "PixelShaderUtils.h"
 #include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
+#include "SceneView.h"
 
-class FCompositeDistortionShader : public FGlobalShader
+class FCompositePassDistortionShader : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FCompositeDistortionShader);
-	SHADER_USE_PARAMETER_STRUCT(FCompositeDistortionShader, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FCompositePassDistortionShader);
+	SHADER_USE_PARAMETER_STRUCT(FCompositePassDistortionShader, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
-		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Input)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DistortingDisplacementTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, DistortingDisplacementSampler)
@@ -32,7 +33,7 @@ class FCompositeDistortionShader : public FGlobalShader
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
-IMPLEMENT_GLOBAL_SHADER(FCompositeDistortionShader, "/Plugin/Composite/Private/CompositeDistortion.usf", "MainPS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FCompositePassDistortionShader, "/Plugin/Composite/Private/CompositeDistortion.usf", "MainPS", SF_Pixel);
 
 DECLARE_GPU_STAT_NAMED(FCompositeDistortion, TEXT("Composite.Distortion"));
 
@@ -57,7 +58,6 @@ public:
 	UE::CompositeCore::FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeDistortion, "Composite.Distortion");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeDistortion);
 
 		check(ValidateInputs(Inputs));
 
@@ -87,23 +87,28 @@ public:
 			}
 			else if (LensDistortionSVE)
 			{
+				const TOptional<EDistortionRenderingMode> RenderingMode = LensDistortionSVE->GetRenderingMode_AnyThread(InView.ViewActor.ActorUniqueId);
+				if (RenderingMode.IsSet() && RenderingMode.GetValue() != EDistortionRenderingMode::TemporalSuperResolution)
+				{
+					UE_CALL_ONCE([]
+					{
+						UE_LOG(LogComposite, Warning, TEXT("Composite distortion pass requires the Lens Component's Distortion Rendering Mode to be TemporalSuperResolution."));
+					});
+				}
+
 				bValidLensDistortion = LensDistortionSVE->RenderViewDistortionLUT(GraphBuilder, InView.ViewActor.ActorUniqueId, ViewDistortionLUT);
 			}
 		}
 
 		if (bValidLensDistortion)
 		{
-			const FScreenPassTextureViewportParameters InputParameters = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Input));
-			const FScreenPassTextureViewportParameters OutputParameters = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
-
 			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
 			FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(Output);
 
-			FCompositeDistortionShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeDistortionShader::FParameters>();
-			PassParameters->InputTexture = Input.Texture;
-			PassParameters->InputSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
-			PassParameters->Input = InputParameters;
-			PassParameters->Output = OutputParameters;
+			FCompositePassDistortionShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePassDistortionShader::FParameters>();
+			// Always use bilinear: distortion resamples through a displacement LUT, mapping texels to fractional coordinates.
+			PassParameters->Input = GetScreenPassTextureInput(Input, TStaticSamplerState<SF_Bilinear>::GetRHI());
+			PassParameters->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
 			if (ViewDistortionLUT.IsEnabled())
 			{
 				PassParameters->DistortingDisplacementTexture = ViewDistortionLUT.DistortingDisplacementTexture;
@@ -132,7 +137,7 @@ public:
 
 			PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
-			TShaderMapRef<FCompositeDistortionShader> PixelShader(GlobalShaderMap);
+			TShaderMapRef<FCompositePassDistortionShader> PixelShader(GlobalShaderMap);
 			
 			FPixelShaderUtils::AddFullscreenPass(
 				GraphBuilder,
@@ -176,11 +181,11 @@ void UCompositePassDistortion::PostInitProperties()
 	}
 }
 
-bool UCompositePassDistortion::IsActive() const
+bool UCompositePassDistortion::GetIsActive() const
 {
 	bool bIsDistortionActive = false;
 
-	if (Super::IsActive())
+	if (Super::GetIsActive())
 	{
 		static IConsoleVariable* PaniniCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.LensDistortion.Panini.D"));
 		if (LensDistortionSVE && LensDistortionSVE->HasDistortionState_AnyThread())
@@ -196,18 +201,12 @@ bool UCompositePassDistortion::IsActive() const
 	return bIsDistortionActive;
 }
 
-bool UCompositePassDistortion::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+FCompositeCorePassProxy* UCompositePassDistortion::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
-	if (IsActive())
-	{
-		FDistortionCompositePassProxy* Proxy = InFrameAllocator.Create<FDistortionCompositePassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
-		Proxy->Distortion = Distortion;
-		Proxy->LensDistortionSVE = LensDistortionSVE;
+	FDistortionCompositePassProxy* Proxy = InFrameAllocator.Create<FDistortionCompositePassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
+	Proxy->Distortion = Distortion;
+	Proxy->LensDistortionSVE = LensDistortionSVE;
 
-		OutProxy = Proxy;
-		return true;
-	}
-
-	return false;
+	return Proxy;
 }
 

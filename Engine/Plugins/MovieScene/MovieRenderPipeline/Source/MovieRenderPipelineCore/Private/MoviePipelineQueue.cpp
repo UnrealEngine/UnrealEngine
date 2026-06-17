@@ -7,6 +7,7 @@
 #include "MoviePipelineBlueprintLibrary.h"
 #include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineCoreModule.h"
+#include "MovieRenderPipelineCoreObjectVersion.h"
 
 #include "UObject/UObjectGlobals.h"
 
@@ -108,7 +109,7 @@ UMoviePipelineQueue* UMoviePipelineQueue::CopyFrom(UMoviePipelineQueue* InQueue)
 {
 	if (!InQueue)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Cannot copy the contents of a null queue."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Cannot copy the contents of a null queue.");
 		return nullptr;
 	}
 
@@ -198,6 +199,37 @@ void UMoviePipelineExecutorJob::PostEditChangeProperty(FPropertyChangedEvent& Pr
 }
 #endif
 
+void UMoviePipelineExecutorJob::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	Ar.UsingCustomVersion(FMovieRenderPipelineCoreObjectVersion::GUID);
+
+	if (Ar.IsLoading() && Ar.CustomVer(FMovieRenderPipelineCoreObjectVersion::GUID) < FMovieRenderPipelineCoreObjectVersion::JobConfigModeAdded)
+	{
+		// Derive ConfigMode from pointer state for assets saved before the enum was introduced.
+		if (BasicConfig != nullptr)
+		{
+			ConfigMode = EMoviePipelineConfigMode::Basic;
+		}
+		else if (!GraphPreset.IsNull())
+		{
+			ConfigMode = EMoviePipelineConfigMode::Graph;
+		}
+		else
+		{
+			ConfigMode = EMoviePipelineConfigMode::Preset;
+		}
+	}
+
+	if (Ar.IsLoading() && Ar.CustomVer(FMovieRenderPipelineCoreObjectVersion::GUID) < FMovieRenderPipelineCoreObjectVersion::JobInitializedLegacyDefaultsTrackingAdded)
+	{
+		// Backfill bHasInitializedLegacyPresetDefaults for jobs saved before this flag existed. A job is
+		// assumed to have had its legacy Configuration populated if this is the case.
+		bHasInitializedLegacyPresetDefaults = true;
+	}
+}
+
 void UMoviePipelineExecutorJob::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
@@ -214,6 +246,16 @@ void UMoviePipelineExecutorJob::PostLoad()
 	// constantly change. Instead, just run any logic needed when any graph is saved.
 	FCoreUObjectDelegates::OnObjectPreSave.AddUObject(this, &UMoviePipelineExecutorJob::OnGraphPreSave);
 #endif
+
+	// Validate that Graph mode actually has a resolvable graph. The Serialize migration sets ConfigMode
+	// based on !GraphPreset.IsNull() (non-empty path), but the referenced asset may have been deleted.
+	if (ConfigMode == EMoviePipelineConfigMode::Graph && GetGraphPreset() == nullptr)
+	{
+		UE_LOGF(LogMovieRenderPipeline, Warning,
+			"Job '%ls' was in Graph mode but the graph preset could not be loaded. Falling back to Preset mode.",
+			*GetName());
+		ConfigMode = EMoviePipelineConfigMode::Preset;
+	}
 
 	// Ideally the variable assignments would be updated here, but currently GraphPreset.LoadSynchronous() does not provide a fully-loaded
 	// object (GraphPreset will only be partially loaded at this point and its variables will be empty).
@@ -257,13 +299,21 @@ void UMoviePipelineExecutorJob::SetGraphPreset(const UMovieGraphConfig* InGraphP
 #if WITH_EDITOR
 	Modify();
 #endif
-	
+
 	GraphPreset = const_cast<UMovieGraphConfig*>(InGraphPreset);
 
-	// If the graph is being cleared out, also clear out all graphs on the job's shots. A shot cannot have a graph assigned to it while
-	// the parent job is using a legacy config.
-	if (InGraphPreset == nullptr)
+	const EMoviePipelineConfigMode PreviousMode = ConfigMode;
+
+	if (InGraphPreset != nullptr)
 	{
+		ConfigMode = EMoviePipelineConfigMode::Graph;
+	}
+	else if (ConfigMode == EMoviePipelineConfigMode::Graph)
+	{
+		// Clearing the graph from Graph mode switches back to Preset mode and cascades to all shots. This is mostly done
+		// for backwards-compatibility purposes.
+		ConfigMode = EMoviePipelineConfigMode::Preset;
+
 		for (const TObjectPtr<UMoviePipelineExecutorShot>& Shot : ShotInfo)
 		{
 			Shot->SetGraphPreset(nullptr);
@@ -276,6 +326,11 @@ void UMoviePipelineExecutorJob::SetGraphPreset(const UMovieGraphConfig* InGraphP
 	}
 
 	OnJobGraphPresetChanged.Broadcast(this, GraphPreset.Get());
+
+	if (PreviousMode != ConfigMode)
+	{
+		OnJobConfigModeChanged.Broadcast(this, ConfigMode);
+	}
 }
 
 void UMoviePipelineExecutorJob::SetSequence(FSoftObjectPath InSequence)
@@ -325,6 +380,14 @@ void UMoviePipelineExecutorJob::SetConfiguration(UMoviePipelinePrimaryConfig* In
 	{
 		Configuration->CopyFrom(InPreset);
 		PresetOrigin = nullptr;
+
+		const EMoviePipelineConfigMode PreviousMode = ConfigMode;
+		ConfigMode = EMoviePipelineConfigMode::Preset;
+
+		if (PreviousMode != ConfigMode)
+		{
+			OnJobConfigModeChanged.Broadcast(this, ConfigMode);
+		}
 	}
 }
 
@@ -334,6 +397,14 @@ void UMoviePipelineExecutorJob::SetPresetOrigin(UMoviePipelinePrimaryConfig* InP
 	{
 		Configuration->CopyFrom(InPreset);
 		PresetOrigin = TSoftObjectPtr<UMoviePipelinePrimaryConfig>(InPreset);
+		
+		const EMoviePipelineConfigMode PreviousMode = ConfigMode;
+		ConfigMode = EMoviePipelineConfigMode::Preset;
+		
+		if (PreviousMode != ConfigMode)
+		{
+			OnJobConfigModeChanged.Broadcast(this, ConfigMode);
+		}
 	}
 }
 
@@ -354,6 +425,88 @@ void UMoviePipelineExecutorJob::OnGraphPreSave(UObject* InObject, FObjectPreSave
 	}
 
 	RefreshAllVariableAssignments();
+}
+
+UMoviePipelineBasicConfig* UMoviePipelineExecutorJob::SetupBasicConfiguration()
+{
+#if WITH_EDITOR
+	Modify();
+#endif
+
+	// If the user has saved a default Basic config, duplicate it; otherwise create a fresh one.
+	if (!BasicConfig)
+	{
+		if (const UMoviePipelineBasicConfig* SavedDefault = UMoviePipelineBasicConfig::GetSavedDefault())
+		{
+			BasicConfig = DuplicateObject(SavedDefault, this);
+		}
+		else
+		{
+			BasicConfig = NewObject<UMoviePipelineBasicConfig>(this);
+		}
+	}
+
+	const EMoviePipelineConfigMode PreviousMode = ConfigMode;
+	ConfigMode = EMoviePipelineConfigMode::Basic;
+
+	// Ensure all child shots have a BasicShotConfig so they can display override controls.
+	// SetupBasicShotOverrides() is idempotent — safe to call if already initialized.
+	for (const TObjectPtr<UMoviePipelineExecutorShot>& Shot : ShotInfo)
+	{
+		if (Shot)
+		{
+			Shot->SetupBasicShotOverrides();
+		}
+	}
+
+	if (PreviousMode != ConfigMode)
+	{
+		OnJobConfigModeChanged.Broadcast(this, ConfigMode);
+	}
+
+	return BasicConfig;
+}
+
+bool UMoviePipelineExecutorJob::SetConfigMode(EMoviePipelineConfigMode InConfigMode)
+{
+	if (InConfigMode == ConfigMode)
+	{
+		return true;
+	}
+
+	// Switching to Graph mode requires a graph to already be assigned. Callers are responsible for assigning a graph
+	// first (e.g. via SetGraphPreset) if one doesn't exist, since loading the default graph requires editor-only
+	// project settings.
+	if (InConfigMode == EMoviePipelineConfigMode::Graph && GraphPreset.IsNull())
+	{
+		return false;
+	}
+
+#if WITH_EDITOR
+	Modify();
+#endif
+
+	const EMoviePipelineConfigMode PreviousMode = ConfigMode;
+	ConfigMode = InConfigMode;
+
+	// Lazily initialize Basic config and shot overrides when entering Basic mode for the first time.
+	// SetupBasicConfiguration handles creating the config from saved defaults and setting up shot overrides.
+	if (ConfigMode == EMoviePipelineConfigMode::Basic)
+	{
+		SetupBasicConfiguration();
+	}
+
+	if (PreviousMode != ConfigMode)
+	{
+		OnJobConfigModeChanged.Broadcast(this, ConfigMode);
+	}
+
+	return true;
+}
+
+bool UMoviePipelineExecutorJob::CanUseConsoleVariableOverrides() const
+{
+	return IsUsingGraphConfiguration() || IsUsingBasicConfiguration();
 }
 
 void UMoviePipelineExecutorShot::SetGraphPreset(const UMovieGraphConfig* InGraphPreset, const bool bUpdateVariableAssignments)
@@ -381,6 +534,19 @@ UMovieJobVariableAssignmentContainer* UMoviePipelineExecutorShot::GetOrCreateJob
 
 	return nullptr;
 }
+
+#if WITH_EDITOR
+void UMoviePipelineQueueProjectSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// Save the settings as soon as they're changed.
+	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
+	{
+		SaveConfig();
+	}
+}
+#endif	// WITH_EDITOR
 
 UMoviePipelineShotConfig* UMoviePipelineExecutorShot::AllocateNewShotOverrideConfig(TSubclassOf<UMoviePipelineShotConfig> InConfigType)
 {
@@ -440,8 +606,32 @@ bool UMoviePipelineExecutorShot::IsUsingGraphConfiguration() const
 {
 	const UMoviePipelineExecutorJob* PrimaryJob = GetTypedOuter<UMoviePipelineExecutorJob>();
 
-	// Calling GetGraphPreset() here is important, rather than just referencing GraphPreset (to ensure that the soft ptr has a chance to load) 
+	// Calling GetGraphPreset() here is important, rather than just referencing GraphPreset (to ensure that the soft ptr has a chance to load)
 	return (GetGraphPreset() != nullptr) || (PrimaryJob && PrimaryJob->IsUsingGraphConfiguration());
+}
+
+bool UMoviePipelineExecutorShot::IsUsingBasicConfiguration() const
+{
+	const UMoviePipelineExecutorJob* PrimaryJob = GetTypedOuter<UMoviePipelineExecutorJob>();
+	return PrimaryJob && PrimaryJob->IsUsingBasicConfiguration();
+}
+
+UMoviePipelineBasicConfig* UMoviePipelineExecutorShot::SetupBasicShotOverrides()
+{
+#if WITH_EDITOR
+	Modify();
+#endif
+
+	if (!BasicShotConfig)
+	{
+		BasicShotConfig = NewObject<UMoviePipelineBasicConfig>(this);
+	}
+	return BasicShotConfig;
+}
+
+bool UMoviePipelineExecutorShot::CanUseConsoleVariableOverrides() const
+{
+	return IsUsingGraphConfiguration() || IsUsingBasicConfiguration();
 }
 
 void UMoviePipelineExecutorShot::PreSave(FObjectPreSaveContext ObjectSaveContext)

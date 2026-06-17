@@ -152,23 +152,6 @@ void FAvaTransitionSequenceTaskBase::ExitState(FStateTreeExecutionContext& InCon
 	}
 }
 
-void FAvaTransitionSequenceTaskBase::PostLoad(FStateTreeDataView InInstanceDataView)
-{
-	Super::PostLoad(InInstanceDataView);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (QueryType_DEPRECATED != EAvaTransitionSequenceQueryType::None)
-	{
-		if (FInstanceDataType* InstanceData = UE::AvaTransition::TryGetInstanceData(*this, InInstanceDataView))
-		{
-			InstanceData->QueryType    = QueryType_DEPRECATED;
-			InstanceData->SequenceName = SequenceName_DEPRECATED;
-			InstanceData->SequenceTag  = SequenceTag_DEPRECATED;
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 bool FAvaTransitionSequenceTaskBase::Link(FStateTreeLinker& InLinker)
 {
 	Super::Link(InLinker);

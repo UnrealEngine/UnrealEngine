@@ -13,8 +13,8 @@
 
 extern bool GAndroidGPUInfoReady;
 
-// call out to JNI to see if the application was packaged for Oculus Mobile
-extern bool AndroidThunkCpp_IsOculusMobileApplication();
+// call out to JNI to see if the application was packaged for XRImmersiveHMD
+extern bool AndroidThunkCpp_IsXRImmersiveHMDApplication();
 extern bool ShouldUseGPUFencesToLimitLatency();
 
 class FAndroidGPUInfo

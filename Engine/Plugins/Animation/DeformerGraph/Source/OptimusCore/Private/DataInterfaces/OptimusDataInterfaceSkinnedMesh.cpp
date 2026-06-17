@@ -2,6 +2,8 @@
 
 #include "OptimusDataInterfaceSkinnedMesh.h"
 
+#include "Components/SkinnedMeshComponent.h"
+#include "SkeletalMeshDeformerHelpers.h"
 #include "OptimusDataDomain.h"
 #include "RenderGraphBuilder.h"
 #include "ComponentSources/OptimusSkinnedMeshComponentSource.h"
@@ -149,16 +151,21 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshDataProvider::GetRenderProxy
 
 FOptimusSkinnedMeshDataProviderProxy::FOptimusSkinnedMeshDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent)
 {
-	SkeletalMeshObject = SkinnedMeshComponent != nullptr ? SkinnedMeshComponent->MeshObject : nullptr;
+	if (SkinnedMeshComponent && SkinnedMeshComponent->IsRegistered())
+	{
+		SceneInterface = SkinnedMeshComponent->GetScene();
+		ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
+	}
 }
 
 bool FOptimusSkinnedMeshDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	if (InValidationData.ParameterStructSize != sizeof(FParameters))
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+	if (!SkeletalMeshObject)
 	{
 		return false;
 	}
-	if (SkeletalMeshObject == nullptr)
+	if (InValidationData.ParameterStructSize != sizeof(FParameters))
 	{
 		return false;
 	}
@@ -168,6 +175,8 @@ bool FOptimusSkinnedMeshDataProviderProxy::IsValid(FValidationData const& InVali
 
 void FOptimusSkinnedMeshDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
@@ -184,6 +193,8 @@ void FOptimusSkinnedMeshDataProviderProxy::AllocateResources(FRDGBuilder& GraphB
 
 void FOptimusSkinnedMeshDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];

@@ -160,12 +160,12 @@ void FDisplayClusterRootActorInitializer::ConfigureComponentHierarchy(USceneComp
 		USceneComponent* const ParentComp = ProcessingActor->GetComponentByName<USceneComponent>(ComponentCfg->ParentId);
 		if (ParentComp)
 		{
-			UE_LOG(LogDisplayClusterGame, Log, TEXT("Attaching %s to %s"), *Component->GetName(), *ParentComp->GetName());
+			UE_LOGF(LogDisplayClusterGame, Log, "Attaching %ls to %ls", *Component->GetName(), *ParentComp->GetName());
 			Component->AttachToComponent(ParentComp, FAttachmentTransformRules(EAttachmentRule::KeepRelative, false));
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterGame, Warning, TEXT("Couldn't attach %s to %s"), *Component->GetName(), *ComponentCfg->ParentId);
+			UE_LOGF(LogDisplayClusterGame, Warning, "Couldn't attach %ls to %ls", *Component->GetName(), *ComponentCfg->ParentId);
 		}
 	}
 

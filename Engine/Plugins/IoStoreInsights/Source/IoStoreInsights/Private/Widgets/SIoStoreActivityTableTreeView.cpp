@@ -51,26 +51,29 @@ namespace UE::IoStoreInsights
 				const FIoStoreInsightsProvider* Provider = AnalysisSession->ReadProvider<FIoStoreInsightsProvider>(IIoStoreInsightsProvider::ProviderName);
 				if (Provider)
 				{
-					Provider->EnumerateIoStoreRequests([this, &ActivityTable, &Activities](const FIoStoreRequest& IoStoreRequest, const IIoStoreInsightsProvider::Timeline& Timeline)
-					{
-						Timeline.EnumerateEvents(StartTime, EndTime, [this, &ActivityTable, &Activities](double EventStartTime, double EventEndTime, uint32 EventDepth, const FIoStoreActivity* IoStoreActivity)
+					//TODO: thread safety!
+					Provider->EnumerateIoStoreRequests(
+						[this, &ActivityTable, &Activities]
+						(const FIoStoreRequest& IoStoreRequest, const IIoStoreInsightsProvider::Timeline& Timeline)
 						{
-							if (IoStoreActivity->ActivityType == EIoStoreActivityType::Request_Read && IoStoreActivity->EndTime > 0 && !IoStoreActivity->Failed)
-							{
-								static const FName BaseNodeName(TEXT("row"));
+							Timeline.EnumerateEvents(StartTime, EndTime,
+								[this, &ActivityTable, &Activities]
+								(double EventStartTime, double EventEndTime, uint32 EventDepth, const FIoStoreActivity* IoStoreActivity)
+								{
+									if (IoStoreActivity->ActivityType == EIoStoreActivityType::Request_Read && IoStoreActivity->EndTime > 0 && !IoStoreActivity->Failed)
+									{
+										Activities.Emplace(IoStoreActivity);
+										const uint32 TableRowIndex = Activities.Num() - 1;
+										const uint32 RequestIndex = IoStoreActivity->IoStoreRequest->IoStoreRequestIndex;
+										FActivityNodePtr NodePtr = MakeShared<FIoStoreActivityNode>(ActivityTable, TableRowIndex, RequestIndex);
+										TableRowNodes.Add(NodePtr);
+									}
 
-								Activities.Emplace(IoStoreActivity);
-								uint32 Index = Activities.Num() - 1;
-								FName NodeName(BaseNodeName, static_cast<int32>(IoStoreActivity->IoStoreRequest->IoStoreRequestIndex+1));
-								FActivityNodePtr NodePtr = MakeShared<FIoStoreActivityNode>(NodeName, ActivityTable, Index);
-								TableRowNodes.Add(NodePtr);
-							}
+									return TraceServices::EEventEnumerate::Continue;
+								});
 
-							return TraceServices::EEventEnumerate::Continue;
+							return true;
 						});
-
-						return true;
-					});
 				}
 			}
 

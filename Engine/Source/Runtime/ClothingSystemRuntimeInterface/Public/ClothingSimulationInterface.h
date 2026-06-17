@@ -43,7 +43,7 @@ protected:
 
 	/**
 	 * Create an actor for this simulation from the data in InAsset
-	 * Simulation data for this actor should be written back to SimDataIndex in GetSimulationData
+	 * Simulation data for this actor should be written back to SimDataIndex in AppendSimulationData
 	 * @param InOwnerComponent - The component requesting this actor
 	 * @param InAsset - The asset to create an actor from
 	 * @param SimDataIndex - the sim data index to use when doing the writeback in AppendSimulationData
@@ -135,14 +135,8 @@ protected:
 	 */
 	virtual void ClearExternalCollisions() = 0;
 
-	/**
-	 * Called by the engine to request data on all active collisions in a simulation. if bIncludeExternal is
-	 * true, derived implementations should add the asset collisions and any collisions added at runtime, if
-	 * false only the collisions from the asset should be considered
-	 * @param OutCollisions - Array to write collisions to
-	 * @param bIncludeExternal - Whether or not external collisions should be retrieved, or just asset collisions
-	 */
-	virtual void GetCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal = true) const = 0;
+	UE_DEPRECATED(5.8, "GetCollisions has been deprecated. Use CollisionSources to add external collisions instead.")
+	virtual void GetCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal = true) const {};
 
 public:
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -207,10 +201,10 @@ protected:
 
 	/**
 	 * Create an actor for this simulation from the data in InAsset
-	 * Simulation data for this actor should be written back to SimDataIndex in GetSimulationData
+	 * Simulation data for this actor should be written back to SimDataIndex in AppendSimulationData
 	 * @param InOwnerComponent - The component requesting this actor
 	 * @param InAsset - The asset to create an actor from
-	 * @param SimDataIndex - the sim data index to use when doing the writeback in GetSimulationData
+	 * @param SimDataIndex - the sim data index to use when doing the writeback in AppendSimulationData
 	 */
 	virtual void CreateActor(USkeletalMeshComponent* InOwnerComponent, const UClothingAssetBase* InAsset, int32 SimDataIndex) override
 	{

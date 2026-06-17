@@ -2,6 +2,9 @@
 
 //  Horde backend API types
 
+
+export type CommitId = string;
+
 // The session type
 export enum SessionType {
 
@@ -372,6 +375,20 @@ export type LogEventQuery = {
 	count?: number;
 }
 
+export type GetBatchLogEventsRequest = {
+	logIds: string[];
+	count?: number;
+	severity?: EventSeverity;
+}
+
+export type BatchLogEventsEntry = {
+	total: number;
+	events: EventData[];
+}
+
+export type GetBatchLogEventsResponse = {
+	logEvents: Record<string, BatchLogEventsEntry>;
+}
 
 export type UsersQuery = {
 	ids?: string[];
@@ -478,6 +495,9 @@ export type GetDashboardConfigResponse = {
 
 	/** Telemetry views */
 	telemetryViews: any[];
+
+	/** The server's global config version number */
+	configVersion?: number;
 }
 
 /**Parameters to register a new agent */
@@ -940,6 +960,12 @@ export type GetPoolResponse = {
 	/**Arbitrary properties associated with this event */
 	properties?: { [key: string]: string };
 
+	/** True if pool is managed via config files (read-only in dashboard). Null on pre-V3 servers. */
+	configManaged?: boolean;
+
+	/** True if this config-managed pool also has a database entry (shadow pool) that can be deleted. */
+	hasDatabaseEntry?: boolean;
+
 }
 
 /// Response describing a pool
@@ -958,6 +984,10 @@ export type GetPoolSummaryResponse = {
 	agents?: GetPoolAgentSummaryResponse[];
 	/// Utilization samples for the pool, from zero to one, with one sample for each hour
 	utilization?: number[];
+	/** True if pool is managed via config files (read-only in dashboard). Null on pre-V3 servers. */
+	configManaged?: boolean;
+	/** True if this config-managed pool also has a database entry (shadow pool) that can be deleted. */
+	hasDatabaseEntry?: boolean;
 }
 
 /// Numbers of agents matching various criteria
@@ -1138,11 +1168,17 @@ export type CreateJobRequest = {
 	/** The changelist number to build. Can be null for latest. */
 	change?: number;
 
+	/** The commit id to build. Can be null for latest. */
+	commitId?: string;
+
 	/// List of change queries to evaluate
 	changeQueries?: ChangeQueryConfig[];
 
 	/** The preflight changelist number */
 	preflightChange?: number;
+
+	/** Commit hash for branch-based preflights */
+	preflightCommitId?: string;
 
 	/** Priority for the job */
 	priority?: Priority;
@@ -1226,6 +1262,14 @@ export type GetReportResponse = {
 	/** The report markdown content */
 	content?: string;
 
+	/** The job or step message */
+	message?: string;
+
+	/** The job or step severity */
+	severity?: string;
+
+	/** Color to display for message severity */
+	color?: string;
 }
 
 export type GetJobArtifactResponse = {
@@ -1265,6 +1309,9 @@ export type GetJobResponse = {
 
 	/** Description of the preflight */
 	preflightDescription?: string;
+
+	/** Commit hash for branch-based preflights */
+	preflightCommitId?: string;
 
 	/** The template type */
 	templateId?: string;
@@ -1453,6 +1500,9 @@ export type GetStepResponse = {
 	/// Indices of nodes which must have succeeded for this node to run
 	inputDependencies?: JobStepId[];
 
+	/// Indices of nodes which may have succeeded for this node to run
+	optionalInputDependencies?: JobStepId[];
+
 	/// Indices of nodes which must have completed for this node to run
 	orderDependencies?: JobStepId[];
 
@@ -1565,12 +1615,18 @@ export type GetBatchResponse = {
 
 	/**Time at which the group finished (UTC) */
 	finishTime?: Date | string;
+
+	/** Human-readable names of lease outcome reasons (only populated when batch has an error) */
+	leaseOutcomeReasons?: string[];
 }
 
 /**Describes the history of a step */
 export interface GetJobStepRefResponse {
 	/**The job id */
 	jobId: string;
+
+	/**The step name */
+	stepName?: string;
 
 	/**The batch containing the step */
 	batchId: string;
@@ -1590,6 +1646,9 @@ export interface GetJobStepRefResponse {
 	/** The agent id */
 	agentId?: string;
 
+	/**State of the step. */
+	state?: JobStepState;
+
 	/**Outcome of the step, once complete. */
 	outcome?: JobStepOutcome;
 
@@ -1603,6 +1662,10 @@ export interface GetJobStepRefResponse {
 
 	/** Issue ids affecting this step ref */
 	issueIds?: number[];
+
+	/** Step metadata */
+	metadata?: string[];
+
 }
 
 export interface GetJobStepTraceResponse {
@@ -2165,8 +2228,10 @@ export type GetAgentTelemetrySampleResponse = {
 	freeRam: number;
 	usedRam: number;
 	totalRam: number;
-	freeDisk: number;
-	totalDisk: number;
+	workingFreeDisk: number;
+	workingTotalDisk: number;
+	systemFreeDisk: number;
+	systemTotalDisk: number;
 }
 
 /**Information about a workspace type */
@@ -2320,6 +2385,22 @@ export type WorkflowConfig = {
 	/** Name of the tab to post summary data to */
 	summaryTab?: string;
 
+	/** Channel where reports are sent */
+	reportChannel?: string;
+
+	/** Channel where items to triage are sent */
+	triageChannel?: string;
+}
+
+/**Response describing a stream alias */
+export type GetStreamAliasResponse = {
+
+	/**The unique name/identifier for this alias */
+	name: string;
+
+	/**The subset of template IDs available through this alias */
+	templates: string[];
+
 }
 
 /**Response describing a stream */
@@ -2360,6 +2441,9 @@ export type GetStreamResponse = {
 
 	/** Workflows for this stream */
 	workflows: WorkflowConfig[];
+
+	/** Stream aliases for this stream */
+	aliases?: GetStreamAliasResponse[];
 
 	/** Custom permissions for this object */
 	acl?: GetAclResponse;
@@ -2887,6 +2971,78 @@ export type GetLabelStateResponse = {
 	outcome?: LabelOutcome;
 }
 
+// --- Label Details (hover card) ---
+
+/** Aggregated label details for hover card display */
+export interface GetLabelDetailsResponse {
+	dashboardName?: string;
+	dashboardCategory?: string;
+	state: LabelState;
+	outcome: LabelOutcome;
+	steps: GetLabelStepResponse[];
+	logEvents: Record<string, GetLabelLogEventsResponse>;
+	totalStepCount: number;
+	issues: GetLabelIssueResponse[];
+	previousBuild?: GetLabelPreviousBuildResponse;
+	crossStreamChain?: GetLabelCrossStreamChainResponse;
+}
+
+/** Step summary within a label */
+export interface GetLabelStepResponse {
+	id: string;
+	name: string;
+	state: JobStepState;
+	outcome: JobStepOutcome;
+	logId?: string;
+	startTime?: string;
+	finishTime?: string;
+	diagnosticMessage?: string;
+}
+
+/** Log events for a single step's log */
+export interface GetLabelLogEventsResponse {
+	total: number;
+	events: GetLogEventResponse[];
+}
+
+/** Build health issue summary for label hover */
+export interface GetLabelIssueResponse {
+	id: number;
+	summary: string;
+	severity: IssueSeverity;
+	owner?: GetThinUserInfoResponse;
+	acknowledged: boolean;
+	resolvedInStream: boolean;
+	externalIssueKey?: string;
+	workflowThreadUrl?: string;
+}
+
+/** Previous build's label status */
+export interface GetLabelPreviousBuildResponse {
+	jobId: string;
+	change: number;
+	labelIndex: number;
+	state: LabelState;
+	outcome: LabelOutcome;
+}
+
+/** Cross-stream label status ordered by merge chain */
+export interface GetLabelCrossStreamChainResponse {
+	botName: string;
+	entries: GetLabelCrossStreamEntry[];
+}
+
+/** Single entry in the cross-stream merge chain */
+export interface GetLabelCrossStreamEntry {
+	streamId: string;
+	branchName: string;
+	jobId?: string;
+	state?: LabelState;
+	outcome?: LabelOutcome;
+	hasApprovalGateBefore: boolean;
+	isCurrent: boolean;
+}
+
 /**Information about the timing info for a particular target */
 export type GetTimingInfoResponse = {
 
@@ -3213,6 +3369,21 @@ export type GetIssueResponse = {
 	/**Changelist that fixed this issue */
 	fixChange?: number;
 
+	/**Root cause commit id */
+	rootCommitId?: CommitId;
+
+	/**Root cause owner info*/
+	rootCauseOwnerInfo?: GetThinUserInfoResponse;
+
+	/**Root cause category*/
+	rootCauseCategory?: string;
+
+	/**Root cause summary*/
+	rootCauseSummary?: string;
+
+	/**Duplicate issue id*/
+	duplicateIssueId?: number;
+
 	/**Time at which the issue was resolved */
 	resolvedAt?: Date | string;
 
@@ -3272,6 +3443,21 @@ export type UpdateIssueRequest = {
 
 	/**The change at which the issue is claimed fixed */
 	fixChange?: number | null;
+
+	/**Root cause commit id */
+	rootCommitId?: CommitId | null;
+
+	/**Root cause owner id*/
+	rootCauseOwnerId?: string | null;
+
+	/**Root cause category*/
+	rootCauseCategory?: string;
+
+	/**Root cause summary*/
+	rootCauseSummary?: string;
+
+	/**Duplicate issue id*/
+	duplicateIssueId?: number;
 
 	/**Whether the issue should be marked as resolved */
 	resolved?: boolean;
@@ -3354,6 +3540,9 @@ export enum DashboardPreference {
 	ColorWarning = "ColorWarning",
 	ColorError = "ColorError",
 	ColorRunning = "ColorRunning",
+	ColorUser1 = "ColorUser1",
+	ColorUser2 = "ColorUser2",
+	ColorUser3 = "ColorUser3",
 	LocalCache = "LocalCache",
 	LeftAlignLog = "LeftAlignLog",
 	CompactViews = "CompactViews",
@@ -3407,7 +3596,7 @@ export type GetDashboardFeaturesResponse = {
 	/** Show the device manager on the server menu */
 	showDeviceManager?: boolean;
 
-	/** Show automated tests on the server menu */
+	/** Show automated tests (legacy) on the server menu */
 	showTests?: boolean;
 
 	/** Whether to show accounts on the server menu*/
@@ -3604,6 +3793,9 @@ export type PreflightConfigResponse = {
 
 	/** Detailed response */
 	detail?: string;
+
+	/** Warnings generated during config processing (e.g. diamond include dependencies) */
+	warnings?: string[];
 }
 
 
@@ -4451,6 +4643,8 @@ export type ServerPluginInfoResponse = {
 	description?: string;
 	loaded: boolean,
 	version?: string;
+	/// List of ACL actions the current user has for this plugin
+	userAcls?: string[];
 };
 
 export type GetServerInfoResponse = {
@@ -4528,6 +4722,21 @@ export type FindIssueResponse = {
 
 	/// Changelist that fixed this issue
 	fixChange?: number;
+
+	/**Root cause commit id */
+	rootCommitId?: CommitId;
+
+	/**Root cause owner id*/
+	rootCauseOwner?: GetThinUserInfoResponse;
+
+	/**Root cause category*/
+	rootCauseCategory?: string;
+
+	/**Root cause summary*/
+	rootCauseSummary?: string;
+
+	/**Duplicate issue id*/
+	duplicateIssueId?: number;
 
 	/// Time at which the issue was resolved
 	resolvedAt?: Date | string;
@@ -5342,5 +5551,172 @@ export type GetServiceAccountResponse = {
 	enabled: boolean;
 }
 
+// #region -- Build Health Filters --
 
+/// Build Health Filters
 
+/**
+ * Datastructure that describes an add request for Build Health Filters.
+ */
+export type AddBuildHealthFiltersRequest = {
+	/// The project id.
+	filterProject: string;
+
+	/// The filter name.
+	filterName: string;
+
+	/// The filter description.
+	filterDescription?: string;
+
+	/// The filter query.
+	filterQuery: string;
+}
+
+/**
+ * Datastructure that describes an update request for Build Health Filters.
+ */
+export type UpdateBuildHealthFiltersRequest = {
+	/// The filter name.
+	filterName: string;
+
+	/// The filter description.
+	filterDescription?: string;
+
+	/// The filter query.
+	filterQuery: string;
+}
+
+/** Parameters to request project Build Health Filters */
+export type GetBuildHealthFiltersRequest = {
+	/// The project id to obtain filters for.
+	projectId: string;
+}
+
+/** Response object representing a Build Health Filter. */
+export type GetBuildHealthFilterResponse = {
+	/// The filter id.
+	id: string;
+
+	/// The owner of the filter.
+	owner: GetThinUserInfoResponse;
+
+	/// The project the filter belongs to.
+	filterProject: string;
+
+	/// The name of the filter.
+	filterName: string;
+
+	/// The filter description.
+	filterDescription?: string;
+
+	/// The query of the filter.
+	filterQuery: string;
+
+	/// The last updated time of the filter.
+	updateTimeUtc: Date | string;
+}
+
+// #endregion -- Build Health Filters --
+
+/** Deep Link Response */
+export type DeepLinkResponse = {
+	/// The deep link url
+	url?: string;
+}
+
+// #region -- Storage Dashboard --
+
+/** Consolidated storage dashboard response */
+export type GetStorageDashboardResponse = {
+	status: StorageDashboardStatus;
+	gcMetrics: StorageDashboardGcMetrics;
+	collectionStats: StorageDashboardCollectionStats;
+}
+
+/** Live GC configuration and namespace status */
+export type StorageDashboardStatus = {
+	enableGc: boolean;
+	enableGcVerification: boolean;
+	gcWorkerCount: number;
+	gcQueueLimit: number;
+	enableReliableGcEnqueue: boolean;
+	enablePerNamespaceQueueIsolation: boolean;
+	gcBlobIngestionBatchSize: number;
+	gcBatchSize: number;
+	bundleCacheDir: string;
+	bundleCacheSize: string;
+	namespaces: StorageNamespaceStatus[];
+	backends: StorageBackendInfo[];
+}
+
+/** Per-namespace status */
+export type StorageNamespaceStatus = {
+	id: string;
+	backend: string;
+	prefix: string;
+	gcFrequencyHrs: number;
+	gcDelayHrs: number;
+	gcQueueDepth: number;
+	isPaused: boolean;
+	lastGcTime?: string;
+	enableAliases: boolean;
+}
+
+/** Storage backend configuration */
+export type StorageBackendInfo = {
+	id: string;
+	type: string;
+	bucketName?: string;
+	bucketPath?: string;
+	region?: string;
+	containerName?: string;
+	gcsBucketName?: string;
+	gcsBucketPath?: string;
+	baseDir?: string;
+	secondaryBackend?: string;
+}
+
+/** GC metric entries container */
+export type StorageDashboardGcMetrics = {
+	entries: StorageGcMetricEntry[];
+}
+
+/** Single GC metric entry (per-tick snapshot) */
+export type StorageGcMetricEntry = {
+	time: string;
+	namespaceId: string;
+	blobsDeleted: number;
+	blobsChecked: number;
+	bytesFreed: number;
+	blobsIngested: number;
+	queueDepth: number;
+	sweepDurationMs: number;
+	wasPaused: boolean;
+	enqueueFailures: number;
+	throttleEvents: number;
+	refsExpired: number;
+}
+
+/** MongoDB collection stats container */
+export type StorageDashboardCollectionStats = {
+	entries: CollectionStatsSnapshot[];
+}
+
+/** A single collection stats snapshot in time */
+export type CollectionStatsSnapshot = {
+	time: string;
+	collections: CollectionStat[];
+}
+
+/** Stats for a single MongoDB collection */
+export type CollectionStat = {
+	name: string;
+	documentCount: number;
+	dataSizeBytes: number;
+	indexSizeBytes: number;
+	storageSizeBytes: number;
+	avgDocSizeBytes: number;
+	fragmentationRatio: number;
+}
+
+// #endregion -- Storage Dashboard --

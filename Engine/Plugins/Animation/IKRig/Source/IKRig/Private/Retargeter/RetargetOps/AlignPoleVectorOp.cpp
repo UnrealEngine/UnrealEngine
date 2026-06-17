@@ -3,6 +3,7 @@
 #include "Retargeter/RetargetOps/AlignPoleVectorOp.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "Retargeter/IKRetargetOpUtils.h"
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Retargeter/RetargetOps/StrideWarpingOp.h"
 
@@ -189,18 +190,17 @@ const UClass* FIKRetargetAlignPoleVectorOpSettings::GetControllerType() const
 
 void FIKRetargetAlignPoleVectorOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
-	// copy settings only for chains that the op has initialized
+	// copy everything except the chains
+	const TArray<FName> PropertiesToIgnore = {GET_MEMBER_NAME_CHECKED(FIKRetargetAlignPoleVectorOpSettings, ChainsToAlign)};
+	FIKRetargetOpBase::CopyStructProperties(
+		FIKRetargetAlignPoleVectorOpSettings::StaticStruct(),
+		InSettingsToCopyFrom,
+		this,
+		PropertiesToIgnore);
+
+	// copy chains
 	const FIKRetargetAlignPoleVectorOpSettings* NewSettings = reinterpret_cast<const FIKRetargetAlignPoleVectorOpSettings*>(InSettingsToCopyFrom);
-	for (const FRetargetPoleVectorSettings& NewChainSettings : NewSettings->ChainsToAlign)
-	{
-		for (FRetargetPoleVectorSettings& ChainSettings : ChainsToAlign)
-		{
-			if (ChainSettings.TargetChainName == NewChainSettings.TargetChainName)
-			{
-				ChainSettings = NewChainSettings;
-			}
-		}
-	}
+	IKRetargetOpUtils::CopyChainSettingsAtRuntime(NewSettings->ChainsToAlign, ChainsToAlign);
 }
 
 bool FIKRetargetAlignPoleVectorOp::Initialize(
@@ -368,27 +368,17 @@ FText FIKRetargetAlignPoleVectorOp::GetWarningMessage() const
 
 void FIKRetargetAlignPoleVectorOp::ResetChainSettingsToDefault(const FName& InChainName)
 {
-	for (FRetargetPoleVectorSettings& ChainToAlign : Settings.ChainsToAlign)
-	{
-		if (ChainToAlign.TargetChainName == InChainName)
-		{
-			ChainToAlign = FRetargetPoleVectorSettings(InChainName);
-			return;
-		}
-	}
+	IKRetargetOpUtils::ResetChainSettingsToDefault(Settings.ChainsToAlign, InChainName);
 }
 
 bool FIKRetargetAlignPoleVectorOp::AreChainSettingsAtDefault(const FName& InChainName)
 {
-	for (FRetargetPoleVectorSettings& ChainToAlign : Settings.ChainsToAlign)
-	{
-		if (ChainToAlign.TargetChainName == InChainName)
-		{
-			return ChainToAlign == FRetargetPoleVectorSettings(InChainName);
-		}
-	}
-	
-	return true;
+	return IKRetargetOpUtils::AreChainSettingsAtDefault(Settings.ChainsToAlign, InChainName);
+}
+
+uint8* FIKRetargetAlignPoleVectorOp::GetChainSettingsMemory(const FName InChainName)
+{
+	return IKRetargetOpUtils::GetChainSettingsMemory(Settings.ChainsToAlign, InChainName);
 }
 #endif
 

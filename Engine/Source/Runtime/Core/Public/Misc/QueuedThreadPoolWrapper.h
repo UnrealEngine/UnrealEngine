@@ -49,7 +49,7 @@ public:
 	 * InPriorityMapper           Thread-safe function used to map any priority from this Queue to the priority that should be used when scheduling the task on the underlying thread pool.
 	 */
 	CORE_API FQueuedThreadPoolWrapper(FQueuedThreadPool* InWrappedQueuedThreadPool, int32 InMaxConcurrency = -1, TFunction<EQueuedWorkPriority(EQueuedWorkPriority)> InPriorityMapper = DefaultQueuedWorkPriorityWrapper);
-	CORE_API ~FQueuedThreadPoolWrapper();
+	CORE_API ~FQueuedThreadPoolWrapper() override;
 
 	/**
 	 *  Queued task are not scheduled against the wrapped thread-pool until resumed
@@ -65,6 +65,14 @@ public:
 	 *  Dynamically adjust the maximum number of concurrent tasks, -1 for unlimited.
 	 */
 	CORE_API void SetMaxConcurrency(int32 MaxConcurrency = -1);
+
+	/**
+	 *  Return the estimated memory currently used by this thread pool, if supported, or -1 if not.
+	 */
+	virtual int64 GetEstimatedMemory() const
+	{
+		return -1ll;
+	}
 
 	CORE_API void AddQueuedWork(IQueuedWork* InQueuedWork, EQueuedWorkPriority InPriority = EQueuedWorkPriority::Normal) override;
 	CORE_API bool RetractQueuedWork(IQueuedWork* InQueuedWork) override;
@@ -113,12 +121,12 @@ protected:
 			Release();
 		}
 	private:
-		FReturnedRefCountValue AddRef() const override
+		void AddRef() const override
 		{
-			return FReturnedRefCountValue{uint32(NumRefs.Increment())};
+			NumRefs.Increment();
 		}
 
-		uint32 Release() const override
+		FReturnedRefCountValue Release() const override
 		{
 			uint32 Refs = uint32(NumRefs.Decrement());
 
@@ -129,24 +137,23 @@ protected:
 			{
 				ParentPool->Schedule(const_cast<FScheduledWork*>(this));
 			}
-			return Refs;
+
+			return FReturnedRefCountValue{ Refs };
 		}
 
-		uint32 GetRefCount() const override
+		FReturnedRefCountValue GetRefCount() const override
 		{
-			return uint32(NumRefs.GetValue());
+			return FReturnedRefCountValue{ static_cast<uint32>(NumRefs.GetValue()) };
 		}
 
 		void Assign(FQueuedThreadPoolWrapper* InParentPool, IQueuedWork* InWork, EQueuedWorkPriority InPriority)
 		{
-			check(GetRefCount() == 0);
+			check(NumRefs.GetValue() == 0);
 			ParentPool = InParentPool;
 			Work = InWork;
 			Priority = InPriority;
 			AddRef();
 		}
-
-		
 
 		void Abandon() override
 		{
@@ -204,9 +211,11 @@ protected:
 
 	// Can be overriden to allocate a more specialized version if needed.
 	virtual FScheduledWork* AllocateScheduledWork() { return new FScheduledWork(); }
+
+	// Can be overridden to ignore specific priority levels if required.
+	CORE_API virtual bool CanSchedule(EQueuedWorkPriority Priority) const;
 private:
 	CORE_API FScheduledWork* AllocateWork(IQueuedWork* InnerWork, EQueuedWorkPriority Priority);
-	CORE_API bool CanSchedule(EQueuedWorkPriority Priority) const;
 	CORE_API bool Create(uint32 InNumQueuedThreads, uint32 StackSize, EThreadPriority ThreadPriority, const TCHAR* Name) override;
 	CORE_API void Destroy() override;
 	CORE_API void Schedule(FScheduledWork* Work = nullptr);
@@ -261,7 +270,7 @@ public:
 
 /** ThreadPool wrapper implementation allowing to schedule thread-pool tasks on the task graph.
   */
-class FQueuedThreadPoolTaskGraphWrapper final : public FQueuedThreadPool
+class UE_DEPRECATED(5.8, "FQueuedThreadPoolTaskGraphWrapper is obsolete and will be removed") FQueuedThreadPoolTaskGraphWrapper final : public FQueuedThreadPool
 {
 public:
 	/**

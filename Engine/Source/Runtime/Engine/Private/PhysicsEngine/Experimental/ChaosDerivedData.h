@@ -53,6 +53,7 @@ public:
 	//End FDerivedDataPluginInterface Interface
 
 	FChaosDerivedDataCooker(UBodySetup* InSetup, FName InFormat, bool bUseRefHolder = true);
+	void GatherKeyData() const;
 
 	bool CanBuild()
 	{
@@ -64,6 +65,7 @@ private:
 	TObjectPtr<UBodySetup> Setup;
 	FName RequestedFormat;
 	TUniquePtr<FGCObject> RefHolder;
+	mutable FString PluginSpecificCacheKeySuffix;
 };
 
 

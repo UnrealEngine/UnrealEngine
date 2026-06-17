@@ -17,6 +17,7 @@
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Settings/ChaosVDGeneralSettings.h"
+#include "Styling/StyleColors.h"
 #include "TEDS/ChaosVDParticleEditorDataFactory.h"
 #include "TEDS/ChaosVDSelectionInterface.h"
 #include "TEDS/ChaosVDStructTypedElementData.h"
@@ -284,23 +285,13 @@ void FChaosVDWorldOutlinerMode::HandlePostSelectionChange(const UTypedElementSel
 		using namespace UE::Editor::DataStorage;
 		using namespace Chaos::VD::TypedElementDataUtil;
 		
-		RowHandle RowHandle = InvalidRowHandle;
-	
-		if (const FChaosVDSceneParticle* Particle = GetStructDataFromTypedElementHandle<FChaosVDSceneParticle>(SelectedParticlesHandles[0]))
+		if (TTypedElement<ITedsTypedElementBridgeInterface> BridgeInterface =  UTypedElementRegistry::GetInstance()->GetElement<ITedsTypedElementBridgeInterface>(SelectedParticlesHandles[0]))
 		{
-			RowHandle = Particle->GetTedsRowHandle();
-		}
-		else if (const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
-		{
-			RowHandle = Compatibility->FindRowWithCompatibleObject(ActorElementDataUtil::GetActorFromHandle(SelectedParticlesHandles[0]));
-		}
-
-		// Add a selection column in TEDS
-		TedsOutlinerImpl->SetSelection({ RowHandle });
-
-		if (FSceneOutlinerTreeItemPtr TreeItem = SceneOutliner->GetTreeItem(RowHandle, true))
-		{
-			SceneOutliner->ScrollItemIntoView(TreeItem);
+			UE::Editor::DataStorage::RowHandle RowHandle = BridgeInterface.GetRowHandle();
+			if (FSceneOutlinerTreeItemPtr TreeItem = SceneOutliner->GetTreeItem(RowHandle, true))
+			{
+				SceneOutliner->ScrollItemIntoView(TreeItem);
+			}
 		}
 	}
 }
@@ -361,6 +352,27 @@ void FChaosVDWorldOutlinerMode::OnDataStorageUpdateCompleted()
 		ProcessPendingActionsList(TimeBudgetInSeconds, RowsPendingAddition, EPendingOperationType::Add);
 		ProcessPendingActionsList(TimeBudgetInSeconds, RowsPendingRemoval, EPendingOperationType::Remove);
 	}
+}
+
+FText FChaosVDWorldOutlinerMode::GetStatusText() const
+{
+	if (CanPopulate())
+	{
+		const int32 PendingUpdated = RowsPendingAddition.Num() + RowsPendingRemoval.Num();
+		if (PendingUpdated > 0)
+		{
+			return FText::Format(LOCTEXT("SceneOutlinerUpdatingMessage", "Processing {0} changes..."), FText::AsNumber(PendingUpdated));
+		}
+
+		return FText::GetEmpty();
+	}
+	
+	return LOCTEXT("SceneOutlinerDisabledWarning", "Outliner updates are disabled during playback or scrubbing");
+}
+
+FSlateColor FChaosVDWorldOutlinerMode::GetStatusTextColor() const
+{
+	return CanPopulate() ? FStyleColors::Foreground : FStyleColors::Warning;
 }
 
 #undef LOCTEXT_NAMESPACE

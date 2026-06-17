@@ -21,6 +21,7 @@
 #include "MediaShaders.h"
 
 #if WITH_ENGINE
+	#include "RHIFwd.h"
 	class FRHITexture;
 	class IMediaTextureSampleConverter;
 	class IMediaTextureSampleColorConverter;
@@ -174,14 +175,19 @@ enum class EMediaOrientation
 
 namespace MediaTextureSample
 {
-	/* This the reference white level for mapping UE scene-referred colors to nits (see TonemapCommon.ush). */
+	/* UE's historical reference white level for mapping scene-referred colors to nits (see TonemapCommon.ush). */
+	UE_DEPRECATED(5.8, "Use UE::Color::GetReferenceWhiteLinearScale for pipeline normalization; any additional white-level adjustment should happen in the consuming material.")
 	static constexpr float kLinearToNitsScale_UE = 100.0f;
 
 	/* This the reference white level for mapping SDR 1.0 to nits, as defined by ITU-R Report BT.2408. */
+	UE_DEPRECATED(5.8, "Use UE::Color::GetReferenceWhiteLinearScale(EEncoding, EReferenceWhite::BT2408) for pipeline normalization; any additional white-level adjustment should happen in the consuming material.")
 	static constexpr float kLinearToNitsScale_BT2408 = 203.0f;
 }
 
+UE_DEPRECATED(5.8, "Use UE::Color::GetReferenceWhiteLinearScale(EEncoding, EReferenceWhite) for pipeline normalization; any additional white-level adjustment should happen in the consuming material.")
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 static constexpr float kMediaSample_HDR_NitsNormalizationFactor = 1.0f / MediaTextureSample::kLinearToNitsScale_UE;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /**
  * Interface for media texture samples.
@@ -313,6 +319,16 @@ public:
 	virtual IMediaTextureSampleColorConverter* GetMediaTextureSampleColorConverter()
 	{
 		return nullptr;
+	}
+
+	/**
+	 * Extra ETextureCreateFlags to OR into the intermediate render target for this
+	 * sample. Lets samples opt into create-time policies (e.g. ReservedResource for
+	 * sparse residency) without an RHI-wide engine change. Default: no extra flags.
+	 */
+	virtual ETextureCreateFlags GetIntermediateTargetCreateFlagsHint() const
+	{
+		return static_cast<ETextureCreateFlags>(0);
 	}
 
 #endif //WITH_ENGINE
@@ -516,11 +532,21 @@ public:
 	}
 
 	/**
-	 * Get factor to normalize data from nits to scene color values
+	 * Linear-side scale that consumers may apply to normalize decoded transfer-function
+	 * output to UE scene-linear (diffuse white = 1.0). Consumers typically multiply the
+	 * color-space conversion matrix by this factor; how and when it is applied is up to
+	 * the consumer.
+	 *
+	 * Subclasses should override this when the source metadata indicates a specific
+	 * reference white. The canonical implementation calls
+	 * UE::Color::GetReferenceWhiteLinearScale(GetEncodingType(), EReferenceWhite::XXX)
+	 * so the scale resolves per encoding (e.g. 1/203 for PQ + BT2408, 1/DecodeHLG(0.75)
+	 * for HLG + BT2408). The base default returns 1.0 so projects without tagging see
+	 * spec-literal decoded values.
 	 */
 	virtual float GetHDRNitsNormalizationFactor() const
 	{
-		return (GetEncodingType() == UE::Color::EEncoding::sRGB || GetEncodingType() == UE::Color::EEncoding::Linear) ? 1.0f : kMediaSample_HDR_NitsNormalizationFactor;
+		return 1.0f;
 	}
 
 	/**
@@ -563,5 +589,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaTextureSample() { }
+	virtual ~IMediaTextureSample() = default;
 };

@@ -335,7 +335,7 @@ namespace AJA
 			{
 				if (bInLogError)
 				{
-					UE_LOG(LogAjaCore, Warning,  TEXT("AJA: The timecode type is not present for LTC Input '%d' on device '%S'.\n"), uint32_t(AnalogLTCInput)+1, InCard->GetDisplayName().c_str());
+					UE_LOGF(LogAjaCore, Warning,  "AJA: The timecode type is not present for LTC Input '%d' on device '%s'.\n", uint32_t(AnalogLTCInput)+1, InCard->GetDisplayName().c_str());
 				}
 				return false;
 			}
@@ -345,7 +345,7 @@ namespace AJA
 			{
 				if (bInLogError)
 				{
-					UE_LOG(LogAjaCore, Warning,  TEXT("AJA: The timecode type is not present for LTC Input '%d' on device '%S'.\n"), uint32_t(AnalogLTCInput) + 1, InCard->GetDisplayName().c_str());
+					UE_LOGF(LogAjaCore, Warning,  "AJA: The timecode type is not present for LTC Input '%d' on device '%s'.\n", uint32_t(AnalogLTCInput) + 1, InCard->GetDisplayName().c_str());
 				}
 				return false;
 			}
@@ -657,7 +657,7 @@ namespace AJA
 				}
 				else
 				{
-					UE_LOG(LogAjaCore, Warning,  TEXT("RouteSignal: This input routing is not supported. %S.\n"), Helpers::TransportTypeToString(InTransportType));
+					UE_LOGF(LogAjaCore, Warning,  "RouteSignal: This input routing is not supported. %s.\n", Helpers::TransportTypeToString(InTransportType));
 				}
 			}
 			else //is output
@@ -771,7 +771,7 @@ namespace AJA
 				}
 				else
 				{
-					UE_LOG(LogAjaCore, Warning,  TEXT("RouteSignal: This output routing is not supported. %S.\n"), Helpers::TransportTypeToString(InTransportType));
+					UE_LOGF(LogAjaCore, Warning,  "RouteSignal: This output routing is not supported. %s.\n", Helpers::TransportTypeToString(InTransportType));
 				}
 			}
 		}
@@ -960,7 +960,7 @@ namespace AJA
 			}
 			else
 			{
-				UE_LOG(LogAjaCore, Warning,  TEXT("RouteKeySignal: Key routing is not supported. %S.\n"), Helpers::TransportTypeToString(InTransportType));
+				UE_LOGF(LogAjaCore, Warning,  "RouteKeySignal: Key routing is not supported. %s.\n", Helpers::TransportTypeToString(InTransportType));
 			}
 		}
 
@@ -1009,7 +1009,7 @@ namespace AJA
 			{
 				if (InInputSource != NTV2_INPUTSOURCE_HDMI1 && InInputSource != NTV2_INPUTSOURCE_HDMI2)
 				{
-					UE_LOG(LogAjaCore, Warning,  TEXT("AJA: 4K HDMI is only supported in inputs 1 and 2.\n"));
+					UE_LOGF(LogAjaCore, Warning,  "AJA: 4K HDMI is only supported in inputs 1 and 2.\n");
 					return NTV2_OUTPUT_CROSSPOINT_INVALID;
 				}
 			}
@@ -1058,7 +1058,7 @@ namespace AJA
 					NTV2DeviceInfo DeviceInfo;
 					if (!Scanner.GetDeviceInfo(DeviceIndex, DeviceInfo, false))
 					{
-						UE_LOG(LogAjaCore, Error, TEXT("ConfigureVideo: Device not found.\n"));
+						UE_LOGF(LogAjaCore, Error, "ConfigureVideo: Device not found.\n");
 						return false;
 					}
 					DeviceID = DeviceInfo.deviceID;
@@ -1387,7 +1387,7 @@ namespace AJA
 			{
 				if (bInLogError)
 				{
-					UE_LOG(LogAjaCore, Warning,  TEXT("AJA: There is no timecode present for channel '%d' on device '%S'.\n"), uint32_t(InChannel) + 1, InCard->GetDisplayName().c_str());
+					UE_LOGF(LogAjaCore, Warning,  "AJA: There is no timecode present for channel '%d' on device '%s'.\n", uint32_t(InChannel) + 1, InCard->GetDisplayName().c_str());
 				}
 				return false;
 			}
@@ -1403,7 +1403,7 @@ namespace AJA
 					{
 						if (bInLogError)
 						{
-							UE_LOG(LogAjaCore, Warning,  TEXT("AJA: The timecode type is not present for channel '%d' on device '%S'.\n"), uint32_t(InChannel) + 1, InCard->GetDisplayName().c_str());
+							UE_LOGF(LogAjaCore, Warning,  "AJA: The timecode type is not present for channel '%d' on device '%s'.\n", uint32_t(InChannel) + 1, InCard->GetDisplayName().c_str());
 						}
 					}
 					break;
@@ -1415,7 +1415,7 @@ namespace AJA
 					{
 						if (bInLogError)
 						{
-							UE_LOG(LogAjaCore, Warning,  TEXT("AJA: The timecode type is not present for channel '%d' on device '%S'.\n"), uint32_t(InChannel) + 1, InCard->GetDisplayName().c_str());
+							UE_LOGF(LogAjaCore, Warning,  "AJA: The timecode type is not present for channel '%d' on device '%s'.\n", uint32_t(InChannel) + 1, InCard->GetDisplayName().c_str());
 						}
 					}
 					break;

@@ -28,7 +28,7 @@ namespace UE::UAF::Editor
 	struct FUtils;
 }
 
-// Script-callable editor API hoisted onto UAnimNextAnimationGraph
+// Script-callable editor API hoisted onto UUAFAnimGraph
 UCLASS()
 class UAnimNextAnimationGraphLibrary : public UBlueprintFunctionLibrary
 {
@@ -37,16 +37,16 @@ class UAnimNextAnimationGraphLibrary : public UBlueprintFunctionLibrary
 public:
 	/** Adds an animation graph to an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "AnimNext|Entries", meta=(ScriptMethod))
-	static UAFANIMGRAPHUNCOOKEDONLY_API UAnimNextAnimationGraphEntry* AddAnimationGraph(UAnimNextAnimationGraph* InAsset, FName InName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	static UAFANIMGRAPHUNCOOKEDONLY_API UAnimNextAnimationGraphEntry* AddAnimationGraph(UUAFAnimGraph* InAsset, FName InName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 };
 
-/** Editor data for AnimNext animation graphs */
+/** Editor data for UAF animation graphs */
 UCLASS(MinimalAPI)
-class UAnimNextAnimationGraph_EditorData : public UAnimNextSharedVariables_EditorData
+class UUAFAnimGraph_EditorData : public UUAFSharedVariables_EditorData
 {
 	GENERATED_BODY()
 
-	friend class UAnimNextAnimationGraphFactory;
+	friend class UUAFAnimGraphFactory;
 	friend class UAnimNextEdGraph;
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend struct UE::UAF::Editor::FUtils;
@@ -59,18 +59,24 @@ class UAnimNextAnimationGraph_EditorData : public UAnimNextSharedVariables_Edito
 	friend class FAnimationAnimNextEditorTest_GraphTraitOperations;
 	friend class FAnimationAnimNextRuntimeTest_GraphExecute;
 	friend class FAnimationAnimNextRuntimeTest_GraphExecuteLatent;
+	friend class FAnimationUAFRuntimeTest_SharedDataGC;
+	friend class FAnimationUAFRuntimeTest_SharedDataMissingGC;
+	friend class FAnimationUAFRuntimeTest_InstanceDataGC;
+	friend class FAnimationUAFRuntimeTest_InstanceDataGCMissing;
 	friend class FAnimationAnimNextEditorTest_GraphManifest;
 
 public:
+	UE_API UUAFAnimGraph_EditorData();
+
 	/** Adds an animation graph to this asset */
 	UE_API UAnimNextAnimationGraphEntry* AddAnimationGraph(FName InName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 protected:
-	// UAnimNextRigVMAssetEditorData interface
+	// UUAFRigVMAssetEditorData interface
 	virtual TSubclassOf<URigVMController> GetControllerClass() const override { return UAnimNextController::StaticClass(); }
 	virtual UScriptStruct* GetExecuteContextStruct() const override { return FAnimNextExecuteContext::StaticStruct(); }
-	UE_API virtual TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> GetEntryClasses() const override;
-	UE_API virtual bool CanAddNewEntry(TSubclassOf<UAnimNextRigVMAssetEntry> InClass) const override;
+	UE_API virtual TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> GetEntryClasses() const override;
+	UE_API virtual bool CanAddNewEntry(TSubclassOf<UUAFRigVMAssetEntry> InClass) const override;
 	UE_API virtual TSubclassOf<UAssetUserData> GetAssetUserDataClass() const override;
 	UE_API virtual void InitializeAssetUserData() override;
 	UE_API virtual void OnCompileJobStarted() override;
@@ -80,6 +86,9 @@ protected:
 	UE_API virtual void OnCompileJobFinished() override;
 	UE_API virtual UClass* GetRigVMEdGraphSchemaClass() const override;
 	UE_API virtual void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject) override;
+
+private:
+	void HandleAssetRenamed(const FAssetData& InAssetData, const FString& InOldName);
 };
 
 #undef UE_API

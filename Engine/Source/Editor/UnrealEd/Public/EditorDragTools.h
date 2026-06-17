@@ -19,7 +19,7 @@ class FDragTool
 {
 public:
 	UNREALED_API FDragTool(FEditorModeTools* InModeTools);
-	virtual ~FDragTool() {}
+	virtual ~FDragTool() = default;
 
 	/**
 	 * Updates the drag tool's end location with the specified delta.  The end location is

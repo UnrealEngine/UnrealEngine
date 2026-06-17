@@ -2,8 +2,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -341,6 +341,9 @@ namespace UnrealBuildTool
 		string IExternalAction.CommandArguments => UsingClFilter ? GetClFilterArguments() : GetClArguments();
 
 		/// <inheritdoc/>
+		ImmutableArray<string> IExternalAction.ResponseFileContents => GetResponseFileContents();
+
+		/// <inheritdoc/>
 		string IExternalAction.CommandVersion =>
 			CompilerType.IsMSVC()
 				? CompilerVersion
@@ -508,17 +511,16 @@ namespace UnrealBuildTool
 		/// Writes the response file with the action's arguments
 		/// </summary>
 		/// <param name="graph">The graph builder</param>
-		/// <param name="logger">Logger for output</param>
-		public void WriteResponseFile(IActionGraphBuilder graph, ILogger logger)
+		public void WriteResponseFile(IActionGraphBuilder graph)
 		{
 			if (ResponseFile != null)
 			{
-				graph.CreateIntermediateTextFile(ResponseFile, GetCompilerArguments(logger));
+				graph.CreateIntermediateTextFile(ResponseFile, GetCompilerArguments());
 				Arguments.Clear();
 			}
 		}
 
-		public List<string> GetCompilerArguments(ILogger logger)
+		public List<string> GetCompilerArguments()
 		{
 			List<string> arguments = [];
 
@@ -545,7 +547,7 @@ namespace UnrealBuildTool
 			foreach (string definition in Definitions)
 			{
 				// Escape all quotation marks so that they get properly passed with the command line.
-				string definitionArgument = definition.Contains('"') ? definition.Replace("\"", "\\\"") : definition;
+				string definitionArgument = definition.Contains('"', StringComparison.Ordinal) ? definition.Replace("\"", "\\\"", StringComparison.Ordinal) : definition;
 				VCToolChain.AddDefinition(arguments, definitionArgument);
 			}
 
@@ -619,6 +621,15 @@ namespace UnrealBuildTool
 				responseFileString = ResponseFile.FullName;
 			}
 			return $"@{Utils.MakePathSafeToUseWithCommandLine(responseFileString)} {String.Join(' ', Arguments)}";
+		}
+
+		private ImmutableArray<string> GetResponseFileContents()
+		{
+			if (ResponseFile != null)
+			{
+				return [.. GetCompilerArguments()];
+			}
+			return [];
 		}
 
 		string GetClFilterArguments()

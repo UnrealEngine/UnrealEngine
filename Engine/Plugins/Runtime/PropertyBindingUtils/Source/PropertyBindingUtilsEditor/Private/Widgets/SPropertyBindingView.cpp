@@ -3,6 +3,8 @@
 #include "Widgets/SPropertyBindingView.h"
 #include "PropertyBindingBinding.h"
 #include "PropertyBindingBindingCollection.h"
+#include "PropertyBindingDataView.h"
+#include "Widgets/Input/SButton.h"
 
 #define LOCTEXT_NAMESPACE "SPropertyBindingViewer"
 
@@ -15,80 +17,159 @@ namespace Private
 	static const FLazyName ColumnId_TargetStruct = "TargetStruct";
 	static const FLazyName ColumnId_TargetPath = "TargetPath";
 
+	// @todo: We don't check Property Compatibility here as the code is inside FCachedBindingData. We should reuse everything from there(get name, validity).
+	// @todo: The compiler may do extra stuff that we cannot implement here. The editor data should have a TArray of invalid binding discovered during compilation.
 	class SBindingViewRow : public SMultiColumnTableRow<TSharedPtr<SBindingView::FItem>>
 	{
 	public:
 		SLATE_BEGIN_ARGS(SBindingViewRow) {}
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& Args, TSharedPtr<SBindingView::FItem> InItem, TWeakInterfacePtr<const IPropertyBindingBindingCollectionOwner> InCollectionOwner, const TSharedRef<STableViewBase>& OwnerTableView)
+		void Construct(const FArguments& Args, TSharedPtr<SBindingView::FItem> InItem, TWeakInterfacePtr<const IPropertyBindingBindingCollectionOwner> InCollectionOwner, const TSharedRef<STableViewBase>& InOwnerTableView, const TSharedRef<const SBindingView>& InOwnerBindingView)
 		{
 			Item = InItem;
 			CollectionOwner = InCollectionOwner;
+			WeakOwnerBindingView = InOwnerBindingView;
 			SMultiColumnTableRow<TSharedPtr<SBindingView::FItem>>::Construct(
 				FSuperRowType::FArguments()
 				.Padding(1.0f),
-				OwnerTableView
+				InOwnerTableView
 			);
 		}
 
-		FText HandleGetStructName(FGuid StructID) const
+		const FSlateBrush* GetMalformedBindingImage() const
 		{
-			if (const IPropertyBindingBindingCollectionOwner* CollectionOwnerPtr = CollectionOwner.Get())
-			{
-				TInstancedStruct<FPropertyBindingBindableStructDescriptor> StructDesc;
-				if (CollectionOwnerPtr->GetBindableStructByID(StructID, StructDesc))
-				{
-					return FText::FromString(StructDesc.Get().ToString());
-				}
-			}
-			return FText::GetEmpty();
+			return FCoreStyle::Get().GetBrush("Icons.ErrorWithColor");
 		}
 
-		FText HandleGetBindingPath(bool bIsSource) const
+		FText GetMalformedBindingSectionTooltip(bool bIsStruct) const
 		{
-			const FPropertyBindingPath& Path = bIsSource ? Item->SourcePath : Item->TargetPath;
-			return FText::FromString(Path.ToString());
+			return bIsStruct ? LOCTEXT("MissingStructTooltip", "Struct is missing!") : LOCTEXT("MalformedBindingPathTooltip", "Could not find a valid property from the binding path.");
+		}
+
+		EVisibility GetMalformedBindingImageVisibility(bool bIsStruct, bool bIsSource) const
+		{
+			return IsBindingSectionValid(bIsStruct, bIsSource) ? EVisibility::Hidden : EVisibility::Visible;
+		}
+
+		FText GetBindingSectionName(bool bIsStruct, bool bIsSource) const
+		{
+			return HandleGetBindingSectionName(bIsStruct, bIsSource).Key;
+		}
+
+		bool IsBindingSectionValid(bool bIsStruct, bool bIsSource) const
+		{
+			return HandleGetBindingSectionName(bIsStruct, bIsSource).Value;
 		}
 
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
 		{
-			if (ColumnName == ColumnId_SourceStruct)
+			const bool bIsStruct = ColumnName == ColumnId_SourceStruct || ColumnName == ColumnId_TargetStruct;
+			const bool bIsSource = ColumnName == ColumnId_SourceStruct || ColumnName == ColumnId_SourcePath;
+			const FPropertyBindingPath& BindingPath = bIsSource ? Item->SourcePath : Item->TargetPath;
+			const FGuid StructID = bIsSource ? Item->SourcePath.GetStructID() : Item->TargetPath.GetStructID();
+
+			TSharedRef<SWidget> InnerWidget = SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SBox)
+						.HeightOverride(16.0f)
+						[
+							SNew(SImage)
+								.Image(this, &SBindingViewRow::GetMalformedBindingImage)
+								.ColorAndOpacity(FLinearColor::White)
+								.Visibility(this, &SBindingViewRow::GetMalformedBindingImageVisibility, bIsStruct, bIsSource)
+								.ToolTipText(this, &SBindingViewRow::GetMalformedBindingSectionTooltip, bIsStruct)
+						]
+				]
+			+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+						.Text(this, &SBindingViewRow::GetBindingSectionName, bIsStruct, bIsSource)
+				];
+
+			if (TSharedPtr<const SBindingView> OwnerBindingView = WeakOwnerBindingView.Pin())
 			{
-				const FGuid StructID = Item->SourcePath.GetStructID();
-				return SNew(STextBlock)
-					.Text(this, &SBindingViewRow::HandleGetStructName, StructID);
-			}
-			else if (ColumnName == ColumnId_SourcePath)
-			{
-				return SNew(STextBlock)
-					.Text(this, &SBindingViewRow::HandleGetBindingPath, true);
-			}
-			else if (ColumnName == ColumnId_TargetStruct)
-			{
-				const FGuid StructID = Item->TargetPath.GetStructID();
-				return SNew(STextBlock)
-					.Text(this, &SBindingViewRow::HandleGetStructName, StructID);
-			}
-			else if (ColumnName == ColumnId_TargetPath)
-			{
-				return SNew(STextBlock)
-					.Text(this, &SBindingViewRow::HandleGetBindingPath, false);
+				if (OwnerBindingView->OnBindingClicked.IsBound())
+				{
+					return SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+						.ContentPadding(FMargin(0, 0))
+						.OnClicked_Lambda([&BindingPath, bIsStruct, WeakBindingView = WeakOwnerBindingView]()
+							{
+								if (TSharedPtr<const SBindingView> BindingView = WeakBindingView.Pin())
+								{
+									BindingView->OnBindingClicked.Execute(bIsStruct, BindingPath);
+								}
+
+								return FReply::Handled();
+							})
+						[
+							InnerWidget
+						];
+				}
+
+				return InnerWidget;
 			}
 
 			return SNullWidget::NullWidget;
 		}
 
 	private:
+		TPair<FText, bool> HandleGetBindingSectionName(bool bIsStruct, bool bIsSource) const
+		{
+			if (const IPropertyBindingBindingCollectionOwner* CollectionOwnerPtr = CollectionOwner.Get())
+			{
+				FPropertyBindingPath& BindingPath = bIsSource ? Item->SourcePath : Item->TargetPath;
+
+				if (bIsStruct)
+				{
+					TInstancedStruct<FPropertyBindingBindableStructDescriptor> StructDesc;
+					if (CollectionOwnerPtr->GetBindableStructByID(BindingPath.GetStructID(), StructDesc))
+					{
+						check(StructDesc.IsValid());
+
+						return { FText::FromString(StructDesc.Get().ToString()), true };
+					}
+
+					return { LOCTEXT("MissingStruct", "???"), false };
+				}
+
+				bool bIsBindingPathValid = false;
+				FPropertyBindingDataView InstanceView;
+				if (CollectionOwnerPtr->GetBindingDataViewByID(BindingPath.GetStructID(), InstanceView))
+				{
+					TArray<FPropertyBindingPathIndirection> Indirections;
+					constexpr FString* Error = nullptr;
+					constexpr bool bHandleRedirects = true;
+
+					if (BindingPath.ResolveIndirectionsWithValue(InstanceView, Indirections, Error, bHandleRedirects))
+					{
+						bIsBindingPathValid = true;
+					}
+				}
+
+				return { FText::FromString(BindingPath.ToString()), bIsBindingPathValid };
+			}
+
+			return { FText::GetEmpty(), false };
+		}
+
 		TSharedPtr<SBindingView::FItem> Item;
 		TWeakInterfacePtr<const IPropertyBindingBindingCollectionOwner> CollectionOwner;
+
+		TWeakPtr<const SBindingView> WeakOwnerBindingView;
 	};
 }
 
 void SBindingView::Construct(const FArguments& InArgs)
 {
-	OnGetBindingCollection = InArgs._GetBindingCollection;
 	CollectionOwner = InArgs._CollectionOwner;
+	OnBindingClicked = InArgs._OnBindingClicked;
 
 	ListView = SNew(SListView<TSharedPtr<FItem>>)
 		.SelectionMode(ESelectionMode::None)
@@ -116,11 +197,6 @@ void SBindingView::Construct(const FArguments& InArgs)
 	];
 }
 
-const FPropertyBindingBindingCollection* SBindingView::GetBindingCollection()
-{
-	return OnGetBindingCollection.IsBound() ? OnGetBindingCollection.Execute() : nullptr;
-}
-
 void SBindingView::RequestRefresh()
 {
 	ListView->RequestListRefresh();
@@ -130,59 +206,61 @@ void SBindingView::Tick(const FGeometry& AllottedGeometry, const double InCurren
 {
 	SWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
-	const FPropertyBindingBindingCollection* Collection = GetBindingCollection();
-	if (Collection)
+	if (const IPropertyBindingBindingCollectionOwner* CollectionOwnerPtr = CollectionOwner.Get())
 	{
-		int32 Index = 0;
-		bool bRequestRefresh = false;
-		Collection->ForEachBinding(
-			[&Index, &bRequestRefresh, Self=this](const FPropertyBindingBinding & Binding)
-			{
-				if (Self->Values.Num() <= Index)
+		if (const FPropertyBindingBindingCollection* BindingCollection = CollectionOwnerPtr->GetEditorPropertyBindings())
+		{
+			int32 Index = 0;
+			bool bRequestRefresh = false;
+			BindingCollection->ForEachBinding(
+				[&Index, &bRequestRefresh, Self = this](const FPropertyBindingBinding& Binding)
 				{
-					Self->Values.Add(MakeShared<FItem>(Binding.GetSourcePath(), Binding.GetTargetPath(), Binding.GetPropertyFunctionNode().GetScriptStruct()));
-					bRequestRefresh = true;
-				}
-				else
-				{
-					const TSharedPtr<FItem>& Item = Self->Values[Index];
-					const bool bChanged = Item->FunctionNodeStruct.Get() != Binding.GetPropertyFunctionNode().GetScriptStruct()
-						|| Item->SourcePath != Binding.GetSourcePath()
-						|| Item->TargetPath != Binding.GetTargetPath();
-					if (bChanged)
+					if (Self->Values.Num() <= Index)
 					{
-						Self->Values.SetNum(Index);
 						Self->Values.Add(MakeShared<FItem>(Binding.GetSourcePath(), Binding.GetTargetPath(), Binding.GetPropertyFunctionNode().GetScriptStruct()));
 						bRequestRefresh = true;
 					}
-				}
-				++Index;
-			});
+					else
+					{
+						const TSharedPtr<FItem>& Item = Self->Values[Index];
+						const bool bChanged = Item->FunctionNodeStruct.Get() != Binding.GetPropertyFunctionNode().GetScriptStruct()
+							|| Item->SourcePath != Binding.GetSourcePath()
+							|| Item->TargetPath != Binding.GetTargetPath();
+						if (bChanged)
+						{
+							Self->Values.SetNum(Index);
+							Self->Values.Add(MakeShared<FItem>(Binding.GetSourcePath(), Binding.GetTargetPath(), Binding.GetPropertyFunctionNode().GetScriptStruct()));
+							bRequestRefresh = true;
+						}
+					}
+					++Index;
+				});
 
-		if (Values.Num() != Index)
-		{
-			Values.SetNum(Index);
-			bRequestRefresh = true;
-		}
+			if (Values.Num() != Index)
+			{
+				Values.SetNum(Index);
+				bRequestRefresh = true;
+			}
 
-		if (bRequestRefresh)
-		{
-			RequestRefresh();
+			if (bRequestRefresh)
+			{
+				RequestRefresh();
+			}
+
+			return;
 		}
 	}
-	else
+
+	if (!Values.IsEmpty())
 	{
-		if (!Values.IsEmpty())
-		{
-			Values.Empty();
-			RequestRefresh();
-		}
+		Values.Empty();
+		RequestRefresh();
 	}
 }
 
 TSharedRef<ITableRow> SBindingView::HandleGenerateRow(TSharedPtr<FItem> Value, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(Private::SBindingViewRow, Value, CollectionOwner, OwnerTable);
+	return SNew(Private::SBindingViewRow, Value, CollectionOwner, OwnerTable, SharedThis(this));
 }
 
 } // namespace UE::PropertyBinding

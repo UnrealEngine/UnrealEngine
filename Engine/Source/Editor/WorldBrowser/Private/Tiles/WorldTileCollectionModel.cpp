@@ -46,6 +46,7 @@
 #include "LandscapeMeshProxyComponent.h"
 #include "LandscapeFileFormatInterface.h"
 #include "LandscapeEditorModule.h"
+#include "LandscapeUtils.h"
 #include "IMeshReductionManagerModule.h"
 #include "IMeshMergeUtilities.h"
 #include "MeshMergeModule.h"
@@ -599,7 +600,7 @@ void FWorldTileCollectionModel::FillWeightmapsSubMenu(FMenuBuilder& InMenuBuilde
 		auto TileModel = StaticCastSharedPtr<FWorldTileModel>(LevelModel);
 		if (TileModel->IsLandscapeBased())
 		{
-			TArray<FName> Layers = ALandscapeProxy::GetLayersFromMaterial(TileModel->GetLandscape()->LandscapeMaterial);
+			TArray<FName> Layers = UE::Landscape::RetrieveTargetLayerNamesFromMaterial(TileModel->GetLandscape()->LandscapeMaterial);
 			for (FName LayerName : Layers)
 			{
 				LayerNames.AddUnique(LayerName);
@@ -822,7 +823,7 @@ void FWorldTileCollectionModel::OnLevelsCollectionChanged()
 	if (WorldComposition)
 	{
 		// Force rescanning world composition tiles
-		WorldComposition->Rescan();
+		WorldComposition->Rescan(true);
 		
 		// Initialize root level
 		TSharedPtr<FWorldTileModel> RootLevelModel = MakeShareable(new FWorldTileModel(*this, INDEX_NONE));
@@ -1509,7 +1510,7 @@ static bool ReadHeightmapFile(TArray<uint16>& Result, const FString& Filename, i
 	}
 	else
 	{
-		UE_LOG(LogStreaming, Warning, TEXT("%s"), *ImportData.ErrorMessage.ToString());
+		UE_LOGF(LogStreaming, Warning, "%ls", *ImportData.ErrorMessage.ToString());
 		Result.Empty();
 		bResult = false;
 	}
@@ -1531,7 +1532,7 @@ static bool ReadWeightmapFile(TArray<uint8>& Result, const FString& Filename, FN
 	}
 	else
 	{
-		UE_LOG(LogStreaming, Warning, TEXT("%s"), *ImportData.ErrorMessage.ToString());
+		UE_LOGF(LogStreaming, Warning, "%ls", *ImportData.ErrorMessage.ToString());
 		Result.Empty();
 		bResult = false;
 	}

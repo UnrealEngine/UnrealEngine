@@ -9,6 +9,12 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Views/SListView.h"
 #include "IDetailsView.h"
+#include "Widgets/Input/SComboBox.h"
+#include "Widgets/SWidget.h"
+#include "PropertyCustomizationHelpers.h"
+#include "DetailLayoutBuilder.h"
+#include "MuCOE/Widgets/SMutablePinTypeSelector.h"
+#include "Widgets/Input/SEditableTextBox.h"
 
 class STableViewBase;
 class SWidget;
@@ -20,7 +26,16 @@ void SPinViewerListRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 {
 	PinViewer = InArgs._PinViewer;
 	PinReference = InArgs._PinReference;
-
+	
+	if (UCustomizableObjectNode* OwningNode = Cast<UCustomizableObjectNode>(PinReference.Get()->GetOwningNode()))
+	{
+		PinOwner = MakeWeakObjectPtr(OwningNode);
+	}
+	else
+	{
+		checkNoEntry()
+	}
+	
 	PinId = PinReference.Get()->PinId;
 	
 	SMutableExpandableTableRow<TSharedPtr<FEdGraphPinReference>>::Construct(FSuperRowType::FArguments(), OwnerTableView);
@@ -33,38 +48,100 @@ TSharedRef<SWidget> SPinViewerListRow::GenerateWidgetForColumn(const FName& Colu
 	
 	if (ColumnName == SPinViewer::COLUMN_NAME)
 	{
-		const TSharedRef<STextBlock> TextBlock = SNew(STextBlock)
-			.Text(SPinViewer::GetPinName(*Pin));
-		
+		const TSharedRef<STextBlock> PinNameTextBlock = SNew(STextBlock)
+		.Text(SPinViewer::GetPinName(*Pin));
+				
 		if (Pin->bOrphanedPin)
 		{
-			TextBlock->SetColorAndOpacity(FLinearColor::Red);
+			PinNameTextBlock->SetColorAndOpacity(FLinearColor::Red);
 		}
 		
-		return SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(4).VAlign(VAlign_Center)
-			[
-				TextBlock
-			];
+		if (TStrongObjectPtr<UCustomizableObjectNode> PinnedPinOwner = PinOwner.Pin())
+		{
+			if (PinnedPinOwner->CanRenamePin(*Pin))
+			{
+				return SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(4).VAlign(VAlign_Center)
+					.HAlign(EHorizontalAlignment::HAlign_Left)
+				[
+					SNew(SHorizontalBox)
+
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(EHorizontalAlignment::HAlign_Left)
+					.VAlign(VAlign_Center)
+					[
+						PinNameTextBlock
+					]
+
+					+ SHorizontalBox::Slot()
+					.HAlign(EHorizontalAlignment::HAlign_Left)
+					.VAlign(VAlign_Center)
+					.Padding(4, 0)
+					.AutoWidth()
+					[
+						SNew(SEditableTextBox)
+						.OnTextCommitted(this, &SPinViewerListRow::OnEditableNameCommited)
+						.Text(this, &SPinViewerListRow::GetEditableName)
+					]
+				];
+			}
+			else
+			{
+				return SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().Padding(4).VAlign(VAlign_Center)
+					[
+						PinNameTextBlock
+					];
+			}
+		}
+		
 	}
 	else if (ColumnName == SPinViewer::COLUMN_TYPE)
 	{
-		return SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(4).VAlign(VAlign_Center).HAlign(HAlign_Center)
+		if (TStrongObjectPtr<UCustomizableObjectNode> PinnedPinOwner = PinOwner.Pin())
+		{
+			return SNew(SVerticalBox)
+				
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(4)
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Left)
 			[
-				SNew(STextBlock).Text(UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Pin->PinType.PinCategory))
+				SNew(SMutablePinTypeSelector)
+				.PinReference(PinReference)
 			];
+		}
+	}
+	else if (ColumnName == SPinViewer::COLUMN_SUBTYPE)
+	{
+		if (TStrongObjectPtr<UCustomizableObjectNode> PinnedPinOwner = PinOwner.Pin())
+		{
+			return SNew(SVerticalBox)
+				
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(4)
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Left)
+			[
+				SNew(SMutablePinSubTypeSelector)
+				.PinReference(PinReference)
+			];
+		}
 	}
 	else if (ColumnName == SPinViewer::COLUMN_VISIBILITY)
 	{
 		return SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(4).VAlign(VAlign_Center).HAlign(HAlign_Center)
-			[
-				SNew(SCheckBox)
-				.OnCheckStateChanged(this, &SPinViewerListRow::OnPinVisibilityCheckStateChanged)
-				.IsChecked(this, &SPinViewerListRow::IsVisibilityChecked)
-				.IsEnabled(PinViewer->Node->CanPinBeHidden(*Pin))
-			];
+			
+		+ SVerticalBox::Slot().AutoHeight().Padding(4).VAlign(VAlign_Center).HAlign(HAlign_Center)
+		[
+			SNew(SCheckBox)
+			.OnCheckStateChanged(this, &SPinViewerListRow::OnPinVisibilityCheckStateChanged)
+			.IsChecked(this, &SPinViewerListRow::IsVisibilityChecked)
+			.IsEnabled(PinViewer->Node->CanPinBeHidden(*Pin))
+		];
 	}
 
 	return SNullWidget::NullWidget;
@@ -100,8 +177,6 @@ void SPinViewerListRow::SetAdditionalWidgetVisibility(const EVisibility InVisibi
 
 void SPinViewerListRow::OnPinVisibilityCheckStateChanged(ECheckBoxState NewRadioState)
 {
-	FScopedTransaction Transaction(LOCTEXT("ChangedPinVisiblilityTransaction", "Changed Pin Visiblility"));
-	PinViewer->Node->Modify();
 	PinViewer->Node->SetPinHidden(*PinReference.Get(), NewRadioState == ECheckBoxState::Unchecked);
 }
 
@@ -109,6 +184,58 @@ void SPinViewerListRow::OnPinVisibilityCheckStateChanged(ECheckBoxState NewRadio
 ECheckBoxState SPinViewerListRow::IsVisibilityChecked() const
 {
 	return PinReference.Get()->bHidden ? ECheckBoxState::Unchecked : ECheckBoxState::Checked;
+}
+
+
+void SPinViewerListRow::OnEditableNameCommited(const FText& NewPinEditableName, ETextCommit::Type Arg) const
+{
+	if (TStrongObjectPtr<UCustomizableObjectNode> PinnedOwner = PinOwner.Pin())
+	{
+		if (const UEdGraphPin* Pin = PinReference.Get())
+		{
+			PinnedOwner->SetPinEditableName(*Pin, NewPinEditableName);
+		}
+	}
+}
+
+
+FText SPinViewerListRow::GetEditableName() const
+{
+	if (TStrongObjectPtr<UCustomizableObjectNode> PinnedOwner = PinOwner.Pin())
+	{
+		if (const UEdGraphPin* Pin = PinReference.Get())
+		{
+			return PinnedOwner->GetPinEditableName(*Pin);
+		}
+	}
+	
+	return {};
+}
+
+
+FName SPinViewerListRow::GetInitiallySelectedPinType() const
+{
+	if (UEdGraphPin* PinPointer = PinReference.Get())
+	{
+		return PinPointer->PinType.PinCategory;
+	}
+	else 
+	{
+		return NAME_Name;
+	}
+}
+
+
+FName SPinViewerListRow::GetInitiallySelectedPinSubType() const
+{
+	if (UEdGraphPin* PinPointer = PinReference.Get())
+	{
+		return PinPointer->PinType.PinSubCategory;
+	}
+	else 
+	{
+		return NAME_Name;
+	}
 }
 
 

@@ -169,12 +169,22 @@ public:
 		FGuid InCollectorGuid = FGuid::NewGuid(),
 		const Chaos::EMultiBufferMode BufferMode=Chaos::EMultiBufferMode::TripleGuarded);
 
+	UE_DEPRECATED(5.8, "Use the constructor that takes FShapeFilterData and FInstanceData instead")
 	CHAOS_API FGeometryCollectionPhysicsProxy(
 		UObject* InOwner,
 		TSharedRef<FGeometryDynamicCollection> GameThreadCollection,
 		const FSimulationParameters& SimulationParameters,
 		FCollisionFilterData InSimFilter,
 		FCollisionFilterData InQueryFilter,
+		FGuid InCollectorGuid = FGuid::NewGuid(),
+		const Chaos::EMultiBufferMode BufferMode = Chaos::EMultiBufferMode::TripleGuarded);
+
+	CHAOS_API FGeometryCollectionPhysicsProxy(
+		UObject* InOwner,
+		TSharedRef<FGeometryDynamicCollection> GameThreadCollection,
+		const FSimulationParameters& SimulationParameters,
+		const Chaos::Filter::FShapeFilterData& InShapeFilterData,
+		const Chaos::Filter::FInstanceData& InShapeInstanceData,
 		FGuid InCollectorGuid = FGuid::NewGuid(),
 		const Chaos::EMultiBufferMode BufferMode = Chaos::EMultiBufferMode::TripleGuarded);
 
@@ -294,8 +304,14 @@ public:
 
 	bool IsGTCollectionDirty() const { return GameThreadCollection.IsDirty(); }
 
-	// set the world transform ( this needs to be called on the game thread ) 
+	// set the world transform ( this needs to be called on the game thread )
 	CHAOS_API void SetWorldTransform_External(const FTransform& WorldTransform);
+
+	// Update cached world transforms (GT side, and mirror Parameters.WorldTransform on PT)
+	// without dispatching kinematic targets or cluster-union updates.
+	// Use when the component moves on the game thread but the simulation must not be perturbed.
+	CHAOS_API void UpdateWorldTransformCaches_External(const FTransform& WorldTransform);
+
 	const FTransform& GetPreviousWorldTransform_External() const { return PreviousWorldTransform_External; }
 	const FTransform& GetWorldTransform_External() { return WorldTransform_External; }
 
@@ -415,14 +431,19 @@ public:
 	FGeometryCollectionItemIndex GetInternalClusterParentItemIndex_External(int32 ChildTransformIndex) const
 	{
 		// first find the GTParticle matching the Transform index
-		if (ChildTransformIndex >= 0 && ChildTransformIndex < GTParticles.Num())
+		if (FromTransformToParticleIndex.IsValidIndex(ChildTransformIndex))
 		{
-			const TUniquePtr<FParticle>& ChildGTParticle = GTParticles[ChildTransformIndex];
-			if (const FGTParticleIndices* Indices = GTParticleToIndices.Find(ChildGTParticle.Get()))
+			const int32 ParticleIndex = FromTransformToParticleIndex[ChildTransformIndex];
+
+			if (GTParticles.IsValidIndex(ParticleIndex))
 			{
-				if (Indices->InternalClusterUniqueId != INDEX_NONE)
+				const TUniquePtr<FParticle>& ChildGTParticle = GTParticles[ParticleIndex];
+				if (const FGTParticleIndices* Indices = GTParticleToIndices.Find(ChildGTParticle.Get()))
 				{
-					return FGeometryCollectionItemIndex::CreateInternalClusterItemIndex(Indices->InternalClusterUniqueId);
+					if (Indices->InternalClusterUniqueId != INDEX_NONE)
+					{
+						return FGeometryCollectionItemIndex::CreateInternalClusterItemIndex(Indices->InternalClusterUniqueId);
+					}
 				}
 			}
 		}
@@ -487,6 +508,10 @@ public:
 	CHAOS_API void ApplyBreakingAngularVelocity_External(FGeometryCollectionItemIndex ItemIndex, const FVector& AngularVelocity);
 	CHAOS_API void ApplyLinearVelocity_External(FGeometryCollectionItemIndex ItemIndex, const FVector& LinearVelocity);
 	CHAOS_API void ApplyAngularVelocity_External(FGeometryCollectionItemIndex ItemIndex, const FVector& AngularVelocity);
+	CHAOS_API void SetLinearDamping_External(float InDamping);
+	CHAOS_API void SetLinearDampingPerTransform_External(const TArray<int32>& TransformIndices, float InDamping);
+	CHAOS_API void SetAngularDamping_External(float InDamping);
+	CHAOS_API void SetAngularDampingPerTransform_External(const TArray<int32>& TransformIndices, float InDamping);
 
 	CHAOS_API void SetProxyDirty_External();
 
@@ -494,16 +519,25 @@ public:
 	CHAOS_API void SetNotifyBreakings_External(bool bNotify);
 	CHAOS_API void SetNotifyRemovals_External(bool bNotify);
 	CHAOS_API void SetNotifyCrumblings_External(bool bNotify, bool bIncludeChildren);
+	CHAOS_API void SetNotifyTrailings_External(bool bNotify);
 
 	CHAOS_API void SetNotifyGlobalBreakings_External(bool bNotify);
 	CHAOS_API void SetNotifyGlobalRemovals_External(bool bNotify);
 	CHAOS_API void SetNotifyGlobalCrumblings_External(bool bNotify, bool bIncludeChildren);
+	CHAOS_API void SetNotifyGlobalTrailings_External(bool bNotify);	
 
 	CHAOS_API float ComputeMaterialBasedDamageThreshold_Internal(Chaos::FPBDRigidClusteredParticleHandle& ClusteredParticle) const;
+
+	UE_INTERNAL CHAOS_API void FlushDirtyParticles(Chaos::FPBDRigidsSolver& Solver);
 
 	FProxyInterpolationBase* GetInterpolationData() { return InterpolationData.Get(); }
 	const FProxyInterpolationBase* GetInterpolationData() const { return InterpolationData.Get(); }
 
+	void ResetInterpolationData()
+	{
+		InterpolationData.Reset();
+	}
+	
 	enum class EReplicationMode: uint8
 	{
 		Unknown,
@@ -519,12 +553,26 @@ public:
 
 	struct FParticleCollisionFilterData
 	{
+		// These must be explicitly declared to get rid of deprecation warnings.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FParticleCollisionFilterData() = default;
+		FParticleCollisionFilterData(const FParticleCollisionFilterData&) = default;
+		FParticleCollisionFilterData(FParticleCollisionFilterData&&) = default;
+
+		FParticleCollisionFilterData& operator=(const FParticleCollisionFilterData&) = default;
+		FParticleCollisionFilterData& operator=(FParticleCollisionFilterData&&) = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		int32 ParticleIndex = INDEX_NONE;
 		bool bIsValid = false;
 		bool bQueryEnabled = false;
 		bool bSimEnabled = false;
+		UE_DEPRECATED(5.8, "Use ShapeFilterData and FilterInstanceData")
 		FCollisionFilterData QueryFilter;
+		UE_DEPRECATED(5.8, "Use ShapeFilterData and FilterInstanceData")
 		FCollisionFilterData SimFilter;
+		Chaos::Filter::FShapeFilterData ShapeFilterData;
+		Chaos::Filter::FInstanceData FilterInstanceData;
 	};
 
 	CHAOS_API void UpdatePerParticleFilterData_External(const TArray<FParticleCollisionFilterData>& Data);
@@ -651,6 +699,10 @@ protected:
 	CHAOS_API void SetGravityGroupIndex_Internal(int32 GravityGroupIndex);
 	CHAOS_API void SetOneWayInteractionLevel_Internal(int32 InOneWayInteractionLevel);
 	CHAOS_API void SetPhysicsMaterial_Internal(const Chaos::FMaterialHandle& MaterialHandle);
+	CHAOS_API void SetLinearDamping_Internal(float InDamping);
+	CHAOS_API void SetLinearDampingPerTransform_Internal(const TArray<int32>& TransformIndices, float InDamping);
+	CHAOS_API void SetAngularDamping_Internal(float InDamping);
+	CHAOS_API void SetAngularDampingPerTransform_Internal(const TArray<int32>& TransformIndices ,float InDamping);
 
 private:
 
@@ -731,6 +783,7 @@ private:
 	TArray<int32> FromParticleToTransformIndex;
 	TArray<int32> FromTransformToParticleIndex;
 	TBitArray<> EffectiveParticles;
+	TBitArray<> ParticlesToDirty;
 
 	// Game thread particles 
 	TArray<TUniquePtr<FParticle>> GTParticles;
@@ -748,8 +801,8 @@ private:
 	TMap<int32, TArray<int32>> InternalClusterUniqueIdxToChildrenTransformIndices;
 
 	// These are read on both threads and should not be changed
-	const FCollisionFilterData SimFilter;
-	const FCollisionFilterData QueryFilter;
+	Chaos::Filter::FShapeFilterData ShapeFilterData;
+	Chaos::Filter::FInstanceData ShapeInstanceData;
 
 	// todo(chaos): Remove this and move to a cook time approach of the SM data based on the GC property
 	FCreateTraceCollisionGeometryCallback CreateTraceCollisionGeometryCallback;
@@ -793,6 +846,12 @@ public:
 			InterpolationData = MakeUnique<ErrorDataType>(InterpolationData.Get()->GetPullDataInterpIdx_External(), InterpolationData.Get()->GetInterpChannel_External());
 		}
 
+		return static_cast<ErrorDataType*>(InterpolationData.Get());
+	}
+	
+	template<typename ErrorDataType>
+	const ErrorDataType* GetErrorInterpolationData() const
+	{
 		return static_cast<ErrorDataType*>(InterpolationData.Get());
 	}
 

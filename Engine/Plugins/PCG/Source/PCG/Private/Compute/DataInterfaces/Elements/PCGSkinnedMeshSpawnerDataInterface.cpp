@@ -81,7 +81,7 @@ void UPCGSkinnedMeshSpawnerDataInterface::GetSupportedInputs(TArray<FShaderFunct
 		.AddParam(EShaderFundamentalType::Uint); // InPrimitiveIndex
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetPrimitiveIndexFromStringKey"))
+		.SetName(TEXT("SMSpawner_GetPrimitiveIndexFromPrimitiveId"))
 		.AddReturnType(EShaderFundamentalType::Uint) // Primitive index
 		.AddParam(EShaderFundamentalType::Int); // InMeshPathStringKey
 
@@ -93,6 +93,22 @@ void UPCGSkinnedMeshSpawnerDataInterface::GetSupportedInputs(TArray<FShaderFunct
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("SMSpawner_GetSelectedMeshAttributeId"))
 		.AddReturnType(EShaderFundamentalType::Uint); // Attribute id to output mesh path string key to
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("SMSpawner_GetNumCullingCells"))
+		.AddReturnType(EShaderFundamentalType::Int, 3);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("SMSpawner_GetNumCullingCellsTotal"))
+		.AddReturnType(EShaderFundamentalType::Int);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("SMSpawner_GetBoundsMin"))
+		.AddReturnType(EShaderFundamentalType::Float, 3);
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("SMSpawner_GetBucketExtent"))
+		.AddReturnType(EShaderFundamentalType::Float);
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGSkinnedMeshSpawnerDataInterfaceParameters,)
@@ -172,7 +188,7 @@ void UPCGSkinnedMeshSpawnerDataInterface::GetHLSL(FString& OutHLSL, FString cons
 		"	return {DataInterfaceName}_PrimitiveStringKeys[InPrimitiveIndex];\n"
 		"}\n"
 		"\n"
-		"uint SMSpawner_GetPrimitiveIndexFromStringKey_{DataInterfaceName}(int InMeshPathStringKey)\n"
+		"uint SMSpawner_GetPrimitiveIndexFromPrimitiveId_{DataInterfaceName}(int InMeshPathStringKey)\n"
 		"{\n"
 		"	for (uint Index = 0; Index < {DataInterfaceName}_NumPrimitives; ++Index)\n"
 		"	{\n"
@@ -193,6 +209,28 @@ void UPCGSkinnedMeshSpawnerDataInterface::GetHLSL(FString& OutHLSL, FString cons
 		"int SMSpawner_GetSelectedMeshAttributeId_{DataInterfaceName}()\n"
 		"{\n"
 		"	return -1; \n" // Not currently supported by skinned mesh spawner node. Stubbed here so that single spawner usf can be used.
+		"}\n"
+		"\n"
+		// todo_pcg: Culling cell functions are not implemented for the skinned mesh spawner. Stubs return the
+		// 'no culling' defaults so that the if (NumCullingCellsTotal > 1) block in the USF is skipped.
+		"int3 SMSpawner_GetNumCullingCells_{DataInterfaceName}()\n"
+		"{\n"
+		"	return int3(1, 1, 1);\n"
+		"}\n"
+		"\n"
+		"int SMSpawner_GetNumCullingCellsTotal_{DataInterfaceName}()\n"
+		"{\n"
+		"	return 1;\n"
+		"}\n"
+		"\n"
+		"float3 SMSpawner_GetBoundsMin_{DataInterfaceName}()\n"
+		"{\n"
+		"	return float3(0, 0, 0);\n"
+		"}\n"
+		"\n"
+		"float SMSpawner_GetBucketExtent_{DataInterfaceName}()\n"
+		"{\n"
+		"	return 0.0;\n"
 		"}\n\n"
 	), TemplateArgs);
 }
@@ -241,8 +279,8 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(U
 	const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data);
 	const UPCGMetadata* AnalysisMetadata = AnalysisResultsData ? AnalysisResultsData->ConstMetadata() : nullptr;
 
-	const FPCGMetadataAttributeBase* AnalysisValueAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGCountUniqueAttributeValuesConstants::ValueAttributeName) : nullptr;
-	const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName) : nullptr;
+	const FPCGMetadataAttributeBase* AnalysisValueAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGAttributeAnalysisKernelConstants::ValueAttributeName) : nullptr;
+	const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGAttributeAnalysisKernelConstants::ValueCountAttributeName) : nullptr;
 
 	if (AnalysisValueAttributeBase && AnalysisValueAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id &&
 		AnalysisCountAttributeBase && AnalysisCountAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id)
@@ -262,11 +300,11 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(U
 	}
 	else
 	{
-		UE_LOG(LogPCG, Warning, TEXT("No analysis data received by static mesh spawner kernel, worst case instance allocations will be made."));
+		UE_LOGF(LogPCG, Warning, "No analysis data received by static mesh spawner kernel, worst case instance allocations will be made.");
 
 		if (InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
 		{
-			UE_LOG(LogPCG, Error, TEXT("Data was not read back."));
+			UE_LOGF(LogPCG, Error, "Data was not read back.");
 		}
 
 		return true;
@@ -370,7 +408,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 
 		for (const FPCGSoftSkinnedMeshComponentDescriptor& PrimitiveDescriptor : PrimitiveDescriptors)
 		{
-			UE_LOG(LogPCG, Verbose, TEXT("Request '%s' to load."), *PrimitiveDescriptor.SkinnedAsset.ToString());
+			UE_LOGF(LogPCG, Verbose, "Request '%ls' to load.", *PrimitiveDescriptor.SkinnedAsset.ToString());
 
 			PrimitiveDescriptor.SkinnedAsset.LoadAsync({});
 		}
@@ -389,7 +427,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 		{
 			if (PrimitiveDescriptor.SkinnedAsset.IsPending())
 			{
-				UE_LOG(LogPCG, Verbose, TEXT("Waiting for '%s' to load."), *PrimitiveDescriptor.SkinnedAsset.ToString());
+				UE_LOGF(LogPCG, Verbose, "Waiting for '%ls' to load.", *PrimitiveDescriptor.SkinnedAsset.ToString());
 
 				return false;
 			}
@@ -458,7 +496,7 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 
 	const UPCGSkinnedMeshSpawnerSettings* Settings = CastChecked<UPCGSkinnedMeshSpawnerSettings>(GetProducerKernel()->GetSettings());
 
-	AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTargetActor(nullptr);
+	AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTypedExecutionTarget<AActor>();
 	if (!ensure(Settings->MeshSelectorParameters) || !ensure(TargetActor))
 	{
 		return;
@@ -627,7 +665,7 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 	Primitives.PrimitiveMeshBounds = PrimitiveMeshBounds;
 
 	// Useful for debugging instance counts.
-	//UE_LOG(LogPCG, Log, TEXT("Input points %d, total instance count %d (+ %.2f%%)"), TotalInputPointCount, Primitives.NumInstancesAllPrimitives, (float(Primitives.NumInstancesAllPrimitives - TotalInputPointCount) / TotalInputPointCount) * 100.0f);
+	//UE_LOGF(LogPCG, Log, "Input points %d, total instance count %d (+ %.2f%%)", TotalInputPointCount, Primitives.NumInstancesAllPrimitives, (float(Primitives.NumInstancesAllPrimitives - TotalInputPointCount) / TotalInputPointCount) * 100.0f);
 }
 
 bool UPCGSkinnedMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, UPCGDataBinding* InBinding)
@@ -639,7 +677,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext,
 
 	const UPCGSkinnedMeshSpawnerSettings* Settings = CastChecked<UPCGSkinnedMeshSpawnerSettings>(GetProducerKernel()->GetSettings());
 
-	AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTargetActor(nullptr);
+	AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTypedExecutionTarget<AActor>();
 	if (!ensure(TargetActor))
 	{
 		return true;

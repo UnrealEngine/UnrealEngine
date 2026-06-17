@@ -16,12 +16,12 @@ ONLINESUBSYSTEM_API DECLARE_LOG_CATEGORY_EXTERN(LogOnlinePurchase, Log, All);
 
 #define UE_LOG_ONLINE_PURCHASE(Verbosity, Format, ...) \
 { \
-	UE_LOG(LogOnlinePurchase, Verbosity, TEXT("%s%s"), ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
+	UE_LOGF(LogOnlinePurchase, Verbosity, "%ls%ls", ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
 }
 
 #define UE_CLOG_ONLINE_PURCHASE(Conditional, Verbosity, Format, ...) \
 { \
-	UE_CLOG(Conditional, LogOnlinePurchase, Verbosity, TEXT("%s%s"), ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
+	UE_CLOGF(Conditional, LogOnlinePurchase, Verbosity, "%ls%ls", ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
 }
 
 /**
@@ -236,6 +236,11 @@ DECLARE_DELEGATE_TwoParams(FOnPurchaseRedeemCodeComplete, const FOnlineError& /*
 DECLARE_DELEGATE_OneParam(FOnQueryReceiptsComplete, const FOnlineError& /*Result*/);
 
 /**
+ * Delegate called when the information dialog shows and completes
+ */
+DECLARE_DELEGATE_OneParam(FOnShowAlternativeBillingInformationDialogComplete, const FOnlineError& /*Result*/);
+
+/**
 * Delegate called when receipt validation completes
 */
 DECLARE_DELEGATE_TwoParams(FOnFinalizeReceiptValidationInfoComplete, const FOnlineError& /*Result*/, const FString& /*ValidationInfo*/);
@@ -247,21 +252,39 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnUnexpectedPurchaseReceipt, const FUniqueN
 typedef FOnUnexpectedPurchaseReceipt::FDelegate FOnUnexpectedPurchaseReceiptDelegate;
 
 /**
+* If the underlying store supports it,
+* delegate which is executed when external purchase token request completes
+*/
+DECLARE_DELEGATE_TwoParams(FOnRequestExternalPurchaseTokenComplete, bool /*bWasSuccessful*/, FString /*Output*/);
+
+
+/**
  * IOnlinePurchase - Interface for IAP (In App Purchases) services
  */
 class IOnlinePurchase
 {
 public:
-	virtual ~IOnlinePurchase() {}
+	virtual ~IOnlinePurchase() = default;
 
 	/**
-	 * Determine if user is allowed to purchase from store 
+	 * Determine if user is allowed to purchase on this platform from a policy or permission perspective
 	 *
 	 * @param UserId user initiating the request
 	 *
-	 * @return true if user can make a purchase
+	 * @return true if user is allowed to make a purchase
 	 */
 	virtual bool IsAllowedToPurchase(const FUniqueNetId& UserId) = 0;
+
+	/**
+	 * Determine if user is allowed to purchase from store on this platform from a policy or permission perspective
+	 *
+	 * @param UserId user initiating the request
+	 * 
+	 * @param Error an error result indicating why the the user isn't allowed when relevant and available.
+	 *
+	 * @return true if user is allowed to make a purchase
+	 */
+	virtual bool IsAllowedToPurchase(const FUniqueNetId& UserId, FOnlineError& Error) = 0;
 
 	/**
 	 * Initiate the checkout process for purchasing offers via payment
@@ -334,6 +357,21 @@ public:
 
 	virtual void FinalizeReceiptValidationInfo(const FUniqueNetId& UserId, FString& InReceiptValidationInfo, const FOnFinalizeReceiptValidationInfoComplete& Delegate) = 0;
 
+	/**
+	 * If the underlying IAP service requires an informational dialog to be shown, show it and trigger 
+	 * the delegate on completion with the status
+	 * @param Delegate completion callback (guaranteed to be called)
+	 */
+	virtual void ShowAlternativeBillingInformationDialog(const FOnShowAlternativeBillingInformationDialogComplete& Delegate) {}
+
+	
+	/**
+	* If the underlying IAP service supports external purchase tokens, request external purchase token
+	*
+	* @param Delegate completion callback
+	*/
+	virtual void RequestExternalPurchaseToken(const FOnRequestExternalPurchaseTokenComplete& Delegate) const { Delegate.ExecuteIfBound(false, ""); }
+	
 	/**
 	 * Delegate fired when the local system tells us of a new completed purchase we may not have initiated in-game.
 	 * Use this to know about new pending receipts in instances the local client did not start a purchase,

@@ -75,6 +75,9 @@ public:
 	MOVIESCENE_API UMovieSceneEntitySystem(const FObjectInitializer& ObjInit);
 	MOVIESCENE_API ~UMovieSceneEntitySystem();
 
+	/** Called after all the module loading phases are complete. */
+	static void StaticInitialize();
+
 	/**
 	 * Creates a relationship between the two system types that ensures any systems of type UpstreamSystemType always execute before DownstreamSystemType if they are both present
 	 *

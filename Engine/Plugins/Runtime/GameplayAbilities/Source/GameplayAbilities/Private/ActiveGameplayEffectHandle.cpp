@@ -5,40 +5,51 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ActiveGameplayEffectHandle)
 
-namespace GlobalActiveGameplayEffectHandles
+namespace
 {
-	static TMap<FActiveGameplayEffectHandle, TWeakObjectPtr<UAbilitySystemComponent>>	Map;
+	static int32 GetNextActiveGEHandleID()
+	{
+		static int32 GHandleID = 0;
+		int32 NewHandleID = ++GHandleID;
+		if (GHandleID < 1)
+		{
+			GHandleID = 1;
+		}
+
+		return NewHandleID;
+	}
 }
 
-void FActiveGameplayEffectHandle::ResetGlobalHandleMap()
+FActiveGameplayEffectHandle::FActiveGameplayEffectHandle(UAbilitySystemComponent* InOwningASC)
+	: WeakOwningASC(InOwningASC)
+	, Handle(GetNextActiveGEHandleID())
+	, bPassedFiltersAndWasExecuted(true)
 {
-	GlobalActiveGameplayEffectHandles::Map.Reset();
+}
+
+FActiveGameplayEffectHandle FActiveGameplayEffectHandle::GetInstantExecutedHandle()
+{
+	FActiveGameplayEffectHandle InstantGEHandle;
+	InstantGEHandle.bPassedFiltersAndWasExecuted = true;
+
+	return InstantGEHandle;
 }
 
 FActiveGameplayEffectHandle FActiveGameplayEffectHandle::GenerateNewHandle(UAbilitySystemComponent* OwningComponent)
 {
-	static int32 GHandleID=0;
-	FActiveGameplayEffectHandle NewHandle(GHandleID++);
-
-	TWeakObjectPtr<UAbilitySystemComponent> WeakPtr(OwningComponent);
-
-	GlobalActiveGameplayEffectHandles::Map.Add(NewHandle, WeakPtr);
-
-	return NewHandle;
+	return FActiveGameplayEffectHandle(OwningComponent);
 }
 
 UAbilitySystemComponent* FActiveGameplayEffectHandle::GetOwningAbilitySystemComponent() const
 {
-	TWeakObjectPtr<UAbilitySystemComponent>* Ptr = GlobalActiveGameplayEffectHandles::Map.Find(*this);
-	if (Ptr)
+	if (UAbilitySystemComponent* OwningASC = WeakOwningASC.Get())
 	{
-		return Ptr->Get();
+		// Check if this ActiveGE is still valid.  Note: This will fail if PendingRemove is true
+		if (const FActiveGameplayEffect* ActiveGE = OwningASC->GetActiveGameplayEffect(*this))
+		{
+			return OwningASC;
+		}
 	}
 
 	return nullptr;
-}
-
-void FActiveGameplayEffectHandle::RemoveFromGlobalMap()
-{
-	GlobalActiveGameplayEffectHandles::Map.Remove(*this);
 }

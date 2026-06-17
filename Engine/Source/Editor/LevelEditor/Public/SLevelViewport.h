@@ -33,7 +33,7 @@ class ILevelEditor;
 class SActionableMessageViewportWidget;
 class SActorPreview;
 class SCaptureRegionWidget;
-class SGameLayerManager;
+class SDebugCanvas;
 class UFoliageType;
 enum class EMapChangeType : uint8;
 enum ELabelAnchorMode : int;
@@ -524,6 +524,16 @@ protected:
 	UE_API virtual EVisibility OnGetViewportContentVisibility() const override;
 	UE_API virtual EVisibility OnGetFocusedViewportIndicatorVisibility() const override;
 	UE_API virtual void BindCommands() override;
+
+	/** SWidget Interface */
+	UE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
+	UE_API virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	/** End of SWidget interface */
+	
 private:
 	/** Flag to know if we need to update the previews which is handled in the tick. */
 	bool bNeedToUpdatePreviews;
@@ -715,15 +725,6 @@ private:
 	 */
 	UE_API void GetAssetsFromDrag(const FDragDropEvent& DragDropEvent, TArray<FAssetData>& AssetDataArray);
 
-	/** SWidget Interface */
-	UE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
-	UE_API virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	UE_API virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
-	UE_API virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	UE_API virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
-	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
-	/** End of SWidget interface */
-
 	/**
 	 * Bound event Triggered via FLevelViewportCommands::ApplyMaterialToActor, attempts to apply a material selected in the content browser
 	 * to an actor being hovered over in the Editor viewport.
@@ -896,17 +897,18 @@ private:
 	/** Updates the real-time overrride applied to the viewport */
 	UE_API void OnPerformanceSettingsChanged(UObject* Obj, struct FPropertyChangedEvent& ChangeEvent);
 
+	/** Called when the user wants to enable or disable editor shortcuts when PIE is active. */
+	UE_API void OnToggleEditorShortcutsInPIE();
+
+	/** Called to determine when editor shortcuts in PIE is active. */
+	UE_API bool IsEditorShortcutsEnabledInPIE();
+
 private:
 	/** Tab which this viewport is located in */
 	TWeakPtr<class FLevelViewportLayout> ParentLayout;
 
 	/** Pointer to the parent level editor for this viewport */
 	TWeakPtr<ILevelEditor> ParentLevelEditor;
-
-	/** Viewport overlay widget exposed to game systems when running play-in-editor */
-	TSharedPtr<SOverlay> PIEViewportOverlayWidget;
-
-	TSharedPtr<SGameLayerManager> GameLayerManager;
 
 	/** Viewport horizontal box used internally for drawing actor previews on top of the level viewport */
 	TSharedPtr<SHorizontalBox> ActorPreviewHorizontalBox;
@@ -919,6 +921,9 @@ private:
 	 * If this is valid there is a pie viewport and this is the previous level viewport scene viewport 
 	 */
 	TSharedPtr<class FSceneViewport> InactiveViewport;
+
+	/** Debug canvas overlay for editor (non-PIE) mode; swapped out for SGameLayerManager during PIE */
+	TSharedPtr<SDebugCanvas> EditorDebugCanvas;
 
 	/**
 	 * When in PIE this will contain the editor content for the viewport widget (toolbar). It was swapped

@@ -15,6 +15,7 @@
 #include "AvaShapeDynMeshBase.generated.h"
 
 class AAvaShapeActor;
+class FTSTicker;
 class UDynamicMeshComponent;
 class UStaticMesh;
 struct FAvaShapeParametricMaterial;
@@ -31,10 +32,11 @@ class UAvaShapeDynamicMeshBase
 {
 	GENERATED_BODY()
 
+	friend class AAvaShapeActor;
 	friend class FAvaDynMeshBaseDetailCustomization;
 	friend class FAvaMeshesDetailCustomization;
 	friend class FAvaShapeDynamicMeshVisualizer;
-	friend class AAvaShapeActor;
+	friend class UAvaShapeBuildSystem;
 
 public:
 	static constexpr float MinSizeValue = UE_SMALL_NUMBER;
@@ -221,7 +223,15 @@ public:
 	AVALANCHESHAPES_API TSet<int32> GetMeshesIndexes() const;
 
 	/** find a registered mesh and gets a pointer to it */
-	FAvaShapeMeshData* GetMeshData(int32 MeshIndex);
+	AVALANCHESHAPES_API FAvaShapeMeshData* GetMeshData(int32 InMeshIndex);
+
+	/** find a registered mesh and gets a pointer to it */
+	const FAvaShapeMeshData* GetMeshData(int32 InMeshIndex) const;
+
+	const TMap<int32, FAvaShapeMeshData>& GetMeshDatas() const
+	{
+		return MeshDatas;
+	}
 
 	// apply scale, offset, rotation on dynamic mesh section
 	bool ApplyUVsTransform(FAvaShapeMesh& InMesh, FAvaShapeMaterialUVParameters& InParams, FVector2D ShapeSize, FVector2D UVFixOffset, float UVFixRotation = 0.f);
@@ -369,8 +379,31 @@ protected:
 	/** Flag a mesh section dirty to regenerate it */
 	void MarkMeshDirty(int32 MeshIndex);
 
-	// Takes all dirty flags, regenerate whatever is needed and updates the DMC, called by RunUpdate or RequireUpdate
-	void UpdateMesh();
+	/**
+	 * Determines whether shape mesh can be done from a different thread.
+	 * All built-in meshes are safe to build in a different thread. This virtual would need to be overriden for any derived class that ensures thread safety.
+	 */
+	virtual bool CanUpdateMeshInAnyThread() const
+	{
+		return false;
+	}
+
+	struct FMeshUpdateContext
+	{
+		/** Determines whether the update is taking place in parallel (potentially not the game thread) */
+		bool bParallel = false;
+	};
+	/** Takes all dirty flags, regenerate whatever is needed and updates the DMC, called by RunUpdate or RequireUpdate */
+	void UpdateMesh(const FMeshUpdateContext& InUpdateContext);
+
+	/** Offsets actor to account for the mesh generated location */
+	void OffsetActorToAlign();
+
+	/** Part of update flow that can only be performed safely on the game thread. Should be called before UpdateMesh_AnyThread */
+	void PreUpdateMesh();
+
+	/** Part of update flow that can only be performed safely on the game thread. Should be called after UpdateMesh_AnyThread */
+	void PostUpdateMesh();
 
 	/** Pushed mesh section data updates to dynamic mesh and creates/updates geometry data */
 	void ApplyMeshSectionChanges();
@@ -411,8 +444,8 @@ protected:
 	TArray<FAvaSnapPoint> LocalSnapPoints;
 
 private:
-	/** find a registered mesh and gets a const pointer to it */
-	const FAvaShapeMeshData* GetMeshData(int32 MeshIndex) const;
+	/** Gets the ticker to use for shapes */
+	FTSTicker& GetTicker() const;
 
 	FAvaShapeMesh* GetMesh(int32 MeshIndex);
 
@@ -454,8 +487,8 @@ private:
 	// used to quickly restore mesh that has been modified after OnMeshUpdateFinished was called (eg extrude, masking)
 	TOptional<UE::Geometry::FDynamicMesh3> CachedMesh;
 
-	// only change this value from the base class to avoid thread lock, use RunUpdate() or RequireUpdate()
-	std::atomic<EAvaDynamicMeshUpdateState> MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpToDate;
+	/** the context while mesh is being built */
+	TOptional<FMeshUpdateContext> MeshUpdateContext;
 
 	/** Do not access directly use getter to load it if nullptr */
 	TWeakObjectPtr<UDynamicMeshComponent> CachedComponent;
@@ -468,6 +501,9 @@ private:
 	UPROPERTY()
 	TMap<int32, FAvaShapeMeshData> NonGizmoMeshData;
 #endif
+
+	// only change this value from the base class to avoid thread lock, use RunUpdate() or RequireUpdate()
+	EAvaDynamicMeshUpdateState MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpToDate;
 
 	bool bHasNewMeshRegenWorldLocation;
 

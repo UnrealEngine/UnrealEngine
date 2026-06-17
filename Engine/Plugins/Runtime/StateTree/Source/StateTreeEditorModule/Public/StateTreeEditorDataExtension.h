@@ -23,11 +23,35 @@ class UStateTreeEditorDataExtension : public UObject
 	GENERATED_BODY()
 
 public:
+	/**
+	 * Validates and applies the editor data extension restrictions on the state tree owned by the extension.
+	 * This is before the engine validation. The Schema and EditorData will be correctly set.
+	 * You are allowed to modify the editor data.
+	 */
+	virtual void PreValidate()
+	{
+	}
+
+	/**
+	 * Validates and applies the editor data extension restrictions on the state tree owned by the extension.
+	 * Also serves as the "safety net" of fixing up editor data following an editor operation.
+	 * You are allowed to modify the editor data.
+	 */
+	virtual void Validate()
+	{
+	}
+
+	/**
+	 * Handled after the asset had properly compiled its public and internal data.
+	 * You are allowed to modify the state tree.
+	 * You should not modify the editor data. It might create an infinite loop.
+	 */
 	virtual bool HandlePostInternalCompile(const UE::StateTree::Compiler::FPostInternalContext& Context)
 	{
 		return true;
 	}
 
+	/** Customize the detail view for the selected state. */
 	virtual void CustomizeDetails(TNonNullPtr<UStateTreeState> State, IDetailLayoutBuilder& DetailBuilder)
 	{
 	}

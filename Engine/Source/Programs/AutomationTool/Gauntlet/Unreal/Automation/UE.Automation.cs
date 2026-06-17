@@ -9,6 +9,7 @@ using System.Linq;
 using UnrealBuildTool;
 using EpicGames.Core;
 using Log = Gauntlet.Log;
+using Gauntlet.Report;
 
 namespace UE
 {
@@ -222,6 +223,17 @@ namespace UE
 
 			string AutomationTestArgument = string.Format("RunTest {0};", RunTest);
 
+			if (!string.IsNullOrEmpty(TagFilter))
+			{
+				AutomationTestArgument = $"ApplyTagFilter {TagFilter};{AutomationTestArgument}";
+			}
+
+			bool bAllowZeroTestResults = Globals.Params.ParseParam("AllowZeroTestResults");
+			if (bAllowZeroTestResults)
+			{
+				AutomationTestArgument = $"AllowZeroTestResults;{AutomationTestArgument}";
+			}
+
 			// if this is not attended then we'll quit the editor after the tests and disable any user interactions
 			if (this.Attended == false)
 			{
@@ -270,7 +282,7 @@ namespace UE
 				// These are flags that are required only on the main role that is going to execute the tests. ie raytracing is required only on the client or if it is an editor test.
 				if (RayTracing)
 				{
-					AppConfig.CommandLine += " -dpcvars=r.RayTracing=1,r.SkinCache.CompileShaders=1,r.Lumen.HardwareRayTracing=1";
+					AppConfig.CommandLine += " -dpcvars=r.RayTracing=1,r.Lumen.HardwareRayTracing=1";
 				}
 				else
 				{
@@ -368,12 +380,6 @@ namespace UE
 					.Select(LogName => LogName + " Verbose"));
 				AppConfig.CommandLine += string.Format(" -LogCmds=\"{0}\"", LogCmdsString);
 			}
-
-			if (!string.IsNullOrEmpty(TagFilter))
-			{
-				AppConfig.CommandLine += string.Format(" -ExecCmds=\"Automation SetTagFilter {0}\"", TagFilter);
-			}
-
 		}
 	}
 
@@ -498,29 +504,58 @@ namespace UE
 		}
 
 		/// <summary>
-		/// Override the Suite by RunTest if it is a Group
+		/// Override the Suite by GroupName if RunTest is a Group
 		/// </summary>
 		public override string Suite
 		{
 			get
 			{
-				string BaseSuite = base.Suite;
+				if (GroupName != null)
+				{
+					return GroupName;
+				}
+
 				if (GetCachedConfiguration() is AutomationTestConfig AutomationConfig)
 				{
 					if (!string.IsNullOrEmpty(AutomationConfig.RunTest))
 					{
 						// try to get a usefull identification token
-						int StartPos = AutomationConfig.RunTest.ToLower().StartsWith("group:") ? 6 : AutomationConfig.RunTest.LastIndexOf('.') + 1;
-						BaseSuite = AutomationConfig.RunTest.Substring(StartPos);
-						if (string.IsNullOrEmpty(BaseSuite))
+						int StartPos = AutomationConfig.RunTest.LastIndexOf('.') + 1;
+						string TestName = AutomationConfig.RunTest.Substring(StartPos);
+						if (!string.IsNullOrEmpty(TestName))
 						{
-							// get the token before if the first one is empty
-							BaseSuite = AutomationConfig.RunTest.Substring(0, StartPos - 1).Substring(AutomationConfig.RunTest.LastIndexOf('.', StartPos - 2) + 1);
+							return TestName;
+						}
+						// get the token before if the first one is empty
+						else if (StartPos > 1)
+						{
+							return AutomationConfig.RunTest.Substring(0, StartPos - 1).Substring(AutomationConfig.RunTest.LastIndexOf('.', StartPos - 2) + 1);
 						}
 					}
 				}
 
-				return BaseSuite;
+				return base.Suite;
+			}
+		}
+
+		/// <summary>
+		/// The test group name if any from the command line arguments
+		/// </summary>
+		protected virtual string GroupName
+		{
+			get
+			{
+				// try to get the group name from the test config by parsing the Runtest command line argument.
+				if (GetCachedConfiguration() is AutomationTestConfig AutomationConfig)
+				{
+					if (!string.IsNullOrEmpty(AutomationConfig.RunTest) && AutomationConfig.RunTest.StartsWith("group:", StringComparison.OrdinalIgnoreCase))
+					{
+						int StartPos = ("group:").Length;
+						return AutomationConfig.RunTest.Substring(StartPos);
+					}
+				}
+
+				return null;
 			}
 		}
 
@@ -556,6 +591,16 @@ namespace UE
 				return string.Format("{0}({1})", Base, Suite);
 			}
 		}
+
+		/* Provide test metadata context for test reporting */
+		/// <inheritdoc/>
+		protected override TestHarness TestHarness => TestHarness.UEFunctionalTest;
+		/// <inheritdoc/>
+		protected override TestTeam TestTeam => GroupName != null ? new TestTeam(GroupName) : null;
+		/// <inheritdoc/>
+		protected override TestProfile TestProfile => TestProfile.Functional;
+		/// <inheritdoc/>
+		protected override string TestIntent => GroupName != null ? $"Run functional tests from {Context.BuildInfo.ProjectName} {GroupName} suite" : null;
 
 		/// <summary>
 		/// Called when a test is starting
@@ -613,8 +658,19 @@ namespace UE
 		/// </summary>
 		public override void TickTest()
 		{
-			// We are primarily interested in what the editor is doing
-			var AppInstance = TestInstance.EditorApp;
+			IAppInstance AppInstance = null;
+			
+			// If we have only one Client running without Editor
+			if (TestInstance.EditorApp == null && TestInstance.ClientApps.Length == 1)
+			{
+				AppInstance = TestInstance.ClientApps[0];
+			}
+			else
+			{
+				// We are primarily interested in what the editor is doing
+				AppInstance = TestInstance.EditorApp;
+			}
+
 			if (LogReader == null)
 			{
 				LogReader = new UnrealLogStreamParser(AppInstance.GetLogBufferReader());
@@ -716,7 +772,7 @@ namespace UE
 		/// <param name="JsonTestPassResults"></param>
 		private void UpdateTestStateOnCriticalFailure(UnrealAutomatedTestPassResults JsonTestPassResults)
 		{
-			bool HasTimeout = RoleResults != null && RoleResults.Where(R => R.ProcessResult == UnrealProcessResult.TimeOut).Any();
+			bool HasSessionTimeout = RoleResults != null && RoleResults.Where(R => R.ProcessResult == UnrealProcessResult.TimeOut).Any();
 			string HordeArtifactPath = GetCachedConfiguration().HordeArtifactPath;
 			var MainRole = GetCachedConfiguration().GetMainRequiredRole();
 			// Get any critical error and push it to json report and resave it.
@@ -743,9 +799,14 @@ namespace UE
 				if (!String.IsNullOrEmpty(LastTestInProgress.TestDisplayName))
 				{
 					string ErrorMessage = null;
-					if (HasTimeout)
+					if (HasSessionTimeout)
 					{
-						ErrorMessage = String.Format("Session reached timeout after {0} seconds.", MaxDuration);
+						ErrorMessage = String.Format("Session reached timeout after {0:0.00} minutes.", MaxDuration / 60);
+					}
+					else if (GetTestResult() == TestResult.TimedOut)
+					{
+						// No log acitivity observer, but we might have still unrun tests.
+						ErrorMessage = String.Format("No activity observed in last {0:0.00} minutes. Test aborted.", IdleTimeoutSec / 60);
 					}
 					else
 					{
@@ -810,7 +871,7 @@ namespace UE
 					{
 						if (!String.IsNullOrEmpty(ErrorMessage))
 						{
-							LastTestInProgress.AddError(ErrorMessage, !HasTimeout && FatalError != null);
+							LastTestInProgress.AddError(ErrorMessage, !HasSessionTimeout && FatalError != null);
 						}
 						if (!CanRetry() || JsonTestPassResults.NotRun == 0)
 						{
@@ -859,7 +920,7 @@ namespace UE
 			{
 				// The test pass did not run at all
 				Log.Verbose("Found not-run tests: {Count}", JsonTestPassResults.NotRun);
-				if ((GetCachedConfiguration() is AutomationTestConfig Config) && Config.ResumeOnCriticalFailure && !HasTimeout)
+				if ((GetCachedConfiguration() is AutomationTestConfig Config) && Config.ResumeOnCriticalFailure && !HasSessionTimeout)
 				{
 					// Reschedule test to resume from last 'in-process' test.
 					if (SetToRetryIfPossible())
@@ -900,7 +961,7 @@ namespace UE
 						JsonTestPassResults.WriteToJson();
 					}
 				}
-				else if (HasTimeout)
+				else if (HasSessionTimeout)
 				{
 					// Adding a note to the report about why the not-run are not going to be run
 					string Message = string.Format("Session reached timeout after {0} seconds.", MaxDuration);
@@ -973,9 +1034,19 @@ namespace UE
 					// If no tests were run then that's a failure (possibly a bad RunTest argument?)
 					if (TestResults == null || TestResults.Tests.Count == 0)
 					{
-						ExitReason = "No tests were executed!";
-						ExitCode = -1;
-						return UnrealProcessResult.InitializationFailure;
+						bool bAllowZeroTestResults = Globals.Params.ParseParam("AllowZeroTestResults");
+						if (bAllowZeroTestResults)
+						{
+							ExitReason = "No tests were executed, but AllowZeroTestResults is set, so treating this as a success.";
+							ExitCode = 0;
+							return UnrealProcessResult.ExitOk;
+						}
+						else
+						{
+							ExitReason = "No tests were executed!";
+							ExitCode = -1;
+							return UnrealProcessResult.InitializationFailure;
+						}
 					}
 				}
 			}
@@ -1072,6 +1143,8 @@ namespace UE
 		{
 			base.LogTestSummaryHeader();
 
+			bool bAllowZeroTestResults = Globals.Params.ParseParam("AllowZeroTestResults");
+
 			// Everything we need is in the editor artifacts
 			var EditorRole = RoleResults.Where(R => R.Artifacts.SessionRole.RoleType.IsEditor()).FirstOrDefault();
 
@@ -1098,8 +1171,16 @@ namespace UE
 				{
 					if (AllTests.Count == 0)
 					{
-						Log.Error(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed.");
-						Log.Info("");
+						if (bAllowZeroTestResults)
+						{
+							Log.Warning(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed, check the test filter.");
+							Log.Info("");
+						}
+						else
+						{
+							Log.Error(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed.");
+							Log.Info("");
+						}
 					}
 					else if (FailedTests.Count > 0 || IncompleteTests.Count > 0)
 					{
@@ -1144,7 +1225,15 @@ namespace UE
 				{
 					if (AllTests.Count == 0)
 					{
-						Log.Error(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed.");
+						if (bAllowZeroTestResults)
+						{
+							Log.Warning(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed - confirm with test filter.");
+							Gauntlet.Horde.UpdateStepMessage(Gauntlet.Horde.GauntletHordeStepMessage.ZeroTestsRun);
+						}
+						else
+						{
+							Log.Error(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed.");
+						}
 
 						IEnumerable<UnrealTestEvent> Errors = TestNodeEvents.Where(E => E.IsError).Distinct();
 						IEnumerable<UnrealTestEvent> Warnings = TestNodeEvents.Where(E => E.IsWarning).Distinct();
@@ -1153,7 +1242,14 @@ namespace UE
 							Log.Info("   See log above for details.");
 							foreach (var Error in Errors.Take(MaxEventsDisplayPerTest))
 							{
-								Log.Error(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, "    " + Error.Summary);
+								if (bAllowZeroTestResults)
+								{
+									Log.Warning(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, "    " + Error.Summary);
+								}
+								else
+								{
+									Log.Error(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, "    " + Error.Summary);
+								}
 							}
 							NotifyMoreIfNeeded(Errors);
 							foreach (var Warning in Warnings.Take(MaxEventsDisplayPerTest))

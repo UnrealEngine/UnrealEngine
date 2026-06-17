@@ -12,6 +12,11 @@
 #include "WorldTransientFolders.h"
 #include "WorldFolders.generated.h"
 
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+}
+
 DECLARE_LOG_CATEGORY_EXTERN(LogWorldFolders, Log, All)
 
 USTRUCT()
@@ -34,68 +39,64 @@ struct FActorPlacementFolder
 {
 	GENERATED_BODY()
 
+	UE_INTERNAL
 	UPROPERTY()
 	FName Path;
 
+	UE_INTERNAL
 	UPROPERTY()
 	TWeakObjectPtr<UObject> RootObjectPtr;
 	
+	UE_INTERNAL
 	UPROPERTY()
 	FGuid ActorFolderGuid;
 
-	void Reset()
-	{
-		Path = NAME_None;
-		RootObjectPtr.Reset();
-		ActorFolderGuid.Invalidate();
-	}
+	FActorPlacementFolder& operator= (const FFolder& InOtherFolder);
 
-	FActorPlacementFolder& operator = (const FFolder& InOtherFolder)
-	{
-		Path = InOtherFolder.GetPath();
-		RootObjectPtr = InOtherFolder.GetRootObjectPtr();
-		ActorFolderGuid = InOtherFolder.GetActorFolderGuid();
-		return *this;
-	}
-
-	FFolder GetFolder() const
-	{
-		FFolder::FRootObject RootObject = FFolder::FRootObject(RootObjectPtr.Get());
-		return ActorFolderGuid.IsValid() ? FFolder(RootObject, ActorFolderGuid) : FFolder(RootObject, Path);
-	}
+	UE_INTERNAL void Reset();
+	UE_INTERNAL FFolder GetFolder() const;
 };
 
-/** Per-World Actor Folders UObject (used to support undo/redo reliably) */
+/**
+ * Per-World Actor Folders UObject (used to support undo/redo reliably)
+ * This class is reserved for low-level Engine use, therefore relevant APIs are marked UE_INTERNAL.
+ * The public, non-engine API for Folder operations is through the FActorFolders struct.
+ */
 UCLASS(MinimalAPI)
 class UWorldFolders : public UObject
 {
 public:
 	GENERATED_BODY()
 
-	UNREALED_API void Initialize(UWorld* InWorld);
+	UE_INTERNAL UNREALED_API void Initialize(UWorld* InWorld);
 
-	UNREALED_API void RebuildList();
-	UNREALED_API bool AddFolder(const FFolder& InFolder);
-	UNREALED_API bool RemoveFolder(const FFolder& InFolder, bool bShouldDeleteFolder = false);
-	UNREALED_API bool RenameFolder(const FFolder& InOldFolder, const FFolder& InNewFolder);
-	UNREALED_API bool IsFolderExpanded(const FFolder& InFolder) const;
-	UNREALED_API bool SetIsFolderExpanded(const FFolder& InFolder, bool bIsExpanded);
-	UNREALED_API FFolder GetActorEditorContextFolder(bool bMustMatchCurrentLevel) const;
-	UNREALED_API bool SetActorEditorContextFolder(const FFolder& InFolder);
-	UNREALED_API void PushActorEditorContext(bool bDuplicateContext = false);
-	UNREALED_API void PopActorEditorContext();
-	UNREALED_API bool ContainsFolder(const FFolder& InFolder) const;
-	UNREALED_API void ForEachFolder(TFunctionRef<bool(const FFolder&)> Operation);
-	UNREALED_API void ForEachFolderWithRootObject(const FFolder::FRootObject& InFolderRootObject, TFunctionRef<bool(const FFolder&)> Operation);
-	UNREALED_API void SaveState();
-	UNREALED_API UWorld* GetWorld() const;
+	UE_INTERNAL UNREALED_API void RebuildList();
+	UE_INTERNAL UNREALED_API bool AddFolder(const FFolder& InFolder);
+	UE_INTERNAL UNREALED_API bool RemoveFolder(const FFolder& InFolder, bool bShouldDeleteFolder = false);
+	UE_INTERNAL UNREALED_API bool RenameFolder(const FFolder& InOldFolder, const FFolder& InNewFolder);
+	UE_INTERNAL UNREALED_API bool IsFolderExpanded(const FFolder& InFolder) const;
+	UE_INTERNAL UNREALED_API bool SetIsFolderExpanded(const FFolder& InFolder, bool bIsExpanded);
+	UE_INTERNAL UNREALED_API FFolder GetActorEditorContextFolder(bool bMustMatchCurrentLevel) const;
+	UE_INTERNAL UNREALED_API bool SetActorEditorContextFolder(const FFolder& InFolder);
+	UE_INTERNAL UNREALED_API void PushActorEditorContext(bool bDuplicateContext = false);
+	UE_INTERNAL UNREALED_API void PopActorEditorContext();
+	UE_INTERNAL UNREALED_API bool ContainsFolder(const FFolder& InFolder) const;
+	UE_INTERNAL UNREALED_API void ForEachFolder(TFunctionRef<bool(const FFolder&)> Operation);
+	UE_INTERNAL UNREALED_API void ForEachFolderWithRootObject(const FFolder::FRootObject& InFolderRootObject, TFunctionRef<bool(const FFolder&)> Operation);
+	UE_INTERNAL UNREALED_API void SaveState();
+	UE_INTERNAL UNREALED_API UWorld* GetWorld() const;
+	
+	// Internal function called when this object is removed from the FActorFolders bookkeeping (when the owning world is destroyed)
+	UE_INTERNAL UNREALED_API void OnRemoved();
 
 	//~ Begin UObject
-	UNREALED_API virtual void Serialize(FArchive& Ar) override;
+	UE_INTERNAL UNREALED_API virtual void Serialize(FArchive& Ar) override;
+	UE_INTERNAL UNREALED_API virtual void PreEditUndo() override;
+	UE_INTERNAL UNREALED_API virtual void PostEditUndo() override;
 	//~ End UObject
 
 	//~ Begin Deprecated
-	UNREALED_API FActorFolderProps* GetFolderProperties(const FFolder& InFolder);
+	UE_INTERNAL UNREALED_API FActorFolderProps* GetFolderProperties(const FFolder& InFolder);
 	//~ End Deprecated
 
 private:
@@ -111,6 +112,13 @@ private:
 	UNREALED_API void LoadState();
 
 	void RebuildListInternal();
+	
+	// Internal function for adding a folder to ensure all code paths go through a common place
+	void AddFolder_Internal(const FFolder& InFolder, const FActorFolderProps& FolderProperties = FActorFolderProps());
+	// Internal function for removing a folder to ensure all code paths go through a common place
+	void RemoveFolder_Internal(const FFolder& InFolder);
+	// Internal function for re-adding a folder (remove and add in one shot)  to ensure all code paths go through a common place
+	void ReAddFolder_Internal(const FFolder& InOldFolder, const FFolder& InNewFolder, const FActorFolderProps& InNewFolderProperties = FActorFolderProps());
 
 	TUniquePtr<FWorldPersistentFolders> PersistentFolders;
 	TUniquePtr<FWorldTransientFolders> TransientFolders;
@@ -118,6 +126,9 @@ private:
 	TWeakObjectPtr<UWorld> World;
 	TMap<FFolder, FActorFolderProps> FoldersProperties;
 	TMap<FFolder, FActorFolderProps> LoadedStateFoldersProperties;
+	
+	// Cached list of folders before an undo/redo operation
+	TSet<FFolder> PreUndoFolders;
 
 	UPROPERTY()
 	FActorPlacementFolder CurrentFolder;
@@ -125,6 +136,13 @@ private:
 	TArray<FActorPlacementFolder> CurrentFolderStack;
 
 	bool bQueuedRebuild;
+	
+	// Cache the editor data storage ptr to avoid having to grab it for every operation
+	UE::Editor::DataStorage::ICoreProvider* DataStorage = nullptr;
+	/**	Delegate run when TEDS is first initialized */
+	FDelegateHandle OnDataStorageInitialized;
+	/**	Folders queued for TEDS registration because they were added before DataStorage became available. Emptied when DataStorage is initialized. */
+	TSet<FFolder> PendingTEDSRegistrations;
 
 	friend class FWorldFoldersImplementation;
 	friend class FWorldPersistentFolders;

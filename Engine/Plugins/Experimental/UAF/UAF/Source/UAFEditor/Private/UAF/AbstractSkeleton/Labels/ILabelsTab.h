@@ -4,13 +4,9 @@
 
 #include "Templates/SharedPointer.h"
 
-namespace UE::UAF
+namespace UE::UAF::Editor
 {
 	class IAbstractSkeletonEditor;
-}
-
-namespace UE::UAF::Labels
-{
 	class ILabelBindingWidget;
 	class ILabelSkeletonTreeWidget;
 

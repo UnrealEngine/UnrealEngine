@@ -19,7 +19,7 @@ static raf::RegionAffiliationBinaryStreamReader* createRegionAffiliationReader(t
 	Instance->read();
 	if (!raf::Status::isOk())
 	{
-		UE_LOG(LogRegionAffiliationReader, Error, TEXT("%s"), ANSI_TO_TCHAR(raf::Status::get().message));
+		UE_LOGF(LogRegionAffiliationReader, Error, "%ls", ANSI_TO_TCHAR(raf::Status::get().message));
 		return nullptr;
 	}
 	return Instance.release();

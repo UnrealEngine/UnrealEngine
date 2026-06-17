@@ -17,12 +17,12 @@
 
 #if WITH_EDITOR
 #include "EngineLogs.h"
-#include "Kismet2/CompilerResultsLog.h"
 #endif
 
 #include "Blueprint.generated.h"
 
 enum class EBlueprintCompileOptions;
+class FCompilerResultsLog;
 class ITargetPlatform;
 class UActorComponent;
 class UEdGraph;
@@ -444,6 +444,10 @@ class UBlueprint : public UBlueprintCore, public IBlueprintPropertyGuidProvider
 	UPROPERTY(transient)
 	uint8 bQueuedForCompilation : 1 ;
 
+	/** If set to true, prevent MarkBlueprintAsStructurallyModified to do its job. Use that only when you will call MarkBlueprintAsStructurallyModified or equivalent later. */
+	UPROPERTY(transient)
+	uint8 bSuppressStructurallyModified :1 = false;
+
 	/**whether or not you want to continuously rerun the construction script for an actor as you drag it in the editor, or only when the drag operation is complete*/
 	UPROPERTY(EditAnywhere, Category=BlueprintOptions)
 	uint8 bRunConstructionScriptOnDrag : 1;
@@ -500,7 +504,7 @@ public:
 	EBlueprintCompileMode CompileMode;
 
 	/** The current status of this blueprint */
-	UPROPERTY(transient)
+	UPROPERTY(transient, Category=BlueprintOptions, BlueprintReadOnly)
 	TEnumAsByte<enum EBlueprintStatus> Status;
 
 	/** Overrides the BP's display name in the editor UI */
@@ -634,11 +638,12 @@ public:
 	UPROPERTY(transient)
 	TMap<FName, FName> OldToNewComponentTemplateNames;
 
-	/** Array of extensions for this blueprint */
-	UE_DEPRECATED(5.1, "Please do not access this member directly; Instead use: UBlueprint::GetExtensions / UBlueprint::AddExtension / UBlueprint::RemoveExtension[At].")
+private:
+	/** Array of extensions for this blueprint. To access use: UBlueprint::GetExtensions / UBlueprint::AddExtension / UBlueprint::RemoveExtension[At] */
 	UPROPERTY()
 	TArray<TObjectPtr<UBlueprintExtension>> Extensions;
 
+public:
 	/** Fires whenever BP extension added */
 	FOnExtensionAdded OnExtensionAdded;
 
@@ -654,7 +659,7 @@ public:
 	FChangedEvent& OnChanged() { return ChangedEvent; }
 
 	/**	This should NOT be public */
-	void BroadcastChanged() { ChangedEvent.Broadcast(this); }
+	ENGINE_API void BroadcastChanged();
 
 	/** Broadcasts a notification whenever the blueprint has changed. */
 	DECLARE_EVENT_OneParam(UBlueprint, FCompiledEvent, class UBlueprint*);
@@ -907,8 +912,7 @@ public:
 #endif
 	ENGINE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	ENGINE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
 protected:
 	ENGINE_API virtual void ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const override;
 public:
@@ -990,6 +994,9 @@ public:
 	//~ End UObject Interface
 
 #if WITH_EDITORONLY_DATA
+	ENGINE_API virtual void GeneratedClassPreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext);
+	ENGINE_API virtual void GeneratedClassPostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext);
+
 	/** Get the Blueprint object that generated the supplied class */
 	static ENGINE_API UBlueprint* GetBlueprintFromClass(const UClass* InClass);
 
@@ -1146,45 +1153,16 @@ public:
 	/** 
 	 * Sends a message to the CurrentMessageLog, if there is one available.  Otherwise, defaults to logging to the normal channels.
 	 * Should use this for node and blueprint actions that happen during compilation!
+	 * Note, needs to include BlueprintImpl.h in UnrealEd since code is using UnrealEd and this class is in Engine
 	 */
 	template<typename... ArgTypes>
-	void Message_Note(const FString& MessageToLog, ArgTypes... Args)
-	{
-		if (CurrentMessageLog)
-		{
-			CurrentMessageLog->Note(*MessageToLog, Forward<ArgTypes>(Args)...);
-		}
-		else
-		{
-			UE_LOG(LogBlueprint, Log, TEXT("[%s] %s"), *GetName(), *MessageToLog);
-		}
-	}
+	void Message_Note(const FString& MessageToLog, ArgTypes... Args);
 
 	template<typename... ArgTypes>
-	void Message_Warn(const FString& MessageToLog, ArgTypes... Args)
-	{
-		if (CurrentMessageLog)
-		{
-			CurrentMessageLog->Warning(*MessageToLog, Forward<ArgTypes>(Args)...);
-		}
-		else
-		{
-			UE_LOG(LogBlueprint, Warning, TEXT("[%s] %s"), *GetName(), *MessageToLog);
-		}
-	}
+	void Message_Warn(const FString& MessageToLog, ArgTypes... Args);
 
 	template<typename... ArgTypes>
-	void Message_Error(const FString& MessageToLog, ArgTypes... Args)
-	{
-		if (CurrentMessageLog)
-		{
-			CurrentMessageLog->Error(*MessageToLog, Forward<ArgTypes>(Args)...);
-		}
-		else
-		{
-			UE_LOG(LogBlueprint, Error, TEXT("[%s] %s"), *GetName(), *MessageToLog);
-		}
-	}
+	void Message_Error(const FString& MessageToLog, ArgTypes... Args);
 #endif
 	
 #if WITH_EDITORONLY_DATA

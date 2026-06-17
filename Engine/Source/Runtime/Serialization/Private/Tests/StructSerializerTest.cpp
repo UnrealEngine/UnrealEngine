@@ -949,7 +949,7 @@ TEST_CASE_NAMED(FStructSerializerCborByteArrayTest, "System::Core::Serialization
 		FStructDeserializerPolicies Policies;
 		Policies.PropertyFilter = [](const FProperty* CurrentProp, const FProperty* ParentProp)
 		{
-			const bool bFilteredOut = (CurrentProp->GetFName() == FName(TEXT("ByteArray")) || CurrentProp->GetFName() == FName(TEXT("Int8Array")));
+			const bool bFilteredOut = (CurrentProp->GetFName() == FName("ByteArray") || CurrentProp->GetFName() == FName("Int8Array"));
 			return !bFilteredOut;
 		};
 
@@ -995,12 +995,10 @@ TEST_CASE_NAMED(FStructSerializerCborByteArrayTest, "System::Core::Serialization
 
 	// Ensure TArray<uint8>/TArray<int8> CBOR serialization is backward compatible. (Serializer can write the old format and deserializer can read it)
 	{
-		static_assert((EStructSerializerBackendFlags::Legacy & EStructSerializerBackendFlags::WriteByteArrayAsByteStream) == EStructSerializerBackendFlags::None, "Test below expects 'EStructSerializerBackendFlags::Legacy' to not have 'EStructSerializerBackendFlags::WriteByteArrayAsByteStream'");
-		
 		// Serialize TArray<uint8>/TArray<int8> it they were prior 4.25. (CBOR array rather than CBOR byte string)
 		TArray<uint8> Buffer;
 		FMemoryWriter Writer(Buffer);
-		FCborStructSerializerBackend SerializerBackend(Writer, EStructSerializerBackendFlags::Legacy); // Legacy mode doesn't enable EStructSerializerBackendFlags::WriteByteArrayAsByteStream.
+		FCborStructSerializerBackend SerializerBackend(Writer, EStructSerializerBackendFlags::None);
 		FStructSerializerByteArray WrittenStruct;
 		FStructSerializer::Serialize(WrittenStruct, SerializerBackend);
 

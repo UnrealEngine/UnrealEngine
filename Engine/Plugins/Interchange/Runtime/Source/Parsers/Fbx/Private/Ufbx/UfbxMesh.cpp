@@ -13,6 +13,7 @@
 #include "MeshDescriptionBuilder.h"
 #endif 
 
+#include "Algo/NoneOf.h"
 #include "SkeletalMeshAttributes.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
@@ -87,7 +88,7 @@ namespace UE::Interchange::Private
 			return Convert::ConvertVec3(ufbx_get_vertex_vec3(&Mesh.vertex_bitangent, TriangulatedIndex));
 		}
 
-		void AddFace(FPolygonGroupID GroupID, const ufbx_face& Face)
+		void AddFace(FPolygonGroupID GroupID, const ufbx_face& Face, uint32 FaceIndex)
 		{
 			int32 FaceTriCount = TriangulateFace(Face);
 
@@ -144,6 +145,7 @@ namespace UE::Interchange::Private
 				}
 
 				const FTriangleID TriangleId = Builder.AppendTriangle(Triangle[0], Triangle[1], Triangle[2], GroupID);
+				PolygonToFaceIndex.Add(FaceIndex);
 
 				const int32 UVCount = UVIndexMap.Num();
 				for (int32 UvLayerIndex = 0; UvLayerIndex < UVCount; ++UvLayerIndex)
@@ -163,6 +165,9 @@ namespace UE::Interchange::Private
 
 		// Map ufbx vertices index to FMeshDescription's FVertexID
 		TArray<FVertexID> VertexMapping;
+
+		// Maps FPolygonID->GetValue() for triangle to it's ufbx face index in ufbx
+		TArray<FPolygonID> PolygonToFaceIndex;
 
 #ifdef WITH_MESH_DESCRIPTION_BUILDER
 		FMeshDescriptionBuilder& Builder;
@@ -185,7 +190,7 @@ namespace UE::Interchange::Private
 		{
 			Convert::FMeshNameAndUid MeshNameAndUid(Parser, *Mesh);
 
-			if (!ensure(!Cast<UInterchangeMeshNode>(NodeContainer.GetNode(MeshNameAndUid.UniqueID))))
+			if (Cast<UInterchangeMeshNode>(NodeContainer.GetNode(MeshNameAndUid.UniqueID)))
 			{
 				continue;
 			}
@@ -230,7 +235,7 @@ namespace UE::Interchange::Private
 			bool bMeshHasVertexNormal = Mesh->vertex_normal.exists;
 			bool bMeshHasVertexBinormal = Mesh->vertex_bitangent.exists && Mesh->vertex_tangent.exists;
 			bool bMeshHasVertexTangent = bMeshHasVertexBinormal;
-			bool bMeshHasSmoothGroup = true;
+			bool bMeshHasSmoothGroup = Mesh->face_smoothing.count > 0 || Mesh->edge_smoothing.count > 0;
 			bool bMeshHasVertexColor = Mesh->vertex_color.exists;
 			int32 MeshUVCount = Mesh->uv_sets.count;
 			
@@ -267,7 +272,7 @@ namespace UE::Interchange::Private
 
 			FString PayLoadKey = MeshNameAndUid.UniqueID;
 
-			if (ensure(!Parser.PayloadContexts.Contains(PayLoadKey)))
+			if (!Parser.PayloadContexts.Contains(PayLoadKey))
 			{
 				Parser.PayloadContexts.Add(PayLoadKey, FPayloadContext(MeshNode->IsSkinnedMesh() ? FPayloadContext::SkinnedMesh : FPayloadContext::Element, Mesh->element_id));
 			}
@@ -276,14 +281,14 @@ namespace UE::Interchange::Private
 
 			for (ufbx_blend_deformer* Deformer : Mesh->blend_deformers)
 			{
-				const FString MorphTargetName = Parser.GetElementNameDeduplicated(Deformer->element);
+				const FString MorphTargetName = Parser.GetElementName(Deformer->element);
 				for (int32 ChannelIndex = 0; ChannelIndex < Deformer->channels.count; ++ChannelIndex)
 				{
 					const ufbx_blend_channel* Channel = Deformer->channels[ChannelIndex];
 
 					const int32 CurrentChannelMorphTargetCount = Channel->keyframes.count;
 
-					FString ChannelName = Parser.GetElementNameDeduplicated(Channel->element);
+					FString ChannelName = Parser.GetElementName(Channel->element);
 					// Maya adds the name of the MorphTarget and an underscore to the front of the channel name, so remove it
 					if (ChannelName.StartsWith(MorphTargetName) && (ChannelName.Compare(MorphTargetName, ESearchCase::IgnoreCase) != 0))
 					{
@@ -296,7 +301,7 @@ namespace UE::Interchange::Private
 						const ufbx_blend_shape* Shape = Keyframe.shape;
 
 						FString ShapeName = CurrentChannelMorphTargetCount > 1
-							? Parser.GetElementNameDeduplicated(Shape->element)
+							? Parser.GetElementName(Shape->element)
 							// Maya concatenates the number of the shape to the end of its name, so instead use the name of the channel
 							: ChannelName;
 
@@ -329,13 +334,13 @@ namespace UE::Interchange::Private
 							//Create a Mesh node dependency, so the mesh node can retrieve is associate morph target
 							MeshNode->SetMorphTargetDependencyUid(MorphTargetNameId.UniqueID);
 							const FString MorphTargetPayLoadKey = MorphTargetNameId.UniqueID;
-							if (ensure(!Parser.PayloadContexts.Contains(MorphTargetPayLoadKey)))
+							if (!Parser.PayloadContexts.Contains(MorphTargetPayLoadKey))
 							{
 								Parser.PayloadContexts.Add(MorphTargetPayLoadKey, FMorph{Mesh->typed_id, Shape->typed_id});
 							}
 							MorphTargetNode->SetPayLoadKey(MorphTargetPayLoadKey, EInterchangeMeshPayLoadType::MORPHTARGET);
 						}
-						if (ensure(!SkeletonRootPerBlendShape.Contains(Shape)))
+						if (!SkeletonRootPerBlendShape.Contains(Shape))
 						{
 							SkeletonRootPerBlendShape.Add(Shape, Mesh);	
 						}
@@ -349,7 +354,7 @@ namespace UE::Interchange::Private
 	                                                const FString& NodeUniqueID)
 	{
 		UInterchangeMeshNode* MeshNode = NewObject<UInterchangeMeshNode>(&NodeContainer, NAME_None);
-		if (!ensure(MeshNode))
+		if (!MeshNode)
 		{
 			UInterchangeResultError_Generic* Message = Parser.AddMessage<UInterchangeResultError_Generic>();
 			Message->InterchangeKey = NodeUniqueID;
@@ -374,7 +379,7 @@ namespace UE::Interchange::Private
 
 		int32 VertexCount = Mesh.num_vertices;
 
-		TArrayView<ufbx_vec3> Vertices(Mesh.vertices.data, Mesh.vertices.count);
+		TArray<ufbx_vec3> Vertices(Mesh.vertices.data, Mesh.vertices.count);
 		ufbx_add_blend_shape_vertex_offsets(&BlendShape, Vertices.GetData(), VertexCount, 1.0f);
 
 		TVertexAttributesRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
@@ -432,6 +437,7 @@ namespace UE::Interchange::Private
 		Attributes.Register(bKeepExistingAttribute);
 
 		// #ufbx_todo Revisit how FMeshDescription is filled up
+		bool bAppliedSmoothingFromData = false;
 #ifdef WITH_MESH_DESCRIPTION_BUILDER
 		FMeshDescriptionBuilder Builder;
 		Builder.SetMeshDescription(&MeshDescription);
@@ -475,7 +481,8 @@ namespace UE::Interchange::Private
 					const int32 FaceCount = MeshPart.num_faces;
 					for (int32 FaceIndex = 0; FaceIndex < FaceCount; ++FaceIndex)
 					{
-						FaceCollector.AddFace(GroupID, Mesh.faces[MeshPart.face_indices.data[FaceIndex]]);
+						const uint32 UfbxFaceIndex = MeshPart.face_indices.data[FaceIndex];
+						FaceCollector.AddFace(GroupID, Mesh.faces[UfbxFaceIndex], UfbxFaceIndex);
 					}
 				}
 			}
@@ -486,7 +493,7 @@ namespace UE::Interchange::Private
 			const int32 FaceCount = Mesh.num_faces;
 			for (int32 FaceIndex = 0; FaceIndex < FaceCount; ++FaceIndex)
 			{
-				FaceCollector.AddFace(GroupID, Mesh.faces[FaceIndex]);
+				FaceCollector.AddFace(GroupID, Mesh.faces[FaceIndex], (uint32)FaceIndex);
 			}
 		}
 
@@ -496,31 +503,83 @@ namespace UE::Interchange::Private
 		}
 
 		// Provide edge smoothing
-		TEdgeAttributesRef<bool> EdgeHardnesses = Attributes.GetEdgeHardnesses();
-		for (int EdgeIndex = 0; EdgeIndex < Mesh.edges.count; ++EdgeIndex)
-		{
-			const ufbx_edge& Edge = Mesh.edges[EdgeIndex];
-
-			const FVertexID EdgeVertexA = FaceCollector.VertexMapping[Mesh.vertex_indices[Edge.a]];
-			const FVertexID EdgeVertexB = FaceCollector.VertexMapping[Mesh.vertex_indices[Edge.b]];
-
-			FEdgeID EdgeID = MeshDescription.GetVertexPairEdge(EdgeVertexA, EdgeVertexB);
-			// shouldn't edge already be here?
-			if (EdgeID == INDEX_NONE)
-			{
-				EdgeID = MeshDescription.CreateEdge(EdgeVertexA, EdgeVertexB);
-			}
-			if (EdgeIndex < Mesh.edge_smoothing.count)
-			{
-				EdgeHardnesses[EdgeID] = !Mesh.edge_smoothing[EdgeIndex];
-			}
-		}
-
 		HandleMesh(FaceCollector);
 
 		Builder.ResumeMeshDescriptionIndexing();
+
+		// Apply edge hardness from ufbx smoothing data if available.
+		// ByEdge: direct 1:1 mapping from ufbx edge flags to MeshDescription edges via vertex-pair lookup.
+		// ByPolygon (face_smoothing bool): edge is hard when ALL faces have face_smoothing==false. This handles the common all-zero case correctly. 
+		// But:
+		// #ufbx_todo: face_smoothing is bool in ufbx and this is wrong since in source data in fbx it is group BIT MASK(32 bit for 32 groups, why 3ds Max has 32 group limit btw) 
+		// and ufbx converts it to bool. So different smoothing groups both appear true and get soft edges here 
+		// Correct fix requires changing ufbx.c and storing the raw int32 bitmask. 
+		if (Mesh.edge_smoothing.count > 0)
+		{
+			bAppliedSmoothingFromData = true;
+			TEdgeAttributesRef<bool> EdgeHardnesses = Attributes.GetEdgeHardnesses();
+
+			for (int32 EdgeIdx = 0; EdgeIdx < (int32)Mesh.edge_smoothing.count; ++EdgeIdx)
+			{
+				const ufbx_edge& Edge = Mesh.edges[EdgeIdx];
+				const FVertexID VertexA = FaceCollector.VertexMapping[Mesh.vertex_position.indices[Edge.a]];
+				const FVertexID VertexB = FaceCollector.VertexMapping[Mesh.vertex_position.indices[Edge.b]];
+				FEdgeID EdgeID = MeshDescription.GetVertexPairEdge(VertexA, VertexB);
+				if (EdgeID == INDEX_NONE)
+				{
+					EdgeID = MeshDescription.CreateEdge(VertexA, VertexB);
+				}
+				// ufbx softness to UE hardness
+				EdgeHardnesses[EdgeID] = !Mesh.edge_smoothing.data[EdgeIdx];
+			}
+		}
+		else if (Mesh.face_smoothing_groups.count > 0)
+		{
+			// Raw int32 ByPolygon bitmask smoothing groups. Two faces share a smooth edge iff
+			// (group_a & group_b) != 0. 
+			// All-zero groups are handled naturally. Zero means polygon doesn't belong to any group. Or doesn't share a group with another polygon. (0 & 0) == 0 -> hard.
+			// Exception: skinned mesh with all-zero groups uses normals-based detection (FBX SDK parity - see FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh).
+			bool bSkinnedAllZero = (Mesh.skin_deformers.count > 0);
+			if (bSkinnedAllZero)
+			{
+				for (uint32 FaceSmoothingMask: Mesh.face_smoothing_groups)
+				{
+					if (FaceSmoothingMask)
+					{
+						bSkinnedAllZero = false;
+						break;
+					}
+				}
+			}
+
+			if (!bSkinnedAllZero)
+			{
+				bAppliedSmoothingFromData = true;
+				TEdgeAttributesRef<bool> EdgeHardnesses = Attributes.GetEdgeHardnesses();
+
+				// Determine edge hardnesses
+				for (const FEdgeID EdgeID : MeshDescription.Edges().GetElementIDs())
+				{
+					TArray<FPolygonID, TInlineAllocator<2>> ConnectedPolygons;
+					MeshDescription.GetEdgeConnectedPolygons(EdgeID, ConnectedPolygons);
+
+					uint32 GroupA = 0;
+					uint32 GroupB = 0;
+					if (ConnectedPolygons.Num() > 1)
+					{
+						GroupA = Mesh.face_smoothing_groups.data[FaceCollector.PolygonToFaceIndex[ConnectedPolygons[0].GetValue()]];
+						GroupB = Mesh.face_smoothing_groups.data[FaceCollector.PolygonToFaceIndex[ConnectedPolygons[1].GetValue()]];
+					}
+					EdgeHardnesses[EdgeID] = (GroupA & GroupB) == 0;
+				}
+			}
+		}
 #endif
 
+		if (!bAppliedSmoothingFromData)
+		{
+			FStaticMeshOperations::DetermineEdgeHardnessesFromVertexInstanceNormals(MeshDescription);
+		}
 
 		FStaticMeshOperations::ApplyTransform(MeshDescription, MeshGlobalTransform, true);
 		return true;
@@ -576,7 +635,7 @@ namespace UE::Interchange::Private
 					if (BoneNode && !SortedJoints.Find(BoneNode, BoneIndex))
 					{
 						BoneIndex = SortedJoints.Add(BoneNode);
-						FString JointNodeUniqueID = Parser.GetBoneNodeUid(*BoneNode);
+						FString JointNodeUniqueID = Parser.GetBoneNodeName(*BoneNode);
 						OutJointUniqueNames.Add(JointNodeUniqueID);
 					}
 

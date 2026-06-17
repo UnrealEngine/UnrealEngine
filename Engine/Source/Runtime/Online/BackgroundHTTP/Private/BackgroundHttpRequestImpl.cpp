@@ -10,18 +10,15 @@ DEFINE_LOG_CATEGORY(LogBackgroundHttpRequest);
 FBackgroundHttpRequestImpl::FBackgroundHttpRequestImpl()
 	: DownloadCompleteNotificationObject(nullptr)
 	, Response(nullptr)
-	, URLList()
-	, RequestID()
 	, NumberOfTotalRetries(0)
 	, RequestPriority(EBackgroundHTTPPriority::Normal)
-	, HttpRequestCompleteDelegate()
-	, HttpProgressUpdateDelegate()
+	, ExpectedResultSize{0}
 {
 }
 
 bool FBackgroundHttpRequestImpl::ProcessRequest()
 {
-	UE_LOG(LogBackgroundHttpRequest, Verbose, TEXT("Processing Request - RequestID:%s"), *GetRequestID());
+	UE_LOGF(LogBackgroundHttpRequest, Verbose, "Processing Request - RequestID:%ls", *GetRequestID());
 	FBackgroundHttpModule::Get().GetBackgroundHttpManager()->AddRequest(SharedThis(this));
 
 	return true;
@@ -29,21 +26,27 @@ bool FBackgroundHttpRequestImpl::ProcessRequest()
 
 void FBackgroundHttpRequestImpl::CancelRequest()
 {
-	UE_LOG(LogBackgroundHttpRequest, Display, TEXT("Cancelling Request - RequestID:%s"), *GetRequestID());
+	UE_LOGF(LogBackgroundHttpRequest, Display, "Cancelling Request - RequestID:%ls", *GetRequestID());
 	FBackgroundHttpModule::Get().GetBackgroundHttpManager()->RemoveRequest(SharedThis(this));
+}
+
+void FBackgroundHttpRequestImpl::RequeueRequest()
+{
+	UE_LOGF(LogBackgroundHttpRequest, Display, "RequeueRequest - RequestID:%ls", *GetRequestID());
+	FBackgroundHttpModule::Get().GetBackgroundHttpManager()->RequeueRequest(SharedThis(this));
 }
 
 void FBackgroundHttpRequestImpl::PauseRequest()
 {
     //for now a pause is just wrapping a cancel in the general case
-    UE_LOG(LogBackgroundHttpRequest, Display, TEXT("Pausing Request (through cancel) - RequestID:%s"), *GetRequestID());
+    UE_LOGF(LogBackgroundHttpRequest, Display, "Pausing Request (through cancel) - RequestID:%ls", *GetRequestID());
     CancelRequest();
 }
 
 void FBackgroundHttpRequestImpl::ResumeRequest()
 {
     //for now a resume is just wrapping a restart in the general case
-    UE_LOG(LogBackgroundHttpRequest, Display, TEXT("Resuming Request (through restart) - RequestID:%s"), *GetRequestID());
+    UE_LOGF(LogBackgroundHttpRequest, Display, "Resuming Request (through restart) - RequestID:%ls", *GetRequestID());
     ProcessRequest();
 }
 
@@ -60,7 +63,7 @@ void FBackgroundHttpRequestImpl::OnBackgroundDownloadComplete()
 	const bool bWasSuccess = SetResponse.IsValid() ? EHttpResponseCodes::IsOk(SetResponse->GetResponseCode()) : false;
 	const FString ResponseTempLocation = Response.IsValid() ? Response->GetTempContentFilePath() : TEXT("None");
 
-	UE_LOG(LogBackgroundHttpRequest, Display, TEXT("Download Complete - RequestID:%s | bWasSuccess:%d | ResponseTempLocation:%s"), *GetRequestID(), (int)(bWasSuccess), *ResponseTempLocation);
+	UE_LOGF(LogBackgroundHttpRequest, Display, "Download Complete - RequestID:%ls | bWasSuccess:%d | ResponseTempLocation:%ls", *GetRequestID(), (int)(bWasSuccess), *ResponseTempLocation);
 
 	//First, send a delegate out for this request completing
 	OnProcessRequestComplete().ExecuteIfBound(SharedThis(this), bWasSuccess);
@@ -69,7 +72,7 @@ void FBackgroundHttpRequestImpl::OnBackgroundDownloadComplete()
 	//so a notification will send without having to delete this request. Do this after Complete Delegate so we can ensure
 	//whatever kicked this off doesn't want to react to this download complete before we send this notification (IE: Kick off another download
 	//using the same NotificationObject, etc.)
-	NotifyNotificationObjectOfComplete(bWasSuccess);
+	NotifyNotificationObjectOfComplete(bWasSuccess ? EBackgroundHttpRequestCompletionResult::Success : EBackgroundHttpRequestCompletionResult::GenericError);
 	
 	//Now that we have called our completion delegates and done everything else for this request, allow us to clean up data for it
 	FBackgroundHttpModule::Get().GetBackgroundHttpManager()->CleanUpDataAfterCompletingRequest(SharedThis(this));
@@ -79,7 +82,7 @@ void FBackgroundHttpRequestImpl::OnBackgroundDownloadComplete()
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (!OnRequestMetrics().IsBound() && !OnRequestMetricsExtended().IsBound())
 		{
-			UE_LOG(LogBackgroundHttpRequest, Warning, TEXT("OptionalMetricsInfo neither OnRequestMetrics() or OnRequestMetricsExtended() are bound - RequestID:%s"), *GetRequestID());
+			UE_LOGF(LogBackgroundHttpRequest, Warning, "OptionalMetricsInfo neither OnRequestMetrics() or OnRequestMetricsExtended() are bound - RequestID:%ls", *GetRequestID());
 		}
 
 		OnRequestMetrics().ExecuteIfBound(SharedThis(this), OptionalMetricsInfo->TotalBytesDownloaded, OptionalMetricsInfo->DownloadDuration);
@@ -89,21 +92,32 @@ void FBackgroundHttpRequestImpl::OnBackgroundDownloadComplete()
 	}
 	else
 	{
-		UE_LOG(LogBackgroundHttpRequest, Warning, TEXT("OptionalMetricsInfo missing, possibly iOS not yet didFinishCollectingMetrics: RequestID:%s"), *GetRequestID());
+		UE_LOGF(LogBackgroundHttpRequest, Warning, "OptionalMetricsInfo missing, possibly iOS not yet didFinishCollectingMetrics: RequestID:%ls", *GetRequestID());
 	}
 }
 
-void FBackgroundHttpRequestImpl::NotifyNotificationObjectOfComplete(bool bWasSuccess)
+void FBackgroundHttpRequestImpl::NotifyNotificationObjectOfComplete(bool bSuccess)
+{
+	NotifyNotificationObjectOfComplete(bSuccess ? EBackgroundHttpRequestCompletionResult::Success : EBackgroundHttpRequestCompletionResult::GenericError);
+}
+
+void FBackgroundHttpRequestImpl::NotifyNotificationObjectOfComplete(EBackgroundHttpRequestCompletionResult Result)
 {
 	// Get notification object and reset it (swap with nullptr)
 	TSharedPtr<FBackgroundHttpNotificationObject, ESPMode::ThreadSafe> LocalDownloadCompleteNotificationObject;
 	DownloadCompleteMutex.Lock();
 	Swap(DownloadCompleteNotificationObject, LocalDownloadCompleteNotificationObject);
 	DownloadCompleteMutex.Unlock();
+
+	// If Result indicates out of diskspace issues, set our flag now
+	if (Result == EBackgroundHttpRequestCompletionResult::OutOfDiskSpaceError)
+	{
+		bHasSeenOutOfDiskSpaceError = true;
+	}
 	
 	if (LocalDownloadCompleteNotificationObject.IsValid())
 	{
-		LocalDownloadCompleteNotificationObject->NotifyOfDownloadResult(bWasSuccess);
+		LocalDownloadCompleteNotificationObject->NotifyOfDownloadResult(Result == EBackgroundHttpRequestCompletionResult::Success);
 	}
 }
 
@@ -171,7 +185,7 @@ void FBackgroundHttpRequestImpl::CompleteWithExistingResponseData(FBackgroundHtt
 	const bool bHasValidResponse = Response.IsValid();
 	const FString ResponseTempLocation = Response.IsValid() ? Response->GetTempContentFilePath() : TEXT("None");
 
-	UE_LOG(LogBackgroundHttpRequest, Verbose, TEXT("Completing Download With Existing Response Data - RequestID:%s | bHasValidResponse:%d | ResponseTempDownloadLocation:%s"), *GetRequestID(), (int)(bHasValidResponse), *ResponseTempLocation);
+	UE_LOGF(LogBackgroundHttpRequest, Verbose, "Completing Download With Existing Response Data - RequestID:%ls | bHasValidResponse:%d | ResponseTempDownloadLocation:%ls", *GetRequestID(), (int)(bHasValidResponse), *ResponseTempLocation);
 
 	OnBackgroundDownloadComplete();
 }

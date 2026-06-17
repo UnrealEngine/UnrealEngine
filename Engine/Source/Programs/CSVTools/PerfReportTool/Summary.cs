@@ -1,14 +1,15 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Xml.Linq;
 using CSVStats;
 using PerfReportTool;
-using System.Reflection;
+using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
+using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace PerfSummaries
 {
@@ -35,7 +36,7 @@ namespace PerfSummaries
 				object[] constructArgs = new object[3] { summaryXmlElement, vars, baseXmlDirectory };
 				return (Summary)Activator.CreateInstance(summaryType, constructArgs);
 			}
-			throw new Exception("Summary type " + summaryType + " not found!");
+			throw new Exception("Summary type " + summaryTypeName + " not found!");
 		}
 
 		static Dictionary<string, System.Type> summaryNameLookup = null;
@@ -237,23 +238,36 @@ namespace PerfSummaries
 			return null;
 		}
 
-        public List<CaptureRange> captures;
+		public void SetReportSummaryIndex(int index)
+		{
+			reportSummaryIndex = index;
+		}
+
+		protected string MakeSectionId(string title)
+		{
+			return Regex.Replace(title, @"[^a-zA-Z0-9_-]", "") + "_" + reportSummaryIndex.ToString();
+		}
+
+
+		public List<CaptureRange> captures;
         public List<string> stats;
         public Dictionary<string, ColourThresholdList> StatThresholds;
 		public bool useUnstrippedCsvStats;
 		public bool bStartCollapsed;
 		public bool bHideInDetailedReport = false;
-    };
+		public int reportSummaryIndex = -1;
+	};
 
 
 
 	class HtmlSection
 	{
-		public HtmlSection(string titleIn, bool bStartCollapsedIn, string elementIdIn = null, int headingLevel=2)
+		public HtmlSection(string titleIn, bool bStartCollapsedIn, string elementIdIn = null, int headingLevelIn=2)
 		{
 			title = titleIn;
 			bStartCollapsed = bStartCollapsedIn;
 			elementId = elementIdIn;
+			headingLevel = headingLevelIn;
 			headingType = "h" + headingLevel.ToString();
 		}
 
@@ -305,10 +319,24 @@ namespace PerfSummaries
 				{
 					htmlFile.WriteLine("<a name='" + elementId + "'></a>");
 					extraHeadingAttributes = "id='" + elementId + "'";
+
+					extraHeadingAttributes += "style='display: inline-block;vertical-align: middle'";
+					htmlFile.WriteLine("<br>");
+					htmlFile.WriteLine("<a href='#" + elementId + "' class='sectionAnchorLink sectionAnchorText-" + headingType+"'>#</a>");
+
 				}
+
 				htmlFile.WriteLine("<"+ headingType + " class='" + headingClass + "' "+ extraHeadingAttributes + ">" + title + "</"+ headingType + ">");
+
 				htmlFile.WriteLine("<div class='" + divClass + "'>");
-				htmlFile.WriteLine("<div class='collapsibleSectionInner'>");
+
+				string extraSectionAttributes = "";
+				// If this is a main section then add padding
+				if (headingLevel <= 2)
+				{
+					extraSectionAttributes += "style='margin-left:12px'";
+				}
+				htmlFile.WriteLine("<div class='collapsibleSectionInner' "+ extraSectionAttributes + ">");
 			}
 		}
 
@@ -322,11 +350,11 @@ namespace PerfSummaries
 			}
 		}
 
-
 		string title;
 		StringBuilder pendingLine = new StringBuilder();
 		List<string> lines = new List<string>();
 		bool bStartCollapsed;
+		int headingLevel;
 		string elementId;
 		string headingType;
 	};

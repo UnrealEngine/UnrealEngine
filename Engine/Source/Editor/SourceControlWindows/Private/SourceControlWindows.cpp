@@ -17,7 +17,6 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "SourceControlSettings.h"
-#include "Bookmarks/BookmarkScoped.h"
 #include "HAL/IConsoleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SourceControlWindows)
@@ -78,11 +77,7 @@ static bool SaveDirtyPackages(bool bUseDialog)
 	// bSaved can be true if the user selects to not save an asset by unchecking it and clicking "save"
 	if (bSaved)
 	{
-		TArray<UPackage*> DirtyPackages;
-		FEditorFileUtils::GetDirtyWorldPackages(DirtyPackages);
-		FEditorFileUtils::GetDirtyContentPackages(DirtyPackages);
-
-		bSaved = DirtyPackages.Num() == 0;
+		bSaved = !FEditorFileUtils::HasDirtyPackages();
 	}
 
 	return bSaved;
@@ -90,25 +85,23 @@ static bool SaveDirtyPackages(bool bUseDialog)
 
 static bool GetFilesValidationResult(TArray<FSourceControlStateRef>& InStates, FString& OutValidationTitleText, FString& OutValidationWarningsText, FString& OutValidationErrorsText)
 {
-	FSourceControlPreSubmitFilesValidationDelegate ValidationDelegate = ISourceControlModule::Get().GetRegisteredPreSubmitFilesValidation();
+	FSourceControlPreSubmitFilesValidationExDelegate ValidationDelegate = ISourceControlModule::Get().GetRegisteredPreSubmitFilesValidationEx();
 
-	EDataValidationResult ValidationResult = EDataValidationResult::NotValidated;
-	TArray<FText> ValidationErrors;
-	TArray<FText> ValidationWarnings;
+	FSourceControlValidationDelegateResult ValidationResult;
 
 	bool bValidationResult = true;
 
-	if (ValidationDelegate.ExecuteIfBound(InStates, ValidationResult, ValidationErrors, ValidationWarnings))
+	if (ValidationDelegate.ExecuteIfBound(InStates, ValidationResult))
 	{
 		EMessageSeverity::Type MessageSeverity = EMessageSeverity::Info;
 
-		if (ValidationResult == EDataValidationResult::Invalid || ValidationErrors.Num() > 0)
+		if (ValidationResult.Result == EDataValidationResult::Invalid || ValidationResult.Errors.Num() > 0)
 		{
 			OutValidationTitleText = LOCTEXT("SourceControl.Submit.FilesValidationError", "File(s) validation failed!").ToString();
 			bValidationResult = false;
 			MessageSeverity = EMessageSeverity::Error;
 		}
-		else if (ValidationResult == EDataValidationResult::NotValidated || ValidationWarnings.Num() > 0)
+		else if (ValidationResult.Result == EDataValidationResult::NotValidated || ValidationResult.Warnings.Num() > 0)
 		{
 			OutValidationTitleText = LOCTEXT("SourceControl.Submit.FilesValidationWarning", "File(s) validation has warnings!").ToString();
 			MessageSeverity = EMessageSeverity::Warning;
@@ -151,8 +144,8 @@ static bool GetFilesValidationResult(TArray<FSourceControlStateRef>& InStates, F
 				}
 			};
 
-		AppendInfo(ValidationErrors, LOCTEXT("ValidationErrorsHeader", "Encountered {Count} {Count}|plural(one=error,other=errors):"), LOCTEXT("ValidationErrorsOverflow", "See log for complete list of errors"), OutValidationErrorsText);
-		AppendInfo(ValidationWarnings, LOCTEXT("ValidationWarningsHeader", "Encountered {Count} {Count}|plural(one=warning,other=warnings):"), LOCTEXT("ValidationWarningsOverflow", "See log for complete list of warnings"), OutValidationWarningsText);
+		AppendInfo(ValidationResult.Errors, LOCTEXT("ValidationErrorsHeader", "Encountered {Count} {Count}|plural(one=error,other=errors):"), LOCTEXT("ValidationErrorsOverflow", "See log for complete list of errors"), OutValidationErrorsText);
+		AppendInfo(ValidationResult.Warnings, LOCTEXT("ValidationWarningsHeader", "Encountered {Count} {Count}|plural(one=warning,other=warnings):"), LOCTEXT("ValidationWarningsOverflow", "See log for complete list of warnings"), OutValidationWarningsText);
 	}
 
 	return bValidationResult;
@@ -246,9 +239,10 @@ bool FSourceControlWindows::CanChoosePackagesToCheckIn()
 		ISourceControlModule::Get().GetProvider().IsAvailable() &&
 		!ChoosePackagesToCheckInNotification.IsValid())
 	{
-		if (SourceControlModule.GetProvider().GetNumLocalChanges().IsSet())
+		TOptional<bool> bHasChangesToCheckIn = SourceControlModule.GetProvider().HasChangesToCheckIn();
+		if (bHasChangesToCheckIn.IsSet())
 		{
-			return SourceControlModule.GetProvider().GetNumLocalChanges().GetValue() > 0;
+			return bHasChangesToCheckIn.GetValue();
 		}
 		else
 		{
@@ -302,9 +296,10 @@ bool FSourceControlWindows::CanSyncLatest()
 	if (SourceControlModule.IsEnabled() &&
 		SourceControlModule.GetProvider().IsAvailable())
 	{
-		if (SourceControlModule.GetProvider().IsAtLatestRevision().IsSet())
+		TOptional<bool> bHasChangesToSync = SourceControlModule.GetProvider().HasChangesToSync();
+		if (bHasChangesToSync.IsSet())
 		{
-			return !SourceControlModule.GetProvider().IsAtLatestRevision().GetValue();
+			return bHasChangesToSync.GetValue();
 		}
 		else
 		{
@@ -393,11 +388,20 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 		: true;
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+	// Generate the submit files window title
+	FSubmitTitleOverrideParameters SubmitTitleOverrideParameters;
+	SubmitTitleOverrideParameters.ToSubmit.SetSubtype<TArray<FString>>(AllFiles);
+
+	const FText Title = ISourceControlWindowsModule::Get().SubmitTitleOverrideDelegate.IsBound()
+		? ISourceControlWindowsModule::Get().SubmitTitleOverrideDelegate.Execute(SubmitTitleOverrideParameters)
+		: NSLOCTEXT("SourceControl.ConfirmSubmit", "Title", "Confirm Submit");
+
+	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Create a submit files window
 	TSharedRef<SWindow> NewWindow = SNew(SWindow)
-		.Title(NSLOCTEXT("SourceControl.ConfirmSubmit", "Title", "Confirm Submit"))
+		.Title(Title)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(800, 600))
+		.ClientSize(FVector2D(800, 700))
 		.SupportsMaximize(true)
 		.SupportsMinimize(false);
 
@@ -435,41 +439,6 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 	}
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-	// Sync to latest if using snapshots.
-	if (ISourceControlModule::Get().GetProvider().UsesSnapshots())
-	{
-		const bool bSyncNeeded = FSourceControlWindows::CanSyncLatest();
-		if (bSyncNeeded)
-		{
-			FBookmarkScoped BookmarkScoped;
-			FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "SyncLatest", "Syncing latest change(s)..."));
-			SlowTaskScoped.MakeDialog();
-			SlowTaskScoped.EnterProgressFrame(1.f);
-
-			if (!FSourceControlWindows::SyncLatest())
-			{
-				OutResultInfo.Description = LOCTEXT("SCC_Checkin_Aborted_Sync", "File check in aborted because the sync to the latest snapshot failed.");
-				return false;
-			}
-
-			TArray<FSourceControlStateRef> Conflicts = ISourceControlModule::Get().GetProvider().GetCachedStateByPredicate(
-				[](const FSourceControlStateRef& State)
-				{
-					return State->IsConflicted();
-				}
-			);
-
-			const bool bConflictsRemaining = (Conflicts.Num() > 0);
-			if (bConflictsRemaining)
-			{
-				OutResultInfo.Description = LOCTEXT("SCC_Checkin_Aborted_Conflicts", "File check in aborted because the sync to the latest snapshot resulted in conflicts that need to be resolved.");
-				return false;
-			}
-		}
-	}
-
-
-	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Get description from the dialog
 	FChangeListDescription Description;
 	SourceControlWidget->FillChangeListDescription(Description);
@@ -500,46 +469,44 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 		}
 	}
 
-	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-	// Mark files for add as needed
+	bool bSuccess = true; // Overall success
 	
-	bool bSuccess = true;  // Overall success
-	bool bAddSuccess = true;
-	bool bCheckinSuccess = true;
-	bool bCheckinCancelled = false;
-
-	TArray<FString> CombinedFileList = Description.FilesForAdd;
+	TArray<FString> CombinedFileList;
+	CombinedFileList.Append(Description.FilesForAdd);
 	CombinedFileList.Append(Description.FilesForSubmit);
-
-	if (Description.FilesForAdd.Num() > 0)
-	{
-		bAddSuccess = SourceControlProvider.Execute(ISourceControlOperation::Create<FMarkForAdd>(), Description.FilesForAdd) == ECommandResult::Succeeded;
-		bSuccess &= bAddSuccess;
-
-		OutResultInfo.FilesAdded = Description.FilesForAdd;
-
-		if (!bAddSuccess)
-		{
-			// Note that this message may be overwritten with a checkin error below.
-			OutResultInfo.Description = LOCTEXT("SCC_Add_Files_Error", "One or more files were not able to be marked for add to version control!");
-		}
-	}
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Any files to check in?
 	if (CombinedFileList.Num() == 0)
 	{
-		OutResultInfo.Result = bSuccess ? ECommandResult::Succeeded : ECommandResult::Failed;
+		OutResultInfo.Result = ECommandResult::Succeeded;
 
 		if (OutResultInfo.Description.IsEmpty())
 		{
 			OutResultInfo.Description = LOCTEXT("SCC_No_Files", "No files were selected to check in to version control.");
 		}
 
-		return bSuccess;
+		return true;
 	}
 
-	// first check if there is a submit override bound
+	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+	// Mark files for add as needed
+	if (Description.FilesForAdd.Num() > 0)
+	{
+		OutResultInfo.FilesAdded = Description.FilesForAdd;
+
+		const bool bAddSuccess = SourceControlProvider.Execute(ISourceControlOperation::Create<FMarkForAdd>(), Description.FilesForAdd) == ECommandResult::Succeeded;
+		if (!bAddSuccess)
+		{
+			// Note that this message may be overwritten with a checkin error below.
+			OutResultInfo.Description = LOCTEXT("SCC_Add_Files_Error", "One or more files were not able to be marked for add to version control!");
+		}
+		
+		bSuccess &= bAddSuccess;
+	}
+
+	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+	// First check if there is a submit override bound
 	if (ISourceControlWindowsModule::Get().SubmitOverrideDelegate.IsBound())
 	{
 		SSubmitOverrideParameters SubmitOverrideParameters;
@@ -573,6 +540,8 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 		}
 	}
 
+	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+	// Virtualize the files that need to be submitted
 	FText VirtualizationFailureMsg;
 	if (!TryToVirtualizeFilesToSubmit(CombinedFileList, Description.Description, VirtualizationFailureMsg))
 	{
@@ -584,31 +553,76 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 		return false;
 	}
 
-	// Check in files
-	TSharedRef<FCheckIn, ESPMode::ThreadSafe> CheckInOperation = ISourceControlOperation::Create<FCheckIn>();
-	CheckInOperation->SetDescription(Description.Description);
-	CheckInOperation->SetKeepCheckedOut(SourceControlWidget->WantToKeepCheckedOut());
+	bool bCheckinSuccess = true;
+	bool bCheckinCancelled = false;
+	bool bSyncLatestNeeded = bUsesSnapshots ? FSourceControlWindows::CanSyncLatest() : false;
 
-	ECommandResult::Type CheckInResult = SourceControlProvider.Execute(CheckInOperation, CombinedFileList);
-	bCheckinSuccess = CheckInResult == ECommandResult::Succeeded;
-	bCheckinCancelled = CheckInResult == ECommandResult::Cancelled;
+	FText CheckinSuccessMessage;
+
+	do
+	{
+		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+		// Sync to latest if using snapshots as we cannot check in unless we're at head
+		if (bSyncLatestNeeded)
+		{
+			if (!FSourceControlWindows::SyncLatest())
+			{
+				OutResultInfo.Description = LOCTEXT("SCC_Checkin_Aborted_Sync", "File check in aborted because the sync to the latest snapshot failed.");
+				return false;
+			}
+
+			TArray<FSourceControlStateRef> Conflicts = ISourceControlModule::Get().GetProvider().GetCachedStateByPredicate(
+				[](const FSourceControlStateRef& State)
+				{
+					return State->IsConflicted();
+				}
+			);
+
+			const bool bConflictsRemaining = (Conflicts.Num() > 0);
+			if (bConflictsRemaining)
+			{
+				OutResultInfo.Description = LOCTEXT("SCC_Checkin_Aborted_Conflicts", "File check in aborted because the sync to the latest snapshot resulted in conflicts that need to be resolved.");
+				return false;
+			}
+		}
+
+		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+		// Check in files
+		TSharedRef<FCheckIn, ESPMode::ThreadSafe> CheckInOperation = ISourceControlOperation::Create<FCheckIn>();
+		CheckInOperation->SetDescription(Description.Description);
+		CheckInOperation->SetKeepCheckedOut(SourceControlWidget->WantToKeepCheckedOut());
+
+		ECommandResult::Type CheckInResult = SourceControlProvider.Execute(CheckInOperation, CombinedFileList);
+		bCheckinSuccess = CheckInResult == ECommandResult::Succeeded;
+		bCheckinCancelled = CheckInResult == ECommandResult::Cancelled;
+
+		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+		// Check if another user beat us to snapshot creation
+		// This can happen - for example - when taking a long time writing a description
+		bSyncLatestNeeded = bUsesSnapshots ? FSourceControlWindows::CanSyncLatest() : false;
+
+		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+		// Store the success message for later use
+		CheckinSuccessMessage = CheckInOperation->GetSuccessMessage();
+
+	} while ((bUsesSnapshots && bSyncLatestNeeded) && !bCheckinSuccess && !bCheckinCancelled);
 
 	bSuccess &= bCheckinSuccess;
 
 	if (bCheckinSuccess)
 	{
 		// report success with a notification
-		FNotificationInfo Info(CheckInOperation->GetSuccessMessage());
+		FNotificationInfo Info(CheckinSuccessMessage);
 		Info.ExpireDuration = 8.0f;
 		Info.HyperlinkText = LOCTEXT("SCC_Checkin_ShowLog", "Show Message Log");
 		Info.Hyperlink = FSimpleDelegate::CreateStatic([](){ FMessageLog("SourceControl").Open(EMessageSeverity::Info, true); });
 		FSlateNotificationManager::Get().AddNotification(Info);
 
 		// also add to the log
-		FMessageLog("SourceControl").Info(CheckInOperation->GetSuccessMessage());
+		FMessageLog("SourceControl").Info(CheckinSuccessMessage);
 
 		OutResultInfo.Result         = ECommandResult::Succeeded;
-		OutResultInfo.Description    = CheckInOperation->GetSuccessMessage();
+		OutResultInfo.Description    = CheckinSuccessMessage;
 		OutResultInfo.FilesSubmitted = Description.FilesForSubmit;
 	}
 
@@ -654,7 +668,7 @@ bool FSourceControlWindows::PromptForCheckin(bool bUseSourceControlStateCache, c
 	return PromptForCheckin(ResultInfo, InPackageNames, InPendingDeletePaths, InConfigFiles, bUseSourceControlStateCache);
 }
 
-bool FSourceControlWindows::PromptForCheckedOut(bool bUseSourceControlStateCache, TArray<FString>& InFileNames, FCheckedOutSetupInfo& InSetupInfo)
+bool FSourceControlWindows::PromptForCheckedOut(bool bUseSourceControlStateCache, const TArray<FString>& InFileNames, const FCheckedOutSetupInfo& InSetupInfo)
 {
 	TArray<FSourceControlStateRef> Items;
 

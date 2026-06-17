@@ -9,13 +9,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMMemoryStorageStruct)
 
-namespace UE::RigVM::RigVMCore::Private
-{
-	static const FString EmptyBraces = TEXT("()");
-	static constexpr TCHAR BraceFormat[] = TEXT("(%s)");
-}
-
-
 FRigVMMemoryStorageStruct::FRigVMMemoryStorageStruct()
 	: FInstancedPropertyBag()
 	, MemoryType(ERigVMMemoryType::Invalid)
@@ -37,6 +30,12 @@ FRigVMMemoryStorageStruct::FRigVMMemoryStorageStruct(ERigVMMemoryType InMemoryTy
 
 FRigVMMemoryStorageStruct::~FRigVMMemoryStorageStruct()
 {
+}
+
+void FRigVMMemoryStorageStruct::InitializeFromNativeStruct(const UScriptStruct* InStruct)
+{
+	Value.InitializeAs(InStruct);
+	RefreshLinkedProperties();
 }
 
 bool FRigVMMemoryStorageStruct::Serialize(FArchive& Ar)
@@ -69,6 +68,31 @@ void FRigVMMemoryStorageStruct::AddStructReferencedObjects(FReferenceCollector& 
 
 void FRigVMMemoryStorageStruct::GetUserDefinedDependencies(TArray<const UObject*>& OutDependencies) const
 {
+	ForEachObjectDependency([&OutDependencies](const UObject* Dependency)
+	{
+		OutDependencies.AddUnique(Dependency);
+	});
+}
+
+void FRigVMMemoryStorageStruct::GetRequiredPlugins(TArray<FString>& OutPlugins) const
+{
+	ForEachObjectDependency([&OutPlugins](const UObject* Dependency)
+	{
+		const FString PluginName = RigVMTypeUtils::GetPluginName(Dependency);
+		if (!PluginName.IsEmpty())
+		{
+			OutPlugins.AddUnique(PluginName);
+		}
+	});
+}
+
+void FRigVMMemoryStorageStruct::ForEachObjectDependency(const TFunction<void(const UObject*)>& InCallBack) const
+{
+	if (!InCallBack)
+	{
+		return;
+	}
+	
 	const TArray<const FProperty*>& Properties = GetProperties();
 	for (const FProperty* Property : Properties)
 	{
@@ -81,21 +105,21 @@ void FRigVMMemoryStorageStruct::GetUserDefinedDependencies(TArray<const UObject*
 		{
 			if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(StructProperty->Struct))
 			{
-				OutDependencies.AddUnique(UserDefinedStruct);
+				InCallBack(UserDefinedStruct);
 			}
 		}
 		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(PropertyToVisit))
 		{
 			if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(EnumProperty->GetEnum()))
 			{
-				OutDependencies.AddUnique(UserDefinedEnum);
+				InCallBack(UserDefinedEnum);
 			}
 		}
 		else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(PropertyToVisit))
 		{
 			if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(ByteProperty->Enum))
 			{
-				OutDependencies.AddUnique(UserDefinedEnum);
+				InCallBack(UserDefinedEnum);
 			}
 		}
 		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(PropertyToVisit))
@@ -106,7 +130,7 @@ void FRigVMMemoryStorageStruct::GetUserDefinedDependencies(TArray<const UObject*
 				const UObject* Dependency = ObjectProperty->GetObjectPropertyValue_InContainer(Value.GetMemory());
 				if (Dependency && FInternalUObjectBaseUtilityIsValidFlagsChecker::CheckObjectValidBasedOnItsFlags(Dependency))
 				{
-					OutDependencies.AddUnique(Dependency);
+					InCallBack(Dependency);
 				}
 			}
 			else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property)) // if we are within an array property
@@ -119,7 +143,7 @@ void FRigVMMemoryStorageStruct::GetUserDefinedDependencies(TArray<const UObject*
 						UObject* Dependency = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetRawPtr(ElementIndex));
 						if (Dependency && FInternalUObjectBaseUtilityIsValidFlagsChecker::CheckObjectValidBasedOnItsFlags(Dependency))
 						{
-							OutDependencies.AddUnique(Dependency);
+							InCallBack(Dependency);
 						}
 					}
 				}
@@ -138,7 +162,7 @@ void FRigVMMemoryStorageStruct::AddProperties(const TArray<FRigVMPropertyDescrip
 	{
 		if (!ensure(BagDescriptors.FindByPredicate([&RigVMDescriptor](const FPropertyBagPropertyDesc& Desc) { return Desc.Name == RigVMDescriptor.Name; }) == nullptr))
 		{
-			UE_LOG(LogRigVM, Error, TEXT("Detected duplicated name in the generated properties : [%s]"), *RigVMDescriptor.Name.ToString());
+			UE_LOGF(LogRigVM, Error, "Detected duplicated name in the generated properties : [%ls]", *RigVMDescriptor.Name.ToString());
 		}
 
 		const FPropertyBagPropertyDesc& PropertyBagDescriptor = GeneratePropertyBagDescriptor(RigVMDescriptor);
@@ -149,7 +173,7 @@ void FRigVMMemoryStorageStruct::AddProperties(const TArray<FRigVMPropertyDescrip
 	}
 
 	// Generate the struct with the passed types
-	Super::AddProperties(BagDescriptors);
+	FInstancedPropertyBag::AddProperties(BagDescriptors);
 
 	PropertyPathDescriptions = InPropertyPathDescriptions;
 
@@ -246,7 +270,7 @@ uint32 FRigVMMemoryStorageStruct::GetMemoryHash() const
 const TArray<const FProperty*> FRigVMMemoryStorageStruct::EmptyProperties;
 const TArray<FRigVMPropertyPath> FRigVMMemoryStorageStruct::EmptyPropertyPaths;
 
-FString FRigVMMemoryStorageStruct::GetDataAsString(int32 InPropertyIndex, int32 PortFlags)
+FString FRigVMMemoryStorageStruct::GetDataAsString(int32 InPropertyIndex, int32 PortFlags) const
 {
 	check(IsValidIndex(InPropertyIndex));
 	// Note that it is using Export Direct and also passing Data as the default value, so it forces the text exporter to generate all the elements
@@ -257,14 +281,14 @@ FString FRigVMMemoryStorageStruct::GetDataAsString(int32 InPropertyIndex, int32 
 	return RetValue;
 }
 
-FString FRigVMMemoryStorageStruct::GetDataAsString(const FRigVMOperand& InOperand, int32 PortFlags)
+FString FRigVMMemoryStorageStruct::GetDataAsString(const FRigVMOperand& InOperand, int32 PortFlags) const
 {
 	const int32 PropertyIndex = InOperand.GetRegisterIndex();
 	check(IsValidIndex(PropertyIndex));
 	return GetDataAsString(PropertyIndex, PortFlags);
 }
 
-FString FRigVMMemoryStorageStruct::GetDataAsStringSafe(int32 InPropertyIndex, int32 PortFlags)
+FString FRigVMMemoryStorageStruct::GetDataAsStringSafe(int32 InPropertyIndex, int32 PortFlags) const
 {
 	if (!IsValidIndex(InPropertyIndex))
 	{
@@ -273,7 +297,7 @@ FString FRigVMMemoryStorageStruct::GetDataAsStringSafe(int32 InPropertyIndex, in
 	return GetDataAsString(InPropertyIndex, PortFlags);
 }
 
-FString FRigVMMemoryStorageStruct::GetDataAsStringSafe(const FRigVMOperand& InOperand, int32 PortFlags)
+FString FRigVMMemoryStorageStruct::GetDataAsStringSafe(const FRigVMOperand& InOperand, int32 PortFlags) const
 {
 	const int32 PropertyIndex = InOperand.GetRegisterIndex();
 	return GetDataAsStringSafe(PropertyIndex, PortFlags);
@@ -469,7 +493,7 @@ bool FRigVMMemoryStorageStruct::CopyProperty(
 
 			if (!ReportedErrors.Contains(Message))
 			{
-				UE_LOG(LogRigVM, Error, TEXT("%s"), *Message);
+				UE_LOGF(LogRigVM, Error, "%ls", *Message);
 				ReportedErrors.Add(Message);
 			}
 
@@ -556,6 +580,10 @@ bool FRigVMMemoryStorageStruct::CopyProperty(
 		InSourceHandle.GetPropertyPathRef());
 }
 
+const UStruct* FRigVMMemoryStorageStruct::GetStruct() const
+{
+	return Value.IsValid() ? Value.GetScriptStruct() : nullptr;
+}
 
 //****************************************************************************
 
@@ -563,15 +591,21 @@ void FRigVMMemoryStorageStruct::RefreshLinkedProperties()
 {
 	LinkedProperties.Reset();
 
-	if (const UPropertyBag* CurrentBagStruct = GetPropertyBagStruct())
+	if (const UStruct* Struct = GetStruct())
 	{
-		const FProperty* Property = CastField<FProperty>(CurrentBagStruct->ChildProperties);
+		const FProperty* Property = CastField<FProperty>(Struct->ChildProperties);
 		while (Property)
 		{
 			LinkedProperties.Add(Property);
 			Property = CastField<FProperty>(Property->Next);
 		}
 	}
+}
+
+void FRigVMMemoryStorageStruct::Refresh()
+{
+	RefreshLinkedProperties();
+	RefreshPropertyPaths();
 }
 
 void FRigVMMemoryStorageStruct::RefreshPropertyPaths()
@@ -588,6 +622,14 @@ void FRigVMMemoryStorageStruct::RefreshPropertyPaths()
 			PropertyPaths[PropertyPathIndex] = FRigVMPropertyPath(
 				LinkedProperties[PropertyIndex],
 				PropertyPathDescriptions[PropertyPathIndex].SegmentPath);
+#if WITH_EDITOR
+			if (!PropertyPaths[PropertyPathIndex].IsValid())
+			{
+#if UE_BUILD_DEBUG
+				UE_LOGF(LogRigVM, Warning, "Unable to resolve property path '%ls' for property '%ls'.", *PropertyPathDescriptions[PropertyPathIndex].SegmentPath, *LinkedProperties[PropertyIndex]->GetPathName());
+#endif
+			}
+#endif
 		}
 	}
 }
@@ -600,7 +642,7 @@ void FRigVMMemoryStorageStruct::SetDefaultValues(const TArray<FRigVMPropertyDesc
 	const int32 NumProperties = Properties.Num();
 	if (!ensure(NumProperties == InPropertyDescriptions.Num()))
 	{
-		UE_LOG(LogRigVM, Error, TEXT("Number of properties in storage is different from descriptors, unsupported type or duplicated name in the generated properties"));
+		UE_LOGF(LogRigVM, Error, "Number of properties in storage is different from descriptors, unsupported type or duplicated name in the generated properties");
 		return;
 	}
 

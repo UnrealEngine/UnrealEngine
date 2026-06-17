@@ -69,7 +69,7 @@ void UAbilitySystemGlobals::InitGlobalData()
 	}
 	bInitialized = true;
 
-	LLM_SCOPE(TEXT("AbilitySystem"));
+	LLM_SCOPE_BYNAME(TEXT("AbilitySystem"));
 	GetGlobalCurveTable();
 	GetGlobalAttributeMetaDataTable();
 	
@@ -349,12 +349,12 @@ void UAbilitySystemGlobals::PerformDeveloperSettingsUpgrade()
 
 	if (bUpgraded)
 	{
-		UE_LOG(LogAbilitySystem, Warning, TEXT("AbilitySystemGlobals' Tags did not agree with GameplayAbilitiesDeveloperSettings.  Updating GameplayAbilitiesDeveloperSettings Config to use Tags from AbilitySystemGlobals"));
+		UE_LOGF(LogAbilitySystem, Warning, "AbilitySystemGlobals' Tags did not agree with GameplayAbilitiesDeveloperSettings.  Updating GameplayAbilitiesDeveloperSettings Config to use Tags from AbilitySystemGlobals");
 
 		bool bSuccess = DeveloperSettings->TryUpdateDefaultConfigFile();
 		if (!bSuccess)
 		{
-			UE_LOG(LogAbilitySystem, Warning, TEXT("AbilitySystemGlobals config file (DefaultGame.ini) couldn't be saved. Make sure the file is writable to update it."));
+			UE_LOGF(LogAbilitySystem, Warning, "AbilitySystemGlobals config file (DefaultGame.ini) couldn't be saved. Make sure the file is writable to update it.");
 		}
 	}
 
@@ -490,6 +490,10 @@ void UAbilitySystemGlobals::AddAttributeDefaultTables(const FName OwnerName, con
 			if (AttribTable)
 			{
 				GlobalAttributeDefaultsTables.AddUnique(AttribTable);
+				if (!AttribTable->OnCurveTableChanged().IsBoundToObject(this))
+				{
+					AttribTable->OnCurveTableChanged().AddUObject(this, &ThisClass::OnAttributeDefaultTableChanged);
+				}
 				bModified = true;
 			}
 		}
@@ -526,6 +530,7 @@ void UAbilitySystemGlobals::RemoveAttributeDefaultTables(const FName OwnerName, 
 						{
 							if (GlobalAttributeDefaultsTables.Remove(AttribTable) > 0)
 							{
+								AttribTable->OnCurveTableChanged().RemoveAll(this);
 								bModified = true;
 							}
 						}
@@ -539,6 +544,11 @@ void UAbilitySystemGlobals::RemoveAttributeDefaultTables(const FName OwnerName, 
 	{
 		ReloadAttributeDefaults();
 	}
+}
+
+void UAbilitySystemGlobals::OnAttributeDefaultTableChanged()
+{
+	ReloadAttributeDefaults();
 }
 
 TArray<FSoftObjectPath> UAbilitySystemGlobals::GetGlobalAttributeSetDefaultsTablePaths() const
@@ -570,6 +580,10 @@ void UAbilitySystemGlobals::InitAttributeDefaults()
 			if (ensureMsgf(AttribTable, TEXT("Could not load Global AttributeSet Defaults Table: %s"), *AttribSetDefaultsTablePath.ToString()))
 			{
 				GlobalAttributeDefaultsTables.AddUnique(AttribTable);
+				if (!AttribTable->OnCurveTableChanged().IsBoundToObject(this))
+				{
+					AttribTable->OnCurveTableChanged().AddUObject(this, &ThisClass::OnAttributeDefaultTableChanged);
+				}
 			}
 		}
 	}
@@ -680,7 +694,6 @@ void UAbilitySystemGlobals::OnPreBeginPIE(const bool bIsSimulatingInEditor)
 void UAbilitySystemGlobals::ResetCachedData()
 {
 	IGameplayCueInterface::ClearTagToFunctionMap();
-	FActiveGameplayEffectHandle::ResetGlobalHandleMap();
 }
 
 void UAbilitySystemGlobals::HandlePreLoadMap(const FWorldContext& WorldContext, const FString& MapName)
@@ -749,7 +762,7 @@ void FNetSerializeScriptStructCache::InitForType(UScriptStruct* InScriptStruct)
 	{
 		if (It->IsChildOf(InScriptStruct) && IsValid(*It))
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("FNetSerializeScriptStructCache::InitForType: found struct type %s"),
+			UE_LOGF(LogAbilitySystem, Verbose, "FNetSerializeScriptStructCache::InitForType: found struct type %ls",
 				*It->GetName());
 			ScriptStructs.Add(*It);
 		}

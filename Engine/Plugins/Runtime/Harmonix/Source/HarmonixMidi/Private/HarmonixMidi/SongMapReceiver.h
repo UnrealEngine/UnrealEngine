@@ -8,7 +8,7 @@ class FSongMapReceiver : public IMidiReceiver
 {
 public:
 	FSongMapReceiver(FSongMaps* Maps);
-	virtual ~FSongMapReceiver()	{}
+	virtual ~FSongMapReceiver()	= default;
 
 	virtual bool Reset() override;
 	virtual bool Finalize(int32 InLastFileTick) override;

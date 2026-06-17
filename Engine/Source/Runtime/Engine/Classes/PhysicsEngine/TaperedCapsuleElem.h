@@ -36,8 +36,12 @@ struct FKTaperedCapsuleElem : public FKShapeElem
 	UPROPERTY(Category= Capsule, EditAnywhere)
 	float Length;
 
-	/** (Cloth-only) Treat as one-sided collider, where all collisions are pushed to the +x side.*/
-	UPROPERTY(Category = Capsule, EditAnywhere)
+	/** (Cloth-only) Line segment width for extruded tapered capsules. */
+	UPROPERTY(Category = Capsule, EditAnywhere, meta = (ClampMin = 0.f))
+	float Width = 0.f;
+
+	/** (Cloth-only) Treat as one-sided collider, where all collisions are pushed to the +x side. Not supported when Width != 0*/
+	UPROPERTY(Category = Capsule, EditAnywhere, meta = (EditCondition = "Width <= 0.00000001"))
 	bool bOneSidedCollision = false;
 
 	ENGINE_API FKTaperedCapsuleElem();
@@ -52,6 +56,7 @@ struct FKTaperedCapsuleElem : public FKShapeElem
 			LHS.Radius0 == RHS.Radius0 &&
 			LHS.Radius1 == RHS.Radius1 &&
 			LHS.Length == RHS.Length &&
+			LHS.Width == RHS.Width &&
 			LHS.bOneSidedCollision == RHS.bOneSidedCollision);
 	};
 
@@ -59,7 +64,17 @@ struct FKTaperedCapsuleElem : public FKShapeElem
 	virtual FTransform GetTransform() const override final
 	{
 		return FTransform(Rotation, Center );
-	};
+	}
+
+	bool IsExtruded() const
+	{
+		return Width > UE_SMALL_NUMBER;
+	}
+
+	bool IsOneSidedCollision() const
+	{
+		return bOneSidedCollision && !IsExtruded();
+	}
 
 	void SetTransform( const FTransform& InTransform )
 	{
@@ -87,13 +102,22 @@ struct FKTaperedCapsuleElem : public FKShapeElem
 	ENGINE_API float GetScaledCylinderLength(const FVector& Scale3D) const;
 	/** Returns half of the total scaled length of the Sphyl, which includes the scaled top and bottom caps */
 	ENGINE_API float GetScaledHalfLength(const FVector& Scale3D) const;
+	/** Returns the scaled length of the two cylinders for extruded Sphyls **/
+	ENGINE_API void GetScaledExtrudedCylinderLengths(const FVector& Scale3D, float& OutLength0, float& OutLength1) const;
+	/** Returns half of the total scaled length of the extruded Sphyl, which includes the scaled top and bottom caps */
+	ENGINE_API void GetScaledExtrudedHalfLengths(const FVector& Scale3D, float& OutLength0, float& OutLength1) const;
 
 	/** 
 	 * Draws just the sides of a tapered capsule specified by provided Spheres that can have different radii.  Does not draw the spheres, just the sleeve.
 	 * Extent geometry endpoints not necessarily coplanar with sphere origins (uses hull horizon)
 	 * Otherwise uses the great-circle cap assumption.
 	 */
-	ENGINE_API static void DrawTaperedCapsuleSides(FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, const FVector& InCenter0, const FVector& InCenter1, float InRadius0, float InRadius1, const FColor& Color, bool bInSplitTaperedCylinder = false);
+
+	ENGINE_API static void DrawTaperedCapsuleSides(FPrimitiveDrawInterface* PDI, const FQuat& CapsuleOrientation, const FVector& InCenter0, const FVector& InCenter1, float InRadius0, float InRadius1, const FColor& Color, bool bInSplitTaperedCylinder = false);
+	static void DrawTaperedCapsuleSides(FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, const FVector& InCenter0, const FVector& InCenter1, float InRadius0, float InRadius1, const FColor& Color, bool bInSplitTaperedCylinder = false)
+	{
+		DrawTaperedCapsuleSides(PDI, ElemTM.GetRotation(), InCenter0, InCenter1, InRadius0, InRadius1, Color, bInSplitTaperedCylinder);
+	}
 
 	ENGINE_API static EAggCollisionShape::Type StaticShapeType;
 };

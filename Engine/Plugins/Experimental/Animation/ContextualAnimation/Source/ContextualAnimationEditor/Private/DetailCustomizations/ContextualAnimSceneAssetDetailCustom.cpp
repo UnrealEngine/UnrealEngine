@@ -55,10 +55,13 @@ void FContextualAnimSceneAssetDetailCustom::CustomizeDetails(IDetailLayoutBuilde
 				})
 		];
 
+	IDetailCategoryBuilder& PreviewCategory = DetailBuilder.EditCategory(TEXT("Preview"));
+	PreviewCategory.SetSortOrder(1);
+
 	IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(TEXT("Defaults"));
 	Category.SetCategoryVisibility(false);
 
-	const int32 SectionIdx = ViewModel->GetActiveSection();
+	const int32 SectionIdx = ViewModel->GetDetailsSectionIdx();
 	if (const FContextualAnimSceneSection* Section = SceneAsset->GetSection(SectionIdx))
 	{
 		// Create new category to show editable data only for the currently active section in the editor
@@ -114,7 +117,7 @@ void FContextualAnimSceneAssetDetailCustom::CustomizeDetails(IDetailLayoutBuilde
 			];
 
 		// Same as above but for the currently active AnimSet
-		const int32 AnimSetIdx = ViewModel->GetActiveAnimSetForSection(SectionIdx);
+		const int32 AnimSetIdx = ViewModel->GetDetailsAnimSetIdx();
 		if (const FContextualAnimSet* AnimSet = Section->GetAnimSet(AnimSetIdx))
 		{
 			// Create new category to show editable data only for the currently active AnimSet in the editor

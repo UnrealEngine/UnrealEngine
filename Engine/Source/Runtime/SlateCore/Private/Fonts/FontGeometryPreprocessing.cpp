@@ -4,6 +4,10 @@
 
 #if WITH_EDITOR && WITH_FREETYPE
 
+#if PLATFORM_MAC
+#include <TargetConditionals.h>
+#endif
+
 #define MSDFGEN_USE_SKIA
 #include "ThirdParty/skia/skia-simplify.h"
 
@@ -199,7 +203,7 @@ bool PreprocessFontGeometry(FPreprocessedFontGeometry& OutPreprocessedFontGeomet
 		}
 	}
 
-	UE_LOG(LogSlate, Log, TEXT("Preprocessed geometry for font %hs is %d bytes, containing %d paths and %d windings out of %d total glyphs."), InFreeTypeFace->family_name, int(OutPreprocessedFontGeometry.GetDataSize()), StatNumFullGeometry, StatNumWindings, int(InFreeTypeFace->num_glyphs));
+	UE_LOGF(LogSlate, Log, "Preprocessed geometry for font %s is %d bytes, containing %d paths and %d windings out of %d total glyphs.", InFreeTypeFace->family_name, int(OutPreprocessedFontGeometry.GetDataSize()), StatNumFullGeometry, StatNumWindings, int(InFreeTypeFace->num_glyphs));
 
 	return true;
 }

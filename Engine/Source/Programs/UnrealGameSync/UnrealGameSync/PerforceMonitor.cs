@@ -94,6 +94,7 @@ namespace UnrealGameSync
 		public event Action? OnUpdate;
 		public event Action? OnUpdateMetadata;
 		public event Action? OnStreamChange;
+		public event Action? OnStreamViewChange;
 		public event Action? OnLoginExpired;
 
 		readonly object _lockObject = new object();
@@ -140,6 +141,7 @@ namespace UnrealGameSync
 			OnUpdate = null;
 			OnUpdateMetadata = null;
 			OnStreamChange = null;
+			OnStreamViewChange = null;
 			OnLoginExpired = null;
 
 			if (_workerTask != null)
@@ -302,7 +304,7 @@ namespace UnrealGameSync
 
 									if (isVirtual && cache!.Streams.Any())
 									{
-										_synchronizationContext.Post(_ => OnStreamChange?.Invoke(), null);
+										_synchronizationContext.Post(_ => OnStreamViewChange?.Invoke(), null);
 									}
 
 									PerforceMonitorCache newCache = new PerforceMonitorCache()
@@ -433,10 +435,10 @@ namespace UnrealGameSync
 						}
 					}
 				}
+
 				if (minZippedChangeNumber != -1 && minZippedChangeNumber < oldestChangeNumber)
 				{
-					string[] filteredPaths = depotPaths.Select(x => $"{x}@{minZippedChangeNumber},{oldestChangeNumber - 1}").ToArray();
-					List<ChangesRecord> zipChanges = await perforce.GetChangesAsync(ChangesOptions.None, -1, ChangeStatus.Submitted, filteredPaths, cancellationToken);
+					List<ChangesRecord> zipChanges = await perforce.GetChangesAsync(ChangesOptions.None, null, minZippedChangeNumber, -1, ChangeStatus.Submitted, null, depotPaths, cancellationToken);
 					newChanges.AddRange(zipChanges);
 				}
 			}
@@ -609,7 +611,7 @@ namespace UnrealGameSync
 
 		async Task<bool> UpdateArchivesAsync(IPerforceConnection perforce, CancellationToken cancellationToken)
 		{
-			List<BaseArchiveChannel> newArchives = await BaseArchive.EnumerateChannelsAsync(perforce, _hordeClient, _cloudStorage, LatestProjectConfigFile, _selectedProjectIdentifier, cancellationToken);
+			List<BaseArchiveChannel> newArchives = await BaseArchive.EnumerateChannelsAsync(perforce, _hordeClient, _cloudStorage, LatestProjectConfigFile, _selectedProjectIdentifier, BaseArchive.DefaultArchiveSources, cancellationToken);
 
 			// Check if the information has changed
 			if (!Enumerable.SequenceEqual(_archives, newArchives))

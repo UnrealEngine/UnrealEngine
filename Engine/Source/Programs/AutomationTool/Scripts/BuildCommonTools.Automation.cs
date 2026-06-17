@@ -159,6 +159,7 @@ public class ZipProjectUp : BuildCommand
 		Filter.Include("/Plugins/...");
 		Filter.Exclude("/Plugins/.../Intermediate/...");
 		Filter.Exclude("/Plugins/.../Binaries/...");
+		Filter.Include("/Shaders/...");
 		Filter.Include("/Source/...");
 		Filter.Include("*.uproject");
 

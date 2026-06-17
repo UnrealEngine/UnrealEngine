@@ -21,6 +21,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"UnrealEd",
 					"HTTP",
+					"Json",
 					"StudioTelemetry",
 					"DerivedDataCache",
 					"Zen",
@@ -28,6 +29,10 @@ namespace UnrealBuildTool.Rules
 					"ContentBrowserData",
 				}
 			);
+
+			PrivateIncludePathModuleNames.AddRange([
+				"DataValidation"
+			]);
 		}
 	}
 }

@@ -13,7 +13,7 @@ class UWorldPartitionBuilder;
 class IWorldPartitionEditorModule : public IModuleInterface
 {
 public:
-	virtual ~IWorldPartitionEditorModule() {}
+	virtual ~IWorldPartitionEditorModule() = default;
 
 	static ENGINE_API IWorldPartitionEditorModule& Get();
 

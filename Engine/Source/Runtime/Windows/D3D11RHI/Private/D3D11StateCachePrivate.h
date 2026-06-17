@@ -624,9 +624,7 @@ public:
 #endif
 	}
 
-	virtual ~FD3D11StateCacheBase()
-	{
-	}
+	virtual ~FD3D11StateCacheBase() = default;
 
 	virtual D3D11_STATE_CACHE_INLINE void SetContext(ID3D11DeviceContext* InDeviceContext)
 	{

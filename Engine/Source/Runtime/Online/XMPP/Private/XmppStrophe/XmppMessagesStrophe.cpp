@@ -105,7 +105,7 @@ bool FXmppMessagesStrophe::HandleMessageStanza(const FStropheStanza& IncomingSta
 	}
 	else
 	{
-		UE_LOG(LogXmpp, Warning, TEXT("Message: Failed to Deserialize JsonBody %s"), *IncomingStanza.GetBodyText().GetValue());
+		UE_LOGF(LogXmpp, Warning, "Message: Failed to Deserialize JsonBody %ls", *IncomingStanza.GetBodyText().GetValue());
 	}
 
 	FEmbeddedCommunication::KeepAwake(TickRequesterId, false);
@@ -133,12 +133,12 @@ bool FXmppMessagesStrophe::HandleMessageErrorStanza(const FStropheStanza& ErrorS
 				OutError = FString::Printf(TEXT("Unknown Error %s: %s"), *ErrorName, *ErrorStanzaText);
 			}
 
-			UE_LOG(LogXmpp, Error, TEXT("Message: Received error %s"), *OutError);
+			UE_LOGF(LogXmpp, Error, "Message: Received error %ls", *OutError);
 		}
 	}
 	else
 	{
-		UE_LOG(LogXmpp, Warning, TEXT("Received unknown message stanza error"));
+		UE_LOGF(LogXmpp, Warning, "Received unknown message stanza error");
 	}
 	return true;
 }
@@ -152,7 +152,7 @@ bool FXmppMessagesStrophe::SendMessage(const FXmppUserJid& RecipientId, const FS
 
 	if (!RecipientId.IsValid())
 	{
-		UE_LOG(LogXmpp, Warning, TEXT("Unable to send message. Invalid jid: %s"), *RecipientId.ToDebugString());
+		UE_LOGF(LogXmpp, Warning, "Unable to send message. Invalid jid: %ls", *RecipientId.ToDebugString());
 		return false;
 	}
 

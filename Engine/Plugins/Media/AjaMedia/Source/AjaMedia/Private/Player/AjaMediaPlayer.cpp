@@ -11,6 +11,7 @@
 #include "AjaMediaSettings.h"
 #include "AjaMediaTextureSample.h"
 #include "Async/Async.h"
+#include "CaptureCardMediaSource.h"
 
 #include "Engine/Engine.h"
 #include "GenlockedCustomTimeStep.h"
@@ -63,7 +64,7 @@ FAjaMediaPlayer::FAjaMediaPlayer(IMediaEventSink& InEventSink)
 	, MetadataSamplePool(MakeUnique<FAjaMediaBinarySamplePool>())
 	, TextureSamplePool(MakeUnique<FAjaMediaTextureSamplePool>())
 	, EventSink(InEventSink)
-	, SupportedSampleTypes(EMediaIOSampleType::None)
+	, AjaColorSettings(MakeShared<FNativeMediaSourceColorSettings>())
 	, DeviceProvider(MakePimpl<FAjaDeviceProvider>())
 {
 }
@@ -90,7 +91,7 @@ bool FAjaMediaPlayer::Open(const FString& Url, const IMediaOptions* Options)
 
 	if (!FAja::CanUseAJACard())
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The AjaMediaPlayer can't open URL '%s' because Aja card cannot be used. Are you in a Commandlet? You may override this behavior by launching with -ForceAjaUsage"), *Url);
+		UE_LOGF(LogAjaMedia, Warning, "The AjaMediaPlayer can't open URL '%ls' because Aja card cannot be used. Are you in a Commandlet? You may override this behavior by launching with -ForceAjaUsage", *Url);
 		return false;
 	}
 
@@ -143,6 +144,13 @@ void FAjaMediaPlayer::Close()
 	AjaThreadCurrentAncF2Sample.Reset();
 	AjaThreadCurrentAudioSample.Reset();
 	AjaThreadCurrentTextureSample.Reset();
+
+#if WITH_EDITOR
+	if (UCaptureCardMediaSource* Source = Cast<UCaptureCardMediaSource>(MediaSourceObject.Get()))
+	{
+		Source->ClearLastDetectedConfiguration();
+	}
+#endif
 
 	Super::Close();
 }
@@ -270,12 +278,12 @@ void FAjaMediaPlayer::VerifyFrameDropCount()
 			static const int32 NumMaxFrameBeforeWarning = 50;
 			if (PreviousFrameDropCount % NumMaxFrameBeforeWarning == 0)
 			{
-				UE_LOG(LogAjaMedia, Warning, TEXT("Loosing frames on AJA input %s. The current count is %d."), *GetUrl(), PreviousFrameDropCount);
+				UE_LOGF(LogAjaMedia, Warning, "Loosing frames on AJA input %ls. The current count is %d.", *GetUrl(), PreviousFrameDropCount);
 			}
 		}
 		else if (PreviousFrameDropCount > 0)
 		{
-			UE_LOG(LogAjaMedia, Warning, TEXT("Lost %d frames on input %s. Unreal Engine's frame rate is too slow and the capture card was not able to send the frame(s) to Unreal."), PreviousFrameDropCount, *GetUrl());
+			UE_LOGF(LogAjaMedia, Warning, "Lost %d frames on input %ls. Unreal Engine's frame rate is too slow and the capture card was not able to send the frame(s) to Unreal.", PreviousFrameDropCount, *GetUrl());
 			PreviousFrameDropCount = 0;
 		}
 		LastFrameDropCount = FrameDropCount;
@@ -293,7 +301,7 @@ void FAjaMediaPlayer::VerifyFrameDropCount()
 			PreviousMetadataFrameDropCount = CurrentMetadataDropCount;
 			if (DeltaMetadataDropCount > 0)
 			{
-				UE_LOG(LogAjaMedia, Warning, TEXT("Lost %d metadata frames on input %s. Frame rate is either too slow or buffering capacity is too small."), DeltaMetadataDropCount, *GetUrl());
+				UE_LOGF(LogAjaMedia, Warning, "Lost %d metadata frames on input %ls. Frame rate is either too slow or buffering capacity is too small.", DeltaMetadataDropCount, *GetUrl());
 			}
 
 			const int32 CurrentAudioDropCount = Samples->GetAudioFrameDropCount();
@@ -305,7 +313,7 @@ void FAjaMediaPlayer::VerifyFrameDropCount()
 			PreviousAudioFrameDropCount = CurrentAudioDropCount;
 			if (DeltaAudioDropCount > 0)
 			{
-				UE_LOG(LogAjaMedia, Warning, TEXT("Lost %d audio frames on input %s. Frame rate is either too slow or buffering capacity is too small."), DeltaAudioDropCount, *GetUrl());
+				UE_LOGF(LogAjaMedia, Warning, "Lost %d audio frames on input %ls. Frame rate is either too slow or buffering capacity is too small.", DeltaAudioDropCount, *GetUrl());
 			}
 
 			const int32 CurrentVideoDropCount = Samples->GetVideoFrameDropCount();
@@ -317,7 +325,7 @@ void FAjaMediaPlayer::VerifyFrameDropCount()
 			PreviousVideoFrameDropCount = CurrentVideoDropCount;
 			if (DeltaVideoDropCount > 0)
 			{
-				UE_LOG(LogAjaMedia, Warning, TEXT("Lost %d video frames on input %s. Frame rate is either too slow or buffering capacity is too small."), DeltaVideoDropCount, *GetUrl());
+				UE_LOGF(LogAjaMedia, Warning, "Lost %d video frames on input %ls. Frame rate is either too slow or buffering capacity is too small.", DeltaVideoDropCount, *GetUrl());
 			}
 		}
 	}
@@ -374,7 +382,7 @@ void FAjaMediaPlayer::OnFormatChange(AJA::FAJAVideoFormat Format)
 	AJA::AJAInputOutputChannelOptions Options = InputChannel->GetOptions();
 	AJA::AJADeviceOptions DeviceOptions = InputChannel->GetDeviceOptions();
 
-	UE_LOG(LogAjaMedia, Display, TEXT("New configuration was detected for AjaMediaPlayer: %s"), *VideoTrackFormat.TypeName);
+	UE_LOGF(LogAjaMedia, Display, "New configuration was detected for AjaMediaPlayer: %ls", *VideoTrackFormat.TypeName);
 
 	Close();
 	AsyncTask(ENamedThreads::GameThread, [this, DeviceOptions, Options]()
@@ -428,7 +436,7 @@ bool FAjaMediaPlayer::OnRequestInputBuffer(const AJA::AJARequestInputBufferData&
 			const bool bHasTextureAvailableForGPUTransfer = HasTextureAvailableForGPUTransfer();
 			if (!bHasTextureAvailableForGPUTransfer)
 			{
-				UE_LOG(LogAjaMedia, Error, TEXT("No texture available while doing a gpu texture transfer."));
+				UE_LOGF(LogAjaMedia, Error, "No texture available while doing a gpu texture transfer.");
 				return false;
 			}
 		}
@@ -472,7 +480,7 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 		const int32 FrameLimit = InVideoFrame.bIsProgressivePicture ? FMath::RoundToInt(VideoFrameRate.AsDecimal()) : FMath::RoundToInt(VideoFrameRate.AsDecimal()) - 1;
 		if ((int32)InInputFrame.Timecode.Frames >= FrameLimit)
 		{
-			UE_LOG(LogAjaMedia, Warning, TEXT("Input %s received an invalid Timecode frame number (%d) for the current frame rate (%s)."), *GetUrl(), InInputFrame.Timecode.Frames, *VideoFrameRate.ToPrettyText().ToString());
+			UE_LOGF(LogAjaMedia, Warning, "Input %ls received an invalid Timecode frame number (%d) for the current frame rate (%ls).", *GetUrl(), InInputFrame.Timecode.Frames, *VideoFrameRate.ToPrettyText().ToString());
 		}
 
 		DecodedTimecode = FAja::ConvertAJATimecode2Timecode(InInputFrame.Timecode, VideoFrameRate);
@@ -493,7 +501,7 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 
 		if (IsTimecodeLogEnabled())
 		{
-			UE_LOG(LogAjaMedia, Log, TEXT("Input %s has timecode : %02d:%02d:%02d:%02d"), *GetUrl(), InInputFrame.Timecode.Hours, InInputFrame.Timecode.Minutes, InInputFrame.Timecode.Seconds, InInputFrame.Timecode.Frames);
+			UE_LOGF(LogAjaMedia, Log, "Input %ls has timecode : %02d:%02d:%02d:%02d", *GetUrl(), InInputFrame.Timecode.Hours, InInputFrame.Timecode.Minutes, InInputFrame.Timecode.Seconds, InInputFrame.Timecode.Frames);
 		}
 	}
 
@@ -613,12 +621,16 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 			bAjaWriteOutputRawDataCmdEnable = false;
 		}
 
-		UE::MediaIOCore::FColorFormatArgs ColorFormat;
 		FAjaMediaHDROptions HDROptions = UE::AjaMedia::MakeAjaMediaHDROptions(InVideoFrame.HDROptions);
-		
-		if (bOverrideSourceEncoding)
+		ensure(AjaColorSettings.IsValid());
+
+		const UE::Color::EEncoding SourceEncoding = SourceColorSettings.IsValid() ? SourceColorSettings->GetEncodingOverride() : UE::Color::EEncoding::None;
+		if (SourceEncoding != UE::Color::EEncoding::None)
 		{
-			ColorFormat.Encoding = (UE::Color::EEncoding) OverrideSourceEncoding;
+			// Explicit user encoding override: propagate both encoding and its scoped
+			// reference white so the user's UI selection reaches the sample.
+			AjaColorSettings->SetEncodingOverride(SourceEncoding);
+			AjaColorSettings->SetReferenceWhiteOverride(SourceColorSettings->GetReferenceWhiteOverride());
 		}
 		else
 		{
@@ -627,45 +639,44 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 			switch (HDROptions.EOTF)
 			{
 			case EAjaHDRMetadataEOTF::SDR:
-				ColorFormat.Encoding = UE::Color::EEncoding::sRGB; // Missing support for BT.1886 so we default to sRGB instead.
+				AjaColorSettings->SetEncodingOverride(UE::Color::EEncoding::sRGB); // Missing support for BT.1886 so we default to sRGB instead.
 				break;
 			case EAjaHDRMetadataEOTF::PQ:
-				ColorFormat.Encoding = UE::Color::EEncoding::ST2084;
+				AjaColorSettings->SetEncodingOverride(UE::Color::EEncoding::ST2084);
 				break;
 			case EAjaHDRMetadataEOTF::HLG:
-				UE_MEDIA_IO_LOG_THROTTLE(LogAjaMedia, Warning, TimeBetweenLogs, TEXT("HLG EOTF is not supported at the moment. Defaulting to sRGB."));
-				ColorFormat.Encoding = UE::Color::EEncoding::sRGB;
+				AjaColorSettings->SetEncodingOverride(UE::Color::EEncoding::HLG);
 				break;
 			default:
 				checkNoEntry();
-				ColorFormat.Encoding = UE::Color::EEncoding::None;			
 			}
+			// User left encoding at None: reset any leftover reference white so the
+			// plugin default (BT.2408 fallback in the sample for HDR) applies cleanly.
+			AjaColorSettings->SetReferenceWhiteOverride(UE::Color::EReferenceWhite::None);
 		}
-		
-		if (bOverrideSourceColorSpace)
+
+		if (SourceColorSettings.IsValid() && SourceColorSettings->HasColorSpaceOverride())
 		{
-			ColorFormat.ColorSpaceType = (UE::Color::EColorSpace) OverrideSourceColorSpace;
+			AjaColorSettings->SetColorSpaceOverride(SourceColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB()));
 		}
 		else
 		{
 			switch (HDROptions.Gamut)
 			{
 			case EAjaHDRMetadataGamut::Rec709:
-				ColorFormat.ColorSpaceType = UE::Color::EColorSpace::sRGB;
+				AjaColorSettings->SetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
 				break;
 			case EAjaHDRMetadataGamut::Rec2020:
-				ColorFormat.ColorSpaceType = UE::Color::EColorSpace::Rec2020;
+				AjaColorSettings->SetColorSpaceOverride(UE::Color::FColorSpace::GetRec2020());
 				break;
 			default:
 				checkNoEntry();
-				ColorFormat.ColorSpaceType = UE::Color::EColorSpace::sRGB;
-				break;
 			}
 		}
 
 		if (AjaThreadCurrentTextureSample.IsValid())
 		{
-			if (AjaThreadCurrentTextureSample->SetProperties(InVideoFrame.Stride, InVideoFrame.Width, InVideoFrame.Height, VideoSampleFormat, DecodedTime, VideoFrameRate, DecodedTimecode, ColorFormat))
+			if (AjaThreadCurrentTextureSample->SetProperties(InVideoFrame.Stride, InVideoFrame.Width, InVideoFrame.Height, VideoSampleFormat, DecodedTime, VideoFrameRate, DecodedTimecode, AjaColorSettings))
 			{
 				AddVideoSample(AjaThreadCurrentTextureSample.ToSharedRef());
 			}
@@ -693,7 +704,7 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 				if (InVideoFrame.bIsProgressivePicture)
 				{
 					auto TextureSample = TextureSamplePool->AcquireShared();
-					if (TextureSample->InitializeProgressive(InVideoFrame, VideoSampleFormat, DecodedTime, VideoFrameRate, DecodedTimecode, ColorFormat))
+					if (TextureSample->InitializeProgressive(InVideoFrame, VideoSampleFormat, DecodedTime, VideoFrameRate, DecodedTimecode, AjaColorSettings))
 					{
 						TextureSample->SetColorConversionSettings(OCIOSettings);
 						AddVideoSample(TextureSample);
@@ -717,7 +728,7 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 						DecodedTime,
 						VideoFrameRate,
 						DecodedTimecode,
-						ColorFormat
+						AjaColorSettings
 					};
 
 					const TArray<TSharedRef<FMediaIOCoreTextureSampleBase>> DeinterlacedSamples = Deinterlace(FrameInfo);
@@ -879,7 +890,7 @@ bool FAjaMediaPlayer::Open_Internal(const FString& Url, const IMediaOptions* Opt
 	InputChannel = new AJA::AJAInputChannel();
 	if (!InputChannel->Initialize(DeviceOptions, AjaOptions))
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The AJA port couldn't be opened."));
+		UE_LOGF(LogAjaMedia, Warning, "The AJA port couldn't be opened.");
 		CurrentState = EMediaState::Error;
 		AjaThreadNewState = EMediaState::Error;
 		delete InputChannel;
@@ -901,16 +912,7 @@ bool FAjaMediaPlayer::Open_Internal(const FString& Url, const IMediaOptions* Opt
 	EventSink.ReceiveMediaEvent(EMediaEvent::MediaConnecting);
 
 #if WITH_EDITOR
-	if (FEngineAnalytics::IsAvailable())
-	{
-		TArray<FAnalyticsEventAttribute> EventAttributes;
-
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), VideoTrackFormat.Dim.X)));
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), VideoTrackFormat.Dim.Y)));
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), *VideoFrameRate.ToPrettyText().ToString()));
-
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("MediaFramework.AjaSourceOpened"), EventAttributes);
-	}
+	RecordSourceOpenedEvent();
 #endif
 
 	return true;
@@ -930,7 +932,7 @@ void FAjaMediaPlayer::OpenFromFormatChange(AJA::AJADeviceOptions DeviceOptions, 
 	InputChannel = new AJA::AJAInputChannel();
 	if (!InputChannel->Initialize(DeviceOptions, AjaOptions))
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The AJA port couldn't be opened."));
+		UE_LOGF(LogAjaMedia, Warning, "The AJA port couldn't be opened.");
 		CurrentState = EMediaState::Error;
 		AjaThreadNewState = EMediaState::Error;
 		delete InputChannel;
@@ -972,7 +974,11 @@ void FAjaMediaPlayer::OnAutoDetected(TArray<FAjaDeviceProvider::FMediaIOConfigur
 				VideoTrackFormat.TypeName = Configuration.Configuration.MediaMode.GetModeName().ToString();
 			
 				AjaOptions.VideoFormatIndex = Configuration.Configuration.MediaMode.DeviceModeIdentifier;
-				UE_LOG(LogAjaMedia, Display, TEXT("New configuration was detected for AjaMediaPlayer: %s"), *VideoTrackFormat.TypeName);
+				UE_LOGF(LogAjaMedia, Display, "New configuration was detected for AjaMediaPlayer: %ls", *VideoTrackFormat.TypeName);
+
+#if WITH_EDITOR
+				PublishAutoDetectedFormatToSource(Configuration.Configuration);
+#endif
 			}
 
 			if (bAutoDetectTimecodeFormat)
@@ -988,7 +994,7 @@ void FAjaMediaPlayer::OnAutoDetected(TArray<FAjaDeviceProvider::FMediaIOConfigur
 
 	if (!bConfigurationFound)
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("No configuration was detected for MediaPlayer."));
+		UE_LOGF(LogAjaMedia, Warning, "No configuration was detected for MediaPlayer.");
 		Close();
 		return;
 	}
@@ -997,6 +1003,21 @@ void FAjaMediaPlayer::OnAutoDetected(TArray<FAjaDeviceProvider::FMediaIOConfigur
 
 	NotifyVideoFormatDetected();
 }
+
+#if WITH_EDITOR
+void FAjaMediaPlayer::PublishAutoDetectedFormatToSource(const FMediaIOConfiguration& InDetectedConfiguration)
+{
+	TWeakObjectPtr<UObject> WeakSourceObj = MediaSourceObject;
+	FMediaIOConfiguration Detected = InDetectedConfiguration;
+	AsyncTask(ENamedThreads::GameThread, [WeakSourceObj, Detected]()
+	{
+		if (UCaptureCardMediaSource* Source = Cast<UCaptureCardMediaSource>(WeakSourceObj.Get()))
+		{
+			Source->SetLastDetectedConfiguration(Detected);
+		}
+	});
+}
+#endif //WITH_EDITOR
 
 bool FAjaMediaPlayer::SetRate(float Rate)
 {
@@ -1015,9 +1036,61 @@ bool FAjaMediaPlayer::SetRate(float Rate)
 	return false;
 }
 
+#if WITH_EDITOR
+bool FAjaMediaPlayer::ShouldAutoRecordSourceOpenedEvent() const
+{
+	// AJA can open asynchronously, so it will call RecordSourceOpenedEvent manually
+	return false;
+}
+#endif
+
 TSharedPtr<FMediaIOCoreTextureSampleBase> FAjaMediaPlayer::AcquireTextureSample_AnyThread() const
 {
 	return TextureSamplePool->AcquireShared();
 }
 
+#if WITH_EDITOR
+FString FAjaMediaPlayer::GetAnalyticsEventPrefix() const
+{
+	return TEXT("MediaFramework.Aja");
+}
+
+void FAjaMediaPlayer::GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const
+{
+	FMediaIOCorePlayerBase::GetAnalyticsEventAttributes(EventName, InOutAttributes);
+	
+	if (InputChannel)
+	{
+		const int64 DeviceIndex = InputChannel->GetDeviceOptions().DeviceIndex;
+		if (FMediaIOConfiguration* Configuration = DeviceProvider->GetConfigurations().FindByPredicate([DeviceIndex](const FMediaIOConfiguration& InConfiguration)
+		{
+			return InConfiguration.MediaConnection.Device.DeviceIdentifier == DeviceIndex;
+		}))
+		{
+			InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Device"), Configuration->MediaConnection.Device.DeviceName));
+			
+			const FString SourceStr = FString::Format(TEXT("{0} {1}"), {
+				DeviceProvider->GetTransportName(Configuration->MediaConnection.TransportType, Configuration->MediaConnection.QuadTransportType).ToString(),
+				Configuration->MediaConnection.PortIdentifier });
+			InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Source"), SourceStr));
+			InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Standard"), UEnum::GetValueAsString(Configuration->MediaMode.Standard)));
+		}
+	}
+
+	if (AjaColorSettings->HasColorSpaceOverride())
+	{
+		const UE::Color::FColorSpace& ColorSpace = AjaColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
+		FVector2d Red, Green, Blue, White;
+		ColorSpace.GetChromaticities(Red, Green, Blue, White);
+		const FString ColorSpaceStr = FString::Format(TEXT("R:{0} G:{1} B:{2} W:{3}"), { Red.ToString(), Green.ToString(), Blue.ToString(), White.ToString() });
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ColorSpaceOverride"), ColorSpaceStr));
+	}
+	
+	if (AjaColorSettings->HasEncodingOverride())
+	{
+		UE::Color::EEncoding Encoding = AjaColorSettings->GetEncodingOverride();
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Encoding"), UEnum::GetValueAsString((ETextureSourceEncoding)Encoding)));
+	}
+}
+#endif
 #undef LOCTEXT_NAMESPACE

@@ -13,14 +13,14 @@ void UTG_Expression_Material::PostEditChangeProperty(FPropertyChangedEvent& Prop
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UTG_Expression_Material, InputMaterial)
 		|| PropertyChangedEvent.GetPropertyName() == TEXT("AssetPath"))
 	{
-		UE_LOG(LogTextureGraph, VeryVerbose, TEXT("Material Expression PostEditChangeProperty."));
+		UE_LOGF(LogTextureGraph, VeryVerbose, "Material Expression PostEditChangeProperty.");
 		SetMaterialInternal(InputMaterial.GetMaterial());
 		FeedbackPinValue(GET_MEMBER_NAME_CHECKED(UTG_Expression_Material, RenderedAttribute), RenderedAttribute);
 	}
 	// Second catch if AttributeName changes
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UTG_Expression_Material, RenderedAttribute))
 	{
-		UE_LOG(LogTextureGraph, VeryVerbose, TEXT("Material Expression PostEditChangeProperty."));
+		UE_LOGF(LogTextureGraph, VeryVerbose, "Material Expression PostEditChangeProperty.");
 		SetRenderedAttribute(RenderedAttribute);
 	}
 
@@ -93,9 +93,11 @@ void UTG_Expression_Material::PostLoad()
 void UTG_Expression_Material::Initialize()
 {
 	// If the referenced material is valid, then we need to recreate a duplicate
- 	if (InputMaterial.IsValid())
+ 	if (InputMaterial.IsValid() && InputMaterial.GetMaterial() != nullptr)
 	{
 		MaterialCopy = DuplicateObject(InputMaterial.GetMaterial(), this);
+		MaterialCopy->ClearFlags(RF_Standalone | RF_Public);
+		MaterialCopy->SetFlags(RF_Transient);
 	}
 
 	Super::Initialize();
@@ -108,13 +110,11 @@ void UTG_Expression_Material::SetMaterialInternal(UMaterialInterface* InMaterial
 	{
 		MaterialCopy = nullptr;
 	}
-	else if (InMaterial->IsA<UMaterial>())
+	else if (InMaterial->IsA<UMaterial>() || InMaterial->IsA<UMaterialInstance>())
 	{
 		MaterialCopy = DuplicateObject(InMaterial, this);
-	}
-	else if (InMaterial->IsA<UMaterialInstance>())
-	{
-		MaterialCopy = DuplicateObject(InMaterial, this);
+		MaterialCopy->ClearFlags(RF_Standalone | RF_Public);
+		MaterialCopy->SetFlags(RF_Transient);
 	}
 
 	Super::SetMaterialInternal(MaterialCopy);
@@ -132,7 +132,7 @@ void UTG_Expression_Material::SetInputMaterial(const FTG_Material& InParamMateri
 	if (InputMaterial == InParamMaterial)
 	{
 		// Just check that the local MaterialCopy is valid, if not reassign below
-		if ((!InputMaterial.IsValid()) || (InputMaterial.IsValid() && MaterialCopy && MaterialPermutations))
+		if ((!InputMaterial.IsValid()) || (InputMaterial.IsValid() && MaterialCopy && MaterialPermutations.IsValid()))
 			return;
 	}
 
@@ -188,8 +188,14 @@ void UTG_Expression_Material::SetAsset(UObject* Asset)
 
 void UTG_Expression_Material::SetTitleName(FName NewName)
 {
-	GetParentNode()->GetInputPin("InputMaterial")->SetAliasName(NewName);
-	TitleName = GetParentNode()->GetInputPin("InputMaterial")->GetAliasName();
+	if (UTG_Node* ParentNode = GetParentNode())
+	{
+		if (UTG_Pin* InputMaterialPin = ParentNode->GetInputPin("InputMaterial"))
+		{
+			InputMaterialPin->SetAliasName(NewName);
+			TitleName = InputMaterialPin->GetAliasName();
+		}
+	}
 }
 
 FName UTG_Expression_Material::GetTitleName() const

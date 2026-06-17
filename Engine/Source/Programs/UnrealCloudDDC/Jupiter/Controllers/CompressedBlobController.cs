@@ -9,7 +9,6 @@ using System.Net.Mime;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
-using EpicGames.Horde.Storage;
 using EpicGames.Serialization;
 using Jupiter.Common;
 using Jupiter.Common.Implementation;
@@ -59,17 +58,17 @@ namespace Jupiter.Controllers
 			[Required] ContentId id,
 			[FromQuery] bool supportsRedirect = false)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.ReadObject });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
 			try
 			{
-				(BlobContents blobContents, string mediaType, BlobId? contentHash) = await _storage.GetCompressedObjectAsync(ns, id, HttpContext.RequestServices, supportsRedirectUri: supportsRedirect);
+				(BlobContents blobContents, string mediaType, BlobId? contentHash) = await _storage.GetCompressedObjectAsync(ns, id, HttpContext.RequestServices, supportsRedirectUri: supportsRedirect, cancellationToken: HttpContext.RequestAborted);
 
 				StringValues acceptHeader = Request.Headers["Accept"];
 				if (!acceptHeader.Contains("*/*") && acceptHeader.Count != 0 && !acceptHeader.Contains(mediaType))
@@ -103,6 +102,10 @@ namespace Jupiter.Controllers
 			{
 				return NotFound(new ValidationProblemDetails { Title = $"Content Id {e.ContentId} not found" });
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		[HttpHead("{ns}/{id}")]
@@ -111,13 +114,13 @@ namespace Jupiter.Controllers
 			[Required] NamespaceId ns,
 			[Required] ContentId id)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.ReadObject });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
-			BlobId[]? chunks = await _contentIdStore.ResolveAsync(ns, id, mustBeContentId: false);
+			BlobId[]? chunks = await _contentIdStore.ResolveAsync(ns, id, mustBeContentId: false, cancellationToken: HttpContext.RequestAborted);
 			if (chunks == null || chunks.Length == 0)
 			{
 				return NotFound();
@@ -147,10 +150,10 @@ namespace Jupiter.Controllers
 			[Required] NamespaceId ns,
 			[Required][FromQuery] List<ContentId> id)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.ReadObject });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			ConcurrentBag<ContentId> partialContentIds = new ConcurrentBag<ContentId>();
@@ -189,10 +192,10 @@ namespace Jupiter.Controllers
 			[Required] NamespaceId ns,
 			[FromBody] ContentId[] bodyIds)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.ReadObject });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			ConcurrentBag<ContentId> partialContentIds = new ConcurrentBag<ContentId>();
@@ -231,10 +234,10 @@ namespace Jupiter.Controllers
 			[Required] NamespaceId ns,
 			[Required] ContentId id)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.WriteObject });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
@@ -253,13 +256,17 @@ namespace Jupiter.Controllers
 			{
 				return BadRequest(new ProblemDetails
 				{
-					Title =
-						$"Incorrect hash, got hash \"{e.SuppliedHash}\" but hash of content was determined to be \"{e.ContentHash}\""
+					Title = $"Incorrect hash, got hash \"{e.SuppliedHash}\" but hash of content was determined to be \"{e.ContentHash}\"",
+					Type = ProblemTypes.HashMismatchError
 				});
 			}
 			catch (ClientSendSlowException e)
 			{
 				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 		}
 
@@ -271,12 +278,11 @@ namespace Jupiter.Controllers
 		{
 			CancellationToken cancellationToken = HttpContext.RequestAborted;
 
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.WriteObject });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
-
 			_diagnosticContext.Set("Content-Length", Request.ContentLength ?? -1);
 
 			try
@@ -294,12 +300,17 @@ namespace Jupiter.Controllers
 			{
 				return BadRequest(new ProblemDetails
 				{
-					Title = $"Incorrect hash, got hash \"{e.SuppliedHash}\" but hash of content was determined to be \"{e.ContentHash}\""
+					Title = $"Incorrect hash, got hash \"{e.SuppliedHash}\" but hash of content was determined to be \"{e.ContentHash}\"",
+					Type = ProblemTypes.HashMismatchError
 				});
 			}
 			catch (ClientSendSlowException e)
 			{
 				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 		}
 
@@ -308,10 +319,10 @@ namespace Jupiter.Controllers
 			[Required] NamespaceId ns,
 			[Required] ContentId id)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.DeleteObject });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.DeleteObject });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			BlobId[]? chunks = await _contentIdStore.ResolveAsync(ns, id, mustBeContentId: true);
@@ -330,6 +341,10 @@ namespace Jupiter.Controllers
 				catch (BlobNotFoundException)
 				{
 					// if the blob is already missing that is fine
+				}
+				catch (RemoteServiceException e)
+				{
+					return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 				}
 			}
 

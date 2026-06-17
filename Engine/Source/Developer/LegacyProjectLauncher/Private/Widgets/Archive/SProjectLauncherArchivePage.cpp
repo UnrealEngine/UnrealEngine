@@ -116,6 +116,8 @@ void SProjectLauncherArchivePage::Construct(const FArguments& InArgs, const TSha
 /* SProjectLauncherArchivePage callbacks
  *****************************************************************************/
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 void SProjectLauncherArchivePage::HandleArchiveCheckedStateChanged(ECheckBoxState CheckState)
 {
 	ILauncherProfilePtr SelectedProfile = Model->GetSelectedProfile();
@@ -233,5 +235,6 @@ void SProjectLauncherArchivePage::OnDirectoryTextCommitted(const FText& InText, 
 	}
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

@@ -17,7 +17,7 @@ void FNiagaraParameters::DumpParameters()
 {
 	for (FNiagaraVariable& Var : Parameters)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("Param: %s Type : %s"), *Var.ToString(), *Var.GetType().GetName());
+		UE_LOGF(LogNiagara, Log, "Param: %ls Type : %ls", *Var.ToString(), *Var.GetType().GetName());
 	}
 }
 

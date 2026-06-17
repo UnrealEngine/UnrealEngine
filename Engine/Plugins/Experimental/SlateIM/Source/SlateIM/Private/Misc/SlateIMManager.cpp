@@ -4,6 +4,7 @@
 
 #include "Containers/SImContextMenuAnchor.h"
 #include "Containers/SImStackBox.h"
+#include "Containers/SImTab.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/App.h"
 #include "Roots/ISlateIMRoot.h"
@@ -27,6 +28,7 @@ namespace SlateIM
 
 	void FRootNode::SetDataHash(FXxHash64 InDataHash)
 	{
+		UE_LOGF(LogSlateIM, Verbose, "SetDataHash - CurrentWidgetIndex [%d] | WidgetTreeDataHash.Num() [%d]", CurrentWidgetIndex, WidgetTreeDataHash.Num());
 		if (WidgetTreeDataHash.Num() <= CurrentWidgetIndex)
 		{
 			WidgetTreeDataHash.Emplace(FXxHash64(), InDataHash);
@@ -40,7 +42,7 @@ namespace SlateIM
 
 	void FRootNode::SetAlignmentHash(FXxHash64 AlignmentHash)
 	{
-		UE_LOG(LogSlateIM, Verbose, TEXT("SetAlignmentHash - CurrentWidgetIndex [%d] | WidgetTreeDataHash.Num() [%d]"), CurrentWidgetIndex, WidgetTreeDataHash.Num());
+		UE_LOGF(LogSlateIM, Verbose, "SetAlignmentHash - CurrentWidgetIndex [%d] | WidgetTreeDataHash.Num() [%d]", CurrentWidgetIndex, WidgetTreeDataHash.Num());
 		if (WidgetTreeDataHash.Num() <= CurrentWidgetIndex)
 		{
 			WidgetTreeDataHash.Emplace(AlignmentHash, FXxHash64());
@@ -64,6 +66,27 @@ namespace SlateIM
 		}
 	}
 
+	void FRootNode::ActivateTab()
+	{
+		if (!TabsToActivate.IsEmpty())
+		{
+			for (const FName& TabId : TabsToActivate)
+			{
+				if (const TWeakPtr<SImTab>* WeakTabPtr = Tabs.Find(TabId))
+				{
+					if (TSharedPtr<SImTab> Tab = WeakTabPtr->Pin())
+					{
+						Tab->ActivateInParent(ETabActivationCause::SetDirectly);
+					}
+				}
+			}
+
+			TabsToActivate.Empty();
+		}
+
+		Tabs.Empty();
+	}
+
 	TUniquePtr<FSlateIMManager> FSlateIMManager::Instance;
 
 	void FSlateIMManager::Initialize()
@@ -84,6 +107,7 @@ namespace SlateIM
 	FSlateIMManager::FSlateIMManager()
 #if WITH_SLATEIM_EXAMPLES
 			: TestWindowWidget(TEXT("SlateIM.ToggleTestSuiteWindow"), TEXT("Toggles the Slate immediate mode test suite window which demonstrates the capabilities of the Slate immediate mode api"))
+			, TestNomadTabWidget(TEXT("SlateIM.ToggleTestSuiteDockableTab"), TEXT("Toggles the Slate immediate mode test suite as a dockable tab which demonstrates the capabilities of the Slate immediate mode api"))
 #if WITH_ENGINE
 			, TestViewportWidget(TEXT("SlateIM.ToggleTestSuiteViewport"), TEXT("Toggles the Slate immediate mode test suite in the main viewport (PIE or LevelEditor), demonstrating the capabilities of the Slate immediate mode api"))
 #endif
@@ -166,6 +190,8 @@ namespace SlateIM
 			CurrentRoot->WidgetTreeDataHash.RemoveAt(FirstUnusedIndex, CurrentRoot->WidgetTreeDataHash.Num() - FirstUnusedIndex, EAllowShrinking::No);
 		}
 
+		CurrentRoot->ActivateTab();
+
 		CurrentRoot->CurrentWidgetIndex = 0;
 		CurrentRoot = nullptr;
 
@@ -235,7 +261,7 @@ namespace SlateIM
 		// Add new vertical box (the default layout) as a container inside the current root. The current root always has one child
 		if (CurrentRoot->CurrentContainerStack.Num() == 0 && !CurrentRoot->RootContainer.IsValid())
 		{
-			UE_LOG(LogSlateIM, Log, TEXT("Adding default root container"));
+			UE_LOGF(LogSlateIM, Log, "Adding default root container");
 			TSharedRef<SImStackBox> VerticalBox = SNew(SImStackBox).Orientation(Orient_Vertical);
 
 			const FSlateIMSlotData AlignmentData(FMargin(0), HAlign_Fill, VAlign_Fill, false, 0, 0, 0, 0);
@@ -275,13 +301,25 @@ namespace SlateIM
 		return ChildWidget;
 	}
 
+	const FRootNode& FSlateIMManager::GetCurrentRoot() const
+	{
+		check(CurrentRoot != nullptr);
+		return *CurrentRoot; 
+	}
+
+	FRootNode& FSlateIMManager::GetMutableCurrentRoot()
+	{ 
+		check(CurrentRoot != nullptr);
+		return *CurrentRoot;
+	}
+
 	void FSlateIMManager::UpdateCurrentChild(FSlateIMChild Child, const FSlateIMSlotData& AlignmentData)
 	{
 		FContainerNode& CurrentContainer = CurrentRoot->CurrentContainerStack.Top();
 		CurrentRoot->SetAlignmentHash(AlignmentData.Hash);
 
 		check(CurrentContainer.Widget);
-		UE_LOG(LogSlateIM, Verbose, TEXT("Updating Container: [%s] Child: [%d]"), *CurrentContainer.Widget->GetDebugName(), CurrentContainer.LastUsedChildIndex);
+		UE_LOGF(LogSlateIM, Verbose, "Updating Container: [%ls] Child: [%d]", *CurrentContainer.Widget->GetDebugName(), CurrentContainer.LastUsedChildIndex);
 		CurrentContainer.Widget->UpdateChild(Child, CurrentContainer.LastUsedChildIndex, AlignmentData);
 	}
 
@@ -300,7 +338,7 @@ namespace SlateIM
 			if (!bBuildingImmediateModeWidgets)
 			{
 				FWidgetActivation WidgetActivation = FWidgetActivation{ ActivationData->RootName, ActivationData->ContainerIndex, ActivationData->WidgetIndex };
-				UE_LOG(LogSlateIM, Verbose, TEXT("ActivateWidget | Root: [%s] | Container [%d] | Widget [%d]"), *WidgetActivation.RootName.ToString(), WidgetActivation.ContainerIndex, WidgetActivation.WidgetIndex);
+				UE_LOGF(LogSlateIM, Verbose, "ActivateWidget | Root: [%ls] | Container [%d] | Widget [%d]", *WidgetActivation.RootName.ToString(), WidgetActivation.ContainerIndex, WidgetActivation.WidgetIndex);
 				ActivatedWidgets.Add(MoveTemp(WidgetActivation));
 			}
 		}
@@ -342,8 +380,7 @@ namespace SlateIM
 
 	bool FSlateIMManager::CanUpdateSlateIM() const
 	{
-		// Disable SlateIM updates while we have an open modal
-		return !bIsSlateIMModalOpen;
+		return !bIsSlateIMModalOpen && !UE::IsSavingPackage(nullptr) && FSlateApplication::IsInitialized() && FSlateApplication::Get().GetNumExternalModalWindowsActive() == 0;
 	}
 
 	void FSlateIMManager::ValidateRootName(FName RootName) const

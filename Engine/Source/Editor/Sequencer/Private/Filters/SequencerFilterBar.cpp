@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Filters/SequencerFilterBar.h"
-#include "CurveEditor.h"
+
+#include "FilterBarInitArgs.h"
 #include "Filters/Filters/SequencerTrackFilter_Keyed.h"
 #include "Filters/Filters/SequencerTrackFilter_Condition.h"
 #include "Filters/Filters/SequencerTrackFilter_CustomText.h"
@@ -19,33 +20,42 @@
 #include "Filters/SequencerTrackFilterCollection.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "Filters/SequencerTrackFilterExtension.h"
-#include "Filters/Widgets/SFilterBarIsolateHideShow.h"
-#include "Filters/Widgets/SFilterExpressionHelpDialog.h"
-#include "Filters/Widgets/SSequencerFilterBar.h"
+#include "Filters/Utils/FilterViewUtils.h"
 #include "Filters/Widgets/SSequencerSearchBox.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/SToolBarButtonBlock.h"
-#include "Menus/SequencerTrackFilterMenu.h"
 #include "MovieScene.h"
-#include "MVVM/CurveEditorExtension.h"
-#include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/CategoryModel.h"
 #include "MVVM/Views/SOutlinerView.h"
 #include "Sequencer.h"
 #include "SSequencer.h"
+#include "Algo/ForEach.h"
+#include "Filters/SequencerFilterAreaConfig.h"
+#include "Filters/SequencerTrackFilter_StickySelection.h"
 #include "Stats/StatsMisc.h"
 #include "UObject/UObjectIterator.h"
+#include "Utils/HideIsolateViewModelUtils.h"
+#include "Utils/Evaluation/FilterBarEvaluation.h"
 
 using namespace UE::Sequencer;
 
 #define LOCTEXT_NAMESPACE "SequencerFilterBar"
 
-const FName FSequencerFilterBar::SharedIdentifier = TEXT("SharedSequencerTrackFilter");
-
 int32 FSequencerFilterBar::InstanceCount = 0;
 
-FSequencerFilterBar::FSequencerFilterBar(FSequencer& InSequencer)
-	: Sequencer(InSequencer)
+TSharedRef<FSequencerFilterBar> FSequencerFilterBar::Make(FFilterBarInitArgs InArgs)
+{
+	TSharedRef<FSequencerFilterBar> FilterBar = MakeShared<FSequencerFilterBar>(MoveTemp(InArgs), FPrivateToken());
+	
+	// Requires TSharedFromThis to be initialized.
+	FilterBar->BindCommands(); 
+	
+	return FilterBar;
+}
+
+FSequencerFilterBar::FSequencerFilterBar(FFilterBarInitArgs InArgs, FPrivateToken)
+	: Sequencer(*InArgs.Sequencer)
+	, FilterData(FString())
 	, CommandList(MakeShared<FUICommandList>())
 	, ClassTypeCategory(MakeShared<FFilterCategory>(LOCTEXT("ActorTypeFilterCategory", "Actor Type Filters"), FText()))
 	, ComponentTypeCategory(MakeShared<FFilterCategory>(LOCTEXT("ObjectTypeFilterCategory", "Object Type Filters"), FText()))
@@ -58,9 +68,11 @@ FSequencerFilterBar::FSequencerFilterBar(FSequencer& InSequencer)
 	, LevelFilter(MakeShared<FSequencerTrackFilter_Level>(*this, TransientCategory))
 	, GroupFilter(MakeShared<FSequencerTrackFilter_Group>(*this, TransientCategory))
 	, SelectedFilter(MakeShared<FSequencerTrackFilter_Selected>(*this, MiscCategory))
+	, MultiSelectFilter(MakeShared<FSequencerTrackFilter_StickySelection>(*InArgs.Sequencer, *this, TransientCategory))
 	, ModifiedFilter(MakeShared<FSequencerTrackFilter_Modified>(*this, MiscCategory))
-	, FilterMenu(MakeShared<FSequencerTrackFilterMenu>())
-	, FilterData(FString())
+	, SubIdentifier(MoveTemp(InArgs.SubIdentifier))
+	, Flags(InArgs.Flags)
+	, FilterAreaConfigId(InArgs.FilterAreaConfigId)
 {
 	InstanceCount++;
 
@@ -68,7 +80,7 @@ FSequencerFilterBar::FSequencerFilterBar(FSequencer& InSequencer)
 
 	CommonFilters->OnChanged().AddRaw(this, &FSequencerFilterBar::RequestFilterUpdate);
 	InternalFilters->OnChanged().AddRaw(this, &FSequencerFilterBar::RequestFilterUpdate);
-	TextFilter->OnChanged().AddRaw(this, &FSequencerFilterBar::RequestFilterUpdate);
+	TextFilter->OnChanged().AddRaw(this, &FSequencerFilterBar::HandleTextFilterChanged);
 	LevelFilter->OnChanged().AddRaw(this, &FSequencerFilterBar::RequestFilterUpdate);
 	HideIsolateFilter->OnChanged().AddRaw(this, &FSequencerFilterBar::RequestFilterUpdate);
 	SelectedFilter->OnChanged().AddRaw(this, &FSequencerFilterBar::RequestFilterUpdate);
@@ -76,6 +88,11 @@ FSequencerFilterBar::FSequencerFilterBar(FSequencer& InSequencer)
 	CreateDefaultFilters();
 
 	CreateCustomTextFiltersFromConfig();
+	
+	FilterData.OnChangeFilterState().AddLambda([this](const TViewModelPtr<IOutlinerExtension>& InItem, bool bIsFilteredOut)
+	{
+		ChangeOutlinerExtensionFilterStateEvent.Broadcast(InItem, bIsFilteredOut);
+	});
 }
 
 FSequencerFilterBar::~FSequencerFilterBar()
@@ -93,14 +110,60 @@ FSequencerFilterBar::~FSequencerFilterBar()
     LevelFilter->OnChanged().RemoveAll(this);
     HideIsolateFilter->OnChanged().RemoveAll(this);
     SelectedFilter->OnChanged().RemoveAll(this);
-
-	CommonFilters.Reset();
-	InternalFilters.Reset();
 }
 
 TSharedPtr<ICustomTextFilter<FSequencerTrackFilterType>> FSequencerFilterBar::CreateTextFilter()
 {
 	return MakeShared<FSequencerTrackFilter_CustomText>(*this);
+}
+
+void FSequencerFilterBar::CopyFiltersFrom(const FSequencerFilterBar& InSource)
+{
+	USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return;
+	}
+	
+	// Needed to notify UI to update.
+	const auto BroadcastDeactivate = [this](const TSharedRef<FSequencerTrackFilter>& InFilter)
+	{
+		FiltersChangedEvent.Broadcast(ESequencerFilterChange::Disable, InFilter);
+		return true;
+	};
+	CommonFilters->ForEachFilter(BroadcastDeactivate);
+	InternalFilters->ForEachFilter(BroadcastDeactivate);
+	Algo::ForEach(CustomTextFilters, BroadcastDeactivate);
+	
+	// We'll be lazy and simply override the config...
+	FSequencerFilterBarConfig& SourceSettings = SequencerSettings->FindOrAddTrackFilterBar(InSource.GetIdentifier(), false);
+	FSequencerFilterBarConfig& TargetSettings = SequencerSettings->FindOrAddTrackFilterBar(GetIdentifier(), false);
+	TargetSettings = SourceSettings;
+	SequencerSettings->SaveConfig();
+	
+	// ... and reuse the initialization mechanisms to recreate filters from config.
+	CreateDefaultFilters();
+	CreateCustomTextFiltersFromConfig();
+	
+	// Needed to notify UI to update.
+	const auto BroadcastFilter = [this](const TSharedRef<FSequencerTrackFilter>& InFilter)
+	{
+		if (IsFilterActive(InFilter))
+		{
+			FiltersChangedEvent.Broadcast(ESequencerFilterChange::Activate, InFilter);
+		}
+		if (IsFilterEnabled(InFilter))
+		{
+			FiltersChangedEvent.Broadcast(ESequencerFilterChange::Enable, InFilter);
+		}
+		return true;
+	};
+	CommonFilters->ForEachFilter(BroadcastFilter);
+	InternalFilters->ForEachFilter(BroadcastFilter);
+	Algo::ForEach(CustomTextFilters, BroadcastFilter);
+	
+	// The filters are now dirty
+	RequestFilterUpdate();
 }
 
 void FSequencerFilterBar::CreateDefaultFilters()
@@ -168,6 +231,36 @@ void FSequencerFilterBar::CreateDefaultFilters()
 
 	CommonFilters->Sort();
 
+	// Activate filters internally based on saved config
+	if (USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings())
+	{
+		const FSequencerFilterBarConfig& Config = SequencerSettings->FindOrAddTrackFilterBar(GetIdentifier(), false);
+
+		auto ActivateFilterIfConfigActive = [this, &Config](const TSharedRef<FSequencerTrackFilter>& InFilter)
+			{
+				const FString FilterName = InFilter->GetDisplayName().ToString();
+				if (Config.IsFilterActive(FilterName))
+				{
+					InFilter->SetActive(true);
+				}
+			};
+
+		CommonFilters->ForEachFilter([ActivateFilterIfConfigActive](const TSharedRef<FSequencerTrackFilter>& InFilter)
+			{
+				ActivateFilterIfConfigActive(InFilter);
+				return true;
+			});
+		InternalFilters->ForEachFilter([ActivateFilterIfConfigActive](const TSharedRef<FSequencerTrackFilter>& InFilter)
+			{
+				ActivateFilterIfConfigActive(InFilter);
+				return true;
+			});
+	}
+	
+	// Always active
+	SetFilterActive(MultiSelectFilter, true);
+
+	// Broadcast changes
 	CommonFilters->OnChanged().Broadcast();
 	InternalFilters->OnChanged().Broadcast();
 	TextFilter->OnChanged().Broadcast();
@@ -176,26 +269,41 @@ void FSequencerFilterBar::CreateDefaultFilters()
 	SelectedFilter->OnChanged().Broadcast();
 }
 
+bool FSequencerFilterBar::IsFilterBarVisible() const
+{
+	USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return true;
+	}
+	const FSequencerFilterAreaConfig* const Config = SequencerSettings->FindTrackFilterArea(FilterAreaConfigId);
+	return !Config || Config->IsFilterBarVisible();
+}
+
+void FSequencerFilterBar::ToggleFilterBarVisibilityCommand()
+{
+	USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return;
+	}
+	constexpr bool bSaveConfig = false;
+	FSequencerFilterAreaConfig& Config = SequencerSettings->FindOrAddTrackFilterArea(FilterAreaConfigId, bSaveConfig);
+	Config.SetIsFilterBarVisible(!Config.IsFilterBarVisible());
+	SequencerSettings->SaveConfig();
+}
+
 void FSequencerFilterBar::BindCommands()
 {
 	const FSequencerTrackFilterCommands& TrackFilterCommands = FSequencerTrackFilterCommands::Get();
 
-	const TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(GetSequencer().GetSequencerWidget());
-
-	CommandList->MapAction(TrackFilterCommands.ToggleFilterBarVisibility,
-		FExecuteAction::CreateSP(SequencerWidget, &SSequencer::ToggleFilterBarVisibility),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(SequencerWidget, &SSequencer::IsFilterBarVisible));
-
-	CommandList->MapAction(TrackFilterCommands.SetToVerticalLayout,
-		FExecuteAction::CreateSP(this, &FSequencerFilterBar::SetToVerticalLayout),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FSequencerFilterBar::IsFilterBarLayout, EFilterBarLayout::Vertical));
-
-	CommandList->MapAction(TrackFilterCommands.SetToHorizontalLayout,
-		FExecuteAction::CreateSP(this, &FSequencerFilterBar::SetToHorizontalLayout),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FSequencerFilterBar::IsFilterBarLayout, EFilterBarLayout::Horizontal));
+	if (!FilterAreaConfigId.IsNone())
+	{
+		CommandList->MapAction(TrackFilterCommands.ToggleFilterBarVisibility,
+			FExecuteAction::CreateSP(this, &FSequencerFilterBar::ToggleFilterBarVisibilityCommand),
+			FCanExecuteAction::CreateLambda([]{ return true; }),
+			FIsActionChecked::CreateSP(this, &FSequencerFilterBar::IsFilterBarVisible));
+	}
 
 	CommandList->MapAction(TrackFilterCommands.ResetFilters,
 		FExecuteAction::CreateSP(this, &FSequencerFilterBar::ResetFilters),
@@ -235,44 +343,6 @@ void FSequencerFilterBar::BindCommands()
 	{
 		Filter->BindCommands();
 	}
-
-	// Add bindings for curve editor if supported
-	FCurveEditorExtension* const CurveEditorExtension = Sequencer.GetViewModel()->CastDynamic<FCurveEditorExtension>();
-	if (CurveEditorExtension)
-	{
-		const TSharedPtr<FCurveEditor> CurveEditor = CurveEditorExtension->GetCurveEditor();
-		if (ensure(CurveEditor.IsValid()))
-		{
-			const TSharedPtr<FUICommandList> CurveEditorCommands = CurveEditor->GetCommands();
-			if (ensure(CurveEditorCommands.IsValid()))
-			{
-				const TSharedPtr<FUICommandList> CurveEditorSharedBindings = Sequencer.GetCommandBindings(ESequencerCommandBindings::CurveEditor);
-
-				// Add the general track filter commands
-				for (const TSharedPtr<FUICommandInfo>& Command : TrackFilterCommands.GetAllCommands())
-				{
-					if (Command.IsValid() && CommandList->IsActionMapped(Command))
-					{
-						CurveEditorSharedBindings->MapAction(Command, *CommandList->GetActionForCommand(Command));
-					}
-				}
-
-				// Add the specific track filter toggle commands
-				for (const TSharedRef<FSequencerTrackFilter>& Filter : AllFilters)
-				{
-					const TSharedPtr<FUICommandList>& FilterCommandList = Filter->GetFilterInterface().GetCommandList();
-					const TSharedPtr<FUICommandInfo>& FilterCommand = Filter->GetToggleCommand();
-
-					if (FilterCommand.IsValid() && FilterCommandList->IsActionMapped(FilterCommand))
-					{
-						CurveEditorSharedBindings->MapAction(FilterCommand, *FilterCommandList->GetActionForCommand(FilterCommand));
-					}
-				}
-
-				CurveEditorCommands->Append(CurveEditorSharedBindings.ToSharedRef());
-			}
-		}
-	}
 }
 
 void FSequencerFilterBar::CreateCustomTextFiltersFromConfig()
@@ -309,17 +379,12 @@ FName FSequencerFilterBar::GetIdentifier() const
 {
 	if (const USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings())
 	{
-		return *SequencerSettings->GetName();
+		return SubIdentifier.IsEmpty() 
+			? *SequencerSettings->GetName()
+			// E.g. "LevelSequencerEditor.Linked"
+			: *FString::Printf(TEXT("%s.%s"), *SequencerSettings->GetName(), *SubIdentifier);
 	}
 	return TEXT("SequencerMain");
-}
-
-TSharedRef<SSequencerFilterBar> FSequencerFilterBar::GenerateWidget(const TSharedPtr<SSequencerSearchBox>& InSearchBox, const EFilterBarLayout InLayout)
-{
-	return SNew(SSequencerFilterBar, SharedThis(this))
-		.FilterBarLayout(InLayout)
-		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerTrackFilters")))
-		.FilterSearchBox(InSearchBox);
 }
 
 bool FSequencerFilterBar::AreFiltersMuted() const
@@ -329,13 +394,14 @@ bool FSequencerFilterBar::AreFiltersMuted() const
 
 void FSequencerFilterBar::MuteFilters(const bool bInMute)
 {
-	bFiltersMuted = bInMute;
-
-	if (const TSharedPtr<SSequencerFilterBar> FilterBarWidget = GetWidget())
+	if (bFiltersMuted == bInMute)
 	{
-		FilterBarWidget->SetMuted(bFiltersMuted);
+		return;
 	}
-
+	
+	bFiltersMuted = bInMute;
+	
+	OnMuteFiltersChangedEvent.Broadcast(bFiltersMuted);
 	RequestFilterUpdate();
 }
 
@@ -365,11 +431,7 @@ FString FSequencerFilterBar::GetTextFilterString() const
 void FSequencerFilterBar::SetTextFilterString(const FString& InText)
 {
 	TextFilter->SetRawFilterText(FText::FromString(InText));
-
-	if (const TSharedPtr<SSequencerFilterBar> FilterBarWidget = GetWidget())
-	{
-		FilterBarWidget->SetTextFilterString(InText);
-	}
+	RequestFilterUpdate();
 }
 
 bool FSequencerFilterBar::DoesTextFilterStringContainExpressionPair(const ISequencerTextFilterExpressionContext& InExpression) const
@@ -382,19 +444,14 @@ TSharedRef<FSequencerTrackFilter_Text> FSequencerFilterBar::GetTextFilter() cons
 	return TextFilter;
 }
 
+TSharedRef<FSequencerTrackFilter_HideIsolate> FSequencerFilterBar::GetHideIsolateFilter() const
+{
+	return HideIsolateFilter;
+}
+
 FText FSequencerFilterBar::GetFilterErrorText() const
 {
 	return TextFilter->GetFilterErrorText();
-}
-
-TSet<TWeakViewModelPtr<IOutlinerExtension>> FSequencerFilterBar::GetHiddenTracks() const
-{
-	return HideIsolateFilter->GetHiddenTracks();
-}
-
-TSet<TWeakViewModelPtr<IOutlinerExtension>> FSequencerFilterBar::GetIsolatedTracks() const
-{
-	return HideIsolateFilter->GetIsolatedTracks();
 }
 
 void FSequencerFilterBar::HideTracks(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InTracks, const bool bInAddToExisting)
@@ -417,23 +474,6 @@ void FSequencerFilterBar::UnisolateTracks(const TSet<TWeakViewModelPtr<IOutliner
 	HideIsolateFilter->UnisolateTracks(InTracks);
 }
 
-void FSequencerFilterBar::ShowAllTracks()
-{
-	HideIsolateFilter->ShowAllTracks();
-
-	if (const TSharedPtr<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer.GetSequencerWidget()))
-	{
-		const TSharedPtr<FSequencerSelection> Selection = Sequencer.GetViewModel()->GetSelection();
-		const TArray<TWeakViewModelPtr<IOutlinerExtension>> SelectedTracks = Selection->Outliner.GetSelected().Array();
-		if (SelectedTracks.Num() > 0)
-		{
-			SequencerWidget->GetTreeView()->RequestScrollIntoView(SelectedTracks[0]);
-		}
-	}
-
-	RequestFilterUpdate();
-}
-
 bool FSequencerFilterBar::HasHiddenTracks() const
 {
 	return HideIsolateFilter->HasHiddenTracks();
@@ -444,24 +484,8 @@ bool FSequencerFilterBar::HasIsolatedTracks() const
 	return HideIsolateFilter->HasIsolatedTracks();
 }
 
-void FSequencerFilterBar::EmptyHiddenTracks()
-{
-	HideIsolateFilter->EmptyHiddenTracks();
-
-	RequestFilterUpdate();
-}
-
-void FSequencerFilterBar::EmptyIsolatedTracks()
-{
-	HideIsolateFilter->EmptyIsolatedTracks();
-
-	RequestFilterUpdate();
-}
-
 void FSequencerFilterBar::RequestFilterUpdate()
 {
-	Sequencer.GetNodeTree()->RequestFilterUpdate();
-
 	RequestUpdateEvent.Broadcast();
 }
 
@@ -637,7 +661,6 @@ bool FSequencerFilterBar::SetFilterActive(const TSharedRef<FSequencerTrackFilter
 		SequencerSettings->SaveConfig();
 
 		InFilter->SetActive(bNewActive);
-		InFilter->ActiveStateChanged(bNewActive);
 
 		const ESequencerFilterChange FilterChangeType = bNewActive
 			? ESequencerFilterChange::Activate : ESequencerFilterChange::Deactivate;
@@ -671,6 +694,14 @@ void FSequencerFilterBar::EnableAllFilters(const bool bInEnable, const TArray<FS
 
 	EnableFilters(bInEnable, {}, ExceptionFilters);
 	EnableCustomTextFilters(bInEnable, ExceptionCustomTextFilters);
+}
+
+void FSequencerFilterBar::GetCommonFiltersImpl(TArray<TSharedPtr<void>>& OutTypeErasedFilters) const
+{
+	for (const TSharedRef<FSequencerTrackFilter>& Filter : CommonFilters->GetAllFilters())
+	{
+		OutTypeErasedFilters.Add(Filter);
+	}
 }
 
 void FSequencerFilterBar::ActivateCommonFilters(const bool bInActivate, const TArray<FString>& InExceptionFilterNames)
@@ -719,7 +750,6 @@ void FSequencerFilterBar::ActivateCommonFilters(const bool bInActivate
 				FiltersChangedEvent.Broadcast(FilterChangeType, InFilter);
 
 				InFilter->SetActive(bInActivate);
-				InFilter->ActiveStateChanged(bInActivate);
 
 				bNeedsSave = true;
 			}
@@ -923,7 +953,6 @@ bool FSequencerFilterBar::SetFilterEnabled(const TSharedRef<FSequencerTrackFilte
 		if (!bInEnabled && IsFilterActive(InFilter))
 		{
 			InFilter->SetActive(false);
-			InFilter->ActiveStateChanged(false);
 		}
 
 		if (bInRequestFilterUpdate)
@@ -962,7 +991,6 @@ void FSequencerFilterBar::EnableFilters(const bool bInEnable
 					if (!bInEnable && IsFilterActive(InFilter))
 					{
 						InFilter->SetActive(false);
-						InFilter->ActiveStateChanged(false);
 					}
 				}
 			}
@@ -1155,7 +1183,6 @@ void FSequencerFilterBar::ActivateCustomTextFilters(const bool bInActivate, cons
 				if (!bInActivate && IsFilterActive(CustomTextFilter))
 				{
 					CustomTextFilter->SetActive(false);
-					CustomTextFilter->ActiveStateChanged(false);
 				}
 
 				const ESequencerFilterChange FilterChangeType = bInActivate
@@ -1190,7 +1217,6 @@ void FSequencerFilterBar::EnableCustomTextFilters(const bool bInEnable, const TA
 				if (!bInEnable && IsFilterActive(CustomTextFilter))
 				{
 					CustomTextFilter->SetActive(false);
-					CustomTextFilter->ActiveStateChanged(false);
 				}
 
 				const ESequencerFilterChange FilterChangeType = bInEnable
@@ -1327,18 +1353,18 @@ bool FSequencerFilterBar::PassesAnyCommonFilter(const TViewModelPtr<IOutlinerExt
 	CommonFilters->ForEachFilter([this, &InNode, &bPassedAnyFilters, &bAnyFilterActive, FocusedSequence]
 		(const TSharedRef<FSequencerTrackFilter>& InFilter)
 		{
-			if (IsFilterActive(InFilter))
-			{
-				bAnyFilterActive = true;
-			
-				if (InFilter->PassesFilter(InNode))
-				{
-					bPassedAnyFilters = true;
-					return false; // Stop processing filters
-				}
-			}
+		   if (IsFilterActive(InFilter))
+		   {
+			  bAnyFilterActive = true;
+       
+			  if (InFilter->PassesFilter(InNode))
+			  {
+				 bPassedAnyFilters = true;
+				 return false; // Stop processing filters
+			  }
+		   }
 
-			return true;
+		   return true;
 		});
 
 	if (!bAnyFilterActive)
@@ -1398,40 +1424,53 @@ UWorld* FSequencerFilterBar::GetWorld() const
 	return nullptr;
 }
 
+void FSequencerFilterBar::PreFilter() const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSequencerFilterBar::PreFilter);
+	
+	const auto PreFilter = [this](const TSharedRef<FSequencerTrackFilter>& InFilter)
+		{
+			if (IsFilterActive(InFilter))
+			{
+				InFilter->OnPreFilter();
+			}
+		};
+
+	const auto PreFilterCollection = [PreFilter](const TSharedRef<FSequencerTrackFilterCollection>& InCollection)
+		{
+			InCollection->ForEachFilter([PreFilter]
+				(const TSharedRef<FSequencerTrackFilter>& InFilter)
+				{
+					PreFilter(InFilter);
+					return true;
+				});
+		};
+
+	PreFilterCollection(CommonFilters);
+	PreFilterCollection(InternalFilters);
+
+	PreFilter(TextFilter);
+	PreFilter(HideIsolateFilter);
+	PreFilter(LevelFilter);
+	PreFilter(GroupFilter);
+	PreFilter(SelectedFilter);
+	PreFilter(ModifiedFilter);
+}
+
 const FSequencerFilterData& FSequencerFilterBar::FilterNodes()
 {
-	//SCOPE_LOG_TIME_IN_SECONDS(TEXT("FSequencerFilterBar::FilterNodes()"), nullptr);
+	++FilterSerial;
 
-	// Update the world for the level filter
-	const UObject* const PlaybackContext = Sequencer.GetPlaybackContext();
-	UWorld* const World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
-	LevelFilter->UpdateWorld(World);
-
-	// Update the group filter
-	if (const UMovieSceneSequence* const FocusedMovieSceneSequence = Sequencer.GetFocusedMovieSceneSequence())
-	{
-		GroupFilter->UpdateMovieScene(FocusedMovieSceneSequence->GetMovieScene());
-	}
-
-	// Reset all filter data
-	FilterData.Reset();
-
-	// Always include the bottom spacer
-	TViewModelPtr<IOutlinerExtension> SpacerNode;
-	if (const FSequenceModel* const SequenceModel = Sequencer.GetNodeTree()->GetRootNode()->CastThis<FSequenceModel>())
-	{
-		SpacerNode = CastViewModelChecked<IOutlinerExtension>(SequenceModel->GetBottomSpacer());
-	}
-
-	// Loop through all nodes and filter recursively
-	const bool bHasActiveFilter = HasAnyFilterActive();
-	for (const TViewModelPtr<IOutlinerExtension>& RootNode : Sequencer.GetNodeTree()->GetRootNodes())
-	{
-		FilterNodesRecursive(bHasActiveFilter, RootNode);
-	}
+	EvaluateFilters();
 
 	// Always filter in spacer node
-	SpacerNode->SetFilteredOut(false);
+	if (const FSequenceModel* const SequenceModel = Sequencer.GetNodeTree()->GetRootNode()->CastThis<FSequenceModel>())
+	{
+		if (const TViewModelPtr<IOutlinerExtension> SpacerNode = CastViewModelChecked<IOutlinerExtension>(SequenceModel->GetBottomSpacer()))
+		{
+			ChangeOutlinerExtensionFilterStateEvent.Broadcast(SpacerNode, false);
+		}
+	}
 
 	return FilterData;
 }
@@ -1449,16 +1488,82 @@ const FTextFilterExpressionEvaluator& FSequencerFilterBar::GetTextFilterExpressi
 TArray<TSharedRef<ISequencerTextFilterExpressionContext>> FSequencerFilterBar::GetTextFilterExpressionContexts() const
 {
 	TArray<TSharedRef<ISequencerTextFilterExpressionContext>> TextExpressions;
+
 	Algo::Transform(TextFilter->GetTextFilterExpressionContexts(), TextExpressions
 		, [](TSharedRef<FSequencerTextFilterExpressionContext> InExpressionContext)
 		{
 			return InExpressionContext;
 		});
+
+	CommonFilters->ForEachFilter([]
+		(const TSharedRef<FSequencerTrackFilter>& InFilter)
+		{
+
+			return true;
+		});
+
 	return TextExpressions;
 }
 
-bool FSequencerFilterBar::FilterNodesRecursive(const bool bInHasActiveFilter, const TViewModelPtr<IOutlinerExtension>& InStartNode)
+FString FSequencerFilterBar::GenerateTextFilterStringFromEnabledFilters() const
 {
+	TArray<TSharedRef<FSequencerTrackFilter>> FiltersToSave;
+
+	FiltersToSave.Append(GetCommonFilters());
+
+	for (const TSharedRef<FSequencerTrackFilter_CustomText>& Filter : CustomTextFilters)
+	{
+		FiltersToSave.Add(Filter);
+	}
+
+	FString GeneratedFilterString = TextFilter->GetRawFilterText().ToString();
+
+	for (const TSharedRef<FSequencerTrackFilter>& Filter : FiltersToSave)
+	{
+		if (IsFilterActive(Filter) && IsFilterEnabled(Filter))
+		{
+			const FString AndAddString = GeneratedFilterString.IsEmpty() ? TEXT("") : TEXT(" AND ");
+			const FString ThisFilterGeneratedString = FString::Format(TEXT("{0}{1}==TRUE"), { AndAddString, *Filter->GetName() });
+			GeneratedFilterString.Append(ThisFilterGeneratedString);
+		}
+	}
+
+	return GeneratedFilterString;
+}
+
+void FSequencerFilterBar::EvaluateFilters()
+{
+	// Reset all filter data
+	FilterData.Reset();
+	
+	if (HasAnyFilterActive())
+	{
+		const FSequencerFilterContext Filters = BuildActiveFilters();
+		InvokePreFilter(Filters);
+		
+		// Loop through all nodes and filter recursively
+		for (const TViewModelPtr<IOutlinerExtension>& RootNode : Sequencer.GetNodeTree()->GetRootNodes())
+		{
+			FilterNodesRecursive(RootNode, Filters, {});
+		}
+	}
+	else
+	{
+		for (const TViewModelPtr<IOutlinerExtension>& RootNode : Sequencer.GetNodeTree()->GetRootNodes())
+		{
+			FilterData.FilterInParentChildNodes(RootNode, ENodeVisitFlags::IncludeSelf | ENodeVisitFlags::IncludeChildren);
+		}
+	}
+}
+
+bool FSequencerFilterBar::FilterNodesRecursive(
+	const TViewModelPtr<IOutlinerExtension>& InStartNode,
+	const FSequencerFilterContext& InFilters,
+	const FRecursiveFilterOverrides& InOverrides
+	)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSequencerFilterBar::FilterNodesRecursive);
+	
 	/**
 	 * Main Filtering Logic
 	 *
@@ -1467,59 +1572,55 @@ bool FSequencerFilterBar::FilterNodesRecursive(const bool bInHasActiveFilter, co
 	 * - Can hide sub tracks of isolated tracks
 	 */
 
-	bool bAnyChildPassed = false;
-
-	// Child nodes should always be processed, as they may force their parents to pass
-	for (const TViewModelPtr<IOutlinerExtension>& Node : InStartNode.AsModel()->GetChildrenOfType<IOutlinerExtension>())
-	{
-		if (FilterNodesRecursive(bInHasActiveFilter, Node))
-		{
-			bAnyChildPassed = true;
-		}
-	}
-
-	// Increment the total node count so we can remove the code to loop again just to count
-	FilterData.IncrementTotalNodeCount();
-
-	// Early out if no filter
-	if (!bInHasActiveFilter)
-	{
-		FilterData.FilterInNode(InStartNode);
-		return false;
-	}
-
 	const USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
-	if (!SequencerSettings)
-	{
-		return false;
-	}
 
 	// Pinning overrides all other filters
-	if (!SequencerSettings->GetIncludePinnedInFilter())
+	if (EnumHasAnyFlags(Flags, EFilterFlags::PinnedItemsCanSkipFiltering) && SequencerSettings && !SequencerSettings->GetIncludePinnedInFilter())
 	{
 		const TSharedPtr<IPinnableExtension> Pinnable = InStartNode.AsModel()->FindAncestorOfType<IPinnableExtension>(true);
 		if (Pinnable.IsValid() && Pinnable->IsPinned())
 		{
-			FilterData.FilterInParentChildNodes(InStartNode, true, true, true);
+			const ENodeVisitFlags VisitFlags = ENodeVisitFlags::IncludeSelf | ENodeVisitFlags::IncludeChildren;
+			FilterData.FilterInParentChildNodes(InStartNode, VisitFlags);
 			return true;
 		}
 	}
-
-	const bool bPassedTextFilter = !TextFilter->IsActive() || TextFilter->PassesFilter(InStartNode);
-	const bool bPassedHideIsolateFilter = !HideIsolateFilter->IsActive() || HideIsolateFilter->PassesFilter(InStartNode);
-	const bool bPassedAnyCommonFilters = PassesAnyCommonFilter(InStartNode);
-	const bool bPassedInternalFilters = !AnyInternalFilterActive() || PassesAllInternalFilters(InStartNode);
-	const bool bPassedAnyCustomTextFilters = PassesAllCustomTextFilters(InStartNode);
-
-	const bool bAllFiltersPassed = bPassedTextFilter
-		&& bPassedHideIsolateFilter
-		&& bPassedAnyCommonFilters
-		&& bPassedInternalFilters
-		&& bPassedAnyCustomTextFilters;
-
+	
+	const FSequencerFilterEvaluation EvaluationResult = EvaluateSequencerFilterBar(InStartNode, InFilters, InOverrides);
+	const bool bAllFiltersPassed = PassesFilterState(EvaluationResult.ItemResult);
+	bool bAnyChildPassed = false;
+	
+	// Some filters, such as text filters, need to be run on all children. If every filter has overrides, we can optimize by trimming the subtree.
+	const bool bHasOverrideForAllFilters = InFilters.NumFilters() == EvaluationResult.NewOverrides.Overrides.Num();
+	if (bHasOverrideForAllFilters)
+	{
+		bAnyChildPassed = bAllFiltersPassed;
+		const ENodeVisitFlags VisitFlags = ENodeVisitFlags::IncludeSelf | ENodeVisitFlags::IncludeChildren;
+		const int32 Num = bAllFiltersPassed 
+			? FilterData.FilterInParentChildNodes(InStartNode, VisitFlags) 
+			: FilterData.FilterOutParentChildNodes(InStartNode, VisitFlags);
+		FilterData.AddTotalNodeCount(Num);
+	}
+	else
+	{
+		FilterData.IncrementTotalNodeCount();
+		
+		// Child nodes should always be processed, as they may force their parents to pass
+		for (const TViewModelPtr<IOutlinerExtension>& Node : InStartNode.AsModel()->GetChildrenOfType<IOutlinerExtension>())
+		{
+			if (FilterNodesRecursive(Node, InFilters, EvaluationResult.NewOverrides))
+			{
+				bAnyChildPassed = true;
+			}
+		}
+	}
+	
 	if (bAllFiltersPassed || bAnyChildPassed)
 	{
-		if (SequencerSettings->GetAutoExpandNodesOnFilterPass())
+		// Don't expand if a mouse capture is effecting TrackValueChanged events to avoid keys
+		// being hidden and expanding tracks while dragging
+		if (SequencerSettings && SequencerSettings->GetAutoExpandNodesOnFilterPass()
+			&& !FSlateApplication::Get().HasAnyMouseCaptor())
 		{
 			SetTrackParentsExpanded(InStartNode.ImplicitCast(), true);
 		}
@@ -1533,50 +1634,89 @@ bool FSequencerFilterBar::FilterNodesRecursive(const bool bInHasActiveFilter, co
 	return false;
 }
 
+FSequencerFilterContext FSequencerFilterBar::BuildActiveFilters()
+{
+	FSequencerFilterContext Filters;
+	
+	if (TextFilter->IsActive())
+	{
+		Filters.TextFilter = &TextFilter.Get();
+	}
+	
+	if (HideIsolateFilter->IsActive())
+	{
+		Filters.HideIsolate = &HideIsolateFilter.Get();
+	}
+	
+	CommonFilters->ForEachFilter([this, &Filters](const TSharedRef<FSequencerTrackFilter>& InFilter)
+	{
+		if (IsFilterActive(InFilter))
+		{
+			Filters.CommonFilters.Add(&InFilter.Get());
+		}
+		return true;
+	});
+	// When filtering treat MultiSelectFilter like any other common filter: any common filter needs to pass to filter in a node.
+	// But: it is not supposed to get a filter bar widget when filtering.
+	if (IsFilterActive(SelectedFilter) && IsFilterActive(MultiSelectFilter))
+	{
+		Filters.CommonFilters.Add(&MultiSelectFilter.Get());
+	}
+	
+	InternalFilters->ForEachFilter([this, &Filters](const TSharedRef<FSequencerTrackFilter>& InFilter)
+	{
+		if (IsFilterActive(InFilter))
+		{
+			Filters.InternalFilters.Add(&InFilter.Get());
+		}
+		return true;
+	});
+	
+	for (const TSharedRef<FSequencerTrackFilter_CustomText>& Filter : CustomTextFilters)
+	{
+		if (IsFilterActive(Filter))
+		{
+			Filters.CustomTextFilters.Add(&Filter.Get());
+		}
+	}
+	
+	return Filters;
+}
+
+void FSequencerFilterBar::HandleTextFilterChanged()
+{
+	OnTextFilterTextChangedEvent.Broadcast();
+	RequestFilterUpdate();
+}
+
 TSet<TWeakViewModelPtr<IOutlinerExtension>> FSequencerFilterBar::GetSelectedTracksOrAll() const
 {
 	TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = GetSequencer().GetViewModel();
-	if (!SequencerViewModel.IsValid())
-	{
-		return {};
-	}
+	return SequencerViewModel ? ::GetSelectedTracksOrAll(*SequencerViewModel) : TSet<TWeakViewModelPtr<IOutlinerExtension>>();
+}
 
-	const TSharedPtr<FSequencerSelection> Selection = SequencerViewModel->GetSelection();
-	if (!Selection.IsValid())
-	{
-		return {};
-	}
-
-	const TSet<TWeakViewModelPtr<IOutlinerExtension>> SelectedSet = Selection->Outliner.GetSelected();
-	if (SelectedSet.IsEmpty())
-	{
-		TSet<TWeakViewModelPtr<IOutlinerExtension>> OutTracks;
-		for (const TViewModelPtr<IOutlinerExtension>& TrackModel : SequencerViewModel->GetRootModel()->GetDescendantsOfType<IOutlinerExtension>())
-		{
-			OutTracks.Add(TrackModel);
-		}
-		return OutTracks;
-	}
-
-	return SelectedSet;
+TSet<TWeakViewModelPtr<IOutlinerExtension>> FSequencerFilterBar::GetSelectedTracks() const
+{
+	TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = GetSequencer().GetViewModel();
+	return SequencerViewModel ? ::GetSelectedTracks(*SequencerViewModel) : TSet<TWeakViewModelPtr<IOutlinerExtension>>();
 }
 
 bool FSequencerFilterBar::HasSelectedTracks() const
 {
-	return !GetSelectedTracksOrAll().IsEmpty();
+	return !GetSelectedTracks().IsEmpty();
 }
 
 void FSequencerFilterBar::HideSelectedTracks()
 {
 	const bool bAddToExisting = !FSlateApplication::Get().GetModifierKeys().AreModifersDown(EModifierKey::Shift);
-	const TSet<TWeakViewModelPtr<IOutlinerExtension>> TracksToHide = GetSelectedTracksOrAll();
+	const TSet<TWeakViewModelPtr<IOutlinerExtension>> TracksToHide = GetSelectedTracks();
 	HideIsolateFilter->HideTracks(TracksToHide, bAddToExisting);
 }
 
 void FSequencerFilterBar::IsolateSelectedTracks()
 {
 	const bool bAddToExisting = FSlateApplication::Get().GetModifierKeys().AreModifersDown(EModifierKey::Shift);
-	const TSet<TWeakViewModelPtr<IOutlinerExtension>> TracksToIsolate = GetSelectedTracksOrAll();
+	const TSet<TWeakViewModelPtr<IOutlinerExtension>> TracksToIsolate = GetSelectedTracks();
 	HideIsolateFilter->IsolateTracks(TracksToIsolate, bAddToExisting);
 }
 
@@ -1604,32 +1744,6 @@ void FSequencerFilterBar::SetTrackParentsExpanded(const TViewModelPtr<IOutlinerE
 			ParentNode->SetExpansion(bInExpanded);
 		}
 	}
-}
-
-FString FSequencerFilterBar::GenerateTextFilterStringFromEnabledFilters() const
-{
-	TArray<TSharedRef<FSequencerTrackFilter>> FiltersToSave;
-
-	FiltersToSave.Append(GetCommonFilters());
-
-	for (const TSharedRef<FSequencerTrackFilter_CustomText>& Filter : CustomTextFilters)
-	{
-		FiltersToSave.Add(Filter);
-	}
-
-	FString GeneratedFilterString = TextFilter->GetRawFilterText().ToString();
-
-	for (const TSharedRef<FSequencerTrackFilter>& Filter : FiltersToSave)
-	{
-		if (IsFilterActive(Filter) && IsFilterEnabled(Filter))
-		{
-			const FString AndAddString = GeneratedFilterString.IsEmpty() ? TEXT("") : TEXT(" AND ");
-			const FString ThisFilterGeneratedString = FString::Format(TEXT("{0}{1}==TRUE"), { AndAddString, *Filter->GetName() });
-			GeneratedFilterString.Append(ThisFilterGeneratedString);
-		}
-	}
-
-	return GeneratedFilterString;
 }
 
 TArray<TSharedRef<FSequencerTrackFilter>> FSequencerFilterBar::GetFilterList(const bool bInIncludeCustomTextFilters) const
@@ -1673,164 +1787,6 @@ bool FSequencerFilterBar::ShouldUpdateOnTrackValueChanged() const
 	return false;
 }
 
-TSharedRef<SFilterBarIsolateHideShow> FSequencerFilterBar::MakeIsolateHideShowPanel()
-{
-	return SNew(SFilterBarIsolateHideShow, SharedThis(this));
-}
-
-TSharedRef<SComboButton> FSequencerFilterBar::MakeAddFilterButton()
-{
-	const TSharedPtr<SLayeredImage> FilterImage = SNew(SLayeredImage)
-		.Image(FAppStyle::Get().GetBrush(TEXT("Icons.Filter")))
-		.ColorAndOpacity_Lambda([this]()
-			{
-				return AreFiltersMuted() ? FLinearColor(1.f, 1.f, 1.f, 0.2f) : FSlateColor::UseForeground();
-			});
-
-	// Badge the filter icon if there are filters enabled or active
-	FilterImage->AddLayer(TAttribute<const FSlateBrush*>::CreateLambda([this]() -> const FSlateBrush*
-		{
-			if (AreFiltersMuted() || !HasAnyFilterEnabled())
-			{
-				return nullptr;
-			}
-
-			if (HasAnyFilterActive(false, false))
-			{
-				return FAppStyle::Get().GetBrush(TEXT("Icons.BadgeModified"));
-			}
-
-			return FAppStyle::Get().GetBrush(TEXT("Icons.Badge"));
-		}));
-
-	const TSharedRef<SToolBarButtonBlock> asdf = SNew(SToolBarButtonBlock);
-	const TSharedRef<SComboButton> ComboButton = SNew(SComboButton)
-		.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>(TEXT("SimpleComboButtonWithIcon")))
-		.ForegroundColor(FSlateColor::UseStyle())
-		.ToolTipText_Lambda([this]()
-			{
-				return FText::Format(LOCTEXT("AddFilterToolTip", "Open the Add Filter Menu to add or manage filters\n\n"
-					"Shift + Click to temporarily mute all active filters\n\n{0}")
-					, SFilterBarIsolateHideShow::MakeLongDisplaySummaryText(*this));
-			})
-		.OnComboBoxOpened_Lambda([this]()
-			{
-				// Don't allow opening the menu if filters are muted or we are toggling the filter mute state
-				if (AreFiltersMuted() || FSlateApplication::Get().GetModifierKeys().IsShiftDown())
-				{
-					FSlateApplication::Get().DismissAllMenus();
-				}
-			})
-		.OnGetMenuContent_Lambda([this]() -> TSharedRef<SWidget>
-			{
-				if (FSlateApplication::Get().GetModifierKeys().IsShiftDown())
-				{
-					MuteFilters(!AreFiltersMuted());
-					FSlateApplication::Get().DismissAllMenus();
-					return SNullWidget::NullWidget;
-				}
-				return FilterMenu->CreateMenu(SharedThis(this));
-			})
-		.ContentPadding(FMargin(1, 0))
-		.ButtonContent()
-		[
-			FilterImage.ToSharedRef()
-		];
-	ComboButton->AddMetadata(MakeShared<FTagMetaData>(TEXT("SequencerTrackFiltersCombo")));
-
-	return ComboButton;
-}
-
-bool FSequencerFilterBar::ShouldShowFilterBarWidget() const
-{
-	if (const USequencerSettings* const Settings = Sequencer.GetSequencerSettings())
-	{
-		return Settings->IsFilterBarVisible() && HasAnyFiltersEnabled();
-	}
-	return false;
-}
-
-bool FSequencerFilterBar::IsFilterBarVisible() const
-{
-	if (const USequencerSettings* const Settings = Sequencer.GetSequencerSettings())
-	{
-		return Settings->IsFilterBarVisible();
-	}
-	return false;
-}
-
-void FSequencerFilterBar::ToggleFilterBarVisibility()
-{
-	USequencerSettings* const Settings = Sequencer.GetSequencerSettings();
-	if (!Settings)
-	{
-		return;
-	}
-
-	const bool bNewVisibility = !Settings->IsFilterBarVisible();
-
-	Settings->SetFilterBarVisible(bNewVisibility);
-
-	StateChangedEvent.Broadcast(bNewVisibility, Settings->GetFilterBarLayout());
-}
-
-bool FSequencerFilterBar::IsFilterBarLayout(const EFilterBarLayout InLayout) const
-{
-	if (const USequencerSettings* const Settings = Sequencer.GetSequencerSettings())
-	{
-		return (Settings->GetFilterBarLayout() == InLayout);
-	}
-	return false;
-}
-
-void FSequencerFilterBar::SetToVerticalLayout()
-{
-	USequencerSettings* const Settings = Sequencer.GetSequencerSettings();
-	if (!Settings)
-	{
-		return;
-	}
-
-	Settings->SetFilterBarLayout(EFilterBarLayout::Vertical);
-
-	StateChangedEvent.Broadcast(IsFilterBarVisible(), Settings->GetFilterBarLayout());
-}
-
-void FSequencerFilterBar::SetToHorizontalLayout()
-{
-	USequencerSettings* const Settings = Sequencer.GetSequencerSettings();
-	if (!Settings)
-	{
-		return;
-	}
-
-	Settings->SetFilterBarLayout(EFilterBarLayout::Horizontal);
-
-	StateChangedEvent.Broadcast(IsFilterBarVisible(), Settings->GetFilterBarLayout());
-}
-
-void FSequencerFilterBar::ToggleFilterBarLayout()
-{
-	if (IsFilterBarLayout(EFilterBarLayout::Horizontal))
-	{
-		SetToVerticalLayout();
-	}
-	else if (IsFilterBarLayout(EFilterBarLayout::Vertical))
-	{
-		SetToHorizontalLayout();
-	}
-}
-
-TSharedPtr<SSequencerFilterBar> FSequencerFilterBar::GetWidget() const
-{
-	const TSharedPtr<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(GetSequencer().GetSequencerWidget());
-	if (!SequencerWidget.IsValid())
-	{
-		return nullptr;
-	}
-	return SequencerWidget->GetFilterBarWidget();
-}
-
 bool FSequencerFilterBar::IsFilterSupported(const TSharedRef<FSequencerTrackFilter>& InFilter) const
 {
 	UMovieSceneSequence* const MovieSceneSequence = Sequencer.GetFocusedMovieSceneSequence();
@@ -1858,11 +1814,7 @@ bool FSequencerFilterBar::IsFilterSupported(const FString& InFilterName) const
 
 void FSequencerFilterBar::OpenTextExpressionHelp()
 {
-	FFilterExpressionHelpDialogConfig Config;
-	Config.IdentifierName = TEXT("SequencerCustomTextFilterHelp");
-	Config.DialogTitle = LOCTEXT("CustomTextFilterHelp", "Sequencer Custom Text Filter Help");
-	Config.TextFilterExpressionContexts = GetTextFilterExpressionContexts();
-	SFilterExpressionHelpDialog::Open(MoveTemp(Config));
+	OpenDialog_TextExpressionHelp(SharedThis(this));
 }
 
 void FSequencerFilterBar::SaveCurrentFilterSetAsCustomTextFilter()
@@ -1877,6 +1829,64 @@ void FSequencerFilterBar::CreateNewTextFilter()
 	const FText NewFilterString = FText::FromString(GetTextFilterString());
 	// @TODO: update to the new way of handling this (similar to Sequence Navigator)
 	//CreateWindow_AddCustomTextFilter(DefaultNewCustomTextFilterData(NewFilterString));
+}
+
+bool FSequencerFilterBar::DoesCommonFilterPass(const TViewModelPtr<FViewModel>& InViewModel, const FString& InFilterName) const
+{
+	bool bAnyPassed = false;
+
+	CommonFilters->ForEachFilter([this, &bAnyPassed, &InViewModel, &InFilterName]
+		(const TSharedRef<FSequencerTrackFilter>& InFilter)
+		{
+			if (InFilter->GetName().Equals(InFilterName, ESearchCase::IgnoreCase)
+				&& InFilter->PassesFilter(InViewModel.ImplicitCast()))
+			{
+				bAnyPassed = true;
+				return false; // Stop looping
+			}
+			return true;
+		});
+
+	return bAnyPassed;
+}
+
+void FSequencerFilterBar::GetCommonFilterKeySuggestions(TArray<FSequencerFilterSuggestion>& OutSuggestions) const
+{
+	for (const TSharedRef<FSequencerTrackFilter>& CommonFilter : CommonFilters->GetAllFilters())
+	{
+		FSequencerFilterSuggestion NewSuggestion;
+		NewSuggestion.Suggestion = CommonFilter->GetName();
+		NewSuggestion.DisplayName = CommonFilter->GetDisplayName();
+		NewSuggestion.Description = CommonFilter->GetDefaultToolTipText();
+
+		OutSuggestions.AddUnique(NewSuggestion);
+	}
+}
+
+void FSequencerFilterBar::GetCommonFilterValueSuggestions(const FString& InKey, TArray<FSequencerFilterSuggestion>& OutSuggestions) const
+{
+	for (const TSharedRef<FSequencerTrackFilter>& CommonFilter : CommonFilters->GetAllFilters())
+	{
+		if (InKey.Equals(CommonFilter->GetName(), ESearchCase::IgnoreCase))
+		{
+			FSequencerFilterSuggestion::MakeBooleanSuggestions(OutSuggestions);
+			break;
+		}
+	}
+}
+
+bool FSequencerFilterBar::IsCommonFilterName(const FString& InFilterName) const
+{
+	bool bFoundFilter = false;
+
+	CommonFilters->ForEachFilter([&InFilterName, &bFoundFilter](const TSharedRef<FSequencerTrackFilter>& InFilter)
+		{
+			bFoundFilter = InFilter->GetName().Equals(InFilterName, ESearchCase::IgnoreCase);
+			const bool bContinue = !bFoundFilter;
+			return bContinue;
+		});
+
+	return bFoundFilter;
 }
 
 #undef LOCTEXT_NAMESPACE

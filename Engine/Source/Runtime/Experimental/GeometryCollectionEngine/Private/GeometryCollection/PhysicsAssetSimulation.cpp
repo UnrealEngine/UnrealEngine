@@ -142,9 +142,9 @@ void FPhysicsAssetSimulationUtil::BuildParams(const UObject* Caller, const AActo
 					Xf,
 					new Chaos::FSphere(Chaos::FVec3(0), Radius));
 
-				UE_LOG(USkeletalMeshSimulationComponentLogging, Log,
-					TEXT("USkeletalMeshSimulationComponent::OnCreatePhysicsState() - Caller: %p Actor: '%s' - "
-						"ADDED SPHERE"), Caller, &OwningActor->GetName()[0]);
+				UE_LOGF(USkeletalMeshSimulationComponentLogging, Log,
+					"USkeletalMeshSimulationComponent::OnCreatePhysicsState() - Caller: %p Actor: '%ls' - "
+						"ADDED SPHERE", Caller, &OwningActor->GetName()[0]);
 			}
 		}
 		// Box
@@ -164,9 +164,9 @@ void FPhysicsAssetSimulationUtil::BuildParams(const UObject* Caller, const AActo
 					Xf,
 					new Chaos::TBox<Chaos::FReal, 3>(-HalfExtents, HalfExtents));
 
-				UE_LOG(USkeletalMeshSimulationComponentLogging, Log,
-					TEXT("USkeletalMeshSimulationComponent::OnCreatePhysicsState() - Caller: %p Actor: '%s' - "
-						"ADDED BOX - Extents: %g, %g, %g"), Caller, &OwningActor->GetName()[0], ScaledElem.X, ScaledElem.Y, ScaledElem.Z);
+				UE_LOGF(USkeletalMeshSimulationComponentLogging, Log,
+					"USkeletalMeshSimulationComponent::OnCreatePhysicsState() - Caller: %p Actor: '%ls' - "
+						"ADDED BOX - Extents: %g, %g, %g", Caller, &OwningActor->GetName()[0], ScaledElem.X, ScaledElem.Y, ScaledElem.Z);
 			}
 		}
 		// Capsule
@@ -192,9 +192,9 @@ void FPhysicsAssetSimulationUtil::BuildParams(const UObject* Caller, const AActo
 						Chaos::FVec3(0.f, 0.f, HalfHeight), // Max
 						Radius));
 
-				UE_LOG(USkeletalMeshSimulationComponentLogging, Log,
-					TEXT("USkeletalMeshSimulationComponent::OnCreatePhysicsState() - Caller: %p Actor: '%s' - "
-						"ADDED CAPSULE - height: %g radius: %g"), Caller, &OwningActor->GetName()[0], HalfHeight * 2, Radius);
+				UE_LOGF(USkeletalMeshSimulationComponentLogging, Log,
+					"USkeletalMeshSimulationComponent::OnCreatePhysicsState() - Caller: %p Actor: '%ls' - "
+						"ADDED CAPSULE - height: %g radius: %g", Caller, &OwningActor->GetName()[0], HalfHeight * 2, Radius);
 			}
 #endif
 			AnalyticShapeGroup->Spheres.Reserve(NumCapsules);
@@ -213,9 +213,9 @@ void FPhysicsAssetSimulationUtil::BuildParams(const UObject* Caller, const AActo
 					Xf,
 					new Chaos::FSphere(Chaos::FVec3(0), Radius));
 
-				UE_LOG(USkeletalMeshSimulationComponentLogging, Log,
-					TEXT("USkeletalMeshSimulationComponent::OnCreatePhysicsState() - Caller: %p Actor: '%s' - "
-						"ADDED SPHERE"), Caller, &OwningActor->GetName()[0]);
+				UE_LOGF(USkeletalMeshSimulationComponentLogging, Log,
+					"USkeletalMeshSimulationComponent::OnCreatePhysicsState() - Caller: %p Actor: '%ls' - "
+						"ADDED SPHERE", Caller, &OwningActor->GetName()[0]);
 			}
 		}
 		// Tapered capsule
@@ -306,9 +306,9 @@ void FPhysicsAssetSimulationUtil::BuildParams(const UObject* Caller, const AActo
 
 				Params.BoneHierarchy.Add(MoveTemp(AnalyticShapeGroup));
 
-				UE_LOG(USkeletalMeshSimulationComponentLogging, Log,
-					TEXT("USkeletalMeshSimulationComponent::OnCreatePhysicsState() - Caller: %p Actor: '%s' - "
-						"ADDED PARENT BONE"), Caller, &OwningActor->GetName()[0]);
+				UE_LOGF(USkeletalMeshSimulationComponentLogging, Log,
+					"USkeletalMeshSimulationComponent::OnCreatePhysicsState() - Caller: %p Actor: '%ls' - "
+						"ADDED PARENT BONE", Caller, &OwningActor->GetName()[0]);
 
 				if (NewParentId != INDEX_NONE)
 				{
@@ -363,9 +363,9 @@ void FPhysicsAssetSimulationUtil::BuildParams(const UObject* Caller, const AActo
 	}
 	Params.BoneHierarchy.PrepareAnimWorldSpaceTransforms();
 
-	UE_LOG(USkeletalMeshSimulationComponentLogging, Log,
-		TEXT("USkeletalMeshSimulationComponent::OnCreatePhysicsState() - Caller: %p Actor: '%s' - "
-			"Bone hierarchy, num shape groups: %d"),
+	UE_LOGF(USkeletalMeshSimulationComponentLogging, Log,
+		"USkeletalMeshSimulationComponent::OnCreatePhysicsState() - Caller: %p Actor: '%ls' - "
+			"Bone hierarchy, num shape groups: %d",
 		Caller, &OwningActor->GetName()[0],
 		Params.BoneHierarchy.GetAnalyticShapeGroups().Num());
 }

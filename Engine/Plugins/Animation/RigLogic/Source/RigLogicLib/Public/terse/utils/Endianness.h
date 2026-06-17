@@ -9,8 +9,8 @@
 #endif
 
 #if !defined(NO_ENDIAN_H)
-    #if defined(USE_ENDIAN_H) || defined(USE_MACHINE_ENDIAN_H) || defined(USE_SYS_ENDIAN_H) || defined(USE_SYS_ISA_DEFS_H) || \
-    defined(USE_SYS_PARAM_H)
+    #if defined(USE_ENDIAN_H) || defined(USE_MACHINE_ENDIAN_H) || defined(USE_SYS_ENDIAN_H) || defined(USE_SYS_ISA_DEFS_H) ||    \
+        defined(USE_SYS_PARAM_H)
         #define OVERRIDDEN_ENDIAN_H
     #endif
 
@@ -42,37 +42,32 @@
 #endif
 
 #if !defined(TARGET_LITTLE_ENDIAN) && !defined(TARGET_BIG_ENDIAN)
-    #if (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)  /*GCC*/ || \
-    (defined(__BYTE_ORDER) && __BYTE_ORDER == __LITTLE_ENDIAN)  /*Linux*/ || \
-    (defined(_BYTE_ORDER) && _BYTE_ORDER == _LITTLE_ENDIAN)  /*xBSD,Sun*/ || \
-    (defined(BYTE_ORDER) && BYTE_ORDER == LITTLE_ENDIAN)  /*Apple,MingW*/ || \
-    defined(__LITTLE_ENDIAN__)  /*GCC Mac*/ || defined(__ARMEL__)  /*GCC,Clang*/ || \
-    defined(__THUMBEL__)  /*GCC,Clang*/ || defined(__AARCH64EL__)  /*GCC,Clang*/ || \
-    defined(_MIPSEL)  /*GCC,Clang*/ || defined(__MIPSEL)  /*GCC,Clang*/ || \
-    defined(__MIPSEL__)  /*GCC,Clang*/ || defined(_M_IX86)  /*MSVC*/ || \
-    defined(_M_X64)  /*MSVC*/ || defined(_M_IA64)  /*MSVC*/ || \
-    defined(_M_AMD64)  /*MSVC*/ || defined(_M_ARM)  /*MSVC*/ || \
-    defined(_M_ARM64)  /*MSVC*/
+    #if (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) /*GCC*/ ||                                        \
+        (defined(__BYTE_ORDER) && __BYTE_ORDER == __LITTLE_ENDIAN) /*Linux*/ ||                                                  \
+        (defined(_BYTE_ORDER) && _BYTE_ORDER == _LITTLE_ENDIAN) /*xBSD,Sun*/ ||                                                  \
+        (defined(BYTE_ORDER) && BYTE_ORDER == LITTLE_ENDIAN) /*Apple,MingW*/ || defined(__LITTLE_ENDIAN__) /*GCC Mac*/ ||        \
+        defined(__ARMEL__) /*GCC,Clang*/ || defined(__THUMBEL__) /*GCC,Clang*/ || defined(__AARCH64EL__) /*GCC,Clang*/ ||        \
+        defined(_MIPSEL) /*GCC,Clang*/ || defined(__MIPSEL) /*GCC,Clang*/ || defined(__MIPSEL__) /*GCC,Clang*/ ||                \
+        defined(_M_IX86) /*MSVC*/ || defined(_M_X64) /*MSVC*/ || defined(_M_IA64) /*MSVC*/ || defined(_M_AMD64) /*MSVC*/ ||      \
+        defined(_M_ARM) /*MSVC*/ || defined(_M_ARM64) /*MSVC*/
         #define TARGET_LITTLE_ENDIAN
-    #elif (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)  /*GCC*/ || \
-    (defined(__BYTE_ORDER) && __BYTE_ORDER == __BIG_ENDIAN)  /*Linux*/ || \
-    (defined(_BYTE_ORDER) && _BYTE_ORDER == _BIG_ENDIAN)  /*xBSD,Sun*/ || \
-    (defined(BYTE_ORDER) && BYTE_ORDER == BIG_ENDIAN)  /*Apple,MingW*/ || \
-    defined(_M_PPC)  /*MSVC for XBox-360*/ || defined(__BIG_ENDIAN__)  /*GCC Mac*/ || \
-    defined(__ARMEB__)  /*GCC,Clang*/ || defined(__THUMBEB__)  /*GCC,Clang*/ || \
-    defined(__AARCH64EB__)  /*GCC,Clang*/ || defined(_MIPSEB)  /*GCC,Clang*/ || \
-    defined(__MIPSEB)  /*GCC,Clang*/ || defined(__MIPSEB__)  /*GCC,Clang*/
+    #elif (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__) /*GCC*/ ||                                         \
+        (defined(__BYTE_ORDER) && __BYTE_ORDER == __BIG_ENDIAN) /*Linux*/ ||                                                     \
+        (defined(_BYTE_ORDER) && _BYTE_ORDER == _BIG_ENDIAN) /*xBSD,Sun*/ ||                                                     \
+        (defined(BYTE_ORDER) && BYTE_ORDER == BIG_ENDIAN) /*Apple,MingW*/ || defined(_M_PPC) /*MSVC for XBox-360*/ ||            \
+        defined(__BIG_ENDIAN__) /*GCC Mac*/ || defined(__ARMEB__) /*GCC,Clang*/ || defined(__THUMBEB__) /*GCC,Clang*/ ||         \
+        defined(__AARCH64EB__) /*GCC,Clang*/ || defined(_MIPSEB) /*GCC,Clang*/ || defined(__MIPSEB) /*GCC,Clang*/ ||             \
+        defined(__MIPSEB__) /*GCC,Clang*/
         #define TARGET_BIG_ENDIAN
     #elif defined(_WIN32)
         #define TARGET_LITTLE_ENDIAN
     #endif  // End of byte order checks
-#endif  // End of guard for explicitly defined endianness
+#endif      // End of guard for explicitly defined endianness
 
 /*
  * Swap intrinsics
  */
-#if defined(__clang__) || (defined(__GNUC__) && \
-    ((__GNUC__ == 4 && __GNUC_MINOR__ >= 8) || __GNUC__ >= 5))
+#if defined(__clang__) || (defined(__GNUC__) && ((__GNUC__ == 4 && __GNUC_MINOR__ >= 8) || __GNUC__ >= 5))
     #define bswap16(x) __builtin_bswap16((x))
     #define bswap32(x) __builtin_bswap32((x))
     #define bswap64(x) __builtin_bswap64((x))
@@ -104,89 +99,68 @@
     #define bswap32(x) BSWAP_32((x))
     #define bswap64(x) BSWAP_64((x))
 #else
-    static inline std::uint16_t bswap16(std::uint16_t x) {
-        return (((x& std::uint16_t{0x00FF}) << 8) |
-                ((x& std::uint16_t{0xFF00}) >> 8));
-    }
+static inline std::uint16_t bswap16(std::uint16_t x) {
+    return (((x & std::uint16_t{0x00FF}) << 8) | ((x & std::uint16_t{0xFF00}) >> 8));
+}
 
-    static inline std::uint32_t bswap32(std::uint32_t x) {
-        return (((x& std::uint32_t{0x000000FF}) << 24) |
-                ((x& std::uint32_t{0x0000FF00}) << 8) |
-                ((x& std::uint32_t{0x00FF0000}) >> 8) |
-                ((x& std::uint32_t{0xFF000000}) >> 24));
-    }
+static inline std::uint32_t bswap32(std::uint32_t x) {
+    return (((x & std::uint32_t{0x000000FF}) << 24) | ((x & std::uint32_t{0x0000FF00}) << 8) |
+            ((x & std::uint32_t{0x00FF0000}) >> 8) | ((x & std::uint32_t{0xFF000000}) >> 24));
+}
 
-    static inline std::uint64_t bswap64(std::uint64_t x) {
-        return (((x& std::uint64_t{0x00000000000000FF}) << 56) |
-                ((x& std::uint64_t{0x000000000000FF00}) << 40) |
-                ((x& std::uint64_t{0x0000000000FF0000}) << 24) |
-                ((x& std::uint64_t{0x00000000FF000000}) << 8) |
-                ((x& std::uint64_t{0x000000FF00000000}) >> 8) |
-                ((x& std::uint64_t{0x0000FF0000000000}) >> 24) |
-                ((x& std::uint64_t{0x00FF000000000000}) >> 40) |
-                ((x& std::uint64_t{0xFF00000000000000}) >> 56));
-    }
+static inline std::uint64_t bswap64(std::uint64_t x) {
+    return (((x & std::uint64_t{0x00000000000000FF}) << 56) | ((x & std::uint64_t{0x000000000000FF00}) << 40) |
+            ((x & std::uint64_t{0x0000000000FF0000}) << 24) | ((x & std::uint64_t{0x00000000FF000000}) << 8) |
+            ((x & std::uint64_t{0x000000FF00000000}) >> 8) | ((x & std::uint64_t{0x0000FF0000000000}) >> 24) |
+            ((x & std::uint64_t{0x00FF000000000000}) >> 40) | ((x & std::uint64_t{0xFF00000000000000}) >> 56));
+}
 
 #endif
 
 #if defined(ENABLE_SSE_BSWAP)
 
-    static inline void bswap16x8(std::uint16_t* source) {
-        const __m128i v = _mm_load_si128(reinterpret_cast<__m128i*>(source));
-        const __m128i swapped = _mm_or_si128(_mm_slli_epi16(v, 8), _mm_srli_epi16(v, 8));
-        _mm_store_si128(reinterpret_cast<__m128i*>(source), swapped);
-    }
+static inline void bswap16x8(std::uint16_t* source) {
+    const __m128i v = _mm_load_si128(reinterpret_cast<__m128i*>(source));
+    const __m128i swapped = _mm_or_si128(_mm_slli_epi16(v, 8), _mm_srli_epi16(v, 8));
+    _mm_store_si128(reinterpret_cast<__m128i*>(source), swapped);
+}
 
-    static inline void bswap32x4(std::uint32_t* source) {
-        const __m128i v = _mm_load_si128(reinterpret_cast<__m128i*>(source));
-        const __m128i swapped = _mm_shuffle_epi8(v,
-                                                 _mm_set_epi8(
-                                                     12, 13, 14, 15,
-                                                     8, 9, 10, 11,
-                                                     4, 5, 6, 7,
-                                                     0, 1, 2, 3
-                                                     )
-                                                 );
-        _mm_store_si128(reinterpret_cast<__m128i*>(source), swapped);
-    }
+static inline void bswap32x4(std::uint32_t* source) {
+    const __m128i v = _mm_load_si128(reinterpret_cast<__m128i*>(source));
+    const __m128i swapped = _mm_shuffle_epi8(v, _mm_set_epi8(12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3));
+    _mm_store_si128(reinterpret_cast<__m128i*>(source), swapped);
+}
 
-    static inline void bswap64x2(std::uint64_t* source) {
-        const __m128i v = _mm_load_si128(reinterpret_cast<__m128i*>(source));
-        const __m128i swapped = _mm_shuffle_epi8(v,
-                                                 _mm_set_epi8(
-                                                     8, 9, 10, 11,
-                                                     12, 13, 14, 15,
-                                                     0, 1, 2, 3,
-                                                     4, 5, 6, 7
-                                                     )
-                                                 );
-        _mm_store_si128(reinterpret_cast<__m128i*>(source), swapped);
-    }
+static inline void bswap64x2(std::uint64_t* source) {
+    const __m128i v = _mm_load_si128(reinterpret_cast<__m128i*>(source));
+    const __m128i swapped = _mm_shuffle_epi8(v, _mm_set_epi8(8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7));
+    _mm_store_si128(reinterpret_cast<__m128i*>(source), swapped);
+}
 
 #else
 
-    static inline void bswap16x8(std::uint16_t* source) {
-        source[0] = bswap16(source[0]);
-        source[1] = bswap16(source[1]);
-        source[2] = bswap16(source[2]);
-        source[3] = bswap16(source[3]);
-        source[4] = bswap16(source[4]);
-        source[5] = bswap16(source[5]);
-        source[6] = bswap16(source[6]);
-        source[7] = bswap16(source[7]);
-    }
+static inline void bswap16x8(std::uint16_t* source) {
+    source[0] = bswap16(source[0]);
+    source[1] = bswap16(source[1]);
+    source[2] = bswap16(source[2]);
+    source[3] = bswap16(source[3]);
+    source[4] = bswap16(source[4]);
+    source[5] = bswap16(source[5]);
+    source[6] = bswap16(source[6]);
+    source[7] = bswap16(source[7]);
+}
 
-    static inline void bswap32x4(std::uint32_t* source) {
-        source[0] = bswap32(source[0]);
-        source[1] = bswap32(source[1]);
-        source[2] = bswap32(source[2]);
-        source[3] = bswap32(source[3]);
-    }
+static inline void bswap32x4(std::uint32_t* source) {
+    source[0] = bswap32(source[0]);
+    source[1] = bswap32(source[1]);
+    source[2] = bswap32(source[2]);
+    source[3] = bswap32(source[3]);
+}
 
-    static inline void bswap64x2(std::uint64_t* source) {
-        source[0] = bswap64(source[0]);
-        source[1] = bswap64(source[1]);
-    }
+static inline void bswap64x2(std::uint64_t* source) {
+    source[0] = bswap64(source[0]);
+    source[1] = bswap64(source[1]);
+}
 
 #endif  // ENABLE_SSE_BSWAP
 

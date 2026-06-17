@@ -23,7 +23,7 @@ class UMeshAttributePaintTool;
 class FFloatAttributeColorMapper
 {
 public:
-	virtual ~FFloatAttributeColorMapper() {}
+	virtual ~FFloatAttributeColorMapper() = default;
 
 	FLinearColor LowColor = FLinearColor(0.9f, 0.9f, 0.9f, 1.0f);
 	FLinearColor HighColor = FLinearColor(1.0f, 0.0f, 0.0f, 1.0f);
@@ -53,7 +53,7 @@ public:
 class IMeshVertexAttributeAdapter
 {
 public:
-	virtual ~IMeshVertexAttributeAdapter() {}
+	virtual ~IMeshVertexAttributeAdapter() = default;
 
 	virtual int ElementNum() const = 0;
 	virtual float GetValue(int32 Index) const = 0;
@@ -69,7 +69,7 @@ public:
 class IMeshVertexAttributeSource
 {
 public:
-	virtual ~IMeshVertexAttributeSource() {}
+	virtual ~IMeshVertexAttributeSource() = default;
 
 	virtual TArray<FName> GetAttributeList() = 0;
 	virtual TUniquePtr<IMeshVertexAttributeAdapter> GetAttribute(FName AttributeName) = 0;
@@ -84,6 +84,7 @@ public:
 
 /**
  * Tool Builder for Attribute Paint Tool
+ * Note: a new experimental version of this tool is UMeshAttributePaintToolV2
  */
 UCLASS(MinimalAPI)
 class UMeshAttributePaintToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
@@ -107,7 +108,8 @@ UENUM()
 enum class EMeshAttributePaintMaterialMode
 {
 	Shaded,
-	ColorOnly
+	ColorOnly,
+	ExistingMaterial
 };
 
 
@@ -145,10 +147,12 @@ public:
 	UPROPERTY()
 	bool bToolHasSelection = false;
 
-	UPROPERTY(EditAnywhere, Category = Attribute)
+	/** The mode of action for the brush. */
+	UPROPERTY(EditAnywhere, Category = Attribute, meta=(DisplayName="Action"))
 	EBrushActionMode BrushAction = EBrushActionMode::Paint;
 
-	UPROPERTY(EditAnywhere, Category = Attribute, meta=(UIMin=0.0, UIMax=1.0, ModelingQuickEdit, ModelingQuickSettings=150))
+	/** The target value that the brush will accumulate towards. */
+	UPROPERTY(EditAnywhere, Category = Attribute, meta=(UIMin=0.0, UIMax=1.0, DisplayName="Value", ModelingQuickEdit, ModelingQuickSettings=150))
 	float BrushValue = 1.0f;
 };
 
@@ -159,7 +163,7 @@ class UMeshAttributePaintToolVisualizationProperties : public UInteractiveToolPr
 	GENERATED_BODY()
 public:
 
-	UPROPERTY(EditAnywhere, Category = Rendering)
+	UPROPERTY(EditAnywhere, Category = Rendering, meta=(DisplayName="Preview", ModelingQuickSettings=1000))
 	EMeshAttributePaintMaterialMode MaterialMode = EMeshAttributePaintMaterialMode::Shaded;
 
 	UPROPERTY(EditAnywhere, Category = Rendering, meta = (EditCondition ="MaterialMode==EMeshAttributePaintMaterialMode::Shaded"))
@@ -244,7 +248,7 @@ public:
 
 /**
  * UMeshAttributePaintTool paints single-channel float attributes on a MeshDescription or DynamicMesh
- * 
+ * Note: a new experimental version of this tool is UMeshAttributePaintToolV2
  */
 UCLASS(MinimalAPI)
 class UMeshAttributePaintTool : public UDynamicMeshBrushTool, public IInteractiveToolManageGeometrySelectionAPI
@@ -300,6 +304,10 @@ protected:
 	UE_API virtual void ApplyStamp_FloodFill(const FBrushStampData& Stamp, FStampActionData& ActionData);
 
 	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	
+	// Should be overriden by subclasses so that settings are not shared across
+	// this tool and subclasses.
+	UE_API virtual FString GetPropertyCacheIdentifier() const;
 	
 
 protected:
@@ -365,7 +373,7 @@ protected:
 	bool bVisibleAttributeValid = false;
 	int32 PendingNewSelectedIndex = -1;
 	
-	UE_API void InitializeAttributes();
+	UE_API virtual void InitializeAttributes();
 	UE_API void StoreCurrentAttribute();
 	UE_API void UpdateVisibleAttribute();
 	UE_API void UpdateSelectedAttribute(int32 NewSelectedIndex);
@@ -373,7 +381,7 @@ protected:
 	TUniquePtr<TIndexedValuesChangeBuilder<float, FMeshAttributePaintChange>> ActiveChangeBuilder;
 	UE_API void BeginChange();
 	UE_API TUniquePtr<FMeshAttributePaintChange> EndChange();
-	UE_API void ExternalUpdateValues(int32 AttribIndex, const TArray<int32>& VertexIndices, const TArray<float>& NewValues);
+	UE_API virtual void ExternalUpdateValues(int32 AttribIndex, const TArray<int32>& VertexIndices, const TArray<float>& NewValues);
 
 private:
 	struct FBrushActionData

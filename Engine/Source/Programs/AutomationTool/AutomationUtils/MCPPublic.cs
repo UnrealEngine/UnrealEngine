@@ -260,6 +260,11 @@ namespace EpicGames.MCP.Automation
 		/// WindowsLuna Platform.
 		/// </summary>
 		public static MCPPlatform WindowsLuna = FindOrAddByName("WindowsLuna");
+		
+		/// <summary>
+		/// WindowsMSG Platform.
+		/// </summary>
+		public static MCPPlatform WindowsMSG = FindOrAddByName("WindowsMSG");
 
 		/// <summary>
 		/// IOSCN Platform.
@@ -661,7 +666,7 @@ namespace EpicGames.MCP.Automation
 			Online_v152,
 			Online_v160,
 
-			Online_Live = Online_v160
+			Online_Live = Live
 		}
 
 		/// <summary>
@@ -1394,6 +1399,15 @@ namespace EpicGames.MCP.Automation
 			/// Tag sets to be compared between manifests 
 			/// </summary>
 			public List<HashSet<string>> CompareTagSets;
+			// If the set of tags associated with the install has changed, pass the new set here and the old set in CompareTagSets.
+			// This will report the patch between those sets.
+			public List<HashSet<string>> CompareNewTagSet;
+			
+			// If an optional optimized delta is required, pass it here.
+			public string DeltaFilenameTrailer;
+			
+			// If we expect an optimized delta in the patch, pass this to ensure a failure to avoid looking at unrepresentative data.
+			public bool bRequireOptimizedDelta;
 		}
 
 		public class ManifestDiffOutput
@@ -1627,6 +1641,12 @@ namespace EpicGames.MCP.Automation
 			/// Specifies additional arguments to be passed to BPT
 			/// </summary>
 			public string AdditionalArguments;
+
+			// If a custom optimized delta is required, specify it here.
+			public string DeltaFilenameTrailer;
+			
+			// If we are packaging the chunks for an optimized delta, pass this to make sure if the optimized delta is missing the operation fails.
+			public bool RequireOptimizedDelta;
 		}
 
 		public class PackageChunksOutput
@@ -1659,7 +1679,54 @@ namespace EpicGames.MCP.Automation
 			/// Specifies in bytes, an upper limit for original diffs to try to enhance.
 			/// </summary>
 			public ulong DiffAbortThreshold;
+
+			// If the patch matcher should find matches from more than one tag, pass the set of tags here.
+			// This should be a single entry with the list of tags to match across, e.g.
+			// SourceManifestAliases.Add("MyAliasedTag", {"Tag1", "Tag2"})
+			// The destination manifest can have a different set of tags associated with the alias.
+			public Dictionary<string, List<string>> SourceManifestAliases;
+			public Dictionary<string, List<string>> DestinationManifestAliases;
+
+			// Some tags can be ignored during tag matching
+			public List<string> SourceTagsToIgnore;
+			public List<string> DestinationTagsToIgnore;
+			
+			// If generating with a custom optimized delta, specify it here.
+			public string DeltaFilenameTrailer;
+
+			// Minimum compression benefit to require when writing chunks to accept compression, to avoid spending client decompression time
+			// on minimal benefits. (10 is good)
+			public int MinCompressionPct = 0;
 		}
+
+		public class ManifestMetadataOptions
+		{
+			public string SourceManifestFilename;
+			public string OutputFilename; // This can be empty, a temp path will be used instead.
+		}
+		public class ManifestMetadataOutput
+		{
+			public string FeatureLevel;
+			public ulong AppId;
+			public string AppName;
+			public string VersionString;
+			public string UniqueBuildId;
+			public string LaunchExe;
+			public string LaunchCommand;
+			public ulong DownloadSize;
+			public ulong BuildSize;
+			public List<string> FileTagList;
+
+			public class ManifestMetadataOutputFile
+			{
+				public string Filename;
+				public List<string> Tags;
+				public string SHA1;
+				public ulong FileSize;
+			}
+			public List<ManifestMetadataOutputFile> Files;
+		}
+
 
 		static BuildPatchToolBase Handler = null;
 
@@ -1668,10 +1735,10 @@ namespace EpicGames.MCP.Automation
 			if (Handler == null)
 			{
 				Assembly[] LoadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-				foreach (var Dll in LoadedAssemblies)
+				foreach (Assembly Dll in LoadedAssemblies)
 				{
 					Type[] AllTypes = Dll.SafeGetLoadedTypes();
-					foreach (var PotentialConfigType in AllTypes)
+					foreach (Type PotentialConfigType in AllTypes)
 					{
 						if (PotentialConfigType != typeof(BuildPatchToolBase) && typeof(BuildPatchToolBase).IsAssignableFrom(PotentialConfigType))
 						{
@@ -1687,6 +1754,9 @@ namespace EpicGames.MCP.Automation
 			}
 			return Handler;
 		}
+
+		// Runs BPT to request information about the given metadata.
+		public abstract void Execute(ManifestMetadataOptions Opts, out ManifestMetadataOutput Output, ToolVersion Version = ToolVersion.Live);
 
 		/// <summary>
 		/// Runs the Build Patch Tool executable to generate patch data using the supplied parameters.
@@ -1821,10 +1891,10 @@ namespace EpicGames.MCP.Automation
 			if (Handler == null)
 			{
 				Assembly[] LoadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-				foreach (var Dll in LoadedAssemblies)
+				foreach (Assembly Dll in LoadedAssemblies)
 				{
 					Type[] AllTypes = Dll.SafeGetLoadedTypes();
-					foreach (var PotentialConfigType in AllTypes)
+					foreach (Type PotentialConfigType in AllTypes)
 					{
 						if (PotentialConfigType != typeof(BuildInfoPublisherBase) && typeof(BuildInfoPublisherBase).IsAssignableFrom(PotentialConfigType))
 						{
@@ -1980,10 +2050,10 @@ namespace EpicGames.MCP.Automation
             if (Handler == null)
             {
                 Assembly[] LoadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-                foreach (var Dll in LoadedAssemblies)
+                foreach (Assembly Dll in LoadedAssemblies)
                 {
                     Type[] AllTypes = Dll.SafeGetLoadedTypes();
-                    foreach (var PotentialConfigType in AllTypes)
+                    foreach (Type PotentialConfigType in AllTypes)
                     {
                         if (PotentialConfigType != typeof(McpAccountServiceBase) && typeof(McpAccountServiceBase).IsAssignableFrom(PotentialConfigType))
                         {
@@ -2129,10 +2199,10 @@ namespace EpicGames.MCP.Automation
 					else
 					{
 						Assembly[] LoadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-						foreach (var Dll in LoadedAssemblies)
+						foreach (Assembly Dll in LoadedAssemblies)
 						{
 							Type[] AllTypes = Dll.SafeGetLoadedTypes();
-							foreach (var PotentialConfigType in AllTypes)
+							foreach (Type PotentialConfigType in AllTypes)
 							{
 								if (PotentialConfigType != typeof(CloudStorageBase) && typeof(CloudStorageBase).IsAssignableFrom(PotentialConfigType))
 								{
@@ -2198,7 +2268,7 @@ namespace EpicGames.MCP.Automation
 		/// <param name="bGzip">If true, the data to be uploaded will be gzipped, and the appropraite Content-Encoding value set on the uploaded file in S3.</param>
 		/// <param name="bOverwrite">If true, will overwrite an existing file.  If false, will throw an exception if the file exists.</param>
 		/// <param name="bMakePublic">Specifies whether the file should be made publicly readable.</param>
-		/// <param name="bQuiet">If set to true, all log output for the operation is supressed.</param>
+		/// <param name="bQuiet">If set to true, all log output for the operation is suppressed.</param>
 		/// <param name="Metadata">If not null, key-value pairs of metadata to be applied to the object.</param>
 		/// <returns>A PostFileResult indicating whether the call was successful, and the URL to the uploaded file.</returns>
 		abstract public PostFileResult PostFile(string Container, string Identifier, byte[] Contents, string ContentType = null, bool bGzip = false, bool bOverwrite = true, bool bMakePublic = false, bool bQuiet = false, IDictionary<string, object> Metadata = null);
@@ -2213,7 +2283,7 @@ namespace EpicGames.MCP.Automation
 		/// <param name="bGzip">If true, the data to be uploaded will be gzipped, and the appropraite Content-Encoding value set on the uploaded file in S3.</param>
 		/// <param name="bOverwrite">If true, will overwrite an existing file.  If false, will throw an exception if the file exists.</param>
 		/// <param name="bMakePublic">Specifies whether the file should be made publicly readable.</param>
-        /// <param name="bQuiet">If set to true, all log output for the operation is supressed.</param>
+        /// <param name="bQuiet">If set to true, all log output for the operation is suppressed.</param>
 		/// <param name="Metadata">If not null, key-value pairs of metadata to be applied to the object.</param>
 		/// <returns>A PostFileResult indicating whether the call was successful, and the URL to the uploaded file.</returns>
 		abstract public Task<PostFileResult> PostFileAsync(string Container, string Identifier, byte[] Contents, string ContentType = null, bool bGzip = false, bool bOverwrite = true, bool bMakePublic = false, bool bQuiet = false, IDictionary<string, object> Metadata = null);
@@ -2228,7 +2298,7 @@ namespace EpicGames.MCP.Automation
 		/// <param name="bGzip">If true, the data to be uploaded will be gzipped, and the appropraite Content-Encoding value set on the uploaded file in S3.</param>
 		/// <param name="bOverwrite">If true, will overwrite an existing file.  If false, will throw an exception if the file exists.</param>
 		/// <param name="bMakePublic">Specifies whether the file should be made publicly readable.</param>
-		/// <param name="bQuiet">If set to true, all log output for the operation is supressed.</param>
+		/// <param name="bQuiet">If set to true, all log output for the operation is suppressed.</param>
 		/// <param name="Metadata">If not null, key-value pairs of metadata to be applied to the object.</param>
 		/// <returns>A PostFileResult indicating whether the call was successful, and the URL to the uploaded file.</returns>
 		abstract public PostFileResult PostFile(string Container, string Identifier, string SourceFilePath, string ContentType = null, bool bGzip = false, bool bOverwrite = true, bool bMakePublic = false, bool bQuiet = false, IDictionary<string, object> Metadata = null);
@@ -2243,7 +2313,7 @@ namespace EpicGames.MCP.Automation
 		/// <param name="bGzip">If true, the data to be uploaded will be gzipped, and the appropraite Content-Encoding value set on the uploaded file in S3.</param>
 		/// <param name="bOverwrite">If true, will overwrite an existing file.  If false, will throw an exception if the file exists.</param>
 		/// <param name="bMakePublic">Specifies whether the file should be made publicly readable.</param>
-        /// <param name="bQuiet">If set to true, all log output for the operation is supressed.</param>
+        /// <param name="bQuiet">If set to true, all log output for the operation is suppressed.</param>
 		/// <param name="Metadata">If not null, key-value pairs of metadata to be applied to the object.</param>
 		/// <returns>A PostFileResult indicating whether the call was successful, and the URL to the uploaded file.</returns>
 		abstract public Task<PostFileResult> PostFileAsync(string Container, string Identifier, string SourceFilePath, string ContentType = null, bool bGzip = false, bool bOverwrite = true, bool bMakePublic = false, bool bQuiet = false, IDictionary<string, object> Metadata = null);
@@ -2260,7 +2330,7 @@ namespace EpicGames.MCP.Automation
 		/// <param name="bGzip">If true, the data to be uploaded will be gzipped, and the appropraite Content-Encoding value set on the uploaded file in S3.</param>
 		/// <param name="bOverwrite">If true, will overwrite an existing file. If false, will throw an exception if the file exists.</param>
 		/// <param name="bMakePublic">Specifies whether the file should be made publicly readable.</param>
-		/// <param name="bQuiet">If set to true, all log output for the operation is supressed.</param>
+		/// <param name="bQuiet">If set to true, all log output for the operation is suppressed.</param>
 		/// <param name="Metadata">If not null, key-value pairs of metadata to be applied to the object.</param>
 		/// <returns>A PostFileResult indicating whether the call was successful, and the URL to the uploaded file.</returns>
 		public PostFileResult PostMultipartFile(string Container, string Identifier, string SourceFilePath, int NumConcurrentConnections, decimal PartSizeMegabytes = 5.0m, string ContentType = null, bool bGzip = false, bool bOverwrite = true, bool bMakePublic = false, bool bQuiet = false, IDictionary<string, object> Metadata = null)
@@ -2280,7 +2350,7 @@ namespace EpicGames.MCP.Automation
 		/// <param name="bGzip">If true, the data to be uploaded will be gzipped, and the appropraite Content-Encoding value set on the uploaded file in S3.</param>
 		/// <param name="bOverwrite">If true, will overwrite an existing file. If false, will throw an exception if the file exists.</param>
 		/// <param name="bMakePublic">Specifies whether the file should be made publicly readable.</param>
-		/// <param name="bQuiet">If set to true, all log output for the operation is supressed.</param>
+		/// <param name="bQuiet">If set to true, all log output for the operation is suppressed.</param>
 		/// <param name="Metadata">If not null, key-value pairs of metadata to be applied to the object.</param>
 		/// <returns>A PostFileResult indicating whether the call was successful, and the URL to the uploaded file.</returns>
 		abstract public Task<PostFileResult> PostMultipartFileAsync(string Container, string Identifier, string SourceFilePath, int NumConcurrentConnections, decimal PartSizeMegabytes = 5.0m, string ContentType = null, bool bGzip = false, bool bOverwrite = true, bool bMakePublic = false, bool bQuiet = false, IDictionary<string, object> Metadata = null);
@@ -2333,7 +2403,7 @@ namespace EpicGames.MCP.Automation
 		/// <param name="Container">The name of the folder or container from which to list files.</param>
 		/// <param name="Prefix">A string with which the identifier or filename should start. Typically used to specify a relative directory within the container to list all of its files recursively. Specify null to return all files.</param>
 		/// <param name="bRecursive">Indicates whether the list of files returned should traverse subdirectories</param>
-		/// <param name="bQuiet">If set to true, all log output for the operation is supressed.</param>
+		/// <param name="bQuiet">If set to true, all log output for the operation is suppressed.</param>
 		/// <returns>An array of paths to the files in the specified location and matching the prefix constraint.</returns>
 		public string[] ListFiles(string Container, string Prefix = null, bool bRecursive = true, bool bQuiet = false)
 		{
@@ -2519,10 +2589,10 @@ namespace EpicGames.MCP.Automation
 			if (Handler == null)
 			{
 				Assembly[] LoadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-				foreach (var Dll in LoadedAssemblies)
+				foreach (Assembly Dll in LoadedAssemblies)
 				{
 					Type[] AllTypes = Dll.SafeGetLoadedTypes();
-					foreach (var PotentialConfigType in AllTypes)
+					foreach (Type PotentialConfigType in AllTypes)
 					{
 						if (PotentialConfigType != typeof(CatalogServiceBase) && typeof(CatalogServiceBase).IsAssignableFrom(PotentialConfigType))
 						{
@@ -2586,10 +2656,10 @@ namespace EpicGames.MCP.Config
                 // Note that we're using the default constructor on the secret config types.
                 Configs = new Dictionary<string, McpConfigData>();
                 Assembly[] LoadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
-                foreach (var Dll in LoadedAssemblies)
+                foreach (Assembly Dll in LoadedAssemblies)
                 {
                     Type[] AllTypes = Dll.SafeGetLoadedTypes();
-                    foreach (var PotentialConfigType in AllTypes)
+                    foreach (Type PotentialConfigType in AllTypes)
                     {
 						// do not attempt to instantiate abstract (base) configs
 						if(PotentialConfigType.IsAbstract)
@@ -2610,7 +2680,7 @@ namespace EpicGames.MCP.Config
                             }
                             catch (Exception Ex)
                             {
-                               	var Inner = Ex.InnerException;
+								Exception Inner = Ex.InnerException;
 								while(null != Inner)
 								{
 									Logger.LogWarning("Exception encountered creating McpConfig [{Name}] with error: {Message}", PotentialConfigType.Name, Inner.Message);
@@ -2638,12 +2708,12 @@ namespace EpicGames.MCP.Config
 		public McpConfigData() { }
 
 		[Obsolete("This constructor is deprecated. Use the alternative which accepts a Func<string> for the client secret.", false)]
-		public McpConfigData(string InName, string InAccountBaseUrl, string InFortniteBaseUrl, string InLauncherBaseUrl, string InBuildInfoV2BaseUrl, string InLauncherV2BaseUrl, string InCatalogBaseUrl, string InClientId, string InClientSecret)
-			: this(InName, InAccountBaseUrl, InFortniteBaseUrl, InLauncherBaseUrl, InBuildInfoV2BaseUrl, InLauncherV2BaseUrl, InCatalogBaseUrl, InClientId, () => InClientSecret)
+		public McpConfigData(string InName, string InAccountBaseUrl, string InFortniteBaseUrl, string InLauncherBaseUrl, string InBuildInfoV2BaseUrl, string InLauncherV2BaseUrl, string InCatalogBaseUrl, string InArtifactBaseUrl, string InClientId, string InClientSecret)
+			: this(InName, InAccountBaseUrl, InFortniteBaseUrl, InLauncherBaseUrl, InBuildInfoV2BaseUrl, InLauncherV2BaseUrl, InCatalogBaseUrl, InArtifactBaseUrl, InClientId, () => InClientSecret)
 		{
 		}
 
-		public McpConfigData(string InName, string InAccountBaseUrl, string InFortniteBaseUrl, string InLauncherBaseUrl, string InBuildInfoV2BaseUrl, string InLauncherV2BaseUrl, string InCatalogBaseUrl, string InClientId, Func<string> InClientSecret)
+		public McpConfigData(string InName, string InAccountBaseUrl, string InFortniteBaseUrl, string InLauncherBaseUrl, string InBuildInfoV2BaseUrl, string InLauncherV2BaseUrl, string InCatalogBaseUrl, string InArtifactBaseUrl, string InClientId, Func<string> InClientSecret)
         {
             Name = InName;
             AccountBaseUrl = InAccountBaseUrl;
@@ -2652,6 +2722,7 @@ namespace EpicGames.MCP.Config
 			BuildInfoV2BaseUrl = InBuildInfoV2BaseUrl;
 			LauncherV2BaseUrl = InLauncherV2BaseUrl;
 			CatalogBaseUrl = InCatalogBaseUrl;
+			ArtifactBaseUrl = InArtifactBaseUrl;
             ClientId = InClientId;
             ClientSecret = InClientSecret;
         }
@@ -2663,6 +2734,7 @@ namespace EpicGames.MCP.Config
 		public string BuildInfoV2BaseUrl { get; set; }
 		public string LauncherV2BaseUrl { get; set; }
 		public string CatalogBaseUrl { get; set; }
+		public string ArtifactBaseUrl { get; set; }
         public string ClientId { get; set; }
         public Func<string> ClientSecret;
 
@@ -2679,6 +2751,7 @@ namespace EpicGames.MCP.Config
 			Logger.LogDebug("BuildInfoV2BaseUrl : {BuildInfoV2BaseUrl}", BuildInfoV2BaseUrl);
 			Logger.LogDebug("LauncherV2BaseUrl : {LauncherV2BaseUrl}", LauncherV2BaseUrl);
 			Logger.LogDebug("CatalogBaseUrl : {CatalogBaseUrl}", CatalogBaseUrl);
+			Logger.LogDebug("ArtifactBaseUrl : {ArtifactBaseUrl}", ArtifactBaseUrl);
             Logger.LogDebug("ClientId : {ClientId}", ClientId);
             // we don't really want this in logs CommandUtils.LogVerbose("ClientSecret : {0}", ClientSecret);
         }

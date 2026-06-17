@@ -28,7 +28,7 @@ class IPropertyTypeCustomization
 	: public TSharedFromThis<IPropertyTypeCustomization>
 {
 public:
-	virtual ~IPropertyTypeCustomization() {}
+	virtual ~IPropertyTypeCustomization() = default;
 
 	/**
 	 * Called when the header of the property (the row in the details panel where the property is shown)
@@ -66,7 +66,7 @@ public:
 class IPropertyTypeCustomizationUtils
 {
 public:
-	virtual ~IPropertyTypeCustomizationUtils(){};
+	virtual ~IPropertyTypeCustomizationUtils()= default;
 
 	/**
 	 * @return the font used for properties and details

@@ -44,7 +44,7 @@ public:
         , m_cameraID(-1)
     {}
 
-    virtual ~MetaShapeCamera() {}
+    virtual ~MetaShapeCamera() = default;
 
     const Eigen::Vector<T, 4>& RadialDistortion() const { return m_radialDistortion; }
     void SetRadialDistortion(const Eigen::Vector<T, 4>& radialDistortion) { m_radialDistortion = radialDistortion; }

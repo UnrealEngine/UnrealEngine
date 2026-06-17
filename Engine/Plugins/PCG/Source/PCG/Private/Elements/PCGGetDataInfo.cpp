@@ -49,9 +49,16 @@ bool FPCGGetTagsElement::ExecuteInternal(FPCGContext* Context) const
 
 		FPCGMetadataAttribute<FString>* Attribute = ParamData->Metadata->FindOrCreateAttribute<FString>(FName("Attribute"), FString(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false, /*bOverwriteIfTypeMismatch=*/true);
 		FPCGMetadataAttribute<FString>* Values = nullptr;
+		FPCGMetadataAttribute<FString>* Tags = nullptr;
+
 		if (Settings->bExtractTagValues)
 		{
 			Values = ParamData->Metadata->FindOrCreateAttribute<FString>(FName("Values"), FString(), false, false, true);
+		}
+
+		if (Settings->bExtractFullTagStrings)
+		{
+			Tags = ParamData->Metadata->FindOrCreateAttribute<FString>(FName("Tags"), FString(), false, false, true);
 		}
 
 		for (const FString& Tag : Input.Tags)
@@ -72,6 +79,11 @@ bool FPCGGetTagsElement::ExecuteInternal(FPCGContext* Context) const
 					{
 						Values->SetValue(EntryKey, FString("true"));
 					}
+				}
+
+				if (Tags)
+				{
+					Tags->SetValue(EntryKey, Tag);
 				}
 			}
 		}

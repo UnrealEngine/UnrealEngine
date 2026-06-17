@@ -24,6 +24,7 @@
 #include "ObjectHyperlinkColumn.h"
 #include "StatsCustomColumn.h"
 #include "ActorArrayHyperlinkColumn.h"
+#include "PropertyPath.h"
 #include "StatsViewerUtils.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -575,7 +576,7 @@ FReply SStatsViewer::OnExportClicked()
 	Info.ExpireDuration = 8.0f;
 	FSlateNotificationManager::Get().AddNotification(Info);
 
-	UE_LOG( LogStatsViewer, Log, TEXT("%s %s"), *Message.ToString(), *CSVFilename );
+	UE_LOGF( LogStatsViewer, Log, "%ls %ls", *Message.ToString(), *CSVFilename );
 
 	return FReply::Handled();
 }

@@ -6,6 +6,7 @@
 #include "Misc/Guid.h"
 #include "GameFramework/Actor.h"
 #include "MovieScene.h"
+#include "MovieSceneSequenceID.h"
 #include "MovieSceneTrackRecorder.h"
 #include "IMovieSceneTrackRecorderFactory.h"
 #include "MovieScene3DAttachTrackRecorder.generated.h"
@@ -18,7 +19,7 @@ class UMovieScene3DAttachSection;
 class FMovieScene3DAttachTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
 {
 public:
-	virtual ~FMovieScene3DAttachTrackRecorderFactory() {}
+	virtual ~FMovieScene3DAttachTrackRecorderFactory() = default;
 
 	UE_API virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
 	UE_API virtual UMovieSceneTrackRecorder* CreateTrackRecorderForObject() const override;
@@ -26,6 +27,8 @@ public:
 	// Attachment isn't based on any particular property
 	virtual bool CanRecordProperty(class UObject* InObjectToRecord, class FProperty* InPropertyToRecord) const override { return false; }
 	virtual UMovieSceneTrackRecorder* CreateTrackRecorderForProperty(UObject* InObjectToRecord, const FName& InPropertyToRecord) const override { return nullptr; }
+
+	virtual bool CanCreateTrackRecorderForHost(const IMovieSceneTrackRecorderHost* Host, UObject* ObjectToRecord) const override;
 
 	virtual FText GetDisplayName() const override { return NSLOCTEXT("MovieScene3DAttachTrackRecorderFactory", "DisplayName", "Attach Track"); }
 };
@@ -50,7 +53,10 @@ private:
 	TWeakObjectPtr<class UMovieScene3DAttachTrack> AttachTrack;
 
 	/** Track the actor we are attached to */
-	TLazyObjectPtr<class AActor> ActorAttachedTo;
+	TWeakObjectPtr<class AActor> ActorAttachedTo;
+
+	/** Cached sequence ID for the attach target when it is not being recorded, set during RecordSampleImpl */
+	TOptional<FMovieSceneSequenceID> CachedTargetSequenceID;
 };
 
 #undef UE_API

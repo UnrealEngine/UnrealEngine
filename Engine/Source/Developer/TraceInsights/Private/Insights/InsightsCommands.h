@@ -7,6 +7,9 @@
 #include "Framework/Commands/Commands.h"
 #include "Framework/Commands/UIAction.h"
 
+// TraceInsights
+#include "Insights/Common/CommandUtils.h"
+
 namespace UE::Insights
 {
 
@@ -26,18 +29,11 @@ public:
 	virtual void RegisterCommands() override;
 
 public:
-	//////////////////////////////////////////////////
-	// Global commands need to implement following method:
-	//     void Map_<CommandName>_Global();
-	// Custom commands needs to implement also the following method:
-	//     const FUIAction <CommandName>_Custom(...) const;
-	//////////////////////////////////////////////////
-
-	/** Load profiler data from a trace file. Global version. */
-	TSharedPtr<FUICommandInfo> InsightsManager_Load;
-
-	/** Toggles the debug info. Global and custom command. */
+	/** Toggles the debug info. */
 	TSharedPtr<FUICommandInfo> ToggleDebugInfo;
+
+	/** Load profiler data from a trace file. */
+	TSharedPtr<FUICommandInfo> LoadTraceFile;
 
 	/** Open settings for the profiler manager. */
 	TSharedPtr<FUICommandInfo> OpenSettings;
@@ -59,34 +55,27 @@ private:
 	{}
 
 	//////////////////////////////////////////////////
-	// InsightsManager_Load
+	// Toggle Commands
 
-public:
-	void Map_InsightsManager_Load(); /**< Maps UI command info InsightsManager_Load with the specified UI command list. */
-protected:
-	void InsightsManager_Load_Execute(); /**< Handles FExecuteAction for InsightsManager_Load. */
-	bool InsightsManager_Load_CanExecute() const; /**< Handles FCanExecuteAction for InsightsManager_Load. */
+	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleDebugInfo)
 
 	//////////////////////////////////////////////////
-	// ToggleDebugInfo
+	// LoadTraceFile Command
 
 public:
-	void Map_ToggleDebugInfo_Global(); /**< Maps UI command info ToggleDebugInfo with the specified UI command list. */
-	const FUIAction ToggleDebugInfo_Custom(); /**< UI action for ToggleDebugInfo command. */
+	void Map_LoadTraceFile(); /**< Maps UI command info LoadTraceFile with the specified UI command list. */
 protected:
-	void ToggleDebugInfo_Execute(); /**< Handles FExecuteAction for ToggleDebugInfo. */
-	bool ToggleDebugInfo_CanExecute() const; /**< Handles FCanExecuteAction for ToggleDebugInfo. */
-	ECheckBoxState ToggleDebugInfo_GetCheckState() const; /**< Handles FGetActionCheckState for ToggleDebugInfo. */
+	void LoadTraceFile_Execute();
+	bool LoadTraceFile_CanExecute() const;
 
 	//////////////////////////////////////////////////
-	// OpenSettings
+	// OpenSettings Command
 
 public:
-	void Map_OpenSettings_Global(); /**< Maps UI command info OpenSettings with the specified UI command list. */
-	const FUIAction OpenSettings_Custom(); /**< UI action for OpenSettings command. */
+	void Map_OpenSettings(); /**< Maps UI command info OpenSettings with the specified UI command list. */
 protected:
-	void OpenSettings_Execute(); /**< Handles FExecuteAction for OpenSettings. */
-	bool OpenSettings_CanExecute() const; /**< Handles FCanExecuteAction for OpenSettings. */
+	void OpenSettings_Execute();
+	bool OpenSettings_CanExecute() const;
 
 	//////////////////////////////////////////////////
 

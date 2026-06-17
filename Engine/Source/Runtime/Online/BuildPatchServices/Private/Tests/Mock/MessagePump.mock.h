@@ -23,7 +23,13 @@ namespace BuildPatchServices
 		{
 		}
 
+		virtual void PumpMessages(const TArray<FMessageHandler*>& Handlers) override
+		{
+		}
 		virtual void PumpMessages() override
+		{
+		}
+		virtual void SendRequest(FDeltaUriRequest Request, TFunction<void(FExpiratedUrisResponse)> OnResponse) override
 		{
 		}
 

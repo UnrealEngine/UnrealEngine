@@ -155,7 +155,7 @@ protected:
 
 private:
 	const UObject* CacheObject;
-	FUObjectAnnotationSparse<FDuplicatedObject,false> DuplicatedObjectAnnotation;
+	FDuplicatedObjectAnnotation DuplicatedObjectAnnotation;
 	FInstanceCacheDataBase& InstanceData;
 };
 
@@ -546,7 +546,7 @@ void FActorComponentInstanceData::ApplyToComponent(UActorComponent* Component, c
 				{
 					OtherObject->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
 				}
-				DuplicatedObjectData.DuplicatedObject->Rename(nullptr, Component, REN_DontCreateRedirectors);
+				DuplicatedObjectData.DuplicatedObject->Rename(nullptr, Component, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 			}
 		}
 

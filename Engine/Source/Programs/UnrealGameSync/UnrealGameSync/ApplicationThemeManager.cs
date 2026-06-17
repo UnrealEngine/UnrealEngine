@@ -351,8 +351,9 @@ namespace UnrealGameSync
 				case ReadOnlyCheckbox readOnlyCheckbox:
 					readOnlyCheckbox.ForeColor = readOnlyCheckbox.ReadOnly ? Theme.DimmedText : Theme.TextColor;
 					break;
-				case CheckBox:
+				case CheckBox checkBox:
 					control.ForeColor = control.Enabled ? Theme.TextColor : Theme.DimmedText;
+					control.ForeColor = checkBox.AutoCheck ? Theme.TextColor : Theme.DimmedText;
 					break;
 				case ListBox:
 					control.BackColor = Theme.InputBackgroundColor;

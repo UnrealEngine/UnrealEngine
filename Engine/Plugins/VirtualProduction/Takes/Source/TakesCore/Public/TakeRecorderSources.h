@@ -9,6 +9,8 @@
 #include "Misc/FrameRate.h"
 #include "Misc/QualifiedFrameTime.h"
 #include "Serializers/MovieSceneManifestSerialization.h"
+#include "TakeRecorderSpawnableBehavior.h"
+
 #include "TakeRecorderSources.generated.h"
 
 #define UE_API TAKESCORE_API
@@ -23,6 +25,7 @@ struct FTakeRecorderSourcesSettings
 	bool bStartAtCurrentTimecode;
 	bool bRecordSourcesIntoSubSequences;
 	bool bRecordToPossessable;
+	ETakeRecorderSpawnableOverwriteBehavior SpawnableOverwriteBehavior;
 	bool bSaveRecordedAssets;
 	bool bAutoLock;
 	bool bRemoveRedundantTracks;
@@ -31,11 +34,21 @@ struct FTakeRecorderSourcesSettings
 };
 
 class UWorld;
+class ULevelSequence;
 class FViewport;
 class FCanvas;
 
+namespace UE::TakeRecorderSources
+{
+	class FTakeRecorderSourcesModule;	
+}
+	
+
 /**
- * A list of sources to record for any given take. Stored as meta-data on ULevelSequence through ULevelSequence::FindMetaData<UTakeRecorderSources>
+ * A list of sources to record for any given take. 
+ * Is stored and looked up against a level sequence using the ITakeRecorderSourcesManager.
+ * Note that within an editor environment, ITakeRecorderSourcesManager will store the sources object
+ * as meta-data on ULevelSequence through ULevelSequence::FindMetaData<UTakeRecorderSources>.
  */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable)
 class UTakeRecorderSources : public UObject
@@ -129,12 +142,35 @@ public:
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSourceAdded, UTakeRecorderSource* Source);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSourceRemoved, UTakeRecorderSource* Source);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSourceModified, UTakeRecorderSource* Source);
 	
 	/** Multicast delegate for when any source is added. */
 	static UE_API FOnSourceAdded& OnSourceAdded();
 
 	/** Multicast delegate for when any source is removed. */
 	static UE_API FOnSourceRemoved& OnSourceRemoved();
+	
+	/** Multicast delegate for when any source is modified. */
+	static UE_API FOnSourceModified& OnSourceModified();
+	
+private:
+	friend class UE::TakeRecorderSources::FTakeRecorderSourcesModule;
+	
+	DECLARE_DELEGATE_RetVal_TwoParams(UTakeRecorderSource*, FOnActorBindingAdded, AActor*, ULevelSequence*);
+	/** Delegate for when a source is being added for an actor binding. This is for our Sources Module, so it can properly add an actor source. */
+	static UE_API FOnActorBindingAdded& OnAddSourceForActorBinding();
+	
+public:
+	/**
+	 * Notifies sources that a new actor binding has been added.
+	 * 
+	 * @param InActor The actor the binding was added for.
+	 * @param InLevelSequence The level sequence of the binding.
+	 */
+	UE_API ULevelSequence* AddSourceForActorBinding(AActor* InActor, ULevelSequence* InLevelSequence);
+	
+	/** Checks if a given actor is possessable given source configuration. */
+	UE_API bool IsActorPossessable(const AActor* InActor) const;
 	
 public:
 
@@ -191,6 +227,8 @@ public:
 	FQualifiedFrameTime GetCachedFrameTime() const { return CachedFrameTime; }
 
 private:
+	static UE_API ULevelSequence* FindExistingSubSequence(const ULevelSequence* InRootSequence, const FString& InSubSequenceAssetName);
+	
 	/**
 	 * Renders stat text that displays the current list of active take recorder sources.  The take recorder can now operate without a panel and this
 	 * gives users a way to view the current sources list outside of the panel.
@@ -200,15 +238,22 @@ private:
 	/** Called at the end of each frame in both the Editor and in Game to update all Sources. */
 	virtual void Tick(float DeltaTime) {}
 
+#if WITH_EDITOR
 	/** Called whenever a property is changed on this class */
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
 
 	/** A list of handlers to invoke when the sources list changes */
 	DECLARE_MULTICAST_DELEGATE(FOnSourcesChanged);
 	FOnSourcesChanged OnSourcesChangedEvent;
 
 	/** Calls PreRecording on sources recursively allowing them to create other sources which properly get PreRecording called on them as well. */
-	UE_API void PreRecordingRecursive(TArray<UTakeRecorderSource*> InSources, ULevelSequence* InRootSequence, TArray<UTakeRecorderSource*>& NewSourcesOut, FManifestSerializer* InManifestSerializer);
+	void StartPreRecordingRecursive(const TArray<UTakeRecorderSource*>& InSources, ULevelSequence* InRootSequence, TArray<UTakeRecorderSource*>& NewSourcesOut,
+		FManifestSerializer* InManifestSerializer);
+	
+	/** Calls PreRecording on sources recursively allowing them to create other sources which properly get PreRecording called on them as well. */
+	UE_API void PreRecordingRecursive(TArray<UTakeRecorderSource*> InSources, ULevelSequence* InRootSequence, TArray<UTakeRecorderSource*>& NewSourcesOut,
+		FManifestSerializer* InManifestSerializer, TSet<FString>& UsedTrackNames);
 
 	/** Finds the folder that the given Source should be created in, creating it if necessary. */
 	UE_API class UMovieSceneFolder* AddFolderForSource(const UTakeRecorderSource* InSource, class UMovieScene* InMovieScene);
@@ -237,6 +282,9 @@ private:
 	/** List of sub-sections that we're recording into. Needed to ensure they're all the right size at the end without re-adjusting every sub-section in a sequence. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<class UMovieSceneSubSection>> ActiveSubSections;
+	
+	/** Bindings added for an actor mapped to whether it is possessable or not. Reset on PreRecord. */
+	TMap<TWeakObjectPtr<AActor>, bool> AddedActorPossessableBindings;
 
 	/** Are we currently in a recording pass and should be ticking our Sources? */
 	bool bIsRecording;

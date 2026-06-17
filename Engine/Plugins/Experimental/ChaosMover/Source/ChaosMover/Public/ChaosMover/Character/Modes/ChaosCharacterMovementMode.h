@@ -26,15 +26,22 @@ enum class ECharacterMoverFrictionOverrideMode : uint8
 UCLASS(MinimalAPI, Abstract, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
 class UChaosCharacterMovementMode :	public UChaosMovementMode,
 									public IChaosCharacterMovementModeInterface,
-									public IChaosCharacterConstraintMovementModeInterface
+									public IChaosCharacterConstraintMovementModeInterface,
+									public IChaosPreSimulationTickInterface,
+									public IChaosPostSimulationTickInterface
 {
 	GENERATED_BODY()
 
 public:
 	CHAOSMOVER_API UChaosCharacterMovementMode(const FObjectInitializer& ObjectInitializer);
 
-	CHAOSMOVER_API virtual void OnRegistered(const FName ModeName) override;
-	CHAOSMOVER_API virtual void OnUnregistered() override;
+	CHAOSMOVER_API virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
+
+	// IChaosPreSimulationTickInterface
+	CHAOSMOVER_API virtual void PreSimulationTick_Async(FChaosMoverPreSimContext& Context) override;
+
+	// IChaosPostSimulationTickInterface
+	CHAOSMOVER_API virtual void PostSimulationTick_Async(FChaosMoverPostSimContext& Context) override;
 
 	// IChaosCharacterConstraintMovementModeInterface
 	virtual bool ShouldEnableConstraint() const override
@@ -72,6 +79,9 @@ public:
 	CHAOSMOVER_API virtual void OverrideAcceleration(float Value) override;
 	CHAOSMOVER_API virtual void ClearAccelerationOverride() override;
 
+	// Updates the floor result in the blackboard
+	CHAOSMOVER_API virtual void UpdateCurrentFloor(const FMoverTimeStep& TimeStep) const override;
+
 protected:
 	CHAOSMOVER_API void SetTargetHeightOverride(float InTargetHeight);
 	CHAOSMOVER_API void ClearTargetHeightOverride();
@@ -79,7 +89,7 @@ protected:
 	CHAOSMOVER_API void SetQueryRadiusOverride(float InQueryRadius);
 	CHAOSMOVER_API void ClearQueryRadiusOverride();
 
-	TObjectPtr<const class USharedChaosCharacterMovementSettings> SharedSettings;
+	TWeakObjectPtr<const class USharedChaosCharacterMovementSettings> SharedSettingsWeakPtr;
 
 	// Maximum force the character can apply to reach the motion target
 	UPROPERTY(EditAnywhere, Category = "Constraint Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "Newtons"))

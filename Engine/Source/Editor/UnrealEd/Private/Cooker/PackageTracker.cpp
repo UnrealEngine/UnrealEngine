@@ -5,7 +5,7 @@
 #include "CookOnTheFlyServerInterface.h"
 #include "CookPackageData.h"
 #include "CookPlatformManager.h"
-#include "CookProfiling.h"
+#include "CookProfilingPrivate.h"
 #include "Engine/Level.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
@@ -109,6 +109,11 @@ void FPackageTracker::InitializeTracking(TSet<FName>& OutStartupPackages)
 		}
 		PackageStream.Add({ Pair.Key, MoveTemp(Pair.Value), EPackageStreamEvent::PackageLoad });
 	}
+
+	for (TObjectIterator<UPackage> Iter; Iter; ++Iter)
+	{
+		LoadedPackages.Add(*Iter);
+	}
 }
 
 TArray<FPackageStreamEvent> FPackageTracker::GetPackageStream()
@@ -129,6 +134,8 @@ void FPackageTracker::NotifyUObjectCreated(const class UObjectBase* Object, int3
 		if (Package->GetOuter() == nullptr) // Nested packages are no longer created, but can still exist in old data.
 		{
 			OnCreatePackage(Package->GetFName());
+
+			FWriteScopeLock ScopeLock(Lock);
 			LoadedPackages.Add(Package);
 		}
 	}
@@ -174,7 +181,7 @@ void FPackageTracker::OnCreatePackage(FName PackageName)
 	FWriteScopeLock ScopeLock(Lock);
 	if (ExpectedNeverLoadPackages.Contains(PackageName))
 	{
-		UE_LOG(LogCook, Verbose, TEXT("SoftGC PoorPerformance: Reloaded package %s."),
+		UE_LOGF(LogCook, Verbose, "SoftGC PoorPerformance: Reloaded package %ls.",
 			*WriteToString<256>(PackageName));
 	}
 
@@ -255,8 +262,8 @@ void FPackageTracker::OnEndLoadPackage(const FEndLoadPackageContext& Context)
 		{
 			if (Existing->LoadedName != LoadedName)
 			{
-				UE_LOG(LogCook, Error,
-					TEXT("OnBeginLoadPackage was called twice for the same package with two different LoadedPaths. Ignoring the second call. PackageName: %s. LoadedPath1: %s. LoadedPath2: %s."),
+				UE_LOGF(LogCook, Error,
+					"OnBeginLoadPackage was called twice for the same package with two different LoadedPaths. Ignoring the second call. PackageName: %ls. LoadedPath1: %ls. LoadedPath2: %ls.",
 					*PackageName.ToString(), *Existing->LoadedName.ToString(), *LoadedName.ToString());
 				continue;
 			}
@@ -374,7 +381,7 @@ void FPackageStreamInstancedPackage::FlattenReferencer(FReadScopeLock& CalledIns
 	Visited.Add(this, &bAlreadyVisited);
 	if (bAlreadyVisited)
 	{
-		UE_LOG(LogCook, Error, TEXT("Cycle detected in InstancedPackage referencers. PackageName == %s"),
+		UE_LOGF(LogCook, Error, "Cycle detected in InstancedPackage referencers. PackageName == %ls",
 			*PackageName.ToString());
 		return;
 	}

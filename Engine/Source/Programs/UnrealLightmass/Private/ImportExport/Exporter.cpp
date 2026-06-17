@@ -49,7 +49,7 @@ namespace Lightmass
 			}
 			else
 			{
-				UE_LOG(LogLightmass, Log, TEXT("Failed to open volume sample debug output channel!"));
+				UE_LOGF(LogLightmass, Log, "Failed to open volume sample debug output channel!");
 			}
 		}
 
@@ -71,7 +71,7 @@ namespace Lightmass
 		}
 		else
 		{
-			UE_LOG(LogLightmass, Log, TEXT("Failed to open volume samples channel!"));
+			UE_LOGF(LogLightmass, Log, "Failed to open volume samples channel!");
 		}
 	}
 
@@ -89,7 +89,7 @@ namespace Lightmass
 		}
 		else
 		{
-			UE_LOG(LogLightmass, Log, TEXT("Failed to open static shadow depth map channel!"));
+			UE_LOGF(LogLightmass, Log, "Failed to open static shadow depth map channel!");
 		}
 	}
 
@@ -145,7 +145,7 @@ namespace Lightmass
 		}
 		else
 		{
-			UE_LOG(LogLightmass, Log, TEXT("Failed to open dominant shadow channel!"));
+			UE_LOGF(LogLightmass, Log, "Failed to open dominant shadow channel!");
 		}
 	}
 
@@ -169,7 +169,7 @@ namespace Lightmass
 		}
 		else
 		{
-			UE_LOG(LogLightmass, Log, TEXT("Failed to open dominant shadow channel!"));
+			UE_LOGF(LogLightmass, Log, "Failed to open dominant shadow channel!");
 		}
 	}
 
@@ -354,7 +354,7 @@ namespace Lightmass
 		const int32 ErrorCode = Swarm->OpenChannel(*ChannelName, LM_TEXTUREMAPPING_CHANNEL_FLAGS, true);
 		if( ErrorCode < 0 )
 		{
-			UE_LOG(LogLightmass, Log, TEXT("Failed to open texture mapping channel %s!"), *ChannelName);
+			UE_LOGF(LogLightmass, Log, "Failed to open texture mapping channel %ls!", *ChannelName);
 		}
 		else
 		{
@@ -371,7 +371,7 @@ namespace Lightmass
 	 */
 	void FLightmassSolverExporter::ExportResults( FTextureMappingStaticLightingData& LightingData, bool bUseUniqueChannel ) const
 	{
-		UE_LOG(LogLightmass, Verbose, TEXT("Exporting texture lighting %s [%.3fs]"), *(LightingData.Mapping->Guid.ToString()), LightingData.ExecutionTime);
+		UE_LOGF(LogLightmass, Verbose, "Exporting texture lighting %ls [%.3fs]", *(LightingData.Mapping->Guid.ToString()), LightingData.ExecutionTime);
 
 		// If requested, use a unique channel for this mapping, otherwise, just use the one that is already open
 		if (bUseUniqueChannel)
@@ -394,7 +394,7 @@ namespace Lightmass
 
 		// If we need to compress the data before writing out, do it now
 		LightingData.LightMapData->Compress(DebugSampleIndex);
-//		UE_LOG(LogLightmass, Log, TEXT("LM data went from %d to %d bytes"), LightingData.LightMapData->UncompressedDataSize, LightingData.LightMapData->CompressedDataSize);
+//		UE_LOGF(LogLightmass, Log, "LM data went from %d to %d bytes", LightingData.LightMapData->UncompressedDataSize, LightingData.LightMapData->CompressedDataSize);
 
 		const int32 ShadowMapCount = LightingData.ShadowMaps.Num();
 		const int32 SignedDistanceFieldShadowMapCount = LightingData.SignedDistanceFieldShadowMaps.Num();
@@ -476,7 +476,7 @@ namespace Lightmass
 		}
 		else
 		{
-			UE_LOG(LogLightmass, Log, TEXT("Failed to open precomputed visibility channel!"));
+			UE_LOGF(LogLightmass, Log, "Failed to open precomputed visibility channel!");
 		}
 	}
 
@@ -513,7 +513,7 @@ namespace Lightmass
 		}
 		else
 		{
-			UE_LOG(LogLightmass, Log, TEXT("Failed to open volumetric lightmap channel!"));
+			UE_LOGF(LogLightmass, Log, "Failed to open volumetric lightmap channel!");
 		}
 	}
 

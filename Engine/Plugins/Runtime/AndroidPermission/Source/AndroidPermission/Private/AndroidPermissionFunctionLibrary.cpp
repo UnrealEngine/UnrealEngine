@@ -32,13 +32,13 @@ void UAndroidPermissionFunctionLibrary::Initialize()
 bool UAndroidPermissionFunctionLibrary::CheckPermission(const FString& permission)
 {
 #if PLATFORM_ANDROID && USE_ANDROID_JNI
-	UE_LOG(LogAndroidPermission, Log, TEXT("UAndroidPermissionFunctionLibrary::CheckPermission %s (Android)"), *permission);
+	UE_LOGF(LogAndroidPermission, Log, "UAndroidPermissionFunctionLibrary::CheckPermission %ls (Android)", *permission);
 	JNIEnv* env = FAndroidApplication::GetJavaEnv();
 	auto argument = FJavaHelper::ToJavaString(env, permission);
 	bool bResult = env->CallStaticBooleanMethod(_PermissionHelperClass, _CheckPermissionMethodId, *argument);
 	return bResult;
 #else
-	UE_LOG(LogAndroidPermission, Log, TEXT("UAndroidPermissionFunctionLibrary::CheckPermission (Else)"));
+	UE_LOGF(LogAndroidPermission, Log, "UAndroidPermissionFunctionLibrary::CheckPermission (Else)");
 	return false;
 #endif
 }
@@ -46,7 +46,7 @@ bool UAndroidPermissionFunctionLibrary::CheckPermission(const FString& permissio
 UAndroidPermissionCallbackProxy* UAndroidPermissionFunctionLibrary::AcquirePermissions(const TArray<FString>& permissions)
 {
 #if PLATFORM_ANDROID && USE_ANDROID_JNI
-	UE_LOG(LogAndroidPermission, Log, TEXT("UAndroidPermissionFunctionLibrary::AcquirePermissions"));
+	UE_LOGF(LogAndroidPermission, Log, "UAndroidPermissionFunctionLibrary::AcquirePermissions");
 	JNIEnv* env = FAndroidApplication::GetJavaEnv();
 	auto permissionsArray = NewScopedJavaObject(env, (jobjectArray)env->NewObjectArray(permissions.Num(), FJavaWrapper::JavaStringClass, NULL));
 	for (int i = 0; i < permissions.Num(); i++)
@@ -57,7 +57,7 @@ UAndroidPermissionCallbackProxy* UAndroidPermissionFunctionLibrary::AcquirePermi
 	env->CallStaticVoidMethod(_PermissionHelperClass, _AcquirePermissionMethodId, *permissionsArray);
 	return UAndroidPermissionCallbackProxy::GetInstance();
 #else
-	UE_LOG(LogAndroidPermission, Log, TEXT("UAndroidPermissionFunctionLibrary::AcquirePermissions(%s) (Android)"), *(FString::Join(permissions, TEXT(","))));
+	UE_LOGF(LogAndroidPermission, Log, "UAndroidPermissionFunctionLibrary::AcquirePermissions(%ls) (Android)", *(FString::Join(permissions, TEXT(","))));
 	return UAndroidPermissionCallbackProxy::GetInstance();
 #endif
 }

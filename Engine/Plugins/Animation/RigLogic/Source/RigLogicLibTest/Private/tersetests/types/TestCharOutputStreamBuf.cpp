@@ -53,8 +53,8 @@ TEST(CharOutputStreamBufTest, OutputMixedDataTypes) {
 
     const char* expected = "42 is less than 100 \n but greater than life. 3.14";
     const std::size_t expectedSize = std::strlen(expected);
-    outStream << 42 << " " << "is" << " " << "less" << " " << "than" << " " << 100U << " \n" << " but " << "greater" <<
-    " than life. " << 3.14f;
+    outStream << 42 << " " << "is" << " " << "less" << " " << "than" << " " << 100U << " \n"
+              << " but " << "greater" << " than life. " << 3.14f;
     outStream << std::flush;
 
     ASSERT_EQ(stream.size(), expectedSize);

@@ -95,7 +95,6 @@ void UUVToolSelectionAPI::Shutdown()
 	{
 		// Make sure that we stop any captures that our mechanics may have, then remove them from
 		// the input router.
-		UnwrapInputRouter->ForceTerminateSource(MechanicAdapter);
 		UnwrapInputRouter->DeregisterSource(MechanicAdapter);
 		UnwrapInputRouter = nullptr;
 	}

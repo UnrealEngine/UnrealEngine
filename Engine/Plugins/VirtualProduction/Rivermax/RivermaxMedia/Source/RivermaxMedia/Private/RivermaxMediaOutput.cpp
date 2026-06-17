@@ -2,8 +2,6 @@
 
 #include "RivermaxMediaOutput.h"
 
-#include "IRivermaxCoreModule.h"
-#include "MediaOutput.h"
 #include "Misc/FileHelper.h"
 #include "RivermaxMediaCapture.h"
 #include "RivermaxMediaLog.h"
@@ -15,7 +13,8 @@ enum class ERivermaxMediaOutputVersion : int32
 {
 	BeforeAncTimecode = 0,
 	AncTimecode = 1,
-	Latest = AncTimecode
+	FrameManagementChange = 2,
+	Latest = FrameManagementChange
 };
 
 struct FRivermaxMediaOutputCustomVersion
@@ -68,12 +67,12 @@ EMediaCaptureConversionOperation URivermaxMediaOutput::GetConversionOperation(EM
 	EMediaCaptureConversionOperation Result = EMediaCaptureConversionOperation::CUSTOM;
 	switch (VideoStream.PixelFormat)
 	{
-	case ERivermaxMediaOutputPixelFormat::PF_8BIT_YUV422:
-	case ERivermaxMediaOutputPixelFormat::PF_10BIT_YUV422:
-	case ERivermaxMediaOutputPixelFormat::PF_8BIT_RGB:
-	case ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB:
-	case ERivermaxMediaOutputPixelFormat::PF_12BIT_RGB:
-	case ERivermaxMediaOutputPixelFormat::PF_FLOAT16_RGB:
+	case ERivermaxPixelFormat::YUV422_8bit:
+	case ERivermaxPixelFormat::YUV422_10bit:
+	case ERivermaxPixelFormat::RGB_8bit:
+	case ERivermaxPixelFormat::RGB_10bit:
+	case ERivermaxPixelFormat::RGB_12bit:
+	case ERivermaxPixelFormat::RGB_16bit_Float:
 	default:
 		Result = EMediaCaptureConversionOperation::CUSTOM; //We handle all conversion for rivermax since it's really tied to endianness of 2110
 		break;
@@ -89,7 +88,7 @@ FString URivermaxMediaOutput::GetDescriptionString() const
 		Size.X,
 		Size.Y,
 		FString::SanitizeFloat(VideoStream.FrameRate.AsDecimal()),
-		StaticEnum<ERivermaxMediaOutputPixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(VideoStream.PixelFormat)).ToString() });
+		StaticEnum<ERivermaxPixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(VideoStream.PixelFormat)).ToString() });
 }
 
 void URivermaxMediaOutput::GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const
@@ -103,7 +102,7 @@ void URivermaxMediaOutput::GetDetailsPanelInfoElements(TArray<FInfoElement>& Out
 	const FIntPoint Size = GetRequestedSize();
 	const FText ResolutionText = FText::Format(LOCTEXT("ResolutionFormat", "{0}x{1}"), FText::AsNumber(Size.X, &NumberFormat), FText::AsNumber(Size.Y, &NumberFormat));
 	const FText FramerateText = FText::Format(LOCTEXT("FramerateFormat", "{0} fps"), FText::AsNumber(VideoStream.FrameRate.AsDecimal()));
-	const FText PixelFormatText = StaticEnum<ERivermaxMediaSourcePixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(VideoStream.PixelFormat));
+	const FText PixelFormatText = StaticEnum<ERivermaxPixelFormat>()->GetDisplayNameTextByValue(static_cast<int64>(VideoStream.PixelFormat));
 	
 	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("ResolutionLabel", "Resolution"), ResolutionText));
 	OutInfoElements.Add(FInfoElement(ConfigHeader, LOCTEXT("FramerateLabel", "Framerate"), FramerateText));
@@ -139,11 +138,11 @@ void URivermaxMediaOutput::ExportSDP(const FString& InPath)
 
 	if (bSaved)
 	{
-		UE_LOG(LogTemp, Log, TEXT("Saved SDP successfully to: %s"), *InPath);
+		UE_LOGF(LogTemp, Log, "Saved SDP successfully to: %ls", *InPath);
 	}
 	else
 	{
-		UE_LOG(LogTemp, Error, TEXT("Failed to save SDP file: %s"), *InPath);
+		UE_LOGF(LogTemp, Error, "Failed to save SDP file: %ls", *InPath);
 	}
 }
 
@@ -170,7 +169,7 @@ UE::RivermaxCore::FRivermaxOutputOptions URivermaxMediaOutput::GenerateStreamOpt
 		VideoOptions->Resolution = GetRequestedSize();
 
 		VideoOptions->FrameRate = VideoStream.FrameRate;
-		OutOutputOptions.NumberOfBuffers = PresentationQueueSize;
+		OutOutputOptions.NumberOfBuffers = NumberOfTextureBuffers;
 		VideoOptions->bUseGPUDirect = VideoStream.bUseGPUDirect;
 		OutOutputOptions.AlignmentMode = MediaOutputAlignmentToRivermaxAlignment(AlignmentMode);
 		OutOutputOptions.FrameLockingMode = UE::RivermaxMediaUtils::Private::MediaOutputFrameLockingToRivermax(FrameLockingMode);
@@ -179,13 +178,10 @@ UE::RivermaxCore::FRivermaxOutputOptions URivermaxMediaOutput::GenerateStreamOpt
 		OutOutputOptions.bDoContinuousOutput = OutOutputOptions.AlignmentMode == ERivermaxAlignmentMode::AlignmentPoint ? bDoContinuousOutput : false;
 		OutOutputOptions.bDoFrameCounterTimestamping = OutOutputOptions.AlignmentMode == ERivermaxAlignmentMode::FrameCreation ? bDoFrameCounterTimestamping : false;
 
-		VideoOptions->PixelFormat = MediaOutputPixelFormatToRivermaxSamplingType(VideoStream.PixelFormat);
+		VideoOptions->PixelFormat = UE::RivermaxMediaUtils::Private::PixelFormatToRivermaxSamplingType(VideoStream.PixelFormat);
 		const FVideoFormatInfo Info = FStandardVideoFormat::GetVideoFormatInfo(VideoOptions->PixelFormat);
 		VideoOptions->AlignedResolution = GetAlignedResolution(Info, VideoOptions->Resolution);
 	}
-
-	constexpr uint8 AncTimecodeDID = 0x60;
-	constexpr uint8 AncTimecodeSDID = 0x60;
 
 	// DID and SDID map that has ST291 values corresponding to the stream type.
 	// Contains DID and SDID values for each ERivermaxAncStreamType
@@ -242,8 +238,6 @@ void URivermaxMediaOutput::Serialize(FArchive& Ar)
 void URivermaxMediaOutput::PostLoad()
 {
 	Super::PostLoad();
-	FGuid NewGuid = FGuid::NewGuid();
-	UE_LOG(LogTemp, Log, TEXT("Generated GUID: %s"), *NewGuid.ToString());
 
 	const int32 Version = GetLinkerCustomVersion(FRivermaxMediaOutputCustomVersion::GUID);
 	if (Version < (int32)ERivermaxMediaOutputVersion::AncTimecode)
@@ -259,6 +253,14 @@ void URivermaxMediaOutput::PostLoad()
 		VideoStream.bUseGPUDirect = bUseGPUDirect_DEPRECATED;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+
+	if (Version < (int32)ERivermaxMediaOutputVersion::FrameManagementChange)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		NumberOfTextureBuffers = PresentationQueueSize_DEPRECATED;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	
 }
 
 

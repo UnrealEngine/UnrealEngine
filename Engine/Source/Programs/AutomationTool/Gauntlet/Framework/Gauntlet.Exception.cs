@@ -37,7 +37,6 @@ namespace Gauntlet
 		}
 	}
 
-
 	public class DeviceException : TestException
 	{
 		public DeviceException(string Msg)
@@ -55,4 +54,20 @@ namespace Gauntlet
 		{
 		}
 	}
+
+    /// <summary>
+	/// Exception class to be used for errors that stop the test case, but are not specifically a
+	/// failure of the behavior being tested.  For instance, setup issues or system/environment problems.
+	/// </summary>
+	public class InterruptTestException : TestException
+    {
+        public InterruptTestException(string Msg) : base(Msg)
+        {
+        }
+
+        public InterruptTestException(string Message, System.Exception InnerException)
+            : base(Message, InnerException)
+        {
+        }
+    }
 }

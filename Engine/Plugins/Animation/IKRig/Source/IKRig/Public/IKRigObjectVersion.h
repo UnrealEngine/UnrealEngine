@@ -50,6 +50,15 @@ struct FIKRigObjectVersion
 		// added local/global offsets to pelvis motion op
 		AddedLocalGlobalOffsetsToPelvisOp,
 
+		// the "Retarget IK Goals" op is deprecated and features are split into separate ops
+		IKChainsOpSplitIntoSeparateOps,
+
+		// IK Rig retarget definition now stores separate root bone and pelvis bone
+		AddedRootBoneToRetargetDefinition,
+
+		// the op settings now contain bEnabled instead of the ops themselves
+		EnabledStateMovedFromOpToOpSettings,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

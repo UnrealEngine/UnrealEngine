@@ -16,7 +16,7 @@ class ILoginFlowManager
 {
 public:
 	ILoginFlowManager() {}
-	virtual ~ILoginFlowManager() {}
+	virtual ~ILoginFlowManager() = default;
 
 	/**
 	 * Called when a popup is ready to be dismissed.

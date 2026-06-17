@@ -99,7 +99,7 @@ struct FQuantizedSignedDistanceFieldShadowSample
 class FShadowMapData2D
 {
 public:
-	virtual ~FShadowMapData2D() {}
+	virtual ~FShadowMapData2D() = default;
 
 	// Accessors.
 	uint32 GetSizeX() const { return SizeX; }

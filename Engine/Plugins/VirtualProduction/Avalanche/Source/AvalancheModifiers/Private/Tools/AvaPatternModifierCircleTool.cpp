@@ -108,7 +108,15 @@ void UAvaPatternModifierCircleTool::PostEditChangeProperty(FPropertyChangedEvent
 		GET_MEMBER_NAME_CHECKED(UAvaPatternModifierCircleTool, CircleScale),
 	};
 
-	if (CirclePropertyNames.Contains(InEvent.GetMemberPropertyName()))
+	const FName MemberName = InEvent.GetMemberPropertyName();
+	const bool bAnyPropertyChanged = MemberName.IsNone();
+
+	if (bAnyPropertyChanged || MemberName == GET_MEMBER_NAME_CHECKED(UAvaPatternModifierCircleTool, CircleCount))
+	{
+		SetCircleCount(CircleCount);
+	}
+
+	if (bAnyPropertyChanged || CirclePropertyNames.Contains(MemberName))
 	{
 		OnToolPropertiesChanged();
 	}

@@ -40,8 +40,7 @@ public:
 	{}
 
 	//!	Destructor
-	~M4VlcDecoder()
-	{}
+	~M4VlcDecoder() = default;
 
 	//! Init vlc tables
 	void init();

@@ -14,10 +14,14 @@
 #include "VerseVM/VVMObject.h"
 #include "VerseVM/VVMObjectPrinting.h"
 #include "VerseVM/VVMPlaceholder.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValuePrinting.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVersePropertyMetadata.h"
+#include "VerseVM/VVMVerseStruct.h"
 
 namespace Verse
 {
@@ -111,34 +115,34 @@ TSharedPtr<FJsonValue> VInt::ToJSON(FAllocationContext Context, EValueJSONFormat
 		return nullptr;
 	}
 
-	FUtf8StringBuilderBase Builder;
+	TUtf8StringBuilder<256> Builder;
 	AppendDecimalToString(Builder, Context);
-	return MakeShared<FJsonValueNumberString>(Builder.ToString());
+	return MakeShared<FJsonValueNumberString>(FString(Builder));
 }
 
-TSharedPtr<FJsonValue> VCell::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VCell::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	return nullptr;
 }
 
-TSharedPtr<FJsonValue> VRestValue::ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs) const
+TSharedPtr<FJsonValue> VRestValue::ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs) const
 {
 	return Value.Get().ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 }
 
-VValue VCell::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VCell::FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback)
 {
-	UE_LOG(LogVerseVM, Warning, TEXT("Unsupported VCell type (%s) calling FromJSON"), *GetEmergentType()->CppClassInfo->DebugName());
+	UE_LOGF(LogVerseVM, Warning, "Unsupported VCell type (%ls) calling FromJSON", *GetEmergentType()->CppClassInfo->DebugName());
 	return VValue();
 }
 
-TSharedPtr<FJsonValue> ToJSON(FRunningContext Context, VValue Value, EValueJSONFormat Format, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> ToJSON(FRunningContext Context, VValue Value, EValueJSONFormat Format, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TMap<const void*, EVisitState> VisitedObjects;
 	return Value.ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 }
 
-TSharedPtr<FJsonValue> VCell::ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VCell::ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	V_DIE_IF(IsA<VPlaceholder>());
 	if (this == &GlobalFalse())
@@ -157,9 +161,9 @@ TSharedPtr<FJsonValue> VCell::ToJSON(FRunningContext Context, EValueJSONFormat F
 	return GetEmergentType()->CppClassInfo->ToJSON(Context, this, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 }
 
-VValue VCell::FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VCell::FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback)
 {
-	return GetEmergentType()->CppClassInfo->FromJSON(Context, this, JsonValue, Format);
+	return GetEmergentType()->CppClassInfo->FromJSON(Context, this, JsonValue, Format, Callback);
 }
 
 bool IsVisiting(VValue Value, TMap<const void*, ::Verse::EVisitState>& VisitedObjects)
@@ -176,14 +180,11 @@ bool IsVisiting(VValue Value, TMap<const void*, ::Verse::EVisitState>& VisitedOb
 	return VisitState && *VisitState == EVisitState::Visiting;
 }
 
-TSharedPtr<FJsonValue> VValue::ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+TSharedPtr<FJsonValue> VValue::ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
-	if (Callback.IsSet())
+	if (TSharedPtr<FJsonValue> Result = Callback(Context, *this, Format, VisitedObjects, RecursionDepth, Defs))
 	{
-		if (TSharedPtr<FJsonValue> Result = Callback(Context, *this, Format, VisitedObjects, RecursionDepth, Defs))
-		{
-			return Result;
-		}
+		return Result;
 	}
 
 	if (IsVisiting(*this, VisitedObjects))
@@ -235,14 +236,43 @@ TSharedPtr<FJsonValue> VValue::ToJSON(FRunningContext Context, EValueJSONFormat 
 	return nullptr;
 }
 
-VValue VValue::FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
+VValue VValue::FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback)
 {
 	if (IsCell())
 	{
-		return AsCell().FromJSON(Context, JsonValue, Format);
+		return AsCell().FromJSON(Context, JsonValue, Format, Callback);
 	}
 	return VValue();
 }
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
+
+void Persona::InjectLLMDescription(const UStruct* DeclaredIn, FProperty* Property, FJsonObject& FieldObject)
+{
+	const FVersePropertyMetadata* PropertyMetadata = nullptr;
+	if (Property)
+	{
+		if (const UVerseClass* VerseClass = Cast<UVerseClass>(DeclaredIn))
+		{
+			PropertyMetadata = VerseClass->PropertyMetadata.Find(Property);
+		}
+		else if (const UVerseStruct* VerseStruct = Cast<UVerseStruct>(DeclaredIn))
+		{
+			PropertyMetadata = VerseStruct->PropertyMetadata.Find(Property);
+		}
+	}
+
+	if (PropertyMetadata && !PropertyMetadata->LLMDescription.IsEmpty())
+	{
+		FString ExistingDescription;
+		if (FieldObject.TryGetStringField(Persona::DescriptionString, ExistingDescription) && !ExistingDescription.IsEmpty())
+		{
+			FieldObject.SetStringField(Persona::DescriptionString, ExistingDescription + TEXT(": ") + PropertyMetadata->LLMDescription);
+		}
+		else
+		{
+			FieldObject.SetStringField(Persona::DescriptionString, PropertyMetadata->LLMDescription);
+		}
+	}
+}
 
 } // namespace Verse

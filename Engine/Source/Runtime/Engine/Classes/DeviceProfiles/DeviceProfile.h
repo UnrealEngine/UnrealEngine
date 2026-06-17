@@ -20,6 +20,11 @@ DECLARE_DELEGATE(FOnCVarsUpdated);
 UCLASS(config=DeviceProfiles, perObjectConfig, MinimalAPI)
 class UDeviceProfile : public UTextureLODSettings
 {
+	/** do NOT cast to UTextureLODSettings !
+	use GetTextureLODSettings() instead !
+	@todo CBTLDP : remove the public inheritance, hold TextureLODSettings as member instead?
+	**/
+
 	GENERATED_UCLASS_BODY()
 
 	/** The type of this profile, I.e. IOS, Windows, PS4 etc */
@@ -191,6 +196,13 @@ public:
 	/** Set the memory size bucket to be used when previewing this DP, changing this will reset the expanded cvars. */
 	ENGINE_API void SetPreviewMemorySizeBucket(EPlatformMemorySizeBucket PreviewMemorySizeBucketIn);
 	ENGINE_API EPlatformMemorySizeBucket GetPreviewMemorySizeBucket() const;
+	
+	ENGINE_API void SetPreviewTextureGroupRedirect(const UTextureLODSettings* InPreviewTextureGroupRedirect);
+
+	const UTextureLODSettings* GetPreviewTextureGroupRedirect() const
+	{
+		return PreviewTextureGroupRedirect;
+	}
 
 private:
 	
@@ -205,5 +217,8 @@ private:
 
 	/** The EPlatformMemorySizeBucket to use when processing the device profile for previewing. */
 	EPlatformMemorySizeBucket PreviewMemorySizeBucket = EPlatformMemorySizeBucket::Default;
+	
+	UTextureLODSettings const * PreviewTextureGroupRedirect = nullptr;  // @todo CBTLDP : why is this a member here and not a static or global ?
+
 #endif
 };

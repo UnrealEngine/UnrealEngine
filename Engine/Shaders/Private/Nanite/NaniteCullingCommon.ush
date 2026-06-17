@@ -109,6 +109,100 @@ FNodeCullingBounds InitNodeCullingBounds(FInstanceSceneData InstanceData, FInsta
 	return Bounds;
 }
 
+float2 GetProjectedEdgeScales(FNaniteView NaniteView, FInstanceSceneData InstanceData, FInstanceDynamicData DynamicData, float4 Bounds)	// float2(min, max)
+{
+	if( NaniteView.ViewToClip[ 3 ][ 3 ] >= 1.0f )
+	{
+		// Ortho
+		return float2( 1, 1 );
+	}
+	float3 Center = mul( float4( Bounds.xyz, 1.0f ), DynamicData.LocalToTranslatedWorld ).xyz;
+	float Radius = Bounds.w * InstanceData.NonUniformScale.w;
+
+	float ZNear = NaniteView.NearPlane;
+	float DistToClusterSq = length2( Center );	// camera origin in (0,0,0)
+	
+	float Z = dot(NaniteView.ViewForward.xyz, Center);
+	float XSq = DistToClusterSq - Z * Z;
+	float X = sqrt( max(0.0f, XSq) );
+	float DistToTSq = DistToClusterSq - Radius * Radius;
+	float DistToT = sqrt( max(0.0f, DistToTSq) );
+	float ScaledCosTheta = DistToT;
+	float ScaledSinTheta = Radius;
+	float ScaleToUnit = rcp( DistToClusterSq );
+	float By = (  ScaledSinTheta * X + ScaledCosTheta * Z ) * ScaleToUnit;
+	float Ty = ( -ScaledSinTheta * X + ScaledCosTheta * Z ) * ScaleToUnit;
+	
+	float H = ZNear - Z;
+	if( DistToTSq < 0.0f || By * DistToT < ZNear )
+	{
+		float Bx = max( X - sqrt( Radius * Radius - H * H ), 0.0f );
+		By = ZNear * rsqrt( Bx * Bx + ZNear * ZNear );
+	}
+
+	if( DistToTSq < 0.0f || Ty * DistToT < ZNear )
+	{	
+		float Tx = X + sqrt( Radius * Radius - H * H );
+		Ty = ZNear * rsqrt( Tx * Tx + ZNear * ZNear );
+	}
+
+	bool bVisibleAngleSpansZero = Radius * Radius - XSq >= Square( max( H, 0 ) ); // From: Z + sqrt(R^2 - X^2) >= ZNear
+	float MinZ = max( Z - Radius, ZNear );
+	float MaxZ = max( Z + Radius, ZNear );
+	float MinCosAngle = Ty;
+	float MaxCosAngle = bVisibleAngleSpansZero ? 1.0f : By;
+
+	if(Z + Radius > ZNear)
+		return float2( MinZ * MinCosAngle, MaxZ * MaxCosAngle );
+	else
+		return float2( 0.0f, 0.0f );
+}
+
+float2 GetProjectedEdgeScales_Offscreen(FNaniteView NaniteView, FInstanceSceneData InstanceData, FInstanceDynamicData DynamicData, float4 Bounds)	// float2(min, max)
+{
+	if( NaniteView.ViewToClip[ 3 ][ 3 ] >= 1.0f )
+	{
+		// Ortho
+		return float2( 1, 1 );
+	}
+	float3 Center = mul( float4( Bounds.xyz, 1.0f ), DynamicData.LocalToTranslatedWorld ).xyz;
+	float Radius = Bounds.w * InstanceData.NonUniformScale.w;
+
+	float ZNear = NaniteView.NearPlane;
+	float DistToClusterSq = length2( Center );	// camera origin in (0,0,0)
+	
+	float Z = sqrt(DistToClusterSq);
+	float DistToTSq = DistToClusterSq - Radius * Radius;
+	float DistToT = sqrt( max(0.0f, DistToTSq) );
+	float ScaledCosTheta = DistToT;
+	float ScaledSinTheta = Radius;
+	float ScaleToUnit = rcp( Z );
+	float By = ScaledCosTheta * ScaleToUnit;
+	float Ty = ScaledCosTheta * ScaleToUnit;
+	
+	float H = ZNear - Z;
+	if( DistToTSq < 0.0f || By * DistToT < ZNear )
+	{
+		By = 1;
+	}
+
+	if( DistToTSq < 0.0f || Ty * DistToT < ZNear )
+	{	
+		float Tx = sqrt( Radius * Radius - H * H );
+		Ty = ZNear * rsqrt( Tx * Tx + ZNear * ZNear );
+	}
+
+	float MinZ = max( Z - Radius, ZNear );
+	float MaxZ = max( Z + Radius, ZNear );
+	float MinCosAngle = Ty;
+	float MaxCosAngle = By;
+
+	if(Z + Radius > ZNear)
+		return float2( MinZ * MinCosAngle, MaxZ * MaxCosAngle );
+	else
+		return float2( 0.0f, 0.0f );
+}
+
 float GetGlobalClipPlaneDistance(FNaniteView NaniteView, float3 TranslatedWorldPosition)
 {
 	return dot(NaniteView.TranslatedGlobalClipPlane, float4(TranslatedWorldPosition, 1.0f));
@@ -178,6 +272,7 @@ struct FBoxCull
 	bool bUseReceiverMask;
 	// Extra range used to cull dynamic geometry tighter than static so as to allow using a large depth range to "scrolling" cached pages while tight culling of dynamic geo
 	float2 DynamicDepthCullRange;
+	bool bUsePrefilteredDistantDepthCullRange;
 #endif
 
 	void Init(
@@ -244,8 +339,19 @@ struct FBoxCull
 		bIsStaticGeometry = true;
 		bUseReceiverMask	= (NaniteView.Flags & NANITE_VIEW_FLAG_USE_RECEIVER_MASK) != 0u;
 		DynamicDepthCullRange = NaniteView.DynamicDepthCullRange;
+		bUsePrefilteredDistantDepthCullRange = (NaniteView.Flags & NANITE_VIEW_FLAG_PREFILTERED_DISTANT_DEPTH_CULL) != 0u;
 	#endif
 	}
+
+#if VIRTUAL_TEXTURE_TARGET
+	void SetupCacheDependentState(bool bInCacheAsStatic, uint InstanceId, uint SceneRendererPrimaryViewId)
+	{
+		// If we're rendering into the static cache, it's not safe to use the receiver mask as we may cache that (full) page
+		bUseReceiverMask = bUseReceiverMask && !bInCacheAsStatic;
+		PageFlagMask = GetPageFlagMaskForRendering(bInCacheAsStatic, InstanceId, SceneRendererPrimaryViewId);
+		bIsStaticGeometry = bInCacheAsStatic;
+	}
+#endif // VIRTUAL_TEXTURE_TARGET
 
 	void GlobalClipPlane()
 	{
@@ -426,9 +532,24 @@ struct FBoxCull
 		bNeedsClipping	= bNeedsClipping || FrustumCull.bCrossesNearPlane || FrustumCull.bCrossesFarPlane;
 
 #if VIRTUAL_TEXTURE_TARGET
-		if (bIsVisible && !bIsStaticGeometry)
+		if (bIsVisible && !bIsStaticGeometry && !bUsePrefilteredDistantDepthCullRange)
 		{
 			bIsVisible = FrustumCull.RectMax.z > DynamicDepthCullRange.x && FrustumCull.RectMin.z < DynamicDepthCullRange.y;
+		}
+
+		BRANCH
+		if (bIsVisible && bUsePrefilteredDistantDepthCullRange)
+		{
+			bool bInsideOuterRange  = FrustumCull.RectMin.z < DynamicDepthCullRange.y;
+			bool bOutsideInnerRange = FrustumCull.RectMax.z >= DynamicDepthCullRange.x;
+
+			// If the object is inside the inner range ONLY draw to primary pages.
+			if (!bOutsideInnerRange)
+			{
+				PageFlagMask |= VSM_FLAG_PRIMARY_REQUEST;
+			}
+
+			bIsVisible = bInsideOuterRange;
 		}
 #endif
 		return FrustumCull;

@@ -18,6 +18,12 @@ class SSearchBox;
 
 DECLARE_DELEGATE(FOnSearchBoxShown)
 
+template<>
+struct TWidgetTypeTraits<class SSearchToggleButton>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SSearchToggleButton : public SCompoundWidget
 {
 public:

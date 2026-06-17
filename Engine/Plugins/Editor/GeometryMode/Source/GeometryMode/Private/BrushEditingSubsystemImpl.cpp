@@ -116,7 +116,7 @@ bool UBrushEditingSubsystemImpl::ProcessClickOnGeomPoly(FEditorViewportClient* V
 {
 	if (GeomHitProxy == NULL)
 	{
-		UE_LOG(LogBrushEditing, Warning, TEXT("Invalid hitproxy"));
+		UE_LOGF(LogBrushEditing, Warning, "Invalid hitproxy");
 		return false;
 	}
 
@@ -167,7 +167,7 @@ bool UBrushEditingSubsystemImpl::ProcessClickOnGeomPoly(FEditorViewportClient* V
 				{
 					name = GeomHitProxy->GetGeomObject()->GetActualBrush()->GetName();
 				}
-				UE_LOG(LogBrushEditing, Warning, TEXT("Invalid PolyIndex %d on %s"), GeomHitProxy->PolyIndex, *name);
+				UE_LOGF(LogBrushEditing, Warning, "Invalid PolyIndex %d on %ls", GeomHitProxy->PolyIndex, *name);
 			}
 		}
 	}
@@ -261,7 +261,7 @@ bool UBrushEditingSubsystemImpl::ProcessClickOnGeomVertex(FEditorViewportClient*
 
 		if (GeomHitProxy->VertexIndex < 0 || GeomHitProxy->VertexIndex >= GeomHitProxy->GetGeomObject()->VertexPool.Num())
 		{
-			UE_LOG(LogBrushEditing, Warning, TEXT("Invalid InHitProxy->VertexIndex"));
+			UE_LOGF(LogBrushEditing, Warning, "Invalid InHitProxy->VertexIndex");
 			return false;
 		}
 

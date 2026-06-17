@@ -230,7 +230,7 @@ namespace EpicGames.Core
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public static async Task WaitOneAsync(this WaitHandle handle, int timeoutMs, CancellationToken cancellationToken = default)
 		{
-			TaskCompletionSource<bool> completionSource = new TaskCompletionSource<bool>();
+			TaskCompletionSource<bool> completionSource = new();
 
 			RegisteredWaitHandle waitHandle = ThreadPool.RegisterWaitForSingleObject(handle, (state, timedOut) => ((TaskCompletionSource<bool>)state!).TrySetResult(!timedOut), completionSource, timeoutMs, true);
 			try

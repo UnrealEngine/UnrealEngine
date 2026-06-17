@@ -38,7 +38,7 @@ UMaterialExpressionLandscapePhysicalMaterialOutput::UMaterialExpressionLandscape
 
 void UMaterialExpressionLandscapePhysicalMaterialOutput::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Landscape Physical Material Output")));
+	OutCaptions.Add(FString("Landscape Physical Material Output"));
 }
 
 TArrayView<FExpressionInput*> UMaterialExpressionLandscapePhysicalMaterialOutput::GetInputsView()

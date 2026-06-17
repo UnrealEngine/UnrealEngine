@@ -171,12 +171,23 @@ public:
 
 	CHAOS_API void CopyInitialVelocityAttributesFrom(const FGeometryDynamicCollection& SourceCollection);
 
+	void MakeDirty() { bDirty = true; }
+	void MakeClean() { bDirty = false; }
+	bool IsDirty() const { return bDirty; }
+
+	virtual void Reset() override
+	{
+		Super::Reset();
+		MakeDirty();
+	}
+
 private:
 	TManagedArray<uint8>	  InternalClusterParentType;
 
 	TManagedArray<FVector3f>* OptionalLinearVelocityAttribute;
 	TManagedArray<FVector3f>* OptionalAngularVelocityAttribute;
 	TManagedArray<bool>*	  OptionalAnimateTransformAttribute;
+	bool bDirty = false;
 };
 
 /**

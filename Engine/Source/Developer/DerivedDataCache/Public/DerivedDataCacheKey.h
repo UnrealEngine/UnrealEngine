@@ -12,7 +12,6 @@
 
 #define UE_API DERIVEDDATACACHE_API
 
-class FCbFieldView;
 class FCbWriter;
 
 namespace UE::DerivedData
@@ -136,8 +135,16 @@ inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Bu
 	return Builder << Bucket.ToString();
 }
 
-UE_API FCbWriter& operator<<(FCbWriter& Writer, FCacheBucket Bucket);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheBucket& OutBucket);
+template <typename CharType>
+inline bool TryLexFromString(FCacheBucket& OutBucket, TStringView<CharType> String)
+{
+	if (FCacheBucket::IsValidName(String))
+	{
+		OutBucket = FCacheBucket(String);
+		return true;
+	}
+	return false;
+}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -147,22 +154,35 @@ inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Bu
 	return Builder << Key.Bucket << CharType('/') << Key.Hash;
 }
 
-UE_API void SerializeForLog(FCbWriter& Writer, const FCacheKey& Key);
+UE_API bool TryLexFromString(FCacheKey& OutKey, FAnsiStringView String);
+UE_API bool TryLexFromString(FCacheKey& OutKey, FWideStringView String);
 
-UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheKey& Key);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheKey& OutKey);
+UE_API void SerializeForLog(FCbWriter& Writer, const FCacheKey& Key);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
  * Constructs a cache key from a legacy cache key.
  *
+ * Keys converted with this function are the same keys used internally by the legacy cache API.
+ *
  * Legacy keys are typically of the form DATATYPENAME_VersionGuid_TypeSpecificSuffix.
  */
 UE_API FCacheKey ConvertLegacyCacheKey(FStringView Key);
+
+/**
+ * Builds a cache key from the same components as the legacy BuildCacheKey API.
+ *
+ * Equivalent to ConvertLegacyCacheKey(FDerivedDataCacheInterface::BuildCacheKey(PluginName, VersionString, PluginSpecificCacheKeySuffix)).
+ */
+UE_API FCacheKey BuildLegacyCacheKey(FStringView PluginName, FStringView VersionString, FStringView PluginSpecificCacheKeySuffix);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // UE::DerivedData
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "DerivedDataSerialization.h"
+#endif

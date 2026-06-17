@@ -136,7 +136,7 @@ bool SetupMetricsForDevice(const FIntelDevice & Device, TArray<zet_metric_group_
 
 		FString MetricGroupName = StringCast<TCHAR>(MetricGroupProperties.name).Get();
 
-		UE_LOG(LogRHI, Log, TEXT("Found metric group \"%s\" for device"), *MetricGroupName);
+		UE_LOGF(LogRHI, Log, "Found metric group \"%ls\" for device", *MetricGroupName);
 
 		// RenderBasic information for what we need for now
 		// We can always expand this out as necessary
@@ -198,7 +198,7 @@ bool SetupMetricsStreamersForDevice(const FIntelDevice & Device, TArray<zet_metr
 				Result = zetMetricGetProperties(MetricsInGroup[MetricIndex], &MetricProperties);
 				INTEL_RETURN_FALSE_IF_NOT_SUCCESS(Result, "Could not get properties for metric %u in group %u on device!", MetricIndex, GroupIndex);
 
-				UE_LOG(LogRHI, Log, TEXT("Found metric property: %s"), ANSI_TO_TCHAR(MetricProperties.name));
+				UE_LOGF(LogRHI, Log, "Found metric property: %ls", ANSI_TO_TCHAR(MetricProperties.name));
 				// Loop over all the metrics we need to function
 				// In theory, we could be OK without some of these but it's easy to make it generic for now
 				for (uint8 MetricToLookForIndex = 0; MetricToLookForIndex < MAX_METRICS; MetricToLookForIndex++)
@@ -220,7 +220,7 @@ bool SetupMetricsStreamersForDevice(const FIntelDevice & Device, TArray<zet_metr
 
 			if (NumMetricsToLookFor > 0)
 			{
-				UE_LOG(LogRHI, Log, TEXT("Could not find all metrics required for gathering data in metrics group %u on device!"), GroupIndex);
+				UE_LOGF(LogRHI, Log, "Could not find all metrics required for gathering data in metrics group %u on device!", GroupIndex);
 				return true;
 			}
 		}
@@ -248,7 +248,7 @@ bool CalculateMetrics(const FIntelDevice & Device, const TArray<zet_metric_group
 
 		if (IntelResult != ZE_RESULT_SUCCESS)
 		{
-			UE_LOG(LogRHI, Error, TEXT("Failed to get size of raw data for streamer %u!"), Index);
+			UE_LOGF(LogRHI, Error, "Failed to get size of raw data for streamer %u!", Index);
 			return false;
 		}
 		MetricsStreamer.RawData.SetNum(RawDataSize);
@@ -261,7 +261,7 @@ bool CalculateMetrics(const FIntelDevice & Device, const TArray<zet_metric_group
 
 		if (IntelResult != ZE_RESULT_SUCCESS)
 		{
-			UE_LOG(LogRHI, Error, TEXT("Failed to get actual raw data for streamer %u!"), Index);
+			UE_LOGF(LogRHI, Error, "Failed to get actual raw data for streamer %u!", Index);
 			return false;
 		}
 
@@ -274,7 +274,7 @@ bool CalculateMetrics(const FIntelDevice & Device, const TArray<zet_metric_group
 
 		if (IntelResult != ZE_RESULT_SUCCESS)
 		{
-			UE_LOG(LogRHI, Error, TEXT("Failed to get number of calculated metrics for streamer %u!"), Index);
+			UE_LOGF(LogRHI, Error, "Failed to get number of calculated metrics for streamer %u!", Index);
 			return false;
 		}
 		
@@ -287,7 +287,7 @@ bool CalculateMetrics(const FIntelDevice & Device, const TArray<zet_metric_group
 
 		if (IntelResult != ZE_RESULT_SUCCESS)
 		{
-			UE_LOG(LogRHI, Error, TEXT("Failed to get calculated metrics for index %u"), Index);
+			UE_LOGF(LogRHI, Error, "Failed to get calculated metrics for index %u", Index);
 			return false;
 		}
 

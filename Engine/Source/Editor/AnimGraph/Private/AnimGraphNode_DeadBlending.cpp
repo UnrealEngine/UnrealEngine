@@ -2,6 +2,7 @@
 
 #include "AnimGraphNode_DeadBlending.h"
 #include "IAnimBlueprintCopyTermDefaultsContext.h"
+#include "Kismet2/CompilerResultsLog.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_DeadBlending)

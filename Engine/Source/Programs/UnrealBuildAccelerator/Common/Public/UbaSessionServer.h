@@ -25,16 +25,18 @@ namespace uba
 		// weight is the expected core usage of the process. If processes are multithreaded it makes sense to increase weight. As an example, in UnrealBuildTool we see cl.exe as 1.5 and clang.exe as 1.0
 		// knownInputs is a memory block with null terminated tchar strings followed by an empty null terminated string to end. knownInputsCount is the number of strings in the memory block
 		// strings should be absolute or relative to working dir.
-		ProcessHandle RunProcessRemote(const ProcessStartInfo& startInfo, float weight = 1.0f, const void* knownInputs = nullptr, u32 knownInputsCount = 0, bool allowCrossArchitecture = false);
+		ProcessHandle RunProcessRemote(const ProcessStartInfo& startInfo, float weight = 1.0f, const void* knownInputs = nullptr, u32 knownInputsCount = 0, bool canCrossArchitecture = false, bool canCrossPlatform = false);
 
 		// Will kick off a local process with the same startInfo as the one provided to start the process with id matching raceAgainstRemoteProcessId
 		// This can be useful if there are free local cores and we know local machine is faster or network connection to remote is slow
-		ProcessHandle RunProcessRacing(u32 raceAgainstRemoteProcessId);
+		using ProcessToRaceCallback = Function<bool(ProcessHandle&, ProcessStartInfo&)>;
+		ProcessHandle RunProcessRacing(const ProcessToRaceCallback& callback);
 
 		// Disable remote execution. This will tell all clients to stop taking on new processes and disconnect as soon as their current processes are finished
 		void DisableRemoteExecution();
 		bool IsRemoteExecutionDisabled();
 		void ReenableRemoteExecution();
+		bool DisableRemoteExecutionOnAgent(const tchar* agentName);
 
 		// This can be used to set a custom cas key based on a file and its inputs. Can be used for non-deterministic outputs to still be able to use cached cas content on clients
 		// For example, when a pch is built on the host we can use all the input involved to create the pch and use that as the cas key for the resulting huge file
@@ -43,7 +45,8 @@ namespace uba
 		bool GetCasKeyFromTrackedInputs(CasKey& out, const tchar* fileName, const tchar* workingDir, const u8* data, u32 dataLen);
 
 		// Callback that will be called when a client is asking for processes to run. All remotes frequently ask for processes to run if they have free process slots
-		void SetRemoteProcessSlotAvailableEvent(const Function<void(bool isCrossArchitecture)>& remoteProcessSlotAvailableEvent);
+		using RemoteProcessAvailableCallback = Function<void(bool isCrossArchitecture, bool isCrossPlatform)>;
+		void SetRemoteProcessSlotAvailableEvent(const RemoteProcessAvailableCallback& remoteProcessSlotAvailableEvent);
 
 		// Callback that is called when process is returned. This could be because a client unexpectedly disconnected or is running out of memory
 		void SetRemoteProcessReturnedEvent(const Function<void(Process&)>& remoteProcessReturnedEvent);
@@ -84,7 +87,7 @@ namespace uba
 		void UnregisterNetworkTrafficProvider(u64 key);
 
 		// Register mappings for cross architecture helpers (helpers with different architecture will use the mapping)
-		void RegisterCrossArchitectureMapping(const tchar* from, const tchar* to);
+		bool RegisterCrossArchitectureMapping(const tchar* from, const tchar* to);
 
 		void SetOuterScheduler(Scheduler* scheduler);
 		Scheduler* GetOuterScheduler();
@@ -92,6 +95,7 @@ namespace uba
 		bool GetRemoteTraceEnabled();
 
 		ProcessHandle GetNewestLocalProcess();
+		bool WasEverConnected();
 
 	protected:
 		struct ClientSession;
@@ -105,10 +109,12 @@ namespace uba
 		bool WriteDirectoryTable(ClientSession& session, BinaryReader& reader, BinaryWriter& writer);
 		bool WriteNameToHashTable(BinaryReader& reader, BinaryWriter& writer, u32 requestedSize);
 
+		struct RacingProcessExitInfo;
 		class RemoteProcess;
 
 		RemoteProcess* DequeueProcess(ClientSession& session, u32 sessionId, u32 clientId);
 		void OnCancelled(RemoteProcess* process);
+		void OnRaceLost(RemoteProcess& process);
 		ProcessHandle ProcessRemoved(u32 processId);
 
 		ProcessHandle GetProcess(u32 processId);
@@ -123,6 +129,12 @@ namespace uba
 		virtual bool RunSpecialProgram(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer) override final;
 		virtual void PrintSessionStats(Logger& logger) override final;
 		
+		struct ReceivedFile;
+		bool WriteReceivedFile(ReceivedFile& file, RemoteProcess* process, const ConnectionInfo& connectionInfo);
+		bool WriteReceivedFiles(Vector<ReceivedFile>& receivedFiles, RemoteProcess& process, Timer& writeFilesTimer, const ConnectionInfo& connectionInfo);
+		void SkipReceivedFiles(Vector<ReceivedFile>& receivedFiles, const ConnectionInfo& connectionInfo);
+		void ReleaseReceivedFiles(Vector<ReceivedFile>& receivedFiles);
+
 		void TraceSessionUpdate();
 
 		void WriteRemoteEnvironmentVariables(BinaryWriter& writer);
@@ -131,7 +143,7 @@ namespace uba
 
 		NetworkServer& m_server;
 		u32 m_uiLanguage;
-		Atomic<u32> m_maxRemoteProcessCount;
+		Atomic<u32> m_maxRemoteProcessCount = ~0u;
 		bool m_resetCas;
 		bool m_remoteExecutionEnabled;
 		bool m_nameToHashTableEnabled;
@@ -141,7 +153,7 @@ namespace uba
 		static constexpr u8 ServiceId = SessionServiceId;
 
 		ReaderWriterLock m_remoteProcessSlotAvailableEventLock;
-		Function<void(bool isCrossArchitecture)> m_remoteProcessSlotAvailableEvent;
+		RemoteProcessAvailableCallback m_remoteProcessSlotAvailableEvent;
 
 		ReaderWriterLock m_remoteProcessReturnedEventLock;
 		Function<void(Process&)> m_remoteProcessReturnedEvent;
@@ -157,13 +169,14 @@ namespace uba
 		u32 m_connectionCount = 0;
 
 		Futex m_binKeysLock;
-		CasKey m_detoursBinaryKey[2];
-		CasKey m_agentBinaryKey[2];
+		CasKey m_detoursBinaryKey[2][2]; // [platform][isarm]
+		CasKey m_agentBinaryKey[2]; // [isarm]
 
 		struct ClientSession
 		{
 			TString name;
 			UnorderedSet<CasKey> sentKeys;
+			Vector<u32> processesLostRace;
 			Futex dirTablePosLock;
 			u32 dirTablePos = 0;
 			u32 clientId = ~0u;
@@ -181,6 +194,8 @@ namespace uba
 			bool crashdump = false;
 			bool hasNotification = false;
 			bool isArm = false;
+			bool isLinux = false; // Only used for non-linux
+			bool remoteExecutionEnabled = true;
 		};
 		Vector<ClientSession*> m_clientSessions;
 
@@ -194,8 +209,8 @@ namespace uba
 		UnorderedMap<StringKey, CustomCasKey> m_customCasKeys;
 
 		UnorderedMap<StringKey, CasKey> m_nameToHashLookup;
-		ReaderWriterLock m_nameToHashLookupLock;
-		Atomic<bool> m_nameToHashInitialized;
+		Futex m_nameToHashLookupLock;
+		Atomic<bool> m_nameToHashInitialized = false;
 
 		ReaderWriterLock m_receivedFilesLock;
 		UnorderedMap<StringKey, CasKey> m_receivedFiles;
@@ -216,6 +231,8 @@ namespace uba
 		bool m_remoteLogEnabled = false;
 		bool m_remoteTraceEnabled = false;
 		bool m_traceIOEnabled = false;
+		bool m_customCasKeysEnabled = false;
+		bool m_useFillLock = false;
 
 		Scheduler* m_outerScheduler = nullptr;
 

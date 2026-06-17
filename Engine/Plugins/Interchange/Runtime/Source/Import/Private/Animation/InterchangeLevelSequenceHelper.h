@@ -22,7 +22,7 @@ namespace UE::Interchange::Private
 	{
 		if(!ensure(ClassName))
 		{
-			UE_LOG(LogInterchangeImport, Error, TEXT("Classname is null to find an appropriate animation property track."))
+			UE_LOGF(LogInterchangeImport, Error, "Classname is null to find an appropriate animation property track.")
 				return nullptr;
 		}
 

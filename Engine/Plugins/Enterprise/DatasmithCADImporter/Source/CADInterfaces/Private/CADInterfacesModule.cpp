@@ -40,7 +40,7 @@ ECADInterfaceAvailability ICADInterfacesModule::GetAvailability()
 		}
 	}
 
-	UE_LOG(LogCADInterfaces, Warning, TEXT("Failed to load CADInterfaces module. Plug-in may not be functional."));
+	UE_LOGF(LogCADInterfaces, Warning, "Failed to load CADInterfaces module. Plug-in may not be functional.");
 	return ECADInterfaceAvailability::Unavailable;
 }
 
@@ -70,14 +70,14 @@ void FCADInterfacesModule::StartupModule()
 
 	if (!FPaths::FileExists(TechSoftDll))
 	{
-		UE_LOG(LogCADInterfaces, Warning, TEXT("TechSoft module is missing. Plug-in will not be functional."));
+		UE_LOGF(LogCADInterfaces, Warning, "TechSoft module is missing. Plug-in will not be functional.");
 	}
 	else
 	{
 		TechSoftLibHandle = FPlatformProcess::GetDllHandle(*TechSoftDll);
 		if (TechSoftLibHandle == nullptr)
 		{
-			UE_LOG(LogCADInterfaces, Warning, TEXT("Failed to load required library %s. Plug-in will not be functional."), *TechSoftDll);
+			UE_LOGF(LogCADInterfaces, Warning, "Failed to load required library %ls. Plug-in will not be functional.", *TechSoftDll);
 		}
 
 	}

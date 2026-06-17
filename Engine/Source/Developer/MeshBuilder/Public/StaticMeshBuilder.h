@@ -21,7 +21,7 @@ class FStaticMeshBuilder : public FMeshBuilder
 {
 public:
 	UE_API FStaticMeshBuilder();
-	virtual ~FStaticMeshBuilder() {}
+	virtual ~FStaticMeshBuilder() = default;
 
 	UE_API virtual bool Build(FStaticMeshRenderData& OutRenderData, const FStaticMeshBuildParameters& BuildParameters) override;
 

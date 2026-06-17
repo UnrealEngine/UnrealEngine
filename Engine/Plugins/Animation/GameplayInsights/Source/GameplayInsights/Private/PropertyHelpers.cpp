@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PropertyHelpers.h"
+#include "Common/ProviderLock.h"
 #include "PropertyTrack.h"
 #include "GameplayProvider.h"
 #include "VariantTreeNode.h"
@@ -16,10 +17,9 @@ FLinearColor FObjectPropertyHelpers::GetPropertyColor(const FObjectPropertyValue
 
 	if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-		
 		if (const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName))
 		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 			// Cached type strings
 			static const FString FloatString = TEXT("float");
 			static const FString DoubleString = TEXT("double");
@@ -165,10 +165,9 @@ FSlateIcon FObjectPropertyHelpers::GetPropertyIcon(const FObjectPropertyValue & 
 
 	if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-		
 		if (const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName))
 		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 			const FString PropertyTypeString = GameplayProvider->GetPropertyName(InProperty.TypeStringId);
 		
 			if (PropertyTypeString.StartsWith(TEXT("TArray")))
@@ -238,10 +237,9 @@ bool FObjectPropertyHelpers::FindPropertyValueFromNameId(uint32 InPropertyNameId
 {
 	bool bFoundProperty = false;
 
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(InSession);
-
 	if (const FGameplayProvider* GameplayProvider = InSession.ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName))
 	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 		GameplayProvider->ReadObjectPropertiesTimeline(InObjectId, [InStartTime, InEndTime, GameplayProvider, InObjectId, InPropertyNameId, &bFoundProperty, &InOutProperty](const IGameplayProvider::ObjectPropertiesTimeline & InObjPropsTimeline)
 		{
 			InObjPropsTimeline.EnumerateEvents(InStartTime, InEndTime, [GameplayProvider, InObjectId, InPropertyNameId, &bFoundProperty, &InOutProperty](double InStartTimeProcedure, double InEndTimeProcedure, uint32 InDepth, const FObjectPropertiesMessage& InMessage) -> TraceServices::EEventEnumerate

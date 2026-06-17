@@ -233,7 +233,6 @@ namespace MeshCut
 
 		void InsertEdgeVertices()
 		{
-			FTriangle3d Tri;
 			TArray<int> PtIndices;
 				
 			while (EdgeVertices.Num() > 0)
@@ -390,7 +389,7 @@ namespace MeshCut
 				else
 				{
 					EmbeddedPath.Reset();
-					if (SurfacePath.EmbedSimplePath(false, EmbeddedPath, false, SnapToleranceSq))
+					if (SurfacePath.EmbedSimplePath(false, EmbeddedPath, false, SnapToleranceSq, FMeshSurfacePath::FEmbedSimplePathSettings::WithSimplification()))
 					{
 						ensure(EmbeddedPath.Num() > 0 && EmbeddedPath[0] == PtA.ElemID);
 						if (VertexChains)

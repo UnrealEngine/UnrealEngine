@@ -125,6 +125,9 @@ private:
 	/** Called when the given item has been moved in a virtual folder. */
 	void OnHandlePresetsVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
 
+	/** Called to override the item thumbnail brush. */
+	void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const;
+
 	/** Called when the Project Settings selected directory paths have been changed. */
 	void OnPresetsDirectoriesChanged();
 

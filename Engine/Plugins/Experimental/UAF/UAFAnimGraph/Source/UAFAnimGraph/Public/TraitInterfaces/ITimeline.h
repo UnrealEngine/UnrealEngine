@@ -230,10 +230,14 @@ namespace UE::UAF
 		UE_API virtual void GetSyncMarkers(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineSyncMarkerArray& OutSyncMarkers) const;
 
 		// Returns the state of this timeline
-		UE_API virtual FTimelineState GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const;
+		// It is possible for the timeline to be in an 'unknown' state if this is called before supporting data is copied/read, in which case this 
+		// function will return false and the state will not be filled
+		UE_API virtual bool GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineState& OutTimelineState) const;
 
 		// Returns the last change in state of this timeline
-		UE_API virtual FTimelineDelta GetDelta(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const;
+		// It is possible for the timeline to be in an 'unknown' state if this is called before supporting data is copied/read, in which case this 
+		// function will return false and the delta will not be filled
+		UE_API virtual bool GetDelta(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineDelta& OutTimelineDelta) const;
 
 #if WITH_EDITOR
 		UE_API virtual const FText& GetDisplayName() const override;
@@ -254,15 +258,15 @@ namespace UE::UAF
 		}
 
 		// @see ITimeline::GetState
-		FTimelineState GetState(const FExecutionContext& Context) const
+		bool GetState(const FExecutionContext& Context, FTimelineState& OutTimelineState) const
 		{
-			return GetInterface()->GetState(Context, *this);
+			return GetInterface()->GetState(Context, *this, OutTimelineState);
 		}
 
 		// @see ITimeline::GetDelta
-		FTimelineDelta GetDelta(const FExecutionContext& Context) const
+		bool GetDelta(const FExecutionContext& Context, FTimelineDelta& OutTimelineDelta) const
 		{
-			return GetInterface()->GetDelta(Context, *this);
+			return GetInterface()->GetDelta(Context, *this, OutTimelineDelta);
 		}
 
 	protected:

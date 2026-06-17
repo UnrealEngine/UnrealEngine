@@ -37,6 +37,7 @@ bool AMultiServerBeaconHost::InitHost()
 
 			// This flag has to be set before InitListen and the ReplicationSystem is created if using Iris
 			NetDriver->SetUsingRemoteObjectReferences(!!UE_WITH_REMOTE_OBJECT_HANDLE && GMultiServerAllowRemoteObjectReferences);
+			NetDriver->SetReplicateTransactionally(false);
 
 			FString Error;
 			if (NetDriver->InitListen(this, URL, bReuseAddressAndPort, Error))
@@ -46,14 +47,13 @@ bool AMultiServerBeaconHost::InitHost()
 				NetDriver->Notify = this;
 				NetDriver->InitialConnectTimeout = BeaconConnectionInitialTimeout;
 				NetDriver->ConnectionTimeout = BeaconConnectionTimeout;
-				NetDriver->SetReplicateTransactionally(false);
 				return true;
 			}
 			else
 			{
 				// error initializing the network stack...
-				UE_LOG(LogBeacon, Log, TEXT("AMultiServerBeaconHost::InitHost failed"));
-				OnFailure();
+				UE_LOGF(LogBeacon, Log, "AMultiServerBeaconHost::InitHost failed");
+				OnFailure(EBeaconFailureReason::InitFailure, TEXTVIEW("beacon_multiserverhost_init_host_failure"));
 			}
 		}
 	}
@@ -87,7 +87,7 @@ void AMultiServerBeaconHost::NotifyControlMessage(UNetConnection* Connection, ui
 			if (AtCapacity())
 			{
 				FString ErrorMsg = TEXT("MultiServer beacon at capacity.");
-				UE_LOG(LogBeacon, Log, TEXT("%s: %s"), *Connection->GetName(), *ErrorMsg);
+				UE_LOGF(LogBeacon, Log, "%ls: %ls", *Connection->GetName(), *ErrorMsg);
 				FNetControlMessage<NMT_Failure>::Send(Connection, ErrorMsg);
 				Connection->FlushNet(true);
 				Connection->Close();

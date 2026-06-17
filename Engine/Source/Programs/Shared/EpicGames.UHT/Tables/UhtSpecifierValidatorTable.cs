@@ -83,7 +83,7 @@ namespace EpicGames.UHT.Tables
 		/// <param name="specifier">Validator to add</param>
 		public UhtSpecifierValidatorTable Add(UhtSpecifierValidator specifier)
 		{
-			base.Add(specifier.Name, specifier);
+			Add(specifier.Name, specifier);
 			return this;
 		}
 	}

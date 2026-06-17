@@ -10,6 +10,7 @@
 // HEADER_UNIT_SKIP - Not included directly
 
 #include "CoreTypes.h"
+#include "Concepts/Void.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ScriptDelegates.h"
@@ -33,6 +34,17 @@ template <typename To, typename From>
 TCopyQualifiersFromTo_T<From, To>* Cast(From* Src);
 
 template<typename UserPolicy> class TMulticastDelegateBase;
+
+#if UE_DELEGATE_CHECK_LIFETIME && defined(UE_DYNAMIC_MODULE_NAME)
+#include "Misc/SourceLocation.h"
+#include "Misc/SourceLocationUtils.h"
+#define UE_REGISTER_MULTICAST_INSTANCE(Handle) FMulticastDelegateTracker::RegisterDelegateInstance( \
+	Handle,                                                                                          \
+	UE_DYNAMIC_MODULE_NAME,                                                                          \
+	UE::FSourceLocation::Current().GetFunctionName())
+#else
+#define UE_REGISTER_MULTICAST_INSTANCE(Handle)
+#endif // UE_DELEGATE_CHECK_LIFETIME && defined(UE_DYNAMIC_MODULE_NAME)
 
 /**
  * Delegate registration class.  A function can expose this base class to users to let them bind
@@ -325,6 +337,9 @@ private:
 	using typename Super::FWriteAccessScope;
 	using Super::GetWriteAccessScope;
 
+	template <typename>
+	friend class TMulticastDelegateBase;
+
 public:
 	using RegistrationType = Super;
 
@@ -365,7 +380,7 @@ public:
 	[[nodiscard]] inline static TDelegate<RetValType(ParamTypes...), UserPolicy> CreateStatic(TIdentity_T<RetValType (*)(ParamTypes..., std::decay_t<VarTypes>...)> InFunc, VarTypes&&... Vars)
 	{
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseStaticDelegateInstance<FuncType, UserPolicy, std::decay_t<VarTypes>...>(InFunc, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseStaticDelegateInstance<FuncType, UserPolicy, std::decay_t<VarTypes>...>(InFunc, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 
@@ -377,7 +392,7 @@ public:
 	[[nodiscard]] inline static TDelegate<RetValType(ParamTypes...), UserPolicy> CreateLambda(FunctorType&& InFunctor, VarTypes&&... Vars)
 	{
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseFunctorDelegateInstance<FuncType, UserPolicy, std::remove_reference_t<FunctorType>, std::decay_t<VarTypes>...>(Forward<FunctorType>(InFunctor), Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseFunctorDelegateInstance<FuncType, UserPolicy, std::remove_reference_t<FunctorType>, std::decay_t<VarTypes>...>(Forward<FunctorType>(InFunctor), Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 
@@ -389,14 +404,14 @@ public:
 	[[nodiscard]] inline static TDelegate<RetValType(ParamTypes...), UserPolicy> CreateSPLambda(const TSharedRef<UserClass, Mode>& InUserObjectRef, FunctorType&& InFunctor, VarTypes&&... Vars)
 	{
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseSPLambdaDelegateInstance<Mode, FuncType, UserPolicy, std::remove_reference_t<FunctorType>, std::decay_t<VarTypes>...>(InUserObjectRef, Forward<FunctorType>(InFunctor), Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseSPLambdaDelegateInstance<Mode, FuncType, UserPolicy, std::remove_reference_t<FunctorType>, std::decay_t<VarTypes>...>(InUserObjectRef, Forward<FunctorType>(InFunctor), Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 	template <typename UserClass, typename FunctorType, typename... VarTypes>
 	[[nodiscard]] inline static TDelegate<RetValType(ParamTypes...), UserPolicy> CreateSPLambda(UserClass* InUserObject, FunctorType&& InFunctor, VarTypes&&... Vars)
 	{
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseSPLambdaDelegateInstance<decltype(InUserObject->AsWeak())::Mode, FuncType, UserPolicy, std::remove_reference_t<FunctorType>, std::decay_t<VarTypes>...>(TWeakPtr<const void>(InUserObject->AsWeak()), Forward<FunctorType>(InFunctor), Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseSPLambdaDelegateInstance<decltype(InUserObject->AsWeak())::Mode, FuncType, UserPolicy, std::remove_reference_t<FunctorType>, std::decay_t<VarTypes>...>(TWeakPtr<const void>(InUserObject->AsWeak()), Forward<FunctorType>(InFunctor), Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 
@@ -408,7 +423,7 @@ public:
 	[[nodiscard]] inline static TDelegate<RetValType(ParamTypes...), UserPolicy> CreateWeakLambda(const UObject* InUserObject, FunctorType&& InFunctor, VarTypes&&... Vars)
 	{
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TWeakBaseFunctorDelegateInstance<FuncType, UserPolicy, std::remove_reference_t<FunctorType>, std::decay_t<VarTypes>...>(InUserObject, Forward<FunctorType>(InFunctor), Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TWeakBaseFunctorDelegateInstance<FuncType, UserPolicy, std::remove_reference_t<FunctorType>, std::decay_t<VarTypes>...>(InUserObject, Forward<FunctorType>(InFunctor), Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 
@@ -424,14 +439,14 @@ public:
 		static_assert(!std::is_const_v<UserClass>, "Attempting to bind a delegate with a const object pointer and non-const member function.");
 
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseRawMethodDelegateInstance<false, UserClass, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObject, InFunc, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseRawMethodDelegateInstance<false, UserClass, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObject, InFunc, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 	template <typename UserClass, typename... VarTypes>
 	[[nodiscard]] inline static TDelegate<RetValType(ParamTypes...), UserPolicy> CreateRaw(const UserClass* InUserObject, typename TMemFunPtrType<true, UserClass, RetValType (ParamTypes..., std::decay_t<VarTypes>...)>::Type InFunc, VarTypes&&... Vars)
 	{
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseRawMethodDelegateInstance<true, const UserClass, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObject, InFunc, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseRawMethodDelegateInstance<true, const UserClass, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObject, InFunc, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 
@@ -447,14 +462,14 @@ public:
 		static_assert(!std::is_const_v<UserClass>, "Attempting to bind a delegate with a const object pointer and non-const member function.");
 
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseSPMethodDelegateInstance<false, UserClass, Mode, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObjectRef, InFunc, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseSPMethodDelegateInstance<false, UserClass, Mode, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObjectRef, InFunc, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 	template <typename UserClass, ESPMode Mode, typename... VarTypes>
 	[[nodiscard]] inline static TDelegate<RetValType(ParamTypes...), UserPolicy> CreateSP(const TSharedRef<UserClass, Mode>& InUserObjectRef, typename TMemFunPtrType<true, UserClass, RetValType (ParamTypes..., std::decay_t<VarTypes>...)>::Type InFunc, VarTypes&&... Vars)
 	{
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseSPMethodDelegateInstance<true, const UserClass, Mode, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObjectRef, InFunc, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseSPMethodDelegateInstance<true, const UserClass, Mode, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObjectRef, InFunc, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 
@@ -470,14 +485,14 @@ public:
 		static_assert(!std::is_const_v<UserClass>, "Attempting to bind a delegate with a const object pointer and non-const member function.");
 
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseSPMethodDelegateInstance<false, UserClass, decltype(InUserObject->AsShared())::Mode, FuncType, UserPolicy, std::decay_t<VarTypes>...>(StaticCastSharedRef<UserClass>(InUserObject->AsShared()), InFunc, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseSPMethodDelegateInstance<false, UserClass, decltype(InUserObject->AsShared())::Mode, FuncType, UserPolicy, std::decay_t<VarTypes>...>(StaticCastSharedRef<UserClass>(InUserObject->AsShared()), InFunc, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 	template <typename UserClass, typename... VarTypes>
 	[[nodiscard]] inline static TDelegate<RetValType(ParamTypes...), UserPolicy> CreateSP(const UserClass* InUserObject, typename TMemFunPtrType<true, UserClass, RetValType (ParamTypes..., std::decay_t<VarTypes>...)>::Type InFunc, VarTypes&&... Vars)
 	{
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseSPMethodDelegateInstance<true, const UserClass, decltype(InUserObject->AsShared())::Mode, FuncType, UserPolicy, std::decay_t<VarTypes>...>(StaticCastSharedRef<const UserClass>(InUserObject->AsShared()), InFunc, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseSPMethodDelegateInstance<true, const UserClass, decltype(InUserObject->AsShared())::Mode, FuncType, UserPolicy, std::decay_t<VarTypes>...>(StaticCastSharedRef<const UserClass>(InUserObject->AsShared()), InFunc, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 
@@ -495,14 +510,14 @@ public:
 		static_assert(!std::is_const_v<UserClass>, "Attempting to bind a delegate with a const object pointer and non-const member function.");
 
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseSPMethodDelegateInstance<false, UserClass, ESPMode::ThreadSafe, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObjectRef, InFunc, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseSPMethodDelegateInstance<false, UserClass, ESPMode::ThreadSafe, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObjectRef, InFunc, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 	template <typename UserClass, typename... VarTypes>
 	[[nodiscard]] inline static TDelegate<RetValType(ParamTypes...), UserPolicy> CreateThreadSafeSP(const TSharedRef<UserClass, ESPMode::ThreadSafe>& InUserObjectRef, typename TMemFunPtrType<true, UserClass, RetValType (ParamTypes..., std::decay_t<VarTypes>...)>::Type InFunc, VarTypes&&... Vars)
 	{
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseSPMethodDelegateInstance<true, const UserClass, ESPMode::ThreadSafe, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObjectRef, InFunc, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseSPMethodDelegateInstance<true, const UserClass, ESPMode::ThreadSafe, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObjectRef, InFunc, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 
@@ -520,14 +535,14 @@ public:
 		static_assert(!std::is_const_v<UserClass>, "Attempting to bind a delegate with a const object pointer and non-const member function.");
 
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseSPMethodDelegateInstance<false, UserClass, ESPMode::ThreadSafe, FuncType, UserPolicy, std::decay_t<VarTypes>...>(StaticCastSharedRef<UserClass>(InUserObject->AsShared()), InFunc, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseSPMethodDelegateInstance<false, UserClass, ESPMode::ThreadSafe, FuncType, UserPolicy, std::decay_t<VarTypes>...>(StaticCastSharedRef<UserClass>(InUserObject->AsShared()), InFunc, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 	template <typename UserClass, typename... VarTypes>
 	[[nodiscard]] inline static TDelegate<RetValType(ParamTypes...), UserPolicy> CreateThreadSafeSP(const UserClass* InUserObject, typename TMemFunPtrType<true, UserClass, RetValType (ParamTypes..., std::decay_t<VarTypes>...)>::Type InFunc, VarTypes&&... Vars)
 	{
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseSPMethodDelegateInstance<true, const UserClass, ESPMode::ThreadSafe, FuncType, UserPolicy, std::decay_t<VarTypes>...>(StaticCastSharedRef<const UserClass>(InUserObject->AsShared()), InFunc, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseSPMethodDelegateInstance<true, const UserClass, ESPMode::ThreadSafe, FuncType, UserPolicy, std::decay_t<VarTypes>...>(StaticCastSharedRef<const UserClass>(InUserObject->AsShared()), InFunc, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 
@@ -541,14 +556,14 @@ public:
 	[[nodiscard]] inline static TDelegate<RetValType(ParamTypes...), UserPolicy> CreateUFunction(UObjectTemplate* InUserObject, const FName& InFunctionName, VarTypes&&... Vars)
 	{
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseUFunctionDelegateInstance<UObjectTemplate, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseUFunctionDelegateInstance<UObjectTemplate, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 	template <typename UObjectTemplate, typename... VarTypes>
 	[[nodiscard]] inline static TDelegate<RetValType(ParamTypes...), UserPolicy> CreateUFunction(TObjectPtr<UObjectTemplate> InUserObject, const FName& InFunctionName, VarTypes&&... Vars)
 	{
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseUFunctionDelegateInstance<UObjectTemplate, FuncType, UserPolicy, std::decay_t<VarTypes>...>(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseUFunctionDelegateInstance<UObjectTemplate, FuncType, UserPolicy, std::decay_t<VarTypes>...>(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 
@@ -564,14 +579,14 @@ public:
 		static_assert(!std::is_const_v<UserClass>, "Attempting to bind a delegate with a const object pointer and non-const member function.");
 
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseUObjectMethodDelegateInstance<false, UserClass, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObject, InFunc, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseUObjectMethodDelegateInstance<false, UserClass, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObject, InFunc, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 	template <typename UserClass, typename... VarTypes>
 	[[nodiscard]] inline static TDelegate<RetValType(ParamTypes...), UserPolicy> CreateUObject(const UserClass* InUserObject, typename TMemFunPtrType<true, UserClass, RetValType (ParamTypes..., std::decay_t<VarTypes>...)>::Type InFunc, VarTypes&&... Vars)
 	{
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseUObjectMethodDelegateInstance<true, const UserClass, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObject, InFunc, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseUObjectMethodDelegateInstance<true, const UserClass, FuncType, UserPolicy, std::decay_t<VarTypes>...>(InUserObject, InFunc, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 	template <typename UserClass, typename... VarTypes>
@@ -580,14 +595,14 @@ public:
 		static_assert(!std::is_const_v<UserClass>, "Attempting to bind a delegate with a const object pointer and non-const member function.");
 
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseUObjectMethodDelegateInstance<false, UserClass, FuncType, UserPolicy, std::decay_t<VarTypes>...>(ToRawPtr(InUserObject), InFunc, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseUObjectMethodDelegateInstance<false, UserClass, FuncType, UserPolicy, std::decay_t<VarTypes>...>(ToRawPtr(InUserObject), InFunc, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 	template <typename UserClass, typename... VarTypes>
 	[[nodiscard]] inline static TDelegate<RetValType(ParamTypes...), UserPolicy> CreateUObject(TObjectPtr<UserClass> InUserObject, typename TMemFunPtrType<true, UserClass, RetValType (ParamTypes..., std::decay_t<VarTypes>...)>::Type InFunc, VarTypes&&... Vars)
 	{
 		TDelegate<RetValType(ParamTypes...), UserPolicy> Result;
-		new (TWriteLockedDelegateAllocation{Result}) TBaseUObjectMethodDelegateInstance<true, const UserClass, FuncType, UserPolicy, std::decay_t<VarTypes>...>(ToRawPtr(InUserObject), InFunc, Forward<VarTypes>(Vars)...);
+		new (FPrivateDelegateAllocation{Result}) TBaseUObjectMethodDelegateInstance<true, const UserClass, FuncType, UserPolicy, std::decay_t<VarTypes>...>(ToRawPtr(InUserObject), InFunc, Forward<VarTypes>(Vars)...);
 		return Result;
 	}
 
@@ -605,7 +620,6 @@ public:
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
 		const DelegateInstanceInterfaceType* LocalDelegateInstance = GetDelegateInstanceProtected();
-		CHECK_DELEGATE_LIFETIME(LocalDelegateInstance);
 
 		// If this assert goes off, Execute() was called before a function was bound to the delegate.
 		// Consider using ExecuteIfBound() instead.
@@ -627,7 +641,6 @@ public:
 
 		if (const DelegateInstanceInterfaceType* Ptr = GetDelegateInstanceProtected())
 		{
-			CHECK_DELEGATE_LIFETIME(Ptr);
 			return Ptr->ExecuteIfSafe(Forward<ParamTypes>(Params)...);
 		}
 
@@ -668,10 +681,12 @@ private:
 
 			if (OtherDelegateInstance != nullptr)
 			{
-				OtherDelegateInstance->CreateCopy(LocalCopy);
+				OtherDelegateInstance->CreateCopy(FPrivateDelegateAllocation{LocalCopy});
 			}
 		}
 
+		// Actually move-assign from our temporary into this instance. This
+		// is implemented in TDelegateBase and acquires a WriteAcessScope.
 		*this = MoveTemp(LocalCopy);
 	}
 
@@ -768,7 +783,9 @@ public:
 	 */
 	FDelegateHandle Add(FDelegate&& InNewDelegate)
 	{
-		return Super::AddDelegateInstance(MoveTemp(InNewDelegate));
+		FDelegateHandle Handle = Super::AddDelegateInstance(MoveTemp(InNewDelegate));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 
 	/**
@@ -778,7 +795,9 @@ public:
 	 */
 	FDelegateHandle Add(const FDelegate& InNewDelegate)
 	{
-		return Super::AddDelegateInstance(CopyTemp(InNewDelegate));
+		FDelegateHandle Handle = Super::AddDelegateInstance(CopyTemp(InNewDelegate));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 
 	/**
@@ -789,7 +808,9 @@ public:
 	template <typename... VarTypes>
 	inline FDelegateHandle AddStatic(typename TBaseStaticDelegateInstance<void (ParamTypes...), UserPolicy, std::decay_t<VarTypes>...>::FFuncPtr InFunc, VarTypes&&... Vars)
 	{
-		return Super::AddDelegateInstance(FDelegate::CreateStatic(InFunc, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateStatic(InFunc, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 
 	/**
@@ -801,7 +822,9 @@ public:
 	template<typename FunctorType, typename... VarTypes>
 	inline FDelegateHandle AddLambda(FunctorType&& InFunctor, VarTypes&&... Vars)
 	{
-		return Super::AddDelegateInstance(FDelegate::CreateLambda(Forward<FunctorType>(InFunctor), Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateLambda(Forward<FunctorType>(InFunctor), Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 
 	/**
@@ -814,7 +837,9 @@ public:
 	template <typename UserClass, typename FunctorType, typename... VarTypes>
 	inline FDelegateHandle AddSPLambda(const UserClass* InUserObject, FunctorType&& InFunctor, VarTypes&&... Vars)
 	{
-		return Super::AddDelegateInstance(FDelegate::CreateSPLambda(InUserObject, Forward<FunctorType>(InFunctor), Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateSPLambda(InUserObject, Forward<FunctorType>(InFunctor), Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 
 	/**
@@ -827,7 +852,9 @@ public:
 	template<typename UserClass, typename FunctorType, typename... VarTypes>
 	inline FDelegateHandle AddWeakLambda(UserClass* InUserObject, FunctorType&& InFunctor, VarTypes&&... Vars)
 	{
-		return Super::AddDelegateInstance(FDelegate::CreateWeakLambda(InUserObject, Forward<FunctorType>(InFunctor), Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateWeakLambda(InUserObject, Forward<FunctorType>(InFunctor), Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 
 	/**
@@ -844,12 +871,16 @@ public:
 	{
 		static_assert(!std::is_const_v<UserClass>, "Attempting to bind a delegate with a const object pointer and non-const member function.");
 
-		return Super::AddDelegateInstance(FDelegate::CreateRaw(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateRaw(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 	template <typename UserClass, typename... VarTypes>
 	inline FDelegateHandle AddRaw(const UserClass* InUserObject, typename TMemFunPtrType<true, UserClass, void (ParamTypes..., std::decay_t<VarTypes>...)>::Type InFunc, VarTypes&&... Vars)
 	{
-		return Super::AddDelegateInstance(FDelegate::CreateRaw(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateRaw(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 
 	/**
@@ -865,12 +896,16 @@ public:
 	{
 		static_assert(!std::is_const_v<UserClass>, "Attempting to bind a delegate with a const object pointer and non-const member function.");
 
-		return Super::AddDelegateInstance(FDelegate::CreateSP(InUserObjectRef, InFunc, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateSP(InUserObjectRef, InFunc, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 	template <typename UserClass, ESPMode Mode, typename... VarTypes>
 	inline FDelegateHandle AddSP(const TSharedRef<UserClass, Mode>& InUserObjectRef, typename TMemFunPtrType<true, UserClass, void (ParamTypes..., std::decay_t<VarTypes>...)>::Type InFunc, VarTypes&&... Vars)
 	{
-		return Super::AddDelegateInstance(FDelegate::CreateSP(InUserObjectRef, InFunc, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateSP(InUserObjectRef, InFunc, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 
 	/**
@@ -886,12 +921,16 @@ public:
 	{
 		static_assert(!std::is_const_v<UserClass>, "Attempting to bind a delegate with a const object pointer and non-const member function.");
 
-		return Super::AddDelegateInstance(FDelegate::CreateSP(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateSP(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 	template <typename UserClass, typename... VarTypes>
 	inline FDelegateHandle AddSP(const UserClass* InUserObject, typename TMemFunPtrType<true, UserClass, void (ParamTypes..., std::decay_t<VarTypes>...)>::Type InFunc, VarTypes&&... Vars)
 	{
-		return Super::AddDelegateInstance(FDelegate::CreateSP(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateSP(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 
 	/**
@@ -907,12 +946,16 @@ public:
 	{
 		static_assert(!std::is_const_v<UserClass>, "Attempting to bind a delegate with a const object pointer and non-const member function.");
 
-		return Super::AddDelegateInstance(FDelegate::CreateThreadSafeSP(InUserObjectRef, InFunc, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateThreadSafeSP(InUserObjectRef, InFunc, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 	template <typename UserClass, typename... VarTypes>
 	inline FDelegateHandle AddThreadSafeSP(const TSharedRef<UserClass, ESPMode::ThreadSafe>& InUserObjectRef, typename TMemFunPtrType<true, UserClass, void (ParamTypes..., std::decay_t<VarTypes>...)>::Type InFunc, VarTypes&&... Vars)
 	{
-		return Super::AddDelegateInstance(FDelegate::CreateThreadSafeSP(InUserObjectRef, InFunc, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateThreadSafeSP(InUserObjectRef, InFunc, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 
 	/**
@@ -930,12 +973,16 @@ public:
 	{
 		static_assert(!std::is_const_v<UserClass>, "Attempting to bind a delegate with a const object pointer and non-const member function.");
 
-		return Super::AddDelegateInstance(FDelegate::CreateThreadSafeSP(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateThreadSafeSP(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 	template <typename UserClass, typename... VarTypes>
 	inline FDelegateHandle AddThreadSafeSP(const UserClass* InUserObject, typename TMemFunPtrType<true, UserClass, void (ParamTypes..., std::decay_t<VarTypes>...)>::Type InFunc, VarTypes&&... Vars)
 	{
-		return Super::AddDelegateInstance(FDelegate::CreateThreadSafeSP(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateThreadSafeSP(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 
 	/**
@@ -949,12 +996,16 @@ public:
 	template <typename UObjectTemplate, typename... VarTypes>
 	inline FDelegateHandle AddUFunction(UObjectTemplate* InUserObject, const FName& InFunctionName, VarTypes&&... Vars)
 	{
-		return Super::AddDelegateInstance(FDelegate::CreateUFunction(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateUFunction(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 	template <typename UObjectTemplate, typename... VarTypes>
 	inline FDelegateHandle AddUFunction(TObjectPtr<UObjectTemplate> InUserObject, const FName& InFunctionName, VarTypes&&... Vars)
 	{
-		return Super::AddDelegateInstance(FDelegate::CreateUFunction(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateUFunction(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 
 	/**
@@ -970,24 +1021,32 @@ public:
 	{
 		static_assert(!std::is_const_v<UserClass>, "Attempting to bind a delegate with a const object pointer and non-const member function.");
 
-		return Super::AddDelegateInstance(FDelegate::CreateUObject(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateUObject(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 	template <typename UserClass, typename... VarTypes>
 	inline FDelegateHandle AddUObject(const UserClass* InUserObject, typename TMemFunPtrType<true, UserClass, void (ParamTypes..., std::decay_t<VarTypes>...)>::Type InFunc, VarTypes&&... Vars)
 	{
-		return Super::AddDelegateInstance(FDelegate::CreateUObject(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateUObject(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 	template <typename UserClass, typename... VarTypes>
 	inline FDelegateHandle AddUObject(TObjectPtr<UserClass> InUserObject, typename TMemFunPtrType<false, UserClass, void (ParamTypes..., std::decay_t<VarTypes>...)>::Type InFunc, VarTypes&&... Vars)
 	{
 		static_assert(!std::is_const_v<UserClass>, "Attempting to bind a delegate with a const object pointer and non-const member function.");
 
-		return Super::AddDelegateInstance(FDelegate::CreateUObject(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateUObject(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 	template <typename UserClass, typename... VarTypes>
 	inline FDelegateHandle AddUObject(TObjectPtr<UserClass> InUserObject, typename TMemFunPtrType<true, UserClass, void (ParamTypes..., std::decay_t<VarTypes>...)>::Type InFunc, VarTypes&&... Vars)
 	{
-		return Super::AddDelegateInstance(FDelegate::CreateUObject(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		FDelegateHandle Handle = Super::AddDelegateInstance(FDelegate::CreateUObject(InUserObject, InFunc, Forward<VarTypes>(Vars)...));
+		UE_REGISTER_MULTICAST_INSTANCE(Handle);
+		return Handle;
 	}
 
 public:
@@ -1084,39 +1143,84 @@ template <typename DelegateSignature>
 using TTSMulticastDelegate = TMulticastDelegate<DelegateSignature, FDefaultTSDelegateUserPolicy>;
 
 
+template <typename FuncType, typename ThreadSafetyMode = FNotThreadSafeDelegateMode>
+class TDynamicMulticastDelegate;
+
+template <typename MulticastDelegate, typename OwningClass, typename DelegateInfoClass>
+struct TSparseDynamicDelegate;
+
 /**
  * Dynamic delegate template class (UObject-based, serializable).  You'll use the various DECLARE_DYNAMIC_DELEGATE
  * macros to create the actual delegate type, templated to the function signature the delegate is compatible with.
  * Then, you can create an instance of that class when you want to assign functions to the delegate.
  */
-template <typename ThreadSafetyMode, typename RetValType, typename... ParamTypes>
-class TBaseDynamicDelegate : public TScriptDelegate<ThreadSafetyMode>
+template <typename FuncType, typename ThreadSafetyMode = FNotThreadSafeDelegateMode>
+class TDynamicDelegate;
+
+template <typename RetValType, typename... ParamTypes, typename ThreadSafetyMode>
+class TDynamicDelegate<RetValType(ParamTypes...), ThreadSafetyMode> : public TScriptDelegate<ThreadSafetyMode>
 {
+	template <typename, typename>
+	friend class TDynamicMulticastDelegate;
+
+	/** Sparse version of TDynamicDelegate */
+	template <typename, typename, typename>
+	friend struct TSparseDynamicDelegate;
+
 public:
 	/**
 	 * Default constructor
 	 */
-	TBaseDynamicDelegate() { }
+	TDynamicDelegate()
+	{
+	}
 
 	/**
 	 * Construction from an FScriptDelegate must be explicit.  This is really only used by UObject system internals.
 	 *
 	 * @param	InScriptDelegate	The delegate to construct from by copying
 	 */
-	explicit TBaseDynamicDelegate( const TScriptDelegate<ThreadSafetyMode>& InScriptDelegate )
-		: TScriptDelegate<ThreadSafetyMode>( InScriptDelegate )
-	{ }
+	explicit TDynamicDelegate(const TScriptDelegate<ThreadSafetyMode>& InScriptDelegate)
+		: TScriptDelegate<ThreadSafetyMode>(InScriptDelegate)
+	{
+	}
 
 	/**
 	 * Templated helper class to define a typedef for user's method pointer, then used below
 	 */
-	template< class UserClass >
-	class TMethodPtrResolver
+	template <bool bConst, typename UserClass, typename... VarTypes>
+	struct TMethodPtrResolver
 	{
-	public:
-		typedef RetValType (UserClass::*FMethodPtr)(ParamTypes... Params);
+		// The decay_t means that captured payloads will need to be passed by value, including things like FString.  Will need a mapping for that.
+		using FMethodPtr = std::conditional_t<
+			bConst,
+			RetValType(UserClass::*)(ParamTypes... Params, std::decay_t<VarTypes>...) const,
+			RetValType(UserClass::*)(ParamTypes... Params, std::decay_t<VarTypes>...)
+		>;
 	};
 
+private:
+	template <typename UserClass, typename... VarTypes>
+	void BindDynamicImpl(const UserClass* InUserObject, FName InFunctionName, VarTypes&&... Vars)
+	{
+		static_assert(UE_USE_DYNAMIC_DELEGATE_PAYLOADS || sizeof...(VarTypes) == 0, "Payload support for dynamic delegates is disabled");
+
+		check(InUserObject);
+
+		// NOTE: If you hit a compile error on the following line, it means you're trying to use a non-UObject type
+		//       with this delegate, which is not supported
+		const UObject* UserObject = Cast<UObject>(InUserObject);
+
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		this->template BindProtected<RetValType(ParamTypes..., std::decay_t<VarTypes>...)>(UserObject, InFunctionName, Forward<VarTypes>(Vars)...);
+#else
+		this->BindProtected(UserObject, InFunctionName, Forward<VarTypes>(Vars)...);
+#endif
+
+		ensureMsgf(this->IsBound(), TEXT("Unable to bind delegate to '%s' (function might not be marked as a UFUNCTION or object may be pending kill)"), *InFunctionName.ToString());
+	}
+
+public:
 	/**
 	 * Binds a UObject instance and a UObject method address to this delegate.
 	 *
@@ -1126,32 +1230,51 @@ public:
 	 *
 	 * NOTE:  Do not call this function directly.  Instead, call BindDynamic() which is a macro proxy function that
 	 *        automatically sets the function name string for the caller.
+	 *
+	 * NOTE:  We're not actually using the incoming method pointer.  We simply require it for type-safety reasons.
 	 */
-	template< class UserClass >
-	void __Internal_BindDynamic( UserClass* InUserObject, typename TMethodPtrResolver< UserClass >::FMethodPtr InMethodPtr, FName InFunctionName )
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_BindDynamic(UserClass* InUserObject, typename TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		check( InUserObject != nullptr && InMethodPtr != nullptr );
-
-		// NOTE: We're not actually storing the incoming method pointer or calling it.  We simply require it for type-safety reasons.
-
-		// NOTE: If you hit a compile error on the following line, it means you're trying to use a non-UObject type
-		//       with this delegate, which is not supported
-		this->Object = Cast<UObject>(InUserObject);
-
-		// Store the function name.  The incoming function name was generated by a macro and includes the method's class name.
-		this->FunctionName = InFunctionName;
-
-		ensureMsgf(this->IsBound(), TEXT("Unable to bind delegate to '%s' (function might not be marked as a UFUNCTION or object may be pending kill)"), *InFunctionName.ToString());
+		UE_STATIC_DEPRECATE(5.8, std::is_const_v<UserClass>, "Binding a delegate with a const object pointer and non-const function is deprecated.");
+		this->BindDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template< class UserClass >
-	void __Internal_BindDynamic( TObjectPtr<UserClass> InUserObject, typename TMethodPtrResolver< UserClass >::FMethodPtr InMethodPtr, FName InFunctionName )
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_BindDynamic(TObjectPtr<UserClass> InUserObject, typename TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		__Internal_BindDynamic(ToRawPtr(InUserObject), InMethodPtr, InFunctionName);
+		UE_STATIC_DEPRECATE(5.8, std::is_const_v<UserClass>, "Binding a delegate with a const object pointer and non-const function is deprecated.");
+		this->BindDynamicImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
+	}
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_BindDynamic(UserClass* InUserObject, typename TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
+	{
+		this->BindDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
+	}
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_BindDynamic(TObjectPtr<UserClass> InUserObject, typename TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
+	{
+		this->BindDynamicImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 	}
 
-	// NOTE:  Execute() method must be defined in derived classes
+	/** Execute the delegate.  If the function pointer is not valid, an error will occur. */
+	inline RetValType Execute(UE::Core::Private::TDelegateCallTraits_T<ParamTypes>... Params) const
+	{
+		/* Verify that the user object is still valid.  We only have a weak reference to it. */
+		checkSlow(this->IsBound());
+		return UE::Core::Private::TDelegateFunctionWrapper<RetValType, UE::Core::Private::TDelegateCallTraits_T<ParamTypes>...>::CallWrapper(*this, Params...);
+	}
 
-	// NOTE:  ExecuteIfBound() method must be defined in derived classes
+	/** Execute the delegate, but only if the function pointer is still valid */
+	inline bool ExecuteIfBound(UE::Core::Private::TDelegateCallTraits_T<ParamTypes>... Params) const
+		requires (UE::CVoid<RetValType>)
+	{
+		if (this->IsBound())
+		{
+			UE::Core::Private::TDelegateFunctionWrapper<RetValType, UE::Core::Private::TDelegateCallTraits_T<ParamTypes>...>::CallWrapper(*this, Params...);
+			return true;
+		}
+		return false;
+	}
 };
 
 
@@ -1161,27 +1284,41 @@ public:
  * signature the delegate is compatible with.   Then, you can create an instance of that class when you
  * want to assign functions to the delegate.
  */
-template <typename ThreadSafetyMode, typename RetValType, typename... ParamTypes>
-class TBaseDynamicMulticastDelegate : public TMulticastScriptDelegate<ThreadSafetyMode>
+template <typename RetValType, typename... ParamTypes, typename ThreadSafetyMode>
+class TDynamicMulticastDelegate<RetValType(ParamTypes...), ThreadSafetyMode> : public TMulticastScriptDelegate<ThreadSafetyMode>
 {
 public:
 	/** The actual single-cast delegate class for this multi-cast delegate */
-	typedef TBaseDynamicDelegate<ThreadSafetyMode, RetValType, ParamTypes...> FDelegate;
+	using FDelegate = TDynamicDelegate<RetValType(ParamTypes...), ThreadSafetyMode>;
 
 	/**
 	 * Default constructor
 	 */
-	TBaseDynamicMulticastDelegate() { }
+	TDynamicMulticastDelegate()
+	{
+	}
 
 	/**
 	 * Construction from an FMulticastScriptDelegate must be explicit.  This is really only used by UObject system internals.
 	 *
 	 * @param	InScriptDelegate	The delegate to construct from by copying
 	 */
-	explicit TBaseDynamicMulticastDelegate( const TMulticastScriptDelegate<ThreadSafetyMode>& InMulticastScriptDelegate )
-		: TMulticastScriptDelegate<ThreadSafetyMode>( InMulticastScriptDelegate )
-	{ }
+	explicit TDynamicMulticastDelegate(const TMulticastScriptDelegate<ThreadSafetyMode>& InMulticastScriptDelegate)
+		: TMulticastScriptDelegate<ThreadSafetyMode>(InMulticastScriptDelegate)
+	{
+	}
 
+private:
+	template <typename UserClass, typename... VarTypes>
+	bool IsAlreadyBoundImpl(const UserClass* InUserObject, FName InFunctionName, VarTypes&&... Vars) const
+	{
+		static_assert(UE_USE_DYNAMIC_DELEGATE_PAYLOADS || sizeof...(VarTypes) == 0, "Payload support for dynamic delegates is disabled");
+
+		check(InUserObject);
+		return this->Contains(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
+	}
+
+public:
 	/**
 	 * Tests if a UObject instance and a UObject method address pair are already bound to this multi-cast delegate.
 	 *
@@ -1192,22 +1329,45 @@ public:
 	 *
 	 * NOTE:  Do not call this function directly.  Instead, call IsAlreadyBound() which is a macro proxy function that
 	 *        automatically sets the function name string for the caller.
+	 *
+	 * NOTE:  We're not actually using the incoming method pointer.  We simply require it for type-safety reasons.
 	 */
-	template< class UserClass >
-	bool __Internal_IsAlreadyBound( UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver< UserClass >::FMethodPtr InMethodPtr, FName InFunctionName ) const
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE bool __Internal_IsAlreadyBound(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars) const
 	{
-		check( InUserObject != nullptr && InMethodPtr != nullptr );
-
-		// NOTE: We're not actually using the incoming method pointer or calling it.  We simply require it for type-safety reasons.
-
-		return this->Contains( InUserObject, InFunctionName );
+		return this->IsAlreadyBoundImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template< class UserClass >
-	bool __Internal_IsAlreadyBound( TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver< UserClass >::FMethodPtr InMethodPtr, FName InFunctionName ) const
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE bool __Internal_IsAlreadyBound(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars) const
 	{
-		return __Internal_IsAlreadyBound(ToRawPtr(InUserObject), InMethodPtr, InFunctionName);
+		return this->IsAlreadyBoundImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
+	}
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE bool __Internal_IsAlreadyBound(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars) const
+	{
+		return this->IsAlreadyBoundImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
+	}
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE bool __Internal_IsAlreadyBound(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars) const
+	{
+		return this->IsAlreadyBoundImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 	}
 
+private:
+	template <typename UserClass, typename... VarTypes>
+	void AddDynamicImpl(const UserClass* InUserObject, FName InFunctionName, VarTypes&&... Vars)
+	{
+		static_assert(UE_USE_DYNAMIC_DELEGATE_PAYLOADS || sizeof...(VarTypes) == 0, "Payload support for dynamic delegates is disabled");
+
+		check(InUserObject);
+
+		FDelegate NewDelegate;
+		NewDelegate.BindDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
+
+		this->Add(NewDelegate);
+	}
+
+public:
 	/**
 	 * Binds a UObject instance and a UObject method address to this multi-cast delegate.
 	 *
@@ -1217,25 +1377,47 @@ public:
 	 *
 	 * NOTE:  Do not call this function directly.  Instead, call AddDynamic() which is a macro proxy function that
 	 *        automatically sets the function name string for the caller.
+	 *
+	 * NOTE:  We're not actually using the incoming method pointer.  We simply require it for type-safety reasons.
 	 */
-	template< class UserClass >
-	void __Internal_AddDynamic( UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver< UserClass >::FMethodPtr InMethodPtr, FName InFunctionName )
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_AddDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		check( InUserObject != nullptr && InMethodPtr != nullptr );
+		UE_STATIC_DEPRECATE(5.8, std::is_const_v<UserClass>, "Binding a delegate with a const object pointer and non-const function is deprecated.");
+		this->AddDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
+	}
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_AddDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
+	{
+		UE_STATIC_DEPRECATE(5.8, std::is_const_v<UserClass>, "Binding a delegate with a const object pointer and non-const function is deprecated.");
+		this->AddDynamicImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
+	}
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_AddDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
+	{
+		this->AddDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
+	}
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_AddDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
+	{
+		this->AddDynamicImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
+	}
 
-		// NOTE: We're not actually storing the incoming method pointer or calling it.  We simply require it for type-safety reasons.
+private:
+	template <typename UserClass, typename... VarTypes>
+	void AddUniqueDynamicImpl(const UserClass* InUserObject, FName InFunctionName, VarTypes&&... Vars)
+	{
+		static_assert(UE_USE_DYNAMIC_DELEGATE_PAYLOADS || sizeof...(VarTypes) == 0, "Payload support for dynamic delegates is disabled");
+
+		check(InUserObject);
 
 		FDelegate NewDelegate;
-		NewDelegate.__Internal_BindDynamic( InUserObject, InMethodPtr, InFunctionName );
+		NewDelegate.BindDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 
-		this->Add( NewDelegate );
-	}
-	template< class UserClass >
-	void __Internal_AddDynamic( TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver< UserClass >::FMethodPtr InMethodPtr, FName InFunctionName )
-	{
-		__Internal_AddDynamic(ToRawPtr(InUserObject), InMethodPtr, InFunctionName);
+		this->AddUnique(NewDelegate);
 	}
 
+public:
 	/**
 	 * Binds a UObject instance and a UObject method address to this multi-cast delegate, but only if it hasn't been bound before.
 	 *
@@ -1245,25 +1427,44 @@ public:
 	 *
 	 * NOTE:  Do not call this function directly.  Instead, call AddUniqueDynamic() which is a macro proxy function that
 	 *        automatically sets the function name string for the caller.
+	 *
+	 * NOTE:  We're not actually using the incoming method pointer.  We simply require it for type-safety reasons.
 	 */
-	template< class UserClass >
-	void __Internal_AddUniqueDynamic( UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver< UserClass >::FMethodPtr InMethodPtr, FName InFunctionName )
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_AddUniqueDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		check( InUserObject != nullptr && InMethodPtr != nullptr );
-
-		// NOTE: We're not actually storing the incoming method pointer or calling it.  We simply require it for type-safety reasons.
-
-		FDelegate NewDelegate;
-		NewDelegate.__Internal_BindDynamic( InUserObject, InMethodPtr, InFunctionName );
-
-		this->AddUnique( NewDelegate );
+		UE_STATIC_DEPRECATE(5.8, std::is_const_v<UserClass>, "Binding a delegate with a const object pointer and non-const function is deprecated.");
+		this->AddUniqueDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template< class UserClass >
-	void __Internal_AddUniqueDynamic( TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver< UserClass >::FMethodPtr InMethodPtr, FName InFunctionName )
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_AddUniqueDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		__Internal_AddUniqueDynamic(ToRawPtr(InUserObject), InMethodPtr, InFunctionName);
+		UE_STATIC_DEPRECATE(5.8, std::is_const_v<UserClass>, "Binding a delegate with a const object pointer and non-const function is deprecated.");
+		this->AddUniqueDynamicImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
+	}
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_AddUniqueDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
+	{
+		this->AddUniqueDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
+	}
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_AddUniqueDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
+	{
+		this->AddUniqueDynamicImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 	}
 
+private:
+	template <typename UserClass, typename... VarTypes>
+	void RemoveDynamicImpl(const UserClass* InUserObject, FName InFunctionName, VarTypes&&... Vars)
+	{
+		static_assert(UE_USE_DYNAMIC_DELEGATE_PAYLOADS || sizeof...(VarTypes) == 0, "Payload support for dynamic delegates is disabled");
+
+		check(InUserObject);
+
+		this->Remove(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
+	}
+
+public:
 	/**
 	 * Unbinds a UObject instance and a UObject method address from this multi-cast delegate.
 	 *
@@ -1273,28 +1474,36 @@ public:
 	 *
 	 * NOTE:  Do not call this function directly.  Instead, call RemoveDynamic() which is a macro proxy function that
 	 *        automatically sets the function name string for the caller.
+	 *
+	 * NOTE:  We're not actually using the incoming method pointer.  We simply require it for type-safety reasons.
 	 */
-	template< class UserClass >
-	void __Internal_RemoveDynamic( UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver< UserClass >::FMethodPtr InMethodPtr, FName InFunctionName )
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_RemoveDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		check( InUserObject != nullptr && InMethodPtr != nullptr );
-
-		// NOTE: We're not actually storing the incoming method pointer or calling it.  We simply require it for type-safety reasons.
-
-		this->Remove( InUserObject, InFunctionName );
+		this->RemoveDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template< class UserClass >
-	void __Internal_RemoveDynamic( TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver< UserClass >::FMethodPtr InMethodPtr, FName InFunctionName )
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_RemoveDynamic( TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass, VarTypes&&...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		__Internal_RemoveDynamic(ToRawPtr(InUserObject), InMethodPtr, InFunctionName);
+		this->RemoveDynamicImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
+	}
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_RemoveDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
+	{
+		this->RemoveDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
+	}
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_RemoveDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass, VarTypes&&...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
+	{
+		this->RemoveDynamicImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 	}
 
-	// NOTE:  Broadcast() method must be defined in derived classes
+	/** Broadcasts this delegate to all bound objects, except to those that may have expired */
+	inline void Broadcast(UE::Core::Private::TDelegateCallTraits_T<ParamTypes>... Params) const
+	{
+		UE::Core::Private::TDelegateFunctionWrapper<RetValType, UE::Core::Private::TDelegateCallTraits_T<ParamTypes>...>::CallWrapper(*this, Params...);
+	}
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Misc/Crc.h"
-#endif
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "Templates/IsConst.h"

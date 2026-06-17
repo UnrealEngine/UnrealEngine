@@ -111,4 +111,4 @@ namespace UE::Mass
 		}
 		return true;
 	}
-}
+} // namespace UE::Mass

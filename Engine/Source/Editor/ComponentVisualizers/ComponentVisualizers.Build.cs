@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class ComponentVisualizers : ModuleRules
 {
 	public ComponentVisualizers(ReadOnlyTargetRules Target) : base(Target)

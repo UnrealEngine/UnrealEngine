@@ -13,16 +13,17 @@
 #include "Interfaces/Interface_PostProcessVolume.h"
 #include "Math/MirrorMatrix.h"
 #include "PrimitiveComponentId.h"
-#include "RendererInterface.h"
 #include "RenderResource.h"
 #include "SceneViewOwner.h"
 #include "ShowFlags.h"
 #include "StereoRendering.h"
 #include "StereoRenderUtils.h"
+#include "ShaderParameterMacros.h"
 
 #define MAX_PHYSICS_FIELD_TARGETS 32
 
 class FSceneView;
+class FSceneInterface;
 class FSceneViewFamily;
 class FSceneViewStateInterface;
 class FViewElementDrawer;
@@ -41,7 +42,7 @@ namespace UE::Renderer::Private
 {
 
 class ITemporalUpscaler;
-
+class IMegaFilters;
 }
 
 class FRenderTarget;
@@ -188,6 +189,7 @@ struct FSceneViewInitOptions : public FSceneViewProjectionData
 	FLinearColor BackgroundColor;
 	FLinearColor OverlayColor;
 	FLinearColor ColorScale;
+	FLinearColor SkylightScale;
 
 	/** For stereoscopic rendering, whether or not this is a full pass, or a primary / secondary pass */
 	EStereoscopicPass StereoPass;
@@ -281,6 +283,7 @@ struct FSceneViewInitOptions : public FSceneViewProjectionData
 		, BackgroundColor(FLinearColor::Transparent)
 		, OverlayColor(FLinearColor::Transparent)
 		, ColorScale(FLinearColor::White)
+		, SkylightScale(FLinearColor::White)
 		, StereoPass(EStereoscopicPass::eSSP_FULL)
 		, StereoViewIndex(INDEX_NONE)
 		, WorldToMetersScale(100.f)
@@ -318,7 +321,7 @@ struct FViewMatrices
 	struct FMinimalInitializer
 	{
 		FMatrix ViewRotationMatrix = FMatrix::Identity;
-		FMatrix ProjectionMatrix = FMatrix::Identity;
+		FMatrix ProjectionMatrix = FMatrix::Identity; // ViewToClip
 		FVector ViewOrigin = FVector::ZeroVector;
 		FIntRect ConstrainedViewRect = FIntRect(0, 0, 0, 0);
 		FVector CameraToViewTarget = FVector::ZeroVector;
@@ -328,22 +331,23 @@ struct FViewMatrices
 
 	FViewMatrices()
 	{
-		ProjectionMatrix.SetIdentity();
-		ProjectionNoAAMatrix.SetIdentity();
-		InvProjectionMatrix.SetIdentity();
-		ViewMatrix.SetIdentity();
-		InvViewMatrix.SetIdentity();
-		ViewProjectionMatrix.SetIdentity();
-		InvViewProjectionMatrix.SetIdentity();
+		ViewToClip.SetIdentity();
+		ViewToClipNoAA.SetIdentity();
+		ClipToView.SetIdentity();
+		WorldToView.SetIdentity();
+		ViewToWorld.SetIdentity();
+		WorldToClip.SetIdentity();
+		ClipToWorld.SetIdentity();
 		HMDViewMatrixNoRoll.SetIdentity();
 		TranslatedViewMatrix.SetIdentity();
 		InvTranslatedViewMatrix.SetIdentity();
 		OverriddenTranslatedViewMatrix.SetIdentity();
 		OverriddenInvTranslatedViewMatrix.SetIdentity();
-		TranslatedViewProjectionMatrix.SetIdentity();
-		InvTranslatedViewProjectionMatrix.SetIdentity();
+		TranslatedWorldToClip.SetIdentity();
+		ClipToTranslatedWorld.SetIdentity();
 		ScreenToClipMatrix.SetIdentity();
-		FirstPersonTransform.SetIdentity();
+		WorldToFirstPerson.SetIdentity();
+		FirstPersonToWorld.SetIdentity();
 		PreViewTranslation = FVector::ZeroVector;
 		ViewOrigin = FVector::ZeroVector;
 		CameraToViewTarget = FVector::ZeroVector;
@@ -353,26 +357,26 @@ struct FViewMatrices
 	}
 
 	ENGINE_API FViewMatrices(const FMinimalInitializer& Initializer);
+
 	ENGINE_API FViewMatrices(const FSceneViewInitOptions& InitOptions);
 
 private:
-
 	void Init(const FMinimalInitializer& Initializer);
 
-	/** ViewToClip : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. */
-	FMatrix		ProjectionMatrix;
-	/** ViewToClipNoAA : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. Don't apply any AA jitter */
-	FMatrix		ProjectionNoAAMatrix;
-	/** ClipToView : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. */
-	FMatrix		InvProjectionMatrix;
-	// WorldToView..
-	FMatrix		ViewMatrix;
-	// ViewToWorld..
-	FMatrix		InvViewMatrix;
-	// WorldToClip : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. */
-	FMatrix		ViewProjectionMatrix;
-	// ClipToWorld : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. */
-	FMatrix		InvViewProjectionMatrix;
+	/** ProjectionMatrix : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. */
+	FMatrix		ViewToClip;
+	/** ProjectionNoAAMatrix : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. Don't apply any AA jitter */
+	FMatrix		ViewToClipNoAA;
+	/** InvProjectionMatrix : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. */
+	FMatrix		ClipToView;
+	// ViewMatrix..
+	FMatrix		WorldToView;
+	// InvViewMatrix..
+	FMatrix		ViewToWorld;
+	// ViewProjectionMatrix : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. */
+	FMatrix		WorldToClip;
+	// InvViewProjectionMatrix : UE projection matrix projects such that clip space Z=1 is the near plane, and Z=0 is the infinite far plane. */
+	FMatrix		ClipToWorld;
 	// HMD WorldToView with roll removed
 	FMatrix		HMDViewMatrixNoRoll;
 	/** WorldToView with PreViewTranslation. */
@@ -383,14 +387,16 @@ private:
 	FMatrix		OverriddenTranslatedViewMatrix;
 	/** ViewToWorld with PreViewTranslation. */
 	FMatrix		OverriddenInvTranslatedViewMatrix;
-	/** The view-projection transform, starting from world-space points translated by -ViewOrigin. */
-	FMatrix		TranslatedViewProjectionMatrix;
-	/** The inverse view-projection transform, ending with world-space points translated by -ViewOrigin. */
-	FMatrix		InvTranslatedViewProjectionMatrix;
+	/** TranslatedViewProjectionMatrix: The view-projection transform, starting from world-space points translated by -ViewOrigin. */
+	FMatrix		TranslatedWorldToClip;
+	/** InvTranslatedViewProjectionMatrix: The inverse view-projection transform, ending with world-space points translated by -ViewOrigin. */
+	FMatrix		ClipToTranslatedWorld;
 	/** The screen to clip matrix (defined depending on whether this is a perspective or ortho projection view)*/
 	FMatrix		ScreenToClipMatrix;
-	/** Scale and shear to avoid first person primitives to clip with the scene and to achieve a first person specific FOV. */
-	FMatrix		FirstPersonTransform;
+	/** Scale and shear to avoid first person primitives to clip with the scene and to achieve a first person specific FOV. Transforms from world space to first person "space". */
+	FMatrix		WorldToFirstPerson;
+	/** Inverse FirstPersonTransform. Transforms from first person "space" to world space. */
+	FMatrix		FirstPersonToWorld;
 	/** The translation to apply to the world before TranslatedViewProjectionMatrix. Usually it is -ViewOrigin but with rereflections this can differ */
 	FVector		PreViewTranslation;
 	/** The camera/viewport location in world space */
@@ -430,39 +436,39 @@ public:
 
 	void UpdatePlanarReflectionViewMatrix(const FSceneView& SourceView, const FMirrorMatrix& MirrorMatrix);
 
-	inline const FMatrix& GetProjectionMatrix() const
+	const FMatrix& GetViewToClip() const
 	{
-		return ProjectionMatrix;
+		return ViewToClip;
 	}
 
-	inline const FMatrix& GetProjectionNoAAMatrix() const
+	const FMatrix& GetViewToClipNoAA() const
 	{
-		return ProjectionNoAAMatrix;
+		return ViewToClipNoAA;
 	}
 
-	inline const FMatrix& GetInvProjectionMatrix() const
+	const FMatrix& GetClipToView() const
 	{
-		return InvProjectionMatrix;
+		return ClipToView;
 	}
 
-	inline const FMatrix& GetViewMatrix() const
+	const FMatrix& GetWorldToView() const
 	{
-		return ViewMatrix;
+		return WorldToView;
 	}
 
-	inline const FMatrix& GetInvViewMatrix() const
+	const FMatrix& GetViewToWorld() const
 	{
-		return InvViewMatrix;
+		return ViewToWorld;
 	}
 
-	inline const FMatrix& GetViewProjectionMatrix() const
+	const FMatrix& GetWorldToClip() const
 	{
-		return ViewProjectionMatrix;
+		return WorldToClip;
 	}
 
-	inline const FMatrix& GetInvViewProjectionMatrix() const
+	const FMatrix& GetClipToWorld() const
 	{
-		return InvViewProjectionMatrix;
+		return ClipToWorld;
 	}
 	
 	inline const FMatrix& GetHMDViewMatrixNoRoll() const
@@ -490,14 +496,14 @@ public:
 		return OverriddenInvTranslatedViewMatrix;
 	}
 
-	inline const FMatrix& GetTranslatedViewProjectionMatrix() const
+	const FMatrix& GetTranslatedWorldToClip() const
 	{
-		return TranslatedViewProjectionMatrix;
+		return TranslatedWorldToClip;
 	}
 
-	inline const FMatrix& GetInvTranslatedViewProjectionMatrix() const
+	const FMatrix& GetClipToTranslatedWorld() const
 	{
-		return InvTranslatedViewProjectionMatrix;
+		return ClipToTranslatedWorld;
 	}
 
 	inline const FMatrix& GetScreenToClipMatrix() const
@@ -505,10 +511,38 @@ public:
 		return ScreenToClipMatrix;
 	}
 
-	inline const FMatrix& GetFirstPersonTransform() const
+	const FMatrix& GetWorldToFirstPerson() const
 	{
-		return FirstPersonTransform;
+		return WorldToFirstPerson;
 	}
+
+	const FMatrix& GetFirstPersonToWorld() const
+	{
+		return FirstPersonToWorld;
+	}
+
+	UE_DEPRECATED(5.8, "Use GetViewToClip() instead")
+	inline const FMatrix& GetProjectionMatrix()						const { return GetViewToClip(); }	
+	UE_DEPRECATED(5.8, "Use GetViewToClipNoAA() instead")
+	inline const FMatrix& GetProjectionNoAAMatrix() 				const { return GetViewToClipNoAA(); }	
+	UE_DEPRECATED(5.8, "Use GetClipToView() instead")
+	inline const FMatrix& GetInvProjectionMatrix() 					const { return GetClipToView(); }	
+	UE_DEPRECATED(5.8, "Use GetWorldToView() instead")
+	inline const FMatrix& GetViewMatrix() 							const { return GetWorldToView(); }	
+	UE_DEPRECATED(5.8, "Use GetViewToWorld() instead")
+	inline const FMatrix& GetInvViewMatrix() 						const { return GetViewToWorld(); }
+	UE_DEPRECATED(5.8, "Use GetWorldToClip() instead")
+	inline const FMatrix& GetViewProjectionMatrix() 				const { return GetWorldToClip(); }
+	UE_DEPRECATED(5.8, "Use GetClipToWorld() instead")
+	inline const FMatrix& GetInvViewProjectionMatrix() 				const { return GetClipToWorld(); }
+	UE_DEPRECATED(5.8, "Use GetTranslatedWorldToClip() instead")
+	inline const FMatrix& GetTranslatedViewProjectionMatrix() 		const { return GetTranslatedWorldToClip(); }
+	UE_DEPRECATED(5.8, "Use GetClipToTranslatedWorld() instead")
+	inline const FMatrix& GetInvTranslatedViewProjectionMatrix()	const { return GetClipToTranslatedWorld(); }
+	UE_DEPRECATED(5.8, "Use GetWorldToFirstPerson() instead")
+	inline const FMatrix& GetFirstPersonTransform() 				const { return GetWorldToFirstPerson(); }
+	UE_DEPRECATED(5.8, "Use GetFirstPersonToWorld() instead")
+	inline const FMatrix& GetInvFirstPersonTransform() 				const { return GetFirstPersonToWorld(); }
 
 	inline float GetFirstPersonScale() const
 	{
@@ -543,7 +577,7 @@ public:
 	/** @return true:perspective, false:orthographic */
 	inline bool IsPerspectiveProjection() const
 	{
-		return ProjectionMatrix.M[3][3] < 1.0f;
+		return ViewToClip.M[3][3] < 1.0f;
 	}
 
 	inline FVector2f GetInvTanHalfFov() const
@@ -551,7 +585,7 @@ public:
 		//No concept of FOV for orthographic projection so only return perspective related values or 1.0f
 		if (IsPerspectiveProjection())
 		{
-			return FVector2f(static_cast<float>(ProjectionMatrix.M[0][0]), static_cast<float>(ProjectionMatrix.M[1][1]));
+			return FVector2f(static_cast<float>(ViewToClip.M[0][0]), static_cast<float>(ViewToClip.M[1][1]));
 		}
 		return  FVector2f(1.0f, 1.0f);
 	}
@@ -561,7 +595,7 @@ public:
 		//No concept of FOV for orthographic projection so only return perspective related values or 1.0f
 		if (IsPerspectiveProjection())
 		{
-			return FVector2f(static_cast<float>(InvProjectionMatrix.M[0][0]), static_cast<float>(InvProjectionMatrix.M[1][1]));
+			return FVector2f(static_cast<float>(ClipToView.M[0][0]), static_cast<float>(ClipToView.M[1][1]));
 		}
 		return  FVector2f(1.0f,1.0f);
 	}
@@ -572,10 +606,10 @@ public:
 		//No concept of FOV for orthographic projection so only return perspective related values or 1.0f
 		if (IsPerspectiveProjection())
 		{
-			return FVector4f(static_cast<float>(InvProjectionMatrix.M[0][0]), //ClipToView[0][0] - X axis
-							 static_cast<float>(InvProjectionMatrix.M[1][1]), //ClipToView[1][1] - Y axis
-							 static_cast<float>(ProjectionMatrix.M[0][0]), //ViewToClip[0][0] - 1/X axis
-							 static_cast<float>(ProjectionMatrix.M[1][1])); //ViewToClip[1][1] - 1/Y axis
+			return FVector4f(static_cast<float>(ClipToView.M[0][0]), //ClipToView[0][0] - X axis
+							 static_cast<float>(ClipToView.M[1][1]), //ClipToView[1][1] - Y axis
+							 static_cast<float>(ViewToClip.M[0][0]), //ViewToClip[0][0] - 1/X axis
+							 static_cast<float>(ViewToClip.M[1][1])); //ViewToClip[1][1] - 1/Y axis
 		}
 		return FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
 	}
@@ -591,7 +625,7 @@ public:
 
 	void SaveProjectionNoAAMatrix()
 	{
-		ProjectionNoAAMatrix = ProjectionMatrix;
+		ViewToClipNoAA = ViewToClip;
 	}
 
 	void HackAddTemporalAAProjectionJitter(const FVector2D& InTemporalAAProjectionJitter)
@@ -602,15 +636,15 @@ public:
 
 		if (IsPerspectiveProjection())
 		{
-			ProjectionMatrix.M[2][0] += TemporalAAProjectionJitter.X;
-			ProjectionMatrix.M[2][1] += TemporalAAProjectionJitter.Y;
+			ViewToClip.M[2][0] += TemporalAAProjectionJitter.X;
+			ViewToClip.M[2][1] += TemporalAAProjectionJitter.Y;
 		}
 		else
 		{
-			ProjectionMatrix.M[3][0] += TemporalAAProjectionJitter.X;
-			ProjectionMatrix.M[3][1] += TemporalAAProjectionJitter.Y;
+			ViewToClip.M[3][0] += TemporalAAProjectionJitter.X;
+			ViewToClip.M[3][1] += TemporalAAProjectionJitter.Y;
 		}
-		InvProjectionMatrix = InvertProjectionMatrix(ProjectionMatrix);
+		ClipToView = InvertProjectionMatrix(ViewToClip);
 
 		RecomputeDerivedMatrices();
 	}
@@ -619,15 +653,15 @@ public:
 	{
 		if (IsPerspectiveProjection())
 		{
-			ProjectionMatrix.M[2][0] -= TemporalAAProjectionJitter.X;
-			ProjectionMatrix.M[2][1] -= TemporalAAProjectionJitter.Y;
+			ViewToClip.M[2][0] -= TemporalAAProjectionJitter.X;
+			ViewToClip.M[2][1] -= TemporalAAProjectionJitter.Y;
 		}
 		else
 		{
-			ProjectionMatrix.M[3][0] -= TemporalAAProjectionJitter.X;
-			ProjectionMatrix.M[3][1] -= TemporalAAProjectionJitter.Y;
+			ViewToClip.M[3][0] -= TemporalAAProjectionJitter.X;
+			ViewToClip.M[3][1] -= TemporalAAProjectionJitter.Y;
 		}
-		InvProjectionMatrix = InvertProjectionMatrix(ProjectionMatrix);
+		ClipToView = InvertProjectionMatrix(ViewToClip);
 
 		TemporalAAProjectionJitter = FVector2D::ZeroVector;
 		RecomputeDerivedMatrices();
@@ -635,7 +669,7 @@ public:
 
 	const FMatrix ComputeProjectionNoAAMatrix() const
 	{
-		FMatrix ProjNoAAMatrix = ProjectionMatrix;
+		FMatrix ProjNoAAMatrix = ViewToClip;
 
 		if (IsPerspectiveProjection())
 		{
@@ -658,7 +692,7 @@ public:
 
 	const FMatrix ComputeViewRotationProjectionMatrix() const
 	{
-		return ViewMatrix.RemoveTranslation() * ProjectionMatrix;
+		return WorldToView.RemoveTranslation() * ViewToClip;
 	}
 	
 	const FMatrix ComputeInvProjectionNoAAMatrix() const
@@ -671,11 +705,11 @@ public:
 	{
 		if(IsPerspectiveProjection())
 		{
-			const FMatrix ClipToView = ComputeInvProjectionNoAAMatrix();
+			const FMatrix ClipToViewNoAA = ComputeInvProjectionNoAAMatrix();
 
-			FVector VCenter = FVector(ClipToView.TransformPosition(FVector(0.0, 0.0, 0.0)));
-			FVector VUp = FVector(ClipToView.TransformPosition(FVector(0.0, 1.0, 0.0)));
-			FVector VRight = FVector(ClipToView.TransformPosition(FVector(1.0, 0.0, 0.0)));
+			FVector VCenter = FVector(ClipToViewNoAA.TransformPosition(FVector(0.0, 0.0, 0.0)));
+			FVector VUp = FVector(ClipToViewNoAA.TransformPosition(FVector(0.0, 1.0, 0.0)));
+			FVector VRight = FVector(ClipToViewNoAA.TransformPosition(FVector(1.0, 0.0, 0.0)));
 
 			VCenter.Normalize();
 			VUp.Normalize();
@@ -689,14 +723,14 @@ public:
 
 	FMatrix::FReal ComputeNearPlane() const
 	{
-		return ( ProjectionMatrix.M[3][3] - ProjectionMatrix.M[3][2] ) / ( ProjectionMatrix.M[2][2] - ProjectionMatrix.M[2][3] );
+		return ( ViewToClip.M[3][3] - ViewToClip.M[3][2] ) / ( ViewToClip.M[2][2] - ViewToClip.M[2][3] );
 	}
 
 	FMatrix::FReal ComputeOrthoFarPlane() const
 	{
 		if(!IsPerspectiveProjection())
 		{
-			return ComputeNearPlane() - InvProjectionMatrix.M[2][2];
+			return ComputeNearPlane() - ClipToView.M[2][2];
 		}
 		return 0.0;
 	}
@@ -706,8 +740,8 @@ public:
 		ViewOrigin+= InOffset;
 		PreViewTranslation-= InOffset;
 	
-		ViewMatrix.SetOrigin(ViewMatrix.GetOrigin() + ViewMatrix.TransformVector(-InOffset));
-		InvViewMatrix.SetOrigin(ViewOrigin);
+		WorldToView.SetOrigin(WorldToView.GetOrigin() + WorldToView.TransformVector(-InOffset));
+		ViewToWorld.SetOrigin(ViewOrigin);
 		RecomputeDerivedMatrices();
 	}
 
@@ -715,7 +749,7 @@ public:
 	{
 		if (!IsPerspectiveProjection())
 		{
-			return  FVector2f(static_cast<float>(InvProjectionMatrix.M[0][0]) * 2.0f, static_cast<float>(InvProjectionMatrix.M[1][1]) * 2.0f);
+			return  FVector2f(static_cast<float>(ClipToView.M[0][0]) * 2.0f, static_cast<float>(ClipToView.M[1][1]) * 2.0f);
 		}
 		return FVector2f::ZeroVector;
 	}
@@ -754,12 +788,12 @@ private:
 	inline void RecomputeDerivedMatrices()
 	{
 		// Compute the view projection matrix and its inverse.
-		ViewProjectionMatrix = GetViewMatrix() * GetProjectionMatrix();
-		InvViewProjectionMatrix = GetInvProjectionMatrix() * GetInvViewMatrix();
+		WorldToClip = GetWorldToView() * GetViewToClip();
+		ClipToWorld = GetClipToView() * GetViewToWorld();
 
 		// Compute a transform from view origin centered world-space to clip space.
-		TranslatedViewProjectionMatrix = GetTranslatedViewMatrix() * GetProjectionMatrix();
-		InvTranslatedViewProjectionMatrix = GetInvProjectionMatrix() * GetInvTranslatedViewMatrix();
+		TranslatedWorldToClip = GetTranslatedViewMatrix() * GetViewToClip();
+		ClipToTranslatedWorld = GetClipToView() * GetInvTranslatedViewMatrix();
 	}
 
 	static const FMatrix InvertProjectionMatrix( const FMatrix& M )
@@ -818,6 +852,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FMobileDirectionalLightSha
 	SHADER_PARAMETER_EX(FVector4f, DirectionalLightShadowSize, EShaderPrecisionModifier::Half)
 	SHADER_PARAMETER_EX(FVector4f, DirectionalLightDistanceFadeMADAndSpecularScale, EShaderPrecisionModifier::Half) // .z is used for SpecularScale, .w is for DiffuseScale
 	SHADER_PARAMETER_EX(FVector4f, DirectionalLightShadowDistances, EShaderPrecisionModifier::Half)
+	SHADER_PARAMETER_EX(FVector4f, DirectionalLightShadowDepthRange, EShaderPrecisionModifier::Half)
 	SHADER_PARAMETER_ARRAY(FMatrix44f, DirectionalLightScreenToShadow, [MAX_MOBILE_SHADOWCASCADES])
 	SHADER_PARAMETER(uint32, DirectionalLightNumCascades)
 	SHADER_PARAMETER(uint32, DirectionalLightShadowMapChannelMask)
@@ -865,6 +900,7 @@ enum ETranslucencyVolumeCascade
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FMatrix44f, MobileMultiviewDecalTransform) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FMatrix44f, FirstPersonTransform) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FMatrix44f, PrevFirstPersonTransform) \
+	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FMatrix44f, InvFirstPersonTransform) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector3f, ViewOriginHigh) \
 	VIEW_UNIFORM_BUFFER_MEMBER_EX(FVector3f, ViewForward, EShaderPrecisionModifier::Half) \
 	VIEW_UNIFORM_BUFFER_MEMBER_EX(FVector3f, ViewUp, EShaderPrecisionModifier::Half) \
@@ -1034,6 +1070,7 @@ enum ETranslucencyVolumeCascade
 	VIEW_UNIFORM_BUFFER_MEMBER(float, ViewportScaleUI) \
 	VIEW_UNIFORM_BUFFER_MEMBER(FIntPoint, CursorPosition) \
 	VIEW_UNIFORM_BUFFER_MEMBER(float, bCheckerboardSubsurfaceProfileRendering) \
+	VIEW_UNIFORM_BUFFER_MEMBER(FVector3f, VolumetricFogGridSize) \
 	VIEW_UNIFORM_BUFFER_MEMBER(FVector3f, VolumetricFogInvGridSize) \
 	VIEW_UNIFORM_BUFFER_MEMBER(FVector3f, VolumetricFogGridZParams) \
 	VIEW_UNIFORM_BUFFER_MEMBER(FVector2f, VolumetricFogSVPosToVolumeUV) \
@@ -1070,6 +1107,8 @@ enum ETranslucencyVolumeCascade
 	VIEW_UNIFORM_BUFFER_MEMBER(FVector4f, SSProfilesTextureSizeAndInvSize) \
 	VIEW_UNIFORM_BUFFER_MEMBER(FVector4f, SSProfilesPreIntegratedTextureSizeAndInvSize) \
 	VIEW_UNIFORM_BUFFER_MEMBER(FVector4f, SpecularProfileTextureSizeAndInvSize) \
+	VIEW_UNIFORM_BUFFER_MEMBER(FVector4f, ToonProfileTextureSizeAndInvSize) \
+	VIEW_UNIFORM_BUFFER_MEMBER(FVector2f, ToonProfileDitherPatternSizeAndInvSize) \
 	VIEW_UNIFORM_BUFFER_MEMBER(FVector3f, PhysicsFieldClipmapCenter) \
 	VIEW_UNIFORM_BUFFER_MEMBER(float, PhysicsFieldClipmapDistance) \
 	VIEW_UNIFORM_BUFFER_MEMBER(int, PhysicsFieldClipmapResolution) \
@@ -1077,6 +1116,7 @@ enum ETranslucencyVolumeCascade
 	VIEW_UNIFORM_BUFFER_MEMBER(int, PhysicsFieldClipmapCount) \
 	VIEW_UNIFORM_BUFFER_MEMBER(int, PhysicsFieldTargetCount) \
 	VIEW_UNIFORM_BUFFER_MEMBER_ARRAY(FIntVector4, PhysicsFieldTargets, MAX_PHYSICS_FIELD_TARGETS) \
+	VIEW_UNIFORM_BUFFER_MEMBER_ARRAY(FIntVector4, PhysicsFieldTargetMappings, MAX_PHYSICS_FIELD_TARGETS) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(uint32, GPUSceneViewId) \
 	VIEW_UNIFORM_BUFFER_MEMBER(float, ViewResolutionFraction) \
 	VIEW_UNIFORM_BUFFER_MEMBER(float, SubSurfaceColorAsTransmittanceAtDistanceInMeters) \
@@ -1199,6 +1239,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FViewUniformShaderParamete
 	SHADER_PARAMETER(uint32, bShadingEnergyConservation)
 	SHADER_PARAMETER(uint32, bShadingEnergyPreservation)
 	SHADER_PARAMETER_TEXTURE(Texture2D<float2>, ShadingEnergyGGXSpecTexture)
+	SHADER_PARAMETER_TEXTURE(Texture2D<float4>,  ShadingEnergyGGXMaxSpecTexture)
 	SHADER_PARAMETER_TEXTURE(Texture3D<float2>, ShadingEnergyGGXGlassTexture)
 	SHADER_PARAMETER_TEXTURE(Texture2D<float2>, ShadingEnergyClothSpecTexture)
 	SHADER_PARAMETER_TEXTURE(Texture2D<float>, ShadingEnergyDiffuseTexture)
@@ -1220,6 +1261,9 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FViewUniformShaderParamete
 	// Specular Profile
 	SHADER_PARAMETER_TEXTURE(Texture2DArray, SpecularProfileTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, SpecularProfileSampler)
+	// Toon Profile texture
+	SHADER_PARAMETER_TEXTURE(Texture2DArray, ToonProfileTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, ToonProfileSampler)
 	// Water
 	SHADER_PARAMETER_SRV(Buffer<float4>, WaterIndirection)
 	SHADER_PARAMETER_SRV(Buffer<float4>, WaterData)
@@ -1240,7 +1284,11 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FViewUniformShaderParamete
 
 	SHADER_PARAMETER_UAV(RWStructuredBuffer<uint>, VTFeedbackBuffer)
 
+	// Physics Field
 	SHADER_PARAMETER_SRV(Buffer<float>, PhysicsFieldClipmapBuffer)
+	SHADER_PARAMETER_SRV(Buffer<float>, PhysicsFieldNodesParams)
+	SHADER_PARAMETER_SRV(Buffer<int>, PhysicsFieldNodesOffsets)
+	SHADER_PARAMETER_SRV(Buffer<int>, PhysicsFieldTargetsOffsets)
 
 	// Blue noise texture
 	SHADER_PARAMETER_TEXTURE(Texture2D<float>, BlueNoiseScalarTexture)
@@ -1332,7 +1380,7 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 namespace InstancedViewParametersUtils
 {
-	static void CopyIntoInstancedViewParameters(FInstancedViewUniformShaderParameters& InstancedViewParameters, const FViewUniformShaderParameters& ViewParameters, uint32 CopyViewId)
+	inline void CopyIntoInstancedViewParameters(FInstancedViewUniformShaderParameters& InstancedViewParameters, const FViewUniformShaderParameters& ViewParameters, uint32 CopyViewId)
 	{
 		VIEW_UNIFORM_BUFFER_MEMBER_TABLE
 	}
@@ -1373,7 +1421,7 @@ namespace InstancedViewParametersUtils
 namespace ViewParametersUtils
 {
 	// This only copy the base view, not any instanced view data.
-	static void CopyViewParametersOnly(FViewUniformShaderParameters& DstView, const FViewUniformShaderParameters& SrcView)
+	inline void CopyViewParametersOnly(FViewUniformShaderParameters& DstView, const FViewUniformShaderParameters& SrcView)
 	{
 		VIEW_UNIFORM_BUFFER_MEMBER_TABLE
 	}
@@ -1411,6 +1459,15 @@ enum class EViewWaterIntersection : uint8
 	InsideWater
 };
 
+enum class EColorChannelMask : int8
+{
+	All = INDEX_NONE,
+	Red = 0,
+	Green = 1,
+	Blue = 2,
+	Alpha = 3
+};
+
 // Hacky base class to avoid 8 bytes of padding after the vtable
 class FSceneViewFixLayout
 {
@@ -1442,7 +1499,7 @@ private:
 
 public:
 	FSceneViewInitOptions SceneViewInitOptions;
-
+	
 	/** The actor which is being viewed from. */
 	FSceneViewOwner ViewActor; // TODO: Rename to ViewOwner
 	 
@@ -1488,6 +1545,9 @@ public:
 	/** Color scale multiplier used during post processing */
 	FLinearColor ColorScale;
 
+	/** Color scale multiplier applied to sky light color */
+	FLinearColor SkylightScale;
+
 	/** For stereoscopic rendering, whether or not this is a full pass, or a left / right eye pass */
 	EStereoscopicPass StereoPass;
 
@@ -1529,6 +1589,9 @@ public:
 
 	/** Current Lumen visualization mode */
 	FName CurrentLumenVisualizationMode;
+
+	/** Current MegaLights visualization mode */
+	FName CurrentMegaLightsVisualizationMode;
 
 	/** Current Substrate visualization mode */
 	FName CurrentSubstrateVisualizationMode;
@@ -1667,14 +1730,40 @@ public:
 	 */
 	bool bStaticSceneOnly;
 
-	/** True if instanced stereo is enabled. */
+	/** DEPRECATED use IsInstancedStereo() instead. 
+	 * True if instanced stereo is enabled. */
 	bool bIsInstancedStereoEnabled;
 
-	/** True if multi-viewport instanced stereo rendering is enabled. */
+	/** DEPRECATED all instanced stereo is now what used to be called multi viewport.
+	 * use IsInstancedStereo() instead.
+	 * True if mobile multi-viewport is enabled. */
+	UE_DEPRECATED(5.9, "all instanced stereo is now what used to be called multi viewport. IsInstancedStereo() should be used")
 	bool bIsMultiViewportEnabled;
-
-	/** True if mobile multi-view is enabled. */
+	
+	/* True if multi-view instanced stereo rendering is enabled. */
 	bool bIsMobileMultiViewEnabled;
+
+public:
+	/** Number of views when using mobile multi view. */
+	[[nodiscard]] ENGINE_API int32 GetMultiViewCount() const;
+	
+	/** True if the view should render as an instanced stereo pass */
+	[[nodiscard]] ENGINE_API bool IsInstancedStereo() const;
+	
+	/** Whether the shaders are compiled with mobile multi view == true and thus expect texture arrays instead of a single texture */
+	[[nodiscard]] ENGINE_API bool UsesMobileMultiViewShaders() const;
+	
+	/** Whether the shaders are compiled with instanced stereo == true and thus expect a single texture and an instanced view */
+	[[nodiscard]] ENGINE_API bool UsesInstancedStereoShaders() const;
+	
+	/** Creates a texture or a texture array of the right size based on setup (texture array for mobile multi view shaders) */
+	[[nodiscard]] ENGINE_API FRDGTextureDesc CreateStereoTextureDesc(FIntPoint Size, EPixelFormat Format, FClearValueBinding Clear, ETextureCreateFlags Flags) const;
+	
+private:
+	/** Number of views for multiview scenarios. */
+	uint32 MultiViewCount = 0;
+	
+public:
 
 	/** True if we need to bind the instanced view uniform buffer parameters. */
 	bool bShouldBindInstancedViewUB;
@@ -1761,6 +1850,16 @@ public:
 	/** True if any components are selected in isolation (independent of actor selection) */
 	bool bHasSelectedComponents;
 
+	struct FPostProcessCompositePrimitiveParams
+	{
+		/** Size (in pixels) of the dithering pattern applied to occluded primitives. */
+		float OccludedDitheringPatternSize = 2.0f;
+		/** The strength of the dithering applied to occluded primitives. */
+		float OccludedDithering = 0.8f;
+		/** The brightness of occluded primitives. */
+		float OccludedBrightness = 0.7f;
+	} CompositePrimitiveParams;
+
 	/** In editor, this is used to feed rendering info back to the viewport. May be null. */
 	TSharedPtr<UE::RenderViewportFeedback::FCollector> ViewportFeedback;
 #endif
@@ -1771,6 +1870,7 @@ public:
 	 */
 	FFinalPostProcessSettings FinalPostProcessSettings;
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE
+	FName PostProcessDebugPropertyName;
 	TArray<FPostProcessSettingsDebugInfo> FinalPostProcessDebugInfo;
 #endif
 
@@ -1877,7 +1977,7 @@ public:
 	ENGINE_API FVector4 PixelToScreen(float X,float Y,float Z) const;
 
 	/** Transforms a cursor location in render target pixel coordinates into the view's screen-space, taking into account the viewport rectangle. */
-	ENGINE_API FVector4 CursorToScreen(float X, float Y, float Z) const;
+	ENGINE_API FVector4 CursorToScreen(float X, float Y, float Z, bool bClamped = true) const;
 
 	/** Transforms a point from the view's world-space into pixel coordinates relative to the view's X,Y (left, top). */
 	ENGINE_API bool WorldToPixel(const FVector& WorldPoint,FVector2D& OutPixelLocation) const;
@@ -1929,9 +2029,9 @@ public:
 	 */
 	static ENGINE_API bool ProjectWorldToScreen(const FVector& WorldPosition, const FIntRect& ViewRect, const FMatrix& ViewProjectionMatrix, FVector2D& out_ScreenPos, bool bShouldCalcOutsideViewPosition = false);
 
-	inline FVector GetViewRight() const { return ViewMatrices.GetViewMatrix().GetColumn(0); }
-	inline FVector GetViewUp() const { return ViewMatrices.GetViewMatrix().GetColumn(1); }
-	inline FVector GetViewDirection() const { return ViewMatrices.GetViewMatrix().GetColumn(2); }
+	inline FVector GetViewRight() const { return ViewMatrices.GetWorldToView().GetColumn(0); }
+	inline FVector GetViewUp() const { return ViewMatrices.GetWorldToView().GetColumn(1); }
+	inline FVector GetViewDirection() const { return ViewMatrices.GetWorldToView().GetColumn(2); }
 
 	inline const FConvexVolume* GetDynamicMeshElementsShadowCullFrustum() const { return DynamicMeshElementsShadowCullFrustum; }
 	inline void SetDynamicMeshElementsShadowCullFrustum(const FConvexVolume* InDynamicMeshElementsShadowCullFrustum) { DynamicMeshElementsShadowCullFrustum = InDynamicMeshElementsShadowCullFrustum; }
@@ -1985,7 +2085,7 @@ public:
 	 * custom layers can be combined with the existing settings
 	 * @param Weight usually 0..1 but outside range is clamped
 	 */
-	ENGINE_API void OverridePostProcessSettings(const FPostProcessSettings& Src, float Weight);
+	ENGINE_API void OverridePostProcessSettings(const FPostProcessSettings& Src, float Weight, bool bAllowBlendables = true);
 
 	/** applied global restrictions from show flags */
 	ENGINE_API void EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewInitOptions);
@@ -2007,6 +2107,7 @@ public:
 	ENGINE_API EShaderPlatform GetShaderPlatform() const;
 
 	/** True if the view should render as an instanced stereo pass */
+	UE_DEPRECATED(5.9, "IsInstancedStereoPass() is deprecated, use IsInstancedStereo() instead")
 	ENGINE_API bool IsInstancedStereoPass() const;
 
 	/** Instance factor for a stereo pass (normally 2 for ISR views, but see IStereoRendering::GetDesiredNumberOfViews()). Returns 1 for non-instanced stereo views or regular (split screen etc) views. */
@@ -2093,6 +2194,14 @@ public:
 		return EyeAdaptationViewState != nullptr;
 	}
 
+	inline bool IsRuntimeReflectionCapture() const
+	{
+		return bIsSceneCaptureCube && bIsReflectionCapture;
+	}
+
+	/** Buffer to the shader binding data used for inline raytracing - only valid when inline raytracing is enabled. */
+	virtual FRDGBufferRef GetInlineRayTracingBindingDataBuffer() const { return nullptr; }
+
 protected:
 	friend class FViewSnapshotCache;
 
@@ -2138,7 +2247,7 @@ protected:
 	 * Called by the destructor of the view family.
 	 * Can be called on game or rendering thread.
 	 */
-	virtual ~ISceneViewFamilyExtention() {};
+	virtual ~ISceneViewFamilyExtention() = default;
 
 	friend class FSceneViewFamily;
 };
@@ -2397,9 +2506,27 @@ public:
 
 	/** True if scenecolor and depth should be multiview-allocated */
 	bool bRequireMultiView;
+
+	/** Parameters for masking specific color channels for visualization */
+	struct FColorChannelMaskParams
+	{
+		/** The color channel to mask to, whose value will be output as a grayscale color */
+		EColorChannelMask ColorChannelMask = EColorChannelMask::All;
+
+		/** When true, the alpha channel is inverted when being visualized; does not effect the actual alpha value, just its visualization */
+		bool bInvertAlphaChannelMask = false;
+
+		/** Indicates that a checkerboard should be alpha blended underneath the viewport to help visualize the view's alpha */
+		bool bDrawAlphaBlendedCheckerboard = false;
+	} ChannelMaskParams;
 	
 	/** DPI scale to be used for debugging font. */
 	float DebugDPIScale = 1.0f;
+
+	/** Scale between the current rendering resolution and the final output resolution.
+	 *  Used e.g. by high-res tiled screenshot capture where individual tiles are rendered
+	 *  at a smaller resolution and composited into a larger final image */
+	float FinalResolutionScale = 1.0f;
 
 	/** Editor setting to allow designers to override the automatic expose. 0:Automatic, following indices: -4 .. +4 */
 	FExposureSettings ExposureSettings;
@@ -2570,6 +2697,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return TemporalUpscalerInterface;
 	}
 
+	inline void SetMegaFiltersInterface(UE::Renderer::Private::IMegaFilters* InMegaFiltersInterface)
+	{
+		check(InMegaFiltersInterface);
+		checkf(MegaFiltersInterface == nullptr, TEXT("View family already had mega filters assigned."));
+		MegaFiltersInterface = InMegaFiltersInterface;
+	}
+
+	inline const UE::Renderer::Private::IMegaFilters* GetMegaFiltersInterface() const
+	{
+		return MegaFiltersInterface;
+	}
+
 	inline void SetPrimarySpatialUpscalerInterface(ISpatialUpscaler* InSpatialUpscalerInterface)
 	{
 		check(InSpatialUpscalerInterface);
@@ -2609,6 +2748,7 @@ private:
 
 	/** Renderer private interfaces, automatically have same lifetime as FSceneViewFamily. */
 	UE::Renderer::Private::ITemporalUpscaler* TemporalUpscalerInterface;
+	UE::Renderer::Private::IMegaFilters* MegaFiltersInterface;
 	ISpatialUpscaler* PrimarySpatialUpscalerInterface;
 	ISpatialUpscaler* SecondarySpatialUpscalerInterface;
 
@@ -2711,3 +2851,5 @@ ENGINE_API void SetupViewRectUniformBufferParameters(FViewUniformShaderParameter
 	const FViewMatrices& InViewMatrices,
 	const FViewMatrices& InPrevViewMatrice,
 	const FSetupViewUniformParametersInputs& Inputs);
+
+ENGINE_API FVector4f CreateInvDeviceZToWorldZTransform(const FMatrix& ProjMatrix);

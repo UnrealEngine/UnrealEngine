@@ -136,6 +136,14 @@ void SOutlinerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 		UpdatePhysicalGeometry(true);
 		bRefreshPhysicalGeometry = false;
 	}
+
+	if (bWasPendingRefresh && TrackArea)
+	{
+		// Rows retired by the generation pass that just ran in STreeView::Tick may
+		// have dropped the last strong reference to their track lanes. Remove the
+		// resulting empty slots from the track area so they don't accumulate.
+		TrackArea->PurgeDeadTrackSlots();
+	}
 }
 
 TSharedPtr<FOutlinerViewModel> SOutlinerView::GetOutlinerModel() const
@@ -306,8 +314,8 @@ int32 SOutlinerView::CreateOutlinerColumnsForGroup(int32 ColumnIndex, EOutlinerC
 
 		// Keep track of how to create widgets for this column
 		// Column Generators must be defined before HeaderRow->AddColumn since AddColumn might re-generate widgets
-		ColumnGenerators.Add(ColumnName, [Column](const FCreateOutlinerColumnParams& Params, const TSharedRef<SOutlinerViewRow>& Row){
-			return Column->IsItemCompatibleWithColumn(Params)
+		ColumnGenerators.Add(ColumnName, [Column, ColumnName](const FCreateOutlinerColumnParams& Params, const TSharedRef<SOutlinerViewRow>& Row){
+			return (Params.OutlinerExtension.IsValid() && Params.OutlinerExtension->SupportsOutlinerColumn(ColumnName) && Column->IsItemCompatibleWithColumn(Params))
 				? Column->CreateColumnWidget(Params, Row)
 				: nullptr;
 		});
@@ -865,6 +873,9 @@ void SOutlinerView::Refresh()
 		return;
 	}
 
+	// Capture before GetTopLevelItems() consumes the flag
+	const bool bHierarchyChanged = Outliner->IsHierarchyInvalidated();
+
 	for (TWeakViewModelPtr<IOutlinerExtension> WeakItem : Outliner->GetTopLevelItems())
 	{
 		TViewModelPtr<IOutlinerExtension> Extension = WeakItem.Pin();
@@ -913,7 +924,22 @@ void SOutlinerView::Refresh()
 		STreeView::OnExpansionChanged.BindSP(this, &SOutlinerView::OnExpansionChanged);
 	}
 
-	RebuildList();
+	if (bHierarchyChanged)
+	{
+		// Hierarchy changed (tracks/bindings added or removed): discard all cached row widgets
+		// so that SOutlinerViewRowPanel::UpdateCells re-runs compatibility checks and generates
+		// fresh column widgets for every row. Without this, newly compatible columns (e.g. the
+		// AutoBake icon after adding a Control Rig) stay invisible until the user manually
+		// triggers a full refresh (F5 / scroll).
+		RebuildList();
+	}
+	else
+	{
+		// State-only change (mute, solo, deactivate, etc.): run an incremental generation pass
+		// that reuses existing row widgets. This keeps section widgets, keys, decoration
+		// backgrounds, and column key editors painted continuously without flickering.
+		RequestListRefresh();
+	}
 
 	for (TSharedPtr<SOutlinerView> PinnedTreeView : PinnedTreeViews)
 	{
@@ -1190,8 +1216,11 @@ TSharedPtr<STrackLane> SOutlinerView::FindOrCreateParentLane(TViewModelPtr<IOutl
 				TSharedPtr<STrackLane> TrackLane = TrackArea->FindTrackSlot(OutlinerExtItem);
 				if (!TrackLane)
 				{
-					// Add a track slot for the nested track lane parent if it doesn't already exist
-					TrackLane = SNew(STrackLane, TrackArea, OutlinerExtItem, nullptr, TrackAreaParameters, SharedThis(this));
+					// Wire up the grandparent chain so PositionParentTrackLanes can climb past this lane
+					// to ancestor lanes that own widgets like layer bars when this lane was never directly
+					// created via CreateTrackLanesForRow.
+					TSharedPtr<STrackLane> GrandparentLane = FindOrCreateParentLane(OutlinerExtItem);
+					TrackLane = SNew(STrackLane, TrackArea, OutlinerExtItem, GrandparentLane, TrackAreaParameters, SharedThis(this));
 					TrackArea->AddTrackSlot(OutlinerExtItem, TrackLane);
 				}
 

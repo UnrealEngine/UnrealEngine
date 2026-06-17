@@ -16,6 +16,7 @@
 #include "Iris/ReplicationSystem/ReplicationWriter.h"
 #include "Containers/ArrayView.h"
 #include "UObject/CoreNetTypes.h"
+#include "Net/Core/Connection/NetEnums.h"
 #include "Net/Core/NetHandle/NetHandleManager.h"
 #include "Net/Core/PropertyConditions/RepChangedPropertyTracker.h"
 #include "Net/Core/PropertyConditions/PropertyConditions.h"
@@ -70,7 +71,7 @@ void FReplicationConditionals::OnMaxInternalNetRefIndexIncreased(FInternalNetRef
 
 	for (FPerConnectionInfo& ConnectionInfo : ConnectionInfos)
 	{
-		// Resize the netobject list for valid connections
+		// Resize the ObjectConditionals list for valid connections
 		if (!ConnectionInfo.ObjectConditionals.IsEmpty())
 		{
 			ConnectionInfo.ObjectConditionals.SetNumZeroed(NewMaxInternalIndex);
@@ -103,7 +104,7 @@ void FReplicationConditionals::MarkLifeTimeConditionalsDirtyForObjectsInGroup(FN
 	const FNetObjectGroupHandle::FGroupIndexType GroupIndex = GroupHandle.GetGroupIndex();
 	if (GroupHandle.IsReservedNetObjectGroup())
 	{
-		UE_LOG(LogIris, Warning, TEXT("FReplicationConditionals::MarkLifeTimeConditionalsDirtyForObjectsInGroup - Marking reserved group dirty is not allowed. GroupIndex: %u which is not allowed."), GroupIndex);
+		UE_LOGF(LogIris, Warning, "FReplicationConditionals::MarkLifeTimeConditionalsDirtyForObjectsInGroup - Marking reserved group dirty is not allowed. GroupIndex: %u which is not allowed.", GroupIndex);
 		return;
 	}
 
@@ -125,7 +126,7 @@ bool FReplicationConditionals::SetConditionConnectionFilter(FInternalNetRefIndex
 
 	if (!ensure(Condition == EReplicationCondition::RoleAutonomous))
 	{
-		UE_LOG(LogIris, Error, TEXT("Only EReplicationCondition::RoleAutonomous supports connection filtering, got '%u'."), uint32(Condition));
+		UE_LOGF(LogIris, Error, "Only EReplicationCondition::RoleAutonomous supports connection filtering, got '%u'.", uint32(Condition));
 		return false;
 	}
 
@@ -133,7 +134,7 @@ bool FReplicationConditionals::SetConditionConnectionFilter(FInternalNetRefIndex
 	FPerObjectInfo* ObjectInfo = GetPerObjectInfo(ObjectIndex);
 	if (ObjectInfo->AutonomousConnectionId != AutonomousConnectionId)
 	{
-		UE_LOG(LogIrisConditionals, Verbose, TEXT("SetConditionConnectionFilter %s. AutonomousConnectionId: %u"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), AutonomousConnectionId);
+		UE_LOGF(LogIrisConditionals, Verbose, "SetConditionConnectionFilter %ls. AutonomousConnectionId: %u", *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), AutonomousConnectionId);
 
 		const uint32 ConnIdForBaselineInvalidation = (bEnable ? ConnectionId : ObjectInfo->AutonomousConnectionId);
 		ObjectInfo->AutonomousConnectionId = uint16(AutonomousConnectionId);
@@ -153,7 +154,7 @@ void FReplicationConditionals::SetOwningConnection(FInternalNetRefIndex ObjectIn
 	const uint32 OldOwningConnectionId = ReplicationFiltering->GetOwningConnection(ObjectIndex);
 	if (OldOwningConnectionId != OwningConnectionId && (OwningConnectionId == InvalidConnectionId || ReplicationConnections->IsValidConnection(OwningConnectionId)))
 	{
-		UE_LOG(LogIrisConditionals, Verbose, TEXT("SetOwningConnection on object %u. Connection: %u"), ObjectIndex, OwningConnectionId);
+		UE_LOGF(LogIrisConditionals, Verbose, "SetOwningConnection on object %u. Connection: %u", ObjectIndex, OwningConnectionId);
 
 		// Mark object as having dirty global conditional that should be evaluated before next send
 		ObjectsWithDirtyLifetimeConditionals.SetBit(ObjectIndex);
@@ -175,11 +176,12 @@ void FReplicationConditionals::SetOwningConnection(FInternalNetRefIndex ObjectIn
 	}
 }
 
-void FReplicationConditionals::AddConnection(uint32 ConnectionId)
+void FReplicationConditionals::AddConnection(uint32 ConnectionId, ENetConnectionTraits NetConnectionTraits)
 {
 	// Init connection info
 	FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];
 	ConnectionInfo.ObjectConditionals.SetNumZeroed(MaxInternalNetRefIndex);
+	ConnectionInfo.NetConnectionTraits = NetConnectionTraits;
 }
 
 void FReplicationConditionals::RemoveConnection(uint32 ConnectionId)
@@ -187,13 +189,27 @@ void FReplicationConditionals::RemoveConnection(uint32 ConnectionId)
 	// Reset connection info
 	FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];
 	ConnectionInfo.ObjectConditionals.Empty();
+	ConnectionInfo.NetConnectionTraits = ENetConnectionTraits::None;
+}
+
+void FReplicationConditionals::SetAutonomousAsSimulated(uint32 ConnectionId, bool bEnabled)
+{
+	if (ConnectionInfos.IsValidIndex(ConnectionId))
+	{
+		FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];
+		ConnectionInfo.bAutonomousAsSimulated = bEnabled;
+	}
+	else
+	{
+		UE_LOGF(LogIris, Warning, "Attempting to set AutonomousAsSimulated on an invalid connection id %d", ConnectionId);
+	}
 }
 
 bool FReplicationConditionals::SetCondition(FInternalNetRefIndex ObjectIndex, EReplicationCondition Condition, bool bEnable)
 {
 	if (!ensure(Condition != EReplicationCondition::RoleAutonomous))
 	{
-		UE_LOG(LogIris, Error, TEXT("%s"), TEXT("EReplicationCondition::RoleAutonomous requires a connection."));
+		UE_LOGF(LogIris, Error, "%ls", TEXT("EReplicationCondition::RoleAutonomous requires a connection."));
 		return false;
 	}
 
@@ -202,7 +218,7 @@ bool FReplicationConditionals::SetCondition(FInternalNetRefIndex ObjectIndex, ER
 		FPerObjectInfo* ObjectInfo = GetPerObjectInfo(ObjectIndex);
 		if (bEnable && !ObjectInfo->bRepPhysics)
 		{
-			UE_LOG(LogIrisConditionals, Verbose, TEXT("SetCondition object %s. EReplicationCondition::ReplicatePhysics: %u"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), bEnable ? 1U : 0U);
+			UE_LOGF(LogIrisConditionals, Verbose, "SetCondition object %ls. EReplicationCondition::ReplicatePhysics: %u", *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), bEnable ? 1U : 0U);
 
 			// We only care to track this change if the condition is enabled.
 			const uint32 ConnIdForBaselineInvalidation = BaselineInvalidationTracker->InvalidateBaselineForAllConnections;
@@ -316,7 +332,7 @@ bool FReplicationConditionals::SetPropertyCustomCondition(FInternalNetRefIndex O
 		// Note: In this optimized code path we assume the passed Owner is the fragment owner. No checks.
 		if (RepIndex >= StateDescriptor->RepIndexCount)
 		{
-			UE_LOG(LogIris, Warning, TEXT("Trying to change non-existing custom conditional for RepIndex %u in protocol %s"), RepIndex, ToCStr(Protocol->DebugName));
+			UE_LOGF(LogIris, Warning, "Trying to change non-existing custom conditional for RepIndex %u in protocol %ls", RepIndex, ToCStr(Protocol->DebugName));
 			return false;
 		}
 
@@ -324,7 +340,7 @@ bool FReplicationConditionals::SetPropertyCustomCondition(FInternalNetRefIndex O
 		const FReplicationStateMemberRepIndexToMemberIndexDescriptor& RepIndexToMemberIndexDescriptor = StateDescriptor->MemberRepIndexToMemberIndexDescriptors[RepIndex];
 		if (RepIndexToMemberIndexDescriptor.MemberIndex == FReplicationStateMemberRepIndexToMemberIndexDescriptor::InvalidEntry)
 		{
-			UE_LOG(LogIris, Warning, TEXT("Trying to change non-existing custom conditional for RepIndex %u in protocol %s"), RepIndex, ToCStr(Protocol->DebugName));
+			UE_LOGF(LogIris, Warning, "Trying to change non-existing custom conditional for RepIndex %u in protocol %ls", RepIndex, ToCStr(Protocol->DebugName));
 			return false;
 		}
 
@@ -418,7 +434,7 @@ bool FReplicationConditionals::SetPropertyCustomCondition(FInternalNetRefIndex O
 			}
 		}
 
-		UE_LOG(LogIris, Warning, TEXT("Trying to change non-existing custom conditional for RepIndex %u in protocol %s"), RepIndex, ToCStr(Protocol->DebugName));
+		UE_LOGF(LogIris, Warning, "Trying to change non-existing custom conditional for RepIndex %u in protocol %ls", RepIndex, ToCStr(Protocol->DebugName));
 	}
 
 	return false;
@@ -445,7 +461,7 @@ bool FReplicationConditionals::SetPropertyDynamicCondition(FInternalNetRefIndex 
 
 		if (RepIndex >= StateDescriptor->RepIndexCount)
 		{
-			UE_LOG(LogIris, Warning, TEXT("Trying to change non-existing dynamic conditional for RepIndex %u in protocol %s"), RepIndex, ToCStr(Protocol->DebugName));
+			UE_LOGF(LogIris, Warning, "Trying to change non-existing dynamic conditional for RepIndex %u in protocol %ls", RepIndex, ToCStr(Protocol->DebugName));
 			return false;
 		}
 
@@ -453,13 +469,13 @@ bool FReplicationConditionals::SetPropertyDynamicCondition(FInternalNetRefIndex 
 		const uint16 MemberIndex = RepIndexToMemberIndexDescriptor.MemberIndex;
 		if ((MemberIndex == FReplicationStateMemberRepIndexToMemberIndexDescriptor::InvalidEntry))
 		{
-			UE_LOG(LogIris, Warning, TEXT("Trying to change non-existing dynamic conditional for RepIndex %u in protocol %s"), RepIndex, ToCStr(Protocol->DebugName));
+			UE_LOGF(LogIris, Warning, "Trying to change non-existing dynamic conditional for RepIndex %u in protocol %ls", RepIndex, ToCStr(Protocol->DebugName));
 			return false;
 		}
 
 		if (StateDescriptor->MemberLifetimeConditionDescriptors[MemberIndex].Condition != COND_Dynamic)
 		{
-			UE_LOG(LogIris, Warning, TEXT("Trying to change condition for member %s with wrong condition in protocol %s"), ToCStr(StateDescriptor->MemberDebugDescriptors[MemberIndex].DebugName), ToCStr(Protocol->DebugName));
+			UE_LOGF(LogIris, Warning, "Trying to change condition for member %ls with wrong condition in protocol %ls", ToCStr(StateDescriptor->MemberDebugDescriptors[MemberIndex].DebugName), ToCStr(Protocol->DebugName));
 			return false;
 		}
 
@@ -526,7 +542,7 @@ bool FReplicationConditionals::SetPropertyDynamicCondition(FInternalNetRefIndex 
 				// We've found the relevant state. Verify it's a dynamic condition member.
 				if (StateDescriptor->MemberLifetimeConditionDescriptors[MemberIndex].Condition != COND_Dynamic)
 				{
-					UE_LOG(LogIris, Warning, TEXT("Trying to change condition for member %s with wrong condition in protocol %s"), ToCStr(StateDescriptor->MemberDebugDescriptors[MemberIndex].DebugName), ToCStr(Protocol->DebugName));
+					UE_LOGF(LogIris, Warning, "Trying to change condition for member %ls with wrong condition in protocol %ls", ToCStr(StateDescriptor->MemberDebugDescriptors[MemberIndex].DebugName), ToCStr(Protocol->DebugName));
 					return false;
 				}
 
@@ -562,73 +578,117 @@ void FReplicationConditionals::Update()
 	}
 }
 
-void FReplicationConditionals::GetChildSubObjectsToReplicate(uint32 ReplicatingConnectionId, const FConditionalsMask& LifetimeConditionals,  const FInternalNetRefIndex ParentObjectIndex, FSubObjectsToReplicateArray& OutSubObjectsToReplicate)
+void FReplicationConditionals::GetChildSubObjectsToReplicate(uint32 ReplicatingConnectionId, const FConditionalsMask& LifetimeConditionals,  const FInternalNetRefIndex ParentObjectIndex, const FChildSubObjectsInfo& SubObjectsInfo, FSubObjectsToReplicateArray& OutSubObjectsToReplicate) const
 {
-	// To mimic old system we use a weird replication order based on hierarchy, SubSubObjects are replicated before the parent
-	FChildSubObjectsInfo SubObjectsInfo;
-	if (NetRefHandleManager->GetChildSubObjects(ParentObjectIndex, SubObjectsInfo))
+	if (SubObjectsInfo.SubObjectLifeTimeConditions == nullptr)
 	{
-		if (SubObjectsInfo.SubObjectLifeTimeConditions == nullptr)
+		for (uint32 ArrayIndex = 0; ArrayIndex < SubObjectsInfo.NumSubObjects; ++ArrayIndex)
 		{
-			for (uint32 ArrayIndex = 0; ArrayIndex < SubObjectsInfo.NumSubObjects; ++ArrayIndex)
-			{
-				FInternalNetRefIndex SubObjectIndex = SubObjectsInfo.ChildSubObjects[ArrayIndex];
-				GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, OutSubObjectsToReplicate);
-				OutSubObjectsToReplicate.Add(SubObjectIndex);
-			}
-		}
-		else
-		{
-			// Append child subobjects that fulfill the condition
-			for (uint32 ArrayIndex = 0; ArrayIndex < SubObjectsInfo.NumSubObjects; ++ArrayIndex)
-			{
-				const FInternalNetRefIndex SubObjectIndex = SubObjectsInfo.ChildSubObjects[ArrayIndex];
-				const ELifetimeCondition LifeTimeCondition = (ELifetimeCondition)SubObjectsInfo.SubObjectLifeTimeConditions[ArrayIndex];
-				if (LifeTimeCondition == COND_NetGroup)
-				{
-					bool bShouldReplicateSubObject = false;
-					//TArray<FNetObjectGroupHandle> GroupsMemberOf;
-					//NetObjectGroups->GetGroupHandlesOfNetObject(SubObjectIndex, GroupsMemberOf);
-					// 
-					 const TArrayView<const FNetObjectGroupHandle::FGroupIndexType> GroupIndexes = NetObjectGroups->GetGroupIndexesOfNetObject(SubObjectIndex);
-					for (const FNetObjectGroupHandle::FGroupIndexType GroupIndex : GroupIndexes)
-					{
-						const FNetObjectGroupHandle NetGroup = NetObjectGroups->GetHandleFromIndex(GroupIndex);
+			FInternalNetRefIndex SubObjectIndex = SubObjectsInfo.ChildSubObjects[ArrayIndex];
 
-						if (NetGroup.IsNetGroupOwnerNetObjectGroup())
-						{
-							bShouldReplicateSubObject = LifetimeConditionals.IsConditionEnabled(COND_OwnerOnly);
-						}
-						else if (NetGroup.IsNetGroupReplayNetObjectGroup())
-						{
-							bShouldReplicateSubObject = LifetimeConditionals.IsConditionEnabled(COND_ReplayOnly);
-						}
-						else
-						{
-							ENetFilterStatus ReplicationStatus = ENetFilterStatus::Disallow;
-							ensureMsgf(ReplicationFiltering->GetSubObjectFilterStatus(NetGroup, ReplicatingConnectionId, ReplicationStatus), TEXT("FReplicationConditionals::GetChildSubObjectsToReplicat Trying to filter with group %u that is not a SubObjectFilterGroup"), NetGroup.GetGroupIndex());
-							bShouldReplicateSubObject = ReplicationStatus != ENetFilterStatus::Disallow;
-						}
-						
-						if (bShouldReplicateSubObject)
-						{
-							GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, OutSubObjectsToReplicate);
-							OutSubObjectsToReplicate.Add(SubObjectIndex);
-							break;
-						}
-					}
-
-					UE_CLOG(!bShouldReplicateSubObject, LogIrisConditionals, VeryVerbose, TEXT("%s Filtered out by COND_NetGroup"), *NetRefHandleManager->PrintObjectFromIndex(SubObjectIndex));
-				}
-				else if (LifetimeConditionals.IsConditionEnabled(LifeTimeCondition))
+			FChildSubObjectsInfo ChildSubObjectsInfo;
+			if (NetRefHandleManager->GetChildSubObjects(SubObjectIndex, ChildSubObjectsInfo))
+			{
+				// If SubObject has ChildSubObjects we need to consider replication order.
+				if (ChildSubObjectsInfo.bReplicateChildSubObjectsAfterParent)
 				{
-					GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, OutSubObjectsToReplicate);
 					OutSubObjectsToReplicate.Add(SubObjectIndex);
+					GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, ChildSubObjectsInfo, OutSubObjectsToReplicate);
 				}
 				else
 				{
-					UE_LOG(LogIrisConditionals, VeryVerbose, TEXT("%s Filtered out by %s"), *NetRefHandleManager->PrintObjectFromIndex(SubObjectIndex), *UEnum::GetValueAsString(LifeTimeCondition));
+					GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, ChildSubObjectsInfo, OutSubObjectsToReplicate);
+					OutSubObjectsToReplicate.Add(SubObjectIndex);
 				}
+			}
+			else
+			{
+				OutSubObjectsToReplicate.Add(SubObjectIndex);
+			}
+		}
+	}
+	else
+	{
+		// Append child subobjects that fulfill the condition
+		for (uint32 ArrayIndex = 0; ArrayIndex < SubObjectsInfo.NumSubObjects; ++ArrayIndex)
+		{
+			const FInternalNetRefIndex SubObjectIndex = SubObjectsInfo.ChildSubObjects[ArrayIndex];
+			const ELifetimeCondition LifeTimeCondition = (ELifetimeCondition)SubObjectsInfo.SubObjectLifeTimeConditions[ArrayIndex];
+			if (LifeTimeCondition == COND_NetGroup)
+			{
+				bool bShouldReplicateSubObject = false;
+				const TArrayView<const FNetObjectGroupHandle::FGroupIndexType> GroupIndexes = NetObjectGroups->GetGroupIndexesOfNetObject(SubObjectIndex);
+				for (const FNetObjectGroupHandle::FGroupIndexType GroupIndex : GroupIndexes)
+				{
+					const FNetObjectGroupHandle NetGroup = NetObjectGroups->GetHandleFromIndex(GroupIndex);
+
+					if (NetGroup.IsNetGroupOwnerNetObjectGroup())
+					{
+						bShouldReplicateSubObject = LifetimeConditionals.IsConditionEnabled(COND_OwnerOnly);
+					}
+					else if (NetGroup.IsNetGroupReplayNetObjectGroup())
+					{
+						bShouldReplicateSubObject = LifetimeConditionals.IsConditionEnabled(COND_ReplayOnly);
+					}
+					else
+					{
+						ENetFilterStatus ReplicationStatus = ENetFilterStatus::Disallow;
+						ensureMsgf(ReplicationFiltering->GetSubObjectFilterStatus(NetGroup, ReplicatingConnectionId, ReplicationStatus), TEXT("FReplicationConditionals::GetChildSubObjectsToReplicat Trying to filter with group %u that is not a SubObjectFilterGroup"), NetGroup.GetGroupIndex());
+						bShouldReplicateSubObject = ReplicationStatus != ENetFilterStatus::Disallow;
+					}
+						
+					if (bShouldReplicateSubObject)
+					{
+						FChildSubObjectsInfo ChildSubObjectsInfo;
+						if (NetRefHandleManager->GetChildSubObjects(SubObjectIndex, ChildSubObjectsInfo))
+						{
+							// If SubObject has ChildSubObjects we need to consider replication order.
+							if (ChildSubObjectsInfo.bReplicateChildSubObjectsAfterParent)
+							{
+								OutSubObjectsToReplicate.Add(SubObjectIndex);
+								GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, ChildSubObjectsInfo, OutSubObjectsToReplicate);
+							}
+							else
+							{
+								GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, ChildSubObjectsInfo, OutSubObjectsToReplicate);
+								OutSubObjectsToReplicate.Add(SubObjectIndex);
+							}
+						}
+						else
+						{
+							OutSubObjectsToReplicate.Add(SubObjectIndex);
+						}
+						break;
+					}
+				}
+
+				UE_CLOGF(!bShouldReplicateSubObject, LogIrisConditionals, VeryVerbose, "%ls Filtered out by COND_NetGroup", *NetRefHandleManager->PrintObjectFromIndex(SubObjectIndex));
+			}
+			else if (LifetimeConditionals.IsConditionEnabled(LifeTimeCondition))
+			{
+				FChildSubObjectsInfo ChildSubObjectsInfo;
+				if (NetRefHandleManager->GetChildSubObjects(SubObjectIndex, ChildSubObjectsInfo))
+				{
+					// If SubObject has ChildSubObjects we need to consider replication order.
+					if (ChildSubObjectsInfo.bReplicateChildSubObjectsAfterParent)
+					{
+						OutSubObjectsToReplicate.Add(SubObjectIndex);
+						GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, ChildSubObjectsInfo, OutSubObjectsToReplicate);
+					}
+					else
+					{
+						GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, ChildSubObjectsInfo, OutSubObjectsToReplicate);
+						OutSubObjectsToReplicate.Add(SubObjectIndex);
+					}
+				}
+				else
+				{
+					OutSubObjectsToReplicate.Add(SubObjectIndex);
+				}
+			}
+			else
+			{
+				UE_LOGF(LogIrisConditionals, VeryVerbose, "%ls Filtered out by %ls", *NetRefHandleManager->PrintObjectFromIndex(SubObjectIndex), *UEnum::GetValueAsString(LifeTimeCondition));
 			}
 		}
 	}
@@ -638,12 +698,15 @@ void FReplicationConditionals::GetSubObjectsToReplicate(uint32 ReplicationConnec
 {
 	//IRIS_PROFILER_SCOPE_VERBOSE(FReplicationConditionals_GetSubObjectsToReplicate);
 
-	// For now, we do nothing to detect if a conditional has changed on the RootParent, we simply defer this until the next
-	// time the subobjects are marked as dirty. We might want to consider to explicitly mark object and subobjects as dirty when 
-	// the owning connections or conditionals such as bRepPhysics or Role is changed.
 	constexpr bool bInitialState = false;
 	const FConditionalsMask LifetimeConditionals = GetLifetimeConditionals(ReplicationConnectionId, RootObjectIndex, bInitialState);
-	GetChildSubObjectsToReplicate(ReplicationConnectionId, LifetimeConditionals, RootObjectIndex, OutSubObjectsToReplicate);
+
+	FChildSubObjectsInfo SubObjectsInfo;
+
+	if (NetRefHandleManager->GetChildSubObjects(RootObjectIndex, SubObjectsInfo))
+	{
+		GetChildSubObjectsToReplicate(ReplicationConnectionId, LifetimeConditionals, RootObjectIndex, SubObjectsInfo, OutSubObjectsToReplicate);
+	}
 }
 
 bool FReplicationConditionals::ApplyConditionalsToChangeMask(uint32 ReplicatingConnectionId, bool bIsInitialState, FInternalNetRefIndex ParentObjectIndex, FInternalNetRefIndex ObjectIndex, uint32* ChangeMaskData, const uint32* ConditionalChangeMaskData, const FReplicationProtocol* Protocol)
@@ -693,7 +756,7 @@ bool FReplicationConditionals::ApplyConditionalsToChangeMask(uint32 ReplicatingC
 				{
 					if (!PrevLifeTimeConditions.IsConditionEnabled(Condition))
 					{
-						UE_LOG(LogIrisConditionals, Verbose, TEXT("Dirtying member %s %s:%s due to condition %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), ToCStr(StateDescriptor->DebugName), ToCStr(StateDescriptor->MemberDebugDescriptors[MemberIt].DebugName), *UEnum::GetValueAsString(Condition));
+						UE_LOGF(LogIrisConditionals, Verbose, "Dirtying member %ls %ls:%ls due to condition %ls", *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), ToCStr(StateDescriptor->DebugName), ToCStr(StateDescriptor->MemberDebugDescriptors[MemberIt].DebugName), *UEnum::GetValueAsString(Condition));
 
 						const FReplicationStateMemberChangeMaskDescriptor& ChangeMaskDescriptor = ChangeMaskDescriptors[MemberIt];
 						for (uint32 BitIt = ChangeMaskBitOffset + ChangeMaskDescriptor.BitOffset, BitEndIt = BitIt + ChangeMaskDescriptor.BitCount; BitIt != BitEndIt; ++BitIt)
@@ -708,7 +771,7 @@ bool FReplicationConditionals::ApplyConditionalsToChangeMask(uint32 ReplicatingC
 					const FReplicationStateMemberChangeMaskDescriptor& ChangeMaskDescriptor = ChangeMaskDescriptors[MemberIt];
 					if (ChangeMask.IsAnyBitSet(ChangeMaskBitOffset + ChangeMaskDescriptor.BitOffset, ChangeMaskDescriptor.BitCount))
 					{
-						UE_LOG(LogIrisConditionals, VeryVerbose, TEXT("Filtering out member %s %s:%s due to condition %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), ToCStr(StateDescriptor->DebugName), ToCStr(StateDescriptor->MemberDebugDescriptors[MemberIt].DebugName), *UEnum::GetValueAsString(Condition));
+						UE_LOGF(LogIrisConditionals, VeryVerbose, "Filtering out member %ls %ls:%ls due to condition %ls", *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), ToCStr(StateDescriptor->DebugName), ToCStr(StateDescriptor->MemberDebugDescriptors[MemberIt].DebugName), *UEnum::GetValueAsString(Condition));
 						ChangeMask.ClearBits(ChangeMaskBitOffset + ChangeMaskDescriptor.BitOffset, ChangeMaskDescriptor.BitCount);
 						bMaskWasModified = true;
 					}
@@ -744,7 +807,7 @@ bool FReplicationConditionals::ApplyConditionalsToChangeMask(uint32 ReplicatingC
 						{
 							if (!PrevLifeTimeConditions.IsConditionEnabled(Condition))
 							{
-								UE_LOG(LogIrisConditionals, Verbose, TEXT("Dirtying member %s %s:%s due to condition %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), ToCStr(StateDescriptor->DebugName), ToCStr(StateDescriptor->MemberDebugDescriptors[MemberIt].DebugName), *UEnum::GetValueAsString(Condition));
+								UE_LOGF(LogIrisConditionals, Verbose, "Dirtying member %ls %ls:%ls due to condition %ls", *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), ToCStr(StateDescriptor->DebugName), ToCStr(StateDescriptor->MemberDebugDescriptors[MemberIt].DebugName), *UEnum::GetValueAsString(Condition));
 								const FReplicationStateMemberChangeMaskDescriptor& ChangeMaskDescriptor = ChangeMaskDescriptors[MemberIt];
 								for (uint32 BitIt = CurrentChangeMaskBitOffset + ChangeMaskDescriptor.BitOffset, BitEndIt = BitIt + ChangeMaskDescriptor.BitCount; BitIt != BitEndIt; ++BitIt)
 								{
@@ -758,7 +821,7 @@ bool FReplicationConditionals::ApplyConditionalsToChangeMask(uint32 ReplicatingC
 							const FReplicationStateMemberChangeMaskDescriptor& ChangeMaskDescriptor = ChangeMaskDescriptors[MemberIt];
 							if (ChangeMask.IsAnyBitSet(CurrentChangeMaskBitOffset + ChangeMaskDescriptor.BitOffset, ChangeMaskDescriptor.BitCount))
 							{
-								UE_LOG(LogIrisConditionals, VeryVerbose, TEXT("Filtering out member %s %s:%s due to condition %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), ToCStr(StateDescriptor->DebugName), ToCStr(StateDescriptor->MemberDebugDescriptors[MemberIt].DebugName), *UEnum::GetValueAsString(Condition));
+								UE_LOGF(LogIrisConditionals, VeryVerbose, "Filtering out member %ls %ls:%ls due to condition %ls", *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), ToCStr(StateDescriptor->DebugName), ToCStr(StateDescriptor->MemberDebugDescriptors[MemberIt].DebugName), *UEnum::GetValueAsString(Condition));
 
 								ChangeMask.ClearBits(CurrentChangeMaskBitOffset + ChangeMaskDescriptor.BitOffset, ChangeMaskDescriptor.BitCount);
 								bMaskWasModified = true;
@@ -837,24 +900,36 @@ FReplicationConditionals::FConditionalsMask FReplicationConditionals::GetLifetim
 	const bool bIsReplicatingToOwner = (ReplicatingConnectionId == ObjectOwnerConnectionId);
 
 	const FReplicationConditionals::FPerObjectInfo* ObjectInfo = GetPerObjectInfo(ParentObjectIndex);
-	const bool bRoleSimulated = ReplicatingConnectionId != ObjectInfo->AutonomousConnectionId;
+	bool bRoleSimulated = ReplicatingConnectionId != ObjectInfo->AutonomousConnectionId;
 	const bool bRoleAutonomous = ReplicatingConnectionId == ObjectInfo->AutonomousConnectionId;
 	const bool bRepPhysics = ObjectInfo->bRepPhysics;
+	const bool bIsReplay = EnumHasAnyFlags(ConnectionInfos[ReplicatingConnectionId].NetConnectionTraits, ENetConnectionTraits::ReplayPlayback | ENetConnectionTraits::ReplayRecording);
+	if (ConnectionInfos.IsValidIndex(ObjectOwnerConnectionId))
+	{
+		const FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ObjectOwnerConnectionId];
+		if (bRoleAutonomous && ConnectionInfo.bAutonomousAsSimulated)
+		{
+			bRoleSimulated = true;
+		}
+	}
 
 	ConditionalsMask.SetConditionEnabled(COND_None, true);
-	ConditionalsMask.SetConditionEnabled(COND_Custom, true);
-	ConditionalsMask.SetConditionEnabled(COND_Dynamic, true);
+	ConditionalsMask.SetConditionEnabled(COND_InitialOnly, bIsInitialState);
 	ConditionalsMask.SetConditionEnabled(COND_OwnerOnly, bIsReplicatingToOwner);
 	ConditionalsMask.SetConditionEnabled(COND_SkipOwner, !bIsReplicatingToOwner);
 	ConditionalsMask.SetConditionEnabled(COND_SimulatedOnly, bRoleSimulated);
 	ConditionalsMask.SetConditionEnabled(COND_AutonomousOnly, bRoleAutonomous);
 	ConditionalsMask.SetConditionEnabled(COND_SimulatedOrPhysics, bRoleSimulated | bRepPhysics);
-	ConditionalsMask.SetConditionEnabled(COND_InitialOnly, bIsInitialState);
 	ConditionalsMask.SetConditionEnabled(COND_InitialOrOwner, bIsReplicatingToOwner | bIsInitialState);
-	ConditionalsMask.SetConditionEnabled(COND_ReplayOrOwner, bIsReplicatingToOwner);
-	ConditionalsMask.SetConditionEnabled(COND_SimulatedOnlyNoReplay, bRoleSimulated);
-	ConditionalsMask.SetConditionEnabled(COND_SimulatedOrPhysicsNoReplay, bRoleSimulated | bRepPhysics);
-	ConditionalsMask.SetConditionEnabled(COND_SkipReplay, true);
+	ConditionalsMask.SetConditionEnabled(COND_Custom, true);
+	ConditionalsMask.SetConditionEnabled(COND_ReplayOrOwner, bIsReplicatingToOwner | bIsReplay);
+	ConditionalsMask.SetConditionEnabled(COND_ReplayOnly, bIsReplay);
+	ConditionalsMask.SetConditionEnabled(COND_SimulatedOnlyNoReplay, bRoleSimulated & !bIsReplay);
+	ConditionalsMask.SetConditionEnabled(COND_SimulatedOrPhysicsNoReplay, (bRoleSimulated | bRepPhysics) & !bIsReplay);
+	ConditionalsMask.SetConditionEnabled(COND_SkipReplay, !bIsReplay);
+	ConditionalsMask.SetConditionEnabled(COND_Dynamic, true);
+	//ConditionalsMask.SetConditionEnabled(COND_Never, false); Ctor sets its false by default
+	//ConditionalsMask.SetConditionEnabled(COND_NetGroup, Not Known); NetGroup is evaluated in FReplicationConditionals::GetChildSubObjectsToReplicate
 	
 	return ConditionalsMask;
 }
@@ -1031,7 +1106,7 @@ void FReplicationConditionals::MarkPropertyDirty(FInternalNetRefIndex ObjectInde
 		return;
 	}
 
-	UE_LOG(LogIris, Warning, TEXT("Trying to mark non-existing property with RepIndex %u in protocol %s as dirty"), RepIndex, ToCStr(Protocol->DebugName));
+	UE_LOGF(LogIris, Warning, "Trying to mark non-existing property with RepIndex %u in protocol %ls as dirty", RepIndex, ToCStr(Protocol->DebugName));
 }
 
 void FReplicationConditionals::InvalidateBaselinesForObjectHierarchy(uint32 ObjectIndex, const TConstArrayView<uint32>& ConnectionsToInvalidate)
@@ -1052,14 +1127,11 @@ void FReplicationConditionals::InvalidateBaselinesForObjectHierarchy(uint32 Obje
 	for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(ObjectIndex))
 	{
 		const FNetRefHandleManager::FReplicatedObjectData& SubObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(SubObjectIndex);
-		if (SubObjectData.IsOwnedSubObject())
+		if (EnumHasAnyFlags(SubObjectData.Protocol->ProtocolTraits, EReplicationProtocolTraits::HasLifetimeConditionals))
 		{
-			if (EnumHasAnyFlags(SubObjectData.Protocol->ProtocolTraits, EReplicationProtocolTraits::HasLifetimeConditionals))
+			for (const uint32 ConnId : ConnectionsToInvalidate)
 			{
-				for (const uint32 ConnId : ConnectionsToInvalidate)
-				{
-					BaselineInvalidationTracker->InvalidateBaselines(SubObjectIndex, ConnId);
-				}
+				BaselineInvalidationTracker->InvalidateBaselines(SubObjectIndex, ConnId);
 			}
 		}
 	}

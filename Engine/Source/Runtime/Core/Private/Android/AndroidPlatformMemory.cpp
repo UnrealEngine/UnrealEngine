@@ -2,12 +2,14 @@
 
 #include "Android/AndroidPlatformMemory.h"
 #include "Android/AndroidHeapProfiling.h"
+#include "Async/UniqueLock.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/MallocBinned.h"
 #include "HAL/MallocBinned2.h"
 #include "HAL/MallocBinned3.h"
+#include "HAL/MallocMimalloc.h"
 #include "HAL/MallocAnsi.h"
-#include "Misc/ScopeLock.h"
+#include "HAL/PlatformMutex.h"
 #include "unistd.h"
 #include <jni.h>
 #include <sys/sysinfo.h>
@@ -89,13 +91,13 @@ void FAndroidPlatformMemory::Init()
 
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
 	FPlatformMemoryStats MemoryStats = GetStats();
-	UE_LOG(LogInit, Log, TEXT("Memory total: Physical=%.2fMB (%dGB approx) Available=%.2fMB PageSize=%.1fKB"), 
+	UE_LOGF(LogInit, Log, "Memory total: Physical=%.2fMB (%dGB approx) Available=%.2fMB PageSize=%.1fKB", 
 		float((double)MemoryConstants.TotalPhysical/1024.0/1024.0),
 		MemoryConstants.TotalPhysicalGB, 
 		float((double)MemoryStats.AvailablePhysical/1024.0/1024.0),
 		float((double)MemoryConstants.PageSize/1024.0)
 		);
-	UE_LOG(LogInit, Log, TEXT(" - VirtualMemoryAllocator pools will grow at scale %g"), GVMAPoolScale);
+	UE_LOGF(LogInit, Log, " - VirtualMemoryAllocator pools will grow at scale %g", GVMAPoolScale);
 }
 
 extern void (*GMemoryWarningHandler)(const FGenericMemoryWarningContext& Context);
@@ -161,7 +163,7 @@ namespace AndroidPlatformMemory
 		else
 		{
 			const FAndroidMemoryWarningContext& Context = GAndroidMemoryWarningContext;
-			UE_LOG(LogAndroid, Warning, TEXT("Not calling memory warning handler, received too early. Last Trim Memory State: %d"), (int)Context.LastTrimMemoryState);
+			UE_LOGF(LogAndroid, Warning, "Not calling memory warning handler, received too early. Last Trim Memory State: %d", (int)Context.LastTrimMemoryState);
 		}
 	}
 }
@@ -397,7 +399,7 @@ uint64 FAndroidPlatformMemory::GetMemoryUsedFast()
 	return VMRSS + VMSwap;
 }
 
-// Called from JNI when trim messages are recieved.
+// Called from JNI when trim messages are received.
 void FAndroidPlatformMemory::UpdateOSMemoryStatus(EOSMemoryStatusCategory OSMemoryStatusCategory, int Value)
 {
 	switch (OSMemoryStatusCategory)
@@ -426,7 +428,9 @@ const FPlatformMemoryConstants& FAndroidPlatformMemory::GetConstants()
 		if (0 == sysinfo(&SysInfo))
 		{
 			MaxPhysicalRAMBytes = static_cast< unsigned long long >(SysInfo.mem_unit) * static_cast< unsigned long long >(SysInfo.totalram);
-			MaxVirtualRAMBytes = static_cast< unsigned long long >(SysInfo.mem_unit) * static_cast< unsigned long long >(SysInfo.totalswap);
+			MaxVirtualRAMBytes
+				= MaxPhysicalRAMBytes
+				+ static_cast< unsigned long long >(SysInfo.mem_unit) * static_cast< unsigned long long >(SysInfo.totalswap);
 		}
 
 		MemoryConstants.TotalPhysical = MaxPhysicalRAMBytes;
@@ -436,11 +440,7 @@ const FPlatformMemoryConstants& FAndroidPlatformMemory::GetConstants()
 		MemoryConstants.BinnedPageSize = FMath::Max((SIZE_T)65536, MemoryConstants.PageSize);
 		MemoryConstants.BinnedAllocationGranularity = MemoryConstants.PageSize;
 		MemoryConstants.OsAllocationGranularity = MemoryConstants.PageSize;
-#if PLATFORM_32BITS
-		MemoryConstants.AddressLimit = DECLARE_UINT64(4) * 1024 * 1024 * 1024;
-#else
 		MemoryConstants.AddressLimit = FPlatformMath::RoundUpToPowerOfTwo64(MemoryConstants.TotalPhysical);
-#endif
 	}
 
 	return MemoryConstants;
@@ -466,6 +466,14 @@ FMalloc* FAndroidPlatformMemory::BaseAllocator()
 
 #if FORCE_ANSI_ALLOCATOR
 	return (Instance = new FMallocAnsi());
+#endif
+
+#if	!ENABLE_PGO_PROFILE
+	const bool bUseMimalloc = FPlatformMisc::GetConfigRulesVariableAsUtf8("malloctype").Equals("mimalloc");
+	if (bUseMimalloc)
+	{
+		return (Instance = new FMallocMimalloc());
+	}
 #endif
 
 	const bool bHeapProfilingSupported = AndroidHeapProfiling::Init();
@@ -501,8 +509,8 @@ void* FAndroidPlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 	void* Ptr;
 	if (USE_MALLOC_BINNED2)
 	{
-		static FCriticalSection CriticalSection;
-		FScopeLock Lock(&CriticalSection);
+		static UE::FPlatformRecursiveMutex Mutex;
+		UE::TUniqueLock Lock(Mutex);
 
 		const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
 
@@ -520,7 +528,7 @@ void* FAndroidPlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 					if (munmap(Base, End - Base) != 0)
 					{
 						const int ErrNo = errno;
-						UE_LOG(LogHAL, Fatal, TEXT("munmap (for trim) (addr=%p, len=%llu) failed with errno = %d (%s)"), Base, End - Base,
+						UE_LOGF(LogHAL, Fatal, "munmap (for trim) (addr=%p, len=%llu) failed with errno = %d (%ls)", Base, End - Base,
 							ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
 					}
 				}
@@ -539,7 +547,7 @@ void* FAndroidPlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 				if (munmap(UnalignedBase, Base - UnalignedBase) != 0)
 				{
 					const int ErrNo = errno;
-					UE_LOG(LogHAL, Fatal, TEXT("munmap (for align) (addr=%p, len=%llu) failed with errno = %d (%s)"), UnalignedBase, Base - UnalignedBase,
+					UE_LOGF(LogHAL, Fatal, "munmap (for align) (addr=%p, len=%llu) failed with errno = %d (%ls)", UnalignedBase, Base - UnalignedBase,
 						ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
 				}
 			}
@@ -560,7 +568,7 @@ void* FAndroidPlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 			if (munmap(UnalignedBase, Base - UnalignedBase) != 0)
 			{
 				const int ErrNo = errno;
-				UE_LOG(LogHAL, Fatal, TEXT("munmap (for tail align) (addr=%p, len=%llu) failed with errno = %d (%s)"), UnalignedBase, Base - UnalignedBase,
+				UE_LOGF(LogHAL, Fatal, "munmap (for tail align) (addr=%p, len=%llu) failed with errno = %d (%ls)", UnalignedBase, Base - UnalignedBase,
 					ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
 			}
 		}
@@ -581,7 +589,7 @@ void FAndroidPlatformMemory::BinnedFreeToOS(void* Ptr, SIZE_T Size)
 	if (munmap(Ptr, Size) != 0)
 	{
 		const int ErrNo = errno;
-		UE_LOG(LogHAL, Fatal, TEXT("munmap(addr=%p, len=%llu) failed with errno = %d (%s)"), Ptr, Size,
+		UE_LOGF(LogHAL, Fatal, "munmap(addr=%p, len=%llu) failed with errno = %d (%ls)", Ptr, Size,
 			ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
 	}
 }
@@ -607,7 +615,7 @@ FAndroidPlatformMemory::FPlatformVirtualMemoryBlock FAndroidPlatformMemory::FPla
 	size_t Alignment = FMath::Max(InAlignment, GetVirtualSizeAlignment());
 	check(Alignment <= GetVirtualSizeAlignment());
 
-	Result.Ptr = mmap(nullptr, Result.GetActualSize(), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	Result.Ptr = mmap(nullptr, Result.GetActualSize(), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
 	if (!LIKELY(Result.Ptr != MAP_FAILED))
 	{
 		FPlatformMemory::OnOutOfMemory(Result.GetActualSize(), InAlignment);
@@ -669,7 +677,7 @@ void* LLMAlloc(size_t Size)
 	if (Ptr == MAP_FAILED)
 	{
 		const int ErrNo = errno;
-		UE_LOG(LogHAL, Error, TEXT("mmap(Size=%llu) failed with errno = %d (%s)"), Size,
+		UE_LOGF(LogHAL, Error, "mmap(Size=%llu) failed with errno = %d (%ls)", Size,
 			ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
 	}
 	else
@@ -688,7 +696,7 @@ void LLMFree(void* Addr, size_t Size)
 	if (Addr != nullptr && munmap(Addr, Size) != 0)
 	{
 		const int ErrNo = errno;
-		UE_LOG(LogHAL, Fatal, TEXT("munmap(addr=%p, len=%llu) failed with errno = %d (%s)"), Addr, Size,
+		UE_LOGF(LogHAL, Fatal, "munmap(addr=%p, len=%llu) failed with errno = %d (%ls)", Addr, Size,
 			ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
 	}
 }

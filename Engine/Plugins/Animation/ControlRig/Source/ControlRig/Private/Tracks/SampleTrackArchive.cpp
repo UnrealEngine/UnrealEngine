@@ -109,7 +109,7 @@ FSampleTrackMemoryReader::FSampleTrackMemoryReader(FSampleTrackMemoryData& InOut
 			UObject* Object = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(ObjectPath);
 			if(Object == nullptr)
 			{
-				UE_LOG(LogControlRig, Error, TEXT("FSampleTrackMemoryReader: The object '%s' could not be resolved."), *ObjectPath);
+				UE_LOGF(LogControlRig, Error, "FSampleTrackMemoryReader: The object '%ls' could not be resolved.", *ObjectPath);
 			}
 			else
 			{

@@ -125,7 +125,7 @@ TArray<float> FHairCardGenCardSubdivider::GetAdaptiveSubdPoints()
 
 	while (LastDist < 0.9 * SubdTolerance)
 	{
-		SubdTolerance *= 0.95;
+		SubdTolerance *= 0.95f;
 		SubdPointsNew = AdaptiveIter();
 		if (SubdPointsNew.Num() / 3 != NumPoints)
 		{

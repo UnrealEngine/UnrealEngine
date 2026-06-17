@@ -14,6 +14,15 @@
  */
 struct FCachedGeometry
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FCachedGeometry() = default;
+	~FCachedGeometry() = default;
+	FCachedGeometry(const FCachedGeometry&) = default;
+	FCachedGeometry(FCachedGeometry&&) = default;
+	FCachedGeometry& operator=(const FCachedGeometry&) = default;
+	FCachedGeometry& operator=(FCachedGeometry&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	struct Section
 	{
 		FRDGBufferSRVRef RDGPositionBuffer = nullptr;
@@ -42,5 +51,7 @@ struct FCachedGeometry
 
 	int32 LODIndex = -1;
 	TArray<Section> Sections;
+
+	UE_DEPRECATED(5.8, "Use scene proxy transform instead.")
 	FTransform LocalToWorld = FTransform::Identity;
 };

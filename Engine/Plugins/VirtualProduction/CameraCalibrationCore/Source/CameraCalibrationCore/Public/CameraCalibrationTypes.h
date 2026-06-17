@@ -12,19 +12,30 @@
 UENUM(BlueprintType)
 enum class EDistortionRenderingMode : uint8
 {
-	/** Use the plugin post process material */
-	PostProcessMaterial,
+	/** Use the lens model's preferred rendering mode */
+	Preferred = 2u,
+
+	/** Use the plugin post process material as a camera blendable. */
+	PostProcessMaterial = 0u,
 
 	/**
-	  * Use the lens distortion scene view extension.
-	  * Use the console command r.TSR.LensDistortion for further control over when distortion occurs in the post-process pipeline.
-	  * r.TSR.LensDistortion = 1, distortion will be applied during TSR (default)
-	  * r.TSR.LensDistortion = 0, distortion will be applied during PrimaryUpscale
+	  * Apply lens distortion inside the renderer's temporal super resolution.
+	  * 
+	  * Renderer passes after TSR are automatically made aware of lens distortion through renderer diplacements maps (FLensDistortionLUT).
+	  * Note that if TSR is not active or if r.TSR.LensDistortion = 0, distortion will be applied later in PrimaryUpscale instead.
 	  */
-	SceneViewExtension,
+	TemporalSuperResolution = 1u,
 
-	/** Use the lens model's preferred rendering mode */
-	Preferred,
+	/**
+	* Use the plugin post process material as a scene view extension pass after tone-mapping.
+	* 
+	* This can be used to apply distortion before other scene view extensions (i.e. CompositeCore, OpenColorIO),
+	* which is otherwise not possible with post-process materials.
+	*/
+	PassAfterTonemap = 3u,
+
+	//~ DEPRECATED
+	SceneViewExtension UE_DEPRECATED(5.8, "Renamed to TemporalSuperResolution") = TemporalSuperResolution UMETA(Hidden),
 };
 
 /** Results from a distortion calibration, including camera intrinsics and either the parameters to an analytical model or an ST Map */

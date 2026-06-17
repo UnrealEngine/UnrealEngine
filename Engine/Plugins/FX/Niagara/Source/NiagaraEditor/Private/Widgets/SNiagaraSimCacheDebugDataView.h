@@ -4,6 +4,8 @@
 
 #include "Widgets/SCompoundWidget.h"
 
+class IDetailsView;
+
 class FNiagaraSimCacheViewModel;
 struct FNiagaraSimCacheDebugDataFrame;
 namespace UE::Niagara::SimCache::DebugDataUI
@@ -28,7 +30,10 @@ private:
 	void RefreshContents(bool);
 
 private:
-	TSharedPtr<FNiagaraSimCacheViewModel> SimCacheViewModel;
+	TSharedPtr<FNiagaraSimCacheViewModel>	SimCacheViewModel;
+	TSharedPtr<IDetailsView>				DetailsView;
+
 	TSharedPtr<UE::Niagara::SimCache::DebugDataUI::SParameterStoreListView> OverrideParametersWidget;
 	FString	SelectedParameterStoreName;
+
 };

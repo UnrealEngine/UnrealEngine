@@ -36,7 +36,7 @@ namespace LogBenchmarkUtil
 	void Write(FArchive& Archive, const FString& Text )
 	{
 		const FString LogUID = TEXT("MUTABLE_BENCHMARK");
-		UE_LOG(LogMutable, Display, TEXT("%s : %s"),*LogUID, *Text);
+		UE_LOGF(LogMutable, Display, "%ls : %ls",*LogUID, *Text);
 		
 		const FString ComposedString =  FString::Printf(TEXT("%s\n"),*Text);
 		const FStringView StringView = ComposedString;
@@ -59,7 +59,7 @@ TSharedPtr<FArchive> CreateFile()
 	const FString HeaderRow = TEXT(
 		"ID_CO;ID_COI;ID_UpdateType;ID_Descriptor;ID_UpdateResult;"											// Basic identifying data
 		"Context_LevelBegunPlay;TriangleCount;"															// The context of the update
-		"Time_Queue;Time_Update;Time_TaskGetMesh;Time_TaskLockCache;"										// Time and memory data ...
+		"Time_Queue;Time_Update;Time_TaskGetMesh;"														// Time and memory data ...
 		"Time_TaskGetImages;Time_TaskConvertResources;Time_TaskCallbacks;Memory_Update;Memory_Update_Real;"
 		"Time_TaskUpdateImage;Memory_TaskUpdateImage;Memory_TaskUpdateImage_Real");
 
@@ -177,100 +177,6 @@ void FLogBenchmarkUtil::UpdateStats()
 
 	NumAllocatedTextures = LocalNumAllocatedTextures;
 	TextureGPUSize = LocalTextureGPUSize;
-
-#if WITH_EDITORONLY_DATA
-	if (UCustomizableObjectSystem::GetInstance()->IsMutableAnimInfoDebuggingEnabled())
-	{
-		return;
-	}
-
-	if (GEngine)
-	{
-		return;
-	}
-
-	bool bFoundPlayer = false;
-	int32 MsgIndex = 15820; // Arbitrary big value to prevent collisions with other on-screen messages
-
-	for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsage; CustomizableObjectInstanceUsage; ++CustomizableObjectInstanceUsage)
-	{
-		if (!IsValid(*CustomizableObjectInstanceUsage) || CustomizableObjectInstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
-		{
-			continue;
-		}
-
-		USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(CustomizableObjectInstanceUsage->GetAttachParent());
-		AActor* ParentActor = Parent ? 
-			Parent->GetAttachmentRootActor()
-			:  nullptr;
-		UCustomizableObjectInstance* Instance = CustomizableObjectInstanceUsage->GetCustomizableObjectInstance();
-
-		APawn* PlayerPawn = nullptr;
-		UWorld* World = Parent ? Parent->GetWorld() : nullptr;
-
-		if (World)
-		{
-			PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
-		}
-
-		if (ParentActor && (ParentActor == PlayerPawn) && Instance)
-		{
-			bFoundPlayer = true;
-
-			FString TagString;
-			const FGameplayTagContainer& Tags = Instance->GetAnimationGameplayTags();
-
-			for (const FGameplayTag& Tag : Tags)
-			{
-				TagString += !TagString.IsEmpty() ? FString(TEXT(", ")) : FString();
-				TagString += Tag.ToString();
-			}
-
-			GEngine->AddOnScreenDebugMessage(MsgIndex++, .0f, FColor::Green, TEXT("Animation tags: ") + TagString);
-
-			check(Instance->GetPrivate() != nullptr);
-			FCustomizableInstanceComponentData* ComponentData = Instance->GetPrivate()->GetComponentData(CustomizableObjectInstanceUsage->GetComponentName());
-
-			if (ComponentData)
-			{
-				for (TPair<FName, TSoftClassPtr<UAnimInstance>>& Entry : ComponentData->AnimSlotToBP)
-				{
-					FString AnimBPSlot;
-
-					AnimBPSlot += Entry.Key.ToString() + FString("-") + Entry.Value.GetAssetName();
-					GEngine->AddOnScreenDebugMessage(MsgIndex++, .0f, FColor::Green, AnimBPSlot);
-				}
-			}
-
-			GEngine->AddOnScreenDebugMessage(MsgIndex++, .0f, FColor::Green, TEXT("Slots-AnimBP: "));
-
-			if (ComponentData)
-			{
-				if (ComponentData->MeshPartPaths.IsEmpty())
-				{
-					GEngine->AddOnScreenDebugMessage(MsgIndex++, .0f, FColor::Magenta,
-						TEXT("No meshes found. In order to see the meshes compile the pawn's root CustomizableObject after the 'mutable.EnableMutableAnimInfoDebugging 1' command has been run."));
-				}
-
-				for (const FString& MeshPath : ComponentData->MeshPartPaths)
-				{
-					GEngine->AddOnScreenDebugMessage(MsgIndex++, .0f, FColor::Magenta, MeshPath);
-				}
-			}
-
-			GEngine->AddOnScreenDebugMessage(MsgIndex++, .0f, FColor::Magenta, TEXT("Meshes: "));
-
-			GEngine->AddOnScreenDebugMessage(MsgIndex++, .0f, FColor::Cyan,
-				FString::Printf(TEXT("Player Pawn Mutable Mesh/Animation info for component %s"),
-					*CustomizableObjectInstanceUsage->GetComponentName().ToString()));
-		}
-	}
-
-	if (!bFoundPlayer)
-	{
-		GEngine->AddOnScreenDebugMessage(MsgIndex, .0f, FColor::Yellow, TEXT("Mutable Animation info: N/A"));
-	}
-#endif
 }
 
 
@@ -307,10 +213,8 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 
 	// Cache the amount of triangles of this instance
 	uint32 TriangleCount = 0;	
-	for (int32 ComponentIndex = 0; ComponentIndex < Object->GetComponentCount(); ComponentIndex++)
+	for (const FName& ComponentName : Instance->GetComponentNames())
 	{
-		const FName ComponentName = Object->GetPrivate()->GetComponentName(FCustomizableObjectComponentIndex(ComponentIndex));
-		
 		// Process the generated components (not null)
 		if (const USkeletalMesh* InstanceSkeletalMesh = Instance->GetComponentMeshSkeletalMesh(ComponentName))
 		{
@@ -327,7 +231,6 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 			}
 		}
 	}
-
 	
 	// Identifying data
 	FInstanceUpdateStats UpdateData;
@@ -340,8 +243,7 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 	UpdateData.TriangleCount = TriangleCount;
 	UpdateData.QueueTime = Context->QueueTime * 1000;
 	UpdateData.UpdateTime = Context->UpdateTime * 1000;
-	UpdateData.TaskGetMeshTime = Context->TaskGetMeshTime * 1000;
-	UpdateData.TaskLockCacheTime = Context->TaskLockCacheTime * 1000;
+	UpdateData.TaskGetMeshesTime = Context->TaskGetMeshesTime * 1000;
 	UpdateData.TaskGetImagesTime = Context->TaskGetImagesTime * 1000;
 	UpdateData.TaskConvertResourcesTime = Context->TaskConvertResourcesTime * 1000;
 	UpdateData.TaskCallbacksTime = Context->TaskCallbacksTime * 1000;
@@ -349,7 +251,7 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 	UpdateData.UpdateRealPeakMemory = (Context->UpdateEndRealPeakBytes / 1024.0) / 1024.0;
 	
 	// todo: Find a better way of handling the construction of this string so we know the symmetry with the header row will not get lost when adding new elements
-	const FString UpdateString = FString::Printf(TEXT("%s;%s;%s;%s;%s;%s;%u;%f;%f;%f;%f;%f;%f;%f;%f;%f"),
+	const FString UpdateString = FString::Printf(TEXT("%s;%s;%s;%s;%s;%s;%u;%f;%f;%f;%f;%f;%f;%f;%f"),
 		*UpdateData.CustomizableObjectPathName,
 		*UpdateData.CustomizableObjectInstancePathName,
 		*UpdateData.UpdateType,
@@ -359,8 +261,7 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 		UpdateData.TriangleCount,
 		UpdateData.QueueTime,
 		UpdateData.UpdateTime,
-		UpdateData.TaskGetMeshTime,
-		UpdateData.TaskLockCacheTime,
+		UpdateData.TaskGetMeshesTime,
 		UpdateData.TaskGetImagesTime,
 		UpdateData.TaskConvertResourcesTime,
 		UpdateData.TaskCallbacksTime,
@@ -399,7 +300,7 @@ void FLogBenchmarkUtil::FinishUpdateImage(const FString& CustomizableObjectPathN
 	
 
 	// todo: Find a better way of handling the construction of this string so we know the symmetry with the header row will not get lost when adding new elements
-	const FString UpdateString = FString::Printf(TEXT("%s;%s;%s;%s;;%s;;;;;;;;;;;%f;%f;%f"),
+	const FString UpdateString = FString::Printf(TEXT("%s;%s;%s;%s;;%s;;;;;;;;;;%f;%f;%f"),
 		*MipsUpdateData.CustomizableObjectPathName,
 		*MipsUpdateData.CustomizableObjectInstancePathName,
 		*MipsUpdateData.UpdateType,

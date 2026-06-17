@@ -23,7 +23,9 @@ namespace NetworkPredictionTraceInternal
 	static constexpr ENetworkPredictionTraceVersion NetworkPredictionTraceVersion = ENetworkPredictionTraceVersion::Initial;
 };
 
-UE_TRACE_CHANNEL_DEFINE(NetworkPredictionChannel)
+UE_TRACE_CHANNEL_DEFINE(NetworkPredictionChannel, "Traces network prediction system operations including simulation state, client/server reconciliation, \
+rollback injection, input commands, sync state, auxiliary state, physics state, buffered input, fixed tick offsets, \
+out-of-band state modifications, and system faults for debugging networked gameplay prediction.")
 
 UE_TRACE_EVENT_BEGIN(NetworkPrediction, SimScope)
 	UE_TRACE_EVENT_FIELD(int32, TraceID)
@@ -141,10 +143,6 @@ UE_TRACE_EVENT_BEGIN(NetworkPrediction, AuxState)
 	UE_TRACE_EVENT_FIELD(UE::Trace::AnsiString, Value)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(NetworkPrediction, PhysicsState)
-	UE_TRACE_EVENT_FIELD(UE::Trace::AnsiString, Value)
-UE_TRACE_EVENT_END()
-
 // ---------------------------------------------------------------------------
 
 void FNetworkPredictionTrace::TraceSimulationCreated_Internal(FNetworkPredictionID ID, FStringBuilderBase& Builder)
@@ -228,12 +226,6 @@ void FNetworkPredictionTrace::TraceUserState_Internal(ETraceUserState StateType,
 		{
 			UE_TRACE_LOG(NetworkPrediction, AuxState, NetworkPredictionChannel)
 				<< AuxState.Value(Builder.GetData(), Builder.Len());
-			break;
-		}
-		case ETraceUserState::Physics:
-		{
-			UE_TRACE_LOG(NetworkPrediction, PhysicsState, NetworkPredictionChannel)
-				<< PhysicsState.Value(Builder.GetData(), Builder.Len());
 			break;
 		}
 	}
@@ -322,7 +314,7 @@ void FNetworkPredictionTrace::TraceSystemFault(const TCHAR* Fmt, ...)
 	Builder.AppendV(Fmt, Args);
 	va_end(Args);
 
-	UE_LOG(LogNetworkPrediction, Log, TEXT("SystemFault: %s"), Builder.ToString());
+	UE_LOGF(LogNetworkPrediction, Log, "SystemFault: %ls", Builder.ToString());
 
 	UE_TRACE_LOG(NetworkPrediction, SystemFault, NetworkPredictionChannel)
 		<< SystemFault.Message(Builder.GetData(), Builder.Len());

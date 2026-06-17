@@ -2,9 +2,9 @@
 
 #include "PoseSearchTraceAnalyzer.h"
 
+#include "Common/ProviderLock.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "PoseSearchTraceProvider.h"
-#include "Serialization/MemoryReader.h"
 #include "PoseSearch/Trace/PoseSearchTraceLogger.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "PoseSearch/PoseSearchCustomVersion.h"
@@ -30,9 +30,9 @@ bool FTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/PoseSearch::FTraceAnalyzer"));
 
-	TraceServices::FAnalysisSessionEditScope Scope(Session);
+	TraceServices::FProviderEditScopeLock ProviderEditScope(TraceProvider);
 
-	FCustomVersionContainer CustomVersionContainer;
+	FPoseSearchCustomVersion::Type CustomVersionType = FPoseSearchCustomVersion::BeforeCustomVersionWasAdded;
 
 	switch (RouteId)
 	{
@@ -41,11 +41,11 @@ bool FTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 		break;
 	case RouteId_MotionMatchingState2:
 		// Ensure we have the version that matches this RouteId event.
-		CustomVersionContainer.SetVersion(FPoseSearchCustomVersion::GUID, FPoseSearchCustomVersion::DeprecatedTrajectoryTypes, TEXT("Dev-PoseSearch-Version"));
+		CustomVersionType = FPoseSearchCustomVersion::DeprecatedTrajectoryTypes;
 		break;
 	case RouteId_MotionMatchingState3:
 		// Ensure we have the version that matches this RouteId event.
-		CustomVersionContainer.SetVersion(FPoseSearchCustomVersion::GUID, FPoseSearchCustomVersion::AddedInterruptModeToDebugger, TEXT("Dev-PoseSearch-Version"));
+		CustomVersionType = FPoseSearchCustomVersion::AddedInterruptModeToDebugger;
 		break;
 	default:
 		// Should not happen...
@@ -54,9 +54,7 @@ bool FTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 	}
 
 	FTraceMotionMatchingStateMessage Message;
-	FMemoryReaderView Archive(Context.EventData.GetArrayView<uint8>("Data"));
-	Archive.SetCustomVersions(CustomVersionContainer);
-	Archive << Message;
+	Message.Input(CustomVersionType, Context.EventData.GetArrayView<uint8>("Data"));
 	TraceProvider.AppendMotionMatchingState(Message, Context.EventTime.AsSeconds(Message.Cycle));
 
 	return true;

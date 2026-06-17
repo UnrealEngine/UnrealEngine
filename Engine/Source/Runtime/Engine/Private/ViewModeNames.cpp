@@ -20,7 +20,7 @@ TArray<FText> FillViewModeDisplayNames()
 		// Wireframe w/ brushes
 		if (ViewModeIndex == VMI_BrushWireframe)
 		{
-			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_BrushWireframe", "Wireframe"));
+			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_BrushWireframe", "Wireframe only"));
 		}
 		// Wireframe w/ BSP
 		else if (ViewModeIndex == VMI_Wireframe)
@@ -41,10 +41,12 @@ TArray<FText> FillViewModeDisplayNames()
 		{
 			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_Lit_DetailLighting", "Detail Lighting"));
 		}
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		else if (ViewModeIndex == VMI_Lit_Wireframe)
 		{
 			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_Lit_Wireframe", "Lit Wireframe"));
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Lit wo/ materials
 		else if (ViewModeIndex == VMI_LightingOnly)
 		{
@@ -178,6 +180,11 @@ TArray<FText> FillViewModeDisplayNames()
 			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_VisualizeLumen", "Lumen Visualization"));
 		}
 
+		else if (ViewModeIndex == VMI_VisualizeMegaLights)
+		{
+			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_VisualizeMegaLights", "MegaLights Visualization"));
+		}
+
 		else if (ViewModeIndex == VMI_VisualizeVirtualShadowMap)
 		{
 			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_VisualizeVirtualShadowMap", "Virtual Shadow Map Visualization"));
@@ -208,6 +215,24 @@ TArray<FText> FillViewModeDisplayNames()
 		else if (ViewModeIndex == VMI_RandomColor)
 		{
 			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI__RandomColor", "Random Color"));
+		}
+
+		// Streaming Deficit modes
+		else if (ViewModeIndex == VMI_StreamingTextureDeficit)
+		{
+			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_StreamingTextureDeficit", "Streaming Texture Deficit"));
+		}
+		else if (ViewModeIndex == VMI_StreamingTextureResidency)
+		{
+			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_StreamingTextureResidency", "Streaming Texture Residency"));
+		}
+		else if (ViewModeIndex == VMI_StreamingMeshLODDeficit)
+		{
+			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_StreamingMeshLODDeficit", "Streaming Mesh LOD Deficit"));
+		}
+		else if (ViewModeIndex == VMI_StreamingMeshLODResidency)
+		{
+			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_StreamingMeshLODResidency", "Streaming Mesh LOD Residency"));
 		}
 
 		// VMI_Max
@@ -255,6 +280,7 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 	static FName VisualizeBufferIcon("EditorViewport.VisualizeBufferMode");
 	static FName VisualizeNaniteIcon("EditorViewport.VisualizeNaniteMode");
 	static FName VisualizeLumenIcon("EditorViewport.VisualizeLumenMode");
+	static FName VisualizeMegaLightsIcon("EditorViewport.VisualizeMegaLightsMode");
 	static FName VisualizeSubstrateIcon("EditorViewport.VisualizeSubstrateMode");
 	static FName VisualizeGroomIcon("EditorViewport.VisualizeGroomMode");
 	static FName VisualizeVirtualShadowMapIcon("EditorViewport.VisualizeVirtualShadowMapMode");
@@ -324,6 +350,10 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 	case VMI_LODColoration:
 	case VMI_HLODColoration:
 	case VMI_GroupLODColoration:
+	case VMI_StreamingTextureDeficit:
+	case VMI_StreamingTextureResidency:
+	case VMI_StreamingMeshLODDeficit:
+	case VMI_StreamingMeshLODResidency:
 		Icon = LODIcon;
 		break;
 	case VMI_QuadOverdraw:
@@ -359,6 +389,9 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 	case VMI_VisualizeLumen:
 		Icon = VisualizeLumenIcon;
 		break;
+	case VMI_VisualizeMegaLights:
+		Icon = VisualizeMegaLightsIcon;
+		break;
 	case VMI_VisualizeVirtualShadowMap:
 	case VMI_ShadowCasters:
 		Icon = VisualizeVirtualShadowMapIcon;
@@ -375,9 +408,11 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 	case VMI_LWCComplexity:
 		Icon = LWCComplexityIcon;
 		break;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	case VMI_Lit_Wireframe:
 		Icon = LitWireframeIcon;
 		break;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	case VMI_VisualizeActorColoration:
 		Icon = VisualizeActorColorationIcon;
 		break;

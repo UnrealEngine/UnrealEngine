@@ -46,7 +46,7 @@ TSharedPtr<IDatasmithScene> TranslateFile(const FString& InFilePath, TSharedPtr<
 
 	if (!TranslatableSource.IsTranslatable())
 	{
-		UE_LOG(LogDirectLinkTest, Error, TEXT("Datasmith adapter import error: no suitable translator found for this source. Abort import."));
+		UE_LOGF(LogDirectLinkTest, Error, "Datasmith adapter import error: no suitable translator found for this source. Abort import.");
 		return nullptr;
 	}
 
@@ -54,7 +54,7 @@ TSharedPtr<IDatasmithScene> TranslateFile(const FString& InFilePath, TSharedPtr<
 
 	if (!TranslatableSource.Translate(SourceScene))
 	{
-		UE_LOG(LogDirectLinkTest, Error, TEXT("Datasmith import error: Scene translation failure. Abort import."));
+		UE_LOGF(LogDirectLinkTest, Error, "Datasmith import error: Scene translation failure. Abort import.");
 		return nullptr;
 	}
 
@@ -180,14 +180,14 @@ bool UDirectLinkTestLibrary::SendScene(const FString& InFilePath)
 		}
 	}
 
-	UE_LOG(LogDirectLinkTest, Display, TEXT("translate scene %s..."), *InFilePath);
+	UE_LOGF(LogDirectLinkTest, Display, "translate scene %ls...", *InFilePath);
 
 	// load a scene
 	TSharedPtr<IDatasmithScene> SourceScene = TranslateFile(InFilePath);
 	DumpSceneXML(SourceScene, InFilePath, TEXT(".translated.udatasmith"));
 	if (!SourceScene.IsValid())
 	{
-		UE_LOG(LogDirectLinkTest, Warning, TEXT("invalid scene"));
+		UE_LOGF(LogDirectLinkTest, Warning, "invalid scene");
 		return false;
 	}
 

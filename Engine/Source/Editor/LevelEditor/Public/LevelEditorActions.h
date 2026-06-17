@@ -89,6 +89,7 @@ public:
 	TSharedPtr< FUICommandInfo > BuildGeometryOnly_OnlyCurrentLevel;
 	TSharedPtr< FUICommandInfo > BuildPathsOnly;
 	TSharedPtr< FUICommandInfo > BuildHLODs;
+	TSharedPtr< FUICommandInfo > BuildHLODs_SelectedActors;
 	TSharedPtr< FUICommandInfo > BuildMinimap;
 	TSharedPtr< FUICommandInfo > BuildLandscapeSplineMeshes;
 	TSharedPtr< FUICommandInfo > BuildTextureStreamingOnly;
@@ -137,6 +138,9 @@ public:
 
 	/** Moves the camera to the current mouse position */
 	TSharedPtr< FUICommandInfo > GoHere;
+	
+	/** Plays from the current position (selected actor or clicked) */
+	TSharedPtr< FUICommandInfo > PlayFromHere;
 
 	/** Snaps the camera to the selected object. */
 	TSharedPtr< FUICommandInfo > SnapCameraToObject;
@@ -630,7 +634,7 @@ public:
 	TSharedPtr< FUICommandInfo > MaterialQualityLevel_High;
 	TSharedPtr< FUICommandInfo > MaterialQualityLevel_Epic;
 
-	TSharedPtr< FUICommandInfo > ToggleFeatureLevelPreview;
+	TSharedPtr< FUICommandInfo > TogglePreviewPlatform;
 
 	TArray<TSharedPtr<FUICommandInfo>> PreviewPlatformOverrides;
 
@@ -646,6 +650,7 @@ public:
 		FName SectionName;
 		TSharedPtr<FUICommandInfo> CommandInfo;
 		FString FilePath;
+		TSet<FName> PreviewShaderPlatformNames;
 	};
 	
 	TSharedPtr< FUICommandInfo > DisablePlatformPreview;
@@ -792,7 +797,7 @@ public:
 	/**
 	* Called When Preview Json is selected in the Platforms Preview Sub Menu
 	*/
-	static UE_API void PreviewJson_Clicked(FName PlatformName, FName PreviewShaderPlatformName, FString JsonFile);
+	static UE_API void PreviewJson_Clicked(FName PlatformName, FString JsonFile);
 
 	/**
 	* Is Preview Json visible in the Platforms Preview Sub Menu
@@ -853,6 +858,7 @@ public:
 	static UE_API bool IsWorldPartitionEnabled();
 	static UE_API bool IsWorldPartitionStreamingEnabled();
 	static UE_API void BuildHLODs_Execute();
+	static UE_API void BuildHLODs_SelectedActors_Execute();
 	static UE_API void BuildMinimap_Execute();
 	static UE_API void BuildLandscapeSplineMeshes_Execute();
 	static UE_API void BuildTextureStreamingOnly_Execute();
@@ -896,10 +902,17 @@ public:
 	static UE_API void AttachToSocketSelection(FName SocketName, AActor* ParentActorPtr);
 	static UE_API void SetMaterialQualityLevel( EMaterialQualityLevel::Type NewQualityLevel );
 	static UE_API bool IsMaterialQualityLevelChecked( EMaterialQualityLevel::Type TestQualityLevel );
-	static UE_API void ToggleFeatureLevelPreview();
-	static UE_API bool IsFeatureLevelPreviewEnabled();
-	static UE_API bool IsFeatureLevelPreviewActive();
+	static UE_API void TogglePreviewPlatform();
+	static UE_API bool IsPreviewPlatformEnabled();
+	static UE_API bool IsPreviewPlatformActive();
 	static UE_API bool IsPreviewModeButtonVisible();
+
+	UE_DEPRECATED(5.8, "Use TogglePreviewPlatform instead")
+	static void ToggleFeatureLevelPreview() { TogglePreviewPlatform(); }
+	UE_DEPRECATED(5.8, "Use IsPreviewPlatformEnabled instead")
+	static bool IsFeatureLevelPreviewEnabled() { return IsPreviewPlatformEnabled(); }
+	UE_DEPRECATED(5.8, "Use IsPreviewPlatformActive instead")
+	static bool IsFeatureLevelPreviewActive() { return IsPreviewPlatformActive(); }
 	static UE_API void SetPreviewPlatform(FPreviewPlatformInfo NewPreviewPlatform);
 	static UE_API bool CanExecutePreviewPlatform(FPreviewPlatformInfo NewPreviewPlatform);
 	static UE_API bool IsPreviewPlatformChecked(FPreviewPlatformInfo NewPreviewPlatform);
@@ -1056,6 +1069,9 @@ public:
 	/** Called when selected actor can be used to start a play session */
 	static UE_API void PlayFromHere_Clicked(bool bFloatingWindow);
 	static UE_API bool PlayFromHere_IsVisible();
+	
+	/** If an actor is selected, plays from its position (AActor::bCanPlayFromHere must be true) otherwise it will play from last clicked position */
+	static UE_API void PlayFromHere();
 
 	/** Called when 'Go to Code for Actor' is clicked */
 	static UE_API void GoToCodeForActor_Clicked();

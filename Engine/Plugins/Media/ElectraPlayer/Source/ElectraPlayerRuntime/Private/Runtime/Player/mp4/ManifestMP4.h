@@ -12,8 +12,8 @@
 #include "ElectraPlayerPrivate.h"
 #include "Player/PlayerStreamReader.h"
 #include "Utilities/URLParser.h"
-#include "Utilities/UtilsMP4.h"
 #include "ElectraCDMClient.h"
+#include "MediaStreamMetadata.h"
 
 namespace Electra
 {
@@ -30,6 +30,10 @@ public:
 
 	FErrorDetail Build(TSharedPtrTS<IParserISO14496_12> MP4Parser, const FString& URL, const HTTP::FConnectionInfo& InConnectionInfo);
 
+	EMediaFormatType GetMediaFormatType() const override;
+	bool ReloadsPlaylistPeriodically() const override;
+	bool SupportsMultipleTracksPerKind() const override;
+	bool OrderOfTracksCanChangeDynamically() const override;
 	EType GetPresentationType() const override;
 	EReplayEventType GetReplayType() const override
 	{ return IManifest::EReplayEventType::NoReplay; }
@@ -58,7 +62,7 @@ public:
 	void ClearDefaultEndTime() override
 	{ DefaultEndTime.SetToInvalid(); }
 	void GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata, EStreamType StreamType) const override;
-	void UpdateRunningMetaData(TSharedPtrTS<UtilsMP4::FMetadataParser> InUpdatedMetaData) override;
+	void UpdateRunningMetaData(TSharedPtrTS<FMetadataParser> InUpdatedMetaData) override;
 	FTimeValue GetMinBufferTime() const override;
 	FTimeValue GetDesiredLiveLatency() const override
 	{ return FTimeValue(); }
@@ -82,8 +86,7 @@ public:
 	class FRepresentationMP4 : public IPlaybackAssetRepresentation
 	{
 	public:
-		virtual ~FRepresentationMP4()
-		{ }
+		virtual ~FRepresentationMP4() = default;
 
 		FErrorDetail CreateFrom(const IParserISO14496_12::ITrack* InTrack, const FString& URL);
 
@@ -113,8 +116,7 @@ public:
 	class FAdaptationSetMP4 : public IPlaybackAssetAdaptationSet
 	{
 	public:
-		virtual ~FAdaptationSetMP4()
-		{ }
+		virtual ~FAdaptationSetMP4() = default;
 
 		FErrorDetail CreateFrom(const IParserISO14496_12::ITrack* InTrack, const FString& URL);
 
@@ -146,8 +148,7 @@ public:
 			: PlayerSessionServices(nullptr)
 		{ }
 
-		virtual ~FTimelineAssetMP4()
-		{ }
+		virtual ~FTimelineAssetMP4() = default;
 
 		FErrorDetail Build(IPlayerSessionServices* InPlayerSessionServices, TSharedPtrTS<IParserISO14496_12> MP4Parser, const FString& URL);
 
@@ -272,7 +273,7 @@ public:
 		TArray<TSharedPtrTS<FAdaptationSetMP4>>			SubtitleAdaptationSets;
 		FPlayRangeEndInfo								PlayRangeEndInfo;
 		// Metadata from the 'meta' box, if any.
-		TSharedPtrTS<UtilsMP4::FMetadataParser>			MediaMetadata;
+		TSharedPtrTS<FMetadataParser>			MediaMetadata;
 		TSharedPtrTS<ElectraCDM::IMediaCDMClient>		DrmClient;
 	};
 

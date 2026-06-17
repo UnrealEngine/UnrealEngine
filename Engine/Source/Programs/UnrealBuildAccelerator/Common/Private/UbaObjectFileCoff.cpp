@@ -17,6 +17,7 @@ namespace uba
 	constexpr u32 ImageScnLnkRemove = 0x00000800; // IMAGE_SCN_LNK_REMOVE
 	constexpr u32 ImageScnLnkComdat = 0x00001000; // IMAGE_SCN_LNK_COMDAT
 	constexpr u32 ImageScnAlign1Bytes = 0x00100000; // IMAGE_SCN_ALIGN_1BYTES
+	constexpr u32 ImageScnLnkNRelocOvfl = 0x01000000; // IMAGE_SCN_LNK_NRELOC_OVFL
 	constexpr u32 ImageScnMemExecute = 0x20000000; // IMAGE_SCN_MEM_EXECUTE
 	constexpr u32 ImageScnMemRead = 0x40000000; // IMAGE_SCN_MEM_READ
 
@@ -80,7 +81,7 @@ namespace uba
 		union
 		{
 			u32 VirtualAddress;
-			u32 RelocCount; // Set to the real count when IMAGE_SCN_LNK_NRELOC_OVFL is set
+			u32 RelocCount;
 		};
 		u32 SymbolTableIndex;
 		u16 Type;
@@ -290,11 +291,17 @@ namespace uba
 		auto symbols = (SymbolType*)(m_data + m_info.symbolsMemPos);
 		auto sections = (ImageSectionHeader*)(m_data + m_info.sectionsMemOffset);
 
-		for (u32 i=0; i!=m_info.symbolCount; ++i)
+		for (u32 i=0, e=m_info.symbolCount; i!=e; ++i)
 		{
 			auto& symbol = symbols[i];
+			i += symbol.NumberOfAuxSymbols;
 
 			if (symbol.StorageClass != ImageSymClassExternal && symbol.StorageClass != ImageSymClassStatic)
+				continue;
+
+			// Skip COMDAT section definition symbols — these are section headers, not real code/data symbols.
+			// They always have: STATIC storage class, Value=0 (section offset), Type=0 (no type info), 1 aux record.
+			if (symbol.StorageClass == ImageSymClassStatic && symbol.Value == 0 && symbol.Type == 0 && symbol.NumberOfAuxSymbols == 1)
 				continue;
 
 			AnsiStringView symbolName = GetSymbolName(symbol, m_data, m_info.stringTableMemPos);
@@ -309,17 +316,20 @@ namespace uba
 				if (symbolName[0] == '.') // sections
 					continue;
 
-				bool isData = false;
+				u8 isData = 0;
 				if (symbol.SectionNumber != decltype(symbol.SectionNumber)(-1) && symbol.SectionNumber != decltype(symbol.SectionNumber)(-2))
 				{
 					UBA_ASSERTF(symbol.SectionNumber <= m_info.sectionCount, TC("%i / %i"), symbol.SectionNumber, m_info.sectionCount);
 					auto& section = sections[symbol.SectionNumber-1];
 					if (memcmp(section.Name, ".data", 6) == 0 || memcmp(section.Name, ".rdata", 7) == 0 || memcmp(section.Name, ".bss", 5) == 0)
-						isData = true;
+						isData = 1;
 				}
 				symbolName.ToString(symbolString);
 				StringKey symbolKey = ToStringKeyRaw(symbolString.data(), symbolString.size());
-				m_exports.emplace(symbolKey, ExportInfo{symbolString, isData, index++});
+				auto res = m_exports.emplace(symbolKey, ExportInfo{symbolString, isData, index});
+				UBA_ASSERT(res.second || (res.first->second.isData == isData && res.first->second.symbol == symbolString));
+				if (res.second)
+					++index;
 			}
 			else
 			{
@@ -409,13 +419,29 @@ namespace uba
 		u32 dataRawPos = u32(memoryBlock.writtenSize);
 		allocate(loopbackCount * 8);
 
+		bool useOverflow = loopbackCount > 0xFFFF;
+
 		// Relocations for each 8-byte slot (pointing at the base symbol, i.e., "foo")
 		u32 relocFilePos = u32(memoryBlock.writtenSize);
-		auto relocations = (ImageRelocation*)allocate(loopbackCount * sizeof(ImageRelocation));
+		u32 relocRecordCount = useOverflow ? (loopbackCount + 1) : loopbackCount;
+		auto relocations = (ImageRelocation*)allocate(relocRecordCount * sizeof(ImageRelocation));
 		rdataSection.PointerToRawData   = dataRawPos;
 		rdataSection.SizeOfRawData      = loopbackCount * 8;
 		rdataSection.PointerToRelocations = relocFilePos;
 		rdataSection.NumberOfRelocations  = u16(loopbackCount);
+
+		if (useOverflow)
+		{
+			rdataSection.Characteristics |= ImageScnLnkNRelocOvfl;
+			rdataSection.NumberOfRelocations = 0xFFFF;
+
+			// First entry is the overflow header
+			// +1 to include this overflow header record itself (per PE/COFF NRELOC_OVFL)
+			relocations[0].VirtualAddress   = loopbackCount + 1;
+			relocations[0].SymbolTableIndex = 0;
+			relocations[0].Type             = 0;
+			++relocations;
+		}
 
 		for (u32 i = 0; i != loopbackCount; ++i)
 		{

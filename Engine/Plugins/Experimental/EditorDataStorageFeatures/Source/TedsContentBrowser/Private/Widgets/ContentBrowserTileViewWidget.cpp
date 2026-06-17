@@ -8,6 +8,7 @@
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
 #include "TedsAssetDataWidgetColumns.h"
+#include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
@@ -78,11 +79,9 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateWidget(UE::E
 	{
 		FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
 		FAttributeBinder RowBinder(TargetRow, DataStorage);
-		RowHandle ParentWidgetRowHandle = InvalidRowHandle;
-		if (FTableRowParentColumn* ParentWidgetRow = DataStorage->GetColumn<FTableRowParentColumn>(WidgetRow))
-		{
-			ParentWidgetRowHandle = ParentWidgetRow->Parent;
-		}
+
+		const RowHandle ParentWidgetRowHandle = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
+		
 		FAttributeBinder ParentWidgetRowBinder(ParentWidgetRowHandle, DataStorage);
 
 		constexpr float BorderPadding = 1.f;
@@ -497,11 +496,11 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateThumbnailWid
 {
 	using namespace UE::Editor::DataStorage;
 
-	TSharedPtr<FTypedElementWidgetConstructor> OutThumbnailWidgetConstructorPtr;
+	IUiProvider::FWidgetConstructorPtr OutThumbnailWidgetConstructorPtr;
 
-	auto AssignThumbnailWidgetToColumn = [&OutThumbnailWidgetConstructorPtr] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+	auto AssignThumbnailWidgetToColumn = [&OutThumbnailWidgetConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 	{
-		OutThumbnailWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+		OutThumbnailWidgetConstructorPtr = WidgetConstructor;
 		return false;
 	};
 	
@@ -551,7 +550,7 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateThumbnailWid
 			// Used to override the Thumbnail border image
 			InTedsTileViewCommonArguments.DataStorage->AddColumn(OutThumbnailWidgetRowHandle, FOnGetWidgetSlateBrushColumn_Experimental
 			{
-				.OnGetWidgetSlateBrush = FOnGetWidgetSlateBrush::CreateLambda([this, InTedsTileViewCommonArguments] () { return GetAssetThumbnailBorderOverride(InTedsTileViewCommonArguments); })
+				.OnGetWidgetSlateBrush = MakeShared<FOnGetWidgetSlateBrush>(FOnGetWidgetSlateBrush::CreateLambda([this, InTedsTileViewCommonArguments] () { return GetAssetThumbnailBorderOverride(InTedsTileViewCommonArguments); }))
 			});
 
 			// Used to retrieve the Thumbnail tooltip to use on the whole TileItem
@@ -574,11 +573,11 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateItemTypeWidg
 {
 	using namespace UE::Editor::DataStorage;
 
-	TSharedPtr<FTypedElementWidgetConstructor> OutItemTypeWidgetConstructorPtr;
+	IUiProvider::FWidgetConstructorPtr OutItemTypeWidgetConstructorPtr;
 
-	auto AssignItemTypeWidgetToColumn = [&OutItemTypeWidgetConstructorPtr] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+	auto AssignItemTypeWidgetToColumn = [&OutItemTypeWidgetConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 	{
-		OutItemTypeWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+		OutItemTypeWidgetConstructorPtr = MoveTemp(WidgetConstructor);;
 		return false;
 	};
 
@@ -609,7 +608,7 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateItemTypeWidg
 			// Adding the ColorAndOpacity to use
 			InTedsTileViewCommonArguments.DataStorage->AddColumn(OutItemTypeWidgetRowHandle, FOnGetWidgetColorAndOpacityColumn_Experimental
 				{
-					.OnGetWidgetColorAndOpacity = FOnGetWidgetColorAndOpacity::CreateLambda([this, InTedsTileViewCommonArguments] { return GetAssetClassLabelTextColor(InTedsTileViewCommonArguments); })
+					.OnGetWidgetColorAndOpacity = MakeShared<FOnGetWidgetColorAndOpacity>(FOnGetWidgetColorAndOpacity::CreateLambda([this, InTedsTileViewCommonArguments] { return GetAssetClassLabelTextColor(InTedsTileViewCommonArguments); }))
 				});
 
 			ItemTypeWidget = InTedsTileViewCommonArguments.DataStorageUi->ConstructWidget(OutItemTypeWidgetRowHandle, *OutItemTypeWidgetConstructorPtr, FMetaDataView());

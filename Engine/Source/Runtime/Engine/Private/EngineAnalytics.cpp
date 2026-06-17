@@ -79,11 +79,6 @@ static TSharedPtr<IAnalyticsProviderET> CreateEpicAnalyticsProvider()
 	return FAnalyticsET::Get().CreateAnalyticsProvider(Config);
 }
 
-FString CreateAnalyticsUserId(const FString& EpicAccountId)
-{
-	return FString::Printf(TEXT("%s|%s|%s"), *FPlatformMisc::GetLoginId(), *EpicAccountId, *FPlatformMisc::GetOperatingSystemId());
-}
-
 IAnalyticsProviderET& FEngineAnalytics::GetProvider()
 {
 	checkf(bIsInitialized && IsAvailable(), TEXT("FEngineAnalytics::GetProvider called outside of Initialize/Shutdown."));
@@ -232,6 +227,11 @@ void FEngineAnalytics::LowDriveSpaceDetected()
 #endif
 }
 
+FString FEngineAnalytics::CreateAnalyticsUserId(const FString& EpicAccountId)
+{
+	return FString::Printf(TEXT("%s|%s|%s"), *FPlatformMisc::GetLoginId(), *EpicAccountId, *FPlatformMisc::GetOperatingSystemId());
+}
+
 void FEngineAnalytics::AppendMachineStats(TArray<FAnalyticsEventAttribute>& EventAttributes)
 {
 	const UGeneralProjectSettings& ProjectSettings = *GetDefault<UGeneralProjectSettings>();
@@ -266,7 +266,7 @@ void FEngineAnalytics::AppendMachineStats(TArray<FAnalyticsEventAttribute>& Even
 	EventAttributes.Emplace(TEXT("OSMajor"), OSMajor);
 	EventAttributes.Emplace(TEXT("OSMinor"), OSMinor);
 	EventAttributes.Emplace(TEXT("OSVersion"), FPlatformMisc::GetOSVersion());
-	EventAttributes.Emplace(TEXT("Is64BitOS"), FPlatformMisc::Is64bitOperatingSystem());
+	EventAttributes.Emplace(TEXT("Is64BitOS"), true);
 	EventAttributes.Emplace(TEXT("GPUVendorID"), GRHIVendorId);
 	EventAttributes.Emplace(TEXT("GPUDeviceID"), GRHIDeviceId);
 	EventAttributes.Emplace(TEXT("GPUMemory"), static_cast<uint64>(TextureMemStats.DedicatedVideoMemory));
@@ -299,9 +299,9 @@ void FEngineAnalytics::AppendMachineStats(TArray<FAnalyticsEventAttribute>& Even
 
 #if PLATFORM_MAC
 #if PLATFORM_MAC_ARM64
-	EventAttributes.Emplace(TEXT("UEBuildArch"), FString(TEXT("AppleSilicon")));
+	EventAttributes.Emplace(TEXT("UEBuildArch"), FString("AppleSilicon"));
 #else
-	EventAttributes.Emplace(TEXT("UEBuildArch"), FString(TEXT("Intel(Mac)")));
+	EventAttributes.Emplace(TEXT("UEBuildArch"), FString("Intel(Mac)"));
 #endif
 #endif
 }
@@ -319,7 +319,7 @@ void FEngineAnalytics::SendMachineInfoForAccount(const FString& EpicAccountId)
 		AppendMachineStats(EventAttributes);
 
 		// When the user id is changed send a SessionMachineStats event.
-		static const FString SZEventName = TEXT("SessionMachineStats");
+		static const FString SZEventName = "SessionMachineStats";
 		Analytics->RecordEvent(SZEventName, EventAttributes);
 	}
 }

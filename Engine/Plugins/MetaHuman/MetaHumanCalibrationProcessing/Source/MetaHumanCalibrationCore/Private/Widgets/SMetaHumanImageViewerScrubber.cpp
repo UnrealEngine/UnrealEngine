@@ -20,9 +20,9 @@ static FLinearColor GetColorForFrameState(EFrameState::Type InState)
 	switch (InState)
 	{
 		case EFrameState::Ok:
-			return FLinearColor(0.07059, 0.32941, 0.07059);
+			return FLinearColor(0.07059f, 0.32941f, 0.07059f);
 		case EFrameState::Bad:
-			return FLinearColor(0.32941, 0.07059, 0.07059);
+			return FLinearColor(0.32941f, 0.07059f, 0.07059f);
 		case EFrameState::Neutral:
 		default:
 			return FLinearColor::White;

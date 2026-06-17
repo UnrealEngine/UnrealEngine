@@ -56,4 +56,6 @@ private:
 
 	uint32 rhiDeviceIndex;
 	TMap<uint32, CUcontext> contextMap;
+
+	FDelegateHandle PostEngineInitHandle;
 };

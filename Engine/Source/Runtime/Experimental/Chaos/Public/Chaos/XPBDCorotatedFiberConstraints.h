@@ -12,11 +12,13 @@
 
 namespace Chaos::Softs
 {
-	template <typename T, typename ParticleType>
-	class FXPBDCorotatedFiberConstraints : public FXPBDCorotatedConstraints <T, ParticleType>
+	// Tetrahedral constraint using fixed corotated + muscle fiber constitutive model
+	// Fixed corotated: [Stomakhin et al., 2012]
+	// Muscle fiber: [Blemker et al., 2005]
+	class FXPBDCorotatedFiberTetrahedralConstraints : public FXPBDCorotatedTetrahedralConstraints
 	{
 
-		typedef FXPBDCorotatedConstraints<T, ParticleType> Base;
+		typedef FXPBDCorotatedTetrahedralConstraints Base;
 		using Base::MeshConstraints;
 		using Base::LambdaArray;
 		using Base::Measure;
@@ -24,25 +26,25 @@ namespace Chaos::Softs
 
 	public:
 		//this one only accepts tetmesh input and mesh
-		FXPBDCorotatedFiberConstraints(
-			const ParticleType& InParticles,
+		FXPBDCorotatedFiberTetrahedralConstraints(
+			const FSolverParticles& InParticles,
 			const TArray<TVector<int32, 4>>& InMesh,
 			const bool bRecordMetricIn = true,
-			const T& EMesh = (T)10.0,
-			const T& NuMesh = (T).3,
-			const TVector<T, 3> InFiberDir = TVector<T, 3>((T)1., (T)0., (T)0.),
-			const T InSigmaMax = (T)3e5
+			const FSolverReal& EMesh = (FSolverReal)10.0,
+			const FSolverReal& NuMesh = (FSolverReal).3,
+			const TVector<FSolverReal, 3> InFiberDir = TVector<FSolverReal, 3>((FSolverReal)1., (FSolverReal)0., (FSolverReal)0.),
+			const FSolverReal InSigmaMax = (FSolverReal)3e5
 		)
 			: Base(InParticles, InMesh, bRecordMetricIn, EMesh, NuMesh), SigmaMax(InSigmaMax), FiberDir(InFiberDir)
 		{
-			LambdaArray.Init((T)0., 3 * MeshConstraints.Num());
+			LambdaArray.Init((FSolverReal)0., 3 * MeshConstraints.Num());
 		}
 
-		virtual ~FXPBDCorotatedFiberConstraints() {}
+		virtual ~FXPBDCorotatedFiberTetrahedralConstraints() = default;
 		
-		TVector<T, 3> GetFiberDir() { return FiberDir; }
+		TVector<FSolverReal, 3> GetFiberDir() { return FiberDir; }
 
-		void SetActivation(const T AlphaIn) { AlphaActivation = AlphaIn; }
+		void SetActivation(const FSolverReal AlphaIn) { AlphaActivation = AlphaIn; }
 
 		void SetTime(const float Time) const {
 			float FinalTime = 4.0f;
@@ -51,26 +53,26 @@ namespace Chaos::Softs
 			{
 				CurrentTime -= FinalTime;
 			}
-			AlphaActivation = (T)1. - (T)4. / FinalTime * FMath::Abs(CurrentTime - FinalTime / (T)2.);
+			AlphaActivation = (FSolverReal)1. - (FSolverReal)4. / FinalTime * FMath::Abs(CurrentTime - FinalTime / (FSolverReal)2.);
 		}
 
-		virtual void ApplyInSerial(ParticleType& Particles, const T Dt, const int32 ElementIndex) const override
+		virtual void ApplyInSerial(FSolverParticlesRange& Particles, const FSolverReal Dt, const int32 ElementIndex) const override
 		{
-			TVec4<TVector<T, 3>> PolarDelta = Base::GetPolarDelta(Particles, Dt, ElementIndex);
+			TVec4<TVector<FSolverReal, 3>> PolarDelta = Base::GetPolarDelta(Particles, Dt, ElementIndex);
 
 			for (int i = 0; i < 4; i++)
 			{
 				Particles.P(MeshConstraints[ElementIndex][i]) += PolarDelta[i];
 			}
 
-			TVec4<TVector<T, 3>> DetDelta = Base::GetDeterminantDelta(Particles, Dt, ElementIndex);
+			TVec4<TVector<FSolverReal, 3>> DetDelta = Base::GetDeterminantDelta(Particles, Dt, ElementIndex);
 
 			for (int i = 0; i < 4; i++)
 			{
 				Particles.P(MeshConstraints[ElementIndex][i]) += DetDelta[i];
 			}
 
-			TVec4<TVector<T, 3>> FiberDelta = GetFiberDelta(Particles, Dt, ElementIndex);
+			TVec4<TVector<FSolverReal, 3>> FiberDelta = GetFiberDelta(Particles, Dt, ElementIndex);
 
 			for (int i = 0; i < 4; i++)
 			{
@@ -80,19 +82,19 @@ namespace Chaos::Softs
 
 		}
 
-		TVec4<TVector<T, 3>> GetFiberGradient(const T dFpdL, const T dFadL,const T C3, const TVec4<TVector<T, 3>>& dLdX) const 
+		TVec4<TVector<FSolverReal, 3>> GetFiberGradient(const FSolverReal dFpdL, const FSolverReal dFadL,const FSolverReal C3, const TVec4<TVector<FSolverReal, 3>>& dLdX) const 
 		{
-			T dC3dL = (T)0.5 * (dFpdL + AlphaActivation * dFadL);
+			FSolverReal dC3dL = (FSolverReal)0.5 * (dFpdL + AlphaActivation * dFadL);
 			if (C3 == 0)
 			{
-				return TVec4<TVector<T, 3>>(TVector<T, 3>((T)0.));
+				return TVec4<TVector<FSolverReal, 3>>(TVector<FSolverReal, 3>((FSolverReal)0.));
 			}
 			else
 			{
 				dC3dL /= C3;
 			}
 
-			TVec4<TVector<T, 3>> dC3(TVector<T, 3>((T)0.));
+			TVec4<TVector<FSolverReal, 3>> dC3(TVector<FSolverReal, 3>((FSolverReal)0.));
 			for (int32 i = 0; i < 4; i++)
 			{
 				for (int32 j = 0; j < 3; j++)
@@ -108,19 +110,19 @@ namespace Chaos::Softs
 
 	private:
 
-		TVec4<TVector<T, 3>> GetFiberDelta(const ParticleType& Particles, const T Dt, const int32 ElementIndex, const T Tol = 1e-3) const
+		TVec4<TVector<FSolverReal, 3>> GetFiberDelta(const FSolverParticlesRange& Particles, const FSolverReal Dt, const int32 ElementIndex, const FSolverReal Tol = FSolverReal(1e-3)) const
 		{
-			const PMatrix<T, 3, 3> Fe = Base::F(ElementIndex, Particles);
+			const PMatrix<FSolverReal, 3, 3> Fe = Base::F(ElementIndex, Particles);
 
-			PMatrix<T, 3, 3> Re((T)0.), Se((T)0.);
+			PMatrix<FSolverReal, 3, 3> Re((FSolverReal)0.), Se((FSolverReal)0.);
 
 			Chaos::PolarDecomposition(Fe, Re, Se);
 
 			// l: fiber stretch, f = (vTCv)^(1/2)
-			TVector<T, 3> FeV = Fe.GetTransposed() * FiberDir;
-			TVector<T, 3> DmInverseV = Base::ElementDmInv(ElementIndex).GetTransposed() * FiberDir;
-			T L = FeV.Size();
-			TVec4<TVector<T, 3>> dLdX(TVector<T, 3>((T)0.));
+			TVector<FSolverReal, 3> FeV = Fe.GetTransposed() * FiberDir;
+			TVector<FSolverReal, 3> DmInverseV = Base::ElementDmInv(ElementIndex).GetTransposed() * FiberDir;
+			FSolverReal L = FeV.Size();
+			TVec4<TVector<FSolverReal, 3>> dLdX(TVector<FSolverReal, 3>((FSolverReal)0.));
 			for (int32 alpha = 0; alpha < 3; alpha++)
 			{
 				for (int32 s = 0; s < 3; s++)
@@ -137,61 +139,61 @@ namespace Chaos::Softs
 				}
 			}
 
-			T LambdaOFL = (T)1.4;
-			T P1 = (T)0.05;
-			T P2 = (T)6.6;
-			T FpIntegral = (T)0.;
-			T FaIntegral = (T)0.;
+			FSolverReal LambdaOFL = (FSolverReal)1.4;
+			FSolverReal P1 = (FSolverReal)0.05;
+			FSolverReal P2 = (FSolverReal)6.6;
+			FSolverReal FpIntegral = (FSolverReal)0.;
+			FSolverReal FaIntegral = (FSolverReal)0.;
 
-			T C3 = (T)0.;
-			T AlphaTilde = LambdaOFL / (SigmaMax * Dt * Dt * Measure[ElementIndex]);
-			T dFpdL = (T)0.;
-			T dFadL = (T)0.;
+			FSolverReal C3 = (FSolverReal)0.;
+			FSolverReal AlphaTilde = LambdaOFL / (SigmaMax * Dt * Dt * Measure[ElementIndex]);
+			FSolverReal dFpdL = (FSolverReal)0.;
+			FSolverReal dFadL = (FSolverReal)0.;
 
 			if (L > LambdaOFL)
 			{
-				FpIntegral = P1 * LambdaOFL / P2 * FMath::Exp(P2 * (L / LambdaOFL - (T)1.)) - P1 * (L - LambdaOFL);
-				dFpdL = P1 * FMath::Exp(P2 * (L / LambdaOFL - (T)1.)) - P1;
+				FpIntegral = P1 * LambdaOFL / P2 * FMath::Exp(P2 * (L / LambdaOFL - (FSolverReal)1.)) - P1 * (L - LambdaOFL);
+				dFpdL = P1 * FMath::Exp(P2 * (L / LambdaOFL - (FSolverReal)1.)) - P1;
 			}
-			if (L > (T)0.4 * LambdaOFL && L < (T)0.6 * LambdaOFL)
+			if (L > (FSolverReal)0.4 * LambdaOFL && L < (FSolverReal)0.6 * LambdaOFL)
 			{
-				FaIntegral = (T)3. * LambdaOFL * FMath::Pow((L / LambdaOFL - (T)0.4), 3);
-				dFadL = (T)9. * FMath::Pow((L / LambdaOFL - (T)0.4), 2);
+				FaIntegral = (FSolverReal)3. * LambdaOFL * FMath::Pow((L / LambdaOFL - (FSolverReal)0.4), 3);
+				dFadL = (FSolverReal)9. * FMath::Pow((L / LambdaOFL - (FSolverReal)0.4), 2);
 			}
-			else if (L >= (T)0.6 * LambdaOFL && L <= (T)1.4 * LambdaOFL)
+			else if (L >= (FSolverReal)0.6 * LambdaOFL && L <= (FSolverReal)1.4 * LambdaOFL)
 			{
-				FaIntegral = (T)3. * LambdaOFL * (T)0.008 + L - (T)4. / (T)3. * LambdaOFL * FMath::Pow(L / LambdaOFL - (T)1., 3) - (T)0.6 * LambdaOFL - (T)4. / (T)3. * LambdaOFL * FMath::Pow((T)0.4, 3);
-				dFadL = (T)1. - (T)4. * FMath::Pow(L / LambdaOFL - (T)1., 2);
+				FaIntegral = (FSolverReal)3. * LambdaOFL * (FSolverReal)0.008 + L - (FSolverReal)4. / (FSolverReal)3. * LambdaOFL * FMath::Pow(L / LambdaOFL - (FSolverReal)1., 3) - (FSolverReal)0.6 * LambdaOFL - (FSolverReal)4. / (FSolverReal)3. * LambdaOFL * FMath::Pow((FSolverReal)0.4, 3);
+				dFadL = (FSolverReal)1. - (FSolverReal)4. * FMath::Pow(L / LambdaOFL - (FSolverReal)1., 2);
 			}
-			else if (L > (T)1.4 * LambdaOFL && L <= (T)1.6 * LambdaOFL)
+			else if (L > (FSolverReal)1.4 * LambdaOFL && L <= (FSolverReal)1.6 * LambdaOFL)
 			{
-				FaIntegral = (T)3. * LambdaOFL * (T)0.008 + (T)0.8 * LambdaOFL - (T)8. / (T)3. * LambdaOFL * FMath::Pow((T)0.4, 3) + (T)3. * LambdaOFL * FMath::Pow(L / LambdaOFL - (T)1.6, 3) + (T)3. * LambdaOFL * (T)0.008;
-				dFadL = (T)9. * FMath::Pow((L / LambdaOFL - (T)1.6), 2);
+				FaIntegral = (FSolverReal)3. * LambdaOFL * (FSolverReal)0.008 + (FSolverReal)0.8 * LambdaOFL - (FSolverReal)8. / (FSolverReal)3. * LambdaOFL * FMath::Pow((FSolverReal)0.4, 3) + (FSolverReal)3. * LambdaOFL * FMath::Pow(L / LambdaOFL - (FSolverReal)1.6, 3) + (FSolverReal)3. * LambdaOFL * (FSolverReal)0.008;
+				dFadL = (FSolverReal)9. * FMath::Pow((L / LambdaOFL - (FSolverReal)1.6), 2);
 
 			}
-			else if (L > (T)1.6 * LambdaOFL)
+			else if (L > (FSolverReal)1.6 * LambdaOFL)
 			{
-				FaIntegral = (T)3. * LambdaOFL * (T)0.008 + (T)0.8 * LambdaOFL - (T)8. / (T)3. * LambdaOFL * FMath::Pow((T)0.4, 3) + (T)3. * LambdaOFL * (T)0.008;
-				dFadL = (T)0.;
+				FaIntegral = (FSolverReal)3. * LambdaOFL * (FSolverReal)0.008 + (FSolverReal)0.8 * LambdaOFL - (FSolverReal)8. / (FSolverReal)3. * LambdaOFL * FMath::Pow((FSolverReal)0.4, 3) + (FSolverReal)3. * LambdaOFL * (FSolverReal)0.008;
+				dFadL = (FSolverReal)0.;
 			}
 
 
 			C3 = FMath::Sqrt(FpIntegral + AlphaActivation * FaIntegral);
 
 
-			//T dC3dL = (T)0.5 * (dFpdL + AlphaActivation * dFadL);
+			//FSolverReal dC3dL = (FSolverReal)0.5 * (dFpdL + AlphaActivation * dFadL);
 			//if (C3 == 0)
 			//{
-			//	return TVec4<TVector<T, 3>>(TVector<T, 3>((T)0.));
+			//	return TVec4<TVector<FSolverReal, 3>>(TVector<FSolverReal, 3>((FSolverReal)0.));
 			//}
 			//else
 			//{
 			//	dC3dL /= C3;
 			//}
 
-			TVec4<TVector<T, 3>> dC3 = GetFiberGradient(dFpdL,dFadL, C3, dLdX);
+			TVec4<TVector<FSolverReal, 3>> dC3 = GetFiberGradient(dFpdL,dFadL, C3, dLdX);
 
-			//TVec4<TVector<T, 3>> dC3(TVector<T, 3>((T)0.));
+			//TVec4<TVector<FSolverReal, 3>> dC3(TVector<FSolverReal, 3>((FSolverReal)0.));
 			//for (int32 i = 0; i < 4; i++)
 			//{
 			//	for (int32 j = 0; j < 3; j++)
@@ -200,9 +202,9 @@ namespace Chaos::Softs
 			//	}
 			//}
 
-			T DLambda = -C3 - AlphaTilde * LambdaArray[2 * ElementIndex + 2];
+			FSolverReal DLambda = -C3 - AlphaTilde * LambdaArray[2 * ElementIndex + 2];
 
-			T Denom = AlphaTilde;
+			FSolverReal Denom = AlphaTilde;
 			for (int i = 0; i < 4; i++)
 			{
 				for (int j = 0; j < 3; j++)
@@ -212,7 +214,7 @@ namespace Chaos::Softs
 			}
 			DLambda /= Denom;
 			LambdaArray[2 * ElementIndex + 2] += DLambda;
-			TVec4<TVector<T, 3>> Delta(TVector<T, 3>((T)0.));
+			TVec4<TVector<FSolverReal, 3>> Delta(TVector<FSolverReal, 3>((FSolverReal)0.));
 			for (int i = 0; i < 4; i++)
 			{
 				for (int j = 0; j < 3; j++)
@@ -229,11 +231,14 @@ namespace Chaos::Softs
 	private:
 
 		//material constants calculated from E:
-		T SigmaMax;
-		mutable T AlphaActivation;
-		TVector<T, 3> FiberDir;
+		FSolverReal SigmaMax;
+		mutable FSolverReal AlphaActivation;
+		TVector<FSolverReal, 3> FiberDir;
 
 	};
+
+	template <typename T, typename ParticleType>
+	using FXPBDCorotatedFiberConstraints UE_DEPRECATED(5.8, "Deprecated. this class is to be deleted, use FXPBDCorotatedFiberTetrahedralConstraints instead") = FXPBDCorotatedFiberTetrahedralConstraints;
 
 }  // End namespace Chaos::Softs
 

@@ -27,4 +27,34 @@ public class AgentControllerDbTest : BuildTestSetup
 		getRes = (obj.Value as GetAgentResponse)!;
 		Assert.AreEqual("foo bar baz", getRes.Comment);
 	}
+
+	[TestMethod]
+	public async Task UpdateAgentFullConformAsync()
+	{
+		Fixture fixture = await CreateFixtureAsync();
+		IAgent agent = fixture.Agent1;
+
+		GetAgentResponse response = Deref((await AgentsController.GetAgentAsync(agent.Id)).Value as GetAgentResponse);
+		Assert.IsFalse(response.PendingFullConform);
+
+		await AgentsController.UpdateAgentAsync(agent.Id, new UpdateAgentRequest(RequestFullConform: true));
+
+		response = Deref((await AgentsController.GetAgentAsync(agent.Id)).Value as GetAgentResponse);
+		Assert.IsTrue(response.PendingFullConform);
+	}
+
+	[TestMethod]
+	public async Task UpdateAgentConformAsync()
+	{
+		Fixture fixture = await CreateFixtureAsync();
+		IAgent agent = fixture.Agent1;
+
+		GetAgentResponse response = Deref((await AgentsController.GetAgentAsync(agent.Id)).Value as GetAgentResponse);
+		Assert.IsFalse(response.PendingConform);
+
+		await AgentsController.UpdateAgentAsync(agent.Id, new UpdateAgentRequest(RequestConform: true));
+
+		response = Deref((await AgentsController.GetAgentAsync(agent.Id)).Value as GetAgentResponse);
+		Assert.IsTrue(response.PendingConform);
+	}
 }

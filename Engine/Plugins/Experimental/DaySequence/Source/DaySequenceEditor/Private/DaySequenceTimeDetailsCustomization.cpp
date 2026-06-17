@@ -94,7 +94,7 @@ void FDaySequenceTimeDetailsCustomization::OnTimeTextCommitted(const FText& InTe
 		}
 		else
 		{
-			UE_LOG(LogTemp, Error, TEXT("Unexpected time format. Expected 1-3 values, got %d"), Splits.Num());
+			UE_LOGF(LogTemp, Error, "Unexpected time format. Expected 1-3 values, got %d", Splits.Num());
 		}
 	}
 }

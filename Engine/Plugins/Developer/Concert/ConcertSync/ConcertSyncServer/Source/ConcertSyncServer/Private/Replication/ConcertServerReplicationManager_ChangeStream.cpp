@@ -30,7 +30,7 @@ namespace UE::ConcertSyncServer::Replication
 		}
 		else
 		{
-			UE_LOG(LogConcert, Warning, TEXT("Rejecting ChangeStream request from %s"), *SendingClientId.ToString(EGuidFormats::Short));
+			UE_LOGF(LogConcert, Warning, "Rejecting ChangeStream request from %ls", *SendingClientId.ToString(EGuidFormats::Short));
 		}
 		
 		Response.ErrorCode = EReplicationResponseErrorCode::Handled;

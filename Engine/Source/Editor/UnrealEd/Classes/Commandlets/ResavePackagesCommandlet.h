@@ -137,6 +137,8 @@ protected:
 	bool bHLODMapCleanup;
 	FString ForceHLODSetupAsset;
 	FString HLODSkipToMap;
+	/** Only valid for bOnlyMaterials.If set, force the materials auto usage flag to the optional value. Don't change the flag's value otherwise */
+	TOptional<bool> ForceMaterialAutoUsageFlag; 
 	bool bForceUATEnvironmentVariableSet;
 	bool bResaveOnDemand = false;
 

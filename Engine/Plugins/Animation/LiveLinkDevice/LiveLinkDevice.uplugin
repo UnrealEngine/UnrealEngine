@@ -16,12 +16,6 @@
 	"IsExperimentalVersion": true,
 	"Hidden": true,
 	"Installed": false,
-	"Plugins": [
-		{
-			"Name": "LiveLinkHub",
-			"Enabled": true
-		}
-	],
 	"Modules": [
 		{
 			"Name": "LiveLinkDevice",

@@ -7,8 +7,8 @@
 #include "PCGEditor.h"
 #include "PCGEditorGraph.h"
 #include "PCGHLSLSyntaxHighlighter.h"
-#include "Widgets/SPCGEditorNodeSource.h"
-#include "Widgets/SPCGNodeSourceTextBox.h"
+#include "Widgets/SPCGCodeEditor.h"
+#include "Widgets/SPCGCodeEditorTextBox.h"
 
 #include "DetailWidgetRow.h"
 #include "DetailLayoutBuilder.h"
@@ -47,9 +47,11 @@ void FPCGComputeSourceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 		DetailsView->HideFilterArea(true);
 	}
 
+	// @todo_pcg: This should use the SPCGCodeEditor widget.
+
 	SExpandableArea::FArguments ExpandableAreaArgs;
 	ExpandableAreaArgs.AreaTitleFont(FAppStyle::GetFontStyle("DetailsView.CategoryFontStyle"));
-	ExpandableAreaArgs.AreaTitle(LOCTEXT("PCGNodeSource_ShaderText_Title", "Shader Source"));
+	ExpandableAreaArgs.AreaTitle(LOCTEXT("PCGCodeEditor_ShaderText_Title", "Source"));
 
 	TSharedRef<IPropertyHandle> SourcePropertyHandle = DetailBuilder.GetProperty(TEXT("Source"));
 	DetailBuilder.EditDefaultProperty(SourcePropertyHandle)->CustomWidget()
@@ -59,35 +61,46 @@ void FPCGComputeSourceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 		+SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			// @todo_pcg: Share functionality with the NodeSourceEditor
-			//ConstructNonExpandableHeaderWidget(ExpandableAreaArgs.AreaTitle(LOCTEXT("PCGNodeSource_ShaderText_Title", "Shader Source")))
+			//ConstructNonExpandableHeaderWidget(ExpandableAreaArgs.AreaTitle(LOCTEXT("PCGCodeEditor_ShaderText_Title", "Source")))
 			SNew(SBorder)
 				.BorderImage(FStyleDefaults::GetNoBrush())
 				.BorderBackgroundColor(FLinearColor::Transparent)
 				.Padding(0.0f)
 				[
-					SNew(SButton)
-					.ButtonStyle(FCoreStyle::Get(), "NoBorder")
-					.ContentPadding(ExpandableAreaArgs._HeaderPadding)
-					.ForegroundColor(FSlateColor::UseForeground())
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+					.FillWidth(1.0f)
 					[
-						SNew(SHorizontalBox)
-						+SHorizontalBox::Slot()
-						.AutoWidth()
-						.Padding(ExpandableAreaArgs._AreaTitlePadding)
-						.VAlign(VAlign_Center)
+						SNew(SButton)
+						.ButtonStyle(FCoreStyle::Get(), "NoBorder")
+						.ContentPadding(ExpandableAreaArgs._HeaderPadding)
+						.ForegroundColor(FSlateColor::UseForeground())
 						[
-							SNew(SSpacer)
-							.Size(ExpandableAreaArgs._Style->CollapsedImage.GetImageSize())
+							SNew(SHorizontalBox)
+							+SHorizontalBox::Slot()
+							.AutoWidth()
+							.Padding(ExpandableAreaArgs._AreaTitlePadding)
+							.VAlign(VAlign_Center)
+							[
+								SNew(SSpacer)
+								.Size(ExpandableAreaArgs._Style->CollapsedImage.GetImageSize())
+							]
+							+SHorizontalBox::Slot()
+							.FillWidth(1.0f)
+							.VAlign(VAlign_Center)
+							[
+								SNew(STextBlock)
+								.Text(ExpandableAreaArgs._AreaTitle)
+								.Font(ExpandableAreaArgs._AreaTitleFont)
+							]
 						]
-						+SHorizontalBox::Slot()
-						.FillWidth(1.0f)
-						.VAlign(VAlign_Center)
-						[
-							SNew(STextBlock)
-							.Text(ExpandableAreaArgs._AreaTitle)
-							.Font(ExpandableAreaArgs._AreaTitleFont)
-						]
+					]
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(2.0f, 0.0f)
+					[
+						SPCGCodeEditor::MakeMenuButton()
 					]
 				]
 		]
@@ -98,7 +111,7 @@ void FPCGComputeSourceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 			.MinDesiredHeight(200)
 			.MaxDesiredHeight(800)
 			[
-				SAssignNew(SourceTextBox, SPCGNodeSourceTextBox)
+				SAssignNew(SourceTextBox, SPCGCodeEditorTextBox)
 				.Text(this, &FPCGComputeSourceDetails::GetSourceText)
 				.IsReadOnly(false)
 				.OnTextChanged(this, &FPCGComputeSourceDetails::OnSourceTextChanged)
@@ -115,7 +128,7 @@ void FPCGComputeSourceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 FText FPCGComputeSourceDetails::GetSourceText() const
 {
 	UPCGComputeSource* ComputeSource = ComputeSourceWeakPtr.Get();
-	return ComputeSource ? FText::FromString(ComputeSource->GetShaderText()) : FText::GetEmpty();
+	return ComputeSource ? FText::FromString(ComputeSource->GetSourceText()) : FText::GetEmpty();
 }
 
 void FPCGComputeSourceDetails::OnSourceTextChanged(const FText& InText)
@@ -140,9 +153,9 @@ void FPCGComputeSourceDetails::SetComputeSourceText() const
 	{
 		const FString SourceString = SourceText.ToString();
 
-		if (!SourceString.Equals(ComputeSource->GetShaderText(), ESearchCase::CaseSensitive))
+		if (!SourceString.Equals(ComputeSource->GetSourceText(), ESearchCase::CaseSensitive))
 		{
-			ComputeSource->SetShaderText(SourceString);
+			ComputeSource->SetSourceText(SourceString);
 		}
 	}
 }

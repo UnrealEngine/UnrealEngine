@@ -95,7 +95,7 @@ public:
 					if (WidgetRef->IsKeyInDataValidations(FTestIONames::NAME_BadTestFile))
 					{
 						FString FileLocation = FSlateTestHelper::GetFullPath(TestName);
-						TestObj->AddError(FString::Printf(TEXT("In property %s in %s. The ground truth JSON file for this test was not found and could not be created. Did you forget to call FindOrCreateTestJSONFile in the setup of your test?"), *PropertyName, GetGeneratedTypeName<T>(), *FileLocation));
+						TestObj->AddError(FString::Printf(TEXT("In property %s in %s. The ground truth JSON file '%s' for this test was not found and could not be created. Did you forget to call FindOrCreateTestJSONFile in the setup of your test?"), *PropertyName, GetGeneratedTypeName<T>(), *FileLocation));
 					}
 					else
 					{
@@ -108,7 +108,7 @@ public:
 						if (EnumHasAnyFlags(InvalidateReason, EInvalidateWidgetReason::Paint))
 						{
 							TestObj->AddErrorIfFalse(WidgetRef->GetValueInFunctionCalls(FTestFunctionNames::NAME_OnPaint) == 1, FString::Printf(TEXT("In %s: OnPaint was not called after the property %s changed in widget. Make sure the widget is being invalidated."), GetGeneratedTypeName<T>(), *PropertyName));
-							TestObj->AddErrorIfFalse(WidgetRef->IsKeyInDataValidations(FTestFunctionNames::NAME_OnPaint) && WidgetRef->GetValueInDataValidations(FTestFunctionNames::NAME_OnPaint), FString::Printf(TEXT("In %s: The list of elements to draw is wrong or does not exist."), GetGeneratedTypeName<T>(), *PropertyName));
+							TestObj->AddErrorIfFalse(WidgetRef->IsKeyInDataValidations(FTestFunctionNames::NAME_OnPaint) && WidgetRef->GetValueInDataValidations(FTestFunctionNames::NAME_OnPaint), FString::Printf(TEXT("In %s: The list of elements to draw is wrong or does not exist."), GetGeneratedTypeName<T>()));
 						}
 					}
 

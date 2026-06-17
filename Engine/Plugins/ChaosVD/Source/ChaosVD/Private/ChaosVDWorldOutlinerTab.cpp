@@ -53,11 +53,13 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 	Params.QueryDescription = OutlinerQueryDescription;
 	Params.bShowRowHandleColumn = false;
 	Params.bUseDefaultObservers = false; // CVD uses custom observers to time slice addition and removal currently
+	
+	const TMap<TWeakObjectPtr<const UScriptStruct>, FTedsOutlinerColumnParams> ColumnParams
+	{
+		{FVisibleInEditorColumn::StaticStruct(), FTedsOutlinerColumnParams(FTedsOutlinerColumnParams::EColumnPriorityGroup::Left)}
+	};
 
-	Params.ColumnQueryDescription =
-		Select()
-			.ReadOnly<FVisibleInEditorColumn>()
-		.Compile();
+	Params.ColumnDescription = FTedsOutlinerColumnDescription({FVisibleInEditorColumn::StaticStruct()}, ColumnParams);
 
 	const FTedsOutlinerHierarchyData::FGetParentRowHandle RowHandleGetter = FTedsOutlinerHierarchyData::FGetParentRowHandle::CreateLambda([](const void* InColumnData)
 	{
@@ -93,9 +95,13 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 			}
 		});
 		
-	Params.HierarchyData = FTedsOutlinerHierarchyData(FChaosVDTableRowParentColumn::StaticStruct(), RowHandleGetter, RowHandleSetter, ChildrenRowHandlesGetter);
-
-	Params.SelectionSetOverride = FName("CVDSelection");
+	Params.HierarchyData = MakeShared<FTedsOutlinerLegacyHierarchyInterface>(FTedsOutlinerHierarchyData(FChaosVDTableRowParentColumn::StaticStruct(), RowHandleGetter, RowHandleSetter, ChildrenRowHandlesGetter));
+	
+	if (TSharedPtr<FChaosVDScene> CvdScene = GetChaosVDScene().Pin())
+	{
+		Params.SelectionSet = CvdScene->GetElementSelectionSet();
+	}
+	
 
 	InitOptions.ModeFactory = FCreateSceneOutlinerMode::CreateLambda([this, PlaybackController, &Params](SSceneOutliner* Outliner)
 	{

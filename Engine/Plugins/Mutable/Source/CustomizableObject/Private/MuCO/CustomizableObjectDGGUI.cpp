@@ -38,7 +38,7 @@ void UDGGUI::OpenDGGUI(const int32 SlotID, UCustomizableObjectInstanceUsage* Sel
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Could not find the DynamicallyGenerated_DGGUI class inside the specified path. Check the DefaultMutable.ini file."));
+			UE_LOGF(LogTemp, Warning, "Could not find the DynamicallyGenerated_DGGUI class inside the specified path. Check the DefaultMutable.ini file.");
 		}
 	}
 #endif // !UE_BUILD_SHIPPING

@@ -30,7 +30,14 @@ extern ENGINE_API void ConditionalBreakOnPSOPrecacheMaterial(const FMaterial& Ma
  * Conditional break when PSO precaching a specific shader - used for debugging PSO misses
  */
 extern ENGINE_API void ConditionalBreakOnPSOPrecacheShader(const FGraphicsPipelineStateInitializer& GraphicsPSOInitializer);
-extern ENGINE_API void ConditionalBreakOnPSOPrecacheShader(const FRHIComputeShader* ComputeShader);
+extern ENGINE_API void ConditionalBreakOnPSOPrecacheShader(const FComputePipelineStateInitializer& ComputeInitializer);
+
+//UE_DEPRECATED(5.8, "Identifying compute pipelines specifying only a shader is deprecated, use a FComputePipelineStateInitializer.")
+inline void ConditionalBreakOnPSOPrecacheShader(FRHIComputeShader* ComputeShader)
+{
+	FComputePipelineStateInitializer Initializer(ComputeShader);
+	ConditionalBreakOnPSOPrecacheShader(Initializer);
+}
 
 /**
  * Type of PSO precache miss
@@ -63,6 +70,7 @@ extern ENGINE_API void LogPSOMissInfo(
 	const FRHIComputeShader& ComputeShader,
 	EPSOPrecacheResult PrecacheResult,
 	const FMaterial* Material,
+	EPSOPrecacheType PSOPrecacheType,
 	int32 PSOCollectorIndex);
 
 /**
@@ -82,6 +90,16 @@ namespace PSOCollectorStats
 	extern ENGINE_API bool IsFullPrecachingValidationEnabled();
 
 	/**
+	* Gets the state PSOs hash only from the grpahics PSOs - should be valid
+	*/
+	inline uint64 GetPSOPrecacheStateHash(const FGraphicsPipelineStateInitializer& GraphicsPSOInitializer)
+	{
+		check(GraphicsPSOInitializer.StatePrecachePSOHash != 0);
+		return GraphicsPSOInitializer.StatePrecachePSOHash;
+	}
+
+
+	/**
 	 * Compute the hash of a graphics PSO initializer to be used by PSO precaching validation.
 	 */
 	extern ENGINE_API uint64 GetPSOPrecacheHash(const FGraphicsPipelineStateInitializer& GraphicsPSOInitializer);
@@ -89,8 +107,20 @@ namespace PSOCollectorStats
 	/**
 	 * Compute the hash of a compute shader to be used by PSO precaching validation.
 	 */
-	extern ENGINE_API uint64 GetPSOPrecacheHash(const FRHIComputeShader& ComputeShader);
+	extern ENGINE_API uint64 GetPSOPrecacheHash(const FComputePipelineStateInitializer& ComputeInitializer);
 
+	//UE_DEPRECATED(5.8, "Identifying compute pipelines specifying only a shader is deprecated, use a FComputePipelineStateInitializer.")
+	inline uint64 GetPSOPrecacheHash(FRHIComputeShader& ComputeShader)
+	{
+		FComputePipelineStateInitializer ComputeInitializer(&ComputeShader);
+		return GetPSOPrecacheHash(ComputeInitializer);
+	}
+
+	/**
+	 * Create a shaders-only initializer where all state except for shaders is removed from the given initializer.
+	 */
+	extern ENGINE_API FGraphicsPipelineStateInitializer GetShadersOnlyInitializer(const FGraphicsPipelineStateInitializer& Initializer);
+	   
 	/**
 	 * Check if the full PSO is precached and if not output information on what state is missing
 	 */
@@ -117,10 +147,26 @@ namespace PSOCollectorStats
 	 * Check if the compute PSO is precached and if not output information on what state is missing
 	 */
 	extern ENGINE_API void CheckComputePipelineStateInCache(
-		const FRHIComputeShader& ComputeShader,
+		const FComputePipelineStateInitializer& ComputeInitializer,
 		EPSOPrecacheResult PSOPrecacheResult,
 		const FMaterialRenderProxy* Material,
 		int32 PSOCollectorIndex);
+
+	/**
+	 * Check if the global compute PSO is precached and if not output information on what state is missing
+	 */
+	extern ENGINE_API void CheckGlobalComputePipelineStateInCache(const FComputePipelineStateInitializer& ComputeInitializer);
+
+	//UE_DEPRECATED(5.8, "Identifying compute pipelines specifying only a shader is deprecated, use a FComputePipelineStateInitializer.")
+	inline void CheckComputePipelineStateInCache(
+		FRHIComputeShader& ComputeShader,
+		EPSOPrecacheResult PSOPrecacheResult,
+		const FMaterialRenderProxy* Material,
+		int32 PSOCollectorIndex)
+	{
+		FComputePipelineStateInitializer ComputeInitializer(&ComputeShader);
+		CheckComputePipelineStateInCache(ComputeInitializer, PSOPrecacheResult, Material, PSOCollectorIndex);
+	}
 
 	/**
 	 * Check if the global graphics PSO is precached and if not output information on what state is missing
@@ -132,6 +178,11 @@ namespace PSOCollectorStats
 	 * Update the CSV stats	
 	 */
 	extern ENGINE_API void UpdateCSVStats(EPSOPrecacheResult PSOPrecacheResult);
+
+	/*
+	* Update the global tracking stats
+	*/
+	extern ENGINE_API void UpdateGlobalStats(EPSOPrecacheType PSOPrecacheType, const FPSOPrecacheData& PrecacheData);
 
 	using VertexFactoryCountTableType = Experimental::TRobinHoodHashMap<const FVertexFactoryType*, uint32>;
 	struct FShaderStateUsage
@@ -150,9 +201,8 @@ namespace PSOCollectorStats
 	 * Track a PSO precache stat's total count, and optionally also track the counts at
 	 * the mesh pass type and vertex factory type granularity.
 	 */
-	class FPrecacheUsageData
+	struct FPrecacheUsageData
 	{
-	public:
 		FPrecacheUsageData(FName StatFName = FName())
 			: StatFName(StatFName)
 		{
@@ -163,12 +213,13 @@ namespace PSOCollectorStats
 		{
 			return FPlatformAtomics::AtomicRead(&Count);
 		}
+		uint64 GetTotalMeshPassCount();
+		uint64 GetTotalGlobalCount();
 
 		ENGINE_API void Empty();
 
 		ENGINE_API void UpdateStats(EPSOPrecacheType PrecacheType, int32 PSOCollectorIndex, const FVertexFactoryType* VFType);
 		
-	private:
 		bool ShouldRecordFullStats(EPSOPrecacheType PrecacheType, int32 PSOCollectorIndex, const FVertexFactoryType* VFType) const
 		{
 			if (PrecacheType == EPSOPrecacheType::MeshPass)
@@ -241,6 +292,7 @@ namespace PSOCollectorStats
 			Stats.Empty();
 		}
 
+		FPrecacheStats& GetStats() { return Stats; }
 		const FPrecacheStats& GetStats() const { return Stats; }
 
 		template <typename TPrecacheState>
@@ -265,7 +317,7 @@ namespace PSOCollectorStats
 					bUpdateStats = true;
 
 #if PSO_PRECACHING_TRACKING
-					Value->MaterialName = Material ? Material->GetAssetName() : FString(TEXT("Unknown"));
+					Value->MaterialName = Material ? Material->GetAssetName() : FString("Unknown");
 					Value->PSOCollectorIndex = PSOCollectorIndex;
 					Value->VertexFactoryType = VertexFactoryType;
 #endif //PSO_PRECACHING_TRACKING
@@ -306,6 +358,7 @@ namespace PSOCollectorStats
 		}
 
 		ENGINE_API bool IsPrecached(uint64 PrecacheStateHash);
+		ENGINE_API bool IsUsed(uint64 PrecacheStateHash);
 #if PSO_PRECACHING_TRACKING
 		bool GetPrecacheData(uint64 PrecacheStateHash, FString& OutMaterialName, int32& OutPSOCollectorIndex, const FVertexFactoryType*& OutVertexFactoryType);
 #endif
@@ -325,6 +378,8 @@ namespace PSOCollectorStats
 	extern ENGINE_API FPrecacheStatsCollector& GetShadersOnlyPSOPrecacheStatsCollector();
 	extern ENGINE_API FPrecacheStatsCollector& GetMinimalPSOPrecacheStatsCollector();
 	extern ENGINE_API FPrecacheStatsCollector& GetFullPSOPrecacheStatsCollector();
+
+	extern ENGINE_API void DumpPSOPrecacheValidationStats();
 }
 
 #endif // PSO_PRECACHING_VALIDATE

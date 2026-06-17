@@ -15,9 +15,7 @@ public:
 		bIsHardwareAccelerated = bInIsHardwareAccelerated;
 	}
 
-	virtual ~WmfMediaCodecGenerator()
-	{
-	}
+	virtual ~WmfMediaCodecGenerator() = default;
 
 	virtual bool IsCodecSupported(const GUID& InMajorType, const GUID& InSubType) const override
 	{

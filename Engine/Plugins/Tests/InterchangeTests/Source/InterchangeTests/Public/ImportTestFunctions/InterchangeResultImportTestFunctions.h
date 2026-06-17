@@ -26,7 +26,7 @@ public:
 
 	/** Check whether the specified InterchangeResult was emitted during import */
 	UFUNCTION(Exec)
-	static UE_API FInterchangeTestFunctionResult CheckIfErrorOrWarningWasGenerated(UInterchangeResultsContainer* ResultsContainer, TSubclassOf<UInterchangeResult> ErrorOrWarningClass);
+	static UE_API FInterchangeTestFunctionResult CheckIfErrorOrWarningWasGenerated(UInterchangeResultsContainer* ResultsContainer, TSubclassOf<UInterchangeResult> ErrorOrWarningClass, const FString& Message);
 };
 
 #undef UE_API

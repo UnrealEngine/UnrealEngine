@@ -9,6 +9,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Serialization;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -20,7 +21,9 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Utility functions
 	/// </summary>
+#pragma warning disable CA1724 // Type names should not match namespaces
 	public static class Utils
+#pragma warning restore CA1724
 	{
 		/// <summary>
 		/// Searches for a flag in a set of command-line arguments.
@@ -42,7 +45,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Regular expression to match $(ENV) and/ or %ENV% environment variables.
 		/// </summary>
-		static Regex EnvironmentVariableRegex = new Regex(@"\$\((.*?)\)|\%(.*?)\%", RegexOptions.None);
+		static readonly Regex EnvironmentVariableRegex = new Regex(@"\$\((.*?)\)|\%(.*?)\%", RegexOptions.None);
 
 		/// <summary>
 		/// Resolves $(ENV) and/ or %ENV% to the value of the environment variable in the passed in string.
@@ -61,18 +64,18 @@ namespace UnrealBuildTool
 			{
 				// Convoluted way of stripping first and last character and '(' in the case of $(ENV) to get to ENV
 				string EnvironmentVariable = M.ToString();
-				if (EnvironmentVariable.StartsWith("$") && EnvironmentVariable.EndsWith(")"))
+				if (EnvironmentVariable.StartsWith('$') && EnvironmentVariable.EndsWith(')'))
 				{
-					EnvironmentVariable = EnvironmentVariable.Substring(1, EnvironmentVariable.Length - 2).Replace("(", "");
+					EnvironmentVariable = EnvironmentVariable.Substring(1, EnvironmentVariable.Length - 2).Replace("(", "", StringComparison.Ordinal);
 				}
 
-				if (EnvironmentVariable.StartsWith("%") && EnvironmentVariable.EndsWith("%"))
+				if (EnvironmentVariable.StartsWith('%') && EnvironmentVariable.EndsWith('%'))
 				{
 					EnvironmentVariable = EnvironmentVariable.Substring(1, EnvironmentVariable.Length - 2);
 				}
 
-				// Resolve environment variable.				
-				Result = Result.Replace(M.ToString(), Environment.GetEnvironmentVariable(EnvironmentVariable));
+				// Resolve environment variable.
+				Result = Result.Replace(M.ToString(), Environment.GetEnvironmentVariable(EnvironmentVariable), StringComparison.Ordinal);
 
 				// Move on to next match. Multiple environment variables are handled correctly by regexp.
 				M = M.NextMatch();
@@ -157,7 +160,7 @@ namespace UnrealBuildTool
 		/// <returns>Escaped shell argument</returns>
 		public static string EscapeShellArgument(string Argument)
 		{
-			return Argument.Replace(" ", "\\ ");
+			return Argument.Replace(" ", "\\ ", StringComparison.Ordinal);
 		}
 
 		/// <summary>
@@ -410,8 +413,7 @@ namespace UnrealBuildTool
 		/// <param name="Logger">Logger for output</param>
 		public static string RunLocalProcessAndReturnStdOut(string Command, string Args, ILogger? Logger)
 		{
-			int ExitCode;
-			return RunLocalProcessAndReturnStdOut(Command, Args, Logger, out ExitCode);
+			return RunLocalProcessAndReturnStdOut(Command, Args, Logger, out _);
 		}
 
 		/// <summary>
@@ -510,7 +512,7 @@ namespace UnrealBuildTool
 				: throw new ArgumentException($"'{(int)Class}' is not a valid value for {typeof(UnrealPlatformClass).Name}");
 
 		}
-		static Dictionary<UnrealPlatformClass, Lazy<UnrealTargetPlatform[]>> s_PlatformsInClass = new()
+		static readonly Dictionary<UnrealPlatformClass, Lazy<UnrealTargetPlatform[]>> s_PlatformsInClass = new()
 		{
 			{ UnrealPlatformClass.All, new(UnrealTargetPlatform.GetValidPlatforms) },
 			{ UnrealPlatformClass.Desktop, new(() => [.. UEBuildPlatform.GetPlatformsInGroup(UnrealPlatformGroup.Desktop)]) },
@@ -580,7 +582,7 @@ namespace UnrealBuildTool
 					string CurPlatformString = CurPlatform.ToString();
 					foreach (UnrealPlatformGroup Group in UnrealPlatformGroup.GetValidGroups())
 					{
-						if (Group.ToString().Equals(CurPlatformString))
+						if (Group.ToString().Equals(CurPlatformString, StringComparison.Ordinal))
 						{
 							ShouldConsider = false;
 							break;
@@ -659,9 +661,9 @@ namespace UnrealBuildTool
 			string LocalString = InPath;
 			bool bHadBackSlashes = false;
 			// look to see what kind of slashes we had
-			if (LocalString.Contains("\\", StringComparison.CurrentCulture))
+			if (LocalString.Contains('\\', StringComparison.Ordinal))
 			{
-				LocalString = LocalString.Replace("\\", "/");
+				LocalString = LocalString.Replace("\\", "/", StringComparison.Ordinal);
 				bHadBackSlashes = true;
 			}
 
@@ -677,13 +679,13 @@ namespace UnrealBuildTool
 				}
 
 				// Consider empty paths or paths which start with .. or /.. as invalid
-				if (LocalString.StartsWith("..") || LocalString.StartsWith(ParentDir))
+				if (LocalString.StartsWith("..", StringComparison.Ordinal) || LocalString.StartsWith(ParentDir, StringComparison.Ordinal))
 				{
 					return InPath;
 				}
 
 				// If there are no "/.."s left then we're done
-				int Index = LocalString.IndexOf(ParentDir);
+				int Index = LocalString.IndexOf(ParentDir, StringComparison.Ordinal);
 				if (Index == -1)
 				{
 					break;
@@ -693,7 +695,7 @@ namespace UnrealBuildTool
 				for (; ; )
 				{
 					// Find the previous slash
-					PreviousSeparatorIndex = Math.Max(0, LocalString.LastIndexOf("/", PreviousSeparatorIndex - 1));
+					PreviousSeparatorIndex = Math.Max(0, LocalString.LastIndexOf('/', PreviousSeparatorIndex - 1));
 
 					// Stop if we've hit the start of the string
 					if (PreviousSeparatorIndex == 0)
@@ -709,7 +711,7 @@ namespace UnrealBuildTool
 				}
 
 				// If we're attempting to remove the drive letter, that's illegal
-				int Colon = LocalString.IndexOf(":", PreviousSeparatorIndex);
+				int Colon = LocalString.IndexOf(':', PreviousSeparatorIndex);
 				if (Colon >= 0 && Colon < Index)
 				{
 					return InPath;
@@ -718,12 +720,12 @@ namespace UnrealBuildTool
 				LocalString = LocalString.Substring(0, PreviousSeparatorIndex) + LocalString.Substring(Index + ParentDirLength);
 			}
 
-			LocalString = LocalString.Replace("./", "");
+			LocalString = LocalString.Replace("./", "", StringComparison.Ordinal);
 
 			// restore back slashes now
 			if (bHadBackSlashes)
 			{
-				LocalString = LocalString.Replace("/", "\\");
+				LocalString = LocalString.Replace("/", "\\", StringComparison.Ordinal);
 			}
 
 			// and pass back out
@@ -750,7 +752,7 @@ namespace UnrealBuildTool
 			{
 				AbsolutePath = Path.GetFullPath(SourcePath);
 			}
-			bool SourcePathEndsWithDirectorySeparator = AbsolutePath.EndsWith(Path.DirectorySeparatorChar.ToString()) || AbsolutePath.EndsWith(Path.AltDirectorySeparatorChar.ToString());
+			bool SourcePathEndsWithDirectorySeparator = AbsolutePath.EndsWith(Path.DirectorySeparatorChar) || AbsolutePath.EndsWith(Path.AltDirectorySeparatorChar);
 			if (AlwaysTreatSourceAsDirectory && !SourcePathEndsWithDirectorySeparator)
 			{
 				AbsolutePath += Path.DirectorySeparatorChar;
@@ -766,7 +768,7 @@ namespace UnrealBuildTool
 
 			// Make sure the directory has a trailing directory separator so that the relative directory that
 			// MakeRelativeUri creates doesn't include our directory -- only the directories beneath it!
-			if (!AbsoluteRelativeDirectory.EndsWith(Path.DirectorySeparatorChar.ToString()) && !AbsoluteRelativeDirectory.EndsWith(Path.AltDirectorySeparatorChar.ToString()))
+			if (!AbsoluteRelativeDirectory.EndsWith(Path.DirectorySeparatorChar) && !AbsoluteRelativeDirectory.EndsWith(Path.AltDirectorySeparatorChar))
 			{
 				AbsoluteRelativeDirectory += Path.DirectorySeparatorChar;
 			}
@@ -779,33 +781,12 @@ namespace UnrealBuildTool
 			string RelativePath = Uri.UnescapeDataString(UriRelativePath.ToString()).Replace('/', Path.DirectorySeparatorChar);
 
 			// If we added a directory separator character earlier on, remove it now
-			if (!SourcePathEndsWithDirectorySeparator && AlwaysTreatSourceAsDirectory && RelativePath.EndsWith(Path.DirectorySeparatorChar.ToString()))
+			if (!SourcePathEndsWithDirectorySeparator && AlwaysTreatSourceAsDirectory && RelativePath.EndsWith(Path.DirectorySeparatorChar))
 			{
 				RelativePath = RelativePath.Substring(0, RelativePath.Length - 1);
 			}
 
 			return RelativePath;
-		}
-
-		/// <summary>
-		/// Backspaces the specified number of characters, then displays a progress percentage value to the console
-		/// </summary>
-		/// <param name="Numerator">Progress numerator</param>
-		/// <param name="Denominator">Progress denominator</param>
-		/// <param name="NumCharsToBackspaceOver">Number of characters to backspace before writing the text.  This value will be updated with the length of the new progress string.  The first time progress is displayed, you should pass 0 for this value.</param>
-		public static void DisplayProgress(int Numerator, int Denominator, ref int NumCharsToBackspaceOver)
-		{
-			// Backspace over previous progress value
-			while (NumCharsToBackspaceOver-- > 0)
-			{
-				Console.Write("\b");
-			}
-
-			// Display updated progress string and keep track of how long it was
-			float ProgressValue = Denominator > 0 ? ((float)Numerator / (float)Denominator) : 1.0f;
-			string ProgressString = String.Format("{0}%", Math.Round(ProgressValue * 100.0f));
-			NumCharsToBackspaceOver = ProgressString.Length;
-			Console.Write(ProgressString);
 		}
 
 		/*
@@ -842,7 +823,8 @@ namespace UnrealBuildTool
 				Serialiser.UnknownAttribute += new XmlAttributeEventHandler(UnknownAttributeDelegate);
 
 				// Create an object graph from the XML data
-				Instance = (T)Serialiser.Deserialize(XmlStream)!;
+				using XmlReader XmlReader = XmlReader.Create(XmlStream);
+				Instance = (T)Serialiser.Deserialize(XmlReader)!;
 			}
 			catch (Exception E)
 			{
@@ -868,8 +850,6 @@ namespace UnrealBuildTool
 		/// <returns>True if the file was written successfully</returns>
 		public static bool WriteClass<T>(T Data, string FileName, string DefaultNameSpace, ILogger Logger)
 		{
-			bool bSuccess = true;
-			StreamWriter? XmlStream = null;
 			try
 			{
 				FileInfo Info = new FileInfo(FileName);
@@ -881,55 +861,24 @@ namespace UnrealBuildTool
 				// Make sure the output directory exists
 				Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
 
-				XmlSerializerNamespaces EmptyNameSpace = new XmlSerializerNamespaces();
+				XmlSerializerNamespaces EmptyNameSpace = new();
 				EmptyNameSpace.Add("", DefaultNameSpace);
 
-				XmlStream = new StreamWriter(FileName, false, Encoding.Unicode);
-				XmlSerializer Serialiser = new XmlSerializer(typeof(T));
+				using StreamWriter XmlStream = new(FileName, false, Encoding.Unicode);
+				XmlSerializer Serialiser = new(typeof(T));
 
 				// Add our callbacks for unknown nodes and attributes
 				Serialiser.UnknownNode += new XmlNodeEventHandler(UnknownNodeDelegate);
 				Serialiser.UnknownAttribute += new XmlAttributeEventHandler(UnknownAttributeDelegate);
 
 				Serialiser.Serialize(XmlStream, Data, EmptyNameSpace);
+				return true;
 			}
 			catch (Exception E)
 			{
 				Logger.LogInformation("{Message}", E.Message);
-				bSuccess = false;
-			}
-			finally
-			{
-				// Done with the file so close it
-				XmlStream?.Close();
-			}
-
-			return (bSuccess);
-		}
-
-		/// <summary>
-		/// Returns true if the specified Process has been created, started and remains valid (i.e. running).
-		/// </summary>
-		/// <param name="p">Process object to test</param>
-		/// <returns>True if valid, false otherwise.</returns>
-		public static bool IsValidProcess(Process p)
-		{
-			// null objects are always invalid
-			if (p == null)
-			{
 				return false;
 			}
-			// due to multithreading on Windows, lock the object
-			lock (p)
-			{
-				// note that this can fail and have a race condition in threads, but the framework throws an exception when this occurs.
-				try
-				{
-					return p.Id != 0;
-				}
-				catch { } // all exceptions can be safely caught and ignored, meaning the process is not started or has stopped.
-			}
-			return false;
 		}
 
 		/// <summary>
@@ -941,7 +890,7 @@ namespace UnrealBuildTool
 		{
 			Filename = Path.GetFileName(Filename);
 
-			int DotIndex = Filename.IndexOf('.');
+			int DotIndex = Filename.IndexOf('.', StringComparison.Ordinal);
 			if (DotIndex == -1)
 			{
 				return Filename; // No need to copy string
@@ -978,22 +927,22 @@ namespace UnrealBuildTool
 		public static bool IsFileUnderDirectory(string FilePath, string Directory)
 		{
 			string DirectoryPathPlusSeparator = Path.GetFullPath(Directory);
-			if (!DirectoryPathPlusSeparator.EndsWith(Path.DirectorySeparatorChar.ToString()))
+			if (!DirectoryPathPlusSeparator.EndsWith(Path.DirectorySeparatorChar))
 			{
 				DirectoryPathPlusSeparator += Path.DirectorySeparatorChar;
 			}
-			return Path.GetFullPath(FilePath).StartsWith(DirectoryPathPlusSeparator, StringComparison.InvariantCultureIgnoreCase);
+			return Path.GetFullPath(FilePath).StartsWith(DirectoryPathPlusSeparator, StringComparison.OrdinalIgnoreCase);
 		}
 
 		/// <summary>
 		/// Checks if given type implements given interface.
 		/// </summary>
-		/// <typeparam name="InterfaceType">Interface to check.</typeparam>
+		/// <typeparam name="TInterface">Interface to check.</typeparam>
 		/// <param name="TestType">Type to check.</param>
-		/// <returns>True if TestType implements InterfaceType. False otherwise.</returns>
-		public static bool ImplementsInterface<InterfaceType>(Type TestType)
+		/// <returns>True if TestType implements TInterface. False otherwise.</returns>
+		public static bool ImplementsInterface<TInterface>(Type TestType)
 		{
-			return Array.IndexOf(TestType.GetInterfaces(), typeof(InterfaceType)) != -1;
+			return Array.IndexOf(TestType.GetInterfaces(), typeof(TInterface)) != -1;
 		}
 
 		/// <summary>
@@ -1001,367 +950,61 @@ namespace UnrealBuildTool
 		/// NOTE: This function may return null. Some accounts (eg. the SYSTEM account on Windows) do not have a personal folder, and Jenkins
 		/// runs using this account by default.
 		/// </summary>
-		[Obsolete("Replace with Unreal.UserSettingDirectory")]
+		[Obsolete("Deprecated in UE5.8. Replace with Unreal.UserSettingDirectory")]
 		public static DirectoryReference? GetUserSettingDirectory() => Unreal.UserSettingDirectory;
-
-		enum LOGICAL_PROCESSOR_RELATIONSHIP
-		{
-			RelationProcessorCore,
-			RelationNumaNode,
-			RelationCache,
-			RelationProcessorPackage,
-			RelationGroup,
-			RelationAll = 0xffff
-		}
-
-		[DllImport("kernel32.dll", SetLastError = true)]
-		static extern bool GetLogicalProcessorInformationEx(LOGICAL_PROCESSOR_RELATIONSHIP RelationshipType, IntPtr Buffer, ref uint ReturnedLength);
 
 		/// <summary>
 		/// Gets the number of logical cores. We use this rather than Environment.ProcessorCount when possible to handle machines with > 64 cores (the single group limit available to the .NET framework).
 		/// </summary>
 		/// <returns>The number of logical cores.</returns>
-		public static int GetLogicalProcessorCount()
-		{
-			// This function uses Windows P/Invoke calls; if we're not running on Windows, just return the default.
-			if (OperatingSystem.IsWindows())
-			{
-				const int ERROR_INSUFFICIENT_BUFFER = 122;
-
-				// Determine the required buffer size to store the processor information
-				uint ReturnLength = 0;
-				if (!GetLogicalProcessorInformationEx(LOGICAL_PROCESSOR_RELATIONSHIP.RelationGroup, IntPtr.Zero, ref ReturnLength) && Marshal.GetLastWin32Error() == ERROR_INSUFFICIENT_BUFFER)
-				{
-					// Allocate a buffer for it
-					IntPtr Ptr = Marshal.AllocHGlobal((int)ReturnLength);
-					try
-					{
-						if (GetLogicalProcessorInformationEx(LOGICAL_PROCESSOR_RELATIONSHIP.RelationGroup, Ptr, ref ReturnLength))
-						{
-							int Count = 0;
-							for (int Pos = 0; Pos < ReturnLength;)
-							{
-								LOGICAL_PROCESSOR_RELATIONSHIP Type = (LOGICAL_PROCESSOR_RELATIONSHIP)Marshal.ReadInt16(Ptr, Pos);
-								if (Type == LOGICAL_PROCESSOR_RELATIONSHIP.RelationGroup)
-								{
-									// Read the values from the embedded GROUP_RELATIONSHIP structure
-									int GroupRelationshipPos = Pos + 8;
-									int ActiveGroupCount = Marshal.ReadInt16(Ptr, GroupRelationshipPos + 2);
-
-									// Read the processor counts from the embedded PROCESSOR_GROUP_INFO structures
-									int GroupInfoPos = GroupRelationshipPos + 24;
-									for (int GroupIdx = 0; GroupIdx < ActiveGroupCount; GroupIdx++)
-									{
-										Count += Marshal.ReadByte(Ptr, GroupInfoPos + 1);
-										GroupInfoPos += 40 + IntPtr.Size;
-									}
-								}
-								Pos += Marshal.ReadInt32(Ptr, Pos + 4);
-							}
-							return Count;
-						}
-					}
-					finally
-					{
-						Marshal.FreeHGlobal(Ptr);
-					}
-				}
-			}
-			else if (OperatingSystem.IsLinux())
-			{
-				// query socket/logical core pairings.  There should not be duplicates in this list since each hyperthread
-				// will show up as it's own logical "cpu".  Including the socket number allows us to count multi-processor
-				// system cores correctly
-				string Output = RunLocalProcessAndReturnStdOut("lscpu", "-p='SOCKET,CPU'");
-				List<string> CPUs = Output.Split("\n").Where(x => !x.StartsWith("#")).ToList();
-
-				return CPUs.Count;
-			}
-			return Environment.ProcessorCount;
-		}
-
-		// int sysctlbyname(const char *name, void *oldp, size_t *oldlenp, void *newp, size_t newlen); // from man page
-		[DllImport("libc")]
-		static extern int sysctlbyname(string name, out int oldp, ref ulong oldlenp, IntPtr newp, ulong newlen);
+		[Obsolete("Deprecated in UE5.8. Use SystemUtils.GetLogicalProcessorCount() from EpicGames.Core instead.")]
+		public static int GetLogicalProcessorCount() => SystemUtils.GetLogicalProcessorCount();
 
 		/// <summary>
 		/// Gets the number of physical cores, excluding hyper threading.
 		/// </summary>
 		/// <returns>The number of physical cores, or -1 if it could not be obtained</returns>
-		public static int GetPhysicalProcessorCount()
-		{
-			if (OperatingSystem.IsWindows())
-			{
-				const int ERROR_INSUFFICIENT_BUFFER = 122;
-
-				// Determine the required buffer size to store the processor information
-				uint ReturnLength = 0;
-				if (!GetLogicalProcessorInformationEx(LOGICAL_PROCESSOR_RELATIONSHIP.RelationProcessorCore, IntPtr.Zero,
-					ref ReturnLength) && Marshal.GetLastWin32Error() == ERROR_INSUFFICIENT_BUFFER)
-				{
-					// Allocate a buffer for it
-					IntPtr Ptr = Marshal.AllocHGlobal((int)ReturnLength);
-					try
-					{
-						if (GetLogicalProcessorInformationEx(LOGICAL_PROCESSOR_RELATIONSHIP.RelationProcessorCore, Ptr,
-							ref ReturnLength))
-						{
-							// As per-MSDN, this will return one structure per physical processor. Each SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX structure is of a variable size, so just skip 
-							// through the list and count the number of entries.
-							int Count = 0;
-							for (int Pos = 0; Pos < ReturnLength;)
-							{
-								LOGICAL_PROCESSOR_RELATIONSHIP Type =
-									(LOGICAL_PROCESSOR_RELATIONSHIP)Marshal.ReadInt16(Ptr, Pos);
-								if (Type == LOGICAL_PROCESSOR_RELATIONSHIP.RelationProcessorCore)
-								{
-									Count++;
-								}
-
-								Pos += Marshal.ReadInt32(Ptr, Pos + 4);
-							}
-
-							return Count;
-						}
-					}
-					finally
-					{
-						Marshal.FreeHGlobal(Ptr);
-					}
-				}
-			}
-			else if (OperatingSystem.IsMacOS())
-			{
-				ulong Size = 4;
-				if (0 == sysctlbyname("hw.physicalcpu", out int Value, ref Size, IntPtr.Zero, 0))
-				{
-					return Value;
-				}
-			}
-			else if (OperatingSystem.IsLinux())
-			{
-				// query socket/physical core pairings.  There will be duplicates in this if there are hyperthreads
-				// using the HashSet ensures that those duplicates are removed and we only count the first "cpu" found
-				// for each "core".  Including the socket number allows us to count multi-processor system cores correctly
-				string Output = RunLocalProcessAndReturnStdOut("lscpu", "-p='SOCKET,CORE'");
-				HashSet<string> CPUs = Output.Split("\n").Where(x => !x.StartsWith("#")).ToHashSet();
-
-				return CPUs.Count;
-			}
-
-			return -1;
-		}
+		[Obsolete("Deprecated in UE5.8. Use SystemUtils.GetPhysicalProcessorCount() from EpicGames.Core instead.")]
+		public static int GetPhysicalProcessorCount() => SystemUtils.GetPhysicalProcessorCount();
 
 		/// <summary>
-		/// Gets if the processos has asymmetrical cores (Windows only)
+		/// Gets if the processor has asymmetrical cores (Windows only)
 		/// </summary>
 		/// <returns></returns>
-		public static bool IsAsymmetricalProcessor()
-		{
-			int LogicalCores = GetLogicalProcessorCount();
-			int PhysicalCores = GetPhysicalProcessorCount();
-
-			if (PhysicalCores <= 0 || PhysicalCores == LogicalCores)
-			{
-				return false;
-			}
-
-			return LogicalCores != PhysicalCores * 2;
-		}
+		[Obsolete("Deprecated in UE5.8. Use SystemUtils.IsAsymmetricalProcessor() from EpicGames.Core instead.")]
+		public static bool IsAsymmetricalProcessor() => SystemUtils.IsAsymmetricalProcessor();
 
 		/// <summary>
 		/// Gets the total memory bytes available, based on what is known to the garbage collector.
 		/// </summary>
 		/// <remarks>This will return a max of 2GB for a 32bit application.</remarks>
 		/// <returns>The total memory available, in bytes.</returns>
-		public static long GetAvailableMemoryBytes()
-		{
-			GCMemoryInfo MemoryInfo = GC.GetGCMemoryInfo();
-			// TotalAvailableMemoryBytes will be 0 if garbage collection has not run yet
-			return MemoryInfo.TotalAvailableMemoryBytes != 0 ? MemoryInfo.TotalAvailableMemoryBytes : -1;
-		}
-
-		// vm_statistics64, based on the definition in <mach/vm_statistics.h>
-		[StructLayout(LayoutKind.Sequential)]
-		struct vm_statistics64
-		{
-			/*natural_t*/
-			public int free_count;              /* # of pages free */
-			/*natural_t*/
-			public int active_count;            /* # of pages active */
-			/*natural_t*/
-			public int inactive_count;          /* # of pages inactive */
-			/*natural_t*/
-			public int wire_count;              /* # of pages wired down */
-			/*uint64_t */
-			public ulong zero_fill_count;      /* # of zero fill pages */
-			/*uint64_t */
-			public ulong reactivations;            /* # of pages reactivated */
-			/*uint64_t */
-			public ulong pageins;              /* # of pageins */
-			/*uint64_t */
-			public ulong pageouts;             /* # of pageouts */
-			/*uint64_t */
-			public ulong faults;                   /* # of faults */
-			/*uint64_t */
-			public ulong cow_faults;               /* # of copy-on-writes */
-			/*uint64_t */
-			public ulong lookups;              /* object cache lookups */
-			/*uint64_t */
-			public ulong hits;                 /* object cache hits */
-			/*uint64_t */
-			public ulong purges;                   /* # of pages purged */
-			/*natural_t*/
-			public int purgeable_count;     /* # of pages purgeable */
-			/*
-          	 * NB: speculative pages are already accounted for in "free_count",
-          	 * so "speculative_count" is the number of "free" pages that are
-          	 * used to hold data that was read speculatively from disk but
-          	 * haven't actually been used by anyone so far.
-          	 */
-			/*natural_t*/
-			public int speculative_count;       /* # of pages speculative */
-
-			/* added for rev1 */
-			/*uint64_t */
-			public ulong decompressions;           /* # of pages decompressed */
-			/*uint64_t */
-			public ulong compressions;         /* # of pages compressed */
-			/*uint64_t */
-			public ulong swapins;              /* # of pages swapped in (via compression segments) */
-			/*uint64_t */
-			public ulong swapouts;             /* # of pages swapped out (via compression segments) */
-			/*natural_t*/
-			public int compressor_page_count;   /* # of pages used by the compressed pager to hold all the compressed data */
-			/*natural_t*/
-			public int throttled_count;     /* # of pages throttled */
-			/*natural_t*/
-			public int external_page_count; /* # of pages that are file-backed (non-swap) */
-			/*natural_t*/
-			public int internal_page_count; /* # of pages that are anonymous */
-			/*uint64_t */
-			public ulong total_uncompressed_pages_in_compressor; /* # of pages (uncompressed) held within the compressor. */
-		} // __attribute__((aligned(8))); 
-
-		// kern_return_t host_statistics64(host_t host_priv, host_flavor_t flavor, host_info64_t host_info64_out, mach_msg_type_number_t *host_info64_outCnt); // from <mach/mach_host.h>
-		[DllImport("libc")]
-		static extern int host_statistics64(IntPtr host_priv, int flavor, out vm_statistics64 host_info64_out, ref uint host_info_count);
-
-		// mach_port_t mach_host_self() // from <mach/mach_init.h>
-		[DllImport("libc")]
-		static extern IntPtr mach_host_self();
+		[Obsolete("Deprecated in UE5.8. Use SystemUtils.GetAvailableMemoryBytes() from EpicGames.Core instead.")]
+		public static long GetAvailableMemoryBytes() => SystemUtils.GetAvailableMemoryBytes();
 
 		/// <summary>
 		/// Gets the total system memory in bytes based on what is known to the garbage collector.
 		/// </summary>
 		/// <remarks>This will return a max of 2GB for a 32bit application.</remarks>
-		/// <returns>The total system memory free, in bytes.</returns>
-		public static long GetTotalSystemMemoryBytes()
-		{
-			GCMemoryInfo MemoryInfo = GC.GetGCMemoryInfo();
-			return MemoryInfo.TotalAvailableMemoryBytes;
-		}
+		/// <returns>The total system memory, in bytes.</returns>
+		[Obsolete("Deprecated in UE5.8. Use SystemUtils.GetTotalSystemMemoryBytes() from EpicGames.Core instead.")]
+		public static long GetTotalSystemMemoryBytes() => SystemUtils.GetTotalSystemMemoryBytes();
 
 		/// <summary>
 		/// Gets the total memory bytes free, based on what is known to the garbage collector.
 		/// </summary>
 		/// <remarks>This will return a max of 2GB for a 32bit application.</remarks>
 		/// <returns>The total memory free, in bytes.</returns>
-		public static long GetFreeMemoryBytes()
-		{
-			long FreeMemoryBytes = -1;
-
-			GCMemoryInfo MemoryInfo = GC.GetGCMemoryInfo();
-			// TotalAvailableMemoryBytes will be 0 if garbage collection has not run yet
-			if (MemoryInfo.TotalAvailableMemoryBytes != 0)
-			{
-				FreeMemoryBytes = MemoryInfo.TotalAvailableMemoryBytes - MemoryInfo.MemoryLoadBytes;
-			}
-
-			// On Mac, MemoryInfo.MemoryLoadBytes includes memory used to cache disk-backed files ("Cached Files" in
-			// Activity Monitor), which can result in a significant over-estimate of memory pressure.
-			// We treat memory used for caching of disk-backed files as free for use in compilation tasks.
-			if (OperatingSystem.IsMacOS())
-			{
-				// host_statistics64() flavor, from <mach/host_info.h>
-				int HOST_VM_INFO64 = 4;
-				// host_statistics64() count of 32bit values in output struct, from <mach/host_info.h>
-				int HOST_VM_INFO64_COUNT = Marshal.SizeOf(typeof(vm_statistics64)) / 4;
-
-				vm_statistics64 VMStats;
-				uint StructSize = (uint)HOST_VM_INFO64_COUNT;
-				IntPtr Host = mach_host_self();
-				host_statistics64(Host, HOST_VM_INFO64, out VMStats, ref StructSize);
-
-				int PageSize = 0;
-				ulong OutSize = 4;
-				if (0 != sysctlbyname("hw.pagesize", out PageSize, ref OutSize, IntPtr.Zero, 0))
-				{
-					PageSize = 4096; // likely result
-				}
-
-				FreeMemoryBytes += (long)PageSize * (long)VMStats.external_page_count;
-			}
-			return FreeMemoryBytes;
-		}
-
-		[DllImport("pdh.dll", SetLastError = true, CharSet = CharSet.Auto)]
-		static extern int PdhOpenQueryW([MarshalAs(UnmanagedType.LPWStr)] string? szDataSource, UIntPtr dwUserData, out IntPtr phQuery);
-
-		[DllImport("pdh.dll", SetLastError = true, CharSet = CharSet.Auto)]
-		static extern uint PdhAddCounter(IntPtr hQuery, string szFullCounterPath, IntPtr dwUserData, out IntPtr phCounter);
-
-		[DllImport("pdh.dll", SetLastError = true)]
-		static extern uint PdhCollectQueryData(IntPtr phQuery);
-
-		struct PDH_FMT_COUNTERVALUE
-		{
-			public uint CStatus;
-			public double doubleValue;
-		};
-
-		[DllImport("pdh.dll", SetLastError = true)]
-		static extern uint PdhGetFormattedCounterValue(IntPtr phCounter, uint dwFormat, IntPtr lpdwType, out PDH_FMT_COUNTERVALUE pValue);
-
-		static IntPtr CpuQuery;
-		static IntPtr CpuTotal;
-		static bool CpuInitialized = false;
+		[Obsolete("Deprecated in UE5.8. Use SystemUtils.GetFreeMemoryBytes() from EpicGames.Core instead.")]
+		public static long GetFreeMemoryBytes() => SystemUtils.GetFreeMemoryBytes();
 
 		/// <summary>
 		/// Gives the current CPU utilization.
 		/// </summary>
 		/// <param name="Utilization">Percentage of CPU utilization currently.</param>
 		/// <returns>Whether or not it was successful in getting the CPU utilization.</returns>
-		public static bool GetTotalCpuUtilization(out float Utilization)
-		{
-			Utilization = 0.0f;
-			if (OperatingSystem.IsWindows())
-			{
-				const uint ERROR_SUCCESS = 0;
-				if (!CpuInitialized)
-				{
-					if (PdhOpenQueryW(null, UIntPtr.Zero, out CpuQuery) == ERROR_SUCCESS)
-					{
-						PdhAddCounter(CpuQuery, "\\Processor(_Total)\\% Processor Time", IntPtr.Zero, out CpuTotal);
-						PdhCollectQueryData(CpuQuery);
-						CpuInitialized = true;
-					}
-				}
-
-				if (CpuInitialized)
-				{
-					const uint PDH_FMT_DOUBLE = 0x00000200;
-
-					PDH_FMT_COUNTERVALUE counterVal;
-					PdhCollectQueryData(CpuQuery);
-					PdhGetFormattedCounterValue(CpuTotal, PDH_FMT_DOUBLE, IntPtr.Zero, out counterVal);
-					Utilization = (float)counterVal.doubleValue;
-					return true;
-				}
-			}
-
-			return false;
-		}
+		[Obsolete("Deprecated in UE5.8. Use SystemUtils.GetTotalCpuUtilization() from EpicGames.Core instead.")]
+		public static bool GetTotalCpuUtilization(out float Utilization) => SystemUtils.GetTotalCpuUtilization(out Utilization);
 
 		/// <summary>
 		/// Determines the maximum number of actions to execute in parallel, taking into account the resources available on this machine.
@@ -1382,10 +1025,10 @@ namespace UnrealBuildTool
 			}
 
 			// Get the number of logical processors
-			int NumLogicalCores = Utils.GetLogicalProcessorCount();
+			int NumLogicalCores = SystemUtils.GetLogicalProcessorCount();
 
 			// Use WMI to figure out physical cores, excluding hyper threading.
-			int NumPhysicalCores = Utils.GetPhysicalProcessorCount();
+			int NumPhysicalCores = SystemUtils.GetPhysicalProcessorCount();
 			if (NumPhysicalCores == -1)
 			{
 				NumPhysicalCores = NumLogicalCores;
@@ -1426,7 +1069,7 @@ namespace UnrealBuildTool
 				// limiting based on total system memory and relying on the OS to swap out other processes to make room is fine.
 				// That said only Mac has been extensively tested here in this scenario, and does tend to have faster disk access
 				// than other platforms. So for now we'll change Mac and leave Windows/Linux using the old behavior
-				long AvailableMemoryBytes = OperatingSystem.IsMacOS() ? GetTotalSystemMemoryBytes() : GetFreeMemoryBytes();
+				long AvailableMemoryBytes = OperatingSystem.IsMacOS() ? SystemUtils.GetTotalSystemMemoryBytes() : SystemUtils.GetFreeMemoryBytes();
 
 				if (AvailableMemoryBytes != -1)
 				{
@@ -1452,6 +1095,8 @@ namespace UnrealBuildTool
 		{
 			foreach (FileReference ScriptFile in ScriptFiles)
 			{
+				using ITimelineEvent _ = Timeline.ScopeEvent(ScriptFile.GetFileName());
+
 				ProcessStartInfo StartInfo = new ProcessStartInfo();
 				StartInfo.FileName = BuildHostPlatform.Current.Shell.FullName;
 
@@ -1473,6 +1118,8 @@ namespace UnrealBuildTool
 
 			if (ScriptFiles.Length > 0)
 			{
+				using ITimelineEvent _ = Timeline.ScopeEvent("ResetCachedInfo");
+
 				// We have to invalidate all cached file info after running the scripts, because we don't know what may have changed.
 				DirectoryItem.ResetAllCachedInfo_SLOW();
 			}
@@ -1533,7 +1180,7 @@ namespace UnrealBuildTool
 			// look for -project=<path>, if it does not exist check arguments for anything that has .uproject in it
 			if (!Arguments.TryGetValue("-Project=", out CandidateProjectPath) )
 			{
-				Logger.LogDebug("No project arugment provided while trying to parse Project File. Attempting fallback parsing to attempt to find a Project File.");
+				Logger.LogDebug("No project argument provided while trying to parse Project File. Attempting fallback parsing to attempt to find a Project File.");
 
 				// Go through the argument list and try to match poorly (or well..) formed arguments like 
 				// EngineTest, EngineTest.uproject
@@ -1542,7 +1189,7 @@ namespace UnrealBuildTool
 				List<FileReference> TargetProjectFiles = new List<FileReference>();
 				for (int Idx = 0; Idx < Arguments.Count; Idx++)
 				{
-					if (!Arguments[Idx].StartsWith("-") && Arguments[Idx].EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
+					if (!Arguments[Idx].StartsWith('-') && Arguments[Idx].EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
 					{
 						CandidateProjectPath = Arguments[Idx];
 
@@ -1616,7 +1263,7 @@ namespace UnrealBuildTool
 					// check native project paths (uprojectdirs)
 					IEnumerable<FileReference> NativeProjectFiles = NativeProjects.EnumerateProjectFiles(Logger);
 
-					CandidateProjectFile = NativeProjectFiles.Where(F => F.GetFileName().Equals(ProjectName, StringComparison.InvariantCultureIgnoreCase)).FirstOrDefault();
+					CandidateProjectFile = NativeProjectFiles.Where(F => F.GetFileName().Equals(ProjectName, StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
 				}
 
 				if (CandidateProjectFile == null || !FileReference.Exists(CandidateProjectFile))
@@ -1656,14 +1303,13 @@ namespace UnrealBuildTool
 					CommandLine.Append(' ');
 				}
 
-				int SpaceIdx = Argument.IndexOf(' ');
-				if (SpaceIdx == -1)
+				if (!Argument.Contains(' ', StringComparison.Ordinal))
 				{
 					CommandLine.Append(Argument);
 				}
 				else
 				{
-					int EqualsIdx = Argument.IndexOf('=');
+					int EqualsIdx = Argument.IndexOf('=', StringComparison.Ordinal);
 					if (EqualsIdx != -1 && Argument[0] == '-')
 					{
 						CommandLine.Append(Argument, 0, EqualsIdx + 1);
@@ -1950,18 +1596,6 @@ namespace UnrealBuildTool
 			// If the string length is equivalent to the encoded length, then no non-ASCII characters were present in the string.
 			// Don't write BOM as it messes with clang when loading response files.
 			return (Encoding.UTF8.GetByteCount(Str) != Str.Length) ? new UTF8Encoding(false) : Encoding.ASCII;
-		}
-
-		/// <summary>
-		/// Determines the appropriate encoding for a list of strings: either ASCII or UTF-8.
-		/// If the string length is equivalent to the encoded length, then no non-ASCII characters were present in the string.
-		/// Don't write BOM as it messes with clang when loading response files.
-		/// </summary>
-		/// <param name="Strings">The string to test.</param>
-		/// <returns>Either System.Text.Encoding.ASCII or System.Text.Encoding.UTF8, depending on whether or not the strings contains non-ASCII characters.</returns>
-		private static Encoding GetEncodingForStrings(IEnumerable<string> Strings)
-		{
-			return Strings.Any(S => Encoding.UTF8.GetByteCount(S) != S.Length) ? new UTF8Encoding(false) : Encoding.ASCII;
 		}
 
 		/// <summary>

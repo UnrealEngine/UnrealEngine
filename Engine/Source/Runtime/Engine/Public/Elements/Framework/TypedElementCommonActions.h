@@ -11,6 +11,7 @@
 
 #include "TypedElementCommonActions.generated.h"
 
+class FStringOutputDevice;
 class UTypedElementSelectionSet;
 
 /**
@@ -24,7 +25,16 @@ public:
 	//~ See UTypedElementCommonActions for API docs
 	ENGINE_API virtual bool DeleteElements(ITypedElementWorldInterface* InWorldInterface, TArrayView<const FTypedElementHandle> InElementHandles, UWorld* InWorld, UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& InDeletionOptions);
 	ENGINE_API virtual void DuplicateElements(ITypedElementWorldInterface* InWorldInterface, TArrayView<const FTypedElementHandle> InElementHandles, UWorld* InWorld, const FVector& InLocationOffset, TArray<FTypedElementHandle>& OutNewElements);
+	
+	ENGINE_API virtual bool IsCopyCapable() const;
+	ENGINE_API virtual bool CanCopyElements(ITypedElementWorldInterface* InWorldInterface, TArrayView<const FTypedElementHandle> InElementHandles);
+	ENGINE_API virtual bool CanDuplicateElements(ITypedElementWorldInterface* InWorldInterface, TArrayView<const FTypedElementHandle> InElementHandles) const;
 	ENGINE_API virtual void CopyElements(ITypedElementWorldInterface* InWorldInterface,TArrayView<const FTypedElementHandle> InElementHandles, FOutputDevice& Out);
+	// By default this just calls CopyElements followed by DeleteElements
+	ENGINE_API virtual void CutElements(ITypedElementWorldInterface* InWorldInterface, TArrayView<const FTypedElementHandle> InElementHandles,
+		UWorld* InWorld, UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& InDeletionOptions,
+		FOutputDevice& Out);
+
 	ENGINE_API virtual TSharedPtr<FWorldElementPasteImporter> GetPasteImporter(ITypedElementWorldInterface* InWorldInterface, const FTypedElementListConstPtr& InSelectedHandles, UWorld* InWorld);
 };
 
@@ -84,9 +94,23 @@ struct FTypedElementPasteOptions
 
 	UPROPERTY(BlueprintReadWrite, Category = "TypedElementInterfaces|World|PasteOptions")
 	FVector PasteLocation = FVector::ZeroVector;
+	
+	// If not set, the pasted objects will be at the root of the world.
+	TOptional<FTypedElementHandle> PasteUnder;
 
 	// C++ Only. Allow for custom callbacks for some custom top level object in the T3D file
 	TMap<FStringView, TFunction<TSharedRef<FWorldElementPasteImporter> ()>> ExtraCustomImport;
+};
+
+USTRUCT()
+struct FTypedElementCommonActions_CopyPasteCapability
+{
+	GENERATED_BODY()
+	
+	// There are handlers that are registered with Common Actions that understand the elements and have the capability of copying them
+	bool bCapable = false;
+	// The CanCopy is allowing copying to occur
+	bool bAllowed = false;
 };
 
 /**
@@ -117,6 +141,7 @@ public:
 	 * @note Internally this just calls DuplicateNormalizedElements on the result of UTypedElementSelectionSet::GetNormalizedSelection.
 	 */
 	ENGINE_API TArray<FTypedElementHandle> DuplicateSelectedElements(const UTypedElementSelectionSet* SelectionSet, UWorld* World, const FVector& LocationOffset);
+	ENGINE_API bool CanDuplicateSelectedElements(const UTypedElementSelectionSet* SelectionSet);
 	
 	/**
 	 * Duplicate any elements from the given list that can be duplicated.
@@ -124,6 +149,12 @@ public:
 	 */
 	ENGINE_API virtual TArray<FTypedElementHandle> DuplicateNormalizedElements(const FTypedElementListConstPtr& ElementListPtr, UWorld* World, const FVector& LocationOffset);
 
+	/**
+	 * Given elements within a selection set, determine if it is possible to copy them.
+	 * Editor and type specific customizations registered to the SelectionSet are given a chance to use auxillary state to make this decision.
+	 */
+	ENGINE_API FTypedElementCommonActions_CopyPasteCapability CanCopySelectedElements(const UTypedElementSelectionSet* SelectionSet);
+	
 	/**
 	 * Copy any elements from the given selection set that can be copied into the clipboard
 	 * @note Internally this just calls CopyNormalizedElements on the result of UTypedElementSelectionSet::GetNormalizedSelection.
@@ -144,6 +175,19 @@ public:
 	 */
 	ENGINE_API virtual bool CopyNormalizedElements(const FTypedElementListConstPtr& ElementListPtr, FString* OptionalOutputString = nullptr);
 
+	/**
+	 * Cut any elements from the given selection set. This typically amounts to copying any elements that can be copied
+	 *  into the clipboard and then deleting them, but it does go through a customization endpoint that may adjust the
+	 *  behavior (e.g. for actors, this fires a different delegate than copy/delete would).
+	 */
+	ENGINE_API bool CutSelectedElements(UTypedElementSelectionSet* SelectionSet, UWorld* World, const FTypedElementDeletionOptions& DeletionOptions, FString* OptionalOutputString = nullptr);
+
+	/**
+	 * Given an input string (or use clipboard if null string), determine if it is possible to use the string to create elements.
+	 * Editor and type specific customizations registered to the SelectionSet are given a chance to use auxillary state to make this decision.
+	 */
+	ENGINE_API FTypedElementCommonActions_CopyPasteCapability CanPasteElements(const FTypedElementPasteOptions& PasteOption, const FString* OptionalInputString = nullptr);
+	
 	/**
 	 * Paste any elements from the given string or from the clipboard
 	 * @note Internally this just calls PasteNormalizedElements on the result of UTypedElementSelectionSet::GetNormalizedSelection.
@@ -225,9 +269,29 @@ public:
 
 private:
 	/**
+	 * Helper function to parse paste text and create importers for each element type.
+	 * Used by both CanPasteElements and PasteNormalizedElements to avoid code duplication.
+	 */
+	TArray<TPair<TSharedRef<FWorldElementPasteImporter>, FStringView>> ParsePasteTextAndCreateImporters(
+		const FTypedElementPasteOptions& PasteOptions,
+		const FString& InputString,
+		UTypedElementRegistry* Registry,
+		const FTypedElementListConstPtr& ElementListPtr,
+		UWorld* World);
+	
+	/**
 	 * Attempt to resolve the selection interface and common actions customization for the given element, if any.
 	 */
 	FTypedElementCommonActionsElement ResolveCommonActionsElement(const FTypedElementHandle& InElementHandle) const;
+
+	// Helper to share code between copy and cut. The cut/copy operation is passed in as a lambda
+	bool CutOrCopyNormalizedElements(const FTypedElementListConstPtr& ElementListPtr, FString* OptionalOutputString,
+		TFunctionRef<void(FTypedElementCommonActionsCustomization& CommonActionsCustomization, 
+			ITypedElementWorldInterface& WorldInterface, const TArray<FTypedElementHandle>& ElementsIn, FStringOutputDevice& Output)> CutOrCopy);
+
+	// We might expose this as we do for copy/delete, but we can wait to do so until needed.
+	bool CutNormalizedElements(const FTypedElementListConstPtr& ElementListPtr, 
+		UWorld* World, UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& DeletionOptions, FString* OptionalOutputString = nullptr);
 };
 
 namespace TypedElementCommonActionsUtils

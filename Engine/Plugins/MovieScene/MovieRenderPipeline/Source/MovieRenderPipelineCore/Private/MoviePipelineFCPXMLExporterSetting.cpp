@@ -62,7 +62,7 @@ void UMoviePipelineFCPXMLExporter::BeginExportImpl()
 		UMovieSceneCinematicShotTrack* ShotTrack = MovieScene->FindTrack<UMovieSceneCinematicShotTrack>();
 		if (!ShotTrack)
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("FCPXML Export only works with a Cinematic Shot track. No FCPXML file will be written."));
+			UE_LOGF(LogMovieRenderPipeline, Error, "FCPXML Export only works with a Cinematic Shot track. No FCPXML file will be written.");
 			return;
 		}
 		
@@ -101,10 +101,10 @@ void UMoviePipelineFCPXMLExporter::BeginExportImpl()
 
 	if (!bSuccess)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to write Final Cut Pro XML"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to write Final Cut Pro XML");
 	}
 #else
-	UE_LOG(LogMovieRenderPipeline, Error, TEXT("Final Cut Pro XML writing only supported in editor."));
+	UE_LOGF(LogMovieRenderPipeline, Error, "Final Cut Pro XML writing only supported in editor.");
 #endif
 }
 
@@ -132,7 +132,7 @@ bool UMoviePipelineFCPXMLExporter::EnsureWritableFile()
 	// We can't write to the file
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to write Final Cut Pro XML to '%s'. Should Overwrite: %d - If we should have overwritten the file, we failed to delete the file. If we shouldn't have overwritten the file the file already exists so we can't replace it."), *FilePath, OutputSetting->bOverrideExistingOutput);
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to write Final Cut Pro XML to '%ls'. Should Overwrite: %d - If we should have overwritten the file, we failed to delete the file. If we shouldn't have overwritten the file the file already exists so we can't replace it.", *FilePath, OutputSetting->bOverrideExistingOutput);
 		return false;
 	}
 }

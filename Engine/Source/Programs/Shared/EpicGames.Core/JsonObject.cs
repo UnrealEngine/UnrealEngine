@@ -51,7 +51,7 @@ namespace EpicGames.Core
 
 			if (original is OrderedDictionary dictionary)
 			{
-				OrderedDictionary copy = new OrderedDictionary(StringComparer.InvariantCultureIgnoreCase);
+				OrderedDictionary copy = new(StringComparer.InvariantCultureIgnoreCase);
 				foreach (DictionaryEntry entry in dictionary)
 				{
 					copy.Add(entry.Key, DeepCopyHelper(entry.Value));
@@ -78,7 +78,7 @@ namespace EpicGames.Core
 		/// <returns> An ordered dictionary with a deep copy of elements from dictionary.</returns>
 		public static OrderedDictionary CreateDeepCopy(this OrderedDictionary dictionary)
 		{
-			OrderedDictionary copy = new OrderedDictionary(StringComparer.InvariantCultureIgnoreCase);
+			OrderedDictionary copy = new(StringComparer.InvariantCultureIgnoreCase);
 			foreach (DictionaryEntry entry in dictionary)
 			{
 				copy.Add(entry.Key, DeepCopyHelper(entry.Value));
@@ -143,12 +143,12 @@ namespace EpicGames.Core
 			{
 				return false;
 			}
-			JsonObject jsonObject = (JsonObject) obj;
+			JsonObject jsonObject = (JsonObject)obj;
 			if (_rawOrderedObject.Count != jsonObject._rawOrderedObject.Count)
 			{
 				return false;
 			}
-			
+
 			foreach (DictionaryEntry entry in _rawOrderedObject)
 			{
 				if (!jsonObject._rawOrderedObject.Contains(entry.Key))
@@ -180,7 +180,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public static object? ParseElement(JsonElement element)
 		{
-			switch(element.ValueKind)
+			switch (element.ValueKind)
 			{
 				case JsonValueKind.Array:
 					{
@@ -196,7 +196,7 @@ namespace EpicGames.Core
 				case JsonValueKind.Number:
 					return element.GetDouble();
 				case JsonValueKind.Object:
-					OrderedDictionary dictionary = new OrderedDictionary(StringComparer.InvariantCultureIgnoreCase);
+					OrderedDictionary dictionary = new(StringComparer.InvariantCultureIgnoreCase);
 					foreach (JsonProperty property in element.EnumerateObject())
 					{
 						dictionary.Add(property.Name, ParseElement(property.Value));
@@ -222,10 +222,10 @@ namespace EpicGames.Core
 			switch (obj)
 			{
 				case OrderedDictionary objDictionary:
-					SystemJsonObject dictionaryJson= [];
+					SystemJsonObject dictionaryJson = [];
 					foreach (object? key in objDictionary.Keys)
 					{
-						dictionaryJson.Add((string) key, ToJsonNode(objDictionary[key]));
+						dictionaryJson.Add((string)key, ToJsonNode(objDictionary[key]));
 					}
 					return dictionaryJson;
 				case Array objArray:
@@ -248,9 +248,9 @@ namespace EpicGames.Core
 		public SystemJsonObject ToSystemJsonObject()
 		{
 			SystemJsonObject returnObject = [];
-			foreach (DictionaryEntry entry in _rawOrderedObject )
+			foreach (DictionaryEntry entry in _rawOrderedObject)
 			{
-				returnObject.Add((string) entry.Key, ToJsonNode(entry.Value));
+				returnObject.Add((string)entry.Key, ToJsonNode(entry.Value));
 			}
 			return returnObject;
 		}
@@ -295,7 +295,14 @@ namespace EpicGames.Core
 		public static JsonObject Read(FileReference file)
 		{
 			JsonDocument doc = ParseUtf8File(file.FullName);
-			return new JsonObject(doc.RootElement);
+			try
+			{
+				return new JsonObject(doc.RootElement);
+			}
+			catch (Exception ex)
+			{
+				throw new JsonException($"Unable to parse {file}: {ex.Message}", file.FullName, null, null, ex);
+			}
 		}
 
 		/// <summary>
@@ -434,7 +441,7 @@ namespace EpicGames.Core
 			object? rawValue;
 			if (_rawOrderedObject.TryGetValue(fieldName, out rawValue) && (rawValue is IEnumerable<object> enumValue) && enumValue.All(x => x is string))
 			{
-				result = enumValue.Select(x => (string)x).ToArray();
+				result = [.. enumValue.Select(x => (string)x)];
 				return true;
 			}
 			else
@@ -598,29 +605,60 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="fieldName">Name of the field to get</param>
 		/// <param name="result">On success, receives the field value</param>
+		/// <param name="errors">On failure, details the error(s) that occurred</param>
 		/// <returns>True if the field could be read, false otherwise</returns>
-		public bool TryGetEnumArrayField<T>(string fieldName, [NotNullWhen(true)] out T[]? result) where T : struct
+		public bool TryGetEnumArrayField<T>(string fieldName, [NotNullWhen(true)] out T[]? result, [NotNullWhen(false)] out string? errors) where T : struct
 		{
+			if (!ContainsField(fieldName))
+			{
+				result = null;
+				errors = $"Field '{fieldName}' not found";
+				return false;
+			}
+
 			string[]? stringValues;
 			if (!TryGetStringArrayField(fieldName, out stringValues))
 			{
 				result = null;
+				errors = $"Field '{fieldName}' has an incorrect type - it must be an array of strings";
 				return false;
 			}
 
 			T[] enumValues = new T[stringValues.Length];
+			bool success = true;
+			StringBuilder? errorBuilder = null;
 			for (int idx = 0; idx < stringValues.Length; idx++)
 			{
-				if (!Enum.TryParse<T>(stringValues[idx], true, out enumValues[idx]))
+				if (!Enum.TryParse(stringValues[idx], true, out enumValues[idx]))
 				{
-					result = null;
-					return false;
+					success = false;
+					errorBuilder ??= new StringBuilder();
+					errorBuilder.AppendLine($"Field '{fieldName}' entry at index {idx} '{stringValues[idx]}' is not a valid {typeof(T).Name}");
 				}
 			}
 
+			if (!success)
+			{
+				result = null;
+#pragma warning disable CS8602 // If !success then errorBuilder != null
+				errors = errorBuilder.ToString();
+#pragma warning restore CS8602
+				return false;
+			}
+
 			result = enumValues;
+			errors = null;
 			return true;
 		}
+
+		/// <summary>
+		/// Tries to read an enum array field by the given name from the object
+		/// </summary>
+		/// <param name="fieldName">Name of the field to get</param>
+		/// <param name="result">On success, receives the field value</param>
+		/// <returns>True if the field could be read, false otherwise</returns>
+		public bool TryGetEnumArrayField<T>(string fieldName, [NotNullWhen(true)] out T[]? result) where T : struct
+			=> TryGetEnumArrayField(fieldName, out result, out _);
 
 		/// <summary>
 		/// Gets an object field by the given name from the object, throwing an exception if it is not there or cannot be parsed.
@@ -684,7 +722,7 @@ namespace EpicGames.Core
 			object? rawValue;
 			if (_rawOrderedObject.TryGetValue(fieldName, out rawValue) && (rawValue is IEnumerable<object> enumValue) && enumValue.All(x => x is OrderedDictionary))
 			{
-				result = enumValue.Select(x => new JsonObject((OrderedDictionary)x, false)).ToArray();
+				result = [.. enumValue.Select(x => new JsonObject((OrderedDictionary)x, false))];
 				return true;
 			}
 			else
@@ -804,7 +842,7 @@ namespace EpicGames.Core
 			{
 				return;
 			}
-			
+
 			_rawOrderedObject[fieldName] = value.ToString();
 		}
 
@@ -840,7 +878,7 @@ namespace EpicGames.Core
 				return;
 			}
 			// Contents of the strings array should never be null and should be "" instead to match behavior EpicGames.Core.JsonWriter
-			string[] stringArray = value.Select(x => x ?? "").ToArray();
+			string[] stringArray = [.. value.Select(x => x ?? "")];
 			_rawOrderedObject[fieldName] = stringArray;
 		}
 
@@ -885,7 +923,7 @@ namespace EpicGames.Core
 				return;
 			}
 
-			string[] stringArray = value.Select(x => x.ToString()!).ToArray();
+			string[] stringArray = [.. value.Select(x => x.ToString()!)];
 			_rawOrderedObject[fieldName] = stringArray;
 		}
 
@@ -897,23 +935,23 @@ namespace EpicGames.Core
 		public string ToJsonString()
 		{
 			SystemJsonObject jsonObjectToWrite = ToSystemJsonObject();
-			JsonWriterOptions options = new JsonWriterOptions();
+			JsonWriterOptions options = new();
 			options.Indented = true;
 			// IMPORTANT: Utf8JsonWriter blocks certain characters like +, &, <, >,` from being escaped in a global block list
 			// Best way around is to use the relaxed JavaScriptEncoder.UnsafeRelaxedJsonEscaping.
 			// However this can have security implications if this string is ever written to an HTML page or script
 			// https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/character-encoding
 			options.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
-			using MemoryStream jsonMemoryStream = new MemoryStream();
-			using (Utf8JsonWriter writer = new Utf8JsonWriter(jsonMemoryStream, options))
+			using MemoryStream jsonMemoryStream = new();
+			using (Utf8JsonWriter writer = new(jsonMemoryStream, options))
 			{
 				jsonObjectToWrite.WriteTo(writer);
 				writer.Flush();
 			}
 			// The Utf8JsonWriter doesn't format json the same as we want in UE, we massage the string to meet our standards 
 			string jsonString = Encoding.UTF8.GetString(jsonMemoryStream.ToArray());
-			string[] lines = jsonString.Split(new[] { Environment.NewLine }, StringSplitOptions.None);
-			StringBuilder jsonStringBuilder = new StringBuilder();
+			string[] lines = jsonString.Split([Environment.NewLine], StringSplitOptions.None);
+			StringBuilder jsonStringBuilder = new();
 			foreach (string line in lines)
 			{
 				// Utf8JsonWriter uses 2 spaces for indents, we replace them with tabs here 

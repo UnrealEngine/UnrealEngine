@@ -2,9 +2,9 @@
 
 #include "UObject/VerseClassProperty.h"
 
-#include "CoreMinimal.h"
 #include "Templates/Casts.h"
 
+#include "UObject/Class.h"
 #include "UObject/PropertyTypeName.h"
 #include "UObject/PropertyHelper.h"
 #include "UObject/ObjectMacros.h"
@@ -15,8 +15,8 @@
 
 IMPLEMENT_FIELD(FVerseClassProperty)
 
-FVerseClassProperty::FVerseClassProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FVerseClassProperty::FVerseClassProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 {
 }
 
@@ -34,7 +34,7 @@ void FVerseClassProperty::Serialize(FArchive& Ar)
 	Ar << bRequiresCastable;
 }
 
-const TCHAR* FVerseClassProperty::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FVerseClassProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	const TCHAR* Result = Super::ImportText_Internal(Buffer, ContainerOrPropertyPtr, PropertyPointerType, Parent, PortFlags, ErrorText);
 
@@ -42,12 +42,12 @@ const TCHAR* FVerseClassProperty::ImportText_Internal(const TCHAR* Buffer, void*
 	{
 		void* Data = PointerToValuePtr(ContainerOrPropertyPtr, PropertyPointerType);
 		UObject* AssignedVersePropertyObject = GetObjectPropertyValue(Data);
-		UVerseClass* AssignedVersePropertyClass = Cast<UVerseClass>(AssignedVersePropertyObject);
+		UClass* AssignedVersePropertyClass = Cast<UClass>(AssignedVersePropertyObject);
 		// Validate constraints
-		if ((bRequiresConcrete && (!AssignedVersePropertyClass || !AssignedVersePropertyClass->IsConcrete()))
-			|| (bRequiresCastable && (!AssignedVersePropertyClass || !AssignedVersePropertyClass->IsExplicitlyCastable())))
+		if ((bRequiresConcrete && !StaticIsClassConcrete(AssignedVersePropertyClass))
+			|| (bRequiresCastable && !StaticIsClassCastable(AssignedVersePropertyClass)))
 		{
-			ErrorText->Logf(TEXT("Invalid object '%s' specified for property '%s'"), *AssignedVersePropertyObject->GetFullName(), *GetName());
+			ErrorText->Logf(TEXT("Invalid object '%s' specified for property '%s'"), *GetNameSafe(AssignedVersePropertyObject), *GetName());
 			UObject* NullObj = nullptr;
 
 			if (PropertyPointerType == EPropertyPointerType::Container && HasSetter())
@@ -76,6 +76,15 @@ FString FVerseClassProperty::GetCPPMacroType(FString& ExtendedTypeText) const
 	return TEXT("OBJECT");
 }
 
+void FVerseClassProperty::PostDuplicate(const FField& InField)
+{
+	const FVerseClassProperty* Other = static_cast<const FVerseClassProperty*>(&InField);
+	bRequiresCastable = Other->bRequiresCastable;
+	bRequiresConcrete = Other->bRequiresConcrete;
+
+	Super::PostDuplicate(InField);
+}
+
 bool FVerseClassProperty::SameType(const FProperty* Other) const
 {
 	return Super::SameType(Other)
@@ -94,3 +103,37 @@ void FVerseClassProperty::AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnl
 	Builder.Update(&RequiresCastable, 1);
 }
 #endif
+
+const UVerseClass* FVerseClassProperty::GetVerseClass(const UClass* Class)
+{
+	if (Class)
+	{
+		for (const UStruct* TestStruct : Class->GetSuperStructIterator())
+		{
+			if (const UVerseClass* VerseClass = Cast<UVerseClass>(TestStruct))
+			{
+				return VerseClass;
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+bool FVerseClassProperty::StaticIsClassConcrete(const UClass* Class)
+{
+	if (const UVerseClass* VerseClass = GetVerseClass(Class))
+	{
+		return VerseClass->IsConcrete();
+	}
+	return false;
+}
+
+bool FVerseClassProperty::StaticIsClassCastable(const UClass* Class)
+{
+	if (const UVerseClass* VerseClass = GetVerseClass(Class))
+	{
+		return VerseClass->IsExplicitlyCastable();
+	}
+	return false;
+}

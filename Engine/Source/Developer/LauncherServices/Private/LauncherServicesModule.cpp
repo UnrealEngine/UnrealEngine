@@ -40,7 +40,10 @@ public:
 	virtual ILauncherProfileRef CreateProfile(const FString& ProfileName) override
 	{
 		ILauncherProfileManagerRef ProfileManager = GetProfileManager();
-		return MakeShareable(new FLauncherProfile(ProfileManager, FGuid(), ProfileName));
+		TSharedRef<FLauncherProfile> NewProfile = MakeShared<FLauncherProfile>(ProfileManager, FGuid(), ProfileName);
+		NewProfile->SetDefaults();
+
+		return NewProfile;
 	}
 
 	virtual ILauncherProfileManagerRef GetProfileManager() override

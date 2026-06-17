@@ -5,9 +5,15 @@
 #include "Algo/Contains.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetViewUtils.h"
+#include "CineAssembly.h"
+#include "CineAssemblyNamingTokens.h"
 #include "CineAssemblySchema.h"
+#include "CineAssemblyToolsStyle.h"
 #include "DetailLayoutBuilder.h"
+#include "Engine/World.h"
 #include "PropertyCustomizationHelpers.h"
+#include "SNamingTokensEditableTextBox.h"
+#include "UI/SAssemblyMetadataLink.h"
 #include "Widgets/Input/SEditableTextBox.h"
 
 #define LOCTEXT_NAMESPACE "CineAssemblySchemaCustomization"
@@ -82,6 +88,9 @@ void FCineAssemblySchemaCustomization::CustomizeDetails(IDetailLayoutBuilder& De
 			FResetToDefaultHandler::CreateRaw(this, &FCineAssemblySchemaCustomization::OnSchemaNameResetToDefault)));
 
 	// Customize the widget for the DefaultAssemblyName property to add additional validation on the user input text
+	FNamingTokenFilterArgs FilterArgs;
+	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
+
 	DefaultAssemblyNamePropertyRow.CustomWidget()
 		.NameContent()
 		[
@@ -89,18 +98,54 @@ void FCineAssemblySchemaCustomization::CustomizeDetails(IDetailLayoutBuilder& De
 		]
 		.ValueContent()
 		[
-			SNew(SEditableTextBox)
-				.Font(IDetailLayoutBuilder::GetDetailFont())
+			SNew(SNamingTokensEditableTextBox)
+				.Style(FCineAssemblyToolsStyle::Get(), "DetailsEditableTextBox")
+				.ArgumentStyle(FCineAssemblyToolsStyle::Get(), "DetailsEditableTextBoxArguments")
+				.DisplayTokenIcon(false)
+				.ShouldEvaluateTokens(false)
+				.FilterArgs(FilterArgs)
 				.Text_Lambda([this]() -> FText
 					{
 						return FText::FromString(CustomizedSchema->DefaultAssemblyName);
 					})
 				.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type InCommitType)
 					{
-						CustomizedSchema->Modify();
 						CustomizedSchema->DefaultAssemblyName = InText.ToString();
 					})
-				.OnVerifyTextChanged_Raw(this, &FCineAssemblySchemaCustomization::ValidateDefaultAssemblyName)
+				.OnValidateTokenizedText_Raw(this, &FCineAssemblySchemaCustomization::ValidateDefaultAssemblyName)
+		];
+
+	// Customize the DefaultLevel property to wrap it in a metadata link widget
+	IDetailCategoryBuilder& AssemblyDefaultsCategory = DetailBuilder.EditCategory("Assembly Defaults");
+	TSharedRef<IPropertyHandle> DefaultLevelHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, DefaultLevel));
+	IDetailPropertyRow& DefaultLevelRow = AssemblyDefaultsCategory.AddProperty(DefaultLevelHandle);
+
+	const FString& LevelKey = UCineAssemblySchema::DefaultLevelMetadataKey;
+
+	DefaultLevelRow.CustomWidget()
+		.NameContent()
+		[
+			DefaultLevelHandle->CreatePropertyNameWidget()
+		]
+		.ValueContent()
+		.HAlign(HAlign_Fill)
+		[
+			SNew(SAssemblyMetadataLink, CustomizedSchema->TemplateSequence, LevelKey)
+			[
+				SNew(SObjectPropertyEntryBox)
+					.AllowedClass(UWorld::StaticClass())
+					.ThumbnailPool(DetailBuilder.GetThumbnailPool())
+					.AllowCreate(false)
+					.ObjectPath_Lambda([this]()
+						{
+							return CustomizedSchema->DefaultLevel.ToString();
+						})
+					.OnObjectChanged_Lambda([this](const FAssetData& InAssetData)
+						{
+							CustomizedSchema->Modify();
+							CustomizedSchema->SetDefaultLevel(TSoftObjectPtr<UWorld>(InAssetData.GetSoftObjectPath()));
+						})
+			]
 		];
 }
 
@@ -181,9 +226,9 @@ bool FCineAssemblySchemaCustomization::ValidateDefaultAssemblyName(const FText& 
 		return false;
 	}
 
-	if (PotentialName.Contains(TEXT("{assembly}")))
+	if (PotentialName.Contains(TEXT("{assembly}")) || PotentialName.Contains(TEXT("{cat:assembly}")))
 	{
-		OutErrorMessage = LOCTEXT("RecursiveAssemblyTokenError", "The default assembly name cannot use the {assembly} token");
+		OutErrorMessage = LOCTEXT("RecursiveAssemblyTokenError", "The {assembly} token cannot be used in an assembly name because it is self-referential.");
 		return false;
 	}
 

@@ -81,3 +81,50 @@ void UMetaHumanAudioBaseLiveLinkSubjectSettings::GetLookahead(int32& OutLookahea
 {
 	OutLookahead = Lookahead;
 }
+
+void UMetaHumanAudioBaseLiveLinkSubjectSettings::OnUpdate(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
+{
+	check(IsInGameThread());
+
+	Super::OnUpdate(InPipelineData);
+
+	if (Monitoring[EMetaHumanLocalLiveLinkSubjectMonitoring::Basic] > 0)
+	{
+		const UE::MetaHuman::Pipeline::EPipelineExitStatus ExitStatus = InPipelineData->GetExitStatus();
+		if (ExitStatus == UE::MetaHuman::Pipeline::EPipelineExitStatus::Unknown)
+		{
+			StateEnum = EMetaHumanLocalLiveLinkSubjectState::OK;
+			State = "OK";
+			StateLED = FColor::Green;
+
+			const FString AudioSampleTimePin = TEXT("MediaPlayer.Audio Sample Time Out");
+
+			FTimecode PipelineTimecode = InPipelineData->GetData<FQualifiedFrameTime>(AudioSampleTimePin).ToTimecode();
+			PipelineTimecode.Subframe = 0; // For the purpose of display, ignore subframe - just looks wrong
+			Timecode = PipelineTimecode.ToString();
+		}
+	}
+
+	if (Monitoring[EMetaHumanLocalLiveLinkSubjectMonitoring::Advanced] > 0)
+	{
+		const UE::MetaHuman::Pipeline::EPipelineExitStatus ExitStatus = InPipelineData->GetExitStatus();
+		if (ExitStatus != UE::MetaHuman::Pipeline::EPipelineExitStatus::Unknown)
+		{
+			Level = 0;
+		}
+		else
+		{
+			const FString AudioPin = TEXT("MediaPlayer.Audio Out");
+			const UE::MetaHuman::Pipeline::FAudioDataType& Audio = InPipelineData->GetData<UE::MetaHuman::Pipeline::FAudioDataType>(AudioPin);
+
+			const int32 NumDataItems = Audio.Data.Num();
+			const float* Data = Audio.Data.GetData();
+
+			Level = 0;
+			for (int32 Index = 0; Index < NumDataItems; Index++)
+			{
+				Level = FMath::Max(Level, fabs(Data[Index]));
+			}
+		}
+	}
+}

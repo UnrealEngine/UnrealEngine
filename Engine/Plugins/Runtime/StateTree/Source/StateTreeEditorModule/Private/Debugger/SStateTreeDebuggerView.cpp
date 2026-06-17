@@ -8,6 +8,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IGameplayProvider.h"
+#include "Common/ProviderLock.h"
 #include "IRewindDebuggerModule.h"
 #include "Kismet2/DebuggerCommands.h"
 #include "LevelEditor.h"
@@ -20,9 +21,11 @@
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorSettings.h"
 #include "StateTreeEditorStyle.h"
+#include "StateTreeEditorUserSettings.h"
 #include "StateTreeModule.h"
 #include "StateTreeViewModel.h"
 #include "SWarningOrErrorBox.h"
+#include "Toolkits/ToolkitManager.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -177,7 +180,10 @@ void SStateTreeDebuggerView::OnPIEStarted(const bool bIsSimulating)
 
 void SStateTreeDebuggerView::OnPIEStopped(const bool bIsSimulating)
 {
-	StopRecording();
+	if (UStateTreeEditorSettings::Get().bEnableLegacyDebuggerWindow)
+	{
+		StopRecording();
+	}
 
 	check(Debugger);
 	Debugger->StopSessionAnalysis();
@@ -544,8 +550,7 @@ void SStateTreeDebuggerView::ConstructView(const TSharedRef<FUICommandList>& InC
 
 		LeftToolbar.SetLabelVisibility(EVisibility::Visible);
 		LeftToolbar.AddToolBarButton(DebuggerCommands.OpenRewindDebugger);
-		LeftToolbar.SetLabelVisibility(EVisibility::Hidden);
-
+		LeftToolbar.SetLabelVisibility(EVisibility::Collapsed);
 		LeftToolbar.AddToolBarButton(DebuggerCommands.ResumeDebuggerAnalysis);
 	}
 	LeftToolbar.EndSection();
@@ -560,10 +565,13 @@ void SStateTreeDebuggerView::ConstructView(const TSharedRef<FUICommandList>& InC
 				FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection*/true, /*InCommandList*/nullptr);
 				for (const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>& InstanceDescriptor : InstanceDescriptors)
 				{
-					if (InstanceDescriptor.Get().StateTree != Debugger->GetAsset())
+					// Add instance to the list if the asset associated to the view is the instance's main asset, or one of its linked assets.
+					if (InstanceDescriptor.Get().StateTree != Debugger->GetAsset()
+						&& !InstanceDescriptor.Get().LinkedStateTrees.Contains(Debugger->GetAsset()))
 					{
 						continue;
 					}
+
 					const FText Label = Debugger->DescribeInstance(InstanceDescriptor.Get());
 
 					FUIAction ItemAction(FExecuteAction::CreateSPLambda(Debugger.ToSharedRef(), [Debugger, InstanceId = InstanceDescriptor.Get().Id]
@@ -580,7 +588,7 @@ void SStateTreeDebuggerView::ConstructView(const TSharedRef<FUICommandList>& InC
 							IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 							if (RewindDebugger == nullptr)
 							{
-								UE_LOG(LogStateTree, Error, TEXT("Unable to access or create instance of RewindDebugger"));
+								UE_LOGF(LogStateTree, Error, "Unable to access or create instance of RewindDebugger");
 								return;
 							}
 
@@ -591,7 +599,7 @@ void SStateTreeDebuggerView::ConstructView(const TSharedRef<FUICommandList>& InC
 							if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 							{
 								const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-								TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+								TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 								const FClassInfo* LevelClass = GameplayProvider->FindClassInfo(TEXT("/Script/Engine.Level"));
 								const FClassInfo* WorldClass = GameplayProvider->FindClassInfo(TEXT("/Script/Engine.World"));
 								const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(RewindDebugger::FObjectId{InstanceId.ToUint64()});
@@ -634,6 +642,41 @@ void SStateTreeDebuggerView::ConstructView(const TSharedRef<FUICommandList>& InC
 					})
 		];
 
+	// Deprecation warning message. Only visible when bDisplayMigrationToRewindDebuggerWarning.
+	TSharedRef<SWidget> MigrationToRewindDebugger = SNullWidget::NullWidget;
+	bDisplayMigrationToRewindDebuggerWarning = GetDefault<UStateTreeEditorUserSettings>()->GetDisplayMigrationToRewindDebuggerWarning();
+	if (bDisplayMigrationToRewindDebuggerWarning)
+	{
+		const FButtonStyle* const CloseButtonStyle = &FAppStyle::Get().GetWidgetStyle<FDockTabStyle>("Docking.Tab").CloseButtonStyle;
+		MigrationToRewindDebugger = SNew(SWarningOrErrorBox)
+			.MessageStyle(EMessageStyle::Warning)
+			.Message(LOCTEXT("MigrationToRewindDebugger",
+				"Note that recording and visualization of the recorded data has been migrated to RewindDebugger.\n"
+				"It is still possible to use the previous visualization by using 'Enable Legacy Debugger Window'"
+				" under the StateTree Editor plugin section of the Editor Preferences."))
+			.Visibility(MakeAttributeSPLambda(AsShared(), [Self = this]() -> EVisibility
+				{
+					return Self->bDisplayMigrationToRewindDebuggerWarning ? EVisibility::Visible : EVisibility::Collapsed;
+				}))
+			.ContentVAlign(EVerticalAlignment::VAlign_Top)
+			[
+				SNew(SButton)
+					.ButtonStyle(CloseButtonStyle)
+					.ContentPadding(FMargin(0.0f, 1.5f, 0.0f, 0.0f))
+					.ToolTipText(LOCTEXT("MigrationToRewindDebuggerCloseTooltip", "Close the warning box."))
+					.OnClicked(FOnClicked::CreateSPLambda(AsShared(), [Self = this]() -> FReply
+						{
+							Self->bDisplayMigrationToRewindDebuggerWarning = false;
+							GetMutableDefault<UStateTreeEditorUserSettings>()->SetDisplayMigrationToRewindDebuggerWarning(false);
+							return FReply::Handled();
+						}))
+					[
+						SNew(SSpacer)
+						.Size(CloseButtonStyle->Normal.ImageSize)
+					]
+			];
+	}
+
 	ChildSlot
 	[
 		SNew(SBorder)
@@ -646,28 +689,23 @@ void SStateTreeDebuggerView::ConstructView(const TSharedRef<FUICommandList>& InC
 			.MinHeight(48.f)
 			[
 				SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-						LeftToolbar.MakeWidget()
-					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-						InstanceSelectionBox
-					]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(EVerticalAlignment::VAlign_Center)
+				[
+					LeftToolbar.MakeWidget()
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(EVerticalAlignment::VAlign_Center)
+				[
+					InstanceSelectionBox
+				]
 			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				SNew(SWarningOrErrorBox)
-				.MessageStyle(EMessageStyle::Warning)
-				.Message(LOCTEXT("MigrationToRewindDebugger",
-					"Note that recording and visualization of the recorded data has been migrated to RewindDebugger.\n"
-					"It is still possible to use the previous visualization by using 'Enable Legacy Debugger Window'"
-					" under the StateTree Editor plugin section of the Editor Preferences."))
+				MigrationToRewindDebugger
 			]
 		]
 	];
@@ -976,6 +1014,12 @@ void SStateTreeDebuggerView::OnBreakpointHit(const FStateTreeInstanceDebugId Ins
 			{
 				return Breakpoint.IsMatchingEvent(Event);
 			});
+	}
+
+	// Bring attention to the Editor associated to the breakpoint
+	if (const TSharedPtr<IToolkit> FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(StateTree.Get()))
+	{
+		FoundAssetEditor->BringToolkitToFront();
 	}
 }
 

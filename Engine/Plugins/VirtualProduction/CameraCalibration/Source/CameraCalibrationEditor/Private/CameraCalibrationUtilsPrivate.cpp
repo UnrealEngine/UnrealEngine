@@ -152,7 +152,7 @@ namespace UE::CameraCalibration::Private
 			int32 FoundCorners = 0;
 			for (int32 CornerIndex = 0; CornerIndex < NumExpectedCorners; ++CornerIndex)
 			{
-				const FString CornerName = FString::Printf(TEXT("%s-%s"), *OutArucoCalibrationPoint.Name, *CornerNames[CornerIndex]); //-V557
+				const FString CornerName = FString::Printf(TEXT("%s-%s"), *OutArucoCalibrationPoint.Name, *CornerNames[CornerIndex]);
 				OutArucoCalibrationPoint.Corners2D[CornerIndex] = ArucoMarker.Corners[CornerIndex];
 
 				// If the current corner is a subpoint of the current calibration component being inspected, get its 3D world location
@@ -181,11 +181,31 @@ namespace UE::CameraCalibration::Private
 			TArray<FColor> Pixels;
 			Pixels.Init(ClearColor, Texture->GetSizeX() * Texture->GetSizeY());
 
-			void* TextureData = Texture->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
+			{
+				FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
 
-			FMemory::Memcpy(TextureData, Pixels.GetData(), Pixels.Num() * sizeof(FColor));
+				const SIZE_T SrcBytes = SIZE_T(Pixels.Num()) * SIZE_T(sizeof(FColor));
+				const SIZE_T DstBytes = SIZE_T(Mip.BulkData.GetBulkDataSize());
 
-			Texture->GetPlatformData()->Mips[0].BulkData.Unlock();
+				const SIZE_T NumBytes = FMath::Min(SrcBytes, DstBytes);
+
+				void* TextureData = Mip.BulkData.Lock(LOCK_READ_WRITE);
+
+				ON_SCOPE_EXIT
+				{
+					if (Mip.BulkData.IsLocked())
+					{
+						Mip.BulkData.Unlock();
+					}
+				};
+
+				if (!TextureData)
+				{
+					return;
+				}
+
+				FMemory::Memcpy(TextureData, Pixels.GetData(), NumBytes);
+			}
 			Texture->UpdateResource();
 		}
 	}
@@ -194,11 +214,32 @@ namespace UE::CameraCalibration::Private
 	{
 		if (Texture)
 		{
-			void* TextureData = Texture->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
+			{
+				FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
 
-			FMemory::Memcpy(TextureData, PixelData.GetData(), PixelData.Num() * sizeof(FColor));
+				const SIZE_T SrcBytes = SIZE_T(PixelData.Num()) * SIZE_T(sizeof(FColor));
+				const SIZE_T DstBytes = SIZE_T(Mip.BulkData.GetBulkDataSize());
 
-			Texture->GetPlatformData()->Mips[0].BulkData.Unlock();
+				const SIZE_T NumBytes = FMath::Min(SrcBytes, DstBytes);
+
+				void* TextureData = Mip.BulkData.Lock(LOCK_READ_WRITE);
+
+				ON_SCOPE_EXIT
+				{
+					if (Mip.BulkData.IsLocked())
+					{
+						Mip.BulkData.Unlock();
+					}
+				};
+
+				if (!TextureData)
+				{
+					return;
+				}
+
+				FMemory::Memcpy(TextureData, PixelData.GetData(), NumBytes);
+			}
+
 			Texture->UpdateResource();
 		}
 	}

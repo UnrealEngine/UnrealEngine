@@ -17,7 +17,7 @@ class UMovieSceneMediaSection;
 class FMovieSceneMediaPlayerSectionRecorderFactory : public IMovieSceneSectionRecorderFactory
 {
 public:
-	virtual ~FMovieSceneMediaPlayerSectionRecorderFactory() {}
+	virtual ~FMovieSceneMediaPlayerSectionRecorderFactory() = default;
 
 	virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
 
@@ -31,7 +31,7 @@ class FMovieSceneMediaPlayerSectionRecorder : public IMovieSceneSectionRecorder
 {
 public:
 	FMovieSceneMediaPlayerSectionRecorder(const FMediaPlayerRecordingSettings& Settings, const FString& BasePackageName);
-	virtual ~FMovieSceneMediaPlayerSectionRecorder() {}
+	virtual ~FMovieSceneMediaPlayerSectionRecorder() = default;
 
 	virtual void CreateSection(UObject* InObjectToRecord, class UMovieScene* MovieScene, const FGuid& Guid, float Time) override;
 	virtual void FinalizeSection(float CurrentTime) override;

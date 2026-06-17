@@ -44,8 +44,16 @@ public:
 		SourceNumChannels = InNumChannels;
 		if (IsValid())
 		{
+			// Use UNiagaraNotifyOnChanged if available as it is more robust against copy and paste changes vs SetOnPropertyValueChanged
+			if (UNiagaraNotifyOnChanged* OwnerAsNotifyOnChanged = Cast<UNiagaraNotifyOnChanged>(InOwningObject))
+			{
+				OwnerAsNotifyOnChanged->OnChanged().AddSP(AsShared(), &FNiagaraDistributionAdapter::DistributionPropertyChanged);
+			}
+			else
+			{
+				PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(AsShared(), &FNiagaraDistributionAdapter::DistributionPropertyChanged));
+			}
 			bDisplayAsColor = InDistribution->DisplayAsColor();
-			PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this->AsShared(), &FNiagaraDistributionAdapter::DistributionPropertyChanged));
 			EditorMode = GetDistributionEditorModeFromSourceMode(SourceNumChannels, bDisplayAsColor, SourceDistribution->Mode);
 			EditorNumChannels = FNiagaraDistributionEditorUtilities::IsUniform(EditorMode) ? 1 : SourceNumChannels;
 			WidgetCustomizationOptions = FNiagaraInputParameterCustomization::MakeFromProperty(InPropertyHandle);
@@ -61,8 +69,6 @@ public:
 	}
 
 	virtual bool IsValid() const override { return PropertyHandle.IsValid() && SourceDistribution != nullptr; }
-
-	virtual TSharedPtr<IPropertyHandle> GetPropertyHandle() const override { return PropertyHandle; }
 
 	virtual int32 GetNumChannels() const override { return EditorNumChannels; }
 
@@ -443,7 +449,9 @@ public:
 			ContinuousTransactionIndex = GEditor->BeginTransaction(TransactionText);
 		}
 
+		TGuardValue<bool> UpdateValueGuard(bUpdatingDistributionValueInternally, true);
 		const FScopedTransaction Transaction(TransactionText, ContinuousTransactionIndex.IsSet() == false);
+
 		OwnerObject->Modify();
 		PropertyHandle->NotifyPreChange();
 
@@ -504,7 +512,9 @@ public:
 			ContinuousTransactionIndex = GEditor->BeginTransaction(TransactionText);
 		}
 
+		TGuardValue<bool> UpdateValueGuard(bUpdatingDistributionValueInternally, true);
 		const FScopedTransaction Transaction(TransactionText, ContinuousTransactionIndex.IsSet() == false);
+
 		OwnerObject->Modify();
 		PropertyHandle->NotifyPreChange();
 
@@ -563,7 +573,9 @@ public:
 				ContinuousTransactionIndex = GEditor->BeginTransaction(TransactionText);
 			}
 
+			TGuardValue<bool> UpdateValueGuard(bUpdatingDistributionValueInternally, true);
 			const FScopedTransaction Transaction(TransactionText, ContinuousTransactionIndex.IsSet() == false);
+
 			OwnerObject->Modify();
 			PropertyHandle->NotifyPreChange();
 
@@ -650,6 +662,23 @@ public:
 		return nullptr;
 	}
 
+	virtual FRichCurve* GetCurveValue(int32 ChannelIndex) override
+	{
+		if (ChannelIndex < EditorNumChannels && ChannelIndex < SourceDistribution->ChannelCurves.Num())
+		{
+			return &SourceDistribution->ChannelCurves[ChannelIndex];
+		}
+		return nullptr;
+	}
+
+	virtual void NotifyCurveValueChangedExternally(int32 ChannelIndex) override
+	{
+		if (PropertyHandle.IsValid())
+		{
+			PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+		}
+	}
+
 	virtual void SetCurveValue(int32 ChannelIndex, const FRichCurve& InValue, bool bShouldTransact) override
 	{
 		UObject* OwnerObject = OwnerObjectWeak.Get();
@@ -666,7 +695,9 @@ public:
 				ContinuousTransactionIndex = GEditor->BeginTransaction(TransactionText);
 			}
 
+			TGuardValue<bool> UpdateValueGuard(bUpdatingDistributionValueInternally, true);
 			const FScopedTransaction Transaction(TransactionText, ContinuousTransactionIndex.IsSet() == false && bShouldTransact);
+
 			if (bShouldTransact)
 			{
 				OwnerObject->Modify();
@@ -738,6 +769,14 @@ public:
 		return SourceDistribution->AllowLookupValueMode(PropertyHandle ? PropertyHandle->GetProperty() : nullptr);
 	}
 
+	virtual const UEnum* GetLookupValueModeEnum() const override
+	{
+		FProperty* DistributionProperty = PropertyHandle->GetProperty();
+		return DistributionProperty != nullptr
+			? FNiagaraDistributionBase::GetLookupValueModeEnum(DistributionProperty)
+			: nullptr;
+	}
+
 	virtual uint8 GetLookupValueMode() const override
 	{
 		return SourceDistribution->GetLookupValueMode();
@@ -784,6 +823,20 @@ public:
 		PropertyHandle->NotifyFinishedChangingProperties();
 	}
 
+	virtual FSimpleMulticastDelegate& OnDistributionValueChanged()
+	{
+		return OnDistributionValueChangedDelegate;
+	}
+
+	virtual void GetOwners(TArray<UObject*>& OutOwners) const
+	{
+		UObject* OwnerObject = OwnerObjectWeak.Get();
+		if (OwnerObject != nullptr)
+		{
+			OutOwners.AddUnique(OwnerObject);
+		}
+	}
+
 	virtual void ModifyOwners() override
 	{
 		UObject* OwnerObject = OwnerObjectWeak.Get();
@@ -803,6 +856,11 @@ private:
 			EditorMode = NewEditorMode;
 			EditorNumChannels = FNiagaraDistributionEditorUtilities::IsUniform(EditorMode) ? 1 : SourceNumChannels;
 			OnDistributionEditorModeChangedDelegate.Broadcast();
+		}
+
+		if (bUpdatingDistributionValueInternally == false)
+		{
+			OnDistributionValueChangedDelegate.Broadcast();
 		}
 	}
 
@@ -1047,8 +1105,12 @@ private:
 	bool bContinuousChangeActive = false;
 
 	bool bDisplayAsColor = false;
+
 	FSimpleMulticastDelegate OnDistributionEditorModeChangedDelegate;
 	bool bUpdatingDistributionModeInternally = false;
+
+	FSimpleMulticastDelegate OnDistributionValueChangedDelegate;
+	bool bUpdatingDistributionValueInternally = false;
 };
 
 class FNiagaraDistributionAdapterRotator : public FNiagaraDistributionAdapter

@@ -7,11 +7,11 @@
 #include "AnimNextEventGraphSchema.generated.h"
 
 UCLASS(MinimalAPI)
-class UAnimNextEventGraphSchema : public UAnimNextRigVMAssetSchema
+class UAnimNextEventGraphSchema : public UUAFRigVMAssetSchema
 {
 	GENERATED_BODY()
 
 	// URigVMSchema interface
-	virtual bool SupportsUnitFunction(URigVMController* InController, const FRigVMFunction* InUnitFunction) const override;
+	virtual bool SupportsUnitFunction_NoLock(URigVMController* InController, const FRigVMFunction* InUnitFunction, FRigVMRegistryHandle& InRegistry) const override;
 };
 

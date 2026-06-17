@@ -26,6 +26,7 @@
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Text/STextBlock.h"
 #include "ToolMenus.h"
+#include "SStreamingStatus.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
@@ -48,7 +49,6 @@ SChaosVDPlaybackViewport::~SChaosVDPlaybackViewport()
 
 	UnbindFromSceneUpdateEvents();
 
-	PlaybackViewportClient->Viewport = nullptr;
 	PlaybackViewportClient.Reset();
 }
 
@@ -395,6 +395,27 @@ void SChaosVDPlaybackViewport::OnFocusViewportToSelection()
 	PlaybackViewportClient->FocusOnSelectedObject();
 }
 
+void SChaosVDPlaybackViewport::AddViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget, int32 ZOrder)
+{
+	if (ViewportOverlay)
+	{
+		ViewportOverlay->AddSlot(ZOrder)
+		[
+			InOverlaidWidget
+		];
+	}
+}
+
+void SChaosVDPlaybackViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
+{
+	SEditorViewport::PopulateViewportOverlays(Overlay);
+
+	Overlay->AddSlot(0)
+	[
+		SNew(Chaos::VD::SStreamingStatus)
+	];
+}
+
 FReply SChaosVDPlaybackViewport::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
 	TSharedPtr<SChaosVDMainTab> AsCVDToolkitHost = StaticCastSharedPtr<SChaosVDMainTab>(EditorModeTools->GetToolkitHost());
@@ -511,7 +532,6 @@ TSharedPtr<SWidget> SChaosVDPlaybackViewport::BuildViewportToolbar()
 			{
 			case VMI_Lit:
 			case VMI_Unlit:
-			case VMI_Lit_Wireframe:
 			case VMI_BrushWireframe:
 				return true;
 			default:

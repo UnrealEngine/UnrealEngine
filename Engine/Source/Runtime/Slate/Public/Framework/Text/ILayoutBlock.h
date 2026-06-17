@@ -9,7 +9,7 @@ class ILayoutBlock
 {
 public:
 
-	virtual ~ILayoutBlock() {}
+	virtual ~ILayoutBlock() = default;
 
 	virtual TSharedRef< class IRun > GetRun() const = 0;
 	virtual FTextRange GetTextRange() const = 0;

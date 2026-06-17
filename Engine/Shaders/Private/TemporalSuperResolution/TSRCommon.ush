@@ -133,6 +133,27 @@
 
 #endif
 
+// On platforms that compile via SPIRV (PLATFORM_USES_SPIRV_RESOURCE_TYPES), Vulkan SPIRV requires 32-bit sampled types for OpTypeImage
+#if CONFIG_COMPILE_FP16 && PLATFORM_USES_SPIRV_RESOURCE_TYPES
+	#define tsr_half_resource   float
+	#define tsr_half2_resource  float2
+	#define tsr_half3_resource  float3
+	#define tsr_half4_resource  float4
+	#define tsr_ushort_resource uint
+#else
+	#define tsr_half_resource   tsr_half
+	#define tsr_half2_resource  tsr_half2
+	#define tsr_half3_resource  tsr_half3
+	#define tsr_half4_resource  tsr_half4
+	#define tsr_ushort_resource tsr_ushort
+#endif
+
+#if CONFIG_SCENE_COLOR_ALPHA
+	#define tsr_halfC_resource tsr_half4_resource
+#else
+	#define tsr_halfC_resource tsr_half3_resource
+#endif
+
 
 // Largest encodable normal number in a half used on console.
 static const tsr_half LargestNormalNumber = tsr_half(65504.0);
@@ -364,6 +385,18 @@ float2 SafeRcp(float2 x)
 	return float2(SafeRcp(x.x), SafeRcp(x.y));
 }
 
+CALL_SITE_DEBUGLOC
+float3 SafeRcp(float3 x)
+{
+	return float3(SafeRcp(x.x), SafeRcp(x.y), SafeRcp(x.z));
+}
+
+CALL_SITE_DEBUGLOC
+float4 SafeRcp(float4 x)
+{
+	return float4(SafeRcp(x.x), SafeRcp(x.y), SafeRcp(x.z), SafeRcp(x.w));
+}
+
 #if CONFIG_COMPILE_FP16
 
 CALL_SITE_DEBUGLOC
@@ -381,6 +414,32 @@ half SafeRcp(half x)
 
 CALL_SITE_DEBUGLOC
 half2 SafeRcp(half2 x)
+#if PLATFORM_GPU_ARCH >= PLATFORM_GPU_ARCH_AMD_RDNA_2 && PLATFORM_GPU_ARCH <= PLATFORM_GPU_ARCH_AMD_LATTEST
+{
+	// If x=0.0, then MaxHalfFloat * 0.0 = 0.0
+	return min(rcp(x), half(MaxHalfFloat)) * saturate(x * asfloat16(uint16_t(0x7C00)));
+}
+#else
+{
+	return select(x > half(0.0), min(rcp(x), half(MaxHalfFloat)), half(0.0));
+}
+#endif
+
+CALL_SITE_DEBUGLOC
+half3 SafeRcp(half3 x)
+#if PLATFORM_GPU_ARCH >= PLATFORM_GPU_ARCH_AMD_RDNA_2 && PLATFORM_GPU_ARCH <= PLATFORM_GPU_ARCH_AMD_LATTEST
+{
+	// If x=0.0, then MaxHalfFloat * 0.0 = 0.0
+	return min(rcp(x), half(MaxHalfFloat)) * saturate(x * asfloat16(uint16_t(0x7C00)));
+}
+#else
+{
+	return select(x > half(0.0), min(rcp(x), half(MaxHalfFloat)), half(0.0));
+}
+#endif
+
+CALL_SITE_DEBUGLOC
+half4 SafeRcp(half4 x)
 #if PLATFORM_GPU_ARCH >= PLATFORM_GPU_ARCH_AMD_RDNA_2 && PLATFORM_GPU_ARCH <= PLATFORM_GPU_ARCH_AMD_LATTEST
 {
 	// If x=0.0, then MaxHalfFloat * 0.0 = 0.0

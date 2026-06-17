@@ -14,6 +14,7 @@ const FString FJsonInternationalizationManifestSerializer::TAG_NAMESPACE = TEXT(
 const FString FJsonInternationalizationManifestSerializer::TAG_CHILDREN = TEXT("Children");
 const FString FJsonInternationalizationManifestSerializer::TAG_SUBNAMESPACES = TEXT("Subnamespaces");
 const FString FJsonInternationalizationManifestSerializer::TAG_PATH = TEXT("Path");
+const FString FJsonInternationalizationManifestSerializer::TAG_DEVNOTES = TEXT("DevNotes");
 const FString FJsonInternationalizationManifestSerializer::TAG_OPTIONAL = TEXT("Optional");
 const FString FJsonInternationalizationManifestSerializer::TAG_KEYCOLLECTION = TEXT("Keys");
 const FString FJsonInternationalizationManifestSerializer::TAG_KEY = TEXT("Key");
@@ -32,14 +33,14 @@ bool FJsonInternationalizationManifestSerializer::DeserializeManifestFromString(
 
 	if (Document.HasError())
 	{
-		UE_LOG(LogInternationalizationManifestSerializer, Error, TEXT("Failed to parse manifest. %s."), *Document.GetError().CreateMessage(InStr));
+		UE_LOGF(LogInternationalizationManifestSerializer, Error, "Failed to parse manifest. %ls.", *Document.GetError().CreateMessage(InStr));
 		return false;
 	}
 
 	TOptional<UE::Json::FConstObject> RootObject = UE::Json::GetRootObject(Document.GetValue());
 	if (!RootObject.IsSet())
 	{
-		UE_LOG(LogInternationalizationManifestSerializer, Error, TEXT("Failed to parse manifest. No root object."));
+		UE_LOGF(LogInternationalizationManifestSerializer, Error, "Failed to parse manifest. No root object.");
 		return false;
 	}
 
@@ -53,7 +54,7 @@ bool FJsonInternationalizationManifestSerializer::DeserializeManifestFromFile( c
 	FString FileContents;
 	if (!FFileHelper::LoadFileToString(FileContents, *InJsonFile))
 	{
-		UE_LOG(LogInternationalizationManifestSerializer, Error, TEXT("Failed to load manifest '%s'."), *InJsonFile);
+		UE_LOGF(LogInternationalizationManifestSerializer, Error, "Failed to load manifest '%ls'.", *InJsonFile);
 		return false;
 	}
 
@@ -65,14 +66,14 @@ bool FJsonInternationalizationManifestSerializer::DeserializeManifestFromFile( c
 	{
 		// Have to load the file again as the JSON contents was rewritten by the insitu parse
 		ensure(FFileHelper::LoadFileToString(FileContents, *InJsonFile));
-		UE_LOG(LogInternationalizationManifestSerializer, Error, TEXT("Failed to parse manifest '%s'. %s."), *InJsonFile, *Document.GetError().CreateMessage(FileContents));
+		UE_LOGF(LogInternationalizationManifestSerializer, Error, "Failed to parse manifest '%ls'. %ls.", *InJsonFile, *Document.GetError().CreateMessage(FileContents));
 		return false;
 	}
 
 	TOptional<UE::Json::FConstObject> RootObject = UE::Json::GetRootObject(Document.GetValue());
 	if (!RootObject.IsSet())
 	{
-		UE_LOG(LogInternationalizationManifestSerializer, Error, TEXT("Failed to parse manifest '%s'. No root object."), *InJsonFile);
+		UE_LOGF(LogInternationalizationManifestSerializer, Error, "Failed to parse manifest '%ls'. No root object.", *InJsonFile);
 		return false;
 	}
 
@@ -99,7 +100,7 @@ bool FJsonInternationalizationManifestSerializer::SerializeManifestToFile( TShar
 	FString JsonString;
 	if (!SerializeManifestToString(Manifest, JsonString))
 	{
-		UE_LOG(LogInternationalizationManifestSerializer, Error, TEXT("Failed to serialize manifest '%s'."), *InJsonFile);
+		UE_LOGF(LogInternationalizationManifestSerializer, Error, "Failed to serialize manifest '%ls'.", *InJsonFile);
 		return false;
 	}
 
@@ -107,7 +108,7 @@ bool FJsonInternationalizationManifestSerializer::SerializeManifestToFile( TShar
 	// TODO: Switch to UTF-8 by default, unless the file on-disk is already UTF-16
 	if (!FFileHelper::SaveStringToFile(JsonString, *InJsonFile, FFileHelper::EEncodingOptions::ForceUnicode))
 	{
-		UE_LOG(LogInternationalizationManifestSerializer, Error, TEXT("Failed to save manifest '%s'."), *InJsonFile);
+		UE_LOGF(LogInternationalizationManifestSerializer, Error, "Failed to save manifest '%ls'.", *InJsonFile);
 		return false;
 	}
 
@@ -265,6 +266,7 @@ bool FJsonInternationalizationManifestSerializer::JsonObjToManifest( UE::Json::F
 						CommandContext.Key = FString(*Key);
 						CommandContext.SourceLocation = SourceLocation.Get(FString());
 						CommandContext.PlatformName = PlatformName;
+						CommandContext.DevNotes = UE::Json::GetStringField(ContextJSONObject, *TAG_DEVNOTES).Get(TEXTVIEW(""));
 
 						if (TOptional<bool> IsOptionalValue = UE::Json::GetBoolField(ContextJSONObject, *TAG_OPTIONAL))
 						{
@@ -297,7 +299,7 @@ bool FJsonInternationalizationManifestSerializer::JsonObjToManifest( UE::Json::F
 						bool bAddSuccessful = Manifest->AddSource(AccumulatedNamespace, Source, CommandContext);
 						if (!bAddSuccessful)
 						{
-							UE_LOG(LogInternationalizationManifestSerializer, Warning, TEXT("Could not add JSON entry to the Internationalization manifest: Namespace:%s SourceText:%s SourceData:%s"),
+							UE_LOGF(LogInternationalizationManifestSerializer, Warning, "Could not add JSON entry to the Internationalization manifest: Namespace:%ls SourceText:%ls SourceData:%ls",
 								*AccumulatedNamespace,
 								*Source.Text,
 								*FJsonInternationalizationMetaDataSerializer::MetadataToString(Source.MetadataObj));
@@ -479,6 +481,10 @@ void FJsonInternationalizationManifestSerializer::StructuredDataToJsonObj( TShar
 
 			KeyJSONObject.AddMember(UE::Json::MakeStringRef(TAG_KEY), UE::Json::MakeStringValue(AContext.Key.GetString(), Allocator), Allocator);
 			KeyJSONObject.AddMember(UE::Json::MakeStringRef(TAG_PATH), UE::Json::MakeStringValue(ProcessedText, Allocator), Allocator);
+			if (!AContext.DevNotes.IsEmpty())
+			{
+				KeyJSONObject.AddMember(UE::Json::MakeStringRef(TAG_DEVNOTES), UE::Json::MakeStringValue(AContext.DevNotes, Allocator), Allocator);
+			}
 
 			// We only add the optional field if it is true, it is assumed to be false otherwise.
 			if (AContext.bIsOptional)

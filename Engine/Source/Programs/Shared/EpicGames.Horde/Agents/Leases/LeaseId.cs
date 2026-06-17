@@ -32,7 +32,7 @@ namespace EpicGames.Horde.Agents.Leases
 		}
 
 		/// <inheritdoc cref="BinaryId.Parse(System.String)"/>
-		public static LeaseId Parse(string text) => new LeaseId(BinaryId.Parse(text));
+		public static LeaseId Parse(string text) => new(BinaryId.Parse(text));
 
 		/// <inheritdoc/>
 		public override string ToString() => Id.ToString();
@@ -44,7 +44,7 @@ namespace EpicGames.Horde.Agents.Leases
 	class LeaseIdConverter : BinaryIdConverter<LeaseId>
 	{
 		/// <inheritdoc/>
-		public override LeaseId FromBinaryId(BinaryId id) => new LeaseId(id);
+		public override LeaseId FromBinaryId(BinaryId id) => new(id);
 
 		/// <inheritdoc/>
 		public override BinaryId ToBinaryId(LeaseId value) => value.Id;

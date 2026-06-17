@@ -10,6 +10,9 @@
 #include "SceneTypes.h"
 #include "RenderResource.h"
 #include "Components/LightComponentBase.h"
+#include "LightSceneProxyDesc.h"
+#include "PSOPrecacheFwd.h" 
+#include "PSOPrecacheComponent.h"
 #include "LightComponent.generated.h"
 
 class FLightSceneProxy;
@@ -500,13 +503,34 @@ public:
 	{
 		return NULL;
 	}
+	
+	/** Get the PSO precaching data */
+	FPSOPrecacheComponentData& GetPSOPrecacheComponentData() { return PSOPrecacheComponentData; }
+
+	ENGINE_API bool CastsStaticShadow() const;
+	ENGINE_API bool CastsDynamicShadow() const;
+	ENGINE_API bool TransmitsThroughSurfaces() const;
+	ENGINE_API bool GetContactShadowLengthInWS() const;
+	ENGINE_API float GetRayEndBias() const;
+	ENGINE_API const FStaticShadowDepthMap* GetStaticShadowDepthMap() const;
+
+	inline static FLightSceneProxyDesc BuildSceneProxyDesc(const ULightComponent& InLightComponent)
+	{
+		FLightSceneProxyDesc ProxyDesc;
+		BuildSceneProxyDesc(InLightComponent, ProxyDesc);
+		return ProxyDesc;
+	}
 
 protected:
+
+	ENGINE_API static void BuildSceneProxyDesc(const ULightComponent& InLightComponent, FLightSceneProxyDesc& OutProxyDesc);
+
 	//~ Begin UActorComponent Interface
 	ENGINE_API virtual void OnRegister() override;
 	ENGINE_API virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
 	ENGINE_API virtual void SendRenderTransform_Concurrent() override;
 	ENGINE_API virtual void DestroyRenderState_Concurrent() override;
+	ENGINE_API virtual void PrecachePSOs() override;
 	//~ Begin UActorComponent Interface
 
 	//~ Begin USceneComponent Interface
@@ -516,6 +540,14 @@ protected:
 	//~ End USceneComponent Interface
 
 	void UpdateProxy(FUpdateLightProxyCallback&& Func);
+		
+	/** All PSO related data for the component */
+	FPSOPrecacheComponentData PSOPrecacheComponentData;
+
+	bool IsPSOPrecaching() const
+	{
+		return PSOPrecacheComponentData.IsPSOPrecaching();
+	}
 
 private:
 

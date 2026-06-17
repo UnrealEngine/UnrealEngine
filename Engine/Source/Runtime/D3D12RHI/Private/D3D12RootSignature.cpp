@@ -437,11 +437,11 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 	}
 
 #if WITH_NVAPI
-	if (QBSS.RootSignatureType == RS_RayTracingGlobal && IsRHIDeviceNVIDIA())
+	if (QBSS.bNeedsNvIntrinsicsSpace)
 	{
 		check(RootParameterCount < MaxRootParameters);
 
-		// Should this use the InitAsUnorderedAccessView???
+		// Must use a DescriptorTable since structured buffers with counters can't be bound via root descriptors
 		DescriptorRanges[RootParameterCount].Init(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, UE_HLSL_SLOT_NV_SHADER_EXTN, UE_HLSL_SPACE_NV_SHADER_EXTN, D3D12_DESCRIPTOR_RANGE_FLAG_NONE, 0);
 		TableSlots[RootParameterCount].InitAsDescriptorTable(1, &DescriptorRanges[RootParameterCount]);
 		RootParameterCount++;
@@ -463,7 +463,7 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 	const uint32 SizeWarningThreshold = 12;
 	if (RootParametersSize > SizeWarningThreshold && QBSS.RootSignatureType == RS_Raster)
 	{
-		UE_LOG(LogD3D12RHI, Verbose, TEXT("Root signature created where the root parameters take up %u DWORDS. Using more than %u DWORDs can negatively impact performance depending on the hardware and root parameter usage."), RootParametersSize, SizeWarningThreshold);
+		UE_LOGF(LogD3D12RHI, Verbose, "Root signature created where the root parameters take up %u DWORDS. Using more than %u DWORDs can negatively impact performance depending on the hardware and root parameter usage.", RootParametersSize, SizeWarningThreshold);
 	}
 #endif
 
@@ -583,7 +583,7 @@ void FD3D12RootSignature::Init(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& InDesc
 	const HRESULT SerializeHR = D3DX12SerializeVersionedRootSignature(&InDesc, MaxRootSignatureVersion, RootSignatureBlob.GetInitReference(), Error.GetInitReference());
 	if (Error.GetReference())
 	{
-		UE_LOG(LogD3D12RHI, Fatal, TEXT("D3DX12SerializeVersionedRootSignature failed with error %s"), ANSI_TO_TCHAR(Error->GetBufferPointer()));
+		UE_LOGF(LogD3D12RHI, Fatal, "D3DX12SerializeVersionedRootSignature failed with error %ls", ANSI_TO_TCHAR(Error->GetBufferPointer()));
 	}
 	VERIFYD3D12RESULT(SerializeHR);
 

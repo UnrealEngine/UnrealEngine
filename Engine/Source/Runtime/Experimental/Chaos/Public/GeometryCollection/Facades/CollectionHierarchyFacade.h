@@ -96,6 +96,8 @@ namespace Chaos::Facades
 		*/
 		CHAOS_API const TArray<int32>& GetBreadthFirstOrderIndicesFromAttribute() const;
 
+		CHAOS_API int32 ComputeLevelAttributeMax() const;
+
 	public:
 		/** Get the root indicies */
 		static CHAOS_API TArray<int32> GetRootIndices(const TManagedArrayAccessor<int32>& ParentAttribute);

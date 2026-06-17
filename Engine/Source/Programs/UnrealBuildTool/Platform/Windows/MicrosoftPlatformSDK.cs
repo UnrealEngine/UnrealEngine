@@ -11,6 +11,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
+using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.Setup.Configuration;
@@ -90,7 +91,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Cache of Visual C++ installation directories
 		/// </summary>
-		private static ConcurrentDictionary<WindowsCompiler, List<ToolChainInstallation>> CachedToolChainInstallations = new ConcurrentDictionary<WindowsCompiler, List<ToolChainInstallation>>();
+		private static readonly ConcurrentDictionary<WindowsCompiler, List<ToolChainInstallation>> CachedToolChainInstallations = new ConcurrentDictionary<WindowsCompiler, List<ToolChainInstallation>>();
 
 		/// <summary>
 		/// Cache of Windows SDK installation directories
@@ -107,10 +108,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		private static IReadOnlyList<VisualStudioInstallation>? CachedVisualStudioInstallations;
 
+		private static readonly Lock CachedVisualStudioInstallationsLock = new();
+
 		/// <summary>
 		/// Cache of DIA SDK installation directories
 		/// </summary>
-		private static ConcurrentDictionary<WindowsCompiler, List<DirectoryReference>> CachedDiaSdkDirs = new ConcurrentDictionary<WindowsCompiler, List<DirectoryReference>>();
+		private static readonly ConcurrentDictionary<WindowsCompiler, List<DirectoryReference>> CachedDiaSdkDirs = new ConcurrentDictionary<WindowsCompiler, List<DirectoryReference>>();
 
 		#endregion
 
@@ -193,7 +196,7 @@ namespace UnrealBuildTool
 			VersionNumber? WindowsSdkVersion = null;
 			if (!String.IsNullOrEmpty(DesiredVersion))
 			{
-				if (String.Equals(DesiredVersion, "Latest", StringComparison.InvariantCultureIgnoreCase) && CachedWindowsSdkDirs!.Count > 0)
+				if (String.Equals(DesiredVersion, "Latest", StringComparison.OrdinalIgnoreCase) && CachedWindowsSdkDirs!.Count > 0)
 				{
 					WindowsSdkVersion = CachedWindowsSdkDirs.OrderBy(x => x.Key).Last().Key;
 				}
@@ -622,7 +625,7 @@ namespace UnrealBuildTool
 				case WindowsCompiler.VisualStudio2022:
 					return "Visual Studio 2022";
 				case WindowsCompiler.VisualStudio2026:
-					return "Visual Studio 2026";
+					return "Visual Studio";
 				default:
 					return Compiler.ToString();
 			}
@@ -650,7 +653,7 @@ namespace UnrealBuildTool
 				.FirstOrDefault();
 
 			// Allow x64 host toolchains on arm64 if no native arm64 toolchains are available, and not running via wine
-			if (!BuildHostPlatform.Current.IsRunningOnWine() && MicrosoftPlatformSDK.MSVCHostUnrealArch == UnrealArch.Arm64 && (ToolChain == null || ToolChain.Error != null))
+			if (!RuntimePlatform.IsRunningOnWine() && MicrosoftPlatformSDK.MSVCHostUnrealArch == UnrealArch.Arm64 && (ToolChain == null || ToolChain.Error != null))
 			{
 				ToolChain = Preference(ToolChains.Where(x => x.Architecture == Architecture && x.HostArchitecture != MicrosoftPlatformSDK.MSVCHostUnrealArch)
 					.OrderByDescending(x => x.Error == null))
@@ -887,6 +890,12 @@ namespace UnrealBuildTool
 								FindVisualStudioToolChains(ExperimentalBaseDir, null, WindowsCompilerChannel.Experimental, ToolChains, IsAutoSdk: true, Logger);
 							}
 						}
+
+						// Additionally allow msvc toolchains from older versions of Visual Studio
+						if (Compiler == WindowsCompiler.VisualStudio2026)
+						{
+							ToolChains.AddRange(FindToolChainInstallations(WindowsCompiler.VisualStudio2022, Logger));
+						}
 					}
 					else
 					{
@@ -935,7 +944,7 @@ namespace UnrealBuildTool
 
 							if (FileReference.Exists(HostBinDir) && FileReference.Exists(CrossBinDir))
 							{
-								EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBinDir.FullName, CrossBinDir.FullName);
+								EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBinDir, CrossBinDir);
 							}
 						}
 					}
@@ -951,86 +960,98 @@ namespace UnrealBuildTool
 		/// <returns>List of directories containing Visual Studio installations</returns>
 		public static IReadOnlyList<VisualStudioInstallation> FindVisualStudioInstallations(ILogger Logger)
 		{
-			if (CachedVisualStudioInstallations != null)
+			lock (CachedVisualStudioInstallationsLock)
 			{
-				return CachedVisualStudioInstallations;
-			}
-
-			List<VisualStudioInstallation> Installations = new List<VisualStudioInstallation>();
-			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
-			{
-				try
+				if (CachedVisualStudioInstallations != null)
 				{
-					SetupConfiguration Setup = new SetupConfiguration();
-					IEnumSetupInstances Enumerator = Setup.EnumAllInstances();
+					return CachedVisualStudioInstallations;
+				}
 
-					ISetupInstance[] Instances = new ISetupInstance[1];
-					for (; ; )
+				List<VisualStudioInstallation> Installations = new List<VisualStudioInstallation>();
+				if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
+				{
+					try
 					{
-						int NumFetched;
-						Enumerator.Next(1, Instances, out NumFetched);
+						SetupConfiguration Setup = new SetupConfiguration();
+						IEnumSetupInstances Enumerator = Setup.EnumAllInstances();
 
-						if (NumFetched == 0)
+						ISetupInstance[] Instances = new ISetupInstance[1];
+						for (; ; )
 						{
-							break;
-						}
+							int NumFetched;
+							Enumerator.Next(1, Instances, out NumFetched);
 
-						ISetupInstance2 Instance = (ISetupInstance2)Instances[0];
-						if ((Instance.GetState() & InstanceState.Local) != InstanceState.Local)
-						{
-							continue;
-						}
+							if (NumFetched == 0)
+							{
+								break;
+							}
 
-						VersionNumber? Version;
-						if (!VersionNumber.TryParse(Instance.GetInstallationVersion(), out Version))
-						{
-							continue;
-						}
+							ISetupInstance2 Instance = (ISetupInstance2)Instances[0];
+							if ((Instance.GetState() & InstanceState.Local) != InstanceState.Local)
+							{
+								continue;
+							}
 
-						int MajorVersion = Version.GetComponent(0);
+							VersionNumber? Version;
+							if (!VersionNumber.TryParse(Instance.GetInstallationVersion(), out Version))
+							{
+								continue;
+							}
 
-						WindowsCompiler Compiler;
-						if (Version >= MicrosoftPlatformSDK.MinimumVisualStudio2026Version) // Treat any newer versions as 2026, until we have an explicit enum for them
-						{
-							Compiler = WindowsCompiler.VisualStudio2026;
-						}
-						else if (Version >= MicrosoftPlatformSDK.MinimumVisualStudio2022Version)
-						{
-							Compiler = WindowsCompiler.VisualStudio2022;
-						}
-						else // Unsupported older versions still detected for legacy MSBuild projects, but will not be used to compile
-						{
+							int MajorVersion = Version.GetComponent(0);
+
+							WindowsCompiler Compiler;
+							if (Version >= MicrosoftPlatformSDK.MinimumVisualStudio2026Version) // Treat any newer versions as 2026, until we have an explicit enum for them
+							{
+								Compiler = WindowsCompiler.VisualStudio2026;
+							}
+							else if (Version >= MicrosoftPlatformSDK.MinimumVisualStudio2022Version)
+							{
+								Compiler = WindowsCompiler.VisualStudio2022;
+							}
+							else // Unsupported older versions still detected for legacy MSBuild projects, but will not be used to compile
+							{
 #pragma warning disable CS0618 // Type or member is obsolete
-							Compiler = WindowsCompiler.VisualStudioUnsupported; // Unsupported but still detected for legacy MSBuild projects
+								Compiler = WindowsCompiler.VisualStudioUnsupported; // Unsupported but still detected for legacy MSBuild projects
 #pragma warning restore CS0618 // Type or member is obsolete
+							}
+
+							ISetupInstanceCatalog? Catalog = Instance as ISetupInstanceCatalog;
+							WindowsCompilerChannel ReleaseChannel = Catalog?.IsPrerelease() == true ? WindowsCompilerChannel.Preview : WindowsCompilerChannel.Latest;
+
+							string ProductId = Instance.GetProduct().GetId();
+							bool bCommunity = ProductId.Equals("Microsoft.VisualStudio.Product.Community", StringComparison.Ordinal);
+
+							Dictionary<string, VisualStudioPackage> Packages = [];
+							foreach (ISetupPackageReference Package in Instance.GetPackages())
+							{
+								if (System.Version.TryParse(Package.GetVersion(), out Version? version))
+								{
+									Packages[Package.GetId()] = new(Package.GetId(), version, Package.GetIsExtension());
+								}
+							}
+
+							DirectoryReference BaseDir = new DirectoryReference(Instance.GetInstallationPath());
+							Installations.Add(new VisualStudioInstallation(Compiler, Version, BaseDir, bCommunity, ReleaseChannel, Packages));
+
+							Logger.LogDebug("Found {VisualStudio} installation: {BaseDir} (Product={ProductId}, Version={Version})", Compiler, BaseDir, ProductId, Version);
 						}
 
-						ISetupInstanceCatalog? Catalog = Instance as ISetupInstanceCatalog;
-						WindowsCompilerChannel ReleaseChannel = Catalog?.IsPrerelease() == true ? WindowsCompilerChannel.Preview : WindowsCompilerChannel.Latest;
-
-						string ProductId = Instance.GetProduct().GetId();
-						bool bCommunity = ProductId.Equals("Microsoft.VisualStudio.Product.Community", StringComparison.Ordinal);
-
-						DirectoryReference BaseDir = new DirectoryReference(Instance.GetInstallationPath());
-						Installations.Add(new VisualStudioInstallation(Compiler, Version, BaseDir, bCommunity, ReleaseChannel));
-
-						Logger.LogDebug("Found {VisualStudio} installation: {BaseDir} (Product={ProductId}, Version={Version})", Compiler, BaseDir, ProductId, Version);
+						Installations = [.. Installations.OrderByDescending(x => x.Compiler)
+							.ThenBy(x => x.bCommunity)
+							.ThenBy(x => x.ReleaseChannel)
+							.ThenByDescending(x => x.Version)
+						];
 					}
+					catch (Exception Ex)
+					{
+						Logger.LogDebug(Ex, "Unable to enumerate Visual Studio installations");
+					}
+				}
+				CachedVisualStudioInstallations = Installations;
 
-					Installations = [.. Installations.OrderBy(x => x.Compiler)
-						.ThenBy(x => x.bCommunity)
-						.ThenBy(x => x.ReleaseChannel)
-						.ThenByDescending(x => x.Version)
-					];
-				}
-				catch (Exception Ex)
-				{
-					Logger.LogDebug(Ex, "Unable to enumerate Visual Studio installations");
-				}
+				return Installations;
 			}
-			CachedVisualStudioInstallations = Installations;
-
-			return Installations;
 		}
 
 		/// <summary>
@@ -1061,13 +1082,13 @@ namespace UnrealBuildTool
 					VersionNumber? Version;
 					if (IsValidToolChainDirMSVC(ToolChainDir, UnrealArch.X64, out Version))
 					{
-						DirectoryReference? RedistDir = FindVisualStudioRedistForToolChain(ToolChainDir, OptionalRedistDir, Version);
+						DirectoryReference? RedistDir = FindVisualStudioRedistForToolChain(ToolChainDir, OptionalRedistDir);
 						AddVisualCppToolChain(Version, UnrealArch.X64, ReleaseChannel, ToolChainDir, RedistDir, ToolChains, IsAutoSdk, Logger);
 					}
 
 					if (IsValidToolChainDirMSVC(ToolChainDir, UnrealArch.Arm64, out Version))
 					{
-						DirectoryReference? RedistDir = FindVisualStudioRedistForToolChain(ToolChainDir, OptionalRedistDir, Version);
+						DirectoryReference? RedistDir = FindVisualStudioRedistForToolChain(ToolChainDir, OptionalRedistDir);
 						AddVisualCppToolChain(Version, UnrealArch.Arm64, ReleaseChannel, ToolChainDir, RedistDir, ToolChains, IsAutoSdk, Logger);
 					}
 				}
@@ -1079,9 +1100,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="ToolChainDir"></param>
 		/// <param name="OptionalRedistDir"></param>
-		/// <param name="Version"></param>
 		/// <returns></returns>
-		static DirectoryReference? FindVisualStudioRedistForToolChain(DirectoryReference ToolChainDir, DirectoryReference? OptionalRedistDir, VersionNumber Version)
+		static DirectoryReference? FindVisualStudioRedistForToolChain(DirectoryReference ToolChainDir, DirectoryReference? OptionalRedistDir)
 		{
 			DirectoryReference? RedistDir;
 			if (OptionalRedistDir == null)
@@ -1162,13 +1182,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Add a Clang toolchain
 		/// </summary>
-		/// <param name="Compiler"></param>
 		/// <param name="ToolChainDir"></param>
 		/// <param name="CompilerFile"></param>
 		/// <param name="ToolChains"></param>
 		/// <param name="IsAutoSdk"></param>
 		/// <param name="Logger"></param>
-		static void AddClangToolChain(WindowsCompiler Compiler, DirectoryReference ToolChainDir, FileReference CompilerFile, List<ToolChainInstallation> ToolChains, bool IsAutoSdk, ILogger Logger)
+		static void AddClangToolChain(DirectoryReference ToolChainDir, FileReference CompilerFile, List<ToolChainInstallation> ToolChains, bool IsAutoSdk, ILogger Logger)
 		{
 			if (FileReference.Exists(CompilerFile))
 			{
@@ -1218,8 +1237,8 @@ namespace UnrealBuildTool
 		static void AddClangToolChain(WindowsCompiler Compiler, DirectoryReference ToolChainDir, List<ToolChainInstallation> ToolChains, bool IsAutoSdk, ILogger Logger)
 		{
 			string CompilerFilename = Compiler == WindowsCompiler.ClangRTFM ? "verse-clang-cl.exe" : (Compiler == WindowsCompiler.ClangInstrument ? "instr-clang-cl.exe" : "clang-cl.exe");
-			AddClangToolChain(Compiler, ToolChainDir, FileReference.Combine(ToolChainDir, "bin", CompilerFilename), ToolChains, IsAutoSdk, Logger);
-			AddClangToolChain(Compiler, ToolChainDir, FileReference.Combine(ToolChainDir, "bin-woa64", CompilerFilename), ToolChains, IsAutoSdk, Logger);
+			AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin", CompilerFilename), ToolChains, IsAutoSdk, Logger);
+			AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin-woa64", CompilerFilename), ToolChains, IsAutoSdk, Logger);
 		}
 
 		/// <summary>
@@ -1514,35 +1533,43 @@ namespace UnrealBuildTool
 		{
 			return CachedDiaSdkDirs.GetOrAdd(Compiler, _ =>
 			{
-				List<DirectoryReference> DiaSdkDirs = new List<DirectoryReference>();
+				List<DirectoryReference> DiaSdkDirs = [];
 
-				DirectoryReference? PlatformDir;
-				if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out PlatformDir))
+				// VisualStudio and VisualStudio2026 are synonymous, so try both VS2026 and VS2022 if that's specified.
+				List<WindowsCompiler> CompilersToCheck = Compiler == WindowsCompiler.VisualStudio ?
+					[WindowsCompiler.VisualStudio2026, WindowsCompiler.VisualStudio2022] :
+					[Compiler];
+
+				foreach (WindowsCompiler CompilerToCheck in CompilersToCheck)
 				{
-					string VSDir = String.Empty;
-					switch (Compiler)
+					DirectoryReference? PlatformDir;
+					if (TryGetHostPlatformAutoSDKDir(out PlatformDir))
 					{
-						case WindowsCompiler.VisualStudio2022: VSDir = "VS2022"; break;
-						case WindowsCompiler.VisualStudio2026: VSDir = "VS2026"; break;
+						string VSDir = "";
+						switch (CompilerToCheck)
+						{
+							case WindowsCompiler.VisualStudio2026: VSDir = "VS2026"; break;
+							case WindowsCompiler.VisualStudio2022: VSDir = "VS2022"; break;
+						}
+
+						if (VSDir.Length != 0)
+						{
+							DirectoryReference DiaSdkDir = DirectoryReference.Combine(PlatformDir, "Win64", "DIA SDK", VSDir);
+							if (IsValidDiaSdkDir(DiaSdkDir))
+							{
+								DiaSdkDirs.Add(DiaSdkDir);
+							}
+						}
 					}
 
-					if (!String.IsNullOrEmpty(VSDir))
+					List<DirectoryReference> VisualStudioDirs = FindVisualStudioInstallations(CompilerToCheck, Log.Logger).ConvertAll(x => x.BaseDir);
+					foreach (DirectoryReference VisualStudioDir in VisualStudioDirs)
 					{
-						DirectoryReference DiaSdkDir = DirectoryReference.Combine(PlatformDir, "Win64", "DIA SDK", VSDir);
+						DirectoryReference DiaSdkDir = DirectoryReference.Combine(VisualStudioDir, "DIA SDK");
 						if (IsValidDiaSdkDir(DiaSdkDir))
 						{
 							DiaSdkDirs.Add(DiaSdkDir);
 						}
-					}
-				}
-
-				List<DirectoryReference> VisualStudioDirs = MicrosoftPlatformSDK.FindVisualStudioInstallations(Compiler, Log.Logger).ConvertAll(x => x.BaseDir);
-				foreach (DirectoryReference VisualStudioDir in VisualStudioDirs)
-				{
-					DirectoryReference DiaSdkDir = DirectoryReference.Combine(VisualStudioDir, "DIA SDK");
-					if (IsValidDiaSdkDir(DiaSdkDir))
-					{
-						DiaSdkDirs.Add(DiaSdkDir);
 					}
 				}
 				return DiaSdkDirs;

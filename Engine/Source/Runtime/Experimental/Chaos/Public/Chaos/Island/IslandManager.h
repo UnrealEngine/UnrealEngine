@@ -3,7 +3,7 @@
 #include "Chaos/Core.h"
 #include "Chaos/ConstraintHandle.h"
 #include "Chaos/Framework/PoolBackedArray.h"
-#include "Chaos/Framework/Handles.h"
+#include "Chaos/HandleArray.h"
 #include "Chaos/Island/IslandManagerFwd.h"
 #include "Chaos/ParticleHandleFwd.h"
 #include "Chaos/ParticleHandle.h"
@@ -173,6 +173,8 @@ namespace Chaos::Private
 
 		// An integer ID for an island (for debug only). @see FPBDIsland::GetIslandId()
 		CHAOS_API int32 GetIslandId() const;
+
+		bool IsSleeping() const { return Flags.bIsSleeping; }
 
 	private:
 		friend class FPBDIslandManager;
@@ -660,7 +662,7 @@ namespace Chaos::Private
 		CHAOS_API void UpdateAllParticleSleepMetrics(const FRealSingle Dt);
 
 		CHAOS_API int32 GetNextVisitEpoch();
-		CHAOS_API bool ShouldAssignLevels() const;
+		CHAOS_API bool ShouldAssignLevels(const FPBDIsland* Island) const;
 
 		// Ideally the island manager would not know about the particles, materials etc, but
 		// it is currently required for particle sleep management
@@ -693,6 +695,23 @@ namespace Chaos::Private
 
 		// Whether we should assign levels (for shock propagation)
 		bool bAssignLevels = true;
+
+		// Access to FPBDIslandParticle::Edges
+		// Access to FPBDIslandParticle::IslandArrayIndex
+		UE_MT_DECLARE_RW_ACCESS_DETECTOR(LocalNodeAccessDetector);
+
+		// Access to FPBDIslandConstraint::Nodes[2], FPBDIslandConstraint::NodeArrayIndices[2]
+		// Access to FPBDIslandConstraint::ContainerIndex, FPBDIslandConstraint::IslandArrayIndex
+		UE_MT_DECLARE_RW_ACCESS_DETECTOR(LocalEdgeAccessDetector);
+
+		// Access to FPBDIsland::Nodes, FPBDIsland::ContainerEdges
+		UE_MT_DECLARE_RW_ACCESS_DETECTOR(LocalIslandAccessDetector);
+
+		// Access to FPBDIslandManager::Nodes
+		UE_MT_DECLARE_RW_ACCESS_DETECTOR(GlobalNodesAccessDetector);
+
+		// Access to FPBDIslandManager::Edges
+		UE_MT_DECLARE_RW_ACCESS_DETECTOR(GlobalEdgesAccessDetector);
 	};
 
 

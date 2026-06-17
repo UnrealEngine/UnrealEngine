@@ -14,7 +14,7 @@ void UChaosVDInstancedStaticMeshComponent::UpdateVisibilityForInstance(const TSh
 {
 	if (InInstanceHandle->GetMeshComponent() != this)
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Attempted to update a mesh instance using a handle from another component. No instances were updated | Handle Component [%s] | Current Component [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(InInstanceHandle->GetMeshComponent()), *GetNameSafe(this));
+		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Attempted to update a mesh instance using a handle from another component. No instances were updated | Handle Component [%ls] | Current Component [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(InInstanceHandle->GetMeshComponent()), *GetNameSafe(this));
 		return;
 	}
 
@@ -25,7 +25,7 @@ void UChaosVDInstancedStaticMeshComponent::UpdateSelectionStateForInstance(const
 {
 	if (InInstanceHandle->GetMeshComponent() != this)
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Attempted to update a mesh instance using a handle from another component. No instances were updated | Handle Component [%s] | Current Component [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(InInstanceHandle->GetMeshComponent()), *GetNameSafe(this));
+		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Attempted to update a mesh instance using a handle from another component. No instances were updated | Handle Component [%ls] | Current Component [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(InInstanceHandle->GetMeshComponent()), *GetNameSafe(this));
 		return;
 	}
 
@@ -44,14 +44,14 @@ void UChaosVDInstancedStaticMeshComponent::UpdateColorForInstance(const TSharedR
 	{
 		if (!ensure(!bMeshComponentSupportsTranslucentInstances))
 		{
-			UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Desired Color is not supported in this mesh component [%s]..."), ANSI_TO_TCHAR(__FUNCTION__), *NewColor.ToString());
+			UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Desired Color is not supported in this mesh component [%ls]...", ANSI_TO_TCHAR(__FUNCTION__), *NewColor.ToString());
 		}
 	}
 	else
 	{
 		if (!ensure(bMeshComponentSupportsTranslucentInstances))
 		{
-			UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Desired Color is not supported in this mesh component [%s]..."), ANSI_TO_TCHAR(__FUNCTION__), *NewColor.ToString());
+			UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Desired Color is not supported in this mesh component [%ls]...", ANSI_TO_TCHAR(__FUNCTION__), *NewColor.ToString());
 		}
 	}
 
@@ -62,7 +62,7 @@ void UChaosVDInstancedStaticMeshComponent::UpdateWorldTransformForInstance(const
 {
 	if (InInstanceHandle->GetMeshComponent() != this)
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Attempted to update a mesh instance using a handle from another component. No instances were updated | Handle Component [%s] | Current Component [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(InInstanceHandle->GetMeshComponent()), *GetNameSafe(this));
+		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Attempted to update a mesh instance using a handle from another component. No instances were updated | Handle Component [%ls] | Current Component [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(InInstanceHandle->GetMeshComponent()), *GetNameSafe(this));
 		return;
 	}
 
@@ -97,7 +97,7 @@ void UChaosVDInstancedStaticMeshComponent::Initialize()
 	{
 		if (!ensure(!HasOverrideMaterials()))
 		{
-			UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] | Component [%s] already had a material, which is not expected!. It likely it was modified after being disposed."), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(this));
+			UE_LOGF(LogChaosVDEditor, Error, "[%ls] | Component [%ls] already had a material, which is not expected!. It likely it was modified after being disposed.", ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(this));
 			
 			EmptyOverrideMaterials();
 		}
@@ -154,7 +154,7 @@ bool UChaosVDInstancedStaticMeshComponent::UpdateGeometryKey(const uint32 NewHan
 	{
 		ensure(false);
 
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Attempted to add a mesh instance belonging to another geometry key. No instance was added | CurrentKey [%u] | New Key [%u]"), ANSI_TO_TCHAR(__FUNCTION__), CurrentGeometryKey, NewHandleGeometryKey);
+		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Attempted to add a mesh instance belonging to another geometry key. No instance was added | CurrentKey [%u] | New Key [%u]", ANSI_TO_TCHAR(__FUNCTION__), CurrentGeometryKey, NewHandleGeometryKey);
 		return false;
 	}
 	else
@@ -200,7 +200,7 @@ void UChaosVDInstancedStaticMeshComponent::RemoveMeshInstance(const TSharedRef<F
 {
 	if (InHandleToRemove->GetMeshComponent() != this)
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Attempted to remove a mesh instace using a handle from another component. No instanced were removed | Handle Component [%s] | Current Component [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(InHandleToRemove->GetMeshComponent()), *GetNameSafe(this));
+		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Attempted to remove a mesh instace using a handle from another component. No instanced were removed | Handle Component [%ls] | Current Component [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(InHandleToRemove->GetMeshComponent()), *GetNameSafe(this));
 		return;
 	}
 
@@ -229,7 +229,7 @@ void UChaosVDInstancedStaticMeshComponent::RemoveMeshInstance(const TSharedRef<F
 			const int32 CurrentInstanceCount = GetInstanceCount();
 			if (!ensure(IsValidInstance(InstanceIndex)))
 			{
-				UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Mesh Data Handle has an invalid instance index. No instanced were removed | Handle Instance Index [%d] | Current Instance Count [%d]"), ANSI_TO_TCHAR(__FUNCTION__), InHandleToRemove->GetMeshInstanceIndex(), CurrentInstanceCount);
+				UE_LOGF(LogChaosVDEditor, Error, "[%ls] Mesh Data Handle has an invalid instance index. No instanced were removed | Handle Instance Index [%d] | Current Instance Count [%d]", ANSI_TO_TCHAR(__FUNCTION__), InHandleToRemove->GetMeshInstanceIndex(), CurrentInstanceCount);
 				return;
 			}
 		}
@@ -246,7 +246,7 @@ void UChaosVDInstancedStaticMeshComponent::UpdateInstanceHandle(int32 OldIndex, 
 
 	if (!ensure(RelocatedHandle->GetMeshComponent() == this))
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Trying to update an instance from another component | Handle Component [%s] | This component [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(RelocatedHandle->GetMeshComponent()), *GetNameSafe(this));
+		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Trying to update an instance from another component | Handle Component [%ls] | This component [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(RelocatedHandle->GetMeshComponent()), *GetNameSafe(this));
 	}
 
     if (RelocatedHandle)
@@ -454,7 +454,7 @@ void UChaosVDInstancedStaticMeshComponent::ProcessChanges()
 
 				if (!ensure(IsValidInstance(InstanceIndex)))
 				{
-					UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Attempted to update a mesh instance using a handle with an invalid instance index | Handle Instance Index [%d] | Current Instance Conut [%d]"), ANSI_TO_TCHAR(__FUNCTION__), InstanceIndex, GetInstanceCount());
+					UE_LOGF(LogChaosVDEditor, Error, "[%ls] Attempted to update a mesh instance using a handle with an invalid instance index | Handle Instance Index [%d] | Current Instance Conut [%d]", ANSI_TO_TCHAR(__FUNCTION__), InstanceIndex, GetInstanceCount());
 					EnumRemoveFlags(OperationHandle.Value, EChaosVDMeshInstanceOperationsFlags::SelectionUpdate);
 				}
 				else
@@ -472,7 +472,7 @@ void UChaosVDInstancedStaticMeshComponent::ProcessChanges()
 
 				if (!ensure(IsValidInstance(InstanceIndex)))
 				{
-					UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Mesh Data Handle has an invalid instance index. No instanced were removed | Handle Instance Index [%d] | Current Instance Count [%d]"), ANSI_TO_TCHAR(__FUNCTION__), OperationHandle.Key->GetMeshInstanceIndex(), CurrentInstanceCount);
+					UE_LOGF(LogChaosVDEditor, Error, "[%ls] Mesh Data Handle has an invalid instance index. No instanced were removed | Handle Instance Index [%d] | Current Instance Count [%d]", ANSI_TO_TCHAR(__FUNCTION__), OperationHandle.Key->GetMeshInstanceIndex(), CurrentInstanceCount);
 				}
 				else
 				{

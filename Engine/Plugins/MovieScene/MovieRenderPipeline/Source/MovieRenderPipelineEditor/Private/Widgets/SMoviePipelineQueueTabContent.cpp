@@ -9,16 +9,14 @@
 
 #define LOCTEXT_NAMESPACE "SMoviePipelineQueueTabContent"
 
-
 void SMoviePipelineQueueTabContent::Construct(const FArguments& InArgs)
-{    
+{
 	ChildSlot
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Fill)
 		[
 			SAssignNew(WeakPanel, SMoviePipelineQueuePanel)
 		];
-
 
 	if (FEngineAnalytics::IsAvailable())
 	{

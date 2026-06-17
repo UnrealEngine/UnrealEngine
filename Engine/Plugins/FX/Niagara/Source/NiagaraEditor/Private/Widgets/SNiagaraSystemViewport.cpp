@@ -95,6 +95,8 @@ public:
 	virtual bool CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const override { return false; }
 	virtual bool CanCycleWidgetMode() const override { return false; }
 
+	void FocusViewport(FBox FocusBounds, bool bInstant);
+
 	void SetOrbitModeFromSettings();
 	virtual void SetIsSimulateInEditorViewport(bool bInIsSimulateInEditorViewport) override;
 	UNiagaraSystemEditorData* GetSystemEditorData() const;
@@ -198,11 +200,15 @@ void FNiagaraSystemViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	FNiagaraSystemInstanceControllerConstPtr SystemInstanceController = NiagaraViewport.IsValid() ? NiagaraViewport->GetPreviewComponent()->GetSystemInstanceController() : nullptr;
 	if (Component && SystemInstanceController.IsValid() && SystemInstanceController->GetAge() > 0.0)
 	{
-		FBox Bounds = Component->GetLocalBounds().GetBox();
+		FBox Bounds = Component->Bounds.GetBox();
 		if (bUpdateViewportFocus && Bounds.IsValid)
 		{
-			bool bCachedShouldOrbitCamera = ShouldOrbitCamera();
-			FocusViewportOnBox(Bounds);
+			// Provide some minimum bounds for the instant snap
+			Bounds += Bounds.GetCenter() - FVector(100.0);
+			Bounds += Bounds.GetCenter() + FVector(100.0);
+
+			const bool bCachedShouldOrbitCamera = ShouldOrbitCamera();
+			FocusViewport(Bounds, true);
 			ToggleOrbitCamera(bCachedShouldOrbitCamera);
 			SetUpdateViewportFocus(false);
 		}
@@ -700,6 +706,23 @@ FLinearColor FNiagaraSystemViewportClient::GetBackgroundColor() const
 	return BackgroundColor;
 }
 
+void FNiagaraSystemViewportClient::FocusViewport(FBox FocusBounds, bool bInstant)
+{
+	if (FocusBounds.IsValid == false)
+	{
+		return;
+	}
+
+	UNiagaraSystemEditorData* SystemEditorData = GetSystemEditorData();
+	if (SystemEditorData && SystemEditorData->GetViewportManualFocusDistanceEnabled())
+	{
+		const float Distance = SystemEditorData->GetViewportManualFocusDistance();
+		const FVector HDistance = FVector(Distance * 0.5f);
+		FocusBounds = FBox(FocusBounds.GetCenter() - HDistance, FocusBounds.GetCenter() + HDistance);
+	}
+	FocusViewportOnBox(FocusBounds, bInstant);
+}
+
 FSceneView* FNiagaraSystemViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, const int32 StereoViewIndex)
 {
 	FSceneView* SceneView = FEditorViewportClient::CalcSceneView(ViewFamily);
@@ -861,15 +884,15 @@ void SNiagaraSystemViewport::Construct(const FArguments& InArgs, TSharedRef<FNia
 
 	Client->EngineShowFlags.SetGrid(Settings->IsShowGridInViewport());
 
-	// Register for preview feature level changes
+	// Register for preview platform changes
 	if (UEditorEngine* EditorEngine = Cast<UEditorEngine>(GEngine))
 	{
-		OnPreviewFeatureLevelChangedHandle = EditorEngine->OnPreviewFeatureLevelChanged().AddLambda(
-			[WeakWorld=TWeakObjectPtr<UWorld>(Client->GetWorld())](ERHIFeatureLevel::Type NewFeatureLevel)
+		OnPreviewFeatureLevelChangedHandle = EditorEngine->OnPreviewShaderPlatformChanged().AddLambda(
+			[WeakWorld=TWeakObjectPtr<UWorld>(Client->GetWorld())](EShaderPlatform NewShaderPlatform)
 			{
 				if (UWorld* World = WeakWorld.Get())
 				{
-					World->ChangeFeatureLevel(NewFeatureLevel);
+					World->ShaderPlatformChanged(NewShaderPlatform);
 				}
 			}
 		);
@@ -884,13 +907,8 @@ SNiagaraSystemViewport::~SNiagaraSystemViewport()
 	{
 		if (UEditorEngine* EditorEngine = Cast<UEditorEngine>(GEngine))
 		{
-			EditorEngine->OnPreviewFeatureLevelChanged().Remove(OnPreviewFeatureLevelChangedHandle);
+			EditorEngine->OnPreviewShaderPlatformChanged().Remove(OnPreviewFeatureLevelChangedHandle);
 		}
-	}
-
-	if (SystemViewportClient.IsValid())
-	{
-		SystemViewportClient->Viewport = NULL;
 	}
 }
 
@@ -968,6 +986,61 @@ void SNiagaraSystemViewport::ToggleMotion()
 bool SNiagaraSystemViewport::IsMotionEnabled() const
 {
 	return bMotionEnabled;
+}
+
+bool SNiagaraSystemViewport::IsFloorEnabled() const
+{
+	return AdvancedPreviewScene ? AdvancedPreviewScene->IsFloorEnabled() : false;
+}
+
+void SNiagaraSystemViewport::ToggleFloorEnabled()
+{
+	if ( AdvancedPreviewScene )
+	{
+		AdvancedPreviewScene->SetFloorVisibility(!AdvancedPreviewScene->IsFloorEnabled());
+	}
+}
+
+float SNiagaraSystemViewport::GetFloorOffset() const
+{
+	return AdvancedPreviewScene ? AdvancedPreviewScene->GetFloorOffset() : 0.0f;
+}
+
+void SNiagaraSystemViewport::SetFloorOffset(float Offset)
+{
+	if (AdvancedPreviewScene)
+	{
+		AdvancedPreviewScene->SetFloorOffset(Offset);
+		RefreshViewport();
+	}
+}
+
+bool SNiagaraSystemViewport::IsManualFocusDistanceEnabled() const
+{
+	UNiagaraSystemEditorData* SystemEditorData = SystemViewportClient->GetSystemEditorData();
+	return SystemEditorData ? SystemEditorData->GetViewportManualFocusDistanceEnabled() : false;
+}
+
+void SNiagaraSystemViewport::ToggleManualFocusDistance()
+{
+	if ( UNiagaraSystemEditorData* SystemEditorData = SystemViewportClient->GetSystemEditorData() )
+	{
+		SystemEditorData->SetViewportManualFocusDistanceEnabled(!SystemEditorData->GetViewportManualFocusDistanceEnabled());
+	}
+}
+
+void SNiagaraSystemViewport::SetManualFocusDistance(float Distance)
+{
+	if (UNiagaraSystemEditorData* SystemEditorData = SystemViewportClient->GetSystemEditorData())
+	{
+		SystemEditorData->SetViewportManualFocusDistance(Distance);
+	}
+}
+
+float SNiagaraSystemViewport::GetManualFocusDistance() const
+{
+	UNiagaraSystemEditorData* SystemEditorData = SystemViewportClient->GetSystemEditorData();
+	return SystemEditorData ? SystemEditorData->GetViewportManualFocusDistance() : 0.0f;
 }
 
 void SNiagaraSystemViewport::RefreshViewport()
@@ -1182,9 +1255,9 @@ void SNiagaraSystemViewport::OnFocusViewportToSelection()
 	if( PreviewComponent )
 	{
 		// FocusViewportOnBox disables orbit, so remember our state
-		bool bIsOrbit = SystemViewportClient->ShouldOrbitCamera();
+		const bool bIsOrbit = SystemViewportClient->ShouldOrbitCamera();
 
-		SystemViewportClient->FocusViewportOnBox(PreviewComponent->Bounds.GetBox());
+		SystemViewportClient->FocusViewport(PreviewComponent->Bounds.GetBox(), false);
 
 		// this will reactivate orbit mode after the transition is done, if needed
 		bIsViewTransitioning = true;
@@ -1321,6 +1394,9 @@ TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 					case VMI_PrimitiveDistanceAccuracy:
 					case VMI_MaterialTextureScaleAccuracy:
 					case VMI_RequiredTextureResolution:
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					case VMI_Lit_Wireframe:
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						return false;
 					default:
 						return true;
@@ -1538,14 +1614,6 @@ void SNiagaraBaselineViewport::Construct(const FArguments& InArgs)
 	SEditorViewport::Construct( SEditorViewport::FArguments() );
 }
 
-SNiagaraBaselineViewport::~SNiagaraBaselineViewport()
-{
-	if (SystemViewportClient.IsValid())
-	{
-		SystemViewportClient->Viewport = NULL;
-	}
-}
-
 void SNiagaraBaselineViewport::RefreshViewport()
 {
 	SceneViewport->InvalidateDisplay();
@@ -1631,7 +1699,7 @@ bool SNiagaraBaselineViewport::AddBaseline(UNiagaraEffectType* EffectType)
 		{
 			if (System->bFixedBounds == false)
 			{
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("Niagara System shouldn't be used as a perf baseline as it does not have fixed bounds. %s"), *System->GetName());
+				UE_LOGF(LogNiagaraEditor, Warning, "Niagara System shouldn't be used as a perf baseline as it does not have fixed bounds. %ls", *System->GetName());
 			}
 
 			//Also generate the baseline actor in the preview world.
@@ -1644,7 +1712,7 @@ bool SNiagaraBaselineViewport::AddBaseline(UNiagaraEffectType* EffectType)
 		}
 		else
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("Baseline Niagara System missing!. Effect Type: %s"), *EffectType->GetName());
+			UE_LOGF(LogNiagaraEditor, Warning, "Baseline Niagara System missing!. Effect Type: %ls", *EffectType->GetName());
 			return false;
 		}
 	}

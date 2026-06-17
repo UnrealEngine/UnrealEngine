@@ -12,6 +12,17 @@ using System.Xml.Linq;
 
 namespace PerfSummaries
 {
+	class StatDisplayInfo
+	{
+		public StatDisplayInfo(string inDisplayName, string inToolTip = null)
+		{
+			displayName = inDisplayName;
+			toolTip = inToolTip;
+		}
+		public string displayName = null;
+		public string toolTip = null;
+	};
+
 	class TableUtil
 	{
 		public static string FormatStatName(string inStatName)
@@ -122,6 +133,8 @@ namespace PerfSummaries
 			stringCollationVisibility = tableElement.GetSafeAttribute<StringCollationVisibility>(variableMappings, "collatedStringVisibility", stringCollationVisibility);
 			columnSortMode = tableElement.GetSafeAttribute<TableColumnSortMode>(variableMappings, "columnSortMode", columnSortMode);
 
+			collateAverageMethod = tableElement.GetSafeAttribute<CollateAverageMethod>(variableMappings, "collateAverageMethod", collateAverageMethod);
+
 			// Table style overrides
 			summaryTableStyle.maxColumnHeaderWidth = tableElement.GetSafeAttribute<int>("maxColumnHeaderWidth", summaryTableStyle.maxColumnHeaderWidth);
 			summaryTableStyle.minColumnHeaderWidth = tableElement.GetSafeAttribute<int>("minColumnHeaderWidth", summaryTableStyle.minColumnHeaderWidth);
@@ -202,6 +215,7 @@ namespace PerfSummaries
 		public TableColorizeMode tableColorizeMode = TableColorizeMode.Budget;
 		public DateCollationVisibility dateCollationVisibility = DateCollationVisibility.Newest;
 		public StringCollationVisibility stringCollationVisibility = StringCollationVisibility.Auto;
+		public CollateAverageMethod collateAverageMethod = CollateAverageMethod.Mean;
 		public TableColumnSortMode columnSortMode = TableColumnSortMode.Default;
 		public SummaryTableStyle summaryTableStyle = new SummaryTableStyle();
 
@@ -312,6 +326,11 @@ namespace PerfSummaries
 		Auto
 	};
 
+	enum CollateAverageMethod
+	{
+		Mean,
+		Median
+	}
 
 	class SummaryTableColumnFormatInfo
 	{
@@ -515,7 +534,7 @@ namespace PerfSummaries
 		// In the case of CSV stats, returns the category. Otherwise, returns an empty string
 		public string GetStatCategory()
 		{
-			if (elementType == SummaryTableElement.Type.CsvStatAverage)
+			if (elementType == SummaryTableElement.Type.CsvStatAverage || elementType == SummaryTableElement.Type.CsvStatMin || elementType == SummaryTableElement.Type.CsvStatMax)
 			{
 				int lastSlashIndex = name.LastIndexOf('/');
 				if (lastSlashIndex != -1)
@@ -1037,16 +1056,15 @@ namespace PerfSummaries
 			{
 				attributes.Add($"style='background-color:{Colour.White * columnColourModifier};'");
 			}
+			// Generate the tooltip. This consists of a the raw name + element type, followed by a custom provided tooltip, if it exists
+			string tooltipStr = SummaryTable.GetBaseStatNameWithPrefixAndSuffix(name, out _, out _);
+			tooltipStr += " (" + this.elementType.ToString() + ")";
 			if (tooltip != null)
 			{
-				attributes.Add($"title='{tooltip}'");
+				// Append the custom tooltip with a line break between
+				tooltipStr += "&#013;" + tooltip;
 			}
-			else 
-			{
-				string tooltipStr = SummaryTable.GetBaseStatNameWithPrefixAndSuffix(name, out _, out _);
-				tooltipStr += " (" + this.elementType.ToString() + ")";
-				attributes.Add($"title='{tooltipStr}'");
-			}
+			attributes.Add($"title='{tooltipStr}'");
 			return attributes;
 		}
 
@@ -1069,14 +1087,19 @@ namespace PerfSummaries
 			{
 				return true;
 			}
+			bool hasRealValue = false;
 			foreach(double value in doubleValues)
 			{
-				if ( value > threshold && value != double.MaxValue)
+				if (value != double.MaxValue)
 				{
-					return true;
+					if (value <= threshold)
+					{
+						return false;
+					}
+					hasRealValue = true;
 				}
 			}
-			return false;
+			return hasRealValue;
 		}
 
 		public void SetStringValue(int index, string value)
@@ -1345,6 +1368,10 @@ namespace PerfSummaries
 						return 4;
 					case SummaryTableElement.Type.ExternalMetadata:
 						return 5;
+					case SummaryTableElement.Type.CsvStatMin:
+						return -1;
+					case SummaryTableElement.Type.CsvStatMax:
+						return 0;
 					default:
 						return 6;
 				}
@@ -1377,12 +1404,23 @@ namespace PerfSummaries
 			return sb.ToString();
 		}
 
-		private SummaryTableColumn CollateColumn(SummaryTableColumn srcColumn, ColumnAggregateType aggregateType, List<int> collatedRowSourceRowCounts, SummaryTableColumn aggregateBaseColumn = null, bool bShowMergedStringValues = false)
+		private SummaryTableColumn CollateColumn(SummaryTableColumn srcColumn, 
+												 ColumnAggregateType aggregateType, 
+												 List<int> collatedRowSourceRowCounts, 
+												 SummaryTableColumn aggregateBaseColumn = null, 
+												 bool bShowMergedStringValues = false, 
+												 CollateAverageMethod collateAverageMethod = CollateAverageMethod.Mean)
 		{
-			return CollateColumn(srcColumn, aggregateType, collatedRowSourceRowCounts, aggregateBaseColumn, bShowMergedStringValues, out int temp);
+			return CollateColumn(srcColumn, aggregateType, collatedRowSourceRowCounts, aggregateBaseColumn, bShowMergedStringValues, out int temp, collateAverageMethod);
 		}
 
-		private SummaryTableColumn CollateColumn(SummaryTableColumn srcColumn, ColumnAggregateType aggregateType, List<int> collatedRowSourceRowCounts, SummaryTableColumn aggregateBaseColumn, bool bShowMergedStringValues, out int validMultiRowCollationsCount)
+		private SummaryTableColumn CollateColumn(SummaryTableColumn srcColumn, 
+												 ColumnAggregateType aggregateType, 
+												 List<int> collatedRowSourceRowCounts, 
+												 SummaryTableColumn aggregateBaseColumn, 
+												 bool bShowMergedStringValues,
+												 out int validMultiRowCollationsCount,
+												 CollateAverageMethod collateAverageMethod = CollateAverageMethod.Mean)
 		{
 			SummaryTableColumn collatedColumn = new SummaryTableColumn(srcColumn.name, srcColumn.isNumeric, null, false, srcColumn.elementType, srcColumn.formatInfo, srcColumn.tooltip, srcColumn.columnColourModifier, aggregateType, aggregateBaseColumn, false, srcColumn.isSortByColumn);
 			collatedColumn.ReserveRows(collatedRowSourceRowCounts.Count);
@@ -1405,21 +1443,43 @@ namespace PerfSummaries
 					{
 						case ColumnAggregateType.Avg:
 							{
-								double total = 0.0;
-								double totalWeight = 0.0;
-								for (int srcRowIndex = srcRowIndexOffset; srcRowIndex < mergedRowEndIndex; srcRowIndex++)
+								if (collateAverageMethod == CollateAverageMethod.Mean)
 								{
-									double rowValue = srcColumn.GetValue(srcRowIndex);
-									if (rowValue != double.MaxValue)
+									double total = 0.0;
+									double totalWeight = 0.0;
+									for (int srcRowIndex = srcRowIndexOffset; srcRowIndex < mergedRowEndIndex; srcRowIndex++)
 									{
-										double rowWeight = (rowWeightings != null) ? rowWeightings[srcRowIndex] : 1.0;
-										total += rowValue * rowWeight;
-										totalWeight += rowWeight;
+										double rowValue = srcColumn.GetValue(srcRowIndex);
+										if (rowValue != double.MaxValue)
+										{
+											double rowWeight = (rowWeightings != null) ? rowWeightings[srcRowIndex] : 1.0;
+											total += rowValue * rowWeight;
+											totalWeight += rowWeight;
+										}
+									}
+									if (totalWeight > 0.0)
+									{
+										collatedColumn.SetValue(collatedRowIndex, total / totalWeight);
 									}
 								}
-								if (totalWeight > 0.0)
+								else if (collateAverageMethod == CollateAverageMethod.Median)
 								{
-									collatedColumn.SetValue(collatedRowIndex, total / totalWeight);
+									List<double> values = new List<double>();
+									for (int srcRowIndex = srcRowIndexOffset; srcRowIndex < mergedRowEndIndex; srcRowIndex++)
+									{
+										double rowValue = srcColumn.GetValue(srcRowIndex);
+										if (rowValue != double.MaxValue)
+										{
+											values.Add(rowValue);
+										}
+									}
+									if (values.Count > 0)
+									{
+										values.Sort();
+										int midIndex = values.Count/2;
+										double medianValue = (values.Count % 2 == 0) ? (values[midIndex-1]+values[midIndex])*0.5 : values[midIndex];
+										collatedColumn.SetValue(collatedRowIndex, medianValue);
+									}
 								}
 							}
 							break;
@@ -1506,7 +1566,7 @@ namespace PerfSummaries
 			return collatedColumn;
 		}
 
-		public SummaryTable CollateSortedTable(List<string> collateByList, bool addMinMaxColumns, StringCollationVisibility stringCollationVisibility, DateCollationVisibility dateCollationVisibility)
+		public SummaryTable CollateSortedTable(List<string> collateByList, bool addMinMaxColumns, StringCollationVisibility stringCollationVisibility, DateCollationVisibility dateCollationVisibility, CollateAverageMethod collateAverageMethod)
 		{
 			// Find the collateBy columns
 			HashSet<SummaryTableColumn> collateByColumns = new HashSet<SummaryTableColumn>();
@@ -1602,7 +1662,7 @@ namespace PerfSummaries
 					else
 					{
 						// Generate aggregate min/max/avg values
-						SummaryTableColumn avgColumn = CollateColumn(column, ColumnAggregateType.Avg, collatedRowSourceRowCounts);
+						SummaryTableColumn avgColumn = CollateColumn(column, ColumnAggregateType.Avg, collatedRowSourceRowCounts, collateAverageMethod: collateAverageMethod);
 						newColumns.Add(avgColumn);
 						if (addMinMaxColumns)
 						{
@@ -1646,6 +1706,66 @@ namespace PerfSummaries
 			return newTable;
 		}
 
+		public Dictionary<string, dynamic> ToFlatJsonDict()
+		{
+			Dictionary<string, dynamic> result = new Dictionary<string, dynamic>();
+
+			SummaryTableColumn csvIdColumn = columnLookup.Get("csvid");
+			List<SummaryTableColumn> sortByColumns = columns.Where(c => c.isSortByColumn).ToList();
+
+			for (int rowIndex = 0; rowIndex < rowCount; rowIndex++)
+			{
+				string rowKey;
+				if (isCollated && sortByColumns.Count > 0)
+				{
+					rowKey = string.Join("_", sortByColumns.Select(c => c.GetStringValue(rowIndex)));
+				}
+				else if (csvIdColumn != null)
+				{
+					rowKey = csvIdColumn.GetStringValue(rowIndex);
+				}
+				else
+				{
+					rowKey = rowIndex.ToString();
+				}
+
+				Dictionary<string, dynamic> rowDict = new Dictionary<string, dynamic>();
+				foreach (SummaryTableColumn column in columns)
+				{
+					if (!column.isVisible)
+					{
+						continue;
+					}
+					if (column.isNumeric)
+					{
+						double val = column.GetValue(rowIndex);
+						if (val == double.MaxValue)
+						{
+							continue;
+						}
+						try
+						{
+							rowDict[column.name] = new decimal(val);
+						}
+						catch (OverflowException)
+						{
+							rowDict[column.name] = val;
+						}
+					}
+					else
+					{
+						string val = column.GetStringValue(rowIndex);
+						if (!string.IsNullOrEmpty(val))
+						{
+							rowDict[column.name] = val;
+						}
+					}
+				}
+				result[rowKey] = rowDict;
+			}
+			return result;
+		}
+
 		// Finds a particular aggregate column corresponding to a specified column
 		private SummaryTableColumn GetAggregateColumn(SummaryTableColumn inColumn, ColumnAggregateType aggregateType)
 		{
@@ -1684,6 +1804,10 @@ namespace PerfSummaries
 					return "[metric]";
 				case SummaryTableElement.Type.CsvStatAverage:
 					return "[csv]";
+				case SummaryTableElement.Type.CsvStatMin:
+					return "[csvmin]";
+				case SummaryTableElement.Type.CsvStatMax:
+					return "[csvmax]";
 				case SummaryTableElement.Type.CsvMetadata:
 					return "[meta]";
 				case SummaryTableElement.Type.ToolMetadata:
@@ -1707,6 +1831,14 @@ namespace PerfSummaries
 				else if (fullNameWithQualifier.StartsWith("[csv]"))
 				{
 					return SummaryTableElement.Type.CsvStatAverage;
+				}
+				else if (fullNameWithQualifier.StartsWith("[csvmin]"))
+				{
+					return SummaryTableElement.Type.CsvStatMin;
+				}
+				else if (fullNameWithQualifier.StartsWith("[csvmax]"))
+				{
+					return SummaryTableElement.Type.CsvStatMax;
 				}
 				else if (fullNameWithQualifier.StartsWith("[meta]"))
 				{
@@ -1743,6 +1875,14 @@ namespace PerfSummaries
 				else if (fullNameWithQualifier.StartsWith("[csv]"))
 				{
 					return SummaryTableElement.Type.CsvStatAverage;
+				}
+				else if (fullNameWithQualifier.StartsWith("[csvmin]"))
+				{
+					return SummaryTableElement.Type.CsvStatMin;
+				}
+				else if (fullNameWithQualifier.StartsWith("[csvmax]"))
+				{
+					return SummaryTableElement.Type.CsvStatMax;
 				}
 				else if (fullNameWithQualifier.StartsWith("[meta]"))
 				{
@@ -1923,18 +2063,25 @@ namespace PerfSummaries
 			rowWeightings = null;
 		}
 
-		public void ApplyDisplayNameMapping(Dictionary<string, string> statDisplaynameMapping)
+		// Gives columns a display-friendly name and add a tooltip, if provided
+		public void ApplyDisplayNameMapping(Dictionary<string, StatDisplayInfo> statDisplayNameMapping)
 		{
-			// Convert to a display-friendly name
+			if (statDisplayNameMapping == null)
+			{
+				return;
+			}
 			foreach (SummaryTableColumn column in columns)
 			{
-				if (statDisplaynameMapping != null && column.displayName == null)
+				string statName = GetBaseStatNameWithPrefixAndSuffix(column.name, out string prefix, out string suffix);
+				if (statDisplayNameMapping.TryGetValue(statName.ToLower(), out StatDisplayInfo statDisplayInfo))
 				{
-					string name = column.name;
-					string statName = GetBaseStatNameWithPrefixAndSuffix(name, out string prefix, out string suffix);
-					if (statDisplaynameMapping.ContainsKey(statName.ToLower()))
+					if (column.displayName == null && statDisplayInfo.displayName != null)
 					{
-						column.displayName = prefix + statDisplaynameMapping[statName.ToLower()] + suffix;
+						column.displayName = prefix + statDisplayInfo.displayName + suffix;
+					}
+					if (column.tooltip == null && statDisplayInfo.toolTip != null)
+					{
+						column.tooltip = statDisplayInfo.toolTip;
 					}
 				}
 			}
@@ -1992,6 +2139,29 @@ namespace PerfSummaries
 				csvFile.WriteLine(string.Join(",", rowStrings));
 			}
 			csvFile.Close();
+		}
+
+		/// <summary>
+		/// An enumerable representation of the SummaryTable, by rows.
+		/// </summary>
+		/// <returns>The row of data.</returns>
+		public IEnumerable<IEnumerable<KeyValuePair<SummaryTableColumn, dynamic>>> EnumerateTableDataByRow()
+		{
+			for (int i = 0; i < rowCount; i++)
+			{
+				IList<KeyValuePair<SummaryTableColumn,dynamic>> row = new List<KeyValuePair<SummaryTableColumn, dynamic>>(columns.Count);
+
+				foreach (var col in columns)
+				{
+					dynamic value = col.isNumeric
+						? col.GetValue(i)
+						: col.GetStringValue(i);
+
+					row.Add(new KeyValuePair<SummaryTableColumn, dynamic>(col, value));
+				}
+
+				yield return row;
+			}
 		}
 
 		// Sorts columns by their diff score. 
@@ -2091,6 +2261,7 @@ namespace PerfSummaries
 			string hideStatPrefix,
 			int maxColumnStringLength,
 			string weightByColumnName,
+			CollateAverageMethod collateAverageMethod,
 			string title,
 			bool bTranspose,
 			SummaryTableStyle summaryTableStyle,
@@ -2236,6 +2407,8 @@ namespace PerfSummaries
 					"td {" +
 					"  border-right: 1px solid black;" +
 					"  max-width: 450;" +
+					"  overflow: hidden;" +
+					"  overflow: hidden;" +
 					"} \n" +
 					"td:first-child {" +
 					"  padding-right:10px; padding-left:5px;" +
@@ -2586,9 +2759,21 @@ namespace PerfSummaries
 						}
 					}
 
+					string fullStringValue = stringValue;
 					if (stringValue.Length > maxStringLength)
 					{
 						stringValue = TableUtil.SafeTruncateHtmlTableValue(stringValue, maxStringLength);
+						// Show full value on hover for truncated cells
+						string sanitizedFull = TableUtil.SanitizeHtmlString(fullStringValue).Replace("'", "&#39;");
+						int titleIndex = attributes.FindIndex(a => a.StartsWith("title="));
+						if (titleIndex >= 0)
+						{
+							attributes[titleIndex] = "title='" + sanitizedFull + "'";
+						}
+						else
+						{
+							attributes.Add("title='" + sanitizedFull + "'");
+						}
 					}
 					if (bSpreadsheetFriendlyStrings && !column.isNumeric)
 					{
@@ -2655,9 +2840,21 @@ namespace PerfSummaries
 			htmlTable.WriteToHtml(htmlFile);
 
 			string extraString = "";
-			if (isCollated && weightByColumnName != null)
+			if (isCollated)
 			{
-				extraString += " - weighted avg";
+				if (collateAverageMethod == CollateAverageMethod.Median)
+				{
+					extraString += " - Average: median";
+				}
+				else
+				{
+					extraString += " - Average: mean";
+					if (weightByColumnName != null)
+					{
+						extraString += ", weighted";
+					}
+				}
+
 			}
 
 			htmlFile.WriteLine("<p style='font-size:8'>Created with PerfReportTool " + VersionString + extraString + "</p>");
@@ -2802,12 +2999,20 @@ namespace PerfSummaries
 			}
 		}
 
-		public void AddRowData(SummaryTableRowData metadata, bool bIncludeCsvStatAverages, bool bIncludeHiddenStats)
+		public void AddRowData(SummaryTableRowData metadata, bool bIncludeCsvStatAverages, bool bIncludeCsvStatMin, bool bIncludeCsvStatMax, bool bIncludeHiddenStats)
 		{
 			foreach (string key in metadata.dict.Keys)
 			{
 				SummaryTableElement value = metadata.dict[key];
 				if (value.type == SummaryTableElement.Type.CsvStatAverage && !bIncludeCsvStatAverages)
+				{
+					continue;
+				}
+				if (value.type == SummaryTableElement.Type.CsvStatMin && !bIncludeCsvStatMin)
+				{
+					continue;
+				}
+				if (value.type == SummaryTableElement.Type.CsvStatMax && !bIncludeCsvStatMax)
 				{
 					continue;
 				}

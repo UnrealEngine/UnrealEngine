@@ -454,6 +454,104 @@ struct FStateTreeTest_TransitionDelay : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionDelay, "System.StateTree.Transition.Delay");
 
+struct FStateTreeTest_TransitionReactivateTargetState : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		//Root
+		// State0
+
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+		FInstancedPropertyBag& RootPropertyBag = GetRootPropertyBag(EditorData);
+		RootPropertyBag.AddProperty(FName(TEXT("Int")), EPropertyBagPropertyType::Int32);
+		RootPropertyBag.SetValueInt32(FName(TEXT("Int")), 1);
+
+		UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Root")));
+		UStateTreeState& State0 = Root.AddChildState(FName(TEXT("State0")));
+
+		// Note: Task does not reselect by default, so will not trigger entry state on reselect
+		auto& Task0 = State0.AddTask<FTestTask_StandNoStateChangeOnReselect>(FName(TEXT("Task0")));
+		Task0.GetNode().TicksToCompletion = 100;
+
+		// Reactivate transtion back to root, by default will not fire due to condition. But should reactivate / re-trigger enter state when activated.
+		FStateTreeTransition& ReactivateRootTransition = State0.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &Root);
+		TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = ReactivateRootTransition.AddConditionWithOuter<FStateTreeCompareIntCondition>(&State0, UE::StateTree::EComparisonOperator::Equal);
+		TransIntCond.GetInstanceData().Right = 0;
+		EditorData.AddPropertyBinding(
+			FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),
+			FPropertyBindingPath(TransIntCond.ID, TEXT("Left")));
+		ReactivateRootTransition.ReactivateTargetState = EStateTreeTransitionChangeTypeRules::ForceChanged;
+
+		// Transition back to root, will always fire, but will not reactivate / re-trigger enter state
+		FStateTreeTransition& DefaultRootTransition = State0.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &Root);
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bResult = Compiler.Compile(StateTree);
+		AITEST_TRUE("StateTree should get compiled", bResult);
+
+		EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		const bool bInitSucceeded = Exec.IsValid();
+		AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+		const TCHAR* TickStr(TEXT("Tick"));
+		const TCHAR* EnterStateStr(TEXT("EnterState"));
+		const TCHAR* ExitStateStr(TEXT("ExitState"));
+		const TCHAR* StateCompletedStr(TEXT("StateCompleted"));
+
+		FInstancedPropertyBag GlobalParameters = StateTree.GetDefaultParameters();
+
+		// Start and enter state
+		Status = Exec.Start();
+		AITEST_TRUE(TEXT("StateTree Task0 should enter state"), Exec.Expect(Task0.GetName(), EnterStateStr));
+		Exec.LogClear();
+
+		// Transition from State1A -> State1A non-reactivate
+		Status = Exec.Tick(0.1f);
+		AITEST_TRUE(TEXT("StateTree Task0 1st tick count 1"), Exec.Expect(Task0.GetName(), TEXT("CurrentTick=1")));
+		AITEST_FALSE(TEXT("StateTree Task0 should not re-enter state 1st"), Exec.Expect(Task0.GetName(), EnterStateStr));
+		Exec.LogClear();
+
+		// Transition from State1A -> State1A non-reactivate - should still hold after second tick 
+		Status = Exec.Tick(0.1f);
+		AITEST_TRUE(TEXT("StateTree Task0 2nd tick count 2"), Exec.Expect(Task0.GetName(), TEXT("CurrentTick=2")));
+		AITEST_FALSE(TEXT("StateTree Task0 should not re-enter state 2nd"), Exec.Expect(Task0.GetName(), EnterStateStr));
+		Exec.LogClear();
+
+		GlobalParameters.SetValueInt32(FName(TEXT("Int")), 0);
+		InstanceData.GetMutableStorage().SetGlobalParameters(GlobalParameters.GetValue());
+
+		// Transition from State1A -> State1A reactivate
+		Status = Exec.Tick(0.1f);
+		AITEST_TRUE(TEXT("StateTree Task0 tick before 1st re-enter tick count 3"), Exec.Expect(Task0.GetName(), TEXT("CurrentTick=3")));
+		AITEST_TRUE(TEXT("StateTree Task0 should re-enter state 1st"), Exec.Expect(Task0.GetName(), EnterStateStr));
+		Exec.LogClear();
+
+		// Transition from State1A -> State1A reactivate  should still hold after second tick 
+		Status = Exec.Tick(0.1f);
+		AITEST_TRUE(TEXT("StateTree Task0 tick after 1st re-enter tick count 1"), Exec.Expect(Task0.GetName(), TEXT("CurrentTick=1")));
+		AITEST_TRUE(TEXT("StateTree Task0 should re-enter state 2nd"), Exec.Expect(Task0.GetName(), EnterStateStr));
+		Exec.LogClear();
+
+		GlobalParameters.SetValueInt32(FName(TEXT("Int")), 1);
+		InstanceData.GetMutableStorage().SetGlobalParameters(GlobalParameters.GetValue());
+
+		// Transition from State1A -> State1A final non-reactivate after condition reset
+		Status = Exec.Tick(0.1f);
+		AITEST_TRUE(TEXT("StateTree Task0 tick after 2nd re-enter tick count 1"), Exec.Expect(Task0.GetName(), TEXT("CurrentTick=1")));
+		AITEST_FALSE(TEXT("StateTree Task0 should not re-enter state final"), Exec.Expect(Task0.GetName(), EnterStateStr));
+		Exec.LogClear();
+
+		Exec.Stop();
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionReactivateTargetState, "System.StateTree.Transition.ReactivateTargetState");
+
 struct FStateTreeTest_TransitionDelayZero : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
@@ -543,7 +641,7 @@ struct FStateTreeTest_PassingTransitionEventToStateSelection : FStateTreeTestBas
 		StateA.bHasRequiredEventToEnter  = true;
 		StateA.RequiredEventToEnter.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
 		auto& TaskA = StateA.AddTask<FTestTask_Stand>(FName(TEXT("TaskA")));
-		TStateTreeEditorNode<FStateTreeCompareIntCondition>& AIntCond = StateA.AddEnterCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
+		TStateTreeEditorNode<FStateTreeCompareIntCondition>& AIntCond = StateA.AddEnterCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Equal);
 		AIntCond.GetInstanceData().Right = 0;
 		EditorData.AddPropertyBinding(
 			FPropertyBindingPath(StateA.GetEventID(), PathToPayloadMember.GetSegments()),
@@ -560,7 +658,7 @@ struct FStateTreeTest_PassingTransitionEventToStateSelection : FStateTreeTestBas
 			FPropertyBindingPath(StateB.GetEventID(), PathToPayloadMember.GetSegments()),
 			FPropertyBindingPath(TaskB.ID, TEXT("Value")));
 		
-		TStateTreeEditorNode<FStateTreeCompareIntCondition>& BIntCond = StateB.AddEnterCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
+		TStateTreeEditorNode<FStateTreeCompareIntCondition>& BIntCond = StateB.AddEnterCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Equal);
 		BIntCond.GetInstanceData().Right = 1;
 		EditorData.AddPropertyBinding(
 			FPropertyBindingPath(StateB.GetEventID(), PathToPayloadMember.GetSegments()),
@@ -572,7 +670,7 @@ struct FStateTreeTest_PassingTransitionEventToStateSelection : FStateTreeTestBas
 		// Transition from Initial -> StateA
 		FStateTreeTransition& TransA = StateInitial.AddTransition(EStateTreeTransitionTrigger::OnEvent, FGameplayTag(), EStateTreeTransitionType::GotoState, &StateA);
 		TransA.RequiredEvent.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
-		TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransAIntCond = TransA.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
+		TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransAIntCond = TransA.AddConditionWithOuter<FStateTreeCompareIntCondition>(&StateInitial, UE::StateTree::EComparisonOperator::Equal);
 		TransAIntCond.GetInstanceData().Right = 1;
 		EditorData.AddPropertyBinding(
 			FPropertyBindingPath(TransA.GetEventID(), PathToPayloadMember.GetSegments()),
@@ -580,7 +678,7 @@ struct FStateTreeTest_PassingTransitionEventToStateSelection : FStateTreeTestBas
 		// Transition from Initial -> StateB
 		FStateTreeTransition& TransB = StateInitial.AddTransition(EStateTreeTransitionTrigger::OnEvent, FGameplayTag(), EStateTreeTransitionType::GotoState, &StateB);
 		TransB.RequiredEvent.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
-		TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransBIntCond = TransB.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
+		TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransBIntCond = TransB.AddConditionWithOuter<FStateTreeCompareIntCondition>(&StateInitial, UE::StateTree::EComparisonOperator::Equal);
 		TransBIntCond.GetInstanceData().Right = 1;
 		EditorData.AddPropertyBinding(
 			FPropertyBindingPath(TransB.GetEventID(), PathToPayloadMember.GetSegments()),
@@ -650,7 +748,7 @@ struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 			{
 				// This transition should be skipped due to the condition
 				FStateTreeTransition& TransA = StateTrans.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &StateA);
-				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransA.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
+				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransA.AddConditionWithOuter<FStateTreeCompareIntCondition>(&StateTrans, UE::StateTree::EComparisonOperator::Equal);
 				TransIntCond.GetInstanceData().Right = 0;
 				EditorData.AddPropertyBinding(
 					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),
@@ -661,7 +759,7 @@ struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 				// This transition leads to selection, but will be overridden.
 				FStateTreeTransition& TransB = StateTrans.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &StateB);
 				TransB.Priority = EStateTreeTransitionPriority::Normal;
-				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransB.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
+				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransB.AddConditionWithOuter<FStateTreeCompareIntCondition>(&StateTrans, UE::StateTree::EComparisonOperator::Equal);
 				TransIntCond.GetInstanceData().Right = 1;
 				EditorData.AddPropertyBinding(
 					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),
@@ -672,7 +770,7 @@ struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 				// This transition is selected, should override previous one due to priority.
 				FStateTreeTransition& TransC = StateTrans.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &StateC);
 				TransC.Priority = EStateTreeTransitionPriority::High;
-				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransC.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
+				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransC.AddConditionWithOuter<FStateTreeCompareIntCondition>(&StateTrans, UE::StateTree::EComparisonOperator::Equal);
 				TransIntCond.GetInstanceData().Right = 1;
 				EditorData.AddPropertyBinding(
 					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),
@@ -735,7 +833,7 @@ struct FStateTreeTest_InfiniteLoop : FStateTreeTestBase
 			{
 				// A -> B
 				FStateTreeTransition& Trans = StateA.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &StateB);
-				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = Trans.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
+				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = Trans.AddConditionWithOuter<FStateTreeCompareIntCondition>(&StateA, UE::StateTree::EComparisonOperator::Equal);
 				TransIntCond.GetInstanceData().Right = 1;
 				EditorData.AddPropertyBinding(
 					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),
@@ -749,7 +847,7 @@ struct FStateTreeTest_InfiniteLoop : FStateTreeTestBase
 			{
 				// B -> A
 				FStateTreeTransition& Trans = StateB.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &StateA);
-				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = Trans.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
+				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = Trans.AddConditionWithOuter<FStateTreeCompareIntCondition>(&StateB, UE::StateTree::EComparisonOperator::Equal);
 				TransIntCond.GetInstanceData().Right = 1;
 				EditorData.AddPropertyBinding(
 					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),
@@ -873,7 +971,7 @@ struct FStateTreeTest_RegularTransitions : FStateTreeTestBase
 			Parameters.MigrateToNewBagInstance(StateTree.GetDefaultParameters());
 			Parameters.SetValueInt32("Value", 111);
 
-			Status = Exec.Start(&Parameters);
+			Status = Exec.Start(Parameters.GetValue());
 			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
 			AITEST_TRUE(TEXT("Start should enter Global tasks"), Exec.Expect("GlobalTask", TEXT("EnterState111")));
 			AITEST_TRUE(TEXT("Start should enter StateA"), Exec.Expect("TaskA", TEXT("EnterState111")));
@@ -960,7 +1058,6 @@ struct FStateTreeTest_RegularTransitions : FStateTreeTestBase
 	}
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_RegularTransitions, "System.StateTree.Transition.RegularTransitions");
-
 
 struct FStateTreeTest_RequestTransition : FStateTreeTestBase
 {
@@ -1892,6 +1989,182 @@ struct FStateTreeTest_TransitionTwoEvents : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionTwoEvents, "System.StateTree.Transition.TwoEvents");
 
+struct FStateTreeTest_PayloadSelector : FStateTreeTestBase
+{
+	UStateTree& SetupTree()
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		// Root
+		//  StateA (default)
+		//  StateB
+		//   StateB1
+		//   StateB2
+		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
+
+		// StateA - default state
+		UStateTreeState& StateA = Root.AddChildState(FName("StateA"));
+		TStateTreeEditorNode<FTestTask_PrintValue>& TaskA = StateA.AddTask<FTestTask_PrintValue>(FName("TaskA"));
+		TaskA.GetInstanceData().Value = 1;
+
+		// StateB - selector state that chooses between B1 and B2 based on payload
+		UStateTreeState& StateB = Root.AddChildState(FName("StateB"), EStateTreeStateType::State);
+		{
+			StateB.bHasRequiredEventToEnter = true;
+			StateB.RequiredEventToEnter.Tag = GetTestTag1();
+			StateB.RequiredEventToEnter.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
+			StateB.SelectionBehavior = EStateTreeStateSelectionBehavior::TrySelectChildrenInOrder;
+			TStateTreeEditorNode<FTestTask_PrintValue>& TaskB = StateB.AddTask<FTestTask_PrintValue>(FName("TaskB"));
+			TaskB.GetInstanceData().Value = 2;
+			EditorData.AddPropertyBinding(FPropertyBindingPath(StateB.GetEventID(), { FPropertyBindingPathSegment("Payload"), FPropertyBindingPathSegment("A") }), FPropertyBindingPath(TaskB.ID, TEXT("Value")));
+
+		}
+
+		// StateB1 - child of StateB, only enters if event tag matches and payload.A < 10
+		UStateTreeState& StateB1 = StateB.AddChildState(FName("StateB1"));
+		{
+			StateB1.bHasRequiredEventToEnter = true;
+			StateB1.RequiredEventToEnter.Tag = GetTestTag1();
+			StateB1.RequiredEventToEnter.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
+			TStateTreeEditorNode<FStateTreeCompareIntCondition>& CondB1 = StateB1.AddEnterCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Less);
+			CondB1.GetInstanceData().Right = 10;
+			EditorData.AddPropertyBinding(FPropertyBindingPath(StateB1.GetEventID(), {FPropertyBindingPathSegment("Payload"), FPropertyBindingPathSegment("A")}), FPropertyBindingPath(CondB1.ID, TEXT("Left")));
+			TStateTreeEditorNode<FTestTask_PrintValue>& TaskB1 = StateB1.AddTask<FTestTask_PrintValue>(FName("TaskB1"));
+			TaskB1.GetInstanceData().Value = 21;
+			EditorData.AddPropertyBinding(FPropertyBindingPath(StateB.GetEventID(), {FPropertyBindingPathSegment("Payload"), FPropertyBindingPathSegment("A")}), FPropertyBindingPath(TaskB1.ID, TEXT("Value")));
+		}
+
+		// StateB2 - child of StateB, only enters if event tag matches and payload.A >= 10
+		UStateTreeState& StateB2 = StateB.AddChildState(FName("StateB2"));
+		{
+			StateB2.bHasRequiredEventToEnter = true;
+			StateB2.RequiredEventToEnter.Tag = GetTestTag1();
+			StateB2.RequiredEventToEnter.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
+			TStateTreeEditorNode<FStateTreeCompareIntCondition>& CondB2 = StateB2.AddEnterCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::GreaterOrEqual);
+			CondB2.GetInstanceData().Right = 10;
+			EditorData.AddPropertyBinding(FPropertyBindingPath(StateB2.GetEventID(), { FPropertyBindingPathSegment("Payload"), FPropertyBindingPathSegment("A") }), FPropertyBindingPath(CondB2.ID, TEXT("Left")));
+			TStateTreeEditorNode<FTestTask_PrintValue>& TaskB2 = StateB2.AddTask<FTestTask_PrintValue>(FName("TaskB2"));
+			TaskB2.GetInstanceData().Value = 22;
+			EditorData.AddPropertyBinding(FPropertyBindingPath(StateB.GetEventID(), { FPropertyBindingPathSegment("Payload"), FPropertyBindingPathSegment("A") }), FPropertyBindingPath(TaskB2.ID, TEXT("Value")));
+		}
+
+		// Transitions
+		// StateA -> StateB on event
+		StateA.AddTransition(EStateTreeTransitionTrigger::OnEvent, EStateTreeTransitionType::GotoState, &StateB);
+		StateA.Transitions.Last().RequiredEvent.Tag = GetTestTag1();
+		StateA.Transitions.Last().RequiredEvent.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
+
+		// StateB1 -> StateB on event with payload.A < 10
+		StateB1.AddTransition(EStateTreeTransitionTrigger::OnEvent, EStateTreeTransitionType::GotoState, &StateB);
+		StateB1.Transitions.Last().RequiredEvent.Tag = GetTestTag1();
+		StateB1.Transitions.Last().RequiredEvent.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
+
+		// StateB2 -> StateB on event with payload.A >= 10
+		StateB2.AddTransition(EStateTreeTransitionTrigger::OnEvent, EStateTreeTransitionType::GotoState, &StateB);
+		StateB2.Transitions.Last().RequiredEvent.Tag = GetTestTag1();
+		StateB2.Transitions.Last().RequiredEvent.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
+
+		return StateTree;
+	}
+
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = SetupTree();
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bCompiled = Compiler.Compile(StateTree);
+		AITEST_TRUE(TEXT("StateTree should compile"), bCompiled);
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		const bool bInitSucceeded = Exec.IsValid();
+		AITEST_TRUE(TEXT("StateTree should initialize"), bInitSucceeded);
+
+		// Test 1: Start in StateA
+		{
+			EStateTreeRunStatus Status = Exec.Start();
+			AITEST_EQUAL(TEXT("Should start successfully"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Should be in StateA"), Exec.ExpectInActiveStates("Root", "StateA"));
+			AITEST_TRUE(TEXT("TaskA should enter"), Exec.Expect(FName("TaskA"), TEXT("EnterState1")));
+			Exec.LogClear();
+		}
+
+		// Test 2: Send event to transition StateA -> StateB with payload A < 10
+		{
+			FStateTreeTest_PropertyStructA Payload;
+			Payload.A = -99;
+			Exec.SendEvent(GetTestTag1(), FConstStructView::Make(Payload));
+
+			EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Should continue running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Should be in StateB and StateB1"), Exec.ExpectInActiveStates("Root", "StateB", "StateB1"));
+			AITEST_TRUE(TEXT("Should transition to StateB"), Exec.Expect(FName("TaskA"), TEXT("ExitState1")));
+			AITEST_TRUE(TEXT("TaskB should enter"), Exec.Expect(FName("TaskB"), TEXT("EnterState-99")));
+			AITEST_TRUE(TEXT("TaskB1 should enter"), Exec.Expect(FName("TaskB1"), TEXT("EnterState-99")));
+			Exec.LogClear();
+		}
+
+		// Test 2.1: Value are valid still
+		{
+			EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Should continue running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Should be in StateB and StateB1"), Exec.ExpectInActiveStates("Root", "StateB", "StateB1"));
+			AITEST_TRUE(TEXT("TaskB1 should tick"), Exec.Expect(FName("TaskB"), TEXT("Tick-99")));
+			AITEST_TRUE(TEXT("TaskB1 should tick"), Exec.Expect(FName("TaskB1"), TEXT("Tick-99")));
+			Exec.LogClear();
+		}
+
+		// Test 3: StateB selects StateB2 when payload. A >= 10
+		{
+			FStateTreeTest_PropertyStructA Payload;
+			Payload.A = 15;
+			Exec.SendEvent(GetTestTag1(), FConstStructView::Make(Payload));
+
+			EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Should continue running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Should be in StateB and StateB2"), Exec.ExpectInActiveStates("Root", "StateB", "StateB2"));
+			AITEST_TRUE(TEXT("TaskB1 should tick"), Exec.Expect(FName("TaskB1"), TEXT("ExitState-99")));
+			AITEST_TRUE(TEXT("TaskB2 should enter"), Exec.Expect(FName("TaskB2"), TEXT("EnterState15")));
+			Exec.LogClear();
+		}
+
+		// Test 4: Send event from StateB2 back to StateB with payload. A < 10 (select StateB1)
+		{
+			FStateTreeTest_PropertyStructA Payload;
+			Payload.A = 5;
+			Exec.SendEvent(GetTestTag1(), FConstStructView::Make(Payload));
+
+			EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Should continue running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Should be in StateB and StateB1"), Exec.ExpectInActiveStates("Root", "StateB", "StateB1"));
+			AITEST_TRUE(TEXT("StateB2 should exit"), Exec.Expect(FName("TaskB2"), TEXT("ExitState15")));
+			AITEST_TRUE(TEXT("TaskB should enter again"), Exec.Expect(FName("TaskB"), TEXT("EnterState5")));
+			AITEST_TRUE(TEXT("TaskB should enter again"), Exec.Expect(FName("TaskB1"), TEXT("EnterState5")));
+			Exec.LogClear();
+		}
+
+		// Test 5: StateB selects StateB1 when payload. A < 10
+		{
+			FStateTreeTest_PropertyStructA Payload;
+			Payload.A = 8;
+			Exec.SendEvent(GetTestTag1(), FConstStructView::Make(Payload));
+
+			EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Should continue running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Should be in StateB and StateB1"), Exec.ExpectInActiveStates("Root", "StateB", "StateB1"));
+			AITEST_TRUE(TEXT("TaskB1 should enter"), Exec.Expect(FName("TaskB"), TEXT("EnterState8")));
+			AITEST_TRUE(TEXT("TaskB1 should enter"), Exec.Expect(FName("TaskB1"), TEXT("EnterState8")));
+			Exec.LogClear();
+		}
+
+		Exec.Stop();
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_PayloadSelector, "System.StateTree.Transition.CapturePayloadForSustainedState");
+
 struct FStateTreeTest_TransitionLinkedAssetFromCompletedParent : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
@@ -2309,6 +2582,502 @@ struct FStateTreeTest_MultipleTransition_TemporaryFrame_GlobalTask : FStateTreeT
 	}
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_MultipleTransition_TemporaryFrame_GlobalTask, "System.StateTree.Transition.MultipleTransition.TemporaryFrame.GlobalTask");
+
+struct FStateTreeTest_Transition_DifferentRoot_GlobalTask : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		/*
+		- Tree1: PrintTask
+			- Root1
+				- State1 Transition1 -> Goto Root2
+			- Root2
+				- State2
+		*/
+
+		UStateTree& StateTree1 = NewStateTree();
+
+		{
+			UStateTreeEditorData& Tree1EditorData = *Cast<UStateTreeEditorData>(StateTree1.EditorData);
+			UStateTreeState& Root1 = Tree1EditorData.AddSubTree(FName("Tree1Root1"));
+			UStateTreeState& State1 = Root1.AddChildState(FName("Tree1State1"));
+			UStateTreeState& Root2 = Tree1EditorData.AddSubTree(FName("Tree1Root2"));
+			UStateTreeState& State2 = Root2.AddChildState(FName("Tree1State2"));
+
+			FStateTreeTransition& LowPriorityTrans = State1.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &Root2);
+
+			Tree1EditorData.AddGlobalTask<FTestTask_StandNoTick>(FName("Tree1GlobalTask1"));
+			Tree1EditorData.AddGlobalTask<FTestTask_StandNoTick>(FName("Tree1GlobalTask2"));
+			Root1.AddTask<FTestTask_StandNoTick>(FName("Tree1Root1Task1"));
+			State1.AddTask<FTestTask_StandNoTick>(FName("Tree1State1Task1"));
+			Root2.AddTask<FTestTask_StandNoTick>(FName("Tree1Root2Task1"));
+			State2.AddTask<FTestTask_StandNoTick>(FName("Tree1State2Task1"));
+		}
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree1);
+			AITEST_TRUE("StateTree should get compiled", bResult)
+		}
+
+		const TCHAR* EnterStateChangedStr = TEXT("EnterState=Changed");
+		const TCHAR* ExitStateChangedStr = TEXT("ExitState=Changed");
+		const TCHAR* ExitStateStr = TEXT("ExitState");
+
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+			EStateTreeRunStatus Status = Exec.Start();
+			AITEST_TRUE(TEXT("Valid states"), Exec.ExpectInActiveStates("Tree1Root1", "Tree1State1"));
+			FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1GlobalTask1", EnterStateChangedStr);
+			AITEST_TRUE(TEXT("Tree1GlobalTask1 enter"), LogOrder);
+			LogOrder = LogOrder.Then("Tree1GlobalTask2", EnterStateChangedStr);
+			AITEST_TRUE(TEXT("Tree1GlobalTask2 enter"), LogOrder);
+			LogOrder = LogOrder.Then("Tree1Root1Task1", EnterStateChangedStr);
+			AITEST_TRUE(TEXT("Tree1Root1Task1 enter"), LogOrder);
+			LogOrder = LogOrder.Then("Tree1State1Task1", EnterStateChangedStr);
+			AITEST_TRUE(TEXT("Tree1State1Task1 enter"), LogOrder);
+			Exec.LogClear();
+
+			Exec.Tick(0.1f);
+			AITEST_TRUE(TEXT("Valid states"), Exec.ExpectInActiveStates("Tree1Root2", "Tree1State2"));
+			LogOrder = Exec.Expect("Tree1State1Task1", ExitStateChangedStr);
+			AITEST_TRUE(TEXT("Tree1State1Task1 exit"), LogOrder);
+			LogOrder = LogOrder.Then("Tree1Root1Task1", ExitStateChangedStr);
+			AITEST_TRUE(TEXT("Tree1Root1Task1 exit"), LogOrder);
+			LogOrder = LogOrder.Then("Tree1Root2Task1", EnterStateChangedStr);
+			AITEST_TRUE(TEXT("Tree1Root2Task1 enter"), LogOrder);
+			LogOrder = LogOrder.Then("Tree1State2Task1", EnterStateChangedStr);
+			AITEST_TRUE(TEXT("Tree1State2Task1 enter"), LogOrder);
+
+			AITEST_FALSE(TEXT("Tree1GlobalTask1 changed"), Exec.Expect("Tree1GlobalTask1", ExitStateStr));
+			AITEST_FALSE(TEXT("Tree1GlobalTask2 changed"), Exec.Expect("Tree1GlobalTask2", ExitStateStr));
+			Exec.LogClear();
+
+			Exec.Stop();
+			LogOrder = Exec.Expect("Tree1GlobalTask2", ExitStateChangedStr);
+			AITEST_TRUE(TEXT("Tree1GlobalTask2 exit"), LogOrder);
+			LogOrder = LogOrder.Then("Tree1GlobalTask1", ExitStateChangedStr);
+			AITEST_TRUE(TEXT("Tree1GlobalTask1 exit"), LogOrder);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Transition_DifferentRoot_GlobalTask, "System.StateTree.Transition.BetweenDifferentRoot.GlobalTasksShouldStay");
+
+struct FStateTreeTest_TransitionTypes : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		//Root
+		// State1
+		//  State1C1
+		//  State1C2
+		//  State1C3
+		// State2
+		// State3
+		struct FTree
+		{
+			UStateTree* StateTree = nullptr;
+			UStateTreeState* Root = nullptr;
+			UStateTreeState* State1 = nullptr;
+			UStateTreeState* State1C1 = nullptr;
+			UStateTreeState* State1C2 = nullptr;
+			UStateTreeState* State1C3 = nullptr;
+			UStateTreeState* State2 = nullptr;
+			UStateTreeState* State3 = nullptr;
+			FGuid EvaluatorA_ID;
+		};
+
+		auto Compile = [this](TNotNull<UStateTree*> StateTree, bool bExpectedToCompile)
+			{
+				FStateTreeCompilerLog Log;
+				FStateTreeCompiler Compiler(Log);
+				const bool bResult = Compiler.Compile(StateTree);
+				if (bExpectedToCompile)
+				{
+					AITEST_TRUE(TEXT("StateTree should compiled"), bResult);
+					return bResult;
+				}
+				else
+				{
+					AITEST_FALSE(TEXT("StateTree should not compiled"), bResult);
+					return !bResult;
+				}
+			};
+
+
+		auto Start = [this](FTestStateTreeExecutionContext& Exec)
+			{
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+				EStateTreeRunStatus Status = Exec.Start();
+				AITEST_TRUE(TEXT("State1C1 should enter"), Exec.Expect("State1C1Task2", TEXT("EnterState")));
+				Exec.LogClear();
+				return true;
+			};
+
+		auto MakeBasicTree = [this]()
+			{
+				FTree Result;
+				Result.StateTree = &NewStateTree();
+				UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(Result.StateTree->EditorData);
+
+				Result.Root = &EditorData->AddSubTree(FName("Root"));
+				Result.State1 = &Result.Root->AddChildState(FName("State1"));
+				Result.State1C1 = &Result.State1->AddChildState(FName("State1C1"));
+				Result.State1C2 = &Result.State1->AddChildState(FName("State1C2"));
+				Result.State1C3 = &Result.State1->AddChildState(FName("State1C3"));
+				Result.State2 = &Result.Root->AddChildState(FName("State2"));
+				Result.State3 = &Result.Root->AddChildState(FName("State3"));
+
+				// Tasks
+				Result.State1C1->AddTask<FTestTask_PrintValue>(FName(TEXT("State1C1Task1"))).GetInstanceData().Value = 1;
+				Result.State1C1->AddTask<FTestTask_Stand>(FName(TEXT("State1C1Task2"))).GetNode().TicksToCompletion = 1;
+				Result.State1C2->AddTask<FTestTask_PrintValue>(FName(TEXT("State1C2Task1"))).GetInstanceData().Value = 2;
+				Result.State1C2->AddTask<FTestTask_Stand>(FName(TEXT("State1C2Task2"))).GetNode().TicksToCompletion = 1;
+				Result.State1C3->AddTask<FTestTask_PrintValue>(FName(TEXT("State1C3Task1"))).GetInstanceData().Value = 3;
+				Result.State1C3->AddTask<FTestTask_Stand>(FName(TEXT("State1C3Task2"))).GetNode().TicksToCompletion = 1;
+				Result.State2->AddTask<FTestTask_PrintValue>(FName(TEXT("State2Task1"))).GetInstanceData().Value = 4;
+				Result.State3->AddTask<FTestTask_PrintValue>(FName(TEXT("State3Task1"))).GetInstanceData().Value = 5;
+
+				// Evaluators
+				TStateTreeEditorNode<FTestEval_A>& Evaluator = EditorData->AddEvaluator<FTestEval_A>(FName("Evaluator1"));
+				Evaluator.GetInstanceData().bBoolA = true;
+				Result.EvaluatorA_ID = Evaluator.ID;
+
+				return Result;
+			};
+
+		auto AddPropertyBinding = [this](TNotNull<UStateTree*> StateTree, const FGuid& SourceID, FName SourcePath, const FGuid& TargetID, FName TargetPath)
+			{
+				UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(StateTree->EditorData);
+				EditorData->AddPropertyBinding(FPropertyBindingPath(SourceID, SourcePath), FPropertyBindingPath(TargetID, TargetPath));
+				return true;
+			};
+
+		// None -> state should remain the same state after transition trigger
+		{
+			FTree Tree = MakeBasicTree();
+
+			Tree.State1C1->AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::None);
+
+			if (!Compile(Tree.StateTree, /*bExpectedToCompile*/false))
+			{
+				return false;
+			}
+		}
+
+		// NextState & NextParent -> should select next sibling State1C2, State1C3
+		{
+			FTree Tree = MakeBasicTree();
+
+			Tree.State1C1->AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::NextState);
+			Tree.State1C2->AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::NextState);
+			// State1C3 NextState doesn't compile.
+			Tree.State1C3->AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::NextState);
+
+			if (!Compile(Tree.StateTree, /*bExpectedToCompile*/false))
+			{
+				return false;
+			}
+
+			Tree.State1C3->Transitions.Reset();
+			Tree.State1C3->AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::NextParent);
+
+			if (!Compile(Tree.StateTree, /*bExpectedToCompile*/true))
+			{
+				return false;
+			}
+
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(Tree.StateTree, Tree.StateTree, InstanceData);
+			if (!Start(Exec))
+			{
+				return false;
+			}
+
+			// Go to State1C2
+			EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_TRUE(TEXT("State1C1Task1 should complete"), Exec.Expect("State1C1Task2", TEXT("StateCompleted")));
+			AITEST_TRUE(TEXT("Should transition to in State1C2"), Exec.ExpectInActiveStates("Root", "State1", "State1C2"));
+			Exec.LogClear();
+
+			// Go to State1C3
+			Status = Exec.Tick(0.1f);
+			AITEST_TRUE(TEXT("State1C1Task1 should complete"), Exec.Expect("State1C2Task2", TEXT("StateCompleted")));
+			AITEST_TRUE(TEXT("Should transition to in State1C2"), Exec.ExpectInActiveStates("Root", "State1", "State1C3"));
+			Exec.LogClear();
+
+			// Go to State2
+			Status = Exec.Tick(0.1f);
+			AITEST_TRUE(TEXT("State1C1Task1 should complete"), Exec.Expect("State1C3Task2", TEXT("StateCompleted")));
+			AITEST_TRUE(TEXT("Should transition to in State1C2"), Exec.ExpectInActiveStates("Root", "State2"));
+			Exec.LogClear();
+
+			Exec.Stop();
+		}
+
+		// NextState -> select next sibling (State1C2) but fail because can't enter. Use NextSelectableState.
+		{
+			FTree Tree = MakeBasicTree();
+
+			Tree.State1C1->AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::NextState);
+			TStateTreeEditorNode<FStateTreeCompareBoolCondition>& State1C2Condition = Tree.State1C2->AddEnterCondition<FStateTreeCompareBoolCondition>();
+			State1C2Condition.GetNode().EvaluationMode = EStateTreeConditionEvaluationMode::ForcedFalse;
+			State1C2Condition.GetInstanceData().bLeft = false;
+
+			if (!AddPropertyBinding(Tree.StateTree, Tree.EvaluatorA_ID, FName("bBoolA"), State1C2Condition.ID, FName("bLeft")))
+			{
+				return false;
+			}
+
+			if (!Compile(Tree.StateTree, /*bExpectedToCompile*/true))
+			{
+				return false;
+			}
+
+			{
+				FStateTreeInstanceData InstanceData;
+				FTestStateTreeExecutionContext Exec(Tree.StateTree, Tree.StateTree, InstanceData);
+				if (!Start(Exec))
+				{
+					return false;
+				}
+
+				const EStateTreeRunStatus Status = Exec.Tick(1.1f);
+				AITEST_TRUE(TEXT("State1C1Task2 should complete"), Exec.Expect("State1C1Task2", TEXT("StateCompleted")));
+				AITEST_TRUE(TEXT("State1C1Task2 should exit"), Exec.Expect("State1C1Task2", TEXT("ExitState")));
+				AITEST_TRUE(TEXT("State1C1Task2 should enter"), Exec.Expect("State1C1Task2", TEXT("EnterState")));
+				AITEST_FALSE(TEXT("State1C2Task2 should enter"), Exec.Expect("State1C2Task2", TEXT("EnterState")));
+				AITEST_TRUE(TEXT("Should transition to root and back"), Exec.ExpectInActiveStates("Root", "State1", "State1C1"));
+				Exec.LogClear();
+
+				Exec.Stop();
+			}
+
+			// Use NextSelectableState (go to C3)
+			Tree.State1C1->Transitions.Reset();
+			Tree.State1C1->AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::NextSelectableState);
+			if (!Compile(Tree.StateTree, /*bExpectedToCompile*/true))
+			{
+				return false;
+			}
+
+			{
+				FStateTreeInstanceData InstanceData;
+				FTestStateTreeExecutionContext Exec(Tree.StateTree, Tree.StateTree, InstanceData);
+				if (!Start(Exec))
+				{
+					return false;
+				}
+
+				const EStateTreeRunStatus Status = Exec.Tick(1.1f);
+				AITEST_TRUE(TEXT("State1C1Task2 should complete"), Exec.Expect("State1C1Task2", TEXT("StateCompleted")));
+				AITEST_TRUE(TEXT("State1C1Task2 should exit"), Exec.Expect("State1C1Task2", TEXT("ExitState")));
+				AITEST_FALSE(TEXT("State1C2Task2 should enter"), Exec.Expect("State1C2Task2", TEXT("EnterState")));
+				AITEST_TRUE(TEXT("State1C3Task2 should enter"), Exec.Expect("State1C3Task2", TEXT("EnterState")));
+				AITEST_TRUE(TEXT("Should transition to State1C3"), Exec.ExpectInActiveStates("Root", "State1", "State1C3"));
+				Exec.LogClear();
+
+				Exec.Stop();
+			}
+		}
+
+		// NextParent -> select next parent (State2) but fail because can't enter. Use NextSelectableParent.
+		{
+			FTree Tree = MakeBasicTree();
+
+			Tree.State1C1->AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::NextParent);
+			TStateTreeEditorNode<FStateTreeCompareBoolCondition>& State2Condition = Tree.State2->AddEnterCondition<FStateTreeCompareBoolCondition>();
+			State2Condition.GetNode().EvaluationMode = EStateTreeConditionEvaluationMode::ForcedFalse;
+			State2Condition.GetInstanceData().bLeft = false;
+
+			if (!AddPropertyBinding(Tree.StateTree, Tree.EvaluatorA_ID, FName("bBoolA"), State2Condition.ID, FName("bLeft")))
+			{
+				return false;
+			}
+
+			if (!Compile(Tree.StateTree, /*bExpectedToCompile*/true))
+			{
+				return false;
+			}
+
+			{
+				FStateTreeInstanceData InstanceData;
+				FTestStateTreeExecutionContext Exec(Tree.StateTree, Tree.StateTree, InstanceData);
+				if (!Start(Exec))
+				{
+					return false;
+				}
+
+				const EStateTreeRunStatus Status = Exec.Tick(1.1f);
+				AITEST_TRUE(TEXT("State1C1Task2 should complete"), Exec.Expect("State1C1Task2", TEXT("StateCompleted")));
+				AITEST_TRUE(TEXT("State1C1Task2 should exit"), Exec.Expect("State1C1Task2", TEXT("ExitState")));
+				AITEST_TRUE(TEXT("State1C1Task2 should enter"), Exec.Expect("State1C1Task2", TEXT("EnterState")));
+				AITEST_FALSE(TEXT("State2Task1 should not enter"), Exec.Expect("State2Task1", TEXT("EnterState4")));
+				AITEST_TRUE(TEXT("Should transition to root and back"), Exec.ExpectInActiveStates("Root", "State1", "State1C1"));
+				Exec.LogClear();
+
+				Exec.Stop();
+			}
+
+			// Use NextSelectableParent
+			Tree.State1C1->Transitions.Reset();
+			Tree.State1C1->AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::NextSelectableParent);
+			if (!Compile(Tree.StateTree, /*bExpectedToCompile*/true))
+			{
+				return false;
+			}
+
+			{
+				FStateTreeInstanceData InstanceData;
+				FTestStateTreeExecutionContext Exec(Tree.StateTree, Tree.StateTree, InstanceData);
+				if (!Start(Exec))
+				{
+					return false;
+				}
+
+				const EStateTreeRunStatus Status = Exec.Tick(1.1f);
+				AITEST_TRUE(TEXT("State1C1Task2 should complete"), Exec.Expect("State1C1Task2", TEXT("StateCompleted")));
+				AITEST_TRUE(TEXT("State1C1Task2 should exit"), Exec.Expect("State1C1Task2", TEXT("ExitState")));
+				AITEST_FALSE(TEXT("State1C2Task2 should not enter"), Exec.Expect("State1C2Task2", TEXT("EnterState")));
+				AITEST_FALSE(TEXT("State2Task1 should not enter"), Exec.Expect("State2Task1", TEXT("EnterState4")));
+				AITEST_TRUE(TEXT("State3Task1 should enter"), Exec.Expect("State3Task1", TEXT("EnterState5")));
+				AITEST_TRUE(TEXT("Should transition to State3"), Exec.ExpectInActiveStates("Root", "State3"));
+				Exec.LogClear();
+
+				Exec.Stop();
+			}
+		}
+
+		// NextParent fail to compile when there is no next parent
+		{
+			FTree Tree = MakeBasicTree();
+
+			Tree.State2->AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::NextParent);
+
+			if (!Compile(Tree.StateTree, /*bExpectedToCompile*/false))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionTypes, "System.StateTree.Transition.Types");
+
+/*
+ * Test state selection triggered by trantiions of different types can always access events.
+ */
+struct FStateTreeTest_TransitionToRequiredEventState : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// Root
+		//   A1 -> OnTick Transition to A3
+		//   A2 -> OnComplete Transition to A4
+		//   (Required Event To Enter) A3 -> On Complete Transition to A2
+		//   (Required Event To Enter) A4 
+
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		const FGameplayTag TagA3 = GetTestTag1();
+		const FGameplayTag TagA4 = GetTestTag2();
+
+		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
+
+		UStateTreeState& StateA1 = Root.AddChildState(FName("A1"));
+		{
+			TStateTreeEditorNode<FTestTask_Stand>& TaskA1 = StateA1.AddTask<FTestTask_Stand>(FName("TaskA1"));
+			TaskA1.GetNode().TicksToCompletion = 100;
+		}
+
+		UStateTreeState& StateA2 = Root.AddChildState(FName("A2"));
+
+		UStateTreeState& StateA3 = Root.AddChildState(FName("A3"));
+		{
+			StateA3.bHasRequiredEventToEnter = true;
+			StateA3.RequiredEventToEnter.Tag = TagA3;
+		}
+
+		UStateTreeState& StateA4 = Root.AddChildState(FName("A4"));
+		{
+			StateA4.bHasRequiredEventToEnter = true;
+			StateA4.RequiredEventToEnter.Tag = TagA4;
+		}
+
+		StateA1.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &StateA3);
+		StateA2.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &StateA4);
+		StateA3.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &StateA2);
+
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE("StateTree should get compiled", bResult);
+		}
+
+		FStateTreeInstanceData InstanceData;
+		const FStateTreeEventQueue& EventQueue = InstanceData.GetStorage().GetEventQueue();
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		const bool bInitSucceeded = Exec.IsValid();
+		AITEST_TRUE("StateTree should be initialized", bInitSucceeded);
+
+		EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+		{
+			Status = Exec.Start();
+			AITEST_TRUE("State Tree should be running", Status == EStateTreeRunStatus::Running);
+			AITEST_TRUE("Active states should be [Root, A1]", Exec.ExpectInActiveStates("Root", "A1"));
+			AITEST_TRUE(TEXT("Event Queue should be empty"), EventQueue.GetEventsView().IsEmpty());
+
+			Exec.LogClear();
+		}
+
+		{
+			Exec.SendEvent(TagA3);
+
+			Status = Exec.Tick(0.1f);
+			AITEST_TRUE("State Tree should be running", Status == EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Active states should be [Root, A3]"), Exec.ExpectInActiveStates("Root", "A3"));
+			AITEST_TRUE(TEXT("Event Queue should be empty"), EventQueue.GetEventsView().IsEmpty());
+			
+			Exec.LogClear();
+		}
+
+		{
+			Status = Exec.Tick(0.1f);
+			AITEST_TRUE("State Tree should be running", Status == EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Active states should be [Root, A2]"), Exec.ExpectInActiveStates("Root", "A2"));
+			AITEST_TRUE(TEXT("Event Queue should be empty"), EventQueue.GetEventsView().IsEmpty());
+
+			Exec.LogClear();
+		}
+
+		{
+			Exec.SendEvent(TagA4);
+			
+			Status = Exec.Tick(0.1f);
+			AITEST_TRUE("State Tree should be running", Status == EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Active states should be [Root, A4]"), Exec.ExpectInActiveStates("Root", "A4"));
+			AITEST_TRUE(TEXT("Event Queue should be empty"), EventQueue.GetEventsView().IsEmpty());
+
+			Exec.LogClear();
+		}
+
+		Exec.Stop();
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionToRequiredEventState, "System.StateTree.Transition.RequiredEvent");
 
 } // namespace UE::StateTree::Tests
 

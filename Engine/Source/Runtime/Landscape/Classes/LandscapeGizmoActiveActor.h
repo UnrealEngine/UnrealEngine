@@ -27,8 +27,13 @@ enum ELandscapeGizmoType : int
 UENUM()
 enum class ELandscapeGizmoSnapType
 {
+	/** No snapping of the gizmo */
 	None,
+
+	/** Snap the gizmo to the closest landscape component bounds */
 	Component,
+
+	/** Snap the gizmo to the closest landscape texel (vertex) */
 	Texel
 };
 

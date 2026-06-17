@@ -10,7 +10,7 @@
 
 bool UAvaSelectionProviderSubsystem::DoesSupportWorldType(const EWorldType::Type InWorldType) const
 {
-	return InWorldType == EWorldType::Editor;
+	return InWorldType == EWorldType::Editor || InWorldType == EWorldType::PIE;
 }
 
 void UAvaSelectionProviderSubsystem::UpdateSelection(const FAvaEditorSelection& InSelection)

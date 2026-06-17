@@ -15,6 +15,7 @@ public:
 #if WITH_EDITOR
 	ENGINE_API virtual bool LoadSourceActors(bool& bOutDirty, UWorld* TargetWorld) const override;
 	ENGINE_API virtual void ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const override;
+	ENGINE_API virtual bool IsHLODRelevant(AActor* InActor) const override;
 
 	ENGINE_API void SetSourceLevel(const UWorld* InSourceLevel);
 	ENGINE_API const TSoftObjectPtr<UWorld>& GetSourceLevel() const;

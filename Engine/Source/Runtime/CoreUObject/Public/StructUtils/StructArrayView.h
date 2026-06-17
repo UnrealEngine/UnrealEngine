@@ -55,18 +55,6 @@ struct FStructArrayView
 		check(InData != nullptr || InCount == 0);
 	}
 
-	UE_DEPRECATED(5.3, "Use constructor that takes a reference instead")
-	FStructArrayView(const UScriptStruct* InScriptStruct, void* InData, const int32 InCount)
-		: DataPtr(InData)
-		, ScriptStruct(InScriptStruct)
-		, ElementSize(InScriptStruct->GetStructureSize())
-		, ArrayNum(InCount)
-	{
-		check(InScriptStruct);
-		check(InCount >= 0);
-		check(InData != nullptr || InCount == 0);
-	}
-
 	/**
 	 * Checks array invariants: if array size is greater than or equal to zero.
 	 */
@@ -144,9 +132,6 @@ struct FStructArrayView
 		return (uint8*)DataPtr + ((SIZE_T)Index * ElementSize); 
 	}
 
-	UE_DEPRECATED(5.3, "Use GetDataAt() instead")
-	void* GetMutableDataAt(const int32 Index) const { return GetDataAt(Index); }
-
 	/**
 	 * Helper function returning the size of the inner type.
 	 *
@@ -157,9 +142,6 @@ struct FStructArrayView
 		return ElementSize;
 	}
 
-	UE_DEPRECATED(5.3, "Removed to bring in to line with ArrayView, use GetTypeSize() instead")
-	SIZE_T GetElementSize() const { return ElementSize; }
-
 	/**
 	 * Returns number of elements in array.
 	 *
@@ -167,12 +149,6 @@ struct FStructArrayView
 	 */
 	int32 Num() const { return ArrayNum; }
 
-	UE_DEPRECATED(5.3, "Use GetScriptStruct() instead")
-	const UScriptStruct& GetElementType() const { check(ScriptStruct); return *ScriptStruct; }
-
-	UE_DEPRECATED(5.3, "Use GetScriptStruct() instead")
-	const UScriptStruct& GetFragmentType() const { check(ScriptStruct);  return *ScriptStruct; }
-	
 	/** Returns struct type. */
 	const UScriptStruct* GetScriptStruct() const { return ScriptStruct; }
 
@@ -201,36 +177,6 @@ struct FStructArrayView
 	T& GetAt(const int32 Index) const
 	{
 		return UE::StructUtils::GetStructRef<T>(ScriptStruct, GetDataAt(Index)); // GetDataAt() calls RangeCheck().
-	}
-
-	template<typename T>
-	UE_DEPRECATED(5.3, "Use GetAt() instead!")
-	const T& GetElementAt(const int32 Index) const
-	{
-		return *((T*)GetDataAt(Index));
-	}
-
-	template<typename T>
-	UE_DEPRECATED(5.3, "Use GetAt() instead!")
-	const T& GetElementAtChecked(const int32 Index) const
-	{
-		check(TBaseStructure<T>::Get() == &ScriptStruct);
-		return *((T*)GetDataAt(Index));
-	}
-
-	template<typename T>
-	UE_DEPRECATED(5.3, "Use GetAt() instead!")
-	T& GetMutableElementAt(const int32 Index) const
-	{
-		return *((T*)GetDataAt(Index));
-	}
-
-	template<typename T>
-	UE_DEPRECATED(5.3, "Use GetAt() instead!")
-	T& GetMutableElementAtChecked(const int32 Index) const
-	{
-		check(TBaseStructure<T>::Get() == &ScriptStruct);
-		return *((T*)GetDataAt(Index));
 	}
 
 	/**

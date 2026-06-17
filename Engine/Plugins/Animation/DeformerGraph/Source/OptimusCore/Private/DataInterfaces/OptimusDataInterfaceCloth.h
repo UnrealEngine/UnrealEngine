@@ -4,11 +4,13 @@
 
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "PrimitiveComponentId.h"
 #include "OptimusDataInterfaceCloth.generated.h"
 
 #define UE_API OPTIMUSCORE_API
 
 class FClothDataInterfaceParameters;
+class FSceneInterface;
 class FSkeletalMeshObject;
 class USkinnedMeshComponent;
 
@@ -68,7 +70,8 @@ public:
 private:
 	using FParameters = FClothDataInterfaceParameters;
 
-	FSkeletalMeshObject* SkeletalMeshObject = nullptr;
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
 	float ClothBlendWeight = 1.0f;
 	FVector3f MeshScale = FVector3f::OneVector;
 	uint32 FrameNumber = 0;

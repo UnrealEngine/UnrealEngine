@@ -395,6 +395,7 @@ void SCulturePickerCombo::Construct(const FArguments& InArgs)
 				.IsCulturePickable(InArgs._IsCulturePickable)
 				.DisplayNameFormat(DisplayNameFormat)
 				.ViewMode(InArgs._ViewMode)
+				.CanSelectNone(InArgs._CanSelectNone)
 			]
 		]
 	];

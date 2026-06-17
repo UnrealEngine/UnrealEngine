@@ -18,7 +18,7 @@ static void DisplayCriticalWarningMessage(const FString& Message)
 	Info.ExpireDuration = 5.0f;
 	FSlateNotificationManager::Get().AddNotification(Info);
 
-	UE_LOG(LogTemp, Warning, TEXT("%s"), *Message);
+	UE_LOGF(LogTemp, Warning, "%ls", *Message);
 }
 
 
@@ -137,7 +137,7 @@ void FStaticMeshComponentTarget::CommitMaterialSetUpdate(const FComponentMateria
 
 		if (StaticMesh->GetPathName().StartsWith(TEXT("/Engine/")))
 		{
-			UE_LOG(LogTemp, Warning, TEXT("CANNOT MODIFY BUILT-IN ENGINE ASSET %s"), *StaticMesh->GetPathName());
+			UE_LOGF(LogTemp, Warning, "CANNOT MODIFY BUILT-IN ENGINE ASSET %ls", *StaticMesh->GetPathName());
 			return;
 		}
 

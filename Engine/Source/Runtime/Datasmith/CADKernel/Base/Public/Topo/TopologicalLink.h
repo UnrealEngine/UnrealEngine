@@ -93,7 +93,7 @@ public:
 					return true;
 				}
 			}
-			FMessage::Error(TEXT("FTopologicalLink::ActivateEntity, the topological entity is not found in the twins entities"));
+			UE_LOGF(LogCADKernelBase, Warning, "FTopologicalLink::ActivateEntity, the topological entity is not found in the twins entities");
 			return false;
 		};
 

@@ -183,7 +183,7 @@ private:
 
 struct FWorldPartitionAssetDataPatcher
 {
-	virtual ~FWorldPartitionAssetDataPatcher() {}
+	virtual ~FWorldPartitionAssetDataPatcher() = default;
 	virtual bool DoPatch(FString& InOutString) = 0;
 	virtual bool DoPatch(FName& InOutName) = 0;
 	virtual bool DoPatch(FSoftObjectPath& InOutSoft) = 0;
@@ -253,7 +253,7 @@ class FWorldPartitionComponentDesc
 	friend class FWorldPartitionActorDesc;
 
 public:
-	virtual ~FWorldPartitionComponentDesc() {}
+	virtual ~FWorldPartitionComponentDesc() = default;
 
 	virtual uint32 GetSizeOf() const = 0;
 	ENGINE_API virtual void Init(const UActorComponent* InComponent);
@@ -301,18 +301,9 @@ public:
 		FTransform Transform = FTransform::Identity;
 		EContainerClusterMode ClusterMode;
 		TMap<FActorContainerID, TSet<FGuid>> FilteredActors;
-
-		UE_DEPRECATED(5.4, "Use FLoadedContainerInstance instead")
-		ULevel* LoadedLevel = nullptr;
-
-		UE_DEPRECATED(5.4, "Use FLoadedContainerInstance instead")
-		bool bSupportsPartialEditorLoading = false;
-
-		UE_DEPRECATED(5.4, "Use ContainerInstance instead")
-		const UActorDescContainer* Container = nullptr;
 	};
 
-	virtual ~FWorldPartitionActorDesc() {}
+	virtual ~FWorldPartitionActorDesc() = default;
 
 	inline const FGuid& GetGuid() const { return Guid; }
 	
@@ -330,6 +321,7 @@ public:
 	inline bool GetActorIsHLODRelevant() const { return bActorIsHLODRelevant; }
 	inline FSoftObjectPath GetHLODLayer() const { return HLODLayer; }
 	ENGINE_API TArray<FName> GetDataLayers(bool bIncludeExternalDataLayer = true) const;
+	inline const TArray<FName>& GetNonExternalDataLayers() const { return DataLayers; }
 	ENGINE_API FName GetExternalDataLayer() const;
 	inline const FSoftObjectPath& GetExternalDataLayerAsset() const { return ExternalDataLayerAsset; }
 
@@ -341,12 +333,16 @@ public:
 	inline FName GetFolderPath() const { return FolderPath; }
 	inline const FGuid& GetFolderGuid() const { return FolderGuid; }
 	inline const FTransform& GetActorTransform() const { return ActorTransform; }
+	inline const FTransform& GetActorTransformRelative() const { return ActorTransformRelative; }
 
 	ENGINE_API FBox GetEditorBounds() const;
 	ENGINE_API FBox GetRuntimeBounds() const;
 
 	inline const FGuid& GetParentActor() const { return ParentActor; }
-	inline bool IsUsingDataLayerAsset() const { return bIsUsingDataLayerAsset; }
+
+	UE_DEPRECATED(5.8, "Actors no longer contain data layers without assets")
+	inline bool IsUsingDataLayerAsset() const { return true; }
+
 	inline void AddProperty(FName PropertyName, FName PropertyValue = NAME_None) { Properties.AddProperty(PropertyName, PropertyValue); }
 	inline bool GetProperty(FName PropertyName, FName* PropertyValue) const { return Properties.GetProperty(PropertyName, PropertyValue); }
 	inline bool HasProperty(FName PropertyName) const { return Properties.HasProperty(PropertyName); }
@@ -386,103 +382,10 @@ public:
 	{
 		return GetTypeHash(Key.Guid);
 	}
-
+	
 	//~ Begin Deprecation
 	UE_DEPRECATED(5.1, "SetIsSpatiallyLoadedRaw is deprecated and should not be used.")
 	inline void SetIsSpatiallyLoadedRaw(bool bNewIsSpatiallyLoaded) { bIsSpatiallyLoaded = bNewIsSpatiallyLoaded; }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.2, "GetOrigin is deprecated.")
-	inline FVector GetOrigin() const { return GetBounds().GetCenter(); }
-
-	UE_DEPRECATED(5.2, "GetBounds is deprecated, GetEditorBounds or GetRuntimeBounds should be used instead.")
-	FBox GetBounds() const { return GetEditorBounds(); }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.2, "ShouldValidateRuntimeGrid is deprecated and should not be used")
-	virtual bool ShouldValidateRuntimeGrid() const { return true; }
-
-	UE_DEPRECATED(5.3, "GetLevelPackage is deprecated use GetChildContainerPackage instead")
-	virtual FName GetLevelPackage() const { return GetChildContainerPackage(); }
-
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance::HasResolvedDataLayerInstanceNames")
-	inline bool HasResolvedDataLayerInstanceNames() const { return false; }
-
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance::GetDataLayerInstanceNames")
-	TArray<FName> GetDataLayerInstanceNames() const { return TArray<FName>(); }
-
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance::SetDataLayerInstanceNames")
-	inline void SetDataLayerInstanceNames(const TArray<FName>& InDataLayerInstanceNames) { }
-
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance::IsRuntimeRelevant instead")
-	virtual bool IsRuntimeRelevant(const FActorContainerID& InContainerID) const { return false; }
-		
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance::IsEditorRelevant instead")
-	virtual bool IsEditorRelevant() const { return false; }
-		
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::GetUnloadedReason")
-	FText GetUnloadedReason() const { return FText(); }
-
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::SetUnloadedReason")
-	void SetUnloadedReason(FText* InUnloadedReason) { }
-
-	UE_DEPRECATED(5.4, "Use IsChildContainerInstance instead")
-	virtual bool IsContainerInstance() const { return false; }
-
-	UE_DEPRECATED(5.4, "Use GetChildContainerPackage instead")
-	virtual FName GetContainerPackage() const { return NAME_None; }
-
-	UE_DEPRECATED(5.4, "Use GetChildContainerFilterType instead")
-	virtual EWorldPartitionActorFilterType GetContainerFilterType() const { return EWorldPartitionActorFilterType::None; }
-
-	UE_DEPRECATED(5.4, "Use GetChildContainerFilter instead")
-	virtual const FWorldPartitionActorFilter* GetContainerFilter() const { return nullptr; }
-
-	UE_DEPRECATED(5.4, "Use GetChildContainerInstance instead")
-	virtual bool GetContainerInstance(FContainerInstance& OutContainerInstance) const { return false; }
-
-	UE_DEPRECATED(5.4, "Use SetContainer without World param")
-	virtual void SetContainer(UActorDescContainer* InContainer, UWorld* InWorldContext)	{ }
-
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::IsLoaded")
-	bool IsLoaded(bool bEvenIfPendingKill=false) const { return false; }
-	
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::GetActor")
-	AActor* GetActor(bool bEvenIfPendingKill=true, bool bEvenIfUnreachable=false) const { return nullptr; }
-
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::GetActor")
-	TWeakObjectPtr<AActor>* GetActorPtr(bool bEvenIfPendingKill = true, bool bEvenIfUnreachable = false) const { return nullptr; }
-
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::Load")
-	AActor* Load() const { return nullptr;}
-
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::Unload")
-	virtual void Unload() {}
-
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance")
-	void TransformInstance(const FString& From, const FString& To) {}
-
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version instead")
-	virtual void CheckForErrors(IStreamingGenerationErrorHandler* ErrorHandler) const {}
-
-protected:
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::IncSoftRefCount")
-	inline uint32 IncSoftRefCount() const { return 0; }
-
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::DecSoftRefCount")
-	inline uint32 DecSoftRefCount() const { return 0; }
-	
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::IncHardRefCount")
-	inline uint32 IncHardRefCount() const { return 0;}
-	
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::DecHardRefCount")
-	inline uint32 DecHardRefCount() const { return 0;}
-	
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::GetSoftRefCount")
-	inline uint32 GetSoftRefCount() const { return 0; }
-	
-	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::GetHardRefCount")
-	inline uint32 GetHardRefCount() const { return 0; }
 	//~ End Deprecation
 	
 public:
@@ -512,7 +415,7 @@ public:
 		Container = InContainer;
 	}
 
-	ENGINE_API virtual void UpdateActorToWorld();
+	ENGINE_API virtual void UpdateActorToWorld(FTransform* InParentTransform = nullptr);
 
 	enum class EToStringMode : uint8
 	{
@@ -597,7 +500,7 @@ protected:
 	bool							bActorIsMainWorldOnly;
 	bool							bActorIsHLODRelevant;
 	bool							bActorIsListedInSceneOutliner;
-	bool							bIsUsingDataLayerAsset; // Used to know if DataLayers array represents DataLayers Asset paths or the FNames of the deprecated version of Data Layers
+	bool							bIsUsingDataLayerAsset; // No longer used, but serialized manually and needed if we ever load old data. Treat as a UPROPERTY in terms of deprecation.
 	FSoftObjectPath					HLODLayer;
 	TArray<FName>					DataLayers;
 	FSoftObjectPath					ExternalDataLayerAsset;
@@ -632,3 +535,45 @@ private:
 #endif // WITH_EDITOR
 };
 
+#if WITH_EDITOR
+
+class FWorldPartitionActorDescStringBuilder : public TStringBuilder<1024>
+{
+public:
+	FWorldPartitionActorDescStringBuilder(FWorldPartitionActorDesc::EToStringMode InMode);
+	void AppendFromString(const TCHAR* Name, const FString& Value, bool bUseLineStart = true);
+	void AppendFromBool(const TCHAR* Name, bool bValue, bool bUseLineStart = true);
+
+	template <typename Type>
+	void AppendToString(const TCHAR* Name, const Type& Value, bool bUseLineStart = true)
+	{
+		if constexpr (std::is_same_v<Type, FBox>)
+		{
+			if (!Value.IsValid)
+			{
+				AppendPair(Name, TEXT("IsValid=false"), bUseLineStart);
+				return;
+			}
+		}
+
+		if constexpr (std::is_same_v<Type, FWorldPartitionRelativeBounds>)
+		{
+			if (!Value.IsValid())
+			{
+				AppendPair(Name, TEXT("IsValid=false"), bUseLineStart);
+				return;
+			}
+		}
+
+		AppendFromString(Name, Value.ToString(), bUseLineStart);
+	}
+
+private:
+	void AppendPair(const TCHAR* Name, const TCHAR* Value, bool bUseLineStart);
+
+	FWorldPartitionActorDesc::EToStringMode Mode;
+	const TCHAR LineStart;
+	const TCHAR* LineEnd;
+};
+
+#endif // WITH_EDITOR

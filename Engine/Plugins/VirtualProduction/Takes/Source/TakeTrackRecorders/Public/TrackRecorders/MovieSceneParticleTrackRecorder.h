@@ -19,7 +19,7 @@ class UMovieSceneParticleTrackRecorder;
 class FMovieSceneParticleTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
 {
 public:
-	virtual ~FMovieSceneParticleTrackRecorderFactory() {}
+	virtual ~FMovieSceneParticleTrackRecorderFactory() = default;
 
 	UE_API virtual bool CanRecordObject(class UObject* InObjectToRecord) const override;
 	UE_API virtual UMovieSceneTrackRecorder* CreateTrackRecorderForObject() const override;
@@ -54,7 +54,7 @@ private:
 	UE_API void OnTriggered(UParticleSystemComponent* Component, bool bActivating);
 private:
 	/** Object to record from */
-	TLazyObjectPtr<class UParticleSystemComponent> SystemToRecord;
+	TWeakObjectPtr<class UParticleSystemComponent> SystemToRecord;
 
 	/** Section to record to */
 	TWeakObjectPtr<class UMovieSceneParticleSection> MovieSceneSection;

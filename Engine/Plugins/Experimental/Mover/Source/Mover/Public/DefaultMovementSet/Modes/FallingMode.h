@@ -24,7 +24,7 @@ class UFallingMode : public UBaseMovementMode
 
 
 public:
-	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	UE_API virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 
 	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
@@ -97,10 +97,10 @@ protected:
 	 * (i.e. landing on a walkable surface would switch to the walking movement mode) 
 	 */
 	UFUNCTION(BlueprintCallable, Category=Mover)
-	UE_API virtual void ProcessLanded(const FFloorCheckResult& FloorResult, FVector& Velocity, FRelativeBaseInfo& BaseInfo, FMoverTickEndData& TickEndData) const;
+	UE_API virtual void ProcessLanded(const FFloorCheckResult& FloorResult, FVector Location, FVector& Velocity, FRelativeBaseInfo& BaseInfo, FMoverTickEndData& TickEndData) const;
 	
-	UE_API virtual void OnRegistered(const FName ModeName) override;
-	UE_API virtual void OnUnregistered() override;
+	UE_API virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
+	UE_API virtual void OnUnregistered(const FMoverSimContext& SimContext) override;
 
 	UE_API void CaptureFinalState(USceneComponent* UpdatedComponent, const FMoverDefaultSyncState& StartSyncState, const FFloorCheckResult& FloorResult, float DeltaSeconds, float DeltaSecondsUsed, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState, FMoverTickEndData& TickEndData, FMovementRecord& Record) const;
 

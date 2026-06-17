@@ -13,8 +13,11 @@
 #include "PreviewProfileController.h"
 #include "ToolMenus.h"
 #include "Engine/World.h"
+#include "SceneInterface.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Layout/SBox.h"
 
 namespace PCGEditorViewportConstants
 {
@@ -26,7 +29,7 @@ namespace PCGEditorViewportConstants
 class FPCGEditorViewportClient : public FEditorViewportClient
 {
 public:
-	FPCGEditorViewportClient(const TSharedRef<SPCGEditorViewport>& InAssetEditorViewport);
+	FPCGEditorViewportClient(FEditorModeTools* InModeTools, const TSharedRef<SPCGEditorViewport>& InAssetEditorViewport);
 
 	//~ Begin FViewportClient Interface
 	virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
@@ -41,14 +44,14 @@ public:
 	void Reset();
 };
 
-FPCGEditorViewportClient::FPCGEditorViewportClient(const TSharedRef<SPCGEditorViewport>& InAssetEditorViewport)
-	: FEditorViewportClient(/*InModeTools=*/nullptr, InAssetEditorViewport->GetAdvancedPreviewScene(), StaticCastSharedRef<SEditorViewport>(InAssetEditorViewport))
+FPCGEditorViewportClient::FPCGEditorViewportClient(FEditorModeTools* InModeTools, const TSharedRef<SPCGEditorViewport>& InAssetEditorViewport)
+	: FEditorViewportClient(InModeTools, InAssetEditorViewport->GetAdvancedPreviewScene(), StaticCastSharedRef<SEditorViewport>(InAssetEditorViewport))
 {
 	check(PreviewScene);
 
-	if (UWorld* World = PreviewScene->GetWorld())
+	if (UWorld* World = PreviewScene->GetWorld(); World != nullptr && GWorld != nullptr && GWorld->Scene != nullptr)
 	{
-		World->ChangeFeatureLevel(GWorld->GetFeatureLevel());
+		World->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 	}
 
 	bUsesDrawHelper = true;
@@ -61,7 +64,7 @@ FPCGEditorViewportClient::FPCGEditorViewportClient(const TSharedRef<SPCGEditorVi
 	DrawHelper.GridColorAxis = FColor(80, 80, 80);
 	DrawHelper.GridColorMajor = FColor(72, 72, 72);
 	DrawHelper.GridColorMinor = FColor(64, 64, 64);
-	DrawHelper.PerspectiveGridSize = HALF_WORLD_MAX1;
+	DrawHelper.PerspectiveGridSize = static_cast<float>(HALF_WORLD_MAX1);
 
 	EngineShowFlags.DisableAdvancedFeatures();
 	EngineShowFlags.SetSnap(0);
@@ -142,16 +145,13 @@ SPCGEditorViewport::SPCGEditorViewport()
 
 SPCGEditorViewport::~SPCGEditorViewport()
 {
-	if (EditorViewportClient.IsValid())
-	{
-		EditorViewportClient->Viewport = nullptr;
-	}
-
 	ReleaseManagedResources();
 }
 
 void SPCGEditorViewport::Construct(const FArguments& InArgs)
 {
+	ModeTools = InArgs._ModeTools;
+	
 	SEditorViewport::Construct(SEditorViewport::FArguments());
 
 	UE::AdvancedPreviewScene::BindDefaultOnSettingsChangedHandler(AdvancedPreviewScene, EditorViewportClient);
@@ -191,9 +191,23 @@ void SPCGEditorViewport::SetupScene(const TArray<UObject*>& InResources, const F
 		FocusBounds = MoveTemp(SceneSetupParams.FocusBounds);
 		FocusOrthoZoom = SceneSetupParams.FocusOrthoZoom;
 
-		if (IsAutoFocusViewportChecked())
+		if (DynamicToolbarSlot.IsValid() && SceneSetupParams.ViewportToolbarWidget.IsValid())
 		{
-			OnFocusViewportToSelection();
+			DynamicToolbarSlot->SetContent(SceneSetupParams.ViewportToolbarWidget.ToSharedRef());
+		}
+
+		if (bPendingViewportReset)
+		{
+			if (SceneSetupParams.PreferredViewportType.IsSet())
+			{
+				EditorViewportClient->SetViewportType(SceneSetupParams.PreferredViewportType.GetValue());
+			}
+			if (IsAutoFocusViewportChecked())
+			{
+				OnFocusViewportToSelection();
+			}
+			
+			bPendingViewportReset = false;
 		}
 
 		EditorViewportClient->Invalidate();
@@ -202,12 +216,17 @@ void SPCGEditorViewport::SetupScene(const TArray<UObject*>& InResources, const F
 	OnSetupScene();
 }
 
+void SPCGEditorViewport::OnNewNodeInspected()
+{
+	bPendingViewportReset = true;
+}
+
 void SPCGEditorViewport::ResetScene()
 {
 	check(EditorViewportClient.IsValid());
 	check(AdvancedPreviewScene.IsValid());
 
-	EditorViewportClient->Reset();
+	EditorViewportClient->Invalidate();
 
 	if (FPreviewSceneProfile* Profile = AdvancedPreviewScene->GetCurrentProfile())
 	{
@@ -224,8 +243,13 @@ void SPCGEditorViewport::ResetScene()
 
 	ReleaseManagedResources();
 
+	if (DynamicToolbarSlot.IsValid())
+	{
+		DynamicToolbarSlot->SetContent(SNullWidget::NullWidget);
+	}
+
 	FocusBounds = FBoxSphereBounds(EForceInit::ForceInit);
-	FocusOrthoZoom = DEFAULT_ORTHOZOOM;
+	FocusOrthoZoom.Reset();
 
 	if (IsAutoFocusViewportChecked())
 	{
@@ -237,7 +261,7 @@ void SPCGEditorViewport::ResetScene()
 
 TSharedRef<FEditorViewportClient> SPCGEditorViewport::MakeEditorViewportClient()
 {
-	EditorViewportClient = MakeShareable(new FPCGEditorViewportClient(SharedThis(this)));
+	EditorViewportClient = MakeShareable(new FPCGEditorViewportClient(ModeTools, SharedThis(this)));
 	EditorViewportClient->SetViewLocation(PCGEditorViewportConstants::DefaultViewLocation);
 	EditorViewportClient->SetViewRotation(PCGEditorViewportConstants::DefaultViewRotation);
 	EditorViewportClient->SetViewLocationForOrbiting(PCGEditorViewportConstants::DefaultViewLocation, PCGEditorViewportConstants::DefaultOrbitDistance);
@@ -272,7 +296,7 @@ TSharedPtr<SWidget> SPCGEditorViewport::BuildViewportToolbar()
 		RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
 		UE::AdvancedPreviewScene::Menus::ExtendAdvancedPreviewSceneSettings(
 			"PCG.ViewportToolbar.AssetViewerProfile",
-			UE::AdvancedPreviewScene::Menus::FSettingsOptions().ShowToggleGrid(false)
+			UE::AdvancedPreviewScene::Menus::FSettingsOptions()
 		);
 
 		RightSection.AddEntry(UE::PCGEditor::CreatePCGViewportSubmenu());
@@ -285,8 +309,22 @@ TSharedPtr<SWidget> SPCGEditorViewport::BuildViewportToolbar()
 		Context.AddExtender(GetExtenders());
 		Context.AddObject(UE::UnrealEd::CreateViewportToolbarDefaultContext(GetViewportWidget()));
 	}
-	
-	return UToolMenus::Get()->GenerateWidget(ToolbarName, Context);
+
+	const TSharedRef<SWidget> GeneratedMenu = UToolMenus::Get()->GenerateWidget(ToolbarName, Context);
+
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+		[
+			SAssignNew(DynamicToolbarSlot, SBox)
+		]
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		[
+			GeneratedMenu
+		];
 }
 
 TSharedPtr<IPreviewProfileController> SPCGEditorViewport::CreatePreviewProfileController()
@@ -317,9 +355,9 @@ void SPCGEditorViewport::OnFocusViewportToSelection()
 		const FBoxSphereBounds ExpandedFocusBounds = FocusBounds.ExpandBy(FocusBounds.SphereRadius * 0.1f);
 		EditorViewportClient->FocusViewportOnBox(ExpandedFocusBounds.GetBox());
 
-		if (EditorViewportClient->IsOrtho())
+		if (FocusOrthoZoom.IsSet() && EditorViewportClient->IsOrtho())
 		{
-			EditorViewportClient->SetOrthoZoom(FocusOrthoZoom);
+			EditorViewportClient->SetOrthoZoom(FocusOrthoZoom.GetValue());
 		}
 	}
 }

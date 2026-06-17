@@ -78,7 +78,7 @@ namespace UE::VCamCore::WidgetSnapshotUtils
 			}
 			else
 			{
-				UE_LOG(LogVCamCore, Warning, TEXT("Failed to apply snapshot to root widget"));
+				UE_LOGF(LogVCamCore, Warning, "Failed to apply snapshot to root widget");
 			}
 		}
 		
@@ -100,7 +100,7 @@ namespace UE::VCamCore::WidgetSnapshotUtils
 			return;
 		}
 		
-		UE_LOG(LogVCamCore, Warning, TEXT("Failed to retake snapshot of widget %s"), *Widget.GetPathName());
+		UE_LOGF(LogVCamCore, Warning, "Failed to retake snapshot of widget %ls", *Widget.GetPathName());
 	}
 
 	class FTakeWidgetSnapshotArchive : public FObjectWriter
@@ -119,7 +119,7 @@ namespace UE::VCamCore::WidgetSnapshotUtils
 			// By default, let's be careful because I have not particular case in mind where we'd want to save these properties.
 			if (InProperty->HasAnyPropertyFlags(CPF_InstancedReference | CPF_ContainsInstancedReference | CPF_PersistentInstance))
 			{
-				UE_CLOG(bLogWarnings, LogVCamCore, Warning, TEXT("Property %s was skipped because it could possibly bloat the snapshot!"), *InProperty->GetName());
+				UE_CLOGF(bLogWarnings, LogVCamCore, Warning, "Property %ls was skipped because it could possibly bloat the snapshot!", *InProperty->GetName());
 				return true;
 			}
 			

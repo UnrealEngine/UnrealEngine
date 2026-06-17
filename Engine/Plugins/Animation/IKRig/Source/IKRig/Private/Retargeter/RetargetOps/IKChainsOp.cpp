@@ -6,6 +6,7 @@
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 #include "Retargeter/RetargetOps/PelvisMotionOp.h"
 #include "Retargeter/RetargetOps/RunIKRigOp.h"
+#include "Retargeter/IKRetargetOpUtils.h"
 #include "IKRigObjectVersion.h"
 
 #if WITH_EDITOR
@@ -202,26 +203,17 @@ const UClass* FIKRetargetIKChainsOpSettings::GetControllerType() const
 
 void FIKRetargetIKChainsOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
-	// copies everything except the ChainsToRetarget array (those are copied below, only for already existing chains)
-	const TArray<FName> PropertiesToIgnore = {"ChainsToRetarget"};
+	// copy everything except the chains
+	const TArray<FName> PropertiesToIgnore = {GET_MEMBER_NAME_CHECKED(FIKRetargetIKChainsOpSettings, ChainsToRetarget)};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetIKChainsOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,
 		this,
 		PropertiesToIgnore);
-	
-	// copy ChainsToRetarget only for chains are in-common
+
+	// copy chains
 	const FIKRetargetIKChainsOpSettings* NewSettings = reinterpret_cast<const FIKRetargetIKChainsOpSettings*>(InSettingsToCopyFrom);
-	for (const FRetargetIKChainSettings& NewChainSettings : NewSettings->ChainsToRetarget)
-	{
-		for (FRetargetIKChainSettings& ChainSettings : ChainsToRetarget)
-		{
-			if (ChainSettings.TargetChainName == NewChainSettings.TargetChainName)
-			{
-				ChainSettings = NewChainSettings;
-			}
-		}
-	}
+	IKRetargetOpUtils::CopyChainSettingsAtRuntime(NewSettings->ChainsToRetarget, ChainsToRetarget);
 }
 
 void FIKRetargetIKChainsOpSettings::PostLoad(const FIKRigObjectVersion::Type InVersion)
@@ -252,88 +244,38 @@ bool FIKRetargetIKChainsOp::Initialize(
 	bIsInitialized = false;
 	IKChainRetargeters.Reset();
 
-	// this op requires a parent to supply an IK Rig
-	if (!ensure(InParentOp))
-	{
-		return false;
-	}
-
-	// validate that an IK rig has been assigned
-	const FIKRetargetRunIKRigOp* ParentOp = reinterpret_cast<const FIKRetargetRunIKRigOp*>(InParentOp);
-	if (ParentOp->Settings.IKRigAsset == nullptr)
-	{
-		InLog.LogWarning( FText::Format(
-		LOCTEXT("MissingIKRig", "{0}, is missing an IK rig. No chains can be retargeted."), FText::FromName(GetName())));
-		return false;
-	}
-
 	// go through all chains to retarget and load them
 	const FRetargeterBoneChains& BoneChains = InProcessor.GetBoneChains();
+	const FIKRigGoalContainer& GoalContainer = InProcessor.GetIKRigGoalContainer();
 	for (FRetargetIKChainSettings& ChainSettings : Settings.ChainsToRetarget)
 	{
 		FName TargetChainName = ChainSettings.TargetChainName;
-		const FResolvedBoneChain* TargetBoneChain = BoneChains.GetResolvedBoneChainByName(
+		const FResolvedBoneChain* OutSourceBoneChain = nullptr;
+		const FResolvedBoneChain* OutTargetBoneChain = nullptr;
+		if (!FIKRetargetRunIKRigOp::ValidateIKChain(
 			TargetChainName,
-			ERetargetSourceOrTarget::Target,
-			ParentOp->Settings.IKRigAsset);
-
-		// validate that the chain even exists
-		if (TargetBoneChain == nullptr)
+			GoalContainer,
+			BoneChains,
+			this,
+			InParentOp,
+			InLog,
+			OutSourceBoneChain,
+			OutTargetBoneChain))
 		{
-			InLog.LogWarning( FText::Format(
-			LOCTEXT("IKChainOpMissingChain", "IK Chain Op: chain data is out of sync with IK Rig. Missing target chain, '{0}."),
-			FText::FromName(TargetChainName)));
 			continue;
 		}
 
-		// validate that the chain has IK applied to it
-		if (TargetBoneChain->IKGoalName == NAME_None)
-		{
-			InLog.LogWarning( FText::Format(
-			LOCTEXT("IKChainOpChainHasNoIK", "IK Chain Op: an IK chain was found with no IK goal assigned to it, '{0}."),
-			FText::FromName(TargetChainName)));
-			continue;
-		}
-		
-		// which source chain was this target chain mapped to?
-		const FName SourceChainName = ParentOp->ChainMapping.GetChainMappedTo(TargetChainName, ERetargetSourceOrTarget::Target);
-		const FResolvedBoneChain* SourceBoneChain = BoneChains.GetResolvedBoneChainByName(SourceChainName, ERetargetSourceOrTarget::Source);
-		if (SourceBoneChain == nullptr)
-		{
-			InLog.LogWarning( FText::Format(
-			LOCTEXT("IKChainOpChainNotMapped", "IK Chain Op: found IK chain that was not mapped to a source chain, '{0}."),
-			FText::FromName(TargetChainName)));
-			continue;
-		}
-		
 		// initialize the mapped pair of source/target bone chains
 		FIKChainRetargeter IKChainRetargeter;
-		const bool bChainInitialized = IKChainRetargeter.Initialize(*SourceBoneChain, *TargetBoneChain, ChainSettings, InLog);
+		const bool bChainInitialized = IKChainRetargeter.Initialize(*OutSourceBoneChain, *OutTargetBoneChain, ChainSettings, InLog);
 		if (!bChainInitialized)
 		{
 			InLog.LogWarning( FText::Format(
-			LOCTEXT("IKChainOpBadChain", "IK Chain Op: could not initialize a mapped retarget chain for IK, '{0}."), FText::FromName(TargetChainName)));
+			LOCTEXT("IKChainOpBadChain", "IK Chain Op: could not initialize a mapped retarget chain for IK, '{0}."),
+			FText::FromName(TargetChainName)));
 			continue;
 		}
-
-		// warn user if IK goal is not on the END bone of the target chain. It will still work, but may produce bad results.
-		const TArray<UIKRigEffectorGoal*>& AllGoals = ParentOp->Settings.IKRigAsset->GetGoalArray();
-		for (const UIKRigEffectorGoal* Goal : AllGoals)
-		{
-			if (Goal->GoalName != TargetBoneChain->IKGoalName)
-			{
-				continue;
-			}
-			
-			if (Goal->BoneName != TargetBoneChain->EndBone)
-			{
-				InLog.LogWarning( FText::Format(
-			LOCTEXT("TargetIKNotOnEndBone", "IK Chain Op: Retarget chain, '{0}' has an IK goal that is not on the End Bone of the chain."),
-				FText::FromString(TargetBoneChain->ChainName.ToString())));
-			}
-			break;
-		}
-
+		
 		// store valid chain pair to be retargeted
 		IKChainRetargeters.Add(IKChainRetargeter);
 	}
@@ -409,27 +351,6 @@ void FIKRetargetIKChainsOp::OnAssignIKRig(
 FIKRetargetOpSettingsBase* FIKRetargetIKChainsOp::GetSettings()
 {
 	return &Settings;
-}
-
-void FIKRetargetIKChainsOp::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
-{
-	const FIKRetargetIKChainsOpSettings* NewSettings = reinterpret_cast<const FIKRetargetIKChainsOpSettings*>(InSettings);
-	
-	// copies everything except the ChainsToRetarget array (those are copied below, only for already existing chains)
-	const TArray<FName> PropertiesToIgnore = {"ChainsToRetarget"};
-	CopySettingsRaw(InSettings, PropertiesToIgnore);
-	
-	// copy ChainsToRetarget only for chains are in-common
-	for (const FRetargetIKChainSettings& NewChainSettings : NewSettings->ChainsToRetarget)
-	{
-		for (FRetargetIKChainSettings& ChainSettings : Settings.ChainsToRetarget)
-		{
-			if (ChainSettings.TargetChainName == NewChainSettings.TargetChainName)
-			{
-				ChainSettings = NewChainSettings;
-			}
-		}
-	}
 }
 
 const UScriptStruct* FIKRetargetIKChainsOp::GetSettingsType() const
@@ -576,28 +497,17 @@ void FIKRetargetIKChainsOp::SaveDebugData(
 
 void FIKRetargetIKChainsOp::ResetChainSettingsToDefault(const FName& InChainName)
 {
-	for (FRetargetIKChainSettings& ChainToRetarget : Settings.ChainsToRetarget)
-	{
-		if (ChainToRetarget.TargetChainName == InChainName)
-		{
-			ChainToRetarget = FRetargetIKChainSettings(InChainName);
-			return;
-		}
-	}
+	IKRetargetOpUtils::ResetChainSettingsToDefault(Settings.ChainsToRetarget, InChainName);
 }
 
 bool FIKRetargetIKChainsOp::AreChainSettingsAtDefault(const FName& InChainName)
 {
-	for (FRetargetIKChainSettings& ChainToRetarget : Settings.ChainsToRetarget)
-	{
-		if (ChainToRetarget.TargetChainName == InChainName)
-		{
-			FRetargetIKChainSettings DefaultSettings = FRetargetIKChainSettings();
-			return ChainToRetarget == DefaultSettings;
-		}
-	}
+	return IKRetargetOpUtils::AreChainSettingsAtDefault(Settings.ChainsToRetarget, InChainName);
+}
 
-	return true;
+uint8* FIKRetargetIKChainsOp::GetChainSettingsMemory(const FName InChainName)
+{
+	return IKRetargetOpUtils::GetChainSettingsMemory(Settings.ChainsToRetarget, InChainName);
 }
 
 #endif

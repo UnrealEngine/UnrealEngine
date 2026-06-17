@@ -86,9 +86,10 @@ void UTG_Expression_MaterialBase::SetMaterialInternal(UMaterialInterface* InMate
 
 	if (!InMaterial)
 	{
-		MaterialPermutations.Reset();
+		MaterialPermutations = FMaterialInstanceStaticSwitchPermutationMap();
 	}
-	else {
+	else 
+	{
 		MaterialPermutations = FMaterialInstanceStaticSwitchPermutationMap::Create(GetMaterial());
 	}
 
@@ -144,7 +145,7 @@ void UTG_Expression_MaterialBase::GenerateMaterialAttributeOptions()
 
 void UTG_Expression_MaterialBase::Initialize()
 {
-	if (GetMaterial() && !MaterialPermutations)
+	if (GetMaterial() && !MaterialPermutations.IsValid())
 	{
 		MaterialPermutations = FMaterialInstanceStaticSwitchPermutationMap::Create(GetMaterial());
 	}
@@ -173,7 +174,7 @@ UMaterialInstanceConstant* UTG_Expression_MaterialBase::GetEvaluationMaterialIns
 		}
 	}
 
-	return MaterialPermutations->GetMaterialInstance(EvaluationCombination);
+	return MaterialPermutations.GetMaterialInstance(EvaluationCombination);
 }
 
 void UTG_Expression_MaterialBase::Evaluate(FTG_EvaluationContext* InContext)

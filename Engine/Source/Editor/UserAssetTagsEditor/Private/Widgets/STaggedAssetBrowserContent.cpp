@@ -5,6 +5,7 @@
 #include "ContentBrowserModule.h"
 #include "IContentBrowserDataModule.h"
 #include "IContentBrowserSingleton.h"
+#include "SAssetPicker.h"
 #include "SlateOptMacros.h"
 
 
@@ -21,10 +22,26 @@ void STaggedAssetBrowserContent::Construct(const FArguments& InArgs)
 	Config.bCanShowRealTimeThumbnails = true;
 	
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	TSharedRef<SWidget> AssetPickerWidget = ContentBrowserModule.Get().CreateAssetPicker(Config);
+
+	if (AssetPickerWidget->GetType() == FName(TEXT("SAssetPicker")))
+	{
+		AssetPickerPtr = StaticCastSharedRef<SAssetPicker>(AssetPickerWidget);
+	}
+	else
+	{
+		AssetPickerPtr = nullptr;
+	}
+
 	ChildSlot
 	[
-		ContentBrowserModule.Get().CreateAssetPicker(Config)
+		AssetPickerWidget
 	];
+}
+
+TSharedPtr<SAssetPicker> STaggedAssetBrowserContent::GetAssetPicker() const
+{
+	return AssetPickerPtr;
 }
 
 void STaggedAssetBrowserContent::SetARFilter(FARFilter InFilter)

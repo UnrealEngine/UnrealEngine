@@ -50,6 +50,12 @@ IMPLEMENT_STATIC_AND_SHADER_UNIFORM_BUFFER_STRUCT(FViewUniformShaderParameters, 
 IMPLEMENT_STATIC_AND_SHADER_UNIFORM_BUFFER_STRUCT(FInstancedViewUniformShaderParameters, "InstancedView", InstancedView);
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileDirectionalLightShaderParameters, "MobileDirectionalLight");
 
+static TAutoConsoleVariable<float> CVarSceneDepthFudgeFactor(
+	TEXT("r.SceneDepthFudgeFactor"),
+	1e-13f,
+	TEXT("Subtract a tiny number to avoid divide by 0 errors in the shader when a very far distance is decided from the depth buffer."),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<float> CVarSSRMaxRoughness(
 	TEXT("r.SSR.MaxRoughness"),
 	-1.0f,
@@ -59,7 +65,6 @@ static TAutoConsoleVariable<float> CVarSSRMaxRoughness(
 	TEXT(" 0..1: use specified max roughness (overrride PostprocessVolume setting)\n")
 	TEXT(" -1: no override (default)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
-
 
 static TAutoConsoleVariable<float> CVarGlobalMinRoughnessOverride(
 	TEXT("r.MinRoughnessOverride"),
@@ -78,6 +83,18 @@ static TAutoConsoleVariable<int32> CVarFreezeMouseCursor(
 	TEXT("Free the mouse cursor position, for passes which use it to display debug information.\n")
 	TEXT("0: default\n")
 	TEXT("1: freeze mouse cursor position at current location"),
+	ECVF_Cheat);
+
+static TAutoConsoleVariable<int32> CVarMouseCursorX(
+	TEXT("r.MouseCursor.X"),
+	-1,
+	TEXT("Override default debug visualization cursor position. -1 disables override."),
+	ECVF_Cheat);
+
+static TAutoConsoleVariable<int32> CVarMouseCursorY(
+	TEXT("r.MouseCursor.Y"),
+	-1,
+	TEXT("Override default debug visualization cursor position. -1 disables override."),
 	ECVF_Cheat);
 
 static TAutoConsoleVariable<int32> CVarShadowFreezeCamera(
@@ -283,7 +300,7 @@ static TAutoConsoleVariable<int32> CVarTonemapperQuality(
 	TEXT(" 0: basic tonemapper only, lowest quality\n")
 	TEXT(" 2: + Vignette\n")
 	TEXT(" 4: + Grain\n")
-	TEXT(" 5: + GrainJitter = full quality (default)"),
+	TEXT(" 5: (default)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 // should be changed to BaseColor and Metallic, since some time now UE is not using DiffuseColor and SpecularColor any more
@@ -332,7 +349,7 @@ static TAutoConsoleVariable<int32> CVarOrthoCalculateDepthThicknessScaling(
 	TEXT("1: Enabled (default)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
-float GOrthographicDepthThicknessScale = 0.001;
+float GOrthographicDepthThicknessScale = 0.001f;
 static FAutoConsoleVariableRef CVarOrthographicDepthThicknessScale(
 	TEXT("r.Ortho.DepthThicknessScale"),
 	GOrthographicDepthThicknessScale,
@@ -537,7 +554,7 @@ FVector4f CreateInvDeviceZToWorldZTransform(const FMatrix& ProjMatrix)
 
 		// Subtract a tiny number to avoid divide by 0 errors in the shader when a very far distance is decided from the depth buffer.
 		// This fixes fog not being applied to the black background in the editor.
-		SubtractValue -= 0.00000001f;
+		SubtractValue -= CVarSceneDepthFudgeFactor.GetValueOnAnyThread();
 
 		return FVector4f(
 			0.0f,
@@ -653,8 +670,8 @@ void FViewMatrices::Init(const FMinimalInitializer& Initializer)
 	ensureMsgf(FVector::Distance(ViewRotationScaling, FVector::OneVector) < UE_KINDA_SMALL_NUMBER, TEXT("ViewRotation matrix accumulated scaling (%f, %f, %f)"), ViewRotationScaling.X, ViewRotationScaling.Y, ViewRotationScaling.Z);
 
 	// Adjust the projection matrix for the current RHI.
-	ProjectionMatrix = AdjustProjectionMatrixForRHI(Initializer.ProjectionMatrix);
-	InvProjectionMatrix = InvertProjectionMatrix(ProjectionMatrix);
+	ViewToClip = AdjustProjectionMatrixForRHI(Initializer.ProjectionMatrix);
+	ClipToView = InvertProjectionMatrix(ViewToClip);
 	ScreenToClipMatrix = ScreenToClipProjectionMatrix();
 
 	FVector LocalViewOrigin = Initializer.ViewOrigin;
@@ -664,15 +681,15 @@ void FViewMatrices::Init(const FMinimalInitializer& Initializer)
 		ViewRotationMatrix = ViewRotationMatrix.RemoveTranslation();
 	}
 
-	ViewMatrix = FTranslationMatrix(-LocalViewOrigin) * ViewRotationMatrix;
+	WorldToView = FTranslationMatrix(-LocalViewOrigin) * ViewRotationMatrix;
 	HMDViewMatrixNoRoll = Initializer.ViewRotationMatrix;
 
 	// Compute the view projection matrix and its inverse.
-	ViewProjectionMatrix = GetViewMatrix() * GetProjectionMatrix();
+	WorldToClip = GetWorldToView() * GetViewToClip();
 
 	// For precision reasons the view matrix inverse is calculated independently.
-	InvViewMatrix = ViewRotationMatrix.GetTransposed() * FTranslationMatrix(LocalViewOrigin);
-	InvViewProjectionMatrix = InvProjectionMatrix * InvViewMatrix;
+	ViewToWorld = ViewRotationMatrix.GetTransposed() * FTranslationMatrix(LocalViewOrigin);
+	ClipToWorld = ClipToView * ViewToWorld;
 
 	// Translate world-space so its origin is at ViewOrigin for improved precision.
 	ViewOrigin = LocalViewOrigin;
@@ -689,8 +706,8 @@ void FViewMatrices::Init(const FMinimalInitializer& Initializer)
 	OverriddenTranslatedViewMatrix = LocalTranslatedViewMatrix;
 	OverriddenInvTranslatedViewMatrix = LocalInvTranslatedViewMatrix;
 
-	TranslatedViewProjectionMatrix = LocalTranslatedViewMatrix * ProjectionMatrix;
-	InvTranslatedViewProjectionMatrix = InvProjectionMatrix * LocalInvTranslatedViewMatrix;
+	TranslatedWorldToClip = LocalTranslatedViewMatrix * ViewToClip;
+	ClipToTranslatedWorld = ClipToView * LocalInvTranslatedViewMatrix;
 
 	// Compute screen scale factors.
 	// Stereo renders at half horizontal resolution, but compute shadow resolution based on full resolution.
@@ -698,8 +715,8 @@ void FViewMatrices::Init(const FMinimalInitializer& Initializer)
 	const float ScreenXScale = bStereo ? 2.0f : 1.0f;
 	if (IsPerspectiveProjection())
 	{
-		ProjectionScale.X = ScreenXScale * FMath::Abs(ProjectionMatrix.M[0][0]);
-		ProjectionScale.Y = FMath::Abs(ProjectionMatrix.M[1][1]);
+		ProjectionScale.X = ScreenXScale * FMath::Abs(ViewToClip.M[0][0]);
+		ProjectionScale.Y = FMath::Abs(ViewToClip.M[1][1]);
 		PerProjectionDepthThicknessScale = 1.0f;
 	}
 	else
@@ -709,7 +726,7 @@ void FViewMatrices::Init(const FMinimalInitializer& Initializer)
 
 		if (CVarOrthoCalculateDepthThicknessScaling.GetValueOnAnyThread())
 		{
-			int8 Exponent = -FMath::Clamp(FMath::LogX(10, FMath::Abs(InvProjectionMatrix.M[2][2])), 0, 9);
+			int8 Exponent = -FMath::Clamp(FMath::LogX(10, FMath::Abs(ClipToView.M[2][2])), 0, 9);
 			PerProjectionDepthThicknessScale = FMath::Pow(10, (float)Exponent);
 		}
 		else
@@ -734,7 +751,9 @@ void FViewMatrices::Init(const FMinimalInitializer& Initializer)
 		// also use this opportunity to scale down the first person geometry towards the camera. The geometry takes up the same solid angle from the perspective of the camera and therefore appears the
 		// same size while taking up a smaller range in the depth buffer, reducing the likelihood of intersections with the scene.
 		const float FOVCorrectionFactor = FirstPersonParams.FOVCorrectionFactor;
-		FirstPersonTransform = TranslatedViewMatrix * FScaleMatrix(FVector(FOVCorrectionFactor, FOVCorrectionFactor, 1.0f) * FirstPersonParams.Scale) * InvTranslatedViewMatrix;
+		const FVector ScaleVector = FVector(FOVCorrectionFactor, FOVCorrectionFactor, 1.0f) * FirstPersonParams.Scale;
+		WorldToFirstPerson = TranslatedViewMatrix * FScaleMatrix(ScaleVector) * InvTranslatedViewMatrix;
+		FirstPersonToWorld = TranslatedViewMatrix * FScaleMatrix(ScaleVector.Reciprocal()) * InvTranslatedViewMatrix;
 	}
 }
 
@@ -780,12 +799,12 @@ void FSceneView::SetupViewFrustum()
 	{
 		const FPlane FarPlane(ViewMatrices.GetViewOrigin() + GetViewDirection() * SceneViewInitOptions.OverrideFarClippingPlaneDistance, GetViewDirection());
 		// Derive the view frustum from the view projection matrix, overriding the far plane
-		GetViewFrustumBounds(ViewFrustum, ViewMatrices.GetViewProjectionMatrix(), FarPlane, true, false);
+		GetViewFrustumBounds(ViewFrustum, ViewMatrices.GetWorldToClip(), FarPlane, true, false);
 	}
 	else
 	{
 		// Derive the view frustum from the view projection matrix.
-		GetViewFrustumBounds(ViewFrustum, ViewMatrices.GetViewProjectionMatrix(), false);
+		GetViewFrustumBounds(ViewFrustum, ViewMatrices.GetWorldToClip(), false);
 	}
 
 	// Use a unified frustum for culling in single pass stereo (i.e. when we're drawing both eyes in one pass rather than
@@ -826,8 +845,7 @@ void FSceneView::SetupViewFrustum()
 	}
 
 	// Derive the view's near clipping distance and plane.
-	static_assert((int32)ERHIZBuffer::IsInverted != 0, "Fix Near Clip distance!");
-	bHasNearClippingPlane = ViewMatrices.GetViewProjectionMatrix().GetFrustumNearPlane(NearClippingPlane);
+	bHasNearClippingPlane = ViewMatrices.GetWorldToClip().GetFrustumNearPlane(NearClippingPlane);
 	NearClippingDistance = ViewMatrices.ComputeNearPlane();
 }
 
@@ -876,6 +894,7 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 	, BackgroundColor(InitOptions.BackgroundColor)
 	, OverlayColor(InitOptions.OverlayColor)
 	, ColorScale(InitOptions.ColorScale)
+	, SkylightScale(InitOptions.SkylightScale)
 	, StereoPass(InitOptions.StereoPass)
 	, StereoViewIndex(InitOptions.StereoViewIndex)
 	, PrimaryViewIndex(INDEX_NONE)
@@ -946,25 +965,39 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 
 		if (Family && Family->bRequireMultiView && !Aspects.IsMobileMultiViewEnabled())
 		{
-			UE_LOG(LogMultiView, Fatal, TEXT("Family requires Mobile Multi-View, but it is not supported by the RHI and no fallback is available."));
+			UE_LOGF(LogMultiView, Fatal, "Family requires Mobile Multi-View, but it is not supported by the RHI and no fallback is available.");
 		}
 
-		const bool bIsSingleViewCapture = (bIsSceneCapture || bIsReflectionCapture) && !bIsPlanarReflection; // Planar reflections have bIsSceneCapture == true, but can have instanced stereo views
-		bIsInstancedStereoEnabled = !bIsSingleViewCapture && Aspects.IsInstancedStereoEnabled();
-		bIsMultiViewportEnabled = !bIsSingleViewCapture && Aspects.IsInstancedMultiViewportEnabled();
-		bIsMobileMultiViewEnabled = !bIsSingleViewCapture && Family && Family->bRequireMultiView && Aspects.IsMobileMultiViewEnabled();
-		bIsSinglePassStereo = bIsInstancedStereoEnabled || bIsMobileMultiViewEnabled;
+		if (Aspects.IsSinglePassStereoEnabled())
+		{
+			checkf((Aspects.IsInstancedStereoEnabled() || Aspects.IsMobileMultiViewEnabled()) &&
+				!(Aspects.IsInstancedStereoEnabled() && Aspects.IsMobileMultiViewEnabled()),
+				TEXT("If single pass stereo is enabled, either instanced stereo or mobile multi-view needs to be enabled as well but not both."));
 
-		// If instanced stereo is enabled, we should also have either multiviewport enabled, or mmv fallback enabled.
-		// Assert this since a more graceful handling is done earlier (see PostInitRHI)
-		checkf(!bIsInstancedStereoEnabled || (bIsMultiViewportEnabled || Aspects.IsMobileMultiViewEnabled()),
-			TEXT("If instanced stereo is enabled, either multi-viewport or mobile multi-view needs to be enabled as well."));
+			// Planar reflections have bIsSceneCapture == true, but can have instanced stereo views
+			const bool bIsSingleViewCapture = (bIsSceneCapture || bIsReflectionCapture) && !bIsPlanarReflection;
+			bIsInstancedStereoEnabled = !bIsSingleViewCapture && Aspects.IsInstancedStereoEnabled();
+			
+			// Deprecated
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			bIsMultiViewportEnabled = !bIsSingleViewCapture && Aspects.IsInstancedMultiViewportEnabled();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			
+			if (Aspects.IsMobileMultiViewEnabled())
+			{
+				bIsMobileMultiViewEnabled = !bIsSingleViewCapture && Family && Family->bRequireMultiView;
+				MultiViewCount = bIsMobileMultiViewEnabled ? 2 : 1;
+			}
+			
+			bIsSinglePassStereo = bIsInstancedStereoEnabled || bIsMobileMultiViewEnabled;
+		}
 	}
+	
 	// Stereo setup needs to be done before this as that influences how the culling frustrum is created.
 	SetupViewFrustum();
 
 	// Determine whether the view should reverse the cull mode due to a negative determinant.  Only do this for a valid scene
-	bReverseCulling = (Family && Family->Scene) ? ViewMatrices.GetViewMatrix().Determinant() < 0.0f : false;
+	bReverseCulling = (Family && Family->Scene) ? ViewMatrices.GetWorldToView().Determinant() < 0.0f : false;
 
 	// Setup transformation constants to be used by the graphics hardware to transform device normalized depth samples
 	// into world oriented z.
@@ -1077,6 +1110,34 @@ const FViewMatrices& FSceneView::GetShadowViewMatrices() const
 	return ShadowFreezeCamera::Backup ? *ShadowFreezeCamera::Backup : ViewMatrices;
 }
 #endif
+
+int32 FSceneView::GetMultiViewCount() const
+{
+	return MultiViewCount;
+}
+
+bool FSceneView::UsesMobileMultiViewShaders() const
+{
+	return Aspects.IsMobileMultiViewEnabled();
+}
+
+bool FSceneView::UsesInstancedStereoShaders() const
+{
+	return Aspects.IsInstancedStereoEnabled();
+}
+
+bool FSceneView::IsInstancedStereo() const
+{
+	return bIsInstancedStereoEnabled && IStereoRendering::IsStereoEyeView(*this);
+}
+
+FRDGTextureDesc FSceneView::CreateStereoTextureDesc(FIntPoint Size, EPixelFormat Format, FClearValueBinding Clear, ETextureCreateFlags Flags) const
+{
+	return
+		UsesMobileMultiViewShaders() ?
+		FRDGTextureDesc::Create2DArray(Size, Format, Clear, Flags, MultiViewCount) :
+		FRDGTextureDesc::Create2D(Size, Format, Clear, Flags);
+}
 
 #if DO_CHECK || USING_CODE_ANALYSIS
 bool FSceneView::VerifyMembersChecks() const
@@ -1219,28 +1280,23 @@ void FViewMatrices::UpdateViewMatrix(const FVector& ViewLocation, const FRotator
 
 	const FMatrix ViewRotationMatrix = FInverseRotationMatrix(ViewRotation) * ViewPlanesMatrix;
 
-	ViewMatrix = FTranslationMatrix(-ViewLocation) * ViewRotationMatrix;
+	WorldToView = FTranslationMatrix(-ViewLocation) * ViewRotationMatrix;
+	ViewToWorld = ViewRotationMatrix.GetTransposed() * FTranslationMatrix(ViewLocation);
 
 	// Duplicate HMD rotation matrix with roll removed
 	FRotator HMDViewRotation = ViewRotation;
 	HMDViewRotation.Roll = 0.f;
 	HMDViewMatrixNoRoll = FInverseRotationMatrix(HMDViewRotation) * ViewPlanesMatrix;
 
-	ViewProjectionMatrix = GetViewMatrix() * GetProjectionMatrix();
-
-	InvViewMatrix = ViewRotationMatrix.GetTransposed() * FTranslationMatrix(ViewLocation);
-	InvViewProjectionMatrix = GetInvProjectionMatrix() * GetInvViewMatrix();
-
 	PreViewTranslation = -ViewOrigin;
 
 	TranslatedViewMatrix = ViewRotationMatrix;
 	InvTranslatedViewMatrix = TranslatedViewMatrix.GetTransposed();
+
 	OverriddenTranslatedViewMatrix = ViewRotationMatrix;
 	OverriddenInvTranslatedViewMatrix = OverriddenTranslatedViewMatrix.GetTransposed();;
 
-	// Compute a transform from view origin centered world-space to clip space.
-	TranslatedViewProjectionMatrix = GetTranslatedViewMatrix() * GetProjectionMatrix();
-	InvTranslatedViewProjectionMatrix = GetInvProjectionMatrix() * GetInvTranslatedViewMatrix();
+	RecomputeDerivedMatrices();
 }
 
 FMatrix FViewMatrices::ScreenToClipProjectionMatrix() const
@@ -1251,24 +1307,24 @@ FMatrix FViewMatrices::ScreenToClipProjectionMatrix() const
 		return FMatrix(
 			FPlane(1, 0, 0, 0),
 			FPlane(0, 1, 0, 0),
-			FPlane(0, 0, ProjectionMatrix.M[2][2], 1.0f),
-			FPlane(0, 0, ProjectionMatrix.M[3][2], 0.0f));
+			FPlane(0, 0, ViewToClip.M[2][2], 1.0f),
+			FPlane(0, 0, ViewToClip.M[3][2], 0.0f));
 	}
 	else
 	{
 		return FMatrix(
 			FPlane(1, 0, 0, 0),
 			FPlane(0, 1, 0, 0),
-			FPlane(0, 0, ProjectionMatrix.M[2][2], 0.0f),
-			FPlane(0, 0, ProjectionMatrix.M[3][2], 1.0f));
+			FPlane(0, 0, ViewToClip.M[2][2], 0.0f),
+			FPlane(0, 0, ViewToClip.M[3][2], 1.0f));
 	}
 }
 
 void FViewMatrices::HackOverrideViewMatrixForShadows(const FMatrix& InViewMatrix)
 {
 	OverriddenTranslatedViewMatrix = InViewMatrix;
-	ViewMatrix = FTranslationMatrix(-ViewOrigin) * InViewMatrix;
-	InvViewMatrix = ViewMatrix.Inverse();
+	WorldToView = FTranslationMatrix(-ViewOrigin) * InViewMatrix;
+	ViewToWorld = WorldToView.Inverse();
 	OverriddenInvTranslatedViewMatrix = OverriddenTranslatedViewMatrix.Inverse();
 }
 
@@ -1284,31 +1340,31 @@ void FSceneView::UpdateViewMatrix()
 	}
 
 	ViewMatrices.UpdateViewMatrix(StereoViewLocation, StereoViewRotation);
-	GetViewFrustumBounds(ViewFrustum, ViewMatrices.GetViewProjectionMatrix(), false);
+	GetViewFrustumBounds(ViewFrustum, ViewMatrices.GetWorldToClip(), false);
 }
 
 void FViewMatrices::UpdatePlanarReflectionViewMatrix(const FSceneView& SourceView, const FMirrorMatrix& MirrorMatrix)
 {
 	// This is a subset of the FSceneView ctor that recomputes the transforms changed by late updating the parent camera (in UpdateViewMatrix)
-	const FMatrix LocalViewMatrix(MirrorMatrix * SourceView.ViewMatrices.GetViewMatrix());
+	const FMatrix LocalViewMatrix(MirrorMatrix * SourceView.ViewMatrices.GetWorldToView());
 	HMDViewMatrixNoRoll = LocalViewMatrix.RemoveTranslation();
 
 	ViewOrigin = LocalViewMatrix.InverseTransformPosition(FVector::ZeroVector);
 	PreViewTranslation = -ViewOrigin;
 
-	ViewMatrix = FTranslationMatrix(-ViewOrigin) * HMDViewMatrixNoRoll;
-	InvViewMatrix = FTranslationMatrix(-ViewMatrix.GetOrigin()) * ViewMatrix.RemoveTranslation().GetTransposed();
+	WorldToView = FTranslationMatrix(-ViewOrigin) * HMDViewMatrixNoRoll;
+	//ViewToWorld = FTranslationMatrix(-WorldToView.GetOrigin()) * WorldToView.RemoveTranslation().GetTransposed();
 
-	InvViewMatrix = HMDViewMatrixNoRoll.GetTransposed() * FTranslationMatrix(ViewOrigin);
+	ViewToWorld = HMDViewMatrixNoRoll.GetTransposed() * FTranslationMatrix(ViewOrigin);
 
-	ViewProjectionMatrix = GetViewMatrix() * GetProjectionMatrix();
-	InvViewProjectionMatrix = GetInvProjectionMatrix() * InvViewMatrix;
+	WorldToClip = GetWorldToView() * GetViewToClip();
+	ClipToWorld = GetClipToView() * ViewToWorld;
 
 	OverriddenTranslatedViewMatrix = TranslatedViewMatrix = HMDViewMatrixNoRoll;
 	OverriddenInvTranslatedViewMatrix = InvTranslatedViewMatrix = HMDViewMatrixNoRoll.GetTransposed();
 
-	TranslatedViewProjectionMatrix = GetTranslatedViewMatrix() * GetProjectionMatrix();
-	InvTranslatedViewProjectionMatrix = GetInvProjectionMatrix() * GetInvTranslatedViewMatrix();
+	TranslatedWorldToClip = GetTranslatedViewMatrix() * GetViewToClip();
+	ClipToTranslatedWorld = GetClipToView() * GetInvTranslatedViewMatrix();
 }
 
 void FSceneView::UpdatePlanarReflectionViewMatrix(const FSceneView& SourceView, const FMirrorMatrix& MirrorMatrix)
@@ -1316,17 +1372,17 @@ void FSceneView::UpdatePlanarReflectionViewMatrix(const FSceneView& SourceView, 
 	ViewMatrices.UpdatePlanarReflectionViewMatrix(SourceView, MirrorMatrix);
 
 	// Update bounds
-	GetViewFrustumBounds(ViewFrustum, ViewMatrices.GetViewProjectionMatrix(), false);
+	GetViewFrustumBounds(ViewFrustum, ViewMatrices.GetWorldToClip(), false);
 }
 
 FVector4 FSceneView::WorldToScreen(const FVector& WorldPoint) const
 {
-	return ViewMatrices.GetViewProjectionMatrix().TransformFVector4(FVector4(WorldPoint,1));
+	return ViewMatrices.GetWorldToClip().TransformFVector4(FVector4(WorldPoint,1));
 }
 
 FVector FSceneView::ScreenToWorld(const FVector4& ScreenPoint) const
 {
-	return ViewMatrices.GetInvViewProjectionMatrix().TransformFVector4(ScreenPoint);
+	return ViewMatrices.GetClipToWorld().TransformFVector4(ScreenPoint);
 }
 
 bool FSceneView::ScreenToPixel(const FVector4& ScreenPoint,FVector2D& OutPixelLocation) const
@@ -1371,14 +1427,19 @@ FVector4 FSceneView::PixelToScreen(float InX,float InY,float Z) const
 }
 
 // Similar to PixelToScreen, but handles cases where the viewport isn't the whole render target, such as a mouse cursor location in
-// render target space.  If outside the bounds of the viewport, will clamp to the nearest edge, so a valid result is returned.  The
-// caller can check the cursor against UnscaledViewRect if they want to reject out of bounds cursor locations.
-FVector4 FSceneView::CursorToScreen(float InX, float InY, float Z) const
+// render target space.  If desired and outside the bounds of the viewport, will clamp to the nearest edge, so a valid result is returned.
+FVector4 FSceneView::CursorToScreen(float InX, float InY, float Z, bool bClamped /* = true */) const
 {
-	float ClampedX = FMath::Clamp(InX - UnscaledViewRect.Min.X, 0.0f, UnscaledViewRect.Width());
-	float ClampedY = FMath::Clamp(InY - UnscaledViewRect.Min.Y, 0.0f, UnscaledViewRect.Height());
+	float X = InX - UnscaledViewRect.Min.X;
+	float Y = InY - UnscaledViewRect.Min.Y; 
 
-	return PixelToScreen(ClampedX, ClampedY, Z);
+	if (bClamped)
+	{
+		X = FMath::Clamp(X, 0.0f, UnscaledViewRect.Width());
+		Y = FMath::Clamp(Y, 0.0f, UnscaledViewRect.Height());
+	}
+	
+	return PixelToScreen(X, Y, Z);
 }
 
 /** Transforms a point from the view's world-space into pixel coordinates relative to the view's X,Y. */
@@ -1419,12 +1480,12 @@ FPlane FSceneView::Project(const FVector& WorldPoint) const
  */
 FVector FSceneView::Deproject(const FPlane& ScreenPoint) const
 {
-	return ViewMatrices.GetInvViewProjectionMatrix().TransformFVector4(FPlane(ScreenPoint.X * ScreenPoint.W,ScreenPoint.Y * ScreenPoint.W,ScreenPoint.Z * ScreenPoint.W,ScreenPoint.W));
+	return ViewMatrices.GetClipToWorld().TransformFVector4(FPlane(ScreenPoint.X * ScreenPoint.W,ScreenPoint.Y * ScreenPoint.W,ScreenPoint.Z * ScreenPoint.W,ScreenPoint.W));
 }
 
 void FSceneView::DeprojectFVector2D(const FVector2D& ScreenPos, FVector& out_WorldOrigin, FVector& out_WorldDirection) const
 {
-	const FMatrix InvViewProjectionMatrix = ViewMatrices.GetInvViewProjectionMatrix();
+	const FMatrix InvViewProjectionMatrix = ViewMatrices.GetClipToWorld();
 	DeprojectScreenToWorld(ScreenPos, UnscaledViewRect, InvViewProjectionMatrix, out_WorldOrigin, out_WorldDirection);
 }
 
@@ -1563,7 +1624,7 @@ bool FSceneView::ProjectWorldToScreen(const FVector& WorldPosition, const FIntRe
 #define IF_PP(NAME)   if(Src.bOverride_ ## NAME && Src . NAME)
 
 // @param Weight 0..1
-void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, float Weight)
+void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, float Weight, bool bAllowBlendables)
 {
 	SCOPE_CYCLE_COUNTER(STAT_OverridePostProcessSettings);
 
@@ -1618,6 +1679,7 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		LERP_PP(ExpandGamut);
 		LERP_PP(ToneCurveAmount);
 
+		SET_PP(TonemappingMethod);
 		LERP_PP(FilmSlope);
 		LERP_PP(FilmToe);
 		LERP_PP(FilmShoulder);
@@ -1653,6 +1715,7 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		LERP_PP(BloomConvolutionPreFilterMax);
 		LERP_PP(BloomConvolutionPreFilterMult);
 		SET_PP(bMegaLights);
+		SET_PP(MegaLightsFrontLayerTranslucency);
 		LERP_PP(AmbientCubemapIntensity);
 		LERP_PP(AmbientCubemapTint);
 		LERP_PP(CameraShutterSpeed);
@@ -1683,6 +1746,12 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		LERP_PP(LensFlareBokehSize);
 		LERP_PP(LensFlareThreshold);
 		LERP_PP(VignetteIntensity);
+		SET_PP(VignetteType);
+		LERP_PP(VignetteCenter);
+		LERP_PP(VignetteColor);
+		LERP_PP(VignetteSize);
+		LERP_PP(VignetteSoftness);
+		SET_PP(VignetteTexture);
 		LERP_PP(Sharpen);
 		LERP_PP(FilmGrainIntensity);
 		LERP_PP(FilmGrainIntensityShadows);
@@ -1691,7 +1760,7 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		LERP_PP(FilmGrainShadowsMax);
 		LERP_PP(FilmGrainHighlightsMin);
 		LERP_PP(FilmGrainHighlightsMax);
-		LERP_PP(FilmGrainTexelSize);
+		LERP_PP(FilmGrainScale);
 		LERP_PP(AmbientOcclusionIntensity);
 		LERP_PP(AmbientOcclusionStaticFraction);
 		LERP_PP(AmbientOcclusionRadius);
@@ -1721,6 +1790,7 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		}
 		LERP_PP(DepthOfFieldFstop);
 		LERP_PP(DepthOfFieldMinFstop);
+		SET_PP(DepthOfFieldEnabled)
 		LERP_PP(DepthOfFieldSensorWidth);
 		LERP_PP(DepthOfFieldSqueezeFactor);
 		LERP_PP(DepthOfFieldDepthBlurRadius);
@@ -1782,6 +1852,7 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		SET_PP(LumenMaxTraceDistance);
 
 		LERP_PP(LumenDiffuseColorBoost);
+		LERP_PP(LumenAmbientOcclusionIntensity);
 		LERP_PP(LumenSkylightLeaking);
 		LERP_PP(LumenSkylightLeakingTint);
 		LERP_PP(LumenFullSkylightLeakingDistance);
@@ -1920,6 +1991,7 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 	}
 
 	// Blendable objects
+	if (bAllowBlendables)
 	{
 		uint32 Count = Src.WeightedBlendables.Array.Num();
 
@@ -2038,6 +2110,11 @@ void FSceneView::StartFinalPostprocessSettings(FVector InViewLocation)
 		{
 			static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MegaLights.EnableForProject"));
 			FinalPostProcessSettings.bMegaLights = CVar->GetValueOnGameThread() != 0;
+		}
+
+		{
+			static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.MegaLights.FrontLayerTranslucency.EnableForProject"));
+			FinalPostProcessSettings.MegaLightsFrontLayerTranslucency = CVar->GetValueOnGameThread();
 		}
 
 		{
@@ -2347,7 +2424,7 @@ void FSceneView::EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewIn
 		{
 			// ...and if this is the viewport associated with the highres screenshot UI
 			auto ConfigViewport = Config.TargetViewport.Pin();
-			if (ConfigViewport.IsValid() && Family->RenderTarget == ConfigViewport->GetViewport())
+			if (ConfigViewport.IsValid() && Family->RenderTarget == ConfigViewport.Get())
 			{
 				static const FName ParamName = "RegionRect";
 				FLinearColor NormalizedCaptureRegion;
@@ -2421,7 +2498,7 @@ void FSceneView::ConfigureBufferVisualizationSettings()
 
 				if (Material == NULL && Left.Len() > 0)
 				{
-					UE_LOG(LogBufferVisualization, Warning, TEXT("Unknown material '%s'"), *Left);
+					UE_LOGF(LogBufferVisualization, Warning, "Unknown material '%ls'", *Left);
 				}
 
 				// Add this material into the material list in the post processing settings so that the render thread
@@ -2463,7 +2540,7 @@ void FSceneView::ConfigureVisualizeCalibrationSettings()
 			}
 			else
 			{
-				UE_LOG(LogBufferVisualization, Warning, TEXT("Error loading material '%s'"), *InPath.ToString());
+				UE_LOGF(LogBufferVisualization, Warning, "Error loading material '%ls'", *InPath.ToString());
 				OutMaterialInterface = nullptr;
 				OutMaterialName = NAME_None;
 			}
@@ -2493,7 +2570,7 @@ EShaderPlatform FSceneView::GetShaderPlatform() const
 
 bool FSceneView::IsInstancedStereoPass() const
 {
-	return bIsInstancedStereoEnabled && IStereoRendering::IsStereoEyeView(*this) && IStereoRendering::IsAPrimaryView(*this);
+	return IsInstancedStereo() && IStereoRendering::IsAPrimaryView(*this);
 }
 
 FVector4f FSceneView::GetScreenPositionScaleBias(const FIntPoint& BufferSize, const FIntRect& ViewRect)
@@ -2583,7 +2660,7 @@ void SetupViewRectUniformBufferParameters(
 			FMatrix(FPlane(Mx, 0, 0, 0),
 				FPlane(0, My, 0, 0),
 				FPlane(0, 0, 1, 0),
-				FPlane(Ax, Ay, 0, 1)) * InViewMatrices.GetInvTranslatedViewProjectionMatrix());
+				FPlane(Ax, Ay, 0, 1)) * InViewMatrices.GetClipToTranslatedWorld());
 	}
 	
 	{
@@ -2666,16 +2743,16 @@ void SetupCommonViewUniformBufferParameters(
 	
 	ViewUniformShaderParameters.NumSceneColorMSAASamples = NumMSAASamples;
 	ViewUniformShaderParameters.ViewToTranslatedWorld = FMatrix44f(InViewMatrices.GetOverriddenInvTranslatedViewMatrix());	// LWC_TODO: Precision - Validate all float variant casts here.
-	ViewUniformShaderParameters.TranslatedWorldToClip = FMatrix44f(InViewMatrices.GetTranslatedViewProjectionMatrix());
+	ViewUniformShaderParameters.TranslatedWorldToClip = FMatrix44f(InViewMatrices.GetTranslatedWorldToClip());
 	ViewUniformShaderParameters.RelativeWorldToClip = RelativeMatrices.RelativeWorldToClip;
 	ViewUniformShaderParameters.ClipToRelativeWorld = RelativeMatrices.ClipToRelativeWorld;
 	ViewUniformShaderParameters.TranslatedWorldToView = FMatrix44f(InViewMatrices.GetOverriddenTranslatedViewMatrix());
 	ViewUniformShaderParameters.TranslatedWorldToCameraView = FMatrix44f(InViewMatrices.GetTranslatedViewMatrix());
 	ViewUniformShaderParameters.CameraViewToTranslatedWorld = FMatrix44f(InViewMatrices.GetInvTranslatedViewMatrix());
 	ViewUniformShaderParameters.ViewToClip = RelativeMatrices.ViewToClip;
-	ViewUniformShaderParameters.ViewToClipNoAA = FMatrix44f(InViewMatrices.GetProjectionNoAAMatrix());
+	ViewUniformShaderParameters.ViewToClipNoAA = FMatrix44f(InViewMatrices.GetViewToClipNoAA());
 	ViewUniformShaderParameters.ClipToView = RelativeMatrices.ClipToView;
-	ViewUniformShaderParameters.ClipToTranslatedWorld = FMatrix44f(InViewMatrices.GetInvTranslatedViewProjectionMatrix());
+	ViewUniformShaderParameters.ClipToTranslatedWorld = FMatrix44f(InViewMatrices.GetClipToTranslatedWorld());
 	ViewUniformShaderParameters.ViewForward = (FVector3f)InViewMatrices.GetOverriddenTranslatedViewMatrix().GetColumn(2);
 	ViewUniformShaderParameters.ViewUp = (FVector3f)InViewMatrices.GetOverriddenTranslatedViewMatrix().GetColumn(1);
 	ViewUniformShaderParameters.ViewRight = (FVector3f)InViewMatrices.GetOverriddenTranslatedViewMatrix().GetColumn(0);
@@ -2690,9 +2767,9 @@ void SetupCommonViewUniformBufferParameters(
 	ViewUniformShaderParameters.TranslatedWorldCameraOrigin = FVector3f(InViewMatrices.GetViewOrigin() + InViewMatrices.GetPreViewTranslation());
 	ViewUniformShaderParameters.PreViewTranslationHigh = AbsolutePreViewTranslation.High;
 	ViewUniformShaderParameters.PreViewTranslationLow = AbsolutePreViewTranslation.Low;
-	ViewUniformShaderParameters.PrevViewToClip = FMatrix44f(InPrevViewMatrices.GetProjectionMatrix());
+	ViewUniformShaderParameters.PrevViewToClip = FMatrix44f(InPrevViewMatrices.GetViewToClip());
 	ViewUniformShaderParameters.PrevClipToView = RelativeMatrices.PrevClipToView;
-	ViewUniformShaderParameters.PrevTranslatedWorldToClip = FMatrix44f(InPrevViewMatrices.GetTranslatedViewProjectionMatrix());
+	ViewUniformShaderParameters.PrevTranslatedWorldToClip = FMatrix44f(InPrevViewMatrices.GetTranslatedWorldToClip());
 	// EffectiveTranslatedViewMatrix != InViewMatrices.TranslatedViewMatrix in the shadow pass
 	// and we don't have EffectiveTranslatedViewMatrix for the previous frame to set up PrevTranslatedWorldToView
 	// but that is fine to set up PrevTranslatedWorldToView as same as PrevTranslatedWorldToCameraView
@@ -2756,16 +2833,16 @@ void SetupCommonViewUniformBufferParameters(
 		FMatrix44f(InViewMatrices.GetScreenToClipMatrix()) * ViewUniformShaderParameters.ClipToRelativeWorld;
 
 	ViewUniformShaderParameters.ScreenToTranslatedWorld = 
-		FMatrix44f(InViewMatrices.GetScreenToClipMatrix() * InViewMatrices.GetInvTranslatedViewProjectionMatrix());
+		FMatrix44f(InViewMatrices.GetScreenToClipMatrix() * InViewMatrices.GetClipToTranslatedWorld());
 
 	ViewUniformShaderParameters.MobileMultiviewShadowTransform = 
-		FMatrix44f(InViewMatrices.GetScreenToClipMatrix() * InViewMatrices.GetInvTranslatedViewProjectionMatrix() * FTranslationMatrix(-InViewMatrices.GetPreViewTranslation()));
+		FMatrix44f(InViewMatrices.GetScreenToClipMatrix() * InViewMatrices.GetClipToTranslatedWorld() * FTranslationMatrix(-InViewMatrices.GetPreViewTranslation()));
 
 	ViewUniformShaderParameters.MobileMultiviewDecalTransform =
-		FMatrix44f(FTranslationMatrix(InViewMatrices.GetPreViewTranslation()) * InViewMatrices.GetTranslatedViewProjectionMatrix());
+		FMatrix44f(FTranslationMatrix(InViewMatrices.GetPreViewTranslation()) * InViewMatrices.GetTranslatedWorldToClip());
 
 	ViewUniformShaderParameters.PrevScreenToTranslatedWorld = 
-		FMatrix44f(InPrevViewMatrices.GetScreenToClipMatrix() * InPrevViewMatrices.GetInvTranslatedViewProjectionMatrix());
+		FMatrix44f(InPrevViewMatrices.GetScreenToClipMatrix() * InPrevViewMatrices.GetClipToTranslatedWorld());
 
 	{
 		FVector DeltaTranslation = InPrevViewMatrices.GetPreViewTranslation() - InViewMatrices.GetPreViewTranslation();
@@ -2777,14 +2854,15 @@ void SetupCommonViewUniformBufferParameters(
 
 	{
 		FVector DeltaTranslation = InPrevViewMatrices.GetPreViewTranslation() - InViewMatrices.GetPreViewTranslation();
-		FMatrix InvViewProj = InViewMatrices.GetInvProjectionMatrix() * InViewMatrices.GetTranslatedViewMatrix().GetTransposed();
-		FMatrix PrevViewProj = FTranslationMatrix(DeltaTranslation) * InPrevViewMatrices.GetTranslatedViewMatrix() * InPrevViewMatrices.GetProjectionMatrix();
+		FMatrix InvViewProj = InViewMatrices.GetClipToView() * InViewMatrices.GetTranslatedViewMatrix().GetTransposed();
+		FMatrix PrevViewProj = FTranslationMatrix(DeltaTranslation) * InPrevViewMatrices.GetTranslatedViewMatrix() * InPrevViewMatrices.GetViewToClip();
 
 		ViewUniformShaderParameters.ClipToPrevClipWithAA = FMatrix44f(InvViewProj * PrevViewProj);		// LWC_TODO: Precision loss?
 	}
 
-	ViewUniformShaderParameters.FirstPersonTransform = FMatrix44f(InViewMatrices.GetFirstPersonTransform());
-	ViewUniformShaderParameters.PrevFirstPersonTransform = FMatrix44f(InPrevViewMatrices.GetFirstPersonTransform());
+	ViewUniformShaderParameters.FirstPersonTransform = FMatrix44f(InViewMatrices.GetWorldToFirstPerson());
+	ViewUniformShaderParameters.PrevFirstPersonTransform = FMatrix44f(InPrevViewMatrices.GetWorldToFirstPerson());
+	ViewUniformShaderParameters.InvFirstPersonTransform = FMatrix44f(InViewMatrices.GetFirstPersonToWorld());
 
 	// LWC_TODO: precision loss? These values are probably quite small and easily within float range.
 	ViewUniformShaderParameters.TemporalAAJitter = FVector4f(
@@ -2821,6 +2899,13 @@ void SetupCommonViewUniformBufferParameters(
 	{
 		LockedCursorPos = Inputs.CursorPosition;
 	}
+
+	if (CVarMouseCursorX.GetValueOnRenderThread() >= 0 && CVarMouseCursorY.GetValueOnRenderThread() >= 0)
+	{
+		LockedCursorPos.X = CVarMouseCursorX.GetValueOnRenderThread();
+		LockedCursorPos.Y = CVarMouseCursorY.GetValueOnRenderThread();
+	}
+
 	ViewUniformShaderParameters.CursorPosition = LockedCursorPos;
 #endif
 
@@ -2988,6 +3073,7 @@ FSceneViewFamily::FSceneViewFamily(const ConstructionValues& CVS)
 	SceneRenderer(nullptr),
 	ScreenPercentageInterface(nullptr),
 	TemporalUpscalerInterface(nullptr),
+	MegaFiltersInterface(nullptr),
 	PrimarySpatialUpscalerInterface(nullptr),
 	SecondarySpatialUpscalerInterface(nullptr)
 {
@@ -3065,6 +3151,12 @@ FSceneViewFamily::~FSceneViewFamily()
 		delete reinterpret_cast<ISceneViewFamilyExtention*>(TemporalUpscalerInterface);
 	}
 
+	if (MegaFiltersInterface)
+	{
+		// IMegaFilters* is only defined in renderer's private header because no backward compatibility is provided between major version.
+		delete reinterpret_cast<ISceneViewFamilyExtention*>(MegaFiltersInterface);
+	}
+
 	if (PrimarySpatialUpscalerInterface)
 	{
 		// ISpatialUpscaler* is only defined in renderer's private header because no backward compatibility is provided between major version.
@@ -3083,6 +3175,7 @@ FSceneViewFamily::FSceneViewFamily(FSceneViewFamily&& InViewFamily)
 {
 	check(ScreenPercentageInterface == nullptr);
 	check(TemporalUpscalerInterface == nullptr);
+	check(MegaFiltersInterface == nullptr);
 	check(PrimarySpatialUpscalerInterface == nullptr);
 	check(SecondarySpatialUpscalerInterface == nullptr);
 }
@@ -3195,6 +3288,13 @@ EDebugViewShaderMode FSceneViewFamily::ChooseDebugViewShaderMode() const
 	else if (EngineShowFlags.VisualizeShadowCasters)
 	{
 		return DVSM_ShadowCasters;
+	}
+	else if (EngineShowFlags.StreamingTextureDeficit
+	      || EngineShowFlags.StreamingTextureResidency
+	      || EngineShowFlags.StreamingMeshLODDeficit
+	      || EngineShowFlags.StreamingMeshLODResidency)
+	{
+		return DVSM_StreamingDeficit;
 	}
 	return DVSM_None;
 }

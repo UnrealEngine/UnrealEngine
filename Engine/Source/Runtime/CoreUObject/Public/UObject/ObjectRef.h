@@ -119,7 +119,4 @@ private:
 
 };
 
-UE_DEPRECATED(5.2, "Use FObjectRef::IsNull() instead")
-inline bool IsObjectRefNull(const FObjectRef& ObjectRef) { return ObjectRef.IsNull(); }
-
 #endif

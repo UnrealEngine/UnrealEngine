@@ -118,15 +118,25 @@ private:
 };
 
 /**
+ * Cooked meta-data base class.
+ */
+UCLASS(Abstract)
+class UCookedMetaDataBase : public UObject
+{
+public:
+	GENERATED_BODY()
+};
+
+/**
  * Cooked meta-data for a UEnum.
  */
 UCLASS(Optional, Within=Enum, MinimalAPI)
-class UEnumCookedMetaData : public UObject
+class UEnumCookedMetaData : public UCookedMetaDataBase
 {
 public:
 	GENERATED_BODY()
 
-	COREUOBJECT_API virtual void PostLoad() override;
+	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	
 	COREUOBJECT_API virtual bool HasMetaData() const;
 	COREUOBJECT_API virtual void CacheMetaData(const UEnum* SourceEnum);
@@ -141,12 +151,12 @@ protected:
  * Cooked meta-data for a UScriptStruct, including its nested FProperty data.
  */
 UCLASS(Optional, Within=ScriptStruct, MinimalAPI)
-class UStructCookedMetaData : public UObject
+class UStructCookedMetaData : public UCookedMetaDataBase
 {
 public:
 	GENERATED_BODY()
 
-	COREUOBJECT_API virtual void PostLoad() override;
+	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	
 	COREUOBJECT_API virtual bool HasMetaData() const;
 	COREUOBJECT_API virtual void CacheMetaData(const UScriptStruct* SourceStruct);
@@ -161,12 +171,12 @@ protected:
  * Cooked meta-data for a UClass, including its nested FProperty and UFunction data.
  */
 UCLASS(Optional, Within=Class, MinimalAPI)
-class UClassCookedMetaData : public UObject
+class UClassCookedMetaData : public UCookedMetaDataBase
 {
 public:
 	GENERATED_BODY()
 
-	COREUOBJECT_API virtual void PostLoad() override;
+	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	
 	COREUOBJECT_API virtual bool HasMetaData() const;
 	COREUOBJECT_API virtual void CacheMetaData(const UClass* SourceClass);

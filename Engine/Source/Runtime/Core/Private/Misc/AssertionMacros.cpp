@@ -15,6 +15,7 @@
 #include "GenericPlatform/GenericPlatformStackWalk.h"
 #include "HAL/PlatformStackWalk.h"
 #include "Logging/LogMacros.h"
+#include "Logging/StructuredLog.h"
 #include "CoreGlobals.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeLock.h"
@@ -22,6 +23,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/OutputDeviceError.h"
+#include "Misc/StringBuilder.h"
 #include "Stats/StatsMisc.h"
 #include "Misc/CoreDelegates.h"
 #include "HAL/ExceptionHandling.h"
@@ -138,14 +140,27 @@ FAutoConsoleVariableRef CVarEnsureAlwaysEnabled(
 	TEXT("Set to false to turn ensureAlways into regular ensure"),
 	ECVF_Default);
 
-uint8 GEnsureResetState = 1;
+bool GEnsureBreakEnabled = true;
+FAutoConsoleVariableRef CVarEnsureBreakEnabled(
+	TEXT("core.EnsureBreakEnabled"),
+	GEnsureBreakEnabled,
+	TEXT("Set to false to turn off the debugger catching ensures"),
+	ECVF_Default);
+
+int32 GEnsureResetState = 1;
 FAutoConsoleCommand CVarResetEnsureState(
 	TEXT("core.ResetEnsureState"),
 	TEXT("Reset all ensures so they will fire again"),
 	FConsoleCommandDelegate::CreateLambda([]()
 		{
-			++GEnsureResetState;
+			// Increment and wrap to 0-255
+			GEnsureResetState = (uint8)(GEnsureResetState + 1);
 		}));
+
+FAutoConsoleVariableRef CVarEnsureStateRef(
+    TEXT("core.EnsureState"),
+    GEnsureResetState,
+    TEXT("Set the underlying value/counter for ensure, its initial value is 1"));
 
 CORE_API void (*GPrintScriptCallStackFn)() = nullptr;
 
@@ -234,6 +249,19 @@ public:
 		Index = FMath::Clamp(Index, Index + Len, Capacity - 1);
 	}
 
+	void AppendV(const UTF8CHAR* Format, va_list Args)
+	{
+		if (const int32 Len = TCString<UTF8CHAR>::GetVarArgs(Utf8Scratch, UE_ARRAY_COUNT(Utf8Scratch), Format, Args); Len > 0)
+		{
+			Append(Utf8Scratch);
+		}
+	}
+
+	UE_REWRITE void AppendV(const ANSICHAR* Format, va_list Args)
+	{
+		AppendV((const UTF8CHAR*)Format, Args);
+	}
+
 	void Appendf(const TCHAR* Format, ...)
 	{
 		va_list Args;
@@ -246,11 +274,17 @@ private:
 	int32 Index = 0;
 
 	static constexpr int32 Capacity = UE_ARRAY_COUNT(GErrorHist);
+
+	// Scratch space for formatting as UTF-8.
+	// This is static to avoid stack overflows.
+	// This is safe to be static because its use is guarded by FailDebugMutex.
+	inline static UTF8CHAR Utf8Scratch[Capacity] = {};
 };
 
 /**
  * Prints error to the debug output and copies the error into the global error message.
  */
+template <UE::CCharType FormatCharType>
 FORCENOINLINE void StaticFailDebugV(
 	const TCHAR* Error,
 	const ANSICHAR* Expression,
@@ -259,7 +293,7 @@ FORCENOINLINE void StaticFailDebugV(
 	bool bIsEnsure,
 	void* ProgramCounter,
 	const TCHAR* Message,
-	const TCHAR* DescriptionFormat,
+	const FormatCharType* DescriptionFormat,
 	va_list DescriptionArgs)
 {
 	PrintScriptCallstack();
@@ -310,10 +344,20 @@ FORCENOINLINE void StaticFailDebugV(
 FORCENOINLINE void VARARGS StaticFailDebug(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Message)
 {
 	va_list DescriptionArgs{};
-	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, Message, /*DescriptionFormat*/ nullptr, DescriptionArgs);
+	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, Message, /*DescriptionFormat*/ (const TCHAR*)nullptr, DescriptionArgs);
 }
 
 FORCENOINLINE void VARARGS StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* DescriptionFormat, va_list DescriptionArgs)
+{
+	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, /*Message*/ nullptr, DescriptionFormat, DescriptionArgs);
+}
+
+FORCENOINLINE void VARARGS StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const ANSICHAR* DescriptionFormat, va_list DescriptionArgs)
+{
+	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, /*Message*/ nullptr, DescriptionFormat, DescriptionArgs);
+}
+
+FORCENOINLINE void VARARGS StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* DescriptionFormat, va_list DescriptionArgs)
 {
 	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, /*Message*/ nullptr, DescriptionFormat, DescriptionArgs);
 }
@@ -343,7 +387,7 @@ void FDebug::LogFormattedMessageWithCallstack(const FName& InLogName, const ANSI
 
 	if (bWriteUATMarkers)
 	{
-		FMsg::Logf(File, Line, LogName, Verbosity, TEXT("begin: stack for UAT"));
+		UE::Logging::Private::LogDebugMessageLine(File, Line, LogName, Verbosity, TEXT("begin: stack for UAT"));
 	}
 
 	if (bLowLevel)
@@ -352,8 +396,8 @@ void FDebug::LogFormattedMessageWithCallstack(const FName& InLogName, const ANSI
 	}
 	else
 	{
-		FMsg::Logf(File, Line, LogName, Verbosity, TEXT("%s"), Heading);
-		FMsg::Logf(File, Line, LogName, Verbosity, TEXT(""));
+		UE::Logging::Private::LogDebugMessageLine(File, Line, LogName, Verbosity, Heading);
+		UE::Logging::Private::LogDebugMessageLine(File, Line, LogName, Verbosity, TEXT(""));
 	}
 
 	for (const TCHAR* LineStart = Message;; )
@@ -384,7 +428,7 @@ void FDebug::LogFormattedMessageWithCallstack(const FName& InLogName, const ANSI
 		}
 		else
 		{
-			FMsg::Logf(File, Line, LogName, Verbosity, TEXT("%s%s"), Prefix, SingleLine);
+			UE::Logging::Private::LogDebugMessageLine(File, Line, LogName, Verbosity, SingleLine, Prefix);
 		}
 		
 		// Quit if this was the last line
@@ -399,7 +443,7 @@ void FDebug::LogFormattedMessageWithCallstack(const FName& InLogName, const ANSI
 
 	if (bWriteUATMarkers)
 	{
-		FMsg::Logf(File, Line, LogName, Verbosity, TEXT("end: stack for UAT"));
+		UE::Logging::Private::LogDebugMessageLine(File, Line, LogName, Verbosity, TEXT("end: stack for UAT"));
 	}
 }
 
@@ -484,19 +528,22 @@ FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* Fi
 	FPlatformAtomics::InterlockedIncrement(&ActiveEnsureCount);
 
 	va_list DescriptionArgs{};
-	StaticFailDebugV(TEXT("Ensure condition failed: "), Expr, File, Line, /*bIsEnsure*/ true, ProgramCounter, Msg, nullptr, DescriptionArgs);
+	StaticFailDebugV(TEXT("Ensure condition failed: "), Expr, File, Line, /*bIsEnsure*/ true, ProgramCounter, Msg, (const TCHAR*)nullptr, DescriptionArgs);
 
 	// Is there a debugger attached?  If not we'll submit an error report.
 	if (FPlatformMisc::IsDebuggerPresent() && !GAlwaysReportCrash)
 	{
+		const FString CombinedErrorMsg = FString::Printf(TEXT("Ensure condition failed: %hs" FILE_LINE_DESC_ANSI "\n%s\n"), Expr, File, Line, Msg);
+		FCoreDelegates::OnEnsureFailed.Broadcast(Expr, File, Line, Msg, *CombinedErrorMsg);
+
 #if !NO_LOGGING
 		if (GEnsuresAreErrors)
 		{
-			UE_LOG(LogOutputDevice, Error, TEXT("Ensure condition failed: %hs" FILE_LINE_DESC_ANSI "\n%s\n"), Expr, File, Line, Msg);
+			UE_LOGFMT(LogOutputDevice, Error, "{CombinedErrorMsg}", CombinedErrorMsg);
 		}
 		else
 		{
-			UE_LOG(LogOutputDevice, Warning, TEXT("Ensure condition failed: %hs" FILE_LINE_DESC_ANSI "\n%s\n"), Expr, File, Line, Msg);
+			UE_LOGFMT(LogOutputDevice, Warning, "{CombinedErrorMsg}", CombinedErrorMsg);
 		}
 #endif
 	}
@@ -506,8 +553,8 @@ FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* Fi
 		bool bShouldSendNewReport = false;
 
 		// Create a final string that we'll output to the log (and error history buffer)
-		TCHAR ErrorMsg[16384];
-		FCString::Snprintf(ErrorMsg, UE_ARRAY_COUNT(ErrorMsg), TEXT("Ensure condition failed: %hs " FILE_LINE_DESC_ANSI LINE_TERMINATOR_ANSI "%s" LINE_TERMINATOR_ANSI "Stack: " LINE_TERMINATOR_ANSI), Expr, File, Line, Msg);
+		TStringBuilder<1024> ErrorMsg;
+		ErrorMsg.Appendf(TEXT("Ensure condition failed: %hs " FILE_LINE_DESC_ANSI LINE_TERMINATOR_ANSI "%s" LINE_TERMINATOR_ANSI "Stack: " LINE_TERMINATOR_ANSI), Expr, File, Line, Msg);
 
 		// No debugger attached, so generate a call stack and submit a crash report
 		// Walk the stack and dump it to the allocated memory.
@@ -535,24 +582,26 @@ FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* Fi
 			}
 
 			// Also append the stack trace
-			FCString::StrncatTruncateDest(ErrorMsg, UE_ARRAY_COUNT(ErrorMsg), ANSI_TO_TCHAR(StackTrace));
+			ErrorMsg.Append(StackTrace);
 			FMemory::SystemFree(StackTrace);
 
 			// Dump the error and flush the log.
 #if !NO_LOGGING
-			FDebug::LogFormattedMessageWithCallstack(LogOutputDevice.GetCategoryName(), __FILE__, __LINE__, TEXT("=== Handled ensure: ==="), ErrorMsg, (GEnsuresAreErrors ? ELogVerbosity::Error : ELogVerbosity::Warning));
+			FDebug::LogFormattedMessageWithCallstack(LogOutputDevice.GetCategoryName(), __FILE__, __LINE__, TEXT("=== Handled ensure: ==="), *ErrorMsg, (GEnsuresAreErrors ? ELogVerbosity::Error : ELogVerbosity::Warning));
 #endif
 			GLog->Flush();
+
+			FCoreDelegates::OnEnsureFailed.Broadcast(Expr, File, Line, Msg, *ErrorMsg);
 
 			// Trace the error
 #if !NO_LOGGING
 			if (GEnsuresAreErrors)
 			{
-				TRACE_LOG_MESSAGE(LogOutputDevice, Error, TEXT("%s"), ErrorMsg);
+				TRACE_LOG_MESSAGE(LogOutputDevice, Error, TEXT("%s"), *ErrorMsg);
 			}
 			else
 			{
-				TRACE_LOG_MESSAGE(LogOutputDevice, Warning, TEXT("%s"), ErrorMsg);
+				TRACE_LOG_MESSAGE(LogOutputDevice, Warning, TEXT("%s"), *ErrorMsg);
 			}
 #endif
 			if (FParse::Param(FCommandLine::Get(), TEXT("nocrashreports")))
@@ -578,7 +627,7 @@ FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* Fi
 					// Compute CRC of error string.  Note that along with the call stack, this includes the message
 					// string passed to the macro, so only truly redundant errors will go unreported.  Though it also
 					// means you shouldn't pass loop counters to ensureMsgf(), otherwise failures may spam the server!
-					const uint32 ErrorStrCRC = FCrc::StrCrc_DEPRECATED(ErrorMsg);
+					const uint32 ErrorStrCRC = FCrc::StrCrc_DEPRECATED(*ErrorMsg);
 
 					for (uint32 CurErrorIndex = 0; CurErrorIndex < StaticPreviousErrorCount; ++CurErrorIndex)
 					{
@@ -602,7 +651,7 @@ FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* Fi
 
 						FCoreDelegates::OnHandleSystemEnsure.Broadcast();
 
-						FPlatformMisc::SubmitErrorReport(ErrorMsg, EErrorReportMode::Balloon);
+						FPlatformMisc::SubmitErrorReport(*ErrorMsg, EErrorReportMode::Balloon);
 
 						bShouldSendNewReport = true;
 					}
@@ -611,6 +660,9 @@ FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* Fi
 		}
 		else
 		{
+			const FString CombinedErrorMsg = FString::Printf(TEXT("Ensure condition failed: %hs" FILE_LINE_DESC_ANSI "\n%s\n"), Expr, File, Line, Msg);
+			FCoreDelegates::OnEnsureFailed.Broadcast(Expr, File, Line, Msg, *CombinedErrorMsg);
+
 			if (FParse::Param(FCommandLine::Get(), TEXT("nocrashreports")))
 			{
 				return;
@@ -624,11 +676,11 @@ FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* Fi
 #if !NO_LOGGING
 			if (GEnsuresAreErrors)
 			{
-				UE_LOG(LogOutputDevice, Error, TEXT("Ensure condition failed: %hs " FILE_LINE_DESC_ANSI), Expr, File, Line);
+				UE_LOGFMT(LogOutputDevice, Error, "Ensure condition failed: {Expr} [File:{File}] [Line: {Line}]", Expr, File, Line);
 			}
 			else
 			{
-				UE_LOG(LogOutputDevice, Warning, TEXT("Ensure condition failed: %hs " FILE_LINE_DESC_ANSI), Expr, File, Line);
+				UE_LOGFMT(LogOutputDevice, Warning, "Ensure condition failed: {Expr} [File:{File}] [Line: {Line}]", Expr, File, Line);
 			}
 #endif
 		}
@@ -642,7 +694,7 @@ FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* Fi
 
 #if PLATFORM_USE_REPORT_ENSURE
 			UE::TUniqueLock Lock(FailDebugMutex);
-			ReportEnsure(ErrorMsg, ProgramCounter);
+			ReportEnsure(*ErrorMsg, ProgramCounter);
 
 			GErrorHist[0] = TEXT('\0');
 			GErrorExceptionDescription[0] = TEXT('\0');
@@ -813,6 +865,28 @@ void UE_COLD UE_DEBUG_SECTION VARARGS UE::Assert::Private::ProcessLowLevelFatalE
 	FDebug::ProcessFatalError(PLATFORM_RETURN_ADDRESS());
 }
 
+void UE_COLD UE_DEBUG_SECTION VARARGS UE::Assert::Private::ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const ANSICHAR* Format, ...)
+{
+	va_list Args;
+	va_start(Args, Format);
+	StaticFailDebugV(TEXT("LowLevelFatalError"), /*Expression*/ "", File, Line, /*bIsEnsure*/ false, PLATFORM_RETURN_ADDRESS(), /*Message*/ nullptr, (const UTF8CHAR*)Format, Args);
+	va_end(Args);
+
+	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
+	FDebug::ProcessFatalError(PLATFORM_RETURN_ADDRESS());
+}
+
+void UE_COLD UE_DEBUG_SECTION VARARGS UE::Assert::Private::ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const UTF8CHAR* Format, ...)
+{
+	va_list Args;
+	va_start(Args, Format);
+	StaticFailDebugV(TEXT("LowLevelFatalError"), /*Expression*/ "", File, Line, /*bIsEnsure*/ false, PLATFORM_RETURN_ADDRESS(), /*Message*/ nullptr, Format, Args);
+	va_end(Args);
+
+	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
+	FDebug::ProcessFatalError(PLATFORM_RETURN_ADDRESS());
+}
+
 UE_AUTORTFM_ALWAYS_OPEN
 void FDebug::DumpStackTraceToLog(const ELogVerbosity::Type LogVerbosity)
 {
@@ -869,18 +943,18 @@ bool UE_COLD UE_DEBUG_SECTION VARARGS CheckVerifyImpl(const ANSICHAR* File, int3
 }
 
 UE_AUTORTFM_ALWAYS_OPEN
-bool UE_COLD UE_DEBUG_SECTION UE::Assert::Private::ExecCheckImplInternal(std::atomic<uint8>& bExecuted, bool bAlways, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr)
+bool UE_COLD UE_DEBUG_SECTION UE::Assert::Private::CheckEnsureFailed(bool bAlways, std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr)
 {
 	if (((bAlways && GEnsureAlwaysEnabled) || bExecuted.load(std::memory_order_relaxed) != GEnsureResetState) && FPlatformMisc::IsEnsureAllowed())
 	{
-		if (bExecuted.exchange(GEnsureResetState, std::memory_order_release) == GEnsureResetState && !bAlways)
+		if (bExecuted.exchange(static_cast<uint8>(GEnsureResetState), std::memory_order_release) == GEnsureResetState && !bAlways)
 		{
 			return false;
 		}
 
 		va_list Args = {};
 		const bool bResult = CheckVerifyImpl(File, Line, PLATFORM_RETURN_ADDRESS(), Expr, TEXT(""), Args);
-		return bResult;
+		return bResult && GEnsureBreakEnabled;
 	}
 
 	return false;
@@ -895,13 +969,13 @@ bool UE_COLD UE_DEBUG_SECTION UE::Assert::Private::CheckEnsureFailed(bool bAlway
 UE_AUTORTFM_ALWAYS_OPEN
 bool UE_COLD UE_DEBUG_SECTION EnsureFailedV(std::atomic<uint8>& bExecuted, const UE::Assert::Private::FStaticEnsureRecord* Ensure, void* ProgramCounter, va_list Args)
 {
-	if (bExecuted.exchange(GEnsureResetState, std::memory_order_release) == GEnsureResetState && !(Ensure->bAlways && GEnsureAlwaysEnabled))
+	if (bExecuted.exchange(static_cast<uint8>(GEnsureResetState), std::memory_order_release) == GEnsureResetState && !(Ensure->bAlways && GEnsureAlwaysEnabled))
 	{
 		return false;
 	}
 
 	const bool bResult = CheckVerifyImpl(Ensure->File, Ensure->Line, ProgramCounter, Ensure->Expression, Ensure->Format, Args);
-	return bResult;
+	return bResult && GEnsureBreakEnabled;
 }
 
 bool UE_COLD UE_DEBUG_SECTION VARARGS UE::Assert::Private::EnsureFailed(std::atomic<uint8>& bExecuted, const FStaticEnsureRecord* Ensure, ...)

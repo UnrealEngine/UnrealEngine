@@ -52,7 +52,7 @@ void FCameraCropSettingsCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 				.OptionsSource(&PresetComboList)
 				.OnGenerateWidget(this, &FCameraCropSettingsCustomization::MakePresetComboWidget)
 				.OnSelectionChanged(this, &FCameraCropSettingsCustomization::OnPresetChanged)
-				.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
+				.IsEnabled(this, &FCameraCropSettingsCustomization::IsPresetEnabled)
 				.ContentPadding(2.f)
 				.Content()
 				[
@@ -95,6 +95,17 @@ TSharedRef<SWidget> FCameraCropSettingsCustomization::MakePresetComboWidget(TSha
 		SNew(STextBlock)
 		.Text(FText::FromString(*InItem))
 		.Font(IDetailLayoutBuilder::GetDetailFont());
+}
+
+bool FCameraCropSettingsCustomization::IsPresetEnabled() const
+{
+	bool bEnabled = false;
+	if (AspectRatioHandle.IsValid())
+	{
+		bEnabled = (AspectRatioHandle->IsEditable() &&
+				FSlateApplication::Get().GetNormalExecutionAttribute().Get());
+	}
+	return bEnabled;
 }
 
 void FCameraCropSettingsCustomization::OnPresetChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo)

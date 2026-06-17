@@ -52,21 +52,12 @@ TMap<FName, AActor*> FAvaEditorPastedActor::BuildPastedActorMap(TConstArrayView<
 			{
 				continue;
 			}
-			TemplateName = PastedActor.GetTemplateActor()->GetFName();
+			TemplateName = *PastedActor.GetTemplateActor()->GetPathName(PastedActor.GetTemplateActor()->GetWorld());
 		}
 		else
 		{
-			// If it comes from a Copy where the Template Actor is invalid, get its name via the Object Path
-			const FString& ActorPath = PastedActor.GetTemplateActor().ToSoftObjectPath().GetSubPathString();
-			int32 FoundIndex;
-			if (ActorPath.FindLastChar(TEXT('.'), FoundIndex))
-			{
-				TemplateName = *ActorPath.RightChop(FoundIndex + 1);
-			}
-			else
-			{
-				TemplateName = *ActorPath;
-			}
+			// If it comes from a Copy where the Template Actor is invalid, get its name via the sub path string
+			TemplateName = *PastedActor.GetTemplateActor().ToSoftObjectPath().GetSubPathString();
 		}
 
 		OutPastedActorMap.Add(TemplateName, Actor);

@@ -5,8 +5,6 @@
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
 #include "Misc/StringBuilder.h"
-#include "Serialization/CompactBinary.h"
-#include "Serialization/CompactBinaryWriter.h"
 #include "String/ParseTokens.h"
 
 namespace UE::DerivedData::Private
@@ -68,22 +66,6 @@ FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Builder, ECacheMethod
 
 bool TryLexFromString(ECacheMethod& OutMethod, FUtf8StringView String) { return Private::MethodFromString(OutMethod, String); }
 bool TryLexFromString(ECacheMethod& OutMethod, FWideStringView String) { return Private::MethodFromString(OutMethod, String); }
-
-FCbWriter& operator<<(FCbWriter& Writer, const ECacheMethod Method)
-{
-	Writer.AddString(WriteToUtf8String<16>(Method));
-	return Writer;
-}
-
-bool LoadFromCompactBinary(FCbFieldView Field, ECacheMethod& OutMethod)
-{
-	if (TryLexFromString(OutMethod, Field.AsString()))
-	{
-		return true;
-	}
-	OutMethod = {};
-	return false;
-}
 
 FCacheMethodFilter FCacheMethodFilter::Parse(const FStringView MethodNames)
 {

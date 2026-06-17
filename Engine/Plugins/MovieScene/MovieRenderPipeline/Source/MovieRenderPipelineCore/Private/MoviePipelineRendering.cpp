@@ -117,14 +117,14 @@ void UMoviePipeline::SetupRenderingPipelineForShot(UMoviePipelineExecutorShot* I
 			// keep the log above as it contains good information to have.
 			if (!CVarMoviePipelineDisableMaxResolutionCheck.GetValueOnGameThread())
 			{
-				UE_LOG(LogMovieRenderPipeline, Error, TEXT("Resolution %dx%d exceeds maximum allowed by GPU (%dx%d). Consider using the HighRes setting and increasing the tile count. If using a tiled render pass that does not use HighRes tiles (such as the Panoramic Pass), set MoviePipeline.DisableMaxResolutionCheck to true to bypass this and allow rendering."), BackbufferResolution.X, BackbufferResolution.Y, MaxResolution, MaxResolution);
+				UE_LOGF(LogMovieRenderPipeline, Error, "Resolution %dx%d exceeds maximum allowed by GPU (%dx%d). Consider using the HighRes setting and increasing the tile count. If using a tiled render pass that does not use HighRes tiles (such as the Panoramic Pass), set MoviePipeline.DisableMaxResolutionCheck to true to bypass this and allow rendering.", BackbufferResolution.X, BackbufferResolution.Y, MaxResolution, MaxResolution);
 				Shutdown(true);
 				return;
 			}
 		}
 		if (BackbufferResolution.X <= 0 || BackbufferResolution.Y <= 0)
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Resolution %dx%d must be greater than zero in both dimensions."), BackbufferResolution.X, BackbufferResolution.Y);
+			UE_LOGF(LogMovieRenderPipeline, Error, "Resolution %dx%d must be greater than zero in both dimensions.", BackbufferResolution.X, BackbufferResolution.Y);
 			Shutdown(true);
 			return;
 		}
@@ -146,7 +146,7 @@ void UMoviePipeline::SetupRenderingPipelineForShot(UMoviePipelineExecutorShot* I
 		NumOutputPasses++;
 	}
 
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Finished setting up rendering for shot. Shot has %d Passes. Total resolution: (%dx%d) Individual tile resolution: (%dx%d). Tile count: (%dx%d)"), NumOutputPasses, TotalResolution.X, TotalResolution.Y, BackbufferResolution.X, BackbufferResolution.Y, BackbufferTileCount.X, BackbufferTileCount.Y);
+	UE_LOGF(LogMovieRenderPipeline, Log, "Finished setting up rendering for shot. Shot has %d Passes. Total resolution: (%dx%d) Individual tile resolution: (%dx%d). Tile count: (%dx%d)", NumOutputPasses, TotalResolution.X, TotalResolution.Y, BackbufferResolution.X, BackbufferResolution.Y, BackbufferTileCount.X, BackbufferTileCount.Y);
 }
 
 void UMoviePipeline::TeardownRenderingPipelineForShot(UMoviePipelineExecutorShot* InShot)
@@ -163,7 +163,7 @@ void UMoviePipeline::TeardownRenderingPipelineForShot(UMoviePipelineExecutorShot
 		// surpasses the upper bound, at which point we don't submit anything more. We could check a whole frame in advance and never submit any temporal samples for
 		// the extra frame, but then this would not work with slow-motion. Instead, we will just comprimise here and only warn if there's multiple frames that are missing.
 		// This is going to be true if you have set up your rendering wrong (and are rendering more than one frame) so it will catch enough of the cases to be worth it.
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Not all frames were fully submitted by the time rendering was torn down! Frames will be missing from output!"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Not all frames were fully submitted by the time rendering was torn down! Frames will be missing from output!");
 	}
 }
 
@@ -330,9 +330,18 @@ void UMoviePipeline::RenderFrame()
 		RenderPass->OnFrameStart();
 	}
 	
-	// If this is the first sample for a new frame, we want to notify the output builder that it should expect data to accumulate for this frame.
+	// If this is the first sample for a new frame, update per-output-frame bookkeeping.
 	if (CachedOutputState.IsFirstTemporalSample())
 	{
+		FRenderTimeStatistics& TimeStats = RenderTimeFrameStatistics.FindOrAdd(CachedOutputState.OutputFrameNumber);
+		TimeStats.StartTime = FDateTime::UtcNow();
+	}
+
+	// Only register expected output once the frame can submit completed data.
+	if (CachedOutputState.IsLastTemporalSample())
+	{
+		CurrentShotRenderedFrameCount++;
+
 		// This happens before any data is queued for this frame.
 		FMoviePipelineMergerOutputFrame& OutputFrame = OutputBuilder->QueueOutputFrame_GameThread(CachedOutputState);
 
@@ -341,9 +350,6 @@ void UMoviePipeline::RenderFrame()
 		{
 			RenderPass->GatherOutputPasses(OutputFrame.ExpectedRenderPasses);
 		}
-
-		FRenderTimeStatistics& TimeStats = RenderTimeFrameStatistics.FindOrAdd(CachedOutputState.OutputFrameNumber);
-		TimeStats.StartTime = FDateTime::UtcNow();
 	}
 
 	// Support for RenderDoc captures of just the MRQ work
@@ -409,7 +415,7 @@ void UMoviePipeline::RenderFrame()
 				{
 					// Temporal Anti-Aliasing isn't supported when using tiled rendering because it relies on having history, and
 					// the tiles use the previous tile as the history which is incorrect. 
-					UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Temporal AntiAliasing is not supported when using tiling!"));
+					UE_LOGF(LogMovieRenderPipeline, Warning, "Temporal AntiAliasing is not supported when using tiling!");
 					AntiAliasingMethod = EAntiAliasingMethod::AAM_None;
 				}
 
@@ -490,7 +496,7 @@ void UMoviePipeline::RenderFrame()
 						(FRHICommandListImmediate& RHICmdList)
 						{
 							RHICmdList.WriteGPUFence(Fence);
-							RHICmdList.SubmitCommandsHint();
+							RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
 						});
 
 					// Switch fences for the next frame (this makes us wait on a different frame than what we just made the signal for)
@@ -521,7 +527,7 @@ void UMoviePipeline::AddFrameToOutputMetadata(const FString& ClipName, const FSt
 {
 	if (FrameOutputState.ShotIndex < 0 || FrameOutputState.ShotIndex >= ActiveShotList.Num())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("ShotIndex %d out of range"), FrameOutputState.ShotIndex);
+		UE_LOGF(LogMovieRenderPipeline, Error, "ShotIndex %d out of range", FrameOutputState.ShotIndex);
 		return;
 	}
 

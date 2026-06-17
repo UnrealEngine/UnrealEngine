@@ -55,6 +55,11 @@ void SRichTextBlock::Construct( const FArguments& InArgs )
 		TextLayoutCache = MakeUnique<FSlateTextBlockLayout>(this, TextStyle, InArgs._TextShapingMethod, InArgs._TextFlowDirection, InArgs._CreateSlateTextLayout, Marshaller.ToSharedRef(), nullptr);
 		TextLayoutCache->SetDebugSourceInfo(TAttribute<FString>::Create(TAttribute<FString>::FGetter::CreateLambda([this]{ return FReflectionMetaData::GetWidgetDebugInfo(this); })));
 		TextLayoutCache->SetTextOverflowPolicy(InArgs._OverflowPolicy.IsSet() ? InArgs._OverflowPolicy : TextStyle.OverflowPolicy);
+		TextLayoutCache->SetFontFacesLoadingPaintPolicy(InArgs._FontFacesLoadingPaintPolicy);
+		if (InArgs._OnAllFontFacesFinishLoading.IsBound())
+		{
+			TextLayoutCache->SetOnAllFontFacesFinishLoading(InArgs._OnAllFontFacesFinishLoading);
+		}
 	}
 
 	SetCanTick(false);
@@ -221,6 +226,14 @@ void SRichTextBlock::SetTextBlockScale(const float NewTextBlockScale)
 	{
 		TextBlockScale = NewTextBlockScale;
 		Invalidate(EInvalidateWidget::Prepass);
+	}
+}
+
+void SRichTextBlock::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
+{
+	if (TextLayoutCache)
+	{
+		TextLayoutCache->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
 	}
 }
 

@@ -4,6 +4,9 @@
 
 #include "CoreTypes.h"
 #include "Templates/SharedPointerFwd.h"
+#include "Containers/SharedString.h"
+#include "Containers/Map.h"
+#include "UnrealType.h"
 
 #define UE_API COREUOBJECT_API
 
@@ -76,6 +79,49 @@ struct FPropertyValueInContainer
 	}
 };
 
+// FPropertyPathNames can have wildcarded container properties (signified by no index provided). 
+// In that case, Value will be set to the first element and Next() will iterate to the next
+class FPropertyPathNameResolver
+{
+public:
+	UE_API explicit FPropertyPathNameResolver(const FPropertyPathName& Path, UObject* Object);
+
+	FPropertyValueInContainer Value;
+	const FPropertyPathName& Path;
+	UObject* const Object;
+	FEditPropertyChain EventChain;
+	TArray<FPropertyValueInContainer> ContainerValues; // all the values of containers
+
+	// returns true if the path was resolvable. In the case of a wildcarded path, returns false when all indices have been visited
+	inline explicit operator bool() const
+	{
+		return !!Value;
+	}
+
+	// in the case of wildcarded paths, Next() will iterate to the next available index in the conatainer(s).
+	UE_API FPropertyPathNameResolver& Next();
+	UE_API bool BuildChangeEvent(TSharedPtr<FPropertyChangedChainEvent>& OutEvent, int32 ChangeType);
+	UE_API void Reset();
+
+private:
+	FPropertyPathNameResolver& Resolve();
+	TArray<TMap<FString, int32>> EventArrayIndices;
+
+	struct FContainerIterator
+	{
+		int32 PathIndex;
+		const FProperty* Property;
+		void* NextContainer;
+		const UStruct* NextStruct;
+		int32 ChainLength;
+		int32 ContainerValuesNum;
+		int32 CurIndex;
+	};
+
+	// stack that holds the current iteration info of wildcard iterators
+	TArray<FContainerIterator> ActiveContainerIterators;
+};
+
 /**
  * Try to resolve the property path to a property value within the object.
  *
@@ -84,19 +130,6 @@ struct FPropertyValueInContainer
  * @return A valid property value reference if resolved, otherwise an invalid reference.
  */
 UE_API FPropertyValueInContainer TryResolvePropertyPath(const FPropertyPathName& Path, UObject* Object);
-
-/**
- * Try to resolve the property path to a property value within the object 
- * and construct an FPropertyChangeChainEvent that can be used to notify changes to the resolved data
- *
- * @param Path The non-empty property path to resolve.
- * @param Object The object representing the root of the property path to resolve.
- * @param ChangeType The change type to assign to the FPropertyChangeChainEvent
- * @param OutEvent The resulting change event
- * @param OutChain The property chain associated with the event
- * @return A valid property value reference if resolved, otherwise an invalid reference.
- */
-UE_API FPropertyValueInContainer TryResolvePropertyPathForChangeEvent(const FPropertyPathName& Path, UObject* Object, uint32 ChangeType, TSharedPtr<FPropertyChangedChainEvent>& OutEvent, FEditPropertyChain& OutChain);
 
 } // UE
 

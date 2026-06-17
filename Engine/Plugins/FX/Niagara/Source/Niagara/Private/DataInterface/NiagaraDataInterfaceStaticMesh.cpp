@@ -31,6 +31,7 @@
 #include "INiagaraEditorOnlyDataUtlities.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraModule.h"
+#include "ScopedTransaction.h"
 #endif
 
 #include "Engine/StaticMeshActor.h"
@@ -463,7 +464,7 @@ namespace NDIStaticMeshLocal
 				else
 				{
 #if DO_CHECK
-					UE_LOG(LogNiagara, Log, TEXT("NiagaraStaticMeshDataInterface used by GPU emitter but does not have SRV access on this platform.  Enable CPU access to fix this issue. System: %s, Mesh: %s"), *GpuInitializeData.SystemFName.ToString(), *GpuInitializeData.StaticMeshFName.ToString());
+					UE_LOGF(LogNiagara, Log, "NiagaraStaticMeshDataInterface used by GPU emitter but does not have SRV access on this platform.  Enable CPU access to fix this issue. System: %ls, Mesh: %ls", *GpuInitializeData.SystemFName.ToString(), *GpuInitializeData.StaticMeshFName.ToString());
 #endif
 					MeshIndexBufferSRV = nullptr;
 				}
@@ -544,7 +545,7 @@ namespace NDIStaticMeshLocal
 			bIsValid = false;
 
 		#if STATS
-			INC_MEMORY_STAT_BY(STAT_NiagaraGPUDataInterfaceMemory, GPUMemoryUsage);
+			DEC_MEMORY_STAT_BY(STAT_NiagaraGPUDataInterfaceMemory, GPUMemoryUsage);
 			GPUMemoryUsage = 0;
 		#endif
 
@@ -725,7 +726,7 @@ namespace NDIStaticMeshLocal
 			int32 MaxSampleLOD = StaticMesh->GetNumLODs() - 1;
 
 			OutLOD = RequestedLOD >= 0 ? RequestedLOD : (StaticMesh->GetNumLODs() + RequestedLOD);
-			OutLOD = FMath::Clamp(CachedLODIdx, MinSampleLOD, MaxSampleLOD);
+			OutLOD = FMath::Clamp(OutLOD, MinSampleLOD, MaxSampleLOD);
 
 			return StaticMesh->GetRenderData()->LODResources.IsValidIndex(OutLOD);
 		}
@@ -875,7 +876,7 @@ namespace NDIStaticMeshLocal
 
 			if (GNiagaraFailStaticMeshDataInterface != 0)
 			{
-				UE_LOG(LogNiagara, Log, TEXT("StaticMesh data interface aborting because \"fx.Niagara.FailStaticMeshDataInterface 1\". Failed InitPerInstanceData - %s"), *Interface->GetFullName());
+				UE_LOGF(LogNiagara, Log, "StaticMesh data interface aborting because \"fx.Niagara.FailStaticMeshDataInterface 1\". Failed InitPerInstanceData - %ls", *Interface->GetFullName());
 				return false;
 			}
 
@@ -884,11 +885,11 @@ namespace NDIStaticMeshLocal
 			// Report missing or inaccessible meshes to the log
 			if (StaticMesh == nullptr)
 			{
-				UE_LOG(LogNiagara, Log, TEXT("StaticMesh data interface has no valid mesh - %s"), *Interface->GetFullName());
+				UE_LOGF(LogNiagara, Log, "StaticMesh data interface has no valid mesh - %ls", *Interface->GetFullName());
 			}
 			else if (StaticMesh->HasValidNaniteData() && !StaticMesh->HasNaniteFallbackMesh(ShaderPlatform))
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("NiagaraStaticMeshDataInterface does not have a fallback mesh. Enable Nanite fallback mesh to fix this issue. System: %s, Mesh: %s"), *GetFullNameSafe(SystemInstance->GetSystem()), *GetFullNameSafe(StaticMesh));
+				UE_LOGF(LogNiagara, Warning, "NiagaraStaticMeshDataInterface does not have a fallback mesh. Enable Nanite fallback mesh to fix this issue. System: %ls, Mesh: %ls", *GetFullNameSafe(SystemInstance->GetSystem()), *GetFullNameSafe(StaticMesh));
 				StaticMesh = nullptr;
 			}
 			else if (!StaticMesh->bAllowCPUAccess)
@@ -898,7 +899,7 @@ namespace NDIStaticMeshLocal
 				{
 					if (!FNiagaraUtilities::AreBufferSRVsAlwaysCreated(GMaxRHIShaderPlatform))
 					{
-						UE_LOG(LogNiagara, Log, TEXT("NiagaraStaticMeshDataInterface used by GPU emitter but does not have SRV access on this platform.  Enable CPU access to fix this issue. System: %s, Mesh: %s"), *GetFullNameSafe(SystemInstance->GetSystem()), *GetFullNameSafe(StaticMesh));
+						UE_LOGF(LogNiagara, Log, "NiagaraStaticMeshDataInterface used by GPU emitter but does not have SRV access on this platform.  Enable CPU access to fix this issue. System: %ls, Mesh: %ls", *GetFullNameSafe(SystemInstance->GetSystem()), *GetFullNameSafe(StaticMesh));
 						StaticMesh = nullptr;
 					}
 				}
@@ -919,7 +920,7 @@ namespace NDIStaticMeshLocal
 					{
 						if (Interface->IsUsedWithCPUScript())
 						{
-							UE_LOG(LogNiagara, Log, TEXT("NiagaraStaticMeshDataInterface used by CPU emitter and does not allow CPU access. System: %s, Mesh: %s"), *GetFullNameSafe(SystemInstance->GetSystem()), *GetFullNameSafe(StaticMesh));
+							UE_LOGF(LogNiagara, Log, "NiagaraStaticMeshDataInterface used by CPU emitter and does not allow CPU access. System: %ls, Mesh: %ls", *GetFullNameSafe(SystemInstance->GetSystem()), *GetFullNameSafe(StaticMesh));
 						}
 						StaticMesh = nullptr;
 					}
@@ -1009,7 +1010,7 @@ namespace NDIStaticMeshLocal
 				{
 					if (NumMeshSockets > TNumericLimits<uint16>::Max())
 					{
-						UE_LOG(LogNiagara, Warning, TEXT("Static Mesh Data Interface '%s' requires more sockets '%d' than we currently support '%d' Mesh '%s' Component '%s'"), *GetFullNameSafe(Interface), NumMeshSockets, TNumericLimits<uint16>::Max(), *GetFullNameSafe(StaticMesh), *GetFullNameSafe(Component));
+						UE_LOGF(LogNiagara, Warning, "Static Mesh Data Interface '%ls' requires more sockets '%d' than we currently support '%d' Mesh '%ls' Component '%ls'", *GetFullNameSafe(Interface), NumMeshSockets, TNumericLimits<uint16>::Max(), *GetFullNameSafe(StaticMesh), *GetFullNameSafe(Component));
 						return false;
 					}
 
@@ -1031,7 +1032,7 @@ namespace NDIStaticMeshLocal
 							const int32 SocketIndex = StaticMesh->Sockets.IndexOfByPredicate([&](const UStaticMeshSocket* Socket) { return Socket->SocketName == FilteredSocketName; });
 							if (SocketIndex == INDEX_NONE)
 							{
-								UE_LOG(LogNiagara, Warning, TEXT("Static Mesh Data Interface '%s' could not find socket '%s' Mesh '%s' Component '%s'"), *GetFullNameSafe(Interface), *FilteredSocketName.ToString(), *GetFullNameSafe(StaticMesh), *GetFullNameSafe(Component));
+								UE_LOGF(LogNiagara, Warning, "Static Mesh Data Interface '%ls' could not find socket '%ls' Mesh '%ls' Component '%ls'", *GetFullNameSafe(Interface), *FilteredSocketName.ToString(), *GetFullNameSafe(StaticMesh), *GetFullNameSafe(Component));
 								continue;
 							}
 							++NumFilteredSockets;
@@ -2643,358 +2644,358 @@ void UNiagaraDataInterfaceStaticMesh::GetVMExternalFunction(const FVMExternalFun
 	// VM Vertex Sampling
 	if (BindingInfo.Name == IsValidVertexName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMIsValidVertex(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMIsValidVertex);
 	}
 	else if (BindingInfo.Name == RandomVertexName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMRandomVertex(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomVertex);
 	}
 	else if (BindingInfo.Name == GetVertexCountName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetVertexCount(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetVertexCount);
 	}
 	//else if (BindingInfo.Name == IsValidFilteredVertexName)
 	//{
-	//	OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMIsValidFilteredVertex(Context); });
+	//	OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMIsValidFilteredVertex);
 	//}
 	//else if (BindingInfo.Name == RandomFilteredVertexName)
 	//{
-	//	OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMRandomFilteredVertexAt(Context); });
+	//	OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomFilteredVertexAt);
 	//}
 	//else if (BindingInfo.Name == GetFilteredVertexCountName)
 	//{
-	//	OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetFilteredVertexCount(Context); });
+	//	OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetFilteredVertexCount);
 	//}
 	//else if (BindingInfo.Name == GetFilteredVertexAtName)
 	//{
-	//	OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetFilteredVertexAt(Context); });
+	//	OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetFilteredVertexAt);
 	//}
 	else if (BindingInfo.Name == GetVertexName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetVertex<FNDITransformHandlerNoop>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetVertex<FNDITransformHandlerNoop>);
 	}
 	else if (BindingInfo.Name == GetVertexWSName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetVertex<FNDITransformHandler>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetVertex<FNDITransformHandler>);
 	}
 	else if (BindingInfo.Name == GetVertexWSInterpolatedName)
 	{
-		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetVertexInterpolated<FNDITransformHandler>);
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetVertexInterpolated<FNDITransformHandler>);
 	}
 	else if (BindingInfo.Name == GetVertexColorName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetVertexColor(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetVertexColor);
 	}
 	else if (BindingInfo.Name == GetVertexUVName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetVertexUV(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetVertexUV);
 	}
 
 	//////////////////////////////////////////////////////////////////////////
 	// VM Triangle Sampling
 	else if (BindingInfo.Name == IsValidTriangleName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMIsValidTriangle(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMIsValidTriangle);
 	}
 	else if (BindingInfo.Name == RandomTriangleName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMRandomTriangle<FNDIRandomHelper>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomTriangle<FNDIRandomHelper>);
 	}
 	else if (BindingInfo.Name == GetTriangleCountName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriangleCount(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriangleCount);
 	}
 	else if (BindingInfo.Name == IsValidFilteredTriangleName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMIsValidFilteredTriangle(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMIsValidFilteredTriangle);
 	}
 	else if (BindingInfo.Name == RandomFilteredTriangleName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMRandomFilteredTriangle(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomFilteredTriangle);
 	}
 	else if (BindingInfo.Name == GetFilteredTriangleCountName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetFilteredTriangleCount(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetFilteredTriangleCount);
 	}
 	else if (BindingInfo.Name == GetFilteredTriangleAtName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetFilteredTriangleAt(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetFilteredTriangleAt);
 	}
 	else if (BindingInfo.Name == IsValidUnfilteredTriangleName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMIsValidUnfilteredTriangle(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMIsValidUnfilteredTriangle);
 	}
 	else if (BindingInfo.Name == RandomUnfilteredTriangleName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMRandomUnfilteredTriangle(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomUnfilteredTriangle);
 	}
 	else if (BindingInfo.Name == GetUnfilteredTriangleCountName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetUnfilteredTriangleCount(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetUnfilteredTriangleCount);
 	}
 	else if (BindingInfo.Name == GetUnfilteredTriangleAtName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetUnfilteredTriangleAt(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetUnfilteredTriangleAt);
 	}
 	else if (BindingInfo.Name == GetTriangleName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriangle<FNDITransformHandlerNoop>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriangle<FNDITransformHandlerNoop>);
 	}
 	else if (BindingInfo.Name == GetTriangleWSName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriangle<FNDITransformHandler>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriangle<FNDITransformHandler>);
 	}
 	else if (BindingInfo.Name == GetTriangleWSInterpolatedName)
 	{
-		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriangleInterpolated<FNDITransformHandler>);
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriangleInterpolated<FNDITransformHandler>);
 	}
 	else if (BindingInfo.Name == GetTriangleColorName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriangleColor(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriangleColor);
 	}
 	else if (BindingInfo.Name == GetTriangleUVName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriangleUV(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriangleUV);
 	}
 	else if (BindingInfo.Name == GetTriangleIndicesName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriangleIndices(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriangleIndices);
 	}
 
 	//////////////////////////////////////////////////////////////////////////
 	// Socket Functions
 	else if (BindingInfo.Name == GetSocketCountName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetSocketCount(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetSocketCount);
 	}
 	else if (BindingInfo.Name == GetFilteredSocketCountName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetFilteredSocketCount(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetFilteredSocketCount);
 	}
 	else if (BindingInfo.Name == GetUnfilteredSocketCountName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetUnfilteredSocketCount(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetUnfilteredSocketCount);
 	}
 	else if (BindingInfo.Name == RandomSocketName)
 	{
-		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomSocket);
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomSocket);
 	}
 	else if (BindingInfo.Name == RandomFilteredSocketName)
 	{
-		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomFilteredSocket);
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomFilteredSocket);
 	}
 	else if (BindingInfo.Name == RandomUnfilteredSocketName)
 	{
-		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomUnfilteredSocket);
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomUnfilteredSocket);
 	}
 	else if (BindingInfo.Name == GetSocketTransformName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetSocketTransform<FNDITransformHandlerNoop>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetSocketTransform<FNDITransformHandlerNoop>);
 	}
 	else if (BindingInfo.Name == GetSocketTransformWSName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetSocketTransform<FNDITransformHandler>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetSocketTransform<FNDITransformHandler>);
 	}
 	else if (BindingInfo.Name == GetSocketTransformWSInterpolatedName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetSocketTransformInterpolated<FNDITransformHandler>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetSocketTransformInterpolated<FNDITransformHandler>);
 	}
 	else if (BindingInfo.Name == GetFilteredSocketTransformName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetFilteredSocketTransform<FNDITransformHandlerNoop>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetFilteredSocketTransform<FNDITransformHandlerNoop>);
 	}
 	else if (BindingInfo.Name == GetFilteredSocketTransformWSName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetFilteredSocketTransform<FNDITransformHandler>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetFilteredSocketTransform<FNDITransformHandler>);
 	}
 	else if (BindingInfo.Name == GetFilteredSocketTransformWSInterpolatedName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetFilteredSocketTransformInterpolated<FNDITransformHandler>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetFilteredSocketTransformInterpolated<FNDITransformHandler>);
 	}
 	else if (BindingInfo.Name == GetUnfilteredSocketTransformName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetUnfilteredSocketTransform<FNDITransformHandlerNoop>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetUnfilteredSocketTransform<FNDITransformHandlerNoop>);
 	}
 	else if (BindingInfo.Name == GetUnfilteredSocketTransformWSName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetUnfilteredSocketTransform<FNDITransformHandler>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetUnfilteredSocketTransform<FNDITransformHandler>);
 	}
 	else if (BindingInfo.Name == GetUnfilteredSocketTransformWSInterpolatedName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetUnfilteredSocketTransformInterpolated<FNDITransformHandler>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetUnfilteredSocketTransformInterpolated<FNDITransformHandler>);
 	}
 	else if (BindingInfo.Name == GetFilteredSocketName)
 	{
-		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetFilteredSocket);
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetFilteredSocket);
 	}
 	else if (BindingInfo.Name == GetUnfilteredSocketName)
 	{
-		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetUnfilteredSocket);
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetUnfilteredSocket);
 	}
 
 	//////////////////////////////////////////////////////////////////////////
 	// Section functions
 	else if (BindingInfo.Name == IsValidSectionName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMIsValidSection(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMIsValidSection);
 	}
 	else if (BindingInfo.Name == GetSectionTriangleCountName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetSectionTriangleCount(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetSectionTriangleCount);
 	}
 	else if (BindingInfo.Name == RandomSectionTriangleName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMRandomSectionTriangle<FNDIRandomHelper>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomSectionTriangle<FNDIRandomHelper>);
 	}
 	else if (BindingInfo.Name == GetSectionTriangleAtName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetSectionTriangleAt(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetSectionTriangleAt);
 	}
 	else if (BindingInfo.Name == GetFilteredSectionAtName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetFilteredSectionAt(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetFilteredSectionAt);
 	}
 	else if (BindingInfo.Name == GetUnfilteredSectionAtName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetUnfilteredSectionAt(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetUnfilteredSectionAt);
 	}
 	else if (BindingInfo.Name == GetSectionCountName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetSectionCount(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetSectionCount);
 	}
 	else if (BindingInfo.Name == GetFilteredSectionCountName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetFilteredSectionCount(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetFilteredSectionCount);
 	}
 	else if (BindingInfo.Name == GetUnfilteredSectionCountName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetUnfilteredSectionCount(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetUnfilteredSectionCount);
 	}
 	else if (BindingInfo.Name == RandomSectionName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMRandomSection<FNDIRandomHelper>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomSection<FNDIRandomHelper>);
 	}
 	else if (BindingInfo.Name == RandomFilteredSectionName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMRandomFilteredSection<FNDIRandomHelper>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomFilteredSection<FNDIRandomHelper>);
 	}
 	else if (BindingInfo.Name == RandomUnfilteredSectionName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMRandomUnfilteredSection(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomUnfilteredSection);
 	}
 
 	//////////////////////////////////////////////////////////////////////////
 	// VM Misc Functions
 	else if (BindingInfo.Name == IsValidName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMIsValid(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMIsValid);
 	}
 	else if (BindingInfo.Name == GetPreSkinnedLocalBoundsName)
 	{
-		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetPreSkinnedLocalBounds);
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetPreSkinnedLocalBounds);
 	}
 	else if (BindingInfo.Name == GetMeshBoundsName)
 	{
-		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetMeshBounds<true>);
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetMeshBounds<true>);
 	}
 	else if (BindingInfo.Name == GetMeshBoundsWSName)
 	{
-		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetMeshBounds<false>);
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetMeshBounds<false>);
 	}
 	else if (BindingInfo.Name == GetLocalToWorldName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetLocalToWorld(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetLocalToWorld);
 	}
 	else if (BindingInfo.Name == GetLocalToWorldInverseTransposedName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetLocalToWorldInverseTransposed(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetLocalToWorldInverseTransposed);
 	}
 	else if (BindingInfo.Name == GetWorldVelocityName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetWorldVelocity(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetWorldVelocity);
 	}
 	else if (BindingInfo.Name == GetInstanceIndexName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetInstanceIndex(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetInstanceIndex);
 	}
 	else if (BindingInfo.Name == SetInstanceIndexName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMSetInstanceIndex(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMSetInstanceIndex);
 	}
 
 	//////////////////////////////////////////////////////////////////////////
 	// VM UV mapping functions
 	else if (BindingInfo.Name == GetTriangleCoordAtUVName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriangleCoordAtUV(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriangleCoordAtUV);
 	}
 	else if (BindingInfo.Name == GetTriangleCoordInAabbName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriangleCoordInAabb(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriangleCoordInAabb);
 	}
 	else if (BindingInfo.Name == BuildUvMappingName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMBuildUvMapping(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMBuildUvMapping);
 	}
 
 	//////////////////////////////////////////////////////////////////////////
 	// Deprecated Functions
 	else if (BindingInfo.Name == Deprecated_GetTriColorName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriangleColor(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriangleColor);
 	}
 	else if (BindingInfo.Name == Deprecated_GetTriUVName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriangleUV(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriangleUV);
 	}
 	// Custom VM bindings
 	else if (BindingInfo.Name == Deprecated_RandomSectionName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMRandomFilteredSection<FNDIRandomHelperFromStream>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomFilteredSection<FNDIRandomHelperFromStream>);
 	}
 	else if (BindingInfo.Name == Deprecated_RandomTriCoordName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMRandomTriangle<FNDIRandomHelperFromStream>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomTriangle<FNDIRandomHelperFromStream>);
 	}
 	else if (BindingInfo.Name == Deprecated_RandomTriCoordOnSectionName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMRandomSectionTriangle<FNDIRandomHelperFromStream>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMRandomSectionTriangle<FNDIRandomHelperFromStream>);
 	}
 	else if (BindingInfo.Name == Deprecated_GetVertexPositionName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetVertexPosition_Deprecated<FNDITransformHandlerNoop>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetVertexPosition_Deprecated<FNDITransformHandlerNoop>);
 	}
 	else if (BindingInfo.Name == Deprecated_GetVertexPositionWSName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetVertexPosition_Deprecated<FNDITransformHandler>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetVertexPosition_Deprecated<FNDITransformHandler>);
 	}
 	else if (BindingInfo.Name == Deprecated_GetTriPositionName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriPosition_Deprecated<FNDITransformHandlerNoop>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriPosition_Deprecated<FNDITransformHandlerNoop>);
 	}
 	else if (BindingInfo.Name == Deprecated_GetTriPositionWSName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriPosition_Deprecated<FNDITransformHandler>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriPosition_Deprecated<FNDITransformHandler>);
 	}
 	else if (BindingInfo.Name == Deprecated_GetTriTangentsName)
 	{	
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriangleTangentBasis_Deprecated<FNDITransformHandlerNoop>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriangleTangentBasis_Deprecated<FNDITransformHandlerNoop>);
 	}
 	else if (BindingInfo.Name == Deprecated_GetTriTangentsWSName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriangleTangentBasis_Deprecated<FNDITransformHandler>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriangleTangentBasis_Deprecated<FNDITransformHandler>);
 	}
 	else if (BindingInfo.Name == Deprecated_GetTriNormalName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriangleNormal_Deprecated<FNDITransformHandlerNoop>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriangleNormal_Deprecated<FNDITransformHandlerNoop>);
 	}
 	else if (BindingInfo.Name == Deprecated_GetTriNormalWSName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriangleNormal_Deprecated<FNDITransformHandler>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriangleNormal_Deprecated<FNDITransformHandler>);
 	}
 	else if (BindingInfo.Name == Deprecated_GetTriPositionAndVelocityWSName)
 	{
-	OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetTriPositionAndVelocity_Deprecated<FNDITransformHandler>(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceStaticMesh::VMGetTriPositionAndVelocity_Deprecated<FNDITransformHandler>);
 	}
 }
 
@@ -3414,6 +3415,23 @@ void UNiagaraDataInterfaceStaticMesh::GetFeedback(UNiagaraSystem* Asset, UNiagar
 		OutWarnings.Add(NoMeshAssignedError);
 	}
 
+	if (SourceMode == ENDIStaticMesh_SourceMode::Default && DefaultMesh != nullptr)
+	{
+		OutWarnings.Emplace(
+			LOCTEXT("DefaultSourceAndDefaultMesh", "Default Mesh is set but Source Mode is set to Default.  Verify you have not left it set incorrectly to avoid unused meshes being referenced."),
+			LOCTEXT("DefaultSourceAndDefaultMeshSummary", "Potentially unused Default Mesh set!"),
+			FNiagaraDataInterfaceFix::CreateLambda(
+				[this]()
+				{
+					FScopedTransaction ST(LOCTEXT("ClearDefaultMesh", "Clear Default Mesh"));
+					Modify();
+					DefaultMesh = nullptr;
+					return true;
+				}
+			)
+		);
+	}
+
 	if (GetDefault<UNiagaraSettings>()->NDIStaticMesh_AllowDistanceFields == false)
 	{
 		auto GenerateWarnings = 
@@ -3530,8 +3548,8 @@ void UNiagaraDataInterfaceStaticMesh::BindSourceDelegates()
 	}
 	else if (SourceComponent.IsValid())
 	{
-		UE_CLOG(!UObjectBaseUtility::IsGarbageEliminationEnabled(),
-			LogNiagara, Warning, TEXT("%s: Unable to bind OnEndPlay for actor-less source component %s, this may extend the lifetime of the component"),
+		UE_CLOGF(!UObjectBaseUtility::IsGarbageEliminationEnabled(),
+			LogNiagara, Warning, "%ls: Unable to bind OnEndPlay for actor-less source component %ls, this may extend the lifetime of the component",
 			*GetFullName(), *SourceComponent->GetPathName());
 	}
 }
@@ -3604,8 +3622,8 @@ void UNiagaraDataInterfaceStaticMesh::VMGetMeshBounds(FVectorVMExternalFunctionC
 	const FBox MeshBounds(StaticMeshHelper.InstanceData->PreSkinnedLocalBoundsCenter - StaticMeshHelper.InstanceData->PreSkinnedLocalBoundsExtents, StaticMeshHelper.InstanceData->PreSkinnedLocalBoundsCenter + StaticMeshHelper.InstanceData->PreSkinnedLocalBoundsExtents);
 	const FBox WorldBounds = MeshBounds.TransformBy(StaticMeshHelper.InstanceData->Transform);
 
-	const FVector3f Center = bLocalSpace ? FVector3f(MeshBounds.GetCenter())  : FVector3f(WorldBounds.GetCenter());
-	const FVector3f HalfExtents = FVector3f(WorldBounds.GetExtent());
+	const FVector3f Center = bLocalSpace ? FVector3f(MeshBounds.GetCenter()) : FVector3f(WorldBounds.GetCenter());
+	const FVector3f HalfExtents = bLocalSpace ? FVector3f(MeshBounds.GetExtent()) : FVector3f(WorldBounds.GetExtent());
 	const FVector3f Extents = HalfExtents * 2.0f;
 	const FVector3f ExtentsMin = Center - HalfExtents;
 	const FVector3f ExtentsMax = Center + HalfExtents;

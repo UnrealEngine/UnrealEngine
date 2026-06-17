@@ -21,7 +21,7 @@ TSharedPtr<FDisplayClusterWarpBlend, ESPMode::ThreadSafe> FDisplayClusterWarpBle
 		return MPCDIRegionLoader.CreateWarpBlendInterface();
 	}
 
-	UE_LOG(LogDisplayClusterWarpBlend, Error, TEXT("Can't load region '%s' buffer '%s' from mpcdi file '%s'"), *InConstructParameters.RegionId, *InConstructParameters.BufferId, *InConstructParameters.MPCDIFileName);
+	UE_LOGF(LogDisplayClusterWarpBlend, Error, "Can't load region '%ls' buffer '%ls' from mpcdi file '%ls'", *InConstructParameters.RegionId, *InConstructParameters.BufferId, *InConstructParameters.MPCDIFileName);
 
 	return nullptr;
 }
@@ -34,7 +34,7 @@ bool FDisplayClusterWarpBlendLoader_MPCDI::ReadMPCDFileStructure(const FString& 
 		return FileLoader->ReadMPCDFileStructure(OutMPCDIFileStructure);
 	}
 
-	UE_LOG(LogDisplayClusterWarpBlend, Error, TEXT("Can't load MPCDI file structure from mpcdi file '%s'"), *InMPCDIFileName);
+	UE_LOGF(LogDisplayClusterWarpBlend, Error, "Can't load MPCDI file structure from mpcdi file '%ls'", *InMPCDIFileName);
 
 	return false;
 }
@@ -64,7 +64,7 @@ TSharedPtr<FDisplayClusterWarpBlend, ESPMode::ThreadSafe> FDisplayClusterWarpBle
 		return RegionLoader.CreateWarpBlendInterface();
 	}
 
-	UE_LOG(LogDisplayClusterWarpBlend, Error, TEXT("Can't load PFM file '%s'"), *InConstructParameters.PFMFileName);
+	UE_LOGF(LogDisplayClusterWarpBlend, Error, "Can't load PFM file '%ls'", *InConstructParameters.PFMFileName);
 
 	return nullptr;
 }

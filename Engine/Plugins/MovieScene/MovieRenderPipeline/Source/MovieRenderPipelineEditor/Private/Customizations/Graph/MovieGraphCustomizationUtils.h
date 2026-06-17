@@ -14,4 +14,7 @@ namespace UE::MovieRenderPipelineEditor::Private
 	 * the name of the graph) is added under the given category.
 	 */
 	void AddVariableAssignments(TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, IDetailCategoryBuilder& InCategory, IDetailLayoutBuilder* InDetailBuilder);
+
+	/** Adds the Naming Tokens token autocomplete widget to the given property row. */
+	void AddTokenAutocompleteToPropertyRow(IDetailPropertyRow* InPropertyRow);
 }

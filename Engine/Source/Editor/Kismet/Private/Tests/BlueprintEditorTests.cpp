@@ -173,19 +173,19 @@ namespace BlueprintEditorPromotionUtils
 		FKismetEditorUtilities::CompileBlueprint(InBlueprint, EBlueprintCompileOptions::SkipGarbageCollection);
 		if (InBlueprint->Status == EBlueprintStatus::BS_UpToDate)
 		{
-			UE_LOG(LogBlueprintEditorPromotionTests, Display, TEXT("Blueprint compiled successfully (%s)"), *InBlueprint->GetName());
+			UE_LOGF(LogBlueprintEditorPromotionTests, Display, "Blueprint compiled successfully (%ls)", *InBlueprint->GetName());
 		}
 		else if (InBlueprint->Status == EBlueprintStatus::BS_UpToDateWithWarnings)
 		{
-			UE_LOG(LogBlueprintEditorPromotionTests, Display, TEXT("Blueprint compiled successfully with warnings(%s)"), *InBlueprint->GetName());
+			UE_LOGF(LogBlueprintEditorPromotionTests, Display, "Blueprint compiled successfully with warnings(%ls)", *InBlueprint->GetName());
 		}
 		else if (InBlueprint->Status == EBlueprintStatus::BS_Error)
 		{
-			UE_LOG(LogBlueprintEditorPromotionTests, Display, TEXT("Blueprint failed to compile (%s)"), *InBlueprint->GetName());
+			UE_LOGF(LogBlueprintEditorPromotionTests, Display, "Blueprint failed to compile (%ls)", *InBlueprint->GetName());
 		}
 		else
 		{
-			UE_LOG(LogBlueprintEditorPromotionTests, Error, TEXT("Blueprint is in an unexpected state after compiling (%s)"), *InBlueprint->GetName());
+			UE_LOGF(LogBlueprintEditorPromotionTests, Error, "Blueprint is in an unexpected state after compiling (%ls)", *InBlueprint->GetName());
 		}
 	}
 
@@ -400,7 +400,7 @@ namespace BlueprintEditorPromotionUtils
 		}
 		else
 		{
-			UE_LOG(LogBlueprintEditorPromotionTests, Error, TEXT("Could not connect pins %s and %s "), *PinAName.ToString(), *PinBName.ToString());
+			UE_LOGF(LogBlueprintEditorPromotionTests, Error, "Could not connect pins %ls and %ls ", *PinAName.ToString(), *PinBName.ToString());
 		}
 	}
 	

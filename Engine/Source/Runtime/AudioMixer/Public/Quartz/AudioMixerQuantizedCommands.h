@@ -13,7 +13,7 @@ namespace Audio
 		AUDIOMIXER_API FQuantizedPlayCommand();
 
 		// dtor
-		~FQuantizedPlayCommand() {}
+		~FQuantizedPlayCommand() = default;
 
 		AUDIOMIXER_API virtual TSharedPtr<IQuartzQuantizedCommand> GetDeepCopyOfDerivedObject() const override;
 

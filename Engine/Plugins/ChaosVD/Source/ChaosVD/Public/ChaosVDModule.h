@@ -9,12 +9,16 @@
 #include "Misc/Guid.h"
 
 class SWidget;
-class FChaosVDTraceManager;
 class FChaosVDEngine;
 class SChaosVDMainTab;
 class SDockTab;
 class FSpawnTabArgs;
 struct FGuid;
+
+namespace UE::TraceBasedDebuggers
+{
+class FTraceSessionsManager;
+}
 
 /** Main module class for the Chaos Visual Debugger editor */
 DECLARE_LOG_CATEGORY_EXTERN(LogChaosVDEditor, Log, VeryVerbose);
@@ -31,7 +35,16 @@ public:
 	virtual void ShutdownModule() override;
 
 	/** Returns the Trace manager instance used by CVD */
-	TSharedPtr<FChaosVDTraceManager>& GetTraceManager() { return ChaosVDTraceManager; }
+	TSharedPtr<UE::TraceBasedDebuggers::FTraceSessionsManager>& GetTraceSessionsManager()
+	{
+		return ChaosVDTraceManager;
+	}
+
+	UE_DEPRECATED(5.8, "Use GetTraceSessionsManager")
+	TSharedPtr<class FChaosVDTraceManager> GetTraceManager()
+	{
+		return nullptr;
+	}
 
 	/** Spawns a new instance of CVD */
 	void SpawnCVDTab();
@@ -61,7 +74,7 @@ private:
 
 	TMap<FGuid, TWeakPtr<SDockTab>> ActiveCVDTabs;
 
-	TSharedPtr<FChaosVDTraceManager> ChaosVDTraceManager;
+	TSharedPtr<UE::TraceBasedDebuggers::FTraceSessionsManager> ChaosVDTraceManager;
 
 	static FString ChaosVisualDebuggerProgramName;
 

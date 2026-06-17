@@ -111,7 +111,7 @@ struct FTaskParams
 
 struct ITaskContext
 {
-	virtual ~ITaskContext() {}
+	virtual ~ITaskContext() = default;
 };
 
 template<typename TaskType>

@@ -47,9 +47,9 @@ bool SkeletalMeshHalfEdgeBufferAccessor::IsHalfEdgeRequired(TSoftObjectPtr<UObje
 	// Ideally we want to load the asset and check it directly but loading isn't safe here
 	// because this function can be called from worker threads during load/build.
 	
-	UE_LOG(LogSkeletalMeshHalfEdgeBufferAccessor, Warning,
-		TEXT("Unable to determine if Skeletal Mesh Half Edge data is required for Asset %s, default to required. "
-	   "Resaving the asset may help avoid building half edge data unnecessarily"), *InAssetSoftPtr.ToString());
+	UE_LOGF(LogSkeletalMeshHalfEdgeBufferAccessor, Warning,
+		"Unable to determine if Skeletal Mesh Half Edge data is required for Asset %ls, default to required. "
+	   "Resaving the asset may help avoid building half edge data unnecessarily", *InAssetSoftPtr.ToString());
 	
 	return true;
 

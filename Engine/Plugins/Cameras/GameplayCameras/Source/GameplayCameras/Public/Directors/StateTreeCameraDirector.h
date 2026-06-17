@@ -24,14 +24,14 @@ protected:
 
 	// UCameraDirector interface.
 	virtual FCameraDirectorEvaluatorPtr OnBuildEvaluator(FCameraDirectorEvaluatorBuilder& Builder) const override;
-	virtual void OnBuildCameraDirector(UE::Cameras::FCameraBuildLog& BuildLog) override;
+	virtual void OnBuildCameraDirector(UE::Cameras::FCameraBuildContext& BuildContext) override;
 	virtual void OnGatherRigUsageInfo(FCameraDirectorRigUsageInfo& UsageInfo) const override;
 	virtual void OnExtendAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 
 public:
 
 	/** The StateTree to execute. Must have been created with the CameraDirectorStateTreeSchema. */
-	UPROPERTY(EditAnywhere, Category="StateTree",
+	UPROPERTY(EditAnywhere, Category="StateTree", DisplayName="State Tree",
 			meta=(Schema="/Script/GameplayCameras.CameraDirectorStateTreeSchema"))
 	FStateTreeReference StateTreeReference;
 };

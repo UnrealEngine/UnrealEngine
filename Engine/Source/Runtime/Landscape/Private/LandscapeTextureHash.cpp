@@ -82,7 +82,7 @@ uint64 ULandscapeTextureHash::CalculateTextureHash64(UTexture2D* LandscapeTextur
 	}
 	else
 	{
-		UE_LOG(LogLandscape, Warning, TEXT("Could not calculate the texture hash for landscape texture '%s' because the texture could not be locked (it may be corrupt or being modified incorrectly)"), *LandscapeTexture->GetName());
+		UE_LOGF(LogLandscape, Warning, "Could not calculate the texture hash for landscape texture '%ls' because the texture could not be locked (it may be corrupt or being modified incorrectly)", *LandscapeTexture->GetName());
 		Hash = 0;
 		bOutHashIsValid = false;
 	}
@@ -122,7 +122,7 @@ uint64 ULandscapeTextureHash::CalculateTextureHash64(const FColor* Mip0Data, int
 			}
 			break;
 		default:
-			checkf(false, TEXT("TextureType is invalid: %d"), TextureType);
+			checkf(false, TEXT("TextureType is invalid: %d"), EnumToUnderlyingType(TextureType));
 			break;
 	}
 
@@ -222,7 +222,7 @@ bool ULandscapeTextureHash::DoesTextureDataChangeExceedThreshold(
 			}
 			break;
 		default:
-			checkf(false, TEXT("TextureType is invalid: %d"), TextureType);
+			checkf(false, TEXT("TextureType is invalid: %d"), EnumToUnderlyingType(TextureType));
 			break;
 	}
 

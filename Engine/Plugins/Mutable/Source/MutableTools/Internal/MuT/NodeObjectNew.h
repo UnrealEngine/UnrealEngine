@@ -16,6 +16,7 @@
 
 namespace UE::Mutable::Private
 {
+	class NodeModifier;
 
 	//! Node that creates a new object by setting its levels-of-detail and its children.
 	class NodeObjectNew : public NodeObject
@@ -38,12 +39,7 @@ namespace UE::Mutable::Private
 		TArray<Ptr<NodeObject>> Children;
 
 		/** Extension data attached to this object. */
-		struct FNamedExtensionDataNode
-		{
-			Ptr<NodeExtensionData> Node;
-			FString Name;
-		};
-		TArray<FNamedExtensionDataNode> ExtensionDataNodes;
+		TArray<Ptr<NodeExtensionData>> ExtensionDataNodes;
 
 		/** States defined in this object. */
 		TArray<FObjectState> States;
@@ -83,12 +79,12 @@ namespace UE::Mutable::Private
 			uint8 NumExtraLODsToBuildAfterFirstLOD);
 
 		//! Connect a node that produces ExtensionData to be added to the final Instance, and provide a name to associate with the data
-		UE_API void AddExtensionDataNode(Ptr<NodeExtensionData> Node, const FString& Name);
+		UE_API void AddExtensionDataNode(Ptr<NodeExtensionData> Node);
 
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeObjectNew() {}
+		~NodeObjectNew() = default;
 
 	private:
 

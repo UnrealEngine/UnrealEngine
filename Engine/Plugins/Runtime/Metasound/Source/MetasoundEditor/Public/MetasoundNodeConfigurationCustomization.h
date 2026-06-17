@@ -14,10 +14,10 @@ class UMetasoundEditorGraphNode;
 
 namespace Metasound::Editor
 {
-	class FMetaSoundNodeConfigurationDataDetails : public FInstancedStructDataDetails
+	class FMetaSoundNodeConfigurationCustomization : public FInstancedStructDataDetails
 	{
 	public:
-		FMetaSoundNodeConfigurationDataDetails(TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode)
+		FMetaSoundNodeConfigurationCustomization(TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode)
 			: FInstancedStructDataDetails(InStructProperty)
 			, GraphNode(InNode)
 		{
@@ -30,6 +30,8 @@ namespace Metasound::Editor
 
 		TWeakObjectPtr<UMetasoundEditorGraphNode> GraphNode;
 	};
+	
+	using FMetaSoundNodeConfigurationDataDetails UE_DEPRECATED(5.8, "FMetaSoundNodeConfigurationDataDetails has been renamed. Use FMetaSoundNodeConfigurationCustomization instead") = FMetaSoundNodeConfigurationCustomization;
 } // namespace Metasound::Editor
 
 #undef UE_API

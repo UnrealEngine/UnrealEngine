@@ -2,6 +2,7 @@
 
 namespace UnrealBuildTool.Rules
 {
+	[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 	public class SequenceRecorder : ModuleRules
 	{
 		public SequenceRecorder(ReadOnlyTargetRules Target) : base(Target)
@@ -11,6 +12,7 @@ namespace UnrealBuildTool.Rules
 				{
 					"TimeManagement",
                     "SerializedRecorderInterface",
+					"SequenceRuntimeRecorder"
 
                 }
             );

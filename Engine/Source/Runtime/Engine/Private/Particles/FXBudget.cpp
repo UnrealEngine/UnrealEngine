@@ -192,10 +192,10 @@ public:
 		{
 			if (CSVProfiler->IsCapturing() && FParticlePerfStats::GetCSVStatsEnabled())
 			{
-				static FName GTUsageStat(TEXT("Budget/GT"));
-				static FName GTCNCUsageStat(TEXT("Budget/GTCNC"));
-				static FName RTUsageStat(TEXT("Budget/RT"));
-				static FName AdjustedUsageStat(TEXT("Budget/Adjusted"));
+				static FName GTUsageStat("Budget/GT");
+				static FName GTCNCUsageStat("Budget/GTCNC");
+				static FName RTUsageStat("Budget/RT");
+				static FName AdjustedUsageStat("Budget/Adjusted");
 
 				const FFXTimeData& Usage = FFXBudget::GetUsage();
 				float WorstAdjusted = FFXBudget::GetWorstAdjustedUsage();

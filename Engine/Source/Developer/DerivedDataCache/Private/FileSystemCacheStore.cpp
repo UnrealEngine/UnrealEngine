@@ -4,6 +4,7 @@
 #include "Algo/AllOf.h"
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
+#include "Algo/NoneOf.h"
 #include "Algo/StableSort.h"
 #include "Algo/Transform.h"
 #include "Async/Async.h"
@@ -20,7 +21,6 @@
 #include "DerivedDataChunk.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataValue.h"
-#include "Features/IModularFeatures.h"
 #include "HAL/Event.h"
 #include "HAL/FileManager.h"
 #include "HAL/Thread.h"
@@ -219,7 +219,10 @@ struct FFileSystemCacheStoreMaintainerParams
 class FFileSystemCacheStoreMaintainer final : public ICacheStoreMaintainer
 {
 public:
-	FFileSystemCacheStoreMaintainer(const FFileSystemCacheStoreMaintainerParams& Params, FStringView CachePath);
+	FFileSystemCacheStoreMaintainer(
+		const FFileSystemCacheStoreMaintainerParams& Params,
+		FStringView CachePath,
+		ICacheStoreOwner& Owner);
 	~FFileSystemCacheStoreMaintainer();
 
 	bool IsIdle() const final { return bIdle; }
@@ -252,6 +255,7 @@ private:
 	struct FRoot;
 	struct FLegacyRoot;
 
+	ICacheStoreOwner& StoreOwner;
 	FFileSystemCacheStoreMaintainerParams Params;
 	/** Path to the root of the cache store. */
 	FString CachePath;
@@ -276,13 +280,13 @@ private:
 
 	IFileManager& FileManager = IFileManager::Get();
 
-	mutable FManualResetEvent IdleEvent;
-	FEventRef WaitEvent;
-	FThread Thread;
-
 	TArray<TUniquePtr<FRoot>> Roots;
 	TUniquePtr<FLegacyRoot> LegacyRoot;
 	FRandomStream Random{uint32(RandFromGuid())};
+
+	mutable FManualResetEvent IdleEvent;
+	FEventRef WaitEvent;
+	FThread Thread;
 
 	static constexpr double MaxScanFrequencyDays = 365.0;
 };
@@ -332,8 +336,10 @@ struct FFileSystemCacheStoreMaintainer::FLegacyRoot
 
 FFileSystemCacheStoreMaintainer::FFileSystemCacheStoreMaintainer(
 	const FFileSystemCacheStoreMaintainerParams& InParams,
-	const FStringView InCachePath)
-	: Params(InParams)
+	const FStringView InCachePath,
+	ICacheStoreOwner& InOwner)
+	: StoreOwner(InOwner)
+	, Params(InParams)
 	, CachePath(InCachePath)
 	, bExitAfterScan(Params.ScanFrequency.GetTotalDays() > MaxScanFrequencyDays)
 	, WaitEvent(EEventMode::AutoReset)
@@ -344,13 +350,13 @@ FFileSystemCacheStoreMaintainer::FFileSystemCacheStoreMaintainer(
 		/*StackSize*/ 32 * 1024,
 		TPri_BelowNormal)
 {
-	IModularFeatures::Get().RegisterModularFeature(FeatureName, this);
+	StoreOwner.AddMaintainer(this);
 }
 
 FFileSystemCacheStoreMaintainer::~FFileSystemCacheStoreMaintainer()
 {
 	bExit = true;
-	IModularFeatures::Get().UnregisterModularFeature(FeatureName, this);
+	StoreOwner.RemoveMaintainer(this);
 	WaitEvent->Trigger();
 	Thread.Join();
 }
@@ -491,8 +497,8 @@ void FFileSystemCacheStoreMaintainer::ScanHashRoot(const uint32 RootIndex)
 		if ((DirectoryIndex == Root.Order.GetFirst()) ||
 			(bScanned && ++Root.DirectoryScanCount >= Params.MaxDirectoryScanCount))
 		{
-			UE_LOG(LogDerivedDataCache, VeryVerbose,
-				TEXT("%s: Maintenance finished scanning %s."), *CachePath, *Root.Path);
+			UE_LOGF(LogDerivedDataCache, VeryVerbose,
+				"%ls: Maintenance finished scanning %ls.", *CachePath, *Root.Path);
 			Roots.RemoveAt(int32(RootIndex));
 		}
 	};
@@ -685,14 +691,14 @@ void FFileSystemCacheStoreMaintainer::ProcessFile(const TCHAR* const Path, const
 		if (FileManager.Delete(Path, /*bRequireExists*/ false, /*bEvenReadOnly*/ false, /*bQuiet*/ true))
 		{
 			bOutDeletedFile = true;
-			UE_LOG(LogDerivedDataCache, VeryVerbose,
-				TEXT("%s: Maintenance deleted file %s that was last modified at %s."),
+			UE_LOGF(LogDerivedDataCache, VeryVerbose,
+				"%ls: Maintenance deleted file %ls that was last modified at %ls.",
 				*CachePath, Path, *Stat.ModificationTime.ToIso8601());
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCache, Verbose,
-				TEXT("%s: Maintenance failed to delete file %s that was last modified at %s."),
+			UE_LOGF(LogDerivedDataCache, Verbose,
+				"%ls: Maintenance failed to delete file %ls that was last modified at %ls.",
 				*CachePath, Path, *Stat.ModificationTime.ToIso8601());
 		}
 	}
@@ -722,7 +728,7 @@ void FFileSystemCacheStoreMaintainer::DeleteDirectory(const TCHAR* Path)
 	if (FileManager.DeleteDirectory(Path))
 	{
 		++DeleteFolderCount;
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Maintenance deleted empty directory %s."), *CachePath, Path);
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Maintenance deleted empty directory %ls.", *CachePath, Path);
 	}
 }
 
@@ -855,10 +861,7 @@ class FFileSystemCacheStore final : public ILegacyCacheStore
 public:
 	static ILegacyCacheStore* TryCreate(
 		const FFileSystemCacheStoreParams& Params,
-		ICacheStoreOwner& Owner,
-		ICacheStoreGraph* Graph,
-		FString& OutPath,
-		bool& bOutRedirected);
+		ICacheStoreOwner& Owner);
 
 private:
 	FFileSystemCacheStore(
@@ -877,11 +880,6 @@ private:
 		std::atomic<uint32>* NumLatencyTestsCompleted,
 		std::atomic<bool>* AbandonRequest);
 
-	static ILegacyCacheStore* TryRedirection(
-		const FFileSystemCacheStoreParams& Params,
-		ICacheStoreOwner& Owner,
-		ICacheStoreGraph* Graph);
-	
 	// ICacheStore Interface
 
 	void Put(
@@ -908,10 +906,9 @@ private:
 	// ILegacyCacheStore
 
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
-	bool LegacyDebugOptions(FBackendDebugOptions& Options) final;
 
 private:
-	[[nodiscard]] bool PutCacheRecord(FStringView Name, const FCacheRecord& Record, const FCacheRecordPolicy& Policy, FRequestStats& Stats);
+	[[nodiscard]] FOptionalCacheRecord PutCacheRecord(FStringView Name, const FCacheRecord& Record, const FCacheRecordPolicy& Policy, FRequestStats& Stats);
 
 	[[nodiscard]] FOptionalCacheRecord GetCacheRecordOnly(
 		FStringView Name,
@@ -924,8 +921,14 @@ private:
 		const FCacheRecordPolicy& Policy,
 		EStatus& OutStatus,
 		FRequestStats& Stats);
+	[[nodiscard]] FOptionalCacheRecord GetCacheRecordContent(
+		const FStringView Name,
+		const FCacheRecord& Record,
+		const FCacheRecordPolicy& Policy,
+		EStatus& OutStatus,
+		FRequestStats& Stats);
 
-	[[nodiscard]] bool PutCacheValue(FStringView Name, const FCacheKey& Key, const FValue& Value, ECachePolicy Policy, FRequestStats& Stats);
+	[[nodiscard]] TOptional<FValue> PutCacheValue(FStringView Name, const FCacheKey& Key, const FValue& Value, ECachePolicy Policy, FRequestStats& Stats);
 
 	[[nodiscard]] bool GetCacheValueOnly(FStringView Name, const FCacheKey& Key, ECachePolicy Policy, FValue& OutValue, FRequestStats& Stats);
 	[[nodiscard]] bool GetCacheValue(FStringView Name, const FCacheKey& Key, ECachePolicy Policy, FValue& OutValue, FRequestStats& Stats);
@@ -994,9 +997,6 @@ private:
 	/** Access log to write to */
 	TUniquePtr<FAccessLogWriter> AccessLogWriter;
 
-	/** Debug Options */
-	FBackendDebugOptions DebugOptions;
-
 	/** Speed stats */
 	FDerivedDataCacheSpeedStats SpeedStats;
 
@@ -1023,10 +1023,7 @@ private:
 
 ILegacyCacheStore* FFileSystemCacheStore::TryCreate(
 	const FFileSystemCacheStoreParams& Params,
-	ICacheStoreOwner& Owner,
-	ICacheStoreGraph* Graph,
-	FString& OutPath,
-	bool& bOutRedirected)
+	ICacheStoreOwner& Owner)
 {
 	// If we find a platform that has more stringent limits, this needs to be rethought.
 	checkf(GMaxCacheRootLen + GMaxCacheKeyLen <= FPlatformMisc::GetMaxPathLength(),
@@ -1034,12 +1031,12 @@ ILegacyCacheStore* FFileSystemCacheStore::TryCreate(
 
 	if (Params.CachePath.IsEmpty())
 	{
-		UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Disabled because no path is configured."), *Params.CacheName);
+		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because no path is configured.", *Params.CacheName);
 		return nullptr;
 	}
 	else if (Params.CachePath == TEXTVIEW("None"))
 	{
-		UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Disabled because the path is configured to 'None'"), *Params.CacheName);
+		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because the path is configured to 'None'", *Params.CacheName);
 		return nullptr;
 	}
 
@@ -1055,37 +1052,30 @@ ILegacyCacheStore* FFileSystemCacheStore::TryCreate(
 
 		if (TUniqueLock Lock(ActiveStoresMutex); Algo::FindByPredicate(ActiveStores, HasSameCachePath))
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Process has an existing cache store at path %s, and the duplicate is being ignored."), *Params.CacheName, *Params.CachePath);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Process has an existing cache store at path %ls, and the duplicate is being ignored.", *Params.CacheName, *Params.CachePath);
 			return nullptr;
 		}
 
 		// Skip creation of the cache store if the remote cache directory does not exist.
 		if (!Params.bRemote || IFileManager::Get().DirectoryExists(*Params.CachePath))
 		{
-			if (ILegacyCacheStore* RedirectedStore = TryRedirection(Params, Owner, Graph))
-			{
-				bOutRedirected = true;
-				return RedirectedStore;
-			}
-
 			FDerivedDataCacheSpeedStats LocalSpeedStats;
 			LocalSpeedStats.ReadSpeedMBs = 999;
 			LocalSpeedStats.WriteSpeedMBs = 999;
 			LocalSpeedStats.LatencyMS = 0;
 			if (Params.bSkipSpeedTest || RunInitialSpeedTest(Params, LocalSpeedStats))
 			{
-				UE_CLOG(Params.bSkipSpeedTest, LogDerivedDataCache, Log, TEXT("%s: Skipping speed test at path %s and assuming local performance."), *Params.CacheName, *Params.CachePath);
+				UE_CLOGF(Params.bSkipSpeedTest, LogDerivedDataCache, Log, "%ls: Skipping speed test at path %ls and assuming local performance.", *Params.CacheName, *Params.CachePath);
 
 				FFileSystemCacheStore* CacheStore = new FFileSystemCacheStore(Owner, Params, LocalSpeedStats);
 				{
 					TUniqueLock Lock(ActiveStoresMutex);
 					ActiveStores.Add(CacheStore);
 				}
-				OutPath = CacheStore->CachePath;
 				return CacheStore;
 			}
 
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: No read or write access to %s, or the speed test was abandoned due to slow progress."), *Params.CacheName, *Params.CachePath);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: No read or write access to %ls, or the speed test was abandoned due to slow progress.", *Params.CacheName, *Params.CachePath);
 		}
 
 		// Give the user a chance to retry in case they need to take steps like connecting a network drive.
@@ -1098,7 +1088,7 @@ ILegacyCacheStore* FFileSystemCacheStore::TryCreate(
 	}
 	while (bRetryOnFailure); //-V654
 
-	UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Path %s is not available and this cache store will be disabled."), *Params.CacheName, *Params.CachePath);
+	UE_LOGF(LogDerivedDataCache, Warning, "%ls: Path %ls is not available and this cache store will be disabled.", *Params.CacheName, *Params.CachePath);
 	return nullptr;
 }
 
@@ -1160,28 +1150,28 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 		SpeedClass = EBackendSpeedClass::Ok;
 	}
 
-	UE_LOG(LogDerivedDataCache, Display,
-		TEXT("%s: Performance: Latency=%.02fms. RandomReadSpeed=%.02fMBs, RandomWriteSpeed=%.02fMBs. Assigned SpeedClass '%s'"),
+	UE_LOGF(LogDerivedDataCache, Display,
+		"%ls: Performance: Latency=%.02fms. RandomReadSpeed=%.02fMBs, RandomWriteSpeed=%.02fMBs. Assigned SpeedClass '%ls'",
 		*CachePath, SpeedStats.LatencyMS, SpeedStats.ReadSpeedMBs, SpeedStats.WriteSpeedMBs, LexToString(SpeedClass));
 
 	if (bLocalDeactivatedForPerformance)
 	{
 		if (GIsBuildMachine)
 		{
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: Performance does not meet minimum criteria. "
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Performance does not meet minimum criteria. "
 					"It will be deactivated until performance measurements improve. "
 					"If this is consistent, consider disabling this cache store through "
-					"environment variables or other configuration."),
+					"environment variables or other configuration.",
 				*CachePath);
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCache, Warning,
-				TEXT("%s: Performance does not meet minimum criteria. "
+			UE_LOGF(LogDerivedDataCache, Warning,
+				"%ls: Performance does not meet minimum criteria. "
 					"It will be deactivated until performance measurements improve. "
 					"If this is consistent, consider disabling this cache store through "
-					"environment variables or other configuration."),
+					"environment variables or other configuration.",
 				*CachePath);
 		}
 	}
@@ -1190,13 +1180,13 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 	{
 		if (GIsBuildMachine)
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Access is slow. "
-				"'Touch' will be disabled and queries/writes will be limited."), *CachePath);
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Access is slow. "
+				"'Touch' will be disabled and queries/writes will be limited.", *CachePath);
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Access is slow. "
-				"'Touch' will be disabled and queries/writes will be limited."), *CachePath);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Access is slow. "
+				"'Touch' will be disabled and queries/writes will be limited.", *CachePath);
 		}
 		bTouch = false;
 		//bReadOnly = true;
@@ -1209,7 +1199,7 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 
 	if (bTouch)
 	{
-		UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Files will be touched when accessed."), *CachePath);
+		UE_LOGF(LogDerivedDataCache, Display, "%ls: Files will be touched when accessed.", *CachePath);
 	}
 
 	// Flush the cache if requested.
@@ -1258,7 +1248,7 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 
 		if (!bLocalDeactivatedForPerformance)
 		{
-			Maintainer = MakeUnique<FFileSystemCacheStoreMaintainer>(*MaintainerParams, CachePath);
+			Maintainer = MakeUnique<FFileSystemCacheStoreMaintainer>(*MaintainerParams, CachePath, StoreOwner);
 
 			if (Params.bClean)
 			{
@@ -1278,7 +1268,7 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 	Flags |= Params.bDeleteOnly || bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
 	Flags |= bRemote ? ECacheStoreFlags::Remote : ECacheStoreFlags::Local;
 
-	StoreOwner.Add(this, Flags);
+	StoreOwner.Add({Params.CacheName}, this, Flags);
 	if (!Params.bDeleteOnly)
 	{
 		StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("File System"), Params.CacheName, CachePath);
@@ -1286,7 +1276,7 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 
 	UpdateStatus();
 
-	UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Using data cache path %s: %s"), *Params.CacheName, *CachePath,
+	UE_LOGF(LogDerivedDataCache, Log, "%ls: Using data cache path %ls: %ls", *Params.CacheName, *CachePath,
 		EnumHasAnyFlags(Flags, ECacheStoreFlags::Store) ? TEXT("Writable") :
 		EnumHasAnyFlags(Flags, ECacheStoreFlags::Query) ? TEXT("ReadOnly") : TEXT("DeleteOnly"));
 }
@@ -1368,7 +1358,7 @@ bool FFileSystemCacheStore::RunSpeedTest(
 		if (AbandonRequest && AbandonRequest->load(std::memory_order_relaxed))
 		{
 			const double TotalTestTime = FPlatformTime::Seconds() - StatStartTime;
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Speed tests abandoned on request after %.02f seconds."), *CachePath, TotalTestTime);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Speed tests abandoned on request after %.02f seconds.", *CachePath, TotalTestTime);
 			return false;
 		}
 
@@ -1384,7 +1374,7 @@ bool FFileSystemCacheStore::RunSpeedTest(
 	// calculate seek time here
 	OutSeekTimeMS = (TotalSeekTime / TestFileEntries.Num()) * 1000;
 
-	UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Stat tests took %.02f seconds."), *CachePath, TotalSeekTime);
+	UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Stat tests took %.02f seconds.", *CachePath, TotalSeekTime);
 
 	if (bSeekTimeOnly)
 	{
@@ -1410,9 +1400,9 @@ bool FFileSystemCacheStore::RunSpeedTest(
 					uint32 ErrorCode = FPlatformMisc::GetLastError();
 					TCHAR ErrorBuffer[1024];
 					FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, ErrorCode);
-					UE_LOG(LogDerivedDataCache, Warning,
-						TEXT("%s: Failed to create %s, this cache store will be read-only. "
-							"WriteError: %u (%s)"), *CachePath, *File, ErrorCode, ErrorBuffer);
+					UE_LOGF(LogDerivedDataCache, Warning,
+						"%ls: Failed to create %ls, this cache store will be read-only. "
+							"WriteError: %u (%ls)", *CachePath, *File, ErrorCode, ErrorBuffer);
 					bTestDataExists = false;
 					bWriteTestPassed = false;
 					break;
@@ -1422,7 +1412,7 @@ bool FFileSystemCacheStore::RunSpeedTest(
 			if (AbandonRequest && AbandonRequest->load(std::memory_order_relaxed))
 			{
 				const double TotalTestTime = FPlatformTime::Seconds() - StatStartTime;
-				UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Speed tests abandoned on request after %.02f seconds."), *CachePath, TotalTestTime);
+				UE_LOGF(LogDerivedDataCache, Log, "%ls: Speed tests abandoned on request after %.02f seconds.", *CachePath, TotalTestTime);
 				return false;
 			}
 		}
@@ -1446,8 +1436,8 @@ bool FFileSystemCacheStore::RunSpeedTest(
 				uint32 ErrorCode = FPlatformMisc::GetLastError();
 				TCHAR ErrorBuffer[1024];
 				FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, ErrorCode);
-				UE_LOG(LogDerivedDataCache, Warning,
-					TEXT("%s: Failed to read from %s. ReadError: %u (%s)"),
+				UE_LOGF(LogDerivedDataCache, Warning,
+					"%ls: Failed to read from %ls. ReadError: %u (%ls)",
 					*CachePath, *FilePath, ErrorCode, ErrorBuffer);
 				bReadTestPassed = false;
 				break;
@@ -1458,14 +1448,14 @@ bool FFileSystemCacheStore::RunSpeedTest(
 			if (AbandonRequest && AbandonRequest->load(std::memory_order_relaxed))
 			{
 				const double TotalTestTime = FPlatformTime::Seconds() - StatStartTime;
-				UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Speed tests abandoned on request after %.02f seconds."), *CachePath, TotalTestTime);
+				UE_LOGF(LogDerivedDataCache, Log, "%ls: Speed tests abandoned on request after %.02f seconds.", *CachePath, TotalTestTime);
 				return false;
 			}
 		}
 
 		TotalReadTime = FPlatformTime::Seconds() - ReadStartTime;
 
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Read tests %s and took %.02f seconds."),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Read tests %ls and took %.02f seconds.",
 			*CachePath, bReadTestPassed ? TEXT("passed") : TEXT("failed"), TotalReadTime);
 	}
 
@@ -1495,8 +1485,8 @@ bool FFileSystemCacheStore::RunSpeedTest(
 				uint32 ErrorCode = FPlatformMisc::GetLastError();
 				TCHAR ErrorBuffer[1024];
 				FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, ErrorCode);
-				UE_LOG(LogDerivedDataCache, Warning,
-					TEXT("%s: Failed to write to %s. WriteError: %u (%s)"),
+				UE_LOGF(LogDerivedDataCache, Warning,
+					"%ls: Failed to write to %ls. WriteError: %u (%ls)",
 					*CachePath, *FilePath, ErrorCode, ErrorBuffer);
 				bWriteTestPassed = false;
 				break;
@@ -1507,21 +1497,21 @@ bool FFileSystemCacheStore::RunSpeedTest(
 			if (AbandonRequest && AbandonRequest->load(std::memory_order_relaxed))
 			{
 				const double TotalTestTime = FPlatformTime::Seconds() - StatStartTime;
-				UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Speed tests abandoned on request after %.02f seconds."), *CachePath, TotalTestTime);
+				UE_LOGF(LogDerivedDataCache, Log, "%ls: Speed tests abandoned on request after %.02f seconds.", *CachePath, TotalTestTime);
 				return false;
 			}
 		}
 
 		TotalWriteTime = FPlatformTime::Seconds() - WriteStartTime;
 
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Write tests %s and took %.02f seconds."),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Write tests %ls and took %.02f seconds.",
 			*CachePath, bWriteTestPassed ? TEXT("passed") : TEXT("failed"), TotalReadTime)
 
 			
 		if (AbandonRequest && AbandonRequest->load(std::memory_order_relaxed))
 		{
 			const double TotalTestTime = FPlatformTime::Seconds() - StatStartTime;
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Speed tests abandoned on request after %.02f seconds."), *CachePath, TotalTestTime);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Speed tests abandoned on request after %.02f seconds.", *CachePath, TotalTestTime);
 			return false;
 		}
 		
@@ -1534,7 +1524,7 @@ bool FFileSystemCacheStore::RunSpeedTest(
 
 	const double TotalTestTime = FPlatformTime::Seconds() - StatStartTime;
 
-	UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Speed tests took %.02f seconds."), *CachePath, TotalTestTime);
+	UE_LOGF(LogDerivedDataCache, Log, "%ls: Speed tests took %.02f seconds.", *CachePath, TotalTestTime);
 
 	// check latency and speed. Read values should always be valid
 	OutReadSpeedMBs = (bReadTestPassed ? (TotalDataRead / TotalReadTime) : 0) / (1024 * 1024);
@@ -1543,65 +1533,9 @@ bool FFileSystemCacheStore::RunSpeedTest(
 	return bWriteTestPassed || bReadTestPassed;
 }
 
-ILegacyCacheStore* FFileSystemCacheStore::TryRedirection(
-	const FFileSystemCacheStoreParams& Params,
-	ICacheStoreOwner& Owner,
-	ICacheStoreGraph* Graph)
-{
-	if (Graph && !Params.RedirectionFileName.IsEmpty())
-	{
-		FString RedirectionFileName = FPaths::Combine(Params.CachePath, Params.RedirectionFileName);
-		FConfigFile RedirectionFile;
-		if (FConfigCacheIni::LoadLocalIniFile(RedirectionFile, *RedirectionFileName, false))
-		{
-			FString RedirectionKeyName = Params.RedirectionKeyName.IsEmpty() ? TEXT("Default") : Params.RedirectionKeyName;
-			FString RedirectionData;
-			if (RedirectionFile.GetString(TEXT("Redirect"), *RedirectionKeyName, RedirectionData))
-			{
-				RedirectionData.TrimStartInline();
-				RedirectionData.RemoveFromStart(TEXT("("));
-				RedirectionData.RemoveFromEnd(TEXT(")"));
-
-				FString EnvName;
-				FString EnvValue;
-				if (FParse::Value(*RedirectionData, TEXT("SetEnvName="), EnvName) && FParse::Value(*RedirectionData, TEXT("SetEnvValue="), EnvValue))
-				{
-					FPlatformMisc::SetEnvironmentVar(*EnvName, *EnvValue);
-				}
-
-				FString TargetName;
-				if (FParse::Value(*RedirectionData, TEXT("Target="), TargetName))
-				{
-					UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found redirection to '%s'"),
-						*Params.CachePath, *TargetName);
-					if (ILegacyCacheStore* RedirectedStore = Graph->FindOrCreate(*TargetName))
-					{
-						UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Successfully redirected to '%s'"),
-							*Params.CachePath, *TargetName);
-						return RedirectedStore;
-					}
-					else
-					{
-						UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Failed to redirect to '%s'"),
-							*Params.CachePath, *TargetName);
-					}
-				}
-			}
-		}
-	}
-
-	return nullptr;
-}
-
 void FFileSystemCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
 {
 	checkNoEntry();
-}
-
-bool FFileSystemCacheStore::LegacyDebugOptions(FBackendDebugOptions& InOptions)
-{
-	DebugOptions = InOptions;
-	return true;
 }
 
 void FFileSystemCacheStore::Put(
@@ -1611,31 +1545,37 @@ void FFileSystemCacheStore::Put(
 {
 	for (const FCachePutRequest& Request : Requests)
 	{
-		bool bOk;
+		FOptionalCacheRecord Record;
 		FRequestStats RequestStats;
 		RequestStats.Name = Request.Name;
 		RequestStats.Bucket = Request.Record.GetKey().Bucket;
 		RequestStats.Type = ERequestType::Record;
 		RequestStats.Op = ERequestOp::Put;
 		{
-			const FCacheRecord& Record = Request.Record;
 			TRACE_CPUPROFILER_EVENT_SCOPE(FileSystemDDC_Put);
 			TRACE_COUNTER_INCREMENT(FileSystemDDC_Put);
 			FRequestTimer RequestTimer(RequestStats);
 			uint64 WriteSize = 0;
-			bOk = PutCacheRecord(Request.Name, Record, Request.Policy, RequestStats);
-			if (bOk)
+			Record = PutCacheRecord(Request.Name, Request.Record, Request.Policy, RequestStats);
+			if (Record)
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put complete for %s from '%s'"),
-					*CachePath, *WriteToString<96>(Record.GetKey()), *Request.Name);
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put complete for %ls from '%ls'",
+					*CachePath, *WriteToString<96>(Record.Get().GetKey()), *Request.Name);
 				TRACE_COUNTER_INCREMENT(FileSystemDDC_PutHit);
 				TRACE_COUNTER_ADD(FileSystemDDC_BytesRead, RequestStats.PhysicalReadSize);
 				TRACE_COUNTER_ADD(FileSystemDDC_BytesWritten, RequestStats.PhysicalWriteSize);
 			}
 		}
-		RequestStats.Status = bOk ? EStatus::Ok : EStatus::Error;
+		const EStatus Status = Record ? EStatus::Ok : EStatus::Error;
+		RequestStats.Status = Status;
 		StoreStats->AddRequest(RequestStats);
-		OnComplete(Request.MakeResponse(bOk ? EStatus::Ok : EStatus::Error));
+		if (!Record)
+		{
+			Record = FCacheRecord(Request.Record.GetKey());
+		}
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+		OnComplete({Request.Name, Record.Get().GetKey(), Record.Get(), Request.UserData, Status});
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	}
 }
 
@@ -1659,7 +1599,7 @@ void FFileSystemCacheStore::Get(
 			FRequestTimer RequestTimer(RequestStats);
 			if ((Record = GetCacheRecord(Request.Name, Request.Key, Request.Policy, Status, RequestStats)))
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 					*CachePath, *WriteToString<96>(Request.Key), *Request.Name);
 				TRACE_COUNTER_INCREMENT(FileSystemDDC_GetHit);
 				TRACE_COUNTER_ADD(FileSystemDDC_BytesRead, RequestStats.PhysicalReadSize);
@@ -1667,7 +1607,7 @@ void FFileSystemCacheStore::Get(
 			}
 			else
 			{
-				Record = FCacheRecordBuilder(Request.Key).Build();
+				Record = FCacheRecord(Request.Key);
 			}
 		}
 		RequestStats.AddLogicalRead(Record.Get());
@@ -1684,7 +1624,7 @@ void FFileSystemCacheStore::PutValue(
 {
 	for (const FCachePutValueRequest& Request : Requests)
 	{
-		bool bOk;
+		TOptional<FValue> Value;
 		FRequestStats RequestStats;
 		RequestStats.Name = Request.Name;
 		RequestStats.Bucket = Request.Key.Bucket;
@@ -1695,19 +1635,20 @@ void FFileSystemCacheStore::PutValue(
 			TRACE_COUNTER_INCREMENT(FileSystemDDC_Put);
 			FRequestTimer RequestTimer(RequestStats);
 			uint64 WriteSize = 0;
-			bOk = PutCacheValue(Request.Name, Request.Key, Request.Value, Request.Policy, RequestStats);
-			if (bOk)
+			Value = PutCacheValue(Request.Name, Request.Key, Request.Value, Request.Policy, RequestStats);
+			if (Value)
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put complete for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put complete for %ls from '%ls'",
 					*CachePath, *WriteToString<96>(Request.Key), *Request.Name);
 				TRACE_COUNTER_INCREMENT(FileSystemDDC_PutHit);
 				TRACE_COUNTER_ADD(FileSystemDDC_BytesRead, RequestStats.PhysicalReadSize);
 				TRACE_COUNTER_ADD(FileSystemDDC_BytesWritten, RequestStats.PhysicalWriteSize);
 			}
 		}
-		RequestStats.Status = bOk ? EStatus::Ok : EStatus::Error;
+		const EStatus Status = Value ? EStatus::Ok : EStatus::Error;
+		RequestStats.Status = Status;
 		StoreStats->AddRequest(RequestStats);
-		OnComplete(Request.MakeResponse(bOk ? EStatus::Ok : EStatus::Error));
+		OnComplete({Request.Name, Request.Key, Value.Get({}), Request.UserData, Status});
 	}
 }
 
@@ -1732,7 +1673,7 @@ void FFileSystemCacheStore::GetValue(
 			bOk = GetCacheValue(Request.Name, Request.Key, Request.Policy, Value, RequestStats);
 			if (bOk)
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 					*CachePath, *WriteToString<96>(Request.Key), *Request.Name);
 				TRACE_COUNTER_INCREMENT(FileSystemDDC_GetHit);
 				TRACE_COUNTER_ADD(FileSystemDDC_BytesRead, RequestStats.PhysicalReadSize);
@@ -1833,19 +1774,23 @@ void FFileSystemCacheStore::GetChunks(
 						DeleteCacheContent(Request.Name, Value, ValueReader, ValueAr);
 					}
 				}
-				Status = bExistsOnly || Buffer.GetSize() == RawSize ? EStatus::Ok : EStatus::Error;
+				const bool bRawHashMatches = Request.RawHash.IsZero() || Request.RawHash == Value.GetRawHash();
+				Status = bRawHashMatches && (bExistsOnly || Buffer.GetSize() == RawSize) ? EStatus::Ok : EStatus::Error;
+				UE_CLOGFMT(!bRawHashMatches, LogDerivedDataCache, Verbose,
+					"{Cache}: Cache miss with mismatched value {Id} received hash {ReceivedHash} when expected hash {RawHash} for {Key} from '{Name}'",
+					CachePath, Request.Id, Value.GetRawHash(), Request.RawHash, Request.Key, Request.Name);
 			}
 		}
 		RequestStats.Status = Status;
 		StoreStats->AddRequest(RequestStats);
-		UE_CLOG(Status == EStatus::Ok, LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
+		UE_CLOGF(Status == EStatus::Ok, LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 			*CachePath, *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
 		OnComplete({Request.Name, Request.Key, Request.Id, Request.RawOffset,
 			RawSize, Value.GetRawHash(), MoveTemp(Buffer), Request.UserData, Status});
 	}
 }
 
-bool FFileSystemCacheStore::PutCacheRecord(
+FOptionalCacheRecord FFileSystemCacheStore::PutCacheRecord(
 	const FStringView Name,
 	const FCacheRecord& Record,
 	const FCacheRecordPolicy& Policy,
@@ -1854,14 +1799,14 @@ bool FFileSystemCacheStore::PutCacheRecord(
 	const bool bLocalDeactivatedForPerformance = IsDeactivatedForPerformance();
 	if (bLocalDeactivatedForPerformance || bReadOnly)
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose,
-			TEXT("%s: Skipped put of %s from '%.*s' because this cache store is %s"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose,
+			"%ls: Skipped put of %ls from '%.*ls' because this cache store is %ls",
 			*CachePath,
 			*WriteToString<96>(Record.GetKey()),
 			Name.Len(),
 			Name.GetData(),
 			bLocalDeactivatedForPerformance ? TEXT("deactivated due to low performance") : TEXT("read-only"));
-		return false;
+		return {};
 	}
 
 	const FCacheKey& Key = Record.GetKey();
@@ -1871,22 +1816,16 @@ bool FFileSystemCacheStore::PutCacheRecord(
 	const ECachePolicy StoreFlag = bRemote ? ECachePolicy::StoreRemote : ECachePolicy::StoreLocal;
 	if (!EnumHasAnyFlags(RecordPolicy, StoreFlag))
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped put of %s from '%.*s' due to cache policy"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped put of %ls from '%.*ls' due to cache policy",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return false;
-	}
-
-	if (DebugOptions.ShouldSimulatePutMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for put of %s from '%.*s'"),
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return false;
+		return {};
 	}
 
 	TStringBuilder<256> Path;
 	BuildCachePackagePath(Key, Path);
 
 	// Check if there is an existing record package.
+	FOptionalCacheRecord ExistingRecord;
 	FCbPackage ExistingPackage;
 	const ECachePolicy QueryFlag = bRemote ? ECachePolicy::QueryRemote : ECachePolicy::QueryLocal;
 	bool bReplaceExisting = !EnumHasAnyFlags(RecordPolicy, QueryFlag);
@@ -1899,24 +1838,28 @@ bool FFileSystemCacheStore::PutCacheRecord(
 		if (!bSavePackage)
 		{
 			// Save the new package if the existing package is invalid.
-			const FOptionalCacheRecord ExistingRecord = FCacheRecord::Load(ExistingPackage);
+			ExistingRecord = FCacheRecord::Load(ExistingPackage);
 			bSavePackage |= !ExistingRecord;
-			const auto MakeValueTuple = [](const FValueWithId& Value) -> TTuple<FValueId, FIoHash>
-			{
-				return MakeTuple(Value.GetId(), Value.GetRawHash());
-			};
-			if (ExistingRecord && !Algo::CompareBy(ExistingRecord.Get().GetValues(), Record.GetValues(), MakeValueTuple))
+			if (ExistingRecord && !Algo::Compare(ExistingRecord.Get().GetValues(), Record.GetValues()))
 			{
 				// Content differs between the existing record and the new record.
-				UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache put found non-deterministic record for %s from '%.*s'"),
+				const bool bReportConflicts = !EnumHasAnyFlags(Policy.GetBasePolicy(), ECachePolicy::NonDeterministic) &&
+					Algo::NoneOf(Policy.GetValuePolicies(), [](const FCacheValuePolicy& Value) { return EnumHasAnyFlags(Value.Policy, ECachePolicy::NonDeterministic); });
+				const auto MakeCompareValue = [&Policy](const FValueWithId& Value) -> FValueWithId
+				{
+					return !EnumHasAnyFlags(Policy.GetValuePolicy(Value.GetId()), ECachePolicy::NonDeterministic)
+						? Value : FValueWithId(Value.GetId(), FIoHash::Zero, 0);
+				};
+				UE_CLOGF(bReportConflicts && !Algo::CompareBy(ExistingRecord.Get().GetValues(), Record.GetValues(), MakeCompareValue),
+					LogDerivedDataCache, Display, "%ls: Cache put found non-deterministic record for %ls from '%.*ls'",
 					*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 				const auto HasValueContent = [this, Name, &Key, &Stats](const FValueWithId& Value) -> bool
 				{
 					if (!Value.HasData() && !GetCacheContentExists(Key, Value.GetRawHash(), Stats))
 					{
-						UE_LOG(LogDerivedDataCache, Log,
-							TEXT("%s: Cache put of non-deterministic record will overwrite existing record due to "
-							     "missing value %s with hash %s for %s from '%.*s'"),
+						UE_LOGF(LogDerivedDataCache, Log,
+							"%ls: Cache put of non-deterministic record will overwrite existing record due to "
+							     "missing value %ls with hash %ls for %ls from '%.*ls'",
 							*CachePath, *WriteToString<32>(Value.GetId()), *WriteToString<48>(Value.GetRawHash()),
 							*WriteToString<96>(Key), Name.Len(), Name.GetData());
 						return false;
@@ -1987,12 +1930,30 @@ bool FFileSystemCacheStore::PutCacheRecord(
 		}
 	}
 
+	// Verify that missing content exists in storage.
+	if (!EnumHasAnyFlags(RecordPolicy, ECachePolicy::PartialRecord))
+	{
+		for (const FValueWithId& Value : Record.GetValues())
+		{
+			if (!Value.HasData() &&
+				!ExistingPackage.FindAttachment(Value.GetRawHash()) &&
+				!GetCacheContentExists(Key, Value.GetRawHash(), Stats))
+			{
+				UE_LOGF(LogDerivedDataCache, Verbose,
+					"%ls: Cache put failed due to missing value %ls with hash %ls for put of %ls from '%.*ls'",
+					*CachePath, *WriteToString<32>(Value.GetId()), *WriteToString<48>(Value.GetRawHash()),
+					*WriteToString<96>(Key), Name.Len(), Name.GetData());
+				return {};
+			}
+		}
+	}
+
 	// Save the external content to storage.
 	for (FCompressedBuffer& Content : ExternalContent)
 	{
 		if (!PutCacheContent(Name, Content, Stats))
 		{
-			return false;
+			return {};
 		}
 	}
 
@@ -2002,7 +1963,7 @@ bool FFileSystemCacheStore::PutCacheRecord(
 	{
 		if (!SaveFileWithHash(Path, Name, Stats, WritePackage, bReplaceExisting))
 		{
-			return false;
+			return {};
 		}
 		if (const FCbObject& Meta = Record.GetMeta())
 		{
@@ -2017,7 +1978,10 @@ bool FFileSystemCacheStore::PutCacheRecord(
 		AccessLogWriter->Append(Key, Path);
 	}
 
-	return true;
+	// Load the value content if requested.
+	EStatus Status;
+	const FCacheRecordPolicy GetPolicy = Policy.Transform([](ECachePolicy P) { return P | ECachePolicy::Query; });
+	return GetCacheRecordContent(Name, bSavePackage ? Record : ExistingRecord.Get(), GetPolicy, Status, Stats);
 }
 
 FOptionalCacheRecord FFileSystemCacheStore::GetCacheRecordOnly(
@@ -2031,7 +1995,7 @@ FOptionalCacheRecord FFileSystemCacheStore::GetCacheRecordOnly(
 	const bool bLocalDeactivatedForPerformance = IsDeactivatedForPerformance();
 	if (bLocalDeactivatedForPerformance || !EnumHasAnyFlags(Policy.GetRecordPolicy(), QueryFlag))
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped get of %s from '%.*s' %s"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped get of %ls from '%.*ls' %ls",
 			*CachePath,
 			*WriteToString<96>(Key),
 			Name.Len(),
@@ -2039,13 +2003,6 @@ FOptionalCacheRecord FFileSystemCacheStore::GetCacheRecordOnly(
 			bLocalDeactivatedForPerformance ?
 				TEXT("because this cache store is deactivated due to low performance") :
 				TEXT("due to cache policy"));
-		return FOptionalCacheRecord();
-	}
-
-	if (DebugOptions.ShouldSimulateGetMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of %s from '%.*s'"),
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return FOptionalCacheRecord();
 	}
 
@@ -2066,14 +2023,14 @@ FOptionalCacheRecord FFileSystemCacheStore::GetCacheRecordOnly(
 		FCbPackage Package;
 		if (!LoadFileWithHash(Path, Name, Stats, [&Package](FArchive& Ar) { Package.TryLoad(Ar); }))
 		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss with missing package for %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with missing package for %ls from '%.*ls'",
 				*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 			return Record;
 		}
 
 		if (ValidateCompactBinary(Package, ECbValidateMode::Default | ECbValidateMode::Package) != ECbValidateError::None)
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with invalid package for %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid package for %ls from '%.*ls'",
 				*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 			return Record;
 		}
@@ -2081,7 +2038,7 @@ FOptionalCacheRecord FFileSystemCacheStore::GetCacheRecordOnly(
 		Record = FCacheRecord::Load(Package);
 		if (Record.IsNull())
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with record load failure for %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with record load failure for %ls from '%.*ls'",
 				*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 			return Record;
 		}
@@ -2104,47 +2061,51 @@ FOptionalCacheRecord FFileSystemCacheStore::GetCacheRecord(
 	FRequestStats& Stats)
 {
 	FOptionalCacheRecord Record = GetCacheRecordOnly(Name, Key, Policy, Stats);
-	if (Record.IsNull())
+	if (Record)
 	{
-		OutStatus = EStatus::Error;
-		return Record;
+		return GetCacheRecordContent(Name, Record.Get(), Policy, OutStatus, Stats);
 	}
+	OutStatus = EStatus::Error;
+	return Record;
+}
 
+FOptionalCacheRecord FFileSystemCacheStore::GetCacheRecordContent(
+	const FStringView Name,
+	const FCacheRecord& Record,
+	const FCacheRecordPolicy& Policy,
+	EStatus& OutStatus,
+	FRequestStats& Stats)
+{
 	OutStatus = EStatus::Ok;
 
-	FCacheRecordBuilder RecordBuilder(Key);
+	const FCacheKey& Key = Record.GetKey();
+	FCbObject Meta;
+	TArray<FValueWithId> Values(Record.GetValues());
 
 	const ECachePolicy RecordPolicy = Policy.GetRecordPolicy();
 	if (!EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipMeta))
 	{
-		RecordBuilder.SetMeta(FCbObject(Record.Get().GetMeta()));
+		Meta = Record.GetMeta();
 	}
 
-	for (const FValueWithId& Value : Record.Get().GetValues())
+	for (FValueWithId& Value : Values)
 	{
 		const FValueId& Id = Value.GetId();
 		const ECachePolicy ValuePolicy = Policy.GetValuePolicy(Id);
-		FValue Content;
-		if (GetCacheContent(Name, Key, Id, Value, ValuePolicy, Content, Stats))
-		{
-			RecordBuilder.AddValue(Id, MoveTemp(Content));
-		}
-		else if (EnumHasAnyFlags(RecordPolicy, ECachePolicy::PartialRecord))
+		if (!GetCacheContent(Name, Key, Id, Value, ValuePolicy, Value, Stats))
 		{
 			OutStatus = EStatus::Error;
-			RecordBuilder.AddValue(Value);
-		}
-		else
-		{
-			OutStatus = EStatus::Error;
-			return FOptionalCacheRecord();
+			if (!EnumHasAnyFlags(RecordPolicy, ECachePolicy::PartialRecord))
+			{
+				return {};
+			}
 		}
 	}
 
-	return RecordBuilder.Build();
+	return FCacheRecord::CreateByMove(Key, MoveTemp(Meta), MoveTemp(Values));
 }
 
-bool FFileSystemCacheStore::PutCacheValue(
+TOptional<FValue> FFileSystemCacheStore::PutCacheValue(
 	const FStringView Name,
 	const FCacheKey& Key,
 	const FValue& Value,
@@ -2154,8 +2115,8 @@ bool FFileSystemCacheStore::PutCacheValue(
 	const bool bLocalDeactivatedForPerformance = IsDeactivatedForPerformance();
 	if (bLocalDeactivatedForPerformance || bReadOnly)
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose,
-			TEXT("%s: Skipped put of %s from '%.*s' because this cache store is %s"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose,
+			"%ls: Skipped put of %ls from '%.*ls' because this cache store is %ls",
 			*CachePath,
 			*WriteToString<96>(Key),
 			Name.Len(),
@@ -2163,26 +2124,20 @@ bool FFileSystemCacheStore::PutCacheValue(
 			bLocalDeactivatedForPerformance ?
 				TEXT("deactivated due to low performance") :
 				TEXT("read-only"));
-		return false;
+		return {};
 	}
 
 	// Skip the request if storing to the cache is disabled.
 	const ECachePolicy StoreFlag = bRemote ? ECachePolicy::StoreRemote : ECachePolicy::StoreLocal;
 	if (!EnumHasAnyFlags(Policy, StoreFlag))
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped put of %s from '%.*s' due to cache policy"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped put of %ls from '%.*ls' due to cache policy",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return false;
-	}
-
-	if (DebugOptions.ShouldSimulatePutMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for put of %s from '%.*s'"),
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-		return false;
+		return {};
 	}
 
 	// Check if there is an existing value package.
+	FValue ExistingValue;
 	FCbPackage ExistingPackage;
 	TStringBuilder<256> Path;
 	BuildCachePackagePath(Key, Path);
@@ -2199,26 +2154,28 @@ bool FFileSystemCacheStore::PutCacheValue(
 			const FCbObjectView Object = ExistingPackage.GetObject();
 			const FIoHash RawHash = Object["RawHash"].AsHash();
 			const uint64 RawSize = Object["RawSize"].AsUInt64(MAX_uint64);
+			ExistingValue = FValue(RawHash, RawSize);
 			if (RawHash.IsZero() || RawSize == MAX_uint64)
 			{
 				// Save the new package because the existing package is invalid.
-				UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache put found invalid existing value for %s from '%.*s'"),
+				UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache put found invalid existing value for %ls from '%.*ls'",
 					*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 				bSavePackage = true;
 			}
 			else if (!(RawHash == Value.GetRawHash() && RawSize == Value.GetRawSize()))
 			{
 				// Content differs between the existing value and the new value.
-				UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache put found non-deterministic value "
-					"with new hash %s and existing hash %s for %s from '%.*s'"),
+				UE_CLOGF(!EnumHasAnyFlags(Policy, ECachePolicy::NonDeterministic),
+					LogDerivedDataCache, Display, "%ls: Cache put found non-deterministic value "
+					"with new hash %ls and existing hash %ls for %ls from '%.*ls'",
 					*CachePath, *WriteToString<48>(Value.GetRawHash()), *WriteToString<48>(RawHash),
 					*WriteToString<96>(Key), Name.Len(), Name.GetData());
 				if (!ExistingPackage.FindAttachment(RawHash) && !GetCacheContentExists(Key, RawHash, Stats))
 				{
 					// Save the new package because the existing package differs and is missing content.
-					UE_LOG(LogDerivedDataCache, Log,
-						TEXT("%s: Cache put of non-deterministic value will overwrite existing value due to "
-						"missing value with hash %s for %s from '%.*s'"),
+					UE_LOGF(LogDerivedDataCache, Log,
+						"%ls: Cache put of non-deterministic value will overwrite existing value due to "
+						"missing value with hash %ls for %ls from '%.*ls'",
 						*CachePath, *WriteToString<48>(RawHash), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 					bSavePackage = true;
 				}
@@ -2252,9 +2209,9 @@ bool FFileSystemCacheStore::PutCacheValue(
 			// Verify that the content exists in storage.
 			if (!GetCacheContentExists(Key, Value.GetRawHash(), Stats))
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Failed due to missing data for put of %s from '%.*s'"),
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put failed due to missing data for put of %ls from '%.*ls'",
 					*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
-				return false;
+				return {};
 			}
 		}
 		else if (Value.GetData().GetCompressedSize() <= MaxValueSizeKB * 1024)
@@ -2274,7 +2231,7 @@ bool FFileSystemCacheStore::PutCacheValue(
 	{
 		if (!PutCacheContent(Name, Content, Stats))
 		{
-			return false;
+			return {};
 		}
 	}
 
@@ -2284,7 +2241,7 @@ bool FFileSystemCacheStore::PutCacheValue(
 	{
 		if (!SaveFileWithHash(Path, Name, Stats, WritePackage, bReplaceExisting))
 		{
-			return false;
+			return {};
 		}
 		Stats.LogicalWriteSize += LogicalPackageSize;
 	}
@@ -2294,7 +2251,28 @@ bool FFileSystemCacheStore::PutCacheValue(
 		AccessLogWriter->Append(Key, Path);
 	}
 
-	return true;
+	// Load the value content if requested.
+	if (!bSavePackage)
+	{
+		if (EnumHasAnyFlags(Policy, ECachePolicy::SkipData))
+		{
+			return ExistingValue;
+		}
+		if (const FCbAttachment* const Attachment = ExistingPackage.FindAttachment(ExistingValue.GetRawHash()))
+		{
+			const FCompressedBuffer& Data = Attachment->AsCompressedBinary();
+			if (Data.GetRawHash() == ExistingValue.GetRawHash() && Data.GetRawSize() == ExistingValue.GetRawSize())
+			{
+				return FValue(Data);
+			}
+		}
+	}
+	FValue OutValue;
+	if (GetCacheContent(Name, Key, {}, bSavePackage ? Value : ExistingValue, Policy | ECachePolicy::Query, OutValue, Stats))
+	{
+		return OutValue;
+	}
+	return {};
 }
 
 bool FFileSystemCacheStore::GetCacheValueOnly(
@@ -2309,7 +2287,7 @@ bool FFileSystemCacheStore::GetCacheValueOnly(
 	const bool bLocalDeactivatedForPerformance = IsDeactivatedForPerformance();
 	if (bLocalDeactivatedForPerformance || !EnumHasAnyFlags(Policy, QueryFlag))
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped get of %s from '%.*s' %s"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped get of %ls from '%.*ls' %ls",
 			*CachePath,
 			*WriteToString<96>(Key),
 			Name.Len(),
@@ -2317,13 +2295,6 @@ bool FFileSystemCacheStore::GetCacheValueOnly(
 			bLocalDeactivatedForPerformance ?
 			TEXT("because this cache store is deactivated due to low performance") :
 			TEXT("due to cache policy"));
-		return false;
-	}
-
-	if (DebugOptions.ShouldSimulateGetMiss(Key))
-	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of %s from '%.*s'"),
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
 
@@ -2342,14 +2313,14 @@ bool FFileSystemCacheStore::GetCacheValueOnly(
 	FCbPackage Package;
 	if (!LoadFileWithHash(Path, Name, Stats, [&Package](FArchive& Ar) { Package.TryLoad(Ar); }))
 	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss with missing package for %s from '%.*s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with missing package for %ls from '%.*ls'",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
 
 	if (ValidateCompactBinary(Package, ECbValidateMode::Default | ECbValidateMode::Package) != ECbValidateError::None)
 	{
-		UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with invalid package for %s from '%.*s'"),
+		UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid package for %ls from '%.*ls'",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
@@ -2359,7 +2330,7 @@ bool FFileSystemCacheStore::GetCacheValueOnly(
 	const uint64 RawSize = Object["RawSize"].AsUInt64(MAX_uint64);
 	if (RawHash.IsZero() || RawSize == MAX_uint64)
 	{
-		UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with invalid value for %s from '%.*s'"),
+		UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid value for %ls from '%.*ls'",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
@@ -2369,8 +2340,8 @@ bool FFileSystemCacheStore::GetCacheValueOnly(
 		const FCompressedBuffer& Data = Attachment->AsCompressedBinary();
 		if (Data.GetRawHash() != RawHash || Data.GetRawSize() != RawSize)
 		{
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: Cache miss with invalid value attachment for %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Cache miss with invalid value attachment for %ls from '%.*ls'",
 				*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 			return false;
 		}
@@ -2448,7 +2419,7 @@ bool FFileSystemCacheStore::GetCacheContent(
 
 	if (Value.HasData())
 	{
-		OutValue = EnumHasAnyFlags(Policy, ECachePolicy::SkipData) ? Value.RemoveData() : Value;
+		OutValue = ApplySkipPolicy(Value, Policy);
 		return true;
 	}
 
@@ -2482,17 +2453,17 @@ bool FFileSystemCacheStore::GetCacheContent(
 				OutValue = FValue(MoveTemp(CompressedBuffer));
 				return true;
 			}
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: Cache miss with corrupted value %s with hash %s for %s from '%.*s'"),
-				*CachePath, *WriteToString<16>(Id), *WriteToString<48>(RawHash),
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Cache miss with corrupted value %ls with hash %ls for %ls from '%.*ls'",
+				*CachePath, *WriteToString<32>(Id), *WriteToString<48>(RawHash),
 				*WriteToString<96>(Key), Name.Len(), Name.GetData());
 			DeleteCacheContent(Name, Value);
 			return false;
 		}
 	}
 
-	UE_LOG(LogDerivedDataCache, Verbose,
-		TEXT("%s: Cache miss with missing value %s with hash %s for %s from '%.*s'"),
+	UE_LOGF(LogDerivedDataCache, Verbose,
+		"%ls: Cache miss with missing value %ls with hash %ls for %ls from '%.*ls'",
 		*CachePath, *WriteToString<16>(Id), *WriteToString<48>(RawHash), *WriteToString<96>(Key),
 		Name.Len(), Name.GetData());
 	return false;
@@ -2564,8 +2535,8 @@ bool FFileSystemCacheStore::GetCacheContent(
 		if (OutArchive)
 		{
 			OutArchive.Reset(new FStatsArchive(*OutArchive.Release(), Stats));
-			UE_LOG(LogDerivedDataCache, VeryVerbose,
-				TEXT("%s: Opened %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, VeryVerbose,
+				"%ls: Opened %ls from '%.*ls'",
 				*CachePath, *Path, Name.Len(), Name.GetData());
 			Reader.SetSource(*OutArchive);
 			if (Reader.GetRawHash() == RawHash)
@@ -2576,8 +2547,8 @@ bool FFileSystemCacheStore::GetCacheContent(
 				}
 				return true;
 			}
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: Cache miss with corrupted value %s with hash %s for %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Cache miss with corrupted value %ls with hash %ls for %ls from '%.*ls'",
 				*CachePath, *WriteToString<16>(Id), *WriteToString<48>(RawHash),
 				*WriteToString<96>(Key), Name.Len(), Name.GetData());
 			DeleteCacheContent(Name, Value, Reader, OutArchive);
@@ -2585,8 +2556,8 @@ bool FFileSystemCacheStore::GetCacheContent(
 		}
 	}
 
-	UE_LOG(LogDerivedDataCache, Verbose,
-		TEXT("%s: Cache miss with missing value %s with hash %s for %s from '%.*s'"),
+	UE_LOGF(LogDerivedDataCache, Verbose,
+		"%ls: Cache miss with missing value %ls with hash %ls for %ls from '%.*ls'",
 		*CachePath, *WriteToString<16>(Id), *WriteToString<48>(RawHash), *WriteToString<96>(Key),
 		Name.Len(), Name.GetData());
 	return false;
@@ -2664,8 +2635,8 @@ bool FFileSystemCacheStore::LoadFileWithHash(
 		if (Hash != SavedHash && !Ar.IsError())
 		{
 			Ar.SetError();
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: File %s from '%.*s' is corrupted and has hash %s when %s is expected."),
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: File %ls from '%.*ls' is corrupted and has hash %ls when %ls is expected.",
 				*CachePath, *Path, DebugName.Len(), DebugName.GetData(),
 				*WriteToString<80>(Hash), *WriteToString<80>(SavedHash));
 		}
@@ -2687,8 +2658,8 @@ bool FFileSystemCacheStore::SaveFile(
 	TUniquePtr<FArchive> Ar = OpenFileWrite(TempPath, DebugName, Stats);
 	if (!Ar)
 	{
-		UE_LOG(LogDerivedDataCache, Warning,
-			TEXT("%s: Failed to open temp file %s for writing when saving %s from '%.*s'. Error 0x%08x."),
+		UE_LOGF(LogDerivedDataCache, Warning,
+			"%ls: Failed to open temp file %ls for writing when saving %ls from '%.*ls'. Error 0x%08x.",
 			*CachePath, *TempPath, *Path, DebugName.Len(), DebugName.GetData(), FPlatformMisc::GetLastError());
 		return false;
 	}
@@ -2709,8 +2680,8 @@ bool FFileSystemCacheStore::SaveFile(
 
 	if (!IFileManager::Get().Move(*Path, *TempPath, bReplaceExisting, /*bEvenIfReadOnly*/ false, /*bAttributes*/ false, /*bDoNotRetryOrError*/ true))
 	{
-		UE_LOG(LogDerivedDataCache, Log,
-			TEXT("%s: Move collision when writing file %s from '%.*s'."),
+		UE_LOGF(LogDerivedDataCache, Log,
+			"%ls: Move collision when writing file %ls from '%.*ls'.",
 			*CachePath, *Path, DebugName.Len(), DebugName.GetData());
 		IFileManager::Get().Delete(*TempPath, /*bRequireExists*/ false, /*bEvenReadOnly*/ false, /*bQuiet*/ true);
 	}
@@ -2749,8 +2720,8 @@ bool FFileSystemCacheStore::LoadFile(
 
 	if (bError)
 	{
-		UE_LOG(LogDerivedDataCache, Display,
-			TEXT("%s: Failed to load file %s from '%.*s'."),
+		UE_LOGF(LogDerivedDataCache, Display,
+			"%ls: Failed to load file %ls from '%.*ls'.",
 			*CachePath, *Path, DebugName.Len(), DebugName.GetData());
 
 		if (!bReadOnly)
@@ -2874,7 +2845,7 @@ bool FFileSystemCacheStore::IsDeactivatedForPerformance()
 						// We're no longer deactivated for performance.  If maintenance was deferred, do it now.
 						if (FFileSystemCacheStoreMaintainerParams* MaintainerParams = DeactivationDeferredMaintainerParams.Get())
 						{
-							Maintainer = MakeUnique<FFileSystemCacheStoreMaintainer>(*MaintainerParams, CachePath);
+							Maintainer = MakeUnique<FFileSystemCacheStoreMaintainer>(*MaintainerParams, CachePath, StoreOwner);
 							DeactivationDeferredMaintainerParams.Reset();
 
 							if (bDeactivationDeferredClean)
@@ -2884,9 +2855,9 @@ bool FFileSystemCacheStore::IsDeactivatedForPerformance()
 							}
 						}
 
-						UE_LOG(LogDerivedDataCache, Display,
-							TEXT("%s: Performance has improved and meets minimum performance criteria. "
-								"It will be reactivated now."),
+						UE_LOGF(LogDerivedDataCache, Display,
+							"%ls: Performance has improved and meets minimum performance criteria. "
+								"It will be reactivated now.",
 							*CachePath);
 					}
 
@@ -2977,7 +2948,7 @@ void FFileSystemCacheStore::UpdateStatus()
 
 bool FFileSystemCacheStore::RunInitialSpeedTest(const FFileSystemCacheStoreParams& Params, FDerivedDataCacheSpeedStats& OutSpeedStats)
 {
-	struct FSpeedTestState : public FThreadSafeRefCountedObject
+	struct FSpeedTestState : public FRefCountedObject
 	{
 		FDerivedDataCacheSpeedStats SpeedStats;
 		std::atomic<uint32> NumLatencyTestsCompleted = 0;
@@ -3019,7 +2990,7 @@ bool FFileSystemCacheStore::RunInitialSpeedTest(const FFileSystemCacheStoreParam
 				OutSpeedStats.ReadSpeedMBs = 0.0;
 				OutSpeedStats.WriteSpeedMBs = 0.0;
 				OutSpeedStats.LatencyMS = 999.0;
-				UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Skipping speed test due to slow test progress. Assuming poor performance."), *Params.CachePath);
+				UE_LOGF(LogDerivedDataCache, Log, "%ls: Skipping speed test due to slow test progress. Assuming poor performance.", *Params.CachePath);
 				return true;
 			}
 		}
@@ -3053,12 +3024,12 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 		if (FString Value = FPlatformMisc::GetEnvironmentVariable(*Key); !Value.IsEmpty())
 		{
 			CachePath = MoveTemp(Value);
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found environment variable %s=%s"), Name, *Key, *CachePath);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found environment variable %ls=%ls", Name, *Key, *CachePath);
 		}
 		if (FString Value; FPlatformMisc::GetStoredValue(TEXT("Epic Games"), TEXT("GlobalDataCachePath"), *Key, Value) && !Value.IsEmpty())
 		{
 			CachePath = MoveTemp(Value);
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found registry key GlobalDataCachePath %s=%s"), Name, *Key, *CachePath);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found registry key GlobalDataCachePath %ls=%ls", Name, *Key, *CachePath);
 		}
 	}
 
@@ -3066,7 +3037,7 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 		FParse::Value(FCommandLine::Get(), *(Key + TEXT("=")), CachePath))
 	{
 		RegisterInheritedCommandlineArg(Key);
-		UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found command line override %s=%s"), Name, *Key, *CachePath);
+		UE_LOGF(LogDerivedDataCache, Log, "%ls: Found command line override %ls=%ls", Name, *Key, *CachePath);
 	}
 
 	if (FParse::Value(Config, TEXT("EditorOverrideSetting="), Key))
@@ -3080,7 +3051,7 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 				if (!Value.IsEmpty())
 				{
 					CachePath = MoveTemp(Value);
-					UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found editor settings override %s=%s"), Name, *Key, *CachePath);
+					UE_LOGF(LogDerivedDataCache, Log, "%ls: Found editor settings override %ls=%ls", Name, *Key, *CachePath);
 				}
 			}
 		}
@@ -3099,7 +3070,7 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 		const FText ErrorMessage = FText::Format(NSLOCTEXT("DerivedDataCache", "PathTooLong", "Cache path {0} is longer than {1} characters. Shorten the path to leave more characters for cache keys."),
 			FText::FromString(AbsoluteCachePath), FText::AsNumber(GMaxCacheRootLen));
 		FMessageDialog::Open(EAppMsgType::Ok, ErrorMessage);
-		UE_LOG(LogDerivedDataCache, Fatal, TEXT("%s"), *ErrorMessage.ToString());
+		UE_LOGF(LogDerivedDataCache, Fatal, "%ls", *ErrorMessage.ToString());
 	}
 
 	// Other Params
@@ -3143,17 +3114,11 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 	FParse::Value(Config, TEXT("RedirectionKeyName="), RedirectionKeyName);
 }
 
-ILegacyCacheStore* CreateFileSystemCacheStore(
-	const TCHAR* Name,
-	const TCHAR* Config,
-	ICacheStoreOwner& Owner,
-	ICacheStoreGraph* Graph,
-	FString& OutPath,
-	bool& bOutRedirected)
+ILegacyCacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FFileSystemCacheStoreParams Params;
 	Params.Parse(Name, Config);
-	return FFileSystemCacheStore::TryCreate(Params, Owner, Graph, OutPath, bOutRedirected);
+	return FFileSystemCacheStore::TryCreate(Params, Owner);
 }
 
 } // UE::DerivedData

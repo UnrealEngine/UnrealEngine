@@ -52,8 +52,7 @@ bool UK2Node_GameplayCueEvent::IsCompatibleWithGraph(UEdGraph const* TargetGraph
 	bool bIsCompatible = false;
 	if (UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(TargetGraph))
 	{
-		check(Blueprint->GeneratedClass != nullptr);
-		bIsCompatible = Blueprint->GeneratedClass->ImplementsInterface(UGameplayCueInterface::StaticClass());
+		bIsCompatible = Blueprint->GeneratedClass && Blueprint->GeneratedClass->ImplementsInterface(UGameplayCueInterface::StaticClass());
 	}	
 	return bIsCompatible && Super::IsCompatibleWithGraph(TargetGraph);
 }

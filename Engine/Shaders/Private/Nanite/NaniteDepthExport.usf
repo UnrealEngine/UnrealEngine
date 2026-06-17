@@ -73,14 +73,14 @@ void DepthExport(uint2 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
 	const uint2 PixelLocalPos = SwizzleThreadIndex(ThreadIndex & 63u);
 	const uint2 PixelPos = ((GroupId << 3) | PixelLocalPos) + ViewRect.xy;
 
-	if (any(PixelPos.xy >= ViewRect.zw))
-	{
-		return;
-	}
+    // Can't early-return for out-of-viewport pixels here. 
+    // All threads must execute DecompressDepthValue to load the necessary data into CompressedDepthData, 
+    // and must write decompressed depth to their texels since EncodeTileMinMaxDepth marks the tile as HTILE_ZMASK_EXPANDED
 
 	const uint PlatformConfig	= DepthExportConfig.x;
 	const uint PixelsWide		= DepthExportConfig.y;
-	const UlongType VisPixel	= VisBuffer64[PixelPos.xy];
+	const bool bInViewport = all(PixelPos.xy < ViewRect.zw);
+	const UlongType VisPixel = bInViewport ? VisBuffer64[PixelPos.xy] : (UlongType)0;
 
 	// Calculate the HTile tile index and scalarize.
 	const uint TileIndex = ToScalarMemory(ComputeTileOffset(PixelPos.xy, PixelsWide, PlatformConfig));
@@ -114,7 +114,7 @@ void DepthExport(uint2 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
 
 		if (VisibleClusterIndex != 0xFFFFFFFF)
 		{
-			checkSlow(IsVisibleClusterIndexImposter(VisibleClusterIndex) || VisibleClusterIndex < DepthExportConfig.w);
+			checkSlow(VisibleClusterIndex < DepthExportConfig.w);
 
 			float NaniteDepthValue = asfloat(DepthInt);
 
@@ -144,6 +144,7 @@ void DepthExport(uint2 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
 
 				const bool bIsDecalReceiver = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_DECAL_RECEIVER) != 0 && View.ShowDecalsMask > 0;
 				const bool bHasRayTracingRepresentation = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_RAY_TRACING_REPRESENTATION) != 0;
+				const bool bCastShadow = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_CAST_SHADOWS) != 0;
 
 				SceneDepthValue = NaniteDepthValue;
 
@@ -176,8 +177,8 @@ void DepthExport(uint2 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
 				if (bWPOEnabled)
 				{
 					// The cluster may have WPO enabled, but we want to know if WPO is enabled by the material to decide to output velocity
-					const uint RasterBinIndex = GetMaterialRasterBin(Cluster, InstanceData.PrimitiveId, MeshPassIndex, TriIndex, RegularMaterialRasterBinCount, bFallbackRasterBin);
-					const FNaniteMaterialFlags MaterialFlags = UnpackNaniteMaterialFlags(RasterBinMeta[RasterBinIndex].MaterialFlags_DepthBlock & 0xFFFFu);
+					FNaniteMaterialFlags MaterialFlags = (FNaniteMaterialFlags)0;
+					const uint RasterBinIndex = GetMaterialRasterBinAndFlags(RasterBinMeta, NaniteView, Cluster, InstanceData.PrimitiveId, MeshPassIndex, TriIndex, RegularMaterialRasterBinCount, bFallbackRasterBin, MaterialFlags);					
 					bWPOEnabled &= MaterialFlags.bWorldPositionOffset;
 				}
 
@@ -191,6 +192,7 @@ void DepthExport(uint2 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
 					D3D12_SHADING_RATE_1X1,
 					bIsDecalReceiver,
 					bHasRayTracingRepresentation,
+					bCastShadow,
 					GetPrimitive_LightingChannelMask_FromFlags(PrimitiveData.Flags)
 				);
 			#endif

@@ -43,6 +43,16 @@ namespace UnrealBuildTool.Rules
 				new string[] {
 					"ContentBrowser",
 					"EditorScriptingUtilities",
+					"DynamicMesh",
+					"FractureEngine",
+					"GeometryCore",
+					"GeometryFramework",
+					"MeshModelingTools",
+					"ModelingComponentsEditorOnly",
+					"ModelingComponents",
+					"ModelingToolsEditorMode",
+					"GeometryCollectionNodes",
+					"DataflowMedialSkeleton"
 				}
 			);
 

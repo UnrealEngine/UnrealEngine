@@ -26,6 +26,7 @@
 #include "LandscapeProxy.h"
 #include "Engine/LevelStreaming.h"
 
+#include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "WorldPartition/WorldPartitionRuntimeSpatialHash.h"
 #include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
 
@@ -77,6 +78,21 @@ namespace WorldPartition
 #else
 	static const EConsoleVariableFlags ECVF_Runtime_ReadOnly = ECVF_ReadOnly;
 #endif
+
+	static void OnVisibilityTransactionCVarChanged(IConsoleVariable* CVar)
+	{
+		if (GEngine)
+		{
+			for (const FWorldContext& Context : GEngine->GetWorldContexts())
+			{
+				UWorld* World = Context.World();
+				if (World && World->IsGameWorld())
+				{
+					World->InvalidateVisiblityTransactionRequestCachedVariables();
+				}
+			}
+		}
+	}
 }
 
 #if WITH_EDITOR
@@ -130,7 +146,8 @@ FAutoConsoleVariableRef UWorldPartition::CVarUseMakingVisibleTransactionRequests
 	TEXT("wp.Runtime.UseMakingVisibleTransactionRequests"),
 	UWorldPartition::bUseMakingVisibleTransactionRequests,
 	TEXT("Whether the client should wait for the server to acknowledge visibility update before making partitioned world streaming levels visible.\n")
-	TEXT("Changing the value while the game is running won't be considered."),
+	TEXT("Changing the value while the game is considered experimental."),
+	FConsoleVariableDelegate::CreateStatic(&*WorldPartition::OnVisibilityTransactionCVarChanged),
 	WorldPartition::ECVF_Runtime_ReadOnly);
 
 bool UWorldPartition::bUseMakingInvisibleTransactionRequests = false;
@@ -138,7 +155,8 @@ FAutoConsoleVariableRef UWorldPartition::CVarUseMakingInvisibleTransactionReques
 	TEXT("wp.Runtime.UseMakingInvisibleTransactionRequests"),
 	UWorldPartition::bUseMakingInvisibleTransactionRequests,
 	TEXT("Whether the client should wait for the server to acknowledge visibility update before making partitioned world streaming levels invisible.\n")
-	TEXT("Changing the value while the game is running won't be considered."),
+	TEXT("Changing the value while the game is considered experimental."),
+	FConsoleVariableDelegate::CreateStatic(&*WorldPartition::OnVisibilityTransactionCVarChanged),
 	WorldPartition::ECVF_Runtime_ReadOnly);
 
 #if WITH_EDITOR
@@ -148,7 +166,7 @@ TMap<FName, FString> GetDataLayersDumpString(const UWorldPartition* WorldPartiti
 	const UDataLayerManager* DataLayerManager = WorldPartition->GetDataLayerManager();
 	DataLayerManager->ForEachDataLayerInstance([&DataLayersDumpString](const UDataLayerInstance* DataLayerInstance)
 	{
-		DataLayersDumpString.FindOrAdd(DataLayerInstance->GetDataLayerFName()) = FString::Format(TEXT("{0}{1})"), { DataLayerInstance->GetDataLayerShortName(), DataLayerInstance->GetDataLayerFName().ToString() });
+		DataLayersDumpString.FindOrAdd(DataLayerInstance->GetFName()) = FString::Format(TEXT("{0}{1})"), { DataLayerInstance->GetDataLayerShortName(), DataLayerInstance->GetFName().ToString() });
 		return true;
 	});
 	
@@ -216,7 +234,7 @@ static FAutoConsoleCommand DumpActorDesc(
 						{
 							if (const FWorldPartitionActorDescInstance* ActorDescInstance = WorldPartition->GetActorDescInstanceByPath(ActorPath))
 							{
-								UE_LOG(LogWorldPartition, Log, TEXT("%s"), *GetActorDescDumpString(ActorDescInstance, DataLayersDumpString));
+								UE_LOGF(LogWorldPartition, Log, "%ls", *GetActorDescDumpString(ActorDescInstance, DataLayersDumpString));
 							}
 						}
 					}
@@ -331,6 +349,9 @@ void UWorldPartition::FWorldPartitionExternalDirtyActorsTracker::Tick(float InDe
 }
 
 UWorldPartition::FWorldPartitionChangedEvent UWorldPartition::WorldPartitionChangedEvent;
+UWorldPartition::FWorldPartitionEditorGameWorldEvent UWorldPartition::OnPrepareEditorGameWorldForPIE;
+UWorldPartition::FWorldPartitionEditorGameWorldEvent UWorldPartition::OnShutdownEditorGameWorldForPIE;
+
 #endif
 
 #if !NO_LOGGING
@@ -385,6 +406,7 @@ UWorldPartition::UWorldPartition(const FObjectInitializer& ObjectInitializer)
 
 	bHasStandaloneHLOD = false;
 	bIsStandaloneHLODWorld = false;
+	bExternalizeHLODAssets = false;
 
 #if WITH_EDITOR
 	bAllowShowingHLODsInEditor = true;
@@ -451,6 +473,11 @@ void UWorldPartition::PrepareEditorGameWorld()
 	check(!bIsPIE);
 	bIsPIE = GIsEditor && !IsRunningGame();
 
+	if (bIsPIE)
+	{
+		OnPrepareEditorGameWorldForPIE.Broadcast(this);
+	}
+
 	// In PIE, we always want to populate the map check dialog
 	FStreamingGenerationMapCheckErrorHandler MapCheckErrorHandler;
 	FStreamingGenerationLogErrorHandler LogErrorHandler;
@@ -487,6 +514,7 @@ void UWorldPartition::ShutdownEditorGameWorld()
 		RuntimeHash->ShutdownEditorGameWorld();
 		ExternalDataLayerManager->ShutdownEditorGameWorld();
 		RuntimeHash->ShutdownEditorGameWorld();
+		OnShutdownEditorGameWorldForPIE.Broadcast(this);
 		bIsPIE = false;
 	}
 }
@@ -514,7 +542,7 @@ void UWorldPartition::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 {
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
-	static FName NAME_RuntimeCellsTransformerStack(TEXT("RuntimeCellsTransformerStack"));
+	static FName NAME_RuntimeCellsTransformerStack("RuntimeCellsTransformerStack");
 	FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(FRuntimeCellTransformerInstance, Class))
@@ -526,12 +554,21 @@ void UWorldPartition::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 		
 		UWorldPartitionRuntimeCellTransformer* OldTransformerInstance = TransformerInstance.Instance;
 
-		TransformerInstance.Instance = TransformerInstance.Class ? NewObject<UWorldPartitionRuntimeCellTransformer>(this, TransformerInstance.Class, NAME_None) : nullptr;
+		TransformerInstance.Instance = TransformerInstance.Class ? NewObject<UWorldPartitionRuntimeCellTransformer>(this, TransformerInstance.Class, NAME_None, RF_Transactional) : nullptr;
 
 		if (OldTransformerInstance && TransformerInstance.Instance)
 		{
 			UEngine::FCopyPropertiesForUnrelatedObjectsParams Params;
 			UEngine::CopyPropertiesForUnrelatedObjects(OldTransformerInstance, TransformerInstance.Instance, Params);
+		}
+	}
+
+	// Recreate EditorHash if it was externally nulled (e.g. by Valkyrie "Reset Property to Default")
+	if (!EditorHash)
+	{
+		if (UWorld* OuterWorld = GetWorld())
+		{
+			CreateOrRepairWorldPartition(OuterWorld->GetWorldSettings());
 		}
 	}
 }
@@ -574,7 +611,7 @@ void UWorldPartition::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 						if (Actor->IsEditorOnly() && !Actor->IsEditorOnlyLoadedInPIE())
 						{
 							InObj = nullptr;
-							UE_LOG(LogWorldPartition, Log, TEXT("Cleared actor editor-only reference '%s' -> '%s'."), *Root->GetActorNameOrLabel(), *Actor->GetActorNameOrLabel());							
+							UE_LOGF(LogWorldPartition, Log, "Cleared actor editor-only reference '%ls' -> '%ls'.", *Root->GetActorNameOrLabel(), *Actor->GetActorNameOrLabel());							
 						}
 					}
 					else if (InObj->IsInOuter(Root) && !InObj->IsA<UWorldPartition>())
@@ -707,7 +744,8 @@ void UWorldPartition::Initialize(UWorld* InWorld, const FTransform& InTransform)
 	const bool bIsPIEWorldTravel = (World->WorldType == EWorldType::PIE) && !StreamingPolicy;
 	const bool bIsDedicatedServer = IsRunningDedicatedServer();
 
-	UE_LOG(LogWorldPartition, Log, TEXT("UWorldPartition::Initialize : World = %s, World Type = %s, IsMainWorldPartition = %d, Location = %s, Rotation = %s, IsEditor = %d, IsGame = %d, IsPIEWorldTravel = %d, IsCooking = %d"),
+#if !UE_BUILD_TEST && !UE_BUILD_SHIPPING
+	UE_LOGF(LogWorldPartition, Log, "UWorldPartition::Initialize : World = %ls, World Type = %ls, IsMainWorldPartition = %d, Location = %ls, Rotation = %ls, IsEditor = %d, IsGame = %d, IsPIEWorldTravel = %d, IsCooking = %d",
 		*OuterWorld->GetPathName(),
 		LexToString(World->WorldType),
 		IsMainWorldPartition() ? 1 : 0,
@@ -720,7 +758,7 @@ void UWorldPartition::Initialize(UWorld* InWorld, const FTransform& InTransform)
 
 	if (World->IsGameWorld())
 	{
-		UE_LOG(LogWorldPartition, Log, TEXT("UWorldPartition::Initialize Context : World NetMode = %s, IsServer = %d, IsDedicatedServer = %d, IsServerStreamingEnabled = %d, IsServerStreamingOutEnabled = %d, IsUsingMakingVisibleTransaction = %d, IsUsingMakingInvisibleTransaction = %d"),
+		UE_LOGF(LogWorldPartition, Log, "UWorldPartition::Initialize Context : World NetMode = %ls, IsServer = %d, IsDedicatedServer = %d, IsServerStreamingEnabled = %d, IsServerStreamingOutEnabled = %d, IsUsingMakingVisibleTransaction = %d, IsUsingMakingInvisibleTransaction = %d",
 			*ToString(World->GetNetMode()),
 			IsServer() ? 1 : 0, 
 			bIsDedicatedServer ? 1 : 0, 
@@ -729,6 +767,7 @@ void UWorldPartition::Initialize(UWorld* InWorld, const FTransform& InTransform)
 			UseMakingVisibleTransactionRequests() ? 1 : 0, 
 			UseMakingInvisibleTransactionRequests() ? 1 : 0);
 	}
+#endif // !UE_BUILD_TEST && !UE_BUILD_SHIPPING
 
 	auto CreateAndInitializeDataLayerManager = [this]()
 	{
@@ -775,6 +814,7 @@ void UWorldPartition::Initialize(UWorld* InWorld, const FTransform& InTransform)
 	{
 		UActorDescContainerInstance::FInitializeParams ContainerInitParams(UActorDescContainerInstance::GetContainerPackageNameFromWorld(OuterWorld));
 		ContainerInitParams.SetShouldRegisterEditorDeletages(bIsEditor);
+		ContainerInitParams.bShouldGatherInternalActors = false;
 
 		ActorDescContainerInstance = RegisterActorDescContainerInstance(ContainerInitParams);
 
@@ -884,7 +924,7 @@ void UWorldPartition::Uninitialize()
 	{
 		check(World);
 
-		UE_LOG(LogWorldPartition, Log, TEXT("UWorldPartition::Uninitialize : World = %s"), *GetTypedOuter<UWorld>()->GetPathName());
+		UE_LOGF(LogWorldPartition, Log, "UWorldPartition::Uninitialize : World = %ls", *GetTypedOuter<UWorld>()->GetPathName());
 
 		InitState = EWorldPartitionInitState::Uninitializing;
 
@@ -1215,7 +1255,7 @@ UWorldPartition* UWorldPartition::CreateOrRepairWorldPartition(AWorldSettings* W
 
 	if (!WorldPartition)
 	{
-		WorldPartition = NewObject<UWorldPartition>(WorldSettings);
+		WorldPartition = NewObject<UWorldPartition>(WorldSettings, NAME_None, RF_Transactional);
 		WorldSettings->SetWorldPartition(WorldPartition);
 
 		// New maps should include GridSize in name
@@ -1442,6 +1482,12 @@ bool UWorldPartition::UseMakingInvisibleTransactionRequests() const
 		bCachedUseMakingInvisibleTransactionRequests = OwningWorld && OwningWorld->IsGameWorld() && UWorldPartition::bUseMakingInvisibleTransactionRequests;
 	}
 	return bCachedUseMakingInvisibleTransactionRequests.Get(false);
+}
+
+void UWorldPartition::InvalidateVisiblityTransactionRequestCachedVariables()
+{
+	bCachedUseMakingVisibleTransactionRequests.Reset();
+	bCachedUseMakingInvisibleTransactionRequests.Reset();
 }
 
 int32 UWorldPartition::GetStreamingStateEpoch() const
@@ -1693,6 +1739,19 @@ void UWorldPartition::Serialize(FArchive& Ar)
 	}
 }
 
+void UWorldPartition::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	// Fix old objects that were created without RF_Transactional
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_Transactional))
+	{
+		SetFlags(RF_Transactional);
+	}
+#endif
+}
+
 UWorld* UWorldPartition::GetWorld() const
 {
 	if (World)
@@ -1729,16 +1788,16 @@ bool UWorldPartition::ResolveSubobject(const TCHAR* SubObjectPath, UObject*& Out
 			FString SubObjectContext;	
 			if (!FString(SubObjectPath).Split(TEXT("."), &SubObjectContext, &SubObjectName))
 			{
-				SubObjectName = SubObjectPath;
+				SubObjectContext = SubObjectPath;
 			}
-
-			if (const FWorldPartitionActorDescInstance* ActorDescInstance = GetActorDescInstanceByPath(SubObjectName))
+ 
+			if (const FWorldPartitionActorDescInstance* ActorDescInstance = GetActorDescInstanceByPath(SubObjectContext))
 			{
 				if (bLoadIfExists)
 				{
 					LoadedSubobjects.Emplace(this, ActorDescInstance->GetGuid());
 				}
-
+ 
 				OutObject = StaticFindObject(UObject::StaticClass(), GetWorld()->PersistentLevel, SubObjectPath);
 				return true;
 			}
@@ -1866,10 +1925,10 @@ void UWorldPartition::Tick(float DeltaSeconds)
 		{
 			RuntimeCellsTransformerStackTimes.ValueSort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return B.Key < A.Key; } );
 
-			UE_LOG(LogWorldPartition, Log, TEXT("Runtime cells transformer stack per-cell stats:"));
+			UE_LOGF(LogWorldPartition, Log, "Runtime cells transformer stack per-cell stats:");
 			for (TPair<UClass*, TPair<double, int32>>& StatsPair : RuntimeCellsTransformerStackTimes)
 			{
-				UE_LOG(LogWorldPartition, Log, TEXT("\t%s: %s"), *StatsPair.Key->GetName(), *FPlatformTime::PrettyTime(StatsPair.Value.Key / (double)StatsPair.Value.Value));
+				UE_LOGF(LogWorldPartition, Log, "\t%ls: %ls", *StatsPair.Key->GetName(), *FPlatformTime::PrettyTime(StatsPair.Value.Key / (double)StatsPair.Value.Value));
 			}
 
 			RuntimeCellsTransformerStackTimes.Empty();
@@ -2030,13 +2089,13 @@ bool UWorldPartition::IsStreamingInEnabled() const
 
 void UWorldPartition::DisableStreamingIn()
 {
-	UE_CLOG(!bStreamingInEnabled, LogWorldPartition, Warning, TEXT("UWorldPartition::DisableStreamingIn called while streaming was already disabled."));
+	UE_CLOGF(!bStreamingInEnabled, LogWorldPartition, Warning, "UWorldPartition::DisableStreamingIn called while streaming was already disabled.");
 	bStreamingInEnabled = false;
 }
 
 void UWorldPartition::EnableStreamingIn()
 {
-	UE_CLOG(bStreamingInEnabled, LogWorldPartition, Warning, TEXT("UWorldPartition::EnableStreamingIn called while streaming was already enabled."));
+	UE_CLOGF(bStreamingInEnabled, LogWorldPartition, Warning, "UWorldPartition::EnableStreamingIn called while streaming was already enabled.");
 	bStreamingInEnabled = true;
 }
 
@@ -2123,7 +2182,7 @@ void UWorldPartition::DumpActorDescs(const FString& Path)
 					FWorldPartitionActorDesc::FContainerInstance ContainerInstanceDesc;
 					if (ActorDescInstance->GetChildContainerInstance(ContainerInstanceDesc))
 					{
-						UE_LOG(LogWorldPartition, Log, TEXT("%s%s=%d"), FCString::Tab(Depth), *ContainerInstanceDesc.ContainerInstance->GetContainerPackage().ToString(), ContainerInstanceDesc.ContainerInstance->GetActorsByGuid().Num());
+						UE_LOGF(LogWorldPartition, Log, "%ls%ls=%d", FCString::Tab(Depth), *ContainerInstanceDesc.ContainerInstance->GetContainerPackage().ToString(), ContainerInstanceDesc.ContainerInstance->GetActorsByGuid().Num());
 						DumpContainerInstanceActors(ContainerInstanceDesc.ContainerInstance, Depth + 1);
 					}
 				}
@@ -2160,31 +2219,21 @@ void UWorldPartition::DumpActorDescs(const FString& Path)
 
 TOptional<UWorldPartition::FStreamingGenerationErrorHandlerOverride> UWorldPartition::StreamingGenerationErrorHandlerOverride;
 
-void UWorldPartition::AppendAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	FAssetRegistryTagsContextData Context(this, EAssetRegistryTagsCaller::Uncategorized);
-	AppendAssetRegistryTags(Context);
-	for (TPair<FName, FAssetRegistryTag>& Pair : Context.Tags)
-	{
-		OutTags.Add(MoveTemp(Pair.Value));
-	}
-}
-
 void UWorldPartition::AppendAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
-	static const FName NAME_LevelIsPartitioned(TEXT("LevelIsPartitioned"));
+	static const FName NAME_LevelIsPartitioned("LevelIsPartitioned");
 	Context.AddTag(FAssetRegistryTag(NAME_LevelIsPartitioned, TEXT("1"), FAssetRegistryTag::TT_Hidden));
 
 	if (!IsStreamingEnabled())
 	{
-		static const FName NAME_LevelHasStreamingDisabled(TEXT("LevelHasStreamingDisabled"));
+		static const FName NAME_LevelHasStreamingDisabled("LevelHasStreamingDisabled");
 		Context.AddTag(FAssetRegistryTag(NAME_LevelHasStreamingDisabled, TEXT("1"), FAssetRegistryTag::TT_Hidden));
 	}
 
 	// Append world references so we can perform changelists validations without loading it
 	if (WorldExternalActorReferences.Num())
 	{
-		FStringBuilderBase StringBuilder;
+		TStringBuilder<256> StringBuilder;
 		for (const ActorsReferencesUtils::FActorReference& ActorReference : WorldExternalActorReferences)
 		{
 			StringBuilder.Append(ActorReference.Actor->GetActorGuid().ToString(EGuidFormats::Short));
@@ -2192,8 +2241,8 @@ void UWorldPartition::AppendAssetRegistryTags(FAssetRegistryTagsContext Context)
 		}
 		StringBuilder.RemoveSuffix(1);
 
-		static const FName NAME_WorldExternalActorsReferences(TEXT("WorldExternalActorsReferences"));
-		Context.AddTag(FAssetRegistryTag(NAME_WorldExternalActorsReferences, StringBuilder.ToString(), FAssetRegistryTag::TT_Hidden));
+		static const FName NAME_WorldExternalActorsReferences("WorldExternalActorsReferences");
+		Context.AddTag(FAssetRegistryTag(NAME_WorldExternalActorsReferences, FString(StringBuilder), FAssetRegistryTag::TT_Hidden));
 
 		WorldExternalActorReferences.Empty();
 	}
@@ -2215,6 +2264,7 @@ UActorDescContainerInstance* UWorldPartition::RegisterActorDescContainerInstance
 		InitParams.ContentBundleGuid = InParams.ContentBundleGuid;
 		InitParams.ExternalDataLayerAsset = InParams.ExternalDataLayerAsset;
 		InitParams.bShouldRegisterEditorDeletages = InParams.bShouldRegisterEditorDeletages;
+		InitParams.bShouldGatherInternalActors = InParams.bShouldGatherInternalActors;
 		
 		const FWorldDataLayersActorDesc* WorldDataLayerActorsDesc = nullptr;
 		InitParams.FilterActorDescFunc = [this, &WorldDataLayerActorsDesc, &InParams](const FWorldPartitionActorDesc* ActorDesc)
@@ -2230,7 +2280,7 @@ UActorDescContainerInstance* UWorldPartition::RegisterActorDescContainerInstance
 				const FWorldDataLayersActorDesc* FoundWorldDataLayerActorsDesc = StaticCast<const FWorldDataLayersActorDesc*>(ActorDesc);
 				if (FoundWorldDataLayerActorsDesc != nullptr && WorldDataLayerActorsDesc != nullptr)
 				{
-					UE_LOG(LogWorldPartition, Warning, TEXT("Found WorldDataLayers actor '%s' (%s), but another WorldDataLayers actor '%s' (%s) already exists. Actor will be ignored, clean up the invalid actor to remove the warning."),
+					UE_LOGF(LogWorldPartition, Warning, "Found WorldDataLayers actor '%ls' (%ls), but another WorldDataLayers actor '%ls' (%ls) already exists. Actor will be ignored, clean up the invalid actor to remove the warning.",
 						*ActorDesc->GetActorLabelOrName().ToString(),
 						*ActorDesc->GetActorPackage().ToString(),
 						*WorldDataLayerActorsDesc->GetActorLabelOrName().ToString(),
@@ -2246,7 +2296,7 @@ UActorDescContainerInstance* UWorldPartition::RegisterActorDescContainerInstance
 			// which wouldn't be validated by the container itself.
 			if (GetActorDescInstance(ActorDesc->GetGuid()))
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Found existing actor descriptor guid `%s`: Actor: '%s' from package '%s'"),
+				UE_LOGF(LogWorldPartition, Warning, "Found existing actor descriptor guid `%ls`: Actor: '%ls' from package '%ls'",
 					*ActorDesc->GetGuid().ToString(),
 					*ActorDesc->GetActorNameString(),
 					*ActorDesc->GetActorPackage().ToString());
@@ -2435,7 +2485,7 @@ bool UWorldPartition::ConvertContainerPathToEditorPath(const FActorContainerID& 
 
 FBox UWorldPartition::GetEditorWorldBounds() const
 {
-	if (ensure(EditorHash))
+	if (EditorHash)
 	{
 		if (IsStreamingEnabled())
 		{
@@ -2454,7 +2504,7 @@ FBox UWorldPartition::GetEditorWorldBounds() const
 
 FBox UWorldPartition::GetRuntimeWorldBounds() const
 {
-	if (ensure(EditorHash))
+	if (EditorHash)
 	{
 		if (IsStreamingEnabled())
 		{
@@ -2471,11 +2521,49 @@ FBox UWorldPartition::GetRuntimeWorldBounds() const
 	return FBox();
 }
 
+bool UWorldPartition::ShouldStripRuntimeCellByTransformerStack(const UWorldPartitionRuntimeCell* InCell) const
+{
+	for (const FRuntimeCellTransformerInstance& TransformerInstance : RuntimeCellsTransformerStack)
+	{
+		if (TransformerInstance.Class && TransformerInstance.ShouldStripRuntimeCell(InCell))
+		{
+			UE_LOGF(LogWorldPartition, Log, "Stripping runtime cell '%ls' by transformer '%ls'",
+				*InCell->GetDebugName(), *TransformerInstance.Class->GetName());
+			return true;
+		}
+	}
+	return false;
+}
+
+void UWorldPartition::ApplyRuntimeCellsTransformerStack(UWorldPartitionRuntimeCell* InCell)
+{
+	if (!RuntimeCellsTransformerStack.IsEmpty())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ApplyRuntimeCellsTransformerStack_RuntimeCell);
+
+		for (const FRuntimeCellTransformerInstance& TransformerInstance : RuntimeCellsTransformerStack)
+		{
+			if (TransformerInstance.Class)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*TransformerInstance.Class->GetName());
+
+				TPair<double, int32>& TotalStats = RuntimeCellsTransformerStackTimes.FindOrAdd(TransformerInstance.Class);
+				TotalStats.Key -= FPlatformTime::Seconds();
+
+				TransformerInstance.TransformRuntimeCell(InCell);
+
+				TotalStats.Key += FPlatformTime::Seconds();
+				TotalStats.Value++;
+			}
+		}
+	}
+}
+
 void UWorldPartition::ApplyRuntimeCellsTransformerStack(ULevel* InLevel)
 {
 	if (!RuntimeCellsTransformerStack.IsEmpty())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(ApplyRuntimeCellsTransformerStack);
+		TRACE_CPUPROFILER_EVENT_SCOPE(ApplyRuntimeCellsTransformerStack_Level);
 
 		auto ApplyTransformPhase = [this, InLevel](TFunction<void(const FRuntimeCellTransformerInstance& TransformerInstance, ULevel* Level)> Func)
 		{
@@ -2542,7 +2630,7 @@ void UWorldPartition::ApplyRuntimeCellsTransformerStack(ULevel* InLevel)
 				// Cycle detection
 				if (bIsAlreadyInSet)
 				{
-					UE_LOG(LogWorldPartition, Log, TEXT("Detected cycle in object remapping during ApplyRuntimeCellsTransformerStack at %s, ignoring"), *GetNameSafe(Object));
+					UE_LOGF(LogWorldPartition, Log, "Detected cycle in object remapping during ApplyRuntimeCellsTransformerStack at %ls, ignoring", *GetNameSafe(Object));
 					return nullptr;
 				}
 			
@@ -2623,7 +2711,7 @@ void UWorldPartition::AddRuntimeCellTransformerOfType(TSubclassOf<UWorldPartitio
 			RuntimeCellsTransformerStack.InsertDefaulted(Index);
 			FRuntimeCellTransformerInstance& TransformerInstance = RuntimeCellsTransformerStack[Index];
 			TransformerInstance.Class = CellTransformerClass;
-			TransformerInstance.Instance = TransformerInstance.Class ? NewObject<UWorldPartitionRuntimeCellTransformer>(this, TransformerInstance.Class, NAME_None) : nullptr;
+			TransformerInstance.Instance = TransformerInstance.Class ? NewObject<UWorldPartitionRuntimeCellTransformer>(this, TransformerInstance.Class, NAME_None, RF_Transactional) : nullptr;
 		}
 	}
 }

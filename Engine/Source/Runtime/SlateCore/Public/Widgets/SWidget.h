@@ -33,6 +33,7 @@
 #include "Widgets/SlateControlledConstruction.h"
 #include "Widgets/Accessibility/SlateWidgetAccessibleTypes.h"
 #include "WidgetPixelSnapping.h"
+#include "Types/SlateAttributeMetaData.h"
 
 class FActiveTimerHandle;
 class FArrangedChildren;
@@ -92,7 +93,7 @@ public:
 	{
 	}
 
-	virtual ~FPopupLayer() { }
+	virtual ~FPopupLayer() = default;
 	
 	virtual TSharedRef<SWidget> GetHost() { return HostWidget; }
 	virtual TSharedRef<SWidget> GetContent() { return PopupContent; }
@@ -639,6 +640,11 @@ public:
 	 */
 	SLATECORE_API virtual FNavigationReply OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent);
 
+	/* 
+	 * Helper function to preview Navigation Replies without an explicit Navigation Event
+	 */
+	SLATECORE_API FNavigationReply OnNavigation(const FGeometry& MyGeometry, const EUINavigation Type);
+
 	/**
 	 * Called when the mouse is moved over the widget's window, to determine if we should report whether
 	 * OS-specific features should be active at this location (such as a title bar grip, system menu, etc.)
@@ -676,6 +682,12 @@ public:
 	/** @return true if the widgets will update its registered slate attributes automatically or they need to be updated manually. */
 	bool IsAttributesUpdatesEnabled() const { return bEnabledAttributesUpdate; }
 
+	/** Update all the Slate Attributes of this widget. */
+	void UpdateAllAttributes()
+	{
+		FSlateAttributeMetaData::UpdateAllAttributes(*this, FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidation);
+	}
+
 	const FSlateWidgetPersistentState& GetPersistentState() const { return PersistentState; }
 	const FWidgetProxyHandle GetProxyHandle() const { return FastPathProxyHandle; }
 
@@ -699,13 +711,44 @@ public:
 	 */
 	SLATECORE_API FSlateRect CalculateCullingAndClippingRules(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, bool& bClipToBounds, bool& bAlwaysClip, bool& bIntersectClipBounds) const;
 
+	/**
+	 * @return the SlateRect that FHittestGrid would use to test for hit bounds
+	 */
+	SLATECORE_API virtual FSlateRect GetHitTestBoundingRect() const;
+
 	bool HasAnyUpdateFlags(EWidgetUpdateFlags FlagsToCheck) const
 	{
 		return EnumHasAnyFlags(UpdateFlags, FlagsToCheck);
 	}
 
+	/** Whether the widget is a part of the project's content (as opposed to editor, chrome, diagnostic output).
+	 * Dynamic: updated during pre-pass, inherited from parent but may be overwritten in CustomPrepass.
+	 * Used to filter which widgets can be navigated to, which are considered by diagnostic tools.
+	 */
+	bool IsProjectContent() const
+	{
+		return bIsProjectContent;
+	}
+
 protected:
 	void SetVolatilePrepass(bool bVolatile) { bVolatile ? AddUpdateFlags(EWidgetUpdateFlags::NeedsVolatilePrepass) : RemoveUpdateFlags(EWidgetUpdateFlags::NeedsVolatilePrepass); }
+
+	/**
+	 * Call from CustomPrepass to change whether this widget and its children are a part of the project's content (as opposed to editor, chrome,
+	 * diagnostic output).
+	 */
+	void SetIsProjectContent(bool bInIsProjectContent)
+	{
+		bIsProjectContent = bInIsProjectContent;
+	}
+
+	/**
+	 * Call from CustomPrepass to change whether this widget's children are a part of the project's content.
+	 */
+	void SetIsProjectContentParent(bool bInIsProjectContent)
+	{
+		bIsProjectContentParent = bInIsProjectContent;
+	}
 
 	virtual bool CustomPrepass(float LayoutScaleMultiplier) { return false; }
 
@@ -872,6 +915,13 @@ public:
 #endif
 
 	/**
+	 * Checks is this widget can ever support keyboard focus.
+	 *
+	 * @return  True if this widget can ever support keyboard focus
+	 */
+	bool CanSupportFocus() const { return bCanSupportFocus; }
+
+	/**
 	 * Checks to see if this widget supports keyboard focus.  Override this in derived classes.
 	 *
 	 * @return  True if this widget can take keyboard focus
@@ -975,6 +1025,12 @@ public:
 	{
 		return bToolTipForceFieldEnabled;
 	}
+	
+	/** Sets a custom repel zone for the tooltip, bToolTipForceFieldEnabled must be true */
+	SLATECORE_API void SetToolTipForceFieldExpansion(const TAttribute<TOptional<FSlateRect>>& InExpansionRect);
+	
+	/** @return FSlateRect that combines all FSlateToolTipForceFieldExpansionMetaData attribute values */
+	SLATECORE_API TOptional<FSlateRect> GetToolTipForceFieldExpansion() const;
 
 	/**
 	 * @return True if this widget hovered
@@ -1400,7 +1456,35 @@ public:
 
 		checkf(Index != 0 || !HasRegisteredSlateAttribute(), TEXT("The first slot is reserved for SlateAttribute"));
 		MetaData.RemoveAtSwap(Index, 1);
+
+		OnRemovedMetadata(RemoveMe);
 		return 1;
+	}
+	
+	/**
+	 * Finds or creates the metadata based on the type provided.
+	 * @return the first metadata of the type supplied that we encounter or a newly created one
+	 */
+    template<typename MetaDataType>
+    TSharedRef<MetaDataType> FindOrAddMetaData()
+    {
+    	if (TSharedPtr<MetaDataType> FoundMetaData = GetMetaData<MetaDataType>())
+    	{
+    		return FoundMetaData.ToSharedRef();
+    	}
+
+    	TSharedRef<MetaDataType> NewMetaData = MakeShared<MetaDataType>();
+    	AddMetadataInternal(NewMetaData);
+    	return NewMetaData;
+    }
+
+protected:
+	virtual void OnAddedMetadata(const TSharedRef<ISlateMetaData>& AddedMetaData)
+	{
+	}
+
+	virtual void OnRemovedMetadata(const TSharedRef<ISlateMetaData>& RemovedMetaData)
+	{
 	}
 
 private:
@@ -1418,6 +1502,7 @@ private:
 			{
 				checkf(Index != 0 || !HasRegisteredSlateAttribute(), TEXT("The first slot is reserved for SlateAttribute"));
 				MetaData.RemoveAtSwap(Index);
+				OnRemovedMetadata(MetaDataEntry);
 			}
 		}
 		return NumBefore - MetaData.Num();
@@ -1433,6 +1518,7 @@ private:
 			{
 				checkf(Index != 0 || !HasRegisteredSlateAttribute(), TEXT("The first slot is reserved for SlateAttribute"));
 				MetaData.RemoveAtSwap(Index);
+				OnRemovedMetadata(MetaDataEntry);
 				return true;
 			}
 		}
@@ -1471,6 +1557,8 @@ public:
 
 	/** @return The widget's type as an FName ID */
 	SLATECORE_API FName GetType() const;
+
+	virtual bool IsTableView() const { return false; }
 
 	/** @return A String of the widget's code location in readable format "BaseFileName(LineNumber)" */
 	SLATECORE_API virtual FString GetReadableLocation() const;
@@ -1527,21 +1615,54 @@ public:
 
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 
-	/** Returns true if this widget's class supports invalidation. */
+	/** Returns true if this widget's class supports invalidation. This value never changes. */
 	SLATECORE_API bool SupportsInvalidation() const;
+
+	enum class EInvalidationStrategy : uint8
+	{
+		/** Use the last cached value unless it needs refreshing. */
+		UseCachedValue,
+		/** Check again if this widget and its direct children support invalidation. */
+		RecomputeSelf,
+	};
+
+	enum class ECachedInvalidationResult : uint8
+	{
+		/** The last result has been invalidated and needs to be refreshed. This will happen in the next call to SupportsInvalidationRecursive. */
+		NeedsRefresh,
+		/** Used internally in SupportsInvalidationRecursive to avoid refreshing the same widget multiple times. */
+		Refreshing,
+		/** This widget and all its descendants support invalidation and have a valid parent. */
+		SupportsInvalidation,
+		/** The class of this widget does not support invalidation. This result never changes. */
+		ClassNotSupportingInvalidation,
+		/** Descendants of this widget are not supporting invalidation or have invalid parents. */
+		ChildrenNotSupportingInvalidation,
+		/**
+		 * This widget currently has an invalid parent, meaning it is a child of widget A but its Parent points to another Widget B (or null).
+		 * It is likely the case that this widget has been reused in multiple slots which is not allowed with invalidation.
+		 */
+		InvalidParent,
+	};
 
 	/**
 	 * Returns true if this widget and all of its children support invalidation.
-	 * This value is cached and reused unless bUseCachedValue is set to false.
+	 * This value is cached, and will be reused if InInvalidationStrategy is set to UseCachedValue.
 	 */
-	SLATECORE_API virtual bool SupportsInvalidationRecursive(bool bUseCachedValue = true) const;
+	SLATECORE_API virtual bool SupportsInvalidationRecursive(EInvalidationStrategy InInvalidationStrategy) const;
 private:
-	/** Fast path to invalidate all parents when a descendant widget is not supporting invalidation.. */
-	SLATECORE_API void SetSelfAndParentAsNotSupportingInvalidationRecursive();
-;
-	/** The cached value of the last SupportsInvalidationRecursive call. */
-	mutable bool CachedSupportsInvalidationRecursive = false;
-#endif
+	/** Fast path to invalidate all ancestors when a descendant widget is not supporting invalidation. */
+	void SetSelfAndParentsAsNotSupportingInvalidation();
+
+	/** Sets this widget and its ancestors as needing to have their SupportsInvalidationRecursive refreshed. */
+	void InvalidateCachedSupportsInvalidation();
+
+	/** Store the value from the TWidgetTypeTraits<>::SupportsInvalidation just after the widget is created */
+	SLATECORE_API void SetClassSupportsInvalidation(bool bClassSupportsInvalidation);
+
+public:
+	ECachedInvalidationResult Debug_GetCachedInvalidationResult() const { return CachedSupportsInvalidationRecursive; }
+#endif // ~UE_SLATE_WITH_DYNAMIC_INVALIDATION
 
 protected:
 	/**
@@ -1806,6 +1927,9 @@ private:
 	uint8 bSupportsInvalidation : 1 = false;
 #endif
 
+	uint8 bIsProjectContent : 1;
+	uint8 bIsProjectContentParent : 1;
+
 protected:
 	uint8 bHasCustomPrepass : 1;
 
@@ -1819,6 +1943,11 @@ protected:
 	uint8 bCanChildrenBeAccessible : 1;
 	EAccessibleBehavior AccessibleBehavior;
 	EAccessibleBehavior AccessibleSummaryBehavior;
+#endif
+
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	/** The cached value of the last SupportsInvalidationRecursive call. */
+	mutable ECachedInvalidationResult CachedSupportsInvalidationRecursive = ECachedInvalidationResult::ChildrenNotSupportingInvalidation;
 #endif
 
 	/**
@@ -1990,3 +2119,38 @@ bool SetWidgetAttribute(SWidget& ThisWidget, TAttribute<TargetValueType>& Target
 
 	return false;
 }
+
+
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+
+inline const TCHAR* LexToString(SWidget::EInvalidationStrategy Strategy)
+{
+#define INVALIDATION_STRATEGY_LEXTOSTRING(Name) case SWidget::EInvalidationStrategy::Name: return TEXT(#Name);
+	switch (Strategy)
+	{
+		INVALIDATION_STRATEGY_LEXTOSTRING(UseCachedValue)
+		INVALIDATION_STRATEGY_LEXTOSTRING(RecomputeSelf)
+	default:
+		return TEXT("Unknown");
+	}
+#undef INVALIDATION_STRATEGY_LEXTOSTRING
+}
+
+inline const TCHAR* LexToString(SWidget::ECachedInvalidationResult Result)
+{
+#define INVALIDATION_RESULT_LEXTOSTRING(Name) case SWidget::ECachedInvalidationResult::Name: return TEXT(#Name);
+	switch (Result)
+	{
+		INVALIDATION_RESULT_LEXTOSTRING(NeedsRefresh)
+		INVALIDATION_RESULT_LEXTOSTRING(Refreshing)
+		INVALIDATION_RESULT_LEXTOSTRING(SupportsInvalidation)
+		INVALIDATION_RESULT_LEXTOSTRING(ClassNotSupportingInvalidation)
+		INVALIDATION_RESULT_LEXTOSTRING(ChildrenNotSupportingInvalidation)
+		INVALIDATION_RESULT_LEXTOSTRING(InvalidParent)
+	default:
+		return TEXT("Unknown");
+	}
+#undef INVALIDATION_RESULT_LEXTOSTRING
+}
+
+#endif // ~UE_SLATE_WITH_DYNAMIC_INVALIDATION

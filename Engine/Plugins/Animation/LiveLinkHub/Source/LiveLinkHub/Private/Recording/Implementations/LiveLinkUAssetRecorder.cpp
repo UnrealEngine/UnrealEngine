@@ -13,11 +13,11 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformFileManager.h"
 #include "IContentBrowserSingleton.h"
-#include "ILiveLinkRecordingSessionInfo.h"
 #include "LiveLinkHub.h"
 #include "LiveLinkHubClient.h"
 #include "LiveLinkHubLog.h"
 #include "LiveLinkHubModule.h"
+#include "LiveLinkHub/ILiveLinkRecordingSession.h"
 #include "LiveLinkPreset.h"
 #include "LiveLinkTypes.h"
 #include "Misc/FileHelper.h"
@@ -27,6 +27,8 @@
 #include "Recording/Implementations/LiveLinkUAssetRecording.h"
 #include "Recording/LiveLinkHubPlaybackController.h"
 #include "Recording/LiveLinkRecording.h"
+#include "Session/LiveLinkHubSessionData.h"
+#include "Session/LiveLinkHubSessionManager.h"
 #include "Settings/LiveLinkHubSettings.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UI/Window/LiveLinkHubWindowController.h"
@@ -41,8 +43,29 @@
 #define LOCTEXT_NAMESPACE "LiveLinkHub.AssetRecorder"
 
 
-namespace UAssetRecorderUtils
+namespace UE::AssetRecorderUtils::Private
 {
+	/** Get the current recording mount point (custom or default /Game) */
+	FString GetRecordingMountPoint()
+	{
+		FString RecordingMountPoint = TEXT("/Game");
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+		if (TSharedPtr<ILiveLinkHubSessionManager> SessionManager = HubModule.GetSessionManager())
+		{
+			if (TSharedPtr<ILiveLinkHubSession> Session = SessionManager->GetCurrentSession())
+			{
+				if (ULiveLinkHubSessionData* SessionData = Session->GetSessionData())
+				{
+					if (SessionData->bUseCustomRecordingDirectory && !SessionData->CustomRecordingMountPoint.IsEmpty())
+					{
+						RecordingMountPoint = SessionData->CustomRecordingMountPoint;
+					}
+				}
+			}
+		}
+		return RecordingMountPoint;
+	}
+
 	TOptional<FLiveLinkRecordingStaticDataContainer> CreateStaticDataContainerFromFrameData(const FLiveLinkSubjectKey& SubjectKey)
 	{
 		TOptional<FLiveLinkRecordingStaticDataContainer> StaticDataContainer;
@@ -114,7 +137,7 @@ bool FLiveLinkUAssetRecorder::CanRecord(FText* OutErrorMessage) const
 		return false;
 	}
 	
-	const ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
+	const ILiveLinkRecordingSession& SessionInfo = ILiveLinkRecordingSession::Get();
 	if (SessionInfo.GetSessionName().IsEmpty())
 	{
 		ErrorText = LOCTEXT("SessionEmptyTooltip", "Session cannot be empty");
@@ -143,16 +166,28 @@ bool FLiveLinkUAssetRecorder::CanRecord(FText* OutErrorMessage) const
 	return true;
 }
 
-void FLiveLinkUAssetRecorder::SaveFromExistingRecording(const ULiveLinkRecording* InRecording, const FString& InFilePath)
+void FLiveLinkUAssetRecorder::SaveFromExistingRecording(ULiveLinkRecording* InRecording, const FString& InFilePath, bool bUpgradeInPlace)
 {
-	FLiveLinkUAssetRecordingData InRecordingData = CastChecked<ULiveLinkUAssetRecording>(InRecording)->RecordingData;
-	SaveRecording(MoveTemp(InRecordingData), InRecording->LengthInSeconds, /*bIncrementTake*/ false,
-		InRecording->RecordingPreset, &InRecording->FrameRate, InFilePath);
+	ULiveLinkUAssetRecording* UAssetRecording = CastChecked<ULiveLinkUAssetRecording>(InRecording);
+
+	if (bUpgradeInPlace)
+	{
+		SaveRecordingInPlace(UAssetRecording);
+	}
+	else
+	{
+		SaveRecording(MoveTemp(UAssetRecording->RecordingData), InRecording->LengthInSeconds, /*bIncrementTake*/ false,
+			InRecording->RecordingPreset, &InRecording->FrameRate, InFilePath);
+	}
+
 	CurrentRecording.Reset();
 }
 
 bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName, const FString& InDefaultName, bool bAlwaysOpenSaveAsDialog) const
 {
+	// Determine the recording mount point (custom or default /Game)
+	const FString RecordingMountPoint = UE::AssetRecorderUtils::Private::GetRecordingMountPoint();
+
 	const FDateTime Today = FDateTime::Now();
 
 	TMap<FString, FStringFormatArg> FormatArgs;
@@ -189,8 +224,8 @@ bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName, const F
 	
 	FString ContentDir;
 
-	ensure(FPackageName::TryConvertLongPackageNameToFilename(FString(TEXT("/Game")), ContentDir));
-	const FString DialogStartPath = FPaths::Combine(TEXT("/Game"), DefaultFolder);
+	ensure(FPackageName::TryConvertLongPackageNameToFilename(RecordingMountPoint, ContentDir));
+	const FString DialogStartPath = FPaths::Combine(RecordingMountPoint, DefaultFolder);
 	const FString AbsoluteFolderPath = FPaths::Combine(ContentDir, DefaultFolder);
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -200,12 +235,12 @@ bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName, const F
 	{
 		if (!PlatformFile.CreateDirectoryTree(*AbsoluteFolderPath))
 		{
-			UE_LOG(LogLiveLinkHub, Error, TEXT("Failed to create directory %s."), *AbsoluteFolderPath);
+			UE_LOGF(LogLiveLinkHub, Error, "Failed to create directory %ls.", *AbsoluteFolderPath);
 			return false;
 		}
 
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-		AssetRegistryModule.Get().ScanPathsSynchronous({ TEXT("/Game") }, true);
+		AssetRegistryModule.Get().ScanPathsSynchronous({ RecordingMountPoint }, true);
 	}
 	FString UniquePackageName;
 	FString UniqueAssetName;
@@ -245,7 +280,7 @@ bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName, const F
 	}
 	else
 	{
-		NewPackageName = TEXT("/Game") / UniqueAssetName;
+		NewPackageName = RecordingMountPoint / UniqueAssetName;
 	}
 
 	OutName = MoveTemp(NewPackageName);
@@ -322,42 +357,65 @@ void FLiveLinkUAssetRecorder::SaveRecording(FLiveLinkUAssetRecordingData&& InRec
 
 	// Saving into a new package
 	const FString NewAssetName = FPackageName::GetLongPackageAssetName(PackageName);
-	UPackage* NewPackage = CreatePackage(*PackageName);
+	UPackage* Package = FindPackage(NULL, *PackageName);
+	ULiveLinkUAssetRecording* Recording = nullptr;
 
-	if (TObjectPtr<ULiveLinkUAssetRecording> NewRecording = NewObject<ULiveLinkUAssetRecording>(NewPackage, *NewAssetName, RF_Public | RF_Standalone))
+	Package = CreatePackage(*PackageName);
+	Recording = NewObject<ULiveLinkUAssetRecording>(Package, *NewAssetName, RF_Public | RF_Standalone);
+
+	if (Recording)
 	{
-		NewRecording->InitializeNewRecordingData(MoveTemp(InRecordingData), InRecordingLength);
+		Recording->InitializeNewRecordingData(MoveTemp(InRecordingData), InRecordingLength);
 		// If preset or frame rate provided make sure to set them after initializing new data.
 		if (InPreset)
 		{
 			// Copy the provided preset to our preset. This allows full source names to be preserved if we're saving data from another recording,
 			// such as during an upgrade.
-			UEngine::CopyPropertiesForUnrelatedObjects(InPreset, NewRecording->RecordingPreset);	
+			UEngine::CopyPropertiesForUnrelatedObjects(InPreset, Recording->RecordingPreset);
 		}
+
 		if (InFrameRate)
 		{
-			NewRecording->FrameRate = *InFrameRate;
+			Recording->FrameRate = *InFrameRate;
 		}
 
-		NewRecording->MarkPackageDirty();
+		Recording->MarkPackageDirty();
+		FAssetRegistryModule::AssetCreated(Recording);
 
-		FAssetRegistryModule::AssetCreated(NewRecording);
-
-		const TStrongObjectPtr<ULiveLinkUAssetRecording> NewRecordingStrongPtr(NewRecording);
+		const TStrongObjectPtr<ULiveLinkUAssetRecording> NewRecordingStrongPtr(Recording);
 		
 		// Create a task to run on a separate thread for saving all frame data and writing the final UAsset to disk.
 		// We use a container rather than just one task on the chance a save operation is still running when another recording is being saved.
 		FAsyncTask<FLiveLinkSaveRecordingAsyncTask>& AsyncTask = *AsyncSaveTasks.Add(NewRecordingStrongPtr,
-			MakeUnique<FAsyncTask<FLiveLinkSaveRecordingAsyncTask>>(NewRecording, this));
+			MakeUnique<FAsyncTask<FLiveLinkSaveRecordingAsyncTask>>(Recording, this));
 		AsyncTask.StartBackgroundTask();
 	}
 
 	// Increment take on successful recording.
 	if (bIncrementTake)
 	{
-		ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
+		ILiveLinkRecordingSession& SessionInfo = ILiveLinkRecordingSession::Get();
 		SessionInfo.SetTakeNumber(SessionInfo.GetTakeNumber() + 1);
 	}
+}
+
+void FLiveLinkUAssetRecorder::SaveRecordingInPlace(ULiveLinkUAssetRecording* InRecording)
+{
+	if (!InRecording)
+	{
+		return;
+	}
+
+	InRecording->SavedRecordingVersion = UE::LiveLinkHub::Private::RecordingVersions::Latest;
+	InRecording->MarkPackageDirty();
+
+	const TStrongObjectPtr<ULiveLinkUAssetRecording> NewRecordingStrongPtr(InRecording);
+
+	// Create a task to run on a separate thread for saving all frame data and writing the final UAsset to disk.
+	// We use a container rather than just one task on the chance a save operation is still running when another recording is being saved.
+	FAsyncTask<FLiveLinkSaveRecordingAsyncTask>& AsyncTask = *AsyncSaveTasks.Add(NewRecordingStrongPtr,
+		MakeUnique<FAsyncTask<FLiveLinkSaveRecordingAsyncTask>>(InRecording, this));
+	AsyncTask.StartBackgroundTask();
 }
 
 void FLiveLinkUAssetRecorder::RecordInitialStaticData()
@@ -367,7 +425,7 @@ void FLiveLinkUAssetRecorder::RecordInitialStaticData()
 
 	for (const FLiveLinkSubjectKey& Subject : Subjects)
 	{
-		TOptional<FLiveLinkRecordingStaticDataContainer> StaticDataContainer = UAssetRecorderUtils::CreateStaticDataContainerFromFrameData(Subject);
+		TOptional<FLiveLinkRecordingStaticDataContainer> StaticDataContainer = UE::AssetRecorderUtils::Private::CreateStaticDataContainerFromFrameData(Subject);
 		if (StaticDataContainer)
 		{
 			CurrentRecording->StaticData.Add(Subject, MoveTemp(*StaticDataContainer));
@@ -388,7 +446,7 @@ void FLiveLinkUAssetRecorder::OnRecordingDataSaved_GameThread(FLiveLinkSaveRecor
 		const FString PackageFileName = FPackageName::LongPackageNameToFilename(Recording->GetPackage()->GetName(), FPackageName::GetAssetPackageExtension());
 		if (!UPackage::SavePackage(Recording->GetPackage(), Recording.Get(), *PackageFileName, MoveTemp(SavePackageArgs)))
 		{
-			UE_LOG(LogLiveLinkHub, Error, TEXT("Package '%s' was not saved"), *PackageFileName);
+			UE_LOGF(LogLiveLinkHub, Error, "Package '%ls' was not saved", *PackageFileName);
 		}
 	}
 
@@ -399,7 +457,8 @@ void FLiveLinkUAssetRecorder::OnRecordingSaveThreadFinished_GameThread(FLiveLink
 {
 	// Make sure we see the saved file on disk in the asset registry.
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	AssetRegistryModule.Get().ScanPathsSynchronous({ TEXT("/Game") }, true);
+	const FString RecordingMountPoint = UE::AssetRecorderUtils::Private::GetRecordingMountPoint();
+	AssetRegistryModule.Get().ScanPathsSynchronous({ RecordingMountPoint }, true);
 	
 	TStrongObjectPtr<ULiveLinkUAssetRecording> Recording = InTask->GetRecording().Pin();
 	if (ensure(Recording.IsValid()))
@@ -412,7 +471,7 @@ void FLiveLinkUAssetRecorder::OnRecordingSaveThreadFinished_GameThread(FLiveLink
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkHub, Error, TEXT("Could not find save task for recording: '%s'"), *Recording->GetName());
+			UE_LOGF(LogLiveLinkHub, Error, "Could not find save task for recording: '%ls'", *Recording->GetName());
 		}
 	
 		const FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
@@ -448,7 +507,7 @@ void FLiveLinkUAssetRecorder::FLiveLinkSaveRecordingAsyncTask::DoWork()
 	constexpr uint32 TimeoutMillis = 5000;
 	if (!PackageSaveStartedEvent->Wait(TimeoutMillis))
 	{
-		UE_LOG(LogLiveLinkHub, Error, TEXT("Timed out waiting for package save."));
+		UE_LOGF(LogLiveLinkHub, Error, "Timed out waiting for package save.");
 	}
 
 	// Block the async thread until the package saves. We wait because the engine doesn't provide any proper callback

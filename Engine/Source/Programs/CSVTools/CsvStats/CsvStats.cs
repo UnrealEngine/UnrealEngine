@@ -20,6 +20,7 @@ namespace CSVStats
 		PreRelease = 1,
 		InitialRelease,
 		CompressionSupportAndFlags,
+		EventTimestamps,
 
 		COUNT,
 		CURRENT = COUNT - 1
@@ -57,19 +58,24 @@ namespace CSVStats
 		{
 			Name = source.Name;
 			Frame = source.Frame;
+			Timestamp = source.Timestamp;
 		}
-		public CsvEvent(string NameIn, int FrameIn)
+		public CsvEvent(string NameIn, int FrameIn, double TimestampIn)
         {
             Name = NameIn;
             Frame = FrameIn;
+			Timestamp = TimestampIn; 
         }
         public CsvEvent()
         {
 
         }
 
+		public bool HasTimestamp() { return Timestamp != double.MaxValue; }
+
         public string Name;
         public int Frame;
+		public double Timestamp = double.MaxValue;
     };
 
 	public class DerivedStatException : Exception
@@ -523,6 +529,51 @@ namespace CSVStats
 			return metaData.GetValue(key, null);
 		}
 
+		public Tuple<CsvEvent, CsvEvent> FindEventPair(string patternBegin, string patternEnd, bool bFindLast = false)
+		{
+			IEnumerable<CsvEvent> eventsOrdered = bFindLast == false ? Events : Events.Reverse<CsvEvent>();
+			CsvEvent beginEvent = patternBegin != null? FindEventInternal(eventsOrdered, patternBegin) : null;
+			double startTime = (beginEvent != null) ? beginEvent.Timestamp : 0.0;
+
+			CsvEvent endEvent = (patternEnd != null) ? FindEventInternal(eventsOrdered, patternEnd, startTime, double.MaxValue) : null;
+			return Tuple.Create(beginEvent, endEvent);
+		}
+
+		public CsvEvent FindEvent(string pattern, double startTime = 0.0, double endTime = double.MaxValue)
+		{
+			return FindEventInternal(Events, pattern, startTime, endTime);
+		}
+
+		private CsvEvent FindEventInternal(IEnumerable<CsvEvent> InEvents, string pattern, double startTime = 0.0, double endTime = double.MaxValue)
+		{
+			foreach (CsvEvent ev in InEvents)
+			{
+				if (CsvStats.DoesSearchStringMatch(ev.Name, pattern) && ev.Timestamp >= startTime && ev.Timestamp <= endTime)
+				{
+					return ev;
+				}
+			}
+			return null;
+		}
+
+		public List<CsvEvent> FindEvents(string pattern, double startTime = 0.0, double endTime = double.MaxValue)
+		{
+			return FindEventsInternal(Events, pattern, startTime, endTime);
+		}
+
+		private List<CsvEvent> FindEventsInternal(IEnumerable<CsvEvent> InEvents, string pattern, double startTime = 0.0, double endTime = double.MaxValue)
+		{
+			List<CsvEvent> eventList = new List<CsvEvent>();
+			foreach (CsvEvent ev in InEvents)
+			{
+				if (CsvStats.DoesSearchStringMatch(ev.Name, pattern) && ev.Timestamp >= startTime && ev.Timestamp <= endTime)
+				{
+					eventList.Add(ev);
+				}
+			}
+			return eventList;
+		}
+
 		// Matches 
 		string ReadQuotedString(string str)
 		{
@@ -573,7 +624,7 @@ namespace CSVStats
 			return null;
 		}
 
-		enum BuiltinFunctionType { addstats, meta, eventcount, framedelta, COUNT };
+		enum BuiltinFunctionType { addstats, meta, eventcount, framedelta, cumulative, COUNT };
 		string ReadNextToken(string expression, ref int index, Dictionary<string, StatSamples> statsOut, int tokenIndex)
 		{
 			// Skip leading whitespace
@@ -689,6 +740,33 @@ namespace CSVStats
 						statsOut[destStatName] = newStat;
 						return destStatName;
 					}
+					else if (funcType == BuiltinFunctionType.cumulative)
+					{
+						// Quotes are optional. They're supported for consistency with stats
+						string srcStatName = ReadQuotedString(paramString);
+						srcStatName = (srcStatName == null) ? paramString : srcStatName;
+						if (srcStatName == null)
+						{
+							throw new DerivedStatException("Cumulative requires an arg: " + expression[oldIndex..index]);
+						}
+
+						StatSamples srcStat = GetStat(srcStatName);
+						if (srcStat == null)
+						{
+							throw new DerivedStatMissingSourceException("Source stat not found: " + expression[oldIndex..index]);
+						}
+						string destStatName = "__STAT__CUMULATIVE__" + tokenIndex.ToString();
+						StatSamples newStat = new StatSamples(destStatName, srcStat.samples.Count);
+						double total = 0.0;
+						for (int j = 0; j < srcStat.samples.Count; j++)
+						{
+							total += srcStat.samples[j];
+							newStat.samples[j] = (float)total;
+						}
+						statsOut[destStatName] = newStat;
+						return destStatName;
+					}
+
 				}
 			}
 
@@ -1077,6 +1155,18 @@ namespace CSVStats
 			}
 		}
 
+		public static string GetColorFromString(string input, int minBrightness = 64, int maxBrightness = 200)
+		{
+			using (var md5 = MD5.Create())
+			{
+				byte[] hash = md5.ComputeHash(Encoding.UTF8.GetBytes(input));
+				byte r = (byte)(hash[0] % (maxBrightness - minBrightness) + minBrightness);
+				byte g = (byte)(hash[1] % (maxBrightness - minBrightness) + minBrightness);
+				byte b = (byte)(hash[2] % (maxBrightness - minBrightness) + minBrightness);
+				return $"#{r:X2}{g:X2}{b:X2}";
+			}
+		}
+
 		public static List<string> WildcardMatchStringList(List<string> stringList, string searchString, bool bCaseSensitive = false, bool bListIsSorted = false)
 		{
 			searchString = searchString.Trim();
@@ -1385,6 +1475,7 @@ namespace CSVStats
 			{
 				fileWriter.Write(ev.Frame);
 				fileWriter.Write(ev.Name);
+				fileWriter.Write(ev.Timestamp);
 			}
 			fileWriter.Close();
 		}
@@ -1571,9 +1662,14 @@ namespace CSVStats
 			{
 				int frame = fileReader.ReadInt32();
 				string name = fileReader.ReadString();
+				double timestamp = double.MaxValue;
+				if (version >= (int)CsvBinVersion.EventTimestamps)
+				{
+					timestamp = fileReader.ReadDouble();
+				}
 				if (frame >= numRowsToSkip)
 				{
-					CsvEvent ev = new CsvEvent(name, frame);
+					CsvEvent ev = new CsvEvent(name, frame, timestamp);
 					csvStatsOut.Events.Add(ev);
 				}
 			}
@@ -1586,17 +1682,18 @@ namespace CSVStats
             System.IO.StreamWriter csvOutFile;
             csvOutFile = new System.IO.StreamWriter(filename);
 
-            // Store the events in a dictionary so we can lookup by frame
+            // Store the event text in a dictionary so we can lookup by frame
             Dictionary<int, string> eventsLookup = new Dictionary<int, string>();
             foreach (CsvEvent ev in Events)
             {
+				string eventText = ev.HasTimestamp() ? ev.Name + "##" + ev.Timestamp.ToString(CultureInfo.InvariantCulture) : ev.Name;
                 if (!eventsLookup.ContainsKey(ev.Frame))
                 {
-                    eventsLookup.Add(ev.Frame, ev.Name);
+                    eventsLookup.Add(ev.Frame, eventText);
                 }
                 else
                 {
-                    eventsLookup[ev.Frame] += ";" + ev.Name;
+                    eventsLookup[ev.Frame] += ";" + eventText;
                 }
             }
 
@@ -2098,7 +2195,7 @@ namespace CSVStats
 						CsvEvent currentEvent=Events[eventIndex];
 						if (bFrameExists)
 						{
-							newEvents.Add(new CsvEvent(currentEvent.Name, currentEvent.Frame-skippedFrameCount));
+							newEvents.Add(new CsvEvent(currentEvent.Name, currentEvent.Frame-skippedFrameCount, currentEvent.Timestamp));
 						}
 						eventIndex++;
 					}
@@ -2435,9 +2532,22 @@ namespace CSVStats
                         {
                             if (EventString.Length > 0)
                             {
-                                CsvEvent ev = new CsvEvent();
-                                ev.Frame = i;
-                                ev.Name = EventString;
+								double timestamp = double.MaxValue;
+								string name = EventString;
+
+								// Check if there's a timestamp embedded
+								int suffixIndex = EventString.LastIndexOf("##");
+								if (suffixIndex != -1)
+								{
+									name = EventString.Substring(0, suffixIndex);
+									if ( double.TryParse(EventString.Substring(suffixIndex + 2), NumberStyles.Float, CultureInfo.InvariantCulture, out double result) )
+									{
+										timestamp = result;
+									}
+									
+								}
+
+								CsvEvent ev = new CsvEvent(name, i, timestamp);
                                 FilteredEvents.Add(ev);
                             }
                         }

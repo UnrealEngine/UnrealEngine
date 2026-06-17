@@ -151,21 +151,21 @@ bool FNiagaraShaderMapPointerTable::LoadFromArchive(FArchive& Ar, const FPlatfor
 
 
 /** Hashes the script-specific part of this shader map Id. */
-void FNiagaraShaderMapId::GetScriptHash(FSHAHash& OutHash) const
+uint64 FNiagaraShaderMapId::GetScriptHash() const
 {
-	FSHA1 HashState;
+	FXxHash64Builder HashState;
 	HashState.Update((const uint8*)&CompilerVersionID, sizeof(CompilerVersionID));
 	HashState.Update(BaseCompileHash.Hash, FNiagaraCompileHash::HashSize);
 	HashState.Update((const uint8*)&FeatureLevel, sizeof(FeatureLevel));
 
 	for (int32 Index = 0; Index < AdditionalDefines.Num(); Index++)
 	{
-		HashState.UpdateWithString(*AdditionalDefines[Index], AdditionalDefines[Index].Len());
+		HashState.Update(*AdditionalDefines[Index], AdditionalDefines[Index].Len() * sizeof(FMemoryImageString::ElementType));
 	}
 
 	for (int32 Index = 0; Index < AdditionalVariables.Num(); Index++)
 	{
-		HashState.UpdateWithString(*AdditionalVariables[Index], AdditionalVariables[Index].Len());
+		HashState.Update(*AdditionalVariables[Index], AdditionalVariables[Index].Len() * sizeof(FMemoryImageString::ElementType));
 	}
 
 	for (int32 Index = 0; Index < ReferencedCompileHashes.Num(); Index++)
@@ -178,8 +178,7 @@ void FNiagaraShaderMapId::GetScriptHash(FSHAHash& OutHash) const
 		HashState.Update(Dependency.SourceHash.Hash, sizeof(Dependency.SourceHash));
 	}
 	
-	HashState.Final();
-	HashState.GetHash(&OutHash.Hash[0]);
+	return HashState.Finalize().Hash;
 }
 
 /** 
@@ -332,7 +331,7 @@ void FNiagaraShaderType::BeginCompileShader(
 	FShaderTarget Target
 	)
 {
-	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(ShaderMapId, FShaderCompileJobKey(this, nullptr, PermutationId), EShaderCompileJobPriority::Normal);
+	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(ShaderMapId, FShaderCompileJobKey(this, Platform, nullptr, PermutationId), EShaderCompileJobPriority::Normal);
 	if (!NewJob)
 	{
 		return;
@@ -378,7 +377,7 @@ void FNiagaraShaderType::BeginCompileShader(
 	
 	FShaderCompilerEnvironment& ShaderEnvironment = NewJob->Input.Environment;
 
-	UE_LOG(LogShaders, Verbose, TEXT("			%s"), GetName());
+	UE_LOGF(LogShaders, Verbose, "			%ls", GetName());
 	COOK_STAT(NiagaraShaderCookStats::ShadersCompiled++);
 
 	//update script shader stats
@@ -420,7 +419,7 @@ void FNiagaraShaderType::BeginCompileShaderFromSource(
 	TArray<TRefCountPtr<FShaderCommonCompileJob>>& NewJobs
 ) const
 {
-	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(ShaderMapId, FShaderCompileJobKey(this, nullptr, PermutationId), EShaderCompileJobPriority::Normal);
+	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(ShaderMapId, FShaderCompileJobKey(this, Platform, nullptr, PermutationId), EShaderCompileJobPriority::Normal);
 	if (!NewJob)
 	{
 		return;
@@ -486,12 +485,8 @@ void FNiagaraShaderType::AddUniformBufferIncludesToEnvironment(FShaderCompilerEn
 	UE::ShaderParameters::AddUniformBufferIncludesToEnvironment(OutEnvironment, ReferencedUniformBuffers);
 }
 
-/**
- * Either creates a new instance of this type or returns an equivalent existing shader.
- * @param CurrentJob - Compile job that was enqueued by BeginCompileShader.
- */
 FShader* FNiagaraShaderType::FinishCompileShader(
-	const FSHAHash& ShaderMapHash,
+	uint64 ShaderMapHash,
 	const FShaderCompileJob& CurrentJob
 	) const
 {
@@ -551,8 +546,6 @@ void FNiagaraShaderMap::LoadFromDerivedDataCache(const FNiagaraShaderScript* Scr
 	if (InOutShaderMap != NULL)
 	{
 		check(InOutShaderMap->GetShaderPlatform() == Platform);
-		// If the shader map was non-NULL then it was found in memory but is incomplete, attempt to load the missing entries from memory
-		InOutShaderMap->LoadMissingShadersFromMemory(Script);
 	}
 	else
 	{
@@ -625,7 +618,7 @@ void FNiagaraShaderMap::Compile(
 {
 	if (FPlatformProperties::RequiresCookedData())
 	{
-		UE_LOG(LogShaders, Fatal, TEXT("Trying to compile Niagara shader %s at run-time, which is not supported on consoles!"), *Script->GetFriendlyName() );
+		UE_LOGF(LogShaders, Fatal, "Trying to compile Niagara shader %ls at run-time, which is not supported on consoles!", *Script->GetFriendlyName() );
 	}
 	else
 	{
@@ -693,7 +686,7 @@ void FNiagaraShaderMap::Compile(
 				}
 				else if (ShaderType)
 				{
-					UE_LOG(LogShaders, Display, TEXT("Skipping compilation of %s as it isn't supported on this target type."), *Script->SourceName);
+					UE_LOGF(LogShaders, Display, "Skipping compilation of %ls as it isn't supported on this target type.", *Script->SourceName);
 					Script->RemoveOutstandingCompileId(CompilingId);
 					// Can't call NotifyCompilationFinished() when post-loading. 
 					// This normally happens when compiled in-sync for which the callback is not required.
@@ -706,7 +699,7 @@ void FNiagaraShaderMap::Compile(
   
 			if (!CorrespondingScripts)
 			{
-				UE_LOG(LogShaders, Log, TEXT("		%u Shaders"), NumShaders);
+				UE_LOGF(LogShaders, Log, "		%u Shaders", NumShaders);
 			}
 
 			// Register this shader map in the global script->shadermap map
@@ -794,7 +787,7 @@ void FNiagaraShaderMap::CreateCompileJobs(
 	bCompiledSuccessfully = false;
 }
 
-FShader* FNiagaraShaderMap::ProcessCompilationResultsForSingleJob(const TRefCountPtr<class FShaderCommonCompileJob>& SingleJob, const FSHAHash& ShaderMapHash)
+FShader* FNiagaraShaderMap::ProcessCompilationResultsForSingleJob(const TRefCountPtr<class FShaderCommonCompileJob>& SingleJob, uint64 ShaderMapHash)
 {
 	auto CurrentJob = SingleJob->GetSingleShaderJob();
 	check(CurrentJob->Id == CompilingId);
@@ -818,8 +811,7 @@ FShader* FNiagaraShaderMap::ProcessCompilationResultsForSingleJob(const TRefCoun
 
 void FNiagaraShaderMap::ProcessAndFinalizeShaderCompileJob(const TRefCountPtr<FShaderCommonCompileJob>& SingleJob)
 {
-	FSHAHash ShaderMapHash;
-	GetContent()->ShaderMapId.GetScriptHash(ShaderMapHash);
+	uint64 ShaderMapHash = GetContent()->ShaderMapId.GetScriptHash();
 
 	ProcessCompilationResultsForSingleJob(SingleJob, ShaderMapHash);
 
@@ -835,8 +827,7 @@ bool FNiagaraShaderMap::ProcessCompilationResults(const TArray<FNiagaraShaderScr
 
 	double StartTime = FPlatformTime::Seconds();
 
-	FSHAHash ShaderMapHash;
-	GetContent()->ShaderMapId.GetScriptHash(ShaderMapHash);
+	uint64 ShaderMapHash = GetContent()->ShaderMapId.GetScriptHash();
 
 	do
 	{
@@ -876,7 +867,7 @@ bool FNiagaraShaderMap::TryToAddToExistingCompilationTask(FNiagaraShaderScript* 
 	{
 		CorrespondingScripts->AddUnique(Script);
 
-		UE_LOG(LogShaders, Log, TEXT("TryToAddToExistingCompilationTask %p %d"), Script, GetCompilingId());
+		UE_LOGF(LogShaders, Log, "TryToAddToExistingCompilationTask %p %d", Script, GetCompilingId());
 
 		return true;
 	}
@@ -895,7 +886,7 @@ bool FNiagaraShaderMap::IsNiagaraShaderComplete(const FNiagaraShaderScript* Scri
 			{
 				if (!bSilent)
 				{
-					UE_LOG(LogShaders, Warning, TEXT("Incomplete shader %s, missing FNiagaraShader %s."), *Script->GetFriendlyName(), ShaderType->GetName());
+					UE_LOGF(LogShaders, Warning, "Incomplete shader %ls, missing FNiagaraShader %ls.", *Script->GetFriendlyName(), ShaderType->GetName());
 				}
 				return false;
 			}
@@ -935,47 +926,11 @@ bool FNiagaraShaderMap::IsComplete(const FNiagaraShaderScript* Script, bool bSil
 	return true;
 }
 
-void FNiagaraShaderMap::LoadMissingShadersFromMemory(const FNiagaraShaderScript* Script)
-{
-#if 0
-	// Make sure we are operating on a referenced shader map or the below Find will cause this shader map to be deleted,
-	// Since it creates a temporary ref counted pointer.
-	check(NumRefs > 0);
-
-	//All access to NiagaraShaderMapsBeingCompiled must be done on the game thread!
-	check(IsInGameThread());
-	const TArray<FNiagaraShaderScript*>* CorrespondingScripts = FNiagaraShaderMap::NiagaraShaderMapsBeingCompiled.Find(this);
-
-	if (CorrespondingScripts)
-	{
-		check(!bCompilationFinalized);
-		return;
-	}
-
-	FSHAHash ShaderMapHash;
-	ShaderMapId.GetScriptHash(ShaderMapHash);
-
-	// Try to find necessary FNiagaraShaderType's in memory
-	for (TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList());ShaderTypeIt;ShaderTypeIt.Next())
-	{
-		FNiagaraShaderType* ShaderType = ShaderTypeIt->GetNiagaraShaderType();
-		if (ShaderType && ShouldCacheNiagaraShader(ShaderType, Platform, Script) && !HasShader(ShaderType, /* PermutationId = */ 0))
-		{
-			FShaderKey ShaderKey(ShaderMapHash, nullptr, nullptr, /** PermutationId = */ 0, Platform);
-			FShader* FoundShader = ShaderType->FindShaderByKey(ShaderKey);
-			if (FoundShader)
-			{
-				AddShader(ShaderType, /* PermutationId = */ 0, FoundShader);
-			}
-		}
-	}
-#endif
-}
 #endif // WITH_EDITOR
 
 void FNiagaraShaderMap::GetShaderList(TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
 {
-	GetContent()->GetShaderList(*this, FSHAHash(), OutShaders);
+	GetContent()->GetShaderList(*this, 0u, OutShaders);
 }
 
 void FNiagaraShaderMap::GetShaderList(TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const

@@ -48,24 +48,24 @@ FString FSlateTestHelper::GetFullPath(FStringView TestName)
 
 void FSlateTestHelper::ToJson(const FGeometry& MyGeometry, TSharedPtr<FJsonObject> MyJsonObject)
 {
-	MyJsonObject->SetStringField("AllottedGeometry", MyGeometry.ToString());
+	MyJsonObject->SetStringField(TEXT("AllottedGeometry"), MyGeometry.ToString());
 }
 
 void FSlateTestHelper::ToJson(const FWidgetStyle& InWidgetStyle, TSharedPtr<FJsonObject> MyJsonObject)
 {
 	TSharedPtr<FJsonObject> InnerJsonObject = MakeShared<FJsonObject>();
-	InnerJsonObject->SetStringField("ColorAndOpacityTint", InWidgetStyle.GetColorAndOpacityTint().ToString());
-	InnerJsonObject->SetStringField("ForegroundColor", InWidgetStyle.GetForegroundColor().ToString());
-	InnerJsonObject->SetStringField("SubduedForeground", InWidgetStyle.GetSubduedForegroundColor().ToString());
-	MyJsonObject->SetObjectField("WidgetStyle", InnerJsonObject);
+	InnerJsonObject->SetStringField(TEXT("ColorAndOpacityTint"), InWidgetStyle.GetColorAndOpacityTint().ToString());
+	InnerJsonObject->SetStringField(TEXT("ForegroundColor"), InWidgetStyle.GetForegroundColor().ToString());
+	InnerJsonObject->SetStringField(TEXT("SubduedForeground"), InWidgetStyle.GetSubduedForegroundColor().ToString());
+	MyJsonObject->SetObjectField(TEXT("WidgetStyle"), InnerJsonObject);
 }
 
 void FSlateTestHelper::ToJson(const FSlateShapedTextElement& ShapedTextElement, TSharedPtr<FJsonObject> MyJsonObject)
 {
 	TSharedPtr<FJsonObject> InnerJsonObject = MakeShared<FJsonObject>();
-	InnerJsonObject->SetStringField("Tint", ShapedTextElement.GetTint().ToString());
-	InnerJsonObject->SetStringField("OutlineTint", ShapedTextElement.GetOutlineTint().ToString());
-	MyJsonObject->SetObjectField("ShapedTextElement", InnerJsonObject);
+	InnerJsonObject->SetStringField(TEXT("Tint"), ShapedTextElement.GetTint().ToString());
+	InnerJsonObject->SetStringField(TEXT("OutlineTint"), ShapedTextElement.GetOutlineTint().ToString());
+	MyJsonObject->SetObjectField(TEXT("ShapedTextElement"), InnerJsonObject);
 }
 }
 #endif

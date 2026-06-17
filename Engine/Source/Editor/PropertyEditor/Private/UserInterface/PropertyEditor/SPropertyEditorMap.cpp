@@ -6,6 +6,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Layout/Children.h"
 #include "Presentation/PropertyEditor/PropertyEditor.h"
+#include "PropertyEditorHelpers.h"
 #include "PropertyNode.h"
 #include "UObject/UnrealType.h"
 #include "Widgets/Text/STextBlock.h"
@@ -53,7 +54,8 @@ void SPropertyEditorMap::GetDesiredWidth(float& OutMinDesiredWidth, float& OutMa
 
 FText SPropertyEditorMap::GetMapTextValue() const
 {
-	return FText::Format(LOCTEXT("NumMapItemsFmt", "{0} Map elements"), FText::AsNumber( PropertyEditor->GetPropertyNode()->GetNumChildNodes()));
+	check(PropertyEditor.IsValid());
+	return PropertyEditorHelpers::GetNumElementsText(LOCTEXT("MapText", "Map"), *PropertyEditor.Get());
 }
 
 FText SPropertyEditorMap::GetMapTooltipText() const

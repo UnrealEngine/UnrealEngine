@@ -591,7 +591,6 @@ public:
 		if (ContainsNaN())
 		{
 			logOrEnsureNanError(TEXT("Quat contains NaN: %s"), *ToString());
-			*const_cast<TQuat*>(this) = TQuat<T>(0.f, 0.f, 0.f, 1.f);
 		}
 	}
 
@@ -600,7 +599,6 @@ public:
 		if (ContainsNaN())
 		{
 			logOrEnsureNanError(TEXT("%s: Quat contains NaN: %s"), Message, *ToString());
-			*const_cast<TQuat*>(this) = TQuat<T>(0.f, 0.f, 0.f, 1.f);
 		}
 	}
 #else

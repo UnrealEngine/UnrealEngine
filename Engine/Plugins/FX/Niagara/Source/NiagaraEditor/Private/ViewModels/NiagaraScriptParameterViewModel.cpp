@@ -22,7 +22,7 @@ FNiagaraScriptParameterViewModel::FNiagaraScriptParameterViewModel(FNiagaraVaria
 	DefaultValueType = INiagaraParameterViewModel::EDefaultValueType::Struct;
 	RefreshParameterValue();
 	DebugName = GraphVariable->GetName().ToString();
-	//UE_LOG(LogNiagaraEditor, Log, TEXT("Create %p Var %s"), this, *DebugName);
+	//UE_LOGF(LogNiagaraEditor, Log, "Create %p Var %ls", this, *DebugName);
 }
 
 FNiagaraScriptParameterViewModel::FNiagaraScriptParameterViewModel(FNiagaraVariable& InGraphVariable, UObject& InGraphVariableOwner, UObject* InValueObject, ENiagaraParameterEditMode ParameterEditMode)
@@ -42,12 +42,12 @@ FNiagaraScriptParameterViewModel::FNiagaraScriptParameterViewModel(FNiagaraVaria
 		DefaultValueType = INiagaraParameterViewModel::EDefaultValueType::ObjectAsset;
 	}
 
-	//UE_LOG(LogNiagaraEditor, Log, TEXT("Create %p Var %s"), this, *DebugName);
+	//UE_LOGF(LogNiagaraEditor, Log, "Create %p Var %ls", this, *DebugName);
 }
 
 FNiagaraScriptParameterViewModel::~FNiagaraScriptParameterViewModel()
 {
-	//UE_LOG(LogNiagaraEditor, Log, TEXT("Delete %p Var %s"), this, *DebugName);
+	//UE_LOGF(LogNiagaraEditor, Log, "Delete %p Var %ls", this, *DebugName);
 }
 
 FNiagaraVariable FNiagaraScriptParameterViewModel::GetVariable() const

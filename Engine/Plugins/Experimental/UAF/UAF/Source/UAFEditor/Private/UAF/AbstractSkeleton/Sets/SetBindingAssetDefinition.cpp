@@ -28,7 +28,7 @@ EAssetCommandResult UAssetDefinition_AbstractSkeletonSetBinding::OpenAssets(cons
 	{
 		TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
 		
-		MakeShared<UE::UAF::FAbstractSkeletonEditor>()->InitEditor(Assets, OpenArgs.ToolkitHost);
+		MakeShared<UE::UAF::Editor::FAbstractSkeletonEditor>()->InitEditor(Assets, OpenArgs.ToolkitHost);
 	}
 
 	return EAssetCommandResult::Handled;

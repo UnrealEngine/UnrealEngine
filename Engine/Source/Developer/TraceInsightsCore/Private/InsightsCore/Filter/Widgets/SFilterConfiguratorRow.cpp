@@ -412,7 +412,7 @@ FText SFilterConfiguratorRow::FilterGroupOperators_GetSelectionText() const
 
 FReply SFilterConfiguratorRow::AddFilter_OnClicked()
 {
-	FFilterConfiguratorNodePtr ChildNode = MakeShared<FFilterConfiguratorNode>(TEXT(""), false);
+	FFilterConfiguratorNodePtr ChildNode = MakeShared<FFilterConfiguratorNode>(false);
 	ChildNode->SetAvailableFilters(FilterConfiguratorNodePtr->GetAvailableFilters());
 
 	FilterConfiguratorNodePtr->AddChildAndSetParent(ChildNode);
@@ -437,7 +437,7 @@ FReply SFilterConfiguratorRow::DeleteFilter_OnClicked()
 
 FReply SFilterConfiguratorRow::AddGroup_OnClicked()
 {
-	FFilterConfiguratorNodePtr ChildNode = MakeShared<FFilterConfiguratorNode>(TEXT(""), true);
+	FFilterConfiguratorNodePtr ChildNode = MakeShared<FFilterConfiguratorNode>(true);
 	ChildNode->SetAvailableFilters(FilterConfiguratorNodePtr->GetAvailableFilters());
 	ChildNode->SetExpansion(true);
 

@@ -339,12 +339,6 @@ protected:
 	// Called when synth is created.
 	virtual bool Init(int32& SampleRate) { return true; }
 
-	UE_DEPRECATED(4.26, "Use OnBeginGenerate to get a callback before audio is generating on the audio render thread")
-	virtual void OnStart() {}
-
-	UE_DEPRECATED(4.26, "Use OnEndGenerate to get a callback when audio stops generating on the audio render thread")
-	virtual void OnStop() {}
-
 	// Called when the synth component begins generating audio in render thread
 	virtual void OnBeginGenerate() {}
 

@@ -154,7 +154,7 @@ private:
 	/** Base class for all value types */
 	struct IData
 	{
-		virtual ~IData() {}
+		virtual ~IData() = default;
 		virtual void AddTo(WorkingDataType& CumulativeBlend, float Weight, EMovieSceneBlendType BlendType, int32 BlendingOrder, TMovieSceneInitialValueStore<DataType>& InitialValueStore) const = 0;
 	};
 

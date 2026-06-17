@@ -22,7 +22,7 @@ public:
 	, SubGraphIndex(INDEX_NONE)
 	{}
 
-	virtual ~FVisualGraphNode() override {}
+	virtual ~FVisualGraphNode() override = default;
 
 	TOptional<EVisualGraphShape> GetShape() const { return Shape; }
 	void SetShape(EVisualGraphShape InValue) { Shape = InValue; }

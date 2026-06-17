@@ -34,7 +34,7 @@ private:
 		}
 	}
 
-	void Aquire(TConstArrayView<FMassFragmentRequirementDescription> Requirements)
+	void Acquire(TConstArrayView<FMassFragmentRequirementDescription> Requirements)
 	{
 		for (const FMassFragmentRequirementDescription& Req : Requirements)
 		{
@@ -96,4 +96,4 @@ namespace UE::Mass::Debug
 		}
 #endif // WITH_MASSENTITY_DEBUG
 	};
-}
+} // namespace UE::Mass::Debug

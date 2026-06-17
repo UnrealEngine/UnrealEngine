@@ -2,14 +2,76 @@
 
 #include "IREEUtils.h"
 
+#include "Containers/UnrealString.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "IREEUtilsLog.h"
+#include "Logging/LogVerbosity.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MonitoredProcess.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
+#include "Memory/MemoryView.h"
 
 namespace UE::IREEUtils
 {
+
+#if PLATFORM_MAC
+namespace Private {
+
+TOptional<FString> GetMacSdkPath()
+{
+	static TOptional<FString> Cached = []() -> TOptional<FString>
+	{
+		// Runs /usr/bin/xcrun --sdk macosx --show-sdk-path and captures stdout
+		FString Output, Error;
+		int32 ReturnCode = -1;
+		const bool bLaunched = FPlatformProcess::ExecProcess(TEXT("/usr/bin/xcrun"), TEXT("--sdk macosx --show-sdk-path"), &ReturnCode, &Output, &Error);
+
+		Output.TrimStartAndEndInline();
+
+		if (bLaunched && ReturnCode == 0 && !Output.IsEmpty() && IFileManager::Get().DirectoryExists(*Output))
+		{
+			UE_LOGF(LogIREEUtils, Log, "Found macOS SDK at %ls", *Output);
+			
+			return Output;
+		}
+
+		if (!Output.IsEmpty())
+		{
+			UE_LOGF(LogIREEUtils, Warning, "xcrun output: %ls", *Output);
+		}
+		UE_LOGF(LogIREEUtils, Warning, "Failed to get macOS SDK path (launched = %d, code = %d). Error: %ls", (bLaunched ? 1 : 0), ReturnCode, *Error);
+
+		return {};
+	}();
+
+	return Cached;
+}
+
+} // namepsace Private		
+#endif // PLATFORM_MAC
+
+bool ResolveSdkPaths(FString& String)
+{
+#if PLATFORM_MAC
+
+	const TOptional<FString> MacSdkPath = Private::GetMacSdkPath();
+
+	if (MacSdkPath.IsSet())
+	{
+		String.ReplaceInline(*FString("${MAC_SDK_ROOT}"), *MacSdkPath.GetValue());
+	}
+	else
+	{
+		if (String.Contains(*FString("${MAC_SDK_ROOT}")))
+		{
+			return false;
+		}
+	}
+#endif // PLATFORM_MAC	
+	return true;
+}
 
 bool ResolveEnvironmentVariables(FString& String)
 {
@@ -55,7 +117,7 @@ void RunCommand(const FString& Command, const FString& Arguments, const FString&
 
 	if (!Process.Launch())
 	{
-		UE_LOG(LogIREEUtils, Warning, TEXT("Failed to launch subprocess!"));
+		UE_LOGF(LogIREEUtils, Warning, "Failed to launch subprocess!");
 		return;
 	}
 
@@ -66,27 +128,27 @@ void RunCommand(const FString& Command, const FString& Arguments, const FString&
 
 	if (IsCanceled)
 	{
-		UE_LOG(LogIREEUtils, Warning, TEXT("Execution of subprocess was canceled!"));
+		UE_LOGF(LogIREEUtils, Warning, "Execution of subprocess was canceled!");
 	}
 	else if (ReturnCode)
 	{
-		UE_LOG(LogIREEUtils, Warning, TEXT("Subprocess exited with non-zero code %d"), ReturnCode);
+		UE_LOGF(LogIREEUtils, Warning, "Subprocess exited with non-zero code %d", ReturnCode);
 	}
 
 	if (!LogFilePath.IsEmpty())
 	{
 		const FString Output = Process.GetFullOutputWithoutDelegate();
 
-		FStringBuilderBase Builder;
+		TStringBuilder<256> Builder;
 		Builder.Append(Command)
 			.Append(TEXT(" "))
 			.Append(Arguments)
 			.Append(LINE_TERMINATOR LINE_TERMINATOR)
 			.Append(Output);
 
-		FFileHelper::SaveStringToFile(Builder.ToString(), *LogFilePath);
+		FFileHelper::SaveStringToFile(Builder, *LogFilePath);
 
-		UE_LOG(LogIREEUtils, Log, TEXT("Saved subprocess output to: %s"), *LogFilePath);
+		UE_LOGF(LogIREEUtils, Log, "Saved subprocess output to: %ls", *LogFilePath);
 	}
 }
 
@@ -105,7 +167,7 @@ bool ImportOnnx(const FString& ImporterCommand, const FString& ImporterArguments
 
 		if(!FFileHelper::SaveArrayToFile(InFileData, *InputFilePath))
 		{
-			UE_LOG(LogIREEUtils, Warning, TEXT("IREECompilerRDG failed to save ONNX model \"%s\""), *InputFilePath);
+			UE_LOGF(LogIREEUtils, Warning, "IREECompilerRDG failed to save ONNX model \"%ls\"", *InputFilePath);
 			return false;
 		}
 	}
@@ -116,7 +178,7 @@ bool ImportOnnx(const FString& ImporterCommand, const FString& ImporterArguments
 	FString ImporterArgumentsCopy = ImporterArguments;
 	if (!IREEUtils::ResolveEnvironmentVariables(ImporterArgumentsCopy))
 	{
-		UE_LOG(LogIREEUtils, Warning, TEXT("IREECompilerRDG could not replace environment variables in %s"), *ImporterArgumentsCopy);
+		UE_LOGF(LogIREEUtils, Warning, "IREECompilerRDG could not replace environment variables in %ls", *ImporterArgumentsCopy);
 		return false;
 	}
 	ImporterArgumentsCopy.ReplaceInline(*FString("${INPUT_PATH}"), *(FString("\"") + InputFilePath + "\""));
@@ -130,8 +192,8 @@ bool ImportOnnx(const FString& ImporterCommand, const FString& ImporterArguments
 
 	if (!PlatformFile.FileExists(*OutputFilePath))
 	{
-		UE_LOG(LogIREEUtils, Warning, TEXT("IREECompilerRDG failed to import the model \"%s\" using the command:"), *InputFilePath);
-		UE_LOG(LogIREEUtils, Warning, TEXT("\"%s\" %s"), *ImporterCommand, *ImporterArgumentsCopy);
+		UE_LOGF(LogIREEUtils, Warning, "IREECompilerRDG failed to import the model \"%ls\" using the command:", *InputFilePath);
+		UE_LOGF(LogIREEUtils, Warning, "\"%ls\" %ls", *ImporterCommand, *ImporterArgumentsCopy);
 		return false;
 	}
 
@@ -139,12 +201,45 @@ bool ImportOnnx(const FString& ImporterCommand, const FString& ImporterArguments
 		SCOPED_NAMED_EVENT_TEXT("Load", FColor::Magenta);
 		if(!FFileHelper::LoadFileToArray(OutMlirData, *OutputFilePath))
 		{
-			UE_LOG(LogIREEUtils, Warning, TEXT("IREECompilerRDG failed to load imported model \"%s\""), *OutputFilePath);
+			UE_LOGF(LogIREEUtils, Warning, "IREECompilerRDG failed to load imported model \"%ls\"", *OutputFilePath);
 			return false;
 		}
 	}
 
 	return true;
+}
+
+bool HashAppendFile(FMD5& Hash, const FString& InFilePath)
+{
+	SCOPED_NAMED_EVENT_TEXT(TEXT("IREEUtils::HashAppendFile"), FColor::Magenta);
+
+	bool bSuccess = FFileHelper::LoadFileInBlocks(InFilePath,
+		[&Hash](FMemoryView Block)
+		{
+			Hash.Update((uint8*)Block.GetData(), Block.GetSize());
+		});
+	return bSuccess;
+}
+
+bool HashAppendFileStat(FMD5& Hash, const FString& InFilePath)
+{
+	FFileStatData Stat = IFileManager::Get().GetStatData(*InFilePath);
+	if (Stat.bIsValid)
+	{
+		int64 Data[2] =
+		{
+			Stat.ModificationTime.GetTicks(),
+			Stat.FileSize
+		};
+		Hash.Update((uint8*)Data, sizeof(Data));
+		return true;
+	}
+	return false;
+}
+
+void HashAppendString(FMD5& Hash, const FString& Data)
+{
+	Hash.Update((const uint8*)Data.GetCharArray().GetData(), Data.GetCharArray().NumBytes());
 }
 
 } // namespace UE::IREEUtils

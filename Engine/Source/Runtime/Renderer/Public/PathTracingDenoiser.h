@@ -30,7 +30,7 @@ public:
 		FRDGTextureRef OutputTex;
 	};
 
-	virtual ~IPathTracingDenoiser() {}
+	virtual ~IPathTracingDenoiser() = default;
 
 	virtual bool NeedTextureCreateExtraFlags() const { return false; }
 
@@ -44,10 +44,10 @@ class IPathTracingSpatialTemporalDenoiser
 public:
 
 	/** Ref counted history to be saved in the history. */
-	class IHistory : public FRefCountBase //IRefCountedObject
+	class IHistory : public FRefCountedObject
 	{
 	public:
-		virtual ~IHistory() {}
+		virtual ~IHistory() = default;
 
 		/** Debug name of the history. Must exactly point to the same const TCHAR* as IPathTracingSpatialTemporalDenoiser::GetDebugName().
 		 * This is used to ensure IHistory is fed to a compatible IPathTracingSpatialTemporalDenoiser.
@@ -90,7 +90,7 @@ public:
 		TRefCountPtr<IHistory> NewHistory;
 	};
 
-	virtual ~IPathTracingSpatialTemporalDenoiser() {}
+	virtual ~IPathTracingSpatialTemporalDenoiser() = default;
 
 	/** Debug name of the history. Must exactly point to the same const TCHAR* as IPathTracingSpatialTemporalDenoiser::IHistory::GetDebugName(). */
 	virtual const TCHAR* GetDebugName() const = 0;
@@ -107,12 +107,6 @@ public:
 };
 
 } // namespace UE::Renderer::Private
-
-UE_DEPRECATED(5.5, "GPathTracingDenoiserPlugin is deprecated. Use RegisterSpatialDenoiser/RegisterSpatialTemporalDenoiser to register")
-extern RENDERER_API TUniquePtr<UE::Renderer::Private::IPathTracingDenoiser> GPathTracingDenoiserPlugin;
-
-UE_DEPRECATED(5.5, "GPathTracingSpatialTemporalDenoiserPlugin is deprecated. Use RegisterSpatialDenoiser/RegisterSpatialTemporalDenoiser to register")
-extern RENDERER_API TUniquePtr<UE::Renderer::Private::IPathTracingSpatialTemporalDenoiser> GPathTracingSpatialTemporalDenoiserPlugin;
 
 /** Register a spatial denoiser*/
 extern RENDERER_API void RegisterSpatialDenoiser(TUniquePtr<UE::Renderer::Private::IPathTracingDenoiser> PathTracingDenoiser, FString Name);

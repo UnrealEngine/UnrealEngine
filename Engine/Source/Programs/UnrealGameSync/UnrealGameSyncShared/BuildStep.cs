@@ -35,6 +35,7 @@ namespace UnrealGameSync
 		public bool ScheduledSync { get; set; }
 		public string? StatusPanelLink { get; set; }
 		public List<Guid> Requires { get; } = new List<Guid>();
+		public List<Guid> LocalCompileRequires { get; } = new List<Guid>();
 		public Guid ToolId { get; set; }
 
 		public BuildStep(Guid inUniqueId, int inOrderIndex, string? inDescription, string? inStatusText, int inEstimatedDuration, string? inFileName, string? inArguments, string? inWorkingDir, bool inUseLogWindow)
@@ -113,6 +114,16 @@ namespace UnrealGameSync
 				}
 			}
 			Requires = requires;
+
+			List<Guid> localCompileRequires = new List<Guid>();
+			foreach (string localCompileRequireString in obj.GetValue("LocalCompileRequires", String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries))
+			{
+				if (Guid.TryParse(localCompileRequireString, out Guid localCompileRequire))
+				{
+					localCompileRequires.Add(localCompileRequire);
+				}
+			}
+			LocalCompileRequires = localCompileRequires;
 
 			ToolId = obj.GetValue("Tool", Guid.Empty);
 		}

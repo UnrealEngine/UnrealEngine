@@ -14,6 +14,7 @@
 #include "SequencerCustomizationManager.h"
 #include "SequencerEdMode.h"
 #include "SequencerObjectChangeListener.h"
+#include "SimpleView/Menus/SequencerToolbarExtension.h"
 #include "IDetailKeyframeHandler.h"
 #include "IDetailTreeNode.h"
 #include "IDetailsView.h"
@@ -30,6 +31,7 @@
 #include "MVVM/CurveEditorIntegrationExtension.h"
 #include "MVVM/FolderModelStorageExtension.h"
 #include "MVVM/ObjectBindingModelStorageExtension.h"
+#include "MVVM/DecorationModelStorageExtension.h"
 #include "MVVM/SectionModelStorageExtension.h"
 #include "MVVM/TrackModelStorageExtension.h"
 #include "MVVM/TrackRowModelStorageExtension.h"
@@ -297,7 +299,7 @@ public:
 
 		OnPreSequencerInit.Broadcast(Sequencer, ObjectChangeListener, InitParams);
 
-		Sequencer->InitSequencer(InitParams, ObjectChangeListener, TrackEditorDelegates, EditorObjectBindingDelegates, OutlinerColumnDelegates, OutlinerIndicatorDelegates);
+		Sequencer->InitSequencer(InitParams, ObjectChangeListener, TrackEditorDelegates, DecorationEditorDelegates, EditorObjectBindingDelegates, OutlinerColumnDelegates, OutlinerIndicatorDelegates);
 
 		OnSequencerCreated.Broadcast(Sequencer);
 
@@ -338,6 +340,17 @@ public:
 			}
 			AnimatedTypeCache.RemoveAtSwap(CacheIndex);
 		}
+	}
+
+	virtual FDelegateHandle RegisterDecorationEditor(FOnCreateDecorationEditor InOnCreateDecorationEditor) override
+	{
+		DecorationEditorDelegates.Add(InOnCreateDecorationEditor);
+		return DecorationEditorDelegates.Last().GetHandle();
+	}
+
+	virtual void UnRegisterDecorationEditor(FDelegateHandle InHandle) override
+	{
+		DecorationEditorDelegates.RemoveAll([=](const FOnCreateDecorationEditor& Delegate) { return Delegate.GetHandle() == InHandle; });
 	}
 
 	virtual FDelegateHandle RegisterTrackModel(FOnCreateTrackModel InCreator) override
@@ -456,6 +469,8 @@ public:
 				}
 			}
 		}));
+
+		UE::Sequencer::SimpleView::FSequencerToolbarExtension::AddExtension();
 	}
 
 	void RegisterObjectSchemas()
@@ -484,8 +499,8 @@ public:
 			}
 			else
 			{
-				FCoreDelegates::OnPostEngineInit.AddStatic(&FSequencerCommands::Register);
-				FCoreDelegates::OnPostEngineInit.AddRaw(this, &FSequencerModule::RegisterMenus);
+				FCoreDelegates::GetOnPostEngineInit().AddStatic(&FSequencerCommands::Register);
+				FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FSequencerModule::RegisterMenus);
 			}
 			UE::SequencerModule::Private::InitStatCommands();
 
@@ -529,13 +544,7 @@ public:
 				InModel->AddDynamicExtension(FTrackModelStorageExtension::ID, TrackModelDelegates);
 				InModel->AddDynamicExtension(FTrackRowModelStorageExtension::ID);
 				InModel->AddDynamicExtension(FSectionModelStorageExtension::ID);
-
-				// If the editor supports a curve editor, add an integration extension to
-				// sync view-model hierarchies between the outliner and curve editor.
-				if (InEditor->CastDynamic<FCurveEditorExtension>())
-				{
-					InModel->AddDynamicExtension(FCurveEditorIntegrationExtension::ID);
-				}
+				InModel->AddDynamicExtension(FDecorationModelStorageExtension::ID);
 			}
 		);
 
@@ -551,6 +560,8 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		UE::Sequencer::SimpleView::FSequencerToolbarExtension::RemoveExtension();
+
 		if (GIsEditor)
 		{
 			UMovieSceneSignedObject::SetDeferredHandler(nullptr);
@@ -730,6 +741,9 @@ private:
 
 	/** List of auto-key handler delegates sequencers will execute when they are created */
 	TArray< FOnCreateTrackEditor > TrackEditorDelegates;
+
+	/** List of decoration editor factory delegates sequencers will execute when they are created */
+	TArray< FOnCreateDecorationEditor > DecorationEditorDelegates;
 
 	/** List of object binding handler delegates sequencers will execute when they are created */
 	TArray< FOnCreateEditorObjectBinding > EditorObjectBindingDelegates;

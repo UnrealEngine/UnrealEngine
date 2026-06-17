@@ -547,23 +547,6 @@ void STraceDataFilterWidget::Tick(const FGeometry& AllottedGeometry, const doubl
 			bNeedsListRefresh = false;
 		}
 	}
-
-	AccumulatedTime += InDeltaTime;
-
-	constexpr double UpdateTime = 1.0f;
-
-	if (AccumulatedTime > UpdateTime)
-	{
-		TraceController->SendStatusUpdateRequest();
-		TraceController->SendChannelUpdateRequest();
-
-		if (!SessionFilterService->HasSettings())
-		{
-			TraceController->SendSettingsUpdateRequest();
-		}
-
-		AccumulatedTime = 0.0;
-	}
 }
 
 void STraceDataFilterWidget::OnSessionSelectionChanged()

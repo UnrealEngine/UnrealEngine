@@ -14,6 +14,8 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <mach/mach.h>
 
+#include "Apple/AppleStringUtils.h"
+
 extern "C"
 {
 	struct CSRange
@@ -370,7 +372,7 @@ bool FApplePlatformSymbolication::SaveSymbolDatabaseForBinary(FString TargetFold
 				}
 				else
 				{
-					UE_LOG(LogInit, Warning, TEXT("FApplePlatformSymbolication::SaveSymbolDatabaseForBinary doesn't handle Mach-O binaries/.dSYMs with multiple symbol owners!"));
+					UE_LOGF(LogInit, Warning, "FApplePlatformSymbolication::SaveSymbolDatabaseForBinary doesn't handle Mach-O binaries/.dSYMs with multiple symbol owners!");
 					bOK = false;
 					return 1;
 				}

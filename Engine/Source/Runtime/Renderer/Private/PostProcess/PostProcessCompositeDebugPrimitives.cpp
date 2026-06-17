@@ -49,13 +49,16 @@ static FDebugPrimitivesDrawingContext InitializeDebugPrimitiveTextures(
 	const FRDGTextureDesc ColorDesc(FRDGTextureDesc::Create2D(OutputExtent, PF_B8G8R8A8, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable, 1, NumMSAASamples));
 	FRDGTextureRef DebugPrimitiveColor = GraphBuilder.CreateTexture(ColorDesc, TEXT("Debug.PrimitivesColor"));
 
-	const FRDGTextureDesc DepthDesc(FRDGTextureDesc::Create2D(OutputExtent, PF_DepthStencil, FClearValueBinding::DepthFar, TexCreate_ShaderResource | TexCreate_DepthStencilTargetable, 1, NumMSAASamples));
+	FRDGTextureDesc DepthDesc(FRDGTextureDesc::Create2D(OutputExtent, PF_DepthStencil, FClearValueBinding::DepthFar, TexCreate_ShaderResource | TexCreate_DepthStencilTargetable, 1, NumMSAASamples));
+	DepthDesc.AliasableFormats.Add(PF_X24_G8);
 	FRDGTextureRef DebugPrimitiveDepth = GraphBuilder.CreateTexture(DepthDesc, TEXT("Debug.PrimitivesDepth"));
-
+	
+	
 	AddClearRenderTargetPass(GraphBuilder, DebugPrimitiveColor);
 	AddClearDepthStencilPass(GraphBuilder, DebugPrimitiveDepth);
 
-	const FRDGTextureDesc UpscaledSceneDepthDesc(FRDGTextureDesc::Create2D(SceneColorExtent, PF_DepthStencil, FClearValueBinding::DepthFar, TexCreate_ShaderResource | TexCreate_DepthStencilTargetable, 1, Inputs.SceneColor.Texture->Desc.NumSamples));
+	FRDGTextureDesc UpscaledSceneDepthDesc(FRDGTextureDesc::Create2D(SceneColorExtent, PF_DepthStencil, FClearValueBinding::DepthFar, TexCreate_ShaderResource | TexCreate_DepthStencilTargetable, 1, Inputs.SceneColor.Texture->Desc.NumSamples));
+	
 	FRDGTextureRef UpscaledSceneDepth = GraphBuilder.CreateTexture(UpscaledSceneDepthDesc, TEXT("Debug.UpscaledWorldDepth"));
 
 	// Debug primitives with SDPG_World are depth tested against the scene depth, and immediately composed on SceneColor.
@@ -83,6 +86,7 @@ static FDebugPrimitivesDrawingContext InitializeDebugPrimitiveTextures(
 						  UpsampledDepth,
 						  nullptr,
 						  UpscaledSceneDepth,
+						  Inputs.SceneColor.ViewRect,
 						  SceneDepthJitter,
 						  UpscaledSceneDepth->Desc.NumSamples,
 						  false,
@@ -124,9 +128,9 @@ static bool DrawDebugPDE(
 			RDG_EVENT_NAME("DrawDebugPrimitives(SDPG_World)"),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[PassParameters, DebugView=Context.DebugView, OutputViewport](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			[PassParameters, DebugView=Context.DebugView, ViewportRect=Context.SceneColor.ViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
-			RHICmdList.SetViewport(OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0.0f, OutputViewport.Rect.Max.X, OutputViewport.Rect.Max.Y, 1.0f);
+			RHICmdList.SetViewport(ViewportRect.Min.X, ViewportRect.Min.Y, 0.0f, ViewportRect.Max.X, ViewportRect.Max.Y, 1.0f);
 
 			FMeshPassProcessorRenderState DrawRenderState;
 			DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthWrite_StencilWrite);
@@ -211,7 +215,8 @@ static void ComposeDebugPrimitives(
 	PassParameters->ColorSampler = PointClampSampler;
 	PassParameters->DepthTexture = SceneDepth.Texture;
 	PassParameters->DepthSampler = PointClampSampler;
-	PassParameters->EditorPrimitivesDepth = Context.DebugPrimitiveDepth;
+	PassParameters->EditorPrimitivesDepth = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(Context.DebugPrimitiveDepth, PF_DepthStencil));
+	PassParameters->EditorPrimitivesStencil = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(Context.DebugPrimitiveDepth, PF_X24_G8));
 	PassParameters->EditorPrimitivesColor = Context.DebugPrimitiveColor;
 		
 	PassParameters->PassSvPositionToViewportUV = FScreenTransform::SvPositionToViewportUV(Context.OutputRT.ViewRect);
@@ -226,6 +231,7 @@ static void ComposeDebugPrimitives(
 	PassParameters->bCompositeAnyNonNullDepth = bCompositeAnyNonNullDepth;
 	PassParameters->DepthTextureJitter = SceneDepthJitter;
 	PassParameters->bProcessAlpha = IsPostProcessingWithAlphaChannelSupported();
+	PassParameters->OccludedDitheringPatternSize = Inputs.OccludedDitheringPatternSize; // Initialize, but this won't have any visual effect (dithering is disabled below)
 	PassParameters->OccludedDithering = 0.0f;
 	PassParameters->OccludedBrightness = 1.0f;
 

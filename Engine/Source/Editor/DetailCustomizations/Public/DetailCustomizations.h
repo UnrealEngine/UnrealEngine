@@ -34,13 +34,13 @@ public:
 	/**
 	 * Suppresses the DevelopmentStatus warnings for the given class or any derived versions of this class
 	 */
-	void DETAILCUSTOMIZATIONS_API RegisterDevelopmentStatusWarningSupression(FName ClassName);
+	void DETAILCUSTOMIZATIONS_API RegisterDevelopmentStatusWarningSuppression(FName ClassName);
 	/**
 	 * Removes suppression of DevelopmentStatus warnings for the given class or any derived versions of this class
 	 */
-	void DETAILCUSTOMIZATIONS_API UnregisterDevelopmentStatusWarningSupression(FName ClassName);
+	void DETAILCUSTOMIZATIONS_API UnregisterDevelopmentStatusWarningSuppression(FName ClassName);
 
-	bool IsDevelopmentStatusWarningSupressed(const UClass* Class) const;
+	bool IsDevelopmentStatusWarningSuppressed(const UClass* Class) const;
 
 private:
 	void RegisterPropertyTypeCustomizations();

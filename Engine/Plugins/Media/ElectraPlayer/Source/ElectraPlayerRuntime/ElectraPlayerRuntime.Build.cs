@@ -15,6 +15,8 @@ namespace UnrealBuildTool.Rules
 			bLegalToDistributeObjectCode = true;
 			IWYUSupport = IWYUSupport.None;
 
+			bRequiresPlatformSDK = true;
+
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
@@ -30,6 +32,8 @@ namespace UnrealBuildTool.Rules
 					"ElectraHTTPStream",
 					"ElectraCDM",
 					"ElectraSubtitles",
+                    "MP4Utilities",
+                    "MP4Boxes",
 					"XmlParser",
 					"SoundTouchZ",
                     "HTTP"

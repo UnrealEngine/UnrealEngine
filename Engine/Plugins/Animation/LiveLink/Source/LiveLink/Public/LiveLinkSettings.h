@@ -13,6 +13,8 @@ class ULiveLinkFrameInterpolationProcessor;
 class ULiveLinkFramePreProcessor;
 class ULiveLinkRole;
 class ULiveLinkSubjectSettings;
+class ULiveLinkVirtualSubject;
+
 enum class ELiveLinkSourceMode : uint8;
 
 
@@ -93,6 +95,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "LiveLink")
 	TSoftObjectPtr<ULiveLinkPreset> DefaultLiveLinkPreset;
 
+	/** The default preset that should be applied */
+	UPROPERTY(config)
+	TSubclassOf<ULiveLinkVirtualSubject> DefaultVirtualSubjectClass;
+
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.1, "PresetSaveDir was moved into LiveLinkUserSettings. Please use ULiveLinkUserSettings::GetPresetSaveDir().")
 	UPROPERTY(config)
@@ -122,6 +128,10 @@ public:
 	/** Subjects will be removed when their source has been unresponsive for this long. */
 	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = "LiveLink", meta=(ForceUnits=s))
 	double MessageBusTimeBeforeRemovingInactiveSource;
+
+	/** When an enabled subject is removed and another subject with the same name exists, automatically enable it. */
+	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = "LiveLink", meta = (DisplayName = "Re-enable shadowed subjects on removal"))
+	bool bReEnableSubjectOnRemoval = false;
 
 	/** Whether to Preprocess frames before rebroadcasting them. */
 	UPROPERTY(config)
@@ -169,9 +179,6 @@ public:
 public:
 	UE_API FLiveLinkRoleProjectSetting GetDefaultSettingForRole(TSubclassOf<ULiveLinkRole> Role) const;
 
-	UE_DEPRECATED(5.1, "PresetSaveDir was moved into LiveLinkUserSettings. Please use ULiveLinkUserSettings::GetPresetSaveDir().")
-	const FDirectoryPath& GetPresetSaveDir() const { return GetDefault<ULiveLinkUserSettings>()->GetPresetSaveDir(); }
-
 	double GetTimeWithoutFrameToBeConsiderAsInvalid() const { return TimeWithoutFrameToBeConsiderAsInvalid; }
 	float GetMessageBusPingRequestFrequency() const { return MessageBusPingRequestFrequency; }
 	float GetMessageBusHeartbeatFrequency() const { return MessageBusHeartbeatFrequency; }
@@ -184,10 +191,6 @@ public:
 		return GET_MEMBER_NAME_CHECKED(ULiveLinkSettings, DefaultRoleSettings);
 	}
 
-	UE_DEPRECATED(5.6, "Not used anymore in favor of using icons.")
-	FLinearColor GetValidColor() const { return FColor::Green; }
-	UE_DEPRECATED(5.6, "Not used anymore in favor of using icons.")
-	FLinearColor GetInvalidColor() const { return FColor::Red; }
 };
 
 #undef UE_API

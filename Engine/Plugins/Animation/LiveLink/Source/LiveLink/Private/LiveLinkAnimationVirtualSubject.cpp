@@ -86,25 +86,29 @@ void ULiveLinkAnimationVirtualSubject::Update()
 
 	TArray<FLiveLinkSubjectKey> ActiveSubjects = LiveLinkClient->GetSubjects(false, false);
 
-	if (AreSubjectsValid(ActiveSubjects))
+	TArray<FLiveLinkSubjectFrameData> SubjectSnapshot;
+
+	if (bSubjectsNeedSorting)
 	{
-		TArray<FLiveLinkSubjectFrameData> SubjectSnapshot;
+		SortSubjects();
+	}
 
-		if (bSubjectsNeedSorting)
-		{
-			SortSubjects();
-		}
+	if (!IsPaused())
+	{
+		bLastSnapshotIsComplete = BuildSubjectSnapshot(SubjectSnapshot);
 
-		if (!IsPaused())
+		// BuildSkeleton/BuildFrame assert that every entry's StaticData/FrameData is valid. Skip the rebuild when
+		// BuildSubjectSnapshot bailed out because a source had no data and no cached fallback was available.
+		if (SubjectSnapshot.Num() == Subjects.Num())
 		{
-			if (BuildSubjectSnapshot(SubjectSnapshot))
-			{
-				BuildSkeleton(SubjectSnapshot);
-				BuildFrame(SubjectSnapshot);
-			}
+			BuildSkeleton(SubjectSnapshot);
+			BuildFrame(SubjectSnapshot);
+
+			LastFrameSnapshots = MoveTemp(SubjectSnapshot);
 		}
 	}
-	else
+
+	if (!AreSubjectsValid(ActiveSubjects))
 	{
 		for (const FLiveLinkVirtualSubjectBoneAttachment& Attachment : Attachments)
 		{
@@ -153,8 +157,9 @@ bool ULiveLinkAnimationVirtualSubject::BuildSubjectSnapshot(TArray<FLiveLinkSubj
 {
 	OutSnapshot.Reset(Subjects.Num());
 
-	bool bSnapshotDone = true;
+	bool bAllSnapshotsSucceeded = true;
 
+	uint32 SubjectIndex = 0;
 	for (const FName& SubjectName : Subjects)
 	{
 		FLiveLinkSubjectFrameData& NextSnapshot = OutSnapshot.AddDefaulted_GetRef();
@@ -164,12 +169,26 @@ bool ULiveLinkAnimationVirtualSubject::BuildSubjectSnapshot(TArray<FLiveLinkSubj
 		TSubclassOf<ULiveLinkRole> DesiredRole = SubjectRole && SubjectRole->IsChildOf(ULiveLinkBasicRole::StaticClass()) ? SubjectRole : GetRole();
 		if (!LiveLinkClient->EvaluateFrame_AnyThread(SubjectName, DesiredRole, NextSnapshot))
 		{
-			bSnapshotDone = false;
-			break;
+			bAllSnapshotsSucceeded = false;
+			if (LastFrameSnapshots.IsValidIndex(SubjectIndex))
+			{
+				// Snapshots are non-copyable, so this should be fine since the resulting snapshot array will be used
+				// to build the next LastFrameSnapshots list.
+				NextSnapshot = MoveTemp(LastFrameSnapshots[SubjectIndex]);
+			}
+			else
+			{
+				// First evaluation after session load: no cached snapshot exists yet. Bail out — leaving NextSnapshot
+				// default-initialised would trip the StaticData/FrameData IsValid checks in BuildSkeleton/BuildFrame.
+				OutSnapshot.Reset();
+				return false;
+			}
 		}
+
+		SubjectIndex++;
 	}
 
-	return bSnapshotDone;
+	return bAllSnapshotsSucceeded;
 }
 
 void ULiveLinkAnimationVirtualSubject::BuildSkeleton(const TArray<FLiveLinkSubjectFrameData>& InSubjectSnapshots)
@@ -274,8 +293,11 @@ void ULiveLinkAnimationVirtualSubject::BuildFrame(const TArray<FLiveLinkSubjectF
 	}
 
 	if (NewSnapshotFrameData->MetaData.SceneTime.Time == 0)
-	{	
-		if (TOptional<FQualifiedFrameTime> FrameTime = FApp::GetCurrentFrameTime())
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FAppTime AppTime = FAppTime::Get_UnsafeNoCheck();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		if (TOptional<FQualifiedFrameTime> FrameTime = AppTime.CurrentFrameTime)
 		{
 			NewSnapshotFrameData->MetaData.SceneTime = *FrameTime;
 		}
@@ -330,7 +352,7 @@ void ULiveLinkAnimationVirtualSubject::SortSubjects()
 
 	if (!Algo::TopologicalSort(Subjects, FindDependencies))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Circular dependency present in attachments."));
+		UE_LOGF(LogTemp, Warning, "Circular dependency present in attachments.");
 	}
 
 	Algo::Reverse(Subjects);

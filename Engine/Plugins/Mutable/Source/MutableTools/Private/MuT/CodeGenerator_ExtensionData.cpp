@@ -5,7 +5,7 @@
 #include "MuR/Layout.h"
 #include "MuR/MutableMath.h"
 #include "MuR/Operations.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuR/System.h"
@@ -65,19 +65,9 @@ class Node;
 	void CodeGenerator::GenerateExtensionData_Constant(FExtensionDataGenerationResult& OutResult, const FGenericGenerationOptions& Options, const NodeExtensionDataConstant* Constant)
 	{
 		Ptr<ASTOpConstantExtensionData> Op = new ASTOpConstantExtensionData();
+		Op->ExtensionDataId = Constant->ExtensionDataId;
+
 		OutResult.Op = Op;
-
-		TSharedPtr<const FExtensionData> Data = Constant->Value;
-		if (!Data)
-		{
-			// Data can't be null, so make an empty one
-			Data = MakeShared<FExtensionData>();
-			
-			// Log an error message
-			ErrorLog->Add("Constant extension data not set", ELMT_WARNING, Constant->GetMessageContext());
-		}
-
-		Op->Value = Data;
 	}
 
 	//---------------------------------------------------------------------------------------------

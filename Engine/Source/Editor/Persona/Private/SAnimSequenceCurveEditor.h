@@ -23,9 +23,6 @@ class FTabManager;
 class FRichCurveEditorModelNamed : public FRichCurveEditorModel
 {
 public:
-	UE_DEPRECATED(5.3, "Please use the constructor that takes a FName.")
-	FRichCurveEditorModelNamed(const FSmartName& InName, ERawCurveTrackTypes InType, int32 InCurveIndex, UAnimSequenceBase* InAnimSequence, FCurveEditorTreeItemID InTreeId = FCurveEditorTreeItemID());
-
 	FRichCurveEditorModelNamed(const FName& InName, ERawCurveTrackTypes InType, int32 InCurveIndex, UAnimSequenceBase* InAnimSequence, FCurveEditorTreeItemID InTreeId = FCurveEditorTreeItemID());
 	
 	virtual ~FRichCurveEditorModelNamed();
@@ -42,8 +39,6 @@ public:
 	void OnModelHasChanged(const EAnimDataModelNotifyType& NotifyType, IAnimationDataModel* Model, const FAnimDataModelNotifPayload& Payload);
 	void UpdateCachedCurve();
 
-	UE_DEPRECATED(5.3, "Please use CurveName.")
-	FSmartName Name;
 	FName CurveName;
 	TWeakObjectPtr<UAnimSequenceBase> AnimSequence;
 	int32 CurveIndex;
@@ -77,6 +72,7 @@ class SAnimSequenceCurveEditor : public IAnimSequenceCurveEditor
 	virtual void AddCurve(const FText& InCurveDisplayName, const FLinearColor& InCurveColor, const FName& InName, ERawCurveTrackTypes InType, int32 InCurveIndex, FSimpleDelegate InOnCurveModified) override;
 	virtual void RemoveCurve(const FName& InName, ERawCurveTrackTypes InType, int32 InCurveIndex) override;
 	virtual void ZoomToFit() override;
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	
 	void OnModelHasChanged(const EAnimDataModelNotifyType& NotifyType, IAnimationDataModel* Model, const FAnimDataModelNotifPayload& Payload);
 private:
@@ -96,4 +92,7 @@ private:
 
 	/** The tree widget in the curve editor */
 	TSharedPtr<SCurveEditorTree> CurveEditorTree;
+
+	/** Curves to be removed from editing on the next ::Tick */	
+	TArray<FAnimationCurveIdentifier> CurvesToRemove; 
 };

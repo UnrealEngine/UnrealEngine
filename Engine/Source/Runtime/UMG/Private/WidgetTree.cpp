@@ -18,6 +18,14 @@ UWidgetTree::UWidgetTree(const FObjectInitializer& ObjectInitializer)
 {
 }
 
+#if WITH_EDITOR
+bool UWidgetTree::IsCapturingAsRootObjectForTransaction() const 
+{ 
+	// Track changes for child UWidgets with this WidgetTree as the outer
+	return true; 
+}
+#endif //WITH_EDITOR
+
 UWorld* UWidgetTree::GetWorld() const
 {
 	// The outer of a widget tree should be a user widget
@@ -33,11 +41,13 @@ UWidget* UWidgetTree::FindWidget(const FName& Name) const
 {
 	UWidget* FoundWidget = nullptr;
 
-	ForEachWidget([&] (UWidget* Widget) {
+	ForEachWidgetUntil([&FoundWidget, &Name] (UWidget* Widget) {
 		if ( Widget->GetFName() == Name )
 		{
 			FoundWidget = Widget;
+			return false;
 		}
+		return true;
 	});
 
 	return FoundWidget;
@@ -47,11 +57,13 @@ UWidget* UWidgetTree::FindWidget(TSharedRef<SWidget> InWidget) const
 {
 	UWidget* FoundWidget = nullptr;
 
-	ForEachWidget([&] (UWidget* Widget) {
+	ForEachWidgetUntil([&FoundWidget, &InWidget] (UWidget* Widget) {
 		if ( Widget->GetCachedWrappedWidget() == InWidget )
 		{
 			FoundWidget = Widget;
+			return false;
 		}
+		return true;
 	});
 
 	return FoundWidget;
@@ -168,7 +180,7 @@ bool UWidgetTree::TryMoveWidgetToNewTree(UWidget* Widget, UWidgetTree* Destinati
 
 	if (DestinationTree && OriginalTree && OriginalTree != DestinationTree)
 	{
-		bWidgetMoved = Widget->Rename(*Widget->GetName(), DestinationTree, REN_DontCreateRedirectors);
+		bWidgetMoved = Widget->Rename(*Widget->GetName(), DestinationTree, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 	}
 
 	return bWidgetMoved;
@@ -394,7 +406,7 @@ void UWidgetTree::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		// the design, so adding a check to see if that proves not to be the case.
 		if (InChildWidget->GetOuter() != this)
 		{
-			UE_LOG(LogUMG, Warning, TEXT("WidgetTree(%s) Contains Foreign Child (%s)"), *GetPathName(), *InChildWidget->GetPathName());
+			UE_LOGF(LogUMG, Warning, "WidgetTree(%ls) Contains Foreign Child (%ls)", *GetPathName(), *InChildWidget->GetPathName());
 		}
 	});
 #endif
@@ -407,7 +419,61 @@ void UWidgetTree::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITORONLY_DATA
+	FixupOrphanedWidgetNames();
 	AllWidgets.Empty();
 #endif
 }
 
+#if WITH_EDITORONLY_DATA
+
+void UWidgetTree::FixupOrphanedWidgetNames()
+{
+	// Build set of widgets actually referenced by panel slots
+    TSet<UWidget*> Widgets;
+    TSet<UWidget*> ReferencedWidgets;
+	ForEachWidget([&](UWidget* Widget)
+    {
+		Widgets.Add(Widget);
+        if (UPanelWidget* Panel = Cast<UPanelWidget>(Widget))
+        {
+            for (int32 i = 0; i < Panel->GetChildrenCount(); ++i)
+            {
+                if (UWidget* Child = Panel->GetChildAt(i))
+                {
+                    ReferencedWidgets.Add(Child);
+                }
+            }
+        }
+    });
+
+    for (const auto& NamedSlotEntry : NamedSlotBindings)
+    {
+        if (UWidget* NamedSlotContent = NamedSlotEntry.Value)
+        {
+            ReferencedWidgets.Add(NamedSlotContent);
+        }
+    }
+
+    TMap<FName, UWidget*> NameToWidgetMap;
+    for(UWidget* Widget : Widgets)
+    {
+        FName Name = Widget->GetFName();
+        if (UWidget** ExistingWidget = NameToWidgetMap.Find(Name))
+        {
+			// Rename whichever widget is not already referenced 
+            UWidget* WidgetToRename = ReferencedWidgets.Contains(Widget) ? *ExistingWidget : Widget;
+            const FName NewName = MakeUniqueObjectName(WidgetToRename->GetOuter(), WidgetToRename->GetClass(), Name);
+
+			UE_LOGF(LogUMG, Warning, "WidgetTree(%ls) Contain duplicate FName (%ls). Referencing both '%ls' and '%ls'", *GetPathName(), *Name.ToString(), *((*ExistingWidget)->GetPathName()), *Widget->GetPathName());
+			UE_LOGF(LogUMG, Warning, "Renaming '%ls' to '%ls'", *WidgetToRename->GetName(), *NewName.ToString());
+
+			WidgetToRename->Rename(*NewName.ToString(), nullptr, REN_DoNotDirty);
+			NameToWidgetMap[NewName] = Widget;
+        }
+        else
+        {
+            NameToWidgetMap.Add(Name, Widget);
+        }
+    }
+}
+#endif //WITH_EDITORONLY_DATA

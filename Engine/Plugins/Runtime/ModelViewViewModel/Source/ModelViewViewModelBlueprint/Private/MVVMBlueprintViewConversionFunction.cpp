@@ -533,7 +533,9 @@ UEdGraph* UMVVMBlueprintViewConversionFunction::CreateWrapperGraphInternal(UBlue
 	if (bIsUbergraphPage)
 	{
 		LatentEventNodeUUID = NewObject<UEdGraphNode>(this);
-		LatentEventNodeUUID->CreateNewGuid();
+		// Create the NodeGuid deterministically. Use this->GetPathName(), for the guid instead of LatentEventNodeUUID->GetPathName(), 
+		// to avoid possible indeterminism in the LatentEventNodeUUID's objectname.
+		LatentEventNodeUUID->NodeGuid = FGuid::NewDeterministicGuid(this->GetPathName(), 1);
 	}
 
 	SetCachedWrapperGraph(Blueprint, Result.NewGraph, Result.WrappedNode);

@@ -28,6 +28,7 @@ void SDetailCategoryTableRow::Construct(const FArguments& InArgs, TSharedRef<FDe
 	DisplayName = InArgs._DisplayName;
 	bIsInnerCategory = InArgs._InnerCategory;
 	bShowBorder = InArgs._ShowBorder;
+	bShowHeader = InArgs._ShowHeader;
 	bIsEmpty = InArgs._IsEmpty;
 
 	TSharedPtr<IDetailsViewPrivate> DetailsView = InOwnerTreeNode->GetDetailsViewSharedPtr();
@@ -134,6 +135,14 @@ void SDetailCategoryTableRow::Construct(const FArguments& InArgs, TSharedRef<FDe
 			{
 				ResetToDefault.Execute();
 			}
+
+			if (TSharedPtr<FDetailTreeNode> OwnerTreeNodePinned = OwnerTreeNode.Pin())
+			{
+				if (TSharedPtr<IDetailsViewPrivate> DetailsView = OwnerTreeNodePinned->GetDetailsViewSharedPtr())
+				{
+					DetailsView->RequestForceRefresh();
+				}
+			}
 		});
 		Args.PropertyPath = nullptr;
 		Args.Category = InOwnerTreeNode->GetNodeName();
@@ -163,7 +172,8 @@ void SDetailCategoryTableRow::Construct(const FArguments& InArgs, TSharedRef<FDe
 				SNew(SBorder)
 				.BorderImage(this, &SDetailCategoryTableRow::GetBackgroundImage)
 				.BorderBackgroundColor(this, &SDetailCategoryTableRow::GetInnerBackgroundColor)
-					.Padding(0.0f)
+				.Padding(0.0f)
+				.Visibility(bShowHeader ? EVisibility::Visible : EVisibility::Collapsed)
 				[
 					SNew(SBox)
 					.MinDesiredHeight(PropertyEditorConstants::PropertyRowHeight)
@@ -290,6 +300,111 @@ void SDetailCategoryTableRow::PopulateContextMenu(UToolMenu* ToolMenu)
 	}
 }
 
+bool SDetailCategoryTableRow::CanFavoriteRow(bool bInAddToFavorite)
+{
+	const TSharedPtr<FDetailTreeNode> OwnerNode = OwnerTreeNode.Pin();
+	if (!OwnerNode)
+	{
+		return false;
+	}
+
+	// Checks if node is a favorite or included in favorite category
+	TFunction<bool(const TSharedPtr<FDetailTreeNode>&, bool)> IsFavoriteCategoryNode = [&IsFavoriteCategoryNode](const TSharedPtr<FDetailTreeNode>& InNode, bool bInRecurse)
+		{
+			if (!InNode)
+			{
+				return false;
+			}
+
+			if (InNode->GetNodeType() == EDetailNodeType::Category)
+			{
+				const TSharedPtr<FDetailCategoryImpl> CategoryNode = StaticCastSharedPtr<FDetailCategoryImpl>(InNode);
+				if (CategoryNode->IsFavoriteCategory())
+				{
+					return true;
+				}
+			}
+
+			return bInRecurse ? IsFavoriteCategoryNode(InNode->GetParentNode().Pin(), bInRecurse) : false;
+		};
+
+	// Disallow adding Favorites category to Favorites...
+	// Disallow adding subcategories (group) of Favorites to Favorites
+	const bool bIsRowInFavorites = IsFavoriteCategoryNode(OwnerNode, /** Recurse */true);
+	if (bInAddToFavorite && bIsRowInFavorites)
+	{
+		return false;
+	}
+
+	bool bCanFavoriteRow = false;
+	ForEachImmediateChildPropertyNode([bInAddToFavorite, &bCanFavoriteRow](const TSharedPtr<FPropertyNode>& PropertyNode)
+		{
+			if (PropertyNode->IsFavorite() != bInAddToFavorite)
+			{
+				bCanFavoriteRow = true;
+				return false; // Break
+			}
+
+			return true; // Continue
+		}
+	);
+
+	return bCanFavoriteRow;
+}
+
+void SDetailCategoryTableRow::OnFavoriteRow(bool bInAddToFavorite)
+{
+	bool bRefresh = false;
+	ForEachImmediateChildPropertyNode([bInAddToFavorite, &bRefresh](const TSharedPtr<FPropertyNode>& PropertyNode)
+		{
+			PropertyNode->SetFavorite(bInAddToFavorite);
+			bRefresh = true;
+			return true; // Continue
+		}
+	);
+
+	if (bRefresh)
+	{
+		// Refresh the tree
+		ForceRefresh();
+	}
+}
+
+void SDetailCategoryTableRow::ForEachImmediateChildPropertyNode(TFunctionRef<bool(TSharedPtr<FPropertyNode>&)> InFunctor)
+{
+	const TSharedPtr<FDetailTreeNode> TreeNode = OwnerTreeNode.Pin();
+	if (!TreeNode)
+	{
+		return;
+	}
+
+	TArray<TSharedRef<IDetailTreeNode>> ChildNodes;
+	TreeNode->GetChildren(ChildNodes);
+	if (ChildNodes.IsEmpty())
+	{
+		return;
+	}
+
+	for (const TSharedRef<IDetailTreeNode>& Child : ChildNodes)
+	{
+		if (TSharedPtr<IPropertyHandle> PropertyHandle = Child->CreatePropertyHandle())
+		{
+			for (TSharedPtr<FPropertyNode>& PropertyNode : GetPropertyNodesFromHandles({PropertyHandle}))
+			{
+				if (PropertyNode.IsValid())
+				{
+					const bool bContinue = InFunctor(PropertyNode);
+				
+					if (!bContinue)
+					{
+						return;
+					}
+				}
+			}
+		}
+	}
+}
+
 EVisibility SDetailCategoryTableRow::IsSeparatorVisible() const
 {
 	return bIsInnerCategory || IsItemExpanded() ? EVisibility::Collapsed : EVisibility::Visible;
@@ -325,7 +440,7 @@ const FSlateBrush* SDetailCategoryTableRow::GetBackgroundImageForScrollBarWell()
 	return nullptr;
 }
 
-FSlateColor SDetailCategoryTableRow::	GetInnerBackgroundColor() const
+FSlateColor SDetailCategoryTableRow::GetInnerBackgroundColor() const
 {
 	FSlateColor Color = FSlateColor(FLinearColor::White);
 	
@@ -410,10 +525,10 @@ void SDetailCategoryTableRow::OnCopyCategory()
 
 		if (!PropertiesNotCopied.IsEmpty())
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogPropertyNode,
 				Warning,
-				TEXT("One or more of the properties in category \"%s\" was not copied:\n%s"),
+				"One or more of the properties in category \"%ls\" was not copied:\n%ls",
 				*DisplayName.ToString(),
 				*FString::Join(PropertiesNotCopied, TEXT("\n")));
 		}
@@ -471,10 +586,10 @@ void SDetailCategoryTableRow::OnPasteCategory()
 		
 		if (!PropertiesNotPasted.IsEmpty())
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogPropertyNode,
 				Warning,
-				TEXT("One or more of the properties in category \"%s\" was not pasted:\n%s"),
+				"One or more of the properties in category \"%ls\" was not pasted:\n%ls",
 				*DisplayName.ToString(),
 				*FString::Join(PropertiesNotPasted, TEXT("\n")));
 		}

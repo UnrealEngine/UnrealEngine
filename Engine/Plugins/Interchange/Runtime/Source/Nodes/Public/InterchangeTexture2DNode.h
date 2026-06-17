@@ -37,7 +37,7 @@ public:
 	/**
 	 * Creates a new UInterchangeTexture2DNode and adds it to NodeContainer as a translated node.
 	 */
-	static INTERCHANGENODES_API UInterchangeTexture2DNode* Create(UInterchangeBaseNodeContainer* NodeContainer, const FStringView TextureNodeName);
+	static INTERCHANGENODES_API UInterchangeTexture2DNode* Create(UInterchangeBaseNodeContainer* NodeContainer, const FString& TextureNodeUid, const FString& TextureNodeName);
 
 	virtual void PostInitProperties()
 	{

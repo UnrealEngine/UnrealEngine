@@ -21,12 +21,6 @@ namespace UE
 	{
 	public:
 
-		UE_DEPRECATED(5.5, "Use IsExpired() instead.")
-		explicit operator bool() const
-		{
-			return IsExpired();
-		}
-
 		/** Return true if elapsed time is greater than the initially requested timeout */
 		bool IsExpired() const
 		{

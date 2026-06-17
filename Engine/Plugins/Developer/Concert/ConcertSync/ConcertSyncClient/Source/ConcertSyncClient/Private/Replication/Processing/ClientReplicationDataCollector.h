@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ObjectInfo.h"
 #include "Replication/Processing/IReplicationDataSource.h"
 
 #include "Containers/ArrayView.h"
@@ -87,9 +88,7 @@ namespace UE::ConcertSyncClient::Replication
 		TArray<FGuid> GetStreamsOwningObject(const FSoftObjectPath& ObjectPath) const;
 
 		//~ Begin IReplicationDataSource Interface
-		virtual void ForEachPendingObject(TFunctionRef<void(const ConcertSyncCore::FPendingObjectReplicationInfo&)> ProcessItemFunc) const override;
-		virtual int32 NumObjects() const override { return NumTrackedObjects; }
-		virtual bool ExtractReplicationDataForObject(const FConcertReplicatedObjectId& Object, TFunctionRef<void(const FConcertSessionSerializedPayload& Payload)> ProcessCopyable, TFunctionRef<void(FConcertSessionSerializedPayload&& Payload)> ProcessMoveable) override;
+		virtual void ConsumePendingObjects(TFunctionRef<void(const ConcertSyncCore::FPendingObjectReplicationInfo& Info, ConcertSyncCore::IReplicationDataItem& Item)> InProcess) override;
 		//~ End IReplicationDataSource Interface
 
 	private:
@@ -107,17 +106,6 @@ namespace UE::ConcertSyncClient::Replication
 
 		/** Endpoint ID of the client */
 		const FGuid ClientId;
-
-		struct FObjectInfo
-		{
-			/** The replication stream producing this object's data */
-			FGuid StreamId;
-			/** The properties to replicate */
-			FConcertPropertySelection SelectedProperties;
-			
-			/** Incremented every time replication data is sent out. Used for performance tracing. */
-			ConcertSyncCore::FSequenceId ReplicationSequenceId = 0;
-		};
 		
 		/** The objects and their properties to replicate */
 		TMap<FSoftObjectPath, TArray<FObjectInfo>> ObjectsToReplicate;

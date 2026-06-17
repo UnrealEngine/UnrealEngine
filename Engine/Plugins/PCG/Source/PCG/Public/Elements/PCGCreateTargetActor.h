@@ -76,8 +76,11 @@ public:
 	FTransform ActorPivot;
 
 	/** Comma-separated list of tags to add to the newly created target actor. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (PCG_Overridable))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, DisplayName = "Comma Separated Actor Tags (Deprecated)", meta = (PCG_Overridable))
 	FString CommaSeparatedActorTags;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	TArray<FName> TagsToAddOnActor;
 
 	/** Override the default property values on the created target actor. Applied before post-process functions. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
@@ -95,6 +98,13 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
 	bool bDeleteActorsBeforeGeneration = false;
+	
+	/** 
+	 * Override the template actor class to spawn. If there is an actor template, it will only be valid if the override class is a child class (or the exact class) of the template actor.
+	 * If it is not, the node will fail.
+	 */
+	UPROPERTY(meta = (PCG_Overridable))
+	TSubclassOf<AActor> OverrideTemplateActorClass;
 
 	PCG_API void SetTemplateActorClass(const TSubclassOf<AActor>& InTemplateActorClass);
 	PCG_API void SetAllowTemplateActorEditing(bool bInAllowTemplateActorEditing);

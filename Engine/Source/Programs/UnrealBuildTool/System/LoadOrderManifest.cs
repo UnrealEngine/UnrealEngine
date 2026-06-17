@@ -24,11 +24,7 @@ namespace UnrealBuildTool
 		/// List of all project's dynamic modules in the order in which they should be loaded.
 		/// All paths are relative to the main binary's directory.
 		/// </summary>
-		public List<string> Libraries = new List<string>();
-
-		public LoadOrderManifest()
-		{
-		}
+		public List<string> Libraries = [];
 
 		/// <summary>
 		/// Gets a filename for a load order manifest for a build with the given platform/configuration.

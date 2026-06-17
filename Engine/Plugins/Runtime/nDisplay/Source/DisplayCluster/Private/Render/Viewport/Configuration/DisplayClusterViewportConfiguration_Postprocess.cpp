@@ -111,7 +111,7 @@ void FDisplayClusterViewportConfiguration_Postprocess::UpdateClusterNodePostProc
 						// Can't create... Disable this postprocess
 						DisabledPostprocessNames.AddUnique(InternalPostprocessId);
 
-						UE_LOG(LogDisplayClusterViewport, Error, TEXT("Can't create postprocess '%s' required by cluster node '%s': Disabled"), *InternalPostprocessId, *InClusterNodeId);
+						UE_LOGF(LogDisplayClusterViewport, Error, "Can't create postprocess '%ls' required by cluster node '%ls': Disabled", *InternalPostprocessId, *InClusterNodeId);
 					}
 				}
 			}
@@ -140,7 +140,7 @@ void FDisplayClusterViewportConfiguration_Postprocess::UpdateClusterNodePostProc
 						// Can't create... Disable this postprocess
 						DisabledPostprocessNames.AddUnique(It.Value.Type);
 
-						UE_LOG(LogDisplayClusterViewport, Error, TEXT("Can't create postprocess '%s' on cluster node '%s': Disabled"), *It.Value.Type, *InClusterNodeId);
+						UE_LOGF(LogDisplayClusterViewport, Error, "Can't create postprocess '%ls' on cluster node '%ls': Disabled", *It.Value.Type, *InClusterNodeId);
 					}
 				}
 			}

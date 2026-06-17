@@ -2,13 +2,17 @@
 
 #include "Elements/Component/ComponentElementEditorSelectionInterface.h"
 
+#include "DataStorage/Features.h"
 #include "Components/ActorComponent.h"
 #include "Components/ChildActorComponent.h"
 #include "Components/SceneComponent.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Component/ComponentElementData.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementHandle.h"
 #include "Elements/Framework/TypedElementList.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementSelectionInterface.h"
 #include "Elements/Object/ObjectElementEditorSelectionInterface.h"
 #include "GameFramework/Actor.h"
@@ -54,6 +58,51 @@ bool UComponentElementEditorSelectionInterface::IsElementSelected(const FTypedEl
 {
 	const UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InElementHandle);
 	return SelectionSetPtr && Component && IsComponentSelected(Component, SelectionSetPtr.ToSharedRef(), InSelectionOptions);
+}
+
+bool UComponentElementEditorSelectionInterface::SelectElement(const FTypedElementHandle& InElementHandle, const FTypedElementListPtr& InSelectionSet, const FTypedElementSelectionOptions& InSelectionOptions)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const UActorComponent* const Component = ComponentElementDataUtil::GetComponentFromHandle(InElementHandle);
+
+	// Add a selection column in TEDS
+	if (const ICompatibilityProvider* const Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+	{
+		const RowHandle Row = Compatibility->FindRowWithCompatibleObject(Component);
+		if (Row != InvalidRowHandle)
+		{
+			if (ICoreProvider* const DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+			{
+				DataStorage->AddColumn<FTypedElementSelectionColumn>(Row, FTypedElementSelectionColumn{ .SelectionSet = InSelectionOptions.GetNameForTEDSIntegration() });
+			}
+		}
+	}
+
+	return Super::SelectElement(InElementHandle, InSelectionSet, InSelectionOptions);
+}
+
+bool UComponentElementEditorSelectionInterface::DeselectElement(const FTypedElementHandle& InElementHandle, const FTypedElementListPtr& InSelectionSet, const FTypedElementSelectionOptions& InSelectionOptions)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const UActorComponent* const Component = ComponentElementDataUtil::GetComponentFromHandle(InElementHandle);
+
+	const ICompatibilityProvider* const Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+	ICoreProvider* const DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+
+	if (!Compatibility || !DataStorage)
+	{
+		return Super::DeselectElement(InElementHandle, InSelectionSet, InSelectionOptions);
+	}
+
+	const RowHandle Row = Compatibility->FindRowWithCompatibleObject(Component);
+	if (DataStorage->IsRowAssigned(Row))
+	{
+		DataStorage->RemoveColumn(Row, FTypedElementSelectionColumn::StaticStruct());
+	}
+
+	return Super::DeselectElement(InElementHandle, InSelectionSet, InSelectionOptions);
 }
 
 bool UComponentElementEditorSelectionInterface::ShouldPreventTransactions(const FTypedElementHandle& InElementHandle)

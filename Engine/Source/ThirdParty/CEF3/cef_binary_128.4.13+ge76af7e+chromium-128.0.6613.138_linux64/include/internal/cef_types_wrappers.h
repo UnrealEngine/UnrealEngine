@@ -492,6 +492,7 @@ struct CefBrowserSettingsTraits {
     cef_string_clear(&s->cursive_font_family);
     cef_string_clear(&s->fantasy_font_family);
     cef_string_clear(&s->default_encoding);
+    cef_string_clear(&s->user_agent_product);
   }
 
   static inline void set(const struct_type* src,
@@ -515,6 +516,9 @@ struct CefBrowserSettingsTraits {
     cef_string_set(src->fantasy_font_family.str,
                    src->fantasy_font_family.length,
                    &target->fantasy_font_family, copy);
+    cef_string_set(src->user_agent_product.str,
+                   src->user_agent_product.length,
+                   &target->user_agent_product, copy);
 
     target->default_font_size = src->default_font_size;
     target->default_fixed_font_size = src->default_fixed_font_size;

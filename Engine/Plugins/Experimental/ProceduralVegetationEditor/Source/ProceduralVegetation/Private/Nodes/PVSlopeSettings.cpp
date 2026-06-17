@@ -7,21 +7,34 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Implementations/PVSlope.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVSlopeSettings"
 
 #if WITH_EDITOR
+FLinearColor UPVSlopeSettings::GetNodeTitleColor() const
+{
+	return PV::NodeColors::PostGrowthModifiers;
+}
+
+FText UPVSlopeSettings::GetCategoryOverride() const
+{
+	return PV::Categories::PostGrowthModifiers;
+}
+
+
 FText UPVSlopeSettings::GetDefaultNodeTitle() const
 { 
 	return LOCTEXT("NodeTitle", "Slope"); 
 }
 
 FText UPVSlopeSettings::GetNodeTooltipText() const
-{ 
-	return LOCTEXT("NodeTooltip", 
-		"Simulates vegetation growing on a slope, e.g it will start growing perpendicular to the slope and slowly bend towards the sky as it grows larger."
-		"\n\nPress Ctrl + L to lock/unlock node output"
-	); 
+{
+	return LOCTEXT("NodeTooltip",
+		"Simulate vegetation growing on a slope."
+		"\n\n"
+		"Tilts a fully-grown plant to mimic real-world slope adaptation: the trunk starts growing perpendicular to the slope surface and gradually curves toward vertical as it gains height. Useful for placing vegetation on hillsides, cliffs, or any sloped terrain."
+	);
 }
 #endif
 

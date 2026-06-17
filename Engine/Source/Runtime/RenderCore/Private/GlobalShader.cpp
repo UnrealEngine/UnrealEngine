@@ -15,6 +15,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "ShaderCodeLibrary.h"
 #include "ShaderSerialization.h"
+#include "Tasks/Task.h"
 
 /** The global shader map. */
 FGlobalShaderMap* GGlobalShaderMap[SP_NumPlatforms] = {};
@@ -277,7 +278,7 @@ private:
 					if (ShaderType == nullptr || ShaderType->GetGlobalShaderType() == nullptr)
 					{
 						// This global shader doesn't actually exist
-						UE_LOG(LogShaders, Warning, TEXT("Global shader definition '%s' found in engine config for global shader '%s', which does not exist"), *DefineName, *ShaderName);
+						UE_LOGF(LogShaders, Warning, "Global shader definition '%ls' found in engine config for global shader '%ls', which does not exist", *DefineName, *ShaderName);
 						continue;
 					}
 
@@ -360,10 +361,10 @@ private:
 		if (ShadersWithError.Num() > 0)
 		{
 			FString ShaderListString = *FString::JoinBy(ShadersWithError, TEXT("\n    "), [](const FName& A) { return A.ToString(); });
-			UE_LOG(LogShaders, Fatal, TEXT("It has been detected that one or more global shaders are configured differently between platform '%s' and '%s' for ")
-				TEXT("shader format '%s'. This is unsupported, and could result in data mismatches in the Derived Data Cache. Please check that all entries ")
-				TEXT("of '[GlobalShaderDefines]` in the various engine config .ini files are the same for these shaders on all platforms that use this shader ")
-				TEXT("model.\n\nGlobal shaders with errors:\n    %s\n"),
+			UE_LOGF(LogShaders, Fatal, "It has been detected that one or more global shaders are configured differently between platform '%ls' and '%ls' for "
+				"shader format '%ls'. This is unsupported, and could result in data mismatches in the Derived Data Cache. Please check that all entries "
+				"of '[GlobalShaderDefines]` in the various engine config .ini files are the same for these shaders on all platforms that use this shader "
+				"model.\n\nGlobal shaders with errors:\n    %ls\n",
 				*PlatformA.Name.ToString(), *PlatformB.Name.ToString(), *ShaderFormat.ToString(), *ShaderListString);
 		}
 	}
@@ -519,6 +520,48 @@ bool FGlobalShaderType::ShouldCompilePipeline(const FShaderPipelineType* ShaderP
 	return true;
 }
 
+bool FGlobalShaderType::ForEachCompiledPermutation(EShaderPlatform Platform, EShaderPermutationFlags PermutationFlags, TFunction<bool(int32)> Function)
+{
+	bool bSuccess = true;
+	if (FDataDrivenShaderPlatformInfo::GetSupportsSpecializationConstants(Platform) && (GetSpecializationCount() > 0))
+	{
+		// If the shader type includes specialization, collapse the permutations into valid IDs
+		TSet<int32> UnspecializedIDs;
+		UnspecializedIDs.Reserve(GetPermutationCount());
+		for (int32 PermutationId = 0; PermutationId < GetPermutationCount(); PermutationId++)
+		{
+			if (ShouldCompilePermutation(Platform, PermutationId, PermutationFlags))
+			{
+				UnspecializedIDs.Add(GetUnspecializedId(PermutationId));
+			}
+		}
+		for (int32 PermutationId : UnspecializedIDs)
+		{
+			if (!Function(PermutationId))
+			{
+				bSuccess = false;
+				break;
+			}
+		}
+	}
+	else
+	{
+		for (int32 PermutationId = 0; PermutationId < GetPermutationCount(); PermutationId++)
+		{
+			if (ShouldCompilePermutation(Platform, PermutationId, PermutationFlags))
+			{
+				if (!Function(PermutationId))
+				{
+					bSuccess = false;
+					break;
+				}
+			}
+		}
+	}
+	return bSuccess;
+}
+
+
 FGlobalShader::FGlobalShader(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
 :	FShader(Initializer)
 {}
@@ -543,6 +586,45 @@ FGlobalShaderMap* GetGlobalShaderMap(EShaderPlatform Platform)
 	return GGlobalShaderMap[Platform];
 }
 
+void PrimeGlobalShaderSourceHashCache(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(PrimeGlobalShaderSourceHashCache);
+
+#if WITH_EDITOR
+	FPlatformTypeLayoutParameters LayoutParams;
+	LayoutParams.InitializeForPlatform(TargetPlatform);
+	const EShaderPermutationFlags PermutationFlags = GetShaderPermutationFlags(LayoutParams);
+
+	TArray<FGlobalShaderType*> ShaderTypesToHash;
+	for (TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList()); ShaderTypeIt; ShaderTypeIt.Next())
+	{
+		FGlobalShaderType* GlobalShaderType = ShaderTypeIt->GetGlobalShaderType();
+		if (!GlobalShaderType)
+		{
+			continue;
+		}
+
+		for (int32 PermutationId = 0; PermutationId < GlobalShaderType->GetPermutationCount(); PermutationId++)
+		{
+			if (GlobalShaderType->ShouldCompilePermutation(Platform, PermutationId, PermutationFlags))
+			{
+				ShaderTypesToHash.Add(GlobalShaderType);
+				break;
+			}
+		}
+	}
+
+	TArray<FString> ShaderFilenames;
+	ShaderFilenames.Reserve(ShaderTypesToHash.Num());
+	for (FGlobalShaderType* GlobalShaderType : ShaderTypesToHash)
+	{
+		ShaderFilenames.Add(GlobalShaderType->GetShaderFilename());
+	}
+	
+	PrimeShaderFileHashCache(ShaderFilenames, Platform);
+#endif
+}
+
 FGlobalShaderMapSection* FGlobalShaderMapSection::CreateFromArchive(FArchive& Ar)
 {
 	FGlobalShaderMapSection* Section = new FGlobalShaderMapSection();
@@ -558,6 +640,8 @@ FGlobalShaderMapSection* FGlobalShaderMapSection::CreateFromArchive(FArchive& Ar
 #if WITH_EDITOR
 FGlobalShaderMapSection* FGlobalShaderMapSection::CreateFromCache(FShaderCacheLoadContext& Ctx)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FGlobalShaderMapSection::CreateFromCache);
+
 	FGlobalShaderMapSection* Section = new FGlobalShaderMapSection();
 	if (Section->Serialize(Ctx))
 	{
@@ -573,10 +657,11 @@ bool FGlobalShaderMapSection::Serialize(FShaderSerializeContext& Ctx)
 	return Super::Serialize(Ctx);
 }
 
-TShaderRef<FShader> FGlobalShaderMapSection::GetShader(FShaderType* ShaderType, int32 PermutationId) const
+TShaderRef<FShader> FGlobalShaderMapSection::GetShader(EShaderPlatform ShaderPlatform, FShaderType* ShaderType, int32 PermutationId) const
 {
-	FShader* Shader = GetContent()->GetShader(ShaderType, PermutationId);
-	return Shader ? TShaderRef<FShader>(Shader, *this) : TShaderRef<FShader>();
+	const bool bSupportsSpecConsts = FDataDrivenShaderPlatformInfo::GetSupportsSpecializationConstants(ShaderPlatform);
+	FShader* Shader = GetContent()->GetShader(ShaderType, bSupportsSpecConsts ? ShaderType->GetUnspecializedId(PermutationId) : PermutationId);
+	return Shader ? TShaderRef<FShader>(Shader, *this, bSupportsSpecConsts ? ShaderType->GetSpecializationValues(PermutationId) : FSpecializationContainerType()) : TShaderRef<FShader>();
 }
 
 FShaderPipelineRef FGlobalShaderMapSection::GetShaderPipeline(const FShaderPipelineType* PipelineType) const
@@ -608,7 +693,7 @@ FGlobalShaderMap::~FGlobalShaderMap()
 TShaderRef<FShader> FGlobalShaderMap::GetShader(FShaderType* ShaderType, int32 PermutationId) const
 {
 	FGlobalShaderMapSection* const* Section = SectionMap.Find(ShaderType->GetHashedShaderFilename());
-	return Section ? (*Section)->GetShader(ShaderType, PermutationId) : TShaderRef<FShader>();
+	return Section ? (*Section)->GetShader(Platform, ShaderType, PermutationId) : TShaderRef<FShader>();
 }
 
 FShaderPipelineRef FGlobalShaderMap::GetShaderPipeline(const FShaderPipelineType* ShaderPipelineType) const
@@ -674,13 +759,13 @@ bool FGlobalShaderMap::IsComplete(const ITargetPlatform* TargetPlatform) const
 		}
 
 		int32 PermutationCountToCompile = 0;
-		for (int32 PermutationId = 0; PermutationId < GlobalShaderType->GetPermutationCount(); PermutationId++)
+		const bool bSuccess = GlobalShaderType->ForEachCompiledPermutation(Platform, PermutationFlags, [&](int32 PermutationId)
 		{
-			if (GlobalShaderType->ShouldCompilePermutation(Platform, PermutationId, PermutationFlags)
-				&& !HasShader(GlobalShaderType, PermutationId))
-			{
-				return false;
-			}
+			return HasShader(GlobalShaderType, PermutationId);
+		});
+		if (!bSuccess)
+		{
+			return false;
 		}
 	}
 
@@ -809,7 +894,7 @@ void FGlobalShaderMap::LoadFromGlobalArchive(FArchive& Ar)
 		}
 		else
 		{
-			UE_LOG(LogShaders, Fatal, TEXT("Could not load section %d (of %d) of the global shadermap."), i, NumSections);
+			UE_LOGF(LogShaders, Fatal, "Could not load section %d (of %d) of the global shadermap.", i, NumSections);
 		}
 	}
 }

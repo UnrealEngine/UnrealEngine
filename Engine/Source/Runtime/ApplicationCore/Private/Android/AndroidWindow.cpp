@@ -116,6 +116,7 @@ TSharedRef<FAndroidWindow> FAndroidWindow::Make()
 		FNativeAccessor MyANativeAccessor = Window->GetANativeAccessor(true);
 		FAndroidWindowManager::FPendingWindowAccessor PendingAccessor = FAndroidWindowManager::GetPendingWindowAccessor();
 
+		MyANativeAccessor.SetANativeWindow(PendingAccessor.GetPreviousANativeWindow()); // first set previous handle, this is retained when the current handle is set next
 		MyANativeAccessor.SetANativeWindow(PendingAccessor.GetANativeWindow());
 		PendingAccessor.SetANativeWindow(nullptr);
 	}
@@ -201,7 +202,7 @@ void JNICALL UE::Jni::FGameActivity::nativeSetSafezoneInfo(JNIEnv* jenv, jobject
 		FAppEventManager::GetInstance()->EnqueueAppEvent(APP_EVENT_STATE_SAFE_ZONE_UPDATED);
 	}
 #endif
-	UE_LOG(LogAndroid, Log, TEXT("nativeSetSafezoneInfo bIsPortrait=%d, left=%f, top=%f, right=%f, bottom=%f"), bIsPortrait ? 1 : 0, left, top, right, bottom);
+	UE_LOGF(LogAndroid, Log, "nativeSetSafezoneInfo bIsPortrait=%d, left=%f, top=%f, right=%f, bottom=%f", bIsPortrait ? 1 : 0, left, top, right, bottom);
 }
 #endif
 
@@ -237,7 +238,7 @@ void FAndroidWindow::AcquireWindowRef(ANativeWindow* InWindow)
 
 	if (InWindow == nullptr)
 	{
-		UE_LOG(LogAndroid, Log, TEXT("FAndroidWindow::AcquireWindowRef skipped because InWindow is null."));
+		UE_LOGF(LogAndroid, Log, "FAndroidWindow::AcquireWindowRef skipped because InWindow is null.");
 		return;
 	}
 
@@ -454,7 +455,7 @@ void* FAndroidWindow::WaitForHardwareWindow()
 }
 
 #if USE_ANDROID_JNI
-extern bool AndroidThunkCpp_IsOculusMobileApplication();
+extern bool AndroidThunkCpp_IsXRImmersiveHMDApplication();
 #endif
 
 static bool IsCachedRectValid(bool bUseEventThreadWindow, const FAndroidCachedWindowRectParams& TestRect)
@@ -523,7 +524,7 @@ void CacheRect(bool bUseEventThreadWindow, const FAndroidCachedWindowRectParams&
 
 	(bUseEventThreadWindow ? CachedWindowRect_EventThread : CachedWindowRect) = NewValues;
 
-	UE_LOG(LogAndroid, Log, TEXT("***** Cached WindowRect %d, %d (%d)"), NewValues.WindowWidth, NewValues.WindowHeight, (int32)bUseEventThreadWindow);
+	UE_LOGF(LogAndroid, Log, "***** Cached WindowRect %d, %d (%d)", NewValues.WindowWidth, NewValues.WindowHeight, (int32)bUseEventThreadWindow);
 }
 
 struct FAndroidDisplayInfo
@@ -551,16 +552,16 @@ FPlatformRect FAndroidWindow::GetScreenRect(bool bUseEventThreadWindow)
 	// too much of the following code needs JNI things, just assume override
 #if !USE_ANDROID_JNI
 
-	UE_LOG(LogAndroid, Fatal, TEXT("FAndroidWindow::CalculateSurfaceSize currently expects non-JNI platforms to override resolution"));
+	UE_LOGF(LogAndroid, Fatal, "FAndroidWindow::CalculateSurfaceSize currently expects non-JNI platforms to override resolution");
 	return FPlatformRect();
 #else
 
-	static const bool bIsOculusMobileApp = AndroidThunkCpp_IsOculusMobileApplication();
+	static const bool bIsXRImmersiveHMDApp = AndroidThunkCpp_IsXRImmersiveHMDApplication();
 
 	// CSF is a multiplier to 1280x720
 	static IConsoleVariable* CVarScale = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MobileContentScaleFactor"));
-	// If the app is for Oculus Mobile then always use 0 as ScaleFactor (to match window size).
-	float RequestedContentScaleFactor = bIsOculusMobileApp ? 0.0f : CVarScale->GetFloat();
+	// If the app is for XR Mobile then always use 0 as ScaleFactor (to match window size).
+	float RequestedContentScaleFactor = bIsXRImmersiveHMDApp ? 0.0f : CVarScale->GetFloat();
 
 	FString CmdLineCSF;
 	if (FParse::Value(FCommandLine::Get(), TEXT("mcsf="), CmdLineCSF, false))
@@ -570,8 +571,8 @@ FPlatformRect FAndroidWindow::GetScreenRect(bool bUseEventThreadWindow)
 
 	static IConsoleVariable* CVarResX = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.DesiredResX"));
 	static IConsoleVariable* CVarResY = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.DesiredResY"));
-	int32 RequestedResX = bIsOculusMobileApp ? 0 : CVarResX->GetInt();
-	int32 RequestedResY = bIsOculusMobileApp ? 0 : CVarResY->GetInt();
+	int32 RequestedResX = bIsXRImmersiveHMDApp ? 0 : CVarResX->GetInt();
+	int32 RequestedResY = bIsXRImmersiveHMDApp ? 0 : CVarResY->GetInt();
 
 	FString CmdLineMDRes;
 	if (FParse::Value(FCommandLine::Get(), TEXT("mobileresx="), CmdLineMDRes, false))
@@ -588,7 +589,7 @@ FPlatformRect FAndroidWindow::GetScreenRect(bool bUseEventThreadWindow)
 	FAndroidCachedWindowRectParams CurrentParams;
 	CurrentParams.ContentScaleFactor = RequestedContentScaleFactor;
 	CurrentParams.MobileResX = RequestedResX;
-	CurrentParams.MobileResY = RequestedResX;
+	CurrentParams.MobileResY = RequestedResY;
 	CurrentParams.Window_EventThread = Window;
 	CurrentParams.WindowDPI = GAndroidWindowDPI;
 	CurrentParams.SceneMinDPI = FMath::Min(GAndroid3DSceneMinDPI, GAndroidWindowDPI);
@@ -605,9 +606,9 @@ FPlatformRect FAndroidWindow::GetScreenRect(bool bUseEventThreadWindow)
 
 		static auto* MobileHDRCvar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MobileHDR"));
 		const bool bMobileHDR = (MobileHDRCvar && MobileHDRCvar->GetValueOnAnyThread() == 1);
-		UE_LOG(LogAndroid, Log, TEXT("Mobile HDR: %s"), bMobileHDR ? TEXT("YES") : TEXT("no"));
+		UE_LOGF(LogAndroid, Log, "Mobile HDR: %ls", bMobileHDR ? TEXT("YES") : TEXT("no"));
 
-		if (!bIsOculusMobileApp && (GAndroidWindowOverride == nullptr))
+		if (!bIsXRImmersiveHMDApp && (GAndroidWindowOverride == nullptr))
 		{
 			if (CurrentParams.WindowDPI && RequestedResX == 0 && RequestedResY == 0)
 			{
@@ -656,7 +657,7 @@ void FAndroidWindow::CalculateSurfaceSize(int32_t& SurfaceWidth, int32_t& Surfac
 	// too much of the following code needs JNI things, just assume override
 #if !USE_ANDROID_JNI
 
-	UE_LOG(LogAndroid, Fatal, TEXT("FAndroidWindow::CalculateSurfaceSize currently expects non-JNI platforms to override resolution"));
+	UE_LOGF(LogAndroid, Fatal, "FAndroidWindow::CalculateSurfaceSize currently expects non-JNI platforms to override resolution");
 
 #else
 	STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("::CalculateSurfaceSize(USE_ANDROID_JNI) -> bUseEventThreadWindow=%d, GAndroidWindowOverride(%p), IsInAndroidEventThread()=%d"), bUseEventThreadWindow, GAndroidWindowOverride, IsInAndroidEventThread());
@@ -690,13 +691,13 @@ void FAndroidWindow::CalculateSurfaceSize(int32_t& SurfaceWidth, int32_t& Surfac
 
 	// ensure the size is divisible by a specified amount
 	// do not convert to a surface size that is larger than native resolution
-	// Mobile VR doesn't need buffer quantization as Unreal never renders directly to the buffer in VR mode. 
-	static const bool bIsMobileVRApp = AndroidThunkCpp_IsOculusMobileApplication();
 	
 #if USE_ANDROID_STANDALONE
 	const int DividableBy = 1;	// don't change size of external window 
 #else
-	const int DividableBy = bIsMobileVRApp ? 1 : 8;
+	// Mobile VR doesn't need buffer quantization as Unreal never renders directly to the buffer in VR mode. 
+	static const bool bIsXRImmersiveHMDApp = AndroidThunkCpp_IsXRImmersiveHMDApplication();
+	const int DividableBy = bIsXRImmersiveHMDApp ? 1 : 8;
 #endif
 
 	SurfaceWidth = (SurfaceWidth / DividableBy) * DividableBy;
@@ -710,7 +711,7 @@ bool FAndroidWindow::OnWindowOrientationChanged(EDeviceScreenOrientation DeviceS
 	{
 		GDeviceScreenOrientation = DeviceScreenOrientation;
 		bool bIsPortrait = GDeviceScreenOrientation == EDeviceScreenOrientation::Portrait || GDeviceScreenOrientation == EDeviceScreenOrientation::PortraitUpsideDown;
-		UE_LOG(LogAndroid, Log, TEXT("Window orientation changed: %s, GDeviceScreenOrientation=%d"), bIsPortrait ? TEXT("Portrait") : TEXT("Landscape"), GDeviceScreenOrientation);
+		UE_LOGF(LogAndroid, Log, "Window orientation changed: %ls, GDeviceScreenOrientation=%d", bIsPortrait ? TEXT("Portrait") : TEXT("Landscape"), EnumToUnderlyingType(GDeviceScreenOrientation));
 		GAndroidIsPortrait = bIsPortrait;
 		return true;
 	}
@@ -737,23 +738,23 @@ static FAndroidDisplayInfo GetAndroidDisplayInfoFromDPITargets(int32 TargetDPI, 
 		return mapret;
 	};
 
-	FString JNIMetrics = AndroidThunkCpp_GetMetaDataString(FString(TEXT("unreal.displaymetrics.metrics")));
-	FString JNIDisplay = AndroidThunkCpp_GetMetaDataString(FString(TEXT("unreal.display")));
+	FString JNIMetrics = AndroidThunkCpp_GetMetaDataString(FString("unreal.displaymetrics.metrics"));
+	FString JNIDisplay = AndroidThunkCpp_GetMetaDataString(FString("unreal.display"));
 
 	TMap<FString, FString> metricsParams = StringToMap(JNIMetrics);
 	TMap<FString, FString> displayParams = StringToMap(JNIDisplay);
-	static const FString DensityDpiKey(TEXT("densityDpi"));
-	static const FString xDpiKey(TEXT("xdpi"));
-	static const FString yDpiKey(TEXT("ydpi"));
-	static const FString WidthPixelsKey(TEXT("realWidth"));
-	static const FString HeightPixelsKey(TEXT("realHeight"));
+	static const FString DensityDpiKey("densityDpi");
+	static const FString xDpiKey("xdpi");
+	static const FString yDpiKey("ydpi");
+	static const FString WidthPixelsKey("realWidth");
+	static const FString HeightPixelsKey("realHeight");
 
 	int32 DensityDPI = metricsParams.Contains(TEXT("densityDpi")) ? FCString::Atoi(*metricsParams.FindChecked(DensityDpiKey)) : 0;
 	int32 xdpi = metricsParams.Contains(TEXT("xdpi")) ? FCString::Atoi(*metricsParams.FindChecked(xDpiKey)) : 0;
 	int32 ydpi = metricsParams.Contains(TEXT("ydpi")) ? FCString::Atoi(*metricsParams.FindChecked(yDpiKey)) : 0;
 	int32 avgdpi = (xdpi + ydpi) / 2;
 
-	UE_LOG(LogAndroid, Display, TEXT("AndroidDisplayInfoFromDPITargets : DPI info: DensityDPI %d, dpi %d, xdpi %d, ydpi %d"), DensityDPI, avgdpi, xdpi, ydpi);
+	UE_LOGF(LogAndroid, Display, "AndroidDisplayInfoFromDPITargets : DPI info: DensityDPI %d, dpi %d, xdpi %d, ydpi %d", DensityDPI, avgdpi, xdpi, ydpi);
 
 	int32 NativeScreenDensityDPI;
 	switch (GAndroidWindowDPIQueryMethod)
@@ -789,9 +790,9 @@ static FAndroidDisplayInfo GetAndroidDisplayInfoFromDPITargets(int32 TargetDPI, 
 	Info.WindowDims = Sanitized;
 	//TargetDPI = ScaleFromSanitizing;
 
-	UE_LOG(LogAndroid, Display, TEXT("AndroidDisplayInfoFromDPITargets : Native screen dpi %d, res %d x %d"), NativeScreenDensityDPI, NativeScreenPixelDims.X, NativeScreenPixelDims.Y);
+	UE_LOGF(LogAndroid, Display, "AndroidDisplayInfoFromDPITargets : Native screen dpi %d, res %d x %d", NativeScreenDensityDPI, NativeScreenPixelDims.X, NativeScreenPixelDims.Y);
 	UE_CLOG(TargetDPI <= NativeScreenDensityDPI, LogAndroid, Display, TEXT("AndroidDisplayInfoFromDPITargets : New DPI target %d, window dims %d, %d"), TargetDPI, Info.WindowDims.X, Info.WindowDims.Y);
-	UE_CLOG(TargetDPI > NativeScreenDensityDPI, LogAndroid, Display, TEXT("AndroidDisplayInfoFromDPITargets : TargetDPI too high, using native screen DPI %d, window dims %d, %d"), NativeScreenDensityDPI, Info.WindowDims.X, Info.WindowDims.Y);
+	UE_CLOGF(TargetDPI > NativeScreenDensityDPI, LogAndroid, Display, "AndroidDisplayInfoFromDPITargets : TargetDPI too high, using native screen DPI %d, window dims %d, %d", NativeScreenDensityDPI, Info.WindowDims.X, Info.WindowDims.Y);
 	TargetDPI = FMath::Min(TargetDPI, NativeScreenDensityDPI);
 
 	UE_CLOG(NativeScreenDensityDPI<LowerLimit3DDPI, LogAndroid, Display, TEXT("AndroidDisplayInfoFromDPITargets : 3d scene lower limit is too high (%d) for a native screen, clamping lower limit to DPI %d"), LowerLimit3DDPI, NativeScreenDensityDPI);
@@ -802,7 +803,7 @@ static FAndroidDisplayInfo GetAndroidDisplayInfoFromDPITargets(int32 TargetDPI, 
 	{
 		// if we're going to be pushing too many pixels, scale back 3d scene size to get us to SceneMaxDesiredPixelCount
 		Info.SceneScaleFactor = FMath::Sqrt((float)SceneMaxDesiredPixelCount / (float)DesiredPixelCount);
-		UE_LOG(LogAndroid, Warning, TEXT("AndroidDisplayInfoFromDPITargets : DPI %d has a %d pixels, this exceeds the pixels limit of %d by %d%%. 3d scene target is reduced to %d x %d"),
+		UE_LOGF(LogAndroid, Warning, "AndroidDisplayInfoFromDPITargets : DPI %d has a %d pixels, this exceeds the pixels limit of %d by %d%%. 3d scene target is reduced to %d x %d",
 			TargetDPI,
 			DesiredPixelCount, 
 			SceneMaxDesiredPixelCount, 
@@ -817,7 +818,7 @@ static FAndroidDisplayInfo GetAndroidDisplayInfoFromDPITargets(int32 TargetDPI, 
 	{
 		float DPILimitScale = (float)LowerLimit3DDPI / (float)TargetDPI;
 
-		UE_LOG(LogAndroid, Warning, TEXT("AndroidDisplayInfoFromDPITargets : 3d scene target of %d DPI is lower than specified limit of %d DPI, increasing scene target dims %dx%d -> %dx%d"),
+		UE_LOGF(LogAndroid, Warning, "AndroidDisplayInfoFromDPITargets : 3d scene target of %d DPI is lower than specified limit of %d DPI, increasing scene target dims %dx%d -> %dx%d",
 			(uint32)FMath::RoundFromZero((float)TargetDPI * Info.SceneScaleFactor),
 			LowerLimit3DDPI,
 			(uint32)FMath::RoundFromZero((float)Info.WindowDims.X * Info.SceneScaleFactor),
@@ -831,7 +832,7 @@ static FAndroidDisplayInfo GetAndroidDisplayInfoFromDPITargets(int32 TargetDPI, 
 	if (SceneMaxDesiredPixelCount)
 	{
 		int FinalSceneTargetPixelCount = (int)((float)DesiredPixelCount * Info.SceneScaleFactor * Info.SceneScaleFactor);
-		UE_LOG(LogAndroid, Display, TEXT("AndroidDisplayInfoFromDPITargets : SceneTarget Pixel count %d%% of limit."), (uint32)(((float)FinalSceneTargetPixelCount / (float)SceneMaxDesiredPixelCount) * 100));
+		UE_LOGF(LogAndroid, Display, "AndroidDisplayInfoFromDPITargets : SceneTarget Pixel count %d%% of limit.", (uint32)(((float)FinalSceneTargetPixelCount / (float)SceneMaxDesiredPixelCount) * 100));
 	}
 	
 	return Info;

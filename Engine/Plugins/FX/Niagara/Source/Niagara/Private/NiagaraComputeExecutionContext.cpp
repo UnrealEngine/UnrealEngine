@@ -4,6 +4,7 @@
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraDataInterface.h"
 #include "NiagaraScript.h"
+#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraGPUInstanceCountManager.h"
 #include "NiagaraGPUSystemTick.h"
@@ -38,11 +39,17 @@ void FNiagaraComputeExecutionContext::Reset(FNiagaraGpuComputeDispatchInterface*
 	);
 }
 
-void FNiagaraComputeExecutionContext::InitParams(UNiagaraScript* InGPUComputeScript, const FNiagaraSimStageExecutionDataPtr& InSimStageExecData, ENiagaraSimTarget InSimTarget)
+void FNiagaraComputeExecutionContext::InitParams(UNiagaraScript* InGPUComputeScript, TSharedPtr<const FNiagaraScriptRuntimeData> InScriptRuntimeData, const FNiagaraSimStageExecutionDataPtr& InSimStageExecData)
 {
+	if (InGPUComputeScript == nullptr || InScriptRuntimeData.IsValid() == false)
+	{
+		return;
+	}
+
 	GPUScript = InGPUComputeScript;
+	ScriptRuntimeData = InScriptRuntimeData;
 	SimStageExecData = InSimStageExecData;
-	CombinedParamStore.InitFromOwningContext(InGPUComputeScript, InSimTarget, true);
+	CombinedParamStore.InitFromOwningContext(InGPUComputeScript, ScriptRuntimeData.Get(), true);
 	
 	HasInterpolationParameters = GPUScript && GPUScript->GetComputedVMCompilationId().HasInterpolatedParameters();
 
@@ -71,27 +78,27 @@ void FNiagaraComputeExecutionContext::InitParams(UNiagaraScript* InGPUComputeScr
 
 bool FNiagaraComputeExecutionContext::IsOutputStage(FNiagaraDataInterfaceProxy* DIProxy, uint32 SimulationStageIndex) const
 {
-	if (DIProxy && !DIProxy->SourceDIName.IsNone())
+	if (DIProxy && !DIProxy->GetSourceDIName().IsNone())
 	{		
-		return SimStageExecData->SimStageMetaData[SimulationStageIndex].OutputDestinations.Contains(DIProxy->SourceDIName);
+		return SimStageExecData->SimStageMetaData[SimulationStageIndex].OutputDestinations.Contains(DIProxy->GetSourceDIName());
 	}
 	return false;
 }
 
 bool FNiagaraComputeExecutionContext::IsInputStage(FNiagaraDataInterfaceProxy* DIProxy, uint32 SimulationStageIndex) const
 {
-	if (DIProxy && !DIProxy->SourceDIName.IsNone())
+	if (DIProxy && !DIProxy->GetSourceDIName().IsNone())
 	{
-		return SimStageExecData->SimStageMetaData[SimulationStageIndex].InputDataInterfaces.Contains(DIProxy->SourceDIName);
+		return SimStageExecData->SimStageMetaData[SimulationStageIndex].InputDataInterfaces.Contains(DIProxy->GetSourceDIName());
 	}
 	return false;
 }
 
 bool FNiagaraComputeExecutionContext::IsIterationStage(FNiagaraDataInterfaceProxy* DIProxy, uint32 SimulationStageIndex) const
 {
-	if (DIProxy && !DIProxy->SourceDIName.IsNone())
+	if (DIProxy && !DIProxy->GetSourceDIName().IsNone())
 	{
-		return SimStageExecData->SimStageMetaData[SimulationStageIndex].IterationSourceType == ENiagaraIterationSource::DataInterface && (SimStageExecData->SimStageMetaData[SimulationStageIndex].IterationDataInterface == DIProxy->SourceDIName);
+		return SimStageExecData->SimStageMetaData[SimulationStageIndex].IterationSourceType == ENiagaraIterationSource::DataInterface && (SimStageExecData->SimStageMetaData[SimulationStageIndex].IterationDataInterface == DIProxy->GetSourceDIName());
 	}
 	return false;
 }
@@ -106,13 +113,13 @@ FNiagaraDataInterfaceProxyRW* FNiagaraComputeExecutionContext::FindIterationInte
 
 	for (FNiagaraDataInterfaceProxyRW* Proxy : InProxies)
 	{
-		if (Proxy->SourceDIName == SimStageExecData->SimStageMetaData[SimulationStageIndex].IterationDataInterface)
+		if (Proxy->GetSourceDIName() == SimStageExecData->SimStageMetaData[SimulationStageIndex].IterationDataInterface)
 		{
 			return Proxy;
 		}
 	}
 
-	UE_LOG(LogNiagara, Verbose, TEXT("FNiagaraComputeExecutionContext::FindIterationInterface could not find IterationInterface %s"), *SimStageExecData->SimStageMetaData[SimulationStageIndex].IterationDataInterface.ToString());
+	UE_LOGF(LogNiagara, Verbose, "FNiagaraComputeExecutionContext::FindIterationInterface could not find IterationInterface %ls", *SimStageExecData->SimStageMetaData[SimulationStageIndex].IterationDataInterface.ToString());
 
 	return nullptr;
 }
@@ -143,7 +150,7 @@ bool FNiagaraComputeExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemI
 
 		if (bHasMismatchedDIs)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("Niagara GPU Execution Context Mismatch with DataInterfaces. System (%s) will not run"), *GetNameSafe(ParentSystemInstance->GetSystem()));
+			UE_LOGF(LogNiagara, Error, "Niagara GPU Execution Context Mismatch with DataInterfaces. System (%ls) will not run", *GetNameSafe(ParentSystemInstance->GetSystem()));
 
 			const int32 MaxDataInterfaces = FMath::Max(DIClassNames.Num(), DataInterfaces.Num());
 			for (int32 i = 0; i < MaxDataInterfaces; ++i)
@@ -155,7 +162,7 @@ bool FNiagaraComputeExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemI
 				{
 					ErrorType = TEXT("Mismatched");
 				}
-				UE_LOG(LogNiagara, Error, TEXT(" - DI(%d) SourceType(%s) ExpectedType(%s) %s"), i, *SourceType.ToString(), *ExpectedType.ToString(), ErrorType);
+				UE_LOGF(LogNiagara, Error, " - DI(%d) SourceType(%ls) ExpectedType(%ls) %ls", i, *SourceType.ToString(), *ExpectedType.ToString(), ErrorType);
 			}
 
 			return false;
@@ -174,9 +181,10 @@ bool FNiagaraComputeExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemI
 
 bool FNiagaraComputeExecutionContext::OptionalContexInit(FNiagaraSystemInstance* ParentSystemInstance)
 {
-	if (GPUScript)
+	if (GPUScript && ScriptRuntimeData.IsValid())
 	{
 		FNiagaraVMExecutableData& VMData = GPUScript->GetVMExecutableData();
+		TConstArrayView<FNiagaraScriptResolvedDataInterfaceInfo> ScriptDataInterfaceInfos = ScriptRuntimeData->GetResolvedDataInterfaces();
 
 		if (VMData.IsValid() && VMData.bNeedsGPUContextInit)
 		{
@@ -185,13 +193,13 @@ bool FNiagaraComputeExecutionContext::OptionalContexInit(FNiagaraSystemInstance*
 			{
 				UNiagaraDataInterface* Interface = DataInterfaces[i];
 
-				int32 UserPtrIdx = VMData.DataInterfaceInfo[i].UserPtrIdx;
+				int32 UserPtrIdx = ScriptDataInterfaceInfos[i].UserPtrIdx;
 				if (UserPtrIdx != INDEX_NONE)
 				{
 					void* InstData = ParentSystemInstance->FindDataInterfaceInstanceData(Interface);
 					if (Interface->NeedsGPUContextInit())
 					{
-						Interface->GPUContextInit(VMData.DataInterfaceInfo[i], InstData, ParentSystemInstance);
+						Interface->GPUContextInit(ScriptDataInterfaceInfos[i], VMData.CalledVMExternalFunctions, InstData, ParentSystemInstance);
 					}
 				}
 			}
@@ -218,7 +226,7 @@ void FNiagaraComputeExecutionContext::ResetInternal(FNiagaraGpuComputeDispatchIn
 		ComputeDispatchInterface->GetGPUInstanceCounterManager().FreeEntry(CountOffset_RT);
 	}
 
-	CurrentNumInstances_RT = 0;
+	SetCurrentNumInstances(0);
 	CountOffset_RT = INDEX_NONE;
 	EmitterInstanceReadback.GPUCountOffset = INDEX_NONE;
 

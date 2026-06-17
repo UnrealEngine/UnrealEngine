@@ -14,107 +14,10 @@ using HordeServer.Acls;
 using HordeServer.Agents;
 using HordeServer.Tools;
 using HordeServer.Utilities;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HordeServer.Tests.Server
 {
-	sealed class HttpContextStub : HttpContext
-	{
-		public override ConnectionInfo Connection { get; } = null!;
-		public override IFeatureCollection Features { get; } = null!;
-		public override IDictionary<object, object?> Items { get; set; } = null!;
-		public override HttpRequest Request { get; } = null!;
-		public override CancellationToken RequestAborted { get; set; }
-		public override IServiceProvider RequestServices { get; set; } = null!;
-		public override HttpResponse Response { get; } = null!;
-		public override ISession Session { get; set; } = null!;
-		public override string TraceIdentifier { get; set; } = null!;
-		public override ClaimsPrincipal User { get; set; }
-		public override WebSocketManager WebSockets { get; } = null!;
-
-		public HttpContextStub(Claim? roleClaimType)
-		{
-			User = new ClaimsPrincipal(new ClaimsIdentity(roleClaimType != null ? [roleClaimType] : [], "TestAuthType"));
-		}
-
-		public HttpContextStub(ClaimsPrincipal user)
-		{
-			User = user;
-		}
-
-		public override void Abort()
-		{
-			throw new NotImplementedException();
-		}
-	}
-
-	public class ServerCallContextStub : ServerCallContext
-	{
-		// Copied from ServerCallContextExtensions.cs in Grpc.Core
-		const string HttpContextKey = "__HttpContext";
-
-		protected override string MethodCore { get; } = null!;
-		protected override string HostCore { get; } = null!;
-		protected override string PeerCore { get; } = null!;
-		protected override DateTime DeadlineCore { get; } = DateTime.Now.AddHours(24);
-		protected override Metadata RequestHeadersCore { get; } = null!;
-		protected override CancellationToken CancellationTokenCore => _cancellationToken;
-		protected override Metadata ResponseTrailersCore { get; } = null!;
-		protected override Status StatusCore { get; set; }
-		protected override WriteOptions? WriteOptionsCore { get; set; } = null!;
-		protected override AuthContext AuthContextCore { get; } = null!;
-
-		private CancellationToken _cancellationToken;
-
-		public static ServerCallContext ForAdminWithAgentSessionId(string agentSessionId)
-		{
-			return new ServerCallContextStub(new ClaimsPrincipal(new ClaimsIdentity(new List<Claim>
-			{
-				HordeClaims.AdminClaim.ToClaim(),
-				new Claim(HordeClaimTypes.AgentSessionId, agentSessionId),
-			}, "TestAuthType")));
-		}
-
-		public static ServerCallContext ForAdmin()
-		{
-			return new ServerCallContextStub(new ClaimsPrincipal(new ClaimsIdentity(new List<Claim>
-			{
-				HordeClaims.AdminClaim.ToClaim()
-			}, "TestAuthType")));
-		}
-
-		public ServerCallContextStub(Claim? roleClaimType)
-		{
-			// The GetHttpContext extension falls back to getting the HttpContext from UserState
-			// We can piggyback on that behavior during tests
-			UserState[HttpContextKey] = new HttpContextStub(roleClaimType);
-		}
-
-		public ServerCallContextStub(ClaimsPrincipal user)
-		{
-			// The GetHttpContext extension falls back to getting the HttpContext from UserState
-			// We can piggyback on that behavior during tests
-			UserState[HttpContextKey] = new HttpContextStub(user);
-		}
-
-		public void SetCancellationToken(CancellationToken cancellationToken)
-		{
-			_cancellationToken = cancellationToken;
-		}
-
-		protected override Task WriteResponseHeadersAsyncCore(Metadata responseHeaders)
-		{
-			throw new NotImplementedException();
-		}
-
-		protected override ContextPropagationToken CreatePropagationTokenCore(ContextPropagationOptions? options)
-		{
-			throw new NotImplementedException();
-		}
-	}
-
 	[TestClass]
 	public class RpcServiceTest : BuildTestSetup
 	{
@@ -134,10 +37,10 @@ namespace HordeServer.Tests.Server
 		public async Task CreateSessionTestAsync()
 		{
 			RpcCreateSessionRequest req = new RpcCreateSessionRequest();
-			await Assert.ThrowsExceptionAsync<StructuredRpcException>(() => RpcService.CreateSession(req, _adminContext));
+			await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => RpcService.CreateSession(req, _adminContext));
 
 			req.Id = new AgentId("MyName").ToString();
-			await Assert.ThrowsExceptionAsync<StructuredRpcException>(() => RpcService.CreateSession(req, _adminContext));
+			await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => RpcService.CreateSession(req, _adminContext));
 
 			req.Capabilities = new RpcAgentCapabilities();
 			RpcCreateSessionResponse res = await RpcService.CreateSession(req, _adminContext);
@@ -180,7 +83,7 @@ namespace HordeServer.Tests.Server
 			}
 			else
 			{
-				StructuredRpcException ex = await Assert.ThrowsExceptionAsync<StructuredRpcException>(() => RpcService.CreateAgent(req, context));
+				StructuredRpcException ex = await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => RpcService.CreateAgent(req, context));
 				Assert.AreEqual(StatusCode.PermissionDenied, ex.StatusCode);
 			}
 		}
@@ -204,7 +107,7 @@ namespace HordeServer.Tests.Server
 			}
 			else
 			{
-				StructuredRpcException ex = await Assert.ThrowsExceptionAsync<StructuredRpcException>(() => RpcService.DownloadSoftware(req, responseStream, context));
+				StructuredRpcException ex = await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => RpcService.DownloadSoftware(req, responseStream, context));
 				Assert.AreEqual(expectedStatusCode, ex.StatusCode);
 			}
 		}
@@ -279,9 +182,67 @@ namespace HordeServer.Tests.Server
 			Task call = RpcService.UpdateSession(requestStream, responseStream, _adminContext);
 
 			requestStream.AddMessage(new RpcUpdateSessionRequest { AgentId = "does-not-exist", SessionId = sessionId });
-			StructuredRpcException re = await Assert.ThrowsExceptionAsync<StructuredRpcException>(() => call);
+			StructuredRpcException re = await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => call);
 			Assert.AreEqual(StatusCode.NotFound, re.StatusCode);
 			Assert.IsTrue(re.Message.Contains("Invalid agent name", StringComparison.OrdinalIgnoreCase));
+		}
+
+		[TestMethod]
+		public async Task SessionMismatchWithLowCountThrowsStructuredRpcExceptionAsync()
+		{
+			// Create first session
+			RpcCreateSessionRequest createReq1 = new() { Id = new AgentId("MismatchAgent").ToString(), Capabilities = new RpcAgentCapabilities() };
+			RpcCreateSessionResponse createRes1 = await RpcService.CreateSession(createReq1, _adminContext);
+			string staleSessionId = createRes1.SessionId;
+
+			// Create a second session (invalidates first)
+			RpcCreateSessionRequest createReq2 = new() { Id = new AgentId("MismatchAgent").ToString(), Capabilities = new RpcAgentCapabilities() };
+			await RpcService.CreateSession(createReq2, _adminContext);
+
+			// Try to update using stale session → should throw StructuredRpcException (count ≤ threshold)
+			ServerCallContext sessionContext = ServerCallContextStub.ForAdminWithAgentSessionId(staleSessionId);
+			TestAsyncStreamReader<RpcUpdateSessionRequest> requestStream = new(sessionContext);
+			TestServerStreamWriter<RpcUpdateSessionResponse> responseStream = new(sessionContext);
+			Task call = RpcService.UpdateSession(requestStream, responseStream, sessionContext);
+
+			requestStream.AddMessage(new RpcUpdateSessionRequest { AgentId = createRes1.AgentId, SessionId = staleSessionId });
+			StructuredRpcException ex = await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => call);
+			Assert.AreEqual(StatusCode.PermissionDenied, ex.StatusCode);
+			Assert.IsTrue(ex.Message.Contains("has completed session", StringComparison.OrdinalIgnoreCase));
+		}
+
+		[TestMethod]
+		public async Task SessionMismatchWithHighCountThrowsPlainRpcExceptionAsync()
+		{
+			// Create first session
+			RpcCreateSessionRequest createReq1 = new() { Id = new AgentId("MismatchAgent2").ToString(), Capabilities = new RpcAgentCapabilities() };
+			RpcCreateSessionResponse createRes1 = await RpcService.CreateSession(createReq1, _adminContext);
+			string staleSessionId = createRes1.SessionId;
+			AgentId agentId = new(createRes1.AgentId);
+
+			// Create a second session (invalidates first)
+			RpcCreateSessionRequest createReq2 = new() { Id = new AgentId("MismatchAgent2").ToString(), Capabilities = new RpcAgentCapabilities() };
+			await RpcService.CreateSession(createReq2, _adminContext);
+
+			// Pre-populate conflict count up to MaxDetailedConflictErrors via SessionConflictService
+			SessionConflictService conflictService = ServiceProvider.GetRequiredService<SessionConflictService>();
+			for (int i = 0; i < HordeServer.Server.RpcService.MaxDetailedConflictErrors; i++)
+			{
+				await conflictService.RecordConflictAsync(agentId);
+			}
+
+			// Try to update using stale session → should throw plain RpcException (count > threshold)
+			ServerCallContext sessionContext = ServerCallContextStub.ForAdminWithAgentSessionId(staleSessionId);
+			TestAsyncStreamReader<RpcUpdateSessionRequest> requestStream = new(sessionContext);
+			TestServerStreamWriter<RpcUpdateSessionResponse> responseStream = new(sessionContext);
+			Task call = RpcService.UpdateSession(requestStream, responseStream, sessionContext);
+
+			requestStream.AddMessage(new RpcUpdateSessionRequest { AgentId = createRes1.AgentId, SessionId = staleSessionId });
+			RpcException ex = await Assert.ThrowsExactlyAsync<RpcException>(() => call);
+			Assert.AreEqual(StatusCode.PermissionDenied, ex.StatusCode);
+
+			// Should NOT be a StructuredRpcException
+			Assert.IsFalse(ex is StructuredRpcException);
 		}
 
 		[TestMethod]
@@ -301,7 +262,7 @@ namespace HordeServer.Tests.Server
 			Task call = RpcService.UpdateSession(requestStream, responseStream, _adminContext);
 
 			requestStream.AddMessage(new RpcUpdateSessionRequest { AgentId = "does-not-exist", SessionId = sessionId });
-			StructuredRpcException re = await Assert.ThrowsExceptionAsync<StructuredRpcException>(() => call);
+			StructuredRpcException re = await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => call);
 			Assert.AreEqual(StatusCode.NotFound, re.StatusCode);
 			Assert.IsTrue(re.Message.Contains("Invalid agent name", StringComparison.OrdinalIgnoreCase));
 		}
@@ -334,7 +295,7 @@ namespace HordeServer.Tests.Server
 				using (ZipArchive archive = new (stream, ZipArchiveMode.Create, leaveOpen: true))
 				{
 					ZipArchiveEntry entry = archive.CreateEntry(FileName);
-					await using (Stream entryStream = entry.Open())
+					await using (Stream entryStream = await entry.OpenAsync(cancellationToken))
 					{
 						await entryStream.WriteAsync(fileData, cancellationToken);
 					}

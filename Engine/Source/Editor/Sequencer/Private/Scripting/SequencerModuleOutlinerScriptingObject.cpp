@@ -57,7 +57,7 @@ TArray<UMovieSceneSection*> USequencerModuleOutlinerScriptingObject::GetSections
 	return Sections;
 }
 
-FFrameNumber USequencerModuleOutlinerScriptingObject::GetNextKey(const TArray<FSequencerViewModelScriptingStruct>& InNodes, FFrameNumber FrameNumber, EMovieSceneTimeUnit TimeUnit) const
+FFrameNumber USequencerModuleOutlinerScriptingObject::GetNextKey(const TArray<FSequencerViewModelScriptingStruct>& InNodes, FFrameNumber FrameNumber, EMovieSceneTimeUnit TimeUnit, const bool bAllowLoop) const
 {
 	using namespace UE::Sequencer;
 
@@ -80,10 +80,10 @@ FFrameNumber USequencerModuleOutlinerScriptingObject::GetNextKey(const TArray<FS
 		}
 	}
 
-	return Outliner->GetNextKey(Nodes, FrameNumber, TimeUnit, Range);
+	return Outliner->GetNextKey(Nodes, FrameNumber, TimeUnit, Range, bAllowLoop);
 }
 
-FFrameNumber USequencerModuleOutlinerScriptingObject::GetPreviousKey(const TArray<FSequencerViewModelScriptingStruct>& InNodes, FFrameNumber FrameNumber, EMovieSceneTimeUnit TimeUnit) const
+FFrameNumber USequencerModuleOutlinerScriptingObject::GetPreviousKey(const TArray<FSequencerViewModelScriptingStruct>& InNodes, FFrameNumber FrameNumber, EMovieSceneTimeUnit TimeUnit, const bool bAllowLoop) const
 {
 	using namespace UE::Sequencer;
 
@@ -106,7 +106,7 @@ FFrameNumber USequencerModuleOutlinerScriptingObject::GetPreviousKey(const TArra
 		}
 	}
 
-	return Outliner->GetPreviousKey(Nodes, FrameNumber, TimeUnit, Range);
+	return Outliner->GetPreviousKey(Nodes, FrameNumber, TimeUnit, Range, bAllowLoop);
 }
 
 void USequencerModuleOutlinerScriptingObject::AddBindingTags(const TArray<FSequencerViewModelScriptingStruct>& InNodes, const TArray<FName>& TagNames)

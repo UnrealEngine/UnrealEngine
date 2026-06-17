@@ -11,14 +11,29 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextEdGraphSchema"
 
+bool UAnimNextEdGraphSchema::ShouldHidePinOnNode(const URigVMPin* InModelPin) const
+{
+	if (InModelPin)
+	{
+		if (const URigVMPin* RootPin = InModelPin->GetRootPin())
+		{
+			if (RootPin->IsDefinedAsInputVariable() && RootPin->GetTypedOuter<UUAFRigVMAsset>())
+			{
+				return true;
+			}
+		}
+	}
+	return Super::ShouldHidePinOnNode(InModelPin);
+}
+
 void UAnimNextEdGraphSchema::GetGraphDisplayInformation(const UEdGraph& Graph, /*out*/ FGraphDisplayInfo& DisplayInfo) const
 {
 	Super::GetGraphDisplayInformation(Graph, DisplayInfo);
 	
-	if(UAnimNextRigVMAssetEntry* AssetEntry = Cast<UAnimNextRigVMAssetEntry>(Graph.GetOuter()))
+	if(UUAFRigVMAssetEntry* AssetEntry = Cast<UUAFRigVMAssetEntry>(Graph.GetOuter()))
 	{
-		DisplayInfo.DisplayName = FText::Format(LOCTEXT("GraphTabTitleFormat", "{0}: {1}"), FText::FromName(AssetEntry->GetEntryName()), FText::FromName(AssetEntry->GetTypedOuter<UAnimNextRigVMAsset>()->GetFName()));
-		DisplayInfo.Tooltip = FText::Format(LOCTEXT("GraphTabTooltipFormat", "{0} in:\n{1}"), FText::FromName(AssetEntry->GetEntryName()), FText::FromString(AssetEntry->GetTypedOuter<UAnimNextRigVMAsset>()->GetPathName()));
+		DisplayInfo.DisplayName = FText::Format(LOCTEXT("GraphTabTitleFormat", "{0}: {1}"), FText::FromName(AssetEntry->GetEntryName()), FText::FromName(AssetEntry->GetTypedOuter<UUAFRigVMAsset>()->GetFName()));
+		DisplayInfo.Tooltip = FText::Format(LOCTEXT("GraphTabTooltipFormat", "{0} in:\n{1}"), FText::FromName(AssetEntry->GetEntryName()), FText::FromString(AssetEntry->GetTypedOuter<UUAFRigVMAsset>()->GetPathName()));
 	}
 }
 
@@ -26,7 +41,7 @@ TSharedPtr<IAssetReferenceFilter> UAnimNextEdGraphSchema::MakeAssetReferenceFilt
 {
 	if (Graph)
 	{
-		if (UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(Graph->GetTypedOuter<UAnimNextRigVMAsset>()))
+		if (UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(Graph->GetTypedOuter<UUAFRigVMAsset>()))
 		{
 			if (GEditor)
 			{
@@ -38,6 +53,16 @@ TSharedPtr<IAssetReferenceFilter> UAnimNextEdGraphSchema::MakeAssetReferenceFilt
 	}
 
 	return {};
+}
+
+
+bool UAnimNextEdGraphSchema::IsStructEditable(UStruct* InStruct) const
+{
+	if (InStruct == FAnimNextVariableReference::StaticStruct())
+	{
+		return true;
+	}
+	return Super::IsStructEditable(InStruct);
 }
 
 #undef LOCTEXT_NAMESPACE

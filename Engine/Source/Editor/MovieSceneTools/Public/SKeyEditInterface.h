@@ -22,6 +22,8 @@ struct FKeyEditData
 {
 	TSharedPtr<FStructOnScope> KeyStruct;
 	TWeakObjectPtr<UMovieSceneSection> OwningSection;
+	/** Channel's actual owning UObject (e.g. a decoration). Falls back to OwningSection for section-owned channels. */
+	TWeakObjectPtr<UObject> OwningObject;
 };
 
 /**
@@ -61,6 +63,8 @@ private:
 
 	UE_API virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
 
+	void ModifySectionAndOwner();
+
 	UE_API virtual void NotifyPreChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, class FEditPropertyChain* PropertyThatChanged) override;
 	UE_API virtual void PostUndo(bool bSuccess) override;
@@ -69,6 +73,7 @@ private:
 private:
 	TAttribute<FKeyEditData> EditDataAttribute;
 	TWeakObjectPtr<UMovieSceneSection> WeakSection;
+	TWeakObjectPtr<UObject> WeakOwningObject;
 	TWeakPtr<ISequencer> WeakSequencer;
 	TSharedPtr<IStructureDetailsView> StructureDetailsView;
 };

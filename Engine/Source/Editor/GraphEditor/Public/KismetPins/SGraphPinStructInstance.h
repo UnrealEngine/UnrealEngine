@@ -35,7 +35,7 @@ struct FPinStructEditWrapper
 {
 	GENERATED_BODY()
 
-	virtual ~FPinStructEditWrapper() { }
+	virtual ~FPinStructEditWrapper() = default;
 
 	/** Returns a text representation of the data */
 	virtual FText GetPreviewDescription() const { return FText(); }

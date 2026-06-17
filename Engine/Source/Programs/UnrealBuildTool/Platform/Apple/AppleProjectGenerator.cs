@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool
@@ -16,8 +15,8 @@ namespace UnrealBuildTool
 		private static readonly XcrunRunner AppleHelper = new XcrunRunner();
 
 		/// <inheritdoc/>
-		protected AppleProjectGenerator(CommandLineArguments Arguments, ILogger Logger)
-			: base(Arguments, Logger)
+		protected AppleProjectGenerator(ILogger Logger)
+			: base(Logger)
 		{
 		}
 
@@ -63,7 +62,7 @@ namespace UnrealBuildTool
 					throw new InvalidOperationException("xcrun can be run only for Apple's platforms");
 				}
 
-				string SDKPath = GetSDKPath(Architecture, Platform, Logger);
+				string SDKPath = GetSDKPath(Architecture, Platform);
 				if (!CachedIncludePaths.ContainsKey(SDKPath))
 				{
 					CalculateSystemIncludePaths(SDKPath, Logger);
@@ -121,28 +120,28 @@ namespace UnrealBuildTool
 				{
 					if (IsReadingIncludesSection)
 					{
-						if (Args.Data.StartsWith("End of search"))
+						if (Args.Data.StartsWith("End of search", StringComparison.Ordinal))
 						{
 							IsReadingIncludesSection = false;
 							XcrunProcess!.Kill();
 						}
 						else
 						{
-							if (!Args.Data.EndsWith("(framework directory)"))
+							if (!Args.Data.EndsWith("(framework directory)", StringComparison.Ordinal))
 							{
 								CachedIncludePaths[CurrentlyProcessedSDK].Add(Args.Data.Trim(' ', '"'));
 							}
 						}
 					}
 
-					if (Args.Data.StartsWith("#include <...>"))
+					if (Args.Data.StartsWith("#include <...>", StringComparison.Ordinal))
 					{
 						IsReadingIncludesSection = true;
 					}
 				}
 			}
 
-			private string GetSDKPath(UnrealArch Architecture, UnrealTargetPlatform Platform, ILogger Logger)
+			private static string GetSDKPath(UnrealArch Architecture, UnrealTargetPlatform Platform)
 			{
 				if (Platform == UnrealTargetPlatform.Mac)
 				{

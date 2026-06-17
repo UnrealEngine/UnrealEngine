@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DisplayNodes/VariantManagerDisplayNode.h"
+#include "DisplayNodes/VariantManagerPropertyNode.h"
 #include "Widgets/Views/SListView.h" // IWYU pragma: keep
 
 class STableViewBase;
@@ -37,4 +38,41 @@ public:
 private:
 
 	mutable TWeakPtr<FVariantManagerDisplayNode> Node;
+};
+
+
+/** Represents a multi-column row in the VariantManager's list views for displaying properties (and function callers) */
+class SVariantManagerMultiColumnPropertyTableRow : public SMultiColumnTableRow<TSharedPtr<FVariantManagerPropertyNode>>
+{
+public:
+	static const FName ColumnPath;
+	static const FName ColumnProperty;
+	static const FName ColumnValue;
+
+	SLATE_BEGIN_ARGS(SVariantManagerMultiColumnPropertyTableRow) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedRef<FVariantManagerPropertyNode>& InNode);
+
+	TSharedPtr<FVariantManagerDisplayNode> GetDisplayNode() const
+	{
+		return Node.Pin();
+	}
+
+	// We subscribe these to base class STableRow's events
+	FReply DragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent);
+	void DragLeave(const FDragDropEvent& DragDropEvent);
+	TOptional<EItemDropZone> CanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone ItemDropZone, TSharedPtr<FVariantManagerPropertyNode> DisplayNode);
+	FReply AcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone ItemDropZone, TSharedPtr<FVariantManagerPropertyNode> DisplayNode);
+
+	// STableRow interface
+	virtual FReply OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent ) override;
+	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	//~ End STableRow interface
+
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override;
+
+private:
+
+	mutable TWeakPtr<FVariantManagerPropertyNode> Node;
 };

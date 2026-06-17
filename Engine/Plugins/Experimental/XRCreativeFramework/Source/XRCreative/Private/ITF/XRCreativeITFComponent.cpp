@@ -10,6 +10,7 @@
 #include "TransformInteraction.h"
 #include "BaseGizmos/GizmoViewContext.h"
 #include "BaseGizmos/TransformGizmoUtil.h"
+#include "Components/PrimitiveComponent.h"
 #include "ContextObjectStore.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Engine/GameViewportClient.h"
@@ -213,7 +214,7 @@ public:
 			case EToolMessageLevel::UserMessage:      Verbosity = ELogVerbosity::Log;     break;
 			case EToolMessageLevel::Internal:         Verbosity = ELogVerbosity::Verbose; break;
 			default:
-				ensureMsgf(false, TEXT("Unhandled EToolMessageLevel: %X"), Level);
+				ensureMsgf(false, TEXT("Unhandled EToolMessageLevel: %X"), EnumToUnderlyingType(Level));
 				Verbosity = ELogVerbosity::Error;
 				break;
 		}
@@ -251,6 +252,22 @@ public:
 		if (bEditor)
 		{
 			GEditor->EndTransaction();
+		}
+		else
+#endif
+		{
+			// TODO
+		}
+
+		bInTransaction = false;
+	}
+	
+	virtual void CancelUndoTransaction() override
+	{
+#if WITH_EDITOR
+		if (bEditor)
+		{
+			GEditor->CancelTransaction(0);
 		}
 		else
 #endif
@@ -744,8 +761,8 @@ void UXRCreativeITFComponent::ToolsTick(float InDeltaTime)
 #ifdef XRCREATIVE_CALC_ITF_MOUSE_2D
 	FVector4 ScreenPos = SceneView->PixelToScreen(ViewportMousePos.X, ViewportMousePos.Y, 0);
 
-	const FMatrix InvViewMatrix = SceneView->ViewMatrices.GetInvViewMatrix();
-	const FMatrix InvProjMatrix = SceneView->ViewMatrices.GetInvProjectionMatrix();
+	const FMatrix InvViewMatrix = SceneView->ViewMatrices.GetViewToWorld();
+	const FMatrix InvProjMatrix = SceneView->ViewMatrices.GetClipToView();
 
 	const float ScreenX = ScreenPos.X;
 	const float ScreenY = ScreenPos.Y;
@@ -1012,4 +1029,26 @@ void UXRCreativeITFComponent::SetCurrentTransformGizmoMode(EToolContextTransform
 {
 	CurrentTransformGizmoMode = GizmoMode;
 	TransformInteraction->ForceUpdateGizmoState();
+}
+
+
+void UXRCreativeITFComponent::RecreateActorPhysicsState(AActor* Actor)
+{
+#if WITH_EDITOR
+	if (!Actor)
+	{
+		return;
+	}
+
+	for (UActorComponent* Comp : Actor->GetComponents())
+	{
+		if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(Comp))
+		{
+			if (PrimComp->IsRegistered() && PrimComp->IsPhysicsStateCreated())
+			{
+				PrimComp->RecreatePhysicsState();
+			}
+		}
+	}
+#endif
 }

@@ -68,6 +68,7 @@ public:
 					.ButtonContent()
 					[
 						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseForeground())
 						.Image(FAppStyle::Get().GetBrush("FullBlueprintEditor.EditGlobalOptions"))
 					]
 					.OnGetMenuContent(this, &SLiveLinkHubSettings::OnSettingsComboBoxOpen)

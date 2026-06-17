@@ -5,9 +5,7 @@
 #include "MassCommands.h"
 #include "MassEntityManager.h"
 #include "VisualLogger/VisualLogger.h"
-#if WITH_MASSENTITY_DEBUG
 #include "HAL/IConsoleManager.h"
-#endif // WITH_MASSENTITY_DEBUG
 
 namespace UE::Mass
 {
@@ -26,6 +24,18 @@ namespace UE::Mass
 	}
 #endif // WITH_MASSENTITY_DEBUG
 
+	namespace Tweakable
+	{
+		bool bForceDeferredEntityBuilderCommit = false;
+		namespace
+		{
+			FAutoConsoleVariableRef AnonymousCVars[] = {
+				{TEXT("mass.EntityBuilder.ForceDeferredCommit"), bForceDeferredEntityBuilderCommit
+					, TEXT("When set will result in each EntityBuilder commit its work using commands, regardless of EntityManager.IsProcessing value.")}
+			};
+		}
+	}
+
 	namespace Private
 	{
 		struct FEntityBuilderHelper
@@ -33,7 +43,7 @@ namespace UE::Mass
 			template<typename T>
 			static void AppendFromEntity(FEntityBuilder& Builder, const FMassEntityHandle SourceEntityHandle, const FMassArchetypeCompositionDescriptor& ArchetypeComposition)
 			{
-				const auto& SourceContainer = ArchetypeComposition.GetContainer<T>();
+				auto SourceContainer = ArchetypeComposition.GetContainer<T>();
 				TArray<FInstancedStruct>& ElementInstanceContainer = Builder.GetInstancedStructContainerInternal<T>();
 
 				// remove all the existing entries that match SourceContainer, and then just copy.
@@ -57,7 +67,7 @@ namespace UE::Mass
 			template<typename T>
 			static void CopyFromEntity(FEntityBuilder& Builder, const FMassEntityHandle SourceEntityHandle, const FMassArchetypeCompositionDescriptor& ArchetypeComposition)
 			{
-				const auto& SourceContainer = ArchetypeComposition.GetContainer<T>();
+				auto SourceContainer = ArchetypeComposition.GetContainer<T>();
 				TArray<FInstancedStruct>& ElementInstanceContainer = Builder.GetInstancedStructContainerInternal<T>();
 
 				ElementInstanceContainer.Reserve(ElementInstanceContainer.Num() + SourceContainer.CountStoredTypes());
@@ -85,7 +95,7 @@ namespace UE::Mass
 			{
 				if (Mass::IsA<TElement>(Element.GetScriptStruct()))
 				{
-					if (Bitset.Contains(*Element.GetScriptStruct()) == false)
+					if (Bitset.Contains(Element.GetScriptStruct()) == false)
 					{
 						bIssuesFound = true;
 						UE_VLOG_UELOG(LogOwner, LogMass, Error, TEXT("%hs: input Composition doesn't contain %s"), __FUNCTION__, *GetNameSafe(Element.GetScriptStruct()));
@@ -106,9 +116,9 @@ namespace UE::Mass
 			, TConstArrayView<FInstancedStruct> InitialFragmentValues, TConstArrayView<FConstSharedStruct> ConstSharedFragments, TConstArrayView<FSharedStruct> SharedFragments)
 		{
 			const UObject* LogOwner = InEntityManager->GetOwner();
-			bool bIssuesFound = CheckStructContainer<FMassFragment>(InitialFragmentValues, Composition.GetFragments(), LogOwner);
-			bIssuesFound |= CheckStructContainer<FMassConstSharedFragment>(ConstSharedFragments, Composition.GetConstSharedFragments(), LogOwner);
-			bIssuesFound |= CheckStructContainer<FMassSharedFragment>(SharedFragments, Composition.GetSharedFragments(), LogOwner);
+			bool bIssuesFound = CheckStructContainer<FMassFragment>(InitialFragmentValues, Composition.GetElementsBitSet(), LogOwner);
+			bIssuesFound |= CheckStructContainer<FMassConstSharedFragment>(ConstSharedFragments, Composition.GetElementsBitSet(), LogOwner);
+			bIssuesFound |= CheckStructContainer<FMassSharedFragment>(SharedFragments, Composition.GetElementsBitSet(), LogOwner);
 			
 			return !bIssuesFound;
 		}
@@ -120,11 +130,13 @@ namespace UE::Mass
 //-----------------------------------------------------------------------------
 FEntityBuilder::FEntityBuilder(FMassEntityManager& InEntityManager)
 	: EntityManager(InEntityManager.AsShared())
+	, bForceDeferred(UE::Mass::Tweakable::bForceDeferredEntityBuilderCommit)
 {	
 }
 
 FEntityBuilder::FEntityBuilder(const TSharedRef<FMassEntityManager>& InEntityManager)
 	: EntityManager(InEntityManager)
+	, bForceDeferred(UE::Mass::Tweakable::bForceDeferredEntityBuilderCommit)
 {
 	
 }
@@ -160,6 +172,7 @@ FEntityBuilder& FEntityBuilder::operator=(const FEntityBuilder& Other)
 		ConstSharedFragments = Other.ConstSharedFragments;
 
 		State = Composition.IsEmpty() ? EState::Empty : EState::ReadyToCommit;
+		bForceDeferred = Other.bForceDeferred;
 	}
 
 	return *this;
@@ -199,6 +212,7 @@ FEntityBuilder& FEntityBuilder::operator=(FEntityBuilder&& Other)
 			EntityHandle = Other.EntityHandle;
 			State = Other.State;
 		}
+		bForceDeferred = Other.bForceDeferred;
 
 		Other.EntityHandle.Reset();
 		Other.State = EState::Invalid;
@@ -276,22 +290,24 @@ FMassEntityHandle FEntityBuilder::Commit()
 	CacheSharedFragmentValue();
 	CacheArchetypeHandle();
 
-	if (EntityManager->IsProcessing())
+	if (bForceDeferred || EntityManager->IsProcessing())
 	{
 		// we need to issue commands in this case
 		EntityManager->Defer().PushCommand<FMassDeferredCreateCommand>(
 					[ReservedEntityHandle = EntityHandle, SharedFragmentValues = CachedSharedFragmentValues
 					, ArchetypeHandle = CachedArchetypeHandle, FragmentsCopy = Fragments
-					, RelationsParams = RelationsParams](FMassEntityManager& Manager)
+					, RelationsParams = RelationsParams
+					, CompositionBitSet = Composition.GetElementsBitSet()](FMassEntityManager& Manager)
 					{
 						FEntityBuilder::CreateEntityImpl(Manager, ReservedEntityHandle, ArchetypeHandle
-							, SharedFragmentValues, FragmentsCopy, RelationsParams);
+							, SharedFragmentValues, FragmentsCopy, RelationsParams, CompositionBitSet);
 					});
 	}
 	else
 	{
 		// directly create the entity, right now
-		CreateEntityImpl(*EntityManager, EntityHandle, CachedArchetypeHandle, CachedSharedFragmentValues, Fragments, RelationsParams);
+		CreateEntityImpl(*EntityManager, EntityHandle, CachedArchetypeHandle, CachedSharedFragmentValues
+			, Fragments, RelationsParams, Composition.GetElementsBitSet());
 	}
 
 	State = EState::Committed;
@@ -300,7 +316,8 @@ FMassEntityHandle FEntityBuilder::Commit()
 }
 
 void FEntityBuilder::CreateEntityImpl(FMassEntityManager& EntityManager, FMassEntityHandle EntityHandle, const FMassArchetypeHandle& ArchetypeHandle
-	, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const TConstArrayView<FInstancedStruct> Fragments, TConstArrayView<FPendingRelationParams> RelationsParams)
+	, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const TConstArrayView<FInstancedStruct> Fragments, TConstArrayView<FPendingRelationParams> RelationsParams
+	, const FMassElementBitSet& CompositionBitSet)
 {
 	// creating creation context to block observers from triggering until the
 	// values are set with SetEntityFragmentValues. The lock gets auto-released at the end of the scope
@@ -309,6 +326,13 @@ void FEntityBuilder::CreateEntityImpl(FMassEntityManager& EntityManager, FMassEn
 
 	EntityManager.BuildEntity(EntityHandle, ArchetypeHandle, SharedFragmentValues);
 	EntityManager.SetEntityFragmentValues(EntityHandle, Fragments);
+
+	FMassElementBitSet SparseElements = CompositionBitSet & FMassElementBitSet::GetAllSparseElements();
+	if (SparseElements.IsEmpty() == false)
+	{
+		EntityManager.AddSparseElementsToEntity(EntityHandle, SparseElements);
+	}
+
 	for (const FPendingRelationParams& Relation : RelationsParams)
 	{
 		switch (Relation.OtherEntityRole)
@@ -379,7 +403,7 @@ bool FEntityBuilder::SetReservedEntityHandle(const FMassEntityHandle ReservedEnt
 	return true;
 }
 
-bool FEntityBuilder::AppendDataFromEntity(const FMassEntityHandle SourceEntityHandle)
+bool FEntityBuilder::AppendDataFromEntity(const FMassEntityHandle SourceEntityHandle, EIncludeSparseElements IncludeSparseElements)
 {
 	if (!testableEnsureMsgf(EntityManager->IsEntityActive(SourceEntityHandle)
 		, TEXT("%hs expecting a valid, built entity as input"), __FUNCTION__))
@@ -389,10 +413,41 @@ bool FEntityBuilder::AppendDataFromEntity(const FMassEntityHandle SourceEntityHa
 	if (State == EState::Empty)
 	{
 		// copying is significantly more efficient (no lookups for existing data) 
-		return CopyDataFromEntity(SourceEntityHandle);
+		return CopyDataFromEntity(SourceEntityHandle, IncludeSparseElements);
 	}
 
 	InvalidateCachedData();
+
+	// handling sparse elements first in case we need to look for existing sparse fragment instances in Fragments,
+	// before we add more stuff to it
+	if (IncludeSparseElements == EIncludeSparseElements::Yes)
+	{
+		const FMassElementBitSet SparseElements = EntityManager->GetSparseElementsBitSetForEntity(SourceEntityHandle);
+		const FMassElementBitSet SparseFragments = SparseElements & FMassElementBitSet::GetTypeBitArray(UE::Mass::EElementType::Fragment);
+		for (FMassElementBitSet::FIndexIterator It = SparseFragments.GetIndexIterator(); It; ++It)
+		{
+			const UScriptStruct* SparseElementType = FMassElementBitSet::GetTypeAtIndex(*It);
+			CA_ASSUME(SparseElementType);
+			const FConstStructView FragmentInstance = EntityManager->GetSparseElementDataForEntity(SparseElementType, SourceEntityHandle);
+
+			if (Composition.GetElementsBitSet().IsBitSet(*It))
+			{
+				// it's possible there's an instance in Fragments already
+				FInstancedStruct* ExistingStruct = Fragments.FindByPredicate([&SparseElementType](const FInstancedStruct& Element)
+					{
+						return Element.GetScriptStruct() == SparseElementType;
+					});
+				if (ExistingStruct)
+				{
+					*ExistingStruct = FragmentInstance;
+					continue;
+				}
+			}
+			
+			Fragments.Emplace(FragmentInstance);
+		}
+		Composition.GetElementsBitSet() += SparseElements;
+	}
 
 	const FMassArchetypeHandle ArchetypeHandle = EntityManager->GetArchetypeForEntity(SourceEntityHandle);
 	const FMassArchetypeCompositionDescriptor& ArchetypeComposition = EntityManager->GetArchetypeComposition(ArchetypeHandle);
@@ -408,7 +463,7 @@ bool FEntityBuilder::AppendDataFromEntity(const FMassEntityHandle SourceEntityHa
 	return true;
 }
 
-bool FEntityBuilder::CopyDataFromEntity(const FMassEntityHandle SourceEntityHandle)
+bool FEntityBuilder::CopyDataFromEntity(const FMassEntityHandle SourceEntityHandle, EIncludeSparseElements IncludeSparseElements)
 {
 	if (!testableEnsureMsgf(EntityManager->IsEntityActive(SourceEntityHandle)
 		, TEXT("%hs expecting a valid, built entity as input"), __FUNCTION__))
@@ -426,6 +481,22 @@ bool FEntityBuilder::CopyDataFromEntity(const FMassEntityHandle SourceEntityHand
 	Private::FEntityBuilderHelper::CopyFromEntity<FMassConstSharedFragment>(*this, SourceEntityHandle, ArchetypeComposition);
 
 	Composition = ArchetypeComposition;
+
+	if (IncludeSparseElements == EIncludeSparseElements::Yes)
+	{
+		const FMassElementBitSet SparseElements = EntityManager->GetSparseElementsBitSetForEntity(SourceEntityHandle);
+		const FMassElementBitSet SparseFragments = SparseElements & FMassElementBitSet::GetTypeBitArray(UE::Mass::EElementType::Fragment);
+		for (FMassElementBitSet::FIndexIterator It = SparseFragments.GetIndexIterator(); It; ++It)
+		{
+			const UScriptStruct* SparseElementType = FMassElementBitSet::GetTypeAtIndex(*It);
+			CA_ASSUME(SparseElementType);
+			const FConstStructView FragmentInstance = EntityManager->GetSparseElementDataForEntity(SparseElementType, SourceEntityHandle);
+			// we can add elements without checking if instances of the given type has already been added
+			// Due to the nature of how sparse fragments are stored it's guaranteed the Fragments container doesn't contain any
+			Fragments.Emplace(FragmentInstance);
+		}
+		Composition.GetElementsBitSet() += SparseElements;
+	}
 
 	State = Composition.IsEmpty() ? EState::Empty : EState::ReadyToCommit;
 
@@ -452,7 +523,7 @@ void FEntityBuilder::CacheEntityHandle() const
 {
 	if (EntityHandle.IsValid() == false)
 	{
-		checkf(State != EState::Committed, TEXT("Reserving an entity while the builder has already committed. This should not happen. Indicates an error during builder copying from another instance."))
+		checkf(State != EState::Committed, TEXT("Reserving an entity while the builder has already committed. This should not happen. Indicates an error during builder copying from another instance."));
 		EntityHandle = EntityManager->ReserveEntity();
 	}
 }
@@ -503,8 +574,8 @@ bool FEntityBuilder::HandleTypeInstance(const UScriptStruct* Type, TArray<FInsta
 {
 	if (UE::Mass::IsA<T>(Type))
 	{
-		auto& BitSet = Composition.GetContainer<T>();
-		const int32 TypeIndex = BitSet.GetTypeIndex(*Type);
+		auto& BitSet = Composition.GetElementsBitSet();
+		const int32 TypeIndex = BitSet.GetTypeIndex(Type);
 		OutTargetContainer = &GetInstancedStructContainerInternal<T>();
 		if (BitSet.IsBitSet(TypeIndex) == false)
 		{
@@ -569,30 +640,12 @@ FEntityBuilder& FEntityBuilder::Add(FInstancedStruct&& ElementInstance)
 
 FEntityBuilder& FEntityBuilder::Add(TNotNull<const UScriptStruct*> ElementType)
 {
-	if (UE::Mass::IsA<FMassTag>(ElementType))
+	if (UE::Mass::IsA<FMassElement>(ElementType))
 	{
-		Composition.GetTags().Add(*ElementType);
+		Composition.GetElementsBitSet().Add(ElementType);
+		State = EState::ReadyToCommit;
+		CachedArchetypeHandle = FMassArchetypeHandle();
 	}
-	else if (UE::Mass::IsA<FMassFragment>(ElementType))
-	{
-		Composition.GetFragments().Add(*ElementType);
-	}
-	else if (UE::Mass::IsA<FMassSharedFragment>(ElementType))
-	{
-		Composition.GetSharedFragments().Add(*ElementType);
-	}
-	else if (UE::Mass::IsA<FMassConstSharedFragment>(ElementType))
-	{
-		Composition.GetConstSharedFragments().Add(*ElementType);
-	}
-	else if (ensureMsgf(UE::Mass::IsA<FMassChunkFragment>(ElementType)
-		, TEXT("Unhandled element type %s"), *ElementType->GetName()))
-	{
-		Composition.GetChunkFragments().Add(*ElementType);
-	}
-
-	State = EState::ReadyToCommit;
-	CachedArchetypeHandle = FMassArchetypeHandle();
 	
 	return *this;
 }
@@ -612,6 +665,11 @@ void FEntityBuilder::ForEachRelation(const TFunctionRef<bool(FPendingRelationPar
 			RelationsParams.RemoveAt(ElementIndex, EAllowShrinking::No);
 		}
 	}
+}
+
+bool FEntityBuilder::GetDefaultValueOfForceDeferredCommit()
+{
+	return Tweakable::bForceDeferredEntityBuilderCommit;
 }
 
 } // namespace UE::Mass

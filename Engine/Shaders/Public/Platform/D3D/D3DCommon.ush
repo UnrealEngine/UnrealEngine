@@ -5,7 +5,7 @@ D3DCommon.ush: Common defines for the D3D shader compiler
 =============================================================================*/
 
 // Update this GUID to invalidate D3D shaders and force a shader recompilation for D3D RHIs.
-#pragma message("UESHADERMETADATA_VERSION FFA46460-2B9A-4B17-8877-E071C7A31822")
+#pragma message("UESHADERMETADATA_VERSION ACD85E2E-2A94-4B29-B94B-608B96CABB3C")
 
 #include "/Engine/Shared/HLSLReservedSpaces.h"
 
@@ -148,6 +148,10 @@ void UEReportAssertWithPayload(uint AssertID, uint4 Payload)
 	#endif
 #endif
 
+#if __SHADER_TARGET_MAJOR >= 6 && __SHADER_TARGET_MINOR >= 5
+	#define COMPILER_SUPPORTS_WAVE_MATCH_INTRINSICS 1
+#endif
+
 #if PLATFORM_SUPPORTS_BINDLESS
 	#if (RAYCALLABLESHADER || RAYHITGROUPSHADER || RAYGENSHADER || RAYMISSSHADER)
 		// Bindless index can be divergent in hit, miss and callable shaders
@@ -158,5 +162,6 @@ void UEReportAssertWithPayload(uint AssertID, uint4 Payload)
 
 	#define GetSRVFromHeap(Type, Index) ResourceDescriptorHeap[UE_BINDLESS_INDEX(Index)]
 	#define GetUAVFromHeap(Type, Index) ResourceDescriptorHeap[UE_BINDLESS_INDEX(Index)]
+	#define GetCBVFromHeap(Type, Index) ResourceDescriptorHeap[UE_BINDLESS_INDEX(Index)]
 	#define GetSamplerFromHeap(Type, Index) SamplerDescriptorHeap[UE_BINDLESS_INDEX(Index)]
 #endif	

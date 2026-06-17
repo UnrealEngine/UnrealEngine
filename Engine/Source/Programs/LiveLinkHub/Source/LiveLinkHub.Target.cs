@@ -29,16 +29,18 @@ public class LiveLinkHubTarget : TargetRules
 
 		DefaultBuildSettings = BuildSettingsVersion.Latest;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
-
+		
+		MacPlatform.bForceTargetNameAsExeName = true;
+		
 		// These plugins are required for running LiveLinkHub. 
 		// They may be a direct dependency or a dependency of another plugin.
 		EnablePlugins.AddRange(new string[]
 		{
 			"ACLPlugin",
+			"AudioCaptureTimecodeProvider",
 			"LiveLink",
 			"LiveLinkHub",
 			"PluginBrowser",
-
 			"LiveLinkCamera",
 			"LiveLinkLens",
 			"LensComponent",
@@ -48,22 +50,29 @@ public class LiveLinkHubTarget : TargetRules
 			"PropertyAccessEditor",
 			"PythonScriptPlugin",
 			"UdpMessaging",
+			"MessageBusTester",
 			"CameraCalibrationCore",
 			"AppleARKitFaceSupport",
 			"XInputDevice",
 
+			// Live Link Hub Default Devices
 			"LiveLinkDevice",
 			"LiveLinkUnrealDevice",
+			"LiveLinkKiProDevice",
+			"LiveLinkSoundDevice",
+			"LiveLinkOBSDevice",
 
 			"LiveLinkOpenVR",
-
 			"LiveLinkOpenTrackIO",
 
 			"CaptureManagerApp",
 			"CaptureManagerDevices",
 			"MediaIOFramework",
+			"MediaFrameworkUtilities",
 			"AjaMedia",
-			"BlackmagicMedia"
+			"BlackmagicMedia",
+			"NDIMedia",
+			
 		});
 
 		if (bEnableMetaHumanLiveLinkPlugin)
@@ -71,7 +80,9 @@ public class LiveLinkHubTarget : TargetRules
 			EnablePlugins.AddRange(new string[]
 			{
 				"MetaHumanLiveLink",
-				"WmfMedia"
+				"WmfMedia",
+				"AvfMedia",
+				"StreamingADA"
 			});
 		}
 

@@ -31,12 +31,11 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Revision;
 	}
 
-	void FQueryMergeNode::Update()
+	void FQueryMergeNode::Update(FTimespan AllottedTime)
 	{
 		bool bRebuild = false;
 		for (FParentInfo& ParentInfo : Parents)
 		{
-			ParentInfo.Parent->Update();
 			RevisionId ParentRevision = ParentInfo.Parent->GetRevision();
 			if (ParentInfo.Revision != ParentRevision)
 			{
@@ -49,6 +48,14 @@ namespace UE::Editor::DataStorage::QueryStack
 		{
 			Rebuild();
 			Revision++;
+		}
+	}
+
+	void FQueryMergeNode::VisitParents(ParentListCallback Callback)
+	{
+		for (const FParentInfo& ParentInfo : Parents)
+		{
+			Callback(ParentInfo.Parent);
 		}
 	}
 
@@ -72,7 +79,7 @@ namespace UE::Editor::DataStorage::QueryStack
 
 			if (!Queries::MergeQueries(FinalQueryDescription, ParentQueryDescription, &ErrorText))
 			{
-				UE_LOG(LogTedsQueryStack, Error, TEXT("Skipping Parent Query %s due to error: %s"),
+				UE_LOGF(LogTedsQueryStack, Error, "Skipping Parent Query %ls due to error: %ls",
 					*ParentQueryDescription.Callback.Name.ToString(), *ErrorText.ToString());
 			}
 		}

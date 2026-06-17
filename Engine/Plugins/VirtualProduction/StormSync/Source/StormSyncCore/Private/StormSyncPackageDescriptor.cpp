@@ -1,22 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StormSyncPackageDescriptor.h"
-
+#include "Internationalization/Internationalization.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 
 #define LOCTEXT_NAMESPACE "StormSyncPackageDescriptor"
 
 FString FStormSyncFileDependency::GetDestFilepath(const FName& InPackageName, FText& OutFailureReason)
 {
-	FString DestFilepath;
-
 	const FString PackageNamePath = InPackageName.ToString();
 	if (PackageNamePath.IsEmpty())
 	{
 		// Early return out in case PackageName hasn't been initialized properly
 		OutFailureReason = LOCTEXT("PackageName_Empty", "Couldn't determine destination filepath, PackageName is empty.");
-		return DestFilepath;
+		return {};
 	}
+
+	FString DestFilepath;
 
 	// Try to get absolute filename from the provided package name, this will effectively check
 	// for all registered mount points and return the correct value if root path of the package name
@@ -28,7 +29,22 @@ FString FStormSyncFileDependency::GetDestFilepath(const FName& InPackageName, FT
 			LOCTEXT("PackageName_Invalid", "Couldn't determine Mount point and Relative path for \"{0}\"."),
 			FText::FromName(InPackageName)
 		);
-		return DestFilepath;
+		return {};
+	}
+
+	// Convert the path to a full path and attempt to convert to a mounted path again to validate it's a valid mount point. (see UE-368657)
+	FPackageName::EErrorCode ErrorCode;
+	if (!FPackageName::TryConvertToMountedPath(FPaths::ConvertRelativePathToFull(DestFilepath), 
+		/*OutLocalPathNoExtension*/nullptr, 
+		/*OutPackageName*/nullptr, 
+		/*OutObjectName*/nullptr, 
+		/*OutSubObjectName*/nullptr, 
+		/*OutExtension*/nullptr, 
+		/*OutFlexNameType*/nullptr, 
+		&ErrorCode))
+	{
+		OutFailureReason = FPackageName::FormatErrorAsText(PackageNamePath, ErrorCode);
+		return {};
 	}
 
 	return DestFilepath;

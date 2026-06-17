@@ -23,8 +23,8 @@ FDisplayClusterFrameQueueItem::FDisplayClusterFrameQueueItem(const FDisplayClust
 		FDisplayClusterFrameQueueItemView& NewItem = this->Views.Emplace(View.Key, View.Value);
 		if (View.Value.Texture.IsValid())
 		{
-			NewItem.Texture = CreateTexture(View.Value.Texture);
-			FRHICommandListImmediate& RHICmdList = GetImmediateCommandList_ForRenderCommand();
+			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+			NewItem.Texture = CreateTexture(RHICmdList, View.Value.Texture);
 			TransitionAndCopyTexture(RHICmdList, View.Value.Texture.GetReference(), NewItem.Texture, FRHICopyTextureInfo());
 		}
 	}
@@ -46,7 +46,7 @@ void FDisplayClusterFrameQueueItem::SaveView(FRHICommandListImmediate& RHICmdLis
 		Texture->GetFormat() != View->Texture.GetReference()->GetFormat() ||
 		Texture->GetDesc().Extent != View->Texture.GetReference()->GetDesc().Extent)
 	{
-		View->Texture = CreateTexture(Texture);
+		View->Texture = CreateTexture(RHICmdList, Texture);
 		check(View->Texture.IsValid());
 	}
 
@@ -126,7 +126,7 @@ void FDisplayClusterFrameQueueItem::LoadData(FRHICommandListImmediate& RHICmdLis
 	}
 }
 
-FTextureRHIRef FDisplayClusterFrameQueueItem::CreateTexture(FRHITexture* ReferenceTexture)
+FTextureRHIRef FDisplayClusterFrameQueueItem::CreateTexture(FRHICommandListBase& RHICmdList, FRHITexture* ReferenceTexture)
 {
 	if (ReferenceTexture)
 	{
@@ -150,7 +150,7 @@ FTextureRHIRef FDisplayClusterFrameQueueItem::CreateTexture(FRHITexture* Referen
 			.SetInitialState(ERHIAccess::SRVMask);
 
 		// Create texture
-		return RHICreateTexture(Desc);
+		return RHICmdList.CreateTexture(Desc);
 	}
 
 	return nullptr;

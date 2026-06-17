@@ -18,6 +18,9 @@ FText3DModule::FText3DModule()
 
 void FText3DModule::StartupModule()
 {
+	// Ensure that GeometryMask is loaded for Text3D (content-only dependency).
+	FModuleManager::Get().LoadModule(TEXT("GeometryMask"));
+
 #if WITH_FREETYPE
 	FT_Init_FreeType(&FreeTypeLib);
 #endif

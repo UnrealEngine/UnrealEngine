@@ -39,8 +39,6 @@ ENUM_CLASS_FLAGS(ETemporaryFlyoutPositionFlags);
  * 
  * A flyout widget is designed to be overlaid with another widget, usually the viewport.
  * The user can reposition it freely in the parent widget. The following functionality is provided:
- * - Command: Toggle widget visible / hidden
- * - Command: Summon widget to cursor. Once your mouse leaves the widget bounds, the widget is positioned back to its original position.
  * - Drag-drop the widget to reposition it. The widget is "docked" to the corner closest to which the widget is dragged.
  *	Example: If the user drops the widget at the right-bottom corner, and moves the right side of the viewport to the left, this content widget
  *	maintains the same offset to the right side.
@@ -74,13 +72,6 @@ public:
 	TSharedPtr<FFlyoutTemporaryPositionOverride> TryTemporarilyPositionWidgetAtCursor(
 		ETemporaryFlyoutPositionFlags InFlags = ETemporaryFlyoutPositionFlags::None
 		);
-	/**
-	 * Positions the widget at the mouse cursor until the cursor leaves the widget bounds and the returned position override goes out of scope.
-	 *
-	 * If the widget has never been painted, the repositioning happens next tick. In that case this returns a valid FFlyoutTemporaryPositionOverride
-	 * but that may end up being cancelled next tick (e.g. if the cursor is outside of the viewport).
-	 */
-	TSharedPtr<FFlyoutTemporaryPositionOverride> SummonToCursorUntilMouseLeave(bool bHideAtEnd);
 	
 	/** Subdues the content if allowed. */
 	void TrySubdueContent(bool bForce = false) const;
@@ -90,6 +81,10 @@ public:
 	/** Broadcasts when the visibility of the widget changes. */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnVisibilityChanged, bool /*bIsVisible*/);
 	FOnVisibilityChanged& OnVisibilityChanged() { return OnVisibilityChangedDelegate; }
+	/** This delegate is invoked when the mouse cursor leaves the content of the widget. */
+	FSimpleMulticastDelegate& OnMouseLeftContent() { return OnMouseLeftContentDelegate; }
+	/** This delegate is invoked when a menu is closed while this widget is active (i.e. not subdued). */
+	FSimpleMulticastDelegate& OnMenuClosedWhileActive() { return OnMenuClosedWhileActiveDelegate; }
 
 private:
 
@@ -118,16 +113,14 @@ private:
 	};
 	/** Set while the content widget is temporarily moved. */
 	TOptional<FTemporaryMoveData> TemporaryMoveOperation;
-	
-	/** Overrides the position when FFlyoutWidgetArgs::SummonToCursorCommand is invoked. Resets once the mouse leaves the widget bounds. */
-	TSharedPtr<FFlyoutTemporaryPositionOverride> CommandTriggeredPositionOverride;
 
 	/** Broadcasts when the visibility of the widget changes. */
 	FOnVisibilityChanged OnVisibilityChangedDelegate;
-
-	void BindCommands();
-	void UnbindCommands() const;
-	void HandleSummonToCursorCommand();
+	
+	/** This delegate is invoked when the mouse cursor leaves the content of the widget. */
+	FSimpleMulticastDelegate OnMouseLeftContentDelegate;
+	/** This delegate is invoked when a menu is closed while this widget is active (i.e. not subdued). */
+	FSimpleMulticastDelegate OnMenuClosedWhileActiveDelegate;
 
 	/** Moves the widget to the cursor until the cursor leaves the widget bounds. After leaving the widget bounds, move the widget back to where it was. */
 	bool TemporarilyMoveWidgetToCursor(ETemporaryFlyoutPositionFlags InFlags);
@@ -150,9 +143,9 @@ private:
 	bool CanDragWidget() const;
 
 	/** Invokes when the mouse hovers the content area. */
-	void OnMouseEnterContent();
+	void HandleMouseEnterContent();
 	/** Invoked when the mouse has left the content area. */
-	void OnMouseLeftContent();
+	void HandleMouseLeftContent();
 
 	/**
 	 * Used to detect when menu window is destroyed, so we can subdue the content widget.

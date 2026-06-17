@@ -20,7 +20,7 @@ namespace UE
 		{
 		public:
 
-			virtual ~IConstrainedMeshSolver() {}
+			virtual ~IConstrainedMeshSolver() = default;
 
 			// Add or update a weighted positional constraint associated with VtxId
 			// @param bPostFix if true, this constraint will be explicitly applied after the solve
@@ -60,7 +60,7 @@ namespace UE
 		class IConstrainedLaplacianMeshSolver : public IConstrainedMeshSolver
 		{
 		public:
-			virtual ~IConstrainedLaplacianMeshSolver() {}
+			virtual ~IConstrainedLaplacianMeshSolver() = default;
 
 			// Update global scale applied to Laplacian vectors before solve.
 			virtual void UpdateLaplacianScale(double UniformScale) = 0;
@@ -74,7 +74,7 @@ namespace UE
 		{
 		public:
 
-			virtual ~IConstrainedMeshUVSolver() {}
+			virtual ~IConstrainedMeshUVSolver() = default;
 
 			// Add or update a weighted positional constraint associated with VtxId
 			// @param bPostFix if true, this constraint will be explicitly applied after the solve

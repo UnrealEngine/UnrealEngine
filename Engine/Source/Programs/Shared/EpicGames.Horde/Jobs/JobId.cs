@@ -21,7 +21,7 @@ namespace EpicGames.Horde.Jobs
 		public static JobId Empty { get; } = default;
 
 		/// <inheritdoc cref="BinaryId.Parse(System.String)"/>
-		public static JobId Parse(string text) => new JobId(BinaryId.Parse(text));
+		public static JobId Parse(string text) => new(BinaryId.Parse(text));
 
 		/// <inheritdoc/>
 		public override string ToString() => Id.ToString();
@@ -33,7 +33,7 @@ namespace EpicGames.Horde.Jobs
 	class JobIdConverter : BinaryIdConverter<JobId>
 	{
 		/// <inheritdoc/>
-		public override JobId FromBinaryId(BinaryId id) => new JobId(id);
+		public override JobId FromBinaryId(BinaryId id) => new(id);
 
 		/// <inheritdoc/>
 		public override BinaryId ToBinaryId(JobId value) => value.Id;

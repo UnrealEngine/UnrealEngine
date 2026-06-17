@@ -8,6 +8,7 @@
 #include "NiagaraDataInterfaceSkeletalMesh.h"
 #include "NiagaraDataInterfaceUtilities.h"
 #include "NiagaraEditorSettings.h"
+#include "NiagaraEditorUtilities.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraMeshRendererProperties.h"
 #include "NiagaraRibbonRendererProperties.h"
@@ -79,6 +80,22 @@ bool NiagaraValidation::HasValidationRules(UNiagaraSystem* NiagaraSystem)
 		}
 	}
 	return false;
+}
+
+static void ForEachEmitterInContext(const FNiagaraValidationContext& Context, TFunctionRef<void(const FVersionedNiagaraEmitter&, UNiagaraStackEmitterPropertiesItem*)> Callback)
+{
+	TArray<TSharedRef<FNiagaraEmitterHandleViewModel>> EmitterHandleViewModels = Context.ViewModel->GetEmitterHandleViewModels();
+	for (TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel : EmitterHandleViewModels)
+	{
+		const FVersionedNiagaraEmitter VersionedEmitter = EmitterHandleViewModel->GetEmitterHandle()->GetInstance();
+		if (IsValid(VersionedEmitter.Emitter) == false)
+		{
+			continue;
+		}
+
+		UNiagaraStackEmitterPropertiesItem* EmitterProperties = NiagaraValidation::GetStackEntry<UNiagaraStackEmitterPropertiesItem>(EmitterHandleViewModel->GetEmitterStackViewModel());
+		Callback(VersionedEmitter, EmitterProperties);
+	}
 }
 
 // --------------------------------------------------------------------------------------------------------------------------------------------
@@ -282,7 +299,7 @@ FString NiagaraValidation::GetPlatformConflictsString(const FNiagaraPlatformSet&
 	return GetPlatformConflictsString(ConflictInfos, MaxPlatformsToShow);
 }
 
-TSharedPtr<FNiagaraEmitterHandleViewModel> NiagaraValidation::GetEmitterViewModel(const FNiagaraValidationContext& Context, UNiagaraEmitter* NiagaraEmitter)
+TSharedPtr<FNiagaraEmitterHandleViewModel> NiagaraValidation::GetEmitterViewModel(const FNiagaraValidationContext& Context, const UNiagaraEmitter* NiagaraEmitter)
 {
 	if (NiagaraEmitter == nullptr)
 	{
@@ -368,12 +385,32 @@ bool NiagaraValidation::StructContainsUObjectProperty(UStruct* Struct)
 void UNiagaraValidationRule_NoWarmupTime::CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& Results)  const
 {
 	UNiagaraSystem& System = Context.ViewModel->GetSystem();
-	if (System.NeedsWarmup())
+	if (System.NeedsWarmup() == false)
 	{
-		UNiagaraStackSystemPropertiesItem* SystemProperties = NiagaraValidation::GetStackEntry<UNiagaraStackSystemPropertiesItem>(Context.ViewModel->GetSystemStackViewModel());
-		FNiagaraValidationResult Result(ENiagaraValidationSeverity::Error, LOCTEXT("WarumupSummary", "Warmuptime > 0 is not allowed"), LOCTEXT("WarmupDescription", "Systems with the chosen effect type do not allow warmup time, as it costs too much performance.\nPlease set the warmup time to 0 in the system properties."), SystemProperties);
-		Results.Add(Result);
+		return;
 	}
+
+	FNiagaraValidationResult& Result = Results.Emplace_GetRef(
+		Severity,
+		LOCTEXT("WarumupSummary", "Warmup is enabled and not allowed."),
+		LOCTEXT("WarmupDescription", "Warmup is enabled on this system and it not allowed due to in game performance cost."),
+		NiagaraValidation::GetStackEntry<UNiagaraStackSystemPropertiesItem>(Context.ViewModel->GetSystemStackViewModel())
+	);
+
+	Result.Fixes.Emplace(
+		LOCTEXT("WarmupSetToZero", "Set Warmup Time to 0"),
+		FNiagaraValidationFixDelegate::CreateLambda(
+			[WeakSystem = MakeWeakObjectPtr(&System)]()
+			{
+				if (UNiagaraSystem* NiagaraSystem = WeakSystem.Get())
+				{
+					const FScopedTransaction Transaction(LOCTEXT("SetWarmupToZero", "Set Warmup Time to 0.0"));
+					NiagaraSystem->Modify();
+					NiagaraSystem->SetWarmupTime(0.0f);
+				}
+			}
+		)
+	);
 }
 
 void UNiagaraValidationRule_NoEvents::CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults)  const
@@ -802,7 +839,7 @@ void UNiagaraValidationRule_BannedDataInterfaces::CheckValidity(const FNiagaraVa
 			static const FText EmitterDescFormat(LOCTEXT("BannedDataInteraceEmitterFormatDesc", "DataInterface '{0} - {1}' is banned on currently enabled platforms '{2}'"));
 
 			UObject* WarningObject = nullptr;
-			if (UNiagaraEmitter* NiagaraEmitter = Cast<UNiagaraEmitter>(const_cast<UObject*>(UsageContext.OwnerObject)))
+			if (const UNiagaraEmitter* NiagaraEmitter = Cast<UNiagaraEmitter>(UsageContext.OwnerObject))
 			{
 				const TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterViewModel = NiagaraValidation::GetEmitterViewModel(Context, NiagaraEmitter);
 				if (EmitterViewModel == nullptr)
@@ -954,8 +991,8 @@ void UNiagaraValidationRule_GpuUsage::CheckValidity(const FNiagaraValidationCont
 
 		FNiagaraValidationResult& ValidationResult = OutResults.Emplace_GetRef(
 			Severity,
-			LOCTEXT("GpuUsageInfo", "GPU usage may not function as expected"),
-			FText::Format(LOCTEXT("GpuUsageInfoDetails", "GPU usage may not function as expected on '{0}'."), FText::FromString(PlatformConflictsString)),
+			LOCTEXT("GpuUsageInfo", "GPU compute may not be available."),
+			FText::Format(LOCTEXT("GpuUsageInfoDetails", "GPU compute may not be enabled on platforms '{0}' consider making a fallback CPU emitter."), FText::FromString(PlatformConflictsString)),
 			NiagaraValidation::GetStackEntry<UNiagaraStackEmitterPropertiesItem>(EmitterHandleModel->GetEmitterStackViewModel())
 		);
 		
@@ -1185,7 +1222,8 @@ void UNiagaraValidationRule_LWC::CheckValidity(const FNiagaraValidationContext& 
 				}
 
 				// check if the linked input variable is a vector
-				if (Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Linked && Settings->bEnforceStrictStackTypes)
+				if ((Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Linked ||
+					Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::LinkedShared) && Settings->bEnforceStrictStackTypes)
 				{
 					FNiagaraVariable VectorVar(FNiagaraTypeDefinition::GetVec3Def(), Input->GetLinkedParameterValue().GetName());
 					const UNiagaraGraph* NiagaraGraph = Input->GetInputFunctionCallNode().GetNiagaraGraph();
@@ -1400,10 +1438,10 @@ void UNiagaraValidationRule_TickDependencyCheck::CheckValidity(const FNiagaraVal
 	}
 
 	TSet<UNiagaraDataInterface*> VisitedDIs;
-	NiagaraSystem->ForEachScript(
-		[&](UNiagaraScript* NiagaraScript)
+	NiagaraSystem->ForEachScriptWithRuntimeData(
+		[&](const UNiagaraScript* Script, const FNiagaraScriptRuntimeData* ScriptRuntimeData)
 		{
-			for ( const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : NiagaraScript->GetResolvedDataInterfaces() )
+			for ( const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : ScriptRuntimeData->GetResolvedDataInterfaces())
 			{
 				// Have we already encounted this DI?
 				UNiagaraDataInterface* RuntimeDI = ResolvedDI.ResolvedDataInterface;
@@ -1767,6 +1805,129 @@ void UNiagaraValidationRule_MaterialUsage::CheckValidity(const FNiagaraValidatio
 			}
 		);
 	}
+}
+
+void UNiagaraValidationRule_RequireLatestParentEmitterVersion::CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const
+{
+	ForEachEmitterInContext(Context, [&, this](const FVersionedNiagaraEmitter& VersionedEmitter, UNiagaraStackEmitterPropertiesItem* EmitterProperties)
+	{
+		VersionedEmitter.Emitter->ForEachVersionData([&, this](const FVersionedNiagaraEmitterData& VersionedEmitterData)
+		{
+			const UNiagaraEmitter* ParentEmitter = VersionedEmitterData.VersionedParent.Emitter.Get();
+			if (IsValid(ParentEmitter) == false)
+			{
+				return;
+			}
+
+			const FGuid UsedParentVersionGuid = VersionedEmitterData.VersionedParent.Version;
+			const FVersionedNiagaraEmitterData* UsedParentVersionData = ParentEmitter->GetEmitterData(UsedParentVersionGuid);
+			if (ensureMsgf(UsedParentVersionData != nullptr, TEXT("Using unknown or invalid parent emitter version")) == false)
+			{
+				return;
+			}
+
+			if (const FVersionedNiagaraEmitterData* LatestParentVersionData = VersionedEmitterData.VersionedParent.Emitter->GetLatestEmitterData())
+			{
+				if (LatestParentVersionData->Version <= UsedParentVersionData->Version)
+				{
+					return;
+				}
+
+				FNiagaraValidationResult& Result = OutResults.AddDefaulted_GetRef();
+				Result.Severity = Severity;
+				Result.SummaryText = FText::Format(LOCTEXT("NotLatestParentVersion_Title", "Not using latest version of parent emitter '{0}'"), FText::FromName(*GetPathNameSafe(ParentEmitter)));
+				Result.Description = FText::Format(LOCTEXT("NotLatestParentVersion_Description", "Using version '{0}.{1}', but latest is '{2}.{3}'. Please consider updating to the latest version"),
+					UsedParentVersionData->Version.MajorVersion, UsedParentVersionData->Version.MinorVersion,
+					LatestParentVersionData->Version.MajorVersion, LatestParentVersionData->Version.MinorVersion);
+				Result.SourceObject = TWeakObjectPtr { EmitterProperties };
+
+				FNiagaraValidationFix& UpdateToLatestParentFix = Result.Fixes.AddDefaulted_GetRef();
+				UpdateToLatestParentFix.Description = LOCTEXT("UpgradeToLatestParentVersion", "Upgrade to latest parent version.");
+				UpdateToLatestParentFix.FixDelegate = FNiagaraValidationFixDelegate::CreateWeakLambda(EmitterProperties, [EmitterProperties, LatestParentVersionGuid = LatestParentVersionData->Version.VersionGuid]()
+				{
+					TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel = EmitterProperties->GetEmitterViewModel().ToSharedRef();
+					TSharedRef<FNiagaraSystemViewModel> SystemViewModel = EmitterProperties->GetSystemViewModel();
+					FNiagaraEditorUtilities::SwitchParentEmitterVersion(EmitterViewModel, SystemViewModel, LatestParentVersionGuid);
+				});
+			}
+		});
+	});
+}
+
+template<class ObjectType>
+static bool ObjectIsInSoftObjectArray(const TArray<TSoftObjectPtr<ObjectType>>& ObjectArray, const ObjectType* ObjectToFind)
+{
+	const TSoftObjectPtr<const ObjectType> SoftObjectToFindPtr { ObjectToFind };
+	return ObjectArray.Contains(SoftObjectToFindPtr);
+}
+
+template<class T>
+static FString JoinSoftObjectArrayAsString(const TArray<TSoftObjectPtr<T>>& ObjectArray, const TCHAR* Separator)
+{
+	FString Result;
+	if (ObjectArray.IsEmpty())
+	{
+		return Result;
+	}
+
+	Result = ObjectArray[0].ToString();
+	for (int32 Idx = 1; Idx < ObjectArray.Num(); ++Idx)
+	{
+		Result += Separator + ObjectArray[Idx].ToString();
+	}
+
+	return Result;
+}
+
+void UNiagaraValidationRule_RequireParentEmitter::CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const
+{
+	if (AllowedParentEmitters.IsEmpty())
+	{
+		return;
+	}
+
+	const FString AllowedParentEmitterString = JoinSoftObjectArrayAsString(AllowedParentEmitters, TEXT(", "));
+	const FText AllowedParentEmittersText = FText::FromString(AllowedParentEmitterString);
+
+	ForEachEmitterInContext(Context, [&, this](const FVersionedNiagaraEmitter& VersionedEmitter, UNiagaraStackEmitterPropertiesItem* EmitterProperties)
+	{
+		VersionedEmitter.Emitter->ForEachVersionData([&, this](const FVersionedNiagaraEmitterData& VersionedEmitterData)
+		{
+			// Ignore lightweight (stateless) emitters
+			TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = Context.ViewModel->GetEmitterHandleViewModelForEmitter(VersionedEmitter);
+			if (EmitterHandleViewModel.IsValid() &&
+			    EmitterHandleViewModel->GetEmitterHandle() != nullptr &&
+			    EmitterHandleViewModel->GetEmitterHandle()->GetEmitterMode() == ENiagaraEmitterMode::Stateless)
+			{
+				return;
+			}
+
+			const UNiagaraEmitter* ParentEmitter = VersionedEmitterData.VersionedParent.Emitter.Get();
+			if (IsValid(ParentEmitter) == false)
+			{
+				if (bMustHaveParentEmitter)
+				{
+					FNiagaraValidationResult& Result = OutResults.AddDefaulted_GetRef();
+					Result.Severity = Severity;
+					Result.SummaryText = LOCTEXT("NoParentEmitter_Title", "No parent emitter set");
+					Result.Description = LOCTEXT("NoParentEmitter_Description", "The emitter does not have a parent emitter. Please set one");
+					Result.SourceObject = TWeakObjectPtr { EmitterProperties };
+				}
+				return;
+			}
+
+			if (ObjectIsInSoftObjectArray(AllowedParentEmitters, ParentEmitter))
+			{
+				return;
+			}
+
+			FNiagaraValidationResult& Result = OutResults.AddDefaulted_GetRef();
+			Result.Severity = Severity;
+			Result.SummaryText = FText::Format(LOCTEXT("InvalidParentEmitter_Title", "Parent emitter '{0}' is not allowed"), FText::FromName(*GetPathNameSafe(ParentEmitter)));
+			Result.Description = FText::Format(LOCTEXT("InvalidParentEmitter_Description", "Please recreate the emitter using one of the following as the parent: {0}"), AllowedParentEmittersText);
+			Result.SourceObject = TWeakObjectPtr { EmitterProperties };
+		});
+	});
 }
 
 #undef LOCTEXT_NAMESPACE

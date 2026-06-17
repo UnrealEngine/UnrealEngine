@@ -10,7 +10,9 @@
 #include "Editor/ControlRigEditor.h"
 #include "Editor/ControlRigEditorCommands.h"
 #include "Editor/ControlRigNewEditor.h"
-#include "SEditorViewport.h"
+#include "Editor/Persona/Private/AnimViewportShowCommands.h"
+#include "Editor/Persona/Private/ViewportToolbar/AnimationEditorMakeShowBonesMenuSection.h"
+#include "Settings/ControlRigSettings.h"
 #include "Templates/SharedPointer.h"
 #include "ToolMenu.h"
 #include "ToolMenuEntry.h"
@@ -49,11 +51,11 @@ namespace UE::ControlRigEditor
 						.MaxSliderValue(100.0f)
 						.Value_Lambda([]()
 							{										
-								return GetDefault<UControlRigEditModeSettings>()->AxisScale;
+								return GetDefault<UControlRigEditorSettings>()->AxisScale;
 							})
 						.OnValueChanged_Lambda([](float Value)
 						{
-							UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();
+							UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
 							Settings->AxisScale = FMath::Max(0.f, Value);
 							Settings->SaveConfig();
 						})
@@ -61,11 +63,61 @@ namespace UE::ControlRigEditor
 					]
 				];
 		}
+		
+		/** Creates a widget to edit hovered alpha value in editor */
+		TSharedRef<SWidget> MakeHoveredAlphaWidget()
+		{
+			FProperty* HoveredProperty =
+				UControlRigEditModeSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UControlRigEditModeSettings, HoveredColor));
+			
+			auto UpdateAlpha = [HoveredProperty](const float Value, EPropertyChangeType::Type ChangeType)
+			{
+				if (UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>())
+				{
+					Settings->HoveredColor.A = FMath::Clamp(Value, 0.f, 1.f);
+					FPropertyChangedEvent Event(HoveredProperty, ChangeType);
+					Settings->OnSettingChanged().Broadcast(Settings, Event);
+					if (ChangeType == EPropertyChangeType::ValueSet)
+					{
+						Settings->SaveConfig();
+					}
+				}
+			};
+			
+			return 
+				SNew(SBox)
+				.HAlign(HAlign_Right)
+				[
+					SNew(SBox)
+					.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+					.WidthOverride(100.0f)
+					[
+						SNew(SNumericEntryBox<float>)
+						.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+						.AllowSpin(true)
+						.MinSliderValue(0.0f)
+						.MaxSliderValue(1.0f)
+						.Value_Lambda([]()
+						{
+							const UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();		
+							return Settings ? Settings->HoveredColor.A : 0.f;
+						})
+						.OnValueChanged_Lambda([UpdateAlpha](float Value)
+						{
+							UpdateAlpha(Value, EPropertyChangeType::Interactive);
+						})
+						.OnValueCommitted_Lambda([UpdateAlpha](float Value, ETextCommit::Type)
+						{
+							UpdateAlpha(Value, EPropertyChangeType::ValueSet);
+						})
+					]
+				];
+		}
 
 		/** Adds the control rig sub menu to the toolbar */
-		FToolMenuEntry CreateControlRigEntry(const IControlRigAssetInterface& Asset)
+		FToolMenuEntry CreateControlRigEntry(const IControlRigEditorAssetInterface& Asset)
 		{
-			const TWeakInterfacePtr<const IControlRigAssetInterface> WeakAsset = &Asset;
+			const TWeakInterfacePtr<const IControlRigEditorAssetInterface> WeakAsset = &Asset;
 
 			FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 				"ControlRig",
@@ -74,38 +126,59 @@ namespace UE::ControlRigEditor
 				FNewToolMenuDelegate::CreateLambda(
 					[WeakAsset](UToolMenu* SubMenu) -> void
 					{
-						FToolMenuSection& ControlRigSection = 
-							SubMenu->FindOrAddSection(
-								"ControlRig", 
-								LOCTEXT("ControlRigLabel", "Control Rig"));
+						const FControlRigEditorCommands& ControlRigEditorCommands = FControlRigEditorCommands::Get();
 
-						const FControlRigEditorCommands& Commands = FControlRigEditorCommands::Get();
+						// Control Rig section
+						{
+							FToolMenuSection& ControlRigSection =
+								SubMenu->FindOrAddSection(
+									"ControlRig",
+									LOCTEXT("ControlRigLabel", "Control Rig Display"));
 
-						ControlRigSection.AddMenuEntry(Commands.ToggleControlVisibility);
-						ControlRigSection.AddMenuEntry(Commands.ToggleControlsAsOverlay);
-						ControlRigSection.AddMenuEntry(Commands.ToggleDrawNulls);
-						ControlRigSection.AddMenuEntry(Commands.ToggleDrawSockets);
-						ControlRigSection.AddMenuEntry(Commands.ToggleDrawAxesOnSelection);
+							ControlRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleControlVisibility);
+							ControlRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleControlsAsOverlay);
+							ControlRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleDrawNulls);
+							ControlRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleDrawSockets);
+							ControlRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleDrawAxesOnSelection);
 
-						ControlRigSection.AddSeparator("SliderSection");
+							ControlRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleDrawAxesOnSelection);
 
-						ControlRigSection.AddEntry(FToolMenuEntry::InitWidget(
-							"AxesScale",
-							MakeAxisScaleWidget(),
-							LOCTEXT("ControlRigAxesScale", "Axes Scale")));
+							ControlRigSection.AddSeparator("SliderSection");
+
+							ControlRigSection.AddEntry(FToolMenuEntry::InitWidget(
+								"AxesScale",
+								MakeAxisScaleWidget(),
+								LOCTEXT("ControlRigAxesScale", "Axes Scale")));
+
+							constexpr bool bNoIndent = false, bSearchable = true, bNoPadding = false;
+							ControlRigSection.AddEntry(FToolMenuEntry::InitWidget(
+								"Hovered Alpha",
+								MakeHoveredAlphaWidget(),
+								LOCTEXT("ControlRigHoveredAlpha", "Hovered Alpha"),
+								bNoIndent, bSearchable, bNoPadding,
+								LOCTEXT("ControlRigEditorHoveredAlphaToolTip", "Alpha value for hovered color.")));
+						}
 
 						// Entries for Modular Rigs
 						if (WeakAsset.IsValid() && WeakAsset.Get()->IsModularRig())
 						{
 							FToolMenuSection& ModularRigSection = SubMenu->FindOrAddSection(
 								"ModularRig",
-								LOCTEXT("ModularRig_Label", "Modular Rig"));
+								LOCTEXT("ModularRig_Label", "Modular Rig Display"));
 
-							FToolMenuSection& MRSection = SubMenu->FindOrAddSection(
-								"ControlRig",
-								LOCTEXT("ControlRigLabel", "Control Rig"));
+								ModularRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleSchematicViewportVisibility);
+								ModularRigSection.AddMenuEntry(ControlRigEditorCommands.ToggleSchematicViewportShowEmptySocketsOnly);
+						}
 
-							ModularRigSection.AddMenuEntry(Commands.ToggleSchematicViewportVisibility);
+						// Show bones section
+						{
+							using namespace UE::Persona::ViewportToolbar;
+
+							const EShowBonesMenuEntryFlags ShowFlags =
+								EShowBonesMenuEntryFlags::DrawAll |
+								EShowBonesMenuEntryFlags::DrawNone;
+
+							MakeShowBonesMenuSection(SubMenu, ShowFlags);
 						}
 					})
 				);
@@ -122,8 +195,12 @@ namespace UE::ControlRigEditor
 	}
 	//~ namespace Private
 
-	void PopulateControlRigViewportToolbarControlRigSubmenu(const FName& MenuName)
+	void PopulateControlRigViewportToolbarControlRigSubmenu()
 	{
+		FAnimViewportShowCommands::Register();
+
+		constexpr const TCHAR* MenuName = TEXT("AnimationEditor.ViewportToolbar");
+
 		TWeakObjectPtr<UToolMenu> Toolbar = UToolMenus::Get()->ExtendMenu(MenuName);
 		FToolMenuSection* RightSection = Toolbar.IsValid() ? Toolbar->FindSection("Right") : nullptr;
 		if (!Toolbar.IsValid() ||
@@ -138,7 +215,7 @@ namespace UE::ControlRigEditor
 				{		
 					// Only for control rig assets
 					const UControlRigContextMenuContext* Context = Section.FindContext<UControlRigContextMenuContext>();
-					const TScriptInterface<IControlRigAssetInterface> ControlRigAsset = Context ? Context->GetControlRigAssetInterface() : nullptr;
+					const TScriptInterface<IControlRigEditorAssetInterface> ControlRigAsset = Context ? Context->GetControlRigAssetInterface() : nullptr;
 					if (Context &&
 						ControlRigAsset)
 					{

@@ -9,7 +9,7 @@
 #include "RigDependencyGraph/RigDependencyGraph.h"
 #include "Templates/Casts.h"
 #include "UObject/UnrealNames.h"
-#include "Editor/SRigHierarchyTreeView.h"
+#include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/Nodes/RigVMLibraryNode.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
@@ -108,7 +108,7 @@ void URigDependencyGraphNode::SetupRigDependencyNode(const FNodeId& InNodeId)
 		{
 			if (const FRigVMExternalVariableDef* Variable = GetExternalVariable())
 			{
-				NodeTitle = FText::FromString(Variable->Name.ToString());
+				NodeTitle = FText::FromString(Variable->GetName().ToString());
 			}
 			NodeBodyColor = FControlRigEditorStyle::Get().GetColor(TEXT("ControlRig.DependencyGraph.Colors.Variable"));
 			NodeTooltip = NodeTitle;

@@ -20,6 +20,9 @@
 #include "LandscapeComponent.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Editor/ObjectPositioning.h"
+#include "Elements/Framework/TypedElementRegistry.h"
+#include "Elements/Interfaces/TypedElementWorldInterface.h"
+#include "Elements/Framework/EngineElementsLibrary.h"
 
 namespace ActorPositioningLocals
 {
@@ -47,15 +50,46 @@ namespace ActorPositioningLocals
 
 		return ResultOut;
 	}
+
+	static void AddIgnoredActors(FCollisionQueryParams& OutParams, const TArray<AActor*>* IgnoreActors)
+	{
+		if (!IgnoreActors)
+		{
+			return;
+		}
+
+		UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
+		if (!Registry)
+		{
+			OutParams.AddIgnoredActors(*IgnoreActors);
+			return;
+		}
+
+		for (AActor* IgnoreActor : *IgnoreActors)
+		{
+			if (!IgnoreActor)
+			{
+				continue;
+			}
+
+			FTypedElementHandle Element = UEngineElementsLibrary::AcquireEditorActorElementHandle(IgnoreActor);
+			TTypedElement<ITypedElementWorldInterface> WorldElement = Registry->GetElement<ITypedElementWorldInterface>(Element);
+			if (WorldElement)
+			{
+				WorldElement.AddIgnoredElementToCollisionQueryParams(OutParams, true);
+			}
+			else
+			{
+				OutParams.AddIgnoredActor(IgnoreActor);
+			}
+		}
+	}
 }
 
 FActorPositionTraceResult FActorPositioning::TraceWorldForPositionWithDefault(const FViewportCursorLocation& Cursor, const FSceneView& View, const TArray<AActor*>* IgnoreActors)
 {
 	FCollisionQueryParams Param(SCENE_QUERY_STAT(DragDropTrace), true);
-	if (IgnoreActors)
-	{
-		Param.AddIgnoredActors(*IgnoreActors);
-	}
+	ActorPositioningLocals::AddIgnoredActors(Param, IgnoreActors);
 
 	return ActorPositioningLocals::ConvertToActorPositionTraceResult(
 		UE::Positioning::TraceWorldForPositionWithDefault(Cursor, View, IgnoreActors ? &Param : nullptr));
@@ -64,10 +98,7 @@ FActorPositionTraceResult FActorPositioning::TraceWorldForPositionWithDefault(co
 FActorPositionTraceResult FActorPositioning::TraceWorldForPosition(const FViewportCursorLocation& Cursor, const FSceneView& View, const TArray<AActor*>* IgnoreActors)
 {
 	FCollisionQueryParams Param(SCENE_QUERY_STAT(DragDropTrace), true);
-	if (IgnoreActors)
-	{
-		Param.AddIgnoredActors(*IgnoreActors);
-	}
+	ActorPositioningLocals::AddIgnoredActors(Param, IgnoreActors);
 
 	return ActorPositioningLocals::ConvertToActorPositionTraceResult(
 		UE::Positioning::TraceWorldForPosition(Cursor, View, IgnoreActors ? &Param : nullptr));
@@ -76,10 +107,7 @@ FActorPositionTraceResult FActorPositioning::TraceWorldForPosition(const FViewpo
 FActorPositionTraceResult FActorPositioning::TraceWorldForPosition(const UWorld& InWorld, const FSceneView& InSceneView, const FVector& RayStart, const FVector& RayEnd, const TArray<AActor*>* IgnoreActors)
 {
 	FCollisionQueryParams Param(SCENE_QUERY_STAT(DragDropTrace), true);
-	if (IgnoreActors)
-	{
-		Param.AddIgnoredActors(*IgnoreActors);
-	}
+	ActorPositioningLocals::AddIgnoredActors(Param, IgnoreActors);
 
 	return ActorPositioningLocals::ConvertToActorPositionTraceResult(
 		UE::Positioning::TraceWorldForPosition(InWorld, InSceneView, RayStart, RayEnd, IgnoreActors ? &Param : nullptr));
@@ -156,6 +184,11 @@ FTransform FActorPositioning::GetSurfaceAlignedTransform(const FPositioningData&
 	if (Data.ActorFactory)
 	{
 		RotatorQuat = Data.ActorFactory->AlignObjectToSurfaceNormal(Data.SurfaceNormal, RotatorQuat);
+	}
+	else
+	{
+		// Try to find a default alignment if we don't have a factory.
+		RotatorQuat = FindActorAlignmentRotation(RotatorQuat, FVector::UpVector, Data.SurfaceNormal);
 	}
 
 	// Choose the largest location offset of the various options (global viewport settings, collision, factory offset)

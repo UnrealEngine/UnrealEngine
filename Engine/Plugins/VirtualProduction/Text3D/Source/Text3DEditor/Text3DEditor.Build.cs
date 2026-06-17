@@ -7,6 +7,8 @@ public class Text3DEditor : ModuleRules
 {
 	public Text3DEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"AssetDefinition",
 			"Core",

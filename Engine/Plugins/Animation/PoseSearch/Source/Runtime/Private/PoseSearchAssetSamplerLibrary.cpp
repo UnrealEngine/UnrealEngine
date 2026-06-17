@@ -10,48 +10,76 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchAssetSamplerLibrary)
 
-FPoseSearchAssetSamplerPose UPoseSearchAssetSamplerLibrary::SamplePose(const UAnimInstance* AnimInstance, const FPoseSearchAssetSamplerInput Input)
+FPoseSearchAssetSamplerPose UPoseSearchAssetSamplerLibrary::SamplePose(const FPoseSearchAssetSamplerInput Input, const UAnimInstance* AnimInstance)
 {
-	FPoseSearchAssetSamplerPose AssetSamplerPose;
 	using namespace UE::PoseSearch;
 	if (!Input.Animation)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::SamplePose invalid Input.Animation"));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchAssetSamplerLibrary::SamplePose invalid Input.Animation");
+		return FPoseSearchAssetSamplerPose();
 	}
-	else if (!AnimInstance)
+	
+	if (Input.bMirrored && !Input.MirrorDataTable)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::SamplePose invalid AnimInstance"));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchAssetSamplerLibrary::SamplePose unable to mirror the pose from %ls at time %f because of invalid MirrorDataTable", *Input.Animation->GetName(), Input.AnimationTime);
+		return FPoseSearchAssetSamplerPose();
 	}
-	else if (Input.bMirrored && !Input.MirrorDataTable)
+
+	if (AnimInstance)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::SamplePose unable to mirror the pose from %s at time %f because of invalid MirrorDataTable"), *Input.Animation->GetName(), Input.AnimationTime);
+		return SamplePose(AnimInstance->GetRequiredBonesOnAnyThread(), Input);
 	}
-	else
+	
+	const USkeleton* Skeleton = Input.Animation->GetSkeleton();
+	TArray<uint16> BoneIndices;
+
+	const int32 NumBones = Skeleton->GetReferenceSkeleton().GetNum();
+	BoneIndices.SetNum(NumBones);
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
 	{
-		const FBoneContainer& BoneContainer = AnimInstance->GetRequiredBonesOnAnyThread();
-
-		FMemMark Mark(FMemStack::Get());
-
-		bool bPreProcessRootTransform = true;
-		const FAnimationAssetSampler Sampler(Input.Animation, Input.RootTransformOrigin, Input.BlendParameters, Input.RootTransformSamplingRate, bPreProcessRootTransform);
-
-		FBlendedCurve Curve;
-		FCompactPose Pose;
-		Pose.SetBoneContainer(&BoneContainer);
-
-		Sampler.ExtractPose(Input.AnimationTime, Pose, Curve);
-		AssetSamplerPose.RootTransform = Sampler.ExtractRootTransform(Input.AnimationTime);
-
-		if (Input.bMirrored)
-		{
-			const FMirrorDataCache MirrorDataCache(Input.MirrorDataTable, BoneContainer);
-			MirrorDataCache.MirrorPose(Pose);
-			AssetSamplerPose.RootTransform = MirrorDataCache.MirrorTransform(AssetSamplerPose.RootTransform);
-		}
-
-		AssetSamplerPose.Pose.CopyBonesFrom(Pose);
-		AssetSamplerPose.ComponentSpacePose.InitPose(AssetSamplerPose.Pose);
+		BoneIndices[BoneIndex] = BoneIndex;
 	}
+
+	FBoneContainer BoneContainer;
+	BoneContainer.InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *Skeleton);
+
+	return SamplePose(BoneContainer, Input);
+}
+
+FPoseSearchAssetSamplerPose UPoseSearchAssetSamplerLibrary::SamplePose(const FBoneContainer& BoneContainer, const FPoseSearchAssetSamplerInput Input)
+{
+	using namespace UE::PoseSearch;
+
+	FMemMark Mark(FMemStack::Get());
+
+	// @todo: should we expose those parameters?
+	constexpr bool bPreProcessRootTransform = true;
+	constexpr bool bEnforceCompressedDataSampling = false;
+	constexpr bool bUseRAWData = false;
+
+	const FAnimationAssetSampler Sampler(Input.Animation, Input.RootTransformOrigin, Input.BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, bPreProcessRootTransform, bEnforceCompressedDataSampling);
+
+	FPoseSearchAssetSamplerPose AssetSamplerPose;
+	AssetSamplerPose.BoneContainer = BoneContainer;
+	AssetSamplerPose.BoneContainer.SetUseRAWData(bUseRAWData);
+
+	FBlendedCurve Curve;
+	FCompactPose Pose;
+	Pose.SetBoneContainer(&AssetSamplerPose.BoneContainer);
+	Sampler.ExtractPose(Input.AnimationTime, Pose, Curve);
+	AssetSamplerPose.RootTransform = Sampler.ExtractRootTransform(Input.AnimationTime);
+
+	if (Input.bMirrored)
+	{
+		const FMirrorDataCache MirrorDataCache(Input.MirrorDataTable, AssetSamplerPose.BoneContainer);
+		MirrorDataCache.MirrorPose(Pose);
+		AssetSamplerPose.RootTransform = MirrorDataCache.MirrorTransform(AssetSamplerPose.RootTransform);
+	}
+
+	AssetSamplerPose.Pose.CopyBonesFrom(Pose);
+	AssetSamplerPose.ComponentSpacePose.InitPose(AssetSamplerPose.Pose);
+	check(AssetSamplerPose.ComponentSpacePose.GetPose().IsValid());
+
 	return AssetSamplerPose;
 }
 
@@ -64,7 +92,7 @@ FTransform UPoseSearchAssetSamplerLibrary::GetTransformByName(UPARAM(ref) FPoseS
 {
 	if (!AssetSamplerPose.Pose.IsValid())
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::GetTransformByName invalid AssetSamplerPose.Pose"));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchAssetSamplerLibrary::GetTransformByName invalid AssetSamplerPose.Pose");
 		return FTransform::Identity;
 	}
 
@@ -76,14 +104,14 @@ FTransform UPoseSearchAssetSamplerLibrary::GetTransformByName(UPARAM(ref) FPoseS
 	BoneReference.Initialize(Skeleton);
 	if (!BoneReference.HasValidSetup())
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::GetTransformByName invalid BoneName %s for Skeleton %s"), *BoneName.ToString(), *GetNameSafe(Skeleton));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchAssetSamplerLibrary::GetTransformByName invalid BoneName %ls for Skeleton %ls", *BoneName.ToString(), *GetNameSafe(Skeleton));
 		return FTransform::Identity;
 	}
 
 	const FCompactPoseBoneIndex CompactPoseBoneIndex = BoneContainer.GetCompactPoseIndexFromSkeletonPoseIndex(FSkeletonPoseBoneIndex(BoneReference.BoneIndex));
 	if (!CompactPoseBoneIndex.IsValid())
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::GetTransformByName invalid FCompactPoseBoneIndex for BoneName %s for Skeleton %s"), *BoneName.ToString(), *GetNameSafe(Skeleton));
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchAssetSamplerLibrary::GetTransformByName invalid FCompactPoseBoneIndex for BoneName %ls for Skeleton %ls", *BoneName.ToString(), *GetNameSafe(Skeleton));
 		return FTransform::Identity;
 	}
 

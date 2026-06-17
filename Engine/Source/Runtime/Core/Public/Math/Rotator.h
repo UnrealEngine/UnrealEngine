@@ -64,7 +64,6 @@ public:
 		if (ContainsNaN())
 		{
 			logOrEnsureNanError(TEXT("TRotator contains NaN: %s"), *ToString());
-			*const_cast<TRotator<T>*>(this) = ZeroRotator;
 		}
 	}
 
@@ -73,7 +72,6 @@ public:
 		if (ContainsNaN())
 		{
 			logOrEnsureNanError(TEXT("%s: TRotator contains NaN: %s"), Message, *ToString());
-			*const_cast<TRotator<T>*>(this) = ZeroRotator;
 		}
 	}
 #else
@@ -826,10 +824,10 @@ inline FString TRotator<T>::ToCompactString() const
 {
 	if( IsNearlyZero() )
 	{
-		return FString(TEXT("R(0)"));
+		return FString("R(0)");
 	}
 
-	FString ReturnString(TEXT("R("));
+	FString ReturnString("R(");
 	bool bIsEmptyString = true;
 	if( !FMath::IsNearlyZero(Pitch) )
 	{
@@ -840,7 +838,7 @@ inline FString TRotator<T>::ToCompactString() const
 	{
 		if( !bIsEmptyString )
 		{
-			ReturnString += FString(TEXT(", "));
+			ReturnString += FString(", ");
 		}
 		ReturnString += FString::Printf(TEXT("Y=%.2f"), Yaw);
 		bIsEmptyString = false;
@@ -849,12 +847,12 @@ inline FString TRotator<T>::ToCompactString() const
 	{
 		if( !bIsEmptyString )
 		{
-			ReturnString += FString(TEXT(", "));
+			ReturnString += FString(", ");
 		}
 		ReturnString += FString::Printf(TEXT("R=%.2f"), Roll);
 		bIsEmptyString = false;
 	}
-	ReturnString += FString(TEXT(")"));
+	ReturnString += FString(")");
 	return ReturnString;
 }
 

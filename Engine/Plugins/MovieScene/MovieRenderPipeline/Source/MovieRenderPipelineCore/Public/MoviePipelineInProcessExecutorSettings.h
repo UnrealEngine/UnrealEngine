@@ -19,7 +19,10 @@ public:
 		: Super()
 	{
 		bCloseEditor = false;
-		AdditionalCommandLineArguments = TEXT("-NoLoadingScreen -FixedSeed -log -Unattended -MRQInstance -deterministicaudio -audiomixer");
+		// -AudioCallbackBufferFrameSize/-AudioNumBuffersToEnqueue: match the buffer config that PIE applies to its
+		// per-world NRT device (LevelEditorPlaySettings::bUseNonRealtimeAudioDevice path passes
+		// BufferSizeOverride=32, NumBuffersOverride=2 in PlayLevel.cpp).
+		AdditionalCommandLineArguments = TEXT("-NoLoadingScreen -FixedSeed -log -Unattended -MRQInstance -deterministicaudio -audiomixer -AudioCallbackBufferFrameSize=32 -AudioNumBuffersToEnqueue=2");
 		InitialDelayFrameCount = 0;
 
 		// Find all arguments from the command line and set them as the InheritedCommandLineArguments.

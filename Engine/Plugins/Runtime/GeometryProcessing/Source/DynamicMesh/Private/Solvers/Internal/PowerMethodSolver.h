@@ -88,9 +88,7 @@ public:
 	{
 	}
 
-	virtual ~FPowerMethod() 
-	{
-	}
+	virtual ~FPowerMethod() = default; 
 	
 	/**
 	 * Compute the eigen pair corresponding to the largest (smallest) eigenvalue.
@@ -231,9 +229,7 @@ public:
 		CreateSparseMatrixOperator(InMatrixB, InHintsB, OpMatrixB.GetValue());
 	}
 
-	virtual ~FSparsePowerMethod()
-	{
-	}
+	virtual ~FSparsePowerMethod() = default;
 
     /** 
      * Convenience method to set up the Product(), Factorize() and Rows() TFunctions for the MatrixOperator.

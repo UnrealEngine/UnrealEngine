@@ -7,10 +7,10 @@
 
 #if WITH_EDITOR	
 #include "Engine/ExternalAssetDependencyGatherer.h"
-REGISTER_ASSETDEPENDENCY_GATHERER(FExternalAssetDependencyGatherer, UAnimNextSharedVariables);
+REGISTER_ASSETDEPENDENCY_GATHERER(FExternalAssetDependencyGatherer, UUAFSharedVariables);
 #endif // WITH_EDITOR
 
-UAnimNextSharedVariables::UAnimNextSharedVariables(const FObjectInitializer& ObjectInitializer)
+UUAFSharedVariables::UUAFSharedVariables(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	ExtendedExecuteContext.SetContextPublicDataStruct(FAnimNextExecuteContext::StaticStruct());

@@ -136,6 +136,8 @@ void SCurveEditorTree::Construct(const FArguments& InArgs, TSharedPtr<FCurveEdit
 	CurveEditor->GetTree()->Events.OnSelectionChanged.AddSP(this, &SCurveEditorTree::RefreshTreeWidgetSelection);
 
 	CurveEditor->GetTree()->GetToggleExpansionState().AddSP(this, &SCurveEditorTree::ToggleExpansionState);
+	CurveEditor->GetTree()->GetOnExpandAllNodes().AddSP(this, &SCurveEditorTree::ExpandAllNodes);
+	CurveEditor->GetTree()->GetOnCollapseAllNodes().AddSP(this, &SCurveEditorTree::CollapseAllNodes);
 }
 
 void SCurveEditorTree::RefreshTree()
@@ -252,8 +254,15 @@ void SCurveEditorTree::RefreshTreeWidgetSelection()
 		{
 			if (CurveEditorTreeSelectionEntry.Value != ECurveEditorTreeSelectionState::None)
 			{
-				NewTreeWidgetSelection.Add(CurveEditorTreeSelectionEntry.Key);
-				CurrentTreeWidgetSelection.RemoveSwap(CurveEditorTreeSelectionEntry.Key);
+				const FCurveEditorTreeItemID VisibleSelectionItem = STreeView<FCurveEditorTreeItemID>::IsItemVisible(CurveEditorTreeSelectionEntry.Key)
+					? CurveEditorTreeSelectionEntry.Key
+					: FindVisibleSelectionProxy(CurveEditorTreeSelectionEntry.Key);
+
+				if (VisibleSelectionItem.IsValid())
+				{
+					NewTreeWidgetSelection.AddUnique(VisibleSelectionItem);
+					CurrentTreeWidgetSelection.RemoveSwap(VisibleSelectionItem);
+				}
 			}
 		}
 
@@ -295,6 +304,22 @@ void SCurveEditorTree::ToggleExpansionState(bool bRecursive)
 				SetItemExpansion(RootItemID, bExpand);
 			}
 		}	
+	}
+}
+
+void SCurveEditorTree::ExpandAllNodes()
+{
+	for (const FCurveEditorTreeItemID& RootItemID : CurveEditor->GetRootTreeItems())
+	{
+		SetItemExpansionRecursive(RootItemID, true);
+	}
+}
+
+void SCurveEditorTree::CollapseAllNodes()
+{
+	for (const FCurveEditorTreeItemID& RootItemID : CurveEditor->GetRootTreeItems())
+	{
+		SetItemExpansionRecursive(RootItemID, false);
 	}
 }
 
@@ -361,4 +386,22 @@ void SCurveEditorTree::SetItemExpansionRecursive(FCurveEditorTreeItemID Model, b
 			}
 		}
 	}
+}
+
+FCurveEditorTreeItemID SCurveEditorTree::FindVisibleSelectionProxy(const FCurveEditorTreeItemID InItemID) const
+{
+	const FCurveEditorTree& CurveEditorTree = *CurveEditor->GetTree();
+
+	const FCurveEditorTreeItem* TreeItem = CurveEditorTree.FindItem(InItemID);
+	while (TreeItem)
+	{
+		if (IsItemVisible(TreeItem->GetID()))
+		{
+			return TreeItem->GetID();
+		}
+
+		TreeItem = CurveEditorTree.FindItem(TreeItem->GetParentID());
+	}
+
+	return FCurveEditorTreeItemID::Invalid();
 }

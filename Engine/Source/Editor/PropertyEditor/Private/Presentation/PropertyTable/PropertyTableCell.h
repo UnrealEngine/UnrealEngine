@@ -19,7 +19,7 @@ public:
 
 	FPropertyTableCell( const TSharedRef< class IPropertyTableColumn >& InColumn, const TSharedRef< class IPropertyTableRow >& InRow );
 
-	virtual ~FPropertyTableCell() {}
+	virtual ~FPropertyTableCell() = default;
 
 	virtual void Refresh() override;
 

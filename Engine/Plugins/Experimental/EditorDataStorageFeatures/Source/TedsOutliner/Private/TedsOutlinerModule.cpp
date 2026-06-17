@@ -2,19 +2,25 @@
 
 #include "TedsOutlinerModule.h"
 
+#include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "LevelEditor.h"
+#include "SceneOutlinerHelpers.h"
 #include "SceneOutlinerPublicTypes.h"
 #include "TedsOutlinerMode.h"
+#include "TedsOutlinerFilter.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "WorkspaceMenuStructure.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
-#include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
-#include "Columns/TedsActorComponentCompatibilityColumns.h"
+#include "Columns/TedsActorWorldPartitionColumns.h"
 #include "Columns/TedsActorMobilityColumns.h"
+#include "Columns/TedsActorSocketColumns.h"
+#include "Columns/TedsActorUncachedLightsColumns.h"
+#include "WorldPartition/WorldPartition.h"
 #include "TedsAlertColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -22,10 +28,13 @@
 #include "Modules/ModuleManager.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
+#include "Layers/Columns/LayersColumns.h"
+#include "Factories/TedsEditorHierarchyFactory.h"
+#include "Editor.h"
+#include "ActorDesc/TedsActorDescColumns.h"
+#include "TedsOutlinerHelpers.h"
+#include "Operations/DragAndDrop/RegisterDropOperations.h"
 #include "Widgets/Docking/SDockTab.h"
-
-#include "Engine/DirectionalLight.h"
-#include "Engine/StaticMeshActor.h"
 
 #define LOCTEXT_NAMESPACE "TedsOutlinerModule"
 
@@ -34,6 +43,7 @@ namespace UE::Editor::Outliner
 	namespace Private
 	{
 		static bool bUseNewRevisionControlWidgets = false;
+		static bool bUseFavoritesWidgets = false;
 	} // namespace Private
 
 	void RefreshLevelEditorTedsOutliner(bool bAlwaysInvoke)
@@ -43,7 +53,7 @@ namespace UE::Editor::Outliner
 		FName TabId = TedsOutlinerModule.GetTedsOutlinerTabName();
 
 		TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
-		if(bAlwaysInvoke || LevelEditorTabManager->FindExistingLiveTab(TabId))
+		if(LevelEditorTabManager.IsValid() && (bAlwaysInvoke || LevelEditorTabManager->FindExistingLiveTab(TabId)))
 		{
 			LevelEditorTabManager->TryInvokeTab(TabId);
 		}
@@ -57,6 +67,15 @@ namespace UE::Editor::Outliner
 		{
 			RefreshLevelEditorTedsOutliner(false);
 		}));
+
+	static FAutoConsoleVariableRef CVarUseFavoritesWidgets(
+		TEXT("UnifiedFavorites.LevelEditorOutliner.Widget"),
+		Private::bUseFavoritesWidgets,
+		TEXT("Use unified favorites in the Level Editor Outliner (requires TEDS-Outliner to be enabled)")
+		, FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+			{
+				RefreshLevelEditorTedsOutliner(false);
+			}));
 
 	// CVar to summon the TEDS-Outliner as a separate tab
 	static FAutoConsoleCommand OpenTableViewerConsoleCommand(
@@ -85,19 +104,21 @@ TSharedRef<ISceneOutliner> FTedsOutlinerModule::CreateTedsOutliner(const FSceneO
 		
 		return new FTedsOutlinerMode(InitTedsOptions);
 	});
-
+	
 	// Add the custom column that displays row handles
 	if (InInitTedsOptions.bShowRowHandleColumn)
 	{
+		// Explicitly set the priority Index to one less than the Label Priority (10) since we cannot use priority groups (not
+		// passed in as a TEDS Column), and we want it to appear after high-priority icon columns but before the Label Column.
+		constexpr int RowHandleColumnPriorityIndex = 9;
+		
 		InitOptions.ColumnMap.Add(FSceneOutlinerRowHandleColumn::GetID(),
-			FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 2,
+			FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Invisible, RowHandleColumnPriorityIndex,
 				FCreateSceneOutlinerColumn::CreateLambda([](ISceneOutliner& InSceneOutliner)
 				{
 					return MakeShareable(new FSceneOutlinerRowHandleColumn(InSceneOutliner));
 				})));
 	}
-	
-	InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Label(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 10));
 	
 	TSharedRef<ISceneOutliner> TedsOutlinerShared = SNew(SSceneOutliner, InitOptions);
 	
@@ -110,46 +131,104 @@ void FTedsOutlinerModule::StartupModule()
 
 	TedsOutlinerTabName = TEXT("LevelEditorTedsOutliner");
 	RegisterLevelEditorTedsOutlinerTab();
+
+	auto OnDataStorage = [this]
+	{
+		Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (Storage)
+		{
+			Operations::RegisterDropOperations(*Storage);
+		}
+	};
+	
+	if (AreEditorDataStorageFeaturesEnabled())
+	{
+		OnDataStorage();
+	}
+	else
+	{
+		TedsInitializedHandle = OnEditorDataStorageFeaturesEnabled().AddLambda(OnDataStorage);
+	}
+
+	// Register generic (non-SceneGraph) drop operations on the TEDS Outliner once the editor is up.
+	// SceneGraph-specific drop ops live in EntityEditor and are registered there separately when EntityFramework is enabled.
+	EditorInitializedHandle = FEditorDelegates::OnEditorInitialized.AddLambda([this](double)
+	{
+		using namespace UE::Editor::DataStorage;
+		if (AreEditorDataStorageFeaturesEnabled() && Storage)
+		{
+			Operations::RegisterDropOperations(*Storage);
+		}
+	});
 }
 
 void FTedsOutlinerModule::ShutdownModule()
 {
+	OnEditorDataStorageFeaturesEnabled().Remove(TedsInitializedHandle);
+	FEditorDelegates::OnEditorInitialized.Remove(EditorInitializedHandle);
 	UnregisterLevelEditorTedsOutlinerTab();
 	IModuleInterface::ShutdownModule();
 }
 
-UE::Editor::DataStorage::FQueryDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerColumnQueryDescription()
+FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerColumnDescription()
 {
-	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Columns;
-	Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	using EColumnPriorityGroup = FTedsOutlinerColumnParams::EColumnPriorityGroup;
 		
-	using namespace DataStorage::Queries;
+	TArray<TWeakObjectPtr<const UScriptStruct>> OutColumns({
+		FVisibleInEditorColumn::StaticStruct(),
+		FTedsPrimaryPackageObjectTag::StaticStruct(),
+		FEditorDataStorageWorldPartitionPinnedColumn::StaticStruct(),
+		FTypedElementClassTypeInfoColumn::StaticStruct(),
+		FWorldPartitionDataLayerColumn::StaticStruct(),
+		FWorldPartitionSubPackageColumn::StaticStruct(),
+		FWorldPartitionContentBundleColumn::StaticStruct(),
+		FLevelColumn::StaticStruct(), // PackageShortName
+		FTedsActorMobilityColumn::StaticStruct(),
+		FEditorDataStorageActorLayersColumn::StaticStruct(),
+		FTedsActorSocketColumn::StaticStruct(),
+		FUObjectIdNameColumn::StaticStruct(),
+		FTedsActorUncachedLightsTag::StaticStruct(),
+		FAlertColumn::StaticStruct(),
+		FChildAlertColumn::StaticStruct()});
 
-	static FQueryDescription ColumnQuery = 
-		Select()
-			.ReadOnly<FTypedElementClassTypeInfoColumn,
-					  FAlertColumn, 
-					  FChildAlertColumn,
-					  FUObjectIdNameColumn,
-					  FTedsActorMobilityColumn,
-					  FLevelColumn,
-					  FVisibleInEditorColumn>()
-		.Compile();
+	if (CVarUseFavoritesWidgets->GetBool())
+	{
+		OutColumns.Add(FFavoriteTag::StaticStruct());
+	}
 
-	// Query to also include revision control info
-	static FQueryDescription RevisionControlQuery = 
-		Select()
-			.ReadOnly<FTypedElementClassTypeInfoColumn,  
-					  FTypedElementPackageReference, 
-					  FAlertColumn, 
-					  FUObjectIdNameColumn,
-					  FTedsActorMobilityColumn,
-					  FLevelColumn,
-					  FVisibleInEditorColumn>()
-		.Compile();
+	if (CVarUseNewRevisionControlWidgets->GetBool())
+	{
+		OutColumns.Add(FTypedElementPackageReference::StaticStruct());
+		if (Storage)
+		{
+			Helpers::AddTedsColumnMappingToOutlinerColumn(Storage, FTypedElementPackageReference::StaticStruct(),
+				FSceneOutlinerBuiltInColumnTypes::SourceControl());
+		}
+	}
+	else if(Storage)
+	{
+		Helpers::RemoveTedsColumnMappingToOutlinerColumn(Storage, FTypedElementPackageReference::StaticStruct());
+	}
 
-	return Private::bUseNewRevisionControlWidgets ? RevisionControlQuery : ColumnQuery;
+	TMap<TWeakObjectPtr<const UScriptStruct>, FTedsOutlinerColumnParams> OutColumnParams
+	{
+		{FVisibleInEditorColumn::StaticStruct(), FTedsOutlinerColumnParams(EColumnPriorityGroup::Left)},
+		{FTedsPrimaryPackageObjectTag::StaticStruct(), FTedsOutlinerColumnParams(EColumnPriorityGroup::Left)},
+		{FWorldPartitionPinnedColumn::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible, EColumnPriorityGroup::Left)},
+		{FWorldPartitionDataLayerColumn::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible)},
+		{FWorldPartitionSubPackageColumn::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible)},
+		{FWorldPartitionContentBundleColumn::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible)},
+		{FLevelColumn::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible)},
+		{FTedsActorMobilityColumn::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible)},
+		{FEditorDataStorageActorLayersColumn::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible)},
+		{FTedsActorSocketColumn::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible)},
+		{FUObjectIdNameColumn::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible)},
+		{FTedsActorUncachedLightsTag::StaticStruct(), FTedsOutlinerColumnParams(ESceneOutlinerColumnVisibility::Invisible)},
+		{FTypedElementPackageReference::StaticStruct(), FTedsOutlinerColumnParams(EColumnPriorityGroup::Right)}
+	};
+	
+	return FTedsOutlinerColumnDescription(OutColumns, OutColumnParams);
 }
 
 TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
@@ -160,63 +239,43 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 		.Text(LOCTEXT("TEDSPluginNotEnabledText", "You need to enable the Typed Element Data Storage plugin to see the table viewer!"));
 	}
 
-	using namespace DataStorage::Queries;
+	Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 
-	// The Outliner is populated with Actors and Entities
-	DataStorage::FQueryDescription OutlinerQueryDescription =
-		Select()
-		.Where()
-			.All<FTypedElementClassTypeInfoColumn>() // TEDS-Outliner TODO: Currently looking at all entries with type info in TEDS
-		.Compile();
+	if (Storage && StorageUi)
+	{
+		const RowHandle WidgetPurposeRow = StorageUi->FindPurpose(
+				IUiProvider::FPurposeInfo("LevelEditor", "SceneOutliner", "TedsOutliner").GeneratePurposeID());
 
-	FSceneOutlinerInitializationOptions InitOptions;
-	InitOptions.bShowHeaderRow = true;
-	InitOptions.FilterBarOptions.bHasFilterBar = true;
-	InitOptions.bShowTransient = true;
-	InitOptions.OutlinerIdentifier = "TEDSOutliner";
+		IUiProvider::FWidgetConstructorPtr OutSceneOutlinerConstructorPtr;
 
-	FTedsOutlinerParams Params(nullptr);
-	Params.QueryDescription = OutlinerQueryDescription;
-	Params.ColumnQueryDescription = GetLevelEditorTedsOutlinerColumnQueryDescription();
+		auto AssignWidgetToColumn = [&OutSceneOutlinerConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+			{
+				OutSceneOutlinerConstructorPtr = MoveTemp(WidgetConstructor);
+				return false;
+			};
 
-	Params.ClassFilters.Add(AActor::StaticClass());
-	Params.ClassFilters.Add(AStaticMeshActor::StaticClass());
-	Params.ClassFilters.Add(ADirectionalLight::StaticClass());
-	
-	// Example ways to create filters using query descriptions and functions
-	// Note QueryDescriptions should always be used over QueryFunctions when possible as they are more performant
-	Params.Filters.Emplace(
-		"ActorComponents", 
-		LOCTEXT("ActorFilterDisplayName", "Actor Components"), 
-		LOCTEXT("ActorFilterToolTip", "Filters for actor components"), 
-		"ClassIcon.Actor", 
-		nullptr,
-		Storage->RegisterQuery(
-			Select()
-			.Where()
-				.All<FActorComponentTypeTag>()
-			.Compile()));
-
-	// TODO: Make it possible to set EFunctionCallConfig::VerifyColumns in BuildQueryFunction as we will usually want to exclude rows that 
-	// don't have the columns we want to filter (MobilityColumn=Static will only filter on columns that have the Mobility Column and
-	// return true for rows that don't have that column), perhaps add it to EFilterOptions?
-	Params.Filters.Emplace(
-		"Static",
-		LOCTEXT("StaticFilterDisplayName", "Static"), 
-		LOCTEXT("StaticFilterToolTip", "Filter for Static Actors"),
-		FName(), 
-		nullptr,
-		[](TQueryContext<SingleRowInfo> Context, const FTedsActorMobilityColumn& MobilityColumn)
+		StorageUi->CreateWidgetConstructors(WidgetPurposeRow, FMetaDataView(), AssignWidgetToColumn);
+		if (OutSceneOutlinerConstructorPtr)
 		{
-			return MobilityColumn.Mobility == EComponentMobility::Static;
-		});
-		
-	// Empty selection set name is currently the level editor
-	Params.SelectionSetOverride = FName();
+			const FName NamePurposeTableName = TEXT("Editor_WidgetTable");
+			
+			if (RowHandle RowHandle = Storage->AddRow(Storage->FindTable(NamePurposeTableName));
+				Storage->IsRowAvailable(RowHandle))
+			{
+				DataStorage::FMetaData OutlinerMetaData;
+				OutlinerMetaData.AddImmutableData(TEXT("OutlinerIdentifier"), TedsOutlinerTabName.ToString());
+
+				if (const TSharedPtr<SWidget> OutlinerWidget =
+					StorageUi->ConstructWidget(RowHandle, *OutSceneOutlinerConstructorPtr, FGenericMetaDataView(OutlinerMetaData)))
+				{
+					return OutlinerWidget.ToSharedRef();
+				}
+			}
+		}
+	}
 	
-	TSharedRef<ISceneOutliner> TEDSOutlinerShared = CreateTedsOutliner(InitOptions, Params);
-	
-	return TEDSOutlinerShared;
+	return SNullWidget::NullWidget;
 }
 
 TSharedRef<SDockTab> FTedsOutlinerModule::OpenLevelEditorTedsOutliner(const FSpawnTabArgs& SpawnTabArgs)
@@ -240,7 +299,7 @@ void FTedsOutlinerModule::RegisterLevelEditorTedsOutlinerTab()
 		TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
 
 		LevelEditorTabManager->RegisterTabSpawner(TedsOutlinerTabName, FOnSpawnTab::CreateRaw(this, &FTedsOutlinerModule::OpenLevelEditorTedsOutliner))
-		.SetDisplayName(LOCTEXT("TedsTableVIewerTitle", "Table Viewer (Experimental)"))
+		.SetDisplayName(LOCTEXT("TedsOutlinerTabName", "Data-Driven Outliner (Experimental)"))
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorOutlinerCategory())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"))
 		.SetAutoGenerateMenuEntry(false); // This can only be summoned from the Cvar now
@@ -259,7 +318,128 @@ FName FTedsOutlinerModule::GetTedsOutlinerTabName()
 {
 	return TedsOutlinerTabName;
 }
-} // namsepace UE::Editor::Outliner
+
+FTedsSceneOutlinerWorldFilter::FTedsSceneOutlinerWorldFilter(const FName& InFilterName, const TWeakObjectPtr<UWorld>& InSpecifiedWorldToDisplay)
+		: FTedsOutlinerFilter(
+          	InFilterName,
+          	FText(), 
+          	Queries::BuildConstQueryFunction<bool>(
+				[this](TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns)
+				{
+					QueryFunction(Context, Result, WorldColumns);
+				}),
+          	false)
+		, SpecifiedWorldToDisplay(InSpecifiedWorldToDisplay)
+{
+	BuildWorldFilter();
+	if (GEditor)
+	{
+		GEditor->OnLevelActorListChanged().AddRaw(this, &FTedsSceneOutlinerWorldFilter::BuildWorldFilter);
+	}
+}
+
+FTedsSceneOutlinerWorldFilter::~FTedsSceneOutlinerWorldFilter()
+{
+	if (GEditor)
+	{
+		GEditor->OnLevelActorListChanged().RemoveAll(this);
+	}
+}
+
+void FTedsSceneOutlinerWorldFilter::BuildWorldFilter()
+{
+	if (TedsOutlinerImpl.IsValid())
+	{
+		// Store a temporary World Ptr so we can check if the newly chosen world is the same as
+		// the previous, if so, we don't have to regenerate anything since nothing changed
+		TWeakObjectPtr<UWorld> TempWorld;
+		SceneOutliner::FSceneOutlinerHelpers::ChooseRepresentingWorld(TempWorld, SpecifiedWorldToDisplay, UserChosenWorld);
+		if (TempWorld.IsValid() && TempWorld != RepresentingWorld)
+		{
+			RepresentingWorld = TempWorld;
+
+			if (const TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
+			{
+				if (ICoreProvider* Storage = TedsOutlinerImplPin->GetStorage())
+				{
+					Storage->AddColumn(TedsOutlinerImplPin->GetOutlinerRowHandle(), FTypedElementWorldColumn{ .World = RepresentingWorld });
+				}
+
+				// Drive World Partition column availability off the newly-represented world.
+				const UWorld* World = RepresentingWorld.Get();
+				const UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr;
+				const bool bIsPartitioned = WorldPartition != nullptr;
+
+				TArray<TWeakObjectPtr<const UScriptStruct>> WorldPartitionColumns = {
+					FWorldPartitionPinnedColumn::StaticStruct(),
+					FWorldPartitionDataLayerColumn::StaticStruct(),
+					FWorldPartitionSubPackageColumn::StaticStruct()
+				};
+
+				if (!bIsPartitioned || WorldPartition->IsContentBundleEnabled())
+				{
+					WorldPartitionColumns.Emplace(FWorldPartitionContentBundleColumn::StaticStruct());
+				}
+
+				const TArray<TWeakObjectPtr<const UScriptStruct>> LayersColumns = {
+					Layers::FActorLayersColumn::StaticStruct()
+				};
+
+				if (bIsPartitioned)
+				{
+					TedsOutlinerImplPin->IncludeExcludeColumns(/*Included*/ WorldPartitionColumns, /*Excluded*/ LayersColumns);
+				}
+				else
+				{
+					TedsOutlinerImplPin->IncludeExcludeColumns(/*Included*/ LayersColumns, /*Excluded*/ WorldPartitionColumns);
+				}
+
+				// Perform a FullRefresh here since the Outliner does this when Filters change but we have to do it manually
+				// since this filter isn't managed by the FilterBar.
+				TedsOutlinerImplPin->FullRefresh();
+			}
+		}
+	}
+}
+
+void FTedsSceneOutlinerWorldFilter::QueryFunction(TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns)
+{
+	// We always want this to be valid, so if not, find a new world to filter for
+	if (!RepresentingWorld.IsValid())
+	{
+		BuildWorldFilter();
+	}
+	
+	Context.ForEachRow([this, &Result](RowHandle Row, const FTypedElementWorldColumn& WorldColumn)
+		  {
+			  if (WorldColumn.World.IsValid() && RepresentingWorld.IsValid())
+			  {
+				  Result.Add(Row, WorldColumn.World.Get() == RepresentingWorld.Get());
+			  }
+			  else
+			  {
+				  Result.Add(Row, false);
+			  }
+		  }, WorldColumns);
+}
+
+void FTedsSceneOutlinerWorldFilter::SetUserChosenWorld(const TWeakObjectPtr<UWorld>& InWorld)
+{
+	UserChosenWorld = InWorld;
+	BuildWorldFilter();
+}
+
+TWeakObjectPtr<UWorld> FTedsSceneOutlinerWorldFilter::GetUserChosenWorld() const
+{
+	return UserChosenWorld;
+}
+
+	TWeakObjectPtr<UWorld> FTedsSceneOutlinerWorldFilter::GetRepresentingWorld() const
+{
+	return RepresentingWorld;
+}
+	
+} // namespace UE::Editor::Outliner
 
 IMPLEMENT_MODULE(UE::Editor::Outliner::FTedsOutlinerModule, TedsOutliner);
 

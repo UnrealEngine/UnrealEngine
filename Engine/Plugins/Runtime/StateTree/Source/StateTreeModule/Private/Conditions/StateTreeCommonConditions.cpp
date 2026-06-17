@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Conditions/StateTreeCommonConditions.h"
+
+#include "AITypes.h"
+#include "Conditions/StateTreeConditionHelpers.h"
 #include "StateTreeExecutionContext.h"
 #include "UObject/EnumProperty.h"
 #include "StateTreeNodeDescriptionHelpers.h"
@@ -11,43 +14,40 @@
 
 namespace UE::StateTree::Conditions
 {
-
-template<typename T>
-bool CompareNumbers(const T Left, const T Right, const EGenericAICheck Operator)
-{
-	switch (Operator)
+	// Deprecated
+	EComparisonOperator GenericAICheckToComparisonOperator(EGenericAICheck Operator)
 	{
-	case EGenericAICheck::Equal:
-		return Left == Right;
-		break;
-	case EGenericAICheck::NotEqual:
-		return Left != Right;
-		break;
-	case EGenericAICheck::Less:
-		return Left < Right;
-		break;
-	case EGenericAICheck::LessOrEqual:
-		return Left <= Right;
-		break;
-	case EGenericAICheck::Greater:
-		return Left > Right;
-		break;
-	case EGenericAICheck::GreaterOrEqual:
-		return Left >= Right;
-		break;
-	default:
-		ensureMsgf(false, TEXT("Unhandled operator %d"), Operator);
-		return false;
-		break;
+		switch (Operator)
+		{
+		case EGenericAICheck::Equal:
+			return EComparisonOperator::Equal;
+		case EGenericAICheck::NotEqual:
+			return EComparisonOperator::NotEqual;
+		case EGenericAICheck::Less:
+			return EComparisonOperator::Less;
+		case EGenericAICheck::LessOrEqual:
+			return EComparisonOperator::LessOrEqual;
+		case EGenericAICheck::Greater:
+			return EComparisonOperator::Greater;
+		case EGenericAICheck::GreaterOrEqual:
+			return EComparisonOperator::GreaterOrEqual;
+		default:
+			ensureMsgf(false, TEXT("Unhandled operator %d"), EnumToUnderlyingType(Operator));
+			return EComparisonOperator::Equal;
+		}
 	}
 }
-
-} // UE::StateTree::Conditions
-
 
 //----------------------------------------------------------------------//
 //  FStateTreeCompareIntCondition
 //----------------------------------------------------------------------//
+
+// Deprecated
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FStateTreeCompareIntCondition::FStateTreeCompareIntCondition(const EGenericAICheck InOperator, const EStateTreeCompare InInverts)
+	: FStateTreeCompareIntCondition(UE::StateTree::Conditions::GenericAICheckToComparisonOperator(InOperator), InInverts)
+{}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FStateTreeCompareIntCondition::TestCondition(FStateTreeExecutionContext& Context) const
 {
@@ -96,6 +96,14 @@ FText FStateTreeCompareIntCondition::GetDescription(const FGuid& ID, FStateTreeD
 //----------------------------------------------------------------------//
 //  FStateTreeCompareFloatCondition
 //----------------------------------------------------------------------//
+
+// Deprecated
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FStateTreeCompareFloatCondition::FStateTreeCompareFloatCondition(const EGenericAICheck InOperator, const EStateTreeCompare InInverts)
+	: FStateTreeCompareFloatCondition(UE::StateTree::Conditions::GenericAICheckToComparisonOperator(InOperator), InInverts)
+{
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FStateTreeCompareFloatCondition::TestCondition(FStateTreeExecutionContext& Context) const
 {
@@ -230,7 +238,7 @@ FText FStateTreeCompareEnumCondition::GetDescription(const FGuid& ID, FStateTree
 	FText RightValue = BindingLookup.GetBindingSourceDisplayName(FPropertyBindingPath(ID, GET_MEMBER_NAME_CHECKED(FInstanceDataType, Right)), Formatting);
 	if (RightValue.IsEmpty())
 	{
-		if (InstanceData->Left.Enum)
+		if (InstanceData->Right.Enum)
 		{
 			RightValue = InstanceData->Right.Enum->GetDisplayNameTextByValue(InstanceData->Right.Value);
 		}
@@ -301,6 +309,14 @@ void FStateTreeCompareEnumCondition::OnBindingChanged(const FGuid& ID, FStateTre
 //----------------------------------------------------------------------//
 //  FStateTreeCompareDistanceCondition
 //----------------------------------------------------------------------//
+
+// Deprecated
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FStateTreeCompareDistanceCondition::FStateTreeCompareDistanceCondition(const EGenericAICheck InOperator, const EStateTreeCompare InInverts)
+	: FStateTreeCompareDistanceCondition(UE::StateTree::Conditions::GenericAICheckToComparisonOperator(InOperator), InInverts)
+{
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FStateTreeCompareDistanceCondition::TestCondition(FStateTreeExecutionContext& Context) const
 {

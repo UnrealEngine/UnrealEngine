@@ -10,6 +10,11 @@
 #include "Templates/Less.h"
 #include "Templates/UnrealTemplate.h" // For GetData, GetNum
 
+#include <iterator>
+
+#ifndef UE_VIRTUAL_PROJECTION_WORKAROUND
+	#error "Expected UE_VIRTUAL_PROJECTION_WORKAROUND from BinaryHeap.h to be defined."
+#endif
 
 namespace AlgoImpl
 {
@@ -18,18 +23,18 @@ namespace AlgoImpl
 	 * The sort is unstable, meaning that the ordering of equal items is not necessarily preserved.
 	 * This is the internal sorting function used by IntroSort overrides.
 	 *
-	 * @param First			pointer to the first element to sort
-	 * @param Num			the number of items to sort
+	 * @param First			Random access iterator to the first element to sort.
+	 * @param Num			The number of items to sort.
 	 * @param Proj			The projection to sort by when applied to the element.
 	 * @param Predicate		predicate class
 	 */
-	template <typename T, typename IndexType, typename ProjectionType, typename PredicateType> 
-	void IntroSortInternal(T* First, IndexType Num, ProjectionType Proj, PredicateType Predicate)
+	template <typename IteratorType, typename IndexType, typename ProjectionType, typename PredicateType>
+	void IntroSortInternal(IteratorType First, IndexType Num, ProjectionType Proj, PredicateType Predicate)
 	{
 		struct FStack
 		{
-			T* Min;
-			T* Max;
+			IteratorType Min;
+			IteratorType Max;
 			uint32 MaxDepth;
 		};
 
@@ -38,7 +43,9 @@ namespace AlgoImpl
 			return;
 		}
 
-		FStack RecursionStack[32]={{First, First+Num-1, (uint32)(FMath::Loge((float)Num) * 2.f)}}, Current, Inner;
+		FStack RecursionStack[32] = { {First, First + (Num - 1), (uint32)(FMath::Loge((float)Num) * 2.f)} };
+		FStack Current;
+		FStack Inner;
 		for( FStack* StackTop=RecursionStack; StackTop>=RecursionStack; --StackTop ) //-V625
 		{
 			Current = *StackTop;
@@ -55,14 +62,14 @@ namespace AlgoImpl
 
 			if( Count <= 8 )
 			{
-				// Use simple bubble-sort.
+				// Use simple selection sort.
 				while( Current.Max > Current.Min )
 				{
-					T *Max, *Item;
-					for( Max=Current.Min, Item=Current.Min+1; Item<=Current.Max; Item++ )
+					IteratorType Max;
+					IteratorType Item;
+					for( Max=Current.Min, Item=Current.Min+1; Item<=Current.Max; ++Item )
 					{
-// Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
-#if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
+#if UE_VIRTUAL_PROJECTION_WORKAROUND
 						if( Invoke( Predicate, Invoke( Proj, *Max ), Invoke( Proj, *Item ) ) )
 #else
 						if( Predicate( Proj( *Max ), Proj( *Item ) ) )
@@ -84,8 +91,7 @@ namespace AlgoImpl
 				Inner.Max = Current.Max+1;
 				for( ; ; )
 				{
-// Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
-#if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
+#if UE_VIRTUAL_PROJECTION_WORKAROUND
 					while( ++Inner.Min<=Current.Max && !Invoke( Predicate, Invoke( Proj, *Current.Min ), Invoke( Proj, *Inner.Min ) ) );
 					while( --Inner.Max> Current.Min && !Invoke( Predicate, Invoke( Proj, *Inner.Max ), Invoke( Proj, *Current.Min ) ) );
 #else
@@ -148,7 +154,7 @@ namespace Algo
 	template <typename RangeType>
 	UE_REWRITE void IntroSort(RangeType&& Range)
 	{
-		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), FIdentityFunctor(), TLess<>());
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), FIdentityFunctor(), TLess<>());
 	}
 
 	/**
@@ -160,7 +166,7 @@ namespace Algo
 	template <typename RangeType, typename PredicateType>
 	UE_REWRITE void IntroSort(RangeType&& Range, PredicateType Predicate)
 	{
-		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), FIdentityFunctor(), MoveTemp(Predicate));
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), FIdentityFunctor(), MoveTemp(Predicate));
 	}
 
 	/**
@@ -172,11 +178,10 @@ namespace Algo
 	template <typename RangeType, typename ProjectionType>
 	UE_REWRITE void IntroSortBy(RangeType&& Range, ProjectionType Proj)
 	{
-// Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
-#if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
-		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), MoveTemp(Proj), TLess<>());
+#if UE_VIRTUAL_PROJECTION_WORKAROUND
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), MoveTemp(Proj), TLess<>());
 #else
-		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), Projection(MoveTemp(Proj)), TLess<>());
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), Projection(MoveTemp(Proj)), TLess<>());
 #endif
 	}
 
@@ -190,15 +195,10 @@ namespace Algo
 	template <typename RangeType, typename ProjectionType, typename PredicateType>
 	UE_REWRITE void IntroSortBy(RangeType&& Range, ProjectionType Proj, PredicateType Predicate)
 	{
-// Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
-#if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
-		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), MoveTemp(Proj), MoveTemp(Predicate));
+#if UE_VIRTUAL_PROJECTION_WORKAROUND
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), MoveTemp(Proj), MoveTemp(Predicate));
 #else
-		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), Projection(MoveTemp(Proj)), Projection(MoveTemp(Predicate)));
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), Projection(MoveTemp(Proj)), Projection(MoveTemp(Predicate)));
 #endif
 	}
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Templates/Invoke.h"
-#endif

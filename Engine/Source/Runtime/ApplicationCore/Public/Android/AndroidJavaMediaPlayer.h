@@ -43,8 +43,8 @@ namespace UE::Jni
 	struct FMediaPlayer14: Java::Lang::FObject
 	{
 		static constexpr FAnsiStringView ClassName = "com/epicgames/unreal/MediaPlayer14";
-		
-		inline static TConstructor<FMediaPlayer14, jboolean, jboolean, jboolean> New;
+
+		inline static TConstructor<FMediaPlayer14(jboolean SwizzlePixels, jboolean VulkanRenderer, jboolean NeedTrackInfo)> New;
 
 		static jint JNICALL nativeReadAt(JNIEnv* env, jobject thiz, jlong Identifier, jlong Position, Nio::FByteBuffer* Buffer, jint Offset, jint Count);
 

@@ -7,6 +7,8 @@
 #include "UbaSession.h"
 #include "UbaStats.h"
 
+#define UBA_EXIT_CODE(x) (9000 + x)
+
 namespace uba
 {
 	class Process
@@ -36,7 +38,7 @@ namespace uba
 		void AddRef();
 		void Release();
 		virtual ~Process() {}
-		Atomic<u32> m_refCount;
+		Atomic<u32> m_refCount = 0;
 		friend ProcessHandle;
 	};
 
@@ -69,16 +71,16 @@ namespace uba
 
 		struct PipeReader;
 
-		bool Start(const ProcessStartInfo& startInfo, bool runningRemote, void* environment, bool async);
+		bool Start(const ProcessStartInfo& startInfo, bool runningRemote, Vector<tchar>& environment, bool async, void* userDataOverride);
 
 		bool IsActive();
 		bool IsCancelled();
 		bool HasFailedMessage();
 
-		bool WaitForRead(PipeReader& outReader, PipeReader& errReader);
+		bool WaitForRead();
 		void SetWritten();
 
-		void ThreadRun(void* environment);
+		void ThreadRun(Vector<tchar>& environment);
 		void ThreadExit();
 
 		bool HandleMessage(BinaryReader& reader, BinaryWriter& writer);
@@ -89,11 +91,13 @@ namespace uba
 		#define UBA_PROCESS_MESSAGE(M) bool Handle##M(BinaryReader& reader, BinaryWriter& writer);
 		UBA_PROCESS_MESSAGES
 		#undef UBA_PROCESS_MESSAGE
+		bool WriteCreateProcessResponse(ProcessHandle h, BinaryWriter& writer, bool isChild);
 
 		void LogLine(bool printInSession, TString&& line, LogEntryType logType);
 		bool CreateTempFile(BinaryReader& reader, ProcHandle nativeProcessHandle, const tchar* application);
 		bool OpenTempFile(BinaryReader& reader, BinaryWriter& writer, const tchar* application);
-		bool WriteFilesToDisk(bool isExiting);
+		bool WriteFilesToDisk();
+		void CleanupWrittenFiles();
 
 		const tchar* InternalGetChildLogFile(StringBufferBase& temp);
 		
@@ -101,9 +105,10 @@ namespace uba
 		bool PollStdPipes(PipeReader& outReader, PipeReader& errReader, int timeoutMs = -1);
 		#endif
 
-		u32 InternalCreateProcess(void* environment, FileMappingHandle communicationHandle, u64 communicationOffset);
+		u32 InternalCreateProcess(Vector<tchar>& environment, FileMappingHandle communicationHandle, u64 communicationOffset);
 		u32	InternalExitProcess(bool cancel);
 		void InternalLogLine(bool printInSession, TString&& line, LogEntryType logType);
+		void InternalDestroyEvents();
 		void WaitForParent();
 		void WaitForChildrenExit();
 		bool CancelWithError(bool dummy = true);
@@ -114,12 +119,13 @@ namespace uba
 		ProcessImpl* m_parentProcess;
 		Futex m_initLock;
 		u32 m_id;
-		FileMappingAllocator::Allocation m_comMemory;
+		FileMappingAllocation m_comMemory;
+		void* m_userDataOverride = nullptr;
 
 	#if PLATFORM_WINDOWS
-		Event m_cancelEvent;
-		Event m_writeEvent;
-		Event m_readEvent;
+		SharedEvent m_cancelEvent;
+		SharedEvent m_writeEvent;
+		SharedEvent m_readEvent;
 	#else
 		Futex m_comMemoryLock;
 		SharedEvent& m_cancelEvent;
@@ -145,6 +151,10 @@ namespace uba
 			Futex writtenFilesLock;
 			UnorderedMap<StringKey, WrittenFile> writtenFiles;
 			OverflowedWrittenFilesMessage* firstOverflowMessage = nullptr;
+			UnorderedSet<SharedMemoryHandle> sharedMemoryHandles; // Track created memory handles. entries can be transferred to WrittenFiles
+			DirectoryTableOverlay overlay;
+			TString m_tempPath;
+			u32 m_tempPathId = ~0u;
 		};
 
 		u32 m_nativeProcessId = 0;
@@ -153,12 +163,12 @@ namespace uba
 		u32 m_exitCode = ~0u;
 		u32 m_messageCount = 0;
 		Atomic<bool> m_cancelAllowed = true;
-		Atomic<bool> m_cancelled;
-		Atomic<bool> m_hasExited;
+		Atomic<bool> m_cancelled = false;
+		Atomic<bool> m_hasExited = false;
+		Atomic<bool> m_parentReportedExit = false;
 		MessageType m_firstMessageError = MessageType_None;
 		bool m_runningRemote = false;
 		bool m_gotExitMessage = false;
-		bool m_parentReportedExit = false;
 		bool m_detourEnabled = true;
 		bool m_isArmBinary = false;
 		TString m_realApplication;
@@ -183,7 +193,8 @@ namespace uba
 		Futex m_usedFileMappingsLock;
 		UnorderedMap<StringKey, UsedFileMapping> m_usedFileMappings;
 
-		Thread m_messageThread;
+		Event m_messageThreadDone;
+		Thread* m_messageThread = nullptr;
 
 		bool m_extractExports = false;
 

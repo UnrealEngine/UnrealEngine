@@ -253,11 +253,11 @@ namespace Chaos
 			| EGeometryParticleListMask::DynamicClusteredMapArray 
 			| EGeometryParticleListMask::SleepingGeometryCollectionArray 
 			| EGeometryParticleListMask::DynamicGeometryCollectionArray;
-		ensureAlwaysMsgf(ZeroOrOneBitSet(ParticleListMask, NonDisabledDynamicViewListMask), TEXT("Particle %s duplicated in NonDisabledDynamicView (ListMask 0x%08x)"), *GetParticleDebugName(*Particle), ParticleListMask);
+		ensureAlwaysMsgf(ZeroOrOneBitSet(ParticleListMask, NonDisabledDynamicViewListMask), TEXT("Particle %s duplicated in NonDisabledDynamicView (ListMask 0x%08x)"), *GetParticleDebugName(*Particle), EnumToUnderlyingType(ParticleListMask));
 	
 		const EGeometryParticleListMask ActiveDynamicMovingKinematicParticlesViewListMask = 
 			EGeometryParticleListMask::ActiveParticlesMapArray
 			| EGeometryParticleListMask::MovingKinematicsMapArray;
-		ensureAlwaysMsgf(ZeroOrOneBitSet(ParticleListMask, ActiveDynamicMovingKinematicParticlesViewListMask), TEXT("Particle %s duplicated in ActiveDynamicMovingKinematicParticlesView (ListMask 0x%08x)"), *GetParticleDebugName(*Particle), ParticleListMask);
+		ensureAlwaysMsgf(ZeroOrOneBitSet(ParticleListMask, ActiveDynamicMovingKinematicParticlesViewListMask), TEXT("Particle %s duplicated in ActiveDynamicMovingKinematicParticlesView (ListMask 0x%08x)"), *GetParticleDebugName(*Particle), EnumToUnderlyingType(ParticleListMask));
 	}
 }

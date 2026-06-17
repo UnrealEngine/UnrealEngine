@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using EpicGames.Horde.Agents.Leases;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Jobs;
@@ -14,10 +15,14 @@ using EpicGames.Horde.Users;
 using HordeServer.Auditing;
 using HordeServer.Acls;
 using HordeServer.Agents;
+using HordeServer.Agents.Leases;
 using HordeServer.Commits;
+using HordeServer.Issues;
 using HordeServer.Jobs.Graphs;
 using HordeServer.Jobs.Templates;
 using HordeServer.Notifications;
+using HordeServer.Logs;
+using HordeServer.RoboMerge;
 using HordeServer.VersionControl.Perforce;
 using HordeServer.Server;
 using HordeServer.Streams;
@@ -48,13 +53,17 @@ namespace HordeServer.Jobs
 		private readonly IUserCollection _userCollection;
 		private readonly INotificationService _notificationService;
 		private readonly AgentService _agentService;
+		private readonly ILeaseCollection _leaseCollection;
+		private readonly IIssueCollection _issueCollection;
+		private readonly IMergeGraphService _mergeGraphService;
+		private readonly ILogCollection _logCollection;
 		private readonly IOptionsSnapshot<BuildConfig> _buildConfig;
 		private readonly ILogger<JobsController> _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public JobsController(IGraphCollection graphs, ICommitService commitService, IPerforceService perforce, JobService jobService, ITemplateCollectionInternal templateCollection, IArtifactCollection artifactCollection, IUserCollection userCollection, INotificationService notificationService, AgentService agentService, IOptionsSnapshot<BuildConfig> buildConfig, ILogger<JobsController> logger)
+		public JobsController(IGraphCollection graphs, ICommitService commitService, IPerforceService perforce, JobService jobService, ITemplateCollectionInternal templateCollection, IArtifactCollection artifactCollection, IUserCollection userCollection, INotificationService notificationService, AgentService agentService, ILeaseCollection leaseCollection, IIssueCollection issueCollection, IMergeGraphService mergeGraphService, ILogCollection logCollection, IOptionsSnapshot<BuildConfig> buildConfig, ILogger<JobsController> logger)
 		{
 			_graphs = graphs;
 			_commitService = commitService;
@@ -65,6 +74,10 @@ namespace HordeServer.Jobs
 			_userCollection = userCollection;
 			_notificationService = notificationService;
 			_agentService = agentService;
+			_leaseCollection = leaseCollection;
+			_issueCollection = issueCollection;
+			_mergeGraphService = mergeGraphService;
+			_logCollection = logCollection;
 			_buildConfig = buildConfig;
 			_logger = logger;
 		}
@@ -138,31 +151,57 @@ namespace HordeServer.Jobs
 
 			// Check the preflight change is valid
 			ShelfInfo? shelfInfo = null;
+
 			if (create.PreflightCommitId != null)
 			{
-				int preflightChange = create.PreflightCommitId.GetPerforceChange();
-
-				(CheckShelfResult result, shelfInfo) = await _perforce.CheckShelfAsync(streamConfig, preflightChange, HttpContext.RequestAborted);
-				switch (result)
+				int? preflightChange = create.PreflightCommitId.TryGetPerforceChange();
+				if (preflightChange != null && String.Equals(streamConfig.VCS, "Perforce", StringComparison.OrdinalIgnoreCase))
 				{
-					case CheckShelfResult.Ok:
-						break;
-					case CheckShelfResult.NoChange:
-						return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} does not exist", preflightChange);
-					case CheckShelfResult.NoShelvedFiles:
-						return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} does not contain any shelved files", preflightChange);
-					case CheckShelfResult.WrongStream:
-						return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} does not contain files in {Stream}", preflightChange, streamConfig.Name);
-					case CheckShelfResult.MixedStream:
-						return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} contains files from multiple streams", preflightChange);
-					default:
-						return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} cannot be preflighted ({Result})", preflightChange, result);
+					// P4 path: full shelf validation
+					(CheckShelfResult result, shelfInfo) = await _perforce.CheckShelfAsync(streamConfig, preflightChange.Value, HttpContext.RequestAborted);
+					switch (result)
+					{
+						case CheckShelfResult.Ok:
+							break;
+						case CheckShelfResult.NoChange:
+							return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} does not exist", preflightChange);
+						case CheckShelfResult.NoShelvedFiles:
+							return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} does not contain any shelved files", preflightChange);
+						case CheckShelfResult.WrongStream:
+							return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} does not contain files in {Stream}", preflightChange, streamConfig.Name);
+						case CheckShelfResult.MixedStream:
+							return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} contains files from multiple streams", preflightChange);
+						default:
+							return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} cannot be preflighted ({Result})", preflightChange, result);
+					}
+
+					if (shelfInfo!.Tags != null)
+					{
+						string tagList = String.Join(";", shelfInfo.Tags.Select(x => x.ToString()));
+						environment.Add("UE_HORDE_PREFLIGHT_TAGS", tagList);
+					}
 				}
-
-				if (shelfInfo!.Tags != null)
+				else
 				{
-					string tagList = String.Join(";", shelfInfo.Tags.Select(x => x.ToString()));
-					environment.Add("UE_HORDE_PREFLIGHT_TAGS", tagList);
+					// Hash-based VCS path: get commit info
+					ICommitCollection commitCollection = _commitService.GetCollection(streamConfig);
+					try
+					{
+						ICommit preflightCommit = await commitCollection.GetAsync(create.PreflightCommitId, cancellationToken);
+						shelfInfo = new ShelfInfo(preflightCommit.Description, new List<CommitTag>());
+
+						// Normalize to the canonical commit ID (revision number) for consistent storage and display
+						create.PreflightCommitId = new CommitId(preflightCommit.Id.Name);
+					}
+					catch (CommitCollectionException)
+					{
+						return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "Commit {CommitId} does not exist", create.PreflightCommitId);
+					}
+					catch (Exception ex)
+					{
+						_logger.LogError(ex, "Failed to look up preflight commit {CommitId}", create.PreflightCommitId);
+						return StatusCode(502, $"Failed to look up preflight commit: {ex.Message}");
+					}
 				}
 			}
 
@@ -204,12 +243,12 @@ namespace HordeServer.Jobs
 			else if (create.UpdateIssues.HasValue)
 			{
 				updateIssues = create.UpdateIssues.Value;
-			}			
+			}
 
 			// Create options for the new job
 			CreateJobOptions options = new CreateJobOptions(templateRefConfig);
 			options.PreflightCommitId = create.PreflightCommitId;
-			options.PreflightDescription = shelfInfo?.Description;			
+			options.PreflightDescription = shelfInfo?.Description;
 			options.Priority = priority;
 			options.AutoSubmit = create.AutoSubmit;
 			options.UpdateIssues = updateIssues;
@@ -741,6 +780,8 @@ namespace HordeServer.Jobs
 			GetJobReportResponse response = new GetJobReportResponse(report.Name, report.Placement);
 			response.ArtifactId = report.ArtifactId?.ToString();
 			response.Content = report.Content;
+			response.Message = report.Message;
+			response.Severity = report.Severity;
 			return response;
 		}
 
@@ -765,7 +806,18 @@ namespace HordeServer.Jobs
 				agentRate = await _agentService.GetRateAsync(batch.AgentId.Value, cancellationToken);
 			}
 
-			return CreateGetBatchResponse(batch, steps, agentRate);
+			// Only fetch lease for outcome reasons when batch has an error
+			List<string>? leaseOutcomeReasons = null;
+			if (batch.Error != JobStepBatchError.None && batch.LeaseId != null)
+			{
+				ILease? lease = await _leaseCollection.GetAsync(batch.LeaseId.Value, cancellationToken);
+				if (lease != null)
+				{
+					leaseOutcomeReasons = ToFlagNames(lease.OutcomeReason);
+				}
+			}
+
+			return CreateGetBatchResponse(batch, steps, agentRate, leaseOutcomeReasons);
 		}
 
 		/// <summary>
@@ -774,8 +826,9 @@ namespace HordeServer.Jobs
 		/// <param name="batch">The batch to construct from</param>
 		/// <param name="steps">Steps in this batch</param>
 		/// <param name="agentRate">Rate for this agent</param>
+		/// <param name="leaseOutcomeReasons">Lease outcome reasons (only when batch has an error)</param>
 		/// <returns>Response instance</returns>
-		static GetJobBatchResponse CreateGetBatchResponse(IJobStepBatch batch, List<GetJobStepResponse> steps, double? agentRate)
+		static GetJobBatchResponse CreateGetBatchResponse(IJobStepBatch batch, List<GetJobStepResponse> steps, double? agentRate, List<string>? leaseOutcomeReasons)
 		{
 			GetJobBatchResponse response = new GetJobBatchResponse();
 			response.Id = batch.Id;
@@ -789,11 +842,31 @@ namespace HordeServer.Jobs
 			response.AgentRate = agentRate;
 			response.SessionId = batch.SessionId?.ToString();
 			response.LeaseId = batch.LeaseId?.ToString();
+			response.LeaseOutcomeReasons = leaseOutcomeReasons;
 			response.WeightedPriority = batch.SchedulePriority;
 			response.StartTime = batch.StartTimeUtc;
 			response.FinishTime = batch.FinishTimeUtc;
 			response.ReadyTime = batch.ReadyTimeUtc;
 			return response;
+		}
+
+		/// <summary>
+		/// Converts a LeaseOutcomeReason flags enum to a list of flag names
+		/// </summary>
+		/// <param name="reason">The flags enum value</param>
+		/// <returns>List of flag names, or null if none set</returns>
+		static List<string>? ToFlagNames(LeaseOutcomeReason reason)
+		{
+			if (reason == LeaseOutcomeReason.None)
+			{
+				return null;
+			}
+
+			return Enum.GetValues(typeof(LeaseOutcomeReason))
+				.Cast<LeaseOutcomeReason>()
+				.Where(flag => flag != LeaseOutcomeReason.None && reason.HasFlag(flag))
+				.Select(flag => flag.ToString())
+				.ToList();
 		}
 
 		/// <summary>
@@ -837,6 +910,10 @@ namespace HordeServer.Jobs
 			{
 				response.Inputs = step.Inputs.ToList();
 			}
+			if (step.OptionalInputs.Count > 0)
+			{
+				response.OptionalInputs = step.OptionalInputs.ToList();
+			}
 			if (step.OutputNames.Count > 0)
 			{
 				response.OutputNames = step.OutputNames.ToList();
@@ -844,6 +921,10 @@ namespace HordeServer.Jobs
 			if (step.InputDependencies.Count > 0)
 			{
 				response.InputDependencies = step.InputDependencies.ToList();
+			}
+			if (step.OptionalInputDependencies.Count > 0)
+			{
+				response.OptionalInputDependencies = step.OptionalInputDependencies.ToList();
 			}
 			if (step.OrderDependencies.Count > 0)
 			{
@@ -940,8 +1021,10 @@ namespace HordeServer.Jobs
 		{
 			GetNodeResponse response = new GetNodeResponse(node.Name);
 			response.Inputs.AddRange(node.Inputs.Select(x => groups[x.NodeRef.GroupIdx].Nodes[x.NodeRef.NodeIdx].OutputNames[x.OutputIdx]));
+			response.OptionalInputs.AddRange(node.OptionalInputs.Select(x => groups[x.NodeRef.GroupIdx].Nodes[x.NodeRef.NodeIdx].OutputNames[x.OutputIdx]));
 			response.Outputs.AddRange(node.OutputNames);
 			response.InputDependencies.AddRange(node.InputDependencies.Select(x => groups[x.GroupIdx].Nodes[x.NodeIdx].Name));
+			response.OptionalInputDependencies.AddRange(node.OptionalInputDependencies.Select(x => groups[x.GroupIdx].Nodes[x.NodeIdx].Name));
 			response.OrderDependencies.AddRange(node.OrderDependencies.Select(x => groups[x.GroupIdx].Nodes[x.NodeIdx].Name));
 			response.Priority = node.Priority;
 			response.AllowRetry = node.AllowRetry;
@@ -1091,14 +1174,15 @@ namespace HordeServer.Jobs
 
 			IReadOnlyList<IJob> jobs = await _jobService.FindJobsByStreamWithTemplatesAsync(new StreamId(streamId), templateRefIds, count: count, consistentRead: false, cancellationToken: cancellationToken);
 
-			Dictionary<string, GetJobTimingResponse> jobTimings = await jobs.ToAsyncEnumerable()
+			Dictionary<string, GetJobTimingResponse> jobTimings = [];
+			await foreach (IJob job in jobs.ToAsyncEnumerable()
 				.Where(job => _buildConfig.Value.Authorize(job, JobAclAction.ViewJob, User))
-				.ToDictionaryAwaitAsync(x => ValueTask.FromResult(x.Id.ToString()), async job =>
-				{
-					IJobTiming jobTiming = await _jobService.GetJobTimingAsync(job, _logger, cancellationToken);
-					IGraph graph = await _jobService.GetGraphAsync(job);
-					return await CreateJobTimingResponseAsync(job, graph, jobTiming, _logger, true);
-				}, cancellationToken);
+				.WithCancellation(cancellationToken))
+			{
+				IJobTiming jobTiming = await _jobService.GetJobTimingAsync(job, _logger, cancellationToken);
+				IGraph graph = await _jobService.GetGraphAsync(job, cancellationToken);
+				jobTimings[job.Id.ToString()] = await CreateJobTimingResponseAsync(job, graph, jobTiming, _logger, true, cancellationToken);
+			}
 
 			return PropertyFilter.Apply(new FindJobTimingsResponse(jobTimings), filter);
 		}
@@ -2029,6 +2113,437 @@ namespace HordeServer.Jobs
 			await Response.CompleteAsync();
 
 			return Empty;
+		}
+
+		/// <summary>
+		/// Get aggregated label details for hover card display.
+		/// Returns steps, log events, issues, previous build status, and cross-stream merge chain in a single response.
+		/// </summary>
+		/// <param name="jobId">Job ID</param>
+		/// <param name="labelIndex">Label index within the job's graph</param>
+		/// <param name="cancellationToken">Cancellation token</param>
+		/// <returns>Aggregated label details</returns>
+		[HttpGet]
+		[Route("/api/v1/jobs/{jobId}/labels/{labelIndex}/details")]
+		[ProducesResponseType(typeof(GetLabelDetailsResponse), 200)]
+		public async Task<ActionResult<GetLabelDetailsResponse>> GetLabelDetailsAsync(JobId jobId, int labelIndex, CancellationToken cancellationToken = default)
+		{
+			// 1. Load job and authorize
+			IJob? job = await _jobService.GetJobAsync(jobId, cancellationToken);
+			if (job == null)
+			{
+				return NotFound(jobId);
+			}
+
+			StreamConfig? streamConfig;
+			if (!_buildConfig.Value.TryGetStream(job.StreamId, out streamConfig))
+			{
+				return NotFound(job.StreamId);
+			}
+			if (!streamConfig.Authorize(JobAclAction.ViewJob, User))
+			{
+				return Forbid(JobAclAction.ViewJob, job.StreamId);
+			}
+
+			// 2. Resolve graph and validate label index
+			IGraph graph = await _jobService.GetGraphAsync(job, cancellationToken);
+			if (labelIndex < 0 || labelIndex >= graph.Labels.Count)
+			{
+				return NotFound($"Label index {labelIndex} out of range (0..{graph.Labels.Count - 1})");
+			}
+
+			ILabel label = graph.Labels[labelIndex];
+
+			// 3. Compute label state
+			IReadOnlyList<(LabelState, LabelOutcome)> labelStates = job.GetLabelStates(graph);
+			(LabelState state, LabelOutcome outcome) = labelStates[labelIndex];
+
+			GetLabelDetailsResponse response = new GetLabelDetailsResponse
+			{
+				DashboardName = label.DashboardName,
+				DashboardCategory = label.DashboardCategory,
+				State = state,
+				Outcome = outcome
+			};
+
+			// 4. Build step list
+			IReadOnlyDictionary<NodeRef, IJobStep> stepForNode = job.GetStepForNodeMap();
+			List<IJobStep> allSteps = new();
+			foreach (NodeRef nodeRef in label.IncludedNodes)
+			{
+				if (stepForNode.TryGetValue(nodeRef, out IJobStep? step))
+				{
+					allSteps.Add(step);
+				}
+			}
+
+			response.TotalStepCount = allSteps.Count;
+
+			// Filter to failing/warning when label is failed/warning
+			List<IJobStep> displaySteps;
+			if (outcome == LabelOutcome.Failure || outcome == LabelOutcome.Warnings)
+			{
+				displaySteps = allSteps.Where(s =>
+					s.Outcome == JobStepOutcome.Failure ||
+					s.Outcome == JobStepOutcome.Warnings).ToList();
+			}
+			else
+			{
+				displaySteps = allSteps;
+			}
+
+			// Cap at 20 steps
+			const int MaxSteps = 20;
+			foreach (IJobStep step in displaySteps.Take(MaxSteps))
+			{
+				// Extract diagnostic message from metadata
+				string? diagnosticMessage = null;
+				foreach (string meta in step.Metadata)
+				{
+					if (meta.StartsWith("ReportStepMessage=", StringComparison.Ordinal))
+					{
+						diagnosticMessage = meta.Substring("ReportStepMessage=".Length);
+						break;
+					}
+				}
+
+				response.Steps.Add(new GetLabelStepResponse
+				{
+					Id = step.Id.ToString(),
+					Name = step.Name,
+					State = step.State,
+					Outcome = step.Outcome,
+					LogId = step.LogId?.ToString(),
+					StartTime = step.StartTimeUtc,
+					FinishTime = step.FinishTimeUtc,
+					DiagnosticMessage = diagnosticMessage
+				});
+			}
+
+			// 5. Fetch log events for failing steps (fire-and-forget friendly tasks)
+			Task<Dictionary<string, GetLabelLogEventsResponse>> logEventsTask = GetLabelLogEventsAsync(response.Steps, cancellationToken);
+
+			// 6. Fetch issues
+			Task<List<GetLabelIssueResponse>> issuesTask = GetLabelIssuesAsync(job, graph, labelIndex, cancellationToken);
+
+			// 7. Previous build
+			Task<GetLabelPreviousBuildResponse?> previousBuildTask = GetLabelPreviousBuildAsync(job, label, cancellationToken);
+
+			// 8. Cross-stream merge chain
+			Task<GetLabelCrossStreamChainResponse?> crossStreamTask = GetLabelCrossStreamChainAsync(job, label, state, outcome, cancellationToken);
+
+			// Await all in parallel
+			await Task.WhenAll(logEventsTask, issuesTask, previousBuildTask, crossStreamTask);
+
+			response.LogEvents = await logEventsTask;
+			response.Issues = await issuesTask;
+			response.PreviousBuild = await previousBuildTask;
+			response.CrossStreamChain = await crossStreamTask;
+
+			return response;
+		}
+
+		async Task<Dictionary<string, GetLabelLogEventsResponse>> GetLabelLogEventsAsync(List<GetLabelStepResponse> steps, CancellationToken cancellationToken)
+		{
+			Dictionary<string, GetLabelLogEventsResponse> result = new();
+
+			List<string> failingLogIds = steps
+				.Where(s => (s.Outcome == JobStepOutcome.Failure || s.Outcome == JobStepOutcome.Warnings) && s.LogId != null)
+				.Select(s => s.LogId!)
+				.ToList();
+
+			if (failingLogIds.Count == 0)
+			{
+				return result;
+			}
+
+			// Fetch log events in parallel across all failing logs
+			KeyValuePair<string, GetLabelLogEventsResponse>?[] results = await Task.WhenAll(failingLogIds.Select(async logIdStr =>
+			{
+				try
+				{
+					LogId logId = LogId.Parse(logIdStr);
+					ILog? log = await _logCollection.GetAsync(logId, cancellationToken);
+					if (log == null)
+					{
+						return (KeyValuePair<string, GetLabelLogEventsResponse>?)null;
+					}
+
+					const int MaxEventsPerLog = 20;
+					List<ILogAnchor> anchors = await log.GetAnchorsAsync(null, null, MaxEventsPerLog + 50, cancellationToken);
+					List<ILogAnchor> errorAnchors = anchors.Where(a => a.Severity >= LogEventSeverity.Warning).ToList();
+
+					int total = errorAnchors.Count;
+					List<GetLogEventResponse> events = new();
+
+					foreach (ILogAnchor anchor in errorAnchors.Take(MaxEventsPerLog))
+					{
+						try
+						{
+							ILogEventData eventData = await anchor.GetDataAsync(cancellationToken);
+							GetLogEventResponse eventResponse = new GetLogEventResponse
+							{
+								Severity = anchor.Severity,
+								LogId = anchor.LogId,
+								LineIndex = anchor.LineIndex,
+								LineCount = anchor.LineCount,
+								IssueId = null
+							};
+							eventResponse.Lines.AddRange(eventData.Lines.Select(x => System.Text.Json.JsonDocument.Parse(x.Data).RootElement));
+							events.Add(eventResponse);
+						}
+						catch
+						{
+							// Skip events that can't be read (may have been garbage collected)
+						}
+					}
+
+					return (KeyValuePair<string, GetLabelLogEventsResponse>?)new KeyValuePair<string, GetLabelLogEventsResponse>(logIdStr, new GetLabelLogEventsResponse { Total = total, Events = events });
+				}
+				catch
+				{
+					// Skip logs that can't be found
+					return null;
+				}
+			}));
+
+			foreach (KeyValuePair<string, GetLabelLogEventsResponse>? entry in results)
+			{
+				if (entry != null)
+				{
+					result[entry.Value.Key] = entry.Value.Value;
+				}
+			}
+
+			return result;
+		}
+
+		async Task<List<GetLabelIssueResponse>> GetLabelIssuesAsync(IJob job, IGraph graph, int labelIndex, CancellationToken cancellationToken)
+		{
+			List<GetLabelIssueResponse> result = new();
+
+			try
+			{
+				IReadOnlyList<IIssue> issues = await _issueCollection.FindIssuesForJobAsync(job, graph, labelIdx: labelIndex, count: 10, cancellationToken: cancellationToken);
+
+				foreach (IIssue issue in issues)
+				{
+					// Check if resolved in this stream
+					bool resolvedInStream = false;
+					foreach (IIssueStream issueStream in issue.Streams)
+					{
+						if (issueStream.StreamId == job.StreamId && issueStream.ContainsFix == true)
+						{
+							resolvedInStream = true;
+							break;
+						}
+					}
+
+					GetThinUserInfoResponse? ownerInfo = null;
+					if (issue.OwnerId != null)
+					{
+						IUser? ownerUser = await _userCollection.GetUserAsync(issue.OwnerId.Value, cancellationToken);
+						if (ownerUser != null)
+						{
+							ownerInfo = ownerUser.ToThinApiResponse();
+						}
+					}
+
+					result.Add(new GetLabelIssueResponse
+					{
+						Id = issue.Id,
+						Summary = issue.UserSummary ?? issue.Summary,
+						Severity = issue.Severity,
+						Owner = ownerInfo,
+						Acknowledged = issue.AcknowledgedAt != null,
+						ResolvedInStream = resolvedInStream,
+						ExternalIssueKey = issue.ExternalIssueKey,
+						WorkflowThreadUrl = issue.WorkflowThreadUrl
+					});
+				}
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Failed to fetch issues for job {JobId} label {LabelIndex}", job.Id, labelIndex);
+			}
+
+			return result;
+		}
+
+		async Task<GetLabelPreviousBuildResponse?> GetLabelPreviousBuildAsync(IJob job, ILabel label, CancellationToken cancellationToken)
+		{
+			try
+			{
+				// MaxCreateTime is inclusive (Lte), so query for 2 results and skip the current job
+				IReadOnlyList<IJob> previousJobs = await _jobService.FindJobsByStreamWithTemplatesAsync(
+					job.StreamId,
+					new[] { job.TemplateId },
+					maxCreateTime: job.CreateTimeUtc,
+					count: 2,
+					consistentRead: false,
+					cancellationToken: cancellationToken);
+
+				IJob? prevJob = previousJobs.FirstOrDefault(j => j.Id != job.Id);
+				if (prevJob == null)
+				{
+					return null;
+				}
+
+				IGraph prevGraph = await _jobService.GetGraphAsync(prevJob, cancellationToken);
+				IReadOnlyList<(LabelState, LabelOutcome)> prevLabelStates = prevJob.GetLabelStates(prevGraph);
+
+				// Match label by dashboardName + dashboardCategory
+				for (int i = 0; i < prevGraph.Labels.Count && i < prevLabelStates.Count; i++)
+				{
+					ILabel prevLabel = prevGraph.Labels[i];
+					if (String.Equals(prevLabel.DashboardName, label.DashboardName, StringComparison.Ordinal) &&
+						String.Equals(prevLabel.DashboardCategory, label.DashboardCategory, StringComparison.Ordinal))
+					{
+						(LabelState prevState, LabelOutcome prevOutcome) = prevLabelStates[i];
+						int change = prevJob.CommitId.TryGetPerforceChange() ?? 0;
+						return new GetLabelPreviousBuildResponse
+						{
+							JobId = prevJob.Id.ToString(),
+							Change = change,
+							LabelIndex = i,
+							State = prevState,
+							Outcome = prevOutcome
+						};
+					}
+				}
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Failed to fetch previous build for job {JobId}", job.Id);
+			}
+
+			return null;
+		}
+
+		async Task<GetLabelCrossStreamChainResponse?> GetLabelCrossStreamChainAsync(IJob job, ILabel label, LabelState currentState, LabelOutcome currentOutcome, CancellationToken cancellationToken)
+		{
+			try
+			{
+				// Resolve current stream's Perforce path
+				StreamConfig? currentStreamConfig;
+				if (!_buildConfig.Value.TryGetStream(job.StreamId, out currentStreamConfig))
+				{
+					return null;
+				}
+
+				string currentStreamPath = currentStreamConfig.Name;
+				IReadOnlyList<MergeGraphBranchRef> branchRefs = _mergeGraphService.FindBranchesForStreamPath(currentStreamPath);
+				if (branchRefs.Count == 0)
+				{
+					return null;
+				}
+
+				string botName = branchRefs[0].BotName;
+				MergeChain? chain = _mergeGraphService.GetMergeChain(botName);
+				if (chain == null || chain.Entries.Count == 0)
+				{
+					return null;
+				}
+
+				// Build StreamPath → StreamId lookup from BuildConfig
+				Dictionary<string, StreamId> streamPathToId = new(StringComparer.OrdinalIgnoreCase);
+				foreach (StreamConfig sc in _buildConfig.Value.Streams)
+				{
+					streamPathToId.TryAdd(sc.Name, sc.Id);
+				}
+
+				// Collect sibling stream lookups
+				List<(MergeChainEntry Entry, StreamId StreamId)> resolvedEntries = new();
+				foreach (MergeChainEntry entry in chain.Entries)
+				{
+					if (streamPathToId.TryGetValue(entry.StreamPath, out StreamId streamId))
+					{
+						resolvedEntries.Add((entry, streamId));
+					}
+				}
+
+				if (resolvedEntries.Count == 0)
+				{
+					return null;
+				}
+
+				// Parallel lookup of latest job per sibling stream
+				Task<IReadOnlyList<IJob>>[] jobTasks = resolvedEntries
+					.Where(e => e.StreamId != job.StreamId) // Skip current stream (we already have the data)
+					.Select(e => _jobService.FindJobsByStreamWithTemplatesAsync(
+						e.StreamId,
+						new[] { job.TemplateId },
+						count: 1,
+						consistentRead: false,
+						cancellationToken: cancellationToken))
+					.ToArray();
+
+				IReadOnlyList<IJob>[] siblingJobResults = await Task.WhenAll(jobTasks);
+
+				// Build a map of streamId → sibling job
+				Dictionary<StreamId, IJob> siblingJobs = new();
+				int taskIdx = 0;
+				foreach ((MergeChainEntry entry, StreamId streamId) in resolvedEntries)
+				{
+					if (streamId != job.StreamId)
+					{
+						IReadOnlyList<IJob> jobs = siblingJobResults[taskIdx++];
+						if (jobs.Count > 0)
+						{
+							siblingJobs[streamId] = jobs[0];
+						}
+					}
+				}
+
+				// Build response entries
+				GetLabelCrossStreamChainResponse chainResponse = new GetLabelCrossStreamChainResponse { BotName = botName };
+
+				foreach ((MergeChainEntry entry, StreamId streamId) in resolvedEntries)
+				{
+					GetLabelCrossStreamEntry crossEntry = new GetLabelCrossStreamEntry
+					{
+						StreamId = streamId.ToString(),
+						BranchName = entry.Branch.Name,
+						HasApprovalGateBefore = entry.HasApprovalGateBefore,
+						IsCurrent = streamId == job.StreamId
+					};
+
+					if (streamId == job.StreamId)
+					{
+						// Use current job's label data (already computed by caller)
+						crossEntry.JobId = job.Id.ToString();
+						crossEntry.State = currentState;
+						crossEntry.Outcome = currentOutcome;
+					}
+					else if (siblingJobs.TryGetValue(streamId, out IJob? siblingJob))
+					{
+						IGraph siblingGraph = await _jobService.GetGraphAsync(siblingJob, cancellationToken);
+						IReadOnlyList<(LabelState, LabelOutcome)> siblingStates = siblingJob.GetLabelStates(siblingGraph);
+
+						for (int i = 0; i < siblingGraph.Labels.Count && i < siblingStates.Count; i++)
+						{
+							ILabel siblingLabel = siblingGraph.Labels[i];
+							if (String.Equals(siblingLabel.DashboardName, label.DashboardName, StringComparison.Ordinal) &&
+								String.Equals(siblingLabel.DashboardCategory, label.DashboardCategory, StringComparison.Ordinal))
+							{
+								crossEntry.JobId = siblingJob.Id.ToString();
+								crossEntry.State = siblingStates[i].Item1;
+								crossEntry.Outcome = siblingStates[i].Item2;
+								break;
+							}
+						}
+					}
+
+					chainResponse.Entries.Add(crossEntry);
+				}
+
+				return chainResponse.Entries.Count > 0 ? chainResponse : null;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Failed to fetch cross-stream chain for job {JobId}", job.Id);
+				return null;
+			}
 		}
 	}
 }

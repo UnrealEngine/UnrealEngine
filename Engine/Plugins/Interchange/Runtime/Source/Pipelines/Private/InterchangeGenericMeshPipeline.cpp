@@ -3,6 +3,9 @@
 
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
+#include "AssetRegistry/ARFilter.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "GeometryCache.h"
@@ -22,6 +25,41 @@
 #include "InterchangeCustomVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeGenericMeshPipeline)
+
+//////////////////////////////////////////// COMMON SKELETAL MESH AND ANIMATION PROPERTIES //////////////////////////////////////////////////
+
+#if WITH_EDITOR
+void UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties, bTryAutoSelectSkeleton))
+	{
+		if (!IsSkeletonValid() && bTryAutoSelectSkeleton)
+		{
+
+			if (UInterchangePipelineBase* MostOuterPipeline = GetMostPipelineOuter())
+			{
+				//Search if there is a valid skeleton in this path
+				FARFilter Filter;
+				Filter.PackagePaths.Add(*(MostOuterPipeline->ContentImportPath));
+				Filter.ClassPaths.Add(USkeleton::StaticClass()->GetClassPathName());
+
+				IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+				TArray<FAssetData> SkeletonAssets;
+				AssetRegistry.GetAssets(Filter, SkeletonAssets);
+				if (SkeletonAssets.Num() > 0)
+				{
+					Skeleton = CastChecked<USkeleton>(SkeletonAssets[0].GetAsset());
+				}
+			}
+		}
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+#endif
+
+
+//////////////////////////////////////////// GENERIC MESH PIPELINE //////////////////////////////////////////////////
 
 FString UInterchangeGenericMeshPipeline::GetPipelineCategory(UClass* AssetClass)
 {
@@ -56,14 +94,6 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 		return;
 	}
 
-	bool bAutoDetectConvertStaticMeshToSkeletalMesh = false;
-	bool bContainStaticMesh = false;
-	bool bContainSkeletalMesh = false;
-	bool bContainGeometryCache = false;
-	bool bContainStaticMeshAnimationNode = false;
-	bool bIgnoreStaticMesh = false;
-	GetMeshesInformationFromTranslatedData(ContextParams.BaseNodeContainer, bAutoDetectConvertStaticMeshToSkeletalMesh, bContainStaticMesh, bContainSkeletalMesh, bContainGeometryCache, bContainStaticMeshAnimationNode, bIgnoreStaticMesh);
-
 	//Avoid creating physics asset when importing a LOD or the alternate skinning
 	if (ContextParams.ContextType == EInterchangePipelineContext::AssetCustomLODImport
 		|| ContextParams.ContextType == EInterchangePipelineContext::AssetCustomLODReimport
@@ -80,7 +110,6 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 			|| ContextParams.ContextType == EInterchangePipelineContext::AssetAlternateSkinningReimport)
 		{
 			CommonMeshesProperties->ForceAllMeshAsType = EInterchangeForceMeshType::IFMT_SkeletalMesh;
-			CommonMeshesProperties->bAutoDetectMeshType = false;
 			CommonMeshesProperties->bBakeMeshes = true;
 			CommonMeshesProperties->bBakePivotMeshes = false;
 			CommonMeshesProperties->bImportLods = false;
@@ -93,23 +122,24 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 			bImportVertexAttributes = false;
 			bUpdateSkeletonReferencePose = false;
 			SkeletalMeshImportContentType = EInterchangeSkeletalMeshContentType::All;
-			CommonSkeletalMeshesAndAnimationsProperties->Skeleton = nullptr;
+			CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Reset();
 			CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations = false;
+			CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
 		}
 		else if (ContextParams.ContextType == EInterchangePipelineContext::AssetCustomMorphTargetImport
 			|| ContextParams.ContextType == EInterchangePipelineContext::AssetCustomMorphTargetReImport)
 		{
 			//Custom morph target are imported has a combined static mesh
 			CommonMeshesProperties->ForceAllMeshAsType = EInterchangeForceMeshType::IFMT_StaticMesh;
-			CommonMeshesProperties->bAutoDetectMeshType = false;
 			CommonMeshesProperties->bBakeMeshes = true;
 			CommonMeshesProperties->bBakePivotMeshes = false;
 			CommonMeshesProperties->bImportLods = true;
 			CommonMeshesProperties->bKeepSectionsSeparate = false;
 			CommonMeshesProperties->VertexColorImportOption = EInterchangeVertexColorImportOption::IVCIO_Ignore;
+			CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
 			bImportSkeletalMeshes = false;
 			bImportStaticMeshes = true;
-			bCombineStaticMeshes = true;
+			CombineStaticMeshesBehavior = EInterchangeCombineStaticMeshesBehavior::All;
 			bBuildNanite = false;
 			LodGroup = NAME_None;
 			bCollision = false;
@@ -130,9 +160,9 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 				{
 					bImportStaticMeshes = true;
 					CommonMeshesProperties->ForceAllMeshAsType = EInterchangeForceMeshType::IFMT_StaticMesh;
-					CommonMeshesProperties->bAutoDetectMeshType = false;
+					CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
 					bImportSkeletalMeshes = false;
-					bCombineStaticMeshes = true;
+					CombineStaticMeshesBehavior = EInterchangeCombineStaticMeshesBehavior::All;
 					LodGroup = NAME_None;
 					bSupportFaceRemap = false;
 					bCollision = false;
@@ -145,13 +175,13 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 				{
 					bImportSkeletalMeshes = true;
 					CommonMeshesProperties->ForceAllMeshAsType = EInterchangeForceMeshType::IFMT_SkeletalMesh;
-					CommonMeshesProperties->bAutoDetectMeshType = false;
+					CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
 					bCreatePhysicsAsset = false;
 					bImportStaticMeshes = false;
 				}
 				else
 				{
-					CommonMeshesProperties->bAutoDetectMeshType = true;
+					CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = true;
 				}
 			}
 		}
@@ -166,7 +196,13 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 	TArray<FString> HideSubCategories;
 	if (ContextParams.ContextType == EInterchangePipelineContext::AssetReimport)
 	{
-		CommonMeshesProperties->bAutoDetectMeshType = false;
+		bool bContainStaticMesh = false;
+		bool bContainSkeletalMesh = false;
+		bool bContainGeometryCache = false;
+
+		GetMeshesInformationFromTranslatedData(ContextParams.BaseNodeContainer, bContainStaticMesh, bContainSkeletalMesh, bContainGeometryCache);
+
+		CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
 
 		HideSubCategories.Add(TEXT("Build"));
 		if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ContextParams.ReimportAsset))
@@ -181,7 +217,9 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 			bImportStaticMeshes = false;
 			HideCategories.Add(StaticMeshesCategory);
 			HideCategories.Add(GeometryCachesCategory);
-			if(!bContainSkeletalMesh
+
+			//Handle the case of reimporting a Skeletal Mesh using a model that contains only Static Meshes
+			if (!bContainSkeletalMesh
 				|| SkeletalMeshImportContentType == EInterchangeSkeletalMeshContentType::Geometry
 				|| CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_StaticMesh)
 			{
@@ -194,6 +232,8 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 			HideCategories.Add(GeometryCachesCategory);
 			HideCategories.Add(CommonSkeletalMeshesAndAnimationCategory);
 			bImportSkeletalMeshes = false;
+
+			//Handle the case of reimporting a Static Mesh using a model that contains only Skeletal Meshes
 			if (!bContainStaticMesh
 				|| CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh)
 			{
@@ -226,11 +266,6 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 
 	if (UInterchangePipelineBase* OuterMostPipeline = GetMostPipelineOuter())
 	{
-		if (bContainGeometryCache)
-		{
-			HideProperty(OuterMostPipeline, CommonMeshesProperties.Get(), GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, ForceAllMeshAsType));
-		}
-
 		constexpr bool bDoTransientSubPipeline = true;
 		if (UInterchangeGenericAssetsPipeline* ParentPipeline = Cast<UInterchangeGenericAssetsPipeline>(OuterMostPipeline))
 		{
@@ -261,7 +296,8 @@ bool UInterchangeGenericMeshPipeline::IsPropertyChangeNeedRefresh(const FPropert
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bImportStaticMeshes),
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bImportSkeletalMeshes),
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bCreatePhysicsAsset),
-		GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bCombineStaticMeshes)
+		GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, CombineStaticMeshesBehavior),
+		GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, CombineSkeletalMeshesBehavior),
 	};
 	
 	if (NeedRefreshProperties.Contains(PropertyChangedEvent.GetPropertyName()))
@@ -315,7 +351,7 @@ void UInterchangeGenericMeshPipeline::GetSupportAssetClasses(TArray<UClass*>& Pi
 		PipelineSupportAssetClasses.Add(UPhysicsAsset::StaticClass());
 	}
 
-	if (CommonSkeletalMeshesAndAnimationsProperties.IsValid() && CommonSkeletalMeshesAndAnimationsProperties->Skeleton == nullptr)
+	if (CommonSkeletalMeshesAndAnimationsProperties.IsValid() && !CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
 	{
 		PipelineSupportAssetClasses.Add(USkeleton::StaticClass());
 	}
@@ -324,110 +360,73 @@ void UInterchangeGenericMeshPipeline::GetSupportAssetClasses(TArray<UClass*>& Pi
 #endif
 
 void UInterchangeGenericMeshPipeline::GetMeshesInformationFromTranslatedData(const UInterchangeBaseNodeContainer* InBaseNodeContainer
-	, bool& bAutoDetectConvertStaticMeshToSkeletalMesh
 	, bool& bContainStaticMesh
 	, bool& bContainSkeletalMesh
-	, bool& bContainGeometryCache
-	, bool& bContainStaticMeshAnimationNode
-	, bool& bIgnoreStaticMeshes) const
+	, bool& bContainGeometryCache) const
 {
+	bContainStaticMesh = false;
+	bContainSkeletalMesh = false;
+	bContainGeometryCache = false;
+
 	//Its valid to call GetMeshesInformationFromTranslatedData with a null container
 	if (!InBaseNodeContainer)
 	{
 		return;
 	}
-	bAutoDetectConvertStaticMeshToSkeletalMesh = false;
-	bContainStaticMesh = false;
-	bContainSkeletalMesh = false;
-	bContainGeometryCache = false;
-	bContainStaticMeshAnimationNode = false;
-	bIgnoreStaticMeshes = false;
-	{
-		TArray<FString> StaticMeshNodeUids;
-		InBaseNodeContainer->IterateNodesOfType<UInterchangeMeshNode>([&bContainSkeletalMesh, &bContainGeometryCache, &StaticMeshNodeUids](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
+	
+	InBaseNodeContainer->BreakableIterateNodesOfType<UInterchangeMeshNode>([&bContainStaticMesh, &bContainSkeletalMesh, &bContainGeometryCache](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
+		{
+			if (!MeshNode->IsMorphTarget())
 			{
-				if (!MeshNode->IsMorphTarget())
+				if (Cast<UInterchangeGeometryCacheNode>(MeshNode))
 				{
-					if (Cast<UInterchangeGeometryCacheNode>(MeshNode))
+					bContainGeometryCache = true;
+				}
+				else
+				{
+					if (MeshNode->IsSkinnedMesh())
 					{
-						bContainGeometryCache = true;
+						bContainSkeletalMesh = true;
 					}
 					else
 					{
-						MeshNode->IsSkinnedMesh() ? bContainSkeletalMesh = true : StaticMeshNodeUids.Add(NodeUid);
+						bContainStaticMesh = true;
 					}
 				}
-			});
-		bContainStaticMesh = !StaticMeshNodeUids.IsEmpty();
+			}
 
-		TMap<const UInterchangeSceneNode*, bool> CacheProcessSceneNodes;
-		InBaseNodeContainer->BreakableIterateNodesOfType<UInterchangeTransformAnimationTrackNode>([&InBaseNodeContainer, &bContainStaticMeshAnimationNode, &StaticMeshNodeUids, &CacheProcessSceneNodes](const FString& NodeUid, UInterchangeTransformAnimationTrackNode* AnimationNode)
-			{
-				FString SceneNodeUid;
-				if (AnimationNode->GetCustomActorDependencyUid(SceneNodeUid))
-				{
-					if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(InBaseNodeContainer->GetNode(SceneNodeUid)))
-					{
-						if (IsImpactingAnyMeshesRecursive(SceneNode, InBaseNodeContainer, StaticMeshNodeUids, CacheProcessSceneNodes))
-						{
-							bContainStaticMeshAnimationNode = true;
-						}
-					}
-				}
-				return bContainStaticMeshAnimationNode;
-			});
-	}
-
-	if (CommonMeshesProperties->bAutoDetectMeshType && CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_None)
-	{
-		if (!bContainSkeletalMesh && bContainStaticMesh)
-		{
-			//Auto detect some static mesh transform animations, we need to force the skeletal mesh type and recompute
-			bAutoDetectConvertStaticMeshToSkeletalMesh = bContainStaticMeshAnimationNode;
-		}
-		else if (bContainSkeletalMesh)
-		{
-			bIgnoreStaticMeshes = true;
-		}
-	}
+			return bContainStaticMesh && bContainSkeletalMesh && bContainGeometryCache; //If we found one of every sort we can stop the iteration.
+		});
 }
 
 void UInterchangeGenericMeshPipeline::PostLoad()
 {
 	Super::PostLoad();
+
 	if(!bImportCollision_DEPRECATED)
 	{
 		bCollision = bImportCollision_DEPRECATED;
+	}
+	
+	if (bCombineStaticMeshes_DEPRECATED && CombineStaticMeshesBehavior == EInterchangeCombineStaticMeshesBehavior::DoNotCombine)
+	{
+		CombineStaticMeshesBehavior = EInterchangeCombineStaticMeshesBehavior::All;
 	}
 }
 
 UInterchangePipelineMeshesUtilities* UInterchangeGenericMeshPipeline::CreateMeshPipelineUtilities(UInterchangeBaseNodeContainer* InBaseNodeContainer
 	, const UInterchangeGenericMeshPipeline* Pipeline)
 {
-	UInterchangePipelineMeshesUtilities* CreatedPipelineMeshesUtilities = UInterchangePipelineMeshesUtilities::CreateInterchangePipelineMeshesUtilities(InBaseNodeContainer);
-
-	bool bAutoDetectConvertStaticMeshToSkeletalMesh = false;
-	bool bContainStaticMesh = false;
-	bool bContainSkeletalMesh = false;
-	bool bContainGeometryCache = false;
-	bool bContainStaticMeshAnimationNode = false;
-	bool bIgnoreStaticMeshes = false;
-	Pipeline->GetMeshesInformationFromTranslatedData(InBaseNodeContainer, bAutoDetectConvertStaticMeshToSkeletalMesh, bContainStaticMesh, bContainSkeletalMesh, bContainGeometryCache, bContainStaticMeshAnimationNode, bIgnoreStaticMeshes);
+	FInterchangePipelineMeshesUtilitiesContext DataContext;
 
 	//Set the context option to use when querying the pipeline mesh utilities
-	FInterchangePipelineMeshesUtilitiesContext DataContext;
-	
-	//We convert to skeletal mesh, only if the translated data do not have skeletal mesh
-	//Rigid mesh import is a fallback when there is no skinned mesh
-	DataContext.bConvertStaticMeshToSkeletalMesh = !bContainSkeletalMesh && (bAutoDetectConvertStaticMeshToSkeletalMesh || (Pipeline->CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh));
-
-	//Force static mesh convert all mesh to static mesh
-	DataContext.bConvertSkeletalMeshToStaticMesh = (Pipeline->CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_StaticMesh);
-
-	DataContext.bConvertStaticsWithMorphTargetsToSkeletals = Pipeline->CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithMorphTargetsToSkeletals;
-	DataContext.bImportMeshesInBoneHierarchy = Pipeline->CommonSkeletalMeshesAndAnimationsProperties->bImportMeshesInBoneHierarchy;
+	DataContext.ForceMeshType = Pipeline->CommonMeshesProperties->ForceAllMeshAsType;
+	DataContext.bConvertStaticsWithAnimatedTransformToSkeletals = Pipeline->CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals;
+	DataContext.bConvertStaticsWithMorphTargetsToSkeletals = Pipeline->CommonMeshesProperties->bConvertStaticsWithMorphTargetsToSkeletals;
+	DataContext.bConvertStaticsInBoneHierarchyToSkeletals = Pipeline->CommonMeshesProperties->bConvertStaticsInBoneHierarchyToSkeletals;
 	DataContext.bQueryGeometryOnlyIfNoInstance = Pipeline->CommonMeshesProperties->bBakeMeshes || Pipeline->CommonMeshesProperties->bBakePivotMeshes;
-	DataContext.bIgnoreStaticMeshes = bIgnoreStaticMeshes;
+
+	UInterchangePipelineMeshesUtilities* CreatedPipelineMeshesUtilities = UInterchangePipelineMeshesUtilities::CreateInterchangePipelineMeshesUtilities(InBaseNodeContainer);
 	CreatedPipelineMeshesUtilities->SetContext(DataContext);
 	return CreatedPipelineMeshesUtilities;
 }
@@ -436,10 +435,16 @@ void UInterchangeGenericMeshPipeline::ExecutePipeline(UInterchangeBaseNodeContai
 {
 	if (!InBaseNodeContainer)
 	{
-		UE_LOG(LogInterchangePipeline, Warning, TEXT("UInterchangeGenericMeshPipeline: Cannot execute pre-import pipeline because InBaseNodeContrainer is null."));
+		UE_LOGF(LogInterchangePipeline, Warning, "UInterchangeGenericMeshPipeline: Cannot execute pre-import pipeline because InBaseNodeContrainer is null.");
 		return;
 	}
-	
+
+	if (!CommonSkeletalMeshesAndAnimationsProperties.IsValid())
+	{
+		return;
+	}
+	CommonSkeletalMeshesAndAnimationsProperties->SetResultsContainer(Results);
+
 	BaseNodeContainer = InBaseNodeContainer;
 	SourceDatas.Empty(InSourceDatas.Num());
 	for (const UInterchangeSourceData* SourceData : InSourceDatas)
@@ -456,8 +461,6 @@ void UInterchangeGenericMeshPipeline::ExecutePipeline(UInterchangeBaseNodeContai
 
 	//Create geometry cache factory nodes
 	ExecutePreImportPipelineGeometryCache();
-
-	FindAndProcessIdenticalStaticMeshLODGroups(InBaseNodeContainer);
 }
 
 void UInterchangeGenericMeshPipeline::ExecutePostFactoryPipeline(const UInterchangeBaseNodeContainer* InBaseNodeContainer, const FString& NodeKey, UObject* CreatedAsset, bool bIsAReimport)
@@ -564,7 +567,7 @@ bool UInterchangeGenericMeshPipeline::DoClassesIncludeAllEditableStructPropertie
 			//Ensure to notify
 			if (!bFindProperty)
 			{
-				UE_LOG(LogInterchangePipeline, Log, TEXT("The Interchange mesh pipeline does not include build property %s."), *PropertyName.ToString());
+				UE_LOGF(LogInterchangePipeline, Log, "The Interchange mesh pipeline does not include build property %ls.", *PropertyName.ToString());
 				bResult = false;
 			}
 		}
@@ -572,39 +575,6 @@ bool UInterchangeGenericMeshPipeline::DoClassesIncludeAllEditableStructPropertie
 	return bResult;
 }
 #endif
-
-bool UInterchangeGenericMeshPipeline::IsImpactingAnyMeshesRecursive(const UInterchangeSceneNode* SceneNode
-	, const UInterchangeBaseNodeContainer* InBaseNodeContainer
-	, const TArray<FString>& StaticMeshNodeUids
-	, TMap<const UInterchangeSceneNode*, bool>& CacheProcessSceneNodes)
-{
-	bool& bIsImpactingCache = CacheProcessSceneNodes.FindOrAdd(SceneNode, false);
-	if (bIsImpactingCache)
-	{
-		return bIsImpactingCache;
-	}
-	FString AssetUid;
-	if (SceneNode->GetCustomAssetInstanceUid(AssetUid))
-	{
-		if (StaticMeshNodeUids.Contains(AssetUid))
-		{
-			bIsImpactingCache = true;
-			return true;
-		}
-	}
-	TArray<FString> Children = InBaseNodeContainer->GetNodeChildrenUids(SceneNode->GetUniqueID());
-	for (const FString& ChildUid : Children)
-	{
-		if (const UInterchangeSceneNode* ChildSceneNode = Cast<UInterchangeSceneNode>(InBaseNodeContainer->GetNode(ChildUid)))
-		{
-			if (IsImpactingAnyMeshesRecursive(ChildSceneNode, InBaseNodeContainer, StaticMeshNodeUids, CacheProcessSceneNodes))
-			{
-				return true;
-			}
-		}
-	}
-	return false;
-}
 
 void UInterchangeGenericMeshPipeline::UpdateAssemblyPartDependencyTable(UInterchangeMeshFactoryNode* MeshFactoryNode, const TMap<int32, TArray<FString>>& NodeUidsPerLodIndex)
 {
@@ -616,8 +586,7 @@ void UInterchangeGenericMeshPipeline::UpdateAssemblyPartDependencyTable(UInterch
 
 	for (const TPair<int32, TArray<FString>>& LodIndexAndNodeUids : NodeUidsPerLodIndex)
 	{
-		const TArray<FString>& NodeUids = LodIndexAndNodeUids.Value;
-		for (const FString& NodeUid : NodeUids)
+		for (const FString& NodeUid : LodIndexAndNodeUids.Value)
 		{
 			const UInterchangeBaseNode* BaseNode = BaseNodeContainer->GetNode(NodeUid);
 			if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNode))
@@ -668,21 +637,21 @@ void UInterchangeGenericMeshPipeline::CreateAssemblyPartDependencies()
 		const FString& CurrentMeshUid = MeshUidAndFactoryNode.Key;
 		if (!PipelineMeshesUtilities->IsValidMeshGeometryUid(CurrentMeshUid))
 		{
-			UE_LOG(LogInterchangePipeline, Warning
-				, TEXT("Failed to find mesh geometry '%s' while creating mesh-to-mesh factory node dependencies.")
+			UE_LOGF(LogInterchangePipeline, Warning
+				, "Failed to find mesh geometry '%ls' while creating mesh-to-mesh factory node dependencies."
 				, *CurrentMeshUid
 			);
 			continue;
 		}
 
 		const FInterchangeMeshGeometry& MeshGeometry = PipelineMeshesUtilities->GetMeshGeometryByUid(CurrentMeshUid);
-		if (!MeshGeometry.MeshNode || MeshGeometry.MeshNode->GetAssemblyPartDependenciesCount() <= 0)
+		if (!MeshGeometry.BaseNode || !MeshGeometry.HasAssemblyPartDependencies())
 		{
 			continue;
 		}
 		
 		TArray<FString> AssemblyPartDependencies;
-		MeshGeometry.MeshNode->GetAssemblyPartDependencies(AssemblyPartDependencies);
+		MeshGeometry.GetAssemblyPartDependencies(AssemblyPartDependencies);
 
 		// Check that the current mesh hasn't already been used as a part itself
 		if (const FString* BaseUid = GlobalPartUidToBaseUidTable.Find(CurrentMeshUid))
@@ -699,16 +668,13 @@ void UInterchangeGenericMeshPipeline::CreateAssemblyPartDependencies()
 				Message.Append(FString::Printf(TEXT("... %s"), *AssemblyPartUid));
 			}
 
-			UE_LOG(LogInterchangePipeline, Warning, TEXT("%s"), *Message);
+			UE_LOGF(LogInterchangePipeline, Warning, "%ls", *Message);
 
 			continue;
 		}
 
 		// Assuming we can find the part, set up the required factory node dependency so that 
 		// the part mesh asset is imported and built before the base mesh asset.
-
-		TArray<FString> FactoryDependencies;
-		CurrentFactoryNode->GetFactoryDependencies(FactoryDependencies);
 
 		for (const FString& AssemblyPartUid : AssemblyPartDependencies)
 		{
@@ -719,8 +685,8 @@ void UInterchangeGenericMeshPipeline::CreateAssemblyPartDependencies()
 
 			if (!AssemblyPartMeshUidToFactoryNodeTable.Contains(AssemblyPartUid))
 			{
-				UE_LOG(LogInterchangePipeline, Warning
-					, TEXT("Failed to create mesh-to-mesh factory node dependency '%s' -> '%s' - target not found.")
+				UE_LOGF(LogInterchangePipeline, Warning
+					, "Failed to create mesh-to-mesh factory node dependency '%ls' -> '%ls' - target not found."
 					, *CurrentMeshUid
 					, *AssemblyPartUid
 				);
@@ -733,12 +699,15 @@ void UInterchangeGenericMeshPipeline::CreateAssemblyPartDependencies()
 				const FString AssemblyPartFactoryNodeUid = AssemblyPartFactoryNode->GetUniqueID();
 				CurrentFactoryNode->SetAssemblyPartDependencyUid(AssemblyPartUid, AssemblyPartFactoryNodeUid);
 				// Create a factory dependency so the part asset is imported before the mesh asset
-				if (!FactoryDependencies.Contains(AssemblyPartFactoryNodeUid))
-				{
-					CurrentFactoryNode->AddFactoryDependencyUid(AssemblyPartFactoryNodeUid);
-				}
+				CurrentFactoryNode->AddFactoryDependencyUid(AssemblyPartFactoryNodeUid);
+
 				GlobalPartUidToBaseUidTable.Add(AssemblyPartUid, CurrentMeshUid);
 			}
 		}
 	}
+}
+
+void UInterchangeGenericMeshPipeline::AddToAssemblyPartMeshUidToFactoryNodeTable(const FString& MeshNodeUid, UInterchangeMeshFactoryNode* MeshFactoryNode)
+{
+	AssemblyPartMeshUidToFactoryNodeTable.Add(MeshNodeUid, MeshFactoryNode);
 }

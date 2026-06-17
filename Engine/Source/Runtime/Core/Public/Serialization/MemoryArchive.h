@@ -57,6 +57,15 @@ public:
 		return *this;
 	}
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual FArchive& operator<<( Verse::VCell*& Res ) override
+	{
+		// Not supported through this archive
+		check(0);
+		return *this;
+	}
+#endif
+
 protected:
 
 	/** Marked as protected to avoid instantiating this class directly */

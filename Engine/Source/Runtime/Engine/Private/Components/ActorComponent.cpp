@@ -39,10 +39,11 @@
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "PSOPrecacheMaterial.h"
+#include "PSOPrecacheSettings.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
 #include "ObjectCacheContext.h"
 #include "AutoRTFM.h"
-#include "Streaming/AsyncRegisterLevelContext.h"
 
 #if WITH_EDITOR
 #include "Kismet2/ComponentEditorUtils.h"
@@ -98,6 +99,12 @@ FAutoConsoleVariableRef GTickComponentLatentActionsWithTheComponentCVar(
 /** Enable to log out all render state create, destroy and updatetransform events */
 #define LOG_RENDER_STATE 0
 
+/** Static delegate broadcasted when the first active FGlobalComponentReregisterContext is created. */
+FGlobalComponentReregisterContext::FOnGlobalComponentReregisterContextCreated FGlobalComponentReregisterContext::GlobalComponentReregisterContextCreatedEvent;
+
+/** Static delegate broadcasted when the last active FGlobalComponentReregisterContext is destroyed. */
+FGlobalComponentReregisterContext::FOnGlobalComponentReregisterContextDestroyed FGlobalComponentReregisterContext::GlobalComponentReregisterContextDestroyedEvent;
+
 /** Static var indicating activity of reregister context */
 int32 FGlobalComponentReregisterContext::ActiveGlobalReregisterContextCount = 0;
 
@@ -132,45 +139,27 @@ FRegisterComponentContext::FRegisterComponentContext(UWorld* InWorld)
 	, Timeout(UE::FTimeout::AlwaysExpired())
 	, IncrementalUpdateAddPrimitiveBatchSize(0)
 	, IncrementalUpdateNumComponentsToUpdate(0)
-	, AsyncRegisterLevelContext(nullptr)
 {}
 
 FRegisterComponentContext::~FRegisterComponentContext()
 {
 	Process();
-
-	// Make sure level incremental registration has completed its asynchronous tasks
-	check(!AsyncRegisterLevelContext || !AsyncRegisterLevelContext->IsRunningAsync());
 }
 
 void FRegisterComponentContext::AddPrimitive(UPrimitiveComponent* PrimitiveComponent)
 {
-	if (AsyncRegisterLevelContext)
+	checkSlow(!AddPrimitiveBatches.Contains(PrimitiveComponent));
+	AddPrimitiveBatches.Add(PrimitiveComponent);
+	if ((IncrementalUpdateAddPrimitiveBatchSize > 0) && (AddPrimitiveBatches.Num() >= IncrementalUpdateAddPrimitiveBatchSize))
 	{
-		AsyncRegisterLevelContext->AddPrimitive(PrimitiveComponent);
-	}
-	else
-	{
-		checkSlow(!AddPrimitiveBatches.Contains(PrimitiveComponent));
-		AddPrimitiveBatches.Add(PrimitiveComponent);
-		if ((IncrementalUpdateAddPrimitiveBatchSize > 0) && (AddPrimitiveBatches.Num() >= IncrementalUpdateAddPrimitiveBatchSize))
-		{
-			Process();
-		}
+		Process();
 	}
 }
 
 void FRegisterComponentContext::AddSendRenderDynamicData(UPrimitiveComponent* PrimitiveComponent)
 {
-	if (AsyncRegisterLevelContext)
-	{
-		AsyncRegisterLevelContext->AddSendRenderDynamicData(PrimitiveComponent);
-	}
-	else
-	{
-		checkSlow(!SendRenderDynamicDataPrimitives.Contains(PrimitiveComponent));
-		SendRenderDynamicDataPrimitives.Add(PrimitiveComponent);
-	}
+	checkSlow(!SendRenderDynamicDataPrimitives.Contains(PrimitiveComponent));
+	SendRenderDynamicDataPrimitives.Add(PrimitiveComponent);
 }
 
 void FRegisterComponentContext::SendRenderDynamicData(FRegisterComponentContext* Context, UPrimitiveComponent* PrimitiveComponent)
@@ -205,7 +194,6 @@ FRegisterComponentContext& FRegisterComponentContext::SetIncrementalUpdateNumCom
 
 FRegisterComponentContext& FRegisterComponentContext::SetAsyncRegisterLevelContext(FAsyncRegisterLevelContext* Value)
 {
-	AsyncRegisterLevelContext = Value;
 	return *this;
 }
 
@@ -213,33 +201,18 @@ bool FRegisterComponentContext::OnIncrementalRegisterComponentsDone()
 {
 	// We need to process pending adds prior to rerunning the construction scripts, which may internally
 	// perform removals / adds themselves.
-	if (AsyncRegisterLevelContext)
-	{
-		// Notify the context that we registered all actor components
-		AsyncRegisterLevelContext->SetIncrementalRegisterComponentsDone(true);
-		AsyncRegisterLevelContext->Tick();
-		return !AsyncRegisterLevelContext->HasRemainingWork();
-	}
-	else
-	{
-		Process();
-		return true;
-	}
+	Process();
+	return true;
 }
 
 void FRegisterComponentContext::Process()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRegisterComponentContext::Process)
-	if (AsyncRegisterLevelContext)
-	{
-		AsyncRegisterLevelContext->Tick();
-	}
-	else
-	{
+
 	if (AddPrimitiveBatches.Num())
 	{
-			FSceneInterface* Scene = World->Scene;
-			const bool bAppCanEverRender = FApp::CanEverRender();
+		FSceneInterface* Scene = World->Scene;
+		const bool bAppCanEverRender = FApp::CanEverRender();
 
 		bool bSingleThreaded = !FApp::ShouldUseThreadingForPerformance();
 #if WITH_EDITOR
@@ -286,7 +259,6 @@ void FRegisterComponentContext::Process()
 		}
 	}
 	SendRenderDynamicDataPrimitives.Empty();
-}
 
 	check(AddPrimitiveBatches.IsEmpty());
 	check(SendRenderDynamicDataPrimitives.IsEmpty());
@@ -365,6 +337,12 @@ FGlobalComponentReregisterContext::FGlobalComponentReregisterContext()
 		ComponentContexts.Add(new FComponentReregisterContext(Component, &ScenesToUpdateAllPrimitiveSceneInfos));
 	}
 
+	// Only broadcast if this is the first active context
+	if (ActiveGlobalReregisterContextCount == 1)
+	{
+		GlobalComponentReregisterContextCreatedEvent.Broadcast();
+	}
+
 	UpdateAllPrimitiveSceneInfos();
 }
 
@@ -394,6 +372,8 @@ FGlobalComponentReregisterContext::FGlobalComponentReregisterContext(const TArra
 				ComponentContexts.Add(new FComponentReregisterContext(Component, &ScenesToUpdateAllPrimitiveSceneInfos));
 			}
 		}
+
+		GlobalComponentReregisterContextCreatedEvent.Broadcast();
 		
 		UpdateAllPrimitiveSceneInfos();
 	}
@@ -407,6 +387,8 @@ FGlobalComponentReregisterContext::~FGlobalComponentReregisterContext()
 	if (--ActiveGlobalReregisterContextCount == 0)
 	{
 		ComponentContexts.Empty();
+
+		GlobalComponentReregisterContextDestroyedEvent.Broadcast();
 		
 		UpdateAllPrimitiveSceneInfos();
 	}
@@ -516,8 +498,15 @@ FGlobalComponentRecreateRenderStateContext::~FGlobalComponentRecreateRenderState
 		//if (--ActiveGlobalRecreateRenderStateContextCount == 0)
 		{
 			// Clear the PSO material request cache to make sure PSO collection happens again on possible changed data
-			ClearMaterialPSORequests();
-			UMaterialInterface::PrecacheDefaultMaterialPSOs();
+			if (GPrecachePSOsOnComponentRecreateRenderContext)
+			{
+				ClearMaterialPSORequests();
+				UMaterial* PSOPrecacheFallbackMaterial = UPSOPrecacheSettingsManager::GetFallbackMaterial();
+				if (PSOPrecacheFallbackMaterial)
+				{
+					UMaterialInterface::PrecacheFallbackMaterialPSOs(PSOPrecacheFallbackMaterial);
+				}
+			}
 
 			ComponentContexts.Empty();
 
@@ -700,6 +689,8 @@ void UActorComponent::PostLoad()
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& MigrationContext)
 {
+	Super::PostMigrate(MigrationContext);
+
 	// We want to be able to store "annotations" (metadata) about this Component while we loan it out, so that
 	// when we have the loan returned to us, we can check what has changed...
 	struct FLoanedState
@@ -725,8 +716,15 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 
 	if (MigrationContext.MigrationSide == EObjectMigrationSide::Send)
 	{
+		const EResidence Residence = UE::RemoteObject::Handle::GetResidence(this);
 		const EObjectMigrationSendType SendType = MigrationContext.GetObjectMigrationSendType(this);
-		UE_LOG(LogActorComponent, VeryVerbose, TEXT("%hs: %s %s"), __func__, ToString(SendType), *GetName());
+		UE_LOGF(LogActorComponent, VeryVerbose, "%s: %ls %ls (Residence: %ls)", __func__, ToString(SendType), *GetName(), EnumToString(Residence));
+
+		if (Residence != EResidence::Local)
+		{
+			ensureMsgf(Residence == EResidence::LocalNotReady, TEXT("Trying to send a non-local object"));
+			return;
+		}
 
 		// Remove the actor and it's sub-objects from the network id cache since these objects are now considered remote. It's assumed that the
 		// network id cache will borrow any objects that are not in the cache but are considered remote.
@@ -736,6 +734,9 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 		{
 			GetWorld()->GetNetDriver()->RemoveObjectFromNetworkIdCache(this);
 		}
+
+		// On the next receive, force components to re-register their replicated subobjects when the owning actor calls ResetOwnedComponents.
+		bIsReadyForReplication = false;
 
 		// If we're loaning, we're keeping ownership; in all other cases we either don't own, or won't own the object after it's migrated
 		const bool bKeepOwnership = (SendType == EObjectMigrationSendType::Loan);
@@ -755,15 +756,38 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 			// Prevent tick functions from happening this frame (unregistering just prevents it from happening *next* frame)
 			SetComponentTickEnabled(false);
 		}
+
+		if (SendType == EObjectMigrationSendType::ReassignOwnership)
+		{
+			// It's not necessary to explicitly defer a call to StopReplicatingActorComponent(). It will automatically be
+			// deferred by the deferred call to StopReplicatingActor() for the parent actor.
+			//
+			// NOTE: This should be re-enabled if components ever migrate separately to actors
+			//
+			//UE::Net::FDeferredReplicationSystemCalls::StopReplicatingActorComponentDefer(this, EEndReplicationFlags::Migrated);
+		}
+
+		// Prevent calling StopReplicatingActorComponent() in EndPlay(). 
+		bCallStopReplicationInEndPlay = false;
 	}
 	else if (ensureMsgf(MigrationContext.MigrationSide == EObjectMigrationSide::Receive, TEXT("Invalid MigrationContext: Side was not Send or Receive")))
 	{
 		const EObjectMigrationRecvType RecvType = MigrationContext.GetObjectMigrationRecvType(this);
-		UE_LOG(LogActorComponent, VeryVerbose, TEXT("%hs: %s %s"), __func__, ToString(RecvType), *GetName());
+		UE_LOGF(LogActorComponent, VeryVerbose, "%s: %ls %ls", __func__, ToString(RecvType), *GetName());
+
+		// It's not necessary to explicitly defer a call to StartReplicatingActorComponent(). It will automatically be
+		// deferred by the deferred call to StartReplicatingActor() for the parent actor.
+		//
+		// NOTE: This should be re-enabled if components ever migrate separately to actors
+		// 
+		//if (RecvType == EObjectMigrationRecvType::AssignedOwnership)
+		//{
+		//	UE::Net::FDeferredReplicationSystemCalls::StartReplicatingActorComponentDefer(GetOwner(), this);
+		//}
 
 		// Add the actor and it's sub-objects to the network id cache since these objects are no longer considered remote and can be derferenced
 		// through the network id cache (e.g. by RPC argument and object deserialization).
-		if (HasBegunPlay())
+		if (HasBegunPlay() && IsSupportedForNetworking() && (RecvType != EObjectMigrationRecvType::ReturnedLoan))
 		{
 			GetWorld()->GetNetDriver()->AddObjectToNetworkIdCache(this);
 		}
@@ -777,11 +801,18 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 
 		if (RecvType == EObjectMigrationRecvType::ReturnedLoan)
 		{
-			FLoanedState LoanedState = RemoteObjects_LoanedStates.GetAndRemoveAnnotation(this);
-			if (NewState != LoanedState)
+			const FLoanedState LoanedState = RemoteObjects_LoanedStates.GetAndRemoveAnnotation(this);
+
+			const AActor* Owner = GetOwner();
+			if (ensure(Owner) && Owner->IsActorBeingDestroyed())
+			{
+				// If the Actor is being destroyed, then this Component would have been destroyed through
+				// the Actor's Destroy call, so let's ignore the state changes
+			}
+			else if (NewState != LoanedState)
 			{
 				const bool bNewlyDestroyed = IsBeingDestroyed() && !LoanedState.bWasDestroyed;
-				UE_CLOG(bNewlyDestroyed, LogActorComponent, Warning, TEXT("%hs: Destroying %s back on owning server (it was destroyed while loaned-out)"), __func__, *GetName());
+				UE_CLOGF(bNewlyDestroyed, LogActorComponent, Warning, "%s: Destroying %ls back on owning server (it was destroyed while loaned-out)", __func__, *GetName());
 
 				// Reset these variables to how they were when we loaned them out, and then go through the code path locally
 				bIsBeingDestroyed = LoanedState.bWasDestroyed;
@@ -874,6 +905,9 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 			}
 
 			SetComponentTickEnabled(bComponentTickEnabled);
+
+			// We now own this object, so if we EndPlay, then actually stop replication.
+			bCallStopReplicationInEndPlay = true;
 		}
 	}
 }
@@ -891,7 +925,7 @@ bool UActorComponent::Rename( const TCHAR* InName, UObject* NewOuter, ERenameFla
 	const bool bMoved = (OldName != GetFName()) || (OldOuter != GetOuter());
 	if (!bRoutedPostRename && ((Flags & REN_Test) == 0) && bMoved)
 	{
-		UE_LOG(LogActorComponent, Fatal, TEXT("%s failed to route PostRename.  Please call Super::PostRename() in your <className>::PostRename() function. "), *GetFullName() );
+		UE_LOGF(LogActorComponent, Fatal, "%ls failed to route PostRename.  Please call Super::PostRename() in your <className>::PostRename() function. ", *GetFullName() );
 	}
 
 	return bRenameSuccessful;
@@ -927,7 +961,7 @@ void UActorComponent::PostRename(UObject* OldOuter, const FName OldName)
 #endif
 
 			TArray<UObject*> Children;
-			GetObjectsWithOuter(this, Children, /*bIncludeNestedObjects=*/false);
+			GetObjectsWithOuter(this, Children, EGetObjectsFlags::None);
 
 			for (int32 Index = 0; Index < Children.Num(); ++Index)
 			{
@@ -948,7 +982,7 @@ void UActorComponent::PostRename(UObject* OldOuter, const FName OldName)
 							OwnerPrivate->AddOwnedComponent(ChildComponent);
 						}
 					}
-					GetObjectsWithOuter(Child, Children, /*bIncludeNestedObjects=*/false);
+					GetObjectsWithOuter(Child, Children, EGetObjectsFlags::None);
 				}
 			}
 		}
@@ -1099,6 +1133,11 @@ ENetMode UActorComponent::InternalGetNetMode() const
 FSceneInterface* UActorComponent::GetScene() const
 {
 	return (WorldPrivate ? WorldPrivate->Scene : NULL);
+}
+
+FPhysScene* UActorComponent::GetPhysicsScene() const
+{
+	return WorldPrivate ? WorldPrivate->GetPhysicsScene() : nullptr;
 }
 
 ULevel* UActorComponent::GetComponentLevel() const
@@ -1352,7 +1391,7 @@ void UActorComponent::PostEditUndo()
 		}
 
 		TArray<UObject*> Children;
-		GetObjectsWithOuter(this, Children, /*bIncludeNestedObjects=*/false);
+		GetObjectsWithOuter(this, Children, EGetObjectsFlags::None);
 
 		for (int32 Index = 0; Index < Children.Num(); ++Index)
 		{
@@ -1373,7 +1412,7 @@ void UActorComponent::PostEditUndo()
 						OwnerPrivate->AddOwnedComponent(ChildComponent);
 					}
 				}
-				GetObjectsWithOuter(Child, Children, /*bIncludeNestedObjects=*/false);
+				GetObjectsWithOuter(Child, Children, EGetObjectsFlags::None);
 			}
 		}
 
@@ -1478,7 +1517,7 @@ bool UActorComponent::ShouldAsyncCreatePhysicsState(UWorld* WorldContext) const
 
 bool UActorComponent::ShouldAsyncDestroyPhysicsState() const
 {
-	return bPhysicsStateCreated && WorldPrivate && WorldPrivate->GetPhysicsScene() && AllowsAsyncPhysicsStateDestruction();
+	return bPhysicsStateCreated && WorldPrivate && GetPhysicsScene() && AllowsAsyncPhysicsStateDestruction();
 }
 
 bool UActorComponent::ShouldIncrementalPreRegister(UWorld* WorldContext) const
@@ -1512,7 +1551,7 @@ void UActorComponent::OnPreRegister()
 
 	if (ShouldAsyncCreatePhysicsState(WorldPrivate))
 	{
-		FPhysScene_Chaos* PhysScene = WorldPrivate->GetPhysicsScene();
+		FPhysScene_Chaos* PhysScene = GetPhysicsScene();
 		check(PhysScene);
 		check(!IsAsyncCreatePhysicsStateRunning());
 		check(!IsAsyncDestroyPhysicsStateRunning());
@@ -1628,9 +1667,14 @@ void UActorComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	check(bHasBegunPlay);
 
-	if (EndPlayReason != EEndPlayReason::EndPlayInEditor && EndPlayReason != EEndPlayReason::Quit)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (bCallStopReplicationInEndPlay)
+#endif
 	{
-		UE::Net::FReplicationSystemUtil::StopReplicatingActorComponent(this);
+		if (EndPlayReason != EEndPlayReason::EndPlayInEditor && EndPlayReason != EEndPlayReason::Quit)
+		{
+			UE::Net::FReplicationSystemUtil::StopReplicatingActorComponent(this);
+		}
 	}
 
 	// If we're in the process of being garbage collected it is unsafe to call out to blueprints
@@ -1669,7 +1713,7 @@ void FActorComponentTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick T
 FString FActorComponentTickFunction::DiagnosticMessage()
 {
 #if	UE_WITH_REMOTE_OBJECT_HANDLE
-	return (!Target.IsRemote() ? Target->GetFullName() : Target.GetRemoteId().ToString()) + TEXT("[TickComponent]");
+	return (Target.GetResidence() != EResidence::Remote ? Target->GetFullName() : Target.GetRemoteId().ToString()) + TEXT("[TickComponent]");
 #else
 	return Target->GetFullName() + TEXT("[TickComponent]");
 #endif
@@ -1797,7 +1841,7 @@ void UActorComponent::RegisterAllComponentTickFunctions(bool bRegister)
 
 void UActorComponent::RegisterAsyncPhysicsTickEnabled(bool bRegister)
 {
-	if (FPhysScene_Chaos* Scene = static_cast<FPhysScene_Chaos*>(WorldPrivate->GetPhysicsScene()))
+	if (FPhysScene_Chaos* Scene = static_cast<FPhysScene_Chaos*>(GetPhysicsScene()))
 	{
 		if (bRegister)
 		{
@@ -1823,7 +1867,7 @@ void UActorComponent::SetAsyncPhysicsTickEnabled(bool bEnable)
 
 void UActorComponent::DeferRemoveAsyncPhysicsTick()
 {
-	if (FPhysScene_Chaos* Scene = static_cast<FPhysScene_Chaos*>(WorldPrivate->GetPhysicsScene()))
+	if (FPhysScene_Chaos* Scene = static_cast<FPhysScene_Chaos*>(GetPhysicsScene()))
 	{
 		// Set 0 for the step so that it gets run immediately on the next async tick.
 		Scene->EnqueueAsyncPhysicsCommand(0, this,
@@ -1864,20 +1908,20 @@ void UActorComponent::PreRegisterComponentWithWorld(UWorld* InWorld)
 
 	if (!IsValidChecked(this))
 	{
-		UE_LOG(LogActorComponent, Log, TEXT("Trying to pre-register component with IsValid() == false. Aborting."));
+		UE_LOGF(LogActorComponent, Log, "Trying to pre-register component with IsValid() == false. Aborting.");
 		return;
 	}
 
 	if (IsPreRegistering())
 	{
-		UE_LOG(LogActorComponent, Log, TEXT("Component already pre-registering. Aborting."));
+		UE_LOGF(LogActorComponent, Log, "Component already pre-registering. Aborting.");
 		return;
 	}
 
 	// If the component was already pre-registered, do nothing
 	if (IsPreRegistered())
 	{
-		UE_LOG(LogActorComponent, Log, TEXT("Component already pre-registered. Aborting."));
+		UE_LOGF(LogActorComponent, Log, "Component already pre-registered. Aborting.");
 		return;
 	}
 
@@ -1896,7 +1940,7 @@ void UActorComponent::PreRegisterComponentWithWorld(UWorld* InWorld)
 
 	if (MyOwner && MyOwner->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists))
 	{
-		UE_LOG(LogActorComponent, Log, TEXT("Component owner belongs to a DEADCLASS"));
+		UE_LOGF(LogActorComponent, Log, "Component owner belongs to a DEADCLASS");
 		return;
 	}
 
@@ -1906,7 +1950,7 @@ void UActorComponent::PreRegisterComponentWithWorld(UWorld* InWorld)
 	{
 		checkf(!MyOwner->IsUnreachable(), TEXT("%s"), *GetFullName());
 		// The only time you should specify a scene that is not Owner->GetWorld() is when you don't have an Actor
-		UE_CLOG(InWorld != MyOwner->GetWorld(), LogActorComponent, Log, TEXT("Specifying a world, but an Owner Actor found, and InWorld is not GetOwner()->GetWorld()"));
+		UE_CLOGF(InWorld != MyOwner->GetWorld(), LogActorComponent, Log, "Specifying a world, but an Owner Actor found, and InWorld is not GetOwner()->GetWorld()");
 	}
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
@@ -1929,26 +1973,26 @@ void UActorComponent::RegisterComponentWithWorld(UWorld* InWorld, FRegisterCompo
 
 	if(!IsValidChecked(this))
 	{
-		UE_LOG(LogActorComponent, Log, TEXT("RegisterComponentWithWorld: (%s) Trying to register component with IsValid() == false. Aborting."), *GetPathName());
+		UE_LOGF(LogActorComponent, Log, "RegisterComponentWithWorld: (%ls) Trying to register component with IsValid() == false. Aborting.", *GetPathName());
 		return;
 	}
 
 	// If the component was already registered, do nothing
 	if(IsRegistered())
 	{
-		UE_LOG(LogActorComponent, Log, TEXT("RegisterComponentWithWorld: (%s) Already registered. Aborting."), *GetPathName());
+		UE_LOGF(LogActorComponent, Log, "RegisterComponentWithWorld: (%ls) Already registered. Aborting.", *GetPathName());
 		return;
 	}
 
 	if(InWorld == nullptr)
 	{
-		//UE_LOG(LogActorComponent, Log, TEXT("RegisterComponentWithWorld: (%s) NULL InWorld specified. Aborting."), *GetPathName());
+		//UE_LOGF(LogActorComponent, Log, "RegisterComponentWithWorld: (%ls) NULL InWorld specified. Aborting.", *GetPathName());
 		return;
 	}
 
 	if (!IsValid(InWorld) || InWorld->IsCleanedUp())
 	{
-		UE_LOG(LogActorComponent, Error, TEXT("RegisterComponentWithWorld: (%s) Trying to register component in invalid or cleaned up world. Aborting."), *GetPathName());
+		UE_LOGF(LogActorComponent, Error, "RegisterComponentWithWorld: (%ls) Trying to register component in invalid or cleaned up world. Aborting.", *GetPathName());
 		return;
 	}
 
@@ -1962,7 +2006,7 @@ void UActorComponent::RegisterComponentWithWorld(UWorld* InWorld, FRegisterCompo
 
 	if (MyOwner && MyOwner->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists))
 	{
-		UE_LOG(LogActorComponent, Log, TEXT("RegisterComponentWithWorld: Owner belongs to a DEADCLASS %s"), *GetPathNameSafe(MyOwner->GetClass()));
+		UE_LOGF(LogActorComponent, Log, "RegisterComponentWithWorld: Owner belongs to a DEADCLASS %ls", *GetPathNameSafe(MyOwner->GetClass()));
 		return;
 	}
 
@@ -1974,7 +2018,7 @@ void UActorComponent::RegisterComponentWithWorld(UWorld* InWorld, FRegisterCompo
 		if(InWorld != MyOwner->GetWorld())
 		{
 			// The only time you should specify a scene that is not Owner->GetWorld() is when you don't have an Actor
-			UE_LOG(LogActorComponent, Log, TEXT("RegisterComponentWithWorld: (%s) Specifying a world, but an Owner Actor found, and InWorld is not GetOwner()->GetWorld()"), *GetPathName());
+			UE_LOGF(LogActorComponent, Log, "RegisterComponentWithWorld: (%ls) Specifying a world, but an Owner Actor found, and InWorld is not GetOwner()->GetWorld()", *GetPathName());
 		}
 	}
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -2011,7 +2055,7 @@ void UActorComponent::RegisterComponentWithWorld(UWorld* InWorld, FRegisterCompo
 	if (IsCreatedByConstructionScript())
 	{
 		TArray<UObject*> Children;
-		GetObjectsWithOuter(this, Children, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+		GetObjectsWithOuter(this, Children, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 		for (UObject* Child : Children)
 		{
@@ -2067,13 +2111,13 @@ void UActorComponent::OnPreUnregister()
 	}
 
 	check(ShouldAsyncDestroyPhysicsState());
-	FPhysScene_Chaos* PhysScene = WorldPrivate->GetPhysicsScene();
+	FPhysScene_Chaos* PhysScene = GetPhysicsScene();
 	check(PhysScene);
 	check(!IsAsyncCreatePhysicsStateRunning());
 	check(!IsAsyncDestroyPhysicsStateRunning());
-	verify(PhysScene->PushAsyncDestroyPhysicsStateJob(this));
 	PhysicsStateAsyncCreationState = EPhysicsStateAsyncCreationState::Destroying;
 	PhysicsStateAsyncCreationScene = PhysScene;
+	verify(PhysScene->PushAsyncDestroyPhysicsStateJob(this));
 	check(IsAsyncDestroyPhysicsStateRunning());
 }
 
@@ -2085,9 +2129,17 @@ void UActorComponent::UnregisterComponent()
 	// Do nothing if not registered
 	if(!IsRegistered())
 	{
-		UE_LOG(LogActorComponent, Log, TEXT("UnregisterComponent: (%s) Not registered. Aborting."), *GetPathName());
+		UE_LOGF(LogActorComponent, Log, "UnregisterComponent: (%ls) Not registered. Aborting.", *GetPathName());
 		return;
 	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (UE::RemoteObject::Handle::GetResidence(this) == EResidence::LocalNotReady)
+	{
+		UE_LOGF(LogActorComponent, Log, "UnregisterComponent: (%ls) has LocalNotReady residence. Skipping unregistration.", *GetPathName());
+		return;
+	}
+#endif
 
 	// If registered, should have a world
 	checkf(WorldPrivate != nullptr, TEXT("%s"), *GetFullName());
@@ -2184,7 +2236,7 @@ void UActorComponent::K2_DestroyComponent(UObject* Object)
 	else
 	{
 		// TODO: Put in Message Log
-		UE_LOG(LogActorComponent, Error, TEXT("May not destroy component %s owned by %s."), *GetFullName(), *MyOwner->GetFullName());
+		UE_LOGF(LogActorComponent, Error, "May not destroy component %ls owned by %ls.", *GetFullName(), *MyOwner->GetFullName());
 	}
 }
 
@@ -2201,7 +2253,7 @@ void UActorComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Co
 	bRenderInstancesDirty = false;
 
 #if LOG_RENDER_STATE
-	UE_LOG(LogActorComponent, Log, TEXT("CreateRenderState_Concurrent: %s"), *GetPathName());
+	UE_LOGF(LogActorComponent, Log, "CreateRenderState_Concurrent: %ls", *GetPathName());
 #endif
 
 #if WITH_EDITOR
@@ -2215,7 +2267,7 @@ void UActorComponent::SendRenderTransform_Concurrent()
 	bRenderTransformDirty = false;
 
 #if LOG_RENDER_STATE
-	UE_LOG(LogActorComponent, Log, TEXT("SendRenderTransform_Concurrent: %s"), *GetPathName());
+	UE_LOGF(LogActorComponent, Log, "SendRenderTransform_Concurrent: %ls", *GetPathName());
 #endif
 }
 
@@ -2225,7 +2277,7 @@ void UActorComponent::SendRenderDynamicData_Concurrent()
 	bRenderDynamicDataDirty = false;
 
 #if LOG_RENDER_STATE
-	UE_LOG(LogActorComponent, Log, TEXT("SendRenderDynamicData_Concurrent: %s"), *GetPathName());
+	UE_LOGF(LogActorComponent, Log, "SendRenderDynamicData_Concurrent: %ls", *GetPathName());
 #endif
 }
 
@@ -2235,7 +2287,7 @@ void UActorComponent::SendRenderInstanceData_Concurrent()
 	bRenderInstancesDirty = false;
 
 #if LOG_RENDER_STATE
-	UE_LOG(LogActorComponent, Log, TEXT("SendRenderInstanceData_Concurrent: %s"), *GetPathName());
+	UE_LOGF(LogActorComponent, Log, "SendRenderInstanceData_Concurrent: %ls", *GetPathName());
 #endif
 }
 
@@ -2253,7 +2305,7 @@ void UActorComponent::DestroyRenderState_Concurrent()
 	bRenderDynamicDataDirty = false;
 
 #if LOG_RENDER_STATE
-	UE_LOG(LogActorComponent, Log, TEXT("DestroyRenderState_Concurrent: %s"), *GetPathName());
+	UE_LOGF(LogActorComponent, Log, "DestroyRenderState_Concurrent: %ls", *GetPathName());
 #endif
 
 #if WITH_EDITOR
@@ -2266,7 +2318,7 @@ void UActorComponent::OnCreatePhysicsState()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnCreatePhysicsState);
 	check(IsRegistered() || IsPreRegistering());
 	check(ShouldCreatePhysicsState());
-	check(WorldPrivate->GetPhysicsScene());
+	check(GetPhysicsScene());
 	check(!bPhysicsStateCreated);
 	bPhysicsStateCreated = true;
 }
@@ -2305,7 +2357,7 @@ void UActorComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
 	check(IsPreRegistered());
 }
 
-void UActorComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
+void UActorComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects)
 {
 	GlobalDestroyPhysicsDelegate.Broadcast(this);
 	ensureMsgf(bRegistered, TEXT("Component has physics state when not registered (%s)"), *GetFullName()); // should not have physics state unless we are registered
@@ -2347,12 +2399,13 @@ void UActorComponent::CreatePhysicsState(bool bAllowDeferral)
 {
 	LLM_SCOPE(ELLMTag::Chaos);
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetPackage(), ELLMTagSet::Assets);
-	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, NAME_None, GetPackage()->GetFName());
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(UWorld::StaticClass(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, UWorld::StaticClass()->GetFName(), GetPackage()->GetFName());
 
 	SCOPE_CYCLE_COUNTER(STAT_ComponentCreatePhysicsState);
 	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::CreatePhysicsState);
 
-	if (!bPhysicsStateCreated && WorldPrivate->GetPhysicsScene() && ShouldCreatePhysicsState())
+	if (!bPhysicsStateCreated && GetPhysicsScene() && ShouldCreatePhysicsState())
 	{
 		UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(this);
 
@@ -2377,7 +2430,7 @@ void UActorComponent::CreatePhysicsState(bool bAllowDeferral)
 
 		if (ShouldDefer)
 		{
-			WorldPrivate->GetPhysicsScene()->DeferPhysicsStateCreation(Primitive);
+			GetPhysicsScene()->DeferPhysicsStateCreation(Primitive);
 		}
 		else
 		{
@@ -2395,7 +2448,7 @@ void UActorComponent::CreatePhysicsState(bool bAllowDeferral)
 	{
 		check(bPhysicsStateCreated);
 		bCallAsyncPhysicsStateCreatedDelegate = false;
-		if (ensure(WorldPrivate->GetPhysicsScene()))
+		if (ensure(GetPhysicsScene()))
 		{
 			GlobalCreatePhysicsDelegate.Broadcast(this);
 		}
@@ -2411,18 +2464,22 @@ void UActorComponent::DestroyPhysicsState()
 	{
 		check(!IsAsyncDestroyPhysicsStateRunning());
 		check(!IsA<UPrimitiveComponent>() || !Cast<UPrimitiveComponent>(this)->DeferredCreatePhysicsStateScene);
+
+		// RemoveAsyncPhysicsStateJobs invokes OnPostExecute_GameThread on the cancelled Create job,
+		// which routes to OnAsyncCreatePhysicsStateEnd_GameThread and performs the full state cleanup:
+		// it clears the PhysicsStateAsyncCreation* members, transitions the component to PreRegistered
+		// via OnPreRegistered (which removes it from ULevel::PreRegisteringActorComponents), and sets
+		// bCallAsyncPhysicsStateCreatedDelegate to request a deferred Create delegate broadcast.
 		PhysicsStateAsyncCreationScene->RemoveAsyncPhysicsStateJobs(this);
-		
-		// Reset members used by asynchronous physics state creation
+
+		// Suppress the deferred Create broadcast: the bPhysicsStateCreated branch below is about
+		// to tear the body down, so listeners would just see a paired Create/Destroy with no
+		// observable lifetime in between. Clearing the flag also prevents a later sync
+		// CreatePhysicsState from firing a spurious broadcast via its bCallAsyncPhysicsStateCreatedDelegate branch.
 		bCallAsyncPhysicsStateCreatedDelegate = false;
+		// Reset other members used by asynchronous physics state creation to be sure we are in the right state
 		PhysicsStateAsyncCreationState = EPhysicsStateAsyncCreationState::None;
 		PhysicsStateAsyncCreationScene = nullptr;
-		
-		AActor* MyOwner = GetOwner();
-		if (ULevel* Level = MyOwner ? MyOwner->GetLevel() : nullptr)
-		{
-			FLevelRegistrationAccessor::OnRemovedPreRegisteringComponent(Level, this);
-		}
 	}
 
 	if (bPhysicsStateCreated)
@@ -2464,7 +2521,8 @@ void UActorComponent::ExecuteRegisterEvents(FRegisterComponentContext* Context)
 		SCOPE_CYCLE_COUNTER(STAT_ComponentCreateRenderState);
 		LLM_SCOPE(ELLMTag::SceneRender);
 		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetPackage(), ELLMTagSet::Assets);
-		UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, NAME_None, GetPackage()->GetFName());
+		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(UWorld::StaticClass(), ELLMTagSet::AssetClasses);
+		UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, UWorld::StaticClass()->GetFName(), GetPackage()->GetFName());
 		CreateRenderState_Concurrent(Context);
 		checkf(bRenderStateCreated, TEXT("Failed to route CreateRenderState_Concurrent (%s)"), *GetFullName());
 	}
@@ -2499,7 +2557,7 @@ void UActorComponent::ReregisterComponent()
 	{
 		if (!IsRegistered())
 		{
-			UE_LOG(LogActorComponent, Log, TEXT("ReregisterComponent: (%s) Not currently registered. Aborting."), *GetPathName());
+			UE_LOGF(LogActorComponent, Log, "ReregisterComponent: (%ls) Not currently registered. Aborting.", *GetPathName());
 			return;
 		}
 
@@ -2588,7 +2646,8 @@ void UActorComponent::DoDeferredRenderUpdates_Concurrent()
 {
 	LLM_SCOPE(ELLMTag::SceneRender);
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetPackage(), ELLMTagSet::Assets);
-	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, NAME_None, GetPackage()->GetFName());
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(UWorld::StaticClass(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, UWorld::StaticClass()->GetFName(), GetPackage()->GetFName());
 
 	checkf(!IsUnreachable(), TEXT("%s"), *GetFullName());
 	checkf(!IsTemplate(), TEXT("%s"), *GetFullName());
@@ -2599,7 +2658,7 @@ void UActorComponent::DoDeferredRenderUpdates_Concurrent()
 
 	if(!IsRegistered())
 	{
-		UE_LOG(LogActorComponent, Log, TEXT("UpdateComponent: (%s) Not registered, Aborting."), *GetPathName());
+		UE_LOGF(LogActorComponent, Log, "UpdateComponent: (%ls) Not registered, Aborting.", *GetPathName());
 		return;
 	}
 
@@ -2802,7 +2861,7 @@ void UActorComponent::SetAutoActivate(bool bNewAutoActivate)
 	}
 	else
 	{
-		UE_LOG(LogActorComponent, Warning, TEXT("SetAutoActivate called on component %s after construction!"), *GetFullName());
+		UE_LOGF(LogActorComponent, Warning, "SetAutoActivate called on component %ls after construction!", *GetFullName());
 	}
 }
 
@@ -2942,7 +3001,7 @@ void UActorComponent::SetIsReplicated(bool bShouldReplicate)
 		}
 		else
 		{
-			UE_LOG(LogActorComponent, Error, TEXT("Calling SetIsReplicated on component of Class '%s' which cannot replicate."), *GetClass()->GetName());
+			UE_LOGF(LogActorComponent, Error, "Calling SetIsReplicated on component of Class '%ls' which cannot replicate.", *GetClass()->GetName());
 		}
 	}
 }
@@ -3055,7 +3114,7 @@ void UActorComponent::RegisterReplicationFragments(UE::Net::FFragmentRegistratio
 		if (!IsNameStableForNetworking() && GetArchetype() != GetClass()->GetDefaultObject())
 		{
 			RegistrationFlags |= UE::Net::EFragmentRegistrationFlags::InitializeDefaultStateFromClassDefaults;
-			UE_LOG(LogIris, Warning, TEXT("The default state of replicated dynamic component %s::%s will be built using the class CDO instead of the archetype. The non-replicated properties of the component on clients may be initialized wrong."), *GetNameSafe(GetOwner()), *GetName());
+			UE_LOGF(LogIris, Warning, "The default state of replicated dynamic component %ls::%ls will be built using the class CDO instead of the archetype. The non-replicated properties of the component on clients may be initialized wrong.", *GetNameSafe(GetOwner()), *GetName());
 		}
 	}
 	
@@ -3070,15 +3129,6 @@ void UActorComponent::OnReplicationStartedForIris(const FOnReplicationStartedPar
 void UActorComponent::OnStopReplicationForIris(const FOnStopReplicationParams&)
 {
 }
-
-void UActorComponent::BeginReplication()
-{
-}
-
-void UActorComponent::EndReplication()
-{
-}
-
 
 bool UActorComponent::IsEditableWhenInherited() const
 {
@@ -3120,7 +3170,7 @@ void UActorComponent::DetermineUCSModifiedProperties()
 
 			virtual bool ShouldSkipProperty(const FProperty* InProperty) const override
 			{
-				static const FName MD_SkipUCSModifiedProperties(TEXT("SkipUCSModifiedProperties"));
+				static const FName MD_SkipUCSModifiedProperties("SkipUCSModifiedProperties");
 				return (InProperty->HasAnyPropertyFlags(CPF_Transient)
 					|| !InProperty->HasAnyPropertyFlags(CPF_Edit | CPF_Interp)
 					|| InProperty->IsA<FMulticastDelegateProperty>()
@@ -3300,9 +3350,9 @@ void UActorComponent::Serialize(FArchive& Ar)
 			ComponentFlags |= (bHasBeenInitialized & 1)			<< 1;
 			ComponentFlags |= (bTickFunctionsRegistered & 1)	<< 2;
 			ComponentFlags |= (bHasBegunPlay & 1)				<< 3;
-			ComponentFlags |= (bIsReadyForReplication & 1) 		<< 4;
-			ComponentFlags |= (bPhysicsStateCreated & 1) 		<< 5;
-			ComponentFlags |= (IsComponentTickEnabled() & 1)	<< 6;
+			ComponentFlags |= (bPhysicsStateCreated & 1) 		<< 4;
+			ComponentFlags |= (IsComponentTickEnabled() & 1)	<< 5;
+			// bIsReadyForReplication is intentionally not serialized here because it's reset in UActorComponent::PostMigrate when receiving.
 		}
 
 		Ar << ComponentFlags;
@@ -3313,9 +3363,8 @@ void UActorComponent::Serialize(FArchive& Ar)
 			bHasBeenInitialized 		= (ComponentFlags >> 1) & 1;
 			bTickFunctionsRegistered 	= (ComponentFlags >> 2) & 1;
 			bHasBegunPlay				= (ComponentFlags >> 3) & 1;
-			bIsReadyForReplication 		= (ComponentFlags >> 4) & 1;
-			bPhysicsStateCreated 		= (ComponentFlags >> 5) & 1;
-			bComponentTickEnabled 		= (ComponentFlags >> 6) & 1;
+			bPhysicsStateCreated 		= (ComponentFlags >> 4) & 1;
+			bComponentTickEnabled 		= (ComponentFlags >> 5) & 1;
 		}
 	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE

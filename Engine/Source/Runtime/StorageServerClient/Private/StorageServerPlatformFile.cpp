@@ -2,6 +2,7 @@
 
 #include "StorageServerPlatformFile.h"
 #include "Algo/Replace.h"
+#include "Async/ManualResetEvent.h"
 #include "CookOnTheFly.h"
 #include "CookOnTheFlyPackageStore.h"
 #include "HAL/FileManagerGeneric.h"
@@ -9,6 +10,7 @@
 #include "HAL/RunnableThread.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/App.h"
+#include "Misc/Base64.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -206,7 +208,7 @@ bool FStorageServerFileSystemTOC::GetFileData(const FString& Path, FIoChunkId& O
 
 bool FStorageServerFileSystemTOC::IterateDirectory(const FString& Path, TFunctionRef<bool(const FIoChunkId&, const TCHAR*, int64 RawSize)> Callback)
 {
-	UE_LOG(LogStorageServerPlatformFile, Verbose, TEXT("IterateDirectory '%s'"), *Path);
+	UE_LOGF(LogStorageServerPlatformFile, Verbose, "IterateDirectory '%ls'", *Path);
 
 	FReadScopeLock _(TocLock);
 
@@ -235,7 +237,7 @@ bool FStorageServerFileSystemTOC::IterateDirectory(const FString& Path, TFunctio
 
 bool FStorageServerFileSystemTOC::IterateDirectoryRecursively(const FString& Path, TFunctionRef<bool(const FIoChunkId&, const TCHAR*, int64)> Callback)
 {
-	UE_LOG(LogStorageServerPlatformFile, Verbose, TEXT("IterateDirectoryRecursively '%s'"), *Path);
+	UE_LOGF(LogStorageServerPlatformFile, Verbose, "IterateDirectoryRecursively '%ls'", *Path);
 
 	FReadScopeLock _(TocLock);
 	FDirectory* Directory = Directories.FindRef(Path);
@@ -282,15 +284,13 @@ public:
 	FStorageServerEngineStartupPrecache(FStorageServerConnection& InConnection)
 		: Connection(InConnection)
 		, CacheSize(0)
-		, HasWork(FPlatformProcess::GetSynchEventFromPool())
-		, IsCompleted(FPlatformProcess::GetSynchEventFromPool())
 		, bExitWhenComplete(false)
 		, bExitImmediately(false)
-		, bUseBatchedRequests(true)
+		, bUseBatchedRequests(false) // Turned off batch requests until a stall can be diagnosed and fixed
 	{
 		if (FRunnableThread::Create( this, TEXT("StorageServerPrecache"), 0, EThreadPriority::TPri_Normal) == nullptr)
 		{
-			IsCompleted->Trigger();
+			IsCompleted.Notify();
 		}
 
 		if (Connection.IsConnectedToWorkspace())
@@ -301,8 +301,14 @@ public:
 
 	virtual ~FStorageServerEngineStartupPrecache()
 	{
+		// the worker thread has most likely completed already but no harm in shutting down cleanly
+		bExitImmediately = true;
+		HasWork.Notify();
+		IsCompleted.Wait();
+		IsCompleted.Reset();
+
 #if STORAGE_SERVER_START_CACHE_REPORT
-		UE_CLOG(Cache.Num() > 0, LogStorageServerPlatformFile, Log, TEXT("Engine startup precache size was %llu bytes, %d items. %d items actually retrieved (%d%%). %d cache misses (%d%%)"), CacheSize.load(), Cache.Num(), AccessedChunks.Num(), (AccessedChunks.Num()*100) / Cache.Num(), UncachedChunks.Num(), (UncachedChunks.Num()*100) / (AccessedChunks.Num()+UncachedChunks.Num()) );
+		UE_CLOGF(Cache.Num() > 0, LogStorageServerPlatformFile, Log, "Engine startup precache size was %llu bytes, %d items. %d items actually retrieved (%d%%). %d cache misses (%d%%)", CacheSize.load(), Cache.Num(), AccessedChunks.Num(), (AccessedChunks.Num()*100) / Cache.Num(), UncachedChunks.Num(), (UncachedChunks.Num()*100) / (AccessedChunks.Num()+UncachedChunks.Num()) );
 #endif
 	}
 
@@ -316,14 +322,14 @@ public:
 		{
 			PrecacheFileRequests.Enqueue( TTuple<FIoChunkId,int32>(Id, Size) );
 		}
-		HasWork->Trigger();
+		HasWork.Notify();
 	}
 
 	void Finalize()
 	{
 		// no more precache requests after this - thread will shut down when precaching has finished
 		bExitWhenComplete = true;
-		HasWork->Trigger();
+		HasWork.Notify();
 	}
 
 	bool GetPrecachedFile( const FIoChunkId& Id, int64 Offset, int64 Size, uint8* Destination, int64& BytesRead)
@@ -365,7 +371,8 @@ private:
 
 		while (!bExitImmediately)
 		{
-			HasWork->Wait();
+			HasWork.Wait();
+			HasWork.Reset();
 			if (bExitImmediately)
 			{
 				break;
@@ -373,7 +380,7 @@ private:
 
 #if HAS_STORAGE_SERVER_RPC_GETCHUNKS_API
 			PrecacheItems();
-			if (bExitWhenComplete)
+			if (bExitWhenComplete && !bExitImmediately)
 			{
 				// Clear out the final batch of requests which may have been added after the previous
 				// PrecacheItems() call had processed the queue, but before the HTTP response had
@@ -384,7 +391,7 @@ private:
 #endif
 		}
 
-		IsCompleted->Trigger();
+		IsCompleted.Notify();
 		return 0;
 	}
 
@@ -432,6 +439,11 @@ private:
 		{
 			const FIoChunkId& Id = Item.Key;
 			const int32& Size = Item.Value;
+
+			if (bExitImmediately)
+			{
+				return;
+			}
 
 			// make sure the total cache size doesn't grow out of control
 			if (CacheSize + Size > MaxCacheSize)
@@ -485,8 +497,8 @@ private:
 
 	TSpscQueue<TTuple<FIoChunkId,int32>> PrecacheFileRequests;
 	TSpscQueue<TTuple<FIoChunkId,int32>> HighPriorityPrecacheFileRequests;
-	FEvent* HasWork;
-	FEvent* IsCompleted;
+	UE::FManualResetEvent HasWork;
+	UE::FManualResetEvent IsCompleted;
 
 	std::atomic<bool> bExitWhenComplete;
 	std::atomic<bool> bExitImmediately;
@@ -782,7 +794,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogStorageServerPlatformFile, Warning, TEXT("Failed to obtain size of file '%s'"), *Filename);
+				UE_LOGF(LogStorageServerPlatformFile, Warning, "Failed to obtain size of file '%ls'", *Filename);
 				FileSize = 0;
 			}
 		}
@@ -902,7 +914,7 @@ FStorageServerPlatformFile::FStorageServerPlatformFile()
 	if (UE::IsUsingZenPakFileStreaming())
 	{
 		ServerEngineDirView = FStringView(TEXT("Engine/"));
-		ServerProjectDirView = FStringView(TEXT(PREPROCESSOR_TO_STRING(UE_PROJECT_NAME)) TEXT("/"));
+		ServerProjectDirView = FStringView(TEXT(UE_STRINGIZE(UE_PROJECT_NAME)) TEXT("/"));
 	}
 }
 
@@ -951,7 +963,7 @@ TUniquePtr<FArchive> FStorageServerPlatformFile::TryFindProjectStoreMarkerFile(I
 	TArray<FString> PotentialProjectStorePaths;
 	if (CustomProjectStorePath.IsEmpty())
 	{
-		FString RelativeStagedPath = TEXT("../../../");
+		FString RelativeStagedPath = "../../../";
 		FString RootPath = FPaths::RootDir();
 		FString PlatformName = GetCookedPlatformName();
 		FString CookedOutputPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("Saved"), TEXT("Cooked"), PlatformName);
@@ -970,7 +982,7 @@ TUniquePtr<FArchive> FStorageServerPlatformFile::TryFindProjectStoreMarkerFile(I
 		FString ProjectMarkerPath = ProjectStorePath / TEXT("ue.projectstore");
 		if (IFileHandle* ProjectStoreMarkerHandle = Inner->OpenRead(*ProjectMarkerPath); ProjectStoreMarkerHandle != nullptr)
 		{
-			UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Found '%s'"), *ProjectMarkerPath);
+			UE_LOGF(LogStorageServerPlatformFile, Display, "Found '%ls'", *ProjectMarkerPath);
 			return TUniquePtr<FArchive>(new FArchiveFileReaderGeneric(ProjectStoreMarkerHandle, *ProjectMarkerPath, ProjectStoreMarkerHandle->Size()));
 		}
 	}
@@ -1073,16 +1085,16 @@ FAnsiString FStorageServerPlatformFile::MakeBaseURI()
 				{
 					return NewShareURI;
 				}
-				UE_LOG(LogStorageServerPlatformFile, Error, TEXT("Failed to to resolve or create workspace share path '%s' from %s"), *WorkspaceSharePath, *FString(QueryConnection.GetHostAddr()));
+				UE_LOGF(LogStorageServerPlatformFile, Error, "Failed to to resolve or create workspace share path '%ls' from %ls", *WorkspaceSharePath, *FString(QueryConnection.GetHostAddr()));
 			}
 			else
 			{
-				UE_LOG(LogStorageServerPlatformFile, Error, TEXT("Failed to get list of workspaces from %s. Status: %s"), *FString(QueryConnection.GetHostAddr()), *WorkspacesResponse.Status().ToString());
+				UE_LOGF(LogStorageServerPlatformFile, Error, "Failed to get list of workspaces from %ls. Status: %ls", *FString(QueryConnection.GetHostAddr()), *WorkspacesResponse.Status().ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogStorageServerPlatformFile, Error, TEXT("Failed to connect to %s to get list of workspace shares"), *FString(QueryConnection.GetHostAddr()));
+			UE_LOGF(LogStorageServerPlatformFile, Error, "Failed to connect to %ls to get list of workspace shares", *FString(QueryConnection.GetHostAddr()));
 		}
 	}
 	if (!BaseURI.IsEmpty())
@@ -1200,19 +1212,19 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 				{
 					HostPort = SerializedHostPort;
 				}
-				UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using connection settings from ue.projectstore: HostAddrs='%s' and HostPort='%d'"), *FString::Join(HostAddrs, TEXT("+")), HostPort);
+				UE_LOGF(LogStorageServerPlatformFile, Display, "Using connection settings from ue.projectstore: HostAddrs='%ls' and HostPort='%d'", *FString::Join(HostAddrs, TEXT("+")), HostPort);
 			}
 		}
 		else
 		{
-			UE_LOG(LogStorageServerPlatformFile, Error, TEXT("Failed to Deserialize ue.projectstore!'"));
+			UE_LOGF(LogStorageServerPlatformFile, Error, "Failed to Deserialize ue.projectstore!'");
 		}
 	}
 
 	FString Host;
-	if (FParse::Value(FCommandLine::Get(), TEXT("-ZenStoreHost="), Host))
+	if (FParse::Value(CmdLine, TEXT("-ZenStoreHost="), Host))
 	{
-		UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Adding connection settings from command line: -ZenStoreHost='%s'"), *Host);
+		UE_LOGF(LogStorageServerPlatformFile, Display, "Adding connection settings from command line: -ZenStoreHost='%ls'", *Host);
 		if (!Host.ParseIntoArray(HostAddrs, TEXT("+"), true))
 		{
 			HostAddrs.Add(Host);
@@ -1220,7 +1232,7 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 	}
 	if (FParse::Value(CmdLine, TEXT("-ZenStorePort="), HostPort))
 	{
-		UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using connection settings from command line: -ZenStorePort='%d'"), HostPort);
+		UE_LOGF(LogStorageServerPlatformFile, Display, "Using connection settings from command line: -ZenStorePort='%d'", HostPort);
 	}
 	// add hostnames as last resort
 	HostAddrs.Append(HostNames);
@@ -1288,7 +1300,29 @@ bool FStorageServerPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* C
 					{
 						WorkspaceSharePath.Empty();
 					}
-					UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using settings from ue.projectstore: ServerProject='%s' and ServerPlatform='%s'"), *ServerProject, *ServerPlatform);
+
+					const TSharedPtr<FJsonObject>* HostAuthObjectPtr = nullptr;
+					if (ZenServerObject->TryGetObjectField(TEXT("hostauth"), HostAuthObjectPtr) && HostAuthObjectPtr != nullptr)
+					{
+						const TSharedPtr<FJsonObject>& HostAuthObject = *HostAuthObjectPtr;
+						FString AuthType;
+						if (HostAuthObject->TryGetStringField(TEXT("type"), AuthType))
+						{
+							if (AuthType == TEXT("password"))
+							{
+								FString Username;
+								FString Password;
+								HostAuthObject->TryGetStringField(TEXT("username"), Username);
+								HostAuthObject->TryGetStringField(TEXT("password"), Password);
+								FString Credentials = FString::Printf(TEXT("%s:%s"), *Username, *Password);
+								FString Encoded = FBase64::Encode(Credentials);
+								AuthHeaders.Add(FAnsiString::Printf("Authorization: Basic %s", TCHAR_TO_ANSI(*Encoded)));
+								UE_LOGF(LogStorageServerPlatformFile, Display, "Using password authentication from ue.projectstore");
+							}
+						}
+					}
+
+					UE_LOGF(LogStorageServerPlatformFile, Display, "Using settings from ue.projectstore: ServerProject='%ls' and ServerPlatform='%ls'", *ServerProject, *ServerPlatform);
 				}
 
 				const TArray<TSharedPtr<FJsonValue>>* RemapDirectoriesArrayPtr = nullptr;
@@ -1308,19 +1342,19 @@ bool FStorageServerPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* C
 	
 		if (FParse::Value(CmdLine, TEXT("-ZenStoreProject="), ServerProject))
 		{
-			UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using settings from command line: -ZenStoreProject='%s'"), *ServerProject);
+			UE_LOGF(LogStorageServerPlatformFile, Display, "Using settings from command line: -ZenStoreProject='%ls'", *ServerProject);
 		}
 		if (FParse::Value(CmdLine, TEXT("-ZenStorePlatform="), ServerPlatform))
 		{
-			UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using settings from command line: -ZenStorePlatform='%s'"), *ServerPlatform);
+			UE_LOGF(LogStorageServerPlatformFile, Display, "Using settings from command line: -ZenStorePlatform='%ls'", *ServerPlatform);
 		}
 		if (FParse::Value(CmdLine, TEXT("-ZenStoreBaseURI="), BaseURI))
 		{
-			UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using settings from command line: -ZenStoreBaseURI='%s'"), *BaseURI);
+			UE_LOGF(LogStorageServerPlatformFile, Display, "Using settings from command line: -ZenStoreBaseURI='%ls'", *BaseURI);
 		}
 		if (FParse::Value(CmdLine, TEXT("-ZenWorkspaceSharePath="), WorkspaceSharePath))
 		{
-			UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using settings from command line: -ZenWorkspaceSharePath='%s'"), *WorkspaceSharePath);
+			UE_LOGF(LogStorageServerPlatformFile, Display, "Using settings from command line: -ZenWorkspaceSharePath='%ls'", *WorkspaceSharePath);
 		}
 
 		if (UE::IsUsingZenPakFileStreaming())
@@ -1365,7 +1399,7 @@ void FStorageServerPlatformFile::InitializeConnection()
 	}
 #endif
 	Connection.Reset(new FStorageServerConnection());
-	if (Connection->Initialize(HostAddrs, HostPort, MakeBaseURI()))
+	if (Connection->Initialize(HostAddrs, HostPort, MakeBaseURI(), AuthHeaders))
 	{
 #if WITH_STORAGE_SERVER_STARTUP_FILE_CACHE
 		GStorageServerEngineStartupPrecache.Reset( new FStorageServerEngineStartupPrecache(*Connection.Get()) );
@@ -1397,14 +1431,14 @@ void FStorageServerPlatformFile::InitializeConnection()
 		else
 		{
 			FStringView HostAddr = Connection->GetHostAddr();
-			UE_LOG(LogStorageServerPlatformFile, Fatal, TEXT("Failed to get file list from Zen at '%.*s'"), HostAddr.Len(), HostAddr.GetData());
+			UE_LOGF(LogStorageServerPlatformFile, Fatal, "Failed to get file list from Zen at '%.*ls'", HostAddr.Len(), HostAddr.GetData());
 		}
 	}
 	else if (bAbortOnConnectionFailure)
 	{
 		if (!FApp::IsUnattended())
 		{
-			FString FailedConnectionTitle = TEXT("Failed to connect");
+			FString FailedConnectionTitle = "Failed to connect";
 			FString FailedConnectionText = FString::Printf(TEXT(
 				"Network data streaming failed to connect to any of the following data sources:\n\n%s\n\n"
 				"This can be due to the sources being offline, the Unreal Zen Storage process not currently running, "
@@ -1417,12 +1451,18 @@ void FStorageServerPlatformFile::InitializeConnection()
 			FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *FailedConnectionText, *FailedConnectionTitle);
 		}
 
-		UE_LOG(LogStorageServerPlatformFile, Error, TEXT("Failed to initialize connection to %s"), *FString::Join(HostAddrs, TEXT("\n")));
+		UE_LOGF(LogStorageServerPlatformFile, Error, "Failed to initialize connection to any of [ %ls ]",
+			*FString::Join(HostAddrs, TEXT(", ")));
+		Connection.Reset();
 		FPlatformMisc::RequestExit(true);
 	}
 	else
 	{
-		UE_LOG(LogStorageServerPlatformFile, Warning, TEXT("Failed to initialize connection to %s"), *FString::Join(HostAddrs, TEXT("\n")));
+		// One reason the connection can fail is if the oplog has not yet been created during a new cook:
+		// we will get the message "oplog <PlatformName> not found in project <ProjectName>".
+		UE_LOGF(LogStorageServerPlatformFile, Display, "Failed to initialize connection to any of [ %ls ]",
+			*FString::Join(HostAddrs, TEXT(", ")));
+		Connection.Reset();
 	}
 }
 
@@ -1437,8 +1477,27 @@ void FStorageServerPlatformFile::UpdateFileList()
 	if (!SendGetFileListMessage())
 	{
 		FStringView HostAddr = Connection->GetHostAddr();
-		UE_LOG(LogStorageServerPlatformFile, Fatal, TEXT("Failed to get file list from Zen at '%.*s'"), HostAddr.Len(), HostAddr.GetData());
+		UE_LOGF(LogStorageServerPlatformFile, Fatal, "Failed to get file list from Zen at '%.*ls'", HostAddr.Len(), HostAddr.GetData());
 	}
+}
+
+TSharedPtr<IPackageStoreBackend> FStorageServerPlatformFile::CreatePackageStoreBackend() const
+{
+#if WITH_COTF
+	if (CookOnTheFlyServerConnection)
+	{
+		return MakeShared<FCookOnTheFlyPackageStoreBackend>(*CookOnTheFlyServerConnection.Get());
+	}
+	else
+#endif
+	{
+		return MakeShared<FStorageServerPackageStoreBackend>(*Connection.Get());
+	}
+}
+
+TSharedPtr<IIoDispatcherBackend> FStorageServerPlatformFile::CreateIoDispatcherBackend() const
+{
+	return MakeShared<FStorageServerIoDispatcherBackend>(*Connection.Get());
 }
 
 bool FStorageServerPlatformFile::FileExists(const TCHAR* Filename)
@@ -1584,6 +1643,7 @@ private:
 	ParentVisitorClass& RealVisitor;
 	IPlatformFile* LowerLevel;
 	FStorageServerPlatformFile& ServerPlatformFile;
+	bool bKeepIterating = true;
 
 public:
 	FUniqueDirectoryStatVisitor(FStorageServerPlatformFile* InPlatformFile, ParentVisitorClass& InVisitor)
@@ -1593,12 +1653,12 @@ public:
 	{
 	}
 
-	virtual bool ShouldVisitLeafPathname(FStringView LeafPathname)
+	virtual bool ShouldVisitLeafPathname(FStringView LeafPathname) override
 	{
 		return RealVisitor.ShouldVisitLeafPathname(LeafPathname);
 	}
 
-	bool Visit(const TCHAR* FilenameOrDirectory, DataType StatData)
+	virtual bool Visit(const TCHAR* FilenameOrDirectory, DataType StatData) override
 	{
 		// for speed reasons, we only do the double location checks when we enable the new
 		// PreferLocal behavior - if we ever have duped results without it, we can remove 
@@ -1613,9 +1673,9 @@ public:
 			}
 			AlreadyVisited.Add(FileStr);
 		}
-		return RealVisitor.Visit(FilenameOrDirectory, StatData);
+		bKeepIterating = bKeepIterating && RealVisitor.Visit(FilenameOrDirectory, StatData);
+		return bKeepIterating;
 	}
-
 
 	bool PerformMergedIteration(const TCHAR* Directory,
 		TFunctionRef<bool(const TCHAR* Directory, ParentVisitorClass& Visitor)> LowLevelOperation,
@@ -1623,12 +1683,16 @@ public:
 	{
 		// first, if we prefer local assets, iterate on local first (in case the data doesn't match remote for whatever reason,
 		// local data will be used)
+		bool bLocalDirectoryExists = false;
+		bool bRemoteDirectoryExists = false;
 		if (GPreferLocalForNonAssets)
 		{
-			if (LowLevelOperation(Directory, *this) == false)
+			bool bExistsAndKeepIterating = LowLevelOperation(Directory, *this);
+			if (!bKeepIterating)
 			{
 				return false;
 			}
+			bLocalDirectoryExists = bExistsAndKeepIterating;
 		}
 
 		// then look remote
@@ -1637,26 +1701,29 @@ public:
 		bool bIterateOnServer = ServerPlatformFile.MakeStorageServerPath(Directory, StorageServerDirectory) && ServerPlatformFile.ServerToc.DirectoryExists(*StorageServerDirectory);
 		if (bIterateOnServer)
 		{
-			if (RemoteOperation(*StorageServerDirectory, *this) == false)
+			bool bExistsAndKeepIterating = RemoteOperation(*StorageServerDirectory, *this);
+			if (!bKeepIterating)
 			{
 				return false;
 			}
+			bRemoteDirectoryExists = bExistsAndKeepIterating;
 		}
 
 		// finall look locally if we are preferring remote over local
 		if (!GPreferLocalForNonAssets)
 		{
-			if (LowLevelOperation(Directory, *this) == false)
+			bool bExistsAndKeepIterating = LowLevelOperation(Directory, *this);
+			if (!bKeepIterating)
 			{
 				return false;
 			}
+			bLocalDirectoryExists = bExistsAndKeepIterating;
 		}
 
-		return true;
+		return bKeepIterating && (bLocalDirectoryExists || bRemoteDirectoryExists);
 	}
 
 };
-
 
 
 bool FStorageServerPlatformFile::IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
@@ -1664,19 +1731,20 @@ bool FStorageServerPlatformFile::IterateDirectory(const TCHAR* Directory, IPlatf
 	FUniqueDirectoryStatVisitor<FDirectoryVisitor, bool> MergedVisitor(this, Visitor);
 
 	return MergedVisitor.PerformMergedIteration(Directory,
-		[this](const TCHAR* Directory, FDirectoryVisitor& Visitor)
+		[this](const TCHAR* Directory, FDirectoryVisitor& InMergedVisitor)
 		{
-			return LowerLevel ? LowerLevel->IterateDirectory(Directory, Visitor) : true;
+			return LowerLevel ? LowerLevel->IterateDirectory(Directory, InMergedVisitor) : false;
 		},
-		[this](const TCHAR* Directory, FDirectoryVisitor& Visitor)
+		[this](const TCHAR* Directory, FDirectoryVisitor& InMergedVisitor)
 		{
-			return ServerToc.IterateDirectory(Directory, [this, &Visitor](const FIoChunkId& FileChunkId, const TCHAR* FilenameOrDirectory, int64 RawSize)
+			return ServerToc.IterateDirectory(Directory, [this, &InMergedVisitor]
+				(const FIoChunkId& FileChunkId, const TCHAR* FilenameOrDirectory, int64 RawSize)
 				{
 					TStringBuilder<1024> LocalPath;
 					bool bConverted = MakeLocalPath(FilenameOrDirectory, LocalPath);
 					check(bConverted);
 					const bool bDirectory = !FileChunkId.IsValid();
-					return Visitor.CallShouldVisitAndVisit(*LocalPath, bDirectory);
+					return InMergedVisitor.CallShouldVisitAndVisit(*LocalPath, bDirectory);
 				});
 		}
 	);
@@ -1687,37 +1755,38 @@ bool FStorageServerPlatformFile::IterateDirectoryRecursively(const TCHAR* Direct
 	FUniqueDirectoryStatVisitor<FDirectoryVisitor, bool> MergedVisitor(this, Visitor);
 
 	return MergedVisitor.PerformMergedIteration(Directory,
-		[this](const TCHAR* Directory, FDirectoryVisitor& Visitor)
+		[this](const TCHAR* Directory, FDirectoryVisitor& InMergedVisitor)
 		{
-			return LowerLevel ? LowerLevel->IterateDirectoryRecursively(Directory, Visitor) : true;
+			return LowerLevel ? LowerLevel->IterateDirectoryRecursively(Directory, InMergedVisitor) : false;
 		},
-		[this](const TCHAR* Directory, FDirectoryVisitor& Visitor)
+		[this](const TCHAR* Directory, FDirectoryVisitor& InMergedVisitor)
 		{
-			return ServerToc.IterateDirectoryRecursively(Directory, [this, &Visitor](const FIoChunkId& FileChunkId, const TCHAR* FilenameOrDirectory, int64 RawSize)
+			return ServerToc.IterateDirectoryRecursively(Directory, [this, &InMergedVisitor]
+				(const FIoChunkId& FileChunkId, const TCHAR* FilenameOrDirectory, int64 RawSize)
 				{
 					TStringBuilder<1024> LocalPath;
 					bool bConverted = MakeLocalPath(FilenameOrDirectory, LocalPath);
 					check(bConverted);
 					const bool bDirectory = !FileChunkId.IsValid();
-					return Visitor.CallShouldVisitAndVisit(*LocalPath, bDirectory);
+					return InMergedVisitor.CallShouldVisitAndVisit(*LocalPath, bDirectory);
 				});
 		}
 	);
 }
-
 
 bool FStorageServerPlatformFile::IterateDirectoryStat(const TCHAR* Directory, FDirectoryStatVisitor& Visitor)
 {
 	FUniqueDirectoryStatVisitor<FDirectoryStatVisitor, const FFileStatData&> MergedVisitor(this, Visitor);
 
 	return MergedVisitor.PerformMergedIteration(Directory,
-		[this](const TCHAR* Directory, FDirectoryStatVisitor& Visitor)
+		[this](const TCHAR* Directory, FDirectoryStatVisitor& InMergedVisitor)
 		{
-			return LowerLevel ? LowerLevel->IterateDirectoryStat(Directory, Visitor) : true;
+			return LowerLevel ? LowerLevel->IterateDirectoryStat(Directory, InMergedVisitor) : false;
 		},
-		[this](const TCHAR* Directory, FDirectoryStatVisitor& Visitor)
+		[this](const TCHAR* Directory, FDirectoryStatVisitor& InMergedVisitor)
 		{
-			return ServerToc.IterateDirectory(Directory, [this, &Visitor](const FIoChunkId& FileChunkId, const TCHAR* ServerFilenameOrDirectory, int64 RawSize)
+			return ServerToc.IterateDirectory(Directory, [this, &InMergedVisitor]
+				(const FIoChunkId& FileChunkId, const TCHAR* ServerFilenameOrDirectory, int64 RawSize)
 				{
 					TStringBuilder<1024> LocalPath;
 					bool bConverted = MakeLocalPath(ServerFilenameOrDirectory, LocalPath);
@@ -1744,7 +1813,7 @@ bool FStorageServerPlatformFile::IterateDirectoryStat(const TCHAR* Directory, FD
 							true,
 							true);
 					}
-					return Visitor.CallShouldVisitAndVisit(*LocalPath, FileStatData); 
+					return InMergedVisitor.CallShouldVisitAndVisit(*LocalPath, FileStatData);
 				});
 		}
 	);
@@ -1755,6 +1824,15 @@ FOpenMappedResult FStorageServerPlatformFile::OpenMappedEx(const TCHAR* Filename
 	if (LowerLevel && IsNonServerFilenameAllowed(Filename))
 	{
 		return LowerLevel->OpenMappedEx(Filename, OpenOptions, MaximumSize);
+	}
+	return MakeError(FString::Printf(TEXT("Can't open mapped file '%s'"), Filename));
+}
+
+FOpenMappedResult FStorageServerPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
+{
+	if (LowerLevel && IsNonServerFilenameAllowed(Filename))
+	{
+		return LowerLevel->OpenMappedEx2(Filename, OpenOptions, MaximumSize);
 	}
 	return MakeError(FString::Printf(TEXT("Can't open mapped file '%s'"), Filename));
 }
@@ -1774,7 +1852,7 @@ FString FStorageServerPlatformFile::GetFilenameOnDisk(const TCHAR* Filename)
 	TStringBuilder<1024> StorageServerFilename;
 	if (MakeStorageServerPath(Filename, StorageServerFilename) && ServerToc.FileExists(*StorageServerFilename))
 	{
-		UE_LOG(LogStorageServerPlatformFile, Warning, TEXT("Attempting to get disk filename of remote file '%s'"), Filename);
+		UE_LOGF(LogStorageServerPlatformFile, Warning, "Attempting to get disk filename of remote file '%ls'", Filename);
 		return Filename;
 	}
 	return (LowerLevel && IsNonServerFilenameAllowed(Filename)) ? LowerLevel->GetFilenameOnDisk(Filename) : Filename;
@@ -1996,8 +2074,8 @@ bool FStorageServerPlatformFile::IsNonServerFilenameAllowed(FStringView InFilena
 				}
 			}
 
-			UE_CLOG(!bAllowed, LogStorageServerPlatformFile, VeryVerbose,
-				TEXT("Access to file '%.*s' is limited to server contents due to file extension being listed in ExcludedNonServerExtensions."),
+			UE_CLOGF(!bAllowed, LogStorageServerPlatformFile, VeryVerbose,
+				"Access to file '%.*ls' is limited to server contents due to file extension being listed in ExcludedNonServerExtensions.",
 				InFilename.Len(), InFilename.GetData())
 		}
 	}
@@ -2187,7 +2265,7 @@ void FStorageServerPlatformFile::OnCookOnTheFlyMessage(const UE::Cook::FCookOnTh
 	{
 		case UE::Cook::ECookOnTheFlyMessage::FilesAdded:
 		{
-			UE_LOG(LogCookOnTheFly, Verbose, TEXT("Received '%s' message"), LexToString(Message.GetHeader().MessageType));
+			UE_LOGF(LogCookOnTheFly, Verbose, "Received '%ls' message", LexToString(Message.GetHeader().MessageType));
 
 			TArray<FString> Filenames;
 			TArray<FIoChunkId> ChunkIds;
@@ -2202,7 +2280,7 @@ void FStorageServerPlatformFile::OnCookOnTheFlyMessage(const UE::Cook::FCookOnTh
 
 			for (int32 Idx = 0, Num = Filenames.Num(); Idx < Num; ++Idx)
 			{
-				UE_LOG(LogCookOnTheFly, Verbose, TEXT("Adding file '%s'"), *Filenames[Idx]);
+				UE_LOGF(LogCookOnTheFly, Verbose, "Adding file '%ls'", *Filenames[Idx]);
 				ServerToc.AddFile(ChunkIds[Idx], Filenames[Idx], STORAGE_SERVER_FILE_UNKOWN_SIZE);
 			}
 

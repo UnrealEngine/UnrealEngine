@@ -92,6 +92,7 @@ private:
 	virtual IEditableProvider* EditProviderPrivate(const FName& Name) override;
 
 	void OnAnalysisMessage(UE::Trace::EAnalysisMessageSeverity Severity, FStringView Message);
+	void OnAnalysisComplete();
 
 private:
 	mutable FAnalysisSessionLock Lock;
@@ -107,6 +108,7 @@ private:
 	TMap<FName, TTuple<TSharedPtr<IProvider>, TSharedPtr<IEditableProvider>>> Providers;
 	TArray<FAnalysisMessage> PendingMessages;
 	mutable std::atomic<uint32> PendingMessagesCount;
+	mutable std::atomic<bool> bDataStreamClosed { false };
 	mutable TUniquePtr<UE::Trace::IInDataStream> DataStream;
 	mutable UE::Trace::FAnalysisProcessor Processor;
 };

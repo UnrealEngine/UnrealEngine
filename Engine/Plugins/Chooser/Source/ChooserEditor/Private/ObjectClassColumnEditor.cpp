@@ -10,7 +10,7 @@
 #include "ObjectChooserWidgetFactories.h"
 #include "ObjectClassColumn.h"
 #include "PropertyCustomizationHelpers.h"
-#include "TransactionCommon.h"
+#include "Misc/TransactionCommon.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"

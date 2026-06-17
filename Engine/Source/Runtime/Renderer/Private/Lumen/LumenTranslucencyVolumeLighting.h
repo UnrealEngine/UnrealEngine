@@ -5,8 +5,7 @@
 #include "RHIDefinitions.h"
 #include "RendererInterface.h"
 #include "ShaderParameterMacros.h"
-#include "LumenRadianceCacheInterpolation.h"
-#include "LumenFrontLayerTranslucency.h"
+#include "LumenRadianceCache.h"
 #include "BlueNoise.h"
 #include "HZB.h"
 
@@ -15,6 +14,7 @@ DECLARE_UNIFORM_BUFFER_STRUCT(FSceneTextureUniformParameters, ENGINE_API);
 class FSceneTextureParameters;
 struct FLumenSceneFrameTemporaries;
 class FLumenCardTracingParameters;
+extern TAutoConsoleVariable<int32> CVarLumenTranslucencyVolume;
 
 class FLumenTranslucencyGIVolume
 {
@@ -27,12 +27,14 @@ public:
 	FVector GridZParams            = FVector::ZeroVector;
 	uint32 GridPixelSizeShift      = 0;
 	FIntVector GridSize            = FIntVector::ZeroValue;
+	FVector2f ScreenToResourceUV   = FVector2f(1.0f, 1.0f);
+	FVector2f ScreenToResourceMaxUV = FVector2f(1.0f, 1.0f);
+
 };
 
 // Used by translucent BasePass
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenTranslucencyLightingParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheInterpolationParameters)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FLumenFrontLayerTranslucencyReflectionParameters, FrontLayerTranslucencyReflectionParameters)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyGIVolume0)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyGIVolume1)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyGIVolumeHistory0)
@@ -41,6 +43,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenTranslucencyLightingParameters, )
 	SHADER_PARAMETER(FVector3f, TranslucencyGIGridZParams)
 	SHADER_PARAMETER(uint32, TranslucencyGIGridPixelSizeShift)
 	SHADER_PARAMETER(FIntVector, TranslucencyGIGridSize)
+	SHADER_PARAMETER(FVector2f, TranslucencyGIScreenToResourceUV)
+	SHADER_PARAMETER(FVector2f, TranslucencyGIScreenToResourceMaxUV)
+
 END_SHADER_PARAMETER_STRUCT()
 
 // Used by VolumetricFog and HeterogeneousVolumes
@@ -50,8 +55,7 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 extern FLumenTranslucencyLightingParameters GetLumenTranslucencyLightingParameters(
 	FRDGBuilder& GraphBuilder, 
-	const FLumenTranslucencyGIVolume& LumenTranslucencyGIVolume,
-	const FLumenFrontLayerTranslucency& LumenFrontLayerTranslucency
+	const FLumenTranslucencyGIVolume& LumenTranslucencyGIVolume
 );
 
 // Used by Translucency Lighting pipeline shaders
@@ -60,6 +64,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenTranslucencyLightingVolumeParameters, )
 	SHADER_PARAMETER(FVector3f, TranslucencyGIGridZParams)
 	SHADER_PARAMETER(uint32, TranslucencyGIGridPixelSizeShift)
 	SHADER_PARAMETER(FIntVector, TranslucencyGIGridSize)
+	SHADER_PARAMETER(FIntVector, TranslucencyGIGridResourceSize)
+	SHADER_PARAMETER(FVector2f, TranslucencyGIScreenToResourceUV)
+	SHADER_PARAMETER(FVector2f, TranslucencyGIScreenToResourceMaxUV)
 	SHADER_PARAMETER(int32, FroxelDirectionJitterFrameIndex)
 	SHADER_PARAMETER(FVector3f, FrameJitterOffset)
 	SHADER_PARAMETER(FMatrix44f, UnjitteredClipToTranslatedWorld)
@@ -75,6 +82,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenTranslucencyLightingVolumeTraceSetupParamete
 	SHADER_PARAMETER(float, MaxTraceDistance)
 	SHADER_PARAMETER(float, VoxelTraceStartDistanceScale)
 	SHADER_PARAMETER(float, MaxRayIntensity)
+	SHADER_PARAMETER(uint32, RadianceCacheClipmapBias)
 END_SHADER_PARAMETER_STRUCT()
 
 namespace Lumen
@@ -98,4 +106,16 @@ extern void HardwareRayTraceTranslucencyVolume(
 namespace LumenTranslucencyVolumeRadianceCache
 {
 	extern LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs(const FViewInfo& View);
+	extern int32 GetClipmapBias();
+	extern bool ShareWithOpaque();
 };
+
+extern void MarkRadianceProbesUsedByTranslucencyVolume(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	FLumenTranslucencyLightingVolumeParameters VolumeParameters,
+	const LumenRadianceCache::FRadianceCacheMarkParameters& RadianceCacheMarkParameters,
+	uint32 ClipmapBias,
+	ERDGPassFlags ComputePassFlags);
+
+extern FLumenTranslucencyLightingVolumeParameters GetTranslucencyLightingVolumeParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View);

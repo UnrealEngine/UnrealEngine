@@ -2,11 +2,9 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
@@ -20,7 +18,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Object used for synchronizing access to static fields
 		/// </summary>
-		protected static object LockObject = new object();
+		static protected Lock LockObject = new();
 
 		/// <summary>
 		/// The native project base directories
@@ -46,24 +44,24 @@ namespace UnrealBuildBase
 		/// </summary>
 		public static IEnumerable<DirectoryReference> EnumerateBaseDirectories(ILogger Logger)
 		{
-			if(CachedBaseDirectories == null)
+			if (CachedBaseDirectories == null)
 			{
-				lock(LockObject)
+				lock (LockObject)
 				{
-					if(CachedBaseDirectories == null)
+					if (CachedBaseDirectories == null)
 					{
 						HashSet<DirectoryReference> BaseDirs = [];
 						foreach (FileReference RootFile in DirectoryLookupCache.EnumerateFiles(Unreal.RootDirectory))
 						{
-							if(RootFile.HasExtension(".uprojectdirs"))
+							if (RootFile.HasExtension(".uprojectdirs"))
 							{
-								foreach(string Line in File.ReadAllLines(RootFile.FullName))
+								foreach (string Line in File.ReadAllLines(RootFile.FullName))
 								{
 									string TrimLine = Line.Trim();
-									if(!TrimLine.StartsWith(';'))
+									if (!TrimLine.StartsWith(';'))
 									{
 										DirectoryReference BaseProjectDir = DirectoryReference.Combine(Unreal.RootDirectory, TrimLine);
-										if(BaseProjectDir.IsUnderDirectory(Unreal.RootDirectory))
+										if (BaseProjectDir.IsUnderDirectory(Unreal.RootDirectory))
 										{
 											BaseDirs.Add(BaseProjectDir);
 										}
@@ -88,18 +86,18 @@ namespace UnrealBuildBase
 		/// <returns>List of projects</returns>
 		public static IEnumerable<FileReference> EnumerateProjectFiles(ILogger Logger)
 		{
-			if(CachedProjectFiles == null)
+			if (CachedProjectFiles == null)
 			{
-				lock(LockObject)
+				lock (LockObject)
 				{
-					if(CachedProjectFiles == null)
+					if (CachedProjectFiles == null)
 					{
 						HashSet<FileReference> ProjectFiles = [];
-						foreach(DirectoryReference BaseDirectory in EnumerateBaseDirectories(Logger))
+						foreach (DirectoryReference BaseDirectory in EnumerateBaseDirectories(Logger))
 						{
-							if(DirectoryLookupCache.DirectoryExists(BaseDirectory))
+							if (DirectoryLookupCache.DirectoryExists(BaseDirectory))
 							{
-								foreach(DirectoryReference SubDirectory in DirectoryLookupCache.EnumerateDirectories(BaseDirectory))
+								foreach (DirectoryReference SubDirectory in DirectoryLookupCache.EnumerateDirectories(BaseDirectory))
 								{
 									// Ignore system directories (specifically for Mac, since temporary folders are created here)
 									string DirectoryName = SubDirectory.GetDirectoryName();
@@ -108,9 +106,9 @@ namespace UnrealBuildBase
 										continue;
 									}
 
-									foreach(FileReference File in DirectoryLookupCache.EnumerateFiles(SubDirectory))
+									foreach (FileReference File in DirectoryLookupCache.EnumerateFiles(SubDirectory))
 									{
-										if(File.HasExtension(".uproject"))
+										if (File.HasExtension(".uproject"))
 										{
 											ProjectFiles.Add(File);
 										}
@@ -177,36 +175,6 @@ namespace UnrealBuildBase
 			return EnumerateProjectFiles(Logger).FirstOrDefault(x => String.Equals(x.GetFileNameWithoutExtension(), ProjectName, StringComparison.OrdinalIgnoreCase)) ??
 				FindRelativeFileReference(Project, Logger) ??
 				FindRelativeFileReference(Path.Combine(ProjectName, $"{ProjectName}.uproject"), Logger);
-		}
-
-		/// <summary>
-		/// Finds all target files under a given folder, and add them to the target name to project file map
-		/// </summary>
-		/// <param name="Directory">Directory to search</param>
-		/// <param name="TargetNameToProjectFile">Map from target name to project file</param>
-		/// <param name="ProjectFile">The project file for this directory</param>
-		protected static void FindTargetFiles(DirectoryReference Directory, Dictionary<string, FileReference> TargetNameToProjectFile, FileReference ProjectFile)
-		{
-			// Search for all target files within this directory
-			bool bSearchSubFolders = true;
-			foreach (FileReference File in DirectoryLookupCache.EnumerateFiles(Directory))
-			{
-				if (File.HasExtension(".target.cs"))
-				{
-					string TargetName = Path.GetFileNameWithoutExtension(File.GetFileNameWithoutExtension());
-					TargetNameToProjectFile[TargetName] = ProjectFile;
-					bSearchSubFolders = false;
-				}
-			}
-
-			// If we didn't find anything, recurse through the subfolders
-			if(bSearchSubFolders)
-			{
-				foreach(DirectoryReference SubDirectory in DirectoryLookupCache.EnumerateDirectories(Directory))
-				{
-					FindTargetFiles(SubDirectory, TargetNameToProjectFile, ProjectFile);
-				}
-			}
 		}
 
 		/// <summary>

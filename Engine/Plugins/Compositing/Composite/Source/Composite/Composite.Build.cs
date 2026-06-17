@@ -20,6 +20,7 @@ public class Composite : ModuleRules
 				"CompositeCore",
 				"OpenColorIO",
 				"MediaAssets",
+				"GameplayTags",
 			}
 		);
 
@@ -31,8 +32,12 @@ public class Composite : ModuleRules
 				"Renderer",
 				"RHI",
 				"CameraCalibrationCore",
+				"MediaProfile",
 				"MediaFrameworkUtilities",
 				"ConcertSyncCore",
+				"VPRoles",
+				"MovieScene",
+				"LevelSequence",
 			}
 		);
 
@@ -41,9 +46,15 @@ public class Composite : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"LevelEditor",
+					"Sequencer",
 					"UnrealEd",
 					"Slate",
 					"SlateCore",
+					"SourceControl",
+					"GeometryCore",
+					"ModelingComponentsEditorOnly",
+					"CQTest",
 				}
 			);
 		}

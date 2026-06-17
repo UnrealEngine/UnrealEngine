@@ -34,6 +34,8 @@ FBakeTextureFromCollectionDataflowNode::FBakeTextureFromCollectionDataflowNode(c
 	RegisterInputConnection(&SmoothingIterations).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&ThicknessFactor).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&MaxCurvature).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bClearGutterAlpha).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bFullyPadGutter).SetCanHidePin(true).SetPinIsHidden(true);
 	
 	RegisterOutputConnection(&Collection, &Collection);
 	RegisterOutputConnection(&Image);
@@ -55,7 +57,8 @@ void FBakeTextureFromCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 		FManagedArrayCollection InCollection = GetValue(Context, &Collection);
 		const int32 InUVChannel = GetValue(Context, &UVChannel);
 		const int32 InResolution = (int32)GetValue(Context, &Resolution);
-		const int32 InGutterSize = GetValue(Context, &GutterSize);
+		const int32 InGutterSize = GetValue(Context, &bFullyPadGutter) ? InResolution : GetValue(Context, &GutterSize);
+		
 
 		TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(InCollection.NewCopy<FGeometryCollection>());
 		check(GeomCollection.IsValid());
@@ -64,7 +67,7 @@ void FBakeTextureFromCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 		if (!bIsValidUVChannel)
 		{
 			// log until we have proper error reporting in context 
-			UE_LOG(LogChaosDataflow, Error, TEXT("Dataflow Node [%s] : Invalid UV channel [%d] - The collection has %d UV channels"), *GetName().ToString(), InUVChannel, GeomCollection->NumUVLayers());
+			UE_LOGF(LogChaosDataflow, Error, "Dataflow Node [%ls] : Invalid UV channel [%d] - The collection has %d UV channels", *GetName().ToString(), InUVChannel, GeomCollection->NumUVLayers());
 
 			const FString Message = FString::Printf(TEXT("Invalid UV channel [%d] - The collection has %d UV channels"), InUVChannel, GeomCollection->NumUVLayers());
 			Context.Warning(Message, this, Out);
@@ -88,7 +91,7 @@ void FBakeTextureFromCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 		BakeAttributeSettings.Curvature_VoxelRes = GetValue(Context, &VoxelResolution);
 		BakeAttributeSettings.Curvature_ThicknessFactor = GetValue(Context, &ThicknessFactor);
 		BakeAttributeSettings.Curvature_MaxValue = GetValue(Context, &MaxCurvature);
-		BakeAttributeSettings.ClearGutterChannel = 3; // default clear the gutters for the alpha channel, so it shows more clearly the island boundaries
+		BakeAttributeSettings.ClearGutterChannel = GetValue(Context, &bClearGutterAlpha) ? 3 : INDEX_NONE;
 
 		UE::Geometry::TImageBuilder<FVector4f> ImageBuilder;
 		ImageBuilder.SetDimensions({ InResolution, InResolution });

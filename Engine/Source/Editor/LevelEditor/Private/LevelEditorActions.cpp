@@ -6,6 +6,12 @@
 #include "Factories/Factory.h"
 #include "Animation/AnimSequence.h"
 #include "Components/LightComponent.h"
+#include "DataStorage/Features.h"
+#include "DataStorage/Handles.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementActorTag
+#include "Elements/Columns/TypedElementSelectionColumns.h"
+#include "Elements/Columns/TypedElementVisibilityColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Engine/SkeletalMesh.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/MessageDialog.h"
@@ -43,17 +49,21 @@
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionEditorHash.h"
+#include "WorldPartition/WorldPartitionHLODsBuilder.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
+#include "WorldPartition/HLOD/HLODCreationFilter.h"
 #include "WorldBrowserModule.h"
 #include "ExternalPackageHelper.h"
 
 #include "Elements/Framework/TypedElementCommonActions.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Elements/Interfaces/TypedElementDetailsInterface.h"
 #include "Elements/Interfaces/TypedElementObjectInterface.h"
 #include "Subsystems/EditorElementSubsystem.h"
 
 #include "LevelEditor.h"
+#include "LevelEditorInternalTools.h"
 #include "Engine/LevelScriptBlueprint.h"
 #include "LightingBuildOptions.h"
 #include "EditorSupportDelegates.h"
@@ -191,6 +201,90 @@ namespace LevelEditorActionsHelpers
 		}
 		return false;
 	}
+
+	// Call VisitFn on each selected non-actor with a FVisibleInEditorColumn. Returns true if completed fully.
+	bool ForEachSelectedHideableNonActor(UWorld* WorldIn,
+		TFunctionRef<void(UE::Editor::DataStorage::Queries::EFlowControl& Flow, const FVisibleInEditorColumn& VisibilityColumn)> VisitFn)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!DataStorage)
+		{
+			return false;
+		}
+		// Note: this query currently never gets unregistered because it is constantly used in CanExecute calls
+		//  while the visibility submenu is open, and we can't unregister on module shutdown because the level
+		//  editor isn't really a module that would be deactivated. 
+		static QueryHandle Query = DataStorage->RegisterQuery(
+			Select()
+			.ReadOnly<FTypedElementWorldColumn, FVisibleInEditorColumn>()
+			.Where()
+			.None<FTypedElementActorTag>()
+			.All<FTypedElementSelectionColumn>()
+			.Compile());
+
+		FQueryResult QueryResult = DataStorage->RunQuery(Query, ERunQueryFlags::Default,  
+			[WorldIn, &VisitFn](EFlowControl& Flow, const FTypedElementWorldColumn& WorldColumn, const FVisibleInEditorColumn& VisibilityColumn)
+				{
+					if (WorldColumn.World.Get() != WorldIn)
+					{
+						return;
+					}
+					VisitFn(Flow, VisibilityColumn);
+				});
+
+		return QueryResult.Completed == FQueryResult::ECompletion::Fully;
+	}
+
+	bool HaveSelectedVisibleNonActors(UWorld* WorldIn)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+
+		bool bToReturn = false;
+		bool bSuccess = ForEachSelectedHideableNonActor(WorldIn, [&bToReturn](EFlowControl& Flow, const FVisibleInEditorColumn& VisibilityColumn)
+		{
+			if (VisibilityColumn.bIsVisibleInEditor)
+			{
+				bToReturn = true;
+				Flow = EFlowControl::Break;
+			}
+		});
+		return bSuccess && bToReturn;
+	}
+
+	bool HaveSelectedHiddenNonActors(UWorld* WorldIn)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+
+		bool bToReturn = false;
+		bool bSuccess = ForEachSelectedHideableNonActor(WorldIn, [&bToReturn](EFlowControl& Flow, const FVisibleInEditorColumn& VisibilityColumn)
+		{
+			if (!VisibilityColumn.bIsVisibleInEditor)
+			{
+				bToReturn = true;
+				Flow = EFlowControl::Break;
+			}
+		});
+		return bSuccess && bToReturn;
+	}
+
+	bool HaveSelectedHideableNonActors(UWorld* WorldIn)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+
+		bool bToReturn = false;
+		bool bSuccess = ForEachSelectedHideableNonActor(WorldIn, [&bToReturn](EFlowControl& Flow, const FVisibleInEditorColumn& VisibilityColumn)
+		{
+			bToReturn = true;
+			Flow = EFlowControl::Break;
+		});
+		return bSuccess && bToReturn;
+	}
 }
 
 bool FLevelEditorActionCallbacks::DefaultCanExecuteAction()
@@ -278,7 +372,7 @@ void FLevelEditorActionCallbacks::NewLevel(bool& bOutLevelCreated)
 
 		if (!TemplateFound)
 		{
-			UE_LOG( LevelEditorActions, Warning, TEXT("Couldn't find template map package %s"), *TemplateMapPackageName);
+			UE_LOGF( LevelEditorActions, Warning, "Couldn't find template map package %ls", *TemplateMapPackageName);
 			GEditor->CreateNewMapForEditing();
 		}
 	}
@@ -548,7 +642,7 @@ void FLevelEditorActionCallbacks::ImportScene_Clicked()
 	FEditorFileUtils::Import();
 }
 
-void FLevelEditorActionCallbacks::PreviewJson_Clicked(FName PlatformName, FName PreviewShaderPlatformName, FString JsonFile)
+void FLevelEditorActionCallbacks::PreviewJson_Clicked(FName PlatformName, FString JsonFile)
 {
 	if (JsonFile.IsEmpty())
 	{
@@ -583,41 +677,59 @@ void FLevelEditorActionCallbacks::PreviewJson_Clicked(FName PlatformName, FName 
 		{
 			if (IDeviceProfileSelectorModule* DPSelectorModule = FModuleManager::LoadModulePtr<IDeviceProfileSelectorModule>(*DeviceProfileSelectionModule))
 			{
-				FString DevileProfileName;
-
-				TMap<FName, FString> DeviceParameters;
-				DPSelectorModule->GetDeviceParametersFromJson(JsonFile, DeviceParameters);
-				DPSelectorModule->SetSelectorProperties(DeviceParameters);
-				float ConstrainedAspectRatio = DPSelectorModule->GetConstrainedAspectRatio();
-
-				DevileProfileName = DPSelectorModule->GetDeviceProfileName();
-				
-				UDeviceProfile* DevileProfile = UDeviceProfileManager::Get().FindProfile(DevileProfileName, false);
-				if (DevileProfile)
+				if(DPSelectorModule->IsJsonCompatible(JsonFile))
 				{
-					EShaderPlatform ShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(PreviewShaderPlatformName);
+					FString DevileProfileName;
 
-					auto GetPreviewFeatureLevelInfo = [&]()
+					TMap<FString, FString> DeviceParameters;
+					DPSelectorModule->GetDeviceParametersFromJson(JsonFile, DeviceParameters);
+					DPSelectorModule->SetSelectorProperties(DeviceParameters);
+					float ConstrainedAspectRatio = DPSelectorModule->GetConstrainedAspectRatio();
+
+					DevileProfileName = DPSelectorModule->GetDeviceProfileName();
+					EShaderPlatform PreviewShaderPlatform = DPSelectorModule->GetPreviewShaderPlatform();
+
+					// Apply the PreviewPlatform returned by the DPSelectorModule.
+					if (FDataDrivenShaderPlatformInfo::IsValid(PreviewShaderPlatform) && FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(PreviewShaderPlatform))
+					{
+						FName PreviewShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(PreviewShaderPlatform);
+
+						FName FriendlyDeviceProfilePreviewName = FName(FDataDrivenShaderPlatformInfo::GetFriendlyName(PreviewShaderPlatform).ToString() + TEXT(" DeviceProfile: ") + DevileProfileName);
+
+						UDeviceProfile* DevileProfile = UDeviceProfileManager::Get().FindProfile(DevileProfileName, false);
+						if (DevileProfile)
 						{
-							const ERHIFeatureLevel::Type FeatureLevel = GetMaxSupportedFeatureLevel(ShaderPlatform);
-							return FPreviewPlatformInfo(
-								FeatureLevel, 
-								ShaderPlatform, PlatformName, 
-								FDataDrivenShaderPlatformInfo::GetShaderFormat(ShaderPlatform), 
-								DevileProfile->GetFName(), 
-								true, 
-								PreviewShaderPlatformName, 
-								FText::FromName(DevileProfile->GetFName()),
-								ConstrainedAspectRatio,
-								DPSelectorModule->GetSafeZones());
-						};
+							auto GetPreviewFeatureLevelInfo = [&]()
+								{
+									const ERHIFeatureLevel::Type FeatureLevel = GetMaxSupportedFeatureLevel(PreviewShaderPlatform);
+									return FPreviewPlatformInfo(
+										FeatureLevel,
+										PreviewShaderPlatform, PlatformName,
+										FDataDrivenShaderPlatformInfo::GetShaderFormat(PreviewShaderPlatform),
+										DevileProfile->GetFName(),
+										true,
+										PreviewShaderPlatformName,
+										FText::FromName(FriendlyDeviceProfilePreviewName),
+										ConstrainedAspectRatio,
+										DPSelectorModule->GetSafeZones());
+								};
 
-					FPreviewPlatformInfo PreviewFeatureLevelInfo = GetPreviewFeatureLevelInfo();
-					GEditor->SetPreviewPlatform(PreviewFeatureLevelInfo, false);
+							FPreviewPlatformInfo PreviewFeatureLevelInfo = GetPreviewFeatureLevelInfo();
+							GEditor->SetPreviewPlatform(PreviewFeatureLevelInfo, false);
+						}
+						else
+						{
+							UE_LOGF(LevelEditorActions, Warning, "JsonFile %ls did not match any MatchProfile", *JsonFile);
+						}
+					}
+					else
+					{
+						UE_LOGF(LevelEditorActions, Warning, "JsonFile %ls did not return a valid Preview Platform", *JsonFile);
+					}
 				}
 				else
 				{
-					UE_LOG(LevelEditorActions, Warning, TEXT("JsonFile %s did not match any MatchProfile"), *JsonFile);
+					FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PreviewJsonError_NoFiles", "The Json is not compatible with this Engine Version. Please see log for details."), LOCTEXT("PreviewJsonError_Title", "Preview Json"));
 				}
 			}
 		}
@@ -654,9 +766,7 @@ bool FLevelEditorActionCallbacks::IsGeneratePreviewJsonVisible(FName PlatformNam
 
 void FLevelEditorActionCallbacks::GeneratePreviewJson_Clicked(FString PlatformName)
 {
-
 	FString AbsoluteDebugInfoDirectory = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*(FPaths::ProjectSavedDir() / TEXT("PreviewJsonDevices") / PlatformName));
-
 	{
 		FScopedSlowTask SlowTask(100.f, NSLOCTEXT("Engine", "GeneratePlatformJson", "Generate Platform Json"), true);
 		SlowTask.Visibility = ESlowTaskVisibility::ForceVisible;
@@ -670,7 +780,18 @@ void FLevelEditorActionCallbacks::GeneratePreviewJson_Clicked(FString PlatformNa
 		{
 			if (IDeviceProfileSelectorModule* DPSelectorModule = FModuleManager::LoadModulePtr<IDeviceProfileSelectorModule>(*DeviceProfileSelectionModule))
 			{
-				DPSelectorModule->ExportDeviceParametersToJson(AbsoluteDebugInfoDirectory);
+				TArray<FString> OutExportedFiles;
+				DPSelectorModule->ExportDeviceParametersToJson(AbsoluteDebugInfoDirectory, OutExportedFiles);
+				
+				if (!OutExportedFiles.IsEmpty())
+				{
+					FString FormatedString = FString::Join(OutExportedFiles, TEXT("\n"));
+					FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("GeneratePreviewJsonDialog", "{0}"), FText::FromString(FormatedString)), LOCTEXT("GeneratePreviewJsonTitle", "Generated Preview Json Files"));
+				}
+				else
+				{
+					FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("GeneratePreviewJsonDialog_NoFiles", "No Files Generated"), LOCTEXT("GeneratePreviewJsonTitle", "Generated Preview Json Files"));
+				}
 			}
 		}
 	}
@@ -766,7 +887,7 @@ void FLevelEditorActionCallbacks::AttachToSocketSelection(const FName SocketName
 void FLevelEditorActionCallbacks::SetMaterialQualityLevel( EMaterialQualityLevel::Type NewQualityLevel )
 {
 	static IConsoleVariable* MaterialQualityLevelVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MaterialQualityLevel"));
-	EConsoleVariableFlags MaxPriority = GEditor && GEditor->IsFeatureLevelPreviewActive() ? ECVF_SetByPreview: ECVF_SetByScalability;
+	EConsoleVariableFlags MaxPriority = GEditor && GEditor->IsPreviewPlatformActive() ? ECVF_SetByPreview: ECVF_SetByScalability;
 	MaterialQualityLevelVar->ReplaceCurrentPriorityAndTag(NewQualityLevel, MaxPriority);
 
 	GUnrealEd->OnSceneMaterialsModified();
@@ -781,36 +902,28 @@ bool FLevelEditorActionCallbacks::IsMaterialQualityLevelChecked( EMaterialQualit
 	return TestQualityLevel == MaterialQualityLevel;
 }
 
-void FLevelEditorActionCallbacks::ToggleFeatureLevelPreview()
+void FLevelEditorActionCallbacks::TogglePreviewPlatform()
 {
-	GEditor->ToggleFeatureLevelPreview();
+	GEditor->TogglePreviewPlatform();
 }
 
-bool FLevelEditorActionCallbacks::IsFeatureLevelPreviewEnabled()
+bool FLevelEditorActionCallbacks::IsPreviewPlatformEnabled()
 {
 	if (GUnrealEd->IsLightingBuildCurrentlyRunning())
 	{
 		return false;
 	}
-	if (GEditor->PreviewPlatform.PreviewFeatureLevel == GMaxRHIFeatureLevel)
-	{
-		return false;
-	}
-	return GEditor->IsFeatureLevelPreviewEnabled();
+	return GEditor->IsPreviewPlatformEnabled();
 }
 
-bool FLevelEditorActionCallbacks::IsFeatureLevelPreviewActive()
+bool FLevelEditorActionCallbacks::IsPreviewPlatformActive()
 {
-	if (GEditor->PreviewPlatform.PreviewFeatureLevel == GMaxRHIFeatureLevel)
-	{
-		return false;
-	}
-	return GEditor->IsFeatureLevelPreviewEnabled() && GEditor->IsFeatureLevelPreviewActive();
+	return GEditor->IsPreviewPlatformEnabled() && GEditor->IsPreviewPlatformActive();
 }
 
 bool FLevelEditorActionCallbacks::IsPreviewModeButtonVisible()
 {
-	return GEditor->IsFeatureLevelPreviewEnabled();
+	return GEditor->IsPreviewPlatformEnabled();
 }
 
 void FLevelEditorActionCallbacks::SetPreviewPlatform(FPreviewPlatformInfo NewPreviewPlatform)
@@ -826,8 +939,8 @@ void FLevelEditorActionCallbacks::SetPreviewPlatform(FPreviewPlatformInfo NewPre
 
 bool FLevelEditorActionCallbacks::CanExecutePreviewPlatform(FPreviewPlatformInfo NewPreviewPlatform)
 {
-	// Temporary - We have disable SM6 preview for platforms < SM6 for now as it causes crashes due to a bindful/bindless mismatch
-	if (IsMetalSM6Platform(GMaxRHIShaderPlatform))
+	// TODO: Carl - Disable SM6 platforms for Metal SM6 until we fix issues.
+	if (IsMetalSM6Platform(GMaxRHIShaderPlatform) && NewPreviewPlatform.PreviewFeatureLevel >= GMaxRHIFeatureLevel)
 	{
 		return false;
 	}
@@ -932,9 +1045,9 @@ void FLevelEditorActionCallbacks::BuildReflectionCapturesOnly_Execute()
 		// This is to make sure that we have valid data for Mobile Preview.
 		
 		// ES31->SM5 to be able to capture
-		ToggleFeatureLevelPreview();
+		TogglePreviewPlatform();
 		// SM5->ES31 BuildReflectionCaptures are triggered here on callback
-		ToggleFeatureLevelPreview();
+		TogglePreviewPlatform();
 	}
 	else
 	{
@@ -1034,6 +1147,39 @@ void FLevelEditorActionCallbacks::BuildHLODs_Execute()
 {
 	// Build HLOD
 	FEditorBuildUtils::EditorBuild(GetWorld(), FBuildOptions::BuildHierarchicalLOD);
+}
+
+void FLevelEditorActionCallbacks::BuildHLODs_SelectedActors_Execute()
+{
+	TArray<FBox> FilterVolumes;
+	for (FSelectionIterator It = GEditor->GetSelectedActorIterator(); It; ++It)
+	{
+		if (AActor* Actor = Cast<AActor>(*It))
+		{
+			FBox RuntimeBounds;
+			FBox EditorBounds;
+			Actor->GetStreamingBounds(RuntimeBounds, EditorBounds);
+			FilterVolumes.Add(RuntimeBounds);
+		}
+	}
+
+	UWorldPartitionSubsystem* WorldPartitionSubsystem = UWorld::GetSubsystem<UWorldPartitionSubsystem>(GetWorld());
+	if (WorldPartitionSubsystem)
+	{
+		for (const FWorldPartitionHandle& SelectedActorHandle : WorldPartitionSubsystem->SelectedActorHandles)
+		{
+			FilterVolumes.Add(SelectedActorHandle->GetRuntimeBounds());
+		}
+	}
+
+	if (FilterVolumes.Num() > 0)
+	{
+		UWorldPartitionHLODsBuilder::BuildWithFilters(GetWorld(), { MakeShared<FHLODCreationVolumeFilter>(MoveTemp(FilterVolumes)) });
+	}
+	else
+	{
+		UE_LOGF(LevelEditorActions, Warning, "Build HLODs - No actors selected");
+	}
 }
 
 void FLevelEditorActionCallbacks::BuildMinimap_Execute()
@@ -1556,21 +1702,54 @@ bool FLevelEditorActionCallbacks::EditAsset_CanExecute()
 
 void FLevelEditorActionCallbacks::OpenSelectionInPropertyMatrix_Clicked()
 {
+	// Gather the selected objects through the ITypedElementDetailsInterface so that any items that use
+	//  stand-in actors are properly gathered instead of their actors.
 	TArray<UObject*> SelectedObjects;
-	GEditor->GetSelectedActors()->GetSelectedObjects<UObject>(SelectedObjects);
-
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" );
-	PropertyEditorModule.CreatePropertyEditorToolkit(TSharedPtr<IToolkitHost>(), SelectedObjects );
+	USelection* Selection = GEditor->GetSelectedActors();
+	UTypedElementSelectionSet* SelectionSet = Selection ? Selection->GetElementSelectionSet() : nullptr;
+	if (ensure(SelectionSet))
+	{
+		SelectionSet->ForEachSelectedElement<ITypedElementDetailsInterface>([&SelectedObjects](const TTypedElement<ITypedElementDetailsInterface>& InDetailsElement)
+		{
+			if (TUniquePtr<ITypedElementDetailsObject> ElementDetailsObject = InDetailsElement.GetDetailsObject())
+			{
+				if (UObject* Object = ElementDetailsObject->GetObject())
+				{
+					SelectedObjects.Add(Object);
+				}
+			}
+			return true;
+		});
+	}
+	
+	if (!SelectedObjects.IsEmpty())
+	{
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" );
+		PropertyEditorModule.CreatePropertyEditorToolkit(TSharedPtr<IToolkitHost>(), SelectedObjects );
+	}
 }
 
 bool FLevelEditorActionCallbacks::OpenSelectionInPropertyMatrix_IsVisible()
 {
-	return FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" ).GetCanUsePropertyMatrix() && GEditor->GetSelectedActorCount() > 1;
+	auto SelectionIsNonActors = []()->bool
+	{
+		USelection* Selection = GEditor->GetSelectedActors();
+		if (!Selection)
+		{
+			return false;
+		}
+		return InternalEditorLevelLibrary::DoesDetailSelectionContainNonActorsOrComponents(Selection->GetElementSelectionSet());
+	};
+
+	return FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" ).GetCanUsePropertyMatrix() 
+		&& GEditor->GetSelectedActorCount() > 1
+		&& (FPropertyEditorModule::CVarAllowPropertyMatrixForNonActors.GetValueOnAnyThread()
+			|| !SelectionIsNonActors());
 }
 
 void FLevelEditorActionCallbacks::LockActorMovement_Clicked()
 {
-	GEditor->ToggleSelectedActorMovementLock();
+	GEditor->ToggleSelectedItemMovementLock();
 }
 
 void FLevelEditorActionCallbacks::DetachActor_Clicked()
@@ -1662,13 +1841,51 @@ bool FLevelEditorActionCallbacks::PlayFromHere_IsVisible()
 {
 	if (GEditor->GetSelectedActorCount() == 1)
 	{
-		if (AActor* Actor = Cast<AActor>(*GEditor->GetSelectedActorIterator()))
+		if (const AActor* Actor = Cast<AActor>(*GEditor->GetSelectedActorIterator()))
 		{
 			return Actor->CanPlayFromHere();
 		}
 	}
 
 	return false;
+}
+
+void FLevelEditorActionCallbacks::PlayFromHere()
+{
+	FPlayWorldCommandCallbacks::FStartPlayFromHereOptions PlayOptions;
+
+	// Determine whether to spawn a new window or reuse existing viewport
+	const ULevelEditorPlaySettings* PlaySettings = GetDefault<ULevelEditorPlaySettings>();
+	const bool bSpawnNewWindow = PlaySettings->LastExecutedPlayModeType != EPlayModeType::PlayMode_InViewPort;
+	if (!bSpawnNewWindow)
+	{
+		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+		PlayOptions.DestinationSlateViewport = LevelEditorModule.GetFirstActiveViewport();
+	}
+
+	if (GEditor->GetSelectedActorCount() == 1)
+	{
+		if (const AActor* Actor = Cast<AActor>(*GEditor->GetSelectedActorIterator()))
+		{
+			if (Actor->CanPlayFromHere())
+			{
+				// Play from selected actor position
+				PlayOptions.Mode = FPlayWorldCommandCallbacks::SelectedActor;
+				if (FPlayWorldCommandCallbacks::StartPlayFromHere(PlayOptions))
+				{
+					return;
+				}
+			}
+			else
+			{
+				UE_LOGF(LevelEditorActions, Log, "PlayFromHere: Selected actor to play from must set bCanPlayFromHere to true, falling back on last clicked location...");
+			}
+		}
+	}
+
+	// Fallback to click position
+	PlayOptions.Mode = FPlayWorldCommandCallbacks::Click;
+	FPlayWorldCommandCallbacks::StartPlayFromHere(PlayOptions);
 }
 
 void FLevelEditorActionCallbacks::GoHere_Clicked( const FVector* Point )
@@ -1720,7 +1937,7 @@ void FLevelEditorActionCallbacks::GoHere_Clicked( const FVector* Point )
 
 bool FLevelEditorActionCallbacks::LockActorMovement_IsChecked()
 {
-	return GEditor->HasLockedActors();
+	return GEditor->HasSelectedMovementLockedItems();
 }
 
 void FLevelEditorActionCallbacks::AddActor_Clicked( UActorFactory* ActorFactory, FAssetData AssetData)
@@ -1999,19 +2216,28 @@ bool FLevelEditorActionCallbacks::Cut_CanExecute()
 	}
 
 	bool bCanCut = false;
-	if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
+
+	FTypedElementCommonActions_CopyPasteCapability CanCopy;
 	{
 		static const FName NAME_LevelEditor = "LevelEditor";
 		if (TSharedPtr<ILevelEditor> LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(NAME_LevelEditor).GetLevelEditorInstance().Pin())
 		{
 			const UTypedElementSelectionSet* SelectionSet = LevelEditor->GetElementSelectionSet();
-			SelectionSet->ForEachSelectedElement<ITypedElementWorldInterface>([&bCanCut](const TTypedElement<ITypedElementWorldInterface>& InWorldElement)
-				{
-					bCanCut |= InWorldElement.CanCopyElement();
-					return !bCanCut;
-				});
+			UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions();
+			
+			if (CommonActions && SelectionSet)
+			{
+				CanCopy = CommonActions->CanCopySelectedElements(SelectionSet);
+			}
 		}
 	}
+	
+	// If the level editor common action customizations are capable of copying the elements
+	// then defer to it to allowing cut
+	if (CanCopy.bCapable)
+	{
+		bCanCut = CanCopy.bAllowed;
+	} 
 	else if (GEditor->GetSelectedComponentCount() > 0)
 	{
 		// Make sure the components can be copied and deleted
@@ -2062,19 +2288,28 @@ bool FLevelEditorActionCallbacks::Copy_CanExecute()
 	}
 
 	bool bCanCopy = false;
-	if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
+	
+	FTypedElementCommonActions_CopyPasteCapability CanCopy;
 	{
 		static const FName NAME_LevelEditor = "LevelEditor";
 		if (TSharedPtr<ILevelEditor> LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(NAME_LevelEditor).GetLevelEditorInstance().Pin())
 		{
 			const UTypedElementSelectionSet* SelectionSet = LevelEditor->GetElementSelectionSet();
-			SelectionSet->ForEachSelectedElement<ITypedElementWorldInterface>([&bCanCopy](const TTypedElement<ITypedElementWorldInterface>& InWorldElement)
-				{
-					bCanCopy |= InWorldElement.CanCopyElement();
-					return !bCanCopy;
-				});
+			UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions();
+			
+			if (CommonActions && SelectionSet)
+			{
+				CanCopy = CommonActions->CanCopySelectedElements(SelectionSet);
+			}
 		}
 	}
+	
+	// If the level editor common action customizations are capable of copying the elements
+	// then defer to it to allowing copy
+	if (CanCopy.bCapable)
+	{
+		bCanCopy = CanCopy.bAllowed;
+	} 
 	else if (GEditor->GetSelectedComponentCount() > 0)
 	{
 		TArray<UActorComponent*> SelectedComponents;
@@ -2122,16 +2357,30 @@ bool FLevelEditorActionCallbacks::Paste_CanExecute()
 		return false;
 	}
 
-	bool bCanPaste = false;
-	if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
+	FTypedElementCommonActions_CopyPasteCapability CanPaste;
 	{
-		// Todo Copy and Paste find the right logic for a extensible can paste
-		// but for now just set it to true
-		bCanPaste = true;
+		static const FName NAME_LevelEditor = "LevelEditor";
+		if (TSharedPtr<ILevelEditor> LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(NAME_LevelEditor).GetLevelEditorInstance().Pin())
+		{
+			UTypedElementSelectionSet* SelectionSet = LevelEditor->GetMutableElementSelectionSet();
+			UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions();
+			
+			if (CommonActions && SelectionSet)
+			{
+				FTypedElementPasteOptions Options;
+				Options.SelectionSetToModify = SelectionSet;
+				CanPaste = CommonActions->CanPasteElements(Options);
+			}
+		}
 	}
-
+	
+	bool bCanPaste = false;
+	if (CanPaste.bCapable)
+	{
+		bCanPaste = CanPaste.bAllowed;
+	}
 	// Legacy style copy and paste format
-	if (!bCanPaste)
+	else
 	{
 		if (GEditor->GetSelectedComponentCount() > 0)
 		{
@@ -2225,7 +2474,8 @@ bool FLevelEditorActionCallbacks::CanHideSelectedActors()
 			return true;
 		}
 	}
-	return false;
+
+	return LevelEditorActionsHelpers::HaveSelectedVisibleNonActors(GetWorld());
 }
 
 bool FLevelEditorActionCallbacks::CanShowSelectedActors()
@@ -2238,12 +2488,14 @@ bool FLevelEditorActionCallbacks::CanShowSelectedActors()
 			return true;
 		}
 	}
-	return false;
+
+	return LevelEditorActionsHelpers::HaveSelectedHiddenNonActors(GetWorld());
 }
 
 bool FLevelEditorActionCallbacks::CanToggleSelectedActorsVisibility()
 {
-	return GEditor->GetSelectedActorCount() > 0;
+	return GEditor->GetSelectedActorCount() > 0
+		|| LevelEditorActionsHelpers::HaveSelectedHideableNonActors(GetWorld());
 }
 
 void FLevelEditorActionCallbacks::OnSelectOwningHLODCluster()
@@ -2446,7 +2698,7 @@ bool FLevelEditorActionCallbacks::SaveAnimationFromSkeletalMeshComponent(AActor 
 							}
 							else
 							{
-								UE_LOG(LevelEditorActions, Warning, TEXT("Matching component could not be found %s(%s)"), *GetNameSafe(Comp), *GetNameSafe(EditorActor));
+								UE_LOGF(LevelEditorActions, Warning, "Matching component could not be found %ls(%ls)", *GetNameSafe(Comp), *GetNameSafe(EditorActor));
 							}
 						}
 					}
@@ -3322,7 +3574,8 @@ void FLevelEditorActionCallbacks::OnEnableVertexSnap()
 
 bool FLevelEditorActionCallbacks::OnIsVertexSnapEnabled()
 {
-	return GetDefault<ULevelEditorViewportSettings>()->bSnapVertices;
+	const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
+	return ViewportSettings->bSnappingActive && ViewportSettings->bSnapVertices;
 }
 
 FText FLevelEditorActionCallbacks::GetActorSnapTooltip()
@@ -4180,6 +4433,7 @@ void FLevelEditorCommands::RegisterCommands()
 	UI_COMMAND( BuildGeometryOnly_OnlyCurrentLevel, "Build Geometry (Current Level)", "Builds geometry, only for the current level", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( BuildPathsOnly, "Build Paths", "Only builds paths (all levels.)", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( BuildHLODs, "Build HLODs", "Builds all HLODs for the current world", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( BuildHLODs_SelectedActors, "Build HLODs (Selected Actors)", "Builds HLODs that are affected by selected actors", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( BuildMinimap, "Build World Partition Editor Minimap", "Builds the minimap for the current world", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( BuildLandscapeSplineMeshes, "Build Landscape Spline Meshes", "Builds landscape spline meshes for the current world", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND( BuildTextureStreamingOnly, "Build Texture Streaming", "Build texture streaming data", EUserInterfaceActionType::Button, FInputChord() );
@@ -4214,6 +4468,7 @@ void FLevelEditorCommands::RegisterCommands()
 	UI_COMMAND( OpenSelectionInPropertyMatrix, "Edit Selection in Property Matrix", "Bulk edit the selected assets in the Property Matrix", EUserInterfaceActionType::Button, FInputChord() );
 
 	UI_COMMAND( GoHere, "Go Here", "Moves the camera to the current mouse position", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( PlayFromHere, "Play From Here", "Starts a game preview from the selected actor or clicked location as fallback", EUserInterfaceActionType::Button, FInputChord(EKeys::P, EModifierKey::Alt | EModifierKey::Shift) );
 
 	UI_COMMAND( SnapCameraToObject, "Move Camera to Object", "Move the current camera to match the location and rotation of the selected object.", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( SnapObjectToCamera, "Move Object to Camera", "Move the selected object to match the location and rotation of the current camera.", EUserInterfaceActionType::Button, FInputChord() );
@@ -4257,20 +4512,30 @@ void FLevelEditorCommands::RegisterCommands()
 	UI_COMMAND( AlignBottomCenterBoundsToActor, "Align Bottom Center Bounds to Actor", "Aligns the actor with another actor at its bottom center bounds", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( DeltaTransformToActors, "Delta Transform", "Apply Delta Transform to selected elements", EUserInterfaceActionType::Button, FInputChord() );
 
-	#define AXIS_UI_COMMAND(CommandName, Axis) \
-	CommandName = FUICommandInfoDecl(this->AsShared(), \
-		TEXT(#CommandName), \
-		FText::Format(LOCTEXT("MirrorAxisLabel", "Mirror {0} Axis"), AxisDisplayInfo::GetAxisDisplayName(Axis)), \
-		FText::Format(LOCTEXT("MirrorAxisTooltip", "Mirrors the element along the {0} axis"), AxisDisplayInfo::GetAxisDisplayName(Axis))) \
-		.UserInterfaceType(EUserInterfaceActionType::Button) \
-		.DefaultChord(FInputChord());
+	auto MakeAxisUICommand = [this](TSharedPtr<FUICommandInfo>& Command, const TCHAR* CommandName, EAxisList::Type Axis)
+	{
+		const FText AxisDisplayName = AxisDisplayInfo::GetAxisDisplayName(Axis);
+		FUICommandInfo::MakeCommandInfo(
+			AsShared(),
+			Command,
+			CommandName,
+			FText::Format(LOCTEXT("MirrorAxisLabel", "Mirror {0} Axis"), AxisDisplayName),
+			FText::Format(LOCTEXT("MirrorAxisTooltip", "Mirrors the element along the {0} axis"), AxisDisplayName),
+			FSlateIcon(),
+			EUserInterfaceActionType::Button,
+			FInputChord()
+		);
+	};
 
-	AXIS_UI_COMMAND(MirrorActorY, EAxisList::Left)
-	AXIS_UI_COMMAND(MirrorActorZ, EAxisList::Up)
-	AXIS_UI_COMMAND(MirrorActorX, EAxisList::Forward)
-	#undef AXIS_UI_COMMAND
+	#define UI_COMMAND_AXIS(Command, Axis) MakeAxisUICommand(Command, TEXT(#Command), Axis);
 
-	UI_COMMAND( LockActorMovement, "Lock Actor Movement", "Locks the actor so it cannot be moved", EUserInterfaceActionType::ToggleButton, FInputChord() );
+	UI_COMMAND_AXIS(MirrorActorY, EAxisList::Left)
+	UI_COMMAND_AXIS(MirrorActorZ, EAxisList::Up)
+	UI_COMMAND_AXIS(MirrorActorX, EAxisList::Forward)
+
+	#undef UI_COMMAND_AXIS
+
+	UI_COMMAND( LockActorMovement, "Lock Item Movement", "Locks the item so it cannot be moved", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( DetachFromParent, "Detach", "Detach the actor from its parent", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( AttachSelectedActors, "Attach Selected Actors", "Attach the selected actors to the last selected actor", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::B) );
 	UI_COMMAND( AttachActorIteractive, "Attach Actor Interactive", "Start an interactive actor picker to let you choose a parent for the currently selected actor", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::A) );
@@ -4279,11 +4544,11 @@ void FLevelEditorCommands::RegisterCommands()
 	UI_COMMAND( HoldToEnablePivotVertexSnapping, "Hold to Enable Pivot Vertex Snapping", "Hold to enable vertex snapping while dragging a pivot. Alt must be a modifier in this command or it will not work.", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Alt, EKeys::V) );
 
 	//@ todo Slate better tooltips for pivot options
-	UI_COMMAND( SavePivotToPrePivot, "Set as Pivot Offset", "Sets the current pivot location as the pivot offset for this actor", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( ResetPrePivot, "Reset Pivot Offset", "Resets the pivot offset for this actor", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( SavePivotToPrePivot, "Set as Pivot Offset", "Sets the current pivot location as the pivot offset for this element", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( ResetPrePivot, "Reset Pivot Offset", "Resets the pivot offset for this element", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( ResetPivot, "Reset Pivot", "Resets the pivot", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( MovePivotHere, "Set Pivot Offset Here", "Sets the pivot offset to the clicked location", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( MovePivotHereSnapped, "Set Pivot Offset Here (Snapped)", "Sets the pivot offset to the nearest grid point to the clicked location", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( MovePivotHere, "Set Pivot Offset Here", "Sets the pivot to the clicked location", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( MovePivotHereSnapped, "Set Pivot Offset Here (Snapped)", "Sets the pivot to the nearest grid point to the clicked location", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( MovePivotToCenter, "Center on Selection", "Centers the pivot to the middle of the selection", EUserInterfaceActionType::Button, FInputChord() );
 
 	UI_COMMAND( ConvertToAdditive, "Additive", "Converts the selected brushes to additive brushes", EUserInterfaceActionType::Button, FInputChord() );
@@ -4311,17 +4576,17 @@ void FLevelEditorCommands::RegisterCommands()
 	UI_COMMAND( FixupGroupActor, "Fixup Group Actor", "Removes null actors and deletes the GroupActor if it is empty.", EUserInterfaceActionType::Button, FInputChord());
 
 #if PLATFORM_MAC
-	UI_COMMAND( ShowAll, "Show All Actors", "Shows all actors", EUserInterfaceActionType::Button, FInputChord( EModifierKey::Command, EKeys::H ) );
+	UI_COMMAND( ShowAll, "Show All", "Shows all items", EUserInterfaceActionType::Button, FInputChord( EModifierKey::Command, EKeys::H ) );
 #else
-	UI_COMMAND( ShowAll, "Show All Actors", "Shows all actors", EUserInterfaceActionType::Button, FInputChord( EModifierKey::Control, EKeys::H ) );
+	UI_COMMAND( ShowAll, "Show All", "Shows all items", EUserInterfaceActionType::Button, FInputChord( EModifierKey::Control, EKeys::H ) );
 #endif
-	UI_COMMAND( ShowSelectedOnly, "Show Only Selected", "Shows only the selected actors", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( ShowSelected, "Show Selected", "Shows the selected actors", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( HideSelected, "Hide Selected", "Hides the selected actors", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( ToggleSelectedVisibility, "Toggle Selected Visibility", "Hides or shows the selected actors", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( ShowSelectedHierarchy, "Show Selected Hierarchy", "Shows the selected actors and their children", EUserInterfaceActionType::Button, FInputChord( EModifierKey::Shift, EKeys::H ) );
-	UI_COMMAND( HideSelectedHierarchy, "Hide Selected Hierarchy", "Hides the selected actors and their children", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( ToggleSelectedHierarchyVisibility, "Toggle Selected Hierarchy Visibility", "Hides or shows the selected actors and their children", EUserInterfaceActionType::Button, FInputChord( EKeys::H ) );
+	UI_COMMAND( ShowSelectedOnly, "Show Only Selected", "Shows only the selected items", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( ShowSelected, "Show Selected", "Shows the selected items", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( HideSelected, "Hide Selected", "Hides the selected items", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( ToggleSelectedVisibility, "Toggle Selected Visibility", "Hides or shows the selected items", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( ShowSelectedHierarchy, "Show Selected Hierarchy", "Shows the selected items and their children", EUserInterfaceActionType::Button, FInputChord( EModifierKey::Shift, EKeys::H ) );
+	UI_COMMAND( HideSelectedHierarchy, "Hide Selected Hierarchy", "Hides the selected items and their children", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( ToggleSelectedHierarchyVisibility, "Toggle Selected Hierarchy Visibility", "Hides or shows the selected items and their children", EUserInterfaceActionType::Button, FInputChord( EKeys::H ) );
 	UI_COMMAND( ShowAllStartup, "Show All At Startup", "Shows all actors at startup", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( ShowSelectedStartup, "Show Selected At Startup", "Shows selected actors at startup", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( HideSelectedStartup, "Hide Selected At Startup", "Hide selected actors at startup", EUserInterfaceActionType::Button, FInputChord() );
@@ -4449,7 +4714,7 @@ void FLevelEditorCommands::RegisterCommands()
 	UI_COMMAND(MaterialQualityLevel_High, "High", "Sets material quality in the scene to high.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND(MaterialQualityLevel_Epic, "Epic", "Sets material quality in the scene to Epic.", EUserInterfaceActionType::RadioButton, FInputChord());
 
-	UI_COMMAND(ToggleFeatureLevelPreview, "Preview Mode Toggle", "Toggles the Preview Mode on or off for the currently selected Preview target", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(TogglePreviewPlatform, "Preview Mode Toggle", "Toggles the Preview Mode on or off for the currently selected Preview target", EUserInterfaceActionType::ToggleButton, FInputChord());
 
 	UI_COMMAND(AllowArcballRotation, "Enable Arcball Rotation", "Allow arcball rotation with rotate widget", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(AllowScreenspaceRotation, "Enable Screenspace Rotation", "Allow screen rotation with rotate widget", EUserInterfaceActionType::ToggleButton, FInputChord());
@@ -4525,71 +4790,73 @@ void FLevelEditorCommands::RegisterCommands()
 
 		if (PlatformEngineIni && PlatformEngineIni->GetString(TEXT("DeviceProfileManager"), TEXT("PreviewDeviceProfileSelectionModule"), DeviceProfileSelectionModule, GEngineIni))
 		{
-			EShaderPlatform ShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(Item.ShaderPlatformToPreview);
-
-			TArray<PreviewPlatformCommand>* PlatformToPreviewJsonPlatformOverridesValue = PlatformToPreviewJsonPlatformOverrides.Find(Item.PlatformName);
-			if (!PlatformToPreviewJsonPlatformOverridesValue)
+			if (IDeviceProfileSelectorModule* DPSelectorModule = FModuleManager::LoadModulePtr<IDeviceProfileSelectorModule>(*DeviceProfileSelectionModule))
 			{
-				FLevelEditorCommands::PreviewPlatformCommand GenerateJsonPlatform;
-				GenerateJsonPlatform.CommandInfo = FUICommandInfoDecl(
-					this->AsShared(),
-					FName(*FString::Printf(TEXT("Generate Platform Json for %s"), *Item.PlatformName.ToString())),
-					NSLOCTEXT("GeneratePlatformJson", "Generate Platform Json", "Generate Platform Json..."),
-					NSLOCTEXT("GeneratePlatformJsonDesc", "Generate Platform Json From Connected Devices", "Generate Platform Json From Connected Devices"))
-					.UserInterfaceType(EUserInterfaceActionType::Button)
-					.DefaultChord(FInputChord());
-				GenerateJsonPlatform.bIsGeneratingJsonCommand = true;
+				EShaderPlatform ShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(Item.ShaderPlatformToPreview);
 
-				PlatformToPreviewJsonPlatformOverridesValue = &PlatformToPreviewJsonPlatformOverrides.Add(Item.PlatformName);
-				PlatformToPreviewJsonPlatformOverridesValue->Add(GenerateJsonPlatform);
-			}
-
-			check(PlatformToPreviewJsonPlatformOverridesValue != nullptr);
-			if (!PreviewShaderPlatformNames.Find(Item.PreviewShaderPlatformName))
-			{
-				FLevelEditorCommands::PreviewPlatformCommand PreviewJsonPlatform;
-				PreviewJsonPlatform.CommandInfo = FUICommandInfoDecl(
-					this->AsShared(),
-					FName(*FString::Printf(TEXT("Preview via Json with %s"), *Item.PreviewShaderPlatformName.ToString())),
-					NSLOCTEXT("PreviewviaJson", "Preview via Json", "Preview via Json..."),
-					NSLOCTEXT("PreviewviaJsonDesc", "Preview via Json", "Preview via Json"))
-					.UserInterfaceType(EUserInterfaceActionType::Button)
-					.DefaultChord(FInputChord());
-				PreviewJsonPlatform.bIsGeneratingJsonCommand = false;
-				PreviewJsonPlatform.SectionName = SectionName;
-				PlatformToPreviewJsonPlatformOverridesValue->Add(PreviewJsonPlatform);
-
-				TMap<FString, TArray<FString>> DirectoryToJsonFiles;
-				FString AbsoluteDebugInfoDirectory = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*(FPaths::ProjectSavedDir() / TEXT("PreviewJsonDevices") / Item.PlatformName.ToString()));
-				IFileManager::Get().FindFiles(DirectoryToJsonFiles.Add(AbsoluteDebugInfoDirectory), *AbsoluteDebugInfoDirectory, TEXT(".json"));
-				FString ProjectEditorJsonDir = FPaths::ProjectContentDir() / TEXT("Editor") / TEXT("PreviewJsonDevices") / Item.PlatformName.ToString();
-				IFileManager::Get().FindFiles(DirectoryToJsonFiles.Add(ProjectEditorJsonDir), *ProjectEditorJsonDir, TEXT(".json"));
-
-				TSet<FString> UniqueJsons;
-				for (auto Iter = DirectoryToJsonFiles.CreateConstIterator(); Iter; ++Iter)
+				TArray<PreviewPlatformCommand>* PlatformToPreviewJsonPlatformOverridesValue = PlatformToPreviewJsonPlatformOverrides.Find(Item.PlatformName);
+				if (!PlatformToPreviewJsonPlatformOverridesValue)
 				{
-					FString DirectoryName = Iter.Key();
-					for (const FString& JsonFile : Iter.Value())
+					FLevelEditorCommands::PreviewPlatformCommand GenerateJsonPlatform;
+					GenerateJsonPlatform.CommandInfo = FUICommandInfoDecl(
+						this->AsShared(),
+						FName(*FString::Printf(TEXT("Generate Platform Json for %s"), *Item.PlatformName.ToString())),
+						NSLOCTEXT("GeneratePlatformJson", "Generate Platform Json", "Generate Platform Json"),
+						NSLOCTEXT("GeneratePlatformJsonDesc", "Generate Platform Json From Connected Devices", "Generate Platform Json From Connected Devices"))
+						.UserInterfaceType(EUserInterfaceActionType::Button)
+						.DefaultChord(FInputChord());
+					GenerateJsonPlatform.bIsGeneratingJsonCommand = true;
+
+					PlatformToPreviewJsonPlatformOverridesValue = &PlatformToPreviewJsonPlatformOverrides.Add(Item.PlatformName);
+					PlatformToPreviewJsonPlatformOverridesValue->Add(GenerateJsonPlatform);
+
+					FLevelEditorCommands::PreviewPlatformCommand PreviewJsonPlatform;
+					PreviewJsonPlatform.CommandInfo = FUICommandInfoDecl(
+						this->AsShared(),
+						FName(*FString::Printf(TEXT("Preview %s via Json"), *Item.PlatformName.ToString())),
+						NSLOCTEXT("PreviewviaJson", "Preview via Json", "Preview via Json..."),
+						NSLOCTEXT("PreviewviaJsonDesc", "Preview via Json", "Preview via Json"))
+						.UserInterfaceType(EUserInterfaceActionType::Button)
+						.DefaultChord(FInputChord());
+					PreviewJsonPlatform.bIsGeneratingJsonCommand = false;
+					PreviewJsonPlatform.SectionName = SectionName;
+					PlatformToPreviewJsonPlatformOverridesValue->Add(PreviewJsonPlatform);
+
+					TMap<FString, TArray<FString>> DirectoryToJsonFiles;
+					FString AbsoluteDebugInfoDirectory = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*(FPaths::ProjectSavedDir() / TEXT("PreviewJsonDevices") / Item.PlatformName.ToString()));
+					IFileManager::Get().FindFiles(DirectoryToJsonFiles.Add(AbsoluteDebugInfoDirectory), *AbsoluteDebugInfoDirectory, TEXT(".json"));
+					FString ProjectEditorJsonDir = FPaths::ProjectContentDir() / TEXT("Editor") / TEXT("PreviewJsonDevices") / Item.PlatformName.ToString();
+					IFileManager::Get().FindFiles(DirectoryToJsonFiles.Add(ProjectEditorJsonDir), *ProjectEditorJsonDir, TEXT(".json"));
+
+					TSet<FString> UniqueJsons;
+					for (auto Iter = DirectoryToJsonFiles.CreateConstIterator(); Iter; ++Iter)
 					{
-						if (!UniqueJsons.Find(JsonFile))
+						FString DirectoryName = Iter.Key();
+						for (const FString& JsonFile : Iter.Value())
 						{
-							FLevelEditorCommands::PreviewPlatformCommand PreviewJsonFilePlatform;
-							PreviewJsonFilePlatform.CommandInfo = FUICommandInfoDecl(
-								this->AsShared(),
-								FName(*FString::Printf(TEXT("Preview %s with Json %s"), *JsonFile, *Item.PreviewShaderPlatformName.ToString())),
-								FText::Format(NSLOCTEXT("PreviewJson", "Preview Json", "Preview {0}"), FText::FromString(FPaths::GetBaseFilename(JsonFile))),
-								FText::Format(NSLOCTEXT("PreviewJsonDesc", "Preview using Platform Json", "Preview {0}"), FText::FromString(FPaths::GetBaseFilename(JsonFile))))
-								.UserInterfaceType(EUserInterfaceActionType::Check)
-								.DefaultChord(FInputChord());
-							PreviewJsonFilePlatform.bIsGeneratingJsonCommand = false;
-							PreviewJsonFilePlatform.FilePath = DirectoryName / JsonFile;
-							PreviewJsonFilePlatform.SectionName = SectionName;
-							PlatformToPreviewJsonPlatformOverridesValue->Add(PreviewJsonFilePlatform);
-							UniqueJsons.Add(JsonFile);
+							if (!UniqueJsons.Find(JsonFile))
+							{
+								FString FullFilePath = DirectoryName / JsonFile;
+								if(DPSelectorModule->IsJsonCompatible(FullFilePath))
+								{
+									FLevelEditorCommands::PreviewPlatformCommand PreviewJsonFilePlatform;
+									PreviewJsonFilePlatform.CommandInfo = FUICommandInfoDecl(
+										this->AsShared(),
+										FName(*FString::Printf(TEXT("Preview %s with Json"), *JsonFile)),
+										FText::Format(NSLOCTEXT("PreviewJson", "Preview Json", "Preview {0}"), FText::FromString(FPaths::GetBaseFilename(JsonFile))),
+										FText::Format(NSLOCTEXT("PreviewJsonDesc", "Preview using Platform Json", "Preview {0}"), FText::FromString(FPaths::GetBaseFilename(JsonFile))))
+										.UserInterfaceType(EUserInterfaceActionType::Check)
+										.DefaultChord(FInputChord());
+									PreviewJsonFilePlatform.bIsGeneratingJsonCommand = false;
+									PreviewJsonFilePlatform.FilePath = DirectoryName / JsonFile;
+									PreviewJsonFilePlatform.SectionName = SectionName;
+									PlatformToPreviewJsonPlatformOverridesValue->Add(PreviewJsonFilePlatform);
+								}
+								UniqueJsons.Add(JsonFile);
+							}
 						}
 					}
-				}	
-				PreviewShaderPlatformNames.Add(Item.PreviewShaderPlatformName);
+				}
 			}
 		}
 	}

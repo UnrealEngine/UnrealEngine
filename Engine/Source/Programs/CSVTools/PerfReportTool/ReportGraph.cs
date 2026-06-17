@@ -194,6 +194,7 @@ namespace PerfReportTool
 			height = new Optional<int>(element, "height", vars);
 			stacked = new Optional<bool>(element, "stacked", vars);
 			showAverages = new Optional<bool>(element, "showAverages", vars);
+			showTotals = new Optional<bool>(element, "showTotals", vars);
 			filterOutZeros = new Optional<bool>(element, "filterOutZeros", vars);
 			maxHierarchyDepth = new Optional<int>(element, "maxHierarchyDepth", vars);
 			hideStatPrefix = new OptionalString(element, "hideStatPrefix", false, vars);
@@ -236,6 +237,7 @@ namespace PerfReportTool
 			//additionalArgs.InheritFrom(baseSettings.additionalArgs);
 			stacked.InheritFrom(baseSettings.stacked);
 			showAverages.InheritFrom(baseSettings.showAverages);
+			showTotals.InheritFrom(baseSettings.showTotals);
 			filterOutZeros.InheritFrom(baseSettings.filterOutZeros);
 			maxHierarchyDepth.InheritFrom(baseSettings.maxHierarchyDepth);
 			hideStatPrefix.InheritFrom(baseSettings.hideStatPrefix);
@@ -271,6 +273,7 @@ namespace PerfReportTool
 		//public OptionalString additionalArgs;
 		public Optional<bool> stacked;
 		public Optional<bool> showAverages;
+		public Optional<bool> showTotals;
 		public Optional<bool> filterOutZeros;
 		public Optional<int> maxHierarchyDepth;
 		public OptionalString hideStatPrefix;

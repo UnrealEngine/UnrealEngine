@@ -1,7 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Math/KeyBlendingFunctions.h"
 
+#include "HAL/IConsoleManager.h"
 #include "Math/Vector2D.h"
 
 namespace UE::TweeningUtils
@@ -69,6 +70,21 @@ double Blend_Relative(double InBlendValue,
 
 namespace Private::BlendToEase
 { 
+
+static TAutoConsoleVariable<float> CVarEaseSlopeMultiplier(
+	  TEXT("Tweening.Ease.SlopeMultiplier"),
+	  6.0f,
+	  TEXT("Controls the maximum slope of the Ease blend curve (at 100% slider). Higher = sharper peak curve.")
+	  );
+
+static TAutoConsoleVariable<float> CVarEaseSlopeExponent(
+	TEXT("Tweening.Ease.SlopeExponent"),
+	2.0f,
+	TEXT("Controls how aggressively the Ease slope grows with slider position. "
+		 "1.0 = linear, 2.0 = smoother behavior (gentler at low slider, sharper only at high slider).")
+		 );
+
+
 static float SCurve(float X, float Slope, float Width, float Height, float XShift, float YShift)
 {
 	if (X > (XShift + Width))
@@ -96,7 +112,6 @@ double Blend_Ease(
 	}
 	const double Source = InCurrent.Y;
 	const double FullTimeDiff = InAfterBlendRange.X - InBeforeBlendRange.X;
-	const double AbsValue = FMath::Abs(InBlendValue);
 	const double X = InCurrent.X - InBeforeBlendRange.X;
 	const double Ratio = X / FullTimeDiff;
 	double Shift, Delta, Base;
@@ -112,7 +127,12 @@ double Blend_Ease(
 		Delta = Source - InBeforeBlendRange.Y;
 		Base = InBeforeBlendRange.Y;
 	}
-	const double Slope = 5.0 * AbsValue;
+	
+	const float SlopeMultiplier = Private::BlendToEase::CVarEaseSlopeMultiplier.GetValueOnAnyThread();
+	const float SlopeExponent   = Private::BlendToEase::CVarEaseSlopeExponent.GetValueOnAnyThread();
+	const double AbsValue = FMath::Abs(InBlendValue);
+	const double Slope = SlopeMultiplier * FMath::Pow(AbsValue, SlopeExponent);
+	
 	const double EaseY = Private::BlendToEase::SCurve(Ratio, Slope, 2.0, 2.0, Shift, Shift);
 	const double NewValue = Base + (Delta * EaseY);
 
@@ -139,7 +159,8 @@ double Blend_OffsetTime(
 	double InBlendValue, const FVector2d& InCurrent,
 	const FVector2d& InFirstBlended, const FVector2d& InLastBlended,
 	const FVector2d& InBeforeBlendRange, const FVector2d& InAfterBlendRange,
-	const TFunctionRef<double(double X)>& InEvaluate
+	const TFunctionRef<double(double X)>& InEvaluate,
+	bool bAllowExtrapolation
 	)
 {
 	if (FMath::IsNearlyZero(InBlendValue))
@@ -163,13 +184,14 @@ double Blend_OffsetTime(
 
 	// If ShiftedX lies to the left or right of blended range of X values, use the Y value of the key to the left or right of the blended range, respectively.
 	// Previous implementations would wrap around (i.e. evaluating it as mathematically periodic function) but that does not make any sense for animators.
+	// When bAllowExtrapolation is true (e.g. cyclic curves), delegate to InEvaluate which handles the curve's infinity settings correctly.
 	if (ShiftedX >= InLastBlended.X)
 	{
-		return BlendEdge(InLastBlended, InAfterBlendRange);
+		return bAllowExtrapolation ? InEvaluate(ShiftedX) : BlendEdge(InLastBlended, InAfterBlendRange);
 	}
 	if (ShiftedX <= InFirstBlended.X)
 	{
-		return BlendEdge(InFirstBlended, InBeforeBlendRange);
+		return bAllowExtrapolation ? InEvaluate(ShiftedX) : BlendEdge(InFirstBlended, InBeforeBlendRange);
 	}
 	
 	return InEvaluate(ShiftedX);

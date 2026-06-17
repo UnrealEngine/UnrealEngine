@@ -1573,7 +1573,7 @@ void FSpriterSCON::ParseFromJSON(TSharedPtr<FJsonObject> Tree, const FString& Na
 		// Cool, we (mostly) know how to handle these sorts of files!
 		if (!bSilent)
 		{
-			UE_LOG(LogSpriterImporter, Log, TEXT("Parsing Spriter character SCON v%s exported from '%s' '%s'"), *SconVersion, *Generator, *GeneratorVersion);
+			UE_LOGF(LogSpriterImporter, Log, "Parsing Spriter character SCON v%ls exported from '%ls' '%ls'", *SconVersion, *Generator, *GeneratorVersion);
 		}
 	}
 	else if (!Generator.IsEmpty())

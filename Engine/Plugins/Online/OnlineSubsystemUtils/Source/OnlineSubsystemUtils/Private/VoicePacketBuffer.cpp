@@ -25,7 +25,7 @@ FVoicePacketBuffer::FVoicePacketBuffer(int32 BufferSize, int32 InNumSamplesUntil
 int32 FVoicePacketBuffer::PopAudio(float* DestBuffer, uint32 RequestedSamples)
 {
 #if DEBUG_POPPING
-	UE_LOG(LogAudio, Log, TEXT("Beginning to pop %d samples..."), RequestedSamples);
+	UE_LOGF(LogAudio, Log, "Beginning to pop %d samples...", RequestedSamples);
 #endif
 
 #if SCOPELOCK_VOICE_PACKET_BUFFER
@@ -37,7 +37,7 @@ int32 FVoicePacketBuffer::PopAudio(float* DestBuffer, uint32 RequestedSamples)
 	while (DestBufferSampleIndex < RequestedSamples)
 	{
 #if DEBUG_POPPING
-		UE_LOG(LogAudio, Log, TEXT("  Loop start, index %d "), DestBufferSampleIndex);
+		UE_LOGF(LogAudio, Log, "  Loop start, index %d ", DestBufferSampleIndex);
 #endif
 		//If we don't have any data, output silence and short circuit.
 		if (ListHead == nullptr)
@@ -48,7 +48,7 @@ int32 FVoicePacketBuffer::PopAudio(float* DestBuffer, uint32 RequestedSamples)
 			if (IdleSampleCounter > NumSamplesUntilIdling)
 			{
 #if DEBUG_POPPING
-				UE_LOG(LogAudio, Warning, TEXT("Voip listener now idle."));
+				UE_LOGF(LogAudio, Warning, "Voip listener now idle.");
 #endif
 				bIsIdle = true;
 			}
@@ -65,7 +65,7 @@ int32 FVoicePacketBuffer::PopAudio(float* DestBuffer, uint32 RequestedSamples)
 			const int32 SampleOffset = ListHead->StartSample - SampleCounter;
 			const int32 NumSilentSamples = FMath::Min(SampleOffset, (int32) (RequestedSamples - DestBufferSampleIndex));
 #if DEBUG_POPPING
-			UE_LOG(LogAudio, Log, TEXT("    Sample counter %d behind next packet. Injecting %d samples of silence."), SampleOffset, NumSilentSamples);
+			UE_LOGF(LogAudio, Log, "    Sample counter %d behind next packet. Injecting %d samples of silence.", SampleOffset, NumSilentSamples);
 #endif
 			FMemory::Memset(&(DestBuffer[DestBufferSampleIndex]), 0, NumSilentSamples * sizeof(float));
 			DestBufferSampleIndex += NumSilentSamples;
@@ -73,7 +73,7 @@ int32 FVoicePacketBuffer::PopAudio(float* DestBuffer, uint32 RequestedSamples)
 			IdleSampleCounter += NumSilentSamples;
 			if (IdleSampleCounter > NumSamplesUntilIdling)
 			{
-				UE_LOG(LogAudio, Warning, TEXT("Voip listener now idle."));
+				UE_LOGF(LogAudio, Warning, "Voip listener now idle.");
 				bIsIdle = true;
 			}
 #endif
@@ -92,7 +92,7 @@ int32 FVoicePacketBuffer::PopAudio(float* DestBuffer, uint32 RequestedSamples)
 			DestBufferSampleIndex += NumSamplesLeftInPacketBuffer;
 #if DEBUG_POPPING
 			check((ListHead->SamplesLeft - NumSamplesLeftInPacketBuffer) == 0);
-			UE_LOG(LogAudio, Log, TEXT("    Copied %d samples from packet and reached end of packet."), NumSamplesLeftInPacketBuffer);
+			UE_LOGF(LogAudio, Log, "    Copied %d samples from packet and reached end of packet.", NumSamplesLeftInPacketBuffer);
 #endif
 			//Delete this packet and move on to the next one.
 			FreedIndicesQueue.Enqueue(ListHead->IndexInPacketBuffer);
@@ -109,7 +109,7 @@ int32 FVoicePacketBuffer::PopAudio(float* DestBuffer, uint32 RequestedSamples)
 			FMemory::Memcpy(&(DestBuffer[DestBufferSampleIndex]), PacketBufferPtr, SamplesLeft * sizeof(float));
 #if DEBUG_POPPING
 			check(DestBufferSampleIndex + SamplesLeft == RequestedSamples);
-			UE_LOG(LogAudio, Log, TEXT("    Copied %d samples from packet and reached end of buffer."), SamplesLeft);
+			UE_LOGF(LogAudio, Log, "    Copied %d samples from packet and reached end of buffer.", SamplesLeft);
 #endif
 			ListHead->SamplesLeft -= SamplesLeft;
 			SampleCounter += SamplesLeft;
@@ -118,12 +118,12 @@ int32 FVoicePacketBuffer::PopAudio(float* DestBuffer, uint32 RequestedSamples)
 			bIsIdle = false;
 		}
 #if DEBUG_POPPING
-		UE_LOG(LogAudio, Log, TEXT("  Ended loop with %d samples popped to buffer."), DestBufferSampleIndex);
+		UE_LOGF(LogAudio, Log, "  Ended loop with %d samples popped to buffer.", DestBufferSampleIndex);
 #endif
 	}
 #if DEBUG_POPPING
 	check(DestBufferSampleIndex == RequestedSamples);
-	UE_LOG(LogAudio, Log, TEXT("Finished PopAudio."));
+	UE_LOGF(LogAudio, Log, "Finished PopAudio.");
 #endif
 
 	const int32 SamplesPopped = RequestedSamples - IdleSampleCounter;
@@ -140,7 +140,7 @@ int32 FVoicePacketBuffer::GetNumBufferedSamples()
 uint32 FVoicePacketBuffer::DropOldestAudio(uint32 InNumSamples)
 {
 #if DEBUG_POPPING
-	UE_LOG(LogAudio, Log, TEXT("Beginning to seek forward %d samples..."), InNumSamples);
+	UE_LOGF(LogAudio, Log, "Beginning to seek forward %d samples...", InNumSamples);
 #endif
 
 #if SCOPELOCK_VOICE_PACKET_BUFFER
@@ -153,7 +153,7 @@ uint32 FVoicePacketBuffer::DropOldestAudio(uint32 InNumSamples)
 	while (NumSamplesSeeked < InNumSamples)
 	{
 #if DEBUG_POPPING
-		UE_LOG(LogAudio, Log, TEXT("  Loop start, index %d "), NumSamplesSeeked);
+		UE_LOGF(LogAudio, Log, "  Loop start, index %d ", NumSamplesSeeked);
 #endif
 
 		if (ListHead == nullptr)
@@ -172,7 +172,7 @@ uint32 FVoicePacketBuffer::DropOldestAudio(uint32 InNumSamples)
 #if DEBUG_POPPING
 			const int32 SampleOffset = ListHead->StartSample - SampleCounter;
 			const int32 NumSilentSamples = FMath::Min(SampleOffset, (int32)(RequestedSamples - DestBufferSampleIndex));
-			UE_LOG(LogAudio, Log, TEXT("    Sample counter %d behind next packet. Injecting %d samples of silence."), SampleOffset, NumSilentSamples);
+			UE_LOGF(LogAudio, Log, "    Sample counter %d behind next packet. Injecting %d samples of silence.", SampleOffset, NumSilentSamples);
 #endif
 #endif
 		}
@@ -186,7 +186,7 @@ uint32 FVoicePacketBuffer::DropOldestAudio(uint32 InNumSamples)
 			NumSamplesSeeked += NumSamplesLeftInPacketBuffer;
 #if DEBUG_POPPING
 			check((ListHead->SamplesLeft - NumSamplesLeftInPacketBuffer) == 0);
-			UE_LOG(LogAudio, Log, TEXT("    Copied %d samples from packet and reached end of packet."), NumSamplesLeftInPacketBuffer);
+			UE_LOGF(LogAudio, Log, "    Copied %d samples from packet and reached end of packet.", NumSamplesLeftInPacketBuffer);
 #endif
 			//Delete this packet and move on to the next one.
 			FreedIndicesQueue.Enqueue(ListHead->IndexInPacketBuffer);
@@ -199,7 +199,7 @@ uint32 FVoicePacketBuffer::DropOldestAudio(uint32 InNumSamples)
 			int32 SamplesLeft = InNumSamples - NumSamplesSeeked;
 #if DEBUG_POPPING
 			check(NumSamplesSeeked + SamplesLeft == InNumSamples);
-			UE_LOG(LogAudio, Log, TEXT("    Copied %d samples from packet and reached end of buffer."), SamplesLeft);
+			UE_LOGF(LogAudio, Log, "    Copied %d samples from packet and reached end of buffer.", SamplesLeft);
 #endif
 			ListHead->SamplesLeft -= SamplesLeft;
 			SampleCounter += SamplesLeft; 
@@ -208,13 +208,13 @@ uint32 FVoicePacketBuffer::DropOldestAudio(uint32 InNumSamples)
 			bIsIdle = false;
 		}
 #if DEBUG_POPPING
-		UE_LOG(LogAudio, Log, TEXT("  Ended loop with %d samples popped to buffer."), DestBufferSampleIndex);
+		UE_LOGF(LogAudio, Log, "  Ended loop with %d samples popped to buffer.", DestBufferSampleIndex);
 #endif
 	}
 
 #if DEBUG_POPPING
 	check(NumSamplesSeeked == InNumSamples);
-	UE_LOG(LogAudio, Log, TEXT("Finished PopAudio."));
+	UE_LOGF(LogAudio, Log, "Finished PopAudio.");
 #endif
 
 	const int32 SamplesPopped = InNumSamples - IdleSampleCounter;
@@ -261,7 +261,7 @@ void FVoicePacketBuffer::PushPacket(const void* InBuffer, int32 NumBytes, uint64
 
 		if (PacketDropCounter == 0)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Voice packet buffer filled to capacity of %d packets; packet dropped."), PacketBuffer.Num());
+			UE_LOGF(LogAudio, Warning, "Voice packet buffer filled to capacity of %d packets; packet dropped.", PacketBuffer.Num());
 		}
 
 		PacketDropCounter = (PacketDropCounter + 1) % NumPacketsDroppedPerLog;
@@ -327,13 +327,13 @@ void FVoicePacketBuffer::PushPacket(const void* InBuffer, int32 NumBytes, uint64
 	NumBufferedSamples.Add(NumBytes / SizeOfSample(Format));
 
 #if DEBUG_SORTING
-	UE_LOG(LogAudio, Log, TEXT("Packet sort order: "));
+	UE_LOGF(LogAudio, Log, "Packet sort order: ");
 	FSortedVoicePacketNode* PacketPtr = ListHead;
 	int32 LoggedPatcketIndex = 0;
 	uint64 CachedSampleStart = 0;
 	while (PacketPtr != nullptr)
 	{
-		UE_LOG(LogAudio, Log, TEXT("    Packet %d: Sample Start %d"), ++LoggedPatcketIndex, PacketPtr->StartSample);
+		UE_LOGF(LogAudio, Log, "    Packet %d: Sample Start %d", ++LoggedPatcketIndex, PacketPtr->StartSample);
 		check(PacketPtr->StartSample > CachedSampleStart);
 		CachedSampleStart = PacketPtr->StartSample;
 		PacketPtr = PacketPtr->NextPacket;
@@ -341,8 +341,8 @@ void FVoicePacketBuffer::PushPacket(const void* InBuffer, int32 NumBytes, uint64
 	if (LoggedPatcketIndex > 6)
 	{
 		//Put a breakpoint here to check out sample counts.
-		UE_LOG(LogAudio, Log, TEXT("Several Packets buffered."));
+		UE_LOGF(LogAudio, Log, "Several Packets buffered.");
 	}
-	UE_LOG(LogAudio, Log, TEXT("End of packet list."));
+	UE_LOGF(LogAudio, Log, "End of packet list.");
 #endif
 }

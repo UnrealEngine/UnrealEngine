@@ -45,7 +45,7 @@ public:
 		return LayoutName;
 	}
 
-	FString GetLayoutAssetPath() const
+	const FString& GetLayoutAssetPath() const
 	{
 		return LayoutAssetPath;
 	}

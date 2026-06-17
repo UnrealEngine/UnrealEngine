@@ -2,6 +2,7 @@
 
 #include "Sidebar/SSidebarContainer.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Sidebar/ISidebarDrawerContent.h"
 #include "Sidebar/SSidebar.h"
 #include "Sidebar/SSidebarDrawer.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -463,18 +464,23 @@ void SSidebarContainer::OpenDrawer_Internal(const TSharedRef<FSidebarDrawer>& In
 	PendingTabToOpen.Reset();
 	bAnimatePendingTabOpen = false;
 
-	CreateDrawerWidget(InDrawer);
+	// Skip creating a new widget if one is already animating closed
+	if (!InDrawer->DrawerWidget.IsValid() || !ClosingDrawerWidgets.Contains(InDrawer->DrawerWidget))
+	{
+		CreateDrawerWidget(InDrawer);
+	}
 	AddDrawerOverlaySlot(InDrawer);
 
 	InDrawer->DrawerWidget->Open(bInAnimate);
 	InDrawer->bIsOpen = true;
-	InDrawer->DrawerOpenedDelegate.ExecuteIfBound(InDrawer->GetUniqueId());
 
 	UpdateDrawerTabAppearance();
 
 	// This changes the focus and will trigger focus-related events, such as closing other tabs,
 	// so it's important that we only call it after we added the new drawer to OpenedDrawers.
 	FSlateApplication::Get().SetKeyboardFocus(InDrawer->DrawerWidget);
+
+	BroadcastDrawerOpenClose(InDrawer, /*bOpen=*/true);
 }
 
 void SSidebarContainer::CloseDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bInAnimate
@@ -500,6 +506,8 @@ void SSidebarContainer::CloseDrawer_Internal(const TSharedRef<FSidebarDrawer>& I
 	{
 		SummonPinnedTabIfNothingOpened();
 	}
+
+	BroadcastDrawerOpenClose(InDrawer, /*bOpen=*/false);
 }
 
 void SSidebarContainer::SummonPinnedTabIfNothingOpened()
@@ -552,6 +560,8 @@ void SSidebarContainer::DockDrawer_Internal(const TSharedRef<FSidebarDrawer>& In
 	Reconstruct();
 
 	UpdateDrawerTabAppearance();
+
+	BroadcastDrawerOpenClose(InDrawer, /*bOpen=*/true);
 }
 
 void SSidebarContainer::UndockDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer)
@@ -562,6 +572,8 @@ void SSidebarContainer::UndockDrawer_Internal(const TSharedRef<FSidebarDrawer>& 
 	Reconstruct();
 
 	UpdateDrawerTabAppearance();
+
+	BroadcastDrawerOpenClose(InDrawer, /*bOpen=*/false);
 }
 
 TSharedPtr<SSidebarDrawer> SSidebarContainer::FindOpenDrawerWidget(const TSharedRef<FSidebarDrawer>& InDrawer) const
@@ -706,6 +718,19 @@ void SSidebarContainer::OnSplitterResized()
 	SidebarSizeBeforeResize = 0.f;
 
 	SidebarWidget->OnStateChanged.ExecuteIfBound(SidebarWidget->GetState());
+}
+
+void SSidebarContainer::BroadcastDrawerOpenClose(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bOpen)
+{
+	InDrawer->OnDrawerOpenCloseDelegate.ExecuteIfBound(InDrawer->GetUniqueId(), bOpen);
+
+	TArray<TSharedRef<ISidebarDrawerContent>> ContentSections;
+	InDrawer->ContentSections.GenerateValueArray(ContentSections);
+
+	for (const TSharedRef<ISidebarDrawerContent>& DrawerSection : ContentSections)
+	{
+		DrawerSection->OnDrawerOpenClose(bOpen);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -5,6 +5,7 @@
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "Metasound.h"
 #include "MetasoundAudioBuffer.h"
+#include "MetasoundChannelAgnosticType.h"
 #include "MetasoundSource.h"
 #include "MetasoundTrigger.h"
 #include "Templates/SharedPointer.h"
@@ -798,5 +799,65 @@ namespace Metasound::Engine
 		}
 	} // namespace InputFormatSevenDotOneInterface
 #undef AUDIO_PARAMETER_INTERFACE_NAMESPACE
+	
+	
+#define AUDIO_PARAMETER_INTERFACE_NAMESPACE "UE.InputFormat.Cat"
+	namespace InputFormatChannelAgnosticInterface
+	{
+		const FMetasoundFrontendVersion& GetVersion()
+		{
+			static const FMetasoundFrontendVersion Version = { AUDIO_PARAMETER_INTERFACE_NAMESPACE, { 1, 0 } };
+			return Version;
+		}
+
+		namespace Inputs
+		{
+			const FName CatIn = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Audio:0");
+		} // namespace Inputs
+
+		Audio::FParameterInterfacePtr CreateInterface()
+		{
+			struct FInterface : public Audio::FParameterInterface
+			{
+				FInterface()
+					: FParameterInterface(InputFormatChannelAgnosticInterface::GetVersion().Name, InputFormatChannelAgnosticInterface::GetVersion().Number.ToInterfaceVersion())
+				{
+					UClassOptions = InputFormatPrivate::GetUClassOptions();
+					Inputs =
+					{
+						{
+							LOCTEXT("InputChannelAgnosticInterfaceInputCatName", "Channel Agnostic"),
+							LOCTEXT("ChannelAgnostic_Cat_AudioDescription", "Channel Agnostic Input."),
+							GetMetasoundDataTypeName<FChannelAgnosticType>(),
+							Inputs::CatIn,
+							FText::GetEmpty(), // Required Text
+							100
+						}
+					};
+				}
+			};
+
+			return MakeShared<FInterface>();
+		}
+
+		TArray<FMetasoundFrontendInterfaceBinding> CreateBindings()
+		{
+			return TArray<FMetasoundFrontendInterfaceBinding>
+			{
+				{
+					OutputFormatChannelAgnosticInterface::GetVersion(),
+					GetVersion(),
+						10,
+					{
+						{
+							OutputFormatChannelAgnosticInterface::Outputs::CatOut, Inputs::CatIn
+						}
+					}
+				}
+			};
+		}
+	} // namespace InputFormatChannelAgnosticInterface
+#undef AUDIO_PARAMETER_INTERFACE_NAMESPACE
+
 } // namespace Metasound::Engine
 #undef LOCTEXT_NAMESPACE

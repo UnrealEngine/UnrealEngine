@@ -156,6 +156,14 @@ public class UEWorkManagerJavaInterface
 		return false;
 	}
 
+	public static boolean AndroidThunkJava_IsWorkActive(Context AppContext, String TaskID)
+	{
+		WorkManager workManager = WorkManager.getInstance(AppContext.getApplicationContext());
+		boolean bIsActive = isWorkScheduled(workManager, TaskID);
+		Log.error("AndroidThunkJava_IsWorkActive: " + TaskID + " is active: " + bIsActive);
+		return bIsActive;
+	}
+
 	public static boolean AndroidThunkJava_RegisterWork(Context AppContext, String TaskID, FWorkRequestParametersJavaInterface InParams)
 	{
 		boolean bOnlyOneTask = false;
@@ -246,16 +254,8 @@ public class UEWorkManagerJavaInterface
 					}
 					else
 					{
-						// may already be enqueued or running (only need to enqueue again if not)
-						if (isWorkScheduled(workManager, TaskID))
-						{
-							Log.debug("WorkManager task " + TaskID + " already enqueued or running");
-						}
-						else
-						{
-							Log.debug("Enqueueing new task: " + TaskID);
-							QueueOperationResult = workManager.enqueueUniqueWork(TaskID, ExistingWorkPolicy.REPLACE, newWorkRequest);
-						}
+						Log.debug("WorkManager task " + TaskID + " already enqueued or running");
+						QueueOperationResult = workManager.enqueueUniqueWork(TaskID, ExistingWorkPolicy.KEEP, newWorkRequest);
 					}
 				}
 				else

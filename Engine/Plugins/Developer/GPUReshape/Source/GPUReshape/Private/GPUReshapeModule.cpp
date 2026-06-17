@@ -9,6 +9,9 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "RHI.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonSerializer.h"
+#include "Misc/FileHelper.h"
 
 #if WITH_EDITOR
 #include "GPUReshapeCommands.h"
@@ -63,10 +66,10 @@ void FGPUReshapeModule::StartupModule()
 	);
 
 	// Post extension install
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FGPUReshapeModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FGPUReshapeModule::OnPostEngineInit);
 
 	bBackendInitialized = true;
-	UE_LOG(LogGPUReshape, Log, TEXT("Initialized"));
+	UE_LOGF(LogGPUReshape, Log, "Initialized");
 }
 
 bool FGPUReshapeModule::InstallLoader(void* Handle)
@@ -74,7 +77,7 @@ bool FGPUReshapeModule::InstallLoader(void* Handle)
 	PFN_GRS_LOADER_INSTALL PFNInstall = reinterpret_cast<PFN_GRS_LOADER_INSTALL>(FPlatformProcess::GetDllExport(Handle, kPFNGRSLoaderInstallW));
 	if (!PFNInstall)
 	{
-		UE_LOG(LogGPUReshape, Error, TEXT("Failed to GPA '%s'"), kPFNGRSLoaderInstallW);
+		UE_LOGF(LogGPUReshape, Error, "Failed to GPA '%ls'", kPFNGRSLoaderInstallW);
 		return false;
 	}
 
@@ -97,7 +100,7 @@ void FGPUReshapeModule::CacheLoaderReservedToken(void* Handle)
 	PFN_GRS_LOADER_GET_RESERVED_TOKEN PFNGetReservedToken = reinterpret_cast<PFN_GRS_LOADER_GET_RESERVED_TOKEN>(FPlatformProcess::GetDllExport(Handle, kPFNGRSLoaderGetReservedTokenW));
 	if (!PFNGetReservedToken)
 	{
-		UE_LOG(LogGPUReshape, Error, TEXT("Failed to GPA '%s'"), kPFNGRSLoaderGetReservedTokenW);
+		UE_LOGF(LogGPUReshape, Error, "Failed to GPA '%ls'", kPFNGRSLoaderGetReservedTokenW);
 		return;
 	}
 
@@ -127,7 +130,7 @@ bool FGPUReshapeModule::FindAndInstallLoader()
 {
 	if (GUsingNullRHI)
 	{
-		UE_LOG(LogGPUReshape, Error, TEXT("Null-RHI not supported"));
+		UE_LOGF(LogGPUReshape, Error, "Null-RHI not supported");
 		return false;
 	}
 	
@@ -149,7 +152,7 @@ bool FGPUReshapeModule::FindAndInstallLoader()
 	const FString GRSLoaderPath = FPaths::Combine(*GPUReshapePath, *GRSLoaderName);
 	if (!FPaths::FileExists(GRSLoaderPath))
 	{
-		UE_LOG(LogGPUReshape, Error, TEXT("Loader not found: '%s'"), *GRSLoaderPath);
+		UE_LOGF(LogGPUReshape, Error, "Loader not found: '%ls'", *GRSLoaderPath);
 		return false;
 	}
 
@@ -157,19 +160,19 @@ bool FGPUReshapeModule::FindAndInstallLoader()
 	void* Handle = FPlatformProcess::GetDllHandle(*GRSLoaderPath);
 	if (!Handle)
 	{
-		UE_LOG(LogGPUReshape, Error, TEXT("Failed to load library"));
+		UE_LOGF(LogGPUReshape, Error, "Failed to load library");
 		return false;
 	}
 
 	// Try to install it
 	if (!InstallLoader(Handle))
 	{
-		UE_LOG(LogGPUReshape, Error, TEXT("Failed to install loader"));
+		UE_LOGF(LogGPUReshape, Error, "Failed to install loader");
 		return false;
 	}
 	
 
-	UE_LOG(LogGPUReshape, Display, TEXT("Installed loader: '%s'"), *GRSLoaderPath);
+	UE_LOGF(LogGPUReshape, Display, "Installed loader: '%ls'", *GRSLoaderPath);
 
 	// The initialized workspace is assigned a token, let's get it for later attaching
 	CacheLoaderReservedToken(Handle);
@@ -199,8 +202,50 @@ void FGPUReshapeModule::SwitchToApp()
 	}, reinterpret_cast<LPARAM>(this));
 }
 
+static bool CreateProjectSettingJson(FString& OutPath)
+{
+	TSharedPtr<FJsonObject> Object = MakeShared<FJsonObject>();
+	
+	// Targeting the editor
+	Object->SetStringField(TEXT("ApplicationName"), TEXT("UnrealEditor.exe"));
+	
+	// Setup symbols
+	TSharedPtr<FJsonObject> SymbolObject = MakeShared<FJsonObject>();
+	{
+		SymbolObject->SetArrayField(TEXT("Paths"), {
+			MakeShared<FJsonValueString>(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ShaderSymbols")))
+		});
+		
+		// Always sub-index
+		SymbolObject->SetBoolField(TEXT("IncludeSubDirectories"), true);
+	}
+	Object->SetObjectField(TEXT("Symbol"), SymbolObject);
+	
+	// Setup symbols
+	TSharedPtr<FJsonObject> SourceObject = MakeShared<FJsonObject>();
+	{
+		SourceObject->SetArrayField(TEXT("Paths"), {
+			MakeShared<FJsonValueString>(FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Shaders")))
+		});
+		
+		// Always sub-index
+		SourceObject->SetBoolField(TEXT("IncludeSubDirectories"), true);
+	}
+	Object->SetObjectField(TEXT("Source"), SourceObject);
+	
+	// Serialize to text
+	FString Contents;
+	FJsonSerializer::Serialize(Object.ToSharedRef(), TJsonWriterFactory<>::Create(&Contents));
+	
+	// Try to write out
+	OutPath = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT("GPUReshapeSettings-"), TEXT(".json"));
+	return FFileHelper::SaveStringToFile(Contents, *OutPath);
+} 
+
 void FGPUReshapeModule::OpenOrSwitchToApp()
 {
+	FString CommandLine;
+	
 	// Already running?
 	if (AppProcHandle.IsValid() && FPlatformProcess::IsProcRunning(AppProcHandle))
 	{
@@ -212,12 +257,19 @@ void FGPUReshapeModule::OpenOrSwitchToApp()
 	const FString AppPath = FPaths::Combine(*GPUReshapePath, TEXT("GPUReshape.exe"));
 	if (!FPaths::FileExists(AppPath))
 	{
-		UE_LOG(LogGPUReshape, Error, TEXT("App not found: '%s'"), *AppPath);
+		UE_LOGF(LogGPUReshape, Error, "App not found: '%ls'", *AppPath);
 		return;
 	}
-
+	
+	// Attach default settings
+	if (FString SettingPath; CreateProjectSettingJson(SettingPath))
+	{
+		CommandLine += "apply-setting ";
+		CommandLine += FString::Printf(TEXT("-json \"%s\" "), *SettingPath);
+		CommandLine += " && ";
+	}
+	
 	// Launch by attaching to the existing workspace
-	FString CommandLine;
 	CommandLine += "attach ";
 	CommandLine += FString::Printf(TEXT("-pid %u "), FPlatformProcess::GetCurrentProcessId());
 	CommandLine += FString::Printf(TEXT("-token %s "), *ReservedToken);
@@ -231,12 +283,12 @@ void FGPUReshapeModule::OpenOrSwitchToApp()
 		Info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
 		if (!SetInformationJobObject(Job, JobObjectExtendedLimitInformation, &Info, sizeof(Info)))
 		{
-			UE_LOG(LogGPUReshape, Error, TEXT("Failed to initialize job"));
+			UE_LOGF(LogGPUReshape, Error, "Failed to initialize job");
 		}
 	}
 	else
 	{
-		UE_LOG(LogGPUReshape, Error, TEXT("Failed to create job"));
+		UE_LOGF(LogGPUReshape, Error, "Failed to create job");
 	}
 	
 	AppProcHandle = FPlatformProcess::CreateProc(
@@ -255,7 +307,7 @@ void FGPUReshapeModule::OpenOrSwitchToApp()
 	// Group the process lifetimes
 	if (Job && !AssignProcessToJobObject(Job, AppProcHandle.Get()))
 	{
-		UE_LOG(LogGPUReshape, Error, TEXT("Failed to assign job"));
+		UE_LOGF(LogGPUReshape, Error, "Failed to assign job");
 	}
 }
 

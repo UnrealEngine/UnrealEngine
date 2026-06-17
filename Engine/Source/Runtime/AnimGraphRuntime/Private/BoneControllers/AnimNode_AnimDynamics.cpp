@@ -29,6 +29,11 @@ TAutoConsoleVariable<int32> CVarEnableWind(TEXT("p.AnimDynamicsWind"), 1, TEXT("
 TAutoConsoleVariable<float> CVarComponentAppliedLinearAccClampOverride(TEXT("p.AnimDynamics.ComponentAppliedLinearAccClampOverride"), -1.0f, TEXT("Override the per asset setting for all axis (X,Y & Z) of ComponentAppliedLinearAccClamp for all Anim Dynamics Nodes. Negative values are ignored."));
 TAutoConsoleVariable<float> CVarGravityScale(TEXT("p.AnimDynamics.GravityScale"), 1.0f, TEXT("Multiplies the default gravity and the gravity override on all Anim Dynamics Nodes."));
 TAutoConsoleVariable<bool>  CVarDisableWorldSpace(TEXT("p.AnimDynamics.DisableWorldSpace"), false, TEXT("Disable World Sapce transform and override it to component space on all Anim Dynamics Nodes."));
+TAutoConsoleVariable<bool>  CVarScaleInitialBodyMassByComponentSpace(TEXT("p.AnimDynamics.ScaleInitialBodyMassByComponentSpace"), true, TEXT("Scale Initial Body Mass By Component Space Scale when using World Space."));
+TAutoConsoleVariable<bool>  CVarTeleportBodiesOnScaleChange(TEXT("p.AnimDynamics.TeleportBodiesOnScaleChange"), true, TEXT("Teleport Bodies On Scale Change when using World Space."));
+TAutoConsoleVariable<bool>  CVarScaleWorldSpaceSprings(TEXT("p.AnimDynamics.ScaleWorldSpaceSprings"), true, TEXT("Scale spring constants to match body scale changes when in world space."));
+TAutoConsoleVariable<bool>  CVarPropagateSimulationScaleToOutputPose(TEXT("p.AnimDynamics.EnableUniformPoseScalePropagation"), true, TEXT("Copies a the scale applied to the simulated bodies into the output bone transforms. This scale is the minimum value of the x,y and z scales that are set in the input bone transforms."));
+TAutoConsoleVariable<bool>  CVarUpdateBodiesOnScaleChange(TEXT("p.AnimDynamics.EnableUpdateBodiesOnScaleChange"), true, TEXT("When true, input bone transform scale is compared to the scale applied to simulated bodies in the last physics evaluation. Physics body scales will be updated in the next physics evaluation if they are different."));
 
 // FSimSpaceSettingsWithControl forced overrides for testing
 bool bAnimDynamics_SimSpace_EnableOverride = false;
@@ -62,7 +67,7 @@ void FindChainBones(const FName BeginBoneName, const FName EndBoneName, TFunctio
 
 		if (ParentBoneName != BeginBoneName)
 		{
-			UE_LOG(LogAnimation, Error, TEXT("AnimDynamics: Attempted to find bone chain starting at %s and ending at %s but failed."), *BeginBoneName.ToString(), *EndBoneName.ToString());
+			UE_LOGF(LogAnimation, Error, "AnimDynamics: Attempted to find bone chain starting at %ls and ending at %ls but failed.", *BeginBoneName.ToString(), *EndBoneName.ToString());
 
 			// Remove any accumulated chain bone names beyond the start bone from output.
 			OutChainBoneNames.RemoveAt(OutputStartIndex, OutChainBoneNames.Num() - OutputStartIndex);
@@ -112,10 +117,10 @@ void FAnimNode_AnimDynamics::DrawBodies(FComponentSpacePoseContext& InContext, c
 			continue;
 		}
 
-		FTransform Transform(Body.Pose.Orientation, Body.Pose.Position, FVector(Body.Pose.Scale));
+		FTransform Transform(Body.Pose.Orientation, Body.Pose.Position, SimulationSpace != AnimPhysSimSpaceType::World || CVarDisableWorldSpace.GetValueOnAnyThread() ? FVector(Body.Pose.Scale) : FVector(1));
 		Transform = GetComponentSpaceTransformFromSimSpace(SimulationSpace, InContext, Transform);
 
-		Proxy->AnimDrawDebugCoordinateSystem(Transform.GetTranslation(), Transform.Rotator(), 2.0f, false, -1.0f, 0.15f);
+		Proxy->AnimDrawDebugCoordinateSystem(ToWorldV(InContext, Transform.GetTranslation()), Transform.Rotator(), 2.0f * Body.Pose.Scale, false, -1.0f, 0.15f);
 
 		for(const FAnimPhysShape& Shape : Body.Shapes)
 		{
@@ -191,6 +196,7 @@ FAnimNode_AnimDynamics::FAnimNode_AnimDynamics()
 , GravityOverride(ForceInitToZero)
 , LinearSpringConstant(0.0f)
 , AngularSpringConstant(0.0f)
+, WorldSpaceMinimumScale(0.01f)
 , WindScale(1.0f)
 , AngularBiasOverride(0.0f)
 , NumSolverIterationsPreUpdate(4)
@@ -223,6 +229,8 @@ FAnimNode_AnimDynamics::FAnimNode_AnimDynamics()
 #if WITH_EDITOR
 , bDoPhysicsUpdateInEditor(true)
 #endif
+, bEnabled(true)
+, bShouldUpdateBodiesOnScaleChange(false)
 #if ENABLE_ANIM_DRAW_DEBUG
 , FilteredBoneIndex(INDEX_NONE)
 #endif
@@ -364,7 +372,7 @@ void FAnimNode_AnimDynamics::CalculateSimulationSpaceMotion(
 	// If the simulation is in world space, the simulation space is stationary
 	if (Space == AnimPhysSimSpaceType::World && !CVarDisableWorldSpace.GetValueOnAnyThread())
 	{
-		SpaceAngularVel = SimSpaceSettings.ExternalAngularVelocity;
+		SpaceAngularVel = Settings.ExternalAngularVelocity;
 		return;
 	}
 
@@ -391,13 +399,51 @@ void FAnimNode_AnimDynamics::CalculateSimulationSpaceMotion(
 
 }
 
+void FAnimNode_AnimDynamics::UpdateBodyScaling(const int32 BodyIndex, float Scale) const
+{
+	if (!PhysicsBodyDefinitions.IsValidIndex(BodyIndex))
+	{
+		return;
+	}
+
+	const FAnimPhysBodyDefinition& PhysicsBodyDef = PhysicsBodyDefinitions[BodyIndex];
+	FAnimPhysRigidBody* RigidBody = BaseBodyPtrs[BodyIndex];
+
+	if (RigidBody->Pose.Scale != Scale)
+	{
+		FAnimPhys::ScaleRigidBodyMass(RigidBody, Scale / RigidBody->Pose.Scale);
+
+		TArray<FAnimPhysShape> BodyShapes;
+
+		BodyShapes.Add(FAnimPhysShape::MakeBox(PhysicsBodyDef.BoxExtents * Scale));
+
+		switch (RigidBody->CollisionType)
+		{
+		case AnimPhysCollisionType::CustomSphere:
+			RigidBody->SphereCollisionRadius = static_cast<float>(PhysicsBodyDef.SphereCollisionRadius * Scale);
+			break;
+		case AnimPhysCollisionType::InnerSphere:
+			RigidBody->SphereCollisionRadius = static_cast<float>(PhysicsBodyDef.BoxExtents.GetAbsMin() * Scale / 2.0);
+			break;
+		case AnimPhysCollisionType::OuterSphere:
+			RigidBody->SphereCollisionRadius = static_cast<float>(PhysicsBodyDef.BoxExtents.GetAbsMax() * Scale / 2.0);
+			break;
+		default:
+			break;
+		}
+		RigidBody->Shapes = BodyShapes;
+
+		FAnimPhys::RigidBodyShapeScaleUpdate(RigidBody, Scale / RigidBody->Pose.Scale);
+	}
+}
+
 void FAnimNode_AnimDynamics::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(EvaluateSkeletalControl_AnyThread)
 	SCOPE_CYCLE_COUNTER(STAT_AnimDynamicsOverall);
 	CSV_SCOPED_TIMING_STAT(Animation, AnimDynamicsEval);
 
-	if (IsAnimDynamicsSystemEnabledFor(Output.AnimInstanceProxy->GetLODLevel()))
+	if (IsAnimDynamicsSystemEnabledFor(Output.AnimInstanceProxy->GetLODLevel()) && bEnabled)
 	{
 		const int bScalingEnabled = CVarEnableScaling.GetValueOnAnyThread();
 
@@ -416,12 +462,15 @@ void FAnimNode_AnimDynamics::EvaluateSkeletalControl_AnyThread(FComponentSpacePo
 			InitTeleportType = ETeleportType::None;
 		}
 
+		const FTransform SimWorldTransform = GetSimToWorldSpaceTransform(SimulationSpace != AnimPhysSimSpaceType::World ? SimulationSpace : AnimPhysSimSpaceType::Component, Output);
+
 		if (bScalingEnabled)
 		{
-			const FTransform SimWorldTransform = GetSimToWorldSpaceTransform(SimulationSpace, Output);
-
-			if(SimWorldTransform.GetScale3D() != PreviousSimSpaceTM.GetScale3D())
+			if (bShouldUpdateBodiesOnScaleChange || !SimWorldTransform.GetScale3D().Equals(PreviousSimSpaceTM.GetScale3D(), UE_KINDA_SMALL_NUMBER))
 			{
+				const bool bWorldSpace = SimulationSpace == AnimPhysSimSpaceType::World && !CVarDisableWorldSpace.GetValueOnAnyThread();
+				const bool bTeleportEnabled = bWorldSpace && CVarTeleportBodiesOnScaleChange.GetValueOnAnyThread();
+
 				// If the scaling of the sim space has changed, update the bodies to the proper scale
 				const FBoneContainer& BoneContainer = Output.Pose.GetPose().GetBoneContainer();
 				for (int32 ActiveIndex : ActiveBoneIndices)
@@ -441,33 +490,35 @@ void FAnimNode_AnimDynamics::EvaluateSkeletalControl_AnyThread(FComponentSpacePo
 					FCompactPoseBoneIndex BoneIndex = CurrentBoneRef.GetCompactPoseIndex(BoneContainer);
 					FTransform BoundBoneTransform = GetBoneTransformInSimSpace(Output, BoneIndex);
 
-					float Scale = BoundBoneTransform.GetScale3D().X;
+					float Scale = BoundBoneTransform.GetScale3D().GetAbsMin();
+					Scale = Scale < UE_KINDA_SMALL_NUMBER ? UE_KINDA_SMALL_NUMBER : Scale;
+
 					if (RigidBody.Pose.Scale != Scale)
 					{
-						FAnimPhys::ScaleRigidBodyMass(&RigidBody, Scale/RigidBody.Pose.Scale);
-
-						TArray<FAnimPhysShape> BodyShapes;
-
-						BodyShapes.Add(FAnimPhysShape::MakeBox(PhysicsBodyDef.BoxExtents * Scale));
+						if (bWorldSpace)
+						{
+							UpdateBodyScaling(ActiveIndex, Scale);
+						}
 						RigidBody.Pose.Scale = Scale;
 
-						switch (RigidBody.CollisionType)
+						if (bTeleportEnabled)
 						{
-						case AnimPhysCollisionType::CustomSphere:
-							RigidBody.SphereCollisionRadius = static_cast<float>(PhysicsBodyDef.SphereCollisionRadius * Scale);
-							break;
-						case AnimPhysCollisionType::InnerSphere:
-							RigidBody.SphereCollisionRadius = static_cast<float>(PhysicsBodyDef.BoxExtents.GetAbsMin() * Scale / 2.0);
-							break;
-						case AnimPhysCollisionType::OuterSphere:
-							RigidBody.SphereCollisionRadius = static_cast<float>(PhysicsBodyDef.BoxExtents.GetAbsMax() * Scale / 2.0);
-							break;
-						default:
-							break;
+							FTransform BodyTransform(RigidBody.Pose.Orientation, RigidBody.Pose.Position - RigidBody.Pose.Orientation.RotateVector(PhysicsBodyDefinitions[ActiveIndex].LocalJointOffset));
+							BodyTransform = GetComponentSpaceTransformFromSimSpace(SimulationSpace, Output, BodyTransform, PreviousCompWorldSpaceTM, PreviousActorWorldSpaceTM);
+
+							// move to new space
+							BodyTransform = GetSimSpaceTransformFromComponentSpace(SimulationSpace, Output, BodyTransform);
+
+							RigidBody.Pose.Orientation = BodyTransform.GetRotation();
+							RigidBody.PreviousOrientation = RigidBody.Pose.Orientation;
+							RigidBody.NextOrientation = RigidBody.Pose.Orientation;
+
+							RigidBody.Pose.Position = BodyTransform.GetTranslation() + RigidBody.Pose.Orientation.RotateVector(PhysicsBodyDefinitions[ActiveIndex].LocalJointOffset);
 						}
-						RigidBody.Shapes = BodyShapes;
 					}
 				}
+
+				bShouldUpdateBodiesOnScaleChange = false;
 			}
 		}
 
@@ -475,6 +526,7 @@ void FAnimNode_AnimDynamics::EvaluateSkeletalControl_AnyThread(FComponentSpacePo
 		while(BodiesToReset.Num() > 0)
 		{
 			FAnimPhysLinkedBody* BodyToReset = BodiesToReset.Pop(EAllowShrinking::No);
+
 			if(BodyToReset && BodyToReset->RigidBody.BoundBone.IsValidToEvaluate(RequiredBones))
 			{
 				FTransform BoneTransform = GetBoneTransformInSimSpace(Output, BodyToReset->RigidBody.BoundBone.GetCompactPoseIndex(RequiredBones));
@@ -482,10 +534,20 @@ void FAnimNode_AnimDynamics::EvaluateSkeletalControl_AnyThread(FComponentSpacePo
 
 				PhysBody.Pose.Position = BoneTransform.GetTranslation();
 				PhysBody.Pose.Orientation = BoneTransform.GetRotation();
-				PhysBody.Pose.Scale = BoneTransform.GetScale3D().X;
+
+				float Scale = BoneTransform.GetScale3D().GetAbsMin();
+				Scale = Scale < UE_KINDA_SMALL_NUMBER ? UE_KINDA_SMALL_NUMBER : Scale;
+				PhysBody.Pose.Scale = Scale;
+
 				PhysBody.LinearMomentum = FVector::ZeroVector;
 				PhysBody.AngularMomentum = FVector::ZeroVector;
 			}
+		}
+
+		// Disable simulation below minimum scale in world space mode.
+		if (bScalingEnabled && (SimulationSpace == AnimPhysSimSpaceType::World) && !CVarDisableWorldSpace.GetValueOnAnyThread() && (SimWorldTransform.GetScale3D().SizeSquared() < WorldSpaceMinimumScale * WorldSpaceMinimumScale))
+		{
+			return;
 		}
 
 		if (ShouldDoPhysicsUpdate() && NextTimeStep > AnimPhysicsMinDeltaTime)
@@ -533,7 +595,7 @@ void FAnimNode_AnimDynamics::EvaluateSkeletalControl_AnyThread(FComponentSpacePo
 				}
 			}
 
-			CalculateSimulationSpaceMotion(SimulationSpace, SimSpaceSettings, Output, NextTimeStep, SimFrameAngularVelocity, SimFrameAngularAcc);
+			CalculateSimulationSpaceMotion(SimulationSpace, UseSimSpaceSettings, Output, NextTimeStep, SimFrameAngularVelocity, SimFrameAngularAcc);
 
 			if (SimulationSpace != AnimPhysSimSpaceType::World || CVarDisableWorldSpace.GetValueOnAnyThread())
 			{
@@ -646,6 +708,8 @@ void FAnimNode_AnimDynamics::EvaluateSkeletalControl_AnyThread(FComponentSpacePo
 		{
 			CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_AnimDynamicsBoneEval, FAnimPhys::bEnableDetailedStats);
 
+			const bool bPropagateSimulationScaleToOutputPose = CVarPropagateSimulationScaleToOutputPose.GetValueOnAnyThread();
+
 			const FBoneContainer& BoneContainer = Output.Pose.GetPose().GetBoneContainer();
 
 			check(Bodies.Num() <= PhysicsBodyDefinitions.Num());
@@ -668,7 +732,7 @@ void FAnimNode_AnimDynamics::EvaluateSkeletalControl_AnyThread(FComponentSpacePo
 
 				FTransform NewBoneTransform;
 				
-				if (bScalingEnabled)
+				if (bScalingEnabled && SimulationSpace == AnimPhysSimSpaceType::World && !CVarDisableWorldSpace.GetValueOnAnyThread())
 				{
 					NewBoneTransform = FTransform(CurrentBody.Pose.Orientation, CurrentBody.Pose.Position - CurrentBody.Pose.Orientation.RotateVector(PhysicsBodyJointOffsets[Idx]), FVector(CurrentBody.Pose.Scale));
 				}
@@ -705,11 +769,19 @@ void FAnimNode_AnimDynamics::EvaluateSkeletalControl_AnyThread(FComponentSpacePo
 					NewBoneTransform.SetRotation(RetargetedRotation);
 				}
 
+				if (bPropagateSimulationScaleToOutputPose)
+				{
+					// Override output bone transform scale with a uniform scale vector with the same value on each axis as the scale value applied in the simulation.
+					NewBoneTransform.SetScale3D(FVector(CurrentBody.Pose.Scale));
+				}
+
 				NewBoneTransform = GetComponentSpaceTransformFromSimSpace(SimulationSpace, Output, NewBoneTransform);
 
 				OutBoneTransforms.Add(FBoneTransform(BoneIndex, NewBoneTransform));
 			}
 		}
+
+		PreviousSimSpaceTM = SimWorldTransform;
 
 		// Store our sim space in case it changes
 		LastSimSpace = SimulationSpace;
@@ -929,7 +1001,7 @@ void FAnimNode_AnimDynamics::RequestInitialise(ETeleportType InTeleportType)
 
 void FAnimNode_AnimDynamics::InitPhysics(FComponentSpacePoseContext& Output)
 {
-	const int bScalingSupportEnabled = CVarEnableScaling.GetValueOnAnyThread();
+	const bool bScalingSupportEnabled = CVarEnableScaling.GetValueOnAnyThread() && (SimulationSpace == AnimPhysSimSpaceType::World) && !CVarDisableWorldSpace.GetValueOnAnyThread();
 
 	switch (InitTeleportType)
 	{
@@ -962,6 +1034,10 @@ void FAnimNode_AnimDynamics::InitPhysics(FComponentSpacePoseContext& Output)
 		FTransform PreviousBodyTransformSimSpace;
 		PreviousBodyTransformSimSpace.SetIdentity();
 
+		const FTransform InitialComponentTransform = GetSimToWorldSpaceTransform(AnimPhysSimSpaceType::Component, Output);
+		float InitialComponentScale = InitialComponentTransform.GetScale3D().GetAbsMin();
+		InitialComponentScale = InitialComponentScale < UE_KINDA_SMALL_NUMBER ? UE_KINDA_SMALL_NUMBER : InitialComponentScale;
+
 		for (FAnimPhysBodyDefinition& PhysicsBodyDef : PhysicsBodyDefinitions)
 		{
 			TArray<FAnimPhysShape> BodyShapes;
@@ -970,9 +1046,12 @@ void FAnimNode_AnimDynamics::InitPhysics(FComponentSpacePoseContext& Output)
 
 			FTransform BodyTransform = GetBoneTransformInSimSpace(Output, PhysicsBodyDef.BoundBone.GetCompactPoseIndex(BoneContainer));
 
+			float BodyScale = BodyTransform.GetScale3D().GetAbsMin();
+			BodyScale = BodyScale < UE_KINDA_SMALL_NUMBER ? UE_KINDA_SMALL_NUMBER : BodyScale;
+			
 			if (bScalingSupportEnabled)
 			{
-				BodyShapes.Add(FAnimPhysShape::MakeBox(PhysicsBodyDef.BoxExtents * BodyTransform.GetScale3D()));
+				BodyShapes.Add(FAnimPhysShape::MakeBox(PhysicsBodyDef.BoxExtents * BodyScale));
 				BodyTransform.SetTranslation(BodyTransform.TransformPosition(PhysicsBodyDef.LocalJointOffset));
 			}
 			else
@@ -984,21 +1063,27 @@ void FAnimNode_AnimDynamics::InitPhysics(FComponentSpacePoseContext& Output)
 			FAnimPhysLinkedBody NewChainBody(BodyShapes, BodyTransform.GetTranslation(), PhysicsBodyDef.BoundBone);
 			FAnimPhysRigidBody& PhysicsBody = NewChainBody.RigidBody.PhysBody;
 			PhysicsBody.Pose.Orientation = BodyTransform.GetRotation();
-			PhysicsBody.Pose.Scale = BodyTransform.GetScale3D().X;
+			PhysicsBody.Pose.Scale = BodyScale;
 			PhysicsBody.PreviousOrientation = PhysicsBody.Pose.Orientation;
 			PhysicsBody.NextOrientation = PhysicsBody.Pose.Orientation;
 			PhysicsBody.CollisionType = PhysicsBodyDef.CollisionType;
 
+			//Masses originally were always 1 regardless of Scale or BodyShape Bounds. Allow the user to enable mass scaling so masses are adjusted based on initial scale.
+			if (bScalingSupportEnabled && !CVarDisableWorldSpace.GetValueOnAnyThread()  && CVarScaleInitialBodyMassByComponentSpace.GetValueOnAnyThread())
+			{
+				FAnimPhys::ScaleRigidBodyMass(&PhysicsBody, InitialComponentScale);
+			}
+
 			switch (PhysicsBody.CollisionType)
 			{
 			case AnimPhysCollisionType::CustomSphere:
-				PhysicsBody.SphereCollisionRadius = static_cast<float>(bScalingSupportEnabled ? PhysicsBodyDef.SphereCollisionRadius * BodyTransform.GetScale3D().X : PhysicsBodyDef.SphereCollisionRadius);
+				PhysicsBody.SphereCollisionRadius = static_cast<float>(bScalingSupportEnabled ? PhysicsBodyDef.SphereCollisionRadius * BodyScale : PhysicsBodyDef.SphereCollisionRadius);
 				break;
 			case AnimPhysCollisionType::InnerSphere:
-				PhysicsBody.SphereCollisionRadius = static_cast<float>(bScalingSupportEnabled ? (PhysicsBodyDef.BoxExtents.GetAbsMin() * BodyTransform.GetScale3D().X / 2.0) : PhysicsBodyDef.BoxExtents.GetAbsMin() / 2.0);
+				PhysicsBody.SphereCollisionRadius = static_cast<float>(bScalingSupportEnabled ? (PhysicsBodyDef.BoxExtents.GetAbsMin() * BodyScale / 2.0) : PhysicsBodyDef.BoxExtents.GetAbsMin() / 2.0);
 				break;
 			case AnimPhysCollisionType::OuterSphere:
-				PhysicsBody.SphereCollisionRadius = static_cast<float>(bScalingSupportEnabled ? (PhysicsBodyDef.BoxExtents.GetAbsMax() * BodyTransform.GetScale3D().X / 2.0) : PhysicsBodyDef.BoxExtents.GetAbsMax() / 2.0);
+				PhysicsBody.SphereCollisionRadius = static_cast<float>(bScalingSupportEnabled ? (PhysicsBodyDef.BoxExtents.GetAbsMax() * BodyScale / 2.0) : PhysicsBodyDef.BoxExtents.GetAbsMax() / 2.0);
 				break;
 			default:
 				break;
@@ -1027,8 +1112,8 @@ void FAnimNode_AnimDynamics::InitPhysics(FComponentSpacePoseContext& Output)
 				// Link to parent
 				NewChainBody.ParentBody = &Bodies.Last().RigidBody;
 
-				// Calculate constraint offset positions in the space of each body.
-				const FVector ConstaintLocationSimSpace = (BodyTransform.GetTranslation() - PreviousBodyTransformSimSpace.GetTranslation()) * 0.5f;
+				// Calculate constraint offset positions in the space of each body. For world space we scale the limit distances in UpdateLimits to account for dynamic scale. Store the unscaled value in ConstraintOffsets.
+				const FVector ConstaintLocationSimSpace = (BodyTransform.GetTranslation() - PreviousBodyTransformSimSpace.GetTranslation()) * 0.5f / (bScalingSupportEnabled ? PhysicsBody.Pose.Scale : 1);
 				ConstraintOffsets.Add(FAnimConstraintOffsetPair(PreviousBodyTransformSimSpace.GetRotation().UnrotateVector(ConstaintLocationSimSpace), BodyTransform.GetRotation().UnrotateVector(-ConstaintLocationSimSpace)));
 			}
 			else
@@ -1106,7 +1191,8 @@ void FAnimNode_AnimDynamics::InitPhysics(FComponentSpacePoseContext& Output)
 	InitTeleportType = ETeleportType::None;
 	PreviousCompWorldSpaceTM = Output.AnimInstanceProxy->GetComponentTransform();
 	PreviousActorWorldSpaceTM = Output.AnimInstanceProxy->GetActorTransform();
-	PreviousSimSpaceTM = GetSimToWorldSpaceTransform(SimulationSpace, Output);
+
+	PreviousSimSpaceTM = GetSimToWorldSpaceTransform(SimulationSpace != AnimPhysSimSpaceType::World ? SimulationSpace : AnimPhysSimSpaceType::Component, Output);
 }
 
 void FAnimNode_AnimDynamics::TermPhysics()
@@ -1130,12 +1216,17 @@ void FAnimNode_AnimDynamics::UpdateLimits(FComponentSpacePoseContext& Output)
 {
 	CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_AnimDynamicsLimitUpdate, FAnimPhys::bEnableDetailedStats);
 
+	const bool bShouldTestForBoneTransformScaleChange = CVarUpdateBodiesOnScaleChange.GetValueOnAnyThread();
+
 	// We're always going to use the same number so don't realloc
 	LinearLimits.Empty(LinearLimits.Num());
 	AngularLimits.Empty(AngularLimits.Num());
 	Springs.Empty(Springs.Num());
 
 	const FBoneContainer& BoneContainer = Output.Pose.GetPose().GetBoneContainer();
+
+	const bool bShouldScale = SimulationSpace == AnimPhysSimSpaceType::World && !CVarDisableWorldSpace.GetValueOnAnyThread() && CVarEnableScaling.GetValueOnAnyThread();
+	const bool bScaleSprings = bShouldScale && CVarScaleWorldSpaceSprings.GetValueOnAnyThread();
 
 	for(int32 ActiveIndex : ActiveBoneIndices)
 	{
@@ -1159,17 +1250,25 @@ void FAnimNode_AnimDynamics::UpdateLimits(FComponentSpacePoseContext& Output)
 
 		// Get joint transform
 		FCompactPoseBoneIndex BoneIndex = CurrentBoneRef.GetCompactPoseIndex(BoneContainer);
-		FTransform BoundBoneTransform = GetBoneTransformInSimSpace(Output, BoneIndex);
+
+		FTransform BoundBoneComponentSpaceTransform = Output.Pose.GetComponentSpaceTransform(BoneIndex);
+		FTransform BoundBoneTransform = GetSimSpaceTransformFromComponentSpace(SimulationSpace, Output, BoundBoneComponentSpaceTransform);
+
+		if(bShouldTestForBoneTransformScaleChange && !bShouldUpdateBodiesOnScaleChange)
+		{
+			// Check if input bone transform scale has changed since the last physics init.
+			bShouldUpdateBodiesOnScaleChange = RigidBody.Pose.Scale != BoundBoneComponentSpaceTransform.GetScale3D().GetAbsMin();
+		}
 
 		FTransform ShapeTransform = BoundBoneTransform;
 		
 		if (PrevBody)
 		{
-			ShapeTransform = FTransform(FQuat::Identity, ConstraintOffsets[ActiveIndex].Body0Offset);
+			ShapeTransform = FTransform(FQuat::Identity, ConstraintOffsets[ActiveIndex].Body0Offset * (bShouldScale ? PrevBody->Pose.Scale : 1));
 		}
 
 		// Local offset to joint for Body1
-		const FVector Body1JointOffset = ConstraintOffsets[ActiveIndex].Body1Offset;
+		const FVector Body1JointOffset = ConstraintOffsets[ActiveIndex].Body1Offset * (bShouldScale ? RigidBody.Pose.Scale : 1);
 
 		if (PhysicsBodyDef.ConstraintSetup.bLinearFullyLocked)
 		{
@@ -1202,7 +1301,7 @@ void FAnimNode_AnimDynamics::UpdateLimits(FComponentSpacePoseContext& Output)
 			   PhysicsBodyDef.ConstraintSetup.AngularLimitsMin.Y > PhysicsBodyDef.ConstraintSetup.AngularLimitsMax.Y ||
 			   PhysicsBodyDef.ConstraintSetup.AngularLimitsMin.Z > PhysicsBodyDef.ConstraintSetup.AngularLimitsMax.Z)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("AnimDynamics: Min/Max angular limits for bone %s incorrect, at least one min axis value is greater than the corresponding max."), *BoundBone.BoneName.ToString());
+				UE_LOGF(LogAnimation, Warning, "AnimDynamics: Min/Max angular limits for bone %ls incorrect, at least one min axis value is greater than the corresponding max.", *BoundBone.BoneName.ToString());
 			}
 #endif
 
@@ -1251,10 +1350,10 @@ void FAnimNode_AnimDynamics::UpdateLimits(FComponentSpacePoseContext& Output)
 				switch(SphericalLimit.LimitType)
 				{
 				case ESphericalLimitType::Inner:
-					FAnimPhys::ConstrainSphericalInner(NextTimeStep, LinearLimits, &RigidBody, SphereTransform, SphericalLimit.LimitRadius);
+					FAnimPhys::ConstrainSphericalInner(NextTimeStep, LinearLimits, &RigidBody, SphereTransform, SphericalLimit.LimitRadius * (bShouldScale ? RigidBody.Pose.Scale : 1));
 					break;
 				case ESphericalLimitType::Outer:
-					FAnimPhys::ConstrainSphericalOuter(NextTimeStep, LinearLimits, &RigidBody, SphereTransform, SphericalLimit.LimitRadius);
+					FAnimPhys::ConstrainSphericalOuter(NextTimeStep, LinearLimits, &RigidBody, SphereTransform, SphericalLimit.LimitRadius * (bShouldScale ? RigidBody.Pose.Scale : 1));
 					break;
 				default:
 					break;
@@ -1267,8 +1366,8 @@ void FAnimNode_AnimDynamics::UpdateLimits(FComponentSpacePoseContext& Output)
 		{
 			FAnimPhys::CreateSpring(Springs, PrevBody, ShapeTransform.GetTranslation(), &RigidBody, FVector::ZeroVector);
 			FAnimPhysSpring& NewSpring = Springs.Last();
-			NewSpring.SpringConstantLinear = LinearSpringConstant;
-			NewSpring.SpringConstantAngular = AngularSpringConstant;
+			NewSpring.SpringConstantLinear = LinearSpringConstant * (bScaleSprings ? RigidBody.Pose.Scale : 1);
+			NewSpring.SpringConstantAngular = AngularSpringConstant * (bScaleSprings ? RigidBody.Pose.Scale * RigidBody.Pose.Scale * RigidBody.Pose.Scale : 1);
 			NewSpring.AngularTarget = PhysicsBodyDef.ConstraintSetup.AngularTarget.GetSafeNormal();
 			NewSpring.AngularTargetAxis = PhysicsBodyDef.ConstraintSetup.AngularTargetAxis;
 			NewSpring.TargetOrientationOffset = ShapeTransform.GetRotation();
@@ -1276,20 +1375,6 @@ void FAnimNode_AnimDynamics::UpdateLimits(FComponentSpacePoseContext& Output)
 			NewSpring.bApplyLinear = bLinearSpring;
 		}
 	}
-}
-
-bool FAnimNode_AnimDynamics::HasPreUpdate() const
-{
-	if(CVarEnableDynamics.GetValueOnAnyThread() == 1)
-	{
-		return (CVarEnableWind.GetValueOnAnyThread() == 1 && (bEnableWind || bWindWasEnabled))
-#if ENABLE_ANIM_DRAW_DEBUG
-				|| (CVarShowDebug.GetValueOnAnyThread() == 1 && !CVarDebugBone.GetValueOnAnyThread().IsEmpty())
-#endif
-				;
-	}
-
-	return false;
 }
 
 void FAnimNode_AnimDynamics::PreUpdate(const UAnimInstance* InAnimInstance)
@@ -1313,6 +1398,8 @@ void FAnimNode_AnimDynamics::PreUpdate(const UAnimInstance* InAnimInstance)
 		// Can't find our world.
 		return;
 	}
+
+	bEnabled = SkelComp->GetAllowAnimDynamicsAnimNode();
 
 	const UWorld* World = SkelComp->GetWorld();
 
@@ -1671,15 +1758,19 @@ FVector FAnimNode_AnimDynamics::TransformWorldVectorToSimSpaceScaled(FComponentS
 
 void FAnimNode_AnimDynamics::ConvertSimulationSpace(FComponentSpacePoseContext& Output, AnimPhysSimSpaceType From, AnimPhysSimSpaceType To) const
 {
-	for(FAnimPhysRigidBody* Body : BaseBodyPtrs)
+	const int bScalingSupportEnabled = CVarEnableScaling.GetValueOnAnyThread();
+	const bool bWorldDisabled = CVarDisableWorldSpace.GetValueOnAnyThread();
+
+	for(int Idx = 0; Idx < BaseBodyPtrs.Num(); Idx++)
 	{
+		FAnimPhysRigidBody* Body = BaseBodyPtrs[Idx];
 		if(!Body)
 		{
-			return;
+			continue;
 		}
 
 		// Get transform
-		FTransform BodyTransform(Body->Pose.Orientation, Body->Pose.Position);
+		FTransform BodyTransform(Body->Pose.Orientation, Body->Pose.Position, FVector(Body->Pose.Scale));
 		// Out to component space
 		BodyTransform = GetComponentSpaceTransformFromSimSpace(LastSimSpace, Output, BodyTransform);
 		// In to new space
@@ -1688,6 +1779,23 @@ void FAnimNode_AnimDynamics::ConvertSimulationSpace(FComponentSpacePoseContext& 
 		// Push back to body
 		Body->Pose.Orientation = BodyTransform.GetRotation();
 		Body->Pose.Position = BodyTransform.GetTranslation();
+
+		float NewScale = BodyTransform.GetScale3D().GetAbsMin();
+		NewScale = NewScale < UE_KINDA_SMALL_NUMBER ? UE_KINDA_SMALL_NUMBER : NewScale;
+
+		if (bScalingSupportEnabled)
+		{
+			if (From == AnimPhysSimSpaceType::World && !bWorldDisabled && To != AnimPhysSimSpaceType::World)
+			{
+				UpdateBodyScaling(Idx, 1);
+			}
+			else if (From != AnimPhysSimSpaceType::World && To == AnimPhysSimSpaceType::World && !bWorldDisabled)
+			{
+				UpdateBodyScaling(Idx, NewScale * Body->Pose.Scale);
+			}
+		}
+
+		Body->Pose.Scale = NewScale;
 	}
 }
 

@@ -28,7 +28,7 @@ public:
 	 */
 	static inline IGameplayTagsModule& Get()
 	{
-		static const FName GameplayTagModuleName(TEXT("GameplayTags"));
+		static const FName GameplayTagModuleName("GameplayTags");
 		return FModuleManager::LoadModuleChecked< IGameplayTagsModule >(GameplayTagModuleName);
 	}
 
@@ -39,7 +39,7 @@ public:
 	 */
 	static inline bool IsAvailable()
 	{
-		static const FName GameplayTagModuleName(TEXT("GameplayTags"));
+		static const FName GameplayTagModuleName("GameplayTags");
 		return FModuleManager::Get().IsModuleLoaded(GameplayTagModuleName);
 	}
 

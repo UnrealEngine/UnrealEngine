@@ -80,7 +80,7 @@ namespace UE::LevelSnapshots::Private::Tests
 			{
 				FSoftObjectPath ClassPath(StructProperty->Struct);
 				FString AsString = ClassPath.ToString();
-				UE_LOG(LogTemp, Log, TEXT("%s"), *AsString);
+				UE_LOGF(LogTemp, Log, "%ls", *AsString);
 			}
 		}
 		ASnapshotTestActor* FirstActor = nullptr;

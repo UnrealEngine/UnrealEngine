@@ -61,6 +61,11 @@ protected:
 	virtual const FMatrix& GetRGBToYUVConversionMatrix() const override;
 	virtual void WaitForGPU(FRHITexture* InRHITexture) override;
 	virtual bool ShouldCaptureThisFrame(const FCaptureBaseData& InBaseData) const override;
+	
+#if WITH_EDITOR
+	virtual FString GetAnalyticsEventPrefix() const override;
+	virtual void GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const override;
+#endif
 
 private:
 	struct FBlackmagicOutputCallback;

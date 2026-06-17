@@ -13,8 +13,9 @@ import { VersionModal } from './VersionModal';
 import { getHordeTheme } from '../styles/theme';
 import { getHordeStyling } from '../styles/Styles';
 import { ArtifactQueryState, FindArtifactsModal } from './artifacts/ArtifactsSearch';
-import { getHordePlugins, MountType } from 'hordePlugins';
+import { getHordePlugins, getFilteredMounts, MountType } from 'hordePlugins';
 import { SupportModal } from './SupportModal';
+import { getAliasDisplayName, getStreamLink } from '../base/utilities/streamUtils';
 
 const getStyles = () => {
 
@@ -213,7 +214,6 @@ const generateProjectMenu = (store: ProjectStore) => {
             const items = useSubMenu ? catItem.subMenuProps!.items : catItem.sectionProps!.items;
 
             streams.forEach(stream => {
-
                items.push(
                   {
                      style: { color: modeColors.text, fontSize: 12 },
@@ -244,13 +244,36 @@ const generateProjectMenu = (store: ProjectStore) => {
                }
             );
          });
+      }
 
+      // Collect all aliases from all streams
+      const allAliases: IProjectContextualMenuItem[] = [];
+      p.streams?.forEach(stream => {
+         stream.aliases?.forEach(alias => {
+            allAliases.push({
+               style: { color: modeColors.text, fontSize: 12 },
+               key: `${stream.id}_alias_${alias.name}`,
+               text: getAliasDisplayName(alias.name),
+               data: { project: p, stream: stream, alias: alias },
+               link: getStreamLink(stream.id, alias.name)
+            });
+         });
+      });
+
+      if (allAliases.length > 0) {
+         subItems.push({
+            key: `aliases_${p.id}`,
+            text: "Aliases",
+            subMenuProps: {
+               contextualMenuItemAs: ProjectMenuItem,
+               items: allAliases
+            }
+         });
       }
 
       if (!subItems.length) {
          return;
       }
-
 
       const style = { ...menuStyles } as Partial<IContextualMenuStyles>;
 
@@ -442,36 +465,25 @@ export const TopNav: React.FC<{ suppressServer?: boolean }> = observer(({ suppre
 
       let serviceItems: IContextualMenuItem[] = [];
 
-      // get the plugins which mount into the tools bar
-      const plugins = getHordePlugins().filter(p => p.mount?.type === MountType.TopNav || p.mounts?.find(m => m.type === MountType.TopNav));
+      // get the plugins and their filtered mounts (based on user ACLs)
+      const plugins = getHordePlugins();
 
-      // Add plugin topnav mount points
+      // Add plugin topnav mount points (filtered by user ACLs)
       plugins.forEach(p => {
-         if (p.mount) {
-            serviceItems.push({
-               key: `admin_plugin_${p.mount!.text}`,
-               text: p.mount!.text,
-               link: p.mount!.route
-            });      
-         }
-
-         p.mounts?.forEach( m => {
-            if (m.type !== MountType.TopNav) {
-               return;
-            }
-
+         const mounts = getFilteredMounts(p).filter(m => m.type === MountType.TopNav);
+         mounts.forEach(m => {
             serviceItems.push({
                key: `admin_plugin_${m.text}`,
                text: m.text,
                link: m.route
-            });      
-         })
+            });
+         });
       })
 
       if (features?.showTests !== false) {
          serviceItems.push({
             key: "admin_tests",
-            text: "Automation Hub",
+            text: "Automation Hub (legacy)",
             link: `/automation`
          });
       }
@@ -572,6 +584,14 @@ export const TopNav: React.FC<{ suppressServer?: boolean }> = observer(({ suppre
             key: "admin_pools",
             text: "Pools",
             link: `/pools`
+         });
+      }
+
+      if (dashboard.hordeAdmin) {
+         resourceItems.push({
+            key: "admin_storage",
+            text: "Storage",
+            link: `/storage`
          });
       }
 

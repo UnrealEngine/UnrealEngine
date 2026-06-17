@@ -248,7 +248,7 @@ void FRenderCurveSceneExtension::FUpdater::End()
 	//SceneData->SyncAllTasks();
 }
 
-void FRenderCurveSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms)
+void FRenderCurveSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
 {
 	// If there was a pending upload from a prior update (due to the buffer never being used), finish the upload now.
 	// This keeps the upload entries from growing unbounded and prevents any undefined behavior caused by any

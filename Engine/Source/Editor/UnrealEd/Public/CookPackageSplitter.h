@@ -52,7 +52,13 @@ public:
 
 
 	// Virtual API functions - functions called from the cooker after creating the splitter.
-	virtual ~ICookPackageSplitter()
+	virtual ~ICookPackageSplitter() = default;
+
+	/**
+	 * Called immediately after construction. This is useful for adding a reference to the OwnerObject
+	 * to prevent it from being garbage collected, if the class does not want to allow that possibility.
+	 */
+	virtual void Initialize(UPackage* OwnerPackage, UObject* OwnerObject)
 	{
 	}
 
@@ -88,6 +94,15 @@ public:
 	virtual bool RequiresGeneratorPackageDestructBeforeResplit()
 	{
 		return false;
+	}
+
+	/**
+	 * If true, this splitter requires that the given generated package be empty before calling the populate function.
+	 * Returning false will allow the splitter to precreate packages instead of relying on the cooker to create them.
+	 */
+	virtual bool RequiresEmptyPackageBeforePopulate(const UPackage* Package)
+	{
+		return true;
 	}
 
 	/**
@@ -320,6 +335,15 @@ public:
 	 * This function will not be called if bCookSaveGeneratorPackage is false in the GenerationManifest, unless it
 	 * is needed for generated packages as well via DoesGeneratedRequireGenerator.
 	 *
+	 * If this splitter returns false for virtual RequiresEmptyPackageBeforePopulate(GeneratedPackage), it can add or
+	 * move objects into that generated package during PopulateGeneratorPackage. Doing so will prevent the targeted
+	 * generated package from being garbage collected until the generator package can be destroyed. This is worse
+	 * performance, but can be useful to reduce Splitter complexity.
+	 * 
+	 * If the splitter returns true for virtual RequiresEmptyPackageBeforePopulate(GeneratedPackage), adding or moving
+	 * objects into that generated package during PopulateGeneratorPackage is an error, and those objects will be
+	 * missing from the generated package when it is saved.
+	 *
 	 * @return True if successfully populated, false on error (this will cause a cook error).
 	 */
 	virtual bool PopulateGeneratorPackage(FPopulateContext& PopulateContext)
@@ -437,7 +461,7 @@ public:
 	UNREALED_API void WarnIfDeprecatedVirtualNotCalled(const TCHAR* FunctionName);
 
 private:
-	UE_DEPRECATED(5.6, "Deprecation support, do not read/write outside of cooker code.")
+	UE_DEPRECATED(5.7, "Deprecation support, do not read/write outside of cooker code.")
 	bool bDeprecatedVirtualCalledAsExpected = false;
 };
 
@@ -454,7 +478,7 @@ public:
 	virtual UClass* GetSplitDataClass() const = 0;
 	virtual bool RequiresCachedCookedPlatformDataBeforeSplit() const = 0;
 	virtual bool ShouldSplitPackage(UObject* Object) const = 0;
-	virtual ICookPackageSplitter* CreateInstance(UObject* Object) const = 0;
+	virtual ICookPackageSplitter* CreateInstance(UPackage* OwnerPackage, UObject* OwnerObject) const = 0;
 	virtual FString GetSplitterDebugName() const = 0;
 
 	static UNREALED_API void ForEach(TFunctionRef<void(FRegisteredCookPackageSplitter*)> Func);
@@ -479,10 +503,10 @@ private:
  * REGISTER_COOKPACKAGE_SPLITTER(FMyCookPackageSplitter, UMySplitDataClass);
  */
 #define DEFINE_COOKPACKAGE_SPLITTER(SplitterClass, SplitDataClass) \
-friend class PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(SplitterClass, SplitDataClass), _Register)
+friend class UE_JOIN(SplitterClass, SplitDataClass, _Register)
 
 #define REGISTER_COOKPACKAGE_SPLITTER(SplitterClass, SplitDataClass) \
-class PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(SplitterClass, SplitDataClass), _Register) \
+class UE_JOIN(SplitterClass, SplitDataClass, _Register) \
 	: public UE::Cook::Private::FRegisteredCookPackageSplitter \
 { \
 	virtual UClass* GetSplitDataClass() const override \
@@ -497,18 +521,20 @@ class PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(SplitterClass, SplitDataClass), _Regis
 	{ \
 		return SplitterClass::ShouldSplit(Object); \
 	} \
-	virtual ICookPackageSplitter* CreateInstance(UObject* SplitData) const override \
+	virtual ICookPackageSplitter* CreateInstance(UPackage* OwnerPackage, UObject* OwnerObject) const override \
 	{ \
-		return new SplitterClass(); \
+		ICookPackageSplitter* Result = new SplitterClass(); \
+		Result->Initialize(OwnerPackage, OwnerObject); \
+		return Result; \
 	} \
 	virtual FString GetSplitterDebugName() const override \
 	{ \
 		return SplitterClass::GetSplitterDebugName(); \
 	} \
 }; \
-namespace PREPROCESSOR_JOIN(SplitterClass, SplitDataClass) \
+namespace UE_JOIN(SplitterClass, SplitDataClass) \
 { \
-	static PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(SplitterClass, SplitDataClass), _Register) DefaultObject; \
+	static UE_JOIN(SplitterClass, SplitDataClass, _Register) DefaultObject; \
 }
 
 #endif

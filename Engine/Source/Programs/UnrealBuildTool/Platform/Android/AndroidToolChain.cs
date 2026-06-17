@@ -1,13 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -16,6 +18,9 @@ namespace UnrealBuildTool
 	{
 		// Minimum NDK API level to allow
 		public const int MinimumNDKAPILevel = 26;
+		public const int MinimumBestVersion = (28 << 24) | (0 << 16) | (3 << 8);
+		public const string MinimumBestVersionString = "28.0.3";
+		public const string FallbackBestVersionString = "35.0.1";
 
 		// this is architectures with the dash, which we match in filenames that have inlined arch name
 		public static readonly Dictionary<UnrealArch, string> AllCpuSuffixes = new()
@@ -59,61 +64,48 @@ namespace UnrealBuildTool
 		// this would be 6317467)
 		protected static string? AndroidClangBuild;
 
-		// the "-android" suffix paths here are vcpkg triplets for the android platform
-		private static Dictionary<UnrealArch, string[]> AllArchNames = new() {
-			{ UnrealArch.Arm64, new string[] { "arm64", "arm64-v8a", "arm64-android" } },
-			{ UnrealArch.X64,   new string[] { "x64", "x86_64", "x64-android" } }
-		};
-
 		// architecture paths to use for filtering include and lib paths
-		private static Dictionary<UnrealArch, string[]> AllFilterArchNames = new() {
+		private static readonly Dictionary<UnrealArch, string[]> AllFilterArchNames = new() {
 			{ UnrealArch.Arm64, new string[] { "arm64", "arm64-v8a", "arm64-android" } },
 			{ UnrealArch.X64,   new string[] { "x64", "x86_64", "x64-android" } },
 			// using Default as a placeholder to remove old folders for arches we no longer support, but licensees may have in their Build rules that we need to strip out
 			{ UnrealArch.Deprecated  , new string[] { "armv7", "armeabi-v7a", "arm-android", "x86", "x86-android" } }
 		};
 
-		private static Dictionary<UnrealArch, string[]> LibrariesToSkip = new() {
+		private static readonly Dictionary<UnrealArch, string[]> LibrariesToSkip = new() {
 			{ UnrealArch.Arm64, new string[] { "nvToolsExt", "nvToolsExtStub", "vorbisenc", } },
 			{ UnrealArch.X64,   new string[] { "nvToolsExt", "nvToolsExtStub", "oculus", "OVRPlugin", "vrapi", "ovrkernel", "systemutils", "openglloader", "ovrplatformloader", "vorbisenc", } }
 		};
 
-		private static Dictionary<UnrealArch, string[]> ModulesToSkip = new() {
+		private static readonly Dictionary<UnrealArch, string[]> ModulesToSkip = new() {
 			{ UnrealArch.Arm64, Array.Empty<string>() },
 			{ UnrealArch.X64,   new string[] { "OnlineSubsystemOculus", "OculusHMD", "OculusMR" } }
 		};
 
-		private static Dictionary<UnrealArch, string[]> GeneratedModulesToSkip = new() {
+		private static readonly Dictionary<UnrealArch, string[]> GeneratedModulesToSkip = new() {
 			{ UnrealArch.Arm64, Array.Empty<string>() },
 			{ UnrealArch.X64,   new string[] { "OculusEntitlementCallbackProxy", "OculusCreateSessionCallbackProxy", "OculusFindSessionsCallbackProxy", "OculusIdentityCallbackProxy", "OculusNetConnection", "OculusNetDriver", "OnlineSubsystemOculus_init" } }
 		};
 
-		public string? NDKToolchainVersion;
-		public ulong NDKVersionInt;
+		public static string? NDKToolchainVersion { get; private set; }
+		public static ulong NDKVersionInt { get; private set; }
 
-		int ClangVersionMajor = -1;
-		int ClangVersionMinor = -1;
-		int ClangVersionPatch = -1;
+		private static int ClangVersionMajor = -1;
+		private static int ClangVersionMinor = -1;
+		private static int ClangVersionPatch = -1;
 
-		protected void SetClangVersion(int Major, int Minor, int Patch)
-		{
-			ClangVersionMajor = Major;
-			ClangVersionMinor = Minor;
-			ClangVersionPatch = Patch;
-		}
-
-		public string GetClangVersionString()
+		public static string GetClangVersionString()
 		{
 			return String.Format("{0}.{1}.{2}", ClangVersionMajor, ClangVersionMinor, ClangVersionPatch);
 		}
 
-		public bool IsNewNDKModel()
+		public static bool IsNewNDKModel()
 		{
 			// Google changed NDK structure in r22+
 			return NDKVersionInt >= 220000;
 		}
 
-		public bool HasEmbeddedHWASanSupport()
+		public static bool HasEmbeddedHWASanSupport()
 		{
 			return NDKVersionInt >= 260000;
 		}
@@ -123,16 +115,52 @@ namespace UnrealBuildTool
 		{
 		}
 
-		DirectoryReference GCCToolchainPath;
-		DirectoryReference SysrootPath;
+		static DirectoryReference? GCCToolchainPath;
+		static DirectoryReference? SysrootPath;
+		static string ExeExtension = ".exe";
 
 		public AndroidToolChain(FileReference? InProjectFile, ClangToolChainOptions ToolchainOptions, ILogger InLogger)
 			: base(ToolchainOptions, InLogger)
 		{
 			Options = ToolchainOptions;
 			ProjectFile = InProjectFile;
+			lock (CtorLock)
+			{
+				StaticInit(Logger);
+			}
 
-			string? NDKPath = AndroidPlatformSDK.GetNDKRoot(InLogger);
+			// NDK setup (enforce minimum API level)
+			int NDKApiLevel64Int = GetNdkApiLevelInt(MinimumNDKAPILevel);
+
+			// toolchain params (note: use ANDROID=1 same as we define it)
+			ToolchainLinkParamsArm64 = " --target=aarch64-none-linux-android" + NDKApiLevel64Int + " -DANDROID=1";
+			ToolchainLinkParamsx64 = " --target=x86_64-none-linux-android" + NDKApiLevel64Int + " -DANDROID=1";
+
+			ToolchainParamsArm64 = ToolchainLinkParamsArm64;
+			ToolchainParamsx64 = ToolchainLinkParamsx64;
+
+			if (!IsNewNDKModel())
+			{
+				// We need to manually provide -D__ANDROID_API__ for NDK versions prior to r22 only, for newer ones, --target=aarch64-none-linux-android + NDKApiLevel64Int does it for us
+				ToolchainParamsArm64 += " -D__ANDROID_API__=" + NDKApiLevel64Int;
+				ToolchainParamsx64 += " -D__ANDROID_API__=" + NDKApiLevel64Int;
+			}
+
+			ReadElfPath = Path.Combine(NDKPath!, @"toolchains/llvm", ArchitecturePath!, @"bin/llvm-readelf" + ExeExtension);
+			ObjDumpPath = Path.Combine(NDKPath!, @"toolchains/llvm", ArchitecturePath!, @"bin/llvm-objdump" + ExeExtension);
+		}
+
+		static string? NDKPath;
+		static string? ArchitecturePath;
+
+		static void StaticInit(ILogger Logger)
+		{
+			if (NDKPath != null)
+			{
+				return;
+			}
+
+			NDKPath = AndroidPlatformSDK.GetNDKRoot(Logger);
 
 			// don't register if we don't have an NDKROOT specified
 			if (String.IsNullOrEmpty(NDKPath))
@@ -140,14 +168,12 @@ namespace UnrealBuildTool
 				throw new BuildException("NDKROOT is not specified; cannot use Android toolchain.");
 			}
 
-			NDKPath = NDKPath.Replace("\"", "");
+			NDKPath = NDKPath.Replace("\"", "", StringComparison.Ordinal);
 
-			string ArchitecturePath;
 			string ArchitecturePathWindows32 = @"prebuilt/windows";
 			string ArchitecturePathWindows64 = @"prebuilt/windows-x86_64";
 			string ArchitecturePathMac = @"prebuilt/darwin-x86_64";
 			string ArchitecturePathLinux = @"prebuilt/linux-x86_64";
-			string ExeExtension = ".exe";
 
 			if (Directory.Exists(Path.Combine(NDKPath, @"toolchains/llvm", ArchitecturePathWindows64)))
 			{
@@ -179,7 +205,8 @@ namespace UnrealBuildTool
 			// get the installed version (in the form r10e and 100500)
 			UEBuildPlatformSDK SDK = UEBuildPlatform.GetSDK(UnrealTargetPlatform.Android)!;
 			NDKToolchainVersion = SDK.GetInstalledVersion();
-			SDK.TryConvertVersionToInt(NDKToolchainVersion, out NDKVersionInt);
+			SDK.TryConvertVersionToInt(NDKToolchainVersion, out ulong NDKVersionIntTemp);
+			NDKVersionInt = NDKVersionIntTemp;
 
 			// figure out clang version (will live in toolchains/llvm from NDK 21 forward
 			if (Directory.Exists(Path.Combine(NDKPath, @"toolchains/llvm")))
@@ -192,7 +219,9 @@ namespace UnrealBuildTool
 				}
 				string[] VersionFile = File.ReadAllLines(VersionFilename);
 				string[] VersionParts = VersionFile[0].Split('.');
-				SetClangVersion(Int32.Parse(VersionParts[0]), (VersionParts.Length > 1) ? Int32.Parse(VersionParts[1]) : 0, (VersionParts.Length > 2) ? Int32.Parse(VersionParts[2]) : 0);
+				ClangVersionMajor = Int32.Parse(VersionParts[0]);
+				ClangVersionMinor = (VersionParts.Length > 1) ? Int32.Parse(VersionParts[1]) : 0;
+				ClangVersionPatch = (VersionParts.Length > 2) ? Int32.Parse(VersionParts[2]) : 0;
 			}
 			else
 			{
@@ -222,42 +251,27 @@ namespace UnrealBuildTool
 			ArPathArm64 = Utils.CollapseRelativeDirectories(Path.Combine(NDKPath, @"toolchains/llvm", ArchitecturePath, @"bin/llvm-ar" + ExeExtension));
 			ArPathx64 = ArPathArm64;
 
-			// NDK setup (enforce minimum API level)
-			int NDKApiLevel64Int = GetNdkApiLevelInt(MinimumNDKAPILevel);
+			GCCToolchainPath = DirectoryReference.FromString(Path.Combine(NDKPath!, @"toolchains/llvm", ArchitecturePath!))!;
+			SysrootPath = DirectoryReference.FromString(Path.Combine(NDKPath!, @"toolchains/llvm", ArchitecturePath!, "sysroot").Replace("\\", "/", StringComparison.Ordinal))!;
+		}
 
-			GCCToolchainPath = DirectoryReference.FromString(Path.Combine(NDKPath, @"toolchains/llvm", ArchitecturePath))!;
-			SysrootPath = DirectoryReference.FromString(Path.Combine(NDKPath, @"toolchains/llvm", ArchitecturePath, "sysroot").Replace("\\", "/"))!;
-
-			// toolchain params (note: use ANDROID=1 same as we define it)
-			ToolchainLinkParamsArm64 = " --target=aarch64-none-linux-android" + NDKApiLevel64Int + " -DANDROID=1";
-			ToolchainLinkParamsx64 = " --target=x86_64-none-linux-android" + NDKApiLevel64Int + " -DANDROID=1";
-
-			ToolchainParamsArm64 = ToolchainLinkParamsArm64;
-			ToolchainParamsx64 = ToolchainLinkParamsx64;
-
-			if (!IsNewNDKModel())
-			{
-				// We need to manually provide -D__ANDROID_API__ for NDK versions prior to r22 only, for newer ones, --target=aarch64-none-linux-android + NDKApiLevel64Int does it for us
-				ToolchainParamsArm64 += " -D__ANDROID_API__=" + NDKApiLevel64Int;
-				ToolchainParamsx64 += " -D__ANDROID_API__=" + NDKApiLevel64Int;
-			}
-
-			ReadElfPath = Path.Combine(NDKPath, @"toolchains/llvm", ArchitecturePath, @"bin/llvm-readelf" + ExeExtension);
-			ObjDumpPath = Path.Combine(NDKPath, @"toolchains/llvm", ArchitecturePath, @"bin/llvm-objdump" + ExeExtension);
+		public bool Equals(FileReference? InProjectFile, ILogger InLogger)
+		{
+			return ProjectFile == InProjectFile && Logger == InLogger;
 		}
 
 		IEnumerable<string> AdditionalPaths(CppRootPaths Roots)
 		{
 			return new[]
 			{
-				$"--gcc-toolchain=\"{NormalizeCommandLinePath(GCCToolchainPath, Roots)}\"",
-				$"--sysroot=\"{NormalizeCommandLinePath(SysrootPath, Roots)}\"",
+				$"--gcc-toolchain=\"{NormalizeCommandLinePath(GCCToolchainPath!, Roots)}\"",
+				$"--sysroot=\"{NormalizeCommandLinePath(SysrootPath!, Roots)}\"",
 			};
 		}
 
 		protected override ClangToolChainInfo GetToolChainInfo()
 		{
-			return new ClangToolChainInfo(DirectoryReference.FromString(AndroidPlatformSDK.GetNDKRoot(Logger)), FileReference.FromString(ClangPath)!, FileReference.FromString(ArPathArm64)!, Logger);
+			return new ClangToolChainInfo(DirectoryReference.FromString(AndroidPlatformSDK.GetNDKRoot(Logger)), new(ClangPath!), new(ArPathArm64!), Logger);
 		}
 
 		public static string GetGLESVersion(bool bBuildForES31)
@@ -287,32 +301,28 @@ namespace UnrealBuildTool
 		private bool DisableFunctionDataSections()
 		{
 			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
-			bool bDisableFunctionDataSections = false;
-			return Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bDisableFunctionDataSections", out bDisableFunctionDataSections) && bDisableFunctionDataSections;
+			return Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bDisableFunctionDataSections", out bool bDisableFunctionDataSections) && bDisableFunctionDataSections;
 		}
 
 		private bool EnableAdvancedBinaryCompression()
 		{
 			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
-			bool bEnableAdvancedBinaryCompression = false;
-			return Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bEnableAdvancedBinaryCompression", out bEnableAdvancedBinaryCompression) && bEnableAdvancedBinaryCompression;
+			return Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bEnableAdvancedBinaryCompression", out bool bEnableAdvancedBinaryCompression) && bEnableAdvancedBinaryCompression;
 		}
 
 		private bool DisableStackProtector()
 		{
 			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
-			bool bDisableStackProtector = false;
-			return Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bDisableStackProtector", out bDisableStackProtector) && bDisableStackProtector;
+			return Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bDisableStackProtector", out bool bDisableStackProtector) && bDisableStackProtector;
 		}
 
 		private bool DisableLibCppSharedDependencyValidation()
 		{
 			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
-			bool bDisableLibCppSharedDependencyValidation = false;
-			return Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bDisableLibCppSharedDependencyValidation", out bDisableLibCppSharedDependencyValidation) && bDisableLibCppSharedDependencyValidation;
+			return Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bDisableLibCppSharedDependencyValidation", out bool bDisableLibCppSharedDependencyValidation) && bDisableLibCppSharedDependencyValidation;
 		}
 
-		private FileReference GetVersionScriptFileName(LinkEnvironment LinkEnvironment)
+		private static FileReference GetVersionScriptFileName(LinkEnvironment LinkEnvironment)
 		{
 			return FileReference.Combine(LinkEnvironment.IntermediateDirectory!, "ExportSymbols.ldscript");
 		}
@@ -321,7 +331,7 @@ namespace UnrealBuildTool
 		{
 			string NDKVersion = GetNdkApiLevel();
 			int NDKVersionInt = MinNdk;
-			if (NDKVersion.Contains('-'))
+			if (NDKVersion.Contains('-', StringComparison.Ordinal))
 			{
 				int Version;
 				if (Int32.TryParse(NDKVersion.Substring(NDKVersion.LastIndexOf('-') + 1), out Version))
@@ -335,25 +345,23 @@ namespace UnrealBuildTool
 			return NDKVersionInt;
 		}
 
-		public ulong GetNdkVersionInt()
+		public ulong GetNdkVersionInt() => NDKVersionInt;
+
+		public static int GetClangVersionMajor() => ClangVersionMajor;
+
+		class MinMax
 		{
-			return NDKVersionInt;
+			internal bool PlatformsValid = false;
+			internal int MinPlatform = -1;
+			internal int MaxPlatform = -1;
 		}
+		static readonly ConcurrentDictionary<string, Lazy<MinMax>> CachedMinMax = [];
 
-		static string CachedPlatformsFilename = "";
-		static bool CachedPlatformsValid = false;
-		static int CachedMinPlatform = -1;
-		static int CachedMaxPlatform = -1;
-
-		private bool ReadMinMaxPlatforms(string PlatformsFilename, out int MinPlatform, out int MaxPlatform)
+		private static bool ReadMinMaxPlatforms(string PlatformsFilename, out int MinPlatform, out int MaxPlatform)
 		{
-			if (!CachedPlatformsFilename.Equals(PlatformsFilename))
+			MinMax minMax = CachedMinMax.GetOrAdd(PlatformsFilename, new Lazy<MinMax>(() =>
 			{
-				// reset cache to defaults
-				CachedPlatformsFilename = PlatformsFilename;
-				CachedPlatformsValid = false;
-				CachedMinPlatform = -1;
-				CachedMaxPlatform = -1;
+				MinMax minMax = new();
 
 				// try to read it
 				try
@@ -361,25 +369,26 @@ namespace UnrealBuildTool
 					JsonObject? PlatformsObj = null;
 					if (JsonObject.TryRead(new FileReference(PlatformsFilename), out PlatformsObj))
 					{
-						CachedPlatformsValid = PlatformsObj.TryGetIntegerField("min", out CachedMinPlatform) && PlatformsObj.TryGetIntegerField("max", out CachedMaxPlatform);
+						minMax.PlatformsValid = PlatformsObj.TryGetIntegerField("min", out minMax.MinPlatform) && PlatformsObj.TryGetIntegerField("max", out minMax.MaxPlatform);
 					}
 				}
 				catch (Exception)
 				{
 				}
-			}
+				return minMax;
+			})).Value;
 
-			MinPlatform = CachedMinPlatform;
-			MaxPlatform = CachedMaxPlatform;
-			return CachedPlatformsValid;
+			MinPlatform = minMax.MinPlatform;
+			MaxPlatform = minMax.MaxPlatform;
+			return minMax.PlatformsValid;
 		}
 
 		//This doesn't take into account SDK version overrides in packaging
-		public int GetMinSdkVersion(int MinSdk = MinimumNDKAPILevel)
+		public int GetMinSdkVersion()
 		{
-			int MinSDKVersion = MinSdk;
 			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
-			Ini.GetInt32("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "MinSDKVersion", out MinSDKVersion);
+			// TODO: Should this check the return value and return `MinimumNDKAPILevel` if false?
+			Ini.GetInt32("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "MinSDKVersion", out int MinSDKVersion);
 			return MinSDKVersion;
 		}
 
@@ -391,7 +400,7 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			if (ApiString.Contains('-'))
+			if (ApiString.Contains('-', StringComparison.Ordinal))
 			{
 				int Version;
 				if (Int32.TryParse(ApiString.Substring(ApiString.LastIndexOf('-') + 1), out Version))
@@ -419,15 +428,15 @@ namespace UnrealBuildTool
 			}
 
 			string PlatformsFilename = Environment.ExpandEnvironmentVariables("%NDKROOT%/meta/platforms.json");
-			if (!File.Exists(PlatformsFilename))
+			FileItem platformsJsonFile = FileItem.GetItemByPath(PlatformsFilename);
+			if (!platformsJsonFile.Exists)
 			{
 				throw new BuildException("No NDK platforms found in {0}", PlatformsFilename);
 			}
 
 			if (NDKLevel == "latest")
 			{
-				int MinPlatform, MaxPlatform;
-				if (!ReadMinMaxPlatforms(PlatformsFilename, out MinPlatform, out MaxPlatform))
+				if (!ReadMinMaxPlatforms(PlatformsFilename, out _, out int MaxPlatform))
 				{
 					throw new BuildException("No NDK platforms found in {0}", PlatformsFilename);
 				}
@@ -444,7 +453,7 @@ namespace UnrealBuildTool
 			return NDKLevel;
 		}
 
-		public string GetLargestApiLevel()
+		public static string GetLargestApiLevel()
 		{
 			string PlatformsFilename = Environment.ExpandEnvironmentVariables("%NDKROOT%/meta/platforms.json");
 			if (!File.Exists(PlatformsFilename))
@@ -452,8 +461,7 @@ namespace UnrealBuildTool
 				throw new BuildException("No NDK platforms found in {0}", PlatformsFilename);
 			}
 
-			int MinPlatform, MaxPlatform;
-			if (!ReadMinMaxPlatforms(PlatformsFilename, out MinPlatform, out MaxPlatform))
+			if (!ReadMinMaxPlatforms(PlatformsFilename, out _, out int MaxPlatform))
 			{
 				throw new BuildException("No NDK platforms found in {0}", PlatformsFilename);
 			}
@@ -463,19 +471,29 @@ namespace UnrealBuildTool
 
 		protected override void GetCompileArguments_IncludePaths(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
-			// remove paths that are not meant for this architecture
+			// Filter out paths that are not meant for this architecture
 			// @todo can remove this when we only add paths properly for architecture
-			IEnumerable<DirectoryReference> FilteredPaths = CompileEnvironment.UserIncludePaths.Where(x => IsDirectoryForArch(x.FullName, CompileEnvironment.Architecture));
-			Arguments.AddRange(FilteredPaths.Select(IncludePath => GetUserIncludePathArgument(IncludePath, CompileEnvironment)));
+			foreach (DirectoryReference dir in CompileEnvironment.UserIncludePaths)
+			{
+				if (IsDirectoryForArch(dir.FullName, CompileEnvironment.Architecture))
+				{
+					Arguments.Add(GetUserIncludePathArgument(dir, CompileEnvironment));
+				}
+			}
 
-			FilteredPaths = CompileEnvironment.SystemIncludePaths.Where(x => IsDirectoryForArch(x.FullName, CompileEnvironment.Architecture));
-			Arguments.AddRange(FilteredPaths.Select(IncludePath => GetSystemIncludePathArgument(IncludePath, CompileEnvironment)));
+			foreach (DirectoryReference dir in CompileEnvironment.SystemIncludePaths)
+			{
+				if (IsDirectoryForArch(dir.FullName, CompileEnvironment.Architecture))
+				{
+					Arguments.Add(GetSystemIncludePathArgument(dir, CompileEnvironment));
+				}
+			}
 		}
 
 		/// <inheritdoc/>
 		protected override string EscapePreprocessorDefinition(string Definition)
 		{
-			return Definition.Contains('"') ? Definition.Replace("\"", "\\\"") : Definition;
+			return Definition.Contains('"', StringComparison.Ordinal) ? Definition.Replace("\"", "\\\"", StringComparison.Ordinal) : Definition;
 		}
 
 		/// <inheritdoc/>
@@ -513,14 +531,19 @@ namespace UnrealBuildTool
 				else if (CompileEnvironment.OptimizationLevel == OptimizationMode.SizeAndSpeed)
 				{
 					Arguments.Add("-Os");
-					if (CompileEnvironment.Architecture == UnrealArch.Arm64)
-					{
-						Arguments.Add("-moutline");
-					}
 				}
 				else
 				{
-					Arguments.Add("-O3");
+					if (CompileEnvironment.bPGOOptimize || CompileEnvironment.bPGOProfile)
+					{
+						// -Os tends to be both faster and smaller than -O3 when PGO is enabled
+						Arguments.Add("-Os");
+					}
+					else
+					{
+						Arguments.Add("-O3");
+						Arguments.Add("-mno-outline");  // Explicitly disable functions outlining
+					}
 				}
 			}
 
@@ -651,8 +674,6 @@ namespace UnrealBuildTool
 
 			Log.TraceInformationOnce("Compiling Native 64-bit code with NDK API '{0}'", NDKApiLevel64Bit);
 
-			string NativeGluePath = Path.GetFullPath(GetNativeGluePath());
-
 			if (BuildWithHiddenSymbolVisibility())
 			{
 				Arguments.Add("-fvisibility=hidden");
@@ -671,7 +692,6 @@ namespace UnrealBuildTool
 			Arguments.Add("-fforce-emit-vtables");      // Helps with devirtualization
 			Arguments.Add("-D_FORTIFY_SOURCE=2");       // FORTIFY default
 			Arguments.Add($"-DPLATFORM_USED_NDK_VERSION_INTEGER={NDKApiLevel64Int}");       // NDK version
-			Arguments.Add("-DPLATFORM_64BITS=1");       // NDK version
 		}
 
 		/// <inheritdoc/>
@@ -682,13 +702,13 @@ namespace UnrealBuildTool
 			string Extension = Path.GetExtension(SourceFile.AbsolutePath).ToUpperInvariant();
 			if (Extension == ".C")
 			{
-				if (SourceFile.AbsolutePath.Equals(GetNativeGluePath()))
+				if (SourceFile.AbsolutePath.Equals(GetNativeGluePath(), StringComparison.Ordinal))
 				{
 					// Remove visibility settings for android native glue. Since it doesn't decorate with visibility attributes.
-					Arguments.RemoveAll(x => x.StartsWith("-fvisibility"));
+					Arguments.RemoveAll(x => x.StartsWith("-fvisibility", StringComparison.Ordinal));
 				}
 				// remove any PCH includes - mostly for the force-added .c files in Launch as those will attempt to have the PCH used that was made with .cpp language
-				Arguments.RemoveAll(x => x.StartsWith("-include-pch"));
+				Arguments.RemoveAll(x => x.StartsWith("-include-pch", StringComparison.Ordinal));
 			}
 
 			return TargetFile;
@@ -705,7 +725,7 @@ namespace UnrealBuildTool
 
 		protected virtual string GetLinkArguments(LinkEnvironment LinkEnvironment, UnrealArch Architecture, IActionGraphBuilder Graph)
 		{
-			string Result = string.Join(' ', AdditionalPaths(LinkEnvironment.RootPaths));
+			string Result = String.Join(' ', AdditionalPaths(LinkEnvironment.RootPaths));
 
 			//Result += " -nostdlib";
 			Result += " -static-libstdc++";
@@ -756,7 +776,7 @@ namespace UnrealBuildTool
 			// make sure the DT_SONAME field is set properly (or we can a warning toast at startup on new Android)
 			Result += " -Wl,-soname,libUnreal.so";
 
-			if (!LinkEnvironment.AdditionalArguments.Contains("--version-script"))
+			if (!LinkEnvironment.AdditionalArguments.Contains("--version-script", StringComparison.Ordinal))
 			{
 				FileReference VersionScriptFileName = GetVersionScriptFileName(LinkEnvironment);
 				// Make all symbols hidden (except new/delete operators and ones called from Java)
@@ -808,7 +828,7 @@ namespace UnrealBuildTool
 			return Result;
 		}
 
-		static string GetArArguments(LinkEnvironment LinkEnvironment)
+		static string GetArArguments()
 		{
 			string Result = "";
 
@@ -817,31 +837,115 @@ namespace UnrealBuildTool
 			return Result;
 		}
 
-		static bool IsDirectoryForArch(string Dir, UnrealArch Arch)
+		public static bool IsDirectoryForArch(string Dir, UnrealArch Arch)
 		{
-			// make sure paths use one particular slash
-			Dir = Dir.Replace("\\", "/").ToLowerInvariant();
-
-			// look for other architectures in the Dir path, and fail if it finds it
-			foreach (KeyValuePair<UnrealArch, string[]> Pair in AllFilterArchNames)
+			string dir2 = Dir.Replace('\\', '/');
+			while (dir2.Length > 0 && dir2[^1] == '/')
 			{
-				if (Pair.Key != Arch)
+				dir2 = dir2[..^1];
+			}
+
+			return IsDirectoryForArchCache.GetOrAdd((dir2, Arch), key => CheckCore(key.Path, Arch));
+		}
+
+		private static readonly Dictionary<UnrealArch, HashSet<string>> DisallowedNamesByArch = BuildDisallowed();
+		private static readonly ConcurrentDictionary<(string Path, UnrealArch Arch), bool> IsDirectoryForArchCache = new();
+
+		private static bool CheckCore(string normPath, UnrealArch arch)
+		{
+			HashSet<string> disallowed = DisallowedNamesByArch[arch];
+
+			int start = 0;
+			for (int i = 0; i <= normPath.Length; i++)
+			{
+				if (i == normPath.Length || normPath[i] == '/')
 				{
-					foreach (string ArchName in Pair.Value)
+					int len = i - start;
+					if (len > 0)
 					{
-						// if there's a directory in the path with a bad architecture name, reject it
-						if (Regex.IsMatch(Dir, "/" + ArchName + "$") || Regex.IsMatch(Dir, "/" + ArchName + "/") || Regex.IsMatch(Dir, "/" + ArchName + "_API[0-9]+_NDK[0-9]+", RegexOptions.IgnoreCase))
+						string segment = normPath.Substring(start, len);
+
+						// Exact directory match with a foreign arch name?
+						if (disallowed.Contains(segment))
 						{
 							return false;
 						}
+
+						// Match patterns like "<arch>_API<digits>_NDK<digits>"
+						int us = segment.IndexOf('_', StringComparison.Ordinal);
+						if (us > 0)
+						{
+							string baseName = segment.Substring(0, us);
+							if (disallowed.Contains(baseName) && LooksLikeApiNdkSuffix(segment.AsSpan(us)))
+							{
+								return false;
+							}
+						}
 					}
+					start = i + 1;
 				}
 			}
-
-			// if nothing was found, we are okay
 			return true;
 		}
 
+		// Expect suffix: "_API<digits>_NDK<digits>" (case-insensitive)
+		private static bool LooksLikeApiNdkSuffix(ReadOnlySpan<char> suffix)
+		{
+			// _API
+			if (suffix.Length < 4 || !suffix.Slice(0, 4).Equals("_api".AsSpan(), StringComparison.OrdinalIgnoreCase))
+			{
+				return false;
+			}
+
+			int i = 4, nDigitsApi = 0;
+			while (i < suffix.Length && Char.IsDigit(suffix[i]))
+			{
+				i++;
+				nDigitsApi++;
+			}
+
+			if (nDigitsApi == 0)
+			{
+				return false;
+			}
+
+			// _NDK
+			if (i + 4 > suffix.Length || !suffix.Slice(i, 4).Equals("_ndk".AsSpan(), StringComparison.OrdinalIgnoreCase))
+			{
+				return false;
+			}
+			i += 4;
+
+			int nDigitsNdk = 0;
+			while (i < suffix.Length && Char.IsDigit(suffix[i]))
+			{
+				i++;
+				nDigitsNdk++;
+			}
+			return nDigitsNdk > 0 && i == suffix.Length;
+		}
+
+		private static Dictionary<UnrealArch, HashSet<string>> BuildDisallowed()
+		{
+			Dictionary<UnrealArch, HashSet<string>> result = [];
+			foreach (UnrealArch arch in AllFilterArchNames.Keys)
+			{
+				HashSet<string> set = new(StringComparer.OrdinalIgnoreCase);
+				foreach (KeyValuePair<UnrealArch, string[]> kv in AllFilterArchNames)
+				{
+					if (kv.Key != arch)
+					{
+						foreach (string name in kv.Value)
+						{
+							set.Add(name);
+						}
+					}
+				}
+				result[arch] = set;
+			}
+			return result;
+		}
+		
 		static bool ShouldSkipModule(string ModuleName, UnrealArch Arch)
 		{
 			foreach (string ModName in ModulesToSkip[Arch])
@@ -856,11 +960,11 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		bool ShouldSkipLib(string FullLib, UnrealArch Arch)
+		private static bool ShouldSkipLib(string FullLib, UnrealArch Arch)
 		{
 			// strip any absolute path
 			string Lib = Path.GetFileNameWithoutExtension(FullLib);
-			if (Lib.StartsWith("lib"))
+			if (Lib.StartsWith("lib", StringComparison.Ordinal))
 			{
 				Lib = Lib.Substring(3);
 			}
@@ -896,7 +1000,7 @@ namespace UnrealBuildTool
 				if (ComboName.Key != Arch)
 				{
 					string ArchitectureName = ComboName.Key.ToString();
-					if (Lib.EndsWith(ComboName.Value) || Lib.EndsWith(ArchitectureName))
+					if (Lib.EndsWith(ComboName.Value, StringComparison.Ordinal) || Lib.EndsWith(ArchitectureName, StringComparison.Ordinal))
 					{
 						return true;
 					}
@@ -923,10 +1027,10 @@ namespace UnrealBuildTool
 			return CompileEnvironment;
 		}
 
-		void GenerateEmptyLinkFunctionsForRemovedModules(List<FileItem> SourceFiles, UnrealArch Arch, string ModuleName, DirectoryReference OutputDirectory, IActionGraphBuilder Graph, ILogger Logger)
+		private static void GenerateEmptyLinkFunctionsForRemovedModules(List<FileItem> SourceFiles, UnrealArch Arch, string ModuleName, DirectoryReference OutputDirectory, IActionGraphBuilder Graph)
 		{
 			// Only add to Launch module
-			if (!ModuleName.Equals("Launch"))
+			if (!ModuleName.Equals("Launch", StringComparison.Ordinal))
 			{
 				return;
 			}
@@ -962,6 +1066,7 @@ namespace UnrealBuildTool
 		}
 
 		// cache the location of NDK tools
+		protected static Lock CtorLock = new();
 		protected static string? ClangPath;
 		protected static string ToolchainParamsArm64 = "";
 		protected static string ToolchainParamsx64 = "";
@@ -979,21 +1084,21 @@ namespace UnrealBuildTool
 			{
 				StripPath = ArPathx64!;
 			}
-			return StripPath.Replace("-ar", "-strip");
+			return StripPath.Replace("-ar", "-strip", StringComparison.Ordinal);
 		}
 
-		public static string GetReadElfExecutablePath(UnrealArch UnrealArch)
+		public static string GetReadElfExecutablePath()
 		{
 			return ReadElfPath!;
 		}
 
-		public static string GetObjDumpExecutablePath(UnrealArch UnrealArch)
+		public static string GetObjDumpExecutablePath()
 		{
 			return ObjDumpPath!;
 		}
 
-		private HashSet<UnrealArch> HasHandledLaunchModule = new();
-		private HashSet<UnrealArch> HasHandledCoreModule = new();
+		private readonly HashSet<UnrealArch> HasHandledLaunchModule = new();
+		private readonly HashSet<UnrealArch> HasHandledCoreModule = new();
 
 		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph)
 		{
@@ -1005,17 +1110,17 @@ namespace UnrealBuildTool
 			List<FileItem> ModifiedInputFiles = new(InputFiles);
 
 			// Deal with Launch module special if first time seen
-			if (!HasHandledLaunchModule.Contains(CompileEnvironment.Architecture) && (ModuleName.Equals("Launch") || ModuleName.Equals("AndroidLauncher")))
+			if (!HasHandledLaunchModule.Contains(CompileEnvironment.Architecture) && (ModuleName.Equals("Launch", StringComparison.Ordinal) || ModuleName.Equals("AndroidLauncher", StringComparison.Ordinal)))
 			{
 				// Directly added NDK files for NDK extensions
 				ModifiedInputFiles.Add(FileItem.GetItemByPath(GetNativeGluePath()));
 				// Deal with dynamic modules removed by architecture
-				GenerateEmptyLinkFunctionsForRemovedModules(ModifiedInputFiles, CompileEnvironment.Architecture, ModuleName, OutputDir, Graph, Logger);
+				GenerateEmptyLinkFunctionsForRemovedModules(ModifiedInputFiles, CompileEnvironment.Architecture, ModuleName, OutputDir, Graph);
 
 				HasHandledLaunchModule.Add(CompileEnvironment.Architecture);
 			}
 
-			if (!HasHandledCoreModule.Contains(CompileEnvironment.Architecture) && ModuleName.Equals("Core") && (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.None))
+			if (!HasHandledCoreModule.Contains(CompileEnvironment.Architecture) && ModuleName.Equals("Core", StringComparison.Ordinal) && (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.None))
 			{
 				// This is used by Crypto code in Core
 				ModifiedInputFiles.Add(FileItem.GetItemByPath(GetCpuFeaturesPath()));
@@ -1028,7 +1133,9 @@ namespace UnrealBuildTool
 
 		public static string InlineArchName(string Pathname, UnrealArch Arch, bool bUseShortNames = false)
 		{
-			string FinalArch = "-" + Arch.ToString().ToLower();
+#pragma warning disable CA1308 // Normalize strings to uppercase - file path may be case-sensitive
+			string FinalArch = "-" + Arch.ToString().ToLowerInvariant();
+#pragma warning restore CA1308
 			if (bUseShortNames)
 			{
 				FinalArch = ShortArchNames[FinalArch];
@@ -1036,12 +1143,12 @@ namespace UnrealBuildTool
 			return Path.Combine(Path.GetDirectoryName(Pathname)!, Path.GetFileNameWithoutExtension(Pathname) + FinalArch + Path.GetExtension(Pathname));
 		}
 
-		public string RemoveArchName(string Pathname)
+		public static string RemoveArchName(string Pathname)
 		{
 			// remove all architecture names
 			foreach (string Arch in AllCpuSuffixes.Values)
 			{
-				Pathname = Path.Combine(Path.GetDirectoryName(Pathname)!, Path.GetFileName(Pathname).Replace(Arch, ""));
+				Pathname = Path.Combine(Path.GetDirectoryName(Pathname)!, Path.GetFileName(Pathname).Replace(Arch, "", StringComparison.Ordinal));
 			}
 			return Pathname;
 		}
@@ -1078,10 +1185,8 @@ namespace UnrealBuildTool
 
 			DirectoryReference LinkerPath = LinkAction.WorkingDirectory;
 
-			LinkAction.WorkingDirectory = LinkEnvironment.IntermediateDirectory!;
-
 			// Get link arguments.
-			LinkAction.CommandArguments = LinkEnvironment.bIsBuildingLibrary ? GetArArguments(LinkEnvironment) : GetLinkArguments(LinkEnvironment, Arch, Graph);
+			LinkAction.CommandArguments = LinkEnvironment.bIsBuildingLibrary ? GetArArguments() : GetLinkArguments(LinkEnvironment, Arch, Graph);
 
 			// Add the output file as a production of the link action.
 			FileItem OutputFile;
@@ -1105,7 +1210,7 @@ namespace UnrealBuildTool
 			if (LinkEnvironment.bAllowLTCG && Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
 			{
 				// Set the weight to number of logical cores as lld can max out the available cores
-				LinkAction.Weight = Utils.GetLogicalProcessorCount();
+				LinkAction.Weight = SystemUtils.GetLogicalProcessorCount();
 
 				// Disallow remote to prevent this long running action from running on an agent if remote linking is enabled
 				LinkAction.bCanExecuteRemotely = false;
@@ -1118,7 +1223,7 @@ namespace UnrealBuildTool
 				string InputPath;
 				if (InputFile.Location.IsUnderDirectory(LinkEnvironment.IntermediateDirectory!))
 				{
-					InputPath = InputFile.Location.MakeRelativeTo(LinkEnvironment.IntermediateDirectory!);
+					InputPath = NormalizeCommandLinePath(InputFile, LinkEnvironment.RootPaths);
 				}
 				else
 				{
@@ -1165,7 +1270,7 @@ namespace UnrealBuildTool
 					{
 						if (String.IsNullOrEmpty(Path.GetDirectoryName(SystemLibrary)))
 						{
-							if (SystemLibrary.StartsWith("lib"))
+							if (SystemLibrary.StartsWith("lib", StringComparison.Ordinal))
 							{
 								AdditionalLibraries.Add(SystemLibrary);
 							}
@@ -1176,48 +1281,59 @@ namespace UnrealBuildTool
 						}
 					}
 				}
+
+				bool doValidation = DisableLibCppSharedDependencyValidation() && ReadElfPath != null;
+				List<FileReference> libsToCheck = [];
+
 				foreach (FileReference Library in LinkEnvironment.Libraries)
 				{
-					if (!ShouldSkipLib(Library.FullName, Arch))
+					if (ShouldSkipLib(Library.FullName, Arch))
 					{
-						string AbsoluteLibraryPath = Path.GetDirectoryName(Library.FullName)!;
-						LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Library));
+						continue;
+					}
+					string AbsoluteLibraryPath = Path.GetDirectoryName(Library.FullName)!;
+					LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Library));
 
-						string Lib = Path.GetFileNameWithoutExtension(Library.FullName);
-						if (Lib.StartsWith("lib"))
+					string Lib = Path.GetFileNameWithoutExtension(Library.FullName);
+					if (Lib.StartsWith("lib", StringComparison.Ordinal))
+					{
+						AdditionalLibraries.Add(Lib);
+						if (!AdditionalLibraryPaths.Contains(AbsoluteLibraryPath))
 						{
-							AdditionalLibraries.Add(Lib);
-							if (!AdditionalLibraryPaths.Contains(AbsoluteLibraryPath))
+							AdditionalLibraryPaths.Add(AbsoluteLibraryPath);
+						}
+					}
+					else
+					{
+						AdditionalLibraries.Add(AbsoluteLibraryPath);
+					}
+
+					if (doValidation)
+					{
+						libsToCheck.Add(Library);
+					}
+				}
+
+				// Do checks in parallel because they are expensive
+				Parallel2.ForEach(libsToCheck, Library =>
+				{
+					string? Output = Utils.RunLocalProcessAndReturnStdOut(ReadElfPath!, "--dynamic \"" + Library.FullName + "\"");
+					if (Output != null)
+					{
+						if (Output.Contains("libc++_shared.so", StringComparison.Ordinal))
+						{
+							if (IsNewNDKModel())
 							{
-								AdditionalLibraryPaths.Add(AbsoluteLibraryPath);
+								throw new BuildException("Lib {0} depends on libc++_shared.so. There are known incompatibility issues when linking libc++_shared.so with Unreal Engine built with NDK22+." +
+									" Please rebuild your dependencies with static libc++!", Library.GetFileNameWithoutExtension());
 							}
-						}
-						else
-						{
-							AdditionalLibraries.Add(AbsoluteLibraryPath);
-						}
-
-						if (!DisableLibCppSharedDependencyValidation() && ReadElfPath != null)
-						{
-							string? Output = Utils.RunLocalProcessAndReturnStdOut(ReadElfPath, "--dynamic \"" + Library.FullName + "\"");
-							if (Output != null)
+							else
 							{
-								if (Output.Contains("libc++_shared.so"))
-								{
-									if (IsNewNDKModel())
-									{
-										throw new BuildException("Lib {0} depends on libc++_shared.so. There are known incompatibility issues when linking libc++_shared.so with Unreal Engine built with NDK22+." +
-											" Please rebuild your dependencies with static libc++!", Lib);
-									}
-									else
-									{
-										Logger.LogWarning("Lib {LibName} depends on libc++_shared.so. Unreal Engine is designed to be linked with libs that are built against static libc++ only. Please rebuild your dependencies with static libc++!", Lib);
-									}
-								}
+								Logger.LogWarning("Lib {LibName} depends on libc++_shared.so. Unreal Engine is designed to be linked with libs that are built against static libc++ only. Please rebuild your dependencies with static libc++!", Library.GetFileNameWithoutExtension());
 							}
 						}
 					}
-				}
+				});
 
 				// add the library paths to response
 				foreach (string LibaryPath in AdditionalLibraryPaths)
@@ -1229,7 +1345,7 @@ namespace UnrealBuildTool
 				LinkResponseArguments += String.Format(" -Wl,--start-group");
 				foreach (string AdditionalLibrary in AdditionalLibraries)
 				{
-					if (AdditionalLibrary.StartsWith("lib"))
+					if (AdditionalLibrary.StartsWith("lib", StringComparison.Ordinal))
 					{
 						LinkResponseArguments += String.Format(" \"-l{0}\"", AdditionalLibrary.Substring(3));
 					}
@@ -1258,15 +1374,16 @@ namespace UnrealBuildTool
 
 			// Write out a response file
 			FileReference ResponseFileName = GetResponseFileName(LinkEnvironment, OutputFile);
-			InputFileNames.Add(LinkResponseArguments.Replace("\\", "/"));
+			InputFileNames.Add(LinkResponseArguments.Replace("\\", "/", StringComparison.Ordinal));
 
-			FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, InputFileNames);
+			LinkAction.ResponseFileContents = [.. InputFileNames];
+			FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, LinkAction.ResponseFileContents);
 
 			LinkAction.CommandArguments += String.Format(" @\"{0}\"", ResponseFileName);
 			LinkAction.PrerequisiteItems.Add(ResponseFileItem);
 
 			// Fix up the paths in commandline
-			LinkAction.CommandArguments = LinkAction.CommandArguments.Replace("\\", "/");
+			LinkAction.CommandArguments = LinkAction.CommandArguments.Replace("\\", "/", StringComparison.Ordinal);
 
 			// Only execute linking on the local PC.
 			LinkAction.bCanExecuteRemotely = false;
@@ -1276,69 +1393,10 @@ namespace UnrealBuildTool
 
 			Logger.LogInformation("Link: {LinkActionCommandPathFullName} {LinkActionCommandArguments}", LinkAction.CommandPath.FullName, LinkAction.CommandArguments);
 
-			// Windows can run into an issue with too long of a commandline when clang tries to call ld to link.
-			// To work around this we call clang to just get the command it would execute and generate a
-			// second response file to directly call ld with the right arguments instead of calling through clang.
-			/* disable while tracking down some linker errors this introduces
-						if (OperatingSystem.IsWindows())
-						{
-							// capture the actual link command without running it
-							ProcessStartInfo StartInfo = new ProcessStartInfo();
-							StartInfo.WorkingDirectory = LinkEnvironment.IntermediateDirectory.FullName;
-							StartInfo.FileName = LinkAction.CommandPath;
-							StartInfo.Arguments = "-### " + LinkAction.CommandArguments;
-							StartInfo.UseShellExecute = false;
-							StartInfo.CreateNoWindow = true;
-							StartInfo.RedirectStandardError = true;
-
-							LinkerCommandline = "";
-
-							Process Proc = new Process();
-							Proc.StartInfo = StartInfo;
-							Proc.ErrorDataReceived += new DataReceivedEventHandler(OutputReceivedForLinker);
-							Proc.Start();
-							Proc.BeginErrorReadLine();
-							Proc.WaitForExit(5000);
-
-							LinkerCommandline = LinkerCommandline.Trim();
-
-							// the command should be in quotes; if not we'll just use clang to link as usual
-							int FirstQuoteIndex = LinkerCommandline.IndexOf('"');
-							if (FirstQuoteIndex >= 0)
-							{
-								int SecondQuoteIndex = LinkerCommandline.Substring(FirstQuoteIndex + 1).IndexOf('"');
-								if (SecondQuoteIndex >= 0)
-								{
-									LinkAction.CommandPath = LinkerCommandline.Substring(FirstQuoteIndex + 1, SecondQuoteIndex - FirstQuoteIndex);
-									LinkAction.CommandArguments = LinkerCommandline.Substring(FirstQuoteIndex + SecondQuoteIndex + 3);
-
-									// replace double backslashes
-									LinkAction.CommandPath = LinkAction.CommandPath.Replace("\\\\", "/");
-
-									// now create a response file for the full command using ld directly
-									FileReference FinalResponseFileName = FileReference.Combine(LinkEnvironment.IntermediateDirectory, OutputFile.Location.GetFileName() + ".responseFinal");
-									FileItem FinalResponseFileItem = Graph.CreateIntermediateTextFile(FinalResponseFileName, LinkAction.CommandArguments);
-									LinkAction.CommandArguments = string.Format("@\"{0}\"", FinalResponseFileName);
-									LinkAction.PrerequisiteItems.Add(FinalResponseFileItem);
-								}
-							}
-						}
-			*/
-
 			return OutputFile;
 		}
 
-		// captures stderr from clang
-		private static string LinkerCommandline = "";
-		public static void OutputReceivedForLinker(object Sender, DataReceivedEventArgs Line)
-		{
-			if ((Line != null) && (Line.Data != null) && (Line.Data.Contains("--sysroot")))
-			{
-				LinkerCommandline += Line.Data;
-			}
-		}
-
-		private void ExportObjectFilePaths(LinkEnvironment LinkEnvironment, string FileName)
+		private static void ExportObjectFilePaths(LinkEnvironment LinkEnvironment, string FileName)
 		{
 			// Write the list of object file directories
 			HashSet<DirectoryReference> ObjectFileDirectories = new HashSet<DirectoryReference>();
@@ -1379,7 +1437,7 @@ namespace UnrealBuildTool
 			*/
 		}
 
-		public static void OutputReceivedDataEventHandler(object Sender, DataReceivedEventArgs Line, ILogger Logger)
+		public static void OutputReceivedDataEventHandler(DataReceivedEventArgs Line, ILogger Logger)
 		{
 			if ((Line != null) && (Line.Data != null))
 			{
@@ -1387,15 +1445,15 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public virtual string GetStripPath(FileReference SourceFile)
+		public static string GetStripPath(FileReference SourceFile)
 		{
 			string StripExe;
-			if (SourceFile.FullName.Contains("-arm64"))
+			if (SourceFile.FullName.Contains("-arm64", StringComparison.Ordinal))
 			{
 				StripExe = ArPathArm64!;
 			}
 			else
-			if (SourceFile.FullName.Contains("-x64"))
+			if (SourceFile.FullName.Contains("-x64", StringComparison.Ordinal))
 			{
 				StripExe = ArPathx64!;
 			}
@@ -1405,25 +1463,199 @@ namespace UnrealBuildTool
 			}
 
 			// fix the executable (replace the last -ar with -strip and keep any extension)
-			int ArIndex = StripExe.LastIndexOf("-ar");
+			int ArIndex = StripExe.LastIndexOf("-ar", StringComparison.Ordinal);
 			StripExe = StripExe.Substring(0, ArIndex) + "-strip" + StripExe.Substring(ArIndex + 3);
 			return StripExe;
 		}
 
-		public void StripSymbols(FileReference SourceFile, FileReference TargetFile, ILogger Logger)
+		public string GetBuildToolsVersion()
 		{
-			if (SourceFile != TargetFile)
+			string HomePath = Environment.ExpandEnvironmentVariables("%ANDROID_HOME%");
+			if (String.IsNullOrEmpty(HomePath))
 			{
-				// Strip command only works in place so we need to copy original if target is different
-				File.Copy(SourceFile.FullName, TargetFile.FullName, true);
+				throw new BuildException("Failed to find %ANDROID_HOME%. Ensure environment is configured properly");
 			}
 
+			uint BestVersion = 0;
+			string? BestVersionString;
+
+			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
+			Ini.GetString("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "BuildToolsOverride", out BestVersionString);
+
+			if (BestVersionString == null || String.IsNullOrEmpty(BestVersionString) || BestVersionString == "latest")
+			{
+				// get a list of the directories in build-tools.. may be more than one set installed (or none which is bad)
+				string[] Subdirs = Directory.GetDirectories(Path.Combine(HomePath, "build-tools"));
+				if (Subdirs.Length == 0)
+				{
+					throw new BuildException("Failed to find %ANDROID_HOME%/build-tools subdirectory. Run SDK manager and install build-tools.");
+				}
+
+				// valid directories will have a source.properties with the Pkg.Revision (there is no guarantee we can use the directory name as revision)
+				foreach (string CandidateDir in Subdirs)
+				{
+					string AaptFilename = Path.Combine(CandidateDir, OperatingSystem.IsWindows() ? "aapt.exe" : "aapt");
+					string RevisionString = "";
+					uint RevisionValue = 0;
+
+					if (File.Exists(AaptFilename))
+					{
+						string SourcePropFilename = Path.Combine(CandidateDir, "source.properties");
+						if (File.Exists(SourcePropFilename))
+						{
+							string[] PropertyContents = File.ReadAllLines(SourcePropFilename);
+							foreach (string PropertyLine in PropertyContents)
+							{
+								if (PropertyLine.StartsWith("Pkg.Revision=", StringComparison.Ordinal))
+								{
+									RevisionString = PropertyLine.Substring(13);
+									RevisionValue = GetRevisionValue(RevisionString);
+									break;
+								}
+							}
+						}
+					}
+
+					// remember it if newer version or haven't found one yet
+					if (RevisionValue > BestVersion || BestVersionString == null)
+					{
+						BestVersion = RevisionValue;
+						BestVersionString = RevisionString;
+					}
+				}
+			}
+
+			if (BestVersionString == null)
+			{
+				BestVersionString = FallbackBestVersionString;
+				Logger.LogWarning("Failed to find %ANDROID_HOME%/build-tools subdirectory. Will attempt to use {BestVersionString}.", BestVersionString);
+			}
+
+			BestVersion = GetRevisionValue(BestVersionString);
+
+			// With Gradle enabled, use at least the minimum version (will be installed by Gradle if missing)
+			if (BestVersion < MinimumBestVersion)
+			{
+				BestVersionString = MinimumBestVersionString;
+			}
+
+			return BestVersionString;
+		}
+
+		public string GetBuildToolsPath()
+		{
+			string HomePath = Environment.ExpandEnvironmentVariables("%ANDROID_HOME%");
+			return Path.Combine(HomePath, "build-tools", GetBuildToolsVersion());
+		}
+
+		public static void StripSymbols(FileReference SourceFile, FileReference TargetFile, UnrealArch UnrealArch, ILogger Logger, bool bStripAll = false)
+		{
+			string StripPath = GetStripExecutablePath(UnrealArch).Trim('"');
+			StripSymbols(StripPath, SourceFile, TargetFile, Logger, bStripAll);
+		}
+
+		public static void StripSymbols(FileReference SourceFile, FileReference TargetFile, ILogger Logger, bool bStripAll = false)
+		{
+			string StripPath = GetStripPath(SourceFile).Trim('"');
+			StripSymbols(StripPath, SourceFile, TargetFile, Logger, bStripAll);
+		}
+
+		private static void StripSymbols(string StripPath, FileReference SourceFile, FileReference TargetFile, ILogger Logger, bool bStripAll = false)
+		{
+			string StripCommand = bStripAll ? "--strip-unneeded" : "--strip-debug";
+
 			ProcessStartInfo StartInfo = new ProcessStartInfo();
-			StartInfo.FileName = GetStripPath(SourceFile).Trim('"');
-			StartInfo.Arguments = " --strip-debug \"" + TargetFile.FullName + "\"";
+			StartInfo.FileName = StripPath;
+			StartInfo.Arguments = $"{StripCommand} -o \"{TargetFile.FullName}\" \"{SourceFile.FullName}\"";
 			StartInfo.UseShellExecute = false;
 			StartInfo.CreateNoWindow = true;
 			Utils.RunLocalProcessAndLogOutput(StartInfo, Logger);
+		}
+
+		public void SignApk(FileReference SourceApk, FileReference TargetApk, bool bZipAlign = false)
+		{
+			string KeyStore = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".android", "debug.keystore");
+			string KeyStorePassword = "android";
+			string KeyAlias = "androiddebugkey";
+			string KeyPassword = "android";
+
+			SignApk(SourceApk, TargetApk, KeyStore, KeyStorePassword, KeyAlias, KeyPassword, bZipAlign);
+		}
+
+		public void SignApk(FileReference SourceApk, FileReference TargetApk, string KeyStore, string KeyStorePassword, string KeyAlias, string KeyPassword, bool bZipAlign = false)
+		{
+			Process Proc;
+			ProcessStartInfo StartInfo;
+			string BuildTools = GetBuildToolsPath();
+
+			if (bZipAlign)
+			{
+				string ZipAlign = Path.Combine(BuildTools, "zipalign" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+				StartInfo = new ProcessStartInfo();
+				StartInfo.FileName = ZipAlign;
+				StartInfo.UseShellExecute = false;
+				StartInfo.WindowStyle = ProcessWindowStyle.Minimized;
+
+				StartInfo.Arguments = $"-P 16 -f -v 4 {SourceApk.FullName} {TargetApk.FullName}";
+
+				Proc = new Process();
+				Proc.StartInfo = StartInfo;
+				Proc.Start();
+				Proc.WaitForExit();
+			}
+
+			string ApkSigner = Path.Combine(BuildTools, "apksigner" + (OperatingSystem.IsWindows() ? ".bat" : ""));
+			StartInfo = new ProcessStartInfo();
+			StartInfo.UseShellExecute = false;
+			StartInfo.WindowStyle = ProcessWindowStyle.Minimized;
+
+			if (OperatingSystem.IsWindows())
+			{
+				StartInfo.FileName = "cmd.exe";
+				StartInfo.ArgumentList.Add("/c");
+				StartInfo.ArgumentList.Add(ApkSigner);
+				StartInfo.ArgumentList.Add("sign");
+				StartInfo.ArgumentList.Add("--ks");
+				StartInfo.ArgumentList.Add(KeyStore);
+				StartInfo.ArgumentList.Add("--ks-pass");
+				StartInfo.ArgumentList.Add("pass:" + KeyStorePassword);
+				StartInfo.ArgumentList.Add("--ks-key-alias");
+				StartInfo.ArgumentList.Add(KeyAlias);
+				StartInfo.ArgumentList.Add("--key-pass");
+				StartInfo.ArgumentList.Add("pass:" + KeyPassword);
+				StartInfo.ArgumentList.Add("--out");
+				StartInfo.ArgumentList.Add(TargetApk.FullName);
+
+				if (bZipAlign)
+				{
+					StartInfo.ArgumentList.Add(TargetApk.FullName);
+				}
+				else
+				{
+					StartInfo.ArgumentList.Add(SourceApk.FullName);
+				}
+			}
+			else
+			{
+				StartInfo.FileName = "/bin/sh";
+				StartInfo.ArgumentList.Add("-c");
+				StartInfo.ArgumentList.Add("\"" + ApkSigner + "\" sign --ks \"" + KeyStore + "\" --ks-pass pass:" + KeyStorePassword + " --ks-key-alias " + KeyAlias + " --key-pass pass:" + KeyPassword + " --out \"" + TargetApk.FullName + "2\" \"" + SourceApk.FullName + "\"");
+			}
+
+			Proc = new Process();
+			Proc.StartInfo = StartInfo;
+			Proc.Start();
+			Proc.WaitForExit();
+
+			if (Proc.ExitCode != 0)
+			{
+				string Args = "";
+				foreach (string Arg in StartInfo.ArgumentList)
+				{
+					Args += Arg + " ";
+				}
+				throw new BuildException("{0} failed with args {1}", StartInfo.FileName, Args);
+			}
 		}
 
 		public ClangSanitizer BuildWithSanitizer()
@@ -1450,6 +1682,31 @@ namespace UnrealBuildTool
 			}
 
 			return ClangSanitizer.None;
+		}
+
+		public static uint GetRevisionValue(string VersionString)
+		{
+			if (VersionString == null)
+			{
+				return 0;
+			}
+
+			// read up to 4 sections (ie. 20.0.3.5), first section most significant
+			// each section assumed to be 0 to 255 range
+			uint Value = 0;
+			try
+			{
+				string[] Sections = VersionString.Split(".".ToCharArray());
+				Value |= (Sections.Length > 0) ? (UInt32.Parse(Sections[0]) << 24) : 0;
+				Value |= (Sections.Length > 1) ? (UInt32.Parse(Sections[1]) << 16) : 0;
+				Value |= (Sections.Length > 2) ? (UInt32.Parse(Sections[2]) << 8) : 0;
+				Value |= (Sections.Length > 3) ? UInt32.Parse(Sections[3]) : 0;
+			}
+			catch (Exception)
+			{
+				// ignore poorly formed version
+			}
+			return Value;
 		}
 	};
 }

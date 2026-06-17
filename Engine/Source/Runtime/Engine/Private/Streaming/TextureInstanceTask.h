@@ -21,7 +21,7 @@ enum ETaskState
 };
 
 template <typename TWork>
-class TDoWorkTask : public FRefCountedObject
+class TDoWorkTask : public UE::Private::FQueryableRefCountedObject
 {
 public:
 
@@ -29,7 +29,7 @@ public:
 	template<typename...T> 
 	explicit TDoWorkTask(T&&... Args) : Work(Forward<T>(Args)...), TaskState(TS_Done) {}
 
-	virtual ~TDoWorkTask() {}
+	virtual ~TDoWorkTask() = default;
 
 	// Whether to run the work
 	FORCEINLINE_DEBUGGABLE void TryWork(bool bAsync) 

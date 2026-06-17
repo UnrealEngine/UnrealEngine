@@ -49,7 +49,7 @@ public:
 	ICefContainerWalker(TSharedPtr<ICefContainerWalker> InParent)
 		: Parent(InParent)
 	{}
-	virtual ~ICefContainerWalker() {}
+	virtual ~ICefContainerWalker() = default;
 
 	virtual TSharedPtr<ICefContainerWalker> GetNextToken( EStructDeserializerBackendTokens& OutToken, FString& PropertyName ) = 0;
 	virtual bool ReadProperty(TSharedPtr<FCEFJSScripting> Scripting, FProperty* Property, FProperty* Outer, void* Data, int32 ArrayIndex) = 0;

@@ -12,9 +12,50 @@
 #include "IMediaModule.h"
 #include "IMediaPlayerFactory.h"
 #include "FileMediaSource.h"
+#include "MediaTexture.h"
+
+#include "Profile/MediaProfile.h"
+#include "Profile/IMediaProfileManager.h"
+#include "Profile/MediaProfilePlaybackManager.h"
 
 namespace UE::MetaHuman::Pipeline
 {
+
+template<typename T>
+void ConvertAudioSamples(const void* InRawBuffer, int32 InNumDataItems, TArray<float>& OutBuffer)
+{
+	const T* Data = static_cast<const T*>(InRawBuffer);
+
+	// For signed types, use -Min() as the divisor rather than Max(). Two's complement signed
+	// integers have one more negative value than positive (e.g. int16 range is -32768 to 32767),
+	// so dividing by Max() would push the minimum value past -1.0. Using -Min() (32768 for int16)
+	// keeps all output within [-1.0, 1.0]. For unsigned types, Max() is the correct divisor.
+	constexpr float MaxMagnitude = TIsSigned<T>::Value
+		? -static_cast<float>(TNumericLimits<T>::Min())
+		:  static_cast<float>(TNumericLimits<T>::Max());
+
+	for (int32 i = 0; i < InNumDataItems; ++i)
+	{
+		OutBuffer.Add(Data[i] / MaxMagnitude);
+	}
+}
+
+template<>
+void ConvertAudioSamples<float>(const void* InRawBuffer, int32 InNumDataItems, TArray<float>& OutBuffer)
+{
+	const float* Data = static_cast<const float*>(InRawBuffer);
+	OutBuffer.Append(Data, InNumDataItems);
+}
+
+template<>
+void ConvertAudioSamples<double>(const void* InRawBuffer, int32 InNumDataItems, TArray<float>& OutBuffer)
+{
+	const double* Data = static_cast<const double*>(InRawBuffer);
+	for (int32 i = 0; i < InNumDataItems; ++i)
+	{
+		OutBuffer.Add(static_cast<float>(Data[i]));
+	}
+}
 
 FMediaPlayerUENode::FMediaPlayerUENode(const FString& InName) : FMediaPlayerNode("MediaPlayerUE", InName)
 {
@@ -227,8 +268,6 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 
 			if (AudioPlayer && AudioFrames->Dequeue(AudioSample) && AudioSample.IsValid())
 			{
-				check(AudioSample->GetFormat() == EMediaAudioSampleFormat::Int16);
-
 				// Temporary measure. Audio samples come through from underlying UE at about 25Hz.
 				// This is with the WFM "Low latency" project setting unchecked. With it checked
 				// samples come through faster, at around 100Hz, but seem to have a very large
@@ -267,17 +306,34 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 					AudioBufferDataSizePerFrame = AudioBufferSampleRate / 50.0 * AudioBufferNumChannels;
 				}
 
-				const int16* Data = (const int16*)AudioSample->GetBuffer();
 				const int32 NumDataItems = AudioSample->GetFrames() * AudioSample->GetChannels();
-				const float MaxValue = std::numeric_limits<int16>::max();
-				for (int32 DataIndex = 0; DataIndex < NumDataItems; ++DataIndex, ++Data)
+				const void* RawBuffer = AudioSample->GetBuffer();
+
+				switch (AudioSample->GetFormat())
 				{
-					AudioBuffer.Add(*Data / MaxValue);
+				case EMediaAudioSampleFormat::Float:
+					ConvertAudioSamples<float>(RawBuffer, NumDataItems, AudioBuffer);
+					break;
+				case EMediaAudioSampleFormat::Double:
+					ConvertAudioSamples<double>(RawBuffer, NumDataItems, AudioBuffer);
+					break;
+				case EMediaAudioSampleFormat::Int16:
+					ConvertAudioSamples<int16>(RawBuffer, NumDataItems, AudioBuffer);
+					break;
+				case EMediaAudioSampleFormat::Int32:
+					ConvertAudioSamples<int32>(RawBuffer, NumDataItems, AudioBuffer);
+					break;
+				case EMediaAudioSampleFormat::Int8:
+					ConvertAudioSamples<int8>(RawBuffer, NumDataItems, AudioBuffer);
+					break;
+				default:
+					UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Error, "Unsupported audio sample format: %d", static_cast<int32>(AudioSample->GetFormat()));
+					break;
 				}
 
 				if (AudioSample->GetTimecode().IsSet())
 				{
-					UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Ignoring audio sample timecode"));
+					UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "Ignoring audio sample timecode");
 				}
 			}
 
@@ -369,6 +425,12 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 bool FMediaPlayerUENode::End(const TSharedPtr<FPipelineData>& InPipelineData)
 {
 	AudioBuffer.Reset();
+	
+	if (VideoFrames)
+	{
+		VideoFrames->RequestFlush();
+		VideoFrames.Reset();
+	}
 
 	return true;
 }
@@ -392,6 +454,9 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 	if (!VideoURL.IsEmpty())
 	{
 		bIsBundle = VideoURL.StartsWith(BundleURL);
+		bIsMediaSource = VideoURL.StartsWith(MediaSourceURL);
+		bIsMediaProfile = VideoURL.StartsWith(MediaProfileURL);
+
 		if (bIsBundle)
 		{
 			Bundle = LoadObject<UMediaBundle>(GetTransientPackage(), *VideoURL.Mid(BundleURL.Len()));
@@ -408,8 +473,22 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 			
 			if (Bundle->MediaSource && Bundle->MediaSource.IsA(UFileMediaSource::StaticClass()))
 			{
-				// Only WmfMedia backend is supported - other backends deliver the texture sample in GPU memory not the main memory we need
-				IMediaPlayerFactory* MediaFactory = FModuleManager::LoadModuleChecked<IMediaModule>("Media").GetPlayerFactory("WmfMedia");
+				// Only WmfMedia (Windows) and AvfMedia (Apple platforms) are supported - other backends deliver the texture sample in GPU memory not the main memory we need
+#if PLATFORM_WINDOWS
+				const TCHAR* RequiredPlayerName = TEXT("WmfMedia");
+#elif PLATFORM_APPLE
+				const TCHAR* RequiredPlayerName = TEXT("AvfMedia");
+#else
+				const TCHAR* RequiredPlayerName = nullptr;
+#endif
+
+				if (!RequiredPlayerName)
+				{
+					UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Error, "No supported media player backend on this platform");
+					return false;
+				}
+
+				IMediaPlayerFactory* MediaFactory = FModuleManager::LoadModuleChecked<IMediaModule>("Media").GetPlayerFactory(RequiredPlayerName);
 
 				if (MediaFactory)
 				{
@@ -417,15 +496,64 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("WmfMedia not found"));
+					UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "%ls not found", RequiredPlayerName);
 					return false;
 				}
+			}
+
+			Bundle->bLoopMediaSource = true;
+		}
+		else if (bIsMediaProfile)
+		{
+			IMediaProfileManager& MediaProfileManager = IMediaProfileManager::Get();
+			UMediaProfile* CurrentMediaProfile = MediaProfileManager.GetCurrentMediaProfile();
+
+			if (!CurrentMediaProfile)
+			{
+				UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "No media profile found");
+				return false;
+			}
+
+			FString MediaSourcePath = *VideoURL.Mid(MediaProfileURL.Len());
+			bool bFound = false;
+			for (int32 Index = 0; Index < CurrentMediaProfile->NumMediaSources(); ++Index)
+			{
+				UMediaSource* TempMediaSource = CurrentMediaProfile->GetMediaSource(Index);
+				if (TempMediaSource && TempMediaSource->GetPathName() == MediaSourcePath)
+				{
+					VideoMediaSource = TempMediaSource;
+					bFound = true;
+					break;
+				}
+			}
+
+			if (bFound)
+			{
+				UMediaTexture* MediaTexture = CurrentMediaProfile->GetPlaybackManager()->OpenSource(VideoMediaSource, this);
+				if (MediaTexture)
+				{ 
+					VideoPlayer = MediaTexture->GetMediaPlayer();
+					MediaProfile = CurrentMediaProfile;
+					check(VideoPlayer);
+				}
+				else
+				{
+					UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "Failed to open media source '%ls'", *VideoMediaSource->GetPathName());
+					return false;
+				}
+			}
+			else
+			{
+				UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "No matching media source found in media profile");
+				return false;
 			}
 		}
 		else
 		{
 			VideoPlayer = NewObject<UMediaPlayer>(GetTransientPackage());
 			check(VideoPlayer);
+
+			VideoPlayer->SetLooping(true);
 		}
 
 		VideoPlayer->PlayOnOpen = false;
@@ -435,12 +563,38 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 
 		VideoPlayer->GetPlayerFacade()->AddVideoSampleSink(VideoFrames.ToSharedRef());
 
-		bOpenedOk &= bIsBundle ? Bundle->OpenMediaSource() : VideoPlayer->OpenUrl(VideoURL); // OpenUrl is an async call
+		if (bIsBundle)
+		{
+			bOpenedOk &= Bundle->OpenMediaSource();
+		}
+		else if (bIsMediaSource)
+		{
+			VideoMediaSource = LoadObject<UMediaSource>(GetTransientPackage(), *VideoURL.Mid(MediaSourceURL.Len()));
+			if (!VideoMediaSource)
+			{
+				UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "No matching media source found in media profile");
+				return false;
+			}
+
+			bOpenedOk &= VideoPlayer->OpenSource(VideoMediaSource);
+		}
+		else if (bIsMediaProfile)
+		{
+			TSharedRef<FMediaPlayerFacade> PlayerFacade = VideoPlayer->GetPlayerFacade();
+			bOpenedOk &= PlayerFacade->IsReady() || PlayerFacade->IsPlaying() ? true : false;
+		}
+		else
+		{
+			bOpenedOk &= VideoPlayer->OpenUrl(VideoURL);
+		}
 	}
 
 	if (!AudioURL.IsEmpty())
 	{
 		bIsBundle = AudioURL.StartsWith(BundleURL);
+		bIsMediaSource = AudioURL.StartsWith(MediaSourceURL);
+		bIsMediaProfile = AudioURL.StartsWith(MediaProfileURL);
+
 		if (bIsBundle)
 		{
 			Bundle = LoadObject<UMediaBundle>(GetTransientPackage(), *AudioURL.Mid(BundleURL.Len()));
@@ -454,11 +608,59 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 			{
 				return false;
 			}
+
+			Bundle->bLoopMediaSource = true;
+		}
+		else if (bIsMediaProfile)
+		{
+			IMediaProfileManager& MediaProfileManager = IMediaProfileManager::Get();
+			UMediaProfile* CurrentMediaProfile = MediaProfileManager.GetCurrentMediaProfile();
+			if (!CurrentMediaProfile)
+			{
+				UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "No media profile found");
+				return false;
+			}
+
+			FString MediaSourcePath = *AudioURL.Mid(MediaProfileURL.Len());
+			bool bFound = false;
+			for (int32 Index = 0; Index < CurrentMediaProfile->NumMediaSources(); ++Index)
+			{
+				UMediaSource* TempMediaSource = CurrentMediaProfile->GetMediaSource(Index);
+				if (TempMediaSource && TempMediaSource->GetPathName() == MediaSourcePath)
+				{
+					AudioMediaSource = TempMediaSource;
+					bFound = true;
+					break;
+				}
+			}
+
+			if (bFound)
+			{
+				UMediaTexture* MediaTexture = CurrentMediaProfile->GetPlaybackManager()->OpenSource(AudioMediaSource, this);
+				if (MediaTexture)
+				{
+					AudioPlayer = MediaTexture->GetMediaPlayer();
+					MediaProfile = CurrentMediaProfile;
+					check(AudioPlayer);
+				}
+				else
+				{
+					UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "Failed to open media source '%ls'", *AudioMediaSource->GetPathName());
+					return false;
+				}
+			}
+			else
+			{
+				UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "No matching media source found in media profile");
+				return false;
+			}
 		}
 		else
 		{
 			AudioPlayer = NewObject<UMediaPlayer>(GetTransientPackage());
 			check(AudioPlayer);
+
+			AudioPlayer->SetLooping(true);
 		}
 
 		AudioPlayer->PlayOnOpen = false;
@@ -468,7 +670,30 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 
 		AudioPlayer->GetPlayerFacade()->AddAudioSampleSink(AudioFrames.ToSharedRef());
 
-		bOpenedOk &= bIsBundle ? Bundle->OpenMediaSource() : AudioPlayer->OpenUrl(AudioURL); // OpenUrl is an async call
+		if (bIsBundle)
+		{
+			bOpenedOk &= Bundle->OpenMediaSource();
+		}
+		else if (bIsMediaSource)
+		{
+			AudioMediaSource = LoadObject<UMediaSource>(GetTransientPackage(), *AudioURL.Mid(MediaSourceURL.Len()));
+			if (!AudioMediaSource)
+			{
+				UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "No matching media source found in media profile");
+				return false;
+			}
+
+			bOpenedOk &= AudioPlayer->OpenSource(AudioMediaSource);
+		}
+		else if (bIsMediaProfile)
+		{
+			TSharedRef<FMediaPlayerFacade> PlayerFacade = AudioPlayer->GetPlayerFacade();
+			bOpenedOk &= PlayerFacade->IsReady() || PlayerFacade->IsPlaying() ? true : false;
+		}
+		else
+		{
+			bOpenedOk &= AudioPlayer->OpenUrl(AudioURL);
+		}
 	}
 
 	return bOpenedOk;
@@ -478,15 +703,42 @@ bool FMediaPlayerUENode::Close()
 {
 	// Must be done in game thread
 	check(IsInGameThread());
+	
+	if (VideoFrames)
+	{
+		VideoFrames->RequestFlush();
+		VideoFrames.Reset();
+	}
 
-	if (VideoPlayer)
+	// Don't close the video player as it is owned by the media profile
+	if (VideoPlayer && !bIsMediaProfile)
 	{
 		VideoPlayer->Close();
 	}
 
-	if (AudioPlayer)
+	// Don't close the audio player as it is owned by the media profile
+	if (AudioPlayer && !bIsMediaProfile)
 	{
 		AudioPlayer->Close();
+	}
+
+	if (bIsMediaProfile)
+	{
+		if (TStrongObjectPtr<UMediaProfile> StrongMediaProfile = MediaProfile.Pin())
+		{
+			UMediaProfilePlaybackManager::FCloseSourceArgs Args;
+			Args.Consumer = this;
+
+			if (VideoMediaSource)
+			{
+				StrongMediaProfile->GetPlaybackManager()->CloseSource(VideoMediaSource, Args);
+			}
+
+			if (AudioMediaSource)
+			{
+				StrongMediaProfile->GetPlaybackManager()->CloseSource(AudioMediaSource, Args);
+			}
+		}
 	}
 
 	return true;
@@ -497,6 +749,8 @@ void FMediaPlayerUENode::AddReferencedObjects(FReferenceCollector& InCollector)
 	InCollector.AddReferencedObject(VideoPlayer);
 	InCollector.AddReferencedObject(AudioPlayer);
 	InCollector.AddReferencedObject(Bundle);
+	InCollector.AddReferencedObject(VideoMediaSource);
+	InCollector.AddReferencedObject(AudioMediaSource);
 }
 
 FString FMediaPlayerUENode::GetReferencerName() const

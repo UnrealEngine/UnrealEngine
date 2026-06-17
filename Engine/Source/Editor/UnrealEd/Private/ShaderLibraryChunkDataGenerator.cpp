@@ -35,7 +35,7 @@ FShaderLibraryChunkDataGenerator::FShaderLibraryChunkDataGenerator(UCookOnTheFly
 		FString OverrideShaderLibraryName;
 		if (!FParse::Value(FCommandLine::Get(), TEXT("OverrideShaderLibraryName="), OverrideShaderLibraryName))
 		{
-			UE_LOG(LogCook, Error, TEXT("bChunkShaderWhenCookingDLC is true, but -OverrideShaderLibraryName is not set. Chunk a real DLC plugin content isn't currently supported. bChunkShaderWhenCookingDLC is only usable in conjuction with -OverrideShaderLibraryName for a bespoke build process."));
+			UE_LOGF(LogCook, Error, "bChunkShaderWhenCookingDLC is true, but -OverrideShaderLibraryName is not set. Chunk a real DLC plugin content isn't currently supported. bChunkShaderWhenCookingDLC is only usable in conjuction with -OverrideShaderLibraryName for a bespoke build process.");
 		}
 	}
 
@@ -45,6 +45,15 @@ FShaderLibraryChunkDataGenerator::FShaderLibraryChunkDataGenerator(UCookOnTheFly
 	{
 		bOptedOut = true;
 	}
+}
+
+void FShaderLibraryChunkDataGenerator::BeginGenerateChunkDataFiles(FBeginGenerateContext& Context)
+{
+	const ITargetPlatform* TargetPlatform = Context.GetTargetPlatform();
+	FString ShaderCodeDir;
+	FString MetaDataPath;
+	COTFS.GetShaderLibraryPaths(TargetPlatform, ShaderCodeDir, MetaDataPath, true /* bUseProjectDirForDLC */);
+	FShaderLibraryCooker::DeleteShaderLibraryChunks(TargetPlatform, ShaderCodeDir, MetaDataPath);
 }
 
 void FShaderLibraryChunkDataGenerator::GenerateChunkDataFiles(const int32 InChunkId, const TSet<FName>& InPackagesInChunk,
@@ -61,8 +70,10 @@ void FShaderLibraryChunkDataGenerator::GenerateChunkDataFiles(const int32 InChun
 		COTFS.GetShaderLibraryPaths(TargetPlatform, ShaderCodeDir, MetaDataPath, true /* bUseProjectDirForDLC */);
 
 		bool bHasData;
+		UE::Cook::EPackagingSystem PackagingSystem = COTFS.IsUsingIoStore() ? UE::Cook::EPackagingSystem::IoStore
+			: UE::Cook::EPackagingSystem::Loose;
 		FShaderLibraryCooker::SaveShaderLibraryChunk(InChunkId, InPackagesInChunk, TargetPlatform, ShaderCodeDir,
-			MetaDataPath, OutChunkFilenames, bHasData);
+			MetaDataPath, PackagingSystem, OutChunkFilenames, bHasData);
 	}
 }
 	

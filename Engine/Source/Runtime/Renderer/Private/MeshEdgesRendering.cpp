@@ -18,7 +18,6 @@
 #include "SceneRenderTargetParameters.h"
 #include "SceneRendering.h"
 #include "DeferredShadingRenderer.h"
-#include "ScenePrivate.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessing.h"
 #include "LightRendering.h"
@@ -71,6 +70,7 @@ class FComposeMeshEdgesPS : public FGlobalShader
 
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
 		
+		SHADER_PARAMETER(float, Gamma)
 		SHADER_PARAMETER(float, Opacity)
 		
 		RENDER_TARGET_BINDING_SLOTS()
@@ -328,6 +328,8 @@ void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 		WireframeShowFlags.SetLensDistortion(false);
 		//WireframeShowFlags.SetScreenPercentage(false);
 		//WireframeShowFlags.SetTranslucency(false);
+        WireframeShowFlags.SetPathTracing(false);
+		WireframeShowFlags.SetRayTracingDebug(false);
 	}
 	
 	FSceneViewFamilyContext CaptureViewFamily(
@@ -457,6 +459,7 @@ void ComposeMeshEdges(FRDGBuilder& GraphBuilder,
 	PassParameters->DepthTexture = SceneDepth.Texture;
 	PassParameters->DepthSampler = PointClampSampler;
 	PassParameters->DepthTextureJitter = FVector2f(View.TemporalJitterPixels);
+	PassParameters->Gamma = GEngine->DisplayGamma;
 	PassParameters->Opacity = ViewSettings.Opacity;
 
 	for (int32 i = 0; i < int32(NumMSAASamples); i++)

@@ -15,7 +15,7 @@ class FAppMediaTimeSource
 public:
 
 	/** Virtual destructor. */
-	virtual ~FAppMediaTimeSource() { }
+	virtual ~FAppMediaTimeSource() = default;
 
 public:
 

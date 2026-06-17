@@ -94,24 +94,33 @@ namespace HordeServer.Issues
 					return Forbid(StreamAclAction.ViewStream, streamId.Value);
 				}
 
-				IReadOnlyList<IIssueSpan> spans = await _issueCollection.FindSpansAsync(null, ids, streamId.Value, minChange, maxChange, resolved, cancellationToken: cancellationToken);
-				if (spans.Count > 0)
+				// Get distinct issue ids from spans using aggregate (avoids transferring full span documents)
+				IReadOnlyList<int> issueIds = await _issueCollection.FindSpanIssueIdsAsync(streamId.Value, minChange, maxChange, resolved, cancellationToken);
+				if (ids != null)
 				{
-					// Group all the spans by their issue id
+					HashSet<int> spanIssueIds = new HashSet<int>(issueIds);
+					issueIds = ids.Where(x => spanIssueIds.Contains(x)).ToArray();
+				}
+
+				if (issueIds.Count > 0)
+				{
+					// Paginate the issues
+					IReadOnlyList<IIssue> issues = await _issueCollection.FindIssuesAsync(issueIds, index: index, count: count, cancellationToken: cancellationToken);
+
+					// Fetch spans only for the paginated issues
+					IReadOnlyList<IIssueSpan> spans = await _issueCollection.FindSpansAsync(null, issues.Select(x => x.Id), streamId.Value, minChange, maxChange, resolved, cancellationToken: cancellationToken);
+
+					// Group spans by issue id
 					Dictionary<int, List<IIssueSpan>> issueIdToSpans = new Dictionary<int, List<IIssueSpan>>();
 					foreach (IIssueSpan span in spans)
 					{
-						List<IIssueSpan>? spansForIssue;
-						if (!issueIdToSpans.TryGetValue(span.IssueId, out spansForIssue))
+						if (!issueIdToSpans.TryGetValue(span.IssueId, out List<IIssueSpan>? spansForIssue))
 						{
 							spansForIssue = new List<IIssueSpan>();
 							issueIdToSpans.Add(span.IssueId, spansForIssue);
 						}
 						spansForIssue.Add(span);
 					}
-
-					// Find the matching issues
-					IReadOnlyList<IIssue> issues = await _issueCollection.FindIssuesAsync(issueIdToSpans.Keys, index: index, count: count, cancellationToken: cancellationToken);
 
 					// Create the corresponding responses
 					foreach (IIssue issue in issues.OrderByDescending(x => x.Id))
@@ -155,6 +164,7 @@ namespace HordeServer.Issues
 						IUser? nominatedBy = null;
 						IUser? resolvedBy = null;
 						IUser? quarantinedBy = null;
+						IUser? rootCauseOwner = null;
 
 						if (issue.OwnerId != null)
 						{
@@ -176,7 +186,12 @@ namespace HordeServer.Issues
 							quarantinedBy = await _userCollection.GetCachedUserAsync(issue.QuarantinedByUserId.Value, cancellationToken);
 						}
 
-						FindIssueResponse response = NewFindIssueResponse(issue, owner, nominatedBy, resolvedBy, quarantinedBy, streamSeverity, spanResponses, openWorkflowIds.ToList());
+						if (issue.RootCauseOwnerId != null)
+						{
+							rootCauseOwner = await _userCollection.GetCachedUserAsync(issue.RootCauseOwnerId.Value, cancellationToken);
+						}
+
+						FindIssueResponse response = NewFindIssueResponse(issue, owner, nominatedBy, resolvedBy, quarantinedBy, rootCauseOwner, streamSeverity, spanResponses, openWorkflowIds.ToList());
 						responses.Add(PropertyFilter.Apply(response, filter));
 					}
 				}
@@ -229,10 +244,11 @@ namespace HordeServer.Issues
 		/// <param name="nominatedBy">User that nominated the current fixer</param>
 		/// <param name="resolvedBy">User that resolved the issue</param>
 		/// <param name="quarantinedBy">User that quarantined the issue</param>
+		/// <param name="rootCauseOwner">Owner of the root cause analysis</param>
 		/// <param name="streamSeverity">The current severity in the stream</param>
 		/// <param name="spans">Spans for this issue</param>
 		/// <param name="openWorkflows">List of workflows for which this issue is open</param>
-		static FindIssueResponse NewFindIssueResponse(IIssue issue, IUser? owner, IUser? nominatedBy, IUser? resolvedBy, IUser? quarantinedBy, IssueSeverity? streamSeverity, List<FindIssueSpanResponse> spans, List<WorkflowId> openWorkflows)
+		static FindIssueResponse NewFindIssueResponse(IIssue issue, IUser? owner, IUser? nominatedBy, IUser? resolvedBy, IUser? quarantinedBy, IUser? rootCauseOwner, IssueSeverity? streamSeverity, List<FindIssueSpanResponse> spans, List<WorkflowId> openWorkflows)
 		{
 			FindIssueResponse response = new FindIssueResponse();
 			response.Id = issue.Id;
@@ -254,6 +270,14 @@ namespace HordeServer.Issues
 			response.AcknowledgedAt = issue.AcknowledgedAt;
 			response.FixCommitId = issue.FixCommitId;
 			response.FixSystemic = issue.FixSystemic;
+			response.RootCommitId = issue.RootCommitId;
+			if (rootCauseOwner != null)
+			{
+				response.RootCauseOwner = rootCauseOwner.ToThinApiResponse();
+			}
+			response.RootCauseCategory = issue.RootCauseCategory;
+			response.RootCauseSummary = issue.RootCauseSummary;
+			response.DuplicateIssueId = issue.DuplicateIssueId;
 			response.ResolvedAt = issue.ResolvedAt;
 			if (resolvedBy != null)
 			{
@@ -502,6 +526,11 @@ namespace HordeServer.Issues
 			response.AcknowledgedAt = issue.AcknowledgedAt;
 			response.FixCommitId = issue.FixCommitId;
 			response.FixSystemic = issue.FixSystemic;
+			response.RootCommitId = issue.RootCommitId;
+			response.RootCauseOwnerInfo = details.RootCauseOwner?.ToThinApiResponse();
+			response.RootCauseCategory = issue.RootCauseCategory;
+			response.RootCauseSummary = issue.RootCauseSummary;
+			response.DuplicateIssueId = issue.DuplicateIssueId;
 			response.ResolvedAt = issue.ResolvedAt;
 			response.ResolvedBy = details.ResolvedBy?.Login;
 			response.ResolvedById = details.ResolvedBy?.Id.ToString();
@@ -730,7 +759,13 @@ namespace HordeServer.Issues
 			}
 			if (logIds != null)
 			{
-				logIdValues.UnionWith(logIds.Select(x => LogId.Parse(x)));
+				foreach (string logIdStr in logIds)
+				{
+					if (LogId.TryParse(logIdStr, out LogId parsedLogId))
+					{
+						logIdValues.Add(parsedLogId);
+					}
+				}
 			}
 
 			IReadOnlyList<IIssueSpan> spans = await _issueCollection.FindSpansAsync(issueId, cancellationToken);
@@ -791,6 +826,12 @@ namespace HordeServer.Issues
 				newOwnerId = request.OwnerId.Length == 0 ? UserId.Empty : UserId.Parse(request.OwnerId);
 			}
 
+			UserId? newRootCauseOwnerId = null;
+			if (request.RootCauseOwnerId != null)
+			{
+				newRootCauseOwnerId = request.RootCauseOwnerId.Length == 0 ? UserId.Empty : UserId.Parse(request.RootCauseOwnerId);
+			}
+
 			UserId? newNominatedById = null;
 			if (request.NominatedById != null)
 			{
@@ -837,7 +878,7 @@ namespace HordeServer.Issues
 				removeSpans = request.RemoveSpans.ConvertAll(x => ObjectId.Parse(x));
 			}
 
-			if (!await _issueService.UpdateIssueAsync(issueId, request.Summary, request.Description, request.Promoted, newOwnerId, newNominatedById, request.Acknowledged, newDeclinedById, request.FixCommitId, request.FixSystemic, newResolvedById, addSpans, removeSpans, request.ExternalIssueKey, newQuarantinedById, newForceClosedById, initiatedById: User.GetUserId()))
+			if (!await _issueService.UpdateIssueAsync(issueId, request.Summary, request.Description, request.Promoted, newOwnerId, newNominatedById, request.Acknowledged, newDeclinedById, request.FixCommitId, request.FixSystemic, request.RootCommitId, newRootCauseOwnerId, request.RootCauseCategory, request.RootCauseSummary, request.DuplicateIssueId, newResolvedById, addSpans, removeSpans, request.ExternalIssueKey, newQuarantinedById, newForceClosedById, initiatedById: User.GetUserId()))
 			{
 				return NotFound();
 			}

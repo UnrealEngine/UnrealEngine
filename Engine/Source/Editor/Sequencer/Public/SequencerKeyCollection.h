@@ -105,8 +105,9 @@ public:
 	/**
 	 * Search forwards or backwards for the first key within the specified range
 	 *
-	 * @param Range      The range to search within
-	 * @param Direction  Whether to return the first or last key that reside in the given range
+	 * @param Range       The range to search within
+	 * @param Direction   Whether to return the first or last key that reside in the given range
+	 * @param FindKeyType Whether to find all keys, sections or all
 	 * @return (Optional) the time of the key that matched the range
 	 */
 	SEQUENCER_API TOptional<FFrameNumber> FindFirstKeyInRange(const TRange<FFrameNumber>& Range, EFindKeyDirection Direction, EFindKeyType FindKeyType = EFindKeyType::FKT_All) const;
@@ -116,7 +117,8 @@ public:
 	/**
 	 * Get a view of all key times that reside within the specified range
 	 *
-	 * @param Range      The range to search within
+	 * @param Range       The range to search within
+	 * @param FindKeyType Whether to find all keys, sections or all
 	 * @return A (possibly empty) array view of all the times that lie within the range
 	 */
 	SEQUENCER_API TArrayView<const FFrameNumber> GetKeysInRange(const TRange<FFrameNumber>& Range, EFindKeyType FindKeyType = EFindKeyType::FKT_All) const;
@@ -126,10 +128,13 @@ public:
 	/**
 	* Search forwards or backwards for the next key from the specified frame number
 	* @param FrameNumber The frame number to search from
-	* @param Direction  Whether to return the next key or previous key from that time
+	* @param Direction   Whether to return the next key or previous key from that time
+	* @param Range       The range to search within
+	* @param FindKeyType Whether to find all keys, sections or all
+	* @param bAllowLoop  Whether to loop around if past the last key when retrieving the next key (or past the first key when retrieving the previous key)
 	* @return (Optional)  Frame number of the key that's next or previous from that time 
 	*/
-	SEQUENCER_API TOptional<FFrameNumber> GetNextKey(FFrameNumber FrameNumber, EFindKeyDirection Direction, const TRange<FFrameNumber>& Range, EFindKeyType FindKeyType = EFindKeyType::FKT_All) const;
+	SEQUENCER_API TOptional<FFrameNumber> GetNextKey(FFrameNumber FrameNumber, EFindKeyDirection Direction, const TRange<FFrameNumber>& Range, EFindKeyType FindKeyType = EFindKeyType::FKT_All, const bool bAllowLoop = true) const;
 	UE_DEPRECATED(5.4, "Please use GetNextKey which takes EFindKeyType, GetNextSectionKey is no longer supported")
 	TOptional<FFrameNumber> GetNextSectionKey(FFrameNumber FrameNumber, EFindKeyDirection Direction, const TRange<FFrameNumber>& Range) const { return GetNextKey(FrameNumber, Direction, Range, EFindKeyType::FKT_Sections); }
 

@@ -25,10 +25,20 @@ public class WorldPartitionHLODUtilities : ModuleRules
             new string[]
 			{
 				"Engine",
+				"ImageWrapper",
+				"ImageWriteQueue",
+				"Json",
+				"JsonUtilities",
 				"MaterialBaking",
 				"MaterialUtilities",
 				"MeshDescription",
 				"MeshMergeUtilities",
+				"RenderCore",
+				"RHI",
+				"ScreenShotComparison",
+				"ScreenShotComparisonTools",
+				"Slate", 
+				"SlateCore",
 				"StaticMeshDescription",
 				"WorldPartitionEditor"
 			}

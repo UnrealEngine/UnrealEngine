@@ -67,8 +67,8 @@ TSharedPtr<SWidget> FNavigationMethodOrthogonal::FindFocusableWidget(const FSlat
 
 				if (!HittestGrid->IsCompatibleUserIndex(UserIndex, TestCandidate.UserIndex))
 				{
-#if WITH_SLATE_DEBUGGING
-					AddDebugIntermediateResult(TestWidget, FDebuggingText::NotCompatibleWithUserIndex);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+					AddDebugIntermediateResult(TestWidget, HittestGridDebuggingText::NotCompatibleWithUserIndex);
 #endif
 					continue;
 				}
@@ -76,8 +76,8 @@ TSharedPtr<SWidget> FNavigationMethodOrthogonal::FindFocusableWidget(const FSlat
 				const FSlateRect TestCandidateRect = HittestGrid->GetWidgetRenderBoundingRect(TestWidget);
 				if (!(CompareFunc(DestSideFunc(TestCandidateRect), CurrentSourceSide) && FSlateRect::DoRectanglesIntersect(SweptRect, TestCandidateRect)))
 				{
-#if WITH_SLATE_DEBUGGING
-					AddDebugIntermediateResult(TestWidget, FDebuggingText::DoesNotIntersect);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+					AddDebugIntermediateResult(TestWidget, HittestGridDebuggingText::DoesNotIntersect);
 #endif
 					continue;
 				}
@@ -85,8 +85,8 @@ TSharedPtr<SWidget> FNavigationMethodOrthogonal::FindFocusableWidget(const FSlat
 				// If this found widget isn't closer then the previously found widget then keep looking.
 				if (BestWidget.IsValid() && !CompareFunc(DestSideFunc(BestWidgetRect), DestSideFunc(TestCandidateRect)))
 				{
-#if WITH_SLATE_DEBUGGING
-					AddDebugIntermediateResult(TestWidget, FDebuggingText::PreviousWidgetIsBetter);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+					AddDebugIntermediateResult(TestWidget, HittestGridDebuggingText::PreviousWidgetIsBetter);
 #endif
 					continue;
 				}
@@ -96,32 +96,32 @@ TSharedPtr<SWidget> FNavigationMethodOrthogonal::FindFocusableWidget(const FSlat
 					&& NavigationReply.GetHandler().IsValid()
 					&& !HittestGrid->IsDescendantOf(NavigationReply.GetHandler().Get(), TestCandidate))
 				{
-#if WITH_SLATE_DEBUGGING
-					AddDebugIntermediateResult(TestWidget, FDebuggingText::NotADescendant);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+					AddDebugIntermediateResult(TestWidget, HittestGridDebuggingText::NotADescendant);
 #endif
 					continue;
 				}
 
 				if (!TestWidget->IsEnabled())
 				{
-#if WITH_SLATE_DEBUGGING
-					AddDebugIntermediateResult(TestWidget, FDebuggingText::Disabled);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+					AddDebugIntermediateResult(TestWidget, HittestGridDebuggingText::Disabled);
 #endif
 					continue;
 				}
 				
 				if (!TestWidget->SupportsKeyboardFocus())
 				{
-#if WITH_SLATE_DEBUGGING
-					AddDebugIntermediateResult(TestWidget, FDebuggingText::DoesNotSuportKeyboardFocus);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+					AddDebugIntermediateResult(TestWidget, HittestGridDebuggingText::DoesNotSuportKeyboardFocus);
 #endif
 					continue;
 				}
 
 				if (DisabledDestinations.Contains(TestWidget))
 				{
-#if WITH_SLATE_DEBUGGING
-					AddDebugIntermediateResult(TestWidget, FDebuggingText::ParentDisabled);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+					AddDebugIntermediateResult(TestWidget, HittestGridDebuggingText::ParentDisabled);
 #endif
 					continue;
 				}
@@ -129,8 +129,8 @@ TSharedPtr<SWidget> FNavigationMethodOrthogonal::FindFocusableWidget(const FSlat
 				BestWidgetRect = TestCandidateRect;
 				BestWidget = TestWidget;
 
-#if WITH_SLATE_DEBUGGING
-				AddDebugIntermediateResult(TestWidget, FDebuggingText::Valid);
+#if WITH_SLATE_DEBUGGING || WITH_SLATE_NAVIGATION_DEBUGGING
+				AddDebugIntermediateResult(TestWidget, HittestGridDebuggingText::Valid);
 #endif
 			}
 		}
@@ -231,7 +231,6 @@ TSharedPtr<SWidget> FNavigationMethodOrthogonal::FindNextFocusableWidget(const F
 			[](FSlateRect SourceRect) { return SourceRect.Left; }, // Source side function
 			[](FSlateRect DestRect) { return DestRect.Right; }, // Dest side function
 			UserIndex);
-		break;
 	case EUINavigation::Right:
 		SweptWidgetRect.Left = BoundingRuleRect.Left;
 		SweptWidgetRect.Right = BoundingRuleRect.Right;
@@ -242,7 +241,6 @@ TSharedPtr<SWidget> FNavigationMethodOrthogonal::FindNextFocusableWidget(const F
 			[](FSlateRect SourceRect) { return SourceRect.Right; }, // Source side function
 			[](FSlateRect DestRect) { return DestRect.Left; }, // Dest side function
 			UserIndex);
-		break;
 	case EUINavigation::Up:
 		SweptWidgetRect.Top = BoundingRuleRect.Top;
 		SweptWidgetRect.Bottom = BoundingRuleRect.Bottom;
@@ -253,7 +251,6 @@ TSharedPtr<SWidget> FNavigationMethodOrthogonal::FindNextFocusableWidget(const F
 			[](FSlateRect SourceRect) { return SourceRect.Top; }, // Source side function
 			[](FSlateRect DestRect) { return DestRect.Bottom; }, // Dest side function
 			UserIndex);
-		break;
 	case EUINavigation::Down:
 		SweptWidgetRect.Top = BoundingRuleRect.Top;
 		SweptWidgetRect.Bottom = BoundingRuleRect.Bottom;
@@ -264,7 +261,6 @@ TSharedPtr<SWidget> FNavigationMethodOrthogonal::FindNextFocusableWidget(const F
 			[](FSlateRect SourceRect) { return SourceRect.Bottom; }, // Source side function
 			[](FSlateRect DestRect) { return DestRect.Top; }, // Dest side function
 			UserIndex);
-		break;
 
 	default:
 		break;

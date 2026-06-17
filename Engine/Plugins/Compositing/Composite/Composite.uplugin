@@ -1,7 +1,7 @@
 {
-	"FileVersion": 1,
+	"FileVersion": 3,
 	"Version": 1,
-	"VersionName": "1.0",
+	"VersionName": "1.1",
 	"FriendlyName": "Composure",
 	"Description": "Modern system for real-time compositing. This plugin succeeds legacy Composure and extends CompositeCore.",
 	"Category": "Compositing",
@@ -12,8 +12,8 @@
 	"SupportURL": "",
 	"EnabledByDefault": false,
 	"CanContainContent": true,
-	"IsBetaVersion": false,
-	"IsExperimentalVersion": true,
+	"IsBetaVersion": true,
+	"IsExperimentalVersion": false,
 	"Installed": false,
 	"Modules": [
 		{
@@ -33,6 +33,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ComposureShared",
+			"Enabled": true
+		},
+		{
 			"Name": "OpenColorIO",
 			"Enabled": true
 		},
@@ -45,11 +49,36 @@
 			"Enabled": true
 		},
 		{
-			"Name": "ConcertSyncClient",
+			"Name": "ConcertSyncCore",
 			"Enabled": true
 		},
 		{
-			"Name": "ConcertSyncCore",
+			"Name": "ConcertSyncClient",
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
+		},
+		{
+			"Name": "MeshModelingToolset",
+			"TargetAllowList": [ "Editor" ],
+			"Enabled": true
+		},
+		{
+			"Name": "ObjectMixer",
+			"TargetAllowList": [ "Editor" ],
+			"Enabled": true
+		},
+		{
+			"Name": "ColorGrading",
+			"TargetAllowList": [ "Editor" ],
+			"Enabled": true
+		},
+		{
+			"Name": "EditorScriptingUtilities",
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
+		},
+		{
+			"Name": "VPRoles",
 			"Enabled": true
 		}
 	]

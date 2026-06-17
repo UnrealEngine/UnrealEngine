@@ -11,6 +11,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionAppendVector.h"
+#include "Materials/MaterialExpressionConstant4Vector.h"
 #include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
 #include "Model/IDMMaterialBuildStateInterface.h"
 #include "Model/IDMMaterialBuildUtilsInterface.h"
@@ -114,6 +115,17 @@ void UDMMaterialValueColorAtlas::GenerateExpression(const TSharedRef<IDMMaterial
 		return;
 	}
 
+	// UMaterialExpressionCurveAtlasRowParameter::Compile returns early with a compile error when Atlas or Curve are null.
+	// Letting this compile error propagate through Material Designer build process causes an RHI crash at draw time,
+	// so a vector4 constant is added as a placeholder until this object has valid parameters set.
+	// See UE-365324.
+	if (!Atlas || !Curve)
+	{
+		UMaterialExpressionConstant4Vector* const VectorParameter = InBuildState->GetBuildUtils().CreateExpression<UMaterialExpressionConstant4Vector>(UE_DM_NodeComment_Default, InBuildState->GetDynamicMaterial());
+		InBuildState->AddValueExpressions(this, {VectorParameter});
+		return;
+	}
+
 	UMaterialExpressionScalarParameter* AlphaParameter = InBuildState->GetBuildUtils().CreateExpressionParameter<UMaterialExpressionScalarParameter>(
 		GetMaterialParameterName(), 
 		GetParameterGroup(), 
@@ -168,15 +180,15 @@ FText UDMMaterialValueColorAtlas::GetComponentDescription() const
 TSharedPtr<FJsonValue> UDMMaterialValueColorAtlas::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize({
-		{GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Value), FDMJsonUtils::Serialize(Value)},
-		{GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Atlas), FDMJsonUtils::Serialize(Atlas)},
-		{GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Curve), FDMJsonUtils::Serialize(Curve)}
+		{FJsonObject::FStringType(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Value)), FDMJsonUtils::Serialize(Value)},
+		{FJsonObject::FStringType(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Atlas)), FDMJsonUtils::Serialize(Atlas)},
+		{FJsonObject::FStringType(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Curve)), FDMJsonUtils::Serialize(Curve)}
 	});
 }
 
 bool UDMMaterialValueColorAtlas::JsonDeserialize(const TSharedPtr<FJsonValue>& InJsonValue)
 {
-	TMap<FString, TSharedPtr<FJsonValue>> Data;
+	TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>> Data;
 
 	if (!FDMJsonUtils::Deserialize(InJsonValue, Data))
 	{
@@ -186,7 +198,7 @@ bool UDMMaterialValueColorAtlas::JsonDeserialize(const TSharedPtr<FJsonValue>& I
 	bool bSuccess = false;
 	EDMUpdateType UpdateType = EDMUpdateType::Value;
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Atlas)))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(FJsonObject::FStringType(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Atlas))))
 	{
 		UCurveLinearColorAtlas* AtlasJson = nullptr;
 
@@ -199,7 +211,7 @@ bool UDMMaterialValueColorAtlas::JsonDeserialize(const TSharedPtr<FJsonValue>& I
 		}
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Curve)))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(FJsonObject::FStringType(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Curve))))
 	{
 		UCurveLinearColor* CurveJson = nullptr;
 
@@ -212,7 +224,7 @@ bool UDMMaterialValueColorAtlas::JsonDeserialize(const TSharedPtr<FJsonValue>& I
 		}
 	}
 
-	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Value)))
+	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(FJsonObject::FStringType(GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Value))))
 	{
 		float ValueJson;
 

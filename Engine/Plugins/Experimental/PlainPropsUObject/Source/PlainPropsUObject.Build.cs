@@ -7,6 +7,7 @@ public class PlainPropsUObject : ModuleRules
 	public PlainPropsUObject(ReadOnlyTargetRules Target) : base(Target)
 	{
 		bDisableStaticAnalysis = true;
+		bValidateInternalApi = false; // for UE_INTERNAL FLinkerLoad::ResolveResource access
 
 		CppStandard = CppStandardVersion.Cpp20;
 
@@ -15,7 +16,7 @@ public class PlainPropsUObject : ModuleRules
 				"Core",
 				"CoreUObject",
 				"CorePreciseFP",
-				"JsonUtilities", 	// for FJsonObjectConverter::UStructToJsonObjectString
+				"JsonObjectGraph",	// for UE::JsonObjectGraph::Stringify for debugging
 				"PlainProps"
 		});
 	}

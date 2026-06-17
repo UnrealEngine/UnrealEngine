@@ -5,7 +5,7 @@
 #include "OpenXRHMD_Swapchain.h"
 #include "OpenXRCore.h"
 
-bool FOpenXRRenderBridge::Present(IRHICommandContext& RHICmdContext, int32& InOutSyncInterval)
+bool FOpenXRRenderBridge::Present(FRHIViewport* Viewport, IRHICommandContext& RHICmdContext, int32& InOutSyncInterval)
 {
 	bool bNeedsNativePresent = true;
 
@@ -20,11 +20,39 @@ bool FOpenXRRenderBridge::Present(IRHICommandContext& RHICmdContext, int32& InOu
 	return bNeedsNativePresent;
 }
 
+bool FOpenXRRenderBridge::PresentOnSubmissionThread(int32& InOutSyncInterval)
+{
+	bool bNeedsNativePresent = true;
+
+	if (OpenXRHMD)
+	{
+		HMDOnFinishRendering_SubmissionThread();
+		bNeedsNativePresent = !OpenXRHMD->IsStandaloneStereoOnlyDevice();
+	}
+
+	InOutSyncInterval = 0; // VSync off
+
+	return bNeedsNativePresent;
+}
+
 void FOpenXRRenderBridge::HMDOnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext)
 {
 	if (OpenXRHMD)
 	{
-		OpenXRHMD->OnFinishRendering_RHIThread(RHICmdContext);
+		check(IsInRenderingThread() || IsInRHIThread());
+		OpenXRHMD->OnFinishRendering(&RHICmdContext);
+	}
+}
+
+void FOpenXRRenderBridge::HMDOnFinishRendering_SubmissionThread()
+{
+	if (OpenXRHMD)
+	{
+		check(!IsInRenderingThread() && !IsInRHIThread());
+		check(OpenXRHMD->RuntimeRequiresRHIContext() == false);
+		
+		IRHICommandContext* RHIContext = nullptr;
+		OpenXRHMD->OnFinishRendering(RHIContext);
 	}
 }
 
@@ -65,12 +93,10 @@ public:
 		Binding.device = GetID3D11DynamicRHI()->RHIGetDevice();
 		return &Binding;
 	}
-
-	virtual FXRSwapChainPtr CreateSwapchain(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags) override final
+	virtual FXRSwapChainPtr CreateSwapchain(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureDimension Dimension, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags) override final
 	{
-		return CreateSwapchain_D3D11(InSession, Format, OutActualFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, CreateFlags, ClearValueBinding, AuxiliaryCreateFlags);
+		return CreateSwapchain_D3D11(InSession, Format, OutActualFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, Dimension, CreateFlags, ClearValueBinding, AuxiliaryCreateFlags);
 	}
-
 private:
 	PFN_xrGetD3D11GraphicsRequirementsKHR GetD3D11GraphicsRequirementsKHR;
 	XrGraphicsBindingD3D11KHR Binding;
@@ -104,7 +130,7 @@ public:
 
 	virtual void* GetGraphicsBinding(XrSystemId InSystem) override
 	{
-		LUID AdapterLuid = GetID3D12DynamicRHI()->RHIGetDevice(0)->GetAdapterLuid();
+		LUID AdapterLuid = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU()->GetAdapterLuid();
 		if (reinterpret_cast<uint64&>(AdapterLuid) != GetGraphicsAdapterLuid(InSystem))
 		{
 			return nullptr;
@@ -112,16 +138,14 @@ public:
 
 		Binding.type = XR_TYPE_GRAPHICS_BINDING_D3D12_KHR;
 		Binding.next = nullptr;
-		Binding.device = GetID3D12DynamicRHI()->RHIGetDevice(0);
+		Binding.device = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU();
 		Binding.queue = GetID3D12DynamicRHI()->RHIGetCommandQueue();
 		return &Binding;
 	}
-
-	virtual FXRSwapChainPtr CreateSwapchain(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags) override final
+	virtual FXRSwapChainPtr CreateSwapchain(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureDimension Dimension, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags) override final
 	{
-		return CreateSwapchain_D3D12(InSession, Format, OutActualFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, CreateFlags, ClearValueBinding, AuxiliaryCreateFlags);
+		return CreateSwapchain_D3D12(InSession, Format, OutActualFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, Dimension, CreateFlags, ClearValueBinding, AuxiliaryCreateFlags);
 	}
-
 	virtual void RunOnRHISubmissionThread(TFunction<void()>&& CodeToRun) override
 	{
 		ensure(IsInRenderingThread() || IsInRHIThread());
@@ -160,13 +184,13 @@ public:
 		XrVersion RHIVersion = XR_MAKE_VERSION(RHI->RHIGetGLMajorVersion(), RHI->RHIGetGLMinorVersion(), 0);
 		if (RHIVersion < Requirements.minApiVersionSupported) //-V547
 		{
-			UE_LOG(LogHMD, Error, TEXT("The OpenGL API version does not meet the minimum version required by the OpenXR runtime"));
+			UE_LOGF(LogHMD, Error, "The OpenGL API version does not meet the minimum version required by the OpenXR runtime");
 			return nullptr;
 		}
 
-		if (RHIVersion > Requirements.maxApiVersionSupported) //-V547
+		if (RHIVersion > Requirements.maxApiVersionSupported)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("The OpenGL API version has not been tested with the OpenXR runtime"));
+			UE_LOGF(LogHMD, Warning, "The OpenGL API version has not been tested with the OpenXR runtime");
 		}
 
 #if PLATFORM_WINDOWS
@@ -179,12 +203,10 @@ public:
 		return nullptr;
 #endif
 	}
-
-	virtual FXRSwapChainPtr CreateSwapchain(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags) override final
+	virtual FXRSwapChainPtr CreateSwapchain(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureDimension Dimension, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags) override final
 	{
-		return CreateSwapchain_OpenGL(InSession, Format, OutActualFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, CreateFlags, ClearValueBinding, AuxiliaryCreateFlags);
+		return CreateSwapchain_OpenGL(InSession, Format, OutActualFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, Dimension, CreateFlags, ClearValueBinding, AuxiliaryCreateFlags);
 	}
-
 private:
 	PFN_xrGetOpenGLGraphicsRequirementsKHR GetOpenGLGraphicsRequirementsKHR;
 #if PLATFORM_WINDOWS
@@ -218,15 +240,15 @@ public:
 #if PLATFORM_ANDROID
 		IOpenGLDynamicRHI* RHI = GetIOpenGLDynamicRHI();
 		XrVersion RHIVersion = XR_MAKE_VERSION(RHI->RHIGetGLMajorVersion(), RHI->RHIGetGLMinorVersion(), 0);
-		if (RHIVersion < Requirements.minApiVersionSupported) //-V547
+		if (RHIVersion < Requirements.minApiVersionSupported)
 		{
-			UE_LOG(LogHMD, Error, TEXT("The OpenGLES API version does not meet the minimum version required by the OpenXR runtime"));
+			UE_LOGF(LogHMD, Error, "The OpenGLES API version does not meet the minimum version required by the OpenXR runtime");
 			return nullptr;
 		}
 
-		if (RHIVersion > Requirements.maxApiVersionSupported) //-V547
+		if (RHIVersion > Requirements.maxApiVersionSupported)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("The OpenGLES API version has not been tested with the OpenXR runtime"));
+			UE_LOGF(LogHMD, Warning, "The OpenGLES API version has not been tested with the OpenXR runtime");
 		}
 
 		Binding.type = XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR;
@@ -235,15 +257,14 @@ public:
 		Binding.config = RHI->RHIGetEGLConfig();
 		Binding.context = RHI->RHIGetEGLContext();
 		return &Binding;
-#endif
+#else
 		return nullptr;
+#endif
 	}
-
-	virtual FXRSwapChainPtr CreateSwapchain(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags) override final
+	virtual FXRSwapChainPtr CreateSwapchain(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureDimension Dimension, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags) override final
 	{
-		return CreateSwapchain_OpenGLES(InSession, Format, OutActualFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, CreateFlags, ClearValueBinding, AuxiliaryCreateFlags);
+		return CreateSwapchain_OpenGLES(InSession, Format, OutActualFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, Dimension, CreateFlags, ClearValueBinding, AuxiliaryCreateFlags);
 	}
-
 private:
 	PFN_xrGetOpenGLESGraphicsRequirementsKHR GetOpenGLESGraphicsRequirementsKHR;
 #if PLATFORM_ANDROID
@@ -286,12 +307,12 @@ public:
 		);
 		if (RHIVersion < Requirements.minApiVersionSupported) //-V547
 		{
-			UE_LOG(LogHMD, Fatal, TEXT("The Vulkan API version does not meet the minimum version required by the OpenXR runtime"));
+			UE_LOGF(LogHMD, Fatal, "The Vulkan API version does not meet the minimum version required by the OpenXR runtime");
 		}
 
-		if (RHIVersion > Requirements.maxApiVersionSupported) //-V547
+		if (RHIVersion > Requirements.maxApiVersionSupported)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("The Vulkan API version has not been tested with the OpenXR runtime"));
+			UE_LOGF(LogHMD, Warning, "The Vulkan API version has not been tested with the OpenXR runtime");
 		}
 
 		VkPhysicalDevice Gpu = nullptr;
@@ -317,12 +338,10 @@ public:
 		XR_ENSURE(GetVulkanGraphicsDeviceKHR(Instance, InSystem, GetIVulkanDynamicRHI()->RHIGetVkInstance(), &Gpu));
 		return GetIVulkanDynamicRHI()->RHIGetGraphicsAdapterLUID(Gpu);
 	}
-
-	virtual FXRSwapChainPtr CreateSwapchain(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags) override final
+	virtual FXRSwapChainPtr CreateSwapchain(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureDimension Dimension, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags) override final
 	{
-		return CreateSwapchain_Vulkan(InSession, Format, OutActualFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, CreateFlags, ClearValueBinding, AuxiliaryCreateFlags);
+		return CreateSwapchain_Vulkan(InSession, Format, OutActualFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, Dimension, CreateFlags, ClearValueBinding, AuxiliaryCreateFlags);
 	}
-
 	virtual void RunOnRHISubmissionThread(TFunction<void()>&& CodeToRun) override
 	{
 		ensure(IsInRenderingThread() || IsInRHIThread());

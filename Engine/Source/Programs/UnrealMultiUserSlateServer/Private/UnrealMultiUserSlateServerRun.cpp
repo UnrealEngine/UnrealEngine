@@ -4,6 +4,7 @@
 
 #include "ConcertSettings.h"
 #include "ConcertSyncServerLoop.h"
+
 #include "IMultiUserServerModule.h"
 
 namespace UE::UnrealMultiUserServer
@@ -16,7 +17,7 @@ namespace UE::UnrealMultiUserServer
 			TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("MultiUserServer"));
 			if (!Plugin || !Plugin->IsEnabled())
 			{
-				UE_LOG(LogSyncServer, Error, TEXT("The 'MultiUserServer' plugin is disabled."));
+				UE_LOGF(LogSyncServer, Error, "The 'MultiUserServer' plugin is disabled.");
 			}
 			else
 			{
@@ -33,6 +34,10 @@ int32 RunUnrealMultiUserServer(const TCHAR* CommandLine)
 	ServerLoopInitArgs.SessionFlags = EConcertSyncSessionFlags::Default_MultiUserSession;
 	ServerLoopInitArgs.ServiceRole = Role;
 	ServerLoopInitArgs.ServiceFriendlyName = TEXT("Multi-User Editing Server");
+	ServerLoopInitArgs.GetFileSharingServiceFunc = [Role]() -> TSharedPtr<IConcertFileSharingService>
+	{
+		return IConcertSyncServerModule::Get().CreateFileSharingService(Role);
+	};
 
 	ServerLoopInitArgs.GetServerConfigFunc = [Role]() -> const UConcertServerConfig*
 	{

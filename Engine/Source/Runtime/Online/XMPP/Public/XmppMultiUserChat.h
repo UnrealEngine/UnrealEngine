@@ -294,7 +294,7 @@ class IXmppMultiUserChat
 {
 public:
 
-	virtual ~IXmppMultiUserChat() {}
+	virtual ~IXmppMultiUserChat() = default;
 
 	virtual bool CreateRoom(const FXmppRoomId& RoomId, const FString& Nickname, const FXmppRoomConfig& RoomConfig = FXmppRoomConfig()) = 0;
 	virtual bool ConfigureRoom(const FXmppRoomId& RoomId, const FXmppRoomConfig& RoomConfig) = 0;

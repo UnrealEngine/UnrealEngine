@@ -3,7 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/Optional.h"
-#include "OverrideVoidReturnInvoker.h"
+#include "Templates/OverrideVoidReturnInvoker.h"
 #include "WorldPartition/WorldPartitionActorContainerID.h"
 
 class UExternalDataLayerAsset;
@@ -23,8 +23,7 @@ struct FWorldPartitionRuntimeContainerResolver;
 class IStreamingGenerationContext
 {
 public:
-	virtual ~IStreamingGenerationContext()
-	{}
+	virtual ~IStreamingGenerationContext() = default;
 
 	/**
 	 * An actor set represents a group of actors that needs to be part of the same streaming cell, because they have hard references between them.
@@ -32,22 +31,6 @@ public:
 	struct FActorSet
 	{
 		TArray<FGuid> Actors;
-	};
-
-	struct UE_DEPRECATED(5.4, "Use FActorSetContainerInstance") FActorSetContainer
-	{
-		FActorSetContainer()
-			: ActorDescViewMap(nullptr)
-			, ActorDescCollection(nullptr)
-		{}
-
-		// Non-copyable
-		FActorSetContainer(const FActorSetContainer&) = delete;
-		FActorSetContainer& operator=(const FActorSetContainer&) = delete;
-
-		const FStreamingGenerationActorDescViewMap* ActorDescViewMap;
-		const class FStreamingGenerationActorDescCollection* ActorDescCollection; // Only used by UWorldPartitionRuntimeSpatialHash::SetupHLODActors
-		TArray<TUniquePtr<FActorSet>> ActorSets;
 	};
 
 	/**
@@ -81,13 +64,6 @@ public:
 		bool bIsSpatiallyLoaded;
 		TArray<const UDataLayerInstance*> DataLayers;
 		FGuid ContentBundleID;
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-		UE_DEPRECATED(5.4, "Use ActorSetContainerInstance instead")
-		const FActorSetContainer* ContainerInstance = nullptr;
-
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		const FActorSetContainerInstance* ActorSetContainerInstance = nullptr;
 
@@ -140,16 +116,6 @@ public:
 	virtual const FActorSetContainerInstance* GetActorSetContainerForContextBaseContainerInstance() const = 0;
 	virtual void ForEachActorSetInstance(TFunctionRef<void(const FActorSetInstance&)> Func) const = 0;
 	virtual void ForEachActorSetContainerInstance(TFunctionRef<void(const FActorSetContainerInstance&)> Func) const = 0;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.4, "Implement GetActorSetContainerForContextBaseContainerInstance instead")
-	virtual const FActorSetContainer* GetMainWorldContainer() const { return nullptr; };
-
-	UE_DEPRECATED(5.4, "Implement ForEachActorSetContainerInstance instead")
-	virtual void ForEachActorSetContainer(TFunctionRef<void(const FActorSetContainer&)> Func) const {};
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 class FStreamingGenerationContextProxy : public IStreamingGenerationContext

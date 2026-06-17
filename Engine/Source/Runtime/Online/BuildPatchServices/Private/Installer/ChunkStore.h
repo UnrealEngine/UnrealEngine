@@ -14,7 +14,7 @@ namespace BuildPatchServices
 	class IChunkStore
 	{
 	public:
-		virtual ~IChunkStore() {}
+		virtual ~IChunkStore() = default;
 
 		/**
 		 * Put chunk data into this store. Chunk data unique ptr must be moved in, the store becomes the owner

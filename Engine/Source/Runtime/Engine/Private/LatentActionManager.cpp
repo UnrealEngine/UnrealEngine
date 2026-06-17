@@ -177,6 +177,8 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 		SCOPE_CYCLE_COUNTER(STAT_RemoveLatentActions);
 		for (FActionsForObject::TIterator It(ActionsToRemoveMap); It; ++It)
 		{
+			auto LatentActionWork = [this, &It]()
+			{
 			FObjectActions* ObjectActions = GetActionsForObject(It->Key);
 			TSharedPtr<TArray<FUuidAndAction>> ActionToRemoveListPtr = It->Value;
 			if (ActionToRemoveListPtr.IsValid() && ObjectActions)
@@ -194,6 +196,21 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 
 				// Notify listeners that latent actions for this object were removed
 				LatentActionsChangedDelegate.Broadcast(It->Key.Get(), ELatentActionChangeType::ActionsRemoved);
+			}
+			};
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			if (!AutoRTFM::IsClosed())
+			{
+				static FName TransactionalWorkName("FLatentActionManager::ProcessLatentActions_Remove");
+				UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [LatentActionWork]{
+						LatentActionWork();
+					});
+			}
+			else
+#endif
+			{
+				LatentActionWork();
 			}
 		}
 		ActionsToRemoveMap.Reset();
@@ -220,6 +237,8 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 		SCOPE_CYCLE_COUNTER(STAT_TickLatentActions);
 		for (FObjectToActionListMap::TIterator ObjIt(ObjectToActionListMap); ObjIt; ++ObjIt)
 		{	
+			auto LatentActionWork = [this, DeltaTime, &ObjIt]()
+			{
 			UObject* Object = ObjIt.Key().Get();
 			FObjectActions* ObjectActions = ObjIt.Value().Get();
 			check(ObjectActions);
@@ -257,6 +276,21 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 			{
 				ObjIt.RemoveCurrent();
 			}
+			};
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			if (!AutoRTFM::IsClosed())
+			{
+				static FName TransactionalWorkName("FLatentActionManager::ProcessLatentActions");
+				UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [LatentActionWork]{
+						LatentActionWork();
+					});
+			}
+			else
+#endif
+			{
+				LatentActionWork();
+			}
 		}
 	}
 
@@ -266,7 +300,7 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 	if (GLatentActionDurationLoggingThreshold > 0.0 && Duration >= GLatentActionDurationLoggingThreshold)
 	{
 
-		UE_LOG(LogScript, Warning, TEXT("%s took longer than %f ms when updating %d latent actions!  Dumping all actions that took longer than %f ms."), ANSI_TO_TCHAR(__FUNCTION__), GLatentActionDurationLoggingThreshold * 1000.0, GLatentActionStats.Num(), GLatentActionMinDurationToLog * 1000.0);
+		UE_LOGF(LogScript, Warning, "%ls took longer than %f ms when updating %d latent actions!  Dumping all actions that took longer than %f ms.", ANSI_TO_TCHAR(__FUNCTION__), GLatentActionDurationLoggingThreshold * 1000.0, GLatentActionStats.Num(), GLatentActionMinDurationToLog * 1000.0);
 
 		GLatentActionStats.Sort([](const auto& Lhs, const auto& Rhs) { return Lhs.Duration > Rhs.Duration; });
 
@@ -274,7 +308,7 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 		{
 			if (GLatentActionStats[i].Duration > GLatentActionMinDurationToLog)
 			{
-				UE_LOG(LogScript, Warning, TEXT("Class = %s, Object = %s, Duration = %f ms"), *GLatentActionStats[i].ClassName.ToString(), *GLatentActionStats[i].ObjectName.ToString(), GLatentActionStats[i].Duration * 1000.0);
+				UE_LOGF(LogScript, Warning, "Class = %ls, Object = %ls, Duration = %f ms", *GLatentActionStats[i].ClassName.ToString(), *GLatentActionStats[i].ObjectName.ToString(), GLatentActionStats[i].Duration * 1000.0);
 			}
 		}
 	}
@@ -335,13 +369,13 @@ void FLatentActionManager::TickLatentActionForObject(float DeltaTime, FActionLis
 				}
 				else
 				{
-					UE_LOG(LogScript, Warning, TEXT("FLatentActionManager::ProcessLatentActions: Could not find latent action resume point named '%s' on '%s' called by '%s'"),
+					UE_LOGF(LogScript, Warning, "FLatentActionManager::ProcessLatentActions: Could not find latent action resume point named '%ls' on '%ls' called by '%ls'",
 						*LinkInfo.ExecutionFunction.ToString(), *(CallbackTarget->GetPathName()), *(InObject->GetPathName()));
 				}
 			}
 			else
 			{
-				UE_LOG(LogScript, Warning, TEXT("FLatentActionManager::ProcessLatentActions: CallbackTarget is None."));
+				UE_LOGF(LogScript, Warning, "FLatentActionManager::ProcessLatentActions: CallbackTarget is None.");
 			}
 		}
 	}

@@ -290,7 +290,7 @@ namespace CrossCompiler
 #endif
 			}
 
-			virtual ~FNode() {}
+			virtual ~FNode() = default;
 
 		protected:
 			//FNode();
@@ -356,6 +356,7 @@ namespace CrossCompiler
 			Literal,
 
 			TypeCast,
+			SizeOf,
 		};
 
 		inline EOperators TokenToASTOperator(EHlslToken Token)
@@ -531,6 +532,7 @@ namespace CrossCompiler
 				FreeForm,			// a, b, c
 				Parenthesized,		// ( a, b, c )
 				Braced,				// { a, b, c }
+				Templated,			// < a, b, c >
 			};
 
 			FExpressionList(FLinearAllocator* InAllocator, EType InType, const FSourceInfo& InInfo);

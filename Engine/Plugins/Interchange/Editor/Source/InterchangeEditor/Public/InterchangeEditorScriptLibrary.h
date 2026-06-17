@@ -77,12 +77,23 @@ public:
 	/**
 	 * Returns array of actors that are editable in the editor when the level instance is put in edit mode.
 	 * NOTE: This will return a non-empty array if the LevelInstance is put in the edit mode.
-	 * 
+	 *
 	 * @param LevelInstance to get editable actors from
 	 * @return Array of editable actors.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange Utilities | Reset")
 	static UE_API const TArray<AActor*> LevelInstanceGetEditableActors(ALevelInstance* LevelInstance);
+
+	/**
+	 * Returns all actors contained within a loaded level instance.
+	 * Does not require the level instance to be in edit mode.
+	 * Returns an empty array if the level instance is not loaded.
+	 *
+	 * @param LevelInstance to get actors from
+	 * @return Array of actors in the level instance.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange Utilities | Level Instance")
+	static UE_API TArray<AActor*> LevelInstanceGetActors(ALevelInstance* LevelInstance);
 };
 
 #undef UE_API

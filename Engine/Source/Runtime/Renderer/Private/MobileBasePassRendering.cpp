@@ -24,6 +24,7 @@
 #include "RenderCore.h"
 #include "LocalFogVolumeRendering.h"
 #include "DistortionRendering.h"
+#include "SceneViewState.h"
 
 // Changing this causes a full shader recompile
 static TAutoConsoleVariable<int32> CVarMobileDisableVertexFog(
@@ -155,17 +156,16 @@ EMobileTranslucentColorTransmittanceMode MobileActiveTranslucentColorTransmittan
 	typedef TMobileBasePassVS< LightMapPolicyType > TMobileBasePassVS##LightMapPolicyName; \
 	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TMobileBasePassVS##LightMapPolicyName, TEXT("/Engine/Private/MobileBasePassVertexShader.usf"), TEXT("Main"), SF_Vertex); \
 
-#define IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_PIXEL_SHADER_TYPE(LightMapPolicyType, LightMapPolicyName, LocalLightSetting) \
-	typedef TMobileBasePassPS< LightMapPolicyType, LocalLightSetting, EMobileTranslucentColorTransmittanceMode::DEFAULT > TMobileBasePassPS##LightMapPolicyName##LocalLightSetting; \
-	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TMobileBasePassPS##LightMapPolicyName##LocalLightSetting, TEXT("/Engine/Private/MobileBasePassPixelShader.usf"), TEXT("Main"), SF_Pixel); \
-	typedef TMobileBasePassPS< LightMapPolicyType, LocalLightSetting, EMobileTranslucentColorTransmittanceMode::SINGLE_SRC_BLENDING > TMobileBasePassPS##LightMapPolicyName##LocalLightSetting##ThinTranslGrey; \
-	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TMobileBasePassPS##LightMapPolicyName##LocalLightSetting##ThinTranslGrey, TEXT("/Engine/Private/MobileBasePassPixelShader.usf"), TEXT("Main"), SF_Pixel); \
+#define IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_PIXEL_SHADER_TYPE(LightMapPolicyType, LightMapPolicyName, LocalLightSettingType, LocalLightSettingName) \
+	typedef TMobileBasePassPS< LightMapPolicyType, LocalLightSettingType, EMobileTranslucentColorTransmittanceMode::DEFAULT > TMobileBasePassPS##LightMapPolicyName##LocalLightSettingName; \
+	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TMobileBasePassPS##LightMapPolicyName##LocalLightSettingName, TEXT("/Engine/Private/MobileBasePassPixelShader.usf"), TEXT("Main"), SF_Pixel); \
+	typedef TMobileBasePassPS< LightMapPolicyType, LocalLightSettingType, EMobileTranslucentColorTransmittanceMode::SINGLE_SRC_BLENDING > TMobileBasePassPS##LightMapPolicyName##LocalLightSettingName##ThinTranslGrey; \
+	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, TMobileBasePassPS##LightMapPolicyName##LocalLightSettingName##ThinTranslGrey, TEXT("/Engine/Private/MobileBasePassPixelShader.usf"), TEXT("Main"), SF_Pixel); \
 
 #define IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_SHADER_TYPE(LightMapPolicyType, LightMapPolicyName) \
 	IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_VERTEX_SHADER_TYPE(LightMapPolicyType, LightMapPolicyName) \
-	IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_PIXEL_SHADER_TYPE(LightMapPolicyType, LightMapPolicyName, LOCAL_LIGHTS_DISABLED) \
-	IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_PIXEL_SHADER_TYPE(LightMapPolicyType, LightMapPolicyName, LOCAL_LIGHTS_ENABLED) \
-	IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_PIXEL_SHADER_TYPE(LightMapPolicyType, LightMapPolicyName, LOCAL_LIGHTS_BUFFER)
+	IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_PIXEL_SHADER_TYPE(LightMapPolicyType, LightMapPolicyName, LOCAL_LIGHTS_DISABLED, ) \
+	IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_PIXEL_SHADER_TYPE(LightMapPolicyType, LightMapPolicyName, LOCAL_LIGHTS_ENABLED, LocalLights)
 
 // Implement shader types per lightmap policy 
 IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_SHADER_TYPE(TUniformLightMapPolicy<LMP_NO_LIGHTMAP>, FNoLightMapPolicy);
@@ -176,6 +176,7 @@ IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_SHADER_TYPE(TUniformLightMapPolicy
 IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_SHADER_TYPE(TUniformLightMapPolicy<LMP_MOBILE_DIRECTIONAL_LIGHT_AND_SH_INDIRECT>, FMobileDirectionalLightAndSHIndirectPolicy);
 IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_SHADER_TYPE(TUniformLightMapPolicy<LMP_MOBILE_DIRECTIONAL_LIGHT_CSM_AND_SH_INDIRECT>, FMobileDirectionalLightCSMAndSHIndirectPolicy);
 IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_SHADER_TYPE(TUniformLightMapPolicy<LMP_MOBILE_DIRECTIONAL_LIGHT_CSM>, FMobileDirectionalLightAndCSMPolicy);
+IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_SHADER_TYPE(FMobileSingleLayerWaterPolicy, FMobileSingleLayerWaterPolicy);
 
 bool MaterialRequiresColorTransmittanceBlending(const FMaterial& MaterialResource)
 {
@@ -231,13 +232,6 @@ void MobileBasePassModifyCompilationEnvironment(const FMaterialShaderPermutation
 	// translucency is in the same subpass with deferred shading shaders, so it has access to GBuffer
 	const bool bDeferredShadingSubpass = (bDeferredShadingEnabled && bTranslucentMaterial && !Parameters.MaterialParameters.bIsMobileSeparateTranslucencyEnabled);
 	OutEnvironment.SetDefine(TEXT("IS_MOBILE_DEFERREDSHADING_SUBPASS"), bDeferredShadingSubpass ? 1u : 0u);
-
-	// HLSLcc does not support dual source blending, so force DXC if needed
-	if (bTranslucentMaterial && FDataDrivenShaderPlatformInfo::GetSupportsDxc(Parameters.Platform) && IsHlslccShaderPlatform(Parameters.Platform) &&
-		MaterialRequiresColorTransmittanceBlending(Parameters.MaterialParameters) && MobileDefaultTranslucentColorTransmittanceMode(Parameters.Platform) == EMobileTranslucentColorTransmittanceMode::DUAL_SRC_BLENDING)
-	{
-		OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
-	}
 }
 
 template<typename LightMapPolicyType>
@@ -258,7 +252,7 @@ bool TMobileBasePassPSPolicyParamType<LightMapPolicyType>::ModifyCompilationEnvi
 	return true;
 }
 
-extern void SetupDummyForwardLightUniformParameters(FRDGBuilder& GraphBuilder, FForwardLightUniformParameters& ForwardLightUniformParameters, EShaderPlatform ShaderPlatform);
+extern void SetForwardLightUniformParametersFromView(FRDGBuilder& GraphBuilder, const FViewInfo& View, FForwardLightUniformParameters& ForwardLightUniformParameters);
 
 void SetupMobileBasePassUniformParameters(
 	FRDGBuilder& GraphBuilder,
@@ -273,7 +267,7 @@ void SetupMobileBasePassUniformParameters(
 	const FViewInfo* InstancedView = View.GetInstancedView();
 
 	SetupFogUniformParameters(GraphBuilder, View, BasePassParameters.Fog, bForRealtimeSkyCapture);
-	if (InstancedView && (View.bIsMobileMultiViewEnabled || View.Aspects.IsMobileMultiViewEnabled()))
+	if (InstancedView && View.UsesMobileMultiViewShaders())
 	{
 		SetupFogUniformParameters(GraphBuilder, *InstancedView, BasePassParameters.FogMMV, bForRealtimeSkyCapture);
 	}
@@ -282,14 +276,7 @@ void SetupMobileBasePassUniformParameters(
 		BasePassParameters.FogMMV = BasePassParameters.Fog;
 	}
 
-	if (View.ForwardLightingResources.ForwardLightUniformParameters)
-	{
-		BasePassParameters.Forward = *View.ForwardLightingResources.ForwardLightUniformParameters;
-	}
-	else
-	{
-		SetupDummyForwardLightUniformParameters(GraphBuilder, BasePassParameters.Forward, View.GetShaderPlatform());
-	}
+	SetForwardLightUniformParametersFromView(GraphBuilder, View, BasePassParameters.Forward);
 
 	const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
 	const FPlanarReflectionSceneProxy* ReflectionSceneProxy = Scene ? Scene->GetForwardPassGlobalPlanarReflection() : nullptr;
@@ -309,7 +296,7 @@ void SetupMobileBasePassUniformParameters(
 	BasePassParameters.PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	BasePassParameters.EyeAdaptationBuffer = GraphBuilder.CreateSRV(GetEyeAdaptationBuffer(GraphBuilder, View));
 
-	const bool bIsMobileMultiViewEnabled = View.bIsMobileMultiViewEnabled || View.Aspects.IsMobileMultiViewEnabled();
+	const bool bIsMobileMultiViewEnabled = View.UsesMobileMultiViewShaders();
 	BasePassParameters.DBuffer = GetDBufferParameters(GraphBuilder, MobileBasePassTextures.DBufferTextures, View.GetShaderPlatform(), bIsMobileMultiViewEnabled);
 
 	// Don't bind the SSAO texture if we're rendering the deferred basepass. It's not needed and will result in additional barriers
@@ -335,14 +322,6 @@ void SetupMobileBasePassUniformParameters(
 		BasePassParameters.ScreenSpaceShadowMaskTextureArray = GSystemTextures.GetDefaultTexture(GraphBuilder, ETextureDimension::Texture2DArray, PF_DepthStencil, FClearValueBinding::White);
 	}
 	BasePassParameters.ScreenSpaceShadowMaskSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-
-	FRDGBuffer* OcclusionBuffer = View.ViewState ? View.ViewState->OcclusionFeedback.GetGPUFeedbackBuffer() : nullptr;
-	if (!OcclusionBuffer)
-	{
-		OcclusionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("OcclusionBufferFallback"));
-		
-	}
-	BasePassParameters.RWOcclusionBufferUAV = GraphBuilder.CreateUAV(OcclusionBuffer);
 
 	// Substrate
 	Substrate::BindSubstrateMobileForwardPasslUniformParameters(GraphBuilder, View, BasePassParameters.Substrate);
@@ -387,21 +366,34 @@ void SetupMobileBasePassUniformParameters(
 		SetupDebugViewModePassUniformBufferConstants(View, BasePassParameters.DebugViewMode);
 	}
 #endif
-
-	// QuadOverdraw is a UAV so it needs to be initialized even if not used
-	FRDGTextureRef QuadOverdrawTexture = nullptr;
-
-	EDebugViewShaderMode DebugViewMode = View.Family->GetDebugViewShaderMode();
-	if ((DebugViewMode == EDebugViewShaderMode::DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead) && SceneTextures)
+	
+	// We need some kind of "Dummy" type resource here, to be fully correct.
+	// Otherwise UAVs break RDG pass auto-merging
+	if (BasePass <= EMobileBasePass::Opaque || GMaxRHIFeatureLevel > ERHIFeatureLevel::ES3_1)
 	{
-		QuadOverdrawTexture = SceneTextures->DebugAux;
-	}
+		// QuadOverdraw is a UAV so it needs to be initialized even if not used
+		FRDGTextureRef QuadOverdrawTexture = nullptr;
+		EDebugViewShaderMode DebugViewMode = View.Family->GetDebugViewShaderMode();
+		if ((DebugViewMode == EDebugViewShaderMode::DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead) && SceneTextures)
+		{
+			QuadOverdrawTexture = SceneTextures->DebugAux;
+		}
 
-	if (!QuadOverdrawTexture)
-	{
-		QuadOverdrawTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV), TEXT("DummyOverdrawUAV"));
+		if (!QuadOverdrawTexture)
+		{
+			QuadOverdrawTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV), TEXT("DummyOverdrawUAV"));
+		}
+		BasePassParameters.QuadOverdraw = GraphBuilder.CreateUAV(QuadOverdrawTexture);
+
+		// Occlussion Feedback
+		FRDGBuffer* OcclusionBuffer = View.ViewState ? View.ViewState->OcclusionFeedback.GetGPUFeedbackBuffer() : nullptr;
+		if (!OcclusionBuffer)
+		{
+			OcclusionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("OcclusionBufferFallback"));
+
+		}
+		BasePassParameters.RWOcclusionBufferUAV = GraphBuilder.CreateUAV(OcclusionBuffer);
 	}
-	BasePassParameters.QuadOverdraw = GraphBuilder.CreateUAV(QuadOverdrawTexture);
 }
 
 TRDGUniformBufferRef<FMobileBasePassUniformParameters> CreateMobileBasePassUniformBuffer(
@@ -422,13 +414,13 @@ TRDGUniformBufferRef<FMobileBasePassUniformParameters> CreateMobileBasePassUnifo
 void SetupMobileDirectionalLightUniformParameters(
 	const FScene& Scene,
 	const FViewInfo& SceneView,
-	const TArray<FVisibleLightInfo,SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	int32 ChannelIdx,
 	bool bDynamicShadows,
 	FMobileDirectionalLightShaderParameters& Params)
 {
 	ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
-	FLightSceneInfo* Light = Scene.MobileDirectionalLights[ChannelIdx];
+	FLightSceneInfo* Light = Scene.GetMobileDirectionalLightForView(ChannelIdx, SceneView);
 	if (Light)
 	{
 		Params.DirectionalLightColor = Light->Proxy->GetSunIlluminanceAccountingForSkyAtmospherePerPixelTransmittance();
@@ -467,7 +459,8 @@ void SetupMobileDirectionalLightUniformParameters(
 			{
 				const FProjectedShadowInfo* ShadowInfo = DirectionalLightShadowInfos[i];
 
-				if (ShadowInfo->ShadowDepthView && !ShadowInfo->bRayTracedDistanceField && ShadowInfo->CacheMode != SDCM_StaticPrimitivesOnly && ShadowInfo->DependentView == &SceneView)
+				const FViewInfo* DependentSceneView = IStereoRendering::IsAPrimaryView(SceneView) ? &SceneView : SceneView.GetPrimaryView();
+				if (ShadowInfo->ShadowDepthView && !ShadowInfo->bRayTracedDistanceField && ShadowInfo->CacheMode != SDCM_StaticPrimitivesOnly && ShadowInfo->DependentView == DependentSceneView)
 				{
 					if (OutShadowIndex == 0)
 					{
@@ -480,6 +473,7 @@ void SetupMobileDirectionalLightUniformParameters(
 					}
 					Params.DirectionalLightScreenToShadow[OutShadowIndex] = FMatrix44f(ShadowInfo->GetScreenToShadowMatrix(SceneView));		// LWC_TODO: Precision loss?
 					Params.DirectionalLightShadowDistances[OutShadowIndex] = ShadowInfo->CascadeSettings.SplitFar;
+					Params.DirectionalLightShadowDepthRange[OutShadowIndex] = ShadowInfo->MaxSubjectZ;										// TODO: Depth range is not MaxSubjectZ - MinSubjectZ as on the non-mobile it seems?
 					Params.DirectionalLightNumCascades++;
 					OutShadowIndex++;
 				}
@@ -539,7 +533,6 @@ void FMobileSceneRenderer::RenderMobileBasePass(FRHICommandList& RHICmdList, con
 	SCOPE_CYCLE_COUNTER(STAT_BasePassDrawTime);
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, Basepass, "MobileBasePass");
-	SCOPED_GPU_STAT(RHICmdList, Basepass);
 
 	RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1);
 
@@ -556,8 +549,16 @@ void FMobileSceneRenderer::RenderMobileBasePass(FRHICommandList& RHICmdList, con
 	// editor primitives
 	FMeshPassProcessorRenderState DrawRenderState;
 	DrawRenderState.SetBlendState(TStaticBlendStateWriteMask<CW_RGBA>::GetRHI());
-	DrawRenderState.SetDepthStencilAccess(Scene->DefaultBasePassDepthStencilAccess);
-	DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI());
+	if (bIsFullDepthPrepassEnabled)
+	{
+		DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthRead_StencilWrite);
+		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false>::GetRHI());
+	}
+	else
+	{
+		DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthWrite_StencilWrite);
+		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true>::GetRHI());
+	}
 	RenderMobileEditorPrimitives(RHICmdList, View, DrawRenderState, InstanceCullingDrawParams);
 }
 
@@ -615,7 +616,7 @@ void FMobileSceneRenderer::RenderMobileEditorPrimitives(FRHICommandList& RHICmdL
 		});
 		
 		// DrawDynamicMeshPass may change global InstanceCulling binding, so we need to restore it
-		if (UseGPUScene(View.GetShaderPlatform(), FeatureLevel))
+		if (UseGPUScene(View.GetShaderPlatform()))
 		{
 			FRHIUniformBuffer* InstanceCullingBufferRHI = nullptr;
 			if (PlatformGPUSceneUsesUniformBufferView(View.GetShaderPlatform()) && InstanceCullingDrawParams->BatchedPrimitive.GetUniformBuffer())
@@ -645,15 +646,24 @@ void FMobileSceneRenderer::RenderMobileDebugPrimitives(FRHICommandList& RHICmdLi
 
 	if (View.DebugSimpleElementCollector.HasAnyPrimitives())
 	{
-	FMeshPassProcessorRenderState DrawRenderState;
-	DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthWrite_StencilWrite);
-	DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI());
-		
-	DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI());
-	View.DebugSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_World);
+		FMeshPassProcessorRenderState DrawRenderState;
 
-	DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_Always>::GetRHI());
-	View.DebugSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground);
-}
+		const bool bDepthWrite = !bIsFullDepthPrepassEnabled;
+		if (bDepthWrite)
+		{
+			DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthWrite_StencilWrite);
+		}
+		else
+		{
+			DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthRead_StencilWrite);
+		}
+		DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI());
+			
+		DrawRenderState.SetDepthStencilState(bDepthWrite ? TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI() : TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI());
+		View.DebugSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_World);
+
+		DrawRenderState.SetDepthStencilState(bDepthWrite ? TStaticDepthStencilState<true, CF_Always>::GetRHI() : TStaticDepthStencilState<false, CF_Always>::GetRHI());
+		View.DebugSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground);
+	}
 }
 #endif

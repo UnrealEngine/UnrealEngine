@@ -226,7 +226,7 @@ ProxyLOD::FSrcDataGrid::Ptr ProxyLOD::CreateCorrespondence(
 
 					// The averaged normal at this position, revert to face normal if this fails.
 					FVector3f RayDirection = ProxyLOD::InterpolateVertexData(BarycentricCoords, VertNormal);
-					bool bSuccess = RayDirection.Normalize(1.e-5); // Todo: what if this normalize fails?
+					bool bSuccess = RayDirection.Normalize(1.e-5f); // Todo: what if this normalize fails?
 					if (!bSuccess)
 					{
 						RayDirection = ComputeNormal(VertPos);

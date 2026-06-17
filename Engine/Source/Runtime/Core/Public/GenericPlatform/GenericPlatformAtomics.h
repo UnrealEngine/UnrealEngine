@@ -39,7 +39,6 @@ struct FGenericPlatformAtomics
 		return RetVal + 1;
 	}
 
-#if PLATFORM_64BITS
 	/**
 	 * Atomically increments the value pointed to and returns that to the caller
 	 */
@@ -52,7 +51,6 @@ struct FGenericPlatformAtomics
 		} while (InterlockedCompareExchange((int64*)Value, RetVal + 1, RetVal) != RetVal);
 		return RetVal + 1;
 	}
-#endif
 
 	/**
 	 * Atomically decrements the value pointed to and returns that to the caller
@@ -67,7 +65,6 @@ struct FGenericPlatformAtomics
 		return RetVal - 1;
 	}
 
-#if PLATFORM_64BITS
 	/**
 	 * Atomically decrements the value pointed to and returns that to the caller
 	 */
@@ -80,7 +77,6 @@ struct FGenericPlatformAtomics
 		} while (InterlockedCompareExchange((int64*)Value, RetVal - 1, RetVal) != RetVal);
 		return RetVal - 1;
 	}
-#endif
 
 	/**
 	 * Atomically adds the amount to the value pointed to and returns the old
@@ -96,7 +92,6 @@ struct FGenericPlatformAtomics
 		return RetVal;
 	}
 
-#if PLATFORM_64BITS
 	/**
 	 * Atomically adds the amount to the value pointed to and returns the old
 	 * value to the caller
@@ -110,7 +105,6 @@ struct FGenericPlatformAtomics
 		} while (InterlockedCompareExchange((int64*)Value, RetVal + Amount, RetVal) != RetVal);
 		return RetVal;
 	}
-#endif
 
 	/**
 	 * Atomically swaps two values returning the original value to the caller
@@ -125,7 +119,6 @@ struct FGenericPlatformAtomics
 		return RetVal;
 	}
 
-#if PLATFORM_64BITS
 	/**
 	 * Atomically swaps two values returning the original value to the caller
 	 */
@@ -138,18 +131,13 @@ struct FGenericPlatformAtomics
 		} while (InterlockedCompareExchange((int64*)Value, Exchange, RetVal) != RetVal);
 		return RetVal;
 	}
-#endif
 
 	/**
 	 * Atomically swaps two pointers returning the original pointer to the caller
 	 */
 	static FORCEINLINE void* InterlockedExchangePtr( void*volatile* Dest, void* Exchange )
 	{
-#if PLATFORM_64BITS
 		#error must implement
-#else
-		InterlockedExchange((int32*)Dest, (int32)Exchange);
-#endif
 	}
 
 	/**
@@ -269,11 +257,7 @@ struct FGenericPlatformAtomics
 	 */
 	static FORCEINLINE void* InterlockedCompareExchangePointer(void*volatile* Dest,void* Exchange,void* Comperand)
 	{
-#if PLATFORM_64BITS
 		#error must implement
-#else
-		InterlockedCompareExchange((int32*)Dest, (int32)Exchange, (int32)Comperand);
-#endif
 	}
 
 #if	PLATFORM_HAS_128BIT_ATOMICS

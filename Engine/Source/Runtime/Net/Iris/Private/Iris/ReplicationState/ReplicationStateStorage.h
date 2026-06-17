@@ -15,9 +15,11 @@
 namespace UE::Net
 {
 	struct FReplicationProtocol;
+	
+	typedef uint32 FInternalNetRefIndex;
+
 	namespace Private
 	{
-		typedef uint32 FInternalNetRefIndex;
 		class FNetRefHandleManager;
 	};
 }
@@ -52,7 +54,7 @@ public:
 	public:
 		bool IsValid() const { return ReservedStorage != nullptr; }
 
-		// The uninitalized memory that was reserved.
+		// The uninitialized memory that was reserved.
 		uint8* ReservedStorage = nullptr;
 		/*
 		 * The state presumed to be cloned if the reservation is committed. N.B.
@@ -100,7 +102,7 @@ public:
 	void CommitBaselineReservation(uint32 ObjectIndex, uint8* Storage, EReplicationStateType Base);
 
 	/** Called when the maximum InternalNetRefIndex increased and we need to realloc our lists */
-	void OnMaxInternalNetRefIndexIncreased(UE::Net::Private::FInternalNetRefIndex NewMaxInternalIndex);
+	void OnMaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex NewMaxInternalIndex);
 
 private:
 	using ObjectInfoIndexType = uint16;

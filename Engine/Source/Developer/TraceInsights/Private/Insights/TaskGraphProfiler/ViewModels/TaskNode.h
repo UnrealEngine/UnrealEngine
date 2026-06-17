@@ -42,14 +42,8 @@ class FTaskNode : public FTableTreeNode
 
 public:
 	/** Initialization constructor for the Task node. */
-	explicit FTaskNode(const FName InName, TWeakPtr<FTaskTable> InParentTable, int32 InRowIndex)
-		: FTableTreeNode(InName, InParentTable, InRowIndex)
-	{
-	}
-
-	/** Initialization constructor for the group node. */
-	explicit FTaskNode(const FName InGroupName, TWeakPtr<FTaskTable> InParentTable)
-		: FTableTreeNode(InGroupName, InParentTable)
+	explicit FTaskNode(TWeakPtr<FTaskTable> InParentTable, int32 InRowIndex)
+		: FTableTreeNode(InParentTable, InRowIndex)
 	{
 	}
 
@@ -59,6 +53,8 @@ public:
 		check(TablePin.IsValid());
 		return *StaticCastSharedPtr<FTaskTable>(TablePin);
 	}
+
+	virtual const FText GetDisplayName() const override;
 
 	bool IsValidTask() const { return GetTaskTableChecked().IsValidRowIndex(GetRowIndex()); }
 	const FTaskEntry* GetTask() const { return GetTaskTableChecked().GetTask(GetRowIndex()); }

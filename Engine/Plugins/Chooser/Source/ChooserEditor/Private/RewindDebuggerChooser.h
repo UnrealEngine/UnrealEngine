@@ -11,7 +11,7 @@ class FRewindDebuggerChooser : public IRewindDebuggerExtension
 {
 public:
 	FRewindDebuggerChooser();
-	virtual ~FRewindDebuggerChooser() {};
+	virtual ~FRewindDebuggerChooser() = default;
 
 	virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger) override;
 	virtual FString GetName() { return TEXT("ChooserDebugger"); }

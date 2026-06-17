@@ -14,7 +14,7 @@
 		auto Error = Call;																		\
 		if (Error != 0)																			\
 		{																						\
-			UE_LOG(LogOptiXDenoise, Error, TEXT("Cuda call (%s) failed with code [%d] (%s: %d"), ANSI_TO_TCHAR(#Call), Error, ANSI_TO_TCHAR(__FILE__), (__LINE__));	\
+			UE_LOGF(LogOptiXDenoise, Error, "Cuda call (%ls) failed with code [%d] (%ls: %d", ANSI_TO_TCHAR(#Call), Error, ANSI_TO_TCHAR(__FILE__), (__LINE__));	\
 		}																						\
 	} while (false);																			\
 
@@ -51,7 +51,7 @@ public:
 			uint32 ReadFlags = 0;
 			if (!FFileHelper::LoadFileToString(OptiXDenoiserFunctionInstancePTX, *OptiXDenoiserFunctionInstancePTXFileName, FFileHelper::EHashOptions::None, ReadFlags))
 			{
-				UE_LOG(LogOptiXDenoise, Error, TEXT("Failed to load PTX file : %s"), *OptiXDenoiserFunctionInstancePTXFileName);
+				UE_LOGF(LogOptiXDenoise, Error, "Failed to load PTX file : %ls", *OptiXDenoiserFunctionInstancePTXFileName);
 			}
 		}
 

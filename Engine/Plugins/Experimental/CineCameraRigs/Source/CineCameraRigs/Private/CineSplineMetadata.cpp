@@ -8,7 +8,7 @@ void UCineSplineMetadata::InsertPoint(int32 Index, float Alpha, bool bClosedLoop
 {
 	if (Index < 0)
 	{
-		UE_LOG(LogCineSpline, Error, TEXT("InsertPoint - invalid Index: %d"), Index);
+		UE_LOGF(LogCineSpline, Error, "InsertPoint - invalid Index: %d", Index);
 		return;
 	}
 	Alpha = FMath::Clamp(Alpha, 0.f, 1.f);
@@ -68,6 +68,7 @@ void UCineSplineMetadata::InsertPoint(int32 Index, float Alpha, bool bClosedLoop
 			AbsolutePosition.Points[i].InVal += 1.0f;
 			PointRotation.Points[i].InVal += 1.0f;
 		}
+		AutoSetTangents();
 	}
 }
 
@@ -76,7 +77,7 @@ void UCineSplineMetadata::UpdatePoint(int32 Index, float Alpha, bool bClosedLoop
 	int32 NumPoints = FocalLength.Points.Num();
 	if (!FocalLength.Points.IsValidIndex(Index))
 	{
-		UE_LOG(LogCineSpline, Error, TEXT("UpdatePoint - invalid Index: %d"), Index);
+		UE_LOGF(LogCineSpline, Error, "UpdatePoint - invalid Index: %d", Index);
 		return;
 	}
 	Alpha = FMath::Clamp(Alpha, 0.f, 1.f);
@@ -108,6 +109,7 @@ void UCineSplineMetadata::UpdatePoint(int32 Index, float Alpha, bool bClosedLoop
 		FocusDistance.Points[Index].OutVal = FMath::LerpStable(PrevFocusDistanceVal, NextFocusDistanceVal, Alpha);
 		PointRotation.Points[Index].OutVal = FMath::LerpStable(PrevRotationVal, NextRotationVal, Alpha);
 	}
+	AutoSetTangents();
 }
 
 void UCineSplineMetadata::AddPoint(float InputKey)
@@ -136,6 +138,8 @@ void UCineSplineMetadata::AddPoint(float InputKey)
 	FocusDistance.Points.Emplace(NewInputKey, NewFocusDistanceVal);
 	AbsolutePosition.Points.Emplace(NewInputKey, NewAbsolutePositionVal);
 	PointRotation.Points.Emplace(NewInputKey, NewRotationVal);
+
+	AutoSetTangents();
 }
 
 void UCineSplineMetadata::RemovePoint(int32 Index)
@@ -157,6 +161,8 @@ void UCineSplineMetadata::RemovePoint(int32 Index)
 		FocusDistance.Points[i].InVal -= 1.0f;
 		PointRotation.Points[i].InVal -= 1.0f;
 	}
+
+	AutoSetTangents();
 }
 
 void UCineSplineMetadata::DuplicatePoint(int32 Index)
@@ -187,7 +193,7 @@ void UCineSplineMetadata::DuplicatePoint(int32 Index)
 		FocusDistance.Points[i].InVal += 1.0f;
 		PointRotation.Points[i].InVal += 1.0f;
 	}
-
+	AutoSetTangents();
 }
 
 void UCineSplineMetadata::CopyPoint(const USplineMetadata* FromSplineMetadata, int32 FromIndex, int32 ToIndex)
@@ -205,6 +211,8 @@ void UCineSplineMetadata::CopyPoint(const USplineMetadata* FromSplineMetadata, i
 		FocusDistance.Points[ToIndex].OutVal = FromMetadata->FocusDistance.Points[FromIndex].OutVal;
 		AbsolutePosition.Points[ToIndex].OutVal = FromMetadata->AbsolutePosition.Points[FromIndex].OutVal;
 		PointRotation.Points[ToIndex].OutVal = FromMetadata->PointRotation.Points[FromIndex].OutVal;
+
+		AutoSetTangents();
 	}
 }
 
@@ -216,6 +224,67 @@ void UCineSplineMetadata::Reset(int32 NumPoints)
 	FocusDistance.Points.Reset(NumPoints);
 	AbsolutePosition.Points.Reset(NumPoints);
 	PointRotation.Points.Reset(NumPoints);
+}
+
+void UCineSplineMetadata::AutoSetTangents()
+{
+	Modify();
+	FocalLength.AutoSetTangents(0.0f, false);
+	Aperture.AutoSetTangents(0.0f, false);
+	FocusDistance.AutoSetTangents(0.0f, false);
+	PointRotation.AutoSetTangents(0.0f, false);
+}
+
+void UCineSplineMetadata::SetTangentType(int32 Index, ECineSplineMetadataTangentType TangentType)
+{
+	check(Index < FocalLength.Points.Num());
+	check(Index >= 0);
+
+	EInterpCurveMode Mode = ConvertCineSplineMetadataTangentTypeToInterpCurveMode(TangentType);
+	if (Mode != CIM_Unknown)
+	{
+		Modify();
+		FocalLength.Points[Index].InterpMode = Mode;
+		Aperture.Points[Index].InterpMode = Mode;
+		FocusDistance.Points[Index].InterpMode = Mode;
+		PointRotation.Points[Index].InterpMode = Mode;
+	}
+}
+
+EInterpCurveMode ConvertCineSplineMetadataTangentTypeToInterpCurveMode(ECineSplineMetadataTangentType MetadataTangentType)
+{
+	switch (MetadataTangentType)
+	{
+		case ECineSplineMetadataTangentType::Linear:
+			return CIM_Linear;
+		case ECineSplineMetadataTangentType::Curve:
+			return CIM_CurveAuto;
+		case ECineSplineMetadataTangentType::Constant:
+			return CIM_Constant;
+		case ECineSplineMetadataTangentType::CurveClamped:
+			return CIM_CurveAutoClamped;
+
+		default:
+			return CIM_Unknown;
+	}
+}
+
+ECineSplineMetadataTangentType ConvertInterpCurveModeToCineSplineMetadataTangentType(EInterpCurveMode InterpCurveMode)
+{
+	switch (InterpCurveMode)
+	{
+		case CIM_Linear:
+			return ECineSplineMetadataTangentType::Linear;
+		case CIM_CurveAuto:
+			return ECineSplineMetadataTangentType::Curve;
+		case CIM_Constant:
+			return ECineSplineMetadataTangentType::Constant;
+		case CIM_CurveAutoClamped:
+			return ECineSplineMetadataTangentType::CurveClamped;
+
+		default:
+			return ECineSplineMetadataTangentType::Linear;
+	}
 }
 
 #if WITH_EDITORONLY_DATA
@@ -254,3 +323,41 @@ void UCineSplineMetadata::Fixup(int32 NumPoints, USplineComponent* SplineComp)
 	FixupCurve(PointRotation, Defaults.DefaultPointRotation, NumPoints);
 #endif
 }
+
+#if WITH_EDITOR
+void UCineSplineMetadata::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	const FProperty* TouchedProperty = PropertyChangedEvent.Property;
+	const FName TouchedName = TouchedProperty ? TouchedProperty->GetFName() : NAME_None;
+
+	static const FName AbsolutePositionName = GET_MEMBER_NAME_CHECKED(UCineSplineMetadata, AbsolutePosition);
+	static const FName FocalLengthName      = GET_MEMBER_NAME_CHECKED(UCineSplineMetadata, FocalLength);
+	static const FName ApertureName         = GET_MEMBER_NAME_CHECKED(UCineSplineMetadata, Aperture);
+	static const FName FocusDistanceName    = GET_MEMBER_NAME_CHECKED(UCineSplineMetadata, FocusDistance);
+	static const FName PointRotationName    = GET_MEMBER_NAME_CHECKED(UCineSplineMetadata, PointRotation);
+	static const FName SplineCurvesName     = GET_MEMBER_NAME_CHECKED(USplineComponent, SplineCurves);
+
+	const bool bNeedsFixup =
+		TouchedProperty == nullptr ||
+		TouchedName == AbsolutePositionName ||
+		TouchedName == FocalLengthName ||
+		TouchedName == ApertureName ||
+		TouchedName == FocusDistanceName ||
+		TouchedName == PointRotationName ||
+		TouchedName == SplineCurvesName;
+
+	if (bNeedsFixup)
+	{
+		if (UCineSplineComponent* OwningSpline = GetTypedOuter<UCineSplineComponent>())
+		{
+			const int32 NumOfPoints = OwningSpline->GetNumberOfSplinePoints();
+			if (NumOfPoints > 0)
+			{
+				Fixup(NumOfPoints, OwningSpline);
+			}
+		}
+	}
+}
+#endif

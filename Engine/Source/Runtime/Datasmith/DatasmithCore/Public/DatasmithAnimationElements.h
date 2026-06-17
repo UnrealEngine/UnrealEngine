@@ -26,7 +26,7 @@ public:
 class IDatasmithTransformAnimationElement : public IDatasmithBaseAnimationElement
 {
 public:
-	virtual ~IDatasmithTransformAnimationElement() {}
+	virtual ~IDatasmithTransformAnimationElement() = default;
 
 	/** Add a frame of the given transform type to the animation */
 	virtual void AddFrame(EDatasmithTransformType TransformType, const FDatasmithTransformFrameInfo& FrameInfo) = 0;
@@ -57,7 +57,7 @@ public:
 class IDatasmithVisibilityAnimationElement : public IDatasmithBaseAnimationElement
 {
 public:
-	virtual ~IDatasmithVisibilityAnimationElement() {}
+	virtual ~IDatasmithVisibilityAnimationElement() = default;
 
 	/** Add a frame to the animation */
 	virtual void AddFrame(const FDatasmithVisibilityFrameInfo& FrameInfo) = 0;
@@ -88,7 +88,7 @@ public:
 class IDatasmithSubsequenceAnimationElement : public IDatasmithBaseAnimationElement
 {
 public:
-	virtual ~IDatasmithSubsequenceAnimationElement() {}
+	virtual ~IDatasmithSubsequenceAnimationElement() = default;
 
 	/** Get the frame where the subsequence starts */
 	virtual FFrameNumber GetStartTime() const = 0;
@@ -119,7 +119,7 @@ public:
 class IDatasmithLevelSequenceElement : public IDatasmithElement
 {
 public:
-	virtual ~IDatasmithLevelSequenceElement() {}
+	virtual ~IDatasmithLevelSequenceElement() = default;
 
 	/** Get the output filename, it can be absolute or relative to the scene file */
 	virtual const TCHAR* GetFile() const = 0;

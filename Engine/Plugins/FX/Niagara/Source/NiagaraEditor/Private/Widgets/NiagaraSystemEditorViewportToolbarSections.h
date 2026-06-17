@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -9,11 +9,6 @@ class SNiagaraSystemViewport;
 
 namespace UE::NiagaraSystemEditor
 {
-FToolMenuEntry CreateShowSubmenu();
-void FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewportStatsToggle = true);
-
-TSharedRef<SWidget> CreateMotionMenuWidget(const TSharedRef<SNiagaraSystemViewport>& InNiagaraSystemEditorViewport);
-void FillSettingsSubmenu(UToolMenu* InMenu);
-void AddMotionSettingsToSection(FToolMenuSection& InSection);
-void ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName);
+	extern FToolMenuEntry CreateShowSubmenu();
+	extern void ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName);
 }

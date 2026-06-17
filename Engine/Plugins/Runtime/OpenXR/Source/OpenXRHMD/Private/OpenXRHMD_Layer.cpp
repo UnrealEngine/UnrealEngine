@@ -66,13 +66,18 @@ TArray<FXrCompositionLayerUnion> FOpenXRLayer::CreateOpenXRLayer(FTransform InvT
 			CreateOpenXREquirectLayer(bIsStereo, bNoAlpha, PositionTransform, WorldToMeters, Space, Headers);
 		}
 	}
+	else if (Desc.HasShape<FCubemapLayer>())
+	{
+		CreateOpenXRCubemapLayer(bIsStereo, bNoAlpha, PositionTransform, WorldToMeters, Space, Headers);
+	}
 
 	return Headers;
 }
 
 void FOpenXRLayer::ApplyCompositionDepthTestLayer(TArray<FXrCompositionLayerUnion>& Headers, EOpenXRLayerCreationFlags LayerCreationFlags, TArray<XrCompositionLayerDepthTestFB>& InCompositionDepthTestLayers) const
 {
-	const bool bUseDepthTest = EnumHasAllFlags((IStereoLayers::ELayerFlags)Desc.Flags, IStereoLayers::LAYER_FLAG_SUPPORT_DEPTH) &&
+	const bool bUseDepthTest = 
+		EnumHasAllFlags((IStereoLayers::ELayerFlags)Desc.Flags, IStereoLayers::LAYER_FLAG_SUPPORT_DEPTH) &&
 		EnumHasAllFlags(LayerCreationFlags, EOpenXRLayerCreationFlags::DepthTestSupported);
 
 	if (bUseDepthTest)
@@ -90,11 +95,17 @@ void FOpenXRLayer::ApplyCompositionDepthTestLayer(TArray<FXrCompositionLayerUnio
 	}
 }
 
+int32 FOpenXRLayer::GetNumHeaders() const
+{
+	const bool bHasRightEye = RightEye.Swapchain.IsValid(); 
+	const bool bHasLeftEye = LeftEye.Swapchain.IsValid(); 
+	return bHasRightEye && bHasLeftEye ? 2 : bHasRightEye || bHasLeftEye ? 1 : 0;
+}
+
 void FOpenXRLayer::CreateOpenXRCylinderLayer(bool bIsStereo, bool bNoAlpha, FTransform PositionTransform, float WorldToMeters, XrSpace Space, TArray<FXrCompositionLayerUnion>& Headers) const
 {
 	XrCompositionLayerCylinderKHR Cylinder = { XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR, /*next*/ nullptr };
-	Cylinder.layerFlags = bNoAlpha ? 0 : XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT |
-		XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+	Cylinder.layerFlags = bNoAlpha ? 0 : XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT | XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
 	Cylinder.space = Space;
 	Cylinder.subImage.imageArrayIndex = 0;
 	Cylinder.pose = ToXrPose(Desc.Transform * PositionTransform, WorldToMeters);
@@ -179,10 +190,14 @@ void FOpenXRLayer::CreateOpenXREquirect2Layer(bool bIsStereo, bool bNoAlpha, FTr
 	const FEquirectLayer& EquirectProps = Desc.GetShape<FEquirectLayer>();
 
 	XrCompositionLayerEquirect2KHR Equirect2 = { XR_TYPE_COMPOSITION_LAYER_EQUIRECT2_KHR, nullptr };
-	Equirect2.layerFlags = bNoAlpha ? 0 : XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT |
-		XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+	Equirect2.layerFlags = 
+		bNoAlpha ? 
+		0 :
+		XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT | XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+	
 	Equirect2.space = Space;
 	Equirect2.subImage.imageArrayIndex = 0;
+	Equirect2.radius = FMath::Abs(EquirectProps.Radius / WorldToMeters);
 	FXrCompositionLayerUnion LayerUnion;
 
 	if (RightEye.Swapchain.IsValid())
@@ -258,6 +273,33 @@ void FOpenXRLayer::CreateOpenXREquirectLayer(bool bIsStereo, bool bNoAlpha, FTra
 		LayerUnion.Equirect.subImage.swapchain = static_cast<FOpenXRSwapchain*>(LeftEye.Swapchain.Get())->GetHandle();
 		LayerUnion.Equirect.scale = ToXrVector2f(EquirectProps.LeftScale);
 		LayerUnion.Equirect.bias = ToXrVector2f(EquirectProps.LeftBias);
+		Headers.Add(LayerUnion);
+	}
+}
+
+void FOpenXRLayer::CreateOpenXRCubemapLayer(bool bIsStereo, bool bNoAlpha, FTransform PositionTransform, float WorldToMeters, XrSpace Space, TArray<FXrCompositionLayerUnion>& Headers) const
+{
+	XrCompositionLayerCubeKHR Cube = { XR_TYPE_COMPOSITION_LAYER_CUBE_KHR, nullptr };
+	Cube.layerFlags = bNoAlpha ? 0 : XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT | XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+	Cube.space = Space;
+	Cube.imageArrayIndex = 0;
+	Cube.orientation = ToXrPose(Desc.Transform * PositionTransform, WorldToMeters).orientation;
+
+	const FVector2D LayerComponentScaler(Desc.Transform.GetScale3D().Y, Desc.Transform.GetScale3D().Z);
+
+	FXrCompositionLayerUnion LayerUnion;
+	LayerUnion.Cube = Cube;
+
+	if (RightEye.Swapchain.IsValid())
+	{
+		LayerUnion.Cube.eyeVisibility = bIsStereo ? XR_EYE_VISIBILITY_RIGHT : XR_EYE_VISIBILITY_BOTH;
+		LayerUnion.Cube.swapchain = static_cast<FOpenXRSwapchain*>(RightEye.Swapchain.Get())->GetHandle();
+		Headers.Add(LayerUnion);
+	}
+	if (LeftEye.Swapchain.IsValid())
+	{
+		LayerUnion.Cube.eyeVisibility = XR_EYE_VISIBILITY_LEFT;
+		LayerUnion.Cube.swapchain = static_cast<FOpenXRSwapchain*>(LeftEye.Swapchain.Get())->GetHandle();
 		Headers.Add(LayerUnion);
 	}
 }

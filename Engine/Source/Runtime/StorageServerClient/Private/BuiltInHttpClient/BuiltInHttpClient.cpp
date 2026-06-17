@@ -2,6 +2,8 @@
 
 #include "BuiltInHttpClient.h"
 #include "StorageServerConnection.h"
+#include "HAL/PlatformProcess.h"
+#include "Math/UnrealMathUtility.h"
 
 #if !UE_BUILD_SHIPPING
 
@@ -46,6 +48,11 @@ FBuiltInHttpClient::FBuiltInHttpClient(TUniquePtr<IBuiltInHttpClientSocketPool> 
 {
 }
 
+void FBuiltInHttpClient::SetPersistentHeaders(TArrayView<const FAnsiString> InHeaders)
+{
+	PersistentHeaders = InHeaders;
+}
+
 IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 	FAnsiStringView Url,
 	EStorageServerContentType Accept,
@@ -80,15 +87,28 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 		HeaderBuffer
 			<< "Content-Type: " << GetMimeTypeString(PayloadContentType) << "\r\n";
 	}
+	for (const FAnsiString& Header : PersistentHeaders)
+	{
+		HeaderBuffer << Header << "\r\n";
+	}
 	HeaderBuffer << "\r\n";
 
 	IBuiltInHttpClientSocket* Socket = nullptr;
 
 	bool bSendOk = false;
 
-	const int32 AttemptCount = TimeoutSeconds <= 0.0f ? 10 : 1; 
+	const int32 AttemptCount = TimeoutSeconds <= 0.0f ? 10 : 1;
 	for (int32 Attempt = 0; Attempt < AttemptCount; Attempt++)
 	{
+		if (Attempt > 0)
+		{
+			// Bounded exponential backoff (10ms, 20ms, 40ms, ... capped at 500ms) so we
+			// don't hammer a server that briefly refused us due to a full accept backlog.
+			const int32 Shift = FMath::Min(Attempt - 1, 6);
+			const float BackoffSeconds = FMath::Min(0.5f, 0.01f * (float)(1 << Shift));
+			FPlatformProcess::Sleep(BackoffSeconds);
+		}
+
 		if ((Socket = SocketPool->AcquireSocket(TimeoutSeconds)) == nullptr)
 		{
 			continue;
@@ -108,10 +128,22 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 	{
 		if (bReportErrors)
 		{
-			UE_LOG(LogStorageServerConnection, Fatal, TEXT("Failed sending request to storage server."));
+			UE_LOGF(LogStorageServerConnection, Fatal, "Failed sending request to storage server.");
+		}
+		else
+		{
+			// Caller (e.g. HandshakeRequest) is responsible for retrying / reporting the
+			// outer failure. Log here at Display so a silent retry loop still tells you
+			// the request never reached the server - the typical signal that the peer
+			// closed or RST'd the socket between connect() and send().
+			UE_LOGF(LogStorageServerConnection, Display, "Send to storage server failed (peer likely closed the connection): %.*hs %.*hs", Verb.Len(), Verb.GetData(), Url.Len(), Url.GetData());
 		}
 
-		return {TIoStatusOr<FIoBuffer>(FIoStatus(EIoErrorCode::WriteError)), EStorageServerContentType::Unknown};
+		return IStorageServerHttpClient::FResult{
+			.IoStatus       = TIoStatusOr<FIoBuffer>(FIoStatus(EIoErrorCode::WriteError)),
+			.ContentType    = EStorageServerContentType::Unknown,
+			.HttpStatusCode = 0
+		};
 	}
 
 	bool bRecvOk = true;
@@ -121,10 +153,10 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 	{
 		for (;;)
 		{
-			uint64 BytesRead;
+			uint64 BytesRead = 0;
 			Socket->Recv(ReadResponseLineBuffer, 1024, BytesRead, ESocketReceiveFlags::Peek);
 			FAnsiStringView ResponseView(reinterpret_cast<const ANSICHAR*>(ReadResponseLineBuffer), BytesRead);
-			int32 LineEndIndex;
+			int32 LineEndIndex = 0;
 			if (ResponseView.FindChar('\r', LineEndIndex) && BytesRead >= LineEndIndex + 2)
 			{
 				check(ResponseView[LineEndIndex + 1] == '\n');
@@ -195,13 +227,28 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 
 	if (bIsOk)
 	{
-		return {TIoStatusOr<FIoBuffer>(MoveTemp(ResponsePayload.GetValue())), ContentType};
+		return IStorageServerHttpClient::FResult{
+			.IoStatus       = TIoStatusOr<FIoBuffer>(MoveTemp(ResponsePayload.GetValue())),
+			.ContentType    = ContentType,
+			.HttpStatusCode = StatusCode
+		};
 	}
 	else
 	{
-		FString ErrorMessage = bHasResponsePayload ? FString::ConstructFromPtrSize(ANSI_TO_TCHAR(reinterpret_cast<ANSICHAR*>(ResponsePayload->GetData())), ResponsePayload->GetSize()) : TEXT("Unknown error");
+		FString ErrorMessage = bHasResponsePayload ? FString::ConstructFromPtrSize(reinterpret_cast<const ANSICHAR*>(ResponsePayload->GetData()), ResponsePayload->GetSize()) : TEXT("Unknown error");
 
-		return {TIoStatusOr<FIoBuffer>(FIoStatus(ErrorCode, ErrorMessage)), ContentType};
+		// Log every non-2xx so silent-retry callers (e.g. HandshakeRequest) and callers
+		// that surface the error themselves both leave a record of the HTTP status and
+		// the server-supplied error body. Pairs with the "Send to storage server failed"
+		// log above to disambiguate "server closed the socket" from "server returned
+		// HTTP error" at the cost of one extra Display line per failed request.
+		UE_LOGF(LogStorageServerConnection, Display, "Storage server returned HTTP %d for %.*hs: %ls", StatusCode, Url.Len(), Url.GetData(), *ErrorMessage);
+
+		return IStorageServerHttpClient::FResult{
+			.IoStatus       = TIoStatusOr<FIoBuffer>(FIoStatus(ErrorCode, ErrorMessage)),
+			.ContentType    = ContentType,
+			.HttpStatusCode = StatusCode
+		};
 	}
 }
 

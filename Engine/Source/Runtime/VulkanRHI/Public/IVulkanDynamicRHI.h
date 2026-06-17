@@ -10,6 +10,7 @@ struct FVulkanRHIAllocationInfo
 	VkDeviceMemory Handle{};
 	uint64 Offset{};
 	uint64 Size{};
+	VkMemoryPropertyFlags Flags{};
 };
 
 struct FVulkanRHIImageViewInfo
@@ -30,10 +31,80 @@ struct FVulkanRHIExternalImageDeleteCallbackInfo
 	void (*Function)(void* UserData) = nullptr;
 };
 
+
+// Base class used for external code (such as plugins) to enable extensions in the Vulkan RHI. The lifetime is managed through the use of TSharedRef.
+// Basic usage:  Using this as a base class, pass in the ExtensionName and overload GetFeaturesStruct() to return the extension specific features struct.
+// IMPORTANT:    Make sure the feature struct has its sType correctly set and pNext to NULL.
+// 
+// Example to enable VK_EXT_memory_decompression:
+// class FDeviceExtensionMemoryDecompression : public FVulkanRHIExternalDeviceExtensionBase
+// {
+//    FDeviceExtensionMemoryDecompression() : FVulkanRHIExternalDeviceExtensionBase(VK_EXT_MEMORY_DECOMPRESSION_EXTENSION_NAME)
+//    {
+//        ZeroVulkanStruct(Features, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_DECOMPRESSION_FEATURES_EXT);
+//    }
+//    virtual VkBaseOutStructure* GetFeaturesStruct() final override
+//    {
+//       return reinterpret_cast<VkBaseOutStructure*>(&Features);
+//    }
+//    VkPhysicalDeviceMemoryDecompressionFeaturesEXT Features;
+// }
+// 
+// - If properties are needed, overload GetPropertiesStruct() to return the extension specific properties struct (with sType and pNext initialized).
+// - FeaturesCallback() / PropertiesCallback() are called after those property structures are filled.  
+// - If inspection of the features and/or properties reveals the extension should not be loaded, the callbacks should return false.
+// - If the extension is already handled by the engine or loaded by another plugin, DuplicateCallback() will be called.
+class FVulkanRHIExternalDeviceExtensionBase : public TSharedFromThis<FVulkanRHIExternalDeviceExtensionBase>
+{
+public:
+	FVulkanRHIExternalDeviceExtensionBase(const ANSICHAR* InExtensionName) : ExtensionName(InExtensionName) {}
+	virtual ~FVulkanRHIExternalDeviceExtensionBase() {}
+
+	// Returns a pointer to the extension's feature structure
+	virtual VkBaseOutStructure* GetFeaturesStruct() { return nullptr; }
+
+	// Callback when the features structure has been filled.  Return true if the features meet your requirements.
+	virtual bool FeaturesCallback() { return true;  }
+
+	// Pointer to the extension's properties structure
+	virtual VkBaseOutStructure* GetPropertiesStruct() { return nullptr;  }
+
+	// Callback when the properties structure has been filled.  Return true if the properties meet your requirements.
+	virtual bool PropertiesCallback() { return true; }
+
+	// Callback if the extension is found to be a duplicate (already loaded by the engine or other plugin).
+	virtual void DuplicateCallback() {}
+
+	// Name of the extension to be loaded
+	const FAnsiString ExtensionName;
+};
+
 enum class EVulkanRHIRunOnQueueType
 {
 	Graphics = 0,
 	Transfer,
+};
+
+// Patch allocations into the engine's allocators
+class IVulkanMemoryAllocator
+{
+public:
+	typedef void* AllocHandle;
+
+	virtual ~IVulkanMemoryAllocator() {}
+
+	virtual VkResult AllocateImageMemory(VkImage Image, VkMemoryPropertyFlags Flags, bool bForceDedicatedAllocation, AllocHandle* OutAllocHandle) = 0;
+	virtual VkResult AllocateBufferMemory(VkBuffer Buffer, VkMemoryPropertyFlags Flags, bool bForceDedicatedAllocation, AllocHandle* OutAllocHandle) = 0;
+	virtual void FreeMemory(const AllocHandle&) = 0;
+	virtual FVulkanRHIAllocationInfo GetAllocInfo(const AllocHandle&) = 0;
+
+	virtual void* MapMemory(const AllocHandle&) = 0;
+	virtual void UnmapMemory(const AllocHandle&) = 0;
+
+	virtual void FlushMemory(const AllocHandle&, VkDeviceSize Offset, VkDeviceSize Size) = 0;
+	virtual void InvalidateMemory(const AllocHandle&, VkDeviceSize Offset, VkDeviceSize Size) = 0;
+
+	virtual FRHIMemoryStats GetMemoryStats() = 0;
 };
 
 struct IVulkanDynamicRHI : public FDynamicRHI
@@ -47,11 +118,24 @@ struct IVulkanDynamicRHI : public FDynamicRHI
 	virtual VkPhysicalDevice RHIGetVkPhysicalDevice() const = 0;
 	virtual const VkAllocationCallbacks* RHIGetVkAllocationCallbacks() = 0;
 
+	virtual IVulkanMemoryAllocator* RHIGetVulkanMemoryAllocator() = 0;
+
 	virtual VkQueue          RHIGetGraphicsVkQueue() const = 0;
 	virtual uint32           RHIGetGraphicsQueueIndex() const = 0;
 	virtual uint32           RHIGetGraphicsQueueFamilyIndex() const = 0;
 
-	virtual VkCommandBuffer  RHIGetActiveVkCommandBuffer() = 0;
+	UE_DEPRECATED(5.8, "RHIGetActiveVkCommandBuffer is deprecated, and dangerous because it is incompatible with parallel translation. Use RHIGetVkCommandBuffer(FRHICommandListBase&).")
+	VkCommandBuffer RHIGetActiveVkCommandBuffer()
+	{
+		checkNoEntry();
+		return {};
+	}
+
+	//
+	// Returns the command buffer for the currently active pipeline on the given RHI command list.
+	// Can only be called on executing command lists (i.e. ExecutingCmdList.IsBottomOfPipe() must be true),
+	// 
+	virtual VkCommandBuffer  RHIGetVkCommandBuffer(FRHICommandListBase& ExecutingCmdList) const = 0;
 
 	virtual uint64           RHIGetGraphicsAdapterLUID(VkPhysicalDevice InPhysicalDevice) const = 0;
 	virtual bool             RHIDoesAdapterMatchDevice(const void* InAdapterId) const = 0;
@@ -64,6 +148,8 @@ struct IVulkanDynamicRHI : public FDynamicRHI
 	virtual void*            RHIGetVkInstanceGlobalProcAddr(const char* InName) const = 0;
 	virtual VkFormat         RHIGetSwapChainVkFormat(EPixelFormat InFormat) const = 0;
 	virtual bool             RHISupportsEXTFragmentDensityMap2() const = 0;
+
+	virtual void 			 RHISetFDMOffsets(const FVector2f GazePoint[2], FIntPoint FramebufferSize) = 0;
 
 	virtual TArray<VkExtensionProperties> RHIGetAllInstanceExtensions() const = 0;
 	virtual TArray<VkExtensionProperties> RHIGetAllDeviceExtensions(VkPhysicalDevice InPhysicalDevice) const = 0;
@@ -82,24 +168,30 @@ struct IVulkanDynamicRHI : public FDynamicRHI
 	virtual FVulkanRHIImageViewInfo  RHIGetImageViewInfo(FRHITexture* InTexture) const = 0;
 	virtual FVulkanRHIAllocationInfo RHIGetAllocationInfo(FRHIBuffer* InBuffer) const = 0;
 
-	virtual void           RHISetImageLayout(VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange) = 0;
-
-	UE_DEPRECATED(5.5, "Upload command buffers are deprecated. Use RHISetImageLayout().")
-	virtual void           RHISetUploadImageLayout(VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange) = 0;
-
 	virtual void           RHIFinishExternalComputeWork(VkCommandBuffer InCommandBuffer) = 0;
-	virtual void           RHIRegisterWork(uint32 NumPrimitives) = 0;
-	
-	UE_DEPRECATED(5.5, "Upload command buffers are deprecated.")
-	virtual void           RHISubmitUploadCommandBuffer() = 0;
-
 	virtual void           RHIVerifyResult(VkResult Result, const ANSICHAR* VkFuntion, const ANSICHAR* Filename, uint32 Line) = 0;
 
 	static VULKANRHI_API void AddEnabledInstanceExtensionsAndLayers(TArrayView<const ANSICHAR* const> InInstanceExtensions, TArrayView<const ANSICHAR* const> InInstanceLayers);
-	static VULKANRHI_API void AddEnabledDeviceExtensionsAndLayers(TArrayView<const ANSICHAR* const> InDeviceExtensions, TArrayView<const ANSICHAR* const> InDeviceLayers);
+	static void AddEnabledDeviceExtensionsAndLayers(TArrayView<const ANSICHAR* const> InDeviceExtensions, TArrayView<const ANSICHAR* const> InDeviceLayers)
+	{
+		TArray<TSharedRef<FVulkanRHIExternalDeviceExtensionBase>> DeviceExtensions;
+		DeviceExtensions.Reserve(InDeviceExtensions.Num());
+		for (const ANSICHAR* const ExtensionName : InDeviceExtensions)
+		{
+			DeviceExtensions.Add(MakeShared<FVulkanRHIExternalDeviceExtensionBase>(ExtensionName));
+		}
+		AddEnabledDeviceExtensionsAndLayers(DeviceExtensions, InDeviceLayers);
+	}
+	static VULKANRHI_API void AddEnabledDeviceExtensionsAndLayers(TArrayView<TSharedRef<FVulkanRHIExternalDeviceExtensionBase>> InDeviceExtensions, TArrayView<const ANSICHAR* const> InDeviceLayers);
+
 
 	// Runs code on SubmissionThread with access to VkQueue.  Useful for plugins. 
 	virtual void RHIRunOnQueue(EVulkanRHIRunOnQueueType QueueType, TFunction<void(VkQueue)>&& CodeToRun, bool bWaitForSubmission) = 0;
+
+	UE_DEPRECATED(5.8, "RHIRegisterWork is deprecated, and there is no replacement. Remove calls to this function.")
+	void RHIRegisterWork(uint32 NumPrimitives)
+	{
+	}
 };
 
 inline IVulkanDynamicRHI* GetIVulkanDynamicRHI()

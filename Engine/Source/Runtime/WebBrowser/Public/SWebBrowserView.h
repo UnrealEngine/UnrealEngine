@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Input/DragAndDrop.h"
 #include "Input/PopupMethodReply.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/SCompoundWidget.h"
@@ -59,6 +60,7 @@ public:
 		, _PopupMenuMethod(TOptional<EPopupMethod>())
 		, _ContextSettings()
 		, _AltRetryDomains(TArray<FString>())
+		, _EnablePaymentRequest(false)
 		, _ViewportSize(FVector2D::ZeroVector)
 	{ }
 
@@ -70,6 +72,9 @@ public:
 
 		/** Optional string to load contents as a web page. */
 		SLATE_ARGUMENT(TOptional<FString>, ContentsToLoad)
+
+		/** Custom Application part of the user agent for HTTP requests. If not set, WebBrowserInitSettings.ProductVersion will be used. */
+		SLATE_ARGUMENT(TOptional<FString>, UserAgentApplication)
 
 		/** Whether to show an error message in case of loading errors. */
 		SLATE_ARGUMENT(bool, ShowErrorMessage)
@@ -97,6 +102,9 @@ public:
 
 		/** Domains to retry if original domain cannot connect. */
 		SLATE_ARGUMENT(TArray<FString>, AltRetryDomains)
+
+		/** Opt in the W3C PaymentRequest API for this browser. */
+		SLATE_ARGUMENT(bool, EnablePaymentRequest)
 
 		/** Desired size of the web browser viewport. */
 		SLATE_ATTRIBUTE(FVector2D, ViewportSize);
@@ -172,6 +180,11 @@ public:
 	virtual bool SupportsKeyboardFocus() const override {return true;}
 
 	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
+
+	WEBBROWSER_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	WEBBROWSER_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	WEBBROWSER_API virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	WEBBROWSER_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
 	/**
 	 * Construct the widget.
@@ -378,7 +391,6 @@ private:
 	WEBBROWSER_API bool HandleDrag(const FPointerEvent& MouseEvent);
 	WEBBROWSER_API void HandleConsoleMessage(const FString& Message, const FString& Source, int32 Line, EWebBrowserConsoleLogSeverity Serverity);
 
-	WEBBROWSER_API TOptional<FSlateRenderTransform> GetPopupRenderTransform() const;
 private:
 
 	/** Interface for dealing with a web browser window. */

@@ -63,15 +63,25 @@ public:
 	 * Allocate the transient preset used by the take recorder.
 	 */
 	static UE_API UTakePreset* AllocateTransientPreset(UTakePreset* TemplatePreset);
+
+	/**
+	 * Static multicast delegate fired by AllocateTransientPreset when it creates a new transient pending take.
+	 */
+	static UE_API FSimpleMulticastDelegate& OnTakePresetAllocated();
+
 private:
 
+#if WITH_EDITOR
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+#endif // WITH_EDITOR
 
 	/** Instanced level sequence template that is used to define a starting point for a new take recording */
 	UPROPERTY(Instanced)
 	TObjectPtr<ULevelSequence> LevelSequence;
 
 	FSimpleMulticastDelegate OnLevelSequenceChangedEvent;
+
+	static FSimpleMulticastDelegate OnTakePresetAllocatedDelegate;
 };
 
 #undef UE_API

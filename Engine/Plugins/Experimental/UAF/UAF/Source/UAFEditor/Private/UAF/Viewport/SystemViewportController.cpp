@@ -14,7 +14,7 @@ namespace UE::UAF::Editor
 {
 	void FSystemViewportController::OnEnter(const FViewportContext& InViewportContext)
 	{
-		UAnimNextModule* System = Cast<UAnimNextModule>(InViewportContext.OutlinerObject);
+		UUAFSystem* System = Cast<UUAFSystem>(InViewportContext.OutlinerObject);
 		UUAFViewportSceneDescription* UAFViewportSceneDescription = CastChecked<UUAFViewportSceneDescription>(InViewportContext.SceneDescription);
 		
 		const TObjectPtr<UWorld> PreviewWorld = InViewportContext.PreviewScene->GetWorld();
@@ -31,9 +31,9 @@ namespace UE::UAF::Editor
 
 				SkeletalMeshComponent->SetSkeletalMesh(InSkeletalMesh);
 
-				UAnimNextComponent* UAFComponent = NewObject<UAnimNextComponent>(PreviewActor);
+				UUAFComponent* UAFComponent = NewObject<UUAFComponent>(PreviewActor);
 				PreviewActor->AddInstanceComponent(UAFComponent);
-				UAFComponent->SetModule(System);
+				UAFComponent->SetAssetFromObject(System);
 				UAFComponent->RegisterComponent();
 				UAFComponent->InitializeComponent();
 			
@@ -63,13 +63,22 @@ namespace UE::UAF::Editor
 		}
 	}
 	
-	void FSystemViewportController::OnExit()
+	void FSystemViewportController::OnExit(FAdvancedPreviewScene* PreviewScene)
 	{
 		for (AActor* PreviewActor : PreviewActors)
 		{
-			PreviewActor->Destroy();
-			PreviewActor = nullptr;
+			if (PreviewActor)
+			{
+				if (PreviewScene && PreviewActor->GetRootComponent())
+				{
+					PreviewScene->RemoveComponent(PreviewActor->GetRootComponent());
+				}
+			
+				PreviewActor->Destroy();
+				PreviewActor = nullptr;
+			}
 		}
+		
 		
 		PreviewActors.Empty();
 	}

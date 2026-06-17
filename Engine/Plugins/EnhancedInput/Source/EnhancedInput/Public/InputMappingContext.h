@@ -171,6 +171,9 @@ public:
 	 * @return The registration tracking mode that this IMC is using. 
 	 */
 	EMappingContextRegistrationTrackingMode GetRegistrationTrackingMode() const { return RegistrationTrackingMode; }
+
+	/** @return The input mode filter options set on this mapping context. */
+	EMappingContextInputModeFilterOptions GetInputModeFilterOptions() const { return InputModeFilterOptions; }
 	
 	// Localized context descriptor
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Description", DisplayName = "Description")

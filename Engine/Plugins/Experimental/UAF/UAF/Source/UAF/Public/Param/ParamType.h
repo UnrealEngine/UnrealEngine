@@ -50,11 +50,9 @@ namespace UE::UAF::Private
 }
 
 /**
- * Representation of a parameter's type. Serializable, but fairly heavyweight to pass around and compare.
- * Faster comparisons and other operations can be performed on UE::UAF::FParamTypeHandle, but they cannot be
- * serialized as they are not stable across runs.
+ * Representation of a UAF variable's type.
  */
-USTRUCT()
+USTRUCT(BlueprintType, DisplayName = "UAF Variable Type")
 struct FAnimNextParamType
 {
 public:

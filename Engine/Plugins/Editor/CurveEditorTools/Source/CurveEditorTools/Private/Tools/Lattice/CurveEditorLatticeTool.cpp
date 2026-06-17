@@ -7,6 +7,7 @@
 #include "CurveEditorToolCommands.h"
 #include "Drag/LatticeDragOp_MoveControlPoints.h"
 #include "Editor.h"
+#include "LatticePointMetaData.h"
 #include "Editor/TransBuffer.h"
 #include "Internationalization/Text.h"
 #include "Mirror/LatticeEdgeTangentMirrorOp.h"
@@ -291,29 +292,6 @@ void FCurveEditorLatticeTool::AddReferencedObjects(FReferenceCollector& Collecto
 	Collector.AddReferencedObject(UndoObject);
 }
 
-FCurveEditorLatticeTool::FLatticeDeformerState::FLatticeDeformerState(const FLatticeBounds& Lattice, const TSharedRef<FCurveEditor>& InCurveEditor)
-	: ControlPointToCurveSpace(
-		TransformRectBetweenSpaces(Lattice.MinValues, Lattice.MaxValues, Lattice.MinValuesCurveSpace, Lattice.MaxValuesCurveSpace)
-		)
-	, GlobalDeformer(1, 1, Lattice.MinValues, Lattice.MaxValues)
-	, PerCurveData(BuildPerLatticeData(Lattice, *InCurveEditor))
-	, CurveChangeListener(CurveEditor::FCurveChangeListener::MakeForAllCurves(InCurveEditor))
-	, PanelRebuildListener(InCurveEditor)
-{}
-	
-TArray<FVector2D> FCurveEditorLatticeTool::FLatticeDeformerState::TransformControlPointsToCurveSpace() const
-{
-	const TConstArrayView<FVector2D> ControlPoints = GlobalDeformer.GetControlPoints();
-	TArray<FVector2D> Result;
-	Result.Reserve(ControlPoints.Num());
-	Algo::Transform(ControlPoints, Result, [this](const FVector2D& ControlPoint)
-	{
-		const FVector2D Transformed = ControlPointToCurveSpace.TransformPoint(ControlPoint);
-		return Transformed;
-	});
-	return Result;
-}
-
 void FCurveEditorLatticeTool::UpdateDeformerBounds(const TSharedRef<FCurveEditor>& InCurveEditor)
 {
 	if (LatticeDeformerState.IsSet())
@@ -494,7 +472,7 @@ void FCurveEditorLatticeTool::StartDragDrop(const FGeometry& InViewContainerGeom
 	}
 }
 	
-TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateDragDrop(
+TOptional<FDragOpData> FCurveEditorLatticeTool::CreateDragDrop(
 	const FLatticeBounds& InBounds, const FLatticeHoverState& InHoverState
 	)
 {
@@ -514,7 +492,7 @@ TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateD
 	return {};
 }
 
-TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Point(
+TOptional<FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Point(
 	const FLatticeBounds& InBounds, const int32 InControlPointIndex
 	)
 {
@@ -524,10 +502,10 @@ TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateD
 	const auto MakeDelegate = [this, InControlPointIndex](EPropertyChangeType::Type ChangeType)
 	{
 		return FHandleMovedPoints::CreateLambda(
-			[this, InControlPointIndex, ChangeType](const TConstArrayView<FVector2D>& InNewControlPointPositions)
+			[this, InControlPointIndex, ChangeType](const TConstArrayView<FVector2D>& InNewControlPointPositions, EKeyMoveMode InSnapMode)
 			{
 				const int32 Indices[1] { InControlPointIndex };
-				HandleDragPoints(&FCurveEditorLatticeTool::OnMoveControlPoint,Indices, InNewControlPointPositions, ChangeType);
+				HandleDragPoints(&FCurveEditorLatticeTool::OnMoveControlPoint,Indices, InNewControlPointPositions, ChangeType, InSnapMode);
 				GetGlobalDeformer().UpdateControlPoints(Indices, InNewControlPointPositions, [](auto, auto){});
 
 				// When the drag is finished, save where the lattice is so its shape can be transacted correctly.
@@ -566,7 +544,7 @@ TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateD
 	return DragDrop;
 }
 
-TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Edge(
+TOptional<FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Edge(
 	const FLatticeBounds& InBounds, int32 InEdgeIndex
 	)
 {
@@ -576,10 +554,10 @@ TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateD
 	const auto MakeDelegate = [this, EdgeIndices](EPropertyChangeType::Type ChangeType)
 	{
 		return FHandleMovedPoints::CreateLambda(
-			[this, EdgeIndices, ChangeType](const TConstArrayView<FVector2D>& InNewControlPointPositions)
+			[this, EdgeIndices, ChangeType](const TConstArrayView<FVector2D>& InNewControlPointPositions, EKeyMoveMode InSnapMode)
 			{
 				const int32 Indices[2]{ EdgeIndices.Start, EdgeIndices.End };
-				HandleDragPoints(&FCurveEditorLatticeTool::OnMoveEdge, Indices, InNewControlPointPositions, ChangeType);
+				HandleDragPoints(&FCurveEditorLatticeTool::OnMoveEdge, Indices, InNewControlPointPositions, ChangeType, InSnapMode);
 				GetGlobalDeformer().UpdateControlPoints(Indices, InNewControlPointPositions, [](auto, auto){});
 
 				// When the drag is finished, save where the lattice is so its shape can be transacted correctly.
@@ -619,7 +597,7 @@ TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateD
 	return DragDrop;
 }
 
-TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Cell(
+TOptional<FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Cell(
 	const FLatticeBounds& InBounds, int32 InCellIndex
 	)
 {
@@ -630,10 +608,10 @@ TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateD
 	const auto MakeDelegate = [this, CellIndices](EPropertyChangeType::Type ChangeType)
 	{
 		return FHandleMovedPoints::CreateLambda(
-			[this, CellIndices, ChangeType](const TConstArrayView<FVector2D>& InNewControlPointPositions)
+			[this, CellIndices, ChangeType](const TConstArrayView<FVector2D>& InNewControlPointPositions, EKeyMoveMode InSnapMode)
 			{
 				const int32 Indices[4]{ CellIndices.TopLeft, CellIndices.TopRight, CellIndices.BottomRight, CellIndices.BottomLeft };
-				HandleDragPoints(&FCurveEditorLatticeTool::OnSetControlPoints, Indices, InNewControlPointPositions, ChangeType);
+				HandleDragPoints(&FCurveEditorLatticeTool::OnSetControlPoints, Indices, InNewControlPointPositions, ChangeType, InSnapMode);
 				GetGlobalDeformer().UpdateControlPoints(Indices, InNewControlPointPositions, [](auto, auto){});
 				
 				// When the drag is finished, save where the lattice is so its shape can be transacted correctly.
@@ -661,8 +639,9 @@ TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateD
 }
 
 void FCurveEditorLatticeTool::HandleDragPoints(
-	FMovePointsSignature InMovePointsCallback, TConstArrayView<int32> InVertexIndices,
-	TConstArrayView<FVector2D> InNewControlPoints, EPropertyChangeType::Type InChangeType
+	FMovePointsSignature InMovePointsCallback,
+	TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPoints,
+	EPropertyChangeType::Type InChangeType, EKeyMoveMode InSnapMode
 	)
 {
 	const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin();
@@ -691,7 +670,7 @@ void FCurveEditorLatticeTool::HandleDragPoints(
 		const TArray<FVector2D> CurveRelativeControlPoints = TransformPoints(Pair.Value.GlobalDeformerToCurveDeformer, InNewControlPoints);
 		
 		FPerCurveDeformer2D& PerCurveDeformer = Pair.Value.CurveDeformer;
-		(this->*InMovePointsCallback)(PerCurveDeformer, *CurveModel, InVertexIndices, CurveRelativeControlPoints, InChangeType);
+		(this->*InMovePointsCallback)(PerCurveDeformer, *CurveModel, InVertexIndices, CurveRelativeControlPoints, InChangeType, InSnapMode);
 	}
 }
 
@@ -744,7 +723,7 @@ void FCurveEditorLatticeTool::HandleMirrorGrid()
 void FCurveEditorLatticeTool::OnMoveControlPoint(
 	FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel,
 	TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions,
-	EPropertyChangeType::Type InChangeType
+	EPropertyChangeType::Type InChangeType, EKeyMoveMode InSnapMode
 	)
 {
 	check(InVertexIndices.Num() == 1 && InNewControlPointPositions.Num() == 1);
@@ -756,13 +735,13 @@ void FCurveEditorLatticeTool::OnMoveControlPoint(
 		MirrorOp->OnMovePoint(InNewControlPointPositions[0], *WeakCurveEditor.Pin());
 	}
 	
-	OnSetControlPoints(InDeformer, InCurveModel, InVertexIndices, InNewControlPointPositions, InChangeType);
+	OnSetControlPoints(InDeformer, InCurveModel, InVertexIndices, InNewControlPointPositions, InChangeType, InSnapMode);
 }
 
 void FCurveEditorLatticeTool::OnMoveEdge(
 	FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel,
 	TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions,
-	EPropertyChangeType::Type InChangeType
+	EPropertyChangeType::Type InChangeType, EKeyMoveMode InSnapMode
 	)
 {
 	check(InVertexIndices.Num() == 2 && InNewControlPointPositions.Num() == 2);
@@ -774,19 +753,19 @@ void FCurveEditorLatticeTool::OnMoveEdge(
 		MirrorOp->OnMoveEdge(InNewControlPointPositions, *WeakCurveEditor.Pin());
 	}
 
-	OnSetControlPoints(InDeformer, InCurveModel, InVertexIndices, InNewControlPointPositions, InChangeType);
+	OnSetControlPoints(InDeformer, InCurveModel, InVertexIndices, InNewControlPointPositions, InChangeType, InSnapMode);
 }
 
 void FCurveEditorLatticeTool::OnSetControlPoints(
 	FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel,
 	TConstArrayView<int32> InControlPointsToUpdate, TConstArrayView<FVector2D> InNewControlPoints,
-	EPropertyChangeType::Type InChangeType
+	EPropertyChangeType::Type InChangeType, EKeyMoveMode InSnapMode
 	)
 {
 	ensure(LatticeDeformerState->bIsModifyingCurves);
 	
 	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
-	const TOptional<FCurvePointSnapper> Snapper = CurveEditor ? FCurvePointSnapper::MakeSnapper(*CurveEditor) : TOptional<FCurvePointSnapper>{};
+	const TOptional<FCurvePointSnapper> Snapper = CurveEditor ? FCurvePointSnapper::MakeSnapper(*CurveEditor, InCurveModel.GetOrInitId()) : TOptional<FCurvePointSnapper>{};
 	if (!CurveEditor || !Snapper)
 	{
 		return;
@@ -803,12 +782,16 @@ void FCurveEditorLatticeTool::OnSetControlPoints(
 	Keys.Reserve(NumKeys);
 	
 	InDeformer.UpdateControlPoints(InControlPointsToUpdate, InNewControlPoints,
-		[&Snapper, &Handles, &Keys](const FKeyHandle& KeyHandle, const FVector2D& KeyPosition)
+		[InSnapMode, &Snapper, &Handles, &Keys](const FLatticePointMetaData& MetaData, const FVector2D& KeyPosition)
 		{
-			Handles.Add(KeyHandle);
-			Keys.Add(
-				Snapper->SnapKey(FKeyPosition{ KeyPosition.X, KeyPosition.Y })
-				);
+			Handles.Add(MetaData.KeyHandle);
+			const FKeyPosition& Original = MetaData.OriginalPosition;
+			const FKeyPosition Position
+			{
+				EnumHasAnyFlags(InSnapMode, EKeyMoveMode::IgnoreX) ? Original.InputValue : KeyPosition.X,
+				EnumHasAnyFlags(InSnapMode, EKeyMoveMode::IgnoreY) ? Original.OutputValue : KeyPosition.Y,
+			};
+			Keys.Add(Snapper->SnapKey(Position, InSnapMode));
 		});
 
 	// Some stats all with 9000 keys. Varying degree of changed keys, i.e. how far you move your mouse in quick succession.
@@ -856,7 +839,10 @@ void FCurveEditorLatticeTool::MirrorGrid(FPerCurveDeformer2D& InDeformer, FCurve
 		return;
 	}
 	
-	const TConstArrayView<FKeyHandle> Keys = InDeformer.GetCellMetaData(0);
+	TArray<FKeyHandle> Keys;
+	const TConstArrayView<FLatticePointMetaData> CellMetaData = InDeformer.GetCellMetaData(0);
+	Algo::Transform(CellMetaData, Keys, [](const FLatticePointMetaData& MetaData){ return MetaData.KeyHandle; });
+	
 	const auto[Min, Max] = CurveEditor::FindMinMaxHeight(Keys, InCurveModel);
 	const double Midpoint = Min + (Max - Min) * 0.5;
 	CurveEditor::MirrorTangents(Keys, *InCurveModel.GetId(), Min, Max, Midpoint, InCurveEditor);

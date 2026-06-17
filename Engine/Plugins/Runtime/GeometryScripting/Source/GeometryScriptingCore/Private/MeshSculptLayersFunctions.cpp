@@ -125,7 +125,7 @@ TArray<double> UGeometryScriptLibrary_MeshSculptLayersFunctions::GetSculptLayerW
 
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Error, TEXT("GetActiveSculptLayer: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Error, "GetActiveSculptLayer: TargetMesh is Null");
 		return Weights;
 	}
 
@@ -133,7 +133,7 @@ TArray<double> UGeometryScriptLibrary_MeshSculptLayersFunctions::GetSculptLayerW
 	{
 		if (!EditMesh.HasAttributes() || !EditMesh.Attributes()->NumSculptLayers())
 		{
-			UE_LOG(LogGeometry, Error, TEXT("GetActiveSculptLayer: TargetMesh does not have sculpt layers enabled"));
+			UE_LOGF(LogGeometry, Error, "GetActiveSculptLayer: TargetMesh does not have sculpt layers enabled");
 			return;
 		}
 		Weights = EditMesh.Attributes()->GetSculptLayers()->GetLayerWeights();
@@ -177,7 +177,7 @@ int32 UGeometryScriptLibrary_MeshSculptLayersFunctions::GetNumSculptLayers(const
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Error, TEXT("GetNumSculptLayers: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Error, "GetNumSculptLayers: TargetMesh is Null");
 		return -1;
 	}
 
@@ -186,7 +186,7 @@ int32 UGeometryScriptLibrary_MeshSculptLayersFunctions::GetNumSculptLayers(const
 	{
 		if (!EditMesh.HasAttributes())
 		{
-			UE_LOG(LogGeometry, Error, TEXT("GetNumSculptLayers: TargetMesh does not have attributes enabled"));
+			UE_LOGF(LogGeometry, Error, "GetNumSculptLayers: TargetMesh does not have attributes enabled");
 			return;
 		}
 		FoundLayerCount = EditMesh.Attributes()->NumSculptLayers();
@@ -198,7 +198,7 @@ int32 UGeometryScriptLibrary_MeshSculptLayersFunctions::GetActiveSculptLayer(con
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Error, TEXT("GetActiveSculptLayer: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Error, "GetActiveSculptLayer: TargetMesh is Null");
 		return INDEX_NONE;
 	}
 
@@ -207,7 +207,7 @@ int32 UGeometryScriptLibrary_MeshSculptLayersFunctions::GetActiveSculptLayer(con
 	{
 		if (!EditMesh.HasAttributes() || !EditMesh.Attributes()->NumSculptLayers())
 		{
-			UE_LOG(LogGeometry, Error, TEXT("GetActiveSculptLayer: TargetMesh does not have sculpt layers enabled"));
+			UE_LOGF(LogGeometry, Error, "GetActiveSculptLayer: TargetMesh does not have sculpt layers enabled");
 			return;
 		}
 		ActiveSculptLayer = EditMesh.Attributes()->GetSculptLayers()->GetActiveLayer();

@@ -68,6 +68,7 @@ private:
 
 		if (SelectedProfile.IsValid())
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (AllPlatforms)
 			{
 				TArray<ITargetPlatform*> Platforms = GetTargetPlatformManager()->GetTargetPlatforms();
@@ -81,6 +82,7 @@ private:
 			{
 				SelectedProfile->ClearCookedPlatforms();
 			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 

@@ -16,7 +16,7 @@ TEST_CASE("ThreadID")
 	
 	// Synchronisation primitive used to ensure all threads have obtained
 	// their ID before continuing on the main thread.
-	class FWaitGroup
+	class AUTORTFM_OPEN FWaitGroup
 	{
 	public:
 		// Constructor. Creates the WaitGroup with an the initial count.
@@ -61,7 +61,7 @@ TEST_CASE("ThreadID")
 	FWaitGroup WaitGroup{NumThreads};
 	for (size_t I = 0; I < 10; I++)
 	{
-		Threads[I] = std::thread([I, &WaitGroup, &ThreadIDs]
+		Threads[I] = std::thread([I, &WaitGroup, &ThreadIDs] AUTORTFM_OPEN
 		{
 			ThreadIDs[I] = AutoRTFM::FThreadID::GetCurrent();
 			WaitGroup.Done();

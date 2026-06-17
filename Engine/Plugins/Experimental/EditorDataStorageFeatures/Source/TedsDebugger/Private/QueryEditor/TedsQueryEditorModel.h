@@ -93,14 +93,22 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		
 		FTedsQueryEditorModel_ModelChanged& GetModelChangedDelegate() { return ModelChangedDelegate; }
 
-		// Separate event for hierarchy changes since those should not refresh the selected operators
-		FTedsQueryEditorModel_ModelChanged& OnHierarchyChanged() { return HierarchyChangedDelegate; }
+		// Fired when the table viewer widget needs to be rebuilt (hierarchy or row visibility settings changed)
+		FTedsQueryEditorModel_ModelChanged& OnTableViewerRefreshRequired() { return TableViewerRefreshRequiredDelegate; }
+
+		void SetShowHiddenRows(bool bInShowHiddenRows);
+		bool GetShowHiddenRows() const;
 		
 		void RegenerateColumnsList();
 
 		void SetHierarchy(const FName& InHierarchy);
 		FName GetHierarchyName() const;
 		FHierarchyHandle GetHierarchy() const;
+
+		// Relation-type hierarchy selection (mutually exclusive with SetHierarchy)
+		void SetRelationType(RelationTypeHandle InRelationType);
+		bool HasRelationType() const;
+		RelationTypeHandle GetRelationType() const;
 	
 	private:
 		
@@ -127,8 +135,12 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		uint64 GeneratedVersion = 0;
 		QueryHandle QueryHandle;
 
-		// The current hierarchy being viewed (only applicable for hierarchy based widgets)
+		// The current hierarchy being viewed (only applicable for hierarchy based widgets).
+		// CurrentHierarchy and CurrentRelationType are mutually exclusive — only one is active at a time.
 		FName CurrentHierarchy;
-		FTedsQueryEditorModel_ModelChanged HierarchyChangedDelegate;
+		TOptional<RelationTypeHandle> CurrentRelationType;
+		FTedsQueryEditorModel_ModelChanged TableViewerRefreshRequiredDelegate;
+
+		bool bShowHiddenRows = false;
 	};
 } // namespace UE::Editor::DataStorage::Debug::QueryEditor

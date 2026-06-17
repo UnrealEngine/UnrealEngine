@@ -82,6 +82,12 @@ bool FPCGBoundsFromMeshElement::PrepareDataInternal(FPCGContext* InContext) cons
 	const UPCGBoundsFromMeshSettings* Settings = Context->GetInputSettings<UPCGBoundsFromMeshSettings>();
 	check(Settings);
 
+	if (!Context->bInputsGathered)
+	{
+		Context->CachedInputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
+		Context->bInputsGathered = true;
+	}
+
 	if (!Context->bPrepareDone)
 	{
 		// Some background info:
@@ -131,7 +137,7 @@ bool FPCGBoundsFromMeshElement::PrepareDataInternal(FPCGContext* InContext) cons
 		else
 		{
 			// In this case, we'll visit all points, gather the unique meshes and assign to each point a given mesh index
-			TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
+			const TArray<FPCGTaggedData>& Inputs = Context->CachedInputs;
 
 			while (Context->CurrentPrepareIndex < Inputs.Num())
 			{
@@ -222,7 +228,7 @@ bool FPCGBoundsFromMeshElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPCGBoundsFromMeshSettings* Settings = Context->GetInputSettings<UPCGBoundsFromMeshSettings>();
 	check(Settings);
 
-	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
+	const TArray<FPCGTaggedData>& Inputs = Context->CachedInputs;
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
 	auto BoundsFromMesh = [](const UObject* MeshObject, FBox& OutBounds) -> bool

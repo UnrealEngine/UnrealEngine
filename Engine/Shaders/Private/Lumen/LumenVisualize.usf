@@ -39,18 +39,18 @@ void VisualizeQuadsCS(
 {
 	uint2 TraceCoord = DispatchThreadId.xy;
 	uint2 OutputScreenCoord = TraceCoord + OutputViewOffset;
-	float2 ViewportUV = (TraceCoord + 0.5f) / OutputViewSize;
+
+	// Remove sub-pixel jitter as we are rendering after TSR
+	float2 ViewportUV = (TraceCoord + 0.5f) / OutputViewSize + float2(0.5, -0.5) * View.TemporalAAJitter.xy;
 	uint2 PixelPos = ViewportUV * InputViewSize + InputViewOffset;
 
-	// Clip rendering outside of bounds
-	if (any(TraceCoord >= OutputViewSize))
+	if (!IsInsideVisualizeRect(TraceCoord, OutputViewSize, OutputViewOffset))
 	{
 		return;
 	}
 
 	float2 ScreenPosition = float2(2.0f, -2.0f) * ViewportUV + float2(-1.0f, 1.0f);
-	// We are rendering after TAAU, remove jitter
-	float3 ScreenVector = ScreenVectorFromScreenRect(float4(ScreenPosition + View.TemporalAAJitter.xy, 1, 0));
+	float3 ScreenVector = ScreenVectorFromScreenRect(float4(ScreenPosition, 1, 0));
 	float3 CameraVector = normalize(ScreenVector);
 	float Noise = InterleavedGradientNoise(PixelPos, View.StateFrameIndexMod8);
 
@@ -59,7 +59,7 @@ void VisualizeQuadsCS(
 	bool bCoveredByRadianceCache = false;
 
 #if RADIANCE_CACHE
-	FRadianceCacheCoverage Coverage = GetRadianceCacheCoverage(DFHackToFloat(PrimaryView.WorldCameraOrigin), CameraVector, .5f);
+	FRadianceCacheCoverage Coverage = GetRadianceCacheCoverage(PrimaryView.TranslatedWorldCameraOrigin, CameraVector, .5f);
 				
 	if (Coverage.bValid)
 	{
@@ -107,6 +107,12 @@ void VisualizeQuadsCS(
 
 #if TRACE_MESH_SDF
 	ConeTraceLumenSceneCards(TraceInput, TraceResult);
+
+	if (TraceResult.OpaqueHitDistance == TraceInput.VoxelTraceStartDistance)
+	{
+		// Restore miss distance
+		TraceResult.OpaqueHitDistance = TraceInput.MaxTraceDistance;
+	}
 #endif
 
 #if SCENE_TRACE_HEIGHTFIELDS
@@ -119,8 +125,10 @@ void VisualizeQuadsCS(
 	ConeTraceLumenSceneVoxels(TraceInput, TraceResult);
 #endif
 
+	bool bHit = TraceResult.Transparency < .5f;
+
 #if RADIANCE_CACHE
-	TraceResult.Lighting += SampleRadianceCacheInterpolated(Coverage, DFHackToFloat(PrimaryView.WorldCameraOrigin), CameraVector, ConeAngle, /*RandomScalarForStochasticInterpolation*/ 0.5f).Radiance * TraceResult.Transparency;
+	TraceResult.Lighting += SampleRadianceCacheInterpolated(Coverage, PrimaryView.TranslatedWorldCameraOrigin, CameraVector, ConeAngle, /*RandomScalarForStochasticInterpolation*/ 0.5f).Radiance * TraceResult.Transparency;
 	TraceResult.Transparency = 0.0f;
 #else
 	ApplySkylightToTraceResult(CameraVector, TraceResult);
@@ -131,9 +139,7 @@ void VisualizeQuadsCS(
 
 	if (SampleHeightFog > 0)
 	{
-		float CoverageForFog = 1.0f;
-		float3 OriginToCollider = CameraVector * TraceResult.OpaqueHitDistance;
-		TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, CoverageForFog, TraceInput.ConeTranslatedOrigin, CameraVector, TraceResult.OpaqueHitDistance);
+		TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TraceInput.ConeTranslatedOrigin, CameraVector, TraceResult.OpaqueHitDistance, bHit);
 	}
 
 	float4 FinalColor = 0.0f;
@@ -240,9 +246,6 @@ void VisualizeCursorDataCS(
 
 		//const bool bFinal = AddCheckbox(Ctx, TEXT("Final lighting"), false, FontWhite); Newline(Ctx);
 		//if (bFinal) { OutColor = Texture2DSampleLevel(FinalLightingAtlas, View.SharedBilinearClampedSampler, AtlasUV, 0).xyz; }
-
-		const float Opacity = Texture2DSampleLevel(OpacityAtlas, View.SharedBilinearClampedSampler, AtlasUV, 0).x;
-		OutColor *= Opacity;
 
 		RWSceneColor[OutputScreenCoord] = float4(OutColor,1);
 

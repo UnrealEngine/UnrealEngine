@@ -104,7 +104,7 @@ void FDMMaterialEffectFunctionPropertyRowGenerator::AddComponentProperties(FDMCo
 		const FText MaterialInputText = FText::Format(MaterialInputFormat, EffectFunction->GetEffectName());
 		const FName MaterialInputName = *MaterialInputText.ToString();
 
-		for (FDMPropertyHandle& ValuePropertyRow : ValuePropertyRows) //-V1078
+		for (FDMPropertyHandle& ValuePropertyRow : ValuePropertyRows)
 		{
 			ValuePropertyRow.NameToolTipOverride = Description;
 			ValuePropertyRow.CategoryOverrideName = MaterialInputName;

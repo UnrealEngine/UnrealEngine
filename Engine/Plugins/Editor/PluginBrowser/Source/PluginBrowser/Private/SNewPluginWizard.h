@@ -7,6 +7,7 @@
 class IPluginWizardDefinition;
 class SDockTab;
 class UNewPluginDescriptorData;
+class UNewPluginPythonOptionsData;
 namespace ESelectInfo { enum Type : int; }
 struct FPluginTemplateDescription;
 
@@ -94,6 +95,13 @@ private:
 	FText GetCurrentPluginName() const;
 
 	/**
+	 * Get the actual name of the plugin that will be created, derived from the selected template's
+	 * .uplugin filename (replacing the PLUGIN_NAME token with the user-entered name). Falls back to
+	 * the user-entered name if the template does not use the token.
+	 */
+	FString GetExpandedPluginName() const;
+
+	/**
 	 * Whether we will create a plugin in the engine directory
 	 */
 	ECheckBoxState IsEnginePlugin() const;
@@ -128,6 +136,9 @@ private:
 private:
 	/** Additional user-defined descriptor data */
 	TWeakObjectPtr<UNewPluginDescriptorData> DescriptorData;
+	
+	/** Additional user-defined descriptor data */
+	TWeakObjectPtr<UNewPluginPythonOptionsData> PythonOptionsData;
 
 	/** The current plugin wizard definition */
 	TSharedPtr<IPluginWizardDefinition> PluginWizardDefinition;

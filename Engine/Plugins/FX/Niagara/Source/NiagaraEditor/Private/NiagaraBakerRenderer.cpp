@@ -10,6 +10,7 @@
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraBatchedElements.h"
 #include "NiagaraEditorCommon.h"
+#include "NiagaraScriptRuntimeData.h"
 
 #include "NiagaraDataInterfaceGrid2DCollection.h"
 
@@ -31,6 +32,7 @@
 #include "UObject/Package.h"
 #include "TextureResource.h"
 #include "SceneInterface.h"
+#include "RendererInterface.h"
 
 #include "NiagaraDataInterfaceGrid3DCollection.h"
 #include "NiagaraDataInterfaceRenderTargetVolume.h"
@@ -206,7 +208,9 @@ void FNiagaraBakerOutputBindingHelper::ForEachEmitterDataInterface(UNiagaraSyste
 		EmitterData->ForEachScript(
 			[&](UNiagaraScript* NiagaraScript)
 			{
-				if (const FNiagaraScriptExecutionParameterStore* SrcStore = NiagaraScript->GetExecutionReadyParameterStore(EmitterData->SimTarget))
+				const FNiagaraScriptRuntimeData* ScriptRuntimeData = NiagaraSystem->GetScriptRuntimeData(&EmitterHandle, *NiagaraScript).Get();
+				const FNiagaraScriptExecutionParameterStore* SrcStore = ScriptRuntimeData != nullptr ? ScriptRuntimeData->GetExecutionReadyParameterStore() : nullptr;
+				if (SrcStore != nullptr)
 				{
 					for (const FNiagaraVariableWithOffset& Variable : SrcStore->ReadParameterVariables())
 					{
@@ -740,7 +744,7 @@ void FNiagaraBakerRenderer::RenderSparseVolumeTexture(UTextureRenderTarget2D* Re
 		SVTPreviewComponent->OverrideMaterials.Add(DuplicateMat);
 
 		SVTPreviewComponent->bIssueBlockingRequests = true;
-		SVTPreviewComponent->PostLoad();
+		SVTPreviewComponent->ConditionalPostLoad();
 
 		SVTPreviewScene = MakeShareable(new FAdvancedPreviewScene(FPreviewScene::ConstructionValues()));
 		SVTPreviewScene->SetFloorVisibility(false);
@@ -904,7 +908,7 @@ bool FNiagaraBakerRenderer::ExportVolume(FStringView FilePath, FIntVector ImageS
 	const FString FileExtension = FPaths::GetExtension(FilePath.GetData(), true);
 	if (FileExtension == TEXT(".vdb"))
 	{
-		UE_LOG(LogNiagaraEditor, Warning, TEXT("Exporting vdb grids from the Niagara Baker is no longer supported."));
+		UE_LOGF(LogNiagaraEditor, Warning, "Exporting vdb grids from the Niagara Baker is no longer supported.");
 
 		return false;
 	}

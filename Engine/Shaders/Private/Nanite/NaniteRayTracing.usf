@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Shared/NaniteDefinitions.h"
+#include "/Engine/Shared/NaniteRayTracingDefinitions.h"
 
 #ifndef NANITE_HIERARCHY_TRAVERSAL
 #	define NANITE_HIERARCHY_TRAVERSAL 0
@@ -28,14 +29,27 @@
 
 RWStructuredBuffer<FStreamingRequest> OutStreamingRequests;			// First entry holds count
 
-float RayTracingStreamingMinCutError;
+float MinCutError;
+float OffscreenMinCutError;
+
+StructuredBuffer<uint> ReferenceErrors;
+uint UseReferenceErrors;
+
+#if USE_REFERENCE_INSTANCES
+StructuredBuffer<FStreamingTraversalRequest> StreamingTraversalRequests;
+uint NumStreamingTraversalRequests;
+#endif
 
 StructuredBuffer<FPackedNaniteView> PackedNaniteViews;
 
 struct FCandidateNodeRT
 {
 	uint NodeIndex;
+#if USE_REFERENCE_INSTANCES
+	uint RequestIndex;
+#else
 	uint InstanceId;
+#endif
 };
 
 uint4 PackCandidateNodeRT(FCandidateNodeRT Node)
@@ -43,7 +57,11 @@ uint4 PackCandidateNodeRT(FCandidateNodeRT Node)
 	// Leave at least one bit unused in each of the fields, so 0xFFFFFFFFu is never a valid value.
 	uint4 RawData;
 	RawData.x = Node.NodeIndex;
+#if USE_REFERENCE_INSTANCES
+	RawData.y = Node.RequestIndex;
+#else
 	RawData.y = Node.InstanceId;
+#endif
 	RawData.z = 0;
 	RawData.w = 0;
 
@@ -56,7 +74,11 @@ FCandidateNodeRT UnpackCandidateNodeRT(uint4 RawData)
 {
 	FCandidateNodeRT Node;
 	Node.NodeIndex = RawData.x;
+#if USE_REFERENCE_INSTANCES
+	Node.RequestIndex = RawData.y;
+#else
 	Node.InstanceId = RawData.y;
+#endif
 	return Node;
 }
 
@@ -90,69 +112,38 @@ void ClearCandidateNodeRT(RWByteAddressBuffer InNodes, uint NodeIndex)
 
 RWByteAddressBuffer Nodes;
 
-float2 GetProjectedEdgeScales_Offscreen(FNaniteView NaniteView, FInstanceSceneData InstanceData, FInstanceDynamicData DynamicData, float4 Bounds)	// float2(min, max)
-{
-	if( NaniteView.ViewToClip[ 3 ][ 3 ] >= 1.0f )
-	{
-		// Ortho
-		return float2( 1, 1 );
-	}
-	float3 Center = mul( float4( Bounds.xyz, 1.0f ), DynamicData.LocalToTranslatedWorld ).xyz;
-	float Radius = Bounds.w * InstanceData.NonUniformScale.w;
-
-	float ZNear = NaniteView.NearPlane;
-	float DistToClusterSq = length2( Center );	// camera origin in (0,0,0)
-	
-	float Z = sqrt(DistToClusterSq);
-	float DistToTSq = DistToClusterSq - Radius * Radius;
-	float DistToT = sqrt( max(0.0f, DistToTSq) );
-	float ScaledCosTheta = DistToT;
-	float ScaledSinTheta = Radius;
-	float ScaleToUnit = rcp( Z );
-	float By = ScaledCosTheta * ScaleToUnit;
-	float Ty = ScaledCosTheta * ScaleToUnit;
-	
-	float H = ZNear - Z;
-	if( DistToTSq < 0.0f || By * DistToT < ZNear )
-	{
-		By = 1;
-	}
-
-	if( DistToTSq < 0.0f || Ty * DistToT < ZNear )
-	{	
-		float Tx = sqrt( Radius * Radius - H * H );
-		Ty = ZNear * rsqrt( Tx * Tx + ZNear * ZNear );
-	}
-
-	float MinZ = max( Z - Radius, ZNear );
-	float MaxZ = max( Z + Radius, ZNear );
-	float MinCosAngle = Ty;
-	float MaxCosAngle = By;
-
-	if(Z + Radius > ZNear)
-		return float2( MinZ * MinCosAngle, MaxZ * MaxCosAngle );
-	else
-		return float2( 0.0f, 0.0f );
-}
-
-bool ShouldVisitChildInternal_Offscreen(
+bool ShouldVisitChildInternal(
 	FNaniteView NaniteView,
 	FInstanceSceneData InstanceData,
 	FInstanceDynamicData DynamicData,
 	FNodeCullingBounds Bounds,
-	float MinLODError,
-	float MaxParentLODError,
+	FHierarchyNodeSlice HierarchyNodeSlice,
+	bool bOffscreen,
 	inout float Priority
 )
 {
-	float2 ProjectedEdgeScales = GetProjectedEdgeScales_Offscreen(NaniteView, InstanceData, DynamicData, Bounds.Sphere);
+	float2 ProjectedEdgeScales;
+	if (bOffscreen)
+	{
+		ProjectedEdgeScales = GetProjectedEdgeScales_Offscreen(NaniteView, InstanceData, DynamicData, Bounds.Sphere);
+	}
+	else
+	{
+		ProjectedEdgeScales = GetProjectedEdgeScales(NaniteView, InstanceData, DynamicData, Bounds.Sphere);
+	}
 	float UniformScale = Bounds.MeshMinDeformScale * min3( InstanceData.NonUniformScale.x, InstanceData.NonUniformScale.y, InstanceData.NonUniformScale.z );
-	float Threshold = NaniteView.LODScale * UniformScale * MaxParentLODError;
+	float Threshold = NaniteView.LODScale * UniformScale * HierarchyNodeSlice.MaxParentLODError;
 	if( ProjectedEdgeScales.x <= Threshold )
 	{
 		Priority = Threshold / ProjectedEdgeScales.x;	// TODO: Experiment with better priority
-		// return (ProjectedEdgeScales.y >= NaniteView.LODScale * UniformScale * MinLODError); //TODO: Doesn't currently work with streaming. MinLODError needs to also reflect leafness caused by streaming cut.
-		return true;
+		
+	//	bool bSkipMinLODCulling = false;
+	//#if DEBUG_FLAGS
+	//	bSkipMinLODCulling |= (DebugFlags & (NANITE_DEBUG_FLAG_DISABLE_CULL_MIN_LOD | NANITE_DEBUG_FLAG_DRAW_ONLY_ROOT_DATA)) != 0u;
+	//#endif
+
+	//	return bSkipMinLODCulling || !HierarchyNodeSlice.bLeaf || (ProjectedEdgeScales.y >= NaniteView.LODScale * UniformScale * HierarchyNodeSlice.MinLODError);
+		return true; // TODO: Support MinLODCulling
 	}
 	else
 	{
@@ -162,15 +153,16 @@ bool ShouldVisitChildInternal_Offscreen(
 
 struct FNaniteTraversalRayTracingStreamingCallback
 {
-	uint ChildIndex;
-	uint LocalNodeIndex;
-
 	FCandidateNodeRT CandidateNode;
 
 	FNaniteView NaniteView;
 	FNaniteView OffscreenNaniteView;
 
+#if USE_REFERENCE_INSTANCES
+	FStreamingTraversalRequest RequestData;
+#else
 	FInstanceSceneData InstanceData;
+#endif
 
 	bool bVisible;
 
@@ -179,9 +171,6 @@ struct FNaniteTraversalRayTracingStreamingCallback
 
 	void Init(uint InChildIndex, uint InLocalNodeIndex, uint GroupNodeFetchIndex)
 	{
-		ChildIndex = InChildIndex;
-		LocalNodeIndex = InLocalNodeIndex;
-
 		const uint4 NodeData = GetGroupNodeData(GroupNodeFetchIndex);
 
 		CandidateNode = UnpackCandidateNodeRT(NodeData);
@@ -189,14 +178,20 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		NaniteView = UnpackNaniteView(PackedNaniteViews[0]);
 		OffscreenNaniteView = UnpackNaniteView(PackedNaniteViews[1]);
 
+#if USE_REFERENCE_INSTANCES
+		RequestData = StreamingTraversalRequests[CandidateNode.RequestIndex];
+#else
 		InstanceData = GetInstanceSceneDataUnchecked(CandidateNode.InstanceId);
-
-		StreamingPriorityCategory = NaniteView.StreamingPriorityCategory;
+#endif
 	}
 
 	uint GetHierarchyNodeOffset()
 	{
+#if USE_REFERENCE_INSTANCES
+		return ::GetHierarchyNodeOffset(RequestData.HierarchyOffset, CandidateNode.NodeIndex);
+#else
 		return ::GetHierarchyNodeOffset(InstanceData.NaniteHierarchyOffset, CandidateNode.NodeIndex);
+#endif
 	}
 
 	bool ShouldVisitChild(FHierarchyNodeSlice HierarchyNodeSlice, bool bInVisible)
@@ -204,23 +199,45 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		bVisible = bInVisible;
 
 		StreamingPriority = 0.0f;
+		StreamingPriorityCategory = 0;
 
 		BRANCH
 		if (bVisible)
 		{
-			bVisible = RayTracingStreamingMinCutError < HierarchyNodeSlice.MaxParentLODError;
-		}
-
-		BRANCH
-		if (bVisible)
-		{
+#if USE_REFERENCE_INSTANCES
+			const float ReferenceError = asfloat(ReferenceErrors[RequestData.RuntimeResourceID]);
+			bVisible = ReferenceError < HierarchyNodeSlice.MaxParentLODError;
+			StreamingPriorityCategory = 2; // TODO
+#else
 			FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
 			FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 			FNodeCullingBounds NodeBounds = InitNodeCullingBounds(HierarchyNodeSlice);
 
-			// TODO: Primary view streaming
+			FBoxCull Cull;
+			Cull.Init(NaniteView, NodeBounds.BoxCenter, NodeBounds.BoxExtent, InstanceData.NonUniformScale, DynamicData.LocalToTranslatedWorld, DynamicData.PrevLocalToTranslatedWorld);
+			Cull.Frustum();
 
-			bVisible = ShouldVisitChildInternal_Offscreen(OffscreenNaniteView, InstanceData, DynamicData, NodeBounds, HierarchyNodeSlice.MinLODError, HierarchyNodeSlice.MaxParentLODError, StreamingPriority);
+			if (Cull.bIsVisible)
+			{
+				bVisible = MinCutError < HierarchyNodeSlice.MaxParentLODError;
+
+				if (bVisible)
+				{
+					bVisible = ShouldVisitChildInternal(NaniteView, InstanceData, DynamicData, NodeBounds, HierarchyNodeSlice, /*bOffscreen*/ false, StreamingPriority);
+					StreamingPriorityCategory = NaniteView.StreamingPriorityCategory;
+				}
+			}
+			else
+			{
+				bVisible = OffscreenMinCutError < HierarchyNodeSlice.MaxParentLODError;
+
+				if (bVisible)
+				{
+					bVisible = ShouldVisitChildInternal(OffscreenNaniteView, InstanceData, DynamicData, NodeBounds, HierarchyNodeSlice, /*bOffscreen*/ true, StreamingPriority);
+					StreamingPriorityCategory = OffscreenNaniteView.StreamingPriorityCategory;
+				}
+			}
+#endif
 		}
 
 		return bVisible;
@@ -235,7 +252,11 @@ struct FNaniteTraversalRayTracingStreamingCallback
 	{
 		if (bVisible && HierarchyNodeSlice.bLeaf)
 		{
-			RequestPageRange(OutStreamingRequests, InstanceData.NaniteRuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, 3, 100);
+#if USE_REFERENCE_INSTANCES
+			RequestPageRange(OutStreamingRequests, RequestData.RuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, StreamingPriorityCategory, StreamingPriority);
+#else
+			RequestPageRange(OutStreamingRequests, InstanceData.NaniteRuntimeResourceID, HierarchyNodeSlice.ResourcePageRangeKey, StreamingPriorityCategory, StreamingPriority);
+#endif
 		}
 	}
 
@@ -243,7 +264,12 @@ struct FNaniteTraversalRayTracingStreamingCallback
 	{
 		FCandidateNodeRT Node;
 		Node.NodeIndex = HierarchyNodeSlice.ChildStartReference;
+#if USE_REFERENCE_INSTANCES
+		Node.RequestIndex = CandidateNode.RequestIndex;
+#else
 		Node.InstanceId = CandidateNode.InstanceId;
+#endif
+
 		StoreCandidateNodeRT(Nodes, StoreIndex, Node);
 	}
 
@@ -322,10 +348,31 @@ void NaniteRayTracingStreamingTraversalCS(uint GroupID : SV_GroupID, uint GroupI
 RWStructuredBuffer<FQueueState> QueueState;
 RWByteAddressBuffer Nodes;
 
-[numthreads(64, 1, 1)]
-void InitQueueCS(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupIndex)
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
-	FInstanceWorkSetup WorkSetup = InstanceCullingLoadBalancer_Setup(GroupId, GroupThreadIndex, 0U);
+#if USE_REFERENCE_INSTANCES
+	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
+
+	if (Index >= NumStreamingTraversalRequests)
+	{
+		return;
+	}
+
+	const FStreamingTraversalRequest RequestData = StreamingTraversalRequests[Index];
+
+	uint NodeOffset = 0;
+	WaveInterlockedAddScalar_(QueueState[0].PassState[0].NodeWriteOffset, 1, NodeOffset);
+	WaveInterlockedAddScalar(QueueState[0].PassState[0].NodeCount, 1);
+
+	{
+		FCandidateNodeRT Node;
+		Node.NodeIndex = 0;
+		Node.RequestIndex = Index;
+		StoreCandidateNodeRT(Nodes, NodeOffset, Node);
+	}
+#else
+	FInstanceWorkSetup WorkSetup = InstanceCullingLoadBalancer_Setup(GroupId, GroupIndex, 0U);
 
 	if (!WorkSetup.bValid)
 	{
@@ -346,6 +393,70 @@ void InitQueueCS(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupInde
 		Node.InstanceId = InstanceId;
 		StoreCandidateNodeRT(Nodes, NodeOffset, Node);
 	}
+#endif
 }
 
 #endif
+
+#ifdef CalculateReferenceErrorCS
+
+#include "../InstanceCulling/InstanceCullingLoadBalancer.ush"
+
+RWStructuredBuffer<uint> RWReferenceErrors;
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void CalculateReferenceErrorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
+{
+	FInstanceWorkSetup WorkSetup = InstanceCullingLoadBalancer_Setup(GroupId, GroupIndex, 0U);
+
+	if (!WorkSetup.bValid)
+	{
+		return;
+	}
+
+	FNaniteView NaniteView = UnpackNaniteView(PackedNaniteViews[0]);
+	FNaniteView OffscreenNaniteView = UnpackNaniteView(PackedNaniteViews[1]);
+
+	const uint InstanceId = WorkSetup.Item.InstanceDataOffset + uint(WorkSetup.LocalItemIndex);
+
+	FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(InstanceId);
+	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
+	FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
+
+	const float3 LocalBoundsCenter = InstanceData.LocalBoundsCenter;
+	const float3 LocalBoundsExtent = InstanceData.LocalBoundsExtent;
+	const float4 LocalBounds = float4(LocalBoundsCenter, length(LocalBoundsExtent));
+	const float UniformScale = min3(InstanceData.NonUniformScale.x, InstanceData.NonUniformScale.y, InstanceData.NonUniformScale.z);
+
+	FBoxCull Cull;
+	Cull.Init(NaniteView, LocalBoundsCenter, LocalBoundsExtent, InstanceData.NonUniformScale, DynamicData.LocalToTranslatedWorld, DynamicData.PrevLocalToTranslatedWorld);
+	Cull.Frustum();
+
+	float Error;
+	if (Cull.bIsVisible)
+	{
+		float2 ProjectedEdgeScales = GetProjectedEdgeScales(NaniteView, InstanceData, DynamicData, LocalBounds);
+		Error = ProjectedEdgeScales.x / UniformScale / NaniteView.LODScale; // TODO: Doesn't take into account cluster sizes
+		Error = max(Error, MinCutError);
+	}
+	else
+	{
+		float2 ProjectedEdgeScales = GetProjectedEdgeScales_Offscreen(OffscreenNaniteView, InstanceData, DynamicData, LocalBounds);
+		Error = ProjectedEdgeScales.x / UniformScale / OffscreenNaniteView.LODScale; // TODO: Doesn't take into account cluster sizes
+		Error = max(Error, OffscreenMinCutError);
+	}
+
+	const uint ErrorUint = asuint(Error);
+	
+	uint Current = RWReferenceErrors[PrimitiveData.NaniteResourceID];
+	
+	// Branch trying to avoid unnecessary atomic operations
+	// TODO: verify whether this is safe
+	if (ErrorUint < Current)
+	{
+		// TODO: Reduce using wave ops first when all threads are processing the same primitive
+		InterlockedMin(RWReferenceErrors[PrimitiveData.NaniteResourceID], ErrorUint);
+	}
+}
+
+#endif // CalculateReferenceErrorCS

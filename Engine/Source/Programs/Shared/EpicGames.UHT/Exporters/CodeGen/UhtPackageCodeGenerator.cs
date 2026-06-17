@@ -1,14 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using EpicGames.Core;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
-	class UhtPackageCodeGenerator : IUhtSingletonNameProvider
+	class UhtPackageCodeGenerator : IUhtObjectLinker
 	{
 		public static string HeaderCopyright =
 			"// Copyright Epic Games, Inc. All Rights Reserved.\r\n" +
@@ -51,6 +52,43 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return CodeGenerator.GetSingletonName(obj, type);
 		}
 
+		/// <inheritdoc/>
+		public bool IsCrossModuleRef(UhtObject obj) => obj.Module != Module;
+
+		/// <inheritdoc/>
+		public int GetModuleIndex(UhtModule otherModule)
+		{
+			if (Module.Linking == null)
+			{
+				throw new UhtIceException("Cannot link modules before link indices have been assigned by UhtSession");
+			}
+			if (Module.Linking.ReferencedModules.TryGetValue(otherModule, out int value))
+			{
+				return value;
+			}
+			else
+			{
+				throw new UhtIceException($"Module {otherModule.ShortName} was not discovered by reference collection from module {Module.ShortName}, so objects in it cannot be linked");
+			}
+		}
+
+		/// <inheritdoc/>
+		public int GetObjectIndex(UhtObject obj)
+		{
+			if (obj.Module.Linking == null)
+			{
+				throw new UhtIceException("Cannot link modules before link indices have been assigned by UhtSession");
+			}
+			if (obj.Module.Linking.LinkableObjects.TryGetValue(obj, out int value))
+			{
+				return value;
+			}
+			else
+			{
+				throw new UhtIceException($"Object {obj.FullName} is not linkable from module {obj.Module.ShortName}");
+			}
+		}
+
 		/// <summary>
 		/// Return the external declaration for an object
 		/// </summary>
@@ -86,38 +124,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			return false;
 		}
-
-		/// <summary>
-		/// Combines two hash values to get a third.
-		/// Note - this function is not commutative.
-		///
-		/// This function cannot change for backward compatibility reasons.
-		/// You may want to choose HashCombineFast for a better in-memory hash combining function.
-		/// 
-		/// NOTE: This is a copy of the method in TypeHash.h
-		/// </summary>
-		/// <param name="A">Hash to merge</param>
-		/// <param name="C">Previously combined hash</param>
-		/// <returns>Resulting hash value</returns>
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>")]
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE2001:Embedded statements must be on their own line", Justification = "<Pending>")]
-		public static uint HashCombine(uint A, uint C)
-		{
-			uint B = 0x9e3779b9;
-			A += B;
-
-			A -= B; A -= C; A ^= (C >> 13);
-			B -= C; B -= A; B ^= (A << 8);
-			C -= A; C -= B; C ^= (B >> 13);
-			A -= B; A -= C; A ^= (C >> 12);
-			B -= C; B -= A; B ^= (A << 16);
-			C -= A; C -= B; C ^= (B >> 5);
-			A -= B; A -= C; A ^= (C >> 3);
-			B -= C; B -= A; B ^= (A << 10);
-			C -= A; C -= B; C ^= (B >> 15);
-
-			return C;
-		}
 		#endregion
 	}
 
@@ -126,57 +132,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	/// </summary>
 	public static class UhtPackageCodeGeneratorExtensions
 	{
-		/// <summary>
-		/// Append a metadata definition for a type without properties (e.g. an enum)
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="type">Source type containing the meta data</param>
-		/// <param name="settings">Access to code generation settings</param>
-		/// <param name="name">Name</param>
-		/// <param name="tabs">Number of tabs to indent</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMetaDataDecl(this StringBuilder builder, UhtType type, IUhtSessionSettingsProvider settings, string name, int tabs)
-		{
-			if (!type.MetaData.IsEmpty())
-			{
-				builder.Append("#if WITH_METADATA\r\n");
-				builder.AppendMetaDataDefinition(type, settings, /*namePrefix*/null, name, /*nameSuffix*/ null, /*metaNameSuffix*/ null, tabs); // Appends an entire array definition
-				builder.Append("#endif // WITH_METADATA\r\n");
-			}
-			return builder;
-		}
-
-		/// <summary>
-		/// Append a metadata ddefinition for a type with properties (e.g. a class or struct)
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="type">Source type containing the meta data</param>
-		/// <param name="propertyContext">Context for formatting properties</param>
-		/// <param name="properties">Optional collection of properties to output</param>
-		/// <param name="name">Name</param>
-		/// <param name="tabs">Number of tabs to indent</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMetaDataDecl(this StringBuilder builder, UhtType type, IUhtPropertyMemberContext propertyContext, UhtUsedDefineScopes<UhtProperty>? properties, string name, int tabs)
-		{
-			if (!type.MetaData.IsEmpty() || (properties != null && properties.Instances.Any(x => !x.MetaData.IsEmpty())))
-			{
-				builder.Append("#if WITH_METADATA\r\n");
-				builder.AppendMetaDataDefinition(type, propertyContext, /*namePrefix*/null, name, /*nameSuffix*/ null, /*metaNameSuffix*/ null, tabs); // Appends an entire array definition
-				if (propertyContext != null && properties != null)
-				{
-					builder.AppendInstances(properties, UhtDefineScopeNames.Standard,
-						(builder, property) =>
-						{
-							property.AppendMetaDataDecl(builder, propertyContext, property.EngineName, "", tabs);
-						});
-				}
-				builder.Append("#endif // WITH_METADATA\r\n");
-			}
-			return builder;
-		}
-
-
-
 		/// <summary>
 		/// Append an expression to reference a singleton. i.e. the name of a factory function, or an address-of expression for a constinit variable ref. 
 		/// </summary>
@@ -207,41 +162,43 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder.AppendSingletonRef(provider, obj, UhtSingletonType.ConstInit);
 		}
 
-		/// <summary>
-		/// Append nullptr or an address-of expression for the constinit singleton of a built in type
-		/// </summary>
-		/// <param name="builder">Stringbuillder to append to</param>
-		/// <param name="session">Session object to retrieve built-in types from</param>
-		/// <param name="provider">Interface to access singleton names</param>
-		/// <param name="type">Object to append the singleton for</param>
-		/// <returns></returns>
-		internal static StringBuilder AppendConstInitSingletonRef(this StringBuilder builder, UhtSession session, IUhtSingletonNameProvider provider, UhtEngineType type)
+		internal static StringBuilder AppendLinkingMacros(this StringBuilder builder, UhtSession session, IEnumerable<UhtModule> modules)
 		{
-			switch (type)
+			if (modules.Any() && session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 			{
-			case UhtEngineType.Package:
-				return builder.AppendSingletonRef(provider, session.UPackage, UhtSingletonType.ConstInit);
-			case UhtEngineType.Class:
-				return builder.AppendSingletonRef(provider, session.UClass, UhtSingletonType.ConstInit);
-			case UhtEngineType.Delegate:
-				return builder.AppendSingletonRef(provider, session.UDelegateFunction, UhtSingletonType.ConstInit); 
-			case UhtEngineType.SparseDelegate:
-				return builder.AppendSingletonRef(provider, session.USparseDelegateFunction, UhtSingletonType.ConstInit); 
-			case UhtEngineType.Enum:
-				return builder.AppendSingletonRef(provider, session.UEnum, UhtSingletonType.ConstInit);
-			case UhtEngineType.Function:
-				return builder.AppendSingletonRef(provider, session.UFunction, UhtSingletonType.ConstInit);
-			case UhtEngineType.Interface:
-				return builder.AppendSingletonRef(provider, session.UInterface, UhtSingletonType.ConstInit);
-			case UhtEngineType.ScriptStruct:
-				return builder.AppendSingletonRef(provider, session.UScriptStruct, UhtSingletonType.ConstInit);
-			case UhtEngineType.NativeInterface:
-				throw new NotImplementedException("ConstInit singleton for NativeInterface not implemented");
-			case UhtEngineType.Property:
-				throw new ArgumentException("Cannot insert singleton ref for property type because properties are not UObjects");
-			default:
-				throw new ArgumentException($"Invalid value ${type} for UhtEngineType");
+				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
+				UhtModule[] modulesSorted = [.. modules.OrderBy(x => x.ShortName)];
+
+				builder.AppendLine("// Monolithic linking macros");
+				builder.AppendLine("#if IS_MONOLITHIC");
+				foreach (UhtModule otherModule in modulesSorted)
+				{
+					builder.AppendLine($"#define UHT_LINK_{otherModule.ShortName}(MODULE_INDEX, OBJECT_INDEX, POINTER) POINTER");
+				}
+
+				builder.AppendLine("// Modular linking macros");
+				builder.AppendLine("#else // IS_MONOLITHIC");
+				foreach (UhtModule otherModule in modulesSorted)
+				{
+					builder.AppendLine($"#define UHT_LINK_{otherModule.ShortName}(MODULE_INDEX, OBJECT_INDEX, POINTER) UE::CodeGen::ConstInit::FCompiledInObjectReference{{ MODULE_INDEX, OBJECT_INDEX }}");
+				}
+				builder.AppendLine("#endif // IS_MONOLITHIC");
 			}
+			return builder;
+		}
+
+		internal static StringBuilder AppendLinkingMacrosUndef(this StringBuilder builder, UhtSession session, IEnumerable<UhtModule> modules)
+		{
+			if (modules.Any() && session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
+			{
+				using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", session.IsUsingMultipleCompiledInObjectFormats);
+				UhtModule[] modulesSorted = [.. modules.OrderBy(x => x.ShortName)];
+				foreach (UhtModule otherModule in modulesSorted)
+				{
+					builder.AppendLine($"#undef UHT_LINK_{otherModule.ShortName}");
+				}
+			}
+			return builder;
 		}
 	}
 }

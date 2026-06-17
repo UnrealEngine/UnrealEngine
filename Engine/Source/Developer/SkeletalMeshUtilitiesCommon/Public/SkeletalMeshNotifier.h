@@ -43,6 +43,21 @@ private:
 	mutable bool bNotifying = false;
 };
 
+class FSkeletalMeshNotifierBindScope 
+{
+	
+public:
+	UE_API FSkeletalMeshNotifierBindScope(TWeakPtr<ISkeletalMeshNotifier> InNotifierA,  TWeakPtr<ISkeletalMeshNotifier> InNotifierB);
+	UE_API ~FSkeletalMeshNotifierBindScope();
+
+private:
+	TWeakPtr<ISkeletalMeshNotifier> NotifierA;
+	TWeakPtr<ISkeletalMeshNotifier> NotifierB;
+
+	FDelegateHandle	DelegateToRemoveFromNotifierA;	
+	FDelegateHandle	DelegateToRemoveFromNotifierB;	
+};
+
 class ISkeletalMeshEditorBinding
 {
 public:

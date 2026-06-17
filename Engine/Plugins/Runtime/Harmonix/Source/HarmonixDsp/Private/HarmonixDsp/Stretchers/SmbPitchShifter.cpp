@@ -189,9 +189,9 @@ void FSmbPitchShifter::SetSampleRateAndReset(float InSampleRate)
 
 void FSmbPitchShifter::SetupAndResetImpl(const FTimeStretchConfig* ShifterSettings)
 {
-	check(MyAudioData);
-	SampleRate = MyAudioData->GetSampleRate();
-	FreqPerFftBin = (double)MyAudioData->GetSampleRate() / (double)FftFrameSize;
+	check(MySoundWaveData);
+	SampleRate = MySoundWaveData->GetSampleRate();
+	FreqPerFftBin = (double)MySoundWaveData->GetSampleRate() / (double)FftFrameSize;
 	Reset();
 }
 
@@ -225,9 +225,9 @@ void FSmbPitchShifter::Reset()
 	}
 }
 
-double FSmbPitchShifter::Render(TAudioBuffer<float>& OutputData, double InPos, int32 InMaxFrame, double ResampleInc, double InPitchShift, double InSpeed, bool MaintainPitchWhenSpeedChanges, bool ShouldHonorLoopPoints, const FGainMatrix& InGain)
+double FSmbPitchShifter::Render(TAudioBuffer<float>& OutputData, double InPos, int32 InMaxFrame, double ResampleInc, double InPitchShift, double InSpeed, bool MaintainPitchWhenSpeedChanges, const FGainMatrix& InGain)
 {
-	double NewPos = MyAudioRenderer->RenderUnshifted(OutputData, InPos, InMaxFrame, ResampleInc * InSpeed, ShouldHonorLoopPoints, InGain);
+	double NewPos = MyAudioRenderer->RenderUnshifted(OutputData, InPos, InMaxFrame, ResampleInc * InSpeed, InGain);
 	float ActualPitchShift = MaintainPitchWhenSpeedChanges ? (float)(InPitchShift / InSpeed) : InPitchShift;
 	int32 NumOutSamples = OutputData.GetNumValidFrames();
 	int32 NumOutChannels = OutputData.GetNumValidChannels();

@@ -1063,7 +1063,7 @@ void TessellateAdaptive(
 	
 	using TessellatorT = UE::Geometry::TAdaptiveTessellator<FMinimalMesh, Detail::FFunctorAdaptorDisplacementPolicy>;
 
-	typename TessellatorT::FOptions Options;
+	UE::Geometry::FAdaptiveTessellatorOptions Options;
 	Options.TargetError = TargetError * TargetError; // minimizing squared error, see original FAdaptiveTessellator ctor
 	Options.SampleRate = SampleRate;
 	Options.bCrackFree = bCrackFree;
@@ -1116,11 +1116,11 @@ void TessellateAdaptive(
 
 		if (bEqual)
 		{
-			UE_LOG(LogStaticMesh, Display, TEXT("Nanite original and GeometryCore adaptive tessellation results are equal."));
+			UE_LOGF(LogStaticMesh, Display, "Nanite original and GeometryCore adaptive tessellation results are equal.");
 		}
 		else
 		{
-			UE_LOG(LogStaticMesh, Error, TEXT("Nanite original and GeometryCore adaptive tessellation results are different."));
+			UE_LOGF(LogStaticMesh, Error, "Nanite original and GeometryCore adaptive tessellation results are different.");
 		}
 	}
 

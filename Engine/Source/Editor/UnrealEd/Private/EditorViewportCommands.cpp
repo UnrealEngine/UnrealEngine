@@ -9,11 +9,11 @@
 #include "Editor.h"
 #include "Modules/ModuleManager.h"
 #include "ContentBrowserModule.h"
+#include "EditorViewportClient.h"
 #include "IContentBrowserSingleton.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialShared.h"
 #include "Engine/Texture2D.h"
-#include "RayTracingDebugVisualizationMenuCommands.h"
 #include "GPUSkinCacheVisualizationMenuCommands.h"
 
 #define LOCTEXT_NAMESPACE "EditorViewportCommands"
@@ -66,11 +66,10 @@ void FEditorViewportCommands::RegisterCommands()
 	UI_COMMAND( WireframeMode, "Brush Wireframe View Mode", "Renders the scene in brush wireframe", EUserInterfaceActionType::RadioButton, FInputChord( EModifierKey::Alt, EKeys::Two ) );
 	UI_COMMAND( UnlitMode, "Unlit View Mode", "Renders the scene with no lights", EUserInterfaceActionType::RadioButton, FInputChord( EModifierKey::Alt, EKeys::Three ) );
 	UI_COMMAND( LitMode, "Lit View Mode", "Renders the scene with normal lighting", EUserInterfaceActionType::RadioButton, FInputChord( EModifierKey::Alt, EKeys::Four ) );
-	UI_COMMAND( LitWireframeMode, "Lit Wireframe View Mode", "Renders the scene with normal lighting and a wireframe overlay", EUserInterfaceActionType::RadioButton, FInputChord(EModifierKey::Alt, EKeys::Nine));
+	UI_COMMAND( LitWireframeMode, "Lit Wireframe View Mode", "Renders the scene with normal lighting and a wireframe overlay", EUserInterfaceActionType::RadioButton, FInputChord());
 
 	UI_COMMAND( PathTracingMode, "PathTracing View Mode", "Renders the scene using a path tracer", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND( RayTracingDebugMode, "Ray tracing Debug View Mode", "Renders the scene in ray tracing debug mode", EUserInterfaceActionType::RadioButton, FInputChord());
-	FRayTracingDebugVisualizationMenuCommands::Register();
 
 	UI_COMMAND( DetailLightingMode, "Detail Lighting View Mode", "Renders the scene with detailed lighting only", EUserInterfaceActionType::RadioButton, FInputChord( EModifierKey::Alt, EKeys::Five ) );
 	UI_COMMAND( LightingOnlyMode, "Lighting Only View Mode", "Renders the scene with lights only, no textures", EUserInterfaceActionType::RadioButton, FInputChord( EModifierKey::Alt, EKeys::Six ) );
@@ -96,26 +95,19 @@ void FEditorViewportCommands::RegisterCommands()
 	UI_COMMAND( TexStreamAccMaterialTextureScaleAll, "All Textures", "Visualize the scales accuracy of all textures", EUserInterfaceActionType::RadioButton, FInputChord() );
 	UI_COMMAND( RequiredTextureResolutionMode, "Required Texture Resolution View Mode", "Visualize the ratio between the currently streamed texture resolution and the resolution wanted by the GPU", EUserInterfaceActionType::RadioButton, FInputChord() );
 
-	for (int32 TextureIndex = 0; TextureIndex < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL; ++TextureIndex)
-	{
-		const FName TextureScaleCommandName = *FString::Printf(TEXT("ShowTextureTextureScale%d"), TextureIndex);
-		const FName TextureResolutionCommandName = *FString::Printf(TEXT("ShowTextureTextureResolution%d"), TextureIndex);
-
-		const FText LocalizedName = FText::Format(LOCTEXT("ShowTextureCommands", "Texture {0}"), TextureIndex);
-		
-		const FText LocalizedTextureScaleTooltip = FText::Format(LOCTEXT("ShowTextureCommands_TextureScale_ToolTip", "Visualize the scale accuracy of texture {0}"), TextureIndex);
-		const FText LocalizedTextureResolutionTooltip = FText::Format(LOCTEXT("ShowTextureCommands_TextureResolution_ToolTip", "Visualize the ratio between the currently streamed resolution of texture {0} texture resolution and the resolution wanted by the GPU."), TextureIndex);
-
-		TexStreamAccMaterialTextureScaleSingle[TextureIndex] = FUICommandInfoDecl(this->AsShared(), TextureScaleCommandName, LocalizedName, LocalizedTextureScaleTooltip, ShowTextureScaleBundle).UserInterfaceType(EUserInterfaceActionType::RadioButton);
-		RequiredTextureResolutionSingle[TextureIndex] = FUICommandInfoDecl(this->AsShared(), TextureResolutionCommandName, LocalizedName, LocalizedTextureResolutionTooltip, ShowTextureResolutionBundle).UserInterfaceType(EUserInterfaceActionType::RadioButton);
-	}
-
 	UI_COMMAND( StationaryLightOverlapMode, "Stationary Light Overlap View Mode", "Visualizes overlap of stationary lights", EUserInterfaceActionType::RadioButton, FInputChord() );
 	UI_COMMAND( LightmapDensityMode, "Lightmap Density View Mode", "Renders the scene with lightmap density visualization", EUserInterfaceActionType::RadioButton, FInputChord( EModifierKey::Alt, EKeys::Zero ) );
 
 	UI_COMMAND( GroupLODColorationMode, "Level of Detail Coloration View Mode", "Renders the scene using Level of Detail visualization", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND( LODColorationMode, "LOD Coloration View Mode", "Renders the scene using LOD color visualization", EUserInterfaceActionType::RadioButton, FInputChord() );
 	UI_COMMAND( HLODColorationMode, "HLOD Coloration View Mode", "Renders the scene using HLOD color visualization", EUserInterfaceActionType::RadioButton, FInputChord());
+
+	UI_COMMAND( GroupStreamingDeficitMode, "Streaming Deficit View Mode", "Renders the scene using streaming deficit visualization", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND( StreamingTextureDeficitMode, "Streaming Texture Deficit", "Colors primitives by texture streaming deficit (WantedMips vs ResidentMips)", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND( StreamingTextureResidencyMode, "Streaming Texture Residency", "Colors primitives by texture residency deficit (MaxLODs vs ResidentMips)", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND( StreamingMeshLODDeficitMode, "Streaming Mesh LOD Deficit", "Colors primitives by mesh LOD streaming deficit (WantedMips vs ResidentMips)", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND( StreamingMeshLODResidencyMode, "Streaming Mesh LOD Residency", "Colors primitives by mesh LOD residency deficit (MaxLODs vs ResidentLODs)", EUserInterfaceActionType::RadioButton, FInputChord());
+
 	UI_COMMAND( VisualizeGPUSkinCacheMode, "Skin Cache Visualization View Mode", "Visualizes various aspects of Skin ache", EUserInterfaceActionType::RadioButton, FInputChord());
 	FGPUSkinCacheVisualizationMenuCommands::Register();
 
@@ -124,6 +116,7 @@ void FEditorViewportCommands::RegisterCommands()
 	UI_COMMAND( VisualizeBufferMode, "Buffer Visualization View Mode", "Renders a set of selected post process materials, which visualize various intermediate render buffers (material attributes)", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND( VisualizeNaniteMode, "Nanite Visualization View Mode", "Visualizes various rendering aspects of Nanite.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND( VisualizeLumenMode, "Lumen Visualization View Mode", "Visualizes Lumen debug views.", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND( VisualizeMegaLightsMode, "MegaLights Visualization View Mode", "Visualizes MegaLights debug views.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND( VisualizeSubstrateMode, "Substrate Visualization View Mode", "Visualizes Substrate debug views.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND( VisualizeGroomMode, "Groom Visualization View Mode", "Visualizes Groom debug views.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND( VisualizeVirtualShadowMapMode, "Virtual Shadow Map Visualization View Mode", "Visualizes various rendering aspects of virtual shadow maps.", EUserInterfaceActionType::RadioButton, FInputChord());
@@ -139,6 +132,12 @@ void FEditorViewportCommands::RegisterCommands()
 	UI_COMMAND( GeometryInspectionFrontBackFaceMode, "Geometry Inspection Front/Back Face Mode", "Highlights front-facing and back-facing polygons differently to evaluate face normals.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND( GeometryInspectionRandomColorMode, "Geometry Inspection Random Color Mode", "Assigns random colors to individual elements or components to improve visual distinction between overlapping or adjacent parts.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND( GeometryInspectionShowWireframe, "Use Wireframe", "Use Wireframe in Geometry Inspection Modes.", EUserInterfaceActionType::Check, FInputChord());
+
+	UI_COMMAND(AllChannelsMask, "RGB", "Show all color channels", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(RedChannelMask, "Red", "Show only the red color channel", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(GreenChannelMask, "Green", "Show only the green color channel", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(BlueChannelMask, "Blue", "Show only the blue color channel", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(AlphaChannelMask, "Alpha", "Show only the alpha color channel", EUserInterfaceActionType::RadioButton, FInputChord());
 
 	UI_COMMAND( ToggleRealTime, "Realtime", "Toggles real time rendering in this viewport", EUserInterfaceActionType::ToggleButton, FInputChord( EModifierKey::Control, EKeys::R ) );
 	UI_COMMAND( ToggleStats, "Show Stats", "Toggles the ability to show stats in this viewport (enables realtime)", EUserInterfaceActionType::ToggleButton, FInputChord( EModifierKey::Shift, EKeys::L ) );
@@ -198,6 +197,10 @@ void FEditorViewportCommands::RegisterCommands()
 #endif
 	UI_COMMAND( CycleTransformGizmos, "Cycle Between Translate, Rotate, and Scale", "Cycles the transform gizmos between translate, rotate, and scale", EUserInterfaceActionType::Button, FInputChord(EKeys::SpaceBar) );
 	
+	UI_COMMAND( IncreaseGizmoSize, "Increase Gizmo Size", "Increases the size of the translation gizmo.", EUserInterfaceActionType::Button, FInputChord(EKeys::Equals, EModifierKey::Shift) );
+	UI_COMMAND( DecreaseGizmoSize, "Decrease Gizmo Size", "Decreases the size of the translation gizmo.", EUserInterfaceActionType::Button, FInputChord(EKeys::Hyphen, EModifierKey::Shift) );
+	UI_COMMAND( ResetGizmoSize, "Reset Gizmo Size", "Resets the size of the translation gizmo to its default state.", EUserInterfaceActionType::Button, FInputChord(EKeys::Equals) );
+	
 	UI_COMMAND( FocusAllViewportsToSelection, "Frame Selected Actors in All Viewports", "Centers all open viewports on the selected actors", EUserInterfaceActionType::Button, FInputChord(EKeys::F, EModifierKey::Shift) );
 	UI_COMMAND( FocusViewportToSelection, "Frame Selected", "Centers the viewport on the selected actors", EUserInterfaceActionType::Button, FInputChord( EKeys::F ) );
 	UI_COMMAND( FocusAndClipViewportToSelection, "Frame & Clip To Selected", "Centers the viewport on the selected actors and clips the near view plane to them", EUserInterfaceActionType::Button, FInputChord(EKeys::F, EModifierKey::Control | EModifierKey::Alt) );
@@ -207,11 +210,13 @@ void FEditorViewportCommands::RegisterCommands()
 	UI_COMMAND( UseOrthographicClippingPlanes, "Ortho Clipping Planes", "Whether or not the depth of the orthographic view should be clipped.", EUserInterfaceActionType::Check, FInputChord() );
 	UI_COMMAND( DismissOrthographicClippingPlanes, "Dismiss Ortho Clipping Planes", "Resets the orthographic clipping planes and hides the visualization of viewport depth.", EUserInterfaceActionType::Button, FInputChord() );
 
+	UI_COMMAND( Snapping, "Snapping", "Enables or disables all snapping", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( LocationGridSnap, "Grid Snap", "Toggle whether objects snap to a grid when you move them.\nUse the submenu to choose the grid size.", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( RotationGridSnap, "Rotation Snap", "Toggle whether objects snap to preset angles when you rotate them.\nUse the submenu to choose the angle increment.", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( Layer2DSnap, "Layer2D Snap", "Enables or disables snapping objects to a 2D layer", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND( ScaleGridSnap, "Scale Snap", "Toggle whether objects resize by a preset ratio when you scale them.\nUse the submenu to choose the scaling increment.", EUserInterfaceActionType::ToggleButton, FInputChord() );
-	UI_COMMAND( SurfaceSnapping, "Surface Snapping", "Toggle whether objects snap to surfaces when you drag them.\nUse the submenu to set up the snapping behavior.", EUserInterfaceActionType::ToggleButton, FInputChord() );
+	UI_COMMAND( CurrentTRSSnapToggle, "Toggle Current TRS Snap", "Temporarily enables or disables snapping for the current transform mode while held; quick-press to toggle permanently.", EUserInterfaceActionType::Button, FInputChord( EKeys::X ) );
+	UI_COMMAND( SurfaceSnapping, "Surface Snapping", "Toggle whether objects snap to surfaces when you drag them.\nUse the submenu to set up the snapping behavior.", EUserInterfaceActionType::ToggleButton, FInputChord( EKeys::Z ) );
 	UI_COMMAND( RotateToSurfaceNormal, "Rotate to Surface Normal", "If enabled, actors rotation will match that of their snapping surface", EUserInterfaceActionType::ToggleButton, FInputChord() );
 
 	UI_COMMAND( ToggleAutoExposure, "Auto", "If enabled, enables automatic exposure", EUserInterfaceActionType::ToggleButton, FInputChord() );
@@ -438,14 +443,26 @@ static void AppendMaterialInfoToMenu(const UMaterialInterface* MaterialInterface
 
 TSharedRef<SWidget> BuildViewModeOptionsMenu(TSharedPtr<FUICommandList> CommandList, EViewModeIndex ViewModeIndex, ERHIFeatureLevel::Type FeatureLevel, TMap<int32, FName>& ParamNameMap)
 {
-	const FEditorViewportCommands& Commands = FEditorViewportCommands::Get();
 	FMenuBuilder MenuBuilder( true, CommandList );
+	const UE::UnrealEd::FViewModeOptionsArgs ViewModeArgs
+	{
+		.ViewModeIndex = ViewModeIndex,
+		.FeatureLevel = FeatureLevel,
+		.ParamNameMap = ParamNameMap,
+		.ViewportClient = nullptr // Use UE::UnrealEd::BuildViewModeOptionsMenu instead
+	};
+	BuildViewModeOptionsMenu(MenuBuilder, ViewModeArgs);
+	return MenuBuilder.MakeWidget();
+}
 
+void UE::UnrealEd::BuildViewModeOptionsMenu(FMenuBuilder& MenuBuilder, const FViewModeOptionsArgs& InArgs)
+{
+	const FEditorViewportCommands& Commands = FEditorViewportCommands::Get();
 	const FString MenuName = LOCTEXT("TexStreamAccMaterialTextureScaleSingleDisplayName", "Texture").ToString();
 
-	ParamNameMap.Reset();
+	InArgs.ParamNameMap.Reset();
 
-	if (ViewModeIndex == VMI_MeshUVDensityAccuracy)
+	if (InArgs.ViewModeIndex == VMI_MeshUVDensityAccuracy)
 	{
 		MenuBuilder.AddMenuEntry(Commands.TexStreamAccMeshUVDensityAll, NAME_None, LOCTEXT("TexStreamAccMeshUVDensityAllDisplayName", "All UV Channels"));
 		for (int32 TexCoordIndex = 0; TexCoordIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++TexCoordIndex)
@@ -453,7 +470,7 @@ TSharedRef<SWidget> BuildViewModeOptionsMenu(TSharedPtr<FUICommandList> CommandL
 			MenuBuilder.AddMenuEntry(Commands.TexStreamAccMeshUVDensitySingle[TexCoordIndex], NAME_None, FText::FromString(FString::Printf(TEXT("%s %d"), *MenuName, TexCoordIndex)));
 		}
 	}
-	else if (ViewModeIndex == VMI_MaterialTextureScaleAccuracy || ViewModeIndex == VMI_RequiredTextureResolution)
+	else if (InArgs.ViewModeIndex == VMI_MaterialTextureScaleAccuracy || InArgs.ViewModeIndex == VMI_RequiredTextureResolution)
 	{
 		TArray<const UMaterialInterface*> SelectedMaterials;
 		GetSelectedMaterials(SelectedMaterials);
@@ -461,7 +478,7 @@ TSharedRef<SWidget> BuildViewModeOptionsMenu(TSharedPtr<FUICommandList> CommandL
 		TMap<int32, TArray<FString> > DataPerTextureIndex;
 		TMap<FName, FMenuDataPerTexture> DataPerTextureName;
 
-		if (ViewModeIndex == VMI_MaterialTextureScaleAccuracy)
+		if (InArgs.ViewModeIndex == VMI_MaterialTextureScaleAccuracy)
 		{
 			MenuBuilder.AddMenuEntry(Commands.TexStreamAccMaterialTextureScaleAll, NAME_None, LOCTEXT("TexStreamAccMaterialTextureScaleAllDisplayName", "All Textures"));
 
@@ -474,68 +491,79 @@ TSharedRef<SWidget> BuildViewModeOptionsMenu(TSharedPtr<FUICommandList> CommandL
 		{
 			for (const UMaterialInterface* MaterialInterface : SelectedMaterials)
 			{
-				AppendMaterialInfoToMenu(MaterialInterface, FeatureLevel, MenuName, DataPerTextureIndex, DataPerTextureName);
+				AppendMaterialInfoToMenu(MaterialInterface, InArgs.FeatureLevel, MenuName, DataPerTextureIndex, DataPerTextureName);
 			}
 		}
 
-		const TSharedPtr<FUICommandInfo>* PerTextureCommands = ViewModeIndex == VMI_MaterialTextureScaleAccuracy ? Commands.TexStreamAccMaterialTextureScaleSingle : Commands.RequiredTextureResolutionSingle;
-
-		// If there is not too many textures, show the data per name.
-		if (DataPerTextureName.Num() > 0 && DataPerTextureName.Num() < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL)
+		if (InArgs.ViewportClient.IsValid())
 		{
-			TMap<FString, FName> SortedFNames;
-			for (auto Ite = DataPerTextureName.CreateConstIterator(); Ite; ++Ite)
+			TSharedRef<FEditorViewportClient> ViewportClient = InArgs.ViewportClient.ToSharedRef();
+			auto GetUIAction = [&ViewportClient](int32 InViewModeIndex)
 			{
-				SortedFNames.Add(Ite.Key().ToString(), Ite.Key());
-			}
-			SortedFNames.KeySort(TLess<FString>());
+				return FUIAction(
+					FExecuteAction::CreateSP( ViewportClient, &FEditorViewportClient::SetViewModeParam, InViewModeIndex ),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateSP( ViewportClient, &FEditorViewportClient::IsViewModeParam, InViewModeIndex )
+				);
+			};
 
-			int32 CommandIndex = 0;
-			for (auto Ite = SortedFNames.CreateConstIterator(); Ite; ++Ite)
-			{ 
-				const FMenuDataPerTexture& MaterialInfos = DataPerTextureName.FindOrAdd(Ite.Value());
-				FString ToolTipOverride = MaterialInfos.ToolTips[0];
-				for (int32 MaterialIndex = 1; MaterialIndex < MaterialInfos.ToolTips.Num(); ++MaterialIndex)
+			// If there is not too many textures, show the data per name.
+			if (DataPerTextureName.Num() > 0 && DataPerTextureName.Num() < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL)
+			{
+				TMap<FString, FName> SortedFNames;
+				for (auto Ite = DataPerTextureName.CreateConstIterator(); Ite; ++Ite)
 				{
-					ToolTipOverride = FString::Printf(TEXT("%s\n%s"), *ToolTipOverride, *MaterialInfos.ToolTips[MaterialIndex]);
+					SortedFNames.Add(Ite.Key().ToString(), Ite.Key());
 				}
-				
-				MenuBuilder.AddMenuEntry(PerTextureCommands[CommandIndex], NAME_None, FText::FromString(MaterialInfos.DisplayName), FText::FromString(ToolTipOverride));
-				
-				ParamNameMap.Add(CommandIndex, Ite.Value());
-				++CommandIndex;
-			}
-		}
-		else if (DataPerTextureIndex.Num() > 0) // Otherwise show the data per index, with extra info (also hidding entries with no info)
-		{
-			for (int32 TextureIndex = 0; TextureIndex < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL; ++TextureIndex)
-			{
-				const TArray<FString>* TextureDataAtIndex = DataPerTextureIndex.Find(TextureIndex);
-				if (TextureDataAtIndex && TextureDataAtIndex->Num() > 0)
-				{
-					FString NameOverride = FString::Printf(TEXT("%s %d (%s)"), *MenuName, TextureIndex, *(*TextureDataAtIndex)[0]);
-					if (TextureDataAtIndex->Num() > 1)
+				SortedFNames.KeySort(TLess<FString>());
+
+				int32 CommandIndex = 0;
+				for (auto Ite = SortedFNames.CreateConstIterator(); Ite; ++Ite)
+				{ 
+					const FMenuDataPerTexture& MaterialInfos = DataPerTextureName.FindOrAdd(Ite.Value());
+					FString ToolTipOverride = MaterialInfos.ToolTips[0];
+					for (int32 MaterialIndex = 1; MaterialIndex < MaterialInfos.ToolTips.Num(); ++MaterialIndex)
 					{
-						NameOverride.Append(TEXT(" ..."));
+						ToolTipOverride = FString::Printf(TEXT("%s\n%s"), *ToolTipOverride, *MaterialInfos.ToolTips[MaterialIndex]);
 					}
-					FString ToolTipOverride = (*TextureDataAtIndex)[0];
-					for (int32 Index = 1; Index < (*TextureDataAtIndex).Num(); ++Index)
-					{
-						ToolTipOverride = FString::Printf(TEXT("%s\n%s"), *ToolTipOverride, *(*TextureDataAtIndex)[Index]);
-					}
-					MenuBuilder.AddMenuEntry(PerTextureCommands[TextureIndex], NAME_None, FText::FromString(NameOverride), FText::FromString(ToolTipOverride));
+					
+					MenuBuilder.AddMenuEntry(FText::FromString(MaterialInfos.DisplayName), FText::FromString(ToolTipOverride), FSlateIcon(), GetUIAction(CommandIndex), NAME_None, EUserInterfaceActionType::RadioButton);
+					
+					InArgs.ParamNameMap.Add(CommandIndex, Ite.Value());
+					++CommandIndex;
 				}
 			}
-		}
-		else // If nothing selected, just display a list of name
-		{
-			for (int32 TextureIndex = 0; TextureIndex < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL; ++TextureIndex)
+			else if (DataPerTextureIndex.Num() > 0) // Otherwise show the data per index, with extra info (also hidding entries with no info)
 			{
-				MenuBuilder.AddMenuEntry(PerTextureCommands[TextureIndex], NAME_None, FText::FromString(FString::Printf(TEXT("%s %d"), *MenuName, TextureIndex)));
+				for (int32 TextureIndex = 0; TextureIndex < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL; ++TextureIndex)
+				{
+					const TArray<FString>* TextureDataAtIndex = DataPerTextureIndex.Find(TextureIndex);
+					if (TextureDataAtIndex && TextureDataAtIndex->Num() > 0)
+					{
+						FString NameOverride = FString::Printf(TEXT("%s %d (%s)"), *MenuName, TextureIndex, *(*TextureDataAtIndex)[0]);
+						if (TextureDataAtIndex->Num() > 1)
+						{
+							NameOverride.Append(TEXT(" ..."));
+						}
+						FString ToolTipOverride = (*TextureDataAtIndex)[0];
+						for (int32 Index = 1; Index < (*TextureDataAtIndex).Num(); ++Index)
+						{
+							ToolTipOverride = FString::Printf(TEXT("%s\n%s"), *ToolTipOverride, *(*TextureDataAtIndex)[Index]);
+						}
+						MenuBuilder.AddMenuEntry(FText::FromString(NameOverride), FText::FromString(ToolTipOverride), FSlateIcon(), GetUIAction(TextureIndex), NAME_None, EUserInterfaceActionType::RadioButton);
+					}
+				}
+			}
+			else // If nothing selected, just display a list of name
+			{
+				for (int32 TextureIndex = 0; TextureIndex < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL; ++TextureIndex)
+				{
+					const FText Label = FText::FromString(FString::Printf(TEXT("%s %d"), *MenuName, TextureIndex));
+					MenuBuilder.AddMenuEntry(Label, Label, FSlateIcon(), GetUIAction(TextureIndex), NAME_None, EUserInterfaceActionType::RadioButton);
+				}
 			}
 		}
 	}
-	return MenuBuilder.MakeWidget();
 }
 
 #undef LOCTEXT_NAMESPACE

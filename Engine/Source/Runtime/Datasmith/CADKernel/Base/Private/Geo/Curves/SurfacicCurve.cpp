@@ -2,7 +2,6 @@
 
 #include "Geo/Curves/SurfacicCurve.h"
 
-#include "Core/System.h"
 #include "Geo/GeoPoint.h"
 #include "Geo/Sampling/Polyline.h"
 #include "Geo/Sampling/SurfacicPolyline.h"

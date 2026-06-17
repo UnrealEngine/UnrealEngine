@@ -208,7 +208,7 @@ void FMetaHumanCompiledParameterMappingTable::Evaluate(
 									OutOfRangeScalabilityVariables.Add(RowInput.Name);
 
 									// TODO: Improve this message. Note that this error may show during PIE if the CO was compiled for a specific target platform. This is not necessarily a problem.
-									UE_LOG(LogTemp, Error, TEXT("Scalability variable %s is set to %i, which is outside the range of expected values"),
+									UE_LOGF(LogTemp, Error, "Scalability variable %ls is set to %i, which is outside the range of expected values",
 										*RowInput.Name.ToString(), ValueToUse);
 								}
 							}
@@ -285,7 +285,7 @@ void FMetaHumanCompiledParameterMappingTable::Evaluate(
 			MatchingRowIndex = 0;
 
 			// TODO: Log an error: Failed to find a matching row
-			UE_LOG(LogTemp, Error, TEXT("Failed to find matching row for parameter %s"), *Mapping.ParameterName.ToString());
+			UE_LOGF(LogTemp, Error, "Failed to find matching row for parameter %ls", *Mapping.ParameterName.ToString());
 		}
 
 		// Output parameter from matching row

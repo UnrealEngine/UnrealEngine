@@ -35,9 +35,11 @@ namespace DeleteAssetsView
 	static const FName ColumnID_AssetClass( "Class" );
 	static const FName ColumnID_DiskReferences( "DiskReferences" );
 	static const FName ColumnID_MemoryReferences( "MemoryReferences" );
+	static const FName ColumnID_Folder( "Folder" );
+	static const FName ColumnID_Path( "Path" );
 }
 
-static FLinearColor DangerColor( 0.715465432, 0.034230207, 0 );
+static FLinearColor DangerColor( 0.715465432f, 0.034230207f, 0 );
 static FLinearColor WarningColor( 1, 1, 0 );
 
 
@@ -106,6 +108,50 @@ private:
 	TSharedPtr<FPendingDelete> Item;
 };
 
+class SPendingFolderDeleteRow : public SMultiColumnTableRow<TSharedPtr<FString>>
+{
+public:
+	SLATE_BEGIN_ARGS(SPendingFolderDeleteRow)
+	{}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TSharedPtr<FString> InItem)
+	{
+		Item = InItem;
+		SMultiColumnTableRow<TSharedPtr<FString>>::Construct(FSuperRowType::FArguments(), InOwnerTableView);
+	}
+
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName)
+	{
+		if (!Item)
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		if (InColumnName == DeleteAssetsView::ColumnID_Folder)
+		{
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(3, 0, 0, 0)
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(FPaths::GetBaseFilename(*Item)))
+				];
+		}
+		else if (InColumnName == DeleteAssetsView::ColumnID_Path)
+		{
+			return SNew(STextBlock)
+				.Text(FText::FromString(*Item));
+		}
+
+		return SNullWidget::NullWidget;
+	}
+
+private:
+	TSharedPtr<FString> Item;
+};
+
 //////////////////////////////////////////////////////////////////////////
 // SDeleteAssetsDialog
 
@@ -120,10 +166,20 @@ void SDeleteAssetsDialog::Construct( const FArguments& InArgs, TSharedRef<FAsset
 	bIsActiveTimerRegistered = true;
 	RegisterActiveTimer( 0.f, FWidgetActiveTimerDelegate::CreateSP( this, &SDeleteAssetsDialog::TickDeleteModel ) );
 
+	// Model handles objects/assets to delete
 	DeleteModel = InDeleteModel;
+
+	// Save additional folders to delete
+	FoldersToDelete.Reset(InArgs._FoldersToDelete.Num());
+	for (const FString& Folder : InArgs._FoldersToDelete)
+	{
+		FoldersToDelete.Add(MakeShared<FString>(Folder));
+	}
 
 	// Save off the attributes
 	ParentWindow = InArgs._ParentWindow;
+
+	OnDialogClosed = InArgs._OnDialogClosed;
 
 	ReferencerCommands = TSharedPtr< FUICommandList >(new FUICommandList);
 
@@ -182,33 +238,18 @@ TSharedRef<SWidget> SDeleteAssetsDialog::BuildDeleteDialog()
 	FFormatNamedArguments Args;
 	Args.Add( TEXT( "OnDiskReferences" ), FText::AsNumber( DeleteModel->GetAssetReferences().Num() ) );
 
-	TSharedRef< SHeaderRow > HeaderRowWidget =
-		SNew( SHeaderRow )
-		+ SHeaderRow::Column( DeleteAssetsView::ColumnID_Asset )
-		.DefaultLabel( LOCTEXT( "Column_AssetName", "Asset" ) )
-		.HAlignHeader( EHorizontalAlignment::HAlign_Left )
-		.FillWidth(0.5f)
-		+ SHeaderRow::Column( DeleteAssetsView::ColumnID_AssetClass )
-		.DefaultLabel( LOCTEXT( "Column_AssetClass", "Class" ) )
-		.HAlignHeader( EHorizontalAlignment::HAlign_Left )
-		.FillWidth( 0.25f )
-		+ SHeaderRow::Column( DeleteAssetsView::ColumnID_DiskReferences )
-		.DefaultLabel( LOCTEXT( "Column_DiskReferences", "Asset Referencers" ) )
-		.HAlignHeader( EHorizontalAlignment::HAlign_Left )
-		.FillWidth( 0.25f )
-		+ SHeaderRow::Column( DeleteAssetsView::ColumnID_MemoryReferences )
-		.DefaultLabel( LOCTEXT( "Column_MemoryReferences", "Memory References" ) )
-		.HAlignHeader( EHorizontalAlignment::HAlign_Left )
-		.FillWidth( 0.25f );
+	const bool bShowFolderList = !FoldersToDelete.IsEmpty();
+	const bool bShowAssetList = !DeleteModel->GetPendingDeletedAssets()->IsEmpty();
 
 	return SNew( SVerticalBox )
 
-	// The to be deleted assets
+	// The folders to be deleted
 	+ SVerticalBox::Slot()
-	.FillHeight( 0.5f )
+	.FillHeight( bShowFolderList ? 0.4f : 0.f )
 	.Padding( 5.0f )
 	[
 		SNew( SBorder )
+		.Visibility(bShowFolderList ? EVisibility::Visible : EVisibility::Collapsed)
 		.BorderImage( FAppStyle::GetBrush( "ToolPanel.GroupBorder" ) )
 		.Padding( FMargin(0, 0, 0, 3) )
 		[
@@ -220,7 +261,55 @@ TSharedRef<SWidget> SDeleteAssetsDialog::BuildDeleteDialog()
 			[
 				SNew( SBorder )
 				.BorderImage( FAppStyle::GetBrush( "DetailsView.CategoryTop" ) )
-				.BorderBackgroundColor( FLinearColor( .6, .6, .6, 1.0f ) )
+				.BorderBackgroundColor( FLinearColor( .6f, .6f, .6f, 1.0f ) )
+				.Padding(3.0f)
+				[
+					SNew( STextBlock )
+					.Text( LOCTEXT( "AttemptingFolderDelete", "Pending Deleted Folders" ) )
+					.Font( FAppStyle::GetFontStyle( "BoldFont" ) )
+					.ShadowOffset( FVector2D( 1.0f, 1.0f ) )
+				]
+			]
+
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				SAssignNew( FoldersToDeleteList, SListView< TSharedPtr<FString> > )
+				.ListItemsSource( &FoldersToDelete )
+				.OnGenerateRow( this, &SDeleteAssetsDialog::HandleGenerateFolderRow )
+				.HeaderRow(
+					SNew( SHeaderRow )
+                    + SHeaderRow::Column( DeleteAssetsView::ColumnID_Folder )
+                    .DefaultLabel( LOCTEXT( "Column_FolderName", "Folder" ) )
+                    .HAlignHeader( EHorizontalAlignment::HAlign_Left )
+                    .FillWidth(0.25f)
+                    + SHeaderRow::Column( DeleteAssetsView::ColumnID_Path )
+                    .DefaultLabel( LOCTEXT( "Column_FolderPath", "Path" ) )
+                    .HAlignHeader( EHorizontalAlignment::HAlign_Left )
+                    .FillWidth( 0.75f )
+				)
+			]
+		]
+	]
+
+	// The assets to be deleted
+	+ SVerticalBox::Slot()
+	.FillHeight( bShowAssetList ? 0.6f : 0.f )
+	.Padding( 5.0f )
+	[
+		SNew( SBorder )
+		.BorderImage( FAppStyle::GetBrush( "ToolPanel.GroupBorder" ) )
+		.Padding( FMargin(0, 0, 0, 3) )
+		[
+			SNew( SVerticalBox )
+			.Visibility(bShowAssetList ? EVisibility::Visible : EVisibility::Collapsed)
+			// Attempting delete text
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew( SBorder )
+				.BorderImage( FAppStyle::GetBrush( "DetailsView.CategoryTop" ) )
+				.BorderBackgroundColor( FLinearColor( .6f, .6f, .6f, 1.0f ) )
 				.Padding(3.0f)
 				[
 					SNew( STextBlock )
@@ -236,7 +325,25 @@ TSharedRef<SWidget> SDeleteAssetsDialog::BuildDeleteDialog()
 				SAssignNew( ObjectsToDeleteList, SListView< TSharedPtr<FPendingDelete> > )
 				.ListItemsSource( DeleteModel->GetPendingDeletedAssets() )
 				.OnGenerateRow( this, &SDeleteAssetsDialog::HandleGenerateAssetRow )
-				.HeaderRow( HeaderRowWidget )
+				.HeaderRow(
+					SNew( SHeaderRow )
+                    + SHeaderRow::Column( DeleteAssetsView::ColumnID_Asset )
+                    .DefaultLabel( LOCTEXT( "Column_AssetName", "Asset" ) )
+                    .HAlignHeader( EHorizontalAlignment::HAlign_Left )
+                    .FillWidth(0.5f)
+                    + SHeaderRow::Column( DeleteAssetsView::ColumnID_AssetClass )
+                    .DefaultLabel( LOCTEXT( "Column_AssetClass", "Class" ) )
+                    .HAlignHeader( EHorizontalAlignment::HAlign_Left )
+                    .FillWidth( 0.25f )
+                    + SHeaderRow::Column( DeleteAssetsView::ColumnID_DiskReferences )
+                    .DefaultLabel( LOCTEXT( "Column_DiskReferences", "Asset Referencers" ) )
+                    .HAlignHeader( EHorizontalAlignment::HAlign_Left )
+                    .FillWidth( 0.25f )
+                    + SHeaderRow::Column( DeleteAssetsView::ColumnID_MemoryReferences )
+                    .DefaultLabel( LOCTEXT( "Column_MemoryReferences", "Memory References" ) )
+                    .HAlignHeader( EHorizontalAlignment::HAlign_Left )
+                    .FillWidth( 0.25f )
+				)
 			]
 		]
 	]
@@ -272,7 +379,7 @@ TSharedRef<SWidget> SDeleteAssetsDialog::BuildDeleteDialog()
 	]
 
 	+ SVerticalBox::Slot()
-	.FillHeight( 1.0f )
+	.FillHeight( 0.5f )
 	.Padding( 5.0f )
 	[
 		SNew( SBorder )
@@ -288,7 +395,7 @@ TSharedRef<SWidget> SDeleteAssetsDialog::BuildDeleteDialog()
 			[
 				SNew( SBorder )
 				.BorderImage( FAppStyle::GetBrush( "DetailsView.CategoryTop" ) )
-				.BorderBackgroundColor( FLinearColor( .6, .6, .6, 1.0f ) )
+				.BorderBackgroundColor( FLinearColor( .6f, .6f, .6f, 1.0f ) )
 				.Padding( 3.0f )
 				[
 					SNew( STextBlock )
@@ -323,7 +430,7 @@ TSharedRef<SWidget> SDeleteAssetsDialog::BuildDeleteDialog()
 			[
 				SNew( SBorder )
 				.BorderImage( FAppStyle::GetBrush( "DetailsView.CategoryTop" ) )
-				.BorderBackgroundColor( FLinearColor( .6, .6, .6, 1.0f ) )
+				.BorderBackgroundColor( FLinearColor( .6f, .6f, .6f, 1.0f ) )
 				.Padding( 3.0f )
 				[
 					SNew( SHorizontalBox )
@@ -431,7 +538,7 @@ FText SDeleteAssetsDialog::GetHandleText() const
 {
 	if ( CanDelete() )
 	{
-		return LOCTEXT( "AreYouSure", "Are you sure you want to delete these assets?" );
+		return LOCTEXT( "AreYouSure", "Are you sure you want to delete these items?" );
 	}
 	else
 	{
@@ -688,6 +795,11 @@ TSharedRef<ITableRow> SDeleteAssetsDialog::HandleGenerateAssetRow( TSharedPtr<FP
 		.Visibility(InItem->IsInternal() ? EVisibility::Collapsed : EVisibility::Visible);
 }
 
+TSharedRef<ITableRow> SDeleteAssetsDialog::HandleGenerateFolderRow(TSharedPtr<FString> InItem, const TSharedRef<STableViewBase>& InOwnerTable)
+{
+	return SNew(SPendingFolderDeleteRow, InOwnerTable, InItem);
+}
+
 void SDeleteAssetsDialog::DeleteRelevantSourceContent()
 {
 	if (DeleteModel->HasAnySourceContentFilesToDelete())
@@ -707,6 +819,8 @@ void SDeleteAssetsDialog::DeleteRelevantSourceContent()
 
 FReply SDeleteAssetsDialog::Delete()
 {
+	OnDialogClosed.ExecuteIfBound(EResult::Delete);
+
 	if (TSharedPtr<SWindow> OwningWindow = ParentWindow.Pin())
 	{
 		OwningWindow->RequestDestroyWindow();
@@ -725,6 +839,8 @@ FReply SDeleteAssetsDialog::Delete()
 
 FReply SDeleteAssetsDialog::Cancel()
 {
+	OnDialogClosed.ExecuteIfBound(EResult::Cancel);
+
 	if (TSharedPtr<SWindow> OwningWindow = ParentWindow.Pin())
 	{
 		OwningWindow->RequestDestroyWindow();
@@ -735,6 +851,8 @@ FReply SDeleteAssetsDialog::Cancel()
 
 FReply SDeleteAssetsDialog::ForceDelete()
 {
+	OnDialogClosed.ExecuteIfBound(EResult::ForceDelete);
+
 	if (TSharedPtr<SWindow> OwningWindow = ParentWindow.Pin())
 	{
 		OwningWindow->RequestDestroyWindow();
@@ -798,9 +916,11 @@ TSharedRef<SWidget> SDeleteAssetsDialog::MakeAssetViewForReferencerAssets()
 	AssetPickerConfig.bShowBottomToolbar = false;
 	AssetPickerConfig.bAutohideSearchBar = true;
 
-	AssetPickerConfig.AssetShowWarningText = TAttribute< FText >( this, &SDeleteAssetsDialog::GetReferencingAssetsEmptyText );
+	AssetPickerConfig.AssetShowWarningText = TAttribute<FText>( this, &SDeleteAssetsDialog::GetReferencingAssetsEmptyText );
+	AssetPickerConfig.AssetShowWarningTextJustification = ETextJustify::Left;
+	AssetPickerConfig.AssetShowWarningTextSelectable = true;
 
-	AssetPickerConfig.InitialAssetViewType = EAssetViewType::Tile;
+	AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
 	AssetPickerConfig.OnAssetsActivated = FOnAssetsActivated::CreateSP(this, &SDeleteAssetsDialog::OnAssetsActivated);
 	AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateSP(this, &SDeleteAssetsDialog::OnShouldFilterAsset);
 	AssetPickerConfig.OnGetAssetContextMenu = FOnGetAssetContextMenu::CreateSP( this, &SDeleteAssetsDialog::OnGetAssetContextMenu );

@@ -18,6 +18,8 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "ToolMenus.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/AssertionMacros.h"
+#include "Templates/UnrealTemplate.h"
 #include "DataHierarchyElementCustomVersion.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -115,7 +117,7 @@ bool UHierarchyElement::RemoveChildWithIdentity(FHierarchyElementIdentity ChildI
 
 	if(RemovedChildrenCount > 1)
 	{
-		UE_LOG(LogDataHierarchyEditor, Warning, TEXT("More than one child with the same identity has been found in parent %s"), *ToString());
+		UE_LOGF(LogDataHierarchyEditor, Warning, "More than one child with the same identity has been found in parent %ls", *ToString());
 	}
 	
 	bool bChildrenRemoved = RemovedChildrenCount > 0;
@@ -196,7 +198,7 @@ void UHierarchyElement::PostLoad()
 	if(bAnyChildNullptr)
 	{
 		UPackage* Package = GetPackage();
-		UE_LOG(LogDataHierarchyEditor, Warning, TEXT("HierarchyElement %s found nullptr child in asset %s. Removed all nullptr children. This is indicative of something wrong. Check if the hierarchy is still correct and fix it, if necessary."), *ToString(), *GetNameSafe(Package))	
+		UE_LOGF(LogDataHierarchyEditor, Warning, "HierarchyElement %ls found nullptr child in asset %ls. Removed all nullptr children. This is indicative of something wrong. Check if the hierarchy is still correct and fix it, if necessary.", *ToString(), *GetNameSafe(Package))	
 	}
 	
 	Super::PostLoad();
@@ -421,6 +423,8 @@ UDataHierarchyViewModelBase::~UDataHierarchyViewModelBase()
 
 void UDataHierarchyViewModelBase::Initialize()
 {		
+	bIsFinalized = false;
+	
 	HierarchyRoot = GetHierarchyRoot();
 	HierarchyRoot->SetFlags(RF_Transactional);
 
@@ -457,9 +461,9 @@ void UDataHierarchyViewModelBase::Initialize()
 	HierarchyRootViewModel->Initialize();
 	HierarchyRootViewModel->AddChildFilter(FHierarchyElementViewModel::FOnFilterChild::CreateUObject(this, &UDataHierarchyViewModelBase::FilterForHierarchySection));
 	HierarchyRootViewModel->SyncViewModelsToData();
-
-	AllSection = NewObject<UHierarchySection>(this, AllSectionHierarchyObjectName, RF_Transient);
-	DefaultHierarchySectionViewModel = MakeShared<FHierarchySectionViewModel>(AllSection, GetHierarchyRootViewModel().ToSharedRef(), this);
+	
+	AllSection = NewObject<UHierarchySection>(this, GetSectionDataClass(), AllSectionHierarchyObjectName,  RF_Transient);
+	DefaultHierarchySectionViewModel = StaticCastSharedPtr<FHierarchySectionViewModel>(CreateViewModelForElement(AllSection, GetHierarchyRootViewModel().ToSharedRef()));
 	DefaultHierarchySectionViewModel->SetSectionName(FName(AllSectionDisplayName.ToString()));
 	SetActiveHierarchySection(DefaultHierarchySectionViewModel);
 	
@@ -478,6 +482,7 @@ void UDataHierarchyViewModelBase::Finalize()
 	FinalizeInternal();
 	
 	bIsFinalized = true;
+	bIsInitialized = false;
 }
 
 TSharedPtr<FHierarchyElementViewModel> UDataHierarchyViewModelBase::CreateViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent)
@@ -513,6 +518,119 @@ TSharedPtr<FHierarchyElementViewModel> UDataHierarchyViewModelBase::CreateViewMo
 
 	ensureMsgf(false, TEXT("This should never be reached. Either a custom or a default view model must exist for each Hierarchy Element"));
 	return nullptr;
+}
+
+void UDataHierarchyViewModelBase::OnHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload)
+{
+	if(Payload.IsValid())
+	{
+		if(Payload.GetScriptStruct() == FHierarchyChangedPayload_ElementsAdded::StaticStruct())
+		{
+			TArray<TSharedPtr<FHierarchyElementViewModel>> AddedElementViewModels = Payload.GetPtr<FHierarchyChangedPayload_ElementsAdded>()->AddedElementViewModels;
+			
+			bool bContainsHierarchyElement = AddedElementViewModels.ContainsByPredicate([](TSharedPtr<FHierarchyElementViewModel> Candidate)
+			{
+				return Candidate->GetData()->IsA<UHierarchyItem>() || Candidate->GetData()->IsA<UHierarchyCategory>();
+			});
+			
+			bool bContainsSection = AddedElementViewModels.ContainsByPredicate([](TSharedPtr<FHierarchyElementViewModel> Candidate)
+			{
+				return Candidate->GetData()->IsA<UHierarchySection>();
+			});
+			
+			// when a new item is created (opposed to dragged & dropped from source view, i.e. only categories so far)
+			// we make sure to request a tree refresh, select the row, and request a pending rename since the widget will be created a frame later
+			if (bContainsHierarchyElement)
+			{
+				RefreshHierarchyView(false);
+				
+				if (AddedElementViewModels.Num() == 1)
+				{
+					NavigateToElementInHierarchy(AddedElementViewModels[0].ToSharedRef());
+				}
+			}
+			
+			if (bContainsSection)
+			{
+				RefreshSectionsView();
+				
+				if (AddedElementViewModels.Num() == 1)
+				{
+					SetActiveHierarchySection(StaticCastSharedPtr<FHierarchySectionViewModel>(AddedElementViewModels[0]));
+				}
+			}
+			
+			// For any element added to the root, we fixup section association
+			TSharedPtr<FHierarchySectionViewModel> ActiveSectionViewModel = GetActiveHierarchySectionViewModel();
+			for (TSharedPtr<FHierarchyElementViewModel> AddedElement : AddedElementViewModels)
+			{
+				if (AddedElement->GetData()->IsA<UHierarchySection>())
+				{
+					continue;
+				}
+				
+				TSharedPtr<FHierarchyElementViewModel> ParentViewModel = AddedElement->GetParent().Pin();
+				if (!ParentViewModel->GetData()->IsA<UHierarchyRoot>())
+				{
+					continue;
+				}
+				
+				// If we are in the all section, we clear the section association
+				if (ActiveSectionViewModel->IsAllSection())
+				{
+					AddedElement->GetDataMutable()->DeleteMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
+				}
+				// If not, we attempt to update the section association
+				else
+				{
+					if (ActiveSectionViewModel->CanContain(AddedElement->GetData()->GetClass()).bResult)
+					{
+						FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = AddedElement->GetDataMutable()->FindOrAddMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
+						SectionAssociation->Section = ActiveSectionViewModel->GetSectionData();
+					}
+				}
+			}
+
+			if (AddedElementViewModels.Num() == 1)
+			{
+				AddedElementViewModels[0]->RequestRenamePending();
+			}
+		}
+
+		if(Payload.GetScriptStruct() == FHierarchyChangedPayload_ElementsDeleted::StaticStruct())
+		{
+			TArray<TSharedPtr<FHierarchyElementViewModel>> DeletedElementViewModels = Payload.GetPtr<FHierarchyChangedPayload_ElementsDeleted>()->DeletedElementViewModels;
+			
+			bool bContainsHierarchyElement = DeletedElementViewModels.ContainsByPredicate([](TSharedPtr<FHierarchyElementViewModel> Candidate)
+			{
+				return Candidate->GetData()->IsA<UHierarchyItem>() || Candidate->GetData()->IsA<UHierarchyCategory>();
+			});
+			
+			bool bContainsSection = DeletedElementViewModels.ContainsByPredicate([](TSharedPtr<FHierarchyElementViewModel> Candidate)
+			{
+				return Candidate->GetData()->IsA<UHierarchySection>();
+			});
+			
+			bool bContainsActiveSection = DeletedElementViewModels.Contains(ActiveHierarchySectionViewModel.Pin());
+			
+			
+			if(bContainsHierarchyElement)
+			{
+				RefreshHierarchyView(false);
+			}
+			else if(bContainsSection)
+			{
+				RefreshSectionsView();
+
+				if(bContainsActiveSection)
+				{
+					SetActiveHierarchySection(GetDefaultHierarchySectionViewModel());
+				}
+			}
+		}
+	}
+	
+	OnHierarchyChangedDelegate.Broadcast(Payload);
 }
 
 TSubclassOf<UHierarchyCategory> UDataHierarchyViewModelBase::GetCategoryDataClass() const
@@ -632,7 +750,7 @@ bool UDataHierarchyViewModelBase::ToolMenuCanRequestRename(const FToolMenuContex
 	return false;
 }
 
-void UDataHierarchyViewModelBase::ToolMenuDelete(const FToolMenuContext& Context) const
+void UDataHierarchyViewModelBase::ToolMenuDelete(const FToolMenuContext& Context)
 {
 	UHierarchyMenuContext* HierarchyMenuContext = Context.FindContext<UHierarchyMenuContext>();
 	DeleteElements(HierarchyMenuContext->MenuHierarchyElements);
@@ -699,9 +817,9 @@ FName UDataHierarchyViewModelBase::GetContextMenuName() const
 	return FName(FString(TEXT("HierarchyEditor.") + GetClass()->GetName()));
 }
 
-TSharedRef<FHierarchyDragDropOp> UDataHierarchyViewModelBase::CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item)
+TSharedRef<FHierarchyDragDropOp> UDataHierarchyViewModelBase::CreateDragDropOp(const FDataHierarchyDragDropContext& DragContext)
 {
-	TSharedRef<FHierarchyDragDropOp> DragDropOp = MakeShared<FHierarchyDragDropOp>(Item);
+	TSharedRef<FHierarchyDragDropOp> DragDropOp = MakeShared<FHierarchyDragDropOp>(DragContext);
 	DragDropOp->Construct();
 	return DragDropOp;
 }
@@ -756,11 +874,10 @@ TSharedPtr<FHierarchyElementViewModel> FHierarchyElementViewModel::AddChild(TSub
 	TSharedPtr<FHierarchyElementViewModel> ElementViewModel = FindViewModelForChild(NewChild);
 	ensureMsgf(ElementViewModel.IsValid(), TEXT("Invalid view model detected after syncing view models to data."));
 	
-	TInstancedStruct<FHierarchyElementChangedPayload_AddedElement> Payload = TInstancedStruct<FHierarchyElementChangedPayload_AddedElement>::Make();
-	Payload.GetMutable<FHierarchyElementChangedPayload_AddedElement>().AddedElementViewModel = ElementViewModel;
-	HierarchyViewModel->OnHierarchyElementChanged().ExecuteIfBound(Payload);
+	TInstancedStruct<FHierarchyChangedPayload_ElementsAdded> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsAdded>::Make();
+	Payload.GetMutable<FHierarchyChangedPayload_ElementsAdded>().AddedElementViewModels.Add(ElementViewModel);
+	HierarchyViewModel->OnHierarchyChanged(Payload);
 	
-	HierarchyViewModel->OnHierarchyChanged().Broadcast();
 	return ElementViewModel;
 }
 
@@ -804,7 +921,22 @@ void FHierarchyElementViewModel::RefreshChildrenData()
 }
 
 void FHierarchyElementViewModel::SyncViewModelsToData()
-{	
+{
+	// Guard against re-entry on the same element. A listener on OnHierarchyChangedDelegate can respond to a mutation that
+	// fires mid-walk (e.g. a Child->Delete() in RefreshChildrenData) by synchronously calling SyncViewModelsToData on the
+	// root again. Without this guard that inner call rebuilds Children while outer frames are still iterating it. The flag
+	// is per-element, so the legitimate recursive descent into child view models is unaffected.
+	if (bIsSyncInProgress)
+	{
+		UE_LOGFMT(LogDataHierarchyEditor, Warning, "Re-entrant SyncViewModelsToData call on element {ElementName} skipped. The outer sync in progress will produce the final state. Did you call SyncViewModelsToData in the middle of another sync (for example from an OnHierarchyChanged listener)? Set LogDataHierarchyEditor to Verbose to dump the callstack and help find the callsite.", ToString());
+		if (UE_LOG_ACTIVE(LogDataHierarchyEditor, Verbose))
+		{
+			FDebug::DumpStackTraceToLog(TEXT("Re-entrant SyncViewModelsToData callstack:"), ELogVerbosity::Log);
+		}
+		return;
+	}
+	TGuardValue<bool> SyncGuard(bIsSyncInProgress, true);
+
 	// this will recursively remove all outdated external data as well as give individual view models the chance to add new data
 	RefreshChildrenData();
 	
@@ -942,9 +1074,13 @@ TSharedRef<FHierarchyElementViewModel> FHierarchyElementViewModel::DuplicateToTh
 	}
 	
 	SyncViewModelsToData();
-
-	HierarchyViewModel->OnHierarchyChanged().Broadcast();
+	
 	TSharedPtr<FHierarchyElementViewModel> ViewModel = FindViewModelForChild(NewItem);
+	
+	TInstancedStruct<FHierarchyChangedPayload_ElementsAdded> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsAdded>::Make();
+	Payload.GetMutablePtr<FHierarchyChangedPayload_ElementsAdded>()->AddedElementViewModels.Add(ViewModel);
+	HierarchyViewModel->OnHierarchyChanged(Payload);
+	
 	return ViewModel.ToSharedRef();
 }
 
@@ -961,9 +1097,15 @@ TSharedRef<FHierarchyElementViewModel> FHierarchyElementViewModel::ReparentToThi
 	}
 	
 	ItemToMove->Delete();
+	
 	SyncViewModelsToData();
-	HierarchyViewModel->OnHierarchyChanged().Broadcast();
+	
 	TSharedPtr<FHierarchyElementViewModel> ViewModel = FindViewModelForChild(NewItem);
+	
+	TInstancedStruct<FHierarchyChangedPayload_ElementsMoved> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsMoved>::Make();
+	Payload.GetMutablePtr<FHierarchyChangedPayload_ElementsMoved>()->MovedElementViewModels.Add(ViewModel);
+	HierarchyViewModel->OnHierarchyChanged(Payload);
+	
 	return ViewModel.ToSharedRef();
 }
 
@@ -1017,6 +1159,42 @@ TSharedPtr<FHierarchyElementViewModel> FHierarchyElementViewModel::FindViewModel
 	return nullptr;
 }
 
+TSharedPtr<FHierarchyElementViewModel> FHierarchyElementViewModel::FindViewModelForObject(const UObject* Object, bool bSearchRecursively) const
+{
+	// If it's a hierarchy element we use the dedicated function
+	if (Object->IsA<UHierarchyElement>())
+	{
+		return FindViewModelForChild(Cast<UHierarchyElement>(Object), bSearchRecursively);
+	}
+	
+	// If not, we are looking for the view model that points to the object for editing
+	for (TSharedPtr<FHierarchyElementViewModel> ChildViewModel : Children)
+	{
+		if (UObject* ObjectForEditing = ChildViewModel->GetObjectForEditing())
+		{
+			if (ObjectForEditing == Object)
+			{
+				return ChildViewModel;
+			}
+		}
+	}
+	
+	if (bSearchRecursively)
+	{
+		for(TSharedPtr<FHierarchyElementViewModel> ChildViewModel : Children)
+		{
+			TSharedPtr<FHierarchyElementViewModel> FoundViewModel = ChildViewModel->FindViewModelForObject(Object, bSearchRecursively);
+
+			if(FoundViewModel.IsValid())
+			{
+				return FoundViewModel;
+			}
+		}
+	}
+	
+	return nullptr;
+}
+
 int32 FHierarchyElementViewModel::FindIndexOfChild(const UHierarchyElement* Child) const
 {
 	return Children.FindLastByPredicate([Child](TSharedPtr<FHierarchyElementViewModel> Item)
@@ -1047,21 +1225,88 @@ void FHierarchyElementViewModel::DeleteChild(TSharedPtr<FHierarchyElementViewMod
 	GetDataMutable()->GetChildrenMutable().Remove(Child->GetDataMutable());
 	Children.Remove(Child);
 
-	TInstancedStruct<FHierarchyElementChangedPayload_DeletedElement> Payload = TInstancedStruct<FHierarchyElementChangedPayload_DeletedElement>::Make();
-	Payload.GetMutable<FHierarchyElementChangedPayload_DeletedElement>().DeletedElementViewModel = Child;
-	HierarchyViewModel->OnHierarchyElementChanged().ExecuteIfBound(Payload);
+	TInstancedStruct<FHierarchyChangedPayload_ElementsDeleted> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsDeleted>::Make();
+	Payload.GetMutable<FHierarchyChangedPayload_ElementsDeleted>().DeletedElementViewModels.Add(Child);
+	HierarchyViewModel->OnHierarchyChanged(Payload);
 }
 
 TOptional<EItemDropZone> FHierarchyElementViewModel::OnCanRowAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone ItemDropZone, TSharedPtr<FHierarchyElementViewModel> Item)
 {
 	if(TSharedPtr<FHierarchyDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
 	{
-		FResultWithUserFeedback Results = CanDropOn(DragDropOp->GetDraggedElement().Pin(), ItemDropZone);
-		if(Results.UserFeedback.IsSet())
+		TArray<FDraggedElementEntry> TopLevelEntries = DragDropOp->GetDragContext().GetTopLevelEntries();
+
+		// Single-drop.
+		if (TopLevelEntries.Num() == 1)
 		{
-			DragDropOp->SetDescription(Results.UserFeedback.GetValue());
+			TSharedPtr<FHierarchyElementViewModel> DraggedElement = TopLevelEntries[0].Element.Pin();
+			if (!DraggedElement.IsValid())
+			{
+				return TOptional<EItemDropZone>();
+			}
+
+			FResultWithUserFeedback Result = CanDropOn(DraggedElement, ItemDropZone);
+			if (Result.UserFeedback.IsSet())
+			{
+				DragDropOp->SetDescription(Result.UserFeedback.GetValue());
+			}
+
+			return Result.bResult ? TOptional<EItemDropZone>(ItemDropZone) : TOptional<EItemDropZone>();
 		}
-		return Results.bResult ? ItemDropZone : TOptional<EItemDropZone>();
+
+		// Multi-drop.
+		if (TopLevelEntries.Num() > 1)
+		{
+			int32 SuccessCount = 0;
+			int32 TotalCount = 0;
+			FText RejectionMessage;
+			for (const FDraggedElementEntry& Entry : TopLevelEntries)
+			{
+				TSharedPtr<FHierarchyElementViewModel> DraggedElement = Entry.Element.Pin();
+				if (!DraggedElement.IsValid())
+				{
+					continue;
+				}
+
+				++TotalCount;
+				FResultWithUserFeedback Result = CanDropOn(DraggedElement, ItemDropZone);
+				if (Result.bResult)
+				{
+					++SuccessCount;
+				}
+				else if (RejectionMessage.IsEmpty() && Result.UserFeedback.IsSet())
+				{
+					RejectionMessage = Result.UserFeedback.GetValue();
+				}
+			}
+
+			if (SuccessCount == 0)
+			{
+				if (RejectionMessage.IsEmpty() == false)
+				{
+					DragDropOp->SetDescription(RejectionMessage);
+				}
+				return TOptional<EItemDropZone>();
+			}
+
+			const bool bAddingItems = TopLevelEntries[0].Element.IsValid() && (TopLevelEntries[0].Element.Pin()->IsForHierarchy() == false);
+			const FText TargetText = this->ToStringAsText();
+			FText MultiDropDescription;
+			if (SuccessCount == TotalCount)
+			{
+				const FText FormatText = bAddingItems ? LOCTEXT("MultiDropAdd", "Add {0} items to {1}") : LOCTEXT("MultiDropMove", "Move {0} items to {1}");
+				MultiDropDescription = FText::Format(FormatText, TotalCount, TargetText);
+			}
+			else
+			{
+				const FText FormatText = bAddingItems ? LOCTEXT("MultiDropAddPartial", "Add {0} of {1} items to {2}") : LOCTEXT("MultiDropMovePartial", "Move {0} of {1} items to {2}");
+				MultiDropDescription = FText::Format(FormatText, SuccessCount, TotalCount, TargetText);
+			}
+
+			DragDropOp->SetDescription(MultiDropDescription);
+
+			return ItemDropZone;
+		}
 	}
 
 	return TOptional<EItemDropZone>();
@@ -1071,7 +1316,20 @@ FReply FHierarchyElementViewModel::OnDroppedOnRow(const FDragDropEvent& DragDrop
 {
 	if(TSharedPtr<FHierarchyDragDropOp> HierarchyDragDropOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
 	{
-		OnDroppedOn(HierarchyDragDropOp->GetDraggedElement().Pin(), ItemDropZone);
+		TArray<FDraggedElementEntry> TopLevelEntries = HierarchyDragDropOp->GetDragContext().GetTopLevelEntries();
+
+		FScopedTransaction Transaction(LOCTEXT("Transaction_MultiDrop", "Dropped items in the hierarchy"));
+		HierarchyViewModel->GetHierarchyRoot()->Modify();
+
+		for(const FDraggedElementEntry& Entry : TopLevelEntries)
+		{
+			TSharedPtr<FHierarchyElementViewModel> DroppedElement = Entry.Element.Pin();
+			if (DroppedElement.IsValid() && CanDropOn(DroppedElement, ItemDropZone).bResult)
+			{
+				OnDroppedOn(DroppedElement, ItemDropZone);
+			}
+		}
+
 		return FReply::Handled();
 	}
 
@@ -1095,6 +1353,20 @@ FHierarchyElementViewModel::FResultWithUserFeedback FHierarchyElementViewModel::
 	}
 
 	return CanDragInternal();
+}
+
+void FHierarchyElementViewModel::Rename(FName NewName)
+{
+	FName OldName = FName(ToString());
+	
+	RenameInternal(NewName); 
+	
+	TInstancedStruct<FHierarchyChangedPayload_ElementNameChanged> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementNameChanged>::Make();
+	Payload.GetMutable<FHierarchyChangedPayload_ElementNameChanged>().ElementViewModel = AsShared();
+	Payload.GetMutable<FHierarchyChangedPayload_ElementNameChanged>().OldName = OldName;
+	Payload.GetMutable<FHierarchyChangedPayload_ElementNameChanged>().NewName = NewName;
+	
+	HierarchyViewModel->OnHierarchyChanged(Payload);
 }
 
 bool FHierarchyElementViewModel::IsExpandedByDefault() const
@@ -1203,6 +1475,7 @@ void FHierarchyElementViewModel::OnDroppedOn(TSharedPtr<FHierarchyElementViewMod
 	
 	FScopedTransaction Transaction(LOCTEXT("Transaction_MovedItem", "Moved an item in the hierarchy"));
 	HierarchyViewModel->GetHierarchyRoot()->Modify();
+	HierarchyViewModel->GetHierarchyRootViewModel()->PreEditHierarchyStructure();
 
 	// We calculate the target view model (this if OntoItem, Parent if Above/Below the current item)
 	// and the insert index (INDEX_NONE means adding at the end)
@@ -1250,6 +1523,7 @@ void FHierarchyElementViewModel::OnDroppedOn(TSharedPtr<FHierarchyElementViewMod
 	
 	if(NewItemViewModel.IsValid())
 	{
+		HierarchyViewModel->GetHierarchyRootViewModel()->PostEditHierarchyStructure();
 		NewItemViewModel->PostAddFixup();
 
 		TargetViewModel->PostOnDroppedOn(NewItemViewModel);
@@ -1303,55 +1577,6 @@ void FHierarchyElementViewModel::PropagateOnChildSynced()
 	OnSyncedDelegate.ExecuteIfBound();
 }
 
-FReply FHierarchyElementViewModel::OnDragDetected(const FGeometry& Geometry, const FPointerEvent& PointerEvent,	bool bIsSource)
-{
-	FResultWithUserFeedback CanDragResults = CanDrag();
-	if(CanDragResults == true)
-	{
-		// if the drag is coming from source, we check if any of the hierarchy data already contains that element and we don't start a drag drop in that case
-		if(bIsSource)
-		{
-			TArray<TSharedPtr<FHierarchyElementViewModel>> AllChildren;
-			GetChildrenViewModelsForType<UHierarchyElement, FHierarchyElementViewModel>(AllChildren, true);
-
-			bool bCanDrag = GetHierarchyViewModel()->GetHierarchyRootViewModel()->FindViewModelForChild(GetData()->GetPersistentIdentity(), true) == nullptr;			
-
-			if(bCanDrag)
-			{
-				for(TSharedPtr<FHierarchyElementViewModel>& ChildViewModel : AllChildren)
-				{
-					if(GetHierarchyViewModel()->GetHierarchyRootViewModel()->FindViewModelForChild(ChildViewModel->GetData()->GetPersistentIdentity(), true) != nullptr)
-					{
-						bCanDrag = false;
-						break;
-					}
-				}
-			}
-			
-			if(bCanDrag == false)
-			{
-				return FReply::Unhandled();
-			}
-		}
-		
-		TSharedRef<FHierarchyDragDropOp> HierarchyDragDropOp = HierarchyViewModel->CreateDragDropOp(AsShared());
-		HierarchyDragDropOp->SetFromSourceList(bIsSource);
-
-		return FReply::Handled().BeginDragDrop(HierarchyDragDropOp);			
-	}
-	else
-	{
-		// if we can't drag and have a message, we show it as a slate notification
-		if(CanDragResults.UserFeedback.IsSet())
-		{
-			FNotificationInfo CantDragInfo(CanDragResults.UserFeedback.GetValue());
-			FSlateNotificationManager::Get().AddNotification(CantDragInfo);
-		}
-	}
-		
-	return FReply::Unhandled();
-}
-
 FHierarchyRootViewModel::~FHierarchyRootViewModel()
 {
 	
@@ -1380,13 +1605,20 @@ FHierarchyElementViewModel::FResultWithUserFeedback FHierarchyRootViewModel::Can
 	}
 	
 	// If we are not in the All section, we only accept categories to drop directly on the root
-	if(HierarchyViewModel->GetActiveHierarchySectionViewModel()->IsAllSection() == false && !DraggedElement->GetData()->IsA<UHierarchyCategory>())
+	if (TSharedPtr<FHierarchySectionViewModel> HierarchySectionViewModel = HierarchyViewModel->GetActiveHierarchySectionViewModel())
 	{
-		Results.bResult = false;
-		FText BaseMessage = LOCTEXT("RootCanOnlyContainCategories", "While section {0} is active, the root only accepts categories. Switch to the All section first.");
-		Results.UserFeedback = FText::FormatOrdered(BaseMessage, HierarchyViewModel->GetActiveHierarchySectionViewModel()->GetSectionNameAsText());
+		if(HierarchySectionViewModel->IsAllSection() == false && !DraggedElement->GetData()->IsA<UHierarchyCategory>())
+		{
+			Results.bResult = false;
+			FText BaseMessage = LOCTEXT("RootCanOnlyContainCategories", "While section {0} is active, the root only accepts categories. Switch to the All section first.");
+			Results.UserFeedback = FText::FormatOrdered(BaseMessage, HierarchySectionViewModel->GetSectionNameAsText());
+		}
 	}
-	
+	else
+	{
+		UE_LOGF(LogDataHierarchyEditor, Warning, "HierarchyViewModel (%ls) has a null section view model", *ToString());
+	}
+
 	return Results;
 }
 
@@ -1418,9 +1650,9 @@ TSharedPtr<FHierarchySectionViewModel> FHierarchyRootViewModel::AddSection()
 	
 	OnSectionAddedDelegate.ExecuteIfBound(SectionViewModel);
 	
-	TInstancedStruct<FHierarchyElementChangedPayload_AddedElement> Payload = TInstancedStruct<FHierarchyElementChangedPayload_AddedElement>::Make();
-	Payload.GetMutable<FHierarchyElementChangedPayload_AddedElement>().AddedElementViewModel = SectionViewModel;
-	HierarchyViewModel->OnHierarchyElementChanged().ExecuteIfBound(Payload);
+	TInstancedStruct<FHierarchyChangedPayload_ElementsAdded> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsAdded>::Make();
+	Payload.GetMutable<FHierarchyChangedPayload_ElementsAdded>().AddedElementViewModels.Add(SectionViewModel);
+	HierarchyViewModel->OnHierarchyChanged(Payload);
 	
 	OnSectionsChangedDelegate.ExecuteIfBound();
 	
@@ -1435,9 +1667,9 @@ void FHierarchyRootViewModel::DeleteSection(TSharedPtr<FHierarchyElementViewMode
 
 	OnSectionDeletedDelegate.ExecuteIfBound(SectionViewModel);
 	
-	TInstancedStruct<FHierarchyElementChangedPayload_DeletedElement> Payload = TInstancedStruct<FHierarchyElementChangedPayload_DeletedElement>::Make();
-	Payload.GetMutable<FHierarchyElementChangedPayload_DeletedElement>().DeletedElementViewModel = SectionViewModel;
-	HierarchyViewModel->OnHierarchyElementChanged().ExecuteIfBound(Payload);
+	TInstancedStruct<FHierarchyChangedPayload_ElementsDeleted> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsDeleted>::Make();
+	Payload.GetMutable<FHierarchyChangedPayload_ElementsDeleted>().DeletedElementViewModels.Add(SectionViewModel);
+	HierarchyViewModel->OnHierarchyChanged(Payload);
 	
 	OnSectionsChangedDelegate.ExecuteIfBound();
 }
@@ -1641,7 +1873,7 @@ TOptional<bool> FHierarchySectionViewModel::OnDroppedOnOverride(TSharedPtr<FHier
 		if(bDropSucceeded)
 		{
 			HierarchyViewModel->ForceFullRefresh();
-			HierarchyViewModel->OnHierarchyChanged().Broadcast();
+			HierarchyViewModel->OnHierarchyChanged(TInstancedStruct<FHierarchyChangedPayload>::Make("Dropped section next to section"));
 		}
 		
 		return true;
@@ -1671,7 +1903,7 @@ TOptional<bool> FHierarchySectionViewModel::OnDroppedOnOverride(TSharedPtr<FHier
 		}
 		
 		HierarchyViewModel->RefreshHierarchyView();
-		HierarchyViewModel->OnHierarchyChanged().Broadcast();
+		HierarchyViewModel->OnHierarchyChanged(TInstancedStruct<FHierarchyChangedPayload>::Make("Dropped element on section"));
 		
 		return true;
 	}
@@ -1792,7 +2024,7 @@ const FTableRowStyle* FHierarchyCategoryViewModel::GetRowStyle() const
 	return &FDataHierarchyEditorStyle::Get().GetWidgetStyle<FTableRowStyle>("HierarchyEditor.Row.Category");
 }
 
-void UDataHierarchyViewModelBase::AddCategory(TSharedPtr<FHierarchyElementViewModel> CategoryParent) const
+void UDataHierarchyViewModelBase::AddCategory(TSharedPtr<FHierarchyElementViewModel> CategoryParent)
 {
 	// If no category parent was specified, we add it to the root
 	if(CategoryParent == nullptr)
@@ -1829,10 +2061,6 @@ void UDataHierarchyViewModelBase::AddCategory(TSharedPtr<FHierarchyElementViewMo
 		}
 
 		CategoryViewModel->SetCategoryName(UE::DataHierarchyEditor::GetUniqueName(FName("New Category"), CategoryNames));
-		
-		RefreshHierarchyView();
-		
-		//OnElementAddedDelegate.ExecuteIfBound(ViewModel);
 	}
 }
 
@@ -1854,7 +2082,7 @@ void UDataHierarchyViewModelBase::GenerateDynamicContextMenu(UToolMenu* ToolMenu
 	}
 }
 
-void UDataHierarchyViewModelBase::GenerateDynamicContextMenuInternal(UToolMenu* DynamicToolMenu) const
+void UDataHierarchyViewModelBase::GenerateDynamicContextMenuInternal(UToolMenu* DynamicToolMenu)
 {
 	UHierarchyMenuContext* HierarchyMenuContext = DynamicToolMenu->FindContext<UHierarchyMenuContext>();
 
@@ -1925,32 +2153,38 @@ void UDataHierarchyViewModelBase::DeleteElementWithIdentity(FHierarchyElementIde
 	FScopedTransaction Transaction(LOCTEXT("Transaction_DeleteItem", "Deleted hierarchy item"));
 	HierarchyRoot->Modify();
 
-	bool bItemDeleted = false;
+	TSharedPtr<FHierarchyElementViewModel> ViewModelToDelete;
+	
 	if(TSharedPtr<FHierarchyElementViewModel> ViewModel = HierarchyRootViewModel->FindViewModelForChild(Identity, true))
 	{
 		if(ViewModel->CanDelete())
 		{
-			ViewModel->Delete();
-			bItemDeleted = true;
+			ViewModelToDelete = ViewModel;
 		}
 	}
 	
-	TArray<TSharedPtr<FHierarchySectionViewModel>> SectionViewModels; 
-	HierarchyRootViewModel->GetChildrenViewModelsForType<UHierarchySection, FHierarchySectionViewModel>(SectionViewModels);
-	
-	for(TSharedPtr<FHierarchySectionViewModel> SectionViewModel : SectionViewModels)
+	// If we haven't found an element in the hierarchy, check the sections
+	if (!ViewModelToDelete.IsValid())
 	{
-		if(SectionViewModel->GetData()->GetPersistentIdentity() == Identity && SectionViewModel->CanDelete())
+		for(TSharedPtr<FHierarchySectionViewModel> SectionViewModel : HierarchyRootViewModel->GetSectionViewModels())
 		{
-			SectionViewModel->Delete();
-			bItemDeleted = true;
+			if(SectionViewModel->GetData()->GetPersistentIdentity() == Identity && SectionViewModel->CanDelete())
+			{
+				ViewModelToDelete = SectionViewModel;
+			}
 		}
 	}
 
-	if(bItemDeleted)
+	if (ViewModelToDelete.IsValid())
 	{
+		ViewModelToDelete->Delete();
+		
+		TInstancedStruct<FHierarchyChangedPayload_ElementsDeleted> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsDeleted>::Make();
+		Payload.GetMutable<FHierarchyChangedPayload_ElementsDeleted>().DeletedElementViewModels.Add(ViewModelToDelete);
+		
 		HierarchyRootViewModel->SyncViewModelsToData();
-		OnHierarchyChangedDelegate.Broadcast();
+		
+		OnHierarchyChanged(Payload);
 	}
 	else
 	{
@@ -1958,25 +2192,36 @@ void UDataHierarchyViewModelBase::DeleteElementWithIdentity(FHierarchyElementIde
 	}
 }
 
-void UDataHierarchyViewModelBase::DeleteElements(TArray<TSharedPtr<FHierarchyElementViewModel>> ViewModels) const
+void UDataHierarchyViewModelBase::DeleteElements(TArray<TSharedPtr<FHierarchyElementViewModel>> ViewModels)
 {
 	FScopedTransaction Transaction(LOCTEXT("Transaction_DeleteHierarchyElements", "Deleted hierarchy elements"));
 	HierarchyRoot->Modify();
 	
 	bool bAnyItemsDeleted = false;
+	
+	TArray<TSharedPtr<FHierarchyElementViewModel>> ViewModelsToDelete;
 	for(TSharedPtr<FHierarchyElementViewModel> ViewModel : ViewModels)
 	{
 		if(ViewModel->CanDelete())
 		{
-			ViewModel->Delete();
-			bAnyItemsDeleted = true;
+			ViewModelsToDelete.Add(ViewModel);
+			
 		}
+	}
+	
+	for (TSharedPtr<FHierarchyElementViewModel> ViewModelToDelete : ViewModelsToDelete)
+	{
+		ViewModelToDelete->Delete();
+		bAnyItemsDeleted = true;
 	}
 
 	if(bAnyItemsDeleted)
 	{
 		HierarchyRootViewModel->SyncViewModelsToData();
-		OnHierarchyChangedDelegate.Broadcast();
+		
+		TInstancedStruct<FHierarchyChangedPayload_ElementsDeleted> Payload = TInstancedStruct<FHierarchyChangedPayload_ElementsDeleted>::Make();
+		Payload.GetMutablePtr<FHierarchyChangedPayload_ElementsDeleted>()->DeletedElementViewModels = ViewModelsToDelete;
+		OnHierarchyChanged(Payload);
 	}
 	else
 	{
@@ -1994,9 +2239,58 @@ void UDataHierarchyViewModelBase::NavigateToElementInHierarchy(const TSharedRef<
 	OnNavigateToElementInHierarchyRequestedDelegate.ExecuteIfBound(HierarchyElement);
 }
 
-FHierarchyDragDropOp::FHierarchyDragDropOp(TSharedPtr<FHierarchyElementViewModel> InDraggedElementViewModel) : DraggedElement(InDraggedElementViewModel)
+TArray<FDraggedElementEntry> FDataHierarchyDragDropContext::GetTopLevelEntries() const
 {
-	SetLabel(DraggedElement.Pin()->ToStringAsText());
+	TArray<FDraggedElementEntry> TopLevel;
+	for(const FDraggedElementEntry& Entry : Entries)
+	{
+		if(!Entry.bIsContainedInAnotherDraggedElement)
+		{
+			TopLevel.Add(Entry);
+		}
+	}
+	return TopLevel;
+}
+
+int32 FDataHierarchyDragDropContext::GetTopLevelCount() const
+{
+	int32 Count = 0;
+	for(const FDraggedElementEntry& Entry : Entries)
+	{
+		if(!Entry.bIsContainedInAnotherDraggedElement)
+		{
+			Count++;
+		}
+	}
+	return Count;
+}
+
+FDataHierarchyDragDropContext::~FDataHierarchyDragDropContext() = default;
+FDataHierarchyDragDropContext::FDataHierarchyDragDropContext(const TArray<FDraggedElementEntry>& InEntries) : Entries(InEntries) {}
+FDataHierarchyDragDropContext::FDataHierarchyDragDropContext(TArray<FDraggedElementEntry>&& InEntries) : Entries(MoveTemp(InEntries)) {}
+
+const TArray<FDraggedElementEntry>& FDataHierarchyDragDropContext::GetEntries() const { return Entries; }
+TWeakPtr<FHierarchyElementViewModel> FDataHierarchyDragDropContext::GetPrimaryElement() const { return Entries.Num() > 0 ? Entries[0].Element : nullptr; }
+int32 FDataHierarchyDragDropContext::Num() const { return Entries.Num(); }
+bool FDataHierarchyDragDropContext::IsEmpty() const { return Entries.IsEmpty(); }
+
+FHierarchyDragDropOp::FHierarchyDragDropOp(const FDataHierarchyDragDropContext& InDragContext) : DragContext(InDragContext)
+{
+	TWeakPtr<FHierarchyElementViewModel> Primary = DragContext.GetPrimaryElement();
+	if(Primary.IsValid())
+	{
+		int32 TopLevelCount = DragContext.GetTopLevelCount();
+		FText PrimaryLabel = Primary.Pin()->ToStringAsText();
+
+		if(TopLevelCount > 1)
+		{
+			SetLabel(FText::Format(NSLOCTEXT("DataHierarchyEditor", "MultiDragLabel", "{0} (+{1})"), PrimaryLabel, TopLevelCount - 1));
+		}
+		else
+		{
+			SetLabel(PrimaryLabel);
+		}
+	}
 }
 
 TSharedPtr<SWidget> FHierarchyDragDropOp::GetDefaultDecorator() const

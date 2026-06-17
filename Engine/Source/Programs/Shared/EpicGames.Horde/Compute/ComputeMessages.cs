@@ -42,14 +42,14 @@ namespace EpicGames.Horde.Compute
 			AgentPort = agentPort;
 		}
 	}
-	
+
 	/// <summary>
 	/// Request for allocating a UBA cache server/session
 	/// </summary>
 	public class AllocateUbaCacheServerRequest
 	{
 	}
-	
+
 	/// <summary>
 	/// Configuration settings for Unreal Build Accelerator (UBA) for a compute task invocation
 	/// Contains cache server connectivity and other UBA-related settings.
@@ -60,12 +60,12 @@ namespace EpicGames.Horde.Compute
 		/// Network endpoint (IP address and port) for connecting to the UBA cache server
 		/// </summary>
 		public string CacheEndpoint { get; } = cacheEndpoint;
-		
+
 		/// <summary>
 		/// AES encryption key used for secure client-server communication with the UBA cache server
 		/// </summary>
 		public string CacheSessionKey { get; } = cacheSessionKey;
-		
+
 		/// <summary>
 		/// Session has write access to cache
 		/// </summary>
@@ -97,7 +97,7 @@ namespace EpicGames.Horde.Compute
 		/// Details for making an agent connection
 		/// </summary>
 		public ConnectionMetadataRequest? Connection { get; set; }
-		
+
 		/// <summary>
 		/// Whether to allocate an Unreal Build Accelerator (UBA) cache server session for this compute request.
 		/// If requested, a UBA cache server must be defined for the compute cluster. Null is treated as false.
@@ -123,7 +123,7 @@ namespace EpicGames.Horde.Compute
 		/// Value = actual port number
 		/// Relay connection mode uses this information to set up port forwarding.
 		/// </summary>
-		public Dictionary<string, int> Ports { get; set; } = new();
+		public Dictionary<string, int> Ports { get; set; } = [];
 
 		/// <summary>
 		/// Type of connection mode that is preferred by the client. Server can still override.
@@ -140,7 +140,7 @@ namespace EpicGames.Horde.Compute
 		/// Encryption mode to request. Server can still override.
 		/// </summary>
 		public Encryption? Encryption { get; set; }
-		
+
 		/// <summary>
 		/// Maximum duration (in milliseconds) that communication can be inactive between
 		/// the compute client and task-running agent before the connection is terminated.
@@ -158,7 +158,7 @@ namespace EpicGames.Horde.Compute
 		/// </summary>
 		public ClusterId ClusterId { get; set; }
 	}
-	
+
 	/// <summary>
 	/// Response to compute allocation request
 	/// </summary>
@@ -214,10 +214,10 @@ namespace EpicGames.Horde.Compute
 		/// X.509 certificate used for SSL/TLS encryption
 		/// </summary>
 		public string Certificate { get; set; } = String.Empty;
-		
+
 		/// <inheritdoc cref="UbaConfig" />
 		public UbaConfig? Uba { get; set; }
-		
+
 		/// <summary>
 		/// Which cluster this remote machine belongs to
 		/// </summary>
@@ -227,7 +227,7 @@ namespace EpicGames.Horde.Compute
 		/// Identifier for the remote machine
 		/// </summary>
 		public AgentId AgentId { get; set; }
-		
+
 		/// <summary>
 		/// Agent version for the remote machine
 		/// </summary>
@@ -241,7 +241,7 @@ namespace EpicGames.Horde.Compute
 		/// <summary>
 		/// Resources assigned to this machine
 		/// </summary>
-		public Dictionary<string, int> AssignedResources { get; set; } = new Dictionary<string, int>();
+		public Dictionary<string, int> AssignedResources { get; set; } = [];
 
 		/// <summary>
 		/// Version number for the compute protocol
@@ -251,7 +251,7 @@ namespace EpicGames.Horde.Compute
 		/// <summary>
 		/// Properties of the agent assigned to do the work
 		/// </summary>
-		public IReadOnlyList<string> Properties { get; set; } = new List<string>();
+		public IReadOnlyList<string> Properties { get; set; } = [];
 	}
 
 	/// <summary>
@@ -324,7 +324,7 @@ namespace EpicGames.Horde.Compute
 		/// <summary>
 		/// Key/value of resources needed by session (such as CPU or memory, see KnownPropertyNames in Horde.Server)
 		/// </summary>
-		public Dictionary<string, int> ResourceNeeds { get; set; } = new();
+		public Dictionary<string, int> ResourceNeeds { get; set; } = [];
 	}
 
 	/// <summary>
@@ -335,6 +335,6 @@ namespace EpicGames.Horde.Compute
 		/// <summary>
 		/// List of resource needs
 		/// </summary>
-		public List<ResourceNeedsMessage> ResourceNeeds { get; set; } = new();
+		public List<ResourceNeedsMessage> ResourceNeeds { get; set; } = [];
 	}
 }

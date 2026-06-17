@@ -85,7 +85,7 @@ namespace UE::MovieGraph::Rendering
 
 				if (!TargetBlender)
 				{
-					// UE_LOG(LogMovieRenderPipeline, Log, TEXT("Starting a new Output Frame in the Panoramic Blender for frame: %d"), DataPayload->SampleState.OutputState.OutputFrameNumber);
+					// UE_LOGF(LogMovieRenderPipeline, Log, "Starting a new Output Frame in the Panoramic Blender for frame: %d", DataPayload->SampleState.OutputState.OutputFrameNumber);
 
 					// If we didn't find a blender already working on this frame, we'll try to re-use a previously allocated blender.
 					for (TUniquePtr<FPoolEntry>& Item : PendingData)
@@ -285,7 +285,7 @@ void FMovieGraphDeferredPanoramicPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRe
 
 		PaneViewStates.SetNum(NumPanoramicPanes);
 
-		const UE::MovieGraph::DefaultRenderer::FCameraInfo& CameraInfo = InRenderer->GetCameraInfo(InLayer.CameraIndex);
+		const UE::MovieGraph::DefaultRenderer::FCameraInfo& CameraInfo = GetRenderCameraInfo();
 
 		// ToDo: This doesn't take into account blended post-process values from the world, but we don't have a way to do the blending without having a FSceneView which doesn't exist until render time.
 		const bool bUsesAutoExposure = CameraInfo.ViewInfo.PostProcessSettings.bOverride_AutoExposureMethod && CameraInfo.ViewInfo.PostProcessSettings.AutoExposureMethod != EAutoExposureMethod::AEM_Manual;
@@ -430,6 +430,16 @@ FName FMovieGraphDeferredPanoramicPass::GetBranchName() const
 	return LayerData.BranchName;
 }
 
+FString FMovieGraphDeferredPanoramicPass::GetCameraName() const
+{
+	return LayerData.CameraName;
+}
+
+int32 FMovieGraphDeferredPanoramicPass::GetRenderCameraIndex() const
+{
+	return LayerData.CameraIndex;
+}
+
 void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData)
 {
 	FMovieGraphImagePassBase::Render(InFrameTraversalContext, InTimeData);
@@ -472,13 +482,13 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 		InFrameTraversalContext.Shot->ShotInfo.State == EMovieRenderShotState::Rendering ||
 		InFrameTraversalContext.Shot->ShotInfo.State == EMovieRenderShotState::CoolingDown;
 
-	int32 NumSpatialSamples = FMath::Max(1, bIsRenderingState ? ParentNodeThisFrame->GetNumSpatialSamples() : ParentNodeThisFrame->GetNumSpatialSamplesDuringWarmUp());
+	int32 NumSpatialSamples = FMath::Max(1, bIsRenderingState ? ParentNodeThisFrame->GetNumSpatialSamples() : ParentNodeThisFrame->GetNumSpatialSamplesDuringWarmUp(InFrameTraversalContext, InTimeData));
 	const ESceneCaptureSource SceneCaptureSource = ParentNodeThisFrame->GetDisableToneCurve() ? ESceneCaptureSource::SCS_FinalColorHDR : ESceneCaptureSource::SCS_FinalToneCurveHDR;
 	const EAntiAliasingMethod AntiAliasingMethod = UE::MovieRenderPipeline::GetEffectiveAntiAliasingMethod(ParentNodeThisFrame->GetOverrideAntiAliasing(), ParentNodeThisFrame->GetAntiAliasingMethod());
 
 	if (!bHasPrintedRenderingInfo)
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Set-up Deferred Panoramic Renderer: %s Layer: %s OutputRes: [%d, %d] PaneRes: [%d, %d] PaneCount: [%d, %d] bPageToSystemMemory: %d bAutoExposurePass: %d"),
+		UE_LOGF(LogMovieRenderPipeline, Log, "Set-up Deferred Panoramic Renderer: %ls Layer: %ls OutputRes: [%d, %d] PaneRes: [%d, %d] PaneCount: [%d, %d] bPageToSystemMemory: %d bAutoExposurePass: %d",
 			*RenderDataIdentifier.RendererName, *RenderDataIdentifier.LayerName,
 			DesiredOutputResolution.X, DesiredOutputResolution.Y,
 			PaneResolution.X, PaneResolution.Y, ParentNodeThisFrame->NumHorizontalSteps, ParentNodeThisFrame->NumVerticalSteps,
@@ -499,7 +509,7 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 		{
 			for (int32 SpatialIndex = 0; SpatialIndex < NumSpatialSamples; SpatialIndex++)
 			{
-				UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderer()->GetCameraInfo(LayerData.CameraIndex);
+				UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderCameraInfo();
 
 				UE::MoviePipeline::FPanoramicPane Data;
 				
@@ -553,7 +563,7 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 				{
 					if (!bHasPrintedWarnings)
 					{
-						UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Panoramic Renders do not support TAA/TSR without enabling bAllocateHistoryPerPane! Forcing AntiAliasing off."));
+						UE_LOGF(LogMovieRenderPipeline, Warning, "Panoramic Renders do not support TAA/TSR without enabling bAllocateHistoryPerPane! Forcing AntiAliasing off.");
 						bHasPrintedWarnings = true;
 					}
 
@@ -624,8 +634,6 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 				const float MatrixFOV = FMath::Max(0.001f, Data.HorizontalFieldOfView) * (float)PI / 360.0f;
 				// ToDo: I think this is a FMath::DegreesToRadians, easier to read that way than PI/360
 				Data.NearClippingPlane = MinZ;
-
-				static_assert((int32)ERHIZBuffer::IsInverted != 0, "ZBuffer should be inverted");
 
 				float XAxisMultiplier = 1.f;
 				float YAxisMultiplier = 1.f;

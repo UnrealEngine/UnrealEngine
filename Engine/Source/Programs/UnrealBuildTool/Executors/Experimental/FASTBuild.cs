@@ -18,14 +18,11 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Runtime.Serialization;
 using System.Runtime.Versioning;
-using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
-using UnrealBuildTool.Artifacts;
 
 namespace UnrealBuildTool
 {
@@ -75,7 +72,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Executor to use for local actions
 		/// </summary>
-		ActionExecutor LocalExecutor;
+		readonly UBAExecutor LocalExecutor;
 
 		public static readonly string DefaultExecutableBasePath = Path.Combine(Unreal.EngineDirectory.FullName, "Extras", "ThirdPartyNotUE", "FASTBuild");
 
@@ -164,22 +161,33 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public FASTBuild(int MaxLocalActions, bool bAllCores, bool bCompactOutput, ILogger Logger)
+		public FASTBuild(BuildConfiguration BuildConfiguration, ILogger Logger, IEnumerable<TargetDescriptor> TargetDescriptors)
 			: base(Logger)
 		{
 			XmlConfig.ApplyTo(this);
 
-			LocalExecutor = new ParallelExecutor(MaxLocalActions, bAllCores, bCompactOutput, Logger);
+			UnrealBuildAcceleratorConfig Config = UBAExecutor.GetAppliedConfig(TargetDescriptors);
+
+			// Disable remote, as this is intended as a local executor.
+			Config.bDisableRemote = true;
+
+			// We always use the UBA executor, but we disable detouring to mirror legacy behaviour if the config disables it.
+			if (!BuildConfiguration.bAllowUBAExecutor)
+			{
+				Config.bAllowDetour = false;
+			}
+			LocalExecutor = new UBAExecutor(
+				Config,
+				BuildConfiguration.MaxParallelActions,
+				BuildConfiguration.bAllCores,
+				BuildConfiguration.bCompactOutput,
+				Logger,
+				TargetDescriptors);
 		}
 
-		/// <inheritdoc/>
-		public new void Dispose()
-		{
-			LocalExecutor.Dispose();
-			base.Dispose();
-		}
+		internal const string ExecutorName = "FASTBuild";
 
-		public override string Name => "FASTBuild";
+		public override string Name => ExecutorName;
 
 		public static string GetExecutableName()
 		{
@@ -410,13 +418,17 @@ namespace UnrealBuildTool
 			Tuple.Create<string, Func<LinkedAction, string>, FBBuildType>
 			(
 				"apple",
-				Action => Action.CommandArguments.ToLower(),
+#pragma warning disable CA1308 // Normalize strings to uppercase - external command may be case-sensitive
+				Action => Action.CommandArguments.ToLowerInvariant(),
+#pragma warning restore CA1308
 				FBBuildType.Apple
 			),
 			Tuple.Create<string, Func<LinkedAction, string>, FBBuildType>
 			(
 				"/bin/sh",
-				Action => Action.CommandPath.FullName.ToLower(),
+#pragma warning disable CA1308 // Normalize strings to uppercase - external command may be case-sensitive
+				Action => Action.CommandPath.FullName.ToLowerInvariant(),
+#pragma warning restore CA1308
 				FBBuildType.Apple
 			),
 			Tuple.Create<string, Func<LinkedAction, string>, FBBuildType>
@@ -451,7 +463,7 @@ namespace UnrealBuildTool
 					{
 						continue;
 					}
-					if (BuildTypeSearchParam.Item2(Action).Contains(BuildTypeSearchParam.Item1))
+					if (BuildTypeSearchParam.Item2(Action).Contains(BuildTypeSearchParam.Item1, StringComparison.Ordinal))
 					{
 						BuildType = BuildTypeSearchParam.Item3;
 						Logger.LogInformation("Detected build type as {Type} from '{From}' using search term '{Term}'", BuildTypeSearchParam.Item3.ToString(), BuildTypeSearchParam.Item2(Action), BuildTypeSearchParam.Item1);
@@ -483,7 +495,7 @@ namespace UnrealBuildTool
 
 		/// <inheritdoc/>
 		[SupportedOSPlatform("windows")]
-		public override async Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> Actions, ILogger Logger, IActionArtifactCache? actionArtifactCache)
+		public override async Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> Actions, ILogger Logger)
 		{
 			if (!Actions.Any())
 			{
@@ -505,7 +517,7 @@ namespace UnrealBuildTool
 				return result;
 			}
 
-			return await LocalExecutor.ExecuteActionsAsync(Actions, Logger, actionArtifactCache);
+			return await LocalExecutor.ExecuteActionsAsync(Actions, Logger);
 		}
 
 		private void AddText(string StringToWrite)
@@ -526,14 +538,14 @@ namespace UnrealBuildTool
 			AddText($"\t}} \n");
 		}
 
-		private string SubstituteEnvironmentVariables(string commandLineString)
+		private static string SubstituteEnvironmentVariables(string commandLineString)
 		{
 			return commandLineString
-				.Replace("$(DXSDK_DIR)", "$DXSDK_DIR$")
-				.Replace("$(CommonProgramFiles)", "$CommonProgramFiles$");
+				.Replace("$(DXSDK_DIR)", "$DXSDK_DIR$", StringComparison.Ordinal)
+				.Replace("$(CommonProgramFiles)", "$CommonProgramFiles$", StringComparison.Ordinal);
 		}
 
-		private Dictionary<string, string> ParseCommandLineOptions(string LocalToolName, string CompilerCommandLine, string[] SpecialOptions, ILogger Logger, bool SaveResponseFile = false)
+		private static Dictionary<string, string> ParseCommandLineOptions(string LocalToolName, string CompilerCommandLine, string[] SpecialOptions, ILogger Logger, bool SaveResponseFile = false)
 		{
 			Dictionary<string, string> ParsedCompilerOptions = new Dictionary<string, string>();
 
@@ -549,10 +561,10 @@ namespace UnrealBuildTool
 			string ResponseFilePath = "";
 			List<string> AllTokens = new List<string>();
 
-			int ResponseFileTokenIndex = Array.FindIndex(RawTokens, RawToken => RawToken.StartsWith("@\""));
+			int ResponseFileTokenIndex = Array.FindIndex(RawTokens, RawToken => RawToken.StartsWith("@\"", StringComparison.Ordinal));
 			if (ResponseFileTokenIndex == -1)
 			{
-				ResponseFileTokenIndex = Array.FindIndex(RawTokens, RawToken => RawToken.StartsWith("@"));
+				ResponseFileTokenIndex = Array.FindIndex(RawTokens, RawToken => RawToken.StartsWith("@", StringComparison.Ordinal));
 			}
 			if (ResponseFileTokenIndex > -1) //Response files are in 4.13 by default. Changing VCToolChain to not do this is probably better.
 			{
@@ -566,7 +578,7 @@ namespace UnrealBuildTool
 				// If we had spaces inside the response file path, we need to reconstruct the path.
 				for (int i = ResponseFileTokenIndex + 1; i < RawTokens.Length; ++i)
 				{
-					if (RawTokens[i - 1].Contains(".response") || RawTokens[i - 1].Contains(".rsp"))
+					if (RawTokens[i - 1].Contains(".response", StringComparison.Ordinal) || RawTokens[i - 1].Contains(".rsp", StringComparison.Ordinal))
 					{
 						break;
 					}
@@ -652,7 +664,7 @@ namespace UnrealBuildTool
 
 				// Defines can have escaped quotes and other strings inside them
 				// so we consume tokens until we've closed any open unescaped parentheses.
-				if ((Token.StartsWith("/D") || Token.StartsWith("-D")) && !QuotesOpened)
+				if ((Token.StartsWith("/D", StringComparison.Ordinal) || Token.StartsWith("-D", StringComparison.Ordinal)) && !QuotesOpened)
 				{
 					if (numQuotes == 0 || numQuotes == 2)
 					{
@@ -670,7 +682,7 @@ namespace UnrealBuildTool
 							{
 								PartialToken += " ";
 							}
-							else if (!NextToken.EndsWith("\\\"") && NextToken.EndsWith("\"")) //Looking for a token that ends with a non-escaped "
+							else if (!NextToken.EndsWith("\\\"", System.StringComparison.Ordinal) && NextToken.EndsWith("\"", System.StringComparison.Ordinal)) //Looking for a token that ends with a non-escaped "
 							{
 								ProcessedTokens.Add(PartialToken + " " + NextToken);
 								AddedToken = true;
@@ -727,9 +739,9 @@ namespace UnrealBuildTool
 						ProcessedTokens.RemoveRange(i, 2);
 						break;
 					}
-					else if (ProcessedTokens[i].StartsWith(specialOption))
+					else if (ProcessedTokens[i].StartsWith(specialOption, StringComparison.Ordinal))
 					{
-						ParsedCompilerOptions[specialOption] = ProcessedTokens[i].Replace(specialOption, null);
+						ParsedCompilerOptions[specialOption] = ProcessedTokens[i].Replace(specialOption, null, StringComparison.Ordinal);
 						ProcessedTokens.RemoveAt(i);
 						break;
 					}
@@ -764,7 +776,7 @@ namespace UnrealBuildTool
 					(Token == "-framework") ||
 					(Token == "/sourceDependencies") ||
 					(Token == "/sourceDependencies:directives") ||
-					(Token.Contains("/experimental")))
+					(Token.Contains("/experimental", StringComparison.Ordinal)))
 				{
 					++i;
 				}
@@ -773,7 +785,7 @@ namespace UnrealBuildTool
 					// Replace this to make Windows builds compile happily
 					ProcessedTokens[i] = "/wd4668";
 				}
-				else if (Token.Contains("clang++"))
+				else if (Token.Contains("clang++", StringComparison.Ordinal))
 				{
 					ProcessedTokens.RemoveAt(i);
 					i--;
@@ -785,7 +797,7 @@ namespace UnrealBuildTool
 					ProcessedTokens.RemoveAt(i);
 					i--;
 				}
-				else if (!Token.StartsWith("/") && !Token.StartsWith("-") && !Token.Contains(".framework"))
+				else if (!Token.StartsWith("/", StringComparison.Ordinal) && !Token.StartsWith("-", StringComparison.Ordinal) && !Token.Contains(".framework", StringComparison.Ordinal))
 				{
 					ParsedCompilerOptions["InputFile"] = Token;
 					ProcessedTokens.RemoveAt(i);
@@ -808,10 +820,9 @@ namespace UnrealBuildTool
 			return ParsedCompilerOptions;
 		}
 
-		private string GetOptionValue(Dictionary<string, string> OptionsDictionary, string Key, LinkedAction Action, ILogger Logger, bool ProblemIfNotFound = false)
+		private static string GetOptionValue(Dictionary<string, string> OptionsDictionary, string Key, LinkedAction Action, ILogger Logger, bool ProblemIfNotFound = false)
 		{
-			string? Value = String.Empty;
-			if (OptionsDictionary.TryGetValue(Key, out Value))
+			if (OptionsDictionary.TryGetValue(Key, out string? Value))
 			{
 				return Value.Trim(new char[] { '\"' });
 			}
@@ -826,7 +837,7 @@ namespace UnrealBuildTool
 		}
 
 		[SupportedOSPlatform("windows")]
-		public string GetRegistryValue(string keyName, string valueName, object defaultValue)
+		public static string GetRegistryValue(string keyName, string valueName, object defaultValue)
 		{
 			object? returnValue = Microsoft.Win32.Registry.GetValue("HKEY_LOCAL_MACHINE\\SOFTWARE\\" + keyName, valueName, defaultValue);
 			if (returnValue != null)
@@ -1029,7 +1040,7 @@ namespace UnrealBuildTool
 					PrefferedMSVCRedistPath = PotentialMSVCRedistPaths.Find(
 						delegate (string str)
 						{
-							return str.Contains(MsvcCRTRedistVersion);
+							return str.Contains(MsvcCRTRedistVersion, StringComparison.Ordinal);
 						});
 				}
 
@@ -1052,7 +1063,7 @@ namespace UnrealBuildTool
 
 				PotentialMSVCRedistPaths = new List<string>(Directory.EnumerateDirectories(String.Format("{0}/{1}", PrefferedMSVCRedistPath, VCEnv.Architecture)));
 
-				FinalMSVCRedistPath = PotentialMSVCRedistPaths.Find(x => x.Contains(".CRT"));
+				FinalMSVCRedistPath = PotentialMSVCRedistPaths.Find(x => x.Contains(".CRT", StringComparison.Ordinal));
 
 				if (String.IsNullOrEmpty(FinalMSVCRedistPath))
 				{
@@ -1140,7 +1151,7 @@ namespace UnrealBuildTool
 		private void AddCompileAction(LinkedAction Action, IEnumerable<LinkedAction> DependencyActions, ILogger Logger)
 		{
 			string CompilerName = GetCompilerName();
-			if (Action.CommandPath.FullName.Contains("rc.exe"))
+			if (Action.CommandPath.FullName.Contains("rc.exe", StringComparison.Ordinal))
 			{
 				CompilerName = "UEResourceCompiler";
 			}
@@ -1166,7 +1177,7 @@ namespace UnrealBuildTool
 				throw new Exception("We have no IntermediatePath. Bailing. Our Action.CommandArguments were: " + Action.CommandArguments);
 			}
 
-			IntermediatePath = IsApple() ? IntermediatePath.Replace("\\", "/") : IntermediatePath;
+			IntermediatePath = IsApple() ? IntermediatePath.Replace("\\", "/", StringComparison.Ordinal) : IntermediatePath;
 
 			string InputFile = GetOptionValue(ParsedCompilerOptions, "InputFile", Action, Logger, ProblemIfNotFound: true);
 			if (String.IsNullOrEmpty(InputFile))
@@ -1188,7 +1199,7 @@ namespace UnrealBuildTool
 
 			if (ForceOverwriteCompilerOptionModules.Any(x => Action.CommandArguments.Contains(x, StringComparison.OrdinalIgnoreCase)))
 			{
-				OtherCompilerOptions = OtherCompilerOptions.Replace("/WX", "");
+				OtherCompilerOptions = OtherCompilerOptions.Replace("/WX", "", StringComparison.Ordinal);
 			}
 
 			string CompilerOutputExtension = ".unset";
@@ -1216,7 +1227,7 @@ namespace UnrealBuildTool
 			{
 				string PCHIncludeHeader = GetOptionValue(ParsedCompilerOptions, "/Yu", Action, Logger, ProblemIfNotFound: true);
 				string PCHOutputFile = GetOptionValue(ParsedCompilerOptions, "/Fp", Action, Logger, ProblemIfNotFound: true);
-				string PCHToForceInclude = PCHOutputFile.Replace(".pch", "");
+				string PCHToForceInclude = PCHOutputFile.Replace(".pch", "", StringComparison.Ordinal);
 				AddText($"\t.CompilerOptions = '{CLFilterParams}\"%1\" /Fo\"%2\" /Fp\"{PCHOutputFile}\" /Yu\"{PCHIncludeHeader}\" /FI\"{PCHToForceInclude}\" {OtherCompilerOptions} {ShowIncludesParam} '\n");
 				string InputFileExt = Path.GetExtension(InputFile);
 				CompilerOutputExtension = InputFileExt + ".obj";
@@ -1258,7 +1269,7 @@ namespace UnrealBuildTool
 			AddText("}\n\n");
 		}
 
-		private void AddExecAction(LinkedAction Action, IEnumerable<LinkedAction> DependencyActions, ILogger Logger)
+		private void AddExecAction(LinkedAction Action, IEnumerable<LinkedAction> DependencyActions)
 		{
 			AddText($"Exec('{ActionToActionString(Action)}')\n{{\n");
 			AddText($"\t.ExecExecutable = '{Action.CommandPath.FullName}' \n");
@@ -1310,7 +1321,7 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						AddExecAction(Action, DependencyActions, Logger);
+						AddExecAction(Action, DependencyActions);
 					}
 				}
 
@@ -1366,7 +1377,7 @@ namespace UnrealBuildTool
 			string ForceRemoteArgument = bForceRemote ? "-forceremote" : "";
 			string NoStopOnErrorArgument = bStopOnError ? "" : "-nostoponerror";
 			string IDEArgument = IsApple() ? "" : "-ide";
-			string MaxProcesses = "-j" + ((ParallelExecutor)LocalExecutor).NumParallelProcesses;
+			string MaxProcesses = "-j" + LocalExecutor.NumParallelProcesses;
 
 			// Interesting flags for FASTBuild:
 			// -nostoponerror, -verbose, -monitor (if FASTBuild Monitor Visual Studio Extension is installed!)
@@ -1432,6 +1443,21 @@ namespace UnrealBuildTool
 			{
 				Logger.LogError("Exception launching fbuild process. Is it in your path? {Ex}", e.ToString());
 				return false;
+			}
+		}
+
+		private bool _disposedValue;
+		protected override void Dispose(bool disposing)
+		{
+			if (!_disposedValue)
+			{
+				if (disposing)
+				{
+					LocalExecutor.Dispose();
+				}
+
+				base.Dispose(disposing);
+				_disposedValue = true;
 			}
 		}
 	}

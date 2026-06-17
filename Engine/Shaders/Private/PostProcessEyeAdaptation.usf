@@ -11,7 +11,6 @@
 
 #if COMPUTESHADER
 
-#define FrontLayerTranslucencyReflectionsStruct LumenGIVolumeStruct
 #define RadianceCacheInterpolation LumenGIVolumeStruct
 #include "Lumen/LumenTranslucencyVolumeShared.ush"
 
@@ -390,6 +389,8 @@ Texture3D TranslucencyLightingVolumeAmbientInner;
 Texture3D TranslucencyLightingVolumeAmbientOuter;
 Texture3D TranslucencyLightingVolumeDirectionalInner;
 Texture3D TranslucencyLightingVolumeDirectionalOuter;
+Texture3D TranslucencySpecularDirectionInner;
+Texture3D TranslucencySpecularDirectionOuter;
 
 #include "TranslucencyVolumeCommon.ush"
 

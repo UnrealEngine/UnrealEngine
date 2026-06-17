@@ -150,8 +150,8 @@ namespace UE::DisplayCluster::PreviewShareComponent
 
 				if (TexturePackage && TexturePackage->ContainsMap() && (TexturePackage != RootActorPackage))
 				{
-					UE_LOG(LogDisplayClusterGame, Warning,
-						TEXT("Removing unexpected external reference to texture package '%s', a map different to the owning RootActor package '%s'"),
+					UE_LOGF(LogDisplayClusterGame, Warning,
+						"Removing unexpected external reference to texture package '%ls', a map different to the owning RootActor package '%ls'",
 						*TexturePackage->GetName(),
 						*RootActorPackage->GetName()
 					);
@@ -482,11 +482,11 @@ void UDisplayClusterPreviewShareComponent::TickSend()
 
 			if (bCaptureStarted)
 			{
-				UE_LOG(LogDisplayClusterGame, Log, TEXT("Started media capture for viewport '%s'"), *MediaOutput->UniqueName);
+				UE_LOGF(LogDisplayClusterGame, Log, "Started media capture for viewport '%ls'", *MediaOutput->UniqueName);
 			}
 			else
 			{
-				UE_LOG(LogDisplayClusterGame, Warning, TEXT("Couldn't start media capture for viewport '%s'"), *MediaOutput->UniqueName);
+				UE_LOGF(LogDisplayClusterGame, Warning, "Couldn't start media capture for viewport '%ls'", *MediaOutput->UniqueName);
 			}
 
 			MediaOutputs.Add(ViewportKey, MediaOutput);
@@ -768,7 +768,7 @@ void UDisplayClusterPreviewShareComponent::TickReceive()
 			UMediaPlayer* MediaPlayer = NewObject<UMediaPlayer>();
 			if (!MediaPlayer)
 			{
-				UE_LOG(LogDisplayClusterGame, Error, TEXT("Failed to create MediaPlayer"));
+				UE_LOGF(LogDisplayClusterGame, Error, "Failed to create MediaPlayer");
 				continue;
 			}
 
@@ -778,7 +778,7 @@ void UDisplayClusterPreviewShareComponent::TickReceive()
 			UMediaTexture* MediaTexture = NewObject<UMediaTexture>();
 			if (!MediaTexture)
 			{
-				UE_LOG(LogDisplayClusterGame, Error, TEXT("Failed to create MediaTexture"));
+				UE_LOGF(LogDisplayClusterGame, Error, "Failed to create MediaTexture");
 				continue;
 			}
 

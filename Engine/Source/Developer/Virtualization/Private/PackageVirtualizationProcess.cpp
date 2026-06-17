@@ -68,7 +68,7 @@ private:
 		const FPayloadData* Data = PayloadLookupTable.Find(Identifier);
 		if (Data == nullptr)
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("FWorkspaceDomainPayloadProvider was unable to find a payload with the identifier '%s'"), 
+			UE_LOGF(LogVirtualization, Error, "FWorkspaceDomainPayloadProvider was unable to find a payload with the identifier '%ls'", 
 				*LexToString(Identifier));
 
 			return FCompressedBuffer();
@@ -78,7 +78,7 @@ private:
 
 		if (!PackageAr.IsValid())
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("FWorkspaceDomainPayloadProvider was unable to open the package '%s' for reading"), 
+			UE_LOGF(LogVirtualization, Error, "FWorkspaceDomainPayloadProvider was unable to open the package '%ls' for reading", 
 				*Data->PackageName);
 
 			return FCompressedBuffer();
@@ -89,7 +89,7 @@ private:
 		FPackageTrailer Trailer;
 		if (!Trailer.TryLoadBackwards(*PackageAr))
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("FWorkspaceDomainPayloadProvider failed to load the package trailer from the package '%s'"), 
+			UE_LOGF(LogVirtualization, Error, "FWorkspaceDomainPayloadProvider failed to load the package trailer from the package '%ls'", 
 				*Data->PackageName);
 
 			return FCompressedBuffer();
@@ -99,7 +99,7 @@ private:
 		
 		if (!Payload)
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("FWorkspaceDomainPayloadProvider was uanble to load the payload '%s' from the package '%s'"),
+			UE_LOGF(LogVirtualization, Error, "FWorkspaceDomainPayloadProvider was uanble to load the payload '%ls' from the package '%ls'",
 				*LexToString(Identifier),
 				*Data->PackageName);
 
@@ -108,7 +108,7 @@ private:
 
 		if (Identifier != FIoHash(Payload.GetRawHash()))
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("FWorkspaceDomainPayloadProvider loaded an incorrect payload from the package '%s'. Expected '%s' Loaded  '%s'"), 
+			UE_LOGF(LogVirtualization, Error, "FWorkspaceDomainPayloadProvider loaded an incorrect payload from the package '%ls'. Expected '%ls' Loaded  '%ls'", 
 				*Data->PackageName,
 				*LexToString(Identifier),
 				*LexToString(Payload.GetRawHash()));
@@ -133,7 +133,7 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("FWorkspaceDomainPayloadProvider was unable to find a payload with the identifier '%s'"),
+			UE_LOGF(LogVirtualization, Error, "FWorkspaceDomainPayloadProvider was unable to find a payload with the identifier '%ls'",
 				*LexToString(Identifier));
 
 			return 0;
@@ -168,8 +168,8 @@ void VirtualizePackages(TConstArrayView<FString> PackagePaths, EVirtualizationOp
 	ON_SCOPE_EXIT
 	{
 		OutResultInfo.TimeTaken = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogVirtualization, Display, TEXT("Virtualization process complete"));
-		UE_LOG(LogVirtualization, Verbose, TEXT("Virtualization process took %.3f(s)"), OutResultInfo.TimeTaken);
+		UE_LOGF(LogVirtualization, Display, "Virtualization process complete");
+		UE_LOGF(LogVirtualization, Verbose, "Virtualization process took %.3f(s)", OutResultInfo.TimeTaken);
 	};
 
 	FScopedSlowTask Progress(5.0f, LOCTEXT("Virtualization_Task", "Virtualizing Assets..."));
@@ -193,7 +193,7 @@ void VirtualizePackages(TConstArrayView<FString> PackagePaths, EVirtualizationOp
 		bool bWasTrailerUpdated = false;
 	};
 
-	UE_LOG(LogVirtualization, Display, TEXT("Considering %d file(s) for virtualization"), PackagePaths.Num());
+	UE_LOGF(LogVirtualization, Display, "Considering %d file(s) for virtualization", PackagePaths.Num());
 
 	TArray<FPackageInfo> Packages;
 	Packages.Reserve(PackagePaths.Num());
@@ -218,7 +218,7 @@ void VirtualizePackages(TConstArrayView<FString> PackagePaths, EVirtualizationOp
 		ConsideredPackages.Add(PackagePath.GetPackageName(), &bIsDuplicate);
 		if (bIsDuplicate)
 		{
-			UE_LOG(LogVirtualization, Verbose, TEXT("Skipping duplicate package entry '%s'"), *AbsoluteFilePath);
+			UE_LOGF(LogVirtualization, Verbose, "Skipping duplicate package entry '%ls'", *AbsoluteFilePath);
 			continue; // Skip duplicate packages
 		}
 
@@ -267,7 +267,7 @@ void VirtualizePackages(TConstArrayView<FString> PackagePaths, EVirtualizationOp
 	ConsideredPackages.Empty();
 
 	UE_LOG(LogVirtualization, Display, TEXT("Found %" INT64_FMT " package(s), %" INT64_FMT " of which had payload trailers"), TotalPackagesFound, TotalPackageTrailersFound);
-	UE_CLOG(NumSkippedPackages > 0, LogVirtualization, Warning, TEXT("Discarded %d duplicate package paths"), NumSkippedPackages);
+	UE_CLOGF(NumSkippedPackages > 0, LogVirtualization, Warning, "Discarded %d duplicate package paths", NumSkippedPackages);
 	UE_CLOG(TotalOutOfDatePackages > 0, LogVirtualization, Warning, TEXT("Found %" INT64_FMT " package(s) that are out of date and need resaving"), TotalOutOfDatePackages);
 
 	// TODO: Currently not all of the filtering is done as package save time, so some of the local payloads may not get virtualized.
@@ -304,12 +304,12 @@ void VirtualizePackages(TConstArrayView<FString> PackagePaths, EVirtualizationOp
 	Progress.EnterProgressFrame(1.0f);
 	if(System.IsPushingEnabled(EStorageType::Cache))
 	{
-		UE_LOG(LogVirtualization, Display, TEXT("Pushing payload(s) to EStorageType::Cache storage..."));
+		UE_LOGF(LogVirtualization, Display, "Pushing payload(s) to EStorageType::Cache storage...");
 
 		if (!System.PushData(PayloadsToSubmit, EStorageType::Cache))
 		{
 			// Caching is not critical to the process so we only warn if it fails
-			UE_LOG(LogVirtualization, Warning, TEXT("Failed to push to EStorageType::Cache storage"));
+			UE_LOGF(LogVirtualization, Warning, "Failed to push to EStorageType::Cache storage");
 		}
 
 		int64 TotalPayloadsCached = 0;
@@ -325,14 +325,14 @@ void VirtualizePackages(TConstArrayView<FString> PackagePaths, EVirtualizationOp
 	}
 	else
 	{
-		UE_LOG(LogVirtualization, Display, TEXT("Pushing payload(s) to cached storage is disbled, skipping"));
+		UE_LOGF(LogVirtualization, Display, "Pushing payload(s) to cached storage is disbled, skipping");
 	}
 	
 	// Push payloads to persistent storage
 	{
 		Progress.EnterProgressFrame(1.0f);
 
-		UE_LOG(LogVirtualization, Display, TEXT("Pushing payload(s) to EStorageType::Persistent storage..."));
+		UE_LOGF(LogVirtualization, Display, "Pushing payload(s) to EStorageType::Persistent storage...");
 
 		if (!System.PushData(PayloadsToSubmit, EStorageType::Persistent))
 		{
@@ -403,11 +403,11 @@ void VirtualizePackages(TConstArrayView<FString> PackagePaths, EVirtualizationOp
 
 	if (PackagesToReplace.IsEmpty())
 	{
-		UE_LOG(LogVirtualization, Display, TEXT("No packages need to be updated on disk"));
+		UE_LOGF(LogVirtualization, Display, "No packages need to be updated on disk");
 		return;
 	}
 
-	UE_LOG(LogVirtualization, Display, TEXT("%d package(s) had their trailer container modified and need to be updated"), PackagesToReplace.Num());
+	UE_LOGF(LogVirtualization, Display, "%d package(s) had their trailer container modified and need to be updated", PackagesToReplace.Num());
 
 	{
 		// We need to reset the loader of any loaded package that we want save over on disk so that
@@ -415,7 +415,7 @@ void VirtualizePackages(TConstArrayView<FString> PackagePaths, EVirtualizationOp
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Virtualization::VirtualizePackages::ResetLoaders);
 
-		UE_LOG(LogVirtualization, Display, TEXT("Detaching loaded packages from disk..."));
+		UE_LOGF(LogVirtualization, Display, "Detaching loaded packages from disk...");
 
 		int32 NumPackagesReset = 0;
 		for (const FPackageReplacement& PackageInfo : PackagesToReplace)
@@ -423,21 +423,21 @@ void VirtualizePackages(TConstArrayView<FString> PackagePaths, EVirtualizationOp
 			UPackage* LoadedPackage = FindObjectFast<UPackage>(nullptr, PackageInfo.Path.GetPackageFName());
 			if (LoadedPackage != nullptr)
 			{
-				UE_LOG(LogVirtualization, Verbose, TEXT("Detaching '%s'"), *PackageInfo.Path.GetDebugName());
+				UE_LOGF(LogVirtualization, Verbose, "Detaching '%ls'", *PackageInfo.Path.GetDebugName());
 				// TODO: Consider using the batch API
 				ResetLoadersForSave(LoadedPackage, *PackageInfo.Path.GetLocalFullPath());
 				NumPackagesReset++;
 			}
 		}
 
-		UE_LOG(LogVirtualization, Display, TEXT("Reset the loaders of %d package(s)"), NumPackagesReset);
+		UE_LOGF(LogVirtualization, Display, "Reset the loaders of %d package(s)", NumPackagesReset);
 	}
 
 	if (EnumHasAnyFlags(Options, EVirtualizationOptions::Checkout))
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Virtualization::VirtualizePackages::Checkout);
 
-		UE_LOG(LogVirtualization, Display, TEXT("Checking out packages from revision control..."));
+		UE_LOGF(LogVirtualization, Display, "Checking out packages from revision control...");
 
 		TArray<FString> FilesToCheckState;
 		FilesToCheckState.Reserve(PackagesToReplace.Num());
@@ -452,13 +452,13 @@ void VirtualizePackages(TConstArrayView<FString> PackagePaths, EVirtualizationOp
 			return;
 		}
 
-		UE_LOG(LogVirtualization, Display, TEXT("Checked out %d package(s)"), OutResultInfo.CheckedOutPackages.Num());
+		UE_LOGF(LogVirtualization, Display, "Checked out %d package(s)", OutResultInfo.CheckedOutPackages.Num());
 	}
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Virtualization::VirtualizePackages::EnsureWritePermissions);
 
-		UE_CLOG(!PackagesToReplace.IsEmpty(), LogVirtualization, Display, TEXT("Checking packages for write access permission..."));
+		UE_CLOGF(!PackagesToReplace.IsEmpty(), LogVirtualization, Display, "Checking packages for write access permission...");
 
 		// Now check to see if there are package files that cannot be edited because they are read only
 		int32 NumSkipped = 0;
@@ -477,22 +477,22 @@ void VirtualizePackages(TConstArrayView<FString> PackagePaths, EVirtualizationOp
 				FText Message = FText::Format(LOCTEXT("Virtualization_PkgLocked", "The package file '{0}' has local payloads but is locked for modification and cannot be virtualized, this package will be skipped!"),
 					FText::FromString(PackageInfo.Path.GetDebugName()));
 
-				UE_LOG(LogVirtualization, Warning, TEXT("%s"), *Message.ToString());
+				UE_LOGF(LogVirtualization, Warning, "%ls", *Message.ToString());
 
 				PackagesToReplace.RemoveAt(Index--);
 				NumSkipped++;
 			}
 		}
 
-		UE_CLOG(NumSkipped > 0, LogVirtualization, Warning, TEXT("Skipped %d package(s)"), NumSkipped);
-		UE_CLOG(NumSkipped == 0, LogVirtualization, Display, TEXT("All packages have write permission"));
+		UE_CLOGF(NumSkipped > 0, LogVirtualization, Warning, "Skipped %d package(s)", NumSkipped);
+		UE_CLOGF(NumSkipped == 0, LogVirtualization, Display, "All packages have write permission");
 	}
 	
 	{
 		// Since we had no errors we can now replace all of the packages that were virtualized data with the virtualized replacement file.
 		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Virtualization::VirtualizePackages::ReplacePackages);
 
-		UE_LOG(LogVirtualization, Display, TEXT("Replacing old packages with the virtualized version..."));
+		UE_LOGF(LogVirtualization, Display, "Replacing old packages with the virtualized version...");
 
 		OutResultInfo.PreOperationSize = 0;
 		OutResultInfo.PostOperationSize = 0;
@@ -518,7 +518,7 @@ void VirtualizePackages(TConstArrayView<FString> PackagePaths, EVirtualizationOp
 				OutResultInfo.PreOperationSize += OriginalSize;
 				OutResultInfo.PostOperationSize += ReducedSize;
 
-				UE_LOG(LogVirtualization, Verbose, TEXT("Reducing %s: %s -> %s"),
+				UE_LOGF(LogVirtualization, Verbose, "Reducing %ls: %ls -> %ls",
 					*PackageInfo.Path.GetDebugName(),
 					*FText::AsMemory(OriginalSize).ToString(),
 					*FText::AsMemory(ReducedSize).ToString());
@@ -535,13 +535,13 @@ void VirtualizePackages(TConstArrayView<FString> PackagePaths, EVirtualizationOp
 
 		if (OutResultInfo.PreOperationSize != OutResultInfo.PostOperationSize)
 		{
-			UE_LOG(LogVirtualization, Display, TEXT("Total Reduction %s (%s -> %s)"),
+			UE_LOGF(LogVirtualization, Display, "Total Reduction %ls (%ls -> %ls)",
 				*FText::AsMemory(OutResultInfo.PreOperationSize - OutResultInfo.PostOperationSize).ToString(),
 				*FText::AsMemory(OutResultInfo.PreOperationSize).ToString(),
 				*FText::AsMemory(OutResultInfo.PostOperationSize).ToString());
 		}
 
-		UE_LOG(LogVirtualization, Display, TEXT("Replaced %d package(s)"), OutResultInfo.VirtualizedPackages.Num());
+		UE_LOGF(LogVirtualization, Display, "Replaced %d package(s)", OutResultInfo.VirtualizedPackages.Num());
 	}
 }
 

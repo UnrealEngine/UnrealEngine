@@ -9,7 +9,7 @@
 #include "VideoProducer.h"
 #include "Video/VideoConfig.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_TESTS
 
 namespace UE::PixelStreaming2
 {
@@ -73,4 +73,4 @@ namespace UE::PixelStreaming2
 	void											SetMediaDirection(EMediaType Media, EMediaDirection Direction);
 } // namespace UE::PixelStreaming2
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_TESTS

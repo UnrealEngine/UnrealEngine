@@ -11,6 +11,53 @@
 #include "RHIResourceReplace.h"
 #include "StaticMeshVertexData.h"
 
+	
+static uint32 GetNumTexCoordInVertexBuffer(uint32 NumTexCoords, uint32 NumVertices)
+{
+	// Increase size with single vertex in case we have odd number of texcoords because the vertex declaration
+	// will declare the stream as half4/float4 while it only contains a half2/float2 and the last element can in theory
+	// be out of bounds then
+	// Vertex streams are all created with half4/float4 to reduce the number of PSO permutations coming from different texcoords in the vertex declaration
+	uint32 Padding = NumVertices > 0 ? NumTexCoords % 2 : 0;
+	return (NumVertices + Padding) * NumTexCoords;
+}
+
+/** The implementation of the static mesh texture coordinate vertex data storage type which takes extra padding into account. */
+template<typename VertexDataType>
+class TStaticTexCoordVertexData :
+	public TStaticMeshVertexData<VertexDataType>
+{
+private:
+
+	uint32 NumTexCoords;
+
+public:
+
+	TStaticTexCoordVertexData(uint32 InNumTexCoords, bool InNeedsCPUAccess=false)
+		: TStaticMeshVertexData<VertexDataType>(InNeedsCPUAccess), NumTexCoords(InNumTexCoords)
+	{
+	}
+
+	void ResizeBuffer(uint32 NumVertices, EResizeBufferFlags BufferFlags = EResizeBufferFlags::None) override
+	{
+		uint32 NumTexCoordData = GetNumTexCoordInVertexBuffer(NumTexCoords, NumVertices);
+		TStaticMeshVertexData<VertexDataType>::ResizeBuffer(NumTexCoordData);
+
+		// When NumTexCoords is odd, GetNumTexCoordInVertexBuffer adds a padding vertex
+		// for GPU half4/float4 alignment. Zero it so DDC serialization is deterministic.
+		VertexDataType* Data = reinterpret_cast<VertexDataType*>(this->GetDataPointer());
+		for (uint32 Index = NumVertices * NumTexCoords; Index < NumTexCoordData; Index++)
+		{
+			Data[Index] = VertexDataType();
+		}
+	}
+
+	void Empty(uint32 NumVertices) override
+	{
+		TStaticMeshVertexData<VertexDataType>::Empty(GetNumTexCoordInVertexBuffer(NumTexCoords, NumVertices));
+	}
+};
+
 FStaticMeshVertexBuffer::FStaticMeshVertexBuffer() :
 	TangentsData(nullptr),
 	TexcoordData(nullptr),
@@ -124,31 +171,6 @@ void FStaticMeshVertexBuffer::Init(const FStaticMeshVertexBuffer& InVertexBuffer
 		}
 	}
 }
-
-void FStaticMeshVertexBuffer::ConvertHalfTexcoordsToFloat(const uint8* InData)
-{
-	check(TexcoordData);
-	SetUseFullPrecisionUVs(true);
-
-	FStaticMeshVertexDataInterface* OriginalTexcoordData = TexcoordData;
-
-	typedef TStaticMeshVertexUVsDatum<typename TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::HighPrecision>::UVsTypeT> UVType;
-	TexcoordData = new TStaticMeshVertexData<UVType>(OriginalTexcoordData->GetAllowCPUAccess());
-	TexcoordData->ResizeBuffer(NumVertices * GetNumTexCoords());
-	TexcoordDataPtr = TexcoordData->GetDataPointer();
-	TexcoordStride = sizeof(UVType);
-
-	FVector2f* DestTexcoordDataPtr = (FVector2f*)TexcoordDataPtr;
-	FVector2DHalf* SourceTexcoordDataPtr = (FVector2DHalf*)(InData ? InData : OriginalTexcoordData->GetDataPointer());
-	for (uint32 i = 0; i < NumVertices * GetNumTexCoords(); i++)
-	{
-		*DestTexcoordDataPtr++ = *SourceTexcoordDataPtr++;
-	}
-
-	delete OriginalTexcoordData;
-	OriginalTexcoordData = nullptr;
-}
-
 
 void FStaticMeshVertexBuffer::AppendVertices( const FStaticMeshBuildVertex* Vertices, const uint32 NumVerticesToAppend, bool bUseBackwardsCompatibleF16TruncUVs)
 {
@@ -284,7 +306,8 @@ FBufferRHIRef FStaticMeshVertexBuffer::CreateTangentsRHIBuffer(FRHICommandListBa
 
 FBufferRHIRef FStaticMeshVertexBuffer::CreateTexCoordRHIBuffer(FRHICommandListBase& RHICmdList)
 {
-	return CreateRHIBuffer(RHICmdList, TexcoordData, GetNumVertices() * GetNumTexCoords(), BUF_Static | BUF_ShaderResource, TEXT("TexCoordRHIBuffer"));
+	uint32 ResourceCount = GetNumVertices() * GetNumTexCoords();
+	return CreateRHIBuffer(RHICmdList, TexcoordData, ResourceCount, BUF_Static | BUF_ShaderResource, TEXT("TexCoordRHIBuffer"));
 }
 
 void FStaticMeshVertexBuffer::InitRHIForStreaming(

@@ -734,11 +734,11 @@ namespace Audio
 		{
 			if (FFFTFactory::AreFFTSettingsSupported(FFTSettings))
 			{
-				UE_LOG(LogSignalProcessing, Error, TEXT("Failed to create fft for supported settings."))
+				UE_LOGF(LogSignalProcessing, Error, "Failed to create fft for supported settings.")
 			}
 			else
 			{
-				UE_LOG(LogSignalProcessing, Warning, TEXT("FFT Settings are unsupported."))
+				UE_LOGF(LogSignalProcessing, Warning, "FFT Settings are unsupported.")
 			}
 			FFTScaling = EFFTScaling::None;
 
@@ -1185,23 +1185,27 @@ namespace Audio
 
 	FAlignedFloatBuffer& FSpectrumAnalyzerBuffer::StartWorkOnBuffer()
 	{
+		FScopeLock ScopeLock(&BufferIndicesCriticalSection);
 		return ComplexBuffers[InputIndex];
 	}
 
 	void FSpectrumAnalyzerBuffer::StopWorkOnBuffer(double InTimestamp)
 	{
+		FScopeLock ScopeLock(&BufferIndicesCriticalSection);
 		Timestamps[InputIndex] = InTimestamp;
 		IncrementInputIndex();
 	}
 
 	const FAlignedFloatBuffer& FSpectrumAnalyzerBuffer::LockMostRecentBuffer(double& OutTimestamp) const
 	{
+		FScopeLock ScopeLock(&BufferIndicesCriticalSection);
 		OutTimestamp = Timestamps[OutputIndex];
 		return ComplexBuffers[OutputIndex];
 	}
 
 	const FAlignedFloatBuffer& FSpectrumAnalyzerBuffer::LockMostRecentBuffer() const
 	{
+		FScopeLock ScopeLock(&BufferIndicesCriticalSection);
 		return ComplexBuffers[OutputIndex];
 	}
 

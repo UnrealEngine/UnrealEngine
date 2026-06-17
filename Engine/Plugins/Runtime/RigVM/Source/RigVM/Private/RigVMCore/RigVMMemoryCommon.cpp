@@ -11,6 +11,19 @@
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+bool FRigVMInstructionSetExecuteState::RequiresExecute(const uint32& InSliceHash, const uint32& InHashForLazyBranch)
+{
+	uint32& StoredHash = SliceHashToCallStackHash.FindOrAdd(InSliceHash, UINT32_MAX);
+	if(StoredHash != InHashForLazyBranch)
+	{
+		StoredHash = InHashForLazyBranch;
+		return true;
+	}
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FRigVMOperand::Serialize(FArchive& Ar)
 {
 	Ar << MemoryType;
@@ -18,14 +31,20 @@ void FRigVMOperand::Serialize(FArchive& Ar)
 	Ar << RegisterOffset;
 }
 
+FString FRigVMOperand::ToString() const
+{
+	const FString MemoryPrefix = StaticEnum<ERigVMMemoryType>()->GetDisplayNameTextByValue((int64)GetMemoryType()).ToString();
+	return FString::Printf(TEXT("%s(%d,%d)"), *MemoryPrefix, GetRegisterIndex(), GetRegisterOffset());
+}
+
 void FRigVMMemoryStorageImportErrorContext::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category)
 {
 	if (bLogErrors)
 	{
 #if WITH_EDITOR
-		UE_LOG(LogRigVM, Display, TEXT("Skipping Importing To MemoryStorage: %s"), V);
+		UE_LOGF(LogRigVM, Display, "Skipping Importing To MemoryStorage: %ls", V);
 #else
-		UE_LOG(LogRigVM, Error, TEXT("Error Importing To MemoryStorage: %s"), V);
+		UE_LOGF(LogRigVM, Error, "Error Importing To MemoryStorage: %ls", V);
 #endif
 	}
 	NumErrors++;

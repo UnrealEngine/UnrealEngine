@@ -2,6 +2,7 @@
 
 #include "Core/CameraRigAsset.h"
 
+#include "Build/CameraBuildContext.h"
 #include "Build/CameraBuildLog.h"
 #include "Build/CameraRigAssetBuilder.h"
 #include "Core/CameraNode.h"
@@ -43,7 +44,10 @@ void UCameraRigAsset::PostLoad()
 		}
 		if (UCameraObjectInterfaceParameterBase* InterfaceParameter = Cast<UCameraObjectInterfaceParameterBase>(Item))
 		{
-			InterfaceParameter->bHasGraphNode = true;
+			// This will get further upgraded below in UpgradeInterfaceConnections.
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			InterfaceParameter->bHasGraphNode_DEPRECATED = true;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			It.RemoveCurrent();
 			continue;
 		}
@@ -51,45 +55,24 @@ void UCameraRigAsset::PostLoad()
 
 #endif
 
-	if (!Guid.IsValid())
-	{
-		Guid = FGuid::NewGuid();
-	}
-
-	// Initialize the ParameterType of blendable parameters that pre-existed the new interface data.
+	// Initialize the VariableType of blendable parameters that pre-existed the new interface data.
 	// The type defaults to Boolean so check only those.
 	for (UCameraObjectInterfaceBlendableParameter* BlendableParameter : Interface.BlendableParameters)
 	{
-		if (BlendableParameter->ParameterType == ECameraVariableType::Boolean)
+		if (BlendableParameter->VariableType == ECameraVariableType::Boolean)
 		{
 			if (BlendableParameter->PrivateVariable_DEPRECATED)
 			{
-				BlendableParameter->ParameterType = BlendableParameter->PrivateVariable_DEPRECATED->GetVariableType();
+				BlendableParameter->VariableType = BlendableParameter->PrivateVariable_DEPRECATED->GetVariableType();
 				BlendableParameter->PrivateVariable_DEPRECATED = nullptr;
 			}
 		}
 	}
-}
 
-void UCameraRigAsset::PostInitProperties()
-{
-	Super::PostInitProperties();
-
-	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_NeedLoad | RF_WasLoaded) && 
-			!Guid.IsValid())
-	{
-		Guid = FGuid::NewGuid();
-	}
-}
-
-void UCameraRigAsset::PostDuplicate(EDuplicateMode::Type DuplicateMode)
-{
-	Super::PostDuplicate(DuplicateMode);
-
-	if (DuplicateMode == EDuplicateMode::Normal)
-	{
-		Guid = FGuid::NewGuid();
-	}
+#if WITH_EDITORONLY_DATA
+	// Upgrade the old parameter connections.
+	UpgradeInterfaceConnections(this, NodeTreeGraphName);
+#endif
 }
 
 void UCameraRigAsset::GetOwnedGameplayTags(FGameplayTagContainer& TagContainer) const
@@ -103,14 +86,15 @@ void UCameraRigAsset::BuildCameraRig()
 
 	FCameraBuildLog BuildLog;
 	BuildLog.SetForwardMessagesToLogging(true);
-	BuildCameraRig(BuildLog);
+	FCameraBuildContext BuildContext(BuildLog);
+	BuildCameraRig(BuildContext);
 }
 
-void UCameraRigAsset::BuildCameraRig(UE::Cameras::FCameraBuildLog& InBuildLog)
+void UCameraRigAsset::BuildCameraRig(UE::Cameras::FCameraBuildContext& InBuildContext)
 {
 	using namespace UE::Cameras;
 
-	FCameraRigAssetBuilder Builder(InBuildLog);
+	FCameraRigAssetBuilder Builder(InBuildContext);
 	Builder.BuildCameraRig(this);
 }
 
@@ -303,7 +287,7 @@ void UCameraRigAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) co
 		{
 			FAssetRegistryTag BlendableParameterTag;
 			BlendableParameterTag.Name = FName(BlendableParameter->InterfaceParameterName);
-			BlendableParameterTag.Value = VariableTypeEnum->GetNameStringByValue((int64)BlendableParameter->ParameterType);
+			BlendableParameterTag.Value = VariableTypeEnum->GetNameStringByValue((int64)BlendableParameter->VariableType);
 			BlendableParameterTag.Type = FAssetRegistryTag::TT_Alphabetical;
 			Context.AddTag(BlendableParameterTag);
 		}

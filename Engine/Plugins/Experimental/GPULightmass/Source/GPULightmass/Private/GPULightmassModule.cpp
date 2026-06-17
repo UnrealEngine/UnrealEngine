@@ -26,7 +26,7 @@ void FGPULightmassModule::StartupModule()
 {
 	RunSelfTests();
 	
-	UE_LOG(LogGPULightmass, Log, TEXT("GPULightmass module is loaded"));
+	UE_LOGF(LogGPULightmass, Log, "GPULightmass module is loaded");
 	
 	// Maps virtual shader source directory /Plugin/GPULightmass to the plugin's actual Shaders directory.
 	FString PluginShaderDir = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("GPULightmass"))->GetBaseDir(), TEXT("Shaders"));

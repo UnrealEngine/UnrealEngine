@@ -70,6 +70,49 @@ class JsonElement {
                                                                                                                       object)) {
         }
 
+        static JsonElement Obj() { return JsonElement(std::map<std::string, JsonElement>{}); }
+        static JsonElement Arr() { return JsonElement(std::vector<JsonElement>{}); }
+
+        template<typename T>
+        JsonElement& Set(const std::string& key, T value) & {
+            Insert(key, JsonElement(std::move(value)));
+            return *this;
+        }
+        template<typename T>
+        JsonElement&& Set(const std::string& key, T value) && {
+            Insert(key, JsonElement(std::move(value)));
+            return std::move(*this);
+        }
+
+        JsonElement& Set(const std::string& key, JsonElement element) & {
+            Insert(key, std::move(element));
+            return *this;
+        }
+        JsonElement&& Set(const std::string& key, JsonElement element) && {
+            Insert(key, std::move(element));
+            return std::move(*this);
+        }
+
+        template<typename T>
+        JsonElement& Add(T value) & {
+            Append(JsonElement(std::move(value)));
+            return *this;
+        }
+        template<typename T>
+        JsonElement&& Add(T value) && {
+            Append(JsonElement(std::move(value)));
+            return std::move(*this);
+        }
+
+        JsonElement& Add(JsonElement element) & {
+            Append(std::move(element));
+            return *this;
+        }
+        JsonElement&& Add(JsonElement element) && {
+            Append(std::move(element));
+            return std::move(*this);
+        }
+
         explicit JsonElement(bool value) : m_type(value ? JsonType::True : JsonType::False) {
         }
 
@@ -365,5 +408,7 @@ std::string WriteJson(const JsonElement& json, int tabs = -1);
 
 // ! Write @p json to @p stream. Set @p tabs to 0 or positive to pretty print with tabs and newlines.
 void WriteJson(std::ostream& stream, const JsonElement& element, int tabs = -1);
+
+inline JsonElement DeepCopy(const JsonElement& src) { return ReadJson(WriteJson(src)); }
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

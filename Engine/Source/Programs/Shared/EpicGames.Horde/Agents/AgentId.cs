@@ -165,7 +165,7 @@ namespace EpicGames.Horde.Agents
 	public sealed class AgentIdJsonConverter : JsonConverter<AgentId>
 	{
 		/// <inheritdoc/>
-		public override AgentId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new AgentId(reader.GetString() ?? String.Empty);
+		public override AgentId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new(reader.GetString() ?? String.Empty);
 
 		/// <inheritdoc/>
 		public override void Write(Utf8JsonWriter writer, AgentId value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToString());

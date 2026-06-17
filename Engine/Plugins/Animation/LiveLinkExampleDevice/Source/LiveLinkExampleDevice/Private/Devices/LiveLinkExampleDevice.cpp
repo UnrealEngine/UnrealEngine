@@ -2,9 +2,9 @@
 
 #include "LiveLinkExampleDevice.h"
 #include "Engine/Engine.h"
-#include "ILiveLinkRecordingSessionInfo.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "LiveLinkDeviceSubsystem.h"
+#include "LiveLinkHub/ILiveLinkRecordingSession.h"
 #include "Logging/StructuredLog.h"
 #include "Modules/ModuleManager.h"
 
@@ -29,11 +29,6 @@ void ULiveLinkExampleDevice::OnDeviceRemoved()
 {
 }
 
-
-FText ULiveLinkExampleDevice::GetDisplayName() const
-{
-	return FText::FromString(GetDeviceSettings<ULiveLinkExampleDeviceSettings>()->DisplayName);
-}
 
 EDeviceHealth ULiveLinkExampleDevice::GetDeviceHealth() const
 {
@@ -177,7 +172,7 @@ bool ULiveLinkExampleDevice::Disconnect_Implementation()
 bool ULiveLinkExampleDevice::StartRecording_Implementation()
 {
 	const ULiveLinkExampleDeviceSettings* DeviceSettings = GetDeviceSettings<ULiveLinkExampleDeviceSettings>();
-	ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
+	ILiveLinkRecordingSession& SessionInfo = ILiveLinkRecordingSession::Get();
 
 	UE_LOGFMT(LogLiveLinkExampleDevice, Verbose,
 		"Device '{Name}': Started recording ({Session} / {Slate} / {Take})",

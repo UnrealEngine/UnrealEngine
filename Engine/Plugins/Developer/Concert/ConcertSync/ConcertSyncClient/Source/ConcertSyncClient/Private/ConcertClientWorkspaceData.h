@@ -17,8 +17,4 @@ struct FConcertClientWorkspaceData
 	/** The session identifier that this client data is associated with. */
 	UPROPERTY()
 	FGuid SessionIdentifier;
-
-	/** Map of packages persisted locally from the session associated with their package revision.*/
-	UPROPERTY()
-	TMap<FString, int64> PersistedFiles;
 };

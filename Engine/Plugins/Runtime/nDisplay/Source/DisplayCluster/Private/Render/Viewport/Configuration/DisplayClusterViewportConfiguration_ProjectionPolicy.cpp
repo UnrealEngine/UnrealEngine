@@ -101,7 +101,7 @@ bool FDisplayClusterViewportConfiguration_ProjectionPolicy::UpdateCameraPolicy(F
 	{
 		if (DstViewport.CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::UpdateCameraPolicy_ReferencedCameraNameIsEmpty))
 		{
-			UE_LOG(LogDisplayClusterViewport, Verbose, TEXT("Viewport '%s': referenced camera '' (empty name)."), *DstViewport.GetId());
+			UE_LOGF(LogDisplayClusterViewport, Verbose, "Viewport '%ls': referenced camera '' (empty name).", *DstViewport.GetId());
 		}
 
 		return false;
@@ -135,7 +135,7 @@ bool FDisplayClusterViewportConfiguration_ProjectionPolicy::UpdateCameraPolicy(F
 	// Report an error to the log once.
 	if (DstViewport.CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::UpdateCameraPolicy_ReferencedCameraNotFound))
 	{
-		UE_LOG(LogDisplayClusterViewport, Error, TEXT("Viewport '%s': referenced camera '%s' not found."), *DstViewport.GetId(), *CameraComponentId);
+		UE_LOGF(LogDisplayClusterViewport, Error, "Viewport '%ls': referenced camera '%ls' not found.", *DstViewport.GetId(), *CameraComponentId);
 	}
 
 	return false;

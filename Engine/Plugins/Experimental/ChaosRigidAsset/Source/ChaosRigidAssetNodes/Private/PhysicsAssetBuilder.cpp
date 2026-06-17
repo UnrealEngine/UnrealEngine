@@ -5,6 +5,8 @@
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "Engine/SkeletalMesh.h"
+#include "UObject/UObjectIterator.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "UObject/Package.h"
 
 #if WITH_EDITOR
@@ -62,7 +64,7 @@ namespace UE::Chaos::RigidAsset
 		}
 		else
 		{
-			UE_LOG(LogTemp, Error, TEXT("JoinLast called with less than two available bodies in the builder - cannot join these bodies"));
+			UE_LOGF(LogTemp, Error, "JoinLast called with less than two available bodies in the builder - cannot join these bodies");
 		}
 
 		return *this;
@@ -146,7 +148,26 @@ namespace UE::Chaos::RigidAsset
 			TargetAsset->DisableCollision(Indices[0], Indices[1]);
 		}
 
-		RefreshSkelMeshOnPhysicsAssetChange(TargetAsset->GetPreviewMesh());
+		// Refresh components using this physics asset
+		for(FThreadSafeObjectIterator Iter(USkeletalMeshComponent::StaticClass()); Iter; ++Iter)
+		{
+			USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(*Iter);
+
+			if(!SkeletalMeshComponent || !SkeletalMeshComponent->IsRegistered())
+			{
+				// If the component is invalid, or it's not registered then it can't have physics state.
+				continue;
+			}
+
+			if(SkeletalMeshComponent->GetPhysicsAsset() == TargetAsset)
+			{
+				if(SkeletalMeshComponent->IsPhysicsStateCreated())
+				{
+					SkeletalMeshComponent->RecreatePhysicsState();
+					SkeletalMeshComponent->UpdateHasValidBodies();
+				}
+			}
+		}
 
 		return TargetAsset;
 	}

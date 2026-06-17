@@ -5,10 +5,6 @@
 
 #include "Core/TextureShareCore.h"
 
-#ifdef TEXTURESHARECORE_INITIALIZEVULKANEXTENSIONS
-#include "IVulkanDynamicRHI.h"
-#endif
-
 //////////////////////////////////////////////////////////////////////////////////////////////
 // FTextureShareCoreModule
 //////////////////////////////////////////////////////////////////////////////////////////////
@@ -25,35 +21,12 @@ ITextureShareCoreAPI& FTextureShareCoreModule::GetTextureShareCoreAPI()
 
 void FTextureShareCoreModule::StartupModule()
 {
-	UE_LOG(LogTextureShareCore, Log, TEXT("TextureShareCore module startup"));
-
-#ifdef TEXTURESHARECORE_INITIALIZEVULKANEXTENSIONS
-	{
-		// Initialize Vulkan extensions:
-		UE_LOG(LogTextureShareCore, Log, TEXT("TextureShareCore: Initialize Vulkan extensions"));
-
-		const TArray<const ANSICHAR*> DeviceExtensions = {
-			VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME,
-			VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME
-		};
-		const TArray<const ANSICHAR*> DeviceLayers = {
-		};
-
-		const TArray<const ANSICHAR*> InstanceExtensions = {
-			VK_KHR_EXTERNAL_MEMORY_CAPABILITIES_EXTENSION_NAME
-		};
-		const TArray<const ANSICHAR*> InstanceLayers = {
-		};
-
-		IVulkanDynamicRHI::AddEnabledDeviceExtensionsAndLayers(DeviceExtensions, DeviceLayers);
-		IVulkanDynamicRHI::AddEnabledInstanceExtensionsAndLayers(InstanceExtensions, InstanceLayers);
-	}
-#endif
+	UE_LOGF(LogTextureShareCore, Log, "TextureShareCore module startup");
 }
 
 void FTextureShareCoreModule::ShutdownModule()
 {
-	UE_LOG(LogTextureShareCore, Log, TEXT("TextureShareCore module shutdown"));
+	UE_LOGF(LogTextureShareCore, Log, "TextureShareCore module shutdown");
 
 	ShutdownModuleImpl();
 }

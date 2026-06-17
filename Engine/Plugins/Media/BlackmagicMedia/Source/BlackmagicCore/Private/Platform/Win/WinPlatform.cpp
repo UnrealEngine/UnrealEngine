@@ -17,7 +17,7 @@ namespace BlackmagicPlatform
 		bool bResult = FWindowsPlatformMisc::CoInitialize();
 		if (!bResult)
 		{
-			UE_LOG(LogBlackmagicCore, Error,TEXT("Initialization of Blackmagic COM failed"));
+			UE_LOGF(LogBlackmagicCore, Error,"Initialization of Blackmagic COM failed");
 		}
 		return bResult;
 	}
@@ -53,7 +53,7 @@ namespace BlackmagicPlatform
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogBlackmagicCore, Error,TEXT("A DeckLink iterator could not be created - %08x. The DeckLink drivers may not be installed."), Result);
+			UE_LOGF(LogBlackmagicCore, Error,"A DeckLink iterator could not be created - %08x. The DeckLink drivers may not be installed.", Result);
 			DeckLinkIterator = nullptr;
 		}
 
@@ -75,7 +75,7 @@ namespace BlackmagicPlatform
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogBlackmagicCore, Error,TEXT("A DeckLink video conversion could not be created - %08x. The DeckLink drivers may not be installed."), Result);
+			UE_LOGF(LogBlackmagicCore, Error,"A DeckLink video conversion could not be created - %08x. The DeckLink drivers may not be installed.", Result);
 			DeckLinkVideoConversion = nullptr;
 		}
 

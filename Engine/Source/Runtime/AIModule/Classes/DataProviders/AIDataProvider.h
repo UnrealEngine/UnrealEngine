@@ -67,7 +67,7 @@ public:
 	{
 	}
 
-	virtual ~FAIDataProviderValue() {};
+	virtual ~FAIDataProviderValue() = default;
 };
 
 USTRUCT()

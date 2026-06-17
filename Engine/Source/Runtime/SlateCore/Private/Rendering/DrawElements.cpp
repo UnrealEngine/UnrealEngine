@@ -49,10 +49,10 @@ FSlateWindowElementList::FSlateWindowElementList(const TSharedPtr<SWindow>& InPa
 	, MemManagerAllocatedMemory(0)
 #endif
 	, RenderTargetWindow(nullptr)
+	, bIsProjectContent(false)
 	, bNeedsDeferredResolve(false)
 	, ResolveToDeferredIndex()
 	, WindowSize(FVector2f(0.0f, 0.0f))
-	, bIsInGameLayer(false)
 {
 	if (InPaintWindow.IsValid())
 	{
@@ -67,12 +67,17 @@ FSlateWindowElementList::~FSlateWindowElementList()
 
 void FSlateWindowElementList::SetIsInGameLayer(bool bInGameLayer)
 {
-	bIsInGameLayer = bInGameLayer;
+	bIsProjectContent = bInGameLayer;
 }
 
 bool FSlateWindowElementList::GetIsInGameLayer()
 {
-	return bIsInGameLayer;
+	return bIsProjectContent;
+}
+
+void FSlateWindowElementList::SetIsInProjectContent(bool bIsInProjectContent)
+{
+	bIsProjectContent = bIsInProjectContent;
 }
 
 void FSlateWindowElementList::StartMergeRenderBatches()
@@ -215,7 +220,10 @@ void FSlateWindowElementList::PushCachedElementData(FSlateCachedElementData& Cac
 
 void FSlateWindowElementList::PopCachedElementData()
 {
-	CachedElementDataListStack.Pop();
+	if (!CachedElementDataListStack.IsEmpty())
+	{
+		CachedElementDataListStack.Pop();
+	}
 }
 
 FSlateDrawElement& FSlateWindowElementList::AddUninitializedLookup(EElementType InElementType)
@@ -418,7 +426,7 @@ void FSlateCachedElementData::Empty()
 {
 	if (CachedElementLists.Num())
 	{
-		UE_LOG(LogSlate, Verbose, TEXT("Resetting cached element data.  Num: %d"), CachedElementLists.Num());
+		UE_LOGF(LogSlate, Verbose, "Resetting cached element data.  Num: %d", CachedElementLists.Num());
 	}
 
 #if WITH_SLATE_DEBUGGING

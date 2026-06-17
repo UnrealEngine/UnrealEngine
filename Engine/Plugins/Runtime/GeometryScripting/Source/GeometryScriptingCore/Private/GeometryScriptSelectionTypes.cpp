@@ -98,7 +98,7 @@ EGeometryScriptMeshSelectionType FGeometryScriptMeshSelection::GetSelectionType(
 			return EGeometryScriptMeshSelectionType::Edges;
 		}
 	}
-	UE_LOG(LogGeometry, Warning, TEXT("GeometryScriptMeshSelection::GetSelectionType() - GeoSelection has invalid type for FGeometryScriptMeshSelection!"));
+	UE_LOGF(LogGeometry, Warning, "GeometryScriptMeshSelection::GetSelectionType() - GeoSelection has invalid type for FGeometryScriptMeshSelection!");
 	return EGeometryScriptMeshSelectionType::Triangles;
 }
 
@@ -114,7 +114,7 @@ int32 FGeometryScriptMeshSelection::GetNumUniqueSelected(const UE::Geometry::FDy
 	{
 		if (GeoSelection->ElementType != EGeometryElementType::Face)
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("GeometryScriptMeshSelection::GetNumUniqueSelected() - GeoSelection has invalid type for FGeometryScriptMeshSelection!"));
+			UE_LOGF(LogGeometry, Warning, "GeometryScriptMeshSelection::GetNumUniqueSelected() - GeoSelection has invalid type for FGeometryScriptMeshSelection!");
 			return 0;
 		}
 		
@@ -145,7 +145,7 @@ int32 FGeometryScriptMeshSelection::GetNumUniqueSelected(const UE::Geometry::FDy
 			return GeoSelection->Selection.Num();
 		}
 
-		UE_LOG(LogGeometry, Warning, TEXT("GeometryScriptMeshSelection::GetNumUniqueSelected() - GeoSelection has invalid type for FGeometryScriptMeshSelection!"));
+		UE_LOGF(LogGeometry, Warning, "GeometryScriptMeshSelection::GetNumUniqueSelected() - GeoSelection has invalid type for FGeometryScriptMeshSelection!");
 		return 0;
 	}
 	
@@ -156,11 +156,11 @@ void FGeometryScriptMeshSelection::DebugPrint() const
 	bool bIsPolygroups = (GeoSelection->TopologyType == EGeometryTopologyType::Polygroup);
 	if (bIsPolygroups)
 	{
-		UE_LOG(LogGeometry, Log, TEXT("FGeometryScriptSelectionList: Selection contains %d groups:"), GeoSelection->Selection.Num());
+		UE_LOGF(LogGeometry, Log, "FGeometryScriptSelectionList: Selection contains %d groups:", GeoSelection->Selection.Num());
 	}
 	else
 	{
-		UE_LOG(LogGeometry, Log, TEXT("FGeometryScriptSelectionList: Selection contains %d %s"),
+		UE_LOGF(LogGeometry, Log, "FGeometryScriptSelectionList: Selection contains %d %ls",
 			GeoSelection->Selection.Num(), ( GeoSelection->ElementType == EGeometryElementType::Vertex ? TEXT("Vertices") : TEXT("Triangles") ) );
 	}
 
@@ -170,7 +170,7 @@ void FGeometryScriptMeshSelection::DebugPrint() const
 		StringBuilder.Appendf(TEXT(" %d"), (bIsPolygroups) ? FGeoSelectionID(Item).TopologyID : FGeoSelectionID(Item).GeometryID);
 	}
 	FString ResultString(StringBuilder.ToString());
-	UE_LOG(LogGeometry, Log, TEXT("Indices: %s"), *ResultString);
+	UE_LOGF(LogGeometry, Log, "Indices: %ls", *ResultString);
 }
 
 
@@ -468,7 +468,7 @@ EGeometryScriptIndexType FGeometryScriptMeshSelection::ConvertToMeshIndexArray(
 	}
 
 	// indicates failure;
-	UE_LOG(LogGeometry, Warning, TEXT("FGeometryScriptSelectionListInternal: Conversion not currently supported"));
+	UE_LOGF(LogGeometry, Warning, "FGeometryScriptSelectionListInternal: Conversion not currently supported");
 	return EGeometryScriptIndexType::Any;
 }
 

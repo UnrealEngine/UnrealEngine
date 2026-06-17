@@ -31,9 +31,9 @@ public:
 	 * A Transformation chain that will be added to the inspected Soundwave if there aren't any  
 	 * Using TSet to limit each transformation type to one instance to reduce complexity and create a more consistent experience
 	 * USoundWave::Transformations is a TArray because changing it to TSet will delete user data
-	 * UWaveformTransformationTrimFade is disallowed because it is already added automatically and removed if unused
+	 * UWaveformTransformationTrimFade is hidden from selection via details customization because it is added automatically and removed if unused
 	 */
-	UPROPERTY(config, EditAnywhere, Category = "Launch Options", meta = (DisallowedClasses = "/Script/WaveformTransformations.WaveformTransformationTrimFade"))
+	UPROPERTY(config, EditAnywhere, Category = "Launch Options")
 	TSet<TSubclassOf<UWaveformTransformationBase>> LaunchTransformations;
 
 	UPROPERTY(config, EditAnywhere, Category = "Zero Crossing Options", meta = (ClampMin = "-144.0", ClampMax = "0.0"))

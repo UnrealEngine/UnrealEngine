@@ -742,6 +742,20 @@ FControlRigValueView FControlRigParameterValues::Find(FName Name) const
 	return FControlRigValueView();
 }
 
+FControlRigValueView FControlRigParameterValues::Find(FName Name, EControlRigControlType ControlRigType) const
+{
+	if (ControlRigType < EControlRigControlType::Num)
+	{
+		const FControlRigParameterValueHeader& Header = GetHeader(ControlRigType);
+		const int32 Index = Header.Find(Name);
+		if (Index != INDEX_NONE)
+		{
+			return FControlRigValueView(Header.GetParameter(Index), Header.GetType());
+		}
+	}
+	return FControlRigValueView();
+}
+	
 FControlRigValueView FControlRigParameterValues::FindParameter(FName Name) const
 {
 	TArrayView<const FControlRigParameterValueHeader> ParameterHeaders(Headers);
@@ -1019,9 +1033,14 @@ void FControlRigParameterValueHeader::Apply(UControlRig* Rig, FName Name, int32 
 				RigHierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerValue);
 				Rig->SetControlValue<FRotator>(Name, Rotator, bNotify, ModifiedContext, bSetupUndo);
 			}
+			else if (ControlElement && ControlElement->Settings.ControlType == ERigControlType::Vector2D)
+			{
+				// Vector2D controls are stored as FVector3f (X,Y,0) but the rig expects FVector2D
+				Rig->SetControlValue<FVector2D>(Name, FVector2D(Ptr[Index].X, Ptr[Index].Y), bNotify, ModifiedContext, bSetupUndo);
+			}
 			else
 			{
-				Rig->SetControlValue<FVector3f>(Name, Ptr[Index], bNotify, ModifiedContext, bSetupUndo);	
+				Rig->SetControlValue<FVector3f>(Name, Ptr[Index], bNotify, ModifiedContext, bSetupUndo);
 			}
 			break;
 		}

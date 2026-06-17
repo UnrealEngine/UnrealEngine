@@ -2,7 +2,7 @@
 
 #pragma once
 
-/** Wrapper around stdin and stdout pipes created by a call to FPlatformProcess::CreatePipe */
+/** Wrapper around stdin, stderr and stdout pipes created by a call to FPlatformProcess::CreatePipe */
 struct FProcessPipes
 {
 	FProcessPipes() = default;
@@ -38,11 +38,25 @@ struct FProcessPipes
 		return StdOutReadPipe;
 	}
 
+	void* GetStdErrForProcess() const
+	{
+		return StdErrWritePipe;
+	}
+
+	void* GetStdErrForReading() const
+	{
+		return StdErrReadPipe;
+	}
+
 private:
 
 	void* StdOutReadPipe = nullptr;
 	void* StdOutWritePipe = nullptr;
 
+	void* StdErrReadPipe = nullptr;
+	void* StdErrWritePipe = nullptr;
+
 	void* StdInReadPipe = nullptr;
 	void* StdInWritePipe = nullptr;
+
 };

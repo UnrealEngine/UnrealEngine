@@ -122,7 +122,7 @@ namespace Algo
 	 * @param  Range  The range to sort.
 	 */
 	template <typename RangeType>
-	ULANG_FORCEINLINE void StableSort(RangeType&& Range)
+	void StableSort(RangeType&& Range)
 	{
 		AlgoImpl::StableSortInternal(ULangGetData(Range), ULangGetNum(Range), FIdentityFunctor(), TLess<>());
 	}
@@ -134,7 +134,7 @@ namespace Algo
 	 * @param  Predicate  A binary predicate object used to specify if one element should precede another.
 	 */
 	template <typename RangeType, typename PredicateType>
-	ULANG_FORCEINLINE void StableSort(RangeType&& Range, PredicateType Pred)
+	void StableSort(RangeType&& Range, PredicateType Pred)
 	{
 		AlgoImpl::StableSortInternal(ULangGetData(Range), ULangGetNum(Range), FIdentityFunctor(), Move(Pred));
 	}
@@ -146,7 +146,7 @@ namespace Algo
 	 * @param  Proj   The projection to sort by when applied to the element.
 	 */
 	template <typename RangeType, typename ProjectionType>
-	ULANG_FORCEINLINE void StableSortBy(RangeType&& Range, ProjectionType Proj)
+	void StableSortBy(RangeType&& Range, ProjectionType Proj)
 	{
 		AlgoImpl::StableSortInternal(ULangGetData(Range), ULangGetNum(Range), MoveTemp(Proj), TLess<>());
 	}
@@ -159,7 +159,7 @@ namespace Algo
 	 * @param  Predicate  A binary predicate object, applied to the projection, used to specify if one element should precede another.
 	 */
 	template <typename RangeType, typename ProjectionType, typename PredicateType>
-	ULANG_FORCEINLINE void StableSortBy(RangeType&& Range, ProjectionType Proj, PredicateType Pred)
+	void StableSortBy(RangeType&& Range, ProjectionType Proj, PredicateType Pred)
 	{
 		AlgoImpl::StableSortInternal(ULangGetData(Range), ULangGetNum(Range), MoveTemp(Proj), Move(Pred));
 	}

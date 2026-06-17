@@ -34,6 +34,13 @@ static FAutoConsoleVariableRef CVarMorphTargetMinBlendWeight(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarSkinnedMeshSkinWeightProfilesOnRenderThread(
+	TEXT("r.SkinnedMesh.SkinWeightProfilesOnRenderThread"),
+	false,
+	TEXT("Do all skin weight profile management on the render thread (experimental / disabled by default - causing busted vertices)"),
+	ECVF_Default);
+
+
 namespace UE::SkeletalRender::Settings
 {
 	float GetMorphTargetMaxBlendWeight()
@@ -67,6 +74,7 @@ FSkeletalMeshObject::FSkeletalMeshObject(
 
 FSkeletalMeshObject::FSkeletalMeshObject(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel)
 :	MinDesiredLODLevel(FMath::Max<int32>(InMeshDesc.GetPredictedLODLevel(), InSkelMeshRenderData->CurrentFirstLODIdx))
+,	MinLODLevel(InMeshDesc.GetMinLODLevel())
 ,	MaxDistanceFactor(0.f)
 ,	WorkingMinDesiredLODLevel(MinDesiredLODLevel)
 ,	WorkingMaxDistanceFactor(0.f)
@@ -171,7 +179,7 @@ void FSkeletalMeshObject::UpdateMinDesiredLODLevel(const FSceneView* View, const
 	}
 
 	// When rendering multiple views we need to guard the assignment with a mutex since relevance can occur in parallel.
-	const bool bMultiView = View->Family->Views.Num() > 1;
+	const bool bMultiView = View->Family->AllViews.Num() > 1;
 	if (bMultiView)
 	{
 		DesiredLODLevelMutex.Lock();
@@ -308,23 +316,41 @@ FName FSkeletalMeshObject::GetAssetPathName(int32 LODIndex) const
 
 FSkinWeightVertexBuffer* FSkeletalMeshObject::GetSkinWeightVertexBuffer(FSkeletalMeshLODRenderData& LODData, const FSkelMeshComponentLODInfo* CompLODInfo)
 {
-	// If we have a skin weight override buffer (and it's the right size) use it
-	if (CompLODInfo && CompLODInfo->OverrideSkinWeights &&
-		CompLODInfo->OverrideSkinWeights->GetNumVertices() == LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices())
+	if (CompLODInfo)
 	{
-		check(LODData.SkinWeightVertexBuffer.GetMaxBoneInfluences() == CompLODInfo->OverrideSkinWeights->GetMaxBoneInfluences());
-		return CompLODInfo->OverrideSkinWeights;
+		if (CompLODInfo->OverrideSkinWeights && CompLODInfo->OverrideSkinWeights->GetNumVertices() == LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices())
+		{
+			return CompLODInfo->OverrideSkinWeights;
+		}
+		
+		FSkinWeightProfileStack ActiveProfileStack;
+		const bool bRenderSideProfiles = IsSkinnedMeshSkinWeightProfilesOnRenderThread();
+		
+		if (bRenderSideProfiles 
+			&& CompLODInfo->GetActiveSkinWeightProfileStack(ActiveProfileStack))
+		{
+			// If buffer is null, it means it has not been created yet and probably
+			// GPU Readback has been enqueued. The default override buffer will be 
+			// returned. Once the buffer is ready, skinned mesh component will update 
+			// its skin weight buffer accordingly. 
+			FSkinWeightVertexBuffer* OverrideProfileSkinWeights = LODData.GetSkinWeightProfileVertexBuffer(ActiveProfileStack);
+			if (OverrideProfileSkinWeights)
+			{
+				check(OverrideProfileSkinWeights->GetNumVertices() == LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices());
+				check(LODData.SkinWeightVertexBuffer.GetMaxBoneInfluences() == OverrideProfileSkinWeights->GetMaxBoneInfluences());
+				return OverrideProfileSkinWeights;
+			}
+		}
+		
+		if (!bRenderSideProfiles && CompLODInfo->OverrideProfileSkinWeights &&
+				CompLODInfo->OverrideProfileSkinWeights->GetNumVertices() == LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices())
+		{
+			check(LODData.SkinWeightVertexBuffer.GetMaxBoneInfluences() == CompLODInfo->OverrideProfileSkinWeights->GetMaxBoneInfluences());
+			return CompLODInfo->OverrideProfileSkinWeights;
+		}
 	}
-	else if (CompLODInfo && CompLODInfo->OverrideProfileSkinWeights &&
-		CompLODInfo->OverrideProfileSkinWeights->GetNumVertices() == LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices())
-	{
-		check(LODData.SkinWeightVertexBuffer.GetMaxBoneInfluences() == CompLODInfo->OverrideProfileSkinWeights->GetMaxBoneInfluences());
-		return CompLODInfo->OverrideProfileSkinWeights;
-	}
-	else
-	{
-		return LODData.GetSkinWeightVertexBuffer();
-	}
+	
+	return LODData.GetSkinWeightVertexBuffer();
 }
 
 FColorVertexBuffer* FSkeletalMeshObject::GetColorVertexBuffer(FSkeletalMeshLODRenderData& LODData, const FSkelMeshComponentLODInfo* CompLODInfo)
@@ -344,11 +370,6 @@ FColorVertexBuffer* FSkeletalMeshObject::GetColorVertexBuffer(FSkeletalMeshLODRe
 void FSkeletalMeshObject::Update(int32 LODIndex, const USkinnedMeshComponent* InMeshComponent, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& MorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData)
 {
 	return Update(LODIndex, FSkinnedMeshSceneProxyDynamicData(InMeshComponent), InMeshComponent->GetSceneProxy(), InMeshComponent->GetSkinnedAsset(), InActiveMorphTargets, MorphTargetWeights, PreviousBoneTransformUpdateMode, InExternalMorphWeightData);
-}
-
-FSkinningSceneExtensionProxy* FSkeletalMeshObject::CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling)
-{
-	return new FSkinningSceneExtensionProxy(this, InSkinnedAsset, bAllowScaling);
 }
 
 void FSkeletalMeshObject::UpdateSkinWeightBuffer(const USkinnedMeshComponent* InMeshComponent)
@@ -432,7 +453,8 @@ void UpdateRefToLocalMatricesInner(
 	const TArray<FBoneIndexType>* RequiredBoneSets[3] = { &LOD.ActiveBoneIndices, ExtraRequiredBoneIndices, NULL };
 
 	const bool bBoneVisibilityStatesValid = BoneVisibilityStates.Num() == ComponentTransform.Num();
-	
+	const bool bCheckForValidMeshPoseOnLeader = UE::Anim::bUseSafeMeshPoseIndices && bIsLeaderCompValid && !DynamicData.GetLeaderValidMeshPoseTransforms()->IsEmpty();
+
 	for (int32 RequiredBoneSetIndex = 0; RequiredBoneSets[RequiredBoneSetIndex] != NULL; RequiredBoneSetIndex++)
 	{
 		const TArray<FBoneIndexType>& RequiredBoneIndices = *RequiredBoneSets[RequiredBoneSetIndex];
@@ -453,7 +475,9 @@ void UpdateRefToLocalMatricesInner(
 			{
 				// If valid, use matrix from parent component.
 				const int32 LeaderBoneIndex = (*LeaderBoneMap)[ThisBoneIndex];
-				if (ComponentTransform.IsValidIndex(LeaderBoneIndex))
+				const TBitArray<>& LeaderValidMeshPoseTransforms = *(DynamicData.GetLeaderValidMeshPoseTransforms());
+
+				if (ComponentTransform.IsValidIndex(LeaderBoneIndex) && (!bCheckForValidMeshPoseOnLeader || LeaderValidMeshPoseTransforms[LeaderBoneIndex]))
 				{
 					const int32 ParentIndex = RefSkeleton.GetParentIndex(ThisBoneIndex);
 					bool bNeedToHideBone = BoneVisibilityStates[LeaderBoneIndex] != BVS_Visible;
@@ -528,7 +552,10 @@ void UpdateRefToLocalMatricesInner(
 
 	for (int32 ThisBoneIndex = 0; ThisBoneIndex < NumReferenceToLocal; ++ThisBoneIndex)
 	{
-		VectorMatrixMultiply(&ReferenceToLocal[ThisBoneIndex], &(*RefBasesInvMatrix)[ThisBoneIndex], &ReferenceToLocal[ThisBoneIndex]);
+		if (!BitsToReset[ThisBoneIndex])
+		{
+			VectorMatrixMultiply(&ReferenceToLocal[ThisBoneIndex], &(*RefBasesInvMatrix)[ThisBoneIndex], &ReferenceToLocal[ThisBoneIndex]);
+		}
 	}
 }
 /**
@@ -557,7 +584,99 @@ void UpdatePreviousRefToLocalMatrices(TArray<FMatrix44f>& ReferenceToLocal, cons
 	UpdateRefToLocalMatricesInner(ComponentTransforms, BoneVisibilityStates, ReferenceToLocal, InDynamicData, InSkinnedAsset, InSkeletalMeshRenderData, LODIndex, ExtraRequiredBoneIndices, nullptr);
 }
 
+void UpdateBonesRemovedByLOD(
+	FSkeletalMeshObject* MeshObject,
+	TArray<FMatrix44f>& PoseBuffer,
+	const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
+	const USkinnedAsset* SkinnedAsset,
+	int32 LODIndex,
+	bool bUsePreviousTransforms)
+{
+	// When the animation system removes bones at higher LODs, the pose in USkinnedMeshComponent::GetComponentSpaceTransforms()
+	// will leave the LOD'd bone transforms at their last updated position/rotation. This is not a problem for standard GPU skinning
+	// because the actual weight for those bones is pushed up the hierarchy onto the next non-LOD'd parent; making the transform irrelevant.
+	//
+	// But Nanite skinning uses LOD-0 weights (dynamically interpolating for higher-LOD clusters), and the ray tracing LOD may differ
+	// from the main rendering LOD. In either case, the "frozen" bone transforms affect the skin and must be corrected.
+	//
+	// This function performs an FK update of the frozen branch of transforms to put them back in their ref pose relative position.
+
+	TConstArrayView<FBoneReference> BonesToRemove = MeshObject->GetCachedBonesToRemove(SkinnedAsset, LODIndex);
+	if (BonesToRemove.IsEmpty())
+	{
+		return;
+	}
+
+	TArrayView<const FTransform> ComponentSpacePose = bUsePreviousTransforms
+		? InDynamicData.GetPreviousComponentTransformsArray()
+		: InDynamicData.GetComponentSpaceTransforms();
+
+	if (ComponentSpacePose.IsEmpty())
+	{
+		return;
+	}
+
+	const TArray<FMatrix44f>* RefBasesInvMatrix = &SkinnedAsset->GetRefBasesInvMatrix();
+	const FReferenceSkeleton& RefSkeleton = SkinnedAsset->GetRefSkeleton();
+	const int32 NumBones = RefSkeleton.GetRawBoneNum();
+
+	if (PoseBuffer.Num() < NumBones || RefBasesInvMatrix->Num() < NumBones)
+	{
+		return;
+	}
+
+	TArray<int32> AllChildrenBones;
+	for (const FBoneReference& RemovedBone : BonesToRemove)
+	{
+		AllChildrenBones.Reset();
+		const int32 BoneIndex = RefSkeleton.FindRawBoneIndex(RemovedBone.BoneName);
+		if (BoneIndex == INDEX_NONE)
+		{
+			continue;
+		}
+		AllChildrenBones.Add(BoneIndex);
+		RefSkeleton.GetRawChildrenIndicesRecursiveCached(BoneIndex, AllChildrenBones);
+
+		// First pass: generate component space transforms from ref pose
+		for (int32 ChildIndex = 0; ChildIndex < AllChildrenBones.Num(); ++ChildIndex)
+		{
+			const int32 ChildBoneIndex = AllChildrenBones[ChildIndex];
+			const int32 ParentIndex = RefSkeleton.GetParentIndex(ChildBoneIndex);
+
+			FMatrix44f ParentComponentTransform;
+			if (ParentIndex == INDEX_NONE)
+			{
+				ParentComponentTransform = FMatrix44f::Identity;
+			}
+			else if (ChildIndex == 0)
+			{
+				ParentComponentTransform = ComponentSpacePose.IsValidIndex(ParentIndex)
+					? static_cast<FMatrix44f>(ComponentSpacePose[ParentIndex].ToMatrixWithScale())
+					: FMatrix44f::Identity;
+			}
+			else
+			{
+				ParentComponentTransform = PoseBuffer[ParentIndex];
+			}
+
+			const FMatrix44f RefLocalTransform = static_cast<FMatrix44f>(RefSkeleton.GetRefBonePose()[ChildBoneIndex].ToMatrixWithScale());
+			PoseBuffer[ChildBoneIndex] = RefLocalTransform * ParentComponentTransform;
+		}
+
+		// Second pass: make relative to ref pose
+		for (const int32 ChildBoneIndex : AllChildrenBones)
+		{
+			PoseBuffer[ChildBoneIndex] = (*RefBasesInvMatrix)[ChildBoneIndex] * PoseBuffer[ChildBoneIndex];
+		}
+	}
+}
+
 bool IsSkeletalMeshClothBlendEnabled()
 {
 	return CVarSkeletalMeshClothBlendEnabled.GetValueOnAnyThread();
+}
+
+bool IsSkinnedMeshSkinWeightProfilesOnRenderThread()
+{
+	return CVarSkinnedMeshSkinWeightProfilesOnRenderThread.GetValueOnAnyThread();
 }

@@ -6,6 +6,7 @@
 #include "NaniteDefinitions.h"
 #include "TextureResource.h"
 #include "VirtualTexturing.h"
+#include "IMaterialCacheVirtualTextureAllocation.h"
 
 class FTextureResource;
 
@@ -19,48 +20,46 @@ struct UMaterialCacheVirtualTextureDescriptor
 	}
 	
 	// DWord0
-	uint32_t PageX : 12;
-	uint32_t PageY : 12;
-	uint32_t PageTableMipBias : 4;
-	uint32_t SpaceID : 4;
+	uint32_t PageX : 12;              // 12
+	uint32_t PageY : 12;              // 24
+	uint32_t PageTableMipBias : 4;    // 28
+	uint32_t SpaceID : 4;             // 32
 
 	// DWord1
-	uint32_t WidthInPages : 12;
-	uint32_t HeightInPages : 12;
-	uint32_t MaxLevel : 6;
-	uint32_t UVCoordinateIndex : 2;
+	uint32_t WidthHeightInPages : 12; // 12
+	uint32_t PageFormat : 1;          // 13
+	uint32_t Pad : 11;                // 24
+	uint32_t MaxLevel : 4;            // 28
+	uint32_t AdaptiveBias : 4;        // 32
 };
 
-inline UMaterialCacheVirtualTextureDescriptor PackMaterialCacheTextureDescriptor(FTextureResource* Resource, uint32_t UVCoordinateIndex) 
+inline UMaterialCacheVirtualTextureDescriptor PackMaterialCacheTextureDescriptor(FMaterialCacheVirtualTextureAllocation* Allocation, uint32_t UVCoordinateIndex) 
 {
 	checkf(UVCoordinateIndex <= 3 && UVCoordinateIndex < NANITE_MAX_UVS, TEXT("Out of bounds coordinate index, consider expanding bit-width of UVCoordinateIndex"));
 
 	UMaterialCacheVirtualTextureDescriptor Descriptor{};
-	if (!Resource)
+	if (!Allocation)
 	{
 		return Descriptor;
 	}
 
-	FVirtualTexture2DResource* VirtualResource = Resource->GetVirtualTexture2DResource();
-	if (!ensure(VirtualResource))
-	{
-		return Descriptor;
-	}
-
-	IAllocatedVirtualTexture* Allocation = VirtualResource->GetAllocatedVT();
-	if (!ensure(Allocation))
+	// The backing virtual texture may be null if the allocation failed
+	IAllocatedVirtualTexture* VTAllocation = Allocation->VirtualTexture;
+	if (!VTAllocation)
 	{
 		return Descriptor;
 	}
 	
-	Descriptor.PageX             = Allocation->GetVirtualPageX();
-	Descriptor.PageY             = Allocation->GetVirtualPageY();
-	Descriptor.WidthInPages      = Allocation->GetWidthInTiles();
-	Descriptor.HeightInPages     = Allocation->GetHeightInTiles();
-	Descriptor.PageTableMipBias  = FMath::FloorLog2(Allocation->GetVirtualTileSize());
-	Descriptor.SpaceID           = Allocation->GetSpaceID();
-	Descriptor.MaxLevel          = Allocation->GetMaxLevel();
-	Descriptor.UVCoordinateIndex = UVCoordinateIndex;
+	check(VTAllocation->GetWidthInBlocks() == VTAllocation->GetHeightInBlocks());
+	
+	Descriptor.PageX              = VTAllocation->GetVirtualPageX();
+	Descriptor.PageY              = VTAllocation->GetVirtualPageY();
+	Descriptor.WidthHeightInPages = VTAllocation->GetWidthInTiles();
+	Descriptor.PageTableMipBias   = FMath::FloorLog2(VTAllocation->GetVirtualTileSize());
+	Descriptor.SpaceID            = VTAllocation->GetSpaceID();
+	Descriptor.MaxLevel           = VTAllocation->GetMaxLevel();
+	Descriptor.PageFormat         = VTAllocation->GetPageTableFormat() == EVTPageTableFormat::UInt32 ? 1 : 0;
+	Descriptor.AdaptiveBias       = VTAllocation->GetAllocatedAdaptiveBias();
 	return Descriptor;
 }
 

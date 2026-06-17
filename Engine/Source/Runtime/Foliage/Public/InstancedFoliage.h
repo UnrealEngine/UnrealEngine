@@ -199,7 +199,7 @@ struct FFoliageImpl
 		: Info(InInfo)
 #endif
 	{}
-	virtual ~FFoliageImpl() {}
+	virtual ~FFoliageImpl() = default;
 
 	virtual void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector) {}
 	virtual void Serialize(FArchive& Ar) = 0;

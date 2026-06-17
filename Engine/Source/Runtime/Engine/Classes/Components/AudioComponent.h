@@ -661,6 +661,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
 	ENGINE_API void SetSourceBusSendPostEffect(USoundSourceBus* SoundSourceBus, float SourceBusSendLevel);
 
+	/** Allows designers to target a specific Audio Component instance’s sound and set the send level (volume of sound copied)
+	 *  to the indicated Source Bus. If the Source Bus is not already part of the sound’s sends, the reference will be added to
+	 *  this instance’s Override sends. This particular send occurs after attenuation processing.
+	 * @param SoundSourceBus The Bus to send the signal to
+	 * @param SourceBusSendLevel The scalar used to alter the volume of the copied signal
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
+	ENGINE_API void SetSourceBusSendPostAttenuation(USoundSourceBus* SoundSourceBus, float SourceBusSendLevel);
+
 	/** Sets how much audio the sound should send to the given Audio Bus (PRE Source Effects).
 	 *  if the Bus Send doesn't already exist, it will be added to the overrides on the active sound. 
 	 * @param AudioBus The Bus to send the signal to
@@ -676,6 +685,14 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
 	ENGINE_API void SetAudioBusSendPostEffect(UAudioBus* AudioBus, float AudioBusSendLevel);
+
+	/** Sets how much audio the sound should send to the given Audio Bus (POST Attenuation).
+	 *  if the Audio Bus Send doesn't already exist, it will be added to the overrides on the active sound. 
+	 * @param AudioBus The Bus to send the signal to
+	 * @param AudioBusSendLevel The scalar used to alter the volume of the copied signal
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
+	ENGINE_API void SetAudioBusSendPostAttenuation(UAudioBus* AudioBus, float AudioBusSendLevel);
 
 	/** When set to TRUE, enables an additional Low Pass Filter Frequency to be calculated in with the
 	 *  sound instance’s LPF total, allowing designers to set filter settings for the targeted Audio Component’s

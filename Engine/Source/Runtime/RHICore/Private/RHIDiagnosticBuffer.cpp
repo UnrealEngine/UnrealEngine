@@ -7,6 +7,12 @@ FString FRHIDiagnosticBuffer::GetShaderDiagnosticMessages(uint32 DeviceIndex, ui
 {
 	FString ShaderDiagnostics = FString::Printf(TEXT("\r\n\r\n\tDevice: %d, Queue %s:"), DeviceIndex, QueueName);
 
+	if (!Data)
+	{
+		ShaderDiagnostics += TEXT("\r\n\t\tDiagnostic buffer not allocated for this queue.");
+		return ShaderDiagnostics;
+	}
+
 	bool bFound = false;
 	FString LanesString;
 	for (int32 LaneIndex = 0; LaneIndex < UE_ARRAY_COUNT(Data->Lanes); ++LaneIndex)

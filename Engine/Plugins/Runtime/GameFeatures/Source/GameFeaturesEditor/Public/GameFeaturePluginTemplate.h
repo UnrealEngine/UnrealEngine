@@ -14,7 +14,8 @@
 struct FGameFeaturePluginTemplateDescription : public FPluginTemplateDescription
 {
 	UE_API FGameFeaturePluginTemplateDescription(FText InName, FText InDescription, FString InOnDiskPath, FString InDefaultSubfolder, FString InDefaultPluginName
-		, TSubclassOf<UGameFeatureData> GameFeatureDataClassOverride, FString GameFeatureDataNameOverride, EPluginEnabledByDefault InEnabledByDefault);
+		, TSubclassOf<UGameFeatureData> GameFeatureDataClassOverride, FString GameFeatureDataNameOverride, EPluginEnabledByDefault InEnabledByDefault
+		, FString InPostCreatePythonScriptPath, FString InPostCreatePythonScriptArguments);
 
 	UE_API virtual bool ValidatePathForPlugin(const FString& ProposedAbsolutePluginPath, FText& OutErrorMessage) override;
 	UE_API virtual void UpdatePathWhenTemplateSelected(FString& InOutPath) override;

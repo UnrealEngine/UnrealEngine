@@ -45,7 +45,7 @@ bool UOSCClient::SetSendIPAddress(const FString& InIPAddress, const int32 Port)
 	FIPv4Endpoint Endpoint;
 	if (!FIPv4Address::Parse(InIPAddress, Endpoint.Address))
 	{
-		UE_LOG(LogOSC, Warning, TEXT("Failed to set send IP Address: Could not parse IPAddress from string '%s'."), *InIPAddress);
+		UE_LOGF(LogOSC, Warning, "Failed to set send IP Address: Could not parse IPAddress from string '%ls'.", *InIPAddress);
 		return false;
 	}
 	Endpoint.Port = Port;

@@ -39,7 +39,8 @@ namespace UnrealBuildTool.Rules
 					"DynamicMesh",
 					"GeometryCore",
 					"ImageCore",
-					"MeshConversionEngineTypes"
+					"MeshConversionEngineTypes",
+					"Landscape"
 				}
             );
 

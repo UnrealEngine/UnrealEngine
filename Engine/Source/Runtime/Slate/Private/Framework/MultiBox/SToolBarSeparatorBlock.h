@@ -39,6 +39,12 @@ private:
 
 
 
+template <>
+struct TWidgetTypeTraits<class SToolBarSeparatorBlock>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Toolbar separator MultiBlock widget
  */

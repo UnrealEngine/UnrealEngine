@@ -9,10 +9,12 @@
 
 namespace ChaosInterface { struct FPTLocationHit; }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UE_INTERNAL PHYSICSCORE_API FCollisionFilterData C2UFilterData(const FChaosFilterData& FilterData);
 UE_INTERNAL PHYSICSCORE_API FChaosFilterData U2CFilterData(const FCollisionFilterData& FilterData);
 
 UE_INTERNAL PHYSICSCORE_API FCollisionFilterData ToUnrealFilterData(const FChaosFilterData& FilterData);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 //Find the face index for a given hit. This gives us a chance to modify face index based on things like most opposing normal
 

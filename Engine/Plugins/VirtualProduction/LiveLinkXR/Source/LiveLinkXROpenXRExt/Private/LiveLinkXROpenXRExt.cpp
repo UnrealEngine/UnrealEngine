@@ -100,14 +100,14 @@ void FLiveLinkXROpenXRExtension::PostCreateInstance(XrInstance InInstance)
 
 	if (!IOpenXRHMDModule::IsAvailable())
 	{
-		UE_LOG(LogLiveLinkXROpenXRExt, Error, TEXT("IOpenXRHMDModule not available"));
+		UE_LOGF(LogLiveLinkXROpenXRExt, Error, "IOpenXRHMDModule not available");
 		return;
 	}
 
 #if PLATFORM_WINDOWS
 	if (!IOpenXRHMDModule::Get().IsExtensionEnabled("XR_KHR_win32_convert_performance_counter_time"))
 	{
-		UE_LOG(LogLiveLinkXROpenXRExt, Error, TEXT("XR_KHR_win32_convert_performance_counter_time extension not available"));
+		UE_LOGF(LogLiveLinkXROpenXRExt, Error, "XR_KHR_win32_convert_performance_counter_time extension not available");
 		return;
 	}
 
@@ -120,7 +120,7 @@ void FLiveLinkXROpenXRExtension::PostCreateInstance(XrInstance InInstance)
 
 	bIsSupported = true;
 #else
-	UE_LOG(LogLiveLinkXROpenXRExt, Error, TEXT("Support not implemented for this platform"));
+	UE_LOGF(LogLiveLinkXROpenXRExt, Error, "Support not implemented for this platform");
 	return;
 #endif
 }

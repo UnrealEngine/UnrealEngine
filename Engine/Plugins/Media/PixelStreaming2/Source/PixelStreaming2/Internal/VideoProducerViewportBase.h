@@ -3,6 +3,7 @@
 #pragma once
 
 #include "RHIFwd.h"
+#include "Slate/SlateViewportProvider.h"
 #include "VideoProducer.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/SWindow.h"
@@ -32,7 +33,7 @@ namespace UE::PixelStreaming2
         UE_API virtual bool ShouldCaptureViewport();
 
         UE_API void CalculateCaptureRegion(TSharedRef<SViewport> Viewport, TSharedRef<SWindow> Window);
-		UE_API void OnBackBufferReadyToPresent(SWindow& Window, const FTextureRHIRef& BackBuffer);
+		UE_API void OnBackBufferReadyToPresent(SWindow& Window, ISlateViewportProvider& ViewportProvider);
 
         FIntRect CaptureRect;
 		FCriticalSection CaptureRectCS;

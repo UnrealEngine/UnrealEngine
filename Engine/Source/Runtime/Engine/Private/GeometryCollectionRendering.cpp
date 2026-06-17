@@ -61,7 +61,7 @@ void FGeometryCollectionVertexFactory::ModifyCompilationEnvironment(const FVerte
 {
 	const FStaticFeatureLevel MaxSupportedFeatureLevel = GetMaxSupportedFeatureLevel(Parameters.Platform);
 	// TODO: support GPUScene on mobile
-	const bool bUseGPUScene = UseGPUScene(Parameters.Platform, MaxSupportedFeatureLevel);
+	const bool bUseGPUScene = UseGPUScene(Parameters.Platform);
 	const bool bSupportsPrimitiveIdStream = Parameters.VertexFactoryType->SupportsPrimitiveIdStream();
 
 	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bSupportsPrimitiveIdStream && bUseGPUScene);
@@ -84,7 +84,7 @@ void FGeometryCollectionVertexFactory::ModifyCompilationEnvironment(const FVerte
 void FGeometryCollectionVertexFactory::ValidateCompiledResult(const FVertexFactoryType* Type, EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutErrors)
 {
 	if (Type->SupportsPrimitiveIdStream()
-		&& UseGPUScene(Platform, GetMaxSupportedFeatureLevel(Platform))
+		&& UseGPUScene(Platform)
 		&& ParameterMap.ContainsParameterAllocation(FPrimitiveUniformShaderParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName()))
 	{
 		OutErrors.AddUnique(*FString::Printf(TEXT("Shader attempted to bind the Primitive uniform buffer even though Vertex Factory %s computes a PrimitiveId per-instance.  This will break auto-instancing.  Shaders should use GetPrimitiveData(Parameters).Member instead of Primitive.Member."), Type->GetName()));
@@ -93,36 +93,49 @@ void FGeometryCollectionVertexFactory::ValidateCompiledResult(const FVertexFacto
 
 void FGeometryCollectionVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
-	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, sizeof(float)*3u, false));
-
+	uint8 StreamIndex = 0;
+	Elements.Add(FVertexElement(StreamIndex++, 0, VET_Float3, 0, 0, false));
+		
 	if (VertexInputStreamType == EVertexInputStreamType::PositionAndNormalOnly)
 	{
 		// 2-axis TangentBasis components in a single buffer, hence *2u
-		Elements.Add(FVertexElement(1, 0, VET_PackedNormal, 2, sizeof(FPackedNormal)*2u, false));
+		Elements.Add(FVertexElement(StreamIndex++, 4, VET_PackedNormal, 2, 0, false));
 	}
 
-	if (UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel)
+	// Primitive ID stream
+	if (UseGPUScene(GMaxRHIShaderPlatform)
 		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
-		switch (VertexInputStreamType)
+		if (VertexInputStreamType == EVertexInputStreamType::Default)
 		{
-		case EVertexInputStreamType::Default:
-		{
-			Elements.Add(FVertexElement(1, 0, VET_UInt, 13, sizeof(uint32), true));
-			break;
+			Elements.Add(FVertexElement(StreamIndex++, 0, VET_UInt, 13, 0, true));
 		}
-		case EVertexInputStreamType::PositionOnly:
+		else
 		{
-			Elements.Add(FVertexElement(1, 0, VET_UInt, 1, sizeof(uint32), true));
-			break;
+			Elements.Add(FVertexElement(StreamIndex++, 0, VET_UInt, 1, 0, true));
 		}
-		case EVertexInputStreamType::PositionAndNormalOnly:
+	}
+
+	if (VertexInputStreamType == EVertexInputStreamType::Default && !RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
+	{
+		// Normals
+		Elements.Add(FVertexElement(StreamIndex, 0, VET_PackedNormal, 1, 0, false));
+		Elements.Add(FVertexElement(StreamIndex++, 4, VET_PackedNormal, 2, 0, false));
+
+		// Color
+		Elements.Add(FVertexElement(StreamIndex++, 0, VET_Color, 3, 0, false));
+
+		// TexCoords
+		int8 UVStreamIndex = StreamIndex;
+		Elements.Add(FVertexElement(StreamIndex, 0, VET_Half4, 4, 0, false));
+		Elements.Add(FVertexElement(StreamIndex, 8, VET_Half4, 5, 0, false));
+		Elements.Add(FVertexElement(StreamIndex, 16, VET_Half4, 6, 0, false));
+		Elements.Add(FVertexElement(StreamIndex++, 24, VET_Half4, 7, 0, false));
+
+		// Light map data
+		if (IsStaticLightingAllowed())
 		{
-			Elements.Add(FVertexElement(2, 0, VET_UInt, 1, sizeof(uint32), true));
-			break;
-		}
-		default:
-			checkNoEntry();
+			Elements.Add(FVertexElement(UVStreamIndex, 0, VET_Half2, 15, 0, false));
 		}
 	}
 }
@@ -136,14 +149,14 @@ void FGeometryCollectionVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 	// VertexFactory needs to be able to support max possible shader platform and feature level
 	// in case if we switch feature level at runtime.
-	const bool bCanUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, GetFeatureLevel());
+	const bool bCanUseGPUScene = UseGPUScene(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 	const bool bUseManualVertexFetch = SupportsManualVertexFetch(GetFeatureLevel());
 
 	// If the vertex buffer containing position is not the same vertex buffer containing the rest of the data,
 	// then initialize PositionStream and PositionDeclaration.
 	if (Data.PositionComponent.VertexBuffer != Data.TangentBasisComponents[0].VertexBuffer)
 	{
-		auto AddDeclaration = [this, bCanUseGPUScene](EVertexInputStreamType InputStreamType, bool bAddNormal)
+		auto AddDeclaration = [this](EVertexInputStreamType InputStreamType, bool bAddNormal)
 		{
 			FVertexDeclarationElementList StreamElements;
 			StreamElements.Add(AccessStreamComponent(Data.PositionComponent, 0, InputStreamType));
@@ -204,31 +217,20 @@ void FGeometryCollectionVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 	if (Data.TextureCoordinates.Num())
 	{
-		const int32 BaseTexCoordAttribute = 4;
-		for (int32 CoordinateIndex = 0; CoordinateIndex < Data.TextureCoordinates.Num(); ++CoordinateIndex)
-		{
-			Elements.Add(AccessStreamComponent(
-				Data.TextureCoordinates[CoordinateIndex],
-				BaseTexCoordAttribute + CoordinateIndex
-			));
-		}
-
-		for (int32 CoordinateIndex = Data.TextureCoordinates.Num(); CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; ++CoordinateIndex)
-		{
-			Elements.Add(AccessStreamComponent(
-				Data.TextureCoordinates[Data.TextureCoordinates.Num() - 1],
-				BaseTexCoordAttribute + CoordinateIndex
-			));
-		}
+		const int32 BaseTexCoordAttribute = 4;			
+		AddStaticMeshTextureCoordinateElements(BaseTexCoordAttribute, Data.TextureCoordinates, Elements, Streams);
 	}
 
-	if (Data.LightMapCoordinateComponent.VertexBuffer)
+	if (IsStaticLightingAllowed())
 	{
-		Elements.Add(AccessStreamComponent(Data.LightMapCoordinateComponent, 15));
-	}
-	else if (Data.TextureCoordinates.Num())
-	{
-		Elements.Add(AccessStreamComponent(Data.TextureCoordinates[0], 15));
+		if (Data.LightMapCoordinateComponent.VertexBuffer)
+		{
+			Elements.Add(AccessStreamComponent(Data.LightMapCoordinateComponent, 15));
+		}
+		else if (Data.TextureCoordinates.Num())
+		{
+			Elements.Add(AccessStreamComponent(Data.TextureCoordinates[0], 15));
+		}
 	}
 
 	check(Streams.Num() > 0);
@@ -239,7 +241,7 @@ void FGeometryCollectionVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 	const int32 DefaultBaseVertexIndex = 0;
 	const int32 DefaultPreSkinBaseVertexIndex = 0;
 
-	if (bUseManualVertexFetch || bCanUseGPUScene)
+	if (bCanUseGPUScene)
 	{
 		SCOPED_LOADTIMER(FGeometryCollectionVertexFactory_InitRHI_CreateLocalVFUniformBuffer);
 
@@ -274,9 +276,7 @@ void FGeometryCollectionVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 		UniformParameters.VertexFetch_Parameters = { ColorIndexMask, NumTexCoords, LightMapCoordinateIndex, 0 };
 
-		EUniformBufferUsage UniformBufferUsage = EnableLooseParameter ? UniformBuffer_SingleFrame : UniformBuffer_MultiFrame;
-
-		UniformBuffer = TUniformBufferRef<FGeometryCollectionVertexFactoryUniformShaderParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBufferUsage);
+		UniformBuffer = TUniformBufferRef<FGeometryCollectionVertexFactoryUniformShaderParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_MultiFrame);
 		
 		FGCBoneLooseParameters LooseParameters;
 
@@ -284,7 +284,7 @@ void FGeometryCollectionVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 		LooseParameters.VertexFetch_BonePrevTransformBuffer = GetBonePrevTransformSRV();
 		LooseParameters.VertexFetch_BoneMapBuffer = GetBoneMapSRV();
 
-		LooseParameterUniformBuffer = FGCBoneLooseParametersRef::CreateUniformBufferImmediate(LooseParameters, UniformBufferUsage);
+		LooseParameterUniformBuffer = FGCBoneLooseParametersRef::CreateUniformBufferImmediate(LooseParameters, UniformBuffer_MultiFrame);
 	}
 
 	check(IsValidRef(GetDeclaration()));
@@ -315,7 +315,7 @@ void FGeometryCollectionVertexFactoryShaderParameters::GetElementShaderBindings(
 
 	FRHIUniformBuffer* VertexFactoryUniformBuffer = TypedVertexFactory->GetUniformBuffer();
 
-	if (bUseShaderBoneTransform || UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel))
+	if (bUseShaderBoneTransform || UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]))
 	{
 		check(VertexFactoryUniformBuffer != nullptr);
 		ShaderBindings.Add(Shader->GetUniformBufferParameter<FGeometryCollectionVertexFactoryUniformShaderParameters>(), VertexFactoryUniformBuffer);

@@ -527,7 +527,7 @@ public:
 	SLATE_API TSharedPtr<SWidget> GetMenuHostWidget() const;
 
 	/** Dismisses all open menus */
-	SLATE_API void DismissAllMenus();
+	SLATE_API virtual void DismissAllMenus() override;
 
 	/**
 	 * Dismisses a menu and all its children
@@ -563,6 +563,8 @@ public:
 	 */
 	SLATE_API void ExternalModalStop();
 
+	int GetNumExternalModalWindowsActive() const { return NumExternalModalWindowsActive; }
+
 	/** Event before slate application ticks. */
 	DECLARE_EVENT_OneParam(FSlateApplication, FSlateTickEvent, float);
 	FSlateTickEvent& OnPreTick()  { return PreTickEvent; }
@@ -587,13 +589,10 @@ public:
 	/** Delegate called just before possible focus change */
 	DECLARE_MULTICAST_DELEGATE_FiveParams(FOnFocusChanging, const FFocusEvent&, const FWeakWidgetPath&, const TSharedPtr<SWidget>&, const FWidgetPath&, const TSharedPtr<SWidget>&);
 	FOnFocusChanging& OnFocusChanging() { return FocusChangingDelegate; }
-
-	/** 
-	 * Removes references to FViewportRHI's.  
-	 * This has to be done explicitly instead of using the FRenderResource mechanism because FViewportRHI's are managed by the game thread.
-	 * This is needed before destroying the RHI device. 
-	 */
-	SLATE_API void InvalidateAllViewports();
+	
+	/** Delegate called when we are about to take a screenshot of a SWidget. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreScreenshot, TSharedRef<SWidget>)
+	FOnPreScreenshot& OnPreScreenshot() { return PreScreenshotDelegate; }
 
 	/**
 	 * Registers a game viewport with the Slate application so that specific messages can be routed directly to a viewport
@@ -693,6 +692,33 @@ public:
 	SLATE_API void ClearAllUserFocus(EFocusCause ReasonFocusIsChanging = EFocusCause::SetDirectly);
 
 	/**
+	 * Sets a typed context payload for the current navigation event, keyed by user index.
+	 * Intended to be written during OnNavigation and read during OnFocusReceived on the
+	 * destination widget. Automatically cleared at the end of each navigation event.
+	 */
+	SLATE_API void SetPendingNavigationContext(uint32 UserIndex, TSharedPtr<ISlateMetaData> InContext);
+
+	/**
+	 * Returns the pending navigation context for the given user cast to the requested type.
+	 * Returns nullptr if no context was set or the stored type does not match.
+	 */
+	template <typename T>
+	TSharedPtr<T> GetPendingNavigationContext(uint32 UserIndex) const
+	{
+		if (const TSharedPtr<ISlateMetaData>* Found = PendingNavigationContexts.Find(UserIndex))
+		{
+			if ((*Found)->IsOfType<T>())
+			{
+				return StaticCastSharedPtr<T>(*Found);
+			}
+		}
+		return nullptr;
+	}
+
+	/** Clears the pending navigation context for the given user. */
+	SLATE_API void ClearPendingNavigationContext(uint32 UserIndex);
+
+	/**
 	 * Sets the Keyboard focus to the specified SWidget
 	 */
 	SLATE_API bool SetKeyboardFocus(const TSharedPtr<SWidget>& OptionalWidgetToFocus, EFocusCause ReasonFocusIsChanging = EFocusCause::SetDirectly);
@@ -703,6 +729,10 @@ public:
 	 * @param ReasonFocusIsChanging The reason that keyboard focus is changing
 	 */
 	SLATE_API void ClearKeyboardFocus(const EFocusCause ReasonFocusIsChanging = EFocusCause::SetDirectly);
+
+	/** Gets a delegate that is invoked when a regular window is moved or resized */
+	DECLARE_EVENT_OneParam(FSlateApplication, FOnRegularWindowMovedOrResized, TSharedRef<SWindow>);
+	FOnRegularWindowMovedOrResized& OnRegularWindowMovedOrResized() { return OnRegularWindowMovedOrResizedEvent; }
 
 #if WITH_EDITOR
 	/**
@@ -866,6 +896,12 @@ public:
 	void SetWidgetReflectorAssetAccessDelegate(FAccessAsset AccessDelegate)
 	{
 		AssetAccessDelegate = AccessDelegate;
+	}
+
+	/** @param AccessDelegate The delegate to pass along to the widget reflector */
+	void SetWidgetReflectorDebugAccessDelegate(FAccessDebugObject AccessDelegate)
+	{
+		DebugObjectAccessDelegate = AccessDelegate;
 	}
 
 	/** @param Scale  Sets the ratio SlateUnit / ScreenPixel */
@@ -1562,6 +1598,10 @@ public:
 	SLATE_API void SetAllowTooltips(bool bCanShow);
 	SLATE_API bool GetAllowTooltips() const;
 	
+	/** Setter and getter for the touch simulation */
+	SLATE_API void SetIsFakeTouch(bool bInIsFakingTouch);
+	SLATE_API bool GetIsFakeTouch() const;
+
 	bool IsRenderingOffScreen() const { return bRenderOffScreen; }
 
 public:
@@ -1671,6 +1711,9 @@ public:
 	SLATE_API virtual bool OnRawMouseMove( const int32 X, const int32 Y ) override;
 	SLATE_API virtual bool OnCursorSet() override;
 	SLATE_API virtual bool OnTouchGesture( EGestureEvent GestureType, const FVector2D& Delta, float WheelDelta, bool bIsDirectionInvertedFromDevice ) override;
+	SLATE_API virtual bool OnNativeGestureBegin( EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId ) override;
+	SLATE_API virtual bool OnNativeGestureUpdate( EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId ) override;
+	SLATE_API virtual bool OnNativeGestureEnd( EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId ) override;
 	SLATE_API virtual bool OnTouchStarted( const TSharedPtr< FGenericWindow >& Window, const FVector2D& Location, float Force, int32 TouchIndex, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId ) override;
 	SLATE_API virtual bool OnTouchMoved( const FVector2D& Location, float Force, int32 TouchIndex, FPlatformUserId PlatformUserId, FInputDeviceId DeviceID ) override;
 	SLATE_API virtual bool OnTouchEnded( const FVector2D& Location, int32 TouchIndex, FPlatformUserId PlatformUserId, FInputDeviceId DeviceID ) override;
@@ -1689,6 +1732,7 @@ public:
 	SLATE_API virtual void FinishedReshapingWindow( const TSharedRef< FGenericWindow >& PlatformWindow ) override;
 	SLATE_API virtual void SignalSystemDPIChanged(const TSharedRef<FGenericWindow>& Window) override;
 	SLATE_API virtual void HandleDPIScaleChanged(const TSharedRef<FGenericWindow>& Window) override;
+	SLATE_API virtual void OnRegularWindowMovedOrResized(const TSharedRef<FGenericWindow>& Window) override;
 	SLATE_API virtual void OnMovedWindow( const TSharedRef< FGenericWindow >& PlatformWindow, const int32 X, const int32 Y ) override;
 	SLATE_API virtual bool OnWindowActivationChanged( const TSharedRef< FGenericWindow >& PlatformWindow, const EWindowActivation ActivationType ) override;
 	SLATE_API virtual bool OnApplicationActivationChanged( const bool IsActive ) override;
@@ -1896,6 +1940,18 @@ private:
 	/* Event receiver for when a menu in the menu stack is destroyed */
 	SLATE_API void OnMenuDestroyed(const TSharedRef<IMenu>& Menu);
 
+public:	
+	struct FNavigationResult
+	{
+		TSharedPtr<SWidget> DestinationWidget;
+		bool bAlwaysHandleNavigationAttempt = false;
+#if WITH_SLATE_DEBUGGING
+		ESlateDebuggingNavigationMethod NavigationMethod = ESlateDebuggingNavigationMethod::Unknown;
+#endif
+	};
+
+	SLATE_API FNavigationResult CalculateDestinationWidget(const FWidgetPath& NavigationSource, const FNavigationReply& NavigationReply, EUINavigation NavigationType, uint32 UserIndex, const FArrangedWidget& BoundaryWidget) const;
+
 private:
 	SLATE_API FSlateApplication();
 	SLATE_API void SetLastUserInteractionTime(const double InCurrentTime);	
@@ -1907,6 +1963,8 @@ private:
 	 * desktop changes (e.g. resolution change or monitors re-arranged)
 	 */
 	SLATE_API void OnVirtualDesktopSizeChanged(const FDisplayMetrics& NewDisplayMetric);
+	
+	SLATE_API bool HandleTouchGesture(FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D &Delta, const float Value, bool bIsDirectionInvertedFromDevice);
 
 	/** Application singleton */
 	static SLATE_API TSharedPtr< FSlateApplication > CurrentApplication;
@@ -1962,6 +2020,11 @@ private:
 
 	/** Weak pointers to the allocated virtual users. */
 	TArray<TWeakPtr<FSlateVirtualUserHandle>> VirtualUsers;
+
+	/** Per-user navigation context payloads. Written during OnNavigation, read during OnFocusReceived.
+	 * Cleared automatically at the end of each navigation event by FScopedNavigationTransition.
+	 */
+	TMap<uint32, TSharedPtr<ISlateMetaData>> PendingNavigationContexts;
 
 	/** Last widget that was set for 'all users' focus and the cause. */
 	TWeakPtr<SWidget> LastAllUsersFocusWidget;
@@ -2043,6 +2106,9 @@ private:
 
 	/** Delegate for accessing assets, to pass to any widget inspectors. */
 	FAccessAsset AssetAccessDelegate;
+
+	/** Delegate for accessing debug objects, to pass to any widget inspectors. */
+	FAccessDebugObject DebugObjectAccessDelegate;
 
 	/** Allows us to track the number of non-slate modal windows active. */
 	int32 NumExternalModalWindowsActive;
@@ -2163,6 +2229,9 @@ private:
 
 	/** Delegate for when focus might be about to change */
 	FOnFocusChanging FocusChangingDelegate;
+	
+	/** Delegate for when we are about to take a screenshot of a Slate widget */
+	FOnPreScreenshot PreScreenshotDelegate;
 
 	/** Critical section to avoid multiple threads calling Slate Tick when we're synchronizing between the Slate Loading Thread and the Game Thread. */
 	FCriticalSection SlateTickCriticalSection;
@@ -2259,6 +2328,11 @@ private:
 
 	/** Allows applications finer control over how we map controllers to users. */
 	TSharedRef<ISlateInputManager> InputManager;
+
+	/**
+	 * Called when a regular window is moved or resized
+	 */
+	FOnRegularWindowMovedOrResized OnRegularWindowMovedOrResizedEvent;
 
 #if WITH_EDITOR
 	/**

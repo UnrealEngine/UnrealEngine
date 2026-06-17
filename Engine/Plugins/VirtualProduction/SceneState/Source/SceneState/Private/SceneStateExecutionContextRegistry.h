@@ -16,7 +16,7 @@ class FExecutionContextRegistry : public TSharedFromThis<FExecutionContextRegist
 {
 public:
 	/** Called on Context setup to add the given context to the registry */
-	void RegisterContext(const FSceneStateExecutionContext* InContext);
+	FExecutionContextHandle RegisterContext(const FSceneStateExecutionContext* InContext);
 
 	/** Called on Context destructor to remove the given context from the registry */
 	void UnregisterContext(const FSceneStateExecutionContext* InContext);

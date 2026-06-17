@@ -7,8 +7,7 @@
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Misc/Optional.h"
-
-namespace Verse { namespace Vst { struct Node; } }
+#include "uLang/Syntax/VstNode.h"
 
 namespace uLang
 {
@@ -71,7 +70,10 @@ enum class EDiagnosticSeverity : uint8_t
     v(2302, Warning, WarnSemantic_UnreachableCases,                 "") \
     v(2303, Warning, WarnSemantic_RedundantAttribute,               "") \
     v(2304, Warning, WarnSemantic_UseOfExperimentalDefinition,      "Please note using experimental features in your project will prevent you from publishing that project.") \
+    v(2305, Warning, WarnSemantic_MissingEntitlementDefinition,     "") \
     v(2306, Warning, WarnSemantic_CaseInsensitiveNames,             "") \
+    v(2307, Warning, WarnSemantic_DeprecatedOctalLiteral,           "Octal literals are deprecated, and will be interpreted as a decimal literal in future versions of Verse. " \
+                                                                    " To preserve the current meaning of this code in future versions of Verse, you should rewrite it as a decimal literal without any leading zeroes.") \
     /* Errors (3000+) */ \
     v(3000, Error,   ErrSystem_CannotReadText,                      "Error reading text file") \
     v(3001, Error,   ErrSystem_CannotReadVst,                       "Error reading text file") \
@@ -99,6 +101,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3107, Error,   ErrSyntax_MalformedProjectFile,                "") \
     v(3108, Error,   ErrSyntax_MalformedModuleFile,                 "") \
     v(3109, Error,   ErrSyntax_UnrecognizedFloatBitWidth,           "When using a float `f` suffix, the bit width must be specified explicitly. Use `f64` (the only currently acceptable usage) or omit a float suffix if a decimal part is present - i.e. `42f64` or `42.0`") \
+    v(3110, Error,   ErrSyntax_CharacterLiteralIsNotUnicodeScalar,  "Character literals must be Unicode scalars, which exclude the surrogate code points 0uD800..0uDFFF.") \
     /* Semantic errors */ \
     v(3500, Error,   ErrSemantic_Internal,                          "Encountered an internal error (e.g. a malformed syntax node).") \
     v(3501, Error,   ErrSemantic_Placeholder,                       "A placeholder is present. Code cannot be executed.") \
@@ -150,12 +153,12 @@ enum class EDiagnosticSeverity : uint8_t
     v(3548, Error,   ErrSemantic_UnexpectedIdentifier,              "Unexpected identifier") \
     v(3549, Error,   ErrSemantic_LhsNotDefineable,                  "The left hand side of this definition is an expression that cannot be defined.") \
     v(3550, Error,   ErrSemantic_CannotAccessInstanceMember,        "Can't access instance member `%s.%s` while in `%s` class scope.") \
-    v(3551, Error,   ErrSemantic_MayNotSkipOutOfSpawn,              "May not skip out of `spawn`.") \
+    v(3551, Error,   ErrSemantic_MayNotSkipOutOfSpawn,              "`return` and `break` are disallowed in `spawn`.") \
     v(3552, Error,   ErrSemantic_Unsupported, /* dupe of ErrSemantic_Unimplemented? */ "Features that are not implemented yet") \
     v(3553, Error,   ErrSemantic_InvalidAttribute,                  "Unable to create attribute expression") \
     v(3554, Error,   ErrSemantic_FloatLiteralOutOfRange,            "") \
     v(3555, Error,   ErrSemantic_IntegerLiteralOutOfRange,          "") \
-    v(3556, Error,   ErrSemantic_MayNotSkipOutOfBranch,             "May not skip out of `branch`.") \
+    v(3556, Error,   ErrSemantic_MayNotSkipOutOfBranch,             "`return` and `break` are disallowed in `branch`.") \
     v(3557, Error,   ErrSemantic_InterfaceOrClassInheritsFromItself,"Interface or class inherits from itself.") \
     v(3558, Error,   ErrSemantic_ExternalNotAllowed,                "external{} macro must not be used in regular Verse code. It is a placeholder allowed only in digests.") \
     v(3559, Error,   ErrSemantic_TooManyMacroClauses,               "Too many clauses following macro identifier.") \
@@ -165,7 +168,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3563, Error,   ErrSemantic_NonNativeStructInNativeClass,      "Member `struct` contained in a native type must also be native") \
     v(3564, Error,   ErrSemantic_NonNativeStructInNativeFunction,   "`struct` parameters or results used in native functions must also be native") \
     v(3565, Error,   ErrSemantic_InvalidEffectDeclaration,          "") \
-    v(3566, Error,   ErrSemantic_MayNotSkipOutOfDefer,              "May not skip out of defer.") \
+    v(3566, Error,   ErrSemantic_MayNotSkipOutOfDefer,              "`return` and `break` are disallowed in `defer`.") \
     v(3567, Error,   ErrSemantic_DeferLocation,                     "A `defer` may not be used here - it must be used within a code block such as a routine, `do`, `if` then/else, `for`, `loop`, `branch` or `spawn` and it must be followed by one or more expressions that it executes after.") \
     v(3568, Error,   ErrSemantic_CannotOverrideFinalMember,         "Cannot declare instance data-member `CurrentClass.dataMember` because its `[SuperClass]` already has [an instance/a class] member with the same `final` attribute.") \
     v(3569, Error,   ErrSemantic_FinalSuperclass,                   "Class `[CurrentClass]` cannot be a subclass of the class `[SuperClass]` which has the `final` attribute.") \
@@ -174,7 +177,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3572, Error,   ErrSemantic_ConstructorFunctionBody,           "Constructor function body must be an archetype instantiation.") \
     v(3573, Error,   ErrSemantic_ConstructorFunctionBodyResultType, "Constructor function result type must exactly match contained archetype instantiation.") \
     v(3574, Error,   ErrSemantic_NoSuperclass,                      "Class `[CurrentClass]` does not have a superclass.") \
-    v(3575, Error,   ErrSemantic_CharLiteralDoesNotContainOneChar,  "Character literal doesn't contain exactly one character.") \
+ /* v(3575, Error,   **UNUSED**,                                    "") */ \
     v(3576, Error,   ErrSemantic_FailedResolveOfGenericsSignature,  "Failed to resolve the generic call signature from the call site context.") \
     v(3577, Error,   ErrSemantic_UnexpectedExpression,              "Unexpected expression") \
     v(3578, Error,   ErrSemantic_ExpectedExprs,                     "Expected one or more expressions in the code block body and found none.") \
@@ -225,7 +228,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3623, Error,   ErrSemantic_MismatchedPartialAttributes,       "Attributes of partial module definition differ from attributes of related other partial definition.") \
     v(3624, Error,   ErrSemantic_MalformedImplicitParameter,        "Implicit parameter #%d is malformed.") \
     v(3625, Error,   ErrSemantic_DefaultMustBeNamed,                "Parameter #%d should be `?%s`. Default parameters must be prefixed with a question mark `?` to indicate that their name is required.") \
-    v(3626, Error,   ErrSemantic_MayNotSkipOutOfArchetype,          "May not skip out of archetype instantiation.") \
+    v(3626, Error,   ErrSemantic_MayNotSkipOutOfArchetype,          "`return` and `break` are disallowed in archetype instantiation.") \
     v(3627, Error,   ErrSemantic_IdentifierConstructorAttribute,    "<constructor> is only supported on constructor function invocations contained directly in archetype instantiations.") \
     v(3628, Error,   ErrSemantic_DuplicateNamedValueName,           "Duplicate named value name.") \
     v(3629, Error,   ErrSemantic_NamedMustFollowNamed,              "Parameter #%d must be named `?%s`. Once an earlier parameter is named (indicated with `?`) any parameters that follow must also be named.") \
@@ -270,7 +273,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3668, Error,   ErrSemantic_ScopedUsingExistingSubtype,        "") \
     v(3669, Error,   ErrSemantic_ScopedUsingContextUnsupported,     "") \
     v(3670, Error,   ErrSemantic_IncorrectUseOfAttributeType,       "") \
-    v(3671, Error,   ErrSemantic_CustomClassVarAccessorTypeMismatch,   "") \
+    v(3671, Error,   ErrSemantic_CustomClassVarAccessorTypeMismatch, "") \
     v(3672, Error,   ErrSemantic_LocalMustBeUsedAsQualifier,        "Currently, `(local:)` can only be used as a qualifier.") \
     v(3673, Error,   ErrSemantic_MissingFinalFieldInitializer,      "") \
     v(3674, Error,   ErrSemantic_FinalNonFieldDefinition,           "") \
@@ -282,18 +285,23 @@ enum class EDiagnosticSeverity : uint8_t
     v(3680, Error,   ErrSemantic_MissingAttribute,         	        "") \
     v(3681, Error,   ErrSemantic_DuplicateAttributeNotAllowed,      "") \
     v(3682, Error,   ErrSemantic_SetExprUsedOutsideAssignment,      "") \
-    v(3683, Error,   ErrSemantic_MayNotSkipOutOfWhen,              "May not skip out of `when`.") \
-    v(3684, Error,   ErrSemantic_MayNotSkipOutOfUpon,              "May not skip out of `upon`.") \
-    v(3685, Error,   ErrSemantic_MayNotSkipOutOfSetLive,           "May not skip out of `set live`.") \
-    v(3686, Error,   ErrSemantic_MayNotSkipOutOfVarLive,           "May not skip out of `var live`.") \
+    v(3683, Error,   ErrSemantic_MayNotSkipOutOfWhen,               "`return` and `break` are disallowed in `when`.") \
+    v(3684, Error,   ErrSemantic_MayNotSkipOutOfUpon,               "`return` and `break` are disallowed in `upon`.") \
+    v(3685, Error,   ErrSemantic_MayNotSkipOutOfSetLive,            "`return` and `break` are disallowed in `set live`.") \
+    v(3686, Error,   ErrSemantic_MayNotSkipOutOfVarLive,            "`return` and `break` are disallowed in `var live`.") \
     v(3687, Error,   ErrSemantic_CustomClassVarAccessorNonBareIdentifier,   "") \
     v(3688, Error,   ErrSemantic_CustomClassVarAccessorNonInstanceAccessor,   "") \
-    v(3689, Error,   ErrSemantic_NonModuleLeaderboardInstantiation,"Leaderboards can only be declared at module scope.") \
+    v(3689, Error,   ErrSemantic_NonModuleLeaderboardInstantiation, "Leaderboards can only be declared at module scope.") \
     v(3690, Error,   ErrSemantic_FieldInitializerAfterConstructorInvocation, "All field initializers must come before constructor calls in archetype instantiation.") \
+    v(3691, Error,   ErrSemantic_MayNotSkipOutOfRace,               "`return` and `break` are disallowed in `race`.") \
+    v(3692, Error,   ErrSemantic_MayNotSkipOutOfRush,               "`return` and `break` are disallowed in `rush`.") \
+    v(3693, Error,   ErrSemantic_MayNotSkipOutOfSync,               "`return` and `break` are disallowed in `sync`.") \
+    v(3694, Error,   ErrSemantic_MissingWebDataSyncServiceAttribute, "") \
     /* Assembler errors */ \
     v(9000, Error,   ErrAssembler_Internal,                         "Assembler encountered an internal error") \
     v(9001, Error,   ErrAssembler_Unsupported,                      "Assembler cannot generate code because target architecture does not allow it") \
     v(9002, Error,   ErrAssembler_UnresolvedLinking,                "Unable to complete runtime link task.") \
+    v(9003, Error,   ErrAssembler_RuntimeError,                     "Runtime error while evaluating global.") \
     v(9005, Error,   ErrAssembler_AttributeError,                   "Error applying attribute.") \
     /* Digest generator errors */ \
     v(9101, Error,   ErrDigest_DisallowedUsing,                     "") \
@@ -361,15 +369,13 @@ struct SGlitchLocus
     // end index of the code being parsed).
     STextRange _Range;
 
-    // Row/column where the issue was encountered - generally inclusively in _Range below
-    STextPosition _ResultPos;
-
     // Unique identifier for abstract syntax tree element where glitch occurred or 0
     // if general error without associated Vst element.
-    uintptr_t _VstIdentifier = 0;
+    Verse::Vst::TNodePtr<Verse::Vst::Node> _VstIdentifier;
 
     SGlitchLocus() {}
-    SGlitchLocus(const CUTF8String& SnippetPath, const STextRange& Range, uintptr_t VstIdentifier) : _SnippetPath(SnippetPath), _Range(Range), _ResultPos(Range.GetEnd()), _VstIdentifier(VstIdentifier) {}
+    SGlitchLocus(const CUTF8String& SnippetPath, const STextRange& Range, const Verse::Vst::TNodePtr<Verse::Vst::Node> VstIdentifier) : _SnippetPath(SnippetPath), _Range(Range), _VstIdentifier(VstIdentifier) {}
+    SGlitchLocus(const CUTF8String& SnippetPath, const STextRange& Range) : _SnippetPath(SnippetPath), _Range(Range) {}
     VERSECOMPILER_API SGlitchLocus(const Verse::Vst::Node* VstNode);
     VERSECOMPILER_API SGlitchLocus(const CAstNode* AstNode);
 
@@ -401,7 +407,7 @@ struct SGlitch : public CSharedMix
 
     // Methods 
 
-        ULANG_FORCEINLINE SGlitch(SGlitchResult&& Result, SGlitchLocus&& Locus)
+        SGlitch(SGlitchResult&& Result, SGlitchLocus&& Locus)
             : _Result(Move(Result)), _Locus(Move(Locus)) {}
 
         /**
@@ -414,7 +420,7 @@ struct SGlitch : public CSharedMix
          * Example:
          * C:\sourcefile.Verse(134,10, 134,16): Verse compile error V3510: The return value of `SomeClass.some_function` is of type `int` which is incompatible with the expected type `string`.
          **/
-        ULANG_FORCEINLINE              CUTF8String        AsFormattedString() const  { return FormattedString(_Result._Message.AsCString(), _Locus._SnippetPath.AsCString(), _Locus._Range, _Result.GetInfo().Severity, _Result._Id); }
+                     CUTF8String        AsFormattedString() const  { return FormattedString(_Result._Message.AsCString(), _Locus._SnippetPath.AsCString(), _Locus._Range, _Result.GetInfo().Severity, _Result._Id); }
         VERSECOMPILER_API static CUTF8String FormattedString(const char* Message, const char* Path, const STextRange& Range, EDiagnosticSeverity Severity = EDiagnosticSeverity::Error, EDiagnostic Diagnostic = EDiagnostic::Ok);
 
 };  // SGlitch

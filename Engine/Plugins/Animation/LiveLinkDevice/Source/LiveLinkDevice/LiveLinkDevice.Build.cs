@@ -6,6 +6,12 @@ public class LiveLinkDevice : ModuleRules
 {
 	public LiveLinkDevice(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PublicDependencyModuleNames.AddRange(
+			new string[] {
+				"LiveLinkInterface",
+			}
+		);
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
@@ -13,7 +19,6 @@ public class LiveLinkDevice : ModuleRules
 				"Engine",
 				"InputCore",
 				"JsonUtilities",
-				"LiveLinkHub",
 				"Projects",
 				"Slate",
 				"SlateCore",

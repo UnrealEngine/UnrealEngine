@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using EpicGames.UHT.Tables;
@@ -11,7 +10,7 @@ namespace EpicGames.UHT.Types
 {
 
 	/// <summary>
-	/// FVValueProperty
+	/// FVCellProperty
 	/// </summary>
 	[UnrealHeaderTool]
 	[UhtEngineClass(Name = "VerseCellProperty", IsProperty = true)]
@@ -29,6 +28,12 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.EngineClass;
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FVerseValuePropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::VerseCell";
+
 		/// <summary>
 		/// Referenced VCell type
 		/// </summary>
@@ -44,32 +49,30 @@ namespace EpicGames.UHT.Types
 			Cell = type;
 		}
 
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtVerseCellProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			Cell = reader.ReadString();
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteString(Cell);
+		}
+
 		/// <inheritdoc/>
 		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
 		{
 			return builder.Append("Verse::TWriteBarrier<").Append(Cell).Append('>');
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
-		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FVerseValuePropertyParams");
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
-		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FVerseValuePropertyParams", "UECodeGen_Private::EPropertyGenFlags::VerseCell");
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
-		{
-			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			AppendConstInitMemberDefEnd(builder, context);
-			return builder;
 		}
 
 		/// <inheritdoc/>
@@ -95,7 +98,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TWriteBarrier", Options = UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? VerseProperty(UhtPropertyResolveArgs args)
+		private static UhtVerseCellProperty? VerseProperty(UhtPropertyResolveArgs args)
 		{
 			if (args.PropertySettings.PropertyCategory != UhtPropertyCategory.Member)
 			{

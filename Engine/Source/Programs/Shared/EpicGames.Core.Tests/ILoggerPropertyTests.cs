@@ -22,7 +22,7 @@ public class SpyLogger : ILogger
 {
 	public List<object?> ReceivedLogStates { get; } = [];
 	public List<StubLogScope> ScopesStarted { get; } = [];
-	
+
 	public void Log<TState>(LogLevel logLevel, EventId eventId, TState? state, Exception? exception, Func<TState, Exception?, string> formatter)
 	{
 		ReceivedLogStates.Add(state);
@@ -35,7 +35,7 @@ public class SpyLogger : ILogger
 
 	public IDisposable? BeginScope<TState>(TState state) where TState : notnull
 	{
-		StubLogScope scope = new (state);
+		StubLogScope scope = new(state);
 		ScopesStarted.Add(scope);
 		return scope;
 	}
@@ -47,7 +47,7 @@ public sealed class FakeLoggerProvider(ILogger logger) : ILoggerProvider
 	{
 		return logger;
 	}
-	
+
 	public void Dispose()
 	{
 	}
@@ -59,8 +59,8 @@ public class ILoggerPropertyTests
 	[TestMethod]
 	public void AttachPropertiesToScopeTest()
 	{
-		SpyLogger logger = new ();
-		using LoggerFactory loggerFactory = new ();
+		SpyLogger logger = new();
+		using LoggerFactory loggerFactory = new();
 		using ILoggerProvider provider = new FakeLoggerProvider(logger);
 		loggerFactory.AddProvider(provider);
 

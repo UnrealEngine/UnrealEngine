@@ -45,12 +45,12 @@ enum class ENiagaraOutlinerTreeItemType
 	Num,
 };
 
-struct FNiagaraOutlinerTreeItem
+struct FNiagaraOutlinerTreeItem : public TSharedFromThis<FNiagaraOutlinerTreeItem>
 {
 	FNiagaraOutlinerTreeItem()
 	{}
 
-	virtual ~FNiagaraOutlinerTreeItem(){}
+	virtual ~FNiagaraOutlinerTreeItem()= default;
 
 	virtual FString GetShortName() const
 	{

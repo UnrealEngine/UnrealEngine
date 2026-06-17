@@ -8,6 +8,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "UObject/PhysicsObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "UObject/UObjectIterator.h"
 
@@ -132,6 +133,7 @@ void UChaosClothConfig::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FChaosClothConfigCustomVersion::GUID);
 	Ar.UsingCustomVersion(FPhysicsObjectVersion::GUID);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID);
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
 }
 
@@ -144,6 +146,7 @@ void UChaosClothConfig::PostLoad()
 	const int32 PhysicsObjectVersion = GetLinkerCustomVersion(FPhysicsObjectVersion::GUID);
 	const int32 FortniteMainBranchObjectVersion = GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 	const int32 UE5ReleaseStreamObjectVersion = GetLinkerCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
+	const int32 FortniteReleaseBranchCustomObjectVersion = GetLinkerCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID);
 
 	if (ChaosClothConfigCustomVersion < FChaosClothConfigCustomVersion::UpdateDragDefault)
 	{
@@ -216,6 +219,11 @@ void UChaosClothConfig::PostLoad()
 		{
 			BucklingStiffnessWeighted.Low = BucklingStiffnessWeighted.High = 1.f;
 		}
+	}
+
+	if (FortniteReleaseBranchCustomObjectVersion < FFortniteReleaseBranchCustomObjectVersion::ChaosClothAddNewFictitiousForcesModes)
+	{
+		FictitiousForcesModel = EChaosClothingSimulationSolverFictitiousForcesModel::Legacy;
 	}
 #endif  // #if WITH_EDITORONLY_DATA
 }

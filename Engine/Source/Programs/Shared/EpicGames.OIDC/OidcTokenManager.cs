@@ -15,6 +15,7 @@ using System.Threading.Tasks;
 using IdentityModel.Client;
 using IdentityModel.OidcClient;
 using IdentityModel.OidcClient.Results;
+using EpicGames.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -25,21 +26,28 @@ using Microsoft.Extensions.Options;
 
 namespace EpicGames.OIDC
 {
+	/// <summary>
+	/// Result of an OIDC token refresh operation.
+	/// </summary>
+	public record TokenRefreshResult(
+		bool IsError, string? Error, string? ErrorDescription,
+		string? AccessToken, string? RefreshToken, DateTimeOffset AccessTokenExpiration);
+
 	public interface IOidcTokenManager
 	{
-		public Task<OidcTokenInfo> LoginAsync(string providerIdentifier, CancellationToken cancellationToken = default);
+		public Task<IOidcTokenInfo> LoginAsync(string providerIdentifier, CancellationToken cancellationToken = default);
 
-		public Task<OidcTokenInfo> GetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default);
+		public Task<IOidcTokenInfo> GetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default);
 
-		public Task<OidcTokenInfo?> TryGetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default);
+		public Task<IOidcTokenInfo?> TryGetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default);
 
-		public OidcStatus GetStatusForProvider(string providerIdentifier);
+		public Task<OidcStatus> GetStatusForProvider(string providerIdentifier, CancellationToken cancellationToken = default);
 	}
-	
+
 	public class OidcTokenManager : IOidcTokenManager
 	{
-		private readonly object _lockObject = new object();
-		private readonly Dictionary<string, OidcTokenClient> _tokenClients = new Dictionary<string, OidcTokenClient>(StringComparer.OrdinalIgnoreCase);
+		private readonly Lock _lockObject = new();
+		private readonly Dictionary<string, OidcTokenClient> _tokenClients = new(StringComparer.OrdinalIgnoreCase);
 		private readonly ITokenStore _tokenStore;
 
 		public OidcTokenManager(ITokenStore tokenStore)
@@ -64,15 +72,7 @@ namespace EpicGames.OIDC
 		public OidcTokenManager(IOptionsMonitor<OidcTokenOptions> settings, ITokenStore tokenStore, IOidcTokenClientFactory tokenClientFactory, List<string>? allowedProviders = null)
 			: this(tokenStore)
 		{
-			Dictionary<string, string> refreshTokens = new Dictionary<string, string>();
-			List<string> providerKeys = settings.CurrentValue.Providers.Keys.Where(k => allowedProviders == null || allowedProviders.Contains(k)).ToList();
-			foreach (string oidcProvider in providerKeys)
-			{
-				if (tokenStore.TryGetRefreshToken(oidcProvider, out string? refreshToken))
-				{
-					refreshTokens.TryAdd(oidcProvider, refreshToken);
-				}
-			}
+			List<string> providerKeys = [.. settings.CurrentValue.Providers.Keys.Where(k => allowedProviders == null || allowedProviders.Contains(k))];
 
 			foreach ((string key, ProviderInfo providerInfo) in settings.CurrentValue.Providers)
 			{
@@ -82,38 +82,22 @@ namespace EpicGames.OIDC
 				}
 
 				OidcTokenClient tokenClient = tokenClientFactory.CreateTokenClient(key, providerInfo, settings.CurrentValue.LoginTimeout);
-
-				if (refreshTokens.TryGetValue(key, out string? refreshToken))
-				{
-					tokenClient.SetRefreshToken(refreshToken);
-				}
-
 				_tokenClients.Add(key, tokenClient);
 			}
 		}
 
-		public static OidcTokenManager CreateTokenManager(IConfiguration providerConfiguration, ITokenStore tokenStore, List<string>? allowedProviders = null)
+		public static OidcTokenManager CreateTokenManager(IConfiguration providerConfiguration, ITokenStore tokenStore, List<string>? allowedProviders = null, ILoggerFactory? loggerFactory = null)
 		{
-			return new OidcTokenManager(providerConfiguration, tokenStore, allowedProviders);
+			return new OidcTokenManager(providerConfiguration, tokenStore, allowedProviders, loggerFactory);
 		}
 
-		private OidcTokenManager(IConfiguration providerConfiguration, ITokenStore tokenStore, List<string>? allowedProviders = null)
+		private OidcTokenManager(IConfiguration providerConfiguration, ITokenStore tokenStore, List<string>? allowedProviders = null, ILoggerFactory? loggerFactory = null)
 			: this(tokenStore)
 		{
-			Dictionary<string, string> refreshTokens = new Dictionary<string, string>();
-
-			OidcTokenOptions options = new OidcTokenOptions();
+			OidcTokenOptions options = new();
 			providerConfiguration.Bind(options);
 
-			List<string> providerKeys = options.Providers.Keys.Where(k => allowedProviders == null || allowedProviders.Contains(k)).ToList();
-
-			foreach (string oidcProvider in providerKeys)
-			{
-				if (tokenStore.TryGetRefreshToken(oidcProvider, out string? refreshToken))
-				{
-					refreshTokens.TryAdd(oidcProvider, refreshToken);
-				}
-			}
+			List<string> providerKeys = [.. options.Providers.Keys.Where(k => allowedProviders == null || allowedProviders.Contains(k))];
 
 			foreach ((string key, ProviderInfo providerInfo) in options.Providers)
 			{
@@ -122,13 +106,7 @@ namespace EpicGames.OIDC
 					continue;
 				}
 
-				OidcTokenClient tokenClient = new OidcTokenClient(key, providerInfo, options.LoginTimeout, _tokenStore);
-
-				if (refreshTokens.TryGetValue(key, out string? refreshToken))
-				{
-					tokenClient.SetRefreshToken(refreshToken);
-				}
-
+				OidcTokenClient tokenClient = new(key, providerInfo, options.LoginTimeout, _tokenStore, loggerFactory?.CreateLogger<OidcTokenClient>());
 				_tokenClients.Add(key, tokenClient);
 			}
 		}
@@ -139,27 +117,27 @@ namespace EpicGames.OIDC
 		}
 
 		/// <inheritdoc/>
-		public Task<OidcTokenInfo> LoginAsync(string providerIdentifier, CancellationToken cancellationToken = default)
+		public Task<IOidcTokenInfo> LoginAsync(string providerIdentifier, CancellationToken cancellationToken = default)
 		{
 			return _tokenClients[providerIdentifier].LoginAsync(cancellationToken);
 		}
 
 		/// <inheritdoc/>
-		public Task<OidcTokenInfo> GetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default)
+		public Task<IOidcTokenInfo> GetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default)
 		{
 			return _tokenClients[providerIdentifier].GetAccessTokenAsync(cancellationToken);
 		}
 
 		/// <inheritdoc/>
-		public Task<OidcTokenInfo?> TryGetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default)
+		public Task<IOidcTokenInfo?> TryGetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default)
 		{
 			return _tokenClients[providerIdentifier].TryGetAccessTokenAsync(cancellationToken);
 		}
 
 		/// <inheritdoc/>
-		public OidcStatus GetStatusForProvider(string providerIdentifier)
+		public Task<OidcStatus> GetStatusForProvider(string providerIdentifier, CancellationToken cancellationToken = default)
 		{
-			return _tokenClients[providerIdentifier].GetStatus();
+			return Task.FromResult(_tokenClients[providerIdentifier].GetStatus());
 		}
 	}
 
@@ -182,43 +160,16 @@ namespace EpicGames.OIDC
 		/// Both access and refresh token are valid
 		/// </summary>
 		Connected,
-		
+
 		/// <summary>
 		/// No refresh token is set and requires login
 		/// </summary>
 		NotLoggedIn,
-		
+
 		/// <summary>
 		/// Access token has not been generated or has expired, and needs refreshing 
 		/// </summary>
 		TokenRefreshRequired
-	}
-
-	public class OidcTokenInfo
-	{
-		public string? RefreshToken { get; set; }
-		public string? AccessToken { get; set; }
-		
-		/// <summary>
-		/// When access token expires
-		/// </summary>
-		public DateTimeOffset TokenExpiry { get; set; }
-
-		public bool IsValid(DateTimeOffset currentTime)
-		{
-			if (String.IsNullOrEmpty(RefreshToken) || String.IsNullOrEmpty(AccessToken))
-			{
-				return false;
-			}
-
-			// An expiry of MinValue means it has no expiration time
-			if (TokenExpiry == DateTimeOffset.MinValue)
-			{
-				return true;
-			}
-
-			return currentTime <= TokenExpiry;
-		}
 	}
 
 	/// <summary>
@@ -255,7 +206,7 @@ namespace EpicGames.OIDC
 		public string? RawUrl { get; init; }
 #pragma warning restore CA1056
 		public string? ContentType { get; init; }
-		public Stream Body { get; init;}
+		public Stream Body { get; init; }
 		public Encoding BodyEncoding { get; init; }
 	}
 
@@ -298,7 +249,7 @@ namespace EpicGames.OIDC
 		/// <inheritdoc/>
 		public long ContentLength64 { get => _response.ContentLength64; set => _response.ContentLength64 = value; }
 		/// <inheritdoc/>
-		public int StatusCode  { get => _response.StatusCode; set => _response.StatusCode = value; }
+		public int StatusCode { get => _response.StatusCode; set => _response.StatusCode = value; }
 		/// <inheritdoc/>
 		public Stream OutputStream => _response.OutputStream;
 
@@ -395,9 +346,15 @@ namespace EpicGames.OIDC
 			return (new OidcHttpRequest(context), new OidcHttpResponse(context));
 		}
 	}
-	
+
 	public class OidcTokenClient
 	{
+		/// <summary>Max seconds the refresh HTTP call is allowed before cancellation.</summary>
+		private const int RefreshHttpTimeoutSeconds = 30;
+
+		/// <summary>Max seconds to wait for another process to release the refresh lock.</summary>
+		private const int LockAcquireTimeoutSeconds = 60;
+
 		public string Name => _name;
 		public string DisplayName => _providerInfo.DisplayName;
 
@@ -410,7 +367,6 @@ namespace EpicGames.OIDC
 		private readonly string _clientId;
 		private readonly string _scopes;
 
-		private string? _refreshToken;
 		private string? _accessToken;
 		private DateTimeOffset _tokenExpiry;
 
@@ -429,7 +385,7 @@ namespace EpicGames.OIDC
 			_authorityUri = providerInfo.ServerUri;
 			_clientId = providerInfo.ClientId;
 
-			List<Uri> possibleRedirectUris = new List<Uri>();
+			List<Uri> possibleRedirectUris = [];
 			if (providerInfo.RedirectUri != null)
 			{
 				possibleRedirectUris.Add(providerInfo.RedirectUri);
@@ -444,12 +400,16 @@ namespace EpicGames.OIDC
 			_useDiscoveryDocument = providerInfo.UseDiscoveryDocument;
 
 			_genericErrorInformation = providerInfo.GenericErrorInformation;
-			_tokenStore.TryGetRefreshToken(name, out _refreshToken);
+			if (_logger?.IsEnabled(LogLevel.Debug) == true)
+			{
+				_tokenStore.TryGetRefreshToken(name, out string? existingToken);
+				_logger.LogDebug("OidcTokenClient created for provider '{Name}'. Refresh token from store: {HasToken}", name, !String.IsNullOrEmpty(existingToken));
+			}
 		}
 
 		private async Task<OidcClientOptions> BuildClientOptionsAsync(Uri redirectUri, CancellationToken cancellationToken)
 		{
-			OidcClientOptions options = new OidcClientOptions
+			OidcClientOptions options = new()
 			{
 				Authority = _authorityUri.ToString(),
 				Policy = new Policy { Discovery = new DiscoveryPolicy { Authority = _authorityUri.ToString() } },
@@ -482,29 +442,30 @@ namespace EpicGames.OIDC
 			return options;
 		}
 
-		public async Task<OidcTokenInfo> LoginAsync(CancellationToken cancellationToken)
+		public async Task<IOidcTokenInfo> LoginAsync(CancellationToken cancellationToken)
 		{
-			OidcTokenInfo tokenInfo = await DoLoginAsync(cancellationToken);
+			_logger?.LogInformation("Starting interactive login for provider '{Name}'.", _name);
+			IOidcTokenInfo tokenInfo = await DoLoginAsync(cancellationToken);
 
-   			if (String.IsNullOrEmpty(tokenInfo.RefreshToken))
+			if (String.IsNullOrEmpty(tokenInfo.RefreshToken))
 			{
 				throw new Exception("No refresh token was provided in response.");
 			}
 
-			_refreshToken = tokenInfo.RefreshToken;
 			_accessToken = tokenInfo.AccessToken;
 			_tokenExpiry = tokenInfo.TokenExpiry;
 
-			if (_refreshToken != null)
-			{
-				_tokenStore.AddRefreshToken(_name, _refreshToken);
-				_tokenStore.Save();
-			}
+			_logger?.LogDebug("Saving refresh token to store after interactive login for provider '{Name}'.", _name);
+			// After browser login, token MUST be persisted regardless of external cancellation.
+			using CancellationTokenSource loginPersistCts = new(TimeSpan.FromSeconds(LockAcquireTimeoutSeconds));
+			using IDisposable _ = await AcquireRefreshLockAsync(loginPersistCts.Token);
+			_tokenStore.AddRefreshToken(_name, tokenInfo.RefreshToken);
 
+			_logger?.LogInformation("Interactive login completed for provider '{Name}'. Token expiry: {Expiry}", _name, tokenInfo.TokenExpiry);
 			return tokenInfo;
 		}
 
-		public virtual async Task<OidcTokenInfo> DoLoginAsync(CancellationToken cancellationToken)
+		private async Task<IOidcTokenInfo> DoLoginAsync(CancellationToken cancellationToken)
 		{
 			// setup a local http server to listen for the result of the login
 			LoginResult? loginResult = null;
@@ -644,7 +605,7 @@ namespace EpicGames.OIDC
 							}
 
 							await using Stream body = request.Body;
-							using StreamReader reader = new StreamReader(body, request.BodyEncoding);
+							using StreamReader reader = new(body, request.BodyEncoding);
 							responseData = await reader.ReadToEndAsync(cancellationToken);
 
 							loginResult = await oidcClient!.ProcessResponseAsync(responseData, loginState, cancellationToken: cancellationToken);
@@ -763,47 +724,105 @@ namespace EpicGames.OIDC
 			return version.Contains("microsoft", StringComparison.InvariantCultureIgnoreCase) || version.Contains("wsl2", StringComparison.InvariantCultureIgnoreCase);
 		}
 
-		private async Task<OidcTokenInfo?> TryDoRefreshTokenAsync(string inRefreshToken, CancellationToken cancellationToken)
+		/// <summary>
+		/// Performs the OIDC token refresh via HTTP. Virtual for testability.
+		/// </summary>
+		protected virtual async Task<TokenRefreshResult> DoRefreshAsync(string refreshToken, CancellationToken cancellationToken)
 		{
-			// redirect uri is not used for refresh tokens so we can just pick one of them to configure the client
 			OidcClientOptions options = await BuildClientOptionsAsync(_redirectUris.First(), cancellationToken);
-			OidcClient oidcClient = new OidcClient(options);
+			OidcClient oidcClient = new(options);
+			RefreshTokenResult r = await oidcClient.RefreshTokenAsync(refreshToken, cancellationToken: cancellationToken);
+			return new TokenRefreshResult(r.IsError, r.Error, r.ErrorDescription, r.AccessToken, r.RefreshToken, r.AccessTokenExpiration);
+		}
 
-			// use the refresh token to acquire a new access token
-			RefreshTokenResult refreshTokenResult = await oidcClient!.RefreshTokenAsync(inRefreshToken, cancellationToken: cancellationToken);
+		/// <summary>
+		/// Acquire machine-wide lock for the refresh operation. Virtual for testability.
+		/// </summary>
+		protected virtual async Task<IDisposable> AcquireRefreshLockAsync(CancellationToken cancellationToken)
+		{
+			using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(LockAcquireTimeoutSeconds));
+			using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
-			if (refreshTokenResult.IsError)
+			Stopwatch sw = Stopwatch.StartNew();
+			IDisposable handle;
+			try
 			{
-				if (refreshTokenResult.Error == "invalid_grant")
-				{
-					// the refresh token is no logger valid, resetting it and treating us as not logged in
-					_refreshToken = null;
-					return null;
-				}
-				else
-				{
-					throw new Exception($"Error using the refresh token: {refreshTokenResult.Error} , details: {refreshTokenResult.ErrorDescription}");
-				}
+				handle = await SingleInstanceMutex.AcquireAsync(@"Global\OidcRefreshLock", linkedCts.Token);
 			}
-			
-			_refreshToken = refreshTokenResult.RefreshToken;
-			_accessToken = refreshTokenResult.AccessToken;
-			_tokenExpiry = refreshTokenResult.AccessTokenExpiration;
-
-			// refresh tokens are always one time use only so we need to store this new refresh token we got so it can be used the next time
-   			if (String.IsNullOrEmpty(refreshTokenResult.RefreshToken))
+			catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
 			{
-				throw new Exception("No refresh token was provided in response to refresh.");
+				throw new TimeoutException($"Timed out after {LockAcquireTimeoutSeconds}s waiting to acquire OIDC refresh lock.");
 			}
-			_tokenStore.AddRefreshToken(_name, _refreshToken);
-			_tokenStore.Save();
 
-			return new OidcTokenInfo
+			_logger?.LogInformation("Acquired refresh lock for '{Name}' (waited {Elapsed}ms).", _name, sw.ElapsedMilliseconds);
+			return handle;
+		}
+
+		private async Task<OidcTokenInfo?> TryDoRefreshTokenAsync(string refreshToken, CancellationToken cancellationToken)
+		{
+			try
 			{
-				RefreshToken = refreshTokenResult.RefreshToken,
-				AccessToken = refreshTokenResult.AccessToken,
-				TokenExpiry = refreshTokenResult.AccessTokenExpiration
-			};
+				_logger?.LogDebug("Starting OIDC refresh HTTP call for '{Name}' (token: {Fingerprint}).",
+					_name, TokenUtils.Fingerprint(refreshToken));
+
+				TokenRefreshResult result = await DoRefreshAsync(refreshToken, cancellationToken);
+				_logger?.LogDebug("OIDC refresh HTTP call completed for '{Name}'. IsError={IsError}.", _name, result.IsError);
+
+				// Fallback for non-cooperating processes (old binaries without new lock)
+				if (result is { IsError: true, Error: "invalid_grant" })
+				{
+					_logger?.LogWarning("Refresh token for provider '{Name}' returned invalid_grant. May have been rotated by another process.", _name);
+
+					if (_tokenStore.TryGetRefreshToken(_name, out string? freshToken) &&
+					    !String.Equals(freshToken, refreshToken, StringComparison.Ordinal))
+					{
+						_logger?.LogInformation("Found rotated refresh token for provider '{Name}'. Retrying.", _name);
+						result = await DoRefreshAsync(freshToken, cancellationToken);
+					}
+				}
+
+				if (result.IsError)
+				{
+					if (result.Error == "invalid_grant")
+					{
+						_logger?.LogWarning("Refresh token for provider '{Name}' still invalid. User must re-authenticate.", _name);
+						return null;
+					}
+					_logger?.LogWarning("Refresh token error for provider '{Name}': {Error} - {Description}", _name, result.Error, result.ErrorDescription);
+					throw new Exception($"Error using the refresh token: {result.Error} , details: {result.ErrorDescription}");
+				}
+
+				// Persist new token to disk immediately
+				if (String.IsNullOrEmpty(result.RefreshToken))
+				{
+					throw new Exception("No refresh token was provided in response to refresh.");
+				}
+				_logger?.LogDebug("Persisting new refresh token to store for '{Name}' (token: {Fingerprint}).",
+					_name, TokenUtils.Fingerprint(result.RefreshToken));
+				_tokenStore.AddRefreshToken(_name, result.RefreshToken);
+				_logger?.LogDebug("Refresh token persisted successfully for '{Name}'.", _name);
+
+				// Cache access token in memory (short-lived)
+				_accessToken = result.AccessToken;
+				_tokenExpiry = result.AccessTokenExpiration;
+
+				_logger?.LogInformation("Successfully refreshed token for provider '{Name}'. New expiry: {Expiry}", _name, result.AccessTokenExpiration);
+
+				return new OidcTokenInfo
+				{
+					RefreshToken = result.RefreshToken,
+					AccessToken = result.AccessToken,
+					TokenExpiry = result.AccessTokenExpiration
+				};
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				_logger?.LogWarning(
+					"OIDC refresh for '{Name}' timed out after {TimeoutSeconds}s (token: {Fingerprint}). "
+					+ "If Okta already rotated the token, the old token on disk may now be invalid.",
+					_name, RefreshHttpTimeoutSeconds, TokenUtils.Fingerprint(refreshToken));
+				throw;
+			}
 		}
 
 		private async Task<DiscoveryDocumentResponse> GetDiscoveryDocumentAsync(CancellationToken cancellationToken)
@@ -811,8 +830,8 @@ namespace EpicGames.OIDC
 			string baseUrl = _authorityUri.ToString().TrimEnd('/');
 			string discoUrl = $"{baseUrl}/.well-known/openid-configuration";
 
-			using HttpClient client = new HttpClient();
-			using DiscoveryDocumentRequest doc = new DiscoveryDocumentRequest
+			using HttpClient client = new();
+			using DiscoveryDocumentRequest doc = new()
 			{
 				Address = discoUrl,
 				Policy =
@@ -831,39 +850,79 @@ namespace EpicGames.OIDC
 			return disco;
 		}
 
-		public async Task<OidcTokenInfo> GetAccessTokenAsync(CancellationToken cancellationToken)
+		public async Task<IOidcTokenInfo> GetAccessTokenAsync(CancellationToken cancellationToken)
 		{
 			return await TryGetAccessTokenAsync(cancellationToken) ?? throw new NotLoggedInException();
 		}
 
-		public async Task<OidcTokenInfo?> TryGetAccessTokenAsync(CancellationToken cancellationToken)
+		public async Task<IOidcTokenInfo?> TryGetAccessTokenAsync(CancellationToken cancellationToken)
 		{
-			if (String.IsNullOrEmpty(_refreshToken))
+			// Unlocked fast-path check; authoritative read happens inside lock below
+			if (!_tokenStore.TryGetRefreshToken(_name, out string? refreshToken) || String.IsNullOrEmpty(refreshToken))
 			{
+				_logger?.LogDebug("No refresh token for provider '{Name}'.", _name);
 				throw new NotLoggedInException();
 			}
 
-			OidcTokenInfo tokenInfo = new ()
+			// Check cached access token (short-lived, OK to cache)
+			OidcTokenInfo tokenInfo = new()
 			{
-				RefreshToken = _refreshToken,
+				RefreshToken = refreshToken,
 				AccessToken = _accessToken,
 				TokenExpiry = _tokenExpiry
 			};
 
-			// Ensure token is valid for at least another two minutes
 			if (tokenInfo.IsValid(DateTime.Now.AddMinutes(-2)))
 			{
 				return tokenInfo;
 			}
 
-			return await TryDoRefreshTokenAsync(_refreshToken, cancellationToken);
+			_logger?.LogInformation("Access token for provider '{Name}' expired or expiring. Attempting refresh.", _name);
+
+			// Machine-wide lock - only one process refreshes at a time
+			using IDisposable refreshLock = await AcquireRefreshLockAsync(cancellationToken);
+
+			// Re-read from disk inside lock — another process/thread may have refreshed while we waited
+			if (!_tokenStore.TryGetRefreshToken(_name, out refreshToken) || String.IsNullOrEmpty(refreshToken))
+			{
+				throw new NotLoggedInException();
+			}
+
+			// If another in-process caller refreshed while we waited for the lock, skip the redundant rotation.
+			OidcTokenInfo freshCheck = new()
+			{
+				RefreshToken = refreshToken,
+				AccessToken = _accessToken,
+				TokenExpiry = _tokenExpiry
+			};
+			if (freshCheck.IsValid(DateTime.Now.AddMinutes(-2)))
+			{
+				_logger?.LogInformation("Access token for '{Name}' became valid while waiting for lock. Skipping refresh.", _name);
+				return freshCheck;
+			}
+
+			// Once committed to refresh: only a timeout can cancel, NOT external cancellation.
+			// Prevents losing a rotated refresh token if the caller cancels mid-HTTP-call (e.g., process shutdown via BackgroundTask disposal).
+			if (cancellationToken.IsCancellationRequested)
+			{
+				_logger?.LogInformation("Cancellation requested before starting refresh for '{Name}'. Releasing lock without refreshing.", _name);
+				cancellationToken.ThrowIfCancellationRequested();
+			}
+
+			_logger?.LogInformation("Starting refresh for '{Name}' with timeout-only cancellation ({Timeout}s)", _name, RefreshHttpTimeoutSeconds);
+
+			using CancellationTokenSource refreshCts = new();
+			refreshCts.CancelAfter(TimeSpan.FromSeconds(RefreshHttpTimeoutSeconds));
+
+			return await TryDoRefreshTokenAsync(refreshToken, refreshCts.Token);
 		}
 
 		public OidcStatus GetStatus()
 		{
-			return GetStatus(_refreshToken, _accessToken, _tokenExpiry);
+			_tokenStore.TryGetRefreshToken(_name, out string? rt);
+			return GetStatus(rt, _accessToken, _tokenExpiry);
 		}
-		
+
 		public static OidcStatus GetStatus(string? refreshToken, string? accessToken, DateTimeOffset accessTokenExpiry)
 		{
 			if (String.IsNullOrEmpty(refreshToken))
@@ -883,19 +942,15 @@ namespace EpicGames.OIDC
 
 			return OidcStatus.Connected;
 		}
-
-		public void SetRefreshToken(string inRefreshToken)
-		{
-			_refreshToken = inRefreshToken;
-		}
 	}
+
 	public class LoginFailedException : Exception
 	{
 		public LoginFailedException(string message, string errorDescription) : base(message)
 		{
 			ErrorDescription = errorDescription;
 		}
-		public string ErrorDescription { get;  }
+		public string ErrorDescription { get; }
 	}
 
 	public class HttpServerException : Exception
@@ -911,13 +966,13 @@ namespace EpicGames.OIDC
 
 	public class OidcTokenOptions
 	{
-		public Dictionary<string, ProviderInfo> Providers { get; set; } = new Dictionary<string, ProviderInfo>();
+		public Dictionary<string, ProviderInfo> Providers { get; set; } = [];
 
 		public TimeSpan LoginTimeout { get; set; } = TimeSpan.FromMinutes(20);
 
 		public static OidcTokenOptions Bind(IConfiguration config)
 		{
-			OidcTokenOptions options = new OidcTokenOptions();
+			OidcTokenOptions options = new();
 			config.GetSection("OidcToken").Bind(options);
 			return options;
 		}
@@ -932,7 +987,7 @@ namespace EpicGames.OIDC
 		[Required] public string DisplayName { get; set; } = null!;
 
 		public Uri? RedirectUri { get; set; } = null;
-		
+
 		public List<Uri>? PossibleRedirectUri { get; set; } = null!;
 		[Required] public bool LoadClaimsFromUserProfile { get; set; } = false;
 

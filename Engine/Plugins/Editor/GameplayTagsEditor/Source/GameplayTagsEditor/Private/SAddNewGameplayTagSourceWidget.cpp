@@ -6,8 +6,8 @@
 #include "GameplayTagsEditorModule.h"
 #include "GameplayTagsManager.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Misc/Paths.h"
-#include "SSearchableComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SGridPanel.h"
 

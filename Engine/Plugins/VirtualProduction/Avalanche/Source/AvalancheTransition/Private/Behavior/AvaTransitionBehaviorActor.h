@@ -25,8 +25,17 @@ public:
 protected:
 	//~ Begin IAvaTransitionBehavior
 	virtual UObject& AsUObject() override { return *this; }
-	virtual UAvaTransitionTree* GetTransitionTree() const override { return TransitionTree; }
-	virtual const FStateTreeReference& GetStateTreeReference() const override { return StateTreeReference; }
+	virtual UAvaTransitionTree* GetTransitionTree() const override;
+	virtual FAvaTagHandle GetTransitionLayer() const override;
+	virtual void SetTransitionLayer(FAvaTagHandle InTransitionLayer) override;
+	virtual bool IsEnabled() const override;
+	virtual void SetEnabled(bool bInEnabled) override;
+	virtual EAvaTransitionInstancingMode GetInstancingMode() const override;
+	virtual void SetInstancingMode(EAvaTransitionInstancingMode InInstancingMode) override;
+	virtual const FStateTreeReference& GetStateTreeReference() const override;
+#if WITH_EDITOR
+	virtual void ForEachDetailsEditableProperty(TFunctionRef<void(const FPropertyContext&)> InFunc) const override;
+#endif
 	//~ End IAvaTransitionBehavior
 
 	//~ Begin AActor
@@ -38,12 +47,20 @@ protected:
 	//~ End AActor
 
 	//~ Begin UObject
+	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-	virtual bool CanEditChange(const FEditPropertyChain& InPropertyChain) const;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	virtual void PostEditImport() override;
+	virtual void PostEditUndo() override;
 #endif
 	//~ End UObject
+
+	/** Updates the underlying state tree reference, setting it to TransitionTree if null. */
+	void UpdateStateTreeReference();
+
+	/** Determines whether the transition tree to use in transition logic is the overridden tree instead of the owned one */
+	bool IsTransitionTreeOverridden() const;
 
 private:
 	UAvaTransitionSubsystem* GetTransitionSubsystem() const;
@@ -53,6 +70,20 @@ private:
 	UPROPERTY()
 	TObjectPtr<UAvaTransitionTree> TransitionTree;
 
+	UPROPERTY(EditAnywhere, Category="Transition Logic", DisplayName = "Transition Tree", meta=(Schema="/Script/AvalancheTransition.AvaTransitionTreeSchema"))
+	mutable FStateTreeReference StateTreeReference;
+
+	/** Transition Layer to use */
 	UPROPERTY(EditAnywhere, Category="Transition Logic")
-	FStateTreeReference StateTreeReference;
+	FAvaTagHandle TransitionLayer;
+
+	UPROPERTY(EditAnywhere, Category="Transition Logic")
+	EAvaTransitionInstancingMode InstancingMode = EAvaTransitionInstancingMode::New;
+
+	/**
+	 * Determines whether this Transition Logic is enabled.
+	 * Can be overriden by a Transition Instance to force the logic to run regardless
+	 */
+	UPROPERTY(EditAnywhere, Category="Transition Logic", meta=(DisplayPriority=0))
+	bool bEnabled = false;
 };

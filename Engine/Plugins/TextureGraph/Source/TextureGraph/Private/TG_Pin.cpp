@@ -19,7 +19,7 @@ void UTG_Pin::Serialize(FArchive& Ar)
 	// Serialize the Var with the knowledge of the 
 	SelfVar.Serialize(Ar, GetId(), GetArgument());
 
-	UE_LOG(LogTextureGraph, VeryVerbose, TEXT("      %s Pin: %s : %s"),
+	UE_LOGF(LogTextureGraph, VeryVerbose, "      %ls Pin: %ls : %ls",
 		(Ar.IsSaving() ? TEXT("Saved") : TEXT("Loaded")),
 		*GetId().ToString(),
 		*GetArgumentName().ToString());

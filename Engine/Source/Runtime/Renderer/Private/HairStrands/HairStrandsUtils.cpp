@@ -2,10 +2,10 @@
 
 #include "HairStrandsUtils.h"
 #include "LightSceneProxy.h"
-#include "ScenePrivate.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "HairStrandsData.h"
 #include "SystemTextures.h"
+#include "SceneRendering.h"
 
 static float GHairR = 1;
 static float GHairTT = 1;
@@ -125,14 +125,12 @@ FMinHairRadiusAtDepth1 ComputeMinStrandRadiusAtDepth1(
 	const float FOV,
 	const uint32 SampleCount,
 	const float OverrideStrandHairRasterizationScale,
-	const float OrthoWidth)
+	const float OrthoWidth,
+	const float FinalResolutionScale)
 {
-	FIntPoint Resolution = InResolution;
-	if (GIsHighResScreenshot)
-	{
-		Resolution.X = GScreenshotResolutionX;
-		Resolution.Y = GScreenshotResolutionY;
-	}
+	FIntPoint Resolution;
+	Resolution.X = FMath::CeilToInt32(InResolution.X * FinalResolutionScale);
+	Resolution.Y = FMath::CeilToInt32(InResolution.Y * FinalResolutionScale);
 
 	auto InternalMinRadiusAtDepth1 = [Resolution, FOV, SampleCount, OrthoWidth](float RasterizationScale)
 	{
@@ -239,8 +237,8 @@ FIntRect ComputeProjectedScreenRect(const FBox& B, const FViewInfo& View)
 	};
 
 	// Compute the MinP/MaxP in pixel coord, relative to View.ViewRect.Min
-	const FMatrix& WorldToView	= View.ViewMatrices.GetViewMatrix();
-	const FMatrix& ViewToProj	= View.ViewMatrices.GetProjectionMatrix();
+	const FMatrix& WorldToView	= View.ViewMatrices.GetWorldToView();
+	const FMatrix& ViewToProj	= View.ViewMatrices.GetViewToClip();
 	const float NearClippingDistance = View.NearClippingDistance + SMALL_NUMBER;
 	for (uint32 i = 0; i < 8; ++i)
 	{

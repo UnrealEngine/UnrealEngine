@@ -60,7 +60,8 @@ public:
 		}
 
 		// Check if we must also send the initial stack events to the caller.
-		if (Data.SortOrder == EEventSortOrder::ByEndTime || (Data.TaskIndex == 0 && Data.SortOrder == EEventSortOrder::ByStartTime))
+		if ((Data.SortOrder == EEventSortOrder::ByEndTime) ||
+			(Data.TaskIndex == 0 && Data.SortOrder == EEventSortOrder::ByStartTime))
 		{
 			InitCallback(0);
 
@@ -85,7 +86,7 @@ public:
 		// Iterate the pages owned by this task.
 		while (ScopeEntry && CurrentPageIndex < Data.EndPageIndex)
 		{
-			if (ScopeEntry->Time < 0.0)
+			if (ScopeEntry->Time < 0.0) // "begin" event
 			{
 				check(CurrentStackDepth < SettingsType::MaxDepth);
 				FEnumerationStackEntry& StackEntry = EventStack[CurrentStackDepth++];
@@ -99,7 +100,7 @@ public:
 
 				Event = EventsIterator.NextItem();
 			}
-			else
+			else // "end" event
 			{
 				check(CurrentStackDepth > 0);
 				--CurrentStackDepth;
@@ -151,7 +152,7 @@ public:
 			} while (ScopeEntryIterator.NextPage());
 		}
 
-		// If there are still events on the stack at this point, it means analysis has not yet reached their end, 
+		// If there are still events on the stack at this point, it means analysis has not yet reached their end,
 		// so we truncate them to the time of last received event.
 		while (CurrentStackDepth > 0)
 		{
@@ -171,7 +172,10 @@ public:
 private:
 	static bool ShouldStopSearchingForEndEvents(FAsyncEnumerateTaskData<InEventType, SettingsType>& Data, FEnumerationStackEntry* EventStack, const FEventScopeEntryPage* InitialPage, int32 CurrentStackDepth, const FDetailLevel<InEventType, SettingsType>& DetailLevel)
 	{
-		if (Data.SortOrder == EEventSortOrder::ByStartTime && Data.TaskIndex > 0 && CurrentStackDepth > 0 && CurrentStackDepth <= InitialPage->InitialStackCount)
+		if (Data.SortOrder == EEventSortOrder::ByStartTime &&
+			Data.TaskIndex > 0 &&
+			CurrentStackDepth > 0 &&
+			CurrentStackDepth <= InitialPage->InitialStackCount)
 		{
 			double InitialStartTime = DetailLevel.GetScopeEntryTime(InitialPage->InitialStack[CurrentStackDepth - 1].EnterScopeIndex);
 
@@ -217,15 +221,18 @@ public:
 			uint32 Depth;
 			EventType Event;
 		};
+
 		TArray<FOutputEvent> OutputEvents;
 
-		EnumerateAsyncAlgoritm<InEventType, SettingsType>::EnumerateEventsDownSampled(Data, 
-			[&CurrentDepth, &MinimumDepth](int32 InInitialDepth)
+		EnumerateAsyncAlgoritm<InEventType, SettingsType>::EnumerateEventsDownSampled(Data,
+			[&CurrentDepth, &MinimumDepth]
+			(int32 InInitialDepth)
 			{
 				MinimumDepth = InInitialDepth;
 				CurrentDepth = InInitialDepth;
 			},
-			[this, &EventStack, &OutputEvents, &CurrentDepth, &MinimumDepth](bool IsEnter, double Time, const EventType& Event)
+			[this, &EventStack, &OutputEvents, &CurrentDepth, &MinimumDepth]
+			(bool IsEnter, double Time, const EventType& Event)
 			{
 				if (IsEnter)
 				{
@@ -255,7 +262,7 @@ public:
 						{
 							if (OutputEvent.EndTime >= Data.StartTime && OutputEvent.StartTime <= Data.EndTime)
 							{
-								if (this->Data.EventRangeCallback(OutputEvent.StartTime, OutputEvent.EndTime, OutputEvent.Depth, OutputEvent.Event, Data.TaskIndex) == EEventEnumerate::Stop)
+								if (Data.EventRangeCallback(OutputEvent.StartTime, OutputEvent.EndTime, OutputEvent.Depth, OutputEvent.Event, Data.TaskIndex) == EEventEnumerate::Stop)
 								{
 									return EEventEnumerate::Stop;
 								}
@@ -273,20 +280,22 @@ public:
 
 	void EnumerateOrderedByEndTime()
 	{
-		uint32 CurrentDepth = 0;
 		struct FStackEntry
 		{
 			double StartTime;
 		};
 
 		FStackEntry EventStack[SettingsType::MaxDepth];
+		uint32 CurrentDepth = 0;
 
 		EnumerateAsyncAlgoritm<InEventType, SettingsType>::EnumerateEventsDownSampled(Data,
-			[&CurrentDepth](int32 InInitialDepth)
+			[&CurrentDepth]
+			(int32 InInitialDepth)
 			{
 				CurrentDepth = InInitialDepth;
 			},
-			[this, &EventStack, &CurrentDepth](bool IsEnter, double Time, const EventType& Event)
+			[this, &EventStack, &CurrentDepth]
+			(bool IsEnter, double Time, const EventType& Event)
 			{
 				if (IsEnter)
 				{
@@ -300,7 +309,7 @@ public:
 
 					if (Time >= Data.StartTime && StackEntry.StartTime <= Data.EndTime)
 					{
-						if (this->Data.EventRangeCallback(StackEntry.StartTime, Time, CurrentDepth, Event, Data.TaskIndex) == EEventEnumerate::Stop)
+						if (Data.EventRangeCallback(StackEntry.StartTime, Time, CurrentDepth, Event, Data.TaskIndex) == EEventEnumerate::Stop)
 						{
 							return EEventEnumerate::Stop;
 						}

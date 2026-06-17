@@ -191,27 +191,27 @@ struct FMediaPlayerOptions
 namespace MediaPlayerOptionValues
 {
 	inline const FName& Environment()
-	{ static FName OptName(TEXT("Environment")); return OptName; }
+	{ static FName OptName("Environment"); return OptName; }
 	inline const FName& Environment_Sequencer()
-	{ static FName OptName(TEXT("Sequencer")); return OptName; }
+	{ static FName OptName("Sequencer"); return OptName; }
 	inline const FName& Environment_Preview()
-	{ static FName OptName(TEXT("Preview")); return OptName; }
+	{ static FName OptName("Preview"); return OptName; }
 
 	inline const FName& ImgMediaSmartCacheEnabled()
-	{ static FName OptName(TEXT("ImgMediaSmartCacheEnabled")); return OptName; }
+	{ static FName OptName("ImgMediaSmartCacheEnabled"); return OptName; }
 	inline const FName& ImgMediaSmartCacheTimeToLookAhead()
-	{ static FName OptName(TEXT("ImgMediaSmartCacheTimeToLookAhead")); return OptName; }
+	{ static FName OptName("ImgMediaSmartCacheTimeToLookAhead"); return OptName; }
 
 	/**
 	 * Option to specify a view media texture (as a soft object path string)
 	 * to allow players supporting mips and tiles to preload only the required set for the given texture.
 	 */
 	inline const FName& ViewMediaTexture()
-	{ static FName OptName(TEXT("ViewMediaTexture")); return OptName; }
+	{ static FName OptName("ViewMediaTexture"); return OptName; }
 
 	/**
 	 * Requests parsing timecode meta data if available.
 	 */
 	inline const FName& ParseTimecodeInfo()
-	{ static FName OptName(TEXT("ParseTimecodeInfo")); return OptName; }
+	{ static FName OptName("ParseTimecodeInfo"); return OptName; }
 }

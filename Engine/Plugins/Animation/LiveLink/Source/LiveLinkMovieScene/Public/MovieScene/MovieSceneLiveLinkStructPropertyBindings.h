@@ -218,12 +218,7 @@ private:
 
 		FProperty* GetProperty() const
 		{
-			FProperty* PropertyPtr = Property.Get();
-			if (PropertyPtr && !PropertyPtr->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
-			{
-				return PropertyPtr;
-			}
-			return nullptr;
+			return Property.Get();
 		}
 
 		template<typename ValueType>

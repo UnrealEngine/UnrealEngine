@@ -104,31 +104,21 @@ namespace Gauntlet
 				throw new AutomationException("Invalid install type!");
 			}
 
-			ILongProcessResult Result = null;
+			Log.Info("Launching {0} on {1}", App.Name, ToString());
+			Log.Verbose("\t{0}", MacInstall.CommandArguments);
 
-			lock (Globals.MainLock)
+			ILongProcessResult Result = new LongProcessResult(
+				GetExecutableIfBundle(MacInstall.ExecutablePath),
+				MacInstall.CommandArguments,
+				MacInstall.RunOptions,
+				OutputCallback: MacInstall.FilterLoggingDelegate,
+				WorkingDir: MacInstall.WorkingDirectory,
+				LocalCache: MacInstall.Device.LocalCachePath
+			);
+
+			if (Result.HasExited && Result.ExitCode != 0)
 			{
-				string OldWD = Environment.CurrentDirectory;
-				Environment.CurrentDirectory = MacInstall.WorkingDirectory;
-
-				Log.Info("Launching {0} on {1}", App.Name, ToString());
-				Log.Verbose("\t{0}", MacInstall.CommandArguments);
-
-				Result = new LongProcessResult(
-					GetExecutableIfBundle(MacInstall.ExecutablePath),
-					MacInstall.CommandArguments,
-					MacInstall.RunOptions,
-					OutputCallback: MacInstall.FilterLoggingDelegate,
-					WorkingDir: MacInstall.WorkingDirectory,
-					LocalCache: MacInstall.Device.LocalCachePath
-				);
-
-				if (Result.HasExited && Result.ExitCode != 0)
-				{
-					throw new AutomationException("Failed to launch {0}. Error {1}", MacInstall.ExecutablePath, Result.ExitCode);
-				}
-
-				Environment.CurrentDirectory = OldWD;
+				throw new AutomationException("Failed to launch {0}. Error {1}", MacInstall.ExecutablePath, Result.ExitCode);
 			}
 
 			return new MacAppInstance(MacInstall, Result, MacInstall.LogFile);
@@ -267,7 +257,7 @@ namespace Gauntlet
 
 			string BuildVolume = GetVolumeName(TargetDir);
 			string LocalRoot = GetVolumeName(Environment.CurrentDirectory);
-			if (!string.IsNullOrEmpty(BuildVolume) && BuildVolume.Equals(LocalRoot, StringComparison.OrdinalIgnoreCase))
+			if (!string.IsNullOrEmpty(BuildVolume) && !BuildVolume.Equals(LocalRoot, StringComparison.OrdinalIgnoreCase))
 			{
 				string SubDir = string.IsNullOrEmpty(Sandbox) ? Project : Sandbox;
 				string InstallDir = Path.Combine(InstallRoot, SubDir, ProcessType);

@@ -56,6 +56,9 @@ public:
 	FVector2f GetVolumetricTracingUVScale() const;
 	FVector2f GetVolumetricTracingUVMax() const;
 
+	FRDGTextureRef GetOrCreateVolumetricReconstructRTForCloudOnTranslucent(FRDGBuilder& GraphBuilder);
+	TRefCountPtr<IPooledRenderTarget> GetVolumetricReconstructRTForCloudOnTranslucent();
+
 	FRDGTextureRef GetDstVolumetricReconstructRT(FRDGBuilder& GraphBuilder);
 	FRDGTextureRef GetDstVolumetricReconstructSecondaryRT(FRDGBuilder& GraphBuilder);
 	FRDGTextureRef GetOrCreateDstVolumetricReconstructRT(FRDGBuilder& GraphBuilder);
@@ -123,6 +126,8 @@ private:
 	TRefCountPtr<IPooledRenderTarget> VolumetricReconstructSecondaryRT[kRenderTargetCount];
 	TRefCountPtr<IPooledRenderTarget> VolumetricReconstructRTDepth[kRenderTargetCount];
 	FIntPoint VolumetricReconstructViewRect[kRenderTargetCount];
+
+	TRefCountPtr<IPooledRenderTarget> VolumetricReconstructRTForCloudOnTranslucent;
 
 	TRefCountPtr<IPooledRenderTarget> VolumetricTracingRT;
 	TRefCountPtr<IPooledRenderTarget> VolumetricSecondaryTracingRT;

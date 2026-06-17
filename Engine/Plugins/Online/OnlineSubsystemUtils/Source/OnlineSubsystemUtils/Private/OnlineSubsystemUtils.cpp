@@ -137,7 +137,7 @@ UAudioComponent* CreateVoiceAudioComponent(uint32 SampleRate, int32 NumChannels)
 			}
 			else
 			{
-				UE_LOG(LogVoiceDecode, Warning, TEXT("Unable to create voice audio component!"));
+				UE_LOGF(LogVoiceDecode, Warning, "Unable to create voice audio component!");
 			}
 		}
 	}
@@ -168,7 +168,7 @@ UVoipListenerSynthComponent* CreateVoiceSynthComponent(UWorld* World, uint32 Sam
 			}
 			else
 			{
-				UE_LOG(LogVoiceDecode, Warning, TEXT("Unable to create voice synth component!"));
+				UE_LOGF(LogVoiceDecode, Warning, "Unable to create voice synth component!");
 			}
 		}
 	}
@@ -228,9 +228,12 @@ UWorld* GetWorldForOnline(FName InstanceName)
 #if WITH_EDITOR
 	if (InstanceName != FOnlineSubsystemImpl::DefaultInstanceName && InstanceName != NAME_None)
 	{
-		FWorldContext& WorldContext = GEngine->GetWorldContextFromHandleChecked(InstanceName);
-		check(WorldContext.WorldType == EWorldType::Game || WorldContext.WorldType == EWorldType::PIE);
-		World = WorldContext.World();
+		FWorldContext* WorldContext = GEngine->GetWorldContextFromHandle(InstanceName);
+		if (WorldContext)
+		{
+			check(WorldContext->WorldType == EWorldType::Game || WorldContext->WorldType == EWorldType::PIE);
+			World = WorldContext->World();
+		}
 	}
 	else
 #endif
@@ -257,9 +260,22 @@ int32 GetPortFromNetDriver(FName InstanceName)
 			if (Colon != INDEX_NONE)
 			{
 				FString PortStr = AddressStr.Mid(Colon + 1);
-				if (!PortStr.IsEmpty())
+				// Require fully-numeric trailing token: rejects non-IP addresses like EOS:<PUID> where Atoi would consume hex-prefix digits and yield a bogus port.
+				if (PortStr.IsNumeric())
 				{
-					Port = FCString::Atoi(*PortStr);
+					const int32 ParsedPort = FCString::Atoi(*PortStr);
+					if (ParsedPort >= 0 && ParsedPort <= MAX_uint16)
+					{
+						Port = ParsedPort;
+					}
+					else
+					{
+						UE_LOGF(LogOnline, Verbose, "GetPortFromNetDriver: parsed port %d from address '%ls' is out of range [0, %u]; returning 0.", ParsedPort, *AddressStr, MAX_uint16);
+					}
+				}
+				else
+				{
+					UE_LOGF(LogOnline, Verbose, "GetPortFromNetDriver: trailing token '%ls' from address '%ls' is not numeric; returning 0.", *PortStr, *AddressStr);
 				}
 			}
 		}
@@ -315,15 +331,22 @@ uint64 GetBaseVoiceChatTeamId(const UWorld* World)
 
 			bool bIsValid = false;
 			LocalAddr->SetIp(*AddressStr, bIsValid);
+
+			uint32 OutAddr = 0;
 			if (bIsValid)
 			{
-				uint32 OutAddr = 0;
 				LocalAddr->GetIp(OutAddr);
-				const uint32 ProcId = FPlatformProcess::GetCurrentProcessId();
-				// <32bit IP Addr> | <EmptySpace> | <24bit ProcessId>
-				VoiceChatIdBase = ((static_cast<uint64>(OutAddr) << 32) & 0xFFFFFFFF00000000);
-				VoiceChatIdBase |= (ProcId & 0x0000000000FFFFFF);
 			}
+			else
+			{
+				// Address is not parseable as IP (e.g. EOS:<PUID>); hash it for a deterministic per-host base id.
+				OutAddr = GetTypeHash(AddressStr);
+			}
+
+			const uint32 ProcId = FPlatformProcess::GetCurrentProcessId();
+			// Layout: bits 32..63 = IP-or-address-hash | bits 24..31 = reserved for TeamIndex (filled in by GetVoiceChatTeamId) | bits 0..23 = ProcessId
+			VoiceChatIdBase = ((static_cast<uint64>(OutAddr) << 32) & 0xFFFFFFFF00000000);
+			VoiceChatIdBase |= (ProcId & 0x0000000000FFFFFF);
 		}
 	}
 
@@ -473,7 +496,7 @@ bool FOnlineBeaconClientFilter::Parse(const TCHAR* Cmd, FOnlineBeaconClientFilte
 		UniqueId.FromJson(UniqueIdStr);
 		if (!UniqueId.IsValid())
 		{
-			UE_LOG(LogBeacon, Warning, TEXT("Beacon filter parse failure - unable to parse UniqueId: %s"), *UniqueIdStr);
+			UE_LOGF(LogBeacon, Warning, "Beacon filter parse failure - unable to parse UniqueId: %ls", *UniqueIdStr);
 			bArgumentsValid = false;
 		}
 	}
@@ -481,7 +504,7 @@ bool FOnlineBeaconClientFilter::Parse(const TCHAR* Cmd, FOnlineBeaconClientFilte
 	const bool bHasAnyArguments = !BeaconName.IsEmpty() || !BeaconType.IsEmpty() || UniqueId.IsValid();
 	if (!EnumHasAnyFlags(Flags, FOnlineBeaconClientFilterFlags::WildcardAllowed) && !bHasAnyArguments)
 	{
-		UE_LOG(LogBeacon, Warning, TEXT("Beacon filter parse failure - no arguments found. Wildcard filter is not allowed."));
+		UE_LOGF(LogBeacon, Warning, "Beacon filter parse failure - no arguments found. Wildcard filter is not allowed.");
 		bArgumentsValid = false;
 	}
 
@@ -565,17 +588,17 @@ bool HandleBeaconCommands(IOnlineSubsystem* InOnlineSub, const UWorld* InWorld, 
 		FOnlineBeaconClientFilter BeaconFilter;
 		if (FOnlineBeaconClientFilter::Parse(Cmd, BeaconFilter, FOnlineBeaconClientFilterFlags::WildcardAllowed))
 		{
-			UE_LOG(LogBeacon, Log, TEXT("Dumping beacon info based on filter: %s."), *BeaconFilter.ToString());
+			UE_LOGF(LogBeacon, Log, "Dumping beacon info based on filter: %ls.", *BeaconFilter.ToString());
 			TArray<AOnlineBeaconClient*> FilteredBeacons = GetFilteredOnlineBeaconClientInstances(BeaconFilter);
 			for (AOnlineBeaconClient* ClientBeacon : FilteredBeacons)
 			{
-				UE_LOG(LogBeacon, Log, TEXT("    AOnlineBeaconClient: %s"), *GetBeaconLogString(*ClientBeacon));
+				UE_LOGF(LogBeacon, Log, "    AOnlineBeaconClient: %ls", *GetBeaconLogString(*ClientBeacon));
 			}
-			UE_LOG(LogBeacon, Log, TEXT("Dump complete. Found %d beacons."), FilteredBeacons.Num());
+			UE_LOGF(LogBeacon, Log, "Dump complete. Found %d beacons.", FilteredBeacons.Num());
 		}
 		else
 		{
-			UE_LOG(LogBeacon, Warning, TEXT("DUMP command failure - unable to parse arguments."));
+			UE_LOGF(LogBeacon, Warning, "DUMP command failure - unable to parse arguments.");
 		}
 	}
 	else if (FParse::Command(&Cmd, TEXT("DISCONNECT")))
@@ -583,7 +606,7 @@ bool HandleBeaconCommands(IOnlineSubsystem* InOnlineSub, const UWorld* InWorld, 
 		FOnlineBeaconClientFilter BeaconFilter;
 		if (FOnlineBeaconClientFilter::Parse(Cmd, BeaconFilter, FOnlineBeaconClientFilterFlags::None))
 		{
-			UE_LOG(LogBeacon, Log, TEXT("Disconnecting beacons based on filter: %s."), *BeaconFilter.ToString());
+			UE_LOGF(LogBeacon, Log, "Disconnecting beacons based on filter: %ls.", *BeaconFilter.ToString());
 
 			int32 NumDisconnected = 0;
 			for (AOnlineBeaconClient* ClientBeacon : GetFilteredOnlineBeaconClientInstances(BeaconFilter))
@@ -593,22 +616,22 @@ bool HandleBeaconCommands(IOnlineSubsystem* InOnlineSub, const UWorld* InWorld, 
 				// Closing the connection will start the chain of events leading to the removal from lists and destruction of the actor
 				if (Connection && Connection->GetConnectionState() != USOCK_Closed)
 				{
-					UE_LOG(LogBeacon, Log, TEXT("    Disconnecting beacon: %s"), *GetBeaconLogString(*ClientBeacon));
+					UE_LOGF(LogBeacon, Log, "    Disconnecting beacon: %ls", *GetBeaconLogString(*ClientBeacon));
 					Connection->FlushNet(true);
 					Connection->Close();
 					++NumDisconnected;
 				}
 				else
 				{
-					UE_LOG(LogBeacon, Log, TEXT("    Beacon not in a valid state to disconnect: %s"), *GetBeaconLogString(*ClientBeacon));
+					UE_LOGF(LogBeacon, Log, "    Beacon not in a valid state to disconnect: %ls", *GetBeaconLogString(*ClientBeacon));
 				}
 			}
 
-			UE_LOG(LogBeacon, Log, TEXT("Disconnect complete. %d beacons affected."), NumDisconnected);
+			UE_LOGF(LogBeacon, Log, "Disconnect complete. %d beacons affected.", NumDisconnected);
 		}
 		else
 		{
-			UE_LOG(LogBeacon, Warning, TEXT("DISCONNECT command failure - unable to parse arguments."));
+			UE_LOGF(LogBeacon, Warning, "DISCONNECT command failure - unable to parse arguments.");
 		}
 	}
 

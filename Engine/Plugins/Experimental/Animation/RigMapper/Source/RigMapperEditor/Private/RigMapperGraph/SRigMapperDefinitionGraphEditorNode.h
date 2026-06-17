@@ -23,6 +23,7 @@ public:
 
 	/** Constructs this widget with InArgs */
 	UE_API void Construct(const FArguments& InArgs, URigMapperDefinitionEditorGraphNode* InNode);
+	UE_API void CreatePinWidgets() override;
 
 protected:
 	UE_API FSlateColor GetNodeColor() const;
@@ -33,6 +34,8 @@ protected:
 	// SGraphNode interface
 	UE_API virtual void UpdateGraphNode() override;
 	UE_API virtual const FSlateBrush* GetShadowBrush(bool bSelected) const override;
+	UE_API TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
+	UE_API void AddPin(const TSharedRef<SGraphPin>& PinToAdd) override;
 };
 
 #undef UE_API

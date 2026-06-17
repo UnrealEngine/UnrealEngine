@@ -27,7 +27,7 @@ public:
 	[[nodiscard]] TRangeSet() { }
 
 	/** Destructor. */
-	~TRangeSet() { }
+	~TRangeSet() = default;
 
 public:
 	

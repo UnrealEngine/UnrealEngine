@@ -20,6 +20,11 @@ public class DisplayClusterStageMonitoring : ModuleRules
 				"StageDataCore",
 			});
 
+		PrivateIncludePathModuleNames.AddRange([
+			"D3D11RHI",
+			"D3D12RHI",
+		]);
+
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "NVAPI");
 	}
 }

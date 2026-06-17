@@ -2,6 +2,7 @@
 
 #include "Widgets/Layout/SScrollBarTrack.h"
 #include "Layout/ArrangedChildren.h"
+#include "Widgets/SOverlay.h"
 
 static const int32 NUM_SCROLLBAR_SLOTS = 3;
 
@@ -14,12 +15,32 @@ void SScrollBarTrack::Construct(const FArguments& InArgs)
 
 	
 	static_assert(NUM_SCROLLBAR_SLOTS == 3, "SScrollBarTrack::FSlot numbers changed");
+
 	static_assert(TOP_SLOT_INDEX == 0, "SScrollBarTrack::FSlot order has changed");
 	Children.AddSlot(MoveTemp(FSlot::FSlotArguments(MakeUnique<FSlot>())[InArgs._TopSlot.Widget]));
+
 	static_assert(BOTTOM_SLOT_INDEX == 1, "SScrollBarTrack::FSlot order has changed");
-	Children.AddSlot(MoveTemp(FSlot::FSlotArguments(MakeUnique<FSlot>())[InArgs._BottomSlot.Widget]));
+	Children.AddSlot(MoveTemp(FSlot::FSlotArguments(MakeUnique<FSlot>())
+	[
+		SNew(SOverlay) // We need a parent widget to control the visibility
+		+ SOverlay::Slot()
+		[
+			InArgs._BottomSlot.Widget
+		]
+	]));
+
 	static_assert(THUMB_SLOT_INDEX == 2, "SScrollBarTrack::FSlot order has changed");
-	Children.AddSlot(MoveTemp(FSlot::FSlotArguments(MakeUnique<FSlot>())[InArgs._ThumbSlot.Widget]));
+	Children.AddSlot(MoveTemp(FSlot::FSlotArguments(MakeUnique<FSlot>())
+	[
+		SNew(SOverlay) // We need a parent widget to control the visibility
+		+ SOverlay::Slot()
+		[
+			InArgs._ThumbSlot.Widget
+		]
+	]));
+
+	// Ensure the visibilities are set as expected
+	InvalidateIsNeeded(!IsNeeded());
 }
 
 SScrollBarTrack::FTrackSizeInfo SScrollBarTrack::GetTrackSizeInfo(const FGeometry& InTrackGeometry) const
@@ -104,20 +125,24 @@ FChildren* SScrollBarTrack::GetChildren()
 
 void SScrollBarTrack::SetSizes(float InThumbOffsetFraction, float InThumbSizeFraction)
 {
-	OffsetFraction = InThumbOffsetFraction;
-	ThumbSizeFraction = InThumbSizeFraction;
-
 	// If you have no thumb, then it's effectively the size of the whole track
-	if (ThumbSizeFraction == 0.0f && !bIsAlwaysVisible)
+	if (InThumbSizeFraction == 0.0f && !bIsAlwaysVisible)
 	{
-		ThumbSizeFraction = 1.0f;
+		InThumbSizeFraction = 1.0f;
 	}
-	else if (ThumbSizeFraction > 1.0f && bIsAlwaysVisible)
+	else if (InThumbSizeFraction > 1.0f && bIsAlwaysVisible)
 	{
-		ThumbSizeFraction = 0.0f;
+		InThumbSizeFraction = 0.0f;
 	}
 
-	Invalidate(EInvalidateWidget::Layout);
+	if (OffsetFraction != InThumbOffsetFraction || ThumbSizeFraction != InThumbSizeFraction)
+	{
+		const bool bWasNeeded = IsNeeded();
+		OffsetFraction = InThumbOffsetFraction;
+		ThumbSizeFraction = InThumbSizeFraction;
+
+		InvalidateIsNeeded(bWasNeeded);
+	}
 }
 
 bool SScrollBarTrack::IsNeeded() const
@@ -151,7 +176,23 @@ void SScrollBarTrack::SetIsAlwaysVisible(bool InIsAlwaysVisible)
 {
 	if (bIsAlwaysVisible != InIsAlwaysVisible)
 	{
+		const bool bWasNeeded = IsNeeded();
 		bIsAlwaysVisible = InIsAlwaysVisible;
-		Invalidate(EInvalidateWidget::Layout);
+
+		// SetSizes is called because it can adjust the ThumbSizeFraction value
+		SetSizes(OffsetFraction, ThumbSizeFraction);
+		
+		InvalidateIsNeeded(bWasNeeded);
+	}
+}
+
+void SScrollBarTrack::InvalidateIsNeeded(bool bWasNeeded)
+{
+	Invalidate(EInvalidateWidget::Layout);
+	if (IsNeeded() != bWasNeeded)
+	{
+		const EVisibility NewVisibility = IsNeeded() ? EVisibility::SelfHitTestInvisible : EVisibility::Hidden;
+		Children[BOTTOM_SLOT_INDEX].GetWidget()->SetVisibility(NewVisibility);
+		Children[THUMB_SLOT_INDEX].GetWidget()->SetVisibility(NewVisibility);
 	}
 }

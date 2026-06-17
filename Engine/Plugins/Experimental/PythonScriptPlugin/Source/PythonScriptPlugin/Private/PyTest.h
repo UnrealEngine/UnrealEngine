@@ -91,6 +91,12 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
 	mutable bool BoolMutable = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TOptional<int32> OptionalInt;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TOptional<FString> OptionalString;
 };
 
 /**
@@ -221,6 +227,12 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Python|Internal")
 	bool BoolDefaultsOnly;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TOptional<int32> OptionalInt;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TOptional<FString> OptionalString;
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Python|Internal")
 	int32 FuncBlueprintImplementable(const int32 InValue) const;

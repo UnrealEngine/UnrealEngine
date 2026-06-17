@@ -80,7 +80,7 @@ void FTexture2DMipDataProvider_DDC::Init(const FTextureUpdateContext& Context, c
 			}
 			else
 			{
-				UE_LOG(LogTexture, Error, TEXT("Attempting to stream data in an unsupported cache format for mips [%d, %d) of %s."),
+				UE_LOGF(LogTexture, Error, "Attempting to stream data in an unsupported cache format for mips [%d, %d) of %ls.",
 					PendingFirstLODIdx, CurrentFirstLODIdx, *Context.Texture->GetPathName());
 			}
 
@@ -104,7 +104,7 @@ void FTexture2DMipDataProvider_DDC::Init(const FTextureUpdateContext& Context, c
 		}
 		else
 		{
-			UE_LOG(LogTexture, Error, TEXT("Attempting to stream data that has not been generated yet for mips [%d, %d) of %s."),
+			UE_LOGF(LogTexture, Error, "Attempting to stream data that has not been generated yet for mips [%d, %d) of %ls.",
 				PendingFirstLODIdx, CurrentFirstLODIdx, *Context.Texture->GetPathName());
 		}
 
@@ -194,7 +194,7 @@ int32 FTexture2DMipDataProvider_DDC::GetMips(
 	}
 	else
 	{
-		UE_LOG(LogTexture, Error, TEXT("Attempting to stream data that has not been generated yet for mips [%d, %d) of %s."),
+		UE_LOGF(LogTexture, Error, "Attempting to stream data that has not been generated yet for mips [%d, %d) of %ls.",
 			PendingFirstLODIdx, CurrentFirstLODIdx, *Context.Texture->GetPathName());
 	}
 

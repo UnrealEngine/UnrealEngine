@@ -10,10 +10,11 @@ public class Hotfix : ModuleRules
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		
         PrivateDependencyModuleNames.AddRange(
-			new string[] { 
+			new string[] {
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"AssetRegistry",
 				"MoviePlayerProxy",
 				"OnlineSubsystemUtils",
 				"Json",

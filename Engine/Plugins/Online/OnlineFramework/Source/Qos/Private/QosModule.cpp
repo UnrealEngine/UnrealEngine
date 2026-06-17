@@ -39,7 +39,7 @@ bool FQosModule::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& 
 		{
 			GetQosInterface()->BeginQosEvaluation(InWorld, nullptr, FSimpleDelegate::CreateLambda([this]()
 			{
-				UE_LOG(LogQos, Log, TEXT("ExecQosPingComplete!"));
+				UE_LOGF(LogQos, Log, "ExecQosPingComplete!");
 				GetQosInterface()->DumpRegionStats();
 			}));
 			bWasHandled = true;

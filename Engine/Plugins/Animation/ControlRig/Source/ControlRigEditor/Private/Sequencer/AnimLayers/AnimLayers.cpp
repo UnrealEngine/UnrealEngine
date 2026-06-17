@@ -15,6 +15,7 @@
 #include "Sequencer/ControlRigParameterTrackEditor.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
+#include "Sequencer/SaveScopedControlRigSelection.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Tracks/MovieScenePropertyTrack.h"
 #include "ILevelSequenceEditorToolkit.h"
@@ -48,7 +49,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimLayers)
 #define LOCTEXT_NAMESPACE "AnimLayers"
-
 
 bool FAnimLayerSelectionSet::MergeWithAnotherSelection(const FAnimLayerSelectionSet& Selection)
 {
@@ -356,18 +356,11 @@ ECheckBoxState UAnimLayer::GetKeyed() const
 	}
 	if (CurrentVal.IsSet())
 	{
-		if (State.bKeyed != CurrentVal.GetValue() && CurrentVal.GetValue() == ECheckBoxState::Checked)
-		{
-			SetSectionToKey();
-		}
 		State.bKeyed = CurrentVal.GetValue();
+		return CurrentVal.GetValue();
 	}
-	else
-	{
-		//has no sections and is base so it's keyed, else it's not
-		State.bKeyed = State.Type == EAnimLayerType::Base ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-	}
-	return State.bKeyed;
+	//has no sections and is base so it's keyed, else it's not
+	return State.Type == EAnimLayerType::Base ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 void UAnimLayer::SetSectionToKey() const
@@ -420,14 +413,24 @@ bool UAnimLayer::GetActive() const
 			{
 				if (SectionItem.Section.IsValid())
 				{
-					const bool bActive = SectionItem.Section.Get()->IsActive();
-					if (CurrentVal.IsSet() && CurrentVal.GetValue() != bActive)
+					if (UMovieSceneTrack* Track = Cast<UMovieSceneTrack>(SectionItem.Section.Get()->GetTypedOuter< UMovieSceneTrack>()))
 					{
-						SectionItem.Section.Get()->SetIsActive(CurrentVal.GetValue());
-					}
-					if (CurrentVal.IsSet() == false)
-					{
-						CurrentVal = bActive;
+						const bool bActive = !Track->IsRowEvalDisabled(SectionItem.Section->GetRowIndex());
+
+						//make sure other track rows match state, and if active the sections are active
+						if (CurrentVal.IsSet() && CurrentVal.GetValue() != bActive)
+						{
+							Track->SetRowEvalDisabled(!CurrentVal.GetValue(), SectionItem.Section->GetRowIndex());
+						}
+						//make sure section is active
+						if (bActive  && SectionItem.Section->IsActive() == false)
+						{
+							SectionItem.Section->SetIsActive(bActive);
+						}
+						if (CurrentVal.IsSet() == false)
+						{
+							CurrentVal = bActive;
+						}
 					}
 				}
 			}
@@ -438,6 +441,79 @@ bool UAnimLayer::GetActive() const
 		State.bActive = CurrentVal.GetValue();
 	}
 	return State.bActive;
+}
+
+void UAnimLayer::PostLoad()
+{
+	Super::PostLoad();
+
+	TWeakObjectPtr<UAnimLayer> WeakThis = this;
+
+	GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakThis, this]()
+		{
+			if (WeakThis.IsValid())
+			{
+				const bool bTrackRowDisabled = !WeakThis->State.bActive;
+				for (const TPair<TWeakObjectPtr<UObject>, FAnimLayerItem>& Pair : WeakThis->AnimLayerItems)
+				{
+					if (Pair.Key != nullptr)
+					{
+						for (const FAnimLayerSectionItem& SectionItem : Pair.Value.SectionItems)
+						{
+							if (SectionItem.Section.IsValid())
+							{
+								if (UMovieSceneTrack* Track = Cast<UMovieSceneTrack>(SectionItem.Section.Get()->GetTypedOuter< UMovieSceneTrack>()))
+								{ 
+									const int32 SectionRowIndex = SectionItem.Section->GetRowIndex();
+									bool bTrackModified = false;
+									if (Track->IsRowEvalDisabled(SectionItem.Section->GetRowIndex()) != bTrackRowDisabled)
+									{
+										bTrackModified = true;
+										Track->Modify();
+										Track->SetRowEvalDisabled(bTrackRowDisabled, SectionRowIndex);
+									}
+									//make sure all of the sections are active
+									const TArray<UMovieSceneSection*>& Sections = Track->GetAllSections();
+									if (Sections.Num() > 0)
+									{
+										TArray<UMovieSceneSection*> SectionsToDelete;
+										for (UMovieSceneSection* Section : Sections)
+										{
+											if (Section)
+											{
+												if (Section != SectionItem.Section.Get() && Section->GetRowIndex() == SectionRowIndex)
+												{
+													SectionsToDelete.Add(Section);
+												}
+												else if (Section->IsActive() != true)
+												{
+													if (Section->TryModify())
+													{
+														Section->SetIsActive(true);
+													}
+												}
+											}
+										}
+										if (SectionsToDelete.Num() > 0)
+										{
+											if (bTrackModified == false)
+											{
+												Track->Modify();
+											}
+											for (UMovieSceneSection* SectionToDelete : SectionsToDelete)
+											{
+												Track->RemoveSection(*SectionToDelete);
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	));
 }
 
 void UAnimLayer::SetActive(bool bInActive)
@@ -453,8 +529,77 @@ void UAnimLayer::SetActive(bool bInActive)
 			{
 				if (SectionItem.Section.IsValid())
 				{
-					SectionItem.Section->Modify();
-					SectionItem.Section.Get()->SetIsActive(State.bActive);
+					if (UMovieSceneTrack* Track = Cast<UMovieSceneTrack>(SectionItem.Section.Get()->GetTypedOuter< UMovieSceneTrack>()))
+					{
+						Track->Modify();
+						Track->SetRowEvalDisabled(!State.bActive, SectionItem.Section->GetRowIndex());
+						if (State.bActive)
+						{
+							//make sure to turn on, may be off from legacy
+							SectionItem.Section->Modify();
+							SectionItem.Section.Get()->SetIsActive(State.bActive);
+						}
+
+						if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
+						{
+							using namespace UE::Sequencer;
+							FOutlinerSelection& SelectedOutlinerItems = SequencerPtr->GetViewModel()->GetSelection()->Outliner;
+
+							FTrackRowModelStorageExtension* TrackRowModelStorage = SequencerPtr->GetViewModel()->GetRootModel()->CastDynamic<FTrackRowModelStorageExtension>();
+							check(TrackRowModelStorage);
+
+							const UControlRig* ControlRig = Cast<UControlRig>(Pair.Key.Get());
+							if (ControlRig)
+							{
+								if (UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(SectionItem.Section.Get()))
+								{
+									for (const TPair<FName, FAnimLayerPropertyAndChannels>& ControlName : SectionItem.AnimLayerSet.Names)
+									{
+										if (State.bActive && ControlRig->IsControlSelected(ControlName.Key) == false)
+										{
+											continue; //don't select it if not selected
+										}
+										FChannelMapInfo* pChannelIndex = CRSection->ControlChannelMap.Find(ControlName.Key);
+										if (pChannelIndex != nullptr)
+										{
+											if (pChannelIndex->ParentControlIndex == INDEX_NONE)
+											{
+												int32 CategoryIndex = CRSection->GetActiveCategoryIndex(ControlName.Key);
+												if (CategoryIndex != INDEX_NONE)
+												{
+													SequencerPtr->SelectByNthCategoryNode(CRSection, CategoryIndex, State.bActive);
+												}
+											}
+										}
+									}
+								}
+							}
+							if (State.bActive == false || ControlRig == nullptr) //if not a control rig we select the whole trackrow, always make sure to deselect it
+							{
+								const int32 RowIndex = SectionItem.Section->GetRowIndex();
+								if (TSharedPtr<FTrackRowModel> TrackRowModel = TrackRowModelStorage->FindModelForTrackRow(Track, RowIndex))
+								{
+									if (State.bActive)
+									{
+										if (ControlRig == nullptr && RowIndex != 0) //first deselect the 0th track row model which is the parent, yes this will deselect the actor but that is okay for now
+										{
+											if (TSharedPtr<FTrackRowModel> ParentTrackRwtModel = TrackRowModelStorage->FindModelForTrackRow(Track, 0))
+											{
+												SelectedOutlinerItems.Deselect(ParentTrackRwtModel);
+											}
+										}
+										SelectedOutlinerItems.Select(TrackRowModel);
+
+									}
+									else
+									{
+										SelectedOutlinerItems.Deselect(TrackRowModel);
+									}
+								}
+							}
+						}
+
+					}
 				}
 			}
 		}
@@ -603,74 +748,77 @@ void UAnimLayer::SetSelectedInList(const FAnimLayersScopedSelection& ScopedSelec
 	if (bIsSelectedInList != bInValue)
 	{
 		bIsSelectedInList = bInValue;
-		if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
+	}
+}
+
+void UAnimLayer::ApplyControlSelectionToSequencer(bool bSelect) const
+{
+	using namespace UE::Sequencer;
+
+	if (TSharedPtr<ISequencer> Sequencer = UAnimLayers::GetSequencerFromAsset())
+	{
+		for (const TPair<TWeakObjectPtr<UObject>, FAnimLayerItem>& Pair : AnimLayerItems)
 		{
-			using namespace UE::Sequencer;
-			FOutlinerSelection& SelectedOutlinerItems = SequencerPtr->GetViewModel()->GetSelection()->Outliner;
-
-			FTrackRowModelStorageExtension* TrackRowModelStorage = SequencerPtr->GetViewModel()->GetRootModel()->CastDynamic<FTrackRowModelStorageExtension>();
-			check(TrackRowModelStorage);
-			for (const TPair<TWeakObjectPtr<UObject>, FAnimLayerItem>& Pair : AnimLayerItems)
+			if (!Pair.Key.IsValid())
 			{
-				if (Pair.Key != nullptr)
+				continue;
+			}
+			
+			const UControlRig* ControlRig = Cast<UControlRig>(Pair.Key.Get());			
+			if (!ControlRig)
+			{
+				continue;
+			}
+			
+			for (const FAnimLayerSectionItem& SectionItem : Pair.Value.SectionItems)
+			{
+				if (!SectionItem.Section.IsValid())
 				{
-					for (const FAnimLayerSectionItem& SectionItem : Pair.Value.SectionItems)
-					{
-						if (SectionItem.Section.IsValid())
-						{
-							const UControlRig* ControlRig = Cast<UControlRig>(Pair.Key.Get());
-							if (ControlRig)
-							{
-								if (UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(SectionItem.Section.Get()))
-								{
-									for (const TPair<FName, FAnimLayerPropertyAndChannels>& ControlName : SectionItem.AnimLayerSet.Names)
-									{
-										if (bIsSelectedInList && ControlRig->IsControlSelected(ControlName.Key) == false)
-										{
-											continue; //don't select it if not selected
-										}
-										FChannelMapInfo* pChannelIndex = CRSection->ControlChannelMap.Find(ControlName.Key);
-										if (pChannelIndex != nullptr)
-										{
-											if (pChannelIndex->ParentControlIndex == INDEX_NONE)
-											{
-												int32 CategoryIndex = CRSection->GetActiveCategoryIndex(ControlName.Key);
-												if (CategoryIndex != INDEX_NONE)
-												{
-													SequencerPtr->SelectByNthCategoryNode(CRSection, CategoryIndex, bIsSelectedInList);
-												}
-											}
-										}
-									}
-								}
-							}
-							if (bIsSelectedInList == false || ControlRig == nullptr) //if not a control rig we select the whole trackrow, always make sure to deselect it
-							{
-								if (UMovieSceneTrack* Track = SectionItem.Section->GetTypedOuter<UMovieSceneTrack>())
-								{
-									const int32 RowIndex = SectionItem.Section->GetRowIndex();
-									if (TSharedPtr<FTrackRowModel> TrackRowModel = TrackRowModelStorage->FindModelForTrackRow(Track, RowIndex))
-									{
-										if (bIsSelectedInList)
-										{
-											if (ControlRig == nullptr && RowIndex != 0) //first deselect the 0th track row model which is the parent, yes this will deselect the actor but that is okay for now
-											{
-												if (TSharedPtr<FTrackRowModel> ParentTrackRwtModel = TrackRowModelStorage->FindModelForTrackRow(Track, 0))
-												{
-													SelectedOutlinerItems.Deselect(ParentTrackRwtModel);
-												}
-											}
-											SelectedOutlinerItems.Select(TrackRowModel);
+					continue;
+				}
 
-										}
-										else
-										{
-											SelectedOutlinerItems.Deselect(TrackRowModel);
-										}
-									}
-								}
-							}
-						}
+				UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(SectionItem.Section.Get());				
+				if (!CRSection)
+				{
+					continue;
+				}
+
+				UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(CRSection->GetTypedOuter<UMovieSceneTrack>());
+				if (!CRTrack)
+				{
+					continue;
+				}
+
+				for (const TPair<FName, FAnimLayerPropertyAndChannels>& ControlEntry : SectionItem.AnimLayerSet.Names)
+				{
+					const FName& ControlName = ControlEntry.Key;
+
+					// When selecting, only show currently selected controls.
+					// When deselecting, clear all, control selection may have changed since the last select pass.
+					if (bSelect && 
+						!ControlRig->IsControlSelected(ControlName))
+					{
+						continue;
+					}
+
+					// Only select sections to key
+					if (CRTrack->GetSectionToKey(ControlName) != CRSection)
+					{
+						continue;
+					}
+
+					// Only select root controls, SelectByNthCategoryNode selects children implicitly
+					FChannelMapInfo* ChannelMapInfo = CRSection->ControlChannelMap.Find(ControlName);
+					if (!ChannelMapInfo || 
+						ChannelMapInfo->ParentControlIndex != INDEX_NONE)
+					{
+						continue;
+					}
+
+					const int32 CategoryIndex = CRSection->GetActiveCategoryIndex(ControlName);
+					if (CategoryIndex != INDEX_NONE)
+					{
+						Sequencer->SelectByNthCategoryNode(CRSection, CategoryIndex, bSelect);
 					}
 				}
 			}
@@ -678,6 +826,62 @@ void UAnimLayer::SetSelectedInList(const FAnimLayersScopedSelection& ScopedSelec
 	}
 }
 
+bool UAnimLayer::HasSectionsInCurrentEditorSelection() const
+{
+	TArray<AActor*> SelectedActors;
+	USelection* EditorSelection = GEditor ? GEditor->GetSelectedActors() : nullptr;
+	if (EditorSelection)
+	{
+		EditorSelection->GetSelectedObjects<AActor>(SelectedActors);
+	}
+
+	for (const TPair<TWeakObjectPtr<UObject>, FAnimLayerItem>& LayerItem : AnimLayerItems)
+	{
+		if (!LayerItem.Key.IsValid())
+		{
+			continue;
+		}
+
+		for (const FAnimLayerSectionItem& SectionItem : LayerItem.Value.SectionItems)
+		{
+			UMovieSceneSection* Section = SectionItem.Section.Get();
+			if (!Section)
+			{
+				continue;
+			}
+
+			UMovieSceneControlRigParameterTrack* ControlRigParameterTrack = Section->GetTypedOuter<UMovieSceneControlRigParameterTrack>();
+			if (ControlRigParameterTrack)
+			{
+				const UControlRig* ControlRig = ControlRigParameterTrack->GetControlRig();
+				if (!ControlRig)
+				{
+					continue;
+				}
+
+				for (const TPair<FName, FAnimLayerPropertyAndChannels>& ControlName : SectionItem.AnimLayerSet.Names)
+				{
+					if (ControlRig->IsControlSelected(ControlName.Key))
+					{
+						return true;
+					}
+				}
+			}
+			else if (SectionItem.AnimLayerSet.BoundObject.IsValid())
+			{
+				if (AActor* OuterActor = SectionItem.AnimLayerSet.BoundObject->GetTypedOuter<AActor>())
+				{
+					if (SelectedActors.Contains(OuterActor))
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+
+	return false;
+}
 bool UAnimLayer::RemoveAnimLayerItem(UObject* InObject)
 {
 	if (FAnimLayerItem* Item =  AnimLayerItems.Find(InObject))
@@ -793,6 +997,39 @@ bool UAnimLayer::RemoveSelectedInSequencer()
 	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemRemoved);
 	return true;
 
+}
+
+void UAnimLayer::SelectWeightChannel(bool bClearSelection)
+{
+	TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset();
+	if (!SequencerPtr)
+	{
+		return;
+	}
+	if (bClearSelection)
+	{
+		SequencerPtr->EmptySelection();
+	}
+	const TArray<FName> WeightChannelNames = { FName("Weight") };
+	for (const TPair<TWeakObjectPtr<UObject>, FAnimLayerItem>& Pair : AnimLayerItems)
+	{
+		if (!Pair.Key.IsValid())
+		{
+			continue;
+		}
+		for (const FAnimLayerSectionItem& SectionItem : Pair.Value.SectionItems)
+		{
+			if (!SectionItem.Section.IsValid())
+			{
+				continue;
+			}
+			UMovieSceneSection* Section = SectionItem.Section.Get();
+			if (Cast<UMovieSceneControlRigParameterSection>(Section) || Cast<UMovieScene3DTransformSection>(Section))
+			{
+				SequencerPtr->SelectByChannels(Section, WeightChannelNames, false, true);
+			}
+		}
+	}
 }
 
 void UAnimLayer::GetAnimLayerObjects(FAnimLayerObjects& InLayerObjects) const
@@ -1276,9 +1513,10 @@ void UAnimLayerWeightProxy::PostEditChangeChainProperty(struct FPropertyChangedC
 	if (UAnimLayer* AnimLayer = GetTypedOuter<UAnimLayer>())
 	{
 		if (PropertyChangedEvent.Property && (
-			PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet ||
-			PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive ||
-			PropertyChangedEvent.ChangeType == EPropertyChangeType::Unspecified)
+			(PropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet) ||
+			(PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) ||
+			(PropertyChangedEvent.ChangeType & EPropertyChangeType::ResetToDefault) ||
+			(PropertyChangedEvent.ChangeType & EPropertyChangeType::Unspecified))
 			)
 		{
 			//set values
@@ -1447,9 +1685,143 @@ UAnimLayers::UAnimLayers(class FObjectInitializer const& ObjectInitializer)
 #if WITH_EDITOR
 void UAnimLayers::PostEditUndo()
 {
+	Super::PostEditUndo();
+	SetAnimLayerIndices(false /*bResetSectionOrders*/);
+	TMap<UMovieSceneTrack*, TArray<TPair<UAnimLayer*, UMovieSceneSection*>>> TracksAndOrderedSections;
+	GetTracksAndSections(TracksAndOrderedSections);
+	SetTrackRowForSections(TracksAndOrderedSections);
 	AnimLayerListChangedBroadcast();
 }
 #endif
+
+void UAnimLayers::PostLoad()
+{
+	Super::PostLoad();
+	SetAnimLayerIndices(false /*bResetSectionOrders*/);
+	TMap<UMovieSceneTrack*, TArray<TPair<UAnimLayer*, UMovieSceneSection*>>> TracksAndOrderedSections;
+	GetTracksAndSections(TracksAndOrderedSections);
+	SetTrackRowForSections(TracksAndOrderedSections);
+}
+
+void UAnimLayers::GetTracksAndSections(TMap<UMovieSceneTrack*, TArray<TPair<UAnimLayer*, UMovieSceneSection*>>>& OutTracksAndOrderedSections)
+{
+	for (UAnimLayer* AnimLayer : AnimLayers)
+	{
+		if (AnimLayer == nullptr)
+		{
+			continue;
+		}
+		for (const TPair<TWeakObjectPtr<UObject>, FAnimLayerItem>& Pair : AnimLayer->AnimLayerItems)
+		{
+			if (Pair.Key != nullptr)
+			{
+				for (const FAnimLayerSectionItem& SectionItem : Pair.Value.SectionItems)
+				{
+					if (SectionItem.Section.IsValid())
+					{
+						if (UMovieSceneTrack* Track = SectionItem.Section->GetTypedOuter<UMovieSceneTrack>())
+						{
+							TArray<TPair<UAnimLayer*, UMovieSceneSection*>>& TrackSections = OutTracksAndOrderedSections.FindOrAdd(Track);
+							TPair<UAnimLayer*, UMovieSceneSection*> NameSection;
+							NameSection.Key = AnimLayer;
+							NameSection.Value = SectionItem.Section.Get();
+							TrackSections.Add(NameSection);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+void UAnimLayers::SetTrackRowForSections(const TMap<UMovieSceneTrack*, TArray<TPair<UAnimLayer*, UMovieSceneSection*>>>& TracksAndOrderedSections)
+{
+	for (const TPair<UMovieSceneTrack*, TArray<TPair<UAnimLayer*, UMovieSceneSection*>>>& TrackSections : TracksAndOrderedSections)
+	{
+		if (UMovieSceneTrack* Track = TrackSections.Key)
+		{
+			UMovieSceneNameableTrack* NameableTrack = Cast<UMovieSceneNameableTrack>(Track);
+			int32 Index = 0;
+			for (const TPair<UAnimLayer*, UMovieSceneSection*>& Pair : TrackSections.Value)
+			{
+				Pair.Value->SetOverlapPriority(Index);
+				Pair.Value->SetRowIndex(Index);
+				if (NameableTrack)
+				{
+					NameableTrack->SetTrackRowDisplayName(Pair.Key->GetName(), Index);
+				}
+				Track->SetRowEvalDisabled(!Pair.Key->State.bActive, Index);
+				++Index;
+			}
+			Track->UpdateEasing();
+		}
+	}
+}
+
+
+void UAnimLayers::SetAnimLayerIndices(bool bResetSectionOrders)
+{
+	for (int32 Index = 0; Index < AnimLayers.Num(); ++Index)
+	{
+		if (UAnimLayer* AnimLayer = AnimLayers[Index].Get())
+		{
+			AnimLayer->Modify();
+			AnimLayer->LayerIndex = Index;
+		}
+	}
+	if (bResetSectionOrders)
+	{
+		//go through and cache out the sections in order, we need to do this since there may be missing sections
+		//since every layer doesn't contain every section 
+		
+		TMap<UMovieSceneTrack*, TArray<TPair<UAnimLayer*,UMovieSceneSection*>>> TracksAndOrderedSections;
+		GetTracksAndSections(TracksAndOrderedSections);
+		//now go through and set up tracks
+		TArray<UMovieSceneSection*> Sections;
+		int32 Index = 0;
+		for (TPair<UMovieSceneTrack*, TArray<TPair<UAnimLayer*, UMovieSceneSection*>>>& TrackSections : TracksAndOrderedSections)
+		{
+			if (UMovieSceneTrack* Track = TrackSections.Key)
+			{
+				Track->Modify();
+				UMovieSceneNameableTrack* NameableTrack = Cast<UMovieSceneNameableTrack>(Track);
+				
+				Sections.SetNum(TrackSections.Value.Num());
+				Index = 0;
+				for (TPair<UAnimLayer*, UMovieSceneSection*>& Pair : TrackSections.Value)
+				{
+					Sections[Index++] = Pair.Value;
+				}
+				MovieSceneHelpers::ResetSectionOrder(Track, Sections);
+			}
+		}
+		SetTrackRowForSections(TracksAndOrderedSections);
+	}
+}
+
+bool UAnimLayers::ReorderAnimLayers(ISequencer* SequencerPtr, int32 OriginalIndex, int32 NewIndex)
+{
+	//can't move over  or move base index
+	if (NewIndex == 0 || OriginalIndex == 0 || SequencerPtr == nullptr)
+	{
+		return false;
+	}
+	if(OriginalIndex != NewIndex && AnimLayers.IsValidIndex(OriginalIndex) && AnimLayers.IsValidIndex(NewIndex))
+	{ 
+		const FScopedTransaction Transaction(LOCTEXT("ReorderLayers_Transaction", "Reorder Layers"), !GIsTransacting);
+		Modify();
+		UAnimLayer* AnimLayer = AnimLayers[OriginalIndex];
+		AnimLayers.RemoveAt(OriginalIndex);
+		AnimLayers.Insert(AnimLayer, NewIndex);
+		//reset layer indices need to go through and set every
+		SetAnimLayerIndices(true /*bResetSectionOrders*/);
+		SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemRemoved);
+		AnimLayerListChangedBroadcast();
+		return true;
+	}
+	return false;
+}
+
 
 TSharedPtr<ISequencer> UAnimLayers::GetSequencerFromAsset()
 {
@@ -1464,8 +1836,9 @@ void UAnimLayers::AddBaseLayer()
 {
 	UAnimLayer* AnimLayer = NewObject<UAnimLayer>(this, TEXT("BaseLayer"), RF_Transactional);
 	AnimLayer->State.Type = EAnimLayerType::Base;
-	AnimLayer->State.bKeyed = ECheckBoxState::Checked;
+	AnimLayer->SetKeyed();
 	AnimLayers.Add(AnimLayer);
+	SetAnimLayerIndices(false /*bResetSectionOrders*/);
 }
 
 bool UAnimLayers::HasAnimLayers(ISequencer* InSequencer)
@@ -1566,6 +1939,7 @@ bool UAnimLayers::DeleteAnimLayer(ISequencer* SequencerPtr, int32 Index)
 		{
 			BaseAnimLayer->SetKeyed();
 		}
+		SetAnimLayerIndices(false /*bResetSectionOrders*/);
 		AnimLayerListChangedBroadcast();
 	}
 	else
@@ -2106,7 +2480,7 @@ int32 UAnimLayers::DuplicateAnimLayer(ISequencer* SequencerPtr, int32 Index)
 		{
 			if (ExistingAnimLayer->AnimLayerItems.Num() == 0)
 			{
-				UE_LOG(LogControlRig, Error, TEXT("Anim Layers: Can not duplicate empty layer"));
+				UE_LOGF(LogControlRig, Error, "Anim Layers: Can not duplicate empty layer");
 				return INDEX_NONE;
 			}
 			TRangeBound<FFrameNumber> OpenBound;
@@ -2219,6 +2593,7 @@ int32 UAnimLayers::DuplicateAnimLayer(ISequencer* SequencerPtr, int32 Index)
 		}
 	}
 	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+	SetAnimLayerIndices(false /*bResetSectionOrders*/);
 	return NewIndex;
 }
 
@@ -2384,7 +2759,7 @@ bool UAnimLayers::SetKeyValueOrPassthrough(ISequencer* InSequencer, int32 InInde
 									{
 										if (BaseFloatChannels.Num() > 0 && CRSection->GetControlRig())
 										{
-											//passthrough and base is seperate case we call edit mode function since it does lots of special case stuff
+											//passthrough and base is separate case we call edit mode function since it does lots of special case stuff
 											//need to make sure the base section is section to key and then set it back if not
 											if (bJustValue == false && AnimLayer->GetType() == EAnimLayerType::Base)
 											{
@@ -2449,7 +2824,7 @@ bool UAnimLayers::SetKeyValueOrPassthrough(ISequencer* InSequencer, int32 InInde
 										{
 											if (CRSection->GetControlRig() == ControlPair.Key)
 											{
-												//passthrough and base is seperate case we call edit mode function since it does lots of special case stuff
+												//passthrough and base is separate case we call edit mode function since it does lots of special case stuff
 												//need to make sure the base section is section to key and then set it back if not
 												if (bJustValue == false && AnimLayer->GetType() == EAnimLayerType::Base)
 												{
@@ -2536,8 +2911,6 @@ bool UAnimLayers::SetKeyValueOrPassthrough(ISequencer* InSequencer, int32 InInde
 	return true;
 }
 
-
-
 bool UAnimLayers::MergeAnimLayers(TSharedPtr<ISequencer>& InSequencerPtr, const TArray<int32>& Indices, const FMergeAnimLayerSettings* InSettings)
 {
 	using namespace UE::AIE;
@@ -2546,7 +2919,11 @@ bool UAnimLayers::MergeAnimLayers(TSharedPtr<ISequencer>& InSequencerPtr, const 
 	{
 		return false;
 	}
+
+	const UE::ControlRig::FSaveScopedControlRigSelection SaveScopedControlRigSelection(InSequencerPtr);
+
 	ISequencer* InSequencer = InSequencerPtr.Get();
+
 	TArray<UAnimLayer*> LayersToMerge;
 	const FFrameNumber Min = TNumericLimits<FFrameNumber>::Lowest();
 	const FFrameNumber Max = TNumericLimits<FFrameNumber>::Max();
@@ -2579,6 +2956,8 @@ bool UAnimLayers::MergeAnimLayers(TSharedPtr<ISequencer>& InSequencerPtr, const 
 	{
 		return false;
 	}
+	const FAnimLayersScopedSelection ScopedSelection(*this);
+
 	Modify();
 	//set up Increment if we are baking increments
 	const int32* Increment = (InSettings && InSettings->BakingKeySettings == EBakingKeySettings::AllFrames) ? &InSettings->FrameIncrement : nullptr;
@@ -2721,7 +3100,8 @@ bool UAnimLayers::MergeAnimLayers(TSharedPtr<ISequencer>& InSequencerPtr, const 
 	{
 		SetUpBaseLayerSections(); //if it is the base reset it
 	}
-	
+	SetAnimLayerIndices(false /*bResetSectionOrders*/);
+
 	InSequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 	return true;
 }
@@ -2813,6 +3193,7 @@ int32 UAnimLayers::AddAnimLayerFromSelection(ISequencer* SequencerPtr)
 			AnimLayer->State.Weight = 1.0;
 			AnimLayer->State.Type = (EAnimLayerType::Additive);
 			int32 Index = AnimLayers.Add(AnimLayer);
+			SetAnimLayerIndices(false /*bResetSectionOrders*/);
 			AnimLayerListChangedBroadcast();
 
 			return Index;
@@ -2913,11 +3294,12 @@ int32 UAnimLayers::AddAnimLayerFromSelection(ISequencer* SequencerPtr)
 			AnimLayer->SetKeyed();
 			SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 
-			NewIndex = Index;;
+			NewIndex = Index;
+			SetAnimLayerIndices(false /*bResetSectionOrders*/);
 			AnimLayerListChangedBroadcast();
 		}
 	}
-	//may need to reselect controls here
+
 	for (FControlRigAndControlsAndTrack& CRControls : SelectedCRs)
 	{
 		for (const FName& Control : CRControls.Controls)
@@ -2928,6 +3310,7 @@ int32 UAnimLayers::AddAnimLayerFromSelection(ISequencer* SequencerPtr)
 			}
 		}
 	}
+
 	return NewIndex;
 }
 
@@ -3019,6 +3402,44 @@ void UAnimLayers::SetUpBaseLayerSections()
 					}
 				}
 			}
+
+			// Track controls in the base layer for any control present in the absolute section
+			// but not covered by any non-base layer — so the base layer is visible for those controls.
+			for (TTuple<TWeakObjectPtr<UObject>, FAnimLayerItem>& Item : BaseAnimLayer->AnimLayerItems)
+			{
+				if (!Item.Key.IsValid() || 
+					!Item.Key->IsA<UControlRig>())
+				{
+					continue;
+				}
+
+				for (FAnimLayerSectionItem& BaseSectionItem : Item.Value.SectionItems)
+				{
+					if (!BaseSectionItem.Section.IsValid())
+					{
+						continue;
+					}
+					
+					UMovieSceneControlRigParameterSection* AbsSection = Cast<UMovieSceneControlRigParameterSection>(BaseSectionItem.Section.Get());
+					if (!AbsSection)
+					{
+						continue;
+					}
+
+					for (const TPair<FName, FChannelMapInfo>& ChannelPair : AbsSection->ControlChannelMap)
+					{
+						if (!BaseSectionItem.AnimLayerSet.Names.Contains(ChannelPair.Key))
+						{
+							FAnimLayerPropertyAndChannels Channels;
+							Channels.Name = ChannelPair.Key;
+							Channels.Channels = (uint32)EControlRigContextChannelToKey::AllTransform;
+
+							BaseSectionItem.AnimLayerSet.Names.Add(ChannelPair.Key, Channels);
+						}
+					}
+				}
+			}
+
 			//set the name will set it on all base sections
 			FText LayerText = BaseAnimLayer->State.Name;
 			BaseAnimLayer->SetName(LayerText);
@@ -3107,12 +3528,13 @@ void UAnimLayers::SetUpControlRigSection(UMovieSceneControlRigParameterSection* 
 		{
 			ParameterSection->Modify();
 			ParameterSection->FillControlNameMask(false);
+			constexpr bool bReconstructChannelProxy = false;
 
 			TArray<FRigControlElement*> Controls;
 			ControlRig->GetControlsInOrder(Controls);
 			for (const FName& RigName : ControlNames)
 			{
-				ParameterSection->SetControlNameMask(RigName, true);
+				ParameterSection->SetControlNameMask(RigName, true, bReconstructChannelProxy);
 			}
 			ParameterSection->CacheChannelProxy();
 		}
@@ -3210,11 +3632,13 @@ TArray<TPair<FFrameNumber, double>>& PercentageDifferences)
 	}
 }
 
-template<typename ChannelType>
+template<typename ChannelType, typename ValueType>
 void AdjustmentBlend(UMovieSceneSection* Section, TArrayView<ChannelType*>& BaseChannels, 
 	TArrayView<ChannelType*>& LayerChannels,ISequencer* InSequencer)
 {
 	using namespace UE::AIE;
+	using namespace UE::MovieScene;
+
 	if (BaseChannels.Num() != LayerChannels.Num())
 	{
 		return;
@@ -3247,7 +3671,8 @@ void AdjustmentBlend(UMovieSceneSection* Section, TArrayView<ChannelType*>& Base
 				const double ValueDelta = (TotalPoseLayerChange / 100.0) * TimeValue.Value;
 				const double CurrentValue = (KeyInterval.EndValue > KeyInterval.StartValue) ?
 					PreviousValue + ValueDelta : PreviousValue - ValueDelta;
-				AddKeyToChannel(LayerChannel, DefaultInterpolation, TimeValue.Key, CurrentValue);
+				ValueType ValueTypeValue(CurrentValue);
+				AddKeyToChannel(LayerChannel, TimeValue.Key, ValueTypeValue, DefaultInterpolation);
 				PreviousValue = CurrentValue;
 			}
 		}
@@ -3504,7 +3929,7 @@ bool ControlTypeValidForAdjustment(const FRigControlElement* ControlElement)
 	return false;
 }
 
-void AdjustmentBlendWorldSpace(ISequencer* Sequencer,  FAnimLayerItem& BaseAnimLayerItem,  FAnimLayerItem& AnimLayerItem)
+void AdjustmentBlendWorldSpace(ISequencer* Sequencer,  TArray<FAnimLayerItem*>& LayersToMute,  FAnimLayerItem& AnimLayerItem)
 {
 	if (!Sequencer)
 	{
@@ -3531,56 +3956,45 @@ void AdjustmentBlendWorldSpace(ISequencer* Sequencer,  FAnimLayerItem& BaseAnimL
 
 	GetEvaluatingItemsFromLayer(AnimLayerItem, CurrentFrameTimes.NumFrames, EvaluatingActors, EvaluatingControlRigs);
 
-	//make copy and get times
-	TSet<FFrameNumber> Frames;
+	//set up Base to evaluate from current
 	for (const FActorAndWorldTransforms& ActorAndWorld : EvaluatingActors)
 	{
 		FActorAndWorldTransforms Copy;
 		ActorAndWorld.MakeCopy(Copy);
 		BaseEvaluatingActors.Add(ActorAndWorld);
-		if (UMovieSceneSection* Section = GetSectionFromAnimLayerItem(AnimLayerItem, nullptr))
-		{
-			TArrayView<FMovieSceneDoubleChannel*> LayerDoubleChannels = Section->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
-			for (FMovieSceneDoubleChannel* Channel : LayerDoubleChannels)
-			{
-				GetFrames(Channel, Frames);
-			}
-		}
 	}
 	for (const TPair< UControlRig*, FControlRigAndWorldTransforms>& ControlRigAndWorld : EvaluatingControlRigs)
 	{
 		FControlRigAndWorldTransforms Copy;
 		ControlRigAndWorld.Value.MakeCopy(Copy);
 		BaseEvaluatingControlRigs.Add(ControlRigAndWorld.Key, Copy);
-
-		if (UMovieSceneSection* Section = GetSectionFromAnimLayerItem(AnimLayerItem, ControlRigAndWorld.Key))
-		{
-			TArrayView<FMovieSceneFloatChannel*> LayerFloatChannels = Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
-			for (FMovieSceneFloatChannel* Channel : LayerFloatChannels)
-			{
-				GetFrames(Channel, Frames);
-			}
-		}
 	}
+	
 	//get base world space for every frame
 	AnimLayerItem.SetSectionsActive(false);
+	for (FAnimLayerItem* MuteLayerItem : LayersToMute)
+	{
+		if (MuteLayerItem)
+		{
+			MuteLayerItem->SetSectionsActive(false);
+		}
+	}
 	FEvalHelpers::CalculateWorldTransforms(World, Sequencer, CurrentFrameTimes,
 		CurrentFrameTimes.GetFullIndexArray(), BaseEvaluatingActors, BaseEvaluatingControlRigs);
 	//get the values from the additive, just from it's frames...
-	TArray<FFrameNumber> FrameArray = Frames.Array();
-	FrameArray.Sort([](const FFrameNumber& A, const FFrameNumber& B) {
-		return A < B;
-		});
 	TArray<int32> AdditiveKeyIndices;
-	for (int32 Index = 0; Index < FrameArray.Num(); ++Index)
+	AdditiveKeyIndices.SetNum(2);
+	AdditiveKeyIndices[0] = 0;
+	AdditiveKeyIndices[1] = CurrentFrameTimes.NumFrames - 1;
+
+	AnimLayerItem.SetSectionsActive(true);
+	for (FAnimLayerItem* UnMuteLayerItem : LayersToMute)
 	{
-		int32 NewIndex = CurrentFrameTimes.CalculateIndex(FrameArray[Index]);
-		if (NewIndex != INDEX_NONE)
+		if (UnMuteLayerItem)
 		{
-			AdditiveKeyIndices.Add(NewIndex);
+			UnMuteLayerItem->SetSectionsActive(true);
 		}
 	}
-	AnimLayerItem.SetSectionsActive(true);
 	FEvalHelpers::CalculateWorldTransforms(World, Sequencer, CurrentFrameTimes,
 		CurrentFrameTimes.GetFullIndexArray(),
 		EvaluatingActors, EvaluatingControlRigs);
@@ -3753,12 +4167,27 @@ bool UAnimLayers::AdjustmentBlendLayers(ISequencer* InSequencer, int32 LayerInde
 	{
 		return false;
 	}
+	TArray<FAnimLayerItem*> OtherActiveLayers;
+	for (int32 Index = 0; Index < AnimLayers.Num(); ++Index)
+	{
+		if (Index != 0 && Index != LayerIndex && AnimLayers[Index] != nullptr && AnimLayers[Index]->State.bActive)
+		{
+			for (TPair<TWeakObjectPtr<UObject>, FAnimLayerItem>& Pair : AnimLayers[Index]->AnimLayerItems)
+			{
+				if (Pair.Key != nullptr)
+				{
+					OtherActiveLayers.Add(&Pair.Value);
+				}
+			}
+		}
+	}
 	UAnimLayer* BaseLayer = AnimLayers[0];
 	UAnimLayer* AnimLayer = AnimLayers[LayerIndex];
 	const FFrameNumber Min = TNumericLimits<FFrameNumber>::Lowest();
 	const FFrameNumber Max = TNumericLimits<FFrameNumber>::Max();
 	TRange<FFrameNumber> Range(Min, Max);
 	FScopedTransaction Transaction(LOCTEXT("AdjustmentBlendLayer", "Adjustment Blend layer"), !GIsTransacting);
+	const FAnimLayersScopedSelection ScopedSelection(*this);
 
 	Modify();
 	AnimLayer->Modify();
@@ -3772,7 +4201,7 @@ bool UAnimLayers::AdjustmentBlendLayers(ISequencer* InSequencer, int32 LayerInde
 			{
 				if (FAnimLayerItem* BaseLayerItem = BaseLayer->AnimLayerItems.Find(Pair.Key))
 				{
-					AdjustmentBlendWorldSpace(InSequencer, *BaseLayerItem, Pair.Value);
+					AdjustmentBlendWorldSpace(InSequencer, OtherActiveLayers, Pair.Value);
 				}
 			}
 			else
@@ -3800,11 +4229,11 @@ bool UAnimLayers::AdjustmentBlendLayers(ISequencer* InSequencer, int32 LayerInde
 
 								if (BaseDoubleChannels.Num() > 0)
 								{
-									AdjustmentBlend<FMovieSceneDoubleChannel>(SectionItem.Section.Get(), BaseDoubleChannels, LayerDoubleChannels, InSequencer);
+									AdjustmentBlend<FMovieSceneDoubleChannel, FMovieSceneDoubleValue>(SectionItem.Section.Get(), BaseDoubleChannels, LayerDoubleChannels, InSequencer);
 								}
 								else if (BaseFloatChannels.Num() > 0)
 								{
-									AdjustmentBlend<FMovieSceneFloatChannel>(SectionItem.Section.Get(), BaseFloatChannels, LayerFloatChannels, InSequencer);
+									AdjustmentBlend<FMovieSceneFloatChannel, FMovieSceneFloatValue>(SectionItem.Section.Get(), BaseFloatChannels, LayerFloatChannels, InSequencer);
 								}
 							}
 						}
@@ -3813,10 +4242,11 @@ bool UAnimLayers::AdjustmentBlendLayers(ISequencer* InSequencer, int32 LayerInde
 			}
 		}
 	}
-
+	SetAnimLayerIndices(false /*bResetSectionOrders*/);
 	InSequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 	return true;
 }
 #undef LOCTEXT_NAMESPACE
+
 
 

@@ -34,6 +34,7 @@
 #include "DefaultPluginWizardDefinition.h"
 #include "PropertyEditorModule.h"
 #include "IDetailsView.h"
+#include "NewPluginPythonOptionsData.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "SourceCodeNavigation.h"
@@ -80,6 +81,9 @@ void SNewPluginWizard::Construct(const FArguments& Args, TSharedPtr<SDockTab> In
 		DetailsViewArgs.bHideSelectionTip = true;
 	}
 	TSharedPtr<IDetailsView> DescriptorDetailView = EditModule.CreateDetailView(DetailsViewArgs);
+	
+	PythonOptionsData = NewObject<UNewPluginPythonOptionsData>();
+	TSharedPtr<IDetailsView> PythonOptionsDetailView = EditModule.CreateDetailView(DetailsViewArgs);
 
 	if ( !PluginWizardDefinition.IsValid() )
 	{
@@ -176,6 +180,27 @@ void SNewPluginWizard::Construct(const FArguments& Args, TSharedPtr<SDockTab> In
 		.Padding(PaddingAmount)
 		[
 			DescriptorDetailView.ToSharedRef()
+		];
+	}
+
+	// Add the python options data object if it exists
+	if (PythonOptionsData.IsValid() && PythonOptionsDetailView.IsValid())
+	{
+		PythonOptionsDetailView->SetObject(PythonOptionsData.Get());
+
+		MainContent->AddSlot()
+		.AutoHeight()
+		.Padding(PaddingAmount)
+		[
+			SNew(SBox)
+			.Visibility_Lambda([this]()
+			{
+				FPluginTemplateDescription* Template = PluginWizardDefinition->GetSelectedTemplate().Get();
+				return ((Template != nullptr) && !Template->PostCreatePythonScriptPath.IsEmpty()) ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			[
+				PythonOptionsDetailView.ToSharedRef()
+			]
 		];
 	}
 
@@ -575,7 +600,7 @@ void SNewPluginWizard::ValidateFullPluginPath()
 
 	// Check for issues with name. Fail silently if text is empty
 	FText PluginNameError;
-	bIsPluginNameValid = !GetCurrentPluginName().IsEmpty() && FPluginUtils::ValidateNewPluginNameAndLocation(GetCurrentPluginName().ToString(), PluginFolderPath, &PluginNameError);
+	bIsPluginNameValid = !GetCurrentPluginName().IsEmpty() && FPluginUtils::ValidateNewPluginNameAndLocation(GetExpandedPluginName(), PluginFolderPath, &PluginNameError);
 	FilePathBlock->SetNameError(PluginNameError);
 }
 
@@ -592,6 +617,25 @@ FText SNewPluginWizard::GetPluginDestinationPath() const
 FText SNewPluginWizard::GetCurrentPluginName() const
 {
 	return PluginNameText;
+}
+
+FString SNewPluginWizard::GetExpandedPluginName() const
+{
+	TSharedPtr<FPluginTemplateDescription> Template = PluginWizardDefinition->GetSelectedTemplate();
+	if (Template.IsValid())
+	{
+		TArray<FString> UPluginFiles;
+		IFileManager::Get().FindFiles(UPluginFiles, *Template->OnDiskPath, TEXT("*.uplugin"));
+		for (FString File : UPluginFiles)
+		{
+			File.RemoveFromEnd(TEXT(".uplugin"));
+			if (File.Contains(TEXT("PLUGIN_NAME")))
+			{
+				return File.Replace(TEXT("PLUGIN_NAME"), *GetCurrentPluginName().ToString(), ESearchCase::CaseSensitive);
+			}
+		}
+	}
+	return GetCurrentPluginName().ToString();
 }
 
 ECheckBoxState SNewPluginWizard::IsEnginePlugin() const
@@ -640,21 +684,7 @@ FReply SNewPluginWizard::OnCreatePluginClicked()
 		return FReply::Unhandled();
 	}
 
-	FString PluginName;
-	TArray<FString> UPluginFiles;
-	IFileManager::Get().FindFiles(UPluginFiles, *Template->OnDiskPath, TEXT("*.uplugin"));
-	for (FString& File : UPluginFiles)
-	{
-		File.RemoveFromEnd(TEXT(".uplugin"));
-		if (File.Contains(TEXT("PLUGIN_NAME")))
-		{
-			PluginName = File.Replace(TEXT("PLUGIN_NAME"), *GetCurrentPluginName().ToString(), ESearchCase::CaseSensitive);
-		}
-	}
-	if (PluginName.IsEmpty())
-	{
-		PluginName = GetCurrentPluginName().ToString();
-	}
+	FString PluginName = GetExpandedPluginName();
 	const bool bHasModules = PluginWizardDefinition->HasModules();
 	
 	FPluginUtils::FNewPluginParamsWithDescriptor CreationParams;
@@ -679,6 +709,14 @@ FReply SNewPluginWizard::OnCreatePluginClicked()
 		CreationParams.Descriptor.CreatedByURL = DescriptorData->CreatedByURL;
 		CreationParams.Descriptor.Description = DescriptorData->Description;
 		CreationParams.Descriptor.bIsBetaVersion = DescriptorData->bIsBetaVersion;
+	}
+	
+	CreationParams.PostCreatePythonScriptPath = Template->PostCreatePythonScriptPath;
+	CreationParams.PostCreatePythonScriptArguments = Template->PostCreatePythonScriptArguments;
+	
+	if (PythonOptionsData.IsValid())
+	{
+		CreationParams.PostCreatePythonScriptAdditionalArguments = PythonOptionsData->AdditionalArguments;
 	}
 
 	FText FailReason;

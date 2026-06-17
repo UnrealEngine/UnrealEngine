@@ -9,7 +9,7 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "HAL/FileManager.h"
-#include "HAL/LowLevelMemTracker.h"
+#include "HAL/LowLevelMemTracker.h" 
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Runnable.h"
@@ -80,9 +80,9 @@ enum class EAilments
 #endif
 
 #if IAS_HAS_WRITE_COMMIT_THRESHOLD
-	int32 GetWriteCommitThreshold();
+	int32 GetWriteCommitThreshold(FStringView);
 #else
-	static int32 GetWriteCommitThreshold()
+	static int32 GetWriteCommitThreshold(FStringView)
 	{
 		return 0;
 	}
@@ -157,7 +157,7 @@ FMemCache::FMemCache(uint32 InMaxSize)
 ////////////////////////////////////////////////////////////////////////////////
 uint32 FMemCache::GetDemand() const
 {
-	return (GetUsed() * 100) / MaxSize;
+	return MaxSize > 0 ? (GetUsed() * 100) / MaxSize : 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -237,7 +237,7 @@ bool FMemCache::Evict(uint64 Key, bool bAlways)
 ////////////////////////////////////////////////////////////////////////////////
 void FMemCache::Drop()
 {
-	UE_LOG(LogIas, Display, TEXT("Dropping FMemCache"));
+	UE_LOGF(LogIas, Display, "Dropping FMemCache");
 
 	Items.Empty();
 	UsedSize = 0;
@@ -425,7 +425,7 @@ bool FDiskPhrase::Add(uint64 Key, FIoBuffer&& Data, uint32 PartialBias)
 class FDiskJournal
 {
 public:
-							FDiskJournal(FStringView InRootPath, uint32 InMaxSize, uint32 MagicSeed=0);
+							FDiskJournal(FStringView InRootPath, uint32 InMaxSize, uint32 MagicSeed = 0);
 	uint32					GetAilments() const;
 	void					Drop();
 	int32					Flush();
@@ -435,12 +435,17 @@ public:
 	uint32					GetCursor() const	{ return Cursor; }
 	uint32					GetMarker() const	{ return Marker; }
 
+	bool					DoesMagicSeedMatch(uint32 MagicSeed) const;
+
 private:
 	friend int32			LoadCache(FDiskCache&);
 	uint32					GetMagic() const { return Magic; }
 	void					GetPath(TStringBuilder<64>& Out);
 	void					OpenJrnFile();
+
+	static uint32			ProcessMagicSeed(uint32 MagicSeed);
 	static uint32			HashBytes(const uint8* Data, uint32 Size, uint32 Seed);
+
 	TArray<FDataEntry>		Entries;
 	FStringView				RootPath;
 	TUniquePtr<IFileHandle>	JrnHandle;
@@ -457,12 +462,7 @@ FDiskJournal::FDiskJournal(FStringView InRootPath, uint32 InMaxSize, uint32 Magi
 {
 	// Align down to keep to some assumptions
 	MaxSize &= ~(sizeof(FDataEntry) - 1);
-
-	// High word is constant to identify the magic value, lower word mixes in the
-	// seed to afford some control over validation. The value "3" is for backwards
-	// compatibilty; it comes from the hardcoded magic value already in use.
-	Magic = 0x0493'0003;
-	Magic += ((Magic + MagicSeed) & 0xffff);
+	Magic = ProcessMagicSeed(MagicSeed);
 
 	OpenJrnFile();
 }
@@ -493,7 +493,7 @@ void FDiskJournal::Drop()
 		TCHAR SystemErrorMsg[MAX_SPRINTF] = { 0 };
 		FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, UE_ARRAY_COUNT(SystemErrorMsg), SystemError);
 
-		UE_LOG(LogIas, Error, TEXT("Failed to delete '%s' for FDiskJournal ('%d' - '%s'"), *JrnPath, SystemError, SystemErrorMsg);
+		UE_LOGF(LogIas, Error, "Failed to delete '%ls' for FDiskJournal ('%d' - '%ls'", *JrnPath, SystemError, SystemErrorMsg);
 	}
 
 	Cursor = 0;
@@ -517,11 +517,23 @@ void FDiskJournal::OpenJrnFile()
 	}
 	else
 	{
-		UE_LOG(LogIas, Error, TEXT("Failed to open '%s' for FDiskJournal (%s)"), *JrnPath, *Result.GetError().GetMessage());
+		UE_LOGF(LogIas, Error, "Failed to open '%ls' for FDiskJournal (%ls)", *JrnPath, *Result.GetError().GetMessage());
 	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+uint32 FDiskJournal::ProcessMagicSeed(uint32 MagicSeed)
+{
+	// High word is constant to identify the magic value, lower word mixes in the
+	// seed to afford some control over validation. The value "3" is for backwards
+	// compatibilty; it comes from the hardcoded magic value already in use.
+	uint32 Magic  = 0x0493'0003;
+	Magic += ((Magic + MagicSeed) & 0xffff);
+
+	return Magic;
+}
+////////////////////////////////////////////////////////////////////////////////
+
 uint32 FDiskJournal::HashBytes(const uint8* Data, uint32 Size, uint32 Seed)
 {
 	return Seed + CityHash32((const char*)Data, Size);
@@ -537,6 +549,13 @@ void FDiskJournal::GetPath(TStringBuilder<64>& Out)
 ////////////////////////////////////////////////////////////////////////////////
 FDiskPhrase FDiskJournal::OpenPhrase(uint32 DataSize)
 {
+	// We may have ended up exactly on the end of the journal file, immediately
+	// wrap in that case.
+	if (Cursor >= MaxSize)
+	{
+		Cursor = 0;
+	}
+
 	check((Cursor & (sizeof(FDataEntry) - 1)) == 0);
 
 	Entries.Add(FDataEntry{});
@@ -590,6 +609,12 @@ void FDiskJournal::ClosePhrase(FDiskPhrase&& Phrase, uint64 DataCursor)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+bool FDiskJournal::DoesMagicSeedMatch(uint32 MagicSeed) const
+{
+	return Magic == ProcessMagicSeed(MagicSeed);
+}
+
+////////////////////////////////////////////////////////////////////////////////
 int32 FDiskJournal::Flush()
 {
 	if (Entries.IsEmpty())
@@ -613,13 +638,6 @@ int32 FDiskJournal::Flush()
 		Cursor += Size;
 	}
 
-	// We may end up exactly on the end of the journal file,
-	// immediately wrap in that case.
-	if (Cursor >= MaxSize)
-	{
-		Cursor = 0;
-	}
-
 	Entries.Reset();
 	OpenJrnFile();
 
@@ -634,7 +652,7 @@ int32 FDiskJournal::Flush()
 class FDiskCache
 {
 public:
-							FDiskCache(FString&& Path, uint64 InMaxDataSize, uint32 InJournalSize);
+							FDiskCache(FString&& Path, uint64 InMaxDataSize, uint32 InJournalSize, uint32 InJournalMagic);
 	uint32					GetAilments() const;
 	FDiskPhrase				OpenPhrase(uint32 DataSize);
 	void					ClosePhrase(FDiskPhrase&& Phrase);
@@ -645,6 +663,8 @@ public:
 	void					Drop();
 	uint64					RemainingUntilWrap();
 	uint32					DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback);
+
+	static void				UpdateMagicValue(FDiskCache* Cache, uint32 MagicValue);
 
 private:
 	struct FMapEntry
@@ -675,14 +695,14 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-FDiskCache::FDiskCache(FString&& Path, uint64 InMaxDataSize, uint32 InJournalSize)
+FDiskCache::FDiskCache(FString&& Path, uint64 InMaxDataSize, uint32 InJournalSize, uint32 InJournalMagic)
 : BinPath(MoveTemp(Path))
 , MaxDataSize(InMaxDataSize)
-, Journal(BinPath, InJournalSize)
+, Journal(BinPath, InJournalSize, InJournalMagic)
 {
 	check(MaxDataSize >= HASH_CHECKSUM_SIZE);
 
-	// Align down to keep to some assumptions
+	// Remove the space reserved for the journal and align down to the nearest MiB  keep to some assumptions
 	MaxDataSize = (MaxDataSize - Journal.GetMaxSize()) & ~((1ull << 20) - 1);
 
 	OpenDataFile();
@@ -793,9 +813,13 @@ bool FDiskCache::Evict(uint64 Key)
 
 	const TPair<uint64, FMapEntry>& Element = DataMap.Get(Id);
 	MappedBytes -= Element.Value.Size;
-	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(MappedBytes);
+
+	FOnDemandIoBackendStats::Get()->OnCacheEvictedBytes(Element.Value.Size);
 
 	DataMap.Remove(Id);
+
+	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(MappedBytes, DataMap.Num());
+
 	return true;
 }
 
@@ -818,6 +842,11 @@ EIoErrorCode FDiskCache::Materialize(uint64 Key, FIoBuffer& Out, uint32 Offset) 
 		if (Entry == nullptr)
 		{
 			return EIoErrorCode::NotFound;
+		}
+
+		if (Offset > uint32(Entry->Size))
+		{
+			return EIoErrorCode::InvalidParameter;
 		}
 
 		ReadSize = uint32(Entry->Size) - Offset;
@@ -893,7 +922,10 @@ uint64 FDiskCache::Insert(uint64 DataBase, const FDataEntry* Entries, uint32 Ent
 	}
 
 	MappedBytes += TotalSize;
-	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(MappedBytes);
+
+	// DataMap is updated in the ::Insert call above
+	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(MappedBytes, DataMap.Num());
+
 	return MappedBytes;
 }
 
@@ -928,8 +960,11 @@ void FDiskCache::Prune(uint64 DataBase, uint32 Size)
 			continue;
 		}
 
+		const int64 CandidateSize = Candidate.Size;
 		Iter.RemoveCurrent();
-		MappedBytes -= Candidate.Size;
+
+		MappedBytes -= CandidateSize;
+		FOnDemandIoBackendStats::Get()->OnCacheEvictedBytes(CandidateSize);
 
 		Overage = FMath::Max(Overage, B[1] - A[1]);
 		BytesRemoved += int32(B[1] - B[0]);
@@ -954,7 +989,7 @@ int32 FDiskCache::Flush()
 ////////////////////////////////////////////////////////////////////////////////
 void FDiskCache::Drop()
 {
-	UE_LOG(LogIas, Display, TEXT("Dropping FDiskCache"));
+	UE_LOGF(LogIas, Display, "Dropping FDiskCache");
 
 	DataHandle.Reset();
 
@@ -968,7 +1003,7 @@ void FDiskCache::Drop()
 	MappedBytes = 0;
 	DataMap.Reset();
 
-	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(MappedBytes);
+	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(MappedBytes, DataMap.Num());
 
 	OpenDataFile();
 }
@@ -989,8 +1024,8 @@ void FDiskCache::Spam()
 {
 	FReadScopeLock _(Lock);
 
-	UE_LOG(LogIas, VeryVerbose,
-		TEXT("JournaledCache: MappedKiB=%llu Entries=%d DataCur=%llu JournalCur=%u Marker=%u)"),
+	UE_LOGF(LogIas, VeryVerbose,
+		"JournaledCache: MappedKiB=%llu Entries=%d DataCur=%llu JournalCur=%u Marker=%u)",
 		(MappedBytes >> 10),
 		DataMap.Num(),
 		DataCursor,
@@ -1012,6 +1047,37 @@ uint32 FDiskCache::DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback)
 		Callback(Param, Out);
 	}
 	return DataMap.Num();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FDiskCache::UpdateMagicValue(FDiskCache* Cache, uint32 MagicValue)
+{
+	check(Cache != nullptr);
+
+	// Early out if the magic value matches what the journal already has
+	if (Cache->Journal.DoesMagicSeedMatch(MagicValue))
+	{
+		return;
+	}
+
+	UE_LOGF(LogIas, Display, "JournaledCache: A new magic value (%u) has been set, reloading the cache from disk...", MagicValue);
+
+	// Preserve the values we will need to reload the cache
+	FString Path = MoveTemp(Cache->BinPath);
+	const uint64 MaxDataSize = Cache->MaxDataSize;
+	const uint32 JournalMaxSize = Cache->Journal.GetMaxSize();
+
+	// Unload the old cache
+	Cache->~FDiskCache();
+
+	// Inform the statistics system that the cache has been emptied
+	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(0, 0);
+
+	// Load the cache fresh off disk, this will take the new magic value into account
+	new (Cache) FDiskCache(MoveTemp(Path), MaxDataSize, JournalMaxSize, MagicValue);
+	LoadCache(*Cache);
+
+	UE_LOGF(LogIas, Display, "JournaledCache: Cache has been reloaded with the new magic value");
 }
 
 // {{{1 loader .................................................................
@@ -1038,7 +1104,7 @@ static int32 LoadCache(FDiskCache& DiskCache)
 		Handle->Seek(0);
 		if (!Handle->Read(Data.Get(), DataSize))
 		{
-			UE_LOG(LogIas, Error, TEXT("JournaledCache: failed reading journal"));
+			UE_LOGF(LogIas, Error, "JournaledCache: failed reading journal");
 		}
 	}
 
@@ -1047,7 +1113,7 @@ static int32 LoadCache(FDiskCache& DiskCache)
 		return 0;
 	}
 
-	UE_LOG(LogIas, VeryVerbose, TEXT("JournaledCache: %u byte journal found"), DataSize);
+	UE_LOGF(LogIas, VeryVerbose, "JournaledCache: %u byte journal found", DataSize);
 	
 	uint64 BootTimestamp = FPlatformTime::Cycles64();
 	ON_SCOPE_EXIT
@@ -1151,11 +1217,14 @@ static int32 LoadCache(FDiskCache& DiskCache)
 		Right = Next;
 	}
 
-	UE_LOG(LogIas, VeryVerbose, TEXT("JournaledCache: %d paragraphs discovered"), Paragraphs.Num());
+	UE_LOGF(LogIas, VeryVerbose, "JournaledCache: %d paragraphs discovered", Paragraphs.Num());
 
 	if (Paragraphs.IsEmpty())
 	{
-		return -1;
+		Journal.Marker = 0;
+		Journal.Cursor = 0;
+
+		return 0;
 	}
 
 	auto LessWithWrap = [] (
@@ -1194,15 +1263,15 @@ static int32 LoadCache(FDiskCache& DiskCache)
 
 	if (!DiskCache.DataHandle.IsValid())
 	{
-		UE_LOG(LogIas, VeryVerbose, TEXT("JournaledCache: unable to open '%s'"), *DiskCache.BinPath);
+		UE_LOGF(LogIas, VeryVerbose, "JournaledCache: unable to open '%ls'", *DiskCache.BinPath);
 		return -1;
 	}
 
 	IFileHandle* File = DiskCache.DataHandle.Get();
 	if (uint64(File->Size()) > DiskCache.MaxDataSize)
 	{
-		UE_LOG(LogIas, VeryVerbose,
-			TEXT("JournaledCache: Dropping - existing cache to bi; %llu/%llu"),
+		UE_LOGF(LogIas, VeryVerbose,
+			"JournaledCache: Dropping - existing cache to bi; %llu/%llu",
 			uint64(File->Size()), DiskCache.MaxDataSize
 		);
 		return -1;
@@ -1281,7 +1350,7 @@ static int32 LoadCache(FDiskCache& DiskCache)
 		MappedBytes += DiskCache.Insert(Holm.DataCursor, Holm.Entries, EntryCount);
 	}
 	
-	UE_LOG(LogIas, VeryVerbose, TEXT("JournaledCache: Mapped %u items with %llu bytes"), MappedItems, MappedBytes);
+	UE_LOGF(LogIas, VeryVerbose, "JournaledCache: Mapped %u items with %llu bytes", MappedItems, MappedBytes);
 	
 	// Prime the journal's state
 	const FParagraph& LastPara = Paragraphs.Last();
@@ -1294,8 +1363,8 @@ static int32 LoadCache(FDiskCache& DiskCache)
 	}
 	else
 	{
-		UE_LOG(LogIas, VeryVerbose,
-			TEXT("JournaledCache: Journal exceeds given size - dropping; %u/%u"),
+		UE_LOGF(LogIas, VeryVerbose,
+			"JournaledCache: Journal exceeds given size - dropping; %u/%u",
 			DataSize, Journal.MaxSize
 		);
 		return -1;
@@ -1305,8 +1374,8 @@ static int32 LoadCache(FDiskCache& DiskCache)
 	DiskCache.DataCursor = LastPhrase->DataCursor + LastPara.DataSize;
 	if (DiskCache.DataCursor > DiskCache.MaxDataSize)
 	{
-		UE_LOG(LogIas, VeryVerbose,
-			TEXT("JournaledCache: Dropping - DataCursor too big; %llu/%llu"),
+		UE_LOGF(LogIas, VeryVerbose,
+			"JournaledCache: Dropping - DataCursor too big; %llu/%llu",
 			DiskCache.DataCursor, DiskCache.MaxDataSize
 		);
 		return -1;
@@ -1343,6 +1412,8 @@ public:
 	uint32			WriteMemToDisk(int32 Allowance);
 	uint32			DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback);
 
+	void			UpdateMagicValue(uint32 MagicValue);
+
 private:
 	struct FPartial
 	{
@@ -1361,7 +1432,7 @@ private:
 ////////////////////////////////////////////////////////////////////////////////
 FCache::FCache(FConfig&& Config)
 : MemCache(Config.MemoryQuota)
-, DiskCache(MoveTemp(Config.Path), Config.DiskQuota, Config.JournalQuota)
+, DiskCache(MoveTemp(Config.Path), Config.DiskQuota, Config.JournalQuota, Config.JournalMagic)
 {
 	if (Config.DropCache)
 	{
@@ -1433,32 +1504,35 @@ FCache::FGetToken FCache::Get(uint64 Key, FIoBuffer& OutData) const
 		return FGetToken(Key);
 	}
 
-	// Nothing's on disk, so lets try the memory cache
-	FReadScopeLock _(MemLock);
-
-
-	if (CloneCachedIOBufferData > 0)
 	{
-		// Speculative fix for a read after free happening in FIoChunkEncoding::Decode
-		if (Partial.Key == Key)
-		{
-			OutData = FIoBuffer(FIoBuffer::Clone, Partial.Data.Data(), Partial.Data.GetSize());
-		}
-		else if (const FIoBuffer* Data = MemCache.Get(Key); Data != nullptr)
-		{
-			OutData = FIoBuffer(FIoBuffer::Clone, Data->Data(), Data->GetSize());
-		}
-	}
-	else
-	{
-		if (const FIoBuffer* Data = MemCache.Get(Key); Data != nullptr)
-		{
-			OutData = *Data;
-		}
+		// Nothing is on disk, so lets try the memory cache
+		FReadScopeLock _(MemLock);
 
-		if (Partial.Key == Key)
+		if (CloneCachedIOBufferData > 0)
 		{
-			OutData = Partial.Data;
+			// Speculative fix for a read after free happening in FIoChunkEncoding::Decode
+			if (Partial.Key == Key)
+			{
+				OutData = FIoBuffer(FIoBuffer::Clone, Partial.Data.Data(), Partial.Data.GetSize());
+			}
+			else if (const FIoBuffer* Data = MemCache.Get(Key); Data != nullptr)
+			{
+				OutData = FIoBuffer(FIoBuffer::Clone, Data->Data(), Data->GetSize());
+				FOnDemandIoBackendStats::Get()->OnCacheGet(OutData.GetSize(), ECacheType::Memory);
+			}
+		}
+		else
+		{
+			if (const FIoBuffer* Data = MemCache.Get(Key); Data != nullptr)
+			{
+				OutData = *Data;
+				FOnDemandIoBackendStats::Get()->OnCacheGet(OutData.GetSize(), ECacheType::Memory);
+			}
+
+			if (Partial.Key == Key)
+			{
+				OutData = Partial.Data;
+			}
 		}
 	}
 
@@ -1504,7 +1578,7 @@ EIoErrorCode FCache::Materialize(FGetToken Token, FIoBuffer& OutData, uint32 Off
 	EIoErrorCode Ret = DiskCache.Materialize(Key, OutData, Offset);
 	if (Ret == EIoErrorCode::Ok)
 	{
-		FOnDemandIoBackendStats::Get()->OnCacheGet(OutData.GetSize());
+		FOnDemandIoBackendStats::Get()->OnCacheGet(OutData.GetSize(), ECacheType::Disk);
 	}
 
 	return Ret;
@@ -1632,6 +1706,11 @@ uint32 FCache::DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback)
 	return Count;
 }
 
+////////////////////////////////////////////////////////////////////////////////
+void FCache::UpdateMagicValue(uint32 MagicValue)
+{
+	FDiskCache::UpdateMagicValue(&DiskCache, MagicValue);
+}
 
 // {{{1 service-thread .........................................................
 
@@ -1664,6 +1743,7 @@ public:
 	void					BeginRead(const FCache* Cache, const FReadRequest& Request);
 	void					CancelRead(const FIoBuffer* GivenDest);
 	void					Drop();
+	void					UpdateMagicValue(FCache* Cache, uint32 MagicValue);
 
 private:
 	union FWork
@@ -1675,6 +1755,7 @@ private:
 			Work_Read,
 			Work_Cancel,
 			Work_Drop,
+			Work_UpdateMagicValue
 		};
 
 		template <typename Type>
@@ -1787,6 +1868,7 @@ void FServiceThread::UnregisterCache(FCache* Cache)
 	}
 }
 
+////////////////////////////////////////////////////////////////////////////////
 void FServiceThread::SetGovernor(FDiskCacheGovernor* Gov)
 {
 	FWork Work;
@@ -1833,6 +1915,18 @@ void FServiceThread::Drop()
 	FWork Work;
 	Work.What = FWork::Work_Drop;
 	SubmitWork(&Work, 1);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FServiceThread::UpdateMagicValue(FCache* Cache, uint32 MagicValue)
+{
+	FWork Work[1] = {};
+
+	Work[0].Cache = Cache;
+	Work[0].What = FWork::Work_UpdateMagicValue;
+	Work[0].Key = MagicValue;
+
+	SubmitWork(Work, 1);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2031,6 +2125,13 @@ void FServiceThread::ReceiveWork()
 			continue;
 		}
 
+		if (Work.What == FWork::Work_UpdateMagicValue)
+		{
+			FCache* Cache = Work.Cache;
+			Cache->UpdateMagicValue((uint32)Work.Key);
+			continue;
+		}
+
 		if (Work.What == FWork::Work_Gov)
 		{
 			Governor = Work.Gov;
@@ -2145,7 +2246,7 @@ public:
 	virtual void				Cancel(FIoBuffer& GivenDest) override;
 	virtual FIoStatus			Put(const FIoHash& Key, FIoBuffer& Data) override;
 	virtual FIoStatus			Evict(const FIoHash& Key) override;
-
+	virtual void				UpdateMagicValue(uint32 MagicValue) override;
 private:
 	struct FMaterialOp
 	{
@@ -2194,7 +2295,7 @@ bool FJournaledCache::Initialize(const TCHAR* RootDir, const FIasCacheConfig& Co
 
 	if (IFileManager& Ifm = IFileManager::Get(); !Ifm.MakeDirectory(CachePath.ToString(), true))
 	{
-		UE_LOG(LogIas, Error, TEXT("JournaledCache: Unable to create directory '%s'"), CachePath.ToString());
+		UE_LOGF(LogIas, Error, "JournaledCache: Unable to create directory '%ls'", CachePath.ToString());
 		return false;
 	}
 
@@ -2217,14 +2318,14 @@ bool FJournaledCache::Initialize(const TCHAR* RootDir, const FIasCacheConfig& Co
 	Cfg.Demand.Threshold	= Demand.Threshold;
 	Cfg.Demand.Boost		= Demand.Boost;
 	Cfg.Demand.SuperBoost	= Demand.SuperBoost;
-	Cfg.CommitBufferSize	= JournaledCache::GetWriteCommitThreshold();
+	Cfg.CommitBufferSize	= JournaledCache::GetWriteCommitThreshold(CachePath);
 	DiskCacheGovernor.ConfigureStreamingCache(Cfg);
 
 	TUniquePtr<FCache> NewCache = MakeUnique<FCache>(MoveTemp(EventualConfig));
 
 	if (uint32 Ailments = NewCache->GetAilments(); Ailments != 0)
 	{
-		UE_LOG(LogIas, Error, TEXT("JournaledCache: Error initialising inner cache '%x'"), Ailments);
+		UE_LOGF(LogIas, Error, "JournaledCache: Error initialising inner cache '%x'", Ailments);
 		return false;
 	}
 
@@ -2344,6 +2445,12 @@ FIoStatus FJournaledCache::Evict(const FIoHash& Key)
 	uint64 InnerKey = ReduceKey(Key);
 	bool Ok = Cache->Evict(InnerKey);
 	return Ok ? FIoStatus::Ok : FIoStatus(EIoErrorCode::Unknown);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FJournaledCache::UpdateMagicValue(uint32 MagicValue)
+{
+	JournaledCache::FServiceThread::Get().UpdateMagicValue(Cache, MagicValue);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2855,7 +2962,7 @@ static void CacheTests(FSupport& Support)
 			}
 		}
 
-		UE_LOG(LogIas, Display, TEXT("Journal wrap test found %u correct entries. %u entries were lost."), Found, Lost);
+		UE_LOGF(LogIas, Display, "Journal wrap test found %u correct entries. %u entries were lost.", Found, Lost);
 		check(Found > 40);
 	}
 	
@@ -2921,7 +3028,7 @@ static void CacheTests(FSupport& Support)
 			}
 		}
 
-		UE_LOG(LogIas, Display, TEXT("Journal wrap test 2 found %u correct entries. %u entries were lost."), Found, Lost);
+		UE_LOGF(LogIas, Display, "Journal wrap test 2 found %u correct entries. %u entries were lost.", Found, Lost);
 		check(Found > 40);
 	}
 
@@ -3039,7 +3146,7 @@ static void CacheTests(FSupport& Support)
 
 			uint32 FoundAfter = CheckCommitted(CommittedBuffers);
 
-			UE_LOG(LogIas, Display, TEXT("Random cache test found %u correct entries before reload and %u after out of %d."), FoundBefore, FoundAfter, CommittedBuffers.Num());
+			UE_LOGF(LogIas, Display, "Random cache test found %u correct entries before reload and %u after out of %d.", FoundBefore, FoundAfter, CommittedBuffers.Num());
 			check(FoundBefore > 10 && FoundAfter > 10);
 		}
 	}

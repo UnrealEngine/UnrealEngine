@@ -32,13 +32,13 @@ void UPhysicsCollisionHandler::DefaultHandleCollision_AssumesLocked(const FRigid
 
 			if(Comp0 && Comp1)
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Collision handler encountered invalid actor\n\t%s:%s [%s] - %s\n\t%s:%s [%s] - %s"),
+				UE_LOGF(LogChaos, Warning, "Collision handler encountered invalid actor\n\t%ls:%ls [%ls] - %ls\n\t%ls:%ls [%ls] - %ls",
 					   *Comp0->GetOwner()->GetName(), *Comp0->GetName(), *Comp0->GetClass()->GetName(), FPhysicsInterface::IsValid(Handle0) ? TEXT("Valid") : TEXT("Invalid"),
 					   *Comp1->GetOwner()->GetName(), *Comp1->GetName(), *Comp1->GetClass()->GetName(), FPhysicsInterface::IsValid(Handle1) ? TEXT("Valid") : TEXT("Invalid"));
 			}
 			else
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Collision handler encountered invalid actors and could not recover components"));
+				UE_LOGF(LogChaos, Warning, "Collision handler encountered invalid actors and could not recover components");
 			}
 
 			return;

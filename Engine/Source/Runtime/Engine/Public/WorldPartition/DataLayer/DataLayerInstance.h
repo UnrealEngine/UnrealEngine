@@ -11,8 +11,6 @@
 
 #include "DataLayerInstance.generated.h"
 
-#define DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED 1
-
 class AWorldDataLayers;
 class FText;
 class IStreamingGenerationErrorHandler;
@@ -138,25 +136,6 @@ public:
 	static bool GetAssetRegistryInfoFromPackage(FName InDataLayerInstancePackageName, FDataLayerInstanceDesc& OutDataLayerInstanceDesc);
 	static bool GetAssetRegistryInfoFromPackage(const FAssetData& InAsset, FDataLayerInstanceDesc& OutDataLayerInstanceDesc);
 
-	//~Begin deprecation
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
-
-	UE_DEPRECATED(5.4, "SetChildParent was removed.")
-	ENGINE_API void SetChildParent(UDataLayerInstance* InParent);
-
-	UE_DEPRECATED(5.4, "Use IsReadOnly instead")
-	virtual bool IsLocked() const { FText Reason; return IsLocked(&Reason); }
-
-	UE_DEPRECATED(5.3, "Use CanEditShortName instead")
-	virtual bool SupportRelabeling() const { return false; }
-
-	UE_DEPRECATED(5.3, "Use SetShortName instead")
-	virtual bool RelabelDataLayer(FName NewDataLayerLabel) { return false; }
-
-	UE_DEPRECATED(5.3, "Use CanBeChildOf instead")
-	bool CanParent(const UDataLayerInstance* InParent) const { return CanBeChildOf(InParent); }
-	//~End deprecation
 #endif // WITH_EDITOR
 
 	UFUNCTION(Category = "Data Layer", BlueprintCallable)
@@ -194,10 +173,6 @@ public:
 
 	virtual bool CanHaveChildDataLayerInstance(const UDataLayerInstance* InChildDataLayerInstance) const { return InChildDataLayerInstance != nullptr; }
 	virtual bool CanHaveParentDataLayerInstance() const { return true; }
-	UE_DEPRECATED(5.4, "Use CanHaveParentDataLayerInstance instead")
-	virtual bool CanHaveParentDataLayer() const { return CanHaveParentDataLayerInstance(); }
-	UE_DEPRECATED(5.4, "Use CanHaveChildDataLayer instead")
-	virtual bool CanHaveChildDataLayers() const { return true; }
 
 	const UDataLayerInstance* GetParent() const { return Parent; }
 	UDataLayerInstance* GetParent() { return Parent; }
@@ -211,15 +186,9 @@ public:
 
 	const TArray<TObjectPtr<UDataLayerInstance>>& GetChildren() const { return Children; }
 	ENGINE_API void ForEachChild(TFunctionRef<bool(const UDataLayerInstance*)> Operation) const;
-
-#if DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED
-public:
+	
+	UE_DEPRECATED(5.8, "Use GetFName instead")
 	virtual FName GetDataLayerFName() const { return GetFName(); }
-
-private:
-	FName GetFName() const { return Super::GetFName(); }
-	FString GetName() const { return Super::GetName();  }
-#endif // DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED
 
 protected:
 #if WITH_EDITOR

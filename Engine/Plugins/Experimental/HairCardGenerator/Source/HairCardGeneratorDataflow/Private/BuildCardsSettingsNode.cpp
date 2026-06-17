@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BuildCardsSettingsNode.h"
+
+#include "GroomBuilder.h"
 #include "HairCardGeneratorEditorModule.h"
 #include "Dataflow/DataflowDebugDrawInterface.h"
 #include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
@@ -10,23 +12,37 @@
 
 namespace UE::CardGen::Private
 {
-	static void BuildStrandsPositions(const FManagedArrayCollection& GroomCollection, TArray<TArray<FVector>>& StrandsPositions)
+	static void BuildStrandsPositions(const FManagedArrayCollection& GroomCollection, TArray<TArray<FVector>>& StrandsPositions, const FHairDescription& HairDescription)
 	{
 		const GeometryCollection::Facades::FCollectionCurveGeometryFacade CurvesFacade(GroomCollection);
 		if (CurvesFacade.IsValid())
 		{
-			const int32 NumCurves = CurvesFacade.GetNumCurves();
-			StrandsPositions.SetNum(NumCurves);
+			FHairDescriptionGroups HairDescriptionGroups;
+			FGroomBuilder::BuildHairDescriptionGroups(HairDescription, HairDescriptionGroups, false);
+			
+			StrandsPositions.SetNum(HairDescription.GetNumStrands());
 
 			int32 PointOffset = 0;
+			const int32 NumCurves = CurvesFacade.GetNumCurves();
 			for(int32 CurveIndex = 0; CurveIndex < NumCurves; ++CurveIndex)
 			{
-				const int32 NumPoints = CurvesFacade.GetCurvePointOffsets()[CurveIndex]-PointOffset;
-				StrandsPositions[CurveIndex].SetNum(NumPoints);
+				const int32 GroupIndex = CurvesFacade.GetCurveGeometryIndices()[CurveIndex];
+				const int32 SourceCurve = CurvesFacade.GetCurveSourceIndices()[CurveIndex] >> 1;
 				
-				for(int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
+				if (HairDescriptionGroups.HairGroups.IsValidIndex(GroupIndex) && HairDescriptionGroups.HairGroups[GroupIndex].Strands.StrandsCurves.CurvesMapping.IsValidIndex(SourceCurve))
 				{
-					StrandsPositions[CurveIndex][PointIndex] = FVector(CurvesFacade.GetPointRestPositions()[PointIndex + PointOffset]);
+					const int32 StrandID = HairDescriptionGroups.HairGroups[GroupIndex].Strands.StrandsCurves.CurvesMapping[SourceCurve];
+				
+					const int32 NumPoints = CurvesFacade.GetCurvePointOffsets()[CurveIndex]-PointOffset;
+					if (StrandsPositions.IsValidIndex(StrandID))
+					{
+						StrandsPositions[StrandID].SetNum(NumPoints);
+				
+						for(int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
+						{
+							StrandsPositions[StrandID][PointIndex] = FVector(CurvesFacade.GetPointRestPositions()[PointIndex + PointOffset]);
+						}
+					}
 				}
 				PointOffset = CurvesFacade.GetCurvePointOffsets()[CurveIndex];
 			}
@@ -59,6 +75,25 @@ FBuildCardsSettingsNode::FBuildCardsSettingsNode(const UE::Dataflow::FNodeParame
 	RegisterInputConnection(&GroomAsset);
 	RegisterOutputConnection(&Collection, &Collection);
 	RegisterOutputConnection(&CardsSettings);
+}
+
+void FBuildCardsSettingsNode::OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FBuildCardsSettingsNode, GenerationSettings) || 
+		InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FBuildCardsSettingsNode, GroomAsset))
+	{
+		if (UGroomAsset* LocalAsset = GetValue<TObjectPtr<UGroomAsset>>(Context, &GroomAsset))
+		{
+			if (AssetsDirectoryPath.IsEmpty())
+			{
+				AssetsDirectoryPath = HairCardSettings_Helpers::GetGroomDirectoryForHairCards(LocalAsset);
+			}
+			if (AssetsBaseName.IsEmpty())
+			{
+				AssetsBaseName = HairCardSettings_Helpers::GetGroomNameForHairCards(LocalAsset);
+			}
+		}
+	}
 }
 
 void FBuildCardsSettingsNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -113,11 +148,13 @@ void FBuildCardsSettingsNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 					AdvancedOptions.AtlasSize = static_cast<uint8>(LocalSettings.AdvancedOptions.AtlasSize);
 					AdvancedOptions.ReserveTextureSpaceLOD = LocalSettings.AdvancedOptions.ReserveTextureSpaceLOD;
 					AdvancedOptions.bUseGroomAssetStrandWidth = LocalSettings.AdvancedOptions.bUseGroomAssetStrandWidth;
+					AdvancedOptions.DefaultDirectory = AssetsDirectoryPath;
+					AdvancedOptions.DefaultName= AssetsBaseName;
 				
 					OutputSettings.AddDefaulted();
 					FHairCardGeneratorUtils::BuildGenerationSettings(false, LocalAsset, *CardsDescriptionPtr,
 						OutputSettings.Last().GenerationSettings, OutputSettings.Last().GenerationFlags, OutputSettings.Last().PipelineFlags, AdvancedOptions);
-
+					
 					if(!LocalSettings.FilterSettings.IsEmpty())
 					{
 						TArray<TArray<FName>> FilterCardGroups;
@@ -152,9 +189,9 @@ void FBuildCardsSettingsNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 								}
 							}
 						}
-						FHairCardGeneratorUtils::LoadGroomStrands(LocalAsset, [&GeometryCollection](TArray<TArray<FVector>>& CurvesPositions)
+						FHairCardGeneratorUtils::LoadGroomStrands(LocalAsset, [&GeometryCollection,LocalAsset](TArray<TArray<FVector>>& CurvesPositions)
 						{
-							UE::CardGen::Private::BuildStrandsPositions(GeometryCollection, CurvesPositions);
+							UE::CardGen::Private::BuildStrandsPositions(GeometryCollection, CurvesPositions, LocalAsset->GetHairDescription());
 						});
 						OutputSettings.Last().GenerationSettings->UpdateStrandFilterAssignment();
 					}

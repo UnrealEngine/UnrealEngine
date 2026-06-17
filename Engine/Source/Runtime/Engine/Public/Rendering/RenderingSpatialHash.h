@@ -70,6 +70,13 @@ struct TLocation
 		Result.Level = Level;
 		return Result;
 	}
+
+	friend inline FArchive& operator<<(FArchive& Ar, TLocation& Item)
+	{
+		Ar << Item.Coord;
+		Ar << Item.Level;
+		return Ar;
+	}
 };
 
 using FLocation64 = TLocation<int64>;
@@ -139,6 +146,13 @@ inline FLocation64 CalcLevelAndLocationClamped(const FVector3d& Center, double R
 inline FVector3d CalcWorldPosition(const FLocation64& Loc)
 {
 	return FVector3d(Loc.Coord) * GetCellSize(Loc.Level);
+}
+
+inline FVector3d CalcWorldCellCenter(const FLocation64& Loc)
+{
+	double LevelCellSize = GetCellSize(Loc.Level);
+	FVector Center = FVector3d(Loc.Coord) * LevelCellSize + LevelCellSize * 0.5;
+	return Center;
 }
 
 inline FLocation64 ToLevel(const FLocation64& Loc, int32 Level)

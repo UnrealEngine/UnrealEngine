@@ -28,8 +28,8 @@ FCandidateLightSample InitCandidateLightSample()
 
 uint PackCandidateLightSample(FCandidateLightSample LightSample)
 {
-	uint PackedSample = LightSample.LocalLightIndex & 0xFFFF;
-	// Weights are always positive, so reuse the sign bit
+	// One unused bit after LocalLightIndex
+	uint PackedSample = LightSample.LocalLightIndex & 0x7FFF;
 	PackedSample |= (f32tof16(LightSample.Weight) & 0x7FFF) << 16;
 	PackedSample |= LightSample.bLightWasVisible ? (1U << 31) : 0U;
 	return PackedSample;
@@ -79,14 +79,14 @@ void InitLightSamplerFromSequence(inout FLightSampler LightSampler, uint2 Screen
 }
 
 float DirectionalLightSampleRatio;
-float MinSampleClampingWeight;
+float DirectionalMinSampleClampingWeight;
 
 void AddLightSample(inout FLightSampler LightSampler, float SampleWeight, uint ForwardLightIndex, bool bWasVisibleInLastFrame, bool bRadialLight)
 {
 	// Make sure that directional lights don't completely take over the entire sample budget
 	if (!bRadialLight && DirectionalLightSampleRatio > 0.0f)
 	{
-		SampleWeight = min(SampleWeight, max(LightSampler.WeightSum, MinSampleClampingWeight) * DirectionalLightSampleRatio);
+		SampleWeight = min(SampleWeight, max(LightSampler.WeightSum, DirectionalMinSampleClampingWeight) * DirectionalLightSampleRatio);
 	}
 
 	float Tau = LightSampler.WeightSum / (LightSampler.WeightSum + SampleWeight);
@@ -112,4 +112,31 @@ void AddLightSample(inout FLightSampler LightSampler, float SampleWeight, uint F
 
 		LightSampler.LightIndexRandom[LightSampleIndex] = clamp(LightSampler.LightIndexRandom[LightSampleIndex], 0, 0.9999f);
 	}
+}
+
+#if DEBUG_MODE
+void PrintLightType(inout FDebugContext DebugContext, FDeferredLightData LightData)
+{
+	if (LightData.bRectLight)
+	{
+		Print(DebugContext, TEXT("Rct  "), FontValue);
+	}
+	else if (LightData.bSpotLight)
+	{
+		Print(DebugContext, TEXT("Spt  "), FontValue);
+	}
+	else if (!LightData.bRadialLight)
+	{
+		Print(DebugContext, TEXT("Dir  "), FontLightGreen);
+	}
+	else 
+	{
+		Print(DebugContext, TEXT("Pnt  "), FontValue);
+	}
+}
+#endif
+
+bool IsAreaLight(FDeferredLightData LightData)
+{
+	return LightData.SourceRadius > 0.001 || LightData.SourceLength > 0.01f;
 }

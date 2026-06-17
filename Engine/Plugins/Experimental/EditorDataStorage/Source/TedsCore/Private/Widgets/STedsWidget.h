@@ -11,7 +11,19 @@ struct FTypedElementWidgetConstructor;
 namespace UE::Editor::DataStorage
 {
 	class IUiProvider;
+	namespace Widgets
+	{
+		class STedsWidget;
+	} // namespace UE::Editor::DataStorage::Widgets
 } // namespace UE::Editor::DataStorage
+
+
+template<>
+struct TWidgetTypeTraits<UE::Editor::DataStorage::Widgets::STedsWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 
 namespace UE::Editor::DataStorage::Widgets
 {

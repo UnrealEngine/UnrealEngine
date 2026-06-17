@@ -375,7 +375,7 @@ void FTraceInsightsFrontendModule::RunAutomationTests(const FString& InCmd)
 		InsightsAutomationController->RunTests(InCmd);
 	}
 #else
-	UE_LOG(LogInsightsFrontend, Error, TEXT("Automated test could not execute because INSIGHTS_ENABLE_AUTOMATION is disabled."));
+	UE_LOGF(LogInsightsFrontend, Error, "Automated test could not execute because INSIGHTS_ENABLE_AUTOMATION is disabled.");
 #endif // INSIGHTS_ENABLE_AUTOMATION
 }
 

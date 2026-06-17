@@ -653,7 +653,7 @@ void FCSPose<PoseType>::CalculateComponentSpaceTransform(BoneIndexType BoneIndex
 
 			const TCHAR* BoneHasNaN = BoolToStr(Bone.ContainsNaN());
 			const TCHAR* ParentHasNaN = BoolToStr(ParentBone.ContainsNaN());
-			FString ErrorMsg = FString(TEXT("NaN created in during FTransform Multiplication\n"));
+			FString ErrorMsg = FString("NaN created in during FTransform Multiplication\n");
 			ErrorMsg += FString::Format(TEXT("\tBoneIndex {0} : ParentBoneIndex {1} BoneTransformNaN={2} : ParentTransformNaN={3}\n"), { BoneIndex.GetInt(), ParentIndex.GetInt(), BoneHasNaN, ParentHasNaN });
 			ErrorMsg += FString::Format(TEXT("\tBone {0}\n"), { Bone.ToString() });
 			ErrorMsg += FString::Format(TEXT("\tParent {0}\n"), { ParentBone.ToString() });

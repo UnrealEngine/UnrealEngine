@@ -157,6 +157,17 @@ static SToolchainParams MakeToolchainParams(const SToolchainOverrides& Toolchain
     }
 
     //
+    // Post-Link Injections
+    if (ToolchainOverrides.PostLinkInjections.IsSet())
+    {
+        ToolchainParams.LayerInjections._PostLinkInjections = *ToolchainOverrides.PostLinkInjections;
+    }
+    else
+    {
+        ToolchainParams.LayerInjections._PostLinkInjections = GetModularFeaturesOfType<IPostLinkInjection>();
+    }
+
+    //
     // Intermediate representation
     {
         ToolchainParams.IrGenerator = GetModularFeature<IIrGeneratorPass>();
@@ -191,12 +202,12 @@ SBuildResults CProgramBuildManager::BuildProject(const CSourceProject& SourcePro
     return _Toolchain->BuildProject(SourceProject, BuildContext, _ProgramContext);
 }
 
-ECompilerResult CProgramBuildManager::ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>& OutVst, const CUTF8StringView& TextSnippet, const SBuildContext& BuildContext)
+ECompilerResult CProgramBuildManager::ParseSnippet(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& OutVst, const CUTF8String& TextSnippet, const SBuildContext& BuildContext)
 {
     return _Toolchain->ParseSnippet(OutVst, TextSnippet, BuildContext);
 }
 
-ECompilerResult CProgramBuildManager::SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>>& OutProgram, const TSRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext)
+ECompilerResult CProgramBuildManager::SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>>& OutProgram, const Verse::Vst::TNodeRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext)
 {
     return _Toolchain->SemanticAnalyzeVst(OutProgram, Vst, BuildContext, _ProgramContext);
 }

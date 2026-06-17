@@ -4,6 +4,7 @@
 
 #include "NiagaraCommon.h"
 #include "NiagaraScript.h"
+#include "NiagaraSystemEmitterState.h"
 
 #include "NiagaraSimCacheDebugData.generated.h"
 
@@ -28,6 +29,9 @@ public:
 	void CaptureFrame(FNiagaraSimCacheHelper& Helper, int FrameNumber);
 
 public:
+	UPROPERTY(VisibleAnywhere, Category="DebugData")
+	FNiagaraSystemStateData SystemStateData;
+
 	UPROPERTY()
 	TArray<FNiagaraSimCacheDebugDataFrame> Frames;
 };

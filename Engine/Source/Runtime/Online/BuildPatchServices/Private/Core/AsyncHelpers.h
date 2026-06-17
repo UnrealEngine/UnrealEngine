@@ -108,6 +108,142 @@ namespace BuildPatchServices
 		}
 	}
 
+	template<typename TResultType>
+	struct TTaskSchedulerTraits
+	{
+		using FOnCompleteFunction = TFunction<void(TResultType)>;
+	};
+
+	template<>
+	struct TTaskSchedulerTraits<void>
+	{
+		using FOnCompleteFunction = TFunction<void()>;
+	};
+
+	/**
+	 * A helper class for scheduling a large amount of tasks on the thread pool while conserving event handles.
+	 * The class itself should be called into entirely from one single thread only. For multiple threads with tasks, use
+	 * separate FTaskScheduler instances.
+	 */
+	template<typename TResultType, int32 CompileTimeMaxTasks = 64>
+	class FTaskScheduler
+	{
+	public:
+		using FOnCompleteCb = typename TTaskSchedulerTraits<TResultType>::FOnCompleteFunction;
+
+		FTaskScheduler() = default;
+
+		/**
+		* @param InRuntimeLimitation Runtime limitaion on a number of concurrent tasks
+		*/
+		explicit FTaskScheduler(int32 InRuntimeLimitation):
+			FTaskScheduler(EAsyncExecution::ThreadPool, InRuntimeLimitation)
+		{
+		}
+
+		/**
+		* @param InRuntimeLimitation Runtime limitaion on a number of concurrent tasks 
+		* @param InExecutionType	 The execution method to use, i.e. on Task Graph or in a separate thread.
+		*/
+		FTaskScheduler(EAsyncExecution InExecutionType, int32 InRuntimeLimitation = CompileTimeMaxTasks)
+			: ExecutionType(InExecutionType)
+			, MaxScheduledTasks(FMath::Clamp(InRuntimeLimitation, 1, CompileTimeMaxTasks))
+		{
+		}
+
+		/**
+		 * Adds a scheduled task to the queue. If the queue is full, will wait for a slot to become available, calling the OnComplete for
+		 * the task being replaced.
+		 * @param Task        The function to be ran asynchronously on the thread pool.
+		 * @param OnComplete  The function to be called with completed task result.
+		 *                    OnComplete will be executed from within ScheduleTask(..) or WaitAll().
+		 */
+		void ScheduleTask(TFunction<TResultType()>&& Task, FOnCompleteCb&& OnComplete = nullptr)
+		{
+			if (TaskFutures.Num() < MaxScheduledTasks)
+			{
+				// Space for new slot.
+				TaskFutures.Add(Async(ExecutionType, MoveTemp(Task)));
+				TaskCompleteFuncs.Add(MoveTemp(OnComplete));
+			}
+			else
+			{
+				// Find a finished slot, or complete the next from last search.
+				int32 NewTaskIndex = SlotSearchCount;
+				for (int32 i = 0; i < TaskFutures.Num(); i++)
+				{
+					const int32 TaskIdx = (SlotSearchCount + i) % TaskFutures.Num();
+					if (TaskFutures[TaskIdx].IsReady())
+					{
+						NewTaskIndex = TaskIdx;
+						break;
+					}
+				}
+				SlotSearchCount = (SlotSearchCount + 1) % TaskFutures.Num();
+				// Complete the slot we will be assigning to.
+				CompleteTask(*this, NewTaskIndex);
+				// Overwrite slot.
+				TaskFutures[NewTaskIndex] = Async(ExecutionType, MoveTemp(Task));
+				TaskCompleteFuncs[NewTaskIndex] = MoveTemp(OnComplete);
+			}
+		}
+
+		/**
+		 * Waits and completes all remaining tasks in the queue. Must always be called to ensure that no OnComplete calls are missed.
+		 */
+		void WaitAll()
+		{
+			for (int32 i = 0; i < TaskFutures.Num(); i++)
+			{
+				CompleteTask(*this, i);
+			}
+			TaskFutures.Empty();
+			TaskCompleteFuncs.Empty();
+		}
+
+	private:
+
+		template<typename TTaskResultType, int32 Tasks>
+		void CompleteTask(FTaskScheduler<TTaskResultType, Tasks>& Scheduler, int32 Idx)
+		{
+			TTaskResultType Result = Scheduler.TaskFutures[Idx].Get();
+			if (Scheduler.TaskCompleteFuncs[Idx])
+			{
+				Scheduler.TaskCompleteFuncs[Idx](MoveTemp(Result));
+			}
+		}
+
+		template<int32 Tasks>
+		void CompleteTask(FTaskScheduler<void, Tasks>& Scheduler, int32 Idx)
+		{
+			Scheduler.TaskFutures[Idx].Wait();
+			if (Scheduler.TaskCompleteFuncs[Idx])
+			{
+				Scheduler.TaskCompleteFuncs[Idx]();
+			}
+		}
+
+	private:
+
+		EAsyncExecution ExecutionType = EAsyncExecution::ThreadPool;
+		int32 MaxScheduledTasks = CompileTimeMaxTasks;
+		TArray<TFuture<TResultType>, TFixedAllocator<CompileTimeMaxTasks>> TaskFutures;
+		TArray<FOnCompleteCb, TFixedAllocator<CompileTimeMaxTasks>> TaskCompleteFuncs;
+		int32 SlotSearchCount = 0;
+	};
+
+	constexpr int32 TaskCoresSchedulerThreadsLimitation = 128;
+
+	template<typename ResultType>
+	using FTaskCoresScheduler = FTaskScheduler<ResultType, TaskCoresSchedulerThreadsLimitation>;
+
+	template<typename ResultType = void, int32 MaxThreads = TaskCoresSchedulerThreadsLimitation>
+	static FTaskCoresScheduler<ResultType> CreateTaskSchedulerLimitedByCoresNumber(EAsyncExecution ExecutionType = EAsyncExecution::ThreadPool)
+	{
+		static const int32 NumberOfCores = FPlatformMisc::NumberOfCoresIncludingHyperthreads();
+		return FTaskScheduler<ResultType, MaxThreads>(ExecutionType, NumberOfCores - 1);
+	}
+
 	typedef FThreadSafeCounter64 FThreadSafeInt64;
 	typedef FThreadSafeCounter FThreadSafeInt32;
 }

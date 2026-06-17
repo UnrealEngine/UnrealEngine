@@ -10,6 +10,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public PixelStreamingVCam(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+			
 			// This is so for game projects using our public headers don't have to include extra modules they might not know about.
 			PublicDependencyModuleNames.AddRange(new string[]
 			{
@@ -41,7 +43,7 @@ namespace UnrealBuildTool.Rules
 				"Slate",
 				"SlateCore",
 				"UMG",
-				"VPUtilities",
+				"ViewportWidgetOverlay"
 			});
 
 			// Can't package non-editor targets (e.g. games) with UnrealEd, so this dependency should only be added in editor.

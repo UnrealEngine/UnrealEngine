@@ -1,7 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreUObjectPluginManager.h"
+#include "Containers/ContainerAllocationPolicies.h"
+#include "Containers/ContainersFwd.h"
+#include "Containers/UnrealString.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/PathViews.h"
+#include "UObject/NameTypes.h"
 #include "UObject/UObjectAllocator.h"
 #include "UObject/Package.h"
 #include "Templates/Casts.h"
@@ -9,9 +14,6 @@
 #include "Logging/LogMacros.h"
 #include "UObject/ObjectRename.h"
 #include "HAL/IConsoleManager.h"
-#include "Misc/AsciiSet.h"
-#include "String/ParseTokens.h"
-#include "Misc/WildcardString.h"
 #include "UObject/ReferenceChainSearch.h"
 
 namespace UE::CoreUObject::Private
@@ -132,6 +134,13 @@ namespace UE::CoreUObject::Private
 		ECVF_Default
 	);
 
+	static bool GLeakDetectorRunGCTwice = true;
+	static FAutoConsoleVariableRef CVarLeakDetectorRunGCTwice(TEXT("PluginManager.RunGarbageCollectTwice"),
+		GLeakDetectorRunGCTwice,
+		TEXT("Runs GC twice so the first one clears objects from unmounted plugins ")
+		TEXT("and second one clears any residue from running clear inside BeginDestroy."),
+		ECVF_Default);
+
 	DEFINE_LOG_CATEGORY_STATIC(PluginHandlerLog, Log, All);
 
 	PluginHandler GPluginHandler;
@@ -143,7 +152,7 @@ namespace UE::CoreUObject::Private
 
 	// Check if any assets from the plugin mount point have leaked, and if so trace them.
 	// Then rename the assets and mark them as garbage to allow new copies of them to be loaded. 
-	void HandlePossibleAssetLeaks(const FString& PluginName)
+	void HandlePossibleAssetLeaks(const TSet<FString>& PluginNames)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(HandlePossibleAssetLeaks);
 
@@ -164,10 +173,6 @@ namespace UE::CoreUObject::Private
 		}
 
 		TArray<UPackage*> LeakedPackages;
-		TStringBuilder<512> Prefix;
-		Prefix << '/' << PluginName << '/';
-
-		TStringBuilder<NAME_SIZE> NameBuffer;
 		{
 			// If the UObject hash knew about package mount roots, we could avoid this loop
 			TRACE_CPUPROFILER_EVENT_SCOPE(PackageLoop);
@@ -180,9 +185,9 @@ namespace UE::CoreUObject::Private
 						{
 							return;
 						}
-						NameBuffer.Reset();
-						Package->GetFName().GetDisplayNameEntry()->AppendNameToString(NameBuffer);
-						if (NameBuffer.ToView().StartsWith(Prefix, ESearchCase::IgnoreCase))
+						FNameBuilder NameBuffer(Package->GetFName());
+						FStringView PluginNameOfPackage = FPathViews::GetMountPointNameFromPath(NameBuffer.ToView());
+						if (PluginNames.ContainsByHash(GetTypeHash(PluginNameOfPackage), PluginNameOfPackage))
 						{
 							LeakedPackages.Add(Package);
 						}
@@ -231,17 +236,16 @@ namespace UE::CoreUObject::Private
 			TSet<UObject*> ObjectsThatHadStandaloneCleared;
 			TArray<UObject*> ObjectsInPackage;
 
-			// Sort even if we don't limit the count, so that high priority leaks appear first 
-			int32 OmittedCount = FMath::Max(0, LeakedPackages.Num() - GLeakedAssetTrace_MaxReportCount);
 			TArray<UPackage*> PackagesToSearchFor;
-			int32 i = 0;
+			TMap<FString, int32> PackageCountPerMountPoint;
+			PackageCountPerMountPoint.Reserve(PluginNames.Num());
 			for (UPackage* Package : LeakedPackages)
 			{
 				ObjectsInPackage.Reset();
 
 				// To improve the reporting for stale references we clear out the RF_Standalone flag on
 				// every object in the packages we will check. The flags will be restored after the Find.
-				GetObjectsWithPackage(Package, ObjectsInPackage, false);
+				GetObjectsWithPackage(Package, ObjectsInPackage, EGetObjectsFlags::None);
 
 				for (UObject* Object : ObjectsInPackage)
 				{
@@ -252,14 +256,24 @@ namespace UE::CoreUObject::Private
 					}
 				}
 
-				if (i++ < GLeakedAssetTrace_MaxReportCount)
+				const FNameBuilder PackageName(Package->GetFName());
+				const FString MountPointName(FPathViews::GetMountPointNameFromPath(PackageName.ToView()));
+
+				if (PackageCountPerMountPoint.FindOrAdd(MountPointName)++ < GLeakedAssetTrace_MaxReportCount)
 				{
 					PackagesToSearchFor.Add(Package);
 				}
 			}
 
-			UE_LOG(PluginHandlerLog, Display, TEXT("Searching for references to %d leaked packages (%d omitted for speed) from plugin %s"), LeakedPackages.Num(), OmittedCount, *PluginName);
-			FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(MakeArrayView((UObject**)PackagesToSearchFor.GetData(), PackagesToSearchFor.Num()), Options);
+			const int32 OmittedCount = FMath::Max(0, LeakedPackages.Num() - PackagesToSearchFor.Num());
+			UE_LOGF(PluginHandlerLog, Display, "Searching for references to %d leaked packages (%d omitted for speed)", LeakedPackages.Num(), OmittedCount);
+			TArray<FString> ReferenceChains = FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(MakeArrayView((UObject**)PackagesToSearchFor.GetData(), PackagesToSearchFor.Num()), Options);
+
+			IPluginManager& Manager = IPluginManager::Get();
+			if (Manager.OnLeakedPackagesFound().IsBound())
+			{
+				Manager.OnLeakedPackagesFound().Broadcast(PackageCountPerMountPoint);
+			}
 
 			for (UObject* Object : ObjectsThatHadStandaloneCleared)
 			{
@@ -270,12 +284,12 @@ namespace UE::CoreUObject::Private
 		// Rename the packages that we are streaming out so that we can possibly reload another copy of them
 		for (UPackage* Package : LeakedPackages)
 		{
-			UE_LOG(PluginHandlerLog, Warning, TEXT("Marking leaking package %s as Garbage"), *Package->GetName());
+			UE_LOGF(PluginHandlerLog, Warning, "Marking leaking package %ls as Garbage", *Package->GetName());
 			ForEachObjectWithPackage(Package, [](UObject* Object)
 				{
 					Object->MarkAsGarbage();
 					return true;
-				}, false);
+				}, EGetObjectsFlags::None);
 
 			Package->MarkAsGarbage();
 
@@ -290,18 +304,24 @@ namespace UE::CoreUObject::Private
 		}
 	}
 
-	void PluginHandler::OnPluginUnload(IPlugin& Plugin)
+	void PluginHandler::OnPluginLoad(IPlugin& Plugin)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("CoreUObjectPluginManager OnPluginLoad");
 		check(IsInGameThread());
 
-		if (SuppressGCRefCount > 0)
+		DeferredPluginsToGC.Remove(Plugin.GetName());
+	}
+
+	void PluginHandler::OnPluginUnload(IPlugin& Plugin)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("CoreUObjectPluginManager OnPluginUnload");
+		check(IsInGameThread());
+
+		DeferredPluginsToGC.Add(Plugin.GetName());
+
+		if (SuppressGCRefCount == 0)
 		{
-			DeferredPluginsToGC.Add(Plugin.GetName());
-		}
-		else
-		{
-			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
-			HandlePossibleAssetLeaks(Plugin.GetName());
+			DeferGCUntilSafe();
 		}
 	}
 
@@ -314,6 +334,7 @@ namespace UE::CoreUObject::Private
 
 	void PluginHandler::ResumePluginUnloadGC()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("CoreUObjectPluginManager ResumePluginUnloadGC");
 		check(IsInGameThread());
 
 		--SuppressGCRefCount;
@@ -324,15 +345,29 @@ namespace UE::CoreUObject::Private
 		{
 			if (!DeferredPluginsToGC.IsEmpty())
 			{
-				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
-
-				for (FString& PluginName : DeferredPluginsToGC)
-				{
-					HandlePossibleAssetLeaks(PluginName);
-				}
-
-				DeferredPluginsToGC.Empty();
+				DeferGCUntilSafe();
 			}
+		}
+	}
+
+	void PluginHandler::DeferGCUntilSafe()
+	{
+		if (!DeferredGCDelegate.IsValid())
+		{
+			DeferredGCDelegate = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float){
+				const bool bPerformFullPurge = true;
+				if (GLeakDetectorRunGCTwice)
+				{
+					// Run GC twice, first time to destroy objects holding StreambleHandles 
+					// and second time to clear stale objects inside StreamableManager
+					CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+				}
+				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, bPerformFullPurge);
+				HandlePossibleAssetLeaks(DeferredPluginsToGC);
+				DeferredPluginsToGC.Empty();
+				DeferredGCDelegate.Reset();
+				return false;
+			}));
 		}
 	}
 }

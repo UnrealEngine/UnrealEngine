@@ -10,6 +10,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Styling/AppStyle.h"
 #include "Engine/StaticMesh.h"
+#include "SceneInterface.h"
 #include "IStaticMeshEditor.h"
 #include "StaticMeshEditorActions.h"
 #include "Slate/SceneViewport.h"
@@ -29,6 +30,7 @@
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "StaticMeshResources.h"
+#include "SStaticMeshLODVisualizerWidget.h"
 
 #define HITPROXY_SOCKET	1
 
@@ -36,6 +38,19 @@
 
 ///////////////////////////////////////////////////////////
 // SStaticMeshEditorViewport
+
+namespace StaticMeshEditorViewportLocals
+{
+	static TAutoConsoleVariable<int32> CVarEnableStaticMeshEditorAspectRatioControl(
+		TEXT("StaticMeshEditor.EnableAspectRatioControls"),
+		0,
+		TEXT("Enable a new menu allowing for the fixing of aspect ratio in the Static Mesh Editor's viewport."));
+
+	static TAutoConsoleVariable<int32> CVarEnableStaticMeshEditorLODVisualizer(
+		TEXT("StaticMeshEditor.EnableLODVisualizer"),
+		0,
+		TEXT("Enable a new widget in the static mesh editor viewport to display the status of the current LOD."));
+}
 
 void SStaticMeshEditorViewport::Construct(const FArguments& InArgs)
 {
@@ -53,15 +68,15 @@ void SStaticMeshEditorViewport::Construct(const FArguments& InArgs)
 
 	// restore last used feature level
 	UWorld* World = PreviewScene->GetWorld();
-	if (World != nullptr)
+	if (World != nullptr && GWorld != nullptr && GWorld->Scene != nullptr)
 	{
-		World->ChangeFeatureLevel(GWorld->GetFeatureLevel());
+		World->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 	}
 
 	UEditorEngine* Editor = CastChecked<UEditorEngine>(GEngine);
-	PreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda([this](ERHIFeatureLevel::Type NewFeatureLevel)
+	PreviewFeatureLevelChangedHandle = Editor->OnPreviewShaderPlatformChanged().AddLambda([this](EShaderPlatform NewShaderPlatform)
 		{
-			PreviewScene->GetWorld()->ChangeFeatureLevel(NewFeatureLevel);
+			PreviewScene->GetWorld()->ShaderPlatformChanged(NewShaderPlatform);
 		});
 
 	CurrentViewMode = VMI_Lit;
@@ -81,6 +96,8 @@ void SStaticMeshEditorViewport::Construct(const FArguments& InArgs)
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &SStaticMeshEditorViewport::OnObjectPropertyChanged);
 	
 	UE::AdvancedPreviewScene::BindDefaultOnSettingsChangedHandler(PreviewScene, EditorViewportClient);
+
+	SetAspectRatioState(EStaticMeshEditorAspectRatio::EPlatform);
 }
 
 void SStaticMeshEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
@@ -103,11 +120,23 @@ void SStaticMeshEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Ov
 	// this widget will display the current viewed feature level
 	Overlay->AddSlot()
 		.VAlign(VAlign_Bottom)
-		.HAlign(HAlign_Right)
+		.HAlign(HAlign_Left)
 		.Padding(5.0f)
 		[
 			BuildShaderPlatformWidget()
 		];
+
+	if (StaticMeshEditorViewportLocals::CVarEnableStaticMeshEditorLODVisualizer.GetValueOnGameThread())
+	{
+		Overlay->AddSlot()
+			.VAlign(EVerticalAlignment::VAlign_Fill)
+			.HAlign(HAlign_Right)
+			.Padding(5.0f)
+			[
+				SAssignNew(LODVisualizer, SStaticMeshLODVisualizerWidget)
+			];
+	}
+	
 }
 
 SStaticMeshEditorViewport::SStaticMeshEditorViewport()
@@ -118,13 +147,9 @@ SStaticMeshEditorViewport::SStaticMeshEditorViewport()
 
 SStaticMeshEditorViewport::~SStaticMeshEditorViewport()
 {
-	CastChecked<UEditorEngine>(GEngine)->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+	CastChecked<UEditorEngine>(GEngine)->OnPreviewShaderPlatformChanged().Remove(PreviewFeatureLevelChangedHandle);
 
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
-	if (EditorViewportClient.IsValid())
-	{
-		EditorViewportClient->Viewport = NULL;
-	}
 }
 
 void SStaticMeshEditorViewport::PopulateOverlayText(const TArrayView<FOverlayTextItem> TextItems)
@@ -175,6 +200,35 @@ void SStaticMeshEditorViewport::RefreshViewport()
 {
 	// Invalidate the viewport's display.
 	SceneViewport->Invalidate();
+
+	if (LODVisualizer)
+	{
+		int32 NumLODs = GetLODCount();
+		int32 CurrentLOD = GetCurrentLOD();
+
+#if WITH_EDITORONLY_DATA && WITH_EDITOR
+		FName PlatformName;
+		// Lookup the override preview platform info, if any
+		// @todo this doesn't set PlatformName, just a group, but GetValueForPlatform() will technically work being given a Group name instead of a platform name, so we just use it
+		if (UObject::OnGetPreviewPlatform.IsBound() && UObject::OnGetPreviewPlatform.Execute(PlatformName))
+		{
+			LODVisualizer->SetCurrentPlatform(PlatformName.ToString());
+		}		
+#endif
+
+		LODVisualizer->SetNumLODs(NumLODs);
+
+		LODVisualizer->SetActiveLOD(CurrentLOD);
+		LODVisualizer->SetMinimumLOD(GetCurrentMinimumLOD());
+
+		LODVisualizer->SetNaniteEnabled(IsShowNaniteFallbackVisible());
+		LODVisualizer->SetNaniteActive(!IsShowNaniteFallbackChecked());
+
+		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+		{
+			LODVisualizer->SetLODPercentage(LODIndex, GetScreenPercentageForLOD(LODIndex));
+		}
+	}
 }
 
 void SStaticMeshEditorViewport::OnObjectPropertyChanged(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent)
@@ -232,6 +286,13 @@ void SStaticMeshEditorViewport::ToggleShowNaniteFallback()
 			ToggleShowRayTracingFallback();
 		}
 	}
+
+	if (LODVisualizer)
+	{
+		LODVisualizer->SetNaniteEnabled(IsShowNaniteFallbackVisible());
+		LODVisualizer->SetNaniteActive(!IsShowNaniteFallbackChecked());
+	}
+
 }
 
 bool SStaticMeshEditorViewport::IsShowNaniteFallbackChecked() const
@@ -322,6 +383,48 @@ void SStaticMeshEditorViewport::SetFloorAndEnvironmentVisibility(bool bVisible)
 	{
 		EditorViewportClient->SetFloorAndEnvironmentVisibility(bVisible);
 	}
+}
+
+void SStaticMeshEditorViewport::SetAspectRatioState(EStaticMeshEditorAspectRatio AspectRatioIn)
+{
+	if (CurrentAspectRatioMode != AspectRatioIn)
+	{
+		CurrentAspectRatioMode = AspectRatioIn;
+		switch (CurrentAspectRatioMode)
+		{
+		case EStaticMeshEditorAspectRatio::EFree:
+			UnsetAspectRatio();
+			break;
+		case EStaticMeshEditorAspectRatio::EPlatform:
+			SetUsePlatformAspectRatio();
+			break;
+		case EStaticMeshEditorAspectRatio::E6_13:
+			SetAspectRatio(6.0f / 13.0f);
+			break;
+		case EStaticMeshEditorAspectRatio::E13_6:
+			SetAspectRatio(13.0f / 6.0f);
+			break;
+		case EStaticMeshEditorAspectRatio::E1_1:
+			SetAspectRatio(1.0f);
+			break;
+		case EStaticMeshEditorAspectRatio::E4_3:
+			SetAspectRatio(4.0f / 3.0f);
+			break;
+		case EStaticMeshEditorAspectRatio::E16_10:
+			SetAspectRatio(16.0f / 10.0f);
+			break;
+		case EStaticMeshEditorAspectRatio::E16_9:
+			SetAspectRatio(16.0f / 9.0f);
+			break;
+		default:
+			ensure(false);
+		}
+	}
+}
+
+bool SStaticMeshEditorViewport::IsAspectRatio(EStaticMeshEditorAspectRatio TestAspectRatio) const
+{
+	return CurrentAspectRatioMode == TestAspectRatio;
 }
 
 void SStaticMeshEditorViewport::UpdatePreviewSocketMeshes()
@@ -692,6 +795,78 @@ void SStaticMeshEditorViewport::OnLODModelChanged()
 	}
 }
 
+void SStaticMeshEditorViewport::SetCurrentScreenPercentage(float ScreenPercentage)
+{
+	CurrentScreenPercentage = ScreenPercentage;
+
+	if (LODVisualizer)
+	{
+		LODVisualizer->SetScreenPercentage(CurrentScreenPercentage);
+	}
+}
+
+float SStaticMeshEditorViewport::GetScreenPercentageForLOD(int LODIndex)
+{
+	float ScreenSize = 0.0;
+	FName PlatformGroupName = NAME_None;
+
+	if (LODIndex < 0)
+	{
+		return 1.0;
+	}
+
+	if (LODIndex >= MAX_STATIC_MESH_LODS)
+	{
+		return 0.0;
+	}
+
+	if (PreviewMeshComponent)
+	{
+		UStaticMesh* Mesh = PreviewMeshComponent->GetStaticMesh();
+		if (Mesh)
+		{
+			if (Mesh->GetAutoComputeLODScreenSize() && Mesh->GetRenderData())
+			{
+				ScreenSize = Mesh->GetRenderData()->ScreenSize[LODIndex].Default;
+				const float* PlatformScreenSize = Mesh->GetRenderData()->ScreenSize[LODIndex].PerPlatform.Find(PlatformGroupName);
+				if (PlatformScreenSize != nullptr)
+				{
+					ScreenSize = *PlatformScreenSize;
+				}
+
+			}
+			else if (Mesh->IsSourceModelValid(LODIndex))
+			{
+				ScreenSize = Mesh->GetSourceModel(LODIndex).ScreenSize.Default;
+				const float* PlatformScreenSize = Mesh->GetSourceModel(LODIndex).ScreenSize.PerPlatform.Find(PlatformGroupName);
+				if (PlatformScreenSize != nullptr)
+				{
+					ScreenSize = *PlatformScreenSize;
+				}
+			}
+		}
+	}
+	return ScreenSize;
+}
+
+int32 SStaticMeshEditorViewport::GetCurrentMinimumLOD() const
+{
+	if (PreviewMeshComponent)
+	{
+		if (IsShowRayTracingFallbackChecked())
+		{
+			return 0;
+		}
+		else if(PreviewMeshComponent->GetStaticMesh())
+		{
+			return PreviewMeshComponent->GetStaticMesh()->GetMinLODIdx();
+		}
+	}
+
+	return 0;
+}
+
+
 int32 SStaticMeshEditorViewport::GetLODCount() const
 {
 	if (PreviewMeshComponent && PreviewMeshComponent->GetStaticMesh())
@@ -799,9 +974,9 @@ void SStaticMeshEditorViewport::BindCommands()
 
 	CommandList->MapAction(
 		Commands.SetShowGrid,
-		FExecuteAction::CreateRaw( PreviewScene.Get(), &FAdvancedPreviewScene::HandleToggleGrid ),
+		FExecuteAction::CreateSP( EditorViewportClientRef, &FStaticMeshEditorViewportClient::SetShowGrid ),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateRaw( PreviewScene.Get(), &FAdvancedPreviewScene::IsGridEnabled ) );
+		FIsActionChecked::CreateSP( EditorViewportClientRef, &FStaticMeshEditorViewportClient::IsSetShowGridChecked ) );
 
 	CommandList->MapAction(
 		Commands.SetShowBounds,
@@ -885,6 +1060,55 @@ void SStaticMeshEditorViewport::BindCommands()
 		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsLODSelected, 0));
 	// all other LODs will be added dynamically
 
+
+	// Aspect Ratio
+	CommandList->MapAction(
+		Commands.SetAspectRatio_Free,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::EFree),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::EFree));
+
+	CommandList->MapAction(
+		Commands.SetAspectRatio_Platform,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::EPlatform),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::EPlatform));
+
+	CommandList->MapAction(
+		Commands.SetAspectRatio_6_13,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::E6_13),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::E6_13));
+
+	CommandList->MapAction(
+		Commands.SetAspectRatio_13_6,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::E13_6),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::E13_6));
+
+	CommandList->MapAction(
+		Commands.SetAspectRatio_1_1,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::E1_1),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::E1_1));
+
+	CommandList->MapAction(
+		Commands.SetAspectRatio_4_3,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::E4_3),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::E4_3));
+
+	CommandList->MapAction(
+		Commands.SetAspectRatio_16_10,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::E16_10),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::E16_10));
+
+	CommandList->MapAction(
+		Commands.SetAspectRatio_16_9,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::E16_9),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::E16_9));
 }
 
 void SStaticMeshEditorViewport::OnFocusViewportToSelection()
@@ -968,6 +1192,8 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 
 			// Add the "View Modes" sub menu.
 			{
+				const FName ViewModesMenuName = "StaticMeshEditor.ViewportToolbar.ViewModes";
+
 				// Stay backward-compatible with the old viewport toolbar.
 				{
 					const FName ParentSubmenuName = "UnrealEd.ViewportToolbar.View";
@@ -978,13 +1204,24 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 					}
 
 					// Register our ToolMenu here first, before we create the submenu, so we can set our parent.
-					UToolMenus::Get()->RegisterMenu("StaticMeshEditor.ViewportToolbar.ViewModes", ParentSubmenuName);
+					UToolMenus::Get()->RegisterMenu(ViewModesMenuName, ParentSubmenuName);
 				}
+
+				UE::StaticMeshEditor::ExtendViewModesSubmenu(ViewModesMenuName);
 
 				RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
 			}
 
 			RightSection.AddEntry(UE::StaticMeshEditor::CreateShowSubmenu());
+
+			RightSection.AddDynamicEntry("StaticMeshEditorAspectRatioControls", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+			{
+				if (StaticMeshEditorViewportLocals::CVarEnableStaticMeshEditorAspectRatioControl.GetValueOnGameThread())
+				{
+					InSection.AddEntry(UE::StaticMeshEditor::CreateAspectRatioSubmenu());
+				}
+			}));										
+
 			RightSection.AddEntry(UE::StaticMeshEditor::CreateLODSubmenu());
 			RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
 

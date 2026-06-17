@@ -87,9 +87,9 @@ namespace Chaos
 					{
 						check(Shape);
 
-						FCollisionFilterData ShapeFilter = Shape->GetQueryData();
-						const bool bShapeIsComplex = (ShapeFilter.Word3 & static_cast<uint8>(EFilterFlags::ComplexCollision)) != 0;
-						const bool bShapeIsSimple = (ShapeFilter.Word3 & static_cast<uint8>(EFilterFlags::SimpleCollision)) != 0;
+						const Filter::FShapeFilterData& FilterData = Shape->GetShapeFilterData();
+						const bool bShapeIsComplex = FilterData.HasFlag(Chaos::EFilterFlags::ComplexCollision);
+						const bool bShapeIsSimple = FilterData.HasFlag(Chaos::EFilterFlags::SimpleCollision);
 						if ((bTraceComplex && bShapeIsComplex) || (!bTraceComplex && bShapeIsSimple))
 						{
 							FReal Distance;
@@ -205,9 +205,9 @@ namespace Chaos
 					{
 						check(Shape);
 
-						FCollisionFilterData ShapeFilter = Shape->GetQueryData();
-						const bool bShapeIsComplex = (ShapeFilter.Word3 & static_cast<uint8>(EFilterFlags::ComplexCollision)) != 0;
-						const bool bShapeIsSimple = (ShapeFilter.Word3 & static_cast<uint8>(EFilterFlags::SimpleCollision)) != 0;
+						const Filter::FShapeFilterData& FilterData = Shape->GetShapeFilterData();
+						const bool bShapeIsComplex = FilterData.HasFlag(Chaos::EFilterFlags::ComplexCollision);
+						const bool bShapeIsSimple = FilterData.HasFlag(Chaos::EFilterFlags::SimpleCollision);
 						if ((Params.bSweepComplex && bShapeIsComplex) || (!Params.bSweepComplex && bShapeIsSimple))
 						{
 							FVec3 WorldPosition;

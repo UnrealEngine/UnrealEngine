@@ -340,7 +340,7 @@ const uint8* FGeometryCacheStreamingManager::MapChunk(const UGeometryCacheTrackS
 		return (*data)->MapChunk(ChunkIndex, OutChunkSize);
 	}
 
-	UE_LOG(LogGeoCaStreaming, Error, TEXT("Tried to map a chunk in an unregistered animation track."));
+	UE_LOGF(LogGeoCaStreaming, Error, "Tried to map a chunk in an unregistered animation track.");
 	return nullptr;
 }
 

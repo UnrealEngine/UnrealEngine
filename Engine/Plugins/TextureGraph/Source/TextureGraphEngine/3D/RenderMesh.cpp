@@ -99,7 +99,7 @@ void RenderMesh::UpdateBounds()
 {
 	_viewBounds = FBox::BuildAABB(_originalBounds.GetCenter(), _originalBounds.GetExtent() * ViewScale());
 
-	UE_LOG(LogMesh, Log, TEXT("Current Bounds: %s"), *(_viewBounds.GetSize().ToString()));
+	UE_LOGF(LogMesh, Log, "Current Bounds: %ls", *(_viewBounds.GetSize().ToString()));
 }
 
 void RenderMesh::SetMaterial(UMaterialInterface* mat)
@@ -125,13 +125,13 @@ void RenderMesh::SetMaterial(UMaterialInterface* mat)
 	}
 	catch (const std::exception& e)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Exception %hs"), e.what());
+		UE_LOGF(LogTemp, Warning, "Exception %s", e.what());
 	}	
 }
 
 void RenderMesh::SpawnActors(UWorld* world)
 {
-	UE_LOG(LogMesh, Log, TEXT("Spawning actors"));
+	UE_LOGF(LogMesh, Log, "Spawning actors");
 
 	_meshActors.Empty();
 
@@ -141,7 +141,7 @@ void RenderMesh::SpawnActors(UWorld* world)
 		{
 			CoreMeshPtr mesh = meshInfo->CMesh();
 
-			UE_LOG(LogMesh, Log, TEXT("Adding mesh section"));
+			UE_LOGF(LogMesh, Log, "Adding mesh section");
 			check(IsInGameThread());
 			AProceduralMeshActor* meshActor = world->SpawnActorDeferred<AProceduralMeshActor>(AProceduralMeshActor::StaticClass(), FTransform::Identity);
 			
@@ -161,7 +161,7 @@ void RenderMesh::RemoveActors()
 	auto world = Util::GetGameWorld();
 	for (AActor* actor : _meshActors)
 	{
-		UE_LOG(LogMesh, Log, TEXT("Removing mesh section"));
+		UE_LOGF(LogMesh, Log, "Removing mesh section");
 
 		actor->Destroy();
 	}
@@ -356,7 +356,7 @@ void RenderMesh::DrawBounds(UWorld* world)
 {
 #if WITH_EDITOR
 
-	UE_LOG(LogMesh, Log, TEXT("MeshName : %s : MeshCenter : %s : Mesh Extents : %s : Min : %s : Max : %s"), *GetMaterialName(), *_originalBounds.GetCenter().ToString(),*_originalBounds.GetExtent().ToString(), *_originalBounds.Min.ToString(), *_originalBounds.Max.ToString());
+	UE_LOGF(LogMesh, Log, "MeshName : %ls : MeshCenter : %ls : Mesh Extents : %ls : Min : %ls : Max : %ls", *GetMaterialName(), *_originalBounds.GetCenter().ToString(),*_originalBounds.GetExtent().ToString(), *_originalBounds.Min.ToString(), *_originalBounds.Max.ToString());
 
 	FColor color = _parentMesh != nullptr ? FColor::Red : FColor::Green;
 	DrawDebugBox(world, _originalBounds.GetCenter(), _originalBounds.GetExtent(),FQuat::Identity,color,false,0.5f, 0, 2);	
@@ -376,7 +376,7 @@ RenderMeshPtr RenderMesh::Create(const MeshLoadInfo _loadInfo)
 	}*/
 	else
 	{
-		UE_LOG(LogMesh, Log, TEXT("MeshAsset : Unkown mesh type %i"), int(meshType));
+		UE_LOGF(LogMesh, Log, "MeshAsset : Unkown mesh type %i", int(meshType));
 		throw std::make_exception_ptr(std::runtime_error("MeshAsset : MeshType is not handled yet"));
 	}
 

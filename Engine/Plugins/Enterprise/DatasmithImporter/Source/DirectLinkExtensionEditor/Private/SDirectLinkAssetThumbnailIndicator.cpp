@@ -15,6 +15,12 @@
 
 #define LOCTEXT_NAMESPACE "DirectLinkAssetThumbnailIndicator"
 
+template <>
+struct TWidgetTypeTraits<class UE::DatasmithImporter::SDirectLinkAssetThumbnailIndicator>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 namespace UE::DatasmithImporter
 {
 	namespace ThumbnailIndicatorImpl

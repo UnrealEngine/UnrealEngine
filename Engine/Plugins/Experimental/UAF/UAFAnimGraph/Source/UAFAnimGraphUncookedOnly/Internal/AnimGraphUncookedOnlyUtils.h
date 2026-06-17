@@ -10,7 +10,7 @@
 class URigVMNode;
 class UAnimNextController;
 class URigVMController;
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 struct FAnimNextAssetRegistryExports;
 
 // Gets a 'pin path' (e.g. MyTrait.MyMember from GET_PIN_PATH_STRING_CHECKED(FMyTrait, MyMember)) while statically verifying that the
@@ -29,7 +29,7 @@ struct FAnimGraphUtils
 	/** Check whether the supplied node is a trait stack */
 	static UE_API bool IsTraitStackNode(const URigVMNode* InModelNode);
 
-	static UE_API bool RequestVMAutoRecompile(UAnimNextRigVMAssetEditorData* EditorData);
+	static UE_API bool RequestVMAutoRecompile(UUAFRigVMAssetEditorData* EditorData);
 };
 
 }

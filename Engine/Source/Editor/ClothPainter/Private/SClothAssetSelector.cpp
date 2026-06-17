@@ -43,6 +43,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/Attribute.h"
 #include "Modules/ModuleManager.h"
+#include "ObjectTools.h"
 #include "PointWeightMap.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
@@ -167,19 +168,21 @@ public:
 		{
 			if(UClothingAssetBase* const Asset = Item->ClothingAsset.Get())
 			{
-				FText TrimText = FText::TrimPrecedingAndTrailing(InText);
-
-				if(Asset->GetName() != TrimText.ToString())
+				if (const FText TrimText = FText::TrimPrecedingAndTrailing(InText); !TrimText.IsEmpty())
 				{
-					FName NewName(*TrimText.ToString());
+					const FString SanitizedName = ObjectTools::SanitizeObjectName(TrimText.ToString());
 
-					// Check for an existing object, and if we find one build a unique name based on the request
-					if(StaticFindObject(UClothingAssetBase::StaticClass(), Asset->GetOuter(), *NewName.ToString()))
+					if(Asset->GetName() != SanitizedName)
 					{
-						NewName = MakeUniqueObjectName(Asset->GetOuter(), UClothingAssetBase::StaticClass(), FName(*TrimText.ToString()));
-					}
+						// Check for an existing object, and if we find one build a unique name based on the request
+						const FString NewName = StaticFindObject(UClothingAssetBase::StaticClass(), Asset->GetOuter(), *SanitizedName) ?
+							MakeUniqueObjectName(Asset->GetOuter(), UClothingAssetBase::StaticClass(), FName(SanitizedName)).ToString() :
+							SanitizedName;
 
-					Asset->Rename(*NewName.ToString(), Asset->GetOuter());
+						FScopedTransaction CurrTransaction(LOCTEXT("RenameClothingAsset_Transaction", "Rename Clothing Data."));
+						Asset->Modify();
+						Asset->Rename(*NewName, Asset->GetOuter());
+					}
 				}
 			}
 		}
@@ -194,8 +197,19 @@ public:
 		const FClothingAssetListCommands& Commands = FClothingAssetListCommands::Get();
 
 		UICommandList->MapAction(
+			FGenericCommands::Get().Rename,
+			FExecuteAction::CreateSP(this, &SAssetListRow::RenameAsset)
+		);
+
+		UICommandList->MapAction(
 			FGenericCommands::Get().Delete,
 			FExecuteAction::CreateSP(this, &SAssetListRow::DeleteAsset)
+		);
+
+		UICommandList->MapAction(
+			Commands.DeleteAssetLastLod,
+			FExecuteAction::CreateSP(this, &SAssetListRow::DeleteAssetLastLod),
+			FCanExecuteAction::CreateSP(this, &SAssetListRow::CanDeleteAssetLastLod)
 		);
 
 		UICommandList->MapAction(
@@ -220,12 +234,22 @@ public:
 	{
 		if(Item.IsValid() && MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 		{
+			const UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(Item->ClothingAsset.Get());  // Only the UClothingAssetCommon type have LODs
+			const int32 LastLodIndex = Asset ? Asset->GetNumLods() - 1 : INDEX_NONE;
+
 			const FClothingAssetListCommands& Commands = FClothingAssetListCommands::Get();
 			FMenuBuilder Builder(true, UICommandList);
 
 			Builder.BeginSection(NAME_None, LOCTEXT("AssetActions_SectionName", "Actions"));
 			{
+				Builder.AddMenuEntry(FGenericCommands::Get().Rename);
+				Builder.AddSeparator();
 				Builder.AddMenuEntry(FGenericCommands::Get().Delete);
+				if (LastLodIndex > 0)  // Can't delete LOD0
+				{
+					Builder.AddMenuEntry(Commands.DeleteAssetLastLod, NAME_None,
+						FText::Format(LOCTEXT("DeleteAssetLastLod", "Delete LOD{0}"), LastLodIndex));
+				}
 				Builder.AddMenuEntry(Commands.RebuildAssetParams);
 
 				for (const TPair<FName, TSharedPtr<FUICommandInfo>>& CommandId : Commands.ExportAssets)
@@ -246,6 +270,15 @@ public:
 	}
 
 private:
+	
+	void RenameAsset()
+	{
+		if (EditableText)
+		{
+			EditableText->EnterEditingMode();
+		}
+	}
+
 
 	void DeleteAsset()
 	{
@@ -262,7 +295,7 @@ private:
 			SourceSectionUserData.ClothingData = LODModel.Sections[SectionIndex].ClothingData;
 		};
 
-		if(UClothingAssetBase* const Asset = Item->ClothingAsset.Get())
+		if(UClothingAssetBase* Asset = Item->ClothingAsset.Get())
 		{
 			if(USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Asset->GetOuter()))
 			{
@@ -270,12 +303,18 @@ private:
 				int32 AssetIndex;
 				if(SkelMesh->GetMeshClothingAssets().Find(Asset, AssetIndex))
 				{
+					FScopedTransaction CurrTransaction(LOCTEXT("DeleteClothingAsset_Transaction", "Delete Clothing Data."));
+					SkelMesh->Modify();
+					Asset->Modify();
+
 					// Need to unregister our components so they shut down their current clothing simulation
 					FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkelMesh);
 					SkelMesh->PreEditChange(nullptr);
 
-					Asset->UnbindFromSkeletalMesh(SkelMesh);
+					Asset->UnbindFromSkeletalMesh(SkelMesh, INDEX_NONE, INDEX_NONE);
 					SkelMesh->GetMeshClothingAssets().RemoveAt(AssetIndex);
+					Asset->Rename(nullptr, GetTransientPackage());  // Rename so that the old object name can be reused if needed
+					Asset = nullptr;
 
 					// Need to fix up asset indices on sections.
 					if(FSkeletalMeshModel* Model = SkelMesh->GetImportedModel())
@@ -295,6 +334,42 @@ private:
 						}
 					}
 					OnInvalidateList.ExecuteIfBound();
+				}
+			}
+		}
+	}
+
+	bool CanDeleteAssetLastLod()
+	{
+		if (Item.IsValid())
+		{
+			if (UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(Item->ClothingAsset.Get()))  // Only the UClothingAssetCommon type have LODs
+			{
+				return Asset->GetNumLods() > 1;  // Can't delete LOD0
+			}
+		}
+		return false;
+	}
+
+	void DeleteAssetLastLod()
+	{
+		if (Item.IsValid())
+		{
+			if (UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(Item->ClothingAsset.Get()))  // Only the UClothingAssetCommon type have LODs
+			{
+				if (ensure(Asset->GetNumLods() > 1))  // Can't delete LOD0
+				{
+					if (USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(Asset->GetOuter()))
+					{
+						FScopedSuspendAlternateSkinWeightPreview ScopedSuspendAlternateSkinnWeightPreview(SkeletalMesh);
+						FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkeletalMesh);
+						FScopedTransaction CurrTransaction(LOCTEXT("DeleteLastLod_Transaction", "Delete the last Clothing Data LOD."));
+						SkeletalMesh->Modify();
+						Asset->Modify();
+						SkeletalMesh->PreEditChange(nullptr);
+						Asset->RemoveLastLod();
+						OnInvalidateList.ExecuteIfBound();
+					}
 				}
 			}
 		}
@@ -431,14 +506,19 @@ public:
 		if(InColumnName == Column_CurrentTarget)
 		{
 			// Retrieve the mask names for the current clothing simulation factory
-			const TSubclassOf<class UClothingSimulationFactory> ClothingSimulationFactory = UClothingSimulationFactory::GetDefaultClothingSimulationFactoryClass();
-			if (ClothingSimulationFactory.Get() != nullptr)
+			if (const TSharedPtr<const SClothAssetSelector> AssetSelector = AssetSelectorPtr.Pin())
 			{
-				const UEnum* const Enum = ClothingSimulationFactory.GetDefaultObject()->GetWeightMapTargetEnum();
-				const FPointWeightMap* const Mask = Item->GetMask();
-				if(Enum && Mask)
+				if (const TStrongObjectPtr<const UClothingAssetBase> ClothingAsset = AssetSelector->GetSelectedAsset().Pin())
 				{
-					return SNew(STextBlock).Text(Enum->GetDisplayNameTextByValue((int64)Mask->CurrentTarget));
+					if (const UClothingSimulationFactory* const ClothingSimulationFactory = UClothingSimulationFactory::GetClothingSimulationFactory(ClothingAsset.Get()))
+					{
+						const UEnum* const Enum = ClothingSimulationFactory->GetWeightMapTargetEnum();
+						const FPointWeightMap* const Mask = Item->GetMask();
+						if (Enum && Mask)
+						{
+							return SNew(STextBlock).Text(Enum->GetDisplayNameTextByValue((int64)Mask->CurrentTarget));
+						}
+					}
 				}
 			}
 		}
@@ -630,21 +710,26 @@ private:
 		Builder.BeginSection(NAME_None, LOCTEXT("MaskTargets_SectionName", "Targets"));
 		{
 			// Retrieve the mask names for the current clothing simulation factory
-			const TSubclassOf<class UClothingSimulationFactory> ClothingSimulationFactory = UClothingSimulationFactory::GetDefaultClothingSimulationFactoryClass();
-			if (ClothingSimulationFactory.Get() != nullptr)
+			if (const TSharedPtr<const SClothAssetSelector> AssetSelector = AssetSelectorPtr.Pin())
 			{
-				if (const UEnum* const Enum = ClothingSimulationFactory.GetDefaultObject()->GetWeightMapTargetEnum())
+				if (const TStrongObjectPtr<const UClothingAssetBase> ClothingAsset = AssetSelector->GetSelectedAsset().Pin())
 				{
-					const int32 NumEntries = Enum->NumEnums();
-
-					// Iterate to -1 to skip the _MAX entry appended to the end of the enum
-					for(int32 Index = 0; Index < NumEntries - 1; ++Index)
+					if (const UClothingSimulationFactory* const ClothingSimulationFactory = UClothingSimulationFactory::GetClothingSimulationFactory(ClothingAsset.Get()))
 					{
-						FUIAction EntryAction(FExecuteAction::CreateSP(this, &SMaskListRow::OnSetTarget, (int32)Enum->GetValueByIndex(Index)));
+						if (const UEnum* const Enum = ClothingSimulationFactory->GetWeightMapTargetEnum())
+						{
+							const int32 NumEntries = Enum->NumEnums();
 
-						FText EntryText = Enum->GetDisplayNameTextByIndex(Index);
+							// Iterate to -1 to skip the _MAX entry appended to the end of the enum
+							for (int32 Index = 0; Index < NumEntries - 1; ++Index)
+							{
+								FUIAction EntryAction(FExecuteAction::CreateSP(this, &SMaskListRow::OnSetTarget, (int32)Enum->GetValueByIndex(Index)));
 
-						Builder.AddMenuEntry(EntryText, FText::GetEmpty(), FSlateIcon(), EntryAction);
+								FText EntryText = Enum->GetDisplayNameTextByIndex(Index);
+
+								Builder.AddMenuEntry(EntryText, FText::GetEmpty(), FSlateIcon(), EntryAction);
+							}
+						}
 					}
 				}
 			}
@@ -1377,9 +1462,13 @@ TSharedRef<ITableRow> SClothAssetSelector::OnGenerateWidgetForClothingAssetItem(
 
 void SClothAssetSelector::OnAssetListSelectionChanged(TSharedPtr<FClothingAssetListItem> InSelectedItem, ESelectInfo::Type InSelectInfo)
 {
-	if(InSelectedItem.IsValid() && InSelectInfo != ESelectInfo::Direct)
+	if (InSelectedItem.IsValid())
 	{
 		SetSelectedAsset(InSelectedItem->ClothingAsset);
+	}
+	else
+	{
+		SetSelectedAsset(nullptr);
 	}
 }
 
@@ -1491,6 +1580,21 @@ void SClothAssetSelector::RefreshAssetList()
 		{
 			AssetList->SetSelection(AssetListItems[SelectedItem]);
 		}
+		else
+		{
+			AssetList->ClearSelection();
+		}
+	}
+
+	// Refresh LOD list
+	constexpr bool bRefreshMasks = false;  // Will be done in RefreshMaskList() running afterwards
+	if (const UClothingAssetCommon* const ClothingAssetCommon = Cast<UClothingAssetCommon>(CurrSelectedAsset))  // Only the UClothingAssetCommon type assets have LODs
+	{
+		SetSelectedLod(FMath::Min(SelectedLod, ClothingAssetCommon->GetNumLods() - 1), bRefreshMasks);
+	}
+	else
+	{
+		SetSelectedLod(INDEX_NONE, bRefreshMasks);
 	}
 }
 

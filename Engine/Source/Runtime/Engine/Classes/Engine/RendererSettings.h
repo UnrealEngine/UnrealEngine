@@ -14,6 +14,7 @@
 #include "RendererSettings.generated.h"
 
 enum class ESkinCacheDefaultBehavior : uint8;
+enum class EPSOPrecacheProxyCreationStrategy : uint8;
 
 struct FPropertyChangedEvent;
 
@@ -94,6 +95,20 @@ namespace EVelocityOutputPass
 }
 
 /**
+* Enumerates available options for Single Layer Water velocity pass.
+*/
+UENUM()
+namespace ESingleLayerWaterVelocityOutputPass
+{
+	enum Type : int
+	{
+		None = 0 UMETA(DisplayName = "Do not write velocity"),
+		DepthPrepass = 1 UMETA(DisplayName = "Write during SLW depth prepass"),
+		BasePass = 2 UMETA(DisplayName = "Write during SLW base pass"),
+	};
+}
+
+/**
  * Enumerates available options for Vertex Deformation Outputs Velocity.
  */
 UENUM()
@@ -107,10 +122,6 @@ namespace EVertexDeformationOutputsVelocity
 	};
 }
 
-/**
- * Enumerates available options for alpha channel through post processing. The renderer will always generate premultiplied RGBA
- * with alpha as translucency (0 = fully opaque; 1 = fully translucent).
- */
 UENUM()
 namespace EAlphaChannelMode
 {
@@ -127,13 +138,6 @@ namespace EAlphaChannelMode
 		AllowThroughTonemapper = Enabled UMETA(Hidden)
 	};
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-namespace EAlphaChannelMode
-{
-	ENGINE_API EAlphaChannelMode::Type FromInt(int32 InAlphaChannelMode);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /** used by FPostProcessSettings AutoExposure*/
 UENUM()
@@ -301,6 +305,28 @@ namespace EWorkingColorSpace
 	};
 }
 
+UENUM()
+enum class ESlateMaterialShaderMode : uint8
+{
+	/* Use static specializations for all Slate material shaders. This results in the most shaders and PSOs compiled for each Slate material, but leads to optimal performance. */
+	Static = 0		UMETA(DisplayName = "Static"),
+	/* Use static specialization for Default Slate shader type and dynamic branch version for the rest. This balances performance and PSO/shader count. */
+	Hybrid  = 1 	UMETA(DisplayName = "Hybrid"),
+	/* Only use dynamic branch version of Slate material shaders. Leads to some performance overhead, but the least number of total shaders. */
+	Dynamic = 2 	UMETA(DisplayName = "Dynamic"),
+};
+
+UENUM()
+enum class ESkinningShaderSupportMode : uint8
+{
+	// Only compile vertex factories for inline skinning. 
+	InlineShadersOnly = 0,
+	// Compile shaders for both inline and skin cache skinning.
+	InlineAndSkinCacheShaders = 1,
+	// Only compile shaders for skin cache skinning.
+	SkinCacheShadersOnly = 2,
+};
+
 /**
  * Rendering settings.
  */
@@ -314,6 +340,13 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "The shading path to use on mobile platforms. Changing this setting requires restarting the editor. Forward shading will force MSAA. Mobile HDR is required for Deferred Shading.",
 		ConfigRestartRequired = true))
 	TEnumAsByte<EMobileShadingPath::Type> MobileShadingPath;
+
+	UPROPERTY(config, EditAnywhere, Category = Mobile, meta = (
+		EditCondition = "MobileShadingPath == EMobileShadingPath::Deferred",
+		ConsoleVariable = "r.Mobile.ExtendedGBuffer", DisplayName = "Extended GBuffer",
+		ToolTip = "Whether to enable 'Extended GBuffer' for mobile deferred shading.\nAdds support for non-default shading models with static lighting, additionally improves normal encoding and blending in projects without static lighting.\nUses 160 bits per pixel vs. the default 128",
+		ConfigRestartRequired = true))
+	bool bMobileExtendedGBuffer;
 
 	UPROPERTY(config, EditAnywhere, Category = Mobile, meta = (
 		ConsoleVariable = "r.Mobile.AntiAliasing", DisplayName = "Anti-Aliasing Method",
@@ -332,12 +365,8 @@ class URendererSettings : public UDeveloperSettings
 		ConfigRestartRequired=true))
 	bool bMobileAllowDitheredLODTransition;
 
-	UPROPERTY(config, EditAnywhere, Category = Mobile, meta = (
-		EditCondition = "bVirtualTextures",
-		ConsoleVariable = "r.Mobile.VirtualTextures", DisplayName = "Enable virtual texture support on Mobile",
-		ToolTip = "Whether to support virtual textures on mobile. Requires general virtual texturing option enabled as well. Changing this setting requires restarting the editor.",
-		ConfigRestartRequired = true))
-	uint32 bMobileVirtualTextures : 1;
+	UPROPERTY()
+	uint32 bMobileVirtualTextures_DEPRECATED : 1; // Deprecated: override bVirtualTextures in per platform .ini files instead.
 
 	UPROPERTY(config, EditAnywhere, Category = Materials, meta = (
 		ConsoleVariable = "r.DiscardUnusedQuality", DisplayName = "Game Discards Unused Material Quality Levels",
@@ -383,7 +412,7 @@ class URendererSettings : public UDeveloperSettings
 	 */
 	UPROPERTY(config, EditAnywhere, Category = VirtualTextures, meta = (
 		ConsoleVariable = "r.VirtualTextures", DisplayName = "Enable virtual texture support",
-		ToolTip = "When enabled, textures can be streamed using the virtual texture system. Changing this setting requires restarting the editor.",
+		ToolTip = "When enabled, textures can be streamed using the virtual texture system. Can be overridden per platform in the <Platform>Engine.ini files. Changing this setting requires restarting the editor.",
 		ConfigRestartRequired = true))
 	uint32 bVirtualTextures : 1;
 
@@ -622,6 +651,11 @@ class URendererSettings : public UDeveloperSettings
 		ConsoleVariable = "r.MegaLights.EnableForProject", DisplayName = "MegaLights",
 		ToolTip = "Whether to use MegaLights by default, but this can still be overridden by Post Process Volumes, or disabled per-light. MegaLights uses stochastic sampling to render many shadow casting lights efficiently, with a consistent low GPU cost. When MegaLights is enabled, other direct lighting algorithms like Deferred Shading will no longer be used, and other shadowing methods like Ray Traced Shadows, Distance Field Shadows and Shadow Maps will no longer be used. MegaLights requires Hardware Ray Tracing, and does not support Directional Lights. Experimental feature."))
 	uint32 bEnableMegaLights : 1;
+
+	UPROPERTY(config, EditAnywhere, Category = DirectLighting, meta = (
+		ConsoleVariable = "r.MegaLights.FrontLayerTranslucency.EnableForProject", DisplayName = "MegaLights - High Quality Translucency",
+		ToolTip = "Whether to use high quality direct lighting on the front layer of translucent surfaces.  Other layers will use the lower quality Translucency Lighting Volume.  Increases GPU cost when enabled."))
+	uint32 bEnableMegaLightsFrontLayerTranslucency : 1;
 
 	UPROPERTY(config, EditAnywhere, Category = DirectLighting, meta = (
 		ConsoleVariable = "r.RayTracing.Shadows", DisplayName = "Ray Traced Shadows",
@@ -888,6 +922,7 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip="Whether to use a depth only pass to initialize Z culling for the base pass."))
 	TEnumAsByte<EEarlyZPass::Type> EarlyZPass;
 
+	UE_DEPRECATED(5.8, "This option will be removed, and its behavior always enabled in a future release.")
 	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
 		EditCondition = "EarlyZPass == EEarlyZPass::OpaqueAndMasked",
 		ConsoleVariable = "r.EarlyZPassOnlyMaterialMasking", DisplayName = "Mask material only in early Z-pass",
@@ -916,6 +951,20 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "When to write velocity buffer. Changing this setting requires restarting the editor.",
 		ConfigRestartRequired = true))
 	TEnumAsByte<EVelocityOutputPass::Type> VelocityPass;
+
+	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
+		ConsoleVariable = "r.Water.SingleLayer.DepthPrepass",
+		DisplayName = "Single Layer Water Depth Prepass",
+		ToolTip = "Enable a depth prepass for single layer water. Required for prepass velocity output and Virtual Shadow Maps. Changing this setting requires restarting the editor.",
+		ConfigRestartRequired = true))
+	uint32 bWaterSingleLayerDepthPrepass : 1;
+
+	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
+		ConsoleVariable = "r.Water.SingleLayer.VelocityOutputPass",
+		DisplayName = "Single Layer Water Velocity Pass",
+		ToolTip = "When to write velocity for Single Layer Water. Changing this setting requires restarting the editor.",
+		ConfigRestartRequired = true))
+	TEnumAsByte<ESingleLayerWaterVelocityOutputPass::Type> SingleLayerWaterVelocityOutputPass;
 
 	UPROPERTY(config, EditAnywhere, Category=Optimizations, meta=(
 		DisplayName="Output velocities due to vertex deformation",
@@ -1158,10 +1207,11 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip="Screen radius at which wireframe objects are culled. Larger values can improve performance when viewing a scene in wireframe."))
 	float WireframeCullThreshold;
 
-	/**
-	"Stationary skylight requires permutations of the basepass shaders.  Disabling will reduce the number of shader permutations required per material. Changing this setting requires restarting the editor."
-	"For a mobile renderer disabling this option does not reduce shader permutations, but may increse GPU performance. It's recommended to disable it if your project does not requiure Stationary or Movable skylights."
-	*/
+	/** 
+	 * Enables support for stationary skylight. 
+	 * Disabling this option can simplify base pass shaders to increase GPU performance. 
+	 * It's recommended to disable if your project does not require Stationary skylights.
+	 */
 	UPROPERTY(config, EditAnywhere, Category = ShaderPermutationReduction, meta = (
 		ConsoleVariable = "r.SupportStationarySkylight", DisplayName = "Support Stationary Skylight",
 		ConfigRestartRequired = true))
@@ -1339,15 +1389,6 @@ class URendererSettings : public UDeveloperSettings
 	uint32 bUseHairStrandsAutoLODMode  : 1;
 
 	/**
-	"Skin cache allows a compute shader to skin once each vertex, save those results into a new buffer and reuse those calculations when later running the depth, base and velocity passes. This also allows opting into the 'recompute tangents' for skinned mesh instance feature. Disabling will reduce the number of shader permutations required per material. Changing this setting requires restarting the editor."
-	*/
-	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
-		ConsoleVariable = "r.SkinCache.CompileShaders", DisplayName = "Support Compute Skin Cache",
-		ToolTip = "Cannot be disabled while Ray Tracing is enabled as it is then required.",
-		ConfigRestartRequired = true))
-	uint32 bSupportSkinCacheShaders : 1;
-
-	/**
 	"Support hardware variable rate shading.
 	*/
 	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
@@ -1355,25 +1396,6 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "Allows selectively shading certain portions of the image at lower rates, using one pixel shader invocation to shade multiple pixels. Rates are selected per-material, or in screenspace by enabling a shading rate image generator (such as Contrast Adaptive Shading or Stereo Foveation). Changing this setting requires restarting the editor.",
 		ConfigRestartRequired = true))
 	uint32 bSupportHardwareVariableRateShading : 1;
-
-	/**
-	"When enabled this will skip compiling GPU skin vertex factory shader variants with the assumption that all skinning work will be done via the skin cache."
-	*/
-	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
-		ConsoleVariable = "r.SkinCache.SkipCompilingGPUSkinVF", DisplayName = "Reduce GPU Skin Vertex Factory shader permutations",
-		ToolTip = "Cannot be enabled while the skin cache is turned off.",
-		ConfigRestartRequired = true))
-	uint32 bSkipCompilingGPUSkinVF : 1;
-
-	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
-		ConsoleVariable = "r.SkinCache.DefaultBehavior", DisplayName = "Default Skin Cache Behavior",
-		ToolTip = "Default behavior if all skeletal meshes are included/excluded from the skin cache. If Support Ray Tracing is enabled on a mesh, the skin cache will be used for Ray Tracing updates on that mesh regardless of this setting."))
-	ESkinCacheDefaultBehavior DefaultSkinCacheBehavior;
-
-	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
-		ConsoleVariable = "r.SkinCache.SceneMemoryLimitInMB", DisplayName = "Maximum memory for Compute Skin Cache per world (MB)",
-		ToolTip = "Maximum amount of memory (in MB) per world/scene allowed for the Compute Skin Cache to generate output vertex data and recompute tangents."))
-	float SkinCacheSceneMemoryLimitInMB;
 
 	UPROPERTY(config, EditAnywhere, Category = MobileShaderPermutationReduction, meta = (
 		ConsoleVariable = "r.Mobile.EnableStaticAndCSMShadowReceivers", DisplayName = "Support Combined Static and CSM Shadowing",
@@ -1415,9 +1437,11 @@ class URendererSettings : public UDeveloperSettings
 		ConfigRestartRequired = true))
 		uint32 bMobileAllowMovableSpotlightShadows : 1;
 
+	// Deprecated 5.8: All platforms now support 16-bit bone indices. 8-bit indices are still used automatically for sections with fewer than 256 bones.
 	UPROPERTY(config, EditAnywhere, Category = Skinning, meta = (
 		ConsoleVariable = "r.GPUSkin.Support16BitBoneIndex", DisplayName = "Support 16-bit Bone Index",
-		ToolTip = "If enabled, a new mesh imported will use 8 bit (if <=256 bones) or 16 bit (if > 256 bones) bone indices for rendering.",
+		ToolTip = "Deprecated. All platforms now support 16-bit bone indices. This setting is preserved for backward compatibility.",
+		DeprecatedProperty, DeprecationMessage = "All platforms now support 16-bit bone indices.",
 		ConfigRestartRequired = true))
 		uint32 bSupport16BitBoneIndex : 1;
 
@@ -1438,6 +1462,13 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "Support reversed index buffers, which provide a minor rendering speedup at the expense of using twice the index buffer memory.",
 		ConfigRestartRequired = true))
 		uint32 bSupportReversedIndexBuffers : 1;
+
+	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
+		ConsoleVariable = "slate.MaterialShaderMode", DisplayName = "Slate Material Shader Mode",
+		ToolTip = "Specify how Slate material shaders should be compiled to balance GPU performance and number of shaders. This can be overridden using per-platform configuration files.",
+		ConfigRestartRequired = true))
+		ESlateMaterialShaderMode SlateMaterialShaderMode;
+
 
 	UPROPERTY(config, EditAnywhere, Category = Mobile, meta = (
 		ConsoleVariable = "r.Mobile.AmbientOcclusion", DisplayName = "Ambient Occlusion (When using ForwardShading)",
@@ -1486,16 +1517,31 @@ class URendererSettings : public UDeveloperSettings
 		ClampMin = "0", UIMin = "0"))
 		FPerPlatformInt DefaultBoneInfluenceLimit;
 
-	/*
-	 * The maximum bones count section vertices's skinning can use before being chunked into more sections. The minimum value is the maximum total influences define (MAX_TOTAL_INFLUENCES).
-	 */
+	// Deprecated 5.8: Sections are no longer split based on bone count. This setting is preserved only for DDC key backward compatibility.
 	UPROPERTY(config, EditAnywhere, Category = Skinning, meta = (
 		DisplayName = "Maximum bones per Sections",
-		ToolTip = "Max number of bones that can be skinned on the GPU in a single draw call. The default value is set by the Compat.MAX_GPUSKIN_BONES consolevariable. Changing this setting requires restarting the editor.",
+		ToolTip = "Deprecated. Sections are no longer split based on bone count.",
+		DeprecatedProperty, DeprecationMessage = "Sections are no longer split based on bone count.",
 		ConfigRestartRequired = true,
 		ClampMin = "12", UIMin = "12"))
 		FPerPlatformInt MaxSkinBones;
-	
+
+	/**
+	 * Skin cache allows a compute shader to skin once each vertex, save those results into a new buffer and reuse those calculations when later running the depth, base and velocity passes. 
+	 * This also allows opting into the 'recompute tangents' for skinned mesh instance feature. 
+	 * Selecting only one shader path will reduce the number of shader permutations required per material. Changing this setting requires restarting the editor.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = Skinning, meta = (
+		ConsoleVariable = "r.SkinCache.CompileShaders", DisplayName = "Skin Cache Shader Support",
+		ToolTip = "Select the skinning shader types to build. Selecting only one shader type will reduce the number of shader permutations required per material. Skin cache shaders are required if Ray Tracing is enabled.",
+		ConfigRestartRequired = true))
+	ESkinningShaderSupportMode SkinningShaderSupport;
+
+	UPROPERTY(config, EditAnywhere, Category = Skinning, meta = (
+		ConsoleVariable = "r.SkinCache.DefaultBehavior", DisplayName = "Skin Cache Default Behavior",
+		ToolTip = "Default behavior for whether skeletal meshes use the skin cache. If Support Ray Tracing is enabled on a mesh, the skin cache will be used for Ray Tracing updates on that mesh regardless of this setting."))
+	ESkinCacheDefaultBehavior DefaultSkinCacheBehavior;
+
 	UE_DEPRECATED(5.6, "MobilePlanarReflectionMode is deprecated. The screen space reflections on mobile is supported and the pixel projected reflection is removed.")
 	UPROPERTY()
 	uint8 MobilePlanarReflectionMode;
@@ -1505,6 +1551,11 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "Enables experimental features required to support Nanite Foliage.",
 		ConfigRestartRequired = true))
 	uint32 bEnableNaniteFoliage : 1;
+
+	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = Nanite, meta=(		
+		DisplayName="Cook Nanite streamable pages as optional",
+		ToolTip="When true, cooks Nanite streamable bulk data as optional."))
+	FPerPlatformBool bNaniteStreamableBulkDataOptional;
 
 	UPROPERTY(config, EditAnywhere, Category="Mesh Streaming|Skeletal Mesh", meta=(
 		EditCondition = "bMeshStreaming",
@@ -1537,6 +1588,18 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "When the VisualizeCalibrationGrayscale show flag is enabled, this path will be used as the post-process material to render. The post-process material's Blendable Location property must be set to \"After Tonemapping\" for proper calibration display.",
 		ConfigRestartRequired = false))
 		FSoftObjectPath VisualizeCalibrationGrayscaleMaterialPath;
+
+	UPROPERTY(config, EditAnywhere, Category = PSOPrecache, meta = (
+		ConsoleVariable = "r.PSOPrecache.ProxyCreationStrategy", DisplayName = "PSOPrecache Proxy Creation Strategy",
+		ToolTip = "Defines what needs to happen when PSOs are still compiling while when a render proxy is created for a component."))
+	EPSOPrecacheProxyCreationStrategy PSOPrecacheProxyCreationStrategy;
+
+	UPROPERTY(config, EditAnywhere, Category = PSOPrecache, meta = (AllowedClasses = "/Script/Engine.Material",
+		DisplayName = "PSOPrecache Fallback Material",
+		ToolTip = "Material to use when PSOs are still compiling for a component and UseFallbackMaterialUntilPSOPrecached is set for EPSOPrecacheProxyCreationStrategy.",
+		AssetBundles="Client",
+		ConfigRestartRequired = false))
+	FSoftObjectPath PSOPrecacheFallbackMaterial;
 
 public:
 

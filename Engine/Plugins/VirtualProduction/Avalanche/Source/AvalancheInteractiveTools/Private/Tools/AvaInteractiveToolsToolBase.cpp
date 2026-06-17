@@ -599,7 +599,7 @@ void UAvaInteractiveToolsToolBase::Activate(const FString& InToolIdentifier, boo
 	{
 		if (bForceDefaultAction)
 		{
-			UE_LOG(LogAvaInteractiveTools, Warning, TEXT("Tool forced into using the default action, but it does not support default action."));
+			UE_LOGF(LogAvaInteractiveTools, Warning, "Tool forced into using the default action, but it does not support default action.");
 		}
 
 		RequestShutdown(EToolShutdownType::Cancel);

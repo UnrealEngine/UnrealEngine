@@ -3,7 +3,6 @@
 #include "PCGCommon.h"
 #include "PCGComponent.h"
 #include "PCGSubsystem.h"
-#include "PCGWorldActor.h"
 
 #include "EngineDefines.h" // For UE_ENABLE_DEBUG_DRAWING
 
@@ -107,11 +106,6 @@ namespace PCGSystemSwitches
 		TEXT("Forces all subgraph executions to be dynamic. Performance warning, also requires to flush all compiled graphs."));
 #endif
 
-	TAutoConsoleVariable<bool> CVarReleaseTransientResourcesEarly(
-		TEXT("pcg.ReleaseTransientResourcesEarly"),
-		true,
-		TEXT("Aggressively release transient (esp. GPU) data when possible."));
-
 #if UE_ENABLE_DEBUG_DRAWING
 	TAutoConsoleVariable<bool> CVarPCGDebugDrawGeneratedCells(
 		TEXT("pcg.GraphExecution.DebugDrawGeneratedCells"),
@@ -130,25 +124,22 @@ namespace PCGSystemSwitches
 		TEXT("pcg.Graph.GPU.PassGPUDataThroughGridLinks"),
 		true,
 		TEXT("Whether proxies for GPU data are cached in per pin output data and passed through grid links. If false data is read back to CPU."));
+
+	// Deprecated section.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	TAutoConsoleVariable<bool> CVarReleaseTransientResourcesEarly(
+		TEXT("pcg.ReleaseTransientResourcesEarly"),
+		true,
+		TEXT("DEPRECATED: This feature is always enabled now."),
+		ECVF_ReadOnly);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 namespace PCGHiGenGrid
 {
 	bool IsValidGridSize(uint32 InGridSize)
 	{
-		// Must be a power of 2 (in m) and within the valid range
-		// TODO: support other units
-		if (FMath::IsPowerOfTwo(InGridSize / 100)
-			&& InGridSize >= GridToGridSize(EPCGHiGenGrid::GridMin)
-			&& InGridSize <= GridToGridSize(EPCGHiGenGrid::GridMax))
-		{
-			return true;
-		}
-
-		UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld();
-		APCGWorldActor* PCGWorldActor = PCGSubsystem ? PCGSubsystem->GetPCGWorldActor() : nullptr;
-
-		return !PCGWorldActor || PCGWorldActor->PartitionGridSize == InGridSize;
+		return InGridSize > UninitializedGridSize() && InGridSize < UnboundedGridSize();
 	}
 
 	bool IsValidGrid(EPCGHiGenGrid InGrid)
@@ -160,6 +151,11 @@ namespace PCGHiGenGrid
 	bool IsValidGridOrUninitialized(EPCGHiGenGrid InGrid)
 	{
 		return IsValidGrid(InGrid) || InGrid == EPCGHiGenGrid::Uninitialized;
+	}
+
+	bool IsValidGridOrUninitialized(uint32 InGridSize)
+	{
+		return IsValidGridSize(InGridSize) || InGridSize == PCGHiGenGrid::UninitializedGridSize();
 	}
 
 	uint32 GridToGridSize(EPCGHiGenGrid InGrid)
@@ -190,6 +186,27 @@ namespace PCGHiGenGrid
 		return static_cast<EPCGHiGenGrid>(RoundedGridSizeMeters);
 	}
 
+	EPCGHiGenGrid ScaledGridSizeToGrid(uint32 InScaledGridSize, double InGridScale)
+	{
+		if (InScaledGridSize == UnboundedGridSize())
+		{
+			return EPCGHiGenGrid::Unbounded;
+		}
+		else if (InScaledGridSize == UninitializedGridSize())
+		{
+			return EPCGHiGenGrid::Uninitialized;
+		}
+		else if (InGridScale <= UE_KINDA_SMALL_NUMBER)
+		{
+			ensure(false);
+			return EPCGHiGenGrid::Uninitialized;
+		}
+
+		const uint32 UnscaledGridSize = static_cast<uint32>(FMath::RoundToInt(static_cast<double>(InScaledGridSize) / InGridScale));
+
+		return GridSizeToGrid(UnscaledGridSize);
+	}
+
 	uint32 UninitializedGridSize()
 	{
 		return static_cast<uint32>(EPCGHiGenGrid::Uninitialized);
@@ -199,34 +216,50 @@ namespace PCGHiGenGrid
 	{
 		return static_cast<uint32>(EPCGHiGenGrid::Unbounded);
 	}
+
+	double SanitizeGridSizeMultiplier(double InGridSizeMultiplier)
+	{
+		// The smallest grid scaled by the multiplier have an integral size.
+		const double SmallestGridSize = static_cast<double>(GridToGridSize(EPCGHiGenGrid::GridMin));
+		// Arbitrary choice. We could reduce this if we hear the requirement to have smaller grid cells.
+		const double SmallestScaledGridSize = 100.0;
+		return FMath::Max(SmallestScaledGridSize, FMath::RoundToDouble(InGridSizeMultiplier * SmallestGridSize)) / SmallestGridSize;
+	}
+}
+
+void FPCGRuntimeGenerationRadii::PostSerialize(const FArchive& Ar)
+{
+	ComputeHash();
 }
 
 double FPCGRuntimeGenerationRadii::GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const
 {
+	const int32 QualityLevel = UPCGSubsystem::GetPCGQualityLevel();
+
 	switch (Grid)
 	{
-		case EPCGHiGenGrid::Grid4: return GenerationRadius400;
-		case EPCGHiGenGrid::Grid8: return GenerationRadius800;
-		case EPCGHiGenGrid::Grid16: return GenerationRadius1600;
-		case EPCGHiGenGrid::Grid32: return GenerationRadius3200;
-		case EPCGHiGenGrid::Grid64: return GenerationRadius6400;
-		case EPCGHiGenGrid::Grid128: return GenerationRadius12800;
-		case EPCGHiGenGrid::Grid256: return GenerationRadius25600;
-		case EPCGHiGenGrid::Grid512: return GenerationRadius51200;
-		case EPCGHiGenGrid::Grid1024: return GenerationRadius102400;
-		case EPCGHiGenGrid::Grid2048: return GenerationRadius204800;
-		case EPCGHiGenGrid::Grid4096: return GenerationRadius204800 * (1 << 1);
-		case EPCGHiGenGrid::Grid8192: return GenerationRadius204800 * (1 << 2);
-		case EPCGHiGenGrid::Grid16384: return GenerationRadius204800 * (1 << 3);
-		case EPCGHiGenGrid::Grid32768: return GenerationRadius204800 * (1 << 4);
-		case EPCGHiGenGrid::Grid65536: return GenerationRadius204800 * (1 << 5);
-		case EPCGHiGenGrid::Grid131072: return GenerationRadius204800 * (1 << 6);
-		case EPCGHiGenGrid::Grid262144: return GenerationRadius204800 * (1 << 7);
-		case EPCGHiGenGrid::Grid524288: return GenerationRadius204800 * (1 << 8);
-		case EPCGHiGenGrid::Grid1048576: return GenerationRadius204800 * (1 << 9);
-		case EPCGHiGenGrid::Grid2097152: return GenerationRadius204800 * (1 << 10);
-		case EPCGHiGenGrid::Grid4194304: return GenerationRadius204800 * (1 << 11);
-		case EPCGHiGenGrid::Unbounded: return GenerationRadius;
+		case EPCGHiGenGrid::Grid4: return Radius400.GetValue(QualityLevel);
+		case EPCGHiGenGrid::Grid8: return Radius800.GetValue(QualityLevel);
+		case EPCGHiGenGrid::Grid16: return Radius1600.GetValue(QualityLevel);
+		case EPCGHiGenGrid::Grid32: return Radius3200.GetValue(QualityLevel);
+		case EPCGHiGenGrid::Grid64: return Radius6400.GetValue(QualityLevel);
+		case EPCGHiGenGrid::Grid128: return Radius12800.GetValue(QualityLevel);
+		case EPCGHiGenGrid::Grid256: return Radius25600.GetValue(QualityLevel);
+		case EPCGHiGenGrid::Grid512: return Radius51200.GetValue(QualityLevel);
+		case EPCGHiGenGrid::Grid1024: return Radius102400.GetValue(QualityLevel);
+		case EPCGHiGenGrid::Grid2048: return Radius204800.GetValue(QualityLevel);
+		case EPCGHiGenGrid::Grid4096: return Radius204800.GetValue(QualityLevel) * (1 << 1);
+		case EPCGHiGenGrid::Grid8192: return Radius204800.GetValue(QualityLevel) * (1 << 2);
+		case EPCGHiGenGrid::Grid16384: return Radius204800.GetValue(QualityLevel) * (1 << 3);
+		case EPCGHiGenGrid::Grid32768: return Radius204800.GetValue(QualityLevel) * (1 << 4);
+		case EPCGHiGenGrid::Grid65536: return Radius204800.GetValue(QualityLevel) * (1 << 5);
+		case EPCGHiGenGrid::Grid131072: return Radius204800.GetValue(QualityLevel) * (1 << 6);
+		case EPCGHiGenGrid::Grid262144: return Radius204800.GetValue(QualityLevel) * (1 << 7);
+		case EPCGHiGenGrid::Grid524288: return Radius204800.GetValue(QualityLevel) * (1 << 8);
+		case EPCGHiGenGrid::Grid1048576: return Radius204800.GetValue(QualityLevel) * (1 << 9);
+		case EPCGHiGenGrid::Grid2097152: return Radius204800.GetValue(QualityLevel) * (1 << 10);
+		case EPCGHiGenGrid::Grid4194304: return Radius204800.GetValue(QualityLevel) * (1 << 11);
+		case EPCGHiGenGrid::Unbounded: return RadiusUnbounded.GetValue(QualityLevel);
 	}
 
 	ensure(false);
@@ -235,43 +268,173 @@ double FPCGRuntimeGenerationRadii::GetGenerationRadiusFromGrid(EPCGHiGenGrid Gri
 
 double FPCGRuntimeGenerationRadii::GetCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const
 {
-	return GetGenerationRadiusFromGrid(Grid) * CleanupRadiusMultiplier;
+	return GetGenerationRadiusFromGrid(Grid) * CleanupRadiusScalar.GetValue(UPCGSubsystem::GetPCGQualityLevel());
 }
 
 bool FPCGRuntimeGenerationRadii::operator==(const FPCGRuntimeGenerationRadii& Other) const
 {
-	return GenerationRadius == Other.GenerationRadius
-		&& GenerationRadius400 == Other.GenerationRadius400
-		&& GenerationRadius800 == Other.GenerationRadius800
-		&& GenerationRadius1600 == Other.GenerationRadius1600
-		&& GenerationRadius3200 == Other.GenerationRadius3200
-		&& GenerationRadius6400 == Other.GenerationRadius6400
-		&& GenerationRadius12800 == Other.GenerationRadius12800
-		&& GenerationRadius25600 == Other.GenerationRadius25600
-		&& GenerationRadius51200 == Other.GenerationRadius51200
-		&& GenerationRadius102400 == Other.GenerationRadius102400
-		&& GenerationRadius204800 == Other.GenerationRadius204800
-		&& CleanupRadiusMultiplier == Other.CleanupRadiusMultiplier;
+	auto ArePerQualityFloatsEqual = [](const FPerQualityLevelFloat& A, const FPerQualityLevelFloat& B)
+	{
+		if (A.GetDefault() != B.GetDefault())
+		{
+			return false;
+		}
+
+		const TMap<int32, float>& QualityValuesA = A.PerQuality;
+		const TMap<int32, float>& QualityValuesB = B.PerQuality;
+
+		if (QualityValuesA.Num() != QualityValuesB.Num())
+		{
+			return false;
+		}
+		
+		for (const auto& [QualityLevel, ValueA] : QualityValuesA)
+		{
+			const float* ValueB = QualityValuesB.Find(QualityLevel);
+
+			if (!ValueB || !FMath::IsNearlyEqual(ValueA, *ValueB))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	};
+
+	return ArePerQualityFloatsEqual(RadiusUnbounded, Other.RadiusUnbounded)
+		&& ArePerQualityFloatsEqual(Radius400, Other.Radius400)
+		&& ArePerQualityFloatsEqual(Radius800, Other.Radius800)
+		&& ArePerQualityFloatsEqual(Radius1600, Other.Radius1600)
+		&& ArePerQualityFloatsEqual(Radius3200, Other.Radius3200)
+		&& ArePerQualityFloatsEqual(Radius6400, Other.Radius6400)
+		&& ArePerQualityFloatsEqual(Radius12800, Other.Radius12800)
+		&& ArePerQualityFloatsEqual(Radius25600, Other.Radius25600)
+		&& ArePerQualityFloatsEqual(Radius51200, Other.Radius51200)
+		&& ArePerQualityFloatsEqual(Radius102400, Other.Radius102400)
+		&& ArePerQualityFloatsEqual(Radius204800, Other.Radius204800)
+		&& ArePerQualityFloatsEqual(CleanupRadiusScalar, Other.CleanupRadiusScalar);
+}
+
+#if WITH_EDITOR
+void FPCGRuntimeGenerationRadii::ApplyDeprecation()
+{
+	if (GenerationRadius != 0.0)
+	{
+		RadiusUnbounded = GenerationRadius;
+		GenerationRadius = 0.0;
+	}
+
+	if (GenerationRadius400 != 0.0)
+	{
+		Radius400 = GenerationRadius400;
+		GenerationRadius400 = 0.0;
+	}
+
+	if (GenerationRadius800 != 0.0)
+	{
+		Radius800 = GenerationRadius800;
+		GenerationRadius800 = 0.0;
+	}
+
+	if (GenerationRadius1600 != 0.0)
+	{
+		Radius1600 = GenerationRadius1600;
+		GenerationRadius1600 = 0.0;
+	}
+
+	if (GenerationRadius3200 != 0.0)
+	{
+		Radius3200 = GenerationRadius3200;
+		GenerationRadius3200 = 0.0;
+	}
+
+	if (GenerationRadius6400 != 0.0)
+	{
+		Radius6400 = GenerationRadius6400;
+		GenerationRadius6400 = 0.0;
+	}
+
+	if (GenerationRadius12800 != 0.0)
+	{
+		Radius12800 = GenerationRadius12800;
+		GenerationRadius12800 = 0.0;
+	}
+
+	if (GenerationRadius25600 != 0.0)
+	{
+		Radius25600 = GenerationRadius25600;
+		GenerationRadius25600 = 0.0;
+	}
+
+	if (GenerationRadius51200 != 0.0)
+	{
+		Radius51200 = GenerationRadius51200;
+		GenerationRadius51200 = 0.0;
+	}
+
+	if (GenerationRadius102400 != 0.0)
+	{
+		Radius102400 = GenerationRadius102400;
+		GenerationRadius102400 = 0.0;
+	}
+
+	if (GenerationRadius204800 != 0.0)
+	{
+		Radius204800 = GenerationRadius204800;
+		GenerationRadius204800 = 0.0;
+	}
+
+	if (CleanupRadiusMultiplier != 0.0)
+	{
+		CleanupRadiusScalar = CleanupRadiusMultiplier;
+		CleanupRadiusMultiplier = 0.0;
+	}
+}
+#endif
+
+void FPCGRuntimeGenerationRadii::ComputeHash()
+{
+	Hash = 0;
+
+	auto HashQualityFloat = [](const FPerQualityLevelFloat& InQualityFloat)
+	{
+		uint32 Hash = 0;
+
+		TArray<int32, TInlineAllocator<4>> QualityLevels;
+		InQualityFloat.PerQuality.GetKeys(QualityLevels);
+
+		// Sort quality levels so that the hash will be stable.
+		QualityLevels.Sort();
+
+		for (const int32 QualityLevel : QualityLevels)
+		{
+			const float Value = InQualityFloat.GetValue(QualityLevel);
+
+			Hash = HashCombine(Hash, HashCombine(QualityLevel, Value));
+		}
+
+		Hash = HashCombine(Hash, InQualityFloat.GetDefault());
+
+		return Hash;
+	};
+
+	Hash = HashCombine(Hash, HashQualityFloat(RadiusUnbounded));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius400));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius800));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius1600));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius3200));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius6400));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius12800));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius25600));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius51200));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius102400));
+	Hash = HashCombine(Hash, HashQualityFloat(Radius204800));
+	Hash = HashCombine(Hash, HashQualityFloat(CleanupRadiusScalar));
 }
 
 uint32 GetTypeHash(const FPCGRuntimeGenerationRadii& InGenerationRadii)
 {
-	uint32 Hash = 0;
-
-	Hash = HashCombine(Hash, GetTypeHash(InGenerationRadii.GenerationRadius));
-	Hash = HashCombine(Hash, GetTypeHash(InGenerationRadii.GenerationRadius400));
-	Hash = HashCombine(Hash, GetTypeHash(InGenerationRadii.GenerationRadius800));
-	Hash = HashCombine(Hash, GetTypeHash(InGenerationRadii.GenerationRadius1600));
-	Hash = HashCombine(Hash, GetTypeHash(InGenerationRadii.GenerationRadius3200));
-	Hash = HashCombine(Hash, GetTypeHash(InGenerationRadii.GenerationRadius6400));
-	Hash = HashCombine(Hash, GetTypeHash(InGenerationRadii.GenerationRadius12800));
-	Hash = HashCombine(Hash, GetTypeHash(InGenerationRadii.GenerationRadius25600));
-	Hash = HashCombine(Hash, GetTypeHash(InGenerationRadii.GenerationRadius51200));
-	Hash = HashCombine(Hash, GetTypeHash(InGenerationRadii.GenerationRadius102400));
-	Hash = HashCombine(Hash, GetTypeHash(InGenerationRadii.GenerationRadius204800));
-	Hash = HashCombine(Hash, GetTypeHash(InGenerationRadii.CleanupRadiusMultiplier));
-
-	return Hash;
+	return InGenerationRadii.Hash;
 }
 
 namespace PCGDelegates
@@ -324,10 +487,91 @@ namespace PCGPointCustomPropertyNames
 			Name == PCGPointCustomPropertyNames::LocalSizeName ||
 			Name == PCGPointCustomPropertyNames::ScaledLocalSizeName;
 	}
+
+	const FName ExtentsName = TEXT("Extents");
+	const FName LocalCenterName = TEXT("LocalCenter");
+	const FName PositionName = TEXT("Position");
+	const FName RotationName = TEXT("Rotation");
+	const FName ScaleName = TEXT("Scale");
+	const FName LocalSizeName = TEXT("LocalSize");
+	const FName ScaledLocalSizeName = TEXT("ScaledLocalSize");
+}
+
+namespace PCGAttributeNameConstants
+{
+	const FLazyName ActorReferenceAttribute = "ActorReference";
+	const FLazyName ComponentReferenceAttribute = "ComponentReference";
+}
+
+namespace PCG::Private
+{
+	const FString UserParameterTagData = TEXT("PCGUserParametersTagData");
+}
+
+namespace PCGPinConstants
+{
+	const FName DefaultInputLabel = TEXT("In");
+	const FName DefaultOutputLabel = TEXT("Out");
+	const FName DefaultParamsLabel = TEXT("Overrides");
+	UE_DEPRECATED(5.6, "Please use 'DefaultExecutionDependencyLabel' instead.")
+	const FName DefaultDependencyOnlyLabel = TEXT("Dependency Only");
+	const FName DefaultExecutionDependencyLabel = TEXT("Execution Dependency");
+
+	const FName DefaultInFilterLabel = TEXT("InsideFilter");
+	const FName DefaultOutFilterLabel = TEXT("OutsideFilter");
+
+	namespace Private
+	{
+		const FName OldDefaultParamsLabel = TEXT("Params");
+	}
+
+	namespace Icons
+	{
+		const FName LoopPinIcon = TEXT("GraphEditor.Macro.Loop_16x");
+		const FName FeedbackPinIcon = TEXT("GraphEditor.GetSequenceBinding");
+	}
+
+#if WITH_EDITOR
+	namespace Tooltips
+	{
+		const FText ExecutionDependencyTooltip = NSLOCTEXT("PCGCommon", "ExecutionDependencyPinTooltip", "Data passed to this pin will be used to order execution but will otherwise not contribute to the results of this node.");
+	}
+#endif // WITH_EDITOR
+} // namespace PCGPinConstants
+
+namespace PCGNodeConstants::Icons
+{
+	const FName CompactNodeConvert = TEXT("PCG.Node.Compact.Convert");
+	const FName CompactNodeFilter = TEXT("PCG.Node.Compact.Filter");
+}
+
+// Metadata used by PCG
+namespace PCGObjectMetadata
+{
+	const FLazyName Overridable = TEXT("PCG_Overridable");
+	const FLazyName OverridableCPUAndGPU = TEXT("PCG_OverridableCPUAndGPU");
+	const FLazyName OverridableCPUAndGPUWithReadback = TEXT("PCG_OverridableCPUAndGPUWithReadback");
+	const FLazyName NotOverridable = TEXT("PCG_NotOverridable");
+	const FLazyName OverridableChildProperties = TEXT("PCG_OverridableChildProperties");
+	const FLazyName OverrideAliases = TEXT("PCG_OverrideAliases");
+	const FLazyName DiscardPropertySelection = TEXT("PCG_DiscardPropertySelection");
+	const FLazyName DiscardExtraSelection = TEXT("PCG_DiscardExtraSelection");
+	const FLazyName EnumMetadataDomain = TEXT("PCG_MetadataDomain");
+	const FLazyName PropertyReadOnly = TEXT("PCG_PropertyReadOnly");
+	const FLazyName DataTypeIdentifierSupportsComposition = TEXT("PCG_SupportsComposition");
+	const FLazyName DataTypeIdentifierFilter = TEXT("PCG_TypeFilter");
+	const FLazyName DataTypeDisplayName = TEXT("PCG_DataTypeDisplayName");
 }
 
 namespace PCGQualityHelpers
 {
+	const FName PinLabelDefault = TEXT("Default");
+	const FName PinLabelLow = TEXT("Low");
+	const FName PinLabelMedium = TEXT("Medium");
+	const FName PinLabelHigh = TEXT("High");
+	const FName PinLabelEpic = TEXT("Epic");
+	const FName PinLabelCinematic = TEXT("Cinematic");
+
 	FName GetQualityPinLabel()
 	{
 		const int32 QualityLevel = UPCGSubsystem::GetPCGQualityLevel();
@@ -373,3 +617,4 @@ const FPCGStack* FPCGStackHandle::GetStack() const
 {
 	return IsValid() ? StackContext->GetStack(StackIndex) : nullptr;
 }
+

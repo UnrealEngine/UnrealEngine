@@ -244,9 +244,9 @@ EScreenPhysicalAccuracy FAndroidApplicationMisc::ComputePhysicalScreenDimensions
 
 	if (ScreenDensity <= 0 || Accuracy == EScreenPhysicalAccuracy::Unknown)
 	{
-		UE_LOG(LogAndroid, Warning, TEXT("ComputePhysicalScreenDimensions : Incorrect ScreenDensity or Unknown ScreenPhysicalAccuracy. ScreenDensity: %d, Accuracy: %d"),
+		UE_LOGF(LogAndroid, Warning, "ComputePhysicalScreenDimensions : Incorrect ScreenDensity or Unknown ScreenPhysicalAccuracy. ScreenDensity: %d, Accuracy: %d",
 			ScreenDensity,
-			Accuracy);
+			EnumToUnderlyingType(Accuracy));
 
 		return Accuracy;
 	}
@@ -254,7 +254,7 @@ EScreenPhysicalAccuracy FAndroidApplicationMisc::ComputePhysicalScreenDimensions
 	OutScreenDimensions = FVector2f(NativeScreenResolution) / (float)ScreenDensity;
 	OutScreenSize = OutScreenDimensions.Size();
 
-	UE_LOG(LogAndroid, Display, TEXT("ComputePhysicalScreenDimensions : NativeScreenResolution: %s, ScreenDensity: %d, OutScreenDimensions (inches): %s, OutScreenSize (inches): %f"),
+	UE_LOGF(LogAndroid, Display, "ComputePhysicalScreenDimensions : NativeScreenResolution: %ls, ScreenDensity: %d, OutScreenDimensions (inches): %ls, OutScreenSize (inches): %f",
 		*NativeScreenResolution.ToString(),
 		ScreenDensity,
 		*OutScreenDimensions.ToString(),
@@ -292,7 +292,7 @@ void FAndroidApplicationMisc::GetNativePhysicalScreenResolution(FIntVector2& Out
 {
 #if USE_ANDROID_JNI
 	extern FString AndroidThunkCpp_GetMetaDataString(const FString& Key);
-	FString DisplayString = AndroidThunkCpp_GetMetaDataString(FString(TEXT("unreal.display")));
+	FString DisplayString = AndroidThunkCpp_GetMetaDataString(FString("unreal.display"));
 	TArray<FString> DisplayValues;
 	DisplayString.ParseIntoArray(DisplayValues, TEXT(";"));
 

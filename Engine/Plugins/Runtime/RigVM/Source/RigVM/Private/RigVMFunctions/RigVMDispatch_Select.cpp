@@ -6,6 +6,7 @@
 #include "RigVMCore/RigVMStruct.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_Select)
+#define LOCTEXT_NAMESPACE "RigVMDispatch_Select"
 
 FName FRigVMDispatch_SelectInt32::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
 {
@@ -99,6 +100,23 @@ FString FRigVMDispatch_SelectInt32::GetArgumentDefaultValue(const FName& InArgum
 	return FRigVMDispatch_CoreBase::GetArgumentDefaultValue(InArgumentName, InTypeIndex);
 }
 
+FText FRigVMDispatch_SelectInt32::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+{
+	if (InArgumentName == IndexName)
+	{
+		return LOCTEXT("IndexToolTip", "The index of the value to select");
+	}
+	if (InArgumentName == ValuesName)
+	{
+		return LOCTEXT("ValuesToolTip", "The fixed array of values to select from");
+	}
+	if (InArgumentName == ResultName)
+	{
+		return LOCTEXT("ResultToolTip", "The resulting selected value from the values array based on the index");
+	}
+	return FRigVMDispatch_CoreBase::GetArgumentTooltip(InArgumentName, InTypeIndex);
+}
+
 #endif
 
 
@@ -146,3 +164,4 @@ void FRigVMDispatch_SelectInt32::Execute(FRigVMExtendedExecuteContext& InContext
 		InputHandle.GetResolvedProperty(), Input);
 }
 
+#undef LOCTEXT_NAMESPACE

@@ -5,9 +5,12 @@
 #include "Templates/Casts.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
+#include "VerseVM/VVMRuntimeError.h"
+
 #if WITH_VERSE_BPVM
 #include "UObject/ObjectPtr.h"
 #endif
+
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMGlobalProgram.h"
@@ -63,9 +66,9 @@ protected:
 		return CastChecked<UClass>(Type);
 	}
 
-	bool IsTypeOf(UObject* Obj) const
+	bool IsTypeOf(const UObject* Obj) const
 	{
-		if (UClass* Class = Cast<UClass>(Type))
+		if (const UClass* Class = Cast<const UClass>(Type))
 		{
 			return Obj->IsA(Class);
 		}
@@ -143,14 +146,26 @@ public:
 		return Type->Subsumes(Context, Object);
 	}
 
-	TSharedPtr<FJsonValue> ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs) const
+	AUTORTFM_DISABLE TSharedPtr<FJsonValue> ToJSON(
+		FRunningContext Context,
+		EValueJSONFormat Format,
+		TMap<const void*, EVisitState>& VisitedObjects,
+		FToJsonCallback Callback,
+		uint32 RecursionDepth,
+		FJsonObject* Defs) const
 	{
+		if (TSharedPtr<FJsonValue> Result = Callback(Context, *Type, Format, VisitedObjects, RecursionDepth, Defs))
+		{
+			return Result;
+		}
 		return Type->ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 	}
-	VValue FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format) const
+
+	AUTORTFM_DISABLE VValue FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback) const
 	{
-		return Type->FromJSON(Context, JsonValue, Format);
+		return Type->FromJSON(Context, JsonValue, Format, Callback);
 	}
+
 	bool IsSubtype(const Verse::VType& InType)
 	{
 		return InType.GetCppClassInfo()->IsA(Type->GetCppClassInfo());
@@ -164,7 +179,7 @@ protected:
 		return Result;
 	}
 
-	bool IsTypeOf(UObject* Obj) const
+	bool IsTypeOf(const UObject* Obj) const
 	{
 		return Obj->IsA(AsUEClassNullableUnsafeDoNotUse());
 	}
@@ -180,7 +195,7 @@ private:
 };
 #endif
 
-template <class T, class BaseType = FNativeType>
+template <class T, class BaseType = FNativeType, bool bAllowInvalid = false>
 class TNativeSubtype : public BaseType
 {
 public:
@@ -213,8 +228,25 @@ public:
 		CheckValid();
 	}
 
+	bool ValidateOrRaiseRuntimeError() const
+	{
+		if (!IsValid())
+		{
+			RAISE_VERSE_RUNTIME_ERROR_CODE(ERuntimeDiagnostic::ErrRuntime_NativeInternal);
+			return false;
+		}
+		return true;
+	}
+
 private:
-	void CheckValid() const { check(AsUEClassChecked()->IsChildOf(T::StaticClass())); }
+	bool IsValid() const;
+	void CheckValid() const
+	{
+		if constexpr (!bAllowInvalid)
+		{
+			check(IsValid());
+		}
+	}
 };
 
 // Support for castable types
@@ -239,6 +271,24 @@ public:
 };
 
 template <class T>
-using TNativeConcreteSubtype = TNativeSubtype<T, FNativeConcreteType>;
+using TNativeConcreteSubtype = TNativeSubtype<T, FNativeConcreteType, true>;
 
+// Support for castable and concrete types
+
+class FNativeCastableConcreteType : public FNativeType
+{
+public:
+	using FNativeType::FNativeType;
+	using FNativeType::IsTypeOf;
+};
+
+template <class T>
+using TNativeCastableConcreteSubtype = TNativeSubtype<T, FNativeCastableConcreteType, true>;
+
+template <class T, class BaseType, bool bAllowInvalid>
+inline bool TNativeSubtype<T, BaseType, bAllowInvalid>::IsValid() const
+{
+	UClass* UEClass = this->AsUEClassNullableUnsafeDoNotUse();
+	return UEClass && UEClass->IsChildOf(T::StaticClass());
+}
 } // namespace Verse

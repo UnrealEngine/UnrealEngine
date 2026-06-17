@@ -114,6 +114,16 @@ public:
 	}
 
 	/**
+	 * Gets whether editor gizmos are allowed
+	 */
+	UE_API bool AreEditorGizmosAllowed() const; 
+
+	/**
+	 * Sets whether editor gizmos are allowed
+	 */
+	UE_API void SetAllowEditorGizmos(bool bInAllowed);
+
+	/**
 	 * Shutdown and remove a selection-based Gizmo
 	 * @param Gizmo the Gizmo to shutdown and remove
 	 * @return true if the Gizmo was found and removed
@@ -137,6 +147,11 @@ public:
 	static UE_API const FString& TransformBuilderIdentifier();
 
 	/**
+	 * Returns true if editor gizmos are enabled for the provided ModeTools instance.
+	 */
+	static UE_API bool AreEditorGizmosAllowed(const FEditorModeTools* ModeTools);
+
+	/**
 	 * Returns true if the new TRS gizmos are used.
 	 */
 	static UE_API bool UsesNewTRSGizmos();
@@ -147,7 +162,19 @@ public:
 	static UE_API void SetUsesNewTRSGizmos(const bool bUseNewTRSGizmos);
 
 	/**
-	 * Delegate to notify from bUseNewTRSGizmos changes  
+	 * Returns the current gizmo version. 0 = legacy, 1 = TransformGizmo, 2 = EditorTRSGizmo.
+	 * Reads from existing settings (bUseExperimentalGizmo, bUseEditorTRSGizmo).
+	 */
+	static UE_API int32 GetTransformGizmoVersion();
+
+	/**
+	 * Sets the gizmo version by writing to the existing settings.
+	 * Writes to existing settings (bUseExperimentalGizmo, bUseEditorTRSGizmo).
+	 */
+	static UE_API void SetTransformGizmoVersion(const int32 InVersion);
+
+	/**
+	 * Delegate to notify from bUseNewTRSGizmos changes
 	 */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnUsesNewTRSGizmosChanged, const bool bUseNewTRSGizmos);
 	static UE_API FOnUsesNewTRSGizmosChanged& OnUsesNewTRSGizmosChangedDelegate();
@@ -213,6 +240,9 @@ protected:
 	/** @todo: remove when GetShowEditorGizmos() is moved to gizmo context object */
 	FEditorModeTools* EditorModeManager = nullptr;
 
+	/** Whether Editor gizmos are ever allowed in this context. Layered on top of UsesNewTRSGizmos() */
+	bool bAllowEditorGizmos = true;
+	
 	/** Whether Editor gizmos are enabled. UpdateActiveEditorGizmos() determines this value each tick and updates if it has changed. */
 	bool bShowEditorGizmos = false;
 
@@ -220,8 +250,6 @@ private:
 
 	/** Returns the existing default Gizmo instance if any. */
 	UE_API UTransformGizmo* FindDefaultTransformGizmo() const;
-
-	UE_API void OnEditorModeChanged(const FName& InModeID, bool bInIsEnteringMode);
 };
 
 #undef UE_API

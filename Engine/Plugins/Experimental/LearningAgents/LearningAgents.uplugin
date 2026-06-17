@@ -17,16 +17,6 @@
 	"Installed": false,
 	"Modules": [
 		{
-			"Name": "Learning",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "LearningTraining",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
-		},
-		{
 			"Name": "LearningAgents",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
@@ -48,6 +38,10 @@
 		}
 	],
 	"Plugins": [
+		{
+			"Name": "LearningCore",
+			"Enabled": true
+		},
 		{
 			"Name": "PythonMLPackages",
 			"Enabled": true

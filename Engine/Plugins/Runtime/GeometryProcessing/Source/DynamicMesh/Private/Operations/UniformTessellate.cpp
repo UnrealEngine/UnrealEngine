@@ -474,7 +474,7 @@ namespace UniformTessellateLocals
 		 *         / a \       b - TriangleOffset == 1
 		 *        x-----x      c - TriangleOffset == 2
 		 *       / \ c / \     d - TriangleOffset == 3
-		 *      / d \ / b \       
+		 *      / d \ / b \
 		 *     x-----*-----x      
 		 *    v3           v2
 		 *
@@ -518,8 +518,8 @@ namespace UniformTessellateLocals
 		 * 
 		 *          <---------
 		 *     x-----*-----*-----x  Level 2 (top level)
-		 *    / \   / \   / \   / \  
-		 *   /   \ /   \ /   \ /   \ 
+		 *    / \   / \   / \   / \
+		 *   /   \ /   \ /   \ /   \
 		 *  x-----*-----*-----*-----x  Level 3 (bottom level)
 		 *  
 		 * @param TopLevel Only provide the top level index since bottom index is simply TopLevel + 1.
@@ -685,19 +685,19 @@ namespace UniformTessellateLocals
 		* together to generate new triangles. We do this strip by strip, generating new triangles along each strip.
 		* 
 		*                        v1
-		*                        o            
-		*                       / \  Top Strip  
-		*                      /   \          
-		*            Level 0  x-----x         
+		*                        o
+		*                       / \  Top Strip
+		*                      /   \
+		*            Level 0  x-----x
 		*                    / \   / \  Middle Strip 1
-		*                   /   \ /   \       
-		*         Level 1  x-----*-----x      
+		*                   /   \ /   \
+		*         Level 1  x-----*-----x
 		*                 / \   / \   / \  Middle Strip 2
-		*                /   \ /   \ /   \    
-		*      Level 2  x-----*-----*-----x   
+		*                /   \ /   \ /   \
+		*      Level 2  x-----*-----*-----x
 		*              / \   / \   / \   / \  Bottom Strip
-		*             /   \ /   \ /   \ /   \ 
-		*            o-----x-----x-----x-----o 
+		*             /   \ /   \ /   \ /   \
+		*            o-----x-----x-----x-----o
 		*           v3                       v2
 		*/
 		bool GenerateTriangles()

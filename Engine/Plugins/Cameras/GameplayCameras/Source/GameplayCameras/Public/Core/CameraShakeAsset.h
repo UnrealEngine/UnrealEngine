@@ -15,8 +15,8 @@ class UShakeCameraNode;
 
 namespace UE::Cameras
 {
-	class FCameraBuildLog;
 	class FCameraShakeAssetBuilder;
+	struct FCameraBuildContext;
 }
 
 UCLASS(MinimalAPI, BlueprintType)
@@ -51,11 +51,6 @@ public:
 
 public:
 
-	/** Gets the camera shake's unique ID. */
-	const FGuid& GetGuid() const { return Guid; }
-
-public:
-
 	/** The current build state of this camera shake. */
 	UPROPERTY(Transient)
 	ECameraBuildStatus BuildStatus = ECameraBuildStatus::Dirty;
@@ -64,7 +59,7 @@ public:
 	GAMEPLAYCAMERAS_API void BuildCameraShake();
 
 	/** Builds this camera shake asset. */
-	GAMEPLAYCAMERAS_API void BuildCameraShake(UE::Cameras::FCameraBuildLog& InBuildLog);
+	GAMEPLAYCAMERAS_API void BuildCameraShake(UE::Cameras::FCameraBuildContext& InBuildContext);
 
 public:
 
@@ -95,15 +90,10 @@ protected:
 #endif
 
 	// UObject interface.
-	virtual void PostInitProperties() override;
-	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
+	virtual void PostLoad() override;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 
 private:
-
-	/** The camera shake's unique ID. */
-	UPROPERTY()
-	FGuid Guid;
 
 #if WITH_EDITORONLY_DATA
 

@@ -179,7 +179,7 @@ protected:
 	static void vidReport(const char* pMessage)
 	{
 		FString m(ANSI_TO_TCHAR(pMessage));
-		UE_LOG(LogVideoDecoder, Log, TEXT("%s"), *m);
+		UE_LOGF(LogVideoDecoder, Log, "%ls", *m);
 	}
 
 	virtual void FoundVideoObjectLayer(const VOLInfo& volInfo) override;
@@ -298,7 +298,7 @@ bool FVideoDecoderMPEG4_Impl::FirstUseInit()
 			}
 			else
 			{
-				UE_LOG(LogVideoDecoder, Error, TEXT("VIDCreateDecoder() failed with %d"), (int)LastDecoderError);
+				UE_LOGF(LogVideoDecoder, Error, "VIDCreateDecoder() failed with %d", (int)LastDecoderError);
 			}
 		}
 	}
@@ -474,7 +474,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
-				UE_LOG(LogVideoDecoder, Error, TEXT("VIDCreateDecoder() failed with %d"), (int)LastDecoderError);
+				UE_LOGF(LogVideoDecoder, Error, "VIDCreateDecoder() failed with %d", (int)LastDecoderError);
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				return FVideoDecoder::EDecodeResult::Failure;
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -556,7 +556,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		else
 		{
 			// Error!
-			UE_LOG(LogVideoDecoder, Error, TEXT("VIDStreamDecode() failed with %d"), (int)LastDecoderError);
+			UE_LOGF(LogVideoDecoder, Error, "VIDStreamDecode() failed with %d", (int)LastDecoderError);
 // TODO: destroy decoder and wait for next keyframe?
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return FVideoDecoder::EDecodeResult::Failure;

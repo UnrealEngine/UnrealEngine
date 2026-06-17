@@ -6,6 +6,7 @@
 #include "CoreTypes.h"
 #include "CurveEditorTypes.h"
 #include "CurveModel.h"
+#include "CurveTableEditorHandle.h"
 #include "Misc/OptionalFwd.h"
 #include "Templates/Tuple.h"
 #include "UObject/UnrealType.h"
@@ -30,7 +31,7 @@ class FRealCurveModel : public FCurveModel
   public:
 	static ECurveEditorViewID EventView;
 
-	FRealCurveModel(FRealCurve* InRealCurve, UObject* InOwner);
+	explicit FRealCurveModel(FCurveTableEditorHandle InRealCurveHandle, UObject* InOwner);
 
 	// FCurveModel interface
 	virtual const void* GetCurve() const override;
@@ -56,10 +57,17 @@ class FRealCurveModel : public FCurveModel
 
 	virtual bool Evaluate(double ProspectiveTime, double& OutValue) const override;
 
-	virtual bool IsValid() const { return RealCurve != nullptr; }
+	virtual bool IsValid() const { return RealCurveHandle.IsValid(); }
 
   private:
 
-  	TWeakObjectPtr<> WeakOwner;
-	FRealCurve* RealCurve;
+  	const TWeakObjectPtr<> WeakOwner;
+	const FCurveTableEditorHandle RealCurveHandle;
+	
+	FRealCurve* ResolveCurve(bool bEnsure = true) const
+	{
+		FRealCurve* Result = RealCurveHandle.GetCurve();
+		ensure(!bEnsure || Result);
+		return Result;
+	}
 };

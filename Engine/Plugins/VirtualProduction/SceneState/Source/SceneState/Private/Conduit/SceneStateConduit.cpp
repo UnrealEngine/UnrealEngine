@@ -5,6 +5,7 @@
 #include "Conduit/SceneStateConduitLink.h"
 #include "SceneState.h"
 #include "SceneStateExecutionContext.h"
+#include "SceneStateObject.h"
 #include "Transition/SceneStateTransition.h"
 #include "Transition/SceneStateTransitionEvaluation.h"
 #include "Transition/SceneStateTransitionResult.h"

@@ -25,7 +25,9 @@ public:
 
 	NIAGARAEDITOR_API UNiagaraRendererProperties* GetRendererProperties();
 	NIAGARAEDITOR_API const UNiagaraRendererProperties* GetRendererProperties() const;
-	
+
+	NIAGARAEDITOR_API void OpenSourceCodeLocation() const;
+
 	NIAGARAEDITOR_API virtual FText GetDisplayName() const override;
 
 	virtual bool SupportsCut() const override { return true; }
@@ -101,6 +103,8 @@ private:
 	virtual TOptional<FText> GetDebugDrawTooltip() const override;
 	virtual bool IsDebugDrawEnabled() const override;
 	virtual void SetDebugDrawEnabled(bool bInEnabled) override;
+
+	virtual TArray<FNiagaraStackItemCustomIcon> GetCustomIcons() const override;
 
 private:
 	TSharedPtr<INiagaraStackRenderersOwner> RenderersOwner;

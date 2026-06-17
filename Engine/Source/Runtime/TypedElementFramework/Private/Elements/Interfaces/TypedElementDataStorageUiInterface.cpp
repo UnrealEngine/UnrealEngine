@@ -210,15 +210,43 @@ TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FTyped
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	using namespace UE::Editor::DataStorage;
+	
+	TArray<TWeakObjectPtr<const UScriptStruct>> ColumnTypes;
+	ColumnTypes.Reserve(MatchedColumnTypes.Num());
+	auto GetAllColumns = [&ColumnTypes](TNotNull<const UScriptStruct*> Column)
+	{
+		ColumnTypes.Add(Column);
+	};
+	
+	ForAllColumnTypes(GetAllColumns);
 
 	TArray<TSharedPtr<const FColumnSorterInterface>> Results;
-
-	DataStorageUi->GeneratePropertySorters(Results, MatchedColumnTypes);
+	Results.Reserve(ColumnTypes.Num());
+	DataStorageUi->GeneratePropertySorters(Results, ColumnTypes);
 	
-	TArray<TWeakObjectPtr<const UScriptStruct>, TInlineAllocator<32>> DynamicKeys;
-	MatchedDynamicTemplates.GetKeys(DynamicKeys);
-	DataStorageUi->GeneratePropertySorters(Results, DynamicKeys);
+	return Results;
+}
 
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>> FTypedElementWidgetConstructor::ConstructColumnSearchers(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+
+	TArray<TWeakObjectPtr<const UScriptStruct>> ColumnTypes;
+	ColumnTypes.Reserve(MatchedColumnTypes.Num());
+	auto GetAllColumns = [&ColumnTypes](TNotNull<const UScriptStruct*> Column)
+		{
+			ColumnTypes.Add(Column);
+		};
+	
+	ForAllColumnTypes(GetAllColumns);
+
+	TArray<TSharedPtr<const FColumnSearcherInterface>> Results;
+	Results.Reserve(ColumnTypes.Num());
+	DataStorageUi->GeneratePropertySearchers(Results, ColumnTypes);
+	
 	return Results;
 }
 
@@ -305,6 +333,29 @@ UE::Editor::DataStorage::RowHandle FTypedElementWidgetConstructor::GetTargetRow(
 	}
 
 	return TargetRow;
+}
+
+void FTypedElementWidgetConstructor::ForAllColumnTypes(TFunctionRef<void(TNotNull<const UScriptStruct*>)> Function) const
+{
+	using namespace UE::Editor::DataStorage;
+	for (const TWeakObjectPtr<const UScriptStruct>& MatchedColumn : MatchedColumnTypes)
+	{
+		if (const UScriptStruct* MatchedColumnStruct = MatchedColumn.Get())
+		{
+			Function(TNotNull<const UScriptStruct*>(MatchedColumnStruct));
+		}
+	}
+	
+	TArray<TWeakObjectPtr<const UScriptStruct>, TInlineAllocator<32>> DynamicKeys;
+	MatchedDynamicTemplates.GetKeys(DynamicKeys);
+
+	for (const TWeakObjectPtr<const UScriptStruct>& DynamicKey : DynamicKeys)
+	{
+		if (const UScriptStruct* DynamicKeyStruct = DynamicKey.Get())
+		{
+			Function(TNotNull<const UScriptStruct*>(DynamicKeyStruct));
+		}
+	}
 }
 
 UE::Editor::DataStorage::RowHandle FTypedElementWidgetConstructor::GetWidgetFactoryRow() const
@@ -424,7 +475,7 @@ UE::Editor::DataStorage::IUiProvider::FPurposeID UE::Editor::DataStorage::IUiPro
 FName UE::Editor::DataStorage::IUiProvider::FPurposeInfo::ToString() const
 {
 	// Create the unique ID from the purpose by combining the namespace, name and frame
-	FStringBuilderBase PurposeIDBuilder;
+	TStringBuilder<256> PurposeIDBuilder;
 
 	if (!Namespace.IsNone())
 	{

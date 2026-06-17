@@ -79,15 +79,15 @@ public:
  * Each slot data referenced by Animation Slot 
  * contains slot name, and animation data 
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FSlotAnimationTrack
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY(EditAnywhere, Category=Slot)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category=Slot)
 	FName SlotName;
 
-	UPROPERTY(EditAnywhere, Category=Slot)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category=Slot)
 	FAnimTrack AnimTrack;
 
 	ENGINE_API FSlotAnimationTrack();
@@ -202,6 +202,14 @@ DECLARE_DELEGATE_OneParam(FOnMontageBlendedInEnded, class UAnimMontage*)
  * bLooped = true if a requested to change to the current section.
  */
 DECLARE_DELEGATE_ThreeParams( FOnMontageSectionChanged, class UAnimMontage*, FName /*SectionName*/ , bool /*bInterrupted*/)
+
+/* Delegate allows a c++ client to get a callback when it's time to advance the montage frame time.
+ * It then returns the DeltaTime to use. Currently used to drive montages according to a music clock timeline
+ * rather than advancing through world time. Note that playrate both at the montage and segment level
+ * are basically ignored by this system, because the current use does not require it.
+ */
+// Experimental 5.8, FComputeDeltaFrameTime is experimental, and may change in the future.
+DECLARE_DELEGATE_RetVal_ThreeParams(float, FComputeDeltaFrameTime, int32 /*InstanceId*/, float /*CurrentTime*/, float /*DeltaTime*/)
 
 /**
 	Helper struct to sub step through Montages when advancing time.
@@ -346,7 +354,10 @@ struct FAnimMontageInstance
 	FOnMontageBlendingOutStarted OnMontageBlendingOutStarted;
 	FOnMontageBlendedInEnded OnMontageBlendedInEnded;
 	FOnMontageSectionChanged OnMontageSectionChanged;
-	
+
+	UE_EXPERIMENTAL(5.8, "FComputeDeltaFrameTime is experimental, and may change in the future.")
+	FComputeDeltaFrameTime OnComputeDeltaFrameTime;
+
 	UPROPERTY()
 	bool bPlaying;
 
@@ -428,6 +439,8 @@ private:
 	 */
 	TOptional<float> ForcedNextFromPosition;
 	TOptional<float> ForcedNextToPosition;
+	TOptional<float> ForcedLoopBoundaryPosition;
+	TOptional<float> ForcedLoopResumePosition;
 
 	UPROPERTY(Transient)
 	int32 DisableRootMotionCount;
@@ -684,7 +697,7 @@ class UAnimMontage : public UAnimCompositeBase
 	TArray<FCompositeSection> CompositeSections;
 	
 	// slot data, each slot contains anim track
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Montage")
 	TArray<struct FSlotAnimationTrack> SlotAnimTracks;
 
 #if WITH_EDITORONLY_DATA
@@ -760,8 +773,6 @@ public:
 	virtual EAnimEventTriggerOffsets::Type CalculateOffsetForNotify(float NotifyDisplayTime) const override;
 #endif // WITH_EDITOR
 	virtual void GetMarkerIndicesForTime(float CurrentTime, bool bLooping, const TArray<FName>& ValidMarkerNames, FMarkerPair& OutPrevMarker, FMarkerPair& OutNextMarker) const override;
-	UE_DEPRECATED(5.0, "Use other GetMarkerSyncPositionfromMarkerIndicies signature")
-    virtual FMarkerSyncAnimPosition GetMarkerSyncPositionfromMarkerIndicies(int32 PrevMarker, int32 NextMarker, float CurrentTime) const { return UAnimMontage::GetMarkerSyncPositionFromMarkerIndicies(PrevMarker, NextMarker, CurrentTime, nullptr); }
 	virtual FMarkerSyncAnimPosition GetMarkerSyncPositionFromMarkerIndicies(int32 PrevMarker, int32 NextMarker, float CurrentTime, const UMirrorDataTable* MirrorTable) const override;
 	virtual void TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQueue& NotifyQueue, FAnimAssetTickContext& Context) const override;
 	virtual TArray<FName>* GetUniqueMarkerNames() override { return &MarkerData.UniqueMarkerNames; }
@@ -866,9 +877,6 @@ public:
 	 * These steps will be processed sequentially, and output the RootMotion transform in component space.
 	 */
 	ENGINE_API FTransform ExtractRootMotionFromTrackRange(float StartTrackPosition, float EndTrackPosition, const FAnimExtractContext& Context) const;
-
-	UE_DEPRECATED(5.6, "Use ExtractRootMotionFromTrackRange with FAnimExtractContext")
-	FTransform ExtractRootMotionFromTrackRange(float StartTrackPosition, float EndTrackPosition) const { const FAnimExtractContext Context; return ExtractRootMotionFromTrackRange(StartTrackPosition, EndTrackPosition, Context); }
 
 	/** Get the Montage's Group Name. This is the group from the first slot.  */
 	UFUNCTION(BlueprintPure, Category = "Montage")

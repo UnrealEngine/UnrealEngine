@@ -31,10 +31,10 @@ uint64 MemoryCheckpoint(const FString& Name)
 
 void LogMemoryCheckpoints(const FString& Name)
 {
-	UE_LOG(GameplayMediaEncoder, Log, TEXT("Memory breakdown: %s..."), *Name);
+	UE_LOGF(GameplayMediaEncoder, Log, "Memory breakdown: %ls...", *Name);
 	for (const FMemoryCheckpoint& a : gMemoryCheckpoints)
 	{
-		UE_LOG(GameplayMediaEncoder, Log, TEXT("%s: UsedPhysicalMB=%4.3f, DeltaMB=%4.3f, AccumulatedMB=%4.3f"),
+		UE_LOGF(GameplayMediaEncoder, Log, "%ls: UsedPhysicalMB=%4.3f, DeltaMB=%4.3f, AccumulatedMB=%4.3f",
 			*a.Name, a.UsedPhysicalMB, a.DeltaMB, a.AccumulatedMB);
 	}
 }

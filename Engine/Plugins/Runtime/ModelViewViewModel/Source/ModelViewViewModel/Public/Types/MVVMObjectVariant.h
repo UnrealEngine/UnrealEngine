@@ -165,7 +165,7 @@ namespace UE::MVVM
 			}
 			if (IsUObject())
 			{
-				return GetUObject() == B.GetObject();
+				return GetUObject() == B.GetUObject();
 			}
 			return GetUScriptStructData() == B.GetUScriptStructData();
 		}

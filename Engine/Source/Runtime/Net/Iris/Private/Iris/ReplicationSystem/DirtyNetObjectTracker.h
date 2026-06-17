@@ -10,12 +10,15 @@
 #include "Iris/IrisConfig.h"
 #include "Iris/Core/IrisCsv.h"
 
+namespace UE::Net
+{
+	typedef uint32 FInternalNetRefIndex;
+}
+
 namespace UE::Net::Private
 {
 	class FNetRefHandleManager;
 	class FDirtyObjectsAccessor;
-	
-	typedef uint32 FInternalNetRefIndex;
 }
 
 #ifndef UE_NET_DIRTYOBJECTTRACKER_LOG_COMPILE_VERBOSITY

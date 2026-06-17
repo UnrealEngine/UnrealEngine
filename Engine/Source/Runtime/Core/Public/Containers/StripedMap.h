@@ -56,9 +56,13 @@ class TStripedMapBase
 {
 	static_assert(BucketCount > 0, "The BucketCount needs to be at least 1");
 public:
-	typedef BaseMapType                               MapType;
+	typedef BaseMapType                       MapType;
+	typedef typename BaseMapType::KeyInitType KeyInitType;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "KeyConstPointerType is deprecated - use KeyInitType instead.")
 	typedef typename BaseMapType::KeyConstPointerType KeyConstPointerType;
-	typedef KeyFuncs                                  KeyFuncsType;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	typedef KeyFuncs                          KeyFuncsType;
 
 protected:
 	struct FDebuggableMutex
@@ -141,7 +145,7 @@ protected:
 	}
 
 	template <typename FunctionType>
-	decltype(auto) ApplyUnlocked(KeyConstPointerType InKey, FunctionType&& InFunction)
+	decltype(auto) ApplyUnlocked(KeyInitType InKey, FunctionType&& InFunction)
 	{
 		return ApplyUnlockedByHash(KeyFuncsType::GetKeyHash(InKey), Forward<FunctionType>(InFunction));
 	}
@@ -156,7 +160,7 @@ protected:
 	}
 
 	template <typename LockType, typename FunctionType>
-	decltype(auto) Apply(KeyConstPointerType InKey, FunctionType&& InFunction) const
+	decltype(auto) Apply(KeyInitType InKey, FunctionType&& InFunction) const
 	{
 		return ApplyByHash<LockType>(KeyFuncsType::GetKeyHash(InKey), Forward<FunctionType>(InFunction));
 	}
@@ -171,43 +175,43 @@ protected:
 	}
 
 	template <typename LockType, typename FunctionType>
-	decltype(auto) Apply(KeyConstPointerType InKey, FunctionType&& InFunction)
+	decltype(auto) Apply(KeyInitType InKey, FunctionType&& InFunction)
 	{
 		return ApplyByHash<LockType>(KeyFuncsType::GetKeyHash(InKey), Forward<FunctionType>(InFunction));
 	}
 
 	template <typename FunctionType>
-	decltype(auto) Write(KeyConstPointerType InKey, FunctionType&& InFunction)
+	decltype(auto) Write(KeyInitType InKey, FunctionType&& InFunction)
 	{
 		return Apply<ExclusiveLockType>(InKey, Forward<FunctionType>(InFunction));
 	}
 
 	template <typename FunctionType>
-	decltype(auto) WriteByHash(uint32 InHash, KeyConstPointerType InKey, FunctionType&& InFunction)
+	decltype(auto) WriteByHash(uint32 InHash, KeyInitType InKey, FunctionType&& InFunction)
 	{
 		return ApplyByHash<ExclusiveLockType>(InHash, InKey, Forward<FunctionType>(InFunction));
 	}
 
 	template <typename FunctionType>
-	decltype(auto) Read(KeyConstPointerType InKey, FunctionType&& InFunction)
+	decltype(auto) Read(KeyInitType InKey, FunctionType&& InFunction)
 	{
 		return Apply<SharedLockType>(InKey, Forward<FunctionType>(InFunction));
 	}
 
 	template <typename FunctionType>
-	decltype(auto) ReadByHash(uint32 InHash, KeyConstPointerType InKey, FunctionType&& InFunction)
+	decltype(auto) ReadByHash(uint32 InHash, KeyInitType InKey, FunctionType&& InFunction)
 	{
 		return ApplyByHash<SharedLockType>(InHash, InKey, Forward<FunctionType>(InFunction));
 	}
 
 	template <typename FunctionType>
-	decltype(auto) Read(KeyConstPointerType InKey, FunctionType&& InFunction) const
+	decltype(auto) Read(KeyInitType InKey, FunctionType&& InFunction) const
 	{
 		return Apply<SharedLockType>(InKey, Forward<FunctionType>(InFunction));
 	}
 
 	template <typename FunctionType>
-	decltype(auto) ReadByHash(uint32 InHash, KeyConstPointerType InKey, FunctionType&& InFunction) const
+	decltype(auto) ReadByHash(uint32 InHash, KeyInitType InKey, FunctionType&& InFunction) const
 	{
 		return ApplyByHash<SharedLockType>(InHash, InKey, Forward<FunctionType>(InFunction));
 	}
@@ -223,6 +227,20 @@ protected:
 	}
 
 	template <typename FunctionType>
+	void ParallelForEachMap(FunctionType&& InFunction)
+	{
+		ParallelFor(
+			BucketCount,
+			[this, &InFunction](int32 BucketIndex)
+			{
+				FBucket& Bucket = Buckets[BucketIndex];
+				ExclusiveLockType ScopeLock(Bucket.Lock);
+				InFunction(Bucket.Map);
+			}
+		);
+	}
+
+	template <typename FunctionType>
 	void ForEachMap(FunctionType&& InFunction) const
 	{
 		for (const FBucket& Bucket : Buckets)
@@ -230,6 +248,20 @@ protected:
 			SharedLockType ScopeLock(Bucket.Lock);
 			InFunction(Bucket.Map);
 		}
+	}
+
+	template <typename FunctionType>
+	void ParallelForEachMap(FunctionType&& InFunction) const
+	{
+		ParallelFor(
+			BucketCount,
+			[this, &InFunction](int32 BucketIndex)
+			{
+				const FBucket& Bucket = Buckets[BucketIndex];
+				SharedLockType ScopeLock(Bucket.Lock);
+				InFunction(Bucket.Map);
+			}
+		);
 	}
 
 public:
@@ -241,7 +273,7 @@ public:
 	 * @param InKey The key to look for.
 	 * @return a copy of the value for this key.
 	 */
-	ValueType FindRef(KeyConstPointerType InKey) const
+	ValueType FindRef(KeyInitType InKey) const
 	{
 		return Read(InKey, [&InKey](uint32 Hash, const MapType& Map)
 			{
@@ -267,7 +299,7 @@ public:
 	 * @return true if the map contains the key and a value was found.
 	 */
 	template <typename FunctionType>
-	bool FindAndApply(KeyConstPointerType InKey, FunctionType&& InFunction) const
+	bool FindAndApply(KeyInitType InKey, FunctionType&& InFunction) const
 	{
 		return Read(InKey, [&InKey, &InFunction](uint32 Hash, const MapType& Map)
 			{
@@ -291,7 +323,7 @@ public:
 	 * @return true if the map contains the key and a value was found.
 	 */
 	template <typename UpdateFunctionType>
-	bool FindAndApply(KeyConstPointerType InKey, UpdateFunctionType&& InUpdateFunction)
+	bool FindAndApply(KeyInitType InKey, UpdateFunctionType&& InUpdateFunction)
 	{
 		return Write(InKey, [&InKey, &InUpdateFunction](uint32 Hash, MapType& Map)
 			{
@@ -313,7 +345,7 @@ public:
 	 * @param InKey The key to check for.
 	 * @return true if the map contains the key.
 	 */
-	[[nodiscard]] bool Contains(KeyConstPointerType InKey) const
+	[[nodiscard]] bool Contains(KeyInitType InKey) const
 	{
 		return Read(InKey, [&InKey](uint32 Hash, const MapType& Map) { return Map.ContainsByHash(Hash, InKey); });
 	}
@@ -508,7 +540,7 @@ public:
 			}
 			else
 			{
-				InApplyFunction(Map.AddByHash(Hash, InKey, InProduceFunction()));
+				InApplyFunction(Map.EmplaceByHash(Hash, InKey, InProduceFunction()));
 			}
 		});
 	}
@@ -550,13 +582,13 @@ public:
 	 * @param InKey The key to remove associated values for.
 	 * @return The number of values that were associated with the key.
 	 */
-	int32 Remove(KeyConstPointerType InKey)
+	int32 Remove(KeyInitType InKey)
 	{
 		return Write(InKey, [&InKey](uint32 Hash, MapType& Map) { return Map.RemoveByHash(Hash, InKey); });
 	}
 	
 	/** See Remove() and class documentation section on ByHash() functions */
-	int32 RemoveByHash(uint32 InKeyHash, KeyConstPointerType InKey)
+	int32 RemoveByHash(uint32 InKeyHash, KeyInitType InKey)
 	{
 		return WriteByHash(InKeyHash, InKey, [&InKey](uint32 Hash, MapType& Map) { return Map.RemoveByHash(Hash, InKey); });
 	}
@@ -569,7 +601,7 @@ public:
 	 * @return The number of values that were removed.
 	 */
 	template <typename PredicateType>
-	int32 RemoveIf(KeyConstPointerType InKey, PredicateType&& InPredicate)
+	int32 RemoveIf(KeyInitType InKey, PredicateType&& InPredicate)
 	{
 		return Write(InKey,
 			[&InKey, &InPredicate](uint32 Hash, MapType& Map)
@@ -612,6 +644,34 @@ public:
 	}
 
 	/**
+	 * Removes all elements where the predicate returns true.
+	 *
+	 * @param InPredicate  A thread-safe predicate to call to determine if a pair should be removed.
+	 * @return The number of pairs that were removed.
+	 */
+	template <typename PredicateType>
+	int32 ParallelRemoveIf(PredicateType&& InPredicate)
+	{
+		std::atomic<int32> RemovedCount = 0;
+		ParallelForEachMap(
+			[&RemovedCount, &InPredicate](MapType& Map)
+			{
+				int32 LocalRemoveCount = 0;
+				for (auto It = Map.CreateIterator(); It; ++It)
+				{
+					if (InPredicate(*It))
+					{
+						It.RemoveCurrent();
+						LocalRemoveCount++;
+					}
+				}
+				RemovedCount += LocalRemoveCount;
+			}
+		);
+		return RemovedCount.load();
+	}
+
+	/**
 	 * Remove the pair with the specified key and copies the value
 	 * that was removed to the ref parameter
 	 *
@@ -619,7 +679,7 @@ public:
 	 * @param OutRemovedValue If found, the value that was removed (not modified if the key was not found)
 	 * @return whether or not the key was found
 	 */
-	bool RemoveAndCopyValue(KeyConstPointerType InKey, ValueType& OutRemovedValue)
+	bool RemoveAndCopyValue(KeyInitType InKey, ValueType& OutRemovedValue)
 	{
 		return Write(InKey, [&InKey, &OutRemovedValue](uint32 Hash, MapType& Map) 
 			{
@@ -635,7 +695,7 @@ public:
 	 * @param InKey The key to search for
 	 * @return      The value that was removed
 	 */
-	ValueType FindAndRemoveChecked(KeyConstPointerType InKey)
+	ValueType FindAndRemoveChecked(KeyInitType InKey)
 	{
 		return Write(InKey, [&InKey](uint32 Hash, MapType& Map)
 			{
@@ -703,6 +763,43 @@ public:
 	}
 
 	/**
+	 * Helper function to return the amount of memory allocated by this
+	 * container.
+	 * Only returns the size of allocations made directly by the container, not the elements themselves.
+	 *
+	 * @returns Number of bytes allocated by this container.
+	 */
+	[[nodiscard]] SIZE_T GetAllocatedSize() const
+	{
+		SIZE_T Total = 0;
+		ForEachMap(
+			[&Total](const MapType& Map)
+			{
+				Total += Map.GetAllocatedSize();
+			}
+		);
+
+		return Total;
+	}
+
+	/**
+	 * Reserves memory such that the map can contain at least Number elements. The reserved memory is distributed across stripes.
+	 *
+	 * @param Number The number of elements that the map should be able to contain after allocation.
+	 * @see Shrink
+	 */
+	void Reserve(int32 Number)
+	{
+		int32 NumberPerMap = Number / BucketCount;
+		ForEachMap(
+			[NumberPerMap](MapType& Map)
+			{
+				Map.Reserve(NumberPerMap);
+			}
+		);
+	}
+
+	/**
 	 * Calls a function on all elements of the map with exclusive access (elements can be modified).
 	 *
 	 * @param InFunction The callback to run on each Pair of the map.
@@ -722,6 +819,25 @@ public:
 	}
 
 	/**
+	 * Calls a function on all elements of the map with exclusive access (elements can be modified).
+	 *
+	 * @param InFunction A thread-safe callback to run on each Pair of the map.
+	 */
+	template <typename FunctionType>
+	void ParallelForEach(FunctionType&& InFunction)
+	{
+		ParallelForEachMap(
+			[&InFunction](MapType& Map)
+			{
+				for (auto& Item : Map)
+				{
+					InFunction(Item);
+				}
+			}
+		);
+	}
+
+	/**
 	 * Calls a function on all elements of the map with shared access (elements can only be read).
 	 *
 	 * @param InFunction The callback to run on each Pair of the map.
@@ -730,6 +846,25 @@ public:
 	void ForEach(FunctionType&& InFunction) const
 	{
 		ForEachMap(
+			[&InFunction](const MapType& Map)
+			{
+				for (const auto& Item : Map)
+				{
+					InFunction(Item);
+				}
+			}
+		);
+	}
+
+	/**
+	 * Calls a function on all elements of the map with shared access (elements can only be read).
+	 *
+	 * @param InFunction A thread-safe callback to run on each Pair of the map.
+	 */
+	template <typename FunctionType>
+	void ParallelForEach(FunctionType&& InFunction) const
+	{
+		ParallelForEachMap(
 			[&InFunction](const MapType& Map)
 			{
 				for (const auto& Item : Map)
@@ -806,7 +941,7 @@ public:
 	 * @param bMaintainOrder true if the Values array should be in the same order as the map's pairs.
 	 */
 	template<typename Allocator>
-	void MultiFind(typename Super::KeyConstPointerType InKey, TArray<ValueType, Allocator>& OutValues, bool bMaintainOrder = false) const
+	void MultiFind(typename Super::KeyInitType InKey, TArray<ValueType, Allocator>& OutValues, bool bMaintainOrder = false) const
 	{
 		Super::Read(InKey, [&InKey, &OutValues, bMaintainOrder](uint32 Hash, const typename Super::MapType& Map) { Map.MultiFind(InKey, OutValues, bMaintainOrder); });
 	}

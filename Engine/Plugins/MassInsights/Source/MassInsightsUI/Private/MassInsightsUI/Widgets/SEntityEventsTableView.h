@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 #include "Common.h"
@@ -10,6 +10,11 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/SListView.h"
 #include "InsightsCore/Table/ViewModels/Table.h"
+
+namespace TraceServices
+{
+class IAnalysisSession;
+}
 
 namespace MassInsightsUI
 {
@@ -39,13 +44,14 @@ namespace MassInsightsUI
 		{
 			INSIGHTS_DECLARE_RTTI(FEventNode, UE::Insights::FBaseTreeNode)
 		public:
-			explicit FEventNode(const FName InName, bool bInIsGroup, uint64 InProviderEntityIndex);
+			explicit FEventNode(uint64 InProviderEntityIndex);
+
+			virtual const FText GetDisplayName() const override;
 
 			uint64 GetProviderEventIndex() const;
 
 		private:
 			uint64 ProviderEntityIndex;
-			int32 Index;
 		};
 
 		friend class SEntityEventsTableRow;

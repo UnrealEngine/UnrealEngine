@@ -18,8 +18,15 @@
 #include "Android/AndroidJNI.h"
 #include "Android/AndroidApplication.h"
 
+#include "Misc/DateTime.h"
+
 //Forward Declarations
 struct FPolyglotTextData;
+
+namespace UE::Online::Download::Android
+{
+	struct FDownloadManager;
+}
 
 /**
  * Manages Background Http request that are currently being processed if we are on an Android Platform
@@ -35,9 +42,10 @@ public:
 	* FBackgroundHttpManagerImpl overrides
 	*/
 public:
-	virtual void Initialize() override;
+	virtual void Initialize(bool bClearPreExistingRequestsAtStartup) override;
 	virtual void Shutdown() override;
 	virtual void SetCellularPreference(int32 Value) override;
+	virtual void SetLimitedDataPreference(int32 Value) override;
 	virtual bool IsGenericImplementation() const override { return false; }
 	bool Tick(float DeltaTime);
 	
@@ -62,7 +70,7 @@ public:
 protected:
 	void UpdateRequestProgress();
 
-	FAndroidBackgroundHttpRequestPtr FindRequestByID(FString RequestID);
+	FAndroidBackgroundHttpRequestPtr FindRequestByDestinationLocation(const FString& DestinationLocation);
 	void HandlePendingCompletes();
 
 	void HandleJavaWorkerReconciliation();
@@ -72,9 +80,9 @@ protected:
 	//Handlers for our download progressing in the underlying java implementation so that we can bubble it up to UE code.
 	void Java_OnWorkerStart(FString WorkID, jobject UnderlyingWorker);
 	void Java_OnWorkerStop(FString WorkID, jobject UnderlyingWorker);
-	void Java_OnDownloadProgress(jobject UnderlyingWorker, FString RequestID, int64_t BytesWrittenSinceLastCall, int64_t TotalBytesWritten);
-	void Java_OnDownloadComplete(jobject UnderlyingWorker, FString RequestID, FString CompleteLocation, bool bWasSuccess);
-	void Java_OnDownloadMetrics(jobject UnderlyingWorker, FString RequestID, int64_t TotalBytesDownloaded, int64_t DownloadDuration, int64_t DownloadStartTimeUTC, int64_t DownloadEndTimeUTC);
+	void Java_OnDownloadProgress(jobject UnderlyingWorker, FString DestinationLocation, int64_t TotalBytesWritten, int64_t BytesWrittenSinceLastCall);
+	void Java_OnDownloadComplete(jobject UnderlyingWorker, FString DestinationLocation, bool bWasSuccess);
+	void Java_OnDownloadMetrics(jobject UnderlyingWorker, FString DestinationLocation, int64_t TotalBytesDownloaded, int64_t DownloadDuration, int64_t DownloadStartTimeUTC, int64_t DownloadEndTimeUTC);
 	void Java_OnAllDownloadsComplete(jobject UnderlyingWorker, bool bDidAllRequestsSucceed);
 	void Java_OnTick(JNIEnv* Env, jobject UnderlyingWorker);
 
@@ -206,10 +214,22 @@ private:
 
 	static FJavaClassInfo JavaInfo;
 
+	struct FJobStopData
+	{
+		FDateTime StartTime = FDateTime::UtcNow();
+		int32 LastReportedSecs = 0;
+		double GetWaitTimeInSeconds() const {
+			return (FDateTime::UtcNow() - StartTime).GetTotalSeconds();
+		}
+	};
+	TOptional<FJobStopData> JobStopData;
+
 protected:
 	//We only want to respond to certain broadcast java-side work if we have scheduled BGWork
 	//otherwise it could be stale work from a previous executables run that would look like an error state (Requests we haven't queued yet, etc)
 	static volatile int32 bHasManagerScheduledBGWork;
+	
+	friend UE::Online::Download::Android::FDownloadManager;
 };
 
 //WARNING: These values MUST stay in sync with their values in DownloadWorkerParameterKeys.java!

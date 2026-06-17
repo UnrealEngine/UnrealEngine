@@ -30,7 +30,7 @@ namespace UE::ConcertTrace
 
 	void OnSendInitEvent()
 	{
-		UE_LOG(LogConcert, Log, TEXT("Sending trace init event"));
+		UE_LOGF(LogConcert, Log, "Sending trace init event");
 		TraceDestinationsWithInitEvent.Add(FTraceAuxiliary::GetTraceDestinationString());
 	}
 }

@@ -38,7 +38,8 @@
 #include "HierarchicalLOD.h"
 #include "HLOD/HLODSetup.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
-#endif 
+#include "WorldPartition/WorldPartitionEditorPerProjectUserSettings.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldSettings)
 
@@ -49,6 +50,13 @@ DEFINE_LOG_CATEGORY_STATIC(LogWorldSettings, Log, All);
 // @todo vreditor urgent: Temporary hack to allow world-to-meters to be set before
 // input is polled for motion controller devices each frame.
 ENGINE_API float GNewWorldToMetersScale = 0.0f;
+
+/** Allows globally disabling world bound checks. */
+static int32 GDisableWorldBoundsChecks = 0;
+static FAutoConsoleVariableRef CVarActorWorldBoundsOverride(
+	TEXT("WorldBounds.DisableChecks"),
+	GDisableWorldBoundsChecks,
+	TEXT("If set to 1, will ignore all worlds bounds checks."));
 
 #if WITH_EDITOR
 AWorldSettings::FOnBookmarkClassChanged AWorldSettings::OnBookmarkClassChanged;
@@ -70,6 +78,7 @@ namespace WorldSettingsUtils
 	}
 }
 #endif
+
 AWorldSettings::FOnNaniteSettingsChanged AWorldSettings::OnNaniteSettingsChanged;
 
 AWorldSettings::AWorldSettings(const FObjectInitializer& ObjectInitializer)
@@ -94,6 +103,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	NavigationSystemConfig = nullptr;
 	bEnableAISystem = true;
 	AISystemClass = UAISystemBase::GetAISystemClassName();
+	bUseAutomaticUGCNavigation = false;
 	bEnableWorldComposition = false;
 	bEnableWorldOriginRebasing = false;
 #if WITH_EDITORONLY_DATA
@@ -389,6 +399,17 @@ void AWorldSettings::GetLifetimeReplicatedProps( TArray< FLifetimeProperty > & O
 	SharedParams.bIsPushBased = true;
 	DOREPLIFETIME_WITH_PARAMS_FAST( AWorldSettings, NaniteSettings, SharedParams );
 }
+
+#if WITH_EDITOR
+bool AWorldSettings::GetDynamicLoadingRangeScalingEnable() const
+{
+	// The per-project, per-user settings are stored for the Editor world, not the PIE world.
+	UWorld* EditorWorld = (GEditor) ? GEditor->GetEditorWorldContext().World() : nullptr;
+
+	// DynamicLoadingRangeScaling is enabled in WorldSettings, but can also be disabled via a per-user, per-map override
+	return DynamicLoadingRangeScaling.bEnabled && EditorWorld && !GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetForceDisableDynamicLoadingRangeScaling(EditorWorld);
+}
+#endif // WITH_EDITOR
 
 const FGuid FWorldSettingCustomVersion::GUID(0x1ED048F4, 0x2F2E4C68, 0x89D053A4, 0xF18F102D);
 // Register the custom version with core
@@ -702,6 +723,10 @@ void AWorldSettings::SetNavigationSystemConfigOverride(UNavigationSystemConfig* 
 	}
 }
 
+bool AWorldSettings::AreWorldBoundsChecksEnabled() const
+{
+	return bEnableWorldBoundsChecks && !GDisableWorldBoundsChecks;
+}
 
 #if WITH_EDITOR
 
@@ -944,12 +969,12 @@ void AWorldSettings::InternalPostPropertyChanged(FName PropertyName)
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AWorldSettings, NavigationSystemConfig))
 	{
 		UWorld* World = GetWorld();
-		if (World)
+		if (World && World->PersistentLevel)
 		{
 			World->SetNavigationSystem(nullptr);
 			if (NavigationSystemConfig)
 			{
-				FNavigationSystem::AddNavigationSystemToWorld(*World, FNavigationSystemRunMode::EditorMode);
+				FNavigationSystem::AddNavigationSystemToWorld(*World, FNavigationSystemRunMode::EditorMode, NavigationSystemConfig);
 			}
 		}
 	}
@@ -1121,13 +1146,13 @@ void AWorldSettings::AdjustNumberOfBookmarks()
 {
 	if (MaxNumberOfBookmarks < 0)
 	{
-		UE_LOG(LogWorldSettings, Warning, TEXT("%s: MaxNumberOfBookmarks cannot be below 0 (Value=%d). Defaulting to 10"), *GetPathNameSafe(this), MaxNumberOfBookmarks);
+		UE_LOGF(LogWorldSettings, Warning, "%ls: MaxNumberOfBookmarks cannot be below 0 (Value=%d). Defaulting to 10", *GetPathNameSafe(this), MaxNumberOfBookmarks);
 		MaxNumberOfBookmarks = NumMappedBookmarks;
 	}
 
 	if (MaxNumberOfBookmarks < BookmarkArray.Num())
 	{
-		UE_LOG(LogWorldSettings, Warning, TEXT("%s: MaxNumberOfBookmarks set below current number of bookmarks. Clearing %d bookmarks."), *GetPathNameSafe(this), BookmarkArray.Num() - MaxNumberOfBookmarks);
+		UE_LOGF(LogWorldSettings, Warning, "%ls: MaxNumberOfBookmarks set below current number of bookmarks. Clearing %d bookmarks.", *GetPathNameSafe(this), BookmarkArray.Num() - MaxNumberOfBookmarks);
 	}
 
 	if (MaxNumberOfBookmarks != BookmarkArray.Num())
@@ -1173,12 +1198,12 @@ void AWorldSettings::SanitizeBookmarkClasses()
 
 		if (bFoundInvalidBookmarks)
 		{
-			UE_LOG(LogWorldSettings, Warning, TEXT("%s: Bookmarks found with invalid classes"), *GetPathNameSafe(this));
+			UE_LOGF(LogWorldSettings, Warning, "%ls: Bookmarks found with invalid classes", *GetPathNameSafe(this));
 		}
 	}
 	else
 	{
-		UE_LOG(LogWorldSettings, Warning, TEXT("%s: Invalid bookmark class, clearing existing bookmarks."), *GetPathNameSafe(this));
+		UE_LOGF(LogWorldSettings, Warning, "%ls: Invalid bookmark class, clearing existing bookmarks.", *GetPathNameSafe(this));
 		DefaultBookmarkClass = UBookMark::StaticClass();
 		SanitizeBookmarkClasses();
 	}

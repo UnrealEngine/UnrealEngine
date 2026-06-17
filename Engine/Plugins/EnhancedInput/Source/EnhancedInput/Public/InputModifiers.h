@@ -52,6 +52,28 @@ public:
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "Modifier")
 	UE_API FLinearColor GetVisualizationColor(FInputActionValue SampleValue, FInputActionValue FinalValue) const;
+
+	/**
+	 * Called during RebuildControlMappings when this modifier instance replaces an older instance
+	 * of the same class. Transfers runtime state from the old modifier so that stateful modifiers
+	 * like Smooth don't lose their accumulated state.
+	 *
+	 * The old modifier is guaranteed to be the same class (verified by FEnhancedActionKeyMapping::Equals).
+	 *
+	 * This function dispatches to ReceiveModifierReinstanced for subclass state.
+	 */
+	UE_API void OnModifierReinstanced(const UInputModifier* OldModifier);
+
+protected:
+
+	/**
+	 * Override to transfer custom runtime state from a previous modifier instance of the same class.
+	 * Called by OnModifierReinstanced.
+	 * Subclasses should call Super to ensure parent state is transferred.
+	 */
+	UFUNCTION(BlueprintNativeEvent, Category = "Modifier")
+	UE_API void ReceiveModifierReinstanced(const UInputModifier* OldModifier);
+	virtual void ReceiveModifierReinstanced_Implementation(const UInputModifier* OldModifier) {}
 };
 
 /** Behavior options for how the value is calculated in UInputModifierSmoothDelta. */
@@ -89,11 +111,11 @@ class UInputModifierSmoothDelta : public UInputModifier
 
 public:
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = Settings, Config)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, Config)
 	ENormalizeInputSmoothingType SmoothingMethod = ENormalizeInputSmoothingType::Lerp;
 
 	// Speed, or Alpha. If the speed given is 0, then jump to the target.
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = Settings, Config)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, Config)
 	float Speed = 0.5f;
 
 	/**
@@ -101,12 +123,13 @@ public:
 	 * 
 	 * This only affects the Interp_Ease_In, Interp_Ease_Out, and Interp_Ease_In_Out smoothing methods
 	 */
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = Settings, Config, meta=(EditCondition="SmoothingMethod == ENormalizeInputSmoothingType::Interp_Ease_In ||SmoothingMethod == ENormalizeInputSmoothingType::Interp_Ease_Out || SmoothingMethod == ENormalizeInputSmoothingType::Interp_Ease_In_Out"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, Config, meta=(EditCondition="SmoothingMethod == ENormalizeInputSmoothingType::Interp_Ease_In ||SmoothingMethod == ENormalizeInputSmoothingType::Interp_Ease_Out || SmoothingMethod == ENormalizeInputSmoothingType::Interp_Ease_In_Out"))
 	float EasingExponent = 2.0f;
 
 protected:
 	virtual FInputActionValue ModifyRaw_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue CurrentValue, float DeltaTime) override;
-	
+	UE_API virtual void ReceiveModifierReinstanced_Implementation(const UInputModifier* OldModifier) override;
+
 	FVector OldValue = FVector::ZeroVector;
     
     FVector Delta = FVector::ZeroVector;
@@ -150,16 +173,23 @@ class UInputModifierDeadZone : public UInputModifier
 
 public:
 
-	// Threshold below which input is ignored
-	// This value should always be lower then the UpperThreshold.
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category=Settings, Config, meta=(ClampMin=0, ClampMax=1))
+	/** 
+	* Threshold below which input is ignored.
+	*
+	* This value should always be less than the UpperThreshold.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Settings, Config, meta=(ClampMin=0, ClampMax=1))
 	float LowerThreshold = 0.2f;
 
-	// Threshold above which input is clamped to 1
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category=Settings, Config, meta=(ClampMin=0, ClampMax=1))
+	/** 
+	* Threshold above which input is clamped to 1.0.
+	* 
+	* This value should always be greater than the "Lower Threshold" value. 
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Settings, Config, meta=(ClampMin=0, ClampMax=1))
 	float UpperThreshold = 1.f;
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category=Settings, Config)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Settings, Config)
 	EDeadZoneType Type = EDeadZoneType::Radial;
 
 protected:
@@ -226,11 +256,11 @@ class UInputModifierNegate : public UInputModifier
 
 public:
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = Settings)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	bool bX = true;
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = Settings)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	bool bY = true;
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = Settings)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	bool bZ = true;
 
 protected:
@@ -266,6 +296,7 @@ protected:
 	float TotalSampleTime = SMOOTH_TOTAL_SAMPLE_TIME_DEFAULT;
 
 	virtual FInputActionValue ModifyRaw_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue CurrentValue, float DeltaTime) override;
+	UE_API virtual void ReceiveModifierReinstanced_Implementation(const UInputModifier* OldModifier) override;
 };
 
 /** Response Curve Exponential
@@ -278,7 +309,7 @@ class UInputModifierResponseCurveExponential : public UInputModifier
 
 public:
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = Settings, Config)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, Config)
 	FVector CurveExponent = FVector::OneVector;
 
 protected:
@@ -297,11 +328,11 @@ class UInputModifierResponseCurveUser : public	UInputModifier
 
 public:
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = Settings, meta = (DisplayThumbnail = "false"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (DisplayThumbnail = "false"))
 	TObjectPtr<UCurveFloat> ResponseX;
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = Settings, meta = (DisplayThumbnail = "false"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (DisplayThumbnail = "false"))
 	TObjectPtr<UCurveFloat> ResponseY;
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = Settings, meta = (DisplayThumbnail = "false"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (DisplayThumbnail = "false"))
 	TObjectPtr<UCurveFloat> ResponseZ;
 
 protected:
@@ -329,10 +360,10 @@ class UInputModifierFOVScaling : public	UInputModifier
 public:
 
 	// Extra scalar applied on top of basic FOV scaling.
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = Settings, Config)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, Config)
 	float FOVScale = 1.f;
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = Settings, Config)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, Config)
 	EFOVScalingType FOVScalingType = EFOVScalingType::Standard;	// TODO: UE4_BackCompat by default?
 
 protected:

@@ -141,7 +141,7 @@ namespace UE::RemoteControl::ProtocolEntityInterpolator
 			}
 			else if (*RangeMax.Range == *RangeMin.Range)
 			{
-				UE_LOG(LogRemoteControl, Warning, TEXT("Range input values are the same."));
+				UE_LOGF(LogRemoteControl, Warning, "Range input values are the same.");
 				return true;
 			}
 

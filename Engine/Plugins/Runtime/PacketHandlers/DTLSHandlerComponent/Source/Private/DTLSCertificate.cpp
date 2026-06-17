@@ -77,17 +77,17 @@ bool FDTLSCertificate::ExportCertificate(const FString& CertPath)
 			}
 			else
 			{
-				UE_LOG(LogDTLSHandler, Error, TEXT("ExportCertificate: Unable to create file writer for: %s"), *CertPath);
+				UE_LOGF(LogDTLSHandler, Error, "ExportCertificate: Unable to create file writer for: %ls", *CertPath);
 			}
 		}
 		else
 		{
-			UE_LOG(LogDTLSHandler, Error, TEXT("ExportCertificate: Empty cert path"));
+			UE_LOGF(LogDTLSHandler, Error, "ExportCertificate: Empty cert path");
 		}
 	}
 	else
 	{
-		UE_LOG(LogDTLSHandler, Error, TEXT("ExportCertificate: Cert not valid"));
+		UE_LOGF(LogDTLSHandler, Error, "ExportCertificate: Cert not valid");
 	}
 
 	return false;
@@ -121,22 +121,22 @@ bool FDTLSCertificate::ImportCertificate(const FString& CertPath)
 				}
 				else
 				{
-					UE_LOG(LogDTLSHandler, Error, TEXT("ImportCertificate: Unable to read valid x509 certifcate"));
+					UE_LOGF(LogDTLSHandler, Error, "ImportCertificate: Unable to read valid x509 certifcate");
 				}
 			}
 			else
 			{
-				UE_LOG(LogDTLSHandler, Error, TEXT("ImportCertificate: Unable to create file reader for: %s"), *CertPath);
+				UE_LOGF(LogDTLSHandler, Error, "ImportCertificate: Unable to create file reader for: %ls", *CertPath);
 			}
 		}
 		else
 		{
-			UE_LOG(LogDTLSHandler, Error, TEXT("ImportCertificate: Empty cert path"));
+			UE_LOGF(LogDTLSHandler, Error, "ImportCertificate: Empty cert path");
 		}
 	}
 	else
 	{
-		UE_LOG(LogDTLSHandler, Error, TEXT("ImportCertificate: Cert already exists"));
+		UE_LOGF(LogDTLSHandler, Error, "ImportCertificate: Cert already exists");
 	}
 
 	return false;
@@ -185,7 +185,7 @@ bool FDTLSCertificate::GenerateCertificate(const FTimespan& Lifetime)
 	int32 ResultCode = X509_set_serialNumber(Certificate, SerialNumber);
 	if (ResultCode == 0)
 	{
-		UE_LOG(LogDTLSHandler, Error, TEXT("Failed to set serial number on cert: %d"), ResultCode);
+		UE_LOGF(LogDTLSHandler, Error, "Failed to set serial number on cert: %d", ResultCode);
 		return bSuccess;
 	}
 
@@ -204,14 +204,14 @@ bool FDTLSCertificate::GenerateCertificate(const FTimespan& Lifetime)
 	ResultCode = X509_set_issuer_name(Certificate, SubjectName);
 	if (ResultCode == 0)
 	{
-		UE_LOG(LogDTLSHandler, Error, TEXT("Failed to set issuer name"));
+		UE_LOGF(LogDTLSHandler, Error, "Failed to set issuer name");
 		return bSuccess;
 	}
 
 	ResultCode = X509_sign(Certificate, PKey, EVP_sha256());
 	if (ResultCode <= 0)
 	{
-		UE_LOG(LogDTLSHandler, Error, TEXT("Failed to sign cert: %d"), ResultCode);
+		UE_LOGF(LogDTLSHandler, Error, "Failed to sign cert: %d", ResultCode);
 		return bSuccess;
 	}
 
@@ -229,7 +229,7 @@ bool FDTLSCertificate::GenerateFingerprint()
 	int32 ResultCode = X509_digest(Certificate, EVP_sha256(), Fingerprint.Data, &HashLen);
 	if (ResultCode <= 0)
 	{
-		UE_LOG(LogDTLSHandler, Error, TEXT("Failed to hash cert: %d"), ResultCode);
+		UE_LOGF(LogDTLSHandler, Error, "Failed to hash cert: %d", ResultCode);
 		return false;
 	}
 

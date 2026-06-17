@@ -20,7 +20,9 @@ public:
 private:
 	/** IDetailCustomization interface */
 	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailLayoutBuilder) override;
+	virtual void CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& InDetailLayoutBuilder) override;
 	void OnWorldPartitionChanged(UWorld* InWorld);
+	void ForceRefreshLayout();
 
-	IDetailLayoutBuilder* DetailLayoutBuilder;
+	TWeakPtr<IDetailLayoutBuilder> DetailLayoutBuilderWeakPtr;
 };

@@ -56,7 +56,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		{
 			public BlobLocator Locator { get; }
 			public TaskCompletionSource<BundleInfo> BundleInfo { get; } = new TaskCompletionSource<BundleInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
-			public List<QueuedPacket> QueuedPackets { get; } = new List<QueuedPacket>(); // Sorted by index
+			public List<QueuedPacket> QueuedPackets { get; } = []; // Sorted by index
 			public int InfoRefCount { get; set; } // Ref count for reading the header
 			public PendingRead? PendingRead { get; set; }
 			public Task? WorkerTask { get; set; }
@@ -70,7 +70,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 
 			public QueuedPacket AddPacket(int packetIdx)
 			{
-				QueuedPacket packet = new QueuedPacket(packetIdx);
+				QueuedPacket packet = new(packetIdx);
 
 				int insertIdx = QueuedPackets.BinarySearch(packet);
 				if (insertIdx < 0)
@@ -91,7 +91,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		class QueuedPacket : IComparable<QueuedPacket>
 		{
 			public readonly int PacketIdx;
-			public readonly TaskCompletionSource<ReadOnlyMemory<byte>> CompletionSource = new TaskCompletionSource<ReadOnlyMemory<byte>>(TaskCreationOptions.RunContinuationsAsynchronously);
+			public readonly TaskCompletionSource<ReadOnlyMemory<byte>> CompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 			public QueuedPacket(int packetIdx) => PacketIdx = packetIdx;
 			public int CompareTo(QueuedPacket? other) => PacketIdx - other?.PacketIdx ?? 0;
@@ -129,9 +129,9 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		readonly BundleCache _cache;
 		readonly ILogger _logger;
 
-		readonly object _queueLock = new object();
-		readonly List<QueuedBundle> _queuedBundles = new List<QueuedBundle>();
-		readonly Dictionary<string, Task<ReadOnlyMemory<byte>>> _decodeTasks = new Dictionary<string, Task<ReadOnlyMemory<byte>>>(StringComparer.Ordinal);
+		readonly Lock _queueLock = new();
+		readonly List<QueuedBundle> _queuedBundles = [];
+		readonly Dictionary<string, Task<ReadOnlyMemory<byte>>> _decodeTasks = new(StringComparer.Ordinal);
 
 		int _numHeaderReads;
 		int _numPacketReads;
@@ -327,11 +327,8 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 				lock (_queueLock)
 				{
 					// Dispose of the previous pending read
-					if (bundle.PendingRead != null)
-					{
-						bundle.PendingRead.Dispose();
-						bundle.PendingRead = null;
-					}
+					bundle.PendingRead?.Dispose();
+					bundle.PendingRead = null;
 
 					// If there's nothing left to read, dispose of it
 					if (bundle.QueuedPackets.Count == 0)
@@ -460,7 +457,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 					BundleHeader header = await BundleHeader.ReadAsync(signature, stream, cancellationToken);
 
 					// Construct the bundle info
-					BundleInfo bundleInfo = new BundleInfo(bundle.Locator, header, signature.HeaderLength);
+					BundleInfo bundleInfo = new(bundle.Locator, header, signature.HeaderLength);
 
 					// Also add any encoded packets we prefetched
 					int packetOffset = signature.HeaderLength;
@@ -543,9 +540,9 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 			BundleHeader header = await ReadHeaderAsync(bundleLocator, cancellationToken);
 			BundleExport export = header.Exports[exportIdx];
 
-			Dictionary<BlobLocator, BundleHandle> locatorToBundleHandle = new Dictionary<BlobLocator, BundleHandle>();
+			Dictionary<BlobLocator, BundleHandle> locatorToBundleHandle = [];
 
-			List<IBlobRef> imports = new List<IBlobRef>(export.References.Count);
+			List<IBlobRef> imports = new(export.References.Count);
 			foreach (BundleExportRef reference in export.References)
 			{
 				BlobLocator importBlob;

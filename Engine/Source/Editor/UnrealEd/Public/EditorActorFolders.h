@@ -30,7 +30,6 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnActorFolderCreated, UWorld&, const FFold
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnActorFolderDeleted, UWorld&, const FFolder&);
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnActorFolderMoved, UWorld&, const FFolder& /* src */, const FFolder& /* dst */);
 
-
 UCLASS()
 class UActorEditorContextActorFolderState : public UActorEditorContextClientState
 {
@@ -63,51 +62,6 @@ struct FActorFolders : public FGCObject, public IActorEditorContextClient
 	static UNREALED_API FOnActorFolderCreated OnFolderCreated;
 	static UNREALED_API FOnActorFolderMoved 	OnFolderMoved;
 	static UNREALED_API FOnActorFolderDeleted OnFolderDeleted;
-
-	//~ Begin Deprecated
-
-	UE_DEPRECATED(5.0, "OnFolderCreate has been deprecated. Please use OnFolderCreated.")
-	static UNREALED_API FOnActorFolderCreate OnFolderCreate;
-
-	UE_DEPRECATED(5.0, "OnFolderMove has been deprecated. Please use OnFolderMoved.")
-	static UNREALED_API FOnActorFolderMove 	OnFolderMove;
-
-	UE_DEPRECATED(5.0, "OnFolderDelete has been deprecated. Please use OnFolderDeleted.")
-	static UNREALED_API FOnActorFolderDelete OnFolderDelete;
-
-	UE_DEPRECATED(5.0, "GetFolderProperties using FName has been deprecated. Please use new interface using FFolder.")
-	UNREALED_API FActorFolderProps* GetFolderProperties(UWorld& InWorld, FName InPath);
-
-	UE_DEPRECATED(5.0, "GetDefaultFolderName using FName  has been deprecated. Please use new interface using FFolder.")
-	UNREALED_API FName GetDefaultFolderName(UWorld& InWorld, FName ParentPath = FName());
-	
-	UE_DEPRECATED(5.0, "GetDefaultFolderNameForSelection using FName  has been deprecated. Please use new interface using FFolder.")
-	UNREALED_API FName GetDefaultFolderNameForSelection(UWorld& InWorld);
-
-	UE_DEPRECATED(5.0, "GetFolderName using FName  has been deprecated. Please use new interface using FFolder.")
-	UNREALED_API FName GetFolderName(UWorld& InWorld, FName ParentPath, FName FolderName);
-
-	UE_DEPRECATED(5.0, "CreateFolder using FName  has been deprecated. Please use new interface using FFolder.")
-	UNREALED_API void CreateFolder(UWorld& InWorld, FName Path);
-
-	UE_DEPRECATED(5.0, "CreateFolderContainingSelection using FName  has been deprecated. Please use new interface using FFolder.")
-	UNREALED_API void CreateFolderContainingSelection(UWorld& InWorld, FName Path);
-
-	UE_DEPRECATED(5.0, "SetSelectedFolderPath using FName  has been deprecated. Please use new interface using FFolder.")
-	UNREALED_API void SetSelectedFolderPath(FName Path) const;
-
-	UE_DEPRECATED(5.0, "DeleteFolder using FName  has been deprecated. Please use new interface using FFolder.")
-	UNREALED_API void DeleteFolder(UWorld& InWorld, FName FolderToDelete);
-
-	UE_DEPRECATED(5.0, "RenameFolderInWorld using FName  has been deprecated. Please use new interface using FFolder.")
-	UNREALED_API bool RenameFolderInWorld(UWorld& World, FName OldPath, FName NewPath);
-
-	UE_DEPRECATED(5.4, "Please use ForEachActorDescInstanceInFolders")
-	static void ForEachActorDescInFolders(UWorld& InWorld, const TSet<FName>& InPaths, TFunctionRef<bool(const FWorldPartitionActorDesc*)> Operation, const FFolder::FRootObject& InFolderRootObject = FFolder::GetInvalidRootObject()) {}
-	
-	UE_DEPRECATED(5.4, "Please use GetActorDescInstanceFolder")
-	static FFolder GetActorDescFolder(UWorld& InWorld, const FWorldPartitionActorDesc* InActorDesc) { return FFolder::GetInvalidFolder(); }
-	//~ End Deprecated
 	
 	static UNREALED_API FFolder GetActorDescInstanceFolder(UWorld& InWorld, const FWorldPartitionActorDescInstance* InActorDescInstance);
 	/** Apply an operation to each actor desc in the given list of folders. */
@@ -128,6 +82,9 @@ struct FActorFolders : public FGCObject, public IActorEditorContextClient
 
 	/** Tests whether a folder container exists for the specified world */
 	UNREALED_API bool IsInitializedForWorld(UWorld& InWorld) const;
+	
+	/** Initialize a folder container for the specified world */
+	UNREALED_API void InitializeForWorld(UWorld& InWorld);
 
 	/** Get a default folder name under the specified parent path */
 	UNREALED_API FFolder GetDefaultFolderName(UWorld& InWorld, const FFolder& InParentFolder);
@@ -205,24 +162,11 @@ private:
 	/** Create and update a folder container for the specified world */
 	UNREALED_API UWorldFolders& CreateWorldFolders(UWorld& InWorld);
 
-	/** Rebuild the folder list for the specified world. This can be very slow as it
-		iterates all actors in memory to rebuild the array of actors for this world */
-	UNREALED_API void RebuildFolderListForWorld(UWorld& InWorld);
-
 	/** Called when an actor's folder has changed */
 	UNREALED_API void OnActorFolderChanged(const AActor* InActor, FName OldPath);
 
-	/** Called when the actor list of the current world has changed */
-	UNREALED_API void OnLevelActorListChanged();
-
-	/** Called when all the levels have been changed */
-	UNREALED_API void OnAllLevelsChanged();
-
 	/** Called when an actor folder is added */
 	UNREALED_API void OnActorFolderAdded(UActorFolder* InActorFolder);
-
-	/** Called when the global map in the editor has changed */
-	UNREALED_API void OnMapChange(uint32 MapChangeFlags);
 
 	/** Called after a world has been saved */
 	UNREALED_API void OnWorldSaved(UWorld* World, FObjectPostSaveContext ObjectSaveContext);

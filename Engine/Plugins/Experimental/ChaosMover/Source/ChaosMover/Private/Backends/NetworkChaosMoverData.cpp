@@ -72,9 +72,9 @@ bool FNetworkChaosMoverInputData::CompareData(const FNetworkPhysicsData& Predict
 
 const FString FNetworkChaosMoverInputData::DebugData()
 {
-	FAnsiStringBuilderBase StringBuilder;
+	TAnsiStringBuilder<256> StringBuilder;
 	InputCmdContext.ToString(StringBuilder);
-	return FString::Printf(TEXT("FNetworkChaosMoverInputData:\n%hs"), StringBuilder.ToString());
+	return FString::Printf(TEXT("FNetworkChaosMoverInputData:\n%hs"), *StringBuilder);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -136,7 +136,7 @@ bool FNetworkChaosMoverStateData::CompareData(const FNetworkPhysicsData& Predict
 
 const FString FNetworkChaosMoverStateData::DebugData()
 {
-	FAnsiStringBuilderBase StringBuilder;
+	TAnsiStringBuilder<256> StringBuilder;
 	SyncState.ToString(StringBuilder);
-	return FString::Printf(TEXT("FNetworkChaosMoverStateData:\n%hs"), StringBuilder.ToString());
+	return FString::Printf(TEXT("FNetworkChaosMoverStateData:\n%hs"), *StringBuilder);
 }

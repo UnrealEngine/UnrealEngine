@@ -5,20 +5,53 @@
 #if WITH_STATETREE_TRACE_DEBUGGER
 
 #include "IStateTreeTraceProvider.h"
+#include "Common/ProviderLock.h"
 #include "Model/PointTimeline.h"
 #include "StateTreeIndexTypes.h"
 
-namespace TraceServices { class IAnalysisSession; }
+namespace TraceServices
+{
+	class IAnalysisSession;
+	extern thread_local FProviderLock::FThreadLocalState GStateTreeProviderLockState;
+}
 class UStateTree;
 struct FStateTreeInstanceDebugId;
 namespace UE::StateTreeDebugger { struct FInstanceDescriptor; }
 
-class FStateTreeTraceProvider : public IStateTreeTraceProvider
+class FStateTreeTraceProvider : public IStateTreeTraceProvider, public TraceServices::IEditableProvider
 {
 public:
 	STATETREEMODULE_API static FName ProviderName;
 
 	explicit FStateTreeTraceProvider(TraceServices::IAnalysisSession& InSession);
+
+	//~ IProvider (read lock)
+	virtual void BeginRead() const override
+	{
+		Lock.BeginRead(TraceServices::GStateTreeProviderLockState);
+	}
+	virtual void EndRead() const override
+	{
+		Lock.EndRead(TraceServices::GStateTreeProviderLockState);
+	}
+	virtual void ReadAccessCheck() const override
+	{
+		Lock.ReadAccessCheck(TraceServices::GStateTreeProviderLockState);
+	}
+
+	//~ IEditableProvider (edit lock)
+	virtual void BeginEdit() const override
+	{
+		Lock.BeginWrite(TraceServices::GStateTreeProviderLockState);
+	}
+	virtual void EndEdit() const override
+	{
+		Lock.EndWrite(TraceServices::GStateTreeProviderLockState);
+	}
+	virtual void EditAccessCheck() const override
+	{
+		Lock.WriteAccessCheck(TraceServices::GStateTreeProviderLockState);
+	}
 	
 	void AppendEvent(FStateTreeInstanceDebugId InInstanceId, double InTime, const FStateTreeTraceEventVariantType& InEvent);
 	void AppendInstanceEvent(
@@ -42,6 +75,7 @@ protected:
 
 private:
 	TraceServices::IAnalysisSession& Session;
+	mutable TraceServices::FProviderLock Lock;
 
 	TMap<FStateTreeInstanceDebugId, uint32> InstanceIdToDebuggerEntryTimelines;
 	TArray<TSharedRef<UE::StateTreeDebugger::FInstanceDescriptor>> Descriptors;

@@ -83,6 +83,8 @@ class UnrealCloudDDCBuildIndex(BuildIndex):
         if changelist != 0:
             query["changelist"] = {"$lte" : changelist}
 
+        # Preflights should be excluded.  There may be a usecase in the future for exposing preflights, but as of now, they are excluded
+        query["isPreflight"] = {"$eq" : False}
         query["runtime"] = {"$eq" : runtime}
         query["branch"] = {"$eq" : branch.replace("+", "/")}
 
@@ -328,8 +330,8 @@ class _Base(zen.cmd.ZenUtilityBaseCmd):
     def get_cook_flavor(self):
         effective_flavor = self.args.flavor
         if not effective_flavor:
-            platform = self.get_platform(self.args.platform)
-            effective_flavor = platform.get_cook_flavor(self.args.runtime.lower())
+            if platform := self.get_platform(self.args.platform, safely=True):
+                effective_flavor = platform.get_cook_flavor(self.args.runtime.lower())
         return effective_flavor
 
     def get_build_index(self):

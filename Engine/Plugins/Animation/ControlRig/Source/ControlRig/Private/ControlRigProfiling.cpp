@@ -40,7 +40,12 @@ double& FControlRigStats::RetainCounter(const FName& Key)
 		Path = FName(*FString::Printf(TEXT("%s.%s"), *Stack.Top().ToString(), *Key.ToString()));
 	}
 	Stack.Add(Path);
-	return GControlRigStats.Counters.FindOrAdd(Path);
+	TUniquePtr<double>& Slot = GControlRigStats.Counters.FindOrAdd(Path);
+	if (!Slot)
+	{
+		Slot = MakeUnique<double>(0.0);
+	}
+	return *Slot;
 }
 
 void FControlRigStats::ReleaseCounter()
@@ -121,11 +126,11 @@ void FControlRigStats::Dump()
 		{
 			if (Seconds > SMALL_NUMBER)
 			{
-				UE_LOG(ControlRigProfilingLog, Display, TEXT("%s%08.3f ms -  %s"), *Indent, float(Seconds * 1000.0), *Name.ToString());
+				UE_LOGF(ControlRigProfilingLog, Display, "%ls%08.3f ms -  %ls", *Indent, float(Seconds * 1000.0), *Name.ToString());
 			}
 			else
 			{
-				UE_LOG(ControlRigProfilingLog, Display, TEXT("%s%s"), *Indent, *Name.ToString());
+				UE_LOGF(ControlRigProfilingLog, Display, "%ls%ls", *Indent, *Name.ToString());
 			}
 
 			TArray<FCounterTree*> LocalChildren = Children;
@@ -150,10 +155,10 @@ void FControlRigStats::Dump()
 	FCounterTree Tree;
 	Tree.Name = TEXT("Control Rig Profiling");
 	Tree.Seconds = 0.0;
-	for (const TPair<FName, double>& Pair : Counters)
+	for (const TPair<FName, TUniquePtr<double>>& Pair : Counters)
 	{
 		FCounterTree* Child = Tree.FindOrAddChild(Pair.Key);
-		Child->Seconds = Pair.Value;
+		Child->Seconds = Pair.Value ? *Pair.Value : 0.0;
 	}
 
 	Tree.Dump();

@@ -20,16 +20,19 @@ public:
 	// ~End TCommands<> interface
 
 	TSharedPtr<FUICommandInfo> CollapseNodes;
+	TSharedPtr<FUICommandInfo> CollapseNodesToEmbeddedSubgraph;
 	TSharedPtr<FUICommandInfo> ExportNodes;
 	TSharedPtr<FUICommandInfo> ConvertToStandaloneNodes;
 	TSharedPtr<FUICommandInfo> Find;
 	TSharedPtr<FUICommandInfo> ShowSelectedDetails;
 	TSharedPtr<FUICommandInfo> PauseAutoRegeneration;
 	TSharedPtr<FUICommandInfo> ForceGraphRegeneration;
+	TSharedPtr<FUICommandInfo> AutoLayoutNodes;
 	TSharedPtr<FUICommandInfo> OpenDebugObjectTreeTab;
 	TSharedPtr<FUICommandInfo> RunDeterminismNodeTest;
 	TSharedPtr<FUICommandInfo> RunDeterminismGraphTest;
 	TSharedPtr<FUICommandInfo> EditGraphSettings;
+	TSharedPtr<FUICommandInfo> EditGraph;
 	TSharedPtr<FUICommandInfo> ToggleGraphParams;
 	TSharedPtr<FUICommandInfo> CancelExecution;
 	TSharedPtr<FUICommandInfo> ToggleEnabled;
@@ -37,12 +40,15 @@ public:
 	TSharedPtr<FUICommandInfo> DebugOnlySelected;
 	TSharedPtr<FUICommandInfo> DisableDebugOnAllNodes;
 	TSharedPtr<FUICommandInfo> ToggleInspect;
-	TSharedPtr<FUICommandInfo> AddSourcePin;
+	TSharedPtr<FUICommandInfo> AddInputPin;
+	TSharedPtr<FUICommandInfo> AddOutputPin;
 	TSharedPtr<FUICommandInfo> RenameNode;
 	TSharedPtr<FUICommandInfo> SelectNamedRerouteUsages;
 	TSharedPtr<FUICommandInfo> SelectNamedRerouteDeclaration;
 	TSharedPtr<FUICommandInfo> JumpToSource;
 	TSharedPtr<FUICommandInfo> AutoFocusViewport;
+	TSharedPtr<FUICommandInfo> EditInViewport;
+	TSharedPtr<FUICommandInfo> MarkForViewportEditing;
 };
 
 struct FPCGSpawnNodeCommandInfo

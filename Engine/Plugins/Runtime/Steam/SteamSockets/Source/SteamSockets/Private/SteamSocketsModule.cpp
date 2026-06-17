@@ -41,21 +41,21 @@ void FSteamSocketsModule::StartupModule()
 		}
 		else
 		{
-			UE_LOG(LogSockets, Error, TEXT("SteamSockets: Could not initialize SteamSockets, got error: %s"), *Error);
+			UE_LOGF(LogSockets, Error, "SteamSockets: Could not initialize SteamSockets, got error: %ls", *Error);
 			FSteamSocketsSubsystem::Destroy();
 		}
 	}
 	else if (!bSteamOSSEnabled)
 	{
-		UE_LOG(LogSockets, Log, TEXT("SteamSockets: Disabled due to no Steam OSS running."));
+		UE_LOGF(LogSockets, Log, "SteamSockets: Disabled due to no Steam OSS running.");
 	}
 	else if(bIsNotEditor)
 	{
-		UE_LOG(LogSockets, Warning, TEXT("SteamSockets: Steam SDK %s libraries not present at %s or failed to load!"), STEAM_SDK_VER, *SharedModule.GetSteamModulePath());
+		UE_LOGF(LogSockets, Warning, "SteamSockets: Steam SDK %ls libraries not present at %ls or failed to load!", STEAM_SDK_VER, *SharedModule.GetSteamModulePath());
 	}
 	else
 	{
-		UE_LOG(LogSockets, Log, TEXT("SteamSockets: Disabled for editor process."));
+		UE_LOGF(LogSockets, Log, "SteamSockets: Disabled for editor process.");
 	}
 }
 

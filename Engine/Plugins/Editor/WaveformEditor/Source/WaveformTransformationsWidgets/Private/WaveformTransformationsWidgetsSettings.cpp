@@ -39,6 +39,13 @@ void UWaveformTransformationsWidgetsSettings::PostEditChangeProperty(FPropertyCh
 	}
 }
 
+void UWaveformTransformationsWidgetsSettings::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	SettingsChangedDelegate.Broadcast(NAME_None, this);
+}
+
 FOnWaveformTransformationsWidgetsSettingsChanged& UWaveformTransformationsWidgetsSettings::OnSettingChanged()
 {
 	return SettingsChangedDelegate;

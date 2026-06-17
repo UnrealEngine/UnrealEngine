@@ -309,14 +309,14 @@ namespace AutomationTool
 		public static string DetectUserName(P4Connection Connection)
 		{
 			var UserName = String.Empty;
-			var P4Result = Connection.P4("info", AllowSpew: false);
+			IProcessResult P4Result = Connection.P4("info", AllowSpew: false);
 			if (P4Result.ExitCode != 0)
 			{
 				throw new AutomationException("Perforce command failed: {0}. Please make sure your P4PORT or {1} is set properly.", P4Result.Output, EnvVarNames.P4Port);
 			}
 
 			// Retrieve the P4 user name			
-			var Tags = Connection.ParseTaggedP4Output(P4Result.Output);
+			Dictionary<string, string> Tags = Connection.ParseTaggedP4Output(P4Result.Output);
 			if(!Tags.TryGetValue("User name", out UserName) || String.IsNullOrEmpty(UserName))
 			{
 				if (!String.IsNullOrEmpty(UserName))
@@ -413,8 +413,8 @@ namespace AutomationTool
 		{
 			Logger.LogDebug("Detecting the most recent client.");
 			P4ClientInfo MostRecentClient = null;
-			var MostRecentAccessTime = DateTime.MinValue;
-			foreach (var ClientInfo in Clients)
+			DateTime MostRecentAccessTime = DateTime.MinValue;
+			foreach (P4ClientInfo ClientInfo in Clients)
 			{
 				if (ClientInfo.Access.Ticks > MostRecentAccessTime.Ticks)
 				{

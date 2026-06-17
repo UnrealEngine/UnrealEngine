@@ -21,7 +21,10 @@ class UContextualAnimSceneAsset;
 class UContextualAnimSceneActorComponent;
 class UCharacterMovementComponent;
 class UMotionWarpingComponent;
+class IContextualAnimOverrideInterface;
+
 struct FAnimMontageInstance;
+struct FContextualAnimationOverrideData;
 
 namespace UE 
 {
@@ -470,7 +473,12 @@ struct FContextualAnimSceneBinding
 	inline UContextualAnimSceneActorComponent* GetSceneActorComponent() const { return Context.GetSceneActorComponent(); }
 	inline UCharacterMovementComponent* GetCharacterMovementComponent() const { return Context.GetCharacterMovementComponent(); }
 	inline UMotionWarpingComponent* GetMotionWarpingComponent() const { return Context.GetMotionWarpingComponent(); }
-	inline int32 GetAnimTrackIdx() const { return AnimTrackIdx; }
+	inline int8 GetSectionIdx() const { return SectionIdx; }
+	inline int8 GetAnimSetIdx() const { return AnimSetIdx; }
+	inline int8 GetAnimTrackIdx() const { return AnimTrackIdx; }
+
+	UE_API FTransform GetIKTargetTransform(const FName& TrackName, float Time) const;
+	UE_API FTransform GetAlignmentTransform(const FName& TrackName, float Time) const;
 	
 	UE_API void SetAnimTrack(const FContextualAnimTrack& InAnimTrack);
 
@@ -486,6 +494,19 @@ struct FContextualAnimSceneBinding
 
 	static UE_API const FContextualAnimSceneBinding InvalidBinding;
 
+	UAnimSequenceBase* GetAnimation() const { return Animation; }
+
+	FContextualAnimAlignmentTrackContainer& GetAlignmentData() { return AlignmentData; }
+	const FContextualAnimAlignmentTrackContainer& GetAlignmentData() const { return AlignmentData; }
+
+	FContextualAnimAlignmentTrackContainer& GetIKTargetData() { return IKTargetData; }
+	const FContextualAnimAlignmentTrackContainer& GetIKTargetData() const { return IKTargetData; }
+
+	const FTransform& GetMeshToScene() const { return MeshToScene; }
+	FTransform& GetMeshToScene() { return MeshToScene; }
+
+	void SetOverrideData(const FContextualAnimationOverrideData& InData);
+
 private:
 
 	friend class UContextualAnimSceneInstance;
@@ -495,7 +516,29 @@ private:
 	FContextualAnimSceneBindingContext Context;
 
 	UPROPERTY()
-	int32 AnimTrackIdx = INDEX_NONE;
+	int8 SectionIdx = INDEX_NONE;
+
+	UPROPERTY()
+	int8 AnimSetIdx = INDEX_NONE;
+
+	UPROPERTY()
+	int8 AnimTrackIdx = INDEX_NONE;
+
+	UPROPERTY()
+	TObjectPtr<UAnimSequenceBase> Animation = nullptr;
+
+	/** Container for alignment tracks */
+	UPROPERTY(NotReplicated)
+	FContextualAnimAlignmentTrackContainer AlignmentData;
+
+	/** Container for auto generate IK Target Tracks */
+	UPROPERTY(NotReplicated)
+	FContextualAnimAlignmentTrackContainer IKTargetData;
+	
+	UPROPERTY()
+	FTransform MeshToScene;
+
+	friend FContextualAnimSceneBinding;
 };
 
 USTRUCT(BlueprintType)
@@ -504,9 +547,18 @@ struct FContextualAnimSceneBindings
 	GENERATED_BODY()
 
 	FContextualAnimSceneBindings(){}
+	
+	UE_DEPRECATED(5.7, "This constructor is deprecated. Please use the version with the other signature")
 	UE_API FContextualAnimSceneBindings(const UContextualAnimSceneAsset& InSceneAsset, int32 InSectionIdx, int32 InAnimSetIdx);
 
+	UE_API FContextualAnimSceneBindings(const UContextualAnimSceneAsset& InSceneAsset);
+
 	const FContextualAnimSceneBinding* FindBindingByActor(const AActor* Actor) const
+	{
+		return Actor ? Data.FindByPredicate([Actor](const FContextualAnimSceneBinding& Item) { return Item.GetActor() == Actor; }) : nullptr;
+	}
+
+	FContextualAnimSceneBinding* FindBindingByActor(const AActor* Actor)
 	{
 		return Actor ? Data.FindByPredicate([Actor](const FContextualAnimSceneBinding& Item) { return Item.GetActor() == Actor; }) : nullptr;
 	}
@@ -520,8 +572,13 @@ struct FContextualAnimSceneBindings
 
 	inline uint8 GetID() const { return Id; }
 	inline const UContextualAnimSceneAsset* GetSceneAsset() const { return SceneAsset; }
-	inline int32 GetSectionIdx() const { return SectionIdx; }
-	inline int32 GetAnimSetIdx() const { return AnimSetIdx; }
+
+	UE_DEPRECATED(5.7, "This getter and its corresponding property is deprecated. SectionIdx is now stored per Binding")
+	inline int32 GetSectionIdx() const { return SectionIdx_DEPRECATED; }
+
+	UE_DEPRECATED(5.7, "This getter and its corresponding property is deprecated. AnimSetIdx is now stored per Binding")
+	inline int32 GetAnimSetIdx() const { return AnimSetIdx_DEPRECATED; }
+
 	inline int32 Num() const { return Data.Num(); }
 	inline int32 Add(const FContextualAnimSceneBinding& NewData) { return Data.Add(NewData); }
 	inline const TArray<FContextualAnimSceneBinding>& GetBindings() const { return Data; }
@@ -538,11 +595,15 @@ struct FContextualAnimSceneBindings
 	static UE_API bool TryCreateBindings(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, const FContextualAnimSceneBindingContext& Primary, const FContextualAnimSceneBindingContext& Secondary, FContextualAnimSceneBindings& OutBindings);
 	static UE_API int32 FindAnimSet(const UContextualAnimSceneAsset& SceneAsset, int32 SectionIdx, const TMap<FName, FContextualAnimSceneBindingContext>& Params);
 
-	UE_API bool BindActorToRole(AActor& ActorRef, FName Role);
+	UE_API bool BindActorToRole(AActor& ActorRef, FName Role, int32 SectionIdx, int32 AnimSetIdx);
 
 	UE_API bool SetRoleWarpTarget(const FName Role, const FName WarpTargetName, const FTransform& Transform);
 
+	UE_DEPRECATED(5.7, "This function is deprecated. Please use the version that takes a Section Index")
 	UE_API void CalculateWarpPoints(TArray<FContextualAnimWarpPoint>& OutWarpPoints) const;
+
+	UE_API void CalculateWarpPoints(TArray<FContextualAnimWarpPoint>& OutWarpPoints, int32 SectionIdx) const;
+
 	UE_API bool CalculateWarpPoint(const FContextualAnimWarpPointDefinition& WarpPointDef, FContextualAnimWarpPoint& OutWarpPoint) const;
 
 	UE_API const FContextualAnimTrack& GetAnimTrackFromBinding(const FContextualAnimSceneBinding& Binding) const;
@@ -551,7 +612,10 @@ struct FContextualAnimSceneBindings
 	UE_API const FContextualAnimIKTargetDefContainer& GetIKTargetDefContainerFromBinding(const FContextualAnimSceneBinding& Binding) const;
 	UE_API FTransform GetIKTargetTransformFromBinding(const FContextualAnimSceneBinding& Binding, const FName& TrackName, float Time) const;
 
+	UE_DEPRECATED(5.7, "This function is deprecated. Please use ShouldBindingSyncAnimation instead")
 	UE_API bool ShouldSyncAnimation() const;
+
+	UE_API bool ShouldBindingSyncAnimation(const FContextualAnimSceneBinding& Binding) const;
 	UE_API const FContextualAnimSceneBinding* GetSyncLeader() const;
 	UE_API const FContextualAnimSceneBinding* GetPrimaryBinding() const;
 
@@ -568,6 +632,18 @@ struct FContextualAnimSceneBindings
 
 	UE_API bool RemoveActor(AActor& ActorRef);
 
+	UE_API bool AreAllBindingsInTheSameSection() const;
+
+	UE_API void SetOverrideProvider(const TScriptInterface <IContextualAnimOverrideInterface>& Provider);
+	
+	const TScriptInterface <IContextualAnimOverrideInterface>& GetOverrideProvider() const { return OverrideProviderInterface;}
+
+	/*
+	* Updates Each Bindings Overrides, Including Animation, Alignment IK, ETC 
+	* Returns True is there is a valid Scene and Override Provider
+	*/
+	UE_API bool UpdateBindingOverridesIfNeeded();
+
 private:
 
 	friend class UContextualAnimManager;
@@ -578,15 +654,20 @@ private:
 	UPROPERTY()
 	TObjectPtr<const UContextualAnimSceneAsset> SceneAsset = nullptr;
 
+	// This property is deprecated and will be removed soon. AnimSetIdx is now stored per Binding
 	UPROPERTY()
-	int32 SectionIdx = INDEX_NONE;
+	int8 SectionIdx_DEPRECATED = INDEX_NONE;
 
+	// This property is deprecated and will be removed soon. AnimSetIdx is now stored per Binding
 	UPROPERTY()
-	int32 AnimSetIdx = INDEX_NONE;
+	int8 AnimSetIdx_DEPRECATED = INDEX_NONE;
 
 	/** List of actors bound to each role in the SceneAsset */
 	UPROPERTY()
 	TArray<FContextualAnimSceneBinding> Data;
+	
+	UPROPERTY()
+	TScriptInterface<IContextualAnimOverrideInterface> OverrideProviderInterface = nullptr;
 };
 
 // DEPRECATED: Kept around only to do not break existing content. It will go away in the future.

@@ -51,6 +51,13 @@ public:
 		CreateLandscapeComponentSceneProxyDelegate = InDelegate;
 	}
 	virtual const UE::Landscape::FCreateLandscapeComponentSceneProxyDelegate& GetCreateLandscapeComponentSceneProxyDelegate() const override { return CreateLandscapeComponentSceneProxyDelegate; }
+	virtual void SetSetupLandscapePSOPrecacheVertexFactoryDataListDelegate(const UE::Landscape::FSetupLandscapePSOPrecacheVertexFactoryDataListDelegate& InDelegate) override
+	{
+		// Setting new delegate without reseting previous one is not allowed.
+		check(SetupLandscapePSOPrecacheVertexFactoryDataListDelegate.IsBound() != InDelegate.IsBound());
+		SetupLandscapePSOPrecacheVertexFactoryDataListDelegate = InDelegate;
+	}
+	virtual const UE::Landscape::FSetupLandscapePSOPrecacheVertexFactoryDataListDelegate& GetSetupLandscapePSOPrecacheVertexFactoryDataListDelegate() const override { return SetupLandscapePSOPrecacheVertexFactoryDataListDelegate; }
 
 private:
 	void OnPostEngineInit();
@@ -64,6 +71,7 @@ private:
 	TSharedPtr<FLandscapeSceneViewExtension, ESPMode::ThreadSafe> SceneViewExtension;
 	ILandscapeEditorServices* LandscapeEditorServices = nullptr;
 	UE::Landscape::FCreateLandscapeComponentSceneProxyDelegate CreateLandscapeComponentSceneProxyDelegate;
+	UE::Landscape::FSetupLandscapePSOPrecacheVertexFactoryDataListDelegate SetupLandscapePSOPrecacheVertexFactoryDataListDelegate;
 
 	/** Event binding handles */
 #if ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY
@@ -128,8 +136,7 @@ void WorldDestroyEventFunction(UWorld* World)
 void GetLandscapeTexturesAndMaterials(ULevel* Level, TArray<UObject*>& OutTexturesAndMaterials)
 {
 	TArray<UObject*> ObjectsInLevel;
-	const bool bIncludeNestedObjects = true;
-	GetObjectsWithOuter(Level, ObjectsInLevel, bIncludeNestedObjects);
+	GetObjectsWithOuter(Level, ObjectsInLevel, EGetObjectsFlags::IncludeNestedObjects);
 	for (auto* ObjInLevel : ObjectsInLevel)
 	{
 		ULandscapeComponent* LandscapeComponent = Cast<ULandscapeComponent>(ObjInLevel);
@@ -238,7 +245,7 @@ void FLandscapeModule::StartupModule()
 		&WorldDuplicateEventFunction
 	);
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLandscapeModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FLandscapeModule::OnPostEngineInit);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FLandscapeModule::OnEnginePreExit);
 
 	// Bind material events
@@ -291,7 +298,7 @@ void FLandscapeModule::ShutdownModule()
 #endif // ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY
 
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 }
 
 #if ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY

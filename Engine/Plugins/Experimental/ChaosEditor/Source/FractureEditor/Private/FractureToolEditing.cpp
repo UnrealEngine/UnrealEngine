@@ -79,7 +79,7 @@ void UFractureToolDeleteBranch::Execute(TWeakPtr<FFractureEditorModeToolkit> InT
 					{
 						if ((--FracturedGeometryCollection->EmbeddedGeometryExemplar[ExemplarIndex[DeleteNode]].InstanceCount) < 1)
 						{
-							UE_LOG(LogFractureTool, Warning, TEXT("Exemplar Index %d is empty. Removing Exemplar from Geometry Collection."), ExemplarIndex[DeleteNode]);
+							UE_LOGF(LogFractureTool, Warning, "Exemplar Index %d is empty. Removing Exemplar from Geometry Collection.", ExemplarIndex[DeleteNode]);
 							UninstancedExemplars.Add(ExemplarIndex[DeleteNode]);
 						}
 					}
@@ -434,7 +434,7 @@ void UFractureToolValidate::Execute(TWeakPtr<FFractureEditorModeToolkit> InToolk
 							if (GeometryCollection->IsClustered(Idx) && TransformToGeometry[Idx] != INDEX_NONE)
 							{
 								TransformToGeometry[Idx] = INDEX_NONE;
-								UE_LOG(LogFractureTool, Warning, TEXT("Removed geometry index from cluster %d."), Idx);
+								UE_LOGF(LogFractureTool, Warning, "Removed geometry index from cluster %d.", Idx);
 								bDirty = true;
 							}
 						}
@@ -454,7 +454,7 @@ void UFractureToolValidate::Execute(TWeakPtr<FFractureEditorModeToolkit> InToolk
 							if ((TransformIndex[Idx] == INDEX_NONE) || (TransformToGeometry[TransformIndex[Idx]] != Idx))
 							{
 								RemoveGeometry.Add(Idx);
-								UE_LOG(LogFractureTool, Warning, TEXT("Removed dangling geometry at index %d."), Idx);
+								UE_LOGF(LogFractureTool, Warning, "Removed dangling geometry at index %d.", Idx);
 								bDirty = true;
 							}
 						}
@@ -471,7 +471,7 @@ void UFractureToolValidate::Execute(TWeakPtr<FFractureEditorModeToolkit> InToolk
 					{
 						if (FGeometryCollectionClusteringUtility::RemoveClustersOfOnlyOneChild(GeometryCollection))
 						{
-							UE_LOG(LogFractureTool, Warning, TEXT("Removed one or more clusters of only one child."));
+							UE_LOGF(LogFractureTool, Warning, "Removed one or more clusters of only one child.");
 							bDirty = true;
 						}
 					}
@@ -480,7 +480,7 @@ void UFractureToolValidate::Execute(TWeakPtr<FFractureEditorModeToolkit> InToolk
 					{
 						if (FGeometryCollectionClusteringUtility::RemoveDanglingClusters(GeometryCollection))
 						{
-							UE_LOG(LogFractureTool, Warning, TEXT("Removed one or more dangling clusters."));
+							UE_LOGF(LogFractureTool, Warning, "Removed one or more dangling clusters.");
 							bDirty = true;
 						}
 					}

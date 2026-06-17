@@ -6,6 +6,7 @@
 #include "AudioInsightsEditorModule.h"
 #include "AudioInsightsEditorSettings.h"
 #include "AudioInsightsStyle.h"
+#include "AudioLoudnessMeter.h"
 #include "AudioMaterialSlate/AudioMaterialSlateTypes.h"
 #include "AudioMeter.h"
 #include "AudioMixerDevice.h"
@@ -80,6 +81,7 @@ namespace UE::Audio::Insights
 				.TabManagerLayoutName = TEXT("AudioInsights_FAudioAnalyzerRack_v0"),
 				.StyleSet = &FAnalyzerRackStyleSet::Get(),
 				.EditorSettingsClass = UAudioInsightsEditorSettings::StaticClass(),
+				.ExcludedRackUnitTypes = { AudioWidgets::FAudioLoudnessMeter::RackUnitTypeInfo.TypeName, AudioWidgets::FAudioMeter::RackUnitTypeInfo.TypeName },
 			};
 
 			return MakeShared<FAudioAnalyzerRack>(Params);

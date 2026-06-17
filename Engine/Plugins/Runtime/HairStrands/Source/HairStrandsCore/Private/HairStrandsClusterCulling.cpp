@@ -11,6 +11,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "GroomVisualizationData.h"
 #include "GroomInstance.h"
+#include "ShaderPrintParameters.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -94,9 +95,13 @@ void AddClusterCullingPass(
 {
 	check(View);
 
-	ShaderPrint::SetEnabled(true);
-	ShaderPrint::RequestSpaceForCharacters(2048);
-	ShaderPrint::RequestSpaceForLines(2048);
+	static bool bDebug = false;
+	if (bDebug)
+	{
+		ShaderPrint::SetEnabled(true);
+		ShaderPrint::RequestSpaceForCharacters(2048);
+		ShaderPrint::RequestSpaceForLines(2048);
+	}
 
 	const uint32 ClusterCount = ClusterDatas.HairGroups.Num();
 
@@ -124,7 +129,7 @@ void AddClusterCullingPass(
 		Parameters->OutIndexBuffer 		 = RegisterAsUAV(GraphBuilder, *ClusterData.GetCulledVertexIdBuffer());
 		Parameters->OutCulledCurveBuffer = RegisterAsUAV(GraphBuilder, *ClusterData.GetCulledCurveBuffer()); // TODO: this could be changed to be transient buffer
 
-		if (ShaderPrintData)
+		if (bDebug && ShaderPrintData)
 		{
 			ShaderPrint::SetParameters(GraphBuilder, *ShaderPrintData, Parameters->ShaderPrintUniformBuffer);
 		}

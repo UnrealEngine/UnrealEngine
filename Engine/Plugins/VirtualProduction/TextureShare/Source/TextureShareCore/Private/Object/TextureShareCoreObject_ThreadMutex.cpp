@@ -38,7 +38,6 @@ namespace UE::TextureShareCore::Helpers
 		case ETextureShareThreadMutex::InternalFrameConnectionsMT:
 		case ETextureShareThreadMutex::InternalSyncSettingsMT:
 			return GTextureShareMultithreadDataLock != 0;
-			break;
 		}
 
 		return true;

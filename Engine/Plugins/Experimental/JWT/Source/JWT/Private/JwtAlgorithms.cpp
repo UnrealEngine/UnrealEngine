@@ -56,9 +56,9 @@ bool FJwtAlgorithm_RS256::SetPublicKey(const FStringView InPemKey)
 
 	if (!PublicKey)
 	{
-		UE_LOG(LogJwt, Error,
-			TEXT("[FJwtAlgorithm_RS256::SetPublicKey] "
-				"RSA public key from string is invalid."));
+		UE_LOGF(LogJwt, Error,
+			"[FJwtAlgorithm_RS256::SetPublicKey] "
+				"RSA public key from string is invalid.");
 
 		return false;
 	}

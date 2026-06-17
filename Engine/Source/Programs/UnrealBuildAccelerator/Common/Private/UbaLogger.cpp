@@ -3,6 +3,7 @@
 #include "UbaLogger.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaFileAccessor.h"
+#include "UbaParkingLot.h"
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 #include "UbaThread.h"
@@ -20,6 +21,7 @@
 namespace uba
 {
 	CustomAssertHandler* g_assertHandler;
+	void* g_assertHandlerUserData;
 
 	void ParseCallstack(StringBufferBase& out, BinaryReader& reader)
 	{
@@ -43,8 +45,13 @@ namespace uba
 
 	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context, u32 skipCallstackCount)
 	{
+		#if UBA_USE_PARKINGLOT
+		static ParkingLot::WordMutex assertMutex;
+		SCOPED_CRITICAL_SECTION(assertMutex, scopedLock);
+		#else
 		static ReaderWriterLock& assertLock = *new ReaderWriterLock(); // Leak to prevent asan annoyances during shutdown when asserts happen
 		SCOPED_WRITE_LOCK(assertLock, lock);
+		#endif
 
 		static u8* writerMem = new u8[4096];
 		BinaryWriter writer(writerMem, 0, 4096);
@@ -55,16 +62,6 @@ namespace uba
 
 		BinaryReader reader(writerMem, 0, writer.GetPosition());
 		ParseCallstack(sb, reader);
-
-		if (g_assertHandler)
-		{
-			g_assertHandler(sb.data);
-			return;
-		}
-
-		TFputs(sb.data, stdout);
-		TFputs(TC("\n"), stdout);
-		fflush(stdout);
 
 #if PLATFORM_WINDOWS
 	#if UBA_ASSERT_MESSAGEBOX
@@ -82,39 +79,49 @@ namespace uba
 		if (IsDebuggerPresent())
 			DebugBreak();
 	#endif
+#endif
 
+		if (g_assertHandler)
+		{
+			g_assertHandler(sb.data, sb.count, g_assertHandlerUserData);
+			return;
+		}
 
+		TFputs(sb.data, stdout);
+		TFputs(TC("\n"), stdout);
+		fflush(stdout);
+
+		if (!allowTerminate)
+			return;
+#if PLATFORM_WINDOWS
 		// *(int*)nullptr = 42; // Use this to force a crashdump instead of exiting
-		if (allowTerminate)
-			ExitProcess(terminateCode);
+		ExitProcess(terminateCode);
 #else
-		if (allowTerminate)
-			_Exit(-1);
+		_Exit(-1);
 #endif
 	}
 
-	void SetCustomAssertHandler(CustomAssertHandler* handler)
+	void SetCustomAssertHandler(CustomAssertHandler* handler, void* userData)
 	{
 		g_assertHandler = handler;
+		g_assertHandlerUserData = userData;
 	}
 
 	ANALYSIS_NORETURN void FatalError(u32 code, const tchar* format, ...)
 	{
 		va_list arg;
 		va_start(arg, format);
-		tchar buffer[1024];
-		int count = Tvsprintf_s(buffer, 1024, format, arg);
-		if (count <= 0)
-			TStrcpy_s(buffer, 1024, format);
+		StringBuffer<2048> buffer;
+		buffer.Append(format, arg);
 		va_end(arg);
 #if PLATFORM_WINDOWS
-		wprintf(TC("UBA FATAL ERROR %u: %s\n"), code, buffer);
+		wprintf(TC("UBA FATAL ERROR %u: %s\n"), code, buffer.data);
 		fflush(stdout);
 		if (IsDebuggerPresent())
 			DebugBreak();
 		ExitProcess(code);
 #else
-		printf(TC("UBA FATAL ERROR %u: %s\n"), code, buffer);
+		printf(TC("UBA FATAL ERROR %u: %s\n"), code, buffer.data);
 		fflush(stdout);
 		kill(getpid(), SIGKILL);
 #endif
@@ -165,12 +172,13 @@ namespace uba
 		return false;
 	}
 
-	void Logger::Logf(LogEntryType type, const tchar* format, ...)
+	Logger& Logger::Logf(LogEntryType type, const tchar* format, ...)
 	{
 		va_list arg;
 		va_start(arg, format);
 		LogArg(type, format, arg);
 		va_end(arg);
+		return *this;
 	}
 
 	void Logger::LogArg(LogEntryType type, const tchar* format, va_list& args)
@@ -232,15 +240,14 @@ namespace uba
 		m_writer.Log(type, str, strLen, prefix, prefixLen);
 	}
 
-	class ConsoleLogWriter : public LogWriter
+	class ConsoleLogWriter final : public LogWriter
 	{
 	public:
 		ConsoleLogWriter();
 		virtual void BeginScope() override;
 		virtual void EndScope() override;
 		virtual void Log(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix = nullptr, u32 prefixLen = 0) override;
-	private:
-		void LogNoLock(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen);
+		void LogNoLock(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen, bool addEndOfLine);
 		Futex m_lock;
 #if PLATFORM_WINDOWS
 		HANDLE m_stdout = 0;
@@ -250,7 +257,7 @@ namespace uba
 	UBA_API LogWriter& g_consoleLogWriter = *new ConsoleLogWriter(); // Leak to prevent asan annoyances during shutdown when asserts happen
 	thread_local u32 t_consoleLogScopeCount = 0;
 
-	class NullLogWriter : public LogWriter
+	class NullLogWriter final : public LogWriter
 	{
 	public:
 		virtual void BeginScope() override {}
@@ -293,16 +300,16 @@ namespace uba
 	void ConsoleLogWriter::Log(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen)
 	{
 		if (t_consoleLogScopeCount)
-			return LogNoLock(type, str, strLen, prefix, prefixLen);
+			return LogNoLock(type, str, strLen, prefix, prefixLen, true);
 		SCOPED_FUTEX(m_lock, lock);
-		LogNoLock(type, str, strLen, prefix, prefixLen);
+		LogNoLock(type, str, strLen, prefix, prefixLen, true);
 #if PLATFORM_WINDOWS
 		if (!m_stdout)
 #endif
 			fflush(stdout);
 	}
 
-	void ConsoleLogWriter::LogNoLock(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen)
+	void ConsoleLogWriter::LogNoLock(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen, bool addEndOfLine)
 	{
 #if PLATFORM_WINDOWS
 		if (!m_stdout)
@@ -337,7 +344,8 @@ namespace uba
 				WriteConsoleW(m_stdout, str, strLen, NULL, NULL);
 				break;
 			}
-			WriteConsoleW(m_stdout, TC("\r\n"), 2, NULL, NULL);
+			if (addEndOfLine)
+				WriteConsoleW(m_stdout, TC("\r\n"), 2, NULL, NULL);
 		}
 #else
 		if (prefixLen)
@@ -346,12 +354,17 @@ namespace uba
 			TFputs(TC(" - "), stdout);
 		}
 		TFputs(str, stdout);
-		TFputs(TC("\n"), stdout);
+		if (addEndOfLine)
+			TFputs(TC("\n"), stdout);
 #endif
 	}
 
-	LastErrorToText::LastErrorToText() : LastErrorToText(GetLastError())
+	void LogToConsoleNoLineFeed(LogEntryType type, const tchar* str, u32 strLen)
 	{
+		auto& logWriter = (ConsoleLogWriter&)g_consoleLogWriter;
+		logWriter.BeginScope();
+		logWriter.LogNoLock(type, str, strLen, nullptr, 0, false);
+		logWriter.EndScope();
 	}
 
 	LastErrorToText::LastErrorToText(u32 lastError)
@@ -500,7 +513,7 @@ namespace uba
 #if UBA_DEBUG_LOGGER || UBA_DEBUG
 	thread_local u32 t_debugLogScopeCount = 0;
 
-	class DebugLogWriter : public LogWriter
+	class DebugLogWriter final : public LogWriter
 	{
 	public:
 		virtual void BeginScope() override

@@ -20,7 +20,7 @@ NdkImageAPI* GetNdkImageAPI()
 	void* LibHandle = dlopen("libmediandk.so", RTLD_NOW | RTLD_LOCAL);
 	if(LibHandle == nullptr)
 	{
-		UE_LOG(LogGoogleARCore, Error, TEXT("Failed to load libmediandk.so"));
+		UE_LOGF(LogGoogleARCore, Error, "Failed to load libmediandk.so");
 	}
 
 	NDKImageAPIInstance->AImage_getHeight = (AImage_getHeight_ptr)dlsym(LibHandle, "AImage_getHeight");

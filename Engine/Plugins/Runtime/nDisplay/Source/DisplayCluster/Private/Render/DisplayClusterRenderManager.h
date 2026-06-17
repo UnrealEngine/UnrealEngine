@@ -3,10 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
-
+#include "RHIFwd.h"
 #include "Render/IPDisplayClusterRenderManager.h"
 
-
+class IDisplayClusterGUILayerController;
 class IDisplayClusterPostProcess;
 class IDisplayClusterPostProcessFactory; 
 class IDisplayClusterProjectionPolicy;
@@ -70,6 +70,7 @@ public:
 	// Resources
 	virtual TSharedPtr<IDisplayClusterRender_MeshComponent, ESPMode::ThreadSafe> CreateMeshComponent() const override;
 	virtual TSharedPtr<IDisplayClusterRender_Texture, ESPMode::ThreadSafe> GetOrCreateCachedTexture(const FString& InUniqueTextureName) const override;
+	virtual IDisplayClusterGUILayerController& GetGuiLayerController() const override;
 
 	virtual TSharedPtr<IDisplayClusterVblankMonitor, ESPMode::ThreadSafe> GetVblankMonitor() override
 	{
@@ -88,15 +89,16 @@ private:
 	// FDisplayClusterRenderManager
 	//////////////////////////////////////////////////////////////////////////////////////////////
 	void ResizeWindow(int32 WinX, int32 WinY, int32 ResX, int32 ResY);
-	void OnViewportCreatedHandler_SetCustomPresent() const;
+	void OnBackBufferReadyToPresent_SetCustomPresent(class SWindow& Window, class ISlateViewportProvider& ViewportProvider) const;
 	void OnViewportCreatedHandler_CheckViewportClass() const;
-	void OnBeginDrawHandler() const;
 
 private:
 	EDisplayClusterOperationMode CurrentOperationMode;
 
 	// Interface pointer to avoid type casting
 	IDisplayClusterRenderDevice* RenderDevicePtr = nullptr;
+
+	mutable FCustomPresentRHIRef NativePresentHandler = nullptr;
 
 private:
 	// Rendering device factories

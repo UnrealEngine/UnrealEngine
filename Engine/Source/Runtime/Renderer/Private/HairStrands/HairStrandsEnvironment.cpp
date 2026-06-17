@@ -23,14 +23,16 @@
 #include "ShaderPrint.h"
 #include "Lumen/LumenRadianceCache.h"
 #include "Lumen/LumenScreenProbeGather.h"
+#include "Lumen/LumenTracingUtils.h"
 #include "IndirectLightRendering.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "RenderGraphEvent.h"
+#include "SceneViewState.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-static int32 GHairScatterSceneLighting = 1;
-static FAutoConsoleVariableRef CVarHairScatterSceneLighting(TEXT("r.HairStrands.ScatterSceneLighting"), GHairScatterSceneLighting, TEXT("Enable scene color lighting scattering into hair (valid for short hair only)."));
+static int32 GHairScatterSceneLighting = 0;
+static FAutoConsoleVariableRef CVarHairScatterSceneLighting(TEXT("r.HairStrands.ScatterSceneLighting"), GHairScatterSceneLighting, TEXT("Enable scene color lighting scattering into hair (valid for short hair only), disabled by default."));
 
 static int32 GHairSkylightingEnable = 1;
 static FAutoConsoleVariableRef CVarHairSkylightingEnable(TEXT("r.HairStrands.SkyLighting"), GHairSkylightingEnable, TEXT("Enable sky lighting on hair."));
@@ -61,9 +63,6 @@ static FAutoConsoleVariableRef CVarHairStrandsSkyLightingDistanceThreshold(TEXT(
 static int32 GHairStrandsSkyLighting_IntegrationType = 2;
 static FAutoConsoleVariableRef CVarHairStrandsSkyLighting_IntegrationType(TEXT("r.HairStrands.SkyLighting.IntegrationType"), GHairStrandsSkyLighting_IntegrationType, TEXT("Hair env. lighting integration type (0:Adhoc, 1:Uniform."), ECVF_Scalability | ECVF_RenderThreadSafe);
 
-static int32 GHairStrandsSkyLighting_DebugSample = 0;
-static FAutoConsoleVariableRef CVarHairStrandsSkyLighting_DebugSample(TEXT("r.HairStrands.SkyLighting.DebugSample"), GHairStrandsSkyLighting_DebugSample, TEXT("Enable debug view for visualizing sample used for the sky integration"), ECVF_Scalability | ECVF_RenderThreadSafe);
-
 static int32 GHairStrandsSkyLighting_ScreenTraceOcclusion = 0;
 static FAutoConsoleVariableRef CVarHairStrandsSkyLighting_ScreenTraceOcclusion(TEXT("r.HairStrands.SkyLighting.ScreenTraceOcclusion"), GHairStrandsSkyLighting_ScreenTraceOcclusion, TEXT("Enable screen trace occlusion for during hair env. lighting integration"), ECVF_Scalability | ECVF_RenderThreadSafe);
 
@@ -77,7 +76,8 @@ enum class EHairLightingSourceType : uint8
 {
 	SceneColor = 0,
 	ReflectionProbe = 1,
-	Lumen = 2,
+	LumenScreenProbeGather = 2,
+	LumenIrradianceFieldGather = 3,
 	Count
 };
 
@@ -91,7 +91,6 @@ enum class EHairLightingIntegrationType : uint8
 };
 
 bool GetHairStrandsSkyLightingEnable()				{ return GHairSkylightingEnable > 0; }
-bool GetHairStrandsSkyLightingDebugEnable()			{ return GHairSkylightingEnable > 0 && GHairStrandsSkyLighting_DebugSample > 0; }
 static bool GetHairStrandsSkyAOEnable()				{ return GHairSkyAOEnable > 0; }
 static float GetHairStrandsSkyLightingConeAngle()	{ return FMath::Max(0.f, GHairSkylightingConeAngle); }
 DECLARE_GPU_STAT_NAMED(HairStrandsReflectionEnvironment, TEXT("Hair Strands Reflection Environment"));
@@ -235,17 +234,15 @@ class FHairEnvironmentLightingPS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FHairEnvironmentLightingPS, FGlobalShader)
 
 	class FIntegrationType	: SHADER_PERMUTATION_INT("PERMUTATION_INTEGRATION_TYPE", uint32(EHairLightingIntegrationType::Count));
-	class FDebug			: SHADER_PERMUTATION_BOOL("PERMUTATION_DEBUG"); 
-	class FLumen			: SHADER_PERMUTATION_BOOL("PERMUTATION_LUMEN"); 
+	class FLumen			: SHADER_PERMUTATION_INT("PERMUTATION_LUMEN", 3); 
 	class FStaticLighting	: SHADER_PERMUTATION_BOOL("PERMUTATION_STATIC_LIGHTING"); 
-	using FPermutationDomain = TShaderPermutationDomain<FIntegrationType, FLumen, FDebug, FStaticLighting>;
+	using FPermutationDomain = TShaderPermutationDomain<FIntegrationType, FLumen, FStaticLighting>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSkyDiffuseLightingParameters, SkyDiffuseLighting)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCache)
 		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FHairStrandsDebugData::FWriteParameters, DebugData)
 		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 
 		SHADER_PARAMETER(uint32, bDynamicSkyLight)
@@ -266,6 +263,10 @@ class FHairEnvironmentLightingPS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HairEnergyLUTTexture)
 
+		SHADER_PARAMETER(float, ProbeOcclusionBias)	
+		SHADER_PARAMETER(float, MaxRoughnessToEvaluateRoughSpecular)	
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeValid)
+
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FReflectionUniformParameters, ReflectionsParameters)
 		SHADER_PARAMETER_STRUCT_REF(FReflectionCaptureShaderData, ReflectionCaptureData)
@@ -284,15 +285,10 @@ class FHairEnvironmentLightingPS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		// Compile debug permutation only for the uniform integrator
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FIntegrationType>() != int32(EHairLightingIntegrationType::Uniform) && PermutationVector.Get<FDebug>())
-		{
-			return false;
-		}
 
 		// If using Lumen, no static lighting
-		if (PermutationVector.Get<FStaticLighting>() && PermutationVector.Get<FLumen>())
+		if (PermutationVector.Get<FStaticLighting>() && PermutationVector.Get<FLumen>()>0)
 		{
 			return false;
 		}
@@ -308,10 +304,6 @@ class FHairEnvironmentLightingPS : public FGlobalShader
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
-		if (PermutationVector.Get<FIntegrationType>() != int32(EHairLightingIntegrationType::Uniform))
-		{
-			PermutationVector.Set<FDebug>(false);
-		}
 		return PermutationVector;
 	}
 };
@@ -326,8 +318,7 @@ static void AddHairStrandsEnvironmentLightingPassPS(
 	const FHairStrandsVisibilityData& VisibilityData,
 	const FHairStrandsVoxelResources& VirtualVoxelResources,
 	const FRDGTextureRef SceneColorTexture,
-	const EHairLightingSourceType LightingType,
-	const FHairStrandsDebugData::FPlotData* DebugData)
+	const EHairLightingSourceType LightingType)
 {
 	if (!Scene)
 	{
@@ -362,7 +353,7 @@ static void AddHairStrandsEnvironmentLightingPassPS(
 	const bool bHasStaticLighting = IsStaticLightingAllowed() && bUseVolumetricLightmap && !bLumenActive && IntegrationType == EHairLightingIntegrationType::SH;
 
 	// Sanity check
-	if (bHasStaticLighting) { check(LightingType != EHairLightingSourceType::Lumen); }
+	if (bHasStaticLighting) { check(LightingType != EHairLightingSourceType::LumenScreenProbeGather && LightingType != EHairLightingSourceType::LumenIrradianceFieldGather); }
 
 	// Early out if there is no static lighting, no sky lighting, nor reflection probes, nor Lumen
 	if (!bSkyLight && !bDynamicSkyLight && !bHasStaticLighting && !bReflectionEnv && !bLumenActive && IntegrationType != EHairLightingIntegrationType::SceneColor)
@@ -412,12 +403,6 @@ static void AddHairStrandsEnvironmentLightingPassPS(
 		ParametersPS->HZBParameters = GetDummyHZBParameters(GraphBuilder);
 	}
 
-	if (LightingType == EHairLightingSourceType::Lumen)
-	{
-		const FRadianceCacheState& RadianceCacheState = View.ViewState->Lumen.RadianceCacheState;
-		const LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = LumenScreenProbeGatherRadianceCache::SetupRadianceCacheInputs(View);
-		LumenRadianceCache::GetInterpolationParameters(View, GraphBuilder, RadianceCacheState, RadianceCacheInputs, ParametersPS->RadianceCache);
-	}
 	ParametersPS->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 	ParametersPS->OutLightingBuffer = nullptr;
 
@@ -426,15 +411,49 @@ static void AddHairStrandsEnvironmentLightingPassPS(
 		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, ParametersPS->ShaderPrintParameters);
 	}
 
-	if (DebugData)
+	const TCHAR* LightingTypeName = TEXT("Unknown");
+	uint32 LumenPermutation = 0;
+	switch (LightingType)
 	{
-		FHairStrandsDebugData::SetParameters(GraphBuilder, *DebugData, ParametersPS->DebugData);
-	}
+		case EHairLightingSourceType::SceneColor: 
+		{
+			LightingTypeName = TEXT("SceneScatter") ; 
+		}
+		break;
+		case EHairLightingSourceType::LumenScreenProbeGather : 
+		{
+			LightingTypeName = TEXT("LumenScreenProbe"); 
+			LumenPermutation = 1; 
+
+			const FRadianceCacheState& RadianceCacheState = View.ViewState->Lumen.RadianceCacheState;
+			const LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = LumenScreenProbeGatherRadianceCache::SetupRadianceCacheInputs(View);
+			LumenRadianceCache::GetInterpolationParameters(View, GraphBuilder, RadianceCacheState, RadianceCacheInputs, ParametersPS->RadianceCache);
+		}
+		break;
+		case EHairLightingSourceType::LumenIrradianceFieldGather : 
+		{
+			LightingTypeName = TEXT("LumenIrradianceField"); 
+			LumenPermutation = 2; 
+
+			const FRadianceCacheState& RadianceCacheState = View.ViewState->Lumen.RadianceCacheState;
+			LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = LumenIrradianceFieldGather::SetupRadianceCacheInputs();
+			RadianceCacheInputs.UseAdaptiveProbes = 0;
+			LumenRadianceCache::GetInterpolationParameters(View, GraphBuilder, RadianceCacheState, RadianceCacheInputs, ParametersPS->RadianceCache);
+			ParametersPS->ProbeValid = LumenRadianceCache::GetProbeValidSRV(GraphBuilder, GraphBuilder.RegisterExternalBuffer(RadianceCacheState.ProbeValid));
+			ParametersPS->ProbeOcclusionBias = LumenIrradianceFieldGather::GetProbeOcclusionBias();
+			ParametersPS->MaxRoughnessToEvaluateRoughSpecular = LumenIrradianceFieldGather::GetMaxRoughnessToEvaluateRoughSpecular();
+		}
+		break;
+		case EHairLightingSourceType::ReflectionProbe : 
+		{
+			LightingTypeName = TEXT("ReflectionProbe"); 
+		}
+		break;
+	};
 
 	FHairEnvironmentLightingPS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FHairEnvironmentLightingPS::FIntegrationType>(uint32(IntegrationType));
-	PermutationVector.Set<FHairEnvironmentLightingPS::FLumen>(LightingType == EHairLightingSourceType::Lumen);
-	PermutationVector.Set<FHairEnvironmentLightingPS::FDebug>(DebugData != nullptr);
+	PermutationVector.Set<FHairEnvironmentLightingPS::FLumen>(LumenPermutation);
 	PermutationVector.Set<FHairEnvironmentLightingPS::FStaticLighting>(bHasStaticLighting);
 	PermutationVector = FHairEnvironmentLightingPS::RemapPermutation(PermutationVector);
 
@@ -447,7 +466,7 @@ static void AddHairStrandsEnvironmentLightingPassPS(
 	ParametersPS->RenderTargets[0] = FRenderTargetBinding(VisibilityData.SampleLightingTexture, ERenderTargetLoadAction::ELoad);
 
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("HairStrands::EnvLightingPS(%s)", LightingType == EHairLightingSourceType::SceneColor ? TEXT("SceneScatter") : (LightingType == EHairLightingSourceType::Lumen ? TEXT("Lumen") : TEXT("ReflectionProbe")) ),
+		RDG_EVENT_NAME("HairStrands::EnvLightingPS(%s)", LightingTypeName),
 		ParametersPS,
 		ERDGPassFlags::Raster,
 		[ParametersPS, VertexShader, PixelShader, ViewportResolution, CapturedView](FRDGAsyncTask, FRHICommandList& RHICmdList)
@@ -499,7 +518,7 @@ void RenderHairStrandsSceneColorScattering(
 
 		if (HasHairFlags(View.HairStrandsViewData.Flags, HAIR_FLAGS_SCATTER_SCENE_LIGHT))
 		{
-			AddHairStrandsEnvironmentLightingPassPS(GraphBuilder, Scene, View, VisibilityData, VoxelResources, SceneColorTexture, EHairLightingSourceType::SceneColor, nullptr);
+			AddHairStrandsEnvironmentLightingPassPS(GraphBuilder, Scene, View, VisibilityData, VoxelResources, SceneColorTexture, EHairLightingSourceType::SceneColor);
 		}
 	}
 }
@@ -521,7 +540,7 @@ static void InternalRenderHairStrandsEnvironmentLighting(
 		return;
 	}
 	
-	AddHairStrandsEnvironmentLightingPassPS(GraphBuilder, Scene, View, VisibilityData, VoxelResources, nullptr, LightingType, View.HairStrandsViewData.DebugData.IsPlotDataValid() ? &View.HairStrandsViewData.DebugData.PlotData : nullptr);
+	AddHairStrandsEnvironmentLightingPassPS(GraphBuilder, Scene, View, VisibilityData, VoxelResources, nullptr, LightingType);
 }
 
 void RenderHairStrandsLumenLighting(
@@ -529,7 +548,9 @@ void RenderHairStrandsLumenLighting(
 	const FScene* Scene,
 	const FViewInfo& View)
 {
-	InternalRenderHairStrandsEnvironmentLighting(GraphBuilder, Scene, View, EHairLightingSourceType::Lumen);
+	const ELumenFinalGatherMethod FinalGatherMethod = Lumen::GetFinalGatherMethod(*View.Family, View.GetShaderPlatform());
+	const EHairLightingSourceType SourceType = FinalGatherMethod == ELumenFinalGatherMethod::IrradianceFieldGather ? EHairLightingSourceType::LumenIrradianceFieldGather : EHairLightingSourceType::LumenScreenProbeGather;
+	InternalRenderHairStrandsEnvironmentLighting(GraphBuilder, Scene, View, SourceType);
 }
 
 void RenderHairStrandsEnvironmentLighting(
@@ -538,7 +559,7 @@ void RenderHairStrandsEnvironmentLighting(
 	const FViewInfo& View)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairSkyLighting, "HairSkyLighting");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, HairSkyLighting);
+
 	InternalRenderHairStrandsEnvironmentLighting(GraphBuilder, Scene, View, EHairLightingSourceType::ReflectionProbe);
 }
 

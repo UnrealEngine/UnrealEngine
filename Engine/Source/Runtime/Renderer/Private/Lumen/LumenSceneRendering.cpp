@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneUtils.h"
@@ -32,6 +31,11 @@
 #include "SkyAtmosphereRendering.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "VT/VirtualTextureFeedbackResource.h"
+#include "SceneViewState.h"
+#include "DeferredShadingRenderer.h"
+#include "LogRenderer.h"
+#include "Async/ParallelFor.h"
+#include <algorithm>
 
 int32 GLumenFastCameraMode = 0;
 FAutoConsoleVariableRef CVarLumenFastCameraMode(
@@ -85,7 +89,7 @@ int32 GLumenSceneSurfaceCacheReset = 0;
 FAutoConsoleVariableRef CVarLumenSceneSurfaceCacheReset(
 	TEXT("r.LumenScene.SurfaceCache.Reset"),
 	GLumenSceneSurfaceCacheReset,
-	TEXT("Reset all atlases and captured cards.\n"),	
+	TEXT("Reset all atlases and captured cards.\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -290,14 +294,15 @@ bool Lumen::IsSurfaceCacheUpdateFrameFrozen()
 	return GLumenSurfaceCacheFreeze != 0 || GLumenSurfaceCacheFreezeUpdateFrame != 0;
 }
 
-int32 GetCardMaxResolution()
+int32 GetCardMaxResolution(float InSurfaceCacheResolution)
 {
+	int32 CardMaxResolution = GLumenSceneCardMaxResolution;
 	if (GLumenFastCameraMode)
 	{
-		return GLumenSceneCardMaxResolution / 2;
+		CardMaxResolution /= 2;
 	}
-
-	return GLumenSceneCardMaxResolution;
+	CardMaxResolution = FMath::Max(1, FMath::RoundToInt(CardMaxResolution * InSurfaceCacheResolution));
+	return CardMaxResolution;
 }
 
 int32 GetMaxLumenSceneCardCapturesPerFrame()
@@ -307,6 +312,11 @@ int32 GetMaxLumenSceneCardCapturesPerFrame()
 
 namespace LumenScene
 {
+	bool UseGPUDrivenUpdate()
+	{
+		return CVarLumenSceneGPUDrivenUpdate.GetValueOnRenderThread() != 0;
+	}
+
 	bool AllowSurfaceCacheCardSharing()
 	{
 		return CVarLumenSceneSurfaceCacheAllowCardSharing.GetValueOnRenderThread() != 0 && !LumenScene::CullUndergroundTexels();
@@ -426,8 +436,9 @@ struct FLumenSurfaceCacheCullPrimitivesTask
 public:
 	FLumenSurfaceCacheCullPrimitivesTask(
 		TSparseArray<FLumenPrimitiveGroupCullingInfo>& InPrimitiveCullingInfos,
-		const TArray<FVector, TInlineAllocator<2>>& InViewOrigins,
+		const TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>>& InViewOrigins,
 		bool bInOrthographicCamera,
+		float InSurfaceCacheResolution,
 		float InLumenSceneDetail,
 		float InMaxDistanceFromCamera,
 		int32 InFirstCullingInfoIndex,
@@ -440,8 +451,8 @@ public:
 		, NumCullingInfosPerPacket(InNumCullingInfosPerPacket)
 		, LumenSceneDetail(InLumenSceneDetail)
 		, MaxDistanceFromCameraSq(InMaxDistanceFromCamera * InMaxDistanceFromCamera)
-		, TexelDensityScale(LumenScene::GetCardTexelDensity())
-		, MinCardResolution(FMath::Clamp(FMath::RoundToInt(LumenScene::GetCardMinResolution(bInOrthographicCamera) / LumenSceneDetail), 1, 1024))
+		, TexelDensityScale(LumenScene::GetCardTexelDensity(InSurfaceCacheResolution))
+		, MinCardResolution(LumenScene::GetCardMinResolution(bInOrthographicCamera, InLumenSceneDetail, InSurfaceCacheResolution))
 		, MaxMeshCardsRemoves(LumenScene::GetMaxMeshCardsRemovesPerFrame())
 		, FarFieldCardMaxDistanceSq(LumenScene::GetFarFieldCardMaxDistance() * LumenScene::GetFarFieldCardMaxDistance())
 		, FarFieldCardTexelDensity(LumenScene::GetFarFieldCardTexelDensity())
@@ -473,7 +484,7 @@ public:
 				}
 
 				const float CardMaxDistanceSq = CullingInfo.bFarField ? FarFieldCardMaxDistanceSq : MaxDistanceFromCameraSq;
-				
+
 				if (CullingInfo.NumInstances > 0)
 				{
 					const bool bWasVisible = CullingInfo.bVisible;
@@ -548,6 +559,7 @@ public:
 		TConstArrayView<int32> InRebasedRangeOffsets,
 		const TArray<FVector, TInlineAllocator<2>>& InViewOrigins,
 		bool bInOrthographicCamera,
+		float InSurfaceCacheResolution,
 		float InLumenSceneDetail,
 		float InMaxDistanceFromCamera,
 		int32 InFirstCullingInfoIndex,
@@ -562,8 +574,8 @@ public:
 		, NumCullingInfosPerPacket(InNumCullingInfosPerPacket)
 		, LumenSceneDetail(InLumenSceneDetail)
 		, MaxDistanceFromCameraSq(InMaxDistanceFromCamera * InMaxDistanceFromCamera)
-		, TexelDensityScale(LumenScene::GetCardTexelDensity())
-		, MinCardResolution(FMath::Clamp(FMath::RoundToInt(LumenScene::GetCardMinResolution(bInOrthographicCamera) / LumenSceneDetail), 1, 1024))
+		, TexelDensityScale(LumenScene::GetCardTexelDensity(InSurfaceCacheResolution))
+		, MinCardResolution(LumenScene::GetCardMinResolution(bInOrthographicCamera, InLumenSceneDetail, InSurfaceCacheResolution))
 		, MaxMeshCardsRemoves(LumenScene::GetMaxMeshCardsRemovesPerFrame())
 		, FarFieldCardMaxDistanceSq(LumenScene::GetFarFieldCardMaxDistance()* LumenScene::GetFarFieldCardMaxDistance())
 		, FarFieldCardTexelDensity(LumenScene::GetFarFieldCardTexelDensity())
@@ -636,7 +648,7 @@ public:
 
 			--NumCullingInfos;
 			++CullingInfoIndex;
-			
+
 			if (NumCullingInfos > 0 && CullingInfoIndex >= InstanceRanges[InstanceRangeIndex].Offset + InstanceRanges[InstanceRangeIndex].Num)
 			{
 				++InstanceRangeIndex;
@@ -677,7 +689,8 @@ public:
 	FLumenSurfaceCacheUpdateMeshCardsTask(
 		const TSparseSpanArray<FLumenMeshCards>& InLumenMeshCards,
 		const TSparseSpanArray<FLumenCard>& InLumenCards,
-		const TArray<FVector, TInlineAllocator<2>>& InViewOrigins,
+		TSparseSpanArray<FLumenCardCullingInfo>& InLumenCardCullingInfos,
+		const TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>>& InViewOrigins,
 		bool bInOrthographicCamera,
 		float InSurfaceCacheResolution,
 		float InLumenSceneDetail,
@@ -686,15 +699,17 @@ public:
 		int32 InNumMeshCardsPerPacket)
 		: LumenMeshCards(InLumenMeshCards)
 		, LumenCards(InLumenCards)
+		, LumenCardCullingInfos(InLumenCardCullingInfos)
 		, ViewOrigins(InViewOrigins)
 		, bOrthographicCamera(bInOrthographicCamera)
+		, SurfaceCacheResolution(InSurfaceCacheResolution)
 		, LumenSceneDetail(InLumenSceneDetail)
 		, FirstMeshCardsIndex(InFirstMeshCardsIndex)
 		, NumMeshCardsPerPacket(InNumMeshCardsPerPacket)
 		, MaxDistanceFromCamera(InMaxDistanceFromCamera)
-		, TexelDensityScale(LumenScene::GetCardTexelDensity() * InSurfaceCacheResolution)
+		, TexelDensityScale(LumenScene::GetCardTexelDensity(InSurfaceCacheResolution))
 		, MaxTexelDensity(GLumenSceneCardMaxTexelDensity)
-		, MinCardResolution(FMath::Clamp(FMath::RoundToInt(LumenScene::GetCardMinResolution(bInOrthographicCamera) / LumenSceneDetail), 1, 1024))
+		, MinCardResolution(LumenScene::GetCardMinResolution(bInOrthographicCamera, InLumenSceneDetail, InSurfaceCacheResolution))
 		, FarFieldCardMaxDistance(LumenScene::GetFarFieldCardMaxDistance())
 		, FarFieldCardTexelDensity(LumenScene::GetFarFieldCardTexelDensity())
 	{
@@ -704,13 +719,14 @@ public:
 	TArray<FSurfaceCacheRequest> SurfaceCacheRequests;
 	TArray<int32> CardsToHide;
 	int32 Histogram[Lumen::NumDistanceBuckets] { 0 };
+	int32 NumDesiredSurfaceCacheTexelsDelta = 0;
 
 	void AnyThreadTask()
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(LumenSurfaceCacheUpdateMeshCardsTask)
 
 		const int32 LastLumenMeshCardsIndex = FMath::Min(FirstMeshCardsIndex + NumMeshCardsPerPacket, LumenMeshCards.Num());
-		const int32 CardMaxResolution = GetCardMaxResolution();
+		const int32 CardMaxResolution = GetCardMaxResolution(SurfaceCacheResolution);
 
 		for (int32 MeshCardsIndex = FirstMeshCardsIndex; MeshCardsIndex < LastLumenMeshCardsIndex; ++MeshCardsIndex)
 		{
@@ -720,19 +736,28 @@ public:
 
 				const int32 MinCardResolutionForMeshCards = MeshCardsInstance.bEmissiveLightSource ? 1 : MinCardResolution;
 
+				TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>> MeshCardsSpaceViewOrigins;
+				for (const FVector& ViewOrigin : ViewOrigins)
+				{
+					const FVector MeshCardsOrigin = MeshCardsInstance.LocalToWorld.GetOrigin();
+					MeshCardsSpaceViewOrigins.Add(FVector(MeshCardsInstance.WorldToLocalRotation.TransformVector(ViewOrigin - MeshCardsOrigin)));
+				}
+
 				for (uint32 CardIndex = MeshCardsInstance.FirstCardIndex; CardIndex < MeshCardsInstance.FirstCardIndex + MeshCardsInstance.NumCards; ++CardIndex)
 				{
-					const FLumenCard& LumenCard = LumenCards[CardIndex];
+					FLumenCardCullingInfo& LumenCardCullingInfo = LumenCardCullingInfos[CardIndex];
 
+					const FVector3f CardBoxMin = LumenCardCullingInfo.MeshCardsSpaceCenter - LumenCardCullingInfo.MeshCardsSpaceExtent;
+					const FVector3f CardBoxMax = LumenCardCullingInfo.MeshCardsSpaceCenter + LumenCardCullingInfo.MeshCardsSpaceExtent;
 					float ViewerDistance = FLT_MAX; // LWC_TODO
 
-					for (const FVector& ViewOrigin : ViewOrigins)
+					for (const FVector& ViewOrigin : MeshCardsSpaceViewOrigins)
 					{
-						ViewerDistance = FMath::Min(ViewerDistance, FMath::Max(FMath::Sqrt(LumenCard.WorldOBB.ComputeSquaredDistanceToPoint(ViewOrigin)), 100.0f));
+						ViewerDistance = FMath::Min(ViewerDistance, FMath::Max(FMath::Sqrt(ComputeSquaredDistanceFromBoxToPoint(CardBoxMin, CardBoxMax, ViewOrigin)), 100.0f));
 					}
 
 					// Compute resolution based on its largest extent
-					float MaxExtent = FMath::Max(LumenCard.WorldOBB.Extent.X, LumenCard.WorldOBB.Extent.Y);
+					float MaxExtent = LumenCardCullingInfo.GetMaxCardExtent();
 					float CardMaxDistance;
 					float MaxProjectedSize;
 
@@ -740,12 +765,12 @@ public:
 					if (MeshCardsInstance.bFarField)
 					{
 						CardMaxDistance = FarFieldCardMaxDistance;
-						MaxProjectedSize = FarFieldCardTexelDensity * MaxExtent * LumenCard.ResolutionScale;
+						MaxProjectedSize = FarFieldCardTexelDensity * MaxExtent * MeshCardsInstance.ResolutionScale;
 					}
 					else
 					{
 						CardMaxDistance = MaxDistanceFromCamera;
-						MaxProjectedSize = FMath::Min(TexelDensityScale * MaxExtent * LumenCard.ResolutionScale / ViewerDistance, GLumenSceneCardMaxTexelDensity * MaxExtent);
+						MaxProjectedSize = FMath::Min(TexelDensityScale * MaxExtent * MeshCardsInstance.ResolutionScale / ViewerDistance, GLumenSceneCardMaxTexelDensity * MaxExtent);
 					}
 
 					if (GLumenSceneCardFixedDebugResolution > 0)
@@ -757,32 +782,37 @@ public:
 					const bool bVisible = ViewerDistance < CardMaxDistance && MaxSnappedRes >= MinCardResolutionForMeshCards;
 					const int32 ResLevel = FMath::FloorLog2(FMath::Max<uint32>(MaxSnappedRes, Lumen::MinCardResolution));
 
-					if (!bVisible && LumenCard.bVisible)
+					if (!bVisible && LumenCardCullingInfo.bVisible)
 					{
 						CardsToHide.Add(CardIndex);
 					}
-					else if (bVisible && ResLevel != LumenCard.DesiredLockedResLevel)
+					else if (bVisible)
 					{
-						float Distance = ViewerDistance;
+						NumDesiredSurfaceCacheTexelsDelta += LumenCardCullingInfo.SetDesiredLockedResLevel(ResLevel, LumenCards[CardIndex]);
 
-						if (LumenCard.bVisible && LumenCard.DesiredLockedResLevel != ResLevel)
+						if (ResLevel != LumenCardCullingInfo.DesiredLockedResLevelOnLastAlloc)
 						{
-							// Make reallocation less important than capturing new cards
-							const float ResLevelDelta = FMath::Abs((int32)LumenCard.DesiredLockedResLevel - ResLevel);
-							Distance += (1.0f - FMath::Clamp((ResLevelDelta + 1.0f) / 3.0f, 0.0f, 1.0f)) * 2500.0f;
+							float Distance = ViewerDistance;
+
+							if (LumenCardCullingInfo.bVisible && LumenCardCullingInfo.DesiredLockedResLevelOnLastAlloc != ResLevel)
+							{
+								// Make reallocation less important than capturing new cards
+								const float ResLevelDelta = FMath::Abs((int32)LumenCardCullingInfo.DesiredLockedResLevelOnLastAlloc - ResLevel);
+								Distance += (1.0f - FMath::Clamp((ResLevelDelta + 1.0f) / 3.0f, 0.0f, 1.0f)) * 2500.0f;
+							}
+
+							const int32 DistanceBin = Lumen::GetMeshCardDistanceBin(Distance);
+							Histogram[DistanceBin]++;
+
+							FSurfaceCacheRequest Request;
+							Request.ResLevel = ResLevel;
+							Request.CardIndex = CardIndex;
+							Request.LocalPageIndex = UINT16_MAX;
+							Request.DistanceBin = DistanceBin;
+							SurfaceCacheRequests.Add(Request);
+
+							ensure(Request.IsLockedMip());
 						}
-
-						FSurfaceCacheRequest Request;
-						Request.ResLevel = ResLevel;
-						Request.CardIndex = CardIndex;
-						Request.LocalPageIndex = UINT16_MAX;
-						Request.Distance = Distance;
-						SurfaceCacheRequests.Add(Request);
-
-						const int32 DistanceBin = Lumen::GetMeshCardDistanceBin(Distance);
-						Histogram[DistanceBin]++;
-
-						ensure(Request.IsLockedMip());
 					}
 				}
 			}
@@ -791,8 +821,10 @@ public:
 
 	const TSparseSpanArray<FLumenMeshCards>& LumenMeshCards;
 	const TSparseSpanArray<FLumenCard>& LumenCards;
-	TArray<FVector, TInlineAllocator<2>> ViewOrigins;
+	TSparseSpanArray<FLumenCardCullingInfo>& LumenCardCullingInfos;
+	TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>> ViewOrigins;
 	bool bOrthographicCamera;
+	float SurfaceCacheResolution;
 	float LumenSceneDetail;
 	int32 FirstMeshCardsIndex;
 	int32 NumMeshCardsPerPacket;
@@ -813,7 +845,7 @@ bool UpdateStaticMeshes(const FLumenPrimitiveGroup& PrimitiveGroup, FLumenCardRe
 {
 	bool bReadyToRender = true;
 
-	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitiveGroup.Primitives)
+	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitiveGroup.GetPrimitives())
 	{
 		if (PrimitiveSceneInfo && PrimitiveSceneInfo->Proxy->AffectsDynamicIndirectLighting())
 		{
@@ -822,7 +854,13 @@ bool UpdateStaticMeshes(const FLumenPrimitiveGroup& PrimitiveGroup, FLumenCardRe
 				bReadyToRender = false;
 			}
 
-			if (PrimitiveGroup.bHeightfield && PrimitiveSceneInfo->Proxy->HeightfieldHasPendingStreaming())
+			if (PrimitiveGroup.IsHeightfield() && PrimitiveSceneInfo->Proxy->HeightfieldHasPendingStreaming())
+			{
+				bReadyToRender = false;
+			}
+			         
+			// Skip nanite meshes which don't have lumen card shading bins yet (PSOs are still compiling)
+			if (PrimitiveSceneInfo->Proxy->IsNaniteMesh() && PrimitiveSceneInfo->NaniteShadingBins[ENaniteMeshPass::LumenCardCapture].IsEmpty())
 			{
 				bReadyToRender = false;
 			}
@@ -832,7 +870,7 @@ bool UpdateStaticMeshes(const FLumenPrimitiveGroup& PrimitiveGroup, FLumenCardRe
 	return bReadyToRender;
 }
 
-bool FLumenSceneData::RecaptureCardPage(const FViewInfo& MainView, FLumenCardRenderer& LumenCardRenderer, FLumenSurfaceCacheAllocator& CaptureAtlasAllocator, FRHIGPUMask GPUMask, int32 PageTableIndex)
+bool FLumenSceneData::RecaptureCardPage(FLumenCardRenderer& LumenCardRenderer, FLumenSurfaceCacheAllocator& CaptureAtlasAllocator, FRHIGPUMask GPUMask, int32 PageTableIndex)
 {
 	TArray<FCardPageRenderData, SceneRenderingAllocator>& CardPagesToRender = LumenCardRenderer.CardPagesToRender;
 	FLumenPageTableEntry& PageTableEntry = GetPageTableEntry(PageTableIndex);
@@ -848,7 +886,6 @@ bool FLumenSceneData::RecaptureCardPage(const FViewInfo& MainView, FLumenCardRen
 		check(CardCaptureAllocation.PhysicalPageCoord.X >= 0);
 
 		CardPagesToRender.Add(FCardPageRenderData(
-			MainView,
 			Card,
 			PageTableEntry.CardUVRect,
 			CardCaptureAllocation.PhysicalAtlasRect,
@@ -874,7 +911,6 @@ bool FLumenSceneData::RecaptureCardPage(const FViewInfo& MainView, FLumenCardRen
  * It will make virtual and physical allocations, and evict old pages as required
  */
 void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
-	const FViewInfo& MainView,
 	float MaxCardUpdateDistanceFromCamera,
 	int32 MaxTileCapturesPerFrame,
 	FLumenCardRenderer& LumenCardRenderer,
@@ -884,6 +920,7 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 	QUICK_SCOPE_CYCLE_COUNTER(ProcessLumenSurfaceCacheRequests);
 
 	TArray<FCardPageRenderData, SceneRenderingAllocator>& CardPagesToRender = LumenCardRenderer.CardPagesToRender;
+	CardPagesToRender.Reserve(SurfaceCacheRequests.Num());
 
 	TArray<FVirtualPageIndex, SceneRenderingAllocator> HiResPagesToMap;
 	TSparseUniqueList<int32, SceneRenderingAllocator> DirtyCards;
@@ -899,8 +936,9 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 		{
 			// Update low-res locked (always resident) pages
 			FLumenCard& Card = Cards[Request.CardIndex];
+			FLumenCardCullingInfo& CardCullingInfo = CardCullingInfos[Request.CardIndex];
 
-			if (Card.DesiredLockedResLevel != Request.ResLevel)
+			check(CardCullingInfo.DesiredLockedResLevelOnLastAlloc != Request.ResLevel);
 			{
 				// Check if we can make this allocation at all
 				bool bCanAlloc = true;
@@ -935,8 +973,8 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 
 				if (bCanAlloc && UpdateStaticMeshes(PrimitiveGroup, LumenCardRenderer))
 				{
-					Card.bVisible = true;
-					Card.DesiredLockedResLevel = Request.ResLevel;
+					CardCullingInfo.bVisible = true;
+					CardCullingInfo.DesiredLockedResLevelOnLastAlloc = Request.ResLevel;
 
 					const bool bResampleLastLighting = Card.IsAllocated();
 					const bool bCopyFromSelf = bAllowCardDownsampleFromSelf && Card.IsAllocated() && NewLockedAllocationResLevel <= Card.MinAllocatedResLevel;
@@ -966,7 +1004,7 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 
 					// Map and update all pages
 					FLumenSurfaceMipMap& MipMap = Card.GetMipMap(Card.MinAllocatedResLevel);
-					for (int32 LocalPageIndex = 0; LocalPageIndex < MipMap.SizeInPagesX * MipMap.SizeInPagesY; ++LocalPageIndex)
+					for (int32 LocalPageIndex = 0; LocalPageIndex < int32(MipMap.SizeInPagesX * MipMap.SizeInPagesY); ++LocalPageIndex)
 					{
 						const int32 PageIndex = MipMap.GetPageTableIndex(LocalPageIndex);
 						FLumenPageTableEntry& PageTableEntry = GetPageTableEntry(PageIndex);
@@ -982,7 +1020,6 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 							check(CardCaptureAllocation.PhysicalPageCoord.X >= 0);
 
 							CardPagesToRender.Add(FCardPageRenderData(
-								MainView,
 								Card,
 								PageTableEntry.CardUVRect,
 								CardCaptureAllocation.PhysicalAtlasRect,
@@ -1016,9 +1053,10 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 			// Hi-Res
 			if (Cards.IsAllocated(Request.CardIndex))
 			{
-				FLumenCard& Card = Cards[Request.CardIndex];
+				const FLumenCard& Card = Cards[Request.CardIndex];
+				const FLumenCardCullingInfo& CardCullingInfo = CardCullingInfos[Request.CardIndex];
 
-				if (Card.bVisible && Card.MinAllocatedResLevel >= 0 && Request.ResLevel > Card.MinAllocatedResLevel)
+				if (CardCullingInfo.bVisible && Card.MinAllocatedResLevel >= 0 && Request.ResLevel > Card.MinAllocatedResLevel)
 				{
 					HiResPagesToMap.Add(FVirtualPageIndex(Request.CardIndex, Request.ResLevel, Request.LocalPageIndex));
 				}
@@ -1083,7 +1121,6 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 					check(CardCaptureAllocation.PhysicalPageCoord.X >= 0);
 
 					CardPagesToRender.Add(FCardPageRenderData(
-						MainView,
 						Card,
 						PageTableEntry.CardUVRect,
 						CardCaptureAllocation.PhysicalAtlasRect,
@@ -1125,7 +1162,7 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 		while (PageHeap.Num() > 0)
 		{
 			const uint32 PageTableIndex = PageHeap.Top();
-			if (RecaptureCardPage(MainView, LumenCardRenderer, CaptureAtlasAllocator, GPUMask, PageTableIndex))
+			if (RecaptureCardPage(LumenCardRenderer, CaptureAtlasAllocator, GPUMask, PageTableIndex))
 			{
 				PageHeap.Pop();
 			}
@@ -1183,7 +1220,7 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 
 				if (NumTexelsLeftToRefresh >= 0 && NumPagesLeftToRefesh >= 0)
 				{
-					bCanCapture = RecaptureCardPage(MainView, LumenCardRenderer, CaptureAtlasAllocator, GPUMask, PageTableIndex);
+					bCanCapture = RecaptureCardPage(LumenCardRenderer, CaptureAtlasAllocator, GPUMask, PageTableIndex);
 				}
 			}
 		}
@@ -1230,7 +1267,7 @@ void ProcessSceneRemoveOpsReadbackData(FLumenSceneData& LumenSceneData, const FL
 			if (LumenSceneData.PrimitiveGroups.IsAllocated(PrimitiveGroupIndex))
 			{
 				const FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData.PrimitiveGroups[PrimitiveGroupIndex];
-				if (PrimitiveGroup.bValidMeshCards && PrimitiveGroup.MeshCardsIndex >= 0)
+				if (PrimitiveGroup.HasValidMeshCards() && PrimitiveGroup.MeshCardsIndex >= 0)
 				{
 					LumenSceneData.RemoveMeshCards(PrimitiveGroupIndex);
 					++NumMeshCardsRemoves;
@@ -1257,7 +1294,7 @@ void ProcessSceneAddOpsReadbackData(FLumenSceneData& LumenSceneData, const FLume
 			if (LumenSceneData.PrimitiveGroups.IsAllocated(AddOp.PrimitiveGroupIndex))
 			{
 				const FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData.PrimitiveGroups[AddOp.PrimitiveGroupIndex];
-				if (PrimitiveGroup.bValidMeshCards && PrimitiveGroup.MeshCardsIndex == -1)
+				if (PrimitiveGroup.HasValidMeshCards() && PrimitiveGroup.MeshCardsIndex == -1)
 				{
 					FMeshCardsAdd& MeshCardsAdd = MeshCardsAdds.AddDefaulted_GetRef();
 					MeshCardsAdd.PrimitiveGroupIndex = AddOp.PrimitiveGroupIndex;
@@ -1293,7 +1330,7 @@ void ProcessSceneAddOpsReadbackData(FLumenSceneData& LumenSceneData, const FLume
 
 void UpdateSurfaceCachePrimitives(
 	FLumenSceneData& LumenSceneData,
-	const TArray<FVector, TInlineAllocator<2>>& LumenSceneCameraOrigins,
+	const TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>>& LumenSceneCameraOrigins,
 	bool bOrthographicCamera,
 	float LumenSceneDetail,
 	float MaxCardUpdateDistanceFromCamera,
@@ -1316,6 +1353,7 @@ void UpdateSurfaceCachePrimitives(
 				LumenSceneData.PrimitiveCullingInfos,
 				LumenSceneCameraOrigins,
 				bOrthographicCamera,
+				LumenSceneData.SurfaceCacheResolution,
 				LumenSceneDetail,
 				MaxCardUpdateDistanceFromCamera,
 				TaskIndex * NumPrimitivesPerTask,
@@ -1361,7 +1399,7 @@ void UpdateSurfaceCachePrimitives(
 
 		const int32 NumInstanceTasks = ParallelForImpl::GetNumberOfThreadTasks(NumInstances, GLumenScenePrimitivesPerTask, EParallelForFlags::None);
 		const int32 NumInstancesPerTask = FMath::DivideAndRoundUp(NumInstances, NumInstanceTasks);
-		
+
 		TArray<FLumenSurfaceCacheCullInstancesTask, SceneRenderingAllocator> InstanceTasks;
 		InstanceTasks.Reserve(NumInstanceTasks);
 
@@ -1373,6 +1411,7 @@ void UpdateSurfaceCachePrimitives(
 				RebasedRangeOffsets,
 				LumenSceneCameraOrigins,
 				bOrthographicCamera,
+				LumenSceneData.SurfaceCacheResolution,
 				LumenSceneDetail,
 				MaxCardUpdateDistanceFromCamera,
 				TaskIndex * NumInstancesPerTask,
@@ -1472,7 +1511,7 @@ void UpdateSurfaceCachePrimitives(
 void UpdateSurfaceCacheMeshCards(
 	FLumenSceneData& LumenSceneData,
 	FLumenSceneData::FFeedbackData LumenFeedbackData,
-	const TArray<FVector, TInlineAllocator<2>>& LumenSceneCameraOrigins,
+	const TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>>& LumenSceneCameraOrigins,
 	bool bOrthographicCamera,
 	float LumenSceneDetail,
 	float MaxCardUpdateDistanceFromCamera,
@@ -1498,6 +1537,7 @@ void UpdateSurfaceCacheMeshCards(
 		Tasks.Emplace(
 			LumenSceneData.MeshCards,
 			LumenSceneData.Cards,
+			LumenSceneData.CardCullingInfos,
 			LumenSceneCameraOrigins,
 			bOrthographicCamera,
 			LumenSceneData.SurfaceCacheResolution,
@@ -1527,6 +1567,7 @@ void UpdateSurfaceCacheMeshCards(
 	{
 		const FLumenSurfaceCacheUpdateMeshCardsTask& Task = Tasks[TaskIndex];
 		LumenSceneData.NumLockedCardsToUpdate += Task.SurfaceCacheRequests.Num();
+		LumenSceneData.NumDesiredSurfaceCacheTexels += Task.NumDesiredSurfaceCacheTexelsDelta;
 
 		for (int32 i = 0; i < Lumen::NumDistanceBuckets; ++i)
 		{
@@ -1535,12 +1576,12 @@ void UpdateSurfaceCacheMeshCards(
 
 		for (int32 CardIndex : Task.CardsToHide)
 		{
-			FLumenCard& Card = LumenSceneData.Cards[CardIndex];
+			FLumenCardCullingInfo& CardCullingInfo = LumenSceneData.CardCullingInfos[CardIndex];
 
-			if (Card.bVisible)
+			if (CardCullingInfo.bVisible)
 			{
+				CardCullingInfo.bVisible = false;
 				LumenSceneData.RemoveCardFromAtlas(CardIndex);
-				Card.bVisible = false;
 			}
 		}
 	}
@@ -1575,7 +1616,7 @@ void UpdateSurfaceCacheMeshCards(
 		for (int32 RequestIndex = 0; RequestIndex < Task.SurfaceCacheRequests.Num(); ++RequestIndex)
 		{
 			const FSurfaceCacheRequest& Request = Task.SurfaceCacheRequests[RequestIndex];
-			const int32 BucketIndex = Lumen::GetMeshCardDistanceBin(Request.Distance);
+			const int32 BucketIndex = Request.DistanceBin;
 			if (BucketIndex > LastBucketIndex)
 			{
 				continue;
@@ -1607,7 +1648,7 @@ void UpdateSurfaceCacheMeshCards(
 
 extern void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene);
 
-void AllocateResampledCardCaptureAtlas(FRDGBuilder& GraphBuilder, FIntPoint CardCaptureAtlasSize, FResampledCardCaptureAtlas& CardCaptureAtlas)
+void AllocateResampledCardCaptureAtlas(FRDGBuilder& GraphBuilder, FIntPoint CardCaptureAtlasSize, bool bRadiosityEnabled, FResampledCardCaptureAtlas& CardCaptureAtlas)
 {
 	CardCaptureAtlas.Size = CardCaptureAtlasSize;
 
@@ -1619,21 +1660,27 @@ void AllocateResampledCardCaptureAtlas(FRDGBuilder& GraphBuilder, FIntPoint Card
 			TexCreate_ShaderResource | TexCreate_NoFastClear | TexCreate_UAV),
 		TEXT("Lumen.ResampledCardCaptureDirectLighting"));
 
-	CardCaptureAtlas.IndirectLighting = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(
-			CardCaptureAtlasSize,
-			Lumen::GetIndirectLightingAtlasFormat(),
-			FClearValueBinding::Green,
-			TexCreate_ShaderResource | TexCreate_NoFastClear | TexCreate_UAV),
-		TEXT("Lumen.ResampledCardCaptureIndirectLighting"));
+	if (bRadiosityEnabled)
+	{
+		CardCaptureAtlas.IndirectLighting = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(
+				CardCaptureAtlasSize,
+				Lumen::GetIndirectLightingAtlasFormat(),
+				FClearValueBinding::Green,
+				TexCreate_ShaderResource | TexCreate_NoFastClear | TexCreate_UAV),
+			TEXT("Lumen.ResampledCardCaptureIndirectLighting"));
 
-	CardCaptureAtlas.NumFramesAccumulated = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(
-			CardCaptureAtlasSize,
-			Lumen::GetNumFramesAccumulatedAtlasFormat(),
-			FClearValueBinding::Black,
-			TexCreate_ShaderResource | TexCreate_NoFastClear | TexCreate_UAV),
-		TEXT("Lumen.ResampledCardCaptureNumFramesAccumulated"));
+		// One texel per card tile
+		const FIntPoint CardCaptureAtlasSizeInTiles = FIntPoint::DivideAndRoundUp(CardCaptureAtlasSize, Lumen::CardTileSize);
+
+		CardCaptureAtlas.NumFramesAccumulated = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(
+				CardCaptureAtlasSizeInTiles,
+				Lumen::GetNumFramesAccumulatedAtlasFormat(),
+				FClearValueBinding::Black,
+				TexCreate_ShaderResource | TexCreate_NoFastClear | TexCreate_UAV),
+			TEXT("Lumen.ResampledCardCaptureNumFramesAccumulated"));
+	}
 
 	const FIntPoint CardCaptureAtlasSizeInTiles = CardCaptureAtlasSize / Lumen::CardTileSize;
 	CardCaptureAtlas.TileShadowDownsampleFactor = GraphBuilder.CreateBuffer(
@@ -1653,7 +1700,7 @@ class FResampleLightingHistoryToCardCaptureAtlasCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DirectLightingAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, IndirectLightingAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RadiosityNumFramesAccumulatedAtlas)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float>, RadiosityNumFramesAccumulatedAtlas)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint4>, TileShadowDownsampleFactorAtlasForResampling)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWDirectLightingCardCaptureAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWRadiosityCardCaptureAtlas)
@@ -1665,8 +1712,9 @@ class FResampleLightingHistoryToCardCaptureAtlasCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, CardCaptureAtlasWidthInTiles)
 	END_SHADER_PARAMETER_STRUCT()
 
+	class FIndirectLighting : SHADER_PERMUTATION_BOOL("INDIRECT_LIGHTING");
 	class FWaveOpWaveSize : SHADER_PERMUTATION_SPARSE_INT("WAVE_OP_WAVE_SIZE", 0, 32, 64);
-	using FPermutationDomain = TShaderPermutationDomain<FWaveOpWaveSize>;
+	using FPermutationDomain = TShaderPermutationDomain<FIndirectLighting, FWaveOpWaveSize>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1716,7 +1764,6 @@ class FLumenCardResamplePS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceAlbedoAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceOpacityAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceNormalAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceEmissiveAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceDepthAtlas)
@@ -1802,7 +1849,7 @@ void ResampleLumenCards(
 		sizeof(FUintVector4), FMath::RoundUpToPowerOfTwo(NumRects),
 		CardCaptureRectArray);
 	OutCardCaptureRectBufferSRV = GraphBuilder.CreateSRV(CardCaptureRectBuffer, PF_R32G32B32A32_UINT);
-	
+
 	if (!bNeedsResample)
 	{
 		return;
@@ -1822,7 +1869,6 @@ void ResampleLumenCards(
 		PassParameters->PS.View = View.ViewUniformBuffer;
 		PassParameters->PS.LumenCardScene = FrameTemporaries.LumenCardSceneUniformBuffer;
 		PassParameters->PS.SourceAlbedoAtlas = FrameTemporaries.AlbedoAtlas;
-		PassParameters->PS.SourceOpacityAtlas = FrameTemporaries.OpacityAtlas;
 		PassParameters->PS.SourceNormalAtlas = FrameTemporaries.NormalAtlas;
 		PassParameters->PS.SourceEmissiveAtlas = FrameTemporaries.EmissiveAtlas;
 		PassParameters->PS.SourceDepthAtlas = FrameTemporaries.DepthAtlas;
@@ -1854,7 +1900,8 @@ void ResampleLumenCards(
 	// Try to resample direct lighting and indirect lighting (radiosity) from existing surface cache to new captured cards
 	if (GLumenSceneSurfaceCacheResampleLighting != 0)
 	{
-		AllocateResampledCardCaptureAtlas(GraphBuilder, LumenSceneData.GetCardCaptureAtlasSize(), OutCardCaptureLightingAtlas);
+		const bool bRadiosityEnabled = LumenRadiosity::IsEnabled(*View.Family);
+		AllocateResampledCardCaptureAtlas(GraphBuilder, LumenSceneData.GetCardCaptureAtlasSize(), bRadiosityEnabled, OutCardCaptureLightingAtlas);
 
 		FRDGUploadData<uint32> CardTileResampleDataArray(GraphBuilder, NumCaptureTiles);
 
@@ -1886,8 +1933,8 @@ void ResampleLumenCards(
 		PassParameters->RadiosityNumFramesAccumulatedAtlas = FrameTemporaries.RadiosityNumFramesAccumulatedAtlas;
 		PassParameters->TileShadowDownsampleFactorAtlasForResampling = GraphBuilder.CreateSRV(FrameTemporaries.TileShadowDownsampleFactorAtlas, PF_R32G32B32A32_UINT);
 		PassParameters->RWDirectLightingCardCaptureAtlas = GraphBuilder.CreateUAV(OutCardCaptureLightingAtlas.DirectLighting);
-		PassParameters->RWRadiosityCardCaptureAtlas = GraphBuilder.CreateUAV(OutCardCaptureLightingAtlas.IndirectLighting);
-		PassParameters->RWRadiosityNumFramesAccumulatedCardCaptureAtlas = GraphBuilder.CreateUAV(OutCardCaptureLightingAtlas.NumFramesAccumulated);
+		PassParameters->RWRadiosityCardCaptureAtlas = bRadiosityEnabled ? GraphBuilder.CreateUAV(OutCardCaptureLightingAtlas.IndirectLighting) : nullptr;
+		PassParameters->RWRadiosityNumFramesAccumulatedCardCaptureAtlas = bRadiosityEnabled ? GraphBuilder.CreateUAV(OutCardCaptureLightingAtlas.NumFramesAccumulated) : nullptr;
 		PassParameters->RWTileShadowDownsampleFactorAtlas = GraphBuilder.CreateUAV(OutCardCaptureLightingAtlas.TileShadowDownsampleFactor, PF_R32G32B32A32_UINT);
 		PassParameters->NewCardPageResampleData = CardPageResampleDataBufferSRV;
 		PassParameters->NewCardTileResampleData = CardTileResampleDataBufferSRV;
@@ -1911,12 +1958,13 @@ void ResampleLumenCards(
 
 		FResampleLightingHistoryToCardCaptureAtlasCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FResampleLightingHistoryToCardCaptureAtlasCS::FWaveOpWaveSize>(WaveOpWaveSize);
+		PermutationVector.Set<FResampleLightingHistoryToCardCaptureAtlasCS::FIndirectLighting>(bRadiosityEnabled);
 
 		auto ComputeShader = View.ShaderMap->GetShader<FResampleLightingHistoryToCardCaptureAtlasCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("ResampleLightingHistoryToCardCaptureAtlasCS"),
+			RDG_EVENT_NAME("ResampleLightingHistoryToCardCaptureAtlas"),
 			ComputeShader,
 			PassParameters,
 			FIntVector(NumCaptureTiles, 1, 1));
@@ -1950,7 +1998,6 @@ void FLumenSceneData::FillFrameTemporaries(FRDGBuilder& GraphBuilder, FLumenScen
 	};
 
 	FillTexture(FrameTemporaries.AlbedoAtlas, AlbedoAtlas);
-	FillTexture(FrameTemporaries.OpacityAtlas, OpacityAtlas);
 	FillTexture(FrameTemporaries.NormalAtlas, NormalAtlas);
 	FillTexture(FrameTemporaries.EmissiveAtlas, EmissiveAtlas);
 	FillTexture(FrameTemporaries.DepthAtlas, DepthAtlas);
@@ -2058,7 +2105,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 	const FLumenSceneReadback::FAddOp* SceneAddOpsReadbackData = nullptr;
 	const FLumenSceneReadback::FRemoveOp* SceneRemoveOpsReadbackData = nullptr;
 
-	if (CVarLumenSceneGPUDrivenUpdate.GetValueOnRenderThread() != 0)
+	if (LumenScene::UseGPUDrivenUpdate())
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(LockSceneReadbackBuffer);
 
@@ -2075,7 +2122,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 		if (ReadbackBuffers.RemoveOps)
 		{
 			SceneRemoveOpsReadbackData = (const FLumenSceneReadback::FRemoveOp*)FrameTemporaries.SceneRemoveOpsReadbackBuffer->Lock(LumenSceneData.SceneReadback.GetRemoveOpsBufferSizeInBytes());
-		}			
+		}
 	}
 
 	FrameTemporaries.UpdateSceneTask = GraphBuilder.AddSetupTask([this, GPUMask, &LumenSceneData, bReallocateAtlas = FrameTemporaries.bReallocateAtlas, SurfaceCacheFeedbackData, SceneAddOpsReadbackData, SceneRemoveOpsReadbackData, bHasOrthographicView]
@@ -2133,7 +2180,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 
 			TArray<FSurfaceCacheRequest, SceneRenderingAllocator> SurfaceCacheRequests;
 
-			if (CVarLumenSceneGPUDrivenUpdate.GetValueOnRenderThread() != 0)
+			if (LumenScene::UseGPUDrivenUpdate())
 			{
 				ProcessSceneRemoveOpsReadbackData(LumenSceneData, SceneRemoveOpsReadbackData);
 				ProcessSceneAddOpsReadbackData(LumenSceneData, SceneAddOpsReadbackData);
@@ -2161,7 +2208,6 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 				ViewFamily);
 
 			LumenSceneData.ProcessLumenSurfaceCacheRequests(
-				Views[0],
 				MaxCardUpdateDistanceFromCamera,
 				MaxTileCapturesPerFrame,
 				LumenCardRenderer,
@@ -2178,18 +2224,18 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 		#if (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT) && STATS
 			if (GLumenSceneSurfaceCacheLogUpdates != 0)
 			{
-				UE_LOG(LogRenderer, Log, TEXT("Surface Cache Updates: %d"), CardPagesToRender.Num());
+				UE_LOGF(LogRenderer, Log, "Surface Cache Updates: %d", CardPagesToRender.Num());
 
 				if (GLumenSceneSurfaceCacheLogUpdates > 1)
-				{ 
+				{
 					for (const FCardPageRenderData& CardPageRenderData : CardPagesToRender)
 					{
 						const FLumenPrimitiveGroup& LumenPrimitiveGroup = LumenSceneData.PrimitiveGroups[CardPageRenderData.PrimitiveGroupIndex];
 
-						UE_LOG(LogRenderer, Log, TEXT("%s Instance:%d NumPrimsInGroup: %d"),
-							*LumenPrimitiveGroup.Primitives[0]->Proxy->GetStatId().GetName().ToString(),
+						UE_LOGF(LogRenderer, Log, "%ls Instance:%d NumPrimsInGroup: %d",
+							*LumenPrimitiveGroup.GetPrimitives()[0]->Proxy->GetStatId().GetName().ToString(),
 							LumenPrimitiveGroup.PrimitiveInstanceIndex,
-							LumenPrimitiveGroup.Primitives.Num());
+							LumenPrimitiveGroup.GetPrimitives().Num());
 					}
 				}
 			}
@@ -2202,10 +2248,10 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 				int32 NumNanitePrimitives = 0;
 
 				const FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData.PrimitiveGroups[CardPageRenderData.PrimitiveGroupIndex];
-				const FLumenCard& Card = LumenSceneData.Cards[CardPageRenderData.CardIndex];
-				ensure(Card.bVisible);
+				const FLumenCardCullingInfo& CardCullingInfo = LumenSceneData.CardCullingInfos[CardPageRenderData.CardIndex];
+				ensure(CardCullingInfo.bVisible);
 
-				if (PrimitiveGroup.bLandscape)
+				if (PrimitiveGroup.IsLandscape())
 				{
 					LumenScene::AddCardCaptureDraws(
 						Scene,
@@ -2221,7 +2267,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 						Scene,
 						CardPageRenderData,
 						PrimitiveGroup,
-						PrimitiveGroup.Primitives,
+						PrimitiveGroup.GetPrimitives(),
 						LumenCardRenderer.MeshDrawCommands,
 						LumenCardRenderer.MeshDrawPrimitiveIds);
 				}
@@ -2251,39 +2297,46 @@ void UpdateLumenCardSceneUniformBuffer(
 	UniformParameters->InvPhysicalAtlasSize = FVector2f(1.0f) / UniformParameters->PhysicalAtlasSize;
 	UniformParameters->IndirectLightingAtlasDownsampleFactor = LumenRadiosity::GetAtlasDownsampleFactor();
 
+	FRDGBufferSRVRef DefaultSRV = nullptr;
+	auto GetDefaultSRV = [&GraphBuilder, &DefaultSRV]()
+	{
+		if (!DefaultSRV)
+		{
+			DefaultSRV = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f)));
+		}
+		return DefaultSRV;
+	};
+
 	if (FrameTemporaries.CardBufferSRV)
 	{
 		UniformParameters->CardData = FrameTemporaries.CardBufferSRV;
 		UniformParameters->MeshCardsData = FrameTemporaries.MeshCardsBufferSRV;
 		UniformParameters->HeightfieldData = FrameTemporaries.HeightfieldBufferSRV;
-		UniformParameters->PrimitiveGroupData = FrameTemporaries.PrimitiveGroupBufferSRV;
+		UniformParameters->PrimitiveGroupData = FrameTemporaries.PrimitiveGroupBufferSRV ? FrameTemporaries.PrimitiveGroupBufferSRV : GetDefaultSRV();
 		UniformParameters->SceneInstanceIndexToMeshCardsIndexBuffer = FrameTemporaries.SceneInstanceIndexToMeshCardsIndexBufferSRV;
 		UniformParameters->PageTableBuffer = FrameTemporaries.PageTableBufferSRV;
 		UniformParameters->CardPageData = FrameTemporaries.CardPageBufferSRV;
 	}
 	else
 	{
-		FRDGBufferSRVRef DefaultSRV = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f)));
-
-		UniformParameters->CardData = DefaultSRV;
-		UniformParameters->MeshCardsData = DefaultSRV; 
-		UniformParameters->HeightfieldData = DefaultSRV;
-		UniformParameters->CardPageData = DefaultSRV;
-		UniformParameters->PrimitiveGroupData = DefaultSRV;
+		UniformParameters->CardData = GetDefaultSRV();
+		UniformParameters->MeshCardsData = GetDefaultSRV();
+		UniformParameters->HeightfieldData = GetDefaultSRV();
+		UniformParameters->CardPageData = GetDefaultSRV();
+		UniformParameters->PrimitiveGroupData = GetDefaultSRV();
 		UniformParameters->PageTableBuffer = UniformParameters->SceneInstanceIndexToMeshCardsIndexBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, sizeof(FVector4f)));
 	}
 
 	if (FrameTemporaries.AlbedoAtlas)
 	{
 		UniformParameters->AlbedoAtlas = FrameTemporaries.AlbedoAtlas;
-		UniformParameters->OpacityAtlas = FrameTemporaries.OpacityAtlas;
 		UniformParameters->NormalAtlas = FrameTemporaries.NormalAtlas;
 		UniformParameters->EmissiveAtlas = FrameTemporaries.EmissiveAtlas;
 		UniformParameters->DepthAtlas = FrameTemporaries.DepthAtlas;
 	}
 	else
 	{
-		UniformParameters->AlbedoAtlas = UniformParameters->OpacityAtlas = UniformParameters->NormalAtlas = UniformParameters->EmissiveAtlas = UniformParameters->DepthAtlas = GSystemTextures.GetBlackDummy(GraphBuilder);
+		UniformParameters->AlbedoAtlas = UniformParameters->NormalAtlas = UniformParameters->EmissiveAtlas = UniformParameters->DepthAtlas = GSystemTextures.GetBlackDummy(GraphBuilder);
 	}
 
 	FrameTemporaries.LumenCardSceneUniformBuffer = GraphBuilder.CreateUniformBuffer(UniformParameters);
@@ -2364,7 +2417,7 @@ FIntPoint FLumenSceneData::GetCardCaptureAtlasSizeInPages() const
 	CaptureAtlasSizeInPages.X = FMath::DivideAndRoundUp<uint32>(PhysicalAtlasSize.X * MultPerComponent + 0.5f, Lumen::PhysicalPageSize);
 	CaptureAtlasSizeInPages.Y = FMath::DivideAndRoundUp<uint32>(PhysicalAtlasSize.Y * MultPerComponent + 0.5f, Lumen::PhysicalPageSize);
 
-	const int32 CardMaxResolution = GetCardMaxResolution();
+	const int32 CardMaxResolution = GetCardMaxResolution(SurfaceCacheResolution);
 	const int32 CardMaxSizeInPages = FMath::DivideAndRoundUp<int32>(CardMaxResolution, Lumen::PhysicalPageSize);
 
 	check(PhysicalAtlasSize.X % Lumen::PhysicalPageSize == 0 && PhysicalAtlasSize.Y % Lumen::PhysicalPageSize == 0);
@@ -2385,7 +2438,7 @@ FIntPoint FLumenSceneData::GetCardCaptureAtlasSizeInPages() const
 	return CaptureAtlasSizeInPages;
 }
 
-FIntPoint FLumenSceneData::GetCardCaptureAtlasSize() const 
+FIntPoint FLumenSceneData::GetCardCaptureAtlasSize() const
 {
 	return GetCardCaptureAtlasSizeInPages() * Lumen::PhysicalPageSize;
 }
@@ -2487,6 +2540,8 @@ bool UpdateGlobalLightingState(const FScene* Scene, const FViewInfo& View, FLume
 	return bPropagateGlobalLightingChange;
 }
 
+extern void SetForwardLightUniformParametersFromView(FRDGBuilder& GraphBuilder, const FViewInfo& View, FForwardLightUniformParameters& ForwardLightUniformParameters);
+
 void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries)
 {
 	LLM_SCOPE_BYTAG(Lumen);
@@ -2518,7 +2573,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 		bool bLumenActive =
 			(ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen
 				// Don't update scene lighting for secondary views
-				&& !View.bIsPlanarReflection 
+				&& !View.bIsPlanarReflection
 				&& !View.bIsReflectionCapture
 				&& View.ViewState);
 
@@ -2533,10 +2588,8 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 		QUICK_SCOPE_CYCLE_COUNTER(UpdateLumenScene);
 
 		RHI_BREADCRUMB_EVENT_STAT(GraphBuilder.RHICmdList, UpdateLumenSceneBuffers, "UpdateLumenSceneBuffers");
-		SCOPED_GPU_STAT(GraphBuilder.RHICmdList, UpdateLumenSceneBuffers);
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, LumenSceneUpdate, "LumenSceneUpdate: %u card captures %.3fM texels", CardPagesToRender.Num(), LumenCardRenderer.NumCardTexelsToCapture / (1024.0f * 1024.0f));
-		RDG_GPU_STAT_SCOPE(GraphBuilder, LumenSceneUpdate);
 
 		// Atlas reallocation
 		if (FrameTemporaries.bReallocateAtlas || !LumenSceneData.AlbedoAtlas)
@@ -2545,11 +2598,22 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 			ClearLumenSurfaceCacheAtlas(GraphBuilder, FrameTemporaries, Views[0].ShaderMap);
 		}
 
+		// Radiosity (indirect lighting) atlas reallocation
+		if (LumenRadiosity::IsEnabled(ViewFamily))
+		{
+			if (FrameTemporaries.bReallocateAtlas || !LumenSceneData.IndirectLightingAtlas)
+			{
+				LumenSceneData.AllocateRadiosityCardAtlases(GraphBuilder, FrameTemporaries);
+				LumenRadiosity::ClearSurfaceCacheAtlas(GraphBuilder, FrameTemporaries, Views[0].ShaderMap);
+			}
+		}
+
 		LumenSceneData.FillFrameTemporaries(GraphBuilder, FrameTemporaries);
 
 		if (LumenSceneData.bDebugClearAllCachedState)
 		{
 			ClearLumenSurfaceCacheAtlas(GraphBuilder, FrameTemporaries, Views[0].ShaderMap);
+			LumenRadiosity::ClearSurfaceCacheAtlas(GraphBuilder, FrameTemporaries, Views[0].ShaderMap);
 		}
 
 		if (CVarLumenSceneUploadEveryFrame.GetValueOnRenderThread() != 0)
@@ -2592,7 +2656,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 
 		UploadBuilder.Execute(GraphBuilder);
 
-		if (CVarLumenSceneGPUDrivenUpdate.GetValueOnRenderThread() != 0)
+		if (LumenScene::UseGPUDrivenUpdate())
 		{
 			LumenScene::GPUDrivenUpdate(GraphBuilder, Scene, Views, FrameTemporaries);
 		}
@@ -2612,11 +2676,11 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 			if (Scene->GPUScene.IsEnabled())
 			{
 				InstanceCullingContext = GraphBuilder.AllocObject<FInstanceCullingContext>(TEXT("LumenCardCapture"), Views[0].GetShaderPlatform(), nullptr, TArrayView<const int32>(&Views[0].SceneRendererPrimaryViewId, 1), nullptr);
-				
+
 				int32 MaxInstances = 0;
 				int32 VisibleMeshDrawCommandsNum = 0;
 				int32 NewPassVisibleMeshDrawCommandsNum = 0;
-				
+
 				InstanceCullingContext->SetupDrawCommands(LumenCardRenderer.MeshDrawCommands, false, Scene, MaxInstances, VisibleMeshDrawCommandsNum, NewPassVisibleMeshDrawCommandsNum);
 				// Not supposed to do any compaction here.
 				ensure(VisibleMeshDrawCommandsNum == LumenCardRenderer.MeshDrawCommands.Num());
@@ -2689,15 +2753,16 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 				ViewParametersUtils::CopyViewParametersOnly(*SharedView->CachedViewUniformShaderParameters, *Views[0].CachedViewUniformShaderParameters);
 
 				// Resources needed by Substrate
-				SharedView->CachedViewUniformShaderParameters->ShadingEnergyDiffuseTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyDiffuseTexture;
-				SharedView->CachedViewUniformShaderParameters->ShadingEnergyClothSpecTexture= Views[0].CachedViewUniformShaderParameters->ShadingEnergyClothSpecTexture;
-				SharedView->CachedViewUniformShaderParameters->ShadingEnergyGGXGlassTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXGlassTexture;
-				SharedView->CachedViewUniformShaderParameters->ShadingEnergyGGXSpecTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXSpecTexture;
-				SharedView->CachedViewUniformShaderParameters->ShadingEnergySampler			= Views[0].CachedViewUniformShaderParameters->ShadingEnergySampler;
-				SharedView->CachedViewUniformShaderParameters->SimpleVolumeTexture			= Views[0].CachedViewUniformShaderParameters->SimpleVolumeTexture;
-				SharedView->CachedViewUniformShaderParameters->SimpleVolumeTextureSampler	= Views[0].CachedViewUniformShaderParameters->SimpleVolumeTextureSampler;
-				SharedView->CachedViewUniformShaderParameters->SimpleVolumeEnvTexture		= Views[0].CachedViewUniformShaderParameters->SimpleVolumeEnvTexture;
-				SharedView->CachedViewUniformShaderParameters->SimpleVolumeEnvTextureSampler= Views[0].CachedViewUniformShaderParameters->SimpleVolumeEnvTextureSampler;
+				SharedView->CachedViewUniformShaderParameters->ShadingEnergyDiffuseTexture		= Views[0].CachedViewUniformShaderParameters->ShadingEnergyDiffuseTexture;
+				SharedView->CachedViewUniformShaderParameters->ShadingEnergyClothSpecTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyClothSpecTexture;
+				SharedView->CachedViewUniformShaderParameters->ShadingEnergyGGXGlassTexture		= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXGlassTexture;
+				SharedView->CachedViewUniformShaderParameters->ShadingEnergyGGXSpecTexture		= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXSpecTexture;
+				SharedView->CachedViewUniformShaderParameters->ShadingEnergyGGXMaxSpecTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXMaxSpecTexture;
+				SharedView->CachedViewUniformShaderParameters->ShadingEnergySampler				= Views[0].CachedViewUniformShaderParameters->ShadingEnergySampler;
+				SharedView->CachedViewUniformShaderParameters->SimpleVolumeTexture				= Views[0].CachedViewUniformShaderParameters->SimpleVolumeTexture;
+				SharedView->CachedViewUniformShaderParameters->SimpleVolumeTextureSampler		= Views[0].CachedViewUniformShaderParameters->SimpleVolumeTextureSampler;
+				SharedView->CachedViewUniformShaderParameters->SimpleVolumeEnvTexture			= Views[0].CachedViewUniformShaderParameters->SimpleVolumeEnvTexture;
+				SharedView->CachedViewUniformShaderParameters->SimpleVolumeEnvTextureSampler	= Views[0].CachedViewUniformShaderParameters->SimpleVolumeEnvTextureSampler;
 
 				// Copy atmospheric light resources that could be used in emissive materials. Some setups apparently uses that to inject extra light bounce from atmospheric lights, accounting for atsmosphere transmittance.
 				if (ShouldRenderSkyAtmosphere(Scene, SharedView->Family->EngineShowFlags))
@@ -2710,7 +2775,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 						SharedView->CachedViewUniformShaderParameters->DistantSkyLightLutBufferSRV = SkyInfo->GetDistantSkyLightLutBufferSRV();
 						SharedView->CachedViewUniformShaderParameters->MobileDistantSkyLightLutBufferSRV = SkyInfo->GetMobileDistantSkyLightLutBufferSRV();
 
-						// SkyViewLutTexture and CameraAerialPerspectiveVolume textures are not available at this stage. 
+						// SkyViewLutTexture and CameraAerialPerspectiveVolume textures are not available at this stage.
 						// Those are also view dependent so there is no reason to make them available for Lumen card.
 					}
 				}
@@ -2726,6 +2791,10 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 			SetupSceneTextureUniformParameters(GraphBuilder, &GetActiveSceneTextures(), Scene->GetFeatureLevel(), /*SceneTextureSetupMode*/ ESceneTextureSetupMode::None, PassUniformParameters->SceneTextures);
 			PassUniformParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(GetEyeAdaptationBuffer(GraphBuilder, Views[0]));
 			PassUniformParameters->CachedLightingPreExposure = Lumen::GetCachedLightingPreExposure();
+			PassUniformParameters->PreIntegratedGFTexture = GSystemTextures.PreintegratedGF->GetRHI();
+			PassUniformParameters->PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
+			SetForwardLightUniformParametersFromView(GraphBuilder, Views[0], PassUniformParameters->Forward);
 
 			{
 				uint32 NumPages = 0;
@@ -2834,7 +2903,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 							{
 								FMeshDrawCommandSceneArgs SceneArgs;
 								SceneArgs.PrimitiveIdsBuffer = PrimitiveIdVertexBuffer;
-								
+
 								SubmitMeshDrawCommandsRange(
 									LumenCardRenderer.MeshDrawCommands,
 									GraphicsMinimalPipelineStateSet,
@@ -2875,19 +2944,23 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 				Nanite::FSharedContext SharedContext{};
 				SharedContext.FeatureLevel = Scene->GetFeatureLevel();
 				SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
-				SharedContext.Pipeline = Nanite::EPipeline::Lumen;
+				SharedContext.Pipeline = Nanite::ERasterPipeline::Lumen;
 
+				const Nanite::FRasterContextInitParams RasterInitParams =
+				{
+					.TextureSize = DepthStencilAtlasSize,
+					.TextureRect = DepthAtlasRect,
+					.RasterMode = Nanite::EOutputBufferMode::VisBuffer,
+					.RectMinMaxBufferSRV = CardCaptureRectBufferSRV,
+					.NumRects = uint32(CardPagesToRender.Num()),
+					.bClearTarget = true,
+					.bAsyncCompute = CVarLumenSceneSurfaceCacheNaniteAsyncRasterization.GetValueOnRenderThread() != 0
+				};
 				Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(
 					GraphBuilder,
 					SharedContext,
 					ViewFamily,
-					DepthStencilAtlasSize,
-					DepthAtlasRect,
-					Nanite::EOutputBufferMode::VisBuffer,
-					true,
-					/*bAsyncCompute*/ CVarLumenSceneSurfaceCacheNaniteAsyncRasterization.GetValueOnRenderThread() != 0,
-					CardCaptureRectBufferSRV,
-					CardPagesToRender.Num());
+					RasterInitParams);
 
 				Nanite::FConfiguration CullingConfig = { 0 };
 				CullingConfig.bSupportsMultiplePasses	= true;
@@ -2939,21 +3012,22 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 						RDG_EVENT_SCOPE(GraphBuilder, "Nanite::RasterizeLumenCards");
 
 						const uint32 NumPrimaryViews = CardPagesToCreatePackedView.Num();
+						const FViewInfo& MainView = Views[0];
 
 						Nanite::FPackedViewArray* NaniteViews = Nanite::FPackedViewArray::CreateWithSetupTask(
 							GraphBuilder,
 							NumPrimaryViews,
-							[CardPagesToCreatePackedView = MoveTemp(CardPagesToCreatePackedView), &CardPagesToRender, NumCardPagesToRender, DepthStencilAtlasSize] (Nanite::FPackedViewArray::ArrayType& OutViews)
+							[&MainView, CardPagesToCreatePackedView = MoveTemp(CardPagesToCreatePackedView), &CardPagesToRender, NumCardPagesToRender, DepthStencilAtlasSize] (Nanite::FPackedViewArray::ArrayType& OutViews)
 						{
 							QUICK_SCOPE_CYCLE_COUNTER(CreateLumenPackedViews);
-		
+
 							for (const int32 CardPageToRenderIndex : CardPagesToCreatePackedView)
 							{
 								const FCardPageRenderData& CardPageRenderData = CardPagesToRender[CardPageToRenderIndex];
 
 								Nanite::FPackedViewParams Params;
-								Params.ViewMatrices = CardPageRenderData.ViewMatrices;
-								Params.PrevViewMatrices = CardPageRenderData.ViewMatrices;
+								CardPageRenderData.GetViewMatrices(MainView, Params.ViewMatrices);
+								Params.PrevViewMatrices = Params.ViewMatrices;
 								Params.ViewRect = CardPageRenderData.CardCaptureAtlasRect;
 								Params.RasterContextSize = DepthStencilAtlasSize;
 								Params.MaxPixelsPerEdgeMultipler = 1.0f / CardPageRenderData.NaniteLODScaleFactor;
@@ -3040,7 +3114,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 	}
 
  	UpdateLumenCardSceneUniformBuffer(GraphBuilder, Scene, *Scene->GetLumenSceneData(Views[0]), FrameTemporaries);
- 
+
  	// Reset arrays, but keep allocated memory for 1024 elements
 	int32 LumenSlack = bAnyLumenActive ? 1024 : 0;
 	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
@@ -3060,13 +3134,15 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 		}
 	}
 
-	GraphBuilder.AddPostExecuteCallback([&LumenSceneData, LumenSlack]
+	const bool bGPUDrivenUpdate = LumenScene::UseGPUDrivenUpdate();
+
+	GraphBuilder.AddPostExecuteCallback([&LumenSceneData, LumenSlack, bGPUDrivenUpdate]
 	{
 		LumenSceneData.CardIndicesToUpdateInBuffer.Empty(LumenSlack);
 		LumenSceneData.MeshCardsIndicesToUpdateInBuffer.Empty(LumenSlack);
 		LumenSceneData.HeightfieldIndicesToUpdateInBuffer.Empty(LumenSlack);
 		LumenSceneData.PrimitivesToUpdateMeshCards.Empty(LumenSlack);
-		LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer.Empty(LumenSlack);
+		LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer.Empty(bGPUDrivenUpdate ? LumenSlack : 0);
 		LumenSceneData.PageTableIndicesToUpdateInBuffer.Empty(LumenSlack);
 	});
 }
@@ -3077,9 +3153,9 @@ void FLumenViewOrigin::Init(const FViewInfo& View)
 
 	LumenSceneViewOrigin = Lumen::GetLumenSceneViewOrigin(View, Lumen::GetNumGlobalDFClipmaps(View) - 1);
 	WorldCameraOrigin = FVector4f((FVector3f)View.ViewMatrices.GetViewOrigin(), 0.0f); // LUMEN_LWC_TODO
-	ViewToClip = FMatrix44f(View.ViewMatrices.GetViewProjectionMatrix());
+	ViewToClip = FMatrix44f(View.ViewMatrices.GetWorldToClip());
 	PreViewTranslationDF = FDFVector3{ View.ViewMatrices.GetPreViewTranslation() };
-	FrustumTranslatedWorldToClip = FMatrix44f(View.ViewMatrices.GetTranslatedViewProjectionMatrix());
+	FrustumTranslatedWorldToClip = FMatrix44f(View.ViewMatrices.GetTranslatedWorldToClip());
 	OrthoMaxDimension = View.ViewMatrices.GetOrthoDimensions().GetMax();			// Returns zero if not orthographic
 	LastEyeAdaptationExposure = View.GetLastEyeAdaptationExposure();
 	if (LastEyeAdaptationExposure <= 0.f)
@@ -3131,23 +3207,4 @@ FLumenSceneFrameTemporaries::FLumenSceneFrameTemporaries(const TArray<FViewInfo>
 		ViewExtent.X = FMath::Max(ViewExtent.X, View.ViewRect.Max.X);
 		ViewExtent.Y = FMath::Max(ViewExtent.Y, View.ViewRect.Max.Y);
 	}
-}
-
-FRDGTextureRef FLumenSharedRT::CreateSharedRT(
-	FRDGBuilder& Builder,
-	const FRDGTextureDesc& Desc,
-	FIntPoint VisibleExtent,
-	const TCHAR* Name,
-	ERDGTextureFlags Flags)
-{
-	if (RenderTarget)
-	{
-		check(Desc.Extent == RenderTarget->Desc.Extent);
-		return RenderTarget;
-	}
-
-	RenderTarget = Builder.CreateTexture(Desc, Name, Flags);
-	RenderTarget->EncloseVisualizeExtent(VisibleExtent);
-
-	return RenderTarget;
 }

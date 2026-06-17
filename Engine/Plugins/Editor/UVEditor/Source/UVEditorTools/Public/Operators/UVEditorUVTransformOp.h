@@ -331,7 +331,7 @@ namespace Geometry
 class FUVEditorUVTransformBaseOp : public FDynamicMeshOperator
 {
 public:
-	virtual ~FUVEditorUVTransformBaseOp() {}
+	virtual ~FUVEditorUVTransformBaseOp() = default;
 
 	// inputs
 	TSharedPtr<FDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;
@@ -372,7 +372,7 @@ protected:
 class FUVEditorUVTransformOp : public FUVEditorUVTransformBaseOp
 {
 public:
-	virtual ~FUVEditorUVTransformOp() {}
+	virtual ~FUVEditorUVTransformOp() = default;
 
 	// inputs
 	FVector2D QuickTranslation = FVector2D(0.0, 0.0);
@@ -394,7 +394,7 @@ protected:
 class FUVEditorUVAlignOp : public FUVEditorUVTransformBaseOp
 {
 public:
-	virtual ~FUVEditorUVAlignOp() {}
+	virtual ~FUVEditorUVAlignOp() = default;
 
 	EUVEditorAlignAnchorBackend AlignAnchor = EUVEditorAlignAnchorBackend::BoundingBox;
 	EUVEditorAlignDirectionBackend AlignDirection = EUVEditorAlignDirectionBackend::None;
@@ -410,7 +410,7 @@ protected:
 class FUVEditorUVDistributeOp : public FUVEditorUVTransformBaseOp
 {
 public:
-	virtual ~FUVEditorUVDistributeOp() {}
+	virtual ~FUVEditorUVDistributeOp() = default;
 
 	EUVEditorDistributeModeBackend DistributeMode = EUVEditorDistributeModeBackend::None;
 	bool bEnableManualDistances;

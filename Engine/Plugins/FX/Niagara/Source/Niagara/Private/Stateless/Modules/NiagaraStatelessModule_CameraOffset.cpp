@@ -2,6 +2,7 @@
 
 #include "Stateless/Modules/NiagaraStatelessModule_CameraOffset.h"
 
+#include "Stateless/Modules/NiagaraStatelessModuleCommon.h"
 #include "Stateless/NiagaraStatelessEmitterDataBuildContext.h"
 #include "Stateless/NiagaraStatelessModuleShaderParameters.h"
 #include "Stateless/NiagaraStatelessParticleSimContext.h"
@@ -24,13 +25,16 @@ namespace NSMCameraOffsetPrivate
 		using namespace NiagaraStateless;
 
 		const FModuleBuiltData* ModuleBuiltData = ParticleSimulationContext.ReadBuiltData<FModuleBuiltData>();
+		const FParameters* Parameters = ParticleSimulationContext.ReadParameterNestedStruct<FParameters>();
 		const float* NormalizedAgeData = ParticleSimulationContext.GetParticleNormalizedAge();
 		const float* PreviousNormalizedAgeData = ParticleSimulationContext.GetParticlePreviousNormalizedAge();
 
 		for (uint32 i = 0; i < ParticleSimulationContext.GetNumInstances(); ++i)
 		{
 			float CameraOffsets[2];
-			ParticleSimulationContext.SampleDistributionValues(ModuleBuiltData->DistributionParameters, i, 0, NormalizedAgeData[i], PreviousNormalizedAgeData[i], CameraOffsets[0], CameraOffsets[1]);
+			ParticleSimulationContext.SampleDistributionValues(Parameters->CameraOffset_Distribution, i, 0, NormalizedAgeData[i], PreviousNormalizedAgeData[i], CameraOffsets[0], CameraOffsets[1]);
+			CameraOffsets[0] *= Parameters->CameraOffset_Scale;
+			CameraOffsets[1] *= Parameters->CameraOffset_Scale;
 
 			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->CameraVariableOffset, i, CameraOffsets[0]);
 			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->PreviousCameraVariableOffset, i, CameraOffsets[1]);
@@ -71,7 +75,18 @@ void UNiagaraStatelessModule_CameraOffset::SetShaderParameters(const FNiagaraSta
 	const FModuleBuiltData* ModuleBuiltData = SetShaderParameterContext.ReadBuiltData<FModuleBuiltData>();
 
 	FParameters* Parameters = SetShaderParameterContext.GetParameterNestedStruct<FParameters>();
-	Parameters->CameraOffset_Distribution = ModuleBuiltData->DistributionParameters;
+	Parameters->CameraOffset_Distribution	= ModuleBuiltData->DistributionParameters;
+	Parameters->CameraOffset_Scale			= 1.0f;
+	if (const FNiagaraStatelessSystemScaleBuildData* SystemScaleBuildData = SetShaderParameterContext.ReadSharedBuiltData<FNiagaraStatelessSystemScaleBuildData>())
+	{
+		if (SystemScaleBuildData->bScaleCameraOffset)
+		{
+			const FNiagaraStatelessSpaceTransforms& SpaceTransforms = SetShaderParameterContext.GetSpaceTransforms();
+			const FVector3f ComponentScale = SpaceTransforms.GetLocalToWorld().GetScale3D();
+
+			Parameters->CameraOffset_Scale = FMath::Lerp(1.0f, ComponentScale.GetMax(), SystemScaleBuildData->ScaleCameraOffsetAmount);
+		}
+	}
 }
 
 #if WITH_EDITORONLY_DATA

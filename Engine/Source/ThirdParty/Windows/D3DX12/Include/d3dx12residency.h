@@ -122,14 +122,16 @@ namespace D3DX12Residency
 		{
 			memset(CommandListsUsedOn, 0, sizeof(CommandListsUsedOn));
 		}
-
-		void Initialize(ID3D12Pageable* pUnderlyingIn, UINT64 ObjectSize, UINT64 InitialGPUSyncPoint = 0)
+		// BEGIN EPIC MOD
+		void Initialize(ID3D12Pageable* pUnderlyingIn, UINT64 ObjectSize, UINT64 InitialGPUSyncPoint = 0, RESIDENCY_STATUS InitialResidencyStatus = RESIDENCY_STATUS::RESIDENT)
 		{
 			RESIDENCY_CHECK(pUnderlying == nullptr);
 			pUnderlying = pUnderlyingIn;
 			Size = ObjectSize;
 			LastGPUSyncPoint = InitialGPUSyncPoint;
+			ResidencyStatus = InitialResidencyStatus;
 		}
+		// END EPIC MOD
 
 		inline bool IsInitialized() { return pUnderlying != nullptr; }
 
@@ -299,6 +301,7 @@ namespace D3DX12Residency
 			pSyncManager = pSyncManagerIn;
 			MaxResidencySetSize = MaxSize;
 			
+			// BEGIN EPIC MOD
 			if (MaxSize)
 			{
 				ppSet = new ManagedObject*[MaxResidencySetSize];
@@ -311,6 +314,7 @@ namespace D3DX12Residency
 			// That is not a fatal error though, so we accept the zero case here, otherwise new[] below returns nullptr, and a spurious E_OUTOFMEMORY is returned from ExecuteSubset()
 			// resulting in the termination of the process with a confusing "driver crash" end user message.
 			return true;
+			// END EPIC MOD
 		}
 
 		inline void Realloc()
@@ -416,9 +420,16 @@ namespace D3DX12Residency
 
 			HRESULT GPUWait(ID3D12CommandQueue* pQueue)
 			{
-				HRESULT hr = pQueue->Wait(pFence, FenceValue);
-				RESIDENCY_CHECK_RESULT(hr);
-				return hr;
+				if (FenceValue > 0)
+				{
+					HRESULT hr = pQueue->Wait(pFence, FenceValue);
+					RESIDENCY_CHECK_RESULT(hr);
+					return hr;
+				}
+				else
+				{
+					return S_OK;
+				}
 			}
 
 			HRESULT GPUSignal(ID3D12CommandQueue* pQueue)
@@ -867,12 +878,42 @@ namespace D3DX12Residency
 
 				if (pObject)
 				{
+					// BEGIN EPIC MOD
 					RESIDENCY_CHECK(pObject->pUnderlying != nullptr);
+					HRESULT hr;
 					if (cStartEvicted)
 					{
-						pObject->ResidencyStatus = ManagedObject::RESIDENCY_STATUS::EVICTED;
-						RESIDENCY_CHECK_RESULT(Device->Evict(1, &pObject->pUnderlying));
+						if (pObject->ResidencyStatus == ManagedObject::RESIDENCY_STATUS::RESIDENT)
+						{
+							pObject->ResidencyStatus = ManagedObject::RESIDENCY_STATUS::EVICTED;
+							hr = Device->Evict(1, &pObject->pUnderlying);
+
+							// Failed to evict, resource state is still resident
+							if (hr != S_OK)
+							{
+								pObject->ResidencyStatus = ManagedObject::RESIDENCY_STATUS::RESIDENT;
+							}
+
+							RESIDENCY_CHECK_RESULT(hr);
+						}
 					}
+					else
+					{
+						if (pObject->ResidencyStatus == ManagedObject::RESIDENCY_STATUS::EVICTED)
+						{
+							pObject->ResidencyStatus = ManagedObject::RESIDENCY_STATUS::RESIDENT;
+							hr = Device->MakeResident(1, &pObject->pUnderlying);
+
+							// Failed to make resident, resource state is still evicted
+							if (hr != S_OK)
+							{
+								pObject->ResidencyStatus = ManagedObject::RESIDENCY_STATUS::EVICTED;
+							}
+
+							RESIDENCY_CHECK_RESULT(hr);
+						}
+					}
+					// END EPIC MOD
 
 					LRU.Insert(pObject);
 				}
@@ -1626,7 +1667,11 @@ namespace D3DX12Residency
 
 			Internal::CriticalSection ExecutionCS;
 
-			const bool cStartEvicted;
+			// BEGIN EPIC MOD
+		public:
+			bool cStartEvicted;
+		private:
+			// END EPIC MOD
 
 			const float cMinEvictionGracePeriod;
 			UINT64 MinEvictionGracePeriodTicks;
@@ -1684,6 +1729,8 @@ namespace D3DX12Residency
 		}
 
 		// BEGIN EPIC MOD
+		FORCEINLINE void SetStartEvicted(bool bStartEvicted) { Manager.cStartEvicted = bStartEvicted; }
+
 		HRESULT MakeResident(ID3D12CommandQueue* Queue, ResidencySet*&& MasterSet)
 		{
 			HRESULT hr = Manager.MakeResident(Queue, MasterSet);

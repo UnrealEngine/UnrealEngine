@@ -77,21 +77,15 @@ bool UDataLayerInstance::IsAsset() const
 
 namespace DataLayerInstance
 {
-	static const FName NAME_DataLayerInstanceName(TEXT("DataLayerInstanceName"));
-	static const FName NAME_DataLayerInstanceParentName(TEXT("DataLayerInstanceParentName"));
-	static const FName NAME_DataLayerInstanceAssetPath(TEXT("DataLayerInstanceAssetPath"));
-	static const FName NAME_DataLayerInstanceIsPrivate(TEXT("DataLayerInstanceIsPrivate"));
-	static const FName NAME_DataLayerInstanceIsIncludedInActorFilterDefault(TEXT("DataLayerInstanceIsIncludedInActorFilterDefault"));
-	static const FName NAME_DataLayerInstancePrivateDataLayerSupportsActorFilter(TEXT("DataLayerInstancePrivateDataLayerSupportsActorFilter"));
-	static const FName NAME_DataLayerInstancePrivateShortName(TEXT("DataLayerInstancePrivateShortName"));
+	static const FName NAME_DataLayerInstanceName("DataLayerInstanceName");
+	static const FName NAME_DataLayerInstanceParentName("DataLayerInstanceParentName");
+	static const FName NAME_DataLayerInstanceAssetPath("DataLayerInstanceAssetPath");
+	static const FName NAME_DataLayerInstanceIsPrivate("DataLayerInstanceIsPrivate");
+	static const FName NAME_DataLayerInstanceIsIncludedInActorFilterDefault("DataLayerInstanceIsIncludedInActorFilterDefault");
+	static const FName NAME_DataLayerInstancePrivateDataLayerSupportsActorFilter("DataLayerInstancePrivateDataLayerSupportsActorFilter");
+	static const FName NAME_DataLayerInstancePrivateShortName("DataLayerInstancePrivateShortName");
+	static const FName NAME_DataLayerInstanceInitialRuntimeState("DataLayerInstanceInitialRuntimeState");
 };
-
-void UDataLayerInstance::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
 
 void UDataLayerInstance::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
@@ -103,10 +97,10 @@ void UDataLayerInstance::GetAssetRegistryTags(FAssetRegistryTagsContext Context)
 		Context.AddTag(FAssetRegistryTag(FPrimaryAssetId::PrimaryAssetDisplayNameTag, *GetDataLayerShortName(), FAssetRegistryTag::TT_Hidden));
 
 		// Set DataLayerInstance specific tags
-		Context.AddTag(FAssetRegistryTag(DataLayerInstance::NAME_DataLayerInstanceName, *GetDataLayerFName().ToString(), FAssetRegistryTag::TT_Hidden));
+		Context.AddTag(FAssetRegistryTag(DataLayerInstance::NAME_DataLayerInstanceName, *GetFName().ToString(), FAssetRegistryTag::TT_Hidden));
 		if (GetParent())
 		{
-			Context.AddTag(FAssetRegistryTag(DataLayerInstance::NAME_DataLayerInstanceParentName, *GetParent()->GetDataLayerFName().ToString(), FAssetRegistryTag::TT_Hidden));
+			Context.AddTag(FAssetRegistryTag(DataLayerInstance::NAME_DataLayerInstanceParentName, *GetParent()->GetFName().ToString(), FAssetRegistryTag::TT_Hidden));
 		}
 		if (const UDataLayerAsset* DataLayerAsset = GetAsset())
 		{
@@ -116,6 +110,7 @@ void UDataLayerInstance::GetAssetRegistryTags(FAssetRegistryTagsContext Context)
 		Context.AddTag(FAssetRegistryTag(DataLayerInstance::NAME_DataLayerInstanceIsIncludedInActorFilterDefault, IsIncludedInActorFilterDefault() ? TEXT("1") : TEXT("0"), FAssetRegistryTag::TT_Hidden));
 		Context.AddTag(FAssetRegistryTag(DataLayerInstance::NAME_DataLayerInstancePrivateDataLayerSupportsActorFilter, SupportsActorFilters() ? TEXT("1") : TEXT("0"), FAssetRegistryTag::TT_Hidden));
 		Context.AddTag(FAssetRegistryTag(DataLayerInstance::NAME_DataLayerInstancePrivateShortName, *GetDataLayerShortName(), FAssetRegistryTag::TT_Hidden));
+		Context.AddTag(FAssetRegistryTag(DataLayerInstance::NAME_DataLayerInstanceInitialRuntimeState, *StaticEnum<EDataLayerRuntimeState>()->GetNameStringByValue(static_cast<int64>(InitialRuntimeState)), FAssetRegistryTag::TT_Hidden));
 	}
 }
 
@@ -165,6 +160,10 @@ bool UDataLayerInstance::GetAssetRegistryInfoFromPackage(const FAssetData& InAss
 	if (InAsset.GetTagValue(DataLayerInstance::NAME_DataLayerInstancePrivateShortName, Value))
 	{
 		OutDataLayerInstanceDesc.PrivateShortName = Value;
+	}
+	if (InAsset.GetTagValue(DataLayerInstance::NAME_DataLayerInstanceInitialRuntimeState, Value))
+	{
+		OutDataLayerInstanceDesc.InitialRuntimeState = static_cast<EDataLayerRuntimeState>(StaticEnum<EDataLayerRuntimeState>()->GetValueByNameString(Value));
 	}
 	return !OutDataLayerInstanceDesc.Name.IsNone();
 }
@@ -673,12 +672,12 @@ void UDataLayerInstance::AddChild(UDataLayerInstance* InDataLayer)
 
 EDataLayerRuntimeState UDataLayerInstance::GetRuntimeState() const
 {
-	return GetOuterWorldDataLayers()->GetDataLayerRuntimeStateByName(GetDataLayerFName());
+	return GetOuterWorldDataLayers()->GetDataLayerRuntimeStateByName(GetFName());
 }
 
 EDataLayerRuntimeState UDataLayerInstance::GetEffectiveRuntimeState() const
 {
-	return GetOuterWorldDataLayers()->GetDataLayerEffectiveRuntimeStateByName(GetDataLayerFName());
+	return GetOuterWorldDataLayers()->GetDataLayerEffectiveRuntimeStateByName(GetFName());
 }
 
 #undef LOCTEXT_NAMESPACE

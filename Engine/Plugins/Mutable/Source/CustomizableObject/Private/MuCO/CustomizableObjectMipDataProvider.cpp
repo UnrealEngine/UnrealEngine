@@ -4,11 +4,13 @@
 
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectInstance.h"
+#include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/MutableStreamRequest.h"
 #include "MuCO/UnrealMutableImageProvider.h"
 #include "MuR/Model.h"
 #include "MuR/Operations.h"
+#include "MuR/ProgramCache.h"
 #include "TextureResource.h"
 
 #include "Containers/Ticker.h"
@@ -48,7 +50,7 @@ FMutableTextureMipDataProvider::FMutableTextureMipDataProvider(const UTexture* T
 
 void FMutableTextureMipDataProvider::PrintWarningAndAdvanceToCleanup()
 {
-	UE_LOG(LogMutable, Warning, TEXT("Tried to update a mip from a Customizable Object being compiled, cancelling mip update."));
+	UE_LOGF(LogMutable, Warning, "Tried to update a mip from a Customizable Object being compiled, cancelling mip update.");
 	AdvanceTo(ETickState::CleanUp, ETickThread::Async);
 }
 
@@ -75,6 +77,11 @@ namespace Impl
 	void Task_Mutable_UpdateImage(TSharedPtr<FMutableImageOperationData> OperationData)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_UpdateImage)
+	
+		if (OperationData->bIsCancelled)
+		{
+			return;
+		}
 		
 		const double StartTime = FPlatformTime::Seconds();
 		
@@ -91,8 +98,8 @@ namespace Impl
 		// This runs in a worker thread.
 		check(OperationData.IsValid());
 		check(OperationData->UpdateContext->System);
-		check(OperationData->UpdateContext->Model);
-		check(OperationData->UpdateContext->Parameters);
+		check(OperationData->UpdateContext->LiveInstance->Model);
+		check(OperationData->UpdateContext->LiveInstance->Parameters);
 
 		if (!OperationData.IsValid())
 		{
@@ -100,13 +107,15 @@ namespace Impl
 		}
 
 		TRACE_BEGIN_REGION(UE_MUTABLE_MIPDATA_PROVIDER_UPDATE_IMAGE_REGION);
+
+		const TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance = OperationData->UpdateContext->LiveInstance;
 		
 		TSharedPtr<UE::Mutable::Private::FSystem> System = OperationData->UpdateContext->System;
-		const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model = OperationData->UpdateContext->Model;
+		const TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model = LiveInstance->Model;
 
 		auto EndUpdateImage = [](TSharedPtr<FMutableImageOperationData>& OperationData)
 		{
-			// The request could be cancelled in parallel from CancelAsyncTasks and its value be changed
+			// The request could be canceled in parallel from CancelAsyncTasks and its value be changed
 			// between reading it and actually running Decrement() and RescheduleCallback(), so lock
 			FScopeLock Lock(&OperationData->CounterTaskLock);
 			if (!OperationData->bIsCancelled)
@@ -130,63 +139,33 @@ namespace Impl
 		}
 #endif
 
-		// For now, we are forcing the recreation of mutable-side instances with every update.
-		UE::Mutable::Private::FInstance::FID InstanceID = System->NewInstance(Model, OperationData->UpdateContext->ExternalResourceProvider);
-		UE_LOG(LogMutable, Verbose, TEXT("Creating Mutable instance with id [%d] for a single UpdateImage"), InstanceID)
-
-		TSharedPtr<const UE::Mutable::Private::FInstance> Instance;
-
-		// Main instance generation step
-		{
-			// LOD mask, set to all ones to build all LODs
-			uint32 LODMask = 0xFFFFFFFF;
-
-			Instance = System->BeginUpdate_MutableThread(InstanceID,
-				OperationData->UpdateContext->Parameters,
-				OperationData->UpdateContext->MeshIdRegistry,
-				OperationData->UpdateContext->ImageIdRegistry,
-				OperationData->UpdateContext->MaterialIdRegistry,
-				OperationData->UpdateContext->State,
-				LODMask);
-			
-			check(Instance);
-		}
-
 		const FMutableImageReference& ImageRef = OperationData->RequestedImage;
-
-		int32 SurfaceIndex = Instance->FindSurfaceById(ImageRef.Component, ImageRef.LOD, ImageRef.SurfaceId);
-		check(SurfaceIndex >= 0);
-
-		// This ID may be different than the ID obtained the first time the image was generated, because the mutable
-		// runtime cannot remember all the resources it has built, and only remembers a fixed amount.
-		UE::Mutable::Private::FImageId MipImageID = Instance->GetImageId(ImageRef.Component, ImageRef.LOD, SurfaceIndex, ImageRef.Image);
-
-		UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FImage>> GetImageTask = 
-				System->GetImage(InstanceID, MipImageID, ImageRef.BaseMip + OperationData->MipsToSkip, ImageRef.LOD);
+		
+		UE::Tasks::TTask<UE::Mutable::Private::FGetImageResult> GetImageTask = System->GetImage({}, LiveInstance, ImageRef.ImageID, ImageRef.BaseMip + OperationData->MipsToSkip);
 
 		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("MipDataProvider_EndUpdateImagesTask"),
-				[System, OperationData, InstanceID, StartTime, GetImageTask, EndUpdateImage]() mutable
+				[System, OperationData, StartTime, GetImageTask, EndUpdateImage]() mutable
 				{
 					check(GetImageTask.IsCompleted());
 
-					TSharedPtr<const UE::Mutable::Private::FImage> ResultImage = GetImageTask.GetResult();
-
+					const UE::Mutable::Private::FGetImageResult Result = GetImageTask.GetResult();
+						
+					UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> ResultImage = Result.MutableImage;
 					check(ResultImage);
 
-					int32 FullMipCount = ResultImage->GetMipmapCount(ResultImage->GetSizeX(), ResultImage->GetSizeY());
-					int32 RealMipCount = ResultImage->GetLODCount();
+					const int32 FullMipCount = ResultImage->GetMipmapCount(ResultImage->GetSizeX(), ResultImage->GetSizeY());
+					const int32 RealMipCount = ResultImage->GetLODCount();
 
 					// Did we fail to generate the entire mipchain (if we have mips at all)?
-					bool bForceMipchain = (RealMipCount != 1) && (RealMipCount != FullMipCount);
-
-					if (bForceMipchain)
+					if (bool bForceMipChain = (RealMipCount != 1) && (RealMipCount != FullMipCount))
 					{
 						MUTABLE_CPUPROFILER_SCOPE(GetImage_MipFix);
 
-						UE_LOG(LogMutable, Warning, TEXT("Mutable generated an incomplete mip chain for image."));
+						UE_LOGF(LogMutable, Warning, "Mutable generated an incomplete mip chain for image.");
 
 						// Force the right number of mips. The missing data will be black.
-						TSharedPtr<UE::Mutable::Private::FImage> NewImage = MakeShared<UE::Mutable::Private::FImage>(ResultImage->GetSizeX(), ResultImage->GetSizeY(), FullMipCount, ResultImage->GetFormat(), UE::Mutable::Private::EInitializationType::Black);
+						UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> NewImage = 
+								UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>(ResultImage->GetSizeX(), ResultImage->GetSizeY(), FullMipCount, ResultImage->GetFormat(), UE::Mutable::Private::EInitializationType::Black);
 
 						// Formats with BytesPerBlock == 0 will not allocate memory. This type of images are not expected here.
 						check(!NewImage->DataStorage.IsEmpty());
@@ -208,13 +187,9 @@ namespace Impl
 					// End update
 					{
 						MUTABLE_CPUPROFILER_SCOPE(EndUpdate);
-						System->EndUpdate(InstanceID);
-						System->ReleaseInstance(InstanceID);
-
-						if (UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd())
-						{
-							System->ClearWorkingMemory();
-						}
+						const bool bClearRoms = UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd();
+						const bool bFreeCache = true;
+						System->EndUpdate(OperationData->UpdateContext->LiveInstance, bClearRoms, bFreeCache);
 					}
 
 					if (FLogBenchmarkUtil::IsBenchmarkingReportingEnabled())
@@ -314,8 +289,6 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 		}
 		else // Generate a Mip Request to Mutable
 		{
-			check(UCustomizableObjectSystem::GetInstance()->GetPrivate()->EnableMutableProgressiveMipStreaming == 1);
-
 			if (!OperationData.IsValid())
 			{
 				OperationData = MakeShared<FMutableImageOperationData>();
@@ -366,7 +339,7 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 
 			uint32 MaxBlockSize = 0;
 
-			TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model = UpdateContext->Model;
+			TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model = UpdateContext->LiveInstance->Model;
 			check(Model);
 
 			if (!OperationData->Levels.IsEmpty())
@@ -375,16 +348,16 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 
 				for (int32 ImageToLoadIndex : ImageRef.ConstantImagesNeededToGenerate)
 				{
-					const int32 RomId = Model->GetConstantImageRomId(ImageToLoadIndex, LODIndex);
+					const int32 RomId = Model->GetProgram().GetConstantImageRomId(ImageToLoadIndex, LODIndex);
 
-					if (RomId >= 0 && Model->IsRomHighRes(RomId))
+					if (RomId >= 0 && Model->GetProgram().IsRomHighRes(RomId))
 					{
 						FMutableStreamableBlock& Block = ModelStreamableBulkData->ModelStreamables[RomId];
 						if (!Block.IsPrefetched)
 						{
 							Block.IsPrefetched = true;
 
-							MaxBlockSize = FMath::Max(MaxBlockSize, Model->GetRomSize(RomId));
+							MaxBlockSize = FMath::Max(MaxBlockSize, Model->GetProgram().GetRomSize(RomId));
 							RomsToPrefetch.Add(RomId);
 						}
 					}
@@ -404,7 +377,7 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 					ModelStreamableBulkData->ModelStreamables[RomId],
 					UE::Mutable::Private::EStreamableDataType::Model,
 					(uint16)UE::Mutable::Private::EDataType::Image,
-					TArrayView<uint8>(AllocatedMemory, Model->GetRomSize(RomId)));
+					TArrayView<uint8>(AllocatedMemory, Model->GetProgram().GetRomSize(RomId)));
 			}
 		}
 
@@ -431,12 +404,24 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 				UCustomizableObjectSystemPrivate* CustomizableObjectSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate();
 				if (CustomizableObjectSystem)
 				{
-					OperationData->MutableTaskId = CustomizableObjectSystem->MutableTaskGraph.AddMutableThreadTaskLowPriority(
-						TEXT("Mutable_MipUpdate"),
-						[OperationData = OperationData]()
-						{
-							Impl::Task_Mutable_UpdateImage(OperationData);
-						});
+					if (CVarEnableParallelUpdates.GetValueOnAnyThread())
+					{
+						CustomizableObjectSystem->MutableTaskGraph.AddImageStreamingTask(
+							TEXT("Mutable_MipUpdate"),
+							[OperationData = OperationData]()
+							{
+								Impl::Task_Mutable_UpdateImage(OperationData);
+							});
+					}
+					else
+					{
+						OperationData->MutableTaskId = CustomizableObjectSystem->MutableTaskGraph.AddMutableThreadTaskLowPriority(
+							TEXT("Mutable_MipUpdate"),
+							[OperationData = OperationData]()
+							{
+								Impl::Task_Mutable_UpdateImage(OperationData);
+							});
+					}
 				}
 			},
 			StreamTask,
@@ -483,7 +468,7 @@ bool FMutableTextureMipDataProvider::PollMips(const FTextureUpdateSyncOptions& S
 		// The counter must be zero meaning the Mutable image operation has finished
 		check(SyncOptions.Counter->GetValue() == 0);
 
-		TSharedPtr<const UE::Mutable::Private::FImage> Image = OperationData->Result;
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> Image = OperationData->Result;
 		
 		int32 ImageLODCount = 0;
 		if (Image)
@@ -521,14 +506,14 @@ bool FMutableTextureMipDataProvider::PollMips(const FTextureUpdateSyncOptions& S
 				}
 				else
 				{
-					UE_LOG(LogMutable, Warning, TEXT("Mip data has incorrect size."));
+					UE_LOGF(LogMutable, Warning, "Mip data has incorrect size.");
 					FMemory::Memzero(Dest, Level.DataSize);
 				}
 			}
 			else
 			{
 				// Mutable didn't generate all the expected mips
-				UE_LOG(LogMutable, Warning, TEXT("Mutable image is missing mips."));
+				UE_LOGF(LogMutable, Warning, "Mutable image is missing mips.");
 				FMemory::Memzero(Dest, Level.DataSize);
 			}
 			++MipIndex;

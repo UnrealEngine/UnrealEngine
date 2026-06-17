@@ -35,7 +35,7 @@ void UAvaSceneStateRCEventBehaviorNode::OnPassed(URCBehaviour* InBehavior) const
 	}
 	else
 	{
-		UE_LOG(LogAvaSceneState, Error, TEXT("BroadcastEvent failed. Behavior node %s could not find a valid world."), *GetFullName())
+		UE_LOGF(LogAvaSceneState, Error, "BroadcastEvent failed. Behavior node %ls could not find a valid world.", *GetFullName())
 	}
 }
 

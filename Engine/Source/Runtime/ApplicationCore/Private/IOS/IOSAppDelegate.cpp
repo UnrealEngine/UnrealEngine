@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IOS/IOSAppDelegate.h"
+#include "Apple/AppleStringUtils.h"
 #include "IOS/IOSCommandLineHelper.h"
 #include "HAL/ExceptionHandling.h"
 #include "Modules/Boilerplate/ModuleBoilerplate.h"
@@ -10,7 +11,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
 #include "IOS/IOSPlatformMisc.h"
-#include "IOS/IOSBackgroundURLSessionHandler.h"
+#include "BackgroundURLSessionHandler.h"
 #include "HAL/PlatformStackWalk.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/OutputDeviceError.h"
@@ -29,17 +30,20 @@
 #include "Misc/EmbeddedCommunication.h"
 #include "Containers/Ticker.h"
 #include "UObject/GarbageCollection.h"
+#include "Templates/Function.h"
 #if USE_MUTE_SWITCH_DETECTION
 #include "SharkfoodMuteSwitchDetector.h"
 #include "SharkfoodMuteSwitchDetector.m"
 #endif
 
 #include <AudioToolbox/AudioToolbox.h>
+#include <AVFAudio/AVAudioApplication.h>
 #include <AVFoundation/AVAudioSession.h>
 #import <AVFoundation/AVFoundation.h>
 #include "HAL/IConsoleManager.h"
 #if WITH_ENGINE
 #include "RHICommandList.h"
+#include "UnrealClient.h"
 #endif
 
 #if WITH_ACCESSIBILITY
@@ -52,11 +56,6 @@
 #else
 #define GAME_THREAD_STACK_SIZE 16 * 1024 * 1024
 #endif
-
-#ifndef WITH_IOS_UNIVERSAL_LINKS
-#define WITH_IOS_UNIVERSAL_LINKS 0
-#endif
-
 
 DEFINE_LOG_CATEGORY(LogIOSAudioSession);
 
@@ -134,7 +133,7 @@ static void SignalHandler(int32 Signal, struct __siginfo* Info, void* Context)
 		
 		// Walk the stack and dump it to the allocated memory.
 		FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 0, (ucontext_t*)Context);
-		UE_LOG(LogIOS, Error, TEXT("%s"), ANSI_TO_TCHAR(StackTrace));
+		UE_LOGF(LogIOS, Error, "%ls", ANSI_TO_TCHAR(StackTrace));
 		FMemory::Free(StackTrace);
 		
 		GError->HandleError();
@@ -195,6 +194,10 @@ void LexFromString(EAudioFeature& OutFeature, const TCHAR* String)
 	{
 		OutFeature = EAudioFeature::BackgroundAudio;
 	}
+	else if (FCString::Stricmp(String, TEXT("AllowHapticsAndSystemSoundsDuringRecording")) == 0)
+	{
+		OutFeature = EAudioFeature::AllowHapticsAndSystemSoundsDuringRecording;
+	}
 }
 
 FString LexToString(EAudioFeature Feature)
@@ -209,6 +212,7 @@ FString LexToString(EAudioFeature Feature)
 	case EAudioFeature::DisableBluetoothSpeaker: return TEXT("DisableBluetoothSpeaker");
 	case EAudioFeature::BluetoothMicrophone: return TEXT("BluetoothMicrophone");
 	case EAudioFeature::BackgroundAudio: return TEXT("BackgroundAudio");
+	case EAudioFeature::AllowHapticsAndSystemSoundsDuringRecording: return TEXT("AllowHapticsAndSystemSoundsDuringRecording");
 	default: return FString();
 	}
 }
@@ -276,7 +280,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 #if BUILD_EMBEDDED_APP
 	if (CachedDelegate == nil)
 	{
-		UE_LOG(LogIOS, Fatal, TEXT("Currently, a native app embedding Unreal must have the AppDelegate subclass from IOSAppDelegate."));
+		UE_LOGF(LogIOS, Fatal, "Currently, a native app embedding Unreal must have the AppDelegate subclass from IOSAppDelegate.");
 
 		// if we are embedded, but CachedDelegate is nil, then that means the delegate was not an IOSAppDelegate subclass,
 		// so we need to do a switcheroo - but this is unlikely to work well
@@ -396,6 +400,10 @@ static IOSAppDelegate* CachedDelegate = nil;
 	{
 		[IOSAppDelegate UpdateSupportedInterfaceOrientations];
 	});
+	
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[[IOSAppDelegate GetDelegate].IOSController setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+	});
 #endif
 
 	// put a render thread job to turn off the splash screen after the first render flip
@@ -476,7 +484,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 			}
 #endif
 
-			if (OutputVolume != self.LastVolume || self.bForceEmitVolume)
+			if (static_cast<float>(OutputVolume) != self.LastVolume || self.bForceEmitVolume)
 			{
 				FGraphEventRef AudioMuteTask = FFunctionGraphTask::CreateAndDispatchWhenReady([bMuted, OutputVolume]()
 					{
@@ -484,7 +492,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 						FCoreDelegates::AudioMuteDelegate.Broadcast(bMuted, OutputVolume);
 					}, TStatId(), NULL, ENamedThreads::GameThread);
 
-				self.LastVolume = OutputVolume;
+				self.LastVolume = static_cast<float>(OutputVolume);
 				self.bForceEmitVolume = false;
 			}
 
@@ -608,8 +616,8 @@ static IOSAppDelegate* CachedDelegate = nil;
 	{
 		NSUInteger InterruptionType = [[[notification userInfo] objectForKey:AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
 		NSNumber* InterruptionOption = [[notification userInfo] objectForKey:AVAudioSessionInterruptionOptionKey];
-		UE_CLOG(InterruptionType == AVAudioSessionInterruptionTypeBegan, LogIOSAudioSession, Log, TEXT("AudioSession interruption notification: Began"));
-		UE_CLOG(InterruptionType == AVAudioSessionInterruptionTypeEnded, LogIOSAudioSession, Log, TEXT("AudioSession interruption notification: Ended"));
+		UE_CLOGF(InterruptionType == AVAudioSessionInterruptionTypeBegan, LogIOSAudioSession, Log, "AudioSession interruption notification: Began");
+		UE_CLOGF(InterruptionType == AVAudioSessionInterruptionTypeEnded, LogIOSAudioSession, Log, "AudioSession interruption notification: Ended");
 
 		[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 		{
@@ -639,7 +647,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 
 	[[NSNotificationCenter defaultCenter] addObserverForName:AVAudioSessionRouteChangeNotification object : nil queue : nil usingBlock : ^ (NSNotification *notification)
 	{
-		UE_LOG(LogIOSAudioSession, Log, TEXT("AVAudioSessionRouteChange: UserInfo: [%s] CurrentRoute: [%s]"), *FString([[notification userInfo]description]), *FString([[[AVAudioSession sharedInstance] currentRoute] description]));
+		UE_LOGF(LogIOSAudioSession, Log, "AVAudioSessionRouteChange: UserInfo: [%ls] CurrentRoute: [%ls]", *FString([[notification userInfo]description]), *FString([[[AVAudioSession sharedInstance] currentRoute] description]));
 
 		NSUInteger RouteChangeReason = [[[notification userInfo] objectForKey:AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue];
 		[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
@@ -737,7 +745,13 @@ static IOSAppDelegate* CachedDelegate = nil;
 
 			if ([self IsFeatureActive:EAudioFeature::BluetoothMicrophone])
 			{
+				// iOS sdk 26 deprecated AVAudioSessionCategoryOptionAllowBluetooth in favor of AVAudioSessionCategoryOptionAllowBluetoothHFP
+				// but AVAudioSessionCategoryOptionAllowBluetoothHFP is not present in sdk 16 despite what the docs/header say
+#if (defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_26_0) || PLATFORM_VISIONOS
+				Options |= AVAudioSessionCategoryOptionAllowBluetoothHFP;
+#else
 				Options |= AVAudioSessionCategoryOptionAllowBluetooth;
+#endif
 			}
 #endif
 
@@ -762,7 +776,13 @@ static IOSAppDelegate* CachedDelegate = nil;
 #if !PLATFORM_TVOS
 			if ([self IsFeatureActive:EAudioFeature::BluetoothMicrophone])
 			{
+				// iOS sdk 26 deprecated AVAudioSessionCategoryOptionAllowBluetooth in favor of AVAudioSessionCategoryOptionAllowBluetoothHFP
+				// but AVAudioSessionCategoryOptionAllowBluetoothHFP is not present in sdk 16 despite what the docs/header say
+#if (defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_26_0) || PLATFORM_VISIONOS
+				Options |= AVAudioSessionCategoryOptionAllowBluetoothHFP;
+#else
 				Options |= AVAudioSessionCategoryOptionAllowBluetooth;
+#endif
 			}
 #endif
 		}
@@ -785,12 +805,12 @@ static IOSAppDelegate* CachedDelegate = nil;
 		[[[AVAudioSession sharedInstance] mode] compare:Mode] != NSOrderedSame ||
 		[[AVAudioSession sharedInstance] categoryOptions] != TestOptions)
 	{
-		UE_LOG(LogIOSAudioSession, Log, TEXT("Setting AVAudioSession category to Category:%s Mode:%s Options:%x"), *FString(Category), *FString(Mode), Options);
+		UE_LOGF(LogIOSAudioSession, Log, "Setting AVAudioSession category to Category:%ls Mode:%ls Options:%llx", *FString(Category), *FString(Mode), Options);
 
 		[[AVAudioSession sharedInstance] setCategory:Category mode:Mode options:Options error:&ActiveError];
 		if (ActiveError)
 		{
-			UE_LOG(LogIOSAudioSession, Error, TEXT("Failed to set AVAudioSession category to Category:%s (current %s) Mode:%s (current %s) Options:%x (current %x)! [Error = %s]."), 
+			UE_LOGF(LogIOSAudioSession, Error, "Failed to set AVAudioSession category to Category:%ls (current %ls) Mode:%ls (current %ls) Options:%llx (current %llx)! [Error = %ls].", 
 				   *FString(Category), *FString([[AVAudioSession sharedInstance] category]), 
 				   *FString(Mode), *FString([[AVAudioSession sharedInstance] mode]), 
 				   Options, [[AVAudioSession sharedInstance] categoryOptions] & ~AVAudioSessionCategoryOptionMixWithOthers, 
@@ -798,13 +818,16 @@ static IOSAppDelegate* CachedDelegate = nil;
 		}
 	}
 	
+	const bool bAllowHapticsDuringRecording = [self IsFeatureActive:EAudioFeature::AllowHapticsAndSystemSoundsDuringRecording];
+	[[AVAudioSession sharedInstance] setAllowHapticsAndSystemSoundsDuringRecording:bAllowHapticsDuringRecording error:nil];
+	
 	// set the AVAudioSession active if necessary
 	if (bActive)
 	{
 		[[AVAudioSession sharedInstance] setActive:bActive error:&ActiveError];
 		if (ActiveError)
 		{
-			UE_LOG(LogIOSAudioSession, Error, TEXT("Failed to set audio session to active = %d [Error = %s]"), bActive, *FString([ActiveError description]));
+			UE_LOGF(LogIOSAudioSession, Error, "Failed to set audio session to active = %d [Error = %ls]", bActive, *FString([ActiveError description]));
 		}
 	}
 }
@@ -817,13 +840,63 @@ static IOSAppDelegate* CachedDelegate = nil;
 
 -(bool)HasRecordPermission
 {
-#if PLATFORM_TVOS || PLATFORM_VISIONOS
+#if PLATFORM_TVOS
 	// TVOS does not have sound recording capabilities.
 	return false;
 #elif (defined(__IPHONE_17_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_17_0)
     return [[AVAudioApplication sharedInstance] recordPermission] == AVAudioApplicationRecordPermissionGranted;
 #else
     return [[AVAudioSession sharedInstance] recordPermission] == AVAudioSessionRecordPermissionGranted;
+#endif
+}
+
+-(void)RequestRecordPermission:(TFunction<void(bool)>)OnComplete
+{
+#if PLATFORM_TVOS
+	// TVOS does not have sound recording capabilities.
+	return;
+#elif (defined(__IPHONE_17_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_17_0)
+	[AVAudioApplication requestRecordPermissionWithCompletionHandler:^(BOOL bGranted)
+	{
+		OnComplete(bGranted);
+	}];
+#else
+	[[AVAudioSession sharedInstance] requestRecordPermission:^(BOOL bGranted)
+	{
+		OnComplete(bGranted);
+	}];
+#endif
+}
+
+-(FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus)GetMicrophonePermissionStatus
+{
+#if PLATFORM_TVOS
+	// TVOS does not have sound recording capabilities.
+	return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::Denied;
+#elif (defined(__IPHONE_17_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_17_0)
+	switch ([[AVAudioApplication sharedInstance] recordPermission])
+	{
+	case AVAudioApplicationRecordPermissionUndetermined:
+		return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::NotDetermined;
+	case AVAudioApplicationRecordPermissionDenied:
+		return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::Denied;
+	case AVAudioApplicationRecordPermissionGranted:
+		return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::Granted;
+	default:
+		return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::Unknown;
+	}
+#else
+	switch ([[AVAudioSession sharedInstance] recordPermission])
+	{
+	case AVAudioSessionRecordPermissionUndetermined:
+		return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::NotDetermined;
+	case AVAudioSessionRecordPermissionDenied:
+		return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::Denied;
+	case AVAudioSessionRecordPermissionGranted:
+		return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::Granted;
+	default:
+		return FIOSPlatformMisc::EIOSAuthMicrophonePermissionStatus::Unknown;
+	}
 #endif
 }
 
@@ -868,7 +941,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 	{
 		if (GEnabledAudioFeatures[static_cast<uint8>(Feature)] == 0)
 		{
-			UE_LOG(LogIOSAudioSession, Warning, TEXT("Attempted to disable audio feature that is already disabled"));
+			UE_LOGF(LogIOSAudioSession, Warning, "Attempted to disable audio feature that is already disabled");
 		}
 		else
 		{
@@ -1134,7 +1207,11 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	self.PeakMemoryTimer = [NSTimer scheduledTimerWithTimeInterval:0.1f target:self selector:@selector(RecordPeakMemory) userInfo:nil repeats:YES];
 
 #if !BUILD_EMBEDDED_APP
-    
+#if !UE_IOS_SCENE_LIFECYCLE
+    // Legacy UIApplicationDelegate path: the app delegate owns the window and starts the game
+    // thread here. In scene mode, IOSSceneDelegate.scene:willConnectToSession:options: takes
+    // over this work because the UIWindow must be initialized against a UIWindowScene.
+
 #if PLATFORM_VISIONOS
     CGRect MainFrame = CGRectMake(0, 0, 1000, 1000);
 #else
@@ -1164,8 +1241,8 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	[self StartGameThread];
 
 	self.CommandLineParseTimer = [NSTimer scheduledTimerWithTimeInterval:0.01f target:self selector:@selector(NoUrlCommandLine) userInfo:nil repeats:NO];
-
-#endif
+#endif // !UE_IOS_SCENE_LIFECYCLE
+#endif // !BUILD_EMBEDDED_APP
 	
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 	UNUserNotificationCenter *Center = [UNUserNotificationCenter currentNotificationCenter];
@@ -1241,7 +1318,7 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 }
 
 #if WITH_IOS_UNIVERSAL_LINKS
--(BOOL)application:(UIApplication*)application continueUserActivity:(NSUserActivity*)userActivity restorationHandler:(void(^)(NSArray<id<UIUserActivityRestoring>>* _Nullable)) restorationHandler 
+- (BOOL)handleContinueUserActivity:(NSUserActivity *)userActivity
 {
 	if ([userActivity.activityType isEqualToString:NSUserActivityTypeBrowsingWeb])
 	{
@@ -1250,6 +1327,13 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	}
 	return NO;
 }
+
+#if !UE_IOS_SCENE_LIFECYCLE
+-(BOOL)application:(UIApplication*)application continueUserActivity:(NSUserActivity*)userActivity restorationHandler:(void(^)(NSArray<id<UIUserActivityRestoring>>* _Nullable)) restorationHandler
+{
+	return [self handleContinueUserActivity:userActivity];
+}
+#endif
 #endif // WITH_IOS_UNIVERSAL_LINKS
 
 #if !PLATFORM_TVOS
@@ -1436,6 +1520,7 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	NSThread* GameThread = [[NSThread alloc] initWithTarget:self selector:@selector(MainAppThread:) object:self.launchOptions];
 	[GameThread setStackSize:GAME_THREAD_STACK_SIZE];
 	[GameThread start];
+	[GameThread setName:@"GameThread"];
 
 	// this can be slow (1/3 of a second!), so don't make the game thread stall loading for it
 	// check to see if we are using the network file system, if so, disable the idle timer
@@ -1475,12 +1560,16 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 
 	if(!self.bPlatformInit)
 	{
+#if IOS_ROTATION_DEBUG_LOGGING
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate ignoring call before bPlatformInit self.InterfaceOrientation=%d windowScene=%d device=%d\n"), self.InterfaceOrientation, (int)[self.Window.windowScene interfaceOrientation], (int)[UIDevice currentDevice].orientation);
+#endif
 		return;
 	}
 
+#if IOS_ROTATION_DEBUG_LOGGING
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate self.InterfaceOrientation=%d windowScene=%d device=%d\n"), self.InterfaceOrientation, (int)[self.Window.windowScene interfaceOrientation], (int)[UIDevice currentDevice].orientation);
-	
+#endif
+
 	UIInterfaceOrientationMask PotentialMask;
 	UIInterfaceOrientation NewOrientation = self.InterfaceOrientation;
 	bool bForceUpdate = false;
@@ -1496,7 +1585,9 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 		PotentialMask = [IOSAppDelegate GetMaskFromUIInterfaceOrientation: PotentialOrientation];
 		if (PotentialOrientation != UIInterfaceOrientationUnknown && (PotentialMask & AllowedMask) != 0)
 		{
+#if IOS_ROTATION_DEBUG_LOGGING
 			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: using device orientation\n"));
+#endif
 			NewOrientation = PotentialOrientation;
 		}
 		else
@@ -1507,7 +1598,9 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 			if ((PotentialMask & AllowedMask) != 0)
 			{
 				NewOrientation = PotentialOrientation;
+#if IOS_ROTATION_DEBUG_LOGGING
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: using windowScene interfaceOrientation\n"));
+#endif
 			}
 			else
 			{			
@@ -1549,7 +1642,9 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 					NewOrientation = UIInterfaceOrientationPortraitUpsideDown;
 					PotentialMask = UIInterfaceOrientationMaskPortraitUpsideDown;
 				}
+#if IOS_ROTATION_DEBUG_LOGGING
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: using first allowed orientation %d mask %d (AllowedMask was %d)\n"), NewOrientation, PotentialMask, AllowedMask);
+#endif
 			}
 		}
 	}
@@ -1562,21 +1657,25 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	{
 		static int32 Count=0;
 		int LocalCount = ++Count;
+#if IOS_ROTATION_DEBUG_LOGGING
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: rotating to new orientation %d, count %d\n"), (int32)NewOrientation, LocalCount);
+#endif
 
 		self.InterfaceOrientation = NewOrientation;
 		FIOSApplication* Application = self.IOSApplication;
 		
 		FFunctionGraphTask::CreateAndDispatchWhenReady([NewOrientation, Application, LocalCount]()
 		{
+#if IOS_ROTATION_DEBUG_LOGGING
 			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: calling OrientationChanged(%d) from GT, count %d"), (int32)NewOrientation, LocalCount);
+#endif
 			Application->OrientationChanged(NewOrientation);
 		}, TStatId(), NULL, ENamedThreads::GameThread);
 	}
 #endif
 }
 
-- (BOOL)application:(UIApplication *)application openURL:(NSURL *)url sourceApplication:(NSString *)sourceApplication annotation:(id)annotation
+- (BOOL)handleOpenURL:(NSURL *)url sourceApplication:(NSString *)sourceApplication annotation:(id)annotation
 {
 #if !NO_LOGGING
 	NSLog(@"%s", "IOSAppDelegate openURL\n");
@@ -1603,7 +1702,9 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 		[self.CommandLineParseTimer invalidate];
 		self.CommandLineParseTimer = nil;
 	}
-	
+
+	UIApplication* application = [UIApplication sharedApplication];
+
 	//    Save openurl information before engine initialize.
 	//    When engine is done ready, running like previous. ( if OnOpenUrl is bound on game source. )
 	if (self.bEngineInit)
@@ -1628,8 +1729,14 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	return YES;
 }
 
-FCriticalSection RenderSuspend;
-- (void)applicationWillResignActive:(UIApplication *)application
+#if !UE_IOS_SCENE_LIFECYCLE
+- (BOOL)application:(UIApplication *)application openURL:(NSURL *)url sourceApplication:(NSString *)sourceApplication annotation:(id)annotation
+{
+	return [self handleOpenURL:url sourceApplication:sourceApplication annotation:annotation];
+}
+#endif
+
+- (void)handleWillResignActive
 {
     /*
 		Sent when the application is about to move from active to inactive
@@ -1658,11 +1765,11 @@ FCriticalSection RenderSuspend;
 			FPlatformProcess::Sleep(0.05f);
 			if(ResignTask->IsComplete())
 			{
-				UE_LOG(LogTemp, Display, TEXT("Task was completed before time."));
+				UE_LOGF(LogTemp, Display, "Task was completed before time.");
 				break;
 			}
 		}
-		UE_LOG(LogTemp, Display, TEXT("Done with entering background tasks time."));
+		UE_LOGF(LogTemp, Display, "Done with entering background tasks time.");
     }
     
 // fix for freeze on tvOS, moving to applicationDidEnterBackground. Not making the changes for iOS platforms as the bug does not happen and could bring some side effets.
@@ -1681,6 +1788,15 @@ FCriticalSection RenderSuspend;
 #else
     [self ToggleAudioSession:false];
 #endif
+	
+#if WITH_ENGINE
+	// Suspend all future rendering
+	FViewport::SetGameRenderingEnabled(false);
+#endif
+	
+#if !PLATFORM_TVOS
+	FAppEntry::Suspend(true);
+#endif
     
 #if WITH_ENGINE
 	if (FTaskGraphInterface::IsRunning() && self.bEngineInit)
@@ -1698,29 +1814,25 @@ FCriticalSection RenderSuspend;
 	}
 #endif
 	
-    RenderSuspend.TryLock();
-    if (FTaskGraphInterface::IsRunning())
-    {
-        if (self.bEngineInit)
-        {
-            FGraphEventRef ResignTask = FFunctionGraphTask::CreateAndDispatchWhenReady([]()
-            {
-                FScopeLock ScopeLock(&RenderSuspend);
-            }, TStatId(), NULL, ENamedThreads::GameThread);
-        }
-        else
-        {
-            FGraphEventRef ResignTask = FFunctionGraphTask::CreateAndDispatchWhenReady([]()
-            {
-                FScopeLock ScopeLock(&RenderSuspend);
-            }, TStatId(), NULL, ENamedThreads::ActualRenderingThread);
-        }
-    }
+	__block UIBackgroundTaskIdentifier BackgroundTaskId = UIBackgroundTaskInvalid;	
+	BackgroundTaskId = [[UIApplication sharedApplication] beginBackgroundTaskWithExpirationHandler:^{
+		UE_LOGF(LogIOS, Warning, "Background task expired before completing FIOSCoreDelegates::OnWillResignActive broadcast");
+		[[UIApplication sharedApplication] endBackgroundTask: BackgroundTaskId];
+	}];
 	
 	FIOSCoreDelegates::OnWillResignActive.Broadcast();
+	
+	[[UIApplication sharedApplication] endBackgroundTask: BackgroundTaskId];
 }
 
-- (void)applicationDidEnterBackground:(UIApplication *)application
+#if !UE_IOS_SCENE_LIFECYCLE
+- (void)applicationWillResignActive:(UIApplication *)application
+{
+	[self handleWillResignActive];
+}
+#endif
+
+- (void)handleDidEnterBackground
 {
 	/*
 	 Use this method to release shared resources, save user data, invalidate
@@ -1737,14 +1849,16 @@ FCriticalSection RenderSuspend;
 #endif
 
     self.bAudioActive = false;
-    FAppEntry::Suspend(true);
+#if PLATFORM_TVOS
+	FAppEntry::Suspend(true);
+#endif
 	FBackgroundURLSessionHandler::HandleDidEnterBackground();
 
 	FEmbeddedCommunication::KeepAwake(TEXT("Background"), false);
 
 	__block UIBackgroundTaskIdentifier BackgroundTaskId = UIBackgroundTaskInvalid;	
 	BackgroundTaskId = [[UIApplication sharedApplication] beginBackgroundTaskWithExpirationHandler:^{
-		UE_LOG(LogIOS, Warning, TEXT("Background task expired before completing FCoreDelegates::ApplicationWillEnterBackgroundDelegate broadcast"));
+		UE_LOGF(LogIOS, Warning, "Background task expired before completing FCoreDelegates::ApplicationWillEnterBackgroundDelegate broadcast");
         [[UIApplication sharedApplication] endBackgroundTask: BackgroundTaskId];
     }];
 	
@@ -1761,7 +1875,14 @@ FCriticalSection RenderSuspend;
 	}];
 }
 
-- (void)applicationWillEnterForeground:(UIApplication *)application
+#if !UE_IOS_SCENE_LIFECYCLE
+- (void)applicationDidEnterBackground:(UIApplication *)application
+{
+	[self handleDidEnterBackground];
+}
+#endif
+
+- (void)handleWillEnterForeground
 {
 	FBackgroundURLSessionHandler::HandleWillEnterForeground();
 	FEmbeddedCommunication::KeepAwake(TEXT("Background"), false);
@@ -1781,8 +1902,15 @@ FCriticalSection RenderSuspend;
 	}];
 }
 
+#if !UE_IOS_SCENE_LIFECYCLE
+- (void)applicationWillEnterForeground:(UIApplication *)application
+{
+	[self handleWillEnterForeground];
+}
+#endif
+
 extern double GCStartTime;
-- (void)applicationDidBecomeActive:(UIApplication *)application
+- (void)handleDidBecomeActive
 {
 #if !UE_BUILD_SHIPPING
 	if (FParse::Param(FCommandLine::Get(), TEXT("metalshadervalidation")))
@@ -1806,7 +1934,12 @@ extern double GCStartTime;
 	/*
 	 Restart any tasks that were paused (or not yet started) while the application was inactive. If the application was previously in the background, optionally refresh the user interface.
 	 */
-	RenderSuspend.Unlock();
+	
+#if WITH_ENGINE
+	// Resume Rendering
+	FViewport::SetGameRenderingEnabled(true);
+#endif
+	
 	[self ToggleSuspend : false];
     [self ToggleAudioSession:true];
 	FAppEntry::RestartAudio();
@@ -1837,6 +1970,13 @@ extern double GCStartTime;
 		}
     }
 }
+
+#if !UE_IOS_SCENE_LIFECYCLE
+- (void)applicationDidBecomeActive:(UIApplication *)application
+{
+	[self handleDidBecomeActive];
+}
+#endif
 
 - (void)applicationWillTerminate:(UIApplication *)application
 {
@@ -1901,11 +2041,11 @@ extern double GCStartTime;
 }
 #endif
 
-#if !PLATFORM_TVOS && NOTIFICATIONS_ENABLED
+#if !PLATFORM_TVOS
 
 -(void)application:(UIApplication *)application didReceiveRemoteNotification:(NSDictionary *)userInfo fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler
 {
-	UE_LOG(LogTemp, Display, TEXT("Received RemoteNotification"));
+	UE_LOGF(LogTemp, Display, "Received RemoteNotification");
 	completionHandler(UIBackgroundFetchResultNoData);
 }
 
@@ -1927,7 +2067,7 @@ extern double GCStartTime;
 		[token appendFormat : @"%02.2hhX", data[i]];
 	}
 
-	UE_LOG(LogTemp, Display, TEXT("Device Token: %s"), *FString(token));
+	UE_LOGF(LogTemp, Display, "Device Token: %ls", *FString(token));
 
     FFunctionGraphTask::CreateAndDispatchWhenReady([Token]()
     {
@@ -1939,7 +2079,7 @@ extern double GCStartTime;
 {
 	FString errorDescription([error description]);
 	
-	UE_LOG(LogTemp, Warning, TEXT("FAILED to register for remote notificaiton: %s"), *errorDescription);
+	UE_LOGF(LogTemp, Warning, "FAILED to register for remote notificaiton: %ls", *errorDescription);
     FFunctionGraphTask::CreateAndDispatchWhenReady([errorDescription]()
     {
 		FCoreDelegates::ApplicationFailedToRegisterForRemoteNotificationsDelegate.Broadcast(errorDescription);
@@ -1955,11 +2095,11 @@ extern double GCStartTime;
 	switch(Orientation)
 	{
 		default:
-		case UIInterfaceOrientationUnknown : return EDeviceScreenOrientation::Unknown; break;
-		case UIInterfaceOrientationPortrait : return EDeviceScreenOrientation::Portrait; break;
-		case UIInterfaceOrientationPortraitUpsideDown : return EDeviceScreenOrientation::PortraitUpsideDown; break;
-		case UIInterfaceOrientationLandscapeLeft : return EDeviceScreenOrientation::LandscapeLeft; break;
-		case UIInterfaceOrientationLandscapeRight : return EDeviceScreenOrientation::LandscapeRight; break;
+		case UIInterfaceOrientationUnknown : return EDeviceScreenOrientation::Unknown;
+		case UIInterfaceOrientationPortrait : return EDeviceScreenOrientation::Portrait;
+		case UIInterfaceOrientationPortraitUpsideDown : return EDeviceScreenOrientation::PortraitUpsideDown;
+		case UIInterfaceOrientationLandscapeLeft : return EDeviceScreenOrientation::LandscapeLeft;
+		case UIInterfaceOrientationLandscapeRight : return EDeviceScreenOrientation::LandscapeRight;
 	}
 }
 
@@ -1968,13 +2108,13 @@ extern double GCStartTime;
 	switch(Orientation)
 	{
 		default:
-		case UIDeviceOrientationUnknown : return UIInterfaceOrientationUnknown; break;
-		case UIDeviceOrientationPortrait : return UIInterfaceOrientationPortrait; break;
-		case UIDeviceOrientationPortraitUpsideDown : return UIInterfaceOrientationPortraitUpsideDown; break;
+		case UIDeviceOrientationUnknown : return UIInterfaceOrientationUnknown;
+		case UIDeviceOrientationPortrait : return UIInterfaceOrientationPortrait;
+		case UIDeviceOrientationPortraitUpsideDown : return UIInterfaceOrientationPortraitUpsideDown;
 		// Note UIDeviceOrientation and UIInterfaceOrientation have have lansdcape left and right switched
 		// https://developer.apple.com/documentation/uikit/uiinterfaceorientation
-		case UIDeviceOrientationLandscapeLeft : return UIInterfaceOrientationLandscapeRight; break;
-		case UIDeviceOrientationLandscapeRight : return UIInterfaceOrientationLandscapeLeft; break;
+		case UIDeviceOrientationLandscapeLeft : return UIInterfaceOrientationLandscapeRight;
+		case UIDeviceOrientationLandscapeRight : return UIInterfaceOrientationLandscapeLeft;
 	}
 }
 
@@ -1983,11 +2123,11 @@ extern double GCStartTime;
 	switch(Orientation)
 	{
 		default:
-		case UIInterfaceOrientationUnknown : return UIInterfaceOrientationMaskAll; break;
-		case UIInterfaceOrientationPortrait : return UIInterfaceOrientationMaskPortrait; break;
-		case UIInterfaceOrientationPortraitUpsideDown : return UIInterfaceOrientationMaskPortraitUpsideDown; break;
-		case UIInterfaceOrientationLandscapeLeft : return UIInterfaceOrientationMaskLandscapeLeft; break;
-		case UIInterfaceOrientationLandscapeRight : return UIInterfaceOrientationMaskLandscapeRight; break;
+		case UIInterfaceOrientationUnknown : return UIInterfaceOrientationMaskAll;
+		case UIInterfaceOrientationPortrait : return UIInterfaceOrientationMaskPortrait;
+		case UIInterfaceOrientationPortraitUpsideDown : return UIInterfaceOrientationMaskPortraitUpsideDown;
+		case UIInterfaceOrientationLandscapeLeft : return UIInterfaceOrientationMaskLandscapeLeft;
+		case UIInterfaceOrientationLandscapeRight : return UIInterfaceOrientationMaskLandscapeRight;
 	}
 }
 
@@ -1996,11 +2136,11 @@ extern double GCStartTime;
 	switch(Orientation)
 	{
 		default:
-		case EDeviceScreenOrientation::Unknown : return UIInterfaceOrientationMaskAll; break;
-		case EDeviceScreenOrientation::Portrait : return UIInterfaceOrientationMaskPortrait; break;
-		case EDeviceScreenOrientation::PortraitUpsideDown : return UIInterfaceOrientationMaskPortraitUpsideDown; break;
-		case EDeviceScreenOrientation::LandscapeLeft : return UIInterfaceOrientationMaskLandscapeLeft; break;
-		case EDeviceScreenOrientation::LandscapeRight : return UIInterfaceOrientationMaskLandscapeRight; break;
+		case EDeviceScreenOrientation::Unknown : return UIInterfaceOrientationMaskAll;
+		case EDeviceScreenOrientation::Portrait : return UIInterfaceOrientationMaskPortrait;
+		case EDeviceScreenOrientation::PortraitUpsideDown : return UIInterfaceOrientationMaskPortraitUpsideDown;
+		case EDeviceScreenOrientation::LandscapeLeft : return UIInterfaceOrientationMaskLandscapeLeft;
+		case EDeviceScreenOrientation::LandscapeRight : return UIInterfaceOrientationMaskLandscapeRight;
 	}
 }
 
@@ -2033,7 +2173,7 @@ static bool HandleReceivedNotification(UNNotification* notification)
 		if(NotificationType != nullptr)
 		{
 			FString LocalOrRemote(NotificationType);
-			if(LocalOrRemote == FString(TEXT("Local")))
+			if(LocalOrRemote == FString("Local"))
 			{
 				IsLocal = true;
 			}
@@ -2268,7 +2408,7 @@ CORE_API bool IOSShowDashboardUI()
     self.BatteryLevel = ((int)([Device batteryLevel] * 100));
 	[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 	{
-		UE_LOG(LogIOS, Display, TEXT("Battery Level Changed: %d"), self.BatteryLevel);
+		UE_LOGF(LogIOS, Display, "Battery Level Changed: %d", self.BatteryLevel);
 		return true;
 	}];
 #endif
@@ -2282,7 +2422,7 @@ CORE_API bool IOSShowDashboardUI()
     self.bBatteryState = State == UIDeviceBatteryStateUnplugged || State == UIDeviceBatteryStateUnknown;
 	[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 	{
-		UE_LOG(LogIOS, Display, TEXT("Battery State Changed: %d"), self.bBatteryState);
+		UE_LOGF(LogIOS, Display, "Battery State Changed: %d", self.bBatteryState);
 		return true;
 	}];
 #endif
@@ -2293,7 +2433,7 @@ CORE_API bool IOSShowDashboardUI()
 #if !PLATFORM_TVOS
     // send game callback with new temperature severity
     FCoreDelegates::ETemperatureSeverity Severity;
-    FString Level = TEXT("Unknown");
+    FString Level = "Unknown";
     self.ThermalState = [[NSProcessInfo processInfo] thermalState];
     switch (self.ThermalState)
     {
@@ -2305,7 +2445,7 @@ CORE_API bool IOSShowDashboardUI()
     
     [FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
      {
-        UE_LOG(LogIOS, Display, TEXT("Temperature Changed: %s"), *Level);
+        UE_LOGF(LogIOS, Display, "Temperature Changed: %ls", *Level);
         FCoreDelegates::OnTemperatureChange.Broadcast(Severity);
         return true;
     }];
@@ -2318,7 +2458,7 @@ CORE_API bool IOSShowDashboardUI()
     [FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
      {
         bool bInLowPowerMode = [[NSProcessInfo processInfo] isLowPowerModeEnabled];
-        UE_LOG(LogIOS, Display, TEXT("Low Power Mode Changed: %d"), bInLowPowerMode);
+        UE_LOGF(LogIOS, Display, "Low Power Mode Changed: %d", bInLowPowerMode);
         FCoreDelegates::OnLowPowerMode.Broadcast(bInLowPowerMode);
         return true;
     }];
@@ -2376,7 +2516,7 @@ CORE_API bool IOSShowDashboardUI()
 	}
 	else
 	{
-		UE_LOG(LogIOS, Warning, TEXT("Failed to deliver notification after retrying for 10 seconds."));
+		UE_LOGF(LogIOS, Warning, "Failed to deliver notification after retrying for 10 seconds.");
 
 	}
 }

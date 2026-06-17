@@ -16,6 +16,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		static readonly byte[] s_precedence;
 
+#pragma warning disable CA1810 // Initialize reference type static fields inline
 		/// <summary>
 		/// Static constructor. Initializes the Precedence table.
 		/// </summary>
@@ -41,6 +42,7 @@ namespace UnrealBuildTool
 			s_precedence[(int)TokenType.LogicalAnd] = 2;
 			s_precedence[(int)TokenType.LogicalOr] = 1;
 		}
+#pragma warning restore CA1810
 
 		/// <summary>
 		/// Evaluate a preprocessor expression

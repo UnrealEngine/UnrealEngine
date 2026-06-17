@@ -12,13 +12,6 @@ UPaperSpriterImportData::UPaperSpriterImportData(const FObjectInitializer& Objec
 
 }
 
-void UPaperSpriterImportData::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UPaperSpriterImportData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	if (AssetImportData != nullptr)

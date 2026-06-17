@@ -14,6 +14,8 @@ public class SequencerAnimTools: ModuleRules
 				"Core",
                 "Slate",
                 "SlateCore",
+				"ControlRig",
+				"ControlRigEditor"
 			}
 		);
 			
@@ -22,6 +24,7 @@ public class SequencerAnimTools: ModuleRules
 			new string[]
 			{
 				"CoreUObject",
+				"Constraints",
 				"Engine",
 				"InputCore",
 				"UnrealEd",
@@ -37,9 +40,6 @@ public class SequencerAnimTools: ModuleRules
                 "Sequencer",
 				"LevelSequence",
 				"LevelSequenceEditor",
-
-				"ControlRig",
-				"ControlRigEditor"
 			}
         );
 	}

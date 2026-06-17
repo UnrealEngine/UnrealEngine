@@ -116,7 +116,7 @@ TArray<UFunction*> FInterchangeTestFunction::GetAvailableFunctions(const UClass*
 						Functions.Add(Function);
 					}
 				},
-				false
+				EGetObjectsFlags::None
 			);
 		}
 	}

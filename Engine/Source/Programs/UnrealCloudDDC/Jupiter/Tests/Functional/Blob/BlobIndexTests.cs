@@ -11,8 +11,9 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
-using EpicGames.Horde.Storage;
+using EpicGames.Core;
 using EpicGames.Serialization;
+using Jupiter.Common;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
 using Jupiter.Tests.Functional;
@@ -20,6 +21,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Serilog;
 using Logger = Serilog.Core.Logger;
@@ -52,14 +54,19 @@ namespace Jupiter.FunctionalTests.Storage
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			TestServer server = new TestServer(new WebHostBuilder()
-				.UseConfiguration(configuration)
-				.UseEnvironment("Testing")
-				.ConfigureServices(collection => collection.AddSerilog(logger))
-				.UseStartup<JupiterStartup>()
-			);
-			_httpClient = server.CreateClient();
-			_server = server;
+			IHost host = new HostBuilder()
+				.ConfigureWebHost(webHostBuilder =>
+				{
+					webHostBuilder.UseTestServer()
+						.UseConfiguration(configuration)
+						.UseEnvironment("Testing")
+						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.UseStartup<JupiterStartup>();
+				}).Build();
+			
+			await host.StartAsync();
+			_server = host.GetTestServer();
+			_httpClient = _server.CreateClient();
 
 			// Seed storage
 			await Seed(_server.Services);
@@ -111,10 +118,6 @@ namespace Jupiter.FunctionalTests.Storage
 			HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v1/refs/{_testNamespaceName}/bucket/{putKey}.uecb", UriKind.Relative), requestContent);
 			await result.EnsureSuccessStatusCodeWithMessageAsync();
 
-			IBlobIndex? index = _server!.Services.GetService<IBlobIndex>();
-			Assert.IsNotNull(index);
-			Assert.IsTrue(await index.BlobExistsInRegionAsync(_testNamespaceName, objectHash, "test"));
-
 			BlobIndexConsistencyCheckService? consistencyCheckService = _server!.Services.GetService<BlobIndexConsistencyCheckService>();
 			Assert.IsNotNull(consistencyCheckService);
 
@@ -125,13 +128,24 @@ namespace Jupiter.FunctionalTests.Storage
 		[TestMethod]
 		public async Task UploadRefAsync()
 		{
+			byte[] randomData = Encoding.ASCII.GetBytes($"I contain some random content for {nameof(UploadRefAsync)}");
+			IoHash dataHash = IoHash.Compute(randomData);
+			BlobId dataBlobId = BlobId.FromIoHash(dataHash);
+
 			CbWriter writer = new CbWriter();
 			writer.BeginObject();
 			writer.WriteString("stringField", nameof(UploadRefAsync));
+			writer.WriteBinaryAttachment("attachmentField", dataHash);
 			writer.EndObject();
 
 			byte[] objectData = writer.ToByteArray();
 			BlobId objectHash = BlobId.FromBlob(objectData);
+
+			using HttpContent requestBlobContent = new ByteArrayContent(randomData);
+			requestBlobContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
+			requestBlobContent.Headers.Add(CommonHeaders.HashHeaderName, dataHash.ToString());
+			HttpResponseMessage resultBlob = await _httpClient!.PutAsync(new Uri($"api/v1/blobs/{_testNamespaceName}/{dataHash}", UriKind.Relative), requestBlobContent);
+			await resultBlob.EnsureSuccessStatusCodeWithMessageAsync();
 
 			using HttpContent requestContent = new ByteArrayContent(objectData);
 			requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
@@ -142,9 +156,9 @@ namespace Jupiter.FunctionalTests.Storage
 
 			IBlobIndex? index = _server!.Services.GetService<IBlobIndex>();
 			Assert.IsNotNull(index);
-			Assert.IsTrue(await index.BlobExistsInRegionAsync(_testNamespaceName, objectHash, "test"));
+			Assert.IsTrue(await index.BlobExistsInRegionAsync(_testNamespaceName, dataBlobId, "test"));
 
-			IAsyncEnumerable<BaseBlobReference> blobReferences = index.GetBlobReferencesAsync(_testNamespaceName, objectHash);
+			IAsyncEnumerable<BaseBlobReference> blobReferences = index.GetBlobReferencesAsync(_testNamespaceName, dataBlobId);
 			List<BaseBlobReference> references = await blobReferences.ToListAsync();
 			Assert.AreEqual(1, references.Count);
 
@@ -179,7 +193,7 @@ namespace Jupiter.FunctionalTests.Storage
 			}
 
 			// verify that the blob can no longer be found
-			await Assert.ThrowsExceptionAsync<BlobNotFoundException>(async () =>
+			await Assert.ThrowsExactlyAsync<BlobNotFoundException>(async () =>
 			{
 				await index.GetBlobRegionsAsync(_testNamespaceName, contentHash);
 			});

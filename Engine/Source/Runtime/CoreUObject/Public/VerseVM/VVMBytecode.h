@@ -10,6 +10,7 @@
 #include "VVMBytecodeOps.h"
 #include "VVMLocation.h"
 #include "VVMMarkStackVisitor.h"
+#include "VVMUniqueString.h"
 #include "VVMVerse.h"
 
 // NOTE: (yiliang.siew) Silence these warnings for now in the cases below.
@@ -51,6 +52,7 @@ inline bool IsBranch(EOpcode Opcode)
 		case EOpcode::ArrayIndexFastFail:
 		case EOpcode::TypeCastFastFail:
 		case EOpcode::QueryFastFail:
+		case EOpcode::CanFastAppendToArrayFastFail:
 		case EOpcode::CreateField:
 		case EOpcode::CreateFieldICValueObjectConstant:
 		case EOpcode::CreateFieldICValueObjectField:
@@ -58,7 +60,7 @@ inline bool IsBranch(EOpcode Opcode)
 		case EOpcode::CreateFieldICUObject:
 		case EOpcode::EndTask:
 		case EOpcode::Yield:
-		case EOpcode::BeginDefaultConstructor:
+		case EOpcode::JumpIfDefaultSubObject:
 			return true;
 		default:
 			return false;
@@ -72,6 +74,7 @@ inline bool IsTerminal(EOpcode Opcode)
 		case EOpcode::Err:
 		case EOpcode::ResumeUnwind:
 		case EOpcode::Return:
+		case EOpcode::ReturnTrailed:
 			return true;
 		default:
 			return false;
@@ -107,12 +110,13 @@ inline bool MightFallThrough(EOpcode Opcode)
 		case EOpcode::ArrayIndexFastFail:
 		case EOpcode::TypeCastFastFail:
 		case EOpcode::QueryFastFail:
+		case EOpcode::CanFastAppendToArrayFastFail:
 		case EOpcode::CreateField:
 		case EOpcode::CreateFieldICValueObjectConstant:
 		case EOpcode::CreateFieldICValueObjectField:
 		case EOpcode::CreateFieldICNativeStruct:
 		case EOpcode::CreateFieldICUObject:
-		case EOpcode::BeginDefaultConstructor:
+		case EOpcode::JumpIfDefaultSubObject:
 			return true;
 		default:
 			break;
@@ -231,6 +235,7 @@ struct FValueOperand
 
 	V_FORCEINLINE bool IsRegister() const { return Index < UNINITIALIZED; }
 	V_FORCEINLINE bool IsConstant() const { return UNINITIALIZED < Index; }
+	V_FORCEINLINE explicit operator bool() const { return Index != UNINITIALIZED; }
 
 	V_FORCEINLINE FRegisterIndex& AsRegister()
 	{

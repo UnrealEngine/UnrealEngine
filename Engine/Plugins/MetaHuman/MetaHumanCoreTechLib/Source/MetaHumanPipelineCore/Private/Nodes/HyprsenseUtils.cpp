@@ -92,7 +92,7 @@ namespace UE::MetaHuman::Pipeline
 		return Transform;
 	}
 
-	TArray<float> FHyprsenseUtils::WarpAffineBilinear(const uint8* InSrcImage, int32 InSrcWidth, int32 InSrcHeight, const Matrix23f& InTransform, int32 InTargetWidth, int32 InTargetHeight, bool bInIsDetector) const
+	TArray<float, TAlignedHeapAllocator<64>> FHyprsenseUtils::WarpAffineBilinear(const uint8* InSrcImage, int32 InSrcWidth, int32 InSrcHeight, const Matrix23f& InTransform, int32 InTargetWidth, int32 InTargetHeight, bool bInIsDetector) const
 	{
 		MHA_CPUPROFILER_EVENT_SCOPE(FHyprsenseUtils::WarpAffineBilinear);
 
@@ -101,7 +101,7 @@ namespace UE::MetaHuman::Pipeline
 		const int32 PixelSize = 4;
 		const int32 NumPixels = InTargetWidth * InTargetHeight;
 
-		TArray<float> ResizedNNInput;
+		TArray<float, TAlignedHeapAllocator<64>> ResizedNNInput;
 		ResizedNNInput.SetNum(NumPixels * 3);
 
 		float* ResizedNNInputGreen = &ResizedNNInput[NumPixels];
@@ -175,7 +175,7 @@ namespace UE::MetaHuman::Pipeline
 		return ResizedNNInput;
 	}
 
-	TArray<FHyprsenseUtils::Bbox> FHyprsenseUtils::HardNMS(const TArray<float>& InScores, const TArray<float>& InBoxes, float InIouThreshold, float InProbThreshold, int32 InTotalSize, int32 InTopK) const
+	TArray<FHyprsenseUtils::Bbox> FHyprsenseUtils::HardNMS(const TArray<float, TAlignedHeapAllocator<64>>& InScores, const TArray<float, TAlignedHeapAllocator<64>>& InBoxes, float InIouThreshold, float InProbThreshold, int32 InTotalSize, int32 InTopK) const
 	{
 		MHA_CPUPROFILER_EVENT_SCOPE(FHyprsenseUtils::HardNMS);
 

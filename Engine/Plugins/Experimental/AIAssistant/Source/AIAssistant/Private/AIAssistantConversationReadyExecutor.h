@@ -29,6 +29,9 @@ namespace UE::AIAssistant
 		// Notify the executor that the agent environment has been configured.
 		void NotifyAgentEnvironmentConfigured();
 
+		// Notify the executor that the agent environment is being reconfigured.
+		void NotifyAgentEnvironmentReconfiguring();
+
 		// Whether the agent environment has been configured.
 		bool IsAgentEnvironmentConfigured() const { return bConfiguredAgentEnvironment; }
 

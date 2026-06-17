@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Misc/Guid.h"
+#include "LightComponentId.h"
 #include "Components/SceneComponent.h"
 #include "LightComponentBase.generated.h"
 
@@ -245,6 +246,13 @@ class ULightComponentBase : public USceneComponent
 
 	/** Get the extent used when placing this component in the editor, used for 'pulling back' hit. */
 	ENGINE_API virtual FBoxSphereBounds GetPlacementExtent() const override;
+
+	const FLightComponentId& GetLightComponentId() const { return LightComponentId; }
+	TEnumAsByte<ECastRayTracedShadow::Type> GetCastRaytracedShadow() const { return CastShadows == 0 ? (TEnumAsByte<ECastRayTracedShadow::Type>) ECastRayTracedShadow::Disabled : CastRaytracedShadow; }
+
+private:
+	/** Runtime unique id used to identify a light component. */
+	FLightComponentId LightComponentId;
 };
 
 

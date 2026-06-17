@@ -67,7 +67,7 @@ public:
 		, MessageTopicBitflag(0)
 	{};
 
-	virtual ~INiagaraMessage() {};
+	virtual ~INiagaraMessage() = default;
 
 	virtual FText GenerateMessageText() const = 0;
 
@@ -201,7 +201,7 @@ class INiagaraMessageJob
 public:
 	virtual TSharedRef<const INiagaraMessage> GenerateNiagaraMessage() const = 0;
 
-	virtual ~INiagaraMessageJob() {};
+	virtual ~INiagaraMessageJob() = default;
 };
 
 class FNiagaraMessageJobCompileEvent : public INiagaraMessageJob

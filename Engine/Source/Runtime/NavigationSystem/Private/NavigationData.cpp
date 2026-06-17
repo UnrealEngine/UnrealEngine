@@ -183,6 +183,7 @@ ANavigationData::ANavigationData(const FObjectInitializer& ObjectInitializer)
 	, bCanBeMainNavData(true)
 	, bCanSpawnOnRebuild(true)
 	, RuntimeGeneration(ERuntimeGenerationType::LegacyGeneration) //TODO: set to a valid value once bRebuildAtRuntime_DEPRECATED is removed
+	, bRequiresInitialRebuild(false)
 	, DataVersion(NAVDATAVER_LATEST)
 	, FindPathImplementation(NULL)
 	, FindHierarchicalPathImplementation(NULL)
@@ -437,7 +438,7 @@ void ANavigationData::InstantiateAndRegisterRenderingComponent()
 		if (RenderingComp)
 		{
 			// rename the old rendering component out of the way
-			RenderingComp->Rename(NULL, NULL, REN_DontCreateRedirectors | REN_ForceGlobalUnique | REN_DoNotDirty | REN_NonTransactional);
+			RenderingComp->Rename(NULL, NULL, REN_DontCreateRedirectors | REN_ForceGlobalUnique | REN_DoNotDirty | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 		}
 
 		RenderingComp = ConstructRenderingComponent();
@@ -547,6 +548,21 @@ void ANavigationData::ApplyWorldOffset(const FVector& InOffset, bool bWorldShift
 	// do nothing, will be handled by NavigationSystem
 }
 
+void ANavigationData::DestroyActor()
+{
+	UWorld* World = GetWorld();
+	if (World && World->IsEditorWorld() && !World->IsPlayInEditor())
+	{
+		// Editor-aware destroy (notifies editor, handles actors)
+		World->EditorDestroyActor(this, /*bShouldModifyLevel*/true);
+	}
+	else if (World)
+	{
+		// Runtime destroy
+		Destroy(/*bNetForce*/false, /*bShouldModifyLevel*/false);
+	}
+}
+
 void ANavigationData::CleanUpAndMarkPendingKill()
 {
 	CleanUp();
@@ -589,9 +605,21 @@ void ANavigationData::ConditionalConstructGenerator()
 void ANavigationData::RebuildAll()
 {
 	const double LoadTime = FPlatformTime::Seconds();
+
 	LoadBeforeGeneratorRebuild();
 	FAssetCompilingManager::Get().FinishAllCompilation();
-	UE_LOG(LogNavigationDataBuild, Display, TEXT("   %s load time: %.2fs"), ANSI_TO_TCHAR(__FUNCTION__), (FPlatformTime::Seconds() - LoadTime));
+	
+	if (UWorld* World = GetWorld())
+	{
+		UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+		if (NavSys)
+		{
+			// This used to be in UNavigationSystemV1::RebuildAll but since we just loaded new assets it needs to be done here.
+			NavSys->FlushPendingOperations();
+		}
+	}
+	
+	UE_LOGF(LogNavigationDataBuild, Display, "   %ls load time: %.2fs", ANSI_TO_TCHAR(__FUNCTION__), (FPlatformTime::Seconds() - LoadTime));
 
 	PostLoadPreRebuild();
 	
@@ -628,6 +656,8 @@ void ANavigationData::CancelBuild()
 
 void ANavigationData::OnNavigationBoundsChanged()
 {
+	UE_LOGF(LogNavigation, Log, "%s %ls", __FUNCTION__, *GetNameSafe(this));
+	
 	// Create generator if it wasn't yet
 	if (NavDataGenerator.Get() == nullptr)
 	{
@@ -777,7 +807,7 @@ void ANavigationData::OnNavAreaAdded(const UClass* NavAreaClass, int32 AgentInde
 		{
 			SupportedAreas[i].AreaClass = NavAreaClass;
 			AreaClassToIdMap.Add(NavAreaClass, SupportedAreas[i].AreaID);
-			UE_VLOG_UELOG(this, LogNavigation, Verbose, TEXT("%s: updated area %s with ID %d"), *GetFullName(), *AreaClassName, SupportedAreas[i].AreaID);
+			UE_VLOG_UELOG(this, LogNavigation, VeryVerbose, TEXT("%s: updated area %s with ID %d"), *GetFullName(), *AreaClassName, SupportedAreas[i].AreaID);
 			return;
 		}
 	}
@@ -797,7 +827,7 @@ void ANavigationData::OnNavAreaAdded(const UClass* NavAreaClass, int32 AgentInde
 	SupportedAreas.Add(NewAgentData);
 	AreaClassToIdMap.Add(NavAreaClass, NewAgentData.AreaID);
 
-	UE_VLOG_UELOG(this, LogNavigation, Verbose, TEXT("%s registered area %s with ID %d"), *GetName(), *AreaClassName, NewAgentData.AreaID);
+	UE_VLOG_UELOG(this, LogNavigation, VeryVerbose, TEXT("  %s registered area %s with ID %d"), *GetPathName(), *AreaClassName, NewAgentData.AreaID);
 }
 
 void ANavigationData::OnNavAreaEvent(const UClass* NavAreaClass, ENavAreaEvent::Type Event)
@@ -938,7 +968,7 @@ uint32 ANavigationData::LogMemUsed() const
 	const uint32 MemUsed = IntCastChecked<uint32>(ActivePathsMemSize + SupportedAreas.GetAllocatedSize() +
 		QueryFilters.GetAllocatedSize() + AreaClassToIdMap.GetAllocatedSize());
 
-	UE_VLOG_UELOG(this, LogNavigation, Display, TEXT("%s: ANavigationData: %u\n    self: %d"), *GetName(), MemUsed, sizeof(ANavigationData));
+	UE_VLOG_UELOG(this, LogNavigation, Display, TEXT("%s: ANavigationData: %u\n    self: %zu"), *GetName(), MemUsed, sizeof(ANavigationData));
 
 	if (NavDataGenerator.IsValid())
 	{

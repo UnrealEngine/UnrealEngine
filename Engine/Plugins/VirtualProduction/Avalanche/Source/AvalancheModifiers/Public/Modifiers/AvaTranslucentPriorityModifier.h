@@ -118,6 +118,7 @@ protected:
 	//~ End IAvaSceneTreeUpdateModifierExtension
 
 	//~ Begin IAvaRenderStateUpdateExtension
+	virtual UE::ActorModifierCore::ERenderStateDirtyReason GetRenderStateDirtyEventTypes() const override;
 	virtual void OnRenderStateUpdated(AActor* InActor, UActorComponent* InComponent) override;
 	//~ End IAvaRenderStateUpdateExtension
 

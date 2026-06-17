@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaPlatform.h"
+#include "UbaDefinitions.h"
 #include "UbaProcessStats.h"
 #include <oodle2.h>
 
@@ -20,20 +21,29 @@
 #endif
 
 
+#define UBA_SUPPORT_CALLSTACKS 1 // TODO: should this be 0 for static linked linux target
+
+#if UBA_SUPPORT_CALLSTACKS
+#include "UbaAlgorithm.h"
+#include "UbaVector.h"
+#include "UbaString.h"
+#endif
+
+
 namespace uba
 {
-	KernelStats g_kernelStatsInternal;
+	extern KernelStats& g_kernelStats;
 	thread_local KernelStats* t_kernelStats;
 
 	KernelStats& KernelStats::GetCurrent()
 	{
 		KernelStats* stats = t_kernelStats;
-		return stats ? *stats : g_kernelStatsInternal;
+		return stats ? *stats : g_kernelStats;
 	}
 
 	KernelStats& KernelStats::GetGlobal()
 	{
-		return g_kernelStatsInternal;
+		return g_kernelStats;
 	}
 
 	KernelStatsScope::KernelStatsScope(KernelStats& s) : stats(s)
@@ -85,6 +95,20 @@ namespace uba
 	bool IsRunningWine()
 	{
 		return GetWineVersion() != nullptr;
+	}
+
+	bool IsRunningDarling()
+	{
+		#if PLATFORM_MAC
+		static bool isDarling = []()
+		{
+			struct stat attr;
+			return stat("/Library/Developer/DarlingCLT", &attr) == 0 && S_ISDIR(attr.st_mode);
+		}();
+		return isDarling;
+		#else
+		return false;
+		#endif
 	}
 
 	bool IsRunningArm()
@@ -185,7 +209,11 @@ namespace uba
 			return false;
 		u32 bufferLen = TStrlen(buffer) - 1;
 		buffer[bufferLen] = 0;
-		outPretty.Append(TCV("MacOS-")).Append(buffer, bufferLen);
+		if (IsRunningDarling())
+			outPretty.Append(TCV("Linux/Darling-"));
+		else
+			outPretty.Append(TCV("MacOS-"));
+		outPretty.Append(buffer, bufferLen);
 
 		u32 majorVersion = 0;
 		u32 minorVersion = 0;
@@ -254,7 +282,7 @@ namespace uba
 	UBA_NOINLINE u32 GetCallstack(void** outCallstack, u32 callstackCapacity, u32 skipCallstack, void* contextPtr)
 	{
 #if PLATFORM_WINDOWS
-		constexpr int MaxDepth = 16;// 62;
+		constexpr int MaxDepth = 24;// 62;
 		void* callers[MaxDepth] = {0};
 		u32 count = 0;//RtlCaptureStackBackTrace(0, MaxDepth, callers, NULL); // For some reason this does not work on wine
 		if (!count)
@@ -327,26 +355,43 @@ namespace uba
 
 	bool WriteCallstackInfo(BinaryWriter& out, void** callstack, u32 callstackCount)
 	{
+#if UBA_SUPPORT_CALLSTACKS
 #if PLATFORM_WINDOWS
 		out.WriteBool(IsRunningWine());
 
-		struct ModuleRec { u64 start; u64 size; HMODULE handle; u32 index; };
-		Map<u64, ModuleRec> moduleEndAddresses;
+		// Each record's `end` field is the map key — kept sorted by `end`
+		// so LowerBound(addr) finds the first module whose end > addr.
+		struct ModuleRec { u64 end; u64 start; u64 size; HMODULE handle; u32 index; };
+		Vector<ModuleRec> moduleEndAddresses;
 
-		HMODULE loadedModules[512];
+		Vector<HMODULE> loadedModules(128);
 		DWORD needed = 0;
-		if (EnumProcessModules(GetCurrentProcess(), loadedModules, sizeof(loadedModules), &needed))
+		bool success = EnumProcessModules(GetCurrentProcess(), loadedModules.data(), u32(loadedModules.size()*sizeof(HMODULE)), &needed);
+		if (success && needed > loadedModules.size()*sizeof(HMODULE))
 		{
-			for (u32 i = 0, e = needed / sizeof(HMODULE); i != e; ++i)
+			loadedModules.resize(needed/sizeof(HMODULE));
+			success = EnumProcessModules(GetCurrentProcess(), loadedModules.data(), u32(loadedModules.size()*sizeof(HMODULE)), &needed);
+			if (needed > loadedModules.size()*sizeof(HMODULE))
+				success = false;
+		}
+		if (success)
+		{
+			u32 modCount = needed / sizeof(HMODULE);
+			moduleEndAddresses.reserve(modCount);
+			for (u32 i = 0; i != modCount; ++i)
 			{
 				MODULEINFO mi;
 				GetModuleInformation(GetCurrentProcess(), loadedModules[i], &mi, sizeof(mi));
-				ModuleRec& rec = moduleEndAddresses[u64(mi.lpBaseOfDll) + mi.SizeOfImage];
+				ModuleRec rec;
+				rec.end    = u64(mi.lpBaseOfDll) + mi.SizeOfImage;
+				rec.start  = u64(mi.lpBaseOfDll);
+				rec.size   = mi.SizeOfImage;
 				rec.handle = loadedModules[i];
-				rec.start = u64(mi.lpBaseOfDll);
-				rec.size = mi.SizeOfImage;
-				rec.index = ~0u;
+				rec.index  = ~0u;
+				moduleEndAddresses.push_back(rec);
 			}
+			uba::Sort(moduleEndAddresses.begin(), moduleEndAddresses.end(),
+				[](const ModuleRec& a, const ModuleRec& b) { return a.end < b.end; });
 		}
 
 		Vector<ModuleRec*> usedModules;
@@ -357,10 +402,11 @@ namespace uba
 		{
 			auto addr = u64(callstack[i]);
 
-			auto findIt = moduleEndAddresses.lower_bound(addr);
-			if (findIt != moduleEndAddresses.end() && addr >= findIt->second.start)
+			auto findIt = uba::LowerBound(moduleEndAddresses.begin(), moduleEndAddresses.end(), addr,
+				[](const ModuleRec& m, u64 a) { return m.end < a; });
+			if (findIt != moduleEndAddresses.end() && addr >= findIt->start)
 			{
-				ModuleRec& rec = findIt->second;
+				ModuleRec& rec = *findIt;
 				if (rec.index == ~0u)
 				{
 					rec.index = u32(usedModules.size());
@@ -394,16 +440,16 @@ namespace uba
 				out.WriteString(TC(""));
 			}
 		}
-		return true;
 #else
 
-		struct ModuleRec { u64 start; u64 size; TString name; u32 index; };
-		Map<u64, ModuleRec> moduleEndAddresses;
+		// Sorted by `end`; LowerBound(addr) finds the first module whose end > addr.
+		struct ModuleRec { u64 end; u64 start; u64 size; TString name; u32 index; };
+		Vector<ModuleRec> moduleEndAddresses;
 
 		#if PLATFORM_LINUX
-		dl_iterate_phdr([](struct dl_phdr_info* info, size_t size, void* data)
+		dl_iterate_phdr([](struct dl_phdr_info* info, size_t, void* data)
 			{
-				auto& moduleEndAddresses = *(Map<u64, ModuleRec>*)data;
+				auto& moduleEndAddresses = *(Vector<ModuleRec>*)data;
 				if (!info->dlpi_name)
 					return 0;
 				u64 base = info->dlpi_addr;
@@ -415,43 +461,48 @@ namespace uba
 					u64 start = base + info->dlpi_phdr[i].p_vaddr;
 					end = Max(end, start + info->dlpi_phdr[i].p_memsz);
 				}
-
-				ModuleRec& rec = moduleEndAddresses[end];
+				ModuleRec rec;
+				rec.end   = end;
 				rec.start = base;
-				rec.size = end - base;
-				rec.name = info->dlpi_name;
+				rec.size  = end - base;
+				rec.name  = info->dlpi_name;
 				rec.index = ~0u;
+				moduleEndAddresses.push_back(std::move(rec));
 				return 0;
 			}, &moduleEndAddresses);
 		#else
 		{
-			Map<u64, ModuleRec> modules;
+			// dyld reports images by start address; derive end-address entries
+			// by sorting-by-start and using each next image's start as prev's end.
+			Vector<ModuleRec> modules;
 			for (u32 i = 0, e = _dyld_image_count(); i < e; i++)
 			{
 				const char* name = _dyld_get_image_name(i);
 				if (!name)
 					continue;
 				auto hdr = _dyld_get_image_header(i);
-				u64 start = u64(hdr);// + _dyld_get_image_vmaddr_slide(i);
-				ModuleRec& rec = modules[start];
-				rec.start = start;
-				rec.size = 0;
-				rec.name = name;
+				ModuleRec rec;
+				rec.end   = 0; // filled in below
+				rec.start = u64(hdr); // + _dyld_get_image_vmaddr_slide(i);
+				rec.size  = 0;
+				rec.name  = name;
 				rec.index = ~0u;
+				modules.push_back(std::move(rec));
 			}
-			ModuleRec* prev = nullptr;
-			for (auto& kv : modules)
+			uba::Sort(modules.begin(), modules.end(),
+				[](const ModuleRec& a, const ModuleRec& b) { return a.start < b.start; });
+			for (u64 i = 1, e = modules.size(); i < e; ++i)
 			{
-				if (prev)
-				{
-					u64 end = kv.second.start;
-					auto& rec = moduleEndAddresses[end] = *prev;
-					rec.size = end - prev->start;
-				}
-				prev = &kv.second;
+				ModuleRec rec = modules[i - 1];
+				rec.end  = modules[i].start;
+				rec.size = rec.end - rec.start;
+				moduleEndAddresses.push_back(std::move(rec));
 			}
 		}
 		#endif
+
+		uba::Sort(moduleEndAddresses.begin(), moduleEndAddresses.end(),
+			[](const ModuleRec& a, const ModuleRec& b) { return a.end < b.end; });
 
 		out.Write7BitEncoded(callstackCount);
 
@@ -460,10 +511,11 @@ namespace uba
 		for (int i = 0; i < callstackCount; ++i)
 		{
 			u64 addr = u64(callstack[i]);
-			auto findIt = moduleEndAddresses.lower_bound(addr);
-			if (findIt != moduleEndAddresses.end() && addr >= findIt->second.start)
+			auto findIt = uba::LowerBound(moduleEndAddresses.begin(), moduleEndAddresses.end(), addr,
+				[](const ModuleRec& m, u64 a) { return m.end < a; });
+			if (findIt != moduleEndAddresses.end() && addr >= findIt->start)
 			{
-				ModuleRec& rec = findIt->second;
+				ModuleRec& rec = *findIt;
 				if (rec.index == ~0u)
 				{
 					rec.index = u32(usedModules.size());
@@ -486,8 +538,9 @@ namespace uba
 			out.Write7BitEncoded(rec->size);
 			out.WriteString(rec->name);
 		}
-		return true;
 #endif
+#endif // UBA_SUPPORT_CALLSTACKS
+		return true;
 	}
 
 	bool IsEscapePressed()
@@ -583,6 +636,7 @@ namespace uba
 		//#endif
 		//SIGABRT,
 		//SIGFPE,
+		SIGBUS,
 		SIGILL,
 		//SIGINT,
 		SIGSEGV,
@@ -635,6 +689,34 @@ namespace uba
 		#endif
 	}
 
+	bool SetMemoryWorkingSet(u64 minWorkingSet)
+	{
+		#if PLATFORM_WINDOWS
+		SIZE_T minWS, maxWS;
+		DWORD flags;
+		if (!GetProcessWorkingSetSizeEx(GetCurrentProcess(), &minWS, &maxWS, &flags))
+			return false;
+		if (minWorkingSet < minWS)
+			return true;
+		if (!SetProcessWorkingSetSizeEx(GetCurrentProcess(), minWorkingSet, SIZE_T(-1), flags))
+			return false;
+		#endif
+		return true;
+	}
+
+	bool UseSemaphoreForLocalEvents()
+	{
+		#if PLATFORM_WINDOWS && UBA_TEST_WINDOWS_SEMAPHORES
+		return true;
+		#else
+		return IsRunningDarling();
+ 		#endif
+	}
+
+	bool UseSemaphoreForSharedEvents()
+	{
+		return IsRunningDarling();
+	}
 
 #if !PLATFORM_WINDOWS
 	void strcpy_s(tchar* dest, u64 destCapacity, const tchar* source)
@@ -653,10 +735,10 @@ namespace uba
 	void GetMappingHandleName(StringBufferBase& out, u64 uid)
 	{
 		#if PLATFORM_MAC
-		out.Append("/tmp/uba_").AppendHex(uid);
-		#else
-		out.Append("/uba_").AppendHex(uid);
+		if (!IsRunningDarling())
+			out.Append(TCV("/tmp"));
 		#endif
+		out.Append(TCV("/uba_")).AppendHex(uid);
 	}
 
 	bool GetPhysicallyInstalledSystemMemory(u64& outKb)
@@ -725,11 +807,35 @@ namespace uba
 		else
 		{
 			UBA_ASSERT(s == 1);
-			std::string temp;
-			temp.resize(stringLength);
-			OO_SINTa decompLen = OodleLZ_Decompress(data, (OO_SINTa)compressedSize, temp.data(), (OO_SINTa)uncompressedSize);
+			char* temp = new char[stringLength+1];
+			auto g = MakeGuard([temp] { delete[] temp; });
+			temp[stringLength] = 0;
+			OO_SINTa decompLen = OodleLZ_Decompress(data, (OO_SINTa)compressedSize, temp, (OO_SINTa)uncompressedSize);
 			UBA_ASSERT(decompLen == (OO_SINTa)uncompressedSize);(void)decompLen;
-			return TString(temp.begin(), temp.end());
+			return TString(temp, temp + stringLength);
 		}
+	}
+
+	bool BinaryWriter::WriteBytesCompressed(const void* data, u64 size)
+	{
+		UBA_ASSERT(data);
+		UBA_ASSERT(size);
+		u64 needed = (u64)OodleLZ_GetCompressedBufferSizeNeeded(OodleLZ_Compressor_Kraken, size);
+		Vector<u8> mem;
+		mem.resize(needed);
+		u64 compressedSize = OodleLZ_Compress(OodleLZ_Compressor_Kraken, data, (OO_SINTa)size, mem.data(), OodleLZ_CompressionLevel_Normal);
+		UBA_ASSERTF(compressedSize != OODLELZ_FAILED, TC("Failed to compress data of size %llu"), size);
+		Write7BitEncoded(compressedSize);
+		WriteBytes(mem.data(), compressedSize);
+		return true;
+	}
+
+	void BinaryReader::ReadBytesCompressed(void* outData, u64 outSize)
+	{
+		Vector<u8> compressed;
+		compressed.resize(Read7BitEncoded());
+		ReadBytes(compressed.data(), compressed.size());
+		OO_SINTa decompLen = OodleLZ_Decompress(compressed.data(), (OO_SINTa)compressed.size(), outData, (OO_SINTa)outSize);
+		UBA_ASSERT(decompLen == (OO_SINTa)outSize);(void)decompLen;
 	}
 }

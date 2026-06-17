@@ -21,7 +21,7 @@ class ICameraPhotographyModule : public IModuleInterface, public IModularFeature
 public:
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("CameraPhotography"));
+		static FName FeatureName = FName("CameraPhotography");
 		return FeatureName;
 	}
 
@@ -62,7 +62,7 @@ class ICameraPhotography
 {
 public:
 	ICameraPhotography() {};
-	virtual ~ICameraPhotography() {};
+	virtual ~ICameraPhotography() = default;
 	virtual bool UpdateCamera(FMinimalViewInfo& InOutPOV, APlayerCameraManager* PCMgr) = 0;
 	virtual void UpdatePostProcessing(FPostProcessSettings& InOutPostProcessingSettings) = 0;
 	virtual void StartSession() = 0;

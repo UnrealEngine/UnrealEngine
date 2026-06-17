@@ -64,7 +64,7 @@ void SButton::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeIni
 }
 
 SButton::SButton()
-	: BorderForegroundColorAttribute(*this)
+	: BorderForegroundColorAttribute(*this, FSlateColor::UseStyle())
 	, ContentPaddingAttribute(*this)
 	, NormalPaddingAttribute(*this)
 	, PressedPaddingAttribute(*this)

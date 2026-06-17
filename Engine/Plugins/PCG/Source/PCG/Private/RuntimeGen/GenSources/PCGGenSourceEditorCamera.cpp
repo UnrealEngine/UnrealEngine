@@ -2,6 +2,8 @@
 
 #include "RuntimeGen/GenSources/PCGGenSourceEditorCamera.h"
 
+#include "RuntimeGen/PCGRuntimeGenContext.h"
+
 #include "SceneView.h"
 
 #if WITH_EDITOR
@@ -10,12 +12,12 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGenSourceEditorCamera)
 
-void UPCGGenSourceEditorCamera::Tick()
+void UPCGGenSourceEditorCamera::Tick(const FPCGRuntimeGenContext& InContext)
 {
 #if WITH_EDITOR
 	ViewFrustum = TOptional<FConvexVolume>();
 
-	if (EditorViewportClient)
+	if (InContext.bAnySourcesUseFrustumCulling && EditorViewportClient)
 	{
 		const UWorld* World = EditorViewportClient->GetWorld();
 		const FViewport* Viewport = EditorViewportClient->Viewport;
@@ -31,7 +33,7 @@ void UPCGGenSourceEditorCamera::Tick()
 			if (FSceneView* SceneView = EditorViewportClient->CalcSceneView(&ViewFamily))
 			{
 				FConvexVolume ConvexVolume;
-				GetViewFrustumBounds(ConvexVolume, SceneView->ViewMatrices.GetViewProjectionMatrix(), /*bUseNearPlane=*/true, /*bUseFarPlane=*/true);
+				GetViewFrustumBounds(ConvexVolume, SceneView->ViewMatrices.GetWorldToClip(), /*bUseNearPlane=*/true, /*bUseFarPlane=*/true);
 
 				ViewFrustum = ConvexVolume;
 			}

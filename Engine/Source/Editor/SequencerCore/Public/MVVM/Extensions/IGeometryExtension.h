@@ -61,7 +61,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IGeometryExtension)
 
-	virtual ~IGeometryExtension(){}
+	virtual ~IGeometryExtension()= default;
 
 	virtual FVirtualGeometry GetVirtualGeometry() const = 0;
 	virtual void ReportVirtualGeometry(const FVirtualGeometry& VirtualGeometry) = 0;

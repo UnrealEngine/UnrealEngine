@@ -535,7 +535,7 @@ public:
 		return FName::NameToDisplayString( VarName.ToString(), bIsVarBool );
 	}
 
-	UClass* GetVariableClass() const
+	virtual UClass* GetVariableClass() const
 	{
 		return Cast<UClass>(GetVariableScope());
 	}
@@ -635,6 +635,12 @@ public:
     {
     	return InType == GetTypeId() || InType == FEdGraphSchemaAction_BlueprintVariableBase::StaticGetTypeId();
     }
+
+	virtual UClass* GetVariableClass() const override
+	{
+		UObject* VariableScope = GetVariableScope();
+		return VariableScope ? VariableScope->GetTypedOuter<UClass>() : nullptr;
+	}
 };
 
 /*******************************************************************************

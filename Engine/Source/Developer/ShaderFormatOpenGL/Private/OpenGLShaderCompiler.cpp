@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// ..
 
 #include "CoreMinimal.h"
+#include "Containers/AnsiString.h"
 #include "CrossCompiler.h"
 #include "HAL/FileManager.h"
 #include "HlslccHeaderWriter.h"
@@ -18,6 +18,7 @@
 #include <regex>
 
 #if PLATFORM_WINDOWS
+#include "HAL/Platform.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
 	#include <objbase.h>
 	#include <stdio.h>
@@ -130,7 +131,7 @@ static void PlatformInitPixelFormatForDevice(HDC DeviceContext)
 	int32 PixelFormat = ChoosePixelFormat(DeviceContext, &PixelFormatDesc);
 	if (!PixelFormat || !SetPixelFormat(DeviceContext, PixelFormat, &PixelFormatDesc))
 	{
-		UE_LOG(LogOpenGLShaderCompiler, Fatal,TEXT("Failed to set pixel format for device context."));
+		UE_LOGF(LogOpenGLShaderCompiler, Fatal,"Failed to set pixel format for device context.");
 	}
 }
 
@@ -225,8 +226,7 @@ static void PlatformInitOpenGL(void*& ContextPtr, void*& PrevContextPtr, int InM
 		PlatformCreateDummyGLWindow(&ShaderCompileContext);
 
 		// Disable warning C4191: 'type cast' : unsafe conversion from 'PROC' to 'XXX' while getting GL entry points.
-		#pragma warning(push)
-		#pragma warning(disable:4191)
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 		if (wglCreateContextAttribsARB == NULL)
 		{
@@ -252,13 +252,13 @@ static void PlatformInitOpenGL(void*& ContextPtr, void*& PrevContextPtr, int InM
 
 			// Check that all of the entry points have been initialized.
 			bool bFoundAllEntryPoints = true;
-			#define CHECK_GL_ENTRYPOINTS(Type,Func) if (Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogOpenGLShaderCompiler, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+			#define CHECK_GL_ENTRYPOINTS(Type,Func) if (Func == NULL) { bFoundAllEntryPoints = false; UE_LOGF(LogOpenGLShaderCompiler, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 			ENUM_GL_ENTRYPOINTS(CHECK_GL_ENTRYPOINTS);
 			checkf(bFoundAllEntryPoints, TEXT("Failed to find all OpenGL entry points."));
 		}
 
 		// Restore warning C4191.
-		#pragma warning(pop)
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	}
 	PlatformMakeGLContextCurrent(&ShaderCompileContext);
 }
@@ -336,7 +336,7 @@ static void PlatformInitOpenGL(void*& ContextPtr, void*& PrevContextPtr, int InM
 
 		if (SDL_GL_LoadLibrary(NULL))
 		{
-			UE_LOG(LogOpenGLShaderCompiler, Fatal, TEXT("Unable to dynamically load libGL: %s"), ANSI_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Unable to dynamically load libGL: %ls", ANSI_TO_TCHAR(SDL_GetError()));
 		}
 
 		if (glCreateShader == nullptr)
@@ -347,29 +347,29 @@ static void PlatformInitOpenGL(void*& ContextPtr, void*& PrevContextPtr, int InM
 
 			// Check that all of the entry points have been initialized.
 			bool bFoundAllEntryPoints = true;
-			#define CHECK_GL_ENTRYPOINTS(Type,Func) if (Func == nullptr) { bFoundAllEntryPoints = false; UE_LOG(LogOpenGLShaderCompiler, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+			#define CHECK_GL_ENTRYPOINTS(Type,Func) if (Func == nullptr) { bFoundAllEntryPoints = false; UE_LOGF(LogOpenGLShaderCompiler, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 			ENUM_GL_ENTRYPOINTS(CHECK_GL_ENTRYPOINTS);
 			checkf(bFoundAllEntryPoints, TEXT("Failed to find all OpenGL entry points."));
 		}
 
 		if	(SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, InMajorVersion))
 		{
-			UE_LOG(LogOpenGLShaderCompiler, Fatal, TEXT("Failed to set GL major version: %s"), ANSI_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Failed to set GL major version: %ls", ANSI_TO_TCHAR(SDL_GetError()));
 		}
 
 		if	(SDL_GL_SetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, InMinorVersion))
 		{
-			UE_LOG(LogOpenGLShaderCompiler, Fatal, TEXT("Failed to set GL minor version: %s"), ANSI_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Failed to set GL minor version: %ls", ANSI_TO_TCHAR(SDL_GetError()));
 		}
 
 		if	(SDL_GL_SetAttribute( SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG))
 		{
-			UE_LOG(LogOpenGLShaderCompiler, Fatal, TEXT("Failed to set GL flags: %s"), ANSI_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Failed to set GL flags: %ls", ANSI_TO_TCHAR(SDL_GetError()));
 		}
 
 		if	(SDL_GL_SetAttribute( SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE))
 		{
-			UE_LOG(LogOpenGLShaderCompiler, Fatal, TEXT("Failed to set GL mask/profile: %s"), ANSI_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Failed to set GL mask/profile: %ls", ANSI_TO_TCHAR(SDL_GetError()));
 		}
 
 		// Create a dummy context to verify opengl support.
@@ -383,7 +383,7 @@ static void PlatformInitOpenGL(void*& ContextPtr, void*& PrevContextPtr, int InM
 		}
 		else
 		{
-			UE_LOG(LogOpenGLShaderCompiler, Fatal, TEXT("OpenGL %d.%d not supported by driver"), InMajorVersion, InMinorVersion);
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "OpenGL %d.%d not supported by driver", InMajorVersion, InMinorVersion);
 			return;
 		}
 
@@ -571,6 +571,7 @@ static void CompileOfflineInternal(const FShaderCompilerInput& Input, FShaderCom
 void BuildShaderOutputInternal(
 	FShaderCompilerOutput& ShaderOutput,
 	const FShaderCompilerInput& ShaderInput,
+	const FShaderParameterParser& ShaderParameterParser,
 	const ANSICHAR* InShaderSource,
 	int32 SourceLen,
 	GLSLVersion Version)
@@ -579,12 +580,12 @@ void BuildShaderOutputInternal(
 	CrossCompiler::FHlslccHeader CCHeader;
 	if (!CCHeader.Read(USFSource, SourceLen))
 	{
-		UE_LOG(LogOpenGLShaderCompiler, Error, TEXT("Bad hlslcc header found"));
+		UE_LOGF(LogOpenGLShaderCompiler, Error, "Bad hlslcc header found");
 	}
 
 	if (*USFSource != '#')
 	{
-		UE_LOG(LogOpenGLShaderCompiler, Error, TEXT("Bad hlslcc header found! Missing '#'!"));
+		UE_LOGF(LogOpenGLShaderCompiler, Error, "Bad hlslcc header found! Missing '#'!");
 	}
 
 	FOpenGLCodeHeader Header = {0};
@@ -611,7 +612,7 @@ void BuildShaderOutputInternal(
 		Header.FrequencyMarker = 0x4353;
 		break;
 	default:
-		UE_LOG(LogOpenGLShaderCompiler, Fatal, TEXT("Invalid shader frequency: %d"), (int32)Frequency);
+		UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Invalid shader frequency: %d", (int32)Frequency);
 	}
 
 	static const FString AttributePrefix = TEXT("in_ATTRIBUTE");
@@ -673,7 +674,7 @@ void BuildShaderOutputInternal(
 		uint16 UBIndex = UniformBlock.Index;
 
 		UsedUniformBufferSlots[UBIndex] = true;
-		HandleReflectedUniformBuffer(UniformBlock.Name, UBIndex, ShaderOutput);
+		HandleReflectedUniformBuffer(ShaderInput, UniformBlock.Name, UBIndex, ShaderOutput);
 		Header.Bindings.NumUniformBuffers++;
 	}
 
@@ -704,6 +705,8 @@ void BuildShaderOutputInternal(
 			continue;
 
 		HandleReflectedGlobalConstantBufferMember(
+			ShaderInput,
+			ShaderParameterParser,
 			PackedGlobal.Name,
 			PackedGlobal.PackedType,
 			PackedGlobal.Offset* BytesPerComponent,
@@ -720,7 +723,7 @@ void BuildShaderOutputInternal(
 	for (auto& PackedUB : CCHeader.PackedUBs)
 	{
 		UsedUniformBufferSlots[PackedUB.Attribute.Index] = true;
-		HandleReflectedUniformBuffer(PackedUB.Attribute.Name, PackedUB.Attribute.Index, ShaderOutput);
+		HandleReflectedUniformBuffer(ShaderInput, PackedUB.Attribute.Name, PackedUB.Attribute.Index, ShaderOutput);
 		Header.Bindings.NumUniformBuffers++;
 
 		// Nothing else...
@@ -930,7 +933,7 @@ static void ConvertOpenGLVersionFromGLSLVersionInternal(GLSLVersion InVersion, i
  * @param Version - The GLSL language version to target.
  * @param Frequency - The shader stage
  */
-static void PrecompileShaderInternal(FShaderCompilerOutput& ShaderOutput, const FShaderCompilerInput& ShaderInput, const ANSICHAR* ShaderSource, GLSLVersion Version, EHlslShaderFrequency Frequency)
+static void PrecompileShaderInternal(FShaderCompilerOutput& ShaderOutput, const FShaderCompilerInput& ShaderInput, const FShaderParameterParser& ShaderParameterParser, const ANSICHAR* ShaderSource, GLSLVersion Version)
 {
 	check(ShaderInput.Target.Frequency < SF_NumFrequencies);
 
@@ -971,6 +974,7 @@ static void PrecompileShaderInternal(FShaderCompilerOutput& ShaderOutput, const 
 			BuildShaderOutputInternal(
 				ShaderOutput,
 				ShaderInput,
+				ShaderParameterParser,
 				ShaderSource,
 				(int32)SourceLen,
 				Version
@@ -1018,45 +1022,6 @@ static void PrecompileShaderInternal(FShaderCompilerOutput& ShaderOutput, const 
 	}
 	glDeleteShader(Shader);
 	PlatformReleaseOpenGL(ContextPtr, PrevContextPtr);
-}
-
-static EHlslCompileTarget GetCompileTarget(GLSLVersion Version)
-{
-	switch (Version)
-	{
-		case GLSL_ES3_1_ANDROID:
-		case GLSL_150_ES3_1:
-			return HCT_FeatureLevelES3_1;
-
-		default:
-			checkNoEntry();
-	}
-	return HCT_InvalidTarget;
-}
-
-static uint32 CalculateCrossCompilerFlagsInternal(GLSLVersion Version, const bool bFullPrecisionInPS, const FShaderCompilerFlags& CompilerFlags)
-{
-	uint32  CCFlags = HLSLCC_NoPreprocess | HLSLCC_PackUniforms | HLSLCC_DX11ClipSpace | HLSLCC_RetainSizes;
-
-	if (bFullPrecisionInPS)
-	{
-		CCFlags |= HLSLCC_UseFullPrecisionInPS;
-	}
-
-	if (CompilerFlags.Contains(CFLAG_UseEmulatedUB))
-	{
-		CCFlags |= HLSLCC_FlattenUniformBuffers | HLSLCC_FlattenUniformBufferStructures;
-		// Enabling HLSLCC_GroupFlattenedUniformBuffers, see FORT-159483.
-		CCFlags |= HLSLCC_GroupFlattenedUniformBuffers;
-		CCFlags |= HLSLCC_ExpandUBMemberArrays;
-	}
-
-	if (CompilerFlags.Contains(CFLAG_UsesExternalTexture))
-	{
-		CCFlags |= HLSLCC_UsesExternalTexture;
-	}
-
-	return CCFlags;
 }
 
 static const ANSICHAR* GetFrequencyPrefix(EShaderFrequency Frequency)
@@ -1409,7 +1374,9 @@ void ParseReflectionData(const FShaderCompilerInput& ShaderInput, CrossCompiler:
 
 	uint32 BufferIndices = 0xffffffff;
 	uint32 UAVIndices = 0xffffffff;
-	uint32 TextureIndices = 0xffffffff;
+	// The GLSL backend shares texture slots between SRV and UAV, so we need more than 32 slots.
+	// Exceeding the SRV limit of 32 samplers should not be handled by this function, so use 64 bit.
+	uint64 TextureIndices = 0xffffffffffffffffllu;
 	uint32 UBOIndices = 0xffffffff;
 	uint32 SamplerIndices = 0xffffffff;
 
@@ -1470,7 +1437,7 @@ void ParseReflectionData(const FShaderCompilerInput& ShaderInput, CrossCompiler:
 	for (auto const& Binding : ReflectionBindings.TBufferSRVs)
 	{
 		check(TextureIndices);
-		uint32 Index = FPlatformMath::CountTrailingZeros(TextureIndices);
+		uint32 Index = static_cast<uint32>(FPlatformMath::CountTrailingZeros64(TextureIndices));
 
 		// No support for 3-component types in dxc/SPIRV/MSL - need to expose my workarounds there too
 		TextureIndices &= ~(1llu << uint64(Index));
@@ -1626,7 +1593,7 @@ void ParseReflectionData(const FShaderCompilerInput& ShaderInput, CrossCompiler:
 	for (auto const& Binding : ReflectionBindings.TextureSRVs)
 	{
 		check(TextureIndices);
-		uint32 Index = FPlatformMath::CountTrailingZeros64(TextureIndices);
+		uint32 Index = static_cast<uint32>(FPlatformMath::CountTrailingZeros64(TextureIndices));
 		TextureIndices &= ~(1llu << uint64(Index));
 
 		ReflectionOut.Textures.Add(UTF8_TO_TCHAR(Binding->name));
@@ -1837,12 +1804,9 @@ static void ConvertToEmulatedUBs(std::string& GlslSource, const ReflectionData& 
 		std::string UBSearchString = "layout\\(.*\\) uniform type_" + PackedUBNamePair.Value + "$";
 
 		std::smatch RegexMatch;
-		std::regex_search(GlslSource, RegexMatch, std::regex(UBSearchString));
-
-		for (auto Match : RegexMatch)
+		if (std::regex_search(GlslSource, RegexMatch, std::regex(UBSearchString)) && !RegexMatch.empty())
 		{
-			UBSearchString = Match;
-			break;
+			UBSearchString = RegexMatch[0];
 		}
 
 		size_t UBPos = GlslSource.find(UBSearchString);
@@ -2195,12 +2159,9 @@ bool GenerateGlslShader(std::string& OutString, GLSLCompileParameters& GLSLCompi
 		std::string GlobalsSearchString = "layout\\(.*\\) uniform type_Globals$";
 
 		std::smatch RegexMatch;
-		std::regex_search(OutString, RegexMatch, std::regex(GlobalsSearchString));
-
-		for (auto Match : RegexMatch)
+		if (std::regex_search(OutString, RegexMatch, std::regex(GlobalsSearchString)) && !RegexMatch.empty())
 		{
-			GlobalsSearchString = Match;
-			break;
+			GlobalsSearchString = RegexMatch[0];
 		}
 
 		size_t GlobalPos = OutString.find(GlobalsSearchString);
@@ -2876,7 +2837,7 @@ static bool CompileToGlslWithShaderConductor(
 		const char* OptArgs[] = { "--reduce-const-array-to-struct", "--convert-composite-to-op-access-chain-pass"};
 		if (!CompilerContext.OptimizeSpirv(SpirvData, OptArgs, UE_ARRAY_COUNT(OptArgs)))
 		{
-			UE_LOG(LogOpenGLShaderCompiler, Error, TEXT("Failed to apply reduce-const-array-to-struct for Android"));
+			UE_LOGF(LogOpenGLShaderCompiler, Error, "Failed to apply reduce-const-array-to-struct for Android");
 			return false;
 		} 
 	}
@@ -2887,7 +2848,7 @@ static bool CompileToGlslWithShaderConductor(
 		const char* OptArgs[] = {"--adv-interface-variable-scalar-replacement=skip-matrices"};
 		if (!CompilerContext.OptimizeSpirv(SpirvData, OptArgs, UE_ARRAY_COUNT(OptArgs)))
 		{
-			UE_LOG(LogOpenGLShaderCompiler, Error, TEXT("Failed to apply interface-variable-scalar-replacement for Android"));
+			UE_LOGF(LogOpenGLShaderCompiler, Error, "Failed to apply interface-variable-scalar-replacement for Android");
 			return false;
 		}
 	}
@@ -3034,15 +2995,22 @@ static bool CompileToGlslWithShaderConductor(
 	return !bCompilationFailed;
 }
 
+inline bool OpenGLSupportsShaderFrequency(EShaderFrequency InFrequency)
+{
+	return InFrequency == SF_Vertex
+		|| InFrequency == SF_Pixel
+		|| InFrequency == SF_Geometry
+		|| InFrequency == SF_Compute;
+}
+
 /**
  * Compile a shader for OpenGL on Windows.
  * @param Input - The input shader code and environment.
  * @param PreprocessOutput - The output of the shader preprocessing phase (see above)
  * @param Output - Contains shader compilation results upon return.
- * @param WorkingDirectory - (unused, part of IShaderFormat API)
  * @param Version - Target GLSL version for this compilation
  */
-void CompileOpenGLShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& InPreprocessOutput, FShaderCompilerOutput& Output, const FString& WorkingDirectory, GLSLVersion Version)
+void CompileOpenGLShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& InPreprocessOutput, FShaderCompilerOutput& Output, GLSLVersion Version)
 {
 	FString EntryPointName = Input.EntryPointName;
 	FString PreprocessedSource(InPreprocessOutput.GetSourceViewWide());
@@ -3060,27 +3028,13 @@ void CompileOpenGLShader(const FShaderCompilerInput& Input, const FShaderPreproc
 		Output.ModifiedShaderSource = PreprocessedSource;
 	}
 
-	const EHlslCompileTarget HlslCompilerTarget = GetCompileTarget(Version);
-
 	const bool bDumpDebugInfo = Input.DumpDebugInfoEnabled();
 	
 	char* GlslShaderSource = nullptr;
 	char* ErrorLog = nullptr;
 
-	constexpr EHlslShaderFrequency FrequencyTable[] =
-	{
-		HSF_VertexShader,
-		HSF_InvalidFrequency,
-		HSF_InvalidFrequency,
-		HSF_PixelShader,
-		HSF_GeometryShader,
-		HSF_ComputeShader
-	};
-	static_assert(SF_NumStandardFrequencies == UE_ARRAY_COUNT(FrequencyTable), "NumFrequencies changed. Please update tables.");
-
 	const EShaderFrequency Frequency = static_cast<EShaderFrequency>(Input.Target.Frequency);
-	const EHlslShaderFrequency HlslFrequency = FrequencyTable[Frequency];
-	if (HlslFrequency == HSF_InvalidFrequency)
+	if (!OpenGLSupportsShaderFrequency(Frequency))
 	{
 		Output.bSucceeded = false;
 		FShaderCompilerError& NewError = Output.Errors.AddDefaulted_GetRef();
@@ -3090,11 +3044,6 @@ void CompileOpenGLShader(const FShaderCompilerInput& Input, const FShaderPreproc
 			);
 		return;
 	}
-
-	uint32 CCFlags = CalculateCrossCompilerFlagsInternal(Version, Input.Environment.FullPrecisionInPS, Input.Environment.CompilerFlags);
-
-	// Required as we added the RemoveUniformBuffersFromSource() function (the cross-compiler won't be able to interpret comments w/o a preprocessor)
-	CCFlags &= ~HLSLCC_NoPreprocess;
 
 	const bool bCompilationSucceeded = CompileToGlslWithShaderConductor(Input, Output, Version, Frequency, PreprocessedSource, GlslShaderSource);
 
@@ -3107,11 +3056,11 @@ void CompileOpenGLShader(const FShaderCompilerInput& Input, const FShaderPreproc
 		}
 
 #if VALIDATE_GLSL_WITH_DRIVER
-		PrecompileShaderInternal(Output, Input, GlslShaderSource, Version, HlslFrequency);
+		PrecompileShaderInternal(Output, Input, ShaderParameterParser, GlslShaderSource, Version);
 #else // VALIDATE_GLSL_WITH_DRIVER
-		int32 SourceLen = FCStringAnsi::Strlen(GlslShaderSource); //-V595
+		int32 SourceLen = FCStringAnsi::Strlen(GlslShaderSource);
 		Output.Target = Input.Target;
-		BuildShaderOutputInternal(Output, Input, GlslShaderSource, SourceLen, Version);
+		BuildShaderOutputInternal(Output, Input, ShaderParameterParser, GlslShaderSource, SourceLen, Version);
 #endif // VALIDATE_GLSL_WITH_DRIVER
 
 		if (bDumpDebugInfo && GlslShaderSource != nullptr)

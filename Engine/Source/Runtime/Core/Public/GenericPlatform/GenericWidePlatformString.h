@@ -207,8 +207,6 @@ public:
 	
 	CORE_API static WIDECHAR* Strtok( WIDECHAR* StrToken, const WIDECHAR* Delim, WIDECHAR** Context );
 
-	CORE_API static int32 GetVarArgs(WIDECHAR* Dest, SIZE_T DestSize, const WIDECHAR*& Fmt, va_list ArgPtr);
-
 	/**
 	 * Ansi implementation
 	 **/
@@ -230,6 +228,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	static inline ANSICHAR* Strncpy(ANSICHAR* Dest, const ANSICHAR* Src, SIZE_T MaxLen)
 	{
+#if DO_CHECK
+		if (UNLIKELY(MaxLen == 0))
+		{
+			ReportZeroStrncpySize();
+		}
+#endif
+
 // Skip suggestions about using strncpy_s instead.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		::strncpy(Dest, Src, MaxLen);
@@ -342,41 +347,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return strtok(StrToken, Delim);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	static int32 GetVarArgs( ANSICHAR* Dest, SIZE_T DestSize, const ANSICHAR*& Fmt, va_list ArgPtr )
-	{
-#if PLATFORM_USE_S_SPEC_FOR_NARROWCHAR_IN_VSPRINTF
-		// fix up the Fmt string, as fast as possible, without using an FAnsiString
-		ANSICHAR* NewFormat = (ANSICHAR*)alloca(Strlen(Fmt) + 1);
-
-		const ANSICHAR* From = Fmt;
-		ANSICHAR* To = NewFormat;
-		for (;;)
-		{
-			ANSICHAR FromCh = *From++;
-			*To++ = FromCh;
-			if (FromCh != '%')
-			{
-				if (!FromCh)
-				{
-					break;
-				}
-
-				continue;
-			}
-
-			if (From[0] == 'h' && From[1] == 's')
-			{
-				// Skip the h and copy the s next time to give %s
-				++From;
-			}
-		}
-		int32 Result = vsnprintf(Dest, DestSize, NewFormat, ArgPtr);
-#else
-		int32 Result = vsnprintf(Dest, DestSize, Fmt, ArgPtr);
-#endif
-		return (Result != -1 && Result < (int32)DestSize) ? Result : -1;
 	}
 
 	/**
@@ -495,11 +465,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	static UE_FORCEINLINE_HINT UTF8CHAR* Strtok(UTF8CHAR* StrToken, const UTF8CHAR* Delim, UTF8CHAR** Context)
 	{
 		return (UTF8CHAR*)Strtok((ANSICHAR*)StrToken, (const ANSICHAR*)Delim, (ANSICHAR**)Context);
-	}
-
-	static UE_FORCEINLINE_HINT int32 GetVarArgs(UTF8CHAR* Dest, SIZE_T DestSize, const UTF8CHAR*& Fmt, va_list ArgPtr)
-	{
-		return GetVarArgs((ANSICHAR*)Dest, DestSize, *(const ANSICHAR**)&Fmt, ArgPtr);
 	}
 
 	/**

@@ -13,6 +13,11 @@
 #include "TextureResource.h"
 #include "PostProcess/PostProcessing.h" // IsPostProcessingWithAlphaChannelSupported
 #include "EnvironmentComponentsFlags.h"
+#include "SceneProxies/SkyLightSceneProxy.h"
+#include "FogSeparateComposition.h"
+#include "PostProcess/TemporalAA.h"
+#include "SceneViewState.h"
+
 
 DECLARE_GPU_DRAWCALL_STAT(Fog);
 
@@ -57,11 +62,25 @@ static TAutoConsoleVariable<int32> CVarMobilePixelFogQuality(
 	TEXT("1 - all per-pixel fog features (second fog, directional inscattering, aerial perspective)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarFogScreenSpaceScatteringTAA(
+	TEXT("r.Fog.ScreenSpaceScattering.TAA"),
+	1,
+	TEXT("Enable temporal anti-aliasing filtering in order to reduce flickering of FSSS blurred scene color."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 bool PlatformUsesBasicFogFeatures(EShaderPlatform ShaderPlatform)
 {
 	// Disables AP, "SecondFog" and "DirectionalLight Inscattering"
 	return IsMobilePlatform(ShaderPlatform) && CVarMobilePixelFogQuality.GetValueOnAnyThread() == 0;
 }
+
+static TAutoConsoleVariable<int> CVarVolumetricFogFilteringQuality(
+	TEXT("r.VolumetricFog.Filtering.Quality"),
+	0,
+	TEXT(" 0: Trilinear\n")
+	TEXT(" 1: Bicubic\n")
+	TEXT(" 2: Tricubic"),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FFogUniformParameters, "FogStruct");
 
@@ -72,6 +91,41 @@ static void SetupDummyExponentialHeightFogUniformParameters(FFogUniformParameter
 	OutParameters.DirectionalInscatteringColor.W = -1;
 	OutParameters.FogInscatteringColorCubemap = GBlackTextureCube->TextureRHI;
 	OutParameters.FogInscatteringColorSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+}
+
+// Returns the sky light texture to use in when sky light is present, height fog is present and all that data is there ready.
+static FTextureRHIRef IsSkyLightCaptureAffectsHeightFogTextureEnabled(const FViewInfo& View)
+{
+	FTextureRHIRef SkyLightTextureResource = nullptr;
+
+	const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
+	if (Scene && Scene->HasAnyExponentialHeightFog())
+	{
+		const FExponentialHeightFogSceneInfo& HFog = Scene->ExponentialFogs[0];
+
+		const bool bApplySkyLight = View.Family->EngineShowFlags.SkyLighting;
+		if (bApplySkyLight && Scene && Scene->SkyLight 
+			&& SupportsSkyLightCaptureAffectsHeightFogInScattering(View.GetShaderPlatform())
+			&& HFog.SkyLightCaptureAffectsHeightFogStrength > 0.0f )
+		{
+			if ((Scene->SkyLight->ProcessedTexture || Scene->CanSampleSkyLightRealTimeCaptureData())
+				&& bApplySkyLight)
+			{
+				const FSkyLightSceneProxy& SkyLight = *Scene->SkyLight;
+
+				if (Scene->CanSampleSkyLightRealTimeCaptureData())
+				{
+					// Cannot blend with this capture mode as of today.
+					SkyLightTextureResource = Scene->ConvolvedSkyRenderTarget[Scene->ConvolvedSkyRenderTargetReadyIndex]->GetRHI();
+				}
+				else if (SkyLight.ProcessedTexture)
+				{
+					SkyLightTextureResource = SkyLight.ProcessedTexture->TextureRHI;
+				}
+			}
+		}
+	}
+	return SkyLightTextureResource;
 }
 
 void SetupFogUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FFogUniformParameters& OutParameters, bool bForRealtimeSkyCapture)
@@ -85,24 +139,46 @@ void SetupFogUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View,
 	}
 	else
 	{
-		const FTexture* Cubemap = GWhiteTextureCube;
+		OutParameters.SkyLightCaptureAffectsHeightFogStrength = 0.0f;
+		OutParameters.SkyLightCaptureAffectsHeightFogRoughness = 0.0f;
+		OutParameters.SkyLightCaptureAffectsHeightFogMipCount = 0.0f;
 
-		if (View.FogInscatteringColorCubemap)
+		FTextureRHIRef SkyLightTextureResource = IsSkyLightCaptureAffectsHeightFogTextureEnabled(View);
+		if (Scene && SkyLightTextureResource != nullptr)
 		{
-			Cubemap = View.FogInscatteringColorCubemap->GetResource();
+			const FExponentialHeightFogSceneInfo& HFog = Scene->ExponentialFogs[0];
+
+			OutParameters.SkyLightCaptureAffectsHeightFogStrength = HFog.SkyLightCaptureAffectsHeightFogStrength;
+			OutParameters.SkyLightCaptureAffectsHeightFogRoughness = HFog.SkyLightCaptureAffectsHeightFogRoughness;
+
+			const int32 CubemapWidth = SkyLightTextureResource->GetDesc().Extent.X;
+			const float SkyMipCount = FMath::Log2(static_cast<float>(CubemapWidth)) + 1.0f;
+			OutParameters.SkyLightCaptureAffectsHeightFogMipCount = SkyMipCount;
+		}
+		else if (View.FogInscatteringColorCubemap)
+		{
+			SkyLightTextureResource = View.FogInscatteringColorCubemap->GetResource()->GetTextureRHI();
+		}
+		else
+		{
+			SkyLightTextureResource = GWhiteTextureCube->GetTextureRHI();
 		}
 
 		OutParameters.ExponentialFogParameters = View.ExponentialFogParameters;
 		OutParameters.ExponentialFogColorParameter = FVector4f(View.ExponentialFogColor, 1.0f - View.FogMaxOpacity);
 		OutParameters.ExponentialFogParameters2 = View.ExponentialFogParameters2;
 		OutParameters.ExponentialFogParameters3 = View.ExponentialFogParameters3;
+		if (OutParameters.SkyLightCaptureAffectsHeightFogStrength > 0.0f)
+		{
+			OutParameters.ExponentialFogParameters3.Z = 0.0f;	// Disables in scattering texture when it is re-used for sky light in scattering
+		}
 		OutParameters.SkyAtmosphereAmbientContributionColorScale = View.SkyAtmosphereAmbientContributionColorScale;
 		OutParameters.SinCosInscatteringColorCubemapRotation = View.SinCosInscatteringColorCubemapRotation;
 		OutParameters.FogInscatteringTextureParameters = (FVector3f)View.FogInscatteringTextureParameters;
 		OutParameters.InscatteringLightDirection = (FVector3f)View.InscatteringLightDirection;
 		OutParameters.InscatteringLightDirection.W = View.bUseDirectionalInscattering ? FMath::Max(0.f, View.DirectionalInscatteringStartDistance) : -1.f;
 		OutParameters.DirectionalInscatteringColor = FVector4f(FVector3f(View.DirectionalInscatteringColor), FMath::Clamp(View.DirectionalInscatteringExponent, 0.000001f, 1000.0f));
-		OutParameters.FogInscatteringColorCubemap = Cubemap->TextureRHI;
+		OutParameters.FogInscatteringColorCubemap = SkyLightTextureResource;
 		OutParameters.FogInscatteringColorSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		OutParameters.EndDistance = View.FogEndDistance;
 	}
@@ -125,6 +201,21 @@ void SetupFogUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View,
 		OutParameters.VolumetricFogNearFadeInDistanceInv = View.VolumetricFogNearFadeInDistanceInv;
 		OutParameters.VolumetricFogPhaseG = View.VolumetricFogPhaseG;
 		OutParameters.VolumetricFogAlbedo = View.VolumetricFogAlbedo;
+	}
+
+	OutParameters.EnableFSSS							= 0.0f;
+	OutParameters.FSSSSceneColorScatteringAmountScale	= 0.0f;
+	OutParameters.FSSSSceneColorScatteringAmountPower	= 1.0f;
+	OutParameters.FSSSSpreadScale						= 0.0f;
+	OutParameters.FSSSBlurControl						= 0.0f;
+	if(Scene && Scene->HasAnyExponentialHeightFog())
+	{
+		const FExponentialHeightFogSceneInfo& HFog = Scene->ExponentialFogs[0];
+		OutParameters.EnableFSSS							= !HFog.bEnableFSSS ? 0.0f : 1.0f;
+		OutParameters.FSSSSceneColorScatteringAmountScale	= !HFog.bEnableFSSS ? 0.0f : HFog.FSSSSceneColorScatteringAmountScale;
+		OutParameters.FSSSSceneColorScatteringAmountPower	= !HFog.bEnableFSSS ? 1.0f : HFog.FSSSSceneColorScatteringAmountPower;
+		OutParameters.FSSSSpreadScale						= !HFog.bEnableFSSS ? 0.0f : HFog.FSSSSpreadScale;
+		OutParameters.FSSSBlurControl						= !HFog.bEnableFSSS ? 0.0f : HFog.FSSSBlurControl;
 	}
 }
 
@@ -153,37 +244,44 @@ class FHeightFogVS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FHeightFogVS, "/Engine/Private/HeightFogVertexShader.usf", "Main", SF_Vertex);
 
+class FSupportFogInScatteringTexture : SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE");
+class FSupportFogDirectionalLightInScattering : SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING");
+class FSupportVolumetricFog : SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORT_VOLUMETRIC_FOG");
+class FSupportLocalFogVolume : SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORT_LOCAL_FOG_VOLUME");
+class FSampleSkyAtmosphereOnOpaque : SHADER_PERMUTATION_BOOL("PERMUTATION_SAMPLE_SKYATMOSPHERE_ON_OPAQUE");
+class FSampleFogOnClouds : SHADER_PERMUTATION_BOOL("PERMUTATION_SAMPLE_FOG_ON_CLOUDS");
+class FVolumetricFogFilteringQuality : SHADER_PERMUTATION_INT("PERMUTATION_VOLUMETRIC_FOG_FILTERING_QUALITY", 3);
+
+BEGIN_SHADER_PARAMETER_STRUCT(FExpFogCommonParameters, )
+	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, FogUniformBuffer)
+	SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, LFV)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OcclusionTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, OcclusionSampler)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, WaterDepthTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, WaterDepthSampler)
+	SHADER_PARAMETER(float, bOnlyOnRenderedOpaque)
+	SHADER_PARAMETER(uint32, bUseWaterDepthTexture)
+	SHADER_PARAMETER(uint32, bPropagateAlpha)
+	SHADER_PARAMETER(float, UpsampleJitterMultiplier)
+	SHADER_PARAMETER(FVector4f, WaterDepthTextureMinMaxUV)
+	SHADER_PARAMETER(FVector4f, OcclusionTextureMinMaxUV)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SrcCloudDepthTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, SrcCloudDepthSampler)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SrcCloudViewTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, SrcCloudViewSampler)
+END_SHADER_PARAMETER_STRUCT()
+
 /** A pixel shader for rendering exponential height fog. */
 class FExponentialHeightFogPS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FExponentialHeightFogPS);
 	SHADER_USE_PARAMETER_STRUCT(FExponentialHeightFogPS, FGlobalShader);
 
-	class FSupportFogInScatteringTexture : SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE");
-	class FSupportFogDirectionalLightInScattering : SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING");
-	class FSupportVolumetricFog : SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORT_VOLUMETRIC_FOG");
-	class FSupportLocalFogVolume : SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORT_LOCAL_FOG_VOLUME");
-	class FSampleFogOnClouds : SHADER_PERMUTATION_BOOL("PERMUTATION_SAMPLE_FOG_ON_CLOUDS");
-	using FPermutationDomain = TShaderPermutationDomain<FSupportFogInScatteringTexture, FSupportFogDirectionalLightInScattering, FSupportVolumetricFog, FSupportLocalFogVolume, FSampleFogOnClouds>;
+	using FPermutationDomain = TShaderPermutationDomain<FSupportFogInScatteringTexture, FVolumetricFogFilteringQuality, FSupportFogDirectionalLightInScattering, FSupportVolumetricFog, FSupportLocalFogVolume, FSampleFogOnClouds>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, FogUniformBuffer)
-		SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, LFV)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OcclusionTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, OcclusionSampler)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, WaterDepthTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, WaterDepthSampler)
-		SHADER_PARAMETER(float, bOnlyOnRenderedOpaque)
-		SHADER_PARAMETER(uint32, bUseWaterDepthTexture)
-		SHADER_PARAMETER(uint32, bPropagateAlpha)
-		SHADER_PARAMETER(float, UpsampleJitterMultiplier)
-		SHADER_PARAMETER(FVector4f, WaterDepthTextureMinMaxUV)
-		SHADER_PARAMETER(FVector4f, OcclusionTextureMinMaxUV)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SrcCloudDepthTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, SrcCloudDepthSampler)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SrcCloudViewTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, SrcCloudViewSampler)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FExpFogCommonParameters, FogCommon)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -193,6 +291,43 @@ class FExponentialHeightFogPS : public FGlobalShader
 };
 
 IMPLEMENT_GLOBAL_SHADER(FExponentialHeightFogPS, "/Engine/Private/HeightFogPixelShader.usf", "ExponentialPixelMain", SF_Pixel);
+
+/** A compute shader for rendering the volumetric layer containing fog, atmosphere and other participating media effects. Potentially at half resolution */
+class FRenderSeparateCompositionTexturesCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FRenderSeparateCompositionTexturesCS);
+	SHADER_USE_PARAMETER_STRUCT(FRenderSeparateCompositionTexturesCS, FGlobalShader);
+
+	using FPermutationDomain = TShaderPermutationDomain<FSupportFogInScatteringTexture, FVolumetricFogFilteringQuality, FSupportFogDirectionalLightInScattering, FSupportVolumetricFog, FSupportLocalFogVolume, FSampleSkyAtmosphereOnOpaque>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FExpFogCommonParameters, FogCommon)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, FogSeparateCompositionDepth)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, FogTexture0UAV)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float2>, FogTexture1UAV)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, InputSceneColorTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, InputSceneColorTextureSampler)
+		SHADER_PARAMETER(FVector2f, FogSeparateCompositionViewResolution)
+		SHADER_PARAMETER(FVector2f, FogSeparateCompositionViewRectMin)
+		SHADER_PARAMETER(float, FogSeparateCompositionResolutionDivider)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static const uint32 ThreadGroupSize = 8;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FRenderSeparateCompositionTexturesCS, "/Engine/Private/HeightFogPixelShader.usf", "RenderSeparateCompositionTexturesCS", SF_Compute);
 
 /** The fog vertex declaration resource type. */
 class FFogVertexDeclaration : public FRenderResource
@@ -241,7 +376,7 @@ void FSceneRenderer::InitFogConstants()
 				const bool bUsingOrthoHeightAdjustment = !View.IsPerspectiveProjection() && CVarOrthoFogHeightAdjustment.GetValueOnRenderThread();				
 				if (bUsingOrthoHeightAdjustment)
 				{
-					FVector ViewForward = View.ViewMatrices.GetViewMatrix().GetColumn(2);
+					FVector ViewForward = View.ViewMatrices.GetWorldToView().GetColumn(2);
 					MaxObserverHeightDifference = FMath::Max(View.ViewMatrices.GetViewOrigin().Z, View.ViewMatrices.GetCameraToViewTarget().Length() * FMath::Abs(ViewForward.Z));
 				}
 
@@ -328,6 +463,37 @@ BEGIN_SHADER_PARAMETER_STRUCT(FFogPassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
+
+static void CreateDefaultCommonFogPassParameters(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	TRDGUniformBufferRef<FFogUniformParameters>& FogUniformBuffer,
+	FRDGTextureRef LightShaftOcclusionTexture,
+	const FScreenPassTextureViewportParameters& LightShaftParameters,
+	FExpFogCommonParameters& OutFogCommon)
+{
+	extern int32 GVolumetricFogGridPixelSize;
+
+	OutFogCommon.ViewUniformBuffer = GetShaderBinding(View.ViewUniformBuffer);
+	OutFogCommon.FogUniformBuffer = FogUniformBuffer;
+	OutFogCommon.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
+	OutFogCommon.OcclusionTexture = LightShaftOcclusionTexture != nullptr ? LightShaftOcclusionTexture : GSystemTextures.GetWhiteDummy(GraphBuilder);
+	OutFogCommon.OcclusionSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	OutFogCommon.WaterDepthTexture = GSystemTextures.GetDepthDummy(GraphBuilder);
+	OutFogCommon.WaterDepthSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	OutFogCommon.OcclusionTextureMinMaxUV = FVector4f(LightShaftParameters.UVViewportBilinearMin, LightShaftParameters.UVViewportBilinearMax);
+	OutFogCommon.WaterDepthTextureMinMaxUV = FVector4f::Zero();
+	OutFogCommon.UpsampleJitterMultiplier = CVarUpsampleJitterMultiplier.GetValueOnRenderThread() * GVolumetricFogGridPixelSize;
+	OutFogCommon.bOnlyOnRenderedOpaque = View.bFogOnlyOnRenderedOpaque;
+	OutFogCommon.bUseWaterDepthTexture = false;
+	OutFogCommon.bPropagateAlpha = IsPostProcessingWithAlphaChannelSupported();
+
+	OutFogCommon.SrcCloudDepthTexture = GSystemTextures.GetWhiteDummy(GraphBuilder);
+	OutFogCommon.SrcCloudDepthSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	OutFogCommon.SrcCloudViewTexture = GSystemTextures.GetWhiteDummy(GraphBuilder);
+	OutFogCommon.SrcCloudViewSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+}
+
 static FFogPassParameters* CreateDefaultFogPassParameters(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
@@ -336,29 +502,17 @@ static FFogPassParameters* CreateDefaultFogPassParameters(
 	FRDGTextureRef LightShaftOcclusionTexture,
 	const FScreenPassTextureViewportParameters& LightShaftParameters)
 {
-	extern int32 GVolumetricFogGridPixelSize;
-
 	FFogPassParameters* PassParameters = GraphBuilder.AllocParameters<FFogPassParameters>();
 	PassParameters->SceneTextures = SceneTexturesUniformbuffer;
 	PassParameters->VS.ViewUniformBuffer = GetShaderBinding(View.ViewUniformBuffer);
-	PassParameters->PS.ViewUniformBuffer = GetShaderBinding(View.ViewUniformBuffer);
-	PassParameters->PS.FogUniformBuffer = FogUniformBuffer;
-	PassParameters->PS.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
-	PassParameters->PS.OcclusionTexture = LightShaftOcclusionTexture != nullptr ? LightShaftOcclusionTexture : GSystemTextures.GetWhiteDummy(GraphBuilder);
-	PassParameters->PS.OcclusionSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	PassParameters->PS.WaterDepthTexture = GSystemTextures.GetDepthDummy(GraphBuilder);
-	PassParameters->PS.WaterDepthSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	PassParameters->PS.OcclusionTextureMinMaxUV = FVector4f(LightShaftParameters.UVViewportBilinearMin, LightShaftParameters.UVViewportBilinearMax);
-	PassParameters->PS.WaterDepthTextureMinMaxUV = FVector4f::Zero();
-	PassParameters->PS.UpsampleJitterMultiplier = CVarUpsampleJitterMultiplier.GetValueOnRenderThread() * GVolumetricFogGridPixelSize;
-	PassParameters->PS.bOnlyOnRenderedOpaque = View.bFogOnlyOnRenderedOpaque;
-	PassParameters->PS.bUseWaterDepthTexture = false;
-	PassParameters->PS.bPropagateAlpha = IsPostProcessingWithAlphaChannelSupported();
 
-	PassParameters->PS.SrcCloudDepthTexture = GSystemTextures.GetWhiteDummy(GraphBuilder);
-	PassParameters->PS.SrcCloudDepthSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	PassParameters->PS.SrcCloudViewTexture = GSystemTextures.GetWhiteDummy(GraphBuilder);
-	PassParameters->PS.SrcCloudViewSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	CreateDefaultCommonFogPassParameters(
+		GraphBuilder,
+		View,
+		FogUniformBuffer,
+		LightShaftOcclusionTexture,
+		LightShaftParameters,
+		PassParameters->PS.FogCommon);
 
 	return PassParameters;
 }
@@ -427,13 +581,18 @@ static void RenderViewFog(
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFogVertexDeclaration.VertexDeclarationRHI;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 
-	const bool bUseFogInscatteringColorCubemap = View.FogInscatteringColorCubemap != nullptr;
+	const bool bUseFogInscatteringColorCubemap = View.FogInscatteringColorCubemap != nullptr && !IsSkyLightCaptureAffectsHeightFogTextureEnabled(View);
 	FExponentialHeightFogPS::FPermutationDomain PsPermutationVector;
-	PsPermutationVector.Set<FExponentialHeightFogPS::FSupportFogInScatteringTexture>(bUseFogInscatteringColorCubemap);
-	PsPermutationVector.Set<FExponentialHeightFogPS::FSupportFogDirectionalLightInScattering>(!bUseFogInscatteringColorCubemap && View.bUseDirectionalInscattering);
-	PsPermutationVector.Set<FExponentialHeightFogPS::FSupportVolumetricFog>(bShouldRenderVolumetricFog);
-	PsPermutationVector.Set<FExponentialHeightFogPS::FSupportLocalFogVolume>(bFogComposeLocalFogVolumes);
-	PsPermutationVector.Set<FExponentialHeightFogPS::FSampleFogOnClouds>(bSampleFogOnClouds);
+	PsPermutationVector.Set<FSupportFogInScatteringTexture>(bUseFogInscatteringColorCubemap);
+	PsPermutationVector.Set<FSupportFogDirectionalLightInScattering>(!bUseFogInscatteringColorCubemap && View.bUseDirectionalInscattering);
+	PsPermutationVector.Set<FSupportVolumetricFog>(bShouldRenderVolumetricFog);
+	PsPermutationVector.Set<FSupportLocalFogVolume>(bFogComposeLocalFogVolumes);
+	PsPermutationVector.Set<FSampleFogOnClouds>(bSampleFogOnClouds);
+
+	//Ensure Trilinear for Reflection Capture to avoid needless cost
+	int VolumetricFogFilteringQuality = View.CachedViewUniformShaderParameters->RenderingReflectionCaptureMask == 0.0f ? CVarVolumetricFogFilteringQuality.GetValueOnAnyThread() : 0;
+	PsPermutationVector.Set<FVolumetricFogFilteringQuality>(FMath::Clamp(VolumetricFogFilteringQuality, 0, 2));
+
 	TShaderMapRef<FExponentialHeightFogPS> PixelShader(View.ShaderMap, PsPermutationVector);
 	GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
 
@@ -452,22 +611,14 @@ static void RenderViewFog(
 		// Mobile platforms typically does not support that feature 
 		// but typically renders the world using forward shading 
 		// with height fog evaluated as part of the material vertex or pixel shader.
-		FMatrix InvProjectionMatrix = View.ViewMatrices.GetInvProjectionMatrix();
+		FMatrix InvProjectionMatrix = View.ViewMatrices.GetClipToView();
 		FVector ViewSpaceCorner = InvProjectionMatrix.TransformFVector4(FVector4(1, 1, 1, 1));
 		float Ratio = ViewSpaceCorner.Z / ViewSpaceCorner.Size();
 		FVector ViewSpaceStartFogPoint(0.0f, 0.0f, FogStartDistance * Ratio);
-		FVector4f ClipSpaceMaxDistance = (FVector4f)View.ViewMatrices.GetProjectionMatrix().TransformPosition(ViewSpaceStartFogPoint); // LWC_TODO: precision loss
+		FVector4f ClipSpaceMaxDistance = (FVector4f)View.ViewMatrices.GetViewToClip().TransformPosition(ViewSpaceStartFogPoint); // LWC_TODO: precision loss
 		float FogClipSpaceZ = ClipSpaceMaxDistance.Z / ClipSpaceMaxDistance.W;
 		FogClipSpaceZ = FMath::Clamp(FogClipSpaceZ, 0.f, 1.f);
-
-		if (bool(ERHIZBuffer::IsInverted))
-		{
-			RHICmdList.SetDepthBounds(0.0f, FogClipSpaceZ);
-		}
-		else
-		{
-			RHICmdList.SetDepthBounds(FogClipSpaceZ, 1.0f);
-		}
+		RHICmdList.SetDepthBounds(0.0f, FogClipSpaceZ);
 	}
 
 	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
@@ -496,7 +647,6 @@ void RenderFogOnClouds(
 	if (Scene->ExponentialFogs.Num() > 0 && ShouldRenderFogForView(Scene, View))
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, Fog, "ExponentialHeightFog on Clouds");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, Fog);
 		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 
 		TRDGUniformBufferRef<FFogUniformParameters> FogUniformBuffer = CreateFogUniformBuffer(GraphBuilder, View);
@@ -513,11 +663,11 @@ void RenderFogOnClouds(
 
 		// Patch the pass parameter for it to work on clouds
 		PassParameters->VS.ViewUniformBuffer = GetShaderBinding(bUseVolumetricRenderTarget ? View.VolumetricRenderTargetViewUniformBuffer : View.ViewUniformBuffer);
-		PassParameters->PS.ViewUniformBuffer = GetShaderBinding(bUseVolumetricRenderTarget ? View.VolumetricRenderTargetViewUniformBuffer : View.ViewUniformBuffer);
-		PassParameters->PS.bOnlyOnRenderedOpaque = false;
+		PassParameters->PS.FogCommon.ViewUniformBuffer = GetShaderBinding(bUseVolumetricRenderTarget ? View.VolumetricRenderTargetViewUniformBuffer : View.ViewUniformBuffer);
+		PassParameters->PS.FogCommon.bOnlyOnRenderedOpaque = false;
 
-		PassParameters->PS.SrcCloudDepthTexture = SrcCloudDepth;
-		PassParameters->PS.SrcCloudViewTexture = SrcCloudView;
+		PassParameters->PS.FogCommon.SrcCloudDepthTexture = SrcCloudDepth;
+		PassParameters->PS.FogCommon.SrcCloudViewTexture = SrcCloudView;
 
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(DstCloudView, ERenderTargetLoadAction::ENoAction);
 		// No depth target
@@ -541,12 +691,9 @@ void FDeferredShadingSceneRenderer::RenderFog(
 	FRDGTextureRef LightShaftOcclusionTexture,
 	bool bFogComposeLocalFogVolumes)
 {
-	if (Scene->ExponentialFogs.Num() > 0 
-		// Fog must be done in the base pass for MSAA to work
-		&& !IsForwardShadingEnabled(ShaderPlatform))
+	if (ShouldRenderDeferredFog(Scene))
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, Fog, "ExponentialHeightFog");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, Fog);
 
 		const bool bShouldRenderVolumetricFog = ShouldRenderVolumetricFog();
 
@@ -582,17 +729,176 @@ void FDeferredShadingSceneRenderer::RenderFog(
 	}
 }
 
+void FDeferredShadingSceneRenderer::RenderFogSeparateCompositionTextures(
+	FRDGBuilder& GraphBuilder,
+	FSceneTextures& SceneTextures,
+	TArray<FFogSeparateCompositionViewResources>& FogSeparateCompositionViewResources,
+	FRDGTextureRef LightShaftOcclusionTexture,
+	bool bFogComposeLocalFogVolumes,
+	const bool bRenderSkyAtmosphereInLayer)
+{
+	if (ShouldRenderDeferredFog(Scene))
+	{
+		check(bFogComposeLocalFogVolumes == true);
+		check(SceneTextures.DitheredHalfResDepth);
+
+		const bool bShouldRenderVolumetricFog = ShouldRenderVolumetricFog();
+		const bool bSceneRequestsFSSS = SceneRequestsFSSS(Scene);
+
+		for(int32 ViewIndex = 0;ViewIndex < Views.Num();ViewIndex++)
+		{
+			const FViewInfo& View = Views[ViewIndex];
+
+			const bool bShouldRenderFogForView = ShouldRenderFogForView(Scene, View);
+			if (!bShouldRenderFogForView)
+			{
+				continue;
+			}
+
+			FFogSeparateCompositionViewResources& FogSeparateCompositionViewResourcesIt = FogSeparateCompositionViewResources[ViewIndex];
+			FogSeparateCompositionAllocateResources(GraphBuilder, FogSeparateCompositionViewResourcesIt, View, Scene);
+			const FIntPoint FogViewExtent = FogSeparateCompositionViewResourcesIt.ViewRect.Size();
+
+			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bShouldRenderFogForView && Views.Num() > 1, "View%d - %dx%d", ViewIndex, FogViewExtent.X, FogViewExtent.Y);
+			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+
+			{
+				TRDGUniformBufferRef<FFogUniformParameters> FogUniformBuffer = CreateFogUniformBuffer(GraphBuilder, View);
+
+				const FScreenPassTextureViewport SceneViewport(SceneTextures.Config.Extent, View.ViewRect);
+				const FScreenPassTextureViewport OutputViewport(GetDownscaledViewport(SceneViewport, GetLightShaftDownsampleFactor()));
+				const FScreenPassTextureViewportParameters LightShaftParameters = GetScreenPassTextureViewportParameters(OutputViewport);
+
+				FRenderSeparateCompositionTexturesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRenderSeparateCompositionTexturesCS::FParameters>();
+
+				CreateDefaultCommonFogPassParameters(
+					GraphBuilder,
+					View,
+					FogUniformBuffer,
+					LightShaftOcclusionTexture,
+					LightShaftParameters,
+					PassParameters->FogCommon);
+
+				PassParameters->FogSeparateCompositionDepth = FogSeparateCompositionViewResourcesIt.ResolutionDivider == 2 ? SceneTextures.DitheredHalfResDepth : SceneTextures.Depth.Resolve;
+				PassParameters->FogTexture0UAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0));
+				PassParameters->FogTexture1UAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture1));
+				PassParameters->InputSceneColorTexture = SceneTextures.Color.Target;
+				PassParameters->InputSceneColorTextureSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+				PassParameters->FogSeparateCompositionViewResolution = FVector2f(FogViewExtent.X, FogViewExtent.Y);
+				PassParameters->FogSeparateCompositionViewRectMin = FVector2f(FogSeparateCompositionViewResourcesIt.ViewRect.Min.X, FogSeparateCompositionViewResourcesIt.ViewRect.Min.Y);
+				PassParameters->FogSeparateCompositionResolutionDivider = float(FogSeparateCompositionViewResourcesIt.ResolutionDivider);
+				FIntVector NumGroups = FIntVector::DivideAndRoundUp(FIntVector(FogViewExtent.X, FogViewExtent.Y, 1), FIntVector(FRenderSeparateCompositionTexturesCS::ThreadGroupSize, FRenderSeparateCompositionTexturesCS::ThreadGroupSize, 1));
+
+				using FPermutationDomain = TShaderPermutationDomain<FSupportFogInScatteringTexture, FVolumetricFogFilteringQuality, FSupportFogDirectionalLightInScattering, FSupportVolumetricFog, FSupportLocalFogVolume, FSampleSkyAtmosphereOnOpaque>;
+
+				const bool bUseFogInscatteringColorCubemap = View.FogInscatteringColorCubemap != nullptr;
+				FRenderSeparateCompositionTexturesCS::FPermutationDomain PermutationVector;
+				PermutationVector.Set<FSupportFogInScatteringTexture>(bUseFogInscatteringColorCubemap);
+
+				int VolumetricFogFilteringQuality = View.CachedViewUniformShaderParameters->RenderingReflectionCaptureMask == 0.0f ? CVarVolumetricFogFilteringQuality.GetValueOnAnyThread() : 0;
+				PermutationVector.Set<FVolumetricFogFilteringQuality>(FMath::Clamp(VolumetricFogFilteringQuality, 0, 2));
+
+				PermutationVector.Set<FSupportFogDirectionalLightInScattering>(!bUseFogInscatteringColorCubemap && View.bUseDirectionalInscattering);
+				PermutationVector.Set<FSupportVolumetricFog>(bShouldRenderVolumetricFog);
+				PermutationVector.Set<FSupportLocalFogVolume>(bFogComposeLocalFogVolumes);
+				PermutationVector.Set<FSampleSkyAtmosphereOnOpaque>(bRenderSkyAtmosphereInLayer);
+				TShaderMapRef<FRenderSeparateCompositionTexturesCS> ComputeShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+
+				ERDGPassFlags PassFlag = ERDGPassFlags::Compute;
+
+				// Dispatch with GenerateMips: reading from a slice through SRV and writing into lower mip through UAV.
+				ClearUnusedGraphResources(ComputeShader, PassParameters);
+				GraphBuilder.AddPass(
+					Forward<FRDGEventName>(RDG_EVENT_NAME("Fog::RenderSeparateCompositionTextures")),
+					PassParameters,
+					PassFlag,
+					[PassParameters, ComputeShader, NumGroups](FRDGAsyncTask, FRHICommandList& RHICmdList)
+					{
+						FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, *PassParameters, NumGroups);
+					});
+			}
+		}
+	}
+}
+
+void FDeferredShadingSceneRenderer::RenderFogScreenSpaceScatteringMipChain( // FSSS
+	FRDGBuilder& GraphBuilder,
+	FSceneTextures& SceneTextures,
+	TArray<FFogSeparateCompositionViewResources>& FogSeparateCompositionViewResources)
+{
+	if (ShouldRenderDeferredFog(Scene))
+	{
+		const bool bShouldRenderVolumetricFog = ShouldRenderVolumetricFog();
+		const bool bSceneRequestsFSSS = SceneRequestsFSSS(Scene);
+
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+		{
+			const FViewInfo& View = Views[ViewIndex];
+
+			const bool bShouldRenderFogForView = ShouldRenderFogForView(Scene, View);
+			if (!bShouldRenderFogForView)
+			{
+				continue;
+			}
+
+			FFogSeparateCompositionViewResources& FogSeparateCompositionViewResourcesIt = FogSeparateCompositionViewResources[ViewIndex];
+
+			bool bMip1HasBeenGenerated = false;
+			if (bSceneRequestsFSSS && FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0 && View.ViewState && CVarFogScreenSpaceScatteringTAA.GetValueOnRenderThread() > 0)
+			{
+				FTAAPassParameters TAASettings(View);
+				TAASettings.SceneDepthTexture = SceneTextures.Depth.Resolve;
+			
+				// We need a valid velocity buffer texture. Use black (no velocity) if it's not produced.
+				TAASettings.SceneVelocityTexture = GraphBuilder.RegisterExternalTexture(GSystemTextures.BlackDummy);	// Cannot use velocity since our buffers are not aligned on view rects.
+				TAASettings.Pass = ETAAPassConfig::Main;		// Reusing main config for now.
+				TAASettings.SceneColorInput = FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0;
+				TAASettings.Quality = ETAAQuality::Low;			// This is enough quality wise and the cost can come down form 0.25ms to 0.16ms on some platforms at 4K resolution.
+				TAASettings.bOutputRenderTargetable = true;
+				TAASettings.bDownsample = true;
+				TAASettings.DownsampleRenderTarget = FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0;
+				TAASettings.DownsampleRenderTargetMipLevel = 1;
+				TAASettings.CoCBilateralFilterStrength = 0.0f;
+
+				// We cannot use TAASettings.SetupViewRect since our view containing data for FSSS is always at the origin of the FSSS render target.
+				TAASettings.InputViewRect  = View.ViewRect - View.ViewRect.Min;
+				TAASettings.OutputViewRect = View.ViewRect - View.ViewRect.Min;
+
+				FTAAOutputs TAAOutputs = AddTemporalAAPass(
+					GraphBuilder,
+					View,
+					TAASettings,
+					View.PrevViewInfo.FSSSHistory,
+					&View.ViewState->PrevFrameViewInfo.FSSSHistory);
+
+				bMip1HasBeenGenerated = true;
+			}
+
+
+			if (bSceneRequestsFSSS && FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0)
+			{
+				// Now generate the blur mip chain.
+				const FExponentialHeightFogSceneInfo& HFog = Scene->ExponentialFogs[0];
+				FFogSSSBlurMipChainParameters BlurMipChainParameters;
+				BlurMipChainParameters.TextureWithMipChain = FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0;
+				BlurMipChainParameters.UpsampleBlurFactor = HFog.FSSSBlurControl;
+				BlurMipChainParameters.GaussianBlurScale = View.CachedViewUniformShaderParameters->ViewResolutionFraction;
+				BlurMipChainParameters.bMip1HasBeenGenerated = bMip1HasBeenGenerated;
+				// BlurMipChainParameters.BlurMaxExposedLuminance
+				FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0 = GenerateFSSSBlurMipChain(GraphBuilder, BlurMipChainParameters);
+			}
+		}
+	}
+}
+
 void FDeferredShadingSceneRenderer::RenderUnderWaterFog(
 	FRDGBuilder& GraphBuilder,
 	const FSceneWithoutWaterTextures& SceneWithoutWaterTextures,
 	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesWithDepth)
 {
-	if (Scene->ExponentialFogs.Num() > 0
-		// Fog must be done in the base pass for MSAA to work
-		&& !IsForwardShadingEnabled(ShaderPlatform))
+	if (ShouldRenderDeferredFog(Scene))
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, Fog, "SLW::ExponentialHeightFog");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, Fog);
 
 		FRDGTextureRef WaterDepthTexture = SceneWithoutWaterTextures.DepthTexture;
 		check(WaterDepthTexture);
@@ -623,9 +929,9 @@ void FDeferredShadingSceneRenderer::RenderUnderWaterFog(
 				FScreenPassTextureViewportParameters LightShaftParameters = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(FIntRect(0, 0, 1, 1)));
 
 				FFogPassParameters* PassParameters = CreateDefaultFogPassParameters(GraphBuilder, View, SceneTexturesWithDepth, FogUniformBuffer, LightShaftOcclusionTexture, LightShaftParameters);
-				PassParameters->PS.WaterDepthTexture = WaterDepthTexture;
-				PassParameters->PS.bUseWaterDepthTexture = true;
-				PassParameters->PS.WaterDepthTextureMinMaxUV = SceneWithoutWaterView.MinMaxUV;
+				PassParameters->PS.FogCommon.WaterDepthTexture = WaterDepthTexture;
+				PassParameters->PS.FogCommon.bUseWaterDepthTexture = true;
+				PassParameters->PS.FogCommon.WaterDepthTextureMinMaxUV = SceneWithoutWaterView.MinMaxUV;
 				PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneWithoutWaterTextures.ColorTexture, ERenderTargetLoadAction::ELoad);
 				// No depth/stencil bound so depth bound clip will not work. If we enable this at some point, we will have to check LocalFogVolume to disable depth bound. Or have a start depth for it.
 
@@ -650,6 +956,14 @@ bool ShouldRenderFog(const FSceneViewFamily& Family)
 		&& !EngineShowFlags.StationaryLightOverlap 
 		&& !EngineShowFlags.LightMapDensity;
 }
+
+bool ShouldRenderDeferredFog(const FScene* Scene)
+{
+	return Scene && Scene->ExponentialFogs.Num() > 0
+		// Fog must be done in the base pass for MSAA to work
+		&& !IsForwardShadingEnabled(Scene->GetShaderPlatform());
+}
+
 float GetFogDefaultStartDistance()
 {
 	return 30.0f;
@@ -666,7 +980,8 @@ float GetViewFogCommonStartDistance(const FViewInfo& View, bool bShouldRenderVol
 
 	if (bShouldRenderLocalFogVolumes)
 	{
-		FogCommonStartDistance = FMath::Min(GetLocalFogVolumeGlobalStartDistance(), FogCommonStartDistance);
+		const float LocalFogVolumeStartDistance = GetLocalFogVolumeViewStartDistance(View);
+		FogCommonStartDistance = FMath::Min(LocalFogVolumeStartDistance, FogCommonStartDistance);
 	}
 
 	FogCommonStartDistance = FMath::Max(GetFogDefaultStartDistance(), FogCommonStartDistance);

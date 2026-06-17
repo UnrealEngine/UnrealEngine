@@ -73,7 +73,7 @@ namespace Metasound::DynamicGraph
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Failed to find output audio buffer '%s' when attempting to fade out audio buffer."), *VertexName.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Failed to find output audio buffer '%ls' when attempting to fade out audio buffer.", *VertexName.ToString());
 			}
 
 			// Override which output buffers are exposed from this operator.
@@ -157,7 +157,7 @@ namespace Metasound::DynamicGraph
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Failed to find output audio buffer '%s' when attempting to fade audio buffer."), *VertexName.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Failed to find output audio buffer '%ls' when attempting to fade audio buffer.", *VertexName.ToString());
 				WrappedOutputAudioBuffers.Add(TDataReadReference<FAudioBuffer>::CreateNew(InOperatorSettings));
 			}
 		}

@@ -6,6 +6,9 @@
 #include "SkeletalMeshNotifier.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Changes/ValueWatcher.h"
+#include "DynamicSubmesh3.h"
+#include "GroupTopology.h"
+#include "Selections/GeometrySelection.h"
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
 
@@ -24,6 +27,29 @@ class FEditorViewportClient;
 class FViewport;
 class FSceneView;
 class FCanvas;
+class IToolsContextTransactionsAPI;
+
+/**
+ * Transient session settings for the morph-target batch operations exposed by SMorphTargetManager.
+ * Values live on the CDO and reset when the editor closes — no disk persistence.
+ *
+ * NOTE: Co-located with USkeletalMeshEditingCache for now; a follow-up refactor will move it.
+ */
+UCLASS()
+class UMorphTargetNamingConventionSettings : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** Wildcard pattern that identifies left-side morph targets. Must contain exactly one '*'. */
+	UPROPERTY(EditAnywhere, Category = "Naming Convention")
+	FString LeftPattern = TEXT("*_l");
+
+	/** Wildcard pattern for the right-side counterpart. Must contain exactly one '*'. The '*' is replaced with the stem extracted from the matching left morph. */
+	UPROPERTY(EditAnywhere, Category = "Naming Convention")
+	FString RightPattern = TEXT("*_r");
+};
+
 
 class USkeletalMeshEditingCache;
 class FSkeletalMeshEditingCacheNotifier: public ISkeletalMeshNotifier
@@ -44,21 +70,30 @@ class USkeletalMeshEditingCache: public UObject
 public:
 	DECLARE_DELEGATE_OneParam(FToggleSkeletalMeshBoneManipulation, bool);
 	DECLARE_DELEGATE_RetVal(bool, FIsSkeletalMeshBoneManipulationEnabled);
+	DECLARE_DELEGATE_RetVal(TSharedPtr<ISkeletalMeshNotifier>, FOnGetSkeletalMeshSkeletonNotifier);
 	struct FDelegates
 	{
 		FToggleSkeletalMeshBoneManipulation ToggleSkeletalMeshBoneManipulationDelegate;
 		FIsSkeletalMeshBoneManipulationEnabled IsSkeletalMeshBoneManipulationEnabledDelegate;
+		FOnGetSkeletalMeshSkeletonNotifier OnGetSkeletalMeshSkeletonNotifierDelegate;
+		
+		FSimpleMulticastDelegate OnComponentChangedEvent;
+		FSimpleMulticastDelegate OnSkeletonChangedEvent;
+		FSimpleMulticastDelegate OnPreviewMeshDeformedEvent;
 	};
 
-	void Spawn(UWorld* World, USkeletalMeshComponent* SkeletalMeshComponent, EMeshLODIdentifier LOD, const FDelegates& InDelegates);
+	void Spawn(UWorld* World, USkeletalMeshComponent* SkeletalMeshComponent, EMeshLODIdentifier LOD, const FDelegates& InDelegates, IToolsContextTransactionsAPI* InTransactionsAPI);
 	EMeshLODIdentifier GetLOD() const;
 
 	void Destroy();
 
 	void ApplyChanges();
-	bool IsApplyingChanges() const;
+
 	void DiscardChanges();
 
+	void HandleComponentChanged();
+	void HandleSkeletonChanged();
+	
 	void Tick();
 	bool HandleClick(HHitProxy *HitProxy);
 	void Render(FPrimitiveDrawInterface* PDI, TFunction<void(FSkelDebugDrawConfig&)> OverrideBoneDrawConfigFunc);
@@ -67,14 +102,16 @@ public:
 	TSharedPtr<ISkeletalMeshNotifier> GetNotifier();
 	void HandleNotification(const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType);
 
+	void ToggleForceEnableDynamicMesh(bool bEnable);
 	
-	USkeletalMeshBackedDynamicMeshComponent* GetEditingMeshComponent() const;	
+	USkeletalMeshBackedDynamicMeshComponent* GetEditingMeshComponent() const;
+	UPrimitiveComponent* GetPreviewMeshComponent() const;
 	const TArray<FTransform>& GetComponentSpaceBoneTransforms() const;
 	FTransform GetTransform();
 
-	void HideSkeleton();
-	void ShowSkeleton();
 	void ToggleBoneManipulation(bool bEnable);
+	void SetSkeletonDrawMode(ESkeletonDrawMode InSkeletonDrawMode);
+	
 	bool IsDynamicMeshSkeletonEnabled() const;
 	bool IsDynamicMeshBoneManipulationEnabled() const;
 	int32 GetFirstSelectedBoneIndex() const;
@@ -94,12 +131,50 @@ public:
 	void ClearMorphTargetOverride(FName MorphTarget);
 
 	FName AddMorphTarget(FName InName);
+	TArray<FName> AddMorphTargetsIfMissing(const TArray<FName>& Names);
 	FName RenameMorphTarget(FName InOldName, FName InNewName);
 	void RemoveMorphTargets(const TArray<FName>& InNames);
 	TArray<FName> DuplicateMorphTargets(const TArray<FName>& InNames);
+	void MirrorMorphTargets(const TArray<FName>& InNames);
+	void FlipMorphTargets(const TArray<FName>& InNames);
+	FName MergeMorphTargets(const TArray<FName>& InNames);
+	void  ApplyCurrentWeightToMorphTarget(FName InName);
+	void  GenerateFlippedMorphTargets(const TArray<TPair<FName, FName>>& InPairs);
+
+	void HandleGeometryUpdate(const UE::Geometry::FDynamicMesh3& InMesh, FName MorphTargetName);
+
+	const UE::Geometry::FMeshPlanarSymmetry* GetBaseMeshSymmetry();
 	
 	URefSkeletonPoser* GetSkeletonPoser() const;
+
+	// Geometry isolation — high-level APIs that compute 
+	// new isolation, mutate state, rebuild preview mesh
+	// Returns false if no-op.
+	bool IsolateSelection(const UE::Geometry::FGeometrySelection& InSelection);
+	bool HideSelection(const UE::Geometry::FGeometrySelection& InSelection);
+	bool ShowFullMesh(bool bSaveIsolation = false);
 	
+	// Converts isolation triangles when switching topology modes (e.g. expands to full polygroups).
+	// Returns false if no-op. 
+	bool ConvertIsolationForTopologyMode(UE::Geometry::EGeometryTopologyType NewTopologyType);
+
+	bool HasIsolation() const;
+	const TArray<int32>& GetIsolatedTriangles() const;
+	const UE::Geometry::FDynamicSubmesh3* GetIsolationSubmesh() const;
+
+	FSimpleMulticastDelegate& GetOnIsolationChanged() { return OnIsolationChanged; }
+
+	// Saved isolation — allows temporarily showing full mesh and restoring later (e.g. during tool use)
+	bool HasSavedIsolation() const;
+	const TArray<int32>& GetSavedIsolationTriangles() const;
+	void RestoreSavedIsolation();
+	void DiscardSavedIsolation();
+
+
+	// Sets isolation state and rebuilds the preview mesh. Records undo via TransactionsAPI.
+	void SetTriangleIsolation(TArray<int32> InFullMeshTriangles);
+	
+	void RequestDeformPreviewMesh();
 protected:
 	UPROPERTY()
 	TObjectPtr<AActor> HostActor;
@@ -114,45 +189,50 @@ protected:
 	TWeakObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent;
 
 	FDelegates Delegates;
+	IToolsContextTransactionsAPI* TransactionsAPI = nullptr;
 
+	bool bShouldDeformPreviewMesh = false;
+	
 	// Flags that drives both dyna mesh and skeletal mesh
 	bool bCacheVisibility = true;
 	ESkeletonDrawMode CacheSkeletonDrawMode = ESkeletonDrawMode::Default;
 	bool bCacheBoneManipulation = true;
 
-	bool bEnableDynamicMesh = false;
-	bool bEnableDynamicMeshSkeleton = false;
-	
-	TValueWatcher<int32> ChangeCountWatcher;
-	TValueWatcher<int32> SkeletonChangeCountWatcher;
+	bool bForceEnableDynamicMesh = false;
 
-	struct FMeshVisibilityState
+	bool IsDynamicMeshEnabled() const;
+
+	// Rebinds the skeletal-mesh notifier scope when IsDynamicMeshSkeletonEnabled() transitions.
+	TValueWatcher<bool> SkeletonChangeCountWatcher;
+
+	struct FMeshVisibilityFactors
 	{
-		bool bEnableDynamicMesh= false;
+		bool bIsDynamicMeshEnabled= false;
 		bool bCacheVisibility = true;
-		friend bool operator==(const FMeshVisibilityState&, const FMeshVisibilityState&) = default;
+		friend bool operator==(const FMeshVisibilityFactors&, const FMeshVisibilityFactors&) = default;
 	};
 
-	TValueWatcher<FMeshVisibilityState> MeshVisibilityWatcher;
-	
-	struct FSkeletonVisibilityState
+	TValueWatcher<FMeshVisibilityFactors> MeshVisibilityUpdater;
+
+
+	struct FSkeletonVisibilityFactors
 	{
-		bool bEnableDynamicMeshSkeleton = false;
+		bool bIsDynamicMeshSkeletonEnabled = false;
 		ESkeletonDrawMode CacheSkeletonDrawMode = ESkeletonDrawMode::Default;
-		friend bool operator==(const FSkeletonVisibilityState&, const FSkeletonVisibilityState&) = default;
+		friend bool operator==(const FSkeletonVisibilityFactors&, const FSkeletonVisibilityFactors&) = default;
 	};
 	
-	TValueWatcher<FSkeletonVisibilityState> SkeletonVisibilityWatcher;
+	TValueWatcher<FSkeletonVisibilityFactors> SkeletonVisibilityUpdater;
 
-	struct FBoneManipulationState
+
+	struct FBoneManipulationFactors
 	{
-		bool bEnableDynamicMeshSkeleton = false;
+		bool bIsDynamicMeshSkeletonEnabled = false;
 		bool bCacheBoneManipulation = true;
-		friend bool operator==(const FBoneManipulationState&, const FBoneManipulationState&) = default;
+		friend bool operator==(const FBoneManipulationFactors&, const FBoneManipulationFactors&) = default;
 	};
-
 	
-	TValueWatcher<FBoneManipulationState> BoneManipulationWatcher;
+	TValueWatcher<FBoneManipulationFactors> BoneManipulationUpdater;
 	
 	TValueWatcher<bool> PreviewMeshVisibilityWatcher;
 
@@ -175,22 +255,39 @@ protected:
 	void DeformPreviewMesh(const TArray<FTransform>& ComponentSpaceTransforms, const TMap<FName, float>& MorphTargetWeights);
 	
 	TSharedPtr<FSkeletalMeshEditingCacheNotifier> Notifier;
+	TUniquePtr<FSkeletalMeshNotifierBindScope> SkeletalMeshSkeletonNotifierBindScope;
 	
 	TArray<FName> SelectedBoneNames;
 	TArray<int32> SelectedBoneIndices;
 	void UpdateSelectedBoneIndices();
 
-	
-	ESkeletonDrawMode DynamicMeshSkeletonDrawMode = ESkeletonDrawMode::Hidden;
-	
 	void SetSkeletalMeshSkeletonDrawMode(ESkeletonDrawMode DrawMode) const;
 	ESkeletonDrawMode GetCurrentSkeletonDrawMode() const;
 	
-	ESkeletonDrawMode SavedSkeletonDrawMode = ESkeletonDrawMode::Default;
-
 	FLinearColor GetDefaultBoneColor(int32 BoneIndex) const;
 
 	UDebugSkelMeshComponent* GetDebugSkelMeshComponent() const;
+
+	// Geometry isolation state
+	TArray<int32> IsolatedTrianglesFromFullMesh;
+	TOptional<UE::Geometry::FDynamicSubmesh3> IsolationSubmesh;
+	TOptional<TArray<int32>> SavedIsolationTriangles;
+	FSimpleMulticastDelegate OnIsolationChanged;
+
+	void RebuildPreviewMesh();
+
+	// Pure computation: given an operation and current selection, computes the new isolation
+	// triangle set (in full mesh space)
+	enum class EIsolationOperation
+	{
+		Isolate, 
+		Hide
+	};
+	
+	bool ComputeIsolatedTriangles(
+		EIsolationOperation Operation,
+		const UE::Geometry::FGeometrySelection& Selection,
+		TArray<int32>& OutFullMeshTriangles) const;
 
 };
 

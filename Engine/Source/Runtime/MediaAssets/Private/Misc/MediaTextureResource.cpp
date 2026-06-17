@@ -17,6 +17,7 @@
 #include "MediaSampleSource.h"
 #include "MediaShaders.h"
 #include "PipelineStateCache.h"
+#include "RenderCaptureInterface.h"
 #include "RenderGraphUtils.h"
 #include "SceneUtils.h"
 #include "Shader.h"
@@ -26,12 +27,22 @@
 #include "RHIUtilities.h"
 #include "GenerateMips.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "Async/Async.h"
 
 
 #include "HDRHelper.h"
 
 #include "MediaTexture.h"
+
+#if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
+static int32 GMediaCaptureTexture = 0;
+static FAutoConsoleVariableRef CVarMediaTextureTriggerCapture(
+	TEXT("r.Media.CaptureTexture"),
+	GMediaCaptureTexture,
+	TEXT("Trigger a GPU capture for the media texture resource update (debug/development builds only).")
+);
+#endif
 
 #if PLATFORM_ANDROID
 # include "Android/AndroidPlatformMisc.h"
@@ -51,11 +62,26 @@ static const FMatrix44f SplatMtx = { {1.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f
 
 namespace UE::MediaTexture::Private
 {
+	/** Calculate the maximum number of mips for the given texture dimension in pixels. */
+	static int32 CalcMaxNumMips(const FIntPoint& InDim)
+	{
+		const int32 MaxDimension = FMath::Max(InDim.X, InDim.Y);
+
+		// FloorLog2NonZero requires a positive non-zero value.
+		if (MaxDimension <= 0)
+		{
+			return 1;
+		}
+
+		const uint32 NumMips = 1u + FMath::FloorLog2NonZero(static_cast<uint32>(MaxDimension));
+		return static_cast<int32>(NumMips);
+	}
+
 	uint8 ClampNumMips(uint8 InNumMips, const FIntPoint& InDim)
 	{
 		if (InNumMips > 1u)
 		{
-			const uint8 MaxNumMips = static_cast<uint8>(FMath::Min(GMaxTextureMipCount, FGenericPlatformMath::FloorToInt(FGenericPlatformMath::Log2(static_cast<float>(FGenericPlatformMath::Min(InDim.X, InDim.Y))))));
+			const uint8 MaxNumMips = static_cast<uint8>(FMath::Min(GMaxTextureMipCount, CalcMaxNumMips(InDim)));
 			InNumMips = FMath::Min(InNumMips, MaxNumMips);
 		}
 
@@ -318,6 +344,57 @@ namespace MediaTextureResourceHelpers
 		}
 	}
 
+	/**
+	 * Helper function to calculate the stride of the sample buffer
+	 * using mip0's stride up to the point where there is 1 pixel left.
+	 */
+	uint32 CalcSampleStrideForMipLevel(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& InSample, uint8 InMipLevel)
+	{
+		const uint32 MipStride = InSample->GetStride() >> InMipLevel;
+		if (MipStride > 0)
+		{
+			return MipStride;
+		}
+		
+		// Calculate the smallest stride for this format (for 1 pixel).
+		const EPixelFormat PixelFormat = GetPixelFormat(InSample);
+		const FPixelFormatInfo& PixelFormatInfo = GPixelFormats[PixelFormat];
+		return PixelFormatInfo.GetBlockCountForWidth(1) * PixelFormatInfo.BlockBytes;
+	}
+
+	/**
+	 * Updates the destination RHI texture from the sample's memory buffers. 
+	 */
+	void UpdateTextureFromSample(
+		FRHICommandListImmediate& InRhiCmdList,
+		const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& InSample,
+		uint8 InNumMips,
+		const TRefCountPtr<FRHITexture>& InDestTexture)
+	{
+		const uint8* Data = (const uint8*)InSample->GetBuffer();
+		check(Data);
+		const FPixelFormatInfo& FormatInfo = GPixelFormats[GetPixelFormat(InSample)];
+		const FIntPoint SampleDim = InSample->GetDim();
+
+		for (uint8 MipLevel = 0; MipLevel < InNumMips; ++MipLevel)
+		{
+			const uint32 Width = FMath::Max(1, SampleDim.X >> MipLevel);
+			const uint32 Height = FMath::Max(1, SampleDim.Y >> MipLevel);
+			const uint32 Stride = CalcSampleStrideForMipLevel(InSample, MipLevel);
+
+			// Don't let a zero stride go through rhi, it causes a delayed error that is hard to track.
+			if (!ensure(Stride != 0))
+			{
+				break;
+			}
+
+			FUpdateTextureRegion2D Region(0, 0, 0, 0, Width, Height);
+			InRhiCmdList.UpdateTexture2D(InDestTexture, MipLevel, Region, Stride, Data);
+
+			const uint32 HeightUnit = (Height + FormatInfo.BlockSizeY - 1) / FormatInfo.BlockSizeY;
+			Data += Stride * HeightUnit;
+		}
+	}
 
 	bool RequiresSrgbTexture(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& Sample)
 	{
@@ -406,7 +483,6 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 {
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MediaTextureResource, "MediaTextureResource");
-	SCOPED_GPU_STAT(RHICmdList, MediaTextureResource);
 
 	LLM_SCOPE(ELLMTag::MediaStreaming);
 	SCOPE_CYCLE_COUNTER(STAT_MediaAssets_MediaTextureResourceRender);
@@ -483,6 +559,12 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 			//
 			// Valid sample & Sample should be shown
 			//
+
+#if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
+			// Placed inside the UseSample branch to guarantee the capture of a valid frame sample update
+			RenderCaptureInterface::FScopedCapture RenderCapture(GMediaCaptureTexture > 0, &RHICmdList, TEXT("FMediaTextureResource::Render"));
+			GMediaCaptureTexture = 0;
+#endif
 
 			const uint8 TargetNumMips = UE::MediaTexture::Private::CalcGeneratedNumMips(*Sample, bEnableGenMips);
 
@@ -613,7 +695,7 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 							.SetFlags(IntermediateTextureDesc.Flags);
 
 						OutputTarget = RHICmdList.CreateTexture(Desc);
-						OutputTarget->SetName(TEXT("MediaTextureResourceOutput"));
+						OutputTarget->SetName(TEXT("MediaTextureColorConversionOutput"));
 						OutputTarget->SetOwnerName(GetOwnerName());
 
 						bRecreateOutputTarget = false;
@@ -667,6 +749,9 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 				}
 
 				SET_FLOAT_STAT(STAT_MediaUtils_TextureSampleTime, Sample->GetTime().Time.GetTotalMilliseconds());
+
+				// Notify extensions the media texture has been updated with a new sample.
+				FMediaDelegates::OnSampleRendered_RenderThread.Broadcast(this, Sample);
 			}
 		}
 	}
@@ -855,7 +940,6 @@ void FMediaTextureResource::ClearTexture(FRHICommandListImmediate& RHICmdList, c
 	// draw the clear color
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MediaTextureResource, "FMediaTextureResource_ClearTexture");
-		SCOPED_GPU_STAT(RHICmdList, MediaTextureResource);
 
 		RHICmdList.Transition(FRHITransitionInfo(RenderTargetTextureRHI, ERHIAccess::SRVMask, ERHIAccess::RTV));
 
@@ -934,12 +1018,24 @@ bool FMediaTextureResource::RequiresConversion(const TSharedPtr<IMediaTextureSam
 		return true;
 	}
 
-	// Color space different?
+	// Any reason color conversion must run?
 	const UE::Color::FColorSpace& DestinationCS = OverrideColorSpace.IsValid() ? *OverrideColorSpace : UE::Color::FColorSpace::GetWorking();
-	if (Sample->ShouldApplyColorConversion() && !Sample->GetSourceColorSpace().Equals(DestinationCS))
+	if (Sample->ShouldApplyColorConversion())
 	{
-		// Yes! We need to convert...
-		return true;
+		// Color space mismatch with the working color space.
+		if (!Sample->GetSourceColorSpace().Equals(DestinationCS))
+		{
+			return true;
+		}
+
+		// Non-unity HDR nits normalization is applied as a scale on the CSTransform inside
+		// GetColorSpaceConversionMatrixForSample, so the conversion pass must run even when
+		// the color space and encoding would otherwise allow us to skip it.
+		const float NormalizationFactor = Sample->GetHDRNitsNormalizationFactor();
+		if (!FMath::IsNearlyEqual(NormalizationFactor, 1.0f))
+		{
+			return true;
+		}
 	}
 
 	// No. Lets check if the encoding type is linear or not...
@@ -1029,16 +1125,7 @@ void FMediaTextureResource::ConvertSample(FRHICommandListImmediate& RHICmdList, 
 			}
 
 			// copy sample data to input render target
-			const uint8* Data = (const uint8*)Sample->GetBuffer();
-			check(Data);
-			for (uint8 MipLevel = 0; MipLevel < SampleNumMips; ++MipLevel)
-			{
-				uint32 Stride = Sample->GetStride() >> MipLevel;
-				uint32 Height = SampleDim.Y >> MipLevel;
-				FUpdateTextureRegion2D Region(0, 0, 0, 0, SampleDim.X >> MipLevel, Height);
-				RHICmdList.UpdateTexture2D(InputTarget, MipLevel, Region, Stride, Data);
-				Data += Stride * Height;
-			}
+			MediaTextureResourceHelpers::UpdateTextureFromSample(RHICmdList, Sample, SampleNumMips, InputTarget);
 
 			InputTexture = InputTarget;
 		}
@@ -1068,10 +1155,10 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 		ColorSpaceMtx = UE::Color::Transpose<float>(UE::Color::FColorSpaceTransform(Sample->GetSourceColorSpace(), DestinationCS, Sample->GetChromaticAdapationMethod()));
 	}
 	
-	float NF = Sample->GetHDRNitsNormalizationFactor();
-	if (NF != 1.0f)
+	const float NormalizationFactor = Sample->GetHDRNitsNormalizationFactor();
+	if (!FMath::IsNearlyEqual(NormalizationFactor, 1.0f))
 	{
-		ColorSpaceMtx = ColorSpaceMtx.ApplyScale(NF);
+		ColorSpaceMtx = ColorSpaceMtx.ApplyScale(NormalizationFactor);
 	}
 }
 
@@ -1084,7 +1171,6 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 		check(Sample->GetNumMips() == 1);
 
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MediaTextureResource, "FMediaTextureResource_Convert");
-		SCOPED_GPU_STAT(RHICmdList, MediaTextureResource);
 
 		// draw full size quad into render target
 		// This needs to happen before we begin to setup the draw call, because on DX11, this might flush the command list more or less randomly
@@ -1490,22 +1576,7 @@ void FMediaTextureResource::CopySample(FRHICommandListImmediate& RHICmdList, con
 			if (!Converter || !Converter->Convert(RHICmdList, RenderTargetTextureRHI, Hints))
 			{
 				// Copy sample data (from CPU mem) to output render target
-				const FIntPoint SampleDim = Sample->GetDim();
-				const uint8* Data = (const uint8*)Sample->GetBuffer();
-				const FPixelFormatInfo& FormatInfo = GPixelFormats[MediaTextureResourceHelpers::GetPixelFormat(Sample)];
-
-				for (uint8 MipLevel = 0; MipLevel < SampleNumMips; ++MipLevel)
-				{
-					uint32 Width = SampleDim.X >> MipLevel;
-					uint32 Height = SampleDim.Y >> MipLevel;
-					uint32 Stride = Sample->GetStride() >> MipLevel;
-
-					FUpdateTextureRegion2D Region(0, 0, 0, 0, Width, Height);
-					RHIUpdateTexture2D(RenderTargetTextureRHI, MipLevel, Region, Stride, Data);
-
-					uint32 HeightUnit = (Height + FormatInfo.BlockSizeY - 1) / FormatInfo.BlockSizeY;
-					Data += Stride * HeightUnit;
-				}
+				MediaTextureResourceHelpers::UpdateTextureFromSample(RHICmdList, Sample, SampleNumMips, RenderTargetTextureRHI);
 			}
 
 			// Make sure resource is in SRV mode again
@@ -1537,7 +1608,6 @@ void FMediaTextureResource::CopyFromExternalTexture(FRHICommandListImmediate& RH
 		FExternalTextureRegistry::Get().GetExternalTextureCoordinateScaleRotation(TextureGUID, ScaleRotation);
 
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MediaTextureResource, "FMediaTextureResource_ConvertExternalTexture");
-		SCOPED_GPU_STAT(RHICmdList, MediaTextureResource);
 
 		FGraphicsPipelineStateInitializer GraphicsPSOInit;
 		FRHITexture* RenderTarget = RenderTargetTextureRHI.GetReference();

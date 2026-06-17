@@ -42,7 +42,7 @@ int32 USwapSoundForDialogueInCuesCommandlet::Main(const FString& Params)
 		FText SCCErrorStr;
 		if (!SourceControlInfo->IsReady(SCCErrorStr))
 		{
-			UE_LOG(LogSwapSoundForDialogueInCuesCommandlet, Error, TEXT("Revision Control error: %s"), *SCCErrorStr.ToString());
+			UE_LOGF(LogSwapSoundForDialogueInCuesCommandlet, Error, "Revision Control error: %ls", *SCCErrorStr.ToString());
 			return -1;
 		}
 	}
@@ -51,7 +51,7 @@ int32 USwapSoundForDialogueInCuesCommandlet::Main(const FString& Params)
 	TArray<FAssetData> AssetDataArrayForDialogueWaves;
 	if (!FLocalizedAssetUtil::GetAssetsByPathAndClass(AssetRegistry, FName("/Game"), UDialogueWave::StaticClass()->GetClassPathName(), /*bIncludeLocalizedAssets*/false, AssetDataArrayForDialogueWaves))
 	{
-		UE_LOG(LogSwapSoundForDialogueInCuesCommandlet, Error, TEXT("Unable to get dialogue wave asset data from asset registry."));
+		UE_LOGF(LogSwapSoundForDialogueInCuesCommandlet, Error, "Unable to get dialogue wave asset data from asset registry.");
 		return -1;
 	}
 
@@ -60,7 +60,7 @@ int32 USwapSoundForDialogueInCuesCommandlet::Main(const FString& Params)
 		// Verify that the found asset is a dialogue wave.
 		if (AssetData.GetClass() != UDialogueWave::StaticClass())
 		{
-			UE_LOG(LogSwapSoundForDialogueInCuesCommandlet, Error, TEXT("Asset registry found asset (%s), but the asset with this name is not actually a dialogue wave."), *AssetData.AssetName.ToString());
+			UE_LOGF(LogSwapSoundForDialogueInCuesCommandlet, Error, "Asset registry found asset (%ls), but the asset with this name is not actually a dialogue wave.", *AssetData.AssetName.ToString());
 			continue;
 		}
 
@@ -70,7 +70,7 @@ int32 USwapSoundForDialogueInCuesCommandlet::Main(const FString& Params)
 		// Verify that the dialogue wave was loaded.
 		if (!DialogueWave)
 		{
-			UE_LOG(LogSwapSoundForDialogueInCuesCommandlet, Error, TEXT("Asset registry found asset (%s), but the dialogue wave could not be accessed."), *AssetData.AssetName.ToString());
+			UE_LOGF(LogSwapSoundForDialogueInCuesCommandlet, Error, "Asset registry found asset (%ls), but the dialogue wave could not be accessed.", *AssetData.AssetName.ToString());
 			continue;
 		}
 
@@ -88,7 +88,7 @@ int32 USwapSoundForDialogueInCuesCommandlet::Main(const FString& Params)
 			const UPackage* const SoundWavePackage = SoundWave->GetOutermost();
 			if (!SoundWavePackage)
 			{
-				UE_LOG(LogSwapSoundForDialogueInCuesCommandlet, Error, TEXT("Asset registry found dialogue wave (%s) with a context referencing sound wave (%s) but no package exists for this sound wave."), *AssetData.AssetName.ToString(), *SoundWave->GetName());
+				UE_LOGF(LogSwapSoundForDialogueInCuesCommandlet, Error, "Asset registry found dialogue wave (%ls) with a context referencing sound wave (%ls) but no package exists for this sound wave.", *AssetData.AssetName.ToString(), *SoundWave->GetName());
 				continue;
 			}
 			
@@ -96,7 +96,7 @@ int32 USwapSoundForDialogueInCuesCommandlet::Main(const FString& Params)
 			TArray<FName> SoundWaveReferencerNames;
 			if (!AssetRegistry.GetReferencers(SoundWavePackage->GetFName(), SoundWaveReferencerNames))
 			{
-				UE_LOG(LogSwapSoundForDialogueInCuesCommandlet, Error, TEXT("Asset registry found dialogue wave (%s) with a context referencing sound wave (%s) but failed to search for referencers of the sound wave."), *AssetData.AssetName.ToString(), *SoundWave->GetName());
+				UE_LOGF(LogSwapSoundForDialogueInCuesCommandlet, Error, "Asset registry found dialogue wave (%ls) with a context referencing sound wave (%ls) but failed to search for referencers of the sound wave.", *AssetData.AssetName.ToString(), *SoundWave->GetName());
 				continue;
 			}
 
@@ -114,7 +114,7 @@ int32 USwapSoundForDialogueInCuesCommandlet::Main(const FString& Params)
 			TArray<FAssetData> ReferencingSoundCueAssetDataArray;
 			if (!AssetRegistry.GetAssets(Filter, ReferencingSoundCueAssetDataArray))
 			{
-				UE_LOG(LogSwapSoundForDialogueInCuesCommandlet, Error, TEXT("Asset registry found dialogue wave (%s) with a context referencing sound wave (%s) but failed to search for sound cues referencing the sound wave."), *AssetData.AssetName.ToString(), *SoundWave->GetName());
+				UE_LOGF(LogSwapSoundForDialogueInCuesCommandlet, Error, "Asset registry found dialogue wave (%ls) with a context referencing sound wave (%ls) but failed to search for sound cues referencing the sound wave.", *AssetData.AssetName.ToString(), *SoundWave->GetName());
 				continue;
 			}
 
@@ -126,7 +126,7 @@ int32 USwapSoundForDialogueInCuesCommandlet::Main(const FString& Params)
 				// Verify that the sound cue exists.
 				if (!SoundCue)
 				{
-					UE_LOG(LogSwapSoundForDialogueInCuesCommandlet, Error, TEXT("Asset registry found dialogue wave (%s) with a context referencing sound wave (%s) but failed to access the referencing sound cue (%s)."), *AssetData.AssetName.ToString(), *SoundWave->GetName(), *SoundCueAssetData.AssetName.ToString());
+					UE_LOGF(LogSwapSoundForDialogueInCuesCommandlet, Error, "Asset registry found dialogue wave (%ls) with a context referencing sound wave (%ls) but failed to access the referencing sound cue (%ls).", *AssetData.AssetName.ToString(), *SoundWave->GetName(), *SoundCueAssetData.AssetName.ToString());
 					continue;
 				}
 

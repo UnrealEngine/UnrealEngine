@@ -26,10 +26,8 @@ public:
 	UMonoVideoIngestDeviceSettings()
 	{
 		VideoDiscoveryExpression = TEXT("<Auto>");
+		DisplayName = TEXT("Mono Video Ingest");
 	}
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Ingest")
-	FString DisplayName = TEXT("Mono Video Ingest");
 
 	/* Path to a directory containing the take(s) data */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Ingest")
@@ -74,7 +72,6 @@ public:
 
 	//~ Begin ULiveLinkDevice interface
 	virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const override;
-	virtual FText GetDisplayName() const override;
 	virtual EDeviceHealth GetDeviceHealth() const override;
 	virtual FText GetHealthText() const override;
 
@@ -86,7 +83,7 @@ private:
 
 	//~ Begin ULiveLinkDeviceCapability_Ingest interface
 	virtual void RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions) override;
-	virtual void UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback) override;
+	virtual void RunUpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback) override;
 	//~ End ULiveLinkDeviceCapability_Ingest interface
 
 	//~ Begin ILiveLinkDeviceCapability_Connection interface

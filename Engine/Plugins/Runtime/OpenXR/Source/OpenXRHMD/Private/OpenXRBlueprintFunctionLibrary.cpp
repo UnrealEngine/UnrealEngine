@@ -16,7 +16,7 @@ void UOpenXRBlueprintFunctionLibrary::SetEnvironmentBlendMode(EOpenXREnvironment
 {
 	if (NewBlendMode == EOpenXREnvironmentBlendMode::None)
 	{
-		UE_LOG(LogUOpenXRBlueprintFunctionLibrary, Warning, TEXT("Attempted to set environment blend mode to EOpenXREnvironmentBlendMode::None. No blend mode will be set and the runtime will continue to use its current blend mode."));
+		UE_LOGF(LogUOpenXRBlueprintFunctionLibrary, Warning, "Attempted to set environment blend mode to EOpenXREnvironmentBlendMode::None. No blend mode will be set and the runtime will continue to use its current blend mode.");
 		return;
 	}
 

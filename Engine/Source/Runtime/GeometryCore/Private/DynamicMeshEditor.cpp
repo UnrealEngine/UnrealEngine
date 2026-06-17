@@ -2507,22 +2507,66 @@ void FDynamicMeshEditor::AppendTriangles(const FDynamicMesh3* SourceMesh, const 
 	ResultOut.Reset();
 	IndexMaps.Initialize(Mesh);
 
+	int32 NumTriangles = 0;
+	for (int SourceTriangleID : SourceTriangles)
+	{
+		if (SourceMesh->IsTriangle(SourceTriangleID))
+		{
+			NumTriangles++;
+		}
+	}
+	check(NumTriangles == SourceTriangles.Num());
+	
+	if (NumTriangles != SourceTriangles.Num())
+	{
+		return;
+	}
+
+	// reserve data
+	{
+		if (SourceMesh->HasAttributes() && Mesh->HasAttributes())
+		{
+			const int32 MaxNumTriangles = FMath::Max(Mesh->TriangleCount() + NumTriangles, Mesh->MaxTriangleID());
+			
+			const FDynamicMeshAttributeSet* SrcAttributes = SourceMesh->Attributes();
+			FDynamicMeshAttributeSet* Attributes = Mesh->Attributes();
+		
+			IndexMaps.GetTriangleMap().Reserve(NumTriangles);
+			ResultOut.NewTriangles.Reserve(NumTriangles);
+			
+			const int NumUVLayers = FMath::Min(SrcAttributes->NumUVLayers(), Attributes->NumUVLayers());
+			for (int UVLayerIndex = 0; UVLayerIndex < NumUVLayers; UVLayerIndex++)
+			{
+				IndexMaps.GetUVMap(UVLayerIndex).Reserve(NumTriangles);
+				Attributes->GetUVLayer(UVLayerIndex)->InitializeTriangles(MaxNumTriangles);
+			}
+
+			const int NumNormalLayers = FMath::Min(SrcAttributes->NumNormalLayers(), Attributes->NumNormalLayers());
+			for (int NormalLayerIndex = 0; NormalLayerIndex < NumNormalLayers; NormalLayerIndex++)
+			{
+				IndexMaps.GetNormalMap(NormalLayerIndex).Reserve(NumTriangles);
+				Attributes->GetNormalLayer(NormalLayerIndex)->InitializeTriangles(MaxNumTriangles);
+			}
+
+			if (Attributes->HasPrimaryColors())
+			{
+				IndexMaps.GetColorMap().Reserve(NumTriangles);
+				Attributes->PrimaryColors()->InitializeTriangles(MaxNumTriangles);
+			}
+		}
+	}
+
+	const bool bHasTriangleGroups = Mesh->HasTriangleGroups();
+	const bool bSourceHasTriangleGroups = SourceMesh->HasTriangleGroups();
+	
 	int DefaultGroupID = FDynamicMesh3::InvalidID;
 	for (int SourceTriangleID : SourceTriangles)
 	{
-		check(SourceMesh->IsTriangle(SourceTriangleID));
-		if (SourceMesh->IsTriangle(SourceTriangleID) == false)
-		{
-			continue;	// ignore missing triangles
-		}
-
-		FIndex3i Tri = SourceMesh->GetTriangle(SourceTriangleID);
-
 		// FindOrCreateDuplicateGroup
 		int NewGroupID = FDynamicMesh3::InvalidID;
-		if (Mesh->HasTriangleGroups())
+		if (bHasTriangleGroups)
 		{
-			if (SourceMesh->HasTriangleGroups())
+			if (bSourceHasTriangleGroups)
 			{
 				int SourceGroupID = SourceMesh->GetTriangleGroup(SourceTriangleID);
 				if (SourceGroupID >= 0)
@@ -2551,6 +2595,7 @@ void FDynamicMeshEditor::AppendTriangles(const FDynamicMesh3* SourceMesh, const 
 
 		// FindOrCreateDuplicateVertex
 		FIndex3i NewTri;
+		const FIndex3i& Tri = SourceMesh->GetTriangleRef(SourceTriangleID);
 		for (int j = 0; j < 3; ++j)
 		{
 			int SourceVertexID = Tri[j];
@@ -2577,10 +2622,9 @@ void FDynamicMeshEditor::AppendTriangles(const FDynamicMesh3* SourceMesh, const 
 	}
  
 	AppendVertexAttributes(SourceMesh, Mesh, IndexMaps);
-	
 }
 
-
+// Note: This is the legacy / direct TArray<FDynamicMesh3> version of SplitMesh
 bool FDynamicMeshEditor::SplitMesh(const FDynamicMesh3* SourceMesh, TArray<FDynamicMesh3>& SplitMeshes, TFunctionRef<int(int)> TriIDToMeshID, int DeleteMeshID, TArray<int32>* MeshIDsOut, bool bSortByID)
 {
 	using namespace UE::DynamicMeshEditorInternals;
@@ -2640,7 +2684,7 @@ bool FDynamicMeshEditor::SplitMesh(const FDynamicMesh3* SourceMesh, TArray<FDyna
 		}
 	}
 
-	if (NumMeshes == 0) // full delete case, just leave the empty mesh
+	if (NumMeshes == 0) // full delete case, just leave the empty SplitMeshes array
 	{
 		return true;
 	}
@@ -2735,6 +2779,168 @@ bool FDynamicMeshEditor::SplitMesh(const FDynamicMesh3* SourceMesh, TArray<FDyna
 	return true;
 }
 
+bool FDynamicMeshEditor::SplitMesh(const FDynamicMesh3* SourceMesh, TArray<TUniquePtr<FDynamicMesh3>>& SplitMeshes, bool bSplitIfSingle, TFunctionRef<int(int)> TriIDToMeshID, int DeleteMeshID, TArray<int32>* MeshIDsOut, bool bSortByID)
+{
+	using namespace UE::DynamicMeshEditorInternals;
+
+	TMap<int, int> MeshIDToIndex;
+	int NumMeshes = 0;
+	bool bAlsoDelete = false;
+	for (int TID : SourceMesh->TriangleIndicesItr())
+	{
+		int MeshID = TriIDToMeshID(TID);
+		if (MeshID == DeleteMeshID)
+		{
+			bAlsoDelete = true;
+			continue;
+		}
+		if (!MeshIDToIndex.Contains(MeshID))
+		{
+			MeshIDToIndex.Add(MeshID, NumMeshes++);
+		}
+	}
+
+	if (!bAlsoDelete && NumMeshes < 2 && !bSplitIfSingle)
+	{
+		return false; // nothing to do, so don't bother filling the split meshes array
+	}
+
+	if (bSortByID)
+	{
+		TArray<int32> SortedMeshIDs;
+		MeshIDToIndex.GenerateKeyArray(SortedMeshIDs);
+		SortedMeshIDs.Sort();
+		for (int32 Idx = 0; Idx < SortedMeshIDs.Num(); ++Idx)
+		{
+			MeshIDToIndex[SortedMeshIDs[Idx]] = Idx;
+		}
+	}
+
+	if (MeshIDsOut)
+	{
+		MeshIDsOut->SetNum(NumMeshes);
+		for (TPair<int32, int32> MeshIDIndexPair : MeshIDToIndex)
+		{
+			(*MeshIDsOut)[MeshIDIndexPair.Value] = MeshIDIndexPair.Key;
+		}
+	}
+
+	SplitMeshes.Reset();
+	SplitMeshes.SetNum(NumMeshes);
+
+	if (!bAlsoDelete && NumMeshes == 1)
+	{
+		SplitMeshes[0] = MakeUnique<FDynamicMesh3>(*SourceMesh);
+		return true;
+	}
+
+	// enable matching attributes
+	for (int32 Idx = 0; Idx < SplitMeshes.Num(); ++Idx)
+	{
+		SplitMeshes[Idx] = MakeUnique<FDynamicMesh3>();
+		FDynamicMesh3& M = *SplitMeshes[Idx];
+		M.EnableMeshComponents(SourceMesh->GetComponentsFlags());
+		if (SourceMesh->HasAttributes())
+		{
+			M.EnableAttributes();
+			M.Attributes()->EnableMatchingAttributes(*SourceMesh->Attributes());
+		}
+	}
+
+	if (NumMeshes == 0) // full delete case, just leave the empty SplitMeshes array
+	{
+		return true;
+	}
+
+	TArray<FMeshIndexMappings> Mappings; Mappings.Reserve(NumMeshes);
+	FDynamicMeshEditResult UnusedInvalidResultAccumulator; // only here because some functions require it
+	for (int Idx = 0; Idx < NumMeshes; Idx++)
+	{
+		FMeshIndexMappings& Map = Mappings.Emplace_GetRef();
+		Map.Initialize(SplitMeshes[Idx].Get());
+	}
+
+	for (int SourceTID : SourceMesh->TriangleIndicesItr())
+	{
+		int MeshID = TriIDToMeshID(SourceTID);
+		if (MeshID == DeleteMeshID)
+		{
+			continue; // just skip triangles w/ the Delete Mesh ID
+		}
+		int MeshIndex = MeshIDToIndex[MeshID];
+		FDynamicMesh3& Mesh = *SplitMeshes[MeshIndex];
+		FMeshIndexMappings& IndexMaps = Mappings[MeshIndex];
+
+		FIndex3i Tri = SourceMesh->GetTriangle(SourceTID);
+
+		// Find or create corresponding triangle group
+		int NewGID = FDynamicMesh3::InvalidID;
+		if (SourceMesh->HasTriangleGroups())
+		{
+			int SourceGroupID = SourceMesh->GetTriangleGroup(SourceTID);
+			if (SourceGroupID >= 0)
+			{
+				NewGID = IndexMaps.GetNewGroup(SourceGroupID);
+				if (NewGID == IndexMaps.InvalidID())
+				{
+					NewGID = Mesh.AllocateTriangleGroup();
+					IndexMaps.SetGroup(SourceGroupID, NewGID);
+				}
+			}
+		}
+
+		bool bCreatedNewVertex[3] = { false, false, false };
+		FIndex3i NewTri;
+		for (int j = 0; j < 3; ++j)
+		{
+			int SourceVID = Tri[j];
+			int NewVID = IndexMaps.GetNewVertex(SourceVID);
+			if (NewVID == IndexMaps.InvalidID())
+			{
+				bCreatedNewVertex[j] = true;
+				NewVID = Mesh.AppendVertex(*SourceMesh, SourceVID);
+				IndexMaps.SetVertex(SourceVID, NewVID);
+			}
+			NewTri[j] = NewVID;
+		}
+
+		int NewTID = Mesh.AppendTriangle(NewTri, NewGID);
+
+		// conceivably this should never happen, but it did occur due to other mesh issues,
+		// and it can be handled here without much effort
+		if (NewTID < 0)
+		{
+			// append failed, try creating separate new vertices
+			for (int j = 0; j < 3; ++j)
+			{
+				if (bCreatedNewVertex[j] == false)
+				{
+					int SourceVID = Tri[j];
+					NewTri[j] = Mesh.AppendVertex(*SourceMesh, SourceVID);
+				}
+			}
+			NewTID = Mesh.AppendTriangle(NewTri, NewGID);
+		}
+
+		if (NewTID >= 0)
+		{
+			IndexMaps.SetTriangle(SourceTID, NewTID);
+			AppendTriangleAttributes(SourceMesh, SourceTID, &Mesh, NewTID, IndexMaps, UnusedInvalidResultAccumulator);
+		}
+		else
+		{
+			checkSlow(false);
+			// something has gone very wrong, skip this triangle
+		}
+	}
+
+	for (int Idx = 0; Idx < NumMeshes; Idx++)
+	{
+		AppendVertexAttributes(SourceMesh, SplitMeshes[Idx].Get(), Mappings[Idx]);
+	}
+
+	return true;
+}
 
 template <typename RealType, int ElementSize>
 void FDynamicMeshEditor::AppendElementSubset(

@@ -501,9 +501,7 @@ protected:
 			bProcessed = InHelper.bProcessed;
 		}
 
-		virtual ~FMappingImportHelper()
-		{
-		}
+		virtual ~FMappingImportHelper() = default;
 
 		virtual FTextureMappingImportHelper* GetTextureMappingHelper()
 		{
@@ -549,10 +547,7 @@ protected:
 			NumSignedDistanceFieldShadowMaps = InHelper.NumSignedDistanceFieldShadowMaps;
 		}
 
-		virtual ~FTextureMappingImportHelper()
-		{
-			// Note: TextureMapping and QuantizeData are handled elsewhere.
-		}
+		virtual ~FTextureMappingImportHelper() = default;
 
 		virtual FTextureMappingImportHelper* GetTextureMappingHelper()
 		{

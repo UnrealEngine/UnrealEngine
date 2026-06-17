@@ -21,13 +21,13 @@ void FGenericPlatformSecuritySandbox::RestrictSelf()
 	// Validate config and conditions and only call PlatformRestrictSelf if all looks good.
 	if (!IsEnabled())
 	{
-		UE_LOG(LogSecuritySandbox, Warning, TEXT("SecuritySandbox is disabled by config or command line param. Skipping self restrictions."));
+		UE_LOGF(LogSecuritySandbox, Warning, "SecuritySandbox is disabled by config or command line param. Skipping self restrictions.");
 		return;
 	}
 
 	if (ensureMsgf(!bHasRestrictedSelf, TEXT("RestrictSelf must be called exactly once.")))
 	{
-		UE_LOG(LogSecuritySandbox, Log, TEXT("Restricting self."));
+		UE_LOGF(LogSecuritySandbox, Log, "Restricting self.");
 		PlatformRestrictSelf();
 		bHasRestrictedSelf = true;
 	}
@@ -43,7 +43,7 @@ void FGenericPlatformSecuritySandbox::OnEngineInitComplete()
 	const USecuritySandboxSettings* Settings = GetDefault<USecuritySandboxSettings>();
 	if (Settings && Settings->bAutoRestrictSelf)
 	{
-		UE_LOG(LogSecuritySandbox, Verbose, TEXT("Engine init complete - triggering RestrictSelf."));
+		UE_LOGF(LogSecuritySandbox, Verbose, "Engine init complete - triggering RestrictSelf.");
 		RestrictSelf();
 	}
 }

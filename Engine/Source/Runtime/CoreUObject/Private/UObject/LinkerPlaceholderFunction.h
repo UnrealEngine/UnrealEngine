@@ -6,6 +6,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Class.h"
 #include "UObject/LinkerPlaceholderBase.h"
+#include "Async/UniqueLock.h"
 
 #include "LinkerPlaceholderFunction.generated.h"
 

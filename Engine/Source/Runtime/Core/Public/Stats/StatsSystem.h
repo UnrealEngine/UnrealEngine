@@ -51,6 +51,3 @@ namespace UE::Stats
 	#endif
 	};
 } // namespace UE::Stats
-
-UE_DEPRECATED(5.6, "Use UE::Stats::FStats instead.")
-typedef UE::Stats::FStats FStats;

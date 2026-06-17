@@ -101,7 +101,7 @@ void SIntegrationWidget::Construct(const FArguments& InArgs)
 				.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
 				.IsEnabled_Lambda([this]
 					{
-						return bAreFieldsValid && !ModelInterface->IsBlockingOperationRunning() && ModelInterface->HasSubmitToolTag() && ModelInterface->IsIntegrationRequired();
+						return ModelInterface->GetState() != ESubmitToolAppState::Finished && bAreFieldsValid && !ModelInterface->IsBlockingOperationRunning() && ModelInterface->HasSubmitToolTag() && ModelInterface->IsIntegrationRequired();
 					})
 				.OnClicked(this, &SIntegrationWidget::OnRequestIntegrationClicked)
 			]
@@ -266,7 +266,7 @@ TSharedRef<SWidget> SIntegrationWidget::BuildOptions()
 		default:
 			bExpandsTwoColumns = false;
 			Widget = SNullWidget::NullWidget;
-			UE_LOG(LogSubmitTool, Error, TEXT("Invalid type specified for Integration Option"));
+			UE_LOGF(LogSubmitTool, Error, "Invalid type specified for Integration Option");
 			break;
 		}
 
@@ -356,7 +356,7 @@ TSharedRef<SHorizontalBox> SIntegrationWidget::CheckboxWithLabel(TSharedPtr<FInt
 
 TSharedRef<SHorizontalBox> SIntegrationWidget::TextWithLabel(TSharedPtr<FIntegrationTextOption> InOutOption)
 {
-	return SNew(SHorizontalBox)
+	TSharedRef<SHorizontalBox> Widget = SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
@@ -380,11 +380,14 @@ TSharedRef<SHorizontalBox> SIntegrationWidget::TextWithLabel(TSharedPtr<FIntegra
 						IntegrationValueChanged(InOutOption);
 					})
 			];
+			Widget->EnableToolTipForceField(true);
+
+	return Widget;
 }
 
 TSharedRef<SVerticalBox> SIntegrationWidget::MultiTextWithLabel(TSharedPtr<FIntegrationTextOption> InOutOption)
 {
-	return SNew(SVerticalBox)
+	TSharedRef<SVerticalBox> Widget = SNew(SVerticalBox)
 			+SVerticalBox::Slot()
 			.AutoHeight()			
 			[
@@ -409,6 +412,9 @@ TSharedRef<SVerticalBox> SIntegrationWidget::MultiTextWithLabel(TSharedPtr<FInte
 						IntegrationValueChanged(InOutOption); 
 					})
 			];
+			Widget->EnableToolTipForceField(true);
+
+	return Widget;
 }
 
 TSharedRef<SHorizontalBox> SIntegrationWidget::ComboWithLabel(TSharedPtr<FIntegrationComboOption> InOutOption)

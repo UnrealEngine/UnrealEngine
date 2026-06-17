@@ -8,7 +8,10 @@
 #include "RHI.h"
 
 THIRD_PARTY_INCLUDES_START
-#include <IOKit/IOKitLib.h>
+#if PLATFORM_MAC
+	// IOKit pull mac only includes
+	#include <IOKit/IOKitLib.h>
+#endif
 THIRD_PARTY_INCLUDES_END
 
 REGISTER_TYPEID(FVT);
@@ -18,6 +21,7 @@ namespace
 	// If IoSurface is unsupported, then VTIsHardwareDecodeSupported will assert internally.	
 	bool IsIoSurfaceAvailable()
 	{
+#if PLATFORM_MAC
 		// IOSurfaceRoot is determined by running `ioreg -n IOSurfaceRoot` which prints
 		// "CFBundleIdentifier" = "com.apple.iokit.IOSurface"
 		// "IOMatchCategory" = "IOSurfaceRoot"
@@ -36,6 +40,7 @@ namespace
 			return false;
 		}
 		IOServiceClose(Connect);
+#endif
 		return true;
 	}
 }

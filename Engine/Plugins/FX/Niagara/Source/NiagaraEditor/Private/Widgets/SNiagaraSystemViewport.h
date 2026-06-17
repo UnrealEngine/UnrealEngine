@@ -107,6 +107,15 @@ public:
 	float GetMotionRadius() const { return MotionRadius; }
 	void SetMotionRadius(float Radius) { MotionRadius = Radius; }
 
+	bool IsFloorEnabled() const;
+	void ToggleFloorEnabled();
+	float GetFloorOffset() const;
+	void SetFloorOffset(float Offset);
+
+	bool IsManualFocusDistanceEnabled() const;
+	void ToggleManualFocusDistance();
+	void SetManualFocusDistance(float Distance);
+	float GetManualFocusDistance() const;
 
 protected:	
 	/** SEditorViewport interface */
@@ -175,7 +184,6 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
-	virtual ~SNiagaraBaselineViewport() override;
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 

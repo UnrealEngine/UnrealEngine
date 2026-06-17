@@ -216,13 +216,13 @@ void ULensComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorC
 					bIsDistortionSetup = true;
 					LastAppliedRenderingMode = ResolvedRenderingMode;
 				}
-				else if (ResolvedRenderingMode == EDistortionRenderingMode::SceneViewExtension)
+				else if (ResolvedRenderingMode == EDistortionRenderingMode::TemporalSuperResolution || ResolvedRenderingMode == EDistortionRenderingMode::PassAfterTonemap)
 				{
 					if (UCameraCalibrationSubsystem* SubSystem = GEngine->GetEngineSubsystem<UCameraCalibrationSubsystem>())
 					{
 						if (ACameraActor* CameraActor = Cast<ACameraActor>(GetOwner()))
 						{
-							SubSystem->SetLensDistortionSVEState(CameraActor, BlendState, LensDistortionHandler);
+							SubSystem->SetLensDistortionSVEState(CameraActor, BlendState, LensDistortionHandler, ResolvedRenderingMode);
 						}
 					}
 
@@ -239,7 +239,7 @@ void ULensComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorC
 					// The overscan factor used by the post process material needs to be equivalent to what is set on the camera in order for the PPM and SVE paths to render the same
 					LensDistortionHandler->SetOverscanFactor(CineCameraComponent->Overscan + 1.0f);
 
- 					CineCameraComponent->bCropOverscan = (ResolvedRenderingMode == EDistortionRenderingMode::SceneViewExtension);
+ 					CineCameraComponent->bCropOverscan = (ResolvedRenderingMode == EDistortionRenderingMode::TemporalSuperResolution);
 				}
 			}
 			else
@@ -362,13 +362,7 @@ void ULensComponent::PostEditChangeProperty(struct FPropertyChangedEvent& Proper
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ULensComponent, bApplyDistortion))
 	{
-		if (UCineCameraComponent* const CineCameraComponent = Cast<UCineCameraComponent>(TargetCameraComponent.GetComponent(GetOwner())))
-		{
-			if (!bApplyDistortion)
-			{
-				CleanupDistortion(CineCameraComponent);
-			}
-		}
+		SetApplyDistortion(bApplyDistortion);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ULensComponent, DistortionRenderingMode))
 	{
@@ -398,6 +392,10 @@ void ULensComponent::PostEditChangeProperty(struct FPropertyChangedEvent& Proper
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ULensComponent, DistortionStateSource))
 	{
 		SetDistortionSource(DistortionStateSource);
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ULensComponent, bOverrideCameraOverscan))
+	{
+		SetOverrideCameraOverscan(bOverrideCameraOverscan);
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -529,6 +527,19 @@ void ULensComponent::SetOriginalTrackedComponentTransform(const FTransform& NewT
 	OriginalTrackedComponentRotation.X = NewRotator.Roll;
 	OriginalTrackedComponentRotation.Y = NewRotator.Pitch;
 	OriginalTrackedComponentRotation.Z = NewRotator.Yaw;
+}
+
+void ULensComponent::RestoreCameraOverscanDefaults()
+{
+	const UCineCameraComponent* CDO = UCineCameraComponent::StaticClass()->GetDefaultObject<UCineCameraComponent>();
+	UCineCameraComponent* CineCameraComponent = Cast<UCineCameraComponent>(TargetCameraComponent.GetComponent(GetOwner()));
+
+	if (IsValid(CineCameraComponent))
+	{
+		CineCameraComponent->Modify();
+		CineCameraComponent->Overscan = CDO->Overscan;
+		CineCameraComponent->bCropOverscan = CDO->bCropOverscan;
+	}
 }
 
 void ULensComponent::EvaluateFocalLength(UCineCameraComponent* CineCameraComponent)
@@ -770,6 +781,31 @@ bool ULensComponent::ShouldApplyDistortion() const
 void ULensComponent::SetApplyDistortion(bool bApply)
 {
 	bApplyDistortion = bApply;
+
+	if (bApplyDistortion == false)
+	{
+		if (UCineCameraComponent* const CineCameraComponent = Cast<UCineCameraComponent>(TargetCameraComponent.GetComponent(GetOwner())))
+		{
+			CleanupDistortion(CineCameraComponent);
+		}
+
+		RestoreCameraOverscanDefaults();
+	}
+}
+
+bool ULensComponent::GetOverrideCameraOverscan() const
+{
+	return bOverrideCameraOverscan;
+}
+
+void ULensComponent::SetOverrideCameraOverscan(bool bOverride)
+{
+	bOverrideCameraOverscan = bOverride;
+
+	if (bOverrideCameraOverscan == false)
+	{
+		RestoreCameraOverscanDefaults();
+	}
 }
 
 ULensDistortionModelHandlerBase* ULensComponent::GetLensDistortionHandler() const
@@ -795,17 +831,17 @@ EDistortionRenderingMode ULensComponent::GetDistortionRenderingMode() const
 		// If the handler unexpectedly returns Preferred, use default behavior based on IsForwardDistorting()
 		if (PreferredMode == EDistortionRenderingMode::Preferred)
 		{
-			// Reverse distorting models prefer PPM for accuracy, forward distorting prefer SVE
+			// Reverse distorting models prefer the plugin pass for accuracy, forward distorting models prefer TSR
 			return LensDistortionHandler->IsForwardDistorting() 
-				? EDistortionRenderingMode::SceneViewExtension 
-				: EDistortionRenderingMode::PostProcessMaterial;
+				? EDistortionRenderingMode::TemporalSuperResolution
+				: EDistortionRenderingMode::PassAfterTonemap;
 		}
 		
 		return PreferredMode;
 	}
 
-	// Default to SVE if no handler is found
-	return EDistortionRenderingMode::SceneViewExtension;
+	// Default to plugin pass if no handler is found
+	return EDistortionRenderingMode::PassAfterTonemap;
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

@@ -18,7 +18,6 @@
 #include "MediaSoundComponent.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
-#include "Models/MediaPlateEditorCommands.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "Sequencer/MediaPlateTrackEditor.h"
@@ -36,7 +35,6 @@ void FMediaPlateEditorModule::StartupModule()
 {
 	FMediaPlateEditorStyle::Get();
 
-	FMediaPlateEditorCommands::Register();
 	RegisterPlacementModeItems();
 	RegisterSectionMappings();
 
@@ -63,7 +61,7 @@ void FMediaPlateEditorModule::StartupModule()
 		OutExtensions.Add(SNew(SMediaPlateEditorMaterial, InMaterialItemView, InCurrentComponent));
 	});
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FMediaPlateEditorModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FMediaPlateEditorModule::OnPostEngineInit);
 }
 
 void FMediaPlateEditorModule::ShutdownModule()
@@ -206,7 +204,7 @@ void FMediaPlateEditorModule::RegisterPlacementModeItems()
 
 		if (!Info)
 		{
-			UE_LOG(LogMediaPlateEditor, Warning, TEXT("Could not find or create Media Place Actor Category"));
+			UE_LOGF(LogMediaPlateEditor, Warning, "Could not find or create Media Place Actor Category");
 			return;
 		}
 
@@ -230,7 +228,7 @@ void FMediaPlateEditorModule::RegisterPlacementModeItems()
 		}
 		else
 		{
-			FCoreDelegates::OnPostEngineInit.AddLambda(RegisterPlaceActors);
+			FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterPlaceActors);
 		}
 	}
 }

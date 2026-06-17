@@ -51,7 +51,7 @@ class FTextCustomTableCellValue : public ICustomTableCellValue
 {
 public:
 	FTextCustomTableCellValue(const FText& InText) : Text(InText) {}
-	virtual ~FTextCustomTableCellValue() {}
+	virtual ~FTextCustomTableCellValue() = default;
 
 	virtual bool AsBool() const override { return false; }
 	virtual int64 AsInt64() const override { return 0; }

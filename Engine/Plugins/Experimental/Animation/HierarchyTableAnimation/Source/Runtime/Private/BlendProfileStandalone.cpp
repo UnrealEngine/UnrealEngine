@@ -16,6 +16,22 @@
 
 #if WITH_EDITOR
 
+void UBlendProfileStandalone::BeginDestroy()
+{
+	if (Skeleton && !IsTemplate())
+	{
+		Skeleton->UnregisterOnSkeletonHierarchyChanged(this);
+	}
+
+	Super::BeginDestroy();
+}
+
+void UBlendProfileStandalone::HandleSkeletonHierarchyChanged()
+{
+	UpdateHierarchy();
+	UpdateCachedData();
+}
+
 void UBlendProfileStandalone::UpdateHierarchy()
 {
 	/* Skeleton hierarchy tables take a snapshot of the currently bound skeleton's hierarchy.
@@ -34,7 +50,7 @@ void UBlendProfileStandalone::UpdateHierarchy()
 	}
 
 	const FHierarchyTable_TableType_Skeleton& Metadata = Table->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
-	Skeleton = Metadata.Skeleton;
+	SetSkeleton(Metadata.Skeleton);
 
 	if (Skeleton->GetGuid() == SkeletonHierarchyGuid && Skeleton->GetVirtualBoneGuid() == SkeletonVirtualBonesHierarchyGuid)
 	{
@@ -151,6 +167,8 @@ void UBlendProfileStandalone::UpdateHierarchy()
 			}
 		}
 	}
+
+	Table->RegenerateEntriesGuid();
 }
 
 void UBlendProfileStandalone::UpdateCachedData()
@@ -179,7 +197,7 @@ void UBlendProfileStandalone::UpdateCachedData()
 		CachedBlendProfileData.Init(Table, Mode);
 
 		const FHierarchyTable_TableType_Skeleton& Metadata = Table->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
-		Skeleton = Metadata.Skeleton;
+		SetSkeleton(Metadata.Skeleton);
 	}
 	
 #if WITH_EDITORONLY_DATA
@@ -231,6 +249,22 @@ void UBlendProfileStandalone::GetAssetRegistryTags(FAssetRegistryTagsContext Con
 		const FHierarchyTable_TableType_Skeleton& TableMetadata = Table->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
 
 		Context.AddTag( FAssetRegistryTag("Skeleton", FAssetData(TableMetadata.Skeleton).ToSoftObjectPath().ToString(), FAssetRegistryTag::TT_Alphabetical) );
+	}
+}
+
+void UBlendProfileStandalone::SetSkeleton(TObjectPtr<USkeleton> InSkeleton)
+{
+	if (Skeleton)
+	{
+		Skeleton->UnregisterOnSkeletonHierarchyChanged(this);
+	}
+	
+	if (ensure(InSkeleton))
+	{
+		Skeleton = InSkeleton;
+
+		Skeleton->RegisterOnSkeletonHierarchyChanged(
+			USkeleton::FOnSkeletonHierarchyChanged::CreateUObject(this, &UBlendProfileStandalone::HandleSkeletonHierarchyChanged));
 	}
 }
 

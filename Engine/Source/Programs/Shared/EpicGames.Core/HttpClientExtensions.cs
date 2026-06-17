@@ -4,7 +4,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -156,7 +158,7 @@ namespace EpicGames.Core
 		/// <typeparam name="T">Type of the object to parse</typeparam>
 		/// <param name="obj">The object instance</param>
 		/// <returns>Http content object</returns>
-		private static HttpContent ToJsonContent<T>(T obj)
+		private static StringContent ToJsonContent<T>(T obj)
 		{
 			return new StringContent(JsonSerializer.Serialize<T>(obj), Encoding.UTF8, "application/json");
 		}
@@ -174,7 +176,7 @@ namespace EpicGames.Core
 			return JsonSerializer.Deserialize<T>(bytes, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
 		}
 	}
-	
+
 	/// <summary>
 	/// Extension methods for HttpRequestMessage
 	/// </summary>
@@ -186,7 +188,7 @@ namespace EpicGames.Core
 			"Signature",
 			"AWSAccessKeyId"
 		};
-		
+
 		/// <summary>
 		/// Returns a new URI with sensitive query parameters redacted from the request URI.
 		/// </summary>
@@ -197,15 +199,119 @@ namespace EpicGames.Core
 			{
 				return uri;
 			}
-			
+
 			NameValueCollection queryParams = HttpUtility.ParseQueryString(uri.Query);
 			foreach (string key in queryParams.AllKeys.OfType<string>())
 			{
 				string value = s_sensitiveKeys.Contains(key) ? "redacted" : queryParams[key] ?? String.Empty;
 				queryParams[key] = value;
 			}
-			
+
 			return new UriBuilder(uri) { Query = String.Join("&", queryParams) }.Uri;
 		}
+	}
+
+	/// <summary>
+	/// Class that can/should be used to Create http message handlers. Under the hood, same handler will be used to reduce redundant dns lookup calls
+	/// </summary>
+	public static class HttpMessageHandlers
+	{
+		/// <summary>
+		/// Set to false to disable ipv6 dns resolving
+		/// </summary>
+		public static bool UseIpv6DnsResolving { get; set; } = true;
+
+		/// <summary>
+		/// Creates default http message handler resolving both ipv4/6 dns.
+		/// </summary>
+		public static HttpMessageHandler CreateDefaultHandler()
+		{
+			if (UseIpv6DnsResolving)
+			{
+				return new NonOwningHandler(s_defaultHandler.Value);
+			}
+			else
+			{
+				return new NonOwningHandler(s_ipv4OnlyHandler.Value);
+			}
+		}
+
+		/// <summary>
+		/// Creates a http message handler that only resolves ipv4 dns and skips ipv6
+		/// This can be used to prevent long stalls on networks where ipv6 is not supported
+		/// </summary>
+		public static HttpMessageHandler CreateIpv4OnlyHandler()
+		{
+			return new NonOwningHandler(s_ipv4OnlyHandler.Value);
+		}
+
+		private static SocketsHttpHandler InternalCreateDefaultHandler()
+		{
+			return new SocketsHttpHandler
+			{
+				ConnectTimeout = TimeSpan.FromSeconds(25),
+				PooledConnectionLifetime = TimeSpan.FromMinutes(15),
+				PooledConnectionIdleTimeout = TimeSpan.FromMinutes(5),
+			};
+		}
+
+		private static SocketsHttpHandler InternalCreateIpv4OnlyHandler()
+		{
+			SocketsHttpHandler socketHandler = InternalCreateDefaultHandler();
+			socketHandler.ConnectCallback = async (ctx, ct) =>
+			{
+				string host = ctx.DnsEndPoint.Host;
+				int port = ctx.DnsEndPoint.Port;
+
+				// v4-only resolution (NET 8 overload)
+				IPAddress[] addrs = await Dns.GetHostAddressesAsync(host, AddressFamily.InterNetwork, ct);
+				if (addrs.Length == 0)
+				{
+					throw new SocketException((int)SocketError.HostNotFound);
+				}
+
+				Exception? last = null;
+				foreach (IPAddress ip in addrs)
+				{
+					Socket sock = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+					using (ct.Register(() =>
+					{
+						try
+						{
+							sock.Dispose();
+						}
+						catch
+						{
+						}
+					}))
+					{
+					}
+
+					try
+					{
+						await sock.ConnectAsync(new IPEndPoint(ip, port), ct);
+						return new NetworkStream(sock, ownsSocket: true);
+					}
+					catch (Exception ex)
+					{
+						last = ex;
+					}
+				}
+				throw last ?? new SocketException((int)SocketError.HostUnreachable);
+			};
+			return socketHandler;
+		}
+
+		private sealed class NonOwningHandler : DelegatingHandler
+		{
+			public NonOwningHandler(HttpMessageHandler inner) => InnerHandler = inner;
+
+#pragma warning disable CA2215 // Intentionally skip calling base.Dispose to prevent cascading dispose
+			protected override void Dispose(bool disposing) { }
+#pragma warning restore CA2215 // Dispose objects before losing scope
+		}
+
+		private static readonly Lazy<SocketsHttpHandler> s_defaultHandler = new(InternalCreateDefaultHandler);
+		private static readonly Lazy<SocketsHttpHandler> s_ipv4OnlyHandler = new(InternalCreateIpv4OnlyHandler);
 	}
 }

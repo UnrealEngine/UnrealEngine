@@ -163,12 +163,20 @@ FReply SCurveEditorFilterPanel::OnApplyClicked()
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	if (CurveEditor && DetailsView->GetSelectedObjects().Num() > 0)
 	{
-		const FText TransactionText = FText::Format(
-			NSLOCTEXT("CurveEditorFilterApply", "Filter Curves", "Filtered {0}|plural(one=Curve, other=Curves)"),
-			CurveEditor->GetSelection().Count()
-			);
+		const int32 SelectionCount = CurveEditor->GetSelection().Count();
+		FText TransactionText;
+		if (SelectionCount > 0)
+		{
+			TransactionText = FText::Format(
+				NSLOCTEXT("CurveEditorFilterApply", "Filter Curves", "Filtered {0}|plural(one=Curve, other=Curves)"),
+				SelectionCount);
+		}
+		else
+		{
+			TransactionText = NSLOCTEXT("CurveEditorFilterApply", "Filter All Visible Curves", "Filtered All Visible Curves");
+		}
 		const FScopedTransaction Transaction(TransactionText);
-		
+
 		UCurveEditorFilterBase* Filter = Cast<UCurveEditorFilterBase>(DetailsView->GetSelectedObjects()[0]);
 		UE::CurveEditor::FilterUtils::ApplyFilter(CurveEditor.ToSharedRef(), *Filter);
 	}
@@ -256,11 +264,16 @@ FText SCurveEditorFilterPanel::GetCurrentFilterText() const
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	if (CurveEditor.IsValid())
 	{
-		int32 SelectedKeysCount = CurveEditor->GetSelection().Count();
+		const int32 SelectedKeysCount = CurveEditor->GetSelection().Count();
 		if (SelectedKeysCount > 0)
 		{
 			const FText FormatString = NSLOCTEXT("SCurveEditorFilterPanel", "CurrentFilterWithKeysFormat", "Current Filter: {0} ({1} Keys)");
 			return FText::Format(FormatString, CurrentFilterName, SelectedKeysCount);
+		}
+		else if (CurveEditor->GetCurves().Num() > 0)
+		{
+			const FText FormatString = NSLOCTEXT("SCurveEditorFilterPanel", "CurrentFilterAllCurvesFormat", "Current Filter: {0} (All Visible Curves)");
+			return FText::Format(FormatString, CurrentFilterName);
 		}
 		else
 		{

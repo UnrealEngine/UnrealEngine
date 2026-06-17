@@ -29,10 +29,6 @@
 			"Type": "Runtime"
 		},
 		{
-			"Name": "MassSignals",
-			"Type": "Runtime"
-		},
-		{
 			"Name": "MassSpawner",
 			"Type": "Runtime"
 		},
@@ -50,6 +46,10 @@
 		},
 		{
 			"Name": "MassMovement",
+			"Type": "Runtime"
+		},
+		{
+			"Name": "MassCharacterTrajectory",
 			"Type": "Runtime"
 		},
 		{
@@ -86,6 +86,10 @@
 	"Plugins": [
 		{
 			"Name": "ZoneGraph",
+			"Enabled": true
+		},
+		{
+			"Name": "PoseSearch",
 			"Enabled": true
 		},
 		{

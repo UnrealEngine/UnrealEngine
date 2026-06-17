@@ -7,7 +7,7 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Views/SListView.h"
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 class UAnimNextVariableEntry;
 
 namespace UE::UAF::Editor
@@ -44,8 +44,9 @@ private:
 	TArray<TSharedPtr<FText>> Categories;
 
 	TArray<TWeakObjectPtr<UAnimNextVariableEntry>> Variables;
-	TWeakObjectPtr<UAnimNextRigVMAsset> OuterRigVMAsset;
+	TWeakObjectPtr<UUAFRigVMAsset> OuterRigVMAsset;
 
+	TWeakPtr<IDetailLayoutBuilder> WeakLayoutBuilder;
 	FString DefaultCategoryName;
 };
 

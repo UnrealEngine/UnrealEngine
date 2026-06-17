@@ -6,7 +6,7 @@
 #include "IDetailCustomization.h"
 #include "IPropertyTypeCustomization.h"
 #include "RigVMHost.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "Styling/SlateTypes.h"
 #include "IPropertyUtilities.h"
 
@@ -35,8 +35,10 @@ public:
 
 private:
 
-	IRigVMAssetInterface* BlueprintBeingCustomized;
-	TArray<TWeakObjectPtr<URigVMCommentNode>> ObjectsBeingCustomized;
+	FRigVMEditorAssetInterfacePtr BlueprintBeingCustomized;
+	mutable TArray<TWeakObjectPtr<URigVMCommentNode>> ObjectsBeingCustomized;
+	
+	UE_API void CleanupInvalidObjects() const;
 
 	UE_API void GetValuesFromNode(TWeakObjectPtr<URigVMCommentNode> Node);
 	UE_API void SetValues(TWeakObjectPtr<URigVMCommentNode> Node);

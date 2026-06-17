@@ -292,7 +292,16 @@ FDFInverseMatrix MakeDFInverseMatrix4x3(float3 PreTranslation, float4x4 InMatrix
 FDFVector3 DFMultiply(float3 Vector, FDFMatrix InMatrix)
 {
 	float4 Result = mul(float4(Vector, 1), InMatrix.M);
-	//Result /= Result.w;
+	Result /= Result.w;
+	FDFVector3 V = DFTwoSum(InMatrix.PostTranslation, Result.xyz);
+	return V;
+}
+
+// Use this if the matrix is an affine transform, e.g. translation, rotation, scaling, shearing or combinations of these.
+// If your matrix is non-affine, like projection, use DFMultiply instead.
+FDFVector3 DFMultiplyAffine(float3 Vector, FDFMatrix InMatrix)
+{
+	float4 Result = mul(float4(Vector, 1), InMatrix.M);
 	FDFVector3 V = DFTwoSum(InMatrix.PostTranslation, Result.xyz);
 	return V;
 }
@@ -308,11 +317,30 @@ float3 DFMultiplyDemote(FDFVector3 Vector, FDFInverseMatrix InMatrix)
 {
 	float3 V = DFFastSubtractDemote(Vector, InMatrix.PreTranslation);
 	float4 Result = mul(float4(V, 1), InMatrix.M);
-	//Result /= Result.w;
+	Result /= Result.w;
 	return Result.xyz;
 }
 
 float3 DFFastMultiplyDemote(FDFVector3 Vector, FDFInverseMatrix InMatrix)
+{
+	float3 V = DFFastLocalSubtractDemote(Vector, InMatrix.PreTranslation);
+	float4 Result = mul(float4(V, 1), InMatrix.M);
+	Result /= Result.w;
+	return Result.xyz;
+}
+
+// Use this if the matrix is an affine transform, e.g. translation, rotation, scaling, shearing or combinations of these.
+// If your matrix is non-affine, like (de-)projection, use DFMultiplyDemote instead.
+float3 DFMultiplyAffineDemote(FDFVector3 Vector, FDFInverseMatrix InMatrix)
+{
+	float3 V = DFFastSubtractDemote(Vector, InMatrix.PreTranslation);
+	float4 Result = mul(float4(V, 1), InMatrix.M);
+	return Result.xyz;
+}
+
+// Use this if the matrix is an affine transform, e.g. translation, rotation, scaling, shearing or combinations of these.
+// If your matrix is non-affine, like (de-)projection, use DFFastMultiplyDemote instead.
+float3 DFFastMultiplyAffineDemote(FDFVector3 Vector, FDFInverseMatrix InMatrix)
 {
 	float3 V = DFFastLocalSubtractDemote(Vector, InMatrix.PreTranslation);
 	float4 Result = mul(float4(V, 1), InMatrix.M);
@@ -344,12 +372,19 @@ FDFMatrix DFMultiply(float4x4 Lhs, FDFMatrix Rhs)
 	return MakeDFMatrix(PostTranslation, M);
 }
 
-float4x4 MultiplyTranslation(float4x4 M, float3 Translation)
+// Requires M to be an affine transform matrix, e.g. translation, rotation, scaling, shearing or combinations of these.
+// Do not use with projection matrices
+float4x4 MultiplyAffineTranslation(float4x4 M, float3 Translation)
 {
 	float4x4 Result = M;
 	// M * translate(PostTranslation)
 	Result[3].xyz += Translation;
 	return Result;
+}
+
+float4x4 MultiplyTranslation(float4x4 M, float3 Translation)
+{
+	return mul(M, MakeTranslationMatrix(Translation));
 }
 
 float4x4 MultiplyTranslation(float3 Translation, float4x4 M)
@@ -362,6 +397,14 @@ float4x4 DFMultiplyTranslationDemote(FDFMatrix Lhs, FDFVector3 Rhs)
 {
 	float3 Translation = DFFastAddDemote(Lhs.PostTranslation, Rhs);
 	float4x4 Result = MultiplyTranslation(Lhs.M, Translation);
+	return Result;
+}
+// Perform Lhs * T, where T is a translation matrix with the specified vector
+// and Lhs is an affine transform matrix (no projection). 
+float4x4 DFMultiplyAffineTranslationDemote(FDFMatrix Lhs, FDFVector3 Rhs)
+{
+	float3 Translation = DFFastAddDemote(Lhs.PostTranslation, Rhs);
+	float4x4 Result = MultiplyAffineTranslation(Lhs.M, Translation);
 	return Result;
 }
 // Same as DFMultiplyTranslationDemote, but assumes the translation vector
@@ -377,6 +420,19 @@ float4x4 DFFastMultiplyTranslationDemote(FDFMatrix Lhs, FDFVector3 Rhs)
 	return Result;
 #endif
 }
+// Same as DFMultiplyAffineTranslationDemote, but assumes the translation vector
+// roughly cancels out the translation in the matrix.
+// More formally, Lhs.PostTranslation and -Rhs should meet the requirements of DFFastLocalSubtractDemote
+float4x4 DFFastMultiplyAffineTranslationDemote(FDFMatrix Lhs, FDFVector3 Rhs)
+{
+#if UE_DF_NO_FAST_MATH
+	return DFMultiplyAffineTranslationDemote(Lhs, Rhs);
+#else
+	float3 Translation = DFFastLocalSubtractDemote(Lhs.PostTranslation, DFNegate(Rhs));
+	float4x4 Result = MultiplyAffineTranslation(Lhs.M, Translation);
+	return Result;
+#endif
+}
 
 float4x4 DFMultiplyTranslationDemote(FDFMatrix Lhs, float3 Rhs)
 {
@@ -384,6 +440,13 @@ float4x4 DFMultiplyTranslationDemote(FDFMatrix Lhs, float3 Rhs)
 	float4x4 Result = MultiplyTranslation(Lhs.M, Translation);
 	return Result;
 }
+float4x4 DFMultiplyAffineTranslationDemote(FDFMatrix Lhs, float3 Rhs)
+{
+	float3 Translation = INVARIANT_ADD(Lhs.PostTranslation, Rhs);
+	float4x4 Result = MultiplyAffineTranslation(Lhs.M, Translation);
+	return Result;
+}
+// Perform Lhs * T, where T is a translation matrix with the specified vector
 FDFMatrix DFMultiplyTranslation(FDFMatrix Lhs, float3 Rhs)
 {
 	FDFVector3 Translation = DFTwoSum(Lhs.PostTranslation, Rhs);
@@ -396,6 +459,20 @@ FDFMatrix DFMultiplyTranslation(FDFMatrix Lhs, float3 Rhs)
 #endif
 	return MakeDFMatrix(PostTranslation, M);
 }
+// Perform Lhs * T, where T is a translation matrix with the specified vector
+// and Lhs is an affine transform matrix (no projection). 
+FDFMatrix DFMultiplyAffineTranslation(FDFMatrix Lhs, float3 Rhs)
+{
+	FDFVector3 Translation = DFTwoSum(Lhs.PostTranslation, Rhs);
+
+	float3 PostTranslation = Translation.High;
+#if UE_DF_FORCE_FP32_OPS
+	float4x4 M = Lhs.M;
+#else
+	float4x4 M = MultiplyAffineTranslation(Lhs.M, Translation.Low);
+#endif
+	return MakeDFMatrix(PostTranslation, M);
+}
 FDFMatrix DFMultiplyTranslation(float4x4 Lhs, FDFVector3 Rhs)
 {
 	FDFVector3 Translation = Rhs;
@@ -405,6 +482,18 @@ FDFMatrix DFMultiplyTranslation(float4x4 Lhs, FDFVector3 Rhs)
 	float4x4 M = Lhs;
 #else
 	float4x4 M = MultiplyTranslation(Lhs, Translation.Low);
+#endif
+	return MakeDFMatrix(PostTranslation, M);
+}
+FDFMatrix DFMultiplyAffineTranslation(float4x4 Lhs, FDFVector3 Rhs)
+{
+	FDFVector3 Translation = Rhs;
+
+	float3 PostTranslation = Translation.High;
+#if UE_DF_FORCE_FP32_OPS
+	float4x4 M = Lhs;
+#else
+	float4x4 M = MultiplyAffineTranslation(Lhs, Translation.Low);
 #endif
 	return MakeDFMatrix(PostTranslation, M);
 }
@@ -422,12 +511,20 @@ FDFInverseMatrix DFMultiplyTranslation(FDFVector3 Lhs, FDFInverseMatrix Rhs)
 #endif
 	return MakeDFInverseMatrix(PreTranslation, M);
 }
+FDFInverseMatrix DFMultiplyTranslationAffine(FDFVector3 Lhs, FDFInverseMatrix Rhs)
+{
+	return DFMultiplyTranslation(Lhs, Rhs); // no speed-up for affine MultiplyTranslation(float3, float4x4)
+}
 
 float4x4 DFMultiplyTranslationDemote(FDFVector3 Lhs, FDFInverseMatrix Rhs)
 {
 	float3 Translation = DFFastAddDemote(Lhs, -Rhs.PreTranslation);
 	float4x4 Result = MultiplyTranslation(Translation, Rhs.M);
 	return Result;
+}
+float4x4 DFMultiplyTranslationAffineDemote(FDFVector3 Lhs, FDFInverseMatrix Rhs)
+{
+	return DFMultiplyTranslationDemote(Lhs, Rhs); // no speed-up for affine MultiplyTranslation(float3, float4x4)
 }
 
 // Same as DFMultiplyTranslationDemote, but assumes the translation vector
@@ -443,6 +540,10 @@ float4x4 DFFastMultiplyTranslationDemote(FDFVector3 Lhs, FDFInverseMatrix Rhs)
 	return Result;
 #endif
 }
+float4x4 DFFastMultiplyTranslationAffineDemote(FDFVector3 Lhs, FDFInverseMatrix Rhs)
+{
+	return DFFastMultiplyTranslationDemote(Lhs, Rhs); // no speed-up for affine MultiplyTranslation(float3, float4x4)
+}
 
 FDFInverseMatrix DFMultiplyTranslation(float3 Lhs, FDFInverseMatrix Rhs)
 {
@@ -456,6 +557,10 @@ FDFInverseMatrix DFMultiplyTranslation(float3 Lhs, FDFInverseMatrix Rhs)
 #endif
 	return MakeDFInverseMatrix(PreTranslation, M);
 }
+FDFInverseMatrix DFMultiplyTranslationAffine(float3 Lhs, FDFInverseMatrix Rhs)
+{
+	return DFMultiplyTranslation(Lhs, Rhs); // no speed-up for affine MultiplyTranslation(float3, float4x4)
+}
 
 FDFInverseMatrix DFMultiplyTranslation(FDFVector3 Lhs, float4x4 Rhs)
 {
@@ -466,6 +571,10 @@ FDFInverseMatrix DFMultiplyTranslation(FDFVector3 Lhs, float4x4 Rhs)
 	float4x4 M = MultiplyTranslation(Lhs.Low, Rhs);
 #endif
 	return MakeDFInverseMatrix(PreTranslation, M);
+}
+FDFInverseMatrix DFMultiplyTranslationAffine(FDFVector3 Lhs, float4x4 Rhs)
+{
+	return DFMultiplyTranslation(Lhs, Rhs); // no speed-up for affine MultiplyTranslation(float3, float4x4)
 }
 
 float3x3 DFToFloat3x3(FDFMatrix Value)
@@ -496,6 +605,13 @@ FDFInverseMatrix DFPromoteInverse(float4x4 Value) { return MakeDFInverseMatrix((
 float4x4 DFDemote(FDFMatrix V)
 {
 	return MultiplyTranslation(V.M, V.PostTranslation);
+}
+
+// Requires M to be an affine transform matrix, e.g. translation, rotation, scaling, shearing or combinations of these.
+// Do not use with projection matrices
+float4x4 DFDemoteAffine(FDFMatrix V)
+{
+	return MultiplyAffineTranslation(V.M, V.PostTranslation);
 }
 
 float4x4 DFDemote(float4x4 V)
@@ -536,13 +652,13 @@ float3 DFFastToTranslatedWorld(float3 WorldPosition, FDFVector3 PreViewTranslati
 // Transforms a WorldToX matrix to a TranslatedWorldToX matrix.
 float4x4 DFFastToTranslatedWorld(FDFInverseMatrix WorldToLocal, FDFVector3 PreViewTranslation)
 {
-	return DFFastMultiplyTranslationDemote(DFNegate(PreViewTranslation), WorldToLocal);
+	return DFFastMultiplyTranslationAffineDemote(DFNegate(PreViewTranslation), WorldToLocal);
 }
 
 // Transforms a XToWorld matrix to a XToTranslatedWorld matrix.
 float4x4 DFFastToTranslatedWorld(FDFMatrix LocalToWorld, FDFVector3 PreViewTranslation)
 {
-	return DFFastMultiplyTranslationDemote(LocalToWorld, PreViewTranslation);
+	return DFFastMultiplyAffineTranslationDemote(LocalToWorld, PreViewTranslation);
 }
 
 FDFVector3 DFMultiplyLHSAndFastTwoSum(float3 Lhs, float Factor, float3 Rhs)

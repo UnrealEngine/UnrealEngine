@@ -2,14 +2,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Chaos/Declares.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "SpatialReadinessAPI.h"
 #include "SpatialReadinessSimCallback.h"
 #include "SpatialReadinessSignatures.h"
-#include "DrawDebugHelpers.h"
 #include "SpatialReadinessSubsystem.generated.h"
 
 class APlayerController;
+class UCanvas;
 
 UCLASS(MinimalAPI)
 class USpatialReadiness : public UWorldSubsystem
@@ -47,7 +48,7 @@ public:
 	const FSpatialReadinessSimCallback* GetSimCallback() const { return SimCallback; }
 #endif
 
-#if ENABLE_DRAW_DEBUG
+#if WITH_EDITOR
 	FDelegateHandle OnDebugDrawDelegateHandle;
 	void OnDebugDraw(UCanvas* Canvas, APlayerController* PlayerController);
 #endif

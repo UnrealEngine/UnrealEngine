@@ -39,7 +39,7 @@ bool ReplaceObject(UObject*& InOutObject, UObject* InOuter, UClass* InClass)
 	// Check if the object class already matches the new class
 	if (InOutObject && InOutObject->GetClass() == InClass)
 	{
-		UE_LOG(LogDataLink, Log, TEXT("ReplaceObject did not take place as '%s' is already of class %s.")
+		UE_LOGF(LogDataLink, Log, "ReplaceObject did not take place as '%ls' is already of class %ls."
 			, *InOutObject->GetName()
 			, *GetNameSafe(InClass));
 		return false;

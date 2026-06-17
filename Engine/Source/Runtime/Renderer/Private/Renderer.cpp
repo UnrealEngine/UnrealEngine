@@ -6,6 +6,9 @@
 
 #include "CoreMinimal.h"
 #include "Misc/CoreMisc.h"
+#include "StateStreamCreator.h"
+#include "StateStreamDebugRenderer.h"
+#include "StateStreamManagerImpl.h"
 #include "Stats/Stats.h"
 #include "Modules/ModuleManager.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -52,8 +55,13 @@
 #include "LightFunctionAtlas.h"
 #include "SceneRenderBuilder.h"
 #include "MeshEdgesRendering.h"
+#include "PostProcess/VisualizeColorGrading.h"
 #include "MaterialCache/MaterialCacheTagProvider.h"
 #include "Skinning/SkinnedMeshDebugView.h"
+#include "InstanceDataSceneProxy.h"
+#include "SceneViewState.h"
+#include "LogRenderer.h"
+#include "MaterialCache/MaterialCacheVirtualTextureAllocator.h"
 
 DEFINE_LOG_CATEGORY(LogRenderer);
 
@@ -76,6 +84,54 @@ static FAutoConsoleVariableRef CVarBindTileMeshDrawingDummyRenderTarget(
 	TEXT("Enable binding of a dummy render target for tile mesh drawing to workaround driver bugs.")
 );
 
+#if WITH_STATE_STREAM
+class FRendererModule::FRendererStateStreamManager : public FStateStreamManagerImpl
+{
+public:
+	virtual void Game_DebugRender(IStateStreamDebugRenderer& Renderer, uint32 LaneId) override
+	{
+		FStateStreamManagerImpl::Game_DebugRender(Renderer, LaneId);
+
+		TStringBuilder<1024> DebugLine;
+
+		FScopeLock Lock(&ProxyTypeAndCountLock);
+		const int32 NumElementCounts = ProxyTypeAndCount.Num();
+		if (NumElementCounts == 0)
+		{
+			return;
+		}
+		const float NumElementColumns = FMath::Min(10.0f, NumElementCounts);
+		const int32 NumElementRows = FMath::CeilToInt32(NumElementCounts / NumElementColumns);
+
+		// Display the number of elements
+		DebugLine.Reset();
+		DebugLine.Appendf(TEXT("Num Render proxies = %d"), NumElementCounts);
+		Renderer.DrawText(*DebugLine, FColor::Blue);
+
+		// Display per element informations
+		auto ElementIterator = ProxyTypeAndCount.CreateConstIterator();
+		for (int32 ColumnIndex = 0; ColumnIndex < NumElementColumns; ++ColumnIndex)
+		{
+			DebugLine.Reset();
+			//DebugLine.Appendf(TEXT("%s : "), *DebugName);
+			for (int32 RowIndex = 0; RowIndex < NumElementRows; ++RowIndex)
+			{
+				if (ElementIterator)
+				{
+					DebugLine.Appendf(TEXT("[%s | %d]"), *ElementIterator.Key().ToString(), ElementIterator.Value());
+					//UE_LOGF(LogTemp, Log, "%ls : [%ls | %d]", *DebugName, *ElementIterator.Key(), ElementIterator.Value());
+					++ElementIterator;
+				}
+			}
+			Renderer.DrawText(*DebugLine, FColor::Orange);
+		}
+	}
+
+	FCriticalSection ProxyTypeAndCountLock;
+	TMap<FName, uint32> ProxyTypeAndCount;
+};
+#endif
+
 void FRendererModule::StartupModule()
 {
 #if MESH_DRAW_COMMAND_STATS
@@ -87,6 +143,7 @@ void FRendererModule::StartupModule()
 	FRendererOnScreenNotification::Get();
 	FVirtualTextureSystem::Initialize();
 	FMaterialCacheTagProvider::Initialize();
+	FMaterialCacheVirtualTextureAllocator::Initialize();
 
 #if RHI_RAYTRACING
 	GRayTracingGeometryManager = new FRayTracingGeometryManager();
@@ -112,7 +169,7 @@ void FRendererModule::StartupModule()
 #if RHI_RAYTRACING && WITH_EDITOR
 	if (FApp::CanEverRender() && !FApp::IsUnattended())
 	{
-		FCoreDelegates::OnPostEngineInit.AddLambda([]() {
+		FCoreDelegates::GetOnPostEngineInit().AddLambda([]() {
 			// We add this step via the PostEngineInit delegate so that it can run after PostInitRHI has run,
 			// and the rendering thread has been started so that we are able to create RTPSOs.
 			// For now, we only attempt to create the PathTracer RTPSO as it is the most expensive to compile by far.
@@ -124,17 +181,29 @@ void FRendererModule::StartupModule()
 
 	if (FApp::CanEverRender() && !FApp::IsUnattended())
 	{
-		FCoreDelegates::OnPostEngineInit.AddLambda([]()
+		FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
 		{
 			InitMeshEdgesViewExtension();
 			InitSkinnedMeshDebugViewExtension();
+			InitVisualizeColorGradingExtension();
 		});
 	}
+
+#if WITH_STATE_STREAM
+	StateStreamManager = new FRendererStateStreamManager();
+	FStateStreamCreator::RegisterStateStreams(FStateStreamRegisterContext{*StateStreamManager});
+	//uint32 RenderCommandsLane = StateStreamManager->Game_CreateLane(); // Create the lane that non-tick based render commands can be stored in
+	//check(RenderCommandsLane == 0);(void)RenderCommandsLane;
+#endif
 }
 
 void FRendererModule::ShutdownModule()
 {
 	UnregisterStopRenderingThreadDelegate(StopRenderingThreadDelegate);
+
+#if WITH_STATE_STREAM
+	delete StateStreamManager;
+#endif
 
 #if RHI_RAYTRACING
 	Nanite::GRayTracingManager.Shutdown();
@@ -145,6 +214,7 @@ void FRendererModule::ShutdownModule()
 
 	FVirtualTextureSystem::Shutdown();
 	FMaterialCacheTagProvider::Shutdown();
+	FMaterialCacheVirtualTextureAllocator::Shutdown();
 	FRendererOnScreenNotification::TearDown();
 
 	// Free up the memory of the default denoiser. Responsibility of the plugin to free up theirs.
@@ -152,6 +222,8 @@ void FRendererModule::ShutdownModule()
 
 	// Free up global resources in Lumen
 	Lumen::Shutdown();
+
+	VisualizeLightShape::Shutdown();
 
 	void CleanupOcclusionSubmittedFence();
 	CleanupOcclusionSubmittedFence();
@@ -174,6 +246,19 @@ void FRendererModule::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCl
 	});
 
 }
+
+#if WITH_STATE_STREAM
+IStateStreamManager* FRendererModule::GetStateStreamManager()
+{
+	return StateStreamManager;
+}
+
+void FRendererModule::DebugLogRenderProxies(FName Type, uint32 Num)
+{
+	FScopeLock Lock(&StateStreamManager->ProxyTypeAndCountLock);
+	StateStreamManager->ProxyTypeAndCount.FindOrAdd(Type, 0) += Num;
+}
+#endif
 
 void FRendererModule::InitializeSystemTextures(FRHICommandListImmediate& RHICmdList)
 {
@@ -198,6 +283,11 @@ FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FR
 }
 
 FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FMeshBatch& Mesh)
+{
+	return CreateSinglePrimitiveSceneUniformBuffer(GraphBuilder, nullptr, FeatureLevel, Mesh);
+}
+
+FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FRDGBuilder& GraphBuilder, const FPrimitiveSceneProxy* PrimitiveSceneProxy, ERHIFeatureLevel::Type FeatureLevel, FMeshBatch& Mesh)
 {
 	FSceneUniformBuffer& SceneUniforms = *GraphBuilder.AllocObject<FSceneUniformBuffer>();
 
@@ -224,6 +314,39 @@ FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FR
 			PrimitiveParams.NumInstanceSceneDataEntries = 1;
 			PrimitiveParams.InstancePayloadDataOffset = INDEX_NONE;
 			PrimitiveParams.InstancePayloadDataStride = 0;
+
+			FRDGBufferRef InstancePayloadDataBuffer = nullptr;
+
+			uint32 InstancePayloadFlags = 0;
+			uint32 CustomDataCount = 0;
+			float InstanceRandomID = 0.0f;
+
+			// If a primitive scene proxy is provided, add any extra instance data that this proxy needs.
+			if(PrimitiveSceneProxy)
+			{
+				if (const FInstanceSceneDataBuffers* InstanceSceneDataBuffersPtr = PrimitiveSceneProxy->GetInstanceSceneDataBuffers())
+				{
+					checkf(InstanceSceneDataBuffersPtr->GetNumInstances() == 1, TEXT("CreateSinglePrimitiveSceneUniformBuffer does not currently support instancing"));
+
+					FInstanceUploadInfo InstanceUploadInfo;
+					InstanceUploadInfo.SetInstancePayloadData(InstanceSceneDataBuffersPtr);
+					
+					uint32 PayloadFloat4Size = InstanceUploadInfo.CalculatePayloadStrideFloat4();
+					if (PayloadFloat4Size > 0)
+					{
+						TArray<FVector4f, SceneRenderingAllocator> InstanceUploadInfoBufferData = GraphBuilder.AllocArray<FVector4f>();
+						InstanceUploadInfoBufferData.SetNum(PayloadFloat4Size);
+						InstanceUploadInfo.WritePayloadData(InstanceUploadInfoBufferData, 0);
+						InstancePayloadDataBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("InstancePayloadDataBuffer"), TConstArrayView<FVector4f>(InstanceUploadInfoBufferData));
+
+						PrimitiveParams.InstancePayloadDataOffset = 0;
+						PrimitiveParams.InstancePayloadDataStride = PayloadFloat4Size;
+
+						InstancePayloadFlags = InstanceUploadInfo.InstanceFlags;
+						CustomDataCount = InstanceUploadInfo.InstanceCustomDataCount;
+					}
+				}
+			}
 			
 			// Now we just need to fill out the first entry of primitive data in a buffer and bind it
 			FPrimitiveSceneShaderData PrimitiveSceneData(PrimitiveParams);
@@ -234,9 +357,9 @@ FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FR
 			(
 				0 /* Primitive Id */,
 				0 /* Relative Instance Id */,
-				0 /* Payload Data Flags */,
+				InstancePayloadFlags /* Payload Data Flags */,
 				INVALID_LAST_UPDATE_FRAME,
-				0 /* Custom Data Count */,
+				CustomDataCount /* Custom Data Count */,
 				0.0f /* Random ID */,
 				PrimitiveParams.LocalToRelativeWorld,
 				true,
@@ -251,7 +374,7 @@ FSceneUniformBuffer* FRendererModule::CreateSinglePrimitiveSceneUniformBuffer(FR
 			FRDGBufferRef PrimitiveSceneDataBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("PrimitiveSceneDataBuffer"), TConstArrayView<FVector4f>(PrimitiveSceneData.Data));
 			FRDGBufferRef LightmapSceneDataBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("LightmapSceneDataBuffer"), TConstArrayView<FVector4f>(LightmapSceneData.Data));
 			FRDGBufferRef InstanceSceneDataBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("InstanceSceneDataBuffer"), TConstArrayView<FVector4f>(InstanceSceneData.Data));
-			FRDGBufferRef InstancePayloadDataBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f));
+			InstancePayloadDataBuffer = InstancePayloadDataBuffer ? InstancePayloadDataBuffer : GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f));
 			FRDGBufferRef DummyBufferLight = GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, sizeof(FLightSceneData));
 
 			FGPUSceneResourceParameters ShaderParameters;
@@ -404,6 +527,7 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 
 		View.InitRHIResources();
 		View.ForwardLightingResources.SetUniformBuffer(CreateDummyForwardLightUniformBuffer(GraphBuilder, View.GetShaderPlatform()));
+		View.ForwardLightingResources.SetShadowUniformBuffer(CreateDummyForwardDirLightShadowUniformBuffer(GraphBuilder));
 		SetDummyLocalFogVolumeForView(GraphBuilder, View);
 
 		// Create a disabled LightFunctionAtlas to be able to render base pass.
@@ -421,7 +545,7 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 		RDG_EVENT_SCOPE(GraphBuilder, "DrawTileMesh");
 
 		auto* PassParameters = GraphBuilder.AllocParameters<FDrawTileMeshPassParameters>();
-		PassParameters->RenderTargets[0] = FRenderTargetBinding(RenderContext.GetRenderTarget(), ERenderTargetLoadAction::ELoad);
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(RenderContext.GetRenderTarget(), ERenderTargetLoadAction::ELoad, /*MipIndex*/0, RenderContext.GetSliceIndex());
 		PassParameters->View = View.GetShaderParameters();
 		PassParameters->InstanceCullingDrawParams.Scene = SceneUniforms.GetBuffer(GraphBuilder);
 		PassParameters->InstanceCullingDrawParams.InstanceCulling = FInstanceCullingContext::CreateDummyInstanceCullingUniformBuffer(GraphBuilder);
@@ -549,7 +673,9 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 			{
 				if (ShadingPath == EShadingPath::Deferred)
 				{
-					PassParameters->OpaqueBasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, View);
+					const int32 ViewIndex = 0;
+					const bool bEnableSkylight = Scene ? Scene->ShouldRenderSkylightInBasePass(/*bIsTranslucent*/false) : true;
+					PassParameters->OpaqueBasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, View, ViewIndex, {}, {}, bEnableSkylight);
 
 					AddDrawDynamicMeshPass(GraphBuilder, RDG_EVENT_NAME("OpaqueDeferred"), PassParameters, View, RenderContext.GetViewportRect(), RenderContext.GetScissorRect(),
 						[Scene, &View, DrawRenderState, &Mesh, bUse128bitRT](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)

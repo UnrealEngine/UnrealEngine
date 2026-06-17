@@ -180,7 +180,7 @@ bool FRecordingMessageHandler::PlayMessage(const TCHAR* Message, TArray<uint8> D
 	}
 	else
 	{
-		UE_LOG(LogRemoteSession, Warning, TEXT("No Playback Handler registered for message %s"), Message);
+		UE_LOGF(LogRemoteSession, Warning, "No Playback Handler registered for message %ls", Message);
 	}
 
 	return true;

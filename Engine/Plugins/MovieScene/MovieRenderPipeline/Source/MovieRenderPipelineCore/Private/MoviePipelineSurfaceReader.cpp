@@ -74,14 +74,13 @@ void FMoviePipelineSurfaceReader::Reset()
 	bQueuedForCapture = false;
 }
 
-void FMoviePipelineSurfaceReader::ResolveSampleToReadbackTexture_RenderThread(const FTextureRHIRef& SourceSurfaceSample)
+void FMoviePipelineSurfaceReader::ResolveSampleToReadbackTexture_RenderThread(FRHICommandListImmediate& RHICmdList, const FTextureRHIRef& SourceSurfaceSample)
 {
 	// We use GetModuleChecked here to avoid accidentally loading the module from the non-main thread.
 	static const FName RendererModuleName("Renderer");
 	IRendererModule* RendererModule = &FModuleManager::GetModuleChecked<IRendererModule>(RendererModuleName);
 
 	bQueuedForCapture = true;
-	FRHICommandListImmediate& RHICmdList = GetImmediateCommandList_ForRenderCommand();
 
 	// Retrieve a temporary render target that matches the destination surface type/size.
 	const FIntPoint TargetSize(Size);
@@ -160,13 +159,12 @@ void FMoviePipelineSurfaceReader::ResolveSampleToReadbackTexture_RenderThread(co
 	ReadbackTexture->EnqueueCopy(RHICmdList, ResampleTexturePooledRenderTarget->GetRHI());
 }
 
-void FMoviePipelineSurfaceReader::CopyReadbackTexture_RenderThread(TUniqueFunction<void(TUniquePtr<FImagePixelData>&&)>&& InFunctionCallback, TSharedPtr<FImagePixelDataPayload, ESPMode::ThreadSafe> InFramePayload)
+void FMoviePipelineSurfaceReader::CopyReadbackTexture_RenderThread(FRHICommandListImmediate& RHICmdList, TUniqueFunction<void(TUniquePtr<FImagePixelData>&&)>&& InFunctionCallback, TSharedPtr<FImagePixelDataPayload, ESPMode::ThreadSafe> InFramePayload)
 {
 	// We use GetModuleChecked here to avoid accidentally loading the module from the non-main thread.
 	static const FName RendererModuleName("Renderer");
 	IRendererModule* RendererModule = &FModuleManager::GetModuleChecked<IRendererModule>(RendererModuleName);
 
-	FRHICommandListImmediate& RHICmdList = GetImmediateCommandList_ForRenderCommand();
 	{
 #if WITH_MGPU
 		FRHIGPUMask GPUMask = RHICmdList.GetGPUMask();
@@ -305,7 +303,7 @@ void FMoviePipelineSurfaceQueue::Shutdown()
 				// Ensure that all surfaces have queued up their readback.
 				if (ResolveSurface->Surface->WasEverQueued())
 				{
-					ResolveSurface->Surface->CopyReadbackTexture_RenderThread(MoveTemp(ResolveSurface->FunctionCallback), ResolveSurface->FunctionPayload);
+					ResolveSurface->Surface->CopyReadbackTexture_RenderThread(RHICmdList, MoveTemp(ResolveSurface->FunctionCallback), ResolveSurface->FunctionPayload);
 				}
 			});
 	}
@@ -333,7 +331,7 @@ bool FMoviePipelineSurfaceQueue::IsStale() const
 
 void FMoviePipelineSurfaceQueue::OnRenderTargetReady_RenderThread(const FTextureRHIRef InRenderTarget, TSharedRef<FImagePixelDataPayload, ESPMode::ThreadSafe> InFramePayload, TUniqueFunction<void(TUniquePtr<FImagePixelData>&&)>&& InFunctionCallback)
 {
-	ensure(IsInRenderingThread());
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
 	// Pick the next destination surface and ensure it's available.
 	FResolveSurface* NextResolveTarget = &Surfaces[CurrentFrameIndex];
@@ -350,7 +348,7 @@ void FMoviePipelineSurfaceQueue::OnRenderTargetReady_RenderThread(const FTexture
 	NextResolveTarget->FunctionPayload = InFramePayload;
 
 	// Queue this sample to be copied to the target surface.
-	NextResolveTarget->Surface->ResolveSampleToReadbackTexture_RenderThread(InRenderTarget);
+	NextResolveTarget->Surface->ResolveSampleToReadbackTexture_RenderThread(RHICmdList, InRenderTarget);
 
 	// By the time we get to this point, our oldest surface should have successfully been rendered to, and no longer be in use by the GPU.
 	// We can now safely map the surface and copy the data out of it without causing a GPU stall.
@@ -366,7 +364,7 @@ void FMoviePipelineSurfaceQueue::OnRenderTargetReady_RenderThread(const FTexture
 		if (OldestResolveTarget->Surface->WasEverQueued())
 		{
 			SCOPE_CYCLE_COUNTER(STAT_MoviePipeline_SurfaceReadback);
-			OldestResolveTarget->Surface->CopyReadbackTexture_RenderThread(MoveTemp(OldestResolveTarget->FunctionCallback), OldestResolveTarget->FunctionPayload);
+			OldestResolveTarget->Surface->CopyReadbackTexture_RenderThread(RHICmdList, MoveTemp(OldestResolveTarget->FunctionCallback), OldestResolveTarget->FunctionPayload);
 		}
 	}
 

@@ -53,10 +53,12 @@ protected:
 	//~End UPCGSettings interface
 
 public:
-	// Implementation note: the default has been changed to DeleteSelected for new objects
+	// Implementation note: the default operation has been changed to DeleteSelected for new objects
+	/** Controls if only the attributes that are selected in this node will be kept or deleted from the input data. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	EPCGAttributeFilterOperation Operation = EPCGAttributeFilterOperation::KeepSelectedAttributes;
 
+	/** Criteria to match the attribute name against the selected attributes. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	EPCGStringMatchingOperator Operator = EPCGStringMatchingOperator::Equal;
 
@@ -69,7 +71,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (EditCondition = "bTokenizeOnWhiteSpace", EditConditionHides, DeprecationMessage = "bTokenizeOnWhiteSpace has been deprecated."))
 	bool bTokenizeOnWhiteSpace = false;
 
-	/** When deleting attributes, it only target a single domain that can be specified here. */
+	/** When deleting attributes, only the specified domain will be visited. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	FName MetadataDomain = PCGDataConstants::DefaultDomainName;
 

@@ -12,6 +12,7 @@
 
 #include "TimedDataMonitorCalibration.generated.h"
 
+#define UE_API TIMEDDATAMONITOR_API
 
 UENUM()
 enum class ETimedDataMonitorCalibrationReturnCode : uint8
@@ -154,27 +155,29 @@ struct FTimedDataMonitorTimeCorrectionParameters
 /**
  * 
  */
-class TIMEDDATAMONITOR_API FTimedDataMonitorCalibration
+class FTimedDataMonitorCalibration
 {
 public:
 	DECLARE_DELEGATE_OneParam(FOnCalibrationCompletedSignature, FTimedDataMonitorCalibrationResult);
 
 public:
-	~FTimedDataMonitorCalibration();
+	UE_API ~FTimedDataMonitorCalibration();
 
-	void Reset();
-	bool IsRunning() const;
-	void CalibrateWithTimecode(const FTimedDataMonitorCalibrationParameters& Parameters, FOnCalibrationCompletedSignature OnCompleted);
+	UE_API void Reset();
+	UE_API bool IsRunning() const;
+	UE_API void CalibrateWithTimecode(const FTimedDataMonitorCalibrationParameters& Parameters, FOnCalibrationCompletedSignature OnCompleted);
 
-	static FTimedDataMonitorCalibrationResult CalibrateWithTimecode(const FTimedDataMonitorCalibrationParameters& CalibrationParameters);
-	static FTimedDataMonitorTimeCorrectionResult ApplyTimeCorrection(const FTimedDataMonitorInputIdentifier& Identifier, const FTimedDataMonitorTimeCorrectionParameters& TimeCorrectionParameters);
+	UE_API static FTimedDataMonitorCalibrationResult CalibrateWithTimecode(const FTimedDataMonitorCalibrationParameters& CalibrationParameters);
+	UE_API static FTimedDataMonitorTimeCorrectionResult ApplyTimeCorrection(const FTimedDataMonitorInputIdentifier& Identifier, const FTimedDataMonitorTimeCorrectionParameters& TimeCorrectionParameters);
 
 private:
-	bool RunCalibrateWithTimecode(float);
-	bool RunCalibrateWithTimecode_CheckForReset(float);
+	UE_API bool RunCalibrateWithTimecode(float);
+	UE_API bool RunCalibrateWithTimecode_CheckForReset(float);
 
 	int32 NumberOfRetry = 0;
 	FTimedDataMonitorCalibrationParameters CalibrationParameters;
 	FTSTicker::FDelegateHandle TickerHandle;
 	FOnCalibrationCompletedSignature OnCalibrationCompleted;
 };
+
+#undef UE_API

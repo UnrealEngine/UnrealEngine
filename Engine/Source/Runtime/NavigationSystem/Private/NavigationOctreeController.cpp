@@ -43,21 +43,6 @@ bool FNavigationOctreeController::GetNavOctreeElementData(const FNavigationEleme
 	return false;
 }
 
-// Deprecated
-bool FNavigationOctreeController::GetNavOctreeElementData(const UObject& NodeOwner, int32& DirtyFlags, FBox& DirtyBounds)
-{
-	ENavigationDirtyFlag TmpDirtyFlags = ENavigationDirtyFlag::None;
-	const bool bSuccess = GetNavOctreeElementData(FNavigationElementHandle(&NodeOwner), TmpDirtyFlags, DirtyBounds);
-	DirtyFlags = static_cast<int32>(TmpDirtyFlags);
-	return bSuccess;
-}
-
-// Deprecated
-const FNavigationRelevantData* FNavigationOctreeController::GetDataForObject(const UObject& Object) const
-{
-	return GetDataForElement(FNavigationElementHandle(&Object));
-}
-
 const FNavigationRelevantData* FNavigationOctreeController::GetDataForElement(const FNavigationElementHandle Element) const
 {
 	if (const FOctreeElementId2* ElementId = GetNavOctreeIdForElement(Element); IsValidElement(ElementId))
@@ -66,12 +51,6 @@ const FNavigationRelevantData* FNavigationOctreeController::GetDataForElement(co
 	}
 
 	return nullptr;
-}
-
-// Deprecated
-FNavigationRelevantData* FNavigationOctreeController::GetMutableDataForObject(const UObject& Object)
-{
-	return GetMutableDataForElement(FNavigationElementHandle(&Object));
 }
 
 FNavigationRelevantData* FNavigationOctreeController::GetMutableDataForElement(const FNavigationElementHandle Element)
@@ -83,39 +62,3 @@ FNavigationRelevantData* FNavigationOctreeController::GetMutableDataForElement(c
 
 	return nullptr;
 }
-
-//----------------------------------------------------------------------//
-// Deprecated methods
-//----------------------------------------------------------------------//
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-// Deprecated
-bool FNavigationOctreeController::HasPendingObjectNavOctreeId(UObject& Object) const
-{
-	return HasPendingUpdateForElement(FNavigationElementHandle(&Object));
-}
-
-// Deprecated
-bool FNavigationOctreeController::HasObjectsNavOctreeId(const UObject& Object) const
-{
-	return HasElementNavOctreeId(FNavigationElementHandle(&Object));
-}
-
-// Deprecated
-const FOctreeElementId2* FNavigationOctreeController::GetObjectsNavOctreeId(const UObject& Object) const
-{
-	return GetNavOctreeIdForElement(FNavigationElementHandle(&Object));
-}
-
-// Deprecated
-void FNavigationOctreeController::RemoveObjectsNavOctreeId(const UObject& Object)
-{
-	const FNavigationElementHandle ElementHandle(&Object);
-	if (const FOctreeElementId2* ElementId = GetNavOctreeIdForElement(ElementHandle); IsValidElement(ElementId))
-	{
-		RemoveNode(*ElementId, ElementHandle);
-	}	
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

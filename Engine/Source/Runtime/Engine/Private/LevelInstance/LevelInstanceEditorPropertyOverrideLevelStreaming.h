@@ -80,7 +80,7 @@ private:
 	class FPropertyOverridePolicy : public ILevelInstanceEditorModule::IPropertyOverridePolicy
 	{
 	public:
-		virtual ~FPropertyOverridePolicy() {}
+		virtual ~FPropertyOverridePolicy() = default;
 
 		void Initialize(ULevel* InLevel, ULevel* InLevelArchetype, ULevelInstancePropertyOverridePolicy* InPolicy)
 		{
@@ -124,5 +124,10 @@ private:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Transient)
 	TObjectPtr<UWorld> ArchetypeWorld = nullptr;
+
+	// Central GC-protection store for all UObject hard refs serialized during the editing session.
+	// Populated by FWorldPartitionPropertyOverrideArchive and released in Unload().
+	UPROPERTY(Transient)
+	TSet<TObjectPtr<UObject>> ObjectReferences;
 #endif
 };

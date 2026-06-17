@@ -1,18 +1,30 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "RewindDebugger/AnimNextTrace.h"
+#include "RewindDebugger/UAFTrace.h"
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 #include "IRewindDebuggerTrackCreator.h"
 #include "RewindDebuggerTrack.h"
 #include "Textures/SlateIcon.h"
 #include "SEventTimelineView.h"
 #include "IDetailsView.h"
-#endif // ANIMNEXT_TRACE_ENABLED
+#endif // UAF_TRACE_ENABLED
 #include "StructUtils/PropertyBag.h"
 
 #include "AnimNextModuleTrack.generated.h"
+
+USTRUCT()
+struct FInstancedPropertyBagDetails
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = Details)
+	FString Name;
+
+	UPROPERTY(EditAnywhere, Category = Details, meta=(ShowOnlyInnerProperties))
+	FInstancedPropertyBag PropertyBag;
+};
 
 UCLASS()
 class UPropertyBagDetailsObject : public UObject
@@ -20,14 +32,14 @@ class UPropertyBagDetailsObject : public UObject
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category=Details)
-	TArray<FInstancedPropertyBag> Properties;
+	UPROPERTY(EditAnywhere, Category=Details, meta=(TitleProperty = "Name"))
+	TArray<FInstancedPropertyBagDetails> Properties;
 
 	UPROPERTY(EditAnywhere, Category=Details)
 	TArray<FInstancedStruct> NativeProperties;
 };
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 namespace UE::UAF::Editor
 {
 	
@@ -79,7 +91,7 @@ private:
 	TArray<FPropertyBagPropertyDesc> PropertyDescriptions;
 };
 
-
+#if WITH_ENGINE
 class FAnimNextModuleTrackCreator : public RewindDebugger::IRewindDebuggerTrackCreator
 {
 private:
@@ -99,6 +111,7 @@ private:
 		return true;
 	}
 };
+#endif // WITH_ENGINE
 
 }
-#endif // ANIMNEXT_TRACE_ENABLED
+#endif // UAF_TRACE_ENABLED

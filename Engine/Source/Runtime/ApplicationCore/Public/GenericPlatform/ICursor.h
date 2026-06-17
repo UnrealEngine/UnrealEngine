@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Math/Vector2D.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 
 struct tagRECT;
 typedef struct tagRECT RECT;
@@ -66,6 +67,10 @@ namespace EMouseCursor
 	};
 }
 
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EMouseCursor::Type>();
+#endif
+
 class ICursor
 {
 public:
@@ -101,6 +106,11 @@ public:
 	 * @param bShow	true to show the mouse cursor, false to hide it
 	 */
 	virtual void Show( bool bShow ) = 0;
+
+	/**
+	 * Perform operations that can't be done on an event-basis
+	 */
+	virtual void Tick() {}
 
 	/**
 	 * Locks the cursor to the passed in bounds

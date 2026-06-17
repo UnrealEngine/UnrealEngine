@@ -222,6 +222,9 @@ FString FMaterialStatsUtils::RepresentativeShaderTypeToString(const ERepresentat
 		case ERepresentativeShader::UIDefaultFragmentShader:
 			return TEXT("UI Pixel Shader");
 
+		case ERepresentativeShader::UIDynamicFragmentShader:
+			return TEXT("UI Pixel Shader (Dynamic)");
+
 		case ERepresentativeShader::UIDefaultVertexShader:
 			return TEXT("UI Vertex Shader");
 
@@ -292,6 +295,10 @@ void FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(TMap<FName
 		ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
 			.Add(FRepresentativeShaderInfo(ERepresentativeShader::UIDefaultFragmentShader, TSlateMaterialShaderPSDefaultName, TEXT("Default UI Pixel Shader")));
 
+		static FName TSlateMaterialShaderPSDynamicName = TEXT("TSlateMaterialShaderPSDynamic");
+		ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
+		.Add(FRepresentativeShaderInfo(ERepresentativeShader::UIDynamicFragmentShader, TSlateMaterialShaderPSDynamicName, TEXT("Dynamic UI Pixel Shader")));
+
 		static FName TSlateMaterialShaderVSfalseName = TEXT("TSlateMaterialShaderVSfalse");
 		ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
 			.Add(FRepresentativeShaderInfo(ERepresentativeShader::UIDefaultVertexShader, TSlateMaterialShaderVSfalseName, TEXT("Default UI Vertex Shader")));
@@ -302,19 +309,24 @@ void FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(TMap<FName
 	}
 	else if (TargetMaterial->GetFeatureLevel() >= ERHIFeatureLevel::SM5)
 	{
+		static FName TBasePassPSFNoLightMapPolicyName = TEXT("TBasePassPSFNoLightMapPolicy");
+
+		const bool bTranslucent = IsTranslucentBlendMode(*TargetMaterial);
 		if (TargetMaterial->GetShadingModels().IsUnlit())
 		{
-			//unlit materials are never lightmapped
-			static FName TBasePassPSFNoLightMapPolicyName = TEXT("TBasePassPSFNoLightMapPolicy");
 			ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
-				.Add(FRepresentativeShaderInfo(ERepresentativeShader::StationarySurface, TBasePassPSFNoLightMapPolicyName, TEXT("Base pass shader without light map")));
+				.Add(FRepresentativeShaderInfo(
+						ERepresentativeShader::StationarySurface, 
+						TBasePassPSFNoLightMapPolicyName, 
+						TBasePassPSFNoLightMapPolicyName.ToString()));
 		}
 		else
 		{
-			//also show a dynamically lit shader
-			static FName TBasePassPSFNoLightMapPolicyName = TEXT("TBasePassPSFNoLightMapPolicy");
 			ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
-				.Add(FRepresentativeShaderInfo(ERepresentativeShader::DynamicallyLitObject, TBasePassPSFNoLightMapPolicyName, TEXT("Base pass shader")));
+				.Add(FRepresentativeShaderInfo(
+						ERepresentativeShader::DynamicallyLitObject, 
+						TBasePassPSFNoLightMapPolicyName, 
+						TBasePassPSFNoLightMapPolicyName.ToString()));
 
 			if (IsStaticLightingAllowed())
 			{
@@ -374,7 +386,7 @@ void FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(TMap<FName
 	else
 	{
 		static const FName TMobileBasePassVSFNoLightMapPolicyName = TEXT("TMobileBasePassVSFNoLightMapPolicy");
-		static const FName TMobileBasePassPSFNoLightMapPolicyName = TEXT("TMobileBasePassPSFNoLightMapPolicyLOCAL_LIGHTS_DISABLED");
+		static const FName TMobileBasePassPSFNoLightMapPolicyName = TEXT("TMobileBasePassPSFNoLightMapPolicy");
 		
 		if (TargetMaterial->GetShadingModels().IsUnlit())
 		{
@@ -392,7 +404,7 @@ void FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(TMap<FName
 				{
 					// distance field shadows only shaders
 					static const FName TMobileBasePassPSFMobileDistanceFieldShadowsAndLQLightMapPolicyName =
-						TEXT("TMobileBasePassPSFMobileDistanceFieldShadowsAndLQLightMapPolicyLOCAL_LIGHTS_DISABLED");
+						TEXT("TMobileBasePassPSFMobileDistanceFieldShadowsAndLQLightMapPolicy");
 					
 					ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
 							.Add(FRepresentativeShaderInfo(ERepresentativeShader::StationarySurface, TMobileBasePassPSFMobileDistanceFieldShadowsAndLQLightMapPolicyName,
@@ -401,7 +413,7 @@ void FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(TMap<FName
 				else //no shadows & lightmapped
 				{
 					static const FName TMobileBasePassPSTLightMapPolicyLQName =
-						TEXT("TMobileBasePassPSTLightMapPolicyLQLOCAL_LIGHTS_DISABLED");
+						TEXT("TMobileBasePassPSTLightMapPolicyLQ");
 										
 					ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
 						.Add(FRepresentativeShaderInfo(ERepresentativeShader::StationarySurface, TMobileBasePassPSTLightMapPolicyLQName,
@@ -566,114 +578,119 @@ void FMaterialStatsUtils::ExtractMatertialStatsInfo(EShaderPlatform ShaderPlatfo
 
 	bool bNoErrors = OutInfo.StrShaderErrors.Len() == 0;
 
-	if (bNoErrors)
+	const FMaterialShaderMap* MaterialShaderMap = MaterialResource->GetGameThreadShaderMap();
+	if (!bNoErrors || !MaterialShaderMap)
 	{
-		// extract instructions info
-		TArray<FMaterialStatsUtils::FShaderInstructionsInfo> ShaderInstructionInfo;
-		GetRepresentativeInstructionCounts(ShaderInstructionInfo, MaterialResource);
+		return;
+	}
 
-		for (int32 InstructionIndex = 0; InstructionIndex < ShaderInstructionInfo.Num(); InstructionIndex++)
+	// extract instructions info
+	TArray<FMaterialStatsUtils::FShaderInstructionsInfo> ShaderInstructionInfo;
+	GetRepresentativeInstructionCounts(ShaderInstructionInfo, MaterialResource);
+
+	for (int32 InstructionIndex = 0; InstructionIndex < ShaderInstructionInfo.Num(); InstructionIndex++)
+	{
+		FShaderStatsInfo::FContent Content;
+
+		Content.StrDescription = ShaderInstructionInfo[InstructionIndex].InstructionCount > 0 ? FString::Printf(TEXT("%u"), ShaderInstructionInfo[InstructionIndex].InstructionCount) : TEXT("n/a");
+		Content.StrDescriptionLong = ShaderInstructionInfo[InstructionIndex].InstructionCount > 0 ?
+			FString::Printf(TEXT("%s: %u instructions\nStats: %s"), *ShaderInstructionInfo[InstructionIndex].ShaderDescription, ShaderInstructionInfo[InstructionIndex].InstructionCount, *ShaderInstructionInfo[InstructionIndex].ShaderStatisticsString) :
+			TEXT("Offline shader compiler not available or an error was encountered!");
+
+		OutInfo.ShaderInstructionCount.Add(ShaderInstructionInfo[InstructionIndex].ShaderType, Content);
+
+		FString Description = ShaderInstructionInfo[InstructionIndex].ShaderStatisticsString;
+		FShaderStatsInfo::FContent GenericContent;
+		GenericContent.StrDescription = Description;
+		GenericContent.StrDescriptionLong = Description;
+		OutInfo.GenericShaderStatistics.Add(ShaderInstructionInfo[InstructionIndex].ShaderType, GenericContent);
+	}
+
+	// extract samplers info
+	const int32 SamplersUsed = FMath::Max(MaterialResource->GetSamplerUsage(), 0);
+	const int32 MaxSamplers = GetExpectedFeatureLevelMaxTextureSamplers(MaterialResource->GetFeatureLevel());
+	OutInfo.SamplersCount.StrDescription = FString::Printf(TEXT("%u/%u"), SamplersUsed, MaxSamplers);
+	OutInfo.SamplersCount.StrDescriptionLong = FString::Printf(TEXT("%s samplers: %u/%u"), TEXT("Texture"), SamplersUsed, MaxSamplers);
+
+	// extract estimated sample info
+	uint32 NumVSTextureSamples = 0, NumPSTextureSamples = 0;
+	MaterialResource->GetEstimatedNumTextureSamples(NumVSTextureSamples, NumPSTextureSamples);
+
+	OutInfo.TextureSampleCount.StrDescription = FString::Printf(TEXT("VS(%u), PS(%u)"), NumVSTextureSamples, NumPSTextureSamples);
+	OutInfo.TextureSampleCount.StrDescriptionLong = FString::Printf(TEXT("Texture Lookups (Est.): Vertex(%u), Pixel(%u)"), NumVSTextureSamples, NumPSTextureSamples);
+
+	// extract estimated VT info
+	const uint32 NumVirtualTextureLookups = MaterialResource->GetEstimatedNumVirtualTextureLookups();
+	OutInfo.VirtualTextureLookupCount.StrDescription = FString::Printf(TEXT("%u"), NumVirtualTextureLookups);
+	OutInfo.VirtualTextureLookupCount.StrDescriptionLong = FString::Printf(TEXT("Virtual Texture Lookups (Est.): %u"), NumVirtualTextureLookups);
+
+	const uint32 NumVirtualTextureStacks = MaterialResource->GetNumVirtualTextureStacks();
+	OutInfo.VirtualTextureStackCount.StrDescription = FString::Printf(TEXT("%u"), NumVirtualTextureStacks);
+	OutInfo.VirtualTextureStackCount.StrDescriptionLong = FString::Printf(TEXT("Virtual Texture Stacks (Est.): %u"), NumVirtualTextureStacks);
+
+	// extract interpolators info
+	uint32 UVScalarsUsed, CustomInterpolatorScalarsUsed;
+	MaterialResource->GetUserInterpolatorUsage(UVScalarsUsed, CustomInterpolatorScalarsUsed);
+
+	const uint32 TotalScalars = UVScalarsUsed + CustomInterpolatorScalarsUsed;
+	const uint32 MaxScalars = FMath::DivideAndRoundUp(TotalScalars, 4u) * 4;
+
+	OutInfo.InterpolatorsCount.StrDescription = FString::Printf(TEXT("%u/%u"), TotalScalars, MaxScalars);
+	OutInfo.InterpolatorsCount.StrDescriptionLong = FString::Printf(TEXT("User interpolators: %u/%u Scalars (%u/4 Vectors) (TexCoords: %i, Custom: %i)"),
+		TotalScalars, MaxScalars, MaxScalars / 4, UVScalarsUsed, CustomInterpolatorScalarsUsed);
+
+	// Extract total shader count w/o having to compile shaders.
+	FPlatformTypeLayoutParameters LayoutParams;
+	LayoutParams.InitializeForPlatform(nullptr);
+		
+
+	const FMaterialCompilationOutput& CompilationOutput = MaterialShaderMap->GetCompilationOutput();
+	TArray<FDebugShaderTypeInfo> OutShaderInfo;
+	MaterialResource->GetShaderTypes(LayoutParams, OutShaderInfo, FCompilationShaderParameters(MaterialResource, CompilationOutput));
+
+	int TotalShadersForMaterial = 0;
+	for (const FDebugShaderTypeInfo& ShaderInfo : OutShaderInfo)
+	{
+		TotalShadersForMaterial += ShaderInfo.ShaderTypes.Num();
+
+		for (const FDebugShaderPipelineInfo& PipelineInfo : ShaderInfo.Pipelines)
 		{
-			FShaderStatsInfo::FContent Content;
-
-			Content.StrDescription = ShaderInstructionInfo[InstructionIndex].InstructionCount > 0 ? FString::Printf(TEXT("%u"), ShaderInstructionInfo[InstructionIndex].InstructionCount) : TEXT("n/a");
-			Content.StrDescriptionLong = ShaderInstructionInfo[InstructionIndex].InstructionCount > 0 ?
-				FString::Printf(TEXT("%s: %u instructions\nStats: %s"), *ShaderInstructionInfo[InstructionIndex].ShaderDescription, ShaderInstructionInfo[InstructionIndex].InstructionCount, *ShaderInstructionInfo[InstructionIndex].ShaderStatisticsString) :
-				TEXT("Offline shader compiler not available or an error was encountered!");
-
-			OutInfo.ShaderInstructionCount.Add(ShaderInstructionInfo[InstructionIndex].ShaderType, Content);
-
-			FString Description = ShaderInstructionInfo[InstructionIndex].ShaderStatisticsString;
-			FShaderStatsInfo::FContent GenericContent;
-			GenericContent.StrDescription = Description;
-			GenericContent.StrDescriptionLong = Description;
-			OutInfo.GenericShaderStatistics.Add(ShaderInstructionInfo[InstructionIndex].ShaderType, GenericContent);
+			TotalShadersForMaterial += PipelineInfo.ShaderTypes.Num();
 		}
+	}
 
-		// extract samplers info
-		const int32 SamplersUsed = FMath::Max(MaterialResource->GetSamplerUsage(), 0);
-		const int32 MaxSamplers = GetExpectedFeatureLevelMaxTextureSamplers(MaterialResource->GetFeatureLevel());
-		OutInfo.SamplersCount.StrDescription = FString::Printf(TEXT("%u/%u"), SamplersUsed, MaxSamplers);
-		OutInfo.SamplersCount.StrDescriptionLong = FString::Printf(TEXT("%s samplers: %u/%u"), TEXT("Texture"), SamplersUsed, MaxSamplers);
+	OutInfo.ShaderCount.StrDescription = FString::Printf(TEXT("%u"), TotalShadersForMaterial);
+	OutInfo.ShaderCount.StrDescriptionLong = FString::Printf(TEXT("Total Shaders: %u"), TotalShadersForMaterial);
 
-		// extract estimated sample info
-		uint32 NumVSTextureSamples = 0, NumPSTextureSamples = 0;
-		MaterialResource->GetEstimatedNumTextureSamples(NumVSTextureSamples, NumPSTextureSamples);
-
-		OutInfo.TextureSampleCount.StrDescription = FString::Printf(TEXT("VS(%u), PS(%u)"), NumVSTextureSamples, NumPSTextureSamples);
-		OutInfo.TextureSampleCount.StrDescriptionLong = FString::Printf(TEXT("Texture Lookups (Est.): Vertex(%u), Pixel(%u)"), NumVSTextureSamples, NumPSTextureSamples);
-
-		// extract estimated VT info
-		const uint32 NumVirtualTextureLookups = MaterialResource->GetEstimatedNumVirtualTextureLookups();
-		OutInfo.VirtualTextureLookupCount.StrDescription = FString::Printf(TEXT("%u"), NumVirtualTextureLookups);
-		OutInfo.VirtualTextureLookupCount.StrDescriptionLong = FString::Printf(TEXT("Virtual Texture Lookups (Est.): %u"), NumVirtualTextureLookups);
-
-		const uint32 NumVirtualTextureStacks = MaterialResource->GetNumVirtualTextureStacks();
-		OutInfo.VirtualTextureStackCount.StrDescription = FString::Printf(TEXT("%u"), NumVirtualTextureStacks);
-		OutInfo.VirtualTextureStackCount.StrDescriptionLong = FString::Printf(TEXT("Virtual Texture Stacks (Est.): %u"), NumVirtualTextureStacks);
-
-		// extract interpolators info
-		uint32 UVScalarsUsed, CustomInterpolatorScalarsUsed;
-		MaterialResource->GetUserInterpolatorUsage(UVScalarsUsed, CustomInterpolatorScalarsUsed);
-
-		const uint32 TotalScalars = UVScalarsUsed + CustomInterpolatorScalarsUsed;
-		const uint32 MaxScalars = FMath::DivideAndRoundUp(TotalScalars, 4u) * 4;
-
-		OutInfo.InterpolatorsCount.StrDescription = FString::Printf(TEXT("%u/%u"), TotalScalars, MaxScalars);
-		OutInfo.InterpolatorsCount.StrDescriptionLong = FString::Printf(TEXT("User interpolators: %u/%u Scalars (%u/4 Vectors) (TexCoords: %i, Custom: %i)"),
-			TotalScalars, MaxScalars, MaxScalars / 4, UVScalarsUsed, CustomInterpolatorScalarsUsed);
-
-		// Extract total shader count w/o having to compile shaders.
-		FPlatformTypeLayoutParameters LayoutParams;
-		LayoutParams.InitializeForPlatform(nullptr);
-
-		TArray<FDebugShaderTypeInfo> OutShaderInfo;
-		MaterialResource->GetShaderTypes(LayoutParams, OutShaderInfo);
-
-		int TotalShadersForMaterial = 0;
-		for (const FDebugShaderTypeInfo& ShaderInfo : OutShaderInfo)
+	FString LWCMessage;
+	FMaterialResource::FLWCUsagesArray LWCFuncUsagesVS;
+	FMaterialResource::FLWCUsagesArray LWCFuncUsagesPS;
+	FMaterialResource::FLWCUsagesArray LWCFuncUsagesCS;
+	MaterialResource->GetEstimatedLWCFuncUsages(LWCFuncUsagesVS, LWCFuncUsagesPS, LWCFuncUsagesCS);
+	for (int KindIndex = 0; KindIndex < (int)ELWCFunctionKind::Max; ++KindIndex)
+	{
+		int Usages = LWCFuncUsagesVS[KindIndex] + LWCFuncUsagesPS[KindIndex] + LWCFuncUsagesCS[KindIndex];
+		if (Usages > 0)
 		{
-			TotalShadersForMaterial += ShaderInfo.ShaderTypes.Num();
-
-			for (const FDebugShaderPipelineInfo& PipelineInfo : ShaderInfo.Pipelines)
-			{
-				TotalShadersForMaterial += PipelineInfo.ShaderTypes.Num();
-			}
+			LWCMessage += FString::Printf(
+				TEXT("%s: %u (VS), %u (PS), %u (CS)\n"), 
+				*UEnum::GetDisplayValueAsText((ELWCFunctionKind)KindIndex).ToString(), 
+				LWCFuncUsagesVS[KindIndex],
+				LWCFuncUsagesPS[KindIndex],
+				LWCFuncUsagesCS[KindIndex]);
 		}
+	}
 
-		OutInfo.ShaderCount.StrDescription = FString::Printf(TEXT("%u"), TotalShadersForMaterial);
-		OutInfo.ShaderCount.StrDescriptionLong = FString::Printf(TEXT("Total Shaders: %u"), TotalShadersForMaterial);
+	OutInfo.LWCUsage.StrDescription = LWCMessage;
+	OutInfo.LWCUsage.StrDescriptionLong = LWCMessage;
 
-		FString LWCMessage;
-		FMaterialResource::FLWCUsagesArray LWCFuncUsagesVS;
-		FMaterialResource::FLWCUsagesArray LWCFuncUsagesPS;
-		FMaterialResource::FLWCUsagesArray LWCFuncUsagesCS;
-		MaterialResource->GetEstimatedLWCFuncUsages(LWCFuncUsagesVS, LWCFuncUsagesPS, LWCFuncUsagesCS);
-		for (int KindIndex = 0; KindIndex < (int)ELWCFunctionKind::Max; ++KindIndex)
-		{
-			int Usages = LWCFuncUsagesVS[KindIndex] + LWCFuncUsagesPS[KindIndex] + LWCFuncUsagesCS[KindIndex];
-			if (Usages > 0)
-			{
-				LWCMessage += FString::Printf(
-					TEXT("%s: %u (VS), %u (PS), %u (CS)\n"), 
-					*UEnum::GetDisplayValueAsText((ELWCFunctionKind)KindIndex).ToString(), 
-					LWCFuncUsagesVS[KindIndex],
-					LWCFuncUsagesPS[KindIndex],
-					LWCFuncUsagesCS[KindIndex]);
-			}
-		}
-
-		OutInfo.LWCUsage.StrDescription = LWCMessage;
-		OutInfo.LWCUsage.StrDescriptionLong = LWCMessage;
-
-		if (FMaterialShaderMap* ShaderMap = MaterialResource->GetGameThreadShaderMap())
-		{
-			// Add number of preshaders and stats
-			uint32 TotalParams, TotalOps;
-			MaterialResource->GetPreshaderStats(TotalParams, TotalOps);
-			OutInfo.PreShaderCount.StrDescription = FString::Printf(TEXT("%u outputs\n%u params\n%u ops"), ShaderMap->GetNumPreshaders(), TotalParams, TotalOps);
-			OutInfo.PreShaderCount.StrDescriptionLong = FString::Printf(TEXT("%u outputs, %u parameter fetches, %u total operations"), ShaderMap->GetNumPreshaders(), TotalParams, TotalOps);
-		}
+	if (FMaterialShaderMap* ShaderMap = MaterialResource->GetGameThreadShaderMap())
+	{
+		// Add number of preshaders and stats
+		uint32 TotalParams, TotalOps;
+		MaterialResource->GetPreshaderStats(TotalParams, TotalOps);
+		OutInfo.PreShaderCount.StrDescription = FString::Printf(TEXT("%u outputs\n%u params\n%u ops"), ShaderMap->GetNumPreshaders(), TotalParams, TotalOps);
+		OutInfo.PreShaderCount.StrDescriptionLong = FString::Printf(TEXT("%u outputs, %u parameter fetches, %u total operations"), ShaderMap->GetNumPreshaders(), TotalParams, TotalOps);
 	}
 }
 

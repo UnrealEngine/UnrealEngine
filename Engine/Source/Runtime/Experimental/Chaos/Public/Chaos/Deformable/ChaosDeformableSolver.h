@@ -203,19 +203,19 @@ namespace Chaos::Softs
 
 		// Simulation Variables
 		TUniquePtr<Softs::FPBDEvolution> Evolution;
-		TArray<TUniquePtr<Softs::FXPBDCorotatedConstraints<Softs::FSolverReal, Softs::FSolverParticles>>> CorotatedConstraints;
-		TUniquePtr<Softs::FGaussSeidelCorotatedConstraints<Softs::FSolverReal, Softs::FSolverParticles>> GSCorotatedConstraints;
-		TUniquePtr<Softs::FGaussSeidelNeohookeanConstraints<Softs::FSolverReal, Softs::FSolverParticles>> GSNeohookeanConstraints;
-		TUniquePtr<Softs::FGaussSeidelCorotatedCodimensionalConstraints<Softs::FSolverReal, Softs::FSolverParticles>> GSCorotatedCodConstraints;
-		TUniquePtr<Softs::FGaussSeidelLinearCodimensionalConstraints<Softs::FSolverReal, Softs::FSolverParticles>> GSLinearCodConstraints;
-		TUniquePtr<Softs::FGaussSeidelWeakConstraints<Softs::FSolverReal, Softs::FSolverParticles>> GSWeakConstraints;
-		TUniquePtr<Softs::FGaussSeidelDynamicWeakConstraints<Softs::FSolverReal, Softs::FSolverParticles>> GSDynamicWeakConstraints;
-		TUniquePtr<Softs::FGaussSeidelSphereRepulsionConstraints<Softs::FSolverReal, Softs::FSolverParticles>> GSSphereRepulsionConstraints;
-		TUniquePtr<Softs::FGaussSeidelUnilateralTetConstraints<Softs::FSolverReal, Softs::FSolverParticles>> GSVolumeConstraints;
-		TArray<TUniquePtr<Softs::FXPBDWeakConstraints<Softs::FSolverReal, Softs::FSolverParticles>>> WeakConstraints;
-		TArray<TUniquePtr<Softs::FBlendedXPBDCorotatedConstraints<Softs::FSolverReal, Softs::FSolverParticles>>> BlendedCorotatedConstraints;
-		TUniquePtr<Softs::FXPBDGridBasedCorotatedConstraints<Softs::FSolverReal, Softs::FSolverParticles>> GridBasedCorotatedConstraint;
-		TUniquePtr<Softs::FGaussSeidelMainConstraint<Softs::FSolverReal, Softs::FSolverParticles>> GSMainConstraint;
+		TArray<TUniquePtr<Softs::FXPBDCorotatedTetrahedralConstraints>> CorotatedConstraints;
+		TUniquePtr<Softs::FGaussSeidelCorotatedTetrahedralConstraints> GSCorotatedConstraints;
+		TUniquePtr<Softs::FGaussSeidelNeohookeanTetrahedralConstraints> GSNeohookeanConstraints;
+		TUniquePtr<Softs::FGaussSeidelCorotatedTriangleConstraints> GSCorotatedCodConstraints;
+		TUniquePtr<Softs::FGaussSeidelLinearTriangleConstraints> GSLinearCodConstraints;
+		TUniquePtr<Softs::FGaussSeidelSpringConstraints> GSWeakConstraints;
+		TUniquePtr<Softs::FGaussSeidelDynamicSpringConstraints> GSDynamicWeakConstraints;
+		TUniquePtr<Softs::FGaussSeidelParticleSphereRepulsionConstraints> GSSphereRepulsionConstraints;
+		TUniquePtr<Softs::FGaussSeidelUnilateralVolumeConstraints> GSVolumeConstraints;
+		TArray<TUniquePtr<Softs::FXPBDWeightedSpringConstraints>> WeakConstraints;
+		TArray<TUniquePtr<Softs::FBlendedXPBDCorotatedTetrahedralConstraints>> BlendedCorotatedConstraints;
+		TUniquePtr<Softs::FXPBDGridBasedCorotatedTetrahedralConstraints> GridBasedCorotatedConstraint;
+		TUniquePtr<Softs::FGaussSeidelMainConstraints> GSMainConstraint;
 		TUniquePtr<Softs::FPBDCollisionSpringConstraints> CollisionSpringConstraint;
 		TUniquePtr<Softs::FPBDTriangleMeshCollisions> TriangleMeshCollisions;
 		TArrayCollectionArray<const UObject*> MObjects;
@@ -240,7 +240,7 @@ namespace Chaos::Softs
 		TUniquePtr <TArray<int32>> ParticleComponentIndex;
 		TMap<int32, TSet<int32>> ParticleTriangleExclusionMap;
 		//Muscle Activation Variables
-		TUniquePtr<Softs::FMuscleActivationConstraints<Softs::FSolverReal, Softs::FSolverParticles>> MuscleActivationConstraints;		
+		TUniquePtr<Softs::FMuscleActivationTetrahedralConstraints> MuscleActivationConstraints;
 		TMap<FThreadingProxy::FKey, int32> MuscleIndexOffset;
 
 		typedef TMap<int32, TTuple<float, float, FVector3f>> TransientConstraintBufferMap;

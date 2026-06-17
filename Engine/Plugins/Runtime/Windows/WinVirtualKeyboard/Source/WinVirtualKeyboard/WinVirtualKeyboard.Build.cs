@@ -1,37 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.IO;
-
 namespace UnrealBuildTool.Rules
 {
 	public class WinVirtualKeyboard : ModuleRules
 	{
-		// for A/B testing the two approaches - COM vs CPPWinRT.
-		static readonly bool bUseCOM = true;
+		// adds the WinVirtualKeyboard.DrawOcclusionRect console command to visualize the occlusion rect in non-shipping builds
+		static readonly bool bWithDebugRendering = true;
 
 		public WinVirtualKeyboard(ReadOnlyTargetRules Target) : base(Target)
 		{
+			PrivateDependencyModuleNames.Add("SlateCore");
 			PrivateDependencyModuleNames.Add("Slate");
+			PrivateDependencyModuleNames.Add("ApplicationCore");
 			PublicDependencyModuleNames.Add("Core");
 			PublicSystemLibraries.Add("WindowsApp.lib");
 
-			if (bUseCOM)
+			if (bWithDebugRendering && Target.Configuration != UnrealTargetConfiguration.Shipping)
 			{
-				// use WinRT ABI via COM
-				PrivateDefinitions.Add("WITH_CPPWINRT=0");
+				PrivateDefinitions.Add("WITH_DEBUG_DRAW=1");
+				PublicDependencyModuleNames.Add("Engine");
 			}
 			else
 			{
-				PrivateDefinitions.Add("WITH_CPPWINRT=1");
-
-				// CPPWinRT requires /Ehsc
-				bEnableExceptions = true;
-
-				// add the CPPWinRT include path if the project isn't using CPPWinRT
-				if (!Target.WindowsPlatform.bUseCPPWinRT)
-				{
-					PrivateIncludePaths.Add( Path.Combine(Target.WindowsPlatform.WindowsSdkDir, "include", Target.WindowsPlatform.WindowsSdkVersion.ToString(), "cppwinrt") );
-				}
+				PrivateDefinitions.Add("WITH_DEBUG_DRAW=0");
 			}
 		}
 	}

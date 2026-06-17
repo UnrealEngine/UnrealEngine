@@ -45,7 +45,7 @@ void CopyBufferFromGPUToCPU(FRHICommandListImmediate& RHICmdList, FRHIBuffer* Sr
 	FRHIGPUBufferReadback Readback(TEXT("IREEDriverRDG.FillBufferTest.CopyBufferFromGPUToCPU"));
 	Readback.EnqueueCopy(RHICmdList, SrcBuffer, NumBytes);
 
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	const ElementType* Src = static_cast<ElementType*>(Readback.Lock(NumBytes));
 	ElementType* Dst = DstArray.GetData();
@@ -113,7 +113,7 @@ bool FFillBufferMainTest::RunTest(const FString& Parameter)
 
 			GraphBuilder.Execute();
 
-			RHICmdList.BlockUntilGPUIdle();
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 			Signal->Trigger();
 		});

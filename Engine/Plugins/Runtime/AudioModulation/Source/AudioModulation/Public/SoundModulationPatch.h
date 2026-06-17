@@ -21,6 +21,9 @@ USTRUCT(BlueprintType)
 struct FSoundModulationTransform : public FWaveTableTransform
 {
 	GENERATED_USTRUCT_BODY()
+
+	virtual ~FSoundModulationTransform() override = default;
+	virtual bool ShouldClampToNormalizedRange() const override { return false; }
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 

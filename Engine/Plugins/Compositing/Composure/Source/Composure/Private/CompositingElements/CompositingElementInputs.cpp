@@ -173,7 +173,7 @@ UTexture* UCompositingInputInterfaceProxy::GenerateInput_Implementation()
 	}
 	else
 	{
-		UE_LOG(Composure, Warning, TEXT("Missing composure proxy interface object - inoperable input."));
+		UE_LOGF(Composure, Warning, "Missing composure proxy interface object - inoperable input.");
 	}
 	return nullptr;
 }

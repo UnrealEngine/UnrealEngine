@@ -30,6 +30,15 @@ TAutoConsoleVariable<int32> CVarUpscaleQuality(
 	TEXT(" 5: 36-tap Gaussian-filtered unsharp mask (very expensive, but good for extreme upsampling).\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> CVarMobileUpscaleQuality(
+	TEXT("r.Mobile.Upscale.Quality"),
+	1,
+	TEXT("Defines the quality in which ScreenPercentage and WindowedFullscreen scales the 3d rendering on mobile platforms.\n")
+	TEXT(" 0: Nearest filtering\n")
+	TEXT(" 1: Simple Bilinear (default)\n")
+	TEXT(" 8: Area\n"),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 TAutoConsoleVariable<int32> CVarUpscaleComputeEnabled(
 	TEXT("r.Upscale.ComputeEnabled"),
 	1,
@@ -237,6 +246,14 @@ EUpscaleMethod GetUpscaleMethod()
 	const int32 Value = CVarUpscaleQuality.GetValueOnRenderThread() + StartIndex;
 
 	return static_cast<EUpscaleMethod>(FMath::Clamp(Value, StartIndex, static_cast<int32>(EUpscaleMethod::Gaussian)));
+}
+
+EUpscaleMethod GetMobileUpscaleMethod()
+{
+	const int32 StartIndex = 1; // 0 is EUpscaleMethod::None, methods start at 1
+	const int32 Value = CVarMobileUpscaleQuality.GetValueOnRenderThread() + StartIndex;
+
+	return Value <= static_cast<int32>(EUpscaleMethod::Bilinear) ? static_cast<EUpscaleMethod>(FMath::Max(Value, StartIndex)) : EUpscaleMethod::Area;
 }
 
 // static

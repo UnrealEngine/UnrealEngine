@@ -2,12 +2,21 @@
 
 #pragma once
 
-#include "SceneView.h"
 #include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
+#include "RenderGraphFwd.h"
+#include "SceneView.h"
+#include "ScreenPass.h"
+
+namespace EMegaLightsShadowMethod
+{
+	enum Type : int;
+}
 
 class FSceneViewFamily;
+class FViewInfo;
 struct FGlobalShaderPermutationParameters;
+struct FLumenSceneFrameTemporaries;
+struct FMegaLightsFrameTemporaries;
 enum EShaderPlatform : uint16;
 class FRDGTexture;
 using FRDGTextureRef = FRDGTexture*;
@@ -43,6 +52,7 @@ enum class EMegaLightsMode
 namespace MegaLights
 {
 	bool IsEnabled(const FSceneViewFamily& ViewFamily);
+	bool IsEnabledInProject(EShaderPlatform ShaderPlatform);
 
 	bool IsUsingClosestHZB(const FSceneViewFamily& ViewFamily);
 	bool IsUsingGlobalSDF(const FSceneViewFamily& ViewFamily);
@@ -56,24 +66,52 @@ namespace MegaLights
 	bool UseHardwareRayTracing(const FSceneViewFamily& ViewFamily);
 	bool UseInlineHardwareRayTracing(const FSceneViewFamily& ViewFamily);
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform);
-	bool ShouldCompileShadersForReferenceMode(EShaderPlatform ShaderPlatform);
+	bool ShouldCompileShadersForReferenceMode(EShaderPlatform ShaderPlatform, bool HasEditorOnlyData);
 
+	bool UseHairVoxelTraces(const FViewInfo& View);
 	bool UseFarField(const FSceneViewFamily& ViewFamily);
 
 	bool UseVolume();
 
 	bool UseTranslucencyVolume();
+	bool UseTranslucencyVolumeMarkTexture(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
 	bool IsTranslucencyVolumeSpatialFilterEnabled();
 	bool IsTranslucencyVolumeTemporalFilterEnabled();
 
+	bool UseFrontLayerTranslucencyDirectLighting(const FViewInfo& View);
+
+	bool UseLightPowerDelta(const FViewInfo& View);
+	EPixelFormat GetLightPowerDataFormat();
+
+	bool IsHairStrandsEnabled(const FViewInfo& View);
+
 	bool IsMarkingVSMPages();
 
-	uint32 GetSampleMargin();
+	bool VolumeUseAsyncCompute(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
+	bool GenerateSamplesUseAsyncCompute(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
 
-	bool HasWarning(const FSceneViewFamily& ViewFamily);
-	void WriteWarnings(const FSceneViewFamily& ViewFamily, FScreenMessageWriter& Writer);
+	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View);
+	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries, bool bOverview);
+	bool IsUsingLightNames(const FViewInfo& View);
+	bool IsVisualizeLightComplexityFrozen();
+	bool ShouldAddVisualizeLightComplexityPostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
+	FScreenPassTexture AddVisualizeLightComplexityPostProcessingPass(
+		FRDGBuilder& GraphBuilder,
+		const FViewInfo& View,
+		int32 ViewIndex,
+		const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
+		FScreenPassTexture InputSceneColor,
+		FScreenPassRenderTarget OverrideOutput);
+	bool IsVisualizeRaysEnabled();
+
+	uint32 GetSampleMargin();
+	float GetMinSampleWeightEstimate();
+
+	bool HasWarning(const FViewInfo& View);
+	void WriteWarnings(const FViewInfo& View, FScreenMessageWriter& Writer);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FTileClassifyParameters, )
+		SHADER_PARAMETER(float, MegaLightsHistoryDistanceThreshold)
 		SHADER_PARAMETER(uint32, EnableTexturedRectLights)
 	END_SHADER_PARAMETER_STRUCT()
 

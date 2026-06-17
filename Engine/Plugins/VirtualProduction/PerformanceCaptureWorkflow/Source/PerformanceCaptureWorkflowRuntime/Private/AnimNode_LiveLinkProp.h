@@ -39,6 +39,10 @@ public:
 	/* Transform to apply local space to offset to the incoming Live Link data. */
 	UPROPERTY(EditAnywhere, Category = "Performance Capture|Prop")
 	FTransform OffsetTransform = FTransform::Identity;
+	
+	/* Global scale to the location*/
+	UPROPERTY(EditAnywhere, Category = "Performance Capture|Prop")
+	float GlobalScale = 1.0f;
 
 	/* Location to apply in parent bone space to offset the incoming Live Link data. */
 	UPROPERTY(EditAnywhere, Category = "Performance Capture|Prop")

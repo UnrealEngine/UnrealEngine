@@ -10,25 +10,35 @@
 
 #define LOCTEXT_NAMESPACE "IKRigStructViewer"
 
-void UIKRigStructViewer::TriggerReinitIfNeeded(const FPropertyChangedEvent& InEvent)
+void UIKRigStructViewer::TriggerReinitializationIfNeeded(const FPropertyChangedEvent& InEvent)
 {
-	// never reinitialize while interacting with a slider
-	if (InEvent.ChangeType == EPropertyChangeType::Interactive || !InEvent.Property)
+	if (!InEvent.Property)
+	{
+		return;
+	}
+
+	const bool bIsInteractive = InEvent.ChangeType == EPropertyChangeType::Interactive;
+	const bool bNeedsReinit = InEvent.Property->HasMetaData(IKRigReinitOnEditMetaLabel);
+
+	// Allow reinitialization during interactive slider drag only for properties explicitly
+	// marked ReinitializeOnEdit — this enables live viewport updates (e.g. foot dimension
+	// debug drawing) while still avoiding unnecessary reinits for non-marked properties.
+	if (bIsInteractive && !bNeedsReinit)
 	{
 		return;
 	}
 
 	// always reinitialize if property is marked for it
-	if (InEvent.Property->HasMetaData(IKRigReinitOnEditMetaLabel))
+	if (bNeedsReinit)
 	{
-		OnStructNeedsReinit().Broadcast(StructToView.UniqueName, InEvent);
+		OnNeedsReinitialized().Broadcast(StructToView.UniqueName, InEvent);
 		return;
 	}
 
 	// if it is a name property, we want to reinitialize to validate it
 	if (CastField<FNameProperty>(InEvent.Property) != nullptr)
 	{
-		OnStructNeedsReinit().Broadcast(StructToView.UniqueName, InEvent);
+		OnNeedsReinitialized().Broadcast(StructToView.UniqueName, InEvent);
 		return;
 	}
 
@@ -37,7 +47,7 @@ void UIKRigStructViewer::TriggerReinitIfNeeded(const FPropertyChangedEvent& InEv
 	// cannot be marked with the meta-tag (IKRig plugin doesn't own it and it's only relevant here)
 	if (InEvent.Property->GetFName() == FName(TEXT("BoneName")))
 	{
-		OnStructNeedsReinit().Broadcast(StructToView.UniqueName, InEvent);
+		OnNeedsReinitialized().Broadcast(StructToView.UniqueName, InEvent);
 		return;
 	}
 }
@@ -45,33 +55,41 @@ void UIKRigStructViewer::TriggerReinitIfNeeded(const FPropertyChangedEvent& InEv
 void UIKRigStructViewer::SetupPropertyEditingCallbacks(const TSharedPtr<IPropertyHandle>& InProperty)
 {
 	UObject* ObjectToTransact = GetStructOwner();
-	
+
 	InProperty->SetOnPropertyValuePreChange(FSimpleDelegate::CreateLambda([ObjectToTransact]()
-		{
-			//UE_LOG(LogTemp, Log, TEXT("PreChange: Starting transaction for property edit"));
-			GEditor->BeginTransaction(LOCTEXT("IKRigStructViewer", "Edited property."));
-			ObjectToTransact->Modify();
-		}));
+	{
+		GEditor->BeginTransaction(LOCTEXT("IKRigStructViewer", "Edited property."));
+		ObjectToTransact->Modify();
+	}));
 		
 	InProperty->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateLambda([this](const FPropertyChangedEvent& InEvent)
 	{
-		//UE_LOG(LogTemp, Log, TEXT("PostChange: Ending transaction for property edit"));
 		GEditor->EndTransaction();
-		TriggerReinitIfNeeded(InEvent);
+		// Push wrapper values to the underlying struct before triggering reinitialization,
+		// so the retargeter reads the latest values when it reinitializes.
+		if (UIKRigStructWrapperBase* Wrapper = Cast<UIKRigStructWrapperBase>(this))
+		{
+			Wrapper->UpdateWrappedStructWithLatestValues();
+		}
+		TriggerReinitializationIfNeeded(InEvent);
 	}));
 
 	InProperty->SetOnChildPropertyValuePreChange(FSimpleDelegate::CreateLambda([ObjectToTransact]()
 	{
-		//UE_LOG(LogTemp, Log, TEXT("ChildPreChange: Starting transaction for child property edit"));
 		GEditor->BeginTransaction(LOCTEXT("IKRigStructViewerChild", "Edited child property."));
 		ObjectToTransact->Modify();
 	}));
 
 	InProperty->SetOnChildPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateLambda([this](const FPropertyChangedEvent& InEvent)
 	{
-		//UE_LOG(LogTemp, Log, TEXT("ChildPostChange: Ending transaction for child property edit"));
 		GEditor->EndTransaction();
-		TriggerReinitIfNeeded(InEvent);
+		// Push wrapper values to the underlying struct before triggering reinitialization,
+		// so the retargeter reads the latest values when it reinitializes.
+		if (UIKRigStructWrapperBase* Wrapper = Cast<UIKRigStructWrapperBase>(this))
+		{
+			Wrapper->UpdateWrappedStructWithLatestValues();
+		}
+		TriggerReinitializationIfNeeded(InEvent);
 	}));
 }
 
@@ -84,12 +102,18 @@ USkeleton* UIKRigStructViewer::GetSkeleton(bool& bInvalidSkeletonIsError, const 
 	
 	// NOTE: it's not ideal that we are hardcoding supported types here, but because UStruct's do not support multiple
 	// inheritance we cannot use an interface to identify skeleton providers as we normally would.
-	if (StructToView.Type->IsChildOf(FIKRetargetOpSettingsBase::StaticStruct()))
+	if (StructToView.Type->IsChildOf(FIKRetargetOpSkeletonProvider::StaticStruct()))
 	{
 		FName PropertyName = PropertyHandle->GetProperty()->GetFName();
 		uint8* StructMemory = StructToView.MemoryProvider();
-		FIKRetargetOpSettingsBase* SkeletonProvider = reinterpret_cast<FIKRetargetOpSettingsBase*>(StructMemory);
-		return SkeletonProvider->GetSkeleton(PropertyName);
+		FIKRetargetOpSkeletonProvider* SkeletonProvider = reinterpret_cast<FIKRetargetOpSkeletonProvider*>(StructMemory);
+		USkeleton* Skeleton = SkeletonProvider->GetSkeleton(PropertyName);
+		if (!Skeleton)
+		{
+			// if GetSkeleton(FName) returns null, try the alternative function that takes a property handle
+			Skeleton = SkeletonProvider->GetSkeleton(PropertyHandle);
+		}
+		return Skeleton;
 	}
 	
 	return nullptr;
@@ -201,7 +225,7 @@ void UIKRigStructWrapperBase::InitializeWithRetargeter(
 	UIKRetargeterController* InRetargeterController)
 {
 	Initialize(InStructToWrap, InWrapperPropertyName);
-	OnStructNeedsReinit().AddUObject(InRetargeterController, &UIKRetargeterController::OnOpPropertyChanged);
+	OnNeedsReinitialized().AddUObject(InRetargeterController, &UIKRetargeterController::OnOpPropertyChanged);
 }
 
 bool UIKRigStructWrapperBase::IsValid() const
@@ -253,6 +277,13 @@ void UIKRigStructWrapperBase::UpdateWrapperStructWithLatestValues()
 void UIKRigStructWrapperBase::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	UpdateWrappedStructWithLatestValues();
+
+	// Paste operations (and other struct-level changes) come through PostEditChangeProperty rather than the
+	// IPropertyHandle callbacks set up in SetupPropertyEditingCallbacks. This means that pasting property
+	// values (e.g. right-click -> Paste on the Foot Settings section) correctly updates the underlying struct
+	// data but does NOT trigger the reinitialization broadcast needed to refresh the viewport.
+	// Calling TriggerReinitializationIfNeeded here ensures the viewport updates after a paste.
+	TriggerReinitializationIfNeeded(PropertyChangedEvent);
 }
 
 TSharedRef<IDetailCustomization> FIKRigStructWrapperCustomization::MakeInstance()

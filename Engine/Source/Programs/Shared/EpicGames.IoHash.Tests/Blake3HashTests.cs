@@ -30,7 +30,7 @@ namespace EpicGames.IoHash.Tests
 		[TestMethod]
 		public void ComputeStream()
 		{
-			using MemoryStream stream = new MemoryStream(s_testData.Length);
+			using MemoryStream stream = new(s_testData.Length);
 			stream.Write(s_testData.Span);
 			stream.Position = 0;
 			Assert.AreEqual(Core.Blake3Hash.Compute(stream), s_testHash);
@@ -39,7 +39,7 @@ namespace EpicGames.IoHash.Tests
 		[TestMethod]
 		public async Task ComputeStreamAsync()
 		{
-			using MemoryStream stream = new MemoryStream(s_testData.Length);
+			using MemoryStream stream = new(s_testData.Length);
 			stream.Write(s_testData.Span);
 			stream.Position = 0;
 			Assert.AreEqual(await Core.Blake3Hash.ComputeAsync(stream), s_testHash);

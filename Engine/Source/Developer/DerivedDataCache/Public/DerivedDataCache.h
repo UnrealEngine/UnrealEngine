@@ -19,9 +19,6 @@
 
 #define UE_API DERIVEDDATACACHE_API
 
-class FCbFieldView;
-class FCbWriter;
-
 namespace UE::DerivedData { class ICacheStoreMaintainer; }
 namespace UE::DerivedData { class IRequestOwner; }
 namespace UE::DerivedData { struct FCacheGetChunkRequest; }
@@ -147,7 +144,7 @@ struct FCachePutRequest
 	FCacheRecord Record;
 
 	/** Flags to control the behavior of the request. See FCacheRecordPolicy. */
-	FCacheRecordPolicy Policy;
+	FCacheRecordPolicy Policy = ECachePolicy::Default | ECachePolicy::SkipData;
 
 	/** A value that will be returned in the completion callback. */
 	uint64 UserData = 0;
@@ -157,13 +154,23 @@ struct FCachePutRequest
 };
 
 /** Parameters for the completion callback for cache put requests. */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS; // Remove this when the deprecated Key is removed.
 struct FCachePutResponse
 {
 	/** A copy of the name from the request. */
 	FSharedString Name;
 
 	/** A copy of the key from the request. */
+	UE_DEPRECATED(5.8, "Access the key through Record.GetKey().")
 	FCacheKey Key;
+
+	/**
+	 * A copy of the record from the request, or the conflicting record if there is one.
+	 *
+	 * A conflicting record is returned when the cache contains a record with the requested key
+	 * that differs from the record in the request, and the request policy disallows overwrite.
+	 */
+	FCacheRecord Record;
 
 	/** A copy of the value from the request. */
 	uint64 UserData = 0;
@@ -171,6 +178,7 @@ struct FCachePutResponse
 	/** The status of the request. */
 	EStatus Status = EStatus::Error;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS; // Remove this when the deprecated Key is removed.
 
 /** Parameters to request to get a cache record. */
 struct FCacheGetRequest
@@ -227,7 +235,7 @@ struct FCachePutValueRequest
 	FValue Value;
 
 	/** Flags to control the behavior of the request. See ECachePolicy. */
-	ECachePolicy Policy = ECachePolicy::Default;
+	ECachePolicy Policy = ECachePolicy::Default | ECachePolicy::SkipData;
 
 	/** A value that will be returned in the completion callback. */
 	uint64 UserData = 0;
@@ -244,6 +252,14 @@ struct FCachePutValueResponse
 
 	/** A copy of the key from the request. */
 	FCacheKey Key;
+
+	/**
+	 * A copy of the value from the request, or the conflicting value if there is one.
+	 *
+	 * A conflicting value is returned when the cache contains a value with the requested key
+	 * that differs from the value in the request, and the request policy disallows overwrite.
+	 */
+	FValue Value;
 
 	/** A copy of the value from the request. */
 	uint64 UserData = 0;
@@ -359,24 +375,29 @@ struct FCacheGetChunkResponse
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetRequest& Request);
-UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetValueRequest& Request);
-UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetChunkRequest& Request);
-
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheGetRequest& OutRequest);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheGetValueRequest& OutRequest);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheGetChunkRequest& OutRequest);
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
 /** Returns a reference to the cache. Asserts if not available. */
 UE_API ICache& GetCache();
 
 /** Returns a pointer to the cache. Null if not available or not created. */
 UE_API ICache* TryGetCache();
 
+/**
+ * Creates a cache from a graph name or graph config.
+ *
+ * Must be called from the main thread.
+ * Destroy the cache with operator delete. Consider using TUniquePtr.
+ *
+ * @param GraphNameOrConfig   Name of the graph in [DerivedDataCacheGraphs] or a graph config.
+ * @return A pointer to the new cache, or null if it failed to create.
+ */
+UE_INTERNAL UE_API ICache* CreateCache(FStringView GraphNameOrConfig);
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // UE::DerivedData
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "DerivedDataSerialization.h"
+#endif

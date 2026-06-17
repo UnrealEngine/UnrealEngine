@@ -7,6 +7,7 @@
 #include "Misc/StringOutputDevice.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Misc/ConfigCacheIni.h"
 
 #if WITH_EDITOR
 #include "Misc/App.h"
@@ -42,8 +43,7 @@ UIOSRuntimeSettings::UIOSRuntimeSettings(const FObjectInitializer& ObjectInitial
 	bSupportsIPad = true;
 	bSupportsIPhone = true;
 	bEnableSplitView = false;
-	bEnableSimulatorSupport = false;
-	MinimumiOSVersion = EIOSVersion::IOS_Minimum;
+	MinimumiOSVersion = EIOSVersion::IOS_17;
 	bGeneratedSYMFile = false;
 	bGeneratedSYMBundle = false;
 	bGenerateXCArchive = false;
@@ -61,10 +61,12 @@ UIOSRuntimeSettings::UIOSRuntimeSettings(const FObjectInitializer& ObjectInitial
     bEnableRemoteNotificationsSupport = false;
     bEnableBackgroundFetch = false;
 	bSupportsMetal = true;
-	bSupportsMetalMRT = false;
+	bSupportsMetalMobileSM5 = false;
+	bSupportsMetalMobileSM6 = false;
     bSupportHighRefreshRates = false;
 	bDisableHTTPS = false;
     bSupportsBackgroundAudio = false;
+	ScreenEdgesDeferredGestures = (int32)(EIOSScreenEdge::Top | EIOSScreenEdge::Left | EIOSScreenEdge::Bottom | EIOSScreenEdge::Right);
 }
 
 void UIOSRuntimeSettings::PostReloadConfig(class FProperty* PropertyThatWasLoaded)
@@ -91,41 +93,24 @@ void UIOSRuntimeSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 	}
 
 	// Ensure that at least one API is supported
-	if (!bSupportsMetal && !bSupportsMetalMRT)
+	if (!bSupportsMetal && !bSupportsMetalMobileSM5 && !bSupportsMetalMobileSM6)
 	{
 		bSupportsMetal = true;
 		UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, bSupportsMetal)), GetDefaultConfigFilename());
 	}
 
-	// If iOS Simulator setting changed, need to rerun GPF to force xcconfig files to updated the supported platforms
-	if (PropertyChangedEvent.GetPropertyName() == TEXT("bEnableSimulatorSupport") &&
-		PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, MinimumiOSVersion)
+		&& (MinimumiOSVersion == EIOSVersion::IOS_15 
+			|| MinimumiOSVersion == EIOSVersion::IOS_16))
 	{
-		const FText GPFQueryLoc = LOCTEXT("RunGPFQuery", "Xcode Project will refresh. Continue?");
-		if (FMessageDialog::Open(EAppMsgType::OkCancel, GPFQueryLoc) == EAppReturnType::Cancel)
-		{
-			// User canceled, so reset the value
-			bEnableSimulatorSupport = !bEnableSimulatorSupport;
-			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, bEnableSimulatorSupport)), GetDefaultConfigFilename());
-			return;
-		}
-
-		FScopedSlowTask SlowTask(0, LOCTEXT("UpdatingCodeProject", "Updating code project..."));
-		SlowTask.MakeDialog();
-
-		// Try to generate project files
-		FStringOutputDevice OutputLog;
-		OutputLog.SetAutoEmitLineTerminator(true);
-		GLog->AddOutputDevice(&OutputLog);
-		bool bSuccess = FDesktopPlatformModule::Get()->GenerateProjectFiles(FPaths::RootDir(), FPaths::ProjectDir() + FApp::GetProjectName(), GWarn);
-		GLog->RemoveOutputDevice(&OutputLog);
-
-		if (!bSuccess)
-		{
-			FFormatNamedArguments Args;
-			Args.Add(TEXT("LogOutput"), FText::FromString(OutputLog));
-			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("CouldNotGenerateProjectFiles", "Project files could not be generated. Please run GPF manually or revert the setting. Log:\n\n{LogOutput}"), Args));
-		}
+		FMessageDialog::Open(
+			EAppMsgCategory::Warning,
+			EAppMsgType::Ok,
+			LOCTEXT("MinimumIOSVersionChanged_ShaderStrippingReminder",
+				"You set the Minimum iOS Version to iOS 15 or iOS 16.\n\n"
+				"Remember to disable Metal Shader Stripping (r.Shaders.Symbols=1) to avoid the 'Corrupted library' "
+				"assertion at PSO creation caused by the Xcode 26 / 16.4 metal-strip toolchain."),
+			LOCTEXT("MinimumIOSVersionChanged_Title", "Minimum iOS Version Changed"));
 	}
 }
 
@@ -134,6 +119,17 @@ void UIOSRuntimeSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
 
+	// Migrate old values using MRT to SM5
+	bool bSupportsMetalMRT = false;
+	if (GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMRT"), bSupportsMetalMRT, GEngineIni))
+	{
+		bSupportsMetalMobileSM5 = bSupportsMetalMRT;
+		UpdateSinglePropertyInConfigFile(
+			GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, bSupportsMetalMobileSM5)),
+			GetDefaultConfigFilename());
+		GConfig->RemoveKey(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMRT"), GEngineIni);
+	}
+	
 	// We can have a look for potential keys
 	if (!RemoteServerName.IsEmpty() && !RSyncUsername.IsEmpty())
 	{
@@ -145,7 +141,7 @@ void UIOSRuntimeSettings::PostInitProperties()
 			FString RemoteServerPort;
 			RemoteServerName.Split(TEXT(":"),&RealRemoteServerName,&RemoteServerPort);
 		}
-		const FString DefaultKeyFilename = TEXT("RemoteToolChainPrivate.key");
+		const FString DefaultKeyFilename = "RemoteToolChainPrivate.key";
 		const FString RelativeFilePathLocation = FPaths::Combine(TEXT("SSHKeys"), *RealRemoteServerName, *RSyncUsername, *DefaultKeyFilename);
 
 		FString Path = FPlatformMisc::GetEnvironmentVariable(TEXT("APPDATA"));
@@ -176,7 +172,7 @@ void UIOSRuntimeSettings::PostInitProperties()
 		MinimumiOSVersion = EIOSVersion::IOS_Minimum;
 		UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, MinimumiOSVersion)), GetDefaultConfigFilename());
 	}
-	if (!bSupportsMetal && !bSupportsMetalMRT)
+	if (!bSupportsMetal && !bSupportsMetalMobileSM5 && !bSupportsMetalMobileSM6)
 	{
 		bSupportsMetal = true;
 		UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, bSupportsMetal)), GetDefaultConfigFilename());

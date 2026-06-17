@@ -32,6 +32,7 @@ public:
 
 	UE_API bool RenameSet(const FName OldSetName, const FName NewSetName);
 
+	// Removes this set and moves its children to this set's parent
 	UE_API bool RemoveSet(const FName SetName);
 
 	UE_API bool ReparentSet(const FName SetName, const FName NewParentName);
@@ -41,10 +42,17 @@ public:
 
 	FName GetParentSetName(const FName SetName) const;
 
-private:
 	// Returns true if SetName is a descendant of AncestorSetName.
 	// This is for strict descendants, i.e. a set is not a descendant of itself.
-	bool IsDescendantOf(const FName SetName, const FName AncestorSetName) const;
+	UE_API bool IsDescendantOf(const FName SetName, const FName AncestorSetName) const;
+	
+#if WITH_EDITOR
+	UE_API FDelegateHandle RegisterOnSetsChanged(FSimpleMulticastDelegate::FDelegate&& InDelegate);
+	UE_API bool UnregisterOnSetsChanged(const FDelegateHandle InHandle);
+#endif
+
+private:
+	bool IsValidSetName(const FName SetName) const;
 
 	int32 GetSetIndex(const FName SetName) const;
 
@@ -53,7 +61,11 @@ private:
 	FAbstractSkeletonSet& GetSetRef(const FName SetName);
 
 	UPROPERTY()
-	TArray<FAbstractSkeletonSet> SetHierarchy; 
+	TArray<FAbstractSkeletonSet> SetHierarchy;
+
+#if WITH_EDITOR
+	FSimpleMulticastDelegate OnSetsChanged;
+#endif
 };
 
 #undef UE_API

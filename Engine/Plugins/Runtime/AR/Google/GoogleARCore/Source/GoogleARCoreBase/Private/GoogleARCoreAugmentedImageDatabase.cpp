@@ -143,19 +143,19 @@ void UGoogleARCoreAugmentedImageDatabase::Serialize(FArchive& Ar)
 			if (OutReturnCode)
 			{
 				Ar.SetCriticalError();
-				UE_LOG(LogGoogleARCoreAPI, Error, TEXT("Failed to build augmented image database: %s"), *OutStderr);
+				UE_LOGF(LogGoogleARCoreAPI, Error, "Failed to build augmented image database: %ls", *OutStderr);
 			}
 			else
 			{
 				FFileHelper::LoadFileToArray(SerializedDatabase, *PathToImageDb, 0);
-				UE_LOG(LogGoogleARCoreAPI, Log,
-					   TEXT("Augmented image database created. Size: %d bytes. Tool output: %s"),
+				UE_LOGF(LogGoogleARCoreAPI, Log,
+					   "Augmented image database created. Size: %d bytes. Tool output: %ls",
 					   SerializedDatabase.Num(), *OutStdout);
 			}
 
 			for (int32 i = 0; i < CleanupList.Num(); i++)
 			{
-				UE_LOG(LogGoogleARCoreAPI, Log, TEXT("Cleaning up: %s"), *CleanupList[i]);
+				UE_LOGF(LogGoogleARCoreAPI, Log, "Cleaning up: %ls", *CleanupList[i]);
 				PlatformFile.DeleteFile(*CleanupList[i]);
 			}
 

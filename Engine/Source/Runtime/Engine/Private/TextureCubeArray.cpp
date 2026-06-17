@@ -10,6 +10,7 @@
 #include "Engine/TextureCube.h"
 #include "EngineUtils.h"
 #include "EngineLogs.h"
+#include "ImageCoreUtils.h"
 #include "ImageUtils.h"
 #include "Misc/CoreStats.h"
 #include "Misc/ScopedSlowTask.h"
@@ -58,7 +59,7 @@ public:
 			FTexture2DMipMap& Mip = Mips[MipIndex];
 			if (Mip.BulkData.GetBulkDataSize() <= 0)
 			{
-				UE_LOG(LogTexture, Error, TEXT("Corrupt texture [%s]! Missing bulk data for MipIndex=%d"), *InOwner->GetFullName(), MipIndex);
+				UE_LOGF(LogTexture, Error, "Corrupt texture [%ls]! Missing bulk data for MipIndex=%d", *InOwner->GetFullName(), MipIndex);
 			}
 			else
 			{
@@ -159,9 +160,9 @@ public:
 				for (uint32 FaceIndex = 0u; FaceIndex < 6u; ++FaceIndex)
 				{
 					uint32 DestStride;
-					void* TheMipData = RHILockTextureCubeFace(TextureCubeRHI, FaceIndex, ArrayIndex, MipIndex, RLM_WriteOnly, DestStride, false);
+					void* TheMipData = RHICmdList.GetAsImmediate().LockTextureCubeFace(TextureCubeRHI, FaceIndex, ArrayIndex, MipIndex, RLM_WriteOnly, DestStride, false);
 					GetData(ArrayIndex, FaceIndex, MipIndex, TheMipData, DestStride);
-					RHIUnlockTextureCubeFace(TextureCubeRHI, FaceIndex, ArrayIndex, MipIndex, false);
+					RHICmdList.GetAsImmediate().UnlockTextureCubeFace(TextureCubeRHI, FaceIndex, ArrayIndex, MipIndex, false);
 				}
 			}
 		}
@@ -340,7 +341,7 @@ UTextureCubeArray* UTextureCubeArray::CreateTransient(int32 InSizeX, int32 InSiz
 	}
 	else
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Invalid parameters specified for UTextureCubeArray::CreateTransient()"));
+		UE_LOGF(LogTexture, Warning, "Invalid parameters specified for UTextureCubeArray::CreateTransient()");
 	}
 	return NewTexture;
 }
@@ -393,7 +394,7 @@ const FTexturePlatformData* UTextureCubeArray::GetPlatformData() const
 	if (PrivatePlatformData && !PrivatePlatformData->IsAsyncWorkComplete())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UTextureCubeArray::GetPlatformDataStall);
-		UE_LOG(LogTexture, Log, TEXT("Call to GetPlatformData() is forcing a wait on data that is not yet ready."));
+		UE_LOGF(LogTexture, Log, "Call to GetPlatformData() is forcing a wait on data that is not yet ready.");
 
 		FText Msg = FText::Format(LOCTEXT("WaitOnTextureCompilation", "Waiting on texture compilation {0} ..."), FText::FromString(GetName()));
 		FScopedSlowTask Progress(1.f, Msg, true);
@@ -448,11 +449,11 @@ FTextureResource* UTextureCubeArray::CreateResource()
 #endif
 	else if (GetNumMips() == 0)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("%s contains no miplevels! Please delete."), *GetFullName());
+		UE_LOGF(LogTexture, Warning, "%ls contains no miplevels! Please delete.", *GetFullName());
 	}
 	else if (!FormatInfo.Supported)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("%s cannot be created, rhi does not support format %s."), *GetFullName(), FormatInfo.Name);
+		UE_LOGF(LogTexture, Warning, "%ls cannot be created, rhi does not support format %ls.", *GetFullName(), FormatInfo.Name);
 	}
 	return nullptr;
 }
@@ -626,7 +627,6 @@ ENGINE_API bool UTextureCubeArray::CheckArrayTexturesCompatibility()
 
 	const FTextureSource& TextureSource = SourceTextures[0]->Source;
 	const FString TextureName = SourceTextures[0]->GetName();
-	const ETextureSourceFormat SourceFormat = TextureSource.GetFormat();
 	const int32 SizeX = TextureSource.GetSizeX();
 	const int32 SizeY = TextureSource.GetSizeY();
 	const int32 NumSlices = TextureSource.GetNumSlices();
@@ -638,25 +638,18 @@ ENGINE_API bool UTextureCubeArray::CheckArrayTexturesCompatibility()
 	{
 		const FTextureSource& TextureSourceCmp = SourceTextures[TextureCmpIndex]->Source;
 		const FString TextureNameCmp = SourceTextures[TextureCmpIndex]->GetName();
-		const ETextureSourceFormat SourceFormatCmp = TextureSourceCmp.GetFormat();
 
 		check( TextureSourceCmp.IsValid() );
 
 		if (TextureSourceCmp.GetSizeX() != SizeX || TextureSourceCmp.GetSizeY() != SizeY)
 		{
-			UE_LOG(LogTexture, Warning, TEXT("TextureCubeArray creation failed. Textures %s and %s have different sizes."), *TextureName, *TextureNameCmp);
+			UE_LOGF(LogTexture, Warning, "TextureCubeArray creation failed. Textures %ls and %ls have different sizes.", *TextureName, *TextureNameCmp);
 			bError = true;
 		}
 
 		if (TextureSourceCmp.GetNumSlices() != NumSlices)
 		{
-			UE_LOG(LogTexture, Warning, TEXT("TextureCubeArray creation failed. Textures %s and %s have different number of faces (some are long/lat, some are not)."), *TextureName, *TextureNameCmp);
-			bError = true;
-		}
-
-		if (SourceFormatCmp != SourceFormat)
-		{
-			UE_LOG(LogTexture, Warning, TEXT("TextureCubeArray creation failed. Textures %s and %s have incompatible pixel formats."), *TextureName, *TextureNameCmp);
+			UE_LOGF(LogTexture, Warning, "TextureCubeArray creation failed. Textures %ls and %ls have different number of faces (some are long/lat, some are not).", *TextureName, *TextureNameCmp);
 			bError = true;
 		}
 	}
@@ -664,9 +657,60 @@ ENGINE_API bool UTextureCubeArray::CheckArrayTexturesCompatibility()
 	return (!bError);
 }
 
+ENGINE_API bool UTextureCubeArray::CheckLastTextureCompatibility()
+{
+	// If no last texture exists, return true -- can't have a compatibility mismatch if nothing is there.
+	if (!SourceTextures.Num() || !SourceTextures.Last())
+	{
+		return true;
+	}
+
+	// Reject an explicitly invalid last texture
+	const UTextureCube* LastTexture = SourceTextures.Last();
+	if (!LastTexture->Source.IsValid())
+	{
+		return false;
+	}
+	const FTextureSource& LastSource = LastTexture->Source;
+
+	// Check if the last matches the first valid
+	for (UTextureCube* SourceTexture : SourceTextures)
+	{
+		if (SourceTexture && SourceTexture->Source.IsValid())
+		{
+			const FTextureSource& FirstValidSource = SourceTexture->Source;
+			return
+				FirstValidSource.GetSizeX() == LastSource.GetSizeX() &&
+				FirstValidSource.GetSizeY() == LastSource.GetSizeY() &&
+				FirstValidSource.GetNumSlices() == LastSource.GetNumSlices();
+		}
+	}
+
+	return true;
+}
 
 ENGINE_API bool UTextureCubeArray::UpdateSourceFromSourceTextures(bool bCreatingNewTexture)
 {
+	// This should be false when texture is updated to avoid overriding user settings.
+	if (bCreatingNewTexture)
+	{
+		// Pull settings from the first valid texture.  We do this before CheckArrayTexturesCompatibility, to support
+		// cases where the array is initialized with multiple initially null elements, and the first non-null element
+		// is set (CheckArrayTexturesCompatibility will return false if there are any null elements).
+		for (UTextureCube* SourceTexture : SourceTextures)
+		{
+			if (SourceTexture && SourceTexture->Source.IsValid())
+			{
+				CompressionSettings = SourceTexture->CompressionSettings;
+				MipGenSettings = TMGS_NoMipmaps;
+				PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
+				LODGroup = SourceTexture->LODGroup;
+				NeverStream = true;
+				break;
+			}
+		}
+	}
+
 	if (!CheckArrayTexturesCompatibility())
 	{
 		return false;
@@ -677,69 +721,95 @@ ENGINE_API bool UTextureCubeArray::UpdateSourceFromSourceTextures(bool bCreating
 	const FTextureSource& InitialSource = SourceTextures[0]->Source;
 	check( InitialSource.IsValid() ); // checked by CheckArrayTexturesCompatibility
 
-	// Format and format size.
-	const EPixelFormat PixelFormat = SourceTextures[0]->GetPixelFormat();
-	const ETextureSourceFormat Format = InitialSource.GetFormat();
-	const int32 FormatDataSize = InitialSource.GetBytesPerPixel();
 	// X,Y,Z size of the array.
 	const int32 SizeX = InitialSource.GetSizeX();
 	const int32 SizeY = InitialSource.GetSizeY();
 	const int32 NumSlices = InitialSource.GetNumSlices();
 	const uint32 ArraySize = SourceTextures.Num();
-	// Only copy the first mip from the source textures to array texture.
-	const uint32 NumMips = 1;
 
-	// This should be false when texture is updated to avoid overriding user settings.
-	if (bCreatingNewTexture)
+	// Detect format and gamma mismatches across source textures, finding a common format that can represent all
+	// sources without information loss (ported from UTexture2DArray::UpdateSourceFromSourceTextures).
+	ETextureSourceFormat Format = InitialSource.GetFormat();
+	bool bSRGB = InitialSource.GetGammaSpace(0) == EGammaSpace::sRGB;
+	bool bMismatchedFormats = false;
+	bool bMismatchedGammaSpace = false;
+
+	for (int32 SourceTextureIndex = 1; SourceTextureIndex < SourceTextures.Num(); ++SourceTextureIndex)
 	{
-		CompressionSettings = SourceTextures[0]->CompressionSettings;
-		MipGenSettings = TMGS_NoMipmaps;
-		PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
-		LODGroup = SourceTextures[0]->LODGroup;
-		SRGB = SourceTextures[0]->SRGB;
-		NeverStream = true;
+		const FTextureSource& OtherSource = SourceTextures[SourceTextureIndex]->Source;
+
+		if ((OtherSource.GetGammaSpace(0) == EGammaSpace::sRGB) != bSRGB)
+		{
+			bMismatchedGammaSpace = true;
+			bSRGB = false;
+			Format = TSF_RGBA32F;
+		}
+
+		if (Format != OtherSource.GetFormat())
+		{
+			bMismatchedFormats = true;
+			Format = FImageCoreUtils::GetCommonSourceFormat(Format, OtherSource.GetFormat());
+		}
 	}
 
+	if (bMismatchedGammaSpace)
+	{
+		UE_LOGF(LogTexture, Log, "TextureCubeArray: mismatched source gamma spaces, converting all to RGBA32F/Linear ...");
+	}
+	else if (bMismatchedFormats)
+	{
+		UE_LOGF(LogTexture, Log, "TextureCubeArray: mismatched source pixel formats, converting all to %ls/%s ...",
+			ERawImageFormat::GetName(FImageCoreUtils::ConvertToRawImageFormat(Format)), bSRGB ? "sRGB" : "Linear");
+	}
+
+	SRGB = bSRGB;
+
 	// Create the source texture for this UTexture.
-	Source.Init(SizeX, SizeY, ArraySize * NumSlices, NumMips, Format);
+	// Only copy the first mip from the source textures to array texture.
+	Source.Init(SizeX, SizeY, ArraySize * NumSlices, 1, Format);
 	Source.bLongLatCubemap = (NumSlices == 1);
 
 	// this path sets bLongLatCubemap for CubeArray
 	//  most paths do not, so it is not reliable
 
-	// We only copy the top level Mip map.
-	TArray<uint8*, TInlineAllocator<MAX_TEXTURE_MIP_COUNT> > DestMipData;
-	TArray<uint64, TInlineAllocator<MAX_TEXTURE_MIP_COUNT> > MipSizeBytes;
-	DestMipData.AddZeroed(NumMips);
-	MipSizeBytes.AddZeroed(NumMips);
+	uint8* DestMipData = Source.LockMip(0);
+	const int64 MipSizePerElement = Source.CalcMipSize(0) / ArraySize;
 
-	for (uint32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
-	{
-		DestMipData[MipIndex] = Source.LockMip(MipIndex);
-		MipSizeBytes[MipIndex] = Source.CalcMipSize(MipIndex) / ArraySize;
-	}
-
-	TArray64<uint8> RefCubeData;
 	for (int32 SourceTexIndex = 0; SourceTexIndex < SourceTextures.Num(); ++SourceTexIndex)
 	{
-		for (uint32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
-		{
-			const uint64 Size = MipSizeBytes[MipIndex];
-			const uint64 CheckSize = SourceTextures[SourceTexIndex]->Source.CalcMipSize(MipIndex);
-			check( SourceTextures[SourceTexIndex]->Source.IsValid() ); // checked by CheckArrayTexturesCompatibility
-			check(Size == CheckSize);
+		FTextureSource& TextureSource = SourceTextures[SourceTexIndex]->Source;
+		check( TextureSource.IsValid() ); // checked by CheckArrayTexturesCompatibility
+		void* DestSliceData = DestMipData + MipSizePerElement * SourceTexIndex;
 
-			RefCubeData.Reset();
-			SourceTextures[SourceTexIndex]->Source.GetMipData(RefCubeData, MipIndex);
-			void* Dst = DestMipData[MipIndex] + Size * SourceTexIndex;
-			FMemory::Memcpy(Dst, RefCubeData.GetData(), Size);
+		if (TextureSource.GetFormat() == Format && ((TextureSource.GetGammaSpace(0) == EGammaSpace::sRGB) == bSRGB))
+		{
+			// Fast path: format and gamma match, direct copy.
+			TArray64<uint8> RefCubeData;
+			TextureSource.GetMipData(RefCubeData, 0);
+			check(RefCubeData.Num() == MipSizePerElement);
+			FMemory::Memcpy(DestSliceData, RefCubeData.GetData(), MipSizePerElement);
+		}
+		else
+		{
+			// Slow path: convert format/gamma via FImage.
+			FImage SourceImage;
+			TextureSource.GetMipImage(SourceImage, 0);
+
+			if (TextureSource.GetFormat() != Format)
+			{
+				// When gamma space is mismatched we fall back to TSF_RGBA32F which is always linear,
+				// so no separate gamma conversion is needed in that case.
+				FImage ConvertedImage;
+				SourceImage.CopyTo(ConvertedImage, FImageCoreUtils::ConvertToRawImageFormat(Format), bSRGB ? EGammaSpace::sRGB : EGammaSpace::Linear);
+				ConvertedImage.Swap(SourceImage);
+			}
+
+			check(SourceImage.RawData.Num() == MipSizePerElement);
+			FMemory::Memcpy(DestSliceData, SourceImage.RawData.GetData(), MipSizePerElement);
 		}
 	}
 
-	for (uint32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
-	{
-		Source.UnlockMip(MipIndex);
-	}
+	Source.UnlockMip(0);
 
 	SetLightingGuid();
 	ValidateSettingsAfterImportOrEdit();
@@ -811,13 +881,17 @@ void UTextureCubeArray::GetAssetRegistryTags(FAssetRegistryTagsContext Context) 
 #if WITH_EDITOR
 	int32 SizeX = Source.GetSizeX();
 	int32 SizeY = Source.GetSizeY();
-	int32 ArraySize = Source.GetNumSlices() / 6;
+	// Our sources may be LongLat cubemaps which are single textures
+	bool bSourceIsLongLat = Source.IsLongLatCubemap();
+	const TCHAR* SourceFaceCount = bSourceIsLongLat ? TEXT("") : TEXT("x6"); 
+	int32 ArraySize = bSourceIsLongLat ? Source.GetNumSlices() : Source.GetNumSlices() / 6;
 #else
 	int32 SizeX = 0;
 	int32 SizeY = 0;
+	const TCHAR* SourceFaceCount = TEXT(""); 
 	int32 ArraySize = 0;
 #endif
-	const FString Dimensions = FString::Printf(TEXT("%dx%d*%d"), SizeX, SizeY, ArraySize);
+	const FString Dimensions = FString::Printf(TEXT("%dx%d%s*%d"), SizeX, SizeY, SourceFaceCount, ArraySize);
 	Context.AddTag(FAssetRegistryTag("Dimensions", Dimensions, FAssetRegistryTag::TT_Dimensional));
 	Context.AddTag(FAssetRegistryTag("Format", GPixelFormats[GetPixelFormat()].Name, FAssetRegistryTag::TT_Alphabetical));
 
@@ -859,34 +933,48 @@ ENGINE_API void UTextureCubeArray::PostEditChangeProperty(FPropertyChangedEvent&
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UTextureCubeArray, SourceTextures))
 	{
-		for (int i=0;i<SourceTextures.Num();i++)
+		int32 NumValid = 0;
+		int32 NumRemoved = 0;
+		for (int i=0; i < SourceTextures.Num(); i++)
 		{
 			UTextureCube * SourceTexture = SourceTextures[i];
-			if (SourceTexture && !SourceTexture->Source.IsValid())
+			if (SourceTexture)
 			{
-				UE_LOG(LogTexture, Warning, TEXT("Texture has no Source, cannot be used [%s]"), *SourceTexture->GetFullName());
-				SourceTextures[i] = nullptr;
+				if (SourceTexture->Source.IsValid())
+				{
+					NumValid++;
+				}
+				else
+				{
+					UE_LOGF(LogTexture, Warning, "Texture has no Source, cannot be used [%ls]", *SourceTexture->GetFullName());
+					SourceTextures[i] = nullptr;
+					NumRemoved++;
+				}
 			}
 		}
 
 		// Empty SourceTextures, remove any resources if present.
-		if (SourceTextures.Num() == 0)
+		if (NumValid == 0)
 		{
 			InvalidateTextureSource();
 		}
-		// First entry into an empty texture array.
-		else if (SourceTextures.Num() == 1)
+		// First valid entry into an empty texture array -- indicate to UpdateSourceFromSourceTextures that we are creating a new texture.
+		else if (NumValid == 1)
 		{
-			UpdateSourceFromSourceTextures(true);
+			// Except in the rare situation where an item was removed for being invalid above, don't treat that as creating a new texture.
+			const bool bCreatingNewTexture = NumRemoved == 0;
+			UpdateSourceFromSourceTextures(bCreatingNewTexture);
 		}
-		// Couldn't add to non-empty array (Error msg logged).
+		// Try to update from all source textures.
 		else if (UpdateSourceFromSourceTextures(false) == false)
 		{
+			// If this is a change to the last element, and it's invalid, remove it to make the array valid.  Arrays don't support calling
+			// OnShouldFilterAsset on child properties of the array, so this is a backstop to clean up such cases on newly added elements.
+			// Invalid edits to an existing last element should be blocked by the filters, so this case should only be reached on an add.
 			int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(PropertyName.ToString());
 			int32 LastIndex = SourceTextures.Num() - 1;
 
-			// But don't remove an empty texture, only an incompatible one.
-			if (SourceTextures[LastIndex] != nullptr && ChangedIndex == LastIndex)
+			if (ChangedIndex == LastIndex && !CheckLastTextureCompatibility())
 			{
 				SourceTextures.RemoveAt(LastIndex);
 			}

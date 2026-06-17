@@ -12,6 +12,10 @@
 #include "Math/Vector2D.h"
 #include "Math/Color.h"
 
+#include "Android/AndroidGameControllerMapper.h"
+
+class FAndroidWindow;
+
 #if __ANDROID_API__ < 13
 
 // Joystick functions and constants only available API level 13 and above
@@ -103,23 +107,6 @@ enum MappingState
 	Valid
 };
 
-enum ControllerClassType
-{
-	Generic,
-	XBoxWired,
-	XBoxWireless,
-	PlaystationWireless
-};
-
-enum ButtonRemapType
-{
-	Normal,
-	XBox,
-	PS4,
-	PS5,
-	PS5New
-};
-
 struct FAndroidInputDeviceInfo 
 {
 	FAndroidInputDeviceInfo()
@@ -143,11 +130,17 @@ struct FAndroidInputDeviceInfo
 
 struct TouchInput
 {
+	/** This is the Android kernel-provided "Device ID", NOT the Unreal "Device ID". */
 	int32 DeviceId;
 	int32 Handle;
-	TouchType Type;
 	FVector2D LastPosition;
 	FVector2D Position;
+	/**
+	 * When valid, the touch loop uses this directly instead of resolving DeviceId through InputDeviceInfoMap.
+	 * See FAndroidInputInterface::RegisterSurfaceForTouch.
+	 */
+	FInputDeviceId InputDeviceId;
+	TouchType Type;
 };
 
 #define MAX_NUM_CONTROLLERS					8  // reasonable limit for now
@@ -184,17 +177,12 @@ struct FAndroidControllerVibeState
 
 struct FAndroidGamepadDeviceMapping
 {
-	FAndroidGamepadDeviceMapping()
+	FAndroidGamepadDeviceMapping(const int32 InVendorId, const int32 InProductId, const FName InDeviceName)
 	{
-		ResetRuntimeData();
+		Init(InVendorId, InProductId, InDeviceName);
 	}
 
-	FAndroidGamepadDeviceMapping(const FName DeviceName)
-	{
-		Init(DeviceName);
-	}
-
-	void Init(const FName DeviceName);
+	void Init(const int32 InVendorId, const int32 InProductId, const FName InDeviceName);
 
 	void ResetRuntimeData()
 	{
@@ -203,36 +191,7 @@ struct FAndroidGamepadDeviceMapping
 		FMemory::Memset(ControllerVibeState, 0);
 	}
 
-	// Type of controller
-	ControllerClassType ControllerClass = ControllerClassType::Generic;
-
-	// Type of button remapping to use
-	ButtonRemapType ButtonRemapping = ButtonRemapType::Normal;
-
-	// Sets the analog range of the trigger minimum (normally 0).  Final value is mapped as (input - Minimum) / (1 - Minimum) to [0,1] output.
-	float LTAnalogRangeMinimum = .0f;
-	float RTAnalogRangeMinimum = .0f;
-
-	// Device supports hat as dpad
-	bool SupportsHat = true;
-
-	// Device uses threshold to send button pressed events.
-	bool TriggersUseThresholdForClick = false;
-
-	// Map L1 and R1 to LTRIGGER and RTRIGGER
-	bool MapL1R1ToTriggers = false;
-
-	// Map Z and RZ to LTAnalog and RTAnalog
-	bool MapZRZToTriggers = false;
-
-	// Right stick on Z/RZ
-	bool RightStickZRZ = true;
-
-	// Right stick on RX/RY
-	bool RightStickRXRY = false;
-
-	// Map RX and RY to LTAnalog and RTAnalog
-	bool MapRXRYToTriggers = false;
+	GameControllerMapping::DeviceConfig_WPtr DeviceConfig;
 
 	FAndroidControllerData OldControllerData;
 	FAndroidControllerData NewControllerData;
@@ -264,6 +223,7 @@ struct FDeferredAndroidMessage
 	};
 };
 
+typedef GameControllerMapping::ControllerClassType ControllerClassType;
 /**
  * Interface class for Android input devices                 
  */
@@ -289,6 +249,18 @@ public:
 	void SendControllerEvents();
 
 	static void QueueTouchInput(const TArray<TouchInput>& InTouchEvents);
+
+	/**
+	 * Register an Android Surface so that touches associated with it can be processed properly by QueueTouchInput.
+	 * This is necessary when allocating any Surfaces other than the primary activity one that the engine owns, because Android reports touch device
+	 * ID based on the physical hardware, but tracks finger indices uniquely per Surface.  Unreal expects finger indices to be unique per device.
+	 *
+	 * Caller is responsible for mapping the returned device to an FPlatformUserId, and for forwarding touch events to QueueTouchInput.
+	 */
+	static APPLICATIONCORE_API FInputDeviceId RegisterSurfaceForTouch(const TSharedRef<FAndroidWindow>& Window);
+
+	/** Release a virtual touchscreen previously returned by RegisterSurfaceForTouch. */
+	static APPLICATIONCORE_API void UnregisterSurface(FInputDeviceId DeviceId);
 
 	static void ResetGamepadAssignments();
 	static void ResetGamepadAssignmentToController(int32 ControllerId);
@@ -408,6 +380,13 @@ private:
 	static TArray<int32/*Android DeviceId*/> GameControllerIdMapping;
 	static TMap<int32/*Android deviceId*/, FAndroidInputDeviceInfo> InputDeviceInfoMap;
 	static TMap<FInputDeviceId, FAndroidGamepadDeviceMapping> GameControllerDataMap;
+	/** Windows registered via RegisterSurfaceForTouch, looked up during touch dispatch. Guarded by TouchInputCriticalSection. */
+	static TMap<FInputDeviceId, TWeakPtr<FGenericWindow>> InputMappedSurfaces;
+	/**
+	 * FInputDeviceIds previously returned by RegisterSurfaceForTouch and freed via UnregisterSurface, available for reuse.
+	 * Bounds the FInputDeviceId allocation counter across repeated attach/detach cycles.  Guarded by TouchInputCriticalSection.
+	 */
+	static TArray<FInputDeviceId> FreeSurfaceInputDeviceIds;
 	
 	static FName InputClassName_DefaultMobileTouch;
 	static FName InputClassName_DefaultGamepad;

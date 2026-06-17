@@ -8,9 +8,6 @@
 #include "Chaos/PBDSoftsSolverParticles.h"
 #include "Chaos/NewtonElasticFEM.h"
 #include "Chaos/NewtonCorotatedCache.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Chaos/KinematicGeometryParticles.h"
-#endif
 #include "Chaos/SoftsSolverCollisionParticles.h"
 #include "Chaos/VelocityField.h"
 
@@ -46,7 +43,7 @@ public:
 		FSolverReal NewtonTol = (FSolverReal) 1e-6,
 		FSolverReal CGTolIn = (FSolverReal) 1e-8,
 		bool bWriteDebugInfoIn = true);
-	~FNewtonEvolution() {}
+	~FNewtonEvolution() = default;
 
 	// Advance one time step. Filter the input time step if specified.
 	CHAOS_API void AdvanceOneTimeStep(const FSolverReal Dt, const bool bSmoothDt = true);

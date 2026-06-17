@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "InstancedStruct.h"
 #include "Chooser.h"
 #include "ChooserPropertyAccess.h"
 
@@ -11,7 +10,23 @@ USTRUCT()
 struct FChooserInitializer
 {
 	GENERATED_BODY()
-	virtual ~FChooserInitializer() {}
+	virtual ~FChooserInitializer() = default;
+
+	virtual UClass* OverrideClass(UClass* Class) const
+	{
+		return Class;
+	}
+	
+	virtual void InitializeSignature(UChooserSignature* ChooserSignature) const
+	{
+		// fallback codepath in case there are any old Initializers out there that haven't updated to InitalizeSignature
+		if (UChooserTable* Chooser = Cast<UChooserTable>(ChooserSignature))
+		{
+			Initialize(Chooser);
+		}
+	};
+
+	// Deprecated, implement InitializeSignature
 	virtual void Initialize(UChooserTable* Chooser) const {};
 };
 
@@ -21,7 +36,7 @@ struct FGenericChooserInitializer : public FChooserInitializer
 {
 	GENERATED_BODY()
 
-	virtual void Initialize(UChooserTable* Chooser) const override;
+	virtual void InitializeSignature(UChooserSignature* ChooserSignature) const override;
 	
 	// The kind of output this chooser has (Object or Class)
 	UPROPERTY(EditAnywhere, DisplayName = "Result Type", Category="Result")
@@ -41,7 +56,7 @@ USTRUCT(DisplayName="Animation Chooser", meta = (ToolTip="A ChooserTable for use
 struct FChooserPlayerInitializer : public FChooserInitializer
 {
 	GENERATED_BODY()
-	virtual void Initialize(UChooserTable* Chooser) const override;
+	virtual void InitializeSignature(UChooserSignature* Chooser) const override;
 
 	UPROPERTY(EditAnywhere, Category="AnimClass")
 	TObjectPtr<UClass> AnimClass;
@@ -52,7 +67,7 @@ struct FNoPrimaryResultChooserInitializer : public FChooserInitializer
 {
 	GENERATED_BODY()
 
-	virtual void Initialize(UChooserTable* Chooser) const override;
+	virtual void InitializeSignature(UChooserSignature* Chooser) const override;
 	
 	// Parameter Objects or Structs from which the chooser can read or write properties 
 	UPROPERTY(EditAnywhere, DisplayName = "Parameters", NoClear, Meta = (ExpandByDefault, ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ContextObjectTypeBase"), Category = "Parameters")

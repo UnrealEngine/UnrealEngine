@@ -7,6 +7,8 @@
 
 #include "Styling/ISlateStyle.h"
 #include "IconsTracker.h"
+struct FSlateImageBrush;
+
 /**  */
 class USERTOOLBOXCORE_API FUserToolBoxStyle
 {
@@ -24,7 +26,6 @@ public:
 
 	static FName GetStyleSetName();
 	static void AddExternalImageBrushes(const TArray<FIconInfo>& IconInfos);
-	static void ClearExternalImageBrushes();
 	static TArray<FString> GetAvailableExternalImageBrushes();
 private:
 
@@ -34,4 +35,5 @@ private:
 
 	static TSharedPtr< class FSlateStyleSet > StyleInstance;
 	static TArray<FString> ExternalBrushIds;
+	static TMap<FString, TUniquePtr<FSlateImageBrush>> ExternalBrushes;
 };

@@ -10,6 +10,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "CoreGlobals.h"
+#include "Apple/AppleStringUtils.h"
 
 THIRD_PARTY_INCLUDES_START
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS

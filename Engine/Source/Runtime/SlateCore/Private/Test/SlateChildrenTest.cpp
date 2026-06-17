@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM.h"
+#include "AutoRTFM/Constants.h"
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
 
@@ -222,7 +224,7 @@ namespace UE::Slate::Test::Private
 		{
 			TSharedRef<SVerticalBox> SubB = AddVerticalBox(Root, TEXT('B'));
 			{
-				FName NewName = TEXT("Weak-C");
+				FName NewName = "Weak-C";
 				TSharedRef<SWidget> Weak = SNew(SWeakChild).Tag(NewName)[OutWeakWidget.ToSharedRef()];
 				SubB->AddSlot()[Weak];
 			}
@@ -231,7 +233,7 @@ namespace UE::Slate::Test::Private
 				AddEmptyWidget(SubF, 3);
 				AddEmptyWidget(SubF, 4);
 
-				FName NewName = TEXT("Single-E");
+				FName NewName = "Single-E";
 				TSharedRef<SWidget> SingleChild = SNew(SSingleChild).Tag(NewName)[SubF];
 				SubB->AddSlot()[SingleChild];
 			}
@@ -249,6 +251,7 @@ namespace UE::Slate::Test::Private
 	}
 
 	template<typename Pred>
+	AUTORTFM_DISABLE_IF(AutoRTFM::IsDisabled(AutoRTFM::CallMode<Pred, SWidget&>))
 	void Recursive(SWidget & Widget, Pred & InPred)
 	{
 		Widget.GetAllChildren()->ForEachWidget([&InPred](SWidget& Widget)

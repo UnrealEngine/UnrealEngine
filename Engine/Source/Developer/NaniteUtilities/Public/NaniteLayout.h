@@ -132,9 +132,7 @@ public:
 		ResidencyOptions.Add(MakeShared<FString>(LOCTEXT("ResidencyFull", "Full").ToString()));
 	}
 
-	~FSettingsLayout()
-	{
-	}
+	~FSettingsLayout() = default;
 
 	/** Position Precision range selectable in the UI. */
 	static const int32 DisplayPositionPrecisionAuto = MIN_int32;

@@ -6,7 +6,7 @@
 #include "DetailLayoutBuilder.h"
 #include "Output/VCamOutputProviderBase.h"
 #include "UI/VCamWidget.h"
-#include "Widgets/VPFullScreenUserWidget.h"
+#include "ViewportWidgetOverlay.h"
 #include "VCamCoreEditorModule.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -242,7 +242,7 @@ namespace UE::VCamCoreEditor
 
 	void FOutputProviderLayoutCustomization::RebuildWidgetData()
 	{
-		const UVPFullScreenUserWidget* FullScreenUserWidget = CustomizedOutputProvider->GetUMGWidget();
+		const UViewportWidgetOverlay* FullScreenUserWidget = CustomizedOutputProvider->GetUMGWidget();
 		UUserWidget* RootWidget = FullScreenUserWidget ? FullScreenUserWidget->GetWidget() : nullptr;
 		UWidgetTree* WidgetTree = RootWidget ? RootWidget->WidgetTree.Get() : nullptr;
 		if (!WidgetTree || !RootWidget) // !RootWidget pointless but maks static analyzer happy

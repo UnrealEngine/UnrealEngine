@@ -45,7 +45,7 @@ FRigUnit_EvaluateChooser_AnimNext_Execute()
 {
 	Result = nullptr;
 
-	const FUAFAssetInstance& Instance = ExecuteContext.GetContextData<FAnimNextModuleContextData>().GetInstance();
+	const FUAFAssetInstance& Instance = ExecuteContext.GetContextData<FUAFAssetContextData>().GetInstance();
 	RunChooserHelper({ ContextObject }, FStructView::Make(const_cast<FUAFAssetInstance&>(Instance)), Chooser, Result);
 }
 
@@ -103,7 +103,7 @@ void FRigVMDispatch_EvaluateChooser::Execute(FRigVMExtendedExecuteContext& InCon
 	if (InContext.GetContextPublicDataStruct()->IsChildOf(FAnimNextExecuteContext::StaticStruct()))
 	{
 		FAnimNextExecuteContext& VMExecuteContext = InContext.GetPublicData<FAnimNextExecuteContext>();
-		const FUAFAssetInstance& Instance = VMExecuteContext.GetContextData<FAnimNextModuleContextData>().GetInstance();
+		const FUAFAssetInstance& Instance = VMExecuteContext.GetContextData<FUAFAssetContextData>().GetInstance();
 		ChooserContext.AddStructViewParam(	FStructView::Make(const_cast<FUAFAssetInstance&>(Instance)));
 	}
 	else
@@ -130,10 +130,10 @@ void FRigVMDispatch_EvaluateChooser::Execute(FRigVMExtendedExecuteContext& InCon
 						int Index = ArrayHelper.AddValue();
 						TObjectPtr<UObject>* Result = (TObjectPtr<UObject>*)ArrayHelper.GetElementPtr(Index);
 						*Result = InResult;
-						return Index == 0 ? FObjectChooserBase::EIteratorStatus::ContinueWithOutputs : FObjectChooserBase::EIteratorStatus::Continue;
+						return FObjectChooserBase::EIteratorStatus::Continue;
 					}
 				}
-				return FObjectChooserBase::EIteratorStatus::Continue;
+				return FObjectChooserBase::EIteratorStatus::Failed;
 			}));
 		}
 	}
@@ -153,7 +153,7 @@ void FRigVMDispatch_EvaluateChooser::Execute(FRigVMExtendedExecuteContext& InCon
 				}
 			}
 			
-			return FObjectChooserBase::EIteratorStatus::Continue;
+			return FObjectChooserBase::EIteratorStatus::Failed;
 		}));
 	}
 }

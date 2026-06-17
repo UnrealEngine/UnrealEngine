@@ -15,6 +15,8 @@ public class OnlineSubsystemGoogle : ModuleRules
 
 	public OnlineSubsystemGoogle(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		PrivateDefinitions.Add("ONLINESUBSYSTEMGOOGLE_PACKAGE=1");
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 

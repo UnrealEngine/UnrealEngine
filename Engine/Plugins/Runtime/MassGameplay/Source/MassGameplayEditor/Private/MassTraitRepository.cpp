@@ -136,6 +136,14 @@ void UMassTraitRepository::OnDebugEvent(const FName EventName, FConstStructView 
 					? TraitRepo->GetTraitsNameAddingElements(MissingElement)
 					: TConstArrayView<FName>();
 
+				if (MissingTraitMessage->RequestingTrait)
+				{
+					IntroMessage->AddText(
+						FText::FormatOrdered(LOCTEXT("ExecutionFlags", "(ExecutionFlags: {0}) "),
+						UEnum::GetDisplayValueAsText(MissingTraitMessage->RequestingTrait->ValidTargetConfig))
+					);
+				}
+				
 				if (SuggestedTraitNames.Num())
 				{
 					// The FixController will coordinate IFixer instances and the relevant FFixToken to
@@ -228,6 +236,17 @@ void UMassTraitRepository::OnDebugEvent(const FName EventName, FConstStructView 
 			MessageLog.AddMessage(FTokenizedMessage::Create(OVERRIDABLE_SEVERITY(EMessageSeverity::Warning)))
 				->AddToken(FUObjectToken::Create(Trait))
 				->AddToken(FTextToken::Create(LOCTEXT("TraitIgnoredTrait", "trait was ignored. Check if it's not a duplicate.")));
+		}
+	}
+	else if (EventName == UE::Mass::Debug::TraitOverridden)
+	{
+		if (const FMassGenericDebugEvent* GenericEvent = Payload.GetPtr<const FMassGenericDebugEvent>())
+		{
+			const UMassEntityTraitBase* Trait = Cast<UMassEntityTraitBase>(GenericEvent->Context);
+			FMessageLog MessageLog(UE::Mass::Editor::MessageLogPageName);
+			MessageLog.AddMessage(FTokenizedMessage::Create(OVERRIDABLE_SEVERITY(EMessageSeverity::Info)))
+				->AddToken(FUObjectToken::Create(Trait))
+				->AddToken(FTextToken::Create(LOCTEXT("TraitOverridden", "trait was overridden by another instance. Make sure that's intended.")));
 		}
 	}
 	else if (EventName == DuplicateElementsMessageName)
@@ -365,33 +384,9 @@ void UMassTraitRepository::OnNewTraitType(UMassEntityTraitBase& Trait)
 
 	const FMassArchetypeCompositionDescriptor& Composition = InvestigationContext.EntityTemplate.GetCompositionDescriptor();
 
-	for (FMassFragmentBitSet::FIndexIterator It = Composition.GetFragments().GetIndexIterator(); It; ++It)
+	for (FMassFragmentBitSet::FIndexIterator It = Composition.GetElementsBitSet().GetIndexIterator(); It; ++It)
 	{
-		const FName StructName = Composition.GetFragments().DebugGetStructTypeName(*It);
-		TraitData.ElementNames.Add(StructName);
-	}
-
-	for (FMassTagBitSet::FIndexIterator It = Composition.GetTags().GetIndexIterator(); It; ++It)
-	{
-		const FName StructName = Composition.GetTags().DebugGetStructTypeName(*It);
-		TraitData.ElementNames.Add(StructName);
-	}
-
-	for (FMassChunkFragmentBitSet::FIndexIterator It = Composition.GetChunkFragments().GetIndexIterator(); It; ++It)
-	{
-		const FName StructName = Composition.GetChunkFragments().DebugGetStructTypeName(*It);
-		TraitData.ElementNames.Add(StructName);
-	}
-
-	for (FMassSharedFragmentBitSet::FIndexIterator It = Composition.GetSharedFragments().GetIndexIterator(); It; ++It)
-	{
-		const FName StructName = Composition.GetSharedFragments().DebugGetStructTypeName(*It);
-		TraitData.ElementNames.Add(StructName);
-	}
-
-	for (FMassConstSharedFragmentBitSet::FIndexIterator It = Composition.GetConstSharedFragments().GetIndexIterator(); It; ++It)
-	{
-		const FName StructName = Composition.GetConstSharedFragments().DebugGetStructTypeName(*It);
+		const FName StructName = Composition.GetElementsBitSet().DebugGetStructTypeName(*It);
 		TraitData.ElementNames.Add(StructName);
 	}
 

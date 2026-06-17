@@ -3,6 +3,7 @@
 #include "Elements/PCGRemoveEmptyData.h"
 
 #include "PCGContext.h"
+#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
@@ -62,11 +63,21 @@ bool FPCGRemoveEmptyDataElement::ExecuteInternal(FPCGContext* InContext) const
 			continue;
 		}
 
-		// Get the keys on the index, if it doesn't exist or is empty, discard the data.
-		const TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(Input.Data, FPCGAttributePropertySelector::CreateExtraPropertySelector(EPCGExtraProperties::Index));
-		if (!Keys || Keys->GetNum() == 0)
+		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(Input.Data))
 		{
-			continue;
+			if (Proxy->GetNumElements() == FIntVector4::ZeroValue)
+			{
+				continue;
+			}
+		}
+		else
+		{
+			// Get the keys on the index, if it doesn't exist or is empty, discard the data.
+			const TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(Input.Data, FPCGAttributePropertySelector::CreateExtraPropertySelector(EPCGExtraProperties::Index));
+			if (!Keys || Keys->GetNum() == 0)
+			{
+				continue;
+			}
 		}
 
 		InContext->OutputData.TaggedData.Add(Input);

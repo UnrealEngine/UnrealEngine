@@ -222,7 +222,7 @@ void FDatasmithSceneXmlWriterImpl::WriteValue(FArchive& Archive, int32 Indent, c
 			XmlString += TEXT("\" desc=\"") + Desc;
 		}
 
-		XmlString += FString( TEXT("\"/>") ) + LINE_TERMINATOR;
+		XmlString += FString( "\"/>" ) + LINE_TERMINATOR;
 		SerializeToArchive( Archive, XmlString );
 	}
 }
@@ -231,7 +231,7 @@ void FDatasmithSceneXmlWriterImpl::AppendXMLChild(FString& XmlString, int32 Inde
 {
 	AppendIndent(XmlString, Indent);
 	XmlString += FString::Printf( TEXT("<%s %s=\"%s\""), Tag, AttributeName, AttributeValue );
-	XmlString += FString( TEXT("/>") ) + LINE_TERMINATOR;
+	XmlString += FString( "/>" ) + LINE_TERMINATOR;
 }
 
 void FDatasmithSceneXmlWriterImpl::WriteTexture(FArchive& Archive, int32 Indent, const TCHAR* Prefix, const TCHAR* Name, FDatasmithTextureSampler UV)
@@ -244,7 +244,7 @@ void FDatasmithSceneXmlWriterImpl::WriteTexture(FArchive& Archive, int32 Indent,
 		BaseName += TEXT("_Tex");
 	}
 
-	FString XmlString = TEXT("<") + FString(Prefix) + TEXT(" tex=\"") + SanitizeXMLText( FDatasmithUtils::SanitizeFileName( *BaseName ) ) + FString( TEXT("\" ") );
+	FString XmlString = TEXT("<") + FString(Prefix) + TEXT(" tex=\"") + SanitizeXMLText( FDatasmithUtils::SanitizeFileName( *BaseName ) ) + FString( "\" " );
 	SerializeToArchive( Archive, XmlString );
 
 	XmlString = TEXT("coordinate=\"") + FString::FromInt( UV.CoordinateIndex ) + TEXT("\" ");
@@ -259,7 +259,7 @@ void FDatasmithSceneXmlWriterImpl::WriteTexture(FArchive& Archive, int32 Indent,
 	XmlString += TEXT("channel=\"") + FString::FromInt( UV.OutputChannel ) + TEXT("\" ");
 	XmlString += FString::Printf( TEXT("inv=\"%u\" "), UV.bInvert ? 1 : 0 );
 	XmlString += FString::Printf(TEXT("cropped=\"%u\""), UV.bCroppedTexture ? 1 : 0);
-	XmlString += FString( TEXT("/>") ) + LINE_TERMINATOR;
+	XmlString += FString( "/>" ) + LINE_TERMINATOR;
 
 	SerializeToArchive( Archive, XmlString );
 }
@@ -268,7 +268,7 @@ void FDatasmithSceneXmlWriterImpl::WriteTransform(const TSharedPtr< IDatasmithAc
 {
 	WriteIndent(Archive, Indent);
 
-	FString XmlString = FString( TEXT("<Transform ") ) +
+	FString XmlString = FString( "<Transform " ) +
 		TEXT("tx=\"") + FString::SanitizeFloat( ActorElement->GetTranslation().X ) +
 		TEXT("\" ty=\"") + FString::SanitizeFloat( ActorElement->GetTranslation().Y ) +
 		TEXT("\" tz=\"") + FString::SanitizeFloat( ActorElement->GetTranslation().Z ) + TEXT("\" ");
@@ -293,7 +293,7 @@ void FDatasmithSceneXmlWriterImpl::WriteTransform(const FTransform& Transform, F
 
 	FVector Location = Transform.GetLocation();
 
-	FString XmlString = FString(TEXT("<Transform ")) +
+	FString XmlString = FString("<Transform ") +
 		TEXT("tx=\"") + FString::SanitizeFloat(Location.X) +
 		TEXT("\" ty=\"") + FString::SanitizeFloat(Location.Y) +
 		TEXT("\" tz=\"") + FString::SanitizeFloat(Location.Z) + TEXT("\" ");
@@ -329,7 +329,7 @@ void FDatasmithSceneXmlWriterImpl::WriteMeshElement(const TSharedPtr< IDatasmith
 
 	FString XmlString = TEXT("<") + FString(DATASMITH_STATICMESHNAME) + TEXT(" name=\"") + SanitizeXMLText( MeshElement->GetName() ) + TEXT("\"");
 	XmlString += TEXT(" label=\"") + SanitizeXMLText( MeshElement->GetLabel() ) + TEXT("\"");
-	XmlString += FString( TEXT(">") ) + LINE_TERMINATOR;
+	XmlString += FString( ">" ) + LINE_TERMINATOR;
 	SerializeToArchive(Archive, XmlString);
 
 	WriteIndent(Archive, Indent + 1);
@@ -339,7 +339,7 @@ void FDatasmithSceneXmlWriterImpl::WriteMeshElement(const TSharedPtr< IDatasmith
 	if (MeshElement->GetArea() > 0)
 	{
 		WriteIndent(Archive, Indent+1);
-		XmlString = FString(TEXT("<Size ")) +
+		XmlString = FString("<Size ") +
 			TEXT("a=\"") + FString::SanitizeFloat(MeshElement->GetArea()) +
 			TEXT("\" x=\"") + FString::SanitizeFloat(MeshElement->GetWidth()) +
 			TEXT("\" y=\"") + FString::SanitizeFloat(MeshElement->GetDepth()) +
@@ -394,7 +394,7 @@ void FDatasmithSceneXmlWriterImpl::WriteLevelSequenceElement(const TSharedRef< I
 	WriteIndent(Archive, Indent);
 
 	FString XmlString = TEXT("<") + FString(DATASMITH_LEVELSEQUENCENAME) + TEXT(" name=\"") + SanitizeXMLText( SequenceElement->GetName() ) + TEXT("\"");
-	XmlString += FString( TEXT(">") ) + LINE_TERMINATOR;
+	XmlString += FString( ">" ) + LINE_TERMINATOR;
 
 	SerializeToArchive(Archive, XmlString);
 
@@ -419,7 +419,7 @@ void FDatasmithSceneXmlWriterImpl::WriteLevelVariantSetsElement( const TSharedRe
 	WriteIndent( Archive, Indent );
 
 	FString XmlString = TEXT( "<" ) + FString( DATASMITH_LEVELVARIANTSETSNAME ) + TEXT( " name=\"" ) + SanitizeXMLText( LevelVariantSetsElement->GetName() ) + TEXT( "\"" );
-	XmlString += FString( TEXT( ">" ) ) + LINE_TERMINATOR;
+	XmlString += FString( ">" ) + LINE_TERMINATOR;
 
 	SerializeToArchive( Archive, XmlString );
 
@@ -443,7 +443,7 @@ void FDatasmithSceneXmlWriterImpl::WriteVariantSetElement( const TSharedRef< IDa
 	WriteIndent( Archive, Indent );
 
 	FString XmlString = TEXT( "<" ) + FString( DATASMITH_VARIANTSETNAME ) + TEXT( " name=\"" ) + SanitizeXMLText( VariantSetElement->GetName() ) + TEXT( "\"" );
-	XmlString += FString( TEXT( ">" ) ) + LINE_TERMINATOR;
+	XmlString += FString( ">" ) + LINE_TERMINATOR;
 
 	SerializeToArchive( Archive, XmlString );
 
@@ -467,7 +467,7 @@ void FDatasmithSceneXmlWriterImpl::WriteVariantElement( const TSharedRef< IDatas
 	WriteIndent( Archive, Indent );
 
 	FString XmlString = TEXT( "<" ) + FString( DATASMITH_VARIANTNAME ) + TEXT( " name=\"" ) + SanitizeXMLText( VariantElement->GetName() ) + TEXT( "\"" );
-	XmlString += FString( TEXT( ">" ) ) + LINE_TERMINATOR;
+	XmlString += FString( ">" ) + LINE_TERMINATOR;
 
 	SerializeToArchive( Archive, XmlString );
 
@@ -498,7 +498,7 @@ void FDatasmithSceneXmlWriterImpl::WriteActorBindingElement( const TSharedRef< I
 	}
 
 	FString XmlString = TEXT( "<" ) + FString( DATASMITH_ACTORBINDINGNAME ) + TEXT( " actor=\"" ) + SanitizeXMLText( ActorName ) + TEXT( "\"" );
-	XmlString += FString( TEXT( ">" ) ) + LINE_TERMINATOR;
+	XmlString += FString( ">" ) + LINE_TERMINATOR;
 
 	SerializeToArchive( Archive, XmlString );
 
@@ -625,7 +625,7 @@ void FDatasmithSceneXmlWriterImpl::WriteBaseActorElement(const TSharedPtr< IData
 
 	FString XmlString = TEXT("<") + FString(DATASMITH_ACTORNAME) + TEXT(" name=\"") + SanitizeXMLText(FDatasmithUtils::SanitizeFileName(ActorElement->GetName())) + TEXT("\"");
 
-	XmlString += GetLabelAndLayer(ActorElement) + FString(TEXT(">")) + LINE_TERMINATOR;
+	XmlString += GetLabelAndLayer(ActorElement) + FString(">") + LINE_TERMINATOR;
 
 	SerializeToArchive(Archive, XmlString);
 
@@ -680,7 +680,7 @@ void FDatasmithSceneXmlWriterImpl::WriteActorChildren(const TSharedPtr< IDatasmi
 			WriteActorElement(ActorElement->GetChild(i), Archive, Indent + 2);
 		}
 
-		XmlString = FString(TEXT("</children>")) + LINE_TERMINATOR;
+		XmlString = FString("</children>") + LINE_TERMINATOR;
 
 		WriteIndent(Archive, Indent + 1);
 		SerializeToArchive(Archive, XmlString);
@@ -719,7 +719,7 @@ void FDatasmithSceneXmlWriterImpl::WriteBeginOfMeshActorElement(const TSharedPtr
 
 	XmlString += GetLabelAndLayer(MeshActorElement);
 
-	XmlString += FString(TEXT(">")) + LINE_TERMINATOR;
+	XmlString += FString(">") + LINE_TERMINATOR;
 
 	SerializeToArchive(Archive, XmlString);
 
@@ -731,7 +731,7 @@ void FDatasmithSceneXmlWriterImpl::WriteBeginOfMeshActorElement(const TSharedPtr
 	{
 		XmlString += TEXT(" name=\"") + SanitizeXMLText(MeshActorElement->GetStaticMeshPathName()) + TEXT("\"");
 	}
-	XmlString += FString(TEXT("/>")) + LINE_TERMINATOR;
+	XmlString += FString("/>") + LINE_TERMINATOR;
 
 	SerializeToArchive(Archive, XmlString);
 
@@ -793,13 +793,13 @@ void FDatasmithSceneXmlWriterImpl::WriteCustomActorElement(const TSharedPtr< IDa
 {
 	WriteIndent(Archive, Indent);
 
-	FString XmlString = TEXT("<");
+	FString XmlString = "<";
 	XmlString += FString(XmlNodeName) + TEXT(" name=\"") + SanitizeXMLText(FDatasmithUtils::SanitizeFileName(CustomActorElement->GetName())) + TEXT("\" ");
 	XmlString += FString(DATASMITH_CUSTOMACTORPATHNAME) + TEXT("=\"") + SanitizeXMLText( CustomActorElement->GetClassOrPathName() ) + TEXT("\" ");
 
 	XmlString += GetLabelAndLayer( CustomActorElement );
 
-	XmlString += FString(TEXT(">")) + LINE_TERMINATOR;
+	XmlString += FString(">") + LINE_TERMINATOR;
 	SerializeToArchive( Archive, XmlString );
 
 	WriteTransform( CustomActorElement, Archive, Indent + 1 );
@@ -819,12 +819,12 @@ void FDatasmithSceneXmlWriterImpl::WriteLandscapeActorElement(const TSharedPtr< 
 {
 	WriteIndent(Archive, Indent);
 
-	FString XmlString = TEXT("<");
+	FString XmlString = "<";
 	XmlString += FString(DATASMITH_LANDSCAPENAME) + TEXT(" name=\"") + SanitizeXMLText( LandscapeActorElement->GetName() ) + TEXT("\" ");
 
 	XmlString += GetLabelAndLayer( LandscapeActorElement );
 
-	XmlString += FString(TEXT(">")) + LINE_TERMINATOR;
+	XmlString += FString(">") + LINE_TERMINATOR;
 	SerializeToArchive(Archive, XmlString);
 
 	WriteTransform( LandscapeActorElement, Archive, Indent + 1 );
@@ -896,7 +896,7 @@ void FDatasmithSceneXmlWriterImpl::WriteLightActorElement(const TSharedPtr< IDat
 		TEXT("\" G=\"") + FString::SanitizeFloat( LightActorElement->GetColor().G ) +
 		TEXT("\" B=\"") + FString::SanitizeFloat( LightActorElement->GetColor().B );
 
-	XmlString += FString(TEXT("\"/>")) + LINE_TERMINATOR;
+	XmlString += FString("\"/>") + LINE_TERMINATOR;
 
 	SerializeToArchive( Archive, XmlString );
 
@@ -1358,10 +1358,10 @@ void FDatasmithSceneXmlWriterImpl::WriteMaterialElement( TSharedPtr< IDatasmithM
 
 	WriteIndent(Archive, Indent);
 
-	FString XmlString = TEXT("<");
+	FString XmlString = "<";
 	XmlString += FString(DATASMITH_MATERIALNAME) + TEXT(" name=\"") + SanitizeXMLText(MaterialElement->GetName()) + TEXT("\"");
 	XmlString += TEXT(" label=\"") + SanitizeXMLText(MaterialElement->GetLabel()) + TEXT("\"");
-	XmlString += FString(TEXT(">")) + LINE_TERMINATOR;
+	XmlString += FString(">") + LINE_TERMINATOR;
 
 	SerializeToArchive( Archive, XmlString );
 
@@ -1398,7 +1398,7 @@ void FDatasmithSceneXmlWriterImpl::WriteMaterialInstanceElement(TSharedPtr< IDat
 {
 	WriteIndent(Archive, Indent);
 
-	FString XmlString = TEXT("<");
+	FString XmlString = "<";
 	XmlString += FString(DATASMITH_MATERIALINSTANCENAME) + TEXT(" name=\"") + SanitizeXMLText(FDatasmithUtils::SanitizeFileName(MaterialInstanceElement->GetName())) + TEXT("\" ");
 	XmlString += TEXT(" label=\"") + SanitizeXMLText(MaterialInstanceElement->GetLabel()) + TEXT("\" ");
 	XmlString += FString(DATASMITH_MATERIALINSTANCETYPE) + TEXT("=\"") + FString::FromInt( (int32)MaterialInstanceElement->GetMaterialType() ) + TEXT("\" ");
@@ -1409,7 +1409,7 @@ void FDatasmithSceneXmlWriterImpl::WriteMaterialInstanceElement(TSharedPtr< IDat
 		XmlString += FString(DATASMITH_MATERIALINSTANCEPATHNAME) + TEXT("=\"") + SanitizeXMLText( MaterialInstanceElement->GetCustomMaterialPathName() ) + TEXT("\" ");
 	}
 
-	XmlString += FString(TEXT(">")) + LINE_TERMINATOR;
+	XmlString += FString(">") + LINE_TERMINATOR;
 	SerializeToArchive( Archive, XmlString );
 
 	WriteKeyValueProperties( *MaterialInstanceElement, Archive, Indent );
@@ -1423,11 +1423,11 @@ void FDatasmithSceneXmlWriterImpl::WriteDecalMaterialElement(TSharedPtr< IDatasm
 {
 	WriteIndent(Archive, Indent);
 
-	FString XmlString = TEXT("<");
+	FString XmlString = "<";
 	XmlString += FString(DATASMITH_DECALMATERIALNAME) + TEXT(" name=\"") + SanitizeXMLText(FDatasmithUtils::SanitizeFileName(DecalMaterialElement->GetName())) + TEXT("\" ");
 	XmlString += TEXT(" label=\"") + SanitizeXMLText(DecalMaterialElement->GetLabel()) + TEXT("\" ");
 
-	XmlString += FString(TEXT(">")) + LINE_TERMINATOR;
+	XmlString += FString(">") + LINE_TERMINATOR;
 	SerializeToArchive( Archive, XmlString );
 
 	WriteIndent(Archive, Indent + 1);
@@ -1447,7 +1447,7 @@ void FDatasmithSceneXmlWriterImpl::WriteUEPbrMaterialElement( const TSharedRef< 
 {
 	WriteIndent( Archive, Indent );
 
-	FString XmlString = TEXT("<");
+	FString XmlString = "<";
 	XmlString += FString(DATASMITH_UEPBRMATERIALNAME) + TEXT(" name=\"") + SanitizeXMLText( MaterialElement->GetName() ) + TEXT("\"");
 
 	if ( FCString::Strcmp( MaterialElement->GetLabel(), MaterialElement->GetName() ) != 0 )
@@ -1460,7 +1460,7 @@ void FDatasmithSceneXmlWriterImpl::WriteUEPbrMaterialElement( const TSharedRef< 
 		XmlString += TEXT(" ") + FString( DATASMITH_PARENTMATERIALLABEL ) + TEXT("=\"") + SanitizeXMLText( MaterialElement->GetParentLabel() ) + TEXT("\"");
 	}
 
-	XmlString += FString( TEXT(">") ) + LINE_TERMINATOR;
+	XmlString += FString( ">" ) + LINE_TERMINATOR;
 	SerializeToArchive( Archive, XmlString );
 
 	WriteUEPbrMaterialExpressions( MaterialElement, Archive, Indent + 1 );
@@ -1510,7 +1510,7 @@ void FDatasmithSceneXmlWriterImpl::WriteUEPbrMaterialElement( const TSharedRef< 
 void FDatasmithSceneXmlWriterImpl::WriteUEPbrMaterialExpressions( const TSharedRef< IDatasmithUEPbrMaterialElement >& MaterialElement, FArchive& Archive, int32 Indent )
 {
 	WriteIndent( Archive, Indent );
-	FString XmlString = FString( TEXT("<Expressions>") ) + LINE_TERMINATOR;
+	FString XmlString = FString( "<Expressions>" ) + LINE_TERMINATOR;
 	SerializeToArchive( Archive, XmlString );
 
 	for ( int32 ExpressionIndex = 0; ExpressionIndex < MaterialElement->GetExpressionsCount(); ++ExpressionIndex )
@@ -1571,7 +1571,7 @@ void FDatasmithSceneXmlWriterImpl::WriteUEPbrMaterialExpressions( const TSharedR
 	}
 
 	WriteIndent( Archive, Indent );
-	XmlString = TEXT("</") + FString( TEXT("Expressions") ) + TEXT(">") + LINE_TERMINATOR;
+	XmlString = TEXT("</") + FString( "Expressions" ) + TEXT(">") + LINE_TERMINATOR;
 	SerializeToArchive( Archive, XmlString );
 }
 
@@ -1592,21 +1592,21 @@ void FDatasmithSceneXmlWriterImpl::WriteUEPbrMaterialExpressionInput( const TSha
 
 void FDatasmithSceneXmlWriterImpl::AppendMaterialExpressionAttributes( const IDatasmithMaterialExpression& Expression, FString& XmlString )
 {
-	XmlString += FString( TEXT("Name=\"") ) + Expression.GetName() + FString( TEXT("\"") );
+	XmlString += FString( "Name=\"" ) + Expression.GetName() + FString( "\"" );
 }
 
 void FDatasmithSceneXmlWriterImpl::WriteMaterialExpressionFlattenNormal( const TSharedRef< IDatasmithUEPbrMaterialElement >& MaterialElement, const IDatasmithMaterialExpressionFlattenNormal& FlattenNormal, FArchive& Archive, int32 Indent )
 {
 	WriteIndent( Archive, Indent );
 
-	FString XmlString = FString( TEXT("<FlattenNormal>") ) + LINE_TERMINATOR;
+	FString XmlString = FString( "<FlattenNormal>" ) + LINE_TERMINATOR;
 	SerializeToArchive( Archive, XmlString );
 
 	WriteUEPbrMaterialExpressionInput( MaterialElement, FlattenNormal.GetNormal(), Archive, Indent + 1 );
 	WriteUEPbrMaterialExpressionInput( MaterialElement, FlattenNormal.GetFlatness(), Archive, Indent + 1 );
 
 	WriteIndent( Archive, Indent );
-	XmlString = TEXT("</") + FString( TEXT("FlattenNormal") ) + TEXT(">") + LINE_TERMINATOR;
+	XmlString = TEXT("</") + FString( "FlattenNormal" ) + TEXT(">") + LINE_TERMINATOR;
 
 	SerializeToArchive( Archive, XmlString );
 }
@@ -1615,16 +1615,16 @@ void FDatasmithSceneXmlWriterImpl::WriteMaterialExpressionTexture( const TShared
 {
 	WriteIndent( Archive, Indent );
 
-	FString XmlString = TEXT("<Texture ");
+	FString XmlString = "<Texture ";
 	AppendMaterialExpressionAttributes( TextureExpression, XmlString );
-	XmlString += FString( TEXT(" PathName=\"") ) + TextureExpression.GetTexturePathName() + FString( TEXT("\">") ) + LINE_TERMINATOR;
+	XmlString += FString( " PathName=\"" ) + TextureExpression.GetTexturePathName() + FString( "\">" ) + LINE_TERMINATOR;
 
 	SerializeToArchive( Archive, XmlString );
 
 	WriteUEPbrMaterialExpressionInput( MaterialElement, TextureExpression.GetInputCoordinate(), Archive, Indent + 1 );
 
 	WriteIndent( Archive, Indent );
-	XmlString = TEXT("</") + FString( TEXT("Texture") ) + TEXT(">") + LINE_TERMINATOR;
+	XmlString = TEXT("</") + FString( "Texture" ) + TEXT(">") + LINE_TERMINATOR;
 
 	SerializeToArchive( Archive, XmlString );
 }
@@ -1645,10 +1645,10 @@ void FDatasmithSceneXmlWriterImpl::WriteMaterialExpressionBool( const TSharedRef
 {
 	WriteIndent( Archive, Indent );
 
-	FString XmlString = TEXT("<Bool ");
+	FString XmlString = "<Bool ";
 	AppendMaterialExpressionAttributes( BoolExpression, XmlString );
 	XmlString += TEXT(" constant=\"" ) + LexToString( BoolExpression.GetBool() ) + TEXT("\"");
-	XmlString += FString( TEXT("/>") ) + LINE_TERMINATOR;
+	XmlString += FString( "/>" ) + LINE_TERMINATOR;
 
 	SerializeToArchive( Archive, XmlString );
 }
@@ -1657,10 +1657,10 @@ void FDatasmithSceneXmlWriterImpl::WriteMaterialExpressionColor( const TSharedRe
 {
 	WriteIndent( Archive, Indent );
 
-	FString XmlString = TEXT("<Color ");
+	FString XmlString = "<Color ";
 	AppendMaterialExpressionAttributes( ColorExpression, XmlString );
 	XmlString += TEXT(" constant=\"" ) + ColorExpression.GetColor().ToString() + TEXT("\"");
-	XmlString += FString( TEXT("/>") ) + LINE_TERMINATOR;
+	XmlString += FString( "/>" ) + LINE_TERMINATOR;
 
 	SerializeToArchive( Archive, XmlString );
 }
@@ -1669,10 +1669,10 @@ void FDatasmithSceneXmlWriterImpl::WriteMaterialExpressionScalar( const TSharedR
 {
 	WriteIndent( Archive, Indent );
 
-	FString XmlString = TEXT("<Scalar ");
+	FString XmlString = "<Scalar ";
 	AppendMaterialExpressionAttributes( ScalarExpression, XmlString );
 	XmlString += TEXT(" constant=\"" ) + FString::SanitizeFloat( ScalarExpression.GetScalar() ) + TEXT("\"");
-	XmlString += FString( TEXT("/>") ) + LINE_TERMINATOR;
+	XmlString += FString( "/>" ) + LINE_TERMINATOR;
 
 	SerializeToArchive( Archive, XmlString );
 }
@@ -1681,9 +1681,9 @@ void FDatasmithSceneXmlWriterImpl::WriteMaterialExpressionGeneric( const TShared
 {
 	WriteIndent( Archive, Indent );
 
-	FString XmlString = TEXT("<") + FString( GenericExpression.GetExpressionName() ) + FString( TEXT(" ") );
+	FString XmlString = TEXT("<") + FString( GenericExpression.GetExpressionName() ) + FString( " " );
 	AppendMaterialExpressionAttributes( GenericExpression, XmlString );
-	XmlString += FString( TEXT(">") ) + LINE_TERMINATOR;
+	XmlString += FString( ">" ) + LINE_TERMINATOR;
 	SerializeToArchive( Archive, XmlString );
 
 	WriteKeyValueProperties( GenericExpression, Archive, Indent );
@@ -1704,7 +1704,7 @@ void FDatasmithSceneXmlWriterImpl::WriteMaterialExpressionFunctionCall( const TS
 	WriteIndent( Archive, Indent );
 
 	FString XmlString = TEXT("<FunctionCall Function=\"") + FString( FunctionCall.GetFunctionPathName() ) + TEXT("\"");
-	XmlString += FString( TEXT(">") ) + LINE_TERMINATOR;
+	XmlString += FString( ">" ) + LINE_TERMINATOR;
 	SerializeToArchive( Archive, XmlString );
 
 	for ( int32 InputIndex = 0 ; InputIndex < FunctionCall.GetInputCount(); ++InputIndex )
@@ -1713,7 +1713,7 @@ void FDatasmithSceneXmlWriterImpl::WriteMaterialExpressionFunctionCall( const TS
 	}
 
 	WriteIndent( Archive, Indent );
-	XmlString = FString( TEXT("</FunctionCall>") ) + LINE_TERMINATOR;
+	XmlString = FString( "</FunctionCall>" ) + LINE_TERMINATOR;
 
 	SerializeToArchive( Archive, XmlString );
 }
@@ -1833,7 +1833,7 @@ void FDatasmithSceneXmlWriterImpl::WriteMetaDataElement(const TSharedPtr< IDatas
 		}
 	}
 
-	FString XmlString = TEXT("<");
+	FString XmlString = "<";
 	XmlString += FString(DATASMITH_METADATANAME) + TEXT(" name=\"") + ElementName + TEXT("\" ");
 	XmlString += FString(DATASMITH_REFERENCENAME) + TEXT("=\"") + TypeString + TEXT(".") + ReferenceName + TEXT("\">") + LINE_TERMINATOR;
 	SerializeToArchive(Archive, XmlString);
@@ -1902,7 +1902,7 @@ void FDatasmithSceneXmlWriter::Serialize( TSharedRef< IDatasmithScene > Datasmit
 	// explicitly set the locale to have consistent exports
 	FDatasmithLocaleScope CLocaleScope;
 
-	FString XmlString = FString( TEXT("<DatasmithUnrealScene>") ) + LINE_TERMINATOR;
+	FString XmlString = FString( "<DatasmithUnrealScene>" ) + LINE_TERMINATOR;
 	FDatasmithSceneXmlWriterImpl::SerializeToArchive( Archive, XmlString );
 
 	FDatasmithSceneXmlWriterImpl::WriteIndent(Archive, 1);

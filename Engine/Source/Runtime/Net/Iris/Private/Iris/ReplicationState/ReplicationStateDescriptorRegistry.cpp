@@ -42,7 +42,7 @@ void FReplicationStateDescriptorRegistry::Register(const FFieldVariant& Descript
 		}
 
 		// We found an invalid entry, invalidate it before registering new descriptors.
-		UE_LOG(LogIris, VeryVerbose, TEXT("FReplicationStateDescriptorRegistry::Register invalidate descriptors for ptr: 0x%p"), DescriptorKey.GetRawPointer());
+		UE_LOGF(LogIris, VeryVerbose, "FReplicationStateDescriptorRegistry::Register invalidate descriptors for ptr: 0x%p", DescriptorKey.GetRawPointer());
 
 		// Notify protocol manager about pruned descriptors
 		InvalidateDescriptors(Entry->Descriptors);
@@ -74,7 +74,7 @@ void FReplicationStateDescriptorRegistry::Register(const FFieldVariant& Descript
 		}
 
 		// We found an invalid entry, invalidate it before registering new descriptors.
-		UE_LOG(LogIris, VeryVerbose, TEXT("FReplicationStateDescriptorRegistry::Register invalidate descriptor for ptr: 0x%p"), DescriptorKey.GetRawPointer());
+		UE_LOGF(LogIris, VeryVerbose, "FReplicationStateDescriptorRegistry::Register invalidate descriptor for ptr: 0x%p", DescriptorKey.GetRawPointer());
 		// Notify protocol manager about pruned descriptors
 		InvalidateDescriptors(Entry->Descriptors);
 		RegisteredDescriptorsMap.Remove(DescriptorKey);
@@ -97,7 +97,7 @@ const FReplicationStateDescriptorRegistry::FDescriptors* FReplicationStateDescri
 		// Archetype might have been reused, we will clear this up when registering
 		if (Object.IsUObject() && !Entry->OwnerKey.ResolveObjectPtr())
 		{
-			UE_LOG(LogIris, VeryVerbose, TEXT("FReplicationStateDescriptorRegistry Found invalidated entry ptr: 0x%p"), Object.GetRawPointer());
+			UE_LOGF(LogIris, VeryVerbose, "FReplicationStateDescriptorRegistry Found invalidated entry ptr: 0x%p", Object.GetRawPointer());
 			return nullptr;
 		}
 
@@ -120,7 +120,7 @@ void FReplicationStateDescriptorRegistry::PruneStaleDescriptors()
 		const bool bPruneDueToWeakPtrForPruningBeingStale = !RegisteredDescriptors.WeakPtrForPruning.IsValid();
 		if (bPruneDueToWeakPtrForPruningBeingStale || (bPruneReplicationStateDescriptorsWithArchetype && (RegisteredDescriptors.OwnerKey.ResolveObjectPtr() == nullptr)))
 		{
-			UE_LOG(LogIris, VeryVerbose, TEXT("FReplicationStateDescriptorRegistry Pruning descriptors for ptr: 0x%p due to %s"), It.Key().GetRawPointer(), (bPruneDueToWeakPtrForPruningBeingStale ? TEXT("invalidated CDO") : TEXT("invalidated Key/Archetype")));
+			UE_LOGF(LogIris, VeryVerbose, "FReplicationStateDescriptorRegistry Pruning descriptors for ptr: 0x%p due to %ls", It.Key().GetRawPointer(), (bPruneDueToWeakPtrForPruningBeingStale ? TEXT("invalidated CDO") : TEXT("invalidated Key/Archetype")));
 
 			// Notify protocol manager about pruned descriptors
 			InvalidateDescriptors(RegisteredDescriptors.Descriptors);

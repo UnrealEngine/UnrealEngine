@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/IDelegateInstance.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/GCObject.h"
 
@@ -19,11 +20,15 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
-	
+
 	//
 	// FGCObject
 	//
-	
+
 	void AddReferencedObjects(FReferenceCollector& Collector) override;
 	FString GetReferencerName() const override;
+
+private:
+	FDelegateHandle OverlayStatesChangedHandle;
+	FDelegateHandle OverlayColorsChangedHandle;
 };

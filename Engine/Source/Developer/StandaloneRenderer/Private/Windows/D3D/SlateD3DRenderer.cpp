@@ -67,12 +67,12 @@ FString GetReadableResult(HRESULT Hr)
 
 void LogSlateD3DRendererFailure(const FString& Description, HRESULT Hr)
 {
-	UE_LOG(LogStandaloneRenderer, Warning, TEXT("%s Result: %s [%X]"), *Description, *GetReadableResult(Hr), Hr);
+	UE_LOGF(LogStandaloneRenderer, Warning, "%ls Result: %ls [%X]", *Description, *GetReadableResult(Hr), Hr);
 
 	if (Hr == DXGI_ERROR_DEVICE_REMOVED && IsValidRef(GD3DDevice))
 	{
 		HRESULT ReasonHr = GD3DDevice->GetDeviceRemovedReason();
-		UE_LOG(LogStandaloneRenderer, Warning, TEXT("%s Reason: %s [0x%08X]"), *Description, *GetReadableResult(ReasonHr), ReasonHr);
+		UE_LOGF(LogStandaloneRenderer, Warning, "%ls Reason: %ls [0x%08X]", *Description, *GetReadableResult(ReasonHr), ReasonHr);
 	}
 }
 
@@ -270,10 +270,9 @@ FCriticalSection* FSlateD3DRenderer::GetResourceCriticalSection()
 	return &ResourceCriticalSection;
 }
 
-int32 FSlateD3DRenderer::RegisterCurrentScene(FSceneInterface* Scene) 
+void FSlateD3DRenderer::RegisterCurrentScene_Impl(FSceneInterface* Scene)
 {
 	// This is a no-op
-	return -1;
 }
 
 int32 FSlateD3DRenderer::GetCurrentSceneIndex() const

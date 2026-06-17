@@ -5,7 +5,7 @@
 #include "Containers/Map.h"
 #include "CoreTypes.h"
 #include "Misc/StringBuilder.h"
-#include "OverrideVoidReturnInvoker.h"
+#include "Templates/OverrideVoidReturnInvoker.h"
 #include "UObject/NameTypes.h"
 
 /** A simple name/value pairs map */

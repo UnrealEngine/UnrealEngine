@@ -30,7 +30,6 @@ namespace HordeServer.Agents.Fleet
 
 		private readonly IJobCollection _jobs;
 		private readonly IGraphCollection _graphs;
-		private readonly IStreamCollection _streamCollection;
 		private readonly IClock _clock;
 		private readonly IMemoryCache _cache;
 		private readonly bool _isDowntimeActive;
@@ -39,19 +38,10 @@ namespace HordeServer.Agents.Fleet
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="jobs"></param>
-		/// <param name="graphs"></param>
-		/// <param name="streamCollection"></param>
-		/// <param name="clock"></param>
-		/// <param name="cache"></param>
-		/// <param name="isDowntimeActive"></param>
-		/// <param name="buildConfig"></param>
-		/// <param name="settings"></param>
-		public JobQueueStrategy(IJobCollection jobs, IGraphCollection graphs, IStreamCollection streamCollection, IClock clock, IMemoryCache cache, bool isDowntimeActive, IOptionsMonitor<BuildConfig> buildConfig, JobQueueSettings? settings = null)
+		public JobQueueStrategy(IJobCollection jobs, IGraphCollection graphs, IClock clock, IMemoryCache cache, bool isDowntimeActive, IOptionsMonitor<BuildConfig> buildConfig, JobQueueSettings? settings = null)
 		{
 			_jobs = jobs;
 			_graphs = graphs;
-			_streamCollection = streamCollection;
 			_clock = clock;
 			_cache = cache;
 			_isDowntimeActive = isDowntimeActive;
@@ -181,29 +171,16 @@ namespace HordeServer.Agents.Fleet
 		}
 	}
 
-	class JobQueueStrategyFactory : PoolSizeStrategyFactory<JobQueueSettings>
+	class JobQueueStrategyFactory(
+		IGraphCollection graphCollection,
+		IJobCollection jobCollection,
+		IDowntimeService downtimeService,
+		IClock clock,
+		IMemoryCache memoryCache,
+		IOptionsMonitor<BuildConfig> buildConfig)
+		: PoolSizeStrategyFactory<JobQueueSettings>(PoolSizeStrategy.JobQueue)
 	{
-		readonly IGraphCollection _graphCollection;
-		readonly IJobCollection _jobCollection;
-		readonly IStreamCollection _streamCollection;
-		readonly IDowntimeService _downtimeService;
-		readonly IClock _clock;
-		readonly IMemoryCache _memoryCache;
-		readonly IOptionsMonitor<BuildConfig> _buildConfig;
-
-		public JobQueueStrategyFactory(IGraphCollection graphCollection, IJobCollection jobCollection, IStreamCollection streamCollection, IDowntimeService downtimeService, IClock clock, IMemoryCache memoryCache, IOptionsMonitor<BuildConfig> buildConfig)
-			: base(PoolSizeStrategy.JobQueue)
-		{
-			_graphCollection = graphCollection;
-			_jobCollection = jobCollection;
-			_streamCollection = streamCollection;
-			_downtimeService = downtimeService;
-			_clock = clock;
-			_memoryCache = memoryCache;
-			_buildConfig = buildConfig;
-		}
-
 		public override IPoolSizeStrategy Create(JobQueueSettings settings)
-			=> new JobQueueStrategy(_jobCollection, _graphCollection, _streamCollection, _clock, _memoryCache, _downtimeService.IsDowntimeActive, _buildConfig, settings);
+			=> new JobQueueStrategy(jobCollection, graphCollection, clock, memoryCache, downtimeService.IsDowntimeActive, buildConfig, settings);
 	}
 }

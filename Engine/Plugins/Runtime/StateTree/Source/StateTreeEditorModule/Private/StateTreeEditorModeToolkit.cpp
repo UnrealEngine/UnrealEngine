@@ -127,8 +127,24 @@ void FStateTreeEditorModeToolkit::HandleTabSpawned(UE::StateTreeEditor::FSpawned
 
 			DockTab->SetContent(
 				SNew(UE::PropertyBinding::SBindingView)
-				.GetBindingCollection(this, &FStateTreeEditorModeToolkit::GetBindingCollection)
 				.CollectionOwner(TScriptInterface<const IPropertyBindingBindingCollectionOwner>(EditorData))
+				.OnBindingClicked_Lambda([WeakEditorHost = EditorHost.ToWeakPtr()](bool bInIsStruct, const FPropertyBindingPath& InBindingPath)
+					{
+						if (const TSharedPtr<const IStateTreeEditorHost> EditorHost = WeakEditorHost.Pin())
+						{
+							if (UStateTree* StateTree = EditorHost->GetStateTree())
+							{
+								if (UStateTreeEditingSubsystem* StateTreeEditingSubsystem = GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>())
+								{
+									// Make an empty binding path only containing struct ID if it is a struct
+									const FPropertyBindingPath& BindingPath = bInIsStruct ? FPropertyBindingPath(InBindingPath.GetStructID()) : InBindingPath;
+
+									const TSharedRef<FStateTreeViewModel> ViewModel = StateTreeEditingSubsystem->FindOrAddViewModel(StateTree);
+									ViewModel->BringBindingPathToFocus(BindingPath);
+								}
+							}
+						}
+					})
 			);
 		}
 	}
@@ -203,16 +219,13 @@ FSlateIcon FStateTreeEditorModeToolkit::GetCompileStatusImage() const
 		UStateTree* StateTree = EditorMode->GetStateTree();
 		if (StateTree)
 		{
-			const bool bCompiledDataResetDuringLoad = StateTree->LastCompiledEditorDataHash == EditorMode->EditorDataHash && !StateTree->IsReadyToRun();
-
-			if (!EditorMode->bLastCompileSucceeded || bCompiledDataResetDuringLoad)
-			{
-				return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusError);
-			}
-
-			if (StateTree->LastCompiledEditorDataHash != EditorMode->EditorDataHash)
+			if (StateTree->IsEditorDataDirty())
 			{
 				return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusUnknown);
+			}
+			else if (!StateTree->IsReadyToRun())
+			{
+				return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusError);
 			}
 
 			return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusGood);
@@ -432,6 +445,11 @@ void FStateTreeEditorModeToolkit::ExtendSecondaryModeToolbar(UToolMenu* ToolBar)
 		ToolbarProfile->MenuPermissions.AddDenyListItem("CreateNewNodes", "CreateNewConditionComboButton");
 		ToolbarProfile->MenuPermissions.AddDenyListItem("CreateNewNodes", "CreateNewConsiderationComboButton");
 	}
+}
+
+UStateTree* FStateTreeEditorModeToolkit::GetStateTree() const
+{
+	return EditorHost ? EditorHost->GetStateTree() : nullptr;
 }
 
 void FStateTreeEditorModeToolkit::OnStateTreeChanged()

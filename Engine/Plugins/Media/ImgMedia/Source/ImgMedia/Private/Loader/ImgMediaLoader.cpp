@@ -1,31 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Loader/ImgMediaLoader.h"
-#include "ImgMediaGlobalCache.h"
-#include "ImgMediaPrivate.h"
 
 #include "Algo/Reverse.h"
+#include "BaseMediaSourceColorSettings.h"
 #include "Containers/SortedMap.h"
-#include "Misc/FrameRate.h"
 #include "HAL/FileManager.h"
-#include "HAL/PlatformProcess.h"
+#include "Hash/Fnv.h"
+#include "IImgMediaModule.h"
+#include "ImgMediaGlobalCache.h"
+#include "ImgMediaLoaderUtils.h"
+#include "ImgMediaLoaderWork.h"
+#include "ImgMediaPrivate.h"
+#include "Misc/FrameRate.h"
 #include "Misc/Paths.h"
 #include "Misc/QueuedThreadPool.h"
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
-#include "UObject/Class.h"
-#include "UObject/UObjectGlobals.h"
-
-#include "Readers/GenericImgMediaReader.h"
-#include "IImageWrapperModule.h"
-#include "IImgMediaModule.h"
-#include "ImgMediaLoaderUtils.h"
-#include "Readers/IImgMediaReader.h"
-#include "Readers/DdsImgMediaReader.h"
-#include "ImgMediaLoaderWork.h"
-#include "ImgMediaSourceColorSettings.h"
-#include "Scheduler/ImgMediaScheduler.h"
 #include "Player/ImgMediaTextureSample.h"
+#include "Readers/DdsImgMediaReader.h"
+#include "Readers/GenericImgMediaReader.h"
+#include "Readers/IImgMediaReader.h"
+#include "Readers/TmvImgMediaReader.h"
+#include "Scheduler/ImgMediaScheduler.h"
+#include "UObject/Class.h"
 
 #if IMGMEDIA_EXR_SUPPORTED_PLATFORM
 	#include "Readers/ExrImgMediaReader.h"
@@ -49,6 +47,22 @@ static TAutoConsoleVariable<int32> CVarImgMediaMaxFrameSequenceGap(
 	10000,
 	TEXT("Maximum number of frames that will be filled by empty frames in a sequence when there is a gap in the frame indices of the filenames."));
 
+static TAutoConsoleVariable<bool> CVarImgMediaMipMapDebugEnable(
+	TEXT("ImgMedia.MipMapDebug"),
+	false,
+	TEXT("Display debug on mipmaps and tiles used by the ImgMedia plugin.\n")
+	TEXT("   0: off (default)\n")
+	TEXT("   1: on\n"),
+	ECVF_Default);
+
+static TAutoConsoleVariable<bool> CVarImgMediaPausedRefreshEnabled(
+	TEXT("ImgMedia.PausedRefresh"),
+	true,
+	TEXT("Enables player tile visibility refresh while paused.\n")
+	TEXT("   0: off\n")
+	TEXT("   1: on (default)\n"),
+	ECVF_Default);
+
 namespace ImgMediaLoader
 {
 	void CheckAndUpdateImgDimensions(FIntPoint& InOutSequenceDim, const FIntPoint& InNewDim)
@@ -56,7 +70,7 @@ namespace ImgMediaLoader
 		if (InOutSequenceDim != InNewDim)
 		{
 			// This means that image sequence has inconsistent dimension and user needs to be made aware.
-			UE_LOG(LogImgMedia, Warning, TEXT("Image sequence has inconsistent dimensions. The original sequence dimension (%d%d) is changed to the new dimension (%d%d)."),
+			UE_LOGF(LogImgMedia, Warning, "Image sequence has inconsistent dimensions. The original sequence dimension (%dx%d) is changed to the new dimension (%dx%d).",
 				InOutSequenceDim.X, InOutSequenceDim.Y, InNewDim.X, InNewDim.Y);
 
 			InOutSequenceDim = InNewDim;
@@ -64,7 +78,7 @@ namespace ImgMediaLoader
 	}
 
 	// Check if [CurrentFrame] is contained in the [OffsetCount] number of frames after [OriginFrame], also taking into account looping and play direction.
-	bool IsCachedFrameInRange(int32 CurrentFrame, int32 OriginFrame, int32 OffsetCount, int32 TotalNumFrames, float PlayRate)
+	bool IsCachedFrameInRange(int32 CurrentFrame, int32 OriginFrame, int32 OffsetCount, int32 TotalNumFrames, float PlayRate, bool bInIsPaused)
 	{
 		if (OffsetCount <= 0)
 		{
@@ -76,8 +90,11 @@ namespace ImgMediaLoader
 
 		const int32 PlayRateSign = (PlayRate >= 0.0f) ? 1 : -1;
 
-		// We start one frame away, since it's generally to late to enqueue additional update work for the current cached frame.
-		for (int32 Offset = 1; Offset <= OffsetCount; ++Offset)
+		// Unless the player is paused, we start one frame away, since it's generally too late to enqueue additional
+		// update work for the current cached frame.
+		const int32 StartOffset = bInIsPaused ? 0 : 1;
+
+		for (int32 Offset = StartOffset; Offset <= OffsetCount; ++Offset)
 		{
 			int32 OffsetFrame = FMath::WrapExclusive(OriginFrame + PlayRateSign * Offset, 0, TotalNumFrames);
 			if (OffsetFrame == CurrentFrame)
@@ -164,25 +181,32 @@ void FImgMediaLoaderBandwidth::EmptyCache()
 
 FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::ThreadSafe>& InScheduler,
 	const TSharedRef<FImgMediaGlobalCache, ESPMode::ThreadSafe>& InGlobalCache,
-	const TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe>& InMipMapInfo,
 	const TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe>& InSourceColorSettings,
 	bool bInFillGapsInSequence,
-	const FImgMediaLoaderSmartCacheSettings& InSmartCacheSettings)
+	const FString& InLayerName,
+	const FImgMediaLoaderSmartCacheSettings& InSmartCacheSettings,
+	IMediaEventSink* InEventSink,
+	const FGuid& InPlayerGuid)
 	: Frames(1)
-	, ImageWrapperModule(FModuleManager::LoadModuleChecked<IImageWrapperModule>("ImageWrapper"))
 	, Initialized(false)
 	, bFillGapsInSequence(bInFillGapsInSequence)
 	, TilingDescription()
 	, NumLoadAhead(0)
 	, NumLoadBehind(0)
+	, NumFramesToLoad(0)
+	, NumMipLevels(1)
+	, NumBytesPerPixel(0)
 	, Scheduler(InScheduler)
 	, GlobalCache(InGlobalCache)
-	, MipMapInfo(InMipMapInfo)
+	, TileVisibilityResolver(MakeShared<FImgMediaTileVisibilityResolver, ESPMode::ThreadSafe>())
 	, SourceColorSettings(InSourceColorSettings)
+	, LayerName(InLayerName)
 	, SequenceDim(FIntPoint::ZeroValue)
 	, SequenceDuration(FTimespan::Zero())
 	, SequenceFrameRate(0, 0)
 	, LastRequestedFrame(INDEX_NONE)
+	, EventSink(InEventSink)
+	, PlayerGuid(InPlayerGuid)
 	, RetryCount(0)
 	, NextFrameNumberJobID(0)
 	, UseGlobalCache(false)
@@ -200,13 +224,13 @@ FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::T
 	QueuedSampleFetch.LastTimeStamp.SetTimeAndIndexValue(FTimespan::Zero(), 0);
 	QueuedSampleFetch.LastDuration = FTimespan::Zero();
 
-	UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Created"), this);
+	UE_LOGF(LogImgMedia, Verbose, "Loader %p [%ls]: Created", this, *PlayerGuid.ToString());
 }
 
 
 FImgMediaLoader::~FImgMediaLoader()
 {
-	UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Destroyed"), this);
+	UE_LOGF(LogImgMedia, Verbose, "Loader %p [%ls]: Destroyed", this, *PlayerGuid.ToString());
 
 	// clean up work item pool
 	for (auto Work : WorkPool)
@@ -225,6 +249,30 @@ FImgMediaLoader::~FImgMediaLoader()
 	}
 }
 
+void FImgMediaLoader::TickFrame()
+{
+	if (!TileVisibilityResolver.IsValid())
+	{
+		return;
+	}
+
+	// Debug overlay reads the snapshot used by the previous frame's workers.
+	// Invalidate after so the next frame's first GetSnapshot() rebuilds.
+	if (CVarImgMediaMipMapDebugEnable.GetValueOnGameThread())
+	{
+		TileVisibilityResolver->AddVisibilitySnapshotDebugOverlay();
+	}
+	TileVisibilityResolver->InvalidateSnapshot();
+
+	// Paused-Refresh: drive Update here to detect tile visibility changes and trigger refresh.
+	// Note: a 1-frame sequence is functionally paused, so it will go through the paused refresh path.
+	const bool bShouldRefresh = bIsPaused || GetNumImages() == 1;
+	if (bShouldRefresh && LastRequestedFrame != INDEX_NONE && CVarImgMediaPausedRefreshEnabled.GetValueOnGameThread())
+	{
+		Update(LastRequestedFrame, 0.0f, LastRequestedLoop);
+	}
+}
+
 
 /* FImgMediaLoader interface
  *****************************************************************************/
@@ -232,7 +280,7 @@ FImgMediaLoader::~FImgMediaLoader()
 uint64 FImgMediaLoader::GetBitRate() const
 {
 	FScopeLock Lock(&CriticalSection);
-	return SequenceDim.X * SequenceDim.Y * sizeof(uint16) * 8 * SequenceFrameRate.AsDecimal();
+	return SequenceDim.X * SequenceDim.Y * NumBytesPerPixel * 8 * SequenceFrameRate.AsDecimal();
 }
 
 
@@ -265,45 +313,12 @@ void FImgMediaLoader::GetCompletedTimeRanges(TRangeSet<FTimespan>& OutRangeSet) 
 	FrameNumbersToTimeRanges(CompletedFrames, OutRangeSet);
 }
 
-
-//note: use with V1 player version only!
-TSharedPtr<FImgMediaTextureSample, ESPMode::ThreadSafe> FImgMediaLoader::GetFrameSample(FTimespan Time)
-{
-	const uint32 FrameIndex = TimeToFrameNumber(Time);
-
-	if (FrameIndex == INDEX_NONE)
-	{
-		return nullptr;
-	}
-
-	FScopeLock ScopeLock(&CriticalSection);
-
-	const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>* Frame = GetCachedFrame(FrameIndex);
-
-	if (Frame == nullptr)
-	{
-		return nullptr;
-	}
-
-	const FTimespan FrameStartTime = FrameNumberToTime(FrameIndex);
-	const FTimespan NextStartTime = FrameNumberToTime(FrameIndex + 1);
-
-	auto Sample = MakeShared<FImgMediaTextureSample, ESPMode::ThreadSafe>();
-
-	ImgMediaLoader::CheckAndUpdateImgDimensions(SequenceDim, Frame->Get()->GetDim());
-	
-	Sample->Initialize(*Frame->Get(), SequenceDim, FMediaTimeStamp(FrameStartTime, 0), NextStartTime - FrameStartTime, GetNumMipLevels(), TilingDescription, SourceColorSettings);
-
-	return Sample;
-}
-
-
 const FString& FImgMediaLoader::GetImagePath(int32 FrameNumber, int32 MipLevel) const
 {
 	if ((MipLevel < 0) || (MipLevel >= ImagePaths.Num() ||
 		(FrameNumber < 0) || (FrameNumber >= ImagePaths[MipLevel].Num())))
 	{
-		UE_LOG(LogImgMedia, Error, TEXT("Loader %p: GetImagePath has wrong parameters, FrameNumber:%d MipLevel:%d."),
+		UE_LOGF(LogImgMedia, Error, "Loader %p: GetImagePath has wrong parameters, FrameNumber:%d MipLevel:%d.",
 			this, FrameNumber, MipLevel);
 		static FString EmptyString(TEXT(""));
 		return EmptyString;
@@ -325,7 +340,8 @@ void FImgMediaLoader::ResetFetchLogic()
 
 bool FImgMediaLoader::HasMipsOrTilesEnabled() const
 {
-	return MipMapInfo.IsValid() && (NumMipLevels > 1 || IsTiled());
+	const bool bHasResolverProviders = TileVisibilityResolver.IsValid() && TileVisibilityResolver->HasProviders();
+	return bHasResolverProviders && (NumMipLevels > 1 || IsTiled());
 }
 
 void FImgMediaLoader::SetIsPlaybackBlocking(bool bIsBlocking)
@@ -334,10 +350,15 @@ void FImgMediaLoader::SetIsPlaybackBlocking(bool bIsBlocking)
 	UpdateBandwidthThrottling();
 }
 
-void FImgMediaLoader::HandlePause()
+void FImgMediaLoader::SetIsPaused(bool bInIsPaused)
 {
+	const bool bWasPaused = bIsPaused.exchange(bInIsPaused, std::memory_order_relaxed);
 #if WITH_EDITOR
-	Bandwidth.EmptyCache();
+	if (bInIsPaused && !bWasPaused)
+	{
+		// Rolling-window measurements across a pause boundary are meaningless.
+		Bandwidth.EmptyCache();
+	}
 #endif
 }
 
@@ -686,7 +707,7 @@ IQueuedWork* FImgMediaLoader::GetWork()
 
 	int32 FrameNumber = PendingFrameNumbers.Pop(EAllowShrinking::No);
 
-	TMap<int32, FImgMediaTileSelection> DesiredMipsAndTiles;
+	TMap<int32, FMediaTileSelection> DesiredMipsAndTiles;
 	GetDesiredMipTiles(FrameNumber, DesiredMipsAndTiles);
 
 	if (DesiredMipsAndTiles.IsEmpty())
@@ -705,7 +726,7 @@ IQueuedWork* FImgMediaLoader::GetWork()
 	{
 		UE_CALL_ONCE([ImagePath = GetImagePath(0, 0)]
 			{
-				UE_LOG(LogImgMedia, Display, TEXT("No upscaling for sequence without mips: %s"), *ImagePath);
+				UE_LOGF(LogImgMedia, Display, "No upscaling for sequence without mips: %ls", *ImagePath);
 			});
 	}
 
@@ -729,7 +750,7 @@ IQueuedWork* FImgMediaLoader::GetWork()
 void FImgMediaLoader::Initialize(const FString& SequencePath, const FFrameRate& FrameRateOverride,
 	bool Loop, bool bIsSequencerEnvironment)
 {
-	UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Initializing with %s (FrameRateOverride = %s, Loop = %i)"),
+	UE_LOGF(LogImgMedia, Verbose, "Loader %p: Initializing with %ls (FrameRateOverride = %ls, Loop = %i)",
 		this,
 		*SequencePath,
 		*FrameRateOverride.ToPrettyText().ToString(),
@@ -759,16 +780,18 @@ bool FImgMediaLoader::RequestFrame(FTimespan Time, float PlayRate, bool Loop)
 
 bool FImgMediaLoader::RequestFrame(int32 FrameNumber, float PlayRate, bool Loop)
 {
+	LastRequestedLoop = Loop;
+
 	if ((FrameNumber == INDEX_NONE) || (FrameNumber == LastRequestedFrame))
 	{
 		// Make sure we call the reader even if we do no update - just in case it does anything
 		Reader->OnTick();
 
-		UE_LOG(LogImgMedia, VeryVerbose, TEXT("Loader %p: Skipping frame %i for time %s last %d"), this, FrameNumber, *FrameNumberToTime(FrameNumber).ToString(TEXT("%h:%m:%s.%t")), LastRequestedFrame);
+		UE_LOGF(LogImgMedia, VeryVerbose, "Loader %p: Skipping frame %i for time %ls last %d", this, FrameNumber, *FrameNumberToTime(FrameNumber).ToString(TEXT("%h:%m:%s.%t")), LastRequestedFrame);
 		return false;
 	}
 
-	UE_LOG(LogImgMedia, VeryVerbose, TEXT("Loader %p: Requesting frame %i for time %s"), this, FrameNumber, *FrameNumberToTime(FrameNumber).ToString(TEXT("%h:%m:%s.%t")));
+	UE_LOGF(LogImgMedia, VeryVerbose, "Loader %p: Requesting frame %i for time %ls", this, FrameNumber, *FrameNumberToTime(FrameNumber).ToString(TEXT("%h:%m:%s.%t")));
 
 	Update(FrameNumber, PlayRate, Loop);
 	LastRequestedFrame = FrameNumber;
@@ -791,7 +814,7 @@ void FImgMediaLoader::HandleGlobalCacheFrameEviction()
 			RetryCount++;
 			if (RetryCount > 1)
 			{
-				UE_LOG(LogImgMedia, Error, TEXT("Reloading frames. The global cache may be too small."));
+				UE_LOGF(LogImgMedia, Error, "Reloading frames. The global cache may be too small.");
 				LastRequestedFrame = INDEX_NONE;
 				RetryCount = 0;
 			}
@@ -828,49 +851,94 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 		return false;
 	}
 
-	// locate image sequence files
-	TArray<FString> FoundPaths;
-	FindFiles(SequencePath, FoundPaths);
-	if (FoundPaths.Num() == 0)
-	{
-		UE_LOG(LogImgMedia, Error, TEXT("The directory %s does not contain any image files"), *SequencePath);
-		return false;
-	}
-	ImagePaths.Emplace(FoundPaths);
+	// Check if SequencePath is a container file (e.g. .tmv) rather than a directory.
+	bIsContainerFile = FTmvImgMediaReader::IsContainerFileExtensionSupported(FPaths::GetExtension(SequencePath))
+		&& FPaths::FileExists(SequencePath);
 
-	// Get mips.
-	FindMips(SequencePath);
+	TSharedPtr<FTmvImgMediaReader, ESPMode::ThreadSafe> ContainerReader;
+
+	if (bIsContainerFile)
+	{
+		// Container file: create the reader first, get frame count from the demuxer track info.
+		ContainerReader = FTmvImgMediaReader::CreateReader(AsShared(), SequencePath);
+		if (!ContainerReader.IsValid())
+		{
+			UE_LOGF(LogImgMedia, Error, "Failed to create container reader for %ls", *SequencePath);
+			return false;
+		}
+
+		const FTmvMediaDemuxerTrackInfo* VideoTrackInfo = ContainerReader->GetVideoTrackInfo();
+
+		if (!VideoTrackInfo)
+		{
+			UE_LOGF(LogImgMedia, Error, "Container reader for %ls has no video track.", *SequencePath);
+			return false;
+		}
+		
+		NumContainerFrames = static_cast<int32>(VideoTrackInfo->NumSamples);
+
+		if (NumContainerFrames <= 0)
+		{
+			UE_LOGF(LogImgMedia, Error, "Container %ls has no frames", *SequencePath);
+			return false;
+		}
+	}
+	else
+	{
+		// File sequence: scan directory for individual frame files.
+		TArray<FString> FoundPaths;
+		FindFiles(SequencePath, FoundPaths);
+		if (FoundPaths.Num() == 0)
+		{
+			UE_LOGF(LogImgMedia, Error, "The directory %ls does not contain any image files", *SequencePath);
+			return false;
+		}
+		ImagePaths.Emplace(MoveTemp(FoundPaths));
+
+		// Get mips.
+		FindMips(SequencePath);
+	}
 
 	// Default to a 1x1 tile
 	TilingDescription.TileNum = FIntPoint(1, 1);
 
 	FScopeLock Lock(&CriticalSection);
+	
+	Reader = ContainerReader;
 
-	// create image reader
-	const FString FirstExtension = FPaths::GetExtension(ImagePaths[0][0]);
-
-	if (FirstExtension == TEXT("exr"))
+	// create image reader (if not already created for container path)
+	if (!Reader.IsValid())
 	{
+		const FString FirstExtension = FPaths::GetExtension(ImagePaths[0][0]);
+
+		if (FirstExtension == TEXT("exr"))
+		{
 #if IMGMEDIA_EXR_SUPPORTED_PLATFORM
-		// Differentiate between Uncompressed exr and the rest.
-		Reader = FExrImgMediaReader::GetReader(AsShared(), ImagePaths[0][0]);
+			// Differentiate between Uncompressed exr and the rest.
+			Reader = FExrImgMediaReader::GetReader(AsShared(), ImagePaths[0][0], LayerName);
 #else
-		UE_LOG(LogImgMedia, Error, TEXT("EXR image sequences are currently supported on macOS and Windows only"));
-		return false;
+			UE_LOGF(LogImgMedia, Error, "EXR image sequences are currently supported on macOS, Linux and Windows only");
+			return false;
 #endif
-	}
-	else if (FirstExtension == TEXT("dds"))
-	{
-		Reader = MakeShared<FDdsImgMediaReader>(AsShared());
-	}
-	else
-	{
-		Reader = MakeShareable(new FGenericImgMediaReader(ImageWrapperModule, AsShared()));
-	}
-	if (Reader.IsValid() == false)
-	{
-		UE_LOG(LogImgMedia, Error, TEXT("Reader is not valid for file %s."), *ImagePaths[0][0]);
-		return false;
+		}
+		else if (FirstExtension == TEXT("dds"))
+		{
+			Reader = MakeShared<FDdsImgMediaReader>(AsShared());
+		}
+		else if (FTmvImgMediaReader::IsImageFileExtensionSupported(FirstExtension))
+		{
+			Reader = FTmvImgMediaReader::CreateReader(AsShared(), ImagePaths[0][0]);
+		}
+		else
+		{
+			Reader = MakeShareable(new FGenericImgMediaReader(AsShared()));
+		}
+
+		if (Reader.IsValid() == false)
+		{
+			UE_LOGF(LogImgMedia, Error, "Reader is not valid for %ls.", *ImagePaths[0][0]);
+			return false;
+		}
 	}
 
 	const UImgMediaSettings* Settings = GetDefault<UImgMediaSettings>();
@@ -882,7 +950,17 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 		// Smart cache does not use the global cache.
 		UseGlobalCache = false;
 	}
-	SequenceName = FName(*SequencePath);
+	/** Include LayerName in the cache key so that different layer selections
+	 *  for the same sequence path map to separate cache buckets. Empty LayerName
+	 *  uses the path alone, preserving the existing key for the default case.
+	 * 
+	 *  The layer name is stored as its hash rather than the raw string because
+	 *  FName comparison is case-insensitive: embedding a uint32 keeps the key
+	 *  case-sensitive (numbers are unaffected by FName's case folding).
+	 */
+	SequenceName = LayerName.IsEmpty()
+		? FName(*SequencePath)
+		: FName(*FString::Printf(TEXT("%s?layer=%u"), *SequencePath, UE::HashStringFNV1a32(MakeStringView(LayerName))));
 
 	// fetch sequence attributes from first image
 	{
@@ -893,25 +971,28 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 		{
 			FirstFrameInfo = CachedFrame->Get()->GetInfo();
 		}
-		else if (!Reader->GetFrameInfo(ImagePaths[0][0], FirstFrameInfo))
+		else if (!Reader->GetFrameInfo(bIsContainerFile ? SequencePath : ImagePaths[0][0], FirstFrameInfo))
 		{
-			UE_LOG(LogImgMedia, Error, TEXT("Failed to get frame information from first image in %s"), *SequencePath);
+			UE_LOGF(LogImgMedia, Error, "Failed to get frame information from first image in %ls", *SequencePath);
 			return false;
 		}
 	}
+	
 	if (FirstFrameInfo.UncompressedSize == 0)
 	{
-		UE_LOG(LogImgMedia, Error, TEXT("The first image in sequence %s does not have a valid frame size"), *SequencePath);
+		UE_LOGF(LogImgMedia, Error, "The first image in sequence %ls does not have a valid frame size", *SequencePath);
 		return false;
 	}
 
 	if (FirstFrameInfo.Dim.GetMin() <= 0)
 	{
-		UE_LOG(LogImgMedia, Error, TEXT("The first image in sequence %s does not have a valid dimension"), *SequencePath);
+		UE_LOGF(LogImgMedia, Error, "The first image in sequence %ls does not have a valid dimension", *SequencePath);
 		return false;
 	}
 
-	NumMipLevels = FMath::Max(FirstFrameInfo.NumMipLevels, ImagePaths.Num());
+	NumMipLevels = FMath::Max(FirstFrameInfo.NumMipLevels, bIsContainerFile ? 1 : ImagePaths.Num());
+	NumBytesPerPixel = FirstFrameInfo.NumBytesPerPixel;
+
 	MinimumMipLevelToUpscale = -1;
 
 	SequenceDim = FirstFrameInfo.Dim;
@@ -931,7 +1012,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 
 	// With mips in separate folders, we scale the uncompressed size by its mip chain approximation.
 	// With mips in each frame, the readers already return a value that incorporates their size.
-	if (ImagePaths.Num() > 1)
+	if (MipsInSeparateFiles())
 	{
 		UncompressedSize = (UncompressedSize * 4) / 3;
 	}
@@ -952,17 +1033,23 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 	}
 #endif
 
-	// If we have mips or tiles, set up our MipMapInfoObject.
-	if (HasMipsOrTilesEnabled())
+	// Push the sequence info into the resolver so it's ready when providers register.
 	{
-		MipMapInfo->SetTextureInfo(SequenceName, NumMipLevels, SequenceDim, TilingDescription);
+		FMediaSequenceInfo SequenceInfo;
+		SequenceInfo.Name = SequenceName;
+		SequenceInfo.NumMipLevels = FMath::Max(1, NumMipLevels);
+		SequenceInfo.Dim = SequenceDim;
+		SequenceInfo.TilingDescription = TilingDescription;
+		SequenceInfo.TilingDescription.TileNum.X = FMath::Max(1, SequenceInfo.TilingDescription.TileNum.X);
+		SequenceInfo.TilingDescription.TileNum.Y = FMath::Max(1, SequenceInfo.TilingDescription.TileNum.Y);
+		TileVisibilityResolver->SetSequenceInfo(SequenceInfo);
 	}
 
 	// initialize loader
 	const FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
 
 	// We always need to cache at least 2 frames - current and the future frame.
-	const int32 MinNumberOfFramesToLoad = 2;
+	constexpr int32 MinNumberOfFramesToLoad = 2;
 
 	// Are we using the smart cache?
 	if (SmartCacheSettings.bIsEnabled)
@@ -982,14 +1069,24 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 	{
 		const SIZE_T DesiredCacheSize = Settings->CacheSizeGB * 1024 * 1024 * 1024;
 		const SIZE_T CacheSize = FMath::Clamp(DesiredCacheSize, (SIZE_T)0, (SIZE_T)Stats.AvailablePhysical);
+		const int32 NumImages = GetNumImages();
+		const int32 MaxFramesToLoad = FMath::Min((int32)(CacheSize / UncompressedSize), NumImages);
+		const int32 MinFramesToLoad = FMath::Min(MinNumberOfFramesToLoad, NumImages);
 
-		const int32 MaxFramesToLoad = (int32)(CacheSize / UncompressedSize);
-		int32 NumImages = GetNumImages();
-		int32 MinFrames = FMath::Min(MinNumberOfFramesToLoad, NumImages);
-		NumFramesToLoad = FMath::Clamp(MaxFramesToLoad, MinFrames, NumImages);
+		if (Settings->bEnablePrecachingTimeInterval)
+		{
+			// Desired number of frames specified by a time interval, clamped by the max desired size.
+			NumFramesToLoad = FMath::Clamp(Settings->PrecachingTimeInterval / SequenceFrameRate.AsInterval(), MinFramesToLoad, MaxFramesToLoad);
+		}
+		else
+		{
+			// Desired number of frames specified by the max desired size.
+			NumFramesToLoad = FMath::Max(MaxFramesToLoad, MinFramesToLoad);
+		}
+
+		// Apply look ahead/behind ratio.
 		const float LoadBehindScale = FMath::Clamp(Settings->CacheBehindPercentage, 0.0f, 100.0f) / 100.0f;
-
-		NumLoadBehind = (int32)(LoadBehindScale * NumFramesToLoad);
+		NumLoadBehind = FMath::TruncToInt32(LoadBehindScale * NumFramesToLoad);
 		NumLoadAhead = FMath::CeilToInt32((1.0f - LoadBehindScale) * NumFramesToLoad);
 	}
 
@@ -1033,10 +1130,11 @@ void FImgMediaLoader::FindFiles(const FString& SequencePath, TArray<FString>& Ou
 	TArray<FString> FoundFiles;
 	IFileManager::Get().FindFiles(FoundFiles, *SequencePath, TEXT("*"));
 
-	UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Found %i image files in %s"), this, FoundFiles.Num(), *SequencePath);
+	UE_LOGF(LogImgMedia, Verbose, "Loader %p: Found %i image files in %ls", this, FoundFiles.Num(), *SequencePath);
 
-	// Same list of extensions as FGenericImgMediaReader::LoadFrameImage() with the addition of exr
-	const TSet<FString> SupportedImageFileExtensions = { TEXT("exr"), TEXT("jpg"), TEXT("jpeg"), TEXT("png"), TEXT("bmp"), TEXT("dds") };
+	// Same list of extensions as FGenericImgMediaReader::GetFrameInfoFromImage() with the addition of exr & dds
+	TSet<FString> SupportedImageFileExtensions = { TEXT("exr"), TEXT("jpg"), TEXT("jpeg"), TEXT("png"), TEXT("bmp"), TEXT("dds") };
+	SupportedImageFileExtensions.Append(FTmvImgMediaReader::GetSupportedImageFileExtensions());
 
 	TArray<FString> UnnumberedFiles;
 	TSortedMap<int32, FString> SortedFoundFiles;
@@ -1052,7 +1150,7 @@ void FImgMediaLoader::FindFiles(const FString& SequencePath, TArray<FString>& Ou
 			continue;
 		}
 
-		if (GetNumberAtEndOfString(FrameNumber, File))
+		if (GetNumberAtEndOfString(FrameNumber, File, FileExtension))
 		{
 			SortedFoundFiles.Add(FrameNumber, File);
 		}
@@ -1087,9 +1185,8 @@ void FImgMediaLoader::FindFiles(const FString& SequencePath, TArray<FString>& Ou
 				}
 				else
 				{
-					UE_LOG(LogImgMedia, Warning,
-						TEXT("Loader %p, sequence \"%s\": Ignoring large frame gap (%d frames) from frame %d to %d.")
-						TEXT(" If this is expected, adjust cvar \"ImgMedia.MaxFrameSequenceGap\" (current: %d) accordingly."),
+					UE_LOGF(LogImgMedia, Warning,
+						"Loader %p, sequence \"%ls\": Ignoring large frame gap (%d frames) from frame %d to %d." " If this is expected, adjust cvar \"ImgMedia.MaxFrameSequenceGap\" (current: %d) accordingly.",
 						this, *SequencePath, SequenceGap, LastIndex, ThisIndex, MaxSequenceGap);
 				}
 			}
@@ -1121,8 +1218,8 @@ void FImgMediaLoader::FindMips(const FString& SequencePath)
 
 	// Is this a mipmap level, i.e. something like 256x256?
 	int32 Index = 0;
-	bool FoundDelimeter = SequenceDir.FindLastChar(TEXT('x'), Index);
-	if (FoundDelimeter)
+	const bool bFoundDelimeter = SequenceDir.FindLastChar(TEXT('x'), Index);
+	if (bFoundDelimeter)
 	{
 		// Loop over all mip levels.
 		FString BaseMipDir = FPaths::GetPath(SequenceDir);
@@ -1167,7 +1264,7 @@ void FImgMediaLoader::FindMips(const FString& SequencePath)
 			// Make sure we have the same number of mip files over all levels.
 			if (MipFiles.Num() != GetNumImages())
 			{
-				UE_LOG(LogImgMedia, Error, TEXT("Loader %p: Found %d images, expected %d, for %s"),
+				UE_LOGF(LogImgMedia, Error, "Loader %p: Found %d images, expected %d, for %ls",
 					this, MipFiles.Num(), GetNumImages(), *MipDir);
 				break;
 			}
@@ -1175,7 +1272,7 @@ void FImgMediaLoader::FindMips(const FString& SequencePath)
 			// Make sure we don't have too many levels.
 			if (ImagePaths.Num() >= MAX_MIPMAP_LEVELS)
 			{
-				UE_LOG(LogImgMedia, Error, TEXT("Loader %p: Found too many mipmap levels (max:%d) for %s"),
+				UE_LOGF(LogImgMedia, Error, "Loader %p: Found too many mipmap levels (max:%d) for %ls",
 					this, MAX_MIPMAP_LEVELS, *MipDir);
 				break;
 			}
@@ -1183,6 +1280,11 @@ void FImgMediaLoader::FindMips(const FString& SequencePath)
 			// OK add this level to the list.
 			ImagePaths.Emplace(MipFiles);
 		}
+	}
+
+	if (ImagePaths.Num() > 1)
+	{
+		UE_CALL_ONCE([&] { UE_LOGF(LogImgMedia, Warning, "Loading mips from separate folders will be deprecated soon (%ls). Please prefer using TMV, EXR or DDS with mip levels.", *SequencePath) });
 	}
 }
 
@@ -1335,7 +1437,7 @@ void FImgMediaLoader::Update(int32 PlayHeadFrame, float PlayRate, bool Loop)
 
 		if (!FramesToLoad.Contains(FrameNumber))
 		{
-			UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Removed Frame %i"), this, FrameNumber);
+			UE_LOGF(LogImgMedia, Verbose, "Loader %p: Removed Frame %i", this, FrameNumber);
 			QueuedFrameNumbers.RemoveAtSwap(Idx);
 			Reader->CancelFrame(FrameNumber);
 
@@ -1370,17 +1472,17 @@ void FImgMediaLoader::Update(int32 PlayHeadFrame, float PlayRate, bool Loop)
 			// No, we need one.
 			NeedFrame = true;
 		}
-		else if(ImgMediaLoader::IsCachedFrameInRange(FrameNumber, PlayHeadFrame, FrameInvalidationMaxCount, NumImagePaths, PlayRate))
+		else if(ImgMediaLoader::IsCachedFrameInRange(FrameNumber, PlayHeadFrame, FrameInvalidationMaxCount, NumImagePaths, PlayRate, bIsPaused))
 		{
 			// Yes. Check if we have all the desired tiles per mip level.
-			TMap<int32, FImgMediaTileSelection> DesiredMipsAndTiles;
+			TMap<int32, FMediaTileSelection> DesiredMipsAndTiles;
 			GetDesiredMipTiles(FrameNumber, DesiredMipsAndTiles);
 
 			NeedFrame = !(*FramePtr)->MipTilesPresent.ContainsMipTiles(DesiredMipsAndTiles);
 
 			if (NeedFrame)
 			{
-				UE_LOG(LogImgMedia, VeryVerbose, TEXT("Loader %p: Invalidating frame %i at playhead %i due to missing mips or tiles."), this, FrameNumber, PlayHeadFrame);
+				UE_LOGF(LogImgMedia, VeryVerbose, "Loader %p [%ls]: Invalidating frame %i at play head %i due to missing mips or tiles.", this, *PlayerGuid.ToString(), FrameNumber, PlayHeadFrame);
 			}
 		}
 
@@ -1399,7 +1501,9 @@ void FImgMediaLoader::Update(int32 PlayHeadFrame, float PlayRate, bool Loop)
 			if (!FoundFrame)
 			{
 				// Do we actually have a frame for this?
-				if (ImagePaths[0][FrameNumber].Len() == 0)
+				// For file sequences, check if the path is empty (gap-filled placeholder).
+				// Containers always have valid frames for all sample indices.
+				if (!bIsContainerFile && ImagePaths[0][FrameNumber].Len() == 0)
 				{
 					TryAddEmptyFrame(FrameNumber);
 				}
@@ -1468,49 +1572,67 @@ bool FImgMediaLoader::TryAddEmptyFrame(int32 FrameNumber)
 void FImgMediaLoader::NotifyWorkComplete(FImgMediaLoaderWork& CompletedWork, int32 JobID, int32 FrameNumber,
 	const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>& Frame, float WorkTime)
 {
-	FScopeLock Lock(&CriticalSection);
-
-	// if frame is still needed, add it to the cache
-	if (QueuedFrameNumbers.Remove({ FrameNumber, JobID }) > 0)
+	bool bFrameWasAdded = false;
+	bool bFrameMatchesLastRequested = false;
 	{
-		AddFrameToCache(FrameNumber, Frame);
+		FScopeLock Lock(&CriticalSection);
 
-		// Reduce SkipFramesCounter when at skip level 0, otherwise it will never go down
-		// unless we have a lot more bandwidth than needed.
-		if ((bIsSkipFramesEnabled) && (SkipFramesLevel == 0) && (SkipFramesCounter > 0))
+		// if frame is still needed, add it to the cache
+		if (QueuedFrameNumbers.Remove({ FrameNumber, JobID }) > 0)
 		{
-			SkipFramesCounter--;
+			AddFrameToCache(FrameNumber, Frame);
+			bFrameWasAdded = true;
+
+			// Reduce SkipFramesCounter when at skip level 0, otherwise it will never go down
+			// unless we have a lot more bandwidth than needed.
+			if ((bIsSkipFramesEnabled) && (SkipFramesLevel == 0) && (SkipFramesCounter > 0))
+			{
+				SkipFramesCounter--;
+			}
 		}
-	}
 
-	// Make sure the frame is no longer cancelled, otherwise we might end up cancelling this frame
-	// later on inadvertently!
-	Reader->UncancelFrame(FrameNumber);
+		// Make sure the frame is no longer canceled, otherwise we might end up cancelling this frame
+		// later on inadvertently!
+		Reader->UncancelFrame(FrameNumber);
 
-	WorkPool.Push(&CompletedWork);
+		WorkPool.Push(&CompletedWork);
 
 #if WITH_EDITOR
-	// Update bandwidth.
-	if (Frame.IsValid() && WorkTime > 0.0)
-	{
-		Bandwidth.Update(Frame, WorkTime);
-	}
+		// Update bandwidth. (Keep inside CriticalSection)
+		if (Frame.IsValid() && WorkTime > 0.0)
+		{
+			Bandwidth.Update(Frame, WorkTime);
+		}
 #endif
+
+		// Captured under the lock - LastRequestedFrame is written from the game thread without
+		// synchronization with this worker callback, so the comparison must happen here.
+		bFrameMatchesLastRequested = (FrameNumber == LastRequestedFrame);
+	}
+
+	// Tiles for the displayed frame just changed; signal the facade to drop its sample cache.
+	// Outside CriticalSection because ReceiveMediaEvent takes its own locks on the facade side.
+	// Note: a 1-frame sequence is functionally paused, so it will go through the paused refresh path.
+	const bool bShouldRefresh = bIsPaused.load(std::memory_order_relaxed) || GetNumImages() == 1;
+	if (bShouldRefresh && bFrameWasAdded && bFrameMatchesLastRequested
+		&& EventSink != nullptr
+		&& CVarImgMediaPausedRefreshEnabled.GetValueOnAnyThread())
+	{
+		EventSink->ReceiveMediaEvent(EMediaEvent::Internal_RequestVideoSampleRefresh);
+	}
 }
 
 void FImgMediaLoader::AddFrameToCache(int32 FrameNumber, const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>& Frame)
 {
 	if (Frame.IsValid())
 	{
-		UE_LOG(LogImgMedia, VeryVerbose, TEXT("Loader %p: Loaded frame %i"), this, FrameNumber);
+		UE_LOGF(LogImgMedia, VeryVerbose, "Loader %p: Loaded frame %i", this, FrameNumber);
 		if (UseGlobalCache)
 		{
-			const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>* ExistingFrame;
-			ExistingFrame = GlobalCache->FindAndTouch(SequenceName, FrameNumber);
-			if (ExistingFrame == nullptr)
+			if (GlobalCache->FindAndTouch(SequenceName, FrameNumber) == nullptr)
 			{
-				const bool bHasMipMapsInSeparateFolders = ImagePaths.Num() > 1;
-				GlobalCache->AddFrame(ImagePaths[0][FrameNumber], SequenceName, FrameNumber, Frame, bHasMipMapsInSeparateFolders);
+				const FString& FrameKey = bIsContainerFile ? SequenceName.ToString() : ImagePaths[0][FrameNumber];
+				GlobalCache->AddFrame(FrameKey, SequenceName, FrameNumber, Frame, MipsInSeparateFiles());
 			}
 		}
 		else
@@ -1520,36 +1642,38 @@ void FImgMediaLoader::AddFrameToCache(int32 FrameNumber, const TSharedPtr<FImgMe
 	}
 }
 
-void FImgMediaLoader::GetDesiredMipTiles(int32 FrameIndex, TMap<int32, FImgMediaTileSelection>& OutMipsAndTiles)
+void FImgMediaLoader::GetDesiredMipTiles(int32 FrameIndex, TMap<int32, FMediaTileSelection>& OutMipsAndTiles) const
 {
 	// note: While currently unused, FrameIndex could become useful for recorded frames.
 
-	if(HasMipsOrTilesEnabled() && MipMapInfo->HasObjects())
+	if (HasMipsOrTilesEnabled())
 	{
-		OutMipsAndTiles = MipMapInfo->GetVisibleTiles();
-	}
-	else
-	{
-		//Fallback case where we activate all mips and tiles.
-		for (int32 MipLevel = 0; MipLevel < GetNumMipLevels(); ++MipLevel)
+		if (const TSharedPtr<FMediaTileVisibilityRequest, ESPMode::ThreadSafe> Snapshot = TileVisibilityResolver->GetSnapshot())
 		{
-			OutMipsAndTiles.Emplace(MipLevel, FImgMediaTileSelection::CreateForTargetMipLevel(SequenceDim, TilingDescription.TileSize, MipLevel, true));
+			OutMipsAndTiles = Snapshot->VisibleTiles;
+			return;
 		}
+	}
+
+	//Fallback case where we activate all mips and tiles.
+	for (int32 MipLevel = 0; MipLevel < GetNumMipLevels(); ++MipLevel)
+	{
+		OutMipsAndTiles.Emplace(MipLevel, FMediaTileSelection::CreateForTargetMipLevel(SequenceDim, TilingDescription.TileSize, MipLevel, true));
 	}
 }
 
-int32 FImgMediaLoader::GetDesiredMinimumMipLevelToUpscale()
+int32 FImgMediaLoader::GetDesiredMinimumMipLevelToUpscale() const
 {
 	if (HasMipsOrTilesEnabled())
 	{
-		return MipMapInfo->GetMinimumMipLevelToUpscale();
+		return TileVisibilityResolver->GetMinimumMipLevelToUpscale();
 	}
 
 	return -1;
 }
 
 
-FTimespan FImgMediaLoader::ModuloTime(FTimespan Time)
+FTimespan FImgMediaLoader::ModuloTime(FTimespan Time) const
 {
 	bool IsNegative = Time < FTimespan::Zero();
 
@@ -1563,15 +1687,15 @@ FTimespan FImgMediaLoader::ModuloTime(FTimespan Time)
 }
 
 
-bool FImgMediaLoader::GetNumberAtEndOfString(int32 &Number, const FString& String) const
+bool FImgMediaLoader::GetNumberAtEndOfString(int32 &Number, const FString& String, const FString& Extension) const
 {
 	bool bFoundNumber = false;
 
-	// Find the first digit starting from the right.
-	int32 Index = String.Len() - 1;
+	// Find the first digit starting from the right, excluding the extension (in case it has a number).
+	int32 Index = String.Len() - 1 - Extension.Len();
 	for (; Index >= 0; --Index)
 	{
-		bool bIsDigit = FChar::IsDigit(String[Index]);
+		const bool bIsDigit = FChar::IsDigit(String[Index]);
 		if (bIsDigit)
 		{
 			break;
@@ -1607,7 +1731,7 @@ bool FImgMediaLoader::GetNumberAtEndOfString(int32 &Number, const FString& Strin
 }
 
 
-int32 FImgMediaLoader::GetSkipFrame(int32 FrameIndex)
+int32 FImgMediaLoader::GetSkipFrame(int32 FrameIndex) const
 {
 	int32 Mult = (1 << SkipFramesLevel);
 	int32 Mask = ~(Mult - 1);

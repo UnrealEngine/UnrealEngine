@@ -133,6 +133,7 @@ void SNamingTokenDataTreeViewWidget::Construct(const FArguments& InArgs)
 	ItemSelectionChangedDelegate = InArgs._OnSelectionChanged;
 	ItemSelectedDelegate = InArgs._OnItemSelected;
 	OnFocusedDelegate = InArgs._OnFocused;
+	NamespacePriority = InArgs._NamespacePriority;
 	
 	TSharedPtr<SHeaderRow> HeaderRow;
 	// Setup the columns.
@@ -148,7 +149,7 @@ void SNamingTokenDataTreeViewWidget::Construct(const FArguments& InArgs)
 		HeaderRow->AddColumn(ColumnArgs);
 	}
 
-	PopulateTreeItems();
+	PopulateTreeItems(InArgs._FilterArgs);
 
 	ChildSlot
 	[
@@ -171,16 +172,48 @@ void SNamingTokenDataTreeViewWidget::Construct(const FArguments& InArgs)
 	FilterTreeItems(FString());
 }
 
-void SNamingTokenDataTreeViewWidget::PopulateTreeItems()
+void SNamingTokenDataTreeViewWidget::PopulateTreeItems(const FNamingTokenFilterArgs& InFilterArgs)
 {
 	RootTreeItems.Reset();
 	if (GEngine)
 	{
 		if (const UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>())
 		{
-			const TArray<FString> Namespaces = NamingTokensSubsystem->GetAllNamespaces();
+			TArray<FString> Namespaces = NamingTokensSubsystem->GetAllNamespaces(/*bIncludePrivateNamespaces*/ true);
 			RootTreeItems.Reserve(Namespaces.Num());
 
+			// Sort namespaces so any matching the priority list are displayed first, in that order.
+			// Any other namespaces preserve their order. It's better to do this before building out final lists
+			// so we can record the proper index order for navigation next.
+			if (!NamespacePriority.IsEmpty())
+			{
+				TMap<FString, int32> NamespaceOrder;
+				NamespaceOrder.Reserve(NamespacePriority.Num());
+				for (int32 Idx = 0; Idx < NamespacePriority.Num(); ++Idx)
+				{
+					NamespaceOrder.Add(NamespacePriority[Idx], Idx);
+				}
+
+				Namespaces.StableSort([&](const FString& A, const FString& B)
+				{
+					const int32* IndexA = NamespaceOrder.Find(A);
+					const int32* IndexB = NamespaceOrder.Find(B);
+
+					if (IndexA && IndexB)
+					{
+						return *IndexA < *IndexB;
+					}
+
+					if (IndexA)
+					{
+						return true;
+					}
+
+					// Keep the original order.
+					return false;
+				});
+			}
+			
 			int32 TotalCount = 0;
 			
 			for (const FString& Namespace : Namespaces)
@@ -192,6 +225,13 @@ void SNamingTokenDataTreeViewWidget::PopulateTreeItems()
 				
 				if (const UNamingTokens* NamingTokens = NamingTokensSubsystem->GetNamingTokens(Namespace))
 				{
+					const bool bIsPrivate = NamingTokens->IsPrivateNamespace();
+					// Filter out any private namespaces unless specified.
+					if (bIsPrivate && !InFilterArgs.AdditionalNamespacesToInclude.Contains(Namespace))
+					{
+						continue;
+					}
+
 					NamespaceTreeItem->NamespaceDisplayName = NamingTokens->GetNamespaceDisplayName();
 					
 					const TArray<FNamingTokenData> Tokens = NamingTokens->GetAllTokens();
@@ -226,19 +266,20 @@ void SNamingTokenDataTreeViewWidget::PopulateTreeItems()
 void SNamingTokenDataTreeViewWidget::FilterTreeItems(const FString& InFilterText)
 {
 	bool bSelectingNamespace = false;
-	if (LastFilterText == InFilterText && FilteredRootTreeItems.Num() > 0)
+	FString SanitizedFilterText = InFilterText;
+	SanitizedFilterText.RemoveSpacesInline();
+	if (LastFilterText == SanitizedFilterText && FilteredRootTreeItems.Num() > 0)
 	{
 		if (const FNamingTokenDataTreeItemPtr CurrentlySelectedItem = GetSelectedItem())
 		{
 			// This is used at the end to skip selecting the namespace again if that's all we're showing.
 			// We may need to move this logic elsewhere in case filtering is called when selecting for some reason.
-			bSelectingNamespace = InFilterText == CurrentlySelectedItem->Namespace && CurrentlySelectedItem->IsNamespace();
+			bSelectingNamespace = SanitizedFilterText == CurrentlySelectedItem->Namespace && CurrentlySelectedItem->IsNamespace();
 		}
 	}
-	LastFilterText = InFilterText;
-		
-	FString CompleteOrPartialNamespace = UE::NamingTokens::Utils::GetNamespaceFromTokenKey(InFilterText);
-	FString PartialToken = UE::NamingTokens::Utils::RemoveNamespaceFromTokenKey(InFilterText);
+	LastFilterText = SanitizedFilterText;
+	FString CompleteOrPartialNamespace = UE::NamingTokens::Utils::GetNamespaceFromTokenKey(SanitizedFilterText);
+	FString PartialToken = UE::NamingTokens::Utils::RemoveNamespaceFromTokenKey(SanitizedFilterText);
 
 	TokenFilterText = PartialToken;
 	NamespaceFilterText = CompleteOrPartialNamespace;
@@ -248,8 +289,8 @@ void SNamingTokenDataTreeViewWidget::FilterTreeItems(const FString& InFilterText
 	{
 		// Can't discern either part, assume searching for namespaces.
 		
-		CompleteOrPartialNamespace = InFilterText;
-		PartialToken = InFilterText;
+		CompleteOrPartialNamespace = SanitizedFilterText;
+		PartialToken = SanitizedFilterText;
 	}
 
 	// We have a complete namespace we require.
@@ -466,6 +507,7 @@ void SNamingTokenDataTreeViewWidget::OnTreeViewItemSelectionChanged(FNamingToken
 	{
 		ClearCurrentSelection();
 		CurrentSelectionIndex = SelectedItem->ItemIndex;
+		FinalizeSelection(SelectedItem);
 	}
 	ItemSelectionChangedDelegate.ExecuteIfBound(SelectedItem, SelectInfo);
 }

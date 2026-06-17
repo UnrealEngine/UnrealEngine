@@ -140,7 +140,7 @@ bool FWorldPartitionConverter::Convert()
 					ObjectsToRename.Add(Object);
 				}
 				return true;
-			}, /*bIncludeNestedObjects*/false);
+			}, EGetObjectsFlags::None);
 
 			for (UObject* ObjectToRename : ObjectsToRename)
 			{
@@ -206,7 +206,7 @@ bool FWorldPartitionConverter::ShouldDeleteActor(AActor* InActor, bool bIsMainLe
 void FWorldPartitionConverter::ChangeObjectOuter(UObject* InObject, UObject* InNewOuter)
 {
 	FString OldPath = FSoftObjectPath(InObject).ToString();
-	InObject->Rename(nullptr, InNewOuter, REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty);
+	InObject->Rename(nullptr, InNewOuter, REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 	FString NewPath = FSoftObjectPath(InObject).ToString();
 	RemapSoftObjectPaths.Add(OldPath, NewPath);
 }
@@ -341,7 +341,7 @@ void FWorldPartitionConverter::FixupSoftObjectPaths(UPackage* OuterPackage)
 			Object->Serialize(FixupSerializer);
 		}
 		return true;
-	}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+	}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 }
 
 #endif

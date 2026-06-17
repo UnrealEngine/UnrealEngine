@@ -172,5 +172,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaPlayerFactory() { }
+	virtual ~IMediaPlayerFactory() = default;
 };

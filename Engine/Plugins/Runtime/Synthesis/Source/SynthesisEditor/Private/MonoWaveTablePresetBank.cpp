@@ -18,7 +18,7 @@ const TArray<FText>& FAssetTypeActions_MonoWaveTableSynthPreset::GetSubMenus() c
 {
 	static const TArray<FText> SubMenus
 	{
-		FText(LOCTEXT("AssetSoundSynthesisSubMenu", "Synthesis"))
+		FText(LOCTEXT("AssetSoundSynthesisSubMenu", "Legacy"))
 	};
 
 	return SubMenus;

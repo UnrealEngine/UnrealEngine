@@ -17,7 +17,7 @@ class FClusterDAG;
 
 void BuildRayTracingData(FResources& Resources, TArray<FCluster>& Clusters);
 
-void Encode(
+bool Encode(
 	FResources& Resources,
 	FClusterDAG& ClusterDAG,
 	const FMeshNaniteSettings& Settings,

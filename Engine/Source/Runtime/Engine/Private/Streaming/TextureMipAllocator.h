@@ -13,7 +13,7 @@ TextureMipAllocator.h: Base class for implementing a mip allocation strategy use
 /**
 * FTextureMipAllocator defines the update steps and interface to implement the mip allocation strategy
 * used in FTextureStreamIn. It allows to decouples the texture creation steps from the texture update.
-* Typical implementations are using RHIAsyncCreateTexture2D, RHIAsyncReallocateTexture2D or virtual textures.
+* Typical implementations are using RHIAsyncCreateTexture2D, AsyncReallocateTexture2D or virtual textures.
 */
 class FTextureMipAllocator
 {

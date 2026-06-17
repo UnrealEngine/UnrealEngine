@@ -5,6 +5,7 @@
 #include "TestRunner.h"
 #include "Platform/Apple/AppleTestRunnerHelper.h"
 #include <mach-o/dyld.h>
+#import <CoreFoundation/CFRunLoop.h>
 
 const char* GetCacheDirectory()
 {

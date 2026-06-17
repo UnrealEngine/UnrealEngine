@@ -81,7 +81,7 @@ bool FRotationLimitConstraint::ApplyConstraint(TArray<FFBIKLinkData>& InOutLinkD
 			float SwingAngle = Swing.GetAngle();
 			float TwistAngle = Twist.GetAngle();
 
-			UE_LOG(LogIKSolver, Log, TEXT("Delta Decomposition : Swing %s (%f), Twist %s (%f)"),
+			UE_LOGF(LogIKSolver, Log, "Delta Decomposition : Swing %ls (%f), Twist %ls (%f)",
 				*Swing.GetRotationAxis().ToString(), FMath::RadiansToDegrees(SwingAngle),
 				*Twist.GetRotationAxis().ToString(), FMath::RadiansToDegrees(TwistAngle));
 

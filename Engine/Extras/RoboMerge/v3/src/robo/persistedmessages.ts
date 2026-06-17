@@ -16,6 +16,7 @@ type PersistedMessagePayload = {
 	timestamp: string
 	permalink: string
 	messageOpts: SlackMessage
+	buttonReplyTimestamp?: string
 }
 
 type PersistedMessagePersistence = {[key: string]: PersistedMessagePayload}
@@ -68,11 +69,13 @@ export class PersistedSlackMessage implements PersistedMessagePayload {
 	timestamp: string
 	permalink: string
 	messageOpts: SlackMessage
+	buttonReplyTimestamp?: string
 
 	constructor(payload: PersistedMessagePayload, private _key: PersistedMessageKey, private persistedMessages: PersistedSlackMessages) {
 		this.timestamp = payload.timestamp
 		this.permalink = payload.permalink
 		this.messageOpts = payload.messageOpts
+		this.buttonReplyTimestamp = payload.buttonReplyTimestamp
 	}
 
 	get key() {
@@ -87,7 +90,7 @@ export class PersistedSlackMessage implements PersistedMessagePayload {
 export abstract class PersistedSlackMessages {
 
 	static get(botSettings: Settings, logger: ContextualLogger): PersistedSlackMessages {
-		if (RoboArgs.useMongo()) {
+		if (RoboArgs.useMongo) {
 			return new DBPersistedSlackMessages(botSettings.botname)
 		}
 		return new FilePersistedSlackMessages(botSettings, logger)
@@ -120,10 +123,11 @@ class DBPersistedSlackMessages extends PersistedSlackMessages {
 		return SlackMessagesModel.collection.updateOne(
 			index,
 			{$set:{
-				...index, 
-				timestamp: message.timestamp, 
-				permalink: message.permalink, 
-				message: message.messageOpts, 
+				...index,
+				timestamp: message.timestamp,
+				permalink: message.permalink,
+				message: message.messageOpts,
+				buttonReplyTimestamp: message.buttonReplyTimestamp,
 				timestamp_forSunset: parseFloat(message.timestamp)
 			}},
 			{upsert:true}
@@ -150,9 +154,10 @@ class DBPersistedSlackMessages extends PersistedSlackMessages {
 		const messageRecord = await SlackMessagesModel.find(index)
 		if (messageRecord.length == 1) {
 			const persistedMessage = new PersistedSlackMessage({
-						messageOpts: messageRecord.message, 
-						permalink: messageRecord.permalink,
-						timestamp: messageRecord.timestamp
+						messageOpts: messageRecord[0].message,
+						permalink: messageRecord[0].permalink,
+						timestamp: messageRecord[0].timestamp,
+						buttonReplyTimestamp: messageRecord[0].buttonReplyTimestamp
 					}, key, this)
 			this.messageCache[cacheKey] = persistedMessage
 			return persistedMessage
@@ -178,9 +183,10 @@ class DBPersistedSlackMessages extends PersistedSlackMessages {
 			const cacheKey = key.toString()
 			if (!this.messageCache[cacheKey]) {
 				const persistedMessage = new PersistedSlackMessage({
-						messageOpts: messageRecord.message, 
+						messageOpts: messageRecord.message,
 						permalink: messageRecord.permalink,
-						timestamp: messageRecord.timestamp
+						timestamp: messageRecord.timestamp,
+						buttonReplyTimestamp: messageRecord.buttonReplyTimestamp
 					}, key, this)
 				this.messageCache[cacheKey] = persistedMessage
 			}
@@ -197,7 +203,12 @@ class DBPersistedSlackMessages extends PersistedSlackMessages {
 
 export async function doDBPersistedMessagesHousekeeping() {
 	const expiredTime = (Date.now() / 1000) - (SUNSET_PERSISTED_NOTIFICATIONS_DAYS * 60 * 60 * 24)
-	return SlackMessagesModel.collection.deleteMany({timestamp_forSunset: { $lt: expiredTime }})
+	return SlackMessagesModel.collection.deleteMany({
+		$or: [
+			{ timestamp_forSunset: { $lt: expiredTime } },
+			{ timestamp_forSunset: NaN }
+		]
+	})
 }
 
 export async function migrateMessagesToDB(botSettings: Settings) {
@@ -287,7 +298,7 @@ class FilePersistedSlackMessages extends PersistedSlackMessages {
 		const keys = Object.keys(persistedMessages)
 		for (const key of keys) {
 			const message = persistedMessages[key]
-			const messageTime = parseFloat(message.timestamp)
+			const messageTime = parseFloat(message.timestamp) || 0 // if message.timestamp doesn't parse, treat as 0 and sunset
 
 			// note: serialisation was briefly wrong (11/11/2019), leaving some message records without a message
 			if (!message.messageOpts || messageTime < expiredTime) {

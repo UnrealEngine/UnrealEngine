@@ -275,7 +275,10 @@ bool UChaosCache::FlushPendingFrames_MainPass(TQueue<FPendingFrameWrite, Mode>& 
 						{
 							ChannelIndex = &ParticleToChannelCurve.Add(ParticleIndex, ChannelCurveToParticle.Add(ParticleIndex));
 						}
-						TargetCurve->RichCurves[*ChannelIndex].AddKey(NewData.Time, ChannelData.Value[PendingIndex]);
+						if (TargetCurve->RichCurves.IsValidIndex(*ChannelIndex))
+						{
+							TargetCurve->RichCurves[*ChannelIndex].AddKey(NewData.Time, ChannelData.Value[PendingIndex]);
+						}
 					}
 				}
 			}
@@ -435,13 +438,13 @@ FCacheUserToken UChaosCache::BeginRecord(const UPrimitiveComponent* InComponent,
 		}
 		else
 		{
-			UE_LOG(LogChaosCache, Warning, TEXT("Failed to open cache %s for record, it was the only recorder but the cache was open for playback."), *GetPathName());
+			UE_LOGF(LogChaosCache, Warning, "Failed to open cache %ls for record, it was the only recorder but the cache was open for playback.", *GetPathName());
 			CurrentRecordCount--;
 		}
 	}
 	else
 	{
-		UE_LOG(LogChaosCache, Warning, TEXT("Failed to open cache %s for record, the cache was already open for record."), *GetPathName());
+		UE_LOGF(LogChaosCache, Warning, "Failed to open cache %ls for record, the cache was already open for record.", *GetPathName());
 		CurrentRecordCount--;
 	}
 
@@ -467,11 +470,11 @@ void UChaosCache::EndRecord(FCacheUserToken& InOutToken)
 	{
 		if(InOutToken.Owner)
 		{
-			UE_LOG(LogChaosCache, Warning, TEXT("Attempted to close a recording session with a token from an external cache."));
+			UE_LOGF(LogChaosCache, Warning, "Attempted to close a recording session with a token from an external cache.");
 		}
 		else
 		{
-			UE_LOG(LogChaosCache, Warning, TEXT("Attempted to close a recording session with an invalid token"));
+			UE_LOGF(LogChaosCache, Warning, "Attempted to close a recording session with an invalid token");
 		}
 	}
 
@@ -523,11 +526,11 @@ void UChaosCache::EndPlayback(FCacheUserToken& InOutToken) const
 	{
 		if(InOutToken.Owner)
 		{
-			UE_LOG(LogChaosCache, Warning, TEXT("Attempted to close a playback session with a token from an external cache."));
+			UE_LOGF(LogChaosCache, Warning, "Attempted to close a playback session with a token from an external cache.");
 		}
 		else
 		{
-			UE_LOG(LogChaosCache, Warning, TEXT("Attempted to close a playback session with an invalid token"));
+			UE_LOGF(LogChaosCache, Warning, "Attempted to close a playback session with an invalid token");
 		}
 	}
 }
@@ -552,7 +555,7 @@ FCacheEvaluationResult UChaosCache::Evaluate(const FCacheEvaluationContext& InCo
 	if(CurrentPlaybackCount.load() == 0)
 	{
 		// No valid playback session
-		UE_LOG(LogChaosCache, Warning, TEXT("Attempted to evaluate a cache that wasn't opened for playback"));
+		UE_LOGF(LogChaosCache, Warning, "Attempted to evaluate a cache that wasn't opened for playback");
 		return Result;
 	}
 
@@ -748,7 +751,7 @@ FCacheEvaluationResult UChaosCache::Evaluate(const FCacheEvaluationContext& InCo
 void UChaosCache::BuildSpawnableFromComponent(const UPrimitiveComponent* InComponent, const FTransform& SpaceTransform)
 {
 	Spawnable.DuplicatedTemplate = StaticDuplicateObject(InComponent, this);
-	// duplication of teh component also copy the attach parent reference, but if we keep it this causes crashes because the garbage collection will have a dangling reference
+	// duplication of the component also copy the attach parent reference, but if we keep it this causes crashes because the garbage collection will have a dangling reference
 	// preventing the PIE level from being released properly and causing all sort of problem and crashes after that 
 	if (USceneComponent* SceneComponent = Cast<USceneComponent>(Spawnable.DuplicatedTemplate))
 	{

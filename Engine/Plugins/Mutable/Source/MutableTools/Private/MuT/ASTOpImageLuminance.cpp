@@ -3,7 +3,7 @@
 #include "MuT/ASTOpImageLuminance.h"
 
 #include "Containers/Map.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "MuR/ImagePrivate.h"
@@ -48,11 +48,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageLuminance::Hash() const
+	uint32 ASTOpImageLuminance::Hash() const
 	{
-		uint64 Res = std::hash<EOpType>()(GetOpType());
-		hash_combine(Res, Base.child().get());
-		return Res;
+		uint32 Result = GetTypeHash(GetOpType());
+	
+		Result = HashCombineFast(Result, GetTypeHash(Base));
+		
+		return Result;
 	}
 
 
@@ -73,18 +75,19 @@ namespace UE::Mutable::Private
 	void ASTOpImageLuminance::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageLuminanceArgs Args;
+			FOperation::ImageLuminanceArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Base)
 			{
-				Args.Base = Base->linkedAddress;
+				Args.Base = Base->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
@@ -138,19 +141,19 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageLuminance::IsImagePlainConstant(FVector4f& OutColour) const
+	bool ASTOpImageLuminance::IsImagePlainConstant(FVector4f& OutColor) const
 	{
 		bool bResult = true;
-		OutColour = FVector4f(0.0f,0.0f,0.0f,1.0f);
+		OutColor = FVector4f(0.0f,0.0f,0.0f,1.0f);
 
 		if (Base)
 		{
-			bResult = Base->IsImagePlainConstant(OutColour);
+			bResult = Base->IsImagePlainConstant(OutColor);
 			if (bResult)
 			{
-				float Luminance = OutColour[0] * 77.0f + OutColour[1] * 150.0f + OutColour[2] * 29.0f;
+				float Luminance = OutColor[0] * 77.0f + OutColor[1] * 150.0f + OutColor[2] * 29.0f;
 				Luminance /= 255.0f;
-				OutColour = FVector4f(Luminance, Luminance, Luminance, OutColour[3]);
+				OutColor = FVector4f(Luminance, Luminance, Luminance, OutColor[3]);
 			}
 		}
 

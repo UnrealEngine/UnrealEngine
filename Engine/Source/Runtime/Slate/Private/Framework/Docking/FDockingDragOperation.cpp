@@ -349,6 +349,11 @@ void FDockingDragOperation::DroppedOntoNothing()
 	TSharedPtr<SWindow> NewWindowParent = MyTabManager->GetPrivateApi().GetParentWindow();
 
 	TSharedRef<SWindow> NewWindow = SNew(SWindow)
+#if PLATFORM_MAC && ALPHA_BLENDED_WINDOWS
+		// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
+		// and for multi-view rendering to function properly
+		.SupportsTransparency(EWindowTransparency::PerPixel)
+#endif
 		.Title(FGlobalTabmanager::Get()->GetApplicationTitle())
 		.AutoCenter(EAutoCenter::None)
 		// Divide out scale, it is already factored into position

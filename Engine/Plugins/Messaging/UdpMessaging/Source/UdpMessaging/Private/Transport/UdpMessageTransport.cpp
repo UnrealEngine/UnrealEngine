@@ -12,17 +12,15 @@
 #include "Shared/UdpMessagingSettings.h"
 #include "Tasks/Task.h"
 #include "Tasks/TaskConcurrencyLimiter.h"
+#include "Trace/UdpMessagingTrace.h"
 #include "Transport/UdpReassembledMessage.h"
 #include "Transport/UdpDeserializedMessage.h"
 #include "Transport/UdpMessageProcessor.h"
-#include "UdpMessageProcessor.h"
 
 #if PLATFORM_DESKTOP
 #include "UdpMessageProcessorLogger.h"
 #endif
 
-/* FUdpMessageTransport structors
- *****************************************************************************/
 
 TAutoConsoleVariable<int32> CVarMaxRetriesForBadEndpoint(
 	TEXT("MessageBus.UDP.MaxRetriesForBadEndpoint"),
@@ -155,7 +153,7 @@ void FUdpMessageTransport::AddStaticEndpoint(const FIPv4Endpoint& InEndpoint)
 	{
 		MessageProcessor->AddStaticEndpoint(InEndpoint);
 	}
-	UE_LOG(LogUdpMessaging, Verbose, TEXT("Added StaticEndpoint at %s"), *InEndpoint.ToString());
+	UE_LOGF(LogUdpMessaging, Verbose, "Added StaticEndpoint at %ls", *InEndpoint.ToString());
 
 }
 
@@ -167,7 +165,7 @@ void FUdpMessageTransport::RemoveStaticEndpoint(const FIPv4Endpoint& InEndpoint)
 	{
 		MessageProcessor->RemoveStaticEndpoint(InEndpoint);
 	}
-	UE_LOG(LogUdpMessaging, Verbose, TEXT("Removed StaticEndpoint at %s"), *InEndpoint.ToString());
+	UE_LOGF(LogUdpMessaging, Verbose, "Removed StaticEndpoint at %ls", *InEndpoint.ToString());
 }
 
 /* IMessageTransport interface
@@ -222,12 +220,12 @@ void DoJoinMulticastGroup(const TSharedRef<FInternetAddr>& MulticastAddr, const 
 	const bool bJoinedGroup = MulticastSocket->JoinMulticastGroup(*MulticastAddr, *IpAddr);
 	if (bJoinedGroup)
 	{
-		UE_LOG(LogUdpMessaging, Display, TEXT("Added local interface '%s' to multicast group '%s'"),
+		UE_LOGF(LogUdpMessaging, Display, "Added local interface '%ls' to multicast group '%ls'",
 			   *IpAddr->ToString(false), *MulticastAddr->ToString(true));
 	}
 	else
 	{
-		UE_LOG(LogUdpMessaging, Warning, TEXT("Failed to join multicast group '%s' on detected local interface '%s'"),
+		UE_LOGF(LogUdpMessaging, Warning, "Failed to join multicast group '%ls' on detected local interface '%ls'",
 			   *MulticastAddr->ToString(true), *IpAddr->ToString(false));
 	}
 }
@@ -272,6 +270,8 @@ void JoinedToGroup(const FIPv4Endpoint& UnicastEndpoint, const FIPv4Endpoint& Mu
 
 bool FUdpMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 {
+	const UUdpMessagingSettings* CurrentSettings = GetDefault<UUdpMessagingSettings>();
+
 	// Set the handler even if initialization fails. This allows tries for reinitialization using the same handler.
 	TransportHandler = &Handler;
 
@@ -286,16 +286,16 @@ bool FUdpMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 
 	if (UnicastSocket == nullptr)
 	{
-		UE_LOG(LogUdpMessaging, Error, TEXT("StartTransport failed to create unicast socket on %s"), *UnicastEndpoint.ToString());
+		UE_LOGF(LogUdpMessaging, Error, "StartTransport failed to create unicast socket on %ls", *UnicastEndpoint.ToString());
 		return false;
 	}
 	else
 	{
 		int32 PortNo = UnicastSocket->GetPortNo();
-		UE_LOG(LogUdpMessaging, Display, TEXT("Unicast socket bound to '%s:%d'."), *UnicastEndpoint.Address.ToString(), PortNo);
+		UE_LOGF(LogUdpMessaging, Display, "Unicast socket bound to '%ls:%d'.", *UnicastEndpoint.Address.ToString(), PortNo);
 	}
 #endif
-	
+
 	// create & initialize multicast socket (optional)
 	MulticastSocket = FUdpSocketBuilder(TEXT("UdpMessageMulticastSocket"))
 		.AsNonBlocking()
@@ -323,7 +323,7 @@ bool FUdpMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 	}
 	else
 	{
-		UE_LOG(LogUdpMessaging, Warning, TEXT("StartTransport failed to create multicast socket on %s, joined to %s with TTL %i"), *UnicastEndpoint.ToString(), *MulticastEndpoint.ToString(), MulticastTtl);
+		UE_LOGF(LogUdpMessaging, Warning, "StartTransport failed to create multicast socket on %ls, joined to %ls with TTL %i", *UnicastEndpoint.ToString(), *MulticastEndpoint.ToString(), MulticastTtl);
 
 #if !PLATFORM_DESKTOP
 		return false;
@@ -341,10 +341,9 @@ bool FUdpMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 	MessageProcessor = new FUdpMessageProcessor(*MulticastSocket, FGuid::NewGuid(), MulticastEndpoint);
 #endif
 	{
-		UUdpMessagingSettings const* CurrentSettings = GetDefault<UUdpMessagingSettings>();
 		if (CurrentSettings->MaxConcurrentDeserializationTasks > 1)
 		{
-			UE_LOG(LogUdpMessaging, Display, TEXT("Using asynchronous task graph for message deserialization."));
+			UE_LOGF(LogUdpMessaging, Display, "Using asynchronous task graph for message deserialization.");
 			DeserializationTasks = MakeUnique<UE::Tasks::FTaskConcurrencyLimiter>(CurrentSettings->MaxConcurrentDeserializationTasks);
 		}
 		
@@ -367,25 +366,25 @@ bool FUdpMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 	{
 		MulticastReceiver = new FUdpSocketReceiver(MulticastSocket, ThreadWaitTime, TEXT("UdpMessageMulticastReceiver"));
 		MulticastReceiver->OnDataReceived().BindRaw(this, &FUdpMessageTransport::HandleMulticastSocketDataReceived);
-		MulticastReceiver->SetMaxReadBufferSize(2048);
+		MulticastReceiver->SetMaxReadBufferSize(65535);
 		MulticastReceiver->Start();
 	}
 	else
 	{
-		UE_LOG(LogUdpMessaging, Warning, TEXT("Multicast socket was null so there is no multicast receiver."));
+		UE_LOGF(LogUdpMessaging, Warning, "Multicast socket was null so there is no multicast receiver.");
 	}
 
 #if PLATFORM_DESKTOP
 	UnicastReceiver = new FUdpSocketReceiver(UnicastSocket, ThreadWaitTime, TEXT("UdpMessageUnicastReceiver"));
 	{
 		UnicastReceiver->OnDataReceived().BindRaw(this, &FUdpMessageTransport::HandleSocketDataReceived);
-		UnicastReceiver->SetMaxReadBufferSize(2048);
+		UnicastReceiver->SetMaxReadBufferSize(65535);
 		UnicastReceiver->Start();
 	}
 	MessageLogger = MakeUnique<FUdpMessageProcessorLogger>(UnicastEndpoint, UnicastSocket ? UnicastSocket->GetPortNo() : 0, MessageProcessor);
 #endif
 
-	UE_LOG(LogUdpMessaging, Verbose, TEXT("Started Transport"));
+	UE_LOGF(LogUdpMessaging, Verbose, "Started Transport");
 	return true;
 }
 
@@ -432,7 +431,7 @@ void FUdpMessageTransport::StopTransport()
 	
 	TransportHandler = nullptr;
 	ErrorFuture.Reset();
-	UE_LOG(LogUdpMessaging, Verbose, TEXT("Stopped Transport"));
+	UE_LOGF(LogUdpMessaging, Verbose, "Stopped Transport");
 }
 
 
@@ -448,11 +447,13 @@ bool FUdpMessageTransport::TransportMessage(const TSharedRef<IMessageContext, ES
 		return false;
 	}
 
+#if !NO_LOGGING
 	if (UE_GET_LOG_VERBOSITY(LogUdpMessaging) >= ELogVerbosity::Verbose)
 	{
 		FString RecipientStr = FString::JoinBy(Recipients, TEXT("+"), [](const FGuid& Guid) { return Guid.ToString(); });
-		UE_LOG(LogUdpMessaging, Verbose, TEXT("TransportMessage %s from %s to %s"), *Context->GetMessageTypePathName().ToString(), *Context->GetSender().ToString(), *RecipientStr);
+		UE_LOGF(LogUdpMessaging, Verbose, "TransportMessage %ls from %ls to %ls", *Context->GetMessageTypePathName().ToString(), *Context->GetSender().ToString(), *RecipientStr);
 	}
+#endif
 
 	return MessageProcessor->EnqueueOutboundMessage(Context, Recipients);
 }
@@ -468,6 +469,15 @@ void FUdpMessageTransport::HandleProcessorMessageReassembled(FUdpReassembledMess
 	auto DeserializeReassembledMessage = [DeserializedMessage = MoveTemp(DeserializedMessage), TransportHandler = this->TransportHandler, ReassembledMessagePtr = MoveTemp(ReassembledMessagePtr), NodeId](uint32 Slot)
 	{
 		const FUdpReassembledMessage& ReassembledMessage = *ReassembledMessagePtr.Get();
+
+		TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+			FPlatformTime::Cycles64(),
+			ReassembledMessage.GetTraceMetadata().SenderShortId,
+			ReassembledMessage.GetTraceMetadata().RecipientShortId,
+			ReassembledMessage.GetTraceMetadata().MessageId,
+			UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::BeginDeserialize
+		);
+
 		if (DeserializedMessage->Deserialize(ReassembledMessage))
 		{
 			TransportHandler->ReceiveTransportMessage(DeserializedMessage, NodeId);
@@ -475,17 +485,25 @@ void FUdpMessageTransport::HandleProcessorMessageReassembled(FUdpReassembledMess
 		else
 		{
 			TWeakObjectPtr<UScriptStruct> TypeInfo = ReassembledMessagePtr->GetMessageTypeInfo();
-			FString TypeInfoStr = TypeInfo.IsValid() ? TypeInfo->GetName() : TEXT("UKNOWN TYPE");
-			UE_LOG(LogUdpMessaging, Verbose, TEXT("Failed to deserialize message of type %s from %s"), *TypeInfoStr, *NodeId.ToString());
+			FString TypeInfoStr = TypeInfo.IsValid() ? TypeInfo->GetName() : TEXT("UNKNOWN TYPE");
+			UE_LOGF(LogUdpMessaging, Verbose, "Failed to deserialize message of type %ls from %ls", *TypeInfoStr, *NodeId.ToString());
 		}
+
 		// We always mark the message as delivered even if we can't deserialize it. There may be some messages that can't be deserialized because of missing type information.
 		ReassembledMessagePtr->MarkDelivered();
+
+		TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+			FPlatformTime::Cycles64(),
+			ReassembledMessage.GetTraceMetadata().SenderShortId,
+			ReassembledMessage.GetTraceMetadata().RecipientShortId,
+			ReassembledMessage.GetTraceMetadata().MessageId,
+			UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::Delivered
+		);
 	};
 
 	if (DeserializationTasks)
 	{
 		// The user has asked for async deserialization.  Dispatch the task.
-		// 
 		DeserializationTasks->Push(UE_SOURCE_LOCATION, MoveTemp(DeserializeReassembledMessage));
 	}
 	else
@@ -645,7 +663,7 @@ void FUdpMessageTransport::HandleProcessorError()
 				}
 				else
 				{
-					UE_LOG(LogUdpMessaging, Error, TEXT("UDP messaging encountered an error. Please restart the service for proper functionality"));
+					UE_LOGF(LogUdpMessaging, Error, "UDP messaging encountered an error. Please restart the service for proper functionality");
 				}
 			}
 		});
@@ -683,7 +701,7 @@ void FUdpMessageTransport::StartAutoRepairRoutine(uint32 MaxRetryAttempt)
 		}
 		return bContinue;
 	}), 1.0f);
-	UE_LOG(LogUdpMessaging, Warning, TEXT("UDP messaging encountered an error. Auto repair routine started for reinitialization"));
+	UE_LOGF(LogUdpMessaging, Warning, "UDP messaging encountered an error. Auto repair routine started for reinitialization");
 }
 
 

@@ -50,44 +50,44 @@ namespace UE::Chaos::FleshGenerator
 		check(PendingAction == EFleshGeneratorActions::StartGenerate);
 		if (Properties->FleshAsset == nullptr)
 		{
-			UE_LOG(LogChaosFleshGenerator, Error, TEXT("FleshAsset is null."));
+			UE_LOGF(LogChaosFleshGenerator, Error, "FleshAsset is null.");
 			PendingAction = EFleshGeneratorActions::NoAction;
 			return;
 		}
 		if (Properties->SkeletalMeshAsset == nullptr)
 		{
-			UE_LOG(LogChaosFleshGenerator, Error, TEXT("SkeletalMeshAsset is null."));
+			UE_LOGF(LogChaosFleshGenerator, Error, "SkeletalMeshAsset is null.");
 			PendingAction = EFleshGeneratorActions::NoAction;
 			return;
 		}
 		if (Properties->SkeletalMeshAsset->GetSkeleton() == nullptr)
 		{
-			UE_LOG(LogChaosFleshGenerator, Error, TEXT("SkeletalMeshAssets skeleton is null."));
+			UE_LOGF(LogChaosFleshGenerator, Error, "SkeletalMeshAssets skeleton is null.");
 			PendingAction = EFleshGeneratorActions::NoAction;
 			return;
 		}
 		if (Properties->FleshAsset->SkeletalMesh != Properties->SkeletalMeshAsset)
 		{
-			UE_LOG(LogChaosFleshGenerator, Error, TEXT("Flesh assets skeletal mesh is not the same as the Generators"));
+			UE_LOGF(LogChaosFleshGenerator, Error, "Flesh assets skeletal mesh is not the same as the Generators");
 			PendingAction = EFleshGeneratorActions::NoAction;
 			return;
 		}
 		if (Properties->AnimationSequence == nullptr)
 		{
-			UE_LOG(LogChaosFleshGenerator, Error, TEXT("AnimationSequence is null."));
+			UE_LOGF(LogChaosFleshGenerator, Error, "AnimationSequence is null.");
 			PendingAction = EFleshGeneratorActions::NoAction;
 			return;
 		}
 		UGeometryCache* const Cache = GetCache();
 		if (Cache == nullptr)
 		{
-			UE_LOG(LogChaosFleshGenerator, Error, TEXT("Cannot find or create geometry cache."));
+			UE_LOGF(LogChaosFleshGenerator, Error, "Cannot find or create geometry cache.");
 			PendingAction = EFleshGeneratorActions::NoAction;
 			return;
 		}
 		if (TaskResource != nullptr)
 		{
-			UE_LOG(LogChaosFleshGenerator, Error, TEXT("Previous generation is still running."));
+			UE_LOGF(LogChaosFleshGenerator, Error, "Previous generation is still running.");
 			PendingAction = EFleshGeneratorActions::NoAction;
 			return;
 		}
@@ -210,7 +210,7 @@ namespace UE::Chaos::FleshGenerator
 		TaskResource->Notification->SetProgressText(LOCTEXT("Finishing", "Finishing, please wait"));
 		TaskResource->FreeSimResources_GameThread();
 		const FDateTime CurrentTime = FDateTime::UtcNow();
-		UE_LOG(LogChaosFleshGenerator, Log, TEXT("Training finished in %f seconds"), (CurrentTime - TaskResource->StartTime).GetTotalSeconds());
+		UE_LOGF(LogChaosFleshGenerator, Log, "Training finished in %f seconds", (CurrentTime - TaskResource->StartTime).GetTotalSeconds());
 	
 		{
 			UE::Chaos::FleshGenerator::Private::FTimeScope TimeScope(TEXT("Saving"));

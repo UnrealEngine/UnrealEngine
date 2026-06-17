@@ -82,6 +82,15 @@
 #include "SequencerUtilities.h"
 #include "ImageSequenceTimecodeUtils.h"
 
+#include "Retargeter/IKRetargeter.h"
+#include "Retargeter/IKRetargetProcessor.h"
+#include "FileHelpers.h"
+#include "MetaHumanBodyAnimRetargeter.h"
+
+#include "ISkeletonEditorModule.h"
+#include "IEditableSkeleton.h"
+#include "EditorAssetLibrary.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanPerformanceExportUtils)
 
 #define LOCTEXT_NAMESPACE "MetaHumanPerformanceExportUtils"
@@ -285,6 +294,137 @@ static T* CreateAssetWithDialog(const FString& InAssetName, const FString& InPac
 	return nullptr;
 }
 
+static void OnEnableRawBodyExport(IConsoleVariable* InConsoleVariable)
+{
+	const bool bEnableRawBodyExport = InConsoleVariable->GetBool();
+
+	UEnum* EnumType = StaticEnum<EPerformanceExportSkeleton>();
+	const int32 TargetIndex = EnumType->GetIndexByValue(static_cast<int64>(EPerformanceExportSkeleton::Raw));
+
+	if (bEnableRawBodyExport)
+	{
+		EnumType->RemoveMetaData(TEXT("Hidden"), TargetIndex);
+	}
+	else
+	{
+		EnumType->SetMetaData(TEXT("Hidden"), TEXT(""), TargetIndex);
+	}
+}
+
+static USkeleton* FindMetaHumanBaseSkeleton()
+{
+	const FSoftObjectPath MetaHumanBaseSkeletonPath(TEXT("/Game/MetaHumans/Common/Female/Medium/NormalWeight/Body/metahuman_base_skel.metahuman_base_skel"));
+
+	FAssetRegistryModule& AssetRegistryModule =
+		FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+
+	const IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+	FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(MetaHumanBaseSkeletonPath);
+
+	if (!AssetData.IsValid())
+	{
+		return nullptr;
+	}
+
+	return Cast<USkeleton>(AssetData.GetAsset());
+}
+
+/**
+ * Collects bone transforms for every frame in the export range, filling unsolved frames.
+ * Discovers the tracked bone set from the first solved frame's data, then ensures every
+ * tracked bone gets exactly one key per frame. Reference pose is used for gap filling only.
+ */
+static TMap<FString, TArray<FTransform>> CollectBodyFrames(
+	const UMetaHumanPerformance* InPerformance,
+	const TRange<FFrameNumber>& InExportFrameRange,
+	const TMap<FString, FTransform>& InRefPoseMap,
+	bool bInUseRefPoseForGaps,
+	TFunctionRef<const TMap<FString, FTransform>*(const FFrameAnimationData&)> GetBoneTransforms,
+	TArray<bool>& OutSolvedFlags)
+{
+	const int32 NumExportFrames = InExportFrameRange.GetUpperBoundValue().Value - InExportFrameRange.GetLowerBoundValue().Value;
+	const int32 ProcessingLimitStart = InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value;
+
+	// First pass: find the bone set from solved data and collect per-frame solved/unsolved status.
+	// We only write tracks for bones that the body tracker actually produces — not every bone
+	// in the skeleton. Bones the tracker doesn't touch keep their ref pose implicitly (no track).
+	TSet<FString> TrackedBones;
+	OutSolvedFlags.Reserve(NumExportFrames);
+
+	for (int32 FrameIndex = InExportFrameRange.GetLowerBoundValue().Value; FrameIndex < InExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex)
+	{
+		const FFrameAnimationData& FrameAnimData = InPerformance->AnimationData[FrameIndex - ProcessingLimitStart];
+		const TMap<FString, FTransform>* FrameTransforms = GetBoneTransforms(FrameAnimData);
+		const bool bIsSolved = FrameTransforms && !FrameTransforms->IsEmpty();
+
+		OutSolvedFlags.Add(bIsSolved);
+
+		if (bIsSolved && TrackedBones.IsEmpty())
+		{
+			FrameTransforms->GetKeys(TrackedBones);
+		}
+	}
+
+	// If no solved frames exist in the export range, there are no bones to write.
+	if (TrackedBones.IsEmpty())
+	{
+		return {};
+	}
+
+	// Second pass: collect transforms for tracked bones only, filling unsolved frames.
+	TMap<FString, TArray<FTransform>> Result;
+	for (const FString& BoneName : TrackedBones)
+	{
+		Result.Add(BoneName).Reserve(NumExportFrames);
+	}
+
+	TMap<FString, FTransform> LastSolvedFrame;
+	bool bHasSolvedFrame = false;
+	int32 FrameIdx = 0;
+
+	for (int32 FrameIndex = InExportFrameRange.GetLowerBoundValue().Value; FrameIndex < InExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex, ++FrameIdx)
+	{
+		const FFrameAnimationData& FrameAnimData = InPerformance->AnimationData[FrameIndex - ProcessingLimitStart];
+		const TMap<FString, FTransform>* FrameTransforms = GetBoneTransforms(FrameAnimData);
+		const bool bIsSolved = OutSolvedFlags[FrameIdx];
+
+		if (bIsSolved)
+		{
+			LastSolvedFrame = *FrameTransforms;
+			bHasSolvedFrame = true;
+		}
+
+		for (const FString& BoneName : TrackedBones)
+		{
+			const FTransform* Transform = nullptr;
+
+			if (bIsSolved)
+			{
+				Transform = FrameTransforms->Find(BoneName);
+			}
+			else if (bHasSolvedFrame && !bInUseRefPoseForGaps)
+			{
+				Transform = LastSolvedFrame.Find(BoneName);
+			}
+
+			// Fall back to ref pose for unsolved frames, or identity if bone not in ref pose
+			const FTransform* RefPose = InRefPoseMap.Find(BoneName);
+			Result[BoneName].Add(Transform ? *Transform : (RefPose ? *RefPose : FTransform::Identity));
+		}
+	}
+
+	return Result;
+}
+
+static TAutoConsoleVariable<bool> CVarEnableRawBodyExport(
+	TEXT("mh.BodyTracker.EnableRawExport"),
+	false,
+	TEXT("When true, exposes the Raw body animation export option in the export dialog."),
+	FConsoleVariableDelegate::CreateStatic(&OnEnableRawBodyExport),
+	ECVF_Default
+);
+
 /**
  * Widget used to display the Level Sequence Settings to be customized by the user
  */
@@ -314,9 +454,9 @@ public:
 		DetailsViewArgs.bHideSelectionTip = true;
 		TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
-		DetailsView->SetObject(InArgs._Settings);
-
 		DetailsView->SetIsPropertyReadOnlyDelegate(FIsPropertyReadOnly::CreateSP(this, &SMetaHumanPerformanceExportSettings::PropertyIsReadOnly));
+
+		DetailsView->SetObject(InArgs._Settings);
 
 		ChildSlot
 		[
@@ -364,6 +504,20 @@ public:
 
 	bool CanExport() const
 	{
+		if (UMetaHumanPerformanceExportAnimationSettings* ExportAnimationSettings = Cast<UMetaHumanPerformanceExportAnimationSettings>(SettingsObject))
+		{
+			if (!ExportAnimationSettings->bExportBody && !ExportAnimationSettings->bExportFace)
+			{
+				return false;
+			}
+
+			if (ExportAnimationSettings->bExportBody && 
+				ExportAnimationSettings->ExportSkeleton != EPerformanceExportSkeleton::ExistingSkeleton)
+			{
+				return true;
+			}
+		}
+
 		return !ConditionalCreate.IsBound() || ConditionalCreate.Get();
 	}
 
@@ -374,25 +528,40 @@ public:
 			TArray<FString> MissingCurves;
 			if (!ExportAnimationSettings->IsTargetSkeletonCompatible(AnimationCurves, MissingCurves))
 			{
-				FString MissingCurvesString;
-				for (const FString& Curve : MissingCurves)
+				if (ExportAnimationSettings->bExportBody && ExportAnimationSettings->bExportFace)
 				{
-					MissingCurvesString += Curve + TEXT("\n");
+					MissingCurves.RemoveAll([](const FString& InMissingCurveName)
+					{
+						return InMissingCurveName.Contains(TEXT("CTRL_expressions_"));
+					});
 				}
 
-				FSuppressableWarningDialog::FSetupInfo Info(
-					FText::Format(LOCTEXT("IncompatibleSkeletonsMessage", "The Animation Sequence that will be exported may not work with the selected target Skeleton due to the following missing curves:\n\n"
-																		  "{0}"
-																		  "\nDo you want to continue ?"), { FText::FromString(MissingCurvesString) }),
-					LOCTEXT("IncompatibleSkeletonsTitle", "Target Skeleton may be incompatible"),
-					TEXT("SupressIncompatibleSkeletons"));
-				Info.ConfirmText = LOCTEXT("ShouldContinue_ConfirmText", "Yes");
-				Info.CancelText = LOCTEXT("ShouldContinue_CancelText", "No");
+				if (!MissingCurves.IsEmpty())
+				{
+					FString MissingCurvesString;
+					for (const FString& Curve : MissingCurves)
+					{
+						MissingCurvesString += Curve + TEXT("\n");
+					}
 
-				FSuppressableWarningDialog ShouldContinueWithExport{ Info };
-				FSuppressableWarningDialog::EResult UserInput = ShouldContinueWithExport.ShowModal();
+					FSuppressableWarningDialog::FSetupInfo Info(
+						FText::Format(LOCTEXT("IncompatibleSkeletonsMessage", "The Animation Sequence that will be exported may not work with the selected target Skeleton due to the following missing curves:\n\n"
+											  "{0}"
+											  "\nDo you want to continue ?"), { FText::FromString(MissingCurvesString) }),
+						LOCTEXT("IncompatibleSkeletonsTitle", "Target Skeleton may be incompatible"),
+						TEXT("SuppressIncompatibleSkeletons"));
+					Info.ConfirmText = LOCTEXT("ShouldContinue_ConfirmText", "Yes");
+					Info.CancelText = LOCTEXT("ShouldContinue_CancelText", "No");
 
-				if (UserInput == FSuppressableWarningDialog::Confirm || UserInput == FSuppressableWarningDialog::Suppressed)
+					FSuppressableWarningDialog ShouldContinueWithExport { Info };
+					FSuppressableWarningDialog::EResult UserInput = ShouldContinueWithExport.ShowModal();
+
+					if (UserInput == FSuppressableWarningDialog::Confirm || UserInput == FSuppressableWarningDialog::Suppressed)
+					{
+						bExportClicked = true;
+					}
+				}
+				else
 				{
 					bExportClicked = true;
 				}
@@ -400,6 +569,54 @@ public:
 			else
 			{
 				bExportClicked = true;
+			}
+
+			// Warn if the selected target skeleton is missing body bones that the body tracker produces
+			if (bExportClicked && ExportAnimationSettings->bExportBody &&
+				ExportAnimationSettings->ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton)
+			{
+				USkeleton* TargetSkeleton = ExportAnimationSettings->GetTargetSkeleton();
+				if (TargetSkeleton)
+				{
+					// Find the bone names from the first solved body frame
+					TArray<FString> BodyBoneNames;
+					for (const FFrameAnimationData& FrameData : Performance->AnimationData)
+					{
+						if (!FrameData.BodyAnimationData.IsEmpty())
+						{
+							FrameData.BodyAnimationData.GetKeys(BodyBoneNames);
+							break;
+						}
+					}
+
+					if (!BodyBoneNames.IsEmpty())
+					{
+						const FReferenceSkeleton& RefSkel = TargetSkeleton->GetReferenceSkeleton();
+						const bool bHasMissingBones = BodyBoneNames.ContainsByPredicate([&RefSkel](const FString& BoneName)
+						{
+							return RefSkel.FindBoneIndex(FName(*BoneName)) == INDEX_NONE;
+						});
+
+						if (bHasMissingBones)
+						{
+							FSuppressableWarningDialog::FSetupInfo Info(
+								LOCTEXT("IncompatibleBodySkeletonMessage",
+									"The selected target Skeleton is missing body bones expected by the body tracker.\n\n"
+									"The exported body animation may not play correctly on this skeleton.\n\n"
+									"Do you want to continue?"),
+								LOCTEXT("IncompatibleBodySkeletonTitle", "Target Skeleton may be incompatible with body animation"),
+								TEXT("SuppressIncompatibleBodySkeleton"));
+							Info.ConfirmText = LOCTEXT("BodyCompat_Yes", "Yes");
+							Info.CancelText = LOCTEXT("BodyCompat_No", "No");
+
+							FSuppressableWarningDialog Dialog { Info };
+							if (Dialog.ShowModal() == FSuppressableWarningDialog::Cancel)
+							{
+								bExportClicked = false;
+							}
+						}
+					}
+				}
 			}
 		}
 		else
@@ -465,6 +682,14 @@ public:
 		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformanceExportLevelSequenceSettings, bApplyLensDistortion))
 		{
 			return !UMetaHumanPerformanceExportUtils::CanExportLensDistortion(Performance);
+		}
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformanceExportAnimationSettings, bExportFace))
+		{
+			return !UMetaHumanPerformanceExportUtils::CanExportFaceAnimation(Performance);
+		} 
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformanceExportAnimationSettings, bExportBody))
+		{
+			return !UMetaHumanPerformanceExportUtils::CanExportBodyAnimation(Performance);
 		}
 
 		return false;
@@ -551,6 +776,21 @@ bool UMetaHumanPerformanceExportAnimationSettings::IsTargetSkeletonCompatible(co
 	return true;
 }
 
+bool UMetaHumanPerformanceExportAnimationSettings::IsBodyTrackerEnabled() const
+{
+	return IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+}
+
+bool UMetaHumanPerformanceExportAnimationSettings::ShouldFilterTargetAsset(const FAssetData& InAssetData) const
+{
+	const bool bIsSkeleton = (InAssetData.AssetClassPath == USkeleton::StaticClass()->GetClassPathName());
+	const bool bFiltered = (bExportBody && bIsSkeleton);
+
+	// When exporting body animation, only Skeletal Meshes are valid targets (the retargeter needs a mesh, not a skeleton).
+	return bFiltered;
+}
+
+
 /////////////////////////////////////////////////////
 // UMetaHumanPerformanceExportUtils
 
@@ -566,22 +806,38 @@ UMetaHumanPerformanceExportAnimationSettings* UMetaHumanPerformanceExportUtils::
 	ExportAnimationSettings->bFortniteCompatibility = true;
 	ExportAnimationSettings->ExportRange = EPerformanceExportRange::ProcessingRange;
 	ExportAnimationSettings->bEnableHeadMovement = CanExportHeadMovement(InPerformance) && InPerformance->HeadMovementMode != EPerformanceHeadMovementMode::Disabled;
+	ExportAnimationSettings->bExportFace = CanExportFaceAnimation(InPerformance);
+	ExportAnimationSettings->bExportBody = CanExportBodyAnimation(InPerformance);
 
-	// Try to use a MetaHuman as sensible default target skeleton to use when exporting the animation sequence.
-	// If not present, force the user to manually select.
-
-	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-	FString NewClassPath;
-	NewClassPath = ContentBrowserModule.Get().GetInitialPathToSaveAsset(FContentBrowserItemPath(NewClassPath, EContentBrowserPathType::Internal)).GetInternalPathString();
-	const FString MetaHumanPath = NewClassPath + TEXT("/MetaHumans/Common/Face/Face_Archetype_Skeleton.Face_Archetype_Skeleton");
-
-	if (USkeleton* ArchetypeSkeleton = LoadObject<USkeleton>(ExportAnimationSettings, *MetaHumanPath, nullptr, LOAD_NoWarn))
+	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 	{
-		ExportAnimationSettings->TargetSkeletonOrSkeletalMesh = ArchetypeSkeleton;
+		IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+		ExportAnimationSettings->BodyRetargeter = LoadObject<UIKRetargeter>(nullptr, BodyTracker.GetMetaHumanRetargeterAssetPath());
+	}
+
+	// Try to use a sensible default target skeleton for the animation sequence.
+	// When body export is enabled, default to the body tracker's MetaHuman skeleton.
+	// Otherwise, default to the Face Archetype skeleton for face-only export.
+	if (ExportAnimationSettings->bExportBody && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+	{
+		const FString BodyMeshPath = TEXT("/MetaHumanBodyTracker/SKM_Body.SKM_Body");
+
+		if (USkeletalMesh* BodyMesh = LoadObject<USkeletalMesh>(nullptr, *BodyMeshPath, nullptr, LOAD_NoWarn))
+		{
+			ExportAnimationSettings->TargetSkeletonOrSkeletalMesh = BodyMesh;
+		}
 	}
 	else
 	{
-		ExportAnimationSettings->TargetSkeletonOrSkeletalMesh = nullptr;
+		FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+		FString NewClassPath;
+		NewClassPath = ContentBrowserModule.Get().GetInitialPathToSaveAsset(FContentBrowserItemPath(NewClassPath, EContentBrowserPathType::Internal)).GetInternalPathString();
+		const FString MetaHumanPath = NewClassPath + TEXT("/MetaHumans/Common/Face/Face_Archetype_Skeleton.Face_Archetype_Skeleton");
+
+		if (USkeleton* ArchetypeSkeleton = LoadObject<USkeleton>(nullptr, *MetaHumanPath, nullptr, LOAD_NoWarn))
+		{
+			ExportAnimationSettings->TargetSkeletonOrSkeletalMesh = ArchetypeSkeleton;
+		}
 	}
 
 	return ExportAnimationSettings;
@@ -597,6 +853,7 @@ UMetaHumanPerformanceExportLevelSequenceSettings* UMetaHumanPerformanceExportUti
 	ExportLevelSequenceSettings->AssetName = TEXT("LS_") + FPackageName::GetShortName(InPerformance->GetName());
 	ExportLevelSequenceSettings->bExportCamera = true;
 	ExportLevelSequenceSettings->bApplyLensDistortion = false;
+	ExportLevelSequenceSettings->bMatchCameraAspectRatioToOriginalFootage = false;
 	ExportLevelSequenceSettings->bExportDepthMesh = false;
 	ExportLevelSequenceSettings->ExportRange = EPerformanceExportRange::WholeSequence;
 	ExportLevelSequenceSettings->bKeepFrameRange = true;
@@ -610,7 +867,7 @@ UMetaHumanPerformanceExportLevelSequenceSettings* UMetaHumanPerformanceExportUti
 	
 	if (ExportLevelSequenceSettings->bExportIdentity)
 	{
-		ExportLevelSequenceSettings->bExportControlRigTrack = InPerformance->ControlRigClass != nullptr;
+		ExportLevelSequenceSettings->bExportControlRigTrack = InPerformance->ControlRigAssetReference.IsValid();
 		ExportLevelSequenceSettings->bEnableControlRigHeadMovement = CanExportHeadMovement(InPerformance) && InPerformance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig;
 		ExportLevelSequenceSettings->bExportTransformTrack = InPerformance->HeadMovementMode == EPerformanceHeadMovementMode::TransformTrack;
 	}
@@ -631,7 +888,7 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 
 	if (InPerformance == nullptr)
 	{
-		UE_LOG(LogMetaHumanPerformance, Error, TEXT("Failed to export Animation Sequence. Performance is not valid"));
+		UE_LOGF(LogMetaHumanPerformance, Error, "Failed to export Animation Sequence. Performance is not valid");
 		return nullptr;
 	}
 
@@ -667,7 +924,7 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 		const TSet<FString> AnimationCurves = InPerformance->GetAnimationCurveNames();
 		if (NewAnimSequence != nullptr && !SMetaHumanPerformanceExportSettings::ShowSettingsDialog(InExportSettings, InPerformance, AnimationCurves, TAttribute<TObjectPtr<UObject>>::CreateLambda([InExportSettings] { return InExportSettings->TargetSkeletonOrSkeletalMesh; })))
 		{
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("Export of Animation Sequence '%s' has been cancelled"), *NewAnimSequence->GetName());
+			UE_LOGF(LogMetaHumanPerformance, Error, "Export of Animation Sequence '%ls' has been cancelled", *NewAnimSequence->GetName());
 			if (bUseExisting)
 			{
 				DeleteAsset(NewAnimSequence);
@@ -684,6 +941,91 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 
 	if (NewAnimSequence != nullptr)
 	{
+		InExportSettings->PackagePath = FPackageName::GetLongPackagePath(NewAnimSequence->GetOutermost()->GetName());
+		InExportSettings->AssetName = NewAnimSequence->GetName();
+
+		if (InExportSettings->bExportBody)
+		{
+			USkeletalMesh* SkeletalMesh = nullptr;
+			if (InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::PerformerSkeleton)
+			{
+				if (!InExportSettings->SourceSkeletalMesh && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+				{
+					IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+
+					for (const FFrameAnimationData& FrameAnimationData : InPerformance->AnimationData)
+					{
+						if (!FrameAnimationData.RawBodyAnimationSMPLXShape.IsEmpty())
+						{
+							InExportSettings->SourceSkeletalMesh = BodyTracker.MakeMHSkeletalMesh(GetTransientPackage(), FrameAnimationData.RawBodyAnimationSMPLXShape);
+							break;
+						}
+					}
+
+				}
+
+				if (!InExportSettings->SourceSkeletalMesh)
+				{
+					UE_LOGF(LogMetaHumanPerformance, Error,
+							"Cannot export body animation to the Performer Skeleton: SourceSkeletalMesh is null. "
+							"Populate InExportSettings->SourceSkeletalMesh before calling ExportAnimationSequence "
+							"(the editor toolkit does this automatically from the body tracker actor).");
+					return nullptr;
+				}
+
+				SkeletalMesh = InExportSettings->SourceSkeletalMesh;
+			}
+			else if (InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::Raw)
+			{
+				if (!InExportSettings->SMPLSourceSkeletalMesh && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+				{
+					IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+
+					for (const FFrameAnimationData& FrameAnimationData : InPerformance->AnimationData)
+					{
+						if (!FrameAnimationData.RawBodyAnimationSMPLXShape.IsEmpty())
+						{
+							InExportSettings->SMPLSourceSkeletalMesh = BodyTracker.MakeSMPLSkeletalMesh(GetTransientPackage(), FrameAnimationData.RawBodyAnimationSMPLXShape);
+							break;
+						}
+					}
+				}
+
+				if (!InExportSettings->SMPLSourceSkeletalMesh)
+				{
+					UE_LOGF(LogMetaHumanPerformance, Error,
+							"Cannot export Raw body animation: SMPLSourceSkeletalMesh is null. "
+							"Populate InExportSettings->SMPLSourceSkeletalMesh before calling ExportAnimationSequence "
+							"(the editor toolkit does this automatically from the body tracker actor).");
+					return nullptr;
+				}
+
+				SkeletalMesh = InExportSettings->SMPLSourceSkeletalMesh;
+			}
+			
+			if (SkeletalMesh)
+			{
+				FString SourceSkelMeshName = InExportSettings->AssetName;
+				SourceSkelMeshName.RemoveFromStart(TEXT("AS_"));
+				SourceSkelMeshName = TEXT("SK_") + SourceSkelMeshName;
+
+				UPackage* Package = CreatePackage(*(InExportSettings->PackagePath + TEXT("/") + SourceSkelMeshName));
+
+				USkeletalMesh* SourceSkeletalMeshCopy = DuplicateObject<USkeletalMesh>(SkeletalMesh, Package, *SourceSkelMeshName);
+				SourceSkeletalMeshCopy->SetFlags(RF_Public | RF_Standalone);
+				SourceSkeletalMeshCopy->Modify();
+
+				SourceSkeletalMeshCopy->MarkPackageDirty();
+
+				if (InExportSettings->bAutoSaveAnimSequence)
+				{
+					UEditorLoadingAndSavingUtils::SavePackages({ Package }, false);
+				}
+
+				InExportSettings->TargetSkeletonOrSkeletalMesh = SourceSkeletalMeshCopy;
+			}
+		}
+
 		USkeletalMesh* TargetSkeletalMesh = Cast<USkeletalMesh>(InExportSettings->TargetSkeletonOrSkeletalMesh);
 		USkeleton* TargetSkeleton = InExportSettings->GetTargetSkeleton();
 
@@ -702,17 +1044,26 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 			}
 			NewAnimSequence->GetController().InitializeModel();
 			NewAnimSequence->MarkPackageDirty();
+			
+			// For a scripted import the head reference frame could have never been calculated 
+			InPerformance->CalculateReferenceFramePose();
+
+			if (InExportSettings->bExportBody && 
+				InExportSettings->ExportSkeleton != EPerformanceExportSkeleton::Raw)
+			{
+				PromptBodyCompatibilitySkeleton(TargetSkeleton);
+			}
 
 			RecordAnimationSequence({ NewAnimSequence }, InPerformance, InExportSettings);
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("Failed to create Animation Sequence '%s/%s due to invalid target Skeleton'"), *PackagePath, *AssetName);
+			UE_LOGF(LogMetaHumanPerformance, Error, "Failed to create Animation Sequence '%ls/%ls due to invalid target Skeleton'", *PackagePath, *AssetName);
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanPerformance, Error, TEXT("Failed to create Animation Sequence '%s/%s'"), *PackagePath, *AssetName);
+		UE_LOGF(LogMetaHumanPerformance, Error, "Failed to create Animation Sequence '%ls/%ls'", *PackagePath, *AssetName);
 	}
 
 	return NewAnimSequence;
@@ -787,7 +1138,7 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigTrack(const FBakeControlRig
 			const FTransform ReferenceTransform = InParams.Performance->CalculateReferenceFramePose();
 			for (int32 AnimationFrameIndex = 0; AnimationFrameIndex < AnimationData.Num(); ++AnimationFrameIndex)
 			{
-				if (AnimationData[AnimationFrameIndex].ContainsData())
+				if (AnimationData[AnimationFrameIndex].ContainsData(EFrameAnimationDataType::Face))
 				{
 					UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(InParams.Performance,
 						InParams.LevelSequence,
@@ -881,12 +1232,12 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigTrack(const FBakeControlRig
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("Failed to add new Control Rig track in the Level Sequence '%s'"), *(InParams.LevelSequence->GetName()));
+			UE_LOGF(LogMetaHumanPerformance, Error, "Failed to add new Control Rig track in the Level Sequence '%ls'", *(InParams.LevelSequence->GetName()));
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanPerformance, Error, TEXT("Failed to obtain Control Rig Blueprint class '%s'"), *(InParams.Performance->ControlRigClass->GetName()));
+		UE_LOGF(LogMetaHumanPerformance, Error, "Failed to obtain Control Rig Blueprint class '%ls'", *InParams.Performance->ControlRigAssetReference.GetName());
 	}
 }
 
@@ -896,7 +1247,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 
 	if (InPerformance == nullptr)
 	{
-		UE_LOG(LogMetaHumanPerformance, Error, TEXT("Invalid Performance passed to ExportLevelSequence"));
+		UE_LOGF(LogMetaHumanPerformance, Error, "Invalid Performance passed to ExportLevelSequence");
 		return nullptr;
 	}
 
@@ -936,13 +1287,13 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 		NewLevelSequence = CreateAssetWithDialog<ULevelSequence>(InExportSettings->AssetName, InExportSettings->PackagePath, *LevelSequenceFactory, LOCTEXT("SaveLevelSequenceAssetDialogTitle", "Save Level Sequence As"), bUseExisting);
 		if (NewLevelSequence == nullptr)
 		{
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("Failed to create new Level Sequence named '%s'"), *(InExportSettings->PackagePath / InExportSettings->AssetName))
+			UE_LOGF(LogMetaHumanPerformance, Error, "Failed to create new Level Sequence named '%ls'", *(InExportSettings->PackagePath / InExportSettings->AssetName))
 			return nullptr;
 		}
 
 		if (!SMetaHumanPerformanceExportSettings::ShowSettingsDialog(InExportSettings, InPerformance))
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Export of Level Sequence '%s' has been cancelled"), *NewLevelSequence->GetName());
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Export of Level Sequence '%ls' has been cancelled", *NewLevelSequence->GetName());
 			if (bUseExisting)
 			{
 				DeleteAsset(NewLevelSequence);
@@ -956,7 +1307,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 
 		if (NewLevelSequence == nullptr)
 		{
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("Failed to create new Level Sequence asset named '%s'"), *(InExportSettings->PackagePath / InExportSettings->AssetName))
+			UE_LOGF(LogMetaHumanPerformance, Error, "Failed to create new Level Sequence asset named '%ls'", *(InExportSettings->PackagePath / InExportSettings->AssetName))
 			return nullptr;
 		}
 	}
@@ -995,23 +1346,33 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 
 	// Transform used to position the camera's height to focus on the Identity Actor and the footage plane.
 	// This is updated based on the height of the nose bone of the Identity Actor or is updated based on the MetaHuman if chosen for export
+	FTransform ReferenceFramePose = InPerformance->CalculateReferenceFramePose();
+
 	FTransform OffsetTransform;
 	FName NoseBoneName = "FACIAL_C_12IPV_NoseTip2";
+	const float DefaultNoseHeight = 145.98f;
+	float IdentityNosePositionZ = DefaultNoseHeight; // default nose height, since if there is no Identity, this is also used for MetaHuman export ie mono and audio cases
+	float IdentityNosePositionY = 0.0;
 	if (CanExportIdentity(InPerformance))
 	{
 		UMetaHumanIdentityFace* Face = InPerformance->Identity->FindPartOfClass<UMetaHumanIdentityFace>();
 		IdentityFaceComponent = Face->RigComponent;
 
 		FVector IdentityNosePosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(IdentityFaceComponent, NoseBoneName);
-		OffsetTransform.SetTranslation(FVector{0.0, 0.0, IdentityNosePosition.Z});
+		IdentityNosePositionZ = IdentityNosePosition.Z;
+		IdentityNosePositionY = IdentityNosePosition.Y;
+		// set the offset transform to the identity nose position z, in the local frame of reference
+		const FVector LocalOffset(0.0, 0.0, IdentityNosePositionZ);
+		OffsetTransform.SetTranslation(
+			ReferenceFramePose.TransformVectorNoScale(LocalOffset)
+		);
 	}
 	else
 	{
-		OffsetTransform = FTransform{ FVector{ 0.0, 0.0, 145.98f } }; // default nose height
+		OffsetTransform = FTransform{ FVector{ 0.0, 0.0, DefaultNoseHeight } }; // default nose height
 	}
 
 	// Reference frame transform from performance.
-	FTransform ReferenceFramePose = InPerformance->CalculateReferenceFramePose();
 	if (ReferenceFramePose.Equals(FTransform::Identity))
 	{
 		// Set default reference frame pose if there isn't one in the performance to position things in level sensibly
@@ -1159,16 +1520,20 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 				// Update offset transform
 				if (USkeletalMeshComponent* FaceComponent = GetComponentByNameOrClass<USkeletalMeshComponent>(SpawnedMetaHuman, MetaHumanFaceComponentName))
 				{
-					// Get the difference between the MetaHuman nose bone position and the current offset transform
+					// Get the difference between the MetaHuman nose bone position and the current offset transform, in the local frame of reference
 					FVector MHNosePosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(FaceComponent, NoseBoneName);
-					FTransform MHNoseOffset = FTransform{FVector{ 0, 0, MHNosePosition.Z - OffsetTransform.GetTranslation().Z}};
+					const FVector Offset(0.0, MHNosePosition.Y - IdentityNosePositionY, MHNosePosition.Z - IdentityNosePositionZ);
+					FTransform MHNoseOffset;
+					MHNoseOffset.SetTranslation(
+						ReferenceFramePose.TransformVectorNoScale(Offset)
+					);
 
 					// Update the offset transform with the MetaHuman offset
 					OffsetTransform = OffsetTransform * MHNoseOffset;
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Unable to update offset transform. Failed to find '%s' component in spawned class '%s'"), *MetaHumanFaceComponentName.ToString(), *InExportSettings->TargetMetaHumanClass->GetName());
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Unable to update offset transform. Failed to find '%ls' component in spawned class '%ls'", *MetaHumanFaceComponentName.ToString(), *InExportSettings->TargetMetaHumanClass->GetName());
 				}
 
 				// Updated spawnable to be owned by the movie scene and set as the spawnable's template
@@ -1199,7 +1564,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to find '%s' component in spawned class '%s'"), *MetaHumanFaceComponentName.ToString(), *InExportSettings->TargetMetaHumanClass->GetName());
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to find '%ls' component in spawned class '%ls'", *MetaHumanFaceComponentName.ToString(), *InExportSettings->TargetMetaHumanClass->GetName());
 				}
 
 				if (USkeletalMeshComponent* BodyComponent = GetComponentByNameOrClass<USkeletalMeshComponent>(SpawnedMetaHuman, MetaHumanBodyComponentName))
@@ -1225,12 +1590,12 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to find '%s' component in spawned class '%s'"), *MetaHumanBodyComponentName.ToString(), *InExportSettings->TargetMetaHumanClass->GetName());
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to find '%ls' component in spawned class '%ls'", *MetaHumanBodyComponentName.ToString(), *InExportSettings->TargetMetaHumanClass->GetName());
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to spawn Actor of class '%s'"), *InExportSettings->TargetMetaHumanClass->GetName());
+				UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to spawn Actor of class '%ls'", *InExportSettings->TargetMetaHumanClass->GetName());
 			}
 
 			// Clean up temporary world
@@ -1239,7 +1604,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to spawn Actor of class '%s' in the Level"), *InExportSettings->TargetMetaHumanClass->GetName());
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to spawn Actor of class '%ls' in the Level", *InExportSettings->TargetMetaHumanClass->GetName());
 		}
 	}
 
@@ -1273,16 +1638,19 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 
 				bool bEnableHeadMovement = InExportSettings->bEnableControlRigHeadMovement && CanExportHeadMovement(InPerformance);
 
-				BakeControlRigTrack({
-					.Performance = InPerformance,
-					.ExportSettings = InExportSettings,
-					.ProcessingRange = ProcessingRange,
-					.LevelSequence = NewLevelSequence,
-					.ControlRigClass = InPerformance->ControlRigClass,
-					.Binding = IdentityActorBinding,
-					.ObjectToBind = IdentityActor,
-					.bEnableHeadMovementSwitch = !!bEnableHeadMovement
-				});
+				if (UClass* IdentityControlRigClass = InPerformance->ControlRigAssetReference.GetRigClass())
+				{
+					BakeControlRigTrack({
+						.Performance = InPerformance,
+						.ExportSettings = InExportSettings,
+						.ProcessingRange = ProcessingRange,
+						.LevelSequence = NewLevelSequence,
+						.ControlRigClass = IdentityControlRigClass,
+						.Binding = IdentityActorBinding,
+						.ObjectToBind = IdentityActor,
+						.bEnableHeadMovementSwitch = !!bEnableHeadMovement
+					});
+				}
 			}
 
 			if (InExportSettings->bExportTransformTrack)
@@ -1298,7 +1666,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 					const TArray64<FFrameAnimationData>& AnimationData = InPerformance->AnimationData;
 					for (int32 AnimationFrameIndex = 0; AnimationFrameIndex < AnimationData.Num(); ++AnimationFrameIndex)
 					{
-						if (AnimationData[AnimationFrameIndex].ContainsData())
+						if (AnimationData[AnimationFrameIndex].ContainsData(EFrameAnimationDataType::Face))
 						{
 							BakeTransformAnimationData(InPerformance, NewLevelSequence, AnimationFrameIndex + ProcessingLimitStartFrame, TransformSection, InPerformance->GetExcludedFrame(AnimationFrameIndex + ProcessingLimitStartFrame + 1) == EFrameRangeType::None ? InExportSettings->CurveInterpolation.GetValue() : ERichCurveInterpMode::RCIM_Linear, OffsetTransform);
 						}
@@ -1311,13 +1679,13 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to add new Transform track in the Level Sequence '%s'"), *InExportSettings->AssetName);
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to add new Transform track in the Level Sequence '%ls'", *InExportSettings->AssetName);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Export identity was set no valid identity was found in '%s'. Skipping identity export"), *InExportSettings->AssetName);
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Export identity was set no valid identity was found in '%ls'. Skipping identity export", *InExportSettings->AssetName);
 		}
 	}
 
@@ -1355,7 +1723,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to determine frame range for the video media track"));
+						UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to determine frame range for the video media track");
 					}
 				}
 
@@ -1407,7 +1775,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Export video track was set no video sequence was found in '%s'. Skipping video track export"), (FootageCaptureData != nullptr) ? *FootageCaptureData->GetName() : TEXT("No Footage Capture Data"));
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Export video track was set no video sequence was found in '%ls'. Skipping video track export", (FootageCaptureData != nullptr) ? *FootageCaptureData->GetName() : TEXT("No Footage Capture Data"));
 		}
 	}
 
@@ -1445,7 +1813,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to determine frame range for depth media track"));
+						UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to determine frame range for depth media track");
 					}
 				}
 
@@ -1488,12 +1856,12 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to add depth track in the exported Level Sequence '%s'"), *InExportSettings->AssetName);
+				UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to add depth track in the exported Level Sequence '%ls'", *InExportSettings->AssetName);
 			}
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Export depth track was set but no depth sequence was found in '%s' Capture Data. Skipping depth track export"), (FootageCaptureData != nullptr) ? *FootageCaptureData->GetName() : TEXT("No Footage Capture Data"));
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Export depth track was set but no depth sequence was found in '%ls' Capture Data. Skipping depth track export", (FootageCaptureData != nullptr) ? *FootageCaptureData->GetName() : TEXT("No Footage Capture Data"));
 		}
 	}
 
@@ -1529,18 +1897,18 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to determine frame range for audio track"));
+						UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to determine frame range for audio track");
 					}
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to add audio track in the exported Level Sequence '%s'"), *InExportSettings->AssetName);
+				UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to add audio track in the exported Level Sequence '%ls'", *InExportSettings->AssetName);
 			}
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to add audio track in the exported Level Sequence '%s'"), *InExportSettings->AssetName);
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to add audio track in the exported Level Sequence '%ls'", *InExportSettings->AssetName);
 		}
 	}
 
@@ -1592,12 +1960,24 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 		if (FootageCaptureData && TempFootageComponent)
 		{
 			// Calculate the field of view to set in the camera component based on the camera sensor size so we can fit the footage in the viewport when viewed through the camera
+			if (InExportSettings->bMatchCameraAspectRatioToOriginalFootage)
+			{
+				int32 CameraViewIndex = FootageCaptureData->CameraCalibrations[0]->GetCalibrationIndexByName(InPerformance->Camera);
+				const FCameraCalibration& DistortionVals = Calibrations[CameraViewIndex];
+
+				float ImageSizeY = DistortionVals.ImageSize.Y;
+				float ImageSizeX = DistortionVals.ImageSize.X;
+				float SensorHeight = CameraComponent->Filmback.SensorWidth * ImageSizeY / ImageSizeX;
+				CameraComponent->Filmback.SensorHeight = SensorHeight;
+			}
+
 			const FVector2D ViewportSize{ CameraComponent->Filmback.SensorWidth, CameraComponent->Filmback.SensorHeight };
 			float FieldOfView = 0.0f;
 			FBox2D ScreenRect;
 			FTransform Transform;
 			TempFootageComponent->GetFootageScreenRect(ViewportSize, FieldOfView, ScreenRect, Transform);
 			CameraComponent->SetFieldOfView(FieldOfView);
+
 		}
 		else
 		{
@@ -1610,6 +1990,17 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 
 		// Set the maximum aperture possible so everything is in focus
 		CameraComponent->SetCurrentAperture(CameraActor->GetCineCameraComponent()->LensSettings.MaxFStop);
+
+		// Shift the principal point on the camera component if applicable
+		FVector2D PrincipalPointNormalized{ 0.5f, 0.5f };
+		if (FootageCaptureData && !FootageCaptureData->CameraCalibrations.IsEmpty())
+		{
+			int32 CameraViewIndex = FootageCaptureData->CameraCalibrations[0]->GetCalibrationIndexByName(InPerformance->Camera);
+			const FCameraCalibration& DistortionVals = Calibrations[CameraViewIndex];
+			PrincipalPointNormalized = DistortionVals.PrincipalPoint / DistortionVals.ImageSize;
+			CameraComponent->Filmback.SensorHorizontalOffset = (0.5f - PrincipalPointNormalized.X) * CameraComponent->Filmback.SensorWidth;
+			CameraComponent->Filmback.SensorVerticalOffset = (PrincipalPointNormalized.Y - 0.5f) * CameraComponent->Filmback.SensorHeight; // OpenCV image Y axis is down
+		}
 
 
 		AddFloatTrackToBinding(NewMovieScene, CameraComponentGuid, "CurrentAperture", "CurrentAperture");
@@ -1636,11 +2027,11 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 			FLensDistortionState ManualDistortion;
  			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.K1);
  			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.K2);
- 			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.K3);
+ 			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.K3); // TODO should be K1 K2 P1 P2 K3
  			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.P1);
- 			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.P2);
+			ManualDistortion.DistortionInfo.Parameters.Add(DistortionVals.P2);
  
- 			ManualDistortion.ImageCenter.PrincipalPoint = DistortionVals.PrincipalPoint / DistortionVals.ImageSize;
+ 			ManualDistortion.ImageCenter.PrincipalPoint = PrincipalPointNormalized;
  			ManualDistortion.FocalLengthInfo.FxFy = DistortionVals.FocalLength / DistortionVals.ImageSize;
  
  			LensComponent->SetDistortionState(ManualDistortion);
@@ -1829,7 +2220,7 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(UMetaHumanPer
 
 	if (!RecordControlRig->SupportsEvent(BackwardsSolveEventName))
 	{
-		UE_LOG(LogMetaHumanPerformance, Warning, TEXT("ControlRig '%s' doesn't support the Backwards Solve event. No keys will be recorded."), *RecordControlRig->GetName());
+		UE_LOGF(LogMetaHumanPerformance, Warning, "ControlRig '%ls' doesn't support the Backwards Solve event. No keys will be recorded.", *RecordControlRig->GetName());
 		return;
 	}
 
@@ -1846,12 +2237,12 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(UMetaHumanPer
 		}
 		else
 		{
-			USkeletalMesh* PreviewSkelMesh = InPerformance->GetVisualizationMesh();
+			USkeletalMesh* PreviewSkelMesh = InPerformance->GetHeadMesh();
 			FTransform HeadBoneInitialTransform;
 
 			if (!PreviewSkelMesh)
 			{
-				UE_LOG(LogMetaHumanPerformance, Error, TEXT("Could not find Skeleton. Head Movement export will be disabled."));
+				UE_LOGF(LogMetaHumanPerformance, Error, "Could not find Skeleton. Head Movement export will be disabled.");
 			}
 			else if (GetBoneGlobalTransform(PreviewSkelMesh->GetSkeleton(), HeadBoneName, HeadBoneInitialTransform))
 			{
@@ -1869,7 +2260,7 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(UMetaHumanPer
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Error, TEXT("Could not find head bone in Skeleton '%s'. Head Movement export will be disabled."), *PreviewSkelMesh->GetSkeleton()->GetName());
+				UE_LOGF(LogMetaHumanPerformance, Error, "Could not find head bone in Skeleton '%ls'. Head Movement export will be disabled.", *PreviewSkelMesh->GetSkeleton()->GetName());
 			}
 		}
 	}
@@ -1912,8 +2303,39 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(UMetaHumanPer
 		}
 	}
 
+	const TArray<FRigElementKey> BoneKeys = RigHierarchy->GetBoneKeys();
+	for (const FRigElementKey& Bone : BoneKeys)
+	{
+		if (const FTransform* Value = AnimationFrame.BodyAnimationData.Find(Bone.Name.ToString()))
+		{
+			RigHierarchy->SetLocalTransform(Bone, *Value);
+		}
+	}
+
 	// Use ControlRig evaluation mechanism to compute the backwards solve and obtain the values
 	// for the face board control curves
+
+	// Flush any stale dirty flags before each Execute call.
+	// After the previous frame's BackwardsSolve, some elements can be left with CurrentGlobal dirty.
+	// ResetPoseToInitial (called inside Execute's initialization path) then copies that dirty Initial
+	// state verbatim to Current. If the rig subsequently marks CurrentLocal dirty on the same element
+	// via PropagateDirtyFlags or SetGlobalTransform, both Local and Global end up dirty simultaneously,
+	// which violates the hierarchy invariant and fires the ensure in MarkDirty / GetTransform.
+	// Touching all transform types here forces the lazy evaluation to resolve every dirty element,
+	// leaving the hierarchy in a clean and consistent state before the next Execute.
+#if WITH_EDITOR
+	{
+		URigHierarchy* RigHierarchyToFlush = RecordControlRig->GetHierarchy();
+		const int32 NumElements = RigHierarchyToFlush->Num();
+		for (int32 ElementIdx = 0; ElementIdx < NumElements; ++ElementIdx)
+		{
+			RigHierarchyToFlush->GetLocalTransformByIndex(ElementIdx, /*bInitial=*/false);
+			RigHierarchyToFlush->GetLocalTransformByIndex(ElementIdx, /*bInitial=*/true);
+			RigHierarchyToFlush->GetGlobalTransformByIndex(ElementIdx, /*bInitial=*/false);
+			RigHierarchyToFlush->GetGlobalTransformByIndex(ElementIdx, /*bInitial=*/true);
+		}
+	}
+#endif
 
 	// TODO: The name "Backwards Solve" is part of the ControlRig private class FRigUnit_InverseExecution
 	// There is no way to use the class here so using the name as temporary hack for now
@@ -1988,7 +2410,7 @@ void UMetaHumanPerformanceExportUtils::SetHeadControlSwitchEnabled(class UMovieS
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Error, TEXT("Could not find switch for head control '%s' for Control Rig '%s'"), *UMetaHumanPerformanceControlRigComponent::HeadIKSwitchControlName.ToString(), *InControlRigTrack->GetControlRig()->GetName());
+				UE_LOGF(LogMetaHumanPerformance, Error, "Could not find switch for head control '%ls' for Control Rig '%ls'", *UMetaHumanPerformanceControlRigComponent::HeadIKSwitchControlName.ToString(), *InControlRigTrack->GetControlRig()->GetName());
 			}
 		}
 	}
@@ -2074,7 +2496,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to determine frame range for soundwave asset. Timecode information will be incorrect."));
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to determine frame range for soundwave asset. Timecode information will be incorrect.");
 				}
 			}
 		}
@@ -2092,7 +2514,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to determine frame range for the image sequence. Timecode information will be incorrect."));
+				UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to determine frame range for the image sequence. Timecode information will be incorrect.");
 			}
 		}
 
@@ -2102,7 +2524,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 		FTransform HeadBoneInitialTransform;
 		if (!GetBoneGlobalTransform(AnimSequence->GetSkeleton(), HeadBoneName, HeadBoneInitialTransform))
 		{
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("Could not find head bone in Skeleton '%s'. Head Movement export will be disabled."), *AnimSequence->GetSkeleton()->GetName());
+			UE_LOGF(LogMetaHumanPerformance, Error, "Could not find head bone in Skeleton '%ls'. Head Movement export will be disabled.", *AnimSequence->GetSkeleton()->GetName());
 			InExportSettings->bEnableHeadMovement = false;
 		}
 
@@ -2129,8 +2551,6 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 		TSet<FString> AddedCurves;
 		for (int32 FrameIndex = ExportFrameRange.GetLowerBoundValue().Value; FrameIndex < ExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex, ++TimecodeFrame)
 		{
-			const ERichCurveInterpMode CurveInterpolation = InPerformance->GetExcludedFrame(FrameIndex + 1) == EFrameRangeType::None ? InExportSettings->CurveInterpolation.GetValue() : ERichCurveInterpMode::RCIM_Linear;
-
 			RecordAnimationTask.EnterProgressFrame();
 
 			const float FrameTime = (FrameIndex - ExportFrameRange.GetLowerBoundValue().Value) / FrameRate.AsDecimal();
@@ -2143,35 +2563,44 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 			AnimationController.SetAttributeKey(TimecodeAttributeIdentifiers[3], FrameTime, &Timecode.Frames, IntScriptStruct, bShouldTransact);
 			AnimationController.SetAttributeKey(TimecodeAttributeIdentifiers[4], FrameTime, &TimecodeRateDecimal, FloatScriptStruct, bShouldTransact);
 
+			if (!InExportSettings->bExportFace)
+			{
+				continue;
+			}
+
 			FFrameAnimationData FrameAnimData = InPerformance->AnimationData[FrameIndex - InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value];
-			if (!FrameAnimData.ContainsData())
+			if (!FrameAnimData.ContainsData(EFrameAnimationDataType::Face))
 			{
 				continue;
 			}
 
 			if (!ApplyNeutralPoseCalibration(InPerformance, FrameIndex, FrameAnimData))
 			{
+				AnimationController.CloseBracket(bShouldTransact);
+
 				return false;
 			}
 
+			const ERichCurveInterpMode CurveInterpolation = InPerformance->GetExcludedFrame(FrameIndex + 1) == EFrameRangeType::None ? InExportSettings->CurveInterpolation.GetValue() : ERichCurveInterpMode::RCIM_Linear;
+
 			for (const TPair<FString, float>& Sample : FrameAnimData.AnimationData)
 			{
-				FName SampleCurveName{ Sample.Key };
+				FName SampleCurveName { Sample.Key };
 
-				const FAnimationCurveIdentifier CurveId{ SampleCurveName, ERawCurveTrackTypes::RCT_Float };
+				const FAnimationCurveIdentifier CurveId { SampleCurveName, ERawCurveTrackTypes::RCT_Float };
 
 				if (!AddedCurves.Contains(Sample.Key))
 				{
 					if (!AnimationController.AddCurve(CurveId, AACF_Editable, bShouldTransact))
 					{
-						UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to add animation curve '%s' into '%s'"), *Sample.Key, *AnimSequence->GetName());
+						UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to add animation curve '%ls' into '%ls'", *Sample.Key, *AnimSequence->GetName());
 						continue;
 					}
 
 					AddedCurves.Add(Sample.Key);
 				}
 
-				AnimationCurveKeys.FindOrAdd(CurveId).Add(FRichCurveKey{ FrameTime, Sample.Value, 0, 0, CurveInterpolation });
+				AnimationCurveKeys.FindOrAdd(CurveId).Add(FRichCurveKey { FrameTime, Sample.Value, 0, 0, CurveInterpolation });
 			}
 
 			// Always export the head movement curves but disable the switch that triggers the movement if the user request to do so
@@ -2208,13 +2637,13 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 			const bool bHasHeadLocationZCurve = SkeletonCurveNames.Contains(HeadTranslationZCurveName);
 			const bool bHasHeadIKControlSwitchCurve = SkeletonCurveNames.Contains(HeadIKCurveSwitchName);
 
-			const FAnimationCurveIdentifier HeadYawCurveId{ HeadYawCurveName, ERawCurveTrackTypes::RCT_Float };
-			const FAnimationCurveIdentifier HeadPitchCurveId{ HeadPitchCurveName, ERawCurveTrackTypes::RCT_Float };
-			const FAnimationCurveIdentifier HeadRollCurveId{ HeadRollCurveName, ERawCurveTrackTypes::RCT_Float };
-			const FAnimationCurveIdentifier HeadLocationXCurveId{ HeadTranslationXCurveName, ERawCurveTrackTypes::RCT_Float };
-			const FAnimationCurveIdentifier HeadLocationYCurveId{ HeadTranslationYCurveName, ERawCurveTrackTypes::RCT_Float };
-			const FAnimationCurveIdentifier HeadLocationZCurveId{ HeadTranslationZCurveName, ERawCurveTrackTypes::RCT_Float };
-			const FAnimationCurveIdentifier HeadIKControlCurveId{ HeadIKCurveSwitchName, ERawCurveTrackTypes::RCT_Float };
+			const FAnimationCurveIdentifier HeadYawCurveId { HeadYawCurveName, ERawCurveTrackTypes::RCT_Float };
+			const FAnimationCurveIdentifier HeadPitchCurveId { HeadPitchCurveName, ERawCurveTrackTypes::RCT_Float };
+			const FAnimationCurveIdentifier HeadRollCurveId { HeadRollCurveName, ERawCurveTrackTypes::RCT_Float };
+			const FAnimationCurveIdentifier HeadLocationXCurveId { HeadTranslationXCurveName, ERawCurveTrackTypes::RCT_Float };
+			const FAnimationCurveIdentifier HeadLocationYCurveId { HeadTranslationYCurveName, ERawCurveTrackTypes::RCT_Float };
+			const FAnimationCurveIdentifier HeadLocationZCurveId { HeadTranslationZCurveName, ERawCurveTrackTypes::RCT_Float };
+			const FAnimationCurveIdentifier HeadIKControlCurveId { HeadIKCurveSwitchName, ERawCurveTrackTypes::RCT_Float };
 
 			if (!AddedCurves.Contains(HeadYawCurveName.ToString()) && bHasHeadYawCurve)
 			{
@@ -2282,6 +2711,143 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 		AnimationController.RemoveAllBoneTracks(bShouldTransact);
 		// Add the root bone track back to avoid timecode attributes to be ignored
 		AnimationController.AddBoneCurve(RootBoneName, bShouldTransact);
+		
+		// Body anim
+		if (InExportSettings->bExportBody)
+		{
+			// Determine which skeleton provides the reference pose for gap filling.
+			// The AnimSequence is bound to the target skeleton — we need the same skeleton's ref pose.
+			USkeleton* BodySkeleton = nullptr;
+			if (InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton)
+			{
+				if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(InExportSettings->TargetSkeletonOrSkeletalMesh))
+				{
+					BodySkeleton = SkelMesh->GetSkeleton();
+				}
+				else if (USkeleton* Skeleton = Cast<USkeleton>(InExportSettings->TargetSkeletonOrSkeletalMesh))
+				{
+					BodySkeleton = Skeleton;
+				}
+			}
+			else if (InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::Raw)
+			{
+				BodySkeleton = InExportSettings->SMPLSourceSkeletalMesh ? InExportSettings->SMPLSourceSkeletalMesh->GetSkeleton() : nullptr;
+			}
+			else
+			{
+				BodySkeleton = InExportSettings->SourceSkeletalMesh ? InExportSettings->SourceSkeletalMesh->GetSkeleton() : nullptr;
+			}
+
+			// Build reference pose map (bone name -> local transform) for gap filling
+			TMap<FString, FTransform> RefPoseMap;
+			if (BodySkeleton)
+			{
+				const FReferenceSkeleton& RefSkeleton = BodySkeleton->GetReferenceSkeleton();
+				const TArray<FTransform>& RefPoses = BodySkeleton->GetRefLocalPoses();
+				for (int32 BoneIdx = 0; BoneIdx < RefSkeleton.GetNum(); ++BoneIdx)
+				{
+					RefPoseMap.Add(RefSkeleton.GetBoneName(BoneIdx).ToString(), RefPoses[BoneIdx]);
+				}
+			}
+
+			if (RefPoseMap.IsEmpty())
+			{
+				UE_LOGF(LogMetaHumanPerformance, Error, "Cannot export body animation: failed to build reference pose (skeleton is null or has no bones).");
+				AnimationController.CloseBracket(bShouldTransact);
+				return false;
+			}
+
+			const bool bUseRefPoseForUnsolved = (InExportSettings->BodyUnsolvedBehavior == EBodyUnsolvedFrameBehavior::NeutralPose);
+
+			TMap<FString, TArray<FTransform>> BoneTransform;
+			TArray<bool> SolvedFlags;
+
+			if (InExportSettings->SourceSkeletalMesh && 
+				InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton)
+			{
+				USkeletalMesh* TargetBodyMesh = Cast<USkeletalMesh>(InExportSettings->TargetSkeletonOrSkeletalMesh);
+
+				FMetaHumanBodyAnimRetargeter Retargeter;
+
+				if (InExportSettings->BodyRetargeter && TargetBodyMesh &&
+					Retargeter.Initialize(InExportSettings->SourceSkeletalMesh, TargetBodyMesh, InExportSettings->BodyRetargeter))
+				{
+					TMap<FString, FTransform> RetargetedFrame;
+					const float RetargetDeltaTime = static_cast<float>(1.0 / FrameRate.AsDecimal());
+
+					BoneTransform = CollectBodyFrames(InPerformance, ExportFrameRange, RefPoseMap, bUseRefPoseForUnsolved,
+						[&Retargeter, &RetargetedFrame, RetargetDeltaTime](const FFrameAnimationData& FrameAnimData) -> const TMap<FString, FTransform>*
+						{
+							if (FrameAnimData.RawBodyAnimationSMPLXShape.IsEmpty())
+							{
+								return nullptr;
+							}
+							RetargetedFrame.Reset();
+							Retargeter.RetargetFrame(FrameAnimData.BodyAnimationData, RetargetedFrame, RetargetDeltaTime);
+							return &RetargetedFrame;
+						}, SolvedFlags);
+				}
+				else
+				{
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Body retargeter failed to initialize.");
+					AnimationController.CloseBracket(bShouldTransact);
+
+					return false;
+				}
+			}
+			else if (InExportSettings->SourceSkeletalMesh && 
+					 InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::PerformerSkeleton)
+			{
+				BoneTransform = CollectBodyFrames(InPerformance, ExportFrameRange, RefPoseMap, bUseRefPoseForUnsolved,
+					[](const FFrameAnimationData& FrameAnimData) -> const TMap<FString, FTransform>*
+					{
+						return !FrameAnimData.RawBodyAnimationSMPLXShape.IsEmpty() ? &FrameAnimData.BodyAnimationData : nullptr;
+					}, SolvedFlags);
+			}
+			else if (InExportSettings->SMPLSourceSkeletalMesh &&
+					 InExportSettings->ExportSkeleton == EPerformanceExportSkeleton::Raw)
+			{
+				BoneTransform = CollectBodyFrames(InPerformance, ExportFrameRange, RefPoseMap, bUseRefPoseForUnsolved,
+					[](const FFrameAnimationData& FrameAnimData) -> const TMap<FString, FTransform>*
+					{
+						return !FrameAnimData.RawBodyAnimationSMPLXShape.IsEmpty() ? &FrameAnimData.RawBodyAnimationSMPLXData : nullptr;
+					}, SolvedFlags);
+			}
+
+			// Write bone tracks (quaternion-safe, no gimbal lock)
+			for (const TPair<FString, TArray<FTransform>>& BoneTransformPair : BoneTransform)
+			{
+				TArray<FVector3f> Position;
+				TArray<FQuat4f> Rotation;
+				TArray<FVector3f> Scale;
+
+				for (const FTransform& Transform : BoneTransformPair.Value)
+				{
+					Position.Add(FVector3f(Transform.GetLocation()));
+					Rotation.Add(FQuat4f(Transform.GetRotation()));
+					Scale.Add(FVector3f::OneVector);
+				}
+
+				AnimationController.AddBoneCurve(FName(BoneTransformPair.Key), bShouldTransact);
+				AnimationController.SetBoneTrackKeys(FName(BoneTransformPair.Key), Position, Rotation, Scale, bShouldTransact);
+			}
+			// Write BodyFrameSolved metadata curve 1.0 for solved, 0.0 for filled
+			{
+				const FName SolvedCurveName(TEXT("BodyFrameSolved"));
+				const FAnimationCurveIdentifier SolvedCurveId(SolvedCurveName, ERawCurveTrackTypes::RCT_Float);
+				AnimationController.AddCurve(SolvedCurveId, AACF_Metadata, bShouldTransact);
+
+				TArray<FRichCurveKey> SolvedKeys;
+				SolvedKeys.Reserve(SolvedFlags.Num());
+				for (int32 Idx = 0; Idx < SolvedFlags.Num(); ++Idx)
+				{
+					const float Time = static_cast<float>(Idx) / FrameRate.AsDecimal();
+					SolvedKeys.Emplace(Time, SolvedFlags[Idx] ? 1.0f : 0.0f, 0.f, 0.f, ERichCurveInterpMode::RCIM_Constant);
+				}
+
+				AnimationController.SetCurveKeys(SolvedCurveId, SolvedKeys, bShouldTransact);
+			}
+		}
 
 		// Add metadata tags to enable animation to be played on Fortnite characters
 		if (InExportSettings->bFortniteCompatibility)
@@ -2294,7 +2860,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 			}
 		}
 
-		if (InExportSettings->bRemoveRedundantKeys)
+		if (InExportSettings->bRemoveRedundantCurveKeys)
 		{
 			if (const IAnimationDataModel* DataModel = AnimSequence->GetDataModel())
 			{
@@ -2314,6 +2880,13 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 		// Updates the AnimationSequence asset with new information from the controller
 		AnimationController.NotifyPopulated();
 		AnimationController.CloseBracket(bShouldTransact);
+
+		if (InExportSettings->bExportBody)
+		{
+			USkeletalMesh* TargetBodyMesh = Cast<USkeletalMesh>(InExportSettings->TargetSkeletonOrSkeletalMesh);
+			AnimSequence->RetargetSource = NAME_None;
+			AnimSequence->SetRetargetSourceAsset(TargetBodyMesh);
+		}
 
 		AnimSequence->MarkPackageDirty();
 
@@ -2360,6 +2933,79 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 	}
 
 	return false;
+}
+
+void UMetaHumanPerformanceExportUtils::PromptBodyCompatibilitySkeleton(USkeleton* InBodySkeleton)
+{
+	USkeleton* MetaHumanBaseSkeleton = FindMetaHumanBaseSkeleton();
+	if (!MetaHumanBaseSkeleton)
+	{
+		return;
+	}
+
+	if (MetaHumanBaseSkeleton == InBodySkeleton)
+	{
+		return;
+	}
+
+	const FSoftObjectPath ExportedPath = FSoftObjectPath(InBodySkeleton);
+
+	const bool bAlreadyCompatible = MetaHumanBaseSkeleton->GetCompatibleSkeletons().ContainsByPredicate(
+		[&ExportedPath](const TSoftObjectPtr<USkeleton>& Entry)
+		{
+			return Entry.ToSoftObjectPath() == ExportedPath;
+		});
+
+	if (bAlreadyCompatible)
+	{
+		return;
+	}
+
+	const FText DialogText =
+		FText::Format(LOCTEXT("AddMetaHumanCompatibilityMessage",
+							  "A MetaHuman base skeleton was detected in this project in '{0}'.\n\n"
+							  "Would you like to register the exported skeleton as compatible with it, "
+							  "so the resulting animation can be played on MetaHuman characters?"), FText::FromString(FSoftObjectPath(MetaHumanBaseSkeleton).ToString()));
+
+	FSuppressableWarningDialog::FSetupInfo Info(
+		DialogText,
+		LOCTEXT("AddMetaHumanCompatibilityTitle", "Add MetaHuman Skeleton Compatibility?"),
+		TEXT("SuppressAddMetaHumanCompatibility"));
+
+	Info.ConfirmText = LOCTEXT("AddCompat_Yes", "Yes, add compatibility");
+	Info.CancelText = LOCTEXT("AddCompat_No", "No");
+	Info.CheckBoxText = LOCTEXT("AddCompat_Suppress", "Don't ask again");
+	Info.DialogMode = FSuppressableWarningDialog::EMode::PersistUserResponse;
+	Info.WrapMessageAt = 0.0f; // Avoid text wrapping
+
+	FSuppressableWarningDialog Dialog { Info };
+	const FSuppressableWarningDialog::EResult Result = Dialog.ShowModal();
+
+	const bool bAddCompatibility =
+		(Result == FSuppressableWarningDialog::Confirm);
+
+	if (bAddCompatibility)
+	{
+		ISkeletonEditorModule& SkeletonEditorModule =
+			FModuleManager::LoadModuleChecked<ISkeletonEditorModule>("SkeletonEditor");
+
+		TSharedRef<IEditableSkeleton> EditableSkeleton =
+			SkeletonEditorModule.CreateEditableSkeleton(MetaHumanBaseSkeleton);
+
+		EditableSkeleton->AddCompatibleSkeleton(InBodySkeleton);
+
+		UEditorAssetLibrary::SaveLoadedAsset(MetaHumanBaseSkeleton);
+	}
+}
+
+bool UMetaHumanPerformanceExportUtils::CanExportFaceAnimation(const class UMetaHumanPerformance* InPerformance)
+{
+	return InPerformance->ContainsAnimationDataType(EFrameAnimationDataType::Face);
+}
+
+bool UMetaHumanPerformanceExportUtils::CanExportBodyAnimation(const class UMetaHumanPerformance* InPerformance)
+{
+	return InPerformance->ContainsAnimationDataType(EFrameAnimationDataType::Body);
 }
 
 bool UMetaHumanPerformanceExportUtils::CanExportHeadMovement(const class UMetaHumanPerformance* InPerformance)
@@ -2434,7 +3080,7 @@ bool UMetaHumanPerformanceExportUtils::ApplyNeutralPoseCalibration(const UMetaHu
 		const FFrameAnimationData& NeutralAnimationFrame = InPerformance->AnimationData[InPerformance->NeutralPoseCalibrationFrame - InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value];
 		if (!NeutralAnimationFrame.Pose.IsValid())
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Neutral pose calibration frame %i is not a solved frame"), InPerformance->NeutralPoseCalibrationFrame);
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Neutral pose calibration frame %i is not a solved frame", InPerformance->NeutralPoseCalibrationFrame);
 			return false;
 		}
 
@@ -2447,7 +3093,7 @@ bool UMetaHumanPerformanceExportUtils::ApplyNeutralPoseCalibration(const UMetaHu
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Neutral pose calibration curve '%s' not found in neutral pose calibration frame %i"), *Curve.ToString(), InPerformance->NeutralPoseCalibrationFrame);
+				UE_LOGF(LogMetaHumanPerformance, Warning, "Neutral pose calibration curve '%ls' not found in neutral pose calibration frame %i", *Curve.ToString(), InPerformance->NeutralPoseCalibrationFrame);
 				return false;
 			}
 		}
@@ -2463,14 +3109,14 @@ bool UMetaHumanPerformanceExportUtils::ApplyNeutralPoseCalibration(const UMetaHu
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Neutral pose calibration curve '%s' not found in frame %i"), *Curve.ToString(), InFrameNumber);
+				UE_LOGF(LogMetaHumanPerformance, Warning, "Neutral pose calibration curve '%ls' not found in frame %i", *Curve.ToString(), InFrameNumber);
 				return false;
 			}
 		}
 
 		if (!NeutralPoseCalibration.ProcessFrame(InPerformance->NeutralPoseCalibrationCurves, AnimationValues))
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Neutral pose calibration failed for frame %i"), InFrameNumber);
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Neutral pose calibration failed for frame %i", InFrameNumber);
 			return false;
 		}
 

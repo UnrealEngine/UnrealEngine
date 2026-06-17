@@ -3,14 +3,15 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeVariation.h"
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
-#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeVariation)
 
 class UCustomizableObjectNodeRemapPins;
+class UCustomizableObjectNodeRemapPinsByName;
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -33,9 +34,7 @@ void UCustomizableObjectNodeVariation::AllocateDefaultPins(UCustomizableObjectNo
 	const bool bIsInputPinArray = IsInputPinArray();
 
 	{
-		const FName PinName = FName(UEdGraphSchema_CustomizableObject::GetPinCategoryName(GetCategory()).ToString());
-		UEdGraphPin* Pin = CustomCreatePin(EGPD_Output, Category, PinName);
-		Pin->PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetCategory());
+		CustomCreatePin(EGPD_Output, Category);
 	}
 	
 	VariationsPins.SetNum(VariationsData.Num());
@@ -44,21 +43,26 @@ void UCustomizableObjectNodeVariation::AllocateDefaultPins(UCustomizableObjectNo
 	for (int32 VariationIndex = VariationsData.Num() - 1; VariationIndex >= 0; --VariationIndex)
 	{
 		const FName PinName = FName(FString::Printf( TEXT("Variation %d"), VariationIndex));
-		UEdGraphPin* VariationPin = CustomCreatePin(EGPD_Input, Category, PinName, bIsInputPinArray);
-
-		FString TagName = GetTagDisplayName(VariationsData[VariationIndex].Tag);
-		VariationPin->PinFriendlyName = FText::Format(LOCTEXT("Variation_Pin_FriendlyName", "Variation {0} [{1}]"), VariationIndex, FText::FromString(TagName));
+		UEdGraphPin* VariationPin = CustomCreatePin(EGPD_Input, Category, PinName, FText::FromName(PinName));
+		if (bIsInputPinArray)
+		{
+			VariationPin->PinType.ContainerType = EPinContainerType::Array;
+		}
 		
 		VariationsPins[VariationIndex] = VariationPin;
 
-		FText VariationTagSufix = LOCTEXT("TagSufix", " - Tag");
-		const FName TagPinName = FName(PinName.ToString() + VariationTagSufix.ToString());
-		UEdGraphPin* VariationTagPin = CustomCreatePin(EGPD_Input, Schema->PC_String, TagPinName);
+		const FText VariationTagSuffix = LOCTEXT("TagSuffix", " - Tag");
+		const FName TagPinName = FName(PinName.ToString() + VariationTagSuffix.ToString());
+		UEdGraphPin* VariationTagPin = CustomCreatePin(EGPD_Input, Schema->PC_String, TagPinName, FText::FromName(TagPinName));
 
 		VariationTagPins[VariationIndex] = VariationTagPin;
 	}
 
-	CustomCreatePin(EGPD_Input, Category, FName(TEXT("Default")), bIsInputPinArray);
+	UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, Category, TEXT("Default"), LOCTEXT("Default", "Default"));
+	if (bIsInputPinArray)
+	{
+		Pin->PinType.ContainerType = EPinContainerType::Array;
+	}
 }
 
 
@@ -88,8 +92,11 @@ void UCustomizableObjectNodeVariation::SetPinEditableName(const UEdGraphPin& Pin
 	{
 		if (VariationTagPin(VariationIndex) == &Pin && VariationsData.IsValidIndex(VariationIndex))
 		{
-			VariationsData[VariationIndex].Tag = InValue.ToString();
+			FScopedTransaction LocalTransaction(LOCTEXT("UCustomizableObjectNodeVariation_SetVariationTagPinEditableNameTransaction", "Change Variation Tag PinName"));
+			Modify();
 
+			VariationsData[VariationIndex].Tag = InValue.ToString();
+			PinEditableNameChangedDelegate.Broadcast(Pin, InValue);
 			break;
 		}
 	}
@@ -120,9 +127,7 @@ FString UCustomizableObjectNodeVariation::GetVariationTag(int32 Index, TArray<co
 	{
 		if (const UEdGraphPin* ConnectedStringPin = FollowInputPin(*TagPin))
 		{
-			const UEdGraphPin* SourceStringPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedStringPin, MacroContext);
-
-			if (SourceStringPin)
+			if (const UEdGraphPin* SourceStringPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedStringPin, MacroContext))
 			{
 				if (const UCustomizableObjectNodeStaticString* StringNode = Cast<UCustomizableObjectNodeStaticString>(SourceStringPin->GetOwningNode()))
 				{
@@ -186,11 +191,6 @@ void UCustomizableObjectNodeVariation::BackwardsCompatibleFixup(int32 Customizab
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 	
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::NodeVariationSerializationIssue)
-	{
-		ReconstructNode();
-	}
-
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacrosNewVersion)
 	{
 		if (VariationTagPins.IsEmpty())
@@ -200,15 +200,61 @@ void UCustomizableObjectNodeVariation::BackwardsCompatibleFixup(int32 Customizab
 			for (int32 VariationIndex = VariationsData.Num() - 1; VariationIndex >= 0; --VariationIndex)
 			{
 				const FName PinName = FName(FString::Printf(TEXT("Variation %d"), VariationIndex));
-				FText VariationTagSufix = LOCTEXT("TagSufix", " - Tag");
-				const FName TagPinName = FName(PinName.ToString() + VariationTagSufix.ToString());
-				UEdGraphPin* VariationTagPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TagPinName);
+				FText VariationTagSuffix = LOCTEXT("TagSuffix", " - Tag");
+				const FName TagPinName = FName(PinName.ToString() + VariationTagSuffix.ToString());
+				UEdGraphPin* VariationTagPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TagPinName, FText::FromName(TagPinName));
 				VariationTagPins[VariationIndex] = VariationTagPin;
 			}
 		}
 	}
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::WrongVariationNodeInputOrderAfterSerializationFix)
+	{
+		UCustomizableObjectNodeRemapPinsByName* Remapper =  NewObject<UCustomizableObjectNodeRemapPinsByName>();
 
-	// TODO(Max UE-268615): Remove the tag name from the variation pins since now there is a pin with a textbox for it.
+		FixupReconstructPins(Remapper, [](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins* Action)
+		{
+			// Code extracted from AllocateDefaultPins
+				
+			UCustomizableObjectNodeVariation* CastedNode = Cast<UCustomizableObjectNodeVariation>(Node);
+			check(CastedNode)
+			
+			const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
+
+			const FName Category = CastedNode->GetCategory();
+			const bool bIsInputPinArray = CastedNode->IsInputPinArray();
+
+			{
+				CastedNode->CustomCreatePin(EGPD_Output, Category);
+			}
+			
+			CastedNode->VariationsPins.SetNum(CastedNode->VariationsData.Num());
+			CastedNode->VariationTagPins.SetNum(CastedNode->VariationsData.Num());
+
+			for (int32 VariationIndex = CastedNode->VariationsData.Num() - 1; VariationIndex >= 0; --VariationIndex)
+			{
+				const FName PinName = FName(FString::Printf( TEXT("Variation %d"), VariationIndex));
+				UEdGraphPin* VariationPin = CastedNode->CustomCreatePin(EGPD_Input, Category, PinName, FText::FromName(PinName));
+				if (bIsInputPinArray)
+				{
+					VariationPin->PinType.ContainerType = EPinContainerType::Array;
+				}
+				
+				CastedNode->VariationsPins[VariationIndex] = VariationPin;
+
+				const FText VariationTagSuffix = LOCTEXT("TagSuffix", " - Tag");
+				const FName TagPinName = FName(PinName.ToString() + VariationTagSuffix.ToString());
+				UEdGraphPin* VariationTagPin = CastedNode->CustomCreatePin(EGPD_Input, Schema->PC_String, TagPinName, FText::FromName(TagPinName));
+
+				CastedNode->VariationTagPins[VariationIndex] = VariationTagPin;
+			}
+
+			UEdGraphPin* Pin = CastedNode->CustomCreatePin(EGPD_Input, Category, TEXT("Default"), LOCTEXT("Default", "Default"));
+			if (bIsInputPinArray)
+			{
+				Pin->PinType.ContainerType = EPinContainerType::Array;
+			}
+		});
+	}
 }
 
 

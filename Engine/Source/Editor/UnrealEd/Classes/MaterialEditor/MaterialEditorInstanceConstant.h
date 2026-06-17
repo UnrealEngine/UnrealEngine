@@ -336,6 +336,14 @@ private:
 	UPROPERTY(EditAnywhere, Category = MaterialEditorInstanceConstant)
 	uint32 bOverrideSpecularProfile : 1;
 
+	/** Toon profile */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Material, meta = (DisplayName = "Toon Profile"))
+	TObjectPtr<class UToonProfile> ToonProfile;
+
+	/** Defines if ToonProfile from this instance is used or it uses the parent one. */
+	UPROPERTY(EditAnywhere, Category = MaterialEditorInstanceConstant)
+	uint32 bOverrideToonProfile : 1;
+
 	UPROPERTY()
 	uint32 bOverrideBaseProperties_DEPRECATED : 1;
 
@@ -345,6 +353,10 @@ private:
 	UPROPERTY(transient, duplicatetransient)
 	uint32 bIsFunctionInstanceDirty : 1;
 	
+	/** Defines if PhysMaterial from this instance is used or if the parent one is used. */
+	UPROPERTY(EditAnywhere, Category=MaterialEditorInstanceConstant)
+	uint32 bOverridePhysMaterial : 1;
+	
 	UPROPERTY(EditAnywhere, Category=MaterialOverrides)
 	FMaterialInstanceBasePropertyOverrides BasePropertyOverrides;
 
@@ -353,6 +365,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<class UMaterialFunctionInstance> SourceFunction;	
+
+	UPROPERTY()
+	TObjectPtr<class UMaterialInstanceConstant> PreviewInstance;
 
 	UPROPERTY(transient, duplicatetransient)
 	TArray<FMaterialParameterInfo> VisibleExpressions;
@@ -374,7 +389,7 @@ private:
 	TObjectPtr<UMaterialInterface> NaniteOverrideMaterial;
 
 	/** Array of enumeration objects for use by scalar parameter enumeration indices. */
-	UPROPERTY(EditAnywhere, Category = MaterialEditorInstanceConstant, meta = (DisplayThumbnail = "false", AllowedClasses = "/Script/CoreUObject.Enum, /Script/Engine.MaterialEnumerationProvider"))
+	UPROPERTY(EditAnywhere, Category = MaterialEditorInstanceConstant, AdvancedDisplay, meta = (DisplayThumbnail = "false", AllowedClasses = "/Script/CoreUObject.Enum, /Script/Engine.MaterialEnumerationProvider"))
 	TArray<TSoftObjectPtr<UObject>> EnumerationObjects;
 
 #if WITH_EDITOR

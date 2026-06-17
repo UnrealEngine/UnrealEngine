@@ -12,6 +12,7 @@
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "WorldPartition/HLOD/HLODActorDesc.h"
+#include "WorldPartition/HLOD/HLODCreationFilter.h"
 #include "WorldPartition/HLOD/HLODModifier.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilities.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilitiesModule.h"
@@ -23,8 +24,10 @@
 #if WITH_EDITOR
 #include "EditorLevelUtils.h"
 #include "EditorWorldUtils.h"
+#include "EngineUtils.h"
 #endif
 
+#include "UObject/GCObjectScopeGuard.h"
 #include "UObject/SavePackage.h"
 #include "HAL/PlatformFileManager.h"
 
@@ -104,8 +107,23 @@ namespace PrivateUtils
 			SaveArgs.TopLevelFlags = RF_Standalone;
 			if (!UPackage::SavePackage(Package, nullptr, *PackageFileName, SaveArgs))
 			{
-				UE_LOG(LogWorldPartition, Error, TEXT("Error saving package %s."), *Package->GetName());
+				UE_LOGF(LogWorldPartition, Error, "Error saving package %ls.", *Package->GetName());
 				check(0);
+			}
+		}
+	}
+
+	static void SavePackages(const TArray<UPackage*>& Packages, ISourceControlHelper* SourceControlHelper)
+	{
+		if (SourceControlHelper)
+		{
+			SourceControlHelper->Save(Packages);
+		}
+		else
+		{
+			for (UPackage* Package : Packages)
+			{
+				SavePackage(Package, SourceControlHelper);
 			}
 		}
 	}
@@ -125,6 +143,29 @@ namespace PrivateUtils
 		}
 	}
 
+	static void DeletePackages(const TArray<FString>& PackageNames, ISourceControlHelper* SourceControlHelper)
+	{
+		TArray<FString> PackagesFullPaths;
+
+		Algo::Transform(PackageNames, PackagesFullPaths, [](const FString& PackageName)
+		{
+			FPackagePath PackagePath = FPackagePath::FromPackageNameChecked(PackageName);
+			return PackagePath.GetLocalFullPath();
+		});
+
+		if (SourceControlHelper)
+		{
+			SourceControlHelper->Delete(PackagesFullPaths);
+		}
+		else
+		{
+			for (const FString& PackageFullPath : PackagesFullPaths)
+			{
+				FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*PackageFullPath);
+			}
+		}
+	}
+
 	static void DeletePackage(UPackage* Package, ISourceControlHelper* SourceControlHelper)
 	{
 		if (SourceControlHelper)
@@ -134,6 +175,21 @@ namespace PrivateUtils
 		else
 		{
 			DeletePackage(Package->GetName(), SourceControlHelper);
+		}
+	}
+
+	static void DeletePackages(const TArray<UPackage*>& Packages, ISourceControlHelper* SourceControlHelper)
+	{
+		if (SourceControlHelper)
+		{
+			SourceControlHelper->Delete(Packages);
+		}
+		else
+		{
+			for (UPackage* Package : Packages)
+			{
+				DeletePackage(Package, SourceControlHelper);
+			}
 		}
 	}
 
@@ -148,6 +204,45 @@ namespace PrivateUtils
 		{
 			DeletePackage(Handle->GetActorPackage().ToString(), SourceControlHelper);
 			WorldPartition->RemoveActor(Handle->GetGuid());
+		}
+	}
+
+	static void DeletePackages(UWorldPartition* WorldPartition, const TArray<FWorldPartitionHandle>& Handles, ISourceControlHelper* SourceControlHelper)
+	{
+		TArray<UPackage*> LoadedPackagesToDelete;
+		TArray<FString> UnloadedPackagesToDelete;
+		TArray<FGuid> UnloadedActorsToRemove;
+
+		for (const FWorldPartitionHandle& Handle : Handles)
+		{
+			if (Handle.IsLoaded())
+			{
+				LoadedPackagesToDelete.Add(Handle.GetActor()->GetPackage());
+			}
+			else
+			{
+				UnloadedPackagesToDelete.Add(Handle->GetActorPackage().ToString());
+				UnloadedActorsToRemove.Add(Handle->GetGuid());
+			}
+		}
+		check(UnloadedPackagesToDelete.Num() == UnloadedActorsToRemove.Num());
+
+		if (LoadedPackagesToDelete.Num())
+		{
+			DeletePackages(LoadedPackagesToDelete, SourceControlHelper);
+			for (UPackage* Package : LoadedPackagesToDelete)
+			{
+				WorldPartition->OnPackageDeleted(Package);
+			}
+		}
+
+		if (UnloadedPackagesToDelete.Num())
+		{
+			DeletePackages(UnloadedPackagesToDelete, SourceControlHelper);
+			for (const FGuid& ActorGuid : UnloadedActorsToRemove)
+			{
+				WorldPartition->RemoveActor(ActorGuid);
+			}
 		}
 	}
 }
@@ -174,7 +269,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 	IWorldPartitionHLODUtilities* WPHLODUtilities = WPHLODUtilitiesModule != nullptr ? WPHLODUtilitiesModule->GetUtilities() : nullptr;
 	if (WPHLODUtilities == nullptr)
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("%hs requires plugin 'World Partition HLOD Utilities'."), __FUNCTION__);
+		UE_LOGF(LogWorldPartition, Error, "%s requires plugin 'World Partition HLOD Utilities'.", __FUNCTION__);
 		return false;
 	}
 
@@ -196,7 +291,24 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 		}
 	});
 
+	TArray<TUniquePtr<FWorldPartitionActorDesc> > UnsavedHLODActorDescs;
+	TArray<TUniquePtr<FWorldPartitionActorDescInstance> > UnsavedHLODActorDescInstances;
+	
+	if (Params.bConsiderUnsavedHLODActors)
+	{
+		for (TActorIterator<AWorldPartitionHLOD> It(WorldPartition->GetWorld()); It; ++It)
+		{
+			if (!HLODCreationContext.HLODActorDescs.Contains(It->GetFName()))
+			{
+				HLODCreationContext.UnsavedHLODActors.Emplace(It->GetFName(), *It);
+			}
+		}
+	}
+
 	TUniquePtr<IStreamingGenerationContext> CurrentHLODStreamingGenerationContext = MakeUnique<FStreamingGenerationContextProxy>(StreamingGenerationContext);
+
+	TArray<UPackage*> PackagesToSave;
+	TArray<FWorldPartitionReference> ActorsToSaveReferences;
 
 	int32 HLODLevel = 0;
 	while (CurrentHLODStreamingGenerationContext)
@@ -240,29 +352,9 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 				StandaloneHLODWorldPartition->SetDefaultHLODLayer(nullptr);
 
 				// Create RuntimePartitions setup in the Standalone HLOD world based on the source world
-				if (UWorldPartitionRuntimeHashSet* SourceWorldHash = Cast<UWorldPartitionRuntimeHashSet>(WorldPartition->RuntimeHash))
+				if (!StandaloneHLODWorldPartition->RuntimeHash->CopyGridSetupFrom(WorldPartition->RuntimeHash))
 				{
-					if (UWorldPartitionRuntimeHashSet* StandaloneHLODWorldHash = Cast<UWorldPartitionRuntimeHashSet>(StandaloneHLODWorld->GetWorldPartition()->RuntimeHash))
-					{
-						TArray<FRuntimePartitionDesc>& StandaloneHLODWorldRuntimePartitions = StandaloneHLODWorldHash->RuntimePartitions;
-						StandaloneHLODWorldRuntimePartitions.Empty();
-						
-						for (FRuntimePartitionDesc& SourcePartitionDesc : SourceWorldHash->RuntimePartitions)
-						{
-							FRuntimePartitionDesc& PartitionDesc = StandaloneHLODWorldRuntimePartitions.AddDefaulted_GetRef();
-							PartitionDesc.Name = SourcePartitionDesc.Name;
-							PartitionDesc.Class = SourcePartitionDesc.Class;
-							PartitionDesc.MainLayer = DuplicateObject<URuntimePartition>(SourcePartitionDesc.MainLayer, StandaloneHLODWorldHash);
-
-							for (FRuntimePartitionHLODSetup& SourceHLODSetup : SourcePartitionDesc.HLODSetups)
-							{
-								FRuntimePartitionHLODSetup& HLODSetup = PartitionDesc.HLODSetups.AddDefaulted_GetRef();
-								HLODSetup.Name = SourceHLODSetup.Name;
-								HLODSetup.HLODLayers = SourceHLODSetup.HLODLayers;
-								HLODSetup.PartitionLayer = DuplicateObject<URuntimePartition>(SourceHLODSetup.PartitionLayer, StandaloneHLODWorldHash);
-							}
-						}
-					}
+					UE_LOGF(LogWorldPartition, Warning, "Standalone HLOD World Init - failed to copy grid setup from the source world");
 				}
 
 				// Save World Data Layers Package
@@ -322,6 +414,9 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 			});
 		}
 
+		// Prevent StandaloneHLODWorld from being garbage collected during GameTick calls
+		FGCObjectScopeGuard StandaloneHLODWorldGuard(StandaloneHLODWorld);
+
 		TMap<URuntimePartition*, TArray<URuntimePartition::FCellDescInstance>> RuntimePartitionsStreamingDescs;
 		GenerateRuntimePartitionsStreamingDescs(CurrentHLODStreamingGenerationContext.Get(), RuntimePartitionsStreamingDescs);
 
@@ -340,7 +435,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 
 				const FCellUniqueId CellUniqueId = GetCellUniqueId(CellDescInstance);
 
-				UE_LOG(LogWorldPartition, Display, TEXT("[%d / %d] %s %s..."), ++CellDescInstanceIndex, CellDescInstances.Num(), *LOCTEXT("ProcessingCell", "Processing cell").ToString(), *CellUniqueId.Name);
+				UE_LOGF(LogWorldPartition, Display, "[%d / %d] %ls %ls...", ++CellDescInstanceIndex, CellDescInstances.Num(), *LOCTEXT("ProcessingCell", "Processing cell").ToString(), *CellUniqueId.Name);
 
 				TArray<IStreamingGenerationContext::FActorInstance> ActorInstances;
 				for (const IStreamingGenerationContext::FActorSetInstance* ActorSetInstance : CellDescInstance.ActorSetInstances)
@@ -387,6 +482,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 				HLODCreationParams.ContentBundleGuid = CellDescInstance.ContentBundleID;
 				HLODCreationParams.DataLayerInstances = CellDescInstance.DataLayerInstances;
 				HLODCreationParams.bIsStandalone = false;
+				HLODCreationParams.Filters = Params.Filters;
 
 				if (WorldPartition->HasStandaloneHLOD())
 				{
@@ -407,10 +503,19 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 								}
 								else
 								{
-									UE_LOG(LogWorldPartition, Log, TEXT("Couldn't find data layer %s in Standalone HLOD world"), *DataLayerInstanceWithAsset->GetDataLayerFullName());
+									UE_LOGF(LogWorldPartition, Log, "Couldn't find data layer %ls in Standalone HLOD world", *DataLayerInstanceWithAsset->GetDataLayerFullName());
 								}
 							}
 						}
+					}
+
+					UWorld* SourceWorld = WorldPartition->GetWorld();
+					
+					if (WorldPartition->ShouldExternalizeHLODAssets())
+					{
+						FString FolderPath, PackagePrefix;
+						UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODFolderPathAndPackagePrefix(SourceWorld->GetPackage()->GetName(), FolderPath, PackagePrefix);
+						HLODCreationParams.HLODResourcesFolder = FName(FString::Printf(TEXT("%s/Resources/%s%d/"), *FolderPath, *PackagePrefix, HLODLevel));
 					}
 				}
 
@@ -433,13 +538,14 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 						NumNextLayerHLODActors += CellHLODActor->GetHLODLayer() ? 1 : 0;
 					}
 
-					if (!Params.bReportOnly)
+					if (!Params.bReportOnly && Params.bSaveActors)
 					{
 						for (AWorldPartitionHLOD* CellHLODActor : CellHLODActors)
 						{
 							if (CellHLODActor->GetPackage()->IsDirty())
 							{
-								PrivateUtils::SavePackage(CellHLODActor->GetPackage(), Params.SourceControlHelper);
+								PackagesToSave.Add(CellHLODActor->GetPackage());
+								ActorsToSaveReferences.Emplace(WorldPartition, CellHLODActor->GetActorGuid());
 							}
 						}
 					}
@@ -450,11 +556,30 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 			}
 		}
 
+		if (PackagesToSave.Num() > 0)
+		{
+			PrivateUtils::SavePackages(PackagesToSave, Params.SourceControlHelper);
+			PackagesToSave.Empty();
+		}
+		ActorsToSaveReferences.Empty();
+
 		CurrentHLODStreamingGenerationContext.Reset();
 
 		// Build the next HLOD generation context
 		if (NumNextLayerHLODActors)
 		{
+			TMap<FGuid, TWeakObjectPtr<AWorldPartitionHLOD> > UnsavedHLODActors;
+			if (Params.bConsiderUnsavedHLODActors)
+			{
+				for (TActorIterator<AWorldPartitionHLOD> It(WorldPartition->GetWorld()); It; ++It)
+				{	
+					if (It->GetPackage() && It->GetPackage()->IsDirty())
+					{
+						UnsavedHLODActors.Add(It->GetActorGuid(), *It);
+					}
+				}
+			}
+
 			CurrentHLODStreamingGenerationContext = MakeUnique<FHLODStreamingGenerationContext>();
 			FHLODStreamingGenerationContext* HLODStreamingGenerationContext = (FHLODStreamingGenerationContext*)CurrentHLODStreamingGenerationContext.Get();
 
@@ -472,10 +597,32 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 				CurrentWorldPartition = WorldPartition;
 			}
 
-			UE_LOG(LogWorldPartition, Log, TEXT("%s"), *LOCTEXT("CreatingHLODContext:", "Creating HLOD context:").ToString());
+			UE_LOGF(LogWorldPartition, Log, "%ls", *LOCTEXT("CreatingHLODContext:", "Creating HLOD context:").ToString());
 			for (const FGuid& HLODActorGuid : HLODActorGuids)
 			{
-				FWorldPartitionActorDescInstance* HLODActorDescInstance = CurrentWorldPartition->GetActorDescInstance(HLODActorGuid);
+				FWorldPartitionActorDescInstance* HLODActorDescInstance = nullptr;
+				if (Params.bConsiderUnsavedHLODActors)
+				{
+					if (TWeakObjectPtr<AWorldPartitionHLOD>* UnsavedHLODActorPtr = UnsavedHLODActors.Find(HLODActorGuid))
+					{
+						if (AWorldPartitionHLOD* UnsavedHLODActor = UnsavedHLODActorPtr->Get())
+						{
+							if (UActorDescContainerInstance* HandlingContainer = const_cast<UActorDescContainerInstance*>(BaseContainerInstanceCollection->FindHandlingContainerInstance(UnsavedHLODActor).Get()))
+							{
+								TUniquePtr<FWorldPartitionActorDesc>& UnsavedHLODActorDesc = UnsavedHLODActorDescs.Add_GetRef(UnsavedHLODActor->CreateActorDesc());
+								TUniquePtr<FWorldPartitionActorDescInstance>& UnsavedHLODActorDescInstance = UnsavedHLODActorDescInstances.Add_GetRef(MakeUnique<FWorldPartitionActorDescInstance>(HandlingContainer, UnsavedHLODActorDesc.Get()));
+								DataLayerManager->ResolveActorDescInstanceDataLayers(UnsavedHLODActorDescInstance.Get());
+
+								HLODActorDescInstance = UnsavedHLODActorDescInstance.Get();
+							}
+						}
+					}
+				}
+
+				if (!HLODActorDescInstance)
+				{
+					HLODActorDescInstance = CurrentWorldPartition->GetActorDescInstance(HLODActorGuid);
+				}
 				check(HLODActorDescInstance);
 
 				FStreamingGenerationActorDescView* HLODActorDescView = HLODStreamingGenerationContext->ActorDescViewMap.Emplace(HLODActorDescInstance);
@@ -501,7 +648,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 					ActorSetInstance.DataLayers = DataLayerManager->GetRuntimeDataLayerInstances(RuntimeDataLayerInstanceNames.ToArray());
 				}
 
-				UE_LOG(LogWorldPartition, Log, TEXT("\t- %s"), *HLODActorDescInstance->ToString());
+				UE_LOGF(LogWorldPartition, Log, "\t- %ls", *HLODActorDescInstance->ToString());
 			}
 
 			HLODLevel++;
@@ -511,10 +658,59 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 	// Destroy all unreferenced HLOD actors
 	if (!Params.bReportOnly)
 	{
+		TArray<UPackage*> PackagesToDelete;
+		TArray<FWorldPartitionHandle> ActorHandlesToDelete;
+
 		for (const auto& HLODActorPair : HLODCreationContext.HLODActorDescs)
 		{
 			check(HLODActorPair.Value.IsValid());
-			PrivateUtils::DeletePackage(WorldPartition, HLODActorPair.Value, Params.SourceControlHelper);
+
+			FHLODCreationFilterContext FilterContext;
+			FilterContext.Bounds = HLODActorPair.Value->GetRuntimeBounds();
+			const bool bPassesAllFilters = UE::HLOD::CreationFilter::PassesFilters(Params.Filters, FilterContext);
+
+			if (bPassesAllFilters)
+			{
+				if (Params.bSaveActors)
+				{
+					if (WorldPartition->ShouldExternalizeHLODAssets())
+					{
+						FWorldPartitionReference HLODActorRef = HLODActorPair.Value.ToReference();
+						if (AWorldPartitionHLOD* HLODActor = CastChecked<AWorldPartitionHLOD>(HLODActorRef.GetActor()))
+						{
+							if (UPackage* HLODResourcesPackage = HLODActor->GetHLODResourcesPackage())
+							{	
+								if (HLODResourcesPackage != HLODActor->GetPackage())
+								{
+									PackagesToDelete.Add(HLODResourcesPackage);
+								}
+							}
+						}
+					}
+					
+					ActorHandlesToDelete.Add(HLODActorPair.Value);
+				}
+				else
+				{
+					FWorldPartitionReference HLODActorRef = HLODActorPair.Value.ToReference();
+					AWorldPartitionHLOD* HLODActor = CastChecked<AWorldPartitionHLOD>(HLODActorRef.GetActor());
+					
+					ResetLoaders(HLODActor);
+					WorldPartition->GetWorld()->EditorDestroyActor(HLODActor, /*bShouldModifyLevel=*/false);
+					WorldPartition->OnPackageDeleted(HLODActor->GetPackage());
+					HLODActor->UObject::Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+				}
+			}
+		}
+
+		if (PackagesToDelete.Num())
+		{
+			PrivateUtils::DeletePackages(PackagesToDelete, Params.SourceControlHelper);
+		}
+
+		if (ActorHandlesToDelete.Num())
+		{
+			PrivateUtils::DeletePackages(WorldPartition, ActorHandlesToDelete, Params.SourceControlHelper);
 		}
 	}
 

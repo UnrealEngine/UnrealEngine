@@ -11,9 +11,9 @@
 #include "VirtualTexturing.h"
 #include "MeshPassProcessor.inl"
 
-FMaterialCacheVirtualFinalizer::FMaterialCacheVirtualFinalizer(FScene* InScene, FPrimitiveComponentId InPrimitiveComponentId, const FMaterialCacheTagLayout& TagLayout, const FVTProducerDescription& InProducerDesc)
+FMaterialCacheVirtualFinalizer::FMaterialCacheVirtualFinalizer(FScene* InScene, FMaterialCacheVirtualTextureAllocation* Allocation, const FMaterialCacheTagLayout& TagLayout, const FVTProducerDescription& InProducerDesc)
 	: Scene(InScene)
-	, PrimitiveComponentId(InPrimitiveComponentId)
+	, Allocation(Allocation)
 	, TagLayout(TagLayout)
 	, ProducerDesc(InProducerDesc)
 {
@@ -59,8 +59,8 @@ void FMaterialCacheVirtualFinalizer::RenderFinalize(FRDGBuilder& GraphBuilder, I
 	}
 
 	FMaterialCacheSetup Setup;
-	Setup.PrimitiveComponentId = PrimitiveComponentId;
-	Setup.TileSize             = ProducerDesc.TileSize + 2 * ProducerDesc.TileBorderSize;
+	Setup.Allocation = Allocation;
+	Setup.TileSize   = ProducerDesc.TileSize + 2 * ProducerDesc.TileBorderSize;
 
 	// All tiles share the same targets in a bucket
 	for (int32 i = 0; i < TilesToRender[0].TargetLayers.Num(); i++)

@@ -170,7 +170,7 @@ void UMassSimulationSubsystem::HandleSimulationTickingEnabledCVarChange(IConsole
 				{
 					// if enabling call StartSimulation ony if the world has already begun play. Otherwise the 
 					// simulation ticking will be started at the right time automatically
-					if (World->HasBegunPlay())
+					if (MassSimulationSubsystem->HasCalledBeginPlay())
 					{
 						MassSimulationSubsystem->StartSimulation(*World);
 					}
@@ -186,13 +186,14 @@ void UMassSimulationSubsystem::HandleSimulationTickingEnabledCVarChange(IConsole
 
 void UMassSimulationSubsystem::RebuildTickPipeline()
 {
-	TConstArrayView<FMassProcessingPhaseConfig> ProcessingPhasesConfig = GET_MASS_CONFIG_VALUE(GetProcessingPhasesConfig());
+	UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
+	check(Settings);
+	TConstArrayView<FMassProcessingPhaseConfig> ProcessingPhasesConfig = Settings->GetProcessingPhasesConfig();
 	FString DependencyGraphFileName;
 
 #if WITH_EDITOR
 	const UWorld* World = GetWorld();
-	const UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
-	if (World != nullptr && Settings != nullptr && !Settings->DumpDependencyGraphFileName.IsEmpty())
+	if (World != nullptr && !Settings->DumpDependencyGraphFileName.IsEmpty())
 	{
 		DependencyGraphFileName = FString::Printf(TEXT("%s_%s"), *Settings->DumpDependencyGraphFileName, *ToString(World->GetNetMode()));
 	}
@@ -264,11 +265,13 @@ void UMassSimulationSubsystem::OnProcessingPhaseStarted(const float DeltaSeconds
 	{
 		case EMassProcessingPhase::PrePhysics:
 			{
-				if (UE::Mass::Simulation::bDoEntityCompaction && GET_MASSSIMULATION_CONFIG_VALUE(bEntityCompactionEnabled))
+				const UMassSimulationSettings* SimSettings = GetDefault<UMassSimulationSettings>();
+				check(SimSettings);
+				if (UE::Mass::Simulation::bDoEntityCompaction && SimSettings->bEntityCompactionEnabled)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(DoEntityCompaction);
 					check(EntityManager);
-					EntityManager->DoEntityCompaction(GET_MASSSIMULATION_CONFIG_VALUE(DesiredEntityCompactionTimeSlicePerTick));
+					EntityManager->DoEntityCompaction(SimSettings->DesiredEntityCompactionTimeSlicePerTick);
 				}
 			}
 			break;
@@ -277,7 +280,6 @@ void UMassSimulationSubsystem::OnProcessingPhaseStarted(const float DeltaSeconds
 			break;
 	}
 }
-
 
 #if WITH_EDITOR
 void UMassSimulationSubsystem::OnPieBegin(const bool bIsSimulation)

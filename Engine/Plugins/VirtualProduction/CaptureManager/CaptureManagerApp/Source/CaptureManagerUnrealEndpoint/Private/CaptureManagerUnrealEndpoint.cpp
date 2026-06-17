@@ -65,10 +65,10 @@ bool FAugmentedTakeUploadTask::Start(FLiveLinkHubExportClient::FTakeUploadParams
 
 	if (ExportManagerWorkerID != UnsetWorkerID)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureManagerUnrealEndpoint,
 			Error,
-			TEXT("%s Failed to start upload. An upload with this ID is already in progress"),
+			"%ls Failed to start upload. An upload with this ID is already in progress",
 			*LogPrefix
 		);
 		return false;
@@ -86,10 +86,10 @@ bool FAugmentedTakeUploadTask::Start(FLiveLinkHubExportClient::FTakeUploadParams
 
 		if (WorkerID == INDEX_NONE)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogCaptureManagerUnrealEndpoint,
 				Error,
-				TEXT("%s Failed to start upload. The export manager returned %d for the worker ID"),
+				"%ls Failed to start upload. The export manager returned %d for the worker ID",
 				*LogPrefix,
 				WorkerID
 			);
@@ -101,10 +101,10 @@ bool FAugmentedTakeUploadTask::Start(FLiveLinkHubExportClient::FTakeUploadParams
 	}
 	else
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureManagerUnrealEndpoint,
 			Error,
-			TEXT("%s Failed to start upload. The export manager for this task has been destroyed"),
+			"%ls Failed to start upload. The export manager for this task has been destroyed",
 			*LogPrefix
 		);
 		return false;
@@ -145,10 +145,10 @@ bool FAugmentedTakeUploadTask::Abort()
 		}
 		else
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogCaptureManagerUnrealEndpoint,
 				Error,
-				TEXT("%s Failed to abort upload. The export manager could not find a worker with this ID"),
+				"%ls Failed to abort upload. The export manager could not find a worker with this ID",
 				*LogPrefix
 			);
 			return false;
@@ -156,10 +156,10 @@ bool FAugmentedTakeUploadTask::Abort()
 	}
 	else
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureManagerUnrealEndpoint,
 			Error,
-			TEXT("%s Failed to abort upload. The export manager for this take has been destroyed"),
+			"%ls Failed to abort upload. The export manager for this take has been destroyed",
 			*LogPrefix
 		);
 		return false;
@@ -340,10 +340,10 @@ void FUnrealEndpoint::FImpl::StartConnection()
 
 	if (bIsRetired)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureManagerUnrealEndpoint,
 			Warning,
-			TEXT("%s Ignoring request to start connection, this endpoint has been retired"),
+			"%ls Ignoring request to start connection, this endpoint has been retired",
 			*LogPrefix
 		);
 		return;
@@ -390,10 +390,10 @@ void FUnrealEndpoint::FImpl::StopConnection()
 
 		if (!bIsAborted)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogCaptureManagerUnrealEndpoint,
 				Warning,
-				TEXT("%s Failed to abort take upload task %s while stopping the connection"),
+				"%ls Failed to abort take upload task %ls while stopping the connection",
 				*LogPrefix,
 				*TaskToAbort->GetTaskID().ToString()
 			);
@@ -484,10 +484,10 @@ TSharedRef<FLiveLinkHubExportManager> FUnrealEndpoint::FImpl::GetOrCreateExportM
 				}
 				else
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogCaptureManagerUnrealEndpoint,
 						Error,
-						TEXT("Failed to report export manager error to the endpoint, the endpoint has been destroyed: ErrorMessage=%s, ErrorCode=%d"),
+						"Failed to report export manager error to the endpoint, the endpoint has been destroyed: ErrorMessage=%ls, ErrorCode=%d",
 						*InResult.GetError().GetText().ToString(),
 						InResult.GetError().GetCode()
 					);
@@ -510,10 +510,10 @@ bool FUnrealEndpoint::FImpl::AddTakeUploadTask(TUniquePtr<FTakeUploadTask> InTak
 
 	if (!ensure(InTakeUploadTask))
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureManagerUnrealEndpoint,
 			Error,
-			TEXT("%s Failed to upload take, the supplied task was invalid (nullptr)"),
+			"%ls Failed to upload take, the supplied task was invalid (nullptr)",
 			*LogPrefix
 		);
 		return false;
@@ -521,10 +521,10 @@ bool FUnrealEndpoint::FImpl::AddTakeUploadTask(TUniquePtr<FTakeUploadTask> InTak
 
 	if (bIsRetired)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureManagerUnrealEndpoint,
 			Error,
-			TEXT("%s Failed to upload take, the endpoint has been retired"),
+			"%ls Failed to upload take, the endpoint has been retired",
 			*LogPrefix
 		);
 		return false;
@@ -534,10 +534,10 @@ bool FUnrealEndpoint::FImpl::AddTakeUploadTask(TUniquePtr<FTakeUploadTask> InTak
 
 	if (!ensure(Messenger))
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureManagerUnrealEndpoint,
 			Error,
-			TEXT("%s, Failed to upload take, the underlying messenger has not been initialized"),
+			"%ls, Failed to upload take, the underlying messenger has not been initialized",
 			*LogPrefix
 		);
 		return false;
@@ -548,10 +548,10 @@ bool FUnrealEndpoint::FImpl::AddTakeUploadTask(TUniquePtr<FTakeUploadTask> InTak
 
 	if (!ensure(bParseOk))
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureManagerUnrealEndpoint,
 			Error,
-			TEXT("%s Failed to upload take, we failed to parse the address of the messenger"),
+			"%ls Failed to upload take, we failed to parse the address of the messenger",
 			*LogPrefix
 		);
 		return false;
@@ -603,10 +603,10 @@ void FUnrealEndpoint::FImpl::CancelTakeUploadTask(const FGuid InTakeUploadTaskID
 
 	if (bIsRetired)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureManagerUnrealEndpoint,
 			Error,
-			TEXT("%s Failed to cancel task %s. This endpoint has been retired"),
+			"%ls Failed to cancel task %ls. This endpoint has been retired",
 			*LogPrefix,
 			*InTakeUploadTaskID.ToString()
 		);
@@ -628,10 +628,10 @@ void FUnrealEndpoint::FImpl::CancelTakeUploadTask(const FGuid InTakeUploadTaskID
 
 		if (!bUploadIsAborted)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogCaptureManagerUnrealEndpoint,
 				Error,
-				TEXT("%s Failed to abort task %s"),
+				"%ls Failed to abort task %ls",
 				*LogPrefix,
 				*(*TakeUploadTask)->GetTaskID().ToString()
 			);
@@ -676,13 +676,11 @@ void FUnrealEndpoint::FImpl::OnMessengerUploadCompleted(
 		}
 		else
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogCaptureManagerUnrealEndpoint,
 				Error,
-				TEXT(
-					"%s Failed to update completion state for task %s (task has already been destroyed). "
-					"Completion state was (Message=%s, Code=%d)"
-				),
+				"%ls Failed to update completion state for task %ls (task has already been destroyed). "
+					"Completion state was (Message=%ls, Code=%d)",
 				*LogPrefix,
 				*InTakeUploadID.ToString(),
 				*InMessage,
@@ -725,10 +723,10 @@ void FUnrealEndpoint::FImpl::OnMessengerUploadProgressed(
 		}
 		else
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogCaptureManagerUnrealEndpoint,
 				Error,
-				TEXT("%s Failed to update progress for task %s (task has already been destroyed). Progress was %.4f"),
+				"%ls Failed to update progress for task %ls (task has already been destroyed). Progress was %.4f",
 				*LogPrefix,
 				*InTakeUploadID.ToString(),
 				InProgress
@@ -737,10 +735,10 @@ void FUnrealEndpoint::FImpl::OnMessengerUploadProgressed(
 	}
 	else
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureManagerUnrealEndpoint,
 			Error,
-			TEXT("%s Failed to update progress for task %s (task not found). Progress was %.4f"),
+			"%ls Failed to update progress for task %ls (task not found). Progress was %.4f",
 			*LogPrefix,
 			*InTakeUploadID.ToString(),
 			InProgress
@@ -777,7 +775,7 @@ void FUnrealEndpoint::FImpl::OnMessengerConnectResponse(const FConnectResponse& 
 
 	if (!bIsConnected)
 	{
-		UE_LOG(LogCaptureManagerUnrealEndpoint, Error, TEXT("%s Failed to connect to the client"), *LogPrefix);
+		UE_LOGF(LogCaptureManagerUnrealEndpoint, Error, "%ls Failed to connect to the client", *LogPrefix);
 	}
 }
 

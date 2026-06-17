@@ -166,7 +166,25 @@ public:
 		WorkPlane,
 	};
 
-	virtual ~FMeshSculptBrushOp() {}
+	// Determines which vertices should be moved by the stroke
+	enum class EROIUpdateType
+	{
+		// ROI is initialized from the first stamp and remains constant
+		UseInitial,
+		// ROI grows as new stamps overlap with more vertices
+		UpdatePerStamp
+	};
+
+	// Determines which mesh should be used by ApplyStamp
+	enum class EStampInputMeshType
+	{
+		// The "live" mesh that is updated by each stamp
+		SculptMesh,
+		// The "base" mesh that is typically updated after every stroke
+		BaseMesh
+	};
+
+	virtual ~FMeshSculptBrushOp() = default;
 
 	TWeakObjectPtr<UMeshSculptBrushOpProps> PropertySet;
 
@@ -289,7 +307,17 @@ public:
 		default:
 			return false;
 		}
-	} 
+	}
+
+	virtual EROIUpdateType GetROIUpdateType() const
+	{
+		return EROIUpdateType::UpdatePerStamp;
+	}
+
+	virtual EStampInputMeshType GetStampInputMeshType() const
+	{
+		return EStampInputMeshType::SculptMesh;
+	}
 };
 
 
@@ -298,7 +326,7 @@ public:
 class FMeshSculptBrushOpFactory
 {
 public:
-	virtual ~FMeshSculptBrushOpFactory() {}
+	virtual ~FMeshSculptBrushOpFactory() = default;
 	virtual TUniquePtr<FMeshSculptBrushOp> Build() = 0;
 };
 

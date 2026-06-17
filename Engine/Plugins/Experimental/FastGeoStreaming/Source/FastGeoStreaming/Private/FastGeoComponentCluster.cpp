@@ -5,6 +5,7 @@
 #include "SceneInterface.h"
 #include "PrimitiveSceneInfo.h"
 #include "FastGeoWeakElement.h"
+#include "Containers/Ticker.h"
 
 const FFastGeoElementType FFastGeoComponentCluster::Type(&IFastGeoElement::Type);
 
@@ -27,6 +28,10 @@ FFastGeoComponentCluster::FFastGeoComponentCluster(const FFastGeoComponentCluste
 	SkinnedMeshComponents = InOther.SkinnedMeshComponents;
 	InstancedSkinnedMeshComponents = InOther.InstancedSkinnedMeshComponents;
 	ProceduralISMComponents = InOther.ProceduralISMComponents;
+	DecalComponents = InOther.DecalComponents;
+	RectLightComponents = InOther.RectLightComponents;
+	SpotLightComponents = InOther.SpotLightComponents;
+	PointLightComponents = InOther.PointLightComponents;
 }
 
 FArchive& operator<<(FArchive& Ar, FFastGeoComponentCluster& ComponentCluster)
@@ -39,11 +44,7 @@ void FFastGeoComponentCluster::Serialize(FArchive& Ar)
 {
 	Ar << Name;
 	Ar << ComponentClusterIndex;
-	Ar << StaticMeshComponents;
-	Ar << InstancedStaticMeshComponents;
-	Ar << SkinnedMeshComponents;
-	Ar << InstancedSkinnedMeshComponents;
-	Ar << ProceduralISMComponents;
+	ForEachComponentArray([&Ar](auto& Array) { Ar << Array; });
 }
 
 void FFastGeoComponentCluster::InitializeDynamicProperties()
@@ -93,6 +94,22 @@ FFastGeoComponent* FFastGeoComponentCluster::GetComponent(uint32 InComponentType
 	{
 		return ProceduralISMComponents.IsValidIndex(InComponentIndex) ? &ProceduralISMComponents[InComponentIndex] : nullptr;
 	}
+	else if (FFastGeoDecalComponent::Type.IsSameTypeID(InComponentTypeID))
+	{
+		return DecalComponents.IsValidIndex(InComponentIndex) ? &DecalComponents[InComponentIndex] : nullptr;
+	}
+	else if (FFastGeoRectLightComponent::Type.IsSameTypeID(InComponentTypeID))
+	{
+		return RectLightComponents.IsValidIndex(InComponentIndex) ? &RectLightComponents[InComponentIndex] : nullptr;
+	}
+	else if (FFastGeoSpotLightComponent::Type.IsSameTypeID(InComponentTypeID))
+	{
+		return SpotLightComponents.IsValidIndex(InComponentIndex) ? &SpotLightComponents[InComponentIndex] : nullptr;
+	}
+	else if (FFastGeoPointLightComponent::Type.IsSameTypeID(InComponentTypeID))
+	{
+		return PointLightComponents.IsValidIndex(InComponentIndex) ? &PointLightComponents[InComponentIndex] : nullptr;
+	}
 	check(false);
 	return nullptr;
 }
@@ -108,25 +125,32 @@ void FFastGeoComponentCluster::UpdateVisibility()
 
 	TArray<FFastGeoPrimitiveComponent*> ShowComponents;
 	TArray<FFastGeoPrimitiveComponent*> HideComponents;
-	ForEachComponent<FFastGeoPrimitiveComponent>([&ShowComponents, &HideComponents](FFastGeoPrimitiveComponent& Component)
+	ForEachComponent<FFastGeoComponent>([&ShowComponents, &HideComponents](FFastGeoComponent& Component)
 	{
-		FWriteScopeLock WriteLock(*Component.Lock.Get());
-		const bool bOldIsDrawnInGame = Component.IsDrawnInGame();
-		Component.UpdateVisibility();
-		const bool bIsDrawnInGame = Component.IsDrawnInGame();
-		if (bIsDrawnInGame != bOldIsDrawnInGame)
+		if (FFastGeoPrimitiveComponent* PrimitiveComponent = Component.CastTo<FFastGeoPrimitiveComponent>())
 		{
-			if (FPrimitiveSceneProxy* SceneProxy = Component.GetSceneProxy())
+			FWriteScopeLock WriteLock(*PrimitiveComponent->Lock.Get());
+			const bool bOldIsDrawnInGame = PrimitiveComponent->IsDrawnInGame();
+			PrimitiveComponent->UpdateVisibility();
+			const bool bIsDrawnInGame = PrimitiveComponent->IsDrawnInGame();
+			if (bIsDrawnInGame != bOldIsDrawnInGame)
 			{
-				if (bIsDrawnInGame)
+				if (FPrimitiveSceneProxy* SceneProxy = PrimitiveComponent->GetSceneProxy())
 				{
-					ShowComponents.Add(&Component);
-				}
-				else
-				{
-					HideComponents.Add(&Component);
+					if (bIsDrawnInGame)
+					{
+						ShowComponents.Add(PrimitiveComponent);
+					}
+					else
+					{
+						HideComponents.Add(PrimitiveComponent);
+					}
 				}
 			}
+		}
+		else
+		{
+			Component.UpdateVisibility();
 		}
 	});
 
@@ -160,6 +184,27 @@ void FFastGeoComponentCluster::ForceUpdateVisibility(const TArray<FFastGeoPrimit
 	UpdateVisibility_Internal(MoveTemp(ShowComponents), MoveTemp(HideComponents), ++UpdateCounter);
 }
 
+void FFastGeoComponentCluster::ForceUpdateVisibilityOrDeferTask(const TArray<FFastGeoPrimitiveComponent*>& Components, int32 UpdateCounter)
+{
+	if (UpdateCounter <= 1)
+	{
+		ForceUpdateVisibility(Components, UpdateCounter);
+		return;
+	}
+
+	// If primitives are not yet registered in the scene, immediate retries during blocking loads can loop indefinitely.
+	// Defer to the next frame to allow pending AddPrimitive render commands to complete.
+	FWeakFastGeoComponentCluster ClusterWeak(this);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([ClusterWeak, Components, UpdateCounter](float) -> bool
+	{
+		if (FFastGeoComponentCluster* Cluster = ClusterWeak.Get())
+		{
+			Cluster->ForceUpdateVisibility(Components, UpdateCounter);
+		}
+		return false;
+	}));
+}
+
 void FFastGeoComponentCluster::UpdateVisibility_Internal(TArray<FFastGeoPrimitiveComponent*>&& ShowComponents, TArray<FFastGeoPrimitiveComponent*>&& HideComponents, int32 UpdateCounter)
 {
 	if (!ShowComponents.IsEmpty() || !HideComponents.IsEmpty())
@@ -190,7 +235,7 @@ void FFastGeoComponentCluster::UpdateVisibility_Internal(TArray<FFastGeoPrimitiv
 						}
 						else
 						{
-							Proxy->GetScene().UpdatePrimitivesDrawnInGame_RenderThread(MakeArrayView(&Proxy, 1), bShow);
+							Proxy->GetScene().UpdatePrimitivesIsDrawn_RenderThread(MakeArrayView(&Proxy, 1), bShow);
 						}
 					}
 				}
@@ -205,7 +250,7 @@ void FFastGeoComponentCluster::UpdateVisibility_Internal(TArray<FFastGeoPrimitiv
 				{
 					if (FFastGeoComponentCluster* Cluster = ClusterWeak.Get())
 					{
-						Cluster->ForceUpdateVisibility(NotReadyComponents, UpdateCounter);
+						Cluster->ForceUpdateVisibilityOrDeferTask(NotReadyComponents, UpdateCounter);
 					}
 				}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 			}
@@ -237,9 +282,30 @@ FFastGeoComponent& FFastGeoComponentCluster::AddComponent(FFastGeoElementType In
 	{
 		NewComponent = &ProceduralISMComponents.Emplace_GetRef(ProceduralISMComponents.Num());
 	}
+	else if (InComponentType == FFastGeoDecalComponent::Type)
+	{
+		NewComponent = &DecalComponents.Emplace_GetRef(DecalComponents.Num());
+	}
+	else if (InComponentType == FFastGeoRectLightComponent::Type)
+	{
+		NewComponent = &RectLightComponents.Emplace_GetRef(RectLightComponents.Num());
+	}
+	else if (InComponentType == FFastGeoSpotLightComponent::Type)
+	{
+		NewComponent = &SpotLightComponents.Emplace_GetRef(SpotLightComponents.Num());
+	}
+	else if (InComponentType == FFastGeoPointLightComponent::Type)
+	{
+		NewComponent = &PointLightComponents.Emplace_GetRef(PointLightComponents.Num());
+	}
 	else
 	{
 		unimplemented(); // Should never be reached, missing type handling
+	}
+
+	if (NewComponent)
+	{
+		NewComponent->SetOwnerComponentCluster(this);
 	}
 
 	return *NewComponent;
@@ -247,5 +313,64 @@ FFastGeoComponent& FFastGeoComponentCluster::AddComponent(FFastGeoElementType In
 
 bool FFastGeoComponentCluster::HasComponents() const
 {
-	return InstancedStaticMeshComponents.Num() > 0 || StaticMeshComponents.Num() > 0 || InstancedSkinnedMeshComponents.Num() > 0 || SkinnedMeshComponents.Num() > 0 || ProceduralISMComponents.Num() > 0;
+	bool bHasAny = false;
+	ForEachComponentArray([&bHasAny](const auto& Array) -> bool
+	{
+		bHasAny = Array.Num() > 0;
+		return !bHasAny;
+	});
+	return bHasAny;
 }
+
+#if WITH_EDITOR
+void FFastGeoComponentCluster::SerializeWithComponentFilter(FArchive& Ar, TFunctionRef<bool(const FFastGeoComponent&)> ShouldSerializeComponent)
+{
+	Ar << Name;
+	Ar << ComponentClusterIndex;
+	ForEachComponentArray([&](auto& Array)
+	{
+		for (auto& Component : Array)
+		{
+			if (ShouldSerializeComponent(Component))
+			{
+				Ar << Component;
+			}
+		}
+	});
+}
+#endif
+
+#if !WITH_EDITOR
+int32 FFastGeoComponentCluster::StripRenderOnlyComponents()
+{
+	check(!FApp::CanEverRender());
+
+	int32 NumStripped = 0;
+
+	// Decals and lights are purely visual -- empty unconditionally
+	auto StripAllComponents = [&NumStripped](auto& Array)
+	{
+		NumStripped += Array.Num();
+		Array.Empty();
+	};
+	StripAllComponents(DecalComponents);
+	StripAllComponents(PointLightComponents);
+	StripAllComponents(SpotLightComponents);
+	StripAllComponents(RectLightComponents);
+
+	// Strip remaining components without collision or navigation relevance.
+	// Already-emptied arrays are skipped by RemoveAll (no-op on empty arrays).
+	ForEachComponentArray([&NumStripped](auto& Array)
+	{
+		int32 NumBefore = Array.Num();
+		Array.RemoveAll([](const auto& Component) -> bool
+		{
+			const FFastGeoPrimitiveComponent* Primitive = Component.template CastTo<FFastGeoPrimitiveComponent>();
+			return !Primitive || (!Primitive->IsCollisionEnabled() && !Primitive->IsNavigationRelevant());
+		});
+		NumStripped += NumBefore - Array.Num();
+	});
+
+	return NumStripped;
+}
+#endif

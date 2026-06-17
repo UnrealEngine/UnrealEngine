@@ -530,8 +530,16 @@ FBox FKTaperedCapsuleElem::CalcAABB(const FTransform& BoneTM, float Scale) const
 	// Scale by length of sphyl
 	const FVector3f AbsDist = (Scale * 0.5f * Length) * AbsAxis;
 
-	const FVector3f MaxPos = TaperedCapsuleCenter + AbsDist;
-	const FVector3f MinPos = TaperedCapsuleCenter - AbsDist;
+	// Get extruded tapered capsule axis direction
+	const FVector3f ExtrudedAxis = (FVector3f)ElemTM.GetScaledAxis(EAxis::X);
+	// Get abs of that vector
+	const FVector3f AbsExtrudedAxis(FMath::Abs(ExtrudedAxis.X), FMath::Abs(ExtrudedAxis.Y), FMath::Abs(ExtrudedAxis.Z));
+	// Scale by width of sphyl
+	const FVector3f AbsExtrudedDist = (Scale * 0.5f * Width) * AbsExtrudedAxis;
+
+
+	const FVector3f MaxPos = TaperedCapsuleCenter + AbsDist + AbsExtrudedDist;
+	const FVector3f MinPos = TaperedCapsuleCenter - AbsDist - AbsExtrudedDist;
 	const FVector3f Extent0(Scale * Radius0);
 	const FVector3f Extent1(Scale * Radius1);
 
@@ -852,7 +860,7 @@ static void GetTriIndicesUsingEdge(const int32 Edge0, const int32 Edge1, const T
 			}
 			else
 			{
-				UE_LOG(LogPhysics, Log,  TEXT("GetTriIndicesUsingEdge : 3 tris share an edge.") );
+				UE_LOGF(LogPhysics, Log,  "GetTriIndicesUsingEdge : 3 tris share an edge." );
 			}
 		}
 	}
@@ -984,7 +992,7 @@ bool FKConvexElem::HullFromPlanes(const TArray<FPlane>& InPlanes, const TArray<F
 	// If the collision volume isn't closed, return an error so the model can be discarded
 	if(TotalPolyArea < 0.001f)
 	{
-		UE_LOG(LogPhysics, Log,  TEXT("Total Polygon Area invalid: %f"), TotalPolyArea );
+		UE_LOGF(LogPhysics, Log,  "Total Polygon Area invalid: %f", TotalPolyArea );
 		return false;
 	}
 

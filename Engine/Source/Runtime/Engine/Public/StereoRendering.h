@@ -12,6 +12,7 @@
 class FSceneView;
 class IStereoLayers;
 class IStereoRenderTargetManager;
+class FSceneViewStateInterface;
 
 /**
 * Stereoscopic rendering passes.  FULL implies stereoscopic rendering isn't enabled for this pass
@@ -39,7 +40,7 @@ enum EStereoscopicEye : int32
 class IStereoRendering
 {
 public:
-	virtual ~IStereoRendering() { }
+	virtual ~IStereoRendering() = default;
 
 	/** 
 	 * Whether or not stereo rendering is on this frame.
@@ -160,10 +161,24 @@ public:
 	 */
 	virtual FMatrix GetStereoProjectionMatrix(const int32 ViewIndex) const = 0;
 
+
 	/**
-	 * Sets view-specific params (such as view projection matrix) for the canvas.
-	 */
-	virtual void InitCanvasFromView(class FSceneView* InView, class UCanvas* Canvas) = 0;
+	* True if the device manages the ViewState for the specified view index.
+	*/
+	virtual bool HasExternalViewState(const int32 ViewIndex) const
+	{
+		return false;
+	}
+
+	/**
+	* Gets a ViewState for the device, given the specified view index.
+	* Note: The device may return nullptr, but it is expected to configure
+	*       rendering properly (disable TemporalAA, Postprocessing, etc.).
+	*/
+	virtual FSceneViewStateInterface* GetExternalViewState(const int32 ViewIndex)
+	{
+		return nullptr;
+	}
 
 	// Renders texture into a backbuffer. Could be empty if no rendertarget texture is used, or if direct-rendering 
 	// through RHI bridge is implemented. 

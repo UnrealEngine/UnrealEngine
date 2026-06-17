@@ -8,7 +8,8 @@
 #include "StateTreeExecutionContext.h"
 #include "StructUtils/PropertyBag.h"
 #include "TraitCore/ExecutionContext.h"
-#include "AnimNextStateTreeContext.h"
+#include "UAFStateTreeContext.h"
+#include "Script/UAFRigVMComponent.h"
 
 #if WITH_EDITOR
 #include "AnimNextStateTreeEditorOnlyTypes.h"
@@ -16,12 +17,12 @@
 #include "RigVMFunctions/RigVMFunctionDefines.h"
 #include "StateTree.h"
 #include "StateTreeEditorData.h"
+#include "UAFStateTreeRigVMUtils.h"
 #include "UncookedOnlyUtils.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "AnimNextStateTreeRigVMConditionBase"
 
-#include "UAFRigVMComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextStateTreeRigVMConditionBase)
 
@@ -38,11 +39,15 @@ bool FAnimNextStateTreeRigVMConditionBase::TestCondition(FStateTreeExecutionCont
 {
 	if (FAnimNextStateTreeRigVMConditionInstanceData* InstanceData = Context.GetInstanceDataPtr<FAnimNextStateTreeRigVMConditionInstanceData>(*this))
 	{
-		FAnimNextStateTreeTraitContext& ExecContext = Context.GetExternalData(TraitContextHandle);
-		FAnimNextGraphInstance& GraphInstance = ExecContext.GetGraphInstance();
+		FUAFStateTreeContext& ExecContext = Context.GetExternalData(TraitContextHandle);
+		FUAFAssetInstance* GraphInstance = ExecContext.GetVariablesOwner();
+		if (!GraphInstance)
+		{
+			return false;
+		}
 
 		// Need const cast as VM execution isn't const.
-		if (UAnimNextRigVMAsset* RigVMInstance = const_cast<UAnimNextRigVMAsset*>(GraphInstance.GetAsset<UAnimNextRigVMAsset>()))
+		if (UUAFRigVMAsset* RigVMInstance = const_cast<UUAFRigVMAsset*>(GraphInstance->GetAsset<UUAFRigVMAsset>()))
 		{
 #if WITH_EDITOR
 			if (!InstanceData->FunctionHandle.IsValidForVM(RigVMInstance->GetRigVM()->GetVMHash()))
@@ -50,7 +55,7 @@ bool FAnimNextStateTreeRigVMConditionBase::TestCondition(FStateTreeExecutionCont
 			if (!InstanceData->FunctionHandle.IsValid())
 #endif
 			{
-				InstanceData->FunctionHandle = RigVMInstance->GetFunctionHandle(InternalEventName);
+				InstanceData->FunctionHandle = RigVMInstance->GetFunctionHandle(CallFunctionInfo.FunctionEvent);
 			}
 
 			if (!ensure(InstanceData->FunctionHandle.IsValid() && ResultIndex != INDEX_NONE))
@@ -58,11 +63,11 @@ bool FAnimNextStateTreeRigVMConditionBase::TestCondition(FStateTreeExecutionCont
 				return false;
 			}
 
-			FUAFRigVMComponent& RigVMComponent = GraphInstance.GetComponent<FUAFRigVMComponent>();
+			FUAFRigVMComponent& RigVMComponent = GraphInstance->GetOrAddComponent<FUAFRigVMComponent>();
 			FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
 			FAnimNextExecuteContext& AnimNextContext = ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
 
-			FAnimNextGraphContextData ContextData(GraphInstance.GetModuleInstance(), &GraphInstance);
+			FUAFAssetContextData ContextData(*GraphInstance, CallFunctionInfo.FunctionEvent, AnimNextContext.GetDeltaTime<float>());
 			UE::UAF::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
 
 			RigVMInstance->CallFunctionHandle(InstanceData->FunctionHandle, ExtendedExecuteContext, InstanceData->Parameters);
@@ -78,85 +83,75 @@ bool FAnimNextStateTreeRigVMConditionBase::TestCondition(FStateTreeExecutionCont
 #if WITH_EDITOR
 FText FAnimNextStateTreeRigVMConditionBase::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
 {
-	return LOCTEXT("AnimNextStateTreeConditon_Desc", "RigVM function driven condition");
+	if (CallFunctionInfo.Function.IsValid())
+	{
+		return FText::Format(LOCTEXT("UAF_StateTreeConditon_Desc", "Function ({0})"), FText::FromName(CallFunctionInfo.Function));
+	}
+	return LOCTEXT("UAF_StateTreeConditon_FunctionMissingDesc", "Function (NONE)");
 }
 
 void FAnimNextStateTreeRigVMConditionBase::PostEditNodeChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent, FStateTreeDataView InstanceDataView)
 {
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FAnimNextStateTreeRigVMConditionBase, ConditionFunctionName))
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FAnimNextStateTreeRigVMConditionBase, CallFunctionInfo))
 	{
 		// Function Name selected has changed. Update param struct & result / event names used during execution.
 		if (FAnimNextStateTreeRigVMConditionInstanceData* InstanceData = InstanceDataView.GetMutablePtr<FAnimNextStateTreeRigVMConditionInstanceData>())
 		{
-			// @TODO: This relies on the function name being unique (Ex: In a workspace). For now that's okay. Later on however we will want to use a more robust function picker
-			auto GetRigVMFunctionHeader = [](FName InName)
-			{
-				FRigVMGraphFunctionHeader Result = FRigVMGraphFunctionHeader();
-
-				TMap<FAssetData, FRigVMGraphFunctionHeaderArray> FunctionExports;
-				UE::UAF::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::UAF::AnimNextPublicGraphFunctionsExportsRegistryTag, FunctionExports);
-				UE::UAF::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::UAF::ControlRigAssetPublicGraphFunctionsExportsRegistryTag, FunctionExports);
-
-				for (const auto& Export : FunctionExports.Array())
-				{
-					for (const FRigVMGraphFunctionHeader& FunctionHeader : Export.Value.Headers)
-					{
-						if (InName == FunctionHeader.Name)
-						{
-							Result = FunctionHeader;
-							return Result;
-						}
-					}
-				}
-
-				return Result;
-			};
-
-			RigVMFunctionHeader = GetRigVMFunctionHeader(ConditionFunctionName);
-			InstanceData->Parameters.Reset();
-			ResultIndex = INDEX_NONE;
-
-			TArray<FPropertyBagPropertyDesc> PropertyDescs;
-			PropertyDescs.Reserve(RigVMFunctionHeader.Arguments.Num());
-			for (const FRigVMGraphFunctionArgument& Argument : RigVMFunctionHeader.Arguments)
-			{
-				if (Argument.Direction == ERigVMPinDirection::Input || Argument.Direction == ERigVMPinDirection::Output)
-				{
-					FString CppTypeString = Argument.CPPType.ToString();
-					UObject* CppTypeObject = Argument.CPPTypeObject.Get();
-					FPropertyBagPropertyDesc PropertyDesc = FRigVMMemoryStorageStruct::GeneratePropertyBagDescriptor(FRigVMPropertyDescription(Argument.Name, CppTypeString, CppTypeObject, Argument.DefaultValue));
-					if (Argument.Direction == ERigVMPinDirection::Output && Argument.CPPType == RigVMTypeUtils::BoolTypeName)
-					{
-						PropertyDesc.PropertyFlags &= ~CPF_Edit;	// Hide the result from the UI
-						ResultIndex = PropertyDescs.Num();
-					}
-					PropertyDescs.Add(PropertyDesc);
-				}
-			}
-
-			// TODO: Constrain functions we can pick to those returning only a bool
-			ensure(ResultIndex != INDEX_NONE);
-
-			InstanceData->Parameters.AddProperties(PropertyDescs);
+			RegenerateInstanceDataFunctionParams(InstanceData);
 		}
 	}
 }
 
-void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticFunctionHeaders(FAnimNextStateTreeProgrammaticFunctionHeaderParams& InProgrammaticFunctionHeaderParams, const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc)
+void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticFunctionHeaders(FAnimNextStateTreeProgrammaticFunctionHeaderParams& InProgrammaticFunctionHeaderParams, UStateTreeState* State, FStateTreeDataView InstanceDataView, const FStateTreeBindableStructDesc& Desc)
 {
 	using namespace UE::UAF::UncookedOnly;
 
 	FAnimNextGetFunctionHeaderCompileContext& OutCompileContext = InProgrammaticFunctionHeaderParams.OutCompileContext;
-	
+
 	StateName = State->Name;
 	NodeId = Desc.ID;
-	InternalEventName = FName(FUtils::MakeFunctionWrapperEventName(RigVMFunctionHeader.Name));
+
+	// Validate that our cached instance parameters match the latest RigVM signature. Update if needed.
+	UStateTree* OwningStateTree = State->GetTypedOuter<UStateTree>();
+	if (FAnimNextStateTreeRigVMConditionInstanceData* InstanceData = InstanceDataView.GetMutablePtr<FAnimNextStateTreeRigVMConditionInstanceData>())
+	{
+		if (UE::UAF::StateTree::FUtils::IsBindingOutDated(CallFunctionInfo, DefaultValues, InstanceData->Parameters))
+		{
+			RegenerateInstanceDataFunctionParams(InstanceData);
+		}
+	}
 
 	FAnimNextProgrammaticFunctionHeader AnimNextFunctionHeader = {};
-	AnimNextFunctionHeader.FunctionHeader = RigVMFunctionHeader;
+	AnimNextFunctionHeader.FunctionHeader = CallFunctionInfo.FunctionHeader;
 	OutCompileContext.AddUniqueFunctionHeader(AnimNextFunctionHeader);
 }
 
+void FAnimNextStateTreeRigVMConditionBase::RegenerateInstanceDataFunctionParams(TNotNull<FInstanceDataType*> InstanceData)
+{
+	UE::UAF::StateTree::FUtils::RegenerateParameterPropertyBag(CallFunctionInfo, DefaultValues, InstanceData->Parameters, ResultIndex);
+}
+
 #endif // WITH_EDITOR
+
+void FAnimNextStateTreeRigVMConditionBase::PostSerialize(const FArchive& Ar)
+{
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (Ar.IsLoading())
+	{
+		if (RigVMFunctionHeader.IsValid() && !ConditionFunctionName.IsNone() && !InternalEventName.IsNone())
+		{
+			CallFunctionInfo.FunctionHeader = RigVMFunctionHeader;
+			CallFunctionInfo.Function = ConditionFunctionName;
+			CallFunctionInfo.FunctionEvent = InternalEventName;
+
+			RigVMFunctionHeader = {};
+			ConditionFunctionName = {};
+			InternalEventName = {};
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+}
 
 #undef LOCTEXT_NAMESPACE

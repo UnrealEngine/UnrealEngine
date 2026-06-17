@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerContextMenus.h"
+#include "CurveEditor.h"
+#include "CurveEditorCommands.h"
 #include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"
 #include "Decorations/MovieSceneSectionAnchorsDecoration.h"
@@ -33,6 +35,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "ISequencerChannelInterface.h"
+#include "Channels/MovieSceneChannelEditorData.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "SKeyEditInterface.h"
 #include "MovieSceneTimeHelpers.h"
@@ -53,10 +56,11 @@
 #include "IKeyArea.h"
 #include "SequencerToolMenuContext.h"
 #include "ToolMenus.h"
+#include "ToolableTimeline/ToolableTimelineUtils.h"
 
 #define LOCTEXT_NAMESPACE "SequencerContextMenus"
 
-static void CreateKeyStructForSelection(TWeakPtr<ISequencer> InWeakSequencer, TSharedPtr<FStructOnScope>& OutKeyStruct, TWeakObjectPtr<UMovieSceneSection>& OutKeyStructSection)
+static void CreateKeyStructForSelection(TWeakPtr<ISequencer> InWeakSequencer, TSharedPtr<FStructOnScope>& OutKeyStruct, TWeakObjectPtr<UMovieSceneSection>& OutKeyStructSection, TWeakObjectPtr<UObject>& OutKeyStructOwningObject)
 {
 	using namespace UE::Sequencer;
 
@@ -77,6 +81,10 @@ static void CreateKeyStructForSelection(TWeakPtr<ISequencer> InWeakSequencer, TS
 			{
 				OutKeyStruct = Channel->GetKeyArea()->GetKeyStruct(Key);
 				OutKeyStructSection = Channel->GetSection();
+				if (const FMovieSceneChannelMetaData* MetaData = Channel->GetKeyArea()->GetChannel().GetMetaData())
+				{
+					OutKeyStructOwningObject = MetaData->WeakOwningObject;
+				}
 				return;
 			}
 		}
@@ -160,7 +168,8 @@ void FKeyContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtend
 
 	TSharedRef<FKeyContextMenu> Shared = AsShared();
 
-	CreateKeyStructForSelection(WeakSequencer, KeyStruct, KeyStructSection);
+	TWeakObjectPtr<UObject> UnusedKeyStructOwningObject;
+	CreateKeyStructForSelection(WeakSequencer, KeyStruct, KeyStructSection, UnusedKeyStructOwningObject);
 
 	{
 		ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
@@ -194,62 +203,109 @@ void FKeyContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtend
 		MenuBuilder.AddSubMenu(
 			LOCTEXT("KeyProperties", "Properties"),
 			LOCTEXT("KeyPropertiesTooltip", "Modify the key properties"),
-			FNewMenuDelegate::CreateLambda([=](FMenuBuilder& SubMenuBuilder){ Shared->AddPropertiesMenu(SubMenuBuilder); }),
-			FUIAction (
+			FNewMenuDelegate::CreateLambda([Shared](FMenuBuilder& SubMenuBuilder){ Shared->AddPropertiesMenu(SubMenuBuilder); }),
+			FUIAction(
 				FExecuteAction(),
 				// @todo sequencer: only one struct per structure view supported right now :/
 				FCanExecuteAction::CreateLambda([this]{ return KeyStruct.IsValid(); })
 			),
 			NAME_None,
-			EUserInterfaceActionType::Button
+			EUserInterfaceActionType::Button,
+			/*bInOpenSubMenuOnClick=*/false,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Details"))
 		);
 	}
 
-	if (!UToolMenus::Get()->IsMenuRegistered("Sequencer.KeyContextMenu"))
+	if (!UToolMenus::Get()->IsMenuRegistered(TEXT("Sequencer.KeyContextMenu")))
 	{
-		UToolMenu* KeyContextMenu = UToolMenus::Get()->RegisterMenu("Sequencer.KeyContextMenu", NAME_None, EMultiBoxType::Menu);
+		UToolMenu* const KeyContextMenu = UToolMenus::Get()->RegisterMenu(TEXT("Sequencer.KeyContextMenu"), NAME_None, EMultiBoxType::Menu);
 		KeyContextMenu->bSearchable = false;
 
-		KeyContextMenu->AddDynamicSection("Edit", FNewToolMenuDelegate::CreateStatic([](UToolMenu* InMenu){
-			USequencerToolMenuContext* ContextObject = InMenu->FindContext<USequencerToolMenuContext>();
-			TSharedPtr<ISequencer>     Sequencer     = ContextObject ? ContextObject->WeakSequencer.Pin() : nullptr;
-
-			if (Sequencer && HotspotCast<FKeyHotspot>(Sequencer->GetViewModel()->GetHotspot()))
+		KeyContextMenu->AddDynamicSection(TEXT("Edit"), FNewToolMenuDelegate::CreateStatic([](UToolMenu* InMenu)
+		{
+			USequencerToolMenuContext* const ContextObject = InMenu->FindContext<USequencerToolMenuContext>();
+			const TSharedPtr<ISequencer>     Sequencer     = ContextObject ? ContextObject->WeakSequencer.Pin() : nullptr;
+			if (!Sequencer.IsValid())
 			{
-				FToolMenuSection& Section = InMenu->AddSection("SequencerKeyEdit", LOCTEXT("EditMenu", "Edit"));
+				return;
+			}
+
+			if (HotspotCast<FKeyHotspot>(Sequencer->GetViewModel()->GetHotspot()))
+			{
+				FToolMenuSection& Section = InMenu->AddSection(TEXT("SequencerKeyEdit"), LOCTEXT("EditMenu", "Edit"));
 
 				Section.AddMenuEntry(FGenericCommands::Get().Cut);
 				Section.AddMenuEntry(FGenericCommands::Get().Copy);
 				Section.AddMenuEntry(FGenericCommands::Get().Duplicate);
 			}
 
-			if (Sequencer && ContextObject)
-			{
-				FToolMenuSection& KeysRemovalSection = InMenu->AddSection("KeyRemoval", FText::GetEmpty(), FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
-				KeysRemovalSection.AddSeparator(NAME_None);
+			FToolMenuSection& KeysRemovalSection = InMenu->AddSection(TEXT("KeyRemoval")
+				, FText::GetEmpty(), FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
 
-				KeysRemovalSection.AddMenuEntry(
-					NAME_None,
-					LOCTEXT("DeleteKeys.Label", "Delete Keys"),
-					LOCTEXT("DeleteKeys.Description", "Deletes the selected keys"),
-					FSlateIcon(),
-					FUIAction(
-						FExecuteAction::CreateLambda([WeakSequencer = ContextObject->WeakSequencer]
+			KeysRemovalSection.AddSeparator(NAME_None);
+
+			KeysRemovalSection.AddMenuEntry(
+				NAME_None,
+				LOCTEXT("DeleteKeys.Label", "Delete Keys"),
+				LOCTEXT("DeleteKeys.Description", "Deletes the selected keys"),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+				FUIAction(
+					FExecuteAction::CreateLambda([WeakSequencer = TWeakPtr<ISequencer>(Sequencer)]
+					{
+						if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
 						{
-							TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin());
-							if (Sequencer)
-							{
-								Sequencer->DeleteSelectedKeys();
-							}
-						}))
-				);
-			}
+							Sequencer->DeleteSelectedKeys();
+						}
+					}))
+			);
 		}));
 
-		FToolMenuSection& KeysSection = KeyContextMenu->AddSection("SequencerKeys", LOCTEXT("KeysMenu", "Keys"));
-		KeysSection.AddMenuEntry(FSequencerCommands::Get().SetKeyTime);
-		KeysSection.AddMenuEntry(FSequencerCommands::Get().Rekey);
-		KeysSection.AddMenuEntry(FSequencerCommands::Get().SnapToFrame);
+		KeyContextMenu->AddDynamicSection(TEXT("SequencerKeys"), FNewToolMenuDelegate::CreateStatic([](UToolMenu* InMenu)
+		{
+			USequencerToolMenuContext* const ContextObject = InMenu->FindContext<USequencerToolMenuContext>();
+			const TSharedPtr<ISequencer> Sequencer = ContextObject ? ContextObject->WeakSequencer.Pin() : nullptr;
+			if (!Sequencer.IsValid())
+			{
+				return;
+			}
+
+			const FSequencerCommands& SequencerCommands = FSequencerCommands::Get();
+
+			FToolMenuSection& KeysSection = InMenu->FindOrAddSection(TEXT("SequencerKeys"), LOCTEXT("KeysMenu", "Keys"));
+
+			KeysSection.AddMenuEntry(SequencerCommands.SetKeyTime
+				, SequencerCommands.SetKeyTime->GetLabel()
+				, SequencerCommands.SetKeyTime->GetDescription()
+				, FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("TimecodeProvider.TabIcon")));
+
+			KeysSection.AddMenuEntry(SequencerCommands.Rekey
+				, SequencerCommands.Rekey->GetLabel()
+				, SequencerCommands.Rekey->GetDescription()
+				, FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.KeyDiamond")));
+
+			KeysSection.AddMenuEntry(SequencerCommands.SnapToFrame
+				, SequencerCommands.SnapToFrame->GetLabel()
+				, SequencerCommands.SnapToFrame->GetDescription()
+				, FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Snap")));
+
+			// @TODO: Simple view will sync selection to curve editor and use its commands to perform the operations
+			// on the selected keys, so we can't use this in Sequencer full view. We would need more abstraction so
+			// Curve Editor and Sequencer can have their own versions.
+			if (Sequencer->IsSimpleView())
+			{
+				if (const TSharedPtr<FCurveEditor> CurveEditor = ToolableTimeline::Utils::GetSequencerCurveEditor(*Sequencer))
+				{
+					if (const TSharedPtr<FUICommandList> CurveEditorCommandBindings = CurveEditor->GetCommands())
+					{
+						const FCurveEditorCommands& CurveEditorCommands = FCurveEditorCommands::Get();
+
+						KeysSection.AddMenuEntryWithCommandList(CurveEditorCommands.FlattenTangents, CurveEditorCommandBindings);
+						KeysSection.AddMenuEntryWithCommandList(CurveEditorCommands.StraightenTangents, CurveEditorCommandBindings);
+						KeysSection.AddMenuEntryWithCommandList(CurveEditorCommands.SmartSnapKeys, CurveEditorCommandBindings);
+					}
+				}
+			}
+		}));
 	}
 
 	USequencerToolMenuContext* ContextObject = NewObject<USequencerToolMenuContext>();
@@ -258,7 +314,9 @@ void FKeyContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtend
 	FToolMenuContext MenuContext(ContextObject);
 	MenuContext.AppendCommandList(Sequencer->GetCommandBindings(ESequencerCommandBindings::Sequencer));
 	MenuContext.AddExtender(MenuExtender);
-	MenuBuilder.AddWidget(UToolMenus::Get()->GenerateWidget("Sequencer.KeyContextMenu", MenuContext), FText(), true, false);
+
+	const TSharedRef<SWidget> Widget = UToolMenus::Get()->GenerateWidget(TEXT("Sequencer.KeyContextMenu"), MenuContext);
+	MenuBuilder.AddWidget(Widget, FText(), true, false);
 }
 
 void FKeyContextMenu::AddPropertiesMenu(FMenuBuilder& MenuBuilder)
@@ -272,7 +330,7 @@ void FKeyContextMenu::AddPropertiesMenu(FMenuBuilder& MenuBuilder)
 	auto UpdateAndRetrieveEditData = [this]
 	{
 		FKeyEditData EditData;
-		CreateKeyStructForSelection(WeakSequencer, EditData.KeyStruct, EditData.OwningSection);
+		CreateKeyStructForSelection(WeakSequencer, EditData.KeyStruct, EditData.OwningSection, EditData.OwningObject);
 		return EditData;
 	};
 
@@ -532,7 +590,10 @@ void FSectionContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FEx
 			LOCTEXT("DeleteSection", "Delete"),
 			LOCTEXT("DeleteSectionToolTip", "Deletes this section"),
 			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([=] { return Shared->DeleteSection(); }))
+			FUIAction(
+				FExecuteAction::CreateLambda([=] { return Shared->DeleteSection(); }),
+				FCanExecuteAction::CreateLambda([=] { return Shared->CanDeleteSection(); })
+			)
 		);
 
 
@@ -1020,6 +1081,8 @@ void FSectionContextMenu::AutoSizeSection()
 
 	FScopedTransaction AutoSizeSectionTransaction(LOCTEXT("AutoSizeSection_Transaction", "Auto Size Section"));
 
+	EMovieSceneSectionMovedResult SectionMovedResult = EMovieSceneSectionMovedResult::None;
+
 	for (UMovieSceneSection* Section : Sequencer->GetViewModel()->GetSelection()->GetSelectedSections())
 	{
 		if (Section && Section->GetAutoSizeRange().IsSet())
@@ -1029,11 +1092,21 @@ void FSectionContextMenu::AutoSizeSection()
 			if (DefaultSectionLength.IsSet())
 			{
 				Section->SetRange(DefaultSectionLength.GetValue());
+
+				// Notify the track that the section was resized so it can update any dependent state
+				if (UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>())
+				{
+					Track->Modify();
+					SectionMovedResult |= Track->OnSectionMoved(*Section, FMovieSceneSectionMovedParams(EPropertyChangeType::ValueSet));
+				}
 			}
 		}
 	}
 
-	Sequencer->NotifyMovieSceneDataChanged( EMovieSceneDataChangeType::MovieSceneStructureItemAdded );
+	EMovieSceneDataChangeType ChangeType = EnumHasAnyFlags(SectionMovedResult, EMovieSceneSectionMovedResult::SectionsChanged)
+		? EMovieSceneDataChangeType::MovieSceneStructureItemAdded
+		: EMovieSceneDataChangeType::TrackValueChanged;
+	Sequencer->NotifyMovieSceneDataChanged(ChangeType);
 }
 
 
@@ -1361,6 +1434,34 @@ bool FSectionContextMenu::IsSectionLocked() const
 	return true;
 }
 
+bool FSectionContextMenu::CanDeleteSection() const
+{
+	using namespace UE::Sequencer;
+
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return false;
+	}
+
+	// Check if any selected section is deletable
+	for (UMovieSceneSection* Section : Sequencer->GetViewModel()->GetSelection()->GetSelectedSections())
+	{
+		if (!Section || Section->IsLocked())
+		{
+			continue;
+		}
+
+		// Check if section interface allows deletion
+		TSharedPtr<FSectionModel> SectionModel = Sequencer->GetNodeTree()->GetSectionModel(Section);
+		if (SectionModel && SectionModel->GetSectionInterface() && SectionModel->GetSectionInterface()->IsDeletable())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
 
 void FSectionContextMenu::DeleteSection()
 {
@@ -1765,15 +1866,15 @@ void FPasteContextMenu::Setup()
 		{
 			for (const TViewModelPtr<IOutlinerExtension>& Node : Args.DestinationNodes)
 			{
-				TViewModelPtr<ITrackExtension> TrackNode = Node.AsModel()->FindAncestorOfType<ITrackExtension>(true);
-				if (!TrackNode)
+				TViewModelPtr<ISectionOwnerExtension> SectionOwner = Node.AsModel()->FindAncestorOfType<ISectionOwnerExtension>(true);
+				if (!SectionOwner)
 				{
 					continue;
 				}
 
 				FPasteDestination& Destination = PasteDestinations[PasteDestinations.AddDefaulted()];
 
-				for (UMovieSceneSection* Section : TrackNode->GetSections())
+				for (UMovieSceneSection* Section : SectionOwner->GetSections())
 				{
 					if (Section)
 					{
@@ -1818,13 +1919,13 @@ void FPasteContextMenu::Setup()
 		// Build a list of sections based on selected tracks
 		for (const TViewModelPtr<IOutlinerExtension>& Node : Args.DestinationNodes)
 		{
-			TViewModelPtr<ITrackExtension> TrackNode = Node.AsModel()->FindAncestorOfType<ITrackExtension>(true);
-			if (!TrackNode)
+			TViewModelPtr<ISectionOwnerExtension> SectionOwner = Node.AsModel()->FindAncestorOfType<ISectionOwnerExtension>(true);
+			if (!SectionOwner)
 			{
 				continue;
 			}
 
-			UMovieSceneSection* Section = MovieSceneHelpers::FindNearestSectionAtTime(TrackNode->GetSections(), Args.PasteAtTime);
+			UMovieSceneSection* Section = MovieSceneHelpers::FindNearestSectionAtTime(SectionOwner->GetSections(), Args.PasteAtTime);
 			TSharedPtr<FSectionModel> SectionModel = Sequencer->GetNodeTree()->GetSectionModel(Section);
 			if (SectionModel)
 			{
@@ -1859,7 +1960,7 @@ void FPasteContextMenu::Setup()
 		FPasteDestination& Destination = PasteDestinations[PasteDestinations.AddDefaulted()];
 		if (Pair.Value.Num() == 1)
 		{
-			TSharedPtr<FViewModel> Model = Pair.Value[0]->FindAncestorOfTypes({ITrackExtension::ID, IOutlinerExtension::ID});
+			TSharedPtr<FViewModel> Model = Pair.Value[0]->FindAncestorOfTypes({ ISectionOwnerExtension::ID, IOutlinerExtension::ID});
 			if (ensure(Model))
 			{
 				FString Path = IOutlinerExtension::GetPathName(Model);
@@ -1873,7 +1974,7 @@ void FPasteContextMenu::Setup()
 
 		for (TSharedPtr<FSectionModel> Section : Pair.Value)
 		{
-			FViewModelPtr Model = Section->FindAncestorOfTypes({ITrackExtension::ID, IOutlinerExtension::ID});
+			FViewModelPtr Model = Section->FindAncestorOfTypes({ISectionOwnerExtension::ID, IOutlinerExtension::ID});
 			GatherPasteDestinationsForNode(Model.ImplicitCast(), Section->GetSection(), NAME_None, Destination.Reconcilers);
 		}
 

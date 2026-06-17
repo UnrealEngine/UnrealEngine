@@ -59,6 +59,12 @@ static const FName ConcertHistoryTabName(TEXT("ConcertHistory"));
 // an asset is locked or modified by somebody else.
 //-----------------------------------------------------------------------------
 
+template <>
+struct TWidgetTypeTraits<class SConcertWorkspaceLockStateIndicator>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Controls the appearance of the Concert workspace lock state icon. The lock state icon is displayed
  * on an asset in the editor content browser seen when a Concert user saves an assets or explicitly locks
@@ -230,6 +236,13 @@ private:
 
 	/** Holds pointer to the workspace front-end. */
 	TSharedPtr<FConcertWorkspaceUI> WorkspaceFrontend;
+};
+
+
+template<>
+struct TWidgetTypeTraits<class SConcertWorkspaceModifiedByOtherIndicator>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 /**
@@ -713,7 +726,7 @@ bool FConcertWorkspaceUI::PromptPersistSessionChanges()
 	FText NotificationSub;
 
 	FPersistResult PersistResult = ClientWorkspacePin->PersistSessionChanges(
-		{PersistCmd.PackagesToPersist, &ISourceControlModule::Get().GetProvider(),PersistCmd.bShouldMakeFilesWritable});
+		{PersistCmd.PackagesToPersist, PersistCmd.bShouldMakeFilesWritable});
 
 	bool bSuccess = PersistResult.PersistStatus == EPersistStatus::Success;
 	if (bSuccess)

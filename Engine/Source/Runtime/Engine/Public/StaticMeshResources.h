@@ -47,14 +47,6 @@ class FDistanceFieldVolumeData;
 class UBodySetup;
 class USimpleConstructionScript;
 
-#if RHI_RAYTRACING
-namespace RayTracing
-{
-	using FGeometryGroupHandle = int32;
-	using GeometryGroupHandle UE_DEPRECATED(5.6, "Use FGeometryGroupHandle instead.") = FGeometryGroupHandle;
-}
-#endif
-
 /** The maximum number of static mesh LODs allowed. */
 #define MAX_STATIC_MESH_LODS 8
 
@@ -422,7 +414,7 @@ struct TIsContiguousContainer<FStaticMeshSectionArray> : TIsContiguousContainer<
  * This structure is ref counted to allow the LOD streamer to evaluate the number of readers to it (readers that could access the CPU data).
  * Because the stream out clears the CPU readable data, CPU code that samples it must ensure to only reference LODs above CurrentFirstLODIdx.
  */
-struct FStaticMeshLODResources : public FRefCountBase
+struct FStaticMeshLODResources : public UE::Private::FQueryableRefCountedObject
 {
 public:
 
@@ -739,11 +731,17 @@ struct FStaticMeshRayTracingProxyLOD : public FRayTracingStreamableAsset
 	ENGINE_API virtual uint32 GetRequestSizeBuffers() const override;
 	ENGINE_API virtual bool AreBuffersStreamedIn() const override;
 	ENGINE_API virtual bool IsBVHStreamedIn() const override;
-	ENGINE_API virtual void IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer, bool bBuffersOnly = false) override;
+	ENGINE_API virtual void IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer, EAsyncIOPriorityAndFlags Priority, bool bBuffersOnly = false) override;
 	ENGINE_API virtual void InitWithStreamedData(FRHICommandListBase& RHICmdList, FMemoryView StreamedData, bool bBuffersOnly = false) override;
 	ENGINE_API virtual void ReleaseForStreaming(FRHIResourceReplaceBatcher& Batcher) override;
 	ENGINE_API virtual void ReleaseBVHForStreaming(FRHIResourceReplaceBatcher& Batcher) override;
 	ENGINE_API virtual void ReleaseBuffersForStreaming(FRHIResourceReplaceBatcher& Batcher) override;
+
+	UE_DEPRECATED(5.8, "Please specify EAsyncIOPriorityAndFlags")
+	void IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer, bool bBuffersOnly = false) override
+	{
+		IssueRequest(Request, RequestBuffer, AIOP_Low, bBuffersOnly);
+	}
 };
 
 using FStaticMeshRayTracingProxyLODArray = TIndirectArray<FStaticMeshRayTracingProxyLOD>;
@@ -797,7 +795,7 @@ public:
 	FBoxSphereBounds Bounds;
 
 #if RHI_RAYTRACING
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
+	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 #endif
 
 	bool IsInitialized() const
@@ -936,6 +934,8 @@ public:
 	}
 
 private:
+	void FreeLODResources();
+
 #if WITH_EDITORONLY_DATA
 	/** Allow the editor to explicitly update section information. */
 	friend class FLevelOfDetailSettingsLayout;
@@ -1706,8 +1706,3 @@ ENGINE_API void RemapPaintedVertexColors(
 	TArray<FColor>& OutOverrideColors
 	);
 #endif // #if WITH_EDITOR
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Engine/MeshMerging.h"
-#endif

@@ -8,9 +8,8 @@
 
 UViewportFOVInteraction::UViewportFOVInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::FOV;
-
-	InteractionName = TEXT("FOV");
+	InteractionName = UE::Editor::ViewportInteractions::FOV;
+	Groups = { UE::Editor::ViewportInteractions::CameraFly };
 
 	// Separating keys which work only when Mouse Looking from numpad ones and arrows, which always work.
 	// This prevents this IKeyInputBehaviorTarget from capturing unwanted inputs
@@ -20,7 +19,14 @@ UViewportFOVInteraction::UViewportFOVInteraction()
 	KeyInputBehavior->Initialize(this, GetKeys());
 	KeyInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
 	KeyInputBehavior->bRequireAllKeys = false;
-	KeyInputBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputDeviceState) {
+	KeyInputBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputDeviceState) 
+	{
+		if (FInputDeviceState::IsAltKeyDown(InputDeviceState) || FInputDeviceState::IsCtrlKeyDown(InputDeviceState)
+			|| FInputDeviceState::IsShiftKeyDown(InputDeviceState) || FInputDeviceState::IsCmdKeyDown(InputDeviceState))
+		{
+			return false;
+		}
+
 		bool bResult = true;
 
 		if (InputDeviceState.InputDevice == EInputDevices::Keyboard)
@@ -33,7 +39,23 @@ UViewportFOVInteraction::UViewportFOVInteraction()
 			if (CommandMatchesKey(FViewportNavigationCommands::Get().FovZoomOut, ActiveKey) ||
 				CommandMatchesKey(FViewportNavigationCommands::Get().FovZoomIn, ActiveKey))
 			{
-				bResult = IsAnyMouseButtonDown(); 
+				bool bIsGizmoDragging = false;
+				if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
+				{
+					bIsGizmoDragging = BehaviorSource->IsGizmoDragging();
+				}
+
+				bResult = IsAnyMouseButtonDown() && !bIsGizmoDragging;
+				// If a mouse button is down, but mouse hasn't been dragged yet, we need to tell the behavior source that
+				// User is performing mouse look or at least camera movement. This also prevents regular clicks from performing their action on button release
+				// e.g. we don't want a RMB release to summon a context menu after mouse looking
+				if (bResult)
+				{
+					if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
+					{
+						BehaviorSource->SetIsMouseLooking(true);
+					}
+				}
 			}
 		}
 
@@ -44,8 +66,10 @@ UViewportFOVInteraction::UViewportFOVInteraction()
 	RegisterInputBehavior(KeyInputBehavior);
 }
 
-UViewportFOVInteraction::~UViewportFOVInteraction()
+void UViewportFOVInteraction::BeginDestroy()
 {
+	Super::BeginDestroy();
+
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
 		BehaviorSource->OnMouseLookingStateChanged().RemoveAll(this);
@@ -83,6 +107,11 @@ void UViewportFOVInteraction::Tick(float InDeltaTime) const
 		{
 			if (ZoomOutInImpulse != 0)
 			{
+				if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
+				{
+					BehaviorSource->SetCameraHasMoved(true);
+				}
+
 				NavigationHelper->ImpulseDataDelta.ZoomOutInImpulse += ZoomOutInImpulse;
 			}
 		}

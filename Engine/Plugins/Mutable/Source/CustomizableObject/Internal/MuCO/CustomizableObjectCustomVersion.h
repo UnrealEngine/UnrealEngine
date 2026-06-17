@@ -201,8 +201,88 @@ struct FCustomizableObjectCustomVersion
 		FixStaticMeshNodeLODMaterialDataInvalidation,
 
 		FixStaticMeshNodeLODMaterialDataInvalidationBackOut,
+
+		FixStaticMeshNodeLODMaterialDataInvalidation2,
 		
 		SetDisplayNamePropertyAsPinNameOfTableNodes2,			// Added in order to apply the same fix for cases where the version was skipped
+
+		NodeTextureParameterPassthroughPin,
+
+		PinSkeletalMesh,
+
+		NodeStaticStringRemoveHiddenInputPin,
+		
+		PassthroughParameter,
+		
+		MeshSectionNodeInputPinsAsReferences,
+		
+		WrongVariationNodeInputOrderAfterSerializationFix,
+		
+		PassthroughSkeletalMeshComponentOverrideSubtypeFix,
+		
+		PassthroughSkeletalMeshComponentComponentMaterialOverride,
+		
+		StoreMaterialPinReferenceFromConstantMaterialNode,
+		
+		StoreOverlayMaterialPinAsReference,
+
+		RemovedOverlayMaterialUpropertyFromSkeletalMeshComponentNode,
+		
+		NodeModifierTransformInMeshStorePinsAsReferences,
+		
+		RemovedTypedSwitches,
+		
+		SkeletalMeshMakeNodeDeprecations,				// SKM Component has gotten some responsibilities stripped from it and moved to the new Skeletal Mesh Make node
+
+		TextureFromColorPinCaching,
+		
+		TextureLayerNodePinCaching,
+		
+		TextureLayerNodeExplicitLayerTypePins,
+		
+		CopySKMComponentNameToMakeSKMNode,
+
+		NodeComponentMeshAddToNumLODs,
+		
+		SkeletalMeshParameterMutableSkeletalMeshPin,
+
+		SkeletalMeshParameterMutableSkeletalMeshPinBackout,
+		
+		NodeComponentMeshAddToNumLODsBackout,
+		
+		NodeComponentMeshAddToNumLODsRestore,
+		
+		SkeletalMeshParameterMutableSkeletalMeshPinRestore,
+
+		ComponentAddSkeletalMeshChangedInputsOrder,		// Make the Component Name pin be above the LOD pins of the Component Mesh Add To node.
+		
+		ComponentAddNodeModifierOutputPin,				// Changed the output type of the Component Mesh Add To node from Component to Modifier.
+		
+		MorphStackCategoryName,
+		
+		MergerTextureNodes,
+
+		AddMissingOverlayPin,
+		
+		FixOverrideAndOverlayMaterialPinNames,					// Those being different for Overlay/Override was confusing the pin remapper.
+		
+		MergedSkeletalMeshComponentNodes,
+
+		SkeletalMeshBreakMaterialPinType,
+
+		MorphReshapeMigratedToReshapeNode,
+		
+		MorphStackDefinition_RemovedMorphAutoPopulate,
+
+		UseLegacyLayouts,
+		
+		ModifierMorphMeshSection_CacheFactorPin,
+		
+		MorphStackDefinition_RemoveOrphanMeshPin,
+
+		MeshReshapeBonesToDeformAsFName,				// Mesh Reshape node BonesToDeform changed from TArray<FMeshReshapeBoneReference> to TArray<FName>.
+
+		ModifierSkeletalMeshMergeUseSkeletalMeshPin,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

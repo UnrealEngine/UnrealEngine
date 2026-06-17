@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DataStorage/Queries/Types.h"
 #include "Elements/Framework/TypedElementQueryCapabilities.h"
 
 namespace UE::Editor::DataStorage::Queries
@@ -29,18 +30,35 @@ namespace UE::Editor::DataStorage::Queries
 			// Work around for MSVC struggling to correctly expand fold expressions when providing the implementation for a template with 
 			// templated types.
 			template<typename Implementation, template<typename> typename Base>
-			constexpr static bool ImplementsCapability()
+			static bool ImplementsCapability(const FName& Capability)
 			{
-				return std::is_base_of_v<Base<IContextCapability>, Implementation>;
+				return 
+					FCapabilityCompatibilityCheck<Implementation, Base<IContextCapability>>::Value && 
+					Base<IContextCapability>::Name == Capability;
 			}
 
 			template<typename Implementation, template<typename> typename Base>
-			static bool ImplementsCapability(const FName& Capability)
+			constexpr static bool ImplementsCapability(int32 CapabilityId)
 			{
-				return ImplementsCapability<Implementation, Base>() && Base<IContextCapability>::Name == Capability;
+				return 
+					FCapabilityCompatibilityCheck<Implementation, Base<IContextCapability>>::Value && 
+					Base<IContextCapability>::Id == CapabilityId;
 			}
 
 		public:
+			static FName GetCapabilityName(int32 CapabilityId)
+			{
+				FName Result;
+				(void)(((Bases<IContextCapability>::Id == CapabilityId && (Result = Bases<IContextCapability>::Name, true)) || ...));
+				return Result;
+			}
+
+			template<typename Implementation, ContextCapability RequestedCapability>
+			constexpr static bool SupportsCapability()
+			{
+				return FCapabilityCompatibilityCheck<Implementation, RequestedCapability>::Value;
+			}
+
 			template<typename Implementation>
 			static bool SupportsCapability(const FName& Capability)
 			{
@@ -48,24 +66,31 @@ namespace UE::Editor::DataStorage::Queries
 			}
 
 			template<typename Implementation>
-			constexpr static int32 CountSupportedCapabilities()
+			constexpr static bool SupportsCapability(int32 CapabilityId)
 			{
-				return 0 + ((ImplementsCapability<Implementation, Bases>() ? 1 : 0) + ...);
+				return (ImplementsCapability<Implementation, Bases>(CapabilityId) || ...);
 			}
 
 			template<typename Implementation>
-			static TConstArrayView<FName> SupportedCapabilitiesList()
+			constexpr static int32 CountSupportedCapabilities()
+			{
+				return 0 + ((SupportsCapability<Implementation, Bases<IContextCapability>>() ? 1 : 0) + ...);
+			}
+
+			template<typename Implementation>
+			static TConstArrayView<FName> GetSupportedCapabilityNameList()
 			{
 				static TConstArrayView<FName> Result = []()
 					{
 						constexpr int32 CapabilityCount = CountSupportedCapabilities<Implementation>();
+						static_assert(CapabilityCount > 0, "At least one context capability needs to be implemented to work with a query context contract.");
 						static FName Capabilities[CapabilityCount] = {};
 
 						int32 Index = 0;
 						(
 							[&]
 							{
-								if constexpr (ImplementsCapability<Implementation, Bases>())
+								if constexpr (SupportsCapability<Implementation, Bases<IContextCapability>>())
 								{
 									Capabilities[Index++] = Bases<IContextCapability>::Name;
 								}
@@ -73,6 +98,44 @@ namespace UE::Editor::DataStorage::Queries
 
 						return TConstArrayView<FName>(Capabilities, CapabilityCount);
 					}();
+				return Result;
+			}
+
+			template<typename Implementation>
+			static TConstArrayView<int32> GetSupportedCapabilityIdList()
+			{
+				static TConstArrayView<int32> Result = []()
+					{
+						constexpr int32 CapabilityCount = CountSupportedCapabilities<Implementation>();
+						static_assert(CapabilityCount > 0, "At least one context capability needs to be implemented to work with a query context contract.");
+						static int32 CapabilityIds[CapabilityCount] = {};
+
+						int32 Index = 0;
+						(
+							[&]
+							{
+								if constexpr (SupportsCapability<Implementation, Bases<IContextCapability>>())
+								{
+									CapabilityIds[Index++] = Bases<IContextCapability>::Id;
+								}
+							}(), ...);
+
+						return TConstArrayView<int32>(CapabilityIds, CapabilityCount);
+					}();
+				return Result;
+			}
+
+			template<typename Implementation>
+			static constexpr uint64 GetSupportedCapabilityMask()
+			{
+				uint64 Result = 0;
+				([&]
+				{
+					if constexpr (SupportsCapability<Implementation, Bases<IContextCapability>>())
+					{
+						Result = Result | (uint64(1) << Bases<IContextCapability>::Id);
+					}
+				}(), ...);
 				return Result;
 			}
 		};
@@ -96,14 +159,15 @@ namespace UE::Editor::DataStorage::Queries
 #define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3)
 #define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4)
 
+#define DeprecatedFunction(Version, Msg)
 #define CapabilityStart(Capability, Flags) , I##Capability
 #define CapabilityEnd(Capability)
 
-	/** 
+	/**
 	 * Contract between context and implementation to be able to communicate.
 	 * The contract contains all functions for all capabilities that are available. Based on the supported capabilities
 	 * an implementation may opt to only partially implement the contract, with the remaining functions asserting. On 
-	 * the opposite side a context may restrict what funtions on the contract can be called based on the requested
+	 * the opposite side a context may restrict what functions on the contract can be called based on the requested
 	 * capabilities. Through the query function the capabilities on both sides are kept aligned, resulting in no
 	 * function on the contract being callable if they're not implemented.
 	 */
@@ -112,8 +176,27 @@ namespace UE::Editor::DataStorage::Queries
 	>
 	{
 		virtual ~IContextContract() override = default;
+
+		virtual bool constexpr CheckCompatibility(uint64 CapabilityMask) const = 0;
+		template<ContextCapability... Capabilities>
+		constexpr bool CheckCompatibility() const
+		{
+			constexpr uint64 CapabilityMask = ((uint64(1) << Capabilities::Id) | ...);
+			return CheckCompatibility(CapabilityMask);
+		}
+
+		virtual void ReportCompatibility(uint64 CapabilityMask) const = 0;
+		template<ContextCapability... Capabilities>
+		void ReportCompatibility() const
+		{
+			constexpr uint64 CapabilityMask = ((uint64(1) << Capabilities::Id) | ...);
+			ReportCompatibility(CapabilityMask);
+		}
+
+		virtual TConstArrayView<FName> GetSupportedCapabilities() const = 0;
 	};
 
+#undef DeprecatedFunction
 #undef Function0
 #undef Function1
 #undef Function2

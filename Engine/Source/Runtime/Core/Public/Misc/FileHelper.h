@@ -15,6 +15,7 @@
 #include "Math/MathFwd.h"
 #include "Memory/MemoryFwd.h"
 #include "Misc/EnumClassFlags.h"
+#include "Tasks/Task.h"
 #include "Templates/UnrealTemplate.h"
 
 class FArchive;
@@ -54,6 +55,14 @@ struct FFileHelper
 		All
 	};
 
+	/** Options for methods that load files, for use with designated initializers */
+	struct FLoadFileAsyncOptions
+	{
+		IPlatformFile* OverridePlatformFile			= nullptr;
+		EAsyncIOPriorityAndFlags PriorityAndFlags 	= AIOP_Normal;
+		IPlatformFile::EOpenReadFlags FileOpenFlags = IPlatformFile::EOpenReadFlags::None;
+		EHashOptions VerifyFlags 					= EHashOptions::None;
+	};
 	/**
 	 * Load a text file to an FString.
 	 * Supports all combination of ANSI/Unicode files and platforms.
@@ -131,15 +140,27 @@ struct FFileHelper
 	static CORE_API bool LoadFileToString(FString& Result, IPlatformFile* PlatformFile, const TCHAR* Filename, EHashOptions VerifyFlags = EHashOptions::None, uint32 ReadFlags = 0);
 
 	/**
+	 * Asynchronously load a text file to an FString. Supports all combination of ANSI/Unicode files and platforms.
+	 *
+	 * @param Filename     Name of the file to load
+	 * @param Options	   Additional options to control behavior, use designated initializers for customization.
+	 *
+	 * e.g. 
+	 * @code
+	 * FFileHelper::LoadFileToStringAsync(TEXT("foo.txt"), {});
+	 * FFileHelper::LoadFileToStringAsync(TEXT("foo.txt"),
+	 * 		{ .OverridePlatformFile = MyPlatformFile, .FileOpenFlags = IPlatformFile::EOpenReadFlags::NoBuffering });
+	 * @endcode  
+	 */
+	static CORE_API UE::Tasks::TTask<TValueOrError<FString, FFileSystemError>> LoadFileToStringAsync(const TCHAR* Filename, FLoadFileAsyncOptions Options);
+
+	/**
 	 * Load a text file to an array of strings. Supports all combination of ANSI/Unicode files and platforms.
 	 *
 	 * @param Result       String representation of the loaded file
 	 * @param Filename     Name of the file to load
 	 */
 	static CORE_API bool LoadFileToStringArray( TArray<FString>& Result, const TCHAR* Filename );
-
-	UE_DEPRECATED(4.26, "LoadFileToStringArray no longer supports VerifyFlags. You can use UE::String::ParseLines to split up a string loaded with LoadFileToString")
-	static CORE_API bool LoadFileToStringArray(TArray<FString>& Result, const TCHAR* Filename, EHashOptions VerifyFlags);
 
 	/**
 	 * Load a text file to an array of strings, filtered by a user-defined predicate. Supports all combination of ANSI/Unicode files and platforms.
@@ -149,9 +170,6 @@ struct FFileHelper
 	 * @param Predicate    Condition for whether or not to add the line to the array
 	 */
 	static CORE_API bool LoadFileToStringArrayWithPredicate(TArray<FString>& Result, const TCHAR* Filename, TFunctionRef<bool(const FString&)> Predicate);
-
-	UE_DEPRECATED(4.26, "LoadFileToStringArrayWithPredicate no longer supports VerifyFlags. You can use UE::String::ParseLines to split up a string loaded with LoadFileToString")
-	static CORE_API bool LoadFileToStringArrayWithPredicate(TArray<FString>& Result, const TCHAR* Filename, TFunctionRef<bool(const FString&)> Predicate, EHashOptions VerifyFlags);
 
 	/**
 	 * Load a text file and invoke a visitor for each line. Supports all combination of ANSI/Unicode files and platforms.
@@ -249,20 +267,6 @@ struct FFileHelper
 	* @param OutError	If an error occurs, this is the reason why
 	*/
 	static CORE_API bool IsFilenameValidForSaving(const FString& Filename, FText& OutError);
-
-	enum class UE_DEPRECATED(5.0, "EChannelMask has been deprecated in favor of EColorChannel") EChannelMask
-	{
-		R = STRUCT_OFFSET(FColor, R),
-		G = STRUCT_OFFSET(FColor, G),
-		B = STRUCT_OFFSET(FColor, B),
-		A = STRUCT_OFFSET(FColor, A),
-		All = R | G | B | A
-	};
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.0, "EChannelMask has been deprecated in favor of EColorChannel, please use the other CreateBitmap() method.")
-	static CORE_API bool CreateBitmap(const TCHAR* Pattern, int32 DataWidth, int32 DataHeight, const struct FColor* Data, FIntRect* SubRectangle, IFileManager* FileManager, FString* OutFilename, bool bInWriteAlpha, EChannelMask ChannelMask);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 ENUM_CLASS_FLAGS(FFileHelper::EHashOptions)

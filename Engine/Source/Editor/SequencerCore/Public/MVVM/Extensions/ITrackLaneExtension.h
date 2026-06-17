@@ -186,7 +186,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ITrackLaneExtension)
 
-	virtual ~ITrackLaneExtension(){}
+	virtual ~ITrackLaneExtension()= default;
 
 	virtual TSharedPtr<ITrackLaneWidget> CreateTrackLaneView(const FCreateTrackLaneViewParams& InParams) = 0;
 	virtual FTrackLaneVirtualAlignment ArrangeVirtualTrackLaneView() const = 0;

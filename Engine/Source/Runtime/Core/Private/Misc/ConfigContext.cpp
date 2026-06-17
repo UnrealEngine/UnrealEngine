@@ -13,30 +13,55 @@
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "HAL/FileManager.h"
 #include "HAL/LowLevelMemStats.h"
+#include "Logging/MessageLog.h"
+#include "Async/Async.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "Trace/Trace.h"
+#include "Trace/Trace.inl"
 
 extern double GPrepareForLoadTime;
 extern double GPerformLoadTime;
 
+#define LOCTEXT_NAMESPACE "ConfigSystem"
+
 namespace
 {
-	FString VersionName = TEXT("Version");
-	FString PreserveName = TEXT("Preserve");
-	FString LegacyIniVersionString = TEXT("IniVersion");
-	FString LegacyEngineString = TEXT("Engine.Engine");
-	FString CurrentIniVersionString = TEXT("CurrentIniVersion");
+	FString VersionName = "Version";
+	FString PreserveName = "Preserve";
+	FString LegacyIniVersionString = "IniVersion";
+	FString LegacyEngineString = "Engine.Engine";
+	FString CurrentIniVersionString = "CurrentIniVersion";
 	const TCHAR* SectionsToSaveString = TEXT("SectionsToSave");
 	const TCHAR* SaveAllSectionsKey = TEXT("bCanSaveAllSections");
 
 	// some settings for hierarchy keys
-	constexpr int32 KeyFlag_UseGlobalCache = 1;
-	constexpr int32 KeyFlag_UsePluginCache = 2;
-	constexpr int32 KeyFlag_AssumeExists = 4;
+	constexpr int32 KeyFlag_UseGlobalCache = 1 << 0;
+	constexpr int32 KeyFlag_UsePluginCache = 1 << 1;
+	constexpr int32 KeyFlag_AssumeExists = 1 << 2;
+	constexpr int32 KeyFlag_Deprecated_Plugin = 1 << 3;
+	constexpr int32 KeyFlag_Deprecated_Other = 1 << 4;
+	// if you add a KeyFlag, make sure to increase NumFlagsBits below if needed
 
-	constexpr int32 NumLayerBits = 6;
-	constexpr int32 NumExpansionBits = 6;
-	constexpr int32 NumPlatformBits = 6;
-	constexpr int32 NumFlagsBits = 3;
+	constexpr int32 NumStaticLayerBits = 8; // needs to hold the length of GConfigLayers (or any custom layers, which is highly unlikely to ever be longer than GConfigLayers)
+	constexpr int32 NumExpansionBits = 5; // needs to hold the length of GConfigExpansions
+	constexpr int32 NumPlatformBits = 5; // needs to hold the length of the longest IniPlatformParent chains (which are generally going always be < 4)
+	constexpr int32 NumFlagsBits = 8; // needs to hold KeyFlags above
+
+	constexpr int32 LayerOffset = NumExpansionBits + NumPlatformBits + NumFlagsBits;
+	constexpr int32 ExpansionOffset = NumPlatformBits + NumFlagsBits;
+	constexpr int32 PlatformOffset = NumFlagsBits;
+	constexpr int32 FlagsOffset = 0;
+
+	static_assert(UE_ARRAY_COUNT(GConfigLayers) < (1 << NumStaticLayerBits), "Need more NumStaticLayerBits");
+	static_assert(UE_ARRAY_COUNT(GConfigExpansions) < (1 << NumExpansionBits), "Need more NumExpansionBits");
+	static_assert(NumStaticLayerBits + NumExpansionBits + NumPlatformBits + NumFlagsBits <= 32, "All bits combined is greater than 32");
+
+	constexpr int32 GetStaticKey(int32 LayerIndex, int32 ExpansionIndex, int32 PlatformIndex, int32 Flags)
+	{
+		return (LayerIndex << LayerOffset) + (ExpansionIndex << ExpansionOffset) + (PlatformIndex << PlatformOffset) + (Flags << FlagsOffset);
+	}
 }
 
 
@@ -164,7 +189,7 @@ const FConfigContext::FPerPlatformDirs& FConfigContext::GetPerPlatformDirs(const
 	FConfigContext::FPerPlatformDirs* Dirs = FConfigContext::PerPlatformDirs.Find(PlatformName);
 	if (Dirs == nullptr)
 	{
-		FString PluginExtDir = TEXT("<skip>");
+		FString PluginExtDir = "<skip>";
 		if (bIsForPlugin)
 		{
 			// look if there's a plugin extension for this platform, it will have the platform name in the path
@@ -201,9 +226,17 @@ static FConfigFile& ActiveFile(FConfigContext* Context)
 }
 
 
+UE_TRACE_EVENT_BEGIN(Cpu, FConfigContextLoad, NoSync)
+UE_TRACE_EVENT_FIELD(UE::Trace::WideString, BaseName)
+UE_TRACE_EVENT_END()
+
 bool FConfigContext::Load(const TCHAR* InBaseIniName, FString& OutFinalFilename)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FConfigContext::Load);
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, FConfigContextLoad, CpuChannel)
+		<< FConfigContextLoad.BaseName(InBaseIniName);
+#endif // CPUPROFILERTRACE_ENABLED
 
 	if (Branch != nullptr && Branch->bIsSafeUnloaded)
 	{
@@ -263,7 +296,7 @@ bool FConfigContext::Load(const TCHAR* InBaseIniName, FString& OutFinalFilename)
 				return false;
 			}
 
-			UE_LOG(LogConfig, Warning, TEXT("Unable to find branch %s, making a new one to read plugin layers into. This isn't expected, tell JoshA if you see this"), InBaseIniName);
+			UE_LOGF(LogConfig, Warning, "Unable to find branch %ls, making a new one to read plugin layers into. This isn't expected, tell JoshA if you see this", InBaseIniName);
 			Branch = &ConfigSystem->AddNewBranch(DestIniFilename);
 		}
 	}
@@ -302,6 +335,13 @@ bool FConfigContext::Load(const TCHAR* InBaseIniName, FString& OutFinalFilename)
 			ConfigSystem->SafeUnloadBranch(InBaseIniName);
 		}
 	}
+
+	// when we return, the context is likely to go out of scope, so the TempBranch will be deleted, and the 
+	// file better not have a reference to it!
+	if (ExistingFile && ExistingFile->Branch == TemporaryBranch)
+	{
+		ExistingFile->Branch = nullptr;
+	}
 	return bSuccess;
 }
 
@@ -326,7 +366,7 @@ static bool LoadAnIniFile(const FString& FilenameToLoad, FConfigFile& ConfigFile
 		return true;
 	}
 
-	//UE_LOG(LogConfig, Warning, TEXT( "LoadAnIniFile was unable to find FilenameToLoad: %s "), *FilenameToLoad);
+	//UE_LOGF(LogConfig, Warning, "LoadAnIniFile was unable to find FilenameToLoad: %ls ", *FilenameToLoad);
 	return false;
 }
 
@@ -399,7 +439,7 @@ bool FConfigContext::PerformSingleFileLoad()
 
 	if (ChangeTracker != nullptr && ChangeTracker->bTrackLoadedFiles)
 	{
-		UE_LOG(LogConfig, Display, TEXT("Tracking dest ini %s"), *DestIniFilename);
+		UE_LOGF(LogConfig, Display, "Tracking dest ini %ls", *DestIniFilename);
 		ChangeTracker->LoadedFiles.Add(DestIniFilename);
 	}
 
@@ -509,6 +549,15 @@ bool FConfigContext::PrepareForLoad(bool& bPerformLoad)
 			check(!DestIniFilename.IsEmpty());
 			
 			Branch = &ConfigSystem->AddNewBranch(DestIniFilename);
+
+			// we allow plugin branches to get wiped if they had no static layers - non-plugins we keep just in case
+			// a plugin wants to modify it (a plugin modifying a plugin would require that the modified plugin has
+			// actual config data in it)
+			if (bIsForPlugin)
+			{
+				static bool bRemoveEmptyPluginBranches = !FParse::Param(FCommandLine::Get(), TEXT("NoIniPluginBranchClean"));
+				bCanRemoveBranchIfEmpty = bRemoveEmptyPluginBranches;
+			}
 		}
 	}
 	Branch->bIsHierarchical = bIsHierarchicalConfig;
@@ -562,7 +611,7 @@ bool FConfigContext::PerformLoad()
 		for (FString& File : GatheredFiles)
 		{
 			Layers.Add({ File, ConfigFileTag, (uint16)PluginModificationPriority });
-			UE_LOG(LogConfig, Verbose, TEXT("Loading plugin modification file %s"), *File);
+			UE_LOGF(LogConfig, Verbose, "Loading plugin modification file %ls", *File);
 		}
 	
 		// call a function to handle the layers if desired
@@ -589,6 +638,12 @@ bool FConfigContext::PerformLoad()
 	// @todo This bNeedsWrite afaict is always true even if it loaded a completely valid generated/final .ini, and the write below will
 	// just write out the exact same thing it read in!
 	bool bGeneratedFile = GenerateDestIniFile();
+
+	// if we wiped a branch that had no static files, we cannot continue
+	if (bCanRemoveBranchIfEmpty && !bGeneratedFile)
+	{
+		return false;
+	}
 
 	// we are done here!
 	if (bIsFixingUpAfterBinaryConfig)
@@ -766,10 +821,10 @@ void FConfigContext::LogVariables(const TCHAR* InBaseIniName, const FString& InP
 		return;
 	}
 	
-#define BASIC(x) 	UE_LOG(LogConfig, Display, TEXT("  %hs: %s"), #x, *PerformBasicReplacements("{" #x "}", InBaseIniName));
-#define EXTRA(x) 	UE_LOG(LogConfig, Display, TEXT("  %hs: %s"), #x, *PerformFinalExpansions("{" #x "}", InPlatform));
+#define BASIC(x) 	UE_LOGF(LogConfig, Display, "  %s: %ls", #x, *PerformBasicReplacements("{" #x "}", InBaseIniName));
+#define EXTRA(x) 	UE_LOGF(LogConfig, Display, "  %s: %ls", #x, *PerformFinalExpansions("{" #x "}", InPlatform));
 
-	UE_LOG(LogConfig, Display, TEXT("Variables for expansion:"));
+	UE_LOGF(LogConfig, Display, "Variables for expansion:");
 	BASIC(TYPE);
 	BASIC(USERSETTINGS);
 	BASIC(USER);
@@ -860,6 +915,17 @@ void FConfigContext::AddStaticLayersToHierarchy(TArray<FString>* GatheredLayerFi
 				continue;
 			}
 			FlagPartOfKey |= KeyFlag_AssumeExists;
+		}
+		if (EnumHasAnyFlags(Layer.Flag, EConfigLayerFlags::Deprecated))
+		{
+			if (Layers == GPluginLayers)
+			{
+				FlagPartOfKey |= KeyFlag_Deprecated_Plugin;
+			}
+			else
+			{
+				FlagPartOfKey |= KeyFlag_Deprecated_Other;
+			}
 		}
 
 		// start replacing basic variables
@@ -995,6 +1061,41 @@ void FConfigContext::AddStaticLayersToHierarchy(TArray<FString>* GatheredLayerFi
 }
 
 
+// either show an editor warning, or just write to log for non-editor
+// NOTE: For tirst checkin, it will just log a warning, then once we have settled, we can checkin
+// more in-your-face behavior
+static void ProcessDeprecation(const FString& File, const FText& MessageText)
+{
+	if (!IsInGameThread())
+	{
+		AsyncTask(ENamedThreads::GameThread, [File, MessageText]() { ProcessDeprecation(File, MessageText); });
+		return;
+	}
+
+	FFormatNamedArguments Arguments;
+	Arguments.Add(TEXT("File"), FText::FromString(File));
+	Arguments.Add(TEXT("Message"), MessageText);
+	FText Msg = FText::Format(LOCTEXT("DeprecatedConfigFile", "Found a deprecated '{File}' - {Message}"), Arguments);
+
+	//if (GIsEditor)
+	//{
+	//	static TSet<FString> AlreadyWarnedKeys;
+
+	//	FString AbsPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*File);
+
+	//	FMessageLog EditorErrors("EditorErrors");
+	//	TSharedRef<FTokenizedMessage> Message = EditorErrors.Message(EMessageSeverity::Warning);
+	//	if (File.EndsWith(TEXT(".ini")))
+	//	{
+	//		Message->AddToken(FURLToken::Create(FString::Printf(TEXT("file://%s"), *AbsPath), LOCTEXT("DeprecatedGFPConfig_URLCLick", "Click to open file")));
+	//	}
+	//	Message->AddToken(FTextToken::Create(Msg));
+	//	EditorErrors.Notify();
+	//}
+
+	UE_LOGF(LogConfig, Warning, "%ls", *Msg.ToString());
+	//ensureAlwaysMsgf(false, TEXT("%s"), *Msg.ToString());
+}
 
 /**
  * This will completely load .ini file hierarchy into the passed in FConfigFile. The passed in FConfigFile will then
@@ -1007,7 +1108,8 @@ void FConfigContext::AddStaticLayersToHierarchy(TArray<FString>* GatheredLayerFi
 bool FConfigContext::LoadIniFileHierarchy()
 {
 	static bool bDumpIniLoadInfo = FParse::Param(FCommandLine::Get(), TEXT("dumpiniloads"));
-	
+	static bool bRemoveMissingLayersFromHierarchy = !FParse::Param(FCommandLine::Get(), TEXT("NoIniHierarchyClean"));
+
 	// LogVariables(*BaseIniName, Platform);
 
 #if ALLOW_INI_OVERRIDE_FROM_COMMANDLINE
@@ -1016,14 +1118,13 @@ bool FConfigContext::LoadIniFileHierarchy()
 	FConfigFile::OverrideFromCommandline(&Branch->CommandLineOverrides, BaseIniName);
 	if (Branch->CommandLineOverrides.Num() > 0 && Branch->ReplayMethod == EBranchReplayMethod::NoReplay)
 	{
-		UE_LOG(LogConfig, Display, TEXT("Branch %s had commandline override(s), so override NoReplay mode. This will use a bit more memory, but is needed for plugin/GFP handling."), *BaseIniName);
+		UE_LOGF(LogConfig, Display, "Branch %ls had commandline override(s), so override NoReplay mode. This will use a bit more memory, but is needed for plugin/GFP handling.", *BaseIniName);
 		Branch->ReplayMethod = EBranchReplayMethod::DynamicLayerReplay;
 	}
 #endif
 
-
-
 	bool bReadAnyFile = false;
+	TSet<int32> KeysToRemove;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(LoadIniFileHierarchy);
 	// Traverse ini list back to front, merging along the way.
@@ -1037,11 +1138,15 @@ bool FConfigContext::LoadIniFileHierarchy()
 		const bool bUseStagedPluginCache = (HierarchyIt.Key & KeyFlag_UsePluginCache) != 0;
 		const bool bAssumeExists = (HierarchyIt.Key & KeyFlag_AssumeExists) != 0;
 
-		UE_CLOG(bDumpIniLoadInfo, LogConfig, Display, TEXT("Looking for file: %s"), *IniFileName);
+		UE_CLOGF(bDumpIniLoadInfo, LogConfig, Display, "Looking for file: %ls", *IniFileName);
 		
 		// skip non-existant files
 		if (!bAssumeExists && IsUsingLocalIniFile(*IniFileName, nullptr) && !DoesConfigFileExistWrapper(*IniFileName, IniCacheSet, bUseStagedGlobalCache ? ConfigSystem->StagedGlobalConfigCache : nullptr, bUseStagedPluginCache ? StagedPluginConfigCache : nullptr))
 		{
+			if (bRemoveMissingLayersFromHierarchy)
+			{
+				KeysToRemove.Add(HierarchyIt.Key);
+			}
 			continue;
 		}
 		
@@ -1050,10 +1155,19 @@ bool FConfigContext::LoadIniFileHierarchy()
 			bReadAnyFile = true;
 		}
 
-		UE_CLOG(bDumpIniLoadInfo, LogConfig, Display, TEXT("   Found %s!"), *IniFileName);
+		UE_CLOGF(bDumpIniLoadInfo, LogConfig, Display, "   Found %ls!", *IniFileName);
+
+		if (HierarchyIt.Key & KeyFlag_Deprecated_Plugin)
+		{
+			ProcessDeprecation(IniFileName, LOCTEXT("RenameToDefault", "Rename to Default<PluginName>.ini'"));
+		}
+		if (HierarchyIt.Key & KeyFlag_Deprecated_Other)
+		{
+			ProcessDeprecation(IniFileName, LOCTEXT("UnknownConfigDeprecation", "Unknown reason, check ConfigHierarchy.h for EConfigLayerFlags::Deprecated that might trigger this."));
+		}
 
 		bool bDoEmptyConfig = false;
-		//UE_LOG(LogConfig, Log,  TEXT( "Combining configFile: %s" ), *IniList(IniIndex) );
+		//UE_LOGF(LogConfig, Log,  "Combining configFile: %ls", *IniList(IniIndex) );
 
 		if (Branch->ReplayMethod == EBranchReplayMethod::FullReplay)
 		{
@@ -1087,6 +1201,11 @@ bool FConfigContext::LoadIniFileHierarchy()
 		}
 	}
 
+	for (int32 Key : KeysToRemove)
+	{
+		Branch->Hierarchy.Remove(Key);
+	}
+
 	// if we had been reading into the Static cache, not InMemory, then start the InMemory from this point
 	if (Branch->ReplayMethod != EBranchReplayMethod::NoReplay)
 	{
@@ -1103,6 +1222,20 @@ bool FConfigContext::LoadIniFileHierarchy()
 	}
 
 	Branch->FinalCombinedLayers = Branch->InMemoryFile;
+
+	// look for some standard dynamic layers that we know to look for now (and not safe reloading, which will already handle this
+	// since it will reload all dynamic layers already)
+	if (!bIsForPlugin && !ProjectConfigDir.IsEmpty() && !bIsSafeReloading)
+	{
+		FString ProjectPluginsOverride = FPaths::Combine(ProjectConfigDir, FString::Printf(TEXT("PluginOverride%s.ini"), *BaseIniName));
+
+		// use the DynamicLayers version so we can specify the priority
+		if (Branch->AddDynamicLayersToHierarchy({ { ProjectPluginsOverride, NAME_None, (uint16)DynamicLayerPriority::ProjectPluginOverrides } }, nullptr, StagedGlobalConfigCache, nullptr))
+		{
+			bReadAnyFile = true;
+		}
+	}
+
 	return bReadAnyFile;
 }
 
@@ -1128,7 +1261,15 @@ bool FConfigContext::GenerateDestIniFile()
 		Branch->FinalCombinedLayers.Empty();
 
 		// read the static files into the branch
-		LoadIniFileHierarchy();
+		if (!LoadIniFileHierarchy())
+		{
+			if (bCanRemoveBranchIfEmpty)
+			{
+				ConfigSystem->Remove(DestIniFilename);
+				Branch = TemporaryBranch = nullptr;
+				return false;
+			}
+		}
 	}
 	
 #if !IS_PROGRAM
@@ -1140,10 +1281,10 @@ bool FConfigContext::GenerateDestIniFile()
 		if (DestIniFilename.Len() > 0)
 		{
 			static bool bDumpIniLoadInfo = FParse::Param(FCommandLine::Get(), TEXT("dumpiniloads"));
-			UE_CLOG(bDumpIniLoadInfo, LogConfig, Display, TEXT("Looking for saved user ini file: %s"), *DestIniFilename);
+			UE_CLOGF(bDumpIniLoadInfo, LogConfig, Display, "Looking for saved user ini file: %ls", *DestIniFilename);
 			if (DoesConfigFileExistWrapper(*DestIniFilename, nullptr))
 			{
-				UE_CLOG(bDumpIniLoadInfo, LogConfig, Display, TEXT("   Found!"));
+				UE_CLOGF(bDumpIniLoadInfo, LogConfig, Display, "   Found!");
 				Branch->SavedLayer.FillFileFromDisk(*DestIniFilename, false);
 				Branch->SavedLayer.bIsSavedConfigFile = true;
 			}
@@ -1179,12 +1320,12 @@ bool FConfigContext::GenerateDestIniFile()
 			{
 				if (SourceConfigVersionNum > CurrentIniVersion)
 				{
-					UE_LOG(LogInit, Log, TEXT("%s version has been updated. It will be regenerated."), *FPaths::ConvertRelativePathToFull(DestIniFilename));
+					UE_LOGF(LogInit, Log, "%ls version has been updated. It will be regenerated.", *FPaths::ConvertRelativePathToFull(DestIniFilename));
 					bVersionChanged = true;
 				}
 				else if (SourceConfigVersionNum < CurrentIniVersion)
 				{
-					UE_LOG(LogInit, Warning, TEXT("%s version is later than the source. Since the versions are out of sync, nothing will be done."), *FPaths::ConvertRelativePathToFull(DestIniFilename));
+					UE_LOGF(LogInit, Warning, "%ls version is later than the source. Since the versions are out of sync, nothing will be done.", *FPaths::ConvertRelativePathToFull(DestIniFilename));
 				}
 			}
 
@@ -1248,43 +1389,16 @@ bool FConfigContext::GenerateDestIniFile()
 	FConfigFileHierarchy
 -----------------------------------------------------------------------------*/
 
-constexpr int32 DynamicKeyOffset = NumLayerBits + NumExpansionBits + NumPlatformBits + NumFlagsBits;
-constexpr int32 LayerOffset = NumExpansionBits + NumPlatformBits + NumFlagsBits;
-constexpr int32 ExpansionOffset = NumPlatformBits + NumFlagsBits;
-constexpr int32 PlatformOffset = NumFlagsBits;
-constexpr int32 FlagsOffset = 0;
-
-
-constexpr int32 GetStaticKey(int32 LayerIndex, int32 ExpansionIndex, int32 PlatformIndex, int32 Flags)
-{
-	return (LayerIndex << LayerOffset) + (ExpansionIndex << ExpansionOffset) + (PlatformIndex << PlatformOffset) + (Flags << FlagsOffset);
-}
-
-static_assert(UE_ARRAY_COUNT(GConfigLayers) < (1 << NumLayerBits), "Need more NumLayerBits");
-static_assert(UE_ARRAY_COUNT(GConfigExpansions) < (1 << NumExpansionBits), "Need more NumExpansionBits");
 
 FConfigFileHierarchy::FConfigFileHierarchy()
-	: KeyGen(1 << DynamicKeyOffset)
 {
 }
 
-
-int32 FConfigFileHierarchy::GenerateDynamicKey()
-{
-	return ++KeyGen;
-}
 
 int32 FConfigFileHierarchy::AddStaticLayer(const FString& Filename, int32 LayerIndex, int32 ExpansionIndex /*= 0*/, int32 PlatformIndex /*= 0*/, int32 Flags)
 {
 	int32 Key = GetStaticKey(LayerIndex, ExpansionIndex, PlatformIndex, Flags);
 	Emplace(Key, FUtf8String(Filename));
-	return Key;
-}
-
-int32 FConfigFileHierarchy::AddDynamicLayer(const FString& Filename)
-{
-	int32 Key = GenerateDynamicKey();
-	Emplace(Key, Filename);
 	return Key;
 }
 
@@ -1363,3 +1477,5 @@ void FConfigContext::VisualizeHierarchy(FOutputDevice& Ar, const TCHAR* IniName)
 
 	Ar.Logf(TEXT("======================================================="));
 }
+
+#undef LOCTEXT_NAMESPACE

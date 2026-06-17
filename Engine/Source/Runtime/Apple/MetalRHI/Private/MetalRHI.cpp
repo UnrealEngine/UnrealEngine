@@ -5,6 +5,17 @@
 =============================================================================*/
 
 #include "MetalRHI.h"
+#include "Apple/ScopeAutoreleasePool.h"
+
+#include "MetalThirdParty.h"
+#include "HAL/Platform.h"
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+#include "metal_irconverter.h"
+#define IR_RUNTIME_METALCPP 1
+#include "metal_irconverter_runtime.h"
+#endif
+
 #include "MetalDynamicRHI.h"
 #include "MetalRHIPrivate.h"
 #include "MetalCommandBuffer.h"
@@ -15,12 +26,15 @@
 #include "IOS/IOSAppDelegate.h"
 #elif PLATFORM_MAC
 #include "Mac/MacApplication.h"
+#include "Mac/MacGPUDescriptor.h"
+#include "Mac/MacPlatformMiscEx.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #endif
 #include "HAL/FileManager.h"
 #include "MetalProfiler.h"
 #include "GenericPlatform/GenericPlatformDriver.h"
+#include "Math/UnrealMathUtility.h"
 #include "MetalShaderResources.h"
 #include "MetalLLM.h"
 #include "Engine/RendererSettings.h"
@@ -29,6 +43,7 @@
 #include "MetalBindlessDescriptors.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "MetalResourceCollection.h"
+#include "RHICore.h"
  
 #if METAL_RHI_RAYTRACING
 #include "MetalRayTracing.h"
@@ -101,7 +116,11 @@ static void ValidateTargetedRHIFeatureLevelExists(EShaderPlatform Platform)
 	}
 	else if (Platform == SP_METAL_SM5_IOS || Platform == SP_METAL_SM5_TVOS)
 	{
-		GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMRT"), bSupportsShaderPlatform, GEngineIni);
+		GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMobileSM5"), bSupportsShaderPlatform, GEngineIni);
+	}
+	else if (Platform == SP_METAL_SM6_IOS)
+	{
+		GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMobileSM6"), bSupportsShaderPlatform, GEngineIni);
 	}
 #endif
 	
@@ -192,13 +211,7 @@ static void VerifyMetalCompiler()
 
 FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	: Device(FMetalDevice::CreateDevice())
-	, ImmediateContext(*Device, nullptr)
 {
-	FMetalRHICommandContext* RHICommandContext = static_cast<FMetalRHICommandContext*>(RHIGetDefaultContext());
-	METAL_GPUPROFILE(FMetalProfiler::CreateProfiler(*RHICommandContext));
-	
-	RHICommandContext->ResetContext();
-	
 	check(Singleton == nullptr);
 	Singleton = this;
 
@@ -239,30 +252,33 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	bSupportsD24S8 = MTLDevice->depth24Stencil8PixelFormatSupported();
 #endif
 	
-#if PLATFORM_IOS
-    bool bSupportAppleA8 = false;
-    GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportAppleA8"), bSupportAppleA8, GEngineIni);
-        
-    bool bIsA8FeatureSet = false;
-        
-#if PLATFORM_TVOS
-	GRHISupportsDrawIndirect = MTLDevice->supportsFeatureSet(MTL::FeatureSet_tvOS_GPUFamily2_v1);
-	GRHISupportsPixelShaderUAVs = MTLDevice->supportsFeatureSet(MTL::FeatureSet_tvOS_GPUFamily2_v1);
-        
-    if (!MTLDevice->supportsFeatureSet(MTL::FeatureSet_tvOS_GPUFamily2_v1))
-    {
-        bIsA8FeatureSet = true;
-    }
-        
-#else
-	if (!MTLDevice->supportsFeatureSet(MTL::FeatureSet_iOS_GPUFamily3_v1))
+	bool bSupportsSM6 = false;
+	bool bSupportsBindless = false;
+	
+	// Only MacOS 15.0+ can use SM6 with MSC
+	if (@available(macOS 15.0, iOS 18.0, *))
 	{
-        bIsA8FeatureSet = true;
-    }
-    
-	GRHISupportsRWTextureBuffers = MTLDevice->supportsFeatureSet(MTL::FeatureSet_iOS_GPUFamily4_v1);
-	GRHISupportsDrawIndirect = MTLDevice->supportsFeatureSet(MTL::FeatureSet_iOS_GPUFamily3_v1);
-	GRHISupportsPixelShaderUAVs = MTLDevice->supportsFeatureSet(MTL::FeatureSet_iOS_GPUFamily3_v1);
+		// A M2+ Mac Apple GPU is required for SM6 Apple8, on iOS we need Apple9 or above
+#if PLATFORM_MAC
+		bSupportsSM6 = MTLDevice->supportsFamily(MTL::GPUFamilyApple8);
+#else
+		bSupportsSM6 = MTLDevice->supportsFamily(MTL::GPUFamilyApple9);
+#endif
+		bSupportsBindless = MTLDevice->supportsFamily(MTL::GPUFamilyApple7); 
+	}
+	
+#if PLATFORM_IOS
+	if (!MTLDevice->supportsFamily(MTL::GPUFamilyApple3))
+	{
+		static const FText UnsupportedGPUFamilyApple9 = NSLOCTEXT("MetalRHI", "UnsupportedA8FeatureSet", "This device does not support the Apple family 3 GPU features (Apple A9+), which is required as the minimum for this engine version.");
+		UE_LOGF(LogMetal, Log, "%ls", *UnsupportedGPUFamilyApple9.ToString());
+		FMessageDialog::Open(EAppMsgType::Ok, UnsupportedGPUFamilyApple9); 
+		FPlatformMisc::RequestExit(true, TEXT("FMetalDynamicRHI::FMetalDynamicRHI.UnsupportedA8FeatureSet"));
+	}
+        
+	GRHISupportsDrawIndirect = true;
+	GRHISupportsPixelShaderUAVs = true;
+	GRHISupportsRWTextureBuffers = MTLDevice->supportsFamily(MTL::GPUFamilyApple4);
 
 	const MTL::FeatureSet FeatureSets[] = {
         MTL::FeatureSet_iOS_GPUFamily1_v1,
@@ -289,60 +305,62 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		
 	GSupportsVolumeTextureRendering = Device->SupportsFeature(EMetalFeaturesLayeredRendering);
 	bSupportsPointLights = GSupportsVolumeTextureRendering;
-#endif
-
-    if(bIsA8FeatureSet)
-    {
-        if(!bSupportAppleA8)
-        {
-            UE_LOG(LogMetal, Fatal, TEXT("This device does not supports the Apple A8x or above feature set which is the minimum for this build. Please check the Support Apple A8 checkbox in the IOS Project Settings."));
-        }
         
-        static auto* CVarMobileVirtualTextures = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.VirtualTextures"));
-        if(CVarMobileVirtualTextures->GetValueOnAnyThread() != 0)
-        {
-            UE_LOG(LogMetal, Warning, TEXT("Mobile Virtual Textures require a minimum of the Apple A9 feature set."));
-        }
-    }
-        
-    bool bProjectSupportsMRTs = false;
-    GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMRT"), bProjectSupportsMRTs, GEngineIni);
+	bool bProjectSupportsMetalMobileSM5 = false;
+	bool bProjectSupportsMetalMobileSM6 = false;
+	bool bProjectSupportsMetal          = false;
 
-	bool const bRequestedMetalMRT = ((RequestedFeatureLevel >= ERHIFeatureLevel::SM5) || (!bRequestedFeatureLevel && FParse::Param(FCommandLine::Get(),TEXT("metalmrt"))));
-	bool const bForceES3_1 = FParse::Param(FCommandLine::Get(),TEXT("es31"));
+	static const TCHAR* const IOSSettingsSection = TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings");
+	GConfig->GetBool(IOSSettingsSection, TEXT("bSupportsMetalMobileSM5"), bProjectSupportsMetalMobileSM5, GEngineIni);
+	GConfig->GetBool(IOSSettingsSection, TEXT("bSupportsMetalMobileSM6"), bProjectSupportsMetalMobileSM6, GEngineIni);
+	GConfig->GetBool(IOSSettingsSection, TEXT("bSupportsMetal"),          bProjectSupportsMetal,          GEngineIni);
 
-    // Only allow SM5 MRT on A9 or above devices
-    if (bProjectSupportsMRTs && bRequestedMetalMRT && !bIsA8FeatureSet && !bForceES3_1)
-    {
-#if PLATFORM_TVOS
-		ValidateTargetedRHIFeatureLevelExists(SP_METAL_SM5_IOS);
-		GMaxRHIShaderPlatform = SP_METAL_SM5_TVOS;
-#else
-		ValidateTargetedRHIFeatureLevelExists(SP_METAL_SM5_IOS);
-        GMaxRHIShaderPlatform = SP_METAL_SM5_IOS;
-#endif
-		GMaxRHIFeatureLevel = ERHIFeatureLevel::SM5;
-    }
-    else
+	const bool bRequestedSM6 = (RequestedFeatureLevel == ERHIFeatureLevel::SM6) || (!bRequestedFeatureLevel && FParse::Param(FCommandLine::Get(), TEXT("metalmobilesm6")));
+	const bool bRequestedSM5 = (RequestedFeatureLevel == ERHIFeatureLevel::SM5) || (!bRequestedFeatureLevel && FParse::Param(FCommandLine::Get(), TEXT("metalmobilesm5")));
+	const bool bForceES3_1   = FParse::Param(FCommandLine::Get(), TEXT("es31"));
+
+	// Resolve the concrete shader platform for each feature level on this compile target.
+	#if PLATFORM_TVOS
+		constexpr EShaderPlatform SM6Platform  = SP_NumPlatforms;       // not supported on tvOS
+		constexpr EShaderPlatform SM5Platform  = SP_METAL_SM5_TVOS;
+		constexpr EShaderPlatform ES31Platform = SP_METAL_ES3_1_TVOS;
+	#elif WITH_IOS_SIMULATOR
+		constexpr EShaderPlatform SM6Platform  = SP_NumPlatforms;       // not supported on simulator
+		constexpr EShaderPlatform SM5Platform  = SP_NumPlatforms;       // not supported on simulator
+		constexpr EShaderPlatform ES31Platform = SP_METAL_SIM;
+	#else
+		constexpr EShaderPlatform SM6Platform  = SP_METAL_SM6_IOS;
+		constexpr EShaderPlatform SM5Platform  = SP_METAL_SM5_IOS;
+		constexpr EShaderPlatform ES31Platform = SP_METAL_ES3_1_IOS;
+	#endif
+
+	// Select the highest supported feature level, in priority order.
+	if (SM6Platform != SP_NumPlatforms && bProjectSupportsMetalMobileSM6 && bRequestedSM6 && !bForceES3_1 && bSupportsSM6)
 	{
-		if (bRequestedMetalMRT && !bForceES3_1)
-		{
-			UE_LOG(LogMetal, Warning, TEXT("Metal MRT support requires an iOS or tvOS device with an A8 processor or later. Falling back to Metal ES 3.1."));
-		}
-		
-#if PLATFORM_TVOS
-		ValidateTargetedRHIFeatureLevelExists(SP_METAL_ES3_1_TVOS);
-		GMaxRHIShaderPlatform = SP_METAL_ES3_1_TVOS;
-#else
-#if WITH_IOS_SIMULATOR
-		ValidateTargetedRHIFeatureLevelExists(SP_METAL_SIM);
-		GMaxRHIShaderPlatform = SP_METAL_SIM;
-#else
-		ValidateTargetedRHIFeatureLevelExists(SP_METAL_ES3_1_IOS);
-		GMaxRHIShaderPlatform = SP_METAL_ES3_1_IOS;
-#endif	// WITH_IOS_SIMULATOR
-#endif	// PLATFORM_TVOS
-        GMaxRHIFeatureLevel = ERHIFeatureLevel::ES3_1;
+		ValidateTargetedRHIFeatureLevelExists(SM6Platform);
+		GMaxRHIShaderPlatform = SM6Platform;
+		GMaxRHIFeatureLevel   = ERHIFeatureLevel::SM6;
+	}
+	else if (SM5Platform != SP_NumPlatforms && bProjectSupportsMetalMobileSM5 && bRequestedSM5 && !bForceES3_1
+		&& (UE::RHICore::GetBindlessConfigurationOnStartup(SM5Platform) == ERHIBindlessConfiguration::Disabled || bSupportsBindless))
+	{
+		ValidateTargetedRHIFeatureLevelExists(SM5Platform);
+		GMaxRHIShaderPlatform = SM5Platform;
+		GMaxRHIFeatureLevel   = ERHIFeatureLevel::SM5;
+	}
+	else if (bProjectSupportsMetal
+		&& (UE::RHICore::GetBindlessConfigurationOnStartup(ES31Platform) == ERHIBindlessConfiguration::Disabled || bSupportsBindless))
+	{
+		ValidateTargetedRHIFeatureLevelExists(ES31Platform);
+		GMaxRHIShaderPlatform = ES31Platform;
+		GMaxRHIFeatureLevel   = ERHIFeatureLevel::ES3_1;
+	}
+	else
+	{
+		static const FText NoCompatibleMetalFormats = NSLOCTEXT("MetalRHI", "NoCompatibleMetalFormats", "This project has been built with project settings that are unsupported by this device");
+		UE_LOGF(LogMetal, Log, "%ls", *NoCompatibleMetalFormats.ToString());
+		FMessageDialog::Open(EAppMsgType::Ok, NoCompatibleMetalFormats);
+		FPlatformMisc::RequestExit(true, TEXT("FMetalDynamicRHI::FMetalDynamicRHI.NoCompatibleMetalFormats"));
 	}
 
 	#if USE_STATIC_SHADER_PLATFORM_ENUMS
@@ -351,7 +369,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	#if	USE_STATIC_FEATURE_LEVEL_ENUMS
 		GMaxRHIFeatureLevel = UE_IOS_STATIC_FEATURE_LEVEL;
 	#endif
-		
 		
 	FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
 		
@@ -373,111 +390,43 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 #endif
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM4_REMOVED] = SP_NumPlatforms;
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM5] = (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5) ? GMaxRHIShaderPlatform : SP_NumPlatforms;
+	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM6] = (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6) ? GMaxRHIShaderPlatform : SP_NumPlatforms;
 
 #else // PLATFORM_IOS
-                
-	uint32 DeviceIndex = Device->GetDeviceIndex();
-	
+                	
 	TArray<FMacPlatformMisc::FGPUDescriptor> const& GPUs = FPlatformMisc::GetGPUDescriptors();
-	check(DeviceIndex < GPUs.Num());
-	FMacPlatformMisc::FGPUDescriptor const& GPUDesc = GPUs[DeviceIndex];
+	check(GPUs.Num());
+	FMacPlatformMisc::FGPUDescriptor const& GPUDesc = GPUs[0];
 	
 	bool bSupportsD16 = false;
 	
 	GRHIAdapterName = NSStringToFString(MTLDevice->name());
 	
-	// However they don't all support other features depending on the version of the OS.
-	bool bSupportsTiledReflections = false;
-	bool bSupportsDistanceFields = false;
-	
-    bool bSupportsSM6 = false;
-	bool bSupportsSM5 = true;
-	bool bIsIntelHaswell = false;
-	
 	GSupportsTimestampRenderQueries = true;
+
+	// At this point this should be valid because we checked it while creating the FMetalDevice
+	check(MTLDevice->supportsFamily(MTL::GPUFamilyApple7));
 	
-    checkf(!GRHIAdapterName.Contains("Nvidia"), TEXT("NVIDIA GPU's are no longer supported in UE 5.4 and above"));
-    
-	if(GRHIAdapterName.Contains("ATi") || GRHIAdapterName.Contains("AMD"))
-	{
-		bSupportsPointLights = true;
-		GRHIVendorId = (uint32)EGpuVendorId::Amd;
-		if(GPUDesc.GPUVendorId == GRHIVendorId)
-		{
-			GRHIAdapterName = FString(GPUDesc.GPUName);
-		}
-		bSupportsTiledReflections = true;
-		bSupportsDistanceFields = true;
-		
-		// On AMD can also use completion handler time stamp if macOS < Catalina
-		GSupportsTimestampRenderQueries = true;
-		
-		// Only tested on Vega.
-		GRHISupportsWaveOperations = GRHIAdapterName.Contains(TEXT("Vega"));
-		if (GRHISupportsWaveOperations)
-		{
-			GRHIMinimumWaveSize = 32;
-			GRHIMaximumWaveSize = 64;
-		}
-	}
-	else if(GRHIAdapterName.Contains("Intel"))
-	{
-		bSupportsTiledReflections = false;
-		bSupportsPointLights = true;
-		GRHIVendorId = (uint32)EGpuVendorId::Intel;
-		bSupportsDistanceFields = true;
-		bIsIntelHaswell = (GRHIAdapterName == TEXT("Intel HD Graphics 5000") || GRHIAdapterName == TEXT("Intel Iris Graphics") || GRHIAdapterName == TEXT("Intel Iris Pro Graphics"));
-		GRHISupportsWaveOperations = false;
-	}
-	else if(GRHIAdapterName.Contains("Apple"))
-	{
-		bSupportsPointLights = true;
-		GRHIVendorId = (uint32)EGpuVendorId::Apple;
-		bSupportsTiledReflections = true;
-		bSupportsDistanceFields = true;
-		GSupportsTimestampRenderQueries = true;
-		GSupportsParallelOcclusionQueries = true;
-		
-		GRHISupportsWaveOperations = true;
-		GRHIMinimumWaveSize = 32;
-		GRHIMaximumWaveSize = 32;
-		
-		// Only MacOS 15.0+ can use SM6 with MSC
-		if (@available(macOS 15.0, *))
-		{
-			bSupportsSM6 = !GRHIAdapterName.Contains("M1");
-		}
-		
-        if(bSupportsSM6)
-        {
-            // Int64 atomic support was introduced with M2 devices.
-            GRHISupportsAtomicUInt64 = bSupportsSM6;
-            GRHIPersistentThreadGroupCount = 1024;
-            
-            // Disable persistent threads on Apple Silicon (as it doesn't support forward progress guarantee).
-            IConsoleVariable* NanitePersistentThreadCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.PersistentThreadsCulling"));
-            if (NanitePersistentThreadCVar != nullptr && NanitePersistentThreadCVar->GetInt() == 1)
-            {
-                NanitePersistentThreadCVar->Set(0);
-            }
-        }
-	}
+	bSupportsPointLights = true;
+	GRHIVendorId = (uint32)EGpuVendorId::Apple;
+	GSupportsTimestampRenderQueries = true;
+	GSupportsParallelOcclusionQueries = true;
 
     bool const bRequestedSM6 = RequestedFeatureLevel == ERHIFeatureLevel::SM6 ||
                                (!bRequestedFeatureLevel && (FParse::Param(FCommandLine::Get(),TEXT("metalsm6"))));
         
 	bool const bRequestedSM5 = RequestedFeatureLevel == ERHIFeatureLevel::SM5 ||
-                               (!bRequestedFeatureLevel && (FParse::Param(FCommandLine::Get(),TEXT("metalsm5")) || FParse::Param(FCommandLine::Get(),TEXT("metalmrt"))));
+                               (!bRequestedFeatureLevel && FParse::Param(FCommandLine::Get(),TEXT("metalsm5")));
                                 
 	if(bRequestedSM6 && !bSupportsSM6)
 	{
-		if(GRHIAdapterName.Contains("Apple") && !GRHIAdapterName.Contains("M1"))
+		if(!GRHIAdapterName.Contains("M1"))
 		{
-			UE_LOG(LogMetal, Warning, TEXT("To use SM6 on this system, please ensure you are running Mac OS 15. Falling back to SM5"));
+			UE_LOGF(LogMetal, Warning, "SM6 is enabled but is not supported on this system, falling back to SM5");
 		}
 		else
 		{
-			UE_LOG(LogMetal, Warning, TEXT("SM6 is enabled but is not supported on this system, falling back to SM5"));
+			UE_LOGF(LogMetal, Warning, "To use SM6 on this system, please ensure you are running Mac OS 15. Falling back to SM5");
 		}
 	}
 	
@@ -488,11 +437,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		
 		GRHIGlobals.SupportsNative16BitOps = true;
     }
-	else if(bSupportsSM5 && bRequestedSM5)
-	{
-		GMaxRHIFeatureLevel = ERHIFeatureLevel::SM5;
-		GMaxRHIShaderPlatform = SP_METAL_SM5;
-	}
 	else
 	{
 		GMaxRHIFeatureLevel = ERHIFeatureLevel::SM5;
@@ -520,10 +464,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		}
 	}
 	
-	GRHIGlobals.bSupportsBindless = RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform) != ERHIBindlessConfiguration::Disabled;
-	
-	GRHIGlobals.MaxSimultaneousUAVs = FMath::Min(METAL_MAX_TEXTURES, METAL_MAX_BUFFERS);
-	
 	ValidateTargetedRHIFeatureLevelExists(GMaxRHIShaderPlatform);
 	
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES2_REMOVED] = SP_NumPlatforms;
@@ -534,7 +474,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	
 	// Mac GPUs support layer indexing.
 	GSupportsVolumeTextureRendering = true;
-	bSupportsPointLights &= true;
+	bSupportsPointLights = true;
 	
 	// Make sure the vendors match - the assumption that order in IORegistry is the order in Metal may not hold up forever.
 	if(GPUDesc.GPUVendorId == GRHIVendorId)
@@ -544,37 +484,41 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		MemoryStats.TotalGraphicsMemory = (int64)GPUDesc.GPUMemoryMB * 1024 * 1024;
 		MemoryStats.DedicatedSystemMemory = 0;
 		MemoryStats.SharedSystemMemory = 0;
-	}
-	
-	// Disable tiled reflections on Mac Metal for some GPU drivers that ignore the lod-level and so render incorrectly.
-	if (!bSupportsTiledReflections && !FParse::Param(FCommandLine::Get(),TEXT("metaltiledreflections")))
-	{
-		static auto CVarDoTiledReflections = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DoTiledReflections"));
-		if(CVarDoTiledReflections && CVarDoTiledReflections->GetInt() != 0)
-		{
-			CVarDoTiledReflections->Set(0);
-		}
-	}
-	
-	// Disable the distance field AO & shadowing effects on GPU drivers that don't currently execute the shaders correctly.
-	if ((GMaxRHIShaderPlatform == SP_METAL_SM5 || GMaxRHIShaderPlatform == SP_METAL_SM6) && !bSupportsDistanceFields && !FParse::Param(FCommandLine::Get(),TEXT("metaldistancefields")))
-	{
-		static auto CVarDistanceFieldAO = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DistanceFieldAO"));
-		if(CVarDistanceFieldAO && CVarDistanceFieldAO->GetInt() != 0)
-		{
-			CVarDistanceFieldAO->Set(0);
-		}
-		
-		static auto CVarDistanceFieldShadowing = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DistanceFieldShadowing"));
-		if(CVarDistanceFieldShadowing && CVarDistanceFieldShadowing->GetInt() != 0)
-		{
-			CVarDistanceFieldShadowing->Set(0);
-		}
-	}
-	
+	}	
 #endif
 		
-	if(!GRHISupportsAtomicUInt64)
+	GRHIGlobals.bSupportsBindless = UE::RHICore::GetBindlessConfigurationOnStartup(GMaxRHIShaderPlatform) != ERHIBindlessConfiguration::Disabled;
+	GRHIGlobals.MaxSimultaneousUAVs = FMath::Min(METAL_MAX_TEXTURES, METAL_MAX_BUFFERS);
+	GRHIGlobals.MaxTextureSamplers = GRHIGlobals.bSupportsBindless ? MTLDevice->maxArgumentBufferSamplerCount() : 16;
+	
+	GRHIMinimumWaveSize = 32;
+	GRHIMaximumWaveSize = 32;
+	
+	if (GRHIGlobals.bSupportsBindless)
+	{
+		GRHISupportsWaveOperations = true;	
+		Device->ForceHeapSupport();
+	}
+	
+	// Must call post init after we have set flags on device
+	Device->PostInit();
+	
+	if (bSupportsSM6)
+	{
+		// Int64 atomic support was introduced with M2 devices.
+		GRHISupportsAtomicUInt64 = true;
+		GRHIPersistentThreadGroupCount = 1024;
+	
+		bSupportsPointLights = true;
+		
+		// Disable persistent threads on Apple Silicon (as it doesn't support forward progress guarantee).
+		IConsoleVariable* NanitePersistentThreadCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.PersistentThreadsCulling"));
+		if (NanitePersistentThreadCVar != nullptr && NanitePersistentThreadCVar->GetInt() == 1)
+		{
+			NanitePersistentThreadCVar->Set(0);
+		}
+	}
+	else
 	{
 		IConsoleVariable* LumenLightingFormatCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.LightingDataFormat"));
 		if (LumenLightingFormatCVar != nullptr)
@@ -597,7 +541,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		// Truncate GTexturePoolSize to MB (but still counted in bytes)
 		GTexturePoolSize = int64(FGenericPlatformMath::TruncToFloat(PoolSize / 1024.0f / 1024.0f)) * 1024 * 1024;
 		
-		UE_LOG(LogRHI,Log,TEXT("Texture pool is %llu MB (%d%% of %llu MB)"),
+		UE_LOGF(LogRHI,Log,"Texture pool is %llu MB (%d%% of %llu MB)",
 			   GTexturePoolSize / 1024 / 1024,
 			   GPoolSizeVRAMPercentage,
 			   MemoryStats.TotalGraphicsMemory / 1024 / 1024);
@@ -607,7 +551,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		static const auto CVarStreamingTexturePoolSize = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Streaming.PoolSize"));
 		GTexturePoolSize = (int64)CVarStreamingTexturePoolSize->GetValueOnAnyThread() * 1024 * 1024;
 
-		UE_LOG(LogRHI,Log,TEXT("Texture pool is %llu MB (of %llu MB total graphics mem)"),
+		UE_LOGF(LogRHI,Log,"Texture pool is %llu MB (of %llu MB total graphics mem)",
 			   GTexturePoolSize / 1024 / 1024,
 			   MemoryStats.TotalGraphicsMemory / 1024 / 1024);
 	}
@@ -628,9 +572,10 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	bool bSupportsParallel = CVarMetalParallel.GetValueOnAnyThread() || FParse::Param(FCommandLine::Get(),TEXT("rhiparallel"));
 	
 	GRHISupportsParallelRHIExecute = bSupportsParallel;
-	GRHIParallelRHIExecuteChildWait = true;
-	GRHIParallelRHIExecuteParentWait = true;
-	GRHISupportsParallelRenderPasses = bSupportsParallel;
+	GRHIGlobals.ParallelRenderPasses.Supported = bSupportsParallel;
+	GRHIGlobals.ParallelRenderPasses.ParentWaitForChildTranslate = true;
+	GRHIGlobals.ParallelRenderPasses.ChildWaitForParentBegin = true;
+	GRHIGlobals.ParallelRenderPasses.UsesCustomContexts = true;
 	
 	if (FPlatformMisc::IsDebuggerPresent() && UE_BUILD_DEBUG)
 	{
@@ -663,23 +608,12 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		}
 	}
 
-#if PLATFORM_MAC
-    if (bIsIntelHaswell)
-	{
-		static auto CVarForceDisableVideoPlayback = IConsoleManager::Get().FindConsoleVariable((TEXT("Fort.ForceDisableVideoPlayback")));
-		if (CVarForceDisableVideoPlayback && CVarForceDisableVideoPlayback->GetInt() != 1)
-		{
-			CVarForceDisableVideoPlayback->Set(1);
-		}
-	}
-#endif
-
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
 	// we don't want to auto-enable draw events in Test
 	SetEmitDrawEvents(GetEmitDrawEvents() | ENABLE_METAL_GPUEVENTS);
 #endif
 
-	GSupportsShaderFramebufferFetch = !PLATFORM_MAC && GMaxRHIShaderPlatform != SP_METAL_SM5_IOS && GMaxRHIShaderPlatform != SP_METAL_SM5_TVOS;
+	GSupportsShaderFramebufferFetch = !PLATFORM_MAC && GMaxRHIShaderPlatform != SP_METAL_SM5_IOS && GMaxRHIShaderPlatform != SP_METAL_SM6_IOS && GMaxRHIShaderPlatform != SP_METAL_SM5_TVOS;
 	GSupportsShaderMRTFramebufferFetch = GSupportsShaderFramebufferFetch;
 	GHardwareHiddenSurfaceRemoval = true;
 	GSupportsRenderTargetFormat_PF_G8 = false;
@@ -693,7 +627,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GRHIGlobals.MaxViewDimensionForTypedBuffer = 1 << 28;
 
 #if PLATFORM_MAC
-	check(MTLDevice->supportsFamily(MTL::GPUFamilyMac2));
 	GRHISupportsBaseVertexIndex = true;
 	GRHISupportsFirstInstance = true; // Supported on macOS & iOS but not tvOS.
 	GMaxTextureDimensions = 16384;
@@ -723,9 +656,8 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GRHIHDRDisplayOutputFormat = (GRHISupportsHDROutput) ? PF_PLATFORM_HDR_0 : PF_B8G8R8A8;
 	GMaxWorkGroupInvocations = 512;
 #else
-	// "Base vertex/instance drawing" is Apple3 family, which is A9 and newer:
-	GRHISupportsBaseVertexIndex = MTLDevice->supportsFeatureSet(MTL::FeatureSet_iOS_GPUFamily3_v1);
-	GRHISupportsFirstInstance = GRHISupportsBaseVertexIndex;
+	GRHISupportsBaseVertexIndex = true;
+	GRHISupportsFirstInstance = true;
 	
 	// TODO: Move this into IOSPlatform
     {
@@ -754,9 +686,9 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
         GRHISupportsArrayIndexFromAnyShader = true;
     }
             
-	GRHIMaxDispatchThreadGroupsPerDimension.X = MAX_uint16;
-	GRHIMaxDispatchThreadGroupsPerDimension.Y = MAX_uint16;
-	GRHIMaxDispatchThreadGroupsPerDimension.Z = MAX_uint16;
+	GRHIMaxDispatchThreadGroupsPerDimension.X = MAX_int32;
+	GRHIMaxDispatchThreadGroupsPerDimension.Y = MAX_int32;
+	GRHIMaxDispatchThreadGroupsPerDimension.Z = MAX_int32;
 
 	GMaxTextureMipCount = FPlatformMath::CeilLogTwo( GMaxTextureDimensions ) + 1;
 	GMaxTextureMipCount = FPlatformMath::Min<int32>( MAX_TEXTURE_MIP_COUNT, GMaxTextureMipCount );
@@ -961,26 +893,11 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GPixelFormats[PF_PLATFORM_HDR_0		].PlatformFormat	= (uint32)MTL::PixelFormatBGR10_XR_sRGB;
 	GPixelFormats[PF_PLATFORM_HDR_0		].Supported			= GRHISupportsHDROutput;
 		
-#if PLATFORM_TVOS
-    if (!MTLDevice->supportsFeatureSet(MTL::FeatureSet_tvOS_GPUFamily2_v1))
-#else
-	if (!MTLDevice->supportsFeatureSet(MTL::FeatureSet_iOS_GPUFamily3_v2))
-#endif
-	{
-		GPixelFormats[PF_FloatRGB			].PlatformFormat 	= (uint32)MTL::PixelFormatRGBA16Float;
-		GPixelFormats[PF_FloatRGBA			].BlockBytes		= 8;
-		GPixelFormats[PF_FloatR11G11B10		].PlatformFormat	= (uint32)MTL::PixelFormatRGBA16Float;
-		GPixelFormats[PF_FloatR11G11B10		].BlockBytes		= 8;
-		GPixelFormats[PF_FloatR11G11B10		].Supported			= true;
-	}
-	else
-	{
-		GPixelFormats[PF_FloatRGB			].PlatformFormat	= (uint32)MTL::PixelFormatRG11B10Float;
-		GPixelFormats[PF_FloatRGB			].BlockBytes		= 4;
-		GPixelFormats[PF_FloatR11G11B10		].PlatformFormat	= (uint32)MTL::PixelFormatRG11B10Float;
-		GPixelFormats[PF_FloatR11G11B10		].BlockBytes		= 4;
-		GPixelFormats[PF_FloatR11G11B10		].Supported			= true;
-	}
+	GPixelFormats[PF_FloatRGB			].PlatformFormat	= (uint32)MTL::PixelFormatRG11B10Float;
+	GPixelFormats[PF_FloatRGB			].BlockBytes		= 4;
+	GPixelFormats[PF_FloatR11G11B10		].PlatformFormat	= (uint32)MTL::PixelFormatRG11B10Float;
+	GPixelFormats[PF_FloatR11G11B10		].BlockBytes		= 4;
+	GPixelFormats[PF_FloatR11G11B10		].Supported			= true;
 	
 	GPixelFormats[PF_ShadowDepth		].PlatformFormat	= (uint32)MTL::PixelFormatDepth16Unorm;
 	GPixelFormats[PF_ShadowDepth		].BlockBytes		= 2;
@@ -1063,21 +980,16 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GPixelFormats[PF_FloatRGBA			].BlockBytes		= 8;
 	
     GPixelFormats[PF_R32_FLOAT			].PlatformFormat	= (uint32)MTL::PixelFormatR32Float;
-#if PLATFORM_MAC
-    if(MTLDevice->supportsFeatureSet(MTL::FeatureSet_macOS_GPUFamily2_v1))
+	
+    if (MTLDevice->supportsFamily(MTL::GPUFamilyApple9))
     {
         EnumAddFlags(GPixelFormats[PF_R32_FLOAT].Capabilities, EPixelFormatCapabilities::TextureFilterable);
     }
-#endif
         
 	GPixelFormats[PF_G16R16				].PlatformFormat	= (uint32)MTL::PixelFormatRG16Unorm;
 	GPixelFormats[PF_G16R16				].Supported			= true;
-#if PLATFORM_MAC
-    if(MTLDevice->supportsFeatureSet(MTL::FeatureSet_macOS_GPUFamily2_v1))
-    {
-        EnumAddFlags(GPixelFormats[PF_G16R16].Capabilities, EPixelFormatCapabilities::TextureFilterable);
-    }
-#endif
+	
+	EnumAddFlags(GPixelFormats[PF_G16R16].Capabilities, EPixelFormatCapabilities::TextureFilterable);
         
     GPixelFormats[PF_G16R16F			].PlatformFormat	= (uint32)MTL::PixelFormatRG16Float;
 	GPixelFormats[PF_G16R16F_FILTER		].PlatformFormat	= (uint32)MTL::PixelFormatRG16Float;
@@ -1136,6 +1048,15 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 
 	RHIInitDefaultPixelFormatCapabilities();
 
+	if (MTLDevice->supportsFamily(MTL::GPUFamilyApple2) && !MTLDevice->supportsFamily(MTL::GPUFamilyApple3))
+	{
+		UE_LOGF(LogMetal, Display, "Detected GPUFamilyApple2 device.");
+		EnumRemoveFlags(GPixelFormats[PF_A2B10G10R10].Capabilities, EPixelFormatCapabilities::UAV);
+		EnumRemoveFlags(GPixelFormats[PF_FloatRGB].Capabilities, EPixelFormatCapabilities::UAV);
+		EnumRemoveFlags(GPixelFormats[PF_FloatR11G11B10].Capabilities, EPixelFormatCapabilities::UAV);
+		EnumRemoveFlags(GPixelFormats[PF_R9G9B9EXP5].Capabilities, EPixelFormatCapabilities::UAV);
+	}
+
 	auto AddTypedUAVSupport = [](EPixelFormat InPixelFormat)
 	{
 		EnumAddFlags(GPixelFormats[InPixelFormat].Capabilities, EPixelFormatCapabilities::TypedUAVLoad | EPixelFormatCapabilities::TypedUAVStore);
@@ -1177,13 +1098,13 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 #if PLATFORM_MAC
 	if(GPUDesc.GPUVendorId == GRHIVendorId)
 	{
-		UE_LOG(LogMetal, Display,  TEXT("      Vendor ID: %d"), GPUDesc.GPUVendorId);
-		UE_LOG(LogMetal, Display,  TEXT("      Device ID: %d"), GPUDesc.GPUDeviceId);
-		UE_LOG(LogMetal, Display,  TEXT("      VRAM (MB): %d"), GPUDesc.GPUMemoryMB);
+		UE_LOGF(LogMetal, Display,  "      Vendor ID: %d", GPUDesc.GPUVendorId);
+		UE_LOGF(LogMetal, Display,  "      Device ID: %d", GPUDesc.GPUDeviceId);
+		UE_LOGF(LogMetal, Display,  "      VRAM (MB): %d", GPUDesc.GPUMemoryMB);
 	}
 	else
 	{
-		UE_LOG(LogMetal, Warning,  TEXT("GPU descriptor (%s) from IORegistry failed to match Metal (%s)"), *FString(GPUDesc.GPUName), *GRHIAdapterName);
+		UE_LOGF(LogMetal, Warning,  "GPU descriptor (%ls) from IORegistry failed to match Metal (%ls)", *FString(GPUDesc.GPUName), *GRHIAdapterName);
 	}
 #endif
 
@@ -1202,7 +1123,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		if (!FParse::Param(FCommandLine::Get(), TEXT("noraytracing")))
 		{
 			GRHISupportsRayTracing = RHISupportsRayTracing(GMaxRHIShaderPlatform);
-			GRHISupportsRayTracingShaders = RHISupportsRayTracingShaders(GMaxRHIShaderPlatform);
+			GRHISupportsRayTracingShaders = RHISupportsRayTracingShaders(GMaxRHIShaderPlatform) && UE::RHICore::AreRayTracingShadersEnabled();
 
 			GRHISupportsRayTracingPSOAdditions = false;
 			GRHISupportsRayTracingAMDHitToken = false;
@@ -1229,21 +1150,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT = true;
 	}
 #endif
-
-#if PLATFORM_IOS || PLATFORM_TVOS
-	// Disable occlusion feedback on devices older than FeatureSet_iOS_GPUFamily3_v2 / MTLFeatureSet_tvOS_GPUFamily2_v1
-	// as buffer writes are not supported from fragment shaders until A10. See UE-348147.
-	static auto CVarOcclusionFeedback = IConsoleManager::Get().FindConsoleVariable(TEXT("r.OcclusionFeedback.Enable"));
-	if (CVarOcclusionFeedback && CVarOcclusionFeedback->GetInt() != 0 && 
-#if PLATFORM_TVOS		
-		!MTLDevice->supportsFeatureSet(MTL::FeatureSet_tvOS_GPUFamily2_v1))
-#else
-		!MTLDevice->supportsFeatureSet(MTL::FeatureSet_iOS_GPUFamily3_v2))
-#endif
-	{
-		CVarOcclusionFeedback->Set(0);
-	}
-#endif
 		
 	GDynamicRHI = this;
 	
@@ -1251,17 +1157,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	InitializeSubmissionPipe();
 	
 	GIsMetalInitialized = true;
-
-	ImmediateContext.SetProfiler(nullptr);
-#if ENABLE_METAL_GPUPROFILE && RHI_NEW_GPU_PROFILER == 0
-	FMetalProfiler* Profiler = FMetalProfiler::CreateProfiler(ImmediateContext);
-	ImmediateContext.SetProfiler(Profiler);
-	
-	if (Profiler)
-	{
-		Profiler->BeginFrame();
-	}
-#endif
 
 #if METAL_USE_METAL_SHADER_CONVERTER
 	CompilerInstance = IRCompilerCreate();
@@ -1292,10 +1187,6 @@ FMetalDynamicRHI::~FMetalDynamicRHI()
 #if METAL_USE_METAL_SHADER_CONVERTER
     IRCompilerDestroy(CompilerInstance);
 #endif
-
-#if ENABLE_METAL_GPUPROFILE && RHI_NEW_GPU_PROFILER == 0
-	FMetalProfiler::DestroyProfiler();
-#endif
 }
 
 FDynamicRHI::FRHICalcTextureSizeResult FMetalDynamicRHI::RHICalcTexturePlatformSize(FRHITextureDesc const& Desc, uint32 FirstMipIndex)
@@ -1324,32 +1215,12 @@ void FMetalDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmd
 	{
 		MTL_SCOPED_AUTORELEASE_POOL;
 
-		
-#if RHI_NEW_GPU_PROFILER == 0
-		FMetalCommandBufferTimer::ResetFrameBufferTimings();
-#if ENABLE_METAL_GPUPROFILE
-		Contexts[ERHIPipeline::Graphics]->GetProfiler()->EndFrame();
-#endif
-#endif
-
 #if METAL_RHI_RAYTRACING
 		Device->UpdateRayTracing(*Contexts[ERHIPipeline::Graphics]);
 #endif // METAL_RHI_RAYTRACING
 	});
 
 	FDynamicRHI::RHIEndFrame_RenderThread(RHICmdList);
-
-	RHICmdList.EnqueueLambdaMultiPipe(ERHIPipeline::Graphics, FRHICommandListBase::EThreadFence::Enabled, TEXT("Metal BeginFrame"),
-		[this](FMetalContextArray const& Contexts)
-	{
-		MTL_SCOPED_AUTORELEASE_POOL;
-		
-#if ENABLE_METAL_GPUPROFILE
-#if RHI_NEW_GPU_PROFILER == 0
-		Contexts[ERHIPipeline::Graphics]->GetProfiler()->BeginFrame();
-#endif
-#endif
-	});
 }
 
 void FMetalDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
@@ -1358,7 +1229,6 @@ void FMetalDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 	Device->IncrementFrameRHIThread();
     Device->GarbageCollect();
 
-#if RHI_NEW_GPU_PROFILER	
 	// Close the previous frame's timing and start a new one
 	auto Lambda = [this, OldTiming = MoveTemp(CurrentTimingPerQueue)]()
 	{
@@ -1379,17 +1249,8 @@ void FMetalDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 		
 		ERHIPipeline Pipeline = ERHIPipeline::Graphics;
 		
-		Payload.EndFrameEvent = UE::RHI::GPUProfiler::FEvent::FFrameBoundary(
-			0, Args.FrameNumber
-		#if WITH_RHI_BREADCRUMBS
-			, (Pipeline != ERHIPipeline::None) ? Args.GPUBreadcrumbs[Pipeline] : nullptr
-		#endif
-		#if STATS
-			, Args.StatsFrame
-		#endif
-		);
+		Payload.EndFrameEvent = UE::RHI::GPUProfiler::FEvent::FFrameBoundary(Pipeline, Args, 0);
 	});
-#endif
 	
 	// Pump the interrupt queue to gather completed events
 	// (required if we're not using an interrupt thread).
@@ -1399,33 +1260,24 @@ void FMetalDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 #if WITH_RHI_BREADCRUMBS
 void FMetalRHICommandContext::RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 {
-	const TCHAR* NameStr = nullptr;
-	FRHIBreadcrumb::FBuffer Buffer;
-	auto GetNameStr = [&]()
-	{
-		if (!NameStr)
-		{
-			NameStr = Breadcrumb->GetTCHAR(Buffer);
-		}
-		return NameStr;
-	};
-
+#if ENABLE_METAL_GPUEVENTS
 	if (ShouldEmitBreadcrumbs())
 	{
-#if ENABLE_METAL_GPUEVENTS
 		MTL_SCOPED_AUTORELEASE_POOL;
 		{
 			// @todo dev-pr avoid TCHAR -> ANSI conversion
-			CurrentEncoder.PushDebugGroup(NS::String::string(TCHAR_TO_UTF8(GetNameStr()), NS::UTF8StringEncoding));
+			FRHIBreadcrumb::FBuffer Buffer;
+			TCHAR const* Name = Breadcrumb->GetTCHAR(Buffer);
+
+			CurrentEncoder.PushDebugGroup(NS::String::string(TCHAR_TO_UTF8(Name), NS::UTF8StringEncoding));
 		}
-#endif
 	}
+#endif
 
 #if ENABLE_METAL_GPUPROFILE
-#if RHI_NEW_GPU_PROFILER
-	if(!CurrentEncoder.IsParallelEncoding())
+	if (!CurrentEncoder.IsParallelEncoding())
 	{
-		if(!CurrentEncoder.GetCommandBuffer())
+		if (!CurrentEncoder.GetCommandBuffer())
 		{
 			StartCommandBuffer();
 		}
@@ -1433,7 +1285,7 @@ void FMetalRHICommandContext::RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcru
 		FMetalCommandBuffer* CmdBuffer = CurrentEncoder.GetCommandBuffer();
 		
 		// Can't process breadcrumbs if we are within a render pass
-		if(Device.SupportsFeature(EMetalFeaturesStageCounterSampling))
+		if (Device.SupportsFeature(EMetalFeaturesStageCounterSampling))
 		{
 			FMetalBreadcrumbEvent& Event = FMetalBreadcrumbProfiler::GetInstance()->GetBreadcrumbEvent(Breadcrumb, bWithinRenderPass);
 			Event.TimestampTOP = &CmdBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb).GPUTimestampTOP;
@@ -1441,20 +1293,13 @@ void FMetalRHICommandContext::RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcru
 			CmdBuffer->BeginBreadcrumb(Breadcrumb);
 		}
 	}
-#else
-	if (Profiler && Profiler->IsProfilingGPU())
-	{
-		Profiler->PushEvent(GetNameStr(), FColor::White);
-	}
-#endif
 #endif
 }
 
 void FMetalRHICommandContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 {
 #if ENABLE_METAL_GPUPROFILE
-#if RHI_NEW_GPU_PROFILER
-	if(!CurrentEncoder.IsParallelEncoding())
+	if (!CurrentEncoder.IsParallelEncoding())
 	{
 		if(!CurrentEncoder.GetCommandBuffer())
 		{
@@ -1463,7 +1308,7 @@ void FMetalRHICommandContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb
 		
 		FMetalCommandBuffer* CmdBuffer = CurrentEncoder.GetCommandBuffer();
 		
-		if(Device.SupportsFeature(EMetalFeaturesStageCounterSampling))
+		if (Device.SupportsFeature(EMetalFeaturesStageCounterSampling))
 		{
 			FMetalBreadcrumbEvent& Event = FMetalBreadcrumbProfiler::GetInstance()->GetBreadcrumbEvent(Breadcrumb, bWithinRenderPass);
 			Event.TimestampBOP = &CmdBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb).GPUTimestampBOP;
@@ -1472,30 +1317,24 @@ void FMetalRHICommandContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb
 			CmdBuffer->EndBreadcrumb(Breadcrumb);
 		}
 	}
-#else
-	if (Profiler && Profiler->IsProfilingGPU())
-	{
-		Profiler->PopEvent();
-	}
-#endif
 #endif
 
+#if ENABLE_METAL_GPUEVENTS
 	if (ShouldEmitBreadcrumbs())
 	{
-#if ENABLE_METAL_GPUEVENTS
 		MTL_SCOPED_AUTORELEASE_POOL;
 		{
 			CurrentEncoder.PopDebugGroup();
 		}
-#endif
 	}
+#endif
 }
 #endif // WITH_RHI_BREADCRUMBS
 
 void FMetalDynamicRHI::RHIGetSupportedResolution( uint32 &Width, uint32 &Height )
 {
 #if PLATFORM_MAC
-	CGDisplayModeRef DisplayMode = FPlatformApplicationMisc::GetSupportedDisplayMode(kCGDirectMainDisplay, Width, Height);
+	CGDisplayModeRef DisplayMode = FMacPlatformMiscEx::GetSupportedDisplayMode(kCGDirectMainDisplay, Width, Height);
 	if (DisplayMode)
 	{
 		Width = CGDisplayModeGetWidth(DisplayMode);
@@ -1503,7 +1342,7 @@ void FMetalDynamicRHI::RHIGetSupportedResolution( uint32 &Width, uint32 &Height 
 		CGDisplayModeRelease(DisplayMode);
 	}
 #else
-	UE_LOG(LogMetal, Warning,  TEXT("RHIGetSupportedResolution unimplemented!"));
+	UE_LOGF(LogMetal, Warning,  "RHIGetSupportedResolution unimplemented!");
 #endif
 }
 
@@ -1586,15 +1425,9 @@ bool FMetalDynamicRHI::RHIGetAvailableResolutions(FScreenResolutionArray& Resolu
 	
 	return true;
 #else
-	UE_LOG(LogMetal, Warning,  TEXT("RHIGetAvailableResolutions unimplemented!"));
+	UE_LOGF(LogMetal, Warning,  "RHIGetAvailableResolutions unimplemented!");
 	return false;
 #endif
-}
-
-void FMetalDynamicRHI::RHIFlushResources()
-{
-    MTL_SCOPED_AUTORELEASE_POOL;
-	Device->DrainHeap();
 }
 
 void* FMetalDynamicRHI::RHIGetNativeDevice()
@@ -1602,19 +1435,19 @@ void* FMetalDynamicRHI::RHIGetNativeDevice()
 	return (void*)Device->GetDevice();
 }
 
+MTL::Device* FMetalDynamicRHI::RHIGetDevice()
+{
+	return Device->GetDevice();
+}
+
 void* FMetalDynamicRHI::RHIGetNativeGraphicsQueue()
 {
-	return ImmediateContext.GetCommandQueue().GetQueue();
+	return nullptr;
 }
 
 void* FMetalDynamicRHI::RHIGetNativeComputeQueue()
 {
-	return ImmediateContext.GetCommandQueue().GetQueue();
-}
-
-void* FMetalDynamicRHI::RHIGetNativeInstance()
-{
-	return (void*)Device;
+	return nullptr;
 }
 
 uint16 FMetalDynamicRHI::RHIGetPlatformTextureMaxSampleCount()
@@ -1668,17 +1501,17 @@ void FMetalDynamicRHI::RHIBlockUntilGPUIdle()
 
 IRHICommandContext* FMetalDynamicRHI::RHIGetDefaultContext()
 {
-	return &ImmediateContext;
+	// There is no "default"/"immediate" context in Metal now, just return a regular (i.e. parallel) RHI context.
+	// Forward this call through the GDynamicRHI pointer so the validation layer can still do its per-context setup.
+	return static_cast<IRHICommandContext*>(&GDynamicRHI->RHIGetCommandContext(ERHIPipeline::Graphics)->GetLowestLevelContext());
 }
 
-IRHIComputeContext* FMetalDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask)
+IRHIComputeContext* FMetalDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
 {
-	check(GRHISupportsParallelRHIExecute);
-	
 	FMetalRHICommandContext* Context = MetalCommandContextPool.Pop();
 	if (!Context)
 	{
-		Context = new FMetalRHICommandContext(*Device, nullptr);
+		Context = new FMetalRHICommandContext(*Device);
 	}
 	
 	Context->ResetContext();
@@ -1686,20 +1519,20 @@ IRHIComputeContext* FMetalDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline
 	return static_cast<IRHIComputeContext*>(Context);
 }
 
-IRHIComputeContext* FMetalDynamicRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass, FRHIGPUMask GPUMask)
+IRHICommandContext* FMetalDynamicRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass)
 {
 	check(GRHISupportsParallelRHIExecute);
 	
 	FMetalRHICommandContext* Context = MetalCommandContextPool.Pop();
 	if (!Context)
 	{
-		Context = new FMetalRHICommandContext(*Device, nullptr);
+		Context = new FMetalRHICommandContext(*Device);
 	}
 	
 	Context->ResetContext();
 	Context->SetupParallelContext(&ParallelRenderPass);
 	
-	return static_cast<IRHIComputeContext*>(Context);
+	return Context;
 }
 
 class FMetalPlatformCommandList final : public IRHIPlatformCommandList
@@ -1790,6 +1623,8 @@ void FMetalDynamicRHI::RHIProcessDeleteQueue()
 				}
 			}
 		}
+		
+		Device->DrainHeap();
 	});
 }
 
@@ -1887,6 +1722,40 @@ void FMetalDynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TArr
 	);
 
 	RHICmdList.RHIThreadFence(true);
+}
+
+void FMetalDynamicRHI::RHIWriteResourceGPUAddresses(FRHICommandListBase& RHICmdList, uint32 GPUIndex, TConstArrayView<FRHIResource*> Resources, uint64* AddressesPtr)
+{
+	RHICmdList.EnqueueLambda([AddressesPtr, Resources](FRHICommandListBase&)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(RHIWriteResourceGPUAddresses);
+
+			for (int32 ResourceIndex = 0; ResourceIndex < Resources.Num(); ++ResourceIndex)
+			{
+				const FRHIResource* Resource = Resources[ResourceIndex];
+
+				if (Resource->GetType() == RRT_Buffer)
+				{
+					const FMetalRHIBuffer* Buffer = ResourceCast(static_cast<const FRHIBuffer*>(Resource));
+					AddressesPtr[ResourceIndex] = Buffer->GetCurrentBufferOrNull()->GetGPUAddress();
+				}
+				else if (Resource->GetType() == RRT_Texture)
+				{
+					unimplemented();
+				}
+#if METAL_RHI_RAYTRACING
+				else if (Resource->GetType() == RRT_RayTracingGeometry)
+				{
+					const FMetalRayTracingGeometry* RayTracingGeometry = ResourceCast(static_cast<const FRHIRayTracingGeometry*>(Resource));
+					AddressesPtr[ResourceIndex] = RayTracingGeometry->GetGPUAddress();
+				}
+#endif
+				else
+				{
+					checkNoEntry();
+				}
+			}
+		});
 }
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING

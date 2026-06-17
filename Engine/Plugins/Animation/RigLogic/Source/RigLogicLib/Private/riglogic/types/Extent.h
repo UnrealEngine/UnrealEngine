@@ -18,7 +18,6 @@ struct Extent {
     void serialize(Archive& archive) {
         archive(rows, cols);
     }
-
 };
 
 inline bool operator==(const Extent& lhs, const Extent& rhs) {

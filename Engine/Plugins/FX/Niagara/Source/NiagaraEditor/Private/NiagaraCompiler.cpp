@@ -7,6 +7,7 @@
 #include "EdGraphUtilities.h"
 #include "Interfaces/IShaderFormat.h"
 #include "INiagaraEditorTypeUtilities.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PathViews.h"
 #include "Modules/ModuleManager.h"
@@ -33,6 +34,7 @@
 #include "Serialization/MemoryReader.h"
 #include "ShaderCompiler.h"
 #include "ShaderCore.h"
+#include "ShaderDiagnostics.h"
 #include "VectorVMTestCompile.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraCompiler"
@@ -122,7 +124,7 @@ T* PrecompileDuplicateObject(T const* SourceObject, UObject* Outer, const FName 
 	//float DeltaTime = (float)(FPlatformTime::Seconds() - StartTime);
 	//if (DeltaTime > 0.01f)
 	//{
-	//	UE_LOG(LogNiagaraEditor, Log, TEXT("\tPrecompile Duplicate %s took %f sec"), *SourceObject->GetPathName(), DeltaTime);
+	//	UE_LOGF(LogNiagaraEditor, Log, "\tPrecompile Duplicate %ls took %f sec", *SourceObject->GetPathName(), DeltaTime);
 	//}
 	return DupeObj;
 
@@ -503,7 +505,7 @@ void FNiagaraCompileRequestData::AddRapidIterationParameters(const FNiagaraParam
 
 				if (StoreParams[i] != ExistingVar)
 				{
-					UE_LOG(LogNiagaraEditor, Display, TEXT("Mismatch in values for Rapid iteration param: %s vs %s"), *StoreParams[i].ToString(), *ExistingVar.ToString());
+					UE_LOGF(LogNiagaraEditor, Display, "Mismatch in values for Rapid iteration param: %ls vs %ls", *StoreParams[i].ToString(), *ExistingVar.ToString());
 				}
 			}
 		}
@@ -554,7 +556,7 @@ void FNiagaraCompileRequestData::CompareAgainst(FNiagaraGraphCachedBuiltHistory*
 		bool bDumpVars = false;
 		if (StaticVariables.Num() != InCachedDataBase->StaticVariables.Num())
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("FNiagaraCompileRequestData::CompareAgainst> StaticVariables.Num() != InCachedDataBase->StaticVariables.Num()"));
+			UE_LOGF(LogNiagaraEditor, Warning, "FNiagaraCompileRequestData::CompareAgainst> StaticVariables.Num() != InCachedDataBase->StaticVariables.Num()");
 			bDumpVars = true;
 		}
 		
@@ -572,7 +574,7 @@ void FNiagaraCompileRequestData::CompareAgainst(FNiagaraGraphCachedBuiltHistory*
 
 			if (!bFound)
 			{
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("FNiagaraCompileRequestData::CompareAgainst> Could not find %s"), *Var.ToString());
+				UE_LOGF(LogNiagaraEditor, Warning, "FNiagaraCompileRequestData::CompareAgainst> Could not find %ls", *Var.ToString());
 				bDumpVars = true;
 			}
 		}
@@ -581,7 +583,7 @@ void FNiagaraCompileRequestData::CompareAgainst(FNiagaraGraphCachedBuiltHistory*
 		{
 			for (const FNiagaraVariable& Var : InCachedDataBase->StaticVariables)
 			{
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("%s"), *Var.ToString());
+				UE_LOGF(LogNiagaraEditor, Warning, "%ls", *Var.ToString());
 			}
 		}
 	}
@@ -671,7 +673,7 @@ void FNiagaraCompileRequestData::FinishPrecompile(const TArray<FNiagaraVariable>
 						EncounteredVariables.AddUnique(Var);
 						if (Var.GetType() == FNiagaraTypeDefinition::GetGenericNumericDef())
 						{
-							UE_LOG(LogNiagaraEditor, Log, TEXT("Invalid numeric parameter found! %s"), *Var.GetName().ToString())
+							UE_LOGF(LogNiagaraEditor, Log, "Invalid numeric parameter found! %ls", *Var.GetName().ToString())
 						}
 
 						if (Var.GetType().IsStatic())
@@ -695,7 +697,7 @@ void FNiagaraCompileRequestData::FinishPrecompile(const TArray<FNiagaraVariable>
 									{
 										if (UNiagaraScript::LogCompileStaticVars > 0)
 										{
-											UE_LOG(LogNiagaraEditor, Log, TEXT("Mismatch in static vars %s: \"%s\" vs \"%s\""), *BuilderVar.GetName().ToString(),
+											UE_LOGF(LogNiagaraEditor, Log, "Mismatch in static vars %ls: \"%ls\" vs \"%ls\"", *BuilderVar.GetName().ToString(),
 												*BuilderVar.ToString(), *Builder.StaticVariables[LastIndex].ToString());
 										}
 
@@ -717,7 +719,7 @@ void FNiagaraCompileRequestData::FinishPrecompile(const TArray<FNiagaraVariable>
 					{
 						for (auto Iter : History.PinToConstantValues)
 						{
-							UE_LOG(LogNiagaraEditor, Log, TEXT("History [%d] Pin: %s Value: %s"), HistoryIdx , *Iter.Key.ToString(), *Iter.Value);
+							UE_LOGF(LogNiagaraEditor, Log, "History [%d] Pin: %ls Value: %ls", HistoryIdx , *Iter.Key.ToString(), *Iter.Value);
 						}
 					}
 					PinToConstantValues.Append(History.PinToConstantValues);
@@ -731,7 +733,7 @@ void FNiagaraCompileRequestData::FinishPrecompile(const TArray<FNiagaraVariable>
 
 				if (UNiagaraScript::LogCompileStaticVars > 0)
 				{
-					UE_LOG(LogNiagaraEditor, Log, TEXT("Builder.StaticVariables After Param Map Traversal............................"));
+					UE_LOGF(LogNiagaraEditor, Log, "Builder.StaticVariables After Param Map Traversal............................");
 				}
 
 				for (int32 StaticIdx = 0; StaticIdx < Builder.StaticVariables.Num(); StaticIdx++)
@@ -741,7 +743,7 @@ void FNiagaraCompileRequestData::FinishPrecompile(const TArray<FNiagaraVariable>
 
 					if (UNiagaraScript::LogCompileStaticVars > 0)
 					{
-						UE_LOG(LogNiagaraEditor, Log, TEXT("%s > %s"), *Var.ToString(), bProcess ? TEXT("EXPORT") : TEXT("SkipExport"));
+						UE_LOGF(LogNiagaraEditor, Log, "%ls > %ls", *Var.ToString(), bProcess ? TEXT("EXPORT") : TEXT("SkipExport"));
 					}
 
 					if (!bProcess)
@@ -757,7 +759,7 @@ void FNiagaraCompileRequestData::FinishPrecompile(const TArray<FNiagaraVariable>
 				{
 					for (auto Iter : PinToConstantValues)
 					{
-						UE_LOG(LogNiagaraEditor, Log, TEXT("Pin: %s Value: %s"), *Iter.Key.ToString(), *Iter.Value);
+						UE_LOGF(LogNiagaraEditor, Log, "Pin: %ls Value: %ls", *Iter.Key.ToString(), *Iter.Value);
 					}
 				}
 
@@ -907,7 +909,7 @@ void FNiagaraCompileRequestDuplicateData::FinishPrecompileDuplicate(const TArray
 					const FNiagaraVariable& Var = History.Variables[VarIdx];
 					if (Var.GetType() == FNiagaraTypeDefinition::GetGenericNumericDef())
 					{
-						UE_LOG(LogNiagaraEditor, Log, TEXT("Invalid numeric parameter found! %s"), *Var.GetName().ToString())
+						UE_LOGF(LogNiagaraEditor, Log, "Invalid numeric parameter found! %ls", *Var.GetName().ToString())
 					}
 				}
 			}
@@ -1214,7 +1216,7 @@ TSharedPtr<FNiagaraCompileRequestDataBase, ESPMode::ThreadSafe> FNiagaraEditorMo
 		}
 	}
 
-	UE_LOG(LogNiagaraEditor, Verbose, TEXT("'%s' Precompile took %f sec."), *LogName,
+	UE_LOGF(LogNiagaraEditor, Verbose, "'%ls' Precompile took %f sec.", *LogName,
 		(float)(FPlatformTime::Seconds() - StartTime));
 
 	return BasePtr;
@@ -1411,7 +1413,7 @@ TSharedPtr<FNiagaraCompileRequestDuplicateDataBase, ESPMode::ThreadSafe> FNiagar
 
 	BasePtr->CreateDataInterfaceCDO(DataInterfaceClasses);
 
-	UE_LOG(LogNiagaraEditor, Verbose, TEXT("'%s' PrecompileDuplicate took %f sec."), *LogName,
+	UE_LOGF(LogNiagaraEditor, Verbose, "'%ls' PrecompileDuplicate took %f sec.", *LogName,
 		(float)(FPlatformTime::Seconds() - StartTime));
 
 	return BasePtr;
@@ -1426,7 +1428,7 @@ int32 FNiagaraEditorModule::CompileScript(const FNiagaraCompileRequestDataBase* 
 	const FNiagaraCompileRequestDuplicateData* CompileRequestDuplicate = (const FNiagaraCompileRequestDuplicateData*)InCompileRequestDuplicate;
 	TArray<FNiagaraVariable> CookedRapidIterationParams = CompileRequest->GetUseRapidIterationParams() ? TArray<FNiagaraVariable>() : CompileRequest->RapidIterationParams;
 
-	UE_LOG(LogNiagaraEditor, Verbose, TEXT("Compiling System %s ..................................................................."), *InCompileOptions.FullName);
+	UE_LOGF(LogNiagaraEditor, Verbose, "Compiling System %ls ...................................................................", *InCompileOptions.FullName);
 
 	FNiagaraCompileResults Results;
 	FActiveCompilation ActiveCompilation;
@@ -1461,7 +1463,7 @@ int32 FNiagaraEditorModule::CompileScript(const FNiagaraCompileRequestDataBase* 
 	}
 
 	ActiveCompilation.TranslationTime = (float) (FPlatformTime::Seconds() - TranslationStartTime);
-	UE_LOG(LogNiagaraEditor, Verbose, TEXT("Translating System %s took %f sec."), *InCompileOptions.FullName, (float)(FPlatformTime::Seconds() - TranslationStartTime));
+	UE_LOGF(LogNiagaraEditor, Verbose, "Translating System %ls took %f sec.", *InCompileOptions.FullName, (float)(FPlatformTime::Seconds() - TranslationStartTime));
 
 	if (GbForceNiagaraTranslatorDump != 0)
 	{
@@ -1617,12 +1619,12 @@ TSharedPtr<FNiagaraGraphCachedDataBase, ESPMode::ThreadSafe> FNiagaraEditorModul
 	CachedPtr->StaticVariables = StaticVariables;
 	if (GbForceNiagaraCacheDump != 0 && Obj )
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("==================================================================\nCacheGraphTraversal %s\n=================================================================="), *Obj->GetPathName());
+		UE_LOGF(LogNiagaraEditor, Log, "==================================================================\nCacheGraphTraversal %ls\n==================================================================", *Obj->GetPathName());
 		int32 i = 0;
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Static Variables: %d"), StaticVariables.Num());
+		UE_LOGF(LogNiagaraEditor, Log, "Static Variables: %d", StaticVariables.Num());
 		for (const FNiagaraVariable& Var : StaticVariables)
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("[%d] %s"), i, *Var.ToString());
+			UE_LOGF(LogNiagaraEditor, Log, "[%d] %ls", i, *Var.ToString());
 			++i;
 		}
 	}
@@ -1652,7 +1654,7 @@ TSharedPtr<FNiagaraVMExecutableData> FNiagaraEditorModule::GetCompilationResult(
 	for (const FNiagaraCompileEvent& Message : Results.CompileEvents)
 	{
 		#if defined(NIAGARA_SCRIPT_COMPILE_LOGGING_MEDIUM)
-			UE_LOG(LogNiagaraCompiler, Log, TEXT("%s"), *Message.Message);
+			UE_LOGF(LogNiagaraCompiler, Log, "%ls", *Message.Message);
 		#endif
 		if (Message.Severity == FNiagaraCompileEventSeverity::Error)
 		{
@@ -1706,26 +1708,26 @@ void FNiagaraEditorModule::TestCompileScriptFromConsole(const TArray<FString>& A
 
 			FVectorVMCompilationOutput CompilationOutput;
 			double StartTime = FPlatformTime::Seconds();
-			bool bSucceeded = TestCompileVectorVMShader(Input, FString(FPlatformProcess::ShaderDir()), CompilationOutput, GNiagaraSkipVectorVMBackendOptimizations != 0);
+			bool bSucceeded = TestCompileVectorVMShader(Input, CompilationOutput, GNiagaraSkipVectorVMBackendOptimizations != 0);
 			float DeltaTime = (float)(FPlatformTime::Seconds() - StartTime);
 
 			if (bSucceeded)
 			{
-				UE_LOG(LogNiagaraCompiler, Log, TEXT("Test compile of %s took %f seconds and succeeded."), *Arguments[0], DeltaTime);
+				UE_LOGF(LogNiagaraCompiler, Log, "Test compile of %ls took %f seconds and succeeded.", *Arguments[0], DeltaTime);
 			}
 			else
 			{
-				UE_LOG(LogNiagaraCompiler, Error, TEXT("Test compile of %s took %f seconds and failed.  Errors: %s"), *Arguments[0], DeltaTime, *CompilationOutput.Errors);
+				UE_LOGF(LogNiagaraCompiler, Error, "Test compile of %ls took %f seconds and failed.  Errors: %ls", *Arguments[0], DeltaTime, *CompilationOutput.Errors);
 			}
 		}
 		else
 		{
-			UE_LOG(LogNiagaraCompiler, Error, TEXT("Test compile of %s failed, the file could not be loaded or it was empty."), *Arguments[0]);
+			UE_LOGF(LogNiagaraCompiler, Error, "Test compile of %ls failed, the file could not be loaded or it was empty.", *Arguments[0]);
 		}
 	}
 	else
 	{
-		UE_LOG(LogNiagaraCompiler, Error, TEXT("Test compile failed, file name argument was missing."));
+		UE_LOGF(LogNiagaraCompiler, Error, "Test compile failed, file name argument was missing.");
 	}
 }
 
@@ -1879,7 +1881,7 @@ int32 FHlslNiagaraCompiler::CompileScript(const FStringView GroupName, const FNi
 		}
 		if (NiagaraShaderType)
 		{
-			TRefCountPtr<FShaderCompileJob> Job = GShaderCompilingManager->PrepareShaderCompileJob(JobID, FShaderCompileJobKey(NiagaraShaderType), EShaderCompileJobPriority::Normal);
+			TRefCountPtr<FShaderCompileJob> Job = GShaderCompilingManager->PrepareShaderCompileJob(JobID, FShaderCompileJobKey(NiagaraShaderType, EShaderPlatform::SP_PCD3D_SM5), EShaderCompileJobPriority::Normal);
 			if (Job)
 			{
 				TArray<FShaderCommonCompileJobPtr> NewJobs;
@@ -1942,7 +1944,7 @@ uint32 FHlslNiagaraCompiler::CompileScriptVM(const FStringView GroupName, const 
 	if (CompileResults.bVMSucceeded && NiagaraShaderType)
 	{
 		const uint32 JobID = FShaderCommonCompileJob::GetNextJobId();
-		TRefCountPtr<FShaderCompileJob> Job = GShaderCompilingManager->PrepareShaderCompileJob(JobID, FShaderCompileJobKey(NiagaraShaderType), EShaderCompileJobPriority::Normal);
+		TRefCountPtr<FShaderCompileJob> Job = GShaderCompilingManager->PrepareShaderCompileJob(JobID, FShaderCompileJobKey(NiagaraShaderType, EShaderPlatform::SP_PCD3D_SM5), EShaderCompileJobPriority::Normal);
 		if (Job)
 		{
 			Job->Input.Target = FShaderTarget(SF_Compute, SP_PCD3D_SM5);
@@ -2203,13 +2205,13 @@ TOptional<FNiagaraCompileResults> FHlslNiagaraCompiler::GetCompileResult(int32 J
 
 	TArray<int32> ShaderMapIDs;
 	ShaderMapIDs.Add(JobID);
-	if (bWait && !CompilationJob->ShaderCompileJob->bReleased)
+	if (bWait && (CompilationJob->ShaderCompileJob->GetStatus() != EShaderCompileJobStatus::Released))
 	{
 		GShaderCompilingManager->FinishCompilation(NULL, ShaderMapIDs);
-		check(CompilationJob->ShaderCompileJob->bReleased);
+		check(CompilationJob->ShaderCompileJob->GetStatus() == EShaderCompileJobStatus::Released);
 	}
 
-	if (!CompilationJob->ShaderCompileJob->bReleased)
+	if (CompilationJob->ShaderCompileJob->GetStatus() != EShaderCompileJobStatus::Released)
 	{
 		return TOptional<FNiagaraCompileResults>();
 	}
@@ -2240,13 +2242,26 @@ TOptional<FNiagaraCompileResults> FHlslNiagaraCompiler::GetCompileResult(int32 J
 	}
 	else if (CompilationJob->ShaderCompileJob->Output.Errors.Num() > 0)
 	{
-		FString Errors;
-		for (FShaderCompilerError ShaderError : CompilationJob->ShaderCompileJob->Output.Errors)
+		TArray<FShaderCommonCompileJobPtr> FailedJobs;
+		FailedJobs.Emplace(CompilationJob->ShaderCompileJob);
+
+		const FShaderDiagnosticInfo ShaderDiagInfo(FailedJobs);
+		if (ShaderDiagInfo.UniqueErrors.Num())
 		{
-			Errors += ShaderError.StrippedErrorMessage + "\n";
+			const FString AllUniqueErrors = FString::Join(ShaderDiagInfo.UniqueErrors, TEXT("\n"));
+
+			UE_LOGFMT_LOC(LogNiagaraCompiler, Error, "VectorVMShaderCompilationFailed", "{NumErrors} errors encountered compiling Vector VM shaders:\n{Errors}",
+				("NumErrors", ShaderDiagInfo.UniqueErrors.Num()),
+				("Errors", AllUniqueErrors)
+			);
+
+			Error(FText::Format(LOCTEXT("VectorVMCompileErrorMessageFormat", "The Vector VM compile failed.  Errors:\n{0}"), FText::FromString(AllUniqueErrors)));
+
+			if (UE_LOG_ACTIVE(LogNiagaraCompiler, Verbose))
+			{
+				DumpHLSLText(Results.Data->LastHlslTranslation, CompilationJob->CompileResults.DumpDebugInfoPath);
+			}
 		}
-		Error(FText::Format(LOCTEXT("VectorVMCompileErrorMessageFormat", "The Vector VM compile failed.  Errors:\n{0}"), FText::FromString(Errors)));
-		DumpHLSLText(Results.Data->LastHlslTranslation, CompilationJob->CompileResults.DumpDebugInfoPath);
 	}
 
 	if (Results.bVMSucceeded)
@@ -2489,7 +2504,7 @@ bool FNiagaraShaderMapCompiler::ProcessCompileResults(bool bWait)
 	{
 		auto IsCompileJobIncomplete = [](const FShaderCommonCompileJobPtr& CompileJob) -> bool
 		{
-			return !CompileJob.IsValid() || !CompileJob->bReleased || !CompileJob->bFinalized;
+			return !CompileJob.IsValid() || (CompileJob->GetStatus() != EShaderCompileJobStatus::Released);
 		};
 
 		auto IsCompileJobError = [](const FShaderCommonCompileJobPtr& CompileJob) -> bool
@@ -2497,7 +2512,7 @@ bool FNiagaraShaderMapCompiler::ProcessCompileResults(bool bWait)
 			return !CompileJob->bSucceeded;
 		};
 
-		// make sure that all of the shader compile jobs have been released and finalized
+		// make sure that all of the shader compile jobs have been released 
 		const bool bReadyToProcess = !CompileIt->ShaderCompileJobs.ContainsByPredicate(IsCompileJobIncomplete);
 
 		if (!bReadyToProcess)

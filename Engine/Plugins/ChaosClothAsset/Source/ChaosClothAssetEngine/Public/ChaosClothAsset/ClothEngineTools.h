@@ -8,6 +8,10 @@
 
 #define UE_API CHAOSCLOTHASSETENGINE_API
 
+class FArchive;
+class FSkeletalMeshRenderData;
+class UChaosClothAssetBase;
+class UMaterialInterface;
 struct FManagedArrayCollection;
 class FName;
 class FSkeletalMeshLODModel;
@@ -72,11 +76,46 @@ namespace UE::Chaos::ClothAsset
 		 * Only vertices beginning with the provided Offsets will be remapped (can be set to non-zero to remap after merging collections) */
 		static UE_API void RemapBoneIndices(FCollectionClothFacade& Cloth, const TArray<int32>& BoneIndicesRemap, const int32 SimVertex3DOffset = 0, const int32 RenderVertexOffset = 0);
 
+#if WITH_EDITOR
+		/**
+		 * Build a FSkeletalMeshRenderData from the asset's simulation model vertex data.
+		 * Used for preview rendering (thumbnails) when the asset has no render data.
+		 * @param Asset The cloth asset base to build preview render data from.
+		 * @return The built render data, or nullptr if the asset has no valid simulation models.
+		 */
+		static UE_API TUniquePtr<FSkeletalMeshRenderData> BuildSimPreviewRenderData(const UChaosClothAssetBase& Asset);
+
+		/** Load the default material for sim-model preview rendering (CameraLitDoubleSided). */
+		static UE_API UMaterialInterface* GetSimPreviewMaterial();
+#endif
+
 		/** Create a new SimAccessoryMesh by copying the SimMesh data from one collection into another.
 		 *  Optionally use SimImportVertexID to match data rather than a straight copy of SimVertices3D.
 		 *  Any unmatched vertices will copy the data from the existing Sim Mesh.
 		 *  Returns the newly created accessory mesh's index */
 		static UE_API int32 CopySimMeshToSimAccessoryMesh(const FName& AccessoryMeshName, FCollectionClothFacade& ToCloth, const FCollectionClothConstFacade& FromCloth, bool bUseSimImportVertexID, FText* OutIncompatibleErrorDetails = nullptr);
+
+#if WITH_EDITORONLY_DATA
+		/**
+		 * Return a cook-trimmed copy of a cloth collection, or the cloth collection itself when trimming is disabled.
+		 * Falls back to the input collection when p.ClothCollectionOnlyCookRequiredFacades is disabled.
+		 * @param AssetName Label used when logging the trim result.
+		 * @param ClothCollection Source collection to trim.
+		 * @param bLog Pass false to avoid log entries (the cooker calls Serialize twice per package).
+		 * @return The trimmed collection, or the input collection when trimming is disabled.
+		 */
+		static UE_API TSharedRef<const FManagedArrayCollection> TrimClothCollectionOnCook(
+			const FString& AssetName,
+			const TSharedRef<const FManagedArrayCollection>& ClothCollection,
+			bool bLog);
+
+		/**
+		 * Return the underlying asset path for a save archive, stripping the PackageHarvester wrapper where necessary.
+		 * @param Ar Cook save archive to inspect.
+		 * @return The unwrapped asset path, or Ar.GetArchiveName() unchanged when no wrapper is present.
+		 */
+		static UE_API FString GetCookedAssetPath(const FArchive& Ar);
+#endif
 	};
 }  // End namespace UE::Chaos::ClothAsset
 

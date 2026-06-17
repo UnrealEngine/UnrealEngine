@@ -8,8 +8,8 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
-using EpicGames.Horde.Storage;
 using EpicGames.Serialization;
+using Jupiter.Common;
 using Jupiter.Utils;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
@@ -520,7 +520,7 @@ namespace Jupiter.Implementation
 
 	public class ReferenceResolverSettings
 	{
-		public bool UseV2ReferenceResolving { get; set; } = false;
+		public bool UseV2ReferenceResolving { get; set; } = true;
 		public int ChunkSize { get; set; } = 64;
 	}
 

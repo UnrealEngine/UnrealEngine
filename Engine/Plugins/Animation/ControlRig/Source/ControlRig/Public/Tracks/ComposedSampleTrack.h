@@ -37,7 +37,7 @@ public:
 		return FSampleTrack<T>::GetChildTrackNameSuffix(InChildTrackIndex);
 	}
 
-	virtual ~FComposedSampleTrack() override {}
+	virtual ~FComposedSampleTrack() override = default;
 
 	// returns the value of this track at a given time index
 	virtual T GetValueAtTimeIndex(int32 InTimeIndex, FSampleTrackIndex& InOutIndex) const override

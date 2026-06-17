@@ -126,7 +126,7 @@ void UNiagaraDumpModuleInfoCommandlet::ProcessNiagaraParameterDefinitions()
 			}
 			else
 			{
-				UE_LOG(LogNiagaraDumpModuleInfoCommandlet, Warning, TEXT("Failed to load package %s processing %s"), *PackageName, *SystemName);
+				UE_LOGF(LogNiagaraDumpModuleInfoCommandlet, Warning, "Failed to load package %ls processing %ls", *PackageName, *SystemName);
 				CurrentPackage = nullptr;
 			}
 		}
@@ -135,7 +135,7 @@ void UNiagaraDumpModuleInfoCommandlet::ProcessNiagaraParameterDefinitions()
 		UNiagaraParameterDefinitions* NiagaraParameterDefinitions = FindObject<UNiagaraParameterDefinitions>(CurrentPackage, *ShorterSystemName);
 		if (NiagaraParameterDefinitions == nullptr)
 		{
-			UE_LOG(LogNiagaraDumpModuleInfoCommandlet, Warning, TEXT("Failed to load NiagaraParameterDefinitions %s"), *SystemName);
+			UE_LOGF(LogNiagaraDumpModuleInfoCommandlet, Warning, "Failed to load NiagaraParameterDefinitions %ls", *SystemName);
 			continue;
 		}
 
@@ -238,7 +238,7 @@ void UNiagaraDumpModuleInfoCommandlet::ProcessNiagaraScripts()
 			}
 			else
 			{
-				UE_LOG(LogNiagaraDumpModuleInfoCommandlet, Warning, TEXT("Failed to load package %s processing %s"), *PackageName, *SystemName);
+				UE_LOGF(LogNiagaraDumpModuleInfoCommandlet, Warning, "Failed to load package %ls processing %ls", *PackageName, *SystemName);
 				CurrentPackage = nullptr;
 			}
 		}
@@ -247,7 +247,7 @@ void UNiagaraDumpModuleInfoCommandlet::ProcessNiagaraScripts()
 		UNiagaraScript* NiagaraScript = FindObject<UNiagaraScript>(CurrentPackage, *ShorterSystemName);
 		if (NiagaraScript == nullptr)
 		{
-			UE_LOG(LogNiagaraDumpModuleInfoCommandlet, Warning, TEXT("Failed to load Niagara script %s"), *SystemName);
+			UE_LOGF(LogNiagaraDumpModuleInfoCommandlet, Warning, "Failed to load Niagara script %ls", *SystemName);
 			continue;
 		}
 
@@ -338,7 +338,7 @@ void UNiagaraDumpModuleInfoCommandlet::ProcessNiagaraScripts()
 	::CollectGarbage(RF_NoFlags);
 
 	double ProcessNiagaraSystemsTime = FPlatformTime::Seconds() - StartProcessNiagaraSystemsTime;
-	UE_LOG(LogNiagaraDumpModuleInfoCommandlet, Log, TEXT("Took %5.3f seconds to process referenced Niagara scripts..."), ProcessNiagaraSystemsTime);
+	UE_LOGF(LogNiagaraDumpModuleInfoCommandlet, Log, "Took %5.3f seconds to process referenced Niagara scripts...", ProcessNiagaraSystemsTime);
 }
 
 /*void UNiagaraDumpModuleInfoCommandlet::DumpByteCode(const UNiagaraScript* Script, const FString& FilePath)
@@ -371,7 +371,7 @@ void UNiagaraDumpModuleInfoCommandlet::ProcessNiagaraScripts()
 		TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateDebugFileWriter(*FullFilePath));
 		if (!FileArchive)
 		{
-			UE_LOG(LogNiagaraDumpModuleInfoCommandlet, Warning, TEXT("Failed to create output stream %s"), *FullFilePath);
+			UE_LOGF(LogNiagaraDumpModuleInfoCommandlet, Warning, "Failed to create output stream %ls", *FullFilePath);
 		}
 
 		TUniquePtr<FOutputDeviceArchiveWrapper> OutputStream(new FOutputDeviceArchiveWrapper(FileArchive.Get()));

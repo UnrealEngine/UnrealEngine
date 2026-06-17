@@ -52,6 +52,12 @@ void FSceneOutlinerPinnedColumn::FSceneOutlinerPinnedStateCache::Empty()
 	PinnedStateInfo.Empty();
 }
 
+template<>
+struct TWidgetTypeTraits<class SPinnedWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPinnedWidget : public SImage
 {
 public:

@@ -113,7 +113,7 @@ USmartObjectComponent* FSmartObjectRuntime::GetOwnerComponent(const ETrySpawnAct
 #if WITH_SMARTOBJECT_DEBUG
 FString FSmartObjectRuntime::DebugGetDisableFlagsString() const
 {
-	FStringBuilderBase DisableFlagsStringBuilder;
+	TStringBuilder<256> DisableFlagsStringBuilder;
 	for (int TagIndex = 0; TagIndex < MaxNumDisableFlags; ++TagIndex)
 	{
 		const uint16 TagMask = (uint16)(1 << TagIndex);
@@ -124,7 +124,7 @@ FString FSmartObjectRuntime::DebugGetDisableFlagsString() const
 			DisableFlagsStringBuilder += UE::SmartObject::GEnabledReasonTags[TagIndex].ToString();
 		}
 	}
-	return DisableFlagsStringBuilder.ToString();
+	return FString(DisableFlagsStringBuilder);
 }
 #endif // WITH_SMARTOBJECT_DEBUG
 
@@ -154,12 +154,12 @@ bool FSmartObjectRuntimeSlot::Release(const FSmartObjectClaimHandle& ClaimHandle
 
 	if (State != ESmartObjectSlotState::Claimed && State != ESmartObjectSlotState::Occupied)
 	{
-		UE_LOG(LogSmartObject, Error, TEXT("Expected slot state is 'Claimed' or 'Occupied' but current state is '%s'. Slot will not be released"),
+		UE_LOGF(LogSmartObject, Error, "Expected slot state is 'Claimed' or 'Occupied' but current state is '%ls'. Slot will not be released",
 			*UEnum::GetValueAsString(State));
 	}
 	else if (ClaimHandle.UserHandle != User)
 	{
-		UE_LOG(LogSmartObject, Error, TEXT("User '%s' is trying to release slot claimed or used by other user '%s'. Slot will not be released"),
+		UE_LOGF(LogSmartObject, Error, "User '%ls' is trying to release slot claimed or used by other user '%ls'. Slot will not be released",
 			*LexToString(ClaimHandle.UserHandle), *LexToString(User));
 	}
 	else
@@ -167,7 +167,7 @@ bool FSmartObjectRuntimeSlot::Release(const FSmartObjectClaimHandle& ClaimHandle
 		if (bAborted)
 		{
 			const bool bFunctionWasExecuted = OnSlotInvalidatedDelegate.ExecuteIfBound(ClaimHandle, State);
-			UE_LOG(LogSmartObject, Verbose, TEXT("Slot invalidated callback was%scalled for %s"), bFunctionWasExecuted ? TEXT(" ") : TEXT(" not "), *LexToString(ClaimHandle));
+			UE_LOGF(LogSmartObject, Verbose, "Slot invalidated callback was%lscalled for %ls", bFunctionWasExecuted ? TEXT(" ") : TEXT(" not "), *LexToString(ClaimHandle));
 		}
 
 		State = ESmartObjectSlotState::Free;

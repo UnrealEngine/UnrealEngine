@@ -23,12 +23,30 @@ namespace HordeServer.Jobs
 		public JobStepRefId Id { get; }
 
 		/// <summary>
+		/// The job the jobstep belongs to.
+		/// </summary>
+		/// <remarks>This is optional due to backwards compatibility for previously serialized items.</remarks>
+		public JobId? JobId { get; }
+
+		/// <summary>
+		/// The batch the jobstep belongs to.
+		/// </summary>
+		/// <remarks>This is optional due to backwards compatibility for previously serialized items.</remarks>
+		public JobStepBatchId? BatchId { get; }
+
+		/// <summary>
+		/// The step the job step represents.
+		/// </summary>
+		/// <remarks>This is optional due to backwards compatibility for previously serialized items.</remarks>
+		public JobStepId? StepId { get; }
+
+		/// <summary>
 		/// Name of the job
 		/// </summary>
 		public string JobName { get; }
 
 		/// <summary>
-		/// Name of the name
+		/// Name of the node
 		/// </summary>
 		public string NodeName { get; }
 
@@ -61,6 +79,11 @@ namespace HordeServer.Jobs
 		/// The agent id
 		/// </summary>
 		public AgentId? AgentId { get; }
+
+		/// <summary>
+		/// State of the step.
+		/// </summary>
+		public JobStepState? State { get; }
 
 		/// <summary>
 		/// Outcome of the step, once complete.

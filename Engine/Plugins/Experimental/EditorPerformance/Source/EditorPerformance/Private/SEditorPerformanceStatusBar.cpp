@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
 #include "EditorPerformanceModule.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/InputChord.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandInfo.h"
@@ -41,15 +42,28 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
-#include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Settings/EditorProjectSettings.h"
 #include "Editor/EditorPerformanceSettings.h"
+#include "DataStorage/Features.h"
+#include "Diagnostics/EditorDiagnosticsColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "TedsEditorPerformanceFactory.h"
+#include "Widgets/Images/SLayeredImage.h"
 
 class SWidget;
 struct FSlateBrush;
 
 #define LOCTEXT_NAMESPACE "EditorPerformance"
+
+
+static float GKPINotificationCooldownSeconds = 300.0f;
+static FAutoConsoleVariableRef CVarKPINotificationCooldownSeconds(
+	TEXT("Editor.PerformanceKPI.NotificationCooldown"),
+	GKPINotificationCooldownSeconds,
+	TEXT("Minimum time in seconds between repeated notifications for the same KPI failure."),
+	ECVF_Default);
 
 
 FReply SEditorPerformanceStatusBarWidget::ViewPerformanceReport_Clicked()
@@ -61,10 +75,16 @@ FReply SEditorPerformanceStatusBarWidget::ViewPerformanceReport_Clicked()
 
 void SEditorPerformanceStatusBarWidget::Construct(const FArguments& InArgs)
 {
+	TSharedRef<SLayeredImage> StatusIcon = SNew(SLayeredImage)
+		.ColorAndOpacity(FSlateColor::UseForeground())
+		.Image_Raw(this, &SEditorPerformanceStatusBarWidget::GetStatusIcon)
+		.ToolTipText_Raw(this, &SEditorPerformanceStatusBarWidget::GetStatusToolTipText);
+	StatusIcon->AddLayer(TAttribute<const FSlateBrush*>::CreateRaw(this, &SEditorPerformanceStatusBarWidget::GetStatusBadgeIcon));
+
 	this->ChildSlot
 		[
-			SNew(SButton)
-			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton"))
+			SAssignNew(StatusBarButton, SButton)
+			.ButtonStyle(FAppStyle::Get(), "EditorDiagnostics.StatusBarButton")
 			.Content()
 			[
 				SNew(SBox)
@@ -77,24 +97,7 @@ void SEditorPerformanceStatusBarWidget::Construct(const FArguments& InArgs)
 					.VAlign(VAlign_Center)
 					.Padding(0.f, 0.f, 3.f, 0.f)
 					[
-						SNew(SOverlay)
-						+SOverlay::Slot()
-						.HAlign(HAlign_Center)
-						.VAlign(VAlign_Center)
-						[
-							SNew(SImage)
-							.ColorAndOpacity(FSlateColor::UseForeground())
-							.Image_Lambda([this] { return GetStatusIcon(); })
-							.ToolTipText_Lambda([this] { return GetStatusToolTipText(); })
-						]
-						+ SOverlay::Slot()
-						.HAlign(HAlign_Center)
-						.VAlign(VAlign_Center)
-						[
-							SNew(SImage)
-							.ColorAndOpacity(FSlateColor::UseForeground())
-							.Image_Lambda([this] { return GetStatusBadgeIcon(); })
-						]
+						MoveTemp(StatusIcon)
 					]
 					+SHorizontalBox::Slot()
 					.FillWidth(1.f)
@@ -115,7 +118,7 @@ void SEditorPerformanceStatusBarWidget::Construct(const FArguments& InArgs)
 void SEditorPerformanceStatusBarWidget::UpdateState()
 {
 	EditorPerformanceState = EEditorPerformanceState::Good;
-	EditorPerformanceStateMessage = LOCTEXT("ToolTipMessageGood", "Nothing to report.");
+	EditorPerformanceStateMessage = LOCTEXT("ToolTipMessageGood", "Editor Diagnostics: Nothing to report.");
 
 	FEditorPerformanceModule& EditorPerfModule = FModuleManager::LoadModuleChecked<FEditorPerformanceModule>("EditorPerformance");
 
@@ -132,34 +135,44 @@ void SEditorPerformanceStatusBarWidget::UpdateState()
 
 		if (KPIValue.GetState() == FKPIValue::Bad)
 		{
-			if (EditorPerformanceSettings)
+			// Turn into a warning state if the severity warrants it
+			if (KPIValue.Severity == FKPIValue::ESeverity::Major)
 			{
-				if (EditorPerformanceSettings->NotifyList.Find(KPIValue.Path) != INDEX_NONE)
+				EditorPerformanceState = EEditorPerformanceState::Warnings;
+			}
+			else if (KPIValue.Severity == FKPIValue::ESeverity::Critical)
+			{
+				EditorPerformanceState = EEditorPerformanceState::Critical;
+			}
+
+			if (EditorPerformanceSettings && EditorPerformanceSettings->NotifyList.Find(KPIValue.Path) != INDEX_NONE)
+			{
+				// Turn into a warning state if the user wants to be notified
+				EditorPerformanceState = FMath::Max(EEditorPerformanceState::Warnings, EditorPerformanceState);
+
+				const double* LastShownTime = NotificationLastShownTimes.Find(KPIValue.Path);
+				const bool bWithinCooldown = LastShownTime && (FPlatformTime::Seconds() - *LastShownTime < (double)GKPINotificationCooldownSeconds);
+
+				if (AcknowledgedNotifications.Find(KPIValue.Path) == INDEX_NONE && CurrentNotificationName.IsNone() && !bWithinCooldown)
 				{
-					// Turn into a warning state if the user wants to be notified	
-					EditorPerformanceState = EEditorPerformanceState::Warnings;
+					NotificationTitle = KPIValue.DisplayName;
 
-					if (AcknowledgedNotifications.Find(KPIValue.Path) == INDEX_NONE && CurrentNotificationName.IsNone())
+					FKPIHint Hint;
+					if (EditorPerfModule.GetKPIRegistry().GetKPIHint(KPIValue.Id, Hint))
 					{
-						NotificationTitle = KPIValue.DisplayName;
-
-						FKPIHint Hint;
-						if (EditorPerfModule.GetKPIRegistry().GetKPIHint(KPIValue.Id, Hint))
-						{
-							CurrentNotificationMessage = Hint.Message;
-						}
-						else
-						{
-							CurrentNotificationMessage = FText::FromString(*FString::Printf(TEXT("%s - %s was %s but should be %s %s"),
-								*KPIValue.Category.ToString(),
-								*KPIValue.Name.ToString(),
-								*FKPIValue::GetValueAsString(KPIValue.CurrentValue, KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter),
-								*FKPIValue::GetComparisonAsPrettyString(KPIValue.Compare),
-								*FKPIValue::GetValueAsString(KPIValue.ThresholdValue.GetValue(), KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter)));
-						}
-
-						CurrentNotificationName = KPIValue.Path;
+						CurrentNotificationMessage = Hint.Message;
 					}
+					else
+					{
+						CurrentNotificationMessage = FText::FromString(*FString::Printf(TEXT("%s - %s was %s but should be %s %s"),
+							*KPIValue.Category.ToString(),
+							*KPIValue.Name.ToString(),
+							*FKPIValue::GetValueAsString(KPIValue.CurrentValue, KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter),
+							*FKPIValue::GetComparisonAsPrettyString(KPIValue.Compare),
+							*FKPIValue::GetValueAsString(KPIValue.ThresholdValue.GetValue(), KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter)));
+					}
+
+					CurrentNotificationName = KPIValue.Path;
 				}
 			}
 
@@ -180,10 +193,70 @@ void SEditorPerformanceStatusBarWidget::UpdateState()
 
 	if (WarningCount > 0)
 	{
-		EditorPerformanceStateMessage = LOCTEXT("ToolTipWarning", "Warning. View report for details.");
+		EditorPerformanceStateMessage = LOCTEXT("ToolTipWarning", "Editor Diagnostics: Warning. View report for details.");
 	}
 
-	if (CurrentNotificationName.IsNone() == false && EditorPerformanceSettings && EditorPerformanceSettings->bEnableNotifications)
+	// Check TEDS diagnostic columns - these override the KPI-derived state if more severe
+	if (EditorPerformanceState < EEditorPerformanceState::Critical)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		const UTedsEditorPerformanceFactory* Factory = DataStorage ? DataStorage->FindFactory<UTedsEditorPerformanceFactory>() : nullptr;
+		if (Factory)
+		{
+			FText DiagnosticMessage;
+			bool bOverrideMessage = false;
+
+			DataStorage->RunQuery(Factory->GetDiagnosticCriticalQueryHandle(), CreateDirectQueryCallbackBinding(
+				[this, &bOverrideMessage, &DiagnosticMessage](IDirectQueryContext& Context, const FEditorPerformanceCriticalColumn& ErrorColumn)
+				{
+					if (DiagnosticMessage.IsEmpty())
+					{
+						EditorPerformanceState = EEditorPerformanceState::Critical;
+						DiagnosticMessage = FText::Format(LOCTEXT("EditorErrorColumnMessage", "{0}: {1}"),
+							FText::FromString(FName::NameToDisplayString(ErrorColumn.Instigator.ToString(), false)), ErrorColumn.Message);
+						bOverrideMessage = true;
+					}
+					else if (bOverrideMessage)
+					{
+						bOverrideMessage = false; // Keep the generic message as there are multiple issues
+					}
+				}));
+
+			// Only check for warnings if we do not have critical performance issues
+			if (EditorPerformanceState < EEditorPerformanceState::Warnings)
+			{
+				DataStorage->RunQuery(Factory->GetDiagnosticWarningQueryHandle(), CreateDirectQueryCallbackBinding(
+					[this, &bOverrideMessage, &DiagnosticMessage](IDirectQueryContext& Context, const FEditorPerformanceWarningColumn& WarningColumn)
+					{
+						if (DiagnosticMessage.IsEmpty())
+						{
+							EditorPerformanceState = EEditorPerformanceState::Warnings;
+							DiagnosticMessage = FText::Format(LOCTEXT("EditorWarningColumnMessage", "{0}: {1}"),
+								FText::FromString(FName::NameToDisplayString(WarningColumn.Instigator.ToString(), false)), WarningColumn.Message);
+							bOverrideMessage = true;
+						}
+						else if (bOverrideMessage)
+						{
+							bOverrideMessage = false; // Keep the generic message as there are multiple issues
+						}
+					}));
+			}
+
+			// We only override the message if we have one issue
+			if (bOverrideMessage)
+			{
+				EditorPerformanceStateMessage = DiagnosticMessage;
+			}
+		}
+	}
+
+	// Only show a notification if this widget is part of a window
+	const bool bIsWidgetHostedInAWindow = FSlateApplication::Get().FindWidgetWindow(SharedThis(this)).IsValid();
+
+	if (CurrentNotificationName.IsNone() == false && EditorPerformanceSettings && EditorPerformanceSettings->bEnableNotifications && bIsWidgetHostedInAWindow)
 	{	
 		if (NotificationItem.IsValid() == false || NotificationItem->GetCompletionState() == SNotificationItem::CS_None)
 		{
@@ -262,6 +335,7 @@ void SEditorPerformanceStatusBarWidget::UpdateState()
 			{
 				AcknowledgeNotificationPromise.SetValue(NotificationItem);
 				NotificationItem->SetCompletionState(SNotificationItem::CS_Fail);
+				NotificationLastShownTimes.Add(CurrentNotificationName, FPlatformTime::Seconds());
 			}
 		}
 	}
@@ -270,6 +344,11 @@ void SEditorPerformanceStatusBarWidget::UpdateState()
 	{
 		NotificationItem->SetCompletionState(SNotificationItem::CS_None);
 		NotificationItem->ExpireAndFadeout();
+	}
+
+	if (StatusBarButton)
+	{
+		StatusBarButton->SetButtonStyle(GetButtonStyle());
 	}
 }
 
@@ -287,6 +366,10 @@ const FSlateBrush* SEditorPerformanceStatusBarWidget::GetStatusIcon() const
 		{
 			return FAppStyle::Get().GetBrush("EditorDiagnostics.StatusBar.BadgeBG");
 		}
+		case EEditorPerformanceState::Critical:
+		{
+			return FAppStyle::Get().GetBrush("Icons.Alert.Solid");
+		}
 	}
 }
 
@@ -296,6 +379,7 @@ const FSlateBrush* SEditorPerformanceStatusBarWidget::GetStatusBadgeIcon() const
 	{
 		default:
 		case EEditorPerformanceState::Good:
+		case EEditorPerformanceState::Critical:
 		{
 			return FAppStyle::Get().GetBrush("NoBrush");
 		}
@@ -309,7 +393,25 @@ const FSlateBrush* SEditorPerformanceStatusBarWidget::GetStatusBadgeIcon() const
 
 FText SEditorPerformanceStatusBarWidget::GetStatusToolTipText() const
 {
-	return FText::Format(LOCTEXT("ToolTipFormat", "Editor Diagnostics: {0}"), EditorPerformanceStateMessage);
+	return EditorPerformanceStateMessage;
+}
+
+const FButtonStyle* SEditorPerformanceStatusBarWidget::GetButtonStyle() const
+{
+	switch (EditorPerformanceState)
+	{
+		default:
+		case EEditorPerformanceState::Good:
+		case EEditorPerformanceState::Warnings:
+		{
+			return &FAppStyle::Get().GetWidgetStyle<FButtonStyle>("EditorDiagnostics.StatusBarButton");
+		}
+
+		case EEditorPerformanceState::Critical:
+		{
+			return &FAppStyle::Get().GetWidgetStyle<FButtonStyle>("EditorDiagnostics.StatusBarButtonAlert");
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

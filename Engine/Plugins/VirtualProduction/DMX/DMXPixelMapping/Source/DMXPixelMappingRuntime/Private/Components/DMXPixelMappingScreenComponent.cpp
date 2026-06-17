@@ -226,7 +226,7 @@ void UDEPRECATED_DMXPixelMappingScreenComponent::SendDMX()
 
 	if (LocalUniverse < 0)
 	{
-		UE_LOG(LogDMXPixelMappingRuntime, Warning, TEXT("LocalUniverse < 0"));
+		UE_LOGF(LogDMXPixelMappingRuntime, Warning, "LocalUniverse < 0");
 		return;
 	}
 

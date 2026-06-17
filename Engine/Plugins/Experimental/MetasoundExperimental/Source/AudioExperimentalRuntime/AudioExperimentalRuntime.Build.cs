@@ -15,6 +15,7 @@ public class AudioExperimentalRuntime : ModuleRules
 			new string[]
 			{
 				"Core",
+				"AudioChannelAgnosticCore"
 			}
 		);
 		

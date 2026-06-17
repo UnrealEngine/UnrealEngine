@@ -9,7 +9,7 @@
 #define UE_API CONTROLRIG_API
 
 /** Two args and a result of Transform type */
-USTRUCT(meta=(Abstract, NodeColor = "0.1 0.7 0.1"))
+USTRUCT(meta=(Abstract, NodeColor = "0.1 0.7 0.1", Deprecated="5.8.0"))
 struct FRigUnit_BinaryTransformOp : public FRigUnit
 {
 	GENERATED_BODY()

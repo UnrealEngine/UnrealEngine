@@ -74,11 +74,11 @@ public:
 	TObjectPtr<UObject> SourceAsset;
 
 	/** When looking for an attached parent component only accept this type of component. */
-	UPROPERTY(EditAnywhere, Category = "SocketReader", meta = (EditConditionHides, EditCondition = "SourceMode == ENDISocketReaderSourceMode::Default || SourceMode == ENDISocketReaderSourceMode::AttachedParentOnly", AllowedClasses="/Script/Engine.SceneComponent"))
+	UPROPERTY(EditAnywhere, Category = "SocketReader", meta = (EditConditionHides, EditCondition = "SourceMode == ENDISocketReaderSourceMode::Default || SourceMode == ENDISocketReaderSourceMode::AttachedParentOnly", AllowedClasses="/Script/Engine.SceneComponent,/EntityFramework/_Verse/VNI/Entity.component"))
 	TObjectPtr<UClass> AttachComponentClass;
 
 	/** When looking for an attached parent component it must have this tag to be considered. */
-	UPROPERTY(EditAnywhere, Category = "SocketReader", meta = (EditConditionHides, EditCondition = "SourceMode == ENDISocketReaderSourceMode::Default || SourceMode == ENDISocketReaderSourceMode::AttachedParentOnly", AllowedClasses = "/Script/Engine.SceneComponent"))
+	UPROPERTY(EditAnywhere, Category = "SocketReader", meta = (EditConditionHides, EditCondition = "SourceMode == ENDISocketReaderSourceMode::Default || SourceMode == ENDISocketReaderSourceMode::AttachedParentOnly"))
 	FName AttachComponentTag;
 
 	/**

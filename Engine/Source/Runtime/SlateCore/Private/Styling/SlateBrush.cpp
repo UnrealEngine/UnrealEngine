@@ -136,14 +136,14 @@ FSlateBrush::FSlateBrush( ESlateBrushDrawType::Type InDrawType,
 
 const FString FSlateBrush::UTextureIdentifier()
 {
-	return FString(TEXT("texture:/"));
+	return FString("texture:/");
 }
 
 const FSlateResourceHandle& FSlateBrush::GetRenderingResource() const
 {
 	if (ImageType == ESlateBrushImageType::Vector)
 	{
-		UE_LOG(LogSlate, Warning, TEXT("FSlateBrush::GetRenderingResource should be called with a size and scale for vector brushes"));
+		UE_LOGF(LogSlate, Warning, "FSlateBrush::GetRenderingResource should be called with a size and scale for vector brushes");
 	}
 	
 	UpdateRenderingResource(GetImageSize(), 1.0f);

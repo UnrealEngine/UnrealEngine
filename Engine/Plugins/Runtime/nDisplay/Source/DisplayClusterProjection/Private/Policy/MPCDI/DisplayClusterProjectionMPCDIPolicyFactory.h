@@ -3,18 +3,19 @@
 #pragma once
 
 #include "Render/Projection/IDisplayClusterProjectionPolicyFactory.h"
-#include "Policy/DisplayClusterProjectionPolicyBase.h"
-
+#include "Policy/DisplayClusterProjectionPolicyFactoryBase.h"
 
 /**
- * Implements projection policy factory for the 'mpcdi' policy
+ * Factory for the 'mpcdi' and 'mesh' projection policies.
+ * 'mpcdi' loads warp and blend data from an MPCDI calibration file;
+ * 'mesh' drives warp from a UE mesh component instead.
  */
 class FDisplayClusterProjectionMPCDIPolicyFactory
 	: public IDisplayClusterProjectionPolicyFactory
+	, protected FDisplayClusterProjectionPolicyFactoryBase
 {
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterProjectionPolicyFactory
-	//////////////////////////////////////////////////////////////////////////////////////////////
+	//~ Begin IDisplayClusterProjectionPolicyFactory
 	virtual TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> Create(const FString& ProjectionPolicyId, const FDisplayClusterConfigurationProjection* InConfigurationProjectionPolicy) override;
+	//~ End IDisplayClusterProjectionPolicyFactory
 };

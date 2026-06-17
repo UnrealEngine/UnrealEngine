@@ -41,12 +41,12 @@ void PreloadWorkingColorSpace()
 		}
 		else
 		{
-			UE_LOG(LogCore, Warning, TEXT("Working color space in config is missing chromaticities, falling back to sRGB."));
+			UE_LOGF(LogCore, Warning, "Working color space in config is missing chromaticities, falling back to sRGB.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogCore, Display, TEXT("Working color space in config is not available, falling back to sRGB."));
+		UE_LOGF(LogCore, Display, "Working color space in config is not available, falling back to sRGB.");
 	}
 
 	bIsWorkingColorSpaceReadyForUse = true;
@@ -74,6 +74,20 @@ const FColorSpace& FColorSpace::GetSRGB()
 	static const FColorSpace ColorSpaceSRGB = FColorSpace(EColorSpace::sRGB);
 
 	return ColorSpaceSRGB;
+}
+
+const FColorSpace& FColorSpace::GetRec2020()
+{
+	static const FColorSpace ColorSpaceRec2020 = FColorSpace(EColorSpace::Rec2020);
+
+	return ColorSpaceRec2020;
+}
+
+const FColorSpace& FColorSpace::GetP3D65()
+{
+	static const FColorSpace ColorSpaceP3D65 = FColorSpace(EColorSpace::P3D65);
+
+	return ColorSpaceP3D65;
 }
 
 static bool IsSRGBChromaticities(const TStaticArray<FVector2d, 4>& Chromaticities, double Tolerance = 1.e-7)

@@ -5,64 +5,29 @@
 #include "../ColorSpace.ush"
 
 float4 ViewRect;
-
-RWTexture2D<float4> SceneColorOut;
-Texture2D<uint> VariableRateShadingTextureIn;
 float DynamicResolutionScale;
 
-uint SampleVariableRateShadingTexture(float2 UV)
-{
-	uint2 VRSDimension;
-	VariableRateShadingTextureIn.GetDimensions(VRSDimension.x, VRSDimension.y);
-
-	int2 VRSIndex = UV * VRSDimension;
-
-#if COMPUTE_SHADER
-	return VariableRateShadingTextureIn[VRSIndex].r;
+RWTexture2D<float4> SceneColorOut;
+#if FRAGMENT_DENSITY_MAP
+	Texture2D<float2> VariableRateShadingTextureIn;
 #else
-	return VariableRateShadingTextureIn.Load(int3(VRSIndex,0)).r;
+	Texture2D<uint> VariableRateShadingTextureIn;
 #endif
-}
-
-float4 PreviewVariableRateShadingTexture_Impl(float2 UV)
-{
-	uint VRSValue = SampleVariableRateShadingTexture(UV) & (15U);
-	return VisualizeShadingRate(VRSValue);
-}
 
 void PreviewVariableRateShadingTexturePS(
 	noperspective float4 UVAndScreenPos : TEXCOORD0,
 	out float4 OutColor : SV_Target0)
 {
-	// The vertex shader has already scaled this by the DynamicResolutionScale,
-	// so we don't have to do this in the Pixel Shader as we do in the CS.
-	float2 UVLookup = UVAndScreenPos.xy;
+	uint2 VRSDimension;
+	VariableRateShadingTextureIn.GetDimensions(VRSDimension.x, VRSDimension.y);
 
-	OutColor = PreviewVariableRateShadingTexture_Impl(UVLookup);
-}
+	int2 VRSIndex = UVAndScreenPos.xy * VRSDimension;
 
-#if COMPUTE_SHADER
-
-[numthreads(THREADGROUP_SIZEX, THREADGROUP_SIZEY, 1)]
-void PreviewVariableRateShadingTextureCS(uint3 DispatchThreadId : SV_DispatchThreadID)
-{
-	uint2 PhysicalDimension;
-	SceneColorOut.GetDimensions(PhysicalDimension.x, PhysicalDimension.y);
-
-	uint2 OutputCoord = DispatchThreadId.xy + ViewRect.xy;
-	if(OutputCoord.x >= PhysicalDimension.x || OutputCoord.y >= PhysicalDimension.y)
-	{
-		return;
-	}
-
-	float2 UV = (ViewRect.xy + DispatchThreadId.xy) * DynamicResolutionScale / float2(PhysicalDimension);
-	
-	float4 FilterColor = PreviewVariableRateShadingTexture_Impl(UV);
-
-	if (all (FilterColor != float4(0, 0, 0, 0)))
-	{
-		SceneColorOut[OutputCoord] = FilterColor;
-	}
-}
-
+#if FRAGMENT_DENSITY_MAP
+	float2 FragmentDensity = VariableRateShadingTextureIn.Load(int3(VRSIndex,0)).rg;
+	OutColor = VisualizeFragmentDensity(FragmentDensity);
+#else
+	uint ShadingRate = VariableRateShadingTextureIn.Load(int3(VRSIndex,0)).r & (15U);
+	OutColor = VisualizeShadingRate(ShadingRate);
 #endif
+}

@@ -50,7 +50,23 @@ class FDisplayClusterViewportProxy
 	, public TSharedFromThis<FDisplayClusterViewportProxy, ESPMode::ThreadSafe>
 {
 public:
-	FDisplayClusterViewportProxy(const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration, const FString& InViewportId, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy);
+	/**
+	* Creates a viewport proxy instance.
+	* 
+	* @param InConfiguration    Viewport configuration object (thread-safe).
+	* @param InViewportBaseId   The base viewport identifier (before ICVFX unique naming).
+	* @param InViewportFlags    Usage type of the viewport (e.g. InCamera, Chromakey, LightCard).
+	* @param InViewportId       A viewport name string unique within the cluster.
+	* @param InProjectionPolicy Projection policy assigned to the viewport
+	*                           (defines how the scene is projected/rendered).
+	*/
+	FDisplayClusterViewportProxy(
+		const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration,
+		const FString& InViewportBaseId,
+		const EDisplayClusterViewportFlags InViewportFlags,
+		const FString& InViewportId,
+		const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy);
+
 	virtual ~FDisplayClusterViewportProxy();
 
 public:
@@ -65,9 +81,29 @@ public:
 		return AsShared();
 	}
 
+	virtual TSharedRef<IDisplayClusterViewportProxy, ESPMode::ThreadSafe> ToSharedRef() override
+	{
+		return AsShared();
+	}
+
+	virtual TSharedRef<const IDisplayClusterViewportProxy, ESPMode::ThreadSafe> ToSharedRef() const override
+	{
+		return AsShared();
+	}
+
 	virtual const IDisplayClusterViewportConfigurationProxy& GetConfigurationProxy() const override
 	{
 		return *ConfigurationProxy;
+	}
+
+	virtual EDisplayClusterViewportFlags GetViewportFlags() const override
+	{
+		return ViewportFlags;
+	}
+
+	virtual FString GetBaseId() const override
+	{
+		return ViewportBaseId;
 	}
 
 	virtual FString GetId() const override
@@ -112,6 +148,18 @@ public:
 		return Contexts;
 	}
 
+	virtual const FDisplayClusterViewportFrameData& GetFrameData_RenderThread() const override
+	{
+		check(IsInRenderingThread());
+		return CurrentFrameData;
+	}
+
+	virtual const FDisplayClusterViewportFrameData& GetPrevFrameData_RenderThread() const override
+	{
+		check(IsInRenderingThread());
+		return PreviousFrameData;
+	}
+
 	virtual void SetRenderSettings_RenderThread(const FDisplayClusterViewport_RenderSettings& InRenderSettings) const override
 	{
 		check(IsInRenderingThread());
@@ -130,6 +178,10 @@ public:
 	//  Return viewport scene proxy resources by type
 	virtual bool GetResources_RenderThread(const EDisplayClusterViewportResourceType InResourceType, TArray<FRHITexture*>& OutResources) const override;
 	virtual bool GetResourcesWithRects_RenderThread(const EDisplayClusterViewportResourceType InResourceType, TArray<FRHITexture*>& OutResources, TArray<FIntRect>& OutRects) const override;
+
+	// Per-frame resource overrides; shadow the normal resource-fetch path and are cleared each frame.
+	virtual bool SetResourcesOverride_RenderThread(const EDisplayClusterViewportResourceType InResourceType, const TArray<FRHITexture*>& InResources, const TArray<FIntRect>* InOptRects = nullptr) const override;
+	virtual bool GetResourcesOverride_RenderThread(const EDisplayClusterViewportResourceType InResourceType, TArray<FRHITexture*>& OutResources, TArray<FIntRect>* OutOptRects = nullptr) const override;
 
 	// Resolve resource contexts
 	virtual bool ResolveResources_RenderThread(FRHICommandListImmediate& RHICmdList, const EDisplayClusterViewportResourceType InputResourceType, const EDisplayClusterViewportResourceType OutputResourceType, const int32 InContextNum = INDEX_NONE) const override;
@@ -251,25 +303,25 @@ public:
 	 */
 	void PostResolveViewport_RenderThread(FRHICommandListImmediate& RHICmdList) const;
 
-	/** Release all textures. */
-	void ReleaseTextures_RenderThread();
+	/** Release all resources on the rendering thread. */
+	void ReleaseAllResources_RenderThread();
 
 	inline bool FindContext_RenderThread(const int32 ViewIndex, uint32* OutContextNum)
 	{
 		check(IsInRenderingThread());
 
-		for (int32 ContextNum = 0; ContextNum < Contexts.Num(); ContextNum++)
+		for (const FDisplayClusterViewport_Context& ContextIt : Contexts)
 		{
-			if (ViewIndex == Contexts[ContextNum].StereoViewIndex)
+			if (ViewIndex == ContextIt.StereoViewIndex)
 			{
 				if (OutContextNum != nullptr)
 				{
-					*OutContextNum = ContextNum;
+					*OutContextNum = ContextIt.ContextNum;
 				}
 
 				return true;
 			}
-		}
+		}		
 
 		return false;
 	}
@@ -328,11 +380,22 @@ private:
 	/** Return true if postprocess is disbled for this viewport. */
 	bool IsPostProcessDisabled() const;
 
+	/** Returns the render thread data for the given context, preferring captured data over current frame data. */
+	const FDisplayClusterViewport_Context::FRenderThreadData& GetEffectiveRenderThreadData(const int32 InContextNum) const;
+
 public:
 	// Configuration for proxy
 	const TSharedRef<FDisplayClusterViewportConfigurationProxy, ESPMode::ThreadSafe> ConfigurationProxy;
 
-	/** Unique viewport name. */
+	// Base viewport identifier. 
+	// May not be unique across ICVFX viewports (multiple viewports can share the same base ID).
+	const FString ViewportBaseId;
+
+	// Usage type of the viewport (e.g. InCamera, Chromakey, LightCard).
+	const EDisplayClusterViewportFlags ViewportFlags;
+
+	// Final unique viewport identifier. 
+	// Guaranteed to be unique across the entire cluster (includes node ID and usage type if needed).
 	const FString ViewportId;
 
 	/** Cluster node name. */
@@ -359,12 +422,33 @@ protected:
 	// Projection policy instance that serves this viewport
 	TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> ProjectionPolicy;
 
-	// Viewport contexts (left/center/right eyes)
-	mutable TArray<FDisplayClusterViewport_Context> Contexts;
+	/** Frame data snapshot for the current frame (contexts, cached view info). */
+	FDisplayClusterViewportFrameData CurrentFrameData;
+
+	/** Legacy reference alias to the current frame's viewport contexts stored in CurrentFrameData.Contexts. */
+	TArray<FDisplayClusterViewport_Context>& Contexts;
+
+	/** Frame data snapshot from the previous frame; used for motion blur and temporal effects. */
+	FDisplayClusterViewportFrameData PreviousFrameData;
+
+	/** Per-context render-thread data (eye adaptation, etc.) captured in OnPostRenderViewFamily_RenderThread(). */
+	TMap<int32, FDisplayClusterViewport_Context::FRenderThreadData> CapturedRenderThreadData;
 
 	// Unified repository of viewport resources
 	FDisplayClusterViewportResources Resources;
 
 	// Used ViewStates
 	TArray<TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>> ViewStates;
+
+private:
+	/** A raw RHI texture paired with the subrect it occupies within that texture. */
+	struct FResourceWithRect
+	{
+		FRHITexture* Texture = nullptr;
+		FIntRect     Rect;
+	};
+
+	/** Per-frame external resource overrides set via SetResourcesOverride_RenderThread().
+	 *  Entries shadow the normal resource-fetch path for the current frame only and are cleared at the start of the next frame. */
+	mutable TMap<EDisplayClusterViewportResourceType, TArray<FResourceWithRect>> TransientRHIOverrides;
 };

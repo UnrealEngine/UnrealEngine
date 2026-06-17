@@ -25,6 +25,11 @@ public:
 		return PrimIDValue == OtherId.PrimIDValue;
 	}
 
+	inline bool operator!=(FPrimitiveComponentId OtherId) const
+	{
+		return PrimIDValue != OtherId.PrimIDValue;
+	}
+
 	friend uint32 GetTypeHash(FPrimitiveComponentId Id)
 	{
 		return GetTypeHash(Id.PrimIDValue);

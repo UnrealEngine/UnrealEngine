@@ -40,6 +40,8 @@ public:
 
 	virtual ~FPlaylistReaderMPEGAudio();
 
+	EMediaFormatType GetMediaFormatType() const override
+	{ return EMediaFormatType::MPEGAudio; }
 	void Close() override;
 	void HandleOnce() override;
 

@@ -6,6 +6,7 @@
 #include "DrawDebugHelpers.h"
 #include "GameFramework/Pawn.h"
 #include "NiagaraComponent.h"
+#include "NiagaraConstants.h"
 #include "NiagaraCullProxyComponent.h"
 #include "NiagaraDataSetDebugAccessor.h"
 #include "NiagaraDataSetReadback.h"
@@ -15,6 +16,7 @@
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraMeshRendererProperties.h"
 #include "NiagaraScript.h"
+#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSystem.h"
@@ -137,6 +139,7 @@ namespace NiagaraDebugLocal
 		MakeTuple(TEXT("OverviewMode="), TEXT("Change the mode of the debug overivew"), [](FString Arg) {Settings.OverviewMode = (ENiagaraDebugHUDOverviewMode)FCString::Atoi(*Arg); }),
 
 		MakeTuple(TEXT("OverviewLocation="), TEXT("Set the overview location"), [](FString Arg) { Settings.OverviewLocation = FVector2D(StringToVector2f(Arg, FVector2f(Settings.OverviewLocation))); }),
+		MakeTuple(TEXT("FiltersEnabled="), TEXT("Enable or disable the filters."), [](FString Arg) {Settings.bFiltersEnabled = FCString::Atoi(*Arg) != 0; }),
 		MakeTuple(TEXT("SystemFilter="), TEXT("Set the system filter"), [](FString Arg) {Settings.SystemFilter = Arg; Settings.bSystemFilterEnabled = !Arg.IsEmpty(); }),
 		MakeTuple(TEXT("EmitterFilter="), TEXT("Set the emitter filter"), [](FString Arg) {Settings.EmitterFilter = Arg; Settings.bEmitterFilterEnabled = !Arg.IsEmpty(); GCachedSystemVariables.Empty(); }),
 		MakeTuple(TEXT("ActorFilter="), TEXT("Set the actor filter"), [](FString Arg) {Settings.ActorFilter = Arg; Settings.bActorFilterEnabled = !Arg.IsEmpty(); }),
@@ -145,6 +148,7 @@ namespace NiagaraDebugLocal
 		MakeTuple(TEXT("SystemTextFont="), TEXT("Set the system display text font to use"), [](FString Arg) { Settings.SystemTextOptions.Font = StringToFont(Arg); }),
 		MakeTuple(TEXT("ParticleTextFont="), TEXT("Set the particle display text font to use"), [](FString Arg) { Settings.ParticleTextOptions.Font = StringToFont(Arg); }),
 
+		MakeTuple(TEXT("ShowRegisteredComponents="), TEXT("Should we show registered components in the overview."), [](FString Arg) {Settings.bShowRegisteredComponents = FCString::Atoi(*Arg) != 0; }),
 		MakeTuple(TEXT("ShowGlobalBudgetInfo="), TEXT("Shows global budget information"), [](FString Arg) {Settings.bShowGlobalBudgetInfo = FCString::Atoi(*Arg) != 0; }),
 
 		MakeTuple(TEXT("PerfGraphMode="), TEXT("Change the mode of the perf graph"), [](FString Arg) {Settings.PerfGraphMode = (ENiagaraDebugHUDPerfGraphMode)FCString::Atoi(*Arg); }),
@@ -205,10 +209,10 @@ namespace NiagaraDebugLocal
 			{
 				if ( Args.Num() == 0 )
 				{
-					UE_LOG(LogNiagara, Log, TEXT("fx.Niagara.Debug.Hud - CommandList"));
+					UE_LOGF(LogNiagara, Log, "fx.Niagara.Debug.Hud - CommandList");
 					for ( const auto& Command : GDebugConsoleCommands )
 					{
-						UE_LOG(LogNiagara, Log, TEXT(" \"%s\" %s"), Command.Get<0>(), Command.Get<1>());
+						UE_LOGF(LogNiagara, Log, " \"%ls\" %ls", Command.Get<0>(), Command.Get<1>());
 					}
 					return;
 				}
@@ -228,7 +232,7 @@ namespace NiagaraDebugLocal
 
 					if ( !bFound )
 					{
-						UE_LOG(LogNiagara, Warning, TEXT("Command '%s' not found"), *Arg);
+						UE_LOGF(LogNiagara, Warning, "Command '%ls' not found", *Arg);
 					}
 				}
 			}
@@ -250,14 +254,14 @@ namespace NiagaraDebugLocal
 
 				if ( Args.Num() == 0 )
 				{
-					UE_LOG(LogNiagara, Log, TEXT("fx.Niagara.Debug.SpawnSystem <AssetPath>"));
+					UE_LOGF(LogNiagara, Log, "fx.Niagara.Debug.SpawnSystem <AssetPath>");
 					return;
 				}
 
 				UNiagaraSystem* NiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, *Args[0]);
 				if (NiagaraSystem == nullptr)
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Failed to load NiagaraSystem '%s'"), *Args[0]);
+					UE_LOGF(LogNiagara, Warning, "Failed to load NiagaraSystem '%ls'", *Args[0]);
 					return;
 				}
 
@@ -386,11 +390,11 @@ namespace NiagaraDebugLocal
 		}
 	}
 
-	void FindScriptVariablesByWildcard(UNiagaraScript* NiagaraScript, const TArray<FNiagaraDebugHUDVariable>& DebugVariables, FCachedVariables* CachedVariables, EParameterStoreLocation StoreLocation, int32 EmitterIndex = INDEX_NONE, ENiagaraSimTarget SimTarget = ENiagaraSimTarget::CPUSim)
+	void FindScriptVariablesByWildcard(UNiagaraScript* NiagaraScript, const FNiagaraScriptRuntimeData* ScriptRuntimeData, const TArray<FNiagaraDebugHUDVariable>& DebugVariables, FCachedVariables* CachedVariables, EParameterStoreLocation StoreLocation, int32 EmitterIndex = INDEX_NONE, ENiagaraSimTarget SimTarget = ENiagaraSimTarget::CPUSim)
 	{
-		if (NiagaraScript)
+		if (NiagaraScript && ScriptRuntimeData)
 		{
-			FindParameterStoreVariablesByWildcard(NiagaraScript->GetExecutionReadyParameterStore(SimTarget), DebugVariables, CachedVariables, StoreLocation, EmitterIndex, SimTarget);
+			FindParameterStoreVariablesByWildcard(ScriptRuntimeData->GetExecutionReadyParameterStore(), DebugVariables, CachedVariables, StoreLocation, EmitterIndex, SimTarget);
 
 		#if WITH_EDITORONLY_DATA
 			FindVariablesByWildcard(
@@ -420,8 +424,10 @@ namespace NiagaraDebugLocal
 		);
 
 		FindParameterStoreVariablesByWildcard(&NiagaraSystem->GetExposedParameters(), DebugVariables, CachedVariables, EParameterStoreLocation::UserOverride);
-		FindScriptVariablesByWildcard(NiagaraSystem->GetSystemSpawnScript(), DebugVariables, CachedVariables, EParameterStoreLocation::SystemSpawn);
-		FindScriptVariablesByWildcard(NiagaraSystem->GetSystemUpdateScript(), DebugVariables, CachedVariables, EParameterStoreLocation::SystemUpdate);
+		FindScriptVariablesByWildcard(NiagaraSystem->GetSystemSpawnScript(), NiagaraSystem->GetScriptRuntimeData(nullptr, *NiagaraSystem->GetSystemSpawnScript()).Get(),
+			DebugVariables, CachedVariables, EParameterStoreLocation::SystemSpawn);
+		FindScriptVariablesByWildcard(NiagaraSystem->GetSystemUpdateScript(), NiagaraSystem->GetScriptRuntimeData(nullptr, *NiagaraSystem->GetSystemUpdateScript()).Get(),
+			DebugVariables, CachedVariables, EParameterStoreLocation::SystemUpdate);
 
 		int32 EmitterIndex = 0;
 		for (const FNiagaraEmitterHandle& EmitterHandle : NiagaraSystem->GetEmitterHandles())
@@ -429,8 +435,10 @@ namespace NiagaraDebugLocal
 			FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData();
 			if (EmitterData && EmitterHandle.GetIsEnabled())
 			{
-				FindScriptVariablesByWildcard(EmitterData->SpawnScriptProps.Script, DebugVariables, CachedVariables, EParameterStoreLocation::EmitterSpawn, EmitterIndex, EmitterData->SimTarget);
-				FindScriptVariablesByWildcard(EmitterData->UpdateScriptProps.Script, DebugVariables, CachedVariables, EParameterStoreLocation::EmitterUpdate, EmitterIndex, EmitterData->SimTarget);
+				FindScriptVariablesByWildcard(EmitterData->SpawnScriptProps.Script, NiagaraSystem->GetScriptRuntimeData(&EmitterHandle, *EmitterData->SpawnScriptProps.Script).Get(),
+					DebugVariables, CachedVariables, EParameterStoreLocation::EmitterSpawn, EmitterIndex, EmitterData->SimTarget);
+				FindScriptVariablesByWildcard(EmitterData->UpdateScriptProps.Script, NiagaraSystem->GetScriptRuntimeData(&EmitterHandle, *EmitterData->UpdateScriptProps.Script).Get(),
+					DebugVariables, CachedVariables, EParameterStoreLocation::EmitterUpdate, EmitterIndex, EmitterData->SimTarget);
 				FindParameterStoreVariablesByWildcard(&EmitterData->RendererBindings, DebugVariables, CachedVariables, EParameterStoreLocation::EmitterRenderBindings, EmitterIndex);
 			}
 			++EmitterIndex;
@@ -514,6 +522,20 @@ namespace NiagaraDebugLocal
 				const TConstArrayView<FNiagaraEmitterHandle> EmitterHandles = NiagaraSystem->GetEmitterHandles();
 				const TArray<TSharedRef<const FNiagaraEmitterCompiledData>>& AllStatefulEmittersCompiledData = NiagaraSystem->GetEmitterCompiledData();
 
+				TArray<FNiagaraDebugHUDVariable> LocalParticlesVariables;
+				LocalParticlesVariables.Reserve(Settings.ParticlesVariables.Num());
+				Algo::TransformIf(
+					Settings.ParticlesVariables,
+					LocalParticlesVariables,
+					[](const FNiagaraDebugHUDVariable& Variable) { return Variable.bEnabled; },
+					[](const FNiagaraDebugHUDVariable& Variable)
+					{
+						FNiagaraDebugHUDVariable NewVariable = Variable;
+						NewVariable.Name.RemoveFromStart(FNiagaraConstants::ParticleAttributeNamespaceString);
+						return NewVariable;
+					}
+				);				
+
 				CachedVariables->ParticleVariables.AddDefaulted(EmitterHandles.Num());
 				CachedVariables->ParticlePositionAccessors.AddDefaulted(EmitterHandles.Num());
 				for (int32 iEmitter=0; iEmitter < EmitterHandles.Num(); ++iEmitter)
@@ -548,7 +570,7 @@ namespace NiagaraDebugLocal
 
 					FindVariablesByWildcard(
 						EmitterCompiledData->Variables,
-						Settings.ParticlesVariables,
+						LocalParticlesVariables,
 						[&](const FNiagaraVariable& Variable) { CachedVariables->ParticleVariables[iEmitter].AddDefaulted_GetRef().Init(*EmitterCompiledData, Variable.GetName()); }
 					);
 
@@ -670,7 +692,7 @@ namespace NiagaraDebugLocal
 		FCanvas* DrawCanvas = Canvas->Canvas;
 		if (SceneView && DrawCanvas)
 		{
-			const FMatrix& ViewMatrix = SceneView->ViewMatrices.GetViewMatrix();
+			const FMatrix& ViewMatrix = SceneView->ViewMatrices.GetWorldToView();
 			const float AxisLength = 50.0f;
 			const float BoxSize = 10.0f;
 			const FVector XAxis(ViewMatrix.TransformVector(Rotation.RotateVector(FVector(1.0f, 0.0f, 0.0f))));
@@ -809,7 +831,7 @@ namespace NiagaraDebugLocal
 							RenderProperties->GetUsedMaterials(&EmitterInstance.Get(), UsedMaterials);
 							for (UMaterialInterface* Material : UsedMaterials)
 							{
-								if (Material && !IsTranslucentBlendMode(*Material))
+								if (Material && (!IsTranslucentBlendMode(*Material) || Material->GetCastDynamicShadowAsMasked()))
 								{
 									bSupportsThisFrameData = false;
 									break;
@@ -1079,8 +1101,8 @@ void FNiagaraDebugHud::GatherSystemInfo()
 	for (TObjectIterator<UFXSystemComponent> It; It; ++It)
 	{
 		UFXSystemComponent* FXComponent = *It;
-		UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(FXComponent);
-		UParticleSystemComponent* CascadeComponent = Cast<UParticleSystemComponent>(FXComponent);
+		UNiagaraComponent* NiagaraComponent = Settings.bIncludeNiagara ? Cast<UNiagaraComponent>(FXComponent) : nullptr;
+		UParticleSystemComponent* CascadeComponent = Settings.bIncludeCascade ? Cast<UParticleSystemComponent>(FXComponent) : nullptr;
 
 		FNiagaraSystemInstanceControllerPtr SystemInstanceController = NiagaraComponent ? NiagaraComponent->GetSystemInstanceController() : nullptr;
 		FNiagaraSystemInstance* SystemInstance = SystemInstanceController.IsValid() ? SystemInstanceController->GetSystemInstance_Unsafe() : nullptr;
@@ -1099,7 +1121,7 @@ void FNiagaraDebugHud::GatherSystemInfo()
 		}
 
 		const bool bIsActive = FXComponent->IsActive();
-		const bool bHasScalability = NiagaraComponent ? NiagaraComponent->IsRegisteredWithScalabilityManager() : CascadeComponent->bIsManagingSignificance;
+		const bool bHasScalability = NiagaraComponent ? NiagaraComponent->IsRegisteredWithScalabilityManager() : (CascadeComponent ? CascadeComponent->bIsManagingSignificance : false);
 		const bool bUsingCullProxy = NiagaraComponent ? NiagaraComponent->IsUsingCullProxy() : false;
 		const bool bIsCullProxy = FXComponent->IsA<UNiagaraCullProxyComponent>();
 
@@ -1142,7 +1164,7 @@ void FNiagaraDebugHud::GatherSystemInfo()
 				LongestSystemPrettyName = SystemDebugInfo.SystemPrettyName;
 			}
 		}
-		SystemDebugInfo.bPassesSystemFilter = !Settings.bSystemFilterEnabled || Settings.SystemFilter.IsEmpty() || SystemDebugInfo.SystemName.MatchesWildcard(Settings.SystemFilter);
+		SystemDebugInfo.bPassesSystemFilter = !(Settings.bFiltersEnabled && Settings.bSystemFilterEnabled) || Settings.SystemFilter.IsEmpty() || SystemDebugInfo.SystemName.MatchesWildcard(Settings.SystemFilter);
 		SystemDebugInfo.bShowInWorld = (Settings.SystemDebugVerbosity != ENiagaraDebugHudVerbosity::None) && SystemDebugInfo.bPassesSystemFilter;
 
 		const bool bCanShowInWorld = 
@@ -1155,14 +1177,14 @@ void FNiagaraDebugHud::GatherSystemInfo()
 			bool bIsMatch = true;
 
 			// Filter by actor
-			if ( Settings.bActorFilterEnabled && !Settings.ActorFilter.IsEmpty())
+			if (Settings.bFiltersEnabled && Settings.bActorFilterEnabled && !Settings.ActorFilter.IsEmpty())
 			{
 				AActor* Actor = FXComponent->GetOwner();
 				bIsMatch &= (Actor != nullptr) && Actor->GetActorNameOrLabel().MatchesWildcard(Settings.ActorFilter);
 			}
 
 			// Filter by component
-			if ( bIsMatch && Settings.bComponentFilterEnabled && !Settings.ComponentFilter.IsEmpty())
+			if ( bIsMatch && Settings.bFiltersEnabled && Settings.bComponentFilterEnabled && !Settings.ComponentFilter.IsEmpty())
 			{
 				bIsMatch &= FXComponent->GetName().MatchesWildcard(Settings.ComponentFilter);
 			}
@@ -1252,9 +1274,8 @@ void FNiagaraDebugHud::GatherSystemInfo()
 					ActiveParticles += EmitterInstance->GetNumParticles();
 				}
 			}
-			else 
+			else if (CascadeComponent)
 			{
-				check(CascadeComponent);				
 				for(FParticleEmitterInstance* Emitter : CascadeComponent->EmitterInstances)
 				{					
 					if(Emitter)
@@ -1338,6 +1359,11 @@ const FNiagaraDataSet* FNiagaraDebugHud::GetParticleDataSet(FNiagaraSystemInstan
 {
 	using namespace NiagaraDebugLocal;
 
+	if (EmitterInstance == nullptr || SystemInstance == nullptr)
+	{
+		return nullptr;
+	}
+
 	// For GPU context we need to readback and cache the data
 	if (EmitterInstance->GetSimTarget() == ENiagaraSimTarget::GPUComputeSim)
 	{
@@ -1353,6 +1379,12 @@ const FNiagaraDataSet* FNiagaraDebugHud::GetParticleDataSet(FNiagaraSystemInstan
 			GpuCachedData = &GpuEmitterData.Emplace(SystemInstance->GetId());
 			GpuCachedData->CurrentEmitterData.AddDefaulted(NumEmitters);
 			GpuCachedData->PendingEmitterData.AddDefaulted(NumEmitters);
+		}
+		else if (!GpuCachedData->PendingEmitterData.IsValidIndex(iEmitter))
+		{
+			// In case we didn't get the change notification make sure we update the arrays
+			GpuCachedData->CurrentEmitterData.SetNum(iEmitter + 1);
+			GpuCachedData->PendingEmitterData.SetNum(iEmitter + 1);
 		}
 		GpuCachedData->LastAccessedCycles = FPlatformTime::Cycles64();
 
@@ -1427,7 +1459,7 @@ void FNiagaraDebugHud::Draw(FNiagaraWorldManager* WorldManager, UCanvas* Canvas,
 	DeltaSeconds = float(CurrTime - LastDrawTime);
 
 	// We may want to use the HUD to pause / step but not actually display anything on screen
-	if (Settings.bHudRenderingEnabled)
+	if (Settings.bHudRenderingEnabled && Canvas && Canvas->Canvas)
 	{
 		// Draw in world components
 		DrawComponents(WorldManager, Canvas);
@@ -2423,7 +2455,7 @@ void FNiagaraDebugHud::DrawGpuComputeOverriew(class FNiagaraWorldManager* WorldM
 			UNiagaraEmitter* OwnerEmitter = EmitterIt.Key().Get();
 			if (OwnerEmitter == nullptr)
 			{
-				SystemIt.RemoveCurrent();
+				EmitterIt.RemoveCurrent();
 			}
 		}
 
@@ -2834,7 +2866,7 @@ void FNiagaraDebugHud::DrawValidation(class FNiagaraWorldManager* WorldManager, 
 
 			if (Settings.bValidationEnabled && Settings.bValidationLogErrors)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Validation Errors - %s"), ErrorString.ToString());
+				UE_LOGF(LogNiagara, Warning, "Validation Errors - %ls", ErrorString.ToString());
 			}
 		}
 	}

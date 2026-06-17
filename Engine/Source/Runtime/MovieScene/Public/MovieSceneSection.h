@@ -28,6 +28,7 @@
 #include "MovieSceneFrameMigration.h"
 #include "MovieSceneSequenceID.h"
 #include "MovieSceneSignedObject.h"
+#include "MovieSceneTrack.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
@@ -297,10 +298,18 @@ public:
 	}
 
 	/**
-	 * Expands this section's range to include the specified time
+	 * Expands this section's range to include the specified time if bAutoExpandToKeyframes is enabled for the track
 	 */
 	void ExpandToFrame(FFrameNumber InFrame)
 	{
+		UMovieSceneTrack* Track = GetTypedOuter<UMovieSceneTrack>();
+		check(Track != nullptr);
+
+		if (!Track->bAutoExpandToKeyframes)
+		{
+			return;
+		}
+
 		FFrameNumber StartOffset = HasStartFrame() ? FMath::Min(GetInclusiveStartFrame(), InFrame) - GetInclusiveStartFrame() : 0;
 
 		SetRange(TRange<FFrameNumber>::Hull(GetRange(), TRange<FFrameNumber>::Inclusive(InFrame, InFrame)));
@@ -317,17 +326,12 @@ public:
 	 */
 	virtual void SetRange(const TRange<FFrameNumber>& NewRange)
 	{
-		const bool bHasChanged = NewRange != SectionRange.Value; 
-		if (IsReadOnly() || !bHasChanged)
-		{
-			return;
-		}
-		
 		// Skip TryModify for objects that still need initialization (i.e. we're in the object's constructor), because modifying objects in their constructor can lead to non-deterministic cook issues.
 		bool bCanSetRange = true;
 		if (!HasAnyFlags(RF_NeedInitialization))
 		{
-			bCanSetRange = TryModify();
+			const bool bHasChanged = NewRange != SectionRange.Value; 
+			bCanSetRange = !IsReadOnly() && bHasChanged && TryModify();
 		}
 
 		const bool bInvariants = ensure(
@@ -598,6 +602,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")
 	bool IsLocked() const { return bIsLocked; }
 
+#if WITH_EDITOR
+	/** Whether evaluation of this section is disabled due to local muting/soloing (not serialized). Virtual so subclasses (e.g. transitions) can add additional disable conditions. */
+	MOVIESCENE_API virtual bool IsLocalEvalDisabled() const;
+	void SetLocalEvalDisabled(bool bInEvalDisabled) { bIsLocalEvalDisabled = bInEvalDisabled; }
+#endif
+
 	/** Gets the number of frames to prepare this section for evaluation before it actually starts. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	void SetPreRollFrames(int32 InPreRollFrames) { PreRollFrames = InPreRollFrames; }
@@ -787,11 +797,9 @@ public:
 	UPROPERTY(EditAnywhere, Category="Section")
 	FMovieSceneFrameRange SectionRange;
 
-#if WITH_EDITORONLY_DATA
 	/** The timecode at which this movie scene section is based (ie. when it was recorded) */
 	UPROPERTY(EditAnywhere, Category="Section")
 	FMovieSceneTimecodeSource TimecodeSource;
-#endif
 
 	/** Optional dynamic condition for whether this section evaluates at runtime. */
 	UPROPERTY(EditAnywhere, Category="Section")
@@ -827,6 +835,9 @@ private:
 	/** The color tint for this section */
 	UPROPERTY(EditAnywhere, Category = "Section")
 	FColor ColorTint;
+
+	/** Whether evaluation of this section is disabled due to local muting/soloing (transient, not serialized) */
+	bool bIsLocalEvalDisabled = false;
 #endif
 
 protected:

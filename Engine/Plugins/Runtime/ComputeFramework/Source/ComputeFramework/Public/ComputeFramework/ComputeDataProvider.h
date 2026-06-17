@@ -26,7 +26,25 @@ class UComputeDataProvider : public UObject
 
 public:
 	/** Set up the data provider from the given data interface and binding. */
-	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) {}
+	virtual void Initialize(UComputeDataInterface const* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) {}
+	virtual void Initialize(int32 InDataInterfaceIndex, UComputeDataInterface const* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+	{
+		Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
+	}
+
+
+	struct FInputOutputMask
+	{
+		uint64 InputMask = 0;
+		uint64 OutputMask = 0;
+	};
+
+	/**
+	 * Called only when the associated UComputeDataInterface::GetRequiresPerKernelInputOutputMasks() returns true.
+	 * Supplies the per-kernel breakdown of input/output bindings, which can be use by the proxy for bookkeeping 
+	 * data related to the currently dispatching kernel (looked up via FComputeContext::GraphKernelIndex). 
+	 */
+	virtual void InitializePerKernelInputOutputMasks(TMap<int32, FInputOutputMask>&& InPerKernelMasks) {}
 
 	/**
 	 * Get an associated render thread proxy object.
@@ -45,7 +63,7 @@ public:
 class FComputeDataProviderRenderProxy
 {
 public:
-	virtual ~FComputeDataProviderRenderProxy() {}
+	virtual ~FComputeDataProviderRenderProxy() = default;
 
 	/** 
 	 * Called on render thread to determine invocation count and dispatch thread counts per invocation. 

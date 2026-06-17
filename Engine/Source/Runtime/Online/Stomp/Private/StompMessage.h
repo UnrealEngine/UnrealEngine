@@ -17,8 +17,7 @@ class FStompMessage
 {
 public:
 
-	virtual ~FStompMessage()
-	{ }
+	virtual ~FStompMessage() = default;
 
 	virtual void Ack(const FStompHeader& Header=FStompHeader(), const FStompRequestCompleted& CompletionCallback = FStompRequestCompleted()) const override;
 	virtual void Nack(const FStompHeader& Header=FStompHeader(), const FStompRequestCompleted& CompletionCallback = FStompRequestCompleted()) const override;

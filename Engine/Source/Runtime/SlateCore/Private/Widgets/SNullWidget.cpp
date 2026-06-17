@@ -59,6 +59,13 @@ public:
 		// Nothing to arrange; Null Widgets do not have children.
 	}
 
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	virtual bool SupportsInvalidationRecursive(EInvalidationStrategy InInvalidationStrategy) const override
+	{
+		return true;
+	}
+#endif
+
 protected:
 	virtual FVector2D ComputeDesiredSize(float) const override final
 	{

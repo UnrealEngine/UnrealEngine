@@ -20,6 +20,7 @@ class FDisplayClusterViewportManager;
 class FDisplayClusterViewportManagerViewExtension;
 class FDisplayClusterViewportResource;
 class FDisplayClusterViewportLightCardManagerProxy;
+class FDisplayClusterAutoExposure;
 class IDisplayClusterProjectionPolicy;
 class FViewport;
 
@@ -86,8 +87,11 @@ public:
 	*/
 	bool ImplResolveFrameTargetToBackBuffer_RenderThread(FRDGBuilder& GraphBuilder, const uint32 InContextNum, const int32 DestArrayIndex, FRDGTextureRef DestTexture, FVector2f WindowSize) const;
 
-	/** Release all textures on render thread. */
-	void ReleaseTextures_RenderThread();
+	/** Release all resources on render thread.
+	*
+	* Note: This function has been renamed; its previous name was 'ReleaseTextures_RenderThread()'
+	*/
+	void ReleaseAllResources_RenderThread();
 
 	/** Custom cross-GPU implementation for mGPU. Applyed for viewports with bOverrideCrossGPUTransfer=true. */
 	void DoCrossGPUTransfers_RenderThread(FRHICommandListImmediate& RHICmdList) const;
@@ -159,6 +163,9 @@ public:
 
 	// LightCard manager proxy object.
 	const TSharedRef<FDisplayClusterViewportLightCardManagerProxy, ESPMode::ThreadSafe> LightCardManagerProxy;
+
+	// nDisplay multi-viewport AutoExposure feature.
+	const TSharedRef<FDisplayClusterAutoExposure> AutoExposure;
 
 private:
 	// Viewport proxies of the entire cluster.

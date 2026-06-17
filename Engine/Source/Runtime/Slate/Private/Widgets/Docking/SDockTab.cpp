@@ -51,9 +51,15 @@ FReply SDockTab::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerE
 		}
 		else if ( MouseEvent.GetEffectingButton() == EKeys::RightMouseButton )
 		{
-			// We clicked on the tab, so it should be active
-			ActivateInParent(ETabActivationCause::UserClickedOnTab);
-			// ... but let the tab well bring up the context menu or whatever it wants to do with the right click.
+			// Show context menu for this tab otherwise let tab well handle it
+			if (const TSharedPtr<SDockingTabStack> DockingTabStack = GetParentDockTabStack())
+			{
+				const FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
+				DockingTabStack->ShowContextMenu(SharedThis(this), WidgetPath);
+				return FReply::Handled();
+			}
+
+			// let the tab well bring up the context menu or whatever it wants to do with the right click.
 			return FReply::Unhandled();
 		}
 	}
@@ -389,6 +395,16 @@ TSharedPtr<SDockingArea> SDockTab::GetDockArea() const
 	return {};
 }
 
+bool SDockTab::IsInSidebar() const
+{
+	if (TSharedPtr<SDockingArea> DockingArea = GetDockArea())
+	{
+		return DockingArea->IsTabInSidebar(SharedThis(const_cast<SDockTab*>(this)));
+	}
+
+	return false;
+}
+
 TSharedPtr<SWindow> SDockTab::GetParentWindow() const
 {
 	TSharedPtr<SDockingArea> DockingAreaPtr = this->GetDockArea();
@@ -409,7 +425,7 @@ SDockTab::SDockTab()
 	, OnTabActivated()
 	, OnCanCloseTab()
 	, ContentAreaPadding( 2.f )
-	, bShouldAutosize(false)
+	, AutosizePolicy(EDockTabAutosizePolicy::None)
 	, TabColorScale(FLinearColor::Transparent)
 	, LastActivationTime(0.0)
 {
@@ -599,7 +615,8 @@ void SDockTab::Construct( const FArguments& InArgs )
 	this->OnExtendContextMenu = InArgs._OnExtendContextMenu;
 	this->TabLabel = InArgs._Label;
 	this->TabLabelSuffix = InArgs._LabelSuffix;
-	this->bShouldAutosize = InArgs._ShouldAutosize;
+	this->AutosizePolicy = (InArgs._ShouldAutosize && InArgs._AutosizePolicy == EDockTabAutosizePolicy::None)
+		? EDockTabAutosizePolicy::LayoutAxis : InArgs._AutosizePolicy; // Map old arg to new arg
 	this->TabColorScale = InArgs._TabColorScale;
 	this->IconColor = InArgs._IconColor;
 
@@ -801,7 +818,7 @@ void SDockTab::CheckTabAllowed()
 		{
 			if (!Manager->GetTabPermissionList()->PassesFilter(LayoutIdentifier.TabType))
 			{
-				UE_LOG(LogSlate, Verbose, TEXT("Closing tab because type does not pass filter: %s"), *LayoutIdentifier.TabType.ToString());
+				UE_LOGF(LogSlate, Verbose, "Closing tab because type does not pass filter: %ls", *LayoutIdentifier.TabType.ToString());
 				RequestCloseTab();
 			}
 		}
@@ -894,7 +911,7 @@ FSlateColor SDockTab::GetIconColor() const
 	}
 	else //  Dim to 30% if not active
 	{
-		return IconColor.Get().CopyWithNewOpacity(0.7);
+		return IconColor.Get().CopyWithNewOpacity(0.7f);
 	}
 
 }
@@ -982,15 +999,24 @@ void SDockTab::SetTabIcon( const TAttribute<const FSlateBrush*> InTabIcon )
 	TabIcon = InTabIcon;
 }
 
-
 bool SDockTab::ShouldAutosize() const
 {
-	return bShouldAutosize;
+	return AutosizePolicy != EDockTabAutosizePolicy::None;
 }
 
 void SDockTab::SetShouldAutosize(const bool bNewShouldAutosize)
 {
-	bShouldAutosize = bNewShouldAutosize;
+	AutosizePolicy = bNewShouldAutosize ? EDockTabAutosizePolicy::LayoutAxis : EDockTabAutosizePolicy::None;
+}
+
+EDockTabAutosizePolicy SDockTab::GetAutosizePolicy() const
+{
+	return AutosizePolicy;
+}
+
+void SDockTab::SetAutosizePolicy(const EDockTabAutosizePolicy InNewPolicy)
+{
+	AutosizePolicy = InNewPolicy;
 }
 
 FReply SDockTab::OnCloseButtonClicked()

@@ -47,6 +47,14 @@
 		{
 			"Name": "CaptureManagerApp",
 			"Enabled": true
+		},
+		{
+			"Name": "CaptureManagerCore",
+			"Enabled": true
+		},
+		{
+			"Name": "RTSPMedia",
+			"Enabled": true
 		}
 	]
 }

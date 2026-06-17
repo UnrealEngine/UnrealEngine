@@ -211,14 +211,23 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 	// If the output has a ShadingModel type, regular arithmetic nodes (weight/blend) needs to be handled differently
 	int32 OutputCode = INDEX_NONE;
 	bool bIsShadingModel = false;
-	if (FMaterialAttributeDefinitionMap::GetProperty(Compiler->GetMaterialAttribute()) == MP_ShadingModel)
+	const EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(Compiler->GetMaterialAttribute());
+	if (Property == MP_ShadingModel)
 	{
 		OutputCode = Compiler->ShadingModel(EMaterialShadingModel::MSM_DefaultLit);
 		bIsShadingModel = true;
 	}
 	else
 	{
-		OutputCode = Compiler->Constant(0);
+		// Ensure all MA properties have proper default values compiled
+		if (IsResultMaterialAttributes(OutputIndex) && Property != MP_MAX)
+		{
+			OutputCode = FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Compiler->GetMaterialAttribute());
+		}
+		else
+		{
+			OutputCode = Compiler->Constant(0);
+		}
 	}
 
 	for (int32 LayerIdx = 0; LayerIdx<Layers.Num(); LayerIdx++)
@@ -329,7 +338,7 @@ UMaterialExpression::ReferencedTextureArray UMaterialExpressionLandscapeLayerBle
 #if WITH_EDITOR
 void UMaterialExpressionLandscapeLayerBlend::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Landscape Layer Blend")));
+	OutCaptions.Add(FString("Landscape Layer Blend"));
 }
 
 void UMaterialExpressionLandscapeLayerBlend::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

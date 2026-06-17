@@ -41,7 +41,7 @@ FString FOnlineForeignAccountIdRegistry::ToLogString(const FAccountId& AccountId
 			{
 				const TArray<uint8>& RepData = RepDataArray[HandleIndex];
 				Result = FString::Printf(TEXT("ForeignId=[Type=%d Handle=%d RepData=[%s]"),
-					HandleType,
+					EnumToUnderlyingType(HandleType),
 					HandleIndex,
 					*FString::FromHexBlob(RepData.GetData(), RepData.Num()));
 			}

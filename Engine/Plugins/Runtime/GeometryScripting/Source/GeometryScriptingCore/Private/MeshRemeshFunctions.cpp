@@ -19,44 +19,32 @@ using namespace UE::Geometry;
 
 #define LOCTEXT_NAMESPACE "UGeometryScriptLibrary_MeshRemeshFunctions"
 
-
-
-static EEdgeRefineFlags MakeEdgeRefineFlagsFromConstraintType(EGeometryScriptRemeshEdgeConstraintType ConstraintType)
+namespace GeometryScriptRemeshLocals
 {
-	switch (ConstraintType)
+	static EEdgeRefineFlags MakeEdgeRefineFlagsFromConstraintType(EGeometryScriptRemeshEdgeConstraintType ConstraintType)
 	{
+		switch (ConstraintType)
+		{
 		case EGeometryScriptRemeshEdgeConstraintType::Fixed: return EEdgeRefineFlags::FullyConstrained;
 		case EGeometryScriptRemeshEdgeConstraintType::Refine: return EEdgeRefineFlags::SplitsOnly;
 		case EGeometryScriptRemeshEdgeConstraintType::Free: return EEdgeRefineFlags::NoFlip;
 		case EGeometryScriptRemeshEdgeConstraintType::Ignore: return EEdgeRefineFlags::NoConstraint;
-	}
-	return EEdgeRefineFlags::NoFlip;
-}
-
-
-UDynamicMesh* UGeometryScriptLibrary_RemeshingFunctions::ApplyUniformRemesh(
-	UDynamicMesh* TargetMesh, 
-	FGeometryScriptRemeshOptions RemeshOptions,
-	FGeometryScriptUniformRemeshOptions UniformOptions,
-	UGeometryScriptDebug* Debug)
-{
-	if (TargetMesh == nullptr)
-	{
-		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyUniformRemesh_InvalidInput", "ApplyUniformRemesh: TargetMesh is Null"));
-		return TargetMesh;
+		}
+		return EEdgeRefineFlags::NoFlip;
 	}
 
-	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh) 
+	template<typename OptionsT>
+	void CreateRemeshOp(TSharedPtr<FDynamicMesh3> SourceMesh,
+		const FGeometryScriptRemeshOptions& RemeshOptions,
+		const OptionsT& Options,
+		FRemeshMeshOp& RemeshOp)
 	{
-		TSharedPtr<FDynamicMesh3> SourceMesh = MakeShared<FDynamicMesh3>(MoveTemp(EditMesh));
-
 		TSharedPtr<FDynamicMeshAABBTree3> SourceSpatial;
 		if (RemeshOptions.bReprojectToInputMesh)
 		{
 			SourceSpatial = MakeShared<FDynamicMeshAABBTree3>(SourceMesh.Get(), true);
 		}
 
-		FRemeshMeshOp RemeshOp;
 		RemeshOp.OriginalMesh = SourceMesh;
 		RemeshOp.OriginalMeshSpatial = SourceSpatial;
 
@@ -85,20 +73,20 @@ UDynamicMesh* UGeometryScriptLibrary_RemeshingFunctions::ApplyUniformRemesh(
 			break;
 		}
 
-		if (UniformOptions.TargetType == EGeometryScriptUniformRemeshTargetType::TriangleCount)
+		if (Options.TargetType == EGeometryScriptUniformRemeshTargetType::TriangleCount)
 		{
-			RemeshOp.TargetEdgeLength = FRemeshMeshOp::CalculateTargetEdgeLength(SourceMesh.Get(), UniformOptions.TargetTriangleCount);
+			RemeshOp.TargetEdgeLength = FRemeshMeshOp::CalculateTargetEdgeLength(SourceMesh.Get(), Options.TargetTriangleCount);
 		}
 		else
 		{
-			RemeshOp.TargetEdgeLength = UniformOptions.TargetEdgeLength;
+			RemeshOp.TargetEdgeLength = Options.TargetEdgeLength;
 		}
 
 		// currently not exposing this option. It seems to control multiple things that should be independent...
 		RemeshOp.bPreserveSharpEdges = (RemeshOp.bDiscardAttributes == false);
-		RemeshOp.bFlips = RemeshOptions.bAllowFlips; 
-		RemeshOp.bSplits = RemeshOptions.bAllowSplits; 
-		RemeshOp.bCollapses = RemeshOptions.bAllowCollapses; 
+		RemeshOp.bFlips = RemeshOptions.bAllowFlips;
+		RemeshOp.bSplits = RemeshOptions.bAllowSplits;
+		RemeshOp.bCollapses = RemeshOptions.bAllowCollapses;
 		RemeshOp.bPreventNormalFlips = RemeshOptions.bPreventNormalFlips;
 		RemeshOp.bPreventTinyTriangles = RemeshOptions.bPreventTinyTriangles;
 
@@ -106,9 +94,9 @@ UDynamicMesh* UGeometryScriptLibrary_RemeshingFunctions::ApplyUniformRemesh(
 		RemeshOp.GroupBoundaryConstraint = MakeEdgeRefineFlagsFromConstraintType(RemeshOptions.GroupBoundaryConstraint);
 		RemeshOp.MaterialBoundaryConstraint = MakeEdgeRefineFlagsFromConstraintType(RemeshOptions.MaterialBoundaryConstraint);
 
-		RemeshOp.bReproject = RemeshOptions.bReprojectToInputMesh; 
+		RemeshOp.bReproject = RemeshOptions.bReprojectToInputMesh;
 		RemeshOp.ProjectionTarget = nullptr;
-		RemeshOp.ProjectionTargetSpatial = nullptr;		
+		RemeshOp.ProjectionTargetSpatial = nullptr;
 
 
 		RemeshOp.bReprojectConstraints = false;
@@ -119,10 +107,32 @@ UDynamicMesh* UGeometryScriptLibrary_RemeshingFunctions::ApplyUniformRemesh(
 		RemeshOp.ToolMeshLocalToWorld = FTransformSRT3d::Identity();
 		RemeshOp.bUseWorldSpace = false;
 		RemeshOp.bParallel = true;
+	}
+
+}
+
+UDynamicMesh* UGeometryScriptLibrary_RemeshingFunctions::ApplyUniformRemesh(
+	UDynamicMesh* TargetMesh, 
+	FGeometryScriptRemeshOptions RemeshOptions,
+	FGeometryScriptUniformRemeshOptions UniformOptions,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyUniformRemesh_InvalidInput", "ApplyUniformRemesh: TargetMesh is Null"));
+		return TargetMesh;
+	}
+
+	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh) 
+	{
+		TSharedPtr<FDynamicMesh3> SourceMesh = MakeShared<FDynamicMesh3>(MoveTemp(EditMesh));
+
+		FRemeshMeshOp RemeshOp;
+		GeometryScriptRemeshLocals::CreateRemeshOp(SourceMesh, RemeshOptions, UniformOptions, RemeshOp);
 
 		RemeshOp.CalculateResult(nullptr);
 		if (RemeshOp.GetResultInfo().Result == EGeometryResultType::Success)
-		{
+		{ 
 			TUniquePtr<FDynamicMesh3> ResultMesh = RemeshOp.ExtractResult();
 			EditMesh = MoveTemp(*ResultMesh);
 		}
@@ -147,11 +157,93 @@ UDynamicMesh* UGeometryScriptLibrary_RemeshingFunctions::ApplyUniformRemesh(
 			EditMesh.Attributes()->EnableMaterialID();
 		}
 
+
 	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
 
 	return TargetMesh;
 }
 
+
+UDynamicMesh* UGeometryScriptLibrary_RemeshingFunctions::ApplyAdaptiveRemesh(
+	UDynamicMesh* TargetMesh,
+	FGeometryScriptRemeshOptions RemeshOptions,
+	FGeometryScriptAdaptiveRemeshOptions AdaptiveOptions,
+	FGeometryScriptWeightMapHandle WeightMapHandle,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyAdaptiveRemesh_InvalidInput", "ApplyAdaptiveRemesh: TargetMesh is Null"));
+		return TargetMesh;
+	}
+
+	if (!WeightMapHandle.IsValid() || WeightMapHandle.WeightMapAttributeLayerIndex >= TargetMesh->GetMeshRef().Attributes()->NumWeightLayers())
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyAdaptiveRemesh_InvalidWeightMap", "ApplyAdaptiveRemesh: WeightMapHandle is not valid"));
+		return TargetMesh;
+	}
+
+	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh)
+	{
+		TSharedPtr<FDynamicMesh3> SourceMesh = MakeShared<FDynamicMesh3>(MoveTemp(EditMesh));
+
+		FRemeshMeshOp RemeshOp;
+		GeometryScriptRemeshLocals::CreateRemeshOp(SourceMesh, RemeshOptions, AdaptiveOptions, RemeshOp);
+
+		if (SourceMesh->HasAttributes())
+		{
+			const int32 WeightMapAttributeLayerIndex = WeightMapHandle.WeightMapAttributeLayerIndex;
+			RemeshOp.bNeedsWeightMaps = true;
+
+			RemeshOp.CustomEdgeLengthScaleF = [WeightMapAttributeLayerIndex, RelativeDensity = AdaptiveOptions.RelativeDensity](const FDynamicMesh3& Mesh, int VertexA, int VertexB) -> double
+			{
+				const FDynamicMeshWeightAttribute* const AttributeLayer = Mesh.Attributes()->GetWeightLayer(WeightMapAttributeLayerIndex);
+
+				float WeightValueA;
+				AttributeLayer->GetValue(VertexA, &WeightValueA);
+				WeightValueA = FMath::Clamp(WeightValueA, 0.0f, 1.0f);
+
+				float WeightValueB;
+				AttributeLayer->GetValue(VertexB, &WeightValueB);
+				WeightValueB = FMath::Clamp(WeightValueB, 0.0f, 1.0f);
+
+				const double AvgWeight = 0.5 * (WeightValueA + WeightValueB);
+
+				return FMath::Pow(0.5, -RelativeDensity * AvgWeight);
+			};
+		}
+
+		RemeshOp.CalculateResult(nullptr);
+		if (RemeshOp.GetResultInfo().Result == EGeometryResultType::Success)
+		{
+			TUniquePtr<FDynamicMesh3> ResultMesh = RemeshOp.ExtractResult();
+			EditMesh = MoveTemp(*ResultMesh);
+		}
+		else
+		{
+			EditMesh = MoveTemp(*SourceMesh);
+			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyAdaptiveRemesh_ComputeError", "ApplyAdaptiveRemesh: Error computing result, returning input mesh"));
+		}
+
+		// compact the input mesh if enabled
+		if (RemeshOptions.bAutoCompact)
+		{
+			EditMesh.CompactInPlace();
+		}
+
+		// if we discarded attributes, re-enable the standard attributes, and initialize with per-vertex normals
+		if (RemeshOptions.bDiscardAttributes)
+		{
+			EditMesh.EnableTriangleGroups();
+			EditMesh.EnableAttributes();
+			FMeshNormals::InitializeOverlayToPerVertexNormals(EditMesh.Attributes()->PrimaryNormals(), false);
+			EditMesh.Attributes()->EnableMaterialID();
+		}
+
+	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+
+	return TargetMesh;
+}
 
 
 #undef LOCTEXT_NAMESPACE

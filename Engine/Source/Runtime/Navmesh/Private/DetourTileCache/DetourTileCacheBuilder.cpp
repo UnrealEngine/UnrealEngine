@@ -782,6 +782,7 @@ static void getClosestIndices(const unsigned short* vertsa, const int nvertsa,
 
 static bool mergeContours(dtTileCacheAlloc* alloc, dtTileCacheContour& ca, dtTileCacheContour& cb, int ia, int ib)
 {
+	check(ca.nverts > 0 && cb.nverts > 0);
 	const int maxVerts = ca.nverts + cb.nverts + 2;
 	unsigned short* verts = (unsigned short*)alloc->alloc(sizeof(unsigned short)*maxVerts*4);
 	if (!verts)

@@ -28,6 +28,8 @@ void FChaosVDTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_ChaosVDNetworkTickOffset, "ChaosVDLogger", "ChaosVDNetworkTickOffset");
 	Builder.RouteEvent(RouteId_ChaosVDRolledBackDataID, "ChaosVDLogger", "ChaosVDRolledBackDataID");
 	Builder.RouteEvent(RouteId_ChaosVDUsesAutoRTFM, "ChaosVDLogger", "ChaosVDUsesAutoRTFM");
+	
+	Builder.RouteEvent(RouteId_ChaosVDMiscHeaderData, "ChaosVDLogger", "ChaosVDMiscHeaderData");
 
 	Builder.RouteEvent(RouteId_BeginFrame, "Misc", "BeginFrame");
 	Builder.RouteEvent(RouteId_EndFrame, "Misc", "EndFrame");
@@ -282,7 +284,7 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 			{
 				// This can happen during live debugging as we miss some of the events at the beginning.
 				// Loading a trace file that was recorded as part of a live session, will have the same issue.
-				UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s] FailedToProcess Binary Data with ID [%d]"), ANSI_TO_TCHAR(__FUNCTION__), DataID);
+				UE_LOGF(LogChaosVDEditor, Verbose, "[%ls] FailedToProcess Binary Data with ID [%d]", ANSI_TO_TCHAR(__FUNCTION__), DataID);
 			}
 
 			break;
@@ -314,7 +316,7 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 
 			if (SolverID != INDEX_NONE)
 			{
-				ChaosVDTraceProvider->GetCurrentTickOffsetsBySolverID().FindOrAdd(SolverID, TickOffset);
+				ChaosVDTraceProvider->GetCurrentTickOffsetsBySolverID().FindOrAdd(SolverID) = TickOffset;
 			}
 
 			break;
@@ -328,29 +330,21 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 		}	
 	case RouteId_ChaosVDUsesAutoRTFM:
 		{
-			const bool bUsingAutoRTFM = EventData.GetValue<bool>("bUsingAutoRTFM");
-
-			if (bUsingAutoRTFM)
+			if (EventData.GetValue<bool>("bUsingAutoRTFM"))
 			{
-				FText AutoRTFMWarning = NSLOCTEXT("ChaosVisualDebugger","AutoRTFMWarningMessage", "This recording was made with AutoRTFM enabled. \n\nAutoRTFM is not fully supported and framing/timing of recorded data during transactions might be off.");
-
-				if (EnumHasAnyFlags(ChaosVDTraceProvider->GetRecordingForSession()->GetAttributes(), EChaosVDRecordingAttributes::Merged))
-				{
-					UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s]"), *AutoRTFMWarning.ToString())
-				}
-				else
-				{
-					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([AutoRTFMWarning](float DeltaTime)
-					{
-						FMessageDialog::Open(EAppMsgCategory::Warning, EAppMsgType::Ok, AutoRTFMWarning, NSLOCTEXT("ChaosVisualDebugger", "AutoRTFMWarningMessageTitle", "Partially unsupported CVD Recording"));
-						return false;
-					}));
-				}
+				UE_LOGF(LogChaosVDEditor, Log, "Processing recording was made with AutoRTFM enabled. ");
 			}
 
 			break;
 		}
-
+	case RouteId_ChaosVDMiscHeaderData:
+		{
+			if (EventData.GetValue<bool>("bUsesSharedGeometryContextArchive"))
+			{
+				ChaosVDTraceProvider->CreateGeometryArchiveContext();
+			}
+			break;
+		}
 	default:
 		break;
 	}

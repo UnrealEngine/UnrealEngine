@@ -82,6 +82,11 @@ namespace MetasoundFrontendLiteralPrivate
 	}
 }
 
+FMetasoundFrontendLiteral::FMetasoundFrontendLiteral(const Metasound::FLiteral& InLiteral)
+{
+	this->SetFromLiteral(InLiteral);
+}
+
 FMetasoundFrontendLiteral::FMetasoundFrontendLiteral(const FAudioParameter& InParameter)
 {
 	switch (InParameter.ParamType)
@@ -251,12 +256,15 @@ void FMetasoundFrontendLiteral::Set(FDefault InValue)
 	AsNumDefault = 1;
 }
 
-void FMetasoundFrontendLiteral::Set(const FDefaultArray& InValue)
+void FMetasoundFrontendLiteral::Set(FDefaultArray InValue)
 {
-	Empty();
+	AsBoolean.Empty();
+	AsInteger.Empty();
+	AsFloat.Empty();
+	AsString.Empty();
+	AsUObject.Empty();
 
 	Type = EMetasoundFrontendLiteralType::NoneArray;
-
 	AsNumDefault = FMath::Max(0, InValue.Num);
 }
 
@@ -269,13 +277,16 @@ void FMetasoundFrontendLiteral::Set(bool InValue)
 	AsBoolean.Add(InValue);
 }
 
-void FMetasoundFrontendLiteral::Set(const TArray<bool>& InValue)
+void FMetasoundFrontendLiteral::Set(TArray<bool> InValue)
 {
-	Empty();
+	AsNumDefault = 0;
+	AsInteger.Empty();
+	AsFloat.Empty();
+	AsString.Empty();
+	AsUObject.Empty();
 
 	Type = EMetasoundFrontendLiteralType::BooleanArray;
-
-	AsBoolean = InValue;
+	AsBoolean = MoveTemp(InValue);
 }
 
 void FMetasoundFrontendLiteral::Set(int32 InValue)
@@ -287,13 +298,16 @@ void FMetasoundFrontendLiteral::Set(int32 InValue)
 	AsInteger.Add(InValue);
 }
 
-void FMetasoundFrontendLiteral::Set(const TArray<int32>& InValue)
+void FMetasoundFrontendLiteral::Set(TArray<int32> InValue)
 {
-	Empty();
+	AsNumDefault = 0;
+	AsBoolean.Empty();
+	AsFloat.Empty();
+	AsString.Empty();
+	AsUObject.Empty();
 
 	Type = EMetasoundFrontendLiteralType::IntegerArray;
-
-	AsInteger = InValue;
+	AsInteger = MoveTemp(InValue);
 }
 
 void FMetasoundFrontendLiteral::Set(float InValue)
@@ -305,31 +319,40 @@ void FMetasoundFrontendLiteral::Set(float InValue)
 	AsFloat.Add(InValue);
 }
 
-void FMetasoundFrontendLiteral::Set(const TArray<float>& InValue)
+void FMetasoundFrontendLiteral::Set(TArray<float> InValue)
 {
-	Empty();
+	AsNumDefault = 0;
+	AsBoolean.Empty();
+	AsInteger.Empty();
+	AsString.Empty();
+	AsUObject.Empty();
 
 	Type = EMetasoundFrontendLiteralType::FloatArray;
-
-	AsFloat = InValue;
+	AsFloat = MoveTemp(InValue);
 }
 
-void FMetasoundFrontendLiteral::Set(const FString& InValue)
+void FMetasoundFrontendLiteral::Set(FString InValue)
 {
-	Empty();
+	AsNumDefault = 0;
+	AsBoolean.Empty();
+	AsInteger.Empty();
+	AsFloat.Empty();
+	AsUObject.Empty();
 
 	Type = EMetasoundFrontendLiteralType::String;
-
-	AsString.Add(InValue);
+	AsString = { MoveTemp(InValue) };
 }
 
-void FMetasoundFrontendLiteral::Set(const TArray<FString>& InValue)
+void FMetasoundFrontendLiteral::Set(TArray<FString> InValue)
 {
-	Empty();
+	AsNumDefault = 0;
+	AsBoolean.Empty();
+	AsInteger.Empty();
+	AsFloat.Empty();
+	AsUObject.Empty();
 
 	Type = EMetasoundFrontendLiteralType::StringArray;
-
-	AsString = InValue;
+	AsString = MoveTemp(InValue);
 }
 
 void FMetasoundFrontendLiteral::Set(UObject* InValue)
@@ -341,13 +364,16 @@ void FMetasoundFrontendLiteral::Set(UObject* InValue)
 	AsUObject.Add(InValue);
 }
 
-void FMetasoundFrontendLiteral::Set(const TArray<UObject*>& InValue)
+void FMetasoundFrontendLiteral::Set(TArray<UObject*> InValue)
 {
-	Empty();
+	AsNumDefault = 0;
+	AsBoolean.Empty();
+	AsInteger.Empty();
+	AsFloat.Empty();
+	AsString.Empty();
 
 	Type = EMetasoundFrontendLiteralType::UObjectArray;
-
-	AsUObject = InValue;
+	AsUObject = MoveTemp(InValue);
 }
 
 void FMetasoundFrontendLiteral::SetFromLiteral(const Metasound::FLiteral& InLiteral)
@@ -394,7 +420,7 @@ void FMetasoundFrontendLiteral::SetFromLiteral(const Metasound::FLiteral& InLite
 			// is valid as a null proxy can safely correspond to a null UObject ptr).
 			if (InLiteral.Value.Get<TSharedPtr<Audio::IProxyData>>().IsValid())
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot set UObjectProxy from Metasound::FLiteral"));
+				UE_LOGF(LogMetaSound, Error, "Cannot set UObjectProxy from Metasound::FLiteral");
 			}
 			Set(static_cast<UObject*>(nullptr));
 		}
@@ -438,7 +464,7 @@ void FMetasoundFrontendLiteral::SetFromLiteral(const Metasound::FLiteral& InLite
 			// is valid as a null proxy can safely correspond to a null UObject ptr).
 			if (!InLiteral.Value.Get<TArray<TSharedPtr<Audio::IProxyData>>>().IsEmpty())
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot set UObjectProxy from Metasound::FLiteral"));
+				UE_LOGF(LogMetaSound, Error, "Cannot set UObjectProxy from Metasound::FLiteral");
 			}
 			Set(TArray<UObject*>());
 		}
@@ -454,7 +480,7 @@ void FMetasoundFrontendLiteral::SetFromLiteral(const Metasound::FLiteral& InLite
 
 void FMetasoundFrontendLiteral::SetType(EMetasoundFrontendLiteralType InType)
 {
-	switch (Type)
+	switch (InType)
 	{
 		case EMetasoundFrontendLiteralType::NoneArray:
 		{
@@ -725,7 +751,7 @@ Metasound::FLiteral FMetasoundFrontendLiteral::ToLiteralNoProxy() const
 
 	if ((EMetasoundFrontendLiteralType::UObject == Type) || (EMetasoundFrontendLiteralType::UObjectArray == Type))
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("Cannot convert FMetasoundFrontendLiteral to Metasound::Literal without data type name [Literal:%s]"), *ToString());
+		UE_LOGF(LogMetaSound, Error, "Cannot convert FMetasoundFrontendLiteral to Metasound::Literal without data type name [Literal:%ls]", *ToString());
 		return FLiteral::CreateInvalid();
 	}
 
@@ -896,22 +922,19 @@ void FMetasoundFrontendLiteral::Empty()
 	AsUObject.Empty();
 }
 
-namespace Metasound
+namespace Metasound::Frontend
 {
-	namespace Frontend
+	// Convenience function to convert Metasound::ELiteralType to EMetasoundFrontendLiteralType, the UEnum used for metasound documents.
+	EMetasoundFrontendLiteralType GetMetasoundFrontendLiteralType(ELiteralType InLiteralType)
 	{
-		// Convenience function to convert Metasound::ELiteralType to EMetasoundFrontendLiteralType, the UEnum used for metasound documents.
-		EMetasoundFrontendLiteralType GetMetasoundFrontendLiteralType(ELiteralType InLiteralType)
-		{
-			static_assert(static_cast<uint8>(EMetasoundFrontendLiteralType::Invalid) == static_cast<uint8>(ELiteralType::Invalid), "Possible literal type enum mismatch");
-			return static_cast<EMetasoundFrontendLiteralType>(InLiteralType);
-		}
-
-		// Convenience function to convert Metasound::ELiteralType to EMetasoundFrontendLiteralType, the UEnum used for metasound documents.
-		ELiteralType GetMetasoundLiteralType(EMetasoundFrontendLiteralType InLiteralType)
-		{
-			static_assert(static_cast<uint8>(EMetasoundFrontendLiteralType::Invalid) == static_cast<uint8>(ELiteralType::Invalid), "Possible literal type enum mismatch");
-			return static_cast<ELiteralType>(InLiteralType);
-		}
+		static_assert(static_cast<uint8>(EMetasoundFrontendLiteralType::Invalid) == static_cast<uint8>(ELiteralType::Invalid), "Possible literal type enum mismatch");
+		return static_cast<EMetasoundFrontendLiteralType>(InLiteralType);
 	}
-}
+
+	// Convenience function to convert Metasound::ELiteralType to EMetasoundFrontendLiteralType, the UEnum used for metasound documents.
+	ELiteralType GetMetasoundLiteralType(EMetasoundFrontendLiteralType InLiteralType)
+	{
+		static_assert(static_cast<uint8>(EMetasoundFrontendLiteralType::Invalid) == static_cast<uint8>(ELiteralType::Invalid), "Possible literal type enum mismatch");
+		return static_cast<ELiteralType>(InLiteralType);
+	}
+} // namespace Metasound::Frontend

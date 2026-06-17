@@ -47,6 +47,8 @@ const FString UGatherTextFromSourceCommandlet::FPreProcessorDescriptor::IniNames
 const FString UGatherTextFromSourceCommandlet::FMacroDescriptor::TextMacroString(TEXT("TEXT"));
 const FString UGatherTextFromSourceCommandlet::MacroString_LOCTEXT(TEXT("LOCTEXT"));
 const FString UGatherTextFromSourceCommandlet::MacroString_NSLOCTEXT(TEXT("NSLOCTEXT"));
+const FString UGatherTextFromSourceCommandlet::MacroString_NOTELOCTEXT(TEXT("NOTELOCTEXT"));
+const FString UGatherTextFromSourceCommandlet::MacroString_NSNOTELOCTEXT(TEXT("NSNOTELOCTEXT"));
 const FString UGatherTextFromSourceCommandlet::MacroString_UI_COMMAND(TEXT("UI_COMMAND"));
 const FString UGatherTextFromSourceCommandlet::MacroString_UI_COMMAND_EXT(TEXT("UI_COMMAND_EXT"));
 
@@ -63,6 +65,8 @@ struct FParsedNestedMacroStats
 
 	std::atomic<int32> Nested_LOCTEXT = 0;
 	std::atomic<int32> Nested_NSLOCTEXT = 0;
+	std::atomic<int32> Nested_NOTELOCTEXT = 0;
+	std::atomic<int32> Nested_NSNOTELOCTEXT = 0;
 	std::atomic<int32> Nested_UI_COMMAND = 0;
 	std::atomic<int32> Nested_UI_COMMAND_EXT = 0;
 
@@ -249,7 +253,7 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 			SourceFileSearchFiltersString += FString(SourceFileSearchFiltersString.IsEmpty() ? TEXT("") : TEXT(", ")) + Filter;
 		}
 
-		UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("The GatherTextFromSource commandlet couldn't find any source files matching (%s) in the specified directories:\n%s"), *SourceFileSearchFiltersString, *SpecifiedDirectoriesString);
+		UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "The GatherTextFromSource commandlet couldn't find any source files matching (%ls) in the specified directories:\n%ls", *SourceFileSearchFiltersString, *SpecifiedDirectoriesString);
 		
 		return 0;
 	}
@@ -317,7 +321,7 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 
 		double Duration = FPlatformTime::Seconds() - StartTime;
 		FileTypeStats[EGatherSourcePasses::Prepass].Duration_sec = Duration;
-		UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Ran source prepass for nested macros in %.2f seconds"), Duration);
+		UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Ran source prepass for nested macros in %.2f seconds", Duration);
 
 		RanPrepassOnce = true;
 	}
@@ -330,7 +334,7 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 
 		double Duration = FPlatformTime::Seconds() - StartTime;
 		FileTypeStats[EGatherSourcePasses::Mainpass].Duration_sec = Duration;
-		UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Ran source mainpass in %.2f seconds"), Duration);
+		UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Ran source mainpass in %.2f seconds", Duration);
 	}
 
 	return 0;
@@ -479,7 +483,18 @@ void UGatherTextFromSourceCommandlet::GetParsables(TArray<FParsableDescriptor*>&
 		Parsables.Add(new FUICommandMacroDescriptor());
 
 		Parsables.Add(new FUICommandExtMacroDescriptor());
+		
+		Parsables.Add(new FStringMacroDescriptor( FString(MacroString_NSNOTELOCTEXT),
+			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_Namespace, true),
+			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_Identifier, true),
+			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_SourceText, true),
+			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_DevNotes, true)));
 	
+		Parsables.Add(new FStringMacroDescriptor( FString(MacroString_NOTELOCTEXT),
+			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_Identifier, true),
+			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_SourceText, true),
+			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_DevNotes, true)));
+
 		// New Localization System with Namespace as literal argument.
 		Parsables.Add(new FStringMacroDescriptor(FString(MacroString_NSLOCTEXT),
 			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_Namespace, true),
@@ -499,6 +514,8 @@ void UGatherTextFromSourceCommandlet::GetParsables(TArray<FParsableDescriptor*>&
 
 		Parsables.Add(new FStringTableEntryMacroDescriptor());
 
+		Parsables.Add(new FStringTableNotedEntryMacroDescriptor());
+
 		Parsables.Add(new FStringTableEntryMetaDataMacroDescriptor());
 
 		Parsables.Add(new FStructuredLogMacroDescriptor(TEXT("UE_LOGFMT_LOC"), FStructuredLogMacroDescriptor::EFlags::None));
@@ -509,6 +526,11 @@ void UGatherTextFromSourceCommandlet::GetParsables(TArray<FParsableDescriptor*>&
 		Parsables.Add(new FStructuredLogMacroDescriptor(TEXT("UE_CLOGFMT_LOC_EX"), FStructuredLogMacroDescriptor::EFlags::Condition));
 		Parsables.Add(new FStructuredLogMacroDescriptor(TEXT("UE_CLOGFMT_NSLOC"), FStructuredLogMacroDescriptor::EFlags::Condition | FStructuredLogMacroDescriptor::EFlags::Namespace));
 		Parsables.Add(new FStructuredLogMacroDescriptor(TEXT("UE_CLOGFMT_NSLOC_EX"), FStructuredLogMacroDescriptor::EFlags::Condition | FStructuredLogMacroDescriptor::EFlags::Namespace));
+
+		// UE_DECLARE_ERROR(ApiMacro, ModuleName, ErrorCode, ErrorName, FormatString, ...)
+		Parsables.Add(new FDeclareErrorDescriptor(TEXT("UE_DECLARE_ERROR"), TEXT("ErrorName"), 5, 1, 3, 4));
+		// UE_DECLARE_ERROR_CONTEXT(ApiMacro, ModuleName, ContextName, FormatString, ...)
+		Parsables.Add(new FDeclareErrorDescriptor(TEXT("UE_DECLARE_ERROR_CONTEXT"), TEXT("ContextName"), 4, 1, 2, 3));
 
 		Parsables.Add(new FIniNamespaceDescriptor());
 
@@ -656,12 +678,13 @@ void UGatherTextFromSourceCommandlet::RunPass(EGatherSourcePasses Pass, bool Sho
 				{
 					for (const auto& ParsedStringTableEntryPair : ParsedStringTablePair.Value.TableEntries)
 					{
-						if (!ParsedStringTableEntryPair.Value.bIsEditorOnly || ParseCtxt.ShouldGatherFromEditorOnlyData)
+						if ((!ParsedStringTableEntryPair.Value.bIsEditorOnly || ParseCtxt.ShouldGatherFromEditorOnlyData) && FText::ShouldGatherForLocalization(ParsedStringTableEntryPair.Value.SourceString))
 						{
 							FManifestContext SourceContext;
 							SourceContext.Key = ParsedStringTableEntryPair.Key;
 							SourceContext.SourceLocation = ParsedStringTableEntryPair.Value.SourceLocation.ToString();
 							SourceContext.PlatformName = ParsedStringTableEntryPair.Value.PlatformName;
+							SourceContext.DevNotes = ParsedStringTableEntryPair.Value.DevNotes;
 
 							const FParsedStringTableEntryMetaDataMap* ParsedMetaDataMap = ParsedStringTablePair.Value.MetaDataEntries.Find(ParsedStringTableEntryPair.Key);
 							if (ParsedMetaDataMap && ParsedMetaDataMap->Num() > 0)
@@ -693,7 +716,10 @@ void UGatherTextFromSourceCommandlet::RunPass(EGatherSourcePasses Pass, bool Sho
 			// Submit mainpass results to manifest helper
 			for (const FManifestEntryResult& Result : Batch.MainpassResults)
 			{
-				GatherManifestHelper->AddSourceText(Result.Namespace, FLocItem(Result.Source), Result.Context, &Result.Description);
+				if (FText::ShouldGatherForLocalization(Result.Source))
+				{
+					GatherManifestHelper->AddSourceText(Result.Namespace, FLocItem(Result.Source), Result.Context, &Result.Description);
+				}
 			}
 		}
 
@@ -1550,51 +1576,53 @@ bool UGatherTextFromSourceCommandlet::HandledInPrepass(const TArray<FParsedNeste
 
 void UGatherTextFromSourceCommandlet::LogStats()
 {
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("---Gather Source Stats------------------------"));
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("---Prepass------------------------------------"));
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.h =                   %14d files"), FileTypeStats[EGatherSourcePasses::Prepass].FileType_h.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.inl =                 %14d files"), FileTypeStats[EGatherSourcePasses::Prepass].FileType_inl.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.c =                   %14d files"), FileTypeStats[EGatherSourcePasses::Prepass].FileType_c.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.cpp =                 %14d files"), FileTypeStats[EGatherSourcePasses::Prepass].FileType_cpp.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.ini =                 %14d files"), FileTypeStats[EGatherSourcePasses::Prepass].FileType_ini.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Other =                 %14d files"), FileTypeStats[EGatherSourcePasses::Prepass].FileType_other.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Total =                 %14d files"), FileTypeStats[EGatherSourcePasses::Prepass].FileType_total.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Duration =              %14.2f seconds"), FileTypeStats[EGatherSourcePasses::Prepass].Duration_sec.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "---Gather Source Stats------------------------");
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "---Prepass------------------------------------");
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.h =                   %14d files", FileTypeStats[EGatherSourcePasses::Prepass].FileType_h.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.inl =                 %14d files", FileTypeStats[EGatherSourcePasses::Prepass].FileType_inl.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.c =                   %14d files", FileTypeStats[EGatherSourcePasses::Prepass].FileType_c.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.cpp =                 %14d files", FileTypeStats[EGatherSourcePasses::Prepass].FileType_cpp.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.ini =                 %14d files", FileTypeStats[EGatherSourcePasses::Prepass].FileType_ini.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Other =                 %14d files", FileTypeStats[EGatherSourcePasses::Prepass].FileType_other.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Total =                 %14d files", FileTypeStats[EGatherSourcePasses::Prepass].FileType_total.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Duration =              %14.2f seconds", FileTypeStats[EGatherSourcePasses::Prepass].Duration_sec.load());
 
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("---Mainpass-----------------------------------"));
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.h =                   %14d files"), FileTypeStats[EGatherSourcePasses::Mainpass].FileType_h.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.inl =                 %14d files"), FileTypeStats[EGatherSourcePasses::Mainpass].FileType_inl.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.c =                   %14d files"), FileTypeStats[EGatherSourcePasses::Mainpass].FileType_c.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.cpp =                 %14d files"), FileTypeStats[EGatherSourcePasses::Mainpass].FileType_cpp.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.ini =                 %14d files"), FileTypeStats[EGatherSourcePasses::Mainpass].FileType_ini.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Other =                 %14d files"), FileTypeStats[EGatherSourcePasses::Mainpass].FileType_other.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Total =                 %14d files"), FileTypeStats[EGatherSourcePasses::Mainpass].FileType_total.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Duration =              %14.2f seconds"), FileTypeStats[EGatherSourcePasses::Mainpass].Duration_sec.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "---Mainpass-----------------------------------");
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.h =                   %14d files", FileTypeStats[EGatherSourcePasses::Mainpass].FileType_h.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.inl =                 %14d files", FileTypeStats[EGatherSourcePasses::Mainpass].FileType_inl.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.c =                   %14d files", FileTypeStats[EGatherSourcePasses::Mainpass].FileType_c.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.cpp =                 %14d files", FileTypeStats[EGatherSourcePasses::Mainpass].FileType_cpp.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.ini =                 %14d files", FileTypeStats[EGatherSourcePasses::Mainpass].FileType_ini.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Other =                 %14d files", FileTypeStats[EGatherSourcePasses::Mainpass].FileType_other.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Total =                 %14d files", FileTypeStats[EGatherSourcePasses::Mainpass].FileType_total.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Duration =              %14.2f seconds", FileTypeStats[EGatherSourcePasses::Mainpass].Duration_sec.load());
 
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("---Nested Macro-------------------------------"));
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("DuplicateExact =        %14d"), NestedMacroStats.DuplicateExact.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("DuplicateMacroName =    %14d"), NestedMacroStats.DuplicateMacroName.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("DuplicateExcluded =     %14d"), NestedMacroStats.DuplicateExcluded.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Concatenation =         %14d"), NestedMacroStats.Concatenation.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Variadic =              %14d"), NestedMacroStats.Variadic.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("SizeInBytes =           %14d bytes"), NestedMacroStats.SizeInBytes.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "---Nested Macro-------------------------------");
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "DuplicateExact =        %14d", NestedMacroStats.DuplicateExact.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "DuplicateMacroName =    %14d", NestedMacroStats.DuplicateMacroName.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "DuplicateExcluded =     %14d", NestedMacroStats.DuplicateExcluded.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Concatenation =         %14d", NestedMacroStats.Concatenation.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Variadic =              %14d", NestedMacroStats.Variadic.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "SizeInBytes =           %14d bytes", NestedMacroStats.SizeInBytes.load());
 
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT(""));
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Nested_LOCTEXT =        %14d"), NestedMacroStats.Nested_LOCTEXT.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Nested_NSLOCTEXT =      %14d"), NestedMacroStats.Nested_NSLOCTEXT.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Nested_UI_COMMAND =     %14d"), NestedMacroStats.Nested_UI_COMMAND.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Nested_UI_COMMAND_EXT = %14d"), NestedMacroStats.Nested_UI_COMMAND_EXT.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "");
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Nested_LOCTEXT =        %14d", NestedMacroStats.Nested_LOCTEXT.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Nested_NSLOCTEXT =      %14d", NestedMacroStats.Nested_NSLOCTEXT.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Nested_NOTELOCTEXT =    %14d", NestedMacroStats.Nested_NOTELOCTEXT.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Nested_NSNOTELOCTEXT =  %14d", NestedMacroStats.Nested_NSNOTELOCTEXT.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Nested_UI_COMMAND =     %14d", NestedMacroStats.Nested_UI_COMMAND.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Nested_UI_COMMAND_EXT = %14d", NestedMacroStats.Nested_UI_COMMAND_EXT.load());
 
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT(""));
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("PrepassBegin =          %14d"), NestedMacroStats.PrepassBegin.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("PrepassEnd =            %14d"), NestedMacroStats.PrepassEnd.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("MainpassBegin =         %14d"), NestedMacroStats.MainpassBegin.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("MainpassMid =           %14d"), NestedMacroStats.MainpassMid.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("MainpassEnd =           %14d"), NestedMacroStats.MainpassEnd.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "");
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "PrepassBegin =          %14d", NestedMacroStats.PrepassBegin.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "PrepassEnd =            %14d", NestedMacroStats.PrepassEnd.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "MainpassBegin =         %14d", NestedMacroStats.MainpassBegin.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "MainpassMid =           %14d", NestedMacroStats.MainpassMid.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "MainpassEnd =           %14d", NestedMacroStats.MainpassEnd.load());
 
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT(""));
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Submit =                %14d"), NestedMacroStats.Submit.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("SubmitNested =          %14d"), NestedMacroStats.SubmitNested.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "");
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Submit =                %14d", NestedMacroStats.Submit.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "SubmitNested =          %14d", NestedMacroStats.SubmitNested.load());
 }
 
 int32 UGatherTextFromSourceCommandlet::FMacroArgumentGatherer::GetNumberOfArguments() const 
@@ -1842,7 +1870,7 @@ bool UGatherTextFromSourceCommandlet::FSourceFileParseContext::AddStringTableImp
 	return true;
 }
 
-bool UGatherTextFromSourceCommandlet::FSourceFileParseContext::AddStringTableEntryImpl(const FName InTableId, const FString& InKey, const FString& InSourceString, const FSourceLocation& InSourceLocation, const FName InPlatformName)
+bool UGatherTextFromSourceCommandlet::FSourceFileParseContext::AddStringTableEntryImpl(const FName InTableId, const FString& InKey, const FString& InSourceString, const FSourceLocation& InSourceLocation, const FName InPlatformName, const FString& InDevNotes)
 {
 	const bool bIsEditorOnly = EvaluateEditorOnlyDefineState() == EEditorOnlyDefineState::Defined;
 
@@ -1876,6 +1904,7 @@ bool UGatherTextFromSourceCommandlet::FSourceFileParseContext::AddStringTableEnt
 		ParsedStringTableEntry.SourceString = InSourceString;
 		ParsedStringTableEntry.SourceLocation = InSourceLocation;
 		ParsedStringTableEntry.PlatformName = InPlatformName;
+		ParsedStringTableEntry.DevNotes = InDevNotes;
 		ParsedStringTableEntry.bIsEditorOnly = bIsEditorOnly;
 		return true;
 	}
@@ -1932,14 +1961,14 @@ void UGatherTextFromSourceCommandlet::FSourceFileParseContext::AddStringTableFro
 		const FString FullImportPath = InRootPath / InTableFilename;
 
 		FStringTableRef TmpStringTable = FStringTable::NewStringTable();
-		if (TmpStringTable->ImportStrings(FullImportPath))
+		if (TmpStringTable->ImportStringsFromCSVFile(FullImportPath))
 		{
 			const FSourceLocation SourceLocation = FSourceLocation(InTableFilename, INDEX_NONE);
 			const FName TablePlatformName = GetSplitPlatformNameFromPath_Static(InTableFilename, SplitPlatforms);
 
-			TmpStringTable->EnumerateSourceStrings([&](const FString& InKey, const FString& InSourceString)
+			TmpStringTable->EnumerateSourceStrings([&](const FString& InKey, const FString& InSourceString, const FString& InDevNote)
 			{
-				AddStringTableEntryImpl(InTableId, InKey, InSourceString, SourceLocation, TablePlatformName);
+				AddStringTableEntryImpl(InTableId, InKey, InSourceString, SourceLocation, TablePlatformName, InDevNote);
 
 				TmpStringTable->EnumerateMetaData(InKey, [&](const FName InMetaDataId, const FString& InMetaData)
 				{
@@ -1963,9 +1992,9 @@ void UGatherTextFromSourceCommandlet::FSourceFileParseContext::AddStringTableFro
 	}
 }
 
-void UGatherTextFromSourceCommandlet::FSourceFileParseContext::AddStringTableEntry(const FName InTableId, const FString& InKey, const FString& InSourceString)
+void UGatherTextFromSourceCommandlet::FSourceFileParseContext::AddStringTableEntry(const FName InTableId, const FString& InKey, const FString& InSourceString, const FString& InDevNotes)
 {
-	AddStringTableEntryImpl(InTableId, InKey, InSourceString, FSourceLocation(Filename, LineNumber), FilePlatformName);
+	AddStringTableEntryImpl(InTableId, InKey, InSourceString, FSourceLocation(Filename, LineNumber), FilePlatformName, InDevNotes);
 }
 
 void UGatherTextFromSourceCommandlet::FSourceFileParseContext::AddStringTableEntryMetaData(const FName InTableId, const FString& InKey, const FName InMetaDataId, const FString& InMetaData)
@@ -2600,6 +2629,18 @@ void UGatherTextFromSourceCommandlet::FNestedMacroPrepassDescriptor::TryParse(co
 	int32 LineStart = Context.LineNumber;
 	int32 LineCount = TextLines.Num();
 	bool bAdvance = false;
+	if (Content.Contains(MacroString_NOTELOCTEXT, ESearchCase::CaseSensitive))
+	{
+		PrepassResults.Emplace(MacroName, MacroString_NOTELOCTEXT, Context.Filename, Content, LineStart, LineCount);
+		++NestedMacroStats.Nested_NOTELOCTEXT;
+		bAdvance = true;
+	}
+	if (Content.Contains(MacroString_NSNOTELOCTEXT, ESearchCase::CaseSensitive))
+	{
+		PrepassResults.Emplace(MacroName, MacroString_NSNOTELOCTEXT, Context.Filename, Content, LineStart, LineCount);
+		++NestedMacroStats.Nested_NSNOTELOCTEXT;
+		bAdvance = true;
+	}
 	if (Content.Contains(MacroString_LOCTEXT, ESearchCase::CaseSensitive) &&
 		!Content.Contains(TEXT("LOCTEXT_NAMESPACE"), ESearchCase::CaseSensitive))
 	{
@@ -2817,6 +2858,21 @@ void UGatherTextFromSourceCommandlet::FNestedMacroDescriptor::TryParse(const FSt
 			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_Identifier, true),
 			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_SourceText, true));
 	}
+	else if (MacroNameNested == MacroString_NOTELOCTEXT)
+	{
+		InnerDescriptor = new FStringMacroDescriptor(FString(MacroString_NOTELOCTEXT),
+			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_Identifier, true),
+			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_SourceText, true),
+			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_DevNotes, true));
+	}
+	else if (MacroNameNested == MacroString_NSNOTELOCTEXT)
+	{
+		InnerDescriptor = new FStringMacroDescriptor(FString(MacroString_NSNOTELOCTEXT),
+			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_Namespace, true),
+			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_Identifier, true),
+			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_SourceText, true),
+			FStringMacroDescriptor::FMacroArg(FStringMacroDescriptor::MAS_DevNotes, true));
+	}
 	else if (MacroNameNested == MacroString_UI_COMMAND)
 	{
 		InnerDescriptor = new FUICommandMacroDescriptor();
@@ -3010,6 +3066,7 @@ void UGatherTextFromSourceCommandlet::FStringMacroDescriptor::TryParse(const FSt
 				FString Identifier;
 				FString SourceLocation = FSourceLocation(Context.Filename, Context.LineNumber).ToString();
 				FString SourceText;
+				FString DevNotes;
 
 				TOptional<FString> Namespace;
 				if (Context.WithinNamespaceDefineLineNumber != INDEX_NONE || !Context.Namespace.IsEmpty())
@@ -3047,6 +3104,11 @@ void UGatherTextFromSourceCommandlet::FStringMacroDescriptor::TryParse(const FSt
 					case MAS_SourceText:
 						{
 							SourceText = ArgText;
+						}
+						break;
+					case MAS_DevNotes:
+						{
+							DevNotes = ArgText;
 						}
 						break;
 					}
@@ -3090,6 +3152,7 @@ void UGatherTextFromSourceCommandlet::FStringMacroDescriptor::TryParse(const FSt
 					MacroContext.Key = Identifier;
 					MacroContext.SourceLocation = SourceLocation;
 					MacroContext.PlatformName = Context.FilePlatformName;
+					MacroContext.DevNotes = DevNotes;
 
 					if (EnumHasAnyFlags(Context.FileTypes, EGatherTextSourceFileTypes::Ini))
 					{
@@ -3270,7 +3333,56 @@ void UGatherTextFromSourceCommandlet::FStringTableEntryMacroDescriptor::TryParse
 					}
 					else if (!SourceString.IsEmpty())
 					{
-						Context.AddStringTableEntry(TableIdName, Key, SourceString);
+						Context.AddStringTableEntry(TableIdName, Key, SourceString, TEXT(""));
+					}
+				}
+			}
+		}
+	}
+}
+
+void UGatherTextFromSourceCommandlet::FStringTableNotedEntryMacroDescriptor::TryParse(const FString& Text, FSourceFileParseContext& Context) const
+{
+	// Attempt to parse something of the format
+	// LOCTABLE_SETNOTESTRING(Id, Key, SourceString, DevNotes)
+
+	if (!Context.ExcludedRegion && !Context.WithinBlockComment && !Context.WithinLineComment && !Context.WithinStringLiteral)
+	{
+		TArray<FString> Arguments;
+		if (ParseArgsFromMacro(StripCommentsFromToken(Text, Context), Arguments, Context))
+		{
+			if (Arguments.Num() != GetMinNumberOfArgument())
+			{
+				UE_LOGF(LogGatherTextFromSourceCommandlet, Warning, "%ls(%d): Expected %d arguments for %ls macro, but got %d. %ls", *Context.Filename, Context.LineNumber, GetMinNumberOfArgument(), *GetToken(), Arguments.Num(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+			}
+			else
+			{
+				Arguments[0].TrimStartInline();
+				FString TableId = Arguments[0];
+				Arguments[1].TrimStartInline();
+				FString Key = Arguments[1];
+				Arguments[2].TrimStartInline();
+				FString SourceString = Arguments[2];
+				Arguments[3].TrimStartInline();
+				FString DevNotes = Arguments[3];
+
+				const FString TableIdMacroDesc = FString::Printf(TEXT("%s(%d): \"Id\" argument in %s macro"), *Context.Filename, Context.LineNumber, *GetToken());
+				const FString KeyMacroDesc = FString::Printf(TEXT("%s(%d): \"Key\" argument in %s macro"), *Context.Filename, Context.LineNumber, *GetToken());
+				const FString SourceStringMacroDesc = FString::Printf(TEXT("%s(%d): \"SourceString\" argument in %s macro"), *Context.Filename, Context.LineNumber, *GetToken());
+				const FString DevNoteMacroDesc = FString::Printf(TEXT("%s(%d): \"DevNote\" argument in %s macro"), *Context.Filename, Context.LineNumber, *GetToken());
+
+				bool HasQuotes;
+				if (PrepareArgument(TableId, true, TableIdMacroDesc, HasQuotes) && PrepareArgument(Key, true, KeyMacroDesc, HasQuotes) && PrepareArgument(SourceString, true, SourceStringMacroDesc, HasQuotes) && PrepareArgument(DevNotes, true, DevNoteMacroDesc, HasQuotes))
+				{
+					const FName TableIdName = *TableId;
+
+					if (TableIdName.IsNone() || Key.IsEmpty())
+					{
+						UE_LOGF(LogGatherTextFromSourceCommandlet, Warning, "%ls(%d): %ls macro has an empty identifier and cannot be gathered.", *Context.Filename, Context.LineNumber, *GetToken());
+					}
+					else if (!SourceString.IsEmpty())
+					{
+						Context.AddStringTableEntry(TableIdName, Key, SourceString, DevNotes);
 					}
 				}
 			}
@@ -3426,6 +3538,102 @@ void UGatherTextFromSourceCommandlet::FStructuredLogMacroDescriptor::TryParse(co
 
 				Context.AddManifestText(GetToken(), Namespace, Format, MacroContext, Context.bIsNested);
 			}
+		}
+	}
+}
+
+UGatherTextFromSourceCommandlet::FDeclareErrorDescriptor::FDeclareErrorDescriptor(const TCHAR* InMacroName, const TCHAR* InKeyParameterName, int32 InMinArguments, int32 InNamespaceIndex, int32 InKeyIndex, int32 InTextIndex)
+	: FMacroDescriptor(InMacroName, InMinArguments)
+	, KeyParameterName(InKeyParameterName)
+	, NamespaceIndex(InNamespaceIndex)
+	, KeyIndex(InKeyIndex)
+	, TextIndex(InTextIndex)
+{
+}
+
+void UGatherTextFromSourceCommandlet::FDeclareErrorDescriptor::TryParse(const FString& Text, FSourceFileParseContext& Context) const
+{
+	// Attempt to parse something of the format
+	// UE_DECLARE_ERROR(ApiMacro, ModuleName, ErrorCode, ErrorName, FormatString...)
+	// UE_DECLARE_ERROR_CONTEXT(ApiMacro, ModuleName, ContextName, FormatString...)
+
+	// A localization entry formed with namespace ModuleName, key ErrorName, and unlocalized text FormatString
+	if (!Context.ExcludedRegion && !Context.WithinBlockComment && !Context.WithinLineComment && !Context.WithinStringLiteral)
+	{
+		TArray<FString> Arguments;
+		if (ParseArgsFromMacro(StripCommentsFromToken(Text, Context), Arguments, Context))
+		{
+			const FString SourceLocation = FSourceLocation(Context.Filename, Context.LineNumber).ToString();
+
+			if (Arguments.Num() < GetMinNumberOfArgument())
+			{
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{location}: Expected at least {expectedNbArguments} arguments for {macroName} macro, but got {nbArguments}. {context}",
+					("location", *SourceLocation),
+					("expectedNbArguments", GetMinNumberOfArgument()),
+					("macroName", *GetToken()),
+					("nbArguments", Arguments.Num()),
+					("context", *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd())),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
+				return;
+			}
+
+			// Macros take plain string literals and not TEXT("...")
+			constexpr bool bIsAutoText = true;
+			bool bHasQuotes = false;
+			// Per-argument leading whitespace from "," separators is preserved by ParseArgumentString;
+			// PrepareArgument only TrimEnds, so without TrimStart the leading space prevents TrimQuotes
+			// from recognizing the opening quote on string literals.
+			FString Namespace = Arguments[NamespaceIndex];
+			Namespace.TrimStartInline();
+			if (!PrepareArgument(Namespace, bIsAutoText, FString::Printf(TEXT("%s: \"Module\" argument in %s macro"), *SourceLocation, *GetToken()), bHasQuotes))
+			{
+				return;
+			}
+			if (Namespace.IsEmpty())
+			{
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): {macroName} macro has an empty {parameterName} and cannot be gathered.",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("macroName", *GetToken()),
+					("parameterName", "Module"),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
+				return;
+			}
+			FString Key = Arguments[KeyIndex];
+			Key.TrimStartInline();
+			if (!PrepareArgument(Key, bIsAutoText, FString::Printf(TEXT("%s: \"ErrorName\" argument in %s macro"), *SourceLocation, *GetToken()), bHasQuotes))
+			{
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): {macroName} macro has an empty {parameterName} and cannot be gathered.",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("macroName", *GetToken()),
+					("parameterName", KeyParameterName),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
+				return;
+			}
+			FString Format = Arguments[TextIndex];
+			Format.TrimStartInline();
+			if (!PrepareArgument(Format, bIsAutoText, FString::Printf(TEXT("%s: \"FormatString\" argument in %s macro"), *SourceLocation, *GetToken()), bHasQuotes))
+			{
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): {macroName} macro has an empty {parameterName} and cannot be gathered.",
+					("file", *Context.Filename),
+					("line", Context.LineNumber),
+					("macroName", *GetToken()),
+					("parameterName", "FormatString"),
+					("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+				);
+				return;
+			}
+
+			FManifestContext MacroContext;
+			MacroContext.Key = Key;
+			MacroContext.SourceLocation = SourceLocation;
+			MacroContext.PlatformName = Context.FilePlatformName;
+
+			Context.AddManifestText(GetToken(), Namespace, Format, MacroContext, Context.bIsNested);
 		}
 	}
 }

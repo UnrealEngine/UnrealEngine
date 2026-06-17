@@ -15,7 +15,7 @@ static constexpr const TCHAR* CombinedDNAPath = TEXT("/ArchetypeDNA/body_head_co
 
 static const FString& GetPluginContentDir()
 {
-	static const FString CachedContentDir = IPluginManager::Get().FindPlugin(TEXT(UE_PLUGIN_NAME))->GetContentDir();
+	static const FString CachedContentDir = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetContentDir();
 	return CachedContentDir;
 }
 
@@ -74,19 +74,24 @@ void FMetaHumanCommonDataUtils::SetPostProcessAnimBP(TNotNull<USkeletalMesh*> In
 	}
 }
 
-TSoftObjectPtr<UObject> FMetaHumanCommonDataUtils::GetDefaultFaceControlRig(const FStringView InAssetPath)
+TSoftObjectPtr<UObject> FMetaHumanCommonDataUtils::GetDefaultControlRigFromRegistry(const FStringView InAssetPath)
 {
 	FSoftObjectPath SoftPath(InAssetPath);
-	const FName FaceRigLongPackageName = FName(*SoftPath.GetLongPackageName());
+	const FName RigLongPackageName = FName(*SoftPath.GetLongPackageName());
 	
-	FAssetData FaceRigData = GetFirstAssetData(FaceRigLongPackageName);
+	FAssetData RigData = GetFirstAssetData(RigLongPackageName);
 
-	if (FaceRigData.IsValid())
+	if (RigData.IsValid())
 	{
-		return TSoftObjectPtr<UObject>(FaceRigData.ToSoftObjectPath());
+		return TSoftObjectPtr<UObject>(RigData.ToSoftObjectPath());
 	}
 
 	return nullptr;
+}
+
+TSoftObjectPtr<UObject> FMetaHumanCommonDataUtils::GetDefaultFaceControlRig(const FStringView InAssetPath)
+{
+	return  GetDefaultControlRigFromRegistry(InAssetPath);
 }
 
 FStringView FMetaHumanCommonDataUtils::GetAnimatorPluginFaceSkeletonPath()

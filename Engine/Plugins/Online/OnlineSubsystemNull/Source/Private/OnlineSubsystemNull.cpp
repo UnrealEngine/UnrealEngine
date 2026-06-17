@@ -4,6 +4,7 @@
 
 #include "HAL/RunnableThread.h"
 #include "Misc/Fork.h"
+#include "Misc/FileHelper.h"
 
 #include "OnlineAchievementsInterfaceNull.h"
 #include "OnlineAsyncTaskManagerNull.h"
@@ -14,6 +15,7 @@
 #include "OnlinePurchaseInterfaceNull.h"
 #include "OnlineSessionInterfaceNull.h"
 #include "OnlineStoreV2InterfaceNull.h"
+#include "OnlineTitleFileNull.h"
 
 #if WITH_ENGINE
 #include "VoiceInterfaceImpl.h"
@@ -103,7 +105,7 @@ IOnlineIdentityPtr FOnlineSubsystemNull::GetIdentityInterface() const
 
 IOnlineTitleFilePtr FOnlineSubsystemNull::GetTitleFileInterface() const
 {
-	return nullptr;
+	return TitleFileInterface;
 }
 
 IOnlineStoreV2Ptr FOnlineSubsystemNull::GetStoreV2Interface() const
@@ -188,6 +190,11 @@ bool FOnlineSubsystemNull::Tick(float DeltaTime)
 	if (SessionInterface.IsValid())
 	{
 		SessionInterface->Tick(DeltaTime);
+	}
+
+	if (TitleFileInterface.IsValid())
+	{
+		TitleFileInterface->Tick(DeltaTime);
 	}
 
 #if WITH_ENGINE
@@ -314,6 +321,7 @@ bool FOnlineSubsystemNull::Init()
 		StoreV2Interface = MakeShareable(new FOnlineStoreV2Null(*this));
 		PurchaseInterface = MakeShareable(new FOnlinePurchaseNull(*this));
 		MessageSanitizerInterface = MakeShareable(new FMessageSanitizerNull());
+		TitleFileInterface = MakeShareable(new FOnlineTitleFileNull());
 	}
 	else
 	{
@@ -365,6 +373,7 @@ bool FOnlineSubsystemNull::Shutdown()
 	DESTRUCT_INTERFACE(LeaderboardsInterface);
 	DESTRUCT_INTERFACE(SessionInterface);
 	DESTRUCT_INTERFACE(MessageSanitizerInterface);
+	DESTRUCT_INTERFACE(TitleFileInterface);
 
 #undef DESTRUCT_INTERFACE
 	

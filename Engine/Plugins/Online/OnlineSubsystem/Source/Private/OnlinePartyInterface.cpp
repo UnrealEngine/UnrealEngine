@@ -108,11 +108,11 @@ void FOnlinePartyData::FromJson(const FString& JsonString)
 		if (JsonObject->HasTypedField<EJson::Object>(TEXT("Attrs")))
 		{
 			const TSharedPtr<FJsonObject>& JsonProperties = JsonObject->GetObjectField(TEXT("Attrs"));
-			for (const TPair<FString, TSharedPtr<FJsonValue>>& JsonProperty : JsonProperties->Values)
+			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonProperty : JsonProperties->Values)
 			{
 				FString PropertyName;
 				FVariantData PropertyData;
-				if (PropertyData.FromJsonValue(JsonProperty.Key, JsonProperty.Value.ToSharedRef(), PropertyName))
+				if (PropertyData.FromJsonValue(FString(JsonProperty.Key), JsonProperty.Value.ToSharedRef(), PropertyName))
 				{
 					KeyValAttrs.Add(PropertyName, PropertyData);
 				}

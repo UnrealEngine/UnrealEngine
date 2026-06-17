@@ -9,7 +9,7 @@
 #include "CoreMinimal.h"
 #include "HAL/FileManager.h"
 #include "Hash/Blake3.h"
-#include "Hash/xxhash.h"
+#include "Hash/ShaderHash.h"
 #include "Stats/Stats.h"
 #include "Templates/RefCounting.h"
 #include "Misc/EnumClassFlags.h"
@@ -24,16 +24,17 @@ class Error;
 class IShaderFormat;
 class FShaderCommonCompileJob;
 class FShaderCompileJob;
-struct FShaderCompilerInput;
 class FShaderPipelineCompileJob;
+
+struct FShaderCompilerInput;
 
 using FShaderSharedStringPtr = TSharedPtr<FString, ESPMode::ThreadSafe>;
 typedef TSharedPtr<TArray<ANSICHAR>, ESPMode::ThreadSafe> FShaderSharedAnsiStringPtr;
 
 // this is for the protocol, not the data, bump if FShaderCompilerInput/FShaderPreprocessOutput serialization, SerializeWorkerInput or ProcessInputFromArchive changes.
-inline const int32 ShaderCompileWorkerInputVersion = 32;
+inline const int32 ShaderCompileWorkerInputVersion = 33;
 // this is for the protocol, not the data, bump if FShaderCompilerOutput or WriteToOutputArchive changes.
-inline const int32 ShaderCompileWorkerOutputVersion = 28;
+inline const int32 ShaderCompileWorkerOutputVersion = 31;
 // this is for the protocol, not the data.
 inline const int32 ShaderCompileWorkerSingleJobHeader = 'S';
 // this is for the protocol, not the data.
@@ -46,7 +47,9 @@ extern RENDERCORE_API const FGuid UE_SHADER_CACHE_VERSION;
 
 namespace UE::ShaderCompiler
 {
+	UE_DEPRECATED(5.8, "UE::ShaderCompiler::GetBindlessConfiguration has been replaced by FShaderPlatformConfig::GetBindlessConfiguration")
 	RENDERCORE_API ERHIBindlessConfiguration GetBindlessConfiguration(EShaderPlatform ShaderPlatform);
+
 	RENDERCORE_API bool ShouldCompileWithBindlessEnabled(EShaderPlatform ShaderPlatform, const FShaderCompilerInput& Input);
 
 	UE_DEPRECATED(5.7, "GetBindlessResourcesConfiguration is now GetBindlessConfiguration")
@@ -233,6 +236,11 @@ struct FShaderCompilerInput
 	// Shader pipeline information
 	TArray<FString> UsedOutputs;
 
+	// Uniform buffer that are (dis)allowed to be used for (non) VS frequencies: relies on reflection data to fail 
+	// compilation even though the shader may actually compile. This ensures we don't start using a uniform buffer by mistake
+	TArray<FString> VSDisallowedUniformBufferNames;
+	TArray<FString> NonVSDisallowedUniformBufferNames;
+
 	// Dump debug path (up to platform) e.g. "D:/Project/Saved/ShaderDebugInfo/PCD3D_SM5"
 	FString DumpDebugInfoRootPath;
 	// only used if enabled by r.DumpShaderDebugInfo (platform/groupname) e.g. ""
@@ -267,6 +275,9 @@ struct FShaderCompilerInput
 	/** Oodle-specific compression level - used if CompressionFormat is set to NAME_Oodle. */
 	FOodleDataCompression::ECompressionLevel OodleLevel;
 
+	// Marks the compile job for being used with a ShaderPipeline. This tells the shader backend to remove unused interpolators from the Pixel input and Vertex output (in that order).
+	// Therefore, ShaderPipelines compile their Pixel shader first, to determine what input is actually used and then compile the Vertex shader, to remove output interpolators that are no longer needed by the Pixel input.
+	// Only the first stage in a ShaderPipeline job enables this attribute when the job is constructed and the next stage propagates its value in CompileShaderPipeline().
 	bool bCompilingForShaderPipeline = false;
 	bool bIncludeUsedOutputs = false;
 
@@ -410,11 +421,7 @@ struct FShaderCompilerInput
 struct FShaderCompilerError
 {
 	FShaderCompilerError(const TCHAR* InStrippedErrorMessage = TEXT(""))
-		: ErrorVirtualFilePath(TEXT(""))
-		, ErrorLineString(TEXT(""))
-		, StrippedErrorMessage(InStrippedErrorMessage)
-		, HighlightedLine(TEXT(""))
-		, HighlightedLineMarker(TEXT(""))
+		: StrippedErrorMessage(InStrippedErrorMessage)
 	{}
 
 	FShaderCompilerError(const TCHAR* InVirtualFilePath, const TCHAR* InLineString, const TCHAR* InStrippedErrorMessage)
@@ -426,17 +433,11 @@ struct FShaderCompilerError
 	{}
 
 	FShaderCompilerError(FString&& InStrippedErrorMessage)
-		: ErrorVirtualFilePath(TEXT(""))
-		, ErrorLineString(TEXT(""))
-		, StrippedErrorMessage(MoveTemp(InStrippedErrorMessage))
-		, HighlightedLine(TEXT(""))
-		, HighlightedLineMarker(TEXT(""))
+		: StrippedErrorMessage(MoveTemp(InStrippedErrorMessage))
 	{}
 
 	FShaderCompilerError(FString&& InStrippedErrorMessage, FString&& InHighlightedLine, FString&& InHighlightedLineMarker)
-		: ErrorVirtualFilePath(TEXT(""))
-		, ErrorLineString(TEXT(""))
-		, StrippedErrorMessage(MoveTemp(InStrippedErrorMessage))
+		: StrippedErrorMessage(MoveTemp(InStrippedErrorMessage))
 		, HighlightedLine(MoveTemp(InHighlightedLine))
 		, HighlightedLineMarker(MoveTemp(InHighlightedLineMarker))
 	{}
@@ -497,6 +498,9 @@ struct FShaderCompilerOutput
 	,	bSucceeded(false)
 	,	bSupportsQueryingUsedAttributes(false)
 	,	bSerializingForCache(false)
+	,	bInterpolatorRemovalFailed(false)
+	,	bForceDumpDebugInfo(false)
+	,	bForceLogDiagnosticMessages(false)
 	{
 	}
 
@@ -504,7 +508,7 @@ struct FShaderCompilerOutput
 	TArray<FShaderCompilerError> Errors;
 	FShaderTarget Target;
 	FShaderCode ShaderCode;
-	FSHAHash OutputHash;
+	FShaderHash OutputHash;
 	FShaderCompilerInputHash ValidateInputHash;
 	uint32 NumInstructions;
 	uint32 NumTextureSamplers;
@@ -512,19 +516,27 @@ struct FShaderCompilerOutput
 	double PreprocessTime;
 	bool bSucceeded;
 	bool bSupportsQueryingUsedAttributes;
-	UE_DEPRECATED(5.6, "bSerializeModifiedSource is no longer used")
-	bool bSerializeModifiedSource;
 	bool bSerializingForCache;
-	TArray<FString> UsedAttributes;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Explicitly-defaulted copy/move ctors & assignment operators are needed temporarily due to deprecation
-	// of bSerializeModifiedSource field. These can be removed once the deprecation window for this field ends.
-	FShaderCompilerOutput(FShaderCompilerOutput&&) = default;
-	FShaderCompilerOutput(const FShaderCompilerOutput&) = default;
-	FShaderCompilerOutput& operator=(FShaderCompilerOutput&&) = default;
-	FShaderCompilerOutput& operator=(const FShaderCompilerOutput&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	/** Specifies that the interpolator removal optimization failed for this job.
+	 * If the job still succeeded, then all other shaders for the associated pipeline job
+	 * must also skip interpolator removal to avoid mismatch between interpolators of shader stages.
+	 */
+	bool bInterpolatorRemovalFailed;
+
+	/** Specifies to always dump debug information for this job output.
+	 * If the compile job was successful, this allows to dump debug information to diagnose failed intermediate results, regardless of r.DumpShaderDebugInfo configuration.
+	 * This is primarily used when the cross-compilation pipeline is triggered due to internal compiler errors (usually with FXC).
+	 */
+	bool bForceDumpDebugInfo;
+
+	/** Specifies to always log diagnostic messages.
+	 * If the compile job was successful, this will be printed with Display verbosity.
+	 * If r.ShaderDevelopmentMode is enabled, this will be printed with Warning verbosity.
+	 */
+	bool bForceLogDiagnosticMessages;
+
+	TArray<FString> UsedAttributes;
 
 	TArray<FShaderCodeValidationStride> ParametersStrideToValidate;
 	TArray<FShaderCodeValidationType> ParametersSRVTypeToValidate;
@@ -545,9 +557,6 @@ struct FShaderCompilerOutput
 	 * a different entry point than was set on the FShaderCompilerInput struct. */
 	FString ModifiedEntryPointName;
 
-	UE_DEPRECATED(5.6, "Use symbols accessors (GetSymbolWriteAccess, GetSymbolReadView) on FShaderCode object instead (ShaderCode member)")
-	TArray<uint8> PlatformDebugData;
-
 	TArray<FGenericShaderStat> ShaderStatistics;
 
 	/** Generates OutputHash from the compiler output. */
@@ -561,6 +570,12 @@ struct FShaderCompilerOutput
 
 	/** Add optional diagnostic data in ShaderCode to perform assert translation at runtime*/
 	RENDERCORE_API void SerializeShaderDiagnosticData();
+
+	template<typename... Types>
+	void AddErrorf(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args)
+	{
+		Errors.Emplace(FString::Printf(Fmt, Args...));
+	}
 
 	template<typename TValue>
 	void AddStatistic(const TCHAR* Name, TValue Value, FGenericShaderStat::EFlags Flags = FGenericShaderStat::EFlags::None, FName TagName = NAME_None)
@@ -605,16 +620,19 @@ struct FShaderCompilerOutput
 	{
 		// Note: this serialize is used to pass between UE and the shader compile worker, recompile both when modifying
 		Ar << Output.ParameterMap;
-		Ar << Output.Errors;
 		Ar << Output.Target;
 		Ar << Output.bSerializingForCache;
 		if (!Output.bSerializingForCache)
 		{
 			// skip serializing these fields when saving to cache/DDC; only needed when reading back results from workers
+			Ar << Output.Errors;
 			Ar << Output.ShaderCode;
 			Ar << Output.ValidateInputHash;
 			Ar << Output.CompileTime;
 		}
+		Ar << Output.bInterpolatorRemovalFailed;
+		Ar << Output.bForceDumpDebugInfo;
+		Ar << Output.bForceLogDiagnosticMessages;
 		Ar << Output.OutputHash;
 		Ar << Output.NumInstructions;
 		Ar << Output.NumTextureSamplers;
@@ -664,8 +682,8 @@ extern RENDERCORE_API const IShaderFormat* FindShaderFormat(FName Format, const 
 
 // Executes preprocessing for the given job, if the job is marked to be preprocessed independently prior to compilation.
 extern RENDERCORE_API bool PreprocessShader(FShaderCommonCompileJob* Job);
-extern RENDERCORE_API void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCompileJob& Job, const FString& WorkingDirectory, int32* CompileCount = nullptr);
-extern RENDERCORE_API void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FShaderPipelineCompileJob* PipelineJob, const FString& WorkingDirectory, int32* CompileCount = nullptr);
+extern RENDERCORE_API void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCompileJob& Job, int32* CompileCount = nullptr);
+extern RENDERCORE_API void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FShaderPipelineCompileJob* PipelineJob, int32* CompileCount = nullptr);
 
 /**
  * Validates the format of a virtual shader file path.
@@ -703,7 +721,7 @@ extern RENDERCORE_API bool LoadCachedShaderSourceFile(const TCHAR* VirtualFilePa
 
 struct FShaderPreprocessDependency
 {
-	FXxHash64					PathInSourceHash;		// PathInSourceHash doesn't include PathInSource's null terminator, so hash computation can use a string view
+	FShaderHash					PathInSourceHash;		// PathInSourceHash doesn't include PathInSource's null terminator, so hash computation can use a string view
 	TArray<ANSICHAR>			PathInSource;			// Path as it appears in include directive in original shader source, allowing faster case sensitive hash
 	TArray<ANSICHAR>			ParentPath;				// For relative paths, ResultPath is dependent on the parent file the include directive is found in
 	TArray<ANSICHAR>			ResultPath;
@@ -711,7 +729,7 @@ struct FShaderPreprocessDependency
 	uint32						ResultPathUniqueIndex;	// Index of first instance of a given result path in Dependencies array
 	FShaderSharedAnsiStringPtr	StrippedSource;			// Source with comments stripped out, and converted to ANSICHAR (output of ShaderConvertAndStripComments)
 
-	inline bool EqualsPathInSource(const ANSICHAR* InPathInSource, int32 InPathInSourceLen, FXxHash64 InPathInSourceHash, const ANSICHAR* InParentPath) const
+	inline bool EqualsPathInSource(const ANSICHAR* InPathInSource, int32 InPathInSourceLen, FShaderHash InPathInSourceHash, const ANSICHAR* InParentPath) const
 	{
 		// PathInSource is case sensitive, ParentPath is case insensitive.
 		// If the path is absolute (starts with '/'), then the parent path isn't relevant, and shouldn't be checked.

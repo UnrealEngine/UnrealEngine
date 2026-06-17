@@ -22,10 +22,9 @@ void UCustomizableObjectNodeModifierClipWithMesh::AllocateDefaultPins(UCustomiza
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
-	UEdGraphPin* ClipMeshPin = CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName("Clip Mesh"));
-	ClipMeshPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Input, Schema->PC_Mesh, TEXT("Clip Mesh"), LOCTEXT("ClipMesh", "Clip Mesh"));
 
-	UEdGraphPin* OutputPin_p = CustomCreatePin(EGPD_Output, Schema->PC_Modifier, FName("Modifier"));
+	CustomCreatePin(EGPD_Output, Schema->PC_Modifier, TEXT("Modifier"), LOCTEXT("Modifier", "Modifier"));
 
 	//Create Node Modifier Common Pins
 	Super::AllocateDefaultPins(RemapPins);
@@ -64,7 +63,7 @@ void UCustomizableObjectNodeModifierClipWithMesh::BackwardsCompatibleFixup(int32
 				{
 					// Conversion failed?
 					ensure(false);
-					UE_LOG(LogMutable, Warning, TEXT("[%s] UCustomizableObjectNodeModifierClipWithMesh version upgrade failed."), *GetOutermost()->GetName());
+					UE_LOGF(LogMutable, Warning, "[%ls] UCustomizableObjectNodeModifierClipWithMesh version upgrade failed.", *GetOutermost()->GetName());
 				}
 
 				// If the tag was added to another CO, keep track of the addition to be able to repeat it in case
@@ -81,7 +80,7 @@ void UCustomizableObjectNodeModifierClipWithMesh::BackwardsCompatibleFixup(int32
 			}
 			else
 			{
-				UE_LOG(LogMutable, Log, TEXT("[%s] UCustomizableObjectNodeModifierClipWithMesh has no parent. It will not be upgraded."), *GetOutermost()->GetName());
+				UE_LOGF(LogMutable, Log, "[%ls] UCustomizableObjectNodeModifierClipWithMesh has no parent. It will not be upgraded.", *GetOutermost()->GetName());
 			}
 		}
 
@@ -111,7 +110,7 @@ void UCustomizableObjectNodeModifierClipWithMesh::PostEditChangeProperty(struct 
 
 FText UCustomizableObjectNodeModifierClipWithMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Clip_Mesh_With_Mesh", "Clip Mesh With Mesh");
+	return LOCTEXT("Clip_Mesh_With_Mesh_Modifier", "Clip Mesh With Mesh");
 }
 
 
@@ -129,7 +128,7 @@ UEdGraphPin* UCustomizableObjectNodeModifierClipWithMesh::GetClipMeshPin() const
 
 FText UCustomizableObjectNodeModifierClipWithMesh::GetTooltipText() const
 {
-	return LOCTEXT("Clip_Mesh_Mesh_Tooltip", "Removes the part of a mesh section that is completely enclosed in a mesh volume.\nIt only removes the faces that fall completely inside the cutting volume, along with the vertices and edges that define only faces that are deleted.");
+	return LOCTEXT("Clip_Mesh_With_Mesh_Modifier_Tooltip", "Removes the part of a mesh section that is completely enclosed in a mesh volume.\nIt only removes the faces that fall completely inside the cutting volume, along with the vertices and edges that define only faces that are deleted.");
 }
 
 #undef LOCTEXT_NAMESPACE

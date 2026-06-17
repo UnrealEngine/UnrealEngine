@@ -25,7 +25,7 @@ void FUMGStyle::Shutdown()
 
 FName FUMGStyle::GetStyleSetName()
 {
-	static FName StyleSetName(TEXT("UMGStyle"));
+	static FName StyleSetName("UMGStyle");
 	return StyleSetName;
 }
 

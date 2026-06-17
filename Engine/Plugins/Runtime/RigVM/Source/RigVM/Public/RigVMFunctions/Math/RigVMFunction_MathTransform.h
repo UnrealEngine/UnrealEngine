@@ -8,18 +8,27 @@
 
 #define UE_API RIGVM_API
 
+/*
+ * The base class for all pure transform math nodes
+ */
 USTRUCT(meta=(Abstract, Category="Math|Transform", MenuDescSuffix="(Transform)"))
 struct FRigVMFunction_MathTransformBase : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
 
+/*
+ * The base class for all mutable transform math nodes
+ */
 USTRUCT(meta=(Abstract, Category="Math|Transform", MenuDescSuffix="(Transform)"))
 struct FRigVMFunction_MathTransformMutableBase : public FRigVMFunction_MathMutableBase
 {
 	GENERATED_BODY()
 };
 
+/*
+ * The base class for all unary transform math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathTransformUnaryOp : public FRigVMFunction_MathTransformBase
 {
@@ -30,13 +39,18 @@ struct FRigVMFunction_MathTransformUnaryOp : public FRigVMFunction_MathTransform
 		Value = Result = FTransform::Identity;
 	}
 
+	// The input value
 	UPROPERTY(meta=(Input))
 	FTransform Value;
 
+	// The result of the operation
 	UPROPERTY(meta=(Output))
 	FTransform Result;
 };
 
+/*
+ * The base class for all binary transform math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathTransformBinaryOp : public FRigVMFunction_MathTransformBase
 {
@@ -47,16 +61,22 @@ struct FRigVMFunction_MathTransformBinaryOp : public FRigVMFunction_MathTransfor
 		A = B = Result = FTransform::Identity;
 	}
 
+	// The first value for the operation
 	UPROPERTY(meta=(Input))
 	FTransform A;
 
+	// The second value for the operation
 	UPROPERTY(meta=(Input))
 	FTransform B;
 
+	// The resulting value
 	UPROPERTY(meta=(Output))
 	FTransform Result;
 };
 
+/*
+ * The base class for all aggregational transform math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathTransformBinaryAggregateOp : public FRigVMFunction_MathTransformBase
 {
@@ -67,12 +87,15 @@ struct FRigVMFunction_MathTransformBinaryAggregateOp : public FRigVMFunction_Mat
 		A = B = Result = FTransform::Identity;
 	}
 
+	// The first value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	FTransform A;
 
+	// The second value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	FTransform B;
 
+	// The resulting value
 	UPROPERTY(meta=(Output, Aggregate))
 	FTransform Result;
 };
@@ -155,9 +178,11 @@ struct FRigVMFunction_MathTransformFromEulerTransformV2 : public FRigVMFunction_
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input euler transform to convert
 	UPROPERTY(meta=(Input))
 	FEulerTransform Value;
 
+	// The resulting composed transform
 	UPROPERTY(meta=(Output))
 	FTransform Result;
 };
@@ -179,9 +204,11 @@ struct FRigVMFunction_MathTransformToEulerTransform : public FRigVMFunction_Math
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input transform to convert
 	UPROPERTY(meta=(Input))
 	FTransform Value;
 
+	// The resulting composed euler transform
 	UPROPERTY(meta=(Output))
 	FEulerTransform Result;
 };
@@ -203,15 +230,19 @@ struct FRigVMFunction_MathTransformToVectors : public FRigVMFunction_MathTransfo
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input transform
 	UPROPERTY(meta=(Input))
 	FTransform Value;
 
+	// The rotation's forward axis
 	UPROPERTY(meta=(Output))
 	FVector Forward;
 
+	// The rotation's right axis
 	UPROPERTY(meta=(Output))
 	FVector Right;
 
+	// The rotation's up axis
 	UPROPERTY(meta=(Output))
 	FVector Up;
 };
@@ -243,12 +274,15 @@ struct FRigVMFunction_MathTransformMakeRelative : public FRigVMFunction_MathTran
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The global transform to make relative
 	UPROPERTY(meta=(Input))
 	FTransform Global;
 
+	// The parent global transform to make the input relative to
 	UPROPERTY(meta=(Input))
 	FTransform Parent;
 
+	// The resulting relative transform
 	UPROPERTY(meta=(Output))
 	FTransform Local;
 };
@@ -269,12 +303,15 @@ struct FRigVMFunction_MathTransformMakeAbsolute : public FRigVMFunction_MathTran
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input local transform to make absolute
 	UPROPERTY(meta = (Input))
 	FTransform Local;
 
+	// The parent global transform to make the local absolute to
 	UPROPERTY(meta = (Input))
 	FTransform Parent;
 
+	// The resulting global transform
 	UPROPERTY(meta = (Output))
 	FTransform Global;
 };
@@ -300,6 +337,7 @@ struct FRigVMFunction_MathTransformAccumulateArray : public FRigVMFunction_MathT
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input transform array to accumulate
 	UPROPERTY(meta=(Input, Output))
 	TArray<FTransform> Transforms;
 
@@ -324,7 +362,7 @@ struct FRigVMFunction_MathTransformAccumulateArray : public FRigVMFunction_MathT
 };
 
 /**
- * Returns the negative value
+ * Returns the inverted transform of the input
  */
 USTRUCT(meta=(DisplayName="Inverse", TemplateName="Inverse"))
 struct FRigVMFunction_MathTransformInverse : public FRigVMFunction_MathTransformUnaryOp
@@ -351,15 +389,19 @@ struct FRigVMFunction_MathTransformLerp : public FRigVMFunction_MathTransformBas
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The first transform to interpolate from
 	UPROPERTY(meta=(Input))
 	FTransform A;
 
+	// The second transform to interpolate to
 	UPROPERTY(meta=(Input))
 	FTransform B;
 
-	UPROPERTY(meta=(Input))
+	// The blend value for the interpolation
+	UPROPERTY(meta=(Input, UIMin = "0", UIMax = "1"))
 	float T;
 
+	// The resulting interpolated transform
 	UPROPERTY(meta=(Output))
 	FTransform Result;
 };
@@ -413,13 +455,16 @@ struct FRigVMFunction_MathTransformRotateVector : public FRigVMFunction_MathTran
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
-
+	
+	// The input transform to rotate the input vector by
 	UPROPERTY(meta=(Input))
 	FTransform Transform;
 
+	// The input vector to rotate
 	UPROPERTY(meta=(Input))
 	FVector Vector;
 
+	// The resulting rotated vector
 	UPROPERTY(meta=(Output))
 	FVector Result;
 };
@@ -441,12 +486,15 @@ struct FRigVMFunction_MathTransformTransformVector : public FRigVMFunction_MathT
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input transform to transform the input vector by
 	UPROPERTY(meta=(Input))
 	FTransform Transform;
 
+	// The input vector to transform
 	UPROPERTY(meta=(Input))
 	FVector Location;
 
+	// The resulting transformed vector
 	UPROPERTY(meta=(Output))
 	FVector Result;
 };
@@ -472,21 +520,27 @@ struct FRigVMFunction_MathTransformFromSRT : public FRigVMFunction_MathTransform
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The location for the desired transform
 	UPROPERTY(meta=(Input))
 	FVector Location;
 
+	// The euler angles in degrees for the desired transform
 	UPROPERTY(meta=(Input))
 	FVector Rotation;
 
+	// The rotation order to interpret the euler angles by
 	UPROPERTY(meta=(Input))
 	EEulerRotationOrder RotationOrder;
 
+	// The scale for the desired transform
 	UPROPERTY(meta=(Input))
 	FVector Scale;
 
+	// The result as a transform
 	UPROPERTY(meta=(Output))
 	FTransform Transform;
 
+	// The result as a euler transform
 	UPROPERTY(meta=(Output))
 	FEulerTransform EulerTransform;
 };
@@ -507,21 +561,25 @@ struct FRigVMFunction_MathTransformArrayToSRT : public FRigVMFunction_MathTransf
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input transform array to decompose
 	UPROPERTY(meta = (Input))
 	TArray<FTransform> Transforms;
 
+	// The array of translations - one for each input transform
 	UPROPERTY(meta = (Output))
 	TArray<FVector> Translations;
 
+	// The array of rotation - one for each input transform
 	UPROPERTY(meta = (Output))
 	TArray<FQuat> Rotations;
 
+	// The array of scale values - one for each input transform
 	UPROPERTY(meta = (Output))
 	TArray<FVector> Scales;
 };
 
 /**
- * Clamps a position using a plane collision, cylindric collision or spherical collision.
+ * Clamps a transform's position using a plane collision, cylindric collision or spherical collision.
  */
 USTRUCT(meta = (DisplayName = "Clamp Spatially", TemplateName="ClampSpatially", Keywords = "Collide,Collision"))
 struct FRigVMFunction_MathTransformClampSpatially : public FRigVMFunction_MathTransformBase
@@ -544,12 +602,15 @@ struct FRigVMFunction_MathTransformClampSpatially : public FRigVMFunction_MathTr
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input transform to clamp
 	UPROPERTY(meta = (Input))
 	FTransform Value;
 
+	// The axis to use for the filter
 	UPROPERTY(meta = (Input))
 	TEnumAsByte<EAxis::Type> Axis;
 
+	// The filter / spatial mode to use
 	UPROPERTY(meta = (Input))
 	TEnumAsByte<ERigVMClampSpatialMode::Type> Type;
 
@@ -571,15 +632,19 @@ struct FRigVMFunction_MathTransformClampSpatially : public FRigVMFunction_MathTr
 	UPROPERTY(meta = (Input))
 	FTransform Space;
 
+	// Draws debug information if True
 	UPROPERTY(meta = (Input))
 	bool bDrawDebug;
 
+	// The color to use for the debug draw
 	UPROPERTY(meta = (Input))
 	FLinearColor DebugColor;
 
+	// The thickness to use for the debug draw
 	UPROPERTY(meta = (Input))
 	float DebugThickness;
 
+	// The resulting transform with a clamped position
 	UPROPERTY(meta = (Output))
 	FTransform Result;
 };
@@ -603,6 +668,7 @@ struct FRigVMFunction_MathTransformMirrorTransform : public FRigVMFunction_MathT
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input transform to mirror
 	UPROPERTY(meta=(Input))
 	FTransform Value;
 
@@ -618,6 +684,7 @@ struct FRigVMFunction_MathTransformMirrorTransform : public FRigVMFunction_MathT
 	UPROPERTY(meta=(Input))
 	FTransform CentralTransform;
 
+	// The resulting mirrored transform
 	UPROPERTY(meta=(Output))
 	FTransform Result;
 };

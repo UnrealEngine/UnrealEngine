@@ -7,7 +7,7 @@
 
 void FInternetAddr::DumpAddrData() const
 {
-	UE_LOG(LogSockets, Log, TEXT("Dumping Addr Data : Addr = %s Protocol = %s Port = %i PlatformPort = %i"), *ToString(true), *GetProtocolType().ToString(), GetPort(), GetPlatformPort());
+	UE_LOGF(LogSockets, Log, "Dumping Addr Data : Addr = %ls Protocol = %ls Port = %i PlatformPort = %i", *ToString(true), *GetProtocolType().ToString(), GetPort(), GetPlatformPort());
 }
 
 /**

@@ -15,7 +15,7 @@
 #endif
 
 
-UE_TRACE_CHANNEL_DEFINE(IoStoreChannel)
+UE_TRACE_CHANNEL_DEFINE(IoStoreChannel, "I/O dispatcher requests, backend operations, and chunk loading.")
 UE_TRACE_METADATA_EVENT_DEFINE(IoStoreTag)
 
 UE_TRACE_EVENT_BEGIN(IoStore, BackendName, NoSync)

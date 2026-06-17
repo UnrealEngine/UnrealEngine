@@ -28,9 +28,7 @@ struct FGameplayTargetDataFilter
 {
 	GENERATED_USTRUCT_BODY()
 
-	virtual ~FGameplayTargetDataFilter()
-	{
-	}
+	virtual ~FGameplayTargetDataFilter() = default;
 
 	/** Returns true if the actor passes the filter and will be targeted */
 	virtual bool FilterPassesForActor(const AActor* ActorToBeFiltered) const

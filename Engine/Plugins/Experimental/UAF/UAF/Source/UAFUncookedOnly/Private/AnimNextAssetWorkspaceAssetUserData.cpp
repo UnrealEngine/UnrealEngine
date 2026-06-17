@@ -20,16 +20,16 @@ void UAnimNextAssetWorkspaceAssetUserData::GetAssetRegistryTags(FAssetRegistryTa
 	{
 		CachedExports.Exports.Reset();
 		{
-			UAnimNextRigVMAsset* Asset = CastChecked<UAnimNextRigVMAsset>(GetOuter());
-			if (const UAnimNextRigVMAssetEditorData* GraphEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset))
+			UUAFRigVMAsset* Asset = CastChecked<UUAFRigVMAsset>(GetOuter());
+			if (const UUAFRigVMAssetEditorData* GraphEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset))
 			{
 				FWorkspaceOutlinerItemExport& RootAssetExport = CachedExports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(Asset->GetFName(), Asset));
 
-				if(Asset->IsA<UAnimNextModule>())
+				if(Asset->IsA<UUAFSystem>())
 				{
 					RootAssetExport.GetData().InitializeAsScriptStruct(FAnimNextModuleOutlinerData::StaticStruct());
 				}
-				else if(Asset->IsA<UAnimNextSharedVariables>())
+				else if(Asset->IsA<UUAFSharedVariables>())
 				{
 					RootAssetExport.GetData().InitializeAsScriptStruct(FAnimNextSharedVariablesOutlinerData::StaticStruct());
 				}

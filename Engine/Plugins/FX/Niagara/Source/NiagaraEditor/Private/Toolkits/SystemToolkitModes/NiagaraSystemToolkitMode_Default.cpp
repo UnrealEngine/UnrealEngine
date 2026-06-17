@@ -15,9 +15,9 @@
 
 #define LOCTEXT_NAMESPACE "NiagaraSystemToolkitMode_Default"
 
-FNiagaraSystemToolkitMode_Default::FNiagaraSystemToolkitMode_Default(TWeakPtr<FNiagaraSystemToolkit> InSystemToolkit) : FNiagaraSystemToolkitModeBase(FNiagaraSystemToolkit::DefaultModeName, InSystemToolkit)
+FNiagaraSystemToolkitMode_Default::FNiagaraSystemToolkitMode_Default(TWeakPtr<FNiagaraSystemToolkit> InSystemToolkit) : FNiagaraSystemToolkitModeBase(FNiagaraSystemToolkitModeBase::DefaultModeName, InSystemToolkit)
 {
-	TabLayout = FTabManager::NewLayout("Standalone_Niagara_System_Layout_v29")
+	TabLayout = FTabManager::NewLayout("Standalone_Niagara_System_Layout_v30")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
@@ -79,6 +79,10 @@ FNiagaraSystemToolkitMode_Default::FNiagaraSystemToolkitMode_Default(TWeakPtr<FN
 				)
 			)
 		);
+
+	const UNiagaraEditorSettings* NiagaraEditorSettings = GetDefault<UNiagaraEditorSettings>();
+	NiagaraEditorSettings->ExternalExtendLayoutForAsset(LayoutExtender.ToSharedRef(), SystemToolkit.Pin()->GetSystemViewModel()->GetSystem());
+	TabLayout->ProcessExtensions(*LayoutExtender.Get());
 	
 	ExtendToolbar();
 }
@@ -106,6 +110,39 @@ void FNiagaraSystemToolkitMode_Default::ExtendToolbar()
 			MenuBuilder.AddMenuEntry(FNiagaraEditorCommands::Get().OpenDebugOutliner);
 #endif
 			MenuBuilder.AddMenuEntry(FNiagaraEditorCommands::Get().OpenAttributeSpreadsheet);
+			return MenuBuilder.MakeWidget();
+		}
+
+		static TSharedRef<SWidget> FillSettingsMenu(FNiagaraSystemToolkit* Toolkit)
+		{
+			FMenuBuilder MenuBuilder(true, Toolkit->GetToolkitCommands());
+			if (FProperty* AutoPlayProperty = UNiagaraEditorSettings::StaticClass()->FindPropertyByName("bAutoPlay"))
+			{
+				MenuBuilder.AddMenuEntry(
+					AutoPlayProperty->GetDisplayNameText(),
+					AutoPlayProperty->GetToolTipText(),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda(
+							[]()
+							{
+								UNiagaraEditorSettings* EditorSettings = GetMutableDefault<UNiagaraEditorSettings>();
+								EditorSettings->SetAutoPlay(!EditorSettings->GetAutoPlay());
+							}
+						),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateLambda(
+							[]() -> bool
+							{
+								return GetDefault<UNiagaraEditorSettings>()->GetAutoPlay();
+							}
+						)
+					),
+					NAME_None,
+					EUserInterfaceActionType::ToggleButton
+				);
+			}
+
 			return MenuBuilder.MakeWidget();
 		}
 
@@ -246,10 +283,10 @@ void FNiagaraSystemToolkitMode_Default::ExtendToolbar()
 			
 			ToolbarBuilder.BeginSection("Scalability");
 			{
-				FUIAction ScalabilityToggleAction(FExecuteAction::CreateRaw(Toolkit, &FNiagaraSystemToolkit::SetCurrentMode, FNiagaraSystemToolkit::ScalabilityModeName));
+				FUIAction ScalabilityToggleAction(FExecuteAction::CreateRaw(Toolkit, &FNiagaraSystemToolkit::SetCurrentMode, FNiagaraSystemToolkitModeBase::ScalabilityModeName));
 				ScalabilityToggleAction.GetActionCheckState = FGetActionCheckState::CreateLambda([Toolkit]()
 				{
-					return Toolkit->GetCurrentMode() == FNiagaraSystemToolkit::ScalabilityModeName ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					return Toolkit->GetCurrentMode() == FNiagaraSystemToolkitModeBase::ScalabilityModeName ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 				});
 				
 				ToolbarBuilder.AddToolBarButton(
@@ -284,6 +321,18 @@ void FNiagaraSystemToolkitMode_Default::ExtendToolbar()
 				}
 				ToolbarBuilder.EndSection();
 			}
+
+			ToolbarBuilder.BeginSection("Settings");
+			{
+				ToolbarBuilder.AddComboButton(
+					FUIAction(),
+					FOnGetContent::CreateStatic(Local::FillSettingsMenu, Toolkit),
+					FText(),
+					LOCTEXT("NiagaraEditorGlobalSettings", "Niagara Editor Settings"),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "DetailsView.ViewOptions")
+				);
+			}
+			ToolbarBuilder.EndSection();
 
 			if (GbShowNiagaraDeveloperWindows != 0)
 			{

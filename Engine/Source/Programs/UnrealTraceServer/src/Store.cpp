@@ -287,6 +287,15 @@ FStore::FTrace::FTrace(const FPath& InPath)
 #endif
 	Timestamp += FsToUnrealEpochBiasSeconds;
 	Timestamp *= 10'000'000;
+
+	// Check for .utrace.ini sidecar file
+	FPath SidecarPath = Path;
+	SidecarPath += ".ini"; // e.g., /path/MyTrace.utrace.ini
+	std::error_code SidecarEc;
+	if (std::filesystem::exists(SidecarPath, SidecarEc))
+	{
+		MetadataPath = SidecarPath;
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -319,6 +328,22 @@ uint64 FStore::FTrace::GetSize() const
 uint64 FStore::FTrace::GetTimestamp() const
 {
 	return Timestamp;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FStore::FTrace::HasMetadata() const
+{
+	return !MetadataPath.empty();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FString FStore::FTrace::GetMetadataUri() const
+{
+	if (MetadataPath.empty())
+	{
+		return FString();
+	}
+	return fs::ToFString(MetadataPath);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -384,6 +409,7 @@ FStore::FMount::FMount(FStore* InParent, asio::io_context& InIoContext, const fs
 ////////////////////////////////////////////////////////////////////////////////
 FStore::FMount::~FMount()
 {
+	ClearTraces();
 	if (DirWatcher != nullptr)
 	{
 		delete DirWatcher;
@@ -468,6 +494,10 @@ FStore::FTrace* FStore::FMount::AddTrace(const FPath& Path)
 ////////////////////////////////////////////////////////////////////////////////
 void FStore::FMount::ClearTraces()
 {
+	for (FTrace* Trace : Traces)
+	{
+		delete Trace;
+	}
 	Traces.Empty();
 }
 
@@ -475,6 +505,7 @@ void FStore::FMount::ClearTraces()
 uint32 FStore::FMount::Refresh()
 {
 	ClearTraces();
+
 	uint32 ChangeSerial = 0;
 	std::error_code Ec;
 	for (auto& DirItem : std::filesystem::directory_iterator(Dir, Ec))
@@ -556,8 +587,10 @@ bool FStore::RemoveMount(uint32 Id)
 	{
 		if (Mounts[i]->GetId() == Id)
 		{
+			FMount* MountToRemove = Mounts[i];
 			std::swap(Mounts[n], Mounts[i]);
 			Mounts.SetNum(n);
+			delete MountToRemove;
 			Refresh();
 			return true;
 		}
@@ -591,14 +624,20 @@ void FStore::FMount::WatchDir()
 		{
 			delete DelayTimer;
 
-			Parent->Refresh();
+			if (std::filesystem::exists(Dir))
+			{
+				Parent->Refresh();
 
-			FindNextChangeNotification(DirWatcher->native_handle());
-			WatchDir();
+				FindNextChangeNotification(DirWatcher->native_handle());
+				WatchDir();
+			}
 		});
 #else
+	if (std::filesystem::exists(Dir))
+	{
 		Parent->Refresh();
 		WatchDir();
+	}
 #endif
 	});
 }

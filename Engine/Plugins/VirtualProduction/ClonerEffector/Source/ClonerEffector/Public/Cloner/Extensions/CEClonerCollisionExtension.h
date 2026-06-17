@@ -120,6 +120,7 @@ protected:
 	//~ End UCEClonerExtensionBase
 
 #if WITH_EDITOR
+	bool ShouldInitVisualizerComponent(TNotNull<const UCEClonerComponent*> InComponent) const;
 	bool InitVisualizerComponent();
 	void DestroyVisualizerComponent();
 #endif

@@ -75,7 +75,7 @@ namespace UE::PixelCapture
 				return true;
 			}
 		}
-		UE_LOG(LogPixelCapture, Warning, TEXT("Failed to release produce buffer."));
+		UE_LOGF(LogPixelCapture, Warning, "Failed to release produce buffer.");
 		return false;
 	}
 

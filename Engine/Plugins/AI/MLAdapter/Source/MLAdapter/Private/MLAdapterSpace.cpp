@@ -223,7 +223,7 @@ FString FMLAdapterDescription::ToJson() const
 
 		if (FJsonSerializer::Serialize(JsonObject, JsonWriter) == false)
 		{
-			UE_LOG(LogJson, Warning, TEXT("UStructToFormattedObjectString - Unable to write out json"));
+			UE_LOGF(LogJson, Warning, "UStructToFormattedObjectString - Unable to write out json");
 		}
 		JsonWriter->Close();
 	}
@@ -247,7 +247,7 @@ FString FMLAdapterSpaceDescription::ToJson() const
 
 	if (FJsonSerializer::Serialize(JsonObject, JsonWriter) == false)
 	{
-		UE_LOG(LogJson, Warning, TEXT("UStructToFormattedObjectString - Unable to write out json"));
+		UE_LOGF(LogJson, Warning, "UStructToFormattedObjectString - Unable to write out json");
 	}
 	JsonWriter->Close();
 

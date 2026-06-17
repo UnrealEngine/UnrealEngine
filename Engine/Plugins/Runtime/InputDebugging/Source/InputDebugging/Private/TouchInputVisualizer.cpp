@@ -2,8 +2,11 @@
 
 #include "TouchInputVisualizer.h"
 #include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Misc/CoreDelegates.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Widgets/SViewport.h"
 
 #if SUPPORT_TOUCH_INPUT_DISPLAY
 
@@ -22,7 +25,7 @@ FTouchInputVisualizer::FTouchInputVisualizer()
 	if (!IsRunningCommandlet() && !IsRunningDedicatedServer())
 	{
 		// install input hook after the engine is initialized
-		FCoreDelegates::OnPostEngineInit.AddLambda([this]()
+		FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
 		{
 			FSlateApplication::Get().RegisterInputPreProcessor(AsShared());
 		});
@@ -85,13 +88,23 @@ void FTouchInputVisualizer::OnDebugDraw(UCanvas* Canvas)
 		for (auto& Itr : DebugTouchPoints)
 		{
 			const FDebugTouchPoint& TouchPoint = Itr.Value;
-
+			FVector2D Center = TouchPoint.Center;
+#if WITH_EDITOR
+			if (GEngine && GEngine->GameViewport)
+			{
+				if (const SViewport* GameViewportWidget = GEngine->GameViewport->GetGameViewportWidget().Get())
+				{
+					// subtract the viewport position to make sure the debug circle is drawn at the correct position even if the viewport origin is not in the top-left corner of the screen
+					Center = TouchPoint.Center - GameViewportWidget->GetCachedGeometry().GetAbsolutePosition();
+				}
+			}
+#endif
 			const float Radius = MaxRadius * (1.0f + TouchPoint.Pressure);
 
-			FVector2D LastVertex = TouchPoint.Center + (FVector2D::UnitX() * Radius);
+			FVector2D LastVertex = Center + (FVector2D::UnitX() * Radius);
 			for (int32 SideIndex = 0; SideIndex < NumSides; SideIndex++)
 			{
-				const FVector2D Vertex = TouchPoint.Center + (FVector2D::UnitX() * FMath::Cos(AngleDelta * (SideIndex + 1)) + FVector2D::UnitY() * FMath::Sin(AngleDelta * (SideIndex + 1))) * Radius;
+				const FVector2D Vertex = Center + (FVector2D::UnitX() * FMath::Cos(AngleDelta * (SideIndex + 1)) + FVector2D::UnitY() * FMath::Sin(AngleDelta * (SideIndex + 1))) * Radius;
 				FCanvasLineItem LineItem(LastVertex, Vertex);
 				LineItem.LineThickness = LineThickness;
 				LineItem.SetColor(Color);

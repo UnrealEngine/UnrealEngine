@@ -8,7 +8,10 @@
 #include "HAL/CriticalSection.h"
 #include "HAL/Platform.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/UEOps.h"
 #include "Templates/TypeHash.h"
+#include "Templates/TypeCompatibleBytes.h"
+#include "UObject/CompiledInObjectPtr.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectHandleTracking.h"
 #include "UObject/ObjectMacros.h"
@@ -23,7 +26,7 @@ class UPackage;
  * FObjectHandle is either a packed object ref or the resolved pointer to an object.  Depending on configuration
  * when you create a handle, it may immediately be resolved to a pointer.
  */
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || (UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC)
 
 namespace UE::CoreUObject::Private
 {
@@ -31,6 +34,7 @@ namespace UE::CoreUObject::Private
 }
 
 using FObjectHandle = UE::CoreUObject::Private::FObjectHandlePrivate;
+#define UE_OBJECT_HANDLE_IS_OBJECT_PTR 0
 
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
 
@@ -40,11 +44,13 @@ namespace UE::CoreUObject::Private
 }
 
 using FObjectHandle = UE::CoreUObject::Private::FRemoteObjectHandlePrivate;
+#define UE_OBJECT_HANDLE_IS_OBJECT_PTR 0
 
 #else
 
 using FObjectHandle = UObject*;
 //NOTE: operator==, operator!=, GetTypeHash fall back to the default on UObject* or void* through coercion.
+#define UE_OBJECT_HANDLE_IS_OBJECT_PTR 1
 
 #endif
 
@@ -55,7 +61,7 @@ inline bool IsObjectHandleTypeSafe(FObjectHandle Handle);
 //Private functions that forced public due to inlining.
 namespace UE::CoreUObject::Private
 {
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || (UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC)
 
 	struct FObjectHandlePrivate
 	{
@@ -63,10 +69,16 @@ namespace UE::CoreUObject::Private
 		// Pointer union member is for constinit initialization where we want the linker to be able to do relocations for us within a binary.
 		union 
 		{
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 			TSAN_ATOMIC(UPTRINT) PointerOrRef;
+#endif
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+			UE::CodeGen::ConstInit::FCompiledInObjectPtr CompiledInPtr;
+#endif
 			const void* Pointer;
 		};
 
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 		UE_FORCEINLINE_HINT UPTRINT GetPointerOrRef() const
 		{
 			return PointerOrRef;
@@ -76,11 +88,17 @@ namespace UE::CoreUObject::Private
 		{
 			return PointerOrRef != 0;
 		}
+#else 
+		explicit inline operator bool() const
+		{
+			return Pointer != nullptr;
+		}
+#endif
 
 		// When using TSAN, PointerOrRef has non-trivial copy construction so we need to explicitly implement constructors to handle the union.
 		// This means this type can't use aggregate initialization even when TSAN is disabled
 		FObjectHandlePrivate()
-		: PointerOrRef(0)
+		: Pointer(nullptr)
 		{
 		}
 		~FObjectHandlePrivate() = default;
@@ -88,11 +106,19 @@ namespace UE::CoreUObject::Private
 			: Pointer(InPointer)
 		{
 		}
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 		[[nodiscard]] explicit FObjectHandlePrivate(UPTRINT Packed)
 			: PointerOrRef(Packed)
 		{
 		}
-#if USING_THREAD_SANITISER || USING_INSTRUMENTATION
+#endif
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+		[[nodiscard]] explicit consteval FObjectHandlePrivate(UE::CodeGen::ConstInit::FCompiledInObjectPtr InCompiledInPtr)
+			: CompiledInPtr(InCompiledInPtr)
+		{
+		}
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE && (USING_THREAD_SANITISER || USING_INSTRUMENTATION)
 		[[nodiscard]] constexpr FObjectHandlePrivate(const FObjectHandlePrivate& Other)
 		{
 			UE_IF_CONSTEVAL
@@ -121,47 +147,152 @@ namespace UE::CoreUObject::Private
 		constexpr FObjectHandlePrivate& operator=(const FObjectHandlePrivate&) = default;
 #endif // USING_THREAD_SANITISER || USING_INSTRUMENTATION
 
+		bool UEOpEquals(FObjectHandlePrivate Rhs) const;
 	};
 
+	// Allow generated operators to be accessible from comparisons in other namespaces.
+	UE_OPS_NAMESPACE_VISIBLE(FObjectHandlePrivate)
+
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 	/* Returns the packed object ref for this object IF one exists otherwise returns a null PackedObjectRef */
 	COREUOBJECT_API FPackedObjectRef FindExistingPackedObjectRef(const UObject* Object);
 
 	/* Creates and ObjectRef from a packed object ref*/
 	COREUOBJECT_API FObjectRef MakeObjectRef(FPackedObjectRef Handle);
+#endif // UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 
 
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
+	enum struct ERemoteObjectHandleType : uint8
+	{
+		ObjectPointer, // must be 0 so that the handle can be reinterpreted as a pointer when resolved
+		StubPointer,
+		RemoteId,
+	};
 
 	struct FRemoteObjectHandlePrivate
 	{
-		// Stores either FRemoteObjectStub* or a UObject*
+		// Stores either UObject* or  FRemoteObjectStub* or FRemoteObjectId
 		// Pointer union member is for constinit initialization where we want the linker to be able to do relocations for us within a binary.
-		union
+		union 
 		{
-			TSAN_ATOMIC(UPTRINT) PointerOrHandle;
+			TSAN_ATOMIC(UPTRINT) Payload; // least-significant 2 bits are the HandleType
 			const void* Pointer;
 		};
 
-		FRemoteObjectHandlePrivate() = default;
-		explicit constexpr FRemoteObjectHandlePrivate(UObject* Object)
-			: Pointer(Object)
+		static constexpr UPTRINT HandleTypeMask = (0b11ull);
+		static constexpr UPTRINT PayloadMask = ~HandleTypeMask;
+
+		ERemoteObjectHandleType ExtractHandleType() const
 		{
-		}
-		explicit FRemoteObjectHandlePrivate(UE::RemoteObject::Handle::FRemoteObjectStub* RemoteInfo)
-		{
-			PointerOrHandle = UPTRINT(RemoteInfo) | 1;
+			return (ERemoteObjectHandleType)(Payload & HandleTypeMask);
 		}
 
-		UE_FORCEINLINE_HINT const UE::RemoteObject::Handle::FRemoteObjectStub* ToStub() const
+		UE::RemoteObject::Handle::FRemoteObjectStub* ExtractStubPointer() const
 		{
-			return reinterpret_cast<UE::RemoteObject::Handle::FRemoteObjectStub*>(PointerOrHandle & ~UPTRINT(1));
+			ensure(ExtractHandleType() == ERemoteObjectHandleType::StubPointer);
+			return BitCast<UE::RemoteObject::Handle::FRemoteObjectStub*>(Payload & PayloadMask);
 		}
+
+		const UObject* ExtractObjectPointer() const
+		{
+			ensure(ExtractHandleType() == ERemoteObjectHandleType::ObjectPointer);
+			return BitCast<const UObject*>(Payload & PayloadMask);
+		}
+
+		FRemoteObjectId ExtractRemoteId() const
+		{
+			ensure(ExtractHandleType() == ERemoteObjectHandleType::RemoteId);
+			return BitCast<FRemoteObjectId>(Payload & PayloadMask);
+		}
+
+		constexpr FRemoteObjectHandlePrivate()
+		{
+			Payload = 0;
+		}
+
+		constexpr FRemoteObjectHandlePrivate(const FRemoteObjectHandlePrivate& Rhs)
+		{
+			*this = Rhs;
+		}
+
+		constexpr FRemoteObjectHandlePrivate(FRemoteObjectHandlePrivate&& Rhs)
+		{
+			*this = Rhs;
+		}
+
+		explicit constexpr FRemoteObjectHandlePrivate(const UObject* Object)
+		{
+			UE_IF_CONSTEVAL
+			{
+				// ensure that the handle type is zero so that we can just
+				// copy the pointer in and not need to worry about the
+				// bit representation which isn't knowable at compile time
+				static_assert((uint8)ERemoteObjectHandleType::ObjectPointer == 0);
+				Pointer = Object;
+			}
+			else
+			{
+				AssignFromObjectPointer(Object);
+			}
+		}
+
+		explicit FRemoteObjectHandlePrivate(const UE::RemoteObject::Handle::FRemoteObjectStub* RemoteInfo)
+		{
+			AssignFromStubPointer(RemoteInfo);
+		}
+
+		constexpr FRemoteObjectHandlePrivate& operator=(const FRemoteObjectHandlePrivate& Rhs)
+		{
+			UE_IF_CONSTEVAL
+			{
+				// the remote heap doesn't exist at compile time so we can always
+				// just copy the payload
+				Payload = Rhs.Payload;
+			}
+			else
+			{
+				// special rules for assignment:
+				// if this handle is on the RemoteHeap then we are only
+				// allowed to store it as a RemoteId
+			
+				if (Rhs.ExtractHandleType() == ERemoteObjectHandleType::RemoteId)
+				{
+					// if Rhs is already encoded as a RemoteId, just copy the payload
+					Payload = Rhs.Payload;
+				}
+				else if (!RemoteObject::IsPointerOnRemoteHeap(this))
+				{
+					// if this handle is not on the remote heap, just copy the payload
+					Payload = Rhs.Payload;
+				}
+				else
+				{
+					// otherwise get the RemoteId from the Rhs and assign from that
+					AssignFromRemoteId(Rhs.GetRemoteId());
+				}
+			}
+
+			return *this;
+		}
+
+		COREUOBJECT_API void AssignFromRawPayload(UPTRINT Payload);
+		COREUOBJECT_API void AssignFromStubPointer(const UE::RemoteObject::Handle::FRemoteObjectStub* Value);
+		COREUOBJECT_API void AssignFromObjectPointer(const UObject* Value);
+		COREUOBJECT_API void AssignFromRemoteId(FRemoteObjectId Value);
+
+		COREUOBJECT_API UE::RemoteObject::Handle::FRemoteObjectStub* ToStub() const;
 
 		COREUOBJECT_API FRemoteObjectId GetRemoteId() const;
 
 		COREUOBJECT_API static FRemoteObjectHandlePrivate ConvertToRemoteHandle(UObject* Object);
 		COREUOBJECT_API static FRemoteObjectHandlePrivate FromIdNoResolve(FRemoteObjectId ObjectId);
+
+		COREUOBJECT_API bool UEOpEquals(FRemoteObjectHandlePrivate Rhs) const;
 	};
+
+	// Allow generated operators to be accessible from comparisons in other namespaces.
+	UE_OPS_NAMESPACE_VISIBLE(FRemoteObjectHandlePrivate)
 
 #endif
 
@@ -186,6 +317,16 @@ namespace UE::CoreUObject::Private
 
 	/** Read the handle as a pointer without checking if it is resolved. Invalid to call for unresolved handles. */
 	inline UObject* ReadObjectHandlePointerNoCheck(FObjectHandle Handle);
+
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	/** 
+	 * Makes an object handle from generated parameters from UHT.
+	 * If Ptr is non-null, makes a direct object ptr that can be linked by the linker.
+	 * Otherwise if CompiledInPtr is an encoded reference, makes an encoded pointer that can be linked at runtime.
+	 * Otherwise, makes a null handle.
+	 */
+	inline consteval FObjectHandle MakeCompiledInObjectHandle(void* Ptr, UE::CodeGen::ConstInit::FCompiledInObjectPtr CompiledInPtr);
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -196,7 +337,7 @@ inline bool IsObjectHandleNull(FObjectHandle Handle)
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 	return !Handle.PointerOrRef;
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
-	return !Handle.PointerOrHandle;
+	return !Handle.Payload;
 #else
 	return !Handle;
 #endif
@@ -211,15 +352,17 @@ inline bool IsObjectHandleResolved(FObjectHandle Handle)
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 	return !(Handle.PointerOrRef & 1);
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
-	if (!!(Handle.PointerOrHandle & 1))
+	if (Handle.ExtractHandleType() == UE::CoreUObject::Private::ERemoteObjectHandleType::ObjectPointer)
 	{
-		return false;
+		if (IsObjectHandleNull(Handle))
+		{
+			return true;
+		}
+
+		return UE::RemoteObject::Handle::GetResidence(ReadObjectHandlePointerNoCheck(Handle)) == EResidence::Local;
 	}
-	else if (!IsObjectHandleNull(Handle))
-	{
-		return !UE::RemoteObject::Handle::IsRemote(ReadObjectHandlePointerNoCheck(Handle));
-	}
-	return true;
+
+	return false;
 #else
 	return true;
 #endif
@@ -233,10 +376,64 @@ inline bool IsObjectHandleResolved_ForGC(FObjectHandle Handle)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	// Unlike the non-GC version we don't check if the object (if still exists locally) is marked as Remote
-	return !(Handle.PointerOrHandle & 1);
+	return (Handle.ExtractHandleType() == UE::CoreUObject::Private::ERemoteObjectHandleType::ObjectPointer);
 #else
 	return IsObjectHandleResolved(Handle);
 #endif
+}
+
+/* checks if a handle represents a remote object.
+ * nullptr counts as not remote
+ * all handles are not remote when remote handles are not enabled
+ */
+UE_DEPRECATED(5.8, "Use GetObjectHandleResidence() instead.")
+inline bool IsObjectHandleRemote(FObjectHandle Handle)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (Handle.ExtractHandleType() == UE::CoreUObject::Private::ERemoteObjectHandleType::ObjectPointer)
+	{
+		if (!IsObjectHandleNull(Handle))
+		{
+			return UE::RemoteObject::Handle::IsRemote(ReadObjectHandlePointerNoCheck(Handle));
+		}
+	}
+	else if (Handle.ExtractHandleType() == UE::CoreUObject::Private::ERemoteObjectHandleType::StubPointer)
+	{
+		return UE::RemoteObject::Handle::IsRemote(Handle.ExtractStubPointer());
+	}
+	else if (Handle.ExtractHandleType() == UE::CoreUObject::Private::ERemoteObjectHandleType::RemoteId)
+	{
+		return UE::RemoteObject::Handle::IsRemote(Handle.ExtractRemoteId());
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+	return false;
+}
+
+/* checks the residence of the object represented by the specified handle.
+ * nullptr counts as local
+ * all handles are local when remote handles are not enabled
+ */
+inline EResidence GetObjectHandleResidence(FObjectHandle Handle)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	using namespace UE::CoreUObject::Private;
+
+	switch (Handle.ExtractHandleType())
+	{
+	case ERemoteObjectHandleType::ObjectPointer:
+		return UE::RemoteObject::Handle::GetResidence(Handle.ExtractObjectPointer());
+	case ERemoteObjectHandleType::StubPointer:
+		return UE::RemoteObject::Handle::GetResidence(Handle.ExtractStubPointer());
+	case ERemoteObjectHandleType::RemoteId:
+		return UE::RemoteObject::Handle::GetResidence(Handle.ToStub());
+	default:
+		checkf(false, TEXT("Unexpected remote object handle type"));
+		break;
+	}
+#endif
+	return EResidence::Local;
 }
 
 /* return true if a handle is type safe.
@@ -255,24 +452,24 @@ inline bool IsObjectHandleTypeSafe(FObjectHandle Handle)
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
-inline bool operator==(UE::CoreUObject::Private::FObjectHandlePrivate LHS, UE::CoreUObject::Private::FObjectHandlePrivate RHS)
+inline bool UE::CoreUObject::Private::FObjectHandlePrivate::UEOpEquals(FObjectHandlePrivate RHS) const
 {
 	using namespace UE::CoreUObject::Private;
 
-	bool LhsResolved = IsObjectHandleResolved(LHS);
+	bool LhsResolved = IsObjectHandleResolved(*this);
 	bool RhsResolved = IsObjectHandleResolved(RHS);
 
 	//if both resolved or both unresolved compare the uintptr
 	if (LhsResolved == RhsResolved)
 	{
-		return LHS.PointerOrRef == RHS.PointerOrRef;
+		return PointerOrRef == RHS.PointerOrRef;
 	}
 
 	//only one side can be resolved
 	if (LhsResolved)
 	{
 		//both sides can't be null as resolved status would have be true for both
-		const UObject* Obj = ReadObjectHandlePointerNoCheck(LHS);
+		const UObject* Obj = ReadObjectHandlePointerNoCheck(*this);
 		if (!Obj)
 		{
 			return false;
@@ -302,14 +499,9 @@ inline bool operator==(UE::CoreUObject::Private::FObjectHandlePrivate LHS, UE::C
 		{
 			return false;
 		}
-		return PackedRhs.EncodedRef == LHS.PointerOrRef;
+		return PackedRhs.EncodedRef == PointerOrRef;
 	}
 
-}
-
-inline bool operator!=(UE::CoreUObject::Private::FObjectHandlePrivate LHS, UE::CoreUObject::Private::FObjectHandlePrivate RHS)
-{
-	return !(LHS == RHS);
 }
 
 inline uint32 GetTypeHash(UE::CoreUObject::Private::FObjectHandlePrivate Handle)
@@ -334,71 +526,23 @@ inline uint32 GetTypeHash(UE::CoreUObject::Private::FObjectHandlePrivate Handle)
 	}
 	return GetTypeHash(Handle.GetPointerOrRef());
 }
+#elif UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+inline bool UE::CoreUObject::Private::FObjectHandlePrivate::UEOpEquals(FObjectHandlePrivate RHS) const
+{
+	return Pointer == RHS.Pointer;
+}
+
+inline uint32 GetTypeHash(UE::CoreUObject::Private::FObjectHandlePrivate Handle)
+{
+	return GetTypeHash(Handle.Pointer);
+}
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
-inline bool operator==(UE::CoreUObject::Private::FRemoteObjectHandlePrivate LHS, UE::CoreUObject::Private::FRemoteObjectHandlePrivate RHS)
-{
-	using namespace UE::CoreUObject::Private;
-	using namespace UE::RemoteObject::Handle;
-
-	const bool bLhsResolved = IsObjectHandleResolved_ForGC(LHS);
-	const bool bRhsResolved = IsObjectHandleResolved_ForGC(RHS);
-
-	//if both resolved or both unresolved compare the uintptr
-	if (bLhsResolved == bRhsResolved)
-	{
-		return LHS.PointerOrHandle == RHS.PointerOrHandle;
-	}
-
-	//only one side can be resolved
-	if (bLhsResolved)
-	{
-		//both sides can't be null as resolved status would have be true for both
-		const UObject* Obj = ReadObjectHandlePointerNoCheck(LHS);
-		if (!Obj)
-		{
-			return false;
-		}
-
-		const FRemoteObjectStub* RhsStub = RHS.ToStub();
-		return RhsStub->Id == FRemoteObjectId((const UObjectBase*)Obj);
-	}
-	else
-	{
-		//both sides can't be null as resolved status would have be true for both
-		const UObject* Obj = ReadObjectHandlePointerNoCheck(RHS);
-		if (!Obj)
-		{
-			return false;
-		}
-
-		const FRemoteObjectStub* LhsStub = LHS.ToStub();
-		return LhsStub->Id == FRemoteObjectId((const UObjectBase*)Obj);
-	}
-
-}
-
-inline bool operator!=(UE::CoreUObject::Private::FRemoteObjectHandlePrivate LHS, UE::CoreUObject::Private::FRemoteObjectHandlePrivate RHS)
-{
-	return !(LHS == RHS);
-}
 
 inline FRemoteObjectId GetRemoteObjectId(UE::CoreUObject::Private::FRemoteObjectHandlePrivate Handle)
 {
 	using namespace UE::CoreUObject::Private;
 	using namespace UE::RemoteObject::Handle;
-
-	if (Handle.PointerOrHandle == 0)
-	{
-		return FRemoteObjectId();
-	}
-
-	if (IsObjectHandleResolved_ForGC(Handle))
-	{
-		const UObject* Obj = ReadObjectHandlePointerNoCheck(Handle);
-		return FRemoteObjectId((const UObjectBase*)Obj);
-	}
-	const FRemoteObjectStub* Stub = Handle.ToStub();
-	return Stub->Id;
+	return Handle.GetRemoteId();
 }
 
 /**
@@ -414,7 +558,7 @@ inline uint32 GetTypeHash(UE::CoreUObject::Private::FRemoteObjectHandlePrivate H
 
 namespace UE::CoreUObject::Private
 {
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE 
 	inline constexpr FObjectHandle MakeObjectHandle(UObject* Object)
 	{
 		UE_IF_CONSTEVAL
@@ -434,9 +578,27 @@ namespace UE::CoreUObject::Private
 #else
 	inline constexpr FObjectHandle MakeObjectHandle(UObject* Object)
 	{
-		return Object;
+		return FObjectHandle(Object);
 	}
 #endif
+
+#if UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
+	inline consteval FObjectHandle MakeCompiledInObjectHandle(void* Ptr, UE::CodeGen::ConstInit::FCompiledInObjectPtr CompiledInPtr)
+	{
+		if (Ptr)
+		{
+			return FObjectHandle(Ptr);
+		}
+		else if (!CompiledInPtr.IsUnset())
+		{
+			return FObjectHandle(CompiledInPtr);
+		}
+		else 
+		{
+			return FObjectHandle(nullptr);
+		}
+	}
+#endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 
 	inline UObject* ResolveObjectHandle(FObjectHandle& Handle)
 	{
@@ -524,22 +686,30 @@ namespace UE::CoreUObject::Private
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
 		FObjectHandle LocalHandle = Handle;
 		UObject* ResolvedObject = nullptr;
-		if (!!(LocalHandle.PointerOrHandle & 1))
+		if (LocalHandle.ExtractHandleType() == ERemoteObjectHandleType::RemoteId)
 		{
 			ResolvedObject = UE::RemoteObject::Handle::ResolveObject(LocalHandle.ToStub());
-			
 		}
-		else if (!IsObjectHandleNull(Handle) && UE::RemoteObject::Handle::IsRemote(ReadObjectHandlePointerNoCheck(LocalHandle)))
+		else if (LocalHandle.ExtractHandleType() == ERemoteObjectHandleType::StubPointer)
 		{
-			ResolvedObject = UE::RemoteObject::Handle::ResolveObject(ReadObjectHandlePointerNoCheck(LocalHandle));
+			ResolvedObject = UE::RemoteObject::Handle::ResolveObject(LocalHandle.ExtractStubPointer());
 		}
-		else
+		else if (LocalHandle.ExtractHandleType() == ERemoteObjectHandleType::ObjectPointer)
 		{
-			ResolvedObject = ReadObjectHandlePointerNoCheck(LocalHandle);
-			UE::RemoteObject::Handle::TouchResidentObject(ResolvedObject);
-			return ResolvedObject;
+			ResolvedObject = const_cast<UObject*>(LocalHandle.ExtractObjectPointer());
+			if (ResolvedObject != nullptr && UE::RemoteObject::Handle::GetResidence(ResolvedObject) != EResidence::Local)
+			{
+				ResolvedObject = UE::RemoteObject::Handle::ResolveObject(ResolvedObject);
+			}
 		}
-		Handle = MakeObjectHandle(ResolvedObject);
+
+		// do not overwrite the internal handle if it is on the remote heap, it must
+		// always be stored as a RemoteId
+		if (!RemoteObject::IsPointerOnRemoteHeap(&Handle))
+		{
+			Handle = MakeObjectHandle(ResolvedObject);
+		}
+		UE::RemoteObject::Handle::TouchResidentObject(ResolvedObject);
 		return ResolvedObject;
 #else
 		return ReadObjectHandlePointerNoCheck(Handle);
@@ -598,12 +768,14 @@ namespace UE::CoreUObject::Private
 
 	inline UObject* ReadObjectHandlePointerNoCheck(FObjectHandle Handle)
 	{
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+#if UE_OBJECT_HANDLE_IS_OBJECT_PTR
+		return Handle;
+#elif UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 		return reinterpret_cast<UObject*>(Handle.GetPointerOrRef());
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
-		return reinterpret_cast<UObject*>(Handle.PointerOrHandle);
+		return const_cast<UObject*>(Handle.ExtractObjectPointer());
 #else
-		return Handle;
+		return const_cast<UObject*>(reinterpret_cast<const UObject*>(Handle.Pointer));
 #endif
 	}
 

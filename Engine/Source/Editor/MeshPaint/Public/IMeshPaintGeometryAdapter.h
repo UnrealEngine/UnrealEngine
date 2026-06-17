@@ -20,7 +20,7 @@ public:
 	virtual bool Construct(UMeshComponent* InComponent, int32 MeshLODIndex) = 0;
 
 	/** D-tor */
-	virtual ~IMeshPaintGeometryAdapter() {}
+	virtual ~IMeshPaintGeometryAdapter() = default;
 	
 	/** Returns whether or not initialization of necessary data was successful */
 	virtual bool Initialize() = 0;

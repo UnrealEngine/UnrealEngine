@@ -32,6 +32,7 @@ namespace uba
 		const tchar* breadcrumbs = TC("");		// If not empty, write additional information to the UBA trace file
 		bool startSuspended = false;			// Start process suspended.. a bit internal atm and only supported on windows
 		bool reportAllExceptions = false;		// Report all SEH exceptions happening in the process regardless if they are handled or not
+		bool expanded = false;					// Internal: set to true by ProcessStartInfoHolder::Expand so subsequent Expand calls are no-ops. Lives on the base struct so it survives slicing via ProcessStartInfoHolder's conversion constructor (which copies the base via *(ProcessStartInfo*)this = si).
 
 		RootsHandle rootsHandle = 0;			// Handle if using vfs. Handle is generated through Session::RegisterRoots
 
@@ -42,6 +43,8 @@ namespace uba
 		using ExitedCallback = void(void* userData, const ProcessHandle&, ProcessExitedResponse&);
 		ExitedCallback* exitedFunc = nullptr;	// Callback for when process is done (it has already exited)
 		void* userData = nullptr;				// User data provided to exit callback
+
+		const tchar* overlayFiles = TC("");   // Semi colon separated string containing paths to overlay files (files that are only visible to this process)
 
 		const ApplicationRules* rules = nullptr;// Internal use (for now)
 		int uiLanguage = 1033;					// Internal use

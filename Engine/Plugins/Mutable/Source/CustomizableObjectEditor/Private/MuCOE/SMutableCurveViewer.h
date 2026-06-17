@@ -4,7 +4,7 @@
 
 #include "CurveModel.h"
 #include "Curves/RichCurve.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "Widgets/SCompoundWidget.h"
 
 enum class ECurvePointType : uint8;

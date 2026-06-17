@@ -31,10 +31,11 @@ namespace UE::Editor::DataStorage
 
 		TEDSTABLEVIEWER_API FTedsTableViewerColumn(
 			const FName& ColumnName, // The unique ID of this column
-			const TSharedPtr<FTypedElementWidgetConstructor>& InCellWidgetConstructor, // The widget constructor to use for this column
+			const IUiProvider::FWidgetConstructorPtr& InCellWidgetConstructor, // The widget constructor to use for this column
 			const TArray<TWeakObjectPtr<const UScriptStruct>>& InMatchedColumns = {}, // An optional list of matched Teds columns 
-			const TSharedPtr<FTypedElementWidgetConstructor>& InHeaderWidgetConstructor = nullptr, // Optional constructor to use for the header widget
-			const FMetaData& MetaData = FMetaData()); // Optional metadata to use when constructing widgets
+			const IUiProvider::FWidgetConstructorPtr& InHeaderWidgetConstructor = nullptr, // Optional constructor to use for the header widget
+			const FMetaData& MetaData = FMetaData(), // Optional generic metadata to use when constructing widgets
+			const TArray<TSharedPtr<FColumnMetaData>>& ColumnMetaData = {});  // Optional metadata specific to the matched columns
 
 		TEDSTABLEVIEWER_API ~FTedsTableViewerColumn();
 		
@@ -66,10 +67,13 @@ namespace UE::Editor::DataStorage
 			FIsSorting IsSortingHandler;
 		};
 
+		TEDSTABLEVIEWER_API void OnGetSearchStringCallback(const RowHandle& InRowHandle, TArray< FString >& OutSearchStrings);
+		TEDSTABLEVIEWER_API void SetInitialSortMode(EColumnSortMode::Type InSortMode);
 		TEDSTABLEVIEWER_API void SetSortDelegates(FSortHandler InSortDelegates);
 		TEDSTABLEVIEWER_API bool HasSortInfo() const;
 		TEDSTABLEVIEWER_API void ClearSort();
 		TEDSTABLEVIEWER_API void OnSortCallback(EColumnSortPriority::Type InSortPriority, const FName& InColumnId, EColumnSortMode::Type InSortDirection);
+		TEDSTABLEVIEWER_API FComboMetaDataView<FGenericMetaDataView, FColumnsMetaDataView> GetMetaData() const;
 
 	protected:
 
@@ -90,8 +94,8 @@ namespace UE::Editor::DataStorage
 		FName ColumnName;
 
 		// Widget Constructors
-		TSharedPtr<FTypedElementWidgetConstructor> CellWidgetConstructor;
-		TSharedPtr<FTypedElementWidgetConstructor> HeaderWidgetConstructor;
+		IUiProvider::FWidgetConstructorPtr CellWidgetConstructor;
+		IUiProvider::FWidgetConstructorPtr HeaderWidgetConstructor;
 
 		// Teds Columns this widget constructor matched with
 		TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumns;
@@ -101,6 +105,7 @@ namespace UE::Editor::DataStorage
 		
 		// The Metadata used to create widgets
 		const FMetaData WidgetMetaData;
+		const TArray<TSharedPtr<FColumnMetaData>> ColumnMetaData;
 
 		// TEDS Constructs
 		ICoreProvider* Storage;
@@ -112,11 +117,14 @@ namespace UE::Editor::DataStorage
 		QueryHandle WidgetQuery;
 		TMap<RowHandle, bool> RowsToUpdate;
 
+		TArray<TSharedPtr<const FColumnSearcherInterface>> ColumnSearchers;
+
 		// Sorting information
 		TArray<TSharedPtr<const FColumnSorterInterface>> ColumnSorters;
 		FSortHandler SortDelegates;
 		FText SorterShortName;
 		uint32 ColumnSorterIndex = 0;
+		EColumnSortMode::Type InitialSortMode = EColumnSortMode::Ascending;
 		EColumnSortPriority::Type SortPriority = EColumnSortPriority::None;
 		bool bIsSorted = false;
 		

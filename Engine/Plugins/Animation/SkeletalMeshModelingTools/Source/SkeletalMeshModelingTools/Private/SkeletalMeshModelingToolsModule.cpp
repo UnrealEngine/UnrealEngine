@@ -9,6 +9,7 @@
 
 #include "ContentBrowserMenuContexts.h"
 #include "EditorModeManager.h"
+#include "IPersonaToolkit.h"
 #include "Engine/SkeletalMesh.h"
 #include "ISkeletalMeshEditor.h"
 #include "ISkeletalMeshEditorModule.h"
@@ -56,7 +57,7 @@ void FSkeletalMeshModelingToolsModule::StartupModule()
 	PostInitDelegates.Add(ISkeletalMeshEditorModule::FOnSkeletalMeshEditorInitialized::CreateRaw(this, &FSkeletalMeshModelingToolsModule::CheckEnableEditingToolModeOnOpen));
 	SkelMeshEditorPostInitHandle = PostInitDelegates.Last().GetHandle();
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FSkeletalMeshModelingToolsModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FSkeletalMeshModelingToolsModule::OnPostEngineInit);
 
 	RegisterPropertyCustomizations();
 }
@@ -82,7 +83,7 @@ void FSkeletalMeshModelingToolsModule::ShutdownModule()
 	FSkeletalMeshModelingToolsStyle::Unregister();
 	FModelingToolsManagerCommands::Unregister();
 	
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	FSkeletalMeshModelingToolsActionCommands::UnregisterAllToolActions();
 }
 
@@ -144,7 +145,7 @@ TSharedRef<FExtender> FSkeletalMeshModelingToolsModule::ExtendSkelMeshEditorTool
 
 	InCommandList->MapAction(FSkeletalMeshModelingToolsCommands::Get().ToggleEditingToolsMode,
 	    FExecuteAction::CreateRaw(this, &FSkeletalMeshModelingToolsModule::OnToggleEditingToolsMode, EditorPtr),
-	    FCanExecuteAction(),
+	    FCanExecuteAction::CreateRaw(this, &FSkeletalMeshModelingToolsModule::IsMeshEditable, EditorPtr),
 	    FIsActionChecked::CreateRaw(this, &FSkeletalMeshModelingToolsModule::IsEditingToolModeActive, EditorPtr));
 
 	return ToolbarExtender.ToSharedRef();
@@ -196,10 +197,27 @@ void FSkeletalMeshModelingToolsModule::CheckEnableEditingToolModeOnOpen(TWeakPtr
 {
 	bool bEditingModeActive = true;
 	GConfig->GetBool(ConfigSection, ConfigEditingModeActiveKey, bEditingModeActive, GEditorPerProjectIni);
-	if (bEditingModeActive && !IsEditingToolModeActive(InSkeletalMeshEditor))
+	
+	if (bEditingModeActive && !IsEditingToolModeActive(InSkeletalMeshEditor) && IsMeshEditable(InSkeletalMeshEditor))
 	{
 		OnToggleEditingToolsMode(InSkeletalMeshEditor);
 	}
+}
+
+bool FSkeletalMeshModelingToolsModule::IsMeshEditable(TWeakPtr<ISkeletalMeshEditor> InSkeletonEditor)
+{
+	// Fetch mesh to check if it has a mesh description, we can crash if we do not.
+	TSharedPtr<ISkeletalMeshEditor> SkeletalMeshEditor = InSkeletonEditor.Pin();
+	if (!SkeletalMeshEditor.IsValid())
+	{
+		return false;
+	}
+	
+	if (USkeletalMesh* Mesh = SkeletalMeshEditor->GetPersonaToolkit()->GetMesh())
+	{
+		return Mesh->HasMeshDescription(0);
+	}
+	return false;
 }
 
 void FSkeletalMeshModelingToolsModule::OnPostEngineInit()

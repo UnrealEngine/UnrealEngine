@@ -20,4 +20,10 @@ public:
 	// SGraphNode interface
     virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
 	virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
+	virtual FSlateColor GetNodeTitleColor() const override;
+
+protected:
+	virtual void CreateInputSideAddButton(TSharedPtr<SVerticalBox> OutputBox) override;
+    virtual void CreateOutputSideAddButton(TSharedPtr<SVerticalBox> OutputBox) override;
+    virtual FReply OnAddPin() override;
 };

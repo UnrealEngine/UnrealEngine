@@ -147,7 +147,9 @@ public:
 	virtual URigVMController* GetController(const UEdGraph* InEdGraph) const = 0;
 	virtual URigVMController* GetOrCreateController(const UEdGraph* InGraph) = 0;
 
+	UE_DEPRECATED(5.8, "Use TArray<FString> GeneratePythonCommands() instead.")
 	virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName)  = 0;
+	virtual TArray<FString> GeneratePythonCommands()  = 0;
 
 	virtual void SetupPinRedirectorsForBackwardsCompatibility() = 0;
 
@@ -229,8 +231,6 @@ public:
 	{
 	}
 
-	UE_DEPRECATED(5.5, "Please use SetDefaultSchemaClass or set a schema per controller/graph.")
-	void SetSchemaClass(TSubclassOf<URigVMSchema> InSchemaClass) { SetDefaultSchemaClass(InSchemaClass); }
 	UE_API void SetDefaultSchemaClass(TSubclassOf<URigVMSchema> InSchemaClass);
 	UE_API void SetControllerClass(TSubclassOf<URigVMController> InControllerClass);
 	UE_API void SetOuterClientHost(UObject* InOuterClientHost, const FName& InOuterClientHostPropertyName);
@@ -241,18 +241,15 @@ public:
 
 	UE_API void Reset();
 	int32 Num() const { return GetModels().Num(); }
-	UE_DEPRECATED(5.5, "Please use GetDefaultSchema or get a schema per controller/graph.")
-	URigVMSchema* GetSchema() { return GetDefaultSchema(); }
 	UE_API URigVMSchema* GetDefaultSchema() const;
 	TSubclassOf<URigVMSchema> GetDefaultSchemaClass() const { return DefaultSchemaClass; }
-	UE_DEPRECATED(5.5, "Please use GetSchema or get a schema per controller/graph.")
-	URigVMSchema* GetOrCreateSchema() { return GetDefaultSchema(); }
 	UE_API URigVMGraph* GetDefaultModel() const;
 	UE_API URigVMGraph* GetModel(int32 InIndex) const;
 	UE_API URigVMGraph* GetModel(const UEdGraph* InEdGraph = nullptr) const;
 	UE_API URigVMGraph* GetModel(const FString& InNodePathOrName) const;
 	UE_API URigVMGraph* GetModel(const UObject* InEditorSideObject) const;
 	UE_API void RefreshAllModels(ERigVMLoadType InLoadType, bool bEnablePostLoadHashing, bool& bIsCompiling);
+	UE_API void RefreshVariableNodes(const TArray<FRigVMExternalVariable> InPublicVariables);
 	UE_API const TArray<TObjectPtr<URigVMGraph>>& GetModels() const;
 	UE_API TArray<URigVMGraph*> GetAllModels(bool bIncludeFunctionLibrary, bool bRecursive) const;
 	UE_API TArray<URigVMGraph*> GetAllModelsLeavesFirst(bool bIncludeFunctionLibrary) const;
@@ -267,14 +264,11 @@ public:
 	UE_API URigVMController* GetControllerByName(const FString InGraphName) const;
 	UE_API bool RemoveController(const URigVMGraph* InModel);
 	URigVMFunctionLibrary* GetFunctionLibrary() const { return FunctionLibrary; }
+	UE_API void SetGetFunctionHostObjectPathDelegate(URigVMFunctionLibrary* FunctionLibrary);
 	UE_API URigVMFunctionLibrary* GetOrCreateFunctionLibrary(bool bSetupUndoRedo, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
 	UE_API URigVMFunctionLibrary* GetOrCreateFunctionLibrary(TSubclassOf<URigVMSchema> InSchemaClass, bool bSetupUndoRedo, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
 	UE_API TArray<FName> GetEntryNames(UScriptStruct* InUnitScriptStructFilter = nullptr) const;
-	UE_DEPRECATED(5.5, "Please use GetDefaultExecuteContextStruct or get an execute context from a graph/controller schema.")
-	UScriptStruct* GetExecuteContextStruct() const { return GetDefaultExecuteContextStruct(); }
 	UE_API UScriptStruct* GetDefaultExecuteContextStruct() const;
-	UE_DEPRECATED(5.5, "Please use SetDefaultExecuteContextStruct or set an execute context on a graph/controller schema.")
-	void SetExecuteContextStruct(UScriptStruct* InExecuteContextStruct) { SetDefaultExecuteContextStruct(InExecuteContextStruct); }
 	UE_API void SetDefaultExecuteContextStruct(UScriptStruct* InExecuteContextStruct);
 
 	FRigVMGetFocusedGraph& OnGetFocusedGraph() { return OnGetFocusedGraphDelegate;}
@@ -359,6 +353,13 @@ private:
 		ERigVMClientAction Type;
 		FString NodePath;
 		FString OtherNodePath;
+		// For ERigVMClientAction_RenameModel only: the index in Models[] the renamed graph
+		// occupied at action time. Used by PostTransacted to rebind the renamed graph back
+		// into the exact slot that property restoration nulled out, which avoids order
+		// corruption when more than one Models[] slot is nullptr simultaneously
+		// (e.g. two root-graph renames inside the same outer transaction during redo).
+		// INDEX_NONE for non-rename actions or when the graph wasn't tracked in Models.
+		int32 ModelIndex = INDEX_NONE;
 	};
 
 	UE_API URigVMController* CreateController(const URigVMGraph* InModel);
@@ -379,8 +380,18 @@ private:
 	UPROPERTY()
 	TObjectPtr<URigVMFunctionLibrary> FunctionLibrary;
 
+	// Self-healing cache: GetController() can evict stale entries (orphaned controllers whose graph was
+	// replaced by an undo/redo transaction); declared mutable so the const observer path can do that.
 	UPROPERTY(transient)
-	TMap<FSoftObjectPath, TObjectPtr<URigVMController>> Controllers;
+	mutable TMap<FSoftObjectPath, TObjectPtr<URigVMController>> Controllers;
+
+	// Evicts the slot at Key from Controllers and tears down the supplied controller if it is alive.
+	// Caller MUST hold ControllersLock. The slot is removed first so any reentrant lookup during teardown
+	// misses cleanly. StaleController may be nullptr or already-garbage — both are handled here so callers
+	// can pass any controller pointer without pre-checking. When non-null and not garbage, the controller's
+	// OnModified delegate is cleared, its action stack is detached, and it is renamed into the transient
+	// package, removed from root, and marked garbage (matching the teardown done by RemoveController).
+	void PurgeStaleController(const FSoftObjectPath& Key, URigVMController* StaleController) const;
 
 	UPROPERTY(transient)
 	TObjectPtr<URigVMActionStack> ActionStack;
@@ -412,7 +423,9 @@ private:
 
 	friend class UEngineTestClientHost;
 	friend class URigVMBlueprint;
-	friend class IRigVMAssetInterface;
+	friend class IRigVMEditorAssetInterface;
+	friend class FRigVMExampleAssetActions;
+	friend class FControlRigAssetActions;
 };
 
 template<>

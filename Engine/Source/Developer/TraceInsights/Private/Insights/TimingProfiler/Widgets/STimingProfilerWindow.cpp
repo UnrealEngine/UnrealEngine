@@ -19,6 +19,7 @@
 #include "Insights/TimingProfiler/Widgets/STimersView.h"
 #include "Insights/TimingProfiler/Widgets/STimerTreeView.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerToolbar.h"
+#include "Insights/TimingProfiler/Widgets/SUserAnnotationsPanel.h"
 #include "Insights/Widgets/SLogView.h"
 #include "Insights/Widgets/SModulesView.h"
 #include "Insights/Widgets/STimingView.h"
@@ -34,6 +35,7 @@ const FName FTimingProfilerTabs::CalleesID(TEXT("Callees"));
 const FName FTimingProfilerTabs::StatsCountersID(TEXT("StasCounters"));
 const FName FTimingProfilerTabs::LogViewID(TEXT("LogView"));
 const FName FTimingProfilerTabs::ModulesViewID(TEXT("Modules"));
+const FName FTimingProfilerTabs::UserAnnotationsID(TEXT("UserAnnotations"));
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -57,6 +59,7 @@ STimingProfilerWindow::~STimingProfilerWindow()
 {
 	CloseAllOpenTabs();
 
+	check(UserAnnotationsPanel == nullptr);
 	check(ModulesView == nullptr);
 	check(LogView == nullptr);
 	check(StatsView == nullptr);
@@ -118,6 +121,8 @@ void STimingProfilerWindow::Reset()
 		ModulesView->Reset();
 	}
 
+	// UserAnnotationsPanel does not need a Reset call; it auto-refreshes via Tick.
+
 	TimerColors.Reset();
 }
 
@@ -165,6 +170,12 @@ TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_TimingView(const FSpawnTabA
 		[
 			SAssignNew(TimingView, STimingView, FInsightsManagerTabs::TimingProfilerTabId)
 		];
+
+	// Listen to TimingView keyboard shortcuts from anywhere in this window. The command list is kept internally as 
+	// a weak reference, so when the TimingView is closed and destroyed, its command list will be ignored and cleaned
+	// up on next mutation of this window's command list. Initial motivation to add this was for keyboard shortcuts 
+	// for Go to Frame and Go to Time, which only make sense when TimingView is shown, but are nice to capture from any panel.
+	GetCommandList()->Append(TimingView->GetCommandList().ToSharedRef());
 
 	TimingView->Reset(true);
 	TimingView->OnSelectionChanged().AddSP(this, &STimingProfilerWindow::OnTimeSelectionChanged);
@@ -235,7 +246,7 @@ TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_Callers(const FSpawnTabArgs
 		.ShouldAutosize(false)
 		.TabRole(ETabRole::PanelTab)
 		[
-			SAssignNew(CallersTreeView, STimerTreeView, LOCTEXT("CallersTreeViewName", "Callers"))
+			SAssignNew(CallersTreeView, STimerTreeView, LOCTEXT("CallersTreeViewName", "Callers"), STimerTreeView::ETreeType::Callers)
 		];
 
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &STimingProfilerWindow::OnCallersTabClosed));
@@ -266,7 +277,7 @@ TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_Callees(const FSpawnTabArgs
 		.ShouldAutosize(false)
 		.TabRole(ETabRole::PanelTab)
 		[
-			SAssignNew(CalleesTreeView, STimerTreeView, LOCTEXT("CalleesTreeViewName", "Callees"))
+			SAssignNew(CalleesTreeView, STimerTreeView, LOCTEXT("CalleesTreeViewName", "Callees"), STimerTreeView::ETreeType::Callees)
 		];
 
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &STimingProfilerWindow::OnCalleesTabClosed));
@@ -381,6 +392,38 @@ void STimingProfilerWindow::OnModulesViewClosed(TSharedRef<SDockTab> TabBeingClo
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_UserAnnotations(const FSpawnTabArgs& Args)
+{
+	FTimingProfilerManager::Get()->SetUserAnnotationsViewVisible(true);
+
+	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+		.ShouldAutosize(false)
+		.TabRole(ETabRole::PanelTab)
+		[
+			SAssignNew(UserAnnotationsPanel, SUserAnnotationsPanel)
+		.HostTimingView(TimingView)
+		];
+
+	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &STimingProfilerWindow::OnUserAnnotationsTabClosed));
+	AddOpenTab(DockTab);
+
+	return DockTab;
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingProfilerWindow::OnUserAnnotationsTabClosed(TSharedRef<SDockTab> TabBeingClosed)
+{
+	FTimingProfilerManager::Get()->SetUserAnnotationsViewVisible(false);
+	UserAnnotationsPanel = nullptr;
+
+	RemoveOpenTab(TabBeingClosed);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void STimingProfilerWindow::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
 {
 	TSharedPtr<FTimingProfilerManager> TimingProfilerManager = FTimingProfilerManager::Get();
@@ -474,6 +517,14 @@ void STimingProfilerWindow::RegisterTabSpawners()
 			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ModulesView"))
 			.SetGroup(Group);
 	}
+
+	if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::UserAnnotationsID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::UserAnnotationsID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_UserAnnotations))
+			.SetDisplayName(LOCTEXT("UserAnnotationsTabTitle", "Annotations"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Annotation"))
+			.SetGroup(Group);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -481,7 +532,7 @@ void STimingProfilerWindow::RegisterTabSpawners()
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<FTabManager::FLayout> STimingProfilerWindow::CreateDefaultTabLayout() const
 {
-	return FTabManager::NewLayout("InsightsTimingProfilerLayout_v1.2")
+	return FTabManager::NewLayout("InsightsTimingProfilerLayout_v1.3")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -525,6 +576,7 @@ TSharedRef<FTabManager::FLayout> STimingProfilerWindow::CreateDefaultTabLayout()
 					->SetSizeCoefficient(0.67f)
 					->AddTab(FTimingProfilerTabs::TimersID, ETabState::OpenedTab)
 					->AddTab(FTimingProfilerTabs::StatsCountersID, ETabState::OpenedTab)
+					->AddTab(FTimingProfilerTabs::UserAnnotationsID, ETabState::OpenedTab)
 					->SetForegroundTab(FTimingProfilerTabs::TimersID)
 				)
 				->Split

@@ -69,7 +69,7 @@ void CVarVRSPreviewCallback(IConsoleVariable* Var)
 	const int32 RequestedPreview = Var->GetInt();
 	if (RequestedPreview < 0 || RequestedPreview > 4)
 	{
-		UE_LOG(LogVRS, Warning, TEXT("Selected invalid preview mode, disabling preview"));
+		UE_LOGF(LogVRS, Warning, "Selected invalid preview mode, disabling preview");
 	}
 }
 
@@ -87,7 +87,7 @@ void CVarVRSDebugForceRateCallback(IConsoleVariable* Var)
 	const int32 NumberOfAvailableRates = FVariableRateShadingImageManager::GetNumberOfSupportedRates();
 	if (RequestedDebugForceRate >= NumberOfAvailableRates) 
 	{
-		UE_LOG(LogVRS, Warning, TEXT("Selected forced shading rate exceeds maximum available, defaulting to %s"), GRHISupportsLargerVariableRateShadingSizes ? TEXT("4x4") : TEXT("2x2"));
+		UE_LOGF(LogVRS, Warning, "Selected forced shading rate exceeds maximum available, defaulting to %ls", GRHISupportsLargerVariableRateShadingSizes ? TEXT("4x4") : TEXT("2x2"));
 	}
 }
 
@@ -109,79 +109,86 @@ static void CVarVRSImagePassTypeCallback(IConsoleVariable* Var)
 	const int32 RequestedImageType = Var->GetInt();
 	if (RequestedImageType < 0 || RequestedImageType >= FVariableRateShadingImageManager::EVRSPassType::Num)
 	{
-		UE_LOG(LogVRS, Warning, TEXT("Selected invalid image type, disabling VRS for pass"));
+		UE_LOGF(LogVRS, Warning, "Selected invalid image type, disabling VRS for pass");
 	}
 }
 
 TAutoConsoleVariable<int32> CVarVRSBasePass(
 	TEXT("r.VRS.BasePass"),
 	2,
-	TEXT("Enables Variable Rate Shading for the base pass\n")
-	TEXT("0: Disabled")
-	TEXT("1: Full")
+	TEXT("Whether to apply screen space VRS to the base pass.\n")
+	TEXT("0: Disabled\n")
+	TEXT("1: Full\n")
 	TEXT("2: Conservative (default)"),
 	FConsoleVariableDelegate::CreateStatic(&CVarVRSImagePassTypeCallback),
 	ECVF_RenderThreadSafe);
+
 TAutoConsoleVariable<int32> CVarVRSTranslucency(
 	TEXT("r.VRS.Translucency"),
 	1,
-	TEXT("Enable VRS with translucency rendering.\n")
-	TEXT("0: Disabled")
-	TEXT("1: Full (default)")
+	TEXT("Whether to apply screen space VRS to the translucency pass.\n")
+	TEXT("0: Disabled\n")
+	TEXT("1: Full (default)\n")
 	TEXT("2: Conservative"),
 	FConsoleVariableDelegate::CreateStatic(&CVarVRSImagePassTypeCallback),
 	ECVF_RenderThreadSafe);
+
 TAutoConsoleVariable<int32> CVarVRSNaniteEmitGBuffer(
 	TEXT("r.VRS.NaniteEmitGBuffer"),
 	2,
-	TEXT("Enable VRS with Nanite EmitGBuffer rendering.\n")
-	TEXT("0: Disabled")
-	TEXT("1: Full")
+	TEXT("Whether to apply screen space VRS to Nanite.\n")
+	TEXT("0: Disabled\n")
+	TEXT("1: Full\n")
 	TEXT("2: Conservative (default)"),
 	FConsoleVariableDelegate::CreateStatic(&CVarVRSImagePassTypeCallback),
 	ECVF_RenderThreadSafe);
+
 TAutoConsoleVariable<int32> CVarVRS_SSAO(
 	TEXT("r.VRS.SSAO"),
 	0,
-	TEXT("Enable VRS with SSAO rendering.\n")
-	TEXT("0: Disabled")
-	TEXT("1: Full")
-	TEXT("2: Conservative (default)"),
-	FConsoleVariableDelegate::CreateStatic(&CVarVRSImagePassTypeCallback),
-	ECVF_RenderThreadSafe);
-TAutoConsoleVariable<int32> CVarVRS_SSR(
-	TEXT("r.VRS.SSR"),
-	2,
-	TEXT("Enable VRS with SSR (PS) rendering.\n")
-	TEXT("0: Disabled")
-	TEXT("1: Full")
-	TEXT("2: Conservative (default)"),
-	FConsoleVariableDelegate::CreateStatic(&CVarVRSImagePassTypeCallback),
-	ECVF_RenderThreadSafe);
-TAutoConsoleVariable<int32> CVarVRSReflectionEnvironmentSky(
-	TEXT("r.VRS.ReflectionEnvironmentSky"),
-	2,
-	TEXT("Enable VRS with ReflectionEnvironmentAndSky (PS) rendering.\n")
-	TEXT("0: Disabled")
-	TEXT("1: Full")
-	TEXT("2: Conservative (default)"),
-	FConsoleVariableDelegate::CreateStatic(&CVarVRSImagePassTypeCallback),
-	ECVF_RenderThreadSafe);
-TAutoConsoleVariable<int32> CVarVRSLightFunctions(
-	TEXT("r.VRS.LightFunctions"),
-	1,
-	TEXT("Enables Variable Rate Shading for light functions\n")
-	TEXT("0: Disabled")
-	TEXT("1: Full (default)")
+	TEXT("Whether to apply screen space VRS to SSAO (not currently recommended).\n")
+	TEXT("0: Disabled (default)\n")
+	TEXT("1: Full\n")
 	TEXT("2: Conservative"),
 	FConsoleVariableDelegate::CreateStatic(&CVarVRSImagePassTypeCallback),
 	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<int32> CVarVRS_SSR(
+	TEXT("r.VRS.SSR"),
+	2,
+	TEXT("Whether to apply screen space VRS to screen space reflections (only supported when r.SSR.Compute=0).\n")
+	TEXT("0: Disabled\n")
+	TEXT("1: Full\n")
+	TEXT("2: Conservative (default)"),
+	FConsoleVariableDelegate::CreateStatic(&CVarVRSImagePassTypeCallback),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<int32> CVarVRSReflectionEnvironmentSky(
+	TEXT("r.VRS.ReflectionEnvironmentSky"),
+	2,
+	TEXT("Whether to apply screen space VRS to reflections and indirect sky lighting (only supported when Lumen is disabled).\n")
+	TEXT("0: Disabled\n")
+	TEXT("1: Full\n")
+	TEXT("2: Conservative (default)"),
+	FConsoleVariableDelegate::CreateStatic(&CVarVRSImagePassTypeCallback),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<int32> CVarVRSLightFunctions(
+	TEXT("r.VRS.LightFunctions"),
+	1,
+	TEXT("Whether to apply screen space VRS to light functions.\n")
+	TEXT("0: Disabled\n")
+	TEXT("1: Full (default)\n")
+	TEXT("2: Conservative"),
+	FConsoleVariableDelegate::CreateStatic(&CVarVRSImagePassTypeCallback),
+	ECVF_RenderThreadSafe);
+
 TAutoConsoleVariable<int32> CVarVRSDecals(
 	TEXT("r.VRS.Decals"),
 	2,
-	TEXT("Enables Variable Rate Shading for decals\n")
-	TEXT("0: Disabled")
-	TEXT("1: Full")
+	TEXT("Whether to apply screen space VRS to decals.\n")
+	TEXT("0: Disabled\n")
+	TEXT("1: Full\n")
 	TEXT("2: Conservative (default)"),
 	FConsoleVariableDelegate::CreateStatic(&CVarVRSImagePassTypeCallback),
 	ECVF_RenderThreadSafe);
@@ -193,8 +200,11 @@ TAutoConsoleVariable<int32> CVarVRSDecals(
 namespace VRSHelpers
 {
 	constexpr int32 kCombineGroupSize = FComputeShaderUtils::kGolden2DGroupSize;
-	constexpr uint32 kShadingRateDimensionBits = 2;
 }
+
+// If false, we are using fragment shading rate images (selects rates using a palette)
+// If true, we are using fragment density map images (suggests rates with floats as a percentage of full resolution)
+class FFragmentDensityMap : SHADER_PERMUTATION_BOOL("FRAGMENT_DENSITY_MAP");
 
 class FCombineShadingRateTexturesCS : public FGlobalShader
 {
@@ -203,10 +213,12 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FCombineShadingRateTexturesCS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWOutputTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, SourceTexture0)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, SourceTexture1)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWOutputTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceTexture0)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceTexture1)
 	END_SHADER_PARAMETER_STRUCT()
+
+	using FPermutationDomain = TShaderPermutationDomain<FFragmentDensityMap>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -218,55 +230,11 @@ public:
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_XY"), VRSHelpers::kCombineGroupSize);
-		OutEnvironment.SetDefine(TEXT("SHADING_RATE_DIMENSION_BITS"), VRSHelpers::kShadingRateDimensionBits);
 	}
 
 };
 
-IMPLEMENT_GLOBAL_SHADER(FCombineShadingRateTexturesCS, "/Engine/Private/VariableRateShading/VRSShadingRateCombine.usf", "CombineShadingRateTextures", SF_Compute);\
-
-class FDebugVariableRateShadingCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FDebugVariableRateShadingCS);
-	SHADER_USE_PARAMETER_STRUCT(FDebugVariableRateShadingCS, FGlobalShader);
-
-	static constexpr uint32 ThreadGroupSize = 8;
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-	}
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, VariableRateShadingTextureIn)
-		SHADER_PARAMETER(FVector4f, ViewRect)
-		SHADER_PARAMETER(float, DynamicResolutionScale)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, SceneColorOut)
-		END_SHADER_PARAMETER_STRUCT()
-
-		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), ThreadGroupSize);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEY"), ThreadGroupSize);
-		OutEnvironment.SetDefine(TEXT("COMPUTE_SHADER"), 1);
-	}
-
-	static void InitParameters(
-		FParameters& Parameters,
-		FRDGTextureRef VariableRateShadingTexture,
-		const FIntRect& ViewRect,
-		float DynamicResolutionScale,
-		FRDGTextureUAVRef SceneColorUAV)
-	{
-		Parameters.VariableRateShadingTextureIn = VariableRateShadingTexture;
-		Parameters.ViewRect = FVector4f(ViewRect.Min.X, ViewRect.Min.Y, ViewRect.Max.X, ViewRect.Max.Y);
-		Parameters.DynamicResolutionScale = DynamicResolutionScale;
-		Parameters.SceneColorOut = SceneColorUAV;
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FDebugVariableRateShadingCS, "/Engine/Private/VariableRateShading/VRSShadingRatePreview.usf", "PreviewVariableRateShadingTextureCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FCombineShadingRateTexturesCS, "/Engine/Private/VariableRateShading/VRSShadingRateCombine.usf", "CombineShadingRateTextures", SF_Compute);
 
 //---------------------------------------------------------------------------------------------
 using FDebugVariableRateShadingVS = FScreenPassVS;
@@ -277,29 +245,21 @@ class FDebugVariableRateShadingPS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FDebugVariableRateShadingPS);
 	SHADER_USE_PARAMETER_STRUCT(FDebugVariableRateShadingPS, FGlobalShader);
 
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, VariableRateShadingTextureIn)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	using FPermutationDomain = TShaderPermutationDomain<FFragmentDensityMap>;
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		return true;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("COMPUTE_SHADER"), 0);
-	}
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, VariableRateShadingTextureIn)
-		RENDER_TARGET_BINDING_SLOTS()
-		END_SHADER_PARAMETER_STRUCT()
-
-		static void InitParameters(
-			FParameters& Parameters,
-			FRDGTextureRef VariableRateShadingTexture,
-			FRDGTextureRef OutputSceneColor)
-	{
-		Parameters.VariableRateShadingTextureIn = VariableRateShadingTexture;
-		Parameters.RenderTargets[0] = FRenderTargetBinding(OutputSceneColor, ERenderTargetLoadAction::ELoad);
 	}
 };
 
@@ -329,19 +289,19 @@ void FVariableRateShadingImageManager::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	if (GRHISupportsPipelineVariableRateShading && GRHISupportsAttachmentVariableRateShading)
 	{
-		UE_LOG(LogVRS, Log, TEXT("Current RHI supports per-draw and screenspace Variable Rate Shading"));
+		UE_LOGF(LogVRS, Log, "Current RHI supports per-draw and screenspace Variable Rate Shading");
 	}
 	else if (GRHISupportsPipelineVariableRateShading)
 	{
-		UE_LOG(LogVRS, Log, TEXT("Current RHI supports per-draw Variable Rate Shading"));
+		UE_LOGF(LogVRS, Log, "Current RHI supports per-draw Variable Rate Shading");
 	}
 	else if (GRHISupportsAttachmentVariableRateShading)
 	{
-		UE_LOG(LogVRS, Log, TEXT("Current RHI supports screenspace Variable Rate Shading"));
+		UE_LOGF(LogVRS, Log, "Current RHI supports screenspace Variable Rate Shading");
 	}
 	else
 	{
-		UE_LOG(LogVRS, Log, TEXT("Current RHI does not support Variable Rate Shading"));
+		UE_LOGF(LogVRS, Log, "Current RHI does not support Variable Rate Shading");
 	}
 }
 
@@ -444,12 +404,14 @@ FRDGTextureDesc FVariableRateShadingImageManager::GetSRIDesc(const FSceneViewFam
 
 int32 FVariableRateShadingImageManager::GetNumberOfSupportedRates()
 {
-	// We will always support the 4 rates 1x1, 1x2, 2x1, and 2x2.
+	// When using palette shading rate images, we will always support the four rates 1x1, 1x2, 2x1, and 2x2.
 	// If the RHI supports larger rates, we can also use 2x4, 4x2, and 4x4, for 7 total.
 	static const int32 NumBaseRates = 4;
 	static const int32 NumExpandedRates = 7;
 
-	return GRHISupportsLargerVariableRateShadingSizes ? NumExpandedRates : NumBaseRates;
+	// When using fractional shading rate images, we still use a palette rate to set r.VRS.DebugForceRate. The selected palette rate is automatically converted into a fractional rate.
+	// As such, we should allow selecting expanded rates so we can fully represent fractional rates 0.25 (4x), 0.5 (2x), and 1.0 (1x).
+	return (GRHISupportsLargerVariableRateShadingSizes || GRHIVariableRateShadingImageDataType == VRSImage_Fractional) ? NumExpandedRates : NumBaseRates;
 }
 
 FRDGTextureRef FVariableRateShadingImageManager::GetVariableRateShadingImage(FRDGBuilder& GraphBuilder, const FViewInfo& ViewInfo, FVariableRateShadingImageManager::EVRSPassType PassType, bool bRequestSoftwareImage)
@@ -645,7 +607,8 @@ void FVariableRateShadingImageManager::DrawDebugPreview(FRDGBuilder& GraphBuilde
 	{
 		check(View->bIsViewInfo);
 		auto ViewInfo = static_cast<const FViewInfo*>(View);
-		if (IsVRSCompatibleWithView(*ViewInfo))
+
+		if (ViewInfo->ShouldRenderView() && IsVRSCompatibleWithView(*ViewInfo))
 		{
 			FRDGTextureRef PreviewTexture;
 			
@@ -692,15 +655,16 @@ void FVariableRateShadingImageManager::DrawDebugPreview(FRDGBuilder& GraphBuilde
 
 			const FIntRect& DestViewRect = ViewInfo->UnscaledViewRect;
 
+			FDebugVariableRateShadingPS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FFragmentDensityMap>(GRHIVariableRateShadingImageDataType == VRSImage_Fractional);
+
 			TShaderMapRef<FDebugVariableRateShadingVS> VertexShader(ViewInfo->ShaderMap);
-			TShaderMapRef<FDebugVariableRateShadingPS> PixelShader(ViewInfo->ShaderMap);
+			TShaderMapRef<FDebugVariableRateShadingPS> PixelShader(ViewInfo->ShaderMap, PermutationVector);
 
 			auto* PassParameters = GraphBuilder.AllocParameters<FDebugVariableRateShadingPS::FParameters>();
-
-			FDebugVariableRateShadingPS::InitParameters(
-				*PassParameters,
-				PreviewTexture,
-				OutputSceneColor);
+			PassParameters->VariableRateShadingTextureIn = PreviewTexture;
+			PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputSceneColor, ERenderTargetLoadAction::ELoad);
+			PassParameters->RenderTargets.MultiViewCount = ViewInfo->GetMultiViewCount();
 
 			FRHIBlendState* BlendState =
 				TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha>::GetRHI();
@@ -734,7 +698,7 @@ void FVariableRateShadingImageManager::RegisterExternalImageGenerator(IVariableR
 {
 	if (ExternalGenerator == nullptr)
 	{
-		UE_LOG(LogVRS, Warning, TEXT("Trying to register a null VRS generator. Generator will be ignored."));
+		UE_LOGF(LogVRS, Warning, "Trying to register a null VRS generator. Generator will be ignored.");
 		return;
 	}
 	FWriteScopeLock GeneratorsLock(GeneratorsMutex);
@@ -745,7 +709,7 @@ void FVariableRateShadingImageManager::UnregisterExternalImageGenerator(IVariabl
 {
 	if (ExternalGenerator == nullptr)
 	{
-		UE_LOG(LogVRS, Warning, TEXT("Trying to unregister a null VRS generator. Generator will be ignored."));
+		UE_LOGF(LogVRS, Warning, "Trying to unregister a null VRS generator. Generator will be ignored.");
 		return;
 	}
 	FWriteScopeLock GeneratorsLock(GeneratorsMutex);
@@ -775,12 +739,15 @@ FRDGTextureRef FVariableRateShadingImageManager::CombineShadingRateImages(FRDGBu
 		// Create texture to hold shading rate image
 		FRDGTextureRef CombinedShadingRateTexture = GraphBuilder.CreateTexture(Sources[0]->Desc, TEXT("CombinedShadingRateTexture"));
 
+		FCombineShadingRateTexturesCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FFragmentDensityMap>(GRHIVariableRateShadingImageDataType == VRSImage_Fractional);
+
+		TShaderMapRef<FCombineShadingRateTexturesCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+
 		FCombineShadingRateTexturesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCombineShadingRateTexturesCS::FParameters>();
 		PassParameters->SourceTexture0 = Sources[0];
 		PassParameters->SourceTexture1 = Sources[1];
 		PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(CombinedShadingRateTexture);
-
-		TShaderMapRef<FCombineShadingRateTexturesCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -798,9 +765,10 @@ FRDGTextureRef FVariableRateShadingImageManager::CombineShadingRateImages(FRDGBu
 FRDGTextureRef FVariableRateShadingImageManager::GetForceRateImage(FRDGBuilder& GraphBuilder, const FSceneViewFamily& ViewFamily, int RateIndex /* = 0*/, bool bGetSoftwareImage)
 {
 	static const TArray<uint32> ValidShadingRates = { VRSSR_1x1, VRSSR_1x2, VRSSR_2x1, VRSSR_2x2, VRSSR_2x4, VRSSR_4x2, VRSSR_4x4 };
+	static const TArray<FVector2D> ValidFragmentDensities = { FVector2D(1.0, 1.0), FVector2D(1.0, 0.5), FVector2D(0.5, 1.0), FVector2D(0.5, 0.5), FVector2D(0.5, 0.25), FVector2D(0.25, 0.5), FVector2D(0.25, 0.25) };
 
 	const bool bImageTypeAvailable = bGetSoftwareImage ? bSoftwareVRSEnabledForFrame : bHardwareVRSEnabledForFrame;
-	if (!bImageTypeAvailable)
+	if (!bImageTypeAvailable || (GRHIVariableRateShadingImageDataType == VRSImage_NotSupported))
 	{
 		return nullptr;
 	}
@@ -809,7 +777,21 @@ FRDGTextureRef FVariableRateShadingImageManager::GetForceRateImage(FRDGBuilder& 
 	FRDGTextureUAVRef ForceShadingRateUAV = GraphBuilder.CreateUAV(ForceShadingRateTexture);
 
 	RateIndex = FMath::Clamp(RateIndex, 0, GetNumberOfSupportedRates() - 1);
-	AddClearUAVPass(GraphBuilder, ForceShadingRateUAV, ValidShadingRates[RateIndex]);
+
+	if (GRHIVariableRateShadingImageDataType == VRSImage_Palette)
+	{
+		AddClearUAVPass(GraphBuilder, ForceShadingRateUAV, ValidShadingRates[RateIndex]);
+	}
+	else if (GRHIVariableRateShadingImageDataType == VRSImage_Fractional)
+	{
+		AddClearUAVPass(GraphBuilder, ForceShadingRateUAV, ValidFragmentDensities[RateIndex]);
+	}
+	else
+	{
+		checkNoEntry(); // Invalid GRHIVariableRateShadingImageDataType
+		return nullptr;
+	}
+	
 
 	return ForceShadingRateTexture;
 }

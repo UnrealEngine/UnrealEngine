@@ -188,7 +188,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 
-			UE_LOG(LogVPBookmarkEditor, Warning, TEXT("FVPBookmarkTypeActions::InitFromViewport has no valid component Bookmark: %s Index: %d)"), *GetPathNameSafe(VPBookmark), BookmarkIndex);
+			UE_LOGF(LogVPBookmarkEditor, Warning, "FVPBookmarkTypeActions::InitFromViewport has no valid component Bookmark: %ls Index: %d)", *GetPathNameSafe(VPBookmark), BookmarkIndex);
 		}
 
 		// Reactivate the bookmark with the new parameters.
@@ -219,27 +219,27 @@ AActor* FVPBookmarkTypeActions::SpawnBookmark(FEditorViewportClient& InViewportC
 {
 	if (InActorClass.Get() == nullptr)
 	{
-		UE_LOG(LogVPBookmarkEditor, Error, TEXT("VPBookmarkTypeActions::SpawnBookmark - Invalid class"));
+		UE_LOGF(LogVPBookmarkEditor, Error, "VPBookmarkTypeActions::SpawnBookmark - Invalid class");
 		return nullptr;
 	}
 
 	if (!InActorClass.Get()->ImplementsInterface(UVPBookmarkProvider::StaticClass()))
 	{
-		UE_LOG(LogVPBookmarkEditor, Warning, TEXT("VPBookmarkTypeActions::SpawnBookmark - The class '%s' doesn't implement IVPBookmarkProvider"), *(InActorClass.Get()->GetName()));
+		UE_LOGF(LogVPBookmarkEditor, Warning, "VPBookmarkTypeActions::SpawnBookmark - The class '%ls' doesn't implement IVPBookmarkProvider", *(InActorClass.Get()->GetName()));
 		return nullptr;
 	}
 
 	UWorld* World = InViewportClient.GetWorld();
 	if (World == nullptr)
 	{
-		UE_LOG(LogVPBookmarkEditor, Error, TEXT("VPBookmarkTypeActions::SpawnBookmark - Unable to get world"));
+		UE_LOGF(LogVPBookmarkEditor, Error, "VPBookmarkTypeActions::SpawnBookmark - Unable to get world");
 		return nullptr;
 	}
 
 	AWorldSettings* WorldSettings = World->GetWorldSettings();
 	if (WorldSettings == nullptr)
 	{
-		UE_LOG(LogVPBookmarkEditor, Error, TEXT("VPBookmarkTypeActions::SpawnBookmark - Unable to get world settings"));
+		UE_LOGF(LogVPBookmarkEditor, Error, "VPBookmarkTypeActions::SpawnBookmark - Unable to get world settings");
 		return nullptr;
 	}
 
@@ -247,7 +247,7 @@ AActor* FVPBookmarkTypeActions::SpawnBookmark(FEditorViewportClient& InViewportC
 	UVPBookmark* NewBookmark = Cast<UVPBookmark>(WorldSettings->AddBookmark(UVPBookmark::StaticClass(), true));
 	if (NewBookmark == nullptr)
 	{
-		UE_LOG(LogVPBookmarkEditor, Warning, TEXT("VPBookmarkTypeActions::SpawnBookmark - Unable to add bookmark"));
+		UE_LOGF(LogVPBookmarkEditor, Warning, "VPBookmarkTypeActions::SpawnBookmark - Unable to add bookmark");
 		return nullptr;
 	}
 	NewBookmark->Modify();
@@ -258,7 +258,7 @@ AActor* FVPBookmarkTypeActions::SpawnBookmark(FEditorViewportClient& InViewportC
 	AActor* SpawnedActor = World->SpawnActor<AActor>(InActorClass.Get(), SpawnInfo);
 	if (SpawnedActor == nullptr)
 	{
-		UE_LOG(LogVPBookmarkEditor, Error, TEXT("VPBookmarkTypeActions::SpawnBookmark - Unable to spawn the actor"));
+		UE_LOGF(LogVPBookmarkEditor, Error, "VPBookmarkTypeActions::SpawnBookmark - Unable to spawn the actor");
 		WorldSettings->ClearBookmark(NewBookmark->GetBookmarkIndex());
 		return nullptr;
 	}

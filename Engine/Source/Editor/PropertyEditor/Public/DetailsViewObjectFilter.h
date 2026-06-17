@@ -47,9 +47,7 @@ public:
 		DisplayManager = MakeShared<FDetailsDisplayManager>();
 	}
 
-	virtual ~FDetailsViewObjectFilter()
-	{
-	}
+	virtual ~FDetailsViewObjectFilter() = default;
 
 	/**
 	 * Given a const TArray<UObject*>& SourceObjects, it fills a TArray<FDetailsViewObjectRoot> with the objects

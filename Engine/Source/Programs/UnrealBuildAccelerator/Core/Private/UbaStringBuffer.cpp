@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaStringBuffer.h"
+#include "UbaBinaryReaderWriter.h"
 #include "UbaPlatform.h"
 
 namespace uba
@@ -136,12 +137,17 @@ namespace uba
 		if (!strLen)
 			return false;
 
+	#if UBA_STUB_BUILD
+		// Freestanding stub has no strtoull. Detour core never parses numbers.
+		(void)str; (void)strLen; out = 0; return false;
+	#else
 		#if PLATFORM_WINDOWS
 		out = wcstoull(str, nullptr, 10);
 		#else
 		out = strtoull(str, nullptr, 10);
 		#endif
 		return out != 0 || Equals(str, TC("0"));
+	#endif
 	}
 
 	const tchar* GetFileName(const tchar* path)
@@ -165,7 +171,7 @@ namespace uba
 		return *this;
 	}
 
-	StringBufferBase& StringBufferBase::Append(const StringView& view)
+	StringBufferBase& StringBufferBase::Append(StringView view)
 	{
 		return Append(view.data, view.count);
 	}
@@ -232,9 +238,20 @@ namespace uba
 
 	StringBufferBase& StringBufferBase::AppendValue(u64 v)
 	{
-		tchar buf[256];
-		TSprintf_s(buf, sizeof_array(buf), TC("%llu"), v);
-		return Append(buf);
+		tchar inverse[32];
+		int i = 0;
+		do
+		{
+			inverse[i++] = '0' + (v % 10);
+			v /= 10;
+		}
+		while (v);
+
+		for (int j = 0; j < i; ++j)
+			data[count++] = inverse[i - j - 1];
+		data[count] = 0;
+
+		return *this;
 	}
 
 	StringBufferBase& ReplaceEnd(StringBufferBase& sb, const tchar* str)
@@ -273,7 +290,7 @@ namespace uba
 		return *this;
 	}
 
-	StringBufferBase& StringBufferBase::Prepend(const StringView& view, u32 overwriteCount)
+	StringBufferBase& StringBufferBase::Prepend(StringView view, u32 overwriteCount)
 	{
 		UBA_ASSERT(count + view.count - overwriteCount < capacity);
 		memmove(data+view.count - overwriteCount, data, (count+1)*sizeof(tchar));
@@ -319,12 +336,18 @@ namespace uba
 		return *this;
 	}
 
+	StringBufferBase& StringBufferBase::ReadString(BinaryReader& reader)
+	{
+		reader.ReadString(*this);
+		return *this;
+	}
+
 	bool StringBufferBase::Contains(tchar c) const
 	{
 		return TStrchr(data, c) != nullptr;
 	}
 
-	bool StringBufferBase::StartsWith(const StringView& str, bool ignoreCase) const
+	bool StringBufferBase::StartsWith(StringView str, bool ignoreCase) const
 	{
 		return count >= str.count && uba::StartsWith(data, str.data, ignoreCase);
 	}
@@ -334,12 +357,12 @@ namespace uba
 		return uba::EndsWith(data, count, value, TStrlen(value), ignoreCase);
 	}
 
-	bool StringBufferBase::EndsWith(const StringView& value, bool ignoreCase) const
+	bool StringBufferBase::EndsWith(StringView value, bool ignoreCase) const
 	{
 		return uba::EndsWith(data, count, value.data, value.count, ignoreCase);
 	}
 
-	bool StringBufferBase::Equals(const StringView& str, bool ignoreCase) const
+	bool StringBufferBase::Equals(StringView str, bool ignoreCase) const
 	{
 		return count == str.count && uba::Equals(data, str.data, count, ignoreCase);
 	}
@@ -380,22 +403,128 @@ namespace uba
 
 	bool StringBufferBase::Parse(u64& out) const
 	{
-		return uba::Parse(out, data, count);
+		return ToView(*this).Parse(out);
 	}
 
 	bool StringBufferBase::Parse(u32& out, u64 offset) const
 	{
+		return ToView(*this).Parse(out, offset);
+	}
+
+	bool StringBufferBase::Parse(u16& out, u64 offset) const
+	{
+		return ToView(*this).Parse(out, offset);
+	}
+
+	bool StringBufferBase::Parse(bool& out) const
+	{
+		return ToView(*this).Parse(out);
+	}
+
+	bool StringBufferBase::Parse(float& out) const
+	{
+		return ToView(*this).Parse(out);
+	}
+
+	bool StringBufferBase::Parse(TString& out, u64 offset) const
+	{
+		return ToView(*this).Parse(out, offset);
+	}
+
+	bool StringBufferBase::Parse(StringBufferBase& out, u64 offset) const
+	{
+		return ToView(*this).Parse(out, offset);
+	}
+
+	u32 StringBufferBase::Parse(char* out, u64 outCapacity) const
+	{
+		return ToView(*this).Parse(out, outCapacity);
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	bool StringView::Contains(tchar c, u32* outPos) const
+	{
+		for (const tchar* i = data, *e = data + count; i!=e; ++i)
+		{
+			if (*i != c)
+				continue;
+			if (outPos)
+				*outPos = u32(i - data);
+			return true;
+		}
+		return false;
+	}
+
+	bool StringView::StartsWith(StringView str, bool ignoreCase) const
+	{
+		return count >= str.count && uba::StartsWith(data, str.data, ignoreCase);
+	}
+
+	bool StringView::EndsWith(const tchar* value, bool ignoreCase) const
+	{
+		return uba::EndsWith(data, count, value, TStrlen(value), ignoreCase);
+	}
+
+	StringView StringView::GetFileName() const
+	{
+		if (count)
+			for (const tchar* i=data+count-1, *e=data; i!=e; --i)
+				if (*i == PathSeparator)
+					return StringView(i+1, u32(data+count-i-1));
+		return *this;
+	}
+
+	StringView StringView::GetPath(bool keepLastSlash) const
+	{
+		if (count)
+			for (const tchar* i=data+count-1, *e=data; i!=e; --i)
+				if (*i == PathSeparator)
+					return StringView(data, u32(i-data) + u32(keepLastSlash));
+		return {};
+	}
+
+	StringView StringView::Trim()
+	{
+		StringView sv(*this);
+		while (*sv.data == ' ' || *sv.data == '\t')
+		{
+			++sv.data;
+			--sv.count;
+		}
+		while (sv.count && (sv.data[sv.count-1] == ' ' || sv.data[sv.count-1] == '\t'))
+			--count;
+		return sv;
+	}
+
+	const tchar* StringView::CheckTerminated() const
+	{
+		UBA_ASSERTF(IsTerminated(), TC("StringView is not terminated (%.*s)"), count, data);
+		return data;
+	}
+
+	bool StringView::Parse(u64& out) const
+	{
+		return uba::Parse(out, data, count);
+	}
+
+	bool StringView::Parse(u32& out, u64 offset) const
+	{
 		if (count <= offset)
 			return false;
+	#if UBA_STUB_BUILD
+		(void)offset; out = 0; return false;
+	#else
 		#if PLATFORM_WINDOWS
 		out = wcstoul(data + offset, nullptr, 10);
 		#else
 		out = strtoul(data + offset, nullptr, 10);
 		#endif
 		return out != 0 || Equals(TCV("0"));
+	#endif
 	}
 
-	bool StringBufferBase::Parse(u16& out, u64 offset) const
+	bool StringView::Parse(u16& out, u64 offset) const
 	{
 		u32 temp;
 		if (!Parse(temp, offset))
@@ -406,7 +535,7 @@ namespace uba
 		return true;
 	}
 
-	bool StringBufferBase::Parse(bool& out) const
+	bool StringView::Parse(bool& out) const
 	{
 		if (Equals(TCV("true")) || Equals(TCV("1")))
 		{
@@ -421,31 +550,35 @@ namespace uba
 		return false;
 	}
 
-	bool StringBufferBase::Parse(float& out) const
+	bool StringView::Parse(float& out) const
 	{
 		if (!count)
 			return false;
+	#if UBA_STUB_BUILD
+		out = 0; return false;
+	#else
 		#if PLATFORM_WINDOWS
 		out = wcstof(data, nullptr);
 		#else
 		out = strtof(data, nullptr);
 		#endif
 		return out != 0 || Equals(TCV("0"));
+	#endif
 	}
 
-	bool StringBufferBase::Parse(TString& out, u64 offset) const
+	bool StringView::Parse(TString& out, u64 offset) const
 	{
 		out.append(data + offset, count - offset);
 		return true;
 	}
 
-	bool StringBufferBase::Parse(StringBufferBase& out, u64 offset) const
+	bool StringView::Parse(StringBufferBase& out, u64 offset) const
 	{
 		out.Append(data + offset, count - offset);
 		return true;
 	}
 
-	u32 StringBufferBase::Parse(char* out, u64 outCapacity) const
+	u32 StringView::Parse(char* out, u64 outCapacity) const
 	{
 		#if PLATFORM_WINDOWS
 		return WideCharToMultiByte(CP_ACP, 0, data, count+1, out, int(outCapacity), nullptr, nullptr);
@@ -459,33 +592,32 @@ namespace uba
 		#endif
 	}
 
-	bool StringView::Contains(tchar c) const
-	{
-		for (const tchar* i = data, *e = data + count; i!=e; ++i)
-			if (*i == c)
-				return true;
-		return false;
-	}
-
-	bool StringView::StartsWith(const StringView& str, bool ignoreCase) const
-	{
-		return count >= str.count && uba::StartsWith(data, str.data, ignoreCase);
-	}
-
-	bool StringView::EndsWith(const tchar* value, bool ignoreCase) const
-	{
-		return uba::EndsWith(data, count, value, TStrlen(value), ignoreCase);
-	}
-
-	StringView StringView::GetPath() const
-	{
-		if (const tchar* lastSeparator = TStrrchr(data, PathSeparator))
-			return StringView(data, u32(lastSeparator - data));
-		return {};
-	}
 
 	StringView ToView(const tchar* s)
 	{
-		return StringView(s, TStrlen(s));
+		return s ? StringView(s, TStrlen(s)) : StringView();;
 	}
+
+	StringView ToView(StringView sv)
+	{
+		return sv;
+	}
+
+	StringView ToView(StringBufferBase& sb)
+	{
+		return StringView(sb);
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#if !UBA_STUB_BUILD
+	// Stub has no GetLastError (Win32) / errno-to-text plumbing. The LD_PRELOAD
+	// detour is the only non-test consumer of this ctor; gating it out keeps
+	// GetLastError + LastErrorToText(u32) off the stub's unresolved-symbol list.
+	LastErrorToText::LastErrorToText() : LastErrorToText(GetLastError())
+	{
+	}
+#endif
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

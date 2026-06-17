@@ -2,7 +2,7 @@
 
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
 #include "Utilities/ElectraBitstream.h"
-#include "Utilities/UtilitiesMP4.h"
+#include "MP4Utilities.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "ElectraDecodersUtils.h"
@@ -174,7 +174,7 @@ namespace ElectraDecodersUtil
 			{
 				return false;
 			}
-			Electra::UtilitiesMP4::FMP4AtomReader boxReader(InMDCVBox);
+			MP4Utilities::FMP4AtomReader boxReader(InMDCVBox);
 			for(int32 i=0; i<3; ++i)
 			{
 				if (!boxReader.Read(OutMDCV.display_primaries_x[i]) || !boxReader.Read(OutMDCV.display_primaries_y[i]))
@@ -244,7 +244,7 @@ namespace ElectraDecodersUtil
 			{
 				return false;
 			}
-			Electra::UtilitiesMP4::FMP4AtomReader boxReader(InCLLIBox);
+			MP4Utilities::FMP4AtomReader boxReader(InCLLIBox);
 			OutCLLI.max_content_light_level = 0;			// MaxCLL
 			OutCLLI.max_pic_average_light_level = 0;		// MaxFALL
 			if (!boxReader.Read(OutCLLI.max_content_light_level) || !boxReader.Read(OutCLLI.max_pic_average_light_level))
@@ -281,17 +281,17 @@ namespace ElectraDecodersUtil
 		{
 			if (InCOLRBox.Num())
 			{
-				Electra::UtilitiesMP4::FMP4AtomReader boxReader(InCOLRBox);
+				MP4Utilities::FMP4AtomReader boxReader(InCOLRBox);
 				uint32 Type;
 				if (boxReader.Read(Type))
 				{
-					if (Type == Electra::UtilitiesMP4::MakeBoxAtom('n','c','l','x') || Type == Electra::UtilitiesMP4::MakeBoxAtom('n', 'c', 'l', 'c'))
+					if (Type == MP4Utilities::MakeBoxAtom('n','c','l','x') || Type == MP4Utilities::MakeBoxAtom('n', 'c', 'l', 'c'))
 					{
 						uint16 colour_primaries, transfer_characteristics, matrix_coeffs;
 						uint8 video_full_range_flag = 0;
 						if (boxReader.Read(colour_primaries) && boxReader.Read(transfer_characteristics) && boxReader.Read(matrix_coeffs))
 						{
-							if (Type == Electra::UtilitiesMP4::MakeBoxAtom('n','c','l','x') && !boxReader.Read(video_full_range_flag))
+							if (Type == MP4Utilities::MakeBoxAtom('n','c','l','x') && !boxReader.Read(video_full_range_flag))
 							{
 								return false;
 							}
@@ -311,7 +311,7 @@ namespace ElectraDecodersUtil
 		TArray<uint8> ELECTRADECODERS_API BuildCOLRBox(const FCommonColorimetry& InFromColorimetry)
 		{
 			Electra::FBitstreamWriter bw;
-			bw.PutBits(Electra::UtilitiesMP4::MakeBoxAtom('n','c','l','x'), 32);
+			bw.PutBits(MP4Utilities::MakeBoxAtom('n','c','l','x'), 32);
 			bw.PutBits((uint16)InFromColorimetry.colour_primaries, 16);
 			bw.PutBits((uint16)InFromColorimetry.transfer_characteristics, 16);
 			bw.PutBits((uint16)InFromColorimetry.matrix_coeffs, 16);

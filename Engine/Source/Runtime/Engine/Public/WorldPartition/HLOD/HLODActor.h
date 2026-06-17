@@ -9,10 +9,10 @@
 #include "WorldPartition/WorldPartitionActorDesc.h"
 #include "WorldPartition/HLOD/HLODStats.h"
 #include "WorldPartition/HLOD/HLODBuilder.h"
+#include "WorldPartition/HLOD/HLODRebuildPolicy.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODObject.h"
 
 #if WITH_EDITOR
-#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 #endif // WITH_EDITOR
 
@@ -20,6 +20,7 @@
 
 class UHLODLayer;
 class UWorldPartitionHLODSourceActors;
+class UHLODRebuildPolicyData;
 
 ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogHLODHash, Log, All);
 
@@ -37,6 +38,8 @@ struct FWorldPartitionHLODBuildEvent
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FWorldPartitionHLODBuildEventDelegate, const FWorldPartitionHLODBuildEvent&)
+DECLARE_MULTICAST_DELEGATE_OneParam(FWorldPartitionHLODActorEditorRegisteredDelegate, AWorldPartitionHLOD*)
+DECLARE_MULTICAST_DELEGATE_OneParam(FWorldPartitionHLODActorEditorUnregisteredDelegate, AWorldPartitionHLOD*)
 #endif
 
 UENUM(BlueprintType)
@@ -115,21 +118,38 @@ public:
 	double GetMinVisibleDistance() const { return MinVisibleDistance; }
 	void SetMinVisibleDistance(double InMinVisibleDistance) { MinVisibleDistance = InMinVisibleDistance; }
 
-	ENGINE_API void BuildHLOD(bool bForceBuild = false);
-	ENGINE_API uint32 ComputeHLODHash() const;
-	ENGINE_API uint32 GetHLODHash() const;
-	ENGINE_API void SetHLODHash(uint32 InHLODHash, const FString& InHLODBuildReportContent);
+	FName GetHLODResourcesPackagePath() const { return HLODResourcesPackagePath; }
+	void SetHLODResourcesPackagePath(FName InHLODResourcesPackagePath) { HLODResourcesPackagePath = InHLODResourcesPackagePath; }
+
+	ENGINE_API UPackage* GetHLODResourcesPackage() const;
+
+	ENGINE_API bool BuildHLOD(bool bForceBuild = false);
+	ENGINE_API bool ShouldBuildHLOD() const;
 
 	ENGINE_API int64 GetStat(FName InStatName) const;
 	void SetStat(FName InStatName, int64 InStatValue) { HLODStats.Add(InStatName, InStatValue); }
 	void ResetStats() { HLODStats.Reset(); }
 
 	ENGINE_API static FWorldPartitionHLODBuildEventDelegate& GetHLODBuildEventDelegate();
+	ENGINE_API static FWorldPartitionHLODActorEditorRegisteredDelegate& GetHLODActorEditorRegisteredDelegate();
+	ENGINE_API static FWorldPartitionHLODActorEditorUnregisteredDelegate& GetHLODActorEditorUnregisteredDelegate();
 
 	UFUNCTION(BlueprintCallable, Category = "World Partition", meta = (DevelopmentOnly))
 	ENGINE_API TArray<UObject*> ExportHLODAssets(const struct FExportHLODAssetsParams& ExportHLODAssetsParams, FString& OutErrorMessage) const;
-
+	
 	ENGINE_API void UpdateHLODBuildReportHeader();
+	ENGINE_API void UpdateHLODBuildReportContent();
+
+	ENGINE_API const FHLODRebuildPolicyDataSet& GetHLODRebuildPolicyDataSet() const;
+	ENGINE_API void SetHLODRebuildPolicyDataSet(const FHLODRebuildPolicyDataSet& InHLODRebuildPolicyDataSet);
+
+	UE_DEPRECATED(5.8, "Hash data is now stored in a UHLODRebuildPolicyData object.")
+	uint32 GetHLODHash() const { return HLODHash_DEPRECATED; }
+	UE_DEPRECATED(5.8, "Hash data is now stored in a UHLODRebuildPolicyData object.")
+	uint32 ComputeHLODHash() const { return 0; }
+	UE_DEPRECATED(5.8, "Hash data is now stored in a UHLODRebuildPolicyData object.")
+	void SetHLODHash(uint32 InHLODHash, const FString& InHLODBuildReportContent) {}
+	UE_DEPRECATED(5.8, "Use override with no parameter.")
 	ENGINE_API void UpdateHLODBuildReportContent(const FString& InHLODBuildReportContent);
 
 private:
@@ -139,6 +159,7 @@ private:
 
 protected:
 	//~ Begin UObject Interface.
+	ENGINE_API virtual void BeginDestroy() override;
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual bool IsEditorOnly() const override;
 	ENGINE_API virtual bool NeedsLoadForServer() const override;
@@ -152,7 +173,10 @@ protected:
 	//~ End UObject Interface.
 
 	//~ Begin AActor Interface.
+	ENGINE_API virtual void PostInitProperties() override;
 	ENGINE_API virtual void PreRegisterAllComponents() override;
+	ENGINE_API virtual void PostRegisterAllComponents() override;
+	ENGINE_API virtual void PostUnregisterAllComponents() override;
 	ENGINE_API virtual void BeginPlay() override;
 	ENGINE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual bool SupportsIncrementalPreRegisterComponents() const override
@@ -176,7 +200,6 @@ protected:
 	virtual bool IsLockLocation() const override { return true; }
 	virtual bool IsUserManaged() const override { return false; }
 	virtual bool IsActorLabelEditable() const override { return false; }
-	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #endif
 	//~ End AActor Interface.
 
@@ -185,6 +208,9 @@ private:
 	ENGINE_API void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);
 	FString GenerateHLODBuildReportHeaderString() const;
 #endif
+
+	void OnForceDisableShadowsCVarChanged(IConsoleVariable* CVar);
+	void ApplyCastShadowToComponents(bool bInShouldCastShadows);
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
@@ -200,13 +226,16 @@ private:
 	double MinVisibleDistance;
 
 	UPROPERTY()
-	uint32 HLODHash;
-
-	UPROPERTY()
 	TMap<FName, int64> HLODStats;
 
 	UPROPERTY()
 	FString HLODBuildReport;
+
+	UPROPERTY(DuplicateTransient)
+	TArray<TObjectPtr<UHLODRebuildPolicyData>> HLODRebuildPolicyDataSet;
+
+	UPROPERTY()
+	FName HLODResourcesPackagePath;
 #endif
 
 	UPROPERTY()
@@ -233,10 +262,15 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<const UHLODLayer> SubActorsHLODLayer_DEPRECATED;
+
+	UPROPERTY()
+	uint32 HLODHash_DEPRECATED;
 #endif
 
 #if WITH_EDITOR
 	static FWorldPartitionHLODBuildEventDelegate HLODBuildEventDelegate;
+	static FWorldPartitionHLODActorEditorRegisteredDelegate HLODActorEditorRegisteredDelegate;
+	static FWorldPartitionHLODActorEditorUnregisteredDelegate HLODActorEditorUnregisteredDelegate;
 #endif
 };
 

@@ -20,10 +20,15 @@ enum class ETypeKind : uint8
 	Aggregate,	// A material aggregate.
 
 	// Opaque Objects
-	
-	ShadingModel,			// Dynamically specified material shading model.
-	Texture,				// A texture object.
-	RuntimeVirtualTexture,	// A runtime virtual texture object.
+
+	Texture2D,				// A 2D texture object.
+	TextureCube,			// A cube texture object.
+	Texture2DArray,			// A 2D texture array object.
+	TextureCubeArray,		// A cube texture array object.
+	Texture3D,				// A 3D (volume) texture object.
+	TextureExternal,		// An external texture
+	VirtualTexture,			// A virtual texture object (UTexture - MCT_TextureVirtual).
+	RuntimeVirtualTexture,	// A runtime virtual texture object (URuntimeVirtualTexture).
 	ParameterCollection,	// Material parameter collection object.
 	SubstrateData,			// Substrate-specific data structure.
 	VTPageTableResult,		// A virtual texture page table lookup result.
@@ -36,11 +41,17 @@ const TCHAR* TypeKindToString(ETypeKind Kind);
 // Note: These are listed in precision order. Converting one to the other is then simply performed taking the max EScalarKind.
 enum class EScalarKind : uint8
 {
-	Bool,	// Boolean type (true/false).
-	Int,	// 32-bit signed integer type.
-	Float,	// 32-bit floating-point type.
-	Double,	// Large World Coordinates type.
+	Boolean,	// Boolean type (true/false).
+	Integer,	// 32-bit signed integer type.
+	Float,		// 32-bit floating-point type.
+	Double,		// Large World Coordinates type.
 };
+
+// Returns the larger scalar kind between A and B.
+static inline constexpr EScalarKind GetCommonScalarKind(EScalarKind A, EScalarKind B)
+{
+	return FMath::Max(A, B);
+}
 
 // Returns whether the specified scalar kind supports arithmetic operators (plus, minus, etc).
 bool ScalarKindIsArithmetic(EScalarKind Kind);
@@ -72,23 +83,23 @@ struct FPrimitive
 	// Returns whether this type is a primitive scalar (1x1).
 	bool IsScalar() const { return NumComponents() == 1; }
 	
-	// Returns whether this primitive type is a column vector (rows > 1, columns = 1).
+	// Returns whether this primitive type is a row vector (rows = 1, columns > 1).
 	bool IsRowVector() const { return NumRows == 1 && NumColumns > 1; }
 
-	// Returns whether this primitive type is a row vector (rows = 1, columns > 1).
+	// Returns whether this primitive type is a column vector  (rows > 1, columns = 1).
 	bool IsColumnVector() const { return NumRows > 1 && NumColumns == 1; }
 	
 	// Returns whether this primitive type is a matrix (rows > 1, columns > 1).
 	bool IsMatrix() const { return NumRows > 1 && NumColumns > 1; }
 	
 	// Returns whether this is a boolean primitive type (of any dimension).
-	bool IsBoolean() const { return ScalarKind == EScalarKind::Bool; }
+	bool IsBoolean() const { return ScalarKind == EScalarKind::Boolean; }
 	
 	// Returns whether this is a single boolean scalar.
 	bool IsBoolScalar() const { return IsBoolean() && IsScalar(); }
 
 	// Returns whether this is an integer primitive type (of any dimension).
-	bool IsInteger() const { return ScalarKind == EScalarKind::Int; }
+	bool IsInteger() const { return ScalarKind == EScalarKind::Integer; }
 	
 	// Returns whether this is a float primitive type (of any dimension).
 	bool IsFloat() const { return ScalarKind == EScalarKind::Float; }
@@ -139,10 +150,10 @@ struct FType
 	static FType MakeScalar(EScalarKind InScalarKind) { return MakePrimitive(InScalarKind, 1, 1); }
 
 	// Returns a scalar type representing a boolean value.
-	static FType MakeBoolScalar() { return MakeScalar(EScalarKind::Bool); }
+	static FType MakeBoolScalar() { return MakeScalar(EScalarKind::Boolean); }
 
 	// Returns a scalar type representing a integer value.
-	static FType MakeIntScalar() { return MakeScalar(EScalarKind::Int); }
+	static FType MakeIntScalar() { return MakeScalar(EScalarKind::Integer); }
 
 	// Returns a scalar type representing a single precision floating point value.
 	static FType MakeFloatScalar() { return MakeScalar(EScalarKind::Float); }
@@ -154,10 +165,10 @@ struct FType
 	static FType MakeVector(EScalarKind InScalarKind, int NumColumns) { return MakePrimitive(InScalarKind, 1, NumColumns); }
 
 	// Returns a row-major vector type of boolean values with the specified number of columns.
-	static FType MakeBoolVector(int NumColumns) { return MakeVector(EScalarKind::Bool, NumColumns); }
+	static FType MakeBoolVector(int NumColumns) { return MakeVector(EScalarKind::Boolean, NumColumns); }
 
 	// Returns a row-major vector type of integer values with the specified number of columns.
-	static FType MakeIntVector(int NumColumns) { return MakeVector(EScalarKind::Int, NumColumns); }
+	static FType MakeIntVector(int NumColumns) { return MakeVector(EScalarKind::Integer, NumColumns); }
 
 	// Returns a row-major vector type of single precision floating point values with the specified number of columns.
 	static FType MakeFloatVector(int NumColumns) { return MakeVector(EScalarKind::Float, NumColumns); }
@@ -166,7 +177,7 @@ struct FType
 	static FType MakeDoubleVector(int NumColumns) { return MakeVector(EScalarKind::Double, NumColumns); }
 	
 	// Creates an integer primitive type with given dimensions.
-	static FType MakeInt(int NumRows, int NumColumns) { return MakePrimitive(EScalarKind::Int, NumRows, NumColumns); }
+	static FType MakeInt(int NumRows, int NumColumns) { return MakePrimitive(EScalarKind::Integer, NumRows, NumColumns); }
 
 	// Creates a single precision float primitive type with given dimensions.
 	static FType MakeFloat(int NumRows, int NumColumns) { return MakePrimitive(EScalarKind::Float, NumRows, NumColumns); }
@@ -184,11 +195,26 @@ struct FType
 	// Returns the Material Parameter Collection object type.
 	static FType MakeParameterCollection();
 
-	// Returns the Material Shading Model object type.
-	static FType MakeShadingModel();
+	// Returns the Texture2D object type.
+	static FType MakeTexture2D();
 
-	// Returns the Texture object type.
-	static FType MakeTexture();
+	// Returns the TextureCube object type.
+	static FType MakeTextureCube();
+
+	// Returns the Texture2DArray object type.
+	static FType MakeTexture2DArray();
+
+	// Returns the TextureCubeArray object type.
+	static FType MakeTextureCubeArray();
+
+	// Returns the Texture3D object type.
+	static FType MakeTexture3D();
+
+	// Returns the texture external object type.
+	static FType MakeTextureExternal();
+
+	// Returns the VirtualTexture object type (for MCT_TextureVirtual, backed by UTexture).
+	static FType MakeVirtualTexture();
 
 	// Returns the RuntimeVirtualTexture object type.
 	static FType MakeRuntimeVirtualTexture();
@@ -244,14 +270,20 @@ struct FType
 	// Returns true if the given type is a vector primitive.
 	bool IsVector() const { return Is(ETypeKind::Primitive) && Primitive.IsRowVector(); }
 
+	// Returns true if the given type is a vector primitive of given components.
+	bool IsVector(int32 NumComponents) const { return Is(ETypeKind::Primitive) && Primitive.IsRowVector() && Primitive.NumComponents() == NumComponents; }
+
 	// Returns whether this type is a Material Parameter Collection object.
 	bool IsParameterCollection() const { return Kind == ETypeKind::ParameterCollection; }
 
 	// Returns true if the given type is a matrix primitive.
 	bool IsMatrix() const { return Is(ETypeKind::Primitive) && Primitive.IsMatrix(); }
 
-	// Returns whether this type is a Texture object.
-	bool IsTexture() const { return Kind == ETypeKind::Texture; }
+	// Returns whether this type is any texture object stored in FTextureUniform (includes virtual textures, excludes RuntimeVirtualTexture).
+	bool IsTexture() const { return Kind == ETypeKind::Texture2D || Kind == ETypeKind::TextureCube || Kind == ETypeKind::Texture2DArray || Kind == ETypeKind::TextureCubeArray || Kind == ETypeKind::Texture3D || Kind == ETypeKind::VirtualTexture || Kind == ETypeKind::TextureExternal; }
+
+	// Returns whether this type is a VirtualTexture object (MCT_TextureVirtual, backed by UTexture).
+	bool IsVirtualTexture() const { return Kind == ETypeKind::VirtualTexture; }
 
 	// Returns whether this type is a RuntimeVirtualTexture object.
 	bool IsRuntimeVirtualTexture() const { return Kind == ETypeKind::RuntimeVirtualTexture; }
@@ -283,11 +315,10 @@ struct FType
 	// Converts this type to a corresponding UE::Shader::EValueType.
 	UE::Shader::EValueType ToValueType() const;
 
-	// Conversion to bool, returns false if the type is Poison, true otherwise.
-	operator bool() const { return Kind != ETypeKind::Poison; }
-
 	bool operator==(FType Other) const;
 	bool operator!=(FType Other) const { return !operator==(Other); }
+
+	friend uint32 GetTypeHash(const FType& T);
 
 private:
 	union

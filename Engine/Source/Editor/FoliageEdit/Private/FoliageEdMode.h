@@ -176,9 +176,7 @@ struct FFoliageUISettings
 	{
 	}
 
-	~FFoliageUISettings()
-	{
-	}
+	~FFoliageUISettings() = default;
 
 private:
 	int32 WindowX;

@@ -26,7 +26,7 @@ class UBTDecorator_GameplayTagQuery : public UBTDecorator
 	UE_API virtual bool CalculateRawConditionValue(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory) const override;
 
 	/** Callback for when a tag in our query changes */
-	void OnGameplayTagInQueryChanged(const FGameplayTag InTag, int32 NewCount, TWeakObjectPtr<UBehaviorTreeComponent> BehaviorTreeComponent, uint8* NodeMemory);
+	void OnGameplayTagInQueryChanged(const FGameplayTag InTag, int32 NewCount, TWeakObjectPtr<UBehaviorTreeComponent> BehaviorTreeComponent);
 
 	UE_API virtual FString GetStaticDescription() const override;
 

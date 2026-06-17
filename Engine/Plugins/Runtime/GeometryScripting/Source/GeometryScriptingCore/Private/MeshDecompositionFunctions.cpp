@@ -10,6 +10,7 @@
 #include "Polygroups/PolygroupSet.h"
 #include "DynamicMeshEditor.h"
 #include "UDynamicMesh.h"
+#include "Util/BufferUtil.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshDecompositionFunctions)
 
@@ -18,7 +19,7 @@ using namespace UE::Geometry;
 #define LOCTEXT_NAMESPACE "UGeometryScriptLibrary_MeshDecompositionFunctions"
 
 
-void BuildNewDynamicMeshes(UDynamicMesh* TargetMesh, UDynamicMeshPool* MeshPool, TArray<FDynamicMesh3>& SplitMeshes, TArray<UDynamicMesh*>& ComponentMeshes)
+static void BuildNewDynamicMeshes(UDynamicMesh* TargetMesh, UDynamicMeshPool* MeshPool, TArray<TUniquePtr<FDynamicMesh3>>& SplitMeshes, TArray<UDynamicMesh*>& ComponentMeshes)
 {
 	ComponentMeshes.SetNum(0);
 
@@ -39,7 +40,7 @@ void BuildNewDynamicMeshes(UDynamicMesh* TargetMesh, UDynamicMeshPool* MeshPool,
 		{
 			UDynamicMesh* ComponentMesh = (MeshPool != nullptr) ?
 				MeshPool->RequestMesh() : NewObject<UDynamicMesh>();
-			ComponentMesh->SetMesh(MoveTemp(SplitMeshes[mi]));
+			ComponentMesh->SetMesh(MoveTemp(*SplitMeshes[mi]));
 			ComponentMeshes.Add(ComponentMesh);
 		}
 	}
@@ -60,7 +61,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByComp
 		return TargetMesh;
 	}
 
-	TArray<FDynamicMesh3> SplitMeshes;
+	TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
 
 	TargetMesh->ProcessMesh([&](const FDynamicMesh3& EditMesh)
 	{
@@ -82,7 +83,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByComp
 			}
 		}
 
-		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, [&](int32 tid) { return TriSubmeshIndices[tid]; });
+		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, false, [&](int32 tid) { return TriSubmeshIndices[tid]; });
 	});
 
 	BuildNewDynamicMeshes(TargetMesh, MeshPool, SplitMeshes, ComponentMeshes);
@@ -105,14 +106,14 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByVert
 	
 	double UseThreshold = FMath::Max(ConnectVerticesThreshold, UE_DOUBLE_KINDA_SMALL_NUMBER);
 
-	TArray<FDynamicMesh3> SplitMeshes;
+	TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
 
 	TargetMesh->ProcessMesh([&SplitMeshes, UseThreshold](const FDynamicMesh3& EditMesh) -> void
 	{
 		FVertexConnectedComponents Components(EditMesh.MaxVertexID());
 		Components.ConnectTriangles(EditMesh);
 		Components.ConnectCloseVertices(EditMesh, UseThreshold, 2);
-		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, [&Components, &EditMesh](int32 TID) -> int32
+		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, false, [&Components, &EditMesh](int32 TID) -> int32
 		{
 			return Components.GetComponent(EditMesh.GetTriangle(TID).A);
 		});
@@ -140,7 +141,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByMate
 		return TargetMesh;
 	}
 
-	TArray<FDynamicMesh3> SplitMeshes;
+	TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
 	TargetMesh->ProcessMesh([&](const FDynamicMesh3& EditMesh)
 	{
 		const FDynamicMeshMaterialAttribute* MaterialIDs =
@@ -151,7 +152,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByMate
 			return;
 		}
 
-		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, [&MaterialIDs](int32 TID)
+		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, false, [&MaterialIDs](int32 TID)
 		{
 			return MaterialIDs->GetValue(TID);
 		}, INDEX_NONE, &ComponentMaterialIDs, true);
@@ -183,7 +184,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByPoly
 		return TargetMesh;
 	}
 
-	TArray<FDynamicMesh3> SplitMeshes;
+	TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
 	TargetMesh->ProcessMesh([&](const FDynamicMesh3& EditMesh)
 	{
 		TUniquePtr<FPolygroupSet> SplitGroups;
@@ -195,7 +196,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByPoly
 		}
 		SplitGroups = MakeUnique<FPolygroupSet>(&EditMesh, InputGroupLayer);
 
-		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, [&SplitGroups](int32 TID)
+		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, false, [&SplitGroups](int32 TID)
 		{
 			return SplitGroups->GetGroup(TID);
 		}, INDEX_NONE, &ComponentPolygroups, true);
@@ -209,77 +210,23 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByPoly
 namespace UE::MeshDecompositionFunctionsLocals
 {
 	template<typename ValueType>
-	TArray<ValueType> ValuePerMeshArrayHelper(TArray<UDynamicMesh*>& Meshes, TFunctionRef<float(const FDynamicMesh3&)> MeshValueFn, ValueType DefaultValue = 0)
+	TArray<ValueType> ValuePerMeshArrayHelper(TArray<UDynamicMesh*>& Meshes, TFunctionRef<ValueType(const FDynamicMesh3&)> MeshValueFn, ValueType DefaultValue = 0)
 	{
 		TArray<ValueType> Values;
 		Values.SetNumUninitialized(Meshes.Num());
 		for (int32 Idx = 0; Idx < Meshes.Num(); ++Idx)
 		{
-			float MeshValue = DefaultValue;
+			ValueType MeshValue = DefaultValue;
 			if (Meshes[Idx])
 			{
 				Meshes[Idx]->ProcessMesh([&MeshValue, &MeshValueFn](const FDynamicMesh3& Mesh) -> void
 				{
-					MeshValue = (float)MeshValueFn(Mesh);
+					MeshValue = (ValueType)MeshValueFn(Mesh);
 				});
 			}
 			Values[Idx] = MeshValue;
 		}
 		return Values;
-	}
-
-	template<typename SortType, typename ValueType>
-	void SortByValuesArrayHelper(TArray<SortType>& ToSort, const TArray<ValueType>& Values, bool bStableSort, EArraySortOrder SortOrder)
-	{
-		const int32 NumValues = Values.Num();
-		check(ToSort.Num() == NumValues);
-
-		// make a reference array of indices, that we will sort based on values
-		TArray<int32> Indices;
-		Indices.SetNumUninitialized(NumValues);
-		for (int32 Idx = 0; Idx < NumValues; ++Idx)
-		{
-			Indices[Idx] = Idx;
-		}
-
-		// sort it
-		if (!bStableSort)
-		{
-			if (SortOrder == EArraySortOrder::Ascending)
-			{
-				Indices.Sort([&Values](int32 A, int32 B) { return Values[A] < Values[B]; });
-			}
-			else
-			{
-				Indices.Sort([&Values](int32 A, int32 B) { return Values[A] > Values[B]; });
-			}
-		}
-		else
-		{
-			if (SortOrder == EArraySortOrder::Ascending)
-			{
-				Indices.StableSort([&Values](int32 A, int32 B) { return Values[A] < Values[B]; });
-			}
-			else
-			{
-				Indices.StableSort([&Values](int32 A, int32 B) { return Values[A] > Values[B]; });
-			}
-		}
-
-		// swap the ToSort array to follow the ordering of the reference array
-		for (int32 Idx = 0; Idx < NumValues; ++Idx)
-		{
-			int32 SwapFromIndex = Indices[Idx];
-			while (SwapFromIndex < Idx)
-			{
-				SwapFromIndex = Indices[SwapFromIndex];
-			}
-
-			if (SwapFromIndex != Idx)
-			{
-				Swap(ToSort[Idx], ToSort[SwapFromIndex]);
-			}
-		}
 	}
 }
 
@@ -299,7 +246,7 @@ SortMeshesByVolume(
 		}, 0.0f);
 	
 	// sort by volumes
-	SortByValuesArrayHelper<UDynamicMesh*, float>(Meshes, MeshVolumes, bStableSort, SortOrder);
+	BufferUtil::SortByValuesArray<UDynamicMesh*, float>(Meshes, MeshVolumes, bStableSort, SortOrder == EArraySortOrder::Ascending);
 }
 
 void UGeometryScriptLibrary_MeshDecompositionFunctions::
@@ -317,7 +264,7 @@ SortMeshesByArea(
 		}, 0.0f);
 
 	// sort by areas
-	SortByValuesArrayHelper<UDynamicMesh*, float>(Meshes, MeshAreas, bStableSort, SortOrder);
+	BufferUtil::SortByValuesArray<UDynamicMesh*, float>(Meshes, MeshAreas, bStableSort, SortOrder == EArraySortOrder::Ascending);
 }
 
 void UGeometryScriptLibrary_MeshDecompositionFunctions::
@@ -335,7 +282,7 @@ SortMeshesByBoundsVolume(
 		}, 0.0f);
 
 	// sort by bounds volumes
-	SortByValuesArrayHelper<UDynamicMesh*, float>(Meshes, MeshBoundsVolumes, bStableSort, SortOrder);
+	BufferUtil::SortByValuesArray<UDynamicMesh*, float>(Meshes, MeshBoundsVolumes, bStableSort, SortOrder == EArraySortOrder::Ascending);
 }
 
 void UGeometryScriptLibrary_MeshDecompositionFunctions::
@@ -350,7 +297,7 @@ SortMeshesByCustomValues(
 		UE::Geometry::MakeScriptError(EGeometryScriptErrorType::InvalidInputs, LOCTEXT("SortMeshesByCustomValues_InvalidInput", "SortMeshesByCustomValues: Meshes and Values array must have same number of elements"));
 		return;
 	}
-	UE::MeshDecompositionFunctionsLocals::SortByValuesArrayHelper<UDynamicMesh*, float>(Meshes, ValuesToSortBy, bStableSort, SortOrder);
+	BufferUtil::SortByValuesArray<UDynamicMesh*, float>(Meshes, ValuesToSortBy, bStableSort, SortOrder == EArraySortOrder::Ascending);
 }
 
 

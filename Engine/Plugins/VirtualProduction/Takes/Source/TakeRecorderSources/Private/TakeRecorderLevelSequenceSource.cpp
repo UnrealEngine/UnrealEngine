@@ -1,15 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TakeRecorderLevelSequenceSource.h"
-#include "AssetRegistry/AssetData.h"
 #include "TakesCoreLog.h"
 #include "TakesUtils.h"
-#include "Editor.h"
 #include "GameFramework/Actor.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
-#include "Styling/SlateIconFinder.h"
-#include "ClassIconFinder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderLevelSequenceSource)
 
@@ -38,7 +34,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderLevelSequenceSource::PreRecording(ULev
 		ALevelSequenceActor* ActorToTrigger = World->SpawnActor<ALevelSequenceActor>();
 		if (!ActorToTrigger)
 		{
-			UE_LOG(LogTakesCore, Display, TEXT("Unabled to spawn actor to trigger: (%s)"), *LevelSequence->GetPathName());
+			UE_LOGF(LogTakesCore, Display, "Unabled to spawn actor to trigger: (%ls)", *LevelSequence->GetPathName());
 			continue;
 		}
 
@@ -68,7 +64,7 @@ void UTakeRecorderLevelSequenceSource::StartRecording(const FTimecode& InSection
 		}
 		else
 		{
-			UE_LOG(LogTakesCore, Display, TEXT("Level sequence (%s) is not initialized for playback"), *ActorToTrigger->GetPathName());
+			UE_LOGF(LogTakesCore, Display, "Level sequence (%ls) is not initialized for playback", *ActorToTrigger->GetPathName());
 		}
 	}
 }
@@ -103,7 +99,11 @@ FText UTakeRecorderLevelSequenceSource::GetDisplayTextImpl() const
 {
 	if (ActorsToTrigger.Num() == 1 && ActorsToTrigger[0].IsValid())
 	{
+	#if WITH_EDITOR
 		return FText::FromString(ActorsToTrigger[0].Get()->GetActorLabel());
+	#else // WITH_EDITOR
+		return FText::FromString(ActorsToTrigger[0].Get()->GetName());
+	#endif // WITH_EDITOR
 	}
 
 	uint32 NumValid = 0;

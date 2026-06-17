@@ -29,8 +29,7 @@ public:
 		, ReferenceCount(1)
 	{ }
 
-	virtual ~FTSFActivationProxy()
-	{ }
+	virtual ~FTSFActivationProxy() = default;
 
 	// IUnknown Interface Begin
 	STDMETHODIMP QueryInterface(REFIID riid, void **ppvObj) override;
@@ -67,7 +66,7 @@ class FWindowsTextInputMethodSystem
 
 public:
 
-	virtual ~FWindowsTextInputMethodSystem() {}
+	virtual ~FWindowsTextInputMethodSystem() = default;
 
 	bool Initialize();
 	void Terminate();

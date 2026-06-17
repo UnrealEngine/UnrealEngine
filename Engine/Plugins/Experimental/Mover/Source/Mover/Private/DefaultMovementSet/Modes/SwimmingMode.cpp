@@ -21,7 +21,7 @@ USwimmingMode::USwimmingMode(const FObjectInitializer& ObjectInitializer)
 	GameplayTags.AddTag(Mover_IsSwimming);
 }
 
-void USwimmingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void USwimmingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	const UMoverComponent* MoverComp = GetMoverComponent();
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
@@ -166,9 +166,9 @@ void USwimmingMode::SimulationTick_Implementation(const FSimulationTickParams& P
 {
 }
 
-void USwimmingMode::OnRegistered(const FName ModeName)
+void USwimmingMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
-	Super::OnRegistered(ModeName);
+	Super::OnRegistered(ModeName, SimContext);
 
 	if (UMoverComponent* MoverComp = GetMoverComponent())
 	{
@@ -178,11 +178,11 @@ void USwimmingMode::OnRegistered(const FName ModeName)
 	ensureMsgf(CommonLegacySettings, TEXT("Failed to find instance of CommonLegacyMovementSettings on %s. Movement may not function properly."), *GetPathNameSafe(this));
 }
 
-void USwimmingMode::OnUnregistered()
+void USwimmingMode::OnUnregistered(const FMoverSimContext& SimContext)
 {
 	CommonLegacySettings = nullptr;
 
-	Super::OnUnregistered();
+	Super::OnUnregistered(SimContext);
 }
 
 bool USwimmingMode::AttemptJump(const FSimulationTickParams& Params, float UpwardsSpeed, FMoverTickEndData& OutputState)

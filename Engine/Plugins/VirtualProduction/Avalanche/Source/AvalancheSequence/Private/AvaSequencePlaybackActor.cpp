@@ -63,8 +63,8 @@ UAvaSequencePlayer* AAvaSequencePlaybackActor::PlaySequence(UAvaSequence* InSequ
 		Player->SetPlaySettings(InPlaySettings);
 		Player->PlaySequence();
 
-		UE_LOG(LogAvaSequencePlayback, Verbose
-			, TEXT("Playing Sequence '%s' ('%s') with Player '%s'")
+		UE_LOGF(LogAvaSequencePlayback, Verbose
+			, "Playing Sequence '%ls' ('%ls') with Player '%ls'"
 			, *InSequence->GetLabel().ToString()
 			, *InSequence->GetName()
 			, *Player->GetName());
@@ -72,8 +72,8 @@ UAvaSequencePlayer* AAvaSequencePlaybackActor::PlaySequence(UAvaSequence* InSequ
 		return Player;
 	}
 
-	UE_LOG(LogAvaSequencePlayback, Warning
-		, TEXT("Failed to play Sequence '%s' ('%s'). It was valid, but a Player could not be allocated.")
+	UE_LOGF(LogAvaSequencePlayback, Warning
+		, "Failed to play Sequence '%ls' ('%ls'). It was valid, but a Player could not be allocated."
 		, *InSequence->GetLabel().ToString()
 		, *InSequence->GetName());
 
@@ -90,8 +90,8 @@ UAvaSequencePlayer* AAvaSequencePlaybackActor::PreviewFrame(UAvaSequence* InSequ
 	const FAvaMark* PreviewMark = InSequence->GetPreviewMark();
 	if (!PreviewMark)
 	{
-		UE_LOG(LogAvaSequencePlayback, Warning
-			, TEXT("Failed to preview Sequence '%s' ('%s'). Missing Preview Mark.")
+		UE_LOGF(LogAvaSequencePlayback, Warning
+			, "Failed to preview Sequence '%ls' ('%ls'). Missing Preview Mark."
 			, *InSequence->GetLabel().ToString()
 			, *InSequence->GetName());
 		return nullptr;
@@ -119,8 +119,8 @@ UAvaSequencePlayer* AAvaSequencePlaybackActor::PlaySequenceBySoftReference(TSoft
 		return PlaySequence(ResolvedSequence, InPlaySettings);
 	}
 
-	UE_LOG(LogAvaSequencePlayback, Warning
-		, TEXT("Failed to play sequence '%s'. It is invalid, or not yet loaded")
+	UE_LOGF(LogAvaSequencePlayback, Warning
+		, "Failed to play sequence '%ls'. It is invalid, or not yet loaded"
 		, *InSequence.ToString());
 
 	return nullptr;
@@ -318,8 +318,8 @@ const TArray<UAvaSequence*>& AAvaSequencePlaybackActor::GetAllSequences() const
 
 	if (!SequenceProviderInterface)
 	{
-		UE_LOG(LogAvaSequencePlayback, Warning
-			, TEXT("Failed to get any sequences by name. Sequence Provider is invalid in playback actor %s")
+		UE_LOGF(LogAvaSequencePlayback, Warning
+			, "Failed to get any sequences by name. Sequence Provider is invalid in playback actor %ls"
 			, *GetName());
 
 		static const TArray<UAvaSequence*> EmptySequences;
@@ -330,8 +330,8 @@ const TArray<UAvaSequence*>& AAvaSequencePlaybackActor::GetAllSequences() const
 
 	if (AllSequences.IsEmpty())
 	{
-		UE_LOG(LogAvaSequencePlayback, Warning
-			, TEXT("Failed to get sequences. Sequence Provider '%s' returned an empty list of playable sequences")
+		UE_LOGF(LogAvaSequencePlayback, Warning
+			, "Failed to get sequences. Sequence Provider '%ls' returned an empty list of playable sequences"
 			, *SequenceProviderInterface->GetSequenceProviderDebugName().ToString());
 		return AllSequences;
 	}
@@ -343,8 +343,8 @@ TArray<UAvaSequence*> AAvaSequencePlaybackActor::GetSequencesByLabel(TConstArray
 {
 	if (InSequenceLabels.IsEmpty())
 	{
-		UE_LOG(LogAvaSequencePlayback, Verbose
-			, TEXT("Input Sequence Names Array was empty in playback actor %s")
+		UE_LOGF(LogAvaSequencePlayback, Verbose
+			, "Input Sequence Names Array was empty in playback actor %ls"
 			, *GetName());
 		return TArray<UAvaSequence*>();
 	}
@@ -377,8 +377,8 @@ TArray<UAvaSequence*> AAvaSequencePlaybackActor::GetSequencesByLabel(TConstArray
 		}
 		else
 		{
-			UE_LOG(LogAvaSequencePlayback, Warning
-				, TEXT("Failed to find '%s', as a valid sequence with such label could not be found in the Sequence Provider list of playable sequences.")
+			UE_LOGF(LogAvaSequencePlayback, Warning
+				, "Failed to find '%ls', as a valid sequence with such label could not be found in the Sequence Provider list of playable sequences."
 				, *SequenceLabel.ToString());
 		}
 	}
@@ -390,8 +390,8 @@ TArray<UAvaSequence*> AAvaSequencePlaybackActor::GetSequencesByTag(const FAvaTag
 {
 	if (!InTagHandle.IsValid())
 	{
-		UE_LOG(LogAvaSequencePlayback, Verbose
-			, TEXT("Input Tag was empty in playback actor %s")
+		UE_LOGF(LogAvaSequencePlayback, Verbose
+			, "Input Tag was empty in playback actor %ls"
 			, *GetName());
 		return TArray<UAvaSequence*>();
 	}

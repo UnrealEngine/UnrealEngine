@@ -45,7 +45,7 @@ class FTableCellValueFormatter : public ITableCellValueFormatter
 {
 public:
 	FTableCellValueFormatter() {}
-	virtual ~FTableCellValueFormatter() {}
+	virtual ~FTableCellValueFormatter() = default;
 
 	virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override { return FText::GetEmpty(); }
 	virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override { return FormatValue(InValue); }
@@ -122,12 +122,15 @@ public:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FInt64ValueFormatterAsUInt32InfinteNumber : public FTableCellValueFormatter
+class FInt64ValueFormatterAsUInt32InfiniteNumber : public FTableCellValueFormatter
 {
 public:
 	UE_API virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
 	UE_API virtual FText FormatValueForTooltip(const TOptional<FTableCellValue>& InValue) const override;
 };
+
+UE_DEPRECATED(5.8, "Please fix the spelling for 'Infinte'")
+typedef FInt64ValueFormatterAsUInt32InfiniteNumber FInt64ValueFormatterAsUInt32InfinteNumber;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -160,7 +163,7 @@ public:
 	{
 		FormattingOptions.MaximumFractionalDigits = 1;
 	}
-	virtual ~FInt64ValueFormatterAsMemory() {}
+	virtual ~FInt64ValueFormatterAsMemory() = default;
 
 	const FNumberFormattingOptions& GetFormattingOptions() const { return FormattingOptions; }
 	FNumberFormattingOptions& GetFormattingOptions() { return FormattingOptions; }
@@ -200,7 +203,7 @@ public:
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-	
+
 class FDoubleValueFormatterAsCustomNumber : public FTableCellValueFormatter
 {
 public:
@@ -208,7 +211,7 @@ public:
 	{
 		FormattingOptions.MaximumFractionalDigits = 2;
 	}
-	virtual ~FDoubleValueFormatterAsCustomNumber() {}
+	virtual ~FDoubleValueFormatterAsCustomNumber() = default;
 
 	const FNumberFormattingOptions& GetFormattingOptions() const { return FormattingOptions; }
 	FNumberFormattingOptions& GetFormattingOptions() { return FormattingOptions; }
@@ -218,7 +221,28 @@ public:
 private:
 	FNumberFormattingOptions FormattingOptions;
 };
-	
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FDoubleValueFormatterAsPercent : public FTableCellValueFormatter
+{
+public:
+	FDoubleValueFormatterAsPercent()
+	{
+		FormattingOptions.MinimumFractionalDigits = 2;
+		FormattingOptions.MaximumFractionalDigits = 2;
+	}
+	virtual ~FDoubleValueFormatterAsPercent() = default;
+
+	const FNumberFormattingOptions& GetFormattingOptions() const { return FormattingOptions; }
+	FNumberFormattingOptions& GetFormattingOptions() { return FormattingOptions; }
+
+	UE_API virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
+
+private:
+	FNumberFormattingOptions FormattingOptions;
+};
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FDoubleValueFormatterAsTimeAuto : public FTableCellValueFormatter

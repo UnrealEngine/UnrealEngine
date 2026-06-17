@@ -25,7 +25,7 @@ void AMultiServerBeaconHostObject::OnClientConnected(AOnlineBeaconClient* NewCli
 {
 	Super::OnClientConnected(NewClientActor, ClientConnection);
 
-	UE_LOG(LogMultiServerBeacon, Verbose, TEXT("AMultiServerBeaconHostObject::OnClientConnected: num client actors connected is %d"), ClientActors.Num());
+	UE_LOGF(LogMultiServerBeacon, Verbose, "AMultiServerBeaconHostObject::OnClientConnected: num client actors connected is %d", ClientActors.Num());
 
 	ClientConnection->SetUnlimitedBunchSizeAllowed(true);
 
@@ -41,6 +41,6 @@ void AMultiServerBeaconHostObject::NotifyClientDisconnected(AOnlineBeaconClient*
 {
 	Super::NotifyClientDisconnected(LeavingClientActor);
 
-	UE_LOG(LogMultiServerBeacon, Verbose, TEXT("AMultiServerBeaconHostObject::NotifyClientDisconnected: num client actors connected is %d"), ClientActors.Num());
+	UE_LOGF(LogMultiServerBeacon, Verbose, "AMultiServerBeaconHostObject::NotifyClientDisconnected: num client actors connected is %d", ClientActors.Num());
 }
 

@@ -51,9 +51,10 @@ FCursorReply FWebBrowserViewport::OnCursorQuery( const FGeometry& MyGeometry, co
 
 FReply FWebBrowserViewport::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	// Capture mouse on left button down so that you can drag out of the viewport
+	// Capture mouse on left/middle/right button down so that you can drag out of the viewport
 	FReply Reply = WebBrowserWindow->OnMouseButtonDown(MyGeometry, MouseEvent, bIsPopup);
-	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	if (MouseEvent.GetPressedButtons().Num() == 1 &&
+		(MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton || MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton || MouseEvent.GetEffectingButton() == EKeys::RightMouseButton))
 	{
 		const FWidgetPath* Path = MouseEvent.GetEventPath();
 		if (Path->IsValid())
@@ -67,9 +68,9 @@ FReply FWebBrowserViewport::OnMouseButtonDown(const FGeometry& MyGeometry, const
 
 FReply FWebBrowserViewport::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	// Release mouse capture when left button released
+	// Release mouse capture when all buttons released
 	FReply Reply = WebBrowserWindow->OnMouseButtonUp(MyGeometry, MouseEvent, bIsPopup);
-	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	if (MouseEvent.GetPressedButtons().IsEmpty())
 	{
 		return Reply.ReleaseMouseCapture();
 	}

@@ -12,6 +12,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "ProfilingDebugging/CsvProfilerConfig.h"
 #include "ProfilingDebugging/ExternalProfilerConfig.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 
 #if PLATFORM_CPU_X86_FAMILY
 #include <xmmintrin.h> // _mm_prefetch
@@ -103,45 +104,6 @@ CORE_API const TCHAR* LexToString(EBuildConfiguration Configuration);
 
 namespace EBuildConfigurations
 {
-	UE_DEPRECATED(4.24, "EBuildConfigurations::Type is deprecated. Use EBuildConfiguration instead.")
-	typedef EBuildConfiguration Type;
-
-	UE_DEPRECATED(4.24, "EBuildConfigurations::Unknown is deprecated. Use EBuildConfiguration::Unknown instead.")
-	static constexpr EBuildConfiguration Unknown = EBuildConfiguration::Unknown;
-
-	UE_DEPRECATED(4.24, "EBuildConfigurations::Debug is deprecated. Use EBuildConfiguration::Debug instead.")
-	static constexpr EBuildConfiguration Debug = EBuildConfiguration::Debug;
-
-	UE_DEPRECATED(4.24, "EBuildConfigurations::DebugGame is deprecated. Use EBuildConfiguration::DebugGame instead.")
-	static constexpr EBuildConfiguration DebugGame = EBuildConfiguration::DebugGame;
-
-	UE_DEPRECATED(4.24, "EBuildConfigurations::Development is deprecated. Use EBuildConfiguration::Development instead.")
-	static constexpr EBuildConfiguration Development = EBuildConfiguration::Development;
-
-	UE_DEPRECATED(4.24, "EBuildConfigurations::Test is deprecated. Use EBuildConfiguration::Test instead.")
-	static constexpr EBuildConfiguration Test = EBuildConfiguration::Test;
-
-	UE_DEPRECATED(4.24, "EBuildConfigurations::Shipping is deprecated. Use EBuildConfiguration::Shipping instead.")
-	static constexpr EBuildConfiguration Shipping = EBuildConfiguration::Shipping;
-
-	/**
-	 * Returns the string representation of the specified EBuildConfiguration value.
-	 *
-	 * @param Configuration The string to get the EBuildConfiguration for.
-	 * @return An EBuildConfiguration value.
-	 */
-	UE_DEPRECATED(4.24, "EBuildConfigurations::FromString() is deprecated. Use LexFromString() instead.")
-	CORE_API EBuildConfiguration FromString( const FString& Configuration );
-
-	/**
-	 * Returns the string representation of the specified EBuildConfiguration value.
-	 *
-	 * @param Configuration The value to get the string for.
-	 * @return The string representation.
-	 */
-	UE_DEPRECATED(4.24, "EBuildConfigurations::ToString() is deprecated. Use LexToString() instead.")
-	CORE_API const TCHAR* ToString( EBuildConfiguration Configuration );
-
 	/**
 	 * Returns the localized text representation of the specified EBuildConfiguration value.
 	 *
@@ -296,13 +258,17 @@ enum class EAppMsgCategory : uint8
 	Info,
 };
 
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EAppMsgCategory>();
+#endif
+
 
 namespace EAppMsgType
 {
 	/**
 	 * Enumerates supported message dialog button types.
 	 */
-	enum Type
+	enum Type : int
 	{
 		Ok,
 		YesNo,
@@ -315,13 +281,17 @@ namespace EAppMsgType
 	};
 }
 
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EAppMsgType::Type>();
+#endif
+
 
 namespace EAppReturnType
 {
 	/**
 	 * Enumerates message dialog return types.
 	 */
-	enum Type
+	enum Type : int
 	{
 		No,
 		Yes,
@@ -333,6 +303,10 @@ namespace EAppReturnType
 		Continue,
 	};
 }
+
+#ifdef COREUOBJECT_API
+template<> COREUOBJECT_API UEnum* StaticEnum<EAppReturnType::Type>();
+#endif
 
 /**
  * Returns the string representation of the specified EAppReturnType::Type value.
@@ -555,6 +529,43 @@ enum class EContextSwitchFlags : uint8
 ENUM_CLASS_FLAGS(EContextSwitchFlags);
 
 /**
+ * Generic Thermal State Enum returned by platform implementations of FGenericPlatformMisc::GetDeviceThermalState.
+ * This is a direct mapping to Android getThermalStatus.  This also means that historical android status data matches.
+ * IOS NSProcessInfoThermalState, which provides less detail, will be mapped onto the first 4 values.
+ * Unless a platform provides enough to supply at least the None and Severe states GetDeviceThermalState should be left Unsupported.
+ * In all cases platform specific stats may have better information.
+ */
+enum class EDeviceThermalState : int32
+{
+	Unsupported = -1,	// Feature is unsupported or an error is returned from the platform (which may also means unsupported on this device).
+
+	None = 0,		// No thermal perf impacts.								If this function is supported on a platform this value should be meaningful.
+	Light = 1,		// Device likely warm, but little or no throttling.
+	Moderate = 2,	// Device likely warmer, but little or no throttling.
+	Severe = 3,		// Serious throttling engaged, Device likely hot.		If this function is supported on a platform this value should be meaningful.
+	Critical = 4,	// Fully throttling.
+	Emergency = 5,	// Device functionality limited.
+	Shutdown = 6,	// Device should shutdown.
+};
+
+namespace ECPUFeatureBits_X86
+{
+	inline constexpr uint32 SSE2 = 1U << 2;
+	inline constexpr uint32 SSSE3 = 1U << 3;
+	inline constexpr uint32 SSE42 = 1U << 4;
+	inline constexpr uint32 AVX = 1U << 5;
+	inline constexpr uint32 BMI1 = 1U << 6; // Bit Manipulation Instructions - 1
+	inline constexpr uint32 BMI2 = 1U << 7; // Bit Manipulation Instructions - 2
+	inline constexpr uint32 AVX2 = 1U << 8;
+	inline constexpr uint32 F16C = 1U << 9; // Float16 conversion instructions
+	inline constexpr uint32 AVX512 = 1U << 10; // Skylake feature set : AVXF512{ F,VL,BW,DQ}.
+	inline constexpr uint32 AVX512_NOCAVEATS = 1U << 11; // Set when we have AVX512 without caveats like throttling.
+	inline constexpr uint32 FMA = 1U << 12;
+}
+
+typedef TDelegate<void(bool), FDefaultDelegateUserPolicy> FOnAudioFocusChangedDelegate;
+
+/**
  * Generic implementation for most platforms
  */
 struct FGenericPlatformMisc
@@ -718,6 +729,20 @@ struct FGenericPlatformMisc
 		}
 	}
 
+
+	// Query the CPUID and parse out various feature bits. This is safe to call multiple times and caches the result internally for rapid access.
+	// Bits are all from the ECPUFeatureBits_X86 namespace.
+	static CORE_API uint32 GetFeatureBits_X86();
+	static bool CheckFeatureBit_X86(uint32 FeatureBit_X86) { return (GetFeatureBits_X86() & FeatureBit_X86) != 0; }
+	static bool CheckAllFeatureBits_X86(uint32 FeatureBits_X86) { return (GetFeatureBits_X86() & FeatureBits_X86) == FeatureBits_X86; }
+
+	/**
+	 * Determines if AVX2 instruction set is supported on this platform
+	 *
+	 * @return	Returns true if instruction-set is supported
+	 */
+	static CORE_API bool HasAVX2InstructionSupport();
+
 	/**
 	 * Uses cpuid instruction to get the vendor string
 	 *
@@ -742,9 +767,11 @@ struct FGenericPlatformMisc
 	static CORE_API uint32 GetCPUInfo();
 
 	/** @return whether this cpu supports certain required instructions or not */
-	static CORE_API bool HasNonoptionalCPUFeatures();
+	UE_DEPRECATED(5.8, "Replace HasNonoptionalCPUFeatures() with false.")
+	static inline bool HasNonoptionalCPUFeatures() { return false; }
 	/** @return whether to check for specific CPU compatibility or not */
-	static CORE_API bool NeedsNonoptionalCPUFeaturesCheck();
+	UE_DEPRECATED(5.8, "Replace NeedsNonoptionalCPUFeaturesCheck() with false.")
+	static inline bool NeedsNonoptionalCPUFeaturesCheck() { return false; }
 
 	/** @return architecture of the host machine (x64, arm64 etc) **/
 	static CORE_API FString GetHostArchitecture();
@@ -1114,9 +1141,10 @@ public:
 	 *
 	 * @return	true if we're running in a 64-bit operating system
 	 */
+	UE_DEPRECATED(5.8, "FPlatformMisc::Is64bitOperatingSystem is deprecated as UE only supports 64-bit.")
 	FORCEINLINE static bool Is64bitOperatingSystem()
 	{
-		return !!PLATFORM_64BITS;
+		return true;
 	}
 
 	/**
@@ -1316,6 +1344,39 @@ public:
 	static CORE_API IPlatformHostCommunication& GetPlatformHostCommunication();
 
 	/**
+	 * If bEnablePreferredInputAPIPreferences is enabled, then check if the given input device is
+	 * "Preferred" by the user. If a null device name is given, then this function will always treat 
+	 * that as a preferred API and return true.
+	 * 
+	 * @param DeviceName	The name of the input device API to check if it is preferred. This should come from
+	 *						an IInputDeviceModule::GetPreferredDeviceAPIString call.
+	 * @return True if the given input device API is preferred.
+	 */
+	static CORE_API bool IsPreferredInputDevice(const TCHAR* DeviceName);
+
+	/**
+	 * Sets the [GamepadAPIPreference]PreferredAPI config value in the GGameUserSettingsIni ini to the
+	 * given value. This will then be used to determine if an input API is preferred on the next boot.
+	 *
+	 * NOTE: This will not take affect immediately. An engine reboot is required to determine which input APIs should be created.
+	 * 
+	 * @param DeviceName The full comma-separated list of preferred input APIs this application should use.
+	 */
+	static CORE_API void SetPreferredInputDevices(const TCHAR* DeviceName);
+
+	/**
+	 * Resets the users [GamepadAPIPreference]PreferredAPI config value
+	 * and calls SetPreferredInputDevices with the project's default preferred
+	 * input API list if available.
+	 */
+	static CORE_API void ResetPreferredInputDevicesToDefault();
+
+	/**
+	 * @return A comma-separated string value which represents a list of the preferred input APIs.
+	 */
+	static CORE_API FString GetCurrentPreferredInputDevices();
+
+	/**
 	 * Has the OS execute a command and path pair (such as launch a browser)
 	 *
 	 * @param ComandType OS hint as to the type of command
@@ -1463,12 +1524,6 @@ public:
 		Prefetch(reinterpret_cast<const void*>(reinterpret_cast<UPTRINT>(Ptr) + Offset));
 	}
 
-	UE_DEPRECATED(5.2, "Must supply size when prefetching a block of data")
-	FORCEINLINE static void PrefetchBlock(const void* Ptr)
-	{
-		Prefetch(Ptr);
-	}
-
 	FORCEINLINE static void PrefetchBlock(const void* Ptr, int32 NumBytes)
 	{
 		// Use compile-time PLATFORM_CACHE_LINE_SIZE to avoid having to load a value before issuing prefetch instructions
@@ -1506,7 +1561,26 @@ public:
 	 * Level is a relative value that is platform dependent. Lower is cooler, higher is warmer.
 	 * Level of -1 means Unimplemented.
 	 */
+	UE_DEPRECATED(5.8, "GetDeviceTemperatureLevel() has been superseded by GetDeviceTemperature() and/or GetDeviceThermalState() because it's behavior was poorly defined (on android it returned temperature, on ios it returned a thermal status enum value).")
 	static CORE_API float GetDeviceTemperatureLevel();
+
+	/**
+	 * Returns the current device temperature in degrees Celcius.
+	 * Keep in mind that no specific temperature probe position can be assumed.  It will vary across platforms and devices.
+	 * Inspecting the platform implementation might yeild more information about this stat or more detailed platform specific stats.
+	 * -1.0 is returned for a platform that does not support this measure at all.
+	 * A platform that does support it, but is not currently providing data may return -1 or 0.  
+	 * Theoretically -1 and 0 could be real temperatures... 
+	 */
+	static CORE_API float GetDeviceTemperature();
+
+	/**
+	 * Returns the current device thermal state, which is a cross platform qualitative representation of the device's heat status.
+	 * Briefly EDeviceThermalState::None (0) is the ideal state, EDeviceThermalState::Severe+ (3) is where serious throttling will start.
+	 * See EDeviceThermalState and device specific implemetations for details.
+	 * -1.0 is returned for a platform that does not support this measure at all.
+	 */
+	static CORE_API EDeviceThermalState GetDeviceThermalState();
 
 	/**
 	 * Allows a game/program/etc to control the game directory in a special place (for instance, monolithic programs that don't have .uprojects)
@@ -1615,11 +1689,38 @@ public:
 	static CORE_API void SetNetworkConnectionStatus(ENetworkConnectionStatus NewNetworkConnectionStatus);
 
 	/**
+	 * Converts a network connection type to a network connection status.
+	 * Maps None/AirplaneMode to Disabled, all known connection types to Connected.
+	 */
+	static ENetworkConnectionStatus NetworkConnectionTypeToStatus(ENetworkConnectionType ConnectionType)
+	{
+		switch (ConnectionType)
+		{
+		case ENetworkConnectionType::None:
+		case ENetworkConnectionType::AirplaneMode:
+			return ENetworkConnectionStatus::Disabled;
+		case ENetworkConnectionType::Cell:
+		case ENetworkConnectionType::WiFi:
+		case ENetworkConnectionType::WiMAX:
+		case ENetworkConnectionType::Bluetooth:
+		case ENetworkConnectionType::Ethernet:
+		case ENetworkConnectionType::Unknown:
+		default:
+			return ENetworkConnectionStatus::Connected;
+		}
+	}
+
+	/**
 	 * Returns whether WiFi connection is currently active
 	 */
 	static ENetworkConnectionType GetNetworkConnectionType()
 	{
 		return ENetworkConnectionType::Unknown;
+	}
+	
+	static bool IsDataSavingNetworkConnection()
+	{
+		return false;
 	}
 
 	static void EnsureNetworkIfNecessary()	{}
@@ -1642,6 +1743,11 @@ public:
 	}
 
 	/**
+	 * Returns whether the device is considered a gaming handheld device. It's not a dynamic property, the status is cached at startup.
+	 */
+	static CORE_API bool IsDeviceGamingHandheld();
+
+	/**
 	 * Returns whether the platform is running on battery power or not.
 	 */
 	static CORE_API bool IsRunningOnBattery();
@@ -1652,12 +1758,6 @@ public:
 	 * @return An EDeviceScreenOrientation value.
 	 */
 	static CORE_API EDeviceScreenOrientation GetDeviceOrientation();
-
-	/**
-	 * Change the orientation of the device.
-	 */
-	UE_DEPRECATED(5.1, "SetDeviceOrientation is deprecated. Use SetAllowedDeviceOrientation instead.")
-	static CORE_API void SetDeviceOrientation(EDeviceScreenOrientation NewDeviceOrientation);
 
 	/**
 	 * Returns the allowed orientation of the device. This is NOT the same as GetDeviceOrientation, which only returns Portrait, LandscapeLeft, 
@@ -1772,6 +1872,16 @@ public:
 	* Requests unregistering from receiving remote notifications on the user's device.
 	*/
 	static CORE_API void UnregisterForRemoteNotifications();
+
+	/**
+	* Register an audio focus change listener
+	*/
+	static CORE_API FDelegateHandle RegisterAudioFocusChangedEventListener(const FOnAudioFocusChangedDelegate Callback);
+
+	/**
+	* Unregister an audio focus change listener
+	*/
+	static CORE_API void UnregisterAudioFocusChangedEventListener(const FDelegateHandle DelegateHandle);
 
 	/**
 	* Returns activation protocol that's waiting to be broadcast
@@ -1926,6 +2036,11 @@ public:
 	static CORE_API const FString* GetConfigRulesVariable(const FString& Key);
 
 	/*
+	* Returns the utf8 view of the config rule variable or empty if not found.
+	*/
+	static CORE_API const FUtf8StringView GetConfigRulesVariableAsUtf8(const FUtf8StringView Key);
+
+	/*
 	* Returns the map containing all config rule variables.
 	*/
 	static CORE_API const class TMap<FString, FString>& GetConfigRuleVars();
@@ -2010,6 +2125,12 @@ public:
 		return 0.0f;
 	}
 	
+	/*
+	* Utility to sanitize names provided to FPlatformSystemWideMutex. 
+	* Sanitization is done in-place and will not change the string length.
+	*/
+	static void SanitizeSystemWideMutexName(FString& InName);
+
 #if !UE_BUILD_SHIPPING
 	/**
 	 * Returns any platform specific warning messages we want printed on screen

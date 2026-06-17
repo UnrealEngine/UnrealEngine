@@ -11,6 +11,7 @@
 #if WITH_EDITOR
 #include "Audio/AudioDebug.h"
 #include "AudioDeviceManager.h"
+#include "Views/AssetEditorContextMenuHelper.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
@@ -48,6 +49,22 @@ namespace UE::Audio::Insights
 	FText FVirtualLoopDashboardViewFactory::GetDisplayName() const
 	{
 		return LOCTEXT("AudioDashboard_VirtualLoops_DisplayName", "Virtual Loops");
+	}
+
+	TSharedRef<SWidget> FVirtualLoopDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> InOwnerTab, const FSpawnTabArgs& InSpawnTabArgs)
+	{
+		if (!DashboardWidget.IsValid())
+		{
+			DashboardWidget = FTraceTableDashboardViewFactory::MakeWidget(InOwnerTab, InSpawnTabArgs);
+
+			if (FilteredEntriesListView.IsValid())
+			{
+				FilteredEntriesListView->SetSelectionMode(ESelectionMode::Multi);
+			}
+
+		}
+
+		return DashboardWidget->AsShared();
 	}
 
 	void FVirtualLoopDashboardViewFactory::ProcessEntries(FTraceTableDashboardViewFactory::EProcessReason Reason)
@@ -253,6 +270,36 @@ namespace UE::Audio::Insights
 	}
 
 #if WITH_EDITOR
+	FReply FVirtualLoopDashboardViewFactory::OnDataRowKeyInput(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const
+	{
+		if (AssetContextMenuHelper.ProcessCommandBindings(KeyEvent))
+		{
+			return FReply::Handled();
+		}
+
+		return FTraceObjectTableDashboardViewFactory::OnDataRowKeyInput(Geometry, KeyEvent);
+	}
+
+	TSharedPtr<SWidget> FVirtualLoopDashboardViewFactory::OnConstructContextMenu()
+	{
+		return AssetContextMenuHelper.ContructContextMenuOptions();
+	}
+
+	void FVirtualLoopDashboardViewFactory::OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo)
+	{
+		FTraceObjectTableDashboardViewFactory::OnSelectionChanged(SelectedItem, SelectInfo);
+
+		if (SelectedItem.IsValid())
+		{
+			TSharedPtr<IObjectDashboardEntry> ObjectEntry = StaticCastSharedPtr<IObjectDashboardEntry>(SelectedItem);
+			AssetContextMenuHelper.SetAssetEntry(ObjectEntry);
+		}
+		else
+		{
+			AssetContextMenuHelper.ResetAssetEntry();
+		}
+	}
+
 	bool FVirtualLoopDashboardViewFactory::IsDebugDrawEnabled() const
 	{
 #if ENABLE_AUDIO_DEBUG

@@ -16,6 +16,9 @@
 #include "Selection/DynamicMeshPolygroupTransformer.h"
 #include "Selection/ToolSelectionUtil.h"
 #include "ToolDataVisualizer.h"
+#include "Parameterization/MeshDijkstra.h"
+#include "Spatial/SparseDynamicPointOctree3.h"
+#include "Async/ParallelFor.h"
 
 using namespace UE::Geometry;
 
@@ -58,8 +61,13 @@ void FBaseDynamicMeshSelector::InvalidateOnMeshChange(FDynamicMeshChangeInfo Cha
 {
 	ColliderMesh.Reset();
 	GroupEdgeSegmentTree.Reset();
+	PathFinder.Reset();
+	CachedVolumeDistanceToSelection.Reset();
 
-	if (ChangeInfo.Type != EDynamicMeshChangeType::MeshVertexChange)
+	const bool bTopologyMayHaveChanged =
+		   ChangeInfo.Type != EDynamicMeshChangeType::MeshVertexChange
+		&& ChangeInfo.Type != EDynamicMeshChangeType::DeformationEdit;
+	if (bTopologyMayHaveChanged)
 	{
 		GroupTopology.Reset();
 	}
@@ -84,6 +92,8 @@ void FBaseDynamicMeshSelector::Shutdown()
 		ColliderMesh.Reset();
 		GroupTopology.Reset();
 		GroupEdgeSegmentTree.Reset();
+		PathFinder.Reset();
+		CachedVolumeDistanceToSelection.Reset();
 	}
 	TargetMesh = nullptr;
 }
@@ -104,6 +114,8 @@ bool FBaseDynamicMeshSelector::Sleep()
 	ColliderMesh.Reset();
 	GroupTopology.Reset();
 	GroupEdgeSegmentTree.Reset();
+	PathFinder.Reset();
+	CachedVolumeDistanceToSelection.Reset();
 
 	return true;
 }
@@ -363,7 +375,7 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaRaycast_GroupEdges(
 	if (!SelectionEditor.GetQueryConfig().bHitBackFaces)
 	{
 		SpatialQueryOptions.TriangleFilterF = [&](int32 Tid) {
-			return GetColliderMesh()->GetTriNormal(Tid).Dot(RayInfo.WorldRay.Direction) < 0;
+			return GetColliderMesh()->GetTriNormal(Tid).Dot(LocalRay.Direction) < 0;
 		};
 	}
 	
@@ -478,14 +490,9 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaShape(
 					Mesh.GetEdgeV(eid, A,B);
 					A = WorldTransform.TransformPosition(A);
 					B = WorldTransform.TransformPosition(B);
-					bool bFullyContained = false;
 					if ( ShapeInfo.Convex.IntersectLineSegment(A,B) )
 					{
-						bFullyContained = ShapeInfo.Convex.IntersectPoint(A) && ShapeInfo.Convex.IntersectPoint(B);
-						if (bFullyContained)
-						{
-							InsideElements.Add( FGeoSelectionID::MeshEdge( Mesh.GetTriEdgeIDFromEdgeID(eid) ).Encoded() );
-						}
+						InsideElements.Add( FGeoSelectionID::MeshEdge( Mesh.GetTriEdgeIDFromEdgeID(eid) ).Encoded() );
 					}
 				}
 			});
@@ -505,10 +512,7 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaShape(
 					bool bFullyContained = false;
 					if ( ShapeInfo.Convex.IntersectTriangle(A,B,C, bFullyContained) )
 					{
-						if (bFullyContained)
-						{
-							InsideElements.Add( FGeoSelectionID::MeshTriangle(tid).Encoded() );
-						}
+						InsideElements.Add( FGeoSelectionID::MeshTriangle(tid).Encoded() );
 					}
 				}
 			});
@@ -541,23 +545,20 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaShape(
 				for ( int32 GroupEdgeID = 0; GroupEdgeID < NumEdges; ++GroupEdgeID)
 				{
 					const FGroupTopology::FGroupEdge& Edge = UseGroupTopology->Edges[GroupEdgeID];
-					bool bAllInside = true;
+					bool bAnyIntersects = false;
 					for (int32 eid : Edge.Span.Edges)
 					{
 						FVector3d A,B;
 						Mesh.GetEdgeV(eid, A,B);
 						A = WorldTransform.TransformPosition(A);
 						B = WorldTransform.TransformPosition(B);
-						bool bFullyContained = false;
-						bool bIntersects = ShapeInfo.Convex.IntersectLineSegment(A,B);
-						bFullyContained = bIntersects && ShapeInfo.Convex.IntersectPoint(A) && ShapeInfo.Convex.IntersectPoint(B);
-						if ( ! bFullyContained )
+						if (ShapeInfo.Convex.IntersectLineSegment(A,B))
 						{
-							bAllInside = false;
+							bAnyIntersects = true;
 							break;
 						}
 					}
-					if (bAllInside)
+					if (bAnyIntersects)
 					{
 						FMeshTriEdgeID EdgeTriID = Mesh.GetTriEdgeIDFromEdgeID(Edge.Span.Edges[0]);
 						InsideElements.Add( FGeoSelectionID( EdgeTriID.Encoded(), GroupEdgeID).Encoded());
@@ -571,7 +572,7 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaShape(
 			{
 				for (const FGroupTopology::FGroup& Group : UseGroupTopology->Groups)
 				{
-					bool bAllInside = true;
+					bool bAnyIntersects = false;
 					for (int32 tid : Group.Triangles)
 					{
 						FVector3d A,B,C;
@@ -580,14 +581,13 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaShape(
 						B = WorldTransform.TransformPosition(B);
 						C = WorldTransform.TransformPosition(C);
 						bool bFullyContained = false;
-						bool bIntersects = ShapeInfo.Convex.IntersectTriangle(A,B,C, bFullyContained);
-						if ( ! (bIntersects && bFullyContained) )
+						if (ShapeInfo.Convex.IntersectTriangle(A,B,C, bFullyContained))
 						{
-							bAllInside = false;
+							bAnyIntersects = true;
 							break;
 						}
 					}
-					if (bAllInside)
+					if (bAnyIntersects)
 					{
 						InsideElements.Add( FGeoSelectionID(Group.Triangles[0], Group.GroupID).Encoded());
 					}
@@ -603,6 +603,254 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaShape(
 	}
 }
 
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+void FBaseDynamicMeshSelector::UpdateSoftSelection(
+	FGeometrySelection& Selection,
+	const FUpdateSoftSelectionConfig& InSoftSelectionConfig
+	)
+{
+	Selection.SoftSelectedVertices.Reset();
+	
+	if (InSoftSelectionConfig.bRecomputeDistances)
+	{
+		PathFinder.Reset();
+		CachedVolumeDistanceToSelection.Reset();
+	}
+	
+	if (!InSoftSelectionConfig.bEnabled)
+	{
+		return;
+	}
+
+	switch (InSoftSelectionConfig.DistanceMode)
+	{
+	case ESoftSelectionDistanceMode::Volume:
+		UpdateSoftSelection_Volume(Selection, InSoftSelectionConfig);
+		break;
+	case ESoftSelectionDistanceMode::Surface:
+	default:
+		UpdateSoftSelection_Surface(Selection, InSoftSelectionConfig);
+		break;
+	}
+}
+
+void FBaseDynamicMeshSelector::UpdateSoftSelection_Surface(
+	FGeometrySelection& Selection,
+	const FUpdateSoftSelectionConfig& InSoftSelectionConfig
+	)
+{
+	if (!PathFinder.IsValid())
+	{
+		// seed a Dijkstra path finder with the selected vertices
+		PathFinder = MakePimpl<TMeshDijkstra<FDynamicMesh3>>(GetDynamicMesh()->GetMeshPtr());
+		TArray<TMeshDijkstra<FDynamicMesh3>::FSeedPoint> SeedPoints;
+
+		TSet<int32> VertexIDs;
+		GetDynamicMesh()->ProcessMesh([&Selection, &VertexIDs, this](const FDynamicMesh3& SourceMesh)
+			{
+				// get set of selected vertex IDs, and then vector (only converting to vector for VertexToTriangleOneRing...)
+				if (Selection.TopologyType == EGeometryTopologyType::Polygroup)
+				{
+					UE::Geometry::EnumeratePolygroupSelectionVertices(Selection, SourceMesh, GetGroupTopology(), FTransform::Identity,
+						[&VertexIDs](uint32 VertexID, const FVector3d& Position) { VertexIDs.Add((int32)VertexID); }
+					);
+				}
+				else
+				{
+					UE::Geometry::EnumerateTriangleSelectionVertices(Selection, SourceMesh, nullptr,
+						[&VertexIDs](uint32 VertexID, const FVector3d& Position) { VertexIDs.Add((int32)VertexID); }
+					);
+				}
+			});
+	
+		for (const int32 SelectedVertex : VertexIDs)
+		{
+			SeedPoints.Add({ SelectedVertex, SelectedVertex, 0 });
+		}
+	
+	
+		PathFinder->ComputeToMaxDistance(SeedPoints, TNumericLimits<double>::Max());	
+	}
+
+
+	PathFinder->EnumerateComputedPoint([&Selection, &InSoftSelectionConfig, this](TMeshDijkstra<FDynamicMesh3>::FComputedPoint InPoint)
+		{
+			// Skip points already in the selection
+			if (InPoint.bSeedPoint)
+			{
+				return;
+			}
+
+			const double& Radius = InSoftSelectionConfig.Radius;
+			
+			if (InPoint.GraphDistance > Radius)
+			{
+				return;
+			}
+			
+			FGeoSelectionID SelectionID;
+			bool bAddPoint = false;
+			if (Selection.TopologyType == EGeometryTopologyType::Triangle)
+			{
+				SelectionID = FGeoSelectionID((uint32)InPoint.PointID);
+				bAddPoint = true;
+			}
+			else if (Selection.TopologyType == EGeometryTopologyType::Polygroup)
+			{
+				const int32 CornerID = GetGroupTopology()->GetCornerIDFromVertexID(InPoint.PointID);
+				if (CornerID != IndexConstants::InvalidID)
+				{
+					bAddPoint = true;
+					SelectionID = FGeoSelectionID(InPoint.PointID, CornerID);
+				}
+			}
+			
+			if (bAddPoint)
+			{
+				uint64 SelectionIDEncoded = SelectionID.Encoded();
+
+				double NormalizedDistance = Radius > UE_SMALL_NUMBER ? InPoint.GraphDistance / Radius : 0.0 ;
+
+				double Weight = FMath::CubicInterp(1.0, 0.0, 0.0, 0.0, NormalizedDistance);
+				
+				Selection.SoftSelectedVertices.Add(SelectionIDEncoded, Weight);
+			}
+		});
+}
+
+void FBaseDynamicMeshSelector::UpdateSoftSelection_Volume(
+	FGeometrySelection& Selection,
+	const FUpdateSoftSelectionConfig& InSoftSelectionConfig
+	)
+{
+	GetDynamicMesh()->ProcessMesh([&Selection, &InSoftSelectionConfig, this](const FDynamicMesh3& SourceMesh)
+	{
+		if (CachedVolumeDistanceToSelection.Num() != SourceMesh.MaxVertexID())
+		{
+			CachedVolumeDistanceToSelection.Reset();
+
+			TArray<TPair<int32, FVector3d>> SeedVertices;
+			TSet<int32> SeedVertexIDSet;
+			auto AccumulateSeed = [&SeedVertices, &SeedVertexIDSet](uint32 VertexID, const FVector3d& Position)
+			{
+				bool bAlreadySeen = false;
+				SeedVertexIDSet.Add((int32)VertexID, &bAlreadySeen);
+				if (!bAlreadySeen)
+				{
+					SeedVertices.Emplace((int32)VertexID, Position);
+				}
+			};
+
+			if (Selection.TopologyType == EGeometryTopologyType::Polygroup)
+			{
+				UE::Geometry::EnumeratePolygroupSelectionVertices(Selection, SourceMesh, GetGroupTopology(), FTransform::Identity, AccumulateSeed);
+			}
+			else
+			{
+				UE::Geometry::EnumerateTriangleSelectionVertices(Selection, SourceMesh, nullptr, AccumulateSeed);
+			}
+
+			if (SeedVertices.Num() == 0)
+			{
+				return;
+			}
+
+			FAxisAlignedBox3d UnionBox;
+			for (const TPair<int32, FVector3d>& Seed : SeedVertices)
+			{
+				UnionBox.Contain(Seed.Value);
+			}
+			FSparseDynamicPointOctree3 SeedOctree;
+
+			const double SeedExtent = FMath::Max(UnionBox.MaxDim(), 1.0);
+			SeedOctree.ConfigureFromPointCountEstimate(SeedExtent, SeedVertices.Num());
+			for (int32 SeedIdx = 0; SeedIdx < SeedVertices.Num(); ++SeedIdx)
+			{
+				SeedOctree.InsertPoint(SeedIdx, SeedVertices[SeedIdx].Value);
+			}
+
+			const double DistanceThreshold = FMath::Max(SourceMesh.GetBounds().DiagonalLength() * 2.0, 1.0);
+			CachedVolumeDistanceToSelection.Init(TNumericLimits<double>::Max(), SourceMesh.MaxVertexID());
+
+			ParallelFor(SourceMesh.MaxVertexID(), [&](int32 VertexID)
+			{
+				if (!SourceMesh.IsVertex(VertexID))
+				{
+					return;
+				}
+				if (SeedVertexIDSet.Contains(VertexID))
+				{
+					return;
+				}
+
+				const FVector3d VertexPos = SourceMesh.GetVertex(VertexID);
+				const int32 NearestSeedIdx = SeedOctree.FindClosestPoint(
+					VertexPos, DistanceThreshold,
+					[](int32) { return true; },
+					[&SeedVertices, &VertexPos](int32 SeedIdx) -> double
+					{
+						return FVector3d::DistSquared(VertexPos, SeedVertices[SeedIdx].Value);
+					});
+
+				if (NearestSeedIdx != INDEX_NONE)
+				{
+					CachedVolumeDistanceToSelection[VertexID] = FVector3d::Distance(VertexPos, SeedVertices[NearestSeedIdx].Value);
+				}
+			});
+		}
+
+		const double Radius = InSoftSelectionConfig.Radius;
+		if (Radius <= 0.0)
+		{
+			return;
+		}
+
+		const FGroupTopology* const PolygroupTopology =
+			(Selection.TopologyType == EGeometryTopologyType::Polygroup) ? GetGroupTopology() : nullptr;
+
+		for (const int32 VertexID : SourceMesh.VertexIndicesItr())
+		{
+			const double Distance = CachedVolumeDistanceToSelection[VertexID];
+			if (Distance > Radius)
+			{
+				continue;
+			}
+
+			FGeoSelectionID SelectionID;
+			bool bAddPoint = false;
+			if (Selection.TopologyType == EGeometryTopologyType::Triangle)
+			{
+				SelectionID = FGeoSelectionID((uint32)VertexID);
+				bAddPoint = true;
+			}
+			else if (PolygroupTopology != nullptr)
+			{
+				const int32 CornerID = PolygroupTopology->GetCornerIDFromVertexID(VertexID);
+				if (CornerID != IndexConstants::InvalidID)
+				{
+					bAddPoint = true;
+					SelectionID = FGeoSelectionID((uint32)VertexID, CornerID);
+				}
+			}
+
+			if (bAddPoint)
+			{
+				const double NormalizedDistance = Radius > UE_SMALL_NUMBER ? Distance / Radius : 0.0;
+				const double Weight = FMath::CubicInterp(1.0, 0.0, 0.0, 0.0, NormalizedDistance);
+				Selection.SoftSelectedVertices.Add(SelectionID.Encoded(), Weight);
+			}
+		}
+	});
+}
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+bool FBaseDynamicMeshSelector::ConvertSelection(
+	const FGeometrySelection& FromSelectionIn,
+	FGeometrySelection& ToSelectionOut,
+	const EEnumerateSelectionConversionParams ConversionParams)
+{
+	return UE::Geometry::ConvertSelection(GetDynamicMesh()->GetMeshRef(), GetGroupTopology(), FromSelectionIn, ToSelectionOut, ConversionParams);	
+}
 
 
 void FBaseDynamicMeshSelector::GetSelectionFrame(const FGeometrySelection& Selection, FFrame3d& SelectionFrame, bool bTransformToWorld)
@@ -914,7 +1162,19 @@ void FBasicDynamicMeshSelectionTransformer::BeginTransform(const FGeometrySelect
 				[&](uint32 VertexID, const FVector3d& Position) { VertexIDs.Add((int32)VertexID); }
 			);
 		}
+			
+		NumSelectedMeshVertices = VertexIDs.Num();
 		MeshVertices = VertexIDs.Array();
+
+		int32 NumWeightedMeshVertices = NumSelectedMeshVertices + Selection.SoftSelectedVertices.Num();
+		MeshVertices.Reserve(NumWeightedMeshVertices);
+		SoftSelectedVertexWeights.Reserve(Selection.SoftSelectedVertices.Num());
+			
+		for (const TPair<uint64, double>& WeightedVertex : Selection.SoftSelectedVertices)
+		{
+			MeshVertices.Add(FGeoSelectionID(WeightedVertex.Key).GeometryID);
+			SoftSelectedVertexWeights.Add(WeightedVertex.Value);
+		}
 
 		// save initial positions
 		InitialPositions.Reserve(MeshVertices.Num());
@@ -967,7 +1227,7 @@ void FBasicDynamicMeshSelectionTransformer::BeginTransform(const FGeometrySelect
 }
 
 void FBasicDynamicMeshSelectionTransformer::UpdateTransform( 
-	TFunctionRef<FVector3d(int32 VertexID, const FVector3d& InitialPosition, const FTransform& WorldTransform)> PositionTransformFunc 
+	TFunctionRef<FVector3d(int32 VertexID, double Weight, const FVector3d& InitialPosition, const FTransform& WorldTransform)> PositionTransformFunc 
 )
 {
 	int32 N = MeshVertices.Num();
@@ -975,7 +1235,12 @@ void FBasicDynamicMeshSelectionTransformer::UpdateTransform(
 
 	for (int32 k = 0; k < N; ++k)
 	{
-		UpdatedPositions[k] = PositionTransformFunc(MeshVertices[k], InitialPositions[k], WorldTransform);
+		double Weight = 1.0f;
+		if (k >= NumSelectedMeshVertices)
+		{
+			Weight = SoftSelectedVertexWeights[(k - NumSelectedMeshVertices)];
+		}
+		UpdatedPositions[k] = PositionTransformFunc(MeshVertices[k], Weight, InitialPositions[k], WorldTransform);
 	}
 
 	Selector->GetDynamicMesh()->EditMesh([&](FDynamicMesh3& EditMesh)

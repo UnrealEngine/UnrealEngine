@@ -24,6 +24,28 @@
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorSkinToolView"
 
+namespace UE::MetaHuman::Private
+{
+	// Skin texture attribute names come from texture_attributes.json (data-driven) and
+	// are not gatherable as LOCTEXT directly. Map the known attribute names to localized
+	// FText here so the Skin section labels appear translated in non-English locales.
+	// Unknown attributes fall back to their raw string so future additions still work.
+	static FText GetLocalizedSkinAttributeName(const FString& AttributeName)
+	{
+		static const TMap<FString, FText> LocalizedNames = {
+			{ TEXT("Face Wrinkles"), LOCTEXT("SkinAttr_FaceWrinkles", "Face Wrinkles") },
+			{ TEXT("Face Stubble"),  LOCTEXT("SkinAttr_FaceStubble",  "Face Stubble") },
+			{ TEXT("Face Marks"),    LOCTEXT("SkinAttr_FaceMarks",    "Face Marks") },
+		};
+
+		if (const FText* Found = LocalizedNames.Find(AttributeName))
+		{
+			return *Found;
+		}
+		return FText::FromString(AttributeName);
+	}
+}
+
 void SMetaHumanCharacterEditorSkinToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorSkinTool* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
@@ -44,20 +66,6 @@ void SMetaHumanCharacterEditorSkinToolView::MakeToolView()
 			[
 				SNew(SVerticalBox)
 
-				// Build warning label
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					SNew(SBox)
-					.Padding(4.f)
-					[
-						SNew(SWarningOrErrorBox)
-						.AutoWrapText(true)
-						.MessageStyle(EMessageStyle::Warning)
-						.Visibility(this, &SMetaHumanCharacterEditorSkinToolView::GetSkinEditWarningVisibility)
-						.Message(LOCTEXT("SkinEditDisabledWarningMessage", "Skin editing is disabled. Enable the MetaHuman Content option in the UE installer to enable skin editing."))
-					]
-				]
 
 				+ SVerticalBox::Slot()
 				.Padding(4.f)
@@ -86,13 +94,6 @@ void SMetaHumanCharacterEditorSkinToolView::MakeToolView()
 				[
 					CreateTextureSourceSection()
 				]
-
-				+ SVerticalBox::Slot()
-				.Padding(4.f)
-				.AutoHeight()
-				[
-					CreateSkinToolViewTextureOverridesSection()
-				]
 			];
 	}
 }
@@ -107,8 +108,6 @@ void SMetaHumanCharacterEditorSkinToolView::NotifyPostChange(const FPropertyChan
 	const bool bIsInteractive = PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive;
 	OnPostEditChangeProperty(PropertyThatChanged, bIsInteractive);
 }
-
-FUNC_DECLARE_DELEGATE(FOnMetaHumanCharacterGetSelectedString, FText, int32)
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSkinSection()
 {
@@ -133,7 +132,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 	FProperty* RoughnessProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, Roughness));
 	FProperty* HighFrequencyDeltaProperty = FMetaHumanCharacterFaceEvaluationSettings::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFaceEvaluationSettings, HighFrequencyDelta));
 	FProperty* SkinFilterEnabledProperty = UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, bIsSkinFilterEnabled));
-	FProperty* SkinFilterValuesProperty = UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, SkinFilterValues));
 	FProperty* SkinFilterIndexProperty = UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, SkinFilterIndex));
 
 	TNotNull<UMetaHumanCharacterEditorSubsystem*> MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
@@ -152,10 +150,15 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 		}
 	}
 
+	const void* SkinToolPropertiesDefault = SkinToolProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorSkinToolProperties>();
+	const void* SkinPropertiesDefault = &SkinToolProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorSkinToolProperties>()->Skin;
+	const void* FaceEvaluationPropertiesDefault = &SkinToolProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorSkinToolProperties>()->FaceEvaluationSettings;
+
 	TSharedRef<SVerticalBox> VerticalBox = SNew(SVerticalBox)
 		.IsEnabled(this, &SMetaHumanCharacterEditorSkinToolView::IsSkinEditEnabled);
 
-	VerticalBox->AddSlot()// Skin Tone Picker section
+	// Skin Tone Picker section
+	VerticalBox->AddSlot()
 		.VAlign(VAlign_Center)
 		.HAlign(HAlign_Fill)
 		.AutoHeight()
@@ -163,22 +166,33 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 			CreatePropertyUVColorPickerWidget(UProperty,
 											  VProperty,
 											  SkinProperties,
+											  SkinPropertiesDefault,
 											  LOCTEXT("SkinTonePicker", "Skin Tone"),
 											  MetaHumanCharacterSubsystem->GetOrCreateSkinToneTexture().Get())
 		];
 
-	// Body texture index section
+	// Body texture index section. CreatePropertySpinBoxWidget builds its own label which does not
+	// consult IsPropertyEnabled, so wrap the whole row so the label also greys out when rigged.
 	VerticalBox->AddSlot()
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidget(BodyTextureIndexProperty->GetDisplayNameText(), BodyTextureIndexProperty, SkinProperties, 4)
+			SNew(SBox)
+			.IsEnabled_UObject(SkinToolProperties, &UMetaHumanCharacterEditorSkinToolProperties::CanEditRigRestrictedProperties)
+			[
+				CreatePropertySpinBoxWidget(BodyTextureIndexProperty->GetDisplayNameText(), BodyTextureIndexProperty, SkinProperties, SkinPropertiesDefault, 4)
+			]
 		];
 
-	// Texture spinbox section
+	// Texture spinbox section. The filter checkbox does not consult IsPropertyEnabled, so gate it
+	// explicitly on the rigging state.
 	VerticalBox->AddSlot()
 		.AutoHeight()
 		[
-			CreatePropertyCheckBoxWidget(SkinFilterEnabledProperty->GetDisplayNameText(), SkinFilterEnabledProperty, SkinToolProperties)
+			SNew(SBox)
+			.IsEnabled_UObject(SkinToolProperties, &UMetaHumanCharacterEditorSkinToolProperties::CanEditRigRestrictedProperties)
+			[
+				CreatePropertyCheckBoxWidget(SkinFilterEnabledProperty->GetDisplayNameText(), SkinFilterEnabledProperty, SkinToolProperties, SkinToolPropertiesDefault)
+			]
 		];
 
 	for (int32 Idx = 0; Idx < NumTextureAttributes; ++Idx)
@@ -187,122 +201,145 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 			.AutoHeight()
 			[
 				SNew(SHorizontalBox)
-					.Visibility_Lambda([this]() -> EVisibility {
-							if (UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
-							{
-								return SkinToolProperties->bIsSkinFilterEnabled ? EVisibility::Visible : EVisibility::Collapsed;
-							}
-							return EVisibility::Collapsed;
-						})
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.VAlign(VAlign_Center)
-					.FillWidth(.3f)
-					.Padding(14.f, 0.f)
-					[
-						SNew(STextBlock)
-						.Text(FText::FromString(MetaHumanCharacterSubsystem->GetFaceTextureAttributeMap().GetAttributeName(Idx)))
-						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-					]
+				// Attribute combos drive FaceTextureIndex, so disable them while rigged.
+				.IsEnabled_UObject(SkinToolProperties, &UMetaHumanCharacterEditorSkinToolProperties::CanEditRigRestrictedProperties)
+				.Visibility_Lambda([this]() -> EVisibility 
+					{
+						if (UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
+						{
+							return SkinToolProperties->bIsSkinFilterEnabled ? EVisibility::Visible : EVisibility::Collapsed;
+						}
+						return EVisibility::Collapsed;
+					})
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.FillWidth(.3f)
+				.Padding(14.f, 0.f)
+				[
+					SNew(STextBlock)
+					.Text(UE::MetaHuman::Private::GetLocalizedSkinAttributeName(MetaHumanCharacterSubsystem->GetFaceTextureAttributeMap().GetAttributeName(Idx)))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				]
 
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Fill)
-					.FillWidth(.7f)
-					.Padding(4.f, 2.f, 40.f, 2.f)
-					[
-						SNew(SMetaHumanCharacterEditorTextComboBox, AttributeValueNames[Idx], AttributeValueNames[Idx][0])
-							.OnSelectionChanged_Lambda([this, Idx](int32 ItemIdx) {
-							if (UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
-							{
-								SkinToolProperties->SkinFilterValues[Idx] = ItemIdx - 1;
-								FProperty* SkinFilterProperty = UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, SkinFilterValues));
-								OnPostEditChangeProperty(SkinFilterProperty, /*bIsInteractive*/false);
-							}
-								})
-					]
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Fill)
+				.FillWidth(.7f)
+				.Padding(4.f, 2.f, 40.f, 2.f)
+				[
+					SNew(SMetaHumanCharacterEditorTextComboBox, AttributeValueNames[Idx], AttributeValueNames[Idx][0])
+					.OnSelectionChanged_Lambda([this, Idx](int32 ItemIdx) 
+					{
+						if (UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
+						{
+							SkinToolProperties->SkinFilterValues[Idx] = ItemIdx - 1;
+							FProperty* SkinFilterProperty = UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, SkinFilterValues));
+							OnPostEditChangeProperty(SkinFilterProperty, /*bIsInteractive*/false);
+						}
+					})
+				]
 			];
+
 		VerticalBox->AddSlot()
 			.AutoHeight()
 			[
 				SNew(SSeparator)
-					.Thickness(1.f)
-					.Visibility_Lambda([this]() -> EVisibility {
-							if (UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
-							{
-								return SkinToolProperties->bIsSkinFilterEnabled ? EVisibility::Visible : EVisibility::Collapsed;
-							}
-							return EVisibility::Collapsed;
-						})
+				.Thickness(1.f)
+				.Visibility_Lambda([this]() -> EVisibility {
+						if (UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
+						{
+							return SkinToolProperties->bIsSkinFilterEnabled ? EVisibility::Visible : EVisibility::Collapsed;
+						}
+						return EVisibility::Collapsed;
+					})
 			];
-
 	}
 
 	VerticalBox->AddSlot()
 		.AutoHeight()
 		[
 			SNew(SVerticalBox)
-				.Visibility_Lambda([this]() -> EVisibility {
-					if (UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
-					{
-						return SkinToolProperties->bIsSkinFilterEnabled ? EVisibility::Visible : EVisibility::Collapsed;
-					}
-					return EVisibility::Hidden;
-				})
-				+ SVerticalBox::Slot()
-				.AutoHeight()
+			// Face Filter Index drives FaceTextureIndex so disable the whole row (label included)
+			// when rigged.
+			.IsEnabled_UObject(SkinToolProperties, &UMetaHumanCharacterEditorSkinToolProperties::CanEditRigRestrictedProperties)
+			.Visibility_Lambda([this]() -> EVisibility {
+				if (UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
+				{
+					return SkinToolProperties->bIsSkinFilterEnabled ? EVisibility::Visible : EVisibility::Collapsed;
+				}
+				return EVisibility::Hidden;
+			})
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SHorizontalBox)
+
+				// SpinBox Label section
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.FillWidth(.3f)
+				.Padding(10.f, 0.f)
 				[
-					SNew(SHorizontalBox)
-
-						// SpinBox Label section
-						+ SHorizontalBox::Slot()
-						.HAlign(HAlign_Left)
-						.VAlign(VAlign_Center)
-						.FillWidth(.3f)
-						.Padding(10.f, 0.f)
-						[
-							SNew(STextBlock)
-							.Text(SkinFilterIndexProperty->GetDisplayNameText())
-							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-						]
-
-						// SpinBox slider section
-						+ SHorizontalBox::Slot()
-						.HAlign(HAlign_Fill)
-						.FillWidth(.7f)
-						.Padding(4.f, 2.f, 40.f, 2.f)
-						[
-							CreatePropertyNumericEntry(SkinFilterIndexProperty, SkinToolProperties, TEXT("Face Filter Index"), 4)
-						]
+					SNew(STextBlock)
+					.Text(SkinFilterIndexProperty->GetDisplayNameText())
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 				]
+
+				// SpinBox slider section
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Fill)
+				.FillWidth(.7f)
+				.Padding(4.f, 2.f, 40.f, 2.f)
+				[
+					CreatePropertyNumericEntry(SkinFilterIndexProperty, SkinToolProperties, TEXT("Face Filter Index"), 4)
+				]
+			]
 		];
 
+	// Face texture index section. Wrap so the row label greys out with the spin box when rigged.
 	VerticalBox->AddSlot()
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidget(FaceTextureIndexProperty->GetDisplayNameText(), FaceTextureIndexProperty, SkinProperties, 4)
+			SNew(SBox)
+			.IsEnabled_UObject(SkinToolProperties, &UMetaHumanCharacterEditorSkinToolProperties::CanEditRigRestrictedProperties)
+			[
+				CreatePropertySpinBoxWidget(FaceTextureIndexProperty->GetDisplayNameText(), FaceTextureIndexProperty, SkinProperties, SkinPropertiesDefault, 4)
+			]
+		];
+
+	// Texture Position Offset (HighFrequencyDelta) — shown directly after Face Texture Index since
+	// it also feeds the synthesized face texture.
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			SNew(SBox)
+			.IsEnabled_UObject(SkinToolProperties, &UMetaHumanCharacterEditorSkinToolProperties::CanEditRigRestrictedProperties)
+			[
+				CreatePropertySpinBoxWidget(HighFrequencyDeltaProperty->GetDisplayNameText(), HighFrequencyDeltaProperty, FaceEvaluationProperties, FaceEvaluationPropertiesDefault)
+			]
 		];
 
 	// Roughness spinbox section
 	VerticalBox->AddSlot()
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidgetNormalized(RoughnessProperty, SkinProperties, 0.85f, 1.15f)
+			CreatePropertySpinBoxWidgetNormalized(RoughnessProperty, SkinProperties, SkinPropertiesDefault, 0.85f, 1.15f)
 		];
 
 	// Show underwear
 	VerticalBox->AddSlot()
 		.AutoHeight()
 		[
-			CreatePropertyCheckBoxWidget(ShowTopUnderwearProperty->GetDisplayNameText(), ShowTopUnderwearProperty, SkinProperties)
+			CreatePropertyCheckBoxWidget(ShowTopUnderwearProperty->GetDisplayNameText(), ShowTopUnderwearProperty, SkinProperties, SkinPropertiesDefault)
 		];
 
-	// Geometry HF Delta spinbox section
+	// Hands & Feet Subsection
 	VerticalBox->AddSlot()
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidget(HighFrequencyDeltaProperty->GetDisplayNameText(), HighFrequencyDeltaProperty, FaceEvaluationProperties)
+			CreateSkinToolViewHandsAndFeetSkinSubSection()
 		];
-	
 
 	TSharedRef<SWidget> SkinSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
@@ -313,6 +350,135 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 		];
 		
 	return SkinSectionWidget;
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewHandsAndFeetSkinSubSection()
+{
+	UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties());
+	void* SkinProperties = IsValid(SkinToolProperties) ? &SkinToolProperties->Skin : nullptr;
+	if (!SkinProperties)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	// Palm
+	FProperty* PalmLightnessProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, PalmLightness));
+	FProperty* PalmTintProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, PalmTint));
+	FProperty* PalmCavityDarknessProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, PalmCavityDarkness));
+
+	// Fingernail
+	FProperty* FingernailTintColorProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, FingernailTintColor));
+	FProperty* FingernailTintIntensityProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, FingernailTintIntensity));
+	FProperty* FingernailMetallicProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, FingernailMetallic));
+	FProperty* FingernailRoughnessProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, FingernailRoughness));
+
+	// Toenail
+	FProperty* ToenailTintColorProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, ToenailTintColor));
+	FProperty* ToenailTintIntensityProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, ToenailTintIntensity));
+	FProperty* ToenailMetallicProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, ToenailMetallic));
+	FProperty* ToenailRoughnessProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, ToenailRoughness));
+
+	const void* SkinPropertiesDefault = &SkinToolProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorSkinToolProperties>()->Skin;
+	const void* SkinToolPropertiesDefault = SkinToolProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorSkinToolProperties>();
+	FProperty* ShowHandsProperty = UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, bShowHands));
+
+	TSharedRef<SVerticalBox> VerticalBox = SNew(SVerticalBox)
+		.IsEnabled(this, &SMetaHumanCharacterEditorSkinToolView::IsSkinEditEnabled);
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			SNew(SBox)
+			.IsEnabled_Lambda([SkinToolProperties, ShowHandsProperty]()
+			{
+				return IsValid(SkinToolProperties) && SkinToolProperties->CanEditChange(ShowHandsProperty);
+			})
+			[
+				CreatePropertyCheckBoxWidget(ShowHandsProperty->GetDisplayNameText(), ShowHandsProperty, SkinToolProperties, SkinToolPropertiesDefault)
+			]
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidget(PalmLightnessProperty->GetDisplayNameText(), PalmLightnessProperty, SkinProperties, SkinPropertiesDefault)
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidget(PalmTintProperty->GetDisplayNameText(), PalmTintProperty, SkinProperties, SkinPropertiesDefault)
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidgetNormalized(PalmCavityDarknessProperty, SkinProperties, SkinPropertiesDefault)
+		];
+
+	VerticalBox->AddSlot()
+		.MinHeight(24.f)
+		.Padding(2.f, 0.f)
+		.AutoHeight()
+		[
+			CreatePropertyColorPickerWidget(FingernailTintColorProperty->GetDisplayNameText(), FingernailTintColorProperty, SkinProperties, SkinPropertiesDefault)
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidget(FingernailTintIntensityProperty->GetDisplayNameText(), FingernailTintIntensityProperty, SkinProperties, SkinPropertiesDefault)
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidget(FingernailMetallicProperty->GetDisplayNameText(), FingernailMetallicProperty, SkinProperties, SkinPropertiesDefault)
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidget(FingernailRoughnessProperty->GetDisplayNameText(), FingernailRoughnessProperty, SkinProperties, SkinPropertiesDefault)
+		];
+
+	VerticalBox->AddSlot()
+		.MinHeight(24.f)
+		.Padding(2.f, 0.f)
+		.AutoHeight()
+		[
+			CreatePropertyColorPickerWidget(ToenailTintColorProperty->GetDisplayNameText(), ToenailTintColorProperty, SkinProperties, SkinPropertiesDefault)
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidget(ToenailTintIntensityProperty->GetDisplayNameText(), ToenailTintIntensityProperty, SkinProperties, SkinPropertiesDefault)
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidget(ToenailMetallicProperty->GetDisplayNameText(), ToenailMetallicProperty, SkinProperties, SkinPropertiesDefault)
+		];
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertySpinBoxWidget(ToenailRoughnessProperty->GetDisplayNameText(), ToenailRoughnessProperty, SkinProperties, SkinPropertiesDefault)
+		];
+
+	TSharedRef<SWidget> HandsAndFeetSkinSubSectionWidget =
+		SNew(SMetaHumanCharacterEditorToolPanel)
+		.Label(LOCTEXT("HandsAndFeetSkinSubSectionLabel", "Hands & Feet"))
+		.RoundedBorders(false)
+		.HierarchyLevel(EMetaHumanCharacterEditorPanelHierarchyLevel::Middle)
+		.Content()
+		[
+			VerticalBox
+		];
+
+	return HandsAndFeetSkinSubSectionWidget;
 }
 
 
@@ -331,6 +497,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewFre
 	FProperty* ToneShiftProperty = FMetaHumanCharacterFrecklesProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFrecklesProperties, ToneShift));
 	FProperty* MaskProperty = FMetaHumanCharacterFrecklesProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFrecklesProperties, Mask));
 
+	const void* FrecklesPropertiesDefault = &SkinToolProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorSkinToolProperties>()->Freckles;
 	const TSharedRef<SWidget> FrecklesSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
 		.Label(LOCTEXT("FrecklesSectionLabel", "Freckles"))
@@ -345,7 +512,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewFre
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(DensityProperty->GetDisplayNameText(), DensityProperty, FrecklesProperties)
+				CreatePropertySpinBoxWidget(DensityProperty->GetDisplayNameText(), DensityProperty, FrecklesProperties, FrecklesPropertiesDefault)
 			]
 
 			// Strength spinbox section
@@ -354,7 +521,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewFre
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(StrengthProperty->GetDisplayNameText(), StrengthProperty, FrecklesProperties)
+				CreatePropertySpinBoxWidget(StrengthProperty->GetDisplayNameText(), StrengthProperty, FrecklesProperties, FrecklesPropertiesDefault)
 			]
 
 			// Saturation spinbox section
@@ -363,7 +530,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewFre
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(SaturationProperty->GetDisplayNameText(), SaturationProperty, FrecklesProperties)
+				CreatePropertySpinBoxWidget(SaturationProperty->GetDisplayNameText(), SaturationProperty, FrecklesProperties, FrecklesPropertiesDefault)
 			]
 
 			// ToneShift spinbox section
@@ -372,7 +539,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewFre
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(ToneShiftProperty->GetDisplayNameText(), ToneShiftProperty, FrecklesProperties)
+				CreatePropertySpinBoxWidget(ToneShiftProperty->GetDisplayNameText(), ToneShiftProperty, FrecklesProperties, FrecklesPropertiesDefault)
 			]
 
 			+ SVerticalBox::Slot()
@@ -480,6 +647,19 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateTextureSourceSe
 	TSharedRef<IStructureDetailsView> TextureSourcesDetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, TextureSourcesResolutionsStruct);
 	check(TextureSourcesDetailsView->GetWidget().IsValid());
 
+	// Refresh on undo/redo.
+	SkinToolProperties->OnSkinToolCommandChangeApplied.AddSPLambda(this,
+		[WeakDetailsView = TWeakPtr<IStructureDetailsView>(TextureSourcesDetailsView)]()
+		{
+			if (const TSharedPtr<IStructureDetailsView> PinnedView = WeakDetailsView.Pin())
+			{
+				if (IDetailsView* InnerView = PinnedView->GetDetailsView())
+				{
+					InnerView->InvalidateCachedState();
+				}
+			}
+		});
+
 	TSharedRef<SHorizontalBox> ResolutionsPresetBox = SNew(SHorizontalBox);
 
 	for (ERequestTextureResolution Resolution : TEnumRange<ERequestTextureResolution>())
@@ -493,7 +673,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateTextureSourceSe
 			{			
 				return SkinToolProperties->DesiredTextureSourcesResolutions.AreAllResolutionsEqualTo(Resolution) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			})
-			.OnCheckStateChanged_Lambda([SkinToolProperties, Resolution](ECheckBoxState NewState)
+			.OnCheckStateChanged_Lambda([SkinToolProperties, Resolution, WeakDetailsView = TWeakPtr<IStructureDetailsView>(TextureSourcesDetailsView)](ECheckBoxState NewState)
 			{
 				SkinToolProperties->DesiredTextureSourcesResolutions.SetAllResolutionsTo(Resolution);
 
@@ -501,6 +681,15 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateTextureSourceSe
 
 				FPropertyChangedEvent ChangeEvent(TextureResolutionsProperty, EPropertyChangeType::ValueSet);
 				SkinToolProperties->PostEditChangeProperty(ChangeEvent);
+
+				// Refresh after direct memory write.
+				if (const TSharedPtr<IStructureDetailsView> PinnedView = WeakDetailsView.Pin())
+				{
+					if (IDetailsView* InnerView = PinnedView->GetDetailsView())
+					{
+						InnerView->InvalidateCachedState();
+					}
+				}
 			})
 			[
 				SNew(STextBlock)
@@ -536,66 +725,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateTextureSourceSe
 	return TextureSourcesSectionWidget;
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewTextureOverridesSection()
-{
-	UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties());
-	if (!SkinToolProperties)
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	FProperty* EnableTexturesProperty = UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, bEnableTextureOverrides));
-
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	FDetailsViewArgs DetailsViewArgs;
-	DetailsViewArgs.bUpdatesFromSelection = false;
-	DetailsViewArgs.bLockable = false;
-	DetailsViewArgs.bAllowSearch = false;
-	DetailsViewArgs.bHideSelectionTip = true;
-	DetailsViewArgs.NotifyHook = this;
-	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
-
-	FStructureDetailsViewArgs StructureViewArgs;
-	StructureViewArgs.bShowObjects = true;
-	StructureViewArgs.bShowAssets = true;
-	StructureViewArgs.bShowClasses = true;
-	StructureViewArgs.bShowInterfaces = true;
-
-	TSharedRef<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FMetaHumanCharacterSkinTextureSoftSet::StaticStruct(), (uint8*)&SkinToolProperties->TextureOverrides);
-	TSharedRef<IStructureDetailsView> StructDetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, StructOnScope);
-
-	const TSharedRef<SWidget> TextureOverridesSectionWidget =
-		SNew(SMetaHumanCharacterEditorToolPanel)
-		.Label(LOCTEXT("TextureOverrideSectionLabel", "Texture Override"))
-		.Content()
-		[
-			SNew(SVerticalBox)
-
-			// Enable Texture Overrides check box
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertyCheckBoxWidget(EnableTexturesProperty->GetDisplayNameText(), EnableTexturesProperty, SkinToolProperties)
-			]
-
-			// Texture Overrides section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.AutoHeight()
-			[
-				SNew(SBox)
-				.IsEnabled(this, &SMetaHumanCharacterEditorSkinToolView::GetBoolPropertyValue, EnableTexturesProperty, static_cast<void*>(SkinToolProperties))
-				[
-					StructDetailsView->GetWidget().ToSharedRef()
-				]
-			]
-		];
-
-	return TextureOverridesSectionWidget;
-}
-
 TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateAccentRegionPropertySpinBoxWidget(const FText LabelText, FProperty* Property, const int32 FractionalDigits)
 {
 	if (!Property)
@@ -615,41 +744,74 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateAccentRegionPro
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.FillWidth(.3f)
+			.MinWidth(140.f)
 			.Padding(10.f, 0.f)
+			.AutoWidth()
 			[
 				SNew(STextBlock)
 				.Text(LabelText)
 				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
 
 			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Fill)
-			.FillWidth(.7f)
-			.Padding(4.f, 2.f, 40.f, 2.f)
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.FillWidth(2.f)
+			.Padding(50.f, 2.f, 4.f, 2.f)
 			[
-				SNew(SNumericEntryBox<float>)
-				.AllowSpin(true)
-				.EditableTextBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"))
-				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-				.MinValue(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyMinValue, Property)
-				.MaxValue(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyMaxValue, Property)
-				.MinSliderValue(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyMinValue, Property)
-				.MaxSliderValue(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyMaxValue, Property)
-				.SpinBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FSpinBoxStyle>("SpinBox"))
-				.Value(this, &SMetaHumanCharacterEditorSkinToolView::GetAccentRegionFloatPropertyValue, Property)
-				.OnBeginSliderMovement(this, &SMetaHumanCharacterEditorSkinToolView::OnPreEditChangeProperty, Property, LabelText.ToString())
-				.OnEndSliderMovement(this, &SMetaHumanCharacterEditorSkinToolView::OnAccentRegionFloatPropertyValueChanged, /* bIsInteractive */ false, Property)
-				.OnValueChanged(this, &SMetaHumanCharacterEditorSkinToolView::OnAccentRegionFloatPropertyValueChanged, /* bIsDragging */ true, Property)
-				.PreventThrottling(true)
-				.MaxFractionalDigits(FractionalDigits)
-				.LinearDeltaSensitivity(1.0)
-				.Delta(.001f)
-				.LabelPadding(FMargin(3))
-				.LabelLocation(SNumericEntryBox<float>::ELabelLocation::Inside)
-				.Label()
+				SNew(SBox)
+				.WidthOverride(120.f)
 				[
-					SNumericEntryBox<float>::BuildNarrowColorLabel(FLinearColor::Transparent)
+					SNew(SNumericEntryBox<float>)
+					.AllowSpin(true)
+					.EditableTextBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.MinValue(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyMinValue, Property)
+					.MaxValue(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyMaxValue, Property)
+					.MinSliderValue(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyMinValue, Property)
+					.MaxSliderValue(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyMaxValue, Property)
+					.SpinBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FSpinBoxStyle>("SpinBox"))
+					.Value(this, &SMetaHumanCharacterEditorSkinToolView::GetAccentRegionFloatPropertyValue, Property)
+					.OnBeginSliderMovement(this, &SMetaHumanCharacterEditorSkinToolView::OnPreEditChangeProperty, Property, LabelText.ToString())
+					.OnEndSliderMovement(this, &SMetaHumanCharacterEditorSkinToolView::OnAccentRegionFloatPropertyValueChanged, /* bIsInteractive */ false, Property)
+					.OnValueChanged(this, &SMetaHumanCharacterEditorSkinToolView::OnAccentRegionFloatPropertyValueChanged, /* bIsDragging */ true, Property)
+					.PreventThrottling(true)
+					.MaxFractionalDigits(FractionalDigits)
+					.LinearDeltaSensitivity(1.0)
+					.Delta(.001f)
+					.LabelPadding(FMargin(3))
+					.LabelLocation(SNumericEntryBox<float>::ELabelLocation::Inside)
+					.Label()
+					[
+						SNumericEntryBox<float>::BuildNarrowColorLabel(FLinearColor::Transparent)
+					]
+				]
+			]
+
+			// Reset to default button section
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(SBox)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.WidthOverride(22.0f)
+				.HeightOverride(22.0f)
+				.Visibility(this, &SMetaHumanCharacterEditorSkinToolView::GetAccentRegionPropertyResetVisibility, Property)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.OnClicked(this, &SMetaHumanCharacterEditorSkinToolView::OnAccentRegionPropertyResetToDefaultClicked, Property)
+					.ContentPadding(0.0f)
+					.IsFocusable(false)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
 				]
 			]
 		]
@@ -675,31 +837,55 @@ void* SMetaHumanCharacterEditorSkinToolView::GetAccentRegionPropertyContainerFro
 	{
 	case EMetaHumanCharacterAccentRegion::Scalp:
 		return &SkinToolProperties->Accents.Scalp;
-		break;
 	case EMetaHumanCharacterAccentRegion::Forehead:
 		return &SkinToolProperties->Accents.Forehead;
-		break;
 	case EMetaHumanCharacterAccentRegion::Nose:
 		return &SkinToolProperties->Accents.Nose;
-		break;
 	case EMetaHumanCharacterAccentRegion::UnderEye:
 		return &SkinToolProperties->Accents.UnderEye;
-		break;
 	case EMetaHumanCharacterAccentRegion::Ears:
 		return &SkinToolProperties->Accents.Ears;
-		break;
 	case EMetaHumanCharacterAccentRegion::Cheeks:
 		return &SkinToolProperties->Accents.Cheeks;
-		break;
 	case EMetaHumanCharacterAccentRegion::Lips:
 		return &SkinToolProperties->Accents.Lips;
-		break;
 	case EMetaHumanCharacterAccentRegion::Chin:
 		return &SkinToolProperties->Accents.Chin;
-		break;
 	default:
 		return nullptr;
-		break;
+	}
+}
+
+const void* SMetaHumanCharacterEditorSkinToolView::GetAccentRegionDefaultPropertyContainerFromSelection() const
+{
+	UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties());
+	if (!SkinToolProperties || !AccentRegionsPanel.IsValid())
+	{
+		return nullptr;
+	}
+
+	const UMetaHumanCharacterEditorSkinToolProperties* SkinPropertiesDefault = SkinToolProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorSkinToolProperties>();
+	const EMetaHumanCharacterAccentRegion SelectedRegion = AccentRegionsPanel->GetSelectedRegion();
+	switch (SelectedRegion)
+	{
+	case EMetaHumanCharacterAccentRegion::Scalp:
+		return &SkinPropertiesDefault->Accents.Scalp;
+	case EMetaHumanCharacterAccentRegion::Forehead:
+		return &SkinPropertiesDefault->Accents.Forehead;
+	case EMetaHumanCharacterAccentRegion::Nose:
+		return &SkinPropertiesDefault->Accents.Nose;
+	case EMetaHumanCharacterAccentRegion::UnderEye:
+		return &SkinPropertiesDefault->Accents.UnderEye;
+	case EMetaHumanCharacterAccentRegion::Ears:
+		return &SkinPropertiesDefault->Accents.Ears;
+	case EMetaHumanCharacterAccentRegion::Cheeks:
+		return &SkinPropertiesDefault->Accents.Cheeks;
+	case EMetaHumanCharacterAccentRegion::Lips:
+		return &SkinPropertiesDefault->Accents.Lips;
+	case EMetaHumanCharacterAccentRegion::Chin:
+		return &SkinPropertiesDefault->Accents.Chin;
+	default:
+		return nullptr;
 	}
 }
 
@@ -722,6 +908,30 @@ void SMetaHumanCharacterEditorSkinToolView::OnAccentRegionFloatPropertyValueChan
 	{
 		OnFloatPropertyValueChanged(Value, bIsDragging, Property, PropertyContainerPtr);
 	}
+}
+
+FReply SMetaHumanCharacterEditorSkinToolView::OnAccentRegionPropertyResetToDefaultClicked(FProperty* Property)
+{
+	void* PropertyContainerPtr = GetAccentRegionPropertyContainerFromSelection();
+	const void* DefaultPropertyContainerPtr = GetAccentRegionDefaultPropertyContainerFromSelection();
+	if (Property && PropertyContainerPtr && DefaultPropertyContainerPtr)
+	{
+		OnPropertyResetToDefaultClicked(Property, PropertyContainerPtr, DefaultPropertyContainerPtr);
+	}
+
+	return FReply::Handled();
+}
+
+EVisibility SMetaHumanCharacterEditorSkinToolView::GetAccentRegionPropertyResetVisibility(FProperty* Property) const
+{
+	void* PropertyContainerPtr = GetAccentRegionPropertyContainerFromSelection();
+	const void* DefaultPropertyContainerPtr = GetAccentRegionDefaultPropertyContainerFromSelection();
+	if (Property && PropertyContainerPtr && DefaultPropertyContainerPtr)
+	{
+		return GetPropertyResetVisibility(Property, PropertyContainerPtr, DefaultPropertyContainerPtr);
+	}
+
+	return EVisibility::Hidden;
 }
 
 void SMetaHumanCharacterEditorSkinToolView::OnSkinUVChanged(const FVector2f& UV, bool bIsDragging)
@@ -757,11 +967,6 @@ bool SMetaHumanCharacterEditorSkinToolView::IsSkinEditEnabled() const
 	return MetaHumanCharacterSubsystem->IsTextureSynthesisEnabled();
 }
 
-EVisibility SMetaHumanCharacterEditorSkinToolView::GetSkinEditWarningVisibility() const
-{
-	return IsSkinEditEnabled() ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
-}
-
 EVisibility SMetaHumanCharacterEditorSkinToolView::GetPropertyVisibility(FProperty* Property, void* PropertyContainerPtr) const
 {
 	return SMetaHumanCharacterEditorToolView::GetPropertyVisibility(Property, PropertyContainerPtr);
@@ -769,6 +974,17 @@ EVisibility SMetaHumanCharacterEditorSkinToolView::GetPropertyVisibility(FProper
 
 bool SMetaHumanCharacterEditorSkinToolView::IsPropertyEnabled(FProperty* Property, void* PropertyContainerPtr) const
 {
+	// Lock rig-restricted properties (face/body texture indices, texture-attribute filter,
+	// Texture Position Offset) while the character is rigged.
+	if (const UMetaHumanCharacterEditorSkinToolProperties* RiggedCheckProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
+	{
+		if (UMetaHumanCharacterEditorSkinToolProperties::IsRigRestrictedProperty(Property)
+			&& !RiggedCheckProperties->CanEditRigRestrictedProperties())
+		{
+			return false;
+		}
+	}
+
 	if (Property->GetName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, SkinFilterIndex))
 	{
 		UMetaHumanCharacterEditorSkinToolProperties* ToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties());

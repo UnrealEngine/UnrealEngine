@@ -6,9 +6,26 @@
 
 #include "EditorPrimitivesRendering.h"
 #include "BasePassRendering.h"
-#include "ScenePrivate.h"
-#include "MobileBasePassRendering.h"
+#include "Engine/EngineTypes.h"
+#include "GBufferInfo.h"
+#include "GPUProfiler.h"
+#include "HAL/Platform.h"
+#include "LightMapRendering.h"
+#include "MaterialDomain.h"
+#include "MaterialShared.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "MeshBatch.h"
+#include "MeshPassProcessor.h"
 #include "MeshPassProcessor.inl"
+#include "MobileBasePassRendering.h"
+#include "PrimitiveSceneProxy.h"
+#include "RHI.h"
+#include "SceneUtils.h"
+#include "SceneView.h"
+#include "Shader.h"
+#include "VertexFactory.h"
+#include "TranslucentPassResource.h"
+#include "ScenePrivate.h"
 
 
 DEFINE_GPU_STAT(EditorPrimitives);
@@ -67,7 +84,6 @@ bool FEditorPrimitivesBasePassMeshProcessor::ProcessDeferredShadingPath(const FM
 	typedef FUniformLightMapPolicy LightMapPolicyType;
 
 	const FVertexFactory* VertexFactory = MeshBatch.VertexFactory;
-	const bool bRenderSkylight = false;
 
 	TMeshProcessorShaders<
 		TBasePassVertexShaderPolicyParamType<LightMapPolicyType>,
@@ -78,10 +94,10 @@ bool FEditorPrimitivesBasePassMeshProcessor::ProcessDeferredShadingPath(const FM
 		VertexFactory->GetType(),
 		NoLightmapPolicy,
 		FeatureLevel,
-		bRenderSkylight,
 		false, // 128bit
 		false, // bIsDebug
 		GBL_Default,
+		nullptr, // Mesh Shader
 		&BasePassShaders.VertexShader,
 		&BasePassShaders.PixelShader
 		))
@@ -132,10 +148,11 @@ bool FEditorPrimitivesBasePassMeshProcessor::ProcessMobileShadingPath(const FMes
 	const EMobileLocalLightSetting LocalLightSetting = EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED;
 
 	TMeshProcessorShaders<
-		TMobileBasePassVSPolicyParamType<FUniformLightMapPolicy>,
-		TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>> BasePassShaders;
+		TMobileBasePassVSPolicyParamType<LightMapPolicyType>,
+		TMobileBasePassPSPolicyParamType<LightMapPolicyType>> BasePassShaders;
+	
 	if (!MobileBasePass::GetShaders(
-		NoLightmapPolicy.GetIndirectPolicy(),
+		NoLightmapPolicy,
 		LocalLightSetting,
 		Material,
 		VertexFactory->GetType(),

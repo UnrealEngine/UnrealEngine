@@ -6,11 +6,7 @@
 #include "MuCOE/SMutableTagListWidget.h"
 #include "MuCOE/SMutableSearchComboBox.h"
 #include "IDetailCustomization.h"
-#include "Types/SlateEnums.h"
-#include "Widgets/Input/SComboButton.h"
-#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Views/SListView.h"
-#include "Widgets/Views/ITableRow.h"
 
 namespace ESelectInfo { enum Type : int; }
 
@@ -45,7 +41,7 @@ private:
 
 private:
 
-	class UCustomizableObjectNodeMaterial* Node = nullptr;
+	class UCONodeSkeletalMeshSection* Node = nullptr;
 
 	/** */
 	TSharedPtr<IPropertyHandle> TagsPropertyHandle;

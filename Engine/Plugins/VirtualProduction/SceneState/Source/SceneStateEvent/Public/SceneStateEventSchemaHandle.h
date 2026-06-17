@@ -5,6 +5,8 @@
 #include "UObject/SoftObjectPtr.h"
 #include "SceneStateEventSchemaHandle.generated.h"
 
+#define UE_API SCENESTATEEVENT_API
+
 class USceneStateEventSchemaObject;
 class UUserDefinedStruct;
 struct FStructView;
@@ -16,13 +18,13 @@ struct FSceneStateEventSchemaHandle
 	GENERATED_BODY()
 
 	/** Get the struct of the Event Schema. Can be null if it's an event with no parameters */
-	SCENESTATEEVENT_API UUserDefinedStruct* GetEventStruct() const;
+	UE_API UUserDefinedStruct* GetEventStruct() const;
 
 	/** Resolves the event schema soft object pointer */
-	SCENESTATEEVENT_API USceneStateEventSchemaObject* GetEventSchema() const;
+	UE_API USceneStateEventSchemaObject* GetEventSchema() const;
 
 	/** Get the default data view of the Event Schema struct. Can be invalid if it's an event with no parameters */
-	SCENESTATEEVENT_API FStructView GetDefaultDataView() const;
+	UE_API FStructView GetDefaultDataView() const;
 
 	bool operator==(const FSceneStateEventSchemaHandle& InOther) const
 	{
@@ -48,3 +50,5 @@ private:
 	UPROPERTY(EditAnywhere, Category="Event")
 	TSoftObjectPtr<UUserDefinedStruct> EventStruct;
 };
+
+#undef UE_API

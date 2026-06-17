@@ -26,7 +26,7 @@ namespace UE
 
 			if (string.IsNullOrEmpty(Map))
 			{
-				Log.Error("A map is not set");
+				ReportError("A map is not set");
 				CompleteTest(TestResult.Failed);
 			}
 
@@ -62,7 +62,7 @@ namespace UE
 
 			if (IsSinglePackageCorrect)
 			{
-				Log.Info($"The target package is cooked and correct: {GetFileNames(MapFiles)}");
+				ReportInfo($"The target package is cooked and correct: {GetFileNames(MapFiles)}");
 			}
 
 			return IsSinglePackageCorrect;
@@ -80,7 +80,7 @@ namespace UE
 
 			if (AreStreamingPartsCorrect)
 			{
-				Log.Info($"The streaming parts of the map are in the _Generated_ folder: {GetFileNames(StreamingParts)}");
+				ReportInfo($"The streaming parts of the map are in the _Generated_ folder: {GetFileNames(StreamingParts)}");
 			}
 
 			return AreStreamingPartsCorrect;

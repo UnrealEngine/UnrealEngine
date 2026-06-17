@@ -7,11 +7,11 @@
 #include "Misc/CoreMisc.h"
 #include "Math/Vector2D.h"
 #include "Math/Color.h"
-#include "Windows/WindowsApplication.h"
 #include "Windows/WindowsWindow.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/FileHelper.h"
+#include "Tasks/Pipe.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 	#include <Ole2.h>
@@ -24,6 +24,12 @@ FAutoConsoleVariableRef CVarUseInvisibleCursorForNoneCursorType(
 	bUseInvisibleCursorForNoneCursorType,
 	TEXT("If enabled, sets the platform HCursor to a transparent cursor instead of null when the mouse cursor type to None."),
 	ECVF_Default);
+
+static TAutoConsoleVariable<bool> CVarDynamicLockToggle(
+	TEXT("WindowsCursor.DynamicLockToggle"),
+	true,
+	TEXT("If enabled, lock the cursor automatically if our window is in the foreground."),
+	ECVF_ReadOnly);
 
 FWindowsCursor::FWindowsCursor()
 {
@@ -230,21 +236,13 @@ void* FWindowsCursor::CreateCursorFromRGBABuffer(const FColor* Pixels, int32 Wid
 
 FVector2D FWindowsCursor::GetPosition() const
 {
-	POINT OutCursorPos;
-	if (!FWindowsApplication::StaticGetCursorPosition(OutCursorPos))
-	{
-		::GetCursorPos(&OutCursorPos);
-	}
-
-	return FVector2D(OutCursorPos.x, OutCursorPos.y);
+	POINT CursorPos;
+	return ::GetCursorPos(&CursorPos) ? FVector2D(CursorPos.x, CursorPos.y) : FVector2D::ZeroVector;
 }
 
 void FWindowsCursor::SetPosition(const int32 X, const int32 Y)
 {
-	if (::SetCursorPos(X, Y))
-	{
-		FWindowsApplication::StaticForceUpdateAsyncCursor();
-	}
+	::SetCursorPos(X, Y);
 }
 
 void FWindowsCursor::SetType( const EMouseCursor::Type InNewCursor )
@@ -285,11 +283,71 @@ void FWindowsCursor::Show( bool bShow )
 	}
 }
 
+static void HandleDynamicClipTask(const TOptional<RECT>& InClipBounds)
+{
+	if (InClipBounds.IsSet())
+	{
+		static const DWORD ProcessId = GetCurrentProcessId();
+		const HWND hWnd = GetForegroundWindow();
+		DWORD idProcess = 0;
+		if (GetWindowThreadProcessId(hWnd, &idProcess) && (idProcess == ProcessId))
+		{
+			RECT WindowRect;
+			if (GetWindowRect(hWnd, &WindowRect))
+			{
+				const RECT& ClipRect = InClipBounds.GetValue();
+				const bool bAllowClip =
+					(FMath::Max(WindowRect.left, ClipRect.left) < FMath::Min(WindowRect.right, ClipRect.right)) &&
+					(FMath::Max(WindowRect.top, ClipRect.top) < FMath::Min(WindowRect.bottom, ClipRect.bottom));
+				if (bAllowClip)
+				{
+					::ClipCursor(&InClipBounds.GetValue());
+				}
+			}
+		}
+	}
+	else
+	{
+		::ClipCursor(nullptr);
+	}
+}
+
+static TOptional<RECT> ClipBounds;
+static UE::Tasks::FPipe ClipPipe{ UE_SOURCE_LOCATION };
+static void HandleDynamicClip()
+{
+	ClipPipe.Launch(
+		UE_SOURCE_LOCATION,
+		[InClipBounds = ClipBounds] { HandleDynamicClipTask(InClipBounds); },
+		UE::Tasks::ETaskPriority::BackgroundLow);
+}
+
+void FWindowsCursor::Tick()
+{
+	if (CVarDynamicLockToggle.GetValueOnGameThread() && ClipBounds.IsSet())
+	{
+		HandleDynamicClip();
+	}
+}
+
 void FWindowsCursor::Lock( const RECT* const Bounds )
 {
-	// Lock/Unlock the cursor
-	::ClipCursor(Bounds);
-	// If the cursor is not visible and we're running game, assume we're in a mode where the mouse is controlling the camera and lock it to the center of the widget.
+	if (CVarDynamicLockToggle.GetValueOnGameThread())
+	{
+		if (Bounds)
+		{
+			ClipBounds.Emplace(*Bounds);
+		}
+		else
+		{
+			ClipBounds.Reset();
+		}
+		HandleDynamicClip();
+	}
+	else
+	{
+		::ClipCursor(Bounds);
+	}
 }
 
 void FWindowsCursor::SetTypeShape(EMouseCursor::Type InCursorType, void* InCursorHandle)

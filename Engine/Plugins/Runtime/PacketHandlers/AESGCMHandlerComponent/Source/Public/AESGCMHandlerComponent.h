@@ -55,6 +55,9 @@ public:
 	AESGCMHANDLERCOMPONENT_API virtual int32 GetReservedPacketBits() const override;
 	AESGCMHANDLERCOMPONENT_API virtual void CountBytes(FArchive& Ar) const override;
 
+	// Whether or not this HandlerComponent supports running its Outgoing logic on multiple separate connections simultaneously.
+	virtual bool SupportsParallelConnectionOutgoing() const override;
+
 private:
 	TUniquePtr<FEncryptionContext> EncryptionContext;
 

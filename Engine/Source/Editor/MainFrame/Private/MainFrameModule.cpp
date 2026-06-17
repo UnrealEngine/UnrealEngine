@@ -39,22 +39,15 @@
 // HomeScreen Includes
 #include "HomeScreen/HomeScreenWeb.h"
 #include "HomeScreen/SHomeScreen.h" 
-#include "IWebBrowserSingleton.h"
-#include "IWebBrowserWindow.h"
+#include "Internationalization/Culture.h"
 #include "Menus/SettingsMenu.h"
 #include "Settings/EditorStyleSettings.h"
-#include "SWebBrowser.h"
+#include "Settings/HomeScreenSettings.h"
 #include "ToolMenus.h"
-#include "WebBrowserModule.h"
 #include "Widgets/Docking/SDockTab.h"
 
 DEFINE_LOG_CATEGORY(LogMainFrame);
 #define LOCTEXT_NAMESPACE "FMainFrameModule"
-
-TStrongObjectPtr<UHomeScreenWeb> FMainFrameModule::WebObject = nullptr;
-TSharedPtr<IWebBrowserWindow> FMainFrameModule::WebBrowserWindow = nullptr;
-TSharedPtr<SWebBrowser> FMainFrameModule::WebBrowser = nullptr;
-TSharedPtr<FTabManager> FMainFrameModule::HomeScreenTabManager = nullptr;
 
 namespace UE::Editor::HomeScreen
 {
@@ -95,6 +88,165 @@ const FText StaticGetApplicationTitle( const bool bIncludeGameName )
 	}
 
 	return ApplicationTitle;
+}
+
+namespace HomeScreenHelper
+{
+	// Get the default UE home screen resource entries data
+	TArray<FHomeScreenResourceCommunityEntry> GetUEResourceEntries()
+	{
+		TArray<FHomeScreenResourceCommunityEntry> DefaultEntries;
+
+		FString EngineVersionString = FEngineVersion::Current().ToString(EVersionComponent::Minor);
+		EngineVersionString = EngineVersionString.Replace(TEXT("."), TEXT("-"));
+
+		// Forum
+		FHomeScreenResourceCommunityEntry ForumEntry;
+		ForumEntry.DisplayName = LOCTEXT("ProjectHomeForumsButton", "Forums");
+		ForumEntry.Link = TAttribute<FString>::CreateLambda([]()
+			{
+				const FString FullLocale = FInternationalization::Get().GetCurrentLanguage()->GetName();
+				const FString ForumLink = 
+					TEXT("https://forums.unrealengine.com/categories?tag=unreal-engine&locale=")
+					+ FullLocale;
+				return ForumLink;
+			});
+		ForumEntry.IconBrushName = TEXT("HomeScreen.Forum");
+		DefaultEntries.Add(ForumEntry);
+
+		// Documentation
+		FHomeScreenResourceCommunityEntry DocumentationEntry;
+		DocumentationEntry.DisplayName = LOCTEXT("ProjectHomeDocumentation", "Documentation");
+		DocumentationEntry.Link = TAttribute<FString>::CreateLambda([EngineVersionString]()
+			{
+				const FString FullLocale = FInternationalization::Get().GetCurrentLanguage()->GetName();
+				const FString DocumentationLink = 
+					TEXT("https://dev.epicgames.com/documentation/")
+					+ FullLocale
+					+ TEXT("/unreal-engine/unreal-engine-")
+					+  EngineVersionString
+					+ TEXT("-documentation");
+				return DocumentationLink;
+			});
+		DocumentationEntry.IconBrushName = TEXT("HomeScreen.Documentation");
+		DefaultEntries.Add(DocumentationEntry);
+
+		// Tutorial
+		FHomeScreenResourceCommunityEntry TutorialEntry;
+		TutorialEntry.DisplayName = LOCTEXT("ProjectHomeTutorialsButton", "Tutorials");
+		TutorialEntry.Link = TAttribute<FString>::CreateLambda([]()
+			{
+				const FString FullLocale = FInternationalization::Get().GetCurrentLanguage()->GetName();
+				const FString TutorialLink = 
+					TEXT("https://dev.epicgames.com/community/unreal-engine/learning?locale=")
+					+ FullLocale;
+				return TutorialLink;
+			});
+		TutorialEntry.IconBrushName = TEXT("HomeScreen.Tutorial");
+		DefaultEntries.Add(TutorialEntry);
+
+		// Roadmap
+		FHomeScreenResourceCommunityEntry RoadmapEntry;
+		RoadmapEntry.DisplayName = LOCTEXT("ProjectHomeRoadmapButton", "Roadmap");
+		// This link will always point to the latest roadmap and its intended to always point to latest
+		RoadmapEntry.Link = TEXT("https://unrealengine.com/roadmap");
+		RoadmapEntry.IconBrushName = TEXT("HomeScreen.Roadmap");
+		DefaultEntries.Add(RoadmapEntry);
+
+		// Release
+		FHomeScreenResourceCommunityEntry ReleaseEntry; 
+		ReleaseEntry.DisplayName = LOCTEXT("ProjectHomeReleaseNotesButton", "Release Notes");
+		ReleaseEntry.Link = TAttribute<FString>::CreateLambda([EngineVersionString]()
+			{
+				const FString FullLocale = FInternationalization::Get().GetCurrentLanguage()->GetName();
+				const FString ReleaseLink = 
+					TEXT("https://dev.epicgames.com/documentation/")
+					+ FullLocale
+					+ TEXT("/unreal-engine/unreal-engine-")
+					+  EngineVersionString
+					+ TEXT("-release-notes");
+				return ReleaseLink;
+			});
+		ReleaseEntry.IconBrushName = TEXT("HomeScreen.ReleaseNotes");
+		DefaultEntries.Add(ReleaseEntry);
+		
+		return DefaultEntries;
+	}
+
+	// Get the default UE home screen main section entries data
+	FHomeScreenSectionToLinkMap GetUESectionLinks()
+	{
+		FHomeScreenSectionToLinkMap OutSectionLinks;
+		const FString EmptyURL = TEXT("");
+		const FString BaseURL = TEXT("https://editor.unrealengine.com");
+		OutSectionLinks.Add(EMainSectionMenu::News, 
+			{ BaseURL,  TEXT("news"), EmptyURL});
+		OutSectionLinks.Add(EMainSectionMenu::GettingStarted, 
+			{ BaseURL,  TEXT("get-started-with-unreal-engine"), EmptyURL});
+		OutSectionLinks.Add(EMainSectionMenu::SampleProjects, 
+			{ BaseURL,  TEXT("samples"), EmptyURL});
+		OutSectionLinks.Add(EMainSectionMenu::Home, 
+			{ BaseURL,  TEXT("recent-projects"), TEXT("no-projects")});
+		return OutSectionLinks;
+	}
+
+	TSharedRef<SWidget> GetRecentProjectListWidget()
+	{
+		return SNew(SBox)
+			.Padding(8.f)
+			[
+				SNew(SBox)
+				.HeightOverride(172.f)
+				[
+					// Embedded should not show the HeaderBar and should not allow scrolling
+					FGameProjectGenerationModule::Get()
+						.CreateEmbeddedProjectBrowser()
+				]
+			];
+	}
+
+	// Get the default UE home screen settings
+	FHomeScreenWidgetSettings GetHomeScreenSettings()
+	{
+		FHomeScreenWidgetSettings HomeScreenWidgetSettings;
+		HomeScreenWidgetSettings.ResourcesEntries = GetUEResourceEntries();
+		HomeScreenWidgetSettings.SectionLinks = GetUESectionLinks();
+		HomeScreenWidgetSettings.bAlwaysShowRecentList = false;
+		HomeScreenWidgetSettings.RecentProjectListWidget = GetRecentProjectListWidget();
+		HomeScreenWidgetSettings.UnrealLogoBrush = FAppStyle::GetBrush("HomeScreen.UnrealLogo");
+		HomeScreenWidgetSettings.OnGetStartupSetting.BindUObject(GetMutableDefault<UHomeScreenSettings>(), &UHomeScreenSettings::GetLoadAtStartupSetting);
+		return HomeScreenWidgetSettings;
+	}
+}
+
+/* FEditorHomeScreenProvider
+ *****************************************************************************/
+
+void FEditorHomeScreenProvider::Register()
+{
+	IModularFeatures::Get().RegisterModularFeature(IHomeScreenProvider::GetModularFeatureName(), this);
+}
+
+void FEditorHomeScreenProvider::UnRegister()
+{
+	IModularFeatures::Get().UnregisterModularFeature(IHomeScreenProvider::GetModularFeatureName(), this);
+}
+
+bool FEditorHomeScreenProvider::IsRequestingHomeScreenPageControl() const
+{
+	return true;
+}
+
+int32 FEditorHomeScreenProvider::GetHomeScreenPriority()
+{
+	// Lower priority since this is the default behavior
+	return -1;
+}
+
+FHomeScreenWidgetSettings FEditorHomeScreenProvider::GetHomeScreenWidgetSettings() const
+{
+	// No need to add settings as we want them to be the default
+	return HomeScreenHelper::GetHomeScreenSettings();
 }
 
 /* FProjectDialogProvider
@@ -150,7 +302,7 @@ TSharedRef<SWidget> FProjectDialogProvider::CreateMainFrameContentWidget() const
 {
 	if (UE::Editor::HomeScreen::IsHomeScreenEnabled())
 	{
-		return FMainFrameModule::CreateHomeScreenWidget({});
+		return IMainFrameModule::Get().CreateHomeScreenWidget({}, HomeScreenHelper::GetHomeScreenSettings());
 	}
 
 	return FGameProjectGenerationModule::Get().CreateGameProjectDialog(/*bAllowProjectOpening=*/true, /*bAllowProjectCreate=*/true);
@@ -182,11 +334,37 @@ void FMainFrameModule::RecreateDefaultMainFrame(const bool bStartImmersive, cons
 	CreateDefaultMainFrameAuxiliary(bStartImmersive, bStartPIE, /*bIsBeingRecreated*/true);
 }
 
-void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersive, const bool bStartPIE, const bool bIsBeingRecreated)
+void FMainFrameModule::ReconstructDefaultMainFrameContent(const bool bStartImmersive, const bool bStartPIE)
+{
+	// bRecreatingDefaultMainFrame make sure that the DestroyWindow called on the RootWindow will not be executed
+	check(!bRecreatingDefaultMainFrame);
+	TGuardValue<bool> GuardRecreatingDefaultMainFrame(bRecreatingDefaultMainFrame, true);
+
+	// Clean previous default main frame
+	if (IsWindowInitialized())
+	{
+		// Clean FGlobalTabmanager
+		FGlobalTabmanager::Get()->CloseAllAreas();
+
+		// Iterate every TopLevelWindows and destroy them unless the window is not regular or is the MainFrame window
+		TArray<TSharedRef<SWindow>> TopLevelWindows = FSlateApplication::Get().GetTopLevelWindows();
+		DestroyRegularAndNonRootWindows(TopLevelWindows);
+
+		// Iterate every visible windows and destroy them unless the window is not regular or is the MainFrame window
+		TArray<TSharedRef<SWindow>> OutVisibleWindows;
+		FSlateApplication::Get().GetAllVisibleWindowsOrdered(OutVisibleWindows);
+		DestroyRegularAndNonRootWindows(OutVisibleWindows);
+
+		// (Re-)populate the default main frame
+		CreateDefaultMainFrameAuxiliary(bStartImmersive, bStartPIE, false, true);
+	}
+}
+
+void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersive, const bool bStartPIE, const bool bIsBeingRecreated, const bool bIsJustCreatingContent)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMainFrameModule::CreateDefaultMainFrame);
 
-	if (!IsWindowInitialized())
+	if (!IsWindowInitialized() || bIsJustCreatingContent)
 	{
 		FRootWindowLocation DefaultWindowLocation;
 
@@ -235,25 +413,88 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 			WindowConfig.WindowTitle = GetApplicationTitle( bIncludeGameName );
 		}
 
-		TSharedRef<SWindow> RootWindow = SNew(SWindow)
-			.AutoCenter(WindowConfig.CenterRules)
-			.Title( WindowConfig.WindowTitle )
-			.CloseButtonToolTipText(LOCTEXT("MainFrameModuleCloseButtonToolTip", "Close Unreal Editor"))
-			.IsInitiallyMaximized( DefaultWindowLocation.InitiallyMaximized )
-			.ScreenPosition( DefaultWindowLocation.ScreenPosition )
-			.ClientSize( DefaultWindowLocation.WindowSize )
-			.CreateTitleBar( !WindowConfig.bEmbedTitleAreaContent )
-			.SizingRule( WindowConfig.bIsUserSizable ? ESizingRule::UserSized : ESizingRule::FixedSize )
-			.SupportsMaximize( WindowConfig.bSupportsMaximize )
-			.SupportsMinimize( WindowConfig.bSupportsMinimize );
+		const FText CloseButtonToolTipText = LOCTEXT("MainFrameModuleCloseButtonToolTip", "Close Unreal Editor");
 
-		const bool bShowRootWindowImmediately = false;
-		FSlateApplication::Get().AddWindow( RootWindow, bShowRootWindowImmediately );
+		// If the parent window is not valid it will be initialized below
+		TSharedPtr<SWindow> RootWindowPtr = GetParentWindow();
+		if (!RootWindowPtr.IsValid())
+		{
+			constexpr float MinWidthToAvoidOverlap = 900.f;
+			constexpr float MinHeightToAvoidOverlap = 640.f;
 
-		FGlobalTabmanager::Get()->SetRootWindow(RootWindow);
-		FGlobalTabmanager::Get()->SetAllowWindowMenuBar(true);
+			TSharedRef<SWindow> RootWindow = SNew(SWindow)
+				.AutoCenter(WindowConfig.CenterRules)
+				.Title(WindowConfig.WindowTitle)
+				.CloseButtonToolTipText(CloseButtonToolTipText)
+				.ScreenPosition(DefaultWindowLocation.ScreenPosition)
+				.ClientSize(DefaultWindowLocation.WindowSize)
+				.CreateTitleBar(!WindowConfig.bEmbedTitleAreaContent)
+				.SizingRule(WindowConfig.bIsUserSizable ? ESizingRule::UserSized : ESizingRule::FixedSize)
+				.SupportsMaximize(WindowConfig.bSupportsMaximize)
+#if PLATFORM_MAC
+				// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
+				.SupportsTransparency(EWindowTransparency::PerPixel)
+#endif
+				.SupportsMinimize(WindowConfig.bSupportsMinimize)
+				.MinWidth(MinWidthToAvoidOverlap)
+				.MinHeight(MinHeightToAvoidOverlap);
 
-		FSlateNotificationManager::Get().SetRootWindow(RootWindow);
+			// Avoid using the is initially maximized argument when creating the window so that the code below can change the window without this initial value taking over taking the changes when the window is first shown.
+			if (DefaultWindowLocation.InitiallyMaximized)
+			{
+				RootWindow->Maximize();
+			}
+
+			const bool bShowRootWindowImmediately = false;
+			FSlateApplication::Get().AddWindow( RootWindow, bShowRootWindowImmediately );
+
+			FGlobalTabmanager::Get()->SetRootWindow(RootWindow);
+			FGlobalTabmanager::Get()->SetAllowWindowMenuBar(true);
+
+			FSlateNotificationManager::Get().SetRootWindow(RootWindow);
+
+			RootWindowPtr = RootWindow;
+		}
+
+		// The window has to be valid
+		check(RootWindowPtr.IsValid())
+
+		TSharedRef<SWindow> RootWindow = RootWindowPtr.ToSharedRef();
+
+		if (bIsJustCreatingContent)
+		{
+			if (DefaultWindowLocation.InitiallyMaximized)
+			{
+				// if initially maximized get the fullscreen size and use that for the size to make the Maximize jump less visible
+				// TODO: Should be looking at maximizing without showing the window or to make the InitiallyMaximized work on second window constructs
+				DefaultWindowLocation.WindowSize = RootWindow->GetFullScreenInfo().GetSize();
+			}
+			else if (DefaultWindowLocation.WindowSize.IsNearlyZero())
+			{
+				// Resize the window with the previous size if not maximized and if the window size was not set (or nearly 0)
+				UE::Slate::FDeprecateVector2DResult SizeToRestore = RootWindow->GetSizeInScreen();
+				DefaultWindowLocation.WindowSize = SizeToRestore;
+			}
+
+			SWindow::FArguments Args;
+			Args.AutoCenter(WindowConfig.CenterRules)
+				.Title(WindowConfig.WindowTitle)
+				.CloseButtonToolTipText(CloseButtonToolTipText)
+				.IsInitiallyMaximized(DefaultWindowLocation.InitiallyMaximized)
+				.ScreenPosition( DefaultWindowLocation.ScreenPosition)
+				.ClientSize(DefaultWindowLocation.WindowSize)
+				.CreateTitleBar(!WindowConfig.bEmbedTitleAreaContent)
+				.SizingRule(WindowConfig.bIsUserSizable ? ESizingRule::UserSized : ESizingRule::FixedSize)
+				.SupportsMaximize(WindowConfig.bSupportsMaximize)
+				.SupportsMinimize(WindowConfig.bSupportsMinimize);
+
+			RootWindow->Construct(Args);
+			// InitiallyMaximized is not correctly used if the window was already created and visible, so do it manually if requested
+			if (DefaultWindowLocation.InitiallyMaximized)
+			{
+				RootWindow->Maximize();
+			}
+		}
 
 		bool bLevelEditorIsMainTab = false;
 		if (!bShowStartupDialogInPlaceOfMainEditor)
@@ -271,12 +512,12 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 				DisplayMetrics.PrimaryDisplayWorkAreaRect.Bottom - DisplayMetrics.PrimaryDisplayWorkAreaRect.Top );
 			const FVector2D WindowSize = (CenterScale * DisplaySize) / DPIScale;
 
-			// IMPORTANT: If you want to change the default value of "LevelEditor_Layout_v1.1" or "UnrealEd_Layout_v1.4" (even if you only change their version numbers), these are the steps to follow:
+			// IMPORTANT: If you want to change the default value of "LevelEditor_Layout_v1.1" or "UnrealEd_Layout_v1.6" (even if you only change their version numbers), these are the steps to follow:
 			// 1. Check out Engine\Config\Layouts\DefaultLayout.ini in Perforce.
 			// 2. Change the code below as you wish and compile the code.
 			// 3. (Optional:) Save your current layout so you can load it later.
 			// 4. Close the editor.
-			// 5. Manually remove Engine\Saved\Config\Windows\EditorLayout.ini
+			// 5. Manually remove Engine\Saved\Config\Layouts\EditorLayout.ini
 			// 6. Open the Editor, which will auto-regenerate a default EditorLayout.ini that uses your new code below.
 			// 7. "Window" --> "Save Layout" --> "Save Layout As..."
 			//     - Name: Default Editor Layout
@@ -287,8 +528,8 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 			//     9.2. Engine/Config/BaseEditorLayout.ini
 			//     9.3. Etc
 			// 10. Push the new "DefaultLayout.ini" together with your new code.
-			// 11. Also update these instructions if you change the version number (e.g., from "UnrealEd_Layout_v1.4" to "UnrealEd_Layout_v1.5").
-			const FName LayoutName = TEXT("UnrealEd_Layout_v1.5");
+			// 11. Also update these instructions if you change the version number (e.g., from "UnrealEd_Layout_v1.5" to "UnrealEd_Layout_v1.6").
+			const FName LayoutName = TEXT("UnrealEd_Layout_v1.6");
 			const TSharedRef<FTabManager::FLayout> DefaultLayout =
 				// We persist the positioning of the level editor and the content browser.
 				// The asset editors currently do not get saved.
@@ -333,8 +574,11 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 			const bool bPrimaryAreaMustHaveOpenedTabsToBeValid = true;
 			const EOutputCanBeNullptr OutputCanBeNullptr = EOutputCanBeNullptr::IfNoOpenTabValid;
 			TArray<FString> RemovedOlderLayoutVersions;
-			const TSharedRef<FTabManager::FLayout> LoadedLayout = FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni,
-				DefaultLayout, OutputCanBeNullptr, RemovedOlderLayoutVersions);
+
+			const TSharedRef<FTabManager::FLayout> LoadedLayout = bIsReCreatingDefaultLayoutAsFallback
+				? DefaultLayout
+				: FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni, DefaultLayout, OutputCanBeNullptr, RemovedOlderLayoutVersions);
+
 
 			// If older fields of the layout name (i.e., lower versions than "UnrealEd_Layout_v1.4") were found
 			if (RemovedOlderLayoutVersions.Num() > 0)
@@ -342,7 +586,7 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 				// FMessageDialog - Notify the user that the layout version was updated and the current layout uses a deprecated one
 				const FText WarningText = FText::Format(LOCTEXT("MainFrameModuleVersionErrorBody", "The expected Unreal Editor layout version is \"{0}\", while only version \"{1}\" was found. I.e., the current layout was created with a previous version of Unreal that is deprecated and no longer compatible.\n\nUnreal will continue with the default layout for its current version, the deprecated one has been removed.\n\nYou can create and save your custom layouts with \"Window\"->\"Save Layout\"->\"Save Layout As...\"."),
 					FText::FromString(LayoutName.ToString()), FText::FromString(RemovedOlderLayoutVersions[0]));
-				UE_LOG(LogMainFrame, Warning, TEXT("%s"), *WarningText.ToString());
+				UE_LOGF(LogMainFrame, Warning, "%ls", *WarningText.ToString());
 				// If user is trying to load a specific layout with "Load", also warn them with a message dialog
 				if (bIsBeingRecreated)
 				{
@@ -356,6 +600,75 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 		
 			MainFrameContent = FGlobalTabmanager::Get()->RestoreFrom(LoadedLayout, RootWindow, WindowConfig.bEmbedTitleAreaContent, OutputCanBeNullptr);
 			// MainFrameContent will only be nullptr if its main area contains invalid tabs (probably some layout bug). If so, reset layout to avoid potential crashes
+
+
+			/**
+			 * Workaround a compatibility issue that was introduced in the version 1.5
+			 * The engine is supposed to be able to reset the layout for that type of accidental issue but that mechanism has been dysfunctional since 2021 and was fixed in 5.8
+			 * This fix will be here for an engine a release to help auto fix corrupt config that were created during the window were the issue existed to avoid the crash in the previous release of the engine caused by this issue.
+			 */
+			{
+				static bool bDidPathIssueInPreviousVersion = false;
+				if (!bDidPathIssueInPreviousVersion)
+				{
+					bDidPathIssueInPreviousVersion = true;
+					RemovedOlderLayoutVersions.Reset();
+
+					const FName ProblematicLayoutName = TEXT("UnrealEd_Layout_v1.5");
+					const TSharedRef<FTabManager::FLayout> Layout =
+						// We persist the positioning of the level editor and the content browser.
+						// The asset editors currently do not get saved.
+						FTabManager::NewLayout(ProblematicLayoutName)
+						->AddArea
+						(
+							// level editor window
+							FTabManager::NewPrimaryArea()
+							->Split
+							(
+								FTabManager::NewStack()
+								->SetSizeCoefficient(2.0f)
+								->AddTab("LevelEditor", ETabState::OpenedTab)
+								->AddTab("DockedToolkit", ETabState::ClosedTab)
+							)
+						)
+						->AddArea
+						(
+							// toolkits window
+							FTabManager::NewArea(WindowSize)
+							->SetOrientation(Orient_Vertical)
+							->Split
+							(
+								FTabManager::NewStack()
+								->SetSizeCoefficient(1.0f)
+								->AddTab("StandaloneToolkit", ETabState::ClosedTab)
+							)
+						)
+						->AddArea
+						(
+							// settings window
+							FTabManager::NewArea(WindowSize)
+							->Split
+							(
+								FTabManager::NewStack()
+								->SetSizeCoefficient(1.0f)
+								->AddTab("EditorSettings", ETabState::ClosedTab)
+								->AddTab("ProjectSettings", ETabState::ClosedTab)
+								->AddTab("PluginsEditor", ETabState::ClosedTab)
+							)
+						);
+
+
+					const TSharedRef<FTabManager::FLayout> LayoutToFix = FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni, Layout, OutputCanBeNullptr, RemovedOlderLayoutVersions);
+
+					const TSharedPtr<FTabManager::FArea> PrimaryArea = LayoutToFix->GetPrimaryArea().Pin();
+					if (PrimaryArea && PrimaryArea->WindowPlacement != FTabManager::FArea::EWindowPlacementInternal::Placement_NoWindow)
+					{
+						PrimaryArea->WindowPlacement = FTabManager::FArea::EWindowPlacementInternal::Placement_NoWindow;
+						FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, LayoutToFix);
+					}
+				}
+			} 
+
 			if (!MainFrameContent.IsValid())
 			{
 				// This code will recurse to load the default layout. If that also fail we will get into an infinite loop
@@ -368,15 +681,8 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 				FGlobalTabmanager::Get()->CloseAllAreas();
 				FSlateApplication::Get().CloseAllWindowsImmediately();
 
-				// Remove and reload file
-				GConfig->UnloadFile(GEditorLayoutIni); // We must re-read it to avoid the Editor to use a previously cached name and description
-				const FString FaultyEditorLayoutPath = GEditorLayoutIni + TEXT("_faulty.ini");
-				FPlatformFileManager::Get().GetPlatformFile().MoveFile(*FaultyEditorLayoutPath, *GEditorLayoutIni);
-				GConfig->LoadFile(GEditorLayoutIni);
 				// Warn user/developer
-				const FString WarningMessage = FString::Format(TEXT("UnrealEd layout could not be loaded from the config file {0}, reseting this config file to the default one."), { *GEditorLayoutIni });
-				UE_LOG(LogMainFrame, Warning, TEXT("%s"), *WarningMessage);
-				ensureMsgf(false, TEXT("%s Some additional testing of that layout file should be done. Saved as %s."), *WarningMessage, *FaultyEditorLayoutPath);
+				UE_LOGF(LogMainFrame, Warning, "UnrealEd layout could not be loaded from the config files, we will use the default provided by the code");
 				// Reload default main frame
 				CreateDefaultMainFrame(bStartImmersive, bStartPIE);
 				return;
@@ -629,6 +935,17 @@ void FMainFrameModule::SetApplicationTitleOverride(const FText& NewOverriddenApp
 /* IModuleInterface implementation
  *****************************************************************************/
 
+void FMainFrameModule::ShowProjectBrowser(bool bAllowProjectOpening, bool bAllowProjectCreate)
+{
+	if (ShowProjectBrowserOverride.IsBound())
+	{
+		ShowProjectBrowserOverride.Execute(bAllowProjectOpening, bAllowProjectCreate);
+		return;
+	}
+
+	FMainFrameActionCallbacks::NewProject(bAllowProjectOpening, bAllowProjectCreate);
+}
+
 void FMainFrameModule::StartupModule( )
 {
 	bDelayedShowMainFrame = false;
@@ -637,6 +954,7 @@ void FMainFrameModule::StartupModule( )
 	MRUFavoritesList = NULL;
 
 	ProjectDialogProvider.Register();
+	HomeScreenProvider.Register();
 
 	ensureMsgf(!IsRunningGame(), TEXT("The MainFrame module should only be loaded when running the editor.  Code that extends the editor, adds menu items, etc... should not run when running in -game mode or in a non-WITH_EDITOR build"));
 	MainFrameHandler = MakeShareable(new FMainFrameHandler);
@@ -664,11 +982,11 @@ void FMainFrameModule::StartupModule( )
 	if (UE::Editor::HomeScreen::IsHomeScreenEnabled())
 	{
 		FGlobalTabmanager::Get()->RegisterTabSpawner(
-			"HomeScreen", FOnSpawnTab::CreateStatic(&FMainFrameModule::SpawnHomeScreenWindow))
+			"HomeScreen", FOnSpawnTab::CreateRaw(this, &FMainFrameModule::SpawnHomeScreenWindow))
 			.SetAutoGenerateMenuEntry(false)
 			.SetMenuType(ETabSpawnerMenuType::Hidden)
 			.SetDisplayName(FText::GetEmpty());
-    	}
+    }
 
 	ModuleCompileStartTime = 0.0f;
 
@@ -709,15 +1027,13 @@ void FMainFrameModule::ShutdownModule( )
 	}
 
 	// Clean up static object/widget used for the HomeScreen Tab
-	WebObject.Reset();
-	WebBrowserWindow.Reset();
-	WebBrowser.Reset();
 	HomeScreenTabManager.Reset();
 
 	// Unregister HomeScreen tab on shutdown
 	FGlobalTabmanager::Get()->UnregisterTabSpawner(TEXT("HomeScreen"));
 
 	ProjectDialogProvider.UnRegister();
+	HomeScreenProvider.UnRegister();
 }
 
 
@@ -783,7 +1099,7 @@ void FMainFrameModule::HandleLevelEditorModuleCompileFinished(const FString& Log
 	// Track stats
 	{
 		const float ModuleCompileDuration = (float)(FPlatformTime::Seconds() - ModuleCompileStartTime);
-		UE_LOG(LogMainFrame, Log, TEXT("MainFrame: Module compiling took %.3f seconds"), ModuleCompileDuration);
+		UE_LOGF(LogMainFrame, Log, "MainFrame: Module compiling took %.3f seconds", ModuleCompileDuration);
 
 		if( FEngineAnalytics::IsAvailable() )
 		{
@@ -922,6 +1238,8 @@ TSharedRef<SDockTab> FMainFrameModule::SpawnHomeScreenWindow(const FSpawnTabArgs
 {
 	TSharedRef<SDockTab> HomeScreenTab = SNew(SDockTab)
 		.TabRole(ETabRole::MajorTab)
+		// Assign a display name that will be used when switching tabs with the ctrl + tab feature to remove this tab from the list
+		.Label(IMainFrameModule::GetHomeScreenTabLabel())
 		.IconColor(FStyleColors::White.GetSpecifiedColor())
 		.ContentPadding(FMargin(0));
 
@@ -930,91 +1248,48 @@ TSharedRef<SDockTab> FMainFrameModule::SpawnHomeScreenWindow(const FSpawnTabArgs
 	HomeScreenTabManager->SetAllowWindowMenuBar(true);
 	FToolMenuContext EmptyContext;
 	FMainFrameModule::Get().MakeMainMenu(HomeScreenTabManager, "HomeScreen.MainMenu", EmptyContext);
-	HomeScreenTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateStatic([] (TSharedRef<SDockTab>) { HomeScreenTabManager.Reset(); }));
+	HomeScreenTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([this] (TSharedRef<SDockTab>) { HomeScreenTabManager.Reset(); }));
 
 	HomeScreenTab->SetTabIcon(FAppStyle::Get().GetBrush("HomeScreen.Home"));
 
+	TArray<IHomeScreenProvider*> HomeScreenProviders = IModularFeatures::Get().GetModularFeatureImplementations<IHomeScreenProvider>(IHomeScreenProvider::GetModularFeatureName());		
+	IHomeScreenProvider* ActiveProvider = nullptr;
+	for (IHomeScreenProvider* Provider : HomeScreenProviders)
+	{
+		if (Provider && Provider->IsRequestingHomeScreenPageControl())
+		{
+			if (!ActiveProvider || Provider->GetHomeScreenPriority() > ActiveProvider->GetHomeScreenPriority())
+			{
+				ActiveProvider = Provider;
+			}
+		}
+	}
+
+	TSharedPtr<SWidget> HomeScreenWidget;
+	if (ActiveProvider)
+	{
+		HomeScreenWidget = CreateHomeScreenWidget(HomeScreenTab, ActiveProvider->GetHomeScreenWidgetSettings());
+	}
+	else
+	{
+		HomeScreenWidget = CreateHomeScreenWidget(HomeScreenTab);
+	}
+
 	// This will create the necessary object and widgets needed for the HomeScreen and return a newly created one or NullWidget if something went wrong
-	HomeScreenTab->SetContent(FMainFrameModule::CreateHomeScreenWidget(HomeScreenTab));
+	HomeScreenTab->SetContent(HomeScreenWidget.ToSharedRef());
 
 	return HomeScreenTab;
 }
 
-TSharedRef<SWidget> FMainFrameModule::CreateHomeScreenWidget(const TSharedPtr<SDockTab>& InParentDockTab)
+TSharedRef<SWidget> FMainFrameModule::CreateHomeScreenWidget(const TSharedPtr<SDockTab>& InParentDockTab, FHomeScreenWidgetSettings InSettings)
 {
-	if (!WebObject.IsValid())
-	{
-		WebObject = TStrongObjectPtr(NewObject<UHomeScreenWeb>());
-	}
-
-	if (!WebBrowserWindow.IsValid())
-	{
-		IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
-		if (!IWebBrowserModule::IsAvailable() || !WebBrowserModule.IsWebModuleAvailable())
-		{
-			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("WebBrowserModuleNotAvailable", "Failed to load the plugin. Please enable Web WebBrowserWindow in the plugin manager to use the Web Panels."));
-			return SNullWidget::NullWidget;
-		}
-
-		IWebBrowserSingleton* WebBrowserSingleton = WebBrowserModule.GetSingleton();
-
-		FCreateBrowserWindowSettings WindowSettings;
-		WindowSettings.InitialURL = TEXT("https://editor.unrealengine.com/en-US/recent-projects");
-		WindowSettings.bUseTransparency = true;
-		WindowSettings.BrowserFrameRate = 60;
-
-		WebBrowserWindow = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
-		if (!WebBrowserWindow.IsValid())
-		{
-			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("WebBrowserWindowCreationIssue", "Failed to create the web browser window."));
-			return SNullWidget::NullWidget;
-		}
-		
-		if (InParentDockTab)
-		{
-			WebBrowserWindow->SetParentDockTab(InParentDockTab);
-		}
-		WebBrowserSingleton->SetDevToolsShortcutEnabled(true);
-		WebBrowserWindow->OnCreateWindow().BindLambda([](const TWeakPtr<IWebBrowserWindow>& InNewBrowserWindowWeak, const TWeakPtr<IWebBrowserPopupFeatures>& PopupFeatures)
-		{
-			if (const TSharedPtr<IWebBrowserWindow> NewBrowserWindow = InNewBrowserWindowWeak.Pin())
-			{
-				// Initialize a dialog
-				auto DialogMainWindow = SNew(SWindow)
-					.Title(FText::FromString(TEXT("Chrome Debugging Tools")))
-					.ClientSize(FVector2D(700, 700))
-					.SupportsMaximize(true)
-					.SupportsMinimize(true)
-					[
-						SNew(SVerticalBox)
-
-						+ SVerticalBox::Slot()
-						.HAlign(HAlign_Fill)
-						.VAlign(VAlign_Fill)
-						[
-							SNew(SWebBrowser, NewBrowserWindow.ToSharedRef())
-						]
-					];
-				FSlateApplication::Get().AddWindow(DialogMainWindow);
-				return true;
-			}
-			return false;
-		});
-	}
-
-	if (!WebBrowser.IsValid())
-	{
-		SAssignNew(WebBrowser, SWebBrowser, WebBrowserWindow)
-		.ShowControls(false)
-		.SupportsTransparency(true)
-		.ShowAddressBar(false);
-
-		constexpr bool bIsPermanent = true;
-		WebBrowser->BindUObject(TEXT("uebridge"), WebObject.Get(), bIsPermanent);
-		WebBrowserWindow->Reload();
-	}
-
-	return SNew(SHomeScreen, WebBrowser, TWeakObjectPtr(WebObject.Get()));
+	return SNew(SHomeScreen)
+		.SectionLinks(InSettings.SectionLinks)
+		.ResourceCommunityEntries(InSettings.ResourcesEntries)
+		.AlwaysShowRecentList(InSettings.bAlwaysShowRecentList)
+		.RecentProjectList(InSettings.RecentProjectListWidget)
+		.UnrealLogoBrush(InSettings.UnrealLogoBrush)
+		.OnGetStartupSetting(InSettings.OnGetStartupSetting);
 }
 
 void FMainFrameModule::HandleCodeAccessorOpenFileFailed(const FString& Filename)
@@ -1022,6 +1297,39 @@ void FMainFrameModule::HandleCodeAccessorOpenFileFailed(const FString& Filename)
 	auto* Info = new FNotificationInfo(FText::Format(LOCTEXT("FileNotFound", "Could not find code file, {0}"), FText::FromString(Filename)));
 	Info->ExpireDuration = 3.0f;
 	FSlateNotificationManager::Get().QueueNotification(Info);
+}
+
+void FMainFrameModule::DestroyRegularAndNonRootWindows(TArray<TSharedRef<SWindow>> InWindowsToDestroy) const
+{
+	// If the root window was destroyed skip this
+	if (IsWindowInitialized())
+	{
+		// Get the root window
+		TSharedRef<SWindow> RootWindow = GetParentWindow().ToSharedRef();
+		
+		// ::RequestDestroyWindow will remove the window from the TArray so we
+		// should iterate over it backwards to make sure that the WindowIndex is still correct.
+		for (int32 WindowIndex = InWindowsToDestroy.Num() -1; WindowIndex >= 0; --WindowIndex)
+		{
+			// Skip the root window
+			if (InWindowsToDestroy[WindowIndex] == RootWindow)
+			{
+				continue;
+			}
+
+			// If it is not a regular window skip it since it may be a pop-up window containing a progress bar for example
+			const bool bIsRegularWindow = InWindowsToDestroy[WindowIndex]->IsRegularWindow();
+			if (!bIsRegularWindow)
+			{
+				continue;
+			}
+
+			InWindowsToDestroy[WindowIndex]->RequestDestroyWindow();
+		}
+		
+		// Destroy the windows immediately from the WindowDestroyQueue
+		FSlateApplication::Get().DestroyWindowsImmediately();
+	}
 }
 
 void FMainFrameModule::RegisterHomeScreenFileMenu()

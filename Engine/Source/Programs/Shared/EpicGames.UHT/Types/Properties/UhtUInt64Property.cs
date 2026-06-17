@@ -22,6 +22,12 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override string CppTypeText => "uint64";
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FUInt64PropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::UInt64";
+
 		/// <summary>
 		/// Construct a new property
 		/// </summary>
@@ -30,18 +36,22 @@ namespace EpicGames.UHT.Types
 		{
 		}
 
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtUInt64Property(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
 		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FUInt64PropertyParams");
 		}
 
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
 		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FUInt64PropertyParams", "UECodeGen_Private::EPropertyGenFlags::UInt64");
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
-			return builder;
+			base.Write(writer);
 		}
 
 		/// <inheritdoc/>

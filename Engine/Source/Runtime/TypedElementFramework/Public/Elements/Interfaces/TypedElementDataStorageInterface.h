@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/ContainersFwd.h"
 #include "DataStorage/CommonTypes.h"
+#include "DataStorage/Scope/EditorDataScopeTypes.h"
 #include "DataStorage/Handles.h"
 #include "DataStorage/MapKey.h"
 #include "DataStorage/Queries/Description.h"
@@ -56,12 +57,118 @@ struct FHierarchyRegistrationParams
 {
 	FName Name;
 
-	// Optional column that is added to a row when the parent changes (useful for change detection).
-	// This behaves similar to the sync tags and is removed at the end of the frame
+	// Optionally add a column to any row participating in the hierarchy if its parent changes (useful for change detection).
+	// This behaves similar to the sync tags and is removed at the end of the frame.
+	// For the Relations backend this maps to bEnableSubjectChangedColumn on the underlying relation type.
+	bool bEnableParentChangedColumn = false;
+
+	UE_DEPRECATED(5.8, "Providing an explicit column has been deprecated, use the bool argument + ICoreProvider::GetParentChangedColumn()")
 	const UScriptStruct* ParentChangedColumn = nullptr;
+
+	/** Selects which storage backend implements this hierarchy. */
+	enum class EBackend : uint8
+	{
+		/** Column-on-row storage (FTedsHierarchyRegistrar). Existing behavior. */
+		Legacy,
+		/** Relation-row storage with interval encoding for O(1) descendant queries. */
+		Relations
+	};
+	EBackend Backend = EBackend::Legacy;
 };
-	
-class ICoreProvider : public IModularFeature
+
+/**
+ * Configuration for a role (Subject or Object) in a relation type.
+ */
+struct FTedsRelationRoleTraits
+{
+	/**
+	 * Whether only one entity can hold this role per relation.
+	 * For hierarchies: Object (parent) is typically exclusive (one parent per child).
+	 */
+	bool bExclusive = false;
+
+	/**
+	 * Policy for what happens when the entity in this role is destroyed.
+	 */
+	enum class EDestructionPolicy : uint8
+	{
+		/** Just remove the relation row, leave other participant unchanged */
+		CleanUp,
+		/** Destroy the entity in the other role (e.g., destroy child when parent is deleted) */
+		Cascade,
+		/** Leave the other participant without relation (orphan it) */
+		Orphan
+	};
+	EDestructionPolicy DestructionPolicy = EDestructionPolicy::CleanUp;
+};
+
+/** Controls how hierarchical queries (IsDescendantOf, etc.) are implemented for a relation type. */
+enum class EHierarchyMode : uint8
+{
+	/** Not a hierarchy. Hierarchical APIs are not available. */
+	Disabled,
+	/** IsDescendantOf walks the parent chain. Always correct, O(depth). */
+	WalkOnly,
+	/** IsDescendantOf uses interval encoding for O(1) checks. Falls back to walk when intervals
+	 *  are stale; intervals are automatically refreshed at frame end. Recommended for dynamic hierarchies. */
+	IntervalEncoded,
+};
+
+/**
+ * Configuration for registering a new relation type.
+ * Relation types define how two rows can be connected.
+ */
+struct FTedsRelationTraits
+{
+	/** Configuration for the Subject role (the "from" / "child" side) */
+	FTedsRelationRoleTraits Subject;
+
+	/** Configuration for the Object role (the "to" / "parent" side) */
+	FTedsRelationRoleTraits Object;
+
+	/** Selects how hierarchical descendant queries are implemented for this relation type. */
+	EHierarchyMode HierarchyMode = EHierarchyMode::Disabled;
+
+	/**
+	 * Initial gap between interval values for new nodes.
+	 * Larger gaps allow more insertions before rebalancing is needed.
+	 * Only used when HierarchyMode is IntervalEncoded.
+	 */
+	int64 IntervalGap = 1000;
+};
+
+/**
+ * Parameters for registering a relation type.
+ */
+struct FRelationRegistrationParams
+{
+	/** Unique name for this relation type */
+	FName Name;
+
+	/** Relation type configuration */
+	FTedsRelationTraits Traits;
+
+	/**
+	 * When true, a tag column is stamped on the Subject row whenever a relation of this type
+	 * is created or destroyed with that row as Subject. The column is removed at FrameEnd.
+	 * Retrieve the column type via ICoreProvider::GetRelationSubjectChangedColumn.
+	 * Use with FObserver::OnAdd or a FProcessor Where().All(col) for change detection.
+	 */
+	bool bEnableSubjectChangedColumn = false;
+
+	/**
+	 * When true, a tag column is stamped on the Object row whenever a relation of this type
+	 * is created or destroyed with that row as Object. The column is removed at FrameEnd.
+	 * Retrieve the column type via ICoreProvider::GetRelationObjectChangedColumn.
+	 */
+	bool bEnableObjectChangedColumn = false;
+};
+
+class ICoreProvider : public 
+	Queries::ITableInfo<
+	Queries::ITableManagement<
+	Queries::IDynamicColumnInfo<
+	IModularFeature>>>
 {
 public:
 	/**
@@ -82,36 +189,6 @@ public:
 	
 	template<typename FactoryT>
 	FactoryT* FindFactory();
-
-	/**
-	 * @section Table management
-	 * 
-	 * @description
-	 * Tables are automatically created by taking an existing table and adding/removing columns. For
-	 * performance its however better to create a table before adding objects to the table. This
-	 * doesn't prevent those objects from having columns added/removed at a later time.
-	 * To make debugging and profiling easier it's also recommended to give tables a name.
-	 */
-
-	/** Creates a new table for with the provided columns. Optionally a name can be given which is useful for retrieval later. */
-	virtual TableHandle RegisterTable(TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name) = 0;
-	template<TColumnType... Columns>
-	TableHandle RegisterTable(const FName& Name);
-	/** 
-	 * Copies the column information from the provided table and creates a new table for with the provided columns. Optionally a 
-	 * name can be given which is useful for retrieval later.
-	 */
-	virtual TableHandle RegisterTable(TableHandle SourceTable,
-		TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name) = 0;
-	template<TColumnType... Columns>
-	TableHandle RegisterTable(TableHandle SourceTable, const FName& Name);
-
-	/** Returns a previously created table with the provided name or TypedElementInvalidTableHandle if not found. */
-	virtual TableHandle FindTable(const FName& Name) = 0;
-	
-	/**
-	 * @section Row management
-	 */
 
 	/** 
 	 * Reserves a row to be assigned to a table at a later point. If the row is no longer needed before it's been assigned
@@ -139,16 +216,14 @@ public:
 	 * Adds a new row to the provided table. Callers are expected to use the callback to
 	 * initialize the row if needed.
 	 */
-	virtual RowHandle AddRow(TableHandle Table,
-		RowCreationCallbackRef OnCreated) = 0;
+	virtual RowHandle AddRow(TableHandle Table, RowCreationCallbackRef OnCreated) = 0;
 	/** Adds a new row to the provided table using a previously reserved row. */
 	virtual bool AddRow(RowHandle ReservedRow, TableHandle Table) = 0;
 	/**
 	 * Adds a new row to the provided table using a previously reserved row. Callers are expected to use the callback to
 	 * initialize the row if needed.
 	 */
-	virtual bool AddRow(RowHandle ReservedRow, TableHandle Table,
-		RowCreationCallbackRef OnCreated) = 0;
+	virtual bool AddRow(RowHandle ReservedRow, TableHandle Table, RowCreationCallbackRef OnCreated) = 0;
 
 	/**
 	 * Add multiple rows at once. For each new row the OnCreated callback is called. Callers are expected to use the callback to
@@ -160,8 +235,7 @@ public:
 	 * initialize the row if needed. This version uses a set of previously reserved rows. Any row that can't be used will be 
 	 * released.
 	 */
-	virtual bool BatchAddRow(TableHandle Table, TConstArrayView<RowHandle> ReservedHandles,
-		RowCreationCallbackRef OnCreated) = 0;
+	virtual bool BatchAddRow(TableHandle Table, TConstArrayView<RowHandle> ReservedHandles, RowCreationCallbackRef OnCreated) = 0;
 
 	/** Removes a previously reserved or added row. If the row handle is invalid or already removed, nothing happens */
 	virtual void RemoveRow(RowHandle Row) = 0;
@@ -191,18 +265,18 @@ public:
 
 	enum class EFilterOptions : uint8
 	{
-		/** Include rows that have the columns required for the filter function and the filter function returns true. */
-		Inclusive,
-		/** Exclude rows that have the columns required for the filter function and the filter function returns true. */
-		Exclusive
+		/** Only include rows in the result that have the required columns and pass the filter function */
+		Default = 0,
+		/** Invert the filter to return rows that did not pass the filter function */
+		InvertFilter = 1 << 0,
 	};
 
 	/** Filters the provided rows using the query filter and stores the results in the provided list. */
 	virtual void FilterRowsBy(
-		FRowHandleArray& Result, FRowHandleArrayView Input, EFilterOptions Options, Queries::TQueryFunction<bool>& Filter) = 0;
+		FRowHandleArray& Result, FRowHandleArrayView Input, EFilterOptions Options, Queries::TConstQueryFunction<bool>& Filter) const = 0;
 	/** Filters the provided rows using the query filter and stores the results in the provided list. */
 	template<typename FilterFunction>
-	void FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView Input, EFilterOptions Options, FilterFunction&& Filter);
+	void FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView Input, EFilterOptions Options, FilterFunction&& Filter) const;
 
 	/**
 	 * @section Column management
@@ -332,6 +406,8 @@ public:
 	virtual bool HasColumns(RowHandle Row, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes) const = 0;
 	template<TColumnType... ColumnTypes>
 	bool HasColumns(RowHandle Row) const;
+	template<Queries::TColumnDescType... ColumnTypes>
+	bool HasColumns(RowHandle Row, const ColumnTypes&... Columns) const;
 
 	/** 
 	 * Lists the columns on a row. This includes data and tag columns.
@@ -350,13 +426,6 @@ public:
 
 	/** Determines if the columns in the row match the query conditions. */
 	virtual bool MatchesColumns(RowHandle Row, const Queries::FConditions& Conditions) const = 0;
-
-	/**
-	 * Finds the type information for a dynamic column.
-	 * If the dynamic column has not been generated, then return nullptr
-	 * The TemplateType may be a typed derived from either FColumn or FTag, anything else will return nullptr
-	 */
-	virtual const UScriptStruct* FindDynamicColumn(const FDynamicColumnDescription& Description) const = 0;
 
 	/**
 	 * Generates a new dynamic column from a Template.  A dynamic column is uniquely identified using the given template and an Identifier
@@ -381,7 +450,7 @@ public:
 	
 	virtual UE::Editor::DataStorage::FHierarchyHandle RegisterHierarchy(const UE::Editor::DataStorage::FHierarchyRegistrationParams& Params) = 0;
 	virtual UE::Editor::DataStorage::FHierarchyHandle FindHierarchyByName(const FName& Name) const = 0;
-	virtual bool IsValidHierachyHandle(FHierarchyHandle) const = 0;
+	virtual bool IsValidHierarchyHandle(FHierarchyHandle) const = 0;
 
 	// Gets the tag type indicating the row is a child in this hierarchy and thus has a parent
 	virtual const UScriptStruct* GetChildTagType(FHierarchyHandle InHierarchyHandle) const = 0;
@@ -391,6 +460,15 @@ public:
 	// and is used internally.  It is the caller's responsibility to provide at least Read access
 	// to this column type in query requirements in order to use the HierarchyAccessInterface on the row
 	virtual const UScriptStruct* GetHierarchyDataColumnType(FHierarchyHandle InHierarchyHandle) const = 0;
+
+	// Gets the column type that is added to a row for a frame when the parent changes (if specified in RegisterHierarchy)
+	virtual const UScriptStruct* GetParentChangedColumnType(FHierarchyHandle InHierarchyHandle) const = 0;
+	
+	// Try to resolve every row that has an Unresolved Parent for the given hierarchy (@see SetUnresolvedParent)
+	// Unresolved hierarchies are evaluated by a processor every frame to see if the parent is known, but this function can be manually called
+	// to immediately try to resolve all rows for a particular hierarchy
+	virtual void ResolveHierarchy(FHierarchyHandle InHierarchyHandle) = 0;
+
 	// List all the currently known hierarchies by name
 	virtual void ListHierarchyNames(TFunctionRef<void(const FName& HierarchyName)> Callback) const = 0;
 
@@ -424,18 +502,265 @@ public:
 	
 	virtual bool HasChildren(FHierarchyHandle InHierarchyHandle, RowHandle Row) const = 0;
 
+	using FHierarchyIterationCallback = TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)>;
+	
+	enum class ETraversalOrder : uint8
+	{
+		/** Specifies that a pre-order traversal should be performed. In a pre-order traversal, rows are visited before their children. */
+		PreOrder,
+		/** Specifies that a post-order traversal should be performed. In a post-order traversal, rows are visited after their children. */
+		PostOrder,
+	};
+
 	// Iterates depth first from the passed in Row, calling the VisitFn on each row
 	// The Row passed in will have VisitFn called on it
 	virtual void WalkDepthFirst(
 		FHierarchyHandle InHierarchyHandle,
 		RowHandle Row,
-		TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)> VisitFn) const = 0;
+		FHierarchyIterationCallback VisitFn,
+		ETraversalOrder TraversalOrder = ETraversalOrder::PreOrder) const = 0;
 	
+	/**
+	 * Iterates the immediate children of the given row without descending further
+	 *  down the hierarchy.
+	 * 
+	 * @param InHierarchyHandle Hierarchy to use
+	 * @param Row Parent row (not included in iteration)
+	 * @param VisitFn Iteration function that is expected to return true if iteration should continue
+	 *  or false if it should be stopped early.
+	 * @return true if iteration completed (including if there were no children) without any VisitFn call returning
+	 *  false. Returns false if VisitFn stopped iteration early or there was an error.
+	 */
+	virtual bool IterateChildren(
+		FHierarchyHandle InHierarchyHandle,
+		RowHandle Row,
+		TFunctionRef<bool(const ICoreProvider& Context, RowHandle Child)> VisitFn) const
+	{
+		return false;
+	}
+
 	/**
 	 * Outputs the registered query callbacks to the given output device for debugging purposes.
 	 */
 	virtual void DebugPrintQueryCallbacks(FOutputDevice& Output) = 0;
-	
+
+	// Relations Interface
+	// ===================
+	// Relations provide a way to connect two rows together. Unlike the hierarchy system which stores
+	// parent-child data on participating rows, relations are stored as separate rows containing
+	// Subject (from) and Object (to) handles. This allows:
+	// - Zero archetype changes on participating entity rows
+	// - Unlimited participation in different relation types
+	// - Per-relation metadata (timestamps, weights, etc.)
+	// - O(1) hierarchical queries via interval encoding
+
+	/**
+	 * @section Relation Type Management
+	 */
+
+	/**
+	 * Registers a new relation type with the given configuration.
+	 * Returns InvalidRelationTypeHandle if registration fails (e.g., name already exists).
+	 */
+	virtual RelationTypeHandle RegisterRelationType(const FRelationRegistrationParams& Params) = 0;
+
+	/** Finds a previously registered relation type by name. Returns InvalidRelationTypeHandle if not found. */
+	virtual RelationTypeHandle FindRelationType(const FName& Name) const = 0;
+
+	/** Checks if a relation type handle is valid. */
+	virtual bool IsValidRelationType(RelationTypeHandle Type) const = 0;
+
+	/** Gets the traits for a registered relation type. Returns nullptr if handle is invalid. */
+	virtual const FTedsRelationTraits* GetRelationTypeTraits(RelationTypeHandle Type) const = 0;
+
+	/** Lists all registered relation types by calling the callback for each. */
+	virtual void ListRelationTypes(TFunctionRef<void(RelationTypeHandle, const FName&)> Callback) const = 0;
+
+	/**
+	 * Returns the tag column type stamped on Subject rows when a relation of this type changes.
+	 * Only non-null when the relation was registered with bEnableSubjectChangedColumn=true.
+	 * Returns nullptr for an invalid handle or when the column was not enabled.
+	 */
+	virtual const UScriptStruct* GetRelationSubjectChangedColumn(RelationTypeHandle Type) const = 0;
+
+	/**
+	 * Returns the tag column type stamped on Object rows when a relation of this type changes.
+	 * Only non-null when the relation was registered with bEnableObjectChangedColumn=true.
+	 * Returns nullptr for an invalid handle or when the column was not enabled.
+	 */
+	virtual const UScriptStruct* GetRelationObjectChangedColumn(RelationTypeHandle Type) const = 0;
+
+	/**
+	 * @section Relation Instance Management
+	 */
+
+	/**
+	 * Creates a relation between two rows.
+	 * Returns the handle of the newly created relation row, or InvalidRowHandle if creation fails.
+	 *
+	 * For hierarchical relations, this also:
+	 * - Computes and stores depth, root, and interval values
+	 * - Updates indexes for efficient queries
+	 */
+	virtual RowHandle CreateRelation(RelationTypeHandle Type, RowHandle Subject, RowHandle Object) = 0;
+
+	/**
+	 * Creates multiple relations at once (more efficient than individual calls).
+	 * Subjects and Objects arrays must have the same length, or Objects can have length 1
+	 * (in which case all subjects relate to the same object).
+	 *
+	 * @param OutRelationRows Optional output array to receive the created relation row handles.
+	 */
+	virtual void BatchCreateRelations(
+		RelationTypeHandle Type,
+		TConstArrayView<RowHandle> Subjects,
+		TConstArrayView<RowHandle> Objects,
+		TArray<RowHandle>* OutRelationRows = nullptr) = 0;
+
+	/**
+	 * Destroys a specific relation between two rows.
+	 * Returns true if a relation was found and destroyed.
+	 */
+	virtual bool DestroyRelation(RelationTypeHandle Type, RowHandle Subject, RowHandle Object) = 0;
+
+	/**
+	 * Checks if a specific relation exists between two rows.
+	 */
+	virtual bool HasRelation(RelationTypeHandle Type, RowHandle Subject, RowHandle Object) const = 0;
+
+	/** Returns true if Subject has at least one Object in this relation type. */
+	virtual bool HasRelationObject(RelationTypeHandle Type, RowHandle Subject) const = 0;
+
+	/** Returns true if Object has at least one Subject in this relation type. */
+	virtual bool HasRelationSubject(RelationTypeHandle Type, RowHandle Object) const = 0;
+
+	/**
+	 * @section Relation Queries
+	 */
+
+	/**
+	 * Gets all Objects that the given Subject has relations to.
+	 * For a "ChildOf" relation, this returns the parent(s) of the given row.
+	 */
+	virtual void GetRelationObjects(
+		RelationTypeHandle Type,
+		RowHandle Subject,
+		TArray<RowHandle>& OutObjects) const = 0;
+
+	/**
+	 * Gets the single Object for a given Subject. Use this for exclusive-object relations
+	 * (bExclusiveObject=true), where a subject has at most one object.
+	 * Returns InvalidRowHandle if the subject has no object in this relation.
+	 */
+	virtual RowHandle GetRelationObject(RelationTypeHandle Type, RowHandle Subject) const = 0;
+
+	/**
+	 * Gets all Subjects that have relations to the given Object.
+	 * For a "ChildOf" relation, this returns the children of the given row.
+	 */
+	virtual void GetRelationSubjects(
+		RelationTypeHandle Type,
+		RowHandle Object,
+		TArray<RowHandle>& OutSubjects) const = 0;
+
+	/**
+	 * Gets the single Subject for a given Object. Use this for exclusive-subject relations
+	 * (bExclusiveSubject=true), where an object has at most one subject.
+	 * Returns InvalidRowHandle if the object has no subject in this relation.
+	 */
+	virtual RowHandle GetRelationSubject(RelationTypeHandle Type, RowHandle Object) const = 0;
+
+	/**
+	 * @section Hierarchical Relation Queries (requires HierarchyMode != EHierarchyMode::Disabled)
+	 */
+
+	/**
+	 * Checks if Descendant is anywhere below Ancestor in the hierarchy.
+	 * @param bIncludeSelf If true, returns true when Descendant == Ancestor.
+	 */
+	virtual bool IsDescendantOf(
+		RelationTypeHandle Type,
+		RowHandle Descendant,
+		RowHandle Ancestor,
+		bool bIncludeSelf = false) const = 0;
+
+	/**
+	 * Checks if Ancestor is anywhere above Descendant in the hierarchy.
+	 * Equivalent to IsDescendantOf with arguments swapped.
+	 * @param bIncludeSelf If true, returns true when Ancestor == Descendant.
+	 */
+	inline bool IsAncestorOf(
+		RelationTypeHandle Type,
+		RowHandle Ancestor,
+		RowHandle Descendant,
+		bool bIncludeSelf = false) const
+	{
+		return IsDescendantOf(Type, Descendant, Ancestor, bIncludeSelf);
+	}
+
+	/**
+	 * Gets the root of the hierarchy containing this row.
+	 * Returns the row itself if it has no parent (is a root).
+	 */
+	virtual RowHandle GetHierarchyRoot(RelationTypeHandle Type, RowHandle Row) const = 0;
+
+	/**
+	 * Gets the depth of a row in the hierarchy.
+	 * Roots return 0, their direct children return 1, etc.
+	 */
+	virtual int32 GetHierarchyDepth(RelationTypeHandle Type, RowHandle Row) const = 0;
+
+	/** Gets all descendants of a row in the hierarchy. */
+	virtual void GetDescendants(
+		RelationTypeHandle Type,
+		RowHandle Ancestor,
+		TArray<RowHandle>& OutDescendants) const = 0;
+
+	/**
+	 * Gets all ancestors of a row in the hierarchy (parent, grandparent, etc.).
+	 */
+	virtual void GetAncestors(
+		RelationTypeHandle Type,
+		RowHandle Descendant,
+		TArray<RowHandle>& OutAncestors) const = 0;
+
+	/** Callback for TraverseDescendants. Receives the current row, its object, and depth relative to StartRow. */
+	using FRelationTraversalCallback = TFunctionRef<void(RowHandle Current, RowHandle Object, int32 Depth)>;
+
+	/** Traverses descendants of StartRow depth-first, calling Callback for each. */
+	virtual void TraverseDescendants(
+		RelationTypeHandle Type,
+		RowHandle StartRow,
+		FRelationTraversalCallback Callback,
+		ETraversalOrder Order = ETraversalOrder::PreOrder,
+		int32 MaxDepth = TNumericLimits<int32>::Max()) const = 0;
+
+	/**
+	 * @section Callback-Based Relation Enumeration
+	 * Prefer these over the TArray variants when you only need iteration.
+	 */
+
+	/** Calls Callback for each Object related to Subject. */
+	virtual void ForEachRelationObject(RelationTypeHandle Type, RowHandle Subject,
+		TFunctionRef<void(RowHandle Object)> Callback) const = 0;
+
+	/** Calls Callback for each Subject related to Object. */
+	virtual void ForEachRelationSubject(RelationTypeHandle Type, RowHandle Object,
+		TFunctionRef<void(RowHandle Subject)> Callback) const = 0;
+
+	/**
+	 * Walks ancestors (parent, grandparent, ...) calling Callback for each.
+	 * Return false from Callback to stop early.
+	 */
+	virtual void TraverseAncestors(RelationTypeHandle Type, RowHandle Descendant,
+		TFunctionRef<bool(RowHandle Ancestor, int32 Depth)> Callback) const = 0;
+
+	/** Counts descendants by walking the subtree. Not cached. */
+	virtual int32 ComputeDescendantCount(RelationTypeHandle Type, RowHandle Ancestor) const = 0;
+
+	/** Returns true if Object has at least one Subject in this relation type. */
+	virtual bool HasRelationSubjects(RelationTypeHandle Type, RowHandle Object) const = 0;
+
 	/**
 	 * @section Query
 	 * @description
@@ -455,6 +780,11 @@ public:
 	virtual void UnregisterQuery(QueryHandle Query) = 0;
 	/** Returns the description of a previously registered query. If the query no longer exists an empty description will be returned. */
 	virtual const FQueryDescription& GetQueryDescription(QueryHandle Query) const = 0;
+	/**
+	 * Calculates a hash based on the topology revision id of the tables associated with the provided query. If this value changes
+	 * it indicates that one or more tables has new rows added, had rows removed and/or rows have been reordered.
+	 */
+	virtual uint64 CalculateQueryTablesTopologyHash(QueryHandle Query) const = 0;
 	/**
 	 * Tick groups for queries can be given any name and the Data Storage will figure out the order of execution based on found
 	 * dependencies. However keeping processors within the same query group can help promote better performance through parallelization.
@@ -482,15 +812,31 @@ public:
 	 * Directly runs a query. The callback will be called for batches of matching rows. During a single call to RunQuery the callback
 	 * may be called multiple times. If the query handle is invalid or has been deleted nothing happens and the callback won't be called.
 	 */
-	template<Queries::FunctionType Function>
+	virtual FQueryResult RunQuery(QueryHandle Query, ERunQueryFlags Flags, const Queries::TConstQueryFunction<void>& Callback) const = 0;
+	/**
+	 * Directly runs a query. The callback will be called for batches of matching rows. During a single call to RunQuery the callback
+	 * may be called multiple times. If the query handle is invalid or has been deleted nothing happens and the callback won't be called.
+	 */
+	template<FunctionType Function>
 	FQueryResult RunQuery(QueryHandle Query, ERunQueryFlags Flags, Function&& Callback);
 	/**
 	 * Directly runs a query. The callback will be called for batches of matching rows. During a single call to RunQuery the callback
 	 * may be called multiple times. If the query handle is invalid or has been deleted nothing happens and the callback won't be called.
 	 */
-	template<typename ResultType, Queries::FunctionType Function>
+	template<typename ResultType, FunctionType Function>
 	FQueryResult RunQuery(QueryHandle Query, ERunQueryFlags Flags, Queries::TResult<ResultType>& Result, Function&& Callback);
-	
+	/**
+	 * Directly runs a query. The callback will be called for batches of matching rows. During a single call to RunQuery the callback
+	 * may be called multiple times. If the query handle is invalid or has been deleted nothing happens and the callback won't be called.
+	 */
+	template<FunctionType Function>
+	FQueryResult RunQuery(QueryHandle Query, ERunQueryFlags Flags, Function&& Callback) const;
+	/**
+	 * Directly runs a query. The callback will be called for batches of matching rows. During a single call to RunQuery the callback
+	 * may be called multiple times. If the query handle is invalid or has been deleted nothing happens and the callback won't be called.
+	 */
+	template<typename ResultType, FunctionType Function>
+	FQueryResult RunQuery(QueryHandle Query, ERunQueryFlags Flags, Queries::TResult<ResultType>& Result, Function&& Callback) const;
 	/**
 	 * Triggers all queries registered under the activation name to run for one update cycle. The activatable queries will be activated at
 	 * start of the cycle and disabled at the end of the cycle and act like regular queries for that cycle. This includes not running
@@ -584,6 +930,74 @@ public:
 
 
 	/**
+	 * @section Scope
+	 *
+	 * @description
+	 * Context rows form a hierarchy used to propagate contextual data to the tree of components that make up the editor.
+	 * Downstream consumers read scope data by walking up the hierarchy until a matching column is found.
+	 * It is expected that users interface with these rows via the functions provided in this section.
+	 */
+
+	/** Creates a new scope row with a default label. */
+	virtual RowHandle AddScopeRow() = 0;
+	/** Creates a new scope row with the given label. */
+	virtual RowHandle AddScopeRow(FStringView Label) = 0;
+	/** Creates a new scope row with the given label, parented to Parent. */
+	virtual RowHandle AddScopeRow(FStringView Label, RowHandle Parent) = 0;
+	/** Removes a scope row. */
+	virtual void RemoveScopeRow(RowHandle Row) = 0;
+	/** Sets the parent of Child to Parent in the scope hierarchy. */
+	virtual void SetParentScope(RowHandle Child, RowHandle Parent) = 0;
+	/** Returns the parent scope row for the given row in the scope hierarchy. */
+	virtual RowHandle GetParentScope(RowHandle Row) = 0;
+	/**
+	 * Walks up the scope hierarchy from Row, returning the first non-null column data
+	 * pointer for ColumnType. Returns nullptr if not found.
+	 */
+	virtual const void* GetScopeDataRaw(RowHandle Row, const UScriptStruct* ColumnType) = 0;
+	/**
+	 * Walks up the scope hierarchy from Row, returning the version of the first row that
+	 * holds ColumnType data. The version is a per-row counter incremented by any write
+	 * to any column on that row — not a per-column version. Returns an invalid version
+	 * if no row in the hierarchy holds ColumnType.
+	 */
+	virtual Scope::FScopeDataVersion GetScopeDataVersion(RowHandle Row, const UScriptStruct* ColumnType) = 0;
+	/**
+	 * Sets (creates if absent) scope data on a specific row.
+	 * The row's version counter is bumped (shared across all columns on this row).
+	 * Returns the new version.
+	 */
+	virtual Scope::FScopeDataVersion SetScopeData(RowHandle Row, const UScriptStruct* ColumnType,
+		ColumnCreationCallbackRef Initializer, ColumnCopyOrMoveCallback Relocator) = 0;
+	/**
+	 * Removes scope data from a specific row. The row's version counter is bumped.
+	 * Returns true if the column was present and removed.
+	 */
+	virtual bool RemoveScopeData(RowHandle Row, const UScriptStruct* ColumnType) = 0;
+	/**
+	 * Returns all columns visible from a scope row by walking up the hierarchy.
+	 * Closer rows shadow parents.
+	 */
+	virtual TArray<const UScriptStruct*> GetAllVisibleScopeColumns(RowHandle Row) = 0;
+	/** Returns the root scope row. InvalidRowHandle if not yet initialized. */
+	virtual RowHandle GetRootScope() const = 0;
+	/** Returns the hierarchy handle for the editor scope hierarchy. */
+	virtual FHierarchyHandle GetScopeHierarchy() = 0;
+
+	/** Typed hierarchy-walking lookup from a specific row. */
+	template<TColumnType T>
+	const T* GetScopeData(RowHandle Row);
+	/** Typed hierarchy-walking version query from a specific row. */
+	template<TColumnType T>
+	Scope::FScopeDataVersion GetScopeDataVersion(RowHandle Row);
+	/** Template convenience: set scope data on a specific row. */
+	template<TColumnType T>
+	Scope::FScopeDataVersion SetScopeData(RowHandle Row, T&& Data);
+	/** Template convenience: remove scope data from a specific row. */
+	template<TColumnType T>
+	bool RemoveScopeData(RowHandle Row);
+
+	/**
 	 * @section Deprecated
 	 */
 	UE_DEPRECATED(5.6, "Use 'LookUpMappedRow' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions.")
@@ -611,6 +1025,8 @@ public:
 	inline void RemoveRowMapping(const FMapKeyView& Key);
 };
 
+ENUM_CLASS_FLAGS(ICoreProvider::EFilterOptions)
+
 // Implementations
 
 template <typename FactoryT>
@@ -625,23 +1041,10 @@ FactoryT* ICoreProvider::FindFactory()
 	return static_cast<FactoryT*>(FindFactory(FactoryT::StaticClass()));
 }
 
-template<TColumnType... Columns>
-TableHandle ICoreProvider::RegisterTable(const FName& Name)
-{
-	return RegisterTable({ Columns::StaticStruct()... }, Name);
-}
-
-template<TColumnType... Columns>
-TableHandle ICoreProvider::RegisterTable(
-	TableHandle SourceTable, const FName& Name)
-{
-	return RegisterTable(SourceTable, { Columns::StaticStruct()... }, Name);
-}
-
 template<typename FilterFunction>
-void ICoreProvider::FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView Input, EFilterOptions Options, FilterFunction&& Filter)
+void ICoreProvider::FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView Input, EFilterOptions Options, FilterFunction&& Filter) const
 {
-	FilterRowsBy(Result, Input, Options, Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(Filter)));
+	FilterRowsBy(Result, Input, Options, Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(Filter)));
 }
 
 template<TColumnType Column>
@@ -678,13 +1081,7 @@ inline void ICoreProvider::RemoveColumn<FValueTag>(RowHandle Row, const FName& T
 template<TDynamicColumnTemplate DynamicColumnTemplate>
 void ICoreProvider::RemoveColumn(RowHandle Row, const FName& Identifier)
 {
-	const FDynamicColumnDescription Description
-	{
-		.TemplateType = DynamicColumnTemplate::StaticStruct(),
-		.Identifier = Identifier
-	};
-	const UScriptStruct* StructInfo = FindDynamicColumn(Description);
-	RemoveColumn(Row, StructInfo);
+	RemoveColumn(Row, FindDynamicColumnType<DynamicColumnTemplate>(Identifier));
 }
 
 template<TEnumType EnumT>
@@ -829,13 +1226,7 @@ DynamicColumnTemplate* ICoreProvider::GetColumn(RowHandle Row, const FName& Iden
 template <TDynamicColumnTemplate DynamicColumnTemplate>
 const DynamicColumnTemplate* ICoreProvider::GetColumn(RowHandle Row, const FName& Identifier) const
 {
-	const FDynamicColumnDescription Description
-	{
-		.TemplateType = DynamicColumnTemplate::StaticStruct(),
-		.Identifier = Identifier
-	};
-	const UScriptStruct* StructInfo = FindDynamicColumn(Description);
-	if (StructInfo)
+	if (const UScriptStruct* StructInfo = FindDynamicColumnType<DynamicColumnTemplate>(Identifier))
 	{
 		return static_cast<const DynamicColumnTemplate*>(GetColumnData(Row, StructInfo));
 	}
@@ -846,6 +1237,36 @@ template<TColumnType... ColumnType>
 bool ICoreProvider::HasColumns(RowHandle Row) const
 {
 	return HasColumns(Row, TConstArrayView<const UScriptStruct*>({ ColumnType::StaticStruct()... }));
+}
+
+template<Queries::TColumnDescType... ColumnTypes>
+bool ICoreProvider::HasColumns(RowHandle Row, const ColumnTypes&... Columns) const
+{
+	TArray<const UScriptStruct*, TInlineAllocator<sizeof...(ColumnTypes)>> TypeInfo;
+	TypeInfo.Reserve(sizeof...(ColumnTypes));
+
+	auto GetType = [this, &TypeInfo]<Queries::TColumnDescType ColumnType>(const ColumnType& Column) -> bool
+		{
+			const UScriptStruct* BaseColumnType = Column.TypeInfo.Get();
+			const UScriptStruct* Result = Column.Identifier.IsNone()
+				? BaseColumnType
+				: (BaseColumnType ? FindDynamicColumnType(*BaseColumnType, Column.Identifier) : nullptr);
+			if (Result)
+			{
+				TypeInfo.Add(Result);
+				return true;
+			}
+			else
+			{
+				return false;
+			}
+		};
+
+	if (!(GetType(Columns) && ...))
+	{
+		return false;
+	}
+	return HasColumns(Row, TConstArrayView<const UScriptStruct*>(TypeInfo));
 }
 
 template<typename SystemType>
@@ -919,16 +1340,76 @@ void ICoreProvider::ForEachDynamicColumn(TFunctionRef<void(const UScriptStruct& 
 	ForEachDynamicColumn(DynamicColumnTemplateType::StaticStruct(), Callback);
 }
 
-template<Queries::FunctionType Function>
+template<FunctionType Function>
 FQueryResult ICoreProvider::RunQuery(QueryHandle Query, ERunQueryFlags Flags, Function&& Callback)
 {
 	return RunQuery(Query, Flags, Queries::BuildQueryFunction<void>(Forward<Function>(Callback)));
 }
 
-template<typename ResultType, Queries::FunctionType Function>
+template<typename ResultType, FunctionType Function>
 FQueryResult ICoreProvider::RunQuery(QueryHandle Query, ERunQueryFlags Flags, Queries::TResult<ResultType>& Result, Function&& Callback)
 {
 	return RunQuery(Query, Flags, Queries::BuildQueryFunction(Result, Forward<Function>(Callback)));
+}
+
+template<FunctionType Function>
+FQueryResult ICoreProvider::RunQuery(QueryHandle Query, ERunQueryFlags Flags, Function&& Callback) const
+{
+	return RunQuery(Query, Flags, Queries::BuildConstQueryFunction<void>(Forward<Function>(Callback)));
+}
+
+template<typename ResultType, FunctionType Function>
+FQueryResult ICoreProvider::RunQuery(QueryHandle Query, ERunQueryFlags Flags, Queries::TResult<ResultType>& Result, Function&& Callback) const
+{
+	return RunQuery(Query, Flags, Queries::BuildConstQueryFunction(Result, Forward<Function>(Callback)));
+}
+
+// Scope template implementations
+
+template<TColumnType T>
+const T* ICoreProvider::GetScopeData(RowHandle Row)
+{
+	return static_cast<const T*>(GetScopeDataRaw(Row, T::StaticStruct()));
+}
+
+template<TColumnType T>
+Scope::FScopeDataVersion ICoreProvider::GetScopeDataVersion(RowHandle Row)
+{
+	return GetScopeDataVersion(Row, T::StaticStruct());
+}
+
+template<TColumnType T>
+Scope::FScopeDataVersion ICoreProvider::SetScopeData(RowHandle Row, T&& Data)
+{
+	return SetScopeData(Row, T::StaticStruct(),
+		[&Data](void* ColumnData, const UScriptStruct&)
+		{
+			if constexpr (std::is_move_constructible_v<T>)
+			{
+				new(ColumnData) T(MoveTemp(Data));
+			}
+			else
+			{
+				new(ColumnData) T(Data);
+			}
+		},
+		[](const UScriptStruct&, void* Destination, void* Source)
+		{
+			if constexpr (std::is_move_assignable_v<T>)
+			{
+				*static_cast<T*>(Destination) = MoveTemp(*static_cast<T*>(Source));
+			}
+			else
+			{
+				*static_cast<T*>(Destination) = *static_cast<T*>(Source);
+			}
+		});
+}
+
+template<TColumnType T>
+bool ICoreProvider::RemoveScopeData(RowHandle Row)
+{
+	return RemoveScopeData(Row, T::StaticStruct());
 }
 
 } // namespace UE::Editor::DataStorage

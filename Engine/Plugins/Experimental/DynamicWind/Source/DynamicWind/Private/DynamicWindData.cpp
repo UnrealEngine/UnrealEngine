@@ -3,16 +3,22 @@
 #include "DynamicWindData.h"
 #include "DynamicWindSkeletalData.h"
 #include "DynamicWindProvider.h"
+#include "Engine/SkeletalMesh.h"
 #include "RenderingThread.h"
 #include "RenderUtils.h"
+#include "RenderTransform.h"
+#include "Math/MathFwd.h"
 #include "ScenePrivate.h"
 #include "SkeletalRenderPublic.h"
+#include "SkinningSceneExtensionProxy.h"
 #include "SkinningDefinitions.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 
+class FSceneInterface;
+
 bool UDynamicWindData::IsEnabled() const
 {
-	return bEnabled;
+	return true;
 }
 
 const FGuid& UDynamicWindData::GetTransformProviderID() const
@@ -26,7 +32,7 @@ bool UDynamicWindData::UsesSkeletonBatching() const
 	return true;
 }
 
-const uint32 UDynamicWindData::GetUniqueAnimationCount() const
+uint32 UDynamicWindData::GetUniqueAnimationCount() const
 {
 	return DYNAMIC_WIND_DIRECTIONALITY_SLICES;
 }
@@ -54,25 +60,15 @@ uint32 UDynamicWindData::GetSkinningDataOffset(int32 InstanceIndex, const FTrans
 	return DirectionalityIndex * 2u;
 }
 
-FTransformProviderRenderProxy* UDynamicWindData::CreateRenderThreadResources(FSkinningSceneExtensionProxy* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList)
+FTransformProviderRenderProxy* UDynamicWindData::CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy) const
 {
-	FDynamicWindDataRenderProxy* ProviderProxy = new FDynamicWindDataRenderProxy(this, SceneProxy, Scene);
-	ProviderProxy->CreateRenderThreadResources(RHICmdList);
-	return ProviderProxy;
+	return new FDynamicWindDataProxy(this, SceneExtensionProxy);
 }
 
-void UDynamicWindData::DestroyRenderThreadResources(FTransformProviderRenderProxy* ProviderProxy)
+FDynamicWindDataProxy::FDynamicWindDataProxy(const UDynamicWindData* BankData, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy)
+	: SceneExtensionProxy(InSceneExtensionProxy)
 {
-	ProviderProxy->DestroyRenderThreadResources();
-	delete ProviderProxy;
-}
-
-FDynamicWindDataRenderProxy::FDynamicWindDataRenderProxy(UDynamicWindData* BankData, FSkinningSceneExtensionProxy* InSceneProxy, FSceneInterface& InScene)
-: SceneProxy(InSceneProxy)
-, Scene(InScene)
-{
-	UniqueAnimationCount = SceneProxy->GetUniqueAnimationCount();
-	const USkinnedAsset* SkinnedAsset = SceneProxy->GetSkinnedAsset();
+	const USkinnedAsset* SkinnedAsset = SceneExtensionProxy->GetSkinnedAsset();
 	check(SkinnedAsset != nullptr);
 	
 	const USkeletalMesh* SkeletalMesh = CastChecked<USkeletalMesh>(SkinnedAsset);
@@ -81,20 +77,24 @@ FDynamicWindDataRenderProxy::FDynamicWindDataRenderProxy(UDynamicWindData* BankD
 	// GW-TODO: Need a validation method on the base data type to check per-proxy if ref pose fallback is needed.
 }
 
-FDynamicWindDataRenderProxy::~FDynamicWindDataRenderProxy()
+FDynamicWindDataProxy::~FDynamicWindDataProxy()
 {
 }
 
-void FDynamicWindDataRenderProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
+void FDynamicWindDataProxy::CreateRenderThreadResources(FSceneInterface& InScene, FRHICommandListBase& RHICmdList)
 {
+	TransformProvider = FDynamicWindTransformProvider::FindForScene(&InScene);
+	if (TransformProvider)
+	{
+		TransformProvider->RegisterProxy(SceneExtensionProxy, SkeletalData);
+	}
 }
 
-void FDynamicWindDataRenderProxy::DestroyRenderThreadResources()
+void FDynamicWindDataProxy::DestroyRenderThreadResources()
 {
-}
-
-const TConstArrayView<uint64> FDynamicWindDataRenderProxy::GetProviderData(bool& bOutValid) const
-{
-	bOutValid = true;
-	return {};
+	if (TransformProvider)
+	{
+		TransformProvider->UnregisterProxy(SceneExtensionProxy);
+		TransformProvider = nullptr;
+	}
 }

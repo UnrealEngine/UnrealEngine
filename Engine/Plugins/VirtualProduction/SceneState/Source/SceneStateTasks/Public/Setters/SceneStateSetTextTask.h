@@ -22,7 +22,7 @@ struct FSceneStateSetTextTaskInstance : public FSceneStateTaskInstance
 };
 
 /** Sets a text value to the bound property reference */
-USTRUCT(DisplayName="Set Text", Category="Setter")
+USTRUCT(DisplayName="Set Text", Category="Setter", meta=(CoreTask))
 struct FSceneStateSetTextTask : public FSceneStateTask
 {
 	GENERATED_BODY()

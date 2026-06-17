@@ -11,6 +11,21 @@
 namespace PlainProps
 {
 
+int32 FDiffContext::AddDiff(FDiffNode&& Node)
+{
+	int32 Index = Diffs.Add(Node);
+
+	LastSibling = Index;
+
+	return Index;
+}
+
+void FDiffContext::Reset()
+{
+	Diffs.Reset();
+	LastSibling = INDEX_NONE;
+}
+
 inline bool DiffMember(FLeafMemberBinding Member, const void* OwnerA, const void* OwnerB, const FBindContext&, FOptionalMemberId)
 {
 	return !!DiffLeaf(At(OwnerA, Member.Offset), At(OwnerB, Member.Offset), Member.Leaf);
@@ -21,11 +36,36 @@ inline bool DiffMember(FLeafMemberBinding Member, const void* OwnerA, const void
 	const uint8* B = At(OwnerB, Member.Offset);
 	if (DiffLeaf(A, B, Member.Leaf))
 	{
-		Ctx.Out.Add({Member.Leaf.Pack(), Name, {Member.Enum}, A, B});
+		// place breakpoint here
+		Ctx.AddDiff({Member.Leaf.Pack(), Name, {Member.Enum}, A, B, Ctx.LastSibling});
 		return true;
 	}
 	return false;
 }
+
+template<typename ContextType>
+struct TLastSiblingScope
+{
+	TLastSiblingScope(ContextType& InCtx) : Ctx(InCtx)
+	{
+		if constexpr (std::is_same_v<ContextType, FDiffContext>)
+		{
+			OldLastSibling = InCtx.LastSibling;
+			InCtx.LastSibling = INDEX_NONE;
+		}
+	}
+
+	~TLastSiblingScope()
+	{
+		if constexpr (std::is_same_v<ContextType, FDiffContext>)
+		{
+			Ctx.LastSibling = OldLastSibling;
+		}
+	}
+
+	ContextType& Ctx;
+	int32 OldLastSibling;
+};
 
 template<typename ContextType>
 bool DiffMember(FRangeMemberBinding Member, const void* OwnerA, const void* OwnerB, ContextType& Ctx, FOptionalMemberId Name)
@@ -46,7 +86,7 @@ bool DiffMember(FRangeMemberBinding Member, const void* OwnerA, const void* Owne
 		const IItemRangeBinding& ItemBinding = Binding.AsItemBinding();
 		if (InnerKind == EMemberKind::Struct)
 		{
-			bDiff = DiffItemRange(A, B, ItemBinding, Ctx, Member.InnermostSchema.Get().AsStructBindId());
+			bDiff = DiffItemRange(A, B, ItemBinding, Ctx, Member.InnermostId.Get().AsStructBindId());
 		}
 		else if (InnerKind == EMemberKind::Leaf)
 		{
@@ -63,7 +103,8 @@ bool DiffMember(FRangeMemberBinding Member, const void* OwnerA, const void* Owne
 	{
 		if (bDiff)
 		{
-			Ctx.Out.Add({FMemberBindType(Binding.GetSizeType()), Name, {.Range = Binding}, A, B});
+			// place breakpoint here
+			Ctx.AddDiff({FMemberBindType(Binding.GetSizeType()), Name, {.Range = Binding}, A, B, Ctx.LastSibling});
 		}
 	}
 	return bDiff;
@@ -93,7 +134,8 @@ static bool DiffMember(FStructMemberBinding Member, const void* OwnerA, const vo
 	const uint8* B = At(OwnerB, Member.Offset);
 	if (DiffStruct(Member.Id, A, B, Ctx))
 	{
-		Ctx.Out.Add({FMemberBindType(Member.Type), Name, {.Struct = Member.Id}, A, B});
+		// place breakpoint here
+		Ctx.AddDiff({FMemberBindType(Member.Type), Name, {.Struct = Member.Id}, A, B, Ctx.LastSibling});
 		return true;
 	}
 	return false;
@@ -117,25 +159,31 @@ bool DiffMembers(FBindId Id, const void* A, const void* B, ContextType& Ctx)
 	const FStructDeclaration* Declaration;
 	const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(Id, /* out */ Declaration);
 
+	bool bDiff = false;
+
 	FMemberVisitor It(Schema);
 	if (Schema.HasSuper())
 	{
 		if (DiffMembers(It.GrabSuper(), A, B, Ctx))
 		{
-			return true;
+			bDiff = true;
+			if (StopOnFirstDiff(Ctx)) { return true; }
 		}
 	}
+
+	TLastSiblingScope ScopeLastSibling(Ctx);
 
 	for (FMemberId Name : Declaration->GetMemberOrder())
 	{
 		if (DiffMember(/* in-out */It, A, B, Ctx, Name))
 		{
-			return true;
+			bDiff = true;
+			if (StopOnFirstDiff(Ctx)) { return true; }
 		}
 	}
 
 	check(!It.HasMore());
-	return false;
+	return bDiff;
 }
 
 template<typename ContextType>
@@ -359,7 +407,7 @@ static bool DiffLeaf(FLeafView A, FLeafView B)
 
 static bool DiffLeaves(FUnpackedLeafType Leaf, FLeafRangeView A, FLeafRangeView B, uint64& OutIdx)
 {
-	OutIdx = ~0u;
+	OutIdx = ~uint64(0);
 	switch (Leaf.Type)
 	{
 	case ELeafType::Bool:
@@ -389,13 +437,17 @@ static bool DiffLeaves(FUnpackedLeafType Leaf, FLeafRangeView A, FLeafRangeView 
 		check(Leaf.Width == ELeafWidth::B64);
 		return DiffItems(A.AsDoubles(), B.AsDoubles(), OutIdx);
 	case ELeafType::Hex:
-		// PP-TEXT: Implement DiffItems(Hex)
-		check(Leaf.Type != ELeafType::Hex);
-		break;
+		switch (Leaf.Width)
+		{
+		case ELeafWidth::B8:  return DiffItems(A.AsHex8s(),  B.AsHex8s(),  OutIdx);
+		case ELeafWidth::B16: return DiffItems(A.AsHex16s(), B.AsHex16s(), OutIdx);
+		case ELeafWidth::B32: return DiffItems(A.AsHex32s(), B.AsHex32s(), OutIdx);
+		case ELeafWidth::B64: return DiffItems(A.AsHex64s(), B.AsHex64s(), OutIdx);
+		}
 	case ELeafType::Enum:
 		switch (Leaf.Width)
 		{
-		case ELeafWidth::B8:  return DiffItems(A.AsUnderlyingValues<uint8>(), B.AsUnderlyingValues<uint8>(), OutIdx);
+		case ELeafWidth::B8:  return DiffItems(A.AsUnderlyingValues<uint8>(),  B.AsUnderlyingValues<uint8>(),  OutIdx);
 		case ELeafWidth::B16: return DiffItems(A.AsUnderlyingValues<uint16>(), B.AsUnderlyingValues<uint16>(), OutIdx);
 		case ELeafWidth::B32: return DiffItems(A.AsUnderlyingValues<uint32>(), B.AsUnderlyingValues<uint32>(), OutIdx);
 		case ELeafWidth::B64: return DiffItems(A.AsUnderlyingValues<uint64>(), B.AsUnderlyingValues<uint64>(), OutIdx);
@@ -557,6 +609,39 @@ static bool DiffMembers(FStructView A, FStructView B, FReadDiffPath& Out)
 bool DiffStruct(FStructView A, FStructView B, FReadDiffPath& Out)
 {
 	return DiffMembers(A, B, Out);
+}
+
+bool operator==(const FDiffPath& A, const FDiffPath& B)
+{
+	if (A.Num() != B.Num())
+	{
+		return false;
+	}
+	else
+	{
+		for (int32 N = 0; N < A.Num(); ++N)
+		{
+			if (A[N].Name != B[N].Name)
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+uint32 GetTypeHash(const FDiffPath& Path)
+{
+	uint32 Hash = 0;
+
+	for (const FDiffNode& Node : Path)
+	{
+		uint32 NameHash = GetTypeHash(Node.Name);
+		Hash = HashCombineFast(Hash, NameHash);
+	}
+
+	return Hash;
 }
 
 } // namespace PlainProps

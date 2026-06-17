@@ -9,8 +9,9 @@
 #define UE_API COMPOSITE_API
 
 /**
-* Special type of layer for processing the output of previous layers. It does NOT merge an additional input.
-*/
+ * Layer that runs sub-passes on the output of previous layers without merging an additional input.
+ * Useful for inserting transforms or color operations between merged layers.
+ */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Processing"))
 class UCompositeLayerProcessing : public UCompositeLayerBase
 {
@@ -24,16 +25,12 @@ public:
 	UE_API virtual ~UCompositeLayerProcessing();
 
 	/** Getter function to override, returning pass layer proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
-	UE_API virtual bool GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
+	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 #if WITH_EDITOR
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
-
-	/** Sub-passes applied onto the previous layer. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "", meta = (DisallowedClasses = "/Script/Composite.CompositePassDistortion"))
-	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;
 };
 
 #undef UE_API

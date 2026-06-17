@@ -262,7 +262,7 @@ FReply SSequencerTimePanel::Apply()
 
 			for (UMovieScene* ReadOnlyMovieScene : ReadOnlyVisitor.ReadOnlyMovieScenes)
 			{
-				UE_LOG(LogMovieScene, Log, TEXT("The following sequence was read-only but had its tick resolution adjusted automatically. No action is required. %s"), *ReadOnlyMovieScene->GetPathName());
+				UE_LOGF(LogMovieScene, Log, "The following sequence was read-only but had its tick resolution adjusted automatically. No action is required. %ls", *ReadOnlyMovieScene->GetPathName());
 			}
 
 			if (ReadOnlyVisitor.ReadOnlyMovieScenes.Num() > 0)

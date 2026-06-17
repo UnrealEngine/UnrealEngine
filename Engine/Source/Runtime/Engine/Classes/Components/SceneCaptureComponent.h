@@ -32,7 +32,7 @@ struct FSceneCaptureViewInfo : public FSceneViewProjectionData
 
 #if WITH_EDITORONLY_DATA
 /** Editor only structure for gathering memory size */
-struct FSceneCaptureMemorySize : public FThreadSafeRefCountedObject
+struct FSceneCaptureMemorySize : public FRefCountedObject
 {
 	uint64 Size = 0;
 };
@@ -88,6 +88,13 @@ class USceneCaptureComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SceneCapture)
 	uint8 bCaptureOnMovement : 1;
 
+	/** 
+	 * Cancels throttling on the virtual texture system during the scene capture. Use this to make sure that the virtual textures don't look blurry on the scene capture. 
+	 * Please note that this does *not* pre-warm the RVT pages (use a prior scene capture in order to do this and issue the appropriate RVT requests) and has a performance cost. 
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = SceneCapture)
+	uint8 bOverrideVirtualTextureThrottle : 1;
+
 	/** Capture a GPU frame for this scene capture, next time it renders (capture program must be connected). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Transient, DuplicateTransient, SkipSerialization, NonTransactional, AdvancedDisplay, Category = SceneCapture)
 	uint8 bCaptureGpuNextRender : 1;
@@ -112,6 +119,13 @@ class USceneCaptureComponent : public USceneComponent
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = SceneCapture)
 	uint8 bExcludeFromSceneTextureExtents : 1;
+
+	/**
+	 * Whether this capture should use a finite far clipping plane in its projection matrix.  Requires Max View Distance Override and
+	 * perspective projection.  Useful to exclude very distant rendering, such as translucent Sky.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = SceneCapture, meta = (EditCondition = "MaxViewDistanceOverride > 0"))
+	uint8 bFiniteFarPlane : 1;
 
 	/** Whether to persist the rendering state even if bCaptureEveryFrame==false.  This allows velocities for Motion Blur and Temporal AA to be computed. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SceneCapture, meta = (editcondition = "!bCaptureEveryFrame"))
@@ -186,6 +200,9 @@ public:
 	/** Name of the profiling event. */
 	UPROPERTY(EditAnywhere, interp, Category = SceneCapture)
 	FString ProfilingEventName;
+
+	/** Skylight color multiplier, used by reflection captures (not exposed as a UPROPERTY for now) */
+	FLinearColor SkylightScale;
 
 	ENGINE_API virtual void BeginDestroy() override;
 

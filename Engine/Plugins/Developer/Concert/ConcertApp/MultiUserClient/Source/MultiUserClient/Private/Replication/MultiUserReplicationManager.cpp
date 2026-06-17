@@ -156,13 +156,13 @@ namespace UE::MultiUserClient::Replication
 
 	void FMultiUserReplicationManager::OnClientStreamServerStateChanged(const FGuid EndpointId) const
 	{
-		UE_LOG(LogConcert, Verbose, TEXT("Client %s stream changed"), *EndpointId.ToString());
+		UE_LOGF(LogConcert, Verbose, "Client %ls stream changed", *EndpointId.ToString());
 		OnStreamServerStateChangedDelegate.Broadcast(EndpointId);
 	}
 
 	void FMultiUserReplicationManager::OnClientAuthorityServerStateChanged(const FGuid EndpointId) const
 	{
-		UE_LOG(LogConcert, Verbose, TEXT("Client %s authority changed"), *EndpointId.ToString());
+		UE_LOGF(LogConcert, Verbose, "Client %ls authority changed", *EndpointId.ToString());
 		OnAuthorityServerStateChangedDelegate.Broadcast(EndpointId);
 	}
 

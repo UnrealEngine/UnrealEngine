@@ -47,7 +47,7 @@ public:
 				ElectraConfig.EnabledAnalyticsEvents.Add(EnabledEvent, true);
 			}
 		}
-		UE_LOG(LogElectraPlayer, Verbose, TEXT("Found %d enabled ElectraPlayer analytic events."), ElectraConfig.EnabledAnalyticsEvents.Num());
+		UE_LOGF(LogElectraPlayer, Verbose, "Found %d enabled ElectraPlayer analytic events.", ElectraConfig.EnabledAnalyticsEvents.Num());
 
 		// Core
 		Electra::Startup(ElectraConfig);
@@ -67,7 +67,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogElectraPlayer, Warning, TEXT("Shutting down with active player instances. This could lead to problems."));
+				UE_LOGF(LogElectraPlayer, Warning, "Shutting down with active player instances. This could lead to problems.");
 
 				// At least unbind all the application notification handlers.
 				Electra::Shutdown();

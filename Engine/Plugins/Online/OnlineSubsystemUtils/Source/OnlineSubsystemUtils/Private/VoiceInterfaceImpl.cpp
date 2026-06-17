@@ -38,7 +38,7 @@ bool FOnlineVoiceImpl::Init()
 	}
 	if (!GConfig->GetFloat(TEXT("OnlineSubsystem"),TEXT("VoiceNotificationDelta"), VoiceNotificationDelta, GEngineIni))
 	{
-		VoiceNotificationDelta = 0.2;
+		VoiceNotificationDelta = 0.2f;
 		UE_LOG_ONLINE_VOICE(Warning, TEXT("Missing VoiceNotificationDelta key in OnlineSubsystem of DefaultEngine.ini"));
 	}
 
@@ -194,13 +194,14 @@ bool FOnlineVoiceImpl::RegisterLocalTalker(uint32 LocalUserNum)
 				if (Return == ONLINE_SUCCESS)
 				{
 					Talker.bIsRegistered = true;
-					if (0)
+					#if (0)
 					{	
 						// If enabled, voice capture is continuous and "push to talk" merely sends packets
 						// Kick off the processing mode
 						Return = VoiceEngine->StartLocalVoiceProcessing(LocalUserNum);
 						UE_LOG_ONLINE_VOICE(Log, TEXT("StartLocalProcessing(%d) returned 0x%08X"), LocalUserNum, Return);
 					}
+					#endif
 				}
 			}
 			else

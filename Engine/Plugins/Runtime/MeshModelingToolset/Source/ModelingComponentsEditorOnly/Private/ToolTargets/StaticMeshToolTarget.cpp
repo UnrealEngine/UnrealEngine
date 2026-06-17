@@ -31,7 +31,7 @@ namespace StaticMeshToolTargetLocals
 		Info.ExpireDuration = 5.0f;
 		FSlateNotificationManager::Get().AddNotification(Info);
 
-		UE_LOG(LogTemp, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogTemp, Warning, "%ls", *Message);
 	}
 }
 
@@ -219,7 +219,7 @@ bool UStaticMeshReadOnlyToolTarget::CommitMaterialSetUpdate(UStaticMesh* StaticM
 
 	if (StaticMeshIn->GetPathName().StartsWith(TEXT("/Engine/")))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("CANNOT MODIFY BUILT-IN ENGINE ASSET %s"), *StaticMeshIn->GetPathName());
+		UE_LOGF(LogTemp, Warning, "CANNOT MODIFY BUILT-IN ENGINE ASSET %ls", *StaticMeshIn->GetPathName());
 		return false;
 	}
 
@@ -307,14 +307,13 @@ TArray<int32> UStaticMeshReadOnlyToolTarget::MapSectionToMaterialID(const UStati
 
 const FMeshDescription* UStaticMeshReadOnlyToolTarget::GetMeshDescriptionWithScaleApplied(const UStaticMesh* StaticMesh, int32 UseLOD, FMeshDescriptionCache& CachedMeshDescriptions, const FGetMeshDescriptionOptions& Options)
 {
-	static FMeshDescription EmptyMeshDescription;
-	static bool bFirst = true;
-	if (bFirst)
+	// Note: Static init is thread-safe, as long as it's done entirely in this assignment; do not change the EmptyMeshDescription object after.
+	static const FMeshDescription EmptyMeshDescription = []
 	{
-		FStaticMeshAttributes Attributes(EmptyMeshDescription);
-		Attributes.Register();
-		bFirst = false;
-	}
+		FMeshDescription MD;
+		FStaticMeshAttributes(MD).Register();
+		return MD;
+	}();
 
 	if (!StaticMesh)
 	{
@@ -408,7 +407,7 @@ void UStaticMeshToolTarget::CommitMeshDescription(UStaticMesh* StaticMeshIn, con
 
 	if ( ! ensure(EditingLODIn != EMeshLODIdentifier::Default && EditingLODIn != EMeshLODIdentifier::MaxQuality) )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("UStaticMeshToolTarget::CommitMeshDescription: invalid Target LOD, must specify explicit LOD"));
+		UE_LOGF(LogGeometry, Warning, "UStaticMeshToolTarget::CommitMeshDescription: invalid Target LOD, must specify explicit LOD");
 		return;
 	}
 	if (StaticMeshIn->GetPathName().StartsWith(TEXT("/Engine/")))

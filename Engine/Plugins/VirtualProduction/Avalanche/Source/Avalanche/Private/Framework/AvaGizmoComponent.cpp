@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Framework/AvaGizmoComponent.h"
 
@@ -31,7 +31,7 @@ UAvaGizmoComponent::UAvaGizmoComponent()
 	}
 	else
 	{
-		UE_LOG(LogAva, Warning, TEXT("DefaultMaterial could not be loaded from path: '%s'"), DefaultMaterialPath);
+		UE_LOGF(LogAva, Warning, "DefaultMaterial could not be loaded from path: '%ls'", DefaultMaterialPath);
 	}
 }
 
@@ -137,6 +137,7 @@ void UAvaGizmoComponent::ApplyGizmoValues()
 				InComponent->bVisibleInReflectionCaptures = false;
 				InComponent->bVisibleInRealTimeSkyCaptures = false;
 				InComponent->bVisibleInRayTracing = false;
+				InComponent->bVisibleInReflections = false;
 				InComponent->SetVisibleInRayTracing(false);
 				InComponent->SetVisibleInSceneCaptureOnly(false);
 				
@@ -232,6 +233,7 @@ void UAvaGizmoComponent::RestoreComponentValues()
 				Component->bVisibleInReflectionCaptures = StoredComponentValues->bVisibleInReflectionCaptures;
 				Component->bVisibleInRealTimeSkyCaptures = StoredComponentValues->bVisibleInRealTimeSkyCaptures;
 				Component->bVisibleInRayTracing = StoredComponentValues->bVisibleInRayTracing;
+				Component->bVisibleInReflections = StoredComponentValues->bVisibleInReflections;
 
 				Component->SetAffectDistanceFieldLighting(StoredComponentValues->bAffectDistanceFieldLighting);
 				Component->SetAffectDynamicIndirectLighting(StoredComponentValues->bAffectDynamicIndirectLighting);
@@ -258,7 +260,7 @@ void UAvaGizmoComponent::RestoreComponentValues()
 
 				if (ActualNumMaterials != ExpectedNumMaterials)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("Material count mismatch when restoring component '%s' - got %i, expected %i"),
+					UE_LOGF(LogTemp, Warning, "Material count mismatch when restoring component '%ls' - got %i, expected %i",
 						*Component->GetName(),
 						ActualNumMaterials,
 						ExpectedNumMaterials);
@@ -327,36 +329,25 @@ void UAvaGizmoComponent::SetMaterial(UMaterialInterface* InMaterial)
 	if (Material != InMaterial)
 	{
 		Material = InMaterial;
-		if (Material)
-		{
-			ApplyToEachPrimitiveComponent(
+		ApplyToEachPrimitiveComponent(
 			[Material = Material](UPrimitiveComponent* InComponent)
+			{
+				for (int32 MaterialIdx = 0; MaterialIdx < InComponent->GetNumMaterials(); ++MaterialIdx)
 				{
-					for (int32 MaterialIdx = 0; MaterialIdx < InComponent->GetNumMaterials(); ++MaterialIdx)
-					{
-						InComponent->SetMaterial(MaterialIdx, Material);
-					}
-				});
-		}
+					InComponent->SetMaterial(MaterialIdx, Material);
+				}
+			});
 	}
 }
 
 void UAvaGizmoComponent::SetMaterialToDefault()
 {
-	static constexpr const TCHAR* MaterialPath = TEXT("Material'/Engine/EngineMaterials/DefaultMaterial.DefaultMaterial'");
-	if (UMaterialInterface* FoundMaterial = LoadObject<UMaterialInterface>(GetTransientPackage(), MaterialPath))
-	{
-		SetMaterial(FoundMaterial);
-	}
+	SetMaterial(nullptr);
 }
 
 void UAvaGizmoComponent::SetMaterialToSeeThrough()
 {
-	static constexpr const TCHAR* MaterialPath = TEXT("Material'/Avalanche/M_SeeThrough.M_SeeThrough'");
-	if (UMaterialInterface* FoundMaterial = LoadObject<UMaterialInterface>(GetTransientPackage(), MaterialPath))
-	{
-		SetMaterial(FoundMaterial);
-	}
+	SetMaterial(nullptr);
 }
 
 bool UAvaGizmoComponent::CastsShadow() const
@@ -543,6 +534,7 @@ void UAvaGizmoComponent::StoreComponentValues()
 					StoredComponentValues.bVisibleInReflectionCaptures = InComponent->bVisibleInReflectionCaptures;
 					StoredComponentValues.bVisibleInRealTimeSkyCaptures = InComponent->bVisibleInRealTimeSkyCaptures;
 					StoredComponentValues.bVisibleInRayTracing = InComponent->bVisibleInRayTracing;
+					StoredComponentValues.bVisibleInReflections = InComponent->bVisibleInReflections;
 
 					StoredComponentValues.bAffectDistanceFieldLighting = InComponent->bAffectDistanceFieldLighting;
 					StoredComponentValues.bAffectDynamicIndirectLighting = InComponent->bAffectDynamicIndirectLighting;
@@ -577,7 +569,7 @@ void UAvaGizmoComponent::StoreComponentValues()
 
 			if (!bWasOneOrMorePrimitiveComponents)
 			{
-				UE_LOG(LogAva, Warning, TEXT("Actor '%s' doesn't contain any components applicable to UAvaGizmoComponent"), *Owner->GetName());
+				UE_LOGF(LogAva, Warning, "Actor '%ls' doesn't contain any components applicable to UAvaGizmoComponent", *Owner->GetName());
 			}
 		}
 	}

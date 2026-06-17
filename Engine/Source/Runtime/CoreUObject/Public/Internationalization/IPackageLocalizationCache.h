@@ -8,7 +8,7 @@
 class IPackageLocalizationCache
 {
 public:
-	virtual ~IPackageLocalizationCache() {}
+	virtual ~IPackageLocalizationCache() = default;
 
 	/**
 	 * Invalidate any cached state for the given root source path, and add it to the queue of things to process when ConditionalUpdateCache is called.

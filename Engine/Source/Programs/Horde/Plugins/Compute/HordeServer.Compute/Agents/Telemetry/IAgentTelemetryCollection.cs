@@ -27,5 +27,5 @@ namespace HordeServer.Agents.Telemetry
 	/// <summary>
 	/// New telemetry data
 	/// </summary>
-	public record class NewAgentTelemetry(float UserCpuPct, float IdleCpuPct, float SystemCpuPct, int FreeRamMb, int UsedRamMb, int TotalRamMb, long FreeDiskMb, long TotalDiskMb);
+	public record class NewAgentTelemetry(float UserCpuPct, float IdleCpuPct, float SystemCpuPct, int FreeRamMb, int UsedRamMb, int TotalRamMb, long WorkingFreeDiskMb, long WorkingTotalDiskMb, long SystemFreeDiskMb, long SystemTotalDiskMb);
 }

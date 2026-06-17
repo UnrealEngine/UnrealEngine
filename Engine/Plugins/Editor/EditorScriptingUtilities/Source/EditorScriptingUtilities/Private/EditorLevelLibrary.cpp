@@ -215,7 +215,7 @@ void UEditorLevelLibrary::ReplaceSelectedActors(const FString& InAssetPath)
 
 	if (InAssetPath.IsEmpty())
 	{
-		UE_LOG(LogEditorScripting, Error, TEXT("ReplaceSelectedActors: Asset path is empty."));
+		UE_LOGF(LogEditorScripting, Error, "ReplaceSelectedActors: Asset path is empty.");
 		return;
 	}
 
@@ -223,7 +223,7 @@ void UEditorLevelLibrary::ReplaceSelectedActors(const FString& InAssetPath)
 	FAssetData AssetData = EditorScriptingUtils::FindAssetDataFromAnyPath(InAssetPath, OutFailureReason);
 	if (!AssetData.IsValid())
 	{
-		UE_LOG(LogEditorScripting, Error, TEXT("ReplaceSelectedActors: Asset path not found: %s. %s"), *InAssetPath, *OutFailureReason);
+		UE_LOGF(LogEditorScripting, Error, "ReplaceSelectedActors: Asset path not found: %ls. %ls", *InAssetPath, *OutFailureReason);
 		return;
 	}
 

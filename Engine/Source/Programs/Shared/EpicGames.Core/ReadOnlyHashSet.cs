@@ -33,7 +33,7 @@ namespace EpicGames.Core
 		/// <param name="elements">Elements for the hash set</param>
 		public ReadOnlyHashSet(IEnumerable<T> elements)
 		{
-			_inner = new HashSet<T>(elements);
+			_inner = [.. elements];
 		}
 
 		/// <summary>

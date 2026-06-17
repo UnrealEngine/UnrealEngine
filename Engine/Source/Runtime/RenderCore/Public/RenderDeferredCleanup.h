@@ -10,7 +10,7 @@
 class FDeferredCleanupInterface
 {
 public:
-	virtual ~FDeferredCleanupInterface() {}
+	virtual ~FDeferredCleanupInterface() = default;
 };
 
 /**

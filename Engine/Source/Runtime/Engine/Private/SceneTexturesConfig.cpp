@@ -130,7 +130,7 @@ static EPixelFormat GetSceneColorFormat(bool bRequiresAlphaChannel)
 	{
 		UE_CALL_ONCE([]()
 			{
-				UE_LOG(LogSceneTextures, Display, TEXT("Enforcing FloatRGBA scene color format due to alpha channel requirement."));
+				UE_LOGF(LogSceneTextures, Display, "Enforcing FloatRGBA scene color format due to alpha channel requirement.");
 			}
 		);
 		Format = PF_FloatRGBA;

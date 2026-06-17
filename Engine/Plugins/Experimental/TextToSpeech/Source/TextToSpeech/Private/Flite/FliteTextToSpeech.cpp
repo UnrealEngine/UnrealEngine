@@ -37,7 +37,7 @@ void FFliteTextToSpeech::Speak(const FString& InStringToSpeak)
 		{
 			StopSpeaking();
 		}
-		UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("Starting to synthesize text: %s"), *InStringToSpeak);
+		UE_LOGF(LogTextToSpeech, VeryVerbose, "Starting to synthesize text: %ls", *InStringToSpeak);
 		FliteAdapter->StartSynthesizeSpeechData_GameThread(InStringToSpeak);
 		TTSSubmixListener->StartPlayback_GameThread();
 	}
@@ -58,7 +58,7 @@ void FFliteTextToSpeech::StopSpeaking()
 	check(IsInGameThread());
 	if (IsActive())
 	{
-		UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("Stopping speech synthesis."));
+		UE_LOGF(LogTextToSpeech, VeryVerbose, "Stopping speech synthesis.");
 		FliteAdapter->StopSynthesizeSpeechData_GameThread();
 		if (IsSpeaking())
 		{
@@ -131,7 +131,7 @@ void FFliteTextToSpeech::Unmute()
 void FFliteTextToSpeech::OnActivated()
 {
 	check(IsInGameThread());
-	UE_LOG(LogTextToSpeech, Verbose, TEXT("Activating speech synthesis"));
+	UE_LOGF(LogTextToSpeech, Verbose, "Activating speech synthesis");
 	FliteSpeechStreaming::OnSynthesizedSpeechChunk.BindRaw(this, &FFliteTextToSpeech::OnSynthesizedSpeechChunk_AnyThread);
 	if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
 	{
@@ -155,7 +155,7 @@ void FFliteTextToSpeech::OnActivated()
 void FFliteTextToSpeech::OnDeactivated()
 {
 	check(IsInGameThread());
-	UE_LOG(LogTextToSpeech, Verbose, TEXT("Deactivating text to speech."));
+	UE_LOGF(LogTextToSpeech, Verbose, "Deactivating text to speech.");
 	if (IsSpeaking())
 	{
 		StopSpeaking();

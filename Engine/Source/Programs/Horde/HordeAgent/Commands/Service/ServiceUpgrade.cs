@@ -107,21 +107,67 @@ namespace HordeAgent.Commands.Service
 			return Task.FromResult(0);
 		}
 
-		static void UpgradeFilesInPlace(ILogger logger, HashSet<string> targetFiles, List<Tuple<string, string>> renameFiles)
+		private static readonly int[] s_retryDelaysMs = { 500, 1000, 2000, 3000, 5000 };
+
+		private static void UpgradeFilesInPlace(ILogger logger, HashSet<string> targetFiles, List<Tuple<string, string>> moveFiles)
 		{
 			// Remove all the target files
 			foreach (string targetFile in targetFiles)
 			{
-				logger.LogDebug("Deleting {File}", targetFile);
-				File.SetAttributes(targetFile, FileAttributes.Normal);
-				File.Delete(targetFile);
+				DeleteFileWithRetry(logger, targetFile, s_retryDelaysMs);
 			}
 
-			// Rename all the new files into place
-			foreach (Tuple<string, string> pair in renameFiles)
+			// Move all the new files into place
+			foreach (Tuple<string, string> pair in moveFiles)
 			{
-				logger.LogDebug("Renaming {SourceFile} to {TargetFile}", pair.Item1, pair.Item2);
-				File.Move(pair.Item1, pair.Item2, true);
+				MoveFileWithRetry(logger, pair.Item1, pair.Item2, s_retryDelaysMs);
+			}
+		}
+
+		internal static void DeleteFileWithRetry(ILogger logger, string filePath, int[] retryDelaysMs)
+		{
+			for (int attempt = 0; attempt <= retryDelaysMs.Length; attempt++)
+			{
+				try
+				{
+					if (!File.Exists(filePath))
+					{
+						return;
+					}
+					logger.LogDebug("Deleting {File} (attempt {Attempt})", filePath, attempt + 1);
+					FileUtils.ForceDeleteFile(filePath);
+					return;
+				}
+				catch (Exception ex) when (attempt < retryDelaysMs.Length)
+				{
+					logger.LogWarning(ex, "Failed to delete {File}, retrying in {Delay} ms... ({Attempt}/{Max})",
+						filePath, retryDelaysMs[attempt], attempt + 1, retryDelaysMs.Length + 1);
+					Thread.Sleep(retryDelaysMs[attempt]);
+				}
+			}
+		}
+
+		internal static void MoveFileWithRetry(ILogger logger, string sourceFile, string targetFile, int[] retryDelaysMs)
+		{
+			for (int attempt = 0; attempt <= retryDelaysMs.Length; attempt++)
+			{
+				try
+				{
+					// Idempotent check: if source is gone and target exists, move was already done
+					if (!File.Exists(sourceFile) && File.Exists(targetFile))
+					{
+						return;
+					}
+					logger.LogDebug("Moving {SourceFile} to {TargetFile} (attempt {Attempt})", sourceFile, targetFile, attempt + 1);
+					FileUtils.ForceMoveFile(sourceFile, targetFile);
+					return;
+				}
+				catch (Exception ex) when (attempt < retryDelaysMs.Length)
+				{
+					logger.LogWarning(ex, "Failed to move {SourceFile} to {TargetFile}, retrying in {Delay} ms... ({Attempt}/{Max})",
+						sourceFile, targetFile, retryDelaysMs[attempt], attempt + 1, retryDelaysMs.Length + 1);
+					Thread.Sleep(retryDelaysMs[attempt]);
+				}
 			}
 		}
 
@@ -157,8 +203,12 @@ namespace HordeAgent.Commands.Service
 			{
 				logger.LogInformation("Stopping service...");
 				service.Stop();
+				service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
 			}
 			otherProcess.WaitForExit();
+
+			// Additional buffer for Windows to release all file handles (antivirus, indexers, etc.)
+			Thread.Sleep(5000);
 
 			UpgradeFilesInPlace(logger, targetFiles, renameFiles);
 

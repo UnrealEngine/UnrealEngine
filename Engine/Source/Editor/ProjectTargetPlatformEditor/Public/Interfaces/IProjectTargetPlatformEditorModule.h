@@ -65,5 +65,5 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~IProjectTargetPlatformEditorModule() { }
+	virtual ~IProjectTargetPlatformEditorModule() = default;
 };

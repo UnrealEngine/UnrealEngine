@@ -3,7 +3,7 @@
 #include "MuT/ASTOpImageBlankLayout.h"
 
 #include "Containers/Map.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "MuT/ASTOpConditional.h"
@@ -33,7 +33,7 @@ namespace UE::Mutable::Private
 
 	bool ASTOpImageBlankLayout::IsEqual(const ASTOp& InOther) const
 	{
-		if (InOther.GetOpType()==GetOpType())
+		if (InOther.GetOpType() == GetOpType())
 		{
 			const ASTOpImageBlankLayout* Other = static_cast<const ASTOpImageBlankLayout*>(&InOther);
 			return Layout == Other->Layout &&
@@ -42,19 +42,21 @@ namespace UE::Mutable::Private
 				GenerateMipmaps == Other->GenerateMipmaps &&
 				MipmapCount == Other->MipmapCount;
 		}
+		
 		return false;
 	}
 
 
-	uint64 ASTOpImageBlankLayout::Hash() const
+	uint32 ASTOpImageBlankLayout::Hash() const
 	{
-		uint64 Result = std::hash<EOpType>()(GetOpType());
-		hash_combine(Result, Layout.child().get());
-		hash_combine(Result, BlockSize[0]);
-		hash_combine(Result, BlockSize[1]);
-		hash_combine(Result, Format);
-		hash_combine(Result, GenerateMipmaps);
-		hash_combine(Result, MipmapCount);
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Layout));
+		Result = HashCombineFast(Result, GetTypeHash(BlockSize));
+		Result = HashCombineFast(Result, GetTypeHash(Format));
+		Result = HashCombineFast(Result, GetTypeHash(GenerateMipmaps));
+		Result = HashCombineFast(Result, GetTypeHash(MipmapCount));
+
 		return Result;
 	}
 
@@ -80,14 +82,14 @@ namespace UE::Mutable::Private
 	void ASTOpImageBlankLayout::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageBlankLayoutArgs Args;
+			FOperation::ImageBlankLayoutArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Layout)
 			{
-				Args.Layout = Layout->linkedAddress;
+				Args.Layout = Layout->LinkedAddress;
 			}
 
 			Args.BlockSize[0] = BlockSize[0];
@@ -96,8 +98,9 @@ namespace UE::Mutable::Private
 			Args.GenerateMipmaps = GenerateMipmaps;
 			Args.MipmapCount = MipmapCount;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
@@ -159,12 +162,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageBlankLayout::IsImagePlainConstant(FVector4f& OutColour) const
+	bool ASTOpImageBlankLayout::IsImagePlainConstant(FVector4f& OutColor) const
 	{
-		OutColour[0] = 0;
-		OutColour[1] = 0;
-		OutColour[2] = 0;
-		OutColour[3] = 0;
+		OutColor[0] = 0;
+		OutColor[1] = 0;
+		OutColor[2] = 0;
+		OutColor[3] = 0;
 		return true;
 	}
 

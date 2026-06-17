@@ -37,6 +37,8 @@
 #include "SimpleMeshDrawCommandPass.h"
 #include "UnrealEngine.h"
 #include "DepthCopy.h"
+#include "PSOPrecacheSettings.h"
+#include "VelocityRendering.h"
 
 static TAutoConsoleVariable<int32> CVarParallelPrePass(
 	TEXT("r.ParallelPrePass"),
@@ -68,24 +70,6 @@ static TAutoConsoleVariable<int32> CVarStencilForLODDither(
 	TEXT("If disabled, LOD dithering will be done through clip() instructions in the prepass and base pass, which disables EarlyZ.\n")
 	TEXT("Forces a full prepass when enabled."),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
-
-static TAutoConsoleVariable<int32> CVarPSOPrecacheDitheredLODFadingOutMaskPass(
-	TEXT("r.PSOPrecache.DitheredLODFadingOutMaskPass"),
-	0,
-	TEXT("Precache PSOs for DitheredLODFadingOutMaskPass.\n") \
-	TEXT(" 0: No PSOs are compiled for this pass (default).\n") \
-	TEXT(" 1: PSOs are compiled for all primitives which render to depth pass.\n"),
-	ECVF_ReadOnly
-);
-
-static TAutoConsoleVariable<int32> CVarPSOPrecacheProjectedShadows(
-	TEXT("r.PSOPrecache.ProjectedShadows"),
-	1,
-	TEXT("Also Precache PSOs with for projected shadows.")  \
-	TEXT(" 0: No PSOs are compiled for this pass.\n") \
-	TEXT(" 1: PSOs are compiled for all primitives which render to depth pass (default).\n"),
-	ECVF_ReadOnly
-);
 
 extern bool IsHMDHiddenAreaMaskActive();
 
@@ -236,6 +220,20 @@ TOptional<uint32> GetOptionalDitheringFlag(
 	const FMeshBatch& RESTRICT Mesh,
 	int32 StaticMeshId)
 {
+#if UE_ENABLE_DEBUG_DRAWING
+	// Check cached value from GetDynamicMeshElements first for debug view mode.
+	if (Mesh.CachedLODDither != FMeshBatch::EDitherState::None)
+	{
+		if (Mesh.CachedLODDither == FMeshBatch::EDitherState::FadeOut)
+		{
+			return STENCIL_SANDBOX_MASK;
+		}
+		else if (Mesh.CachedLODDither == FMeshBatch::EDitherState::FadeIn)
+		{
+			return 0;
+		}
+	}
+#endif
 	if (SceneView && StaticMeshId >= 0 && Mesh.bDitheredLODTransition)
 	{
 		checkSlow(SceneView->bIsViewInfo);
@@ -525,7 +523,6 @@ extern const TCHAR* GetDepthPassReason(bool bDitheredLODTransitionsUseStencil, E
 void FDeferredShadingSceneRenderer::RenderPrePass(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> InViews, FRDGTextureRef SceneDepthTexture, FInstanceCullingManager& InstanceCullingManager, FRDGTextureRef* FirstStageDepthBuffer)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, Prepass, "PrePass %s %s", GetDepthDrawingModeString(DepthPass.EarlyZPassMode), GetDepthPassReason(DepthPass.bDitheredLODTransitionsUseStencil, ShaderPlatform));
-	RDG_GPU_STAT_SCOPE(GraphBuilder, Prepass);
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderPrePass);
 
 	SCOPED_NAMED_EVENT(FDeferredShadingSceneRenderer_RenderPrePass, FColor::Emerald);
@@ -691,7 +688,6 @@ void FMobileSceneRenderer::RenderPrePass(FRHICommandList& RHICmdList, const FVie
 
 		SCOPED_NAMED_EVENT(FMobileSceneRenderer_RenderPrePass, FColor::Emerald);
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, Prepass, "MobileRenderPrePass");
-		SCOPED_GPU_STAT(RHICmdList, Prepass);
 
 		SCOPE_CYCLE_COUNTER(STAT_DepthDrawTime);
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RenderPrePass);
@@ -817,7 +813,8 @@ bool FDepthPassMeshProcessor::Process(
 				const FMaterial & Material,
 				FMaterialShadingModelField ShadingModels,
 				bool bUsesDeferredShading,
-				TOptional<uint32> DitheringFlag);
+				TOptional<uint32> DitheringFlag,
+				bool bKeepStencilDither);
 
 			// *Don't* get shading models from MaterialResource since it's for a default material
 			FMaterialShadingModelField ShadingModels = MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ERHIFeatureLevel::ES3_1).GetShadingModels();
@@ -828,7 +825,8 @@ bool FDepthPassMeshProcessor::Process(
 				MaterialResource,
 				ShadingModels,
 				bUsesDeferredShading,
-				DitheringFlag);
+				DitheringFlag,
+				true);
 		}
 		else if (DitheringFlag.IsSet())
 		{
@@ -918,7 +916,9 @@ void FDepthPassMeshProcessor::CollectPSOInitializersInternal(
 		PSOInitializers);
 
 	// Also cache with project shadow depth stencil state (see FProjectedShadowInfo::SetupMeshDrawCommandsForProjectionStenciling)
-	if (CVarPSOPrecacheProjectedShadows.GetValueOnAnyThread() > 0)
+	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(SceneTexturesConfig.FeatureLevel);
+	bool bUseVirtualShadowMaps = UseVirtualShadowMaps(ShaderPlatform, SceneTexturesConfig.FeatureLevel);
+	if (UPSOPrecacheSettingsManager::GetSettings().bDepthProjectedShadowsState && !bUseVirtualShadowMaps)
 	{
 		// Set stencil to one.
 		DrawRenderState.SetDepthStencilState(
@@ -1110,6 +1110,12 @@ void FDepthPassMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch,
 
 void FDepthPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& SceneTexturesConfig, const FMaterial& Material, const FPSOPrecacheVertexFactoryData& VertexFactoryData, const FPSOPrecacheParams& PreCacheParams, TArray<FPSOPrecacheData>& PSOInitializers)
 {		
+	if (FeatureLevel == ERHIFeatureLevel::ES3_1 && EarlyZPassMode == DDM_None)
+	{
+		// Do not cache MDC and do not pre-cache PSOs for a depth pass if it's never going to be used on mobile platforms
+		return;
+	}
+
 	// Are we currently collecting PSO's for the default material
 	if (PreCacheParams.bDefaultMaterial)
 	{
@@ -1118,7 +1124,7 @@ void FDepthPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig&
 	}
 
 	// PSO precaching enabled for DitheredLODFadingOutMaskPass
-	if (MeshPassType == EMeshPass::DitheredLODFadingOutMaskPass && CVarPSOPrecacheDitheredLODFadingOutMaskPass.GetValueOnAnyThread() == 0)
+	if (MeshPassType == EMeshPass::DitheredLODFadingOutMaskPass && !UPSOPrecacheSettingsManager::GetSettings().bDitheredLODFadingOutMask)
 	{
 		return;
 	}

@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "RayTracingInstance.h"
+#include "RHIDefinitions.h"
 
 #if RHI_RAYTRACING
 

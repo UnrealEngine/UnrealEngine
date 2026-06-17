@@ -5,7 +5,6 @@
 #include "Modules/ModuleManager.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/IShaderFormatModule.h"
-#include "hlslcc.h"
 #include "ShaderCore.h"
 #include "ShaderCompilerCommon.h"
 #include "ShaderCompilerCore.h"
@@ -21,12 +20,11 @@ extern void ModifyVulkanCompilerInput(FShaderCompilerInput& Input);
 extern void CompileVulkanShader(
 	const FShaderCompilerInput& Input,
 	const FShaderPreprocessOutput& InPreprocessOutput,
-	FShaderCompilerOutput& Output,
-	const FString& WorkingDirectory);
+	FShaderCompilerOutput& Output);
 
 static const FGuid UE_SHADER_VULKAN_ES3_1_VER = FGuid("B84F72C8-3ECD-411E-993C-D7C7CEE26F28");
 static const FGuid UE_SHADER_VULKAN_SM5_VER = FGuid("0715D8EE-9907-4A25-93AD-A3902C8E069A");
-static const FGuid UE_SHADER_VULKAN_SM6_VER = FGuid("C5161730-83C6-40AF-A990-78CD4C1581DB");
+static const FGuid UE_SHADER_VULKAN_SM6_VER = FGuid("506C4300-261F-4B9B-97AE-3921B3CFFF34");
 
 class FShaderFormatVulkan : public UE::ShaderCompilerCommon::FBaseShaderFormat
 {
@@ -63,8 +61,7 @@ public:
 
 	virtual uint32 GetVersion(FName Format) const override
 	{
-		uint32 Version = HashCombine(GetTypeHash(HLSLCC_VersionMajor), GetTypeHash(HLSLCC_VersionMinor));
-		Version = HashCombine(Version, GetTypeHash(InternalGetVersion(Format)));
+		uint32 Version = GetTypeHash(InternalGetVersion(Format));
 		Version = HashCombine(Version, GetTypeHash(ShaderConductorVersionHash));
 
 	#if VULKAN_ENABLE_BINDING_DEBUG_NAMES
@@ -87,9 +84,9 @@ public:
 		ModifyVulkanCompilerInput(Input);
 	}
 
-	virtual void CompilePreprocessedShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, FShaderCompilerOutput& Output,const FString& WorkingDirectory) const override
+	virtual void CompilePreprocessedShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, FShaderCompilerOutput& Output) const override
 	{
-		CompileVulkanShader(Input, PreprocessOutput, Output, WorkingDirectory);
+		CompileVulkanShader(Input, PreprocessOutput, Output);
 	}
 
 	virtual const TCHAR* GetPlatformIncludeDirectory() const

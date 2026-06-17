@@ -10,11 +10,8 @@
 
 #define UE_API CHAOSCLOTHASSETENGINE_API
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-namespace Dataflow = UE::Dataflow;
-#else
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
-#endif
+
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 class UAnimationAsset;
 class USkeletalMesh;
@@ -67,15 +64,18 @@ public:
 	/* Build a LOD model for the targeted platform. */
 	UE_API virtual void BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
 	UE_API virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform) override;
-	UE_API virtual bool IsInitialBuildDone() const override;
+	virtual const TCHAR* GetDerivedDataPrefix() const override
+	{
+		return TEXT("CHAOSCLOTH");
+	}
+	UE_API virtual const TCHAR* GetDerivedDataVersion() const override;
+	UE_API virtual void PrepareMeshModel() override;
 #endif
 #if WITH_EDITORONLY_DATA
 	virtual FSkeletalMeshModel* GetImportedModel() const override
 	{
 		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::ImportedModel);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return MeshModel.Get();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 	//~ End USkinnedAsset interface
@@ -95,12 +95,16 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	/** Set new Cloth Collections for this Cloth Asset. */
-	UE_API void SetClothCollections(TArray<TSharedRef<const FManagedArrayCollection>>&& InClothCollections);
+	/**
+	 * Set new Cloth Collections for this Cloth Asset.
+	 * @param InClothCollections The source managed array collections to set to the asset.
+	 * @param bReregisterComponents Whether to reregister all components using this asset. This is the safe way to hard reset all simulations.
+	 */
+	UE_API void SetClothCollections(TArray<TSharedRef<const FManagedArrayCollection>>&& InClothCollections, bool bReregisterComponents = false);
 
 	/**
 	 * Rebuild this asset from the specified managed array collection data.
-	 * @param InClothCollections The source managed array collection to build/rebuild the asset with.
+	 * @param InClothCollections The source managed array collections to build/rebuild the asset with.
 	 * @param InOutTransitionCache The LOD transition cache to speed up the build process, if available.
 	 * @param ErrorText The headline error text if any error occurs, an empty text otherwise.
 	 * @param VerboseText The verbose description of the error if any.
@@ -181,6 +185,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 	/** Load render data from DDC if the data is cached, otherwise generate render data and save into DDC */
 	UE_API virtual void CacheDerivedData(FSkinnedAssetCompilationContext* Context) override;
+	UE_API virtual UChaosClothAssetBase* CreatePreviewAssetCopy(UObject* Outer, EObjectFlags Flags) const override;
 #endif
 	UE_DEPRECATED(5.6, "SetReferenceSkeleton is deprecated. Skeletons must only been set through the cloth collections.")
 	virtual void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton) override
@@ -202,24 +207,12 @@ private:
 	UE_API virtual void ExecuteBuildInternal(FSkinnedAssetBuildContext& Context) override;
 	/** Complete the building process - Can't be done in parallel. USkinnedAsset Interface. */
 	UE_API virtual void FinishBuildInternal(FSkinnedAssetBuildContext& Context) override;
+	virtual void BeginPostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context) override;
+	virtual void ExecutePostLoadAssetImpl(FSkinnedAssetPostLoadContext& Context) override;
 #endif
-	/** Initial step for the Post Load process - Can't be done in parallel. */
-	UE_API virtual void BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
-	/** Thread-safe part of the Post Load */
-	UE_API virtual void ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
-	/** Complete the postload process - Can't be done in parallel. */
-	UE_API virtual void FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
 	/** Convert async property from enum value to string. */
 	UE_API virtual FString GetAsyncPropertyName(uint64 Property) const override;
 	//~ End USkinnedAsset interface
-
-#if WITH_EDITOR
-	/** Re-calculate the bounds for this asset. */
-	UE_API void CalculateBounds();
-
-	/** Prepare the SkeletalMeshLODModel for the CacheDerivedData call. */
-	UE_API void PrepareMeshModel();
-#endif
 
 	/** Build the clothing simulation meshes from the Cloth Collection. */
 	UE_API void BuildClothSimulationModel(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr);
@@ -248,25 +241,25 @@ private:
 	 * This is of limited use since this USkeleton's reference skeleton might not necessarily match the one created for this asset.
 	 * Set by the Dataflow evaluation.
 	 */
-	UPROPERTY(EditAnywhere, Setter = SetSkeleton, Category = Skeleton, Meta = (EditCondition = "!bHasDataflowAsset"))
+	UPROPERTY(EditAnywhere, Setter = SetSkeleton, Category = Skeleton, Meta = (EditCondition = "!HasDataflow()"))
 	TObjectPtr<USkeleton> Skeleton;
 
 	/** Physics asset used for collision. Set by the Dataflow evaluation. */
-	UPROPERTY(EditAnywhere, Category = Collision, Meta = (EditCondition = "!bHasDataflowAsset"))
+	UPROPERTY(EditAnywhere, Category = Collision, Meta = (EditCondition = "!HasDataflow()"))
 	TObjectPtr<UPhysicsAsset> PhysicsAsset;
 
-	/** Whether to blend positions between the skinned/simulated transitions of the cloth render mesh. Only used when not overriden in Dataflow by the ProxyDefomer node. */
-	UE_DEPRECATED(5.4, "Superseded by the ProxyDefomer node.")
+	/** Whether to blend positions between the skinned/simulated transitions of the cloth render mesh. Only used when not overridden in Dataflow by the ProxyDeformer node. */
+	UE_DEPRECATED(5.4, "Superseded by the ProxyDeformer node.")
 	UPROPERTY()
 	bool bSmoothTransition_DEPRECATED = true;
 
-	/** Whether to use multiple triangle influences on the proxy wrap deformer to help smoothe deformations. Only used when not overriden in Dataflow by the ProxyDefomer node. */
-	UE_DEPRECATED(5.4, "Superseded by the ProxyDefomer node.")
+	/** Whether to use multiple triangle influences on the proxy wrap deformer to help smoothe deformations. Only used when not overridden in Dataflow by the ProxyDeformer node. */
+	UE_DEPRECATED(5.4, "Superseded by the ProxyDeformer node.")
 	UPROPERTY()
 	bool bUseMultipleInfluences_DEPRECATED = false;
 
-	/** The radius from which to get the multiple triangle influences from the simulated proxy mesh. Only used when not overriden in Dataflow with the ProxyDefomer node. */
-	UE_DEPRECATED(5.4, "Superseded by the ProxyDefomer node.")
+	/** The radius from which to get the multiple triangle influences from the simulated proxy mesh. Only used when not overridden in Dataflow with the ProxyDeformer node. */
+	UE_DEPRECATED(5.4, "Superseded by the ProxyDeformer node.")
 	UPROPERTY()
 	float SkinningKernelRadius_DEPRECATED = 30.f;
 
@@ -277,12 +270,6 @@ private:
 	/** Cloth Collection containing this asset data. One per LOD. */
 	UE_DEPRECATED(5.4, "This must be protected for async build, always use the accessors even internally.")
 	TArray<TSharedRef<const FManagedArrayCollection>> ClothCollections;
-
-#if WITH_EDITORONLY_DATA
-	/** Source mesh geometry information (not used at runtime). */
-	UE_DEPRECATED(5.4, "This must be protected for async build, always use the accessors even internally.")
-	TSharedPtr<FSkeletalMeshModel> MeshModel;
-#endif
 
 	/** Simulation mesh Lods as fed to the solver for constraints creation. Ownership gets transferred to the proxy when it is changed during a simulation. */
 	TSharedPtr<FChaosClothSimulationModel> ClothSimulationModel;

@@ -3,6 +3,7 @@
 #include "NetPredictionTestDriver.h"
 #include "NetPredictionTestWorld.h"
 #include "NetworkPredictionDriver.h"
+#include "NetworkPredictionSerialization.h"
 #include "NetworkPredictionProxy.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -149,6 +150,11 @@ TEST_CASE("NetworkPrediction, one sim proxy object updates sim state on client",
 
 TEST_CASE("NetworkPrediction, one autonomous proxy object updates sim state on client & server")
 {
+	// Disabling time dilation for this test since it dynamically affects how far ahead the client gets. Restored at end.
+	const bool bDefaultEnableTimeDilation = NetworkPredictionCVars::EnableTimeDilation->GetBool();
+	NetworkPredictionCVars::EnableTimeDilation->Set(false);
+	ON_SCOPE_EXIT { NetworkPredictionCVars::EnableTimeDilation->Set(bDefaultEnableTimeDilation); };
+
 	constexpr ENetRole ClientRole = ENetRole::ROLE_AutonomousProxy;
 	FSingleSimulatedObjectWorld TestWorld(ENetRole::ROLE_AutonomousProxy);
 
@@ -219,6 +225,7 @@ TEST_CASE("NetworkPrediction, one autonomous proxy object updates sim state on c
 			CHECK(ClientState->InputCounter == ExpectedClientInputCounterValue);
 		}
 	}
+
 }
 
 }

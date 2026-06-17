@@ -111,7 +111,6 @@ FSceneView* FThumbnailPreviewScene::CreateView(FSceneViewFamily * ViewFamily, in
 
 	const float FOVDegrees = GetFOV();
 	const float HalfFOVRadians = FMath::DegreesToRadians<float>(FOVDegrees) * 0.5f;
-	static_assert((int32)ERHIZBuffer::IsInverted != 0, "Check NearPlane and Projection Matrix");
 	const float NearPlane = 1.0f;
 	FMatrix ProjectionMatrix = FReversedZPerspectiveMatrix(
 		HalfFOVRadians,
@@ -209,12 +208,12 @@ FParticleSystemThumbnailScene::FParticleSystemThumbnailScene()
 	PartComponent = NULL;
 
 	ThumbnailFXSystem = FFXSystemInterface::Create(GetScene()->GetFeatureLevel(), GetScene());
-	GetScene()->SetFXSystem( ThumbnailFXSystem );
+	GetScene()->SetFXSystem( ThumbnailFXSystem.Get());
 }
 
 FParticleSystemThumbnailScene::~FParticleSystemThumbnailScene()
 {
-	FFXSystemInterface::MarkPendingKill( ThumbnailFXSystem );
+	FFXSystemInterface::MarkPendingKill( ThumbnailFXSystem.Get() );
 }
 
 void FParticleSystemThumbnailScene::SetParticleSystem(UParticleSystem* ParticleSystem)
@@ -382,6 +381,10 @@ void FMaterialThumbnailScene::SetMaterialInterface(UMaterialInterface* InMateria
 			// The plane needs to be rotated 90 degrees to face the camera
 			Transform.SetRotation(FQuat(FRotator(0, -90, 0)));
 			PreviewActor->GetStaticMeshComponent()->SetStaticMesh(GUnrealEd->GetThumbnailManager()->EditorPlane);
+			break;
+			
+		case TPT_ShaderBall:
+			PreviewActor->GetStaticMeshComponent()->SetStaticMesh(GUnrealEd->GetThumbnailManager()->EditorShaderBall);
 			break;
 
 		default:
@@ -640,6 +643,10 @@ FAnimationSequenceThumbnailScene::FAnimationSequenceThumbnailScene()
 	PreviewActor = GetWorld()->SpawnActor<AAnimationThumbnailSkeletalMeshActor>(SpawnInfo);
 
 	PreviewActor->SetActorEnableCollision(false);
+	if (USkeletalMeshComponent* SkelMeshComp = PreviewActor->GetSkeletalMeshComponent())
+	{
+		SkelMeshComp->bSuppressNotifyEventDispatch = true;
+	}
 }
 
 bool FAnimationSequenceThumbnailScene::SetAnimation(UAnimSequenceBase* InAnimation)
@@ -771,6 +778,10 @@ FBlendSpaceThumbnailScene::FBlendSpaceThumbnailScene()
 	PreviewActor = GetWorld()->SpawnActor<AAnimationThumbnailSkeletalMeshActor>(SpawnInfo);
 
 	PreviewActor->SetActorEnableCollision(false);
+	if (USkeletalMeshComponent* SkelMeshComp = PreviewActor->GetSkeletalMeshComponent())
+	{
+		SkelMeshComp->bSuppressNotifyEventDispatch = true;
+	}
 }
 
 bool FBlendSpaceThumbnailScene::SetBlendSpace(class UBlendSpace* InBlendSpace)
@@ -905,6 +916,10 @@ FAnimBlueprintThumbnailScene::FAnimBlueprintThumbnailScene()
 	PreviewActor = GetWorld()->SpawnActor<ASkeletalMeshActor>(SpawnInfo);
 
 	PreviewActor->SetActorEnableCollision(false);
+	if (USkeletalMeshComponent* SkelMeshComp = PreviewActor->GetSkeletalMeshComponent())
+	{
+		SkelMeshComp->bSuppressNotifyEventDispatch = true;
+	}
 }
 
 bool FAnimBlueprintThumbnailScene::SetAnimBlueprint(class UAnimBlueprint* InBlueprint)

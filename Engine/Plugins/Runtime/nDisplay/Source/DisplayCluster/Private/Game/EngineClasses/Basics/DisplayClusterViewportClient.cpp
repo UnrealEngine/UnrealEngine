@@ -49,6 +49,11 @@
 #include "Render/Viewport/IDisplayClusterViewportManager.h"
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrame.h"
 
+#if WITH_STATE_STREAM
+#include "StateStreamDebugRenderer.h"
+#include "StateStreamManager.h"
+#endif
+
 
 // Debug feature to synchronize and force all external resources to be transferred cross GPU at the end of graph execution.
 // May be useful for testing cross GPU synchronization logic.
@@ -57,14 +62,6 @@ static FAutoConsoleVariableRef CVarDisplayClusterForceCopyCrossGPU(
 	TEXT("DC.ForceCopyCrossGPU"),
 	GDisplayClusterForceCopyCrossGPU,
 	TEXT("Force cross GPU copy of all resources after each view render.  Bad for perf, but may be useful for debugging."),
-	ECVF_RenderThreadSafe
-);
-
-int32 GDisplayClusterShowStats = 0;
-static FAutoConsoleVariableRef CVarDisplayClusterShowStats(
-	TEXT("DC.Stats"),
-	GDisplayClusterShowStats,
-	TEXT("Show per-view profiling stats for display cluster rendering."),
 	ECVF_RenderThreadSafe
 );
 
@@ -160,9 +157,14 @@ static UCanvas* GetCanvasByName(FName CanvasName)
 class FDisplayClusterSceneViewport : public FSceneViewport
 {
 public:
-	FDisplayClusterSceneViewport(FViewportClient* InViewportClient, TSharedPtr<SViewport> InViewportWidget)
-		: FSceneViewport(InViewportClient, InViewportWidget)
+	FDisplayClusterSceneViewport(const TSharedPtr<SViewport>& InViewportWidget)
+		: FSceneViewport(InViewportWidget)
 	{}
+
+	static TSharedRef<FDisplayClusterSceneViewport> Create(UDisplayClusterViewportClient* InViewportClient, const TSharedPtr<SViewport>& InViewportWidget)
+	{
+		return FSceneViewport::Create<FDisplayClusterSceneViewport>(InViewportClient, InViewportWidget);
+	}
 
 	~FDisplayClusterSceneViewport()
 	{
@@ -170,93 +172,6 @@ public:
 		{
 			delete It.Value();
 		}
-	}
-
-	virtual int32 DrawStatsHUD(FCanvas* InCanvas, int32 InX, int32 InY) override
-	{
-#if GPUPROFILERTRACE_ENABLED && (RHI_NEW_GPU_PROFILER == 0)
-		if (GDisplayClusterShowStats)
-		{
-			// Get GPU perf results
-			TArray<FRealtimeGPUProfilerDescriptionResult> PerfResults;
-			FRealtimeGPUProfiler::Get()->FetchPerfByDescription(PerfResults);
-
-			UFont* StatsFont = GetStatsFont();
-
-			const FLinearColor HeaderColor = FLinearColor(1.f, 0.2f, 0.f);
-
-			if (PerfResults.Num())
-			{
-				// Get CPU perf results
-				TArray<float> CpuPerfResults;
-				CpuPerfResults.AddUninitialized(PerfResults.Num());
-				{
-					FRWScopeLock Lock(CpuHistoryMutex, SLT_Write);
-
-					for (int32 ResultIndex = 0; ResultIndex < PerfResults.Num(); ResultIndex++)
-					{
-						CpuPerfResults[ResultIndex] = FetchHistoryAverage(PerfResults[ResultIndex].Description);
-					}
-				}
-
-				// Compute column sizes
-				int32 YIgnore;
-
-				const TCHAR* DescriptionHeader = TEXT("Display Cluster Stats");
-				int32 DescriptionColumnWidth;
-				StringSize(StatsFont, DescriptionColumnWidth, YIgnore, DescriptionHeader);
-
-				for (const FRealtimeGPUProfilerDescriptionResult& PerfResult : PerfResults)
-				{
-					int32 XL;
-					StringSize(StatsFont, XL, YIgnore, *PerfResult.Description);
-
-					DescriptionColumnWidth = FMath::Max(DescriptionColumnWidth, XL);
-				}
-
-				int32 NumberColumnWidth;
-				StringSize(StatsFont, NumberColumnWidth, YIgnore, *FString::ChrN(7, 'W'));
-
-				// Render header
-				InCanvas->DrawShadowedString(InX, InY, DescriptionHeader, StatsFont, HeaderColor);
-				RightJustify(InCanvas, StatsFont, InX + DescriptionColumnWidth + 1 * NumberColumnWidth, InY, TEXT("GPUs"), HeaderColor);
-				RightJustify(InCanvas, StatsFont, InX + DescriptionColumnWidth + 2 * NumberColumnWidth, InY, TEXT("Average"), HeaderColor);
-				RightJustify(InCanvas, StatsFont, InX + DescriptionColumnWidth + 3 * NumberColumnWidth, InY, TEXT("CPU"), HeaderColor);
-				InY += StatsFont->GetMaxCharHeight();
-
-				// Render rows
-				int32 ResultIndex = 0;
-				const FLinearColor StatColor = FLinearColor(0.f, 1.f, 0.f);
-
-				for (const FRealtimeGPUProfilerDescriptionResult& PerfResult : PerfResults)
-				{
-					InCanvas->DrawTile(InX, InY, DescriptionColumnWidth + 3 * NumberColumnWidth, StatsFont->GetMaxCharHeight(),
-						0, 0, 1, 1,
-						(ResultIndex & 1) ? FLinearColor(0.02f, 0.02f, 0.02f, 0.88f) : FLinearColor(0.05f, 0.05f, 0.05f, 0.92f),
-						GWhiteTexture, true);
-
-					// Source GPU times are in microseconds, CPU times in seconds, so we need to divide one by 1000, and multiply the other by 1000
-					InCanvas->DrawShadowedString(InX, InY, *PerfResult.Description, StatsFont, StatColor);
-					RightJustify(InCanvas, StatsFont, InX + DescriptionColumnWidth + 1 * NumberColumnWidth, InY, *FString::Printf(TEXT("%d"), PerfResult.GPUMask.GetNative()), StatColor);
-					RightJustify(InCanvas, StatsFont, InX + DescriptionColumnWidth + 2 * NumberColumnWidth, InY, *FString::Printf(TEXT("%.2f"), PerfResult.AverageTime / 1000.f), StatColor);
-					RightJustify(InCanvas, StatsFont, InX + DescriptionColumnWidth + 3 * NumberColumnWidth, InY, *FString::Printf(TEXT("%.2f"), CpuPerfResults[ResultIndex] * 1000.f), StatColor);
-
-					InY += StatsFont->GetMaxCharHeight();
-
-					ResultIndex++;
-				}
-			}
-			else
-			{
-				InCanvas->DrawShadowedString(InX, InY, TEXT("Display Cluster Stats [NO DATA]"), StatsFont, HeaderColor);
-				InY += StatsFont->GetMaxCharHeight();
-			}
-
-			InY += StatsFont->GetMaxCharHeight();
-		}
-#endif  // GPUPROFILERTRACE_ENABLED
-
-		return InY;
 	}
 
 	float* GetNextHistoryWriteAddress(const FString& Description)
@@ -328,9 +243,9 @@ private:
 };
 
 // Override to allocate our custom viewport class
-FSceneViewport* UDisplayClusterViewportClient::CreateGameViewport(TSharedPtr<SViewport> InViewportWidget)
+TSharedRef<FSceneViewport> UDisplayClusterViewportClient::CreateViewport(TSharedPtr<SViewport> InViewportWidget)
 {
-	return new FDisplayClusterSceneViewport(this, InViewportWidget);
+	return FDisplayClusterSceneViewport::Create(this, InViewportWidget);
 }
 
 void UDisplayClusterViewportClient::Init(struct FWorldContext& WorldContext, UGameInstance* OwningGameInstance, bool bCreateNewAudioDevice)
@@ -445,7 +360,7 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 		DebugCanvas->SetScaledToRenderTarget(bStereoRendering);
 		DebugCanvas->SetStereoRendering(bStereoRendering);
 
-		const bool bGuiPropagationActive = FDisplayClusterGuiLayerController::Get().IsActiveThisFrame();
+		const bool bGuiPropagationActive = FDisplayClusterGuiLayerController::Get().IsEnabled();
 		DebugCanvas->SetWriteDestinationAlpha(bGuiPropagationActive);
 	}
 	if (SceneCanvas)
@@ -534,7 +449,7 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 						if (GetBufferVisualizationData().GetMaterial(ModeName) == NULL)
 						{
 							// Mode is out of range, so display a message to the user, and reset the mode back to the previous valid one
-							UE_LOG(LogConsoleResponse, Warning, TEXT("Buffer visualization mode '%s' does not exist"), *ModeNameString);
+							UE_LOGF(LogConsoleResponse, Warning, "Buffer visualization mode '%ls' does not exist", *ModeNameString);
 							NewBufferVisualizationMode = GetCurrentBufferVisualizationMode();
 							// todo: cvars are user settings, here the cvar state is used to avoid log spam and to auto correct for the user (likely not what the user wants)
 							ICVar->Set(*NewBufferVisualizationMode.GetPlainNameString(), ECVF_SetByCode);
@@ -696,14 +611,14 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 
 					// Add view information for resource streaming. Allow up to 5X boost for small FOV.
 					const float StreamingScale = 1.f / FMath::Clamp<float>(View->LODDistanceFactor, .2f, 1.f);
-					IStreamingManager::Get().AddViewInformation(View->ViewMatrices.GetViewOrigin(), View->UnscaledViewRect.Width(), View->UnscaledViewRect.Width() * View->ViewMatrices.GetProjectionMatrix().M[0][0], StreamingScale);
+					IStreamingManager::Get().AddViewInformation(View->ViewMatrices.GetViewOrigin(), View->UnscaledViewRect.Width(), View->UnscaledViewRect.Width() * View->ViewMatrices.GetViewToClip().M[0][0], StreamingScale);
 					MyWorld->ViewLocationsRenderedLastFrame.Add(View->ViewMatrices.GetViewOrigin());
 
 					FWorldCachedViewInfo& WorldViewInfo = World->CachedViewInfoRenderedLastFrame.AddDefaulted_GetRef();
-					WorldViewInfo.ViewMatrix = View->ViewMatrices.GetViewMatrix();
-					WorldViewInfo.ProjectionMatrix = View->ViewMatrices.GetProjectionMatrix();
-					WorldViewInfo.ViewProjectionMatrix = View->ViewMatrices.GetViewProjectionMatrix();
-					WorldViewInfo.ViewToWorld = View->ViewMatrices.GetInvViewMatrix();
+					WorldViewInfo.ViewMatrix = View->ViewMatrices.GetWorldToView();
+					WorldViewInfo.ProjectionMatrix = View->ViewMatrices.GetViewToClip();
+					WorldViewInfo.ViewProjectionMatrix = View->ViewMatrices.GetWorldToClip();
+					WorldViewInfo.ViewToWorld = View->ViewMatrices.GetViewToWorld();
 					World->LastRenderTime = World->GetTimeSeconds();
 				}
 			}
@@ -736,7 +651,7 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 				ViewFamily.ProfileDescription = DCViewFamily.Views[0].Viewport->GetId();
 
 				// Draw the player views.
-				if (!bDisableWorldRendering && PlayerViewMap.Num() > 0 && FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender()) //-V560
+				if (!bDisableWorldRendering && PlayerViewMap.Num() > 0 && FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender())
 				{
 					// If we reach here, the view family should be rendered
 					bIsFamilyVisible = true;
@@ -798,7 +713,7 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 						[SubmitGPUMask](FRHICommandListImmediate& RHICmdList)
 					{
 						SCOPED_GPU_MASK(RHICmdList, SubmitGPUMask);
-						RHICmdList.SubmitCommandsHint();
+						RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
 					});
 				}
 			}
@@ -838,11 +753,17 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 		public:
 			FStateStreamDebugRenderer(FViewport* V, UCanvas* C) : Viewport(V), Canvas(C) {}
 
-			virtual void DrawText(const FStringView& Text) override
+			virtual void DrawText(const FStringView& Text, const FColor& Color) override
 			{
-				Canvas->SetDrawColor(FColor::Orange);
+				Canvas->SetDrawColor(Color);
 				Canvas->DrawText(GEngine->GetSmallFont(), Text, 100, Y);
 				Y += 20;
+			}
+
+			virtual void DrawText(uint32 InX, uint32 InY, const FStringView& Text, const FColor& Color) override
+			{
+				Canvas->SetDrawColor(Color);
+				Canvas->DrawText(GEngine->GetSmallFont(), Text, InX, InY);
 			}
 
 			uint32 Y = 200;
@@ -933,7 +854,7 @@ bool UDisplayClusterViewportClient::Draw_PIE(FViewport* InViewport, FCanvas* Sce
 		//       to the ADisplayClusterRootActor::PreparePreviewRendererSettings()
 
 		// Do nothing if this DCRA is under an exclusive lock.
-		if (ViewportManager->GetConfiguration().IsExclusiveLocked())
+		if (ViewportManager->GetConfiguration().IsRootActorExclusivelyLocked())
 		{
 			return false;
 		}

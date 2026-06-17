@@ -11,11 +11,10 @@ class SpliceData;
 
 template<CalculationType CT>
 class JointBehaviorSplicer : public Splicer {
-    public:
-        using Splicer::Splicer;
+public:
+    using Splicer::Splicer;
 
-        void splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* output) override;
-
+    void splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* output) override;
 };
 
 }  // namespace gs4

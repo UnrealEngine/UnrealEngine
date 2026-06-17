@@ -64,6 +64,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 	[
 		SNew(SCheckBox)
 		.IsFocusable(false)
+		.IsEnabled_Static(&FModelInterface::GetInputEnabled)
 		.IsChecked_Lambda([&tag = Tag]()->ECheckBoxState {return tag->IsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 		.CheckBoxContentUsesAutoWidth(false)
 		.OnCheckStateChanged(this, &STagWidget::OnCheckboxChangedEvent)
@@ -76,6 +77,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 	.VAlign(VAlign_Center)
 	[
 		SNew(SButton)
+		.IsEnabled_Static(&FModelInterface::GetInputEnabled)
 		.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
 		.IsFocusable(false)
 		.OnClicked_Raw(this, &STagWidget::OnLabelClick)
@@ -86,7 +88,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 			switch(Tag->GetTagState())
 			{			
 				case ETagState::Unchecked:
-					if(Tag->GetCurrentValidationConfig(ModelInterface->GetDepotFilesInCL()).bIsMandatory && !Tag->IsEnabled())
+					if(Tag->GetCurrentValidationConfig(ModelInterface->GetFilesInCL()).bIsMandatory && !Tag->IsEnabled())
 					{
 						return FAppStyle::GetColor("ValidatorStateFail");
 					}
@@ -114,7 +116,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 				default:
 					return FLinearColor::White;
 			}})
-			.Text_Lambda([this](){ return FText::FromString(FString::Printf(TEXT("%s%s"), *this->Tag->Definition.TagLabel, Tag->GetCurrentValidationConfig(ModelInterface->GetDepotFilesInCL()).bIsMandatory ? TEXT(" *") : TEXT(""))); })
+			.Text_Lambda([this](){ return FText::FromString(FString::Printf(TEXT("%s%s"), *this->Tag->Definition.TagLabel, Tag->GetCurrentValidationConfig(ModelInterface->GetFilesInCL()).bIsMandatory ? TEXT(" *") : TEXT(""))); })
 			.ToolTipText(FText::FromString(Tag->Definition.ToolTip))
 			.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 		]
@@ -228,7 +230,16 @@ void STagWidget::Construct(const FArguments& InArgs)
 							{
 								return FText::FromString(TEXT("Request a review using the current users as reviewers."));
 							}})
-						.IsEnabled_Lambda([&ModelInterface = ModelInterface]() { return ModelInterface->IsSwarmServiceValid() && !ModelInterface->IsP4OperationRunning(); })
+						.IsEnabled_Lambda([&ModelInterface = ModelInterface]() { 
+							if (!ModelInterface->HasSwarmReview())
+							{
+								return ModelInterface->GetInputEnabled() && ModelInterface->IsSwarmServiceValid() && !ModelInterface->GetSwarmService().Pin()->IsRequestRunning();
+							}
+							else
+							{
+								return ModelInterface->IsSwarmServiceValid() && !ModelInterface->GetSwarmService().Pin()->IsRequestRunning();
+							}
+						})
 						[									
 							SNew(STextBlock)
 							.Justification(ETextJustify::Center)
@@ -300,7 +311,13 @@ void STagWidget::Construct(const FArguments& InArgs)
 				.MinDesiredWidth(60)
 				[
 					SNew(SComboButton)
-					.IsEnabled(this->SelectValues.Num() > 0)
+					.IsEnabled_Lambda([this](){ return FModelInterface::GetInputEnabled() && SelectValues.Num() > 0;})
+					.OnMenuOpenChanged_Lambda([this](bool bIsOpen) {
+						if (!bIsOpen)
+						{
+							ModelInterface->ValidateCLDescription();
+						}
+					})
 					.ButtonContent()
 					[
 						SNew(STextBlock)
@@ -327,6 +344,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 					[
 						SNew(SCheckBox)
 						.IsChecked_Lambda([this, i]() { return this->Tag->GetValues().Contains(*this->SelectValues[i]) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+						.IsEnabled_Static(&FModelInterface::GetInputEnabled)
 						.OnCheckStateChanged_Lambda([this, i](ECheckBoxState InNewState)
 						{
 							 OnSelectedChangedFromMultiselect(SelectValues[i]);
@@ -338,8 +356,8 @@ void STagWidget::Construct(const FArguments& InArgs)
 					[
 						SNew(SButton)
 						.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
-						.IsFocusable(false)			
-
+						.IsFocusable(false)
+						.IsEnabled_Static(&FModelInterface::GetInputEnabled)
 						.OnClicked_Lambda([this, i]() { OnSelectedChangedFromMultiselect(SelectValues[i]); return FReply::Handled(); })
 						[
 							SNew(STextBlock)
@@ -364,6 +382,8 @@ void STagWidget::Construct(const FArguments& InArgs)
 				.MinDesiredWidth(60)
 				[
 					SNew(SButton)
+					.IsEnabled_Lambda([this] { return ModelInterface->GetInputEnabled() && !ModelInterface->GetParameters().JiraParameters.bDisableJira; })
+					.ToolTipText_Lambda([this] { return ModelInterface->GetParameters().JiraParameters.bDisableJira ? FText::FromString(TEXT("Jira integration is disabled")) : FText::FromString(TEXT("Browse Jira issues")); })
 					.OnClicked(this, &STagWidget::OnJiraClick)
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
@@ -421,7 +441,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 				.MinDesiredWidth(60)
 				[
 					SNew(SComboButton)
-					.IsEnabled_Lambda([this](){ return PreflightListUI->Num() > 0; })
+					.IsEnabled_Lambda([this](){ return ModelInterface->GetInputEnabled() && PreflightListUI->Num() > 0; })
 					.ForegroundColor_Raw(this, &STagWidget::GetPreflightGlobalColor)
 					.ButtonContent()
 					[
@@ -446,7 +466,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 				[
 					SNew(SButton)
 					.ContentPadding(-5)
-					.IsEnabled_Lambda([this]{ return FModelInterface::GetInputEnabled() && Tag->GetValues().Num() > 0; })
+					.IsEnabled_Lambda([this]{ return Tag->GetValues().Num() > 0; })
 					.IsFocusable(true)
 					.ToolTipText(FText::FromString(TEXT("Open in browser")))
 					.OnClicked_Lambda([this]()
@@ -561,7 +581,14 @@ void STagWidget::Construct(const FArguments& InArgs)
 							{
 								if (ModelInterface->IsPreflightRequestInProgress())
 								{
-									return FText::FromString(TEXT("Requesting..."));
+									if(ModelInterface->IsShelfReady())
+									{ 
+										return FText::FromString(TEXT("Requesting..."));
+									}
+									else
+									{ 
+										return FText::FromString(TEXT("Waiting for Perforce"));
+									}
 								}
 								else if (ModelInterface->IsPreflightQueued())
 								{
@@ -653,8 +680,6 @@ void STagWidget::OnSelectedChangedFromMultiselect(TSharedPtr<FString> Value)
 	{
 		ModelInterface->RemoveTag(*Tag);
 	}
-
-	ModelInterface->ValidateCLDescription();
 }
 FSlateColor STagWidget::GetPreflightGlobalColor() const
 {
@@ -733,7 +758,10 @@ void STagWidget::OnCheckboxChangedEvent(ECheckBoxState newState)
 
 void STagWidget::OnTextChanged(const FText& InText)
 {
-	ModelInterface->SetTagValues(*Tag, InText.ToString());
+	if (!Tag->GetValuesText().Equals(InText.ToString(), ESearchCase::IgnoreCase))
+	{
+		ModelInterface->SetTagValues(*Tag, InText.ToString());
+	}
 }
 
 FReply STagWidget::OnLabelClick()

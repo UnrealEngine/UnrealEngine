@@ -108,7 +108,7 @@ void UReplaySubsystem::RecordReplay(const FString& Name, const FString& Friendly
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("NOREPLAYS")))
 	{
-		UE_LOG(LogDemo, Warning, TEXT("UReplaySubsystem::RecordReplay: Rejected due to -noreplays option"));
+		UE_LOGF(LogDemo, Warning, "UReplaySubsystem::RecordReplay: Rejected due to -noreplays option");
 		return;
 	}
 
@@ -116,13 +116,13 @@ void UReplaySubsystem::RecordReplay(const FString& Name, const FString& Friendly
 
 	if (CurrentWorld == nullptr)
 	{
-		UE_LOG(LogDemo, Warning, TEXT("UReplaySubsystem::RecordReplay: GetWorld() is null"));
+		UE_LOGF(LogDemo, Warning, "UReplaySubsystem::RecordReplay: GetWorld() is null");
 		return;
 	}
 
 	if (CurrentWorld->IsPlayingReplay())
 	{
-		UE_LOG(LogDemo, Warning, TEXT("UReplaySubsystem::RecordReplay: A replay is already playing, cannot begin recording another one."));
+		UE_LOGF(LogDemo, Warning, "UReplaySubsystem::RecordReplay: A replay is already playing, cannot begin recording another one.");
 		return;
 	}
 
@@ -158,7 +158,7 @@ void UReplaySubsystem::RecordReplay(const FString& Name, const FString& Friendly
 
 		NetDriver->AddClientConnection(Connection);
 		
-		UE_LOG(LogDemo, Log, TEXT("UReplaySubsystem::RecordReplay: Starting recording with replay connection.  Name: %s FriendlyName: %s"), *Name, *FriendlyName);
+		UE_LOGF(LogDemo, Log, "UReplaySubsystem::RecordReplay: Starting recording with replay connection.  Name: %ls FriendlyName: %ls", *Name, *FriendlyName);
 
 		Connection->StartRecording();
 
@@ -177,7 +177,7 @@ void UReplaySubsystem::RecordReplay(const FString& Name, const FString& Friendly
 
 		if (!GEngine->CreateNamedNetDriver(CurrentWorld, NAME_DemoNetDriver, NAME_DemoNetDriver))
 		{
-			UE_LOG(LogDemo, Warning, TEXT("RecordReplay: failed to create demo net driver!"));
+			UE_LOGF(LogDemo, Warning, "RecordReplay: failed to create demo net driver!");
 			return;
 		}
 
@@ -198,7 +198,7 @@ void UReplaySubsystem::RecordReplay(const FString& Name, const FString& Friendly
 		CurrentLevelCollection->SetDemoNetDriver(DemoNetDriver);
 	}
 
-	UE_LOG(LogDemo, Log, TEXT("UReplaySubsystem::RecordReplay: Starting recording with demo driver.  Name: %s FriendlyName: %s"), *Name, *FriendlyName);
+	UE_LOGF(LogDemo, Log, "UReplaySubsystem::RecordReplay: Starting recording with demo driver.  Name: %ls FriendlyName: %ls", *Name, *FriendlyName);
 
 	FString Error;
 
@@ -206,19 +206,19 @@ void UReplaySubsystem::RecordReplay(const FString& Name, const FString& Friendly
 	{
 		if (!DemoNetDriver->InitListen(CurrentWorld, DemoURL, false, Error))
 		{
-			UE_LOG(LogDemo, Warning, TEXT("Demo recording - InitListen failed: %s"), *Error);
+			UE_LOGF(LogDemo, Warning, "Demo recording - InitListen failed: %ls", *Error);
 			CurrentWorld->SetDemoNetDriver(nullptr);
 			return;
 		}
 	}
 	else if (!DemoNetDriver->ContinueListen(DemoURL))
 	{
-		UE_LOG(LogDemo, Warning, TEXT("Demo recording - ContinueListen failed"));
+		UE_LOGF(LogDemo, Warning, "Demo recording - ContinueListen failed");
 		CurrentWorld->SetDemoNetDriver(nullptr);
 		return;
 	}
 
-	UE_LOG(LogDemo, Verbose, TEXT("Num Network Actors: %i"), DemoNetDriver->GetNetworkObjectList().GetActiveObjects().Num());
+	UE_LOGF(LogDemo, Verbose, "Num Network Actors: %i", DemoNetDriver->GetNetworkObjectList().GetActiveObjects().Num());
 }
 
 bool UReplaySubsystem::PlayReplay(const FString& Name, UWorld* WorldOverride, const TArray<FString>& AdditionalOptions)
@@ -229,7 +229,7 @@ bool UReplaySubsystem::PlayReplay(const FString& Name, UWorld* WorldOverride, co
 
 	if (CurrentWorld == nullptr)
 	{
-		UE_LOG(LogDemo, Warning, TEXT("UReplaySubsystem::PlayReplay: GetWorld() is null"));
+		UE_LOGF(LogDemo, Warning, "UReplaySubsystem::PlayReplay: GetWorld() is null");
 		return false;
 	}
 
@@ -243,11 +243,11 @@ bool UReplaySubsystem::PlayReplay(const FString& Name, UWorld* WorldOverride, co
 
 	StopExistingReplays(CurrentWorld, DemoURL.HasOption(TEXT("flush")) ? UE::ReplaySubsystem::EStopReplayFlags::Flush : UE::ReplaySubsystem::EStopReplayFlags::None);
 
-	UE_LOG(LogDemo, Log, TEXT("PlayReplay: Attempting to play demo %s"), *Name);
+	UE_LOGF(LogDemo, Log, "PlayReplay: Attempting to play demo %ls", *Name);
 
 	if (!GEngine->CreateNamedNetDriver(CurrentWorld, NAME_DemoNetDriver, NAME_DemoNetDriver))
 	{
-		UE_LOG(LogDemo, Warning, TEXT("PlayReplay: failed to create demo net driver!"));
+		UE_LOGF(LogDemo, Warning, "PlayReplay: failed to create demo net driver!");
 		return false;
 	}
 
@@ -263,7 +263,7 @@ bool UReplaySubsystem::PlayReplay(const FString& Name, UWorld* WorldOverride, co
 
 	if (!DemoNetDriver->InitConnect(CurrentWorld, DemoURL, Error))
 	{
-		UE_LOG(LogDemo, Warning, TEXT("Demo playback failed: %s"), *Error);
+		UE_LOGF(LogDemo, Warning, "Demo playback failed: %ls", *Error);
 		CurrentWorld->DestroyDemoNetDriver();
 		return false;
 	}
@@ -293,7 +293,7 @@ void UReplaySubsystem::StopReplay()
 	}
 	else
 	{
-		UE_LOG(LogDemo, Warning, TEXT("UReplaySubsystem::StopRecordingReplay: GetWorld() is null"));
+		UE_LOGF(LogDemo, Warning, "UReplaySubsystem::StopRecordingReplay: GetWorld() is null");
 	}
 }
 

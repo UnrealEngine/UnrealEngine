@@ -6,7 +6,7 @@
 #include "Misc/AssertionMacros.h"
 #include "MuR/Mesh.h"
 #include "MuR/MeshBufferSet.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/RefCounted.h"
 #include "MuR/System.h"
@@ -22,7 +22,6 @@
 #include "MuT/ASTOpMeshApplyPose.h"
 #include "MuT/ASTOpMeshApplyLayout.h"
 #include "MuT/ASTOpMeshMerge.h"
-#include "MuT/ASTOpMeshSetSkeleton.h"
 #include "MuT/ASTOpSwitch.h"
 
 #include "GPUSkinPublicDefs.h"
@@ -57,11 +56,14 @@ bool ASTOpMeshFormat::IsEqual(const ASTOp& otherUntyped) const
 }
 
 
-uint64 ASTOpMeshFormat::Hash() const
+uint32 ASTOpMeshFormat::Hash() const
 {
-	uint64 res = std::hash<void*>()(Source.child().get() );
-    hash_combine( res, Format.child().get() );
-    return res;
+	uint32 Result = GetTypeHash(GetOpType());
+
+	Result = HashCombineFast(Result, GetTypeHash(Source));
+    Result = HashCombineFast(Result, GetTypeHash(Format));
+    
+	return Result;
 }
 
 
@@ -83,27 +85,35 @@ void ASTOpMeshFormat::ForEachChild(const TFunctionRef<void(ASTChild&)> f )
 }
 
 
-void ASTOpMeshFormat::Link( FProgram& program, FLinkerOptions* )
+void ASTOpMeshFormat::Link( FProgram& Program, FLinkerOptions* )
 {
     // Already linked?
-    if (!linkedAddress)
+    if (!LinkedAddress)
     {
-        OP::MeshFormatArgs Args;
+        FOperation::MeshFormatArgs Args;
 		FMemory::Memzero(Args);
 
 		Args.Flags = Flags;
 		if (bOptimizeBuffers)
 		{
-			Args.Flags = Args.Flags | OP::MeshFormatArgs::OptimizeBuffers;
+			Args.Flags = Args.Flags | FOperation::MeshFormatArgs::OptimizeBuffers;
 		}
 
-		if (Source) Args.source = Source->linkedAddress;
-		if (Format) Args.format = Format->linkedAddress;
+		if (Source) 
+		{
+			Args.source = Source->LinkedAddress;
+		}
 
-        linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-        program.OpAddress.Add((uint32)program.ByteCode.Num());
-        AppendCode(program.ByteCode,EOpType::ME_FORMAT);
-        AppendCode(program.ByteCode,Args);
+		if (Format) 
+		{
+			Args.format = Format->LinkedAddress;
+		}
+
+        ++Program.NumOps;
+        LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+        
+        AppendCode(Program.ByteCode, GetOpType());
+        AppendCode(Program.ByteCode, Args);
     }
 
 }
@@ -127,9 +137,6 @@ FSourceDataDescriptor ASTOpMeshFormat::GetSourceDataDescriptor(FGetSourceDataDes
 }
 
 
-//---------------------------------------------------------------------------------------------
-//---------------------------------------------------------------------------------------------
-//---------------------------------------------------------------------------------------------
 UE::Mutable::Private::Ptr<ASTOp> Sink_MeshFormatAST::Apply(const ASTOpMeshFormat* root)
 {
 	Root = root;
@@ -151,16 +158,16 @@ UE::Mutable::Private::Ptr<ASTOp> Sink_MeshFormatAST::Apply(const ASTOpMeshFormat
 
 namespace
 {
-	TSharedPtr<const FMesh> FindBaseMeshConstant(UE::Mutable::Private::Ptr<ASTOp> at)
+	TManagedPtr<const FMesh> FindBaseMeshConstant(UE::Mutable::Private::Ptr<ASTOp> at)
 	{
-		TSharedPtr<const FMesh> res;
+		TManagedPtr<const FMesh> Result;
 
 		switch (at->GetOpType())
 		{
 		case EOpType::ME_CONSTANT:
 		{
 			const ASTOpConstantResource* typed = static_cast<const ASTOpConstantResource*>(at.get());
-			res = StaticCastSharedPtr<const FMesh>(typed->GetValue());
+			Result = StaticCastManagedPtr<const FMesh>(typed->GetValue());
 			break;
 		}
 
@@ -168,68 +175,12 @@ namespace
 			check(false);
 		}
 
-		check(res);
+		check(Result);
 
-		return res;
+		return Result;
 	}
 
-
-	// Make a mesh format suitable to morph a particular other format.
-	TSharedPtr<FMesh> MakeMorphTargetFormat(TSharedPtr<const FMesh> pTargetFormat)
-	{
-		MUTABLE_CPUPROFILER_SCOPE(MakeMorphTargetFormat);
-
-		// Make a morph format by adding all the vertex channels from the base into a single
-		// vertex buffer
-
-		int32 offset = 0;
-		int32 numChannels = 0;
-		TArray<EMeshBufferSemantic> semantics;
-		TArray<int32> semanticIndices;
-		TArray<EMeshBufferFormat> formats;
-		TArray<int32> components;
-		TArray<int32> offsets;
-
-		// Add the vertex channels from the new format
-		for (int32 vb = 0; vb < pTargetFormat->GetVertexBuffers().GetBufferCount(); ++vb)
-		{
-			for (int32 c = 0; c < pTargetFormat->GetVertexBuffers().GetBufferChannelCount(vb); ++c)
-			{
-				// Channel info
-				EMeshBufferSemantic semantic;
-				int semanticIndex;
-				EMeshBufferFormat format;
-				int component;
-				pTargetFormat->GetVertexBuffers().GetChannel(vb, c, &semantic, &semanticIndex, &format, &component, nullptr);
-
-				// TODO: Filter useless semantics for morphing.
-				// Maybe some formats like the ones with a packed tangent sign need to be tweaked here, to make sense of the whole buffer.
-				semantics.Add(semantic);
-				semanticIndices.Add(semanticIndex);
-				formats.Add(format);
-				components.Add(component);
-				offsets.Add(offset);
-				offset += components[numChannels] * GetMeshFormatData(formats[numChannels]).SizeInBytes;
-				numChannels++;
-			}
-		}
-
-
-		TSharedPtr<FMesh> pTargetMorphFormat = MakeShared<FMesh>();
-		pTargetMorphFormat->GetVertexBuffers().SetBufferCount(1);
-
-		pTargetMorphFormat->GetVertexBuffers().SetBuffer(0, offset,
-			numChannels,
-			semantics.GetData(),
-			semanticIndices.GetData(),
-			formats.GetData(),
-			components.GetData(),
-			offsets.GetData());
-
-		return pTargetMorphFormat;
-	}
-
-    TSharedPtr<const FMesh> EnsureFormatHasSkinningBuffers(TSharedPtr<const FMesh>& FormatMesh)
+    TManagedPtr<const FMesh> EnsureFormatHasSkinningBuffers(TManagedPtr<const FMesh>& FormatMesh)
     {
         const FMeshBufferSet& FormatMeshVertexBuffers = FormatMesh->GetVertexBuffers();
     
@@ -246,7 +197,7 @@ namespace
             return FormatMesh;
         }
 
-		TSharedPtr<FMesh> NewMesh = FormatMesh->Clone();
+		TManagedPtr<FMesh> NewMesh = FormatMesh->Clone();
         FMeshBufferSet& MeshBuffers = NewMesh->GetVertexBuffers();
         
         FMeshBuffer& Buffer = MeshBuffers.Buffers.AddDefaulted_GetRef();
@@ -302,14 +253,6 @@ UE::Mutable::Private::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const UE::Mutable::Pr
 		break;
 	}
 
-	case EOpType::ME_SETSKELETON:
-	{
-		Ptr<ASTOpMeshSetSkeleton> NewOp = UE::Mutable::Private::Clone<ASTOpMeshSetSkeleton>(at);
-		NewOp->Source = Visit(NewOp->Source.child(), currentFormatOp);
-		newAt = NewOp;
-		break;
-	}
-
 	case EOpType::ME_ADDMETADATA:
 	{
 		Ptr<ASTOpMeshAddMetadata> newOp = UE::Mutable::Private::Clone<ASTOpMeshAddMetadata>(at);
@@ -352,24 +295,6 @@ UE::Mutable::Private::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const UE::Mutable::Pr
 		Ptr<ASTOpMeshMorph> NewOp = UE::Mutable::Private::Clone<ASTOpMeshMorph>(at);
 		NewOp->Base = Visit(NewOp->Base.child(), currentFormatOp);
 
-		// Reformat the morph targets to match the new format.
-		TSharedPtr<const FMesh> pTargetFormat = FindBaseMeshConstant(currentFormatOp->Format.child());
-		TSharedPtr<const FMesh> pTargetMorphFormat = MakeMorphTargetFormat(pTargetFormat);
-
-		UE::Mutable::Private::Ptr<ASTOpConstantResource> NewFormatConstant = new ASTOpConstantResource();
-		NewFormatConstant->Type = EOpType::ME_CONSTANT;
-		NewFormatConstant->SetValue(pTargetMorphFormat, nullptr);
-		NewFormatConstant->SourceDataDescriptor = at->GetSourceDataDescriptor();
-
-		if (NewOp->Target)
-		{
-			UE::Mutable::Private::Ptr<ASTOpMeshFormat> newFormat = UE::Mutable::Private::Clone<ASTOpMeshFormat>(currentFormatOp);
-			newFormat->Flags = OP::MeshFormatArgs::Vertex | OP::MeshFormatArgs::IgnoreMissing;
-			newFormat->Format = NewFormatConstant;
-
-			NewOp->Target = Visit(NewOp->Target.child(), newFormat.get());
-		}
-
 		newAt = NewOp;
 		break;
 	}
@@ -385,7 +310,7 @@ UE::Mutable::Private::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const UE::Mutable::Pr
 
 	case EOpType::ME_APPLYPOSE:
 	{
-		TSharedPtr<const FMesh> TargetFormat = FindBaseMeshConstant(currentFormatOp->Format.child());
+		TManagedPtr<const FMesh> TargetFormat = FindBaseMeshConstant(currentFormatOp->Format.child());
         TargetFormat = EnsureFormatHasSkinningBuffers(TargetFormat);
 
 		Ptr<ASTOpMeshApplyPose> NewOp = UE::Mutable::Private::Clone<ASTOpMeshApplyPose>(at);
@@ -393,10 +318,10 @@ UE::Mutable::Private::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const UE::Mutable::Pr
         
 		UE::Mutable::Private::Ptr<ASTOpConstantResource> NewFormatConstant = new ASTOpConstantResource();
 		NewFormatConstant->Type = EOpType::ME_CONSTANT;
-		NewFormatConstant->SetValue(TargetFormat, nullptr);
+		NewFormatConstant->SetValue(TargetFormat);
 		NewFormatConstant->SourceDataDescriptor = at->GetSourceDataDescriptor();
 	
-        NewFormat->Flags = NewFormat->Flags | OP::MeshFormatArgs::OptimizeBuffers;
+        NewFormat->Flags = NewFormat->Flags | FOperation::MeshFormatArgs::OptimizeBuffers;
 
         // TODO: Optimize, in case no skinning data is found in the format mesh a generic buffer that can represent
         // all possible skinning formats is added. This is not optimal, we may want to add a flag to the format op

@@ -453,7 +453,7 @@ bool FLedWallCalibration::GenerateArucosForCalibrationPoint(
 
 	if (!CalibrationPoint)
 	{
-		UE_LOG(LogLedWallCalibration, Error, TEXT("Invalid CalibrationPointComponent."));
+		UE_LOGF(LogLedWallCalibration, Error, "Invalid CalibrationPointComponent.");
 		return false;
 	}
 
@@ -462,9 +462,8 @@ bool FLedWallCalibration::GenerateArucosForCalibrationPoint(
 
 	if (!ParentMeshComponent)
 	{
-		UE_LOG(LogLedWallCalibration, Error, TEXT(
-			"Calibration point did not have a static mesh component parent.  "
-			"This is required because the calibration points must stay with the mesh in case the mesh gets moved.")
+		UE_LOGF(LogLedWallCalibration, Error, "Calibration point did not have a static mesh component parent.  "
+			"This is required because the calibration points must stay with the mesh in case the mesh gets moved."
 		);
 
 		return false;
@@ -474,7 +473,7 @@ bool FLedWallCalibration::GenerateArucosForCalibrationPoint(
 
 	if (!StaticMesh)
 	{
-		UE_LOG(LogLedWallCalibration, Error, TEXT("ParentMeshComponent did not have a StaticMesh in it."));
+		UE_LOGF(LogLedWallCalibration, Error, "ParentMeshComponent did not have a StaticMesh in it.");
 		return false;
 	}
 
@@ -482,7 +481,7 @@ bool FLedWallCalibration::GenerateArucosForCalibrationPoint(
 
 	if (!MeshDescription)
 	{
-		UE_LOG(LogLedWallCalibration, Error, TEXT("Mesh did not have a valid Mesh Description"));
+		UE_LOGF(LogLedWallCalibration, Error, "Mesh did not have a valid Mesh Description");
 		return false;
 	}
 
@@ -493,8 +492,7 @@ bool FLedWallCalibration::GenerateArucosForCalibrationPoint(
 
 	if (MeshDescription->Triangles().Num() % 2)
 	{
-		UE_LOG(LogLedWallCalibration, Error, TEXT(
-			"Odd. The number of triangles (%d) was expected to be an even number."),
+		UE_LOGF(LogLedWallCalibration, Error, "Odd. The number of triangles (%d) was expected to be an even number.",
 			MeshDescription->Triangles().Num()
 		);
 
@@ -505,8 +503,7 @@ bool FLedWallCalibration::GenerateArucosForCalibrationPoint(
 
 	if (WallPanels.Num() != ExpectedNumPanels) // This indirectly verifies the calculated 4th uv/vertex
 	{
-		UE_LOG(LogLedWallCalibration, Error, TEXT(
-			"Panel detection failed because its detected amount (%d) does not equal half the number of triangles (%d)"),
+		UE_LOGF(LogLedWallCalibration, Error, "Panel detection failed because its detected amount (%d) does not equal half the number of triangles (%d)",
 			WallPanels.Num(),
 			ExpectedNumPanels
 		);
@@ -520,8 +517,7 @@ bool FLedWallCalibration::GenerateArucosForCalibrationPoint(
 
 	if (Options.TextureWidth < 1 || Options.TextureHeight < 1)
 	{
-		UE_LOG(LogLedWallCalibration, Error, TEXT(
-			"Invalid texture dimensions of %d x %d"),
+		UE_LOGF(LogLedWallCalibration, Error, "Invalid texture dimensions of %d x %d",
 			Options.TextureWidth,
 			Options.TextureHeight
 		);
@@ -547,7 +543,7 @@ bool FLedWallCalibration::GenerateArucosForCalibrationPoint(
 
 	if (DictionaryInfo.Dict.empty())
 	{
-		UE_LOG(LogLedWallCalibration, Error, TEXT("Invalid Aruco dictionary"));
+		UE_LOGF(LogLedWallCalibration, Error, "Invalid Aruco dictionary");
 		return false;
 	}
 
@@ -555,8 +551,7 @@ bool FLedWallCalibration::GenerateArucosForCalibrationPoint(
 
 	if (MarkerId < 1)
 	{
-		UE_LOG(LogLedWallCalibration, Error, TEXT(
-			"Invalid starting Marker Id (%d)"),
+		UE_LOGF(LogLedWallCalibration, Error, "Invalid starting Marker Id (%d)",
 			MarkerId
 		);
 
@@ -569,9 +564,8 @@ bool FLedWallCalibration::GenerateArucosForCalibrationPoint(
 
 		if (NumAvailableSymbols < WallPanels.Num())
 		{
-			UE_LOG(LogLedWallCalibration, Error, TEXT(
-				"Not enough symbols in Aruco dictionary. The number of detected panels is %d, "
-				"but the number of symbols after and including the starting marked id #%d is %d"),
+			UE_LOGF(LogLedWallCalibration, Error, "Not enough symbols in Aruco dictionary. The number of detected panels is %d, "
+				"but the number of symbols after and including the starting marked id #%d is %d",
 				WallPanels.Num(),
 				MarkerId,
 				NumAvailableSymbols
@@ -616,8 +610,7 @@ bool FLedWallCalibration::GenerateArucosForCalibrationPoint(
 
 		if (PanelWidthPixels < 1 || PanelHeightPixels < 1)
 		{
-			UE_LOG(LogLedWallCalibration, Warning, TEXT(
-				"Skipping invalid panel dimensions of %d x %d"),
+			UE_LOGF(LogLedWallCalibration, Warning, "Skipping invalid panel dimensions of %d x %d",
 				PanelWidthPixels,
 				PanelHeightPixels
 			);
@@ -630,8 +623,7 @@ bool FLedWallCalibration::GenerateArucosForCalibrationPoint(
 
 		if (MarkerBits % 2)
 		{
-			UE_LOG(LogLedWallCalibration, Warning, TEXT(
-				"MarkerBits (%d) was not an even number, so the marker won't be perfectly centered"),
+			UE_LOGF(LogLedWallCalibration, Warning, "MarkerBits (%d) was not an even number, so the marker won't be perfectly centered",
 				MarkerBits
 			);
 		}
@@ -722,7 +714,7 @@ bool FLedWallCalibration::GenerateArucosForCalibrationPoint(
 	return true;
 #else
 
-	UE_LOG(LogLedWallCalibration, Error, TEXT("OpenCV is required for Aruco support"));
+	UE_LOGF(LogLedWallCalibration, Error, "OpenCV is required for Aruco support");
 	return false;
 
 #endif //WITH_OPENCV

@@ -34,7 +34,7 @@ FAvaViewportBackgroundVisualizer::FAvaViewportBackgroundVisualizer(TSharedRef<IA
 
 	if (!ViewportSettings)
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportBackgroundVisualizer::FAvaViewportBackgroundVisualizer: Unable to find viewport settings."));
+		UE_LOGF(AvaViewportLog, Warning, "FAvaViewportBackgroundVisualizer::FAvaViewportBackgroundVisualizer: Unable to find viewport settings.");
 		return;
 	}
 
@@ -42,7 +42,7 @@ FAvaViewportBackgroundVisualizer::FAvaViewportBackgroundVisualizer(TSharedRef<IA
 
 	if (!BackgroundMaterial)
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportBackgroundVisualizer::FAvaViewportBackgroundVisualizer: Unable to find background material."));
+		UE_LOGF(AvaViewportLog, Warning, "FAvaViewportBackgroundVisualizer::FAvaViewportBackgroundVisualizer: Unable to find background material.");
 		return;
 	}
 
@@ -153,7 +153,7 @@ void FAvaViewportBackgroundVisualizer::UpdatePostProcessMaterial()
 {
 	if (!PostProcessMaterial)
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportBackgroundVisualizer::UpdatePostProcessMaterial: Invalid post process material."));
+		UE_LOGF(AvaViewportLog, Warning, "FAvaViewportBackgroundVisualizer::UpdatePostProcessMaterial: Invalid post process material.");
 		return;
 	}
 

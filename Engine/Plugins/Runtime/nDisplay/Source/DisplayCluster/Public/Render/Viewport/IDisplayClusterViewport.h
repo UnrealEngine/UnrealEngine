@@ -6,11 +6,11 @@
 #include "Render/Viewport/IDisplayClusterViewportConfiguration.h"
 #include "Render/Viewport/IDisplayClusterViewportPreview.h"
 
-#include "Render/Viewport/Containers/DisplayClusterViewport_Context.h"
+#include "Render/Viewport/Containers/DisplayClusterViewport_OverscanSettings.h"
+#include "Render/Viewport/Containers/DisplayClusterViewport_PostRenderSettings.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_RenderSettings.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_RenderSettingsICVFX.h"
-#include "Render/Viewport/Containers/DisplayClusterViewport_PostRenderSettings.h"
-#include "Render/Viewport/Containers/DisplayClusterViewport_OverscanSettings.h"
+#include "Render/Viewport/Containers/DisplayClusterViewportFrameData.h"
 
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameEnums.h"
 
@@ -18,6 +18,7 @@
 
 class UCameraComponent;
 class UWorld;
+class FSceneViewStateReference;
 struct FMinimalViewInfo;
 struct FOpenColorIOColorConversionSettings;
 
@@ -39,7 +40,20 @@ public:
 	virtual TSharedRef<class FDisplayClusterViewport, ESPMode::ThreadSafe> ToSharedRef() = 0;
 	virtual TSharedRef<const class FDisplayClusterViewport, ESPMode::ThreadSafe> ToSharedRef() const = 0;
 
+	/** Returns the usage flags of the viewport. */
+	virtual EDisplayClusterViewportFlags GetViewportFlags() const = 0;
+
+	/** Returns the base viewport identifier (not guaranteed to be unique across ICVFX viewports).
+	* Note: For ICVFX viewports returns:
+	*       - The name of the ICVFX camera for InCamera/Chromakey.
+	*       - The name of the Outer viewport for Lightcards.
+	*/
+	virtual FString GetBaseId() const = 0;
+
+	/** Returns the unique viewport identifier, guaranteed to be unique across the entire cluster. */
 	virtual FString GetId() const = 0;
+
+	/** Returns the identifier of the cluster node that owns this viewport. */
 	virtual FString GetClusterNodeId() const = 0;
 
 	/** Get viewport manager configuration interface. */
@@ -56,6 +70,9 @@ public:
 
 	/** Get viewport preview API */
 	virtual IDisplayClusterViewportPreview& GetViewportPreview() const = 0;
+
+	/** Get viewport proxy object. */
+	virtual TSharedRef<class IDisplayClusterViewportProxy, ESPMode::ThreadSafe> GetViewportProxy() const = 0;
 
 	/** Get main viewport render settings. */
 	virtual const FDisplayClusterViewport_RenderSettings&      GetRenderSettings() const = 0;
@@ -155,6 +172,24 @@ public:
 	/** Get viewport contexts */
 	virtual const TArray<FDisplayClusterViewport_Context>& GetContexts() const = 0;
 
+	/** Get viewport contexts captured during the previous frame. */
+	virtual const TArray<FDisplayClusterViewport_Context>& GetPrevFrameContexts() const = 0;
+
+	/** Get the frame data snapshot captured for the current frame. */
+	virtual const FDisplayClusterViewportFrameData& GetFrameData() const = 0;
+
+	/** Get the frame data snapshot captured during the previous frame. */
+	virtual const FDisplayClusterViewportFrameData& GetPrevFrameData() const = 0;
+
+	/**
+	 * Returns the ViewState for the specified viewport context, creating it if necessary.
+	 *
+	 * @param InContextNum Eye context index for this viewport.
+	 *
+	 * @return Shared pointer to the corresponding ViewState, or nullptr if ViewState usage is not allowed for this viewport.
+	 */
+	virtual TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> GetOrCreateViewState(uint32 InContextNum) = 0;
+
 	/** Get clipping planes used by this viewport
 	 * 
 	 * @return Clipping planes as FVector2D(ZNear, ZFar)
@@ -212,13 +247,14 @@ public:
 
 	/** Get View from current player camera
 	*
-	* @param InWorld - In this world, an active game camera will be searched for.
-	* @param bUseCameraPostprocess - if false, then InOutViewInfo.PostProcessBlendWeight is set to 0.
-	* @param InOutViewInfo         - (in,out) ViewPoint data
+	* @param InWorld                    - (in)       In this world, an active game camera will be searched for.
+	* @param bUseCameraPostprocess      - (in)       if false, then InOutViewInfo.PostProcessBlendWeight is set to 0.
+	* @param InOutViewInfo              - (in,out)   ViewPoint data
+	* @param OutCustomNearClippingPlane - (opt, out) Custom NCP, or a value less than zero if not defined.
 	*
 	* @return false if the viewpoint data cannot be retrieved.
 	*/
-	static bool GetPlayerCameraView(UWorld* InWorld, const bool bUseCameraPostprocess, FMinimalViewInfo& InOutViewInfo);
+	static bool GetPlayerCameraView(UWorld* InWorld, const bool bUseCameraPostprocess, FMinimalViewInfo& InOutViewInfo, float* OutCustomNearClippingPlane = nullptr);
 
 	///////////////// UE_DEPRECATED 5.3 ///////////////////
 

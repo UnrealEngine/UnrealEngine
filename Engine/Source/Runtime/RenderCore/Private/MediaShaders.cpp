@@ -7,6 +7,26 @@
 #include "PipelineStateCache.h"
 #include "ColorManagement/ColorManagementDefines.h"
 #include "ColorManagement/ColorSpace.h"
+#include "HAL/IConsoleManager.h"
+
+namespace
+{
+	TAutoConsoleVariable<bool> CVarMediaChromaInterpolation(
+		TEXT("r.Media.ChromaInterpolation"),
+		true,
+		TEXT("Global kill-switch for chroma interpolation in 4:2:2 YUV media conversion shaders.\n")
+		TEXT(" false: force off (nearest chroma)\n")
+		TEXT(" true: allow callers to request interpolation (default)"),
+		ECVF_RenderThreadSafe);
+
+	// Callers opt in via SetParameters; the CVar can force-disable globally.
+	uint32 ResolveChromaInterpolation(MediaShaders::EChromaInterpolation ChromaInterpolation)
+	{
+		const bool bEnabled = (ChromaInterpolation == MediaShaders::EChromaInterpolation::Enabled)
+			&& CVarMediaChromaInterpolation.GetValueOnRenderThread();
+		return bEnabled ? 1u : 0u;
+	}
+}
 
 FMediaVertexDeclaration::FMediaVertexDeclaration() = default;
 FMediaVertexDeclaration::~FMediaVertexDeclaration() = default;
@@ -81,7 +101,7 @@ namespace MediaShaders
 		FPlane(0.000000f, 0.000000f, 0.000000f, 0.000000f)
 	);
 
-	// YuvToSrgbPs4 is legacy. It is apparently a YuvToRgbRec709Scaled that was rounded to four digits after radix. 
+	// YuvToSrgbPs4 is legacy. It is apparently a YuvToRgbRec709Scaled that was rounded to four digits after radix.
 	const FMatrix YuvToSrgbPs4 = FMatrix(
 		FPlane(1.164400f,  0.000000f,  1.792700f, 0.000000f),
 		FPlane(1.164400f, -0.213300f, -0.532900f, 0.000000f),
@@ -219,22 +239,23 @@ IMPLEMENT_SHADER_TYPE(, FNV12ConvertPS, TEXT("/Engine/Private/MediaShaders.usf")
 void FNV12ConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FIntPoint & TexDim, FShaderResourceViewRHIRef SRV_Y, FShaderResourceViewRHIRef SRV_UV, const FIntPoint& OutputDimensions, const FMatrix44f& ColorTransform, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, bool bSwapChroma, MediaShaders::EToneMapMethod ToneMapMethod)
 {
 	// Ensure shader code assumptions about the layout of this enum are correct
-	static_assert(int(UE::Color::EEncoding::Linear) == 1, "Enum mismatch with use in shader code!");
-	static_assert(int(UE::Color::EEncoding::sRGB) == 2, "Enum mismatch with use in shader code!");
-	static_assert(int(UE::Color::EEncoding::ST2084) == 3, "Enum mismatch with use in shader code!");
-	static_assert(int(UE::Color::EEncoding::Gamma22) == 4, "Enum mismatch with use in shader code!");
-	static_assert(int(UE::Color::EEncoding::BT1886) == 5, "Enum mismatch with use in shader code!");
-	static_assert(int(UE::Color::EEncoding::Gamma26) == 6, "Enum mismatch with use in shader code!");
-	static_assert(int(UE::Color::EEncoding::Cineon) == 7, "Enum mismatch with use in shader code!");
-	static_assert(int(UE::Color::EEncoding::REDLog) == 8, "Enum mismatch with use in shader code!");
-	static_assert(int(UE::Color::EEncoding::REDLog3G10) == 9, "Enum mismatch with use in shader code!");
-	static_assert(int(UE::Color::EEncoding::SLog1) == 10, "Enum mismatch with use in shader code!");
-	static_assert(int(UE::Color::EEncoding::SLog2) == 11, "Enum mismatch with use in shader code!");
-	static_assert(int(UE::Color::EEncoding::SLog3) == 12, "Enum mismatch with use in shader code!");
-	static_assert(int(UE::Color::EEncoding::AlexaV3LogC) == 13, "Enum mismatch with use in shader code!");
-	static_assert(int(UE::Color::EEncoding::CanonLog) == 14, "Enum mismatch with use in shader code!");
-	static_assert(int(UE::Color::EEncoding::ProTune) == 15, "Enum mismatch with use in shader code!");
-	static_assert(int(UE::Color::EEncoding::VLog) == 16, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::Linear) == 1, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::sRGB) == 2, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::ST2084) == 3, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::Gamma22) == 4, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::BT1886) == 5, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::Gamma26) == 6, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::Cineon) == 7, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::REDLog) == 8, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::REDLog3G10) == 9, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::SLog1) == 10, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::SLog2) == 11, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::SLog3) == 12, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::AlexaV3LogC) == 13, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::CanonLog) == 14, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::ProTune) == 15, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::VLog) == 16, "Enum mismatch with use in shader code!");
+	static_assert(int32(UE::Color::EEncoding::HLG) == 17, "Enum mismatch with use in shader code!");
 
 	FNV12ConvertUB UB;
 	{
@@ -463,7 +484,7 @@ SHADER_PARAMETER(FVector2f, UVScale)
 SHADER_PARAMETER_TEXTURE(Texture2D, Texture)
 SHADER_PARAMETER_SAMPLER(SamplerState, Sampler)
 SHADER_PARAMETER(FMatrix44f, CSTransform)
-SHADER_PARAMETER(uint32, EOTF)				// 0 = linear, 1=sRGB, 2=ST2084
+SHADER_PARAMETER(uint32, EOTF)				// UE::Color::EEncoding value (see ColorManagementDefines.h).
 SHADER_PARAMETER(uint32, ToneMapMethod)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
@@ -496,7 +517,7 @@ SHADER_PARAMETER(FVector2f, UVScale)
 SHADER_PARAMETER_TEXTURE(Texture2D, Texture)
 SHADER_PARAMETER_SAMPLER(SamplerState, Sampler)
 SHADER_PARAMETER(FMatrix44f, CSTransform)
-SHADER_PARAMETER(uint32, EOTF)				// 0 = linear, 1=sRGB, 2=ST2084
+SHADER_PARAMETER(uint32, EOTF)				// UE::Color::EEncoding value (see ColorManagementDefines.h).
 SHADER_PARAMETER(uint32, ToneMapMethod)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
@@ -546,7 +567,7 @@ void FYCbCrConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParamete
 		UB.CbCrSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 		UB.CbCrTexture = CbCrTexture;
 		UB.ColorTransform = (FMatrix44f)MediaShaders::CombineColorTransformAndOffset(ColorTransform, YUVOffset);
-		
+
 		// Luma should be 1:1 with the output texture and needs to be point sampled
 		UB.LumaSampler = TStaticSamplerState<SF_Point>::GetRHI();
 		UB.LumaTexture = LumaTexture;
@@ -630,6 +651,47 @@ void FYUVConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters
 }
 
 
+/* FYUVScaledConvertPS shader
+ *****************************************************************************/
+
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FYUVScaledConvertUB, )
+SHADER_PARAMETER(FMatrix44f, ColorTransform)
+SHADER_PARAMETER(uint32, SrgbToLinear)
+SHADER_PARAMETER(FVector2f, UVScale)
+SHADER_PARAMETER(float, YUVScale)
+SHADER_PARAMETER_TEXTURE(Texture2D, YTexture)
+SHADER_PARAMETER_TEXTURE(Texture2D, UTexture)
+SHADER_PARAMETER_TEXTURE(Texture2D, VTexture)
+SHADER_PARAMETER_SAMPLER(SamplerState, YSampler)
+SHADER_PARAMETER_SAMPLER(SamplerState, USampler)
+SHADER_PARAMETER_SAMPLER(SamplerState, VSampler)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FYUVScaledConvertUB, "YUVScaledConvertUB");
+IMPLEMENT_SHADER_TYPE(, FYUVScaledConvertPS, TEXT("/Engine/Private/MediaShaders.usf"), TEXT("YUVScaledConvertPS"), SF_Pixel);
+
+
+void FYUVScaledConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YTexture, TRefCountPtr<FRHITexture> UTexture, TRefCountPtr<FRHITexture> VTexture, const FIntPoint& OutputDimensions, const FMatrix& ColorTransform, const FVector& YUVOffset, bool SrgbToLinear, float YUVScale)
+{
+	FYUVScaledConvertUB UB;
+	{
+		UB.ColorTransform = (FMatrix44f)MediaShaders::CombineColorTransformAndOffset(ColorTransform, YUVOffset);
+		UB.SrgbToLinear = SrgbToLinear;
+		UB.YTexture = YTexture;
+		UB.UTexture = UTexture;
+		UB.VTexture = VTexture;
+		UB.YSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		UB.USampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		UB.VSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		UB.UVScale = FVector2f((float) OutputDimensions.X / (float) YTexture->GetSizeX(), (float) OutputDimensions.Y / (float) YTexture->GetSizeY());
+		UB.YUVScale = YUVScale;
+	}
+
+	TUniformBufferRef<FYUVScaledConvertUB> Data = TUniformBufferRef<FYUVScaledConvertUB>::CreateUniformBufferImmediate(UB, UniformBuffer_SingleFrame);
+	SetUniformBufferParameter(BatchedParameters, GetUniformBufferParameter<FYUVScaledConvertUB>(), Data);
+}
+
+
 /* FYUVv216ConvertPS shader
  *****************************************************************************/
 
@@ -684,6 +746,7 @@ SHADER_PARAMETER(FMatrix44f, CSTransform)
 SHADER_PARAMETER(uint32, EOTF)
 SHADER_PARAMETER(uint32, ToneMapMethod)
 SHADER_PARAMETER(uint32, IsCbY0CrY1)
+SHADER_PARAMETER(uint32, InterpolateChroma)
 SHADER_PARAMETER(float, OutputDimX)
 SHADER_PARAMETER(float, OutputDimY)
 SHADER_PARAMETER_TEXTURE(Texture2D<float4>, YUVTexture)
@@ -693,7 +756,7 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FYUVv210ConvertUB, "YUVv210ConvertUB");
 IMPLEMENT_SHADER_TYPE(, FYUVv210ConvertPS, TEXT("/Engine/Private/MediaShaders.usf"), TEXT("YUVv210ConvertPS"), SF_Pixel);
 
 
-void FYUVv210ConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YUVTexture, const FIntPoint& OutputDimensions, const FMatrix44f& ColorTransform, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, bool bIsCbY0CrY1, MediaShaders::EToneMapMethod ToneMapMethod)
+void FYUVv210ConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YUVTexture, const FIntPoint& OutputDimensions, const FMatrix44f& ColorTransform, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, bool bIsCbY0CrY1, MediaShaders::EToneMapMethod ToneMapMethod, MediaShaders::EChromaInterpolation ChromaInterpolation)
 {
 	FYUVv210ConvertUB UB;
 	{
@@ -702,6 +765,7 @@ void FYUVv210ConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParame
 		UB.EOTF = static_cast<uint32>(Encoding);
 		UB.ToneMapMethod = static_cast<uint32>(ToneMapMethod);
 		UB.IsCbY0CrY1 = bIsCbY0CrY1;
+		UB.InterpolateChroma = ResolveChromaInterpolation(ChromaInterpolation);
 		UB.OutputDimX = (float)OutputDimensions.X;
 		UB.OutputDimY = (float)OutputDimensions.Y;
 		UB.YUVTexture = YUVTexture;
@@ -720,7 +784,7 @@ SHADER_PARAMETER(FMatrix44f, ColorTransform)
 SHADER_PARAMETER(FMatrix44f, CSTransform)
 SHADER_PARAMETER_SRV(Texture2D, SRV_Y)
 SHADER_PARAMETER_SAMPLER(SamplerState, BilinearClampedSamplerUV)
-SHADER_PARAMETER(uint32, EOTF)				// 0 = linear, 1=sRGB, 2=ST2084
+SHADER_PARAMETER(uint32, EOTF)				// UE::Color::EEncoding value (see ColorManagementDefines.h).
 SHADER_PARAMETER(uint32, ToneMapMethod)
 SHADER_PARAMETER(uint32, bIsARGBFmt)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
@@ -754,7 +818,7 @@ SHADER_PARAMETER(FMatrix44f, CSTransform)
 SHADER_PARAMETER(uint32, OutputWidth)
 SHADER_PARAMETER(uint32, OutputHeight)
 SHADER_PARAMETER_SRV(Texture2D<uint4>, Texture)
-SHADER_PARAMETER(uint32, EOTF)				// 0 = linear, 1=sRGB, 2=ST2084
+SHADER_PARAMETER(uint32, EOTF)				// UE::Color::EEncoding value (see ColorManagementDefines.h).
 SHADER_PARAMETER(uint32, ToneMapMethod)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 

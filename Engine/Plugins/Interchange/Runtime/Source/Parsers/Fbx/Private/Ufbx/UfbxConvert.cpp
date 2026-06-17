@@ -15,10 +15,4 @@ Convert::FMeshNameAndUid::FMeshNameAndUid(FUfbxParser& Parser, const ufbx_elemen
 {
 }
 
-Convert::FNodeNameAndUid::FNodeNameAndUid(FUfbxParser& Parser, UInterchangeSceneNode* ParentSceneNode, const ufbx_node& Node)
-	: Label(ParentSceneNode ?  Parser.GetElementName(Node.element) : TEXT("RootNode"))
-	, UniqueID(Parser.GetNodeUid(Node))
-{
-}
-
 }

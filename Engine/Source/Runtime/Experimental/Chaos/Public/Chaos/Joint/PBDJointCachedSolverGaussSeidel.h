@@ -62,6 +62,11 @@ struct FAxisConstraintDatas
 		const int32 ConstraintIndex,
 		FReal& DeltaLambda, 
 		FReal& Lambda);
+
+	/** Apply the impulse limits to the impulse delta and net impulse in SIMD */
+	void ApplyMaxLambdaSIMD(
+		VectorRegister4Float& DeltaLambda,
+		VectorRegister4Float& Lambda);
 	
 	
 

@@ -2,6 +2,10 @@
 
 #pragma once
 
+#include "HAL/Platform.h"
+
+#if PLATFORM_WINDOWS
+
 #include "MetaHumanPipelineMediaPlayerNode.h"
 
 namespace UE::MetaHuman::Pipeline
@@ -40,3 +44,5 @@ private:
 };
 
 }
+
+#endif // PLATFORM_WINDOWS

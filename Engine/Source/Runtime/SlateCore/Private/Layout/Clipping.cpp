@@ -82,7 +82,7 @@ void FSlateClippingZone::InitializeFromArbitraryPoints(const UE::Slate::FDepreca
 	bIsAxisAligned = false;
 
 	// Clipping is in pixel space, accept a very high tolerance
-	const float Tolerance = .1;
+	const float Tolerance = .1f;
 
 	// Since this is a rectangle check to edges.  If their points are equal they are aligned to the same axis and thus the whole rect is aligned
 	if (FMath::IsNearlyEqual(InTopLeft.X, InBottomLeft.X, Tolerance))
@@ -349,7 +349,7 @@ void FSlateClippingManager::PopClip()
 	}
 	else
 	{
-		UE_LOG(LogSlate, Error, TEXT("Attempting to pop clipping state below 0."));
+		UE_LOGF(LogSlate, Error, "Attempting to pop clipping state below 0.");
 	}
 }
 

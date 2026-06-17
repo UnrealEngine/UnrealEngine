@@ -746,16 +746,18 @@ namespace PropertyCustomizationHelpers
 			.ShowTransient(bShowTransient);
 	}
 
-	TSharedRef<SWidget> MakeComponentPickerWithMenu( UActorComponent* const InitialComponent, const bool AllowClear, FOnShouldFilterActor ActorFilter, FOnShouldFilterComponent ComponentFilter, FOnComponentSelected OnSet, FSimpleDelegate OnClose )
+	TSharedRef<SWidget> MakeComponentPickerWithMenu( UActorComponent* const InitialComponent, const bool AllowClear, FOnShouldFilterActor ActorFilter, FOnShouldFilterComponent ComponentFilter, FOnComponentSelected OnSet, FSimpleDelegate OnClose, UWorld* PickerWorld, bool bShowTransient)
 	{
 		return
 			SNew(SPropertyMenuComponentPicker)
 			.InitialComponent(InitialComponent)
 			.AllowClear(AllowClear)
+			.ShowTransient(bShowTransient)
 			.ActorFilter(ActorFilter)
 			.ComponentFilter(ComponentFilter)
 			.OnSet(OnSet)
-			.OnClose(OnClose);
+			.OnClose(OnClose)
+			.PickerWorld(PickerWorld);
 	}
 
 	TSharedRef<SWidget> MakeInteractiveActorPicker( FOnGetAllowedClasses OnGetAllowedClasses, FOnShouldFilterActor OnShouldFilterActor, FOnActorSelected OnActorSelectedFromPicker)
@@ -950,6 +952,8 @@ void SObjectPropertyEntryBox::Construct( const FArguments& InArgs )
 				.DisplayUseSelected(InArgs._DisplayUseSelected)
 				.DisplayBrowse(InArgs._DisplayBrowse)
 				.OnBrowseOverride(InArgs._OnBrowseOverride)
+				.OnBrowseToolTipOverride(InArgs._OnBrowseToolTipOverride)
+				.OnBrowseIconOverride(InArgs._OnBrowseIconOverride)
 				.EnableContentPicker(InArgs._EnableContentPicker)
 				.PropertyHandle(PropertyHandle)
 				.OwnerAssetDataArray(OwnerAssetDataArray)
@@ -960,6 +964,10 @@ void SObjectPropertyEntryBox::Construct( const FArguments& InArgs )
 				.CustomContentSlot()
 				[
 					InArgs._CustomContentSlot.Widget
+				]
+				.CustomButtonSlot()
+				[
+					InArgs._CustomButtonSlot.Widget
 				]
 		]
 	];

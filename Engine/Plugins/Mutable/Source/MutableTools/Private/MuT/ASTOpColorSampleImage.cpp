@@ -3,7 +3,7 @@
 #include "MuT/ASTOpColorSampleImage.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
@@ -39,12 +39,15 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpColorSampleImage::Hash() const
+	uint32 ASTOpColorSampleImage::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(Image.child().get());
-		hash_combine(Result, X.child().get());
-		hash_combine(Result, Y.child().get());
-		hash_combine(Result, Filter);
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Image));
+		Result = HashCombineFast(Result, GetTypeHash(X));
+		Result = HashCombineFast(Result, GetTypeHash(Y));
+		Result = HashCombineFast(Result, GetTypeHash(Filter));
+
 		return Result;
 	}
 
@@ -71,18 +74,31 @@ namespace UE::Mutable::Private
 	void ASTOpColorSampleImage::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ColourSampleImageArgs Args;
+			FOperation::ColorSampleImageArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Image) Args.Image = Image->linkedAddress;
-			if (X) Args.X = X->linkedAddress;
-			if (Y) Args.Y = Y->linkedAddress;
+			if (Image) 
+			{
+				Args.Image = Image->LinkedAddress;
+			}
+
+			if (X) 
+			{
+				Args.X = X->LinkedAddress;
+			}
+
+			if (Y) 
+			{
+				Args.Y = Y->LinkedAddress;
+			}
+
 			Args.Filter = Filter;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

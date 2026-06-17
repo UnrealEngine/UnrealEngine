@@ -20,7 +20,6 @@ void SGMECanvasItem::Construct(
 					.Invert(true)
 					.SolidBackground(true)
 					.CanvasId(ViewModel->GetCanvasId())
-					.Channel(ViewModel->GetColorChannel())
 					.Opacity(1.0f);
 
 	SGMEImageItem::Construct(

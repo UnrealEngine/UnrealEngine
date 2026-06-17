@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
 #include "AutoRTFMTestUtils.h"
 #include "Catch2Includes.h"
 
@@ -9,9 +10,10 @@
 #include <thread>
 #include <vector>
 
+#if AUTORTFM_SANITIZER
 TEST_CASE("OpenAPI.StartAbortAndStartAgain")
 {
-    AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+    AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
     AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
 
 	int ValueB = 0;
@@ -21,23 +23,17 @@ TEST_CASE("OpenAPI.StartAbortAndStartAgain")
 		// Recorded ValueB as starting at 0.
 		ValueB = 20;
 
-		AutoRTFM::Open([&]()
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
+			AutoRTFM::StartTransaction();
 			AutoRTFM::RecordOpenWrite(&ValueB);
 			ValueB = 10;
-			AutoRTFM::ForTheRuntime::RollbackTransaction();
+			AutoRTFM::AbortTransaction();
 
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByRequest == AutoRTFM::ForTheRuntime::GetContextStatus());
-			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
-
-			AutoRTFM::ForTheRuntime::StartTransaction();
+			AutoRTFM::StartTransaction();
 			AutoRTFM::RecordOpenWrite(&ValueC);
 			ValueC = 30;
-			AutoRTFM::ForTheRuntime::RollbackTransaction();
-
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByRequest == AutoRTFM::ForTheRuntime::GetContextStatus());
-			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
+			AutoRTFM::AbortTransaction();
 		});
 	});
 
@@ -45,19 +41,20 @@ TEST_CASE("OpenAPI.StartAbortAndStartAgain")
 	REQUIRE(ValueB == 20);
 	REQUIRE(ValueC == 0);
 
-	REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
+	REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 }
+#endif // AUTORTFM_SANITIZER
 
-TEST_CASE("OpenAPI.CommitScopedFromOpen_Illegal", "[.]")
+TEST_CASE("OpenAPI.CommitScopedFromOpen")
 {
 	AutoRTFM::ETransactionResult TransactResult = AutoRTFM::Transact([&]()
 	{
-		AutoRTFM::Open([&]()
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			AutoRTFM::ForTheRuntime::CommitTransaction(); // illegal. Can't Commit from within a scoped transaction
+			AutoRTFM::CommitTransaction();
 		});
 	});
-	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
+	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::Committed);
 }
 
 TEST_CASE("OpenAPI.RecordDataClosed_Illegal", "[.]")
@@ -65,11 +62,11 @@ TEST_CASE("OpenAPI.RecordDataClosed_Illegal", "[.]")
 	int Value = 0;
 	AutoRTFM::ETransactionResult TransactResult = AutoRTFM::Transact([&]()
 	{
-		REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]()
+		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 		{
 			AutoRTFM::RecordOpenWrite(&Value); // Illegal. Can't record writes explicitly while closed
 			Value = 1;
-		}));
+		});
 	});
 
 	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::Committed);
@@ -81,10 +78,9 @@ TEST_CASE("OpenAPI.WriteDataInTheOpen")
 	int Value = 0;
 	auto TransactResult = AutoRTFM::Transact([&]()
 	{
-		AutoRTFM::Open([&]()
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			AutoRTFM::RecordOpenWrite(&Value);
-			Value = 1;
+			AutoRTFM::Assign(Value, 1);
 		});
 	});
 
@@ -92,129 +88,114 @@ TEST_CASE("OpenAPI.WriteDataInTheOpen")
 	REQUIRE(Value == 1);
 }
 
-TEST_CASE("OpenAPI.RollbackTransaction.Lambda")
+TEST_CASE("OpenAPI.AbortTransaction.Lambda")
 {
 	auto TransactResult = AutoRTFM::Transact([&]()
 	{
-		AutoRTFM::Open([&]()
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			AutoRTFM::ForTheRuntime::RollbackTransaction();
+			AutoRTFM::AbortTransaction();
 		});
 		FAIL("AutoRTFM::Open failed to throw after an abort");
 	});
 	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
 }
 
-TEST_CASE("OpenAPI.RollbackTransaction.AUTORTFM_OPEN")
+TEST_CASE("OpenAPI.AbortTransaction.AUTORTFM_OPEN")
 {
 	struct S
 	{
-		AUTORTFM_OPEN static void RollbackTransaction()
+		AUTORTFM_OPEN static void AbortTransaction()
 		{
-			AutoRTFM::ForTheRuntime::RollbackTransaction();
+			AutoRTFM::AbortTransaction();
 		}
 	};
 
 	auto TransactResult = AutoRTFM::Transact([&]()
 	{
-		S::RollbackTransaction();
+		S::AbortTransaction();
 		FAIL("AUTORTFM_OPEN failed to throw after an abort");
 	});
 	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
 }
 
-TEST_CASE("OpenAPI.RollbackTransaction.AUTORTFM_OPEN_NO_VALIDATION")
+TEST_CASE("OpenAPI.AbortTransaction.AUTORTFM_OPEN_NO_VALIDATION")
 {
 	struct S
 	{
-		AUTORTFM_OPEN_NO_VALIDATION static void RollbackTransaction()
+		AUTORTFM_OPEN_NO_VALIDATION static void AbortTransaction()
 		{
-			AutoRTFM::ForTheRuntime::RollbackTransaction();
+			AutoRTFM::AbortTransaction();
 		}
 	};
 
 	auto TransactResult = AutoRTFM::Transact([&]()
 	{
-		S::RollbackTransaction();
+		S::AbortTransaction();
 		FAIL("AUTORTFM_OPEN_NO_VALIDATION failed to throw after an abort");
 	});
 	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
 }
 
-TEST_CASE("OpenAPI.RollbackTransaction.UE_AUTORTFM_ALWAYS_OPEN")
+TEST_CASE("OpenAPI.AbortTransaction.UE_AUTORTFM_ALWAYS_OPEN")
 {
 	struct S
 	{
-		UE_AUTORTFM_ALWAYS_OPEN static void RollbackTransaction()
+		UE_AUTORTFM_ALWAYS_OPEN static void AbortTransaction()
 		{
-			AutoRTFM::ForTheRuntime::RollbackTransaction();
+			AutoRTFM::AbortTransaction();
 		}
 	};
 
 	auto TransactResult = AutoRTFM::Transact([&]()
 	{
-		S::RollbackTransaction();
+		S::AbortTransaction();
 		FAIL("UE_AUTORTFM_ALWAYS_OPEN failed to throw after an abort");
 	});
 	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
 }
 
-TEST_CASE("OpenAPI.RollbackTransaction.UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION")
+TEST_CASE("OpenAPI.AbortTransaction.UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION")
 {
 	struct S
 	{
-		UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION static void RollbackTransaction()
+		UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION static void AbortTransaction()
 		{
-			AutoRTFM::ForTheRuntime::RollbackTransaction();
+			AutoRTFM::AbortTransaction();
 		}
 	};
 
 	auto TransactResult = AutoRTFM::Transact([&]()
 	{
-		S::RollbackTransaction();
+		S::AbortTransaction();
 		FAIL("UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION failed to throw after an abort");
 	});
 	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
 }
 
-TEST_CASE("OpenAPI.AbortTransaction")
-{
-	auto TransactResult = AutoRTFM::Transact([&]()
-	{
-		REQUIRE(AutoRTFM::EContextStatus::AbortedByRequest == AutoRTFM::Close([&]()
-		{
-			AutoRTFM::AbortTransaction();
-		}));
-		FAIL("AutoRTFM::Close should have no-op'ed because it's already closed from the Transact");
-	});
-	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::AbortedByRequest);
-}
-
-TEST_CASE("OpenAPI.RollbackTransactionDoubleScopedFromOpen")
+TEST_CASE("OpenAPI.AbortTransactionDoubleScopedFromOpen")
 {
 	unsigned long Value = -42;
 	bool bContinuedExecutionAfterRollback = false;
-	auto TransactResult = AutoRTFM::Transact([&]()
+	AutoRTFM::Testing::Commit([&]()
 	{
 		Value = 42;
 
-		auto transactResult2 = AutoRTFM::Transact([&]()
+		AutoRTFM::Testing::Abort([&]
 		{
 			Value = 42424242;
-			AutoRTFM::Open([&]()
+			AutoRTFM::Open([&]
 			{
-				AutoRTFM::ForTheRuntime::RollbackTransaction();
+				AutoRTFM::AbortTransaction();
 				bContinuedExecutionAfterRollback = true;
 			});
 			FAIL("AutoRTFM::Open failed to throw after a rollback");
 			Value = 24242424;
 		});
 
-		if (transactResult2 != AutoRTFM::ETransactionResult::AbortedByRequest) FAIL("transactResult2 != AutoRTFM::ETransactionResult::AbortedByRequest");
 		if (Value != 42) FAIL("Value != 42");
 		Value = 123123123;
 	});
-	REQUIRE(TransactResult == AutoRTFM::ETransactionResult::Committed);
 	REQUIRE(Value == 123123123);
 	REQUIRE(bContinuedExecutionAfterRollback);
 }
@@ -325,19 +306,19 @@ TEST_CASE("OpenAPI.OpenCloseOpenClose")
 		if (!AutoRTFM::IsClosed()) FAIL("A - NOT CLOSED AS EXPECTED!");
 
 		// -------------------------------------
-		AutoRTFM::Open([&]()
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
 			// B - WE ARE OPEN 
 			REQUIRE(!AutoRTFM::IsClosed());
 
 			// -------------------------------------
-			REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]()
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				// C - WE ARE CLOSED AGAIN
 				if (!AutoRTFM::IsClosed()) FAIL("C - NOT CLOSED AS EXPECTED!");
 
 				// -------------------------------------
-				AutoRTFM::Open([&]()
+				AutoRTFM::Open([&] AUTORTFM_DISABLE
 				{
 					// D - WE ARE OPEN AGAIN
 					REQUIRE(!AutoRTFM::IsClosed());
@@ -361,7 +342,7 @@ TEST_CASE("OpenAPI.OpenCloseOpenClose")
 				AutoRTFM::AbortTransaction();
 
 				// -------------------------------------
-				AutoRTFM::Open([&]()
+				AutoRTFM::Open([&] AUTORTFM_DISABLE
 				{
 					// F - WE ARE OPEN AGAIN //
 					REQUIRE(!AutoRTFM::IsClosed());
@@ -371,7 +352,10 @@ TEST_CASE("OpenAPI.OpenCloseOpenClose")
 				// G - BACK TO CLOSED AGAIN
 				if (!AutoRTFM::IsClosed()) FAIL("NOT CLOSED!");
 
-			}));
+			});
+
+			REQUIRE(AutoRTFM::ETransactionStatus::Executing == Status);
+
 			// -------------------------------------
 			// H - BACK TO OPEN 
 			REQUIRE(!AutoRTFM::IsClosed());
@@ -419,17 +403,19 @@ TEST_CASE("OpenAPI.Commit_TransactOpenCloseCommit")
 	{
 		if (!AutoRTFM::IsClosed()) FAIL("Not Closed");
 
-		AutoRTFM::Open([&]()
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
+			AutoRTFM::StartTransaction();
 
-			REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]()
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				Value = 42;
-			}));
+			});
+			
+			REQUIRE(AutoRTFM::ETransactionStatus::Executing == Status);
 
 			REQUIRE(Value == 42); // RTFM writes through immediately, so we can see this value in the open
-			AutoRTFM::ForTheRuntime::CommitTransaction();
+			AutoRTFM::CommitTransaction();
 		});
 
 		if (Value != 42) FAIL("Value != 42!");
@@ -452,30 +438,35 @@ TEST_CASE("OpenAPI.Commit_TransactOpenCloseRollback")
 	int Value = 10;
 	Value++;
 
+	bool bExecutedAfterOpen = false;
+	
 	// Close and start the top-level transaction
-	AutoRTFM::Transact([&]()
+	AutoRTFM::Testing::Commit([&]()
 	{
 		if (!AutoRTFM::IsClosed()) FAIL("Not Closed");
 
-		AutoRTFM::Open([&]()
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
+			AutoRTFM::StartTransaction();
 
-			REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]()
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				int Local = 0;
 				Local = 42;
 				Value = Local;
-			}));
+			});
 
-			AutoRTFM::ForTheRuntime::RollbackTransaction(); // undoes Value = 42 in the open
+			REQUIRE(AutoRTFM::ETransactionStatus::Executing == Status);
+
+			AutoRTFM::AbortTransaction(); // undoes Value = 42 in the open
 		});
 
-		FAIL("Should not reach here!");
+		bExecutedAfterOpen = true;
 	});
 
 	REQUIRE(Value == 11);
 	REQUIRE(!AutoRTFM::IsTransactional());
+	REQUIRE(bExecutedAfterOpen);
 }
 
 TEST_CASE("OpenAPI.DoubleTransact")
@@ -550,12 +541,11 @@ TEST_CASE("OpenAPI.StackWriteCommitInTheOpen1")
 	int Value = 0;
 	AutoRTFM::Transact([&]()
 	{
-		AutoRTFM::Open([&]()
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
-			AutoRTFM::RecordOpenWrite(&Value);
-			Value = 10;
-			AutoRTFM::ForTheRuntime::CommitTransaction();
+			AutoRTFM::StartTransaction();
+			AutoRTFM::Assign(Value, 10);
+			AutoRTFM::CommitTransaction();
 			REQUIRE(Value == 10);
 		});
 	});
@@ -567,41 +557,62 @@ TEST_CASE("OpenAPI.StackWriteCommitInTheOpen2")
 
 	AutoRTFM::Transact([&]()
 	{
-		AutoRTFM::Open([&]()
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
+			AutoRTFM::StartTransaction();
 
-			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]()
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
-				AutoRTFM::Open([&]()
+				AutoRTFM::Open([&] AUTORTFM_DISABLE
 				{
-					AutoRTFM::RecordOpenWrite(&Value);
-					Value = 10;
+					AutoRTFM::Assign(Value, 10);
 				});
 			});
-			REQUIRE(AutoRTFM::EContextStatus::OnTrack == Status);
 
-			AutoRTFM::ForTheRuntime::CommitTransaction();
+			REQUIRE(AutoRTFM::ETransactionStatus::Executing == Status);
+
+			AutoRTFM::CommitTransaction();
 		});
 
 		REQUIRE(Value == 10);
 	});
 }
 
-TEST_CASE("OpenAPI.StackWriteAbortInTheOpen1")
+TEST_CASE("OpenAPI.Open(StartTransaction, StackWrite, AbortTransaction)")
 {
 	int Value = 0;
-	AutoRTFM::Transact([&]()
+	bool bRanPostOpen = false;
+	AutoRTFM::Testing::Commit([&]()
 	{
-		AutoRTFM::Open([&]()
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
-			AutoRTFM::RecordOpenWrite(&Value);
-			Value = 10;
-			AutoRTFM::ForTheRuntime::RollbackTransaction();
+			AutoRTFM::StartTransaction();
+			AutoRTFM::Assign(Value, 10);
+			AutoRTFM::AbortTransaction();
 			REQUIRE(Value == 0);
 		});
+		bRanPostOpen = true;
 	});
+	REQUIRE(Value == 0);
+	REQUIRE(bRanPostOpen);
+}
+
+TEST_CASE("OpenAPI.Open(StackWrite, AbortTransaction)")
+{
+	int Value = 0;
+	bool bRanPostOpen = false;
+	AutoRTFM::Testing::Abort([&]()
+	{
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		{
+			AutoRTFM::Assign(Value, 10);
+			AutoRTFM::AbortTransaction();
+			REQUIRE(Value == 0);
+		});
+		bRanPostOpen = true;
+	});
+	REQUIRE(Value == 0);
+	REQUIRE(!bRanPostOpen);
 }
 
 #if defined(OPENAPI_ILLEGAL_TESTS)
@@ -610,12 +621,12 @@ TEST_CASE("OpenAPI.StackWriteCommitInTheOpen3_Illegal")
 	AutoRTFM::Transact([&]()
 	{
 		int Value = 0;
-		AutoRTFM::Open([&]()
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
+			AutoRTFM::StartTransaction();
 			AutoRTFM::RecordOpenWrite(&Value);
 			Value = 10;
-			AutoRTFM::ForTheRuntime::CommitTransaction();
+			AutoRTFM::CommitTransaction();
 			REQUIRE(Value == 10);
 		});
 	});
@@ -626,46 +637,18 @@ int Value1 = 0;
 
 TEST_CASE("OpenAPI.WriteMemory1")
 {
-	const int sourceValue = 10;
 	AutoRTFM::Transact([&]()
 	{
-		AutoRTFM::Open([&]()
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
+			AutoRTFM::StartTransaction();
 			
-			AutoRTFM::RecordOpenWrite(&Value1);
-			Value1 = sourceValue;
+			AutoRTFM::Assign(Value1, 10);
 
-			AutoRTFM::ForTheRuntime::CommitTransaction();
+			AutoRTFM::CommitTransaction();
 		});
 		REQUIRE(Value1 == 10);
 	});
-}
-
-TEST_CASE("OpenAPI.StackWriteAbortInTheOpen2")
-{
-	int Value = 0;
-	int bGotToA = false;
-	AutoRTFM::Transact([&]()
-	{
-		AutoRTFM::Open([&]()
-		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
-
-			// Illegal to write to Value because it's in the inner-most closed-nest
-			AutoRTFM::RecordOpenWrite(&Value);
-			Value = 10;
-
-			AutoRTFM::ForTheRuntime::RollbackTransaction();
-		});
-
-		// Never gets here
-		bGotToA = true;
-		REQUIRE(Value == 0);
-	});
-
-	REQUIRE(bGotToA == false);
-	REQUIRE(Value == 0);
 }
 
 TEST_CASE("OpenAPI.WriteTrivialStructure")
@@ -684,12 +667,11 @@ TEST_CASE("OpenAPI.WriteTrivialStructure")
 
 	AutoRTFM::Transact([&]()
 	{
-		AutoRTFM::Open([&]()
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
+			AutoRTFM::StartTransaction();
 
-			AutoRTFM::RecordOpenWrite(&Data);
-			Data = Data2;
+			AutoRTFM::Assign(Data, Data2);
 			REQUIRE(Data.A == 9);
 			REQUIRE(Data.B == 8.0);
 			REQUIRE(Data.C == 7.0f);
@@ -700,7 +682,7 @@ TEST_CASE("OpenAPI.WriteTrivialStructure")
 			REQUIRE(Data.E[3] == 666);
 			REQUIRE(Data.E[4] == 555);
 			
-			AutoRTFM::ForTheRuntime::RollbackTransaction();
+			AutoRTFM::AbortTransaction();
 			REQUIRE(Data.A == 1);
 			REQUIRE(Data.B == 2.0);
 			REQUIRE(Data.C == 3.0f);
@@ -731,12 +713,11 @@ TEST_CASE("OpenAPI.WriteTrivialStructure2")
 
 	AutoRTFM::Transact([&]()
 	{
-		AutoRTFM::Open([&]()
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
+			AutoRTFM::StartTransaction();
 				
-			AutoRTFM::RecordOpenWrite(&Data);
-			Data = Data2;
+			AutoRTFM::Assign(Data, Data2);
 			REQUIRE(Data.A == 9);
 			REQUIRE(Data.B == 8.0);
 			REQUIRE(Data.C == 7.0f);
@@ -747,8 +728,7 @@ TEST_CASE("OpenAPI.WriteTrivialStructure2")
 			REQUIRE(Data.E[3] == 666);
 			REQUIRE(Data.E[4] == 555);
 
-			AutoRTFM::RecordOpenWrite(&Data);
-			Data = Data3;
+			AutoRTFM::Assign(Data, Data3);
 			REQUIRE(Data.A == 19);
 			REQUIRE(Data.B == 28.0);
 			REQUIRE(Data.C == 37.0f);
@@ -759,7 +739,7 @@ TEST_CASE("OpenAPI.WriteTrivialStructure2")
 			REQUIRE(Data.E[3] == 7666);
 			REQUIRE(Data.E[4] == 8555);
 
-			AutoRTFM::ForTheRuntime::RollbackTransaction();
+			AutoRTFM::AbortTransaction();
 			REQUIRE(Data.A == 1);
 			REQUIRE(Data.B == 2.0);
 			REQUIRE(Data.C == 3.0f);
@@ -773,9 +753,10 @@ TEST_CASE("OpenAPI.WriteTrivialStructure2")
 	});
 }
 
+#if AUTORTFM_SANITIZER
 TEST_CASE("OpenAPI.Footgun1")
 {
-	AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+	AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
 	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
 
 	int ValueA = 0;
@@ -784,12 +765,12 @@ TEST_CASE("OpenAPI.Footgun1")
 	AutoRTFM::Transact([&]()
 	{
 		// Does nothing - already closed
-		REQUIRE(AutoRTFM::EContextStatus::AbortedByRequest == AutoRTFM::Close([&]()
+		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 		{
 			// Recorded ValueB as starting at 0.
 			ValueB = 123;
 
-			AutoRTFM::Open([&]()
+			AutoRTFM::Open([&] AUTORTFM_DISABLE
 			{
 				// Unrecorded assignments in the open
 				ValueA = 10;
@@ -799,19 +780,22 @@ TEST_CASE("OpenAPI.Footgun1")
 			// ValueA is now recorded as starting at 10
 			ValueA = 20;
 			AutoRTFM::AbortTransaction();
-		}));
+		});
+		REQUIRE(AutoRTFM::ETransactionStatus::AbortedByRequest == Status);
 	});
 
 	// We rollback the transaction to the value we had when we first recorded the address
 	REQUIRE(ValueA == 10);
 	REQUIRE(ValueB == 0);
 
-	REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
+	REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 }
+#endif // AUTORTFM_SANITIZER
 
+#if AUTORTFM_SANITIZER
 TEST_CASE("OpenAPI.Footgun2")
 {
-	AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+	AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
 	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
 
 	int ValueB = 0;
@@ -819,12 +803,12 @@ TEST_CASE("OpenAPI.Footgun2")
 	AutoRTFM::Transact([&]()
 	{
 		// Does nothing - already closed
-		REQUIRE(AutoRTFM::EContextStatus::AbortedByRequest == AutoRTFM::Close([&]()
+		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 		{
 			// Recorded ValueB as starting at 0.
 			ValueB = 20;
 
-			AutoRTFM::Open([&]()
+			AutoRTFM::Open([&] AUTORTFM_DISABLE
 			{
 				// Unrecorded assignments in the open
 				ValueB = 10;
@@ -836,15 +820,17 @@ TEST_CASE("OpenAPI.Footgun2")
 			// ValueA is now recorded as starting at 10
 			ValueC = 40;
 			AutoRTFM::AbortTransaction();
-		}));
+		});
+		REQUIRE(AutoRTFM::ETransactionStatus::AbortedByRequest == Status);
 	});
 
 	// We rollback the transaction to the value we had when we first recorded the address
 	REQUIRE(ValueB == 0);
 	REQUIRE(ValueC == 10);
 
-	REQUIRE(WarningContext.HasWarning(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
+	REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 }
+#endif // AUTORTFM_SANITIZER
 
 #if 0
 TEST_CASE("OpenAPI.StartCloseOnCommit")
@@ -855,13 +841,15 @@ TEST_CASE("OpenAPI.StartCloseOnCommit")
 	Value++;
 	(void)Value;
 
-	AutoRTFM::ForTheRuntime::StartTransaction();
+	AutoRTFM::StartTransaction();
 
 	// Can't close outside of a transaction
-	REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]()
+	AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 	{
 		Value = 420;
-	}));
+	});
+	
+	REQUIRE(AutoRTFM::ETransactionStatus::Executing == Status);
 
 	// assignment within the close should be visible to us
 	REQUIRE(Value == 420);
@@ -870,7 +858,7 @@ TEST_CASE("OpenAPI.StartCloseOnCommit")
 	Value = 42;
 	AutoRTFM::RecordOpenWrite(&Value);
 
-	AutoRTFM::ForTheRuntime::CommitTransaction();
+	AutoRTFM::CommitTransaction();
 
 	// Finally, 42 is committed to Value
 	REQUIRE(Value == 42);
@@ -892,29 +880,27 @@ TEST_CASE("OpenAPI.TransOpenStartCloseAbortAbort")
 
 	AutoRTFM::Transact([&]() 
 	{
-		AutoRTFM::Open([&]()
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
+			AutoRTFM::StartTransaction();
 
 			Value++;
 
 			Value = 42;
-			AutoRTFM::EContextStatus CloseStatus = AutoRTFM::Close([&]()
+			AutoRTFM::ETransactionStatus CloseStatus = AutoRTFM::Close([&]
 			{
 				Value = 420;
 				AutoRTFM::AbortTransaction();
 				bGetsToA = true;
 			});
 
-			REQUIRE(CloseStatus == AutoRTFM::EContextStatus::AbortedByRequest);
-
-			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
+			REQUIRE(CloseStatus == AutoRTFM::ETransactionStatus::AbortedByRequest);
 
 			REQUIRE(bGetsToA == false);
 
 			bGetsToB = true;
 			REQUIRE(Value == 42);
-			AutoRTFM::ForTheRuntime::RollbackTransaction();
+			AutoRTFM::AbortTransaction();
 			bGetsToC = true;
 			REQUIRE(Value == 42);
 		});
@@ -940,7 +926,7 @@ TEST_CASE("OpenAPI.TransOpenTransCloseAbortAbort")
 
 	AutoRTFM::Transact([&]() 
 	{
-		AutoRTFM::Open([&]()
+		AutoRTFM::Open([&] AUTORTFM_DISABLE
 		{
 			AutoRTFM::Transact([&]()
 			{
@@ -948,13 +934,15 @@ TEST_CASE("OpenAPI.TransOpenTransCloseAbortAbort")
 				Value++;
 
 				Value = 42;
-				// Can't close outside of a Transact
-				REQUIRE(AutoRTFM::EContextStatus::AbortedByRequest == AutoRTFM::Close([&]()
+
+				AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 				{
 					Value = 420;
 					AutoRTFM::AbortTransaction();
 					bGetsToA = true;
-				}));
+				});
+
+				REQUIRE(AutoRTFM::ETransactionStatus::AbortedByRequest == Status);
 
 				REQUIRE(bGetsToA == false);
 
@@ -978,27 +966,22 @@ TEST_CASE("OpenAPI.TransOpenTransCloseAbortAbort")
 
 TEST_CASE("OpenAPI.DeferredStartTransactionOverflow")
 {
-	AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION(); // Avoid stack overflow in hashing.
-
 	AutoRTFM::TransactThenOpen([&]
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8290");
-		
 		uint64 NestingCount = static_cast<uint64>(std::numeric_limits<uint16>::max()) + 42;
 		for (uint64 I = 0; I < NestingCount; ++I)
 		{
-			AutoRTFM::ForTheRuntime::StartTransaction();
+			AutoRTFM::StartTransaction();
 		}
 		for (uint64 I = 0; I < NestingCount; ++I)
 		{
 			if (!!(I % 2))
 			{
-				AutoRTFM::ForTheRuntime::CommitTransaction();
+				AutoRTFM::CommitTransaction();
 			}
 			else
 			{
-				AutoRTFM::ForTheRuntime::RollbackTransaction();
-				AutoRTFM::ForTheRuntime::ClearTransactionStatus();
+				AutoRTFM::AbortTransaction();
 			}
 		}
 	});
@@ -1012,7 +995,7 @@ TEST_CASE("OpenAPI.CheckRaceAgainstOtherThread")
 	{
 		AutoRTFM::Open([&]
 		{
-			std::thread([&]
+			std::thread([&] AUTORTFM_ENABLE // SOL-8741
 			{
 				// This should be a no-op in the spawnee thread.
 				AutoRTFM::RecordOpenWrite(&bHit);

@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "Containers/Ticker.h"
 #include "Modifiers/ActorModifierCoreDefs.h"
 #include "Subsystems/EngineSubsystem.h"
+#include "Tickable.h"
 #include "ActorModifierCoreSubsystem.generated.h"
 
 class AActor;
@@ -17,7 +19,7 @@ struct FAssetData;
 
 /** This subsystem handle all modifiers stack active in the engine and allows to create modifiers with registered metadata */
 UCLASS()
-class UActorModifierCoreSubsystem : public UEngineSubsystem
+class UActorModifierCoreSubsystem : public UEngineSubsystem, public FTickableGameObject
 {
 	GENERATED_BODY()
 
@@ -49,6 +51,9 @@ public:
 	}
 
 	ACTORMODIFIERCORE_API static UActorModifierCoreSubsystem* Get();
+
+	/** Gets the ticker for modifiers to use instead of CoreTicker */
+	ACTORMODIFIERCORE_API static FTSTicker& GetModifierTicker();
 
 	UActorModifierCoreSubsystem();
 
@@ -154,6 +159,16 @@ protected:
 
 	/** Called when a blueprint modifier gets replaced */
 	static FOnModifierReplaced OnModifierReplacedDelegate;
+
+	/** Ticker for modifiers to use instead of CoreTicker */
+	static FTSTicker ModifierTicker;
+
+	//~ Begin FTickableObjectBase
+	virtual ETickableTickType GetTickableTickType() const override;
+	virtual bool IsTickableInEditor() const override;
+	virtual void Tick(float InDeltaTime) override;
+	virtual TStatId GetStatId() const override;
+	//~ End FTickableObjectBase
 
 	//~ Begin UEngineSubsystem
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;

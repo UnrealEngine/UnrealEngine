@@ -9,6 +9,7 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "GPUSkinPublicDefs.h"
 
+class ISkinnedMeshComponent;
 class FMaterialRenderProxy;
 class FMeshElementCollector;
 class FPrimitiveDrawInterface;
@@ -112,9 +113,76 @@ struct FMeshToMeshVertData
 	float	 Weight = 0.0f;
 
 	// Dummy for alignment
-	uint32	 Padding;
+	uint32	 Padding = 0;
 
 	friend ENGINE_API FArchive& operator<<(FArchive& Ar, FMeshToMeshVertData& V);
+	
+	bool operator==(const FMeshToMeshVertData& Other) const
+	{
+		return PositionBaryCoordsAndDist == Other.PositionBaryCoordsAndDist &&
+			NormalBaryCoordsAndDist == Other.NormalBaryCoordsAndDist &&
+			TangentBaryCoordsAndDist == Other.TangentBaryCoordsAndDist &&
+			SourceMeshVertIndices[0] == Other.SourceMeshVertIndices[0] &&
+			SourceMeshVertIndices[1] == Other.SourceMeshVertIndices[1] &&
+			SourceMeshVertIndices[2] == Other.SourceMeshVertIndices[2] &&
+			SourceMeshVertIndices[3] == Other.SourceMeshVertIndices[3] &&
+			Weight == Other.Weight;
+	}
+};
+
+class FSkeletalMeshUnifiedBoneIndices
+{
+public:
+	FSkeletalMeshUnifiedBoneIndices(TConstArrayView<uint16> InUnifiedToSkeletonIndex)
+		: UnifiedToSkeletonIndex(InUnifiedToSkeletonIndex)
+	{
+		int32 MaxSkeletonIndex = -1;
+
+		for (int32 SkeletonIndex : UnifiedToSkeletonIndex)
+		{
+			MaxSkeletonIndex = FMath::Max(MaxSkeletonIndex, SkeletonIndex);
+		}
+
+		SkeletonToUnifiedBoneIndex.Init(INDEX_NONE, MaxSkeletonIndex + 1);
+
+		for (int32 UnifiedBoneIndex = 0; UnifiedBoneIndex < UnifiedToSkeletonIndex.Num(); ++UnifiedBoneIndex)
+		{
+			SkeletonToUnifiedBoneIndex[UnifiedToSkeletonIndex[UnifiedBoneIndex]] = (uint16)UnifiedBoneIndex;
+		}
+	}
+
+	bool IsValid() const
+	{
+		return !UnifiedToSkeletonIndex.IsEmpty();
+	}
+
+	int32 GetNumUnifiedBones() const
+	{
+		return UnifiedToSkeletonIndex.Num();
+	}
+
+	uint16 GetSkeletonToUnifiedIndex(int32 SkeletonIndex) const
+	{
+		check(IsValid());
+		return SkeletonToUnifiedBoneIndex.IsValidIndex(SkeletonIndex) ? SkeletonToUnifiedBoneIndex[SkeletonIndex] : INDEX_NONE;
+	}
+
+	int32 GetUnifiedToSkeletonIndex(int32 UnifiedIndex) const
+	{
+		check(IsValid());
+		return UnifiedToSkeletonIndex[UnifiedIndex];
+	}
+
+	TConstArrayView<uint16> GetBoneMap() const
+	{
+		return UnifiedToSkeletonIndex;
+	}
+
+	ENGINE_API void RemapVertex(TConstArrayView<uint16> BoneMap, FSoftSkinVertex& Vertex) const;
+
+private:
+	TConstArrayView<uint16> UnifiedToSkeletonIndex;
+	TArray<uint16> SkeletonToUnifiedBoneIndex;
 };
 
 /**
@@ -179,7 +247,7 @@ public:
 private:
 
 	/** List of components to reset */
-	TArray<TWeakObjectPtr<USkinnedMeshComponent>> MeshComponents;
+	TArray<TPair<TWeakObjectPtr<>, ISkinnedMeshComponent*>> SkinnedMeshComponents;
 
 	/** Whether we'll refresh the component bounds as we reset */
 	bool bRefreshBounds;

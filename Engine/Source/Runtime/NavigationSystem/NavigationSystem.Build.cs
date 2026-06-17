@@ -74,6 +74,7 @@ namespace UnrealBuildTool.Rules
                 // @todo api: Only public because of WITH_EDITOR and UNREALED_API
 				PublicDependencyModuleNames.Add("EditorFramework");
                 PublicDependencyModuleNames.Add("UnrealEd");
+                PrivateDependencyModuleNames.Add("SourceControl");
                 CircularlyReferencedDependentModules.Add("UnrealEd");
             }
         }

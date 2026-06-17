@@ -29,7 +29,7 @@ struct FSceneStateCachedBindingData : UE::PropertyBinding::FCachedBindingData, T
 
 	//~ Begin UE::PropertyBinding::FCachedBindingData
 	virtual void UpdatePropertyReferenceTooltip(const FProperty& InProperty, FTextBuilder& InOutTextBuilder) const override;
-	virtual bool GetPinTypeAndIconForProperty(const FProperty& InProperty, FPropertyBindingDataView InTargetDataView, FEdGraphPinType& OutPinType, const FSlateBrush*& OutIconBrush) const override;
+	virtual FPinInfo GetPinInfoForProperty(TNotNull<const FProperty*> InProperty, FPropertyBindingDataView InTargetDataView) const override;
 	virtual bool IsPropertyReference(const FProperty& InProperty) override;
 	virtual void UpdateSourcePropertyPath(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, const FPropertyBindingPath& InSourcePath, FString& OutString);
 	virtual bool CanBindToContextStructInternal(const UStruct* InStruct, const int32 InStructIndex) override;

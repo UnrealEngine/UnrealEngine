@@ -19,9 +19,9 @@ FKeyzoneSettings::FKeyzoneSettings()
 
 FKeyzoneSettings::~FKeyzoneSettings()
 {
-	if (SoundWaveProxy && SoundWaveProxy->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline)
+	if (SoundWaveData.IsValid() && SoundWaveData->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline)
 	{
-		IStreamingManager::Get().GetAudioStreamingManager().RemoveForceInlineSoundWave(SoundWaveProxy);
+		IStreamingManager::Get().GetAudioStreamingManager().RemoveForceInlineSoundWave(SoundWaveData.ToSharedRef());
 	}
 }
 
@@ -29,7 +29,7 @@ void FKeyzoneSettings::InitProxyData(const Audio::FProxyDataInitParams& InitPara
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FKeyzoneSettings_InitProxyData);
 
-	UE_LOG(LogKeyzoneSettings, Verbose, TEXT("Initializing new KeyzoneSettings proxy"));
+	UE_LOGF(LogKeyzoneSettings, Verbose, "Initializing new KeyzoneSettings proxy");
 	
 	// we should only be initializing the proxy data if the sound wave is valid
 	if (!ensure(SoundWave))
@@ -37,19 +37,24 @@ void FKeyzoneSettings::InitProxyData(const Audio::FProxyDataInitParams& InitPara
 		return;
 	}
 
-	if (SoundWaveProxy && SoundWaveProxy->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline)
+	if (SoundWaveData.IsValid() && SoundWaveData->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline)
 	{
 		// I don't think we'de ever hit this code, but let's just do this to be sure.
-		IStreamingManager::Get().GetAudioStreamingManager().RemoveForceInlineSoundWave(SoundWaveProxy);
+		IStreamingManager::Get().GetAudioStreamingManager().RemoveForceInlineSoundWave(SoundWaveData.ToSharedRef());
 	}
 	
 	TSharedPtr<Audio::IProxyData> AudioProxy = SoundWave->CreateProxyData(InitParams);
-	SoundWaveProxy = StaticCastSharedPtr<FSoundWaveProxy>(AudioProxy);
-	check(SoundWaveProxy);
-		
-	if (SoundWaveProxy->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline)
+	TSharedPtr<FSoundWaveProxy> TempSoundWaveProxy = StaticCastSharedPtr<FSoundWaveProxy>(AudioProxy);
+	if (!ensureMsgf(TempSoundWaveProxy, TEXT("FKeyzoneSettings::InitProxyData: CreateProxyData did not return an FSoundWaveProxy for '%s'"), *SoundWave->GetName()))
 	{
-		IStreamingManager::Get().GetAudioStreamingManager().AddForceInlineSoundWave(SoundWaveProxy);
+		return;
+	}
+	SoundWaveData = TempSoundWaveProxy->GetSoundWaveDataRef();
+	check(SoundWaveData);
+		
+	if (SoundWaveData->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline)
+	{
+		IStreamingManager::Get().GetAudioStreamingManager().AddForceInlineSoundWave(SoundWaveData.ToSharedRef());
 	}
 
 	// nulling out sound wave asset for this Keyzone

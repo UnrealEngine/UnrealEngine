@@ -14,45 +14,47 @@
 #include "Math/Color.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "AppleControllerInterface.h"
+#include "AppleKeyboardController.h"
+#include "AppleMouseController.h"
 
 
-#define KEYCODE_ENTER 1000
-#define KEYCODE_BACKSPACE 1001
-#define KEYCODE_ESCAPE 1002
-#define KEYCODE_TAB 1003
-#define KEYCODE_LEFT 1004
-#define KEYCODE_RIGHT 1005
-#define KEYCODE_DOWN 1006
-#define KEYCODE_UP 1007
-#define KEYCODE_LEFT_CONTROL 1008
-#define KEYCODE_LEFT_SHIFT 1009
-#define KEYCODE_LEFT_ALT 1010
-#define KEYCODE_LEFT_COMMAND 1011
-#define KEYCODE_CAPS_LOCK 1012
-#define KEYCODE_RIGHT_CONTROL 1013
-#define KEYCODE_RIGHT_SHIFT 1014
-#define KEYCODE_RIGHT_ALT 1015
-#define KEYCODE_RIGHT_COMMAND 1016
-#define KEYCODE_F1 1017
-#define KEYCODE_F2 1018
-#define KEYCODE_F3 1019
-#define KEYCODE_F4 1020
-#define KEYCODE_F5 1021
-#define KEYCODE_F6 1022
-#define KEYCODE_F7 1023
-#define KEYCODE_F8 1024
-#define KEYCODE_F9 1025
-#define KEYCODE_F10 1026
-#define KEYCODE_F11 1027
-#define KEYCODE_F12 1028
-#define KEYCODE_F13 1029
-#define KEYCODE_F14 1030
-#define KEYCODE_F15 1031
-#define KEYCODE_F16 1032
-#define KEYCODE_F17 1033
-#define KEYCODE_F18 1034
-#define KEYCODE_F19 1035
-#define KEYCODE_F20 1036
+#define KEYCODE_ENTER UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1000
+#define KEYCODE_BACKSPACE UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1001
+#define KEYCODE_ESCAPE UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1002
+#define KEYCODE_TAB UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1003
+#define KEYCODE_LEFT UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1004
+#define KEYCODE_RIGHT UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1005
+#define KEYCODE_DOWN UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1006
+#define KEYCODE_UP UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1007
+#define KEYCODE_LEFT_CONTROL UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1008
+#define KEYCODE_LEFT_SHIFT UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1009
+#define KEYCODE_LEFT_ALT UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1010
+#define KEYCODE_LEFT_COMMAND UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1011
+#define KEYCODE_CAPS_LOCK UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1012
+#define KEYCODE_RIGHT_CONTROL UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1013
+#define KEYCODE_RIGHT_SHIFT UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1014
+#define KEYCODE_RIGHT_ALT UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1015
+#define KEYCODE_RIGHT_COMMAND UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1016
+#define KEYCODE_F1 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1017
+#define KEYCODE_F2 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1018
+#define KEYCODE_F3 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1019
+#define KEYCODE_F4 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1020
+#define KEYCODE_F5 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1021
+#define KEYCODE_F6 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1022
+#define KEYCODE_F7 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1023
+#define KEYCODE_F8 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1024
+#define KEYCODE_F9 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1025
+#define KEYCODE_F10 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1026
+#define KEYCODE_F11 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1027
+#define KEYCODE_F12 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1028
+#define KEYCODE_F13 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1029
+#define KEYCODE_F14 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1030
+#define KEYCODE_F15 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1031
+#define KEYCODE_F16 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1032
+#define KEYCODE_F17 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1033
+#define KEYCODE_F18 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1034
+#define KEYCODE_F19 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1035
+#define KEYCODE_F20 UE_DEPRECATED_MACRO(5.8, "IOS KEYCODE Define has been deprecated. Use enum IOS::EUnrealKeyCode") 1036
 
 enum TouchType
 {
@@ -70,6 +72,14 @@ struct TouchInput
 	FVector2D LastPosition;
 	FVector2D Position;
 	float Force;
+};
+
+struct GestureInput
+{
+    EGestureEvent Type;
+    FVector2D     Delta;       // gesture delta (pan offset, swipe direction)
+    bool          bIsStart;    // UIGestureRecognizerStateBegan
+    bool          bIsEnd;      // UIGestureRecognizerStateEnded/Cancelled
 };
 
 enum class EIOSEventType : int32
@@ -102,6 +112,7 @@ class FIOSInputInterface : public FAppleControllerInterface, FSelfRegisteringExe
 public:
 
 	static TSharedRef< FIOSInputInterface > Create(  const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler );
+	void MapKeyboardModifierKeys();
 	static TSharedPtr< FIOSInputInterface > Get();
 
 public:
@@ -113,6 +124,8 @@ public:
 	 */
 	void SendControllerEvents();
 	
+	virtual void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler );
+	
 	/**
 	 * IInputInterface implementation
 	 */
@@ -120,7 +133,7 @@ public:
 	virtual void SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &values) override;
 
 	static APPLICATIONCORE_API void QueueTouchInput(const TArray<TouchInput>& InTouchEvents);
-	static void QueueKeyInput(int32 Key, int32 Char);
+	static APPLICATIONCORE_API void QueueGestureInput(const TArray<GestureInput>& InGestureInputs);
 
 	void SetGamepadsAllowed(bool bAllowed) { bAllowControllers = bAllowed; }
 	void SetGamepadsBlockDeviceFeedback(bool bBlock) { bControllersBlockDeviceFeedback = bBlock; }
@@ -128,8 +141,25 @@ public:
 	void EnableMotionData(bool bEnable);
 	bool IsMotionDataEnabled() const;
     
-    static void SetKeyboardInhibited(bool bInhibited) { bKeyboardInhibited = bInhibited; }
-    static bool IsKeyboardInhibited() { return bKeyboardInhibited; }
+	UE_DEPRECATED(5.8, "Please use SetKeyboardControllerInhibited")
+	static void SetKeyboardInhibited(bool bInhibited)
+	{
+	}
+	UE_DEPRECATED(5.8, "Please use IsKeyboardControllerInhibited")
+	static bool IsKeyboardInhibited()
+	{
+		return false;
+	}
+	
+	TWeakPtr<FAppleKeyboardController> GetKeyboardController();
+	
+	TWeakPtr<FAppleMouseController> GetMouseController();
+	
+	void SetKeyboardControllerInhibited(bool bInhibited);
+
+	bool IsKeyboardControllerInhibited() const;
+	
+	bool IsAnyPhysicalKeyboardConnected() const;
     
     NSData* GetGamepadGlyphRawData(const FGamepadKeyNames::Type& ButtonKey, uint32 ControllerIndex);
 
@@ -142,12 +172,6 @@ protected:
 private:
 
 	FIOSInputInterface( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler );
-
-    // handle disconnect and connect events
-    void HandleMouseConnection(GCMouse* Mouse);
-    void HandleMouseDisconnect(GCMouse* Mouse);
-    void HandleKeyboardConnection(GCKeyboard* Keyboard);
-    void HandleKeyboardDisconnect(GCKeyboard* Keyboard);
 
     /**
 	 * Get the current Movement data from the device
@@ -165,9 +189,9 @@ private:
 	void CalibrateMotion(uint32 PlayerIndex);
 
 private:
-	void ProcessTouchesAndKeys(uint32 ControllerId, const TArray<TouchInput>& InTouchInputStack, const TArray<int32>& InKeyInputStack);
-    void ProcessDeferredEvents();
-    void ProcessEvent(const FDeferredIOSEvent& Event);
+	void ProcessTouchesAndKeys(uint32 ControllerId, const TArray<TouchInput>& InTouchInputStack);
+
+	void ProcessGestures(uint32 ControllerId, const TArray<GestureInput>& InGestureInputStack);
 	
 	// can the remote be rotated to landscape
 	bool bAllowRemoteRotation;
@@ -209,17 +233,15 @@ private:
 
 	/** Last value sent to mobile haptics */
 	float LastHapticValue;
-	
+
+	// Cumulative pinch scale ratio for native gesture value conversion.
+	float CumulativePinchScale = 1.0f;
+
 	int HapticFeedbackSupportLevel;
-    
-    FCriticalSection EventsMutex;
-        TArray<FDeferredIOSEvent> DeferredEvents;
-        float MouseDeltaX;
-        float MouseDeltaY;
-        float ScrollDeltaY;
-        bool bHaveMouse;
-        static bool bKeyboardInhibited;
 	
 	static FName InputClassName_DefaultMobileTouch;
 	static FString HardwareDeviceIdentifier_DefaultMobileTouch;
+	
+	TSharedRef<FAppleKeyboardController> KeyboardController;
+	TSharedRef<FAppleMouseController> MouseController;
 };

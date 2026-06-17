@@ -3,8 +3,69 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "FrameTypes.h"
 
 #include "GizmoElementShared.generated.h"
+
+namespace UE::InteractiveToolsFramework
+{
+	/**
+	 * Construct a FFrame3 for the given plane parameters, to remove axis ambiguity and invalid transforms.
+	 * Normal = X, Up = Z, Side = Y
+	 */
+	template <typename RealType UE_REQUIRES(std::is_floating_point_v<RealType>)>
+	Geometry::TFrame3<RealType> MakePlaneFrame(
+		const Math::TVector<RealType>& InOrigin,
+		const Math::TVector<RealType>& InNormal,
+		const Math::TVector<RealType>& InUp,
+		const Math::TVector<RealType>& InSide)
+	{
+		// The order is really important here
+		return Geometry::TFrame3<RealType>(InOrigin, InNormal, InSide, InUp);
+	}
+
+	/** Decompose a plane frame into its origin, normal, up, and side vectors. */
+	template <typename RealType UE_REQUIRES(std::is_floating_point_v<RealType>)>
+	void BreakPlaneFrame(
+		const Geometry::TFrame3<RealType>& InFrame,
+		Math::TVector<RealType>& OutOrigin,
+		Math::TVector<RealType>& OutNormal,
+		Math::TVector<RealType>& OutUp,
+		Math::TVector<RealType>& OutSide)
+	{
+		// The order is really important here
+		OutOrigin = InFrame.Origin;
+		OutNormal = InFrame.X();
+		OutUp = InFrame.Z();
+		OutSide = InFrame.Y();
+	}
+
+	/** Decompose a plane frame into its normal, up, and side vectors. */
+	template <typename RealType UE_REQUIRES(std::is_floating_point_v<RealType>)>
+	void BreakPlaneFrame(
+		const Geometry::TFrame3<RealType>& InFrame,
+		Math::TVector<RealType>& OutNormal,
+		Math::TVector<RealType>& OutUp,
+		Math::TVector<RealType>& OutSide)
+	{
+		Math::TVector<RealType> UnusedOrigin;
+		BreakPlaneFrame<RealType>(InFrame, UnusedOrigin, OutNormal, OutUp, OutSide);
+	}
+
+	/** Decompose a plane quaternion into its normal, up, and side vectors. */
+	template <typename RealType UE_REQUIRES(std::is_floating_point_v<RealType>)>
+	void BreakPlaneQuaternion(
+		const FQuat& InQuaternion,
+		Math::TVector<RealType>& OutNormal,
+		Math::TVector<RealType>& OutUp,
+		Math::TVector<RealType>& OutSide)
+	{
+		// The order is really important here
+		OutNormal = InQuaternion.GetAxisX();
+		OutUp = InQuaternion.GetAxisZ();
+		OutSide = InQuaternion.GetAxisY();
+	}
+}
 
 //
 // Visible/hittable state of gizmo element

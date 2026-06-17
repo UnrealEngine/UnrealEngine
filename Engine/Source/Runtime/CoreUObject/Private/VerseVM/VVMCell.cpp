@@ -41,6 +41,12 @@ void VCell::SetEmergentType(FAccessContext Context, VEmergentType* EmergentType)
 	EmergentTypeOffset = FHeap::EmergentTypePtrToOffset(EmergentType);
 }
 
+void VCell::SetEmergentType(FAccessContext Context, uint32 Offset)
+{
+	Context.RunWriteBarrierNonNull(FHeap::EmergentTypeOffsetToPtr(Offset));
+	EmergentTypeOffset = Offset;
+}
+
 FString VCell::DebugName() const
 {
 	return GetEmergentType()->CppClassInfo->DebugName();
@@ -68,9 +74,9 @@ VValue VCell::Melt(FAllocationContext Context)
 	return GetEmergentType()->CppClassInfo->Melt(Context, this);
 }
 
-FOpResult VCell::Freeze(FAllocationContext Context, VTask* Task, FOp* AwaitPC)
+FOpResult VCell::Freeze(FAllocationContext Context, VTask* Task)
 {
-	return GetEmergentType()->CppClassInfo->Freeze(Context, this, Task, AwaitPC);
+	return GetEmergentType()->CppClassInfo->Freeze(Context, this, Task);
 }
 
 bool VCell::Subsumes(FAllocationContext Context, VValue Value)
@@ -81,6 +87,13 @@ bool VCell::Subsumes(FAllocationContext Context, VValue Value)
 void VCell::VisitMembers(FAllocationContext Context, FDebuggerVisitor& Visitor)
 {
 	GetEmergentType()->CppClassInfo->VisitMembers(Context, this, Visitor);
+}
+
+void VCell::SerializeLayout(FAllocationContext Context, const VCppClassInfo* CppClassInfo, VCell*& This, FArchive& Ar)
+{
+	FStructuredArchiveFromArchive StructuredArchive(Ar);
+	FStructuredArchiveVisitor Visitor(Context, StructuredArchive.GetSlot().EnterRecord());
+	CppClassInfo->SerializeLayout(Context, This, Visitor);
 }
 
 void VCell::Serialize(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
@@ -106,8 +119,7 @@ void VCell::ConductCensusImpl()
 
 ECompares VCell::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
 {
-	V_DIE("VCell subtype without `EqualImpl` override called! Either this type should have an override "
-		  "if comparable OR a non-comparable type is being compared which is an error.");
+	return ECompares::Undecidable;
 }
 
 uint32 VCell::GetTypeHashImpl()
@@ -122,7 +134,7 @@ VValue VCell::MeltImpl(FAllocationContext Context)
 		  "or an invalid subtype is being melted.");
 }
 
-FOpResult VCell::FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC)
+FOpResult VCell::FreezeImpl(FAllocationContext Context, VTask* Task)
 {
 	V_DIE("VCell subtype '%s' without `FreezeImpl` override called! Either this type should have an override "
 		  "or an invalid subtype is being frozen.",

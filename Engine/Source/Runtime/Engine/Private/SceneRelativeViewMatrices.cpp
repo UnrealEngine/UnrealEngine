@@ -8,12 +8,12 @@
 FRelativeViewMatrices FRelativeViewMatrices::Create(const FViewMatrices& Matrices, const FViewMatrices& PrevMatrices)
 {
 	FInitializer Initializer;
-	Initializer.ViewToWorld = Matrices.GetInvViewMatrix();
-	Initializer.WorldToView = Matrices.GetViewMatrix();
-	Initializer.ViewToClip = Matrices.GetProjectionMatrix();
-	Initializer.ClipToView = Matrices.GetInvProjectionMatrix();
-	Initializer.PrevViewToWorld = PrevMatrices.GetInvViewMatrix();
-	Initializer.PrevClipToView = PrevMatrices.GetInvProjectionMatrix();
+	Initializer.ViewToWorld = Matrices.GetViewToWorld();
+	Initializer.WorldToView = Matrices.GetWorldToView();
+	Initializer.ViewToClip = Matrices.GetViewToClip();
+	Initializer.ClipToView = Matrices.GetClipToView();
+	Initializer.PrevViewToWorld = PrevMatrices.GetViewToWorld();
+	Initializer.PrevClipToView = PrevMatrices.GetClipToView();
 	return Create(Initializer);
 }
 
@@ -49,12 +49,12 @@ FDFRelativeViewMatrices FDFRelativeViewMatrices::Create(const FViewMatrices& Mat
 {
 	FInitializer Initializer;
 	Initializer.ViewOrigin = Matrices.GetViewOrigin();
-	Initializer.ViewToWorld = Matrices.GetInvViewMatrix();
-	Initializer.WorldToView = Matrices.GetViewMatrix();
-	Initializer.ViewToClip = Matrices.GetProjectionMatrix();
-	Initializer.ClipToView = Matrices.GetInvProjectionMatrix();
-	Initializer.PrevViewToWorld = PrevMatrices.GetInvViewMatrix();
-	Initializer.PrevClipToView = PrevMatrices.GetInvProjectionMatrix();
+	Initializer.ViewToWorld = Matrices.GetViewToWorld();
+	Initializer.WorldToView = Matrices.GetWorldToView();
+	Initializer.ViewToClip = Matrices.GetViewToClip();
+	Initializer.ClipToView = Matrices.GetClipToView();
+	Initializer.PrevViewToWorld = PrevMatrices.GetViewToWorld();
+	Initializer.PrevClipToView = PrevMatrices.GetClipToView();
 	return Create(Initializer);
 }
 

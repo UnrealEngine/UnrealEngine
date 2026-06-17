@@ -58,7 +58,7 @@ public:
 
 	inline const FMatrix& GetLocalToWorldInverse() const { return LocalToWorldInverse; }
 
-	NIAGARA_API const FVector3f& GetLWCRenderTile() const;
+	const FVector3f& GetLWCRenderTile() const { return DynamicData.LWCRenderTile; }
 
 	NIAGARA_API TUniformBuffer<FPrimitiveUniformShaderParameters>* GetCustomUniformBufferResource(FRHICommandListBase& RHICmdList, bool bHasVelocity, const FBox& InstanceBounds = FBox(ForceInitToZero)) const;
 
@@ -69,8 +69,9 @@ public:
 	/** Some proxy wide dynamic settings passed down with the emitter dynamic data. */
 	struct FDynamicData
 	{
-		bool bUseCullProxy = false;
-		float LODDistanceOverride = -1.0f;
+		FVector3f	LWCRenderTile = FVector3f::ZeroVector;
+		bool		bUseCullProxy = false;
+		float		LODDistanceOverride = -1.0f;
 #if WITH_PARTICLE_PERF_STATS
 		FParticlePerfStatsContext PerfStatsContext;
 #endif

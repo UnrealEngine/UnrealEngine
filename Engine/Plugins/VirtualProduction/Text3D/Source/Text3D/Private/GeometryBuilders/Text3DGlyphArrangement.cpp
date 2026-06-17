@@ -17,9 +17,9 @@ void FText3DGlyphArrangement::Insert(const FSegment2f& Segment)
     InsertSegment({static_cast<double>(A.X), static_cast<double>(A.Y)}, {static_cast<double>(B.X), static_cast<double>(B.Y)}, VertexSnapTol);
 }
 
-int FText3DGlyphArrangement::InsertPoint(const FVector2d &InPoint, double InTol)
+int32 FText3DGlyphArrangement::InsertPoint(const FVector2d &InPoint, double InTol)
 {
-    int PIdx = FindExistingVertex(InPoint);
+    int32 PIdx = FindExistingVertex(InPoint);
     if (PIdx > -1)
     {
         return -1;
@@ -28,8 +28,8 @@ int FText3DGlyphArrangement::InsertPoint(const FVector2d &InPoint, double InTol)
     // TODO: currently this tries to add the vertex on the closest edge below tolerance; we should instead insert at *every* edge below tolerance!  ... but that is more inconvenient to write
     FVector2d x = FVector2d::Zero(), y = FVector2d::Zero();
     double ClosestDistSq = InTol*InTol;
-    int FoundEdgeToSplit = -1;
-    for (int EID = 0, ExistingEdgeMax = Graph.MaxEdgeID(); EID < ExistingEdgeMax; EID++)
+    int32 FoundEdgeToSplit = -1;
+    for (int32 EID = 0, ExistingEdgeMax = Graph.MaxEdgeID(); EID < ExistingEdgeMax; EID++)
     {
         if (!Graph.IsEdge(EID))
         {
@@ -51,20 +51,20 @@ int FText3DGlyphArrangement::InsertPoint(const FVector2d &InPoint, double InTol)
         EMeshResult result = Graph.SplitEdge(FoundEdgeToSplit, splitInfo);
         ensureMsgf(result == EMeshResult::Ok, TEXT("insert_into_segment: edge split failed?"));
         Graph.SetVertex(splitInfo.VNew, InPoint);
-        PointHash.InsertPointUnsafe(splitInfo.VNew, InPoint);
+        PointHash.InsertPoint(splitInfo.VNew, InPoint);
         return splitInfo.VNew;
     }
 
-    int VID = Graph.AppendVertex(InPoint);
-    PointHash.InsertPointUnsafe(VID, InPoint);
+    int32 VID = Graph.AppendVertex(InPoint);
+    PointHash.InsertPoint(VID, InPoint);
     return VID;
 }
 
 bool FText3DGlyphArrangement::InsertSegment(FVector2d InA, FVector2d InB, double InTol)
 {
     // handle degenerate edges
-    int a_idx = FindExistingVertex(InA);
-    int b_idx = FindExistingVertex(InB);
+    int32 a_idx = FindExistingVertex(InA);
+    int32 b_idx = FindExistingVertex(InB);
     if (a_idx == b_idx && a_idx >= 0)
     {
         return false;
@@ -103,14 +103,14 @@ bool FText3DGlyphArrangement::InsertSegment(FVector2d InA, FVector2d InB, double
     FindIntersectingVertices(segAB, a_idx, b_idx, points, InTol);
 
     // insert intersections into existing segments
-    for (int i = 0, N = Hits.Num(); i < N; ++i)
+    for (int32 i = 0, N = Hits.Num(); i < N; ++i)
     {
         FIntersection Intr = Hits[i];
-        int EID = Intr.EID;
+        int32 EID = Intr.EID;
         double t0 = Intr.Intr.Parameter0, t1 = Intr.Intr.Parameter1;
 
         // insert first point at t0
-        int new_eid = -1;
+        int32 new_eid = -1;
         if (Intr.Intr.Type == EIntersectionType::Point || Intr.Intr.Type == EIntersectionType::Segment)
         {
             FIndex2i new_info = SplitSegmentAtDistance(EID, t0, VertexSnapTol);
@@ -152,7 +152,7 @@ bool FText3DGlyphArrangement::InsertSegment(FVector2d InA, FVector2d InB, double
     if (a_idx == -1)
     {
         a_idx = Graph.AppendVertex(InA);
-        PointHash.InsertPointUnsafe(a_idx, InA);
+        PointHash.InsertPoint(a_idx, InA);
     }
     if (b_idx == -1)
     {
@@ -161,7 +161,7 @@ bool FText3DGlyphArrangement::InsertSegment(FVector2d InA, FVector2d InB, double
     if (b_idx == -1)
     {
         b_idx = Graph.AppendVertex(InB);
-        PointHash.InsertPointUnsafe(b_idx, InB);
+        PointHash.InsertPoint(b_idx, InB);
     }
 
     // add start/end to points list. These may be duplicates but we will sort that out after
@@ -172,10 +172,10 @@ bool FText3DGlyphArrangement::InsertSegment(FVector2d InA, FVector2d InB, double
 
     // connect sequential points, as long as they aren't the same point,
     // and the segment doesn't already exist
-    for (int k = 0; k < points.Num() - 1; ++k)
+    for (int32 k = 0; k < points.Num() - 1; ++k)
     {
-        int v0 = points[k].VID;
-        int v1 = points[k + 1].VID;
+        int32 v0 = points[k].VID;
+        int32 v1 = points[k + 1].VID;
         if (v0 == v1)
         {
             continue;
@@ -186,7 +186,7 @@ bool FText3DGlyphArrangement::InsertSegment(FVector2d InA, FVector2d InB, double
             // sanity check; technically this can happen and still be correct but it's more likely an error case
             ensureMsgf(FMath::Abs(points[k].T - points[k + 1].T) >= std::numeric_limits<float>::epsilon(), TEXT("insert_segment: different points have same T??"));
 
-            const int EID = Graph.AppendEdge(v0, v1);
+            const int32 EID = Graph.AppendEdge(v0, v1);
             Directions.Add(EID, v0 < v1);
         }
     }
@@ -194,13 +194,13 @@ bool FText3DGlyphArrangement::InsertSegment(FVector2d InA, FVector2d InB, double
     return true;
 }
 
-FIndex2i FText3DGlyphArrangement::SplitSegmentAtDistance(int InEID, double InDistance, double InTol)
+FIndex2i FText3DGlyphArrangement::SplitSegmentAtDistance(int32 InEID, double InDistance, double InTol)
 {
     FIndex2i ev = Graph.GetEdgeV(InEID);
     FSegment2d seg = FSegment2d(Graph.GetVertex(ev.A), Graph.GetVertex(ev.B));
 
-    int use_vid = -1;
-    int new_eid = -1;
+    int32 use_vid = -1;
+    int32 new_eid = -1;
     if (InDistance < -(seg.Extent - InTol))
     {
         use_vid = ev.A;
@@ -214,7 +214,7 @@ FIndex2i FText3DGlyphArrangement::SplitSegmentAtDistance(int InEID, double InDis
         FVector2d Pt = seg.PointAt(InDistance);
         FDynamicGraph2d::FEdgeSplitInfo splitInfo;
         EMeshResult result;
-        int CrossingVert = FindExistingVertex(Pt);
+        int32 CrossingVert = FindExistingVertex(Pt);
         if (CrossingVert == -1)
         {
             result = Graph.SplitEdge(InEID, splitInfo);
@@ -232,22 +232,22 @@ FIndex2i FText3DGlyphArrangement::SplitSegmentAtDistance(int InEID, double InDis
         if (CrossingVert == -1)
         {	// position + track added vertex
             Graph.SetVertex(use_vid, Pt);
-            PointHash.InsertPointUnsafe(splitInfo.VNew, Pt);
+            PointHash.InsertPoint(splitInfo.VNew, Pt);
         }
     }
     return FIndex2i(use_vid, new_eid);
 }
 
-int FText3DGlyphArrangement::FindExistingVertex(const FVector2d& InPoint) const
+int32 FText3DGlyphArrangement::FindExistingVertex(const FVector2d& InPoint) const
 {
     return FindNearestVertex(InPoint, VertexSnapTol);
 }
 
-int FText3DGlyphArrangement::FindNearestVertex(const FVector2d& InPoint, double InSearchRadius, int InIgnoreVID) const
+int32 FText3DGlyphArrangement::FindNearestVertex(const FVector2d& InPoint, double InSearchRadius, int32 InIgnoreVID) const
 {
-    auto FuncDistSq = [&](int B) { return DistanceSquared(InPoint, Graph.GetVertex(B)); };
-    auto FuncIgnore = [&](int VID) { return VID == InIgnoreVID; };
-    TPair<int, double> found = (InIgnoreVID == -1) ? PointHash.FindNearestInRadius(InPoint, InSearchRadius, FuncDistSq)
+    auto FuncDistSq = [&](int32 B) { return DistanceSquared(InPoint, Graph.GetVertex(B)); };
+    auto FuncIgnore = [&](int32 VID) { return VID == InIgnoreVID; };
+    TPair<int32, double> found = (InIgnoreVID == -1) ? PointHash.FindNearestInRadius(InPoint, InSearchRadius, FuncDistSq)
                                                  : PointHash.FindNearestInRadius(InPoint, InSearchRadius, FuncDistSq, FuncIgnore);
     if (found.Key == PointHash.GetInvalidValue())
     {
@@ -258,18 +258,18 @@ int FText3DGlyphArrangement::FindNearestVertex(const FVector2d& InPoint, double 
 
 bool FText3DGlyphArrangement::FindIntersectingEdges(const FVector2d& InA, const FVector2d& InB, TArray<FIntersection>& OutHits, double InTol) const
 {
-    int num_hits = 0;
+    int32 num_hits = 0;
     FVector2d x = FVector2d::Zero(), y = FVector2d::Zero();
     FVector2d EPerp = UE::Geometry::PerpCW(InB - InA);
     UE::Geometry::Normalize(EPerp);
-    for (int EID : Graph.EdgeIndices())
+    for (int32 EID : Graph.EdgeIndices())
     {
         Graph.GetEdgeV(EID, x, y);
         // inlined version of WhichSide with pre-normalized EPerp, to ensure Tolerance is consistent for different edge lengths
         double SignX = EPerp.Dot(x - InA);
         double SignY = EPerp.Dot(y - InA);
-        int SideX = (SignX > InTol ? +1 : (SignX < -InTol ? -1 : 0));
-        int SideY = (SignY > InTol ? +1 : (SignY < -InTol ? -1 : 0));
+        int32 SideX = (SignX > InTol ? +1 : (SignX < -InTol ? -1 : 0));
+        int32 SideY = (SignY > InTol ? +1 : (SignY < -InTol ? -1 : 0));
         if (SideX == SideY && SideX != 0)
         {
             continue; // both pts on same side
@@ -293,9 +293,9 @@ bool FText3DGlyphArrangement::FindIntersectingEdges(const FVector2d& InA, const 
 
 bool FText3DGlyphArrangement::FindIntersectingVertices(const FSegment2d &InSegmentAB, int32 InVIDA, int32 InVIDB, TArray<FSegmentPoint>& OutHits, double InTol)
 {
-    int num_hits = 0;
+    int32 num_hits = 0;
 
-    for (int VID : Graph.VertexIndices())
+    for (int32 VID : Graph.VertexIndices())
     {
         if (Graph.GetVtxEdgeCount(VID) > 0 || VID == InVIDA || VID == InVIDB) // if it's an existing edge or on the currently added edge, it's not floating so skip it
         {

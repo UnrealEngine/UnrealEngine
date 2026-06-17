@@ -85,11 +85,6 @@ float UWorldPartitionRuntimeCellDataSpatialHash::ComputeSourceToCellAngleFactor(
 	return AngleFactor;
 }
 
-void UWorldPartitionRuntimeCellDataSpatialHash::AppendStreamingSourceInfo(const FWorldPartitionStreamingSource& Source, const FSphericalSector& SourceShape, const FWorldPartitionStreamingContext& Context) const
-{
-	Super::AppendStreamingSourceInfo(Source, SourceShape, Context, false);
-}
-
 void UWorldPartitionRuntimeCellDataSpatialHash::AppendStreamingSourceInfo(const FWorldPartitionStreamingSource& Source, const FSphericalSector& SourceShape, const FWorldPartitionStreamingContext& Context, bool bBlockOnSlowLoading) const
 {
 	Super::AppendStreamingSourceInfo(Source, SourceShape, Context, bBlockOnSlowLoading);
@@ -100,10 +95,10 @@ void UWorldPartitionRuntimeCellDataSpatialHash::AppendStreamingSourceInfo(const 
 	if (bBlockOnSlowLoading && Source.bBlockOnSlowLoading)
 	{
 		CachedMinSquareDistanceToBlockingSource2D = FMath::Min(SquareDistance2D, CachedMinSquareDistanceToBlockingSource2D);
-		CachedMinBlockOnSlowStreamingRatio2D = FMath::Min(CachedMinBlockOnSlowStreamingRatio2D, FMath::Sqrt(CachedMinSquareDistanceToBlockingSource2D) / SourceShape.GetRadius());
+		CachedMinBlockOnSlowStreamingRatio2D = FMath::Min(CachedMinBlockOnSlowStreamingRatio2D, FMath::SafeDivide(FMath::Sqrt(CachedMinSquareDistanceToBlockingSource2D), SourceShape.GetRadius()));
 	}
 	CachedMinSquareDistanceToSource2D = FMath::Min(SquareDistance2D, CachedMinSquareDistanceToSource2D);
-	CachedMinSlowStreamingRatio2D = FMath::Min(CachedMinSlowStreamingRatio2D, FMath::Sqrt(CachedMinSquareDistanceToSource2D) / SourceShape.GetRadius());
+	CachedMinSlowStreamingRatio2D = FMath::Min(CachedMinSlowStreamingRatio2D, FMath::SafeDivide(FMath::Sqrt(CachedMinSquareDistanceToSource2D), SourceShape.GetRadius()));
 
 	CachedSourceSquaredDistances.Add(SquareDistance2D);
 	CachedSourcePriorityWeights.Add(1.0f - ((float)Source.Priority / (float)EStreamingSourcePriority::Lowest));

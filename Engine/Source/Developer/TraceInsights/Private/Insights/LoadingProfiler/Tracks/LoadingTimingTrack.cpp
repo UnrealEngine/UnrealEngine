@@ -26,6 +26,92 @@ namespace UE::Insights::LoadingProfiler
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// FLoadingTimingTrackFilterContext
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FLoadingTimingTrackFilterContext : public FBaseFilterContext
+{
+public:
+	FLoadingTimingTrackFilterContext(const FLoadingTimingTrack& InTrack)
+		: Track(InTrack)
+	{
+	}
+	virtual ~FLoadingTimingTrackFilterContext() = default;
+
+	virtual bool HasData(int32 Key) const override
+	{
+		switch (Key)
+		{
+		case static_cast<int32>(EFilterField::StartTime):
+		case static_cast<int32>(EFilterField::EndTime):
+		case static_cast<int32>(EFilterField::Duration):
+		case static_cast<int32>(EFilterField::TrackName):
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	virtual EFilterDataType GetDataType(int32 Key) const override
+	{
+		switch (Key)
+		{
+		case static_cast<int32>(EFilterField::StartTime):
+		case static_cast<int32>(EFilterField::EndTime):
+		case static_cast<int32>(EFilterField::Duration):
+			return EFilterDataType::Double;
+		case static_cast<int32>(EFilterField::TrackName):
+			return EFilterDataType::String;
+		default:
+			return EFilterDataType::Void;
+		}
+	}
+
+	virtual double GetDataAsDouble(int32 Key) const override
+	{
+		if (Key == static_cast<int32>(EFilterField::StartTime))
+		{
+			return EventStartTime;
+		}
+		if (Key == static_cast<int32>(EFilterField::EndTime))
+		{
+			return EventEndTime;
+		}
+		if (Key == static_cast<int32>(EFilterField::Duration))
+		{
+			return EventEndTime - EventStartTime;
+		}
+		return 0.0;
+	}
+
+	virtual const FString& GetDataAsString(int32 Key) const override
+	{
+		if (Key == static_cast<int32>(EFilterField::TrackName))
+		{
+			return Track.GetName();
+		}
+		return EmptyString;
+	}
+
+	void SetEvent(double StartTime, double EndTime, uint32 Depth, const TraceServices::FLoadTimeProfilerCpuEvent& InEvent)
+	{
+		EventStartTime = StartTime;
+		EventEndTime = EndTime;
+		EventDepth = Depth;
+		Event = &InEvent;
+	}
+
+private:
+	const FLoadingTimingTrack& Track;
+	double EventStartTime = 0.0;
+	double EventEndTime = 0.0;
+	uint32 EventDepth = 0;
+	const TraceServices::FLoadTimeProfilerCpuEvent* Event;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FLoadingTimingTrack
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 INSIGHTS_IMPLEMENT_RTTI(FLoadingTimingTrack)
 
@@ -34,46 +120,55 @@ INSIGHTS_IMPLEMENT_RTTI(FLoadingTimingTrack)
 void FLoadingTimingTrack::BuildDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context)
 {
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-	if (Session.IsValid() && TraceServices::ReadLoadTimeProfilerProvider(*Session.Get()))
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
+	if (const TraceServices::ILoadTimeProfilerProvider* LoadTimeProfilerProvider = TraceServices::ReadLoadTimeProfilerProvider(*Session.Get()))
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-		const TraceServices::ILoadTimeProfilerProvider& LoadTimeProfilerProvider = *TraceServices::ReadLoadTimeProfilerProvider(*Session.Get());
-
 		const FTimingTrackViewport& Viewport = Context.GetViewport();
 
-		LoadTimeProfilerProvider.ReadTimeline(TimelineIndex, [this, &Builder, &Viewport](const TraceServices::ILoadTimeProfilerProvider::CpuTimeline& Timeline)
-		{
-			if (FTimingEventsTrack::bUseDownSampling)
+		LoadTimeProfilerProvider->ReadTimeline(TimelineIndex,
+			[this, &Builder, &Viewport]
+			(const TraceServices::ILoadTimeProfilerProvider::CpuTimeline& Timeline)
 			{
-				const double SecondsPerPixel = 1.0 / Viewport.GetScaleX();
-				Timeline.EnumerateEventsDownSampled(Viewport.GetStartTime(), Viewport.GetEndTime(), SecondsPerPixel, [this, &Builder](double StartTime, double EndTime, uint32 Depth, const TraceServices::FLoadTimeProfilerCpuEvent& Event)
+				if (FTimingEventsTrack::bUseDownSampling)
 				{
-					if (Event.Package)
-					{
-						const TCHAR* Name = SharedState.GetEventName(Depth, Event);
-						const uint64 Type = static_cast<uint64>(Event.EventType);
-						const uint32 Color = 0;
-						Builder.AddEvent(StartTime, EndTime, Depth, Name, Type, Color);
-					}
-					return TraceServices::EEventEnumerate::Continue;
-				});
-			}
-			else
-			{
-				Timeline.EnumerateEvents(Viewport.GetStartTime(), Viewport.GetEndTime(), [this, &Builder](double StartTime, double EndTime, uint32 Depth, const TraceServices::FLoadTimeProfilerCpuEvent& Event)
+					const double SecondsPerPixel = 1.0 / Viewport.GetScaleX();
+					Timeline.EnumerateEventsDownSampled(Viewport.GetStartTime(), Viewport.GetEndTime(), SecondsPerPixel,
+						[this, &Builder]
+						(double StartTime, double EndTime, uint32 Depth, const TraceServices::FLoadTimeProfilerCpuEvent& Event)
+						{
+							if (Event.Package)
+							{
+								const TCHAR* Name = SharedState.GetEventName(Depth, Event);
+								const uint64 Type = static_cast<uint64>(Event.EventType);
+								const uint32 Color = 0;
+								Builder.AddEvent(StartTime, EndTime, Depth, Name, Type, Color);
+							}
+							return TraceServices::EEventEnumerate::Continue;
+						});
+				}
+				else
 				{
-					if (Event.Package)
-					{
-						const TCHAR* Name = SharedState.GetEventName(Depth, Event);
-						const uint64 Type = static_cast<uint64>(Event.EventType);
-						const uint32 Color = 0;
-						Builder.AddEvent(StartTime, EndTime, Depth, Name, Type, Color);
-					}
-					return TraceServices::EEventEnumerate::Continue;
-				});
-			}
-		});
+					Timeline.EnumerateEvents(Viewport.GetStartTime(), Viewport.GetEndTime(),
+						[this, &Builder]
+						(double StartTime, double EndTime, uint32 Depth, const TraceServices::FLoadTimeProfilerCpuEvent& Event)
+						{
+							if (Event.Package)
+							{
+								const TCHAR* Name = SharedState.GetEventName(Depth, Event);
+								const uint64 Type = static_cast<uint64>(Event.EventType);
+								const uint32 Color = 0;
+								Builder.AddEvent(StartTime, EndTime, Depth, Name, Type, Color);
+							}
+							return TraceServices::EEventEnumerate::Continue;
+						});
+				}
+			}); // ReadTimeline
 	}
 }
 
@@ -81,47 +176,42 @@ void FLoadingTimingTrack::BuildDrawState(ITimingEventsTrackDrawStateBuilder& Bui
 
 void FLoadingTimingTrack::BuildFilteredDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context)
 {
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
 	if (HasCustomFilter())
 	{
-		using EFilterField = UE::Insights::EFilterField;
-		UE::Insights::FFilterContext FilterConfiguratorContext;
-		FilterConfiguratorContext.SetReturnValueForUnsetFilters(false);
-		FilterConfiguratorContext.AddFilterData<double>(static_cast<int32>(EFilterField::StartTime), 0.0f);
-		FilterConfiguratorContext.AddFilterData<double>(static_cast<int32>(EFilterField::EndTime), 0.0f);
-		FilterConfiguratorContext.AddFilterData<double>(static_cast<int32>(EFilterField::Duration), 0.0f);
-		FilterConfiguratorContext.AddFilterData<FString>(static_cast<int32>(EFilterField::TrackName), this->GetName());
-
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-		if (Session.IsValid() && TraceServices::ReadLoadTimeProfilerProvider(*Session.Get()))
+		if (const TraceServices::ILoadTimeProfilerProvider* LoadTimeProfilerProvider = TraceServices::ReadLoadTimeProfilerProvider(*Session.Get()))
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-			const TraceServices::ILoadTimeProfilerProvider& LoadTimeProfilerProvider = *TraceServices::ReadLoadTimeProfilerProvider(*Session.Get());
-
+			FLoadingTimingTrackFilterContext FilterContext(*this);
 			const FTimingTrackViewport& Viewport = Context.GetViewport();
 
-			LoadTimeProfilerProvider.ReadTimeline(TimelineIndex, [this, &Builder, &Viewport, &FilterConfiguratorContext](const TraceServices::ILoadTimeProfilerProvider::CpuTimeline& Timeline)
-			{
-				Timeline.EnumerateEvents(Viewport.GetStartTime(), Viewport.GetEndTime(), [this, &Builder, &FilterConfiguratorContext](double StartTime, double EndTime, uint32 Depth, const TraceServices::FLoadTimeProfilerCpuEvent& Event)
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+			LoadTimeProfilerProvider->ReadTimeline(TimelineIndex,
+				[this, &Builder, &Viewport, &FilterContext]
+				(const TraceServices::ILoadTimeProfilerProvider::CpuTimeline& Timeline)
 				{
-					if (Event.Package)
-					{
-						FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::StartTime), StartTime);
-						FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::EndTime), EndTime);
-						FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::Duration), EndTime - StartTime);
-
-						if (FilterConfigurator->ApplyFilters(FilterConfiguratorContext))
+					Timeline.EnumerateEvents(Viewport.GetStartTime(), Viewport.GetEndTime(),
+						[this, &Builder, &FilterContext]
+						(double StartTime, double EndTime, uint32 Depth, const TraceServices::FLoadTimeProfilerCpuEvent& Event)
 						{
-							const TCHAR* Name = SharedState.GetEventName(Depth, Event);
-							const uint64 Type = static_cast<uint64>(Event.EventType);
-							const uint32 Color = 0;
-							Builder.AddEvent(StartTime, EndTime, Depth, Name, Type, Color);
-						}
-					}
-
-					return TraceServices::EEventEnumerate::Continue;
-				});
-			});
+							if (Event.Package)
+							{
+								FilterContext.SetEvent(StartTime, EndTime, Depth, Event);
+								if (FilterConfigurator->ApplyFilters(FilterContext))
+								{
+									const TCHAR* Name = SharedState.GetEventName(Depth, Event);
+									const uint64 Type = static_cast<uint64>(Event.EventType);
+									const uint32 Color = 0;
+									Builder.AddEvent(StartTime, EndTime, Depth, Name, Type, Color);
+								}
+							}
+							return TraceServices::EEventEnumerate::Continue;
+						}); // EnumerateEvents
+				}); // ReadTimeline
 		}
 	}
 }
@@ -184,25 +274,29 @@ const TSharedPtr<const ITimingEvent> FLoadingTimingTrack::SearchEvent(const FTim
 {
 	TSharedPtr<const ITimingEvent> FoundEvent;
 
-	FindLoadTimeProfilerCpuEvent(InSearchParameters, [this, &FoundEvent](double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const TraceServices::FLoadTimeProfilerCpuEvent& InFoundEvent)
-	{
-		FoundEvent = MakeShared<FTimingEvent>(SharedThis(this), InFoundStartTime, InFoundEndTime, InFoundDepth);
-	});
+	FindLoadTimeProfilerCpuEvent(InSearchParameters,
+		[this, &FoundEvent]
+		(double InFoundStartTime, double InFoundEndTime, uint32 InFoundDepth, const TraceServices::FLoadTimeProfilerCpuEvent& InFoundEvent)
+		{
+			FoundEvent = MakeShared<FTimingEvent>(SharedThis(this), InFoundStartTime, InFoundEndTime, InFoundDepth);
+		});
 
 	return FoundEvent;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FLoadingTimingTrack::FindLoadTimeProfilerCpuEvent(const FTimingEventSearchParameters& InParameters, TFunctionRef<void(double, double, uint32, const TraceServices::FLoadTimeProfilerCpuEvent&)> InFoundPredicate) const
+bool FLoadingTimingTrack::FindLoadTimeProfilerCpuEvent(
+	const FTimingEventSearchParameters& InParameters,
+	TFunctionRef<void(double, double, uint32, const TraceServices::FLoadTimeProfilerCpuEvent&)> InFoundPredicate) const
 {
-	using EFilterField = UE::Insights::EFilterField;
-	UE::Insights::FFilterContext FilterConfiguratorContext;
-	FilterConfiguratorContext.SetReturnValueForUnsetFilters(false);
-	FilterConfiguratorContext.AddFilterData<double>(static_cast<int32>(EFilterField::StartTime), 0.0f);
-	FilterConfiguratorContext.AddFilterData<double>(static_cast<int32>(EFilterField::EndTime), 0.0f);
-	FilterConfiguratorContext.AddFilterData<double>(static_cast<int32>(EFilterField::Duration), 0.0f);
-	FilterConfiguratorContext.AddFilterData<FString>(static_cast<int32>(EFilterField::TrackName), this->GetName());
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (!Session.IsValid())
+	{
+		return false;
+	}
+
+	FLoadingTimingTrackFilterContext FilterContext(*this);
 
 	return TTimingEventSearch<TraceServices::FLoadTimeProfilerCpuEvent>::Search(
 
@@ -215,45 +309,43 @@ bool FLoadingTimingTrack::FindLoadTimeProfilerCpuEvent(const FTimingEventSearchP
 			TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 			if (Session.IsValid())
 			{
-				if (TraceServices::ReadLoadTimeProfilerProvider(*Session.Get()))
+				if (const TraceServices::ILoadTimeProfilerProvider* LoadTimeProfilerProvider = TraceServices::ReadLoadTimeProfilerProvider(*Session.Get()))
 				{
-					const TraceServices::ILoadTimeProfilerProvider& LoadTimeProfilerProvider = *TraceServices::ReadLoadTimeProfilerProvider(*Session.Get());
 					TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-					LoadTimeProfilerProvider.ReadTimeline(TimelineIndex, [&InContext](const TraceServices::ILoadTimeProfilerProvider::CpuTimeline& Timeline)
-					{
-						auto Callback =
-							[&InContext]
-							(double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FLoadTimeProfilerCpuEvent& Event)
-							{
-								if (Event.Package)
+					LoadTimeProfilerProvider->ReadTimeline(TimelineIndex,
+						[&InContext]
+						(const TraceServices::ILoadTimeProfilerProvider::CpuTimeline& Timeline)
+						{
+							auto Callback =
+								[&InContext]
+								(double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FLoadTimeProfilerCpuEvent& Event)
 								{
+									if (!Event.Package)
+									{
+										return TraceServices::EEventEnumerate::Continue;
+									}
 									InContext.Check(EventStartTime, EventEndTime, EventDepth, Event);
 									return InContext.ShouldContinueSearching() ?
 										TraceServices::EEventEnumerate::Continue :
 										TraceServices::EEventEnumerate::Stop;
-								}
-								else
-								{
-									return TraceServices::EEventEnumerate::Continue;
-								}
-							};
+								};
 
-						if (InContext.GetParameters().SearchDirection == FTimingEventSearchParameters::ESearchDirection::Forward)
-						{
-							Timeline.EnumerateEvents(InContext.GetParameters().StartTime, InContext.GetParameters().EndTime, Callback);
-						}
-						else
-						{
-							Timeline.EnumerateEventsBackwards(InContext.GetParameters().EndTime, InContext.GetParameters().StartTime, Callback);
-						}
-					});
+							if (InContext.GetParameters().SearchDirection == FTimingEventSearchParameters::ESearchDirection::Forward)
+							{
+								Timeline.EnumerateEvents(InContext.GetParameters().StartTime, InContext.GetParameters().EndTime, Callback);
+							}
+							else
+							{
+								Timeline.EnumerateEventsBackwards(InContext.GetParameters().EndTime, InContext.GetParameters().StartTime, Callback);
+							}
+						}); // ReadTimeline
 				}
 			}
 		},
 
 		// Filter Predicate
-		[&FilterConfiguratorContext, &InParameters]
+		[&FilterContext, &InParameters]
 		(double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FLoadTimeProfilerCpuEvent& Event)
 		{
 			if (!InParameters.FilterExecutor.IsValid())
@@ -261,22 +353,8 @@ bool FLoadingTimingTrack::FindLoadTimeProfilerCpuEvent(const FTimingEventSearchP
 				return true;
 			}
 
-			TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-			if (Session.IsValid())
-			{
-				TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-				if (TraceServices::ReadLoadTimeProfilerProvider(*Session.Get()))
-				{
-					FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::StartTime), EventStartTime);
-					FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::EndTime), EventEndTime);
-					FilterConfiguratorContext.SetFilterData<double>(static_cast<int32>(EFilterField::Duration), EventEndTime - EventStartTime);
-
-					return InParameters.FilterExecutor->ApplyFilters(FilterConfiguratorContext);
-				}
-			}
-
-			return false;
+			FilterContext.SetEvent(EventStartTime, EventEndTime, EventDepth, Event);
+			return InParameters.FilterExecutor->ApplyFilters(FilterContext);
 		},
 
 		// Found Predicate
@@ -297,7 +375,7 @@ bool FLoadingTimingTrack::HasCustomFilter() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FLoadingTimingTrack::SetFilterConfigurator(TSharedPtr<UE::Insights::FFilterConfigurator> InFilterConfigurator)
+void FLoadingTimingTrack::SetFilterConfigurator(TSharedPtr<FFilterConfigurator> InFilterConfigurator)
 {
 	if (FilterConfigurator != InFilterConfigurator)
 	{

@@ -18,6 +18,7 @@ public class NNERuntimeCoreMLEditor : ModuleRules
 				"MainFrame",
 				"NNE",
 				"NNERuntimeCoreML",
+				"NNERuntimeCoreMLUtils",
 				"Slate",
 				"SlateCore",
 				"UnrealEd"

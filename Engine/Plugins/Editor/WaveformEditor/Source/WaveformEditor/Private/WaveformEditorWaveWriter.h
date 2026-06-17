@@ -22,7 +22,9 @@ public:
 	explicit FWaveformEditorWaveWriter(USoundWave* InSoundWave);
 
 	bool CanCreateSoundWaveAsset() const;
-	void ExportTransformedWaveform(bool bPromptUserToSave);
+
+	// bIsAsync allows the editor to not hang per file say on bulk operations vs. specific cases that must have sync behaviour like tests
+	void ExportTransformedWaveform(bool bIsAsync);
 
 	WaveformEditorWaveWriter::EChannelFormat GetExportChannelsFormat() const;
 	void SetExportChannelsFormat(const WaveformEditorWaveWriter::EChannelFormat InTargetChannelFormat);

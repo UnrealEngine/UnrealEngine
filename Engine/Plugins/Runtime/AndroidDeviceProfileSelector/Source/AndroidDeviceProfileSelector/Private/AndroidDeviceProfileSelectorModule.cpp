@@ -4,7 +4,7 @@
 #include "AndroidDeviceProfileSelector.h"
 #include "Modules/ModuleManager.h"
 #if WITH_EDITOR
-
+#include "GenericPlatform/GenericConfigRules.h"
 #if WITH_ANDROID_DEVICE_DETECTION
 #include "Interfaces/IAndroidDeviceDetection.h"
 #include "Interfaces/IAndroidDeviceDetectionModule.h"
@@ -12,6 +12,9 @@
 #include "PIEPreviewDeviceSpecification.h"
 #include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
+#include "DeviceProfiles/DeviceProfile.h"
+#include "DeviceProfiles/DeviceProfileManager.h"
+#include "DataDrivenShaderPlatformInfo.h"
 
 #endif
 #include "Misc/ConfigCacheIni.h"
@@ -39,7 +42,7 @@ const FString FAndroidDeviceProfileSelectorModule::GetRuntimeDeviceProfileName()
 }
 
 #if WITH_EDITOR
-void FAndroidDeviceProfileSelectorModule::ExportDeviceParametersToJson(FString& FolderLocation)
+void FAndroidDeviceProfileSelectorModule::ExportDeviceParametersToJson(FString& FolderLocation, TArray<FString>& OutExportedFiles)
 {
 #if WITH_ANDROID_DEVICE_DETECTION
 	IAndroidDeviceDetection* DeviceDetection;
@@ -60,19 +63,23 @@ void FAndroidDeviceProfileSelectorModule::ExportDeviceParametersToJson(FString& 
 		const TMap<FString, FAndroidDeviceInfo>& Devices = DeviceDetection->GetDeviceMap();
 		if (Devices.Num() == 0)
 		{
-			UE_LOG(LogAndroidDPSelector, Warning, TEXT("ExportDeviceParametersToJson - No device detected. Check that $ANDROID_HOME is set and USB debugging is enabled on the device."));
+			UE_LOGF(LogAndroidDPSelector, Warning, "ExportDeviceParametersToJson - No device detected. Check that $ANDROID_HOME is set and USB debugging is enabled on the device.");
 		}
 		else
 		{
 			for (auto DeviceTuple : Devices)
 			{
 				const FAndroidDeviceInfo& DeviceInfo = DeviceTuple.Value;
-				FString DeviceName = FString::Printf(TEXT("%s_%s(OS%s)"), *DeviceInfo.DeviceBrand, *DeviceInfo.Model, *DeviceInfo.HumanAndroidVersion);
-				if (!AlreadyExported.Find(DeviceName))
+				if (!DeviceInfo.DeviceBrand.IsEmpty() && !DeviceInfo.Model.IsEmpty())
 				{
-					FString ExportPath = FolderLocation / (DeviceName + TEXT(".json"));
-					DeviceDetection->ExportDeviceProfile(ExportPath, DeviceTuple.Key);
-					AlreadyExported.Add(DeviceName);
+					FString DeviceName = FString::Printf(TEXT("%s_%s(OS%s)"), *DeviceInfo.DeviceBrand, *DeviceInfo.Model, *DeviceInfo.HumanAndroidVersion);
+					if (!AlreadyExported.Find(DeviceName))
+					{
+						FString ExportPath = FolderLocation / (DeviceName + TEXT(".json"));
+						OutExportedFiles.Add(ExportPath);
+						DeviceDetection->ExportDeviceProfile(ExportPath, DeviceTuple.Key);
+						AlreadyExported.Add(DeviceName);
+					}
 				}
 			}
 		}
@@ -90,8 +97,15 @@ bool FAndroidDeviceProfileSelectorModule::CanExportDeviceParametersToJson()
 #endif
 }
 
-void FAndroidDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& JsonLocation, TMap<FName, FString>& OutDeviceParameters)
+static bool GetDeviceSpecsFromJson(const FString& JsonLocation, FPIEPreviewDeviceSpecifications& OutDeviceSpecs)
 {
+	static TMap<const FString, FPIEPreviewDeviceSpecifications> FileLocationToDeviceSpec;
+	if (FPIEPreviewDeviceSpecifications* CachedDeviceSpecs = FileLocationToDeviceSpec.Find(JsonLocation))
+	{
+		OutDeviceSpecs = *CachedDeviceSpecs;
+		return true;
+	}
+
 	TSharedPtr<FJsonObject> JsonRootObject;
 	FString Json;
 
@@ -101,33 +115,137 @@ void FAndroidDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& J
 		FJsonSerializer::Deserialize(JsonReader, JsonRootObject);
 	}
 
-	FPIEPreviewDeviceSpecifications DeviceSpecs;
-	if (JsonRootObject.IsValid() && FJsonObjectConverter::JsonAttributesToUStruct(JsonRootObject->Values, FPIEPreviewDeviceSpecifications::StaticStruct(), &DeviceSpecs, 0, 0))
+	if (JsonRootObject.IsValid() && FJsonObjectConverter::JsonAttributesToUStruct(JsonRootObject->Values, FPIEPreviewDeviceSpecifications::StaticStruct(), &OutDeviceSpecs, 0, 0))
 	{
+		if (OutDeviceSpecs.AndroidProperties.Version == ANDROID_DEVICE_PROPERTIES_VERSION)
+		{
+			FileLocationToDeviceSpec.Add(JsonLocation, OutDeviceSpecs);
+		}
+		return true;
+	}
+
+	return false;
+}
+
+bool FAndroidDeviceProfileSelectorModule::IsJsonCompatible(const FString& JsonLocation)
+{
+	FPIEPreviewDeviceSpecifications DeviceSpecs;
+	if (GetDeviceSpecsFromJson(JsonLocation, DeviceSpecs))
+	{
+		if (DeviceSpecs.AndroidProperties.Version > ANDROID_DEVICE_PROPERTIES_VERSION)
+		{
+			UE_LOGF(LogAndroidDPSelector, Log, "Json %ls was saved with a newer version than this Engine Version supports(Found v%d, Expected v%d), please update your Json by connecting the same device that generated this Json and call Generate Preview Json.",
+				*JsonLocation, DeviceSpecs.AndroidProperties.Version, ANDROID_DEVICE_PROPERTIES_VERSION);
+			return false;
+		}
+		else if (DeviceSpecs.DevicePlatform != EPIEPreviewDeviceType::Android)
+		{
+			UE_LOGF(LogAndroidDPSelector, Log, "Json %ls was saved with a different DevicePlatform than Android. ", *JsonLocation);
+			return false;
+		}
+	}
+	else
+	{
+		return false;
+	}
+
+	return true;
+}
+
+static void MakeOutdatedDeviceSpecCompatible(FPIEPreviewDeviceSpecifications& OutDeviceSpecs)
+{
+
+}
+
+void FAndroidDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& JsonLocation, TMap<FString, FString>& OutDeviceParameters)
+{
+	FPIEPreviewDeviceSpecifications DeviceSpecs;
+	if (GetDeviceSpecsFromJson(JsonLocation, DeviceSpecs))
+	{
+		if (DeviceSpecs.AndroidProperties.Version < ANDROID_DEVICE_PROPERTIES_VERSION)
+		{
+			MakeOutdatedDeviceSpecCompatible(DeviceSpecs);
+			UE_LOGF(LogAndroidDPSelector, Log, "Json %ls is using an Outdated Json Version(Found v%d, Expected v%d), please update your Json by connecting the same device that generated this Json and call Generate Preview Json.",
+				*JsonLocation, DeviceSpecs.AndroidProperties.Version, ANDROID_DEVICE_PROPERTIES_VERSION);
+		}
 		FPIEAndroidDeviceProperties& AndroidProperties = DeviceSpecs.AndroidProperties;
-		OutDeviceParameters.Add(FName(TEXT("SRC_GPUFamily")), AndroidProperties.GPUFamily);
-		OutDeviceParameters.Add(FName(TEXT("SRC_GLVersion")), AndroidProperties.GLVersion);
-		OutDeviceParameters.Add(FName(TEXT("SRC_VulkanAvailable")), AndroidProperties.VulkanAvailable ? "true" : "false");
-		OutDeviceParameters.Add(FName(TEXT("SRC_VulkanVersion")), AndroidProperties.VulkanVersion);
-		OutDeviceParameters.Add(FName(TEXT("SRC_AndroidVersion")), AndroidProperties.AndroidVersion);
-		OutDeviceParameters.Add(FName(TEXT("SRC_DeviceMake")), AndroidProperties.DeviceMake);
-		OutDeviceParameters.Add(FName(TEXT("SRC_DeviceModel")), AndroidProperties.DeviceModel);
-		OutDeviceParameters.Add(FName(TEXT("SRC_DeviceBuildNumber")), AndroidProperties.DeviceBuildNumber);
-		OutDeviceParameters.Add(FName(TEXT("SRC_UsingHoudini")), AndroidProperties.UsingHoudini ? "true" : "false");
-		OutDeviceParameters.Add(FName(TEXT("SRC_Hardware")), AndroidProperties.Hardware);
-		OutDeviceParameters.Add(FName(TEXT("SRC_Chipset")), AndroidProperties.Chipset);
-		OutDeviceParameters.Add(FName(TEXT("SRC_TotalPhysicalGB")), AndroidProperties.TotalPhysicalGB);
-		OutDeviceParameters.Add(FName(TEXT("SRC_HMDSystemName")), TEXT(""));
-		OutDeviceParameters.Add(FName(TEXT("SRC_SM5Available")), AndroidProperties.SM5Available ? "true" : "false");
-		OutDeviceParameters.Add(FName(TEXT("SRC_VKQuality")), TEXT(""));
-		OutDeviceParameters.Add(FAndroidProfileSelectorSourceProperties::SRC_ResolutionX, FString::Printf(TEXT("%d"), DeviceSpecs.ResolutionX));
-		OutDeviceParameters.Add(FAndroidProfileSelectorSourceProperties::SRC_ResolutionY, FString::Printf(TEXT("%d"), DeviceSpecs.ResolutionY));
-		OutDeviceParameters.Add(FAndroidProfileSelectorSourceProperties::SRC_InsetsLeft, FString::Printf(TEXT("%f"), DeviceSpecs.InsetsLeft));
-		OutDeviceParameters.Add(FAndroidProfileSelectorSourceProperties::SRC_InsetsTop, FString::Printf(TEXT("%f"), DeviceSpecs.InsetsTop));
-		OutDeviceParameters.Add(FAndroidProfileSelectorSourceProperties::SRC_InsetsRight, FString::Printf(TEXT("%f"), DeviceSpecs.InsetsRight));
-		OutDeviceParameters.Add(FAndroidProfileSelectorSourceProperties::SRC_InsetsBottom, FString::Printf(TEXT("%f"), DeviceSpecs.InsetsBottom));
+		OutDeviceParameters.Add(TEXT("SRC_GPUFamily"), AndroidProperties.GPUFamily);
+		OutDeviceParameters.Add(TEXT("SRC_GLVersion"), AndroidProperties.GLVersion);
+		OutDeviceParameters.Add(TEXT("SRC_VulkanAvailable"), AndroidProperties.VulkanAvailable ? "true" : "false");
+		OutDeviceParameters.Add(TEXT("SRC_VulkanVersion"), AndroidProperties.VulkanVersion);
+		OutDeviceParameters.Add(TEXT("SRC_AndroidVersion"), AndroidProperties.AndroidVersion);
+		OutDeviceParameters.Add(TEXT("SRC_DeviceMake"), AndroidProperties.DeviceMake);
+		OutDeviceParameters.Add(TEXT("SRC_DeviceModel"), AndroidProperties.DeviceModel);
+		OutDeviceParameters.Add(TEXT("SRC_DeviceBuildNumber"), AndroidProperties.DeviceBuildNumber);
+		OutDeviceParameters.Add(TEXT("SRC_UsingHoudini"), AndroidProperties.UsingHoudini ? "true" : "false");
+		OutDeviceParameters.Add(TEXT("SRC_Hardware"), AndroidProperties.Hardware);
+		OutDeviceParameters.Add(TEXT("SRC_Chipset"), AndroidProperties.Chipset);
+		OutDeviceParameters.Add(TEXT("SRC_TotalPhysicalGB"), AndroidProperties.TotalPhysicalGB);
+		OutDeviceParameters.Add(TEXT("SRC_HMDSystemName"), TEXT(""));
+		OutDeviceParameters.Add(TEXT("SRC_SM5Available"), AndroidProperties.SM5Available ? "true" : "false");
+		OutDeviceParameters.Add(TEXT("SRC_VKQuality"), TEXT(""));
+		OutDeviceParameters.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_ResolutionX), FString::Printf(TEXT("%d"), DeviceSpecs.ResolutionX));
+		OutDeviceParameters.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_ResolutionY), FString::Printf(TEXT("%d"), DeviceSpecs.ResolutionY));
+		OutDeviceParameters.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_InsetsLeft), FString::Printf(TEXT("%f"), DeviceSpecs.InsetsLeft));
+		OutDeviceParameters.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_InsetsTop), FString::Printf(TEXT("%f"), DeviceSpecs.InsetsTop));
+		OutDeviceParameters.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_InsetsRight), FString::Printf(TEXT("%f"), DeviceSpecs.InsetsRight));
+		OutDeviceParameters.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_InsetsBottom), FString::Printf(TEXT("%f"), DeviceSpecs.InsetsBottom));
+	}
+	else
+	{
+		UE_LOGF(LogAndroidDPSelector, Log, "Json %ls failed to load", *JsonLocation);
+		return;
+	}
+
+	// Initialize the ConfigRules for the Preview Device.
+	FString ConfigRulesFile = FPaths::ProjectDir() + TEXT("Build/Android/configrules.txt");
+	TArray<uint8> ConfigRulesData;
+	TMap<FString, FString> PredefinedVariables(OutDeviceParameters);
+	if (FFileHelper::LoadFileToArray(ConfigRulesData, *ConfigRulesFile))
+	{
+		const TMap<FString, FString>& PreviewConfigRules = FGenericConfigRules::ParseConfigRules(ConfigRulesData, MoveTemp(PredefinedVariables));
+		// Initialize the DeviceParams for the Preview Device.
+		for (const TPair<FString, FString>& Pair : PreviewConfigRules)
+		{
+			const FString& VariableName = Pair.Key;
+			const FString& VariableValue = Pair.Value;
+			OutDeviceParameters.Add(FString::Printf(TEXT("SRC_ConfigRuleVar[%s]"), *VariableName), *VariableValue);
+		}
 	}
 }
+
+const EShaderPlatform FAndroidDeviceProfileSelectorModule::GetPreviewShaderPlatform()
+{
+	// ensure SelectorProperties does actually contain our parameters
+	check(FAndroidDeviceProfileSelector::GetSelectorProperties().Num() > 0);
+	FString ProfileName = ANDROID_DEFAULT_DEVICE_PROFILE_NAME;
+	ProfileName = FAndroidDeviceProfileSelector::FindMatchingProfile(ProfileName);
+	EShaderPlatform ParentShaderPlatform = SP_OPENGL_ES3_1_ANDROID;
+	TMap<FName, FString> DeviceProfileCVars = UDeviceProfileManager::Get().GatherDeviceProfileCVars(ProfileName, UDeviceProfileManager::EDeviceProfileMode::DPM_CacheValues);
+	if (const FString* DisableVulkanSupport = DeviceProfileCVars.Find(TEXT("r.Android.DisableVulkanSupport")))
+	{
+		bool bIsDisableVulkanSupport = FCString::Atoi(**DisableVulkanSupport) == 1;
+		if (!bIsDisableVulkanSupport)
+		{
+			ParentShaderPlatform = SP_VULKAN_ES3_1_ANDROID;
+		}
+	}
+
+	EShaderPlatform PreviewPlatform = SP_NumPlatforms;
+	for (int32 PlatformIndex = SP_CUSTOM_PLATFORM_FIRST; PlatformIndex < SP_NumPlatforms; PlatformIndex++)
+	{
+		EShaderPlatform PreviewPlatformToCheck = EShaderPlatform(PlatformIndex);
+		if (FDataDrivenShaderPlatformInfo::IsValid(PreviewPlatformToCheck) &&
+			FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(PreviewPlatformToCheck) &&
+			FDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(PreviewPlatformToCheck) == ParentShaderPlatform)
+		{
+			PreviewPlatform = PreviewPlatformToCheck;
+			break;
+		}
+	}
+	return PreviewPlatform;
+}
+
 #endif
 
 const FString FAndroidDeviceProfileSelectorModule::GetDeviceProfileName()
@@ -137,23 +255,35 @@ const FString FAndroidDeviceProfileSelectorModule::GetDeviceProfileName()
 	// ensure SelectorProperties does actually contain our parameters
 	check(FAndroidDeviceProfileSelector::GetSelectorProperties().Num() > 0);
 
-	UE_LOG(LogAndroidDPSelector, Log, TEXT("Checking %d rules from DeviceProfile ini file."), FAndroidDeviceProfileSelector::GetNumProfiles() );
-	UE_LOG(LogAndroidDPSelector, Log, TEXT("  Default profile: %s"), *ProfileName);
-	for (const TTuple<FName,FString>& MapIt : FAndroidDeviceProfileSelector::GetSelectorProperties())
+	UE_LOGF(LogAndroidDPSelector, Log, "Checking %d rules from DeviceProfile ini file.", FAndroidDeviceProfileSelector::GetNumProfiles() );
+	UE_LOGF(LogAndroidDPSelector, Log, "  Default profile: %ls", *ProfileName);
+	for (const TTuple<FString,FString>& MapIt : FAndroidDeviceProfileSelector::GetSelectorProperties())
 	{
-		UE_LOG(LogAndroidDPSelector, Log, TEXT("  %s: %s"), *MapIt.Key.ToString(), *MapIt.Value);
+		UE_LOGF(LogAndroidDPSelector, Log, "  %ls: %ls", *MapIt.Key, *MapIt.Value);
 	}
 
-	ProfileName = FAndroidDeviceProfileSelector::FindMatchingProfile(ProfileName);
+	// Use override from ConfigRules if set
+	const FString* ConfigProfile = FAndroidDeviceProfileSelector::GetSelectorProperties().Find(TEXT("Profile"));
+	if (ConfigProfile != nullptr)
+	{
+		ProfileName = *ConfigProfile;
+		UE_LOGF(LogAndroidDPSelector, Log, "Using ConfigRules Profile: [%ls]", *ProfileName);
+	}
+	else
+	{
+		// Find a match with the DeviceProfiles matching rules
+		ProfileName = FAndroidDeviceProfileSelector::FindMatchingProfile(ProfileName);
+		UE_LOGF(LogAndroidDPSelector, Log, "Selected Device Profile: [%ls]", *ProfileName);
+	}
 
-	UE_LOG(LogAndroidDPSelector, Log, TEXT("Selected Device Profile: [%s]"), *ProfileName);
+	UE_LOGF(LogAndroidDPSelector, Log, "Selected Device Profile: [%ls]", *ProfileName);
 
 	return ProfileName;
 }
 
 bool FAndroidDeviceProfileSelectorModule::GetSelectorPropertyValue(const FName& PropertyType, FString& PropertyValueOUT)
 {
-	if (const FString* Found = FAndroidDeviceProfileSelector::GetSelectorProperties().Find(PropertyType))
+	if (const FString* Found = FAndroidDeviceProfileSelector::GetSelectorProperties().Find(PropertyType.ToString()))
 	{
 		PropertyValueOUT = *Found;
 		return true;
@@ -170,15 +300,19 @@ bool FAndroidDeviceProfileSelectorModule::GetSelectorPropertyValue(const FName& 
 	return false;
 }
 
-void FAndroidDeviceProfileSelectorModule::SetSelectorProperties(const TMap<FName, FString>& SelectorPropertiesIn)
+void FAndroidDeviceProfileSelectorModule::SetSelectorProperties(const TMap<FString, FString>& SelectorPropertiesIn)
 {
-	const int32 ResolutionX = FCString::Atoi(*SelectorPropertiesIn.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_ResolutionX));
-	const int32 ResolutionY = FCString::Atoi(*SelectorPropertiesIn.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_ResolutionY));
-	const float InsetsLeft = FCString::Atof(*SelectorPropertiesIn.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_InsetsLeft));
-	const float InsetsTop = FCString::Atof(*SelectorPropertiesIn.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_InsetsTop));
-	const float InsetsRight = FCString::Atof(*SelectorPropertiesIn.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_InsetsRight));
-	const float InsetsBottom = FCString::Atof(*SelectorPropertiesIn.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_InsetsBottom));
-
+	auto GetSelectorPropertiesValueChecked = [SelectorPropertiesIn](const FStringView& InStringView)
+		{
+			return SelectorPropertiesIn.FindByHashChecked(GetTypeHash(InStringView), InStringView);
+		};
+	const int32 ResolutionX= FCString::Atoi(*GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_ResolutionX));
+	const int32 ResolutionY = FCString::Atoi(*GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_ResolutionY));
+	const float InsetsLeft = FCString::Atof(*GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_InsetsLeft));
+	const float InsetsTop = FCString::Atof(*GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_InsetsTop));
+	const float InsetsRight = FCString::Atof(*GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_InsetsRight));
+	const float InsetsBottom = FCString::Atof(*GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_InsetsBottom));
+	
 	FString Orientation;
 	bool bNeedPortrait = false;
 	GConfig->GetString(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("Orientation"), Orientation, GEngineIni);

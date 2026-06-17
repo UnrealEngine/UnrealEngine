@@ -37,8 +37,9 @@ private:
 	 * @param bUseTransparency Whether to enable transparency.
 	 * @param bJSBindingToLoweringEnabled Whether we ToLower all JavaScript member names.
 	 * @param bMobileJSReturnInDict Whether to pass a UObject wrapper function's return value in a dictionary with the property's name or not.
+	 * @param bInEnablePaymentRequest Whether to enable the W3C PaymentRequest API on this window
 	 */
-	FAndroidWebBrowserWindow(FString Url, TOptional<FString> ContentsToLoad, bool bShowErrorMessage, bool bThumbMouseButtonNavigation, bool bUseTransparency, bool bJSBindingToLoweringEnabled, const FString& InUserAgentApplication, bool bMobileJSReturnInDict);
+	FAndroidWebBrowserWindow(FString Url, TOptional<FString> ContentsToLoad, bool bShowErrorMessage, bool bThumbMouseButtonNavigation, bool bUseTransparency, bool bJSBindingToLoweringEnabled, const FString& InUserAgentApplication, bool bMobileJSReturnInDict, bool bInEnablePaymentRequest);
 
 	/**
 	 * Create the SWidget for this WebBrowserWindow
@@ -79,6 +80,10 @@ public:
 	virtual FReply OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent, bool bIsPopup) override;
 	virtual void OnFocus(bool SetFocus, bool bIsPopup) override;
 	virtual void OnCaptureLost() override;
+	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	virtual bool CanGoBack() const override;
 	virtual void GoBack() override;
 	virtual bool CanGoForward() const override;
@@ -275,6 +280,9 @@ private:
 
 	/** Whether to enable background transparency */
 	bool bUseTransparency;
+
+	/** Whether to enable the W3C PaymentRequest API on this window. */
+	bool bEnablePaymentRequest;
 
 	/** Delegate for broadcasting load state changes. */
 	FOnDocumentStateChanged DocumentStateChangedEvent;

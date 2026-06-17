@@ -33,13 +33,14 @@ namespace UE
 
 		protected void RestartEditorRole()
 		{
-			Log.Info("Restart the editor");
+			ReportInfo("Restart the editor");
 
 			StopRunningRoles();
 			MarkTestStarted(); // to prevent the test from being marked as completed and continue to run
 
 			if (!CookHelpers.TryLaunchDeferredRole(UnrealApp.SessionInstance, UnrealTargetRole.Editor))
 			{
+				ReportError($"Couldn't launch the deferred role {UnrealTargetRole.Editor}");
 				CompleteTest(TestResult.Failed);
 				return;
 			}
@@ -54,12 +55,12 @@ namespace UE
 
 			if (!RunningInstances.Any())
 			{
-				Log.Error("Couldn't stop the running roles");
+				ReportError("Couldn't stop the running roles");
 				CompleteTest(TestResult.Failed);
 				return;
 			}
 
-			Log.Info("Shutting down the running roles");
+			ReportInfo("Shutting down the running roles");
 
 			foreach (IAppInstance RunningInstance in RunningInstances)
 			{

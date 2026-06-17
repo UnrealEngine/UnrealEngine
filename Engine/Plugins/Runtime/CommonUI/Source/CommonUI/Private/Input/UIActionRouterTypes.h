@@ -48,7 +48,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogUIActionRouter, Log, All);
 class FActionRouterBindingCollection : public TSharedFromThis<FActionRouterBindingCollection>
 {
 public:
-	virtual ~FActionRouterBindingCollection() {}
+	virtual ~FActionRouterBindingCollection() = default;
 
 	UE_API virtual EProcessHoldActionResult ProcessHoldInput(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const;
 	UE_API virtual bool ProcessNormalInput(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const;
@@ -210,6 +210,9 @@ public:
 	UE_API bool IsAnActionDomainRoot() const;
 	UE_API bool IsActiveActionDomainRoot() const;
 	UE_API bool CanSetInputConfigAndFocus() const;
+	UE_API bool IsWidgetInLeafmostNodeHierarchy(const UWidget& Widget) const;
+
+	UE_API UCommonActivatableWidget* GetLeafmostActivatableWidget() const;
 
 protected:
 	UE_API virtual void Init() override;

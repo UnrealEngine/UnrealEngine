@@ -261,14 +261,14 @@ void FMasterLockitMessageThread::ParsePacket(FArrayReader& InPacketData)
 			FJsonSerializer::Deserialize(JsonReader, JsonObject);
 
 			// Acquire references to metadata categories that are present in all DeviceTypes 
-			if (!JsonObject->Values.Contains(FMasterLockitProtocol::CommonCategoryString) || 
-				!JsonObject->Values.Contains(FMasterLockitProtocol::VendorDataCategoryString))
+			if (!JsonObject->HasField(FMasterLockitProtocol::CommonCategoryString) ||
+				!JsonObject->HasField(FMasterLockitProtocol::VendorDataCategoryString))
 			{
 				break;
 			}
 
-			const TSharedPtr<FJsonObject>& commonData = JsonObject->Values[FMasterLockitProtocol::CommonCategoryString]->AsObject();
-			const TSharedPtr<FJsonObject>& vendorData = JsonObject->Values[FMasterLockitProtocol::VendorDataCategoryString]->AsObject();
+			const TSharedPtr<FJsonObject>& commonData = JsonObject->GetFieldUntyped(FMasterLockitProtocol::CommonCategoryString)->AsObject();
+			const TSharedPtr<FJsonObject>& vendorData = JsonObject->GetFieldUntyped(FMasterLockitProtocol::VendorDataCategoryString)->AsObject();
 
 			switch (DeviceType)
 			{
@@ -528,7 +528,7 @@ void FMasterLockitMessageThread::SendMessageToServer(const FArrayWriter InMessag
 
 	if (Sent != InMessageToSend.Num())
 	{
-		UE_LOG(LogMasterLockitMessageThread, Warning, TEXT("Full message was not sent to the MasterLockit server"));
+		UE_LOGF(LogMasterLockitMessageThread, Warning, "Full message was not sent to the MasterLockit server");
 	}
 }
 
@@ -682,7 +682,7 @@ void FMasterLockitMessageThread::ParseZeissLensData(FArrayReader& InData, const 
 	// A prime lens has a fixed focal length, so the min and max focal length are the same
 	if (((Device.FirmwareMajorVersion == 1) && (Device.FirmwareMinorVersion >= 71)) || (Device.FirmwareMajorVersion > 1))
 	{
-		constexpr float SensorSize = 24.9; // The width of a Super35 sensor, which is 24.9mm
+		constexpr float SensorSize = 24.9f; // The width of a Super35 sensor, which is 24.9mm
 		LensData.FocalLength = (SensorSize / 2.f) / FMath::Tan(FMath::DegreesToRadians(LensData.HorizontalFOV / 2.f));
 	}
 	else

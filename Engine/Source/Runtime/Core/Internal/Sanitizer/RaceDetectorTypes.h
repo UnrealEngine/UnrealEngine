@@ -125,7 +125,7 @@ namespace UE::Sanitizer::RaceDetector {
 		MutexType& Mutex;
 	};
 
-	enum FRWScopeLockType
+	enum class ERWScopeLockType
 	{
 		SLT_ReadOnly = 0,
 		SLT_Write,
@@ -137,11 +137,11 @@ namespace UE::Sanitizer::RaceDetector {
 	public:
 		UE_NONCOPYABLE(TRWScopeLock);
 
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE TRWScopeLock(MutexType& InMutex, FRWScopeLockType InLockType)
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE TRWScopeLock(MutexType& InMutex, ERWScopeLockType InLockType)
 			: Mutex(InMutex)
 			, LockType(InLockType)
 		{
-			if (LockType == SLT_ReadOnly)
+			if (LockType == ERWScopeLockType::SLT_ReadOnly)
 			{
 				Mutex.ReadLock();
 			}
@@ -153,7 +153,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE ~TRWScopeLock()
 		{
-			if (LockType == SLT_ReadOnly)
+			if (LockType == ERWScopeLockType::SLT_ReadOnly)
 			{
 				Mutex.ReadUnlock();
 			}
@@ -165,7 +165,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 	private:
 		MutexType& Mutex;
-		FRWScopeLockType LockType;
+		ERWScopeLockType LockType;
 	};
 
 	// ------------------------------------------------------------------------------
@@ -246,6 +246,7 @@ namespace UE::Sanitizer::RaceDetector {
 		ACCESS_TYPE_WRITE = 0b10,
 		ACCESS_TYPE_ATOMIC = 0b100,
 		ACCESS_TYPE_VPTR = 0b1000,
+		ACCESS_TYPE_ALWAYSREPORT = 0b10000,
 
 		ACCESS_TYPE_ATOMIC_READ = ACCESS_TYPE_ATOMIC | ACCESS_TYPE_READ,
 		ACCESS_TYPE_ATOMIC_WRITE = ACCESS_TYPE_ATOMIC | ACCESS_TYPE_WRITE,
@@ -296,13 +297,17 @@ namespace UE::Sanitizer::RaceDetector {
 		{
 		}
 
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE FMemoryAccess(FContextId InContextId, FClock InClock, uint8 InOffset, uint8 InSize, EMemoryAccessType InAccessType)
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE FMemoryAccess(FContextId InContextId, FClock InClock, uint8 InOffset, uint8 InSize, EMemoryAccessType InAccessType, bool bInAlwaysReport)
 		{
 			// Apparently this is much faster than using the bitfields. 30% faster in warm TSAN benchmark!!!
 			// The constructor was accessing the same value in memory/store buffer multiple time doing its bit tweaking and it caused tons of Core::X86::Pmc::Core::LsBadStatus2.
 			// That ended up stalling on S[0].RawValue == CurrentAccess.RawValue in InstrumentMemoryAccess when trying to extract the full uint64.
 			// https://blog.stuffedcow.net/2014/01/x86-memory-disambiguation/
 			const uint8 AccessValue = (uint8)(((1ull << InSize) - 1ull) << InOffset);
+			if (bInAlwaysReport)
+			{
+				InAccessType |= EMemoryAccessType::ACCESS_TYPE_ALWAYSREPORT;
+			}
 			RawValue = (uint64)InAccessType << 48 | (uint64)AccessValue << 40 | (uint64)InContextId << 32 | (uint64)InClock;
 		}
 		
@@ -324,12 +329,13 @@ namespace UE::Sanitizer::RaceDetector {
 				{
 					struct
 					{
-						uint8 bIsRead   : 1;
-						uint8 bIsWrite  : 1;
-						uint8 bIsAtomic : 1;
-						uint8 bIsVPtr   : 1;
+						uint8 bIsRead       : 1;
+						uint8 bIsWrite      : 1;
+						uint8 bIsAtomic     : 1;
+						uint8 bIsVPtr       : 1;
+						uint8 bAlwaysReport : 1;
 					};
-					EMemoryAccessType AccessType : 4; // 6  plenty of bits left here
+					EMemoryAccessType AccessType : 5; // 6  plenty of bits left here
 				};
 				uint8 Reserved;                           // 7  plenty of bits left here
 			};
@@ -558,65 +564,7 @@ namespace UE::Sanitizer::RaceDetector {
 			EmplaceEntry<FHistoryEntryFunctionExit>();
 		}
 
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES bool ResolveAccess(const void* InAlignedPointer, FMemoryAccess InAccess, FCallstackLocation& OutLocation, FClockRange& OutClockRange)
-		{
-			TReadScopeLock Scope(Lock);
-
-			// Make sure we sync with the light fence.
-			Platform::AsymmetricThreadFenceHeavy();
-
-			OutClockRange.First = Head ? Head->StartClock : 0;
-
-			for (FHistoryChunk* Chunk = Head; Chunk; Chunk = Chunk->Next)
-			{
-				OutClockRange.Last = Chunk->EndClock;
-
-				// Do not bother searching a chunk that is outside the range we're looking for.
-				// Do the range comparison in a way that handles clock wrapping
-				if ((InAccess.Clock - Chunk->StartClock) <= (Chunk->EndClock - Chunk->StartClock))
-				{
-					TArray<void*, TInlineAllocator<1024>> Stack;
-
-					int32 Offset = 0;
-					while (Offset < Chunk->Offset)
-					{
-						FHistoryEntryBase* Entry = (FHistoryEntryBase*)(Chunk->Buffer + Offset);
-						switch (Entry->Type)
-						{
-							case EHistoryEntryType::FunctionEntry:
-								Stack.Add(((FHistoryEntryFunctionEntry*)Entry)->ReturnAddress);
-								Offset += sizeof(FHistoryEntryFunctionEntry);
-							break;
-							case EHistoryEntryType::MemoryAccess:
-							{
-								FHistoryEntryAccess* MemoryAccessEntry = (FHistoryEntryAccess*)Entry;
-								if (MemoryAccessEntry->Pointer == InAlignedPointer &&
-									MemoryAccessEntry->Access.RawValue == InAccess.RawValue)
-								{
-									OutLocation = FCallstackLocation(Stack.GetData(), Stack.Num());
-									return true;
-								}
-								Offset += sizeof(FHistoryEntryAccess);
-							}
-							break;
-							case EHistoryEntryType::FunctionExit:
-								Stack.Pop();
-								Offset += sizeof(FHistoryEntryBase);
-							break;
-							default:
-								check(false);
-								// This should never happen, but if it does it is most likely a race condition
-								// so just restart the tracing from the beginning as a last resort.
-								Stack.Reset();
-								Offset = 0;
-							break;
-						}
-					}
-				}
-			}
-
-			return false;
-		}
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES inline bool ResolveAccess(struct FContext& Context, const void* InAlignedPointer, FMemoryAccess InAccess, FCallstackLocation& OutLocation, FClockRange& OutClockRange);
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 GetOffset() const
 		{
@@ -646,6 +594,11 @@ namespace UE::Sanitizer::RaceDetector {
 			{
 				delete AccessHistory;
 				AccessHistory = nullptr;
+			}
+			if (ResolvingStack)
+			{
+				FInstrumentationSafeWinAllocator::FreeWithGuards(ResolvingStack);
+				ResolvingStack = nullptr;
 			}
 		}
 
@@ -678,7 +631,8 @@ namespace UE::Sanitizer::RaceDetector {
 		FAccessHistory* AccessHistory = nullptr;
 		// Wether or not to always report race for this thread.
 		bool bAlwaysReport = false;
-
+		// Used when we need to resolve a stack
+		void** ResolvingStack = nullptr;
 		// This can be bumped again if we ever face a need for deeper callstacks since
 		// this is a virtual allocation anyway so it's not going to take physical memory
 		// until it is used. 
@@ -719,7 +673,74 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 	};
 
-	CORE_API extern FContext* GetThreadContext();
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES bool FAccessHistory::ResolveAccess(FContext& Context, const void* InAlignedPointer, FMemoryAccess InAccess, FCallstackLocation& OutLocation, FClockRange& OutClockRange)
+	{
+		TReadScopeLock Scope(Lock);
+
+		// Make sure we sync with the light fence.
+		Platform::AsymmetricThreadFenceHeavy();
+
+		OutClockRange.First = Head ? Head->StartClock : 0;
+		OutClockRange.Last = OutClockRange.First;
+
+		for (FHistoryChunk* Chunk = Head; Chunk; Chunk = Chunk->Next)
+		{
+			OutClockRange.Last = Chunk->EndClock;
+
+			// Do not bother searching a chunk that is outside the range we're looking for.
+			// Do the range comparison in a way that handles clock wrapping
+			if ((InAccess.Clock - Chunk->StartClock) <= (Chunk->EndClock - Chunk->StartClock))
+			{
+				int32 StackNum = 0;
+				if (Context.ResolvingStack == nullptr)
+				{
+					// Each thread has its own resolving stack with page guards to automatically protect
+					// against underflow and overflow without additional logic.
+					Context.ResolvingStack = (void**)FInstrumentationSafeWinAllocator::AllocWithGuards(256 * 1024);
+				}
+
+				int32 Offset = 0;
+				while (Offset < Chunk->Offset)
+				{
+					FHistoryEntryBase* Entry = (FHistoryEntryBase*)(Chunk->Buffer + Offset);
+					switch (Entry->Type)
+					{
+					case EHistoryEntryType::FunctionEntry:
+						Context.ResolvingStack[StackNum++] = ((FHistoryEntryFunctionEntry*)Entry)->ReturnAddress;
+						Offset += sizeof(FHistoryEntryFunctionEntry);
+					break;
+					case EHistoryEntryType::MemoryAccess:
+					{
+						FHistoryEntryAccess* MemoryAccessEntry = (FHistoryEntryAccess*)Entry;
+						if (MemoryAccessEntry->Pointer == InAlignedPointer &&
+							MemoryAccessEntry->Access.RawValue == InAccess.RawValue)
+						{
+							OutLocation = FCallstackLocation(Context.ResolvingStack, StackNum);
+							return true;
+						}
+						Offset += sizeof(FHistoryEntryAccess);
+					}
+					break;
+					case EHistoryEntryType::FunctionExit:
+						StackNum--;
+						Offset += sizeof(FHistoryEntryBase);
+					break;
+					default:
+						check(false);
+						// This should never happen, but if it does it is most likely a race condition
+						// so just restart the tracing from the beginning as a last resort.
+						StackNum = 0;
+						Offset = 0;
+					break;
+					}
+				}
+			}
+		}
+
+		return false;
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES CORE_API extern FContext* GetThreadContext();
 
 	struct FInstrumentationScope
 	{
@@ -739,16 +760,14 @@ namespace UE::Sanitizer::RaceDetector {
 	public:
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES void* operator new(SIZE_T Size)
 		{
-			// Only count SyncObject that have been allocated separately to 
-			// avoid counting the one embedded in the SyncObjectBank.
 			FPlatformAtomics::InterlockedIncrement(&ObjectCount);
-			return FInstrumentationSafeWinAllocator::Alloc(Size);
+			return Platform::SyncObjectAllocatorAlloc(Size);
 		}
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES void operator delete(void* Ptr)
 		{
+			// No individual memory free — the linear allocator decommits everything on reset.
 			FPlatformAtomics::InterlockedDecrement(&ObjectCount);
-			FInstrumentationSafeWinAllocator::Free(Ptr);
 		}
 
 		template <typename AtomicOpType>
@@ -793,7 +812,7 @@ namespace UE::Sanitizer::RaceDetector {
 			// #17 Requires: The failure argument shall not be memory_order_release nor memory_order_acq_rel.
 			// 
 			// Also for the time being MSVC atomic implementation always combines both order so we have no way to test our support of different SuccessOrder and FailureOrder until they fix their implementation.
-			TRWScopeLock Scope(Lock, IsAtomicOrderRelease(SuccessOrder) ? SLT_Write : SLT_ReadOnly);
+			TRWScopeLock Scope(Lock, IsAtomicOrderRelease(SuccessOrder) ? ERWScopeLockType::SLT_Write : ERWScopeLockType::SLT_ReadOnly);
 			bool bSucceeded = AtomicOp();
 
 			FAtomicMemoryOrder Order = bSucceeded ? SuccessOrder : FailureOrder;
@@ -873,32 +892,30 @@ namespace UE::Sanitizer::RaceDetector {
 			return ObjectCount;
 		}
 
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES static void ResetObjectCount()
+		{
+			ObjectCount = 0;
+		}
+
 	private:
 		FRWSpinLock Lock;
 		FClockBank ClockBank;
 		static volatile int64 ObjectCount;
 	};
 
-	// One SyncObjectBank per 64-bit aligned address
+	// One SyncObjectBank per 64-bit aligned address.
+	// Lives in the linear allocator — never individually freed.
 	struct FSyncObjectBank
 	{
-		SAFE_OPERATOR_NEW_DELETE()
-
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObjectBank()
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void* operator new(SIZE_T Size)
 		{
 			FPlatformAtomics::InterlockedIncrement(&ObjectCount);
+			return Platform::SyncObjectAllocatorAlloc(Size);
 		}
 
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES ~FSyncObjectBank()
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void operator delete(void* Ptr)
 		{
-			for (int32 Index = 0; Index < 8; ++Index)
-			{
-				if (SyncObjects[Index])
-				{
-					delete SyncObjects[Index];
-				}
-			}
-
+			// No individual memory free — the linear allocator decommits everything on reset.
 			FPlatformAtomics::InterlockedDecrement(&ObjectCount);
 		}
 
@@ -907,14 +924,13 @@ namespace UE::Sanitizer::RaceDetector {
 			return ObjectCount;
 		}
 
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES static void ResetObjectCount()
+		{
+			ObjectCount = 0;
+		}
+
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObject* GetSyncObject(int32 Index)
 		{
-			if (Index == 0)
-			{
-				return &EmbeddedObject;
-			}
-
-			Index--;
 			if (SyncObjects[Index] == nullptr)
 			{
 				FSyncObject* SyncObject = new FSyncObject();
@@ -927,68 +943,36 @@ namespace UE::Sanitizer::RaceDetector {
 			return SyncObjects[Index];
 		}
 
-		// We maintain a linked list of clock banks for recycling purpose
-		FSyncObjectBank* Next = 0;
-
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 AddRef()
-		{
-			return FPlatformAtomics::InterlockedIncrement(&RefCount);
-		}
-
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 Release()
-		{
-			int32 NewRefCount = FPlatformAtomics::InterlockedDecrement(&RefCount);
-			if (NewRefCount == 0)
-			{
-				delete this;
-			}
-			return NewRefCount;
-		}
-
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 GetRefCount() const
-		{
-			return RefCount;
-		}
-
 		static volatile int64 ObjectCount;
 	private:
-		volatile int32 RefCount = 1;
-
-		// Save space by allocating the first sync object as part of the bank itself.
-		// Most of the time the sync object will be at offset 0.
-		// The safe allocator uses virtual memory with 4KB pages so this first entry
-		// is completely free.
-		FSyncObject  EmbeddedObject;
-
-		// Contains optional sync object for each unaligned bytes of the 64-bit.
-		FSyncObject* SyncObjects[7] = { 0 };
+		// One sync object per byte offset in the 8-byte aligned address.
+		// Allocated on demand from the linear allocator.
+		FSyncObject* SyncObjects[8] = { 0 };
 	};
 
 	struct FSyncObjectRef
 	{
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE FSyncObjectRef(FSyncObjectBank* InBank, FSyncObject* InSyncObject)
-			: Bank(InBank)
-			, Object(InSyncObject)
+			: Object(InSyncObject)
 		{
-			AddRef();
+			Platform::SyncObjectAllocatorAddRef();
 		}
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE ~FSyncObjectRef()
 		{
-			Release();
+			if (Object)
+			{
+				Platform::SyncObjectAllocatorRelease();
+			}
 		}
 
-		// Not needed for now
 		FSyncObjectRef(const FSyncObjectRef&) = delete;
 		FSyncObjectRef& operator=(const FSyncObjectRef&) = delete;
 		FSyncObjectRef& operator=(FSyncObjectRef&&) = delete;
 
-		FSyncObjectRef(FSyncObjectRef&& Other)
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObjectRef(FSyncObjectRef&& Other)
+			: Object(Other.Object)
 		{
-			Bank = Other.Bank;
-			Object = Other.Object;
-
-			Other.Bank = nullptr;
 			Other.Object = nullptr;
 		}
 
@@ -997,20 +981,6 @@ namespace UE::Sanitizer::RaceDetector {
 			return Object;
 		}
 	private:
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void AddRef()
-		{
-			Bank->AddRef();
-		}
-
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void Release()
-		{
-			if (Bank)
-			{
-				Bank->Release();
-			}
-		}
-
-		FSyncObjectBank* Bank;
 		FSyncObject* Object;
 	};
 

@@ -87,12 +87,12 @@ ConditionalTable::ConditionalTable(Vector<std::uint16_t>&& inputIndices_,
                                    std::uint16_t inputCount_,
                                    std::uint16_t outputCount_,
                                    MemoryResource* memRes) :
-    rangeMaps{buildRangeMap(ConstArrayView<std::uint16_t> {inputIndices_},
-                            ConstArrayView<float> {fromValues_},
-                            ConstArrayView<float> {toValues_},
+    rangeMaps{buildRangeMap(ConstArrayView<std::uint16_t>{inputIndices_},
+                            ConstArrayView<float>{fromValues_},
+                            ConstArrayView<float>{toValues_},
                             memRes)},
-    intervalsRemaining{buildIntervalSkipMap(ConstArrayView<std::uint16_t> {inputIndices_},
-                                            ConstArrayView<std::uint16_t> {outputIndices_},
+    intervalsRemaining{buildIntervalSkipMap(ConstArrayView<std::uint16_t>{inputIndices_},
+                                            ConstArrayView<std::uint16_t>{outputIndices_},
                                             memRes)},
     inputIndices{std::move(inputIndices_)},
     outputIndices{std::move(outputIndices_)},
@@ -153,66 +153,66 @@ void ConditionalTable::calculateReverse(float* inputs, const float* outputs, std
     std::fill_n(inputs, inputCount, 0.0f);
 
     auto isValidOutput = [this, outputs, rowCount](std::uint16_t row) {
-            if (row >= rowCount) {
-                return false;
-            }
-            const std::uint16_t outIndex = outputIndices[row];
-            const float from = fromValues[row];
-            const float to = toValues[row];
-            const float slope = slopeValues[row];
-            const float cut = cutValues[row];
-            const float outValue = outputs[outIndex];
-            const float inValue = (outValue - cut) / slope;
-            return (outValue != 0.0f) && ((from <= inValue) && (inValue <= to));
-        };
+        if (row >= rowCount) {
+            return false;
+        }
+        const std::uint16_t outIndex = outputIndices[row];
+        const float from = fromValues[row];
+        const float to = toValues[row];
+        const float slope = slopeValues[row];
+        const float cut = cutValues[row];
+        const float outValue = outputs[outIndex];
+        const float inValue = (outValue - cut) / slope;
+        return (outValue != 0.0f) && ((from <= inValue) && (inValue <= to));
+    };
 
     auto findRangeWithMostSolutions = [isValidOutput](ConstArrayView<Range> ranges) {
-            // In reverse mapping, there is some ambiguity about finding out which row was utilized to calculate an output,
-            // as by looking purely at the values, the same output value can be mapped back to different input values through
-            // multiple rows in some cases.
-            // To resolve this ambiguity and get the original input values back, the whole table is partitioned into groups,
-            // where a group is made up of all the rows that rely on the same input index.
-            // Within a single group, rows are further partitioned into even smaller groups based on the range (from, to) of
-            // input values that they accept.
-            // When a single group (containing all rows that map back to the same input index) is being reverse mapped, each
-            // from-to range, within the group is checked for how many valid solutions they generate by the rows they contain.
-            // The from-to range with the largest number of valid solutions is chosen as the most likely candidate that was
-            // used in the original forward mapping, and so the reverse calculation is performed on the first row that gives
-            // a valid input value back within this winning range (rows retain their relative order within these groups, so
-            // because the first matching row is picked as the winner in forward calculations, the same is done in reverse).
-            std::size_t maxSolutionIndex = {};
-            std::size_t maxSolutionCount = {};
-            for (std::size_t i = {}; i < ranges.size(); ++i) {
-                const auto& range = ranges[i];
-                const auto solutionCount =
-                    static_cast<std::size_t>(std::count_if(range.rows.begin(), range.rows.end(), isValidOutput));
-                if (solutionCount > maxSolutionCount) {
-                    maxSolutionCount = solutionCount;
-                    maxSolutionIndex = i;
-                }
+        // In reverse mapping, there is some ambiguity about finding out which row was utilized to calculate an output,
+        // as by looking purely at the values, the same output value can be mapped back to different input values through
+        // multiple rows in some cases.
+        // To resolve this ambiguity and get the original input values back, the whole table is partitioned into groups,
+        // where a group is made up of all the rows that rely on the same input index.
+        // Within a single group, rows are further partitioned into even smaller groups based on the range (from, to) of
+        // input values that they accept.
+        // When a single group (containing all rows that map back to the same input index) is being reverse mapped, each
+        // from-to range, within the group is checked for how many valid solutions they generate by the rows they contain.
+        // The from-to range with the largest number of valid solutions is chosen as the most likely candidate that was
+        // used in the original forward mapping, and so the reverse calculation is performed on the first row that gives
+        // a valid input value back within this winning range (rows retain their relative order within these groups, so
+        // because the first matching row is picked as the winner in forward calculations, the same is done in reverse).
+        std::size_t maxSolutionIndex = {};
+        std::size_t maxSolutionCount = {};
+        for (std::size_t i = {}; i < ranges.size(); ++i) {
+            const auto& range = ranges[i];
+            const auto solutionCount =
+                static_cast<std::size_t>(std::count_if(range.rows.begin(), range.rows.end(), isValidOutput));
+            if (solutionCount > maxSolutionCount) {
+                maxSolutionCount = solutionCount;
+                maxSolutionIndex = i;
             }
-            return maxSolutionIndex;
-        };
+        }
+        return maxSolutionIndex;
+    };
 
     auto solveInput = [this, inputs, outputs, rowCount](ConstArrayView<std::uint16_t> rows) {
-            for (auto row : rows) {
-                if (row < rowCount) {
-                    const std::uint16_t inIndex = inputIndices[row];
-                    const std::uint16_t outIndex = outputIndices[row];
-                    const float from = fromValues[row];
-                    const float to = toValues[row];
-                    const float slope = slopeValues[row];
-                    const float cut = cutValues[row];
-                    const float outValue = outputs[outIndex];
-                    const float inValue = (outValue - cut) / slope;
-                    if ((from <= inValue) && (inValue <= to)) {
-                        inputs[inIndex] = inValue;
-                        return true;
-                    }
+        for (auto row : rows) {
+            if (row < rowCount) {
+                const std::uint16_t inIndex = inputIndices[row];
+                const std::uint16_t outIndex = outputIndices[row];
+                const float from = fromValues[row];
+                const float to = toValues[row];
+                const float slope = slopeValues[row];
+                const float cut = cutValues[row];
+                const float outValue = outputs[outIndex];
+                const float inValue = (outValue - cut) / slope;
+                if ((from <= inValue) && (inValue <= to)) {
+                    inputs[inIndex] = inValue;
+                    return true;
                 }
             }
-            return false;
-        };
+        }
+        return false;
+    };
 
     for (const auto& map : rangeMaps) {
         const auto rangeIndex = findRangeWithMostSolutions(ConstArrayView<Range>{map.ranges});

@@ -133,31 +133,28 @@ void UMVVMBlueprintViewExtension_PanelWidget::Precompile(UE::MVVM::Compiler::IMV
 				}
 				WidgetPathHandle = FieldPathResult.StealValue();
 
-				if (const UUserWidget* EntryUserWidget = Cast<UUserWidget>(EntryWidgetClass->GetDefaultObject(false)))
+				if (const UWidgetBlueprint* EntryBlueprint = Cast<UWidgetBlueprint>(EntryWidgetClass->ClassGeneratedBy))
 				{
-					if (const UMVVMBlueprintView* EntryBPView = GetEntryWidgetBlueprintView(EntryUserWidget))
+					if (const UMVVMBlueprintView* EntryBPView = GetEntryWidgetBlueprintView(EntryBlueprint))
 					{
 						if (const FMVVMBlueprintViewModelContext* ViewModelContext = EntryBPView->FindViewModel(EntryViewModelId))
 						{
 							const FName EntryViewModelName = ViewModelContext->GetViewModelName();
 
-							if (const UWidgetBlueprint* EntryBlueprint = Cast<UWidgetBlueprint>(EntryUserWidget->GetClass()->ClassGeneratedBy))
-							{
-								// find the property path of the entry viewmodel
-								FMVVMBlueprintPropertyPath SelectedViewModel;
-								SelectedViewModel.SetViewModelId(EntryViewModelId);
-								FProperty* ViewModelProperty = FindFProperty<FProperty>(*EntryWidgetClass, EntryViewModelName);
-								SelectedViewModel.AppendPropertyPath(EntryBlueprint, UE::MVVM::FMVVMConstFieldVariant(ViewModelProperty));
+							// find the property path of the entry viewmodel
+							FMVVMBlueprintPropertyPath SelectedViewModel;
+							SelectedViewModel.SetViewModelId(EntryViewModelId);
+							FProperty* ViewModelProperty = FindFProperty<FProperty>(*EntryWidgetClass, EntryViewModelName);
+							SelectedViewModel.AppendPropertyPath(EntryBlueprint, UE::MVVM::FMVVMConstFieldVariant(ViewModelProperty));
 
-								VerifyViewmodelTypeMatch(EntryWidgetClass, SelectedViewModel, PanelPropertyName);
-							}
+							VerifyViewmodelTypeMatch(EntryWidgetClass, SelectedViewModel, PanelPropertyName);
 						}
 						else
 						{
 							// If the stored viewmodel ID invalid, it means the viewmodel was deleted so we clear the value.
 							// We need to manually clear this value here because the panel widget doesn't get notified when the entry widget viewmodels change.
 							EntryViewModelId = FGuid();
-							Compiler->AddMessage(FText::Format(LOCTEXT("PreCompileMVVMWidgetExtensionEntryVMDeleted", "No viewmodel selected for Entry widget {0}. Please select a viewmodel for it via the details panel or remove the Viewmodel extension on the containing widget {1}."), FText::FromName(EntryUserWidget->GetFName()), FText::FromName(WidgetName)), UE::MVVM::Compiler::EMessageType::Error);
+							Compiler->AddMessage(FText::Format(LOCTEXT("PreCompileMVVMWidgetExtensionEntryVMDeleted", "No viewmodel selected for entry widget {0}. Please select a viewmodel for it via the details panel or remove the Viewmodel extension on the containing widget {1}."), EntryWidgetClass->GetDisplayNameText(), FText::FromName(WidgetName)), UE::MVVM::Compiler::EMessageType::Error);
 
 						}
 					}
@@ -166,8 +163,12 @@ void UMVVMBlueprintViewExtension_PanelWidget::Precompile(UE::MVVM::Compiler::IMV
 						// If no view is found in the entry widget, we clear the entry viewmodel value.
 						// We need to manually clear this value here because the panel widget doesn't get notified when the entry widget view is added/removed.
 						EntryViewModelId = FGuid();
-						Compiler->AddMessage(FText::Format(LOCTEXT("PreCompileMVVMWidgetExtensionEntryHasNoView", "Entry widget {0} doesn't have a View. Consider adding a binding to it or remove the MVVM extension on the containing widget {1}."), FText::FromName(EntryUserWidget->GetFName()), FText::FromName(WidgetName)), UE::MVVM::Compiler::EMessageType::Error);
+						Compiler->AddMessage(FText::Format(LOCTEXT("PreCompileMVVMWidgetExtensionEntryHasNoView", "Entry widget {0} doesn't have a View. Consider adding a binding to it or remove the MVVM extension on the containing widget {1}."), EntryWidgetClass->GetDisplayNameText(), FText::FromName(WidgetName)), UE::MVVM::Compiler::EMessageType::Error);
 					}
+				}
+				else
+				{
+					Compiler->AddMessage(FText::Format(LOCTEXT("PreCompileMVVMWidgetExtensionEntryWidgetBlueprintNotFound", "No widget blueprint was found for entry widget {0}. The MVVM extension on the containing widget {1} won't work."), EntryWidgetClass->GetDisplayNameText(), FText::FromName(WidgetName)), UE::MVVM::Compiler::EMessageType::Error);
 				}
 			}
 			else
@@ -209,9 +210,9 @@ void UMVVMBlueprintViewExtension_PanelWidget::Compile(UE::MVVM::Compiler::IMVVMB
 
 				// Check that we have a valid entry view and valid entry viewmodel
 				// Otherwise, no runtime extension will be created.
-				if (const UUserWidget* EntryUserWidget = Cast<UUserWidget>(EntryWidgetClass->GetDefaultObject(false)))
+				if (const UWidgetBlueprint* EntryBlueprint = Cast<UWidgetBlueprint>(EntryWidgetClass->ClassGeneratedBy))
 				{
-					if (const UMVVMBlueprintView* EntryBPView = GetEntryWidgetBlueprintView(EntryUserWidget))
+					if (const UMVVMBlueprintView* EntryBPView = GetEntryWidgetBlueprintView(EntryBlueprint))
 					{
 						if (const FMVVMBlueprintViewModelContext* ViewModelContext = EntryBPView->FindViewModel(EntryViewModelId))
 						{
@@ -229,11 +230,11 @@ void UMVVMBlueprintViewExtension_PanelWidget::Compile(UE::MVVM::Compiler::IMVVMB
 	}	
 }
 
-const UMVVMBlueprintView* UMVVMBlueprintViewExtension_PanelWidget::GetEntryWidgetBlueprintView(const UUserWidget* EntryUserWidget) const
+const UMVVMBlueprintView* UMVVMBlueprintViewExtension_PanelWidget::GetEntryWidgetBlueprintView(const UWidgetBlueprint* EntryWidgetBlueprint) const
 {
-	if (const UWidgetBlueprint* EntryBlueprint = Cast<UWidgetBlueprint>(EntryUserWidget->GetClass()->ClassGeneratedBy))
+	if (EntryWidgetBlueprint)
 	{
-		if (const UMVVMWidgetBlueprintExtension_View* EntryWidgetExtension = UMVVMWidgetBlueprintExtension_View::GetExtension<UMVVMWidgetBlueprintExtension_View>(EntryBlueprint))
+		if (const UMVVMWidgetBlueprintExtension_View* EntryWidgetExtension = UMVVMWidgetBlueprintExtension_View::GetExtension<UMVVMWidgetBlueprintExtension_View>(EntryWidgetBlueprint))
 		{
 			if (const UMVVMBlueprintView* EntryWidgetView = EntryWidgetExtension->GetBlueprintView())
 			{

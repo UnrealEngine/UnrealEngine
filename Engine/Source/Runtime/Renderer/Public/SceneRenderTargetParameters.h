@@ -2,11 +2,25 @@
 
 #pragma once
 
-#include "RendererInterface.h"
+#include "Math/MathFwd.h"
+#include "Misc/EnumClassFlags.h"
+#include "RenderGraphFwd.h"
+#include "RenderResource.h"
+#include "RHIFeatureLevel.h"
+#include "ShaderParameterMacros.h"
 #include "SceneTexturesConfig.h"
+#include "PooledRenderTarget.h"
 
-class FRDGBuilder;
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "RendererInterface.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
 struct FSceneTextures;
+class FSceneTextureUniformParameters;
+class FSceneView;
+class FViewInfo;
+class FMobileSceneTextureUniformParameters;
+class FSceneTextureShaderParameters;
 
 enum class ESceneTexture
 {
@@ -154,10 +168,7 @@ public:
 		return Parameters;
 	}
 
-	FRHITexture* GetDepthTexture() const
-	{
-		return Depth ? Depth->GetRHI() : nullptr;
-	}
+	RENDERER_API FRHITexture* GetDepthTexture() const;
 
 	RENDERER_API void QueueExtractions(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
 

@@ -49,6 +49,7 @@
 #include "AssetThumbnail.h"
 #include "SNiagaraEmitterRendererThumbnails.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Toolkits/SystemToolkitModes/NiagaraSystemToolkitModeBase.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraOverviewStackNode"
 
@@ -246,7 +247,7 @@ ECheckBoxState SNiagaraOverviewStackNode::IsScalabilityModeActive() const
 	
 	if(NiagaraSystemViewModel.IsValid())
 	{
-		return NiagaraSystemViewModel->GetWorkflowMode().IsEqual(FName("Scalability")) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		return NiagaraSystemViewModel->GetWorkflowMode().IsEqual(FNiagaraSystemToolkitModeBase::ScalabilityModeName) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 	}
 
 	return ECheckBoxState::Unchecked;
@@ -263,13 +264,13 @@ void SNiagaraOverviewStackNode::OnScalabilityModeStateChanged(ECheckBoxState Che
 
 	if(NiagaraSystemViewModel.IsValid())
 	{
-		if(NiagaraSystemViewModel->GetWorkflowMode().IsEqual(FName("Scalability")))
+		if(NiagaraSystemViewModel->GetWorkflowMode().IsEqual(FNiagaraSystemToolkitModeBase::ScalabilityModeName))
 		{
-			NiagaraSystemViewModel->SetWorkflowMode(FName("Default"));
+			NiagaraSystemViewModel->SetWorkflowMode(FNiagaraSystemToolkitModeBase::DefaultModeName);
 		}
 		else
 		{
-			NiagaraSystemViewModel->SetWorkflowMode(FName("Scalability"));
+			NiagaraSystemViewModel->SetWorkflowMode(FNiagaraSystemToolkitModeBase::ScalabilityModeName);
 		}
 	}
 }
@@ -610,14 +611,25 @@ TSharedRef<SWidget> SNiagaraOverviewStackNode::CreateTopContentBar_Default()
 	{		
 		// Isolate toggle button
 		TopContentBar->AddSlot()
-			.AutoWidth()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.Padding(2, 0, 0, 0)
-			[
-				CreateIsolateButton()
-			];
+		.AutoWidth()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		.Padding(2, 0, 0, 0)
+		[
+			CreateIsolateButton()
+		];
 
+		// Bounds toggle button
+		TopContentBar->AddSlot()
+		.AutoWidth()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		.Padding(2, 0, 0, 0)
+		[
+			CreateBoundsButton()
+		];
+
+		// Renderer thumbnails
 		TopContentBar->AddSlot()
 		.AutoWidth()
 		.HAlign(HAlign_Left)
@@ -1003,6 +1015,24 @@ TSharedRef<SButton> SNiagaraOverviewStackNode::CreateIsolateButton()
 	];
 }
 
+TSharedRef<SButton> SNiagaraOverviewStackNode::CreateBoundsButton()
+{
+	return SNew(SButton)
+	.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+	.HAlign(HAlign_Center)
+	.ContentPadding(1)
+	.ToolTipText(this, &SNiagaraOverviewStackNode::GetToggleBoundsToolTip)
+	.OnClicked(this, &SNiagaraOverviewStackNode::OnToggleBoundsButtonClicked)
+	.Visibility(this, &SNiagaraOverviewStackNode::GetToggleBoundsVisibility)
+	.IsFocusable(false)
+	.Content()
+	[
+		SNew(SImage)
+		.Image(this, &SNiagaraOverviewStackNode::GetToggleBoundsImage)
+		.ColorAndOpacity(this, &SNiagaraOverviewStackNode::GetToggleBoundsImageColor)
+	];
+}
+
 TSharedRef<SButton> SNiagaraOverviewStackNode::CreateCaptureThumbnailButton()
 {
 	return SNew(SButton)
@@ -1167,7 +1197,15 @@ FReply SNiagaraOverviewStackNode::OnToggleIsolateButtonClicked()
 	TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = EmitterHandleViewModelWeak.Pin();
 	if (EmitterHandleViewModel.IsValid())
 	{
-		EmitterHandleViewModel->GetOwningSystemViewModel()->ToggleIsolateEmitterAndSelectedEmitters(EmitterHandleViewModel->GetId());
+		if (FSlateApplication::Get().GetModifierKeys().IsShiftDown())
+		{
+			// Shift+click: toggle isolation only on this emitter, leaving other emitters' isolation state untouched.
+			EmitterHandleViewModel->ToggleIsIsolated();
+		}
+		else
+		{
+			EmitterHandleViewModel->GetOwningSystemViewModel()->ToggleIsolateEmitterAndSelectedEmitters(EmitterHandleViewModel->GetId());
+		}
 	}
 
 	return FReply::Handled();
@@ -1177,8 +1215,8 @@ FText SNiagaraOverviewStackNode::GetToggleIsolateToolTip() const
 {
 	TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = EmitterHandleViewModelWeak.Pin();
 	return EmitterHandleViewModel.IsValid() && EmitterHandleViewModel->GetIsIsolated()
-		? LOCTEXT("TurnOffEmitterIsolation", "Disable emitter isolation.")
-		: LOCTEXT("IsolateThisEmitter", "Enable isolation for this emitter.");
+		? LOCTEXT("TurnOffEmitterIsolation", "Disable emitter isolation.\nShift+click: toggle only this emitter without affecting other emitters' isolation state.")
+		: LOCTEXT("IsolateThisEmitter", "Enable isolation for this emitter.\nShift+click: toggle only this emitter without affecting other emitters' isolation state.");
 }
 
 EVisibility SNiagaraOverviewStackNode::GetToggleIsolateVisibility() const
@@ -1202,6 +1240,43 @@ FSlateColor SNiagaraOverviewStackNode::GetToggleIsolateImageColor() const
 		EmitterHandleViewModel->GetIsIsolated()
 		? FAppStyle::GetSlateColor("SelectionColor")
 		: FLinearColor::Gray;
+}
+
+FText SNiagaraOverviewStackNode::GetToggleBoundsToolTip() const
+{
+	return LOCTEXT("ToggleBoundsTooltip", "Toggle debug emitter bounds visibility on / off");
+}
+
+FReply SNiagaraOverviewStackNode::OnToggleBoundsButtonClicked()
+{
+	TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = EmitterHandleViewModelWeak.Pin();
+	FNiagaraEmitterHandle* EmitterHandle = EmitterHandleViewModel.IsValid() ? EmitterHandleViewModel->GetEmitterHandle() : nullptr;
+	if (EmitterHandle)
+	{
+		EmitterHandle->SetDebugShowBounds(!EmitterHandle->GetDebugShowBounds());
+	}
+	return FReply::Handled();
+}
+
+EVisibility SNiagaraOverviewStackNode::GetToggleBoundsVisibility() const
+{
+	TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = EmitterHandleViewModelWeak.Pin();
+	return EmitterHandleViewModel.IsValid() &&
+		EmitterHandleViewModel->GetOwningSystemEditMode() == ENiagaraSystemViewModelEditMode::SystemAsset
+		? EVisibility::Visible
+		: EVisibility::Collapsed;
+}
+
+const FSlateBrush* SNiagaraOverviewStackNode::GetToggleBoundsImage() const
+{
+	return FAppStyle::Get().GetBrush("AssetEditor.ToggleShowBounds");
+}
+
+FSlateColor SNiagaraOverviewStackNode::GetToggleBoundsImageColor() const
+{
+	TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = EmitterHandleViewModelWeak.Pin();
+	FNiagaraEmitterHandle* EmitterHandle = EmitterHandleViewModel.IsValid() ? EmitterHandleViewModel->GetEmitterHandle() : nullptr;
+	return EmitterHandle && EmitterHandle->GetDebugShowBounds() ? FAppStyle::GetSlateColor("SelectionColor") : FLinearColor::Gray;
 }
 
 FSlateColor SNiagaraOverviewStackNode::GetScalabilityTintAlpha() const

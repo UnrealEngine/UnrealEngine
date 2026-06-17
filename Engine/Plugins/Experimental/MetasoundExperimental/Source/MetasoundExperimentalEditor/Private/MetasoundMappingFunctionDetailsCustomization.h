@@ -5,7 +5,7 @@
 #include "SCurveEditor.h"
 #include "Curves/CurveFloat.h"
 
-class FMappingFunctionNodeConfigurationCustomization : public Metasound::Editor::FMetaSoundNodeConfigurationDataDetails, public FCurveOwnerInterface
+class FMappingFunctionNodeConfigurationCustomization : public Metasound::Editor::FMetaSoundNodeConfigurationCustomization, public FCurveOwnerInterface
 {
 public:
 	FMappingFunctionNodeConfigurationCustomization(TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode);

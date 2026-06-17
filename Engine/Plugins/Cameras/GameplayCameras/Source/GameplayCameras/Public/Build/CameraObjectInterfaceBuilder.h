@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Build/CameraBuildLog.h"
+#include "Build/CameraBuildContext.h"
 #include "Containers/ArrayView.h"
 #include "Core/CameraContextDataTableFwd.h"
 #include "Core/CameraVariableTableFwd.h"
@@ -26,7 +26,7 @@ class FCameraObjectInterfaceBuilder
 {
 public:
 
-	UE_API FCameraObjectInterfaceBuilder(FCameraBuildLog& InBuildLog);
+	UE_API FCameraObjectInterfaceBuilder(FCameraBuildContext& InBuildContext);
 
 	UE_API void BuildInterface(UBaseCameraObject* InCameraObject, const FCameraNodeHierarchy& InHierarchy, bool bCollectStrayNodes);
 	UE_API void BuildInterface(UBaseCameraObject* InCameraObject, TArrayView<UCameraNode*> InCameraObjectNodes);
@@ -42,20 +42,20 @@ private:
 
 private:
 
-	UE_API bool SetupCameraParameterOrVariableReferenceOverride(const UCameraObjectInterfaceBlendableParameter* BlendableParameter);
-	UE_API bool SetupCustomBlendableParameterOverride(const UCameraObjectInterfaceBlendableParameter* BlendableParameter);
+	UE_API bool SetupCameraParameterOrVariableReferenceOverride(const UCameraObjectInterfaceBlendableParameter* BlendableParameter, UCameraNode* Target, FName TargetPropertyName);
+	UE_API bool SetupCustomBlendableParameterOverride(const UCameraObjectInterfaceBlendableParameter* BlendableParameter, UCameraNode* Target, FName TargetPropertyName);
 
-	UE_API bool SetupDataContextPropertyOverride(const UCameraObjectInterfaceDataParameter* DataParameter);
-	UE_API bool SetupCustomDataParameterOverride(const UCameraObjectInterfaceDataParameter* DataParameter);
+	UE_API bool SetupDataContextPropertyOverride(const UCameraObjectInterfaceDataParameter* DataParameter, UCameraNode* Target, FName TargetPropertyName);
+	UE_API bool SetupCustomDataParameterOverride(const UCameraObjectInterfaceDataParameter* DataParameter, UCameraNode* Target, FName TargetPropertyName);
 
 private:
 
-	FCameraBuildLog& BuildLog;
+	FCameraBuildContext BuildContext;
 
 	UBaseCameraObject* CameraObject = nullptr;
 	TArray<UCameraNode*> CameraObjectNodes;
 
-	using FDrivenParameterKey = TTuple<FName, UObject*>;
+	using FDrivenParameterKey = TTuple<UObject*, FName>;
 	TMap<FDrivenParameterKey, FCameraVariableID> OldDrivenBlendableParameters;
 	TMap<FDrivenParameterKey, FCameraContextDataID> OldDrivenDataParameters;
 

@@ -81,7 +81,8 @@ FString FGenericPlatformOutputDevices::GetAbsoluteLogFilename()
 		FCString::Strncpy(CachedAbsoluteFilename, *FPaths::ProjectLogDir(), UE_ARRAY_COUNT(CachedAbsoluteFilename));
 		FString LogFilename;
 		const bool bShouldStopOnSeparator = false;
-		if (!FParse::Value(FCommandLine::Get(), TEXT("LOG="), LogFilename, bShouldStopOnSeparator))
+		if (!FParse::Value(FCommandLine::Get(), TEXT("LOG="), LogFilename, bShouldStopOnSeparator)
+			&& !FParse::Value(FCommandLine::Get(), TEXT("LogFileName="), LogFilename, bShouldStopOnSeparator))
 		{
 			if (FParse::Value(FCommandLine::Get(), TEXT("ABSLOG="), LogFilename, bShouldStopOnSeparator))
 			{

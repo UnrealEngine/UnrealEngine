@@ -24,7 +24,18 @@ UWalkingMode::UWalkingMode(const FObjectInitializer& ObjectInitializer)
 	GameplayTags.AddTag(Mover_IsOnGround);
 }
 
-void UWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UWalkingMode::Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState)
+{
+	Super::Activate(Context, PrevModeName, SimContext, StartState, OutSyncState, OutAuxState);
+
+	// Make sure we test the floor ourselves upon activation
+	if (UMoverBlackboard* SimBlackboard = GetMoverComponent()->GetSimBlackboard_Mutable())
+	{
+		SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
+	}
+}
+
+void UWalkingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	const UMoverComponent* MoverComp = GetMoverComponent();
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
@@ -127,6 +138,18 @@ void UWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 
 	FMoverDefaultSyncState& OutputSyncState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 
+	UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable();
+
+	FRelativeBaseInfo CurrentBaseInfo;
+
+	if (StartingSyncState->GetMovementBase() && SimBlackboard->TryGet(CommonBlackboard::LastFoundDynamicMovementBase, CurrentBaseInfo))
+	{
+		if (CurrentBaseInfo.HasRelativeInfo())
+		{
+			CurrentBaseInfo = UBasedMovementUtils::ApplyMovementBaseChange(MoverComp, CurrentBaseInfo, CommonLegacySettings->bIgnoreBaseRotation);
+			SimBlackboard->Set(CommonBlackboard::LastFoundDynamicMovementBase, CurrentBaseInfo);
+		}
+	}
 
 	const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
 
@@ -136,15 +159,20 @@ void UWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 	MoveRecord.SetDeltaSeconds(DeltaSeconds);
 
 	FFloorCheckResult CurrentFloor;
-	UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable();
 
 	const FVector UpDirection = MoverComp->GetUpDirection();
 	FMovingComponentSet MovingComponents(MoverComp);
+
+	FFloorCheckSettings FloorCheckSettings;
+	FloorCheckSettings.FloorSweepDistance = CommonLegacySettings->FloorSweepDistance;
+	FloorCheckSettings.MaxWalkSlopeCosine = CommonLegacySettings->MaxWalkSlopeCosine;
+	FloorCheckSettings.bUseFlatBaseForFloorChecks = CommonLegacySettings->bUseFlatBaseForFloorChecks;
+	FloorCheckSettings.PerchRadiusThreshold = CommonLegacySettings->PerchRadiusThreshold;
 	
 	// If we don't have cached floor information, we need to search for it again
 	if (!SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, CurrentFloor))
 	{
-		UFloorQueryUtils::FindFloor(MovingComponents, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, UpdatedComponent->GetComponentLocation(), CurrentFloor);
+		UFloorQueryUtils::FindFloor(MovingComponents, FloorCheckSettings, UpdatedComponent->GetComponentLocation(), CurrentFloor);
 	}
 
 	OutputSyncState.MoveDirectionIntent = (ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector);
@@ -212,7 +240,10 @@ void UWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 					const FVector PreStepUpLocation = UpdatedComponent->GetComponentLocation();
 					const FVector DownwardDir = -MoverComp->GetUpDirection();
 
-					if (!UGroundMovementUtils::TryMoveToStepUp(Params.MovingComps, DownwardDir, CommonLegacySettings->MaxStepHeight, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, CommonLegacySettings->FloorSweepDistance, OrigMoveDelta * (1.f - PercentTimeAppliedSoFar), MoveHitResult, CurrentFloor, false, &StepUpFloorResult, MoveRecord))
+					
+					float StepUpMovePercentage = UGroundMovementUtils::TryMoveToStepUp(Params.MovingComps, DownwardDir, CommonLegacySettings->MaxStepHeight, FloorCheckSettings, OrigMoveDelta * (1.f - PercentTimeAppliedSoFar), MoveHitResult, CurrentFloor, false, &StepUpFloorResult, MoveRecord);
+					PercentTimeAppliedSoFar = FMath::Clamp(PercentTimeAppliedSoFar + (StepUpMovePercentage * (1.f - PercentTimeAppliedSoFar)), 0.f, 1.f);
+					if (StepUpMovePercentage <= 0)
 					{
 						FMoverOnImpactParams ImpactParams(DefaultModeNames::Walking, MoveHitResult, OrigMoveDelta);
 						MoverComp->HandleImpact(ImpactParams);
@@ -233,7 +264,7 @@ void UWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 		}
 
 		// Search for the floor we've ended up on
-		UFloorQueryUtils::FindFloor(MovingComponents, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, UpdatedComponent->GetComponentLocation(), CurrentFloor);
+		UFloorQueryUtils::FindFloor(MovingComponents, FloorCheckSettings, UpdatedComponent->GetComponentLocation(), CurrentFloor);
 
 		if (CurrentFloor.IsWalkableFloor())
 		{
@@ -246,7 +277,8 @@ void UWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 			OutputState.MovementEndState.NextModeName = CommonLegacySettings->AirMovementModeName;
 			OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs - (Params.TimeStep.StepMs * PercentTimeAppliedSoFar);
 			MoveRecord.SetDeltaSeconds((Params.TimeStep.StepMs - OutputState.MovementEndState.RemainingMs) * 0.001f);
-			CaptureFinalState(UpdatedComponent, bDidAttemptMovement, CurrentFloor, MoveRecord, ProposedMove.AngularVelocityDegrees, OutputSyncState);
+			CaptureFinalState(StartingSyncState, UpdatedComponent, bDidAttemptMovement, CurrentFloor, MoveRecord, Params.TimeStep, ProposedMove.AngularVelocityDegrees, OutputSyncState);
+
 			return;
 		}
 	}
@@ -256,7 +288,7 @@ void UWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 		if ((FloorCheckPolicy == EStaticFloorCheckPolicy::Always) || 
 		    (FloorCheckPolicy == EStaticFloorCheckPolicy::OnDynamicBaseOnly && StartingSyncState->GetMovementBase()))
 		{
-			UFloorQueryUtils::FindFloor(MovingComponents, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, UpdatedComponent->GetComponentLocation(), CurrentFloor);
+			UFloorQueryUtils::FindFloor(MovingComponents, FloorCheckSettings, UpdatedComponent->GetComponentLocation(), CurrentFloor);
 		
 			FHitResult Hit(CurrentFloor.HitResult);
 			if (Hit.bStartPenetrating)
@@ -278,13 +310,14 @@ void UWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 				OutputState.MovementEndState.NextModeName = CommonLegacySettings->AirMovementModeName;
 				OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs;
 				MoveRecord.SetDeltaSeconds((Params.TimeStep.StepMs - OutputState.MovementEndState.RemainingMs) * 0.001f);
-				CaptureFinalState(UpdatedComponent, bDidAttemptMovement, CurrentFloor, MoveRecord, ProposedMove.AngularVelocityDegrees, OutputSyncState);
+				CaptureFinalState(StartingSyncState, UpdatedComponent, bDidAttemptMovement, CurrentFloor, MoveRecord, Params.TimeStep, ProposedMove.AngularVelocityDegrees, OutputSyncState);
+
 				return;
 			}
 		}
 	}
 
-	CaptureFinalState(UpdatedComponent, bDidAttemptMovement, CurrentFloor, MoveRecord, ProposedMove.AngularVelocityDegrees, OutputSyncState);
+	CaptureFinalState(StartingSyncState, UpdatedComponent, bDidAttemptMovement, CurrentFloor, MoveRecord, Params.TimeStep, ProposedMove.AngularVelocityDegrees, OutputSyncState);
 
 }
 
@@ -306,39 +339,38 @@ void UWalkingMode::SetTurnGeneratorClass(TSubclassOf<UObject> TurnGeneratorClass
 }
 
 
-void UWalkingMode::OnRegistered(const FName ModeName)
+void UWalkingMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
-	Super::OnRegistered(ModeName);
+	Super::OnRegistered(ModeName, SimContext);
 
 	CommonLegacySettings = GetMoverComponent()->FindSharedSettings<UCommonLegacyMovementSettings>();
 	ensureMsgf(CommonLegacySettings, TEXT("Failed to find instance of CommonLegacyMovementSettings on %s. Movement may not function properly."), *GetPathNameSafe(this));
 }
 
-void UWalkingMode::OnUnregistered()
+void UWalkingMode::OnUnregistered(const FMoverSimContext& SimContext)
 {
 	CommonLegacySettings = nullptr;
 
-	Super::OnUnregistered();
+	Super::OnUnregistered(SimContext);
 }
 
-void UWalkingMode::CaptureFinalState(USceneComponent* UpdatedComponent, bool bDidAttemptMovement, const FFloorCheckResult& FloorResult, const FMovementRecord& Record, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState) const
+void UWalkingMode::CaptureFinalState(const FMoverDefaultSyncState* StartingState, USceneComponent* UpdatedComponent, bool bDidAttemptMovement, const FFloorCheckResult& FloorResult, const FMovementRecord& Record, const FMoverTimeStep& TimeStep, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState) const
 {
-	FRelativeBaseInfo PriorBaseInfo;
-
 	const UMoverComponent* MoverComp = GetMoverComponent();
 	UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable();
 
+	FRelativeBaseInfo PriorBaseInfo;
 	const bool bHasPriorBaseInfo = SimBlackboard->TryGet(CommonBlackboard::LastFoundDynamicMovementBase, PriorBaseInfo);
 
-	FRelativeBaseInfo CurrentBaseInfo = UpdateFloorAndBaseInfo(FloorResult);
+	FRelativeBaseInfo CurrentBaseInfo = UpdateFloorAndBaseInfo(FloorResult, UpdatedComponent->GetComponentLocation());
 
 	// If we're on a dynamic base and we're not trying to move, keep using the same relative actor location. This prevents slow relative 
 	//  drifting that can occur from repeated floor sampling as the base moves through the world.
-	if (CurrentBaseInfo.HasRelativeInfo() 
-		&& bHasPriorBaseInfo && !bDidAttemptMovement 
-		&& PriorBaseInfo.UsesSameBase(CurrentBaseInfo))
+	if (!bDidAttemptMovement && CurrentBaseInfo.HasRelativeInfo()
+		&& bHasPriorBaseInfo && PriorBaseInfo.UsesSameBase(CurrentBaseInfo))
 	{
-		CurrentBaseInfo.ContactLocalPosition = PriorBaseInfo.ContactLocalPosition;
+ 		CurrentBaseInfo.ContactLocalPosition           = PriorBaseInfo.ContactLocalPosition;
+ 		CurrentBaseInfo.WorldspaceOffsetFromContactPos = PriorBaseInfo.WorldspaceOffsetFromContactPos;
 	}
 
 	// TODO: Update Main/large movement record with substeps from our local record
@@ -358,9 +390,21 @@ void UWalkingMode::CaptureFinalState(USceneComponent* UpdatedComponent, bool bDi
 	{
 		SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
 
+		FVector NewWorldVelocity = Record.GetRelevantVelocity();
+
+		// If we're walking off a movement base, keep the base's velocity so we carry momentum
+		if (const UPrimitiveComponent* BaseComp = StartingState->GetMovementBase())
+		{
+			FVector DepartingBaseVelocity;
+			if (UBasedMovementUtils::GetMovementBaseVelocityAtPoint(BaseComp, UpdatedComponent->GetComponentLocation(), OUT DepartingBaseVelocity))
+			{
+				NewWorldVelocity += DepartingBaseVelocity;
+			}
+		}
+
 		OutputSyncState.SetTransforms_WorldSpace( UpdatedComponent->GetComponentLocation(),
 												  UpdatedComponent->GetComponentRotation(),
-												  Record.GetRelevantVelocity(),
+												  NewWorldVelocity,
 												  AngularVelocityDegrees,
 												  nullptr);	// no movement base
 	}
@@ -369,7 +413,7 @@ void UWalkingMode::CaptureFinalState(USceneComponent* UpdatedComponent, bool bDi
 }
 
 
-FRelativeBaseInfo UWalkingMode::UpdateFloorAndBaseInfo(const FFloorCheckResult& FloorResult) const
+FRelativeBaseInfo UWalkingMode::UpdateFloorAndBaseInfo(const FFloorCheckResult& FloorResult, FVector CurrentLocation) const
 {
 	FRelativeBaseInfo ReturnBaseInfo;
 
@@ -380,7 +424,7 @@ FRelativeBaseInfo UWalkingMode::UpdateFloorAndBaseInfo(const FFloorCheckResult& 
 
 	if (FloorResult.IsWalkableFloor() && UBasedMovementUtils::IsADynamicBase(FloorResult.HitResult.GetComponent()))
 	{
-		ReturnBaseInfo.SetFromFloorResult(FloorResult);
+		ReturnBaseInfo.SetFromFloorResult(FloorResult, CurrentLocation, MoverComp->GetUpDirection());
 	}
 
 	return ReturnBaseInfo;

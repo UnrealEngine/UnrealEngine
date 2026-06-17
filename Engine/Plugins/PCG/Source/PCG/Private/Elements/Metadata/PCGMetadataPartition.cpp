@@ -59,7 +59,7 @@ void UPCGMetadataPartitionSettings::PostLoad()
 }
 
 #if WITH_EDITOR
-void UPCGMetadataPartitionSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
+void UPCGMetadataPartitionSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
 	if (PartitionAttributeSelectors.IsEmpty())
 	{
@@ -67,7 +67,7 @@ void UPCGMetadataPartitionSettings::CreateKernels(FPCGGPUCompilationContext& InO
 		return;
 	}
 
-	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
+	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
 
 	UPCGMetadataPartitionKernel* PartitionKernel = PCGKernelHelpers::CreateKernel<UPCGMetadataPartitionKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 
@@ -77,6 +77,7 @@ void UPCGMetadataPartitionSettings::CreateKernels(FPCGGPUCompilationContext& InO
 	UPCGCountUniqueAttributeValuesKernel* CountKernel = PCGKernelHelpers::CreateKernel<UPCGCountUniqueAttributeValuesKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 	CountKernel->SetAttributeName(PartitionAttributeSelectors[0].GetAttributeName());
 	CountKernel->SetEmitPerDataCounts(true);
+	CountKernel->SetMaxNumUniqueValuesSource(EPCGMaxNumUniqueValuesSource::StringKeyValues);
 
 	// Wire count kernel to copy partition kernel.
 	OutEdges.Emplace(FPCGPinReference(CountKernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(PartitionKernel, PCGMetadataPartitionConstants::ElementCountsPinLabel));

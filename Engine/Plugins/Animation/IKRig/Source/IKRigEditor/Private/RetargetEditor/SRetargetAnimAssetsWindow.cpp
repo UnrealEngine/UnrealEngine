@@ -550,6 +550,14 @@ void SRetargetPoseViewport::SetRetargetAsset(UIKRetargeter* RetargetAsset)
 	TargetAnimInstance->ConfigureAnimInstance(ERetargetSourceOrTarget::Target, RetargetAsset, SourceComponent);
 }
 
+void SRetargetPoseViewport::SetOverrideSets(const TArray<FName>& InOverrideSets)
+{
+	if (TargetAnimInstance)
+	{
+		TargetAnimInstance->SetOverrideSets(InOverrideSets);
+	}
+}
+
 void SRetargetPoseViewport::PlayAnimation(UAnimationAsset* AnimationAsset)
 {
 	SourceComponent->EnablePreview(true, AnimationAsset);
@@ -589,7 +597,7 @@ FRetargetPoseViewportClient::FRetargetPoseViewportClient(FPreviewScene& InPrevie
 	// add a skylight so that models are visible from all angles
 	// TODO, why isn't this working?
 	FPreviewSceneProfile& DefaultProfile = UAssetViewerSettings::Get()->Profiles[GetMutableDefault<UEditorPerProjectUserSettings>()->AssetViewerProfileIndex];
-	DefaultProfile.LoadEnvironmentMap();
+	DefaultProfile.LoadProfileObjects();
 	UTextureCube* CubeMap = DefaultProfile.EnvironmentCubeMap.Get();
 	PreviewScene->SkyLight->SetVisibility(true, false);
 	PreviewScene->SetSkyCubemap(CubeMap);
@@ -707,12 +715,12 @@ void FProceduralRetargetAssets::AutoGenerateIKRetargetAsset()
 	// setup the root motion generator (but only if the skeleton has a root bone separate from the pelvis)
 	FIKRetargetRootMotionOp* RootOp = RetargetController->GetFirstRetargetOpOfType<FIKRetargetRootMotionOp>();
 	const FName TargetSkeletonRoot = TargetIKRig->GetSkeleton().BoneNames[0];
-	const FName TargetPelvis = TargetCharacterizationResults.AutoRetargetDefinition.RetargetDefinition.RootBone;
+	const FName TargetPelvis = TargetCharacterizationResults.AutoRetargetDefinition.RetargetDefinition.PelvisBone;
 	if (TargetSkeletonRoot != TargetPelvis)
 	{
 		// if the source does not have a dedicated root bone, configure the root motion to be generated from the pelvis motion on target
 		const FName SourceSkeletonRoot = SourceIKRig->GetSkeleton().BoneNames[0];
-		const FName SourcePelvis = SourceCharacterizationResults.AutoRetargetDefinition.RetargetDefinition.RootBone;
+		const FName SourcePelvis = SourceCharacterizationResults.AutoRetargetDefinition.RetargetDefinition.PelvisBone;
 		if (SourceSkeletonRoot == SourcePelvis)
 		{
 			RootOp->Settings.RootMotionSource = ERootMotionSource::GenerateFromTargetPelvis;
@@ -903,6 +911,11 @@ SRetargetAnimAssetsWindow::SRetargetAnimAssetsWindow()
 	// get the global settings uobject
 	Settings = UBatchRetargetSettings::GetInstance();
 
+	// reset settings to defaults when opening a new dialog
+	Settings->bAutoGenerateRetargeter = true;
+	Settings->RetargetAsset = nullptr;
+	Settings->OverrideSetToApply = NAME_None;
+
 	// assign default retargeter
 	BatchContext.IKRetargetAsset = ProceduralAssets.Retargeter;
 
@@ -970,7 +983,7 @@ void SRetargetAnimAssetsWindow::Construct(const FArguments& InArgs)
 				.Value(0.6f)
 				[
 					SNew(SVerticalBox)
-					
+
 					+SVerticalBox::Slot()
 					[
 						SAssignNew(AssetBrowser, SRetargetExporterAssetBrowser, SharedThis(this))
@@ -1047,8 +1060,28 @@ void SRetargetAnimAssetsWindow::OnFinishedChangingSelectionProperties(const FPro
 		{
 			TargetMesh = Settings->RetargetAsset->GetPreviewMesh(ERetargetSourceOrTarget::Target);
 		}
-		
+
+		// clear override set if it no longer exists on the new retargeter
+		if (Settings->RetargetAsset)
+		{
+			const TMap<FName, FRetargetOverrideSet>& ValidSets = Settings->RetargetAsset->GetOverrideSets();
+			if (!Settings->OverrideSetToApply.IsNone() && !ValidSets.Contains(Settings->OverrideSetToApply))
+			{
+				Settings->OverrideSetToApply = NAME_None;
+			}
+		}
+		else
+		{
+			Settings->OverrideSetToApply = NAME_None;
+		}
+
 		SetAssets(Settings->SourceSkeletalMesh, TargetMesh, Settings->RetargetAsset);
+	}
+
+	const bool ChangedOverrideSet = PropertyChangedEvent.Property->GetName() == "OverrideSetToApply";
+	if (ChangedOverrideSet)
+	{
+		ApplyOverrideSetToPreview();
 	}
 }
 
@@ -1085,6 +1118,13 @@ FReply SRetargetAnimAssetsWindow::OnExportAnimations()
 		}
 	}
 
+	// apply override set to batch context
+	BatchContext.OverrideSetNames.Reset();
+	if (!Settings->OverrideSetToApply.IsNone())
+	{
+		BatchContext.OverrideSetNames.Add(Settings->OverrideSetToApply);
+	}
+
 	// run the batch retarget
 	const TStrongObjectPtr<UIKRetargetBatchOperation> BatchOperation(NewObject<UIKRetargetBatchOperation>());
 	BatchOperation->RunRetarget(BatchContext);
@@ -1109,20 +1149,21 @@ FReply SRetargetAnimAssetsWindow::OnExportRetargetAssets()
 	auto SaveAssetToDisk = [](UObject* Asset, FString& AssetName, const FString& FolderPath)
 	{
 		// create a unique package name and path
-		const FString BasePackageName = FolderPath + "/";
-		FString UniquePackageName;
+		const FString BasePackageName = FolderPath / AssetName;
+		const FString Suffix = "";
+		FString UniquePackageName, UniqueAssetName;
 		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		AssetTools.CreateUniqueAssetName(BasePackageName, AssetName, UniquePackageName, AssetName);
+		AssetTools.CreateUniqueAssetName(BasePackageName, Suffix, UniquePackageName, UniqueAssetName);
 		
 		// duplicate the asset
 		FObjectDuplicationParameters ObjParameters(Asset, GetTransientPackage());
-		ObjParameters.DestName = FName(AssetName);
+		ObjParameters.DestName = MakeUniqueObjectName(GetTransientPackage(), Asset->GetClass(), *UniqueAssetName);
 		ObjParameters.ApplyFlags = RF_Transactional;
 		UObject* AssetToSave = StaticDuplicateObjectEx(ObjParameters);
 			
 		// create a new asset package
 		UPackage* Package = CreatePackage(*UniquePackageName);
-		AssetToSave->Rename(*AssetName, Package);
+		AssetToSave->Rename(*UniqueAssetName, Package);
 		FAssetRegistryModule::AssetCreated(AssetToSave);
 		Package->MarkPackageDirty();
 
@@ -1208,6 +1249,37 @@ FText SRetargetAnimAssetsWindow::GetWarningText() const
 	};
 
 	return FText::GetEmpty();
+}
+
+TArray<FString> UBatchRetargetSettings::GetOverrideSetOptions() const
+{
+	TArray<FString> Options;
+	Options.Add(TEXT("None"));
+
+	if (RetargetAsset)
+	{
+		const TMap<FName, FRetargetOverrideSet>& AllSets = RetargetAsset->GetOverrideSets();
+		for (const TTuple<FName, FRetargetOverrideSet>& Entry : AllSets)
+		{
+			Options.Add(Entry.Key.ToString());
+		}
+	}
+
+	return Options;
+}
+
+void SRetargetAnimAssetsWindow::ApplyOverrideSetToPreview()
+{
+	BatchContext.OverrideSetNames.Reset();
+	if (!Settings->OverrideSetToApply.IsNone())
+	{
+		BatchContext.OverrideSetNames.Add(Settings->OverrideSetToApply);
+	}
+
+	if (Viewport.IsValid())
+	{
+		Viewport->SetOverrideSets(BatchContext.OverrideSetNames);
+	}
 }
 
 void SRetargetAnimAssetsWindow::ShowWindow(TArray<UObject*> InSelectedAssets)
@@ -1312,6 +1384,9 @@ void SRetargetAnimAssetsWindow::SetAssets(
 	Viewport->SetSkeletalMesh(SourceMesh, ERetargetSourceOrTarget::Source);
 	Viewport->SetSkeletalMesh(TargetMesh, ERetargetSourceOrTarget::Target);
 	Viewport->SetRetargetAsset(BatchContext.IKRetargetAsset);
+
+	// apply override set to preview
+	ApplyOverrideSetToPreview();
 
 	ShowAssetWarnings();
 	

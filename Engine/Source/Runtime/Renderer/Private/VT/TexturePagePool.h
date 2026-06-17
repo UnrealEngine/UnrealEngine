@@ -28,15 +28,13 @@ public:
 
 	void Initialize(uint32 InNumPages);
 
-	FCriticalSection& GetLock() { return CriticalSection; }
-
 	uint32 GetNumPages() const { return FMath::Max(NumPages, NumReservedPages) - NumReservedPages; }
 	uint32 GetNumLockedPages() const { return GetNumPages() - FreeHeap.Num(); }
 	uint32 GetNumMappedPages() const { return NumPagesMapped; }
 	uint32 GetNumAllocatedPages() const { return NumPagesAllocated; }
 
 	/**
-	 * Reset the page pool. This can be used to flush any caches. Mainly useful for debug and testing purposes.
+	 * Reset the page pool. This can be used to flush any caches.
 	 */
 	void EvictAllPages(FVirtualTextureSystem* System);
 
@@ -58,9 +56,19 @@ public:
 	void UnmapAllPagesForSpace(FVirtualTextureSystem* System, uint8 SpaceID, uint32 vAddress, uint32 Width, uint32 Height, uint32 MaxLevel);
 
 	/**
-	* Remap physical pages from one producer to another.
-	*/
-	void RemapPages(FVirtualTextureSystem* System, uint8 SpaceID, FVirtualTexturePhysicalSpace* PhysicalSpace, FVirtualTextureProducerHandle const& ProducerHandleOld, uint32 OldVirtualAddress, FVirtualTextureProducerHandle const& ProducerHandleNew, uint32 NewVirtualAddress, int32 vLevelBias, uint32 Frame);
+	 * Remap physical pages from one producer to another.
+	 * @param OldAllocatedAdaptiveBias The allocated adaptive bias of the old virtual texture, used for level bounds checking
+	 * @param vLevelChange_vAddress Applied physical level change, used for base remapping
+	 * @param vLevelChange_Producer Applied producer (i.e., local) level change
+	 * @param Frame The current frame, used for LRU updates
+	 */
+	void RemapPages(
+		FVirtualTextureSystem* System, uint8 SpaceID, FVirtualTexturePhysicalSpace* PhysicalSpace,
+		FVirtualTextureProducerHandle const& ProducerHandleOld, uint32 OldVirtualAddress,
+		FVirtualTextureProducerHandle const& ProducerHandleNew, uint32 NewVirtualAddress,
+		int32 OldAllocatedAdaptiveBias,
+		int32 vLevelChange_vAddress, int32 vLevelChange_Producer, uint32 Frame
+	);
 
 	/**
 	 * Get descriptions of the locked pages in this pool
@@ -71,6 +79,9 @@ public:
 	
 	/** Get the local vLevel of the page allocated at the given physical address */
 	inline uint8 GetLocalLevelForAddress(uint16 pAddress) const { check(Pages[pAddress].PackedValue != 0u); return Pages[pAddress].Local_vLevel; }
+
+	/** Get the packed producer handle of the page allocated at the given physical address */
+	inline uint32 GetPackedProducerHandleForAddress(uint16 pAddress) const { check(Pages[pAddress].PackedValue != 0u); return Pages[pAddress].PackedProducerHandle; }
 
 	/**
 	 * Check if there are any free pages available at the moment.
@@ -224,8 +235,6 @@ private:
 		RemoveMappingFromList(Index);
 		AddMappingToList(FreeHeadIndex, Index);
 	}
-
-	FCriticalSection CriticalSection;
 
 	FBinaryHeap<uint32, uint16> FreeHeap;
 

@@ -89,7 +89,7 @@ private:
 	/** Builds a V1 Session Settings data type from V2 session creation parameters */
 	FOnlineSessionSettings BuildV1SettingsForCreate(const FCreateSession::Params& Params) const;
 	/** Builds a V1 Session Settings data type from V2 session data */
-	FOnlineSessionSettings BuildV1SettingsForUpdate(const FAccountId& LocalAccountId, const TSharedRef<ISession>& Session) const;
+	FOnlineSessionSettings BuildV1SettingsForUpdate(const FAccountId& LocalAccountId, const TSharedRef<ISession>& Session, const FSessionSettings& SessionSettings) const;
 	/** Writes V1 Session Settings information into the passed V2 equivalent */
 	void WriteV2SessionSettingsFromV1Session(const FOnlineSession* InSession, TSharedRef<FSessionOSSAdapter>& OutSession) const;
 	/** Writes V1 Session Settings information contained in Named session type into the passed V2 equivalent */

@@ -6,6 +6,8 @@
 #include "Templates/SharedPointer.h"
 #include "UserAssetTagProvider.generated.h"
 
+#define UE_API USERASSETTAGSEDITOR_API
+
 class SHorizontalBox;
 class UUserAssetTagEditorContext;
 class SWidget;
@@ -23,13 +25,13 @@ enum class EUserAssetTagProviderMenuType
  *  A Tag Provider can override functions to add custom UI elements to the Tag Editor that help with managing tags.
  *  E.g.: A 'Favorites' tag provider can add a 'favorite/unfavorite' toggle to individual tag rows.
  */
-UCLASS(Transient, Abstract)
-class USERASSETTAGSEDITOR_API UUserAssetTagProvider : public UObject
+UCLASS(MinimalAPI, Transient, Abstract)
+class UUserAssetTagProvider : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	struct USERASSETTAGSEDITOR_API FResultWithUserFeedback
+	struct FResultWithUserFeedback
 	{
 		FResultWithUserFeedback(bool bInCanPerform) : bResult(bInCanPerform) {}
 		
@@ -56,9 +58,9 @@ public:
 	};
 
 	/** By default we return the class display name text. */
-	virtual FText GetDisplayNameText(const UUserAssetTagEditorContext* Context) const;
+	UE_API virtual FText GetDisplayNameText(const UUserAssetTagEditorContext* Context) const;
 	/** By default we return the class tooltip text. */
-	virtual FText GetToolTipText(const UUserAssetTagEditorContext* Context) const;
+	UE_API virtual FText GetToolTipText(const UUserAssetTagEditorContext* Context) const;
 	
 	/** Returns a list of suggested user asset tags. */
 	virtual TSet<FName> GetSuggestedUserAssetTags(const UUserAssetTagEditorContext* Context) const PURE_VIRTUAL(UUserAssetTagProvider::GetSuggestedUserAssetTags, return {}; )
@@ -82,3 +84,5 @@ public:
 	/** Lets you add additional */
 	virtual void AddToolbarMenuEntries(class UToolMenu* DynamicMenu, const UUserAssetTagEditorContext* Context) const { }
 };
+
+#undef UE_API

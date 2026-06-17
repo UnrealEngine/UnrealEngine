@@ -245,4 +245,14 @@ FArchive& URuntimePartitionLHGrid::AppendCellGuid(FArchive& InAr)
 {
 	return Super::AppendCellGuid(InAr) << CellSize;
 }
+
+TOptional<FFixedGridInfo> URuntimePartitionLHGrid::GetFixedGridInfo() const
+{
+	FFixedGridInfo Info;
+	Info.CellSize = CellSize;
+	Info.Origin = Origin;
+	Info.bIs2D = bIs2D;
+
+	return Info;
+}
 #endif

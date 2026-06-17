@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "ShaderParameters.h"
+#include "ShaderParameterMacros.h"
 #include "Components.h"
 #include "VertexFactory.h"
 #include "GlobalRenderResources.h"
@@ -16,16 +17,28 @@ struct FMeshBatchElement;
 	LocalVertexFactory.h: Local vertex factory definitions.
 =============================================================================*/
 
+BEGIN_SHADER_PARAMETER_STRUCT(FLocalVertexFactoryInstanceDitherParameters, ENGINE_API)
+	SHADER_PARAMETER(FVector4f, InstancingViewZCompareZero)
+	SHADER_PARAMETER(FVector4f, InstancingViewZCompareOne)
+	SHADER_PARAMETER(FVector4f, InstancingViewZConstant)
+	SHADER_PARAMETER(FVector4f, InstancingTranslatedWorldViewOriginZero)
+	SHADER_PARAMETER(FVector4f, InstancingTranslatedWorldViewOriginOne)
+END_SHADER_PARAMETER_STRUCT()
+
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLocalVertexFactoryUniformShaderParameters,ENGINE_API)
 	SHADER_PARAMETER(FIntVector4,VertexFetch_Parameters)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FLocalVertexFactoryInstanceDitherParameters, InstanceDitherParameters)
 	SHADER_PARAMETER(int32, PreSkinBaseVertexIndex)
 	SHADER_PARAMETER(uint32,LODLightmapDataIndex)
+	SHADER_PARAMETER(uint32,bIsGPUSkinPassThrough)
 	SHADER_PARAMETER_SRV(Buffer<float2>, VertexFetch_TexCoordBuffer)
 	SHADER_PARAMETER_SRV(Buffer<float>, VertexFetch_PositionBuffer)
 	SHADER_PARAMETER_SRV(Buffer<float>, VertexFetch_PreSkinPositionBuffer)
 	SHADER_PARAMETER_SRV(Buffer<float4>, VertexFetch_PackedTangentsBuffer)
 	SHADER_PARAMETER_SRV(Buffer<float4>, VertexFetch_ColorComponentsBuffer)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+ENGINE_API FLocalVertexFactoryInstanceDitherParameters MakeNullLocalVertexFactoryInstanceDitherParameters();
 
 extern ENGINE_API void GetLocalVFUniformShaderParameters(
 	FLocalVertexFactoryUniformShaderParameters& UniformParameters,
@@ -41,8 +54,20 @@ extern ENGINE_API TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> 
 	uint32 LODLightmapDataIndex, 
 	class FColorVertexBuffer* OverrideColorVertexBuffer, 
 	int32 BaseVertexIndex,
-	int32 PreSkinBaseVertexIndex
+	int32 PreSkinBaseVertexIndex,
+	const FLocalVertexFactoryInstanceDitherParameters* OptionalInstanceDitherParameters = nullptr,
+	EUniformBufferUsage UniformBufferUsage = UniformBuffer_MultiFrame
 	);
+
+extern ENGINE_API void AddStaticMeshTextureCoordinateElements(
+	int32 BaseTexCoordAttribute, 
+	const TArrayView<FVertexStreamComponent>& TextureCoordinates, 
+	FVertexDeclarationElementList& Elements,
+	FVertexFactory::FVertexStreamList& InOutStreams);
+
+/**
+ */
+ENGINE_API bool DoesPlatformUseInstancedStaticMeshVertexFactory(const FStaticShaderPlatform Platform);
 
 /**
  * A vertex factory which simply transforms explicit vertex attributes from local to world space.
@@ -164,12 +189,17 @@ public:
 		return UniformBuffer.GetReference();
 	}
 
+	inline const bool IsGPUSkinPassThrough() const
+	{
+		return bGPUSkinPassThrough;
+	}
+
 #if WITH_EDITORONLY_DATA
 	virtual bool IsCoarseProxyMesh() const override { return Data.bIsCoarseProxy; }
 
 	inline const class UStaticMesh* GetStaticMesh() const { return Data.StaticMesh; }
 #endif
-
+		
 protected:
 	friend class FLocalVertexFactoryShaderParameters;
 	friend class FSkeletalMeshSceneProxy;
@@ -245,8 +275,6 @@ class FLocalVertexFactoryShaderParameters : public FLocalVertexFactoryShaderPara
 {
 	DECLARE_EXPORTED_TYPE_LAYOUT(FLocalVertexFactoryShaderParameters, ENGINE_API, NonVirtual);
 public:
-	void Bind(const FShaderParameterMap& ParameterMap);
-
 	void GetElementShaderBindings(
 		const FSceneInterface* Scene,
 		const FSceneView* View,
@@ -258,7 +286,4 @@ public:
 		FMeshDrawSingleShaderBindings& ShaderBindings,
 		FVertexInputStreamArray& VertexStreams
 	) const; 
-
-private:
-	LAYOUT_FIELD(FShaderParameter, IsGPUSkinPassThrough);
 };

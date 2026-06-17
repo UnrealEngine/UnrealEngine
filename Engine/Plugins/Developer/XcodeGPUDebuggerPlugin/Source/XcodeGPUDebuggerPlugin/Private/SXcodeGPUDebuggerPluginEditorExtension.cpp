@@ -72,7 +72,7 @@ void FXcodeGPUDebuggerPluginEditorExtension::Initialize(FXcodeGPUDebuggerPluginM
 	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar");
 	
 	FToolMenuSection& RightSection = Menu->FindOrAddSection("Right");
-	FToolMenuEntry& Entry = RightSection.AddMenuEntry(FXcodeGPUDebuggerPluginCommands::Get().CaptureFrame);
+	FToolMenuEntry& Entry = RightSection.AddMenuEntry("XCodeCaptureFrame", FXcodeGPUDebuggerPluginCommands::Get().CaptureFrame);
 	Entry.ToolBarData.LabelOverride = FText::GetEmpty();
 	Entry.InsertPosition.Position = EToolMenuInsertType::First;
 
@@ -81,7 +81,7 @@ void FXcodeGPUDebuggerPluginEditorExtension::Initialize(FXcodeGPUDebuggerPluginM
 	LoadedDelegateHandle = SlateRenderer->OnSlateWindowRendered().AddRaw(this, &FXcodeGPUDebuggerPluginEditorExtension::OnEditorLoaded);
 }
 
-void FXcodeGPUDebuggerPluginEditorExtension::OnEditorLoaded(SWindow& SlateWindow, void* ViewportRHIPtr)
+void FXcodeGPUDebuggerPluginEditorExtension::OnEditorLoaded(SWindow& SlateWindow)
 {
 	// Would be nice to use the preprocessor definition WITH_EDITOR instead, but the user may launch a standalone the game through the editor...
 	if (GEditor == nullptr)

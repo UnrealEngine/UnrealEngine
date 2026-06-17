@@ -6,14 +6,14 @@
 #include "ObjectTrace.h"
 #endif
 #include "Animation/AnimationAsset.h"
+#include "Animation/AnimComposite.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimNode_SequencePlayer.h"
-#include "Animation/AnimComposite.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSubsystem_Tag.h"
-#include "Animation/BlendSpace.h"
 #include "Animation/AnimTrace.h"
+#include "Animation/BlendSpace.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "PoseSearch/AnimNode_MotionMatching.h"
@@ -22,10 +22,10 @@
 #include "PoseSearch/PoseSearchAnimNotifies.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
-#include "PoseSearch/PoseSearchSchema.h"
-#include "PoseSearch/PoseSearchFeatureChannel_Trajectory.h"
-#include "PoseSearch/Trace/PoseSearchTraceLogger.h"
 #include "PoseSearch/PoseSearchFeatureChannel_PermutationTime.h"
+#include "PoseSearch/PoseSearchFeatureChannel_Trajectory.h"
+#include "PoseSearch/PoseSearchSchema.h"
+#include "PoseSearch/Trace/PoseSearchTraceLogger.h"
 #include "UObject/FastReferenceCollector.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchLibrary)
@@ -60,19 +60,21 @@ namespace UE::PoseSearch
 	// used to cache the continuing pose search results
 	struct FCachedContinuingPoseSearchResults : public TMap<const UObject*, FSearchResult, TInlineSetAllocator<16, TMemStackSetAllocator<>>>
 	{
-		const FSearchResult& CheckedAdd(const UObject* Object, const FSearchResult& SearchResult)
+		void CheckedAdd(const UObject* Object, const FSearchResult& SearchResult)
 		{
 			check(Object);
 			check(!Find(Object));
+			check(SearchResult.IsValid());
 
 			FSearchResult& NewSearchResult = Add(Object);
 			NewSearchResult = SearchResult;
-			return NewSearchResult;
 		}
 
 		const FSearchResult& FindOrAdd(const UObject* Object, const FSearchResult& SearchResult)
 		{
 			check(Object);
+			check(SearchResult.IsValid());
+
 			if (const FSearchResult* FoundSearchResult = Find(Object))
 			{
 				return *FoundSearchResult;
@@ -96,9 +98,98 @@ namespace UE::PoseSearch
 		}
 	};
 
+	static void FilterByAssetsToConsider(FSearchContext& SearchContext, FStackDatabaseToAssetIndexes& AssetIndexesToSearchPerDatabase)
+	{
+		// intersecting AssetsToSearchPerDatabase with asset to consider
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (!SearchContext.GetInternalDeprecatedAssetsToConsider().IsEmpty())
+		{
+			// backward compatible path to support deprecated API FSearchContext::SetAssetsToConsider
+			for (TPair<const UPoseSearchDatabase*, FStackAssetIndexes>& AssetIndexesToSearchPerDatabasePair : AssetIndexesToSearchPerDatabase)
+			{
+				const UPoseSearchDatabase* Database = AssetIndexesToSearchPerDatabasePair.Key;
+				check(Database);
+
+				FStackAssetIndexes& AssetIndexesToSearchForDatabase = AssetIndexesToSearchPerDatabasePair.Value;
+				FStackAssetIndexes IntersectedAssetIndexesToSearchForDatabase;
+
+				const FSearchIndex& SearchIndex = Database->GetSearchIndex();
+				for (const UObject* AssetToConsider : SearchContext.GetInternalDeprecatedAssetsToConsider())
+				{
+					for (int32 DatabaseAnimationAssetIndex : Database->GetAssetIndexesForSourceAsset(AssetToConsider))
+					{
+						const FSearchIndexAsset& SearchIndexAsset = SearchIndex.Assets[DatabaseAnimationAssetIndex];
+						const int32 SourceAssetIdx = SearchIndexAsset.GetSourceAssetIdx();
+						if (AssetIndexesToSearchForDatabase.Find(SourceAssetIdx))
+						{
+							IntersectedAssetIndexesToSearchForDatabase.Add(SourceAssetIdx);
+						}
+					}
+				}
+
+				AssetIndexesToSearchForDatabase = IntersectedAssetIndexesToSearchForDatabase;
+			}
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		else if (const FStackAssetSet* AssetsToConsider = SearchContext.GetAssetsToConsiderSet())
+		{
+			if (!AssetsToConsider->IsEmpty())
+			{
+				for (TPair<const UPoseSearchDatabase*, FStackAssetIndexes>& AssetIndexesToSearchPerDatabasePair : AssetIndexesToSearchPerDatabase)
+				{
+					const UPoseSearchDatabase* Database = AssetIndexesToSearchPerDatabasePair.Key;
+					check(Database);
+
+					FStackAssetIndexes& AssetIndexesToSearchForDatabase = AssetIndexesToSearchPerDatabasePair.Value;
+					FStackAssetIndexes IntersectedAssetIndexesToSearchForDatabase;
+
+					const FSearchIndex& SearchIndex = Database->GetSearchIndex();
+					for (const UObject* AssetToConsider : *AssetsToConsider)
+					{
+						for (int32 DatabaseAnimationAssetIndex : Database->GetAssetIndexesForSourceAsset(AssetToConsider))
+						{
+							const FSearchIndexAsset& SearchIndexAsset = SearchIndex.Assets[DatabaseAnimationAssetIndex];
+							const int32 SourceAssetIdx = SearchIndexAsset.GetSourceAssetIdx();
+							if (AssetIndexesToSearchForDatabase.Find(SourceAssetIdx))
+							{
+								IntersectedAssetIndexesToSearchForDatabase.Add(SourceAssetIdx);
+							}
+						}
+					}
+
+					AssetIndexesToSearchForDatabase = IntersectedAssetIndexesToSearchForDatabase;
+				}
+			}
+		}
+		else if (const FStackDatabaseToAssetIndexes* AssetIndexesToConsiderPerDatabase = SearchContext.GetAssetIndexesToConsiderPerDatabase())
+		{
+			for (TPair<const UPoseSearchDatabase*, FStackAssetIndexes>& AssetIndexesToSearchPerDatabasePair : AssetIndexesToSearchPerDatabase)
+			{
+				const UPoseSearchDatabase* Database = AssetIndexesToSearchPerDatabasePair.Key;
+				check(Database);
+
+				FStackAssetIndexes& AssetIndexesToSearchForDatabase = AssetIndexesToSearchPerDatabasePair.Value;
+				FStackAssetIndexes IntersectedAssetIndexesToSearchForDatabase;
+
+				if (const FStackAssetIndexes* AssetIndexesToConsider = AssetIndexesToConsiderPerDatabase->Find(Database))
+				{
+					for (int32 DatabaseAnimationAssetIndex : *AssetIndexesToConsider)
+					{
+						if (AssetIndexesToSearchForDatabase.Find(DatabaseAnimationAssetIndex))
+						{
+							check(DatabaseAnimationAssetIndex < Database->GetNumAnimationAssets());
+							IntersectedAssetIndexesToSearchForDatabase.Add(DatabaseAnimationAssetIndex);
+						}
+					}
+				}
+
+				AssetIndexesToSearchForDatabase = IntersectedAssetIndexesToSearchForDatabase;
+			}
+		}
+	}
+
 	// this function adds AssetToSearch to the search of Database
-	// returns bAsyncBuildIndexInProgress
-	static bool AddToSearchForDatabase(FAssetsToSearchPerDatabase& AssetsToSearchPerDatabase, const UObject* AssetToSearch, const UPoseSearchDatabase* Database, bool bContainsIsMandatory)
+	static void AddToSearchForDatabase(FStackDatabaseToAssetIndexes& AssetIndexesToSearchPerDatabase, const UObject* AssetToSearch, const UPoseSearchDatabase* Database, bool bContainsIsMandatory, FSearchContext& SearchContext)
 	{
 		// making sure AssetToSearch is not a databases! later on we could add support for nested databases, but currently we don't support that
 		check(Cast<const UPoseSearchDatabase>(AssetToSearch) == nullptr);
@@ -108,68 +199,56 @@ namespace UE::PoseSearch
 		if (EAsyncBuildIndexResult::Success != FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(Database, ERequestAsyncBuildFlag::ContinueRequest))
 		{
 			// database is still indexing... moving on
-			return true;
-		}
-#endif // WITH_EDITOR
-
-		if (!Database->Contains(AssetToSearch))
-		{
-			if (bContainsIsMandatory)
-			{
-				UE_LOG(LogPoseSearch, Error, TEXT("improperly setup UAnimSequenceBase. Database %s doesn't contain UAnimSequenceBase %s"), *Database->GetName(), *AssetToSearch->GetName());
-			}
-			return false;
-		}
-
-		if (FAssetsToSearchPerDatabasePair* AssetsToSearchPerDatabasePair = AssetsToSearchPerDatabase.Find(Database))
-		{
-			// an empty FStackAssetSet associated to Database means we need to search ALL the assets, so we don't need to add this AssetToSearch
-			FStackAssetSet& AssetsToSearch = AssetsToSearchPerDatabasePair->Value;
-			if (!AssetsToSearch.IsEmpty())
-			{
-				AssetsToSearch.Add(AssetToSearch);
-			}
+			SearchContext.SetAsyncBuildIndexInProgress();
 		}
 		else
+#endif // WITH_EDITOR
 		{
-			// no need to AddUnique since it's the first one
-			FAssetsToSearchPerDatabasePair& NewAssetsToSearchPerDatabasePair = AssetsToSearchPerDatabase.AddDefaulted_GetRef();
-			NewAssetsToSearchPerDatabasePair.Key = Database;
-			NewAssetsToSearchPerDatabasePair.Value.Add(AssetToSearch);
+			const TConstArrayView<int32> AssetIndexesForSourceAssetToSearch = Database->GetAssetIndexesForSourceAsset(AssetToSearch);
+			if (AssetIndexesForSourceAssetToSearch.IsEmpty())
+			{
+				if (bContainsIsMandatory)
+				{
+					UE_LOGF(LogPoseSearch, Error, "improperly setup UAnimSequenceBase. Database %ls doesn't contain UAnimSequenceBase %ls", *Database->GetName(), *AssetToSearch->GetName());
+				}
+			}
+			else
+			{
+				const FSearchIndex& SearchIndex = Database->GetSearchIndex();
+				FStackAssetIndexes& AssetIndexesToSearch = AssetIndexesToSearchPerDatabase.FindOrAdd(Database);
+				AssetIndexesToSearch.Reserve(AssetIndexesToSearch.Num() + AssetIndexesForSourceAssetToSearch.Num());
+				for (int32 AssetIndexToSearch : AssetIndexesForSourceAssetToSearch)
+				{
+					const FSearchIndexAsset& SearchIndexAsset = SearchIndex.Assets[AssetIndexToSearch];
+					AssetIndexesToSearch.Add(SearchIndexAsset.GetSourceAssetIdx());
+				}
+			}
 		}
-
-		return false;
 	}
 
 	// this function is looking for UPoseSearchDatabase(s) to search for the input AssetToSearch:
 	// if AssetToSearch is a database search it ALL,
 	// if it's a sequence containing UAnimNotifyState_PoseSearchBranchIn, we add to the search of the database UAnimNotifyState_PoseSearchBranchIn::Database the asset AssetToSearch
-	// returns bAsyncBuildIndexInProgress
-	static bool AddToSearch(FAssetsToSearchPerDatabase& AssetsToSearchPerDatabase, const UObject* AssetToSearch, bool bUsePoseSearchBranchIn)
+	static void AddToSearch(FStackDatabaseToAssetIndexes& AssetIndexesToSearchPerDatabase, const UObject* AssetToSearch, bool bUsePoseSearchBranchIn, FSearchContext& SearchContext)
 	{
 		if (bUsePoseSearchBranchIn)
 		{
 			if (const UAnimSequenceBase* SequenceBase = Cast<const UAnimSequenceBase>(AssetToSearch))
 			{
-				bool bAsyncBuildIndexInProgress = false;
 				for (const FAnimNotifyEvent& NotifyEvent : SequenceBase->Notifies)
 				{
 					if (const UAnimNotifyState_PoseSearchBranchIn* PoseSearchBranchIn = Cast<UAnimNotifyState_PoseSearchBranchIn>(NotifyEvent.NotifyStateClass))
 					{
 						if (!PoseSearchBranchIn->Database)
 						{
-							UE_LOG(LogPoseSearch, Error, TEXT("improperly setup UAnimNotifyState_PoseSearchBranchIn with null Database in %s"), *SequenceBase->GetName());
+							UE_LOGF(LogPoseSearch, Error, "improperly setup UAnimNotifyState_PoseSearchBranchIn with null Database in %ls", *SequenceBase->GetName());
 							continue;
 						}
 
 						// we just skip indexing databases to keep the experience as smooth as possible
-						if (AddToSearchForDatabase(AssetsToSearchPerDatabase, SequenceBase, PoseSearchBranchIn->Database, true))
-						{
-							bAsyncBuildIndexInProgress = true;
-						}
+						AddToSearchForDatabase(AssetIndexesToSearchPerDatabase, SequenceBase, PoseSearchBranchIn->Database, true, SearchContext);
 					}
 				}
-				return bAsyncBuildIndexInProgress;
 			}
 		}
 
@@ -178,185 +257,56 @@ namespace UE::PoseSearch
 #if WITH_EDITOR
 			if (EAsyncBuildIndexResult::Success != FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(Database, ERequestAsyncBuildFlag::ContinueRequest))
 			{
-				return true;
-			}
-#endif // WITH_EDITOR
-
-			// we already added Database to AssetsToSearchPerDatabase, so it already successfully passed RequestAsyncBuildIndex
-			if (FAssetsToSearchPerDatabasePair* AssetsToSearchPerDatabasePair = AssetsToSearchPerDatabase.Find(Database))
-			{
-				// an empty FStackAssetSet associated to Database means we need to search ALL the assets
-				FStackAssetSet& AssetsToSearch = AssetsToSearchPerDatabasePair->Value;
-				AssetsToSearch.Reset();
+				SearchContext.SetAsyncBuildIndexInProgress();
 			}
 			else
+#endif // WITH_EDITOR
 			{
-				// an empty FStackAssetSet associated to Database means we need to search ALL the assets
-				AssetsToSearchPerDatabase.AddDefaulted_GetRef().Key = Database;
+				FStackAssetIndexes& AssetIndexesToSearch = AssetIndexesToSearchPerDatabase.FindOrAdd(Database);
+				const int32 NumAnimationAssets = Database->GetNumAnimationAssets();
+				AssetIndexesToSearch.Reserve(NumAnimationAssets);
+				for (int32 AnimationAssetIndex = 0; AnimationAssetIndex < NumAnimationAssets; ++AnimationAssetIndex)
+				{
+					AssetIndexesToSearch.Add(AnimationAssetIndex);
+				}
 			}
-			return false;
 		}
-
-		return false;
 	}
 
-	static void PopulateContinuingPoseSearches(const FPoseSearchContinuingProperties& ContinuingProperties, const TArrayView<const UObject*> AssetsToSearch, FSearchContext& SearchContext, FAssetsToSearchPerDatabase& ContinuingPoseAssetsToSearchPerDatabase, bool bUsePoseSearchBranchIn)
+	static void PopulateContinuingPoseSearches(const FPoseSearchContinuingProperties& ContinuingProperties, const TArrayView<const UObject*> AssetsToSearch, FSearchContext& SearchContext, FStackDatabaseToAssetIndexes& ContinuingPoseAssetIndexesToSearchPerDatabase, bool bUsePoseSearchBranchIn)
 	{
 		if (const UObject* PlayingAnimationAsset = ContinuingProperties.PlayingAsset.Get())
 		{
-			// checking if PlayingAnimationAsset can be considered or filtered out
-			bool bCanBeConsidered = true;
-			
-			// if !AssetsToConsider or AssetsToConsider->IsEmpty(), we need to consider all the assets!
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (!SearchContext.GetInternalDeprecatedAssetsToConsider().IsEmpty())
+			// checking if any of the AssetsToSearch (databases) or ContinuingProperties.PlayingAssetDatabase contain PlayingAnimationAsset
+			if (ContinuingProperties.PlayingAssetDatabase)
 			{
-				// backward compatible path to support deprecated API FSearchContext::SetAssetsToConsider
-				if (!SearchContext.GetInternalDeprecatedAssetsToConsider().Contains(PlayingAnimationAsset))
-				{
-					bCanBeConsidered = false;
-				}
+				AddToSearchForDatabase(ContinuingPoseAssetIndexesToSearchPerDatabase, PlayingAnimationAsset, ContinuingProperties.PlayingAssetDatabase, false, SearchContext);
 			}
-			else
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+			for (const UObject* AssetToSearch : AssetsToSearch)
 			{
-				if (const FStackAssetSet* AssetsToConsider = SearchContext.GetAssetsToConsiderSet())
+				if (const UPoseSearchDatabase* Database = Cast<UPoseSearchDatabase>(AssetToSearch))
 				{
-					if (!AssetsToConsider->IsEmpty() && !AssetsToConsider->Contains(PlayingAnimationAsset))
-					{
-						bCanBeConsidered = false;
-					}
+					// since it cannot be a database we can directly add it to ContinuingPoseAssetsToSearchPerDatabase
+					AddToSearchForDatabase(ContinuingPoseAssetIndexesToSearchPerDatabase, PlayingAnimationAsset, Database, false, SearchContext);
 				}
 			}
 
-			if (bCanBeConsidered)
-			{
-				// checking if any of the AssetsToSearch (databases) or ContinuingProperties.PlayingAssetDatabase contain PlayingAnimationAsset
-				if (ContinuingProperties.PlayingAssetDatabase)
-				{
-					if (AddToSearchForDatabase(ContinuingPoseAssetsToSearchPerDatabase, PlayingAnimationAsset, ContinuingProperties.PlayingAssetDatabase, false))
-					{
-#if WITH_EDITOR
-						SearchContext.SetAsyncBuildIndexInProgress();
-#endif // WITH_EDITOR
-					}
-				}
+			// checking if PlayingAnimationAsset has an associated database
+			AddToSearch(ContinuingPoseAssetIndexesToSearchPerDatabase, PlayingAnimationAsset, bUsePoseSearchBranchIn, SearchContext);
 
-				for (const UObject* AssetToSearch : AssetsToSearch)
-				{
-					if (const UPoseSearchDatabase* Database = Cast<UPoseSearchDatabase>(AssetToSearch))
-					{
-						// since it cannot be a database we can directly add it to ContinuingPoseAssetsToSearchPerDatabase
-						if (AddToSearchForDatabase(ContinuingPoseAssetsToSearchPerDatabase, PlayingAnimationAsset, Database, false))
-						{
-#if WITH_EDITOR
-							SearchContext.SetAsyncBuildIndexInProgress();
-#endif // WITH_EDITOR
-						}
-					}
-				}
-
-				// checking if PlayingAnimationAsset has an associated database
-				if (AddToSearch(ContinuingPoseAssetsToSearchPerDatabase, PlayingAnimationAsset, bUsePoseSearchBranchIn))
-				{
-#if WITH_EDITOR
-					SearchContext.SetAsyncBuildIndexInProgress();
-#endif // WITH_EDITOR
-				}
-			}
+			FilterByAssetsToConsider(SearchContext, ContinuingPoseAssetIndexesToSearchPerDatabase);
 		}
 	}
 	
-	static void PopulateSearches(const TArrayView<const UObject*> AssetsToSearch, FSearchContext& SearchContext, FAssetsToSearchPerDatabase& AssetsToSearchPerDatabase, bool bUsePoseSearchBranchIn)
+	static void PopulateSearches(const TArrayView<const UObject*> AssetsToSearch, FSearchContext& SearchContext, FStackDatabaseToAssetIndexes& AssetIndexesToSearchPerDatabase, bool bUsePoseSearchBranchIn)
 	{
 		for (const UObject* AssetToSearch : AssetsToSearch)
 		{
-			if (AddToSearch(AssetsToSearchPerDatabase, AssetToSearch, bUsePoseSearchBranchIn))
-			{
-#if WITH_EDITOR
-				SearchContext.SetAsyncBuildIndexInProgress();
-#endif // WITH_EDITOR
-			}
+			AddToSearch(AssetIndexesToSearchPerDatabase, AssetToSearch, bUsePoseSearchBranchIn, SearchContext);
 		}
 
-		// intersecting AssetsToSearchPerDatabase with asset to consider
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (!SearchContext.GetInternalDeprecatedAssetsToConsider().IsEmpty())
-		{
-			// backward compatible path to support deprecated API FSearchContext::SetAssetsToConsider
-			for (FAssetsToSearchPerDatabasePair& AssetsToSearchPerDatabasePair : AssetsToSearchPerDatabase)
-			{
-				const UPoseSearchDatabase* Database = AssetsToSearchPerDatabasePair.Key;
-				check(Database);
-
-				FStackAssetSet& AssetsToSearchForDatabase = AssetsToSearchPerDatabasePair.Value;
-				if (!AssetsToSearchForDatabase.IsEmpty())
-				{
-					// doing an intersection between AssetsToSearchForDatabase and asset to consider
-					FStackAssetSet AssetsToSearchForDatabaseIntersection;
-					AssetsToSearchForDatabaseIntersection.Reserve(AssetsToSearchForDatabase.Num());
-					for (const UObject* AssetToSearchForDatabase : AssetsToSearchForDatabase)
-					{
-						if (SearchContext.GetInternalDeprecatedAssetsToConsider().Contains(AssetToSearchForDatabase))
-						{
-							AssetsToSearchForDatabaseIntersection.Add(AssetToSearchForDatabase);
-						}
-					}
-					AssetsToSearchForDatabase = AssetsToSearchForDatabaseIntersection;
-				}
-				else
-				{
-					// since all the database assets can be searched, we need to add only the one we can consider:
-					for (const UObject* AssetToConsider : SearchContext.GetInternalDeprecatedAssetsToConsider())
-					{
-						if (Database->Contains(AssetToConsider))
-						{
-							AssetsToSearchForDatabase.Add(AssetToConsider);
-						}
-					}
-				}
-			}
-		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		else if (const FStackAssetSet* AssetsToConsider = SearchContext.GetAssetsToConsiderSet())
-		{
-			if (!AssetsToConsider->IsEmpty())
-			{
-				for (FAssetsToSearchPerDatabasePair& AssetsToSearchPerDatabasePair : AssetsToSearchPerDatabase)
-				{
-					const UPoseSearchDatabase* Database = AssetsToSearchPerDatabasePair.Key;
-					check(Database);
-
-					FStackAssetSet& AssetsToSearchForDatabase = AssetsToSearchPerDatabasePair.Value;
-					if (!AssetsToSearchForDatabase.IsEmpty())
-					{
-						// doing an intersection between AssetsToSearchForDatabase and asset to consider
-						FStackAssetSet AssetsToSearchForDatabaseIntersection;
-						AssetsToSearchForDatabaseIntersection.Reserve(AssetsToSearchForDatabase.Num());
-						for (const UObject* AssetToSearchForDatabase : AssetsToSearchForDatabase)
-						{
-							if (AssetsToConsider->Contains(AssetToSearchForDatabase))
-							{
-								AssetsToSearchForDatabaseIntersection.Add(AssetToSearchForDatabase);
-							}
-						}
-						AssetsToSearchForDatabase = AssetsToSearchForDatabaseIntersection;
-					}
-					else
-					{
-						// since all the database assets can be searched, we need to add only the one we can consider:
-						// @todo: should we just do a copy? AssetsToSearchForDatabase = AssetsToConsider??
-						for (const UObject* AssetToConsider : *AssetsToConsider)
-						{
-							if (Database->Contains(AssetToConsider))
-							{
-								AssetsToSearchForDatabase.Add(AssetToConsider);
-							}
-						}
-					}
-				}
-			}
-		}
+		FilterByAssetsToConsider(SearchContext, AssetIndexesToSearchPerDatabase);
 	}
 
 	// @todo: refine this logic. Currently if AssetsToSearch contains ONLY UPoseSearchDatabase we don't have to look for other databases referenced by other assets UAnimNotifyState_PoseSearchBranchIn(s)
@@ -469,7 +419,7 @@ namespace UE::PoseSearch
 					{
 						if (Role != Schema->GetDefaultRole())
 						{
-							UE_LOG(LogPoseSearch, Error, TEXT("GetCommonDefaultRole - inconsistent Role between provided Databases!"));
+							UE_LOGF(LogPoseSearch, Error, "GetCommonDefaultRole - inconsistent Role between provided Databases!");
 							break;
 						}
 					}
@@ -506,7 +456,7 @@ namespace UE::PoseSearch
 			}
 			else if (!ensure(PlayRate.Min <= PlayRate.Max && PlayRate.Min > UE_KINDA_SMALL_NUMBER))
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("Couldn't update the WantedPlayRate in CalculateWantedPlayRate, because of invalid PlayRate interval (%f, %f)"), PlayRate.Min, PlayRate.Max);
+				UE_LOGF(LogPoseSearch, Error, "Couldn't update the WantedPlayRate in CalculateWantedPlayRate, because of invalid PlayRate interval (%f, %f)", PlayRate.Min, PlayRate.Max);
 				WantedPlayRate = 1.f;
 			}
 			else if (!FMath::IsNearlyEqual(PlayRate.Min, PlayRate.Max, UE_KINDA_SMALL_NUMBER))
@@ -531,8 +481,8 @@ namespace UE::PoseSearch
 							const TConstArrayView<float> ResultData = SearchIndex.GetReconstructedPoseValues(SearchResult.PoseIdx, ReconstructedPoseValuesBuffer);
 							if (ResultData.IsEmpty())
 							{
-								UE_LOG(LogPoseSearch, Warning,
-									TEXT("Couldn't update the WantedPlayRate in CalculateWantedPlayRate, because couldn't reconstruct the pose value in GetReconstructedPoseValues for pose %d"),
+								UE_LOGF(LogPoseSearch, Warning,
+									"Couldn't update the WantedPlayRate in CalculateWantedPlayRate, because couldn't reconstruct the pose value in GetReconstructedPoseValues for pose %d",
 									SearchResult.PoseIdx);
 								WantedPlayRate = FMath::Clamp(1.f, PlayRate.Min, PlayRate.Max);
 							}
@@ -551,8 +501,8 @@ namespace UE::PoseSearch
 					}
 					else
 					{
-						UE_LOG(LogPoseSearch, Warning,
-							TEXT("Couldn't update the WantedPlayRate in CalculateWantedPlayRate, because Schema '%s' couldn't find a UPoseSearchFeatureChannel_Trajectory channel"),
+						UE_LOGF(LogPoseSearch, Warning,
+							"Couldn't update the WantedPlayRate in CalculateWantedPlayRate, because Schema '%ls' couldn't find a UPoseSearchFeatureChannel_Trajectory channel",
 							*GetNameSafe(SearchResult.Database->Schema));
 					}
 				}
@@ -574,28 +524,11 @@ namespace UE::PoseSearch
 //////////////////////////////////////////////////////////////////////////
 // FMotionMatchingState
 
-void FMotionMatchingState::Reset(const FTransform& ComponentTransform)
-{
-	Reset();
-}
-
 void FMotionMatchingState::Reset()
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bJumpedToPose = false;
-	WantedPlayRate = 1.f;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	SearchResult = FPoseSearchBlueprintResult();
 	// Set the elapsed time to INFINITY to trigger a search right away
 	ElapsedPoseSearchTime = std::numeric_limits<float>::infinity();
-}
-
-void FMotionMatchingState::AdjustAssetTime(float AssetTime)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	CurrentSearchResult.UpdateWithNormalizedTime(AssetTime);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FVector FMotionMatchingState::GetEstimatedFutureRootMotionVelocity() const
@@ -607,7 +540,7 @@ FVector FMotionMatchingState::GetEstimatedFutureRootMotionVelocity() const
 		{
 			const int32 PoseIndex = Database->GetPoseIndex(SearchResult.SelectedAnim.Get(), SearchResult.SelectedTime, SearchResult.bIsMirrored, SearchResult.BlendParameters);
 			const FSearchIndex& SearchIndex = Database->GetSearchIndex();
-			if (!SearchIndex.IsValuesEmpty())
+			if (PoseIndex != INDEX_NONE && !SearchIndex.IsValuesEmpty())
 			{
 				TConstArrayView<float> ResultData = SearchIndex.GetPoseValues(PoseIndex);
 				return TrajectoryChannel->GetEstimatedFutureRootMotionVelocity(ResultData);
@@ -616,13 +549,6 @@ FVector FMotionMatchingState::GetEstimatedFutureRootMotionVelocity() const
 	}
 
 	return FVector::ZeroVector;
-}
-
-void FMotionMatchingState::UpdateWantedPlayRate(const UE::PoseSearch::FSearchContext& SearchContext, const FFloatInterval& PlayRate, float TrajectorySpeedMultiplier, const FPoseSearchEvent& EventToSearch)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	WantedPlayRate = CalculateWantedPlayRate(CurrentSearchResult, SearchContext, PlayRate, TrajectorySpeedMultiplier, EventToSearch);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -679,9 +605,9 @@ void UPoseSearchLibrary::TraceMotionMatching(
 	float RecordingTime = 0.f;
 	if (!SearchContext.GetContexts().IsEmpty())
 	{
-		if (const UObject* FirstObject = SearchContext.GetContexts()[0]->GetFirstObjectParam())
+		if (const UObject* AnimContext = GetAnimContext(SearchContext.GetContexts()[0]))
 		{
-			RecordingTime = FObjectTrace::GetWorldElapsedTime(FirstObject->GetWorld());
+			RecordingTime = FObjectTrace::GetWorldElapsedTime(AnimContext->GetWorld());
 		}
 	}
 
@@ -696,39 +622,35 @@ void UPoseSearchLibrary::TraceMotionMatching(
 
 	for (int32 AnimInstanceIndex = 0; AnimInstanceIndex < AnimContextsNum; ++AnimInstanceIndex)
 	{
-		if (const FChooserEvaluationContext* AnimContext = SearchContext.GetContexts()[AnimInstanceIndex])
+		const UObject* AnimContext = GetAnimContext(SearchContext.GetContexts()[AnimInstanceIndex]);
+		const UObject* SkeletalMeshComponent = nullptr;
+		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 		{
-			const UObject* FirstObject = AnimContext->GetFirstObjectParam();
-			const UObject* SkeletalMeshComponent = nullptr;
-			if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(FirstObject))
-			{
-				SkeletalMeshComponent = AnimInstance->GetOuter();
-			}
-			else if (const UActorComponent* ActorComponent = Cast<UActorComponent>(FirstObject))
-			{
-				const AActor* Actor = ActorComponent->GetOwner();
-				check(Actor);
-				
-				SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>();
-			}
-
-			if (!SkeletalMeshComponent || CANNOT_TRACE_OBJECT(SkeletalMeshComponent))
-			{
-				return;
-			}
-			
-			TRACE_OBJECT(SkeletalMeshComponent);
-			TraceState.SkeletalMeshComponentIds[AnimInstanceIndex] = FObjectTrace::GetObjectId(SkeletalMeshComponent);
+			SkeletalMeshComponent = AnimInstance->GetOuter();
 		}
+		else if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
+		{
+			const AActor* Actor = ActorComponent->GetOwner();
+			check(Actor);
+				
+			SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>();
+		}
+
+		if (!SkeletalMeshComponent || CANNOT_TRACE_OBJECT(SkeletalMeshComponent))
+		{
+			return;
+		}
+			
+		TRACE_OBJECT(SkeletalMeshComponent);
+		TraceState.SkeletalMeshComponentIds[AnimInstanceIndex] = FObjectTrace::GetObjectId(SkeletalMeshComponent);
 	}
 
 	for (int32 AnimInstanceIndex = 0; AnimInstanceIndex < AnimContextsNum; ++AnimInstanceIndex)
 	{
-		const FChooserEvaluationContext* Context = SearchContext.GetContexts()[AnimInstanceIndex];
-		if (const UObject* Object = Context->GetFirstObjectParam())
+		if (const UObject* AnimContext = GetAnimContext(SearchContext.GetContexts()[AnimInstanceIndex]))
 		{
-			TRACE_OBJECT(Object);
-			SearchId = HashCombineFast(SearchId, GetTypeHash(FObjectTrace::GetObjectId(Object)));
+			TRACE_OBJECT(AnimContext);
+			SearchId = HashCombineFast(SearchId, GetTypeHash(FObjectTrace::GetObjectId(AnimContext)));
 		}
 	}
 
@@ -748,8 +670,8 @@ void UPoseSearchLibrary::TraceMotionMatching(
 	}
 
 	// finalizing SearchContext.GetBestPoseCandidatesMap() by calling SearchContext::Track for all the SearchResults flagging them as EPoseCandidateFlags::Valid_CurrentPose
-	// because, those candidate could have been discarded becasue of their cost was too high and didn't fit into SearchContext.GetBestPoseCandidatesMap() limits
-	SearchResults.IterateOverSearchResults([&SearchContext](const FSearchResult& SearchResult)
+	// because, those candidate could have been discarded because of their cost was too high and didn't fit into SearchContext.GetBestPoseCandidatesMap() limits
+	SearchResults.IterateOverSearchResults([&SearchContext](FSearchResult& SearchResult)
 		{
 			if (SearchResult.IsValid())
 			{
@@ -810,7 +732,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 	float DeltaTime = FiniteDelta;
 	if (!SearchContext.GetContexts().IsEmpty())
 	{
-		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(SearchContext.GetContexts()[0]->GetFirstObjectParam()))
+		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(GetAnimContext(SearchContext.GetContexts()[0])))
 		{
 			DeltaTime = AnimInstance->GetDeltaSeconds();
 		}
@@ -842,7 +764,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 		const UPoseSearchDatabase* CurrentResultDatabase = SearchResult.Database.Get();
 		if (SearchIndexAsset && CurrentResultDatabase)
 		{
-			const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = CurrentResultDatabase->GetDatabaseAnimationAsset(*SearchIndexAsset);
+			const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = CurrentResultDatabase->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx());
 			check(DatabaseAsset);
 			if (UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(DatabaseAsset->GetAnimationAsset()))
 			{
@@ -885,7 +807,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 	// @todo: avoid publishing duplicated TraceState in ALL the AnimContexts! -currently necessary for multi character-
 	for (const FChooserEvaluationContext* Context : SearchContext.GetContexts())
 	{
-		const UObject* AnimContextObject = Context->GetFirstObjectParam();
+		const UObject* AnimContextObject = GetAnimContext(Context);
 		TRACE_OBJECT(AnimContextObject);
 		TraceState.AnimInstanceId = FObjectTrace::GetObjectId(AnimContextObject);
 		TraceState.NodeId = SearchId;
@@ -893,80 +815,6 @@ void UPoseSearchLibrary::TraceMotionMatching(
 	}
 }
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
-
-void UPoseSearchLibrary::UpdateMotionMatchingState(
-	const FAnimationUpdateContext& Context,
-	const TArray<TObjectPtr<const UPoseSearchDatabase>>& Databases,
-	float BlendTime,
-	int32 MaxActiveBlends,
-	const FFloatInterval& PoseJumpThresholdTime,
-	float PoseReselectHistory,
-	float SearchThrottleTime,
-	const FFloatInterval& PlayRate,
-	FMotionMatchingState& InOutMotionMatchingState,
-	EPoseSearchInterruptMode InterruptMode,
-	bool bShouldSearch,
-	bool bShouldUseCachedChannelData,
-	bool bDebugDrawQuery,
-	bool bDebugDrawCurResult)
-{
-	using namespace UE::PoseSearch;
-
-	if (Databases.IsEmpty())
-	{
-		Context.LogMessage(
-			EMessageSeverity::Error,
-			LOCTEXT("NoDatabases", "No database assets provided for motion matching."));
-		return;
-	}
-
-	const IPoseHistory* PoseHistory = nullptr;
-	if (const FPoseHistoryProvider* PoseHistoryProvider = Context.GetMessage<FPoseHistoryProvider>())
-	{
-		PoseHistory = &PoseHistoryProvider->GetPoseHistory();
-	}
-
-	check(Context.AnimInstanceProxy);
-	FChooserEvaluationContext AnimContext(Context.AnimInstanceProxy->GetAnimInstanceObject());
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UpdateMotionMatchingState(&AnimContext, PoseHistory, Databases, Context.GetDeltaTime(),
-		PoseJumpThresholdTime, PoseReselectHistory, bShouldSearch ? SearchThrottleTime : UE_BIG_NUMBER, PlayRate, InOutMotionMatchingState,
-		InterruptMode, bShouldUseCachedChannelData, bDebugDrawQuery, bDebugDrawCurResult);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void UPoseSearchLibrary::UpdateMotionMatchingState(
-	const UObject* AnimContext,
-	const UE::PoseSearch::IPoseHistory* PoseHistory,
-	const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> Databases,
-	float DeltaTime,
-	const FFloatInterval& PoseJumpThresholdTime,
-	float PoseReselectHistory,
-	float SearchThrottleTime,
-	const FFloatInterval& PlayRate,
-	FMotionMatchingState& InOutMotionMatchingState,
-	EPoseSearchInterruptMode InterruptMode,
-	bool bShouldUseCachedChannelData,
-	bool bDebugDrawQuery,
-	bool bDebugDrawCurResult,
-	const FPoseSearchEvent& EventToSearch)
-{
-	FChooserEvaluationContext Context(const_cast<UObject*>(AnimContext));
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UpdateMotionMatchingState(&Context,
-		PoseHistory,
-		Databases,
-		DeltaTime,
-		PoseJumpThresholdTime,
-		PoseReselectHistory,
-		SearchThrottleTime,
-		PlayRate,
-		InOutMotionMatchingState,
-		InterruptMode,
-		bShouldUseCachedChannelData,
-		bDebugDrawQuery, bDebugDrawCurResult);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
 
 void UPoseSearchLibrary::UpdateMotionMatchingState(
 	FChooserEvaluationContext* AnimContext,
@@ -1072,11 +920,11 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 
 			if (bIsIndexing)
 			{
-				UE_LOG(LogPoseSearch, Log, TEXT("%s"), *String);
+				UE_LOGF(LogPoseSearch, Log, "%ls", *String);
 			}
 			else
 			{
-				UE_LOG(LogPoseSearch, Warning, TEXT("%s"), *String);
+				UE_LOGF(LogPoseSearch, Warning, "%ls", *String);
 			}
 		}
 #endif // !NO_LOGGING
@@ -1110,11 +958,6 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 
 	InOutMotionMatchingState.SearchResult.InitFrom(SearchResult, WantedPlayRate);
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	InOutMotionMatchingState.WantedPlayRate = WantedPlayRate;
-	InOutMotionMatchingState.CurrentSearchResult = SearchResult;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 #if UE_POSE_SEARCH_TRACE_ENABLED
 	TraceMotionMatching(SearchContext, SearchResult, InOutMotionMatchingState.ElapsedPoseSearchTime, DeltaTime, bSearch, InOutMotionMatchingState.SearchResult.WantedPlayRate, InterruptMode);
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -1128,14 +971,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(CurResultDatabase, ERequestAsyncBuildFlag::ContinueRequest))
 #endif // WITH_EDITOR
 		{
-			FDebugDrawParams DrawParams(SearchContext.GetContexts(), SearchContext.GetPoseHistories(), SearchContext.GetRoleToIndex(), CurResultDatabase);
+			FDebugDrawParams DrawParams;
 			if (bDebugDrawCurResult)
 			{
+				DrawParams.Init(SearchContext.GetContexts(), SearchContext.GetPoseHistories(), SearchContext.GetRoleToIndex(), CurResultDatabase, FDebugDrawParams::EDrawContext::DrawCandidate);
 				DrawParams.DrawFeatureVector(SearchResult.PoseIdx);
 			}
 
 			if (bDebugDrawQuery)
 			{
+				DrawParams.Init(SearchContext.GetContexts(), SearchContext.GetPoseHistories(), SearchContext.GetRoleToIndex(), CurResultDatabase, FDebugDrawParams::EDrawContext::DrawQuery);
 				DrawParams.DrawFeatureVector(SearchContext.GetOrBuildQuery(CurResultDatabase->Schema));
 			}
 		}
@@ -1174,6 +1019,55 @@ void UPoseSearchLibrary::GetDatabaseTags(const UPoseSearchDatabase* Database, TA
 		Tags.Reset();
 	}
 }
+	
+void UPoseSearchLibrary::OverridePoseHistoryFromOwningMesh(UAnimInstance* AnimInstance, const FName PoseHistoryName)
+{
+	using namespace UE::PoseSearch;
+
+	const FAnimNode_PoseSearchHistoryCollector_Base* PoseHistoryNode = FindPoseHistoryNode(PoseHistoryName, AnimInstance);
+	if (!PoseHistoryNode)
+	{
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchLibrary::OverridePoseHistoryFromOwningMesh - Couldn't find pose history node with name '%ls'", *PoseHistoryName.ToString());
+		return;
+	}
+
+	FPoseHistory* PoseHistory = const_cast<FPoseHistory*>(PoseHistoryNode->GetPoseHistoryPtr());
+	if (!PoseHistory)
+	{
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchLibrary::OverridePoseHistoryFromOwningMesh - Couldn't find a valid pose history in the pose history node '%ls'", *PoseHistoryName.ToString());
+		return;
+	}
+
+	TArray<FName> CollectedCurves;
+	
+	const USkeletalMeshComponent* SkeletalMeshComponent = AnimInstance->GetSkelMeshComponent();
+	FSKMCComponentSpacePoseProvider ComponentSpacePoseProvider(SkeletalMeshComponent);
+	if (ComponentSpacePoseProvider.GetSkeletonAsset())
+	{
+		TArray<FBoneIndexType> RequiredBones = PoseHistoryNode->GetRequiredBones(SkeletalMeshComponent);
+
+		static bool bStoreScales = false;
+		static bool bNeedsReset  = false;
+		static bool bCacheBones = false;
+		static float RootBoneRecoveryTime = 0.f;
+		static float RootBoneTranslationRecoveryRatio = 1.f;
+		static float RootBoneRotationRecoveryRatio = 1.f;
+
+		const float SamplingInterval = PoseHistory->GetSamplingInterval();
+		// setting SamplingInterval to infinity to always override the latest pose in the pose history
+		PoseHistory->SetSamplingInterval(UE_MAX_FLT);
+		PoseHistory->EvaluateComponentSpace_AnyThread(0.f, ComponentSpacePoseProvider, bStoreScales,
+			RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones,
+			RequiredBones, FBlendedCurve(), CollectedCurves
+#if WITH_EDITORONLY_DATA
+			, FTransform::Identity // GetContextTransform(nullptr, false)
+#endif //WITH_EDITORONLY_DATA
+		);
+
+		// restoring previous SamplingInterval
+		PoseHistory->SetSamplingInterval(SamplingInterval);
+	}
+}
 
 void UPoseSearchLibrary::MotionMatch(
 	UAnimInstance* AnimInstance,
@@ -1185,76 +1079,62 @@ void UPoseSearchLibrary::MotionMatch(
 {
 	using namespace UE::PoseSearch;
 
+	Result = FPoseSearchBlueprintResult();
+
+	if (!AnimInstance)
+	{
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchLibrary::MotionMatch - null AnimInstances");
+		return;
+	}
+
+	if (!AnimInstance->CurrentSkeleton)
+	{
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchLibrary::MotionMatch - null AnimInstances->CurrentSkeleton");
+		return;
+	}
+
+	// @todo: improve this approach, perhaps promoting UAnimInstance::GetProxyOnAnyThread from protected to public
+	// making sure there're no flying animation tasks when on game thread by calling GetProxyOnAnyThread so it's safe to access animinstance variables etc
+	class UFinishFlyingAnimInstanceTasks : public UAnimInstance
+	{
+	public:
+		static void Execute(UAnimInstance* AnimInstance)
+		{
+			static_cast<UFinishFlyingAnimInstanceTasks*>(AnimInstance)->GetProxyOnAnyThread<FAnimInstanceProxy>();
+		}
+	};
+	UFinishFlyingAnimInstanceTasks::Execute(AnimInstance);
+
+
 	FMemMark Mark(FMemStack::Get());
 
-	TArray<UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimInstances;
-	AnimInstances.Add(AnimInstance);
+	TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PoseHistories;
+	if (const FAnimNode_PoseSearchHistoryCollector_Base* PoseHistoryNode = FindPoseHistoryNode(PoseHistoryName, AnimInstance))
+	{
+		if (const FPoseHistory* PoseHistory = PoseHistoryNode->GetPoseHistoryPtr())
+		{
+			PoseHistories.Add(PoseHistory);
+		}
+		else
+		{
+			UE_LOGF(LogPoseSearch, Error, "UPoseSearchLibrary::MotionMatch - Couldn't find a valid pose history in the pose history node '%ls'", *PoseHistoryName.ToString());
+			return;
+		}
+	}
+	else
+	{
+		UE_LOGF(LogPoseSearch, Error, "UPoseSearchLibrary::MotionMatch - Couldn't find pose history node with name '%ls'", *PoseHistoryName.ToString());
+		return;
+	}
+
+	TArray<const UObject*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
+	AnimContexts.Add(AnimInstance);
 
 	TArray<FName, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> Roles;
 	Roles.Add(DefaultRole);
 
 	TArray<const UObject*>& AssetsToSearchConst = reinterpret_cast<TArray<const UObject*>&>(AssetsToSearch);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MotionMatch(AnimInstances, Roles, AssetsToSearchConst, PoseHistoryName, ContinuingProperties, Future, Result);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void UPoseSearchLibrary::MotionMatch(
-	const TArrayView<UAnimInstance*> AnimInstances,
-	const TArrayView<const UE::PoseSearch::FRole> Roles,
-	const TArrayView<const UObject*> AssetsToSearch,
-	const FName PoseHistoryName,
-	const FPoseSearchContinuingProperties& ContinuingProperties,
-	const FPoseSearchFutureProperties& Future,
-	FPoseSearchBlueprintResult& Result)
-{
-	using namespace UE::Anim;
-	using namespace UE::PoseSearch;
-
-	Result = FPoseSearchBlueprintResult();
-
-	if (AnimInstances.IsEmpty() || AnimInstances.Num() != Roles.Num())
-	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - invalid input AnimInstances or Roles"));
-		return;
-	}
-	
-	for (UAnimInstance* AnimInstance : AnimInstances)
-	{
-		if (!AnimInstance)
-		{
-			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - null AnimInstances"));
-			return;
-		}
-
-		if (!AnimInstance->CurrentSkeleton)
-		{
-			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - null AnimInstances->CurrentSkeleton"));
-			return;
-		}
-	}
-
-	FMemMark Mark(FMemStack::Get());
-
-	TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PoseHistories;
-	TArray<const UObject*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
-	for (UAnimInstance* AnimInstance : AnimInstances)
-	{
-		if (const FAnimNode_PoseSearchHistoryCollector_Base* PoseHistoryNode = FindPoseHistoryNode(PoseHistoryName, AnimInstance))
-		{
-			PoseHistories.Add(&PoseHistoryNode->GetPoseHistory());
-		}
-
-		AnimContexts.Add(AnimInstance);
-	}
-
-	if (PoseHistories.Num() != AnimInstances.Num())
-	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - Couldn't find pose history with name '%s'"), *PoseHistoryName.ToString());
-		return;
-	}
-
-	const FSearchResult SearchResult = MotionMatch(AnimContexts, Roles, PoseHistories, AssetsToSearch, ContinuingProperties, Future, FPoseSearchEvent());
+	const FSearchResult SearchResult = MotionMatch(AnimContexts, Roles, PoseHistories, AssetsToSearchConst, ContinuingProperties, Future, FPoseSearchEvent());
 	if (SearchResult.IsValid())
 	{
 		const UPoseSearchDatabase* Database = SearchResult.Database.Get();
@@ -1364,14 +1244,14 @@ void UPoseSearchLibrary::MotionMatch(
 		float FutureAnimationTime = Future.AnimationTime;
 		if (FutureAnimationTime < FiniteDelta)
 		{
-			UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchLibrary::MotionMatch - provided Future.AnimationTime (%f) is too small to be able to calculate velocities. Clamping it to minimum value of %f"), FutureAnimationTime, FiniteDelta);
+			UE_LOGF(LogPoseSearch, Warning, "UPoseSearchLibrary::MotionMatch - provided Future.AnimationTime (%f) is too small to be able to calculate velocities. Clamping it to minimum value of %f", FutureAnimationTime, FiniteDelta);
 			FutureAnimationTime = FiniteDelta;
 		}
 
 		const float MinFutureIntervalTime = FiniteDelta + UE_KINDA_SMALL_NUMBER;
 		if (FutureIntervalTime < MinFutureIntervalTime)
 		{
-			UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchLibrary::MotionMatch - provided TimeToFutureAnimationStart (%f) is too small. Clamping it to minimum value of %f"), FutureIntervalTime, MinFutureIntervalTime);
+			UE_LOGF(LogPoseSearch, Warning, "UPoseSearchLibrary::MotionMatch - provided TimeToFutureAnimationStart (%f) is too small. Clamping it to minimum value of %f", FutureIntervalTime, MinFutureIntervalTime);
 			FutureIntervalTime = MinFutureIntervalTime;
 		}
 
@@ -1379,25 +1259,28 @@ void UPoseSearchLibrary::MotionMatch(
 		{
 			if (const IPoseHistory* PoseHistory = InternalPoseHistories[RoleIndex])
 			{
-				const USkeleton* Skeleton = GetContextSkeleton(Contexts[RoleIndex], false);
-				check(Skeleton);
-				// @todo: add input BlendParameters to support sampling FutureAnimation blendspaces and support for multi character
-				const UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(Future.Animation);
-				if (!AnimationAsset)
+				const USkeleton* Skeleton = GetContextSkeleton(GetAnimContext(&Contexts[RoleIndex]), false);
+				if (ensure(Skeleton))
 				{
-					if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(Future.Animation))
+					// @todo: add input BlendParameters to support sampling FutureAnimation blendspaces and support for multi character
+					const UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(Future.Animation);
+					if (!AnimationAsset)
 					{
-						AnimationAsset = MultiAnimAsset->GetAnimationAsset(Roles[RoleIndex]);
+						if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(Future.Animation))
+						{
+							AnimationAsset = MultiAnimAsset->GetAnimationAsset(Roles[RoleIndex]);
+						}
 					}
-					else
-					{
-						checkNoEntry();
-					}
-				}
 
-				MemStackPoseHistories[RoleIndex].Init(InternalPoseHistories[RoleIndex]);
-				MemStackPoseHistories[RoleIndex].ExtractAndAddFuturePoses(AnimationAsset, FutureAnimationTime, FiniteDelta, FVector::ZeroVector, FutureIntervalTime, Skeleton);
-				InternalPoseHistories[RoleIndex] = MemStackPoseHistories[RoleIndex].GetThisOrPoseHistory();
+					MemStackPoseHistories[RoleIndex].Init(InternalPoseHistories[RoleIndex]);
+					MemStackPoseHistories[RoleIndex].ExtractAndAddFuturePoses(AnimationAsset, FutureAnimationTime, FiniteDelta, FVector::ZeroVector, FutureIntervalTime, Skeleton
+#if WITH_EDITORONLY_DATA
+						, false
+						, GetContextTransform(GetAnimContext(&Contexts[RoleIndex]), false)
+#endif //WITH_EDITORONLY_DATA
+					);
+					InternalPoseHistories[RoleIndex] = MemStackPoseHistories[RoleIndex].GetThisOrPoseHistory();
+				}
 			}
 		}
 	}		
@@ -1434,101 +1317,102 @@ void UPoseSearchLibrary::MotionMatch(
 {
 	using namespace UE::PoseSearch;
 
-	const FStackAssetSet* CurrentAssetToConsider = nullptr;
+	const FStackAssetSet* CurrentAssetsToConsider = nullptr;
+	const FStackDatabaseToAssetIndexes* CurrentAssetIndexesToConsiderPerDatabase = nullptr;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (SearchContext.GetInternalDeprecatedAssetsToConsider().IsEmpty())
+	TArray<const UObject*> InternalDeprecatedAssetsToConsider = SearchContext.GetInternalDeprecatedAssetsToConsider();
+	if (InternalDeprecatedAssetsToConsider.IsEmpty())
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		CurrentAssetToConsider = SearchContext.GetAssetsToConsiderSet();
+		CurrentAssetsToConsider = SearchContext.GetAssetsToConsiderSet();
 	}
-	SearchContext.SetIsContinuingInteraction(ContinuingProperties.bIsContinuingInteraction);
+	CurrentAssetIndexesToConsiderPerDatabase = SearchContext.GetAssetIndexesToConsiderPerDatabase();
+
+	SearchContext.SetContinuingInteraction(ContinuingProperties.bIsContinuingInteraction);
+	SearchContext.SetContinuingContextInteraction(ContinuingProperties.bIsContinuingContextInteraction);
 
 	// collecting all the databases searches in AssetsToSearchPerDatabase
 	// and all the continuing pose searches in ContinuingPoseAssetsToSearchPerDatabase
 	const bool bUsePoseSearchBranchIn = ShouldUsePoseSearchBranchIn(AssetsToSearch);
-	FAssetsToSearchPerDatabase AssetsToSearchPerDatabase;
-	FAssetsToSearchPerDatabase ContinuingPoseAssetsToSearchPerDatabase;
-	PopulateSearches(AssetsToSearch, SearchContext, AssetsToSearchPerDatabase, bUsePoseSearchBranchIn);
-	PopulateContinuingPoseSearches(ContinuingProperties, AssetsToSearch, SearchContext, ContinuingPoseAssetsToSearchPerDatabase, bUsePoseSearchBranchIn);
+	FStackDatabaseToAssetIndexes AssetIndexesToSearchPerDatabase;
+	FStackDatabaseToAssetIndexes ContinuingPoseAssetIndexesToSearchPerDatabase;
+
+	PopulateSearches(AssetsToSearch, SearchContext, AssetIndexesToSearchPerDatabase, bUsePoseSearchBranchIn);
+	PopulateContinuingPoseSearches(ContinuingProperties, AssetsToSearch, SearchContext, ContinuingPoseAssetIndexesToSearchPerDatabase, bUsePoseSearchBranchIn);
 
 	FCachedContinuingPoseSearchResults CachedContinuingPoseSearchResults;
-	for (const FAssetsToSearchPerDatabasePair& AssetsToSearchPerDatabasePair : ContinuingPoseAssetsToSearchPerDatabase)
+	for (const TPair<const UPoseSearchDatabase*, FStackAssetIndexes>& AssetIndexesToSearchPerDatabasePair : ContinuingPoseAssetIndexesToSearchPerDatabase)
 	{
-		const UPoseSearchDatabase* Database = AssetsToSearchPerDatabasePair.Key;
+		const UPoseSearchDatabase* Database = AssetIndexesToSearchPerDatabasePair.Key;
 		check(Database);
 
-		const bool bInvalidatingContinuingPose = IsInvalidatingContinuingPose(ContinuingProperties.InterruptMode, Database, AssetsToSearchPerDatabase);
+		const bool bInvalidatingContinuingPose = IsInvalidatingContinuingPose(ContinuingProperties.InterruptMode, Database, AssetIndexesToSearchPerDatabase);
 		if (!bInvalidatingContinuingPose)
 		{
-			// reconstructing and caching all the required continuing pose search results
-			FSearchResult DatabaseContinuingPoseSearchResult;
-			DatabaseContinuingPoseSearchResult.SetAssetTime(ContinuingProperties.PlayingAssetAccumulatedTime);
-			DatabaseContinuingPoseSearchResult.PoseIdx = Database->GetPoseIndex(ContinuingProperties.PlayingAsset.Get(), ContinuingProperties.PlayingAssetAccumulatedTime, ContinuingProperties.bIsPlayingAssetMirrored, ContinuingProperties.PlayingAssetBlendParameters);
-			DatabaseContinuingPoseSearchResult.Database = Database;
-			CachedContinuingPoseSearchResults.CheckedAdd(Database, DatabaseContinuingPoseSearchResult);
+			const int32 ContinuingPoseIdx = Database->GetPoseIndex(ContinuingProperties.PlayingAsset.Get(), ContinuingProperties.PlayingAssetAccumulatedTime, ContinuingProperties.bIsPlayingAssetMirrored, ContinuingProperties.PlayingAssetBlendParameters, &AssetIndexesToSearchPerDatabasePair.Value);
 
-			// adding the continuing pose search redult relative to the schema - first instance of the DatabaseContinuingPoseSearchResult 
-			// (used to gather the continuing pose search values adopted to create the MM query - relaive to the schema, NOT the database)
-			const FSearchResult& SchemaContinuingPoseSearchResult = CachedContinuingPoseSearchResults.FindOrAdd(Database->Schema, DatabaseContinuingPoseSearchResult);
-
-			const bool bForceInterrupt = IsForceInterrupt(ContinuingProperties.InterruptMode, Database, AssetsToSearchPerDatabase);
-			const bool bCanAdvance = DatabaseContinuingPoseSearchResult.PoseIdx != INDEX_NONE;
-			if (bCanAdvance && !bForceInterrupt)
+			if (ContinuingPoseIdx != INDEX_NONE)
 			{
-				SearchContext.UpdateContinuingPoseSearchResult(DatabaseContinuingPoseSearchResult, SchemaContinuingPoseSearchResult);
-				Database->SearchContinuingPose(SearchContext, SearchResults);
+				// reconstructing and caching all the required continuing pose search results
+				FSearchResult DatabaseContinuingPoseSearchResult;
+				DatabaseContinuingPoseSearchResult.SetAssetTime(ContinuingProperties.PlayingAssetAccumulatedTime);
+				DatabaseContinuingPoseSearchResult.PoseIdx = ContinuingPoseIdx;
+				DatabaseContinuingPoseSearchResult.Database = Database;
+
+				CachedContinuingPoseSearchResults.CheckedAdd(Database, DatabaseContinuingPoseSearchResult);
+
+				// adding the continuing pose search result relative to the schema - first instance of the DatabaseContinuingPoseSearchResult 
+				// (used to gather the continuing pose search values adopted to create the MM query - relative to the schema, NOT the database)
+				const FSearchResult& SchemaContinuingPoseSearchResult = CachedContinuingPoseSearchResults.FindOrAdd(Database->Schema, DatabaseContinuingPoseSearchResult);
+
+				const bool bForceInterrupt = IsForceInterrupt(ContinuingProperties.InterruptMode, Database, AssetIndexesToSearchPerDatabase);
+				if (!bForceInterrupt)
+				{
+					SearchContext.UpdateContinuingPoseSearchResult(DatabaseContinuingPoseSearchResult, SchemaContinuingPoseSearchResult);
+					Database->SearchContinuingPose(SearchContext, SearchResults);
+				}
 			}
 		}
 	}
 
 	// performing all the other databases searches
-	for (const FAssetsToSearchPerDatabasePair& AssetsToSearchPerDatabasePair : AssetsToSearchPerDatabase)
-	{
-		const UPoseSearchDatabase* Database = AssetsToSearchPerDatabasePair.Key;
-		check(Database);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	TArray<const UObject*> EmptyAssetsToConsider;
+	SearchContext.SetInternalDeprecatedAssetsToConsider(EmptyAssetsToConsider);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		TArray<const UObject*> InternalDeprecatedAssetsToConsider = SearchContext.GetInternalDeprecatedAssetsToConsider();
-		TArray<const UObject*> EmptyAssetsToConsider;
-		SearchContext.SetInternalDeprecatedAssetsToConsider(EmptyAssetsToConsider);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	SearchContext.SetAssetsToConsiderSet(nullptr);
+	SearchContext.SetAssetIndexesToConsiderPerDatabase(&AssetIndexesToSearchPerDatabase);
+
+	for (const TPair<const UPoseSearchDatabase*, FStackAssetIndexes>& AssetIndexesToSearchPerDatabasePair : AssetIndexesToSearchPerDatabase)
+	{
+		const UPoseSearchDatabase* Database = AssetIndexesToSearchPerDatabasePair.Key;
+		check(Database);
 
 		// in case we haven't searched the continuing pose for this Database, we haven't created and cached the query yet,
 		// but if we didn't invalidated the continuing pose (when IsInvalidatingContinuingPose is true), we still can reuse
 		// the updated FirstInstanceOfReconstructedContinuingPoseSearchResult data, and by calling UpdateContinuingPoseSearchResult we set the 
 		// SearchContext to be able to create a query for Database using the continuing pose data.
 		SearchContext.UpdateContinuingPoseSearchResult(CachedContinuingPoseSearchResults.FindOrDefault(Database), CachedContinuingPoseSearchResults.FindOrDefault(Database->Schema));
-		SearchContext.SetAssetsToConsiderSet(&AssetsToSearchPerDatabasePair.Value);
 		
 		Database->Search(SearchContext, SearchResults);
-		
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SearchContext.SetInternalDeprecatedAssetsToConsider(InternalDeprecatedAssetsToConsider);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-#if (ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG) || UE_POSE_SEARCH_TRACE_ENABLED
-	const FSearchResult SearchResult = SearchResults.GetBestResult();
-#endif // (ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG) || UE_POSE_SEARCH_TRACE_ENABLED
-
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
+	const FSearchResult SearchResult = SearchResults.GetBestResult();
 	if (SearchResult.IsValid())
 	{
-		const bool bDrawMatch = GVarAnimMotionMatchDrawMatchEnable;
-		const bool bDrawquery = GVarAnimMotionMatchDrawQueryEnable;
-
-		if (bDrawMatch || bDrawquery)
+		FDebugDrawParams DrawParams;
+		if (GVarAnimMotionMatchDrawMatchEnable)
 		{
-			FDebugDrawParams DrawParams(SearchContext.GetContexts(), SearchContext.GetPoseHistories(), SearchContext.GetRoleToIndex(), SearchResult.Database.Get());
-			if (bDrawMatch)
-			{
-				DrawParams.DrawFeatureVector(SearchResult.PoseIdx);
-			}
+			DrawParams.Init(SearchContext.GetContexts(), SearchContext.GetPoseHistories(), SearchContext.GetRoleToIndex(), SearchResult.Database.Get(), FDebugDrawParams::EDrawContext::DrawCandidate);
+			DrawParams.DrawFeatureVector(SearchResult.PoseIdx);
+		}
 
-			if (bDrawquery)
-			{
-				DrawParams.DrawFeatureVector(SearchContext.GetOrBuildQuery(SearchResult.Database->Schema));
-			}
+		if (GVarAnimMotionMatchDrawQueryEnable)
+		{
+			DrawParams.Init(SearchContext.GetContexts(), SearchContext.GetPoseHistories(), SearchContext.GetRoleToIndex(), SearchResult.Database.Get(), FDebugDrawParams::EDrawContext::DrawQuery);
+			DrawParams.DrawFeatureVector(SearchContext.GetOrBuildQuery(SearchResult.Database->Schema));
 		}
 	}
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
@@ -1537,13 +1421,22 @@ void UPoseSearchLibrary::MotionMatch(
 	TraceMotionMatching(SearchContext, SearchResults, 0.f, 1.f, ContinuingProperties.InterruptMode);
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 
-	// restoring the asset to consider array view
+	// restoring the assets to consider
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (SearchContext.GetInternalDeprecatedAssetsToConsider().IsEmpty())
+	SearchContext.SetInternalDeprecatedAssetsToConsider(InternalDeprecatedAssetsToConsider);
+	if (InternalDeprecatedAssetsToConsider.IsEmpty())
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		SearchContext.SetAssetsToConsiderSet(CurrentAssetToConsider);
+		SearchContext.SetAssetsToConsiderSet(CurrentAssetsToConsider);
 	}
+	SearchContext.SetAssetIndexesToConsiderPerDatabase(CurrentAssetIndexesToConsiderPerDatabase);
+
+#if WITH_EDITOR && !NO_LOGGING
+	if (SearchContext.IsAsyncBuildIndexInProgress())
+	{
+		UE_LOGF(LogPoseSearch, Warning, "UPoseSearchLibrary::MotionMatch - some searches have been skipped, since databases AsyncBuildIndex are in still in progress or failed");
+	}
+#endif // WITH_EDITOR && !NO_LOGGING
 }
 
 const FAnimNode_PoseSearchHistoryCollector_Base* UPoseSearchLibrary::FindPoseHistoryNode(
@@ -1586,6 +1479,52 @@ const FAnimNode_PoseSearchHistoryCollector_Base* UPoseSearchLibrary::FindPoseHis
 			}
 		}
 	}
+	return nullptr;
+}
+
+void UPoseSearchLibrary::ClearPoseSearchDatabasesManagement()
+{
+#if WITH_EDITOR
+	using namespace UE::PoseSearch;
+
+	FAsyncPoseSearchDatabasesManagement::Clear();
+#endif // WITH_EDITOR
+}
+
+const AActor* UPoseSearchLibrary::GetActor(const FPoseSearchBlueprintResult& Result)
+{
+	using namespace UE::PoseSearch;
+
+	if (ensure(Result.AnimContexts.IsValidIndex(Result.RoleIndex)))
+	{
+		return GetContextOwningActor(Result.AnimContexts[Result.RoleIndex]);
+	}
+	return nullptr;
+}
+
+const AActor* UPoseSearchLibrary::GetActorForRole(const FPoseSearchBlueprintResult& Result, const FName& Role)
+{
+	using namespace UE::PoseSearch;
+
+	if (const UMultiAnimAsset* MultiAnimAsset = Cast<const UMultiAnimAsset>(Result.SelectedAnim))
+	{
+		const int32 NumRoles = MultiAnimAsset->GetNumRoles();
+		for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
+		{
+			if (MultiAnimAsset->GetRole(RoleIndex) == Role)
+			{
+				if (ensure(Result.AnimContexts.IsValidIndex(RoleIndex)))
+				{
+					return GetContextOwningActor(Result.AnimContexts[RoleIndex]);
+				}
+			}
+		}
+	}
+	else if (Result.Role == Role)
+	{
+		return GetActor(Result);
+	}
+
 	return nullptr;
 }
 

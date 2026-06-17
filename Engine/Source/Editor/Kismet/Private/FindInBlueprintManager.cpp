@@ -53,7 +53,6 @@
 #include "BlueprintAssetHandler.h"
 
 #include "JsonObjectConverter.h"
-#include "UObject/EditorObjectVersion.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Application/ThrottleManager.h"
@@ -135,13 +134,14 @@ inline UObject* GetAssetObject(UObject* InObject)
 
 ////////////////////////////////////
 // FSearchDataVersionInfo
-FSearchDataVersionInfo FSearchDataVersionInfo::Current =
+FSearchDataVersionInfo FSearchDataVersionInfo::Current()
 {
-	/** FiBDataVersion */
-	EFiBVersion::FIB_VER_LATEST,
-	/** EditorObjectVersion */
-	FEditorObjectVersion::LatestVersion
-};
+	return
+	{
+		.FiBDataVersion = EFiBVersion::FIB_VER_LATEST,
+		.CustomVersions = FCurrentCustomVersions::GetAll()
+	};
+}
 
 ////////////////////////////////////
 // FStreamSearch
@@ -217,7 +217,7 @@ uint32 FStreamSearch::Run()
 	bThreadCompleted = true;
 
 	CSV_EVENT(FindInBlueprint, TEXT("FStreamSearch_%d END"), SearchId);
-	UE_LOG(LogFindInBlueprint, Log, TEXT("Search completed in %0.2f seconds."), FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(LogFindInBlueprint, Log, "Search completed in %0.2f seconds.", FPlatformTime::Seconds() - StartTime);
 
 	return 0;
 }
@@ -406,7 +406,7 @@ namespace FiBSerializationHelpers
 	/** Helper function to validate search data version info */
 	bool ValidateSearchDataVersionInfo(const FSearchDataVersionInfo& InVersionInfo)
 	{
-		return InVersionInfo.FiBDataVersion != EFiBVersion::FIB_VER_NONE && InVersionInfo.EditorObjectVersion >= 0;
+		return InVersionInfo.FiBDataVersion != EFiBVersion::FIB_VER_NONE && InVersionInfo.CustomVersions.GetAllVersions().Num() > 0;
 	}
 
 	/** Helper function to validate and/or deserialize version info if necessary */
@@ -425,9 +425,9 @@ namespace FiBSerializationHelpers
 			}
 		}
 
-		if (InOutVersionInfo.EditorObjectVersion < 0)
+		if (InOutVersionInfo.CustomVersions.GetAllVersions().Num() == 0)
 		{
-			// Determine the editor object version that the asset package was last serialized with
+			// Determine the custom versions that the asset package was last serialized with
 			FString PackageFilename;
 			const FString PackageName = FPackageName::ObjectPathToPackageName(InAssetPath);
 			if (ensureMsgf(FPackageName::DoesPackageExist(PackageName, &PackageFilename), TEXT("FiB: Failed to map package to filename.")))
@@ -443,11 +443,8 @@ namespace FiBSerializationHelpers
 					// Close the file
 					delete PackageFile;
 
-					// If an editor object version exists in the package file summary, record it
-					if (const FCustomVersion* const EditorObjectVersion = PackageFileSummary.GetCustomVersionContainer().GetVersion(FEditorObjectVersion::GUID))
-					{
-						InOutVersionInfo.EditorObjectVersion = EditorObjectVersion->Version;
-					}
+					// Record all custom versions from the package file summary
+					InOutVersionInfo.CustomVersions = PackageFileSummary.GetCustomVersionContainer();
 				}
 			}
 		}
@@ -569,7 +566,7 @@ namespace BlueprintSearchMetaDataHelpers
 		}
 
 		virtual bool Close() override
-					{
+		{
 			// This will copy the JSON output to the string given as input (must do this first)
 			bool bResult = TFindInBlueprintJsonStringWriter<TCondensedJsonPrintPolicy<TCHAR>>::Close();
 
@@ -580,7 +577,7 @@ namespace BlueprintSearchMetaDataHelpers
 				+ MoveTemp(*JsonOutput);
 
 			return bResult;
-			}
+		}
 
 	protected:
 		virtual void WriteStringValue(const FString& String) override
@@ -598,7 +595,7 @@ namespace BlueprintSearchMetaDataHelpers
 		virtual void WriteTextValue(const FText& Text) override
 		{
 			// Check to see if the value has already been added.
-			if (int32* TableLookupValuePtr = ReverseLookupTable.Find(FLookupTableItem(Text)))
+			if (int32* TableLookupValuePtr = ReverseLookupTable.Find(Text))
 			{
 				TFindInBlueprintJsonStringWriter<TCondensedJsonPrintPolicy<TCHAR>>::WriteStringValue(FString::FromInt(*TableLookupValuePtr));
 			}
@@ -608,48 +605,13 @@ namespace BlueprintSearchMetaDataHelpers
 				int32 TableLookupValue = LookupTable.Num();
 				{
 					LookupTable.Add(TableLookupValue, Text);
-					ReverseLookupTable.Add(FLookupTableItem(Text), TableLookupValue);
+					ReverseLookupTable.Add(Text, TableLookupValue);
 				}
 				TFindInBlueprintJsonStringWriter<TCondensedJsonPrintPolicy<TCHAR>>::WriteStringValue(FString::FromInt(TableLookupValue));
 			}
 		}
 
 	private:
-		struct FLookupTableItem
-		{
-			FText Text;
-
-			FLookupTableItem(FText InText)
-				: Text(InText)
-			{
-
-		}
-
-			bool operator==(const FLookupTableItem& InObject) const
-			{
-				if (!Text.CompareTo(InObject.Text))
-				{
-					if (FTextInspector::GetNamespace(Text).Get(TEXT("DefaultNamespace")) == FTextInspector::GetNamespace(InObject.Text).Get(TEXT("DefaultNamespace")))
-	{
-						if (FTextInspector::GetKey(Text).Get(TEXT("DefaultKey")) == FTextInspector::GetKey(InObject.Text).Get(TEXT("DefaultKey")))
-		{
-							return true;
-						}
-					}
-		}
-
-				return false;
-		}
-
-			friend uint32 GetTypeHash(const FLookupTableItem& InObject)
-		{
-				FString Namespace = FTextInspector::GetNamespace(InObject.Text).Get(TEXT("DefaultNamespace"));
-				FString Key = FTextInspector::GetKey(InObject.Text).Get(TEXT("DefaultKey"));
-				uint32 Hash = HashCombine(GetTypeHash(InObject.Text.ToString()), HashCombine(GetTypeHash(Namespace), GetTypeHash(Key)));
-				return Hash;
-		}
-		};
-
 		// Output stream
 		FString* JsonOutput;
 
@@ -657,7 +619,29 @@ namespace BlueprintSearchMetaDataHelpers
 		TMap< int32, FText > LookupTable;
 
 		// This is just locally needed for the write, to lookup the integer value by using the string of the FText
-		TMap< FLookupTableItem, int32 > ReverseLookupTable;
+		/** Case sensitive hashing function for TMap */
+		struct FTextKeyMapFuncs : BaseKeyFuncs<int32, FText, /*bInAllowDuplicateKeys*/false>
+		{
+			static const FString& GetSourceString(const FText& InText)
+			{
+				const FString* SourceString = FTextInspector::GetSourceString(InText);
+				check(SourceString);
+				return *SourceString;
+			}
+			static const FText& GetSetKey(const TPair<FText, int32>& Element)
+			{
+				return Element.Key;
+			}
+			static bool Matches(const FText& A, const FText& B)
+			{
+				return GetSourceString(A).Equals(GetSourceString(B), ESearchCase::CaseSensitive);
+			}
+			static uint32 GetKeyHash(const FText& Key)
+			{
+				return FLocKey::ProduceHash(GetSourceString(Key));
+			}
+		};
+		TMap< FText, int32, FDefaultSetAllocator, FTextKeyMapFuncs > ReverseLookupTable;
 	};
 
 	/**
@@ -666,7 +650,7 @@ namespace BlueprintSearchMetaDataHelpers
 	 * @param InJsonValue		The Json value object to examine for searchability
 	 * @return					TRUE if the value should be searchable
 	 */
-	bool CheckIfJsonValueIsSearchable( TSharedPtr< FJsonValue > InJsonValue )
+	bool CheckIfJsonValueIsSearchable( TSharedPtr< FJsonValue > InJsonValue, const FBPVariableDescription& InVariableDescription)
 	{
 		/** Check for interesting values
 		 *  booleans are not interesting, there are a lot of them
@@ -715,13 +699,14 @@ namespace BlueprintSearchMetaDataHelpers
 
 			// Go through all value/key pairs to see if any of them are searchable, remove the ones that are not
 			const TSharedPtr<FJsonObject>& JsonObject = InJsonValue->AsObject();
-			for(TMap<FString, TSharedPtr<FJsonValue>>::TIterator Iter = JsonObject->Values.CreateIterator(); Iter; ++Iter)
+			for(TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>::TIterator Iter = JsonObject->Values.CreateIterator(); Iter; ++Iter)
 			{
-				// Empty keys don't convert to JSON, so we also remove the entry in that case. Note: This means the entry is not going to be searchable.
-				// @todo - Potentially use a placeholder string that uniquely identifies this as an empty key?
-				const bool bHasEmptyKey = Iter->Key.IsEmpty();
+				// Map variables should always be searchable. (Iter->Key, Iter->Value) represents a user entered key-value pair.
+				// Even if the value is uninteresting (empty string, 0, etc) then the key could be interesting.
+				const bool bIsMapVariable = InVariableDescription.VarType.ContainerType == EPinContainerType::Map;
 
-				if(!CheckIfJsonValueIsSearchable(Iter->Value) || bHasEmptyKey)
+				// If not a map variable, check per entry if the value is also 'interesting' (see comment at the top of this function).
+				if (!bIsMapVariable && !CheckIfJsonValueIsSearchable(Iter->Value, InVariableDescription))
 				{
 					// Note: It's safe to keep incrementing after this; the underlying logic maps to TSparseArray/TConstSetBitIterator::RemoveCurrent().
 					Iter.RemoveCurrent();
@@ -797,13 +782,13 @@ namespace BlueprintSearchMetaDataHelpers
 
 		// Find the FProperty and convert it into a Json value.
 		FProperty* VariableProperty = FindFProperty<FProperty>(InBlueprint->GeneratedClass, InVariableDescription.VarName);
-		if(VariableProperty)
+		if (VariableProperty)
 		{
 			const uint8* PropData = VariableProperty->ContainerPtrToValuePtr<uint8>(InBlueprint->GeneratedClass->GetDefaultObject());
 			auto JsonValue = FJsonObjectConverter::UPropertyToJsonValue(VariableProperty, PropData, 0, 0);
 
 			// Only use the value if it is searchable
-			if(BlueprintSearchMetaDataHelpers::CheckIfJsonValueIsSearchable(JsonValue))
+			if (BlueprintSearchMetaDataHelpers::CheckIfJsonValueIsSearchable(JsonValue, InVariableDescription))
 			{
 				TSharedRef< FJsonValue > JsonValueAsSharedRef = JsonValue.ToSharedRef();
 				FJsonSerializer::Serialize<TCHAR, PrintPolicy>(JsonValue, FFindInBlueprintSearchTags::FiB_DefaultValue.ToString(), InWriter, false );
@@ -2178,7 +2163,7 @@ void FFindInBlueprintSearchManager::Initialize()
 #endif
 
 	// Must ensure we do not attempt to load the AssetRegistry Module while saving a package, however, if it is loaded already we can safely obtain it
-	if (!GIsSavingPackage || (GIsSavingPackage && FModuleManager::Get().IsModuleLoaded(TEXT("AssetRegistry"))))
+	if (!UE::IsSavingPackage() || (UE::IsSavingPackage() && FModuleManager::Get().IsModuleLoaded(TEXT("AssetRegistry"))))
 	{
 		AssetRegistryModule = &FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		IAssetRegistry* AssetRegistry = AssetRegistryModule->TryGet();
@@ -2194,7 +2179,7 @@ void FFindInBlueprintSearchManager::Initialize()
 		// This message will not appear in commandlets because most commandlets do not care. If a search query is made, further warnings will be produced even in commandlets.
 		if (!IsRunningCommandlet())
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Find-in-Blueprints could not pre-cache all unloaded Blueprints due to the Asset Registry module being unable to initialize because a package is currently being saved. Pre-cache will not be reattempted!"));
+			UE_LOGF(LogBlueprint, Warning, "Find-in-Blueprints could not pre-cache all unloaded Blueprints due to the Asset Registry module being unable to initialize because a package is currently being saved. Pre-cache will not be reattempted!");
 		}
 	}
 
@@ -2207,7 +2192,7 @@ void FFindInBlueprintSearchManager::Initialize()
 	// Register to be notified of reloads
 	FCoreUObjectDelegates::ReloadCompleteDelegate.AddRaw(this, &FFindInBlueprintSearchManager::OnReloadComplete);
 
-	if(!GIsSavingPackage && AssetRegistryModule && (!bDisableImmediateAssetDiscovery || !AssetRegistryModule->GetRegistry().IsLoadingAssets()))
+	if(!UE::IsSavingPackage() && AssetRegistryModule && (!bDisableImmediateAssetDiscovery || !AssetRegistryModule->GetRegistry().IsLoadingAssets()))
 	{
 		// Do an immediate load of the cache to catch any Blueprints that were discovered by the asset registry before we initialized.
 		BuildCache();
@@ -2331,7 +2316,7 @@ bool FFindInBlueprintSearchManager::ProcessEncodedValueForUnloadedBlueprint(FSea
 		if (TempEncodedString.Len() == 0)
 		{
 			// This asset was saved with an empty tag which is invalid
-			UE_LOG(LogFindInBlueprint, Warning, TEXT("%s AssetData loaded with %s has an invalid FiB tag!"), *AssetData.GetSoftObjectPath().ToString(), *AssetPath);
+			UE_LOGF(LogFindInBlueprint, Warning, "%ls AssetData loaded with %ls has an invalid FiB tag!", *AssetData.GetSoftObjectPath().ToString(), *AssetPath);
 
 			return false;
 		}
@@ -2569,9 +2554,11 @@ void FFindInBlueprintSearchManager::OnAssetLoaded(UObject* InAsset)
 		// The asset registry might not have informed us of this asset yet.
 		if (SearchData.IsValid())
 		{
-			// That index should never have a Blueprint already, but if it does, it should be the same Blueprint!
-			ensureMsgf(!SearchData.Blueprint.IsValid() || SearchData.Blueprint == BlueprintObject, TEXT("Blueprint in database has path %s and is being stomped by %s"), *(SearchData.AssetPath.ToString()), *AssetPath.ToString());
-			ensureMsgf(!SearchData.Blueprint.IsValid() || SearchData.AssetPath == AssetPath, TEXT("Blueprint in database has path %s and is being stomped by %s"), *(SearchData.AssetPath.ToString()), *AssetPath.ToString());
+			// That index should never have a valid Blueprint already, but if it does, it should be the same Blueprint!
+			ensureMsgf(SearchData.IsMarkedForDeletion() || !SearchData.Blueprint.IsValid() || SearchData.Blueprint == BlueprintObject,
+				TEXT("Blueprint in database has path %s and is being stomped by %s"), *(SearchData.AssetPath.ToString()), *AssetPath.ToString());
+			ensureMsgf(SearchData.IsMarkedForDeletion() || !SearchData.Blueprint.IsValid() || SearchData.AssetPath == AssetPath,
+				TEXT("Blueprint in database has path %s and is being stomped by %s"), *(SearchData.AssetPath.ToString()), *AssetPath.ToString());
 			SearchData.Blueprint = BlueprintObject;
 
 			// Apply the updated entry to the database.
@@ -2723,7 +2710,7 @@ void FFindInBlueprintSearchManager::AddOrUpdateBlueprintSearchMetadata(UBlueprin
 		SearchData.ClearEncodedValue();
 
 		// Update version info stored in database. This indicates which format to use when regenerating the tag value.
-		SearchData.VersionInfo = FSearchDataVersionInfo::Current;
+		SearchData.VersionInfo = FSearchDataVersionInfo::Current();
 		if (InVersion != EFiBVersion::FIB_VER_NONE)
 		{
 			SearchData.VersionInfo.FiBDataVersion = InVersion;
@@ -2862,7 +2849,7 @@ FSearchData FFindInBlueprintSearchManager::GetNextSearchDataForQuery(const FStre
 					}
 					else
 					{
-						UE_LOG(LogFindInBlueprint, Warning, TEXT("%s has been unexpectedly excluded from indexing and will not be included in the search."), *AssetPath.ToString());
+						UE_LOGF(LogFindInBlueprint, Warning, "%ls has been unexpectedly excluded from indexing and will not be included in the search.", *AssetPath.ToString());
 					}
 
 					// Keep track of the first dequeued asset path. If we wrap back around, we'll yield to give the indexing thread more time to work.
@@ -2905,7 +2892,7 @@ void FFindInBlueprintSearchManager::BeginSearchQuery(const FStreamSearch* InSear
 {
 	if (AssetRegistryModule == nullptr)
 	{
-		UE_LOG(LogBlueprint, Warning, TEXT("Find-in-Blueprints was not fully initialized, possibly due to problems being initialized while saving a package. Please explicitly initialize earlier!"));
+		UE_LOGF(LogBlueprint, Warning, "Find-in-Blueprints was not fully initialized, possibly due to problems being initialized while saving a package. Please explicitly initialize earlier!");
 	}
 
 	// Unblock caching operations from doing a full indexing pass on pending assets
@@ -3035,13 +3022,13 @@ FSearchData FFindInBlueprintSearchManager::QuerySingleBlueprint(UBlueprint* InBl
 		{
 			// Warn here, since we make sure to refresh the search data for this Blueprint when doing the search, and we expect that it should have
 			// been indexed. Note that there are some situations in which we never index a Blueprint asset (@see AddOrUpdateBlueprintSearchMetadata).
-			UE_LOG(LogBlueprint, Warning, TEXT("Attempted to query a Blueprint (%s) that was not re-indexed even after rebuilding. No results can be returned."), *InBlueprint->GetPathName());
+			UE_LOGF(LogBlueprint, Warning, "Attempted to query a Blueprint (%ls) that was not re-indexed even after rebuilding. No results can be returned.", *InBlueprint->GetPathName());
 		}
 	}
 	else
 	{
 		// Also warn here as we do not index diff-only packages.
-		UE_LOG(LogBlueprint, Warning, TEXT("Attempted to query an old Blueprint package opened for diffing!"));
+		UE_LOGF(LogBlueprint, Warning, "Attempted to query an old Blueprint package opened for diffing!");
 	}
 	return FSearchData();
 }
@@ -3180,6 +3167,7 @@ void FFindInBlueprintSearchManager::BuildCache()
 	TArray< FAssetData > BlueprintAssets;
 	FARFilter ClassFilter;
 	ClassFilter.bRecursiveClasses = true;
+	ClassFilter.bIncludeOnlyOnDiskAssets = true;
 
 	for (FTopLevelAssetPath ClassPathName : FBlueprintAssetHandler::Get().GetRegisteredClassNames())
 	{
@@ -3518,7 +3506,7 @@ void FFindInBlueprintSearchManager::ExportOutdatedAssetList()
 		Args.Add(TEXT("OutputPath"), FText::FromString(FullPath));
 		const FText ExportConfirmationText = FText::Format(LOCTEXT("ExportListConfirmationMessage", "Saved list of blueprints with out-of-date metadata to {OutputPath}"), Args);
 
-		UE_LOG(LogFindInBlueprint, Log, TEXT("%s"), *ExportConfirmationText.ToString());
+		UE_LOGF(LogFindInBlueprint, Log, "%ls", *ExportConfirmationText.ToString());
 		FMessageDialog::Open(EAppMsgType::Ok, ExportConfirmationText);
 	}
 	else
@@ -3528,7 +3516,7 @@ void FFindInBlueprintSearchManager::ExportOutdatedAssetList()
 		Args.Add(TEXT("OutputPath"), FText::FromString(FullPath));
 		const FText ExportFailureText = LOCTEXT("ExportListFailureMessage", "Failed to write to {OutputPath}");
 
-		UE_LOG(LogFindInBlueprint, Log, TEXT("%s"), *ExportFailureText.ToString());
+		UE_LOGF(LogFindInBlueprint, Log, "%ls", *ExportFailureText.ToString());
 		FMessageDialog::Open(EAppMsgType::Ok, ExportFailureText);
 	}
 
@@ -3710,8 +3698,8 @@ TSharedPtr< FJsonObject > FFindInBlueprintSearchManager::ConvertJsonStringToObje
 		ensureMsgf(Version == InVersionInfo.FiBDataVersion, TEXT("FiB: JSON stream data does not match search data version from database. This is unexpected."));
 	}
 
-	// Configure the JSON stream with the proper object version for FText serialization when reading the LUT
-	ReaderStream.SetCustomVersion(FEditorObjectVersion::GUID, InVersionInfo.EditorObjectVersion, TEXT("Dev-Editor"));
+	// Configure the JSON stream with the proper custom versions for serialization when reading the LUT
+	ReaderStream.SetCustomVersions(InVersionInfo.CustomVersions);
 
  	// Read, as a byte string, the number of characters composing the Lookup Table for the Json.
 	SizeOfData = FiBSerializationHelpers::Deserialize<int32>(ReaderStream);
@@ -4004,7 +3992,7 @@ class FFiBDumpIndexCacheToFileExecHelper : public FSelfRegisteringExec
 				DumpFile->Close();
 				delete DumpFile;
 
-				UE_LOG(LogFindInBlueprint, Log, TEXT("Wrote full index cache to %s"), *FullPath);
+				UE_LOGF(LogFindInBlueprint, Log, "Wrote full index cache to %ls", *FullPath);
 			}
 			return true;
 		}

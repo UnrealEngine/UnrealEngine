@@ -47,7 +47,7 @@ struct FCurveEditorTreeFilter
 		, bExpandToMatchedItems(true)
 	{}
 
-	virtual ~FCurveEditorTreeFilter() {}
+	virtual ~FCurveEditorTreeFilter() = default;
 
 	/**
 	 * @return The type of this filter as registered by RegisterFilterType

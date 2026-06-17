@@ -1743,6 +1743,24 @@ bool FConvexDecomposition3::InitializeNegativeSpace(const FNegativeSpaceSampleSe
 	return true;
 }
 
+bool FConvexDecomposition3::AddCoveringToInitialNegativeSpace(const FSphereCovering& Covering, FMatrix CoveringToLocalSpace, double RadiusToLocalScale)
+{
+	if (Decomposition.Num() != 1)
+	{
+		return false;
+	}
+	int32 OrigNum = NegativeSpace.Num();
+	RadiusToLocalScale /= FMath::Max(FMathd::ZeroTolerance, ResultTransform.GetScale3D().GetAbsMin());
+	CoveringToLocalSpace *= ((FTransform)ResultTransform).ToInverseMatrixWithScale();
+	for (int32 SphereIdx = 0, Num = Covering.Num(); SphereIdx < Num; ++SphereIdx)
+	{
+		FVector3d Center = CoveringToLocalSpace.TransformPosition(Covering.GetCenter(SphereIdx));
+		double Radius = Covering.GetRadius(SphereIdx) * RadiusToLocalScale;
+		NegativeSpace.AddSphere(Center, Radius);
+	}
+	InitNegativeSpaceConvexPartMapping(OrigNum);
+	return true;
+}
 
 void FConvexDecomposition3::FixHullOverlapsInNegativeSpace(double NegativeSpaceTolerance, double NegativeSpaceMinRadius)
 {
@@ -2930,19 +2948,24 @@ void FConvexDecomposition3::DeleteProximity(TArray<int32>&& ToRemoveProx, bool b
 	}
 }
 
-void FConvexDecomposition3::InitNegativeSpaceConvexPartMapping()
+void FConvexDecomposition3::InitNegativeSpaceConvexPartMapping(int32 StartSphereIndex)
 {
 	// Helper to check each sphere for overlap vs each convex part
-	auto IteratePartsVsSpheres = [this](TFunctionRef<void(FConvexPart& Part, int32 SphereIdx, bool bOverlapsPart)> ProcessPartVsSphere)
+	auto IteratePartsVsSpheres = [this, StartSphereIndex](TFunctionRef<void(FConvexPart& Part, int32 SphereIdx, bool bOverlapsPart)> ProcessPartVsSphere)
 	{
 		for (int32 PartIdx = 0; PartIdx < Decomposition.Num(); ++PartIdx)
 		{
 			FConvexPart& Part = Decomposition[PartIdx];
-			if (!ensure(Part.OverlapsNegativeSpace.IsEmpty())) // expect this Init to only be called when there is no existing mapping
+			if (StartSphereIndex == 0 && !ensure(Part.OverlapsNegativeSpace.IsEmpty())) // If calling on all spheres, expect this Init to only be called when there is no existing mapping
 			{
 				Part.OverlapsNegativeSpace.Reset();
 			}
-			for (int32 SphereIdx = 0; SphereIdx < NegativeSpace.Num(); ++SphereIdx)
+			else if (StartSphereIndex > 0 && !Part.OverlapsNegativeSpace.IsEmpty()) // If calling on subset of spheres, expect this Init to be called only a larger StartSphereIndex than previously mapped spheres
+			{
+				// Spot-check just the last sphere to catch out incorrect usage, since spheres are generally added in increasing order
+				ensure(Part.OverlapsNegativeSpace.Last() < StartSphereIndex);
+			}
+			for (int32 SphereIdx = StartSphereIndex; SphereIdx < NegativeSpace.Num(); ++SphereIdx)
 			{
 				// Note: We assume the part is in the same coordinate space as the negative space spheres
 				bool bOverlapsPart = ConvexPartVsSphereOverlap(Part, NegativeSpace.GetCenter(SphereIdx), NegativeSpace.GetRadius(SphereIdx));

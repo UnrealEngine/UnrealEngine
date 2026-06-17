@@ -413,7 +413,7 @@ namespace EpicGames.Core
 		/// <returns>Sequence of bytes</returns>
 		public ReadOnlySequence<byte> AsSequence()
 		{
-			ReadOnlySequenceBuilder<byte> builder = new ReadOnlySequenceBuilder<byte>();
+			ReadOnlySequenceBuilder<byte> builder = new();
 			AppendTo(builder);
 			return builder.Construct();
 		}
@@ -503,7 +503,7 @@ namespace EpicGames.Core
 		{ }
 
 		/// <inheritdoc/>
-		protected override Chunk CreateChunk(int runningIndex, int size) => new Chunk(runningIndex, new byte[size]);
+		protected override Chunk CreateChunk(int runningIndex, int size) => new(runningIndex, new byte[size]);
 	}
 
 	/// <summary>

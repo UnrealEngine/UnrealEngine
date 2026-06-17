@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import * as fs from 'fs';
 import * as p4util from '../common/p4util';
 
 import { ContextualLogger } from "../common/logger";
@@ -21,11 +20,12 @@ import { RoboArgs } from "./roboargs";
 import { Context } from "./settings";
 import { SlackMessageStyles } from "./slack";
 import { PauseState } from "./state-interfaces";
-import { BlockagePauseInfo, BlockagePauseInfoMinimal, EdgeStatusFields } from "./status-types";
+import { BlockagePauseInfo, EdgeStatusFields } from "./status-types";
 import { getIntegrationOwner } from "./targets";
 
 const FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS = 15 * 60
 const JIRA_REGEX = /^\s*#jira\s+(.*)/i
+const UE_JIRA_REGEX = /(?:^|[^a-z0-9])((?:ue)-\d+)(?=$|[^a-z0-9])/gi
 
 // type ResolveResultDetail = 'quick' | 'detailed'
 
@@ -76,6 +76,7 @@ export class EdgeMergeResults {
 	edges = new Map<string, EdgeIntegrationDetails>()
 	// accumulated errors for all edges
 	errors: string[] = []
+	deferred = false
 }
 
 
@@ -149,7 +150,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		return `${this.sourceNode.fullNameForLogging}=>${this.targetBranch.name}`
 	}
 	get displayName() {
-		return `${this.sourceNode.displayName} -> ${this.targetBranch.name}`
+		return `${this.sourceNode.displayName} -> ${this.targetBranch.displayName}`
 	}
 	get incognitoMode() {
 		return !!this.options.incognitoMode
@@ -185,6 +186,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 	protected _forceSetLastCl_NoReset(value: number) {
 		this.gate.numChangesRemaining = 0
+		this.gate.setEdgeLastCl(value)
 		return super._forceSetLastCl_NoReset(value)
 	}
 
@@ -237,10 +239,6 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 	}
 
-	block(blockageInfo: BlockagePauseInfoMinimal, pauseDurationSeconds?: number) {
-		super.block(blockageInfo, pauseDurationSeconds)
-	}
-
 	private analyzeConflict(unresolved: ConflictedResolveNFile[]) {
 		const results: ConflictingFile[] = []
 
@@ -268,7 +266,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		for (const err of errors) {
 			const match = err.match(EXCLUSIVE_CHECKOUT_REGEX)
 			if (match) {
-				if (paths.length < RoboArgs.getExclusiveLockOpenedsToRun()) {
+				if (paths.length < RoboArgs.exclusiveLockOpenedsToRun) {
 					paths.push({depotPath: match[1] + match[2], name: match[2]})
 				} else {
 					results.push({depotPath: match[1] + match[2], name: match[2], user: "", client: ""})
@@ -329,13 +327,17 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 				// strip non UE- Jira tags
 				const jiraTagMatch = line.match(JIRA_REGEX)
-				if (jiraTagMatch && !jiraTagMatch[1].toLowerCase().startsWith('ue-')) {
-					continue
+
+				if (jiraTagMatch) {
+					const ueJiras = Array.from(jiraTagMatch[1].matchAll(UE_JIRA_REGEX)).map(m => m[1])
+
+					if (ueJiras.length > 0) {
+						description += `#jira ${ueJiras.join(" ")}\n`
+					}
 				}
-
-				// further sanitisation can go here
-
-				description += line + '\n'
+				else {
+					description += line + "\n"
+				}
 			}
 		}
 		else {
@@ -419,8 +421,9 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		const thisBotMergeCommands = target.furtherMerges
 			.filter(target => !target.otherBot)
 			.map(target => (
-				target.mergeMode === 'skip' ? '-' :
-				target.mergeMode === 'null' ? '!' : '') + target.branchName)
+				target.mergeMode === 'skip'   ? '-' :
+				target.mergeMode === 'null'   ? '!' :
+				target.mergeMode === 'manual' ? '~' : '') + target.branchName)
 
 		if (flags || thisBotMergeCommands.length !== 0) {
 			const botAliases = this.sourceNode.branchGraph.config.aliases
@@ -433,7 +436,10 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		for (const other of target.furtherMerges) {
 			// slight hack here: mergemode is always normal and branchName is all the original commands/flags unaltered
 			if (other.otherBot) {
-				description += `#ROBOMERGE[${other.otherBot}]: ${other.branchName}\n`
+				const otherPrefix = other.mergeMode === 'skip'   ? '-' :
+				                    other.mergeMode === 'null'   ? '!' :
+				                    other.mergeMode === 'manual' ? '~' : ''
+				description += `#ROBOMERGE[${other.otherBot}]: ${otherPrefix}${other.branchName}\n`
 			}
 		}
 
@@ -455,6 +461,34 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	public bypassGateWindow(sense: boolean) {
 		this.gate.bypass = sense
 		this.gate.persist()
+	}
+
+	pause(message: string, owner: string) {
+		if (this.isManuallyPaused) {
+			return
+		}
+
+		super.pause(message, owner)
+		this.eventTriggers.reportPause({message, owner, 
+			nodeOrEdgeName: this.displayName,
+			sourceBranchUpperName: this.sourceBranch.upperName, 
+			targetBranchUpperName: this.branch.upperName
+		})
+	}
+
+	unpause(requester: string) {
+		if (!this.isManuallyPaused) {
+			return
+		}
+
+		super.unpause(requester)
+		this.eventTriggers.reportUnpause({
+			message: "",
+			owner: requester, 
+			nodeOrEdgeName: this.displayName,
+			sourceBranchUpperName: this.sourceBranch.upperName, 
+			targetBranchUpperName: this.branch.upperName
+		})
 	}
 
 	queueUnblock() {
@@ -487,12 +521,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			workspaceName += '_' + edgeServer.id.toUpperCase()
 		}
 
-		// ensure root directory exists (we set the root diretory to be the cwd)
 		const path = getRootDirectoryForBranch(workspaceName);
-		if (!fs.existsSync(path)) {
-			this.logger.info(`Making directory ${path}`);
-			fs.mkdirSync(path);
-		}
 
 		// do we already have a workspace?
 		const existingWorkspaceInfo = await p4.find_workspace_by_name(workspaceName, {edgeServerAddress, includeUnloaded: true})
@@ -531,8 +560,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		return workspaceName
 	}
 
-	private async SkipIntegration(pending: PendingChange, edgeServerAddress: string|undefined, msg: string) {
-		const event: AlreadyIntegrated = {change: pending.change, action: pending.action}
+	private async SkipIntegration(pending: PendingChange, edgeServerAddress: string|undefined, msg: string, reason?: AlreadyIntegrated['reason']) {
+		const event: AlreadyIntegrated = {change: pending.change, action: pending.action, reason}
 		this.sourceNode.onAlreadyIntegrated(event)
 
 		// integration not necessary
@@ -575,11 +604,11 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		const doVirtualMerge = 
 			   info.forceStompChanges 
 			|| info.sendNoShelfNotification 
-		    || (!info.userRequest && !info.forceCreateAShelf && !target.flags.has('manual'))
+		    || (!info.userRequest && !info.forceCreateAShelf && target.mergeMode !== 'manual')
 
 		this.currentIntegrationStartTimestamp = Date.now()
 		await this.p4.sync(info.targetWorkspace, this.targetBranch.rootPath + '#0', {edgeServerAddress})
-		const [mode, results] = await this.p4.integrate(info.targetWorkspace, source, changenum, integTarget, {edgeServerAddress, virtual: doVirtualMerge})
+		const [mode, results] = await this.p4.integrate(info.targetWorkspace, source, changenum, integTarget, {edgeServerAddress, virtual: doVirtualMerge, nullMerge: target.mergeMode === 'null'})
 
 		const pending: PendingChange = {change: info, action: target, newCl: changenum}
 
@@ -590,13 +619,19 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				return await this._resolveChangelist(pending)
 
 			case 'already_integrated':
-			case 'no_files': {
 				return await this.SkipIntegration(
 					pending,
 					edgeServerAddress,
-					`Change ${to_integrate} was not necessary in ${this.targetBranch.name}`
+					`Change ${to_integrate} was not necessary in ${this.targetBranch.name}`,
+					'already_integrated'
 				)
-			}
+			case 'no_files':
+				return await this.SkipIntegration(
+					pending,
+					edgeServerAddress,
+					`Change ${to_integrate} has no files in ${this.sourceBranch.name} that map to ${this.targetBranch.name}`,
+					'no_files'
+				)
 		}
 
 		const errors = results as string[]
@@ -745,7 +780,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		let result = await this.p4.resolve(
 			pending.change.targetWorkspace,
 			pending.newCl,
-			pending.change.forceStompChanges ? 'normal' : pending.action.mergeMode,
+			(pending.change.forceStompChanges || pending.action.mergeMode === 'manual') ? 'normal' : pending.action.mergeMode,
 			false, // detail === 'quick',
 			edgeServerAddress
 		)
@@ -774,8 +809,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			)
 		}
 
-		if (pending.action.flags.has('manual') || pending.change.forceCreateAShelf) {
-			// the user requested manual merge
+		if (pending.action.mergeMode === 'manual' || pending.change.forceCreateAShelf) {
+			// the user requested manual merge (~BranchName, #manual flag, or forceCreateAShelf)
 			await this.shelveChangelist(pending)
 
 			if (!pending.change.sendNoShelfNotification) {
@@ -794,6 +829,10 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					describeResult: await this.p4.describe(pending.newCl),
 					client: pending.change.targetWorkspace
 				}
+			}
+			if (failure.additionalInfo.describeResult.entries.length > RoboArgs.maxStompFileCount) {
+				failure.additionalInfo.limitedInfoMode = true
+				failure.additionalInfo.describeResult = undefined
 			}
 
 			const conflicts = this.analyzeConflict(result.getConflicts())
@@ -837,7 +876,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				}
 			}
 
-			if (this.options.approval) {
+			if (this.options.approval && !pending.action.flags.has('#filter_approved#')) {
 				const approval = this.options.approval
 
 				// shelve
@@ -859,6 +898,15 @@ class EdgeBotImpl extends PerforceStatefulBot {
 							shelfCl: pending.newCl
 						});
 				}
+				return new EdgeIntegrationDetails('shelved', pending.newCl)
+			}
+			else if (pending.action.flags.has('#filter_blocked#')) {
+
+				const blockedMessage = [...pending.action.flags].filter(flag => flag.startsWith('#filter_reason_')).map(flag => flag.slice('#filter_reason_'.length))?.[0]
+										|| "Blocked by filter" 
+
+				// still notify as a 'failure' to trigger normal blockage mechanism
+				failure = { kind: 'Blocked', description: blockedMessage, details: blockedMessage }
 			}
 			else {
 				// no conflicts, try to submit
@@ -1163,7 +1211,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		return status as EdgeStatusFields
 	}
 
-	public forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock?: boolean) {
+	public forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock?: boolean, isSkip?: boolean) {
 		const prevValue = this._forceSetLastCl_NoReset(value)
 
 		if (unblock) {
@@ -1171,8 +1219,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 
 		// trigger events
-		this.sourceNode.onForcedLastCl(this.displayName, this.targetBranch.upperName, value, prevValue, culprit, reason)
-		
+		this.sourceNode.onForcedLastCl(this.displayName, this.targetBranch.upperName, value, prevValue, culprit, reason, isSkip)
+
 		return prevValue
 	}
 

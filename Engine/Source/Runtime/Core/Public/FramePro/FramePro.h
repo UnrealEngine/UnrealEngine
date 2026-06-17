@@ -1192,7 +1192,7 @@ namespace FramePro
 	#include <tchar.h>
 	#define FRAMEPRO_TCHAR _TCHAR
 	
-	#define MULTI_STATEMENT(s) do { s } while(true,false)
+	#define MULTI_STATEMENT(s) do { s } while(false)
 	
 	#if !defined(__clang__)
 		#define FRAMEPRO_FUNCTION_DEFINE_IS_STRING_LITERAL 1
@@ -1234,7 +1234,7 @@ namespace FramePro
 	#include <tchar.h>
 	#define FRAMEPRO_TCHAR _TCHAR
 	
-	#define MULTI_STATEMENT(s) do { s } while(true,false)
+	#define MULTI_STATEMENT(s) do { s } while(false)
 
 	#if !defined(__clang__)
 		#define FRAMEPRO_FUNCTION_DEFINE_IS_STRING_LITERAL 1
@@ -1782,7 +1782,7 @@ namespace FramePro
 	public:
 		virtual void* Alloc(size_t size) = 0;
 		virtual void Free(void* p) = 0;
-		virtual ~Allocator() {}
+		virtual ~Allocator() = default;
 	};
 
 	//------------------------------------------------------------------------

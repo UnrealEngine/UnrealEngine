@@ -9,7 +9,7 @@
 /*
  * Pick from a list of values based on an integer index
  */
-USTRUCT(meta=(DisplayName = "Select", Category = "Execution", Keywords = "Switch,Case", NodeColor = "0,1,0,1"))
+USTRUCT(meta=(DisplayName = "Select", Category = "Execution", Keywords = "Switch,Case", NodeColor = "0,1,0,1", Pure))
 struct FRigVMDispatch_SelectInt32 : public FRigVMDispatch_CoreBase
 {
 	GENERATED_BODY()
@@ -27,6 +27,7 @@ public:
 #if WITH_EDITOR
 	RIGVM_API virtual FString GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const override;
 	RIGVM_API virtual FString GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+	RIGVM_API virtual FText GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
 #endif
 	virtual bool IsSingleton() const override { return true; } 
 

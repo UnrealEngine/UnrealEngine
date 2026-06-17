@@ -40,7 +40,7 @@ class FMarkHeightfieldPagesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static FIntVector GetGroupSize()
@@ -70,7 +70,7 @@ class FBuildHeightfieldComposeTilesIndirectArgBufferCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -98,7 +98,7 @@ class FBuildHeightfieldComposeTilesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static FIntVector GetGroupSize()
@@ -152,7 +152,7 @@ class FComposeHeightfieldsIntoPagesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static FIntVector GetGroupSize()
@@ -202,7 +202,7 @@ class FCompositeHeightfieldsIntoObjectGridPagesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileDistanceFieldShaders(Parameters.Platform);
+		return ShouldCompileDistanceFieldAOShaders(Parameters.Platform);
 	}
 
 	static FIntVector GetGroupSize()

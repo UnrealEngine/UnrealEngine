@@ -19,7 +19,7 @@ public:
 	virtual ~UPCapDataTable() override;
 
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnDatatableModified);
-	UPROPERTY(BlueprintAssignable, Category="Performance Capture|Database")
+	UPROPERTY(BlueprintAssignable, Transient, Category="Performance Capture|Database")
 	FOnDatatableModified OnDatatableModified;
 
 	/** Emit a callback each time the datatable is modified*/
@@ -59,4 +59,17 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Performance Capture|Database")
 	bool InsertTableRow(FName SelectedRow, FName NewRow, bool bAbove);
+
+	/**
+	 * Update an existing row in-place (preserving row order), or add it if it does not exist.
+	 * Unlike AddDataTableRow, this does not remove and re-insert the row, so order is preserved.
+	 * Only compatiable with the natively declared PCapDataTable structs.
+	 * @param RowName The name of the row to update or add.
+	 * @param RowData The struct data to write into the row.
+	 * @return true if the operation succeeded (row was updated or created); false if there was an error.
+	 */
+	UFUNCTION(BlueprintCallable, CustomThunk, Category="Performance Capture|Database",
+		meta=(AutoCreateRefTerm="RowName", CustomStructureParam="RowData"))
+	bool UpdateTableRow(const FName& RowName, const FTableRowBase& RowData);
+	DECLARE_FUNCTION(execUpdateTableRow);
 };

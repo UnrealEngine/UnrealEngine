@@ -23,7 +23,7 @@ class FRewindDebuggerTrajectory : public IRewindDebuggerExtension
 public:
 	
 	FRewindDebuggerTrajectory();
-	virtual ~FRewindDebuggerTrajectory() {};
+	virtual ~FRewindDebuggerTrajectory();
 
 	void Initialize();
 	void Shutdown();
@@ -31,8 +31,8 @@ public:
 
 	/** Begin IRewindDebuggerExtension implementation */
 	virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger) override;
-	virtual void RecordingStarted(IRewindDebugger* RewindDebugger) override;
-	virtual void RecordingStopped(IRewindDebugger* RewindDebugger) override;
+	virtual void AnalysisSessionOpened(IRewindDebugger* RewindDebugger) override;
+	virtual void AnalysisSessionClosed(IRewindDebugger* RewindDebugger) override;
 	virtual void Clear(IRewindDebugger* RewindDebugger) override;
 	virtual FString GetName() { return TEXT("RewindDebuggerTrajectory"); }
 	/* End IRewindDebuggerExtension implementation */
@@ -48,6 +48,7 @@ private:
 	void MakeToggleDebugDrawMenu(UToolMenu* InMenu);
 	
 	// Debug Draw
+	
 	void EnsureDebugDrawDelegateExists();
 	void DebugDraw(UCanvas* InCanvas, APlayerController* InController);
 
@@ -89,7 +90,7 @@ private:
 	
 	TArray<FColor> DebugDrawColors;
 	FDelegateHandle DebugDrawDelegateHandle;
-	UWorld* WorldToVisualize = nullptr;
+	TWeakObjectPtr<UWorld> WorldToVisualize;
 	TSharedPtr<SWindow> BakeOutWindow;
 	
 	void ShowBakeOutTrajectoryWindow();
@@ -99,6 +100,7 @@ private:
 	static void BuildTrajectories(const IGameplayProvider* InGameplayProvider, const IAnimationProvider* InAnimationProvider, double InTraceStartTime, double InTraceEndTime, const TArray<FObjectInfo>& InObjectInfos, TArray<FGameplayTrajectory>& OutTrajectories);
 	static void UpdateDebugInfos(const IGameplayProvider* InGameplayProvider, const TArray<FObjectInfo>& InObjectInfos, TArray<FExtensionState::FDebugInfo>& InOutDebugInfos);
 	static FName GetFullNameForDebugInfoOwner(const IGameplayProvider* InGameplayProvider, uint64 InOwnerObjectId);
-
+	static FText GetDebugInfoOwnerWorldPostFix(const FWorldInfo& InWorldInfo);
+	
 	friend class SExportTrajectoriesWindow;
 };

@@ -240,7 +240,7 @@ namespace Metasound
 			void Set(const DataReferenceType& InDataReference)
 			{
 				PRAGMA_DISABLE_INTERNAL_WARNINGS
-				check(Metasound::IsCastable(Vertex.DataTypeName, InDataReference.GetDataTypeName()));
+				check(Metasound::IsCastable(InDataReference.GetDataTypeName(), Vertex.DataTypeName));
 				PRAGMA_ENABLE_INTERNAL_WARNINGS
 				
 				Data.Emplace(InDataReference);
@@ -382,7 +382,8 @@ namespace Metasound
 			void Set(const DataReferenceType& InDataReference)
 			{
 				PRAGMA_DISABLE_INTERNAL_WARNINGS
-				check(Metasound::IsCastable( Vertex.DataTypeName, InDataReference.GetDataTypeName()));
+				checkf(Metasound::IsCastable(InDataReference.GetDataTypeName(), Vertex.DataTypeName),
+					TEXT("Ref=%s, Vertex=%s"), *InDataReference.GetDataTypeName().ToString(), *Vertex.DataTypeName.ToString());
 				PRAGMA_ENABLE_INTERNAL_WARNINGS				
 				Data.Emplace(InDataReference);
 				CheckAccessTypeCompatibility(Vertex, *Data);
@@ -480,23 +481,6 @@ namespace Metasound
 			}
 		};
 	}
-
-	/** Convenience for using a TSortedMap with FVertexName Key type.
-	 *
-	 * This template makes it convenient to create a TSortedMap with an FVertexName 
-	 * while also avoiding compilation errors incurred from using the FName default
-	 * "less than" operator in the TSortedMap implementation. 
-	 *
-	 * - FVertexName is an alias to FName. 
-	 * - TSortedMap<FName, ValueType> fails to compile since the "less than" operator
-	 *   specific implementation needs to be chosen (FastLess vs LexicalLess)
-	 * - Due to the template argument order of TSortedMap this also forces you to
-	 *   choose the allocator. 
-	 * - This is all a bit of an annoyance to do every time we use a TSortedMap 
-	 *   with an FVertexName as the key.
-	 */
-	template<typename ValueType>
-	using TSortedVertexNameMap = TSortedMap<FVertexName, ValueType, FDefaultAllocator, FNameFastLess>;
 
 	/** MetaSound Binding 
 	 *
@@ -848,7 +832,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Failed find vertex with name '%s'. Cannot check for existing bound data."), *InVertexName.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Failed find vertex with name '%ls'. Cannot check for existing bound data.", *InVertexName.ToString());
 			}
 
 			return TDataReadReferenceLiteralFactory<DataType>::CreateExplicitArgs(InSettings, FLiteral::CreateInvalid());
@@ -868,7 +852,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Failed find vertex with name '%s'. Cannot check for existing bound data."), *InVertexName.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Failed find vertex with name '%ls'. Cannot check for existing bound data.", *InVertexName.ToString());
 			}
 
 			return TDataReadReference<DataType>::CreateNew(Forward<ConstructorArgTypes>(ConstructorArgs)...);
@@ -896,7 +880,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Failed find vertex with name '%s'. Cannot check for existing bound data."), *InVertexName.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Failed find vertex with name '%ls'. Cannot check for existing bound data.", *InVertexName.ToString());
 			}
 
 			return TDataWriteReferenceLiteralFactory<DataType>::CreateExplicitArgs(InSettings, FLiteral::CreateInvalid());
@@ -916,7 +900,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Failed find vertex with name '%s'. Cannot check for existing bound data."), *InVertexName.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Failed find vertex with name '%ls'. Cannot check for existing bound data.", *InVertexName.ToString());
 			}
 
 			return TDataWriteReference<DataType>::CreateNew(Forward<ConstructorArgTypes>(ConstructorArgs)...);
@@ -1336,7 +1320,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Failed find vertex with name '%s'. Cannot check for existing bound data."), *InVertexName.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Failed find vertex with name '%ls'. Cannot check for existing bound data.", *InVertexName.ToString());
 			}
 
 			return TDataReadReference<DataType>::CreateNew(Forward<ConstructorArgTypes>(ConstructorArgs)...);
@@ -1364,7 +1348,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Failed find vertex with name '%s'. Cannot check for existing bound data."), *InVertexName.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Failed find vertex with name '%ls'. Cannot check for existing bound data.", *InVertexName.ToString());
 			}
 
 			return TDataWriteReference<DataType>::CreateNew(Forward<ConstructorArgTypes>(ConstructorArgs)...);

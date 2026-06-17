@@ -8,6 +8,8 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
+	using static EpicGames.UHT.Exporters.CodeGen.UhtExpressionFactory;
+
 	/// <summary>
 	/// FSoftObjectProperty
 	/// </summary>
@@ -38,10 +40,28 @@ namespace EpicGames.UHT.Types
 		/// <param name="cppForm">Form of the object property</param>
 		/// <param name="referencedClass">UCLASS being referenced</param>
 		protected UhtSoftObjectProperty(UhtPropertySettings propertySettings, UhtObjectCppForm cppForm, UhtClass referencedClass)
-			: base(propertySettings, cppForm, referencedClass)
+			: base(new UhtNoValidateConstruct { }, propertySettings, cppForm, referencedClass)
 		{
 			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef | UhtPropertyCaps.RequiresNullConstructorArg | UhtPropertyCaps.CanExposeOnSpawn |
 				UhtPropertyCaps.CanHaveConfig | UhtPropertyCaps.IsParameterSupportedByBlueprint | UhtPropertyCaps.IsMemberSupportedByBlueprint;
+		}
+
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtSoftObjectProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
 		}
 
 		/// <inheritdoc/>
@@ -64,27 +84,15 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FSoftObjectPropertyParams");
+			return AppendParamsDefRef(builder, context, Class, Exporters.CodeGen.UhtSingletonType.Unregistered);
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
+		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FSoftObjectPropertyParams", "UECodeGen_Private::EPropertyGenFlags::SoftObject");
-			AppendMemberDefRef(builder, context, Class, Exporters.CodeGen.UhtSingletonType.Unregistered);
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
-		{
-			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			AppendMemberDefRef(builder, context, Class, Exporters.CodeGen.UhtSingletonType.ConstInit);
-			AppendConstInitMemberDefEnd(builder, context);
-			return builder;
+			return builder.Append($"{ConstInitSingletonRef(context, Class, true)}, ");
 		}
 
 		/// <inheritdoc/>
@@ -101,7 +109,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TSoftObjectPtr")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? SoftObjectPtrProperty(UhtPropertyResolveArgs args)
+		private static UhtSoftObjectProperty? SoftObjectPtrProperty(UhtPropertyResolveArgs args)
 		{
 			UhtClass? propertyClass = args.ParseTemplateObject(UhtTemplateObjectMode.Normal);
 			if (propertyClass == null)

@@ -409,10 +409,10 @@ void FModelingToolsEditorModeStyle::Initialize()
 
 		// override red-button style
 		const FButtonStyle SelectionToolbarRedButton = FButtonStyle(SelectionToolbarStyle.ButtonStyle)
-			.SetNormal(FSlateRoundedBoxBrush(FStyleColors::AccentRed, 12.f, FLinearColor(0, 0, 0, .8), 1.0))
-			.SetPressed(FSlateRoundedBoxBrush(FStyleColors::AccentRed, 12.f, FLinearColor(0, 0, 0, .8), 1.0))
-			.SetHovered(FSlateRoundedBoxBrush(FStyleColors::AccentRed, 12.f, FLinearColor(0, 0, 0, .8), 1.0))
-			.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::SelectInactive, 12.f, FLinearColor(0, 0, 0, .8), 1.0))
+			.SetNormal(FSlateRoundedBoxBrush(FStyleColors::AccentRed, 12.f, FLinearColor(0, 0, 0, .8f), 1.0))
+			.SetPressed(FSlateRoundedBoxBrush(FStyleColors::AccentRed, 12.f, FLinearColor(0, 0, 0, .8f), 1.0))
+			.SetHovered(FSlateRoundedBoxBrush(FStyleColors::AccentRed, 12.f, FLinearColor(0, 0, 0, .8f), 1.0))
+			.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::SelectInactive, 12.f, FLinearColor(0, 0, 0, .8f), 1.0))
 			.SetNormalForeground(FSlateColor::UseForeground())
 			.SetPressedForeground(FSlateColor::UseForeground())
 			.SetHoveredForeground(FSlateColor::UseForeground());
@@ -421,10 +421,10 @@ void FModelingToolsEditorModeStyle::Initialize()
 
 		// override green-button style
 		const FButtonStyle SelectionToolbarGreenButton = FButtonStyle(SelectionToolbarStyle.ButtonStyle)
-			.SetNormal(FSlateRoundedBoxBrush(FStyleColors::AccentGreen, 12.f, FLinearColor(0, 0, 0, .8), 1.0))
-			.SetPressed(FSlateRoundedBoxBrush(FStyleColors::AccentGreen, 12.f, FLinearColor(0, 0, 0, .8), 1.0))
-			.SetHovered(FSlateRoundedBoxBrush(FStyleColors::AccentGreen, 12.f, FLinearColor(0, 0, 0, .8), 1.0))
-			.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::SelectInactive, 12.f, FLinearColor(0, 0, 0, .8), 1.0))
+			.SetNormal(FSlateRoundedBoxBrush(FStyleColors::AccentGreen, 12.f, FLinearColor(0, 0, 0, .8f), 1.0))
+			.SetPressed(FSlateRoundedBoxBrush(FStyleColors::AccentGreen, 12.f, FLinearColor(0, 0, 0, .8f), 1.0))
+			.SetHovered(FSlateRoundedBoxBrush(FStyleColors::AccentGreen, 12.f, FLinearColor(0, 0, 0, .8f), 1.0))
+			.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::SelectInactive, 12.f, FLinearColor(0, 0, 0, .8f), 1.0))
 			.SetNormalForeground(FSlateColor::UseForeground())
 			.SetPressedForeground(FSlateColor::UseForeground())
 			.SetHoveredForeground(FSlateColor::UseForeground());
@@ -481,6 +481,9 @@ void FModelingToolsEditorModeStyle::Initialize()
 		//
 		// Icons for selection buttons in PolyEd and TriEd
 		//
+
+		StyleSet->Set("PolyEd.SelectByMarquee", new FSlateVectorImageBrush(StyleSet->RootToCoreContentDir(TEXT("../Editor/Slate/Starship/Common/MarqueeSelectOccluded_16")), Icon20x20));
+		StyleSet->Set("PolyEd.SelectByLasso", new FSlateImageBrush(StyleSet->RootToCoreContentDir(TEXT("../Editor/Slate/Icons/GeneralTools/Lasso_40x.png")), Icon20x20));
 
 		StyleSet->Set("PolyEd.SelectCorners", new IMAGE_BRUSH_SVG("Icons/SelectionVertices", Icon20x20));
 		StyleSet->Set("PolyEd.SelectEdges", new IMAGE_BRUSH_SVG("Icons/SelectionBorderEdges", Icon20x20));

@@ -102,7 +102,7 @@ struct FAIESelectionSetItem
 
 	bool ContainsItem(const FString& Name) const;
 	FAIESelectionSetItemName* GetItem(const FString& Name);
-	bool RemoveItem(const FString& Name);
+	bool RemoveItem(const FString& Name, const FString& ActorLabel);
 
 	bool IsMultiAsset() const;
 	bool ContainsOwnerActor(const FString& ActorLabel) const;
@@ -247,6 +247,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Set")
 	bool DeleteSetItem(const FGuid& InGuid);
 	bool DeleteSetItem(const FGuid& InGuid, TSharedPtr<ISequencer>& InSequencer);
+
+	/* Delete all selection sets*/
+	UFUNCTION(BlueprintCallable, Category = "Set")
+	bool DeleteAllSetItems();
+	bool DeleteAllSetItems(TSharedPtr<ISequencer>& InSequencer);
 
 	/* Get selection set color*/
 	UFUNCTION(BlueprintPure, Category = "Set")

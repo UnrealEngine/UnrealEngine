@@ -59,12 +59,12 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			{
 				if (Axe < 0)
 				{
-					UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Unsqueeze: Does not support negative axes"));
+					UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Unsqueeze: Does not support negative axes");
 					return false;
 				}
 				if (Axe >= InputTensorDescs[0].GetShape().Rank() + Axes.Num())
 				{
-					UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Unsqueeze: Does not support axes greater than the number of dimensions of the resulting tensor shape"));
+					UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Unsqueeze: Does not support axes greater than the number of dimensions of the resulting tensor shape");
 					return false;
 				}
 			}
@@ -85,7 +85,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			const FTensorRDG& Output = *OutputTensors[0];
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorUnsqueeze, "NNE.Operator.Hlsl.Unsqueeze");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorUnsqueeze);
 
 			AddCopyBufferPass(GraphBuilder, Output.GetBuffer(), Data.GetBuffer());
 		}

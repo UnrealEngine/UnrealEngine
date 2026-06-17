@@ -3,28 +3,28 @@
 // *INDENT-OFF*
 #ifdef TRIO_WINDOWS_FILE_MAPPING_AVAILABLE
 
-#include "trio/streams/MemoryMappedFileStreamWindows.h"
+    #include "trio/streams/MemoryMappedFileStreamWindows.h"
 
-#include "trio/utils/NativeString.h"
-#include "trio/utils/ScopedEnumEx.h"
+    #include "trio/utils/NativeString.h"
+    #include "trio/utils/ScopedEnumEx.h"
 
-#include <pma/PolyAllocator.h>
+    #include <pma/PolyAllocator.h>
 
-#ifdef _MSC_VER
-    #pragma warning(push)
-    #pragma warning(disable : 4365 4987)
-#endif
-#include <algorithm>
-#include <cassert>
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
-#include <ios>
-#include <limits>
-#include <type_traits>
-#ifdef _MSC_VER
-    #pragma warning(pop)
-#endif
+    #ifdef _MSC_VER
+        #pragma warning(push)
+        #pragma warning(disable : 4365 4987)
+    #endif
+    #include <algorithm>
+    #include <cassert>
+    #include <cstddef>
+    #include <cstdint>
+    #include <cstring>
+    #include <ios>
+    #include <limits>
+    #include <type_traits>
+    #ifdef _MSC_VER
+        #pragma warning(pop)
+    #endif
 
 namespace trio {
 
@@ -56,7 +56,9 @@ inline std::uint64_t alignOffsetWindows(std::uint64_t offset) {
 
 class MemoryReaderWindows : public Readable {
 public:
-    explicit MemoryReaderWindows(const char* source_) : source{source_} {}
+    explicit MemoryReaderWindows(const char* source_) :
+        source{source_} {
+    }
 
     std::size_t read(char* destination, std::size_t size) override {
         CopyMemory(destination, source, size);
@@ -76,7 +78,9 @@ private:
 
 class MemoryWriterWindows : public Writable {
 public:
-    explicit MemoryWriterWindows(char* destination_) : destination{destination_} {}
+    explicit MemoryWriterWindows(char* destination_) :
+        destination{destination_} {
+    }
 
     std::size_t write(const char* source, std::size_t size) override {
         CopyMemory(destination, source, size);
@@ -402,7 +406,8 @@ void MemoryMappedFileStreamWindows::mapFile(std::uint64_t offset, std::uint64_t 
     alignedOffset.QuadPart = static_cast<decltype(alignedOffset.QuadPart)>(alignOffsetWindows(offset));
 
     // Make sure size does not exceed system limits
-    std::size_t safeSize = static_cast<std::size_t>(std::min(static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()), size));
+    std::size_t safeSize =
+        static_cast<std::size_t>(std::min(static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()), size));
     // Increase to-be-mapped size by the difference caused by alignment
     safeSize = std::max(static_cast<std::size_t>(safeSize + (offset - alignedOffset.QuadPart)), safeSize);
 
@@ -415,8 +420,7 @@ void MemoryMappedFileStreamWindows::mapFile(std::uint64_t offset, std::uint64_t 
             break;
         }
         nextSize = safeSize / 2ul;
-    }
-    while (nextSize > minViewSizeWindows);
+    } while (nextSize > minViewSizeWindows);
 
     if (data != nullptr) {
         viewOffset = alignedOffset.QuadPart;

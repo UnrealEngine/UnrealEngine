@@ -64,7 +64,7 @@ EDisplayClusterCommResult FDisplayClusterClusterEventsJsonClient::EmitClusterEve
 	TSharedPtr<FDisplayClusterPacketJson> Request = UE::nDisplay::DisplayClusterNetworkDataConversion::JsonEventToJsonPacket(Event);
 	if (!Request)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Couldn't convert json cluster event data to net packet"));
+		UE_LOGF(LogDisplayClusterNetwork, Error, "Couldn't convert json cluster event data to net packet");
 		return EDisplayClusterCommResult::WrongRequestData;
 	}
 
@@ -78,7 +78,7 @@ EDisplayClusterCommResult FDisplayClusterClusterEventsJsonClient::EmitClusterEve
 
 	if (!bResult)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Couldn't send json cluster event"));
+		UE_LOGF(LogDisplayClusterNetwork, Error, "Couldn't send json cluster event");
 		return EDisplayClusterCommResult::NetworkError;
 	}
 

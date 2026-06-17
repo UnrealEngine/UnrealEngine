@@ -25,7 +25,7 @@ class UFieldSystemMetaData : public UActorComponent
 	GENERATED_BODY()
 
 public:
-	virtual ~UFieldSystemMetaData() {}
+	virtual ~UFieldSystemMetaData() = default;
 	virtual FFieldSystemMetaData::EMetaType Type() const { return FFieldSystemMetaData::EMetaType::ECommandData_None; }
 	virtual FFieldSystemMetaData* NewMetaData() const { return nullptr; }
 };
@@ -39,7 +39,7 @@ class UFieldSystemMetaDataIteration : public UFieldSystemMetaData
 	GENERATED_BODY()
 
 public:
-	virtual ~UFieldSystemMetaDataIteration() {}
+	virtual ~UFieldSystemMetaDataIteration() = default;
 	virtual FFieldSystemMetaData::EMetaType Type() const override { return  FFieldSystemMetaData::EMetaType::ECommandData_Iteration; }
 
 	FIELDSYSTEMENGINE_API virtual FFieldSystemMetaData* NewMetaData() const override;
@@ -65,7 +65,7 @@ class UFieldSystemMetaDataProcessingResolution : public UFieldSystemMetaData
 	GENERATED_BODY()
 
 public:
-	virtual ~UFieldSystemMetaDataProcessingResolution() {}
+	virtual ~UFieldSystemMetaDataProcessingResolution() = default;
 	virtual FFieldSystemMetaData::EMetaType Type() const override { return  FFieldSystemMetaData::EMetaType::ECommandData_ProcessingResolution; }
 	FIELDSYSTEMENGINE_API virtual FFieldSystemMetaData* NewMetaData() const override;
 
@@ -90,7 +90,7 @@ class UFieldSystemMetaDataFilter : public UFieldSystemMetaData
 	GENERATED_BODY()
 
 public:
-	virtual ~UFieldSystemMetaDataFilter() {}
+	virtual ~UFieldSystemMetaDataFilter() = default;
 	virtual FFieldSystemMetaData::EMetaType Type() const override { return  FFieldSystemMetaData::EMetaType::ECommandData_Filter; }
 	FIELDSYSTEMENGINE_API virtual FFieldSystemMetaData* NewMetaData() const override;
 
@@ -127,7 +127,7 @@ class UFieldNodeBase : public UActorComponent
 	GENERATED_BODY()
 
 public:
-	virtual ~UFieldNodeBase() {}
+	virtual ~UFieldNodeBase() = default;
 	virtual FFieldNodeBase::EFieldType Type() const { return FFieldNodeBase::EFieldType::EField_None; }
 	virtual bool ResultsExpector() const { return false; }
 	virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const { return nullptr; }
@@ -143,7 +143,7 @@ class UFieldNodeInt : public UFieldNodeBase
 	GENERATED_BODY()
 
 public:
-	virtual ~UFieldNodeInt() {}
+	virtual ~UFieldNodeInt() = default;
 	virtual FFieldNodeBase::EFieldType Type() const override { return  FFieldNodeBase::EFieldType::EField_Int32; }
 };
 
@@ -156,7 +156,7 @@ class UFieldNodeFloat : public UFieldNodeBase
 	GENERATED_BODY()
 
 public:
-	virtual ~UFieldNodeFloat() {}
+	virtual ~UFieldNodeFloat() = default;
 	virtual FFieldNodeBase::EFieldType Type() const override { return  FFieldNodeBase::EFieldType::EField_Float; }
 };
 
@@ -168,7 +168,7 @@ class UFieldNodeVector : public UFieldNodeBase
 {
 	GENERATED_BODY()
 public:
-	virtual ~UFieldNodeVector() {}
+	virtual ~UFieldNodeVector() = default;
 	virtual FFieldNodeBase::EFieldType Type() const override { return  FFieldNodeBase::EFieldType::EField_FVector; }
 };
 
@@ -187,7 +187,7 @@ public:
 		, Magnitude(0)
 	{}
 
-	virtual ~UUniformInteger() {}
+	virtual ~UUniformInteger() = default;
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
 
@@ -221,7 +221,7 @@ public:
 		, ExteriorValue(0)
 		, SetMaskCondition(ESetMaskConditionType::Field_Set_Always)
 	{}
-	virtual ~URadialIntMask() {}
+	virtual ~URadialIntMask() = default;
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
 
@@ -279,7 +279,7 @@ public:
 		, Magnitude(1.0)
 	{}
 
-	virtual ~UUniformScalar() {}
+	virtual ~UUniformScalar() = default;
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
 
@@ -315,7 +315,7 @@ public:
 		, Falloff(EFieldFalloffType::Field_Falloff_Linear)
 	{}
 
-	virtual ~UWaveScalar() {}
+	virtual ~UWaveScalar() = default;
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
 
@@ -384,7 +384,7 @@ public:
 		, Falloff(EFieldFalloffType::Field_Falloff_Linear)
 	{}
 
-	virtual ~URadialFalloff() {}
+	virtual ~URadialFalloff() = default;
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
 
@@ -458,7 +458,7 @@ public:
 		, Falloff(EFieldFalloffType::Field_Falloff_Linear)
 	{}
 
-	virtual ~UPlaneFalloff() {}
+	virtual ~UPlaneFalloff() = default;
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
 
@@ -536,7 +536,7 @@ public:
 		, Falloff(EFieldFalloffType::Field_Falloff_Linear)
 	{}
 
-	virtual ~UBoxFalloff() {}
+	virtual ~UBoxFalloff() = default;
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
 
@@ -600,7 +600,7 @@ public:
 		, Transform()
 	{}
 
-	virtual ~UNoiseField() {}
+	virtual ~UNoiseField() = default;
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
 
@@ -643,7 +643,7 @@ public:
 		, Direction(FVector(0, 0, 0))
 	{}
 
-	virtual ~UUniformVector() {}
+	virtual ~UUniformVector() = default;
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
 
@@ -681,7 +681,7 @@ public:
 		, Position(FVector(0, 0, 0))
 	{}
 
-	virtual ~URadialVector() {}
+	virtual ~URadialVector() = default;
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
 
@@ -704,6 +704,58 @@ public:
 };
 
 /**
+* RotatedRadialVector
+*/
+UCLASS(ClassGroup = "Field", meta = (BlueprintSpawnableComponent, ToolTip = "Set a radial vector value rotated around an axis. The direction is the normalized vector from the field position to the sample, rotated by Angle degrees around Axis. The output is equal to magnitude * rotated direction"), ShowCategories = ("Field"), MinimalAPI)
+class URotatedRadialVector : public UFieldNodeVector
+{
+	GENERATED_BODY()
+public:
+
+	URotatedRadialVector()
+		: Super()
+		, Magnitude(1.0)
+		, Position(FVector(0, 0, 0))
+		, Angle(0.0f)
+		, Axis(FVector(0, 0, 1))
+	{}
+
+	virtual ~URotatedRadialVector() = default;
+
+	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
+
+	/**
+	 * Set a rotated radial vector value. The direction is the normalized vector from the field position to the sample, then rotated by Angle degrees around Axis.
+	 * @param    Magnitude Magnitude of the radial vector field
+	 * @param    Position Center position of the radial vector field
+	 * @param    Angle Rotation angle in degrees
+	 * @param    Axis Axis to rotate around
+	 */
+	UFUNCTION(BlueprintPure, Category = "Field", meta = (Magnitude = "1.0", Angle = "0.0"))
+	FIELDSYSTEMENGINE_API URotatedRadialVector* SetRotatedRadialVector(
+		UPARAM(DisplayName = "Field Magnitude") float Magnitude,
+		UPARAM(DisplayName = "Center Position") FVector Position,
+		UPARAM(DisplayName = "Rotation Angle") float Angle,
+		UPARAM(DisplayName = "Rotation Axis") FVector Axis);
+
+	/** Magnitude of the radial vector field */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Field", DisplayName = "Field Magnitude")
+	float Magnitude;
+
+	/** Center position of the radial vector field */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Field", DisplayName = "Center Position")
+	FVector Position;
+
+	/** Rotation angle in degrees applied to the radial direction */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Field", DisplayName = "Rotation Angle")
+	float Angle;
+
+	/** Axis around which the radial direction is rotated */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Field", DisplayName = "Rotation Axis")
+	FVector Axis;
+};
+
+/**
 * URandomVector
 */
 UCLASS(ClassGroup = "Field", meta = (BlueprintSpawnableComponent, ToolTip = "Set a random vector value independently of the sample position. The output is equal to magnitude * random direction "), ShowCategories = ("Field"), MinimalAPI)
@@ -717,7 +769,7 @@ public:
 		, Magnitude(1.0)
 	{}
 
-	virtual ~URandomVector() {}
+	virtual ~URandomVector() = default;
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
 
@@ -751,7 +803,7 @@ public:
 		, Operation(EFieldOperationType::Field_Multiply)
 	{}
 
-	virtual ~UOperatorField() {}
+	virtual ~UOperatorField() = default;
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase::EFieldType Type() const;
 	virtual bool ResultsExpector() const override { return true; }
@@ -802,7 +854,7 @@ public:
 		, FloatField(nullptr)
 	{}
 
-	virtual ~UToIntegerField() {}
+	virtual ~UToIntegerField() = default;
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
 
@@ -832,7 +884,7 @@ public:
 		, IntField(nullptr)
 	{}
 
-	virtual ~UToFloatField() {}
+	virtual ~UToFloatField() = default;
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
 
@@ -864,7 +916,7 @@ public:
 		, Operation(EFieldCullingOperationType::Field_Culling_Inside)
 	{}
 
-	virtual ~UCullingField() {}
+	virtual ~UCullingField() = default;
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
 
@@ -907,7 +959,7 @@ public:
 	UReturnResultsTerminal() : Super()
 	{}
 
-	virtual ~UReturnResultsTerminal() {}
+	virtual ~UReturnResultsTerminal() = default;
 
 	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
 	virtual FFieldNodeBase::EFieldType Type() const override { return  FFieldNodeBase::EFieldType::EField_Results; }
@@ -932,7 +984,7 @@ struct FFieldObjectCommands
 		, MetaDatas()
 	{}
 
-	~FFieldObjectCommands() {}
+	~FFieldObjectCommands() = default;
 
 	/** Add a command to the container */
 	void AddFieldCommand(const FName& TargetName, UFieldNodeBase* RootNode, UFieldSystemMetaData* MetaData)

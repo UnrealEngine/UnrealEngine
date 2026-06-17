@@ -193,9 +193,6 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 	half4 TangentToWorld2 = GetTangentToWorld2(Interpolants);
 	Result.UnMirrored = TangentToWorld2.w;
 
-	// Required for previewing materials that use ParticleColor
-	Result.Particle.Color = half4(1,1,1,1);
-
 	Result.TangentToWorld = AssembleTangentToWorld( TangentToWorld0, TangentToWorld2 );
 #if USE_WORLDVERTEXNORMAL_CENTER_INTERPOLATION
 	Result.WorldVertexNormal_Center = Interpolants.TangentToWorld2_Center.xyz;
@@ -445,7 +442,7 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 
 	GetRootUVsAtlasUVs(Input, Interpolants.HairPrimitiveUV, Interpolants.HairPrimitiveRootUV);
 
-	SetPrimitiveId(Interpolants, Intermediates.SceneData.PrimitiveId);
+	SetSceneData(Interpolants, Intermediates.SceneData);
 
 #if NUM_TEX_COORD_INTERPOLATORS && NUM_MATERIAL_TEXCOORDS_VERTEX
 	float2 TexCoords[NUM_MATERIAL_TEXCOORDS_VERTEX];
@@ -548,7 +545,7 @@ FVertexFactoryRayTracingInterpolants VertexFactoryInterpolate(FVertexFactoryRayT
 	FVertexFactoryRayTracingInterpolants O = (FVertexFactoryRayTracingInterpolants)0;
 
 #if VF_USE_PRIMITIVE_SCENE_DATA
-	O.InterpolantsVSToPS.PrimitiveId = a.InterpolantsVSToPS.PrimitiveId;
+	O.InterpolantsVSToPS.InstanceId = a.InterpolantsVSToPS.InstanceId;
 #if NEEDS_LIGHTMAP_COORDINATE
 	O.InterpolantsVSToPS.LightmapDataIndex = a.InterpolantsVSToPS.LightmapDataIndex;
 #endif

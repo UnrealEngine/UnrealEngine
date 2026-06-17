@@ -67,7 +67,7 @@ public:
 	* @returns True if matching is successful, False otherwise.
 	*/
 	UE_API bool GetFeatures(int64 InFrame, 
-							TArray<FVector2D>& OutPoints3d,
+							TArray<FVector>& OutPoints3d,
 							TArray<TArray<FVector2D>>& OutCameraPoints,
 							TArray<TArray<FVector2D>>& OutPoints3dReprojected);
 

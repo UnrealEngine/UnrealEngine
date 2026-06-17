@@ -12,6 +12,13 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogBackgroundHttpRequest, Log, All)
 
+enum class EBackgroundHttpRequestCompletionResult
+{
+	Success,
+	GenericError, 
+	OutOfDiskSpaceError,
+};
+
 /**
  * Contains implementation of some common functions that don't have to vary between implementation
  */
@@ -20,7 +27,7 @@ class FBackgroundHttpRequestImpl
 {
 public:
 	BACKGROUNDHTTP_API FBackgroundHttpRequestImpl();
-	virtual ~FBackgroundHttpRequestImpl() {}
+	virtual ~FBackgroundHttpRequestImpl() = default;
 
 	//This should be called from the platform level when a BG download finishes.
 	BACKGROUNDHTTP_API virtual void OnBackgroundDownloadComplete();
@@ -28,6 +35,7 @@ public:
 	// IBackgroundHttpRequest
 	BACKGROUNDHTTP_API virtual bool ProcessRequest() override;
 	BACKGROUNDHTTP_API virtual void CancelRequest() override;
+	BACKGROUNDHTTP_API virtual void RequeueRequest() override;
     BACKGROUNDHTTP_API virtual void PauseRequest() override;
     BACKGROUNDHTTP_API virtual void ResumeRequest() override;
     BACKGROUNDHTTP_API virtual void SetURLAsList(const TArray<FString>& URLs, int NumRetriesToAttempt) override;
@@ -47,8 +55,11 @@ public:
 	BACKGROUNDHTTP_API virtual bool HandleDelayedProcess() override;
 	BACKGROUNDHTTP_API virtual EBackgroundHTTPPriority GetRequestPriority() const override;
 	BACKGROUNDHTTP_API virtual void SetRequestPriority(EBackgroundHTTPPriority NewPriority) override;
+	BACKGROUNDHTTP_API virtual bool HasSeenOutOfDiskSpaceError() const override { return bHasSeenOutOfDiskSpaceError; }
 	
+	UE_DEPRECATED(5.8, "FBackgroundHttpRequestImpl::NotifyNotificationObjectOfComplete(bool) is deprecated, please use NotifyNotificationObjectOfComplete(EBackgroundHttpRequestCompletionResult) instead.")
 	BACKGROUNDHTTP_API virtual void NotifyNotificationObjectOfComplete(const bool bWasSuccess);
+	BACKGROUNDHTTP_API virtual void NotifyNotificationObjectOfComplete(EBackgroundHttpRequestCompletionResult Result);
 
 	UE_DEPRECATED(5.7, "FBackgroundHttpRequestImpl::NotifyRequestMetricsAvailable is deprecated, please use NotifyRequestMetricsExtendedAvailable instead.")
 	BACKGROUNDHTTP_API virtual void NotifyRequestMetricsAvailable(const int32 TotalBytesDownloaded, const float DownloadDuration);
@@ -67,6 +78,8 @@ protected:
 	int NumberOfTotalRetries;
 	EBackgroundHTTPPriority RequestPriority;
 	uint64 ExpectedResultSize;
+	
+	bool bHasSeenOutOfDiskSpaceError = false;
 	
 	using FDownloadMetricsInfo = FBackgroundHttpRequestMetricsExtended;
 	

@@ -226,7 +226,7 @@ namespace DeltaGenProcessorImpl
 		FString AOTexPath = PotentialTextures[0];
 		if (PotentialTextures.Num() > 1)
 		{
-			UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Found more than one candidate for an AO texture matching mesh name '%s', so texture '%s' will be used. Better matching between texture and mesh name would help."), *MeshName, *AOTexPath);
+			UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Found more than one candidate for an AO texture matching mesh name '%ls', so texture '%ls' will be used. Better matching between texture and mesh name would help.", *MeshName, *AOTexPath);
 		}
 
 		TSharedPtr<FDatasmithFBXSceneMaterial> ClonedMaterial = nullptr;

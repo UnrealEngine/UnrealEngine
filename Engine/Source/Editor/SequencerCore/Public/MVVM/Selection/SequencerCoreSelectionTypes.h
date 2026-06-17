@@ -50,8 +50,7 @@ protected:
 		, bSelectionChanged(false)
 	{}
 
-	virtual ~FSelectionBase()
-	{}
+	virtual ~FSelectionBase() = default;
 
 	/**
 	 * Retrieve the owner of this instance, assuming it has been added to one

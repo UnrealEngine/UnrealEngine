@@ -6,6 +6,7 @@
 
 #include "HAL/IConsoleManager.h"
 
+#include "Iris/Core/BitTwiddling.h"
 #include "Iris/Core/IrisDebugging.h"
 #include "Iris/Core/IrisLog.h"
 #include "Iris/Core/IrisProfiler.h"
@@ -75,32 +76,11 @@ static FAutoConsoleVariableRef CVarColdResolvingRetryTimeMS(
 	ColdResolvingRetryTimeMS,
 	TEXT("Resolve unresolved cold references after this many milliseconds."));
 
-// When true, the function UpdateObjectReferenceTracking_Fast() is used and UpdateObjectReferenceTracking()
-// otherwise. Once UpdateObjectReferenceTracking_Fast() has been tested sufficiently it will become the only
-// version of this function and the cvar removed.
-static bool bUseOptObjectRefTracking = false;
-static FAutoConsoleVariableRef CVarUseOptObjectRefTracking(
-	TEXT("net.Iris.UseOptObjectRefTracking"),
-	bUseOptObjectRefTracking,
-	TEXT("Use a more optimized version of FReplicationReader::UpdateObjectReferenceTracking()."));
-
 static bool bExecuteReliableRPCsBeforeApplyState = true;
 static FAutoConsoleVariableRef CVarExecuteReliableRPCsBeforeApplyState(
 		TEXT("net.Iris.ExecuteReliableRPCsBeforeApplyState"),
 		bExecuteReliableRPCsBeforeApplyState,
 		TEXT("If true and Iris runs in backwards compatibility mode then reliable RPCs will be executed before we apply state data on the target object unless we first need to spawn the object."));
-
-static bool bDeferEndReplication = true;
-static FAutoConsoleVariableRef CVarDeferEndReplication(
-	TEXT("net.Iris.DeferEndReplication"),
-	bDeferEndReplication,
-	TEXT("if true calls to EndReplication will be defered until after we have applied statedata. Default is true."));
-
-static bool bImmediateDispatchEndReplicationForSubObjects = true;
-static FAutoConsoleVariableRef CVarImmediateDispatchEndReplicationForSubObjects(
-	TEXT("net.Iris.ImmediateDispatchEndReplicationForSubObjects"),
-	bImmediateDispatchEndReplicationForSubObjects,
-	TEXT("if true replicated calls to EndReplication for SubObjects will dispatched immediately. Default is true."));
 
 static bool bDispatchUnresolvedPreviouslyReceivedChanges = false;
 static FAutoConsoleVariableRef CvarDispatchUnresolvedPreviouslyReceivedChanges(
@@ -217,18 +197,26 @@ private:
 
 struct FReplicationReader::FDispatchObjectInfo
 {
-	FInternalNetRefIndex InternalIndex = FNetRefHandleManager::InvalidInternalIndex;
+	FInternalNetRefIndex InternalIndex = InvalidInternalNetRefIndex;
 	FChangeMaskStorageOrPointer ChangeMaskOrPointer;
-	uint32 bIsInitialState : 1 = false;
-	uint32 bHasState : 1 = false;
-	uint32 bHasAttachments : 1 = false;
-	uint32 bDestroy : 1 = false;
-	uint32 bTearOff : 1 = false;
-	uint32 bDeferredEndReplication : 1 = false;
-	uint32 bReplicatedDestroyForSubObject : 1 = false;
-	uint32 bProcessEndReplicationForHierarchy : 1 = false;
-	uint32 bShouldCallSubObjectCreatedFromReplication : 1 = false;
-	uint32 bDynamicObjectCreated : 1 = false;
+	bool bIsInitialState : 1 = false;
+	bool bHasState : 1 = false;
+	bool bHasAttachments : 1 = false;
+
+	/** When true we will call EndReplication on the object after reading all the bunch */
+	bool bWantsDeferredEndReplication : 1 = false;
+
+	/** When true we will immediately call EndReplication on the object while still reading data instead of waiting for the entire bunch to be read */
+	bool bWantsImmediateEndReplication : 1 = false;
+
+	/** When true we will call EndReplication on all it's subobjects */
+	bool bCallEndReplicationOnSubObjects : 1 = false;
+
+	/** When true we'll tell the RootObject's factory that this subobject was instantiated */
+	bool bShouldCallSubObjectCreatedFromReplication : 1 = false;
+
+	/** The reason we received about why this object is no longer replicated */
+	EInternalDetachReason InternalDetachReason = EInternalDetachReason::Normal;
 };
 
 //------------------------------------------------------------------------
@@ -288,7 +276,7 @@ private:
 //------------------------------------------------------------------------
 
 FReplicationReader::FReplicatedObjectInfo::FReplicatedObjectInfo()
-: InternalIndex(FNetRefHandleManager::InvalidInternalIndex)
+: InternalIndex(InvalidInternalNetRefIndex)
 , Value(0U)
 {
 	FMemory::Memzero(StoredBaselines);
@@ -373,6 +361,7 @@ void FReplicationReader::Init(const FReplicationParameters& InParameters)
 	// Init resolve context
 	ResolveContext.ConnectionId = InParameters.ConnectionId;
 	ResolveContext.RemoteNetTokenStoreState = Parameters.ReplicationSystem->GetNetTokenStore()->GetRemoteNetTokenStoreState(InParameters.ConnectionId);
+	ResolveContext.ReplicationSystem = Parameters.ReplicationSystem;
 
 	// Find out if there's a PartialNetObjectAttachmentHandler so we can re-assemble split blobs
 	if (const UPartialNetObjectAttachmentHandler* Handler = ReplicationSystemInternal->GetNetBlobManager().GetPartialNetObjectAttachmentHandler())
@@ -396,7 +385,7 @@ void FReplicationReader::Deinit()
 	for (auto BatchIt = PendingBatchHolder.CreateConstIterator(); BatchIt; ++BatchIt)
 	{
 		const FPendingBatchData* PendingBatchData = BatchIt.Value().Get();
-		UE_LOG(LogIris, Warning, TEXT("FReplicationReader::Deinit NetHandle %s has %d unprocessed data batches"), *PendingBatchData->Owner.ToString(), PendingBatchData->QueuedDataChunks.Num());
+		UE_LOGF(LogIris, Warning, "FReplicationReader::Deinit NetHandle %ls has %d unprocessed data batches", *PendingBatchData->Owner.ToString(), PendingBatchData->QueuedDataChunks.Num());
 
 		// Make sure to release all references that we are holding on to
 		if (ObjectReferenceCache)
@@ -446,7 +435,7 @@ void FReplicationReader::ReadStreamDebugFeatures(FNetSerializationContext& Conte
 	// If datastream debug features isn't enabled in this build the debug functions won't do any useful work and will cause bitstream errors.
 	if (!ensure(StreamDebugFeatures == EReplicationDataStreamDebugFeatures::None))
 	{
-		UE_LOG(LogIris, Error, TEXT("StreamDebugFeatures enabled on sending side despite receiving side not being able to use them."));
+		UE_LOGF(LogIris, Error, "StreamDebugFeatures enabled on sending side despite receiving side not being able to use them.");
 		Context.SetError(GNetError_InvalidValue);
 		return;
 	}
@@ -456,86 +445,6 @@ void FReplicationReader::ReadStreamDebugFeatures(FNetSerializationContext& Conte
 uint32 FReplicationReader::ReadObjectsPendingDestroy(FNetSerializationContext& Context)
 {
 	return ReadRootObjectsPendingDestroy(Context);
-}
-
-uint32 FReplicationReader::ReadObjectsAndSubObjectsPendingDestroy(FNetSerializationContext& Context)
-{
-	FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
-
-	UE_NET_TRACE_SCOPE(ObjectsAndSubObjectsPendingDestroy, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
-
-	// Read how many destroyed objects we have
-	constexpr uint32 DestroyObjectBitCount = 16U;
-	constexpr uint32 MaxDestroyObjectCount = (1U << DestroyObjectBitCount) - 1U;
-	const uint32 ObjectsToRead = Reader.ReadBits(DestroyObjectBitCount);
-	
-	if (Context.HasErrorOrOverflow())
-	{
-		return 0;
-	}
-
-	for (uint32 It = 0; It < ObjectsToRead; ++It)
-	{
-		UE_NET_TRACE_NAMED_OBJECT_SCOPE(DestroyedObjectScope, FNetRefHandle::GetInvalid(), Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
-
-		FNetRefHandle IncompleteHandle = ReadNetRefHandleId(Context, Reader);
-		FNetRefHandle SubObjectRootOrHandle = IncompleteHandle;
-		if (Reader.ReadBool())
-		{
-			SubObjectRootOrHandle = ReadNetRefHandleId(Context, Reader);
-		}
-		const bool bShouldDestroyInstance = Reader.ReadBool();
-		if (Context.HasErrorOrOverflow())
-		{
-			break;
-		}
-
-		if (FPendingBatchData* PendingBatchData = PendingBatchHolder.Find(SubObjectRootOrHandle))
-		{
-			// We expect end replication requests for subobjects too so we should only handle one object at a time.
-			constexpr bool bShouldProcessHierarchy = false;
-			EnqueueEndReplication(PendingBatchData, bShouldDestroyInstance, bShouldProcessHierarchy, IncompleteHandle);
-			continue;
-		}
-
-		{
-			// Resolve handle and destroy using bridge
-			const uint32 InternalIndex = NetRefHandleManager->GetInternalIndex(IncompleteHandle);
-			if (InternalIndex != FNetRefHandleManager::InvalidInternalIndex)
-			{
-				UE_NET_TRACE_SET_SCOPE_OBJECTID(DestroyedObjectScope, IncompleteHandle);
-
-				// Defer EndReplication until after applying state data
-				if (bDeferEndReplication)
-				{
-					FDispatchObjectInfo& Info = ObjectsToDispatchArray->AddPendingDispatchObjectInfo(TempLinearAllocator);
-
-					Info.bDestroy = bShouldDestroyInstance;
-					Info.bTearOff = false;
-					Info.bDeferredEndReplication = true;
-					Info.InternalIndex = InternalIndex;
-					Info.bIsInitialState = 0U;
-					Info.bHasState = 0U;
-					Info.bHasAttachments = 0U;
-					Info.bShouldCallSubObjectCreatedFromReplication = 0U;
-
-					// Mark for dispatch
-					ObjectsToDispatchArray->CommitPendingDispatchObjectInfo();
-				}
-				else
-				{
-					EndReplication(InternalIndex, false, bShouldDestroyInstance);
-				}
-			}
-			else
-			{
-				// If we did not find the object or associated bridge, the packet that would have created the object may have been lost.
-				UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::Read Tried to destroy object %s. This can occur if the server sends destroy for an object that has not yet been confirmed as created."), *IncompleteHandle.ToString());
-			}
-		}
-	}
-
-	return ObjectsToRead;
 }
 
 uint32 FReplicationReader::ReadRootObjectsPendingDestroy(FNetSerializationContext& Context)
@@ -559,7 +468,9 @@ uint32 FReplicationReader::ReadRootObjectsPendingDestroy(FNetSerializationContex
 		UE_NET_TRACE_NAMED_OBJECT_SCOPE(DestroyedObjectScope, FNetRefHandle::GetInvalid(), Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
 
 		FNetRefHandle IncompleteHandle = ReadNetRefHandleId(Context, Reader);
-		const bool bShouldDestroyInstance = Reader.ReadBool();
+
+		const EInternalDetachReason DetachReason = (EInternalDetachReason)Context.GetBitStreamReader()->ReadBits(GetDetachReasonBitsNeeded());
+
 		if (Context.HasErrorOrOverflow())
 		{
 			break;
@@ -567,53 +478,38 @@ uint32 FReplicationReader::ReadRootObjectsPendingDestroy(FNetSerializationContex
 
 		if (FPendingBatchData* PendingBatchData = PendingBatchHolder.Find(IncompleteHandle))
 		{
-			constexpr bool bShouldProcessHierarchy = true;
-			EnqueueEndReplication(PendingBatchData, bShouldDestroyInstance, bShouldProcessHierarchy, IncompleteHandle);
+			EnqueueEndReplication(PendingBatchData, IncompleteHandle, DetachReason);
 			continue;
 		}
 
 		{
 			// Resolve handle and destroy using bridge
 			const FInternalNetRefIndex InternalIndex = NetRefHandleManager->GetInternalIndex(IncompleteHandle);
-			if (InternalIndex != FNetRefHandleManager::InvalidInternalIndex)
+			if (InternalIndex != InvalidInternalNetRefIndex)
 			{
 				UE_NET_TRACE_SET_SCOPE_OBJECTID(DestroyedObjectScope, IncompleteHandle);
 
 				// Defer EndReplication until after applying state data
-				if (bDeferEndReplication)
-				{
-					FDispatchObjectInfo& Info = ObjectsToDispatchArray->AddPendingDispatchObjectInfo(TempLinearAllocator);
+				FDispatchObjectInfo& Info = ObjectsToDispatchArray->AddPendingDispatchObjectInfo(TempLinearAllocator);
 
-					Info.bDestroy = bShouldDestroyInstance;
-					Info.bTearOff = false;
-					Info.bDeferredEndReplication = true;
-					Info.bProcessEndReplicationForHierarchy = true;
-					Info.InternalIndex = InternalIndex;
-					Info.bIsInitialState = 0U;
-					Info.bHasState = 0U;
-					Info.bHasAttachments = 0U;
-					Info.bShouldCallSubObjectCreatedFromReplication = 0U;
+				Info.bWantsDeferredEndReplication = true;
+				Info.bCallEndReplicationOnSubObjects = true;
+				Info.InternalIndex = InternalIndex;
+				Info.bIsInitialState = false;
+				Info.bHasState = false;
+				Info.bHasAttachments = false;
+				Info.bShouldCallSubObjectCreatedFromReplication = false;
+				Info.InternalDetachReason = DetachReason;
 
-					// Mark for dispatch
-					ObjectsToDispatchArray->CommitPendingDispatchObjectInfo();
-				}
-				else
-				{
-					constexpr bool bTearOff = false;
-					EndReplication(InternalIndex, bTearOff, bShouldDestroyInstance);
-					for (FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
-					{
-						// End replication for all subobjects and destroy dynamic ones
-						const FNetRefHandle SubObjectRefHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(SubObjectIndex);
-						const bool bShouldDestroySubObject = SubObjectRefHandle.IsDynamic();
-						EndReplication(SubObjectIndex, bTearOff, bShouldDestroySubObject);
-					}
-				}
+				UE_LOGF(LogIris, Verbose, "%s deferred end replication for RootObject: %ls", __FUNCTION__, *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
+
+				// Mark for dispatch
+				ObjectsToDispatchArray->CommitPendingDispatchObjectInfo();
 			}
 			else
 			{
 				// If we did not find the object or associated bridge, the packet that would have created the object may have been lost.
-				UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::Read Tried to destroy object %s. This can occur if the server sends destroy for an object that has not yet been confirmed as created."), *IncompleteHandle.ToString());
+				UE_LOGF(LogIris, Verbose, "FReplicationReader::Read Tried to destroy object %ls. This can occur if the server sends destroy for an object that has not yet been confirmed as created.", *IncompleteHandle.ToString());
 				// Remove from broken list, so that we can try again if the server asks us to instantiate to object again.
 				BrokenObjects.RemoveSwap(IncompleteHandle);
 			}
@@ -674,35 +570,28 @@ void FReplicationReader::CleanupObjectData(FReplicatedObjectInfo& ObjectInfo)
 	}
 }
 
-void FReplicationReader::EndReplication(FInternalNetRefIndex InternalIndex, bool bTearOff, bool bDestroyInstance)
+void FReplicationReader::EndReplication(FInternalNetRefIndex InternalIndex, EInternalDetachReason InternalDetachReason)
 {
-	if (!ensure(InternalIndex != ObjectIndexForOOBAttachment))
+	if (InternalIndex == ObjectIndexForOOBAttachment)
+	{
+		ensure(false);
+		return;
+	}
+
+	FReplicatedObjectInfo* ObjectInfo = ReplicatedObjects.Find(InternalIndex);
+	if (!ObjectInfo)
 	{
 		return;
 	}
-	
-	if (FReplicatedObjectInfo* ObjectInfo = ReplicatedObjects.Find(InternalIndex))
-	{
 
-		CleanupReferenceTracking(ObjectInfo);
-		Attachments.DropAllAttachments(ENetObjectAttachmentType::Normal, InternalIndex);
+	CleanupReferenceTracking(ObjectInfo);
+	Attachments.DropAllAttachments(ENetObjectAttachmentType::Normal, InternalIndex);
 
-		EReplicationBridgeDestroyInstanceReason DestroyReason = EReplicationBridgeDestroyInstanceReason::DoNotDestroy;
-		if (bTearOff)
-		{
-			DestroyReason = EReplicationBridgeDestroyInstanceReason::TearOff;
-		}
-		else if (bDestroyInstance)
-		{
-			DestroyReason = EReplicationBridgeDestroyInstanceReason::Destroy;
-		}
-		
-		FBridgeSerialization::DestroyNetObjectFromRemote(ReplicationBridge, InternalIndex, DestroyReason);
+	FBridgeSerialization::DestroyNetObjectFromRemote(ReplicationBridge, InternalIndex, InternalDetachReason);
 
-		CleanupObjectData(*ObjectInfo);
+	CleanupObjectData(*ObjectInfo);
 
-		ReplicatedObjects.Remove(InternalIndex);
-	}
+	ReplicatedObjects.Remove(InternalIndex);
 }
 
 void FReplicationReader::DeserializeObjectStateDelta(FNetSerializationContext& Context, uint32 InternalIndex, FDispatchObjectInfo& Info, FReplicatedObjectInfo& ObjectInfo, const FNetRefHandleManager::FReplicatedObjectData& ObjectData, uint32& OutNewBaselineIndex)
@@ -717,7 +606,7 @@ void FReplicationReader::DeserializeObjectStateDelta(FNetSerializationContext& C
 
 		if (Reader.IsOverflown())
 		{
-			UE_LOG(LogIris, Error, TEXT("FReplicationReader::DeserializeObjectStateDelta Bitstream corrupted."));
+			UE_LOGF(LogIris, Error, "FReplicationReader::DeserializeObjectStateDelta Bitstream corrupted.");
 			return;
 		}
 
@@ -744,7 +633,7 @@ void FReplicationReader::DeserializeObjectStateDelta(FNetSerializationContext& C
 		const uint32 NewBaselineIndex = Reader.ReadBits(FDeltaCompressionBaselineManager::BaselineIndexBitCount);
 		if (Reader.IsOverflown())
 		{
-			UE_LOG(LogIris, Error, TEXT("FReplicationReader::DeserializeObjectStateDelta Bitstream corrupted."));
+			UE_LOGF(LogIris, Error, "FReplicationReader::DeserializeObjectStateDelta Bitstream corrupted.");
 			return;
 		}
 		OutNewBaselineIndex = NewBaselineIndex;
@@ -944,7 +833,7 @@ uint32 FReplicationReader::ReadObjectsInBatchWithSizes(FNetSerializationContext&
 			BatchReader.DiscardSubstream(ObjectReader);
 			Context.GetBitStreamReader()->DiscardSubstream(BatchReader);
 			Context.SetError(GNetError_BitStreamError);
-			UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObjectsInBatchWithSizes Bitstream underflow after reading replicated object with Handle: %s. %s"), ToCStr(ObjectContext.GetErrorHandleContext().ToString()), ToCStr(ObjectContext.PrintReadJournal()));
+			UE_LOGF(LogIris, Error, "FReplicationReader::ReadObjectsInBatchWithSizes Bitstream underflow after reading replicated object with Handle: %ls. %ls", ToCStr(ObjectContext.GetErrorHandleContext().ToString()), ToCStr(ObjectContext.PrintReadJournal()));
 			break;
 		}
 
@@ -1002,7 +891,7 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 
 		if (Context.HasErrorOrOverflow())
 		{
-			UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Failed to read destruction info. \n%s"), *Context.PrintReadJournal());
+			UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Failed to read destruction info. \n%ls", *Context.PrintReadJournal());
 			Context.SetError(GNetError_BitStreamError);
 			return 0U;
 		}
@@ -1012,7 +901,7 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 	
 	if (!ReadSentinel(Context, TEXT("Object")))
 	{
-		UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Failed to read object sentinel. \n%s"), *Context.PrintReadJournal());
+		UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Failed to read object sentinel. \n%ls", *Context.PrintReadJournal());
 		Context.SetError(GNetError_BitStreamError);
 		return 0U;
 	}
@@ -1060,7 +949,7 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 			CreationDependentParents.Emplace(ReadNetRefHandle(Context));
 			bHasCreationDependencyHandles = Reader.ReadBool();
 
-			//UE_LOG(LogIris, Verbose, TEXT("Reading CreationDependency for child: %s. Dependent Parent: %s %s"), *IncompleteHandle.ToString(), *CreationDependentParents.Last().ToString(), DoesParentExist(CreationDependentParents.Last())?TEXT("Exists"):TEXT("NotFound"));
+			//UE_LOGF(LogIris, Verbose, "Reading CreationDependency for child: %ls. Dependent Parent: %ls %ls", *IncompleteHandle.ToString(), *CreationDependentParents.Last().ToString(), DoesParentExist(CreationDependentParents.Last())?TEXT("Exists"):TEXT("NotFound"));
 		}
 	}
 
@@ -1083,7 +972,7 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 		ObjectReferenceCache->ReadExports(IncompleteHandle, Context, &TempMustBeMappedReferences, IrisAsyncLoadingPriority);
 		if (Context.HasErrorOrOverflow())
 		{
-			UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Failed to read exports for handle: %s.\n%s"), *IncompleteHandle.ToString(), *Context.PrintReadJournal());
+			UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Failed to read exports for handle: %ls.\n%ls", *IncompleteHandle.ToString(), *Context.PrintReadJournal());
 			return 0U;
 		}
 
@@ -1121,7 +1010,7 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 
 				//TODO: Test and support an object removing a broken dependency and becoming resolveable again.
 
-				UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject RootObject: %s has a creation dependency on a broken parent: %s. RootObject will be marked broken too"), *IncompleteHandle.ToString(), *ParentHandle.ToString());
+				UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject RootObject: %ls has a creation dependency on a broken parent: %ls. RootObject will be marked broken too", *IncompleteHandle.ToString(), *ParentHandle.ToString());
 					
 				BrokenObjects.AddUnique(IncompleteHandle);
 					
@@ -1144,21 +1033,39 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 		PendingBatchData = UpdateUnresolvedMustBeMappedReferences(IncompleteHandle, TempMustBeMappedReferences, IrisAsyncLoadingPriority);
 	}
 	
-	// TODO: Test and support a case where the parents changed and now exist but we still have queued data waiting on the previous parents.
-	if (!bDoAllParentsExist)
+	// Normally we will only receive a single state/attachment update for an object in a single packet
+	// There are however a special case if we allow multiple HO-states to be in flight for the same object and they get assembled and dispatched during procssing of the same packet.
+	// In that case we want to dispatch them separately to maintain attachment/state application order.
+	bool bForcePendingBatchDataForHugeObject = false;
+	if (ReadObjectFlags & EReadObjectFlag::ReadObjectFlag_IsReadingHugeObjectBatch)
 	{
-		if (!PendingBatchData)
+		if (!ObjectsReadFromHugeObjects.Contains(IncompleteHandle))
 		{
-			PendingBatchData = PendingBatchHolder.FindOrCreate(IncompleteHandle);
+			ObjectsReadFromHugeObjects.Add(IncompleteHandle);
 		}
-
-		PendingBatchData->CreationDependentParents = CreationDependentParents;
+		else
+		{
+			bForcePendingBatchDataForHugeObject = true;
+		}
+	}
+		
+	// Force create pending batch data if we have multiple incoming hugeobject batches for the same object or if we have unfulfilled creation dependencies.
+	const bool bForceCreatePendingBatchData = bForcePendingBatchDataForHugeObject || !bDoAllParentsExist;
+	if (bForceCreatePendingBatchData)
+	{
+		PendingBatchData = PendingBatchHolder.FindOrCreate(IncompleteHandle);
 	}
 
 	// If the object's data cannot be processed and must be queued for later
 	if (PendingBatchData)
 	{
-		UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::ReadObjectBatch Handle %s will be defered as it has %d unresolved references and/or %d dependent parents not yet created."), 
+		// TODO: Test and support a case where the parents changed and now exist but we still have queued data waiting on the previous parents.
+		if (!bDoAllParentsExist)
+		{
+			PendingBatchData->CreationDependentParents = CreationDependentParents;
+		}
+
+		UE_LOGF(LogIris, Verbose, "FReplicationReader::ReadObjectBatch Handle %ls will be defered as it has %d unresolved references and/or %d dependent parents not yet created.", 
 			*IncompleteHandle.ToString(), PendingBatchData->PendingMustBeMappedReferences.Num(), PendingBatchData->CreationDependentParents.Num());
 
 		PendingBatchData->IrisAsyncLoadingPriority = IrisAsyncLoadingPriority != EIrisAsyncLoadingPriority::Invalid ? IrisAsyncLoadingPriority : EIrisAsyncLoadingPriority::Default;
@@ -1173,6 +1080,8 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 		const uint32 NumDataWords = (NumDataBits + 31U) / 32U;
 
 		DataChunk.NumBits = NumDataBits;
+		ensureMsgf((uint32)DataChunk.NumBits == NumDataBits, TEXT("NumDataBits: %u does not fit inside FQueuedDataChunk::NumBits bitfield"), NumDataBits);
+
 		DataChunk.StorageOffset = PendingBatchData->DataChunkStorage.Num();
 		DataChunk.bHasBatchOwnerData = bHasBatchOwnerData;
 		DataChunk.bIsEndReplicationChunk = false;
@@ -1187,7 +1096,7 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 		if (Context.HasErrorOrOverflow())
 		{
 			// Log error, this is something we cannot recover from.
-			UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Failed to read object batch data chunk for handle:%s \n%s"), ToCStr(IncompleteHandle.ToString()), *Context.PrintReadJournal());
+			UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Failed to read object batch data chunk for handle:%ls \n%ls", ToCStr(IncompleteHandle.ToString()), *Context.PrintReadJournal());
 
 			return 0U;
 		}
@@ -1203,10 +1112,10 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 		{
 			if (Context.GetError() == GNetError_BrokenNetHandle)
 			{
-				ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::ReplicationDisabled, IncompleteHandle, Parameters.ConnectionId);
- 
+				ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::ReplicationDisabled, IncompleteHandle, Parameters.ConnectionId, {}, Context.GetErrorContext());
+
 				// Log error and try to recover, if get more incoming data for an object in the broken state we will skip it.
-				UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Failed to read object batch handle: %s skipping batch data"), ToCStr(IncompleteHandle.ToString()));
+				UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Failed to read object batch handle: %ls skipping batch data", ToCStr(IncompleteHandle.ToString()));
 					
 				BrokenObjects.AddUnique(IncompleteHandle);
 
@@ -1225,7 +1134,7 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 
 	if (!ensure(Reader.GetPosBits() == BatchEndOrStartOfExportsPos))
 	{
-		UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObjectsInBatch Did not read the expected number of bits when reading batch: %s. \n%s"), *IncompleteHandle.ToString(), *Context.PrintReadJournal());
+		UE_LOGF(LogIris, Error, "FReplicationReader::ReadObjectsInBatch Did not read the expected number of bits when reading batch: %ls. \n%ls", *IncompleteHandle.ToString(), *Context.PrintReadJournal());
 		Context.SetError(GNetError_BitStreamOverflow, true);
 		return 0U;
 	}
@@ -1244,14 +1153,19 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 	
 	// Read replicated destroy header if necessary. We don't know the internal index yet so can't do the more appropriate check IsObjectIndexForOOBAttachment.
 	const bool bReadReplicatedDestroyHeader = IncompleteHandle.IsValid();
-	const uint32 ReplicatedDestroyHeaderFlags = bReadReplicatedDestroyHeader ? Reader.ReadBits(ReplicatedDestroyHeaderFlags_BitCount) : ReplicatedDestroyHeaderFlags_None;
+	EReplicatedDestroyHeaderFlags ReplicatedDestroyHeaderFlags = EReplicatedDestroyHeaderFlags::None;
+	if (bReadReplicatedDestroyHeader)
+	{
+		ReplicatedDestroyHeaderFlags = (EReplicatedDestroyHeaderFlags)Reader.ReadBits(GetDestroyHeaderFlagsBitCount());
+	}
+	 
 
 	const bool bHasState = Reader.ReadBool();
 	if (bHasState)
 	{
 		if (!ReadSentinel(Context, TEXT("HasState")))
 		{
-			UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Failed to read replicated object with Handle: %s. Error '%s'. %s"), ToCStr(IncompleteHandle.ToString()), (Context.HasError() ? ToCStr(Context.GetError().ToString()) : TEXT("BitStream Overflow")), ToCStr(Context.PrintReadJournal()));
+			UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Failed to read replicated object with Handle: %ls. Error '%ls'. %ls", ToCStr(IncompleteHandle.ToString()), (Context.HasError() ? ToCStr(Context.GetError().ToString()) : TEXT("BitStream Overflow")), ToCStr(Context.PrintReadJournal()));
 			return;
 		}
 	}
@@ -1259,6 +1173,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 	uint32 NewBaselineIndex = FDeltaCompressionBaselineManager::InvalidBaselineIndex;
 
 	const bool bIsInitialState = bHasState && Reader.ReadBool();
+	
 	bool bShouldCallSubObjectCreatedFromReplication = false;
 	uint32 InternalIndex = ObjectIndexForOOBAttachment;
 
@@ -1291,9 +1206,9 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 			const FNetRefHandle IncompleteOwnerHandle = BatchHandle;
 				
 			FInternalNetRefIndex RootObjectInternalIndex = NetRefHandleManager->GetInternalIndex(IncompleteOwnerHandle);
-			if (Reader.IsOverflown() || RootObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+			if (Reader.IsOverflown() || RootObjectInternalIndex == InvalidInternalNetRefIndex)
 			{
-				UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Invalid subobjectowner handle. %s"), ToCStr(IncompleteOwnerHandle.ToString()));
+				UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Invalid subobjectowner handle. %ls", ToCStr(IncompleteOwnerHandle.ToString()));
 				const FName& NetError = (Reader.IsOverflown() ? GNetError_BitStreamOverflow : GNetError_InvalidNetHandle);
 				Context.SetError(NetError);
 
@@ -1314,7 +1229,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 		// We got a read error
 		if (Reader.IsOverflown() || !IncompleteHandle.IsValid())
 		{
-			UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Bitstream corrupted."));
+			UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Bitstream corrupted.");
 			const FName& NetError = (Reader.IsOverflown() ? GNetError_BitStreamOverflow : GNetError_BitStreamError);
 			Context.SetError(NetError);
 
@@ -1328,7 +1243,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 		FNetRefHandle NetRefHandle = CreateResult.NetRefHandle;
 		if (!NetRefHandle.IsValid())
 		{	
-			UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Unable to create handle for %s."), *IncompleteHandle.ToString());
+			UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Unable to create handle for %ls.", *IncompleteHandle.ToString());
 
 			// Mark error, but do not mark the bitstream as overflown as we want to handle this error.
 			Context.SetError(GNetError_BrokenNetHandle, false);
@@ -1342,6 +1257,8 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 
 		InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandle);
 		FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
+
+		// Cache the creation flags given by the factory
 		ObjectData.bAllowDestroyInstanceFromRemote = EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote);
 		bShouldCallSubObjectCreatedFromReplication = EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::ShouldCallSubObjectCreatedFromReplication);
 		
@@ -1363,7 +1280,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 	else
 	{
 		bHasErrors = Context.HasErrorOrOverflow();
-		UE_CLOG(bHasErrors, LogIris, Error, TEXT("FReplicationReader::ReadObject ErrorOrOverFlow after reading object header. Overflow: %c Error: %s Bit stream bits left: %u position: %u %s"), TEXT("YN")[Context.HasError()], ToCStr(Context.GetError().ToString()), Reader.GetBitsLeft(), Reader.GetPosBits(), *Context.PrintReadJournal())
+		UE_CLOGF(bHasErrors, LogIris, Error, "FReplicationReader::ReadObject ErrorOrOverFlow after reading object header. Overflow: %c Error: %ls Bit stream bits left: %u position: %u %ls", TEXT("YN")[Context.HasError()], ToCStr(Context.GetError().ToString()), Reader.GetBitsLeft(), Reader.GetPosBits(), *Context.PrintReadJournal())
 
 		if (bHasErrors || !IncompleteHandle.IsValid())
 		{
@@ -1374,12 +1291,12 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 			// If we get back an invalid internal index then either the object has been deleted or there's bitstream corruption.
 			InternalIndex = NetRefHandleManager->GetInternalIndex(IncompleteHandle);
 
-			if (InternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+			if (InternalIndex == InvalidInternalNetRefIndex)
 			{
-				if ((ReplicatedDestroyHeaderFlags & ReplicatedDestroyHeaderFlags_EndReplication) == 0U)
+				if (!EnumHasAnyFlags(ReplicatedDestroyHeaderFlags, EReplicatedDestroyHeaderFlags::IsSubObject))
 				{
 					bHasErrors = true;
-					UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Handle %s not bound to any InternalIndex"), *IncompleteHandle.ToString());
+					UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Handle %ls not bound to any InternalIndex", *IncompleteHandle.ToString());
 				}
 				else
 				{
@@ -1406,20 +1323,37 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 		FDispatchObjectInfo& Info = ObjectsToDispatchArray->AddPendingDispatchObjectInfo(TempLinearAllocator);
 
 		// Update info based on ReplicatedDestroyHeader
-		Info.bDestroy = !!(ReplicatedDestroyHeaderFlags & (ReplicatedDestroyHeaderFlags_TearOff | ReplicatedDestroyHeaderFlags_DestroyInstance));
-		Info.bTearOff = !!(ReplicatedDestroyHeaderFlags & ReplicatedDestroyHeaderFlags_TearOff);
-		// We set one of these flags
-		if (bImmediateDispatchEndReplicationForSubObjects && Info.bDestroy && !Info.bTearOff)
+		const bool bIsTearOff = EnumHasAnyFlags(ReplicatedDestroyHeaderFlags, EReplicatedDestroyHeaderFlags::TearOff);
+		const bool bIsForSubObject = EnumHasAnyFlags(ReplicatedDestroyHeaderFlags, EReplicatedDestroyHeaderFlags::IsSubObject);
+		const bool bDestroySubObject = EnumHasAnyFlags(ReplicatedDestroyHeaderFlags, EReplicatedDestroyHeaderFlags::DestroySubObject);
+
+		if (bIsTearOff)
 		{
-			Info.bReplicatedDestroyForSubObject = 1U;
-			Info.bDeferredEndReplication = 0U;
+			Info.bWantsDeferredEndReplication = true;
+
+			// TornOff objects don't go through the destruction flow on the sending side.
+			// So no detach reason was serialized in the writer.
+			Info.InternalDetachReason = EInternalDetachReason::TornOff;
 		}
-		else
+		else if (bIsForSubObject)
 		{
-			Info.bReplicatedDestroyForSubObject = 0U;
-			Info.bDeferredEndReplication = !!(ReplicatedDestroyHeaderFlags & (ReplicatedDestroyHeaderFlags_TearOff | ReplicatedDestroyHeaderFlags_EndReplication));
+			// TODO: Find real subobject reason
+			Info.InternalDetachReason = EInternalDetachReason::Normal;
+			if (bDestroySubObject)
+			{
+				Info.bWantsImmediateEndReplication = true;
+				Info.bWantsDeferredEndReplication = false;
+			}
+			else
+			{
+				Info.bWantsDeferredEndReplication = true;
+			}
 		}
-		Info.bShouldCallSubObjectCreatedFromReplication = bShouldCallSubObjectCreatedFromReplication;
+
+		if (bIsInitialState)
+		{
+			Info.bShouldCallSubObjectCreatedFromReplication = bShouldCallSubObjectCreatedFromReplication;
+		}
 
 		if (bHasState)
 		{
@@ -1428,7 +1362,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 			if (IsObjectIndexForOOBAttachment(InternalIndex) || bIsReplicatedDestroyForInvalidObject)
 			{
 				bHasErrors = true;
-				UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Bitstream corrupted. Getting state when not expecting state data."));
+				UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Bitstream corrupted. Getting state when not expecting state data.");
 				Context.SetError(GNetError_BitStreamError);
 				goto ErrorHandling;
 			}
@@ -1505,14 +1439,14 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 			if (IsObjectIndexForOOBAttachment(InternalIndex))
 			{
 				bHasErrors = bIsReplicatedDestroyForInvalidObject;
-				UE_CLOG(bHasErrors, LogIris, Error, TEXT("FReplicationReader::ReadObject Bitstream corrupted. Reading attachments when this was a destroy info message."));
+				UE_CLOGF(bHasErrors, LogIris, Error, "FReplicationReader::ReadObject Bitstream corrupted. Reading attachments when this was a destroy info message.");
 
 				if (!bHasErrors)
 				{
-					const bool bIsHugeObject = Reader.ReadBool();
-					AttachmentType = (bIsHugeObject ? ENetObjectAttachmentType::HugeObject : ENetObjectAttachmentType::OutOfBand);
+					const uint32 ReadAttachmentType = Reader.ReadBits(NetObjectAttachmentTypeBitCount);
+					AttachmentType = (ENetObjectAttachmentType)ReadAttachmentType;
 					bHasErrors = (!Parameters.bAllowReceivingAttachmentsFromRemoteObjectsNotInScope && AttachmentType == ENetObjectAttachmentType::OutOfBand);
-					UE_CLOG(bHasErrors, LogIris, Error, TEXT("FReplicationReader::ReadObject Bitstream corrupted. Reading OutOfBand attachment for object not in scope."));
+					UE_CLOGF(bHasErrors, LogIris, Error, "FReplicationReader::ReadObject Bitstream corrupted. Reading OutOfBand attachment for object not in scope.");
 				}
 
 				if (bHasErrors)
@@ -1528,18 +1462,18 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 		if (Context.HasErrorOrOverflow())
 		{
 			bHasErrors = true;
-			UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject ErrorOrOverflow after reading bitstream."));
+			UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject ErrorOrOverflow after reading bitstream.");
 			goto ErrorHandling;
 		}
 
 		// Fill in ReadObjectInfo, we must skip objects that has not been created and HugeObjects as they are not added to the dispatch list until they are fully assembled
-		const bool bShouldCommitPendingDispatchObjectInfo = (AttachmentType != ENetObjectAttachmentType::HugeObject) && !bIsReplicatedDestroyForInvalidObject;
+		const bool bShouldCommitPendingDispatchObjectInfo = !(AttachmentType == ENetObjectAttachmentType::HugeObject || AttachmentType == ENetObjectAttachmentType::DebugObject) && !bIsReplicatedDestroyForInvalidObject;
 		if (bShouldCommitPendingDispatchObjectInfo)
 		{
 			Info.InternalIndex = InternalIndex;
-			Info.bIsInitialState = bIsInitialState ? 1U : 0U;
-			Info.bHasState = bHasState ? 1U : 0U;
-			Info.bHasAttachments = bHasAttachments ? 1U : 0U;
+			Info.bIsInitialState = bIsInitialState;
+			Info.bHasState = bHasState;
+			Info.bHasAttachments = bHasAttachments;
 
 			ObjectsToDispatchArray->CommitPendingDispatchObjectInfo();
 		}
@@ -1549,158 +1483,11 @@ ErrorHandling:
 	if (bHasErrors)
 	{
 		Context.SetErrorHandleContext(IncompleteHandle);
-		UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Failed to read replicated object with Handle: %s. Error '%s'. %s"), *IncompleteHandle.ToString(), (Context.HasError() ? ToCStr(Context.GetError().ToString()) : TEXT("BitStream Overflow")), *Context.PrintReadJournal());
+		UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Failed to read replicated object with Handle: %ls. Error '%ls'. %ls", *IncompleteHandle.ToString(), (Context.HasError() ? ToCStr(Context.GetError().ToString()) : TEXT("BitStream Overflow")), *Context.PrintReadJournal());
 	}
 }
 
 // Update reference tracking maps for the current object. It is assumed the ObjectReferenceTracker do no include duplicates for a given key.
-void FReplicationReader::UpdateObjectReferenceTracking(FReplicatedObjectInfo* ReplicationInfo, FNetBitArrayView ChangeMask, bool bIncludeInitState, FResolvedNetRefHandlesArray& OutNewResolvedRefHandles, const FObjectReferenceTracker& NewUnresolvedReferences, const FObjectReferenceTracker& NewMappedDynamicReferences)
-{
-	IRIS_PROFILER_SCOPE(FReplicationReader_UpdateObjectReferenceTracking)
-
-	/*
-	 * As we store references per changemask we need to construct a set of all unresolved references and
-	 * compare with the new set of unresolved references. The new set is found by first updating the 
-	 * references that were found in the changemask.
-	 */
-	{
-		// Try to avoid dynamic allocations during the update of the UnresolvedObjectReferences.
-		ReplicationInfo->UnresolvedObjectReferences.Reserve(ReplicationInfo->UnresolvedObjectReferences.Num() + NewUnresolvedReferences.Num());
-
-		TSet<FNetRefHandle> OldUnresolvedSet;
-		OldUnresolvedSet.Reserve(ReplicationInfo->UnresolvedObjectReferences.Num());
-		for (const FObjectReferenceTracker::ElementType& Element : ReplicationInfo->UnresolvedObjectReferences)
-		{
-			OldUnresolvedSet.Add(Element.Value);
-		}
-
-		// Replace each entry in UnresolvedObjectReferences for the given changemask
-		auto UpdateUnresolvedReferencesForChange = [ReplicationInfo, &NewUnresolvedReferences](uint32 ChangeBit)
-		{
-			FObjectReferenceTracker& UnresolvedObjectReferences = ReplicationInfo->UnresolvedObjectReferences;
-
-			// Use the Hash variants of the map methods to provide a tiny speedup.
-			const uint32 KeyHash = ::GetTypeHash(ChangeBit);
-			UnresolvedObjectReferences.RemoveByHash(KeyHash, ChangeBit);
-
-			for (auto It = NewUnresolvedReferences.CreateConstKeyIterator(ChangeBit); It; ++It)
-			{
-				const FNetRefHandle RefHandle = It.Value();
-				UnresolvedObjectReferences.AddByHash(KeyHash, ChangeBit, RefHandle);
-			}
-		};
-
-		ChangeMask.ForAllSetBits(UpdateUnresolvedReferencesForChange);
-		if (bIncludeInitState)
-		{
-			UpdateUnresolvedReferencesForChange(FakeInitChangeMaskOffset);
-		}
-
-		// The unresolved set is now updated with the current status of unresolved references.
-		TSet<FNetRefHandle> NewUnresolvedSet;
-		NewUnresolvedSet.Reserve(NewUnresolvedReferences.Num());
-		for (const FObjectReferenceTracker::ElementType& Element : ReplicationInfo->UnresolvedObjectReferences)
-		{
-			NewUnresolvedSet.Add(Element.Value);
-		}
-
-		// Update ReplicationInfo with the status of unresolved references
-		ReplicationInfo->bHasUnresolvedReferences = NewUnresolvedSet.Num() > 0;
-		ReplicationInfo->bHasUnresolvedInitialReferences = ReplicationInfo->UnresolvedObjectReferences.Find(FakeInitChangeMaskOffset) != nullptr;
-
-		// Remove resolved or no longer existing references
-		const uint32 OwnerInternalIndex = ReplicationInfo->InternalIndex;
-		for (FNetRefHandle Handle : OldUnresolvedSet)
-		{
-			if (!NewUnresolvedSet.Contains(Handle))
-			{
-				// Store new resolved handles so we can update partially resolved references properly
-				OutNewResolvedRefHandles.Add(Handle);
-
-				// Remove from tracking
-				UnresolvedHandleToDependents.RemoveSingle(Handle, OwnerInternalIndex);
-				RemoveFromUnresolvedCache(Handle);
-				UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::UpdateObjectReferenceTracking Removing unresolved reference %s for %s"), ToCStr(Handle.ToString()), ToCStr(NetRefHandleManager->GetNetRefHandleFromInternalIndex(OwnerInternalIndex).ToString()));
-			}
-		}
-
-		// Add new unresolved references
-		for (FNetRefHandle Handle : NewUnresolvedSet)
-		{
-			if (!OldUnresolvedSet.Contains(Handle))
-			{
-				// Add to tracking
-				UnresolvedHandleToDependents.Add(Handle, OwnerInternalIndex);
-				UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::UpdateObjectReferenceTracking Adding unresolved reference %s for %s"), ToCStr(Handle.ToString()), ToCStr(NetRefHandleManager->GetNetRefHandleFromInternalIndex(OwnerInternalIndex).ToString()));
-			}
-		}
-	}
-
-	// Update tracking for resolved dynamic references
-	if (bRemapDynamicObjects)
-	{
-		// Try to avoid dynamic allocations during the update of the ResolvedDynamicObjectReferences.
-		ReplicationInfo->ResolvedDynamicObjectReferences.Reserve(ReplicationInfo->ResolvedDynamicObjectReferences.Num() + NewMappedDynamicReferences.Num());
-
-		TSet<FNetRefHandle> OldResolvedSet;
-		OldResolvedSet.Reserve(ReplicationInfo->ResolvedDynamicObjectReferences.Num());
-		for (const FObjectReferenceTracker::ElementType& Element : ReplicationInfo->ResolvedDynamicObjectReferences)
-		{
-			OldResolvedSet.Add(Element.Value);
-		}
-
-		// Replace each entry in ResolvedDynamicObjectReferences for the given changemask
-		auto UpdateResolvedReferencesForChange = [ReplicationInfo, &NewMappedDynamicReferences](uint32 ChangeBit)
-		{
-			FObjectReferenceTracker& ResolvedDynamicObjectReferences = ReplicationInfo->ResolvedDynamicObjectReferences;
-
-			const uint32 KeyHash = ::GetTypeHash(ChangeBit);
-			ResolvedDynamicObjectReferences.RemoveByHash(KeyHash, ChangeBit);
-
-			for (auto It = NewMappedDynamicReferences.CreateConstKeyIterator(ChangeBit); It; ++It)
-			{
-				const FNetRefHandle RefHandle = It.Value();
-				ResolvedDynamicObjectReferences.AddByHash(KeyHash, ChangeBit, RefHandle);
-			}
-		};
-
-		ChangeMask.ForAllSetBits(UpdateResolvedReferencesForChange);
-		// Intentionally leaving out init state. It seems weird to call rep notifies and update init only properties after
-		// the initial state has already been applied.
-
-		// The resolved set is now updated with the current status of resolved references.
-		TSet<FNetRefHandle> NewResolvedSet;
-		NewResolvedSet.Reserve(ReplicationInfo->ResolvedDynamicObjectReferences.Num());
-		for (const FObjectReferenceTracker::ElementType& Element : ReplicationInfo->ResolvedDynamicObjectReferences)
-		{
-			NewResolvedSet.Add(Element.Value);
-		}
-
-		// Remove now unresolved or no longer existing references
-		const uint32 OwnerInternalIndex = ReplicationInfo->InternalIndex;
-		for (FNetRefHandle Handle : OldResolvedSet)
-		{
-			if (!NewResolvedSet.Contains(Handle))
-			{
-				// Remove from tracking
-				ResolvedDynamicHandleToDependents.RemoveSingle(Handle, OwnerInternalIndex);
-				//UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::UpdateObjectReferenceTracking Removing resolved dynamic reference %s for %s"), ToCStr(Handle.ToString()), ToCStr(NetRefHandleManager->GetNetRefHandleFromInternalIndex(OwnerInternalIndex).ToString()));
-			}
-		}
-
-		// Add new resolved dynamic references
-		for (FNetRefHandle Handle : NewResolvedSet)
-		{
-			if (Handle.IsDynamic() && !OldResolvedSet.Contains(Handle))
-			{
-				// Add to tracking
-				ResolvedDynamicHandleToDependents.Add(Handle, OwnerInternalIndex);
-				//UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::UpdateObjectReferenceTracking Adding resolved dynamic reference %s for %s"), ToCStr(Handle.ToString()), ToCStr(NetRefHandleManager->GetNetRefHandleFromInternalIndex(OwnerInternalIndex).ToString()));
-			}
-		}
-	}
-}
-
 void FReplicationReader::UpdateObjectReferenceTracking_Fast(FReplicatedObjectInfo* ReplicationInfo, FNetBitArrayView ChangeMask, bool bIncludeInitState, FResolvedNetRefHandlesArray& OutNewResolvedRefHandles, const FObjectReferenceTracker& NewUnresolvedReferences, const FObjectReferenceTracker& NewMappedDynamicReferences)
 {
 	IRIS_PROFILER_SCOPE(FReplicationReader_UpdateObjectReferenceTracking);
@@ -1742,7 +1529,7 @@ void FReplicationReader::UpdateObjectReferenceTracking_Fast(FReplicatedObjectInf
 						const uint32 OwnerInternalIndex = ReplicationInfo->InternalIndex;
 						UnresolvedHandleToDependents.Remove(RefHandle, OwnerInternalIndex);
 						RemoveFromUnresolvedCache(RefHandle);
-						UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::UpdateObjectReferenceTracking Removing unresolved reference %s for %s (OwnerInternalIndex=%d)"), ToCStr(RefHandle.ToString()), ToCStr(NetRefHandleManager->GetNetRefHandleFromInternalIndex(OwnerInternalIndex).ToString()), OwnerInternalIndex);
+						UE_LOGF(LogIris, Verbose, "FReplicationReader::UpdateObjectReferenceTracking Removing unresolved reference %ls for %ls (OwnerInternalIndex=%d)", ToCStr(RefHandle.ToString()), ToCStr(NetRefHandleManager->GetNetRefHandleFromInternalIndex(OwnerInternalIndex).ToString()), OwnerInternalIndex);
 					}
 				}
 			}
@@ -1768,7 +1555,7 @@ void FReplicationReader::UpdateObjectReferenceTracking_Fast(FReplicatedObjectInf
 					// gracefully by the rest of the code. It does mean that TMultiMap::Remove() must be called instead of TMultiMap::RemoveSingle()
 					// to remove all pairs.
 					UnresolvedHandleToDependents.Add(RefHandle, OwnerInternalIndex);
-					UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::UpdateObjectReferenceTracking Adding unresolved reference %s for %s (OwnerInternalIndex=%d)"), ToCStr(RefHandle.ToString()), ToCStr(NetRefHandleManager->GetNetRefHandleFromInternalIndex(OwnerInternalIndex).ToString()), OwnerInternalIndex);
+					UE_LOGF(LogIris, Verbose, "FReplicationReader::UpdateObjectReferenceTracking Adding unresolved reference %ls for %ls (OwnerInternalIndex=%d)", ToCStr(RefHandle.ToString()), ToCStr(NetRefHandleManager->GetNetRefHandleFromInternalIndex(OwnerInternalIndex).ToString()), OwnerInternalIndex);
 				}
 			}
 
@@ -1819,7 +1606,7 @@ void FReplicationReader::UpdateObjectReferenceTracking_Fast(FReplicatedObjectInf
 						// Remove from tracking
 						const uint32 OwnerInternalIndex = ReplicationInfo->InternalIndex;
 						ResolvedDynamicHandleToDependents.Remove(RefHandle, OwnerInternalIndex);
-						UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::UpdateObjectReferenceTracking Removing resolved dynamic reference %s for %s"), ToCStr(RefHandle.ToString()), ToCStr(NetRefHandleManager->GetNetRefHandleFromInternalIndex(OwnerInternalIndex).ToString()));
+						UE_LOGF(LogIris, Verbose, "FReplicationReader::UpdateObjectReferenceTracking Removing resolved dynamic reference %ls for %ls", ToCStr(RefHandle.ToString()), ToCStr(NetRefHandleManager->GetNetRefHandleFromInternalIndex(OwnerInternalIndex).ToString()));
 					}
 				}
 			}
@@ -1845,7 +1632,7 @@ void FReplicationReader::UpdateObjectReferenceTracking_Fast(FReplicatedObjectInf
 					// gracefully by the rest of the code. It does mean that TMultiMap::Remove() must be called instead of TMultiMap::RemoveSingle()
 					// to remove all pairs.
 					ResolvedDynamicHandleToDependents.Add(RefHandle, OwnerInternalIndex);
-					UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::UpdateObjectReferenceTracking Adding resolved dynamic reference %s for %s"), ToCStr(RefHandle.ToString()), ToCStr(NetRefHandleManager->GetNetRefHandleFromInternalIndex(OwnerInternalIndex).ToString()));
+					UE_LOGF(LogIris, Verbose, "FReplicationReader::UpdateObjectReferenceTracking Adding resolved dynamic reference %ls for %ls", ToCStr(RefHandle.ToString()), ToCStr(NetRefHandleManager->GetNetRefHandleFromInternalIndex(OwnerInternalIndex).ToString()));
 				}
 			}
 
@@ -1870,10 +1657,7 @@ void FReplicationReader::RemoveUnresolvedObjectReferenceInReplicationInfo(FRepli
 		{
 			It.RemoveCurrent();
 
-			if (bUseOptObjectRefTracking)
-			{
-				ReplicationInfo->RemoveUnresolvedHandleCount(RefHandle);
-			}
+			ReplicationInfo->RemoveUnresolvedHandleCount(RefHandle);
 		}
 	}
 }
@@ -1887,10 +1671,7 @@ void FReplicationReader::RemoveResolvedObjectReferenceInReplicationInfo(FReplica
 		{
 			It.RemoveCurrent();
 
-			if (bUseOptObjectRefTracking)
-			{
-				ReplicationInfo->RemoveResolvedDynamicHandleCount(RefHandle);
-			}
+			ReplicationInfo->RemoveResolvedDynamicHandleCount(RefHandle);
 		}
 	}
 }
@@ -1925,22 +1706,16 @@ bool FReplicationReader::MoveResolvedObjectReferenceToUnresolvedInReplicationInf
 			// At this point we'd like to skip iteration to the next key as a handle can only be found once per changemask.
 			It.RemoveCurrent();
 
-			if (bUseOptObjectRefTracking)
-			{
-				ReplicationInfo->RemoveResolvedDynamicHandleCount(UnresolvableHandle);
-			}
+			ReplicationInfo->RemoveResolvedDynamicHandleCount(UnresolvableHandle);
 
 			// This handle should only have existed once in the ResolvedDynamicObjectReferences map and should not be able to
 			// already exist in the UnresolvedObjectReferences map, so no need to call AddUnique.
 			UnresolvedObjectReferences.Add(ChangemaskOffset, UnresolvableHandle);
 			
-			if (bUseOptObjectRefTracking)
-			{
-				int16& UnresolvableHandleCount = UnresolvedHandleCount.FindOrAdd(UnresolvableHandle, 0);
-				UnresolvableHandleCount++;
-			}
+			int16& UnresolvableHandleCount = UnresolvedHandleCount.FindOrAdd(UnresolvableHandle, 0);
+			UnresolvableHandleCount++;
 
-			UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::MoveResolvedObjectReferenceToUnresolvedInReplicationInfo Moving from resolved to unresolved reference %s for %s"), ToCStr(UnresolvableHandle.ToString()), ToCStr(NetRefHandleManager->GetNetRefHandleFromInternalIndex(ReplicationInfo->InternalIndex).ToString()));
+			UE_LOGF(LogIris, Verbose, "FReplicationReader::MoveResolvedObjectReferenceToUnresolvedInReplicationInfo Moving from resolved to unresolved reference %ls for %ls", ToCStr(UnresolvableHandle.ToString()), ToCStr(NetRefHandleManager->GetNetRefHandleFromInternalIndex(ReplicationInfo->InternalIndex).ToString()));
 		}
 	}
 
@@ -1962,7 +1737,7 @@ void FReplicationReader::CleanupReferenceTracking(FReplicatedObjectInfo* ObjectI
 		FNetRefHandle Handle = Element.Value;
 		UnresolvedHandleToDependents.Remove(Handle, ObjectIndex);
 		RemoveFromUnresolvedCache(Handle);
-		UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::CleanupReferenceTracking Removing unresolved reference %s for %s"), *Handle.ToString(), *(NetRefHandleManager->GetNetRefHandleFromInternalIndex(ObjectIndex).ToString()));
+		UE_LOGF(LogIris, Verbose, "FReplicationReader::CleanupReferenceTracking Removing unresolved reference %ls for %ls", *Handle.ToString(), *(NetRefHandleManager->GetNetRefHandleFromInternalIndex(ObjectIndex).ToString()));
 	}
 	ObjectInfo->UnresolvedObjectReferences.Reset();
 	ObjectInfo->UnresolvedHandleCount.Reset();
@@ -1973,7 +1748,7 @@ void FReplicationReader::CleanupReferenceTracking(FReplicatedObjectInfo* ObjectI
 		// Remove from tracking
 		const FNetRefHandle Handle = Element.Value;
 		ResolvedDynamicHandleToDependents.Remove(Handle, ObjectIndex);
-		UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::CleanupReferenceTracking Removing resolved dynamic reference %s for %s"), *Handle.ToString(), *(NetRefHandleManager->GetNetRefHandleFromInternalIndex(ObjectIndex).ToString()));
+		UE_LOGF(LogIris, Verbose, "FReplicationReader::CleanupReferenceTracking Removing resolved dynamic reference %ls for %ls", *Handle.ToString(), *(NetRefHandleManager->GetNetRefHandleFromInternalIndex(ObjectIndex).ToString()));
 	}
 	ObjectInfo->ResolvedDynamicObjectReferences.Reset();
 	ObjectInfo->ResolvedDynamicHandleCount.Reset();
@@ -2016,14 +1791,7 @@ void FReplicationReader::BuildUnresolvedChangeMaskAndUpdateObjectReferenceTracki
 	}
 
 	// Update object specific
-	if (bUseOptObjectRefTracking)
-	{
-		UpdateObjectReferenceTracking_Fast(ReplicationInfo, CollectorChangeMask, Collector.IsInitStateIncluded(), OutNewResolvedRefHandles, UnresolvedReferencesCache, MappedDynamicReferencesCache);
-	}
-	else
-	{
-		UpdateObjectReferenceTracking(ReplicationInfo, CollectorChangeMask, Collector.IsInitStateIncluded(), OutNewResolvedRefHandles, UnresolvedReferencesCache, MappedDynamicReferencesCache);
-	}
+	UpdateObjectReferenceTracking_Fast(ReplicationInfo, CollectorChangeMask, Collector.IsInitStateIncluded(), OutNewResolvedRefHandles, UnresolvedReferencesCache, MappedDynamicReferencesCache);
 }
 
 void FReplicationReader::ResolveAndDispatchUnresolvedReferencesForObject(FNetSerializationContext& Context, uint32 InternalIndex)
@@ -2035,7 +1803,7 @@ void FReplicationReader::ResolveAndDispatchUnresolvedReferencesForObject(FNetSer
 	if (!ReplicationInfo)
 	{
 		static bool bHasLogged = false;
-		UE_CLOG(!bHasLogged, LogIris, Error, TEXT("Trying to resolve references for non-existing object ( InternalIndex: %u )"), InternalIndex);
+		UE_CLOGF(!bHasLogged, LogIris, Error, "Trying to resolve references for non-existing object ( InternalIndex: %u )", InternalIndex);
 		bHasLogged = true;
 		ensure(false);
 		return;
@@ -2048,7 +1816,7 @@ void FReplicationReader::ResolveAndDispatchUnresolvedReferencesForObject(FNetSer
 	if (bObjectHasReferences)
 	{
 		const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ReplicationInfo->InternalIndex);
-		UE_LOG(LogIris, VeryVerbose, TEXT("ResolveAndDispatchUnresolvedReferencesForObject %s RefHandle %s"), ObjectData.Protocol->DebugName->Name, ToCStr(ObjectData.RefHandle.ToString()));
+		UE_LOGF(LogIris, VeryVerbose, "ResolveAndDispatchUnresolvedReferencesForObject %ls RefHandle %ls", ObjectData.Protocol->DebugName->Name, ToCStr(ObjectData.RefHandle.ToString()));
 		const uint32 ChangeMaskBitCount = ReplicationInfo->ChangeMaskBitCount;
 		
 		// Try to resolve references and collect unresolved references
@@ -2135,7 +1903,7 @@ void FReplicationReader::ResolveAndDispatchUnresolvedReferencesForObject(FNetSer
 								{
 									if (const FProperty* MemberProperty = StateDescriptor->MemberProperties[MemberIt])
 									{
-										UE_LOG(LogIris, VeryVerbose, TEXT("ResolvedChangeMask State %s Property %s"), ToCStr(StateDescriptor->DebugName->Name), ToCStr(MemberProperty->GetName()));
+										UE_LOGF(LogIris, VeryVerbose, "ResolvedChangeMask State %ls Property %ls", ToCStr(StateDescriptor->DebugName->Name), ToCStr(MemberProperty->GetName()));
 									}
 								}
 							}
@@ -2152,7 +1920,7 @@ void FReplicationReader::ResolveAndDispatchUnresolvedReferencesForObject(FNetSer
 		{
 			// $IRIS: $TODO: Figure out how to handle this, currently we do not crash but we probably want to
 			// handle this properly by accumulating changemask for later instantiation
-			UE_LOG(LogIris, Verbose, TEXT("Cannot dispatch state data for not instantiated %s"), *ObjectData.RefHandle.ToString());
+			UE_LOGF(LogIris, Verbose, "Cannot dispatch state data for not instantiated %ls", *ObjectData.RefHandle.ToString());
 		}
 	}
 
@@ -2190,15 +1958,12 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 	{
 		// Dispatch replicated subobject destroy here to behave as close as possible to subobject replication in ActorChannel.
 		// Added to solve issues with assumptions made by blueprint logic when replacing a component with another of the same type
-		if (bImmediateDispatchEndReplicationForSubObjects)
+		for (FPostDispatchObjectInfo& PostDispatchObjectInfo : MakeArrayView(PostDispatchObjectInfos, NumObjectsPendingPostDistpatch))
 		{
-			for (FPostDispatchObjectInfo& PostDispatchObjectInfo : MakeArrayView(PostDispatchObjectInfos, NumObjectsPendingPostDistpatch))
+			FDispatchObjectInfo& Info = *PostDispatchObjectInfo.Info;
+			if (Info.bWantsImmediateEndReplication)
 			{
-				FDispatchObjectInfo& Info = *PostDispatchObjectInfo.Info;
-				if (Info.bReplicatedDestroyForSubObject)
-				{
-					EndReplication(Info.InternalIndex, Info.bTearOff, Info.bDestroy);
-				}
+				EndReplication(Info.InternalIndex, Info.InternalDetachReason);
 			}
 		}
 
@@ -2250,17 +2015,19 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 	// Dispatch and apply received state data
 	for (FDispatchObjectInfo& Info : ObjectsToDispatchArray->GetObjectsToDispatch())
 	{
-		FReplicatedObjectInfo* ReplicationInfo = GetReplicatedObjectInfo(Info.InternalIndex);
-
 		const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(Info.InternalIndex);
 
 		// Before starting a potentially new batch we want to flush rpc's and legacy callbacks belonging to the previous batch
-		const FInternalNetRefIndex RootInternalIndex = ObjectData.SubObjectRootIndex == FNetRefHandleManager::InvalidInternalIndex ? Info.InternalIndex : ObjectData.SubObjectRootIndex;
+		const FInternalNetRefIndex RootInternalIndex = ObjectData.SubObjectRootIndex == InvalidInternalNetRefIndex ? Info.InternalIndex : ObjectData.SubObjectRootIndex;
 		if (RootInternalIndex != LastDispatchedRootInternalIndex && NumObjectsPendingPostDistpatch)
 		{
 			FlushPostDispatchForBatch();
 		}
 		LastDispatchedRootInternalIndex = RootInternalIndex;
+		
+		// This must be done after FlushPostDispatchForBatch as ReplicatedObjects could be modified
+		FReplicatedObjectInfo* ReplicationInfo = GetReplicatedObjectInfo(Info.InternalIndex);
+		CA_ASSUME(ReplicationInfo != nullptr);
 
 		FPostDispatchObjectInfo PostDispatchObjectInfo;
 		PostDispatchObjectInfo.ReplicationInfo = ReplicationInfo;
@@ -2271,7 +2038,7 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 		// For SubObjects we call this method after applying state data for the owner, in order to remain backwards compatible.
 		if (Info.bShouldCallSubObjectCreatedFromReplication)
 		{
-			if (ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex)
+			if (ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex)
 			{
 				FBridgeSerialization::SubObjectCreatedFromReplication(ReplicationBridge, ObjectData.SubObjectRootIndex, ObjectData.RefHandle);
 			}
@@ -2322,7 +2089,7 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 
 			// Collect all unresolvable references, including old pending references
 			FResolveAndCollectUnresolvedAndResolvedReferenceCollector Collector;
-			Collector.CollectReferences(*ObjectReferenceCache, ResolveContext, Info.bIsInitialState | ReplicationInfo->bHasUnresolvedInitialReferences, &ChangeMaskForResolve, ObjectData.ReceiveStateBuffer, ObjectData.Protocol);
+			Collector.CollectReferences(*ObjectReferenceCache, ResolveContext, Info.bIsInitialState || (ReplicationInfo->bHasUnresolvedInitialReferences!=0U), &ChangeMaskForResolve, ObjectData.ReceiveStateBuffer, ObjectData.Protocol);
 
 			// If we have or had any object references we need to track them and update the unresolved mask
 			if (bHadUnresolvedReferences || Collector.GetUnresolvedReferences().Num() > 0 || Collector.GetResolvedReferences().Num() > 0)
@@ -2387,7 +2154,7 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 			{
 				// $IRIS: $TODO: Figure out how to handle this, currently we do not crash but we probably want to
 				// handle this properly by accumulating changemask for later instantiation
-				UE_LOG(LogIris, Verbose, TEXT("Cannot dispatch state data for not instantiated %s"), *(ObjectData.RefHandle.ToString()));
+				UE_LOGF(LogIris, Verbose, "Cannot dispatch state data for not instantiated %ls", *(ObjectData.RefHandle.ToString()));
 			}
 		}
 
@@ -2528,9 +2295,10 @@ void FReplicationReader::UpdateUnresolvableReferenceTracking()
 	TArray<uint32, TInlineAllocator<AssumedMaxDependentCount>> Dependents;
 
 	// Naively go through every object pending destroy, see if it's dynamic and update dependent's unresolved tracking
-	TArrayView<const FInternalNetRefIndex> ObjectsPendingDestroy = NetRefHandleManager->GetObjectsPendingDestroy();
-	for (const FInternalNetRefIndex InternalIndex : ObjectsPendingDestroy)
+	for (const FNetRefHandleManager::FPendingDestroyInfo& PendingDestroyInfo : NetRefHandleManager->GetObjectsPendingDestroy())
 	{
+		FInternalNetRefIndex InternalIndex = PendingDestroyInfo.InternalIndex;
+
 		const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
 		const FNetRefHandle DestroyedHandle = ObjectData.RefHandle;
 		if (!DestroyedHandle.IsDynamic())
@@ -2538,8 +2306,15 @@ void FReplicationReader::UpdateUnresolvableReferenceTracking()
 			continue;
 		}
 
-		// For torn off objects we want to remove both resolved and unresolved references to it as it will never be replicated again.
-		if (ObjectData.bTearOff)
+		// Also update dependents for subobject references of this dynamic root.
+		// When a dynamic root is destroyed, references to its subobjects should also become unresolvable.
+		TArray<FNetRefHandle> SubObjectHandles;
+		ObjectReferenceCache->GetTrackedSubObjectHandles(DestroyedHandle, SubObjectHandles);
+
+		// For torn off objects or actually destroyed objects we want to remove both resolved and unresolved references to it as it will never be replicated again.
+		const bool bIsPermanentlyDestroyed = ObjectData.bTearOff || (ObjectData.InternalDetachReason == EInternalDetachReason::Normal || ObjectData.InternalDetachReason == EInternalDetachReason::TornOff);
+
+		if (bIsPermanentlyDestroyed)
 		{
 			constexpr bool bMaintainOrder = false;
 			Dependents.Reset();
@@ -2556,59 +2331,74 @@ void FReplicationReader::UpdateUnresolvableReferenceTracking()
 			}
 		}
 
-		// For any previously resolved handles make sure to move them to unresolved status.
-		constexpr bool bMaintainOrder = false;
-		Dependents.Reset();
-		ResolvedDynamicHandleToDependents.MultiFind(DestroyedHandle, Dependents, bMaintainOrder);
-		if (Dependents.Num() > 0)
+		// Helper to update resolved references for a handle - moves them to unresolved or removes them based on tear-off state
+		auto UpdateResolvedReferencesForHandle = [this, &Dependents, &bIsPermanentlyDestroyed, InternalIndex](const FNetRefHandle& Handle)
 		{
-			ResolvedDynamicHandleToDependents.Remove(DestroyedHandle);
-			// Torn off objects will get new handles if replicated again so they can never be remapped.
-			if (ObjectData.bTearOff)
+			constexpr bool bMaintainOrder = false;
+			Dependents.Reset();
+			ResolvedDynamicHandleToDependents.MultiFind(Handle, Dependents, bMaintainOrder);
+			if (Dependents.Num() > 0)
 			{
-				for (const uint32 DependentObjectIndex : Dependents)
+				ResolvedDynamicHandleToDependents.Remove(Handle);
+				// For torn off objects or actually destroyed objects we want to remove both resolved and unresolved references to it as it will never be replicated again.
+				if (bIsPermanentlyDestroyed)
 				{
-					FReplicatedObjectInfo* ReplicationInfo = GetReplicatedObjectInfo(DependentObjectIndex);
-					if (ensureMsgf(ReplicationInfo != nullptr, TEXT("Unable to find torn off resolved replicated object info for %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex)))
+					for (const uint32 DependentObjectIndex : Dependents)
 					{
-						RemoveResolvedObjectReferenceInReplicationInfo(ReplicationInfo, DestroyedHandle);
+						FReplicatedObjectInfo* ReplicationInfo = GetReplicatedObjectInfo(DependentObjectIndex);
+						if (ensureMsgf(ReplicationInfo != nullptr, TEXT("Unable to find torn off resolved replicated object info for %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex)))
+						{
+							RemoveResolvedObjectReferenceInReplicationInfo(ReplicationInfo, Handle);
+						}
 					}
 				}
-			}
-			else
-			{
-				for (const uint32 DependentObjectIndex : Dependents)
+				else
 				{
-					FReplicatedObjectInfo* ReplicationInfo = GetReplicatedObjectInfo(DependentObjectIndex);
-					if (ensureMsgf(ReplicationInfo != nullptr, TEXT("Unable to find resolved replicated object info for %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex)))
+					for (const uint32 DependentObjectIndex : Dependents)
 					{
-						if (MoveResolvedObjectReferenceToUnresolvedInReplicationInfo(ReplicationInfo, DestroyedHandle))
+						FReplicatedObjectInfo* ReplicationInfo = GetReplicatedObjectInfo(DependentObjectIndex);
+						if (ensureMsgf(ReplicationInfo != nullptr, TEXT("Unable to find resolved replicated object info for %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex)))
 						{
-							UnresolvedHandleToDependents.Add(DestroyedHandle, DependentObjectIndex);
+							if (MoveResolvedObjectReferenceToUnresolvedInReplicationInfo(ReplicationInfo, Handle))
+							{
+								UnresolvedHandleToDependents.Add(Handle, DependentObjectIndex);
+							}
 						}
 					}
 				}
 			}
+		};
+
+		// For any previously resolved handles make sure to move them to unresolved status.
+		UpdateResolvedReferencesForHandle(DestroyedHandle);
+
+		// If we had stable / static subobject references remove them as well.
+		for (const FNetRefHandle& SubObjectHandle : SubObjectHandles)
+		{
+			UpdateResolvedReferencesForHandle(SubObjectHandle);
 		}
 	}
+
+	// Track stats
+	UE_NET_TRACE_FRAME_STATSCOUNTER(Parameters.ReplicationSystem->GetId(), ReplicationReader.UnresolvedHandleToDependents, (uint32)UnresolvedHandleToDependents.Num(), ENetTraceVerbosity::Trace);
+	UE_NET_TRACE_FRAME_STATSCOUNTER(Parameters.ReplicationSystem->GetId(), ReplicationReader.ResolvedDynamicHandleToDependents, (uint32)ResolvedDynamicHandleToDependents.Num(), ENetTraceVerbosity::Trace);
 }
 
 void FReplicationReader::DispatchEndReplication(FNetSerializationContext& Context)
 {
-	for (FDispatchObjectInfo& Info : ObjectsToDispatchArray->GetObjectsToDispatch())
+	for (const FDispatchObjectInfo& Info : ObjectsToDispatchArray->GetObjectsToDispatch())
 	{
-		if (Info.bDeferredEndReplication)
+		if (Info.bWantsDeferredEndReplication)
 		{
 			// Detach and destroy object
-			EndReplication(Info.InternalIndex, Info.bTearOff, Info.bDestroy);
-			if (Info.bProcessEndReplicationForHierarchy)
+			EndReplication(Info.InternalIndex, Info.InternalDetachReason);
+
+			if (Info.bCallEndReplicationOnSubObjects)
 			{
 				for (FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(Info.InternalIndex))
 				{
 					// End replication for all subobjects and destroy dynamic ones
-					const FNetRefHandle SubObjectRefHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(SubObjectIndex);
-					const bool bShouldDestroySubObject = SubObjectRefHandle.IsDynamic();
-					EndReplication(SubObjectIndex, Info.bTearOff, bShouldDestroySubObject);
+					EndReplication(SubObjectIndex, Info.InternalDetachReason);
 				}
 			}
 		}
@@ -2628,14 +2418,14 @@ void FReplicationReader::ReadObjects(FNetSerializationContext& Context, uint32 O
 		--ObjectBatchCountToRead;
 	}
 
-	UE_CLOG(Context.HasErrorOrOverflow(), LogIris, Error, TEXT("Overflow: %c Error: %s Bit stream bits left: %u position: %u %s"), TEXT("YN")[Context.HasError()], ToCStr(Context.GetError().ToString()), Reader.GetBitsLeft(), Reader.GetPosBits(), *Context.PrintReadJournal());
+	UE_CLOGF(Context.HasErrorOrOverflow(), LogIris, Error, "Overflow: %c Error: %ls Bit stream bits left: %u position: %u %ls", TEXT("YN")[Context.HasError()], ToCStr(Context.GetError().ToString()), Reader.GetBitsLeft(), Reader.GetPosBits(), *Context.PrintReadJournal());
 
 	if (ensure(!Context.HasErrorOrOverflow()))
 	{
 		if (bGracefullyHandleReachingEndOfBitstream)
 		{
 			// ObjectBatchCountToRead should be zero at this point otherwise there's a problem on the writing side.
-			UE_CLOG(ObjectBatchCountToRead > 0, LogIris, Error, TEXT("Reached end of bitstream prior to reading all expected objects. %u/%u left to read. PacketId: %u %s"), ObjectBatchCountToRead, OriginalObjectBatchCountToRead, Context.GetPacketId(), *Context.PrintReadJournal());
+			UE_CLOGF(ObjectBatchCountToRead > 0, LogIris, Error, "Reached end of bitstream prior to reading all expected objects. %u/%u left to read. PacketId: %u %ls", ObjectBatchCountToRead, OriginalObjectBatchCountToRead, Context.GetPacketId(), *Context.PrintReadJournal());
 			ensure(ObjectBatchCountToRead == 0);
 		}
 	}
@@ -2678,7 +2468,8 @@ void FReplicationReader::ProcessHugeObjectAttachment(FNetSerializationContext& C
 		{
 			FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
 			// Inject after all other trace events
-			FNetTrace::FoldTraceCollector(TraceCollector, HugeObjectTraceCollector, GetBitStreamPositionForNetTrace(Reader));
+			FNetTrace::FoldTraceCollector(TraceCollector, HugeObjectTraceCollector, GetBitStreamPositionForNetTrace(Reader) + DebugTraceOffset);
+			DebugTraceOffset += NetObjectBlob.GetRawDataBitCount();
 		}
 #endif
 	};
@@ -2691,6 +2482,7 @@ void FReplicationReader::ProcessHugeObjectAttachment(FNetSerializationContext& C
 	{
 		if (!Context.HasError())
 		{
+			UE_LOGF(LogIris, Error, "Failed to process HugeObject payload");
 			Context.SetError(GNetError_BitStreamError);
 			return;
 		}
@@ -2708,12 +2500,21 @@ void FReplicationReader::ProcessHugeObjectAttachment(FNetSerializationContext& C
 	}
 }
 
-bool FReplicationReader::EnqueueEndReplication(FPendingBatchData* PendingBatchData, bool bShouldDestroyInstance, bool bShouldProcessHierarchy, FNetRefHandle NetRefHandleToEndReplication)
+bool FReplicationReader::EnqueueEndReplication(FPendingBatchData* PendingBatchData, FNetRefHandle NetRefHandleToEndReplication, EInternalDetachReason DetachReason)
 {
-	UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::EnqueueEndReplication for %s since %s has queued batches"), *NetRefHandleToEndReplication.ToString(), *PendingBatchData->Owner.ToString());
-		
-	const uint32 MaxNumDataBits = 66U;
-	const uint32 NumDataWords = (MaxNumDataBits + 31U) / 32U;
+	UE_LOGF(LogIris, Verbose, "FReplicationReader::EnqueueEndReplication for %ls since %ls has queued batches | Reason: %ls", *NetRefHandleToEndReplication.ToString(), *PendingBatchData->Owner.ToString(), LexToString(DetachReason));
+
+	/* Template of the extra data we serialize in the chunk.
+	struct FEndReplicationData
+	{
+		FNetRefHandle EndReplicationHandle;
+		EInternalDetachReason Reason : GetDetachReasonBitsNeeded;
+	}
+	*/
+	constexpr uint32 MaxNumDataBits = (sizeof(FNetRefHandle) * 8U) + GetDetachReasonBitsNeeded();
+	constexpr uint32 NumDataWords = (MaxNumDataBits + 31U) / 32U;
+
+	static_assert(MaxNumDataBits < (1U << 30 /*bitsize of FQueuedDataChunk::NumBits*/), "Bits needed don't fit inside FQueuedDataChunk::NumBits");
 
 	// Enqueue BatchData
 	FQueuedDataChunk DataChunk;
@@ -2731,17 +2532,17 @@ bool FReplicationReader::EnqueueEndReplication(FPendingBatchData* PendingBatchDa
 
 	// Write data to be parsed by ProcessQueuedBatches
 	WriteUint64(&Writer, NetRefHandleToEndReplication.GetId());
-	Writer.WriteBool(bShouldDestroyInstance);
-	Writer.WriteBool(bShouldProcessHierarchy);
+	Writer.WriteBits((uint32)DetachReason, GetDetachReasonBitsNeeded());
+
 	Writer.CommitWrites();
 	ensure(Writer.GetPosBits() <= MaxNumDataBits);
-	
+
 	// Set chunk's actual bit count
 	DataChunk.NumBits = Writer.GetPosBits();
 
 	if (Writer.IsOverflown())
 	{
-		UE_LOG(LogIris, Error, TEXT("Failed to EnqueueEndReplication for %s, Should never occur unless size of NetRefHandle has been increased."), *NetRefHandleToEndReplication.ToString());
+		UE_LOGF(LogIris, Error, "Failed to EnqueueEndReplication for %ls, Should never occur unless size of NetRefHandle has been increased.", *NetRefHandleToEndReplication.ToString());
 		ensure(false);
 
 		return false;
@@ -2793,7 +2594,7 @@ void FReplicationReader::ProcessQueuedBatches()
 
 	auto ProcessBatch = [&, this](FPendingBatchData* PendingBatchData, FNetRefHandle OwnerHandle)
 	{
-		UE_LOG(LogIris, Verbose, TEXT("ProcessQueuedBatches processing %d queued batches for Handle %s "), PendingBatchData->QueuedDataChunks.Num(), *OwnerHandle.ToString());
+		UE_LOGF(LogIris, Verbose, "ProcessQueuedBatches processing %d queued batches for Handle %ls ", PendingBatchData->QueuedDataChunks.Num(), *OwnerHandle.ToString());
 
 		// Reset for each batch
 		Reader = FNetBitStreamReader();
@@ -2812,38 +2613,43 @@ void FReplicationReader::ProcessQueuedBatches()
 			{
 				// Read data stored for objects ending replication, 
 				// this can be the batch root or a subobject owned by the batched root.
+
+				/* Template of the extra data we serialized in the chunk.
+				struct FEndReplicationData
+				{
+					FNetRefHandle EndReplicationHandle;
+					EInternalDetachReason DetachReason : GetDetachReasonBitsNeeded;
+				}
+				*/
+
 				const uint64 NetRefHandleIdToEndReplication = ReadUint64(&Reader);
-				const bool bShouldDestroyInstance = Reader.ReadBool();
-				const bool bShouldProcessHierarchy = Reader.ReadBool();
-					
 				const FNetRefHandle NetRefHandleToEndReplication = FNetRefHandleManager::MakeNetRefHandleFromId(NetRefHandleIdToEndReplication);
-					
+
+				const EInternalDetachReason DetachReason = (EInternalDetachReason)Reader.ReadBits(GetDetachReasonBitsNeeded());
+
+				if (Reader.IsOverflown())
+				{
+					ensureMsgf(false, TEXT("Error while reading end replication data. Should not happen"));
+					break;
+				}
+
 				// End replication for object
 				const uint32 InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandleToEndReplication);
-				if (InternalIndex != FNetRefHandleManager::InvalidInternalIndex)
+				if (InternalIndex != InvalidInternalNetRefIndex)
 				{
-					constexpr bool bTearOff = false;
-					if (bShouldProcessHierarchy)
+					EndReplication(InternalIndex, DetachReason);
+
+					for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
 					{
-						EndReplication(InternalIndex, bTearOff, bShouldDestroyInstance);
-						for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
-						{
-							// End replication for all subobjects and destroy dynamic ones
-							const FNetRefHandle SubObjectRefHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(SubObjectIndex);
-							const bool bShouldDestroySubObject = SubObjectRefHandle.IsDynamic();
-							EndReplication(SubObjectIndex, bTearOff, bShouldDestroySubObject);
-						}
-					}
-					else
-					{
-						EndReplication(InternalIndex, bTearOff, bShouldDestroyInstance);
+						// End replication for all subobjects and destroy dynamic ones
+						EndReplication(SubObjectIndex, DetachReason);
 					}
 				}
 
 				// Remove from broken list
 				BrokenObjects.RemoveSwap(NetRefHandleToEndReplication);
 
-				UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::ProcessQueuedBatches EndReplication for %s while processing queued batches for %s"), *NetRefHandleToEndReplication.ToString(), *OwnerHandle.ToString());
+				UE_LOGF(LogIris, Verbose, "FReplicationReader::ProcessQueuedBatches EndReplication for %ls while processing queued batches for %ls", *NetRefHandleToEndReplication.ToString(), *OwnerHandle.ToString());
 				continue;
 			}
 
@@ -2874,11 +2680,11 @@ void FReplicationReader::ProcessQueuedBatches()
 				BrokenObjects.AddUnique(OwnerHandle);
 
 				// Log error  if get more incoming data for an object in the broken state we will skip it.
-				UE_LOG(LogIris, Error, TEXT("FReplicationReader::ProcessQueuedBatches Failed to process object batch handle: %s skipping batch data. bIsEndReplication: %d"), ToCStr(OwnerHandle.ToString()), int(CurrentChunk.bIsEndReplicationChunk));
+				UE_LOGF(LogIris, Error, "FReplicationReader::ProcessQueuedBatches Failed to process object batch handle: %ls skipping batch data. bIsEndReplication: %d", ToCStr(OwnerHandle.ToString()), int(CurrentChunk.bIsEndReplicationChunk));
 
 				if (Context.GetError() == GNetError_BrokenNetHandle)
 				{
-					ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::ReplicationDisabled, OwnerHandle, Parameters.ConnectionId);
+					ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::ReplicationDisabled, OwnerHandle, Parameters.ConnectionId, {}, Context.GetErrorContext());
 
 					Context.ResetErrorContext();
 				}
@@ -2921,7 +2727,7 @@ void FReplicationReader::ProcessQueuedBatches()
 		const bool bAllReferencesResolved = PendingBatchData->PendingMustBeMappedReferences.IsEmpty();
 
 		// Look if all CreationDependencies are resolved
-		int32 NumUnknownParents = 0;		
+		int32 NumUnknownParents = 0;
 		for (const FNetRefHandle CreationDependentParent : PendingBatchData->CreationDependentParents)
 		{
 			if (!DoesParentExist(CreationDependentParent))
@@ -2939,7 +2745,7 @@ void FReplicationReader::ProcessQueuedBatches()
 		
 		const bool bAllParentsExist = NumUnknownParents == 0;
 
-		//UE_LOG(LogIris, Display, TEXT("ProcessQueuedBatches found %s to have %d unresolved references and %d non-existing parent"), 
+		//UE_LOGF(LogIris, Display, "ProcessQueuedBatches found %ls to have %d unresolved references and %d non-existing parent", 
 		//	*OwnerHandle.ToString(), PendingBatchData.PendingMustBeMappedReferences.Num(), NumUnknownParents);
 
 		// If we are no longer waiting on references or on creation parents, let's process the data!
@@ -2956,7 +2762,7 @@ void FReplicationReader::ProcessQueuedBatches()
 
 			if ((QueuedBatchTimeoutWarningInterval > 0) && (PendingBatchData->PendingBatchTryProcessCount > QueuedBatchTimeoutWarningInterval) && FPlatformProperties::RequiresCookedData() && !FPlatformMisc::IsDebuggerPresent())
 			{
-				const double CurrentTime = FPlatformTime::Seconds();
+				const double CurrentTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64());// Different to FPlatformTime::Seconds on some platforms due to GetSecondsTimeOffset
 
 				// Log a warning and tell the server about the blockage every X seconds (first after 30secs, again every 10secs after)
 				if (CurrentTime >= PendingBatchData->NextWarningTimeout)
@@ -2965,7 +2771,7 @@ void FReplicationReader::ProcessQueuedBatches()
 
 					if (!bAllParentsExist)
 					{
-						UE_LOG(LogIris, Warning, TEXT("FReplicationWriter::ProcessQueuedBatches: Replication is blocked for longer than normal (%f secs) for %s, Waiting on %d/%d parents to be created.")
+						UE_LOGF(LogIris, Warning, "FReplicationWriter::ProcessQueuedBatches: Replication is blocked for longer than normal (%f secs) for %ls, Waiting on %d/%d parents to be created."
 							   , BlockedTime
 							   , *NetRefHandleManager->PrintObjectFromNetRefHandle(OwnerHandle)
 							   , NumUnknownParents
@@ -2976,7 +2782,7 @@ void FReplicationReader::ProcessQueuedBatches()
 						{
 							const bool bParentExists = DoesParentExist(CreationDependentParent);
 
-							UE_LOG(LogIris, Warning, TEXT("FReplicationWriter::ProcessQueuedBatches: %s CreationDependent parent: %s ."), bParentExists?TEXT("Found"):TEXT("Waiting"), *NetRefHandleManager->PrintObjectFromNetRefHandle(CreationDependentParent));
+							UE_LOGF(LogIris, Warning, "FReplicationWriter::ProcessQueuedBatches: %ls CreationDependent parent: %ls .", bParentExists?TEXT("Found"):TEXT("Waiting"), *NetRefHandleManager->PrintObjectFromNetRefHandle(CreationDependentParent));
 
 							if (!bParentExists)
 							{
@@ -3015,7 +2821,7 @@ void FReplicationReader::ProcessQueuedBatches()
 						{
 							const FString BlockedObjectName = *NetRefHandleManager->PrintObjectFromNetRefHandle(OwnerHandle);
 
-							UE_LOG(LogIris, Warning, TEXT("FReplicationWriter::ProcessQueuedBatches: Replication is blocked for longer than normal for: %s, QueuedBunches: %i, PendingNetRefHandleResolves: %i, BlockedTime: %f")
+							UE_LOGF(LogIris, Warning, "FReplicationWriter::ProcessQueuedBatches: Replication is blocked for longer than normal for: %ls, QueuedBunches: %i, PendingNetRefHandleResolves: %i, BlockedTime: %f"
 								   , *BlockedObjectName
 								   , PendingBatchData->QueuedDataChunks.Num()
 								   , PendingBatchData->PendingMustBeMappedReferences.Num()
@@ -3023,7 +2829,7 @@ void FReplicationReader::ProcessQueuedBatches()
 
 							for (const FNetRefHandle& NetRefHandle : PendingBatchData->PendingMustBeMappedReferences)
 							{
-								UE_LOG(LogIris, Log, TEXT("  NetRefHandle Pending resolve [%s]"), *ObjectReferenceCache->DescribeObjectReference(FObjectReferenceCache::MakeNetObjectReference(NetRefHandle), ResolveContext));
+								UE_LOGF(LogIris, Log, "  NetRefHandle Pending resolve [%ls]", *ObjectReferenceCache->DescribeObjectReference(FObjectReferenceCache::MakeNetObjectReference(NetRefHandle), ResolveContext));
 							}
 
 							#if IRIS_CLIENT_PROFILER_ENABLE
@@ -3046,7 +2852,7 @@ void FReplicationReader::ProcessQueuedBatches()
 	FNetRefHandle ProcessedObject;
 	while (ObjectsProcessed.Dequeue(ProcessedObject))
 	{
-		UE_LOG(LogIris, Verbose, TEXT("Clean-up processed pending object: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(ProcessedObject));
+		UE_LOGF(LogIris, Verbose, "Clean-up processed pending object: %ls", *NetRefHandleManager->PrintObjectFromNetRefHandle(ProcessedObject));
 
 		// Delete the previously processed batch data for this object
 		PendingBatchHolder.Remove(ProcessedObject);
@@ -3060,7 +2866,7 @@ void FReplicationReader::ProcessQueuedBatches()
 
 			for (FNetRefHandle WaitingOwner : WaitingOwners)
 			{
-				//UE_LOG(LogIris, Verbose, TEXT("Pending object: %s was waiting on: %s"), *WaitingOwner.ToString() ,*NetRefHandleManager->PrintObjectFromNetRefHandle(ProcessedObject));
+				//UE_LOGF(LogIris, Verbose, "Pending object: %ls was waiting on: %ls", *WaitingOwner.ToString() ,*NetRefHandleManager->PrintObjectFromNetRefHandle(ProcessedObject));
 
 				if (FPendingBatchData* PendingBatchData = PendingBatchHolder.Find(WaitingOwner))
 				{
@@ -3087,14 +2893,14 @@ void FReplicationReader::ProcessQueuedBatches()
 	}
 }
 
-void FReplicationReader::ProcessHugeObject(FNetSerializationContext& Context)
+void FReplicationReader::ProcessHugeObject(FNetSerializationContext& Context, ENetObjectAttachmentType AttachmentType)
 {
-	if (!Attachments.HasUnprocessedAttachments(ENetObjectAttachmentType::HugeObject, ObjectIndexForOOBAttachment))
+	if (!Attachments.HasUnprocessedAttachments(AttachmentType, ObjectIndexForOOBAttachment))
 	{
 		return;
 	}
 
-	FNetObjectAttachmentReceiveQueue* AttachmentQueue = Attachments.GetQueue(ENetObjectAttachmentType::HugeObject, ObjectIndexForOOBAttachment);
+	FNetObjectAttachmentReceiveQueue* AttachmentQueue = Attachments.GetQueue(AttachmentType, ObjectIndexForOOBAttachment);
 	while (const TRefCountPtr<FNetBlob>* Attachment = AttachmentQueue->PeekReliable())
 	{
 		ProcessHugeObjectAttachment(Context, *Attachment);
@@ -3184,11 +2990,22 @@ void FReplicationReader::Read(FNetSerializationContext& Context)
 	}
 
 	// Assemble and deserialize huge object if present
-	ProcessHugeObject(Context);
+	ProcessHugeObject(Context, ENetObjectAttachmentType::HugeObject);
 	if (Context.HasErrorOrOverflow())
 	{
 		return;
 	}
+
+	// Assemble and deserialize debug object if present
+	ProcessHugeObject(Context, ENetObjectAttachmentType::DebugObject);
+	if (Context.HasErrorOrOverflow())
+	{
+		return;
+	}
+
+	// Reset 
+	ObjectsReadFromHugeObjects.Reset();
+	DebugTraceOffset = 0U;
 
 	// Stats
 	UE_NET_TRACE_PACKET_STATSCOUNTER(Parameters.ReplicationSystem->GetId(), Parameters.ConnectionId, ReplicationReader.ReadObjectBatchCount, ReceivedObjectBatchCountToRead, ENetTraceVerbosity::Trace);
@@ -3217,6 +3034,8 @@ void FReplicationReader::ResolveAndDispatchAttachments(FNetSerializationContext&
 	{
 		return;
 	}
+
+	Context.GetInternalContext()->RPCDoS = RPCDoS;
 
 	// Cache configurables before processing attachments
 	const bool bDispatchReliableAttachments = EnumHasAnyFlags(DispatchFlags, ENetObjectAttachmentDispatchFlags::Reliable);
@@ -3262,7 +3081,7 @@ void FReplicationReader::ResolveAndDispatchAttachments(FNetSerializationContext&
 					{
 						const FReplicationStateDescriptor* Descriptor = Attachment->GetReference()->GetReplicationStateDescriptor();
 
-						UE_LOG(LogIris, Verbose, TEXT("Delaying Attachment - %s for InternalIndex %u." ), (Descriptor != nullptr ? ToCStr(Descriptor->DebugName) : TEXT("N/A")), InternalIndex);
+						UE_LOGF(LogIris, Verbose, "Delaying Attachment - %ls for InternalIndex %u.", (Descriptor != nullptr ? ToCStr(Descriptor->DebugName) : TEXT("N/A")), InternalIndex);
 						break;
 					}
 				}
@@ -3349,7 +3168,7 @@ FString FReplicationReader::PrintObjectInfo(FInternalNetRefIndex ObjectIndex, FN
 	TStringBuilder<512> InfoBuilder;
 
 	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
-	const bool bIsSubObject = ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex;
+	const bool bIsSubObject = ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex;
 	InfoBuilder.Appendf(TEXT("Status info: 0x%llx (%s)"), ObjectInfo->Value, bIsSubObject?TEXT("SubObject"):TEXT("RootObject"));
 
 	const FInternalNetRefIndex RootInternalIndex = bIsSubObject ? ObjectData.SubObjectRootIndex : ObjectIndex;

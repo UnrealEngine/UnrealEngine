@@ -105,6 +105,11 @@ bool FSingleTileEditorViewportClient::EndTransform(const FGizmoState& InState)
 	return HandleEndTransform();
 }
 
+bool FSingleTileEditorViewportClient::OnTransformCanceled(const FGizmoState& InState)
+{
+	return HandleCancelTransform();
+}
+
 bool FSingleTileEditorViewportClient::HandleBeginTransform()
 {
 	if (!bManipulating)
@@ -126,6 +131,15 @@ bool FSingleTileEditorViewportClient::HandleEndTransform()
 		return true;
 	}
 	return false;
+}
+
+bool FSingleTileEditorViewportClient::HandleCancelTransform()
+{
+	if (TileSet)
+	{
+		TileSet->PostEditChange();
+	}
+	return true;
 }
 
 void FSingleTileEditorViewportClient::DrawCanvas(FViewport& InViewport, FSceneView& View, FCanvas& Canvas)

@@ -351,6 +351,8 @@ void TMeshTangents<RealType>::ComputeSeparatePerTriangleTangents(const FDynamicM
 	int32 MaxTriangleID = Mesh->MaxTriangleID();
 	InitializeTriVertexTangents(false);
 
+	const EParallelForFlags ParallelForFlags = Options.bParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
+
 	// compute per-triangle tangent and bitangent
 	ParallelFor(MaxTriangleID, [&](int32 TriangleID)
 	{
@@ -385,8 +387,7 @@ void TMeshTangents<RealType>::ComputeSeparatePerTriangleTangents(const FDynamicM
 				Normalized((TVector<RealType>)ReconsBitangent) );
 		}
 
-	} /*, EParallelForFlags::ForceSingleThread */);
-
+	}, ParallelForFlags);
 }
 
 
@@ -411,6 +412,8 @@ void TMeshTangents<RealType>::ComputeMikkTStyleTangents(const FDynamicMeshNormal
 
 	TArray<int32> DegenerateTris;
 	FCriticalSection DegenerateTrisLock;
+
+	const EParallelForFlags ParallelForFlags = Options.bParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
 
 	// similar process to MikkTSpace:
 	// http://image.diku.dk/projects/media/morten.mikkelsen.08.pdf
@@ -448,7 +451,7 @@ void TMeshTangents<RealType>::ComputeMikkTStyleTangents(const FDynamicMeshNormal
 			return;
 		}
 
-	} /*, EParallelForFlags::ForceSingleThread */ );
+	}, ParallelForFlags);
 
 	// Average triangles tangents across vertex "wedges", ie combine one-ring
 	// triangles that share same UV and Normal, for each triangle-vertex
@@ -586,15 +589,15 @@ void TMeshTangents<RealType>::ComputeMikkTStyleTangents(const FDynamicMeshNormal
 			//TVector<RealType> BTResult = Bitangents[3 * TriangleID + TriIndex];
 			//if (BTResult.SquaredLength() < 0.99)
 			//{
-			//	UE_LOG(LogTemp, Warning, TEXT("TriVertNormal is %f %f %f"), TriVertNormal.X, TriVertNormal.Y, TriVertNormal.Z);
-			//	UE_LOG(LogTemp, Warning, TEXT("GroupTangent is %f %f %f"), GroupTangent.X, GroupTangent.Y, GroupTangent.Z);
-			//	UE_LOG(LogTemp, Warning, TEXT("Orig Bitangent is %f %f %f"), OrigBitangent.X, OrigBitangent.Y, OrigBitangent.Z);
-			//	UE_LOG(LogTemp, Warning, TEXT("Dots are %f %f %f"), TriVertNormal.Dot(GroupTangent), TriVertNormal.Dot(OrigBitangent), GroupTangent.Dot(OrigBitangent));
-			//	UE_LOG(LogTemp, Warning, TEXT("BinormalSign is %f"), BinormalSign);
-			//	UE_LOG(LogTemp, Warning, TEXT("Recons Bitangent is %f %f %f"), BTResult.X, BTResult.Y, BTResult.Z);
+			//	UE_LOGF(LogTemp, Warning, "TriVertNormal is %f %f %f", TriVertNormal.X, TriVertNormal.Y, TriVertNormal.Z);
+			//	UE_LOGF(LogTemp, Warning, "GroupTangent is %f %f %f", GroupTangent.X, GroupTangent.Y, GroupTangent.Z);
+			//	UE_LOGF(LogTemp, Warning, "Orig Bitangent is %f %f %f", OrigBitangent.X, OrigBitangent.Y, OrigBitangent.Z);
+			//	UE_LOGF(LogTemp, Warning, "Dots are %f %f %f", TriVertNormal.Dot(GroupTangent), TriVertNormal.Dot(OrigBitangent), GroupTangent.Dot(OrigBitangent));
+			//	UE_LOGF(LogTemp, Warning, "BinormalSign is %f", BinormalSign);
+			//	UE_LOGF(LogTemp, Warning, "Recons Bitangent is %f %f %f", BTResult.X, BTResult.Y, BTResult.Z);
 			//}
 		}
-	} /*, EParallelForFlags::ForceSingleThread */ );
+	}, ParallelForFlags);
 
 
 	AllDegenerateTris = DegenerateTris;

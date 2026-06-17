@@ -35,10 +35,10 @@ protected:
 protected:
 
 	/** Auxiliary function that serializes whole input data into a byte stream */
-	bool SerializeKeyStateMap(TMap<FString, FString>& OutKeyStateMap);
+	bool SerializeKeyStateMap(TMap<FString, TArray<uint8>>& OutKeyStateMap);
 
 	/** Aux function that deserializes whole input data from a map */
-	bool DeserializeKeyStateMap(const TMap<FString, FString>& InKeyStateMap);
+	bool DeserializeKeyStateMap(const TMap<FString, TArray<uint8>>& InKeyStateMap);
 
 private:
 

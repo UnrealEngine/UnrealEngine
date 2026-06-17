@@ -2,18 +2,11 @@
 
 #include "Utils/NamingTokenUtils.h"
 
+#include "Utils/NamingTokenUtilsPrivate.h"
 #include "NamingTokens.h"
 
 #include "Internationalization/LocKeyFuncs.h"
 #include "Internationalization/Regex.h"
-
-namespace UE::NamingTokens::Utils::Private
-{
-	FString GetTokenPatternString()
-	{
-		return FString::Printf(TEXT(R"(\{\s*((?:[a-zA-Z0-9_]+%s)*[a-zA-Z0-9_]+)\s*\})"), *GetNamespaceDelimiter());
-	}
-}
 
 UFunction* UE::NamingTokens::Utils::GetProcessTokenFunctionSignature()
 {
@@ -45,17 +38,19 @@ FString UE::NamingTokens::Utils::GetNamespaceDelimiter()
 	return Delimiter;
 }
 
-TArray<FString> UE::NamingTokens::Utils::GetTokenKeysFromString(const FString& InTokenString)
+TArray<FString> UE::NamingTokens::Utils::GetTokenKeysFromString(const FString& InTokenString, bool bNormalizeString)
 {
+	const FString NormalizedString = bNormalizeString ? Private::NormalizeTokenString(InTokenString) : InTokenString;
 	static const FString PatternString = Private::GetTokenPatternString();
 	static const FRegexPattern Pattern(PatternString);
-
+	
 	TSet<FString, FLocKeySetFuncs> Tokens;
-	FRegexMatcher Matcher(Pattern, InTokenString);
+	FRegexMatcher Matcher(Pattern, NormalizedString);
 
 	while (Matcher.FindNext())
 	{
 		FString Token = Matcher.GetCaptureGroup(1);
+		Token.RemoveSpacesInline();
 		Tokens.Add(Token);
 	}
 

@@ -4,8 +4,7 @@
 #include "ElectraProtronPlayerImpl.h"
 #include "ElectraProtronPrivate.h"
 #include "MediaSamples.h"
-#include "Utilities/UtilitiesMP4.h"
-#include "Utilities/MP4Boxes/MP4Boxes.h"
+#include "MP4Boxes.h"
 #include "ElectraTextureSample.h"
 #include "IElectraAudioSample.h"
 
@@ -35,6 +34,8 @@ void FElectraProtronPlayer::Close()
 	{
 		ToClose->Close(FImpl::FCompletionDelegate());
 		ToClose.Reset();
+		EventSink.ReceiveMediaEvent(EMediaEvent::TracksChanged);
+		EventSink.ReceiveMediaEvent(EMediaEvent::MediaClosed);
 	}
 	CurrentTexturePool.Reset();
 	CurrentAudioSamplePool.Reset();
@@ -84,7 +85,7 @@ bool FElectraProtronPlayer::Open(const FString& InUrl, const IMediaOptions* InOp
 	if (!InUrl.StartsWith(TEXT("file://")))
 	{
 		LastError = FString::Printf(TEXT("File to open does not start with the file:// scheme"));
-		UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastError);
+		UE_LOGF(LogElectraProtron, Error, "%ls", *LastError);
 		return false;
 	}
 
@@ -178,8 +179,8 @@ void FElectraProtronPlayer::CheckForStateChanges()
 			CurrentInternalState = EInternalState::Ready;
 			CurrentState = EMediaState::Stopped;
 			CurrentStatus = EMediaStatus::None;
-			EventSink.ReceiveMediaEvent(EMediaEvent::TracksChanged);
 			EventSink.ReceiveMediaEvent(EMediaEvent::MediaOpened);
+			EventSink.ReceiveMediaEvent(EMediaEvent::TracksChanged);
 		}
 		else
 		{
@@ -187,7 +188,7 @@ void FElectraProtronPlayer::CheckForStateChanges()
 			CurrentState = EMediaState::Error;
 			CurrentStatus = EMediaStatus::None;
 			EventSink.ReceiveMediaEvent(EMediaEvent::MediaOpenFailed);
-			UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastError);
+			UE_LOGF(LogElectraProtron, Error, "%ls", *LastError);
 		}
 	}
 
@@ -204,7 +205,7 @@ void FElectraProtronPlayer::CheckForStateChanges()
 				CurrentState = EMediaState::Error;
 				CurrentStatus = EMediaStatus::None;
 				EventSink.ReceiveMediaEvent(EMediaEvent::MediaClosed);
-				UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastError);
+				UE_LOGF(LogElectraProtron, Error, "%ls", *LastError);
 				return;
 			}
 		}
@@ -443,6 +444,12 @@ bool FElectraProtronPlayer::SetTrackFormat(EMediaTrackType InTrackType, int32 In
 {
 	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
 	return Player.IsValid() ? Player->SetTrackFormat(InTrackType, InTrackIndex, InFormatIndex) : false;
+}
+
+TOptional<FTimespan> FElectraProtronPlayer::GetTrackDuration(EMediaTrackType InTrackType, int32 InTrackIndex) const
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->GetTrackDuration(InTrackType, InTrackIndex) : TOptional<FTimespan>();
 }
 
 bool FElectraProtronPlayer::QueryCacheState(EMediaCacheState InState, TRangeSet<FTimespan>& OutTimeRanges) const

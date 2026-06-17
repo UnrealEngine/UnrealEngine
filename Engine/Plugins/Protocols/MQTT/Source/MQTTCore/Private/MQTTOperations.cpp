@@ -274,13 +274,13 @@ auto FMQTTPublishPacket::Serialize(FArchive& Ar) -> void
 
 	if(Ar.IsLoading())
 	{
-		// Mark read position here
-		int64 HeaderSize = Ar.Tell();
 		Ar << FixedHeader;
 
 		bIsDuplicate = (FixedHeader.PacketType & 0x08) >> 3;
 		QoS = static_cast<EMQTTQualityOfService>((FixedHeader.PacketType & 0x06) >> 1);
 		bRetain = (FixedHeader.PacketType & 0x01);
+
+		const int64 HeaderEndPosition = Ar.Tell();
 
 		DeserializeString(Ar, Topic);
 
@@ -288,21 +288,19 @@ auto FMQTTPublishPacket::Serialize(FArchive& Ar) -> void
 		{
 			Ar << PacketId;
 		}
-		// Calculate size
-		HeaderSize = Ar.Tell() - HeaderSize;
 
-		int32 PayloadLength = FixedHeader.RemainingLength - HeaderSize;
+		// Calculate variable header size (topic + optional packet id)
+		const int64 VariableHeaderSize = Ar.Tell() - HeaderEndPosition;
+		int32 PayloadLength = FixedHeader.RemainingLength - VariableHeaderSize;
+
 		if(PayloadLength > 0)
 		{
-			PayloadLength += 2;
 			Payload.Init(0, PayloadLength);
 			for(int Idx = 0; Idx < PayloadLength; ++Idx)
 			{
 				Ar << Payload[Idx];
 			}
 		}
-		auto X = Ar.Tell();
-		auto Y = X;
 	}
 	else if(Ar.IsSaving())
 	{

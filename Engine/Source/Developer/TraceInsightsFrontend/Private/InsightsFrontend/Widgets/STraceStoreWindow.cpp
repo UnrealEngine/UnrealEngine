@@ -332,6 +332,15 @@ TSharedRef<SWidget> STraceStoreWindow::ConstructFiltersToolbar()
 			FSlateIcon(FInsightsFrontendStyle::GetStyleSetName(), "Icons.Filter.ToolBar"),
 			false);
 
+		// Filter by Build Version
+		ToolbarBuilder.AddComboButton(
+			FUIAction(),
+			FOnGetContent::CreateSP(this, &STraceStoreWindow::MakeBuildVersionFilterMenu),
+			LOCTEXT("FilterByBuildVersionText", "Build Version"),
+			LOCTEXT("FilterByBuildVersionToolTip", "Filters the list of trace sessions by Build Version."),
+			FSlateIcon(FInsightsFrontendStyle::GetStyleSetName(), "Icons.Filter.ToolBar"),
+			false);
+
 		// Filter by Branch
 		ToolbarBuilder.AddComboButton(
 			FUIAction(),
@@ -341,12 +350,23 @@ TSharedRef<SWidget> STraceStoreWindow::ConstructFiltersToolbar()
 			FSlateIcon(FInsightsFrontendStyle::GetStyleSetName(), "Icons.Filter.ToolBar"),
 			false);
 
-		// Filter by Version
+#if 0
+		// Filter by Changelist
 		ToolbarBuilder.AddComboButton(
 			FUIAction(),
-			FOnGetContent::CreateSP(this, &STraceStoreWindow::MakeVersionFilterMenu),
-			LOCTEXT("FilterByVersionText", "Version"),
-			LOCTEXT("FilterByVersionToolTip", "Filters the list of trace sessions by Version."),
+			FOnGetContent::CreateSP(this, &STraceStoreWindow::MakeChangelistFilterMenu),
+			LOCTEXT("FilterByChangelistText", "Changelist"),
+			LOCTEXT("FilterByChangelistToolTip", "Filters the list of trace sessions by changelist."),
+			FSlateIcon(FInsightsFrontendStyle::GetStyleSetName(), "Icons.Filter.ToolBar"),
+			false);
+#endif
+
+		// Filter by Engine Version
+		ToolbarBuilder.AddComboButton(
+			FUIAction(),
+			FOnGetContent::CreateSP(this, &STraceStoreWindow::MakeEngineVersionFilterMenu),
+			LOCTEXT("FilterByEngineVersionText", "Engine Version"),
+			LOCTEXT("FilterByEngineVersionToolTip", "Filters the list of trace sessions by Engine Version."),
 			FSlateIcon(FInsightsFrontendStyle::GetStyleSetName(), "Icons.Filter.ToolBar"),
 			false);
 
@@ -512,6 +532,22 @@ TSharedRef<SWidget> STraceStoreWindow::ConstructSessionsPanel()
 				]
 			]
 
+			+ SHeaderRow::Column(FTraceListColumns::BuildVersion)
+			.FillWidth(0.25f)
+			.InitialSortMode(EColumnSortMode::Ascending)
+			.SortMode(this, &STraceStoreWindow::GetSortModeForColumn, FTraceListColumns::BuildVersion)
+			.OnSort(this, &STraceStoreWindow::OnSortModeChanged)
+			.OnGetMenuContent(this, &STraceStoreWindow::MakeBuildVersionColumnHeaderMenu)
+			[
+				SNew(SBox)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("BuildVersionColumn", "Build Version"))
+					.ColorAndOpacity_Lambda([this] { return FilterByBuildVersion->IsEmpty() ? FLinearColor(0.5f, 0.5f, 0.5f, 1.0f) : FLinearColor(0.3f, 0.75f, 1.0f, 1.0f); })
+				]
+			]
+
 			+ SHeaderRow::Column(FTraceListColumns::BuildBranch)
 			.FillWidth(0.2f)
 			.InitialSortMode(EColumnSortMode::Ascending)
@@ -528,19 +564,37 @@ TSharedRef<SWidget> STraceStoreWindow::ConstructSessionsPanel()
 				]
 			]
 
-			+ SHeaderRow::Column(FTraceListColumns::BuildVersion)
-			.FillWidth(0.25f)
+#if 0
+			+ SHeaderRow::Column(FTraceListColumns::Changelist)
+			.FillWidth(0.1f)
 			.InitialSortMode(EColumnSortMode::Ascending)
-			.SortMode(this, &STraceStoreWindow::GetSortModeForColumn, FTraceListColumns::BuildVersion)
+			.SortMode(this, &STraceStoreWindow::GetSortModeForColumn, FTraceListColumns::Changelist)
 			.OnSort(this, &STraceStoreWindow::OnSortModeChanged)
-			.OnGetMenuContent(this, &STraceStoreWindow::MakeVersionColumnHeaderMenu)
+			.OnGetMenuContent(this, &STraceStoreWindow::MakeChangelistColumnHeaderMenu)
 			[
 				SNew(SBox)
 				.VAlign(VAlign_Center)
 				[
 					SNew(STextBlock)
-					.Text(LOCTEXT("BuildVersionColumn", "Build Version"))
-					.ColorAndOpacity_Lambda([this] { return FilterByVersion->IsEmpty() ? FLinearColor(0.5f, 0.5f, 0.5f, 1.0f) : FLinearColor(0.3f, 0.75f, 1.0f, 1.0f); })
+					.Text(LOCTEXT("ChangelistColumn", "CL"))
+					.ColorAndOpacity_Lambda([this] { return FilterByChangelist->IsEmpty() ? FLinearColor(0.5f, 0.5f, 0.5f, 1.0f) : FLinearColor(0.3f, 0.75f, 1.0f, 1.0f); })
+				]
+			]
+#endif
+
+			+ SHeaderRow::Column(FTraceListColumns::EngineVersion)
+			.FillWidth(0.1f)
+			.InitialSortMode(EColumnSortMode::Ascending)
+			.SortMode(this, &STraceStoreWindow::GetSortModeForColumn, FTraceListColumns::EngineVersion)
+			.OnSort(this, &STraceStoreWindow::OnSortModeChanged)
+			.OnGetMenuContent(this, &STraceStoreWindow::MakeEngineVersionColumnHeaderMenu)
+			[
+				SNew(SBox)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("EngineVersionColumn", "UE"))
+					.ColorAndOpacity_Lambda([this] { return FilterByEngineVersion->IsEmpty() ? FLinearColor(0.5f, 0.5f, 0.5f, 1.0f) : FLinearColor(0.3f, 0.75f, 1.0f, 1.0f); })
 				]
 			]
 
@@ -1123,8 +1177,8 @@ bool STraceStoreWindow::CanRenameSelectedTrace() const
 	}
 	TSharedPtr<FTraceViewModel> SelectedTrace = GetSingleSelectedTrace();
 	return SelectedTrace.IsValid()
-		&& SelectedTrace->TraceId != FTraceViewModel::InvalidTraceId
-		&& !SelectedTrace->bIsLive;
+		&& SelectedTrace->HasValidId()
+		&& !SelectedTrace->IsLive();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1139,9 +1193,9 @@ void STraceStoreWindow::RenameSelectedTrace()
 	}
 
 	TSharedPtr<FTraceViewModel> SelectedTrace = GetSingleSelectedTrace();
-	SelectedTrace->bIsRenaming = true;
+	SelectedTrace->StartRenaming();
 
-	TSharedPtr<SEditableTextBox> RenameTextBox = SelectedTrace->RenameTextBox.Pin();
+	TSharedPtr<SEditableTextBox> RenameTextBox = SelectedTrace->GetRenameTextBox();
 	if (RenameTextBox.IsValid())
 	{
 		FSlateApplication::Get().SetKeyboardFocus(RenameTextBox.ToSharedRef(), EFocusCause::SetDirectly);
@@ -1161,8 +1215,7 @@ bool STraceStoreWindow::CanDeleteSelectedTraces() const
 	TArray<TSharedPtr<FTraceViewModel>> SelectedTraces = TraceListView->GetSelectedItems();
 	for (const TSharedPtr<FTraceViewModel>& SelectedTrace : SelectedTraces)
 	{
-		if ((SelectedTrace->TraceId != FTraceViewModel::InvalidTraceId) &&
-			!SelectedTrace->bIsLive)
+		if (SelectedTrace->HasValidId() && !SelectedTrace->IsLive())
 		{
 			return true;
 		}
@@ -1183,7 +1236,7 @@ void STraceStoreWindow::DeleteSelectedTraces()
 
 	TArray<TSharedPtr<FTraceViewModel>> TracesToDelete = TraceListView->GetSelectedItems();
 	// Filter the traces that can actually be deleted :
-	TracesToDelete.RemoveAll([](const TSharedPtr<FTraceViewModel>& InTrace) { return (InTrace->TraceId == FTraceViewModel::InvalidTraceId) || InTrace->bIsLive; });
+	TracesToDelete.RemoveAll([](const TSharedPtr<FTraceViewModel>& InTrace) { return !InTrace->HasValidId() || InTrace->IsLive(); });
 	if (TracesToDelete.Num() == 0)
 	{
 		return;
@@ -1196,7 +1249,7 @@ void STraceStoreWindow::DeleteSelectedTraces()
 		TStringBuilder<2048> TraceFilesToDelete;
 		for (int32 TraceIndex = 0; TraceIndex < TracesToDelete.Num() && TraceIndex < 3; ++TraceIndex)
 		{
-			TraceFilesToDelete.Append(TracesToDelete[TraceIndex]->Uri.ToString());
+			TraceFilesToDelete.Append(TracesToDelete[TraceIndex]->GetUri());
 			TraceFilesToDelete.Append(TEXT("\n"));
 		}
 		if (TracesToDelete.Num() > 3)
@@ -1254,7 +1307,7 @@ void STraceStoreWindow::DeleteSelectedTraces()
 			FilteredTraceViewModels.Remove(TraceToDelete);
 
 			TraceViewModels.Remove(TraceToDelete);
-			TraceViewModelMap.Remove(TraceToDelete->TraceId);
+			TraceViewModelMap.Remove(TraceToDelete->GetId());
 		}
 	}
 
@@ -1284,34 +1337,44 @@ void STraceStoreWindow::DeleteSelectedTraces()
 
 bool STraceStoreWindow::DeleteTrace(const TSharedPtr<FTraceViewModel>& TraceToDelete)
 {
-	FString TraceName = TraceToDelete->Name.ToString();
-	UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Deleting \"%s\"..."), *TraceName);
+	FString TraceName = TraceToDelete->GetName();
+	UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Deleting \"%ls\"...", *TraceName);
 
-	if (TraceToDelete->bIsLive)
+	if (TraceToDelete->IsLive())
 	{
 		FText Message = FText::Format(LOCTEXT("CannotDeleteLiveTraceFmt", "Cannot delete a live trace (\"{0}\")!"), FText::FromString(TraceName));
 		ShowFailMessage(Message);
 		return false;
 	}
 
-	FString TraceFile = TraceToDelete->Uri.ToString();
+	FString TraceFile = TraceToDelete->GetUri();
 	if (!FPaths::FileExists(TraceFile) || !IFileManager::Get().Delete(*TraceFile))
 	{
-		UE_LOG(LogInsightsFrontend, Warning, TEXT("[TraceStore] Failed to delete trace file (\"%s\")!"), *TraceFile);
+		UE_LOGF(LogInsightsFrontend, Warning, "[TraceStore] Failed to delete trace file (\"%ls\")!", *TraceFile);
 
 		FText Message = FText::Format(LOCTEXT("DeleteFailFmt", "Failed to delete \"{0}\"!"), FText::FromString(TraceName));
 		ShowFailMessage(Message);
 		return false;
 	}
 
-	UE_LOG(LogInsightsFrontend, Verbose, TEXT("[TraceStore] Deleted utrace file (\"%s\")."), *TraceFile);
+	UE_LOGF(LogInsightsFrontend, Verbose, "[TraceStore] Deleted utrace file (\"%ls\").", *TraceFile);
 
 	FString CacheFile = FPaths::ChangeExtension(TraceFile, TEXT("ucache"));
 	if (FPaths::FileExists(CacheFile))
 	{
 		if (IFileManager::Get().Delete(*CacheFile))
 		{
-			UE_LOG(LogInsightsFrontend, Verbose, TEXT("[TraceStore] Deleted ucache file (\"%s\")."), *CacheFile);
+			UE_LOGF(LogInsightsFrontend, Verbose, "[TraceStore] Deleted ucache file (\"%ls\").", *CacheFile);
+		}
+	}
+
+	// Also delete the metadata ini file (<trace>.utrace.ini) if present.
+	const FString SidecarFile = TraceFile + TEXT(".ini");
+	if (FPaths::FileExists(SidecarFile))
+	{
+		if (IFileManager::Get().Delete(*SidecarFile))
+		{
+			UE_LOGF(LogInsightsFrontend, Verbose, "[TraceStore] Deleted sidecar ini file (\"%ls\").", *SidecarFile);
 		}
 	}
 
@@ -1323,8 +1386,7 @@ bool STraceStoreWindow::DeleteTrace(const TSharedPtr<FTraceViewModel>& TraceToDe
 bool STraceStoreWindow::CanCopyTraceId() const
 {
 	TSharedPtr<FTraceViewModel> SelectedTrace = GetSingleSelectedTrace();
-	return SelectedTrace.IsValid()
-		&& SelectedTrace->TraceId != FTraceViewModel::InvalidTraceId;
+	return SelectedTrace.IsValid() && SelectedTrace->HasValidId();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1334,7 +1396,7 @@ void STraceStoreWindow::CopyTraceId()
 	if (CanCopyTraceId())
 	{
 		TSharedPtr<FTraceViewModel> SelectedTrace = GetSingleSelectedTrace();
-		FString ClipboardText = FString::Printf(TEXT("0x%X"), SelectedTrace->TraceId);
+		FString ClipboardText = FString::Printf(TEXT("0x%X"), SelectedTrace->GetId());
 		FPlatformApplicationMisc::ClipboardCopy(*ClipboardText);
 	}
 }
@@ -1344,8 +1406,7 @@ void STraceStoreWindow::CopyTraceId()
 bool STraceStoreWindow::CanCopyFullPath() const
 {
 	TSharedPtr<FTraceViewModel> SelectedTrace = GetSingleSelectedTrace();
-	return SelectedTrace.IsValid()
-		&& SelectedTrace->TraceId != FTraceViewModel::InvalidTraceId;
+	return SelectedTrace.IsValid() && SelectedTrace->HasValidId();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1355,7 +1416,7 @@ void STraceStoreWindow::CopyFullPath()
 	if (CanCopyFullPath())
 	{
 		TSharedPtr<FTraceViewModel> SelectedTrace = GetSingleSelectedTrace();
-		FPlatformApplicationMisc::ClipboardCopy(*SelectedTrace->Uri.ToString());
+		FPlatformApplicationMisc::ClipboardCopy(*SelectedTrace->GetUri());
 	}
 }
 
@@ -1368,8 +1429,7 @@ bool STraceStoreWindow::CanOpenContainingFolder() const
 		return false;
 	}
 	TSharedPtr<FTraceViewModel> SelectedTrace = GetSingleSelectedTrace();
-	return SelectedTrace.IsValid()
-		&& SelectedTrace->TraceId != FTraceViewModel::InvalidTraceId;
+	return SelectedTrace.IsValid() && SelectedTrace->HasValidId();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1381,7 +1441,7 @@ void STraceStoreWindow::OpenContainingFolder()
 	if (CanOpenContainingFolder())
 	{
 		TSharedPtr<FTraceViewModel> SelectedTrace = GetSingleSelectedTrace();
-		FPlatformProcess::ExploreFolder(*SelectedTrace->Uri.ToString());
+		FPlatformProcess::ExploreFolder(*SelectedTrace->GetUri());
 	}
 }
 
@@ -1389,7 +1449,7 @@ void STraceStoreWindow::OpenContainingFolder()
 
 bool STraceStoreWindow::HasAnyLiveTrace() const
 {
-	return TraceViewModels.FindByPredicate(&FTraceViewModel::bIsLive) != nullptr;
+	return TraceViewModels.FindByPredicate([](const TSharedPtr<FTraceViewModel>& Trace) { return Trace->IsLive(); }) != nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1477,7 +1537,7 @@ FSlateColor STraceStoreWindow::GetColorByPath(const FString& Uri)
 		return FAppStyle::Get().GetSlateColor((*Dir)->Color);
 	}
 	// If this is default trace store directory, use foreground
-	return FSlateColor(FSlateColor::UseForeground());
+	return FSlateColor::UseForeground();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1568,7 +1628,7 @@ void STraceStoreWindow::RefreshTraceList()
 		if (NewTracesChangeSerial != TracesChangeSerial || bSettingsChanged)
 		{
 			TracesChangeSerial = NewTracesChangeSerial;
-			//UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Syncing the trace list with StoreBrowser..."));
+			//UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Syncing the trace list with StoreBrowser...");
 
 			const TArray<TSharedPtr<FStoreBrowserTraceInfo>>& InTraces = StoreBrowser->GetTraces();
 			const TMap<uint32, TSharedPtr<FStoreBrowserTraceInfo>>& InTraceMap = StoreBrowser->GetTraceMap();
@@ -1579,13 +1639,13 @@ void STraceStoreWindow::RefreshTraceList()
 				for (int32 TraceIndex = 0; TraceIndex < TraceViewModelCount; ++TraceIndex)
 				{
 					FTraceViewModel& Trace = *TraceViewModels[TraceIndex];
-					const TSharedPtr<FStoreBrowserTraceInfo>* InTracePtrPtr = InTraceMap.Find(Trace.TraceId);
+					const TSharedPtr<FStoreBrowserTraceInfo>* InTracePtrPtr = InTraceMap.Find(Trace.GetId());
 					if (!InTracePtrPtr)
 					{
 						// This trace was removed.
 						RemovedTraces++;
 						TraceViewModels.RemoveAtSwap(TraceIndex);
-						TraceViewModelMap.Remove(Trace.TraceId);
+						TraceViewModelMap.Remove(Trace.GetId());
 						TraceIndex--;
 						TraceViewModelCount--;
 					}
@@ -1600,7 +1660,7 @@ void STraceStoreWindow::RefreshTraceList()
 				if (TracePtrPtr)
 				{
 					FTraceViewModel& Trace = **TracePtrPtr;
-					if (Trace.ChangeSerial != SourceTrace.ChangeSerial || bSettingsChanged)
+					if (Trace.GetChangeSerial() != SourceTrace.ChangeSerial || bSettingsChanged)
 					{
 						// This trace was updated or settings updated
 						UpdatedTraces++;
@@ -1612,10 +1672,10 @@ void STraceStoreWindow::RefreshTraceList()
 					// This trace was added.
 					AddedTraces++;
 					TSharedPtr<FTraceViewModel> TracePtr = MakeShared<FTraceViewModel>();
-					TracePtr->TraceId = SourceTrace.TraceId;
+					TracePtr->SetId(SourceTrace.TraceId);
 					UpdateTrace(*TracePtr, SourceTrace);
 					TraceViewModels.Add(TracePtr);
-					TraceViewModelMap.Add(TracePtr->TraceId, TracePtr);
+					TraceViewModelMap.Add(TracePtr->GetId(), TracePtr);
 				}
 			}
 		}
@@ -1633,7 +1693,7 @@ void STraceStoreWindow::RefreshTraceList()
 	const double Duration = StopwatchTotal.GetAccumulatedTime();
 	if ((Duration > 0.0001) && (UpdatedTraces > 0 || AddedTraces > 0 || RemovedTraces > 0))
 	{
-		UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] The trace list refreshed in %.0f ms (%d traces : %d updated, %d added, %d removed)."),
+		UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] The trace list refreshed in %.0f ms (%d traces : %d updated, %d added, %d removed).",
 			Duration * 1000.0, TraceViewModels.Num(), UpdatedTraces, AddedTraces, RemovedTraces);
 	}
 }
@@ -1649,61 +1709,63 @@ bool STraceStoreWindow::IsConnected() const
 
 void STraceStoreWindow::UpdateTrace(FTraceViewModel& InOutTrace, const FStoreBrowserTraceInfo& InSourceTrace)
 {
-	check(InOutTrace.TraceId == InSourceTrace.TraceId);
+	check(InOutTrace.GetId() == InSourceTrace.TraceId);
 
-	InOutTrace.ChangeSerial = InSourceTrace.ChangeSerial;
+	InOutTrace.SetChangeSerial(InSourceTrace.ChangeSerial);
 
-	InOutTrace.Name = FText::FromString(InSourceTrace.Name);
-	InOutTrace.Uri = FText::FromString(InSourceTrace.Uri);
-	InOutTrace.DirectoryColor = GetColorByPath(InSourceTrace.Uri);
+	InOutTrace.SetName(InSourceTrace.Name);
+	InOutTrace.SetUri(InSourceTrace.Uri);
+	InOutTrace.SetDirectoryColor(GetColorByPath(InSourceTrace.Uri));
 
-	InOutTrace.Timestamp = InSourceTrace.Timestamp;
-	InOutTrace.Size = InSourceTrace.Size;
+	InOutTrace.SetTimestamp(InSourceTrace.Timestamp);
+	InOutTrace.SetSize(InSourceTrace.Size);
 
-	InOutTrace.bIsLive = InSourceTrace.bIsLive;
-	InOutTrace.IpAddress = InSourceTrace.IpAddress;
+	InOutTrace.SetIsLive(InSourceTrace.bIsLive);
+	InOutTrace.SetIpAddress(InSourceTrace.IpAddress);
 
 	// Is metadata updated?
-	if (!InOutTrace.bIsMetadataUpdated && InSourceTrace.MetadataUpdateCount == 0)
+	if (!InOutTrace.IsMetadataUpdated() && InSourceTrace.MetadataUpdateCount == 0)
 	{
-		InOutTrace.bIsMetadataUpdated = true;
-		InOutTrace.Platform = FText::FromString(InSourceTrace.Platform);
+		InOutTrace.SetIsMetadataUpdated(true);
+		InOutTrace.SetPlatform(InSourceTrace.Platform);
 		if (!InSourceTrace.ProjectName.IsEmpty())
 		{
-			InOutTrace.AppName = FText::FromString(InSourceTrace.ProjectName);
+			InOutTrace.SetAppName(InSourceTrace.ProjectName);
 		}
 		else
 		{
-			InOutTrace.AppName = FText::FromString(InSourceTrace.AppName);
+			InOutTrace.SetAppName(InSourceTrace.AppName);
 		}
-		InOutTrace.CommandLine = FText::FromString(InSourceTrace.CommandLine);
-		InOutTrace.Branch = FText::FromString(InSourceTrace.Branch);
-		InOutTrace.BuildVersion = FText::FromString(InSourceTrace.BuildVersion);
-		InOutTrace.Changelist = InSourceTrace.Changelist;
-		InOutTrace.ConfigurationType = InSourceTrace.ConfigurationType;
-		InOutTrace.TargetType = InSourceTrace.TargetType;
+		InOutTrace.SetBuildConfiguration(InSourceTrace.ConfigurationType);
+		InOutTrace.SetBuildTarget(InSourceTrace.TargetType);
+		InOutTrace.SetBuildVersion(InSourceTrace.BuildVersion);
+		InOutTrace.SetBuildBranch(InSourceTrace.Branch);
+		InOutTrace.SetChangelist(InSourceTrace.Changelist);
+		InOutTrace.SetEngineVersion(InSourceTrace.EngineVersion);
+		InOutTrace.SetCommandLine(InSourceTrace.CommandLine);
+		InOutTrace.SetVFSPaths(InSourceTrace.VFSPaths);
 	}
 
 	const FInsightsFrontendSettings& Settings = GetSettings();
 
 	// Auto start analysis for a live trace session.
-	if (InOutTrace.bIsLive &&
-		InOutTrace.bIsMetadataUpdated &&
+	if (InOutTrace.IsLive() &&
+		InOutTrace.IsMetadataUpdated() &&
 		Settings.IsAutoStartAnalysisEnabled() && // is auto start enabled?
-		!AutoStartedSessions.Contains(InOutTrace.TraceId)) // is not already auto-started?
+		!AutoStartedSessions.Contains(InOutTrace.GetId())) // is not already auto-started?
 	{
 		const FString& AutoStartPlatformFilterStr = Settings.GetAutoStartAnalysisPlatform();
 		const FString& AutoStartAppNameFilterStr = Settings.GetAutoStartAnalysisAppName();
 
 		// matches filter?
-		if ((AutoStartPlatformFilterStr.IsEmpty() || FCString::Strcmp(*AutoStartPlatformFilterStr, *InOutTrace.Platform.ToString()) == 0) &&
-			(AutoStartAppNameFilterStr.IsEmpty() || FCString::Strcmp(*AutoStartAppNameFilterStr, *InOutTrace.AppName.ToString()) == 0) &&
-			(AutoStartConfigurationTypeFilter == EBuildConfiguration::Unknown || AutoStartConfigurationTypeFilter == InOutTrace.ConfigurationType) &&
-			(AutoStartTargetTypeFilter == EBuildTargetType::Unknown || AutoStartTargetTypeFilter == InOutTrace.TargetType))
+		if ((AutoStartPlatformFilterStr.IsEmpty() || FCString::Strcmp(*AutoStartPlatformFilterStr, *InOutTrace.GetPlatform()) == 0) &&
+			(AutoStartAppNameFilterStr.IsEmpty() || FCString::Strcmp(*AutoStartAppNameFilterStr, *InOutTrace.GetAppName()) == 0) &&
+			(AutoStartConfigurationTypeFilter == EBuildConfiguration::Unknown || AutoStartConfigurationTypeFilter == InOutTrace.GetBuildConfiguration()) &&
+			(AutoStartTargetTypeFilter == EBuildTargetType::Unknown || AutoStartTargetTypeFilter == InOutTrace.GetBuildTarget()))
 		{
-			UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Auto starting analysis for trace with id 0x%08X..."), InOutTrace.TraceId);
-			AutoStartedSessions.Add(InOutTrace.TraceId);
-			OpenTraceSession(InOutTrace.TraceId);
+			UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Auto starting analysis for trace with id 0x%08X...", InOutTrace.GetId());
+			AutoStartedSessions.Add(InOutTrace.GetId());
+			OpenTraceSession(InOutTrace.GetId());
 		}
 	}
 }
@@ -1733,14 +1795,14 @@ void STraceStoreWindow::UpdateTraceListView()
 		TArray<TSharedPtr<FTraceViewModel>> SelectedTraces = TraceListView->GetSelectedItems();
 		for (const TSharedPtr<FTraceViewModel>& SelectedTrace : SelectedTraces)
 		{
-			TSharedPtr<FTraceViewModel>* FoundNewTrace = TraceViewModelMap.Find(SelectedTrace->TraceId);
+			TSharedPtr<FTraceViewModel>* FoundNewTrace = TraceViewModelMap.Find(SelectedTrace->GetId());
 			if (!FoundNewTrace)
 			{
-				FoundNewTrace = TraceViewModels.FindByPredicate([SelectedTrace](const TSharedPtr<FTraceViewModel>& Trace) { return Trace->Uri.EqualTo(SelectedTrace->Uri); });
+				FoundNewTrace = TraceViewModels.FindByPredicate([SelectedTrace](const TSharedPtr<FTraceViewModel>& Trace) { return Trace->HasSameUri(*SelectedTrace); });
 			}
 			if (!FoundNewTrace)
 			{
-				FoundNewTrace = TraceViewModels.FindByPredicate([SelectedTrace](const TSharedPtr<FTraceViewModel>& Trace) { return Trace->Name.EqualTo(SelectedTrace->Name); });
+				FoundNewTrace = TraceViewModels.FindByPredicate([SelectedTrace](const TSharedPtr<FTraceViewModel>& Trace) { return Trace->HasSameName(*SelectedTrace); });
 			}
 			if (FoundNewTrace)
 			{
@@ -1873,7 +1935,7 @@ void STraceStoreWindow::EnableAutoConnect()
 	AutoConnectEvent = CreateEvent(NULL, true, false, TEXT("Local\\UnrealInsightsAutoConnect"));
 	if (AutoConnectEvent == nullptr || GetLastError() != ERROR_SUCCESS)
 	{
-		UE_LOG(LogInsightsFrontend, Warning, TEXT("[TraceStore] Failed to create AutoConnect event."));
+		UE_LOGF(LogInsightsFrontend, Warning, "[TraceStore] Failed to create AutoConnect event.");
 	}
 #elif PLATFORM_MAC || PLATFORM_LINUX
 	ensure(AutoConnectEvent == SEM_FAILED);
@@ -1881,7 +1943,7 @@ void STraceStoreWindow::EnableAutoConnect()
 	AutoConnectEvent = sem_open("/UnrealInsightsAutoConnect", O_CREAT | O_WRONLY | O_EXCL, 0644, 1);
 	if (AutoConnectEvent == SEM_FAILED)
 	{
-		UE_LOG(LogInsightsFrontend, Warning, TEXT("[TraceStore] Failed to create AutoConnect semaphore: %d"), errno);
+		UE_LOGF(LogInsightsFrontend, Warning, "[TraceStore] Failed to create AutoConnect semaphore: %d", errno);
 	}
 #endif
 }
@@ -1903,7 +1965,7 @@ void STraceStoreWindow::DisableAutoConnect()
 		AutoConnectEvent = SEM_FAILED;
 		if (sem_unlink("/UnrealInsightsAutoConnect"))
 		{
-			UE_LOG(LogInsightsFrontend, Warning, TEXT("[TraceStore] Failed to remove AutoConnect semaphore: %d"), errno);
+			UE_LOGF(LogInsightsFrontend, Warning, "[TraceStore] Failed to remove AutoConnect semaphore: %d", errno);
 		}
 	}
 #endif
@@ -2076,8 +2138,7 @@ FReply STraceStoreWindow::OnDrop(const FGeometry& MyGeometry, const FDragDropEve
 bool STraceStoreWindow::Open_IsEnabled() const
 {
 	TSharedPtr<FTraceViewModel> SelectedTrace = GetSingleSelectedTrace();
-	return SelectedTrace.IsValid()
-		&& SelectedTrace->TraceId != FTraceViewModel::InvalidTraceId;
+	return SelectedTrace.IsValid() && SelectedTrace->HasValidId();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2143,7 +2204,7 @@ void STraceStoreWindow::OpenTraceFile()
 
 void STraceStoreWindow::OpenTraceFile(const FString& InTraceFile)
 {
-	UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Start analysis (in separate process) for trace file: \"%s\""), *InTraceFile);
+	UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Start analysis (in separate process) for trace file: \"%ls\"", *InTraceFile);
 
 	FString CmdLine = TEXT("-OpenTraceFile=\"") + InTraceFile + TEXT("\"");
 
@@ -2161,10 +2222,9 @@ void STraceStoreWindow::OpenTraceFile(const FString& InTraceFile)
 
 void STraceStoreWindow::OpenTraceSession(TSharedPtr<FTraceViewModel> InTraceSession)
 {
-	if (InTraceSession.IsValid() &&
-		InTraceSession->TraceId != FTraceViewModel::InvalidTraceId)
+	if (InTraceSession.IsValid() && InTraceSession->HasValidId())
 	{
-		OpenTraceSession(InTraceSession->TraceId);
+		OpenTraceSession(InTraceSession->GetId());
 	}
 }
 
@@ -2179,7 +2239,7 @@ void STraceStoreWindow::OpenTraceSession(uint32 InTraceId)
 		return;
 	}
 
-	UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Start analysis (in separate process) for trace id: 0x%08X"), InTraceId);
+	UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Start analysis (in separate process) for trace id: 0x%08X", InTraceId);
 
 	FString CmdLine = FString::Printf(TEXT("-OpenTraceId=0x%X -Store=%u.%u.%u.%u:%u"),
 		InTraceId,
@@ -2199,7 +2259,7 @@ void STraceStoreWindow::OpenTraceSession(uint32 InTraceId)
 	if (TraceSessionPtrPtr)
 	{
 		FTraceViewModel& TraceSession = **TraceSessionPtrPtr;
-		SplashScreenOverlayTraceFile = FPaths::GetBaseFilename(TraceSession.Uri.ToString());
+		SplashScreenOverlayTraceFile = FPaths::GetBaseFilename(TraceSession.GetUri());
 	}
 	ShowSplashScreenOverlay();
 }
@@ -2247,7 +2307,7 @@ TSharedRef<SWidget> STraceStoreWindow::MakeTraceListMenu()
 	{
 		// Make a copy of the trace list (to allow list view to be sorted by other criteria).
 		TArray<TSharedPtr<FTraceViewModel>> SortedTraces(TraceViewModels);
-		Algo::SortBy(SortedTraces, &FTraceViewModel::Timestamp);
+		Algo::SortBy(SortedTraces, [](const TSharedPtr<FTraceViewModel>& Trace) { return Trace->GetTimestamp(); });
 
 		int32 TraceCountLimit = 10; // top 10
 
@@ -2256,8 +2316,8 @@ TSharedRef<SWidget> STraceStoreWindow::MakeTraceListMenu()
 		{
 			const FTraceViewModel& Trace = *SortedTraces[TraceIndex];
 
-			FText Label = Trace.Name;
-			if (Trace.bIsLive)
+			FText Label = Trace.GetNameText();
+			if (Trace.IsLive())
 			{
 				Label = FText::Format(LOCTEXT("LiveTraceTextFmt", "{0} (LIVE!)"), Label);
 			}
@@ -2266,7 +2326,7 @@ TSharedRef<SWidget> STraceStoreWindow::MakeTraceListMenu()
 				Label,
 				TAttribute<FText>(), // no tooltip
 				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSP(this, &STraceStoreWindow::OpenTraceSession, Trace.TraceId)),
+				FUIAction(FExecuteAction::CreateSP(this, &STraceStoreWindow::OpenTraceSession, Trace.GetId())),
 				NAME_None,
 				EUserInterfaceActionType::Button);
 		}
@@ -2508,6 +2568,43 @@ void STraceStoreWindow::BuildBuildTargetFilterSubMenu(FMenuBuilder& InMenuBuilde
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+TSharedRef<SWidget> STraceStoreWindow::MakeBuildVersionColumnHeaderMenu()
+{
+	FSlateApplication::Get().CloseToolTip();
+
+	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
+
+	MenuBuilder.BeginSection("Filter", LOCTEXT("ColumnHeaderMenuSection_BuildVersionFilter", "Build Version Filter"));
+	BuildBuildVersionFilterSubMenu(MenuBuilder);
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<SWidget> STraceStoreWindow::MakeBuildVersionFilterMenu()
+{
+	FSlateApplication::Get().CloseToolTip();
+
+	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
+
+	MenuBuilder.BeginSection("Filter", LOCTEXT("MenuSection_BuildVersionFilter", "Build Version Filter"));
+	BuildBuildVersionFilterSubMenu(MenuBuilder);
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STraceStoreWindow::BuildBuildVersionFilterSubMenu(FMenuBuilder& InMenuBuilder)
+{
+	FilterByBuildVersion->BuildMenu(InMenuBuilder, *this);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 TSharedRef<SWidget> STraceStoreWindow::MakeBranchColumnHeaderMenu()
 {
 	FSlateApplication::Get().CloseToolTip();
@@ -2545,14 +2642,14 @@ void STraceStoreWindow::BuildBranchFilterSubMenu(FMenuBuilder& InMenuBuilder)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedRef<SWidget> STraceStoreWindow::MakeVersionColumnHeaderMenu()
+TSharedRef<SWidget> STraceStoreWindow::MakeChangelistColumnHeaderMenu()
 {
 	FSlateApplication::Get().CloseToolTip();
 
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
 
-	MenuBuilder.BeginSection("Filter", LOCTEXT("ColumnHeaderMenuSection_VersionFilter", "Version Filter"));
-	BuildVersionFilterSubMenu(MenuBuilder);
+	MenuBuilder.BeginSection("Filter", LOCTEXT("ColumnHeaderMenuSection_ChangelistFilter", "Changelist Filter"));
+	BuildChangelistFilterSubMenu(MenuBuilder);
 	MenuBuilder.EndSection();
 
 	return MenuBuilder.MakeWidget();
@@ -2560,14 +2657,14 @@ TSharedRef<SWidget> STraceStoreWindow::MakeVersionColumnHeaderMenu()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedRef<SWidget> STraceStoreWindow::MakeVersionFilterMenu()
+TSharedRef<SWidget> STraceStoreWindow::MakeChangelistFilterMenu()
 {
 	FSlateApplication::Get().CloseToolTip();
 
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
 
-	MenuBuilder.BeginSection("Filter", LOCTEXT("MenuSection_VersionFilter", "Version Filter"));
-	BuildVersionFilterSubMenu(MenuBuilder);
+	MenuBuilder.BeginSection("Filter", LOCTEXT("MenuSection_ChangelistFilter", "Changelist Filter"));
+	BuildChangelistFilterSubMenu(MenuBuilder);
 	MenuBuilder.EndSection();
 
 	return MenuBuilder.MakeWidget();
@@ -2575,9 +2672,46 @@ TSharedRef<SWidget> STraceStoreWindow::MakeVersionFilterMenu()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STraceStoreWindow::BuildVersionFilterSubMenu(FMenuBuilder& InMenuBuilder)
+void STraceStoreWindow::BuildChangelistFilterSubMenu(FMenuBuilder& InMenuBuilder)
 {
-	FilterByVersion->BuildMenu(InMenuBuilder, *this);
+	FilterByChangelist->BuildMenu(InMenuBuilder, *this);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<SWidget> STraceStoreWindow::MakeEngineVersionColumnHeaderMenu()
+{
+	FSlateApplication::Get().CloseToolTip();
+
+	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
+
+	MenuBuilder.BeginSection("Filter", LOCTEXT("ColumnHeaderMenuSection_EngineVersionFilter", "Engine Version Filter"));
+	BuildEngineVersionFilterSubMenu(MenuBuilder);
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<SWidget> STraceStoreWindow::MakeEngineVersionFilterMenu()
+{
+	FSlateApplication::Get().CloseToolTip();
+
+	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
+
+	MenuBuilder.BeginSection("Filter", LOCTEXT("MenuSection_EngineVersionFilter", "Engine Version Filter"));
+	BuildEngineVersionFilterSubMenu(MenuBuilder);
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STraceStoreWindow::BuildEngineVersionFilterSubMenu(FMenuBuilder& InMenuBuilder)
+{
+	FilterByEngineVersion->BuildMenu(InMenuBuilder, *this);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2736,7 +2870,7 @@ FReply STraceStoreWindow::AddWatchDir_Clicked()
 		{
 			FPaths::MakePlatformFilename(SelectedDirectory);
 
-			UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Adding monitored directory: \"%s\"..."), *SelectedDirectory);
+			UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Adding monitored directory: \"%ls\"...", *SelectedDirectory);
 
 			UE::Trace::FStoreClient* StoreClient = TraceStoreConnection->GetStoreClient();
 			if (!StoreClient ||
@@ -2856,11 +2990,17 @@ void STraceStoreWindow::CreateFilters()
 	FilterByBuildTarget = MakeShared<FTraceFilterByBuildTarget>();
 	Filters->Add(FilterByBuildTarget);
 
+	FilterByBuildVersion = MakeShared<FTraceFilterByBuildVersion>();
+	Filters->Add(FilterByBuildVersion);
+
 	FilterByBranch = MakeShared<FTraceFilterByBranch>();
 	Filters->Add(FilterByBranch);
 
-	FilterByVersion = MakeShared<FTraceFilterByVersion>();
-	Filters->Add(FilterByVersion);
+	FilterByChangelist = MakeShared<FTraceFilterByChangelist>();
+	Filters->Add(FilterByChangelist);
+
+	FilterByEngineVersion = MakeShared<FTraceFilterByEngineVersion>();
+	Filters->Add(FilterByEngineVersion);
 
 	FilterBySize = MakeShared<FTraceFilterBySize>();
 	Filters->Add(FilterBySize);
@@ -2875,11 +3015,11 @@ void STraceStoreWindow::HandleItemToStringArray(const FTraceViewModel& InTrace, 
 {
 	if (bSearchByCommandLine)
 	{
-		OutSearchStrings.Add(InTrace.CommandLine.ToString());
+		OutSearchStrings.Add(InTrace.GetCommandLine());
 	}
 	else
 	{
-		OutSearchStrings.Add(InTrace.Name.ToString());
+		OutSearchStrings.Add(InTrace.GetName());
 	}
 }
 
@@ -2894,8 +3034,10 @@ void STraceStoreWindow::UpdateFiltering()
 		FilterByAppName->IsEmpty() &&
 		FilterByBuildConfig->IsEmpty() &&
 		FilterByBuildTarget->IsEmpty() &&
+		FilterByBuildVersion->IsEmpty() &&
 		FilterByBranch->IsEmpty() &&
-		FilterByVersion->IsEmpty() &&
+		FilterByChangelist->IsEmpty() &&
+		FilterByEngineVersion->IsEmpty() &&
 		FilterBySize->IsEmpty() &&
 		FilterByStatus->IsEmpty())
 	{
@@ -2926,8 +3068,8 @@ void STraceStoreWindow::UpdateFilterStatsText()
 	uint64 FilterdTotalSize = 0;
 	for (const TSharedPtr<FTraceViewModel>& Trace : FilteredTraceViewModels)
 	{
-		FilterdTotalSize += Trace->Size;
-		if (Trace->bIsLive)
+		FilterdTotalSize += Trace->GetSize();
+		if (Trace->IsLive())
 		{
 			bFilterStatsTextIsDirty = true;
 		}
@@ -2982,57 +3124,74 @@ void STraceStoreWindow::UpdateSorting()
 	{
 		if (SortMode == EColumnSortMode::Ascending)
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
-				{ return A->Timestamp < B->Timestamp; });
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+				{
+					return A->GetTimestamp() < B->GetTimestamp();
+				});
 		}
 		else
 		{
 			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
-				{ return A->Timestamp > B->Timestamp; });
+				{ return A->GetTimestamp() > B->GetTimestamp(); });
 		}
 	}
 	else if (SortColumn == FTraceListColumns::Name)
 	{
 		if (SortMode == EColumnSortMode::Ascending)
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
-				{ return A->Name.CompareTo(B->Name) < 0; });
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+				{
+					return A->GetNameText().CompareTo(B->GetNameText()) < 0;
+				});
 		}
 		else
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
-				{ return B->Name.CompareTo(A->Name) < 0; });
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+				{
+					return B->GetNameText().CompareTo(A->GetNameText()) < 0;
+				});
 		}
 	}
 	else if (SortColumn == FTraceListColumns::Uri)
 	{
 		if (SortMode == EColumnSortMode::Ascending)
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
-				{ return A->Uri.CompareTo(B->Uri) < 0; });
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+				{
+					return A->GetUriText().CompareTo(B->GetUriText()) < 0;
+				});
 		}
 		else
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
-				{ return B->Uri.CompareTo(A->Uri) < 0; });
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+				{
+					return B->GetUriText().CompareTo(A->GetUriText()) < 0;
+				});
 		}
 	}
 	else if (SortColumn == FTraceListColumns::Platform)
 	{
 		if (SortMode == EColumnSortMode::Ascending)
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
 				{
-					int32 CompareResult = A->Platform.CompareTo(B->Platform);
-					return CompareResult == 0 ? A->Timestamp < B->Timestamp : CompareResult < 0;
+					int32 CompareResult = A->GetPlatformText().CompareTo(B->GetPlatformText());
+					return CompareResult == 0 ? A->GetTimestamp() < B->GetTimestamp() : CompareResult < 0;
 				});
 		}
 		else
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
 				{
-					int32 CompareResult = B->Platform.CompareTo(A->Platform);
-					return CompareResult == 0 ? A->Timestamp < B->Timestamp : CompareResult < 0;
+					int32 CompareResult = B->GetPlatformText().CompareTo(A->GetPlatformText());
+					return CompareResult == 0 ? A->GetTimestamp() < B->GetTimestamp() : CompareResult < 0;
 				});
 		}
 	}
@@ -3040,18 +3199,20 @@ void STraceStoreWindow::UpdateSorting()
 	{
 		if (SortMode == EColumnSortMode::Ascending)
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
 				{
-					int32 CompareResult = A->AppName.CompareTo(B->AppName);
-					return CompareResult == 0 ? A->Timestamp < B->Timestamp : CompareResult < 0;
+					int32 CompareResult = A->GetAppNameText().CompareTo(B->GetAppNameText());
+					return CompareResult == 0 ? A->GetTimestamp() < B->GetTimestamp() : CompareResult < 0;
 				});
 		}
 		else
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
 				{
-					int32 CompareResult = B->AppName.CompareTo(A->AppName);
-					return CompareResult == 0 ? A->Timestamp < B->Timestamp : CompareResult < 0;
+					int32 CompareResult = B->GetAppNameText().CompareTo(A->GetAppNameText());
+					return CompareResult == 0 ? A->GetTimestamp() < B->GetTimestamp() : CompareResult < 0;
 				});
 		}
 	}
@@ -3059,20 +3220,22 @@ void STraceStoreWindow::UpdateSorting()
 	{
 		if (SortMode == EColumnSortMode::Ascending)
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
 				{
-					return A->ConfigurationType == B->ConfigurationType ?
-						A->Timestamp < B->Timestamp :
-						A->ConfigurationType < B->ConfigurationType;
+					return A->GetBuildConfiguration() == B->GetBuildConfiguration() ?
+						A->GetTimestamp() < B->GetTimestamp() :
+						A->GetBuildConfiguration() < B->GetBuildConfiguration();
 				});
 		}
 		else
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
 				{
-					return A->ConfigurationType == B->ConfigurationType ?
-						A->Timestamp < B->Timestamp :
-						A->ConfigurationType > B->ConfigurationType;
+					return A->GetBuildConfiguration() == B->GetBuildConfiguration() ?
+						A->GetTimestamp() < B->GetTimestamp() :
+						A->GetBuildConfiguration() > B->GetBuildConfiguration();
 				});
 		}
 	}
@@ -3080,20 +3243,41 @@ void STraceStoreWindow::UpdateSorting()
 	{
 		if (SortMode == EColumnSortMode::Ascending)
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
 				{
-					return A->TargetType == B->TargetType ?
-						A->Timestamp < B->Timestamp :
-						A->TargetType < B->TargetType;
+					return A->GetBuildTarget() == B->GetBuildTarget() ?
+						A->GetTimestamp() < B->GetTimestamp() :
+						A->GetBuildTarget() < B->GetBuildTarget();
 				});
 		}
 		else
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
 				{
-					return A->TargetType == B->TargetType ?
-						A->Timestamp < B->Timestamp :
-						A->TargetType > B->TargetType;
+					return A->GetBuildTarget() == B->GetBuildTarget() ?
+						A->GetTimestamp() < B->GetTimestamp() :
+						A->GetBuildTarget() > B->GetBuildTarget();
+				});
+		}
+	}
+	else if (SortColumn == FTraceListColumns::BuildVersion)
+	{
+		if (SortMode == EColumnSortMode::Ascending)
+		{
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+				{
+					return A->GetBuildVersionText().CompareTo(B->GetBuildVersionText()) < 0;
+				});
+		}
+		else
+		{
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+				{
+					return B->GetBuildVersionText().CompareTo(A->GetBuildVersionText()) < 0;
 				});
 		}
 	}
@@ -3101,65 +3285,108 @@ void STraceStoreWindow::UpdateSorting()
 	{
 		if (SortMode == EColumnSortMode::Ascending)
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
-				{ return A->Branch.CompareTo(B->Branch) < 0; });
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+				{
+					return A->GetBuildBranchText().CompareTo(B->GetBuildBranchText()) < 0;
+				});
 		}
 		else
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
-				{ return B->Branch.CompareTo(A->Branch) < 0; });
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+				{
+					return B->GetBuildBranchText().CompareTo(A->GetBuildBranchText()) < 0;
+				});
 		}
 	}
-	else if (SortColumn == FTraceListColumns::BuildVersion)
+	else if (SortColumn == FTraceListColumns::Changelist)
 	{
 		if (SortMode == EColumnSortMode::Ascending)
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
-				{ return A->BuildVersion.CompareTo(B->BuildVersion) < 0; });
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+				{
+					return A->GetChangelist() < B->GetChangelist();
+				});
 		}
 		else
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
-				{ return B->BuildVersion.CompareTo(A->BuildVersion) < 0; });
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+				{
+					return B->GetChangelist() < A->GetChangelist();
+				});
+		}
+	}
+	else if (SortColumn == FTraceListColumns::EngineVersion)
+	{
+		if (SortMode == EColumnSortMode::Ascending)
+		{
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+				{
+					return A->GetEngineVersionNumber() < B->GetEngineVersionNumber();
+				});
+		}
+		else
+		{
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+				{
+					return B->GetEngineVersionNumber() < A->GetEngineVersionNumber();
+				});
 		}
 	}
 	else if (SortColumn == FTraceListColumns::Size)
 	{
 		if (SortMode == EColumnSortMode::Ascending)
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
-				{ return A->Size < B->Size; });
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+				{
+					return A->GetSize() < B->GetSize();
+				});
 		}
 		else
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
-				{ return A->Size > B->Size; });
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+				{
+					return A->GetSize() > B->GetSize();
+				});
 		}
 	}
 	else if (SortColumn == FTraceListColumns::Status)
 	{
 		if (SortMode == EColumnSortMode::Ascending)
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
 				{
-					return A->bIsLive == B->bIsLive ?
-						A->Timestamp < B->Timestamp :
-						B->bIsLive;
+					return A->IsLive() == B->IsLive() ?
+						A->GetTimestamp() < B->GetTimestamp() :
+						B->IsLive();
 				});
 		}
 		else
 		{
-			FilteredTraceViewModels.Sort([](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
+			FilteredTraceViewModels.Sort(
+				[](const TSharedPtr<FTraceViewModel>& A, const TSharedPtr<FTraceViewModel>& B)
 				{
-					return A->bIsLive == B->bIsLive ?
-						A->Timestamp < B->Timestamp :
-						A->bIsLive;
+					return A->IsLive() == B->IsLive() ?
+						A->GetTimestamp() < B->GetTimestamp() :
+						A->IsLive();
 				});
 		}
 	}
 	else
 	{
-		Algo::SortBy(FilteredTraceViewModels, &FTraceViewModel::Timestamp);
+		Algo::SortBy(FilteredTraceViewModels,
+			[](const TSharedPtr<FTraceViewModel>& Trace)
+			{
+				return Trace->GetTimestamp();
+			});
 	}
 }
 

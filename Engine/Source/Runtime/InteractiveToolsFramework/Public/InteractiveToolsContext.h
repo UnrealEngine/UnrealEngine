@@ -17,6 +17,7 @@
 
 #include "InteractiveToolsContext.generated.h"
 
+class UToolGroupManager;
 class FText;
 class IToolsContextQueriesAPI;
 class IToolsContextTransactionsAPI;
@@ -28,7 +29,7 @@ class UToolTargetManager;
 
 /**
  * InteractiveToolsContext owns the core parts of an Interactive Tools Framework implementation - the
- * InputRouter, ToolManager, GizmoManager, TargetManager, and ContextStore. In the simplest
+ * InputRouter, ToolManager, GizmoManager, TargetManager, ToolGroupManager, and ContextStore. In the simplest
  * use case, UInteractiveToolsContext is just a top-level container that will keep the various UObjects
  * alive, and provide an easy way to access them. However in a more complex situation it may be
  * desirable to subclass and extend the ToolsContext. For example, UEdModeInteractiveToolsContext allows
@@ -63,12 +64,14 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetCreateToolTargetManagerFunc(TUniqueFunction<UToolTargetManager* (const FContextInitInfo&)> Func);
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetCreateGizmoManagerFunc(TUniqueFunction<UInteractiveGizmoManager* (const FContextInitInfo&)> Func);
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetCreateContextStoreFunc(TUniqueFunction<UContextObjectStore* (const FContextInitInfo&)> Func);
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetCreateToolGroupManagerFunc(TUniqueFunction<UToolGroupManager* (const FContextInitInfo&)> Func);
 
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetShutdownInputRouterFunc(TUniqueFunction<void(UInputRouter*)> Func);
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetShutdownToolManagerFunc(TUniqueFunction<void(UInteractiveToolManager*)> Func);
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetShutdownToolTargetManagerFunc(TUniqueFunction<void(UToolTargetManager*)> Func);
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetShutdownGizmoManagerFunc(TUniqueFunction<void(UInteractiveGizmoManager*)> Func);
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetShutdownContextStoreFunc(TUniqueFunction<void(UContextObjectStore*)> Func);
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetShutdownToolGroupManagerFunc(TUniqueFunction<void(UToolGroupManager*)> Func);
 
 	/** 
 	 * Initialize the Context. This creates the InputRouter, ToolManager, GizmoManager, TargetManager, and ContextStore
@@ -120,6 +123,10 @@ public:
 	UPROPERTY()
 	TObjectPtr<UInteractiveGizmoManager> GizmoManager;
 
+	/** current UToolGroupManager for this Context */
+	UPROPERTY()
+	TObjectPtr<UToolGroupManager> ToolGroupManager;
+	
 	/** 
 	 * Current Context Object Store for this Context.
 	 * Stores arbitrary objects which share data or expose APIs across interactive tools and managers belonging to this context.
@@ -141,6 +148,7 @@ protected:
 	TUniqueFunction<UToolTargetManager* (const FContextInitInfo&)> CreateToolTargetManagerFunc;
 	TUniqueFunction<UInteractiveGizmoManager* (const FContextInitInfo&)> CreateGizmoManagerFunc;
 	TUniqueFunction<UContextObjectStore* (const FContextInitInfo&)> CreateContextStoreFunc;
+	TUniqueFunction<UToolGroupManager* (const FContextInitInfo&)> CreateToolGroupManagerFunc;
 
 	// Analogous to the CreateX() functions above, these function are called by Shutdown()
 	// to terminate and clean up after the various elements. 
@@ -149,6 +157,7 @@ protected:
 	TUniqueFunction<void(UToolTargetManager*)> ShutdownToolTargetManagerFunc;
 	TUniqueFunction<void(UInteractiveGizmoManager*)> ShutdownGizmoManagerFunc;
 	TUniqueFunction<void(UContextObjectStore*)> ShutdownContextStoreFunc;
+	TUniqueFunction<void(UToolGroupManager*)> ShutdownToolGroupManagerFunc;
 
 
 	// todo: deprecate and remove this, can now be accomplished via CreateToolManagerFunc()

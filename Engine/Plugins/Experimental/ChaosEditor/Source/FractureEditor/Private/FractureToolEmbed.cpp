@@ -222,7 +222,7 @@ void UFractureToolAutoEmbedGeometry::Execute(TWeakPtr<FFractureEditorModeToolkit
 						{
 							Chaos::FVec3 Normal;
 							Chaos::FReal Phi = ConvexData.ConvexHull[ConvexIndex]->PhiWithNormal(BoneSpaceLocation, Normal);
-							UE_LOG(LogTemp, Warning, TEXT(" Cone %d Phi %f"), TransformIndex, Phi);
+							UE_LOGF(LogTemp, Warning, " Cone %d Phi %f", TransformIndex, Phi);
 							if (Phi < ClosestPhi)
 							{
 								ClosestPhi = Phi;

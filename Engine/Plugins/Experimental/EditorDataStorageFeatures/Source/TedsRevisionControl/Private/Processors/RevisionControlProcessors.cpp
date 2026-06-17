@@ -3,6 +3,7 @@
 #include "Processors/RevisionControlProcessors.h"
 
 #include "ISourceControlModule.h"
+#include "RevisionControlOverlaySettings.h"
 #include "SourceControlFileStatusMonitor.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
@@ -11,7 +12,7 @@
 #include "DataStorage/Debug/Log.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
-#include "Elements/Columns/TypedElementRevisionControlColumns.h"
+#include "Elements/Columns/TedsRevisionControlColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Columns/TypedElementViewportColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
@@ -21,31 +22,12 @@
 
 namespace UE::Editor::RevisionControl::Private
 {
-	extern FAutoConsoleVariableRef CVarAutoPopulateState;
-
-	// Update the overlay color for all rows with InColumn
-	void UpdateSCCOverlayStates(const UScriptStruct* InColumn)
-	{
-		using namespace UE::Editor::DataStorage;
-		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-
-		if(const URevisionControlDataStorageFactory* Factory = DataStorage->FindFactory<URevisionControlDataStorageFactory>())
-		{
-			Factory->UpdateOverlaysForSCCState(DataStorage, InColumn);
-		}
-	}
-
-	// Update all currently existing overlay colors
-	void UpdateOverlayColors()
-	{
-		using namespace UE::Editor::DataStorage;
-		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-
-		if(const URevisionControlDataStorageFactory* Factory = DataStorage->FindFactory<URevisionControlDataStorageFactory>())
-		{
-			Factory->UpdateOverlayColors(DataStorage);
-		}
-	}
+	static bool bAutoPopulateRevisionControlState = false;
+	FAutoConsoleVariableRef CVarAutoPopulateState(
+		TEXT("TEDS.RevisionControl.AutoPopulateState"),
+		bAutoPopulateRevisionControlState,
+		TEXT("Automatically query revision control provider and fill information into TEDS")
+	);
 
 	static bool gEnableOverlays = false;
 	TAutoConsoleVariable<bool> CVarEnableOverlays(
@@ -54,85 +36,6 @@ namespace UE::Editor::RevisionControl::Private
 		TEXT("Enables overlays."),
 		ECVF_Default);
 
-	static bool gEnableOverlayCheckedOutByOtherUser = true;
-	TAutoConsoleVariable<bool> CVarEnableOverlayCheckedOutByOtherUser(
-		TEXT("RevisionControl.Overlays.CheckedOutByOtherUser.Enable"),
-		gEnableOverlayCheckedOutByOtherUser,
-		TEXT("Enables overlays for files that are checked out by another user."),
-		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
-		{
-			// StaticStruct fails if the module containing the column isn't loaded yet.
-			// There's no SCC rows to update on startup so simply skipping the call is fine
-			if (FModuleManager::Get().IsModuleLoaded("TypedElementFramework"))
-			{
-				UpdateSCCOverlayStates(FSCCExternallyLockedColumn::StaticStruct());
-			}
-		}),
-		ECVF_Default);
-
-	static bool gEnableOverlayNotAtHeadRevision = true;
-	TAutoConsoleVariable<bool> CVarEnableOverlayNotAtHeadRevision(
-		TEXT("RevisionControl.Overlays.NotAtHeadRevision.Enable"),
-		gEnableOverlayNotAtHeadRevision,
-		TEXT("Enables overlays for files that are not at the latest revision."),
-		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
-		{
-			// StaticStruct fails if the module containing the column isn't loaded yet.
-			// There's no SCC rows to update on startup so simply skipping the call is fine
-			if (FModuleManager::Get().IsModuleLoaded("TypedElementFramework"))
-			{
-				UpdateSCCOverlayStates(FSCCNotCurrentTag::StaticStruct());
-			}
-		}),
-		ECVF_Default);
-
-	static bool gEnableOverlayCheckedOut = false;
-	TAutoConsoleVariable<bool> CVarEnableOverlayCheckedOut(
-		TEXT("RevisionControl.Overlays.CheckedOut.Enable"),
-		gEnableOverlayCheckedOut,
-		TEXT("Enables overlays for files that are checked out by user."),
-		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
-		{
-			// StaticStruct fails if the module containing the column isn't loaded yet.
-			// There's no SCC rows to update on startup so simply skipping the call is fine
-			if (FModuleManager::Get().IsModuleLoaded("TypedElementFramework"))
-			{
-				UpdateSCCOverlayStates(FSCCLockedTag::StaticStruct());
-			}
-		}),
-		ECVF_Default);
-
-	static bool gEnableOverlayOpenForAdd = false;
-	TAutoConsoleVariable<bool> CVarEnableOverlayOpenForAdd(
-		TEXT("RevisionControl.Overlays.OpenForAdd.Enable"),
-		gEnableOverlayOpenForAdd,
-		TEXT("Enables overlays for files that are newly added."),
-		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
-		{
-			// StaticStruct fails if the module containing the column isn't loaded yet.
-			// There's no SCC rows to update on startup so simply skipping the call is fine
-			if (FModuleManager::Get().IsModuleLoaded("TypedElementFramework"))
-			{
-				UpdateSCCOverlayStates(FSCCStatusColumn::StaticStruct());
-			}
-		}),
-		ECVF_Default);
-
-	static int32 gOverlayAlpha = 20; // [0..100]
-	TAutoConsoleVariable<int32> CVarOverlayAlpha(
-		TEXT("RevisionControl.Overlays.Alpha"),
-		gOverlayAlpha,
-		TEXT("Configures overlay opacity."),
-		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
-		{
-			// StaticStruct fails if the module containing the column isn't loaded yet.
-			// There's no SCC rows to update on startup so simply skipping the call is fine
-			if (FModuleManager::Get().IsModuleLoaded("TypedElementFramework"))
-			{
-				UpdateOverlayColors();
-			}
-		}),
-		ECVF_Default);
 
 	#if UE_BUILD_SHIPPING
 	#define ENABLE_OVERLAY_DEBUG 0
@@ -154,10 +57,12 @@ namespace UE::Editor::RevisionControl::Private
 	{
 		check(IsInGameThread());
 
+		const URevisionControlOverlaySettings* Settings = GetDefault<URevisionControlOverlaySettings>();
+		const uint8 Alpha = FMath::Lerp<uint8>(static_cast<uint8>(0), static_cast<uint8>(255), static_cast<float>(Settings->OverlayAlpha) / 100.f);
+
 	#if ENABLE_OVERLAY_DEBUG
 		if (int32 Force = CVarDebugForceColorOnAll.GetValueOnGameThread())
 		{
-			uint8 Alpha = FMath::Lerp<uint8>(static_cast<uint8>(0), static_cast<uint8>(255), static_cast<float>(gOverlayAlpha) / 100.f);
 			switch(Force)
 			{
 			case 1:
@@ -177,13 +82,12 @@ namespace UE::Editor::RevisionControl::Private
 		bool bIgnored = !bExternal;
 		if (!bIgnored && !bSelected)
 		{
-			// Convert CVar value from [0..100] to [0..255] range.
-			uint8 Alpha = FMath::Lerp<uint8>(static_cast<uint8>(0), static_cast<uint8>(255), static_cast<float>(CVarOverlayAlpha.GetValueOnGameThread()) / 100.f);
+			const FSccStateColumn* SccState = SCCContext.GetColumn<FSccStateColumn>();
 
 			// Check if the package is outdated because there is a newer version available.
-			if (SCCContext.HasColumn<FSCCNotCurrentTag>())
+			if (SccState && SccState->bIsNotCurrent)
 			{
-				if (CVarEnableOverlayNotAtHeadRevision.GetValueOnGameThread())
+				if (Settings->bShowNotAtHeadRevision)
 				{
 					// Yellow.
 					return FColor(225, 255, 61, Alpha);
@@ -191,9 +95,9 @@ namespace UE::Editor::RevisionControl::Private
 			}
 
 			// Check if the package is locked by someone else.
-			if (SCCContext.HasColumn<FSCCExternallyLockedColumn>())
+			if (SccState && SccState->bIsExternallyLocked)
 			{
-				if (CVarEnableOverlayCheckedOutByOtherUser.GetValueOnGameThread())
+				if (Settings->bShowCheckedOutByOtherUser)
 				{
 					// Red.
 					return FColor(239, 53, 53, Alpha);
@@ -201,25 +105,19 @@ namespace UE::Editor::RevisionControl::Private
 			}
 
 			// Check if the package is added locally.
-			if (SCCContext.HasColumn<FSCCStatusColumn>())
+			if (SccState && SccState->Modification == ESCCModification::Added)
 			{
-				if (CVarEnableOverlayOpenForAdd.GetValueOnGameThread())
+				if (Settings->bShowOpenForAdd)
 				{
-					if (const FSCCStatusColumn* StatusColumn = SCCContext.GetColumn<FSCCStatusColumn>())
-					{
-						if (StatusColumn->Modification == ESCCModification::Added)
-						{
-							// Blue.
-							return FColor(0, 112, 224, Alpha);
-						}
-					}
+					// Blue.
+					return FColor(0, 112, 224, Alpha);
 				}
 			}
 
 			// Check if the package is locked by self.
-			if (SCCContext.HasColumn<FSCCLockedTag>())
+			if (SccState && SccState->bIsLocked)
 			{
-				if (CVarEnableOverlayCheckedOut.GetValueOnGameThread())
+				if (Settings->bShowCheckedOut)
 				{
 					// Green.
 					return FColor(31, 228, 75, Alpha);
@@ -237,8 +135,8 @@ void URevisionControlDataStorageFactory::RegisterTables(UE::Editor::DataStorage:
 	DataStorage.RegisterTable(
 		TTypedElementColumnTypeList<
 			FTypedElementPackagePathColumn, FTypedElementPackageLoadedPathColumn,
-			FSCCRevisionIdColumn, FSCCExternalRevisionIdColumn>(),
-		FName("Editor_RevisionControlTable"));
+			FSccStateColumn>(),
+		PackageTableName);
 }
 
 void URevisionControlDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
@@ -255,11 +153,23 @@ void URevisionControlDataStorageFactory::RegisterQueries(UE::Editor::DataStorage
 			}
 			else
 			{
+				DataStorage.UnregisterQuery(MonitorNewPackagesHandle);
+				MonitorNewPackagesHandle = InvalidQueryHandle;
+
 				DataStorage.UnregisterQuery(FetchUpdates);
 				FetchUpdates = InvalidQueryHandle;
 				
 				DataStorage.UnregisterQuery(StopFetchUpdates);
 				StopFetchUpdates = InvalidQueryHandle;
+
+				DataStorage.UnregisterQuery(RemoveStatusUpdateEndedTagQuery);
+				RemoveStatusUpdateEndedTagQuery = InvalidQueryHandle;
+
+				DataStorage.UnregisterQuery(RemoveStatusUpdateRequiredTagQuery);
+				RemoveStatusUpdateRequiredTagQuery = InvalidQueryHandle;
+
+				DataStorage.UnregisterQuery(RemoveSccStateDirtyTagQuery);
+				RemoveSccStateDirtyTagQuery = InvalidQueryHandle;
 			}
 		}
 	);
@@ -316,7 +226,7 @@ void URevisionControlDataStorageFactory::RegisterQueries(UE::Editor::DataStorage
 	RegisterGeneralQueries(DataStorage);
 }
 
-void URevisionControlDataStorageFactory::UpdateOverlaysForSCCState(UE::Editor::DataStorage::ICoreProvider* DataStorage, const UScriptStruct* Column) const
+void URevisionControlDataStorageFactory::UpdateOverlaysForSCCState(UE::Editor::DataStorage::ICoreProvider* DataStorage) const
 {
 	DataStorage->ActivateQueries(TEXT("UpdateSCCForActors"));
 }
@@ -332,43 +242,118 @@ void URevisionControlDataStorageFactory::RegisterFetchUpdates(UE::Editor::DataSt
 	
 	FSourceControlFileStatusMonitor& FileStatusMonitor = ISourceControlModule::Get().GetSourceControlFileStatusMonitor();
 
+
+	if (MonitorNewPackagesHandle == InvalidQueryHandle)
+	{
+		MonitorNewPackagesHandle = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Add FSCCStatusUpdateRequiredTag on new Package reference"),
+				FObserver::OnAdd<FTypedElementPackageReference>()
+				.SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row, const FTypedElementPackageReference& PackageReference)
+				{
+					Context.AddColumns<FSCCStatusUpdateRequiredTag>(Row);
+				})
+			.Compile());
+	}
+
 	if (FetchUpdates == InvalidQueryHandle)
 	{
 		FetchUpdates = DataStorage.RegisterQuery(
 			Select(
-				TEXT("Gather source control statuses for objects with unresolved package paths"),
-				FObserver::OnAdd<FTypedElementPackageUnresolvedReference>()
+				TEXT("Start monitoring source control statuses when status update is required"),
+				FObserver::OnAdd<FSCCStatusUpdateRequiredTag>()
 					.SetExecutionMode(EExecutionMode::GameThread),
-				[this, &FileStatusMonitor](IQueryContext& Context, const FTypedElementPackageUnresolvedReference& UnresolvedReference)
+				[this, &FileStatusMonitor, &DataStorage](IQueryContext& Context, const FTypedElementPackageReference& PackageReference)
 				{
 					static FSourceControlFileStatusMonitor::FOnSourceControlFileStatus EmptyDelegate{};
-				
-					FileStatusMonitor.StartMonitoringFile(
-						reinterpret_cast<uintptr_t>(this),
-						UnresolvedReference.PathOnDisk,
-						EmptyDelegate
-						
-					);
+
+					if (const FTypedElementPackageFilePathOnDiskColumn* FilePathColumn = DataStorage.GetColumn<FTypedElementPackageFilePathOnDiskColumn>(PackageReference.Row))
+					{
+						// do not monitor file not on disk, they would stay in the monitoring queue forever...
+						// I think there is a use case for adding a file to the FileStatusMonitor before the file
+						// is actually saved on disk see UnsavedAssetsTracker, but in our case, we definitely want
+						// only files that exists.
+						if (FPaths::FileExists(FilePathColumn->FilePathOnDisk))
+						{
+							FileStatusMonitor.StartMonitoringFile(
+								reinterpret_cast<uintptr_t>(this),
+								FilePathColumn->FilePathOnDisk,
+								EmptyDelegate);
+						}
+					}
 				})
 			.Compile());
 	}
 	
+	// When FSCCStatusUpdateEndedTag is added to a package row, the P4 query has completed for that file.
+	// Stop monitoring since we have the SCC data we need.
 	if (StopFetchUpdates == InvalidQueryHandle)
 	{
 		StopFetchUpdates = DataStorage.RegisterQuery(
 			Select(
-				TEXT("Stop monitoring source control statuses for objects with resolved package paths"),
-				FObserver::OnRemove<FTypedElementPackageUnresolvedReference>()
+				TEXT("Stop monitoring source control statuses when SCC sync has completed"),
+				FObserver::OnAdd<FSCCStatusUpdateEndedTag>()
 					.SetExecutionMode(EExecutionMode::GameThread),
-				[this, &FileStatusMonitor](IQueryContext& Context, const FTypedElementPackageUnresolvedReference& UnresolvedReference)
+				[this, &FileStatusMonitor, &DataStorage](IQueryContext& Context, RowHandle PackageRow)
 				{
-					static FSourceControlFileStatusMonitor::FOnSourceControlFileStatus EmptyDelegate{};
-				
-					FileStatusMonitor.StopMonitoringFile(
-						reinterpret_cast<uintptr_t>(this),
-						UnresolvedReference.PathOnDisk
-					);
+					if (const FTypedElementPackageFilePathOnDiskColumn* FilePathColumn = DataStorage.GetColumn<FTypedElementPackageFilePathOnDiskColumn>(PackageRow))
+					{
+						FileStatusMonitor.StopMonitoringFile(
+							reinterpret_cast<uintptr_t>(this),
+							FilePathColumn->FilePathOnDisk
+						);
+					}
 				})
+			.Compile());
+	}
+
+	if (RemoveStatusUpdateEndedTagQuery == InvalidQueryHandle)
+	{
+		// remove at start of tick phase.
+		RemoveStatusUpdateEndedTagQuery = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Remove FSCCStatusUpdateEndedTag after observers have processed it"),
+				FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Update))
+				.SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row)
+				{
+					Context.RemoveColumns<FSCCStatusUpdateEndedTag>(Row);
+				})
+			.Where()
+			.All<FSCCStatusUpdateEndedTag>()
+			.Compile());
+	}
+
+	if (RemoveStatusUpdateRequiredTagQuery == InvalidQueryHandle)
+	{
+		RemoveStatusUpdateRequiredTagQuery = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Remove FSCCStatusUpdateRequiredTag after observers have processed it"),
+				FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::PostUpdate))
+				.SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row)
+				{
+					Context.RemoveColumns<FSCCStatusUpdateRequiredTag>(Row);
+				})
+			.Where()
+			.All<FSCCStatusUpdateRequiredTag>()
+			.Compile());
+	}
+
+	if (RemoveSccStateDirtyTagQuery == InvalidQueryHandle)
+	{
+		RemoveSccStateDirtyTagQuery = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Remove FSccStateDirtyTag after observers have processed it"),
+				FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::PostUpdate))
+				.SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row)
+				{
+					Context.RemoveColumns<FSccStateDirtyTag>(Row);
+				})
+			.Where()
+			.All<FSccStateDirtyTag>()
 			.Compile());
 	}
 }
@@ -383,7 +368,7 @@ void URevisionControlDataStorageFactory::RegisterApplyOverlays(UE::Editor::DataS
 		ApplyOverlaysObjectToSCC = DataStorage.RegisterQuery(
 			Select()
 				.ReadOnly<FTypedElementPackagePathColumn>()
-				.ReadOnly<FSCCStatusColumn>(EOptional::Yes)
+				.ReadOnly<FSccStateColumn>(EOptional::Yes)
 			.Compile());
 	}
 	
@@ -394,7 +379,7 @@ void URevisionControlDataStorageFactory::RegisterApplyOverlays(UE::Editor::DataS
 		// Query:
 		// For all actors having a package reference:
 		//	Determine if a color should be applied based on SCC status tags
-		//		If so, either add the OverlayColorColumn to the actor row or remove and re-add it to update it
+		//		If so, either add the OverlayColorColumn to the actor row or update its value and mark it dirty to update it
 		//		If not, remove the OverlayColorColumn from the actor row
 		UpdateSCCForActors = DataStorage.RegisterQuery(
 			Select(
@@ -422,9 +407,9 @@ void URevisionControlDataStorageFactory::RegisterApplyOverlays(UE::Editor::DataS
 							{
 								if (Color != OverlayColorColumn->OverlayColor)
 								{
-									// Remove and re-add to trigger the observer
-									ActorQueryContext.RemoveColumns<FTypedElementViewportOverlayColorColumn>(ObjectRow);
+									// Update color and add dirty flag to trigger rendering update
 									ActorQueryContext.AddColumn<FTypedElementViewportOverlayColorColumn>(ObjectRow, { .OverlayColor = Color });
+									ActorQueryContext.AddColumns<FTypedElementViewportOverlayColorDirtyFlag>(ObjectRow);
 								}
 							}
 							// If we don't have the color column, add it
@@ -555,9 +540,9 @@ void URevisionControlDataStorageFactory::RegisterApplyOverlays(UE::Editor::DataS
 							
 								if (Color != OverlayColorColumn.OverlayColor)
 								{
-									// Remove and re-add to trigger the observer
-									ActorQueryContext.RemoveColumns<FTypedElementViewportOverlayColorColumn>(ObjectRow);
-									ActorQueryContext.AddColumn<FTypedElementViewportOverlayColorColumn>(ObjectRow, { .OverlayColor = Color });
+									// Update color and add dirty flag to trigger rendering update
+									OverlayColorColumn.OverlayColor = Color;
+									ActorQueryContext.AddColumns<FTypedElementViewportOverlayColorDirtyFlag>(ObjectRow);
 								}
 							})
 						);

@@ -13,7 +13,7 @@ namespace UE::Insights
 
 const TOptional<FTableCellValue> FNameValueGetter::GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
 {
-	return TOptional<FTableCellValue>(FTableCellValue(FText::FromName(Node.GetName())));
+	return TOptional<FTableCellValue>(FTableCellValue(Node.GetDisplayName()));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

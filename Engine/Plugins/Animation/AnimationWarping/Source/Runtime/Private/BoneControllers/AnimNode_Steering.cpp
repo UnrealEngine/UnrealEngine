@@ -5,7 +5,7 @@
 #include "Animation/AnimNodeFunctionRef.h"
 #include "Animation/AnimRootMotionProvider.h"
 #include "Animation/AnimSequenceHelpers.h"
-#include "Animation/SpringMath.h"
+#include "Math/SpringMath.h"
 #include "HAL/IConsoleManager.h"
 #include "Animation/AnimTrace.h"
 #include "BoneControllers/AnimNode_OffsetRootBone.h"

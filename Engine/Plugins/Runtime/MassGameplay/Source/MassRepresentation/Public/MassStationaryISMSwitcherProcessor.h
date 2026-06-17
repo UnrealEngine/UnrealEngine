@@ -29,8 +29,8 @@ struct FMassStationaryISMSwitcherProcessorTag : public FMassTag
 
 /** 
  * This processor's sole responsibility is to process all entities tagged with FMassStaticRepresentationTag
- * and check if they've switched to or away from EMassRepresentationType::StaticMeshInstance; and acordingly add or remove 
- * the entity from the appropriate FMassInstancedStaticMeshInfoArrayView.
+ * and check if they've switched to or away from EMassRepresentationType::StaticMeshInstance or EMassRepresentationType::SkinnedMeshInstance ; and acordingly add or remove 
+ * the entity from the appropriate ArrayView.
  */
 UCLASS(MinimalAPI)
 class UMassStationaryISMSwitcherProcessor : public UMassProcessor

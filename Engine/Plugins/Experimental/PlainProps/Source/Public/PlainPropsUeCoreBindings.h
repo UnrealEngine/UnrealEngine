@@ -4,12 +4,13 @@
 
 #include "Algo/Find.h"
 #include "Containers/Set.h"
+#include "Math/IntPoint.h"
 #include "Math/Quat.h"
 #include "Math/Vector.h"
 #include "Math/Transform.h"
 #include "Misc/Optional.h"
 #include "Misc/TVariant.h"
-#include "PlainPropsBind.h"
+#include "PlainPropsBindCtti.h"
 #include "PlainPropsIndex.h"
 #include "PlainPropsLoadMember.h"
 #include "PlainPropsSaveMember.h"
@@ -27,6 +28,7 @@ namespace UE::Math
 PP_REFLECT_STRUCT(, FVector, void, X, Y, Z);
 PP_REFLECT_STRUCT(, FVector4, void, X, Y, Z, W);
 PP_REFLECT_STRUCT(, FQuat, void, X, Y, Z, W);
+PP_REFLECT_STRUCT(, FIntPoint, void, X, Y);
 }
 
 template <typename T>
@@ -54,7 +56,7 @@ public:
 	inline static FSensitiveName FromUnstableInt(IntType UnstableInt) { return FSensitiveName(UnstableInt); }
 	[[nodiscard]] inline bool operator==(FSensitiveName Other) const { return ToUnstableInt() == Other.ToUnstableInt(); }
 	[[nodiscard]] inline bool operator!=(FSensitiveName Other) const { return !(*this == Other); }
-	[[nodiscard]] friend inline uint32 GetTypeHash(FSensitiveName Name) { return GetTypeHash(Name.ToUnstableInt()); }
+	[[nodiscard]] friend inline uint32 GetTypeHash(FSensitiveName Name) { return ::GetTypeHash(Name.ToUnstableInt()); }
 
 private:
 	inline explicit FSensitiveName(IntType);
@@ -526,8 +528,16 @@ struct TSetBinding : IItemRangeBinding
 #if UE_USE_COMPACT_SET_AS_DEFAULT
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override
 	{
+#if UE_TCOMPACT_SET_ARRAY_VIEW
+		const TArrayView<const T> SetData = Ctx.Request.GetRange<SetType>().ArrayView();
+		Ctx.Items.SetAll(SetData.GetData(), SetData.Num());
+#else
+		// Need to break into jail here, compact sets are linear arrays of data so I can use the address of the first element
+		// to set the rest. ArrayView is currently disabled on it to maintain API compatibility with sparse set.
 		const SetType& Set = Ctx.Request.GetRange<SetType>();
-		Ctx.Items.SetAll(Set.GetData(), Set.Num());
+		const T* SetData = Set.FindArbitraryElement();
+		Ctx.Items.SetAll(SetData, Set.Num());
+#endif
 	}
 #else
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override
@@ -632,6 +642,38 @@ struct TMapBinding : public TSetBinding<TPair<K, V>, KeyFuncs, SetAllocator>
 
 //////////////////////////////////////////////////////////////////////////
 
+template <Enumeration E>
+struct TAuxEnumAsByteBinding : ICustomBinding
+{
+	using Type = TEnumAsByte<E>;
+
+	const FMemberId				MemberIds[1];
+	const FEnumId				EnumId;
+
+	template<class Ids>
+	TAuxEnumAsByteBinding(TCustomSpecifier<Ids, 1>& Spec)
+	: MemberIds{Ids::IndexMember("Value")}
+	, EnumId(GetEnumId<Ids, E>())
+	{
+		Spec.Members[0] = Specify<E>(EnumId);
+	}
+
+	void Save(FMemberBuilder& Dst, const TEnumAsByte<E>& Src, const TEnumAsByte<E>* Default, const FSaveContext& Ctx) const
+	{
+		Dst.AddEnum(MemberIds[0], EnumId, Src.GetValue());
+	}
+		
+	void Load(TEnumAsByte<E>& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+	{
+		FMemberLoader Members(Src);
+		Dst = Members.GrabLeaf().As<E>();
+	}
+
+	static bool Diff(TEnumAsByte<E> A, TEnumAsByte<E> B, const FBindContext& Ctx) { return A != B; }
+};
+
+//////////////////////////////////////////////////////////////////////////
+
 //TODO: Consider macroifying parts of this, e.g PP_CUSTOM_BIND(PLAINPROPS_API, FTransform, Transform, Translate, Rotate, Scale)
 struct FTransformBinding : ICustomBinding
 {
@@ -641,6 +683,8 @@ struct FTransformBinding : ICustomBinding
 	const FMemberId					MemberIds[3];
 	const FDualStructId				VectorId;
 	const FDualStructId				QuatId;
+	mutable FStructDeclarationPtr	VectorDeclaration;
+	mutable FStructDeclarationPtr	QuatDeclaration;
 
 	template<class Ids>
 	FTransformBinding(TCustomSpecifier<Ids, 3>& Spec)
@@ -672,8 +716,8 @@ struct FGuidBinding : ICustomBinding
 	}
 
 	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FGuid& Src, const FGuid* Default, const FSaveContext&) const;
-	PLAINPROPS_API void	Load(FGuid& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	inline static  bool Diff(FGuid A, FGuid B, const FBindContext&) { return A != B; }
+	inline static void	Plan(FMemcpyLoadPlan& Out) { Out.Size = sizeof(Type); }
+	inline static bool	Diff(FGuid A, FGuid B, const FBindContext&) { return A != B; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -691,8 +735,8 @@ struct FColorBinding : ICustomBinding
 	}
 	
 	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FColor& Src, const FColor* Default, const FSaveContext&) const;
-	PLAINPROPS_API void	Load(FColor& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	inline static  bool Diff(FColor A, FColor B, const FBindContext&) { return A != B; }
+	inline static void	Plan(FMemcpyLoadPlan& Out) { Out.Size = sizeof(Type); }
+	inline static bool	Diff(FColor A, FColor B, const FBindContext&) { return A != B; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -710,8 +754,8 @@ struct FLinearColorBinding : ICustomBinding
 	}
 	
 	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FLinearColor& Src, const FLinearColor* Default, const FSaveContext&) const;
-	PLAINPROPS_API void	Load(FLinearColor& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	inline static  bool Diff(FLinearColor A, FLinearColor B, const FBindContext&) { return A != B; }
+	inline static void	Plan(FMemcpyLoadPlan& Out) { Out.Size = sizeof(Type); }
+	inline static bool	Diff(FLinearColor A, FLinearColor B, const FBindContext&) { return A != B; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -920,6 +964,7 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 			}
 			else
 			{
+				static_assert(sizeof(T) <= 128, "Switch to e.g. TArray<uint8, TInlineAllocator<32>> + SetNumInitialized(sizeof(T) + over-alignment) + AlignPtr(GetData(), alignof(T))");
 				alignas(T) uint8 Buffer[sizeof(T)];
 				ConstructAndLoadStruct(Buffer, Item);
 				T& Tmp = *reinterpret_cast<T*>(Buffer);
@@ -1147,13 +1192,20 @@ struct TVariantBinding : ICustomBinding
 	}
 };
 
+PLAINPROPS_API FEnumId DeclarePixelFormat();
+
 } // namespace PlainProps::UE
 
 namespace PlainProps
 {
 
 template <> struct TTypename<FName>					{ inline static constexpr std::string_view DeclName = "Name"; };
+template <> struct TTypename<FText>					{ inline static constexpr std::string_view DeclName = "Text"; };
+template <> struct TTypename<FIntPoint>				{ inline static constexpr std::string_view DeclName = "IntPoint"; };
+template <> struct TTypename<FQuat>					{ inline static constexpr std::string_view DeclName = "Quat"; };
 template <> struct TTypename<FTransform>			{ inline static constexpr std::string_view DeclName = "Transform"; };
+template <> struct TTypename<FVector>				{ inline static constexpr std::string_view DeclName = "Vector"; };
+template <> struct TTypename<FVector4>				{ inline static constexpr std::string_view DeclName = "Vector4"; };
 template <> struct TTypename<FGuid>					{ inline static constexpr std::string_view DeclName = "Guid"; };
 template <> struct TTypename<FColor>				{ inline static constexpr std::string_view DeclName = "Color"; };
 template <> struct TTypename<FLinearColor>			{ inline static constexpr std::string_view DeclName = "LinearColor"; };
@@ -1168,6 +1220,13 @@ struct TTypename<TPair<K,V>>
 {
 	inline static constexpr std::string_view DeclName = "Pair";
 	using Parameters = std::tuple<K, V>;
+};
+
+template <Enumeration E>
+struct TTypename<TEnumAsByte<E>>
+{
+	inline static constexpr std::string_view DeclName = "EnumAsByte";
+	using Parameters = std::tuple<E>;
 };
 
 template <typename... Ts>
@@ -1270,6 +1329,7 @@ struct TRangeBind<TOptional<T>>
 
 template<> struct TOccupancyOf<FQuat> : FRequireAll {};
 template<> struct TOccupancyOf<FVector> : FRequireAll {};
+template<> struct TOccupancyOf<FIntPoint> : FRequireAll {};
 template<> struct TOccupancyOf<FGuid> : FRequireAll {};
 template<> struct TOccupancyOf<FColor> : FRequireAll {};
 template<> struct TOccupancyOf<FLinearColor> : FRequireAll {};
@@ -1287,6 +1347,15 @@ template<typename K, typename V> requires (!std::is_default_constructible_v<TPai
 struct TCustomBind<TPair<K, V>>
 {
 	using Type = UE::TPairBinding<K, V>;
+};
+
+template<Enumeration E>
+struct TOccupancyOf<TEnumAsByte<E>> : FRequireAll {};
+
+template<Enumeration E> requires (requires { CttiOfPtr((E*)nullptr); })
+struct TCustomBind<TEnumAsByte<E>>
+{
+	using Type = UE::TAuxEnumAsByteBinding<E>;
 };
 
 template<typename... Ts>

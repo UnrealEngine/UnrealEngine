@@ -24,7 +24,7 @@ bool FMaterialOverrideNanite::FixupLegacySoftReference(UObject* OptionalOwner)
 	OverrideMaterialEditor = OverrideMaterialRef.LoadSynchronous();
 	if (!OverrideMaterialEditor)
 	{
-		UE_LOG(LogMaterial, Warning, TEXT("MaterialOverrideNanite with owner '%s' has a legacy override material reference (%s) but it could not be loaded."), OptionalOwner ? *OptionalOwner->GetPathName() : TEXT("UNKNOWN"), *OverrideMaterialRef.ToString());
+		UE_LOGF(LogMaterial, Warning, "MaterialOverrideNanite with owner '%ls' has a legacy override material reference (%ls) but it could not be loaded.", OptionalOwner ? *OptionalOwner->GetPathName() : TEXT("UNKNOWN"), *OverrideMaterialRef.ToString());
 		return false;
 	}
 
@@ -33,7 +33,7 @@ bool FMaterialOverrideNanite::FixupLegacySoftReference(UObject* OptionalOwner)
 	if (OverrideMaterialEditor->HasAnyFlags(RF_NeedLoad))
 	{
 		const FString LongPackageName = OverrideMaterialRef.GetLongPackageName();
-		UE_LOG(LogMaterial, Display, TEXT("Async loading NaniteOverrideMaterial '%s' for owner '%s'."), *LongPackageName, OptionalOwner ? *OptionalOwner->GetPathName() : TEXT("UNKNOWN"));
+		UE_LOGF(LogMaterial, Display, "Async loading NaniteOverrideMaterial '%ls' for owner '%ls'.", *LongPackageName, OptionalOwner ? *OptionalOwner->GetPathName() : TEXT("UNKNOWN"));
 		LoadPackageAsync(LongPackageName, FLoadPackageAsyncDelegate::CreateLambda(
 			[WeakOverrideMaterial = MakeWeakObjectPtr(OverrideMaterialEditor)](const FName&, UPackage*, EAsyncLoadingResult::Type)
 			{

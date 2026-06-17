@@ -51,6 +51,9 @@ public:
 	TArray<TSharedPtr<IMoviePipelineQueueTreeItem>> GetSelectedItems() const { return TreeView->GetSelectedItems(); }
 	void SetSelectedJobs(const TArray<UMoviePipelineExecutorJob*>& InJobs) { PendingJobsToSelect = InJobs; }
 
+	/** Returns the currently selected jobs. */
+	TArray<UMoviePipelineExecutorJob*> GetSelectedJobs() const;
+
 	/** Get the default graph preset from the project settings and assign it to the given job */
 	static void AssignDefaultGraphPresetToJob(UMoviePipelineExecutorJob* InJob);
 

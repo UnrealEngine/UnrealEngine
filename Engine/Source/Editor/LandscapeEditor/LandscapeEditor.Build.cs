@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class LandscapeEditor : ModuleRules
 {
 	public LandscapeEditor(ReadOnlyTargetRules Target) : base(Target)
@@ -12,6 +13,7 @@ public class LandscapeEditor : ModuleRules
 				"CoreUObject",
 				"Json",
 				"ApplicationCore",
+				"Documentation",
 				"Slate",
 				"SlateCore",
 				"Engine",
@@ -36,6 +38,7 @@ public class LandscapeEditor : ModuleRules
 				"CQTest",
 				"NavigationSystem",
 				"VirtualTexturingEditor",
+				"EditorInteractiveToolsFramework",
 			}
 			);
 

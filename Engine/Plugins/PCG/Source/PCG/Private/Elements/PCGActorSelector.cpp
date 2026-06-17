@@ -3,11 +3,13 @@
 #include "Elements/PCGActorSelector.h"
 
 #include "PCGComponent.h"
+#include "PCGIsolatedActor.h"
 #include "PCGModule.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGActorHelpers.h"
 
 #include "Algo/AnyOf.h"
+#include "Algo/Transform.h"
 #include "Components/ActorComponent.h"
 #include "GameFramework/Actor.h"
 
@@ -105,7 +107,7 @@ namespace PCGActorSelector
 			};
 
 		case EPCGActorSelection::ByName:
-			UE_LOG(LogPCG, Error, TEXT("PCGActorSelector::GetFilteringFunction: Unsupported value for EPCGActorSelection - selection by name is no longer supported."));
+			UE_LOGF(LogPCG, Error, "PCGActorSelector::GetFilteringFunction: Unsupported value for EPCGActorSelection - selection by name is no longer supported.");
 			break;
 
 		default:
@@ -115,12 +117,12 @@ namespace PCGActorSelector
 		return {};
 	}
 
-	TArray<AActor*> FindActors(const FPCGActorSelectorSettings& Settings, const UPCGComponent* InComponent, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors)
+	TArray<AActor*> FindActors(const FPCGActorSelectorSettings& Settings, const IPCGGraphExecutionSource* InExecutionSource, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGActorSelector::FindActor);
 
-		UWorld* World = InComponent ? InComponent->GetWorld() : nullptr;
-		AActor* Self = InComponent ? InComponent->GetOwner() : nullptr;
+		UWorld* World = InExecutionSource ? InExecutionSource->GetExecutionState().GetWorld() : nullptr;
+		AActor* Self = InExecutionSource ? InExecutionSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
 
 		TArray<AActor*> FoundActors;
 
@@ -147,6 +149,48 @@ namespace PCGActorSelector
 			return FoundActors;
 		}
 
+		// And after filtering, check for adding isolated actors
+		auto UpdateFoundActorsWithIsolatedIfNeeded = [IncludeIsolatedActors = Settings.IncludeIsolatedActors](TArray<AActor*>& InOutFoundActors)
+		{
+			if (IncludeIsolatedActors != EPCGIsolatedActorIncludeFlag::Ignore)
+			{
+				int ActorIndex = 0;
+				while (ActorIndex < InOutFoundActors.Num())
+				{
+					TArray<APCGIsolatedActor*> IsolatedActors = UPCGActorHelpers::GetIsolatedActorsOriginatingFrom(InOutFoundActors[ActorIndex]);
+
+					if (IncludeIsolatedActors == EPCGIsolatedActorIncludeFlag::Include)
+					{
+						++ActorIndex;
+
+						if (IsolatedActors.Num() > 0)
+						{
+							AActor** IsolatedActorsPtr = reinterpret_cast<AActor**>(IsolatedActors.GetData());
+							InOutFoundActors.Insert(IsolatedActorsPtr, IsolatedActors.Num(), ActorIndex);
+							ActorIndex += IsolatedActors.Num();
+						}
+					}
+					else if (IncludeIsolatedActors == EPCGIsolatedActorIncludeFlag::Only)
+					{
+						if (IsolatedActors.IsEmpty())
+						{
+							InOutFoundActors.RemoveAt(ActorIndex);
+						}
+						else
+						{
+							InOutFoundActors[ActorIndex++] = IsolatedActors[0];
+							if (IsolatedActors.Num() > 1)
+							{
+								AActor** IsolatedActorsPtr = reinterpret_cast<AActor**>(IsolatedActors.GetData());
+								InOutFoundActors.Insert(IsolatedActorsPtr + 1, IsolatedActors.Num() - 1, ActorIndex);
+								ActorIndex += IsolatedActors.Num() - 1;
+							}
+						}
+					}
+				}
+			}				
+		};
+		
 		// In case of iterating over all actors in the world, call our filtering function and get out.
 		if (Settings.ActorFilter == EPCGActorFilter::AllWorldActors)
 		{
@@ -154,7 +198,8 @@ namespace PCGActorSelector
 			const TSubclassOf<AActor> ActorSelectionClass = Settings.ActorSelection == EPCGActorSelection::ByClass && Settings.ActorSelectionClass ? Settings.ActorSelectionClass.Get() : AActor::StaticClass();
 			// A potential optimization if we know the sought actors are collide-able could be to obtain overlaps via a collision query.
 			UPCGActorHelpers::ForEachActorInWorld(World, ActorSelectionClass, FilteringFunction);
-
+			UpdateFoundActorsWithIsolatedIfNeeded(FoundActors);
+			
 			// FoundActor is set by the FilteringFunction (captured)
 			return FoundActors;
 		}
@@ -205,8 +250,7 @@ namespace PCGActorSelector
 		case EPCGActorFilter::Original:
 		{
 			APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(Self);
-			UPCGComponent* OriginalComponent = (PartitionActor && InComponent) ? PartitionActor->GetOriginalComponent(InComponent) : nullptr;
-			AActor* OriginalActor = OriginalComponent ? OriginalComponent->GetOwner() : nullptr;
+			AActor* OriginalActor = PartitionActor && InExecutionSource ? InExecutionSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
 			if (OriginalActor)
 			{
 				ActorsToCheck.Add(OriginalActor);
@@ -215,6 +259,8 @@ namespace PCGActorSelector
 			{
 				ActorsToCheck.Add(Self);
 			}
+
+			break;
 		}
 
 		case EPCGActorFilter::FromInput:
@@ -244,6 +290,8 @@ namespace PCGActorSelector
 			}
 		}
 
+		UpdateFoundActorsWithIsolatedIfNeeded(FoundActors);
+
 		return FoundActors;
 	}
 
@@ -263,12 +311,12 @@ namespace PCGActorSelector
 		return FilteredActors;
 	}
 
-	TArray<AActor*> FindActors(const FPCGActorSelectorSettings* ActorSettings, const FPCGComponentSelectorSettings* ComponentSettings, const UPCGComponent* InComponent, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors)
+	TArray<AActor*> FindActors(const FPCGActorSelectorSettings* ActorSettings, const FPCGComponentSelectorSettings* ComponentSettings, const IPCGGraphExecutionSource* InExecutionSource, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors)
 	{
 		TArray<AActor*> FoundActors;
 		if (ActorSettings)
 		{
-			FoundActors = FindActors(*ActorSettings, InComponent, BoundsCheck, SelfIgnoreCheck, InputActors);
+			FoundActors = FindActors(*ActorSettings, InExecutionSource, BoundsCheck, SelfIgnoreCheck, InputActors);
 		}
 		else
 		{
@@ -283,13 +331,13 @@ namespace PCGActorSelector
 		return FoundActors;
 	}
 
-	AActor* FindActor(const FPCGActorSelectorSettings& InSettings, UPCGComponent* InComponent, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors)
+	AActor* FindActor(const FPCGActorSelectorSettings& InSettings, const IPCGGraphExecutionSource* InExecutionSource, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors)
 	{
 		// In order to make sure we don't try to select multiple, we'll do a copy of the settings here.
 		FPCGActorSelectorSettings Settings = InSettings;
 		Settings.bSelectMultiple = false;
 
-		TArray<AActor*> Actors = FindActors(Settings, InComponent, BoundsCheck, SelfIgnoreCheck, InputActors);
+		TArray<AActor*> Actors = FindActors(Settings, InExecutionSource, BoundsCheck, SelfIgnoreCheck, InputActors);
 		return Actors.IsEmpty() ? nullptr : Actors[0];
 	}
 }
@@ -368,18 +416,6 @@ void FPCGSelectionKey::SetExtraDependency(const UClass* InExtraDependency)
 	OptionalExtraDependency = InExtraDependency;
 }
 
-// DEPRECATED 5.6
-bool FPCGSelectionKey::IsMatching(const UObject* InObject, const UPCGComponent* InComponent) const
-{
-	// This signature of IsMatching does not support custom keys
-	if (CustomKey.IsValid())
-	{
-		return false;
-	}
-
-	return IsMatching(FPCGSelectionKey::CreateFromObjectPtr(InObject), InComponent);
-}
-
 // DEPRECATED 5.7
 bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const UPCGComponent* InComponent) const
 {
@@ -394,7 +430,7 @@ bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath
 	return IsMatching(SelectionKey, InComponent);
 }
 
-bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const UPCGComponent* InComponent) const
+bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const IPCGGraphExecutionSource* InExecutionSource) const
 {
 	const UObject* SelectionObject = InSelectionKey.GetObjectFromPath();
 	if (!SelectionObject)
@@ -418,7 +454,7 @@ bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const 
 		// we want to gather all the actors that matches this given key, to find if ours matches.
 		FPCGActorSelectorSettings SelectorSettings = FPCGActorSelectorSettings::ReconstructFromKey(*this);
 		SelectorSettings.bSelectMultiple = true;
-		TArray<AActor*> AllActors = PCGActorSelector::FindActors(SelectorSettings, InComponent, [](const AActor*) { return true; }, [](const AActor*) { return true; });
+		TArray<AActor*> AllActors = PCGActorSelector::FindActors(SelectorSettings, InExecutionSource, [](const AActor*) { return true; }, [](const AActor*) { return true; });
 		return AllActors.Contains(InActor);
 	}
 
@@ -438,19 +474,7 @@ bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const 
 	}
 }
 
-// DEPRECATED 5.6
-bool FPCGSelectionKey::IsMatching(const UObject* InObject, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents) const
-{
-	// This signature of IsMatching does not support custom keys
-	if (CustomKey.IsValid())
-	{
-		return false;
-	}
-
-	return IsMatching(FPCGSelectionKey::CreateFromObjectPtr(InObject), InRemovedTags, InComponents, OptionalMatchedComponents);
-}
-
-// DEPRECATED 5.7
+// deprecated
 bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents) const
 {
 	// This signature of IsMatching does not support custom keys
@@ -462,10 +486,32 @@ bool FPCGSelectionKey::IsMatching(const UObject* InObject, const FSoftObjectPath
 	FPCGSelectionKey SelectionKey = FPCGSelectionKey::CreateFromPath(InObjectPath);
 	SelectionKey.CachedObject = InObject;
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return IsMatching(SelectionKey, InRemovedTags, InComponents, OptionalMatchedComponents);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
+// deprecated
 bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents) const
+{
+	TSet<IPCGGraphExecutionSource*> OptionalMatchedExecutionSources;
+	TSet<IPCGGraphExecutionSource*> ExecutionSources;
+	ExecutionSources.Reserve(InComponents.Num());
+	Algo::Transform(InComponents, ExecutionSources, [](UPCGComponent* InComponent) { return InComponent; });
+
+	bool bReturn = IsMatching(InSelectionKey, InRemovedTags, ExecutionSources, OptionalMatchedComponents ? &OptionalMatchedExecutionSources : nullptr);
+	if (OptionalMatchedComponents)
+	{
+		OptionalMatchedComponents->Reserve(OptionalMatchedExecutionSources.Num());
+		Algo::TransformIf(OptionalMatchedExecutionSources, *OptionalMatchedComponents,
+			[](IPCGGraphExecutionSource* InExecutionSource) { return Cast<UPCGComponent>(InExecutionSource) != nullptr; },
+			[](IPCGGraphExecutionSource* InExecutionSource) { return Cast<UPCGComponent>(InExecutionSource); });
+	}
+
+	return bReturn;
+}
+
+bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<IPCGGraphExecutionSource*>& InExecutionSources, TSet<IPCGGraphExecutionSource*>* OptionalMatchedExecutionSources) const
 {
 	const UObject* SelectionObject = InSelectionKey.GetObjectFromPath();
 
@@ -487,54 +533,64 @@ bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const 
 		}
 	}
 
+	// If both keys (this & InSelectionKey) have optional bounds, then check that there is an overlap between any pair.
+	if (!OptionalBounds.IsEmpty() && !InSelectionKey.OptionalBounds.IsEmpty())
+	{
+		bool bHasOverlap = false;
+		for (const FBox& Bounds : OptionalBounds)
+		{
+			if (!Bounds.IsValid)
+			{
+				continue;
+			}
+
+			for (const FBox& OtherBounds : InSelectionKey.OptionalBounds)
+			{
+				if (!OtherBounds.IsValid)
+				{
+					continue;
+				}
+
+				if (Bounds.Intersect(OtherBounds))
+				{
+					bHasOverlap = true;
+					break;
+				}
+			}
+
+			if (bHasOverlap)
+			{
+				break;
+			}
+		}
+
+		if (!bHasOverlap)
+		{
+			return false;
+		}
+	}
+
 	// If we filter something else than all world actors, matching depends on the component.
 	// Since we can have a lot of components in InComponents, we go the other way around (Actor to component)
 	if (ActorFilter != EPCGActorFilter::AllWorldActors)
 	{
+		FPCGGetExecutionSourcesFromSelectionKeyParams Params(InSelectionKey, ActorFilter);
+		TArray<IPCGGraphExecutionSource*> FoundExecutionSources = FPCGModule::GetPCGModuleChecked().GetConstChangeTrackingRegistry().GetExecutionSourcesFromSelectionKey(Params);
+		
 		bool bFoundMatch = false;
 
-		const AActor* InActor = Cast<const AActor>(SelectionObject);
-
-		if (!InActor)
+		for (IPCGGraphExecutionSource* FoundExecutionSource : FoundExecutionSources)
 		{
-			return false;
-		}
-
-		TArray<UActorComponent*, TInlineAllocator<64>> ActorComponents;
-
-		if (ActorFilter == EPCGActorFilter::Self || ActorFilter == EPCGActorFilter::Original)
-		{
-			InActor->GetComponents(UPCGComponent::StaticClass(), ActorComponents);
-		}
-		else if (ActorFilter == EPCGActorFilter::Parent || (ActorFilter == EPCGActorFilter::Root && !InActor->GetParentActor()))
-		{
-			TArray<AActor*> ActorsToCheck;
-			InActor->GetAllChildActors(ActorsToCheck, /*bIncludeDescendants=*/ActorFilter == EPCGActorFilter::Root);
-			ActorsToCheck.Add(const_cast<AActor*>(InActor));
-			TArray<UActorComponent*, TInlineAllocator<64>> TempActorComponents;
-			for (AActor* Current : ActorsToCheck)
+			if (InExecutionSources.Contains(FoundExecutionSource))
 			{
-				// TempActorComponents is reset in GetComponents
-				InActor->GetComponents(UPCGComponent::StaticClass(), TempActorComponents);
-				ActorComponents.Append(TempActorComponents);
-			}
-		}
-
-		for (UActorComponent* Component : ActorComponents)
-		{
-			if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(Component))
-			{
-				if (InComponents.Contains(PCGComponent))
+				bFoundMatch = true;
+				if (OptionalMatchedExecutionSources)
 				{
-					bFoundMatch = true;
-					if (OptionalMatchedComponents)
-					{
-						OptionalMatchedComponents->Add(PCGComponent);
-					}
-					else
-					{
-						break;
-					}
+					OptionalMatchedExecutionSources->Add(FoundExecutionSource);
+				}
+				else
+				{
+					break;
 				}
 			}
 		}
@@ -563,9 +619,9 @@ bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const 
 		break;
 	}
 
-	if (bIsMatched && OptionalMatchedComponents)
+	if (bIsMatched && OptionalMatchedExecutionSources)
 	{
-		OptionalMatchedComponents->Append(InComponents);
+		OptionalMatchedExecutionSources->Append(InExecutionSources);
 	}
 
 	return bIsMatched;
@@ -588,6 +644,11 @@ bool FPCGSelectionKey::operator==(const FPCGSelectionKey& InOther) const
 		{
 			return false;
 		}
+	}
+
+	if (OptionalBounds != InOther.OptionalBounds)
+	{
+		return false;
 	}
 
 	switch (Selection)
@@ -665,6 +726,8 @@ uint32 GetTypeHash(const FPCGSelectionKey& In)
 	{
 		HashResult = HashCombine(HashResult, GetTypeHash(In.CustomKey.Get()));
 	}
+
+	HashResult = HashCombine(HashResult, GetTypeHash(In.OptionalBounds));
 
 	return HashResult;
 }
@@ -776,7 +839,10 @@ void FPCGComponentSelectorSettings::PrepareForFiltering(bool bForce) const
 
 bool FPCGComponentSelectorSettings::FilterComponent(UActorComponent* InComponent) const
 {
-	check(InComponent);
+	if (!InComponent)
+	{
+		return true;
+	}
 
 	if (!ComponentList.IsEmpty() && !ComponentList.Contains(InComponent))
 	{

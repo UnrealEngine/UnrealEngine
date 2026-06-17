@@ -12,7 +12,7 @@ namespace UE::AvaMedia::Rundown::Private
 	{
 		if (InInstance && InInstance->GetRundownForEvents() == InRundown && InInstance->GetActivePageIdForEvents() == InPageId)
 		{
-			UE_LOG(LogAvaRundown, Verbose, TEXT("Unregister Managed Instance %s page id %d from RC Events routing."),
+			UE_LOGF(LogAvaRundown, Verbose, "Unregister Managed Instance %ls page id %d from RC Events routing.",
 				*InInstance->GetSourceAssetPath().ToString(), InPageId);
 
 			InInstance->SetCurrentRundownPageForEvents(nullptr, InvalidPageId);

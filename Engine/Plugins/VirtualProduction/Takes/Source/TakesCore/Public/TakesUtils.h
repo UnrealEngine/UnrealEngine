@@ -4,7 +4,6 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "CoreMinimal.h"
-#include "ISequencer.h"
 #include "Misc/PackageName.h"
 #include "MovieScene.h"
 #include "Modules/ModuleManager.h"
@@ -13,13 +12,47 @@
 #include "UObject/UObjectGlobals.h"
 #include "TakesCoreLog.h"
 #include "Misc/Paths.h"
-#include "PackageTools.h"
 
+#if WITH_EDITOR
+#include "ISequencer.h"
+#endif // WITH_EDITOR
+
+class UMovieSceneTrack;
+class UTakeRecorderSource;
 class UWorld;
 class ULevelSequence;
 
+namespace UE::MovieScene
+{
+struct FSharedPlaybackState;
+} // namespace UE::MovieScene
+
 namespace TakesUtils
 {
+	/**
+	 * Converts all invalid object name characters to _.
+	 *
+	 * Taken from ObjectTools and moved a small subset here to remove the need to call into ObjectTools and allow
+	 * the same functionality in a non-Editor environment.
+	 */
+	TAKESCORE_API FString SanitizeInvalidChars(const FString& InText, const TCHAR* InvalidChars);
+
+	/**
+	 * Converts all invalid object name characters to _.
+	 *
+	 * Taken from ObjectTools and moved a small subset here to remove the need to call into ObjectTools and allow
+	 * the same functionality in a non-Editor environment.
+	 */
+	TAKESCORE_API FString SanitizeObjectName(const FString& InObjectName);
+
+	/**
+	 * Replaces all invalid package name characters with _.
+	 *
+	 * Taken from PackageTools and moved a small subset here to remove the need to call into PackageTools and allow
+	 * the same functionality in a non-Editor environment.
+	 */
+	TAKESCORE_API FString SanitizePackageName(const FString& InPackageName);
+
 	/*
 	 * Get the first PIE world (or first PIE client world if there is more than one)
 	 */
@@ -30,7 +63,15 @@ namespace TakesUtils
 
 	TAKESCORE_API void ResetViewAndWorkRange(UMovieScene* InMovieScene);
 
-	TAKESCORE_API void SaveAsset(UObject* InObject);
+	TAKESCORE_API void CleanupExternalReferences(UObject* InObject);
+	
+	/** 
+	 * Save an object to disk. 
+	 * @param InObject The object to save.
+	 * @param bAlwaysKeepExternalReferences If we should always keep external references.
+	 * When false, we clear them. When false and the InObject is a Level Sequence, we perform fine-grained cleanup.
+	 */
+	TAKESCORE_API void SaveAsset(UObject* InObject, bool bAlwaysKeepExternalReferences = true);
 
 	TAKESCORE_API void CreateCameraCutTrack(ULevelSequence* LevelSequence, const FGuid& RecordedCameraGuid, const FMovieSceneSequenceID& SequenceID, const TRange<FFrameNumber>& InRange);
 
@@ -125,34 +166,34 @@ namespace TakesUtils
 	template<typename AssetType>
 	static AssetType* MakeNewAsset(const FString& BaseAssetPath, const FString& BaseAssetName)
 	{
-		const FString Dot(TEXT("."));
-		FString SanitizedBaseAssetPath = UPackageTools::SanitizePackageName(BaseAssetPath);
-		FString SanitizedBaseAssetName = UPackageTools::SanitizePackageName(BaseAssetName);
+		auto MakeAssetObjectPath = [](const FString& BaseAssetPath, const FString& AssetName) -> FSoftObjectPath
+			{
+				return FSoftObjectPath((BaseAssetPath / AssetName) + TEXT(".") + AssetName);
+			};
 
-		FString AssetPath = SanitizedBaseAssetPath;
-		FString AssetName = SanitizedBaseAssetName;
+		FString SanitizedBaseAssetPath = SanitizePackageName(BaseAssetPath);
+		FString SanitizedBaseAssetName = SanitizePackageName(BaseAssetName);
 
-		AssetName = FPaths::MakeValidFileName(AssetName);
-
-		AssetPath /= AssetName;
-		AssetPath += Dot + AssetName;
+		FString SourceAssetName = FPaths::MakeValidFileName(SanitizedBaseAssetName);
+		FSoftObjectPath AssetObjectPath = MakeAssetObjectPath(SanitizedBaseAssetPath, SourceAssetName);
 
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-		FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(AssetPath));
+		FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(AssetObjectPath);
 
 		// if object with same name exists, try a different name until we don't find one
 		int32 ExtensionIndex = 0;
+		FString AssetName = SourceAssetName;
 		while (AssetData.IsValid() && AssetData.GetClass() == AssetType::StaticClass())
 		{
-			AssetName = FString::Printf(TEXT("%s_%d"), *AssetName, ExtensionIndex);
-			AssetPath = (BaseAssetPath / AssetName) + Dot + AssetName;
-			AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(AssetPath));
+			AssetName = FString::Printf(TEXT("%s_%d"), *SourceAssetName, ExtensionIndex);
+			AssetObjectPath = MakeAssetObjectPath(SanitizedBaseAssetPath, AssetName);
+			AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(AssetObjectPath);
 
 			ExtensionIndex++;
 		}
 
 		// Create the new asset in the package we just made
-		AssetPath = (SanitizedBaseAssetPath / AssetName);
+		const FString AssetPath = (SanitizedBaseAssetPath / AssetName);
 
 		FString FileName;
 		if (FPackageName::TryConvertLongPackageNameToFilename(AssetPath, FileName))
@@ -161,16 +202,40 @@ namespace TakesUtils
 			return NewObject<AssetType>(Package, *AssetName, RF_Public | RF_Standalone);
 		}
 
-		UE_LOG(LogTakesCore, Error, TEXT("Couldn't create file for package %s"), *AssetPath);
+		UE_LOGF(LogTakesCore, Error, "Couldn't create file for package %ls", *AssetPath);
 
 		return nullptr;
 	}
 
 	TAKESCORE_API UWorld* DiscoverSourceWorld();
 
+#if WITH_EDITOR
 	TAKESCORE_API TSharedPtr<ISequencer> OpenSequencer(ULevelSequence* LevelSequence, FText* OutError);
 	
 	/* The time at which to record. Taken from the Sequencer global time, otherwise based on timecode */
 	TAKESCORE_API FQualifiedFrameTime GetRecordTime(TSharedPtr<ISequencer> Sequencer, ULevelSequence* SequenceAsset,
 		const FTimecode& TimecodeAtStart, bool bStartAtCurrentTimecode, float TimeDilation = 1.f);
-}
+
+	/** Find the shared playback state from the current Sequencer. This can return nullptr. */
+	TAKESCORE_API TSharedPtr<const UE::MovieScene::FSharedPlaybackState> FindSequencerSharedPlaybackState(ULevelSequence* LevelSequence);
+#endif // WITH_EDITOR
+
+
+	/* The time at which to record, based on timecode */
+	TAKESCORE_API FQualifiedFrameTime GetRecordTime(ULevelSequence* SequenceAsset,
+		const FTimecode& TimecodeAtStart, bool bStartAtCurrentTimecode, float TimeDilation = 1.f);
+	
+	/** Retrieve an actor guid for moviescene. */
+	TAKESCORE_API FGuid ResolveActorFromSequence(const AActor* InActor, const ULevelSequence* CurrentSequence);
+
+	/** Retrieve an actor guid for the given sequence, providing a shared playback state. This uses the shared playback state as the lookup context for the binding. */
+	TAKESCORE_API FGuid ResolveActorFromSequence(const AActor* InActor, const ULevelSequence* CurrentSequence, TSharedPtr<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState);
+	
+	/** Checks if a source is considered possessable. */
+	TAKESCORE_API bool IsSourcePossessable(const UTakeRecorderSource* InSource);
+
+	/**
+	 * Returns true if the track has any keys across all of its sections and channels.
+	 */
+	TAKESCORE_API bool DoesTrackHaveAnyKeys(UMovieSceneTrack& Track);
+} // namespace TakesUtils

@@ -987,7 +987,7 @@ bool UInterchangeUserDefinedAttributesAPI::HasAttribute(const UInterchangeBaseNo
 UE::Interchange::FAttributeKey UInterchangeUserDefinedAttributesAPI::MakeUserDefinedPropertyKey(const FStringView UserDefinedAttributeName, bool RequiresDelegate, bool GeneratePayloadKey /*= false*/)
 {
 	// Create a unique Key for this user defined attribute
-	FStringBuilderBase StringBuilder;
+	TStringBuilder<256> StringBuilder;
 	
 	StringBuilder.Append(UserDefinedAttributeBaseKey);
 

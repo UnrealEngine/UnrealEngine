@@ -23,13 +23,18 @@ enum class ENetObjectAttachmentType : uint32
 	// For normal attachments a valid ObjectIndex is required.
 	Normal,
 
-	// For special attachments like OutOfBand and HugeObject the ObjectIndex is assumed to be zero.
+	// For special attachments like OutOfBand, HugeObject and DebugObjects the ObjectIndex is assumed to be zero.
 	OutOfBand,
 	HugeObject,
+	DebugObject,
 
 	// For internal use only
 	InternalCount
 };
+
+static constexpr uint32 NetObjectAttachmentTypeBitCount = 2;
+
+static_assert((uint32)ENetObjectAttachmentType::InternalCount == 1U << NetObjectAttachmentTypeBitCount, "ENetObjectAttachmentType must fit in NetObjectAttachementTypeBitCount bits");
 
 enum class EAttachmentWriteStatus : unsigned
 {
@@ -73,6 +78,8 @@ public:
 
 	SIZE_T GetUnreliableCount() const;
 
+	SIZE_T GetReliableCount() const;
+
 	void DropUnreliable(bool &bOutHasUnsentAttachments);
 
 	bool HasUnsent() const;
@@ -99,7 +106,7 @@ private:
 
 	void CommitReplicationRecord(const FCommitRecord& Record);
 
-	void ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, const FReliableReplicationRecord& Record);
+	void ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, const FReliableReplicationRecord& Record, bool& bOutMarkHasAttachmentsToSendDirty);
 
 	FReliableSendQueue* ReliableQueue;
 	TResizableCircularQueue<TRefCountPtr<FNetBlob>> UnreliableQueue;
@@ -136,6 +143,9 @@ public:
 
 	void DropAllAttachments(ENetObjectAttachmentType Type, uint32 ObjectIndex);
 
+	// Counts all Reliable attachments for the given type
+	SIZE_T GetReliableAttachmentCount(ENetObjectAttachmentType Type, uint32 ObjectIndex) const;
+
 	// Counts all unreliable attachments for the given type
 	SIZE_T GetUnreliableAttachmentCount(ENetObjectAttachmentType Type, uint32 ObjectIndex) const;
 
@@ -146,6 +156,7 @@ public:
 	void CommitReplicationRecord(ENetObjectAttachmentType Type, uint32 ObjectIndex, const FCommitRecord& Record);
 
 	void ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, ENetObjectAttachmentType Type, uint32 ObjectIndex, const FReliableReplicationRecord& Record);
+	void ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, ENetObjectAttachmentType Type, uint32 ObjectIndex, const FReliableReplicationRecord& Record, bool& bOutMarkHasAttachmentsToSendDirty);
 
 private:
 	bool NetBlobMightNeedSplitting(const TRefCountPtr<FNetObjectAttachment>& Attachment) const;

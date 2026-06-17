@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "AnimNextNativeDataInterface.generated.h"
 
-class UAnimNextSharedVariables;
+class UUAFSharedVariables;
 
 // DEPRECATED - no longer in use
 USTRUCT()
@@ -23,7 +23,7 @@ struct FAnimNextNativeDataInterface
 		const UObject* FactoryObject = nullptr;
 
 		// The data interface that this native interface was constructed for
-		const UAnimNextSharedVariables* DataInterface = nullptr;
+		const UUAFSharedVariables* DataInterface = nullptr;
 	};
 
 	// Initialize this native interface during factory object creation.

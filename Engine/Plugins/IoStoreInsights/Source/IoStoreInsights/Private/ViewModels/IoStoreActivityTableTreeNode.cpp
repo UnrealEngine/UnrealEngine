@@ -4,6 +4,12 @@
 
 namespace UE::IoStoreInsights
 {
-	INSIGHTS_IMPLEMENT_RTTI(FIoStoreActivityNode)
+
+INSIGHTS_IMPLEMENT_RTTI(FIoStoreActivityNode)
+
+const FText FIoStoreActivityNode::GetDisplayName() const
+{
+	return FText::FromString(FString::Printf(TEXT("request_%u"), RequestIndex));
+}
 
 } // UE::IoStoreInsights

@@ -16,8 +16,10 @@ import { NodeBot } from './nodebot';
 import { bindBotNotifications, BotNotifications, postMessageToChannel, postToRobomergeAlerts, SlackMessages } from './notifications';
 import { PersistedSlackMessages } from './persistedmessages';
 import { roboAnalytics } from './roboanalytics';
+import { RoboArgs } from './roboargs';
 import { BlockageNodeOpUrls, OperationUrlHelper } from './roboserver';
 import { Settings } from './settings';
+import { SlackFile } from './slack';
 import { Status } from './status';
 import { GraphBotState } from "./status-types"
 import { TickJournal } from './tick-journal';
@@ -67,7 +69,12 @@ export class GraphBot implements BotEventHandler {
 		const result = await BranchDefs.parseAndValidate(graphBot.botLogger, fileText)
 		if (!result.branchGraphDef) {
 			const parseError = result.validationErrors.length === 0 ? 'Failed to parse' : result.validationErrors.join('\n')
-			await postToRobomergeAlerts(`@here Failed to create bot ${botname.toUpperCase}. Halting service startup.\n${parseError}`)
+			const file: SlackFile = {
+				content: parseError,
+				channels: RoboArgs.slackAlertChannel,
+				filename: "branchspecerrors.txt"
+			}
+			await postToRobomergeAlerts(`@here Failed to create bot ${botname.toUpperCase()}.\nHalting service startup.`, [file])
 			throw new Error(parseError)
 		}
 
@@ -107,12 +114,13 @@ export class GraphBot implements BotEventHandler {
 	initBots(ubergraph: GraphAPI, previewMode: boolean) {
 		this.eventTriggers = new BotEventTriggers(this.branchGraph.botname, this.branchGraph.config)
 		this.eventTriggers.registerHandler(this)
-		const blockageUrlGenerator: NodeOpUrlGenerator = (blockage : Blockage | null) => { 
+		const hasSocketMode = RoboArgs.hasSocketMode
+		const blockageUrlGenerator: NodeOpUrlGenerator = (blockage : Blockage | null) => {
 			if (!blockage) {
 				return null
 			}
 			const sourceNode = this.findNode(blockage.change.branch)
-			return sourceNode ? sourceNode.getBlockageUrls(blockage) : null
+			return sourceNode ? sourceNode.getBlockageUrls(blockage, hasSocketMode) : null
 		}
 
 		// bind handlers to bot events
@@ -504,6 +512,11 @@ export class GraphBot implements BotEventHandler {
 	get settings() {
 		return this._settings;
 	}
+
+	getSlackMessages() {
+		return this.slackMessages;
+	}
+
 	private botlist: Bot[] = []
 	private waitTime?: number
 

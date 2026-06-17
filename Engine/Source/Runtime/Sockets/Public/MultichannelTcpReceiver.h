@@ -91,7 +91,7 @@ public:
 
 			if (Magic != MultichannelMagic)
 			{
-				UE_LOG(LogMultichannelTCP, Error, TEXT("Wrong magic."));
+				UE_LOGF(LogMultichannelTCP, Error, "Wrong magic.");
 
 				break;
 			}

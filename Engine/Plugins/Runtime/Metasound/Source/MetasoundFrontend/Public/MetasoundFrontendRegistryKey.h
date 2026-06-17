@@ -14,7 +14,9 @@ struct FMetaSoundAssetKey;
 
 namespace Metasound::Frontend
 {
-	/** FNodeClassInfo contains a minimal set of information needed to find and query node classes. */
+	/** FNodeClassInfo contains a minimal set of information needed to find and query node classes. 
+	  * THIS CLASS IS ACTIVELY BEING DEPRECATED. USE FNodeClassRegistryKey instead.
+	  */
 	struct FNodeClassInfo
 	{
 		// ClassName of the given class
@@ -61,6 +63,13 @@ namespace Metasound::Frontend
 
 		UE_API FNodeClassInfo& operator=(const FNodeClassInfo& Other);
 		UE_API FNodeClassInfo& operator=(FNodeClassInfo&& Other);
+
+		// Added to aid in deprecation of this class in favor of FNodeClassRegistryKey
+		static const FNodeClassInfo& GetInvalid()
+		{
+			static const FNodeClassInfo Invalid;
+			return Invalid;
+		}
 	};
 
 	struct FNodeClassRegistryKey
@@ -75,7 +84,10 @@ namespace Metasound::Frontend
 		UE_API FNodeClassRegistryKey(const FNodeClassMetadata& InNodeMetadata);
 		UE_API FNodeClassRegistryKey(const FMetasoundFrontendClassMetadata& InNodeMetadata);
 		UE_API FNodeClassRegistryKey(const FMetasoundFrontendGraphClass& InGraphClass);
+
+		UE_DEPRECATED(5.8, "FNodeClassInfo is actively being deprecated, use overload with NodeClassRegistryKey or otherwise")
 		UE_API FNodeClassRegistryKey(const FNodeClassInfo& InClassInfo);
+
 		UE_API FNodeClassRegistryKey(const FMetaSoundAssetKey& AssetKey);
 
 		inline friend bool operator==(const FNodeClassRegistryKey& InLHS, const FNodeClassRegistryKey& InRHS)

@@ -87,7 +87,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::CreateBarrier(con
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 
@@ -118,7 +118,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::WaitUntilBarrierI
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 
@@ -149,7 +149,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::IsBarrierAvailabl
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 
@@ -180,7 +180,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::ReleaseBarrier(co
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 
@@ -212,7 +212,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::SyncOnBarrier(con
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 
@@ -245,7 +245,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::SyncOnBarrierWith
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 

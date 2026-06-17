@@ -24,7 +24,6 @@ struct CompareFloat {
     bool operator()(float a, float b) const noexcept {
         return std::abs(a - b) < 0.0001f;
     }
-
 };
 
 }  // namespace
@@ -44,9 +43,9 @@ struct XYZBlock {
     }
 
     bool operator==(const XYZBlock<BlockSize> other) const {
-        return std::equal(std::begin(Xs), std::end(Xs), std::begin(other.Xs), CompareFloat{})
-               && std::equal(std::begin(Ys), std::end(Ys), std::begin(other.Ys), CompareFloat{})
-               && std::equal(std::begin(Zs), std::end(Zs), std::begin(other.Zs), CompareFloat{});
+        return std::equal(std::begin(Xs), std::end(Xs), std::begin(other.Xs), CompareFloat{}) &&
+               std::equal(std::begin(Ys), std::end(Ys), std::begin(other.Ys), CompareFloat{}) &&
+               std::equal(std::begin(Zs), std::end(Zs), std::begin(other.Zs), CompareFloat{});
     }
 
     template<class Archive>
@@ -61,9 +60,7 @@ struct XYZBlock {
             archive(z);
         }
     }
-
 };
-
 
 template<std::uint16_t BlockSize>
 struct VBlock {
@@ -93,7 +90,6 @@ struct VBlock {
             archive(element);
         }
     }
-
 };
 
 }  // namespace gs4

@@ -15,6 +15,7 @@
 // Forward Declare
 struct FMovieGraphRenderPassSetupData;
 struct FMovieGraphTimeStepData;
+struct FMoviePipelineEndShotRenderTelemetryContext;
 
 /**
 * The UMovieGraphImagePassBaseNode is an abstract base-class for render nodes that wish to create
@@ -55,8 +56,15 @@ public:
 	/** How many spatial samples should be rendered each frame? */
 	virtual int32 GetNumSpatialSamples() const { return 1; }
 
-	/** How many spatial samples should be used during warm-up frames? */
+	/** DEPRECATED - How many spatial samples should be used during warm-up frames? */
+	UE_DEPRECATED(5.8, "Override the version that takes arguments instead, this version is no longer called.")
 	virtual int32 GetNumSpatialSamplesDuringWarmUp() const { return GetNumSpatialSamples(); }
+
+	/**
+	 * The number of spatial samples that are performed during warm-up frames. This is called per-frame, so the value returned here can vary
+	 * during the warm-up process.
+	 */
+	UE_API virtual int32 GetNumSpatialSamplesDuringWarmUp(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) const;
 
 	/** Offset to apply to random number generator seed. */
 	virtual int32 GetSeedOffset() const { return 0; }
@@ -107,7 +115,7 @@ protected:
 	// Note: Since *individual* show flags are overridden instead of the entire ShowFlags property, manually set to
 	// overridden so the traversal picks the changes up (otherwise they will be ignored).
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
-	uint8 bOverride_ShowFlags : 1 = 1; //-V570
+	uint8 bOverride_ShowFlags : 1 = 1;
 
 	/** The show flags that should be active during a render for this node. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Show Flags")
@@ -124,10 +132,33 @@ protected:
 	UE_API virtual void TeardownImpl() override;
 	UE_API virtual void RenderImpl(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) override;
 	UE_API virtual void GatherOutputPassesImpl(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const override;
+	UE_API virtual void UpdateRenderPassTelemetryImpl(FMoviePipelineEndShotRenderTelemetryContext& InOutTelemetry) const override;
+	UE_API virtual void GatherRenderCameraSourcesImpl(TArray<TSharedRef<FMovieGraphRenderCameraSource>>& OutSources) const override;
 	virtual int32 GetNumSceneViewsRenderedImpl() const { return CurrentInstances.Num(); }
+	UE_API virtual void GetPreviewBannerMessagesImpl(const FMovieGraphRenderDataIdentifier& InIdentifier, TArray<FMovieGraphPreviewBannerMessage>& OutMessages) const override;
     // ~UMovieGraphRenderPassNode Interface
 
 	virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const { return nullptr; }
+
+	/**
+	 * Called once per pass instance, immediately after the render layer modifiers are activated and
+	 * immediately before the instance's Render() is invoked. Override to insert per-layer setup.
+	 * Does nothing by default.
+	 */
+	virtual void PreLayerRender(
+		const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InInstance,
+		const FMovieGraphTraversalContext& InFrameTraversalContext,
+		const FMovieGraphTimeStepData& InTimeData) {}
+
+	/**
+	 * Called once per pass instance, immediately after the instance's Render() returns and before
+	 * the render-layer modifiers are cleared. Override to insert per-layer teardown. Does nothing
+	 * by default.
+	 */
+	virtual void PostLayerRender(
+		const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InInstance,
+		const FMovieGraphTraversalContext& InFrameTraversalContext,
+		const FMovieGraphTimeStepData& InTimeData) {}
 };
 
 #undef UE_API

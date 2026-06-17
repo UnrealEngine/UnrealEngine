@@ -45,11 +45,7 @@ void FBaseMediaSourceCustomization::CustomizeDetails(IDetailLayoutBuilder& Detai
 			PlayerNamesRow
 				.ShowPropertyButtons(false)
 				.CustomWidget()
-				.NameContent()
-				[
-					PlatformPlayerNamesProperty->CreatePropertyNameWidget()
-				]
-				.ValueContent()
+				.WholeRowContent()
 				.MaxDesiredWidth(0.0f)
 				[
 					MakePlatformPlayerNamesValueWidget()

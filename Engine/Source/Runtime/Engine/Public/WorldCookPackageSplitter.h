@@ -4,7 +4,7 @@
 
 #if WITH_EDITOR
 #include "CookPackageSplitter.h"
-#include "OverrideVoidReturnInvoker.h"
+#include "Templates/OverrideVoidReturnInvoker.h"
 #include "Engine/World.h"
 #include "Templates/Function.h"
 #endif
@@ -21,10 +21,16 @@ public:
 
 	struct ISubSplitter
 	{
-		virtual ~ISubSplitter()	{}
+		virtual ~ISubSplitter()	= default;
 		virtual TArray<ICookPackageSplitter::FGeneratedPackage> GetGenerateList(const UPackage* OwnerPackage) = 0;
+		virtual TOptional<bool> RequiresEmptyPackageBeforePopulate(const UPackage* Package) = 0;
 		virtual bool PopulateGeneratedPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) = 0;
 		virtual bool PopulateGeneratorPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) = 0;
+		/**
+		 * This can return true to disable the save of the generator package, for fine-tuned output control. Return unset by default.
+		 * All splitters should return the same value, or leave unset (as only one sub-splitter should be responsible for each package), otherwise the resulting mismatch will log an error.
+		 */
+		virtual TOptional<bool> SkipSaveGeneratorPackage(const UPackage* OwnerPackage) = 0;
 		virtual void Teardown(ICookPackageSplitter::ETeardown Status) = 0;
 	};
 
@@ -67,6 +73,7 @@ protected:
 	virtual bool UseInternalReferenceToAvoidGarbageCollect() override;
 	virtual EGeneratedRequiresGenerator DoesGeneratedRequireGenerator() override;
 	virtual bool RequiresGeneratorPackageDestructBeforeResplit() override;
+	virtual bool RequiresEmptyPackageBeforePopulate(const UPackage* Package) override;
 	virtual ICookPackageSplitter::FGenerationManifest ReportGenerationManifest(
 		const UPackage* OwnerPackage, const UObject* OwnerObject) override;
 	virtual bool PopulateGeneratedPackage(FPopulateContext& PopulateContext) override;

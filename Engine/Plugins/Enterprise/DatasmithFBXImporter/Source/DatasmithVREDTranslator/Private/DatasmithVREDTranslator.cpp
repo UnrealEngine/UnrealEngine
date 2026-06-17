@@ -138,13 +138,13 @@ bool FDatasmithVREDTranslator::LoadScene(TSharedRef<IDatasmithScene> OutScene)
 	const FString& FilePath = GetSource().GetSourceFile();
 	if(!Importer->OpenFile(FilePath))
 	{
-		UE_LOG(LogDatasmithVREDImport, Log, TEXT("Failed to open file '%s'!"), *FilePath);
+		UE_LOGF(LogDatasmithVREDImport, Log, "Failed to open file '%ls'!", *FilePath);
 		return false;
 	}
 
 	if (!Importer->SendSceneToDatasmith())
 	{
-		UE_LOG(LogDatasmithVREDImport, Log, TEXT("Failed to convert the VRED FBX scene '%s' to Datasmith!"), OutScene->GetName());
+		UE_LOGF(LogDatasmithVREDImport, Log, "Failed to convert the VRED FBX scene '%ls' to Datasmith!", OutScene->GetName());
 		return false;
 	}
 

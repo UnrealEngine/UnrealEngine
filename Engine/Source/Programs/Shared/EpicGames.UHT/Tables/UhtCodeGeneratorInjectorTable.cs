@@ -2,13 +2,9 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 using System.Text;
-using EpicGames.Core;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Types;
-using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Tables
 {
@@ -49,13 +45,13 @@ namespace EpicGames.UHT.Tables
 	/// Entrypoint for code generation injector
 	/// </summary>
 	internal delegate void UhtCodeGeneratorInjectorDelegate(StringBuilder builder, UhtType type, int leadingTabs, string eolSequence);
-	
+
 	/// <summary>
 	/// Holds a set of injectors discovered via reflection
 	/// </summary>
 	public sealed class UhtCodeGeneratorInjectorTable
 	{
-		private readonly Dictionary<UhtCodeGeneratorInjectorDesire, List<UhtCodeGeneratorInjectorDelegate>?> _injectorsTable = new();
+		private readonly Dictionary<UhtCodeGeneratorInjectorDesire, List<UhtCodeGeneratorInjectorDelegate>?> _injectorsTable = [];
 		private readonly List<Type> _supportedLeafTypes;
 
 		/// <summary>
@@ -63,11 +59,11 @@ namespace EpicGames.UHT.Tables
 		/// </summary>
 		public UhtCodeGeneratorInjectorTable()
 		{
-			_supportedLeafTypes = new List<Type>
-			{
+			_supportedLeafTypes =
+			[
 				typeof(UhtClass),
 				typeof(UhtScriptStruct),
-			};
+			];
 		}
 
 		internal void Inject(StringBuilder builder, UhtType type, UhtCodeGeneratorInjectionLocation location)
@@ -87,7 +83,7 @@ namespace EpicGames.UHT.Tables
 				default:
 					throw new ArgumentOutOfRangeException(nameof(location), location, "Unhandled injection location");
 			}
-			
+
 			UhtCodeGeneratorInjectorDesire desire = new(type.GetType(), location);
 			if (_injectorsTable.TryGetValue(desire, out List<UhtCodeGeneratorInjectorDelegate>? injectors))
 			{
@@ -98,7 +94,7 @@ namespace EpicGames.UHT.Tables
 			}
 		}
 
-		internal void OnUhtCodeGeneratorInjectorAttribute(Type type, MethodInfo method, UhtCodeGeneratorInjectorAttribute attribute)
+		internal void OnUhtCodeGeneratorInjectorAttribute(MethodInfo method, UhtCodeGeneratorInjectorAttribute attribute)
 		{
 			// Walk back from each support leaf types up to the declared type
 			// If our leaf type IS of the declared type, then add a delegate for the handler of the leaf type
@@ -108,8 +104,7 @@ namespace EpicGames.UHT.Tables
 				if (attribute.UhtType.IsAssignableFrom(supportedLeafType))
 				{
 					UhtCodeGeneratorInjectorDesire desire = new(supportedLeafType, attribute.Location);
-					List<UhtCodeGeneratorInjectorDelegate>? injectors;
-					if (!_injectorsTable.TryGetValue(desire, out injectors))
+					if (!_injectorsTable.TryGetValue(desire, out List<UhtCodeGeneratorInjectorDelegate>? injectors))
 					{
 						injectors = [];
 						_injectorsTable.Add(desire, injectors);
@@ -132,21 +127,21 @@ namespace EpicGames.UHT.Tables
 				{
 					MethodInfo methodLhs = lhs.Method;
 					MethodInfo methodRhs = rhs.Method;
-					
+
 					// Sort by module
 					int moduleComparison = String.Compare(methodLhs.Module.Name, methodRhs.Module.Name, StringComparison.Ordinal);
 					if (moduleComparison != 0)
 					{
 						return moduleComparison;
 					}
-					
+
 					// Sort by declaring class
 					int declaredClassComparison = String.Compare(methodLhs.DeclaringType!.Name, methodRhs.DeclaringType!.Name, StringComparison.Ordinal);
 					if (declaredClassComparison != 0)
 					{
 						return declaredClassComparison;
 					}
-					
+
 					// Sort by method name
 					return String.Compare(methodLhs.Name, methodRhs.Name, StringComparison.Ordinal);
 				});

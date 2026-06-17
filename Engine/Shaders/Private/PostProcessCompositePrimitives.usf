@@ -9,6 +9,11 @@
 #define MSAA_SAMPLE_COUNT 1
 #endif
 
+#ifndef EDITOR_STENCIL_FLAG_FOREGROUND_NO_DITHERING
+#define EDITOR_STENCIL_FLAG_FOREGROUND_NO_DITHERING 0
+#endif
+
+
 #define CONFIG_SAMPLES 6
 
 // K = Center of the nearest input pixel.
@@ -75,9 +80,11 @@ SamplerState UndistortingDisplacementSampler;
 #if MSAA_SAMPLE_COUNT > 1
 Texture2DMS<float4, MSAA_SAMPLE_COUNT> EditorPrimitivesColor;
 Texture2DMS<float, MSAA_SAMPLE_COUNT> EditorPrimitivesDepth;
+Texture2DMS<uint2, MSAA_SAMPLE_COUNT> EditorPrimitivesStencil;
 #else
 Texture2D EditorPrimitivesColor;
 Texture2D<float> EditorPrimitivesDepth;
+Texture2D<uint2> EditorPrimitivesStencil;
 #endif
 
 Texture2D ColorTexture;
@@ -107,6 +114,7 @@ float2 DepthTextureJitter;
 uint bCameraCut;
 uint bProcessAlpha;
 
+float OccludedDitheringPatternSize;
 float OccludedDithering;
 float OccludedBrightness;
 
@@ -251,6 +259,10 @@ void MainTemporalUpsampleDepthPS(
 	OutDeviceZ = -min(-FinalHistoryDeviceZ, 0.0);
 }
 
+#ifdef MainPopulateSceneDepthPS
+
+float4 OutputViewRectMinAndInvSize;
+
 void MainPopulateSceneDepthPS(
 	#if USE_MSAA && !COMPILER_HLSLCC
 		sample noperspective float4 SvPosition : SV_POSITION,
@@ -260,7 +272,7 @@ void MainPopulateSceneDepthPS(
 	out float4 OutColor : SV_Target0,
 	out float OutDepth : SV_DEPTH)
 {
-	float2 ViewportUV = (SvPosition.xy - View.ViewRectMin.xy) * View.ViewSizeAndInvSize.zw;
+	float2 ViewportUV = (SvPosition.xy - OutputViewRectMinAndInvSize.xy) * OutputViewRectMinAndInvSize.zw;
 	
 	float2 DepthUV = clamp(
 		(Depth_ViewportMin + ViewportUV * Depth_ViewportSize - DepthTextureJitter) * Depth_ExtentInverse,
@@ -287,6 +299,8 @@ void MainPopulateSceneDepthPS(
 
 	OutDepth = Texture2DSampleLevel(DepthTexture, DepthSampler, DepthUV, 0).r;
 }
+
+#endif
 
 float ComputeDepthMask(float SceneDeviceZ, float EditorDeviceZ)
 {
@@ -350,7 +364,14 @@ void MainCompositePostProcessPrimitivesPS(
 
 		EditorPrimitiveColor = EditorPrimitivesColor.Load(EditorPrimitivesPixelPos, TargetSampleIndex);
 		float SampleEditorDeviceZ = EditorPrimitivesDepth.Load(EditorPrimitivesPixelPos, TargetSampleIndex).r;
+		uint SampleEditorStencil = EditorPrimitivesStencil.Load(EditorPrimitivesPixelPos, TargetSampleIndex).g;
 		float SampleSceneDeviceZ = Texture2DSampleLevel(DepthTexture, DepthSampler, SampleDepthUV, 0).r;
+
+		bool bIsForegroundNoDitheringSample = SampleEditorStencil & EDITOR_STENCIL_FLAG_FOREGROUND_NO_DITHERING;
+		if (bIsForegroundNoDitheringSample)
+		{
+			SampleEditorDeviceZ = NearDepthValue;
+		}
 
 		if (SampleEditorDeviceZ > 0.0 && bCompositeAnyNonNullDepth)
 		{
@@ -359,7 +380,7 @@ void MainCompositePostProcessPrimitivesPS(
 
 		DepthMask = ComputeDepthMask(SampleSceneDeviceZ, SampleEditorDeviceZ);
 		#if WRITE_DEPTH
-		OutDepth = HAS_INVERTED_Z_BUFFER ? max(SampleSceneDeviceZ, SampleEditorDeviceZ) : min(SampleSceneDeviceZ, SampleEditorDeviceZ);
+		OutDepth = max(SampleSceneDeviceZ, SampleEditorDeviceZ);
         #endif
 	}
 	#elif MSAA_SAMPLE_COUNT > 1
@@ -379,6 +400,13 @@ void MainCompositePostProcessPrimitivesPS(
 
 			float4 Sample = EditorPrimitivesColor.Load(EditorPrimitivesPixelPos, SampleIndex);
 			float SampleEditorDeviceZ = EditorPrimitivesDepth.Load(EditorPrimitivesPixelPos, SampleIndex).r;
+			uint SampleEditorStencil = EditorPrimitivesStencil.Load(EditorPrimitivesPixelPos, SampleIndex).g;
+
+			bool bIsForegroundNoDitheringSample = SampleEditorStencil & EDITOR_STENCIL_FLAG_FOREGROUND_NO_DITHERING;
+			if (bIsForegroundNoDitheringSample)
+			{
+				SampleEditorDeviceZ = NearDepthValue;
+			}
 
 			// Check if any color was applied to this pixel. Note: This prevents actual black pixels from being visible.
 			float Weight = Sample.a;
@@ -400,9 +428,7 @@ void MainCompositePostProcessPrimitivesPS(
 			}
 
 			#if WRITE_DEPTH
-			OutDepth = HAS_INVERTED_Z_BUFFER
-				? max3(OutDepth, SampleSceneDeviceZ, SampleEditorDeviceZ)
-				: min3(OutDepth, SampleSceneDeviceZ, SampleEditorDeviceZ);
+			OutDepth = max3(OutDepth, SampleSceneDeviceZ, SampleEditorDeviceZ);
             #endif
 		}
 
@@ -419,6 +445,13 @@ void MainCompositePostProcessPrimitivesPS(
 
 		float SceneDeviceZ = Texture2DSampleLevel(DepthTexture, DepthSampler, SampleDepthUV, 0).r;
 		float EditorDeviceZ = EditorPrimitivesDepth.Load(int3(EditorPrimitivesPixelPos, 0)).r;
+		uint EditorStencil = EditorPrimitivesStencil.Load(int3(EditorPrimitivesPixelPos, 0)).g;
+
+		bool bIsForegroundNoDitheringSample = EditorStencil & EDITOR_STENCIL_FLAG_FOREGROUND_NO_DITHERING;
+		if (bIsForegroundNoDitheringSample)
+		{
+			EditorDeviceZ = NearDepthValue;
+		}
 		
 		EditorPrimitiveColor = EditorPrimitivesColor.Load(int3(EditorPrimitivesPixelPos, 0));
 		DepthMask = ComputeDepthMask(SceneDeviceZ, EditorDeviceZ);
@@ -443,8 +476,11 @@ void MainCompositePostProcessPrimitivesPS(
 		EditorPrimitiveColor.rgb *= EditorPrimitiveColor.a;
 	}
 
-	// Generate 2x2 square tiling pattern for foreground primitive that end up behind scene opaque primitives.
-	float PatternMask = ((EditorPrimitivesPixelPos.x/2 + EditorPrimitivesPixelPos.y/2) % 2) * 0.7f;
+	// Generate NxN square tiling pattern for foreground primitive that end up behind scene opaque primitives.
+	float PatternMask = fmod(
+		floor(EditorPrimitivesPixelPos.x / OccludedDitheringPatternSize)
+		+ floor(EditorPrimitivesPixelPos.y / OccludedDitheringPatternSize),
+		2.0f) * OccludedBrightness;
 
 	// the contants express the two opacity values we see when the primitive is hidden
 	float LowContrastPatternMask = lerp(1.0 - OccludedDithering, 1.0f, PatternMask);

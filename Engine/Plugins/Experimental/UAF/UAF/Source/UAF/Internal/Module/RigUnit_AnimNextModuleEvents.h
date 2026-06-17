@@ -4,25 +4,12 @@
 
 #include "Graph/RigUnit_AnimNextBase.h"
 #include "AnimNextExecuteContext.h"
-#include "ModuleEventTickFunctionBindings.h"
+#include "Script/ScriptEventPhase.h"
+#include "Script/ScriptEventTickFunctionBindings.h"
 #include "RigUnit_AnimNextModuleEvents.generated.h"
 
 #define UE_API UAF_API
 
-namespace UE::UAF
-{
-
-// Phase is used as a general ordering constraint on event execution
-enum class EModuleEventPhase : uint8
-{
-	// Before any execution, e.g. for copying data from the game thread
-	PreExecute,
-
-	// General execution, e.g. a prephysics event
-	Execute,
-};
-
-}
 
 /** Base schedule-level event, never instantiated */
 USTRUCT(meta=(Abstract, Category="Events", NodeColor="1, 0, 0", Keywords="Begin,Update,Tick,Forward,Event"))
@@ -37,13 +24,16 @@ struct FRigUnit_AnimNextModuleEventBase : public FRigUnit_AnimNextBase
 	virtual bool CanOnlyExistOnce() const override { return true; }
 
 	// Get the general ordering phase of this event, used for linearization
-	virtual UE::UAF::EModuleEventPhase GetEventPhase() const { return UE::UAF::EModuleEventPhase::Execute; }
+	virtual UE::UAF::EScriptEventPhase GetEventPhase() const { return UE::UAF::EScriptEventPhase::Execute; }
 
 	// Overriden in derived classes to provide binding function
-	virtual UE::UAF::FModuleEventBindingFunction GetBindingFunction() const { return [](const UE::UAF::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction){}; }
+	virtual UE::UAF::FTickFunctionBindingFunction GetBindingFunction() const { return [](const UE::UAF::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction){}; }
 
 	// Get the tick group for this event
 	virtual ETickingGroup GetTickGroup() const { return TG_PrePhysics; }
+
+	// Get the end tick group for this event
+	virtual ETickingGroup GetEndTickGroup() const { return TG_PrePhysics; }
 
 	// Get the integer sort key for this event (used to sort events in tick groups - smaller values get sorted earlier)
 	virtual int32 GetSortOrder() const { return 0; }
@@ -80,8 +70,8 @@ struct FRigUnit_AnimNextExecuteBindings_GT : public FRigUnit_AnimNextModuleEvent
 	virtual bool IsGameThreadTask() const override final { return true; }
 
 	// FRigUnit_AnimNextModuleEventBase interface
-	virtual UE::UAF::EModuleEventPhase GetEventPhase() const override final { return UE::UAF::EModuleEventPhase::PreExecute; }
-	UE_API virtual UE::UAF::FModuleEventBindingFunction GetBindingFunction() const override final;
+	virtual UE::UAF::EScriptEventPhase GetEventPhase() const override final { return UE::UAF::EScriptEventPhase::PreExecute; }
+	UE_API virtual UE::UAF::FTickFunctionBindingFunction GetBindingFunction() const override final;
 };
 
 /** Synthetic event injected by the compiler to process any variable bindings on a worker thread, not user instantiated */
@@ -102,8 +92,8 @@ struct FRigUnit_AnimNextExecuteBindings_WT : public FRigUnit_AnimNextModuleEvent
 	virtual bool IsTask() const override final { return false; }
 
 	// FRigUnit_AnimNextModuleEventBase interface
-	virtual UE::UAF::EModuleEventPhase GetEventPhase() const override final { return UE::UAF::EModuleEventPhase::PreExecute; }
-	UE_API virtual UE::UAF::FModuleEventBindingFunction GetBindingFunction() const override final;
+	virtual UE::UAF::EScriptEventPhase GetEventPhase() const override final { return UE::UAF::EScriptEventPhase::PreExecute; }
+	UE_API virtual UE::UAF::FTickFunctionBindingFunction GetBindingFunction() const override final;
 };
 
 /** Schedule event called to set up a module */
@@ -131,9 +121,10 @@ struct FRigUnit_AnimNextUserEvent : public FRigUnit_AnimNextModuleEventBase
 	virtual FString GetUnitLabel() const override { return GetEventName().ToString(); }
 	UE_API virtual FString GetUnitSubTitle() const override;
 	virtual bool CanOnlyExistOnce() const override { return false; }
-	virtual UE::UAF::EModuleEventPhase GetEventPhase() const override final { return UE::UAF::EModuleEventPhase::Execute; }
-	UE_API virtual UE::UAF::FModuleEventBindingFunction GetBindingFunction() const override final;
+	virtual UE::UAF::EScriptEventPhase GetEventPhase() const override final { return UE::UAF::EScriptEventPhase::Execute; }
+	UE_API virtual UE::UAF::FTickFunctionBindingFunction GetBindingFunction() const override final;
 	virtual ETickingGroup GetTickGroup() const override final { return TickGroup; }
+	virtual ETickingGroup GetEndTickGroup() const override final { return EndTickGroup; }
 	virtual int32 GetSortOrder() const override final { return SortOrder; }
 
 	// The name of the event
@@ -147,6 +138,10 @@ struct FRigUnit_AnimNextUserEvent : public FRigUnit_AnimNextModuleEventBase
 	// The tick group the event executes in 
 	UPROPERTY()
 	TEnumAsByte<ETickingGroup> TickGroup = ETickingGroup::TG_PrePhysics;
+
+	// The tick group the event completes by 
+	UPROPERTY(EditAnywhere, Category = "Tick", meta = (Input, Constant, DetailsOnly))
+	TEnumAsByte<ETickingGroup> EndTickGroup = ETickingGroup::TG_PrePhysics;
 };
 
 /** Schedule event called before world physics is updated */

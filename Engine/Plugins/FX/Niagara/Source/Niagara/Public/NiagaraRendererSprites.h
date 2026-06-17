@@ -45,6 +45,7 @@ private:
 
 		EBlendMode							BlendMode = BLEND_Opaque;
 		bool								bHasTranslucentMaterials = false;
+		bool								bCanCastTranslucentShadows = false;
 		bool								bSortCullOnGpu = false;
 		bool								bNeedsSort = false;
 		bool								bNeedsCull = false;

@@ -241,7 +241,7 @@ void FSceneCapturePhotoSet::Compute()
 			{
 				if (Progress.ShouldCancel())
 				{
-					UE_LOG(LogGeometry, Display, TEXT("FSceneCapturePhotoSet: The pending '%s' step was cancelled"), *TaskMessage.ToString());
+					UE_LOGF(LogGeometry, Display, "FSceneCapturePhotoSet: The pending '%ls' step was cancelled", *TaskMessage.ToString());
 					bWasCancelled = true;
 					return;
 				}
@@ -463,7 +463,7 @@ bool FSceneCapturePhotoSet::ComputeSampleLocation(
 						{
 							// Compute the pixel position in world space to use it to compute a depth according to the render
 							FVector3d PixelPositionDevice{DeviceXY, DeviceZ};
-							FVector4d PixelPositionWorld = ViewMatrices.GetInvViewProjectionMatrix().TransformPosition(PixelPositionDevice);
+							FVector4d PixelPositionWorld = ViewMatrices.GetClipToWorld().TransformPosition(PixelPositionDevice);
 							PixelPositionWorld /= PixelPositionWorld.W;
 
 							// Compare the depth of the sample with the depth of the pixel and consider the sample invalid
@@ -614,7 +614,7 @@ void FSceneCapturePhotoSet::GetSceneSamples(FSceneSamples& OutSamples)
 
 					// Map from normalized device coordinates to world coordinates
 					FVector3d PointDevice(DeviceXY, DeviceZ);
-					const FVector4d PointWorld4 = ViewMatrices.GetInvViewProjectionMatrix().TransformPosition(PointDevice);
+					const FVector4d PointWorld4 = ViewMatrices.GetClipToWorld().TransformPosition(PointDevice);
 
 					// Convert from Homogenous to Cartesian coordinates
 					PointWorld.X = static_cast<float>(PointWorld4.X / PointWorld4.W);

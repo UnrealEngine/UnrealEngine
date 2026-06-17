@@ -33,7 +33,7 @@ namespace UE::Editor::HomeScreen
 		{
 			if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("HomeScreen.EnableHomeScreen")))
 			{
-				ensureAlwaysMsgf(!EnumHasAnyFlags(CVar->GetFlags(), ECVF_Default), TEXT("The CVar should have already been set from commandline."));
+				(void)ensureAlwaysMsgf(!EnumHasAnyFlags(CVar->GetFlags(), ECVF_Default), TEXT("The CVar should have already been set from commandline."));
 				bIsHomeScreenEnabled = CVar->GetBool();
 			}
 		});
@@ -72,7 +72,8 @@ ENUM_CLASS_FLAGS(ETabIdFlags);
 struct FTabId
 {
 	FTabId()
-		: InstanceId(INDEX_NONE)
+		: TabType(NAME_None) 
+		, InstanceId(INDEX_NONE)
 		, Flags(ETabIdFlags::SaveLayout)
 	{ }
 
@@ -181,6 +182,12 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FCanSpawnTab, const FSpawnTabArgs&);
  */
 DECLARE_DELEGATE_RetVal_OneParam( TSharedPtr<SDockTab>, FOnFindTabToReuse, const FTabId& )
 
+DECLARE_MULTICAST_DELEGATE_TwoParams(
+	FOnToggleTemporarilySidebaredTabs,
+	const bool /*bInSidebared*/,
+	/** Tab exceptions that were requested to not be sidebared */
+	const TSet<FTabId>& /*InExceptions*/)
+
 struct FMinorTabConfig
 {
 public:
@@ -247,14 +254,14 @@ struct FTabSpawnerEntry : public FWorkspaceItem
 		, ReadOnlyBehavior(ETabReadOnlyBehavior::Disabled)
 	{
 		// Special treatment for the HomeScreen tab to not have its name displayed and to be locked, this is currently intended to not be a public feature
-		if (InTabType == FName(TEXT("HomeScreen")))
+		if (InTabType == FName("HomeScreen"))
 		{
 			bHiddenTabName = true;
 			bIsLocked = true;
 		}
 
 		// Special treatment for the LevelEditor tab to be locked, this is currently intended to not be a public feature
-		if (InTabType == FName(TEXT("LevelEditor")))
+		if (InTabType == FName("LevelEditor"))
 		{
 			bIsLocked = true;
 		}
@@ -395,11 +402,12 @@ namespace ETabState
 		OpenedTab = 0x1 << 0,
 		ClosedTab = 0x1 << 1,
 		SidebarTab = 0x1 << 2,
+		StatusbarTab = 0x1 << 3,
 
 		/**
 		 * InvalidTab refers to tabs that were not recognized by the Editor (e.g., LiveLink when its plugin its disabled).
 		 */
-		InvalidTab = 0x1 << 3
+		InvalidTab = 0x1 << 4
 	};
 }
 
@@ -445,7 +453,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 
 		public:
 
-			virtual ~FLayoutNode() { }
+			virtual ~FLayoutNode() = default;
 			
 			SLATE_API virtual TSharedPtr<FStack> AsStack();
 
@@ -455,13 +463,17 @@ class FTabManager : public TSharedFromThis<FTabManager>
 
 			float GetSizeCoefficient() const { return SizeCoefficient; }
 
+			float GetMinSize() const { return MinSize; }
+
 		protected:
 			FLayoutNode()
 			: SizeCoefficient(1.0f)
+			, MinSize(0.f)
 			{
 			}
 
 			float SizeCoefficient;
+			float MinSize;
 		};
 
 		struct FTab
@@ -474,7 +486,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 				, bPinnedInSidebar(false)
 				, bIsLockedInPlace(TOptional<bool>())
 			{
-				check(InTabState != ETabState::SidebarTab);
+				checkf(InTabState != ETabState::SidebarTab, TEXT("Cannot add sidebar tab without specifying sidebar location."));
 			}
 
 			FTab(const FTabId& InTabId, ETabState::Type InTabState, ESidebarLocation InSidebarLocation, float InSidebarSizeCoefficient, bool bInPinnedInSidebar)
@@ -485,7 +497,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 				, bPinnedInSidebar(bInPinnedInSidebar)
 				, bIsLockedInPlace(TOptional<bool>())
 			{
-				check(InTabState != ETabState::SidebarTab || InSidebarLocation != ESidebarLocation::None);
+				checkf(InTabState != ETabState::SidebarTab || InSidebarLocation != ESidebarLocation::None, TEXT("Cannot add sidebar tab without specifying sidebar location."));
 			}
 
 			bool operator==( const FTab& Other ) const
@@ -552,6 +564,12 @@ class FTabManager : public TSharedFromThis<FTabManager>
 					return SharedThis(this);
 				}
 
+				TSharedRef<FStack> SetMinSize( const float InMinSize )
+				{
+					MinSize = InMinSize;
+					return SharedThis(this);
+				}
+
 				TSharedRef<FStack> SetHideTabWell( const bool InHideTabWell )
 				{
 					bHideTabWell = InHideTabWell;
@@ -569,9 +587,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 					return SharedThis(this);
 				}
 
-				virtual ~FStack()
-				{
-				}
+				virtual ~FStack() = default;
 
 				TSharedRef<FStack> SetExtensionId(FName InExtensionId)
 				{
@@ -654,9 +670,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 
 				EOrientation GetOrientation() const { return Orientation; }
 
-				virtual ~FSplitter()
-				{
-				}
+				virtual ~FSplitter() = default;
 
 				TConstArrayView<TSharedRef<FLayoutNode>> GetChildNodes() const
 				{
@@ -687,11 +701,31 @@ class FTabManager : public TSharedFromThis<FTabManager>
 
 		class FArea : public FSplitter
 		{
-				friend class FTabManager;
+			friend class FTabManager;
+
+			// Used for a workaround for a config compatibility issue during the development of 5.8, it will be removed in 5.9.
+			friend class FMainFrameModule;
 		
-			public:
+			protected:
 				/** An enum which specifies how content appears within a window. */
-				enum EWindowPlacement
+				enum class EWindowPlacementInternal : uint8
+				{
+					/** The content is docked within a primary window. */
+					Placement_NoWindow,
+
+					/** The content is docked within a primary window, but determine the placement of the primary window */
+					Placement_ParentSpecified,
+
+					/** The content is docked within a floating window that is initially automatically positioned. */
+					Placement_Automatic,
+
+					/** The content is docked within a floating window with positioning specified by an FArea. */
+					Placement_Specified
+				};
+
+			public:
+
+				enum UE_DEPRECATED(5.8, "This enum will removed from the engine") EWindowPlacement
 				{
 					/** The content is docked within a primary window. */
 					Placement_NoWindow,
@@ -702,7 +736,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 					/** The content is docked within a floating window with positioning specified by an FArea. */
 					Placement_Specified
 				};
-
+	
 				TSharedRef<FArea> Split( TSharedRef<FLayoutNode> InNode )
 				{
 					ChildNodes.Add(InNode);
@@ -722,9 +756,15 @@ class FTabManager : public TSharedFromThis<FTabManager>
 					return SharedThis(this);
 				}
 
+				TSharedRef<FArea> SetWindowSize( FVector2D InSize )
+				{
+					UnscaledWindowSize = InSize;
+					return SharedThis(this);
+				}
+
 				TSharedRef<FArea> SetWindow( FVector2D InPosition, bool IsMaximized )
 				{
-					WindowPlacement = Placement_Specified;
+					WindowPlacement = EWindowPlacementInternal::Placement_Specified;
 					UnscaledWindowPosition = InPosition;
 					bIsMaximized = IsMaximized;
 					return SharedThis(this);
@@ -746,9 +786,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 					return SharedThis(this);
 				}
 
-				virtual ~FArea()
-				{
-				}
+				virtual ~FArea() = default;
 
 				UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
 				TSharedRef<FArea> SetPanelDrawerActiveTab(FPanelDrawerTab&& InPanelDrawerTab)
@@ -775,19 +813,19 @@ class FTabManager : public TSharedFromThis<FTabManager>
 			*/
 			bool DefinesPositionallySpecifiedFloatingWindow()const
 			{
-				return WindowPlacement == Placement_Specified;
+				return WindowPlacement == EWindowPlacementInternal::Placement_Specified;
 			}
 
 			protected:
 				FArea( const float InWidth, const float InHeight )
-				: WindowPlacement(Placement_Automatic)
+				: WindowPlacement(EWindowPlacementInternal::Placement_Automatic)
 				, UnscaledWindowPosition(FVector2D(0.0, 0.0))
 				, UnscaledWindowSize(InWidth, InHeight)
 				, bIsMaximized( false )
 				{
 				}
 
-				EWindowPlacement WindowPlacement;
+				EWindowPlacementInternal WindowPlacement;
 				FVector2D UnscaledWindowPosition;
 				FVector2D UnscaledWindowSize;
 				bool bIsMaximized;
@@ -887,7 +925,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 		{
 		public:
 			virtual TSharedPtr<SDockTab> Search(const FTabManager& Manager, FName PlaceholderId, const TSharedRef<SDockTab>& UnmanagedTab) const = 0;
-			virtual ~FSearchPreference() {}
+			virtual ~FSearchPreference() = default;
 		};
 
 		class FRequireClosedTab : public FSearchPreference
@@ -926,7 +964,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 		static TSharedRef<FArea> NewPrimaryArea()
 		{
 			TSharedRef<FArea>Area = MakeShareable( new FArea(0,0) );
-			Area->WindowPlacement = FArea::Placement_NoWindow;
+			Area->WindowPlacement = FArea::EWindowPlacementInternal::Placement_NoWindow;
 			return Area;
 		}
 
@@ -1049,6 +1087,22 @@ class FTabManager : public TSharedFromThis<FTabManager>
 		SLATE_API virtual TSharedPtr<SDockTab> TryInvokeTab(const FTabId& TabId, bool bInvokeAsInactive = false);
 
 		/**
+		 * Try to toggle a sidebar tab. 
+		 *
+		 * @param TabId The tab identifier.
+		 * @return The toggled tab if toggling was sucessful.
+		 */
+		SLATE_API virtual TSharedPtr<SDockTab> TryToggleSidebarTab(const FTabId& TabId);
+
+		/**
+		 * Try to dissmiss a sidebar tab.
+		 *
+		 * @param TabId The tab identifier.
+		 * @return The toggled tab if dissmissing was successful
+		 */
+		SLATE_API virtual TSharedPtr<SDockTab> TryDismissSidebarTab(const FTabId& TabId);
+
+		/**
 		 * Finds the first instance of an existing tab with the given tab id.
 		 *
 		 * @param TabId The tab identifier.
@@ -1108,6 +1162,8 @@ class FTabManager : public TSharedFromThis<FTabManager>
 	
 		FOnReadOnlyModeChanged& GetOnReadOnlyModeChangedDelegate() { return OnReadOnlyModeChanged; }
 
+		FOnToggleTemporarilySidebaredTabs& GetOnToggleTemporarilySidebaredTabsDelegate() { return OnToggleTemporarilySidebaredTabs; }
+
 		/* Prevent or allow all tabs to be drag */
 		void SetCanDoDragOperation(bool CanDoDragOperation) { bCanDoDragOperation = CanDoDragOperation; }
 		
@@ -1126,7 +1182,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 		/**
 		 * Temporarily moves all open tabs in this tab manager to a sidebar or restores them from a temporary state
 		 */
-		SLATE_API void ToggleSidebarOpenTabs();
+		SLATE_API void ToggleSidebarOpenTabs(const TSet<FTabId>& InExceptions = {});
 
 		/** @return The local workspace menu root */
 		SLATE_API const TSharedRef<FWorkspaceItem> GetLocalWorkspaceMenuRoot() const;
@@ -1160,6 +1216,9 @@ class FTabManager : public TSharedFromThis<FTabManager>
 		/** Find a tab spawner by name. */
 		SLATE_API const TSharedPtr<const FTabSpawnerEntry> FindTabSpawnerFor(FName TabId) const;
 
+	    /** Return whether there are any temporarily sidebarred tabs **/
+		SLATE_API bool HasSidebaredTabs() const;
+	
 		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
 		SLATE_API bool HasPanelDrawer(const TSharedPtr<SWindow>& ParentWindow) const;
 
@@ -1454,6 +1513,9 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		/** Keep alive the PanelDrawer tabs that have no area */
 		TMap<FTabId, TSharedRef<SDockTab>> PanelDrawerActiveHiddenTabs;
+
+		/** Delegate that broadcasts when the tab manager toggles between temporarily sidebared tabs */
+		FOnToggleTemporarilySidebaredTabs OnToggleTemporarilySidebaredTabs;
 };
 
 
@@ -1578,6 +1640,31 @@ public:
 	DECLARE_DELEGATE(FOnOverrideDockableAreaRestore);
 	/** Used to override dockable area restoration behavior */
 	FOnOverrideDockableAreaRestore OnOverrideDockableAreaRestore_Handler;
+
+	/**
+	 * Get all dockable windows managed by this tab manager
+	 * @return Array of all windows that contain dock areas
+	 */
+	SLATE_API TArray<TSharedPtr<SWindow>> GetDockableWindows() const;
+
+	struct FWindowMajorTabsInfo
+	{
+		/** The window these info belongs to */
+		TSharedPtr<SWindow> Window;
+
+		/** Ordered tabs docked in the window */
+		TArray<TSharedPtr<SDockTab>> DockTabs;
+
+		/** Active/foreground tab in the window */
+		TSharedPtr<SDockTab> ActiveTab;
+	};
+
+	/**
+	 * Get all major (top-level) tabs info for a specific window
+	 * @param InWindow The window to query info from
+	 * @return Window tabs info struct
+	 */
+	SLATE_API FWindowMajorTabsInfo GetDockableWindowMajorTabsInfo(const TSharedRef<SWindow>& InWindow) const;
 
 protected:
 	SLATE_API virtual void OnTabForegrounded( const TSharedPtr<SDockTab>& NewForegroundTab, const TSharedPtr<SDockTab>& BackgroundedTab ) override;

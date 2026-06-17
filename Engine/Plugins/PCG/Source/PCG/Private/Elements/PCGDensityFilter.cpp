@@ -35,12 +35,32 @@ bool FPCGDensityFilterElement::ExecuteInternal(FPCGContext* Context) const
 #else
 	const bool bKeepZeroDensityPoints = false;
 #endif
+	
+	const bool bNormalizeOutputDensity = Settings->bNormalizeOutputDensity && !bInvertFilter && !bKeepZeroDensityPoints;
 
 	const float MinBound = FMath::Min(LowerBound, UpperBound);
 	const float MaxBound = FMath::Max(LowerBound, UpperBound);
 
 	const bool bNoResults = (MaxBound <= 0.0f && !bInvertFilter) || (MinBound == 0.0f && MaxBound >= 1.0f && bInvertFilter);
 	const bool bTrivialFilter = (MinBound <= 0.0f && MaxBound >= 1.0f && !bInvertFilter) || (MinBound == 0.0f && MaxBound == 0.0f && bInvertFilter);
+	
+	// Coefficients to remap the output density from [min, max] to [0, 1]: out_density = alpha * in_density + beta
+	// If valid remap (min != max): alpha = 1 / (max - min) ; beta = -alpha * min 
+	// If invalid remap (min == max): alpha = 0 ; beta = 0.5
+	// If no remap: alpha = 1 ; beta = 0
+	float Alpha = 1.0f;
+	float Beta = 0.0f;
+	if (bNormalizeOutputDensity)
+	{
+		const bool bValidRemap = !FMath::IsNearlyEqual(MinBound, MaxBound);
+		Alpha = bValidRemap ? 1.0f / (MaxBound - MinBound) : 0.0f;
+		Beta = bValidRemap ? -Alpha * MinBound : 0.5f;
+	}
+	
+	auto RemapDensity = [Alpha, Beta](float InDensity) -> float
+	{
+		return Alpha * InDensity + Beta;
+	};
 
 	if (bNoResults && !bKeepZeroDensityPoints)
 	{
@@ -91,7 +111,7 @@ bool FPCGDensityFilterElement::ExecuteInternal(FPCGContext* Context) const
 			FilteredData->CopyUnallocatedPropertiesFrom(OriginalData);
 		};
 
-		auto AsyncProcessRangeFunc = [FilteredData, OriginalData, MinBound, MaxBound, bInvertFilter, bKeepZeroDensityPoints](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
+		auto AsyncProcessRangeFunc = [FilteredData, OriginalData, MinBound, MaxBound, bInvertFilter, bKeepZeroDensityPoints, &RemapDensity](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
 		{
 			const FConstPCGPointValueRanges ReadRanges(OriginalData);
 			FPCGPointValueRanges WriteRanges(FilteredData, /*bAllocate=*/false);
@@ -107,7 +127,7 @@ bool FPCGDensityFilterElement::ExecuteInternal(FPCGContext* Context) const
 				if (bInRange != bInvertFilter)
 				{
 					WriteRanges.SetFromValueRanges(WriteIndex, ReadRanges, ReadIndex);
-					WriteRanges.DensityRange[WriteIndex] = ReadRanges.DensityRange[ReadIndex];
+					WriteRanges.DensityRange[WriteIndex] = RemapDensity(ReadDensity);
 					++NumWritten;
 				}
 #if WITH_EDITOR

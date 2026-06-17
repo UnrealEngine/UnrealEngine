@@ -3,18 +3,17 @@
 #pragma once
 
 #include "GameFramework/Actor.h"
-
+#include "IGeometryMaskClient.h"
 #include "GeometryMaskCanvasActor.generated.h"
 
-class UGeometryMaskCanvas;
 class IGeometryMaskWriteInterface;
-class UGeometryMaskCaptureComponent;
-class UGeometryMaskWriteMeshComponent;
+class UCanvasRenderTarget2D;
+class UGeometryMaskCanvas;
+class UTextureRenderTarget2DArray;
 
 /** Wraps a GeometryMaskCanvas, and discovers/registers writers. */
 UCLASS(BlueprintType)
-class GEOMETRYMASK_API AGeometryMaskCanvasActor
-	: public AActor
+class GEOMETRYMASK_API AGeometryMaskCanvasActor : public AActor, public IGeometryMaskClient
 {
 	GENERATED_BODY()
 
@@ -25,9 +24,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Canvas")
 	FName CanvasName;
 
-	/** Returns the Canvas Texture. */
-	UFUNCTION(BlueprintCallable, Category = "Rendering")
-	UCanvasRenderTarget2D* GetTexture();
+	UE_DEPRECATED(5.8, "GetTexture (UCanvasRenderTarget2D*) has been deprecated. Use GetRenderTarget (UTextureRenderTarget2DArray*) instead")
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Rendering", meta=(DeprecatedFunction, DeprecatedMessage="GetTexture (CanvasRenderTarget2D) has been deprecated in favor of GetRenderTarget (TextureRenderTarget2DArray)"))
+	UCanvasRenderTarget2D* GetTexture() const;
+
+	/** Returns the render target 2D array that the canvas draws to */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Rendering")
+	UTextureRenderTarget2DArray* GetRenderTarget() const;
 
 	virtual void BeginPlay() override;
 
@@ -43,6 +46,10 @@ protected:
 
 	/** Find writers on child actors and add them to the referenced canvas. */
 	void FindWriters();
+
+	//~ Begin IGeometryMaskClient
+	virtual bool ForEachUsedCanvasName(TFunctionRef<bool(FName)> InFunc) const override;
+	//~ End IGeometryMaskClient
 
 	/** Reference to the Canvas used, identified by CanvasName. */
 	UPROPERTY(Transient, DuplicateTransient)

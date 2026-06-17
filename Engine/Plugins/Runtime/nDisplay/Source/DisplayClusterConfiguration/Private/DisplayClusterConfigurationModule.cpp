@@ -16,26 +16,6 @@
 
 
 //////////////////////////////////////////////////////////////////////////////////////////////
-// IModuleInterface
-//////////////////////////////////////////////////////////////////////////////////////////////
-void FDisplayClusterConfigurationModule::StartupModule()
-{
-	FString ConfigLineStr = FCommandLine::Get();
-
-	int32 GraphicsAdapter;
-	if (DisplayClusterHelpers::str::ExtractValue(ConfigLineStr, DisplayClusterConfigurationStrings::args::Gpu, GraphicsAdapter))
-	{
-		IConsoleVariable* const GpuCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GraphicsAdapter"));
-		if (GpuCVar)
-		{
-			UE_LOG(LogDisplayClusterConfiguration, Log, TEXT("Set custom GPU selection policy - r.GraphicsAdapter=%d"), GraphicsAdapter);
-			GpuCVar->Set(GraphicsAdapter);
-		}
-	}
-}
-
-
-//////////////////////////////////////////////////////////////////////////////////////////////
 // IDisplayClusterConfiguration
 //////////////////////////////////////////////////////////////////////////////////////////////
 

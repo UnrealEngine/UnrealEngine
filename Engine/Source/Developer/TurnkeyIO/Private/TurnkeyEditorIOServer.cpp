@@ -47,14 +47,14 @@ public:
 		while(!IsEngineExitRequested() && ServerSocket.IsValid())
 		{
 			// wait for a connection
-			UE_LOG( LogTurnkeyIO, Verbose, TEXT("Turnkey IO waiting for connection..."));
+			UE_LOGF( LogTurnkeyIO, Verbose, "Turnkey IO waiting for connection...");
 			ClientSocket = TSharedPtr<FSocket>( ServerSocket->Accept(TEXT("TurnkeyIOClient")) );
 			if (!IsClientConnected())
 			{
-				UE_LOG( LogTurnkeyIO, Verbose, TEXT("Client not connected"));
+				UE_LOGF( LogTurnkeyIO, Verbose, "Client not connected");
 				continue;
 			}
-			UE_LOG( LogTurnkeyIO, Verbose, TEXT("Client connected"));
+			UE_LOGF( LogTurnkeyIO, Verbose, "Client connected");
 
 			// read the message
 			TSharedPtr<FJsonObject> Message = ReceiveMessage();
@@ -68,7 +68,7 @@ public:
 			}
 
 			// clean up for next time
-			UE_LOG( LogTurnkeyIO, Verbose, TEXT("Transaction complete. Disconnecting") );
+			UE_LOGF( LogTurnkeyIO, Verbose, "Transaction complete. Disconnecting" );
 			if (ClientSocket)
 			{
 				ClientSocket->Close();
@@ -115,10 +115,10 @@ private:
 			OldWindow->RequestDestroyWindow();
 		}
 
-		UE_LOG( LogTurnkeyIO, Verbose, TEXT("Turnkey action completed. Sending reply."));
+		UE_LOGF( LogTurnkeyIO, Verbose, "Turnkey action completed. Sending reply.");
 		SendMessage(Result);
 
-		UE_LOG( LogTurnkeyIO, Verbose, TEXT("Turnkey awaiting ack"));
+		UE_LOGF( LogTurnkeyIO, Verbose, "Turnkey awaiting ack");
 		TSharedPtr<FJsonObject> Ack = ReceiveMessage();
 
 		ActionCompleteEvent->Trigger();
@@ -131,7 +131,7 @@ private:
 		FString Type;
 		if (!Action->TryGetStringField(TEXT("Type"), Type ))
 		{
-			UE_LOG( LogTurnkeyIO, Error, TEXT("Invalid action message") );
+			UE_LOGF( LogTurnkeyIO, Error, "Invalid action message" );
 			return;
 		}
 
@@ -155,12 +155,12 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogTurnkeyIO, Error, TEXT("Unknown action type %s"), *Type );
+			UE_LOGF(LogTurnkeyIO, Error, "Unknown action type %ls", *Type );
 			return;
 		}
 
 		// wait for the action to finish
-		UE_LOG( LogTurnkeyIO, Verbose, TEXT("Turnkey action in progress. Waiting for completion") );
+		UE_LOGF( LogTurnkeyIO, Verbose, "Turnkey action in progress. Waiting for completion" );
 		ActionCompleteEvent->Wait();
 	}
 
@@ -292,7 +292,7 @@ private:
 
 	TSharedPtr<FJsonObject> ReceiveMessage()
 	{
-		UE_LOG(LogTurnkeyIO, Verbose, TEXT("Waiting for message from Turnkey client") );
+		UE_LOGF(LogTurnkeyIO, Verbose, "Waiting for message from Turnkey client" );
 
 		// read the message
 		bool bFinished = false;
@@ -319,7 +319,7 @@ private:
 					static const int MaxFails = 100; // arbirary, just to make sure it has definititely failed for good
 					if (RecvFails > MaxFails)
 					{
-						UE_LOG(LogTurnkeyIO, Error, TEXT("Client not responding"));
+						UE_LOGF(LogTurnkeyIO, Error, "Client not responding");
 						return TSharedPtr<FJsonObject>();
 					}
 				}
@@ -332,7 +332,7 @@ private:
 		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ANSI_TO_TCHAR((const ANSICHAR*)Msg.GetData()));
 		if (!FJsonSerializer::Deserialize(Reader, JsonObject) || !JsonObject.IsValid())
 		{
-			UE_LOG(LogTurnkeyIO, Error, TEXT("Failed to parse message from Turnkey client %s"), *Reader->GetErrorMessage());
+			UE_LOGF(LogTurnkeyIO, Error, "Failed to parse message from Turnkey client %ls", *Reader->GetErrorMessage());
 			return TSharedPtr<FJsonObject>();
 		}
 		return JsonObject;
@@ -458,7 +458,7 @@ bool FTurnkeyEditorIOServer::Start()
 						Thread = FRunnableThread::Create( Runnable, TEXT("TurnkeyEditorIOServer"), 0, EThreadPriority::TPri_BelowNormal );
 						check( Thread );
 
-						UE_LOG(LogTurnkeyIO, Verbose, TEXT("using port %d"), Port );
+						UE_LOGF(LogTurnkeyIO, Verbose, "using port %d", Port );
 					}
 				}
 			}

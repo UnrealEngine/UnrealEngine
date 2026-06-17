@@ -53,7 +53,7 @@ bool Audio::FAudioCaptureAndroidStream::OpenAudioCaptureStream(const FAudioCaptu
 	{
 		// Log error on failure.
 		FString ErrorString(UTF8_TO_TCHAR(convertToText(Result)));
-		UE_LOG(LogAudioCaptureAndroid, Error, TEXT("Failed to open oboe capture stream: %s"), *ErrorString)
+		UE_LOGF(LogAudioCaptureAndroid, Error, "Failed to open oboe capture stream: %ls", *ErrorString)
 	}
 
 	return bSuccess;

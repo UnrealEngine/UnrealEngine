@@ -75,7 +75,11 @@ namespace UE::UAF
 
 		friend class UE::UAF::AnimGraph::FAnimNextAnimGraphModule;
 		friend class FTraitWriter;
+
+#if WITH_DEV_AUTOMATION_TESTS
 		friend struct FScopedClearNodeTemplateRegistry;
+		friend struct FScopedNewNodeTemplateRegistry;
+#endif
 	};
 }
 

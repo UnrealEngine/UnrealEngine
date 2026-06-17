@@ -8,22 +8,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MotoSynthSourceFactory)
 
-#define LOCTEXT_NAMESPACE "AssetTypeActions"
-
-UClass* FAssetTypeActions_MotoSynthPreset::GetSupportedClass() const
-{
-	return UMotoSynthPreset::StaticClass();
-}
-
-const TArray<FText>& FAssetTypeActions_MotoSynthPreset::GetSubMenus() const
-{
-	static const TArray<FText> SubMenus
-	{
-		LOCTEXT("AssetSoundSynthesisSubMenu", "Synthesis")
-	};
-
-	return SubMenus;
-}
+#define LOCTEXT_NAMESPACE "MotoSynthSourceFactory"
 
 UMotoSynthPresetFactory::UMotoSynthPresetFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -69,7 +54,7 @@ UObject* UMotoSynthSourceFactory::FactoryCreateNew(UClass* Class, UObject* InPar
 			// only going to use the mono channel (left) as the source
 			if (SoundWave->NumChannels > 1)
 			{
-				UE_LOG(LogMotoSynthEditor, Warning, TEXT("Sound source used as moto synth source has more than one channel. Only using the 0th channel index (left) for moto synth source."));
+				UE_LOGF(LogMotoSynthEditor, Warning, "Sound source used as moto synth source has more than one channel. Only using the 0th channel index (left) for moto synth source.");
 			}
 
 			UMotoSynthSource* NewAsset = NewObject<UMotoSynthSource>(InParent, InName, Flags);

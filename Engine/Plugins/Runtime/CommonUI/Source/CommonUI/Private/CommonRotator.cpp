@@ -77,7 +77,7 @@ void UCommonRotator::SetSelectedItem(int32 InIndex)
 	}
 	else
 	{
-		UE_LOG(LogCommonUI, Warning, TEXT("Trying to set CommonRotator to an out of bounds index: %i"), InIndex);
+		UE_LOGF(LogCommonUI, Warning, "Trying to set CommonRotator to an out of bounds index: %i", InIndex);
 	}
 }
 

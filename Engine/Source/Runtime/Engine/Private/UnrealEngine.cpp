@@ -8,6 +8,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Algo/Find.h"
 #include "Engine/Blueprint.h"
 #include "Async/AsyncFileHandle.h"
+#include "AutoRTFM/Defines.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LevelStreaming.h"
 #include "EngineStats.h"
@@ -28,6 +29,9 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "HAL/PlatformFile.h"
 #include "Misc/OutputDeviceFile.h"
 #include "Math/ColorList.h"
+#include "StateStreamManager.h"
+#include "Stats/StatsData.h"
+#include "Stats/StatsFile.h"
 #include "Stats/StatsMisc.h"
 #include "Stats/ThreadIdleStats.h"
 #include "Misc/AutomationTest.h"
@@ -79,6 +83,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "SystemSettings.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
 #include "UObject/GarbageCollectionHistory.h"
 #include "UObject/ReachabilityAnalysis.h"
 #include "Widgets/Input/SButton.h"
@@ -107,7 +112,6 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
 #include "IXRLoadingScreen.h"
-#include "Stats/StatsFile.h"
 #include "Audio/AudioDebug.h"
 #include "AudioDevice.h"
 #include "Animation/SkeletalMeshActor.h"
@@ -131,6 +135,9 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include <exception>
 #include "AssetCompilingManager.h"
 #include "UObject/UObjectSerializeContext.h"
+#include "VerseVM/VVMDuplication.h"
+#include "PSOPrecacheSettings.h"
+#include "Components/ActorComponent.h"
 
 #include "Iris/IrisConfig.h"
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
@@ -151,12 +158,15 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "UniversalObjectLocators/AnimInstanceLocatorFragment.h"
 
 #if WITH_EDITOR
+#include "PackageTools.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "LandscapeSubsystem.h"
 #include "TextureCompiler.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
+#include "Reinstancing/ReinstancingInternal.h"
+#include "UObject/InstanceDataObjectUtils.h"
 #endif
 // @todo this is here only due to circular dependency to AIModule. To be removed
 
@@ -191,6 +201,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Engine/UserInterfaceSettings.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "Misc/TransactionCommon.h"
 
 #include "IMessageRpcClient.h"
 #include "IMessagingRpcModule.h"
@@ -227,6 +238,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 
 #include "GeneralProjectSettings.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/CoreSettings.h"
 #include "IEyeTrackerModule.h"
@@ -286,6 +298,18 @@ IMPLEMENT_MODULE( FEngineModule, Engine );
 void InitScreenPercentage();
 void InitCustomDepth();
 
+namespace UE::Transaction
+{
+// This method adds UActorComponent objects to the outer object scan in
+// FSerializedObjectDataWriter and FDiffableObjectDataWriter.  This was the 
+// only reference to Engine types used by the mentioned above classes.
+bool IsActorComponentCreatedByConstructionScript(const UObject* Obj)
+{
+	const UActorComponent* AsComponent = Cast<UActorComponent>(Obj);
+	return AsComponent && AsComponent->IsCreatedByConstructionScript();
+}
+} // namespace UE::Transaction
+
 void OnChangeEngineCVarRequiringRecreateRenderState(IConsoleVariable* Var)
 {
 	// Propgate cvar change to static draw lists
@@ -295,6 +319,9 @@ void OnChangeEngineCVarRequiringRecreateRenderState(IConsoleVariable* Var)
 void FEngineModule::StartupModule()
 {
 	using namespace UE::UniversalObjectLocator;
+	using namespace UE::Transaction;
+	
+	FPersistentObjectRef::GetOnUseOuterDelegates().Add(&IsActorComponentCreatedByConstructionScript);
 
 	// Setup delegate callback for ProfilingHelpers to access current map name
 	extern const FString GetMapNameStatic();
@@ -339,8 +366,21 @@ void FEngineModule::StartupModule()
 		return true;
 	});
 
-	IPrimitiveComponent::AddImplementer({UPrimitiveComponent::StaticClass(),  [](UObject* Obj){return Cast<UPrimitiveComponent>(Obj)->GetPrimitiveComponentInterface();}});
-	IStaticMeshComponent::AddImplementer({UStaticMeshComponent::StaticClass(), [](UObject* Obj){return Cast<UStaticMeshComponent>(Obj)->GetStaticMeshComponentInterface();}});
+	IPrimitiveComponent::AddImplementer(TComponentInterfaceImplementation<IPrimitiveComponent>{UPrimitiveComponent::StaticClass(),  [](UObject* Obj){return Cast<UPrimitiveComponent>(Obj)->GetPrimitiveComponentInterface();}});
+	IStaticMeshComponent::AddImplementer(TComponentInterfaceImplementation<IStaticMeshComponent>{UStaticMeshComponent::StaticClass(), [](UObject* Obj){return Cast<UStaticMeshComponent>(Obj)->GetStaticMeshComponentInterface();}});
+	ISkinnedMeshComponent::AddImplementer(TComponentInterfaceImplementation<ISkinnedMeshComponent>{USkinnedMeshComponent::StaticClass(), [](UObject* Obj) {return Cast<USkinnedMeshComponent>(Obj)->GetSkinnedMeshComponentInterface();}});
+
+	IPrimitiveComponent::AddProvider({AActor::StaticClass(),  [](UObject* Obj) -> IPrimitiveComponent*
+	{
+		if (AActor* Actor = Cast<AActor>(Obj))
+		{
+			if (UPrimitiveComponent* Primitive = Actor->GetComponentByClass<UPrimitiveComponent>())
+			{
+				return Primitive->GetPrimitiveComponentInterface();
+			}
+		}
+		return nullptr;
+	}});
 
 #if OBJECT_TRACE_ENABLED
 	FObjectTrace::Init();
@@ -395,8 +435,12 @@ void FEngineModule::StartupModule()
 
 void FEngineModule::ShutdownModule()
 {
+	using namespace UE::Transaction;
+
 	IPrimitiveComponent::RemoveImplementer(UPrimitiveComponent::StaticClass());
 	IStaticMeshComponent::RemoveImplementer(UStaticMeshComponent::StaticClass());
+	ISkinnedMeshComponent::RemoveImplementer(USkinnedMeshComponent::StaticClass());
+	IPrimitiveComponent::RemoveProvider(AActor::StaticClass());
 
 	UE::Net::ShutdownEngineNetObjectFactories();
 
@@ -416,6 +460,8 @@ void FEngineModule::ShutdownModule()
 	FSkinWeightProfileManager::OnShutdown();
 
 	UE::Anim::FSkeletonRemappingRegistry::Destroy();
+
+	FPersistentObjectRef::GetOnUseOuterDelegates().Remove(&IsActorComponentCreatedByConstructionScript);
 }
 
 /* Global variables
@@ -463,6 +509,13 @@ static FAutoConsoleVariable CVarSystemResolution(
 	TEXT("     1920x1080wf for windowed fullscreen\n")
 );
 
+static FAutoConsoleVariable CVarMonitorIndex(
+	TEXT("r.SetRes.MonitorIndex"),
+	-1,
+	TEXT("Set the monitor to be used by r.SetRes. Has no effect in the editor.\n")
+	TEXT("-1 for legacy behavior")
+);
+
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<float> CVarSetOverrideFPS(
 	TEXT("t.OverrideFPS"),
@@ -471,6 +524,16 @@ static TAutoConsoleVariable<float> CVarSetOverrideFPS(
 	TEXT("<=0:off, in frames per second, e.g. 60"),
 	ECVF_Cheat);
 #endif // !UE_BUILD_SHIPPING
+
+#if WITH_EDITOR
+static TAutoConsoleVariable<int> CVarDynamicResAllowInPIE(
+	TEXT("r.DynamicRes.AllowInPIE"),
+	1,
+	TEXT("When Dynamic Resolution is enabled for the project on PC: select if Dynamic Resolution is allowed during PIE in Editor\n")
+	TEXT(" 0: Not Allowed;\n")
+	TEXT(" 1: Allowed (default);\n"),
+	ECVF_RenderThreadSafe | ECVF_Default);
+#endif
 
 static TAutoConsoleVariable<int> CVarDynamicResOperationMode(
 	TEXT("r.DynamicRes.OperationMode"),
@@ -482,10 +545,10 @@ static TAutoConsoleVariable<int> CVarDynamicResOperationMode(
 	ECVF_RenderThreadSafe | ECVF_Default);
 
 // Should we show errors and warnings (when DurationOfErrorsAndWarningsOnHUD is greater than zero), or only errors?
-int32 GSupressWarningsInOnScreenDisplay = 0;
-static FAutoConsoleVariableRef GSupressWarningsInOnScreenDisplayCVar(
+int32 GSuppressWarningsInOnScreenDisplay = 0;
+static FAutoConsoleVariableRef GSuppressWarningsInOnScreenDisplayCVar(
 	TEXT("Engine.SupressWarningsInOnScreenDisplay"),
-	GSupressWarningsInOnScreenDisplay,
+	GSuppressWarningsInOnScreenDisplay,
 	TEXT("0: Show both errors and warnings on screen, 1: Show only errors on screen (in either case only when DurationOfErrorsAndWarningsOnHUD is greater than zero)"),
 	ECVF_Default
 );
@@ -640,7 +703,7 @@ void InitThreadConfig();
 
 #if WITH_EDITOR
 // A debugging aid set when we switch out different play worlds during Play In Editor / PIE
-ENGINE_API FString GPlayInEditorContextString(TEXT("invalid"));
+ENGINE_API FString GPlayInEditorContextString("invalid");
 #endif
 
 ENGINE_API FString GetDebugStringForWorld(const UWorld* World)
@@ -757,8 +820,8 @@ void CalculateFPSTimings()
 		}
 	}
 	
-	// A 3/4, 1/4 split gets close to a simple 10 frame moving average
-	GAverageMS = GAverageMS * 0.75f + FrameTimeMS * 0.25f;
+	// Exponential moving average with a 0.1 smoothing factor.
+	GAverageMS = GAverageMS * 0.9f + FrameTimeMS * 0.1f;
 
 	LastTime = CurrentTime;
 
@@ -1030,12 +1093,30 @@ void ENGINE_API HDRSettingChangedSinkCallback()
 	static int32 GDisplayNitLevel = 1000;
 
 	bool bIsHDREnabled = IsHDREnabled();
-	int32 DisplayNitLevel = (GEngine && GEngine->GetGameUserSettings()) ? GEngine->GetGameUserSettings()->GetCurrentHDRDisplayNits() : 0;
+	const UGameUserSettings* const GameUserSettings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+	int32 DisplayNitLevel = GameUserSettings ? GameUserSettings->GetCurrentHDRDisplayNits() : 0;
 
 	// We'll naively fall back to 1000 if DisplayNits is 0. This can happen also if HDR is disabled from GameUserSettings
 	if (DisplayNitLevel == 0)
 	{
 		DisplayNitLevel = 1000;
+	}
+
+	if (GameUserSettings)
+	{
+		static IConsoleVariable* const CVarHDRDisplayOverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
+		CVarHDRDisplayOverrideOSMaxLuminance->Set(GameUserSettings->IsHDRCalibrationUsed());
+
+		static IConsoleVariable* const CVarHDRPaperWhite = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.PaperWhite"));
+		CVarHDRPaperWhite->Set(GameUserSettings->GetHDRPaperWhiteNits());
+
+		static IConsoleVariable* const CVarHDRUILuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Luminance"));
+		static IConsoleVariable* const CVarHDRUILuminanceMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Luminance.Mode"));
+		if (CVarHDRUILuminance && CVarHDRUILuminanceMode)
+		{
+			CVarHDRUILuminance->Set(GameUserSettings->GetHDRUILuminanceNits());
+			CVarHDRUILuminanceMode->Set(static_cast<int32>(GameUserSettings->IsHDRUILuminanceSeparate()));
+		}
 	}
 
 	if(bIsHDREnabled != GRHIIsHDREnabled || !FMath::IsNearlyEqual(GHDRMinLuminnanceLog10, CVarHDRMinLuminanceLog10->GetValueOnAnyThread())
@@ -1071,7 +1152,7 @@ void SystemResolutionSinkCallback()
 		return;
 	}
 
-	auto ResString = CVarSystemResolution->GetString();
+	const FString ResString = CVarSystemResolution->GetString();
 
 	uint32 ResX, ResY;
 	int32 WindowModeInt = GSystemResolution.WindowMode;
@@ -1079,24 +1160,28 @@ void SystemResolutionSinkCallback()
 	if (ParseResolution(*ResString, ResX, ResY, WindowModeInt))
 	{
 		EWindowMode::Type WindowMode = EWindowMode::ConvertIntToWindowMode(WindowModeInt);
+		const int32 MonitorIndex = CVarMonitorIndex->GetInt();
 
 		if( GSystemResolution.ResX != ResX ||
 			GSystemResolution.ResY != ResY ||
 			GSystemResolution.WindowMode != WindowMode ||
+			GSystemResolution.MonitorIndex != MonitorIndex ||
 			GSystemResolution.bForceRefresh)
 		{
 			GSystemResolution.ResX = ResX;
 			GSystemResolution.ResY = ResY;
 			GSystemResolution.WindowMode = WindowMode;
+			GSystemResolution.MonitorIndex = MonitorIndex;
 			GSystemResolution.bForceRefresh = false;
 
 			// tell anyone listening about the change
 			FCoreDelegates::OnSystemResolutionChanged.Broadcast(ResX, ResY);
 
-			if (GEngine && GEngine->GameViewport && GEngine->GameViewport->ViewportFrame)
+			if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
 			{
-				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Resizing viewport due to setres change, %d x %d\n"), ResX, ResY);
-				GEngine->GameViewport->ViewportFrame->ResizeFrame(ResX, ResY, WindowMode);
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Resizing viewport due to setres change, %d x %d, MonitorIndex=%d\n"), ResX, ResY, MonitorIndex);
+				GEngine->GameViewport->Viewport->SetMonitorIndexForResize(MonitorIndex);
+				GEngine->GameViewport->Viewport->ResizeFrame(ResX, ResY, WindowMode);
 			}
 		}
 	}
@@ -1235,10 +1320,10 @@ namespace
 
 		if (VirtualMemoryLimitInKB > 0)
 		{
-			UE_LOG(LogInit, Display, TEXT("Limiting process virtual memory size to %d KB"), VirtualMemoryLimitInKB);
+			UE_LOGF(LogInit, Display, "Limiting process virtual memory size to %d KB", VirtualMemoryLimitInKB);
 			if (!FPlatformProcess::SetProcessLimits(EProcessResource::VirtualMemory, static_cast< uint64 >(VirtualMemoryLimitInKB) * 1024))
 			{
-				UE_LOG(LogInit, Fatal, TEXT("Could not limit process virtual memory usage to %d KB"), VirtualMemoryLimitInKB);
+				UE_LOGF(LogInit, Fatal, "Could not limit process virtual memory usage to %d KB", VirtualMemoryLimitInKB);
 			}
 		}
 	}
@@ -1387,7 +1472,7 @@ public:
 	 */
 	FName GetThumbnailCompressorName() const override
 	{
-		static FName CompressorName = TEXT("PNG");
+		static FName CompressorName = "PNG";
 		return CompressorName;
 	}
 
@@ -1398,6 +1483,11 @@ public:
 	bool IsLosslessCompression() const override
 	{
 		return true;
+	}
+
+	FStringView GetMimeType() const override
+	{
+		return FStringView(TEXT("image/png"));
 	}
 };
 
@@ -1486,7 +1576,7 @@ public:
 	 */
 	FName GetThumbnailCompressorName() const override
 	{
-		static FName CompressorName = TEXT("JPEG");
+		static FName CompressorName = "JPEG";
 		return CompressorName;
 	}
 
@@ -1497,6 +1587,11 @@ public:
 	bool IsLosslessCompression() const override
 	{
 		return false;
+	}
+
+	FStringView GetMimeType() const override
+	{
+		return FStringView(TEXT("image/jpeg"));
 	}
 };
 
@@ -1631,7 +1726,7 @@ static void EngineMemoryWarningHandler(const FGenericMemoryWarningContext& Gener
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("EngineMemoryWarningHandler: Mem Used %.2f MB, Streaming Texture Memory %.2f MB, Non Streaming Texture Memory %.2f MB, OS Free %.2f MB\n"), 
 		Stats.UsedPhysical / 1048576.0f, 
 		static_cast<double>(GRHIGlobals.StreamingTextureMemorySizeInKB) / 1024.0,
-		static_cast<double>(GRHIGlobals.NonStreamingTextureMemorySizeInKB) / 1024.0,
+		static_cast<double>(GRHIGlobals.NonStreamingTextureMemorySizeInKB) / 1024.0, //-V567
 		Stats.AvailablePhysical / 1048576.0f);
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
@@ -1740,6 +1835,209 @@ static FAutoConsoleVariableRef CVarIncrementalGCTimePerFrame(
 bool GLogStackOnForceGC = false;
 #endif
 
+static float GPauseGCTimeLimitSeconds = 30.0;
+static FAutoConsoleVariableRef CPauseGCTimeLimitSeconds(
+	TEXT("gc.PauseGCTimeLimitSeconds"),
+	GPauseGCTimeLimitSeconds,
+	TEXT("If GC is paused, it will resume automatically after this duration"),
+	ECVF_Default
+);
+
+static int32 GPauseGCFreeMemThresholdMB = 300;
+static FAutoConsoleVariableRef CPauseGCFreeMemThresholdMB(
+	TEXT("gc.PauseGCFreeMemThresholdMB"),
+	GPauseGCFreeMemThresholdMB,
+	TEXT("If GC is paused, it will resume automatically if free physical memory is less than this threshold"),
+	ECVF_Default
+);
+
+static bool GPauseGCDeferredMapLoadTrim = false;
+static FAutoConsoleVariableRef CPauseGCDeferredMapLoadTrim(
+	TEXT("gc.PauseGCDeferredMapLoadTrim"),
+	GPauseGCDeferredMapLoadTrim,
+	TEXT("If true, LoadMap TrimMemory will be replicated after GC resumes.\n")
+	TEXT("If false, LoadMap TrimMemory will be skipped but we'll do a full purge GC on resume"),
+	ECVF_Default
+);
+
+static bool GPauseGCForceNoFullPurgeOnResume = false;
+static FAutoConsoleVariableRef CPauseGCForceNoFullPurgeOnResume(
+	TEXT("gc.PauseGCForceNoFullPurgeOnResume"),
+	GPauseGCForceNoFullPurgeOnResume,
+	TEXT("If true, clear the FullPurge flag on resume; any full purge GCs requested while paused will be cleared\n"),
+	ECVF_Default
+);
+
+
+enum class EGcRequestType : uint8
+{
+	Incremental,
+	FullPurge,
+	LoadMapTrim,
+};
+
+inline const TCHAR* LexToString(EGcRequestType Type)
+{
+	switch (Type)
+	{
+	case EGcRequestType::Incremental:		return TEXT("Incremental");
+	case EGcRequestType::FullPurge:			return TEXT("FullPurge");
+	case EGcRequestType::LoadMapTrim:		return TEXT("LoadMapTrim");
+	default:								return TEXT("Unknown");
+	}
+}
+
+// Handles pausing and resuming garbage collection
+class FGarbageCollectionPause
+{
+public:
+	static FGarbageCollectionPause& Get()
+	{
+		static FGarbageCollectionPause Inst;
+		return Inst;
+	}
+	bool IsPaused() const
+	{
+		return StartTime > 0.0;
+	}
+
+	bool Resume()
+	{
+		check(IsInGameThread());
+		if (!IsPaused())
+		{
+			// Nothing to do
+			return false;
+		}
+		// If a trim was requested then do it now
+		UE_LOGF(LogGarbage, Log, "Garbage collection resumed");
+		ResumeInternal();
+		if (GPauseGCDeferredMapLoadTrim && bTrimRequested && GEngine)
+		{
+			UE_LOGF(LogGarbage, Log, "TrimMemory after GC resumed");
+			GEngine->TrimMemory();
+		}
+		return true;
+	}
+
+	void ResumeInternal()
+	{
+		StartTime = 0.0;
+	}
+
+	bool ShouldResume() const
+	{
+		if (GPauseGCTimeLimitSeconds > 0.0 && FPlatformTime::Seconds() - StartTime > GPauseGCTimeLimitSeconds)
+		{
+			UE_LOGF(LogGarbage, Log, "Resuming GC due to time limit: %.2fs", GPauseGCTimeLimitSeconds);
+			return true;
+		}
+		if (GPauseGCFreeMemThresholdMB > 0 && PlatformMemoryHelpers::GetFrameMemoryStats().AvailablePhysical < ((uint64)GPauseGCFreeMemThresholdMB << 20ull))
+		{
+			UE_LOGF(LogGarbage, Log, "Resuming GC due to mem threshold: %dMB", GPauseGCFreeMemThresholdMB);
+			return true;
+		}
+		return false;
+	}
+
+	void Pause()
+	{
+		check(IsInGameThread());
+		if (IsPaused())
+		{
+			// Nothing to do
+			return;
+		}
+		MissedGcCount = 0;
+		bTrimRequested = false;
+		StartTime = FPlatformTime::Seconds();
+
+		UE_LOGF(LogGarbage, Log, "Garbage collection paused");
+		if (GPauseGCFreeMemThresholdMB > 0)
+		{
+			UE_LOGF(LogGarbage, Log, "  Free mem threshold: %dMB", GPauseGCFreeMemThresholdMB);
+		}
+		if (GPauseGCTimeLimitSeconds > 0.0)
+		{
+			UE_LOGF(LogGarbage, Log, "  Time limit: %.2fs", GPauseGCTimeLimitSeconds);
+		}
+	}
+
+	// Called from ConditionalCollectGarbage. Returns true if the GC should proceed (usually the case if not paused)
+	// Will unpause if conditions are met
+	bool OnGc(EGcRequestType GcType)
+	{
+		if (!IsPaused())
+		{
+			return true;
+		}
+
+		// Check if we should auto-resume at this point (ie under free mem threshold/over time limit)
+		if ( ShouldResume() )
+		{
+			ResumeInternal();
+			UE_LOGF(LogGarbage, Log, "Garbage collection resumed (automatic)");
+
+			// If a trim was requested and we're not about to trim then do one one now (this prevents an in-flight FullPurge request)
+			if (GPauseGCDeferredMapLoadTrim && bTrimRequested && GcType != EGcRequestType::LoadMapTrim && GEngine)
+			{
+				UE_LOGF(LogGarbage, Log, "TrimMemory after GC resumed");
+				GEngine->TrimMemory();
+				return false;
+			}
+
+			return true;
+		}
+
+		if (GcType == EGcRequestType::LoadMapTrim)
+		{
+			bTrimRequested = true;
+		}
+
+		UE_CLOG(MissedGcCount < 8 || GcType == EGcRequestType::LoadMapTrim, LogGarbage, Log, TEXT("GC is paused. Skipped GC (Type: %s)"), LexToString(GcType));
+		MissedGcCount++;
+		return false;
+	}
+
+	int32 GetMissedGcCount() const
+	{
+		return MissedGcCount;
+	}
+
+private:
+	FGarbageCollectionPause() {}
+
+	FTSTicker::FDelegateHandle TickHandle;
+	double StartTime = 0.0;
+	int32 MissedGcCount = 0;
+	bool bTrimRequested = false;
+};
+
+void UEngine::PauseGarbageCollection()
+{
+	FGarbageCollectionPause::Get().Pause();
+}
+
+bool UEngine::ResumeGarbageCollection()
+{
+	if (FGarbageCollectionPause::Get().Resume())
+	{
+		// Clear any pending full purges on resume, if configured
+		if (GPauseGCForceNoFullPurgeOnResume)
+		{
+			bFullPurgeTriggered = false;
+		}
+		return true;
+	}
+	return false;
+}
+
+bool UEngine::IsGarbageCollectionPaused()
+{
+	return FGarbageCollectionPause::Get().IsPaused();
+}
+
+
 void UEngine::SendWorldEndOfFrameUpdates()
 {
 	// Gather worlds that need EOF updates
@@ -1843,7 +2141,7 @@ void UEngine::ForceGarbageCollection(bool bForcePurge/*=false*/)
 #if UE_ENABLE_LOG_STACK_ON_FORCE_GC
 	if (GLogStackOnForceGC)
 	{
-		UE_LOG(LogOutputDevice, Log, TEXT("ForceGarbageCollection called, logging stack"));
+		UE_LOGF(LogOutputDevice, Log, "ForceGarbageCollection called, logging stack");
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Log);
 	}
 #endif
@@ -1886,6 +2184,8 @@ float UEngine::GetIncrementalGCTimePerFrame()
 
 void UEngine::ConditionalCollectGarbage()
 {
+	AutoRTFM::UnreachableIfTransactional();
+
 	if (GFrameCounter != LastGCFrame)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_ConditionalCollectGarbage);
@@ -1916,16 +2216,19 @@ void UEngine::ConditionalCollectGarbage()
 
 			if (bFullPurgeTriggered)
 			{
-				TGuardValue<bool> _FullGC(bGCPerformingFullPurge, true);
-				if (TryCollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true))
+				if (FGarbageCollectionPause::Get().OnGc(EGcRequestType::FullPurge))
 				{
-					ForEachObjectOfClass(UWorld::StaticClass(),[](UObject* World)
+					TGuardValue<bool> _FullGC(bGCPerformingFullPurge, true);
+					if (TryCollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true))
 					{
-						CastChecked<UWorld>(World)->CleanupActors();
-					});
-					bFullPurgeTriggered = false;
-					bShouldDelayGarbageCollect = false;
-					TimeSinceLastPendingKillPurge = 0.0f;
+						ForEachObjectOfClass(UWorld::StaticClass(), [](UObject* World)
+							{
+								CastChecked<UWorld>(World)->CleanupActors();
+							});
+						bFullPurgeTriggered = false;
+						bShouldDelayGarbageCollect = false;
+						TimeSinceLastPendingKillPurge = 0.0f;
+					}
 				}
 			}
 			else
@@ -1963,29 +2266,32 @@ void UEngine::ConditionalCollectGarbage()
 
 					const float TimeBetweenPurgingPendingKillObjects = GetTimeBetweenGarbageCollectionPasses(bHasPlayersConnected);
 
-					// See if we should delay garbage collect for this frame
-					if (bShouldDelayGarbageCollect)
+					if (FGarbageCollectionPause::Get().OnGc(EGcRequestType::Incremental))
 					{
-						bShouldDelayGarbageCollect = false;
-					}
-					else if (IsIncrementalReachabilityAnalysisPending())
-					{
-						SCOPE_CYCLE_COUNTER(STAT_GCMarkTime);
-						PerformIncrementalReachabilityAnalysis(GetReachabilityAnalysisTimeLimit());
-					}
-					// Perform incremental purge update if it's pending or in progress.
-					else if (!IsIncrementalPurgePending()
-						// Purge reference to pending kill objects every now and so often.
-						&& (TimeSinceLastPendingKillPurge > TimeBetweenPurgingPendingKillObjects) && TimeBetweenPurgingPendingKillObjects > 0.f)
-					{
-						SCOPE_CYCLE_COUNTER(STAT_GCMarkTime);
-						PerformGarbageCollectionAndCleanupActors();
-					}
-					else
-					{
-						SCOPE_CYCLE_COUNTER(STAT_GCSweepTime);
-						float IncGCTime = GetIncrementalGCTimePerFrame();
-						IncrementalPurgeGarbage(true, IncGCTime);
+						// See if we should delay garbage collect for this frame
+						if (bShouldDelayGarbageCollect)
+						{
+							bShouldDelayGarbageCollect = false;
+						}
+						else if (IsIncrementalReachabilityAnalysisPending())
+						{
+							SCOPE_CYCLE_COUNTER(STAT_GCMarkTime);
+							PerformIncrementalReachabilityAnalysis(GetReachabilityAnalysisTimeLimit());
+						}
+						// Perform incremental purge update if it's pending or in progress.
+						else if (!IsIncrementalPurgePending()
+							// Purge reference to pending kill objects every now and so often.
+							&& (TimeSinceLastPendingKillPurge > TimeBetweenPurgingPendingKillObjects) && TimeBetweenPurgingPendingKillObjects > 0.f)
+						{
+							SCOPE_CYCLE_COUNTER(STAT_GCMarkTime);
+							PerformGarbageCollectionAndCleanupActors();
+						}
+						else
+						{
+							SCOPE_CYCLE_COUNTER(STAT_GCSweepTime);
+							float IncGCTime = GetIncrementalGCTimePerFrame();
+							IncrementalPurgeGarbage(true, IncGCTime);
+						}
 					}
 				}
 			}
@@ -2004,10 +2310,6 @@ void UEngine::ConditionalCollectGarbage()
 		}
 
 		LastGCFrame = GFrameCounter;
-	}
-	else if (IsIncrementalReachabilityAnalysisPending())
-	{
-		PerformIncrementalReachabilityAnalysis(GetReachabilityAnalysisTimeLimit());
 	}
 }
 
@@ -2052,7 +2354,7 @@ void UEngine::PerformGarbageCollectionAndCleanupActors()
 void UEngine::Init(IEngineLoop* InEngineLoop)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UEngine::Init);
-	UE_LOG(LogEngine, Log, TEXT("Initializing Engine..."));
+	UE_LOGF(LogEngine, Log, "Initializing Engine...");
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("Engine Initialized"), STAT_EngineStartup, STATGROUP_LoadTime);
 
 	// Start capturing errors and warnings
@@ -2105,7 +2407,7 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	TCHAR MapName[512];
 	if ( FParse::Value(FCommandLine::Get(), TEXT("DEFAULTMAP="), MapName, UE_ARRAY_COUNT(MapName)) )
 	{
-		UE_LOG(LogEngine, Log, TEXT("Overriding default map to %s"), MapName);
+		UE_LOGF(LogEngine, Log, "Overriding default map to %ls", MapName);
 
 		FString MapString = FString(MapName);
 		UGameMapsSettings::SetGameDefaultMap(MapString);
@@ -2125,9 +2427,9 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 			{
 				// Flush render and RHI commands in case there are some UStreamableRenderAssets with pending RenderAssetUpdate RHI tasks
 				ENQUEUE_RENDER_COMMAND(FlushCommand)(
-					[](FRHICommandList& RHICmdList)
+					[](FRHICommandListImmediate& RHICmdList)
 					{
-						GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+						RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 					});
 				FlushRenderingCommands();
 
@@ -2205,6 +2507,8 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	FModuleManager::Get().LoadModule("WorldPartitionEditor");
 #endif
 
+	UPSOPrecacheSettingsManager::SetupFallbackMaterial();
+
 	InitializeObjectReferences();
 
 	if (GConfig)
@@ -2241,7 +2545,7 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	FString Temp;
 	if (FParse::Value(FCommandLine::Get(), TEXT("EXEC="), Temp))
 	{
-		GEngine->DeferredCommands.Add(FString(TEXT("exec ")) + Temp);
+		GEngine->DeferredCommands.Add(FString("exec ") + Temp);
 	}
 
 	// Optionally exec commands passed in the command line.
@@ -2258,18 +2562,13 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	}
 #endif // !(UE_BUILD_SHIPPING) || ENABLE_PGO_PROFILE
 
-	if (GetDerivedDataCache())
-	{
-		GetDerivedDataCacheRef().NotifyBootComplete();
-	}
-	
 	// register the engine with the travel and network failure broadcasts
 	// games can override these to provide proper behavior in each error case
 	OnTravelFailure().AddUObject(this, &UEngine::HandleTravelFailure);
 	OnNetworkFailure().AddUObject(this, &UEngine::HandleNetworkFailure);
 	OnNetworkLagStateChanged().AddUObject(this, &UEngine::HandleNetworkLagStateChanged);
 
-	UE_LOG(LogInit, Log, TEXT("Texture streaming: %s"), IStreamingManager::Get().IsTextureStreamingEnabled() ? TEXT("Enabled") : TEXT("Disabled") );
+	UE_LOGF(LogInit, Log, "Texture streaming: %ls", IStreamingManager::Get().IsTextureStreamingEnabled() ? TEXT("Enabled") : TEXT("Disabled") );
 
 	// Initialize the online subsystem as early as possible
 	FOnlineExternalUIChanged OnExternalUIChangeDelegate;
@@ -2331,6 +2630,7 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	EngineStats.Add(FEngineStatFuncs(TEXT("STAT_FPS"), TEXT("STATCAT_Engine"), FText::FromString(TEXT("Display average FPS.")), FEngineStatRender::CreateUObject(this, &UEngine::RenderStatFPS), FEngineStatToggle::CreateUObject(this, &UEngine::ToggleStatFPS), bIsRHS));
 	EngineStats.Add(FEngineStatFuncs(TEXT("STAT_Summary"), TEXT("STATCAT_Engine"), FText::FromString(TEXT("Display UsedPhysical memory stat.")), FEngineStatRender::CreateUObject(this, &UEngine::RenderStatSummary), FEngineStatToggle(), bIsRHS));
 	EngineStats.Add(FEngineStatFuncs(TEXT("STAT_Unit"), TEXT("STATCAT_Engine"), FText::FromString(TEXT("Display frame times for Game Thread, Render Thread and GPU.  Also displays draw calls and primitive counts.")), FEngineStatRender::CreateUObject(this, &UEngine::RenderStatUnit), FEngineStatToggle::CreateUObject(this, &UEngine::ToggleStatUnit), bIsRHS));
+	EngineStats.Add(FEngineStatFuncs(TEXT("STAT_Thermals"), TEXT("STATCAT_Engine"), FText::FromString(TEXT("Display thermal state of the device if applicable.")), FEngineStatRender::CreateUObject(this, &UEngine::RenderStatThermals), FEngineStatToggle::CreateUObject(this, &UEngine::ToggleStatThermals), bIsRHS));
 	EngineStats.Add(FEngineStatFuncs(TEXT("STAT_DrawCount"), TEXT("STATCAT_Engine"), FText::FromString(TEXT("Display draw call counts per render pass.")), FEngineStatRender::CreateUObject(this, &UEngine::RenderStatDrawCount), FEngineStatToggle(), bIsRHS));
 	EngineStats.Add(FEngineStatFuncs(TEXT("STAT_Hitches"), TEXT("STATCAT_Engine"), FText::FromString(TEXT("Display a scrolling hitch time when frame hitches occur.")), FEngineStatRender::CreateUObject(this, &UEngine::RenderStatHitches), FEngineStatToggle::CreateUObject(this, &UEngine::ToggleStatHitches), bIsRHS));
 	EngineStats.Add(FEngineStatFuncs(TEXT("STAT_AI"), TEXT("STATCAT_Engine"), FText::FromString(TEXT("Display number of APlayerControllers and the number that were rendered to screen.")), FEngineStatRender::CreateUObject(this, &UEngine::RenderStatAI), FEngineStatToggle(), bIsRHS));
@@ -2368,7 +2668,7 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	RecordHMDAnalytics();
 
 #if !UE_BUILD_SHIPPING
-	UE_CLOG(FPlatformMemory::IsExtraDevelopmentMemoryAvailable(), LogInit, Warning, TEXT("Running with %dMB of extra development memory!"),FPlatformMemory::GetExtraDevelopmentMemorySize()/1024ull/1024ull);
+	UE_CLOGF(FPlatformMemory::IsExtraDevelopmentMemoryAvailable(), LogInit, Warning, "Running with %lldMB of extra development memory!",FPlatformMemory::GetExtraDevelopmentMemorySize()/1024ull/1024ull);
 #endif
 
 	InitThreadConfig();
@@ -2499,11 +2799,11 @@ void UEngine::TickDeferredCommands()
 	// If we're not in the editor, and commands took more than our target frame time to execute, print them out so there's a paper trail
 	if (GIsEditor == false && ElapsedTimeMS >= FEnginePerformanceTargets::GetTargetFrameTimeThresholdMS())
 	{
-		UE_LOG(LogEngine, Warning, TEXT("UEngine::TickDeferredCommands took %.02fms to execute %d commands!"), ElapsedTimeMS, DeferredCommandsCount);
+		UE_LOGF(LogEngine, Warning, "UEngine::TickDeferredCommands took %.02fms to execute %d commands!", ElapsedTimeMS, DeferredCommandsCount);
 
 		for (int32 i = 0; i < DeferredCommandsCount; i++)
 		{
-			UE_LOG(LogEngine, Warning, TEXT("\t%s"), *DeferredCommands[i]);
+			UE_LOGF(LogEngine, Warning, "\t%ls", *DeferredCommands[i]);
 		}	
 	}
 
@@ -2582,13 +2882,15 @@ static FAutoConsoleCommand SetTimedMemReport(TEXT("TimedMemReport.Delay"), TEXT(
 
 double UEngine::CorrectNegativeTimeDelta(double DeltaRealTime)
 {
-	UE_LOG(LogEngine, Warning, TEXT("Detected negative delta time - ignoring"));
+	UE_LOGF(LogEngine, Warning, "Detected negative delta time - ignoring");
 	return 0.01;
 }
 
 void UEngine::SetInputSampleLatencyMarker(uint64 FrameNumber)
 {
 	TArray<ILatencyMarkerModule*> LatencyMarkerModules = IModularFeatures::Get().GetModularFeatureImplementations<ILatencyMarkerModule>(ILatencyMarkerModule::GetModularFeatureName());
+
+	RHIFrameInfoSetInputSampleMarker(FrameNumber);
 
 	for (ILatencyMarkerModule* LatencyMarkerModule : LatencyMarkerModules)
 	{
@@ -2857,7 +3159,7 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 																		 // Negative delta time means something is wrong with the system. Error out so user can address issue.
 		if( FApp::GetDeltaTime() < 0 )
 		{
-			UE_LOG(LogEngine, Warning, TEXT("Detected negative delta time - ignoring"));
+			UE_LOGF(LogEngine, Warning, "Detected negative delta time - ignoring");
 			FApp::SetDeltaTime(0.01);
 		}
 
@@ -3041,9 +3343,9 @@ void LoadSpecialMaterial(const FString& MaterialName, const FString& MaterialNam
 		if (!Material)
 		{
 #if !WITH_EDITORONLY_DATA
-			UE_LOG(LogEngine, Log, TEXT("ERROR: Failed to load special material '%s' from path '%s'. This will probably have bad consequences (depending on its use)."), *MaterialName, *MaterialNamePath);
+			UE_LOGF(LogEngine, Log, "ERROR: Failed to load special material '%ls' from path '%ls'. This will probably have bad consequences (depending on its use).", *MaterialName, *MaterialNamePath);
 #else
-			UE_LOG(LogEngine, Fatal, TEXT("Failed to load special material '%s' from path '%s'."), *MaterialName, *MaterialNamePath);
+			UE_LOGF(LogEngine, Fatal, "Failed to load special material '%ls' from path '%ls'.", *MaterialName, *MaterialNamePath);
 #endif
 		}
 		// if the material wasn't marked as being a special engine material, then not all of the shaders 
@@ -3053,7 +3355,7 @@ void LoadSpecialMaterial(const FString& MaterialName, const FString& MaterialNam
 		{
 #if !WITH_EDITOR
 			// consoles must have the flag set properly in the editor
-			UE_LOG(LogEngine, Fatal,TEXT("The special material (%s) was not marked with bUsedAsSpecialEngineMaterial. Make sure this flag is set in the editor, save the package, and compile shaders for this platform"), *MaterialNamePath);
+			UE_LOGF(LogEngine, Fatal,"The special material (%ls) was not marked with bUsedAsSpecialEngineMaterial. Make sure this flag is set in the editor, save the package, and compile shaders for this platform", *MaterialNamePath);
 #else
 			Material->bUsedAsSpecialEngineMaterial = true;
 			Material->MarkPackageDirty();
@@ -3084,9 +3386,9 @@ UMaterialInterface* LoadSpecialMaterialInterface(const FString& MaterialName, co
 	if (!Material)
 	{
 #if !WITH_EDITORONLY_DATA
-		UE_LOG(LogEngine, Log, TEXT("ERROR: Failed to load special material '%s' from path '%s'. This will probably have bad consequences (depending on its use)."), *MaterialName, *MaterialNamePath);
+		UE_LOGF(LogEngine, Log, "ERROR: Failed to load special material '%ls' from path '%ls'. This will probably have bad consequences (depending on its use).", *MaterialName, *MaterialNamePath);
 #else
-		UE_LOG(LogEngine, Fatal, TEXT("Failed to load special material '%s' from path '%s'."), *MaterialName, *MaterialNamePath);
+		UE_LOGF(LogEngine, Fatal, "Failed to load special material '%ls' from path '%ls'.", *MaterialName, *MaterialNamePath);
 #endif
 	}
 
@@ -3110,7 +3412,7 @@ void LoadEngineClass(FSoftClassPath& ClassName, TSubclassOf<ClassType>& EngineCl
 		if (EngineClassRef == nullptr)
 		{
 			EngineClassRef = ClassType::StaticClass();
-			UE_LOG(LogEngine, Error, TEXT("Failed to load '%s', falling back to '%s'"), *ClassName.ToString(), *EngineClassRef->GetName());
+			UE_LOGF(LogEngine, Error, "Failed to load '%ls', falling back to '%ls'", *ClassName.ToString(), *EngineClassRef->GetName());
 		}
 	}
 }
@@ -3155,13 +3457,13 @@ static void LoadCustomTimeStep(UEngine* Engine)
 			UEngineCustomTimeStep* NewCustomTimeStep = NewObject<UEngineCustomTimeStep>(Engine, CustomTimeStepClass);
 			if (!Engine->SetCustomTimeStep(NewCustomTimeStep))
 			{
-				UE_LOG(LogEngine, Warning, TEXT("InitializeCustomTimeStep - Failed to intialize CustomTimeStep '%s'."), *NewCustomTimeStep->GetPathName());
+				UE_LOGF(LogEngine, Warning, "InitializeCustomTimeStep - Failed to intialize CustomTimeStep '%ls'.", *NewCustomTimeStep->GetPathName());
 			}
 		}
 		else
 		{
 			Engine->SetCustomTimeStep(nullptr);
-			UE_LOG(LogEngine, Error, TEXT("Engine config value CustomTimeStepClassName '%s' is not a valid class name."), *Engine->CustomTimeStepClassName.ToString());
+			UE_LOGF(LogEngine, Error, "Engine config value CustomTimeStepClassName '%ls' is not a valid class name.", *Engine->CustomTimeStepClassName.ToString());
 		}
 	}
 	else
@@ -3190,13 +3492,13 @@ static void LoadTimecodeProvider(UEngine* Engine)
 			UTimecodeProvider* NewTimecodeProvider = NewObject<UTimecodeProvider>(Engine, TimecodeProviderClass);
 			if (!Engine->SetTimecodeProvider(NewTimecodeProvider))
 		{
-				UE_LOG(LogEngine, Warning, TEXT("InitializeTimecodeProvider - Failed to intialize TimecodeProvider '%s'."), *NewTimecodeProvider->GetPathName());
+				UE_LOGF(LogEngine, Warning, "InitializeTimecodeProvider - Failed to intialize TimecodeProvider '%ls'.", *NewTimecodeProvider->GetPathName());
 			}
 		}
 		else
 		{
 			Engine->SetTimecodeProvider(nullptr);
-			UE_LOG(LogEngine, Error, TEXT("Engine config value TimecodeProviderClassName '%s' is not a valid class name."), *Engine->TimecodeProviderClassName.ToString());
+			UE_LOGF(LogEngine, Error, "Engine config value TimecodeProviderClassName '%ls' is not a valid class name.", *Engine->TimecodeProviderClassName.ToString());
 		}
 	}
 	else if (Engine->bGenerateDefaultTimecode)
@@ -3332,7 +3634,7 @@ void UEngine::InitializeObjectReferences()
 		FString ValidPreviewShadowsIndicatorMaterialName = PreviewShadowsIndicatorMaterialName.ToString();
 		if (ValidPreviewShadowsIndicatorMaterialName.IsEmpty())
 		{
-			UE_LOG(LogEngine, Warning, TEXT("The default Preview Shadow Indicator material was not found. Using default Preview Shadow Indicator material instead. Please make sure to have the default Preview Shadow Indicator material set up correctly."));
+			UE_LOGF(LogEngine, Warning, "The default Preview Shadow Indicator material was not found. Using default Preview Shadow Indicator material instead. Please make sure to have the default Preview Shadow Indicator material set up correctly.");
 			ValidPreviewShadowsIndicatorMaterialName = TEXT("/Engine/EditorMaterials/PreviewShadowIndicatorMaterial.PreviewShadowIndicatorMaterial");
 		}
 		LoadSpecialMaterial(TEXT("PreviewShadowsIndicatorMaterialName"), ValidPreviewShadowsIndicatorMaterialName, PreviewShadowsIndicatorMaterial, false);
@@ -3375,7 +3677,7 @@ void UEngine::InitializeObjectReferences()
 		DefaultPhysMaterial = LoadObject<UPhysicalMaterial>(NULL, *DefaultPhysMaterialName.ToString(), NULL, LOAD_None, NULL);
 		if(!DefaultPhysMaterial)
 		{
-			UE_LOG(LogEngine, Error, TEXT("The default physical material (%s) was not found. Please make sure you have your default physical material set up correctly."), *DefaultPhysMaterialName.ToString());
+			UE_LOGF(LogEngine, Error, "The default physical material (%ls) was not found. Please make sure you have your default physical material set up correctly.", *DefaultPhysMaterialName.ToString());
 			DefaultPhysMaterial = NewObject<UPhysicalMaterial>();
 		}
 	}
@@ -3393,7 +3695,7 @@ void UEngine::InitializeObjectReferences()
 		DefaultDestructiblePhysMaterial = LoadObject<UPhysicalMaterial>(NULL, *ValidDefaultDestructiblePhysMaterialName, NULL, LOAD_None, NULL);
 		if (!DefaultDestructiblePhysMaterial)
 		{
-			UE_LOG(LogEngine, Error, TEXT("The default physical material for destruction (%s) was not found. Please make sure you have a default physical material fo destruction set up correctly."), *ValidDefaultDestructiblePhysMaterialName);
+			UE_LOGF(LogEngine, Error, "The default physical material for destruction (%ls) was not found. Please make sure you have a default physical material fo destruction set up correctly.", *ValidDefaultDestructiblePhysMaterialName);
 			DefaultDestructiblePhysMaterial = NewObject<UPhysicalMaterial>();
 		}
 	}
@@ -3508,7 +3810,7 @@ void UEngine::InitializeObjectReferences()
 		}
 		else
 		{
-			UE_LOG(LogEngine, Error, TEXT("Engine config value GameSingletonClassName '%s' is not a valid class name."), *GameSingletonClassName.ToString());
+			UE_LOGF(LogEngine, Error, "Engine config value GameSingletonClassName '%ls' is not a valid class name.", *GameSingletonClassName.ToString());
 		}
 	}
 
@@ -3521,7 +3823,7 @@ void UEngine::InitializeObjectReferences()
 		}
 		if (!SingletonClass)
 		{
-			UE_LOG(LogEngine, Fatal, TEXT("Engine config value AssetManagerClassName '%s' is not a valid class name."), *AssetManagerClassName.ToString());
+			UE_LOGF(LogEngine, Fatal, "Engine config value AssetManagerClassName '%ls' is not a valid class name.", *AssetManagerClassName.ToString());
 		}
 
 		AssetManager = NewObject<UAssetManager>(this, SingletonClass);
@@ -3589,10 +3891,8 @@ void UEngine::ConditionallyLoadPreIntegratedSkinBRDFTexture()
 
 void UEngine::LoadLTCTextures()
 {
-	const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
-
 	const bool bGGX = true;
-	const bool bSheen = bSubstrateEnabled;
+	const bool bSheen = true;
 	if (bGGX && GGXLTCAmpTexture == nullptr && GGXLTCAmpTextureName.IsValid())
 	{
 		LoadEngineTexture(GGXLTCAmpTexture, *GGXLTCAmpTextureName.ToString());
@@ -3628,6 +3928,10 @@ void UEngine::LoadEnergyTextures()
 	{
 		LoadEngineTexture(GGXReflectionEnergyTexture, *GGXReflectionEnergyTextureName.ToString());
 	}
+	if (bLoadEnergyConservationTextures && GGXMaxSpecEnergyTexture == nullptr && GGXMaxSpecEnergyTextureName.IsValid())
+	{
+		LoadEngineTexture(GGXMaxSpecEnergyTexture, *GGXMaxSpecEnergyTextureName.ToString());
+	}
 
 	if (bPathTracingEnabled)
 	{
@@ -3662,6 +3966,22 @@ void UEngine::LoadGlintTextures()
 	if (GlintTexture2 == nullptr && GlintTexture2Name.IsValid())
 	{
 		LoadEngineTexture(GlintTexture2, *GlintTexture2Name.ToString());
+	}
+}
+
+void UEngine::LoadHairLUTTextures()
+{
+	if (HairDualScatteringTexture == nullptr && HairDualScatteringTextureName.IsValid())
+	{
+		LoadEngineTexture(HairDualScatteringTexture, *HairDualScatteringTextureName.ToString());
+	}
+	if (HairDirectionalAlbedoTexture == nullptr && HairDirectionalAlbedoTextureName.IsValid())
+	{
+		LoadEngineTexture(HairDirectionalAlbedoTexture, *HairDirectionalAlbedoTextureName.ToString());
+	}
+	if (HairCoverageTexture == nullptr && HairCoverageTextureName.IsValid())
+	{
+		LoadEngineTexture(HairCoverageTexture, *HairCoverageTextureName.ToString());
 	}
 }
 
@@ -4123,10 +4443,6 @@ public:
 		return Mat;
 	}
 
-	virtual void InitCanvasFromView(FSceneView* InView, UCanvas* Canvas) override
-	{
-	}
-
 	BEGIN_SHADER_PARAMETER_STRUCT(FScreenUnwrapSlicesPass, )
 		RDG_TEXTURE_ACCESS(SrcTexture, ERHIAccess::SRVGraphics)
 		RENDER_TARGET_BINDING_SLOTS()
@@ -4189,9 +4505,7 @@ public:
 
 	virtual bool ShouldUseSeparateRenderTarget() const { return bLayeredRTs && IsStereoEnabled(); };
 
-	virtual void UpdateViewport(bool bUseSeparateRenderTarget, const class FViewport& Viewport, class SViewport* ViewportWidget = nullptr) override {};
-
-	virtual bool AllocateRenderTargetTextures(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumLayers, ETextureCreateFlags Flags, ETextureCreateFlags TargetableTextureFlags, TArray<FTextureRHIRef>& OutTargetableTextures, TArray<FTextureRHIRef>& OutShaderResourceTextures, uint32 NumSamples = 1)
+	virtual bool AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumLayers, ETextureCreateFlags Flags, ETextureCreateFlags TargetableTextureFlags, TArray<FTextureRHIRef>& OutTargetableTextures, TArray<FTextureRHIRef>& OutShaderResourceTextures, uint32 NumSamples = 1)
 	{ 
 		check(IsInRenderingThread());
 		checkf(bLayeredRTs, TEXT("Non-layered stereo can use the backbuffer directly"));
@@ -4225,16 +4539,16 @@ public:
 		FIntPoint Extent = FIntPoint(Width, Height);
 
 		const TCHAR* EmulateStereoSwapchainDebugName = TEXT("EmulateStereoSwapchainImage");
-		FRHITextureCreateDesc SwapchainImageDesc = true ?
-			FRHITextureCreateDesc::Create2DArray(EmulateStereoSwapchainDebugName).SetArraySize(2) :
-			FRHITextureCreateDesc::Create2D(EmulateStereoSwapchainDebugName);
+		FRHITextureCreateDesc SwapchainImageDesc = //true ?
+			FRHITextureCreateDesc::Create2DArray(EmulateStereoSwapchainDebugName).SetArraySize(2); //:
+			//FRHITextureCreateDesc::Create2D(EmulateStereoSwapchainDebugName);
 
 		SwapchainImageDesc.SetExtent(Width, Height);
 		SwapchainImageDesc.SetFormat(static_cast<EPixelFormat>(ActualFormat));
 		SwapchainImageDesc.SetFlags(UnifiedCreateFlags);
 
 		// this will be owned by the caller
-		FTextureRHIRef NewImage = RHICreateTexture(SwapchainImageDesc);
+		FTextureRHIRef NewImage = RHICmdList.CreateTexture(SwapchainImageDesc);
 
 		OutTargetableTextures.Add(NewImage);
 		OutShaderResourceTextures = OutTargetableTextures;
@@ -4381,7 +4695,7 @@ bool UEngine::InitializeHMDDevice()
 			// Else log an error if we got an explicit module name on the command line
 			else if (bUseExplicitHMDDevice)
 			{
-				UE_LOG(LogInit, Error, TEXT("Failed to find or initialize HMD module named '%s'. HMD mode will be disabled."), *ExplicitHMDName);
+				UE_LOGF(LogInit, Error, "Failed to find or initialize HMD module named '%ls'. HMD mode will be disabled.", *ExplicitHMDName);
 			}
 
 		}
@@ -4402,7 +4716,7 @@ bool UEngine::InitializeEyeTrackingDevice()
 			// Get a list of modules that implement this feature
 			//FName const ModularFeatureName = IEyeTrackerModule::Get().GetModularFeatureName();
 			//LUMIN_MERGE - Circular dependency doesn't allow this
-			FName const ModularFeatureName = TEXT("EyeTracker");// IEyeTrackerModule::Get().GetModularFeatureName();
+			FName const ModularFeatureName = "EyeTracker";// IEyeTrackerModule::Get().GetModularFeatureName();
 			TArray<IEyeTrackerModule*> ETModules = ModularFeatures.GetModularFeatureImplementations<IEyeTrackerModule>(ModularFeatureName);
 
 			// Check whether the user passed in an explicit HMD module on the command line
@@ -4475,7 +4789,7 @@ bool UEngine::InitializeEyeTrackingDevice()
 				// log an error if we got an explicit module name on the command line
 				if (bUseExplicitETDevice)
 				{
-					UE_LOG(LogInit, Error, TEXT("Failed to find or initialize EyeTracker module named '%s'. Eye tracking will be disabled."), *ExplicitETName);
+					UE_LOGF(LogInit, Error, "Failed to find or initialize EyeTracker module named '%ls'. Eye tracking will be disabled.", *ExplicitETName);
 				}
 			}
 		}
@@ -5154,6 +5468,7 @@ struct FSubItem
 
 MSVC_PRAGMA(warning(push))
 MSVC_PRAGMA(warning(disable : 4717))
+MSVC_PRAGMA(warning(disable : 6387)) // CauseCrtError intentionally passes nullptr to printf
 
 #if defined (__clang__) 
 #pragma clang diagnostic push
@@ -5174,9 +5489,8 @@ int InfiniteRecursionFunction(int B)
 void CauseCrtError()
 {
 #if PLATFORM_WINDOWS
-	CA_SUPPRESS(6387);	// Suppress the warning about nullptr not being valid for printf as we are trying
-						// to invoke this exact error for testing purposes.
-	printf((const char*)nullptr); //-V575
+	constexpr const char* volatile CauseCrtErrorNullptr = nullptr;
+	printf(CauseCrtErrorNullptr); //-V575
 #endif
 }
 
@@ -5198,7 +5512,7 @@ static void BufferOverflowFunction(SIZE_T BufferSize, const ANSICHAR* Buffer)
 	{
 		LocalBuffer[i] = Buffer[i];
 	}
-	UE_LOG(LogEngine, Log, TEXT("BufferOverflowFunction BufferSize=%d LocalBuffer=%s"),(int32)BufferSize, ANSI_TO_TCHAR(LocalBuffer));
+	UE_LOGF(LogEngine, Log, "BufferOverflowFunction BufferSize=%d LocalBuffer=%ls",(int32)BufferSize, ANSI_TO_TCHAR(LocalBuffer));
 }
 
 #if UE_ALLOW_EXEC_COMMANDS
@@ -5316,7 +5630,7 @@ bool UEngine::Exec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 		FTestHotFixPayload Test;
 		Test.ValueToReturn = true;
 		Test.Result = false;
-		Test.Message = FString(TEXT("Hi there"));
+		Test.Message = FString("Hi there");
 		FCoreDelegates::GetHotfixDelegate(EHotfixDelegates::Test).ExecuteIfBound(&Test, sizeof(FTestHotFixPayload));
 		check(Test.ValueToReturn == Test.Result);
 	}
@@ -5378,13 +5692,6 @@ bool UEngine::Exec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 	}
 #endif
 
-#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
-	else if( FParse::Command(&Cmd,TEXT("PROFILEGPU")) )
-	{
-		return HandleProfileGPUCommand( Cmd, Ar );
-	}	
-#endif
-
 #if WITH_DUMPGPU
 	else if (FParse::Command(&Cmd, TEXT("DUMPGPU")))
 	{
@@ -5424,11 +5731,6 @@ bool UEngine::Exec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 	else if( FParse::Command(&Cmd, TEXT("DUMPTICKS")) )
 	{
 		return HandleDumpTicksCommand( InWorld, Cmd, Ar );
-	}
-	else if (FParse::Command(&Cmd, TEXT("CANCELASYNCLOAD")))
-	{
-		CancelAsyncLoading();
-		return true;
 	}
 #if USE_NETWORK_PROFILER
 	else if( FParse::Command(&Cmd,TEXT("NETPROFILE")) )
@@ -5508,14 +5810,6 @@ bool UEngine::Exec_Dev( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 	{
 		extern bool HandleVisualizeRT();
 		return HandleVisualizeRT();
-	}
-	else if( FParse::Command(&Cmd,TEXT("PROFILE")) )
-	{
-		return HandleProfileCommand( Cmd, Ar );
-	}
-	else if( FParse::Command(&Cmd,TEXT("PROFILEGPUHITCHES")) )				    
-	{
-		return HandleProfileGPUHitchesCommand( Cmd, Ar );
 	}
 	else if( FParse::Command(&Cmd,TEXT("SHADERCOMPLEXITY")) )
 	{
@@ -5816,7 +6110,7 @@ bool UEngine::HandleDeferCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 bool UEngine::HandleCeCommand( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	FString ErrorMessage = TEXT("No level found for CE processing");
+	FString ErrorMessage = "No level found for CE processing";
 	bool bResult = false;
 
 	// Try to execute the command on all level script actors
@@ -5843,7 +6137,7 @@ bool UEngine::HandleCeCommand( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice&
 
 	if (!ErrorMessage.IsEmpty())
 	{
-		UE_LOG( LogEngine, Error, TEXT( "%s" ), *ErrorMessage );
+		UE_LOGF( LogEngine, Error, "%ls", *ErrorMessage );
 	}
 
 	// the command was processed (resulted in executing the command or an error message) - no other spot handles "CE"
@@ -5902,7 +6196,7 @@ bool UEngine::HandleDumpParticleMemCommand( const TCHAR* Cmd, FOutputDevice& Ar 
 bool UEngine::HandleHotReloadCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	FString Module( FParse::Token( Cmd, 0 ) );
-	FString PackagePath( FString( TEXT( "/Script/" ) ) + Module );
+	FString PackagePath( FString( "/Script/" ) + Module );
 	UPackage *Package = FindPackage( NULL, *PackagePath );
 	if (!Package)
 	{
@@ -5926,29 +6220,8 @@ static void DumpHelp(UWorld* InWorld)
 {
 	FString FilePath = FPaths::ProjectSavedDir() + TEXT("ConsoleHelp.html");
 
-	UE_LOG(LogEngine, Display,
-		TEXT("Console Help:\n")
-		TEXT("=============\n")
-		TEXT("\n")
-		TEXT("A console variable is an engine wide key-value pair. The key is a string usually starting with the subsystem\n")
-		TEXT("prefix followed by '.' e.g. r.BloomQuality. Values can have different types such as float, int, or string.\n")
-		TEXT("\n")
-		TEXT("Console variables can be put into ini files (e.g. ConsoleVariables.ini or BaseEngine.ini) with this syntax:\n")
-		TEXT("<Console variable> = <value>\n")
-		TEXT("\n")
-		TEXT("A console command has no state associated with it and gets executed immediately.\n")
-		TEXT("\n")
-		TEXT("DumpCVars                   Lists all console variables\n")
-		TEXT("DumpCCmds                   Lists all registered console commands. Not all commands are registered.\n")
-		TEXT("DumpConsoleCommands         Lists all console commands, registered and unregistered\n")
-		TEXT("\n")
-		TEXT("<Console variable>          Get the console variable value and how it was last set\n")
-		TEXT("<Console variable> ?        Get the console variable help text\n")
-		TEXT("<Console variable> <value>  Set the console variable value\n")
-		TEXT("\n")
-		TEXT("<Console command> [params]  Execute the console command with optional parameters\n")
-		TEXT("\n")
-		TEXT("To browse console variables open this file: '%s'"), *FilePath);
+	UE_LOGF(LogEngine, Display,
+		"Console Help:\n" "=============\n" "\n" "A console variable is an engine wide key-value pair. The key is a string usually starting with the subsystem\n" "prefix followed by '.' e.g. r.BloomQuality. Values can have different types such as float, int, or string.\n" "\n" "Console variables can be put into ini files (e.g. ConsoleVariables.ini or BaseEngine.ini) with this syntax:\n" "<Console variable> = <value>\n" "\n" "A console command has no state associated with it and gets executed immediately.\n" "\n" "DumpCVars                   Lists all console variables\n" "DumpCCmds                   Lists all registered console commands. Not all commands are registered.\n" "DumpConsoleCommands         Lists all console commands, registered and unregistered\n" "\n" "<Console variable>          Get the console variable value and how it was last set\n" "<Console variable> ?        Get the console variable help text\n" "<Console variable> <value>  Set the console variable value\n" "\n" "<Console command> [params]  Execute the console command with optional parameters\n" "\n" "To browse console variables open this file: '%ls'", *FilePath);
 
 	const bool bSuccess = ConsoleCommandLibrary_DumpLibraryHTML(InWorld, *GEngine, FilePath);
 
@@ -5977,7 +6250,7 @@ static void DumpHelp(UWorld* InWorld)
 
 		// Always try to open the help file on Windows (including in -game, etc...)
 #if PLATFORM_WINDOWS
-		const FString LaunchableURL = FString(TEXT("file://")) + HyperLinkPath;
+		const FString LaunchableURL = FString("file://") + HyperLinkPath;
 		FPlatformProcess::LaunchURL(*LaunchableURL, nullptr, nullptr);
 #endif
 	}
@@ -6016,7 +6289,7 @@ bool UEngine::HandleDumpConsoleCommandsCommand( const TCHAR* Cmd, FOutputDevice&
 
 bool UEngine::HandleDumpAvailableResolutionsCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	UE_LOG(LogEngine, Log, TEXT("DumpAvailableResolutions"));
+	UE_LOGF(LogEngine, Log, "DumpAvailableResolutions");
 
 	FScreenResolutionArray ResArray;
 	if (RHIGetAvailableResolutions(ResArray, false))
@@ -6024,13 +6297,13 @@ bool UEngine::HandleDumpAvailableResolutionsCommand( const TCHAR* Cmd, FOutputDe
 		for (int32 ModeIndex = 0; ModeIndex < ResArray.Num(); ModeIndex++)
 		{
 			FScreenResolutionRHI& ScreenRes = ResArray[ModeIndex];
-			UE_LOG(LogEngine, Log, TEXT("DefaultAdapter - %4d x %4d @ %d"), 
+			UE_LOGF(LogEngine, Log, "DefaultAdapter - %4d x %4d @ %d", 
 				ScreenRes.Width, ScreenRes.Height, ScreenRes.RefreshRate);
 		}
 	}
 	else
 	{
-		UE_LOG(LogEngine, Log, TEXT("Failed to get available resolutions!"));
+		UE_LOGF(LogEngine, Log, "Failed to get available resolutions!");
 	}
 	return true;
 }
@@ -6131,18 +6404,18 @@ bool UEngine::HandleCountDisabledParticleItemsCommand( const TCHAR* Cmd, FOutput
 		}
 	}
 
-	UE_LOG(LogEngine, Log, TEXT("%5d particle systems w/ %7d emitters (%5d disabled or %5.3f%% - %4d cookedout)"),
+	UE_LOGF(LogEngine, Log, "%5d particle systems w/ %7d emitters (%5d disabled or %5.3f%% - %4d cookedout)",
 		ParticleSystemCount, EmitterCount, DisabledEmitterCount, (float)DisabledEmitterCount / (float)EmitterCount, CookedOutEmitterCount);
-	UE_LOG(LogEngine, Log, TEXT("\t%8d lodlevels (%5d disabled or %5.3f%%)"),
+	UE_LOGF(LogEngine, Log, "\t%8d lodlevels (%5d disabled or %5.3f%%)",
 		LODLevelCount, DisabledLODLevelCount, (float)DisabledLODLevelCount / (float)LODLevelCount);
-	UE_LOG(LogEngine, Log, TEXT("\t\t%10d modules (%5d disabled or %5.3f%%)"),
+	UE_LOGF(LogEngine, Log, "\t\t%10d modules (%5d disabled or %5.3f%%)",
 		ModuleCount, DisabledModuleCount, (float)DisabledModuleCount / (float)ModuleCount);
 	for (TMap<FString,int32>::TIterator It(ModuleMap); It; ++It)
 	{
 		FString ModuleName = It.Key();
 		int32 ModuleCounter = It.Value();
 
-		UE_LOG(LogEngine, Log, TEXT("\t\t\t%4d....%s"), ModuleCounter, *ModuleName);
+		UE_LOGF(LogEngine, Log, "\t\t\t%4d....%ls", ModuleCounter, *ModuleName);
 	}
 
 	return true;
@@ -6239,25 +6512,6 @@ bool UEngine::HandleShaderComplexityCommand( const TCHAR* Cmd, FOutputDevice& Ar
 	return true; 
 }
 
-bool UEngine::HandleProfileGPUHitchesCommand( const TCHAR* Cmd, FOutputDevice& Ar )
-{
-	if (!FApp::CanEverRender())
-	{
-		return true;
-	}
-
-	GTriggerGPUHitchProfile = !GTriggerGPUHitchProfile;
-	if (GTriggerGPUHitchProfile)
-	{
-		Ar.Logf(TEXT("Profiling GPU hitches."));
-	}
-	else
-	{
-		Ar.Logf(TEXT("Stopped profiling GPU hitches."));
-	}
-	return true;
-}
-
 bool UEngine::HandleToggleRenderingThreadCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	check(IsInGameThread());
@@ -6317,75 +6571,7 @@ bool UEngine::HandleDumpShaderCompileStatsCommand(const TCHAR* Cmd, FOutputDevic
 }
 #endif
 
-bool UEngine::HandleProfileCommand( const TCHAR* Cmd, FOutputDevice& Ar )
-{
-#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
-	if ( FParse::Command(&Cmd,TEXT("GPU")) )
-	{
-		if (!FApp::CanEverRender())
-		{
-			return true;
-		}
-
-		if (!GTriggerGPUHitchProfile)
-		{
-			ENQUEUE_RENDER_COMMAND(HandleProfileCommand)(
-				[](FRHICommandListImmediate& RHICmdList)
-			{
-				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-				GTriggerGPUProfile = true;
-			});
-			Ar.Logf(TEXT("Profiling the next GPU frame"));
-		}
-		else
-		{
-			Ar.Logf(TEXT("Can't do a gpu profile during a hitch profile!"));
-		}
-		return true;
-	}
-#endif
-	return false;
-}
-
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-
-#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
-bool UEngine::HandleProfileGPUCommand( const TCHAR* Cmd, FOutputDevice& Ar )
-{
-	if (!FApp::CanEverRender())
-	{
-		return true;
-	}
-
-	if (FParse::Command(&Cmd, TEXT("TRACE")))
-	{
-		FString Filename = CreateProfileDirectoryAndFilename(TEXT(""), TEXT(".rtt"));
-		//FPaths::MakePlatformFilename(Filename);
-		GGPUTraceFileName = Filename;
-		Ar.Logf(TEXT("Tracing the next GPU frame"));
-	}
-	else
-	{
-		if (!GTriggerGPUHitchProfile)
-		{
-			ENQUEUE_RENDER_COMMAND(HandleProfileGPUCommand)(
-				[](FRHICommandListImmediate& RHICmdList)
-			{
-				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-				GTriggerGPUProfile = true;
-			});
-			Ar.Logf(TEXT("Profiling the next GPU frame"));
-		}
-		else
-		{
-			Ar.Logf(TEXT("Can't do a gpu profile during a hitch profile!"));
-		}
-	}
-
-	return true;
-}
-
-#endif // WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
 
 #if WITH_DUMPGPU
 
@@ -6399,7 +6585,7 @@ bool UEngine::HandleDumpGPUCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 	check(IsInGameThread());
 
 	TArray<FString> Args;
-	FString ResourceDumpDirectory = FRDGBuilder::BeginResourceDump(Cmd);
+	FString ResourceDumpDirectory = FRDGBuilder::BeginResourceDump(Cmd, TEXT("DumpGPUCommand"));
 
 	if (!ResourceDumpDirectory.IsEmpty())
 	{
@@ -6503,7 +6689,7 @@ bool UEngine::HandleDumpLevelScriptActorsCommand( UWorld* InWorld, const TCHAR* 
 			AActor* LSActor = CurrentLevel->GetLevelScriptActor();
 			if( LSActor )
 			{
-				UE_LOG(LogEngine, Log, TEXT("--- %s (%s) ---"), *LSActor->GetName(), *LSActor->GetOutermost()->GetName())
+				UE_LOGF(LogEngine, Log, "--- %ls (%ls) ---", *LSActor->GetName(), *LSActor->GetOutermost()->GetName())
 					for( TFieldIterator<FProperty> PropertyIt(LSActor->GetClass(), EFieldIteratorFlags::ExcludeSuper); PropertyIt; ++PropertyIt )
 					{
 						FObjectPropertyBase* MyProperty = CastField<FObjectPropertyBase>(*PropertyIt);
@@ -6515,7 +6701,7 @@ bool UEngine::HandleDumpLevelScriptActorsCommand( UWorld* InWorld, const TCHAR* 
 							if( PointedObject != NULL )
 							{
 								UObject* PointedOutermost = PointedObject->GetOutermost();
-								UE_LOG(LogEngine, Log, TEXT("%s: %s (%s)"), *MyProperty->GetName(), *PointedObject->GetName(), *PointedOutermost->GetName());
+								UE_LOGF(LogEngine, Log, "%ls: %ls (%ls)", *MyProperty->GetName(), *PointedObject->GetName(), *PointedOutermost->GetName());
 							}
 
 						}
@@ -6553,8 +6739,12 @@ bool UEngine::HandleKismetEventCommand(UWorld* InWorld, const TCHAR* Cmd, FOutpu
 			return false;
 		};
 
-		// Send the command to everything in the world we're dealing with...
+		// Gather all non-CDO, non-default subobject objects in the target world.
+		// Call the function in a separate pass to avoid deadlocks from the target
+		// function triggering and waiting for off-thread work that needs the 
+		// GUObjectArray lock, like FlushAsyncLoading.
 		int32 NumInstanceCallsSucceeded = 0;
+		TArray<UObject*> CandidateObjects;
 		for (TObjectIterator<UObject> It(EObjectFlags::RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UObject* const Obj = *It;
@@ -6562,13 +6752,23 @@ bool UEngine::HandleKismetEventCommand(UWorld* InWorld, const TCHAR* Cmd, FOutpu
 			const bool bIsCDOOwnedArchtype = IsCDOOwnedArchtype(Obj);
 			if (!bIsCDOOwnedArchtype)
 			{
-			UWorld const* const ObjWorld = Obj->GetWorld();
-			if (ObjWorld == InWorld)
+				UWorld const* const ObjWorld = Obj->GetWorld();
+				if (ObjWorld == InWorld)
+				{
+					CandidateObjects.Add(Obj);
+				}
+			}
+		}
+
+		// Try to call the target function on all candidate objects. Only succeeds
+		// if the object has a matching function and signature.
+		for (UObject* Obj : CandidateObjects)
+		{
+			if (IsValid(Obj))
 			{
 				const bool bSucceeded = Obj->CallFunctionByNameWithArguments(Cmd, Ar, nullptr, true);
 				NumInstanceCallsSucceeded += bSucceeded ? 1 : 0;
 			}
-		}
 		}
 
 		Ar.Logf(TEXT("Called '%s' on everything in the world and %d instances succeeded"), Cmd, NumInstanceCallsSucceeded);
@@ -6585,17 +6785,30 @@ bool UEngine::HandleKismetEventCommand(UWorld* InWorld, const TCHAR* Cmd, FOutpu
 		{
 			if (UClass* ClassToMatch = Cast<UClass>(ObjectToMatch))
 			{
-				// Call it on all instances of the class
+				// Gather all eligible instances of the class. 
+				// Call the function in a separate pass to avoid deadlocks from the target
+				// function triggering and waiting for off-thread work that needs the 
+				// GUObjectArray lock, like FlushAsyncLoading.
 				int32 NumInstancesFound = 0;
 				int32 NumInstanceCallsSucceeded = 0;
+				TArray<UObject*> MatchingObjects;
 				for (FThreadSafeObjectIterator It(ClassToMatch); It; ++It)
 				{
 					UObject* const Obj = *It;
 					UWorld const* const ObjWorld = Obj->GetWorld();
 					if (ObjWorld == InWorld)
 					{
-						const bool bSucceeded = Obj->CallFunctionByNameWithArguments(Cmd, Ar, nullptr, true);
 						++NumInstancesFound;
+						MatchingObjects.Add(Obj);
+					}
+				}
+
+				// Call the target function all eligible objects.
+				for (UObject* Obj : MatchingObjects)
+				{
+					if (IsValid(Obj))
+					{
+						const bool bSucceeded = Obj->CallFunctionByNameWithArguments(Cmd, Ar, nullptr, true);
 						NumInstanceCallsSucceeded += bSucceeded ? 1 : 0;
 					}
 				}
@@ -6699,7 +6912,7 @@ bool UEngine::HandleListTexturesCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 			FStreamingRenderAsset* Asset = Streamer->GetStreamingRenderAsset(Texture);
 			if (Asset)
 			{
-				bUnknownRef = Asset->bUseUnkownRefHeuristic;
+				bUnknownRef = Asset->GetFlag(FStreamingRenderAssetFlags::UseUnkownRefHeuristic);
 			}
 		}
 
@@ -6821,7 +7034,7 @@ bool UEngine::HandleListTexturesCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 		const FSortedTexture& SortedTexture = SortedTextures[TextureIndex];
 		const bool bValidTextureGroup = TextureGroupNames.IsValidIndex(SortedTexture.LODGroup);
 
-		FString AuthoredBiasString(TEXT("?"));
+		FString AuthoredBiasString("?");
 		if (!FPlatformProperties::RequiresCookedData())
 		{
 			AuthoredBiasString.Empty();
@@ -6973,7 +7186,7 @@ bool UEngine::HandleListStaticMeshesCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 			FStreamingRenderAsset* Asset = Streamer->GetStreamingRenderAsset(Mesh);
 			if (Asset)
 			{
-				bUnknownRef = Asset->bUseUnkownRefHeuristic;
+				bUnknownRef = Asset->GetFlag(FStreamingRenderAssetFlags::UseUnkownRefHeuristic);
 			}
 		}
 
@@ -7113,10 +7326,10 @@ bool UEngine::HandleListStaticMeshesCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 	int64 TotalComponents = 0;
 	int64 TotalInstances = 0;
 
-	FString HeaderString = bCSV ? FString(TEXT(",NumKB,MaxKB,ResKBExc,ResKBInc,ResKBResi,DistFieldKB,LODCount,ResiLODCount,VertsLOD0,VertsLOD1,VertsLOD2,Verts Total,Verts Coll,Coll Shapes,NumComps,NumInst,Nanite,CPUAccessOverheadKB,UnknownRef,Streaming"))
-		: FString(TEXT(",       NumKB,       MaxKB,    ResKBExc,    ResKBInc,   ResKBResi, DistFieldKB,    LODCount,ResiLODCount,   VertsLOD0,   VertsLOD1,   VertsLOD2, Verts Total,  Verts Coll, Coll Shapes,    NumComps,     NumInst,      Nanite, CPUAccessOverheadKB,  UnknownRef,  Streaming"));
-	FString MobileHeaderString = bCSV ? FString(TEXT(",ResKBIncMob,Verts Mobile,MobileMinLOD"))
-		: FString(TEXT(", ResKBIncMob,Verts Mobile,MobileMinLOD"));
+	FString HeaderString = bCSV ? FString(",NumKB,MaxKB,ResKBExc,ResKBInc,ResKBResi,DistFieldKB,LODCount,ResiLODCount,VertsLOD0,VertsLOD1,VertsLOD2,Verts Total,Verts Coll,Coll Shapes,NumComps,NumInst,Nanite,CPUAccessOverheadKB,UnknownRef,Streaming")
+		: FString(",       NumKB,       MaxKB,    ResKBExc,    ResKBInc,   ResKBResi, DistFieldKB,    LODCount,ResiLODCount,   VertsLOD0,   VertsLOD1,   VertsLOD2, Verts Total,  Verts Coll, Coll Shapes,    NumComps,     NumInst,      Nanite, CPUAccessOverheadKB,  UnknownRef,  Streaming");
+	FString MobileHeaderString = bCSV ? FString(",ResKBIncMob,Verts Mobile,MobileMinLOD")
+		: FString(", ResKBIncMob,Verts Mobile,MobileMinLOD");
 	if (bHasMobileColumns)
 	{
 		HeaderString = HeaderString.Append(MobileHeaderString);
@@ -7269,7 +7482,7 @@ bool UEngine::HandleListSkeletalMeshesCommand(const TCHAR* Cmd, FOutputDevice& A
 			FStreamingRenderAsset* Asset = Streamer->GetStreamingRenderAsset(Mesh);
 			if (Asset)
 			{
-				bUnknownRef = Asset->bUseUnkownRefHeuristic;
+				bUnknownRef = Asset->GetFlag(FStreamingRenderAssetFlags::UseUnkownRefHeuristic);
 			}
 		}
 
@@ -7610,7 +7823,7 @@ bool UEngine::HandleRemoteTextureStatsCommand( const TCHAR* Cmd, FOutputDevice& 
 	// Gather stats.
 	double LastTime = FApp::GetLastTime();
 
-	UE_LOG(LogEngine, Log,  TEXT("Remote AssetsStats request received.") );
+	UE_LOGF(LogEngine, Log,  "Remote AssetsStats request received." );
 
 	TMap<UTexture2D*,int32> TextureToUsageMap;
 
@@ -7669,7 +7882,7 @@ bool UEngine::HandleRemoteTextureStatsCommand( const TCHAR* Cmd, FOutputDevice& 
 			LastTimeRendered = LastTime - Resource->LastRenderTime;
 		}
 
-		FString CurrentDim = TEXT("?");
+		FString CurrentDim = "?";
 		UTexture2D* Texture2D = Cast<UTexture2D>(Texture);
 		if(Texture2D)
 		{
@@ -7803,7 +8016,7 @@ bool UEngine::HandleListParticleSystemsCommand( const TCHAR* Cmd, FOutputDevice&
 													InstCount = Inst->ActiveParticles;
 												}
 
-												UE_LOG(LogEngine, Warning, TEXT("---> PSys w/ mesh emitters: %2d %4d %s %s "), EmitterIdx, InstCount, 
+												UE_LOGF(LogEngine, Warning, "---> PSys w/ mesh emitters: %2d %4d %ls %ls ", EmitterIdx, InstCount, 
 													PSC->SceneProxy ? TEXT("Y") : TEXT("N"),
 													*(Tree->GetPathName()));
 											}
@@ -7921,7 +8134,7 @@ void UEngine::WriteMemReportMetadata( FOutputDevice& Ar, UWorld* InWorld )
 	FString DeviceName = FPlatformProperties::PlatformName();
 
 	// Attempt to get the specific device name from the runtime device profile selector
-	FString DeviceProfile = TEXT("None");
+	FString DeviceProfile = "None";
 	FString DeviceProfileSelectionModule;
 	if (GConfig->GetString(TEXT("DeviceProfileManager"), TEXT("DeviceProfileSelectionModule"), DeviceProfileSelectionModule, GEngineIni))
 	{
@@ -7977,7 +8190,7 @@ bool UEngine::HandleMemReportDeferredCommand( const TCHAR* Cmd, FOutputDevice& A
 	}
 	const FString SectionToRead = FString::Format(TEXT("MemReport{0}Commands"), { InTypeName });
 
-	UE_LOG(LogEngine, Log, TEXT("MemReportDeferred: Executing \"%s\" profile."), *InTypeName);
+	UE_LOGF(LogEngine, Log, "MemReportDeferred: Executing \"%ls\" profile.", *InTypeName);
 
 	// Turn off as it makes diffing hard
 	TGuardValue DisableLogTimes(GPrintLogTimes, ELogTimes::None);
@@ -8004,7 +8217,7 @@ bool UEngine::HandleMemReportDeferredCommand( const TCHAR* Cmd, FOutputDevice& A
 		FileArWrapper.Emplace(FileAr.Get());
 		ReportAr = FileArWrapper.GetPtrOrNull();
 
-		UE_LOG(LogEngine, Log, TEXT("MemReportDeferred: saving to %s"), *FilenameFull);
+		UE_LOGF(LogEngine, Log, "MemReportDeferred: saving to %ls", *FilenameFull);
 	}
 
 
@@ -8052,7 +8265,7 @@ bool UEngine::HandleMemReportDeferredCommand( const TCHAR* Cmd, FOutputDevice& A
 				}
 
 				Exec(InWorld, *Command, CommandFileAr);
-				UE_LOG(LogEngine, Log, TEXT("MemReportDeferred: Written \"%s\" output to \"%s\""), *Command, *ValidFilePath);
+				UE_LOGF(LogEngine, Log, "MemReportDeferred: Written \"%ls\" output to \"%ls\"", *Command, *ValidFilePath);
 			}
 		}
 	}
@@ -8083,8 +8296,7 @@ bool UEngine::HandleSkeletalMeshReportCommand(const TCHAR* Cmd, FOutputDevice& A
 		return SizeInKB;
 	};
 
-	static const IConsoleVariable* DefaultGPUSkinCacheBehavior = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkinCache.DefaultBehavior"));
-	bool bSkinCacheGlobalDefault = DefaultGPUSkinCacheBehavior && ESkinCacheDefaultBehavior(DefaultGPUSkinCacheBehavior->GetInt()) == ESkinCacheDefaultBehavior::Inclusive;
+	bool bSkinCacheGlobalDefault = GetSkinCacheDefaultBehavior() == ESkinCacheDefaultBehavior::Inclusive;
 
 	int32 NumMeshes = 0;
 	FRHIResourceInfo ResourceInfo;
@@ -8104,7 +8316,8 @@ bool UEngine::HandleSkeletalMeshReportCommand(const TCHAR* Cmd, FOutputDevice& A
 	
 				FSkeletalMeshLODInfo* LodInfo = Mesh->GetLODInfo(LODIdx);
 				check(LodInfo);
-				bool bSkinCachedLODEnabled = GEnableGPUSkinCache && (LodInfo->SkinCacheUsage == ESkinCacheUsage::Auto ? bSkinCacheGlobalDefault : LodInfo->SkinCacheUsage == ESkinCacheUsage::Enabled);
+				bool bSkinCachedLODEnabled = FGPUSkinCache::IsGPUSkinCacheEnabled(GMaxRHIFeatureLevel) &&
+					(LodInfo->SkinCacheUsage == ESkinCacheUsage::Auto ? bSkinCacheGlobalDefault : LodInfo->SkinCacheUsage == ESkinCacheUsage::Enabled);
 
 				int32 MorphDataKB = GetResourceSizeKB(RenderData.MorphTargetVertexInfoBuffers.MorphDataBuffer);
 				int32 ClothVertexBufferKB = GetResourceSizeKB(RenderData.ClothVertexBuffer.VertexBufferRHI);
@@ -8118,7 +8331,7 @@ bool UEngine::HandleSkeletalMeshReportCommand(const TCHAR* Cmd, FOutputDevice& A
 				int32 TotalResourceKB = MorphDataKB + ClothVertexBufferKB + SkinWeightDataVertexBufferKB + SkinWeightLookupVertexBufferKB + PositionVertexBufferKB + TangentVertexBufferKB 
 										+ TexCoordVertexBufferKB + IndexBufferKB + ColorBufferKB;
 
-				FString RecomputeTangentSections = TEXT("");
+				FString RecomputeTangentSections;
 				for (int32 SectionIdx = 0; SectionIdx < RenderData.RenderSections.Num(); SectionIdx++)
 				{
 					const FSkelMeshRenderSection& Section = RenderData.RenderSections[SectionIdx];
@@ -8503,7 +8716,7 @@ bool UEngine::HandleListLoadedPackagesCommand( const TCHAR* Cmd, FOutputDevice& 
 
 			// Determine the contained asset type
 			ObjectsInPackageTemp.Reset();
-			GetObjectsWithOuter(Package, /*out*/ ObjectsInPackageTemp, /*bIncludeNestedObjects=*/ false);
+			GetObjectsWithOuter(Package, /*out*/ ObjectsInPackageTemp, EGetObjectsFlags::None);
 
 			UClass* AssetType = nullptr;
 			for (UObject* Object : ObjectsInPackageTemp)
@@ -8551,7 +8764,7 @@ bool UEngine::HandleMemCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 #if !NO_LOGGING
 	const FName CategoryName(LogMemory.GetCategoryName());
 #else
-	const FName CategoryName(TEXT("LogMemory"));
+	const FName CategoryName("LogMemory");
 #endif
 	FPlatformMemory::DumpStats( Ar );
 	Ar.CategorizedLogf( CategoryName, ELogVerbosity::Log, TEXT("") );
@@ -8683,7 +8896,7 @@ bool UEngine::HandleMergeMeshCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorl
 		{
 			// handle errors
 			// ...
-			UE_LOG( LogEngine, Log, TEXT( "DoMerge Error: Merge Mesh Test Failed" ) );
+			UE_LOGF( LogEngine, Log, "DoMerge Error: Merge Mesh Test Failed" );
 			return true;
 		}
 
@@ -8721,15 +8934,15 @@ bool UEngine::HandleContentComparisonCommand( const TCHAR* Cmd, FOutputDevice& A
 			else
 			{
 				BaseClassesToIgnore.Add(Token);
-				UE_LOG(LogEngine, Log, TEXT("Added ignored base class: %s"), *Token);
+				UE_LOGF(LogEngine, Log, "Added ignored base class: %ls", *Token);
 			}
 		}
 
-		UE_LOG(LogEngine, Log, TEXT("Calling CompareClasses w/ Depth of %d on %s"), Depth, *BaseClassName);
-		UE_LOG(LogEngine, Log, TEXT("Ignoring base classes:"));
+		UE_LOGF(LogEngine, Log, "Calling CompareClasses w/ Depth of %d on %ls", Depth, *BaseClassName);
+		UE_LOGF(LogEngine, Log, "Ignoring base classes:");
 		for (int32 DumpIdx = 0; DumpIdx < BaseClassesToIgnore.Num(); DumpIdx++)
 		{
-			UE_LOG(LogEngine, Log, TEXT("\t%s"), *(BaseClassesToIgnore[DumpIdx]));
+			UE_LOGF(LogEngine, Log, "\t%ls", *(BaseClassesToIgnore[DumpIdx]));
 		}
 		FContentComparisonHelper ContentComparisonHelper;
 		ContentComparisonHelper.CompareClasses(BaseClassName, BaseClassesToIgnore, Depth);
@@ -9084,7 +9297,7 @@ struct FHierarchy
 				NumExtra++;
 			}
 			FString Line = FString::Printf(TEXT("%s        %5d %s (%d)"), *Size(Extra.Inc), Extra.IncCount, TEXT("More"), NumExtra);
-			UE_LOG(LogEngine, Log, TEXT("%s%s") , FCString::Spc(2 * (Indent + 1)), *Line);
+			UE_LOGF(LogEngine, Log, "%ls%ls" , FCString::Spc(2 * (Indent + 1)), *Line);
 		}
 	}
 	bool Log(UObject* This, UClass* ClassToCheck, bool bCountItems, int Indent = 0, bool bAllowCull = true)
@@ -9098,21 +9311,21 @@ struct FHierarchy
 		if (Node.IsLeaf())
 		{
 			Line = FString::Printf(TEXT("%s        %5d %s"), *Size(Node.Inc), Node.IncCount, Node.This ? *Node.This->GetFullName() : TEXT("Root"));
-			UE_LOG(LogEngine, Log, TEXT("%s%s") , FCString::Spc(2 * Indent), *Line);
+			UE_LOGF(LogEngine, Log, "%ls%ls" , FCString::Spc(2 * Indent), *Line);
 		}
 		else
 		{
 			Line = FString::Printf(TEXT("%s %sx %5d %s"), *Size(Node.Inc), *Size(Node.Exc), Node.IncCount, Node.This ? *Node.This->GetFullName() : TEXT("Root"));
-			UE_LOG(LogEngine, Log, TEXT("%s%s") , FCString::Spc(2 * Indent), *Line);
+			UE_LOGF(LogEngine, Log, "%ls%ls" , FCString::Spc(2 * Indent), *Line);
 			if (bCountItems && Node.Children.Num())
 			{
-				UE_LOG(LogEngine, Log, TEXT("%s%s") , FCString::Spc(2 * (Indent + 1)), TEXT("Child Classes"));
+				UE_LOGF(LogEngine, Log, "%ls%ls" , FCString::Spc(2 * (Indent + 1)), TEXT("Child Classes"));
 			}
 			LogSet(Node.Children, ClassToCheck, bCountItems, Indent + 2);
 
 			if (bCountItems && Node.Items.Num())
 			{
-				UE_LOG(LogEngine, Log, TEXT("%s%s") , FCString::Spc(2 * (Indent + 1)), TEXT("Instances"));
+				UE_LOGF(LogEngine, Log, "%ls%ls" , FCString::Spc(2 * (Indent + 1)), TEXT("Instances"));
 			}
 			LogSet(Node.Items, ClassToCheck, bCountItems, Indent);
 		}
@@ -9150,6 +9363,29 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 		}
 		return true;
 	}
+#if WITH_EDITOR
+	else if (FParse::Command(&Cmd, TEXT("RELOADPKG")) || FParse::Command(&Cmd, TEXT("RELOADPACKAGE")))
+	{
+		if (UPackage* Pkg = nullptr;
+			ParseObject<UPackage>(Cmd, TEXT("PACKAGE="), Pkg, nullptr))
+		{
+			if (FText ReloadPkgError;
+				UPackageTools::ReloadPackages({ Pkg }, ReloadPkgError, EReloadPackagesInteractionMode::AssumePositive))
+			{
+				UE_SUPPRESS(LogExec, Log, Ar.Log(TEXT("Package reloaded successfully.")));
+			}
+			else
+			{
+				UE_SUPPRESS(LogExec, Error, Ar.Logf(TEXT("Package failed to reload: %s."), *ReloadPkgError.ToString()));
+			}
+		}
+		else
+		{
+			UE_SUPPRESS(LogExec, Error, Ar.Log(TEXT("Package wasn't found.")));
+		}
+		return true;
+	}
+#endif	// #if WITH_EDITOR
 #if !UE_BUILD_SHIPPING
 	else if (FParse::Command(&Cmd,TEXT("LIST2")))
 	{			
@@ -9352,19 +9588,19 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 			Flat.AddFlat(*It);
 		}
 
-		UE_LOG(LogEngine, Log, TEXT("********************************************** By Outer Hierarchy") );
+		UE_LOGF(LogEngine, Log, "********************************************** By Outer Hierarchy" );
 		Outers.Compute(NULL, Objects, false);
 		Outers.Log( ClassToCheck, UObject::StaticClass(), false );
 
 
-		UE_LOG(LogEngine, Log, TEXT("********************************************** By Class Hierarchy") );
+		UE_LOGF(LogEngine, Log, "********************************************** By Class Hierarchy" );
 		Classes.Compute(NULL, Objects, true);
 		Classes.Log( ClassToCheck, UObject::StaticClass(), true );
 
-		UE_LOG(LogEngine, Log, TEXT("********************************************** Flat") );
+		UE_LOGF(LogEngine, Log, "********************************************** Flat" );
 		Flat.Compute(NULL, Objects, false);
 		Flat.Log( NULL, ClassToCheck, false );
-		UE_LOG(LogEngine, Log, TEXT("**********************************************") );
+		UE_LOGF(LogEngine, Log, "**********************************************" );
 
 		return true;
 	}
@@ -10205,6 +10441,56 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 		}
 		return true;
 	}
+	else if (FParse::Command(&Cmd, TEXT("SERVERIDLIST")))
+	{
+		// Lists all existing objects with the specified server id (e.g. -ID=Asset). Can write the output to a predefined file inside of the project's Saved folder (-SAVETOFILE).
+		FString ServerIdText;
+		FRemoteServerId ServerId(ERemoteServerIdConstants::Local);
+		if (FParse::Value(Cmd, TEXT("ID="), ServerIdText))
+		{
+			ServerId = FRemoteServerId::FromString(ServerIdText);
+		}
+
+		TArray<FRemoteObjectId> ObjectsIdList;
+		if (ServerId.IsValid())
+		{			
+			for (TObjectIterator<UObject> It; It; ++It)
+			{
+				FRemoteObjectId ObjectId(*It);
+				if (ObjectId.GetServerId() == ServerId)
+				{
+					ObjectsIdList.Add(ObjectId);
+				}
+			}
+			ObjectsIdList.Sort();
+		}
+		else
+		{
+			Ar.Logf(TEXT("Unable to parse server id '%s'"), *ServerIdText);
+			return true;
+		}
+
+		if (FParse::Param(Cmd, TEXT("SAVETOFILE")))
+		{
+			uint32 LocalServerIdNumber = FRemoteServerId::GetLocalServerId().GetIdNumber();;
+			const FString Filename = FPaths::Combine(FPaths::ProjectSavedDir(), FString::Printf(TEXT("ServerIdList-%s_S%u.txt"), *ServerId.ToString(), LocalServerIdNumber));
+			TArray<FString> Lines;
+
+			for (FRemoteObjectId ObjectId : ObjectsIdList)
+			{
+				Lines.Add(ObjectId.ToString(ERemoteIdToStringVerbosity::FullName));
+			}
+			FFileHelper::SaveStringArrayToFile(Lines, *Filename);
+		}
+		else
+		{
+			for (FRemoteObjectId ObjectId : ObjectsIdList)
+			{
+				Ar.Log(*ObjectId.ToString(ERemoteIdToStringVerbosity::FullName));
+			}
+		}
+		return true;
+	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 #endif // !UE_BUILD_SHIPPING
 	else
@@ -10288,11 +10574,11 @@ bool UEngine::HandleHeapCheckCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 bool UEngine::HandleToggleOnscreenDebugMessageDisplayCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	GEngine->bEnableOnScreenDebugMessagesDisplay = !GEngine->bEnableOnScreenDebugMessagesDisplay;
-	UE_LOG(LogEngine, Log, TEXT("OnScreenDebug Message Display is now %s"), 
+	UE_LOGF(LogEngine, Log, "OnScreenDebug Message Display is now %ls", 
 		GEngine->bEnableOnScreenDebugMessagesDisplay ? TEXT("ENABLED") : TEXT("DISABLED"));
 	if ((GEngine->bEnableOnScreenDebugMessagesDisplay == true) && (GEngine->bEnableOnScreenDebugMessages == false))
 	{
-		UE_LOG(LogEngine, Log, TEXT("OnScreenDebug Message system is DISABLED!"));
+		UE_LOGF(LogEngine, Log, "OnScreenDebug Message system is DISABLED!");
 	}
 	return true;
 }
@@ -10300,7 +10586,7 @@ bool UEngine::HandleToggleOnscreenDebugMessageDisplayCommand( const TCHAR* Cmd, 
 bool UEngine::HandleToggleOnscreenDebugMessageSystemCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	GEngine->bEnableOnScreenDebugMessages = !GEngine->bEnableOnScreenDebugMessages;
-	UE_LOG(LogEngine, Log, TEXT("OnScreenDebug Message System is now %s"), 
+	UE_LOGF(LogEngine, Log, "OnScreenDebug Message System is now %ls", 
 		GEngine->bEnableOnScreenDebugMessages ? TEXT("ENABLED") : TEXT("DISABLED"));
 	return true;
 }
@@ -10308,7 +10594,7 @@ bool UEngine::HandleToggleOnscreenDebugMessageSystemCommand( const TCHAR* Cmd, F
 bool UEngine::HandleDisableAllScreenMessagesCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	GAreScreenMessagesEnabled = false;
-	UE_LOG(LogEngine, Log, TEXT("Onscreen warnings/messages are now DISABLED"));
+	UE_LOGF(LogEngine, Log, "Onscreen warnings/messages are now DISABLED");
 	return true;
 }
 
@@ -10316,7 +10602,7 @@ bool UEngine::HandleDisableAllScreenMessagesCommand( const TCHAR* Cmd, FOutputDe
 bool UEngine::HandleEnableAllScreenMessagesCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	GAreScreenMessagesEnabled = true;
-	UE_LOG(LogEngine, Log, TEXT("Onscreen warnings/messages are now ENABLED"));
+	UE_LOGF(LogEngine, Log, "Onscreen warnings/messages are now ENABLED");
 	return true;
 }
 
@@ -10324,7 +10610,7 @@ bool UEngine::HandleEnableAllScreenMessagesCommand( const TCHAR* Cmd, FOutputDev
 bool UEngine::HandleToggleAllScreenMessagesCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	GAreScreenMessagesEnabled = !GAreScreenMessagesEnabled;
-	UE_LOG(LogEngine, Log, TEXT("Onscreen warnings/messages are now %s"),
+	UE_LOGF(LogEngine, Log, "Onscreen warnings/messages are now %ls",
 		GAreScreenMessagesEnabled ? TEXT("ENABLED") : TEXT("DISABLED"));
 	return true;
 }
@@ -10564,7 +10850,7 @@ bool UEngine::HandleGetIniCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 						ConfigSystem->GetArray(*SectionName, KeyName, FinalValues, IniName);
 						
 						Ar.Logf(TEXT(" "));
-						Ar.Logf(TEXT("Final Value(s) [should match ImMemory above!]"));
+						Ar.Logf(TEXT("Final Value(s) [should match InMemory above!]"));
 						Ar.Logf(TEXT("[%s]"), *SectionName);
 						
 						if (FinalValues.Num() == 1)
@@ -10708,7 +10994,7 @@ FORCENOINLINE void StackOverflowFunction(int32* DummyArg)
 	FMemory::Memset(StackArray, 0, sizeof(StackArray));
 	if (StackArray[0] == 0)
 	{
-		UE_LOG(LogEngine, VeryVerbose, TEXT("StackOverflowFunction(%d)"), DummyArg ? DummyArg[0] : 0);
+		UE_LOGF(LogEngine, VeryVerbose, "StackOverflowFunction(%d)", DummyArg ? DummyArg[0] : 0);
 		StackOverflowFunction(StackArray);
 	}
 }
@@ -10724,7 +11010,7 @@ FORCENOINLINE void StackOverflowFunction(int32* DummyArg)
 // address more to more appropriate values.
 FORCENOINLINE static void DebugDummyWorkAfterFailure()
 {
-	UE_LOG(LogEngine, Log, TEXT("A dummy log message"));
+	UE_LOGF(LogEngine, Log, "A dummy log message");
 }
 
 #if !UE_BUILD_SHIPPING
@@ -10930,17 +11216,17 @@ bool PerformBlockingError(const TCHAR* Cmd, FOutputDevice& Ar)
 {
 	if (FParse::Command(&Cmd, TEXT("TERMINATE")))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+		UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 		FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
-		UE_LOG(LogEngine, Warning, TEXT("%s"), TEXT("Terminating from the gamethread at your request"));
+		UE_LOGF(LogEngine, Warning, "%ls", TEXT("Terminating from the gamethread at your request"));
 		std::terminate();
 		return true;
 	}
 	else if (FParse::Command(&Cmd, TEXT("ABORT")))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+		UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 		FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
-		UE_LOG(LogEngine, Warning, TEXT("%s"), TEXT("Aborting from the gamethread at your request"));
+		UE_LOGF(LogEngine, Warning, "%ls", TEXT("Aborting from the gamethread at your request"));
 		std::abort();
 		return true;
 	}
@@ -10977,9 +11263,9 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void Crash(FRHICommandList&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
-				UE_LOG(LogEngine, Fatal, TEXT("Crashing the renderthread at your request"));
+				UE_LOGF(LogEngine, Fatal, "Crashing the renderthread at your request");
 				DebugDummyWorkAfterFailure();
 			}
 		};
@@ -10993,7 +11279,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void Check(FRHICommandList&)
 			{				
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 				check(!"Crashing the renderthread via check(0) at your request");
 				DebugDummyWorkAfterFailure();
@@ -11008,7 +11294,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void GPF(FRHICommandList&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 				UE_FORCE_CRASH();
 			}
@@ -11027,9 +11313,9 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 
 				CmdList.EnqueueLambda([](FRHICommandListBase& ExecutingCmdList)
 				{
-					UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+					UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 					FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
-					UE_LOG(LogEngine, Fatal, TEXT("Crashing the RHI thread at your request."));
+					UE_LOGF(LogEngine, Fatal, "Crashing the RHI thread at your request.");
 				});
 			}
 		};
@@ -11042,7 +11328,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void Fatal(FRHICommandList&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 				LowLevelFatalError(TEXT("FError::LowLevelFatal test"));
 				DebugDummyWorkAfterFailure();
@@ -11057,10 +11343,10 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void Ensure(FRHICommandList&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 			if (!ensure(0))
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Ensure condition failed (this is the expected behavior)."));
+				UE_LOGF(LogEngine, Warning, "Ensure condition failed (this is the expected behavior).");
 			}
 				DebugDummyWorkAfterFailure();
 			}
@@ -11074,9 +11360,9 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void Crash(ENamedThreads::Type, const  FGraphEventRef&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
-				UE_LOG(LogEngine, Fatal, TEXT("Crashing the worker thread at your request"));
+				UE_LOGF(LogEngine, Fatal, "Crashing the worker thread at your request");
 				DebugDummyWorkAfterFailure();
 			}
 		};
@@ -11100,7 +11386,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void Check(ENamedThreads::Type, const FGraphEventRef&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 				check(!"Crashing a worker thread via check(0) at your request");
 				DebugDummyWorkAfterFailure();
@@ -11126,7 +11412,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void GPF(ENamedThreads::Type, const FGraphEventRef&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 				UE_FORCE_CRASH();
 			}
@@ -11164,7 +11450,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 				}
 		};
 
-		UE_LOG(LogEngine, Warning, TEXT("Queuing several multi-thread checks."));
+		UE_LOGF(LogEngine, Warning, "Queuing several multi-thread checks.");
 		for (int32 Index = 0; Index < 16; ++Index)
 		{
 			Async(EAsyncExecution::ThreadPool, &FThreaded::Checks);
@@ -11193,9 +11479,9 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 				{
 					if (FPlatformTime::Seconds() >= CrashTime)
 					{
-						UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+						UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 						FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
-						UE_LOG(LogEngine, Fatal, TEXT("Crashing the worker thread at your request"));
+						UE_LOGF(LogEngine, Fatal, "Crashing the worker thread at your request");
 						break;
 					}
 					else
@@ -11207,7 +11493,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 			}
 		};
 
-		UE_LOG(LogEngine, Warning, TEXT("Queuing two tasks to crash."));
+		UE_LOGF(LogEngine, Warning, "Queuing two tasks to crash.");
 		GThreadPool->AddQueuedWork(new FThreadPoolCrash(0.100));
 		GThreadPool->AddQueuedWork(new FThreadPoolCrash(0.110));
 
@@ -11234,7 +11520,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 				{
 					if (FPlatformTime::Seconds() >= CrashTime)
 					{
-						UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+						UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 						FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 						UE_FORCE_CRASH();
 						break;
@@ -11248,7 +11534,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 			}
 		};
 
-		UE_LOG(LogEngine, Warning, TEXT("Queuing two tasks to crash."));
+		UE_LOGF(LogEngine, Warning, "Queuing two tasks to crash.");
 		GThreadPool->AddQueuedWork(new FThreadPoolCrash(0.100));
 		GThreadPool->AddQueuedWork(new FThreadPoolCrash(0.110));
 
@@ -11260,7 +11546,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void Ensure(ENamedThreads::Type, const FGraphEventRef&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				ensure(0);
 				DebugDummyWorkAfterFailure();
 			}
@@ -11284,7 +11570,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void Fatal(ENamedThreads::Type, const FGraphEventRef&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 				LowLevelFatalError(TEXT("FError::LowLevelFatal test"));
 				DebugDummyWorkAfterFailure();
@@ -11305,9 +11591,9 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 	}
 	else if (FParse::Command(&Cmd, TEXT("CRASH")))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+		UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 		FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
-		UE_LOG(LogEngine, Fatal, TEXT("%s"), TEXT("Crashing the gamethread at your request"));
+		UE_LOGF(LogEngine, Fatal, "%ls", TEXT("Crashing the gamethread at your request"));
 		return true;
 	}
 	else if (FParse::Command(&Cmd, TEXT("GPUCRASH")))
@@ -11316,10 +11602,10 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void GpuCrash(FRHICommandList&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 				GIsGPUCrashed = true;
-				UE_LOG(LogEngine, Fatal, TEXT("Simulating a GPU crash at your request"));
+				UE_LOGF(LogEngine, Fatal, "Simulating a GPU crash at your request");
 				DebugDummyWorkAfterFailure();
 			}
 		};
@@ -11328,14 +11614,14 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 	}
 	else if (FParse::Command(&Cmd, TEXT("CHECK")))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+		UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 		FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 		check(!"Crashing the game thread via check(0) at your request");
 		return true;
 	}
 	else if (FParse::Command(&Cmd, TEXT("GPF")))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+		UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 		Ar.Log(TEXT("Crashing with voluntary GPF"));
 		FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 		UE_FORCE_CRASH();
@@ -11343,7 +11629,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 	}
 	else if (FParse::Command(&Cmd, TEXT("ENSURE")))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+		UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 		if (!ensure(0))
 		{
 			return true;
@@ -11351,7 +11637,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 	}
 	else if (FParse::Command(&Cmd, TEXT("ENSUREALWAYS")))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+		UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 		if (!ensureAlways(0))
 		{
 			return true;
@@ -11359,7 +11645,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 	}
 	else if (FParse::Command(&Cmd, TEXT("FATAL")))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+		UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 		FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 		LowLevelFatalError(TEXT("FError::LowLevelFatal test"));
 		return true;
@@ -11449,7 +11735,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 	}
 	else if (FParse::Command(&Cmd, TEXT("LONGLOG")))
 	{
-		UE_LOG(LogEngine, Log, TEXT("This is going to be a really long log message to test the code to resize the buffer used to log with. %2048s"), TEXT("HAHA, this isn't really a long string, but it sure has a lot of spaces!"));
+		UE_LOGF(LogEngine, Log, "This is going to be a really long log message to test the code to resize the buffer used to log with. %2048ls", TEXT("HAHA, this isn't really a long string, but it sure has a lot of spaces!"));
 	}
 	else if (FParse::Command(&Cmd, TEXT("RECURSE")))
 	{
@@ -11522,7 +11808,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 					void* Eat = FMemory::Malloc(65536);
 					FMemory::Memset(Eat, 0, 65536);
 #				endif
-			}
+			} //-V773
 		}
 
 		return true;
@@ -11561,7 +11847,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 			{
 				void* Eat = FMemory::Malloc(AllocSizeBytes);
 				FMemory::Memset(Eat, 0, AllocSizeBytes);
-			}
+			} //-V773
 
 			return true;
 		}));
@@ -11590,7 +11876,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 			// newly allocated memory must be touched
 			FMemory::Memset(Eat, 0, BytesPerMegabyte);
 			MBToAllocate--;
-		}
+		} //-V773
 
 		return true;
 	}
@@ -11712,7 +11998,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 				
 		});
 		FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
-		UE_LOG(LogEngine, Fatal, TEXT("Crashing the worker thread at your request"));
+		UE_LOGF(LogEngine, Fatal, "Crashing the worker thread at your request");
 	}
 	else if (PerformBlockingError(Cmd, Ar))
 	{
@@ -11885,15 +12171,15 @@ void UEngine::UpdateRunningAverageDeltaTime(float DeltaTime, bool bAllowFrameRat
 		if( DeltaTime < 0.0f )
 		{
 #if PLATFORM_ANDROID
-			UE_LOG(LogEngine, Warning, TEXT("Detected negative delta time - ignoring"));
+			UE_LOGF(LogEngine, Warning, "Detected negative delta time - ignoring");
 			DeltaTime = 0.01;
 #elif (UE_BUILD_SHIPPING && WITH_EDITOR)
 			// End users don't have access to the secure parts of UDN. The localized string points to the release notes,
 			// which should include a link to the AMD CPU drivers download site.
-			UE_LOG(LogEngine, Fatal, TEXT("%s"), TEXT("CPU time drift detected! Please consult release notes on how to address this."));
+			UE_LOGF(LogEngine, Fatal, "%ls", TEXT("CPU time drift detected! Please consult release notes on how to address this."));
 #else
 			// Send developers to the support list thread.
-			UE_LOG(LogEngine, Fatal, TEXT("Negative delta time! Please see https://udn.epicgames.com/lists/showpost.php?list=ue3bugs&id=4364"));
+			UE_LOGF(LogEngine, Fatal, "Negative delta time! Please see https://udn.epicgames.com/lists/showpost.php?list=ue3bugs&id=4364");
 #endif
 		}
 
@@ -11932,7 +12218,7 @@ float UEngine::GetMaxTickRate(float DeltaTime, bool bAllowFrameRateSmoothing) co
 		if (RunningHitchTimer > 1.f + SleepTime)
 		{
 			// hitch!
-			UE_LOG(LogEngine, Display, TEXT("Hitching by request!"));
+			UE_LOGF(LogEngine, Display, "Hitching by request!");
 			FPlatformProcess::Sleep(SleepTime);
 			RunningHitchTimer = 0.f;
 		}
@@ -12036,6 +12322,62 @@ void UEngine::HandleUnifiedStreaming(float DeltaSeconds)
 		constexpr bool bUseTimeLimit = true;
 		constexpr bool bUseFullTimeLimit = false;
 		ProcessAsyncLoading(bUseTimeLimit, bUseFullTimeLimit, RemainingTime);
+	}
+}
+
+void UEngine::RegisterViewport(TSharedRef<FViewport> Viewport)
+{
+	using namespace UE;
+
+	TUniqueLock Lock(ActiveViewportsMutex);
+	for (const TSharedRef<FViewport>& Existing : ActiveViewports)
+	{
+		if (&Existing.Get() == &Viewport.Get())
+		{
+			return;
+		}
+	}
+	ActiveViewports.Add(Viewport);
+}
+
+void UEngine::UnregisterViewport(TSharedRef<FViewport> Viewport)
+{
+	using namespace UE;
+
+	TUniqueLock Lock(ActiveViewportsMutex);
+	int32 ToRemoveIdx = ActiveViewports.IndexOfByPredicate([&Viewport](const TSharedRef<FViewport>& Existing)
+	{
+		return &Existing.Get() == &Viewport.Get();
+	});
+	if (ToRemoveIdx != INDEX_NONE)
+	{
+		ActiveViewports.RemoveAtSwap(ToRemoveIdx);
+	}
+}
+
+void UEngine::RedrawViewports(bool bShouldPresent)
+{
+	using namespace UE;
+
+	TArray<TSharedRef<FViewport>> ViewportsCopy;
+	{
+		TUniqueLock Lock(ActiveViewportsMutex);
+		ViewportsCopy = ActiveViewports;
+	}
+
+	if (ViewportsCopy.Num() == 0)
+	{
+		return;
+	}
+
+	// Make sure we don't attempt to render a frame in parallel with the loading screen, which might deadlock because of interleaving two different
+	// frames.  It could happen because the Game thread invokes RedrawViewports right after blocking loads when the loading thread is still spinning.
+	FSlateRenderer* SlateRenderer = FSlateApplication::Get().GetRenderer();
+	FScopeLock ScopeLock(SlateRenderer->GetResourceCriticalSection());
+
+	for (const TSharedRef<FViewport>& Viewport : ViewportsCopy)
+	{
+		Viewport->Draw(bShouldPresent);
 	}
 }
 
@@ -12214,7 +12556,7 @@ UEngine::FErrorsAndWarningsCollector::FErrorsAndWarningsCollector()
 
 	if (DisplayTime > 0.0f)
 	{
-		SetVerbosity((GSupressWarningsInOnScreenDisplay != 0) ? ELogVerbosity::Error : ELogVerbosity::Warning);
+		SetVerbosity((GSuppressWarningsInOnScreenDisplay != 0) ? ELogVerbosity::Error : ELogVerbosity::Warning);
 		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &UEngine::FErrorsAndWarningsCollector::Tick), DisplayTime);
 		FOutputDeviceRedirector::Get()->AddOutputDevice(this);
 	}
@@ -12224,9 +12566,11 @@ UEngine::FErrorsAndWarningsCollector::~FErrorsAndWarningsCollector()
 {
 	if (TickerHandle.IsValid())
 	{
-		FOutputDeviceRedirector::Get()->RemoveOutputDevice(this);
 		FTSTicker::RemoveTicker(TickerHandle);
 	}
+	// Note that TickerHandle might become invalid for other reasons, so it can not be used to guard the call to
+	// RemoveOutputDevice. We don't need a separate guard variable, it's legal and cheap to call even if not added.
+	FOutputDeviceRedirector::Get()->RemoveOutputDevice(this);
 }
 
 bool UEngine::FErrorsAndWarningsCollector::Tick(float Seconds)
@@ -12234,7 +12578,7 @@ bool UEngine::FErrorsAndWarningsCollector::Tick(float Seconds)
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FErrorsAndWarningsCollector_Tick);
 
 	// Set this each tick, in case the cvar is changed at runtime
-	SetVerbosity((GSupressWarningsInOnScreenDisplay != 0) ? ELogVerbosity::Error : ELogVerbosity::Warning);
+	SetVerbosity((GSuppressWarningsInOnScreenDisplay != 0) ? ELogVerbosity::Error : ELogVerbosity::Warning);
 
 	{
 		TArray<FBufferedLine> NewLines;
@@ -12356,7 +12700,7 @@ void UEngine::PerformanceCapture(UWorld* World, const FString& MapName, const FS
 	FString PlatformName = FPlatformProperties::PlatformName();
 
 	// e.g. D3D11,OpenGL,Vulcan,D3D12
-	FString RHIName = TEXT("UnknownRHI");
+	FString RHIName = "UnknownRHI";
 	{
 		// Create the folder name based on the hardware specs we have been provided
 		FString HardwareDetails = FHardwareInfo::GetHardwareDetailsString();
@@ -12386,7 +12730,7 @@ void UEngine::PerformanceCapture(UWorld* World, const FString& MapName, const FS
 
 void UEngine::LogPerformanceCapture(UWorld* World, const FString& MapName, const FString& SequenceName, float EventTime)
 {
-	const FString EventType = TEXT("PERF");
+	const FString EventType = "PERF";
 	const int32 ChangeList = FEngineVersion::Current().GetChangelist();
 
 	extern ENGINE_API float GAverageFPS;
@@ -13338,6 +13682,7 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 				MessageY += FontSizeY;
 			}
 
+#if UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 			const bool bIsStatsFileActive = FCommandStatsFile::Get().IsStatFileActive();
 			if (bIsStatsFileActive)
 			{
@@ -13346,6 +13691,7 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 				Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 				MessageY += FontSizeY;
 			}
+#endif // UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 			if (FLowLevelMemTracker::Get().IsEnabled() && !FPlatformMemory::IsExtraDevelopmentMemoryAvailable())
@@ -13614,7 +13960,7 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 			UWorld* ServerWorld = *It;
 			if (ServerWorld->WorldType == EWorldType::PIE && ServerWorld->GetNetMode() == NM_DedicatedServer)
 			{
-				FString WorldDesc = TEXT("[Server]");
+				FString WorldDesc = "[Server]";
 
 				FWorldContext& WorldContext = GEngine->GetWorldContextFromWorldChecked(ServerWorld);
 				if (!WorldContext.CustomDescription.IsEmpty())
@@ -13905,6 +14251,8 @@ bool UEngine::ShouldEnableDynamicResolutionState() const
 #if WITH_EDITOR
 	if (GIsEditor && bEnable)
 	{
+		int32 AllowedInPIE = CVarDynamicResAllowInPIE.GetValueOnGameThread();
+
 		int32 bPIEContextCount = 0;
 		for (auto It = WorldList.CreateConstIterator(); It; ++It)
 		{
@@ -13920,7 +14268,7 @@ bool UEngine::ShouldEnableDynamicResolutionState() const
 			}
 		}
 
-		bEnable = (bPIEContextCount == 1);
+		bEnable = (bPIEContextCount == 1) && (AllowedInPIE == 1);
 	}
 #endif
 
@@ -13978,7 +14326,7 @@ void UEngine::EmitDynamicResolutionEvent(EDynamicResolutionStateEvent Event)
 			}
 
 			// Log dynamic resolution state change for support if something is going wrong with the heuristic.
-			UE_LOG(LogEngine, Log, TEXT("Changing dynamic resolution state."));
+			UE_LOGF(LogEngine, Log, "Changing dynamic resolution state.");
 
 			DynamicResolutionState = NextDynamicResolutionState;
 		}
@@ -14043,7 +14391,7 @@ void UEngine::WorldDestroyed( UWorld* InWorld )
 
 void UEngine::BroadcastNetworkFailure(UWorld * World, UNetDriver *NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString /* = TEXT("") */)
 {
-	UE_LOG(LogNet, Error, TEXT("UEngine::BroadcastNetworkFailure: FailureType = %s, ErrorString = %s, Driver = %s"),
+	UE_LOGF(LogNet, Error, "UEngine::BroadcastNetworkFailure: FailureType = %ls, ErrorString = %ls, Driver = %ls",
 		ENetworkFailure::ToString(FailureType), *ErrorString, (NetDriver ? *NetDriver->GetDescription() : TEXT("NONE")));
 
 	NetworkFailureEvent.Broadcast(World, NetDriver, FailureType, ErrorString);
@@ -14060,7 +14408,7 @@ UWorld* UEngine::GetWorldFromContextObject(const UObject* Object, EGetWorldError
 			break;
 		case EGetWorldErrorMode::LogAndReturnNull:
 			FFrame::KismetExecutionMessage(TEXT("A null object was passed as a world context object to UEngine::GetWorldFromContextObject()."), ELogVerbosity::Warning);
-			//UE_LOG(LogEngine, Warning, TEXT("UEngine::GetWorldFromContextObject() passed a nullptr"));
+			//UE_LOGF(LogEngine, Warning, "UEngine::GetWorldFromContextObject() passed a nullptr");
 			break;
 		case EGetWorldErrorMode::ReturnNull:
 			break;
@@ -14094,7 +14442,7 @@ const TArray<class ULocalPlayer*>& HandleFakeLocalPlayersList()
 #if 0
 	if (!IsRunningCommandlet())
 	{
-		UE_LOG(LogLoad, Error, TEXT("WorldContext requested with NULL game instance object.") );
+		UE_LOGF(LogLoad, Error, "WorldContext requested with NULL game instance object." );
 		check(false);
 	}
 #endif
@@ -14316,7 +14664,7 @@ void UEngine::ShutdownWorldNetDriver( UWorld * World )
 		UNetDriver* NetDriver = World->GetNetDriver();
 		if (NetDriver)
 		{
-			UE_LOG(LogNet, Log, TEXT("World NetDriver shutdown %s [%s]"), *NetDriver->GetName(), *NetDriver->NetDriverName.ToString());
+			UE_LOGF(LogNet, Log, "World NetDriver shutdown %ls [%ls]", *NetDriver->GetName(), *NetDriver->NetDriverName.ToString());
 			World->SetNetDriver(NULL);
 			DestroyNamedNetDriver(World, NetDriver->NetDriverName);
 		}
@@ -14332,7 +14680,7 @@ void UEngine::ShutdownWorldNetDriver( UWorld * World )
 			NetDriver = Context.ActiveNetDrivers[Index].NetDriver;
 			if (NetDriver && NetDriver->GetWorld() == World && !NetDriver->GetPendingDestruction())
 			{
-				UE_LOG(LogNet, Log, TEXT("World NetDriver shutdown %s [%s]"), *NetDriver->GetName(), *NetDriver->NetDriverName.ToString());
+				UE_LOGF(LogNet, Log, "World NetDriver shutdown %ls [%ls]", *NetDriver->GetName(), *NetDriver->NetDriverName.ToString());
 				DestroyNamedNetDriver(World, NetDriver->NetDriverName);
 				Index--;
 			}
@@ -14352,7 +14700,7 @@ void UEngine::ShutdownAllNetDrivers()
 			UNetDriver* NetDriver = NamedNetDriver.NetDriver;
 			if (NetDriver)
 			{
-				UE_LOG(LogNet, Log, TEXT("World NetDriver shutdown %s [%s]"), *NetDriver->GetName(), *NetDriver->NetDriverName.ToString());
+				UE_LOGF(LogNet, Log, "World NetDriver shutdown %ls [%ls]", *NetDriver->GetName(), *NetDriver->NetDriverName.ToString());
 				UWorld * World = NetDriver->GetWorld();
 				if (World)
 				{
@@ -14454,7 +14802,23 @@ bool UEngine::WillNetDriverUseIris(const FWorldContext& Context, FName InNetDriv
 	const bool bConfigCanUseIris = IrisConfig && IrisConfig->bCanUseIris;
 	const bool bIsEngineDefaultIris = UE::Net::ShouldUseIrisReplication();
 
+	// Default preference: use Iris if the config can & the engine cvar is enabled.
 	bool bUseIrisRepSystem = bConfigCanUseIris && bIsEngineDefaultIris;
+
+	if (IrisConfig)
+	{
+		if (IrisConfig->PreferredReplicationSystem == EReplicationSystem::Iris)
+		{
+			// If Iris is preferred and can be used, use it (unless overridden below)
+			UE_CLOGF(!bConfigCanUseIris, LogNet, Log, "NetDriver %ls (NetDefinition %ls) is configured to prefer the Iris replication system, but bCanUseIris is false.", *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
+			bUseIrisRepSystem = bConfigCanUseIris;
+		}
+		else if (IrisConfig->PreferredReplicationSystem == EReplicationSystem::Generic)
+		{
+			// If Generic is preferred, use it (unless overridden below)
+			bUseIrisRepSystem = false;
+		}
+	}
 
 	if (UGameInstance* ContextGameInstance = Context.OwningGameInstance)
 	{
@@ -14463,13 +14827,13 @@ bool UEngine::WillNetDriverUseIris(const FWorldContext& Context, FName InNetDriv
 		// If the game instance requested to use the generic repsystem
 		if (GameInstanceDesiredRepSystem == EReplicationSystem::Generic)
 		{
-			UE_CLOG(bUseIrisRepSystem, LogNet, Log, TEXT("GameInstance %s is forcing NetDriver %s (NetDefinition %s) to use the Generic replication system."), *GetNameSafe(ContextGameInstance), *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
+			UE_CLOGF(bUseIrisRepSystem, LogNet, Log, "GameInstance %ls is forcing NetDriver %ls (NetDefinition %ls) to use the Generic replication system.", *GetNameSafe(ContextGameInstance), *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
 			bUseIrisRepSystem = false;
 		}
 		// If the game instance requested to use the Iris repsystem
 		else if (GameInstanceDesiredRepSystem == EReplicationSystem::Iris)
 		{
-			UE_CLOG(!bUseIrisRepSystem && bConfigCanUseIris, LogNet, Log, TEXT("GameInstance %s is forcing NetDriver %s (NetDefinition %s) to use the Iris replication system."), *GetNameSafe(ContextGameInstance), *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
+			UE_CLOGF(!bUseIrisRepSystem && bConfigCanUseIris, LogNet, Log, "GameInstance %ls is forcing NetDriver %ls (NetDefinition %ls) to use the Iris replication system.", *GetNameSafe(ContextGameInstance), *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
 				
 			// Enable Iris ONLY if the config supports it.
 			bUseIrisRepSystem = bConfigCanUseIris;
@@ -14501,12 +14865,12 @@ bool UEngine::WillNetDriverUseIris(const FWorldContext& Context, FName InNetDriv
 	const EReplicationSystem CmdlineRequest = UE::Net::GetUseIrisReplicationCmdlineValue();
 	if (CmdlineRequest == EReplicationSystem::Iris)
 	{
-		UE_CLOG(!bUseIrisRepSystem && bConfigCanUseIris, LogNet, Log, TEXT("Cmdline -UseIrisReplication=1 is forcing NetDriver %s (NetDefinition %s) to use the Iris replication system."), *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
+		UE_CLOGF(!bUseIrisRepSystem && bConfigCanUseIris, LogNet, Log, "Cmdline -UseIrisReplication=1 is forcing NetDriver %ls (NetDefinition %ls) to use the Iris replication system.", *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
 		bUseIrisRepSystem = bConfigCanUseIris;
 	}
 	else if (CmdlineRequest == EReplicationSystem::Generic)
 	{
-		UE_CLOG(bUseIrisRepSystem, LogNet, Log, TEXT("Cmdline -UseIrisReplication=0 is forcing NetDriver %s (NetDefinition %s) to use the Generic replication system."), *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
+		UE_CLOGF(bUseIrisRepSystem, LogNet, Log, "Cmdline -UseIrisReplication=0 is forcing NetDriver %ls (NetDefinition %ls) to use the Generic replication system.", *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
 		bUseIrisRepSystem = false;
 	}
 
@@ -14520,6 +14884,13 @@ bool UEngine::WillNetDriverUseIris(const FWorldContext& Context, FName InNetDriv
 	}
 
 	return bUseIrisRepSystem;
+}
+
+bool UEngine::WillNetDriverUseParallelNetConnectionTick(const FWorldContext& Context, const FName InNetDriverDefinition, const FName InNetDriverName) const
+{
+	const FIrisNetDriverConfig* IrisConfig = GetIrisNetDriverConfig(InNetDriverDefinition, InNetDriverName);
+	const bool bWithParallelNetTick = IrisConfig ? IrisConfig->bCanUseParallelNetConnectionTick : false;
+	return bWithParallelNetTick;
 }
 
 namespace UE::Private
@@ -14568,7 +14939,7 @@ namespace UE::Private
 			TArray<FString> OverrideEntries;
 			OverrideCmdLine.ParseIntoArray(OverrideEntries, TEXT(";"), false);
 
-			UE_LOG(LogNet, Log, TEXT("NetDriverOverrides:"));
+			UE_LOGF(LogNet, Log, "NetDriverOverrides:");
 
 			for (FString& CurOverrideEntry : OverrideEntries)
 			{
@@ -14619,7 +14990,7 @@ namespace UE::Private
 
 					NetDriverOverrides.Add(NewDef);
 
-					UE_LOG(LogNet, Log, TEXT("- DefName: %s, DriverClassName: %s, DriverClassNameFallback: %s"), *TargetDefName,
+					UE_LOGF(LogNet, Log, "- DefName: %ls, DriverClassName: %ls, DriverClassNameFallback: %ls", *TargetDefName,
 						*OverrideClass, *OverrideFallback);
 				}
 			}
@@ -14630,7 +15001,7 @@ namespace UE::Private
 
 		if (Definition != nullptr)
 		{
-			UE_LOG(LogNet, Log, TEXT("Overriding NetDriver '%s' with class: %s"), *NetDriverDefinition.ToString(),
+			UE_LOGF(LogNet, Log, "Overriding NetDriver '%ls' with class: %ls", *NetDriverDefinition.ToString(),
 				*Definition->DriverClassName.ToString());
 		}
 		else
@@ -14660,6 +15031,7 @@ namespace UE::Private
 
 				const FName DriverName = InNetDriverName.IsNone() ? ReturnVal->GetFName() : InNetDriverName;
 				const bool bInitializeWithIris = Engine->WillNetDriverUseIris(Context, NetDriverDefinition, DriverName);
+				const bool bUseParallelNetConnectionTick = Engine->WillNetDriverUseParallelNetConnectionTick(Context, NetDriverDefinition, DriverName);
 
 				if (bInitializeWithIris)
 				{
@@ -14668,7 +15040,7 @@ namespace UE::Private
 
 				ReturnVal->SetNetDriverName(DriverName);
 				ReturnVal->SetNetDriverDefinition(NetDriverDefinition);
-				ReturnVal->PostCreation(bInitializeWithIris);
+				ReturnVal->PostCreation(bInitializeWithIris, bUseParallelNetConnectionTick);
 
 				new(Context.ActiveNetDrivers) FNamedNetDriver(ReturnVal, Definition);
 
@@ -14679,7 +15051,7 @@ namespace UE::Private
 
 		if (ReturnVal == nullptr)
 		{
-			UE_LOG(LogNet, Log, TEXT("CreateNamedNetDriver failed to create driver from definition %s"), *NetDriverDefinition.ToString());
+			UE_LOGF(LogNet, Log, "CreateNamedNetDriver failed to create driver from definition %ls", *NetDriverDefinition.ToString());
 		}
 
 		return ReturnVal;
@@ -14699,11 +15071,11 @@ namespace UE::Private
 
 		if (NetDriver)
 		{
-			UE_LOG(LogNet, Log, TEXT("CreateNamedNetDriver %s already exists as %s"), *NetDriverName.ToString(), *NetDriver->GetName());
+			UE_LOGF(LogNet, Log, "CreateNamedNetDriver %ls already exists as %ls", *NetDriverName.ToString(), *NetDriver->GetName());
 		}
 		else
 		{
-			UE_LOG(LogNet, Log, TEXT("CreateNamedNetDriver failed to create driver %s from definition %s"), *NetDriverName.ToString(), *NetDriverDefinition.ToString());
+			UE_LOGF(LogNet, Log, "CreateNamedNetDriver failed to create driver %ls from definition %ls", *NetDriverName.ToString(), *NetDriverDefinition.ToString());
 		}
 
 		return false;
@@ -14725,7 +15097,7 @@ namespace UE::Private
 					continue;
 				}
 
-				UE_LOG(LogNet, Log, TEXT("DestroyNamedNetDriver: %s "), *NetDriver->GetDescription());
+				UE_LOGF(LogNet, Log, "DestroyNamedNetDriver: %ls ", *NetDriver->GetDescription());
 				
 				Context.ActiveNetDrivers.RemoveAtSwap(Index);
 				Context.GarbageObjectsToVerify.Add(NetDriver);
@@ -14830,7 +15202,7 @@ static inline void CallHandleDisconnectForFailure(UWorld* InWorld, UNetDriver* N
 	else
 	{
 		// Handle disconnect should always have a valid world or net driver to give the call context
-		UE_LOG(LogNet, Error, TEXT("CallHandleDisconnectForFailure called without valid world or netdriver. (NetDriver: %s"), NetDriver ? *NetDriver->GetName() : TEXT("NULL") );
+		UE_LOGF(LogNet, Error, "CallHandleDisconnectForFailure called without valid world or netdriver. (NetDriver: %ls", NetDriver ? *NetDriver->GetName() : TEXT("NULL") );
 	}
 }
 
@@ -14838,11 +15210,11 @@ void UEngine::HandleTravelFailure(UWorld* InWorld, ETravelFailure::Type FailureT
 {
 	if (InWorld == NULL)
 	{
-		UE_LOG(LogNet, Error, TEXT("TravelFailure: %s, Reason for Failure: '%s' with a NULL UWorld"), ETravelFailure::ToString(FailureType), *ErrorString);
+		UE_LOGF(LogNet, Error, "TravelFailure: %ls, Reason for Failure: '%ls' with a NULL UWorld", ETravelFailure::ToString(FailureType), *ErrorString);
 	}
 	else
 	{
-		UE_LOG(LogNet, Log, TEXT("TravelFailure: %s, Reason for Failure: '%s'"), ETravelFailure::ToString(FailureType), *ErrorString);
+		UE_LOGF(LogNet, Log, "TravelFailure: %ls, Reason for Failure: '%ls'", ETravelFailure::ToString(FailureType), *ErrorString);
 
 		// Give the GameInstance a chance to handle the failure.
 		HandleTravelFailure_NotifyGameInstance(InWorld, FailureType);
@@ -14860,7 +15232,7 @@ void UEngine::HandleNetworkFailure(UWorld *World, UNetDriver *NetDriver, ENetwor
 	static double LastTimePrinted = 0.0f;
 	if (FPlatformTime::Seconds() - LastTimePrinted > NetErrorLogInterval)
 	{
-		UE_LOG(LogNet, Log, TEXT("NetworkFailure: %s, Error: '%s'"), ENetworkFailure::ToString(FailureType), *ErrorString);
+		UE_LOGF(LogNet, Log, "NetworkFailure: %ls, Error: '%ls'", ENetworkFailure::ToString(FailureType), *ErrorString);
 		LastTimePrinted = FPlatformTime::Seconds();
 	}
 
@@ -14980,7 +15352,7 @@ void UEngine::SpawnServerActors(UWorld *World)
 		const TCHAR* Ptr = * FullServerActors[i];
 		if( FParse::Token( Ptr, Str, UE_ARRAY_COUNT(Str), 1 ) )
 		{
-			UE_LOG(LogNet, Log, TEXT("Spawning: %s"), Str );
+			UE_LOGF(LogNet, Log, "Spawning: %ls", Str );
 			UClass* HelperClass = StaticLoadClass( AActor::StaticClass(), NULL, Str, NULL, LOAD_None, NULL );
 			AActor* Actor = World->SpawnActor( HelperClass );
 			while( Actor && FParse::Token(Ptr,Str,UE_ARRAY_COUNT(Str),1) )
@@ -15028,7 +15400,7 @@ bool UEngine::HandleOpenCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld *In
 
 			if (bMultiProcess && bClientMode)
 			{
-				UE_LOG(LogNet, Log, TEXT("%s"), TEXT("Opening a map is not allowed in this play mode (client mode + multiprocess)!"));
+				UE_LOGF(LogNet, Log, "%ls", TEXT("Opening a map is not allowed in this play mode (client mode + multiprocess)!"));
 				return true;
 			}
 		}
@@ -15300,7 +15672,7 @@ EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, F
 	const TCHAR* LinkStr = TEXT(".unreal");//!!
 	if( FCString::Strstr(*URL.Map,LinkStr)-*URL.Map==FCString::Strlen(*URL.Map)-FCString::Strlen(LinkStr) )
 	{
-		UE_LOG(LogNet, Log,  TEXT("Link: %s"), *URL.Map );
+		UE_LOGF(LogNet, Log,  "Link: %ls", *URL.Map );
 		FString NewUrlString;
 		if( GConfig->GetString( TEXT("Link")/*!!*/, TEXT("Server"), NewUrlString, *URL.Map ) )
 		{
@@ -15316,7 +15688,7 @@ EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, F
 	}
 
 	// Crack the URL.
-	UE_LOG(LogNet, Log, TEXT("Browse: %s"), *URL.ToString() );
+	UE_LOGF(LogNet, Log, "Browse: %ls", *URL.ToString() );
 
 	// Handle it.
 	if( !URL.Valid )
@@ -15339,7 +15711,7 @@ EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, F
 
 		if (WorldContext.WorldType == EWorldType::GameRPC)
 		{
-			UE_LOG(LogNet, Log, TEXT("RPC connection failed; retrying..."));
+			UE_LOGF(LogNet, Log, "RPC connection failed; retrying...");
 
 			// Clean up all current net-drivers before we create a new one
 			// Need to copy the array as DestroyNamedNetDriver_Local mutates it
@@ -15377,7 +15749,7 @@ EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, F
 		}
 
 		// Browsing after a failure, load default map
-		UE_LOG(LogNet, Log, TEXT("Connection failed; returning to Entry"));
+		UE_LOGF(LogNet, Log, "Connection failed; returning to Entry");
 		
 		const UGameMapsSettings* GameMapsSettings = GetDefault<UGameMapsSettings>();
 		const FURL DefaultURL = FURL(&URL, *(GameMapsSettings->GetGameDefaultMap() + GameMapsSettings->LocalMapOptions), TRAVEL_Partial);
@@ -15434,8 +15806,8 @@ EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, F
 		}
 
 		WorldContext.PendingNetGame = NewObject<UPendingNetGame>();
-		WorldContext.PendingNetGame->Initialize(URL); //-V595
-		WorldContext.PendingNetGame->InitNetDriver(); //-V595
+		WorldContext.PendingNetGame->Initialize(URL);
+		WorldContext.PendingNetGame->InitNetDriver();
 
 		if( !WorldContext.PendingNetGame )
 		{
@@ -15539,7 +15911,7 @@ void UEngine::BrowseToDefaultMap( FWorldContext& Context )
 
 void UEngine::HandleBrowseToDefaultMapFailure(FWorldContext& Context, const FString& TextURL, const FString& Error)
 {
-	UE_LOG(LogNet, Error, TEXT("Failed to load default map (%s). Error: (%s)"), *TextURL, *Error);
+	UE_LOGF(LogNet, Error, "Failed to load default map (%ls). Error: (%ls)", *TextURL, *Error);
 	const FText Message = FText::Format(NSLOCTEXT("Engine", "FailedToLoadDefaultMap", "Error '{0}'. Exiting."), FText::FromString(Error));
 	FMessageDialog::Open(EAppMsgType::Ok, Message);
 
@@ -15562,7 +15934,7 @@ void UEngine::TickWorldTravel(FWorldContext& Context, float DeltaSeconds)
 	// Handle server traveling.
 	if (Context.World() == nullptr)
 	{
-		UE_LOG(LogLoad, Error, TEXT("UEngine::TickWorldTravel has no world after ticking seamless travel handler."));
+		UE_LOGF(LogLoad, Error, "UEngine::TickWorldTravel has no world after ticking seamless travel handler.");
 		BrowseToDefaultMap(Context);
 		BroadcastTravelFailure(Context.World(), ETravelFailure::ServerTravelFailure, TEXT("UEngine::TickWorldTravel has no world after ticking seamless travel handler."));
 		return;
@@ -15573,7 +15945,7 @@ void UEngine::TickWorldTravel(FWorldContext& Context, float DeltaSeconds)
 		Context.World()->NextSwitchCountdown -= DeltaSeconds; //-V595
 		if( Context.World()->NextSwitchCountdown <= 0.f )
 		{
-			UE_LOG(LogEngine, Log,  TEXT("Server switch level: %s"), *Context.World()->NextURL );
+			UE_LOGF(LogEngine, Log,  "Server switch level: %ls", *Context.World()->NextURL );
 			if (Context.World()->GetAuthGameMode() != NULL)
 			{
 				Context.World()->GetAuthGameMode()->StartToLeaveMap();
@@ -15583,7 +15955,7 @@ void UEngine::TickWorldTravel(FWorldContext& Context, float DeltaSeconds)
 			EBrowseReturnVal::Type Ret = Browse( Context, FURL(&Context.LastURL,*NextURL,(ETravelType)Context.World()->NextTravelType), Error ); //-V595
 			if (Ret != EBrowseReturnVal::Success )
 			{
-				UE_LOG(LogLoad, Warning, TEXT("UEngine::TickWorldTravel failed to Handle server travel to URL: %s. Error: %s"), *NextURL, *Error);
+				UE_LOGF(LogLoad, Warning, "UEngine::TickWorldTravel failed to Handle server travel to URL: %ls. Error: %ls", *NextURL, *Error);
 				ensureMsgf(Ret != EBrowseReturnVal::Pending, TEXT("Server travel should never create a pending net game"));
 
 				// Failed to load a new map
@@ -15796,7 +16168,7 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 
 	double	StartTime = FPlatformTime::Seconds();
 
-	UE_LOG(LogLoad, Log,  TEXT("LoadMap: %s"), *URL.ToString() );
+	UE_LOGF(LogLoad, Log,  "LoadMap: %ls", *URL.ToString() );
 	GInitRunaway();
 
 #if !UE_BUILD_SHIPPING
@@ -15931,9 +16303,15 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 	}
 
 	FMoviePlayerProxy::BlockingTick();
-	// trim memory to clear up allocations from the previous level (also flushes rendering)
-	if (GDelayTrimMemoryDuringMapLoadMode == 0)
+	const bool bGcAllowed = FGarbageCollectionPause::Get().OnGc(EGcRequestType::LoadMapTrim);
+	if (!bGcAllowed)
 	{
+		// GC is paused so don't TrimMemory, but signal a full purge at the next GC
+		ForceGarbageCollection(true);
+	}
+	else if (GDelayTrimMemoryDuringMapLoadMode == 0)
+	{
+		// trim memory to clear up allocations from the previous level (also flushes rendering)
 		TrimMemory();
 	}
 
@@ -15949,8 +16327,8 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 		appDumpTextureMemoryStats(TEXT(""));
 	}
 
-	// if we aren't trimming memory above, then the world won't be fully cleaned up at this point, so don't bother checking
-	if (GDelayTrimMemoryDuringMapLoadMode == 0)
+	// if we aren't trimming memory above or GC is paused, then the world won't be fully cleaned up at this point, so don't bother checking
+	if (GDelayTrimMemoryDuringMapLoadMode == 0 && bGcAllowed)
 	{
 		// Dump info
 		CheckAndHandleStaleWorldObjectReferences(&WorldContext);
@@ -16101,7 +16479,7 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 			// PIE worlds should use the same feature level as the editor
 			if (WorldContext.PIEWorldFeatureLevel != ERHIFeatureLevel::Num && NewWorld->GetFeatureLevel() != WorldContext.PIEWorldFeatureLevel)
 			{
-				NewWorld->ChangeFeatureLevel(WorldContext.PIEWorldFeatureLevel);
+				NewWorld->ShaderPlatformChanged(GShaderPlatformForFeatureLevel[WorldContext.PIEWorldFeatureLevel]);
 			}
 #endif
 		}
@@ -16153,6 +16531,10 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 		}
 	}
 
+#if WITH_STATE_STREAM
+	FStateStreamLaneScope LaneScope(NewWorld->GetStateStreamManager(), NewWorld->GetLaneId());
+#endif
+
 	// Handle pending level.
 	if( Pending )
 	{
@@ -16174,7 +16556,7 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 		}
 		else
 		{
-			UE_LOG(LogInit, Warning, TEXT("Unable to get world settings. Can't initialize default base soundmix."));
+			UE_LOGF(LogInit, Warning, "Unable to get world settings. Can't initialize default base soundmix.");
 		}
 	}
 
@@ -16183,7 +16565,7 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 	{
 		if (!WorldContext.World()->Listen(URL))
 		{
-			UE_LOG(LogNet, Error, TEXT("LoadMap: failed to Listen(%s)"), *URL.ToString());
+			UE_LOGF(LogNet, Error, "LoadMap: failed to Listen(%ls)", *URL.ToString());
 		}
 	}
 
@@ -16264,7 +16646,7 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 			FString Error2;
 			if(!(*It)->SpawnPlayActor(URL.ToString(1),Error2,WorldContext.World()))
 			{
-				UE_LOG(LogEngine, Fatal, TEXT("Couldn't spawn player: %s"), *Error2);
+				UE_LOGF(LogEngine, Fatal, "Couldn't spawn player: %ls", *Error2);
 			}
 		}
 	}
@@ -16310,12 +16692,12 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 
 	double StopTime = FPlatformTime::Seconds();
 
-	UE_LOG(LogLoad, Log, TEXT("Took %f seconds to LoadMap(%s)"), StopTime - StartTime, *URL.Map);
+	UE_LOGF(LogLoad, Log, "Took %f seconds to LoadMap(%ls)", StopTime - StartTime, *URL.Map);
 	FLoadTimeTracker::Get().DumpRawLoadTimes();
 	WorldContext.OwningGameInstance->LoadComplete(StopTime - StartTime, *URL.Map);
 
 	// perform the delayed TrimMemory if desired
-	if (GDelayTrimMemoryDuringMapLoadMode != 0)
+	if (GDelayTrimMemoryDuringMapLoadMode != 0 && bGcAllowed)
 	{
 		TrimMemory();
 
@@ -16338,6 +16720,10 @@ void UEngine::TrimMemory()
 		if (GEngine != nullptr)
 		{
 			GEngine->bGCPerformingFullPurge = true;
+			
+			// Reset this to avoid a redundant full purge if there's one pending
+			GEngine->bFullPurgeTriggered = false;
+			GEngine->TimeSinceLastPendingKillPurge = 0.0f;
 		}
 
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
@@ -16352,14 +16738,13 @@ void UEngine::TrimMemory()
 	// so that any pending frees that depend on the GPU will be processed.  Otherwise a whole map's worth of GPU memory
 	// may be unavailable to load the next one.
 	ENQUEUE_RENDER_COMMAND(FlushCommand)(
-		[](FRHICommandList& RHICmdList)
+		[](FRHICommandListImmediate& RHICmdList)
 		{
-			GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 #if !WITH_EDITOR
 			GetRendererModule().ReleaseVirtualTexturePendingResources();
-#endif			
-			RHIFlushResources();
-			GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+#endif	
+			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 		});
 	FlushRenderingCommands();
 
@@ -16377,7 +16762,7 @@ void UEngine::BlockTillLevelStreamingCompleted(UWorld* InWorld)
 
 void UEngine::CleanupPackagesToFullyLoad(FWorldContext &Context, EFullyLoadPackageType FullyLoadType, const FString& Tag)
 {
-	//UE_LOG(LogEngine, Log, TEXT("------------------ CleanupPackagesToFullyLoad: %i, %s"),(int32)FullyLoadType, *Tag);
+	//UE_LOGF(LogEngine, Log, "------------------ CleanupPackagesToFullyLoad: %i, %ls",(int32)FullyLoadType, *Tag);
 	for (int32 MapIndex = 0; MapIndex < Context.PackagesToFullyLoad.Num(); MapIndex++)
 	{
 		FFullyLoadedPackagesInfo& PackagesInfo = Context.PackagesToFullyLoad[MapIndex];
@@ -16387,7 +16772,7 @@ void UEngine::CleanupPackagesToFullyLoad(FWorldContext &Context, EFullyLoadPacka
 			// mark all objects from this map as unneeded
 			for (int32 ObjectIndex = 0; ObjectIndex < PackagesInfo.LoadedObjects.Num(); ObjectIndex++)
 			{
-				//				UE_LOG(LogEngine, Log, TEXT("Removing %s from root"), *PackagesInfo.LoadedObjects(ObjectIndex)->GetFullName());
+				//				UE_LOGF(LogEngine, Log, "Removing %ls from root", *PackagesInfo.LoadedObjects(ObjectIndex)->GetFullName());
 				PackagesInfo.LoadedObjects[ObjectIndex]->RemoveFromRoot();	
 			}
 			// empty the array of pointers to the objects
@@ -16478,7 +16863,7 @@ void UEngine::MovePendingLevel(FWorldContext &Context)
 void UEngine::LoadPackagesFully(UWorld * InWorld, EFullyLoadPackageType FullyLoadType, const FString& Tag)
 {
 	FWorldContext &Context = GetWorldContextFromWorldChecked(InWorld);
-	//UE_LOG(LogEngine, Log, TEXT("------------------ LoadPackagesFully: %i, %s"),(int32)FullyLoadType, *Tag);
+	//UE_LOGF(LogEngine, Log, "------------------ LoadPackagesFully: %i, %ls",(int32)FullyLoadType, *Tag);
 
 	// look for all entries for the given map
 	for (int32 MapIndex = ((Tag == TEXT("___TAILONLY___")) ? Context.PackagesToFullyLoad.Num() - 1 : 0); MapIndex < Context.PackagesToFullyLoad.Num(); MapIndex++)
@@ -16487,7 +16872,7 @@ void UEngine::LoadPackagesFully(UWorld * InWorld, EFullyLoadPackageType FullyLoa
 		/*
 		for (int32 PackageIndex = 0; PackageIndex < PackagesInfo.PackagesToLoad.Num(); PackageIndex++)
 		{
-		UE_LOG(LogEngine, Log, TEXT("--------------------- Considering: %i, %s, %s"),(int32)PackagesInfo.FullyLoadType, *PackagesInfo.Tag, *PackagesInfo.PackagesToLoad(PackageIndex).ToString());
+		UE_LOGF(LogEngine, Log, "--------------------- Considering: %i, %ls, %ls",(int32)PackagesInfo.FullyLoadType, *PackagesInfo.Tag, *PackagesInfo.PackagesToLoad(PackageIndex).ToString());
 		}
 		*/
 
@@ -16497,7 +16882,7 @@ void UEngine::LoadPackagesFully(UWorld * InWorld, EFullyLoadPackageType FullyLoa
 			// go over all packages that need loading
 			for (int32 PackageIndex = 0; PackageIndex < PackagesInfo.PackagesToLoad.Num(); PackageIndex++)
 			{
-				//UE_LOG(LogEngine, Log, TEXT("------------------------ looking for %s"),*PackagesInfo.PackagesToLoad(PackageIndex).ToString());
+				//UE_LOGF(LogEngine, Log, "------------------------ looking for %ls",*PackagesInfo.PackagesToLoad(PackageIndex).ToString());
 
 				// look for the package in the package cache
 				FString SFPackageName = PackagesInfo.PackagesToLoad[PackageIndex].ToString() + STANDALONE_SEEKFREE_SUFFIX;
@@ -16515,7 +16900,7 @@ void UEngine::LoadPackagesFully(UWorld * InWorld, EFullyLoadPackageType FullyLoa
 				{
 					// load the package
 					// @todo: This would be nice to be async probably, but how would we add it to the root? (LOAD_AddPackageToRoot?)
-					//UE_LOG(LogEngine, Log, TEXT("------------------ Fully loading %s"), *PackagePath);
+					//UE_LOGF(LogEngine, Log, "------------------ Fully loading %ls", *PackagePath);
 					UPackage* Package = LoadPackage(NULL, *PackagePath, 0);
 
 					// add package to root so we can find it
@@ -16529,7 +16914,7 @@ void UEngine::LoadPackagesFully(UWorld * InWorld, EFullyLoadPackageType FullyLoa
 					{
 						if (It->IsIn(Package))
 						{
-							//							UE_LOG(LogEngine, Log, TEXT("Adding %s to root"), *It->GetFullName());
+							//							UE_LOGF(LogEngine, Log, "Adding %ls to root", *It->GetFullName());
 							It->AddToRoot();
 
 							// remember the object for unloading later
@@ -16539,17 +16924,17 @@ void UEngine::LoadPackagesFully(UWorld * InWorld, EFullyLoadPackageType FullyLoa
 				}
 				else
 				{
-					UE_LOG(LogEngine, Log, TEXT("Failed to find Package %s to FullyLoad [FullyLoadType = %d, Tag = %s]"), *PackagesInfo.PackagesToLoad[PackageIndex].ToString(), (int32)FullyLoadType, *Tag);
+					UE_LOGF(LogEngine, Log, "Failed to find Package %ls to FullyLoad [FullyLoadType = %d, Tag = %ls]", *PackagesInfo.PackagesToLoad[PackageIndex].ToString(), (int32)FullyLoadType, *Tag);
 				}
 			}
 		}
 		/*
 		else
 		{
-		UE_LOG(LogEngine, Log, TEXT("DIDN't MATCH!!!"));
+		UE_LOGF(LogEngine, Log, "DIDN't MATCH!!!");
 		for (int32 PackageIndex = 0; PackageIndex < PackagesInfo.PackagesToLoad.Num(); PackageIndex++)
 		{
-		UE_LOG(LogEngine, Log, TEXT("DIDN't MATCH!!! %i, \"%s\"(\"%s\"), %s"),(int32)PackagesInfo.FullyLoadType, *PackagesInfo.Tag, *Tag, *PackagesInfo.PackagesToLoad(PackageIndex).ToString());
+		UE_LOGF(LogEngine, Log, "DIDN't MATCH!!! %i, \"%ls\"(\"%ls\"), %ls",(int32)PackagesInfo.FullyLoadType, *PackagesInfo.Tag, *Tag, *PackagesInfo.PackagesToLoad(PackageIndex).ToString());
 		}
 		}
 		*/
@@ -16600,7 +16985,7 @@ FWorldContext& HandleInvalidWorldContext()
 {
 	if (!IsRunningCommandlet())
 	{
-		UE_LOG(LogLoad, Error, TEXT("WorldContext requested with invalid context object.") );
+		UE_LOGF(LogLoad, Error, "WorldContext requested with invalid context object." );
 		check(false);
 	}
 
@@ -16638,7 +17023,7 @@ FWorldContext& UEngine::GetWorldContextFromHandleChecked(const FName WorldContex
 		return *WorldContext;
 	}
 
-	UE_LOG(LogLoad, Warning, TEXT("WorldContext requested with invalid context handle %s"), *WorldContextHandle.ToString());
+	UE_LOGF(LogLoad, Warning, "WorldContext requested with invalid context handle %ls", *WorldContextHandle.ToString());
 	return HandleInvalidWorldContext();
 }
 
@@ -16649,7 +17034,7 @@ const FWorldContext& UEngine::GetWorldContextFromHandleChecked(const FName World
 		return *WorldContext;
 	}
 
-	UE_LOG(LogLoad, Warning, TEXT("WorldContext requested with invalid context handle %s"), *WorldContextHandle.ToString());
+	UE_LOGF(LogLoad, Warning, "WorldContext requested with invalid context handle %ls", *WorldContextHandle.ToString());
 	return HandleInvalidWorldContext();
 }
 
@@ -16905,7 +17290,7 @@ UWorld* UEngine::GetCurrentPlayWorld(UWorld* PossiblePlayWorld) const
 				else
 				{
 					// If you see this warning, game code is traversing PIE world boundaries in an unsafe way. That should be fixed or GPlayInEditorID needs to be set properly
-					UE_LOG(LogEngine, Warning, TEXT("GetCurrentPlayWorld failed with ambiguous PIE world! GPlayInEditorID %d does not match %s"), UE::GetPlayInEditorID(), *PossiblePlayWorld->GetPathName());
+					UE_LOGF(LogEngine, Warning, "GetCurrentPlayWorld failed with ambiguous PIE world! GPlayInEditorID %d does not match %ls", UE::GetPlayInEditorID(), *PossiblePlayWorld->GetPathName());
 				}
 			}
 #endif
@@ -17022,8 +17407,8 @@ void UEngine::CheckAndHandleStaleWorldObjectReferences(FWorldContext* WorldConte
 
 	if (LeakedObjects.Num())
 	{
-		UE_LOG(LogLoad, Error, TEXT("Some previously active worlds or related objects were not cleaned up by garbage collection!"));
-		UE_LOG(LogLoad, Error, TEXT("Once a world has become active, it cannot be reused and must be destroyed and reloaded."));
+		UE_LOGF(LogLoad, Error, "Some previously active worlds or related objects were not cleaned up by garbage collection!");
+		UE_LOGF(LogLoad, Error, "Once a world has become active, it cannot be reused and must be destroyed and reloaded.");
 
 		if (GVerifyLoadMapWorldCleanup_Severity != 0)
 		{
@@ -17074,13 +17459,13 @@ void UEngine::CheckAndHandleStaleWorldObjectReferences(FWorldContext* WorldConte
 				}
 			}
 
-			UE_LOG(LogLoad, Error, TEXT("Dumping reference chains:"));
+			UE_LOGF(LogLoad, Error, "Dumping reference chains:");
 			FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(LeakedObjects, Options);
 		}
 
 		if (!UObjectBaseUtility::IsGarbageEliminationEnabled())
 		{
-			UE_LOG(LogLoad, Warning, TEXT("Renaming leaked objects in case they need to be reloaded."));
+			UE_LOGF(LogLoad, Warning, "Renaming leaked objects in case they need to be reloaded.");
 			for (UPackage* Pkg : LeakedPackages)
 			{
 				FCoreUObjectInternalDelegates::GetOnLeakedPackageRenameDelegate().Broadcast(Pkg);
@@ -17089,50 +17474,10 @@ void UEngine::CheckAndHandleStaleWorldObjectReferences(FWorldContext* WorldConte
 				Builder << TEXT("/Leaked");
 				Builder << BaseName;
 				FName NewName = MakeUniqueObjectName(nullptr, Pkg->GetClass(), FName(*Builder));
-				Pkg->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_DoNotDirty);
+				Pkg->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 			}
 		}
 	}
-}
-
-void UEngine::FindAndPrintStaleReferencesToObject(UObject* ObjectToFindReferencesTo, ELogVerbosity::Type Verbosity)
-{
-	EPrintStaleReferencesOptions Options = EPrintStaleReferencesOptions::None;
-	switch (Verbosity)
-	{
-	case ELogVerbosity::NoLogging:
-		Options = EPrintStaleReferencesOptions::None;
-		break;
-	case ELogVerbosity::Log:
-		Options = EPrintStaleReferencesOptions::Log;
-		break;
-	case ELogVerbosity::Display:
-		Options = EPrintStaleReferencesOptions::Display;
-		break;
-	case ELogVerbosity::Warning:
-		Options = EPrintStaleReferencesOptions::Warning;
-		break;
-	case ELogVerbosity::Error:
-		Options = EPrintStaleReferencesOptions::Error;
-		break;
-	case ELogVerbosity::Fatal:
-		Options = EPrintStaleReferencesOptions::Fatal;
-		break;
-	default:
-		checkf(false, TEXT("Unsupported Verbosity: %d"), Verbosity);
-		break;
-	}
-	FReferenceChainSearch::FindAndPrintStaleReferencesToObject(ObjectToFindReferencesTo, Options);
-}
-
-FString UEngine::FindAndPrintStaleReferencesToObject(UObject* ObjectToFindReferencesTo, EPrintStaleReferencesOptions Options)
-{
-	return FReferenceChainSearch::FindAndPrintStaleReferencesToObject(ObjectToFindReferencesTo, Options);
-}
-
-TArray<FString> UEngine::FindAndPrintStaleReferencesToObjects(TConstArrayView<UObject*> ObjectsToFindReferencesTo, EPrintStaleReferencesOptions Options)
-{
-	return FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(ObjectsToFindReferencesTo, Options);
 }
 
 /*-----------------------------------------------------------------------------
@@ -17171,9 +17516,9 @@ static void AsyncMapChangeLevelLoadCompletionCallback(const FName& PackageName, 
 		{
 			// NULL levels can happen if existing package but not level is specified as a level name.
 			Context.PendingMapChangeFailureDescription = FString::Printf(TEXT("Couldn't find level in package %s"), *LevelPackage->GetName());
-			UE_LOG(LogEngine, Error, TEXT( "ERROR ERROR %s was not found in the PackageCache It must exist or the Level Loading Action will FAIL!!!! " ), *LevelPackage->GetName() );
-			UE_LOG(LogEngine, Warning, TEXT("%s"), *Context.PendingMapChangeFailureDescription );
-			UE_LOG(LogEngine, Error, TEXT( "ERROR ERROR %s was not found in the PackageCache It must exist or the Level Loading Action will FAIL!!!! " ), *LevelPackage->GetName() );
+			UE_LOGF(LogEngine, Error, "ERROR ERROR %ls was not found in the PackageCache It must exist or the Level Loading Action will FAIL!!!! ", *LevelPackage->GetName() );
+			UE_LOGF(LogEngine, Warning, "%ls", *Context.PendingMapChangeFailureDescription );
+			UE_LOGF(LogEngine, Error, "ERROR ERROR %ls was not found in the PackageCache It must exist or the Level Loading Action will FAIL!!!! ", *LevelPackage->GetName() );
 		}
 
 		// Add loaded level to array to prevent it from being garbage collected.
@@ -17183,7 +17528,7 @@ static void AsyncMapChangeLevelLoadCompletionCallback(const FName& PackageName, 
 	{
 		// Add NULL entry so we don't end up waiting forever on a level that is never going to be loaded.
 		Context.LoadedLevelsForPendingMapChange.Add( nullptr );
-		UE_LOG(LogEngine, Warning, TEXT("NULL LevelPackage as argument to AsyncMapChangeLevelCompletionCallback") );
+		UE_LOGF(LogEngine, Warning, "NULL LevelPackage as argument to AsyncMapChangeLevelCompletionCallback" );
 	}
 
 	STAT_ADD_CUSTOMMESSAGE_NAME( STAT_NamedMarker, *(FString( TEXT( "PrepareMapChangeComplete - " ) + PackageName.ToString() )) );
@@ -17211,7 +17556,7 @@ bool UEngine::PrepareMapChange(FWorldContext &Context, const TArray<FName>& Leve
 				Context.LevelsToLoadForPendingMapChange.Empty();
 				Context.PendingMapChangeFailureDescription = FString::Printf(TEXT("Couldn't find package for level '%s'"), *LevelName.ToString());
 				// write it out immediately so make sure it's in the log even without a CommitMapChange happening
-				UE_LOG(LogEngine, Warning, TEXT("PREPAREMAPCHANGE: %s"), *Context.PendingMapChangeFailureDescription);
+				UE_LOGF(LogEngine, Warning, "PREPAREMAPCHANGE: %ls", *Context.PendingMapChangeFailureDescription);
 
 				// tell user on screen!
 				extern bool GIsPrepareMapChangeBroken;
@@ -17282,12 +17627,12 @@ void UEngine::ConditionalCommitMapChange(FWorldContext &Context)
 		// Perform map change.
 		if (!CommitMapChange(Context.World()))
 		{
-			UE_LOG(LogEngine, Warning, TEXT("Committing map change via %s was not successful: %s"), *GetFullName(), *GetMapChangeFailureDescription(Context));
+			UE_LOGF(LogEngine, Warning, "Committing map change via %ls was not successful: %ls", *GetFullName(), *GetMapChangeFailureDescription(Context));
 		}
 		// No pending map change - called commit without prepare.
 		else
 		{
-			UE_LOG(LogEngine, Log, TEXT("Committed map change via %s"), *GetFullName());
+			UE_LOGF(LogEngine, Log, "Committed map change via %ls", *GetFullName());
 		}
 
 		// We just commited, so reset the flag.
@@ -17435,7 +17780,7 @@ bool UEngine::CommitMapChange( FWorldContext &Context )
 		for (int32 Index = FakeWorld->GetStreamingLevels().Num() - 1; Index >= 0; --Index)
 		{
 			ULevelStreaming* const FakeWorldStreamingLevel = FakeWorld->GetStreamingLevels()[Index];
-			FakeWorldStreamingLevel->Rename(nullptr, Context.World(), REN_DontCreateRedirectors);
+			FakeWorldStreamingLevel->Rename(nullptr, Context.World(), REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 			FakeWorld->RemoveStreamingLevelAt(Index);
 			StreamingLevelsToMove[Index] = FakeWorldStreamingLevel;
 		}
@@ -17528,7 +17873,7 @@ bool UEngine::CommitMapChange( FWorldContext &Context )
 				}
 				else
 				{
-					UE_LOG(LogStreaming, Log, TEXT("Unable to find streaming object %s"), *PendingUpdate.PackageName.ToString());
+					UE_LOGF(LogStreaming, Log, "Unable to find streaming object %ls", *PendingUpdate.PackageName.ToString());
 				}
 			}
 
@@ -17662,20 +18007,40 @@ private:
 	int32 TaggedDataScope;
 };
 
+struct FObjectCellWriter : public FObjectWriter
+{
+	Verse::FDuplicationContext& DuplicatedCells;
+
+	FObjectCellWriter(TArray<uint8>& InBytes, Verse::FDuplicationContext& InDuplicatedCells)
+		: FObjectWriter(InBytes)
+		, DuplicatedCells(InDuplicatedCells)
+	{
+	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual FArchive& operator<<(Verse::VCell*& Cell) override
+	{
+		DuplicatedCells.WriteCellReference(Cell);
+		FObjectWriter::operator<<(Cell);
+		return *this;
+	}
+#endif
+};
+
 #if WITH_EDITOR
-static FName BlueprintCompilerGeneratedDefaultsName(TEXT("BlueprintCompilerGeneratedDefaults"));
+static FName BlueprintCompilerGeneratedDefaultsName("BlueprintCompilerGeneratedDefaults");
 #endif
 
 /* Serializes and stores property data from a specified 'source' object. Only stores data compatible with a target destination object. */
-struct FCPFUOWriter : public FObjectWriter, public FCPFUOArchive
+struct FCPFUOWriter : public FObjectCellWriter, public FCPFUOArchive
 {
 public:
 	/* Contains the source object's serialized data */
 	TArray<uint8> SavedPropertyData;
 
 public:
-	FCPFUOWriter(UObject* SrcObject, UObject* DstObject, const UEngine::FCopyPropertiesForUnrelatedObjectsParams& Params)
-		: FObjectWriter(SavedPropertyData)
+	FCPFUOWriter(UObject* SrcObject, UObject* DstObject, const UEngine::FCopyPropertiesForUnrelatedObjectsParams& Params, Verse::FDuplicationContext& InDuplicatedCells)
+		: FObjectCellWriter(SavedPropertyData, InDuplicatedCells) // -V1050
 		// if the two objects don't share a common native base class, then they may have different
 		// serialization methods, which is dangerous (the data is not guaranteed to be homogeneous)
 		// in that case, we have to stick with tagged properties only
@@ -17756,10 +18121,11 @@ private:
 struct FObjectReaderWithReplacement : public FObjectReader
 {
 public:
-	FObjectReaderWithReplacement(UObject* Obj, const TArray<uint8>& InBytes, bool bIgnoreClassRef = false, bool bIgnoreArchetypeRef = false, const TMap<UObject*, UObject*>* InReferenceReplacementMap = nullptr, const TMap<UClass*, UClass*>* InClassReferenceReplacementMap = nullptr)
+	FObjectReaderWithReplacement(UObject* Obj, const TArray<uint8>& InBytes, Verse::FDuplicationContext& InDuplicatedCells, bool bIgnoreClassRef = false, bool bIgnoreArchetypeRef = false, const TMap<UObject*, UObject*>* InReferenceReplacementMap = nullptr, const TMap<UClass*, UClass*>* InClassReferenceReplacementMap = nullptr)
 		: FObjectReader(InBytes)
 		, ReferenceReplacementMap(InReferenceReplacementMap)
 		, ClassReferenceReplacementMap(InClassReferenceReplacementMap)
+		, DuplicatedCells(InDuplicatedCells)
 	{
 		ArIgnoreClassRef = bIgnoreClassRef;
 		ArIgnoreArchetypeRef = bIgnoreArchetypeRef;
@@ -17775,15 +18141,17 @@ public:
 		Obj->Serialize(*this);
 	}
 
-	FObjectReaderWithReplacement(const TArray<uint8>& InBytes, const TMap<UObject*, UObject*>* InReferenceReplacementMap = nullptr, const TMap<UClass*, UClass*>* InClassReferenceReplacementMap = nullptr)
+	FObjectReaderWithReplacement(const TArray<uint8>& InBytes, Verse::FDuplicationContext& InDuplicatedCells, const TMap<UObject*, UObject*>* InReferenceReplacementMap = nullptr, const TMap<UClass*, UClass*>* InClassReferenceReplacementMap = nullptr)
 		: FObjectReader(InBytes)
 		, ReferenceReplacementMap(InReferenceReplacementMap)
 		, ClassReferenceReplacementMap(InClassReferenceReplacementMap)
+		, DuplicatedCells(InDuplicatedCells)
 	{
 	}
 
 	const TMap<UObject*, UObject*>* ReferenceReplacementMap = nullptr;
 	const TMap<UClass*, UClass*>* ClassReferenceReplacementMap = nullptr;
+	Verse::FDuplicationContext& DuplicatedCells;
 
 	template <typename VALUE_TYPE>
 	FORCEINLINE void ReplaceObjectReference(UObject* Object, VALUE_TYPE& Value) const
@@ -17849,6 +18217,15 @@ public:
 		ReplaceObjectReference(Value, Value);
 		return *this;
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	FArchive& operator<<(Verse::VCell*& Value) override
+	{
+		FObjectReader::operator<<(Value);
+		Value = DuplicatedCells.ReadCellReference(Value);
+		return *this;
+	}
+#endif
 };
 
 /* Responsible for applying the saved property data from a FCPFUOWriter to a specified object */
@@ -17857,9 +18234,9 @@ struct FCPFUOReader : public FObjectReaderWithReplacement, public FCPFUOArchive
 public:
 	FCPFUOReader(
 		FCPFUOWriter& DataSrc, UObject* DstObject, const UEngine::FCopyPropertiesForUnrelatedObjectsParams& Params,
-		const TMap<UObject*, UObject*>* InReferenceReplacementMap = nullptr, const TMap<UClass*, UClass*>* InClassReferenceReplacementMap = nullptr
+		Verse::FDuplicationContext& InDuplicatedCells, const TMap<UObject*, UObject*>* InReferenceReplacementMap = nullptr, const TMap<UClass*, UClass*>* InClassReferenceReplacementMap = nullptr
 		)
-		: FObjectReaderWithReplacement(DataSrc.SavedPropertyData, InReferenceReplacementMap, InClassReferenceReplacementMap)
+		: FObjectReaderWithReplacement(DataSrc.SavedPropertyData, InDuplicatedCells, InReferenceReplacementMap, InClassReferenceReplacementMap)
 		, FCPFUOArchive(DataSrc)
 	{
 		ArIgnoreArchetypeRef = true;
@@ -18054,7 +18431,6 @@ UEngine::FCopyPropertiesForUnrelatedObjectsParams::FCopyPropertiesForUnrelatedOb
 	, bSkipCompilerGeneratedDefaults(false)
 	, bNotifyObjectReplacement(false)
 	, bClearReferences(true)
-	, bDontClearReferenceIfNewerClassExists(false)
 	, bReplaceInternalReferenceUponRead(false)
 	, SourceObjectArchetype(nullptr)
 	, OptionalReplacementMappings(nullptr)
@@ -18106,6 +18482,110 @@ private:
 	const TMap<UObject*, UObject*>& AggressiveReplacements;
 };
 
+#if WITH_EDITOR
+// When IDOs are enabled, if the old class has subobjects that the new class doesn't, we need new versions of those subobjects to exist so that we can round trip that data.
+// this helper function is responsible for constructing those objects so the loose ido object references can point to them and they maintain their data
+static void CreateLooseSubobjectsForCPFUO(const UObject* OldObject, UObject* NewObject, TArray<UObject*>& InOutSubobjectArray,
+	const TMap<FString, int32>& OldInstanceMap, const TIndirectArray<FInstancedObjectRecord>& SavedInstances, const UEngine::FCopyPropertiesForUnrelatedObjectsParams& Params)
+{
+	TArray<UObject*> UnsortedNewInstances = MoveTemp(InOutSubobjectArray);
+
+	TArray<int32> OldToNewIndex;
+	OldToNewIndex.Init(INDEX_NONE, SavedInstances.Num());
+	for (int32 NewInstanceIndex = 0; NewInstanceIndex < UnsortedNewInstances.Num(); ++NewInstanceIndex)
+	{
+		UObject* NewInstance = UnsortedNewInstances[NewInstanceIndex];
+		if (const int32* pOldInstanceIndex = OldInstanceMap.Find(NewInstance->GetPathName(NewObject)))
+		{
+			OldToNewIndex[*pOldInstanceIndex] = NewInstanceIndex;
+		}
+		else
+		{
+			// this instance is in the new instance but wasn't in the old instance map. This isn't terribly unexpected so just keep it in the array
+			InOutSubobjectArray.Add(NewInstance);
+		}
+	}
+
+	for (int32 OldInstanceIndex = 0; OldInstanceIndex < SavedInstances.Num(); ++OldInstanceIndex)
+	{
+		if (OldToNewIndex[OldInstanceIndex] != INDEX_NONE)
+		{
+			InOutSubobjectArray.Add(UnsortedNewInstances[OldToNewIndex[OldInstanceIndex]]);
+			continue;
+		}
+		// found a subobject that existed in the old graph and isn't in the new one. We'll create it so we don't loose that data
+		const FInstancedObjectRecord& Record = SavedInstances[OldInstanceIndex];
+
+		// determine the outer of this new object
+		UObject* DestinationOuter = nullptr;
+		// attempt to find outer via local data
+		if (const int32* pOldOuterIndex = OldInstanceMap.Find(Record.OldInstance->GetOuter()->GetPathName(OldObject)))
+		{
+			const int32 NewOuterIndex = OldToNewIndex[*pOldOuterIndex];
+			if (UnsortedNewInstances.IsValidIndex(NewOuterIndex))
+			{
+				DestinationOuter = UnsortedNewInstances[NewOuterIndex];
+			}
+		}
+		// fallback to provided CPFUO replacement map
+		if (Params.OptionalReplacementMappings && DestinationOuter == nullptr)
+		{
+			if (UObject* const* FoundOuter = Params.OptionalReplacementMappings->Find(Record.OldInstance->GetOuter()))
+			{
+				DestinationOuter = *FoundOuter;
+			}
+		}
+		// fallback to topmost new object
+		if (DestinationOuter == nullptr)
+		{
+			DestinationOuter = NewObject;
+		}
+
+		// determine the class of this new object
+		UClass* OldClass = Record.OldInstance->GetClass();
+		UClass* NewClass = OldClass;
+		if (Params.OptionalOldToNewClassMappings)
+		{
+			if (UClass* const* FoundClass = Params.OptionalOldToNewClassMappings->Find(NewClass))
+			{
+				NewClass = *FoundClass;
+			}
+		}
+		if (NewClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+		{
+			// The old subobject class is a compiler artifact, with no reinstanced counterpart. Its source may have been renamed (or deleted) and thus it could not be recompiled.
+			// In this case, if property bag features are enabled, we attempt to redirect to a placeholder type so we can serialize to a property bag in order to preserve its data.
+			if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectFeatureEnabled(UE::FPropertyBagRepository::EPlaceholderObjectFeature::ReplaceMissingReinstancedTypes))
+			{
+				FTopLevelAssetPath OldSubObjectClassPath = NewClass->GetReinstancedClassPathName();
+				if (OldSubObjectClassPath.IsValid())
+				{
+					if (UPackage* OldSubObjectClassPackage = FindPackage(nullptr, *OldSubObjectClassPath.GetPackageName().ToString()))
+					{
+						NewClass = UE::FPropertyBagRepository::CreatePropertyBagPlaceholderClass(OldSubObjectClassPackage, NewClass->GetClass(), OldSubObjectClassPath.GetAssetName(), NewClass->GetFlags() & ~RF_Transient);
+					}
+				}
+			}
+		}
+
+		FName NewName = Record.OldInstance->GetFName();
+		EObjectFlags ObjectFlags = Record.OldInstance->GetFlags() & RF_Reinst;
+
+		// Making sure the template we are about to use had all its references patched up
+		UObject* Template = NewClass->GetDefaultObject();
+		if (Params.OptionalReplacementMappings)
+		{
+			FArchiveReplaceObjectRef<UObject> ReplaceInCDOAr(Template, *Params.OptionalReplacementMappings);
+		}
+
+		UObject* NewInstance = ::NewObject<UObject>(DestinationOuter, NewClass, NewName, ObjectFlags, Template);
+		InOutSubobjectArray.Add(NewInstance);
+		OldToNewIndex[OldInstanceIndex] = UnsortedNewInstances.Num();
+		UnsortedNewInstances.Add(NewInstance);
+	}
+}
+#endif
+
 void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* NewObject, FCopyPropertiesForUnrelatedObjectsParams Params)
 {
 	// UObject::CollectDefaultSubobjects will not return all DSOs for the CDO (only returns inherited subobjects). It also
@@ -18133,8 +18613,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 				return !SubObject->IsDefaultSubobject() && !SubObject->HasAnyFlags(RF_DefaultSubObject);
 			};
 			
-		const bool bIncludedNestedObjects = !Params.bOnlyHandleDirectSubObjects;
-		GetObjectsWithOuter(Object, OutSubobjectArray, bIncludedNestedObjects);
+		GetObjectsWithOuter(Object, OutSubobjectArray, Params.bOnlyHandleDirectSubObjects ? EGetObjectsFlags::None : EGetObjectsFlags::IncludeNestedObjects);
 
 		// Remove contained objects that are not subobjects.
 		for ( int32 ComponentIndex = 0; ComponentIndex < OutSubobjectArray.Num(); ComponentIndex++ )
@@ -18147,7 +18626,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 			else if(Params.bOnlyHandleDirectSubObjects)
 			{
 				// If it is a default sub object, get its default
-				GetObjectsWithOuter(PotentialComponent, OutSubobjectArray, false);
+				GetObjectsWithOuter(PotentialComponent, OutSubobjectArray, EGetObjectsFlags::None);
 			}
 		}
 	};
@@ -18188,11 +18667,16 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 		}
 	}
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+#endif
+
 	// Serialize out the modified properties on the old default object
 	TIndirectArray<FInstancedObjectRecord> SavedInstances;
 	TMap<FString, int32> OldInstanceMap;
+	Verse::FDuplicationContext DuplicatedCells;
 	// Save the modified properties of the old CDO
-	FCPFUOWriter Writer(OldObject, NewObject, Params);
+	FCPFUOWriter Writer(OldObject, NewObject, Params, DuplicatedCells);
 
 	{
 		// Find all instanced objects of the old CDO, and save off their modified properties to be later applied to the newly instanced objects of the new CDO
@@ -18206,7 +18690,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 			pRecord->OldInstance = OldInstance;
 			OldInstanceMap.Add(OldInstance->GetPathName(OldObject), SavedInstances.Num() - 1);
 
-			FObjectWriter SubObjWriter(pRecord->SavedProperties);
+			FObjectCellWriter SubObjWriter(pRecord->SavedProperties, DuplicatedCells);
 
 			SubObjWriter.ArIgnoreArchetypeRef = true;
 			SubObjWriter.ArIgnoreClassRef = true;
@@ -18228,6 +18712,21 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 			OldInstance->Serialize(SubObjWriter);
 		}
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// Serialize and recreate VCells referenced by the old CDO and its components.
+	//
+	// TODO: Consider sharing DuplicatedCells across multiple calls to CPFUO (e.g. in the BP reinstancer)
+	// as well as with the StaticDuplicateObject calls in DuplicateEditInlineSubObjects.
+	TArray<uint8> SavedCellData;
+	{
+		FObjectCellWriter CellWriter(SavedCellData, DuplicatedCells);
+		DuplicatedCells.WriteUnserializedCells(Context, CellWriter);
+
+		FObjectReaderWithReplacement Reader(SavedCellData, DuplicatedCells);
+		DuplicatedCells.CreateSerializedCells(Context, Reader);
+	}
+#endif
 
 	// Gather references to old instances or objects that need to be replaced after we serialize in saved data
 	TMap<UObject*, UObject*> ReferenceReplacementMap;
@@ -18265,6 +18764,13 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 
 	{
 		CollectAllSubobjects( NewObject, ComponentsOnNewObject );
+
+#if WITH_EDITOR
+		if (UE::IsInstanceDataObjectSupportEnabled(NewObject))
+		{
+			CreateLooseSubobjectsForCPFUO(OldObject, NewObject, ComponentsOnNewObject, OldInstanceMap, SavedInstances, Params);
+		}
+#endif
 
 		// populate the ReferenceReplacementMap 
 		for (int32 Index = 0; Index < ComponentsOnNewObject.Num(); Index++)
@@ -18331,7 +18837,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 				if (!bContainedInsideNewInstance)
 				{
 					// A bad thing has happened and cannot be reasonably fixed at this point
-					UE_LOG(LogEngine, Log, TEXT("Warning: The CDO '%s' references a component that does not have the CDO in its outer chain!"), *NewObject->GetFullName(), *NewInstance->GetFullName());
+					UE_LOGF(LogEngine, Log, "Warning: The CDO '%ls' references a component that does not have the CDO in its outer chain!", *NewObject->GetFullName());
 				}
 			}
 		}
@@ -18347,7 +18853,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 		// Serialize in the modified properties from the old CDO to the new CDO
 		if (Writer.SavedPropertyData.Num() > 0)
 		{
-			FCPFUOReader Reader(Writer, NewObject, Params, OptionalReferenceReplacementMap, OptionalClassReferenceReplacementMap);
+			FCPFUOReader Reader(Writer, NewObject, Params, DuplicatedCells, OptionalReferenceReplacementMap, OptionalClassReferenceReplacementMap);
 		}
 
 		TArray<UObject*> EditInlineSubobjectsOfComponents;
@@ -18357,7 +18863,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 			{
 				// Restore modified properties into the new instance
 				FInstancedObjectRecord& Record = SavedInstances[*pOldInstanceIndex];
-				FObjectReaderWithReplacement Reader(NewInstance, Record.SavedProperties, true, true, OptionalReferenceReplacementMap, OptionalClassReferenceReplacementMap);
+				FObjectReaderWithReplacement Reader(NewInstance, Record.SavedProperties, DuplicatedCells, true, true, OptionalReferenceReplacementMap, OptionalClassReferenceReplacementMap);
 				UE::Engine::Private::DuplicateEditInlineSubObjects(Record.OldInstance, NewInstance, ReferenceReplacementMap, EditInlineSubobjectsOfComponents, Params.OptionalReplacementMappings);
 			}
 		}
@@ -18365,6 +18871,18 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 	}
 
 	UE::Engine::Private::DuplicateEditInlineSubObjects(OldObject, NewObject, ReferenceReplacementMap, ComponentsOnNewObject, Params.OptionalReplacementMappings);
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// Serialize in VCells referenced by the new CDO and its components.
+	{
+		const TMap<UObject*, UObject*>* ObjectMap = Params.OptionalReplacementMappings ?
+			Params.OptionalReplacementMappings : &ReferenceReplacementMap;
+		const TMap<UClass*, UClass*>* ClassMap = Params.OptionalOldToNewClassMappings;
+
+		FObjectReaderWithReplacement Reader(SavedCellData, DuplicatedCells, ObjectMap, ClassMap);
+		DuplicatedCells.ReadSerializedCells(Context, Reader);
+	}
+#endif
 
 	// Replace anything with an outer of the old object with NULL, unless it already has a replacement or is marked pending kill
 	// Also, if requested, leave pointers to instances of renewed classes intact, assuming we are in the midst of reinstancing, and those will be reinstanced
@@ -18374,7 +18892,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 		{
 			ReferenceReplacementMap.Add(ObjectInOuter, nullptr);
 		}
-	}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+	}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 	if(Params.bClearReferences)
 	{
@@ -18468,11 +18986,27 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 		}
 		else
 		{
+			TMap<FWeakObjectPtr, FWeakObjectPtr> WeakReferenceReplacementMap;
+			Algo::Transform(ReferenceReplacementMap, WeakReferenceReplacementMap, [](const auto& InPair)
+				{ 
+					return TTuple<FWeakObjectPtr, FWeakObjectPtr>(InPair.Key, InPair.Value);
+				});
+
 			ExecuteOnGameThread(
 				TEXT("NotifyToolsOfObjectReplacement"),
-				[ReferenceReplacementMap]()
+				[WeakReferenceReplacementMap = MoveTemp(WeakReferenceReplacementMap)]()
 				{
-					GEngine->NotifyToolsOfObjectReplacement(ReferenceReplacementMap);
+					TMap<UObject*, UObject*> ValidReferenceReplacementMap;
+					Algo::TransformIf(WeakReferenceReplacementMap, ValidReferenceReplacementMap, 
+						[](const auto& InPair)
+						{
+							return InPair.Key.IsValid();
+						},
+						[](const auto& InPair)
+						{
+							return TTuple<UObject*, UObject*>( InPair.Key.Get(), InPair.Value.Get() );
+						});
+					GEngine->NotifyToolsOfObjectReplacement(ValidReferenceReplacementMap);
 				}
 			);
 		}
@@ -18582,6 +19116,11 @@ bool AllowHighQualityLightmaps(const FStaticFeatureLevel FeatureLevel)
 		&& !IsMobilePlatform(GShaderPlatformForFeatureLevel[FeatureLevel]);
 }
 
+void FSystemResolution::SetMonitorIndex(int32 MonitorIndex)
+{
+	CVarMonitorIndex->Set(MonitorIndex);
+}
+
 // Helper function for changing system resolution via the r.setres console command
 void FSystemResolution::RequestResolutionChange(int32 InResX, int32 InResY, EWindowMode::Type InWindowMode)
 {
@@ -18611,6 +19150,13 @@ void FSystemResolution::RequestResolutionChange(int32 InResX, int32 InResY, EWin
 	CVarSystemResolution->SetWithCurrentPriority(*NewValue);
 }
 
+void FSystemResolution::ForceRefresh()
+{
+	SetMonitorIndex(MonitorIndex);
+	RequestResolutionChange(ResX, ResY, WindowMode);
+	bForceRefresh = true;
+}
+
 //////////////////////////////////////////////////////////////////////////
 // STATS
 void UEngine::ExecEngineStat(UWorld* World, FCommonViewportClient* ViewportClient, const TCHAR* InName)
@@ -18618,7 +19164,7 @@ void UEngine::ExecEngineStat(UWorld* World, FCommonViewportClient* ViewportClien
 	// Store a ptr to the viewport that needs to process this stat command
 	GStatProcessingViewportClient = ViewportClient;
 
-	FString StatCommand = TEXT("STAT ");
+	FString StatCommand = "STAT ";
 	StatCommand += InName;
 	Exec(World, *StatCommand, *GLog);
 }
@@ -19182,35 +19728,63 @@ int32 UEngine::RenderStatUnit(UWorld* World, FViewport* Viewport, FCanvas* Canva
 	return Y;
 }
 
+// THERMALS
+bool UEngine::ToggleStatThermals(UWorld* World, FCommonViewportClient* ViewportClient, const TCHAR* Stream)
+{
+	if (ViewportClient == nullptr)
+	{
+		// Ignore if all Viewports are closed.
+		return false;
+	}
+
+	return true;
+}
+
+int32 UEngine::RenderStatThermals(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
+{
+	// Forward this draw request to the viewport client
+	if (Viewport->GetClient())
+	{
+		checkf(Viewport->GetClient()->GetStatThermalsData(), TEXT("StatThermalsData must be allocated for this viewport if you wish to display stat."));
+		Y = Viewport->GetClient()->GetStatThermalsData()->DrawStat(Viewport, Canvas, X, Y);
+	}
+
+	return Y;
+}
+
 // DRAWCOUNT
 int32 UEngine::RenderStatDrawCount(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {
 #if HAS_GPU_STATS
 
 	int32 TotalCount[MAX_NUM_GPUS] = { 0 };
-	// Display all the categories of draw counts. This may always report 0 in some modes if AreGPUStatsEnabled is not enabled.
-	// Most likely because we are not currently capturing a CSV.
+	// Display all the categories of draw counts.
 	FRHIDrawStatsCategory::FManager const& Manager = FRHIDrawStatsCategory::GetManager();
-	for (int32 Index = 0; Index < Manager.NumCategory; ++Index)
+
 	{
-		for (uint32 GPUIndex : FRHIGPUMask::All())
+		FScopeLock Lock(&Manager.DisplayCountsCS);
+
+		for (int32 Index = 0; Index < Manager.NumCategory; ++Index)
 		{
-			TotalCount[GPUIndex] += Manager.DisplayCounts[Index][GPUIndex];
-			FRHIDrawStatsCategory* CategoryName = Manager.Array[Index];
+			for (uint32 GPUIndex : FRHIGPUMask::All())
+			{
+				TotalCount[GPUIndex] += Manager.DisplayCounts[Index][GPUIndex];
+				FRHIDrawStatsCategory* CategoryName = Manager.Array[Index];
 
-			Canvas->DrawShadowedString(
-				X - 100, Y,
-				*FString::Printf(
-					TEXT("%s%s: %i"),
-					*CategoryName->Name.ToString(),
-					GNumExplicitGPUsForRendering > 1 ? *FString::Printf(TEXT(" (GPU%u)"), GPUIndex) : TEXT(""),
-					Manager.DisplayCounts[Index][GPUIndex]
-				),
-				GetSmallFont(),
-				FColor::Green
-			);
+				Canvas->DrawShadowedString(
+					X - 100, Y,
+					*FString::Printf(
+						TEXT("%s%s: %i"),
+						*CategoryName->Name.ToString(),
+						GNumExplicitGPUsForRendering > 1 ? *FString::Printf(TEXT(" (GPU%u)"), GPUIndex) : TEXT(""),
+						Manager.DisplayCounts[Index][GPUIndex]
+					),
+					GetSmallFont(),
+					FColor::Green
+				);
 
-			Y += 12;
+				Y += 12;
+			}
 		}
 	}
 
@@ -19430,7 +20004,7 @@ static void TickAssetLoadTest(bool bInfinite = false)
 			{
 				check(IsInGameThread());
 				check(Result == EAsyncLoadingResult::Succeeded);
-				UE_LOG(LogStreaming, Log, TEXT("UAssetLoadTest[%9d] - %s %s"), CapturedNumProcessed, bFirstTime ? TEXT("Loaded") : TEXT("Reloaded"), *PackageName.ToString());
+				UE_LOGF(LogStreaming, Log, "UAssetLoadTest[%9d] - %ls %ls", CapturedNumProcessed, bFirstTime ? TEXT("Loaded") : TEXT("Reloaded"), *PackageName.ToString());
 				RequestsOutstanding--;
 			}
 			));
@@ -19446,13 +20020,13 @@ static void TickAssetLoadTest(bool bInfinite = false)
 
 		if (LocalFrameCounter % (30 * 13) == 0)
 		{
-			UE_LOG(LogStreaming, Log, TEXT("Flushing Async Loading Test***************************************************"));
+			UE_LOGF(LogStreaming, Log, "Flushing Async Loading Test***************************************************");
 			FlushAsyncLoading();
 			check(RequestsOutstanding == 0);
 		}
 		if (bInfinite && LocalFrameCounter % (30 * 10) == 0)
 		{
-			UE_LOG(LogStreaming, Log, TEXT("GC****************************************************************************"));
+			UE_LOGF(LogStreaming, Log, "GC****************************************************************************");
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
 			check(RequestsOutstanding == 0);
 		}
@@ -19464,7 +20038,7 @@ static void DoUAssetLoadTest(const TArray<FString>& Args)
 	check(IsInGameThread());
 	if (AssetLoadTest_Filenames.Num())
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Already running"));
+		UE_LOGF(LogConsoleResponse, Display, "Already running");
 		return;
 	}
 	FString MountPoint = FPaths::ProjectContentDir();
@@ -19474,12 +20048,12 @@ static void DoUAssetLoadTest(const TArray<FString>& Args)
 	}
 	bool bInfinite = (Args.Num() > 0 && Args[0].StartsWith(TEXT("-infiniteloop"))) || (Args.Num() > 1 && Args[1].StartsWith(TEXT("-infiniteloop")));
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("Scanning disk, this might take 30s or more with a big game."));
+	UE_LOGF(LogConsoleResponse, Display, "Scanning disk, this might take 30s or more with a big game.");
 
 	IFileManager::Get().FindFilesRecursive(AssetLoadTest_Filenames, *MountPoint, TEXT("*.uasset"), true, false);
 	if (!AssetLoadTest_Filenames.Num())
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Try again, no uasset files in %s"), *MountPoint);
+		UE_LOGF(LogConsoleResponse, Display, "Try again, no uasset files in %ls", *MountPoint);
 		return;
 	}
 
@@ -19487,7 +20061,7 @@ static void DoUAssetLoadTest(const TArray<FString>& Args)
 	{
 		static FRandomStream RNG(FPlatformTime::Cycles());
 		GEngine->Exec(nullptr, TEXT("log logstreaming log"));
-		UE_LOG(LogConsoleResponse, Display, TEXT("Not all aspects of the game are running in an infinite loop like this. Things like stats may not get flushed because the frame never ends. This might appear to be leaking memory."));
+		UE_LOGF(LogConsoleResponse, Display, "Not all aspects of the game are running in an infinite loop like this. Things like stats may not get flushed because the frame never ends. This might appear to be leaking memory.");
 		while (true)
 		{
 			TickAssetLoadTest(true);
@@ -19502,9 +20076,9 @@ static void DoUAssetLoadTest(const TArray<FString>& Args)
 	else
 	{
 		GEngine->Exec(nullptr, TEXT("gc.TimeBetweenPurgingPendingKillObjects 10"));
-		UE_LOG(LogConsoleResponse, Display, TEXT("gc.TimeBetweenPurgingPendingKillObjects set to 10, you might want to adjust that or do gc.CollectGarbageEveryFrame 1"));
+		UE_LOGF(LogConsoleResponse, Display, "gc.TimeBetweenPurgingPendingKillObjects set to 10, you might want to adjust that or do gc.CollectGarbageEveryFrame 1");
 
-		UE_LOG(LogConsoleResponse, Display, TEXT("Testing %d uasset files in %s"), AssetLoadTest_Filenames.Num(), *MountPoint);
+		UE_LOGF(LogConsoleResponse, Display, "Testing %d uasset files in %ls", AssetLoadTest_Filenames.Num(), *MountPoint);
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float Delta) -> bool { TickAssetLoadTest(); return true; }));
 	}
 
@@ -19585,24 +20159,24 @@ FString ThreadPriorityToString(EThreadPriority InPriority)
 	switch (InPriority)
 	{
 	case EThreadPriority::TPri_Normal:
-		return FString(TEXT("TPri_Normal"));
+		return FString("TPri_Normal");
 	case EThreadPriority::TPri_AboveNormal:
-		return  FString(TEXT("TPri_AboveNormal"));
+		return  FString("TPri_AboveNormal");
 	case EThreadPriority::TPri_BelowNormal:
-		return  FString(TEXT("TPri_BelowNormal"));
+		return  FString("TPri_BelowNormal");
 	case EThreadPriority::TPri_Highest:
-		return  FString(TEXT("TPri_Highest"));
+		return  FString("TPri_Highest");
 	case EThreadPriority::TPri_Lowest:
-		return  FString(TEXT("TPri_Lowest"));
+		return  FString("TPri_Lowest");
 	case EThreadPriority::TPri_SlightlyBelowNormal:
-		return  FString(TEXT("TPri_SlightlyBelowNormal"));
+		return  FString("TPri_SlightlyBelowNormal");
 	case EThreadPriority::TPri_TimeCritical:
-		return  FString(TEXT("TPri_TimeCritical"));
+		return  FString("TPri_TimeCritical");
 	case EThreadPriority::TPri_Num:
 	default:
 		break;
 	};
-	return  FString(TEXT("TPri_Undefined"));
+	return  FString("TPri_Undefined");
 }
 
 
@@ -19611,10 +20185,10 @@ void SetPriorityAndAffinityOnGameThread()
 	if (GameThreadConfig.Priority != EThreadPriority::TPri_Num)
 	{
 		FPlatformProcess::SetThreadPriority(GameThreadConfig.Priority);
-		UE_LOG(LogConsoleResponse, Display, TEXT("GT Priority %s"), *ThreadPriorityToString(GameThreadConfig.Priority));
+		UE_LOGF(LogConsoleResponse, Display, "GT Priority %ls", *ThreadPriorityToString(GameThreadConfig.Priority));
 	}
 	FPlatformProcess::SetThreadAffinityMask(GameThreadConfig.Affinity);
-	UE_LOG(LogConsoleResponse, Display, TEXT("GT Affinity %016llX"), GameThreadConfig.Affinity);
+	UE_LOGF(LogConsoleResponse, Display, "GT Affinity %016llX", GameThreadConfig.Affinity);
 }
 
 void SetPriorityAndAffinityOnRenderThread()
@@ -19622,10 +20196,10 @@ void SetPriorityAndAffinityOnRenderThread()
 	if (RenderThreadConfig.Priority != EThreadPriority::TPri_Num)
 	{
 		FPlatformProcess::SetThreadPriority(RenderThreadConfig.Priority);
-		UE_LOG(LogConsoleResponse, Display, TEXT("RT Priority %s"), *ThreadPriorityToString(RenderThreadConfig.Priority));
+		UE_LOGF(LogConsoleResponse, Display, "RT Priority %ls", *ThreadPriorityToString(RenderThreadConfig.Priority));
 	}
 	FPlatformProcess::SetThreadAffinityMask(RenderThreadConfig.Affinity);
-	UE_LOG(LogConsoleResponse, Display, TEXT("RT Affinity %016llX"), RenderThreadConfig.Affinity);
+	UE_LOGF(LogConsoleResponse, Display, "RT Affinity %016llX", RenderThreadConfig.Affinity);
 }
 
 void SetPriorityAndAffinityOnRHIThread()
@@ -19633,17 +20207,17 @@ void SetPriorityAndAffinityOnRHIThread()
 	if (RHIThreadConfig.Priority != EThreadPriority::TPri_Num)
 	{
 		FPlatformProcess::SetThreadPriority(RHIThreadConfig.Priority);
-		UE_LOG(LogConsoleResponse, Display, TEXT("RHI Priority %s"), *ThreadPriorityToString(RHIThreadConfig.Priority));
+		UE_LOGF(LogConsoleResponse, Display, "RHI Priority %ls", *ThreadPriorityToString(RHIThreadConfig.Priority));
 	}
 	FPlatformProcess::SetThreadAffinityMask(RHIThreadConfig.Affinity);
-	UE_LOG(LogConsoleResponse, Display, TEXT("RHI Affinity %016llX"), RHIThreadConfig.Affinity);
+	UE_LOGF(LogConsoleResponse, Display, "RHI Affinity %016llX", RHIThreadConfig.Affinity);
 }
 
 
 
 static void SetupThreadConfig(const TArray<FString>& Args)
 {
-	UE_LOG(LogConsoleResponse, Display, TEXT("Setting thread configurations"));
+	UE_LOGF(LogConsoleResponse, Display, "Setting thread configurations");
 
 	// Lazily load the default thread configs
 	static bool bLoadedDefaults = false;
@@ -19686,7 +20260,7 @@ static void SetupThreadConfig(const TArray<FString>& Args)
 				}
 				if (ThreadConfigToSet == nullptr)
 				{
-					UE_LOG(LogConsoleResponse, Warning, TEXT("Thread name not found: %s"), *ThreadName);
+					UE_LOGF(LogConsoleResponse, Warning, "Thread name not found: %ls", *ThreadName);
 					continue;
 				}
 				// Read the rest of the thread config args
@@ -19738,19 +20312,32 @@ static void SetupThreadConfig(const TArray<FString>& Args)
 	// Wait until the RT is really idle
 	ReadyEvent.Wait();
 
-	int32 NumWorkerThreads = FPlatformMisc::NumberOfWorkerThreadsToSpawn();
-	int32 NumBackgroundWorkers = FMath::Max(1, NumWorkerThreads - FMath::Min<int>(2, NumWorkerThreads));
-	int32 NumForegroundWorkers = FMath::Max(1, NumWorkerThreads - NumBackgroundWorkers);
-	LowLevelTasks::FScheduler::Get().RestartWorkers(NumForegroundWorkers, NumBackgroundWorkers, FForkProcessHelper::IsForkedMultithreadInstance() ? FThread::Forkable : FThread::NonForkable, TaskThreadConfig.Priority, TaskBPThreadConfig.Priority, TaskThreadConfig.Affinity, TaskBPThreadConfig.Affinity);
+	// Try to retain the existing number of workers
+	FTaskGraphInterface& TaskGraph = FTaskGraphInterface::Get();
+	const int32 NumWorkerThreads = FPlatformMisc::NumberOfWorkerThreadsToSpawn();
+	const int32 NumBackgroundWorkers = FMath::Max(1, TaskGraph.GetNumBackgroundThreads());
+	const int32 NumForegroundWorkers = FMath::Max(1, FMath::Max(TaskGraph.GetNumForegroundThreads(), NumWorkerThreads - NumBackgroundWorkers));
+
+	// Setting the stack size won't have an effect for the threads created before InitializeConfigSystem() is called
+	int32 TaskGraphStackSize = 0;
+
+	const IConsoleVariable* TaskGraphStackSizeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TaskGraph.ThreadStackSize"));
+	
+	if (TaskGraphStackSizeCVar)
+	{
+		TaskGraphStackSize = TaskGraphStackSizeCVar->GetInt();
+	}
+
+	LowLevelTasks::FScheduler::Get().RestartWorkers(NumForegroundWorkers, NumBackgroundWorkers, FForkProcessHelper::IsForkedMultithreadInstance() ? FThread::Forkable : FThread::NonForkable, TaskThreadConfig.Priority, TaskBPThreadConfig.Priority, TaskThreadConfig.Affinity, TaskBPThreadConfig.Affinity, TaskGraphStackSize);
 
 	WaitEvent.Notify();
 	ExitEvent.Wait();
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("Task Priority %s"), *ThreadPriorityToString(TaskThreadConfig.Priority));
-	UE_LOG(LogConsoleResponse, Display, TEXT("Task Affinity %016llX"), TaskThreadConfig.Affinity);
+	UE_LOGF(LogConsoleResponse, Display, "Task Priority %ls", *ThreadPriorityToString(TaskThreadConfig.Priority));
+	UE_LOGF(LogConsoleResponse, Display, "Task Affinity %016llX", TaskThreadConfig.Affinity);
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("TaskBP Priority %s"), *ThreadPriorityToString(TaskBPThreadConfig.Priority));
-	UE_LOG(LogConsoleResponse, Display, TEXT("TaskBP Affinity %016llX"), TaskBPThreadConfig.Affinity);
+	UE_LOGF(LogConsoleResponse, Display, "TaskBP Priority %ls", *ThreadPriorityToString(TaskBPThreadConfig.Priority));
+	UE_LOGF(LogConsoleResponse, Display, "TaskBP Affinity %016llX", TaskBPThreadConfig.Affinity);
 
 	GLog->FlushThreadedLogs();
 }
@@ -19797,7 +20384,8 @@ void InitThreadConfig()
 		bool bRequiresRestart =
 			IsCVarModified(TEXT("TaskGraph.UseDynamicPrioritization")) ||
 			IsCVarModified(TEXT("TaskGraph.UseDynamicThreadCreation")) ||
-			IsCVarModified(TEXT("TaskGraph.OversubscriptionRatio"));
+			IsCVarModified(TEXT("TaskGraph.OversubscriptionRatio")) ||
+			IsCVarModified(TEXT("TaskGraph.ThreadStackSize"));
 
 		if (bRequiresRestart || !ThreadConfigEntries.IsEmpty())
 		{
@@ -19815,10 +20403,10 @@ void UEngine::SetPriorityAndAffinityOnGameThread()
 
 static void PakFileTest(const TArray<FString>& Args)
 {
-	FString PakFilename = TEXT("D:\\work\\Dev-Core\\Samples\\Games\\ShooterGame\\Saved\\StagedBuilds\\Windows\\ShooterGame\\Content\\Paks\\test.pak");
+	FString PakFilename = "D:\\work\\Dev-Core\\Samples\\Games\\ShooterGame\\Saved\\StagedBuilds\\Windows\\ShooterGame\\Content\\Paks\\test.pak";
 	if (Args.Num() < 1)
 	{
-		UE_LOG(LogConsoleResponse, Error, TEXT("Usage: PakFileTest path-to-pak-file"));
+		UE_LOGF(LogConsoleResponse, Error, "Usage: PakFileTest path-to-pak-file");
 	}
 	else
 	{
@@ -19855,7 +20443,7 @@ static void PakFileTest(const TArray<FString>& Args)
 				int32 NumProc = Processed.Increment();
 				if (NumProc % 1000 == 1 || NumProc == 11 || NumProc == 101 || NumProc == 501)
 				{
-					UE_LOG(LogTemp, Display, TEXT("Processed %d files (Thread  %x)"), NumProc - 1, FPlatformTLS::GetCurrentThreadId());
+					UE_LOGF(LogTemp, Display, "Processed %d files (Thread  %x)", NumProc - 1, FPlatformTLS::GetCurrentThreadId());
 				}
 
 				bool bMyReload = false;
@@ -19889,7 +20477,7 @@ static void PakFileTest(const TArray<FString>& Args)
 				if (!SizeReq->PollCompletion()) // this should already be done with pak files
 				{
 					//check(0);
-					UE_LOG(LogTemp, Display, TEXT("Had to wait for size!!! =  %s"), *TestFile);
+					UE_LOGF(LogTemp, Display, "Had to wait for size!!! =  %ls", *TestFile);
 					SizeReq->WaitCompletion();
 				}
 				if (bMyReload)
@@ -20044,12 +20632,12 @@ static void PakFileTest(const TArray<FString>& Args)
 				{
 					if (bMyReload)
 					{
-						//UE_LOG(LogTemp, Display, TEXT("Reload pass CRC = %x    %s"), NewCRC, *TestFile);
+						//UE_LOGF(LogTemp, Display, "Reload pass CRC = %x    %ls", NewCRC, *TestFile);
 						check(NewCRC == TestCRC);
 					}
 					else
 					{
-						//UE_LOG(LogTemp, Display, TEXT("CRC = %x    %s"), NewCRC, *TestFile);
+						//UE_LOGF(LogTemp, Display, "CRC = %x    %ls", NewCRC, *TestFile);
 					}
 					if (RNG.GetFraction() > .75f)
 					{

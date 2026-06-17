@@ -31,26 +31,20 @@ void FDisplayClusterRenderSyncPolicyBase::SyncOnBarrier()
 	}
 }
 
-void FDisplayClusterRenderSyncPolicyBase::WaitForFrameCompletion()
+void FDisplayClusterRenderSyncPolicyBase::WaitForFrameCompletion(FRHIViewport* ViewportRHI)
 {
-	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
-	{
-		FRHIViewport* const Viewport = GEngine->GameViewport->Viewport->GetViewportRHI().GetReference();
-		check(Viewport);
-
-		Viewport->IssueFrameEvent();
-		Viewport->WaitForFrameEventCompletion();
-	}
+	ViewportRHI->IssueFrameEvent();
+	ViewportRHI->WaitForFrameEventCompletion();
 }
 
-bool FDisplayClusterRenderSyncPolicyBase::GetMaximumFrameLatency(uint32& OutMaximumFrameLatency)
+bool FDisplayClusterRenderSyncPolicyBase::GetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32& OutMaximumFrameLatency)
 {
-	return FDisplayClusterRenderSyncHelper::Get().GetMaximumFrameLatency(OutMaximumFrameLatency);
+	return FDisplayClusterRenderSyncHelper::Get().GetMaximumFrameLatency(ViewportRHI, OutMaximumFrameLatency);
 }
 
-bool FDisplayClusterRenderSyncPolicyBase::SetMaximumFrameLatency(uint32 MaximumFrameLatency)
+bool FDisplayClusterRenderSyncPolicyBase::SetMaximumFrameLatency(FRHIViewport* ViewportRHI, uint32 MaximumFrameLatency)
 {
-	return FDisplayClusterRenderSyncHelper::Get().SetMaximumFrameLatency(MaximumFrameLatency);
+	return FDisplayClusterRenderSyncHelper::Get().SetMaximumFrameLatency(ViewportRHI, MaximumFrameLatency);
 }
 
 bool FDisplayClusterRenderSyncPolicyBase::IsWaitForVBlankFeatureSupported()
@@ -58,7 +52,7 @@ bool FDisplayClusterRenderSyncPolicyBase::IsWaitForVBlankFeatureSupported()
 	return FDisplayClusterRenderSyncHelper::Get().IsWaitForVBlankSupported();
 }
 
-bool FDisplayClusterRenderSyncPolicyBase::WaitForVBlank()
+bool FDisplayClusterRenderSyncPolicyBase::WaitForVBlank(FRHIViewport* ViewportRHI)
 {
-	return FDisplayClusterRenderSyncHelper::Get().WaitForVBlank();
+	return FDisplayClusterRenderSyncHelper::Get().WaitForVBlank(ViewportRHI);
 }

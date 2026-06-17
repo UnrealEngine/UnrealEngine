@@ -290,12 +290,28 @@ namespace PropertyPathHelpersInternal
 		}
 	};
 
+	/** Helper: returns the UObject owner of the container, or nullptr when the container is not a UObject. */
+	template<typename ContainerType>
+	struct FContainerOwnerHelper
+	{
+		static UObject* GetOwner(ContainerType* /*InContainer*/) { return nullptr; }
+	};
+
+	/** UObject specialization: the container is the owner. */
+	template<>
+	struct FContainerOwnerHelper<UObject>
+	{
+		static UObject* GetOwner(UObject* InContainer) { return InContainer; }
+	};
+
 	template<typename ContainerType>
 	static bool SetPropertyValueFromString(ContainerType* InContainer, const FCachedPropertyPath& InPropertyPath, const FString& InValue, uint32 PPF_Flags)
 	{
 		const FPropertyPathSegment& LastSegment = InPropertyPath.GetLastSegment();
 		int32 ArrayIndex = LastSegment.GetArrayIndex();
 		FFieldVariant Field = LastSegment.GetField();
+
+		UObject* OwnerObject = FContainerOwnerHelper<ContainerType>::GetOwner(InContainer);
 
 		// We're on the final property in the path, it may be an array property, so check that first.
 		if ( FArrayProperty* ArrayProp = Field.Get<FArrayProperty>() )
@@ -308,7 +324,7 @@ namespace PropertyPathHelpersInternal
 				FScriptArrayHelper_InContainer ArrayHelper(ArrayProp, InContainer);
 				if ( ArrayHelper.IsValidIndex(ArrayIndex) )
 				{
-					ArrayProp->Inner->ImportText_Direct(*InValue, static_cast<void*>(ArrayHelper.GetRawPtr(ArrayIndex)), nullptr, PPF_Flags);
+					ArrayProp->Inner->ImportText_Direct(*InValue, static_cast<void*>(ArrayHelper.GetRawPtr(ArrayIndex)), OwnerObject, PPF_Flags);
 					return true;
 				}
 			}
@@ -317,7 +333,7 @@ namespace PropertyPathHelpersInternal
 				// No index, so assume we want the array property itself
 				if ( !!ArrayProp->ContainerPtrToValuePtr<void>(InContainer) )
 				{
-					ArrayProp->ImportText_InContainer(*InValue, InContainer, nullptr, PPF_Flags);
+					ArrayProp->ImportText_InContainer(*InValue, InContainer, OwnerObject, PPF_Flags);
 					return true;
 				}
 			}
@@ -333,7 +349,7 @@ namespace PropertyPathHelpersInternal
 			{
 				if ( void* ValuePtr = Property->ContainerPtrToValuePtr<void>(InContainer, ArrayIndex) )
 				{
-					Property->ImportText_Direct(*InValue, ValuePtr, nullptr, PPF_Flags);
+					Property->ImportText_Direct(*InValue, ValuePtr, OwnerObject, PPF_Flags);
 					return true;
 				}
 			}

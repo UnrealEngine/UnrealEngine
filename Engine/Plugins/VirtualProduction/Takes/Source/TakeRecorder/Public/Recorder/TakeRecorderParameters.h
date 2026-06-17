@@ -5,6 +5,8 @@
 #include "UObject/Object.h"
 #include "Engine/EngineTypes.h"
 #include "MovieSceneFwd.h"
+#include "Recorder/TakeRecorderHitchProtectionParameters.h"
+#include "TakeRecorderSpawnableBehavior.h"
 #include "TrackRecorders/IMovieSceneTrackRecorderHost.h"
 #include "TakeRecorderParameters.generated.h"
 
@@ -74,6 +76,10 @@ struct FTakeRecorderProjectParameters
 
 	TAKERECORDER_API FTakeRecorderProjectParameters();
 
+	/** Get the resolved root take save dir. The is the path that considers both the /Game and /Plugin based directories.  */
+	TAKERECORDER_API FString GetResolvedRootTakeSaveDir() const;
+
+
 	/** The take asset path, composed of the TakeRootSaveDir and the TakeSaveDir */
 	TAKERECORDER_API FString GetTakeAssetPath() const;
 
@@ -140,6 +146,14 @@ struct FTakeRecorderProjectParameters
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Take Recorder")
 	bool bRecordToPossessable;
 
+	/** If spawnables should be overwritten during record. */
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Take Recorder", meta = (ValidEnumValues = "OverwriteLegacy, CreateNew"))
+	ETakeRecorderSpawnableOverwriteBehavior SpawnableOverwriteBehavior;
+
+	/** The record behaviour of attachments and hierarchies. */
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Take Recorder", meta = (ValidEnumValues = "None, Attachments, Hierarchy"))
+	ETakeRecorderAttachRecordBehaviour AttachRecordBehaviour;
+	
 	/** List of property names for which movie scene tracks will always record. */
 	UPROPERTY(config, EditAnywhere, Category = "Take Recorder")
 	TArray<FTakeRecorderTrackSettings> DefaultTracks;
@@ -147,6 +161,10 @@ struct FTakeRecorderProjectParameters
 	/** Whether to show notification windows or not when recording */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Take Recorder")
 	bool bShowNotifications;
+
+	/** Whether to switch to the simple sequencer view whilst recording. */
+	UPROPERTY(config, BlueprintReadWrite, EditAnywhere, Category = "Take Recorder")
+	bool bRecordWithSimpleSequencerView = false;
 };
 
 UENUM(BlueprintType)
@@ -174,6 +192,9 @@ struct FTakeRecorderParameters
 
 	UPROPERTY(BlueprintReadWrite, Category="Take Recorder")
 	FTakeRecorderProjectParameters Project;
+
+	UPROPERTY(BlueprintReadWrite, Category="Take Recorder")
+	FTakeRecorderHitchProtectionParameters HitchProtection;
 
 	UPROPERTY(BlueprintReadWrite, Category="Take Recorder")
 	ETakeRecorderMode TakeRecorderMode;

@@ -52,7 +52,7 @@ UClass* UOptimusNode_ConstantValueGeneratorClass::GetClassForType(UPackage* InPa
 
 		// Out value doesn't need storage or saving.
 		FProperty* OutputValueProp = InDataType->CreateProperty(TypeClass, "Out");
-		OutputValueProp->SetFlags(RF_Transient);
+		// OutputValueProp->SetFlags(RF_Transient); // todo: SetFlags(RF_Transient) is a deprecated no-op, consider using SetPropertyFlags(CPF_Transient)
 #if WITH_EDITOR
 		OutputValueProp->SetMetaData(UOptimusNode::PropertyMeta::Output, TEXT("1"));
 #endif

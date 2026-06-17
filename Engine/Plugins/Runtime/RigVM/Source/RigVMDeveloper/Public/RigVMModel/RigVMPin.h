@@ -12,6 +12,7 @@
 #include "UObject/StructOnScope.h"
 #include <RigVMCore/RigVMTrait.h>
 #include "RigVMModelCachedValue.h"
+#include "RigVMCore/RigVMVariableDescription.h"
 #include "RigVMPin.generated.h"
 
 #define UE_API RIGVMDEVELOPER_API
@@ -104,6 +105,9 @@ class URigVMPin : public UObject
 	GENERATED_BODY()
 
 public:
+	// UObject interface
+	virtual void Serialize(FArchive& Ar) override;
+	virtual void PostLoad() override;
 
 	// A struct to store a pin override value
 	struct FPinOverrideValue 
@@ -137,6 +141,7 @@ public:
 
 	// Splits a PinPath at the start, so for example "Node.Color.R" becomes "Node" and "Color.R"
 	static UE_API bool SplitPinPathAtStart(const FString& InPinPath, FString& LeftMost, FString& Right);
+	static UE_API bool SplitPinPathAtStart(FStringView InPinPath, FStringView& LeftMost, FStringView& Right);
 
 	// Splits a PinPath at the start, so for example "Node.Color.R" becomes "Node.Color" and "R"
 	static UE_API bool SplitPinPathAtEnd(const FString& InPinPath, FString& Left, FString& RightMost);
@@ -159,7 +164,7 @@ public:
 	UE_API URigVMPin();
 
 	// returns true if the name of this pin matches a given name
-	UE_API bool NameEquals(const FString& InName, bool bFollowCoreRedirectors = false) const;
+	UE_API bool NameEquals(FStringView InName, bool bFollowCoreRedirectors = false) const;
 
 	// Returns a . separated path containing all names of the pin and its owners,
 	// this includes the node name, for example "Node.Color.R"
@@ -210,6 +215,13 @@ public:
 	// Returns true if the pin is defined as a constant value / literal
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
 	UE_API bool IsDefinedAsConstant() const;
+
+	// Returns true if the pin is defined as an input variable
+	UFUNCTION(BlueprintCallable, Category = RigVMPin)
+	UE_API bool IsDefinedAsInputVariable() const;
+
+	// Returns the description of the input variable
+	UE_API FRigVMGraphVariableDescription GetInputVariableDescription() const; 
 
 	// Returns true if the pin should be watched
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
@@ -326,6 +338,9 @@ public:
 	// Returns the default value with an additional override ma
 	UE_API FString GetDefaultValue(const FPinOverride& InOverride, bool bAdaptValueForPinType = true) const;
 
+	// Returns the default value object if this pin represents a UObject
+	UE_API UObject* GetDefaultValueObject() const;
+
 	// Returns the default value as stored by the user.
 	UE_API FString GetDefaultValueStoredByUserInterface() const;
 
@@ -433,6 +448,7 @@ public:
 	// Returns a SubPin given a name / path or nullptr.
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
 	UE_API URigVMPin* FindSubPin(const FString& InPinPath) const;
+	UE_API URigVMPin* FindSubPinView(FStringView InPinPath) const;
 
 	// Returns true if this Pin is linked to another Pin
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
@@ -553,6 +569,8 @@ private:
 	UE_API void IncrementVersion(bool bAffectParentPin = true, bool bAffectSubPins = true);
 
 	UE_API void GetExposedPinChainImpl(TArray<const URigVMPin*>& OutExposedPins, TArray<const URigVMPin*>& VisitedPins) const;
+	
+	UE_API void ClearPinPathCache() const;
 
 	UPROPERTY()
 	FName DisplayName;
@@ -569,6 +587,9 @@ private:
 
 	UPROPERTY()
 	bool bIsConstant;
+
+	UPROPERTY()
+	bool bIsInputVariable;
 
 	UPROPERTY(transient)
 	bool bRequiresWatch;
@@ -594,6 +615,10 @@ private:
 
 	UPROPERTY()
 	FString DefaultValue;
+
+	/** If the default value for this pin should be an object, we store a pointer to it */
+	UPROPERTY()
+	TObjectPtr<UObject> DefaultValueObject;
 
 	UPROPERTY()
 	ERigVMPinDefaultValueType DefaultValueType;
@@ -650,6 +675,8 @@ private:
 	friend class URigVMLibraryNode;
 	friend class URigVMEdGraphNode;
 	friend struct FRigVMClient;
+	friend class SRigVMGraphNode;
+	friend struct FRigVMPinInfoArray;
 };
 
 class FRigVMPinDefaultValueImportErrorContext : public FOutputDevice

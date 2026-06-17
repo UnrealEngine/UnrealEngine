@@ -27,11 +27,12 @@ echo Build dir: "$BUILD_DIR"
 echo Source dir: "$UE_SOURCE_DIR"
 
 IREE_GIT_REPOSITORY=https://github.com/iree-org/iree.git
-IREE_GIT_COMMIT=v3.5.0
-IREE_THIRD_PARTY_LIBRARIES=("flatcc" "llvm-project" "stablehlo" "torch-mlir" "benchmark" "spirv_cross")
+IREE_GIT_COMMIT=v3.11.0
+IREE_THIRD_PARTY_LIBRARIES=("flatcc" "llvm-project" "stablehlo" "torch-mlir" "benchmark" "spirv_cross" "printf")
 IREE_COMPILER_VERSION_STRING="IREE-for-UE"
 
 BUILD_TYPE=Release
+DEV_BUILD_TYPE=RelWithDebInfo
 
 # Unreal Shader compiler plugin
 IREE_CMAKE_PLUGIN_PATH=../../Iree/Compiler/Plugins/Target/UnrealShader
@@ -41,13 +42,17 @@ SPIRV_CROSS_DIR=$BUILD_DIR/iree/third_party/spirv_cross
 OSX_TARGET=13.0
 ARCHITECTURES="arm64;x86_64"
 
+# Common rsync options
+# note: -L to copy "resolved" symlinks (e.g. ld.lld)
+RSYNC_OPTIONS=(-a -L)
+sync() { rsync "${RSYNC_OPTIONS[@]}" -- "$@"; }
 
 echo =========================================
 echo ============= Copy Source ===============
 echo =========================================
 
 mkdir -p "$WORKING_DIR/iree/compiler"
-cp -a "$UE_SOURCE_DIR/Iree/Compiler/." "$WORKING_DIR/iree/compiler/" > /dev/null
+sync "$UE_SOURCE_DIR/Iree/Compiler/" "$WORKING_DIR/iree/compiler"
 
 echo
 echo Copied IREE compiler plugin.
@@ -75,7 +80,7 @@ if [ ! -d "$BUILD_DIR/iree" ]; then
 		if [ -d $L ]; then
 			rm "$L/CMakeLists.txt"
 			git submodule update --init -- $L
-			if [ -d "$L/third-party" ]; then
+			if [ "$L" != "llvm-project" ] && [ -d "$L/third-party" ]; then
 				rm -R -f "$L/third-party"
 			fi
 		fi
@@ -87,7 +92,7 @@ if [ ! -d "$BUILD_DIR/iree" ]; then
 	if [ -d "$SPIRV_CROSS_DIR" ]; then
 		echo Apply git patch to spirv_cross
 		cd $SPIRV_CROSS_DIR
-		git apply $UE_PATCHES_DIR/spirv_cross.patch
+		git apply "$UE_PATCHES_DIR/spirv_cross.patch"
 		cd ../../../..
 		echo Done.
 	fi
@@ -213,6 +218,56 @@ if [ ! -d "$BUILD_DIR/iree-runtime-mac" ]; then
 	echo
 else
 	echo
-	echo Building Mac Runtime: Skipped
+	echo Building Mac Runtime: Incremental build... Please do not use for production.
 	echo
+
+	cmake --build $BUILD_DIR/iree-runtime-mac
+fi
+
+
+echo =========================================
+echo === Building Mac Runtime - DEV version ==
+echo =========================================
+
+TRACING_HEADER=$UE_PLUGIN_ROOT/Source/IREETracing/Internal/IREETracing.h
+
+if [ ! -d "$BUILD_DIR/iree-runtime-mac-dev" ]; then
+	cmake -G Ninja -B $BUILD_DIR/iree-runtime-mac-dev $UE_SOURCE_DIR/Iree/Runtime \
+		-DCMAKE_BUILD_TYPE=$DEV_BUILD_TYPE \
+		-DCMAKE_MODULE_PATH=$UE_CMAKE_DIR \
+		-DUE_IREE_BUILD_ROOT=$BUILD_DIR \
+		-DUE_IREE_RUNTIME_LIBRARY_NAME=ireert_dev \
+		-DIREE_ENABLE_RUNTIME_TRACING=ON \
+		-DIREE_TRACING_PROVIDER=Unreal \
+		-DIREE_TRACING_PROVIDER_H="$TRACING_HEADER" \
+		-DIREE_ENABLE_CPUINFO=OFF \
+		-DIREE_BUILD_TESTS=OFF \
+		-DIREE_BUILD_SAMPLES=OFF \
+		-DIREE_BUILD_BINDINGS_TFLITE=OFF \
+		-DIREE_BUILD_BINDINGS_TFLITE_JAVA=OFF \
+		-DIREE_BUILD_ALL_CHECK_TEST_MODULES=OFF \
+		-DIREE_HAL_DRIVER_DEFAULTS=OFF \
+		-DIREE_HAL_DRIVER_LOCAL_SYNC=ON \
+		-DIREE_HAL_DRIVER_LOCAL_TASK=ON \
+		-DIREE_TARGET_BACKEND_DEFAULTS=OFF \
+		-DIREE_TARGET_BACKEND_LLVM_CPU=ON \
+		-DIREE_ERROR_ON_MISSING_SUBMODULES=OFF \
+		-DIREE_BUILD_COMPILER=OFF \
+		-DIREE_ENABLE_THREADING=ON \
+		-DIREE_HAL_EXECUTABLE_LOADER_DEFAULTS=OFF \
+		-DIREE_HAL_EXECUTABLE_PLUGIN_DEFAULTS=OFF \
+		-DCMAKE_OSX_ARCHITECTURES="$ARCHITECTURES" \
+		-DCMAKE_OSX_DEPLOYMENT_TARGET=$OSX_TARGET
+		
+	cmake --build $BUILD_DIR/iree-runtime-mac-dev
+	
+	echo
+	echo Building Mac Runtime - DEV version: Done
+	echo
+else
+	echo
+	echo Building Mac Runtime - DEV version: Incremental build... Please do not use for production.
+	echo
+
+	cmake --build $BUILD_DIR/iree-runtime-mac-dev
 fi

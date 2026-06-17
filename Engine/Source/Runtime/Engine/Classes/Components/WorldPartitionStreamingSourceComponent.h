@@ -81,11 +81,11 @@ class UWorldPartitionStreamingSourceComponent : public UActorComponent, public I
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Streaming")
 	EStreamingSourcePriority Priority;
 
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Streaming")
+	EStreamingSourceTargetState TargetState;
+
 private:
 	/** Whether this component is enabled or not */
 	UPROPERTY(EditAnywhere, Interp, Category = "Streaming")
 	bool bStreamingSourceEnabled;
-
-	UPROPERTY(EditAnywhere, Category = "Streaming")
-	EStreamingSourceTargetState TargetState;
 };

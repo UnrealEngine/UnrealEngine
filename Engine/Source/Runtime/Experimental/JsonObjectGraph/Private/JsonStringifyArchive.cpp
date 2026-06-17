@@ -117,6 +117,15 @@ FArchive& FJsonStringifyArchive::operator<<(FField*& Value)
 	return *this;
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+FArchive& FJsonStringifyArchive::operator<<(Verse::VCell*& Value)
+{
+	// VCell references should only be serialized as reflected properties, which this archive skips.
+	check(0);
+	return *this;
+}
+#endif
+
 FArchive& FJsonStringifyArchive::operator<<(struct FLazyObjectPtr& Value)
 {
 	UObject* Resolved = Value.Get();

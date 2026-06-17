@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "Templates/FunctionFwd.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/UObjectHash.h"
 
 class UObject;
 class FMemoryArchive;
@@ -14,35 +15,44 @@ struct FPropertyChangedChainEvent;
 
 namespace UE
 {
-
-#if WITH_EDITORONLY_DATA
-
-#if STATS
-struct FPropertyBagRepositoryStats
-{
-	size_t IDOMemoryBytes;
-	int32 NumIDOs;
-	int32 NumIDOsWithLooseProperties;
-	int32 NumPlaceholderTypes;
-};
-#endif
+	class FPropertyPathName;
 
 // Singleton class tracking property bag association with objects
 class FPropertyBagRepository
 {
+public:
+
+	// Placeholder object feature flags; external callers can query a particular subfeature to see if it's enabled.
+	// Note: These have CVar counterparts defined in the .cpp file. Add an entry there to also create a toggle switch.
+	enum class EPlaceholderObjectFeature : uint8
+	{
+		/** Replace missing type imports with a placeholder type on load so that exports of the missing type can be serialized */
+		ReplaceMissingTypeImportsOnLoad,
+		/** Serialize references to placeholder exports on load so that they remain persistent and become visible to referencers */
+		SerializeExportReferencesOnLoad,
+		/** Replace missing types after reinstancing with a placeholder type so that data is not lost after rebuilding scripts */
+		ReplaceMissingReinstancedTypes,
+		/** Replace dead class types after a script compile with a placeholder type so that data is not lost after a script build failure */
+		ReplaceDeadClassInstanceTypes,
+		/** Always replace missing type imports with a placeholder type on load, regardless of the underlying UClass derivative type */
+		DoNotRestrictMissingTypeImports,
+		/** Disable validation check that stops placeholders from being saved */
+		AllowSavingPlaceholderExports,
+	};
+
+#if WITH_EDITORONLY_DATA
+
+private:
 	struct FPropertyBagAssociationData
 	{
 		void Destroy();
 
 		TObjectPtr<UObject> InstanceDataObject = nullptr;
-		bool bNeedsFixup = false;
 	};
 	// TODO: Make private throughout and extend access permissions here or in wrapper classes? Don't want engine code modifying bags outside of serializers and details panels.
 	//friend UObjectBase;
 	//friend UStruct;
 	friend struct FScopedInstanceDataObjectLoad;
-
-private:
 	friend class FPropertyBagRepositoryLock;
 	mutable FTransactionallySafeCriticalSection CriticalSection;
 
@@ -84,6 +94,9 @@ public:
 	 */
 	UObject* CreateInstanceDataObject(UObject* Owner, FArchive& Archive, int64 StartOffset, int64 EndOffset, bool bIsArchetype = false);
 
+	/** Replace an existing Ido with a new one who's class is generated from the cached unknown property tree */
+	UObject* ReinstanceWithCachedUnknownPropertyTree(UObject* Owner);
+	
 	// called at the end of postload to copy data from Owner to its IDO
 	COREUOBJECT_API void PostLoadInstanceDataObject(const UObject* Owner);
 
@@ -106,8 +119,13 @@ public:
 	 * @return				- Does the object's InstanceDataObject, or optionally any of its outer objects, contain any loose properties requiring user fixup before the object may be published?
 	 */
 	COREUOBJECT_API bool RequiresFixup(const UObject* Object, bool bIncludeOuter = false) const;
-	// set the bNeedsFixup flag for this object's IDO to false
-	COREUOBJECT_API void MarkAsFixedUp(const UObject* Object = nullptr);
+
+	/**
+	 * Return true if the object has an unknown property at the provided path
+	 * @param Object - object to test
+	 * @param Path - the specific property path to look up and check for an unknown property
+	 */
+	COREUOBJECT_API bool RequiresFixup(const UObject* Object, const FPropertyPathName& Path) const;
 
 	// Accessors
 	COREUOBJECT_API bool HasInstanceDataObject(const UObject* Owner) const;
@@ -116,28 +134,24 @@ public:
 	COREUOBJECT_API void FindNestedInstanceDataObject(const UObject* Owner, bool bRequiresFixupOnly, TFunctionRef<void(UObject*)> Callback);
 	UE_INTERNAL void AddReferencedInstanceDataObject(const UObject* Owner, FReferenceCollector& Collector);
 
+	COREUOBJECT_API UObject* FindFirstInstanceThatNeedsFixup(const UClass* Class);
+
 	COREUOBJECT_API const UObject* FindInstanceForDataObject(const UObject* InstanceDataObject) const;
 
 	#if STATS
+	struct FPropertyBagRepositoryStats
+	{
+		size_t IDOMemoryBytes;
+		int32 NumIDOs;
+		int32 NumIDOsWithLooseProperties;
+		int32 NumPlaceholderTypes;
+	};
+
 	UE_INTERNAL void GatherStats(FPropertyBagRepositoryStats& Stats);
 	#endif
 
 	UE_INTERNAL void DumpIDOs(FOutputDevice& OutputDevice);
 	UE_INTERNAL void DumpPropertyBagPlaceholderTypes(FOutputDevice& OutputDevice);
-
-	// Placeholder object feature flags; external callers can query a particular subfeature to see if it's enabled.
-	// Note: These have CVar counterparts defined in the .cpp file. Add an entry there to also create a toggle switch.
-	enum class EPlaceholderObjectFeature : uint8
-	{
-		/** Replace missing type imports with a placeholder type on load so that exports of the missing type can be serialized */
-		ReplaceMissingTypeImportsOnLoad,
-		/** Serialize references to placeholder exports on load so that they remain persistent and become visible to referencers */
-		SerializeExportReferencesOnLoad,
-		/** Replace missing types after reinstancing with a placeholder type so that data is not lost after rebuilding scripts */
-		ReplaceMissingReinstancedTypes,
-		/** Replace dead class types after a script compile with a placeholder type so that data is not lost after a script build failure */
-		ReplaceDeadClassInstanceTypes,
-	};
 
 	// query for whether or not the given struct/class is a placeholder type
 	static COREUOBJECT_API bool IsPropertyBagPlaceholderType(const UStruct* Type);
@@ -176,8 +190,21 @@ private:
 
 	// Delete owner reference and disassociate all data. Returns success.
 	bool RemoveAssociationUnsafe(const UObject* Owner);
-};
+
+#else
+	// Stub out accessors when the system is not available in cooked builds
+
+	// query for whether or not the given struct/class is a placeholder type
+	static inline bool IsPropertyBagPlaceholderType(const UStruct* Type) { return false; }
+	// query for whether or not the given object was created as a placeholder type
+	static inline bool IsPropertyBagPlaceholderObject(const UObject* Object) { return false; }
+	// query for whether or not creating property bag placeholder objects should be allowed
+	static inline bool IsPropertyBagPlaceholderObjectSupportEnabled() { return false; }
+	// query for whether or not a specific property bag placeholder object feature is enabled
+	static inline bool IsPropertyBagPlaceholderObjectFeatureEnabled(EPlaceholderObjectFeature Feature) { return false; }
 
 #endif // WITH_EDITORONLY_DATA
+
+};
 
 } // UE

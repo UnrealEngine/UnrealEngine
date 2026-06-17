@@ -3,7 +3,7 @@
 #include "MuT/ASTOpImageSaturate.h"
 
 #include "Containers/Map.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "MuR/ImagePrivate.h"
@@ -50,12 +50,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageSaturate::Hash() const
+	uint32 ASTOpImageSaturate::Hash() const
 	{
-		uint64 Res = std::hash<EOpType>()(GetOpType());
-		hash_combine(Res, Base.child().get());
-		hash_combine(Res, Factor.child().get());
-		return Res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Base));
+		Result = HashCombineFast(Result, GetTypeHash(Factor));
+		
+		return Result;
 	}
 
 
@@ -78,22 +80,24 @@ namespace UE::Mutable::Private
 	void ASTOpImageSaturate::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageSaturateArgs Args;
+			FOperation::ImageSaturateArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Base)
 			{
-				Args.Base = Base->linkedAddress;
-			}
-			if (Factor)
-			{
-				Args.Factor = Factor->linkedAddress;
+				Args.Base = Base->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			if (Factor)
+			{
+				Args.Factor = Factor->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
@@ -147,14 +151,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageSaturate::IsImagePlainConstant(FVector4f& OutColour) const
+	bool ASTOpImageSaturate::IsImagePlainConstant(FVector4f& OutColor) const
 	{
 		bool bResult = true;
-		OutColour = FVector4f(0.0f,0.0f,0.0f,1.0f);
+		OutColor = FVector4f(0.0f,0.0f,0.0f,1.0f);
 
 		if (Base)
 		{
-			bResult = Base->IsImagePlainConstant(OutColour);
+			bResult = Base->IsImagePlainConstant(OutColor);
 		}
 
 		return bResult;

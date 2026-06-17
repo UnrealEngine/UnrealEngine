@@ -34,6 +34,7 @@
 #include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialExpressionUtils.h"
 #include "MaterialShared.h"
 #include "Math/TransformCalculus2D.h"
 #include "Misc/FileHelper.h"
@@ -924,7 +925,7 @@ namespace UE::UsdShadeConversion::Private
 				return GetVec3ParameterValue(Source, SourceName, DefaultValue, OutValue, Group);
 			}
 			// Has a value directly on the port
-			else if (InputName != UnrealIdentifiers::Normal)
+			else
 			{
 				FLinearColor DiffuseColor = DefaultValue;
 
@@ -997,6 +998,72 @@ namespace UE::UsdShadeConversion::Private
 		return true;
 	}
 
+	bool GetIntParameterValue(
+		pxr::UsdShadeConnectableAPI& Connectable,
+		const pxr::TfToken& InputName,
+		int32 DefaultValue,
+		UsdToUnreal::FParameterValue& OutValue
+	)
+	{
+		FScopedUsdAllocs Allocs;
+
+		pxr::UsdShadeInput Input = Connectable.GetInput(InputName);
+		if (!Input)
+		{
+			return false;
+		}
+
+		// If we have another shader/node connected
+		pxr::UsdShadeConnectableAPI Source;
+		pxr::TfToken SourceName;
+		pxr::UsdShadeAttributeType AttributeType;
+		if (pxr::UsdShadeConnectableAPI::GetConnectedSource(Input.GetAttr(), &Source, &SourceName, &AttributeType))
+		{
+			// Recurse because the attribute may just be pointing at some other attribute that has the data
+			// (e.g. when shader input is just "hoisted" and connected to the parent material input)
+			return GetIntParameterValue(Source, SourceName, DefaultValue, OutValue);
+		}
+		// No other node connected, so we must have some value
+		else
+		{
+			int32 InputValue = DefaultValue;
+			Input.Get<int32>(&InputValue);
+
+			OutValue.Set<int32>(InputValue);
+		}
+
+		return true;
+	}
+
+	// No recursion for token value
+	bool GetTokenAsFloatParameterValue(
+		pxr::UsdShadeConnectableAPI& Connectable,
+		const pxr::TfToken& InputName,
+		const char* DefaultValue,
+		const TMap<FString, float>& Values,
+		UsdToUnreal::FParameterValue& OutValue
+	)
+	{
+		FScopedUsdAllocs Allocs;
+
+		pxr::UsdShadeInput Input = Connectable.GetInput(InputName);
+		if (!Input)
+		{
+			return false;
+		}
+
+		pxr::TfToken TokenInputValue{ DefaultValue };
+		Input.Get<pxr::TfToken>(&TokenInputValue);
+		float InputValue = 0;
+		if (const float* FoundValue = Values.Find(UsdToUnreal::ConvertToken(TokenInputValue)))
+		{
+			InputValue = *FoundValue;
+		}
+		OutValue.Set<float>(InputValue);
+
+		return true;
+	}
+
 #if WITH_EDITOR
 	/**
 	 * Intended to be used with Visit(), this will create a UMaterialExpression in InMaterial, set it with the
@@ -1035,7 +1102,7 @@ namespace UE::UsdShadeConversion::Private
 				UMaterialEditingLibrary::CreateMaterialExpression(&Material, UMaterialExpressionTextureSample::StaticClass())
 			);
 			Expression->Texture = TextureValue.Texture;
-			Expression->SamplerType = UMaterialExpressionTextureBase::GetSamplerTypeForTexture(TextureValue.Texture);
+			Expression->SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(TextureValue.Texture);
 
 			return Expression;
 		}
@@ -1114,6 +1181,12 @@ namespace UE::UsdShadeConversion::Private
 		void operator()(const bool BoolValue) const
 		{
 			UsdUtils::SetBoolParameterValue(Material, ParameterName, BoolValue);
+		}
+
+		// we handle int as scalar parameters
+		void operator()(const int32 Int32Value) const
+		{
+			UsdUtils::SetScalarParameterValue(Material, ParameterName, Int32Value);
 		}
 
 	protected:
@@ -1642,7 +1715,17 @@ namespace UE::UsdShadeConversion::Private
 		{
 			PropertiesToProcess.Add(MP_BaseColor);
 		}
+		// Analogously, the default refraction value in USD is 1.5, which is very distorted, while it's 1.0 in UE.
+		// So if we have no other opinion here, let's author a 1.0 refraction value so that it looks like it would in UE.
+		// We only care about that if we're also baking opacity though (so that we're in some kind of translucent mode). 
+		// If we're fully opaque then we don't really care to author this
+		if (!PropertiesToProcess.Contains(MP_Refraction) && (PropertiesToProcess.Contains(MP_Opacity) || PropertiesToProcess.Contains(MP_OpacityMask)))
+		{
+			PropertiesToProcess.Add(MP_Refraction);
+		}
+
 		const float Zero = 0.0f;
+		const float One = 1.0f;
 
 		// Fill in outputs
 		for (const EMaterialProperty& Property : PropertiesToProcess)
@@ -1724,6 +1807,12 @@ namespace UE::UsdShadeConversion::Private
 				bPropertyValueIsConstant = true;
 			}
 
+			if (Property == MP_Refraction && NumSamples == 0 && !UserConstantValue)
+			{
+				UserConstantValue = &One;
+				bPropertyValueIsConstant = true;
+			}
+
 			if ((NumSamples == 0 || !SampleSize) && !UserConstantValue)
 			{
 				USD_LOG_INFO(TEXT("Skipping material property %d as we have no valid data to use."), Property);
@@ -1735,7 +1824,7 @@ namespace UE::UsdShadeConversion::Private
 				if (NumSamples != SampleSize->X * SampleSize->Y)
 				{
 					USD_LOG_WARNING(
-						TEXT("Skipping material property %d as it has an unexpected number of samples (%d instead of %d)."),
+						TEXT("Skipping material property %d as it has an unexpected number of samples (%lld instead of %d)."),
 						Property,
 						NumSamples,
 						SampleSize->X * SampleSize->Y
@@ -1851,6 +1940,12 @@ namespace UE::UsdShadeConversion::Private
 				case MP_Opacity:	// It's OK that we use the same for both as these are mutually exclusive blend modes
 				case MP_OpacityMask:
 					InputToken = UnrealIdentifiers::Opacity;
+					InputType = pxr::SdfValueTypeNames->Float;
+					ConstantValue = UserConstantValue ? *UserConstantValue : ConstantLinearValue[0];
+					FallbackValue = pxr::GfVec4f{1.0, 1.0, 1.0, 1.0f};
+					break;
+				case MP_Refraction:
+					InputToken = UnrealIdentifiers::Refraction;
 					InputType = pxr::SdfValueTypeNames->Float;
 					ConstantValue = UserConstantValue ? *UserConstantValue : ConstantLinearValue[0];
 					FallbackValue = pxr::GfVec4f{1.0, 1.0, 1.0, 1.0f};
@@ -2234,10 +2329,47 @@ bool UsdToUnreal::ConvertMaterial(
 		OutMaterialData.Parameters.Add(TEXT("Roughness"), ParameterValue);
 	}
 
+	// SpecularColor
+	if (GetVec3ParameterValue(Connectable, UnrealIdentifiers::SpecularColor, FLinearColor::White, ParameterValue))
+	{
+		OutMaterialData.Parameters.Add(TEXT("SpecularColor"), ParameterValue);
+	}
+
+	// Use Specular Workflow
+	if (GetIntParameterValue(Connectable, UnrealIdentifiers::UseSpecularWorkflow, 0, ParameterValue))
+	{
+		OutMaterialData.Parameters.Add(TEXT("UseSpecularWorkflow"), ParameterValue);
+	}
+
+	// ClearCoat
+	if (GetFloatParameterValue(Connectable, UnrealIdentifiers::ClearCoat, 0, ParameterValue))
+	{
+		OutMaterialData.Parameters.Add(TEXT("ClearCoat"), ParameterValue);
+	}
+
+	// ClearCoat Roughness
+	if (GetFloatParameterValue(Connectable, UnrealIdentifiers::ClearCoatRoughness, 0.1f, ParameterValue))
+	{
+		OutMaterialData.Parameters.Add(TEXT("ClearCoatRoughness"), ParameterValue);
+	}
+
 	// Opacity
 	if (GetFloatParameterValue(Connectable, UnrealIdentifiers::Opacity, 1.f, ParameterValue))
 	{
 		OutMaterialData.Parameters.Add(TEXT("Opacity"), ParameterValue);
+	}
+
+	// Opacity Mode
+	static TMap<FString, float> OpacityModeMap{ {"transparent", 0.f}, {"presence", 1.f} };
+	if (GetTokenAsFloatParameterValue(Connectable, UnrealIdentifiers::OpacityMode, "transparent", OpacityModeMap, ParameterValue))
+	{
+		OutMaterialData.Parameters.Add(TEXT("OpacityMode"), ParameterValue);
+	}
+
+	// Opacity Threshold
+	if (GetFloatParameterValue(Connectable, UnrealIdentifiers::OpacityThreshold, 0, ParameterValue))
+	{
+		OutMaterialData.Parameters.Add(TEXT("OpacityThreshold"), ParameterValue);
 	}
 
 	// Normal
@@ -2256,6 +2388,26 @@ bool UsdToUnreal::ConvertMaterial(
 	if (GetFloatParameterValue(Connectable, UnrealIdentifiers::Occlusion, 1.0f, ParameterValue))
 	{
 		OutMaterialData.Parameters.Add(TEXT("AmbientOcclusion"), ParameterValue);
+	}
+
+	// Displacement
+	if (GetFloatParameterValue(Connectable, UnrealIdentifiers::Displacement, 0.0f, ParameterValue))
+	{
+		OutMaterialData.Parameters.Add(TEXT("Displacement"), ParameterValue);
+	}
+
+	// UseWorldSpaceNormal
+	// This is not part of the UsdPreviewSurface schema, but it's something we export for landscape materials.
+	// Unlike the other attributes this is written directly to the Material prim, and not on the surface shader.
+	if (pxr::UsdAttribute Attr = UsdShadeMaterialPrim.GetAttribute(UnrealIdentifiers::WorldSpaceNormals))
+	{
+		bool bValue = false;
+		if (Attr.Get<bool>(&bValue) && bValue)
+		{
+			// Use an int parameter here as actual bool parameters are used for static switches it seems
+			UsdToUnreal::FParameterValue IntParameterValue{TInPlaceType<int32>(), static_cast<int32>(bValue)};
+			OutMaterialData.Parameters.Add(TEXT("UseWorldSpaceNormals"), IntParameterValue);
+		}
 	}
 
 	TMap<FString, FString> ParameterToPrimvar;
@@ -2315,17 +2467,6 @@ bool UsdToUnreal::ConvertMaterial(
 	for (const TPair<FString, UsdToUnreal::FParameterValue>& Parameter : MaterialData.Parameters)
 	{
 		UsdShadeConversionImpl::SetParameterValue(Material, *Parameter.Key, Parameter.Value, bForUsdPreviewSurface, MaterialData.PrimvarToUVIndex);
-	}
-
-	// Handle world space normals
-	pxr::UsdPrim UsdPrim = UsdShadeMaterial.GetPrim();
-	if (pxr::UsdAttribute Attr = UsdPrim.GetAttribute(UnrealIdentifiers::WorldSpaceNormals))
-	{
-		bool bValue = false;
-		if (Attr.Get<bool>(&bValue) && bValue)
-		{
-			UsdUtils::SetScalarParameterValue(Material, TEXT("UseWorldSpaceNormals"), 1.0f);
-		}
 	}
 
 	// Record which primvars we used on each UV index. This is important as we'll match this with the analogous member
@@ -2561,44 +2702,6 @@ bool UsdToUnreal::ConvertShadeInputsToParameters(
 	return true;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool UsdToUnreal::ConvertMaterial(
-	const pxr::UsdShadeMaterial& UsdShadeMaterial,
-	UMaterialInstance& Material,
-	UUsdAssetCache2* TexturesCache,
-	const TCHAR* RenderContext,
-	bool bShareAssetsForIdenticalPrims
-)
-{
-	UUsdAssetCache3* NewCache = nullptr;
-	return UsdToUnreal::ConvertMaterial(UsdShadeMaterial, Material, NewCache, RenderContext, bShareAssetsForIdenticalPrims);
-}
-
-bool UsdToUnreal::ConvertMaterial(
-	const pxr::UsdShadeMaterial& UsdShadeMaterial,
-	UMaterial& Material,
-	UUsdAssetCache2* TexturesCache,
-	const TCHAR* RenderContext,
-	bool bShareAssetsForIdenticalPrims
-)
-{
-	UUsdAssetCache3* NewCache = nullptr;
-	return UsdToUnreal::ConvertMaterial(UsdShadeMaterial, Material, NewCache, RenderContext, bShareAssetsForIdenticalPrims);
-}
-
-bool UsdToUnreal::ConvertShadeInputsToParameters(
-	const pxr::UsdShadeMaterial& UsdShadeMaterial,
-	UMaterialInstance& MaterialInstance,
-	UUsdAssetCache2* TexturesCache,
-	const TCHAR* RenderContext,
-	bool bShareAssetsForIdenticalPrims
-)
-{
-	UUsdAssetCache3* NewCache = nullptr;
-	return UsdToUnreal::ConvertShadeInputsToParameters(UsdShadeMaterial, MaterialInstance, NewCache, RenderContext, bShareAssetsForIdenticalPrims);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 #if WITH_EDITOR
 bool UnrealToUsd::ConvertMaterialToBakedSurface(
 	const UMaterialInterface& InMaterial,
@@ -2707,12 +2810,6 @@ FString UsdUtils::GetResolvedAssetPath(const pxr::UsdAttribute& AssetPathAttr, p
 	return ResolvedPath;
 }
 
-// Deprecated
-FString UsdUtils::GetResolvedTexturePath(const pxr::UsdAttribute& TextureAssetPathAttr)
-{
-	return UsdUtils::GetResolvedAssetPath(TextureAssetPathAttr);
-}
-
 FString UsdUtils::GetTextureHash(
 	const FString& ResolvedTexturePath,
 	bool bSRGB,
@@ -2771,21 +2868,6 @@ FString UsdUtils::GetTextureHash(
 	FMD5Hash Hash;
 	Hash.Set(MD5);
 	return LexToString(Hash);
-}
-
-UTexture* UsdUtils::CreateTexture(const pxr::UsdAttribute& TextureAssetPathAttr, const FString& PrimPath, TextureGroup Group, UObject* Outer)
-{
-	const FString ResolvedTexturePath = UsdUtils::GetResolvedAssetPath(TextureAssetPathAttr);
-
-	FName TextureName = MakeUniqueObjectName(
-		Outer,
-		UTexture::StaticClass(),
-		*UsdUnreal::ObjectUtils::SanitizeObjectName(FPaths::GetBaseFilename(ResolvedTexturePath))
-	);
-
-	EObjectFlags Flags = RF_Public | RF_Standalone;
-
-	return UsdUtils::CreateTexture(ResolvedTexturePath, TextureName, Group, Flags, Outer);
 }
 
 UTexture* UsdUtils::CreateTexture(
@@ -3074,7 +3156,7 @@ TArray<FString> UsdUtils::GetMaterialXFilePaths(const pxr::UsdPrim& Prim)
 }
 #endif	  // WITH_EDITOR
 
-void UsdUtils::AuthorUnrealMaterialBinding(pxr::UsdPrim& MeshOrGeomSubsetPrim, const FString& UnrealMaterialPathName)
+void UsdUtils::AuthorUnrealMaterialBinding(pxr::UsdPrim& MeshOrGeomSubsetPrim, const FString& UnrealMaterialPathName, bool bStrongerThanDescendants)
 {
 	if (!MeshOrGeomSubsetPrim || UnrealMaterialPathName.IsEmpty())
 	{
@@ -3145,7 +3227,10 @@ void UsdUtils::AuthorUnrealMaterialBinding(pxr::UsdPrim& MeshOrGeomSubsetPrim, c
 	{
 		UsdUtils::SetUnrealSurfaceOutput(MaterialPrim, UnrealMaterialPathName);
 
-		BindingAPI.Bind(ChildMaterial);
+		BindingAPI.Bind(
+			ChildMaterial,
+			bStrongerThanDescendants ? pxr::UsdShadeTokens->strongerThanDescendants : pxr::UsdShadeTokens->fallbackStrength
+		);
 	}
 }
 
@@ -3444,35 +3529,6 @@ bool UsdUtils::SetUnrealSurfaceOutput(pxr::UsdPrim& MaterialPrim, const FString&
 	return true;
 }
 
-bool UsdUtils::RemoveUnrealSurfaceOutput(pxr::UsdPrim& MaterialPrim, const UE::FSdfLayer& LayerToAuthorIn)
-{
-	FScopedUsdAllocs UsdAllocs;
-
-	pxr::UsdShadeMaterial ShadeMaterial{MaterialPrim};
-	pxr::UsdShadeConnectableAPI Connectable{MaterialPrim};
-	if (!ShadeMaterial || !Connectable)
-	{
-		return false;
-	}
-
-	if (pxr::UsdShadeOutput MaterialOutput = ShadeMaterial.GetSurfaceOutput(UnrealIdentifiers::Unreal))
-	{
-		if (pxr::UsdShadeShader SurfaceShader = ShadeMaterial.ComputeSurfaceSource(UnrealIdentifiers::Unreal))
-		{
-			// Fully remove the UnrealShader
-			UsdUtils::RemoveAllLocalPrimSpecs(UE::FUsdPrim{SurfaceShader.GetPrim()}, LayerToAuthorIn);
-		}
-
-		// Disconnect would author something like `token outputs:unreal:surface.connect = None`, which is not quite what we want:
-		// That would be an opinion to have it connected to nothing, but instead we just want to remove any opinion whatsoever,
-		// which is what ClearSource does. Note that these will still leave behind `token outputs:unreal:surface` lines,
-		// but those don't actually count as opinions apparently
-		pxr::UsdShadeConnectableAPI::ClearSource(MaterialOutput);
-	}
-
-	return true;
-}
-
 bool UsdUtils::HasSurfaceOutput(const pxr::UsdPrim& MaterialPrim, const FName& RenderContext)
 {
 	if (!MaterialPrim)
@@ -3490,6 +3546,33 @@ bool UsdUtils::HasSurfaceOutput(const pxr::UsdPrim& MaterialPrim, const FName& R
 
 	pxr::UsdShadeOutput MaterialOutput = ShadeMaterial.GetSurfaceOutput(UnrealToUsd::ConvertToken(*RenderContext.ToString()).Get());
 	return static_cast<bool>(MaterialOutput);
+}
+
+bool UsdUtils::HasSurfaceOutput(const pxr::UsdPrim& MaterialPrim, const TArray<FString>& RenderContexts)
+{
+	if (!MaterialPrim)
+	{
+		return false;
+	}
+
+	FScopedUsdAllocs UsdAllocs;
+
+	pxr::UsdShadeMaterial ShadeMaterial{MaterialPrim};
+	if (!ShadeMaterial)
+	{
+		return false;
+	}
+
+	for (const FString& RenderContext : RenderContexts)
+	{
+		pxr::UsdShadeOutput MaterialOutput = ShadeMaterial.GetSurfaceOutput(UnrealToUsd::ConvertToken(*RenderContext).Get());
+		if (MaterialOutput)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 bool UsdUtils::HasDisplacementOutput(const pxr::UsdPrim& MaterialPrim, const FName& RenderContext)
@@ -3511,6 +3594,33 @@ bool UsdUtils::HasDisplacementOutput(const pxr::UsdPrim& MaterialPrim, const FNa
 	return static_cast<bool>(MaterialOutput);
 }
 
+bool UsdUtils::HasDisplacementOutput(const pxr::UsdPrim& MaterialPrim, const TArray<FString>& RenderContexts)
+{
+	if (!MaterialPrim)
+	{
+		return false;
+	}
+
+	FScopedUsdAllocs UsdAllocs;
+
+	pxr::UsdShadeMaterial ShadeMaterial{MaterialPrim};
+	if (!ShadeMaterial)
+	{
+		return false;
+	}
+
+	for (const FString& RenderContext : RenderContexts)
+	{
+		pxr::UsdShadeOutput MaterialOutput = ShadeMaterial.GetDisplacementOutput(UnrealToUsd::ConvertToken(*RenderContext).Get());
+		if (MaterialOutput)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 bool UsdUtils::HasVolumeOutput(const pxr::UsdPrim& MaterialPrim, const FName& RenderContext)
 {
 	if (!MaterialPrim)
@@ -3528,6 +3638,33 @@ bool UsdUtils::HasVolumeOutput(const pxr::UsdPrim& MaterialPrim, const FName& Re
 
 	pxr::UsdShadeOutput MaterialOutput = ShadeMaterial.GetVolumeOutput(UnrealToUsd::ConvertToken(*RenderContext.ToString()).Get());
 	return static_cast<bool>(MaterialOutput);
+}
+
+bool UsdUtils::HasVolumeOutput(const pxr::UsdPrim& MaterialPrim, const TArray<FString>& RenderContexts)
+{
+	if (!MaterialPrim)
+	{
+		return false;
+	}
+
+	FScopedUsdAllocs UsdAllocs;
+
+	pxr::UsdShadeMaterial ShadeMaterial{MaterialPrim};
+	if (!ShadeMaterial)
+	{
+		return false;
+	}
+
+	for (const FString& RenderContext : RenderContexts)
+	{
+		pxr::UsdShadeOutput MaterialOutput = ShadeMaterial.GetVolumeOutput(UnrealToUsd::ConvertToken(*RenderContext).Get());
+		if (MaterialOutput)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 bool UsdUtils::IsMaterialTranslucent(const pxr::UsdShadeMaterial& UsdShadeMaterial)

@@ -12,10 +12,7 @@
 #include "Types/SlateVector2.h"
 #include "PixelFormat.h"
 
-class FRHITexture;
 class FRenderTarget;
-class FRDGBuilder;
-class FRDGTexture;
 class FSlateDrawBuffer;
 class FSlateUpdatableTexture;
 class ISlate3DRenderer;
@@ -24,9 +21,61 @@ class ISlateStyle;
 class SWindow;
 struct Rect;
 class FSceneInterface;
+class FSlateRenderer;
 struct FSlateBrush;
 
-typedef TRefCountPtr<FRHITexture> FTextureRHIRef;
+namespace UE::Slate
+{
+	/**
+	 * Captures the previously registered scene index on construction and restores it on destruction so that nested registrations compose correctly
+	 * even across early returns.
+	 */
+	class FSceneRegistrationScope final
+	{
+	public:
+		FSceneRegistrationScope()
+			: Renderer(nullptr)
+			, CurrentSceneIndex(INDEX_NONE)
+			, PreviousSceneIndex(INDEX_NONE)
+		{
+		}
+
+		FSceneRegistrationScope(FSceneRegistrationScope&& Other)
+			: Renderer(Other.Renderer)
+			, CurrentSceneIndex(Other.CurrentSceneIndex)
+			, PreviousSceneIndex(Other.PreviousSceneIndex)
+		{
+			Other.Renderer = nullptr;
+		}
+
+		FSceneRegistrationScope& operator=(FSceneRegistrationScope&& Other);
+
+		FSceneRegistrationScope(const FSceneRegistrationScope&) = delete;
+		FSceneRegistrationScope& operator=(const FSceneRegistrationScope&) = delete;
+
+		~FSceneRegistrationScope();
+
+		UE_DEPRECATED(5.8, "RegisterScene now returns an FSceneRegistrationScope instead of int32 index. If you need the index, call GetCurrentSceneIndex after registering.")
+		operator int32() const
+		{
+			return CurrentSceneIndex;
+		}
+
+	private:
+		friend class ::FSlateRenderer;
+
+		FSceneRegistrationScope(FSlateRenderer& InRenderer, int32 InCurrentSceneIndex, int32 InPreviousSceneIndex)
+			: Renderer(&InRenderer)
+			, CurrentSceneIndex(InCurrentSceneIndex)
+			, PreviousSceneIndex(InPreviousSceneIndex)
+		{
+		}
+
+		FSlateRenderer* Renderer;
+		int32 CurrentSceneIndex;
+		int32 PreviousSceneIndex;
+	};
+}
 
 /**
  * Update context for deferred drawing of widgets to render targets
@@ -273,38 +322,12 @@ public:
 	virtual void DrawWindows( FSlateDrawBuffer& InWindowDrawBuffer ) = 0;
 	
 	/** Callback that fires after Slate has rendered each window, each frame */
-	DECLARE_MULTICAST_DELEGATE_TwoParams( FOnSlateWindowRendered, SWindow&, void* );
+	DECLARE_MULTICAST_DELEGATE_OneParam( FOnSlateWindowRendered, SWindow& );
 	FOnSlateWindowRendered& OnSlateWindowRendered() { return SlateWindowRendered; }
 
-	/**
-	 * Called on the game thread right before the slate window handle is destroyed.  
-	 * This gives users a chance to release any viewport specific resources they may have active when the window is destroyed 
-	 * @param Pointer to the API specific backbuffer type
-	 */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSlateWindowDestroyed, void*);
-	FOnSlateWindowDestroyed& OnSlateWindowDestroyed() { return OnSlateWindowDestroyedDelegate; }
-
-	/**
-	 * Called on the game thread right before a window backbuffer is about to be resized
-	 * @param Pointer to the API specific backbuffer type
-	 */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreResizeWindowBackbuffer, void*);
-	FOnPreResizeWindowBackbuffer& OnPreResizeWindowBackBuffer() { return PreResizeBackBufferDelegate; }
-
-	/**
-	 * Called on the game thread right after a window backbuffer has been resized
-	 * @param Pointer to the API specific backbuffer type
-	 */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostResizeWindowBackbuffer, void*);
-	FOnPostResizeWindowBackbuffer& OnPostResizeWindowBackBuffer() { return PostResizeBackBufferDelegate; }
-
 	/** Callback on the render thread after slate rendering finishes and right before present is called. */
-	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnBackBufferReadyToPresent, SWindow&, const FTextureRHIRef&);
+	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnBackBufferReadyToPresent, SWindow&, class ISlateViewportProvider& );
 	FOnBackBufferReadyToPresent& OnBackBufferReadyToPresent() { return OnBackBufferReadyToPresentDelegate; }
-
-	/** Callback on the render thread after slate rendering finishes and right before present is called. */
-	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnAddBackBufferReadyToPresentPass, FRDGBuilder&, SWindow&, FRDGTexture*);
-	FOnAddBackBufferReadyToPresentPass& OnAddBackBufferReadyToPresentPass() { return OnAddBackBufferReadyToPresentPassDelegate; }
 
 	/** 
 	 * Sets which color vision filter to use
@@ -368,17 +391,20 @@ public:
 
 	/** Called when a window is destroyed to give the renderer a chance to free resources */
 	virtual void OnWindowDestroyed( const TSharedRef<SWindow>& InWindow ) = 0;
-	
-	/** Called when a window is finished being reshaped */
-	virtual void OnWindowFinishReshaped(const TSharedPtr<SWindow>& InWindow) {};
 
 	/**
-	 * Returns the viewport rendering resource (backbuffer) for the provided window
+	 * When implemented, returns the viewport rendering resource for the provided window.
 	 *
 	 * @param Window	The window to get the viewport from 
 	 */
 	virtual void* GetViewportResource( const SWindow& Window ) { return nullptr; }
 	
+	/**
+	 * When implemented, returns an interface that can be used to retrieve the back buffer texture for the given SWindow.
+	 * @param Window	The window to get the viewport back buffer from.
+	 */
+	virtual class ISlateViewportProvider* GetViewportProvider( const SWindow& Window ) { return nullptr; }
+
 	/**
 	 * Get access to the font services used by this renderer
 	 */
@@ -423,12 +449,6 @@ public:
 	virtual void Sync() const {};
 	
 	/**
-	 * Indicates the start of a new frame to the Renderer. This is usually handled by the engine loop
-	 * but certain situations (ie, when the main loop is paused) may require manual calls.
-	 */
-	virtual void BeginFrame() const {};
-	
-	/**
 	 * Indicates the end of the current frame to the Renderer. This is usually handled by the engine loop
 	 * but certain situations (ie, when the main loop is paused) may require manual calls.
 	 */
@@ -455,13 +475,6 @@ public:
 	/** Returns whether shaders that Slate depends on have been compiled. */
 	virtual bool AreShadersInitialized() const { return true; }
 
-	/** 
-	 * Removes references to FViewportRHI's.  
-	 * This has to be done explicitly instead of using the FRenderResource mechanism because FViewportRHI's are managed by the game thread.
-	 * This is needed before destroying the RHI device. 
-	 */
-	virtual void InvalidateAllViewports() {}
-
 	/**
 	 * A renderer may need to keep a cache of accessed garbage collectible objects alive for the duration of their
 	 * usage.  During some operations like ending a game.  It becomes important to immediately release game related
@@ -482,12 +495,6 @@ public:
 	virtual void PrepareToTakeHDRScreenshot(const FIntRect& Rect, TArray<FLinearColor>* OutColorData, SWindow* InScreenshotWindow) {}
 
 	/**
-	 * Pushes the rendering of the specified window to the specified render target
-	 */
-	UE_DEPRECATED(5.5, "SetWindowRenderTarget is no longer used.")
-	virtual void SetWindowRenderTarget(const SWindow& Window, class IViewportRenderTargetProvider* Provider) {}
-
-	/**
 	 * Create an updatable texture that can receive new data dynamically
 	 *
 	 * @param	Width	Initial width of the texture
@@ -505,6 +512,10 @@ public:
 	 * @return	Newly created updatable texture
 	 */
 	virtual FSlateUpdatableTexture* CreateSharedHandleTexture(void *SharedHandle) = 0;
+	
+	virtual void CreateNativeLayer(int32 NewNativeLayer, SWindow& InWindow, void* NativeViewHandle) {};
+	
+	virtual void DeleteNativeLayer(int32 OldNativeLayer, SWindow& InWindow) {};
 
 	/**
 	 * Return an updatable texture to the renderer for release
@@ -539,8 +550,11 @@ public:
 	 */
 	virtual FCriticalSection* GetResourceCriticalSection() = 0;
 
-	/** Register the active scene pointer with the renderer. This will return the scene internal index that will be used for all subsequent elements drawn. */
-	virtual int32 RegisterCurrentScene(FSceneInterface* Scene) = 0;
+	/**
+	 * Register the active scene pointer with the renderer.  The returned scope captures the previously registered scene index and restores it when
+	 * destroyed.
+	 */
+	[[nodiscard]] UE::Slate::FSceneRegistrationScope RegisterCurrentScene(FSceneInterface* Scene);
 
 	/** Get the currently registered scene index (set by RegisterCurrentScene)*/
 	virtual int32 GetCurrentSceneIndex() const  = 0;
@@ -550,6 +564,11 @@ public:
 
 	/** Reset the internal Scene tracking.*/
 	virtual void ClearScenes() = 0;
+
+protected:
+	virtual void RegisterCurrentScene_Impl(FSceneInterface* Scene) = 0;
+
+public:
 
 	SLATECORE_API virtual void DestroyCachedFastPathRenderingData(struct FSlateCachedFastPathRenderingData* VertexData);
 	SLATECORE_API virtual void DestroyCachedFastPathElementData(struct FSlateCachedElementData* ElementData);
@@ -585,12 +604,7 @@ protected:
 	/** Callback that fires after Slate has rendered each window, each frame */
 	FOnSlateWindowRendered SlateWindowRendered;
 
-	FOnSlateWindowDestroyed OnSlateWindowDestroyedDelegate;
-	FOnPreResizeWindowBackbuffer PreResizeBackBufferDelegate;
-	FOnPostResizeWindowBackbuffer PostResizeBackBufferDelegate;
-
 	FOnBackBufferReadyToPresent OnBackBufferReadyToPresentDelegate;
-	FOnAddBackBufferReadyToPresentPass OnAddBackBufferReadyToPresentPassDelegate;
 
 	/**
 	 * Necessary to grab before flushing the resource pool, as it may be being 
@@ -600,6 +614,40 @@ protected:
 
 	friend class FSlateRenderDataHandle;
 };
+
+inline UE::Slate::FSceneRegistrationScope FSlateRenderer::RegisterCurrentScene(FSceneInterface* Scene)
+{
+	const int32 PreviousIndex = GetCurrentSceneIndex();
+	RegisterCurrentScene_Impl(Scene);
+	return UE::Slate::FSceneRegistrationScope(*this, GetCurrentSceneIndex(), PreviousIndex);
+}
+
+namespace UE::Slate
+{
+	inline FSceneRegistrationScope::~FSceneRegistrationScope()
+	{
+		if (Renderer)
+		{
+			Renderer->SetCurrentSceneIndex(PreviousSceneIndex);
+		}
+	}
+
+	inline FSceneRegistrationScope& FSceneRegistrationScope::operator=(FSceneRegistrationScope&& Other)
+	{
+		if (this != &Other)
+		{
+			if (Renderer)
+			{
+				Renderer->SetCurrentSceneIndex(PreviousSceneIndex);
+			}
+			Renderer = Other.Renderer;
+			CurrentSceneIndex = Other.CurrentSceneIndex;
+			PreviousSceneIndex = Other.PreviousSceneIndex;
+			Other.Renderer = nullptr;
+		}
+		return *this;
+	}
+}
 
 
 /**

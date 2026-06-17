@@ -72,7 +72,7 @@ void FWindowsPlatformHttp::Init()
 	if (FParse::Value(FCommandLine::Get(), TEXT("HTTP="), HttpMode) &&
 		(HttpMode.Equals(TEXT("WinInet"), ESearchCase::IgnoreCase)))
 	{
-		UE_LOG(LogHttp, Warning, TEXT("-HTTP=WinInet is no longer valid"));
+		UE_LOGF(LogHttp, Warning, "-HTTP=WinInet is no longer valid");
 	}
 
 	FGenericPlatformHttp::Init();
@@ -99,7 +99,7 @@ IHttpRequest* FWindowsPlatformHttp::ConstructRequest()
 
 FString FWindowsPlatformHttp::GetMimeType(const FString& FilePath)
 {
-	FString MimeType = TEXT("application/unknown");
+	FString MimeType = "application/unknown";
 	const FString FileExtension = FPaths::GetExtension(FilePath, true);
 
 	HKEY hKey;
@@ -182,6 +182,19 @@ TOptional<FString> FWindowsPlatformHttp::GetOperatingSystemProxyAddress()
 bool FWindowsPlatformHttp::IsOperatingSystemProxyInformationSupported()
 {
 	return true;
+}
+
+FString FWindowsPlatformHttp::GetConfiguredProxyAddress()
+{
+	if (TOptional<FString> ConfigProxy = GetProxyAddressFromConfig())
+	{
+		return ConfigProxy.GetValue();
+	}
+	if (TOptional<FString> OsProxy = FWindowsPlatformHttp::GetOperatingSystemProxyAddress())
+	{
+		return OsProxy.GetValue();
+	}
+	return FString();
 }
 
 bool FWindowsPlatformHttp::VerifyPeerSslCertificate(bool verify)

@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/LinkerLoad.h"
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#include "Algo/ForEach.h"
+#include "Algo/TopologicalSort.h"
+#endif// UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 #include "AssetRegistry/AssetData.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
@@ -12,6 +16,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/ObjectThumbnail.h"
 #include "Misc/App.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/MetaData.h"
 #include "UObject/LinkerLoadImportBehavior.h"
@@ -22,6 +27,7 @@
 #include "UObject/PackageTrailer.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectSerializeContext.h"
 #include "Misc/PackageName.h"
@@ -217,6 +223,32 @@ static TAutoConsoleVariable<bool> CVarApplyBulkDataFix(
 	true,
 	TEXT("When true, we will try to fix potentially bad bulkdata offsets"));
 
+bool GEnsureSerializePackageTrailer = true;
+static FAutoConsoleVariableRef CVarEnsureSerializePackageTrailer(
+	TEXT("Serialization.EnableSerializePackageTrailerEnsure"),
+	GEnsureSerializePackageTrailer,
+	TEXT("When true, an ensure will fire if we detect incorrect values when trying to serialize the package trailer"));
+
+#if UE_INTERNAL_LINKER_BOUNDS
+namespace UE::Private
+{
+	static bool bEnforceLinkerObjectBounds = true;
+	static FAutoConsoleVariableRef CVarEnforceLinkerObjectBounds(
+		TEXT("Serialization.EnforceLinkerObjectBounds"), bEnforceLinkerObjectBounds,
+		TEXT("If true uasset loads will not read outside of the object bounds as defined in the uasset"),
+		ECVF_Default);
+
+	inline bool ShouldEnforceLinkerObjectBounds()
+	{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		return true;
+#else
+		return bEnforceLinkerObjectBounds;
+#endif
+	}
+}
+#endif// UE_INTERNAL_LINKER_BOUNDS
+
 /**
 * Test whether the given package index is a valid import or export in this package
 */
@@ -260,7 +292,7 @@ void FLinkerLoad::CreateActiveRedirectsMap(const FString& GEngineIniName)
 			TArray<FCoreRedirect> NewRedirects;
 			FDeferredMessageLog RedirectErrors(NAME_LoadErrors);
 
-			static FName ActiveClassRedirectsKey(TEXT("ActiveClassRedirects"));
+			static FName ActiveClassRedirectsKey("ActiveClassRedirects");
 			for( FConfigSection::TConstIterator It(*PackageRedirects); It; ++It )
 			{
 				if (It.Key() == ActiveClassRedirectsKey)
@@ -309,7 +341,7 @@ void FLinkerLoad::CreateActiveRedirectsMap(const FString& GEngineIniName)
 					//objects only on a per-object basis
 					else if( ObjectName != NAME_None )
 					{
-						UE_LOG(LogLinker, Warning, TEXT("Generic Object redirects are not supported with ActiveClassRedirects and never worked, move to new CoreRedirects system"));
+						UE_LOGF(LogLinker, Warning, "Generic Object redirects are not supported with ActiveClassRedirects and never worked, move to new CoreRedirects system");
 					}
 					//full redirect
 					else
@@ -367,8 +399,8 @@ void FLinkerLoad::CreateActiveRedirectsMap(const FString& GEngineIniName)
 					FParse::Value( *It.Value().GetValue(), TEXT("OldPluginName="), OldPluginName );
 					FParse::Value( *It.Value().GetValue(), TEXT("NewPluginName="), NewPluginName );
 
-					OldPluginName = FString(TEXT("/")) + OldPluginName + FString(TEXT("/"));
-					NewPluginName = FString(TEXT("/")) + NewPluginName + FString(TEXT("/"));
+					OldPluginName = FString("/") + OldPluginName + FString("/");
+					NewPluginName = FString("/") + NewPluginName + FString("/");
 
 					NewRedirects.Emplace(ECoreRedirectFlags::Type_Package | ECoreRedirectFlags::Option_MatchSubstring, OldPluginName, NewPluginName);
 				}
@@ -414,7 +446,7 @@ void FLinkerLoad::CreateActiveRedirectsMap(const FString& GEngineIniName)
 					}
 					else if (FParse::Value(*ConfigValue, TEXT("OldEnumSubstring="), OldEnumSubstring))
 					{
-						UE_LOG(LogLinker, Warning, TEXT("OldEnumSubstring no longer supported! Replace with multiple entries or use the better syntax in the CoreRedirects section "));
+						UE_LOGF(LogLinker, Warning, "OldEnumSubstring no longer supported! Replace with multiple entries or use the better syntax in the CoreRedirects section ");
 					}
 				}
 			}
@@ -424,7 +456,7 @@ void FLinkerLoad::CreateActiveRedirectsMap(const FString& GEngineIniName)
 	}
 	else
 	{
-		UE_LOG(LogLinker, Warning, TEXT(" **** ACTIVE CLASS REDIRECTS UNABLE TO INITIALIZE! (mActiveClassRedirects) **** "));
+		UE_LOGF(LogLinker, Warning, " **** ACTIVE CLASS REDIRECTS UNABLE TO INITIALIZE! (mActiveClassRedirects) **** ");
 	}
 }
 
@@ -585,6 +617,10 @@ void FLinkerLoad::SetLoader(FArchive* InLoader, bool bInLoaderNeedsEngineVersion
 {
 	Loader = InLoader;
 	bLoaderNeedsEngineVersionChecks = bInLoaderNeedsEngineVersionChecks;
+
+#if UE_INTERNAL_LINKER_BOUNDS
+	SetBoundsImpl({ 0, InLoader->TotalSize()});
+#endif // UE_INTERNAL_LINKER_BOUNDS
 
 	check(StructuredArchive == nullptr);
 	check(!StructuredArchiveRootRecord.IsSet());
@@ -749,7 +785,7 @@ void FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(int32 OldExportIndex, UObject
 	if (!bHideNewObject)
 	{
 		TArray<UObject*> NewChildren;
-		GetObjectsWithOuter(NewObject, NewChildren, false /* bIncludeNestedObjects */);
+		GetObjectsWithOuter(NewObject, NewChildren, EGetObjectsFlags::None);
 		NewChildMap.Reserve(NewChildren.Num());
 		for (UObject* NewChild : NewChildren)
 		{
@@ -860,39 +896,19 @@ FLinkerLoad* FLinkerLoad::CreateLinkerAsync(FUObjectSerializeContext* LoadContex
 	FLinkerLoad* Linker = FindExistingLinkerForPackage(Parent);
 	if (Linker)
 	{
-		if (GEventDrivenLoaderEnabled)
-		{
-			UE_ASSET_LOG(LogStreaming, Fatal, Parent, TEXT("FLinkerLoad::CreateLinkerAsync: Found existing linker"));
-		}
-		else
-		{
-			UE_ASSET_LOG(LogStreaming, Log, Parent, TEXT("FLinkerLoad::CreateLinkerAsync: Found existing linker"));
-		}
+		UE_ASSET_LOG(LogStreaming, Log, Parent, TEXT("FLinkerLoad::CreateLinkerAsync: Found existing linker"));
 	}
 
 	// Create a new linker if there isn't an existing one.
 	if( Linker == nullptr )
 	{
-		if (GEventDrivenLoaderEnabled && FApp::IsGame() && !GIsEditor)
-		{
-			LoadFlags |= LOAD_Async;
-		}
-		Linker = new FLinkerLoad(Parent, PackagePath, LoadFlags, InstancingContext ? *InstancingContext : FLinkerInstancingContext());
+		Linker = new FLinkerLoad(Parent, PackagePath, LoadFlags, InstancingContext ? FLinkerInstancingContext(*InstancingContext, FLinkerInstancingContext::EContextSharingMode::Link) : FLinkerInstancingContext());
 		Parent->SetLinker(Linker);
-		if (GEventDrivenLoaderEnabled && Linker)
-		{
-			Linker->CreateLoader(Forward<TFunction<void()>>(InSummaryReadyCallback));
-		}
 	}
 
 	check(Parent->GetLinker() == Linker);
 
 	return Linker;
-}
-
-FUObjectSerializeContext* FLinkerLoad::GetSerializeContext()
-{
-	return FUObjectThreadContext::Get().GetSerializeContext();
 }
 
 FLinkerLoad::ELinkerStatus FLinkerLoad::ProcessPackageSummary(TMap<TPair<FName, FPackageIndex>, FPackageIndex>* ObjectNameWithOuterToExportMap)
@@ -1040,7 +1056,14 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::ProcessPackageSummary(TMap<TPair<FName, 
 		SCOPED_LOADTIMER(LinkerLoad_SerializeImportTypeHierarchies);
 		Status = SerializeImportTypeHierarchies();
 	}
-#endif
+
+	// Add dynamic imports when needed.
+	if (Status == LINKER_Loaded)
+	{
+		SCOPED_LOADTIMER(LinkerLoad_AddDynamicImports);
+		Status = AddDynamicImports();
+	}
+#endif // WITH_EDITORONLY_DATA
 
 	TRACE_LOADTIME_END_PROCESS_SUMMARY;
 
@@ -1068,43 +1091,42 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::Tick( float InTimeLimit, bool bInUseTime
 {
 	ELinkerStatus Status = LINKER_Loaded;
 
-	if( bHasFinishedInitialization == false )
+	if (!bHasFinishedInitialization.load(std::memory_order_acquire))
 	{
-		// Store variables used by functions below.
-		TickStartTime		= FPlatformTime::Seconds();
-		bTimeLimitExceeded	= false;
-		bUseTimeLimit		= bInUseTimeLimit;
-		bUseFullTimeLimit	= bInUseFullTimeLimit;
-		TimeLimit			= InTimeLimit;
-
-		do
+		UE::TUniqueLock UniqueLock(Mutex);
+		// Now that we have the lock, double check that someone didn't finish init for us after checking above
+		if (!bHasFinishedInitialization.load(std::memory_order_relaxed))
 		{
-			bool bCanSerializePackageFileSummary = false;
-			if (GEventDrivenLoaderEnabled)
-			{
-				check(Loader);
-				bCanSerializePackageFileSummary = true;
-			}
-			else
-			{
-				// Create loader, aka FArchive used for serialization and also precache the package file summary.
-				// false is returned until any precaching is complete.
-				SCOPED_LOADTIMER(LinkerLoad_CreateLoader);
-				Status = CreateLoader(TFunction<void()>([]() {}));
+			// Store variables used by functions below.
+			TickStartTime = FPlatformTime::Seconds();
+			bTimeLimitExceeded = false;
+			bUseTimeLimit = bInUseTimeLimit;
+			bUseFullTimeLimit = bInUseFullTimeLimit;
+			TimeLimit = InTimeLimit;
 
-				bCanSerializePackageFileSummary = (Status == LINKER_Loaded);
-			}
-
-			// Serialize the package file summary and presize the various arrays (name, import & export map)
-			if (bCanSerializePackageFileSummary)
+			do
 			{
-				Status = ProcessPackageSummary(ObjectNameWithOuterToExportMap);
+				bool bCanSerializePackageFileSummary = false;
+				{
+					// Create loader, aka FArchive used for serialization and also precache the package file summary.
+					// false is returned until any precaching is complete.
+					SCOPED_LOADTIMER(LinkerLoad_CreateLoader);
+					Status = CreateLoader(TFunction<void()>([]() {}));
+
+					bCanSerializePackageFileSummary = (Status == LINKER_Loaded);
+				}
+
+				// Serialize the package file summary and presize the various arrays (name, import & export map)
+				if (bCanSerializePackageFileSummary)
+				{
+					Status = ProcessPackageSummary(ObjectNameWithOuterToExportMap);
+				}
 			}
+			// Loop till we are done if no time limit is specified, or loop until the real time limit is up if we want to use full time
+			while (Status == LINKER_TimedOut &&
+				(!bUseTimeLimit || (bUseFullTimeLimit && !IsTimeLimitExceeded(TEXT("Checking Full Timer"))))
+				);
 		}
-		// Loop till we are done if no time limit is specified, or loop until the real time limit is up if we want to use full time
-		while (Status == LINKER_TimedOut &&
-			(!bUseTimeLimit || (bUseFullTimeLimit && !IsTimeLimitExceeded(TEXT("Checking Full Timer"))))
-			);
 	}
 
 	if (Status == LINKER_Failed)
@@ -1161,6 +1183,8 @@ FLinkerLoad::FLinkerLoad(UPackage* InParent, const FPackagePath& InPackagePath, 
 #endif
 , DependsMapIndex(0)
 , ExportHashIndex(0)
+, bHasFoundExistingExports(false)
+, bHasFinishedInitialization(false)
 , bHasSerializedPackageFileSummary(false)
 , bHasSerializedPackageTrailer(false)
 , bHasConstructedExportsReaders(false)
@@ -1170,20 +1194,21 @@ FLinkerLoad::FLinkerLoad(UPackage* InParent, const FPackagePath& InPackagePath, 
 , bHasRelocatedReferences(false)
 , bHasAppliedInstancingContext(false)
 , bFixupExportMapDone(false)
-, bHasFoundExistingExports(false)
-, bHasFinishedInitialization(false)
 , bIsGatheringDependencies(false)
 , bTimeLimitExceeded(false)
 , bUseTimeLimit(false)
 , bUseFullTimeLimit(false)
 , bLoaderNeedsEngineVersionChecks(true)
 , bHasSerializedImportTypeHierarchies(false)
+, bHasAddedDynamicImports(false)
 #if WITH_EDITOR
 , bExportsDuplicatesFixed(false)
 , bIsPackageRelocated(false)
-, bIsLoadingToPropertyBagObject(false)
 , bIsSerializingScriptProperties(false)
 #endif // WITH_EDITOR
+#if WITH_EDITORONLY_DATA
+, DynamicImportsIndex(INDEX_NONE)
+#endif // WITH_EDITORONLY_DATA
 , IsTimeLimitExceededCallCount(0)
 , TimeLimit(0.0f)
 , TickStartTime(0.0)
@@ -1228,7 +1253,7 @@ FLinkerLoad::~FLinkerLoad()
 	FLinkerManager::Get().RemoveLiveLinker(this);
 #endif
 
-	UE_CLOG(!FUObjectThreadContext::Get().IsDeletingLinkers, LogLinker, Fatal, TEXT("Linkers can only be deleted by FLinkerManager."));
+	UE_CLOGF(!FUObjectThreadContext::Get().IsDeletingLinkers, LogLinker, Fatal, "Linkers can only be deleted by FLinkerManager.");
 
 	// Detaches linker.
 	Detach();
@@ -1334,8 +1359,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::CreateLoader(
 
 		if (bCanUseAsyncLoader)
 		{
-			FAsyncArchive* AsyncArchive = new FAsyncArchive(GetPackagePath(), this,
-				GEventDrivenLoaderEnabled ? Forward<TFunction<void()>>(InSummaryReadyCallback) : TFunction<void()>([]() {}));
+			FAsyncArchive* AsyncArchive = new FAsyncArchive(GetPackagePath(), this, TFunction<void()>([]() {}));
 			Loader = AsyncArchive; // We're only allowed to delete any FAsyncArchive with this->DestroyLoader
 			bLoaderNeedsEngineVersionChecks = !(LoadFlags & LOAD_DisableEngineVersionChecks) && AsyncArchive->NeedsEngineVersionChecks();
 			if (AsyncArchive->IsError())
@@ -1442,21 +1466,13 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::CreateLoader(
 
 		//if( FLinkerLoad::FindExistingLinkerForPackage(LinkerRoot) )
 		//{
-		//	UE_LOG(LogLinker, Warning, TEXT("Linker for '%s' already exists"), *LinkerRoot->GetName() );
+		//	UE_LOGF(LogLinker, Warning, "Linker for '%ls' already exists", *LinkerRoot->GetName() );
 		//	return LINKER_Failed;
 		//}
 
 		ResetStatusInfo();
 	}
-	else if (GEventDrivenLoaderEnabled)
-	{
-		check(0);
-	}
-	if (GEventDrivenLoaderEnabled)
-	{
-		return LINKER_TimedOut;
-	}
-	else
+	
 	{
 		bool bExecuteNextStep = true;
 		if( bHasSerializedPackageFileSummary == false )
@@ -1553,7 +1569,8 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializePackageFileSummaryInternal()
 	}
 
 	// Don't load packages that are only compatible with an engine version newer than the current one.
-	if (bLoaderNeedsEngineVersionChecks && IsEnforcePackageCompatibleVersionCheck() && !FEngineVersion::Current().IsCompatibleWith(Summary.CompatibleWithEngineVersion))
+	if (bLoaderNeedsEngineVersionChecks && IsEnforcePackageCompatibleVersionCheck() &&
+		(Summary.IsFileVersionTooNew() || !FEngineVersion::Current().IsCompatibleWith(Summary.CompatibleWithEngineVersion)))
 	{
 		// Send the warning to the game thread as slate is not thread-safe
 		Async(EAsyncExecution::TaskGraphMainThread,
@@ -1781,7 +1798,12 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::UpdateFromPackageFileSummary()
 			else if (Diff.Type == ECustomVersionDifference::Newer)
 			{
 				FCustomVersion LatestVersion = FCurrentCustomVersions::Get(Diff.Version->Key).GetValue();
-
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+				FString AppName = FApp::GetName();
+				UE_ASSET_LOG(LogLinker, Error, PackagePath, TEXT("Package was saved with a newer custom version than %s. Rebuild %s to avoid this error - Tag %s Name '%s' PackageVersion %d  MaxExpected %d"),
+					*AppName, *AppName,
+					*Diff.Version->Key.ToString(), *LatestVersion.GetFriendlyName().ToString(), Diff.Version->Version, LatestVersion.Version);
+#else
 				// Loading a package with a newer custom version than the current one.
 				UE_ASSET_LOG(LogLinker, Error, PackagePath, TEXT("Package was saved with a newer custom version than the current. Tag %s Name '%s' PackageVersion %d  MaxExpected %d"),
 					*Diff.Version->Key.ToString(), *LatestVersion.GetFriendlyName().ToString(), Diff.Version->Version, LatestVersion.Version);
@@ -1797,6 +1819,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::UpdateFromPackageFileSummary()
 				);
 
 				return LINKER_Failed;
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 			}
 		}
 	}
@@ -1880,16 +1903,29 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializePackageTrailer()
 		return LINKER_Loaded;
 	}
 
-	check(PackageTrailer == nullptr);
+	check(PackageTrailer == nullptr); // There should not be any pre-existing trailer if we are serializing one
 
-	if (Summary.PayloadTocOffset > 0)
+	if (Summary.PayloadTocOffset <= 0)
 	{
-		int64 CurPos = Tell();
+		bHasSerializedPackageTrailer = true;
+		return LINKER_Loaded;
+	}
+
+	int64 CurPos = Tell();
+
+	PackageTrailer = MakeUnique<UE::FPackageTrailer>();
+
+	bool bResult = false;
+
+	// We have seen a very low rate of package file where this value is corrupted and would cause us to seek outside of the
+	// package file. Instead of crashing we can attempt to load the trailer from the end of the file rather than using the
+	// offset. For now we will continue to track the problem with an ensure while we try to hunt down the source of the
+	// corruption.
+	if (Summary.PayloadTocOffset < TotalSize())
+	{
 		Seek(Summary.PayloadTocOffset);
+		bResult = PackageTrailer->TryLoad(*this);
 
-		PackageTrailer = MakeUnique<UE::FPackageTrailer>();
-
-		bool bResult = PackageTrailer->TryLoad(*this);
 		if (!bResult && Summary.GetFileVersionUE().ToValue() == (int32)EUnrealEngineObjectUE5Version::DATA_RESOURCES)
 		{
 			// There was an issue that was causing incorrect values to be written to PayloadTocOffset for
@@ -1901,33 +1937,58 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializePackageTrailer()
 			Seek(TotalSize());
 			bResult = PackageTrailer->TryLoadBackwards(*this);
 		}
+	}
+	else
+	{
+		Seek(TotalSize());
+		bResult = PackageTrailer->TryLoadBackwards(*this);
 
-		if (!bResult)
+		// If we managed to load the trailer anyway then we should fix up the offset and warn the user that re-saving the package file will probably fix it.
+		// Otherwise we can 
+		if (bResult)
 		{
-			// If the archive has an error then we found a package trailer but it failed to serialize
-			// correctly and we most likely have a problem with the file.
-			// If the load failed but the archive is fine then the package is just of an older format
-			// and there never was a package trailer to load.
-			if (IsError())
-			{
-				UE_ASSET_LOG(LogLinker, Error, PackagePath, TEXT("Package has a corrupted package trailer"));
+			const int64 OldOffset = Summary.PayloadTocOffset;
+			Summary.PayloadTocOffset = PackageTrailer->GetPackageTrailerOffset();
 
-				Async(EAsyncExecution::TaskGraphMainThread,
-					[DebugName = GetDebugName()]()
-					{
-						FMessageLog("LoadErrors").SuppressLoggingToOutputLog(true)
-							.Error(FText::Format(NSLOCTEXT("Core", "LinkerLoad_CorruptTrailer", "Package {0} has a corrupted package trailer"),
-							FText::FromString(DebugName)));
-					}
-				);
+			// Although we can survive PayloadTocOffset being corrupted it still indicates a problem. The ensure will make sure that the
+			// problem is recorded so it can be tracked if it is still occurring.
+			ensureMsgf(!GEnsureSerializePackageTrailer, TEXT("FPackageFileSummary::PayloadTocOffset is incorrect for '%s'. Offset: %lld ArchiveSize: %lld CorrectedOffset: %lld"), *GetArchiveName(), OldOffset, TotalSize(), Summary.PayloadTocOffset);
 
-				return LINKER_Failed;
-			}
+			// Log a warning so that the user knows how to repair their package file (by re-saving it)
+			Async(EAsyncExecution::TaskGraphMainThread,
+				[DebugName = GetDebugName()]()
+				{
+					FMessageLog("LoadErrors") .Warning(
+						FText::Format(NSLOCTEXT("Core", "LinkerLoad_IncorrectSummary", "Package {0} has incorrect values in it's FPackageFileSummary, please re-save to fix this!"),
+						FText::FromString(DebugName)));
+				}
+			);
+		}
+	}
 
-			PackageTrailer.Reset();
+	Seek(CurPos); // Restore the original position
+
+	if (!bResult)
+	{
+		// If the archive has an error then we found a package trailer but it failed to serialize
+		// correctly and we most likely have a problem with the file.
+		// If the load failed but the archive is fine then the package is just of an older format
+		// and there never was a package trailer to load.
+		if (IsError())
+		{
+			Async(EAsyncExecution::TaskGraphMainThread,
+				[DebugName = GetDebugName()]()
+				{
+					FMessageLog("LoadErrors").Error(
+						FText::Format(NSLOCTEXT("Core", "LinkerLoad_CorruptTrailer", "Package {0} has a corrupted package trailer"),
+						FText::FromString(DebugName)));
+				}
+			);
+
+			return LINKER_Failed;
 		}
 
-		Seek(CurPos);
+		PackageTrailer.Reset();
 	}
 
 	bHasSerializedPackageTrailer = true;
@@ -1966,7 +2027,6 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeNameMap()
 			if (bIsAsyncLoader)
 			{
 				bFinishedPrecaching = GetAsyncLoader()->ReadyToStartReadingHeader(bUseTimeLimit, bUseFullTimeLimit, TickStartTime, TimeLimit);
-				check(!GEventDrivenLoaderEnabled || bFinishedPrecaching || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
 			}
 			else
 			{
@@ -2108,7 +2168,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupImportMap()
 		// Fix up imports, not required if everything is cooked.
 		if (!FPlatformProperties::RequiresCookedData())
 		{
-			static const FName NAME_BlueprintGeneratedClass(TEXT("BlueprintGeneratedClass"));
+			static const FName NAME_BlueprintGeneratedClass("BlueprintGeneratedClass");
 
 			auto AddNewPackageImport = [this](FObjectImport*& CurrentImport, int32 CurrentIndex, FName NewPackageName)
 				{
@@ -2166,11 +2226,11 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupImportMap()
 						if (Import->ObjectName != NAME_None)
 						{
 							FString Now = GetImportFullName(i);
-							UE_LOG(LogLinker, Verbose, TEXT("FLinkerLoad::FixupImportMap() - Renamed object from %s   to   %s"), *Was, *Now);
+							UE_LOGF(LogLinker, Verbose, "FLinkerLoad::FixupImportMap() - Renamed object from %ls   to   %ls", *Was, *Now);
 						}
 						else
 						{
-							UE_LOG(LogLinker, Verbose, TEXT("FLinkerLoad::FixupImportMap() - Removed object %s"), *Was);
+							UE_LOGF(LogLinker, Verbose, "FLinkerLoad::FixupImportMap() - Removed object %ls", *Was);
 						}
 					}
 				}
@@ -2236,7 +2296,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupImportMap()
 						// Change object name
 						Import->ObjectName = NewObjectName.ObjectName;
 
-						UE_LOG(LogLinker, Verbose, TEXT("FLinkerLoad::FixupImportMap() - Pkg<%s> - Renamed Object %s -> %s"), *LinkerRoot->GetName(), *OldObjectName.ToString(), *NewObjectName.ToString());
+						UE_LOGF(LogLinker, Verbose, "FLinkerLoad::FixupImportMap() - Pkg<%ls> - Renamed Object %ls -> %ls", *LinkerRoot->GetName(), *OldObjectName.ToString(), *NewObjectName.ToString());
 					}
 				}
 
@@ -2269,7 +2329,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupImportMap()
 						Import->ObjectName = FName(*NewDefaultObjectName);
 					}
 
-					UE_LOG(LogLinker, Verbose, TEXT("FLinkerLoad::FixupImportMap() - Pkg<%s> - Renamed Class %s -> %s"), *LinkerRoot->GetName(), *OldClassName.ToString(), *NewClassName.ToString());
+					UE_LOGF(LogLinker, Verbose, "FLinkerLoad::FixupImportMap() - Pkg<%ls> - Renamed Class %ls -> %ls", *LinkerRoot->GetName(), *OldClassName.ToString(), *NewClassName.ToString());
 				}
 			}
 
@@ -2371,7 +2431,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::PopulateInstancingContext()
 						const bool bAdded = AddInstancedMapping(InstancedOuterNameStr, Import.GetPackageName());
 						if (bAdded)
 						{
-							UE_LOG(LogLinker, Warning, TEXT("Mapping for '%s' with external package '%s' not provided while outer '%s' is instanced.")
+							UE_LOGF(LogLinker, Warning, "Mapping for '%ls' with external package '%ls' not provided while outer '%ls' is instanced."
 								, *GetImportPathName(ImportIndex), *Import.GetPackageName().ToString(), *InstancedOuterNameStr);
 						}
 					}
@@ -2401,7 +2461,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::RelocateReferences()
 		// Do not consider a package relocated if it's being loaded for Diff
 		if (bRelocated && (LoadFlags & LOAD_ForDiff) == 0)
 		{
-			UE_LOG(LogPackageRelocation, Verbose, TEXT("Loading relocated package (%s). The package was saved as (%s)."), *PackageNameToLoad, *Summary.PackageName);
+			UE_LOGF(LogPackageRelocation, Verbose, "Loading relocated package (%ls). The package was saved as (%ls).", *PackageNameToLoad, *Summary.PackageName);
 			UE::Package::Relocation::Private::ApplyRelocationToObjectImportMap(RelocationArgs, ImportMap);
 			UE::Package::Relocation::Private::ApplyRelocationToSoftObjectArray(RelocationArgs, SoftObjectPathList);
 
@@ -2563,7 +2623,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeMetaData()
 					const FString Value = PairIt.Value();
 					PairIt.RemoveCurrent();
 					CurrentMap.Add(NewKey, Value);
-					UE_LOG(LogLinker, Verbose, TEXT("Remapping old metadata key '%s' to new key '%s' on object '%s'."), *OldKey.ToString(), *NewKey.ToString(), *ObjectMetaData.Key.ToString());
+					UE_LOGF(LogLinker, Verbose, "Remapping old metadata key '%ls' to new key '%ls' on object '%ls'.", *OldKey.ToString(), *NewKey.ToString(), *ObjectMetaData.Key.ToString());
 				}
 			}
 
@@ -2587,7 +2647,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeMetaData()
 			{
 				const FString Value = RootMetaData.Value;
 				RootMetaData = TPair<FName, FString>(NewKey, Value);
-				UE_LOG(LogLinker, Verbose, TEXT("Remapping old metadata key '%s' to new key '%s' on root."), *OldKey.ToString(), *NewKey.ToString());
+				UE_LOGF(LogLinker, Verbose, "Remapping old metadata key '%ls' to new key '%ls' on root.", *OldKey.ToString(), *NewKey.ToString());
 			}
 
 			PackageMetaData.RootMetaDataMap.Add(RootMetaData.Key, RootMetaData.Value);
@@ -2723,24 +2783,41 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeImportTypeHierarchies()
 {
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FLinkerLoad::SerializeImportTypeHierarchies"), STAT_LinkerLoad_SerializeImportTypeHierarchies, STATGROUP_LinkerLoad);
 
-	if (!UE::Serialization::Private::FImportTypeHierarchy::IsSerializationEnabled())
-	{
-		return LINKER_Loaded;
-	}
-
 	// Skip serializing import types if the package does not include any or when dealing with a text format.
 	if (bHasSerializedImportTypeHierarchies || (Summary.ImportTypeHierarchiesCount == 0) || (Summary.ImportTypeHierarchiesOffset == 0) || IsTextFormat())
 	{
 		return LINKER_Loaded;
 	}
 
+	if (Summary.ImportTypeHierarchiesCount < 0)
+	{
+		return LINKER_Failed;
+	}
+
 	Seek(Summary.ImportTypeHierarchiesOffset);
 
-	FStructuredArchive::FStream Stream = StructuredArchiveRootRecord->EnterStream(TEXT("ImportTypeHierarchies"));
-	Stream << ImportTypeHierarchies;
+	int32 NumTypeHierarchies = 0;
+	FStructuredArchive::FArray Array = StructuredArchiveRootRecord->EnterArray(TEXT("ImportTypeHierarchies"), NumTypeHierarchies);
+
+	if (NumTypeHierarchies == Summary.ImportTypeHierarchiesCount)
+	{
+		for (int32 Hierarchy = 0; Hierarchy < Summary.ImportTypeHierarchiesCount; ++Hierarchy)
+		{
+			FStructuredArchive::FSlot ElementSlot = Array.EnterElement();
+
+			TPair<FPackageIndex, UE::Serialization::Private::FImportTypeHierarchy> Pair;
+			ElementSlot << Pair;
+
+			ImportTypeHierarchies.Add(Pair.Key, Pair.Value);
+		}
+	}
+	else
+	{
+		return LINKER_Failed;
+	}
 
 	// Return whether we finished this step and it's safe to start with the next.
-	if (Stream.GetUnderlyingArchive().IsCriticalError())
+	if (StructuredArchiveRootRecord->GetUnderlyingArchive().IsCriticalError())
 	{
 		return LINKER_Failed;
 	}
@@ -2754,7 +2831,177 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeImportTypeHierarchies()
 	return LINKER_Loaded;
 }
 
-#endif // WITH_EDITORONLY_DATA
+FLinkerLoad::ELinkerStatus FLinkerLoad::AddDynamicImports()
+{
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FLinkerLoad::AddDynamicImports"), STAT_LinkerLoad_AddDynamicImports, STATGROUP_LinkerLoad);
+
+	if (bHasAddedDynamicImports)
+	{
+		return LINKER_Loaded;
+	}
+
+	/* Dynamic imports are imports that were not present in a package, and get added during package loading, before imports (dependencies) are loaded
+	 * To use the feature, implement InjectDynamicImportsFor for the class of an object that must pull on additional imports, and set RF_HasDynamicImports on that object, then save the object's package.
+	 * On its next load, InjectDynamicImportsFor will be invoked, letting the implementation add new entries into the linker tables.
+	 * Be aware that the types of objects saved in a package might not represent the types active in the engine; classes can have been re-parented, deleted, etc. since the last time the package was saved.
+	 * As such when changing the class hierarchy of objects that use Dynamic Imports, mitigation steps might be taken.
+	 * 1 - A class that implemented InjectDynamicImportsFor was deleted; In this case the method will not be invoked anymore when loading a package that still has the type.
+	 * 2 - A class that implements InjectDynamicImportsFor was renamed through class redirectors; the loop below checks into core redirects to try to remap classes, the method should still be invoked on the new type.
+	 * 3 - A new class that implements InjectDynamicImportsFor was added in the class hierarchy of a type; in that case this new type is still not known to this package and the method will not be invoked until the package is re-saved.
+	 * 4 - A new class that implements InjectDynamicImportsFor was added in the class hierarchy of a type, but there already was a more basic class implementing InjectDynamicImportsFor;
+	 *     in that case, the old class will be invoked until the package is re-saved. If re-saving is not possible because of the invocation, you could mitigate with versioning by looking at the branch
+	 *     version with CustomVer(xyz) with the Linker argument, like you would do in Serialize, or disabling it temporarily to re-save, or any other method.
+	 * 5 - A class that implements InjectDynamicImportsFor was removed from the hierarchy, but the class still exists; in that case InjectDynamicImportsFor would still be invoked until the package is re-saved.
+	 *     You would also need mitigation steps like in case number 4. */
+
+	TArray<FDynamicImport> DynamicImports;
+
+	// Check if we have exports that depend on external packages
+	for (int32 ExportIndex = 0; ExportIndex < ExportMap.Num(); ++ExportIndex)
+	{
+		const FObjectExport& Export = ExportMap[ExportIndex];
+		if ((Export.ObjectFlags & RF_HasDynamicImports) == 0)
+		{
+			continue;
+		}
+
+		// Attempt to find a native class corresponding to this export
+		UClass* FoundClass = nullptr;
+		FString ClassName;
+ 
+		if (Export.ClassIndex.IsImport())
+		{
+			ClassName = GetImportPathName(Export.ClassIndex);
+		}
+		else
+		{
+			// Since the class is in this package, we won't find it as it is not loaded yet and we will rely on the ImportTypeHierarchies table below.
+			// But we might find a redirector for it, so we still get the class name.
+			ClassName = GetExportPathName(Export.ClassIndex);
+		}
+ 
+		// Check for class redirectors
+		FCoreRedirectObjectName RedirectedName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, ClassName);
+		if (RedirectedName.IsValid())
+		{
+			if (UPackage* TypePackage = FindObjectFast<UPackage>(nullptr, RedirectedName.PackageName, EFindObjectFlags::ExactClass))
+			{
+				FoundClass = FindObjectFast<UClass>(TypePackage, RedirectedName.ObjectName, EFindObjectFlags::None);
+			}
+		}
+		else
+		{
+			FoundClass = Cast<UClass>(StaticFindObject(UClass::StaticClass(), nullptr, ClassName));
+		}
+
+		// If we still cannot find it, go through its saved type hierarchy
+		if (FoundClass == nullptr)
+		{
+			const UE::Serialization::Private::FImportTypeHierarchy* TypeHierarchy = ImportTypeHierarchies.Find(Export.ClassIndex);
+			if (TypeHierarchy != nullptr && TypeHierarchy->GetSuperTypes().Num() > 0)
+			{
+				// Find the first native type, which should always be loaded
+				for (const UE::Serialization::Private::FTypeResource& TypeRes : TypeHierarchy->GetSuperTypes())
+				{
+					// Only retain native classes
+					if (TypeRes.ClassName == NAME_Class || TypeRes.ClassName == NAME_VerseClass)
+					{
+						// Check for class redirectors
+						RedirectedName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, { TypeRes.TypeName, FName{}, TypeRes.PackageName } );
+						if (RedirectedName.IsValid())
+						{
+							if (UPackage* TypePackage = FindObjectFast<UPackage>(nullptr, RedirectedName.PackageName, EFindObjectFlags::ExactClass))
+							{
+								FoundClass = FindObjectFast<UClass>(TypePackage, RedirectedName.ObjectName, EFindObjectFlags::None);
+							}
+						}
+						else
+						{
+							if (UPackage* TypePackage = FindObjectFast<UPackage>(nullptr, TypeRes.PackageName, EFindObjectFlags::ExactClass))
+							{
+								FoundClass = FindObjectFast<UClass>(TypePackage, TypeRes.TypeName, EFindObjectFlags::None);
+							}
+						}
+
+						if (FoundClass != nullptr)
+						{
+							break;
+						}
+					}
+				}
+			}
+		}
+
+		if (FoundClass != nullptr)
+		{
+			DynamicImports.SetNum(0);
+			FoundClass->CallInjectDynamicImportsFor(*this, Export, DynamicImports);
+
+			if (DynamicImports.Num() > 0)
+			{
+				ImportMap.Reserve(ImportMap.Num() + DynamicImports.Num());
+
+				for (const FDynamicImport& DynamicImport : DynamicImports)
+				{
+					if (DynamicImport.PackageName == NAME_None)
+					{
+						continue;
+					}
+
+					// set the dynamic import index if necessary 
+					if (DynamicImportsIndex == INDEX_NONE)
+					{
+						DynamicImportsIndex = ImportMap.Num();
+					}
+
+					// Create package import
+					FObjectImport& PackageImport = ImportMap.AddDefaulted_GetRef();
+					PackageImport.ObjectName = DynamicImport.PackageName;
+					PackageImport.ClassPackage = GLongCoreUObjectPackageName;
+					PackageImport.ClassName = NAME_Package;
+					PackageImport.PackageName = NAME_None;
+					PackageImport.SourceIndex = -1;
+					PackageImport.bImportOptional = false;
+					PackageImport.XObject = nullptr;
+					PackageImport.SourceLinker = nullptr;
+
+					if (!DynamicImport.ObjectName.IsNone())
+					{
+						// Create object import
+						FObjectImport& ObjectImport = ImportMap.AddDefaulted_GetRef();
+						ObjectImport.ObjectName = DynamicImport.ObjectName;
+						ObjectImport.ClassName = DynamicImport.ClassName;
+						ObjectImport.ClassPackage = DynamicImport.ClassPackage;
+						ObjectImport.OuterIndex = FPackageIndex::FromExport(ExportIndex);
+						ObjectImport.PackageName = DynamicImport.PackageName;
+						ObjectImport.SourceIndex = -1;
+						ObjectImport.bImportOptional = false;
+						ObjectImport.XObject = nullptr;
+						ObjectImport.SourceLinker = nullptr;
+					}
+
+					if (DynamicImport.InstanceName != NAME_None && DynamicImport.InstanceName != DynamicImport.PackageName)
+					{
+						InstancingContext.AddPackageMapping(DynamicImport.PackageName, DynamicImport.InstanceName);
+					}
+				}
+
+				Summary.ImportCount = ImportMap.Num();
+			}
+		}
+		else
+		{
+			UE_ASSET_LOG(LogLinker, Error, PackagePath, TEXT("AddDynamicImports failed to Find Class \"%s\" and its SuperClasses, some dynamic imports will not load correctly"),
+				*ClassName);
+		}
+	}
+
+	bHasAddedDynamicImports = true;
+
+	return LINKER_Loaded;
+}
+
+#endif // WITH_EDITOR
 
 /**
  * Serializes thumbnails
@@ -2895,11 +3142,6 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::CreateExportHash()
 {
 	DECLARE_SCOPE_CYCLE_COUNTER( TEXT( "FLinkerLoad::CreateExportHash" ), STAT_LinkerLoad_CreateExportHash, STATGROUP_LinkerLoad );
 
-	if (GEventDrivenLoaderEnabled)
-	{
-		return LINKER_Loaded;
-	}
-
 	// Initialize hash on first iteration.
 	if( ExportHashIndex == 0 )
 	{
@@ -2935,7 +3177,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FindExistingExports()
 {
 	DECLARE_SCOPE_CYCLE_COUNTER( TEXT( "FLinkerLoad::FindExistingExports" ), STAT_LinkerLoad_FindExistingExports, STATGROUP_LinkerLoad );
 
-	if( bHasFoundExistingExports == false )
+	if (!bHasFoundExistingExports.load(std::memory_order_acquire))
 	{
 		// only look for existing exports in the editor after it has started up
 #if WITH_EDITOR
@@ -2944,7 +3186,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FindExistingExports()
 			UE_SERIALIZE_ACCCESS_SCOPE_SUSPEND();
 			LoadProgressScope->EnterProgressFrame(1);
 		}
-		if( GIsEditor && GIsRunning )
+		if (GIsEditor && GIsRunning)
 		{
 			// Hunt down any existing objects and hook them up to this linker unless the user is either currently opening this
 			// package manually via the generic browser or the package is a map package. We want to overwrite (aka load on top)
@@ -2963,7 +3205,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FindExistingExports()
 #endif // WITH_EDITOR
 
 		// Avoid duplicate work in the case of async linker creation.
-		bHasFoundExistingExports = true;
+		bHasFoundExistingExports.store(true, std::memory_order_release);
 	}
 	return IsTimeLimitExceeded( TEXT("finding existing exports") ) ? LINKER_TimedOut : LINKER_Loaded;
 }
@@ -2975,7 +3217,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FinalizeCreation(TMap<TPair<FName, FPack
 {
 	DECLARE_SCOPE_CYCLE_COUNTER( TEXT( "FLinkerLoad::FinalizeCreation" ), STAT_LinkerLoad_FinalizeCreation, STATGROUP_LinkerLoad );
 
-	if( bHasFinishedInitialization == false )
+	if (!bHasFinishedInitialization.load(std::memory_order_acquire))
 	{
 #if WITH_EDITOR
 		if (LoadProgressScope)
@@ -2987,16 +3229,6 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FinalizeCreation(TMap<TPair<FName, FPack
 
 		// Add this linker to the object manager's linker array.
 		FLinkerManager::Get().AddLoader(this);
-
-		if (GEventDrivenLoaderEnabled && AsyncRoot && ObjectNameWithOuterToExportMap)
-		{
-			for (int32 ExportIndex = 0; ExportIndex < ExportMap.Num(); ++ExportIndex)
-			{
-				FPackageIndex Index = FPackageIndex::FromExport(ExportIndex);
-				const FObjectExport& Export = Exp(Index);
-				ObjectNameWithOuterToExportMap->Add(TPair<FName, FPackageIndex>(Export.ObjectName, Export.OuterIndex), Index);
-			}
-		}
 
 		if (bIsAsyncLoader)
 		{
@@ -3015,7 +3247,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FinalizeCreation(TMap<TPair<FName, FPack
 		}
 
 		// Avoid duplicate work in the case of async linker creation.
-		bHasFinishedInitialization = true;
+		bHasFinishedInitialization.store(true, std::memory_order_release);
 
 #if WITH_EDITOR
 		if (LoadProgressScope)
@@ -3233,7 +3465,13 @@ FName FLinkerLoad::GetExportClassPackage( int32 i )
 	if( Export.ClassIndex.IsImport() )
 	{
 		FObjectImport& Import = Imp(Export.ClassIndex);
-		return ImpExp(Import.OuterIndex).ObjectName;
+		if (!Import.OuterIndex.IsNull())
+		{
+			return ImpExp(Import.OuterIndex).ObjectName;
+		}
+		// Report an error if the report class index doesn't have an outer
+		UE_LOGF(LogLinker, Error, "Export '%s' Class reported as a package '%s' which might indicate corruption", *Export.ObjectName.ToUtf8String(), *Import.ObjectName.ToUtf8String());
+		return Import.ObjectName;
 	}
 	else if ( !Export.ClassIndex.IsNull() )
 	{
@@ -3276,7 +3514,7 @@ void FLinkerLoad::GatherExportDependencies(int32 ExportIndex, TSet<FDependencyRe
 	// get the list of imports the export needs
 	TArray<FPackageIndex>& ExportDependencies = DependsMap[ExportIndex];
 
-//UE_LOG(LogLinker, Warning, TEXT("Gathering dependencies for %s"), *GetExportFullName(ExportIndex));
+//UE_LOGF(LogLinker, Warning, "Gathering dependencies for %ls", *GetExportFullName(ExportIndex));
 
 	for (int32 DependIndex = 0; DependIndex < ExportDependencies.Num(); DependIndex++)
 	{
@@ -3331,7 +3569,7 @@ void FLinkerLoad::GatherImportDependencies(int32 ImportIndex, TSet<FDependencyRe
 	{
 		return;
 	}
-	//	UE_LOG(LogLinker, Warning, TEXT("  Dependency import %s [%x, %d]"), *GetImportFullName(ImportIndex), Import.SourceLinker, Import.SourceIndex);
+	//	UE_LOGF(LogLinker, Warning, "  Dependency import %ls [%x, %d]", *GetImportFullName(ImportIndex), Import.SourceLinker, Import.SourceIndex);
 
 	// if the object already exists, we don't need this import
 	if (Import.XObject)
@@ -3446,8 +3684,6 @@ void FLinkerLoad::GatherImportDependencies(int32 ImportIndex, TSet<FDependencyRe
 
 FLinkerLoad::EVerifyResult FLinkerLoad::VerifyImport(int32 ImportIndex)
 {
-	check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
-
 	FObjectImport& Import = ImportMap[ImportIndex];
 
 	// keep a string of modifiers to add to the Editor Warning dialog
@@ -3501,9 +3737,13 @@ FLinkerLoad::EVerifyResult FLinkerLoad::VerifyImport(int32 ImportIndex)
 				// serialize in the properties of the redirector (to get the object the redirector point to)
 				// Always load redirectors in case there was a circular dependency. This will allow inner redirector
 				// references to always serialize fully here before accessing the DestinationObject
-				check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
-				Redir->SetFlags(RF_NeedLoad);
-				Preload(Redir);
+				// If the redirector is now in phase2, it already has been through serialization
+				// and we don't want to risk racing with its PostLoad by forcing its reload needlessly.
+				if (!Redir->HasAnyFlags(RF_LoadCompleted) && !Redir->HasAnyInternalFlags(EInternalObjectFlags::AsyncLoadingPhase2))
+				{
+					Redir->SetFlags(RF_NeedLoad);
+					Preload(Redir);
+				}
 
 				UObject* DestObject = Redir->DestinationObject;
 
@@ -3646,7 +3886,7 @@ void StaticFindAllImportObjects(TArray<FObjectImport>& InOutImportMap, FPackageI
 
 	UPackage* Package = Cast<UPackage>(InOutImportMap[InPackageImport.ToImport()].XObject);
 	check(Package && Package->HasAnyPackageFlags(PKG_Cooked));
-	UE_LOG(LogLinker, Verbose, TEXT("Finding all imports for cooked package import '%s' ('%d')"), *Package->GetFullName(), InPackageImport.ToImport());
+	UE_LOGF(LogLinker, Verbose, "Finding all imports for cooked package import '%ls' ('%d')", *Package->GetFullName(), InPackageImport.ToImport());
 
 	auto FindInners = [&InOutImportMap](FPackageIndex InOuter, FPackageIndexArray& OutInners) -> void
 	{
@@ -3697,13 +3937,32 @@ void StaticFindAllImportObjects(TArray<FObjectImport>& InOutImportMap, FPackageI
 					}
 					else
 					{
-						UE_ASSET_LOG(LogLinker, Warning, PathOfPackageBeingLoaded, TEXT("Failed to resolve import '%s' ('%d') in outer '%s' ('%d') within cooked package '%s'"),
-							*ObjectImport.ObjectName.ToString(),
-							Inner.ToImport(),
-							*OuterObject->GetName(),
-							Outer.ToImport(),
-							*FAssetMsg::FormatPathForAssetLog(Package)
-							);
+						// Suppress warning when the missing import's declared class, or the import path itself (if a class), is registered as known-missing via CoreRedirects.
+						const FCoreRedirectObjectName ImportClassName(ObjectImport.ClassName, NAME_None, ObjectImport.ClassPackage);
+
+						// Check if the object's class is known-missing
+						bool bClassInstanceDeleted = FCoreRedirects::IsKnownMissing(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Category_InstanceOnly, ImportClassName);
+						if (!bClassInstanceDeleted)
+						{
+							// Check if the object itself is a class that is known-missing
+							ImportClassTemp.Reset();
+							OuterObject->GetPathName(nullptr, ImportClassTemp);
+							ImportClassTemp << TEXT(".");
+							ImportClassTemp << ObjectImport.ObjectName.ToString();
+
+							bClassInstanceDeleted = FCoreRedirects::IsKnownMissing(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Category_InstanceOnly, FCoreRedirectObjectName(ImportClassTemp.ToString()));
+						}
+															
+						if (!bClassInstanceDeleted)
+						{
+							UE_ASSET_LOG(LogLinker, Warning, PathOfPackageBeingLoaded, TEXT("Failed to resolve import '%s' ('%d') in outer '%s' ('%d') within cooked package '%s'"),
+								*ObjectImport.ObjectName.ToString(),
+								Inner.ToImport(),
+								*OuterObject->GetName(),
+								Outer.ToImport(),
+								*FAssetMsg::FormatPathForAssetLog(Package)
+								);
+						}
 					}
 				}
 			}
@@ -3861,7 +4120,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 
 		if (!IsPackageReferenceAllowed(Package))
 		{
-			UE_LOG(LogLinker, Warning, TEXT("VerifyImport: illegal reference to private package for import object '%s'"), *GetImportFullName(ImportIndex));
+			UE_LOGF(LogLinker, Warning, "VerifyImport: illegal reference to private package for import object '%ls'", *GetImportFullName(ImportIndex));
 			return nullptr;
 		}
 
@@ -3907,7 +4166,6 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 		return Package;
 	};
 
-	check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
 	check(IsLoading());
 	FObjectImport& Import = ImportMap[ImportIndex];
 
@@ -4028,6 +4286,65 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 #endif
 			}
 
+#if WITH_EDITORONLY_DATA
+			if (!Import.SourceLinker && OuterImport.SourceLinker && OuterImport.SourceLinker->DynamicImportsIndex != INDEX_NONE)
+			{
+				// We consider the exports of the dynamic imports of the outer as if they were exports of the outer's linker, so we
+				// explore them to find a matching export before we default back to using the the outer's linker
+				//
+				// The reasoning behind that is that dynamic imports are used to move objects in external packages 
+				// and we do not want all packages importing them to have to be resaved when this happens since we know 
+				// how to resolve the situation efficiently
+				const int32 ObjectHash = GetHashBucket( Import.ObjectName );
+
+				// Prevents any other serialization function from modifying this linker while we're reading from it
+				UE::TUniqueLock UniqueLock(OuterImport.SourceLinker->Mutex);
+
+				for (int32 i = OuterImport.SourceLinker->DynamicImportsIndex; i < OuterImport.SourceLinker->ImportMap.Num(); i++)
+				{
+					FObjectImport& ObjImport = OuterImport.SourceLinker->Imp(FPackageIndex::FromImport(i));
+					
+					if (ObjImport.SourceLinker && ObjImport.SourceLinker->ExportHash)
+					{
+						FLinkerLoad* DynamicImportLinker = ObjImport.SourceLinker;
+						
+						// go through exports to find a matching object 
+						for (int32 j= DynamicImportLinker->ExportHash[ObjectHash]; j!=INDEX_NONE; j=DynamicImportLinker->ExportMap[j].HashNext )
+						{
+							FObjectExport& ObjExport = DynamicImportLinker->ExportMap[j];
+
+							if (ObjExport.ObjectName == Import.ObjectName)
+							{
+								// walk up the outer chains to compare & validate we've got right object
+								FObjectResource* ImportOuterResource = ImpExpPtr(Import.OuterIndex);
+								FObjectResource* ExportOuterResource = DynamicImportLinker->ImpExpPtr(ObjExport.OuterIndex);
+
+								while( (ImportOuterResource && ExportOuterResource) 
+									    && ImportOuterResource->ObjectName == ExportOuterResource->ObjectName)
+								{
+									ImportOuterResource = ImpExpPtr(ImportOuterResource->OuterIndex);
+									ExportOuterResource = DynamicImportLinker->ImpExpPtr(ExportOuterResource->OuterIndex);
+								} 
+
+								// This means we managed to walk up the chain and all objects were a match
+								if (!ImportOuterResource && !ExportOuterResource)
+								{
+									UE_LOGF(LogLinker, Verbose, "Assigning %ls as linker to object %ls in %ls", *DynamicImportLinker->GetLinker()->LinkerRoot->GetName(), *Import.ObjectName.ToString(), *LinkerRoot->GetName());
+									Import.SourceLinker = DynamicImportLinker;
+									break;
+								}
+							}
+						}
+
+						if (Import.SourceLinker)
+						{
+							break;
+						}
+					}
+				}
+			}
+#endif // WITH_EDITORONLY_DATA
+
 			// Copy the SourceLinker from the FObjectImport for our Outer if the SourceLinker hasn't been set yet,
 			// Otherwise we may be overwriting a re-directed linker and SourceIndex is already from the redirected one
 			// or we had an assigned package and our linker is already set.
@@ -4054,8 +4371,10 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 		// if we do not have a linker, then this import is native/in memory only
 		if( Import.SourceLinker )
 		{
-			if (!Import.SourceLinker->bHasFoundExistingExports)
+			if (!Import.SourceLinker->bHasFoundExistingExports.load(std::memory_order_acquire))
 			{
+				// Prevents any other serialization function from modifying this linker while we're doing operations on it.
+				UE::TUniqueLock UniqueLock(Import.SourceLinker->Mutex);
 				UE_ASSET_LOG(LogLinker, Log, PackagePath, TEXT("Source linker '%s' has not processed all header information, ticking it now"), *GetNameSafe(Import.SourceLinker->LinkerRoot));
 				// This means that the source linker timed out during it's async loading tick and that the header information hasn't been fully processed yet.
 				// Make sure that the header information is available but don't process any imports or exports (LOAD_NoVerify).
@@ -4066,6 +4385,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 					return false;
 				}
 			}
+			checkf(Import.SourceLinker->bHasFoundExistingExports.load(std::memory_order_acquire), TEXT("Imported linker (%s) should have had its exports discovered by the time we are verifying imports."), *GetNameSafe(Import.SourceLinker->LinkerRoot));
 
 			// Assign the linker root of the source linker as the package we are looking for.
 			Pkg = Import.SourceLinker->LinkerRoot;
@@ -4082,7 +4402,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 				}
 				else
 				{
-					FObjectExport& SourceExport = Import.SourceLinker->ExportMap[ j ];
+					const FObjectExport& SourceExport = Import.SourceLinker->ExportMap[ j ];
 					if
 					(
 						SourceExport.ObjectName == Import.ObjectName
@@ -4094,7 +4414,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 						// matches the FObjectImport we're trying to load - double check that we have the correct one
 						if( Import.OuterIndex.IsImport() )
 						{
-							FObjectImport& OuterImport = Imp(Import.OuterIndex);
+							const FObjectImport& OuterImport = Imp(Import.OuterIndex);
 
 							// OuterImport is the FObjectImport for this resource's Outer
 							if( OuterImport.SourceLinker )
@@ -4124,7 +4444,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 								{
 									// if the import and its outer do not share a source linker, validate the import entry of the outer in the source linker matches otherwise skip resolveing the outer
 									check(SourceExport.OuterIndex.IsImport())
-									FObjectImport& SourceExportOuter = Import.SourceLinker->Imp(SourceExport.OuterIndex);
+									const FObjectImport& SourceExportOuter = Import.SourceLinker->Imp(SourceExport.OuterIndex);
 									if (SourceExportOuter.ObjectName != OuterImport.ObjectName)
 									{
 										continue;
@@ -4141,14 +4461,10 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 							}
 						}
 
-						// Since import can have export outer and vice versa now, consider import and export sharing outers to be allowed, in editor only
+						// Since import can have export outer and vice versa now, consider import and export sharing outers to be allowed
 						auto IsPrivateImportAllowed = [this](int32 InImportIndex)
 						{
-						#if WITH_EDITOR
 							return ImportIsInAnyExport(InImportIndex) || AnyExportIsInImport(InImportIndex) || AnyExportShareOuterWithImport(InImportIndex);
-						#else
-							return false;
-						#endif
 						};
 
 						const bool bIsImportPublic = !!(SourceExport.ObjectFlags & RF_Public);
@@ -4160,7 +4476,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 							FPackageIndex FoundIndex = FPackageIndex::FromImport(ImportIndex);
 							for ( int32 i = 0; i < Summary.ExportCount; i++ )
 							{
-								FObjectExport& Export = ExportMap[i];
+								const FObjectExport& Export = ExportMap[i];
 								if ( Export.SuperIndex == FoundIndex )
 								{
 									UE_ASSET_LOG(LogLinker, Log, PackagePath, TEXT("Private import was referenced by export '%s' (parent)"), *Export.ObjectName.ToString());
@@ -4181,7 +4497,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 							{
 								if ( i != ImportIndex )
 								{
-									FObjectImport& TestImport = ImportMap[i];
+									const FObjectImport& TestImport = ImportMap[i];
 									if ( TestImport.OuterIndex == FoundIndex )
 									{
 										UE_ASSET_LOG(LogLinker, Log, PackagePath, TEXT("Private import was referenced by import '%s' (outer)"), *ImportObjectName);
@@ -4356,6 +4672,42 @@ UClass* FLinkerLoad::GetExportLoadClass(int32 Index)
 }
 
 #if WITH_EDITOR
+static UStruct* FindKnownSuperStruct(const UE::Serialization::Private::FImportTypeHierarchy* ImportTypeHierarchy)
+{
+	UStruct* SuperStruct = nullptr;
+
+	if (ImportTypeHierarchy)
+	{
+		const TArray<UE::Serialization::Private::FTypeResource>& SuperTypes = ImportTypeHierarchy->GetSuperTypes();
+
+		// Types are ordered bottom-up (child classes to parent classes).
+		for (int32 TypeIndex = 0; TypeIndex < SuperTypes.Num(); ++TypeIndex)
+		{
+			const UE::Serialization::Private::FTypeResource& SuperTypeResource = SuperTypes[TypeIndex];
+
+			if (UE::CanCreatePropertyBagPlaceholderSuperType(SuperTypeResource))
+			{
+				if (UPackage* SuperTypePackage = FindObjectFast<UPackage>(nullptr, SuperTypeResource.PackageName, EFindObjectFlags::ExactClass))
+				{
+					SuperStruct = FindObjectFast<UStruct>(SuperTypePackage, SuperTypeResource.TypeName, EFindObjectFlags::None);
+				}
+			}
+
+			if (SuperStruct)
+			{
+				break;
+			}
+		}
+	}
+
+	if (!SuperStruct)
+	{
+		SuperStruct = UObject::StaticClass();
+	}
+
+	return SuperStruct;
+}
+
 UClass* FLinkerLoad::TryCreatePlaceholderClassImport(int32 ImportIndex)
 {
 	const bool bAllowPlaceholderImportTypes = UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectFeatureEnabled(UE::FPropertyBagRepository::EPlaceholderObjectFeature::ReplaceMissingTypeImportsOnLoad);
@@ -4401,8 +4753,21 @@ UClass* FLinkerLoad::TryCreatePlaceholderClassImport(int32 ImportIndex)
 
 				if (ClassObjectPackage)
 				{
+					FName ClassObjectName = Import.ObjectName;
+					EObjectFlags ClassObjectFlags = RF_Public;
+
+					// If it's now a non-native struct type, use a placeholder class type with a unique name so exports can still be serialized.
+					const UScriptStruct* ExistingType = FindObjectFast<UScriptStruct>(ClassObjectPackage, Import.ObjectName, EFindObjectFlags::None);
+					if (ExistingType)
+					{
+						ClassObjectName = MakeUniqueObjectName(ClassObjectPackage, ImportClass, ClassObjectName);
+					}
+
+					UStruct* SuperStruct = FindKnownSuperStruct(ImportTypeHierarchy);
+
 					// Create an opaque, non-native public type object that has no reflected properties.
-					ClassObject = UE::FPropertyBagRepository::CreatePropertyBagPlaceholderClass(ClassObjectPackage, ImportClass, Import.ObjectName, RF_Public);
+					UStruct* StructObject = UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(ClassObjectPackage, ImportClass, ClassObjectName, ClassObjectFlags, SuperStruct);
+					ClassObject = CastChecked<UClass>(StructObject);
 
 					// Patch it into the import table so that we resolve to this class for any future exports of this type.
 					Import.XObject = ClassObject;
@@ -4413,6 +4778,413 @@ UClass* FLinkerLoad::TryCreatePlaceholderClassImport(int32 ImportIndex)
 
 	return ClassObject;
 }
+
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+void FLinkerLoad::CreateUniversalPlaceholders()
+{
+	// Pass 0: Create necessary packages:
+	Algo::ForEach( ImportMap, [this](FObjectImport& Import)
+	{
+		TryCreateImportedPackage(Import);
+	});
+	// Pass 1: Create placeholder classes for classes that are declared in this 
+	// package:
+	Algo::ForEach( ExportMap, [this](const FObjectExport& Export)
+	{
+		TryCreatePlaceholderClassExport(Export);
+	});
+	// Pass 2: Create placeholder classes for exports that import their types.
+	// If you do this in pass 1 you'll not give classes within the package a chance
+	// to create themselves reasonably...
+	Algo::ForEach( ExportMap, [this](const FObjectExport& Export)
+	{
+		TryCreateImportedClassForExport(Export);
+	});
+	// Pass 3: Create remaining placeholder classes for imports:
+	TryCreateImportedClassesForImports();
+	// The required classes are now mostly created, but more placeholders may
+	// be created as we read properties from the objects (either from 
+	// LoadAllObjects or EndLoad)
+}
+
+void FLinkerLoad::TryCreateImportedPackage(FObjectImport& Import)
+{
+	if( !Import.OuterIndex.IsNull() )
+	{
+		return;
+	}
+	
+	FName ObjectName = InstancingContext.RemapPackage(Import.ObjectName);
+	UPackage* Pkg = CreatePackage(*ObjectName.ToString());
+	Pkg->SetPackageFlags(PKG_InMemoryOnly); // tag as in memory so we don't check for a corresponding FLinker
+	Import.XObject = Pkg;
+}
+
+void FLinkerLoad::CreatePlaceholderImport(FObjectImport& Import)
+{
+	// Packages and obviously identifiable classes have already been created
+	// by the prepass (CreateUniversalPlaceholders):
+	UPackage* ClassPackage = FindObjectFast<UPackage>( nullptr, Import.ClassPackage, EFindObjectFlags::None );
+	check(ClassPackage);
+	UClass*	FindClass = FindObjectFast<UClass>( ClassPackage, Import.ClassName, EFindObjectFlags::None );
+	check(FindClass);
+	UObject* FindOuter = FindOuter = IndexToObject( Import.OuterIndex );;
+	UObject* FindObject = FindImportFast(FindClass, FindOuter, Import.ObjectName); // import was already created, likely by native code
+	if(FindObject)
+	{
+		return;
+	}
+
+	if(FindClass->IsChildOf(UClass::StaticClass()))
+	{
+		ForceCreatePlaceholderClassImport(Import);
+	}
+	else
+	{
+		FindObject = NewObject<UObject>(FindOuter, FindClass, Import.ObjectName, RF_Public);
+		if(UScriptStruct* Struct = Cast<UScriptStruct>(FindObject))
+		{
+			// add a single property to avoid creating a 0 sized struct. Zero sized allocations
+			// are supported by some systems, but containers are generally unhappy with zero stride
+			// container elements. We can't just use the fallback struct as we want a proper
+			// object name:
+			FBoolProperty* Property = new FBoolProperty(Struct, "__PlaceholderSentinel");
+			Struct->ChildProperties = Property;
+			Struct->StaticLink(true); // make the struct roughly usable, it's just a dummy type
+		}
+		Import.XObject = FindObject;
+	}
+}
+
+void FLinkerLoad::TryCreatePlaceholderClassExport(const FObjectExport& Export)
+{
+	if(!Export.ClassIndex.IsExport())
+	{
+		return;
+	}
+	
+	const int32 ExportIndex = Export.ClassIndex.ToExport();
+	FObjectExport& ExportClass = ExportMap[ExportIndex];
+	if (ExportClass.Object)
+	{
+		check(ExportClass.Object->IsA<UClass>());
+		return;
+	}
+
+	// We need two pieces of external information to create the class defined
+	// in this package:
+	//	1. The class of the class (e.g. UClass::StaticClass(), or 
+	//		UBlueprintGeneratedClass::StaticClass())
+	//	2. The class that the class inherits from (e.g. AActor::StaticClass())
+	// Find or create both of them - at the moment these are always import so no
+	// topo sort is needed for exports:
+	check(ExportClass.ClassIndex.IsImport());
+	UClass* const ClassOfClass = ForceCreatePlaceholderClassImport(
+		ImportMap[ExportClass.ClassIndex.ToImport()], UClass::StaticClass());
+		
+	check(ExportClass.SuperIndex.IsImport());
+	UClass* const SuperClass = ForceCreatePlaceholderClassImport(
+		ImportMap[ExportClass.SuperIndex.ToImport()]);
+
+	// With required imports resolved, we can now create the export object (which is
+	// a class) and its cdo:
+	UClass* const ClassObject = 
+		Cast<UClass>(UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(
+			LinkerRoot, ClassOfClass, ExportClass.ObjectName, RF_Public, SuperClass));
+	ClassObject->SetLinker(this, ExportIndex);
+	ClassObject->SetFlags(
+		ExportClass.ObjectFlags|
+		RF_NeedLoad|RF_NeedPostLoad|RF_NeedPostLoadSubobjects|RF_WasLoaded);
+	FUObjectThreadContext::Get().GetSerializeContext()->AddLoadedObject(ClassObject);
+	ExportClass.Object = ClassObject;
+
+	UObject* const ClassCDO = ClassObject->GetDefaultObject(false);
+	// find export index for the cdo, if any:
+	const FName CDOName = ClassCDO->GetFName();
+	const int32 CDOIndex = ExportMap.IndexOfByPredicate(
+		[CDOName, ExportIndex](const FObjectExport& Export)
+		{
+			return Export.ObjectName == CDOName &&
+				Export.ClassIndex.IsExport() &&
+				Export.ClassIndex.ToExport() == ExportIndex;
+		}
+	);
+	if(CDOIndex != INDEX_NONE)
+	{
+		ClassCDO->SetFlags(
+			RF_NeedLoad|RF_NeedPostLoad|RF_NeedPostLoadSubobjects|RF_WasLoaded);
+		FObjectExport& CDOExport = ExportMap[CDOIndex];
+		FUObjectThreadContext::Get().GetSerializeContext()->AddLoadedObject(ClassCDO);
+		CDOExport.Object = ClassCDO;
+		ClassCDO->SetLinker(this, CDOIndex);
+	}
+}
+
+void FLinkerLoad::TryCreateImportedClassForExport(const FObjectExport& Export)
+{
+	if(!Export.ClassIndex.IsImport())
+	{
+		return;
+	}
+
+	FObjectImport& Import = ImportMap[ Export.ClassIndex.ToImport() ];
+	if(Import.XObject != nullptr) // already resolved, living with whatever we've found
+	{
+		return;
+	}
+
+	// Look for an object that already exists, even in our reduced condition - 
+	// this allows coreuobject to function without any placeholders for coreuobject
+	// level types:
+	FObjectImport& OuterImport = ImportMap[ Import.OuterIndex.ToImport() ];
+	if(!OuterImport.XObject)
+	{
+		OuterImport.XObject = FindObjectFast<UPackage>(
+			nullptr, OuterImport.ObjectName, EFindObjectFlags::ExactClass);
+	}
+
+	if(OuterImport.XObject)
+	{
+		Import.XObject = StaticFindObjectFastInternal(
+			nullptr, OuterImport.XObject, Import.ObjectName, EFindObjectFlags::ExactClass);
+	}
+
+	// failed to resolve, create the placeholder:
+	if(!Import.XObject)
+	{
+		ForceCreatePlaceholderClassImport(ImportMap[Export.ClassIndex.ToImport()]);
+	}
+}
+
+void FLinkerLoad::TryCreateImportedClassesForImports()
+{
+	// The purpose of this function is to build a complete and correct view of
+	// *imported* classes, including consistent use of custom class types that
+	// are not knowably derived from uclass because their associated native
+	// code is not loaded.
+	
+	// Helper function to build a FSoftObjectPath from a not yet loaded FObjectImport:
+	const auto ObjectImportToSoftObjectPath = [this](const FObjectImport& Import) -> FSoftObjectPath
+	{
+		if(Import.OuterIndex.IsNull())
+		{
+			return FSoftObjectPath(FTopLevelAssetPath(Import.ObjectName, FName()));
+		}
+
+		// common case is root level import, so preallocating for that:
+		TArray<FName, TInlineAllocator<2>> Names;
+		const FObjectResource* Current = &Import;
+
+		while (Current)
+		{
+			Names.Add(Current->ObjectName);
+			if (Current->OuterIndex.IsNull())
+			{
+				break;
+			}
+			Current = &ImpExp(Current->OuterIndex);
+		}
+		check(Names.Num() >= 2);
+		FTopLevelAssetPath Path(Names[Names.Num() - 1], Names[Names.Num() - 2]);
+		FUtf8String SubPath;
+		if(Names.Num() > 2 )
+		{
+			for( int32 Iter = Names.Num() - 3; Iter >= 0; --Iter )
+			{
+				SubPath.Append(Names[Iter].ToString());
+				if(Iter >= 1)
+				{
+					SubPath.Append(".");
+				}
+			}
+		}
+		
+		return FSoftObjectPath(Path, SubPath);
+	};
+
+	// Gather all identities of all objects used as a class in
+	// the import table:
+	TSet<FSoftObjectPath> ImportedClasses;
+	Algo::Transform( ImportMap, ImportedClasses, [&](const FObjectImport& Import)
+	{
+		return FSoftObjectPath(
+			FTopLevelAssetPath(Import.ClassPackage, Import.ClassName)
+		);
+	});
+
+	// root classes identified by usage as a class in an import
+	// now look for classes that are instances of classes:
+	TMap<FSoftObjectPath, int32> ClassToImportIndex;
+	TMap<FSoftObjectPath, FSoftObjectPath> AllClassesWithClassTypes;
+	TSet<FSoftObjectPath> DiscoveredClassTypes;
+	const FSoftObjectPath ClassPath(UClass::StaticClass());
+	const FSoftObjectPath ObjectPath(UObject::StaticClass());
+
+	for( int32 ImportIndex = 0; ImportIndex < ImportMap.Num(); ++ImportIndex )
+	{
+		const FObjectImport& Import = ImportMap[ImportIndex];
+		// This import may be a UClass, test it by seeing if it's used as
+		// an imported class:
+		FSoftObjectPath ImportPath = ObjectImportToSoftObjectPath(Import);
+		if( ImportedClasses.Contains(ImportPath) )
+		{
+			ClassToImportIndex.Add(ImportPath, ImportIndex);
+			check(!AllClassesWithClassTypes.Contains(ImportPath)); // duplicate import map?
+			FSoftObjectPath ImportClassPath(
+				FTopLevelAssetPath(Import.ClassPackage, Import.ClassName)
+			);
+			if(ImportClassPath == ClassPath)
+			{
+				// a normal class type:
+				AllClassesWithClassTypes.Add( 
+					ImportPath, 
+					ObjectPath
+				);
+			}
+			else
+			{
+				// a custom class type:
+				AllClassesWithClassTypes.Add( 
+					ImportPath, 
+					ImportClassPath
+				);
+				DiscoveredClassTypes.Add(ImportClassPath);
+			}
+		}
+	}
+
+	// All imports categorized, finally categorize implicitly used
+	// classes that are themselves not an import:
+	// would prevent toposort from organizing our classes:
+	AllClassesWithClassTypes.Add(ObjectPath, FSoftObjectPath());
+	AllClassesWithClassTypes.Add(ClassPath, ObjectPath);
+	for(const FSoftObjectPath& ImplicitClass : ImportedClasses)
+	{
+		if(!AllClassesWithClassTypes.Contains(ImplicitClass))
+		{
+			ClassToImportIndex.Add(ImplicitClass, INDEX_NONE);
+			if(!DiscoveredClassTypes.Contains(ImplicitClass))
+			{
+				AllClassesWithClassTypes.Add(
+					ImplicitClass, ObjectPath
+				);
+			}
+			else
+			{
+				AllClassesWithClassTypes.Add(
+					ImplicitClass, ClassPath
+				);
+			}
+		}
+	}
+
+	// topological sort of the classes - check for cycles
+	TArray<FSoftObjectPath> AllClassesOrdered;
+	AllClassesWithClassTypes.GenerateKeyArray(AllClassesOrdered);
+
+	const bool bOrderedClassNodes = Algo::TopologicalSort(AllClassesOrdered,
+		[&AllClassesWithClassTypes](const FSoftObjectPath& Node)
+		{
+			TArray<FSoftObjectPath> Deps;
+			// This lambda defines dependencies for each node
+			// i.e. which nodes must come before this one.
+			if (const FSoftObjectPath* Parent = AllClassesWithClassTypes.Find(Node))
+			{
+				Deps.Add(*Parent);
+			}
+			return Deps;
+		}
+	);
+	check(bOrderedClassNodes); // cycles in class hierarchy, this should never have happened
+
+	// Classes have been ordered and discovered, we can now create remaining placeholder
+	// classes:
+	for(const FSoftObjectPath& Node : AllClassesOrdered)
+	{
+		const UObject* Existing = Node.ResolveObject();
+		if(Existing)
+		{
+			continue;
+		}
+
+		const int32 ImportIndex = ClassToImportIndex.FindChecked(Node);
+		if(ImportIndex != INDEX_NONE)
+		{
+			ForceCreatePlaceholderClassImport(ImportMap[ImportIndex]);
+		}
+		else
+		{
+			// implicit import, just create the class (with a package if necessary):
+			const FName PackageName = Node.GetLongPackageFName();
+			UPackage* ClassPackage = FindObjectFast<UPackage>( 
+				nullptr, PackageName, EFindObjectFlags::None );
+			if(!ClassPackage)
+			{
+				ClassPackage = CreatePackage(*PackageName.ToString());
+				// tag as in memory so no code checks for a corresponding FLinker:
+				ClassPackage->SetPackageFlags(PKG_InMemoryOnly);
+			}
+			const FSoftObjectPath& CustomClass = AllClassesWithClassTypes.FindChecked(Node);
+			UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(
+				ClassPackage, 
+				UClass::StaticClass(), 
+				Node.GetAssetPath().GetAssetName(), 
+				RF_Public, 
+				CastChecked<UClass>(CustomClass.ResolveObject()));
+		}
+	}
+}
+
+UClass* FLinkerLoad::ForceCreatePlaceholderClassImport(FObjectImport& Import, UClass* SuperClassOverride)
+{
+	// Placeholder already created:
+	if (Import.XObject)
+	{
+		return CastChecked<UClass>(Import.XObject);
+	}
+
+	if(!SuperClassOverride)
+	{
+		SuperClassOverride = UObject::StaticClass();
+	}
+
+	UObject* ImportClassPackage = FindObjectFast<UPackage>(nullptr, Import.ClassPackage, EFindObjectFlags::ExactClass);
+	UClass* ImportClass = FindObjectFast<UClass>(ImportClassPackage, Import.ClassName, EFindObjectFlags::None);
+	if(!ImportClass)
+	{
+		ImportClass = UClass::StaticClass();
+	}
+
+	// outer should have already been created by pass 0:
+	UPackage* ClassObjectPackage = Cast<UPackage>(IndexToObject(Import.OuterIndex));
+	check(ClassObjectPackage);
+	
+	UClass* PlaceholderClass = FindObjectFast<UClass>( ClassObjectPackage, Import.ObjectName, EFindObjectFlags::None );
+	if(!PlaceholderClass)
+	{
+		PlaceholderClass = CastChecked<UClass>(UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(
+			ClassObjectPackage, ImportClass, Import.ObjectName, RF_Public, SuperClassOverride));
+	}
+
+	Import.XObject = PlaceholderClass;
+	return PlaceholderClass;
+}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
+#if UE_INTERNAL_LINKER_BOUNDS
+void FLinkerLoad::SetBoundsImpl(FArchiveBounds NewBounds)
+{
+	if(UE::Private::ShouldEnforceLinkerObjectBounds())
+	{
+		CurrentBounds = NewBounds;
+	}
+}
+
+FArchiveBounds FLinkerLoad::GetBoundsImpl() const
+{
+	return CurrentBounds;
+}
+#endif // UE_INTERNAL_LINKER_BOUNDS
 
 UClass* FLinkerLoad::TryCreatePlaceholderClassForExport(int32 ExportIndex)
 {
@@ -4528,7 +5300,10 @@ void FLinkerLoad::LoadAllObjects(bool bForcePreload)
 
 	// Tick the heartbeat if we're loading on the game thread
 	const bool bShouldTickHeartBeat = IsInGameThread();
-
+	
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	CreateUniversalPlaceholders();
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 	for(int32 ExportIndex = 0; ExportIndex < ExportMap.Num(); ++ExportIndex)
 	{
 #if WITH_EDITOR
@@ -4598,80 +5373,7 @@ FName FLinkerLoad::ResolveResourceName( FPackageIndex ResourceIndex )
 
 UObject* FLinkerLoad::ResolveResource(FPackageIndex Index)
 {
-	FArchive& Ar = *this;
-
-	if (GEventDrivenLoaderEnabled && bForceSimpleIndexToObject)
-	{
-		check(Ar.IsLoading() && AsyncRoot);
-
-		if (Index.IsNull())
-		{
-			return nullptr;
-		}
-		else if (Index.IsExport())
-		{
-			return Exp(Index).Object;
-		}
-		else
-		{
-			return Imp(Index).XObject;
-		}
-	}
-
 	return IndexToObject(Index);
-}
-
-int32 FLinkerLoad::FindExportIndex( FName ClassName, FName ClassPackage, FName ObjectName, FPackageIndex ExportOuterIndex )
-{
-	int32 iHash = GetHashBucket( ObjectName );
-
-	for( int32 i=ExportHash[iHash]; i!=INDEX_NONE; i=ExportMap[i].HashNext )
-	{
-		if (!ensureMsgf(ExportMap.IsValidIndex(i), TEXT("Invalid index [%d/%d] while attempting to find export index '%s' LinkerRoot '%s'"), i, ExportMap.Num(), *ObjectName.ToString(), *GetNameSafe(LinkerRoot)))
-		{
-			break;
-		}
-		else
-		{
-			if
-			(  (ExportMap[i].ObjectName == ObjectName)
-				&& ((GetExportClassName(i) == NAME_ObjectRedirector) == (ClassName == NAME_ObjectRedirector)) // If we are not explicitly looking for a redirector, skip for now as it will be properly handled in VerifyImport
-				&& (ExportMap[i].OuterIndex == ExportOuterIndex
-				|| ExportOuterIndex.IsImport()) // this is very not legit to be passing INDEX_NONE into this function to mean "ignore"
-			)
-			{
-				if ((ClassPackage != GetExportClassPackage(i)) || (ClassName != GetExportClassName(i)))
-				{
-					UE_ASSET_LOG(LogLinker, Warning, PackagePath, TEXT("Resolved export with a different class: export class '%s.%s', package class '%s.%s'. Resave to fix."),
-						 *GetExportClassPackage(i).ToString(), *GetExportClassName(i).ToString(), *ClassPackage.ToString(), *ClassName.ToString());
-				}
-
-				return i;
-			}
-		}
-	}
-
-	// If an object with the exact class wasn't found, look for objects with a subclass of the requested class.
-	for(int32 ExportIndex = 0;ExportIndex < ExportMap.Num();ExportIndex++)
-	{
-		FObjectExport&	Export = ExportMap[ExportIndex];
-
-		if(Export.ObjectName == ObjectName && (ExportOuterIndex.IsImport() || Export.OuterIndex == ExportOuterIndex)) // this is very not legit to be passing INDEX_NONE into this function to mean "ignore"
-		{
-			UClass*	ExportClass = dynamic_cast<UClass*>(IndexToObject(Export.ClassIndex));
-
-			// See if this export's class inherits from the requested class.
-			for(UClass* ParentClass = ExportClass;ParentClass;ParentClass = ParentClass->GetSuperClass())
-			{
-				if(ParentClass->GetFName() == ClassName)
-				{
-					return ExportIndex;
-				}
-			}
-		}
-	}
-
-	return INDEX_NONE;
 }
 
 /**
@@ -4713,8 +5415,6 @@ void FLinkerLoad::Preload( UObject* Object )
 #endif // LOADTIMEPROFILERTRACE_ENABLED
 
 			UClass* Cls = Cast<UClass>(Object);
-			checkf(!GEventDrivenLoaderEnabled || !bLockoutLegacyOperations || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME,
-				TEXT("Invalid call to FLinkerLoad::Preload while using the EDL. '%s' should have been reported via GetPreloadDependencies instead."), *Object->GetPathName());
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 			bool const bIsNonNativeObject = !Object->GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn);
 			// we can determine that this is a blueprint class/struct by checking if it
@@ -4789,7 +5489,9 @@ void FLinkerLoad::Preload( UObject* Object )
 				// for placeholder objects that have no explicit type, we only want to serialize the TPS stream
 				bool bSerializeOnlyScriptProperties = false;
 				const bool bDoesSavedClassMatchActualClass = DoesSavedClassMatchActualClass(ExportIndex);
-				FGuardValue_Bitfield(bIsLoadingToPropertyBagObject, UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object));
+				bool& bIsLoadingToPropertyBagObject = FUObjectThreadContext::Get().GetSerializeContext()->bIsLoadingToPropertyBagObject;
+				TGuardValue<bool> ScopeGuard(bIsLoadingToPropertyBagObject, UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object));
+				bool bCanRunNativeSerialize = !bIsLoadingToPropertyBagObject;
 				if (UEVer() >= EUnrealEngineObjectUE5Version::SCRIPT_SERIALIZATION_OFFSET)
 				{
 					if (bIsLoadingToPropertyBagObject || !bDoesSavedClassMatchActualClass)
@@ -4797,13 +5499,22 @@ void FLinkerLoad::Preload( UObject* Object )
 						// note: script start/end offsets are relative to the export's offset in the file
 						StartPos += Export.ScriptSerializationStartOffset;
 						ExpectedSerialSize = Export.ScriptSerializationEndOffset - Export.ScriptSerializationStartOffset;
-						bSerializeOnlyScriptProperties = true;	// signals that we can safely narrow the load to SerializeScriptProperties()
+						// Some UObjects (e.g. URigHierarchy) don't invoke base serialize, and thus won't write out any tagged data to read, even the
+						// none terminator. We can detect those by checking for 0 bytes expected and skip tagged serialization
+						bSerializeOnlyScriptProperties = ExpectedSerialSize != 0;	// signals that we can safely narrow the load to SerializeScriptProperties()
+						// even if we can't serialize the script properties, when
+						// the above conditions are met we don't want to run the native serializer:
+						bCanRunNativeSerialize = false;
 					}
 				}
 #endif
 				// move to the position in the file where this object's data
 				// is stored
 				Seek(StartPos);
+				#if UE_INTERNAL_LINKER_BOUNDS
+				// Update archive bounds with object known size:
+				FArchiveBoundsScope ArchiveBounds(SetBounds(ExpectedSerialSize)); 
+				#endif // UE_INTERNAL_LINKER_BOUNDS
 
 				FAsyncArchive* AsyncLoader = GetAsyncLoader();
 
@@ -4813,7 +5524,7 @@ void FLinkerLoad::Preload( UObject* Object )
 					if (AsyncLoader)
 					{
 						bool bReady = AsyncLoader->PrecacheWithTimeLimit(Export.SerialOffset, Export.SerialSize, bUseTimeLimit, bUseFullTimeLimit, TickStartTime, TimeLimit);
-						UE_CLOG(!(bReady || !bUseTimeLimit || !FPlatformProperties::RequiresCookedData()), LogLinker, Warning, TEXT("Hitch on async loading of %s; this export was not properly precached."), *Object->GetFullName());
+						UE_CLOGF(!(bReady || !bUseTimeLimit || !FPlatformProperties::RequiresCookedData()), LogLinker, Warning, "Hitch on async loading of %ls; this export was not properly precached.", *Object->GetFullName());
 					}
 					else
 					{
@@ -4845,6 +5556,9 @@ void FLinkerLoad::Preload( UObject* Object )
 #endif
 
 					UE::FScopedObjectSerializeContext ObjectSerializeScope(Object, *this);
+#if WITH_EDITOR
+					FGuardValue_Bitfield(bIsSerializingScriptProperties, false);
+#endif // WITH_EDITOR
 
 					if (Object->HasAnyFlags(RF_ClassDefaultObject))
 					{
@@ -4865,7 +5579,6 @@ void FLinkerLoad::Preload( UObject* Object )
 
 							// reset the flag and return (don't worry, we make
 							// sure to force load this later)
-							check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
 							Object->SetFlags(RF_NeedLoad);
 							Seek(SavedPos);
 							return;
@@ -4899,7 +5612,7 @@ void FLinkerLoad::Preload( UObject* Object )
 					else
 					{
 #if WITH_EDITOR
-						static const FName NAME_UObjectSerialize = FName(TEXT("UObject::Serialize, Name, ClassName"));
+						static const FName NAME_UObjectSerialize = FName("UObject::Serialize, Name, ClassName");
 						FArchive::FScopeAddDebugData P(*this, NAME_UObjectSerialize);
 						FArchive::FScopeAddDebugData N(*this, Object->GetFName());
 						FArchive::FScopeAddDebugData C(*this, Object->GetClass()->GetFName());
@@ -4941,7 +5654,7 @@ void FLinkerLoad::Preload( UObject* Object )
 							{
 								Object->SerializeScriptProperties(*this);
 							}
-							else
+							else if (bCanRunNativeSerialize)
 #endif
 							{
 								Object->Serialize(*this);
@@ -5027,7 +5740,7 @@ void FLinkerLoad::Preload( UObject* Object )
 					{
 						UE_ASSET_LOG(LogLinker, Warning, PackagePath, TEXT("%s: Serial size mismatch: Got %d, Expected %" INT64_FMT), *Object->GetFullName(), (int32)SizeSerialized, ExpectedSerialSize);
 					}
-					else
+					else if (!UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object))
 					{
 						UE_ASSET_LOG(LogLinker, Fatal, PackagePath, TEXT("%s: Serial size mismatch: Got %d, Expected %" INT64_FMT), *Object->GetFullName(), (int32)SizeSerialized, ExpectedSerialSize);
 					}
@@ -5211,7 +5924,6 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 		TGuardValue<void*> GuardThreadContextAsyncPackage(FUObjectThreadContext::Get().AsyncPackage, AsyncRoot);
 		UE_TRACK_REFERENCING_PACKAGE_SCOPED(LinkerRoot->GetFName(), PackageAccessTrackingOps::NAME_Load);
 		FUObjectSerializeContext* CurrentLoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-		check(!GEventDrivenLoaderEnabled || !bLockoutLegacyOperations || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
 		check(Export.ObjectName!=NAME_None || !(Export.ObjectFlags&RF_Public));
 		check(IsLoading());
 
@@ -5228,7 +5940,7 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 
 				FString OuterName = Export.OuterIndex.IsNull() ? LinkerRoot->GetFullName() : GetFullImpExpName(Export.OuterIndex);
 				FString ClassName = GetClassName(Export.ThisIndex).ToString();
-				UE_CLOG(Export.ObjectFlags & EObjectFlags::RF_Public, LogLinker, Warning, TEXT("Unable to load %s with outer %s because its class (%s) does not exist"), *Export.ObjectName.ToString(), *OuterName, *ClassName);
+				UE_CLOGF(Export.ObjectFlags & EObjectFlags::RF_Public, LogLinker, Warning, "Unable to load %ls with outer %ls because its class (%ls) does not exist", *Export.ObjectName.ToString(), *OuterName, *ClassName);
 				return nullptr;
 			}
 		}
@@ -5332,7 +6044,6 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 					const UClass* AsClass = dynamic_cast<UClass*>(SuperStruct);
 					if (AsClass && !AsClass->GetDefaultObject(false))
 					{
-						check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
 						SuperStruct->SetFlags(RF_NeedLoad);
 						Preload(SuperStruct);
 					}
@@ -5536,8 +6247,6 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 				CurrentLoadContext->AddLoadedObject(Export.Object);
 				if (!Export.Object->HasAnyFlags(RF_LoadCompleted) && (!LinkerRoot->IsFullyLoaded() || IsBlueprintFinalizationPending()))
 				{
-					check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
-
 					if (Export.Object->HasAnyFlags(RF_ClassDefaultObject))
 					{
 						// Class default objects cannot have PostLoadSubobjects called on them
@@ -5630,7 +6339,7 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 				PreloadSubobjects(PreloadClass->GetSuperClass());
 				SubObjects.Reset();
 
-				GetObjectsWithOuter(PreloadClass->GetDefaultObject(), SubObjects, /*bIncludeNestedObjects=*/ false, /*ExclusionFlags=*/ RF_NoFlags, /*InternalExclusionFlags=*/ EInternalObjectFlags::Native);
+				GetObjectsWithOuter(PreloadClass->GetDefaultObject(), SubObjects, EGetObjectsFlags::None, /*ExclusionFlags=*/ RF_NoFlags, /*InternalExclusionFlags=*/ EInternalObjectFlags::Native);
 
 				for (UObject* SubObject : SubObjects)
 				{
@@ -5832,6 +6541,13 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 				CurrentLoadContext->IncrementForcedExportCount();
 				FLinkerManager::Get().AddLoaderWithForcedExports(this);
 			}
+
+#if WITH_EDITOR && !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Export.Object))
+			{
+				UE_ASSET_LOG(LogLinker, Log, PackagePath, TEXT("Export %s created with placeholder type: %s"), *Export.Object->GetName(), *LoadClass->GetFullName());
+			}
+#endif
 		}
 	}
 	return Export.bExportLoadFailed ? nullptr : Export.Object;
@@ -5864,8 +6580,6 @@ bool FLinkerLoad::IsImportNative(const int32 Index) const
 // Return the loaded object corresponding to an import index; any errors are fatal.
 UObject* FLinkerLoad::CreateImport( int32 Index )
 {
-	check(!GEventDrivenLoaderEnabled || !bLockoutLegacyOperations || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
-
 	FScopedCreateImportCounter ScopedCounter( this, Index );
 	FObjectImport& Import = ImportMap[ Index ];
 
@@ -5887,101 +6601,9 @@ UObject* FLinkerLoad::CreateImport( int32 Index )
 	// Imports can have no name if they were filtered out due to package redirects, skip in that case
 	if (Import.XObject == nullptr && Import.ObjectName != NAME_None)
 	{
-		FUObjectSerializeContext* CurrentLoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-		if (!GIsEditor && !IsRunningCommandlet())
-		{
-			// Try to find existing version in memory first.
-			if( UPackage* ClassPackage = FindObjectFast<UPackage>( nullptr, Import.ClassPackage, EFindObjectFlags::None ) )
-			{
-				if( UClass*	FindClass = FindObjectFast<UClass>( ClassPackage, Import.ClassName, EFindObjectFlags::None ) ) //
-				{
-					// Make sure the class has been loaded and linked before creating a CDO.
-					// This is an edge case, but can happen if a blueprint package has not finished creating exports for a class
-					// during async loading, and another package creates the class via CreateImport while in cooked builds because
-					// we don't call preload immediately after creating a class in CreateExport like in non-cooked builds.
-					Preload( FindClass );
-
-					FindClass->GetDefaultObject(); // build the CDO if it isn't already built
-					UObject*	FindObject		= nullptr;
-
-					// Import is a toplevel package.
-					if( Import.OuterIndex.IsNull() )
-					{
-						FName ObjectName = InstancingContext.RemapPackage(Import.ObjectName);
-						// Instancing context supports remapping editor-only references to none, handle this case here.
-						UPackage* Pkg = !ObjectName.IsNone() ? CreatePackage(*ObjectName.ToString()) : nullptr;
-						if (IsPackageReferenceAllowed(Pkg))
-						{
-							FindObject = Pkg;
-						}
-					}
-					// Import is regular import/ export.
-					else
-					{
-						// Find the imports' outer.
-						UObject* FindOuter = nullptr;
-						// Import.
-						if( Import.OuterIndex.IsImport() )
-						{
-							FObjectImport& OuterImport = Imp(Import.OuterIndex);
-							// Outer already in memory.
-							if( OuterImport.XObject )
-							{
-								FindOuter = OuterImport.XObject;
-							}
-							// Outer is toplevel package, create/ find it.
-							else if( OuterImport.OuterIndex.IsNull() )
-							{
-								FName ObjectName = InstancingContext.RemapPackage(OuterImport.ObjectName);
-								// Instancing context supports remapping editor-only references to none, handle this case here as well.
-								UPackage* Pkg = !ObjectName.IsNone() ? CreatePackage(*ObjectName.ToString()) : nullptr;
-								if (IsPackageReferenceAllowed(Pkg))
-								{
-									FindOuter = Pkg;
-								}
-
-							}
-							// Outer is regular import/ export, use IndexToObject to potentially recursively load/ find it.
-							else
-							{
-								FindOuter = IndexToObject( Import.OuterIndex );
-							}
-						}
-						// Export.
-						else
-						{
-							// Create/ find the object's outer.
-							FindOuter = IndexToObject( Import.OuterIndex );
-						}
-						if (!FindOuter)
-						{
-							// This can happen when deleting native properties or restructing blueprints. If there is an actual problem it will be caught when trying to resolve the outer itself
-							FString OuterName = Import.OuterIndex.IsNull() ? LinkerRoot->GetFullName() : GetFullImpExpName(Import.OuterIndex);
-							UE_ASSET_LOG(LogLinker, Verbose, PackagePath, TEXT("CreateImport: Failed to load Outer for resource '%s': %s"), *Import.ObjectName.ToString(), *OuterName);
-							return NULL;
-						}
-
-						// Find object now that we know it's class, outer and name.
-						FindObject = FindImportFast(FindClass, FindOuter, Import.ObjectName);
-					}
-
-					if( FindObject )
-					{
-#if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-						// Don't use the object if it's still waiting on some part of a deferred load!
-						const FLinkerLoad* ObjLinker = FindObject->GetLinker();
-						if (!ObjLinker || !ObjLinker->IsBlueprintFinalizationPending())
-#endif	// USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-						{
-							// Associate import and indicate that we associated an import for later cleanup.
-							Import.XObject = FindObject;
-							CurrentLoadContext->IncrementImportCount();
-							FLinkerManager::Get().AddLoaderWithNewImports(this);
-						}
-					}
-				}
-			}
-		}
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		CreatePlaceholderImport(Import);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 		if( Import.XObject == NULL )
 		{
@@ -6013,7 +6635,9 @@ UObject* FLinkerLoad::CreateImport( int32 Index )
 						// but RF_NeedLoad has been removed already. We need to reresolve in that case right away
 						// otherwise the DestinationObject wouldn't be set until we unwind the stack and finish
 						// the deserialization, which may be too late.
-						if (!Redirector->HasAnyFlags(RF_NeedLoad|RF_LoadCompleted))
+						// If the redirector is now in phase2, it already has been through serialization
+						// and we don't want to risk racing with its PostLoad by forcing its reload needlessly.
+						if (!Redirector->HasAnyFlags(RF_NeedLoad|RF_LoadCompleted) && !Redirector->HasAnyInternalFlags(EInternalObjectFlags::AsyncLoadingPhase2))
 						{
 							// Set the flag back if missing and preload hasn't completed yet so that
 							// the preload we're going to run does something.
@@ -6024,6 +6648,7 @@ UObject* FLinkerLoad::CreateImport( int32 Index )
 					}
 				}
 #endif
+				FUObjectSerializeContext* CurrentLoadContext = FUObjectThreadContext::Get().GetSerializeContext();
 				CurrentLoadContext->IncrementImportCount();
 				FLinkerManager::Get().AddLoaderWithNewImports(this);
 			}
@@ -6032,7 +6657,7 @@ UObject* FLinkerLoad::CreateImport( int32 Index )
 		if (Import.XObject == nullptr)
 		{
 			const FString OuterName = Import.OuterIndex.IsNull() ? LinkerRoot->GetFullName() : GetFullImpExpName(Import.OuterIndex);
-			UE_LOG(LogLinker, Verbose, TEXT("Failed to resolve import '%d' named '%s' in '%s'"), Index, *Import.ObjectName.ToString(), *OuterName);
+			UE_LOGF(LogLinker, Verbose, "Failed to resolve import '%d' named '%ls' in '%ls'", Index, *Import.ObjectName.ToString(), *OuterName);
 		}
 		else if (ImportsToVerifyOnCreate.Contains(Index))
 		{
@@ -6100,7 +6725,7 @@ UObject* FLinkerLoad::IndexToObject( FPackageIndex Index )
 			}
 		#else
 			{
-				UE_CLOG( !ExportMap.IsValidIndex( Index.ToExport() ), LogLinker, Fatal, TEXT("Invalid export object index=%d while reading %s. File is most likely corrupted. Please verify your installation."), Index.ToExport(), *GetDebugName() );
+				UE_CLOGF( !ExportMap.IsValidIndex( Index.ToExport() ), LogLinker, Fatal, "Invalid export object index=%d while reading %ls. File is most likely corrupted. Please verify your installation.", Index.ToExport(), *GetDebugName() );
 			}
 		#endif
 
@@ -6135,7 +6760,7 @@ UObject* FLinkerLoad::IndexToObject( FPackageIndex Index )
 			}
 		#else
 			{
-				UE_CLOG( !ImportMap.IsValidIndex( Index.ToImport() ), LogLinker, Fatal, TEXT("Invalid import object index=%d while reading %s. File is most likely corrupted. Please verify your installation."), Index.ToImport(), *GetDebugName() );
+				UE_CLOGF( !ImportMap.IsValidIndex( Index.ToImport() ), LogLinker, Fatal, "Invalid import object index=%d while reading %ls. File is most likely corrupted. Please verify your installation.", Index.ToImport(), *GetDebugName() );
 			}
 		#endif
 
@@ -6163,11 +6788,11 @@ void FLinkerLoad::DetachExport( int32 i )
 		if (ActualLinker != this)
 		{
 			UObject* Object = Export.Object;
-			UE_LOG(LogLinker, Log, TEXT("Object            : %s"), *Object->GetFullName());
-			//UE_LOG(LogLinker, Log, TEXT("Object Linker     : %s"), *Object->GetLinker()->GetFullName() );
-			UE_LOG(LogLinker, Log, TEXT("Linker LinkerRoot : %s"), Object->GetLinker() ? *Object->GetLinker()->LinkerRoot->GetFullName() : TEXT("None"));
-			//UE_LOG(LogLinker, Log, TEXT("Detach Linker     : %s"), *GetFullName() );
-			UE_LOG(LogLinker, Log, TEXT("Detach LinkerRoot : %s"), *LinkerRoot->GetFullName());
+			UE_LOGF(LogLinker, Log, "Object            : %ls", *Object->GetFullName());
+			//UE_LOGF(LogLinker, Log, "Object Linker     : %ls", *Object->GetLinker()->GetFullName() );
+			UE_LOGF(LogLinker, Log, "Linker LinkerRoot : %ls", Object->GetLinker() ? *Object->GetLinker()->LinkerRoot->GetFullName() : TEXT("None"));
+			//UE_LOGF(LogLinker, Log, "Detach Linker     : %ls", *GetFullName() );
+			UE_LOGF(LogLinker, Log, "Detach LinkerRoot : %ls", *LinkerRoot->GetFullName());
 			UE_ASSET_LOG(LogLinker, Fatal, PackagePath, TEXT("Linker object %s %s mislinked!"), *GetExportClassName(i).ToString(), *Export.ObjectName.ToString());
 		}
 	}
@@ -6283,7 +6908,7 @@ void FLinkerLoad::Detach()
 		LinkerRoot = nullptr;
 	}
 
-	UE_CLOG(AsyncRoot != nullptr, LogStreaming, Error, TEXT("AsyncRoot still associated with Linker"));
+	UE_CLOGF(AsyncRoot != nullptr, LogStreaming, Error, "AsyncRoot still associated with Linker");
 }
 
 #if WITH_EDITOR
@@ -6360,7 +6985,9 @@ FArchive& FLinkerLoad::operator<<( UObject*& Object )
 	Ar << Index;
 
 	Object = ResolveResource(Index);
-#if WITH_EDITOR
+	// UE_INTERNAL_UNIVERSAL_PLACEHOLDERS disables this because some native facilities like ObjectRedirectors
+	// do not provide a ObjectProperty and we want to allow them to resolve objects:
+#if WITH_EDITOR && !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 	if (Object && UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object))
 	{
 		if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectFeatureEnabled(UE::FPropertyBagRepository::EPlaceholderObjectFeature::SerializeExportReferencesOnLoad))
@@ -6371,12 +6998,13 @@ FArchive& FLinkerLoad::operator<<( UObject*& Object )
 				// This is needed because the pointer's type is checked only at compile time, which may not match the property
 				// bag placeholder object's type at runtime, and so we can't allow it to be dereferenced as the wrong base type.
 				// Note: These currently won't be discovered for replacement at reinstancing time, so it will remain set to NULL.
-				UE_LOG(LogLinker, Warning, TEXT("Serializing reference to \"%s\" as NULL to ensure type safety."), *Object->GetPathName());
+				UE_LOGF(LogLinker, Warning, "Serializing reference to \"%ls\" as NULL to ensure type safety.", *Object->GetPathName());
 				Object = nullptr;
 			}
 		}
 		else
 		{
+			UE_LOGF(LogLinker, Log, "Serializing reference to \"%ls\" as NULL because it has a placeholder type, and reference loading is currently disabled.", *Object->GetPathName());
 			Object = nullptr;
 		}
 	}
@@ -6407,16 +7035,21 @@ FArchive& FLinkerLoad::operator<<(FObjectPtr& ObjectPtr)
 					// This resolves to NULL on access since the reference can't be cast to a pointer bound to its original type.
 					// However, the underlying value (when serialized) will always resolve to the placeholder object (e.g. for GC).
 					return FObjectPtr(FObjectHandle{ UE::CoreUObject::Private::MakePackedObjectRef(ResolvedObject).EncodedRef });
+#elif UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+					// Type hierarchies can be incomplete in UE_INTERNAL_UNIVERSAL_PLACEHOLDERS environments, 
+					// but unless there's native code using the object we can allow the reference to exist:
+					return FObjectPtr(ResolvedObject); 
 #else
 					// If type safety features are disabled, serialize it as an unsafe reference to a placeholder-typed object.
 					// Note: Similar to hard references above, this means we won't find it for replacement at reinstancing time.
-					UE_LOG(LogLinker, Warning, TEXT("Serializing reference to \"%s\" as NULL to ensure type safety. This will lead to data loss if the referencing object is saved."), *ResolvedObject->GetPathName());
+					UE_LOGF(LogLinker, Warning, "Serializing reference to \"%ls\" as NULL to ensure type safety. This will lead to data loss if the referencing object is saved.", *ResolvedObject->GetPathName());
 					ResolvedObject = nullptr;
 #endif
 				}
 			}
 			else
 			{
+				UE_LOGF(LogLinker, Log, "Serializing reference to \"%ls\" as NULL because it has a placeholder type, and reference loading is currently disabled.", *ResolvedObject->GetPathName());
 				ResolvedObject = nullptr;
 			}
 		}
@@ -6671,16 +7304,7 @@ bool FLinkerLoad::FindImportClassAndPackage( FName ClassName, FPackageIndex &Cla
 
 UObject* FLinkerLoad::GetArchetypeFromLoader(const UObject* Obj)
 {
-	if (GEventDrivenLoaderEnabled)
-	{
-		FUObjectSerializeContext* CurrentLoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-		check(!TemplateForGetArchetypeFromLoader || CurrentLoadContext->SerializedObject == Obj);
-		return TemplateForGetArchetypeFromLoader;
-	}
-	else
-	{
-		return FArchiveUObject::GetArchetypeFromLoader(Obj);
-	}
+	return FArchiveUObject::GetArchetypeFromLoader(Obj);
 }
 
 
@@ -6878,7 +7502,7 @@ FString FLinkerLoad::FindNewPathNameForClass(const FString& OldClassNameOrPathNa
 		}
 		else
 		{
-			UE_LOG(LogLinker, Fatal, TEXT("No classes that match \"%s\" class name found when looking for redirected class"), *NewClassPathName);
+			UE_LOGF(LogLinker, Fatal, "No classes that match \"%ls\" class name found when looking for redirected class", *NewClassPathName);
 		}
 	}
 	return NewClassPathName;
@@ -7007,7 +7631,22 @@ bool FLinkerLoad::DoesSavedClassMatchActualClass(int32 ExportIndex) const
 		return false;
 	}
 
-	return Export.Object->GetClass()->IsChildOf(LoadClass);
+	if(Export.Object->GetClass() == LoadClass)
+	{
+		return true;
+	}
+
+	// class mismatch, if the native parent of LoadClass matches the 
+	// native parent of the object, then use the native serialize:
+	const auto GetNativeClass = [](const UClass* InClass)
+	{
+		while (InClass && !InClass->HasAnyClassFlags(CLASS_Native))
+		{
+			InClass = InClass->GetSuperClass();
+		}
+		return InClass;
+	};
+	return GetNativeClass(Export.Object->GetClass()) == GetNativeClass(LoadClass);
 }
 
 const UObject* FLinkerLoad::GetCurrentObjectAtIndex(FPackageIndex ObjectIndex) const
@@ -7096,6 +7735,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupExportMap()
 
 			// ActorComponents outered to a BlueprintGeneratedClass (or even older ones that are outered to Blueprint) need to be marked RF_Public, but older content was
 			// not created as such.  This updates the ExportTable such that they are correctly flagged when created and when other packages validate their imports.
+#if !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 			if (UEVer() < VER_UE4_BLUEPRINT_GENERATED_CLASS_COMPONENT_TEMPLATES_PUBLIC)
 			{
 				if ((Export.ObjectFlags & RF_Public) == 0)
@@ -7106,7 +7746,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupExportMap()
 					if (OuterClassName == NAME_BlueprintGeneratedClass || OuterClassName == NAME_Blueprint)
 					{
 						static const UClass* ActorComponentClass = FindObjectChecked<UClass>(nullptr, TEXT("/Script/Engine.ActorComponent"), EFindObjectFlags::ExactClass);
-						static const FString BPGeneratedClassPostfix(TEXT("_C"));
+						static const FString BPGeneratedClassPostfix("_C");
 						const FString NameClassString = NameClass.ToString();
 						UPackage* ClassPackage = Cast<UPackage>(StaticFindObjectFast(UPackage::StaticClass(), nullptr, NamePackage));
 						UClass* Class = Cast<UClass>(StaticFindObjectFast(UClass::StaticClass(), ClassPackage, NameClass));
@@ -7122,6 +7762,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupExportMap()
 					}
 				}
 			}
+#endif // !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 			// Look for subobject redirects and instance redirects
 			FCoreRedirectObjectName OldClassName(NameClass, NAME_None, NamePackage);
@@ -7141,12 +7782,12 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupExportMap()
 					if (Export.ObjectName != NAME_None)
 					{
 						FString Now = GetExportFullName(ExportMapIdx);
-						UE_LOG(LogLinker, Verbose, TEXT("FLinkerLoad::FixupExportMap() - Renamed object from %s   to   %s"), *Was, *Now);
+						UE_LOGF(LogLinker, Verbose, "FLinkerLoad::FixupExportMap() - Renamed object from %ls   to   %ls", *Was, *Now);
 					}
 					else
 					{
 						Export.bExportLoadFailed = true;
-						UE_LOG(LogLinker, Verbose, TEXT("FLinkerLoad::FixupExportMap() - Removed object %s"), *Was);
+						UE_LOGF(LogLinker, Verbose, "FLinkerLoad::FixupExportMap() - Removed object %ls", *Was);
 					}
 				}
 			}
@@ -7159,7 +7800,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupExportMap()
 				bool bClassInstanceDeleted = FCoreRedirects::IsKnownMissing(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Category_InstanceOnly, OldClassName);
 				if (bClassInstanceDeleted)
 				{
-					UE_LOG(LogLinker, Log, TEXT("FLinkerLoad::FixupExportMap() - Pkg<%s> [Obj<%s> Cls<%s> ClsPkg<%s>] -> removed"), *LinkerRoot->GetName(),
+					UE_LOGF(LogLinker, Log, "FLinkerLoad::FixupExportMap() - Pkg<%ls> [Obj<%ls> Cls<%ls> ClsPkg<%ls>] -> removed", *LinkerRoot->GetName(),
 						*Export.ObjectName.ToString(), *NameClass.ToString(), *NamePackage.ToString());
 
 					Export.ClassIndex = FPackageIndex();
@@ -7181,13 +7822,13 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupExportMap()
 #if WITH_EDITOR
 						Export.OldClassName = NameClass;
 #endif
-						UE_LOG(LogLinker, Log, TEXT("FLinkerLoad::FixupExportMap() - Pkg<%s> [Obj<%s> Cls<%s> ClsPkg<%s>] -> [Obj<%s> Cls<%s> ClsPkg<%s>]"), *LinkerRoot->GetName(),
+						UE_LOGF(LogLinker, Log, "FLinkerLoad::FixupExportMap() - Pkg<%ls> [Obj<%ls> Cls<%ls> ClsPkg<%ls>] -> [Obj<%ls> Cls<%ls> ClsPkg<%ls>]", *LinkerRoot->GetName(),
 							*Export.ObjectName.ToString(), *NameClass.ToString(), *NamePackage.ToString(),
 							*Export.ObjectName.ToString(), *NewClassInstanceName.ObjectName.ToString(), *NewClassInstanceName.PackageName.ToString());
 					}
 					else
 					{
-						UE_LOG(LogLinker, Log, TEXT("FLinkerLoad::FixupExportMap() - object redirection failed at %s"), *Export.ObjectName.ToString());
+						UE_LOGF(LogLinker, Log, "FLinkerLoad::FixupExportMap() - object redirection failed at %ls", *Export.ObjectName.ToString());
 					}
 				}
 			}
@@ -7292,6 +7933,11 @@ bool FLinkerLoad::TryGetPreloadedLoader(const FPackagePath& InPackagePath, FOpen
 	return IPackageResourceManager::TryTakePreloadableArchive(InPackagePath, OutResult);
 }
 
+bool FLinkerLoad::IsLoadingToPropertyBagObject() const
+{
+	return FUObjectThreadContext::Get().GetSerializeContext()->bIsLoadingToPropertyBagObject;
+}
+
 #endif
 
 bool FLinkerLoad::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializationParams& Params)
@@ -7369,7 +8015,7 @@ bool FLinkerLoad::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 				}
 				else
 				{
-					UE_LOG(LogSerialization, Warning, TEXT("Memory map bulk data '%s' FAILED"), *PackagePath.GetDebugName());
+					UE_LOGF(LogSerialization, Warning, "Memory map bulk data '%ls' FAILED", *PackagePath.GetDebugName());
 					BulkData.ForceBulkDataResident();
 				}
 			}
@@ -7420,6 +8066,11 @@ bool FLinkerLoad::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 		{
 			FArchive& Ar = *this;
 			FArchive::FScopeSeekTo _(Ar, Meta.GetOffset());
+			
+#if UE_INTERNAL_LINKER_BOUNDS
+			FArchiveBoundsScope Bounds(Ar.SetBounds(Meta.GetSize()));
+#endif//UE_INTERNAL_LINKER_BOUNDS
+
 			void* Payload = BulkData.ReallocateData(Meta.GetSize());
 			BulkData.SerializeBulkData(Ar, Payload, Meta.GetSize(), Meta.GetFlags());
 		}

@@ -55,6 +55,8 @@ public:
 	UE_API virtual void DrawCanvas( FViewport& InViewport, FSceneView& View, FCanvas& Canvas ) override;
 	UE_API virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
 	UE_API virtual bool InputAxis(const FInputKeyEventArgs& EventArgs) override;
+	UE_API virtual void ReceivedFocus(FViewport* InViewport) override;
+	UE_API virtual void LostFocus(FViewport* InViewport) override;
 	UE_API virtual void SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings) override;
 
 	// Sets what bones are drawn by DrawMeshBones and ShowBoneNames
@@ -94,6 +96,31 @@ public:
 
 	/** Get the bone name to use when CameraFollowMode is EAnimationViewportCameraFollowMode::Bone */
 	UE_API FName GetCameraFollowBoneName() const;
+
+	enum class EDirection
+	{
+		Forward,
+		Right,
+		Up
+	};
+
+	/** Gets the axis for a direction when using the Bone As Camera follow mode */
+	EAxis::Type GetBoneAsCameraAxis(EDirection Direction) const;
+
+	/** Gets the position offset from the bone origin in world coordiantes for the Bone As Camera follow mode */
+	UE::Math::TVector<double> GetBoneAsCameraPositionOffset() const;
+
+	/** Gets the rotation offset from the bone in world coordiantes for the Bone As Camera follow mode */
+	FRotator GetBoneAsCameraRotationOffset() const;
+
+	/** Sets the axis for a direction when using the Bone As Camera follow mode */
+	void SetBoneAsCameraAxis(EDirection Direction, EAxis::Type Axis);
+
+	/** Sets the position offset from the bone origin in world coordiantes for the Bone As Camera follow mode */
+	void SetBoneAsCameraPositionOffset(UE::Math::TVector<double> Offset);
+
+	/** Sets the rotation offset from the bone in world coordiantes for the Bone As Camera follow mode */
+	void SetBoneAsCameraRotationOffset(const FRotator& Offset);
 
 	/** Jump to the meshes default camera */
 	UE_API void JumpToDefaultCamera();
@@ -161,12 +188,6 @@ public:
 	/** Access Bone Draw size config option*/
 	UE_API void SetBoneDrawSize(const float InBoneDrawSize);
 	UE_API float GetBoneDrawSize() const;
-
-	/** Access CustomAnimationSpeed config option*/
-	UE_DEPRECATED(5.6, "Animation Speed is now handled by FAnimationEditorPreviewScene. Please use FAnimationEditorPreviewScene::SetCustomAnimationSpeed instead.")
-	UE_API void SetCustomAnimationSpeed(const float InCustomAnimationSpeed);
-	UE_DEPRECATED(5.6, "Animation Speed is now handled by FAnimationEditorPreviewScene. Please use FAnimationEditorPreviewScene::GetCustomAnimationSpeed instead.")
-	UE_API float GetCustomAnimationSpeed() const;
 
 	/** Function to set Bone Draw  mode for the EBoneDrawType */
 	UE_API void SetBoneDrawMode(EBoneDrawMode::Type AxesMode);
@@ -248,14 +269,6 @@ public:
 
 	UE_API int32 GetShowMeshStats() const;
 
-	/** Set the playback speed mode */
-	UE_DEPRECATED(5.6, "Animation Speed is now handled by FAnimationEditorPreviewScene. Please use FAnimationEditorPreviewScene::SetAnimationPlaybackSpeedMode instead.")
-	UE_API void SetPlaybackSpeedMode(EAnimationPlaybackSpeeds::Type InMode);
-
-	/** Get the playback speed mode */
-	UE_DEPRECATED(5.6, "Animation Speed is now handled by FAnimationEditorPreviewScene. Please use FAnimationEditorPreviewScene::GetAnimationPlaybackSpeedMode instead.")
-	UE_API EAnimationPlaybackSpeeds::Type GetPlaybackSpeedMode() const;
-
 	/** Get the preview scene we are viewing */
 	TSharedRef<class IPersonaPreviewScene> GetPreviewScene() const { return PreviewScenePtr.ToSharedRef(); }
 
@@ -277,9 +290,8 @@ public:
 	/** Get the viewport index (0-3) for this client */
 	int32 GetViewportIndex() const { return ViewportIndex; }
 
-	/** Get the persona mode manager */
-	UE_DEPRECATED(5.1, "Use the UPersonaEditorModeManagerContext object stored in the editor mode tools' context store instead.")
-	UE_API class IPersonaEditorModeManager* GetPersonaModeManager() const;
+protected:
+	virtual void PerspectiveCameraMoved() override;
 
 private:
 	/**
@@ -288,6 +300,11 @@ private:
 	 * @param View	The scene view to use when calculate the listener position
 	 */
 	UE_API void UpdateAudioListener(const FSceneView& View);
+	
+	/**
+	 * Updates the audio listener for this viewport 
+	 */
+	void UpdateAudioListener() const;
 
 public:
 
@@ -318,6 +335,21 @@ private:
 
 	/** The bone we will follow when in EAnimationViewportCameraFollowMode::Bone */
 	FName CameraFollowBoneName;
+
+	/** The forward axis to use when in EAnimationViewportCameraFollowMode::BoneAsCamera */
+	EAxis::Type BoneAsCameraForward = EAxis::Type::X;
+
+	/** The right axis to use when in EAnimationViewportCameraFollowMode::BoneAsCamera */
+	EAxis::Type BoneAsCameraRight = EAxis::Type::Y;
+
+	/** The up axis to use when in EAnimationViewportCameraFollowMode::BoneAsCamera */
+	EAxis::Type BoneAsCameraUp = EAxis::Type::Z;
+
+	/** The position offset from the bone origin in world space to use when in EAnimationViewportCameraFollowMode::BoneAsCamera */
+	UE::Math::TVector<double> BoneAsCameraPositionOffset = UE::Math::TVector<double>::ZeroVector;
+
+	/** The rotation offset from the bone origin in world space to use when in EAnimationViewportCameraFollowMode::BoneAsCamera */
+	FRotator BoneAsCameraRotationOffset = FRotator::ZeroRotator;
 
 	/** Should we auto align floor to mesh bounds */
 	bool bAutoAlignFloor;
@@ -483,6 +515,7 @@ private:
 	// Delegate Handler to allow changing of camera controller
 	UE_API void OnCameraControllerChanged();
 
+private:
 	/** True when the preview animation should resume playing upon finishing tracking */
 	bool bResumeAfterTracking;
 

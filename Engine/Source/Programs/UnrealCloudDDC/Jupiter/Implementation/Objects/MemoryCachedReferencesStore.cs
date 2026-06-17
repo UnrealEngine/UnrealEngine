@@ -3,11 +3,9 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.Horde.Storage;
+using Jupiter.Common;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
@@ -18,7 +16,6 @@ namespace Jupiter.Implementation.Objects
 	{
 		private readonly IReferencesStore _actualStore;
 		private readonly ConcurrentDictionary<NamespaceId, MemoryCache> _referenceCaches = new ConcurrentDictionary<NamespaceId, MemoryCache>();
-		private readonly ConcurrentDictionary<NamespaceId, MemoryCache> _bucketEnumerationCaches = new ConcurrentDictionary<NamespaceId, MemoryCache>();
 		private readonly IOptionsMonitor<MemoryCacheReferencesSettings> _options;
 		private readonly Tracer _tracer;
 
@@ -45,23 +42,9 @@ namespace Jupiter.Implementation.Objects
 			}
 		}
 
-		private void AddBucketCacheForNamespace(NamespaceId ns, BucketId bucket, List<RefId> bucketContents)
-		{
-			MemoryCache cache = GetBucketCacheForNamespace(ns);
-
-			using ICacheEntry entry = cache.CreateEntry(bucket);
-			entry.Value = bucketContents;
-			entry.SlidingExpiration = TimeSpan.FromMinutes(10);
-		}
-
 		private MemoryCache GetCacheForNamespace(NamespaceId ns)
 		{
 			return _referenceCaches.GetOrAdd(ns, id => new MemoryCache(_options.CurrentValue));
-		}
-
-		private MemoryCache GetBucketCacheForNamespace(NamespaceId ns)
-		{
-			return _bucketEnumerationCaches.GetOrAdd(ns, id => new MemoryCache(Options.Create(new MemoryCacheOptions())));
 		}
 
 		public async Task<RefRecord> GetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken)
@@ -138,34 +121,6 @@ namespace Jupiter.Implementation.Objects
 		public IAsyncEnumerable<(NamespaceId, BucketId, RefId)> GetRecordsWithoutAccessTimeAsync(CancellationToken cancellationToken)
 		{
 			return _actualStore.GetRecordsWithoutAccessTimeAsync(cancellationToken);
-		}
-
-		public async IAsyncEnumerable<RefId> GetRecordsInBucketAsync(NamespaceId ns, BucketId bucket, [EnumeratorCancellation] CancellationToken cancellationToken)
-		{
-			using TelemetrySpan scope = _tracer.StartActiveSpan("Ref.get_bucket")
-				.SetAttribute("operation.name", "Ref.get_bucket")
-				.SetAttribute("resource.name", $"{ns}.{bucket}");
-
-			MemoryCache cache = GetBucketCacheForNamespace(ns);
-
-			if (cache.TryGetValue(bucket, out List<RefId>? cachedResult))
-			{
-				scope.SetAttribute("Found", true);
-				foreach (RefId r in cachedResult!)
-				{
-					yield return r;
-				}
-			}
-			else
-			{
-				List<RefId> bucketContents = await _actualStore.GetRecordsInBucketAsync(ns, bucket, cancellationToken).ToListAsync(cancellationToken: cancellationToken);
-				AddBucketCacheForNamespace(ns, bucket, bucketContents);
-
-				foreach (RefId r in bucketContents)
-				{
-					yield return r;
-				}
-			}
 		}
 
 		public IAsyncEnumerable<NamespaceId> GetNamespacesAsync(CancellationToken cancellationToken)

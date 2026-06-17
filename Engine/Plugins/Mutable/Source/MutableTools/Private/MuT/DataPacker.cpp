@@ -2,28 +2,29 @@
 
 #include "MuT/DataPacker.h"
 
+#include "ASTOpSkeletalMeshNew.h"
 #include "Containers/Array.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/UnrealMemory.h"
-#include "MuR/CodeVisitor.h"
 #include "MuR/Image.h"
 #include "MuR/Layout.h"
 #include "MuR/Mesh.h"
 #include "MuR/MeshBufferSet.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/Operations.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
+#include "MuT/ASTOpLODNew.h"
 #include "MuT/ASTOpConstantResource.h"
 #include "MuT/ASTOpConstantColor.h"
 #include "MuT/ASTOpImageCompose.h"
+#include "MuT/ASTOpImageMultiCompose.h"
 #include "MuT/ASTOpImageLayer.h"
 #include "MuT/ASTOpImageLayerColor.h"
 #include "MuT/ASTOpImageMultiLayer.h"
 #include "MuT/ASTOpImagePlainColor.h"
 #include "MuT/ASTOpImageDisplace.h"
-#include "MuT/ASTOpInstanceAdd.h"
 #include "MuT/ASTOpMeshExtractLayoutBlocks.h"
 #include "MuT/ASTOpMeshRemoveMask.h"
 #include "MuT/ASTOpMeshDifference.h"
@@ -125,7 +126,27 @@ namespace UE::Mutable::Private
                 break;
             }
 
-            case EOpType::IM_LAYERCOLOUR:
+			case EOpType::IM_MULTICOMPOSE:
+			{
+				recurse = false;
+				const ASTOpImageMultiCompose* op = static_cast<const ASTOpImageMultiCompose*>(node.get());
+
+				TArray<bool> NewState;
+				NewState.Init(false, int32(EImageFormat::Count));
+				RecurseWithState(op->Layout.child(), NewState);
+				RecurseWithState(op->Base.child(), NewState);
+				RecurseWithState(op->SourceLayout.child(), NewState);
+				RecurseWithState(op->SourceImage.child(), NewState);
+
+				//if (op->Mask)
+				//{
+				//	NewState[(int32)EImageFormat::L_UBitRLE] = true;
+				//	RecurseWithState(op->Mask.child(), NewState);
+				//}
+				break;
+			}
+
+            case EOpType::IM_LAYERCOLOR:
             {
                 recurse = false;
 				const ASTOpImageLayerColor* op = static_cast<const ASTOpImageLayerColor*>(node.get());
@@ -333,7 +354,6 @@ namespace UE::Mutable::Private
                 uint64 NewState = CurrentSemantics;
                 NewState |= (UINT64_C(1)<< uint32(EMeshBufferSemantic::VertexIndex));
                 RecurseWithState( op->Base.child(), NewState );
-                RecurseWithState( op->Target.child(), NewState );
                 break;
              }
 
@@ -425,18 +445,34 @@ namespace UE::Mutable::Private
 				break;
 			}
 
-            case EOpType::IN_ADDMESH:
+            case EOpType::SK_NEW:
             {
 				bRecurse = false;
 
-				const ASTOpInstanceAdd* op = static_cast<const ASTOpInstanceAdd*>(node.get());
+				const ASTOpSkeletalMeshNew* Op = static_cast<const ASTOpSkeletalMeshNew*>(node.get());
 
-                RecurseWithState( op->instance.child(), CurrentSemantics );
-
-                uint64 NewState = GetDefaultState();
-                RecurseWithState( op->value.child(), NewState );
+				for (const ASTChild& LOD : Op->LODs)
+				{
+					RecurseWithState(LOD.child(), CurrentSemantics);
+				}
+					
                 break;
             }
+            	
+            case EOpType::LD_NEW:
+			{
+				bRecurse = false;
+
+				const ASTOpLODNew* Op = static_cast<const ASTOpLODNew*>(node.get());
+
+				for (const ASTChild& Mesh : Op->Meshes)
+				{
+					uint64 NewState = GetDefaultState();
+					RecurseWithState(Mesh.child(), NewState);
+				}
+				
+				break;
+			}
 
             default:
                 // Unhandled op, we may need everything? Recurse with current state?
@@ -515,17 +551,17 @@ namespace UE::Mutable::Private
             if (n->GetOpType()==EOpType::IM_CONSTANT)
             {
 				ASTOpConstantResource* Typed = static_cast<ASTOpConstantResource*>(n.get());
-                TSharedPtr<const FImage> pOld = StaticCastSharedPtr<const FImage>(Typed->GetValue());
+				TManagedPtr<const FImage> pOld = StaticCastManagedPtr<const FImage>(Typed->GetValue());
 
 				FImageOperator ImOp = FImageOperator::GetDefault( Options->GetPrivate()->ImageFormatFunc );
 
 				// See if there is a better format for this image
 				FVector4f PlainColor;
-				if ( pOld->IsPlainColour(PlainColor) )
+				if (pOld->IsPlainColor(PlainColor))
 				{
 					// It is more efficient to just have an instruction for it instead, to avoid the overhead
 					// of data loading. 
-					// Warning This eliminates the mips. \TODO: Add support for mips in plaincolour instruction?
+					// Warning This eliminates the mips. \TODO: Add support for mips in plaincolor instruction?
 					Ptr<ASTOpConstantColor> NewColor = new ASTOpConstantColor;
 					NewColor->Value = PlainColor;
 
@@ -539,28 +575,28 @@ namespace UE::Mutable::Private
 					ASTOp::Replace(n, NewPlain);
 
 				}
-				else if (ImageFormatAccumulator.SupportedFormats[Typed][(int32)EImageFormat::L_UBitRLE] )
-                {
-                    TSharedPtr<FImage> pNew = ImOp.ImagePixelFormat( ImageCompressionQuality, pOld.Get(), EImageFormat::L_UBitRLE );
+				else if (ImageFormatAccumulator.SupportedFormats[Typed][(int32)EImageFormat::L_UBitRLE])
+				{
+					TManagedPtr<FImage> pNew = ImOp.ImagePixelFormat( ImageCompressionQuality, pOld.Get(), EImageFormat::L_UBitRLE );
 
-                    // Only replace if the compression was worth!
-                    int32 oldSize = pOld->GetDataSize();
+					// Only replace if the compression was worth!
+					int32 oldSize = pOld->GetDataSize();
 					int32 newSize = pNew->GetDataSize();
-                    if (float(oldSize) > float(newSize) * OptimizeOptions.MinRLECompressionGain)
-                    {
-						Typed->SetValue(pNew, OptimizeOptions.DiskCacheContext);
-                    }
-                }
-                else if (ImageFormatAccumulator.SupportedFormats[Typed][(int32)EImageFormat::L_UByteRLE] )
-                {
-                    TSharedPtr<FImage> pNew = ImOp.ImagePixelFormat( ImageCompressionQuality, pOld.Get(), EImageFormat::L_UByteRLE );
+					if (float(oldSize) > float(newSize) * OptimizeOptions.MinRLECompressionGain)
+					{
+						Typed->SetValue(pNew);
+					}
+				}
+				else if (ImageFormatAccumulator.SupportedFormats[Typed][(int32)EImageFormat::L_UByteRLE])
+				{
+					TManagedPtr<FImage> pNew = ImOp.ImagePixelFormat( ImageCompressionQuality, pOld.Get(), EImageFormat::L_UByteRLE );
 
-                    // Only replace if the compression was worth!
+					// Only replace if the compression was worth!
 					int32 oldSize = pOld->GetDataSize();
 					int32 newSize = pNew->GetDataSize();
                     if (float(oldSize) > float(newSize) * OptimizeOptions.MinRLECompressionGain)
                     {
-                        Typed->SetValue(pNew, OptimizeOptions.DiskCacheContext);
+                        Typed->SetValue(pNew);
                     }
                 }
             }
@@ -575,9 +611,9 @@ namespace UE::Mutable::Private
 		for (const TPair<Ptr<ASTOpConstantResource>, uint64>& Entry : MeshSemanticsAccumulator.RequiredSemanticsPerConstant)
 		{
 			ASTOpConstantResource* Op = Entry.Key.get();
-			TSharedPtr<FMesh> Mesh = static_cast<const FMesh*>(Op->GetValue().Get())->Clone();
+			TManagedPtr<FMesh> Mesh = StaticCastManagedPtr<const FMesh>(Op->GetValue())->Clone();
 			MeshRemoveUnusedBufferSemantics(Mesh.Get(), Entry.Value);
-			Op->SetValue(Mesh, OptimizeOptions.DiskCacheContext);
+			Op->SetValue(Mesh);
 		}
 
 		// See if we can remove entire "prepare layout" operations

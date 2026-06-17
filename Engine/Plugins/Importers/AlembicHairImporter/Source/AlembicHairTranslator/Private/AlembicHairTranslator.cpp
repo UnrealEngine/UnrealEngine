@@ -714,7 +714,7 @@ static void ParseObject(const Alembic::Abc::IObject& InObject, float FrameTime, 
 			TotalVertices += CurveNumVertices;
 			if (TotalVertices > NumPoints)
 			{
-				UE_LOG(LogAlembicHairImporter, Warning, TEXT("Curve %u of %u has %u vertices which causes total vertices (%u) to exceed the expected vertices (%u) in ICurves node. This curve and the remaining ones in the node will be skipped."),
+				UE_LOGF(LogAlembicHairImporter, Warning, "Curve %u of %u has %u vertices which causes total vertices (%u) to exceed the expected vertices (%u) in ICurves node. This curve and the remaining ones in the node will be skipped.",
 					CurveIndex + 1, NumCurves, CurveNumVertices, TotalVertices, NumPoints);
 
 				// Adjust the number of curves and points to those processed so far
@@ -972,7 +972,7 @@ bool FAlembicHairTranslator::Translate(const FString& FileName, FHairDescription
 	Archive = Factory.getArchive(TCHAR_TO_UTF8(*FileName), CompressionType);
 	if (!Archive.valid())
 	{
-		UE_LOG(LogAlembicHairImporter, Warning, TEXT("Failed to open %s: Not a valid Alembic file."), *FileName);
+		UE_LOGF(LogAlembicHairImporter, Warning, "Failed to open %ls: Not a valid Alembic file.", *FileName);
 		return false;
 	}
 
@@ -980,7 +980,7 @@ bool FAlembicHairTranslator::Translate(const FString& FileName, FHairDescription
 	TopObject = Alembic::Abc::IObject(Archive, Alembic::Abc::kTop);
 	if (!TopObject.valid())
 	{
-		UE_LOG(LogAlembicHairImporter, Warning, TEXT("Failed to import %s: Root not is not valid."), *FileName);
+		UE_LOGF(LogAlembicHairImporter, Warning, "Failed to import %ls: Root not is not valid.", *FileName);
 		return false;
 	}
 
@@ -1015,7 +1015,7 @@ public:
 		Archive = Factory.getArchive(TCHAR_TO_UTF8(*FileName), CompressionType);
 		if (!Archive.valid())
 		{
-			UE_LOG(LogAlembicHairImporter, Warning, TEXT("Failed to open %s: Not a valid Alembic file."), *FileName);
+			UE_LOGF(LogAlembicHairImporter, Warning, "Failed to open %ls: Not a valid Alembic file.", *FileName);
 			return;
 		}
 
@@ -1023,7 +1023,7 @@ public:
 		TopObject = Alembic::Abc::IObject(Archive, Alembic::Abc::kTop);
 		if (!TopObject.valid())
 		{
-			UE_LOG(LogAlembicHairImporter, Warning, TEXT("Failed to import %s: Root not is not valid."), *FileName);
+			UE_LOGF(LogAlembicHairImporter, Warning, "Failed to import %ls: Root not is not valid.", *FileName);
 		}
 	}
 

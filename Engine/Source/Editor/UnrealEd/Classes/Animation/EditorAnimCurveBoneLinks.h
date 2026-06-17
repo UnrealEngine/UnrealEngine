@@ -24,13 +24,12 @@ class UEditorAnimCurveBoneLinks: public UObject
 	GENERATED_UCLASS_BODY()
 public:
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.3, "Please use Initialize that takes a FName")
 	virtual void Initialize(const TWeakPtr<class IEditableSkeleton> InEditableSkeleton, const FSmartName& InCurveName, FOnAnimCurveBonesChange OnChangeIn);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void Initialize(UAnimCurveMetaData* InAnimCurveMetaData, const FName& InCurveName, FOnAnimCurveBonesChange OnChangeIn);
-
-	UE_DEPRECATED(5.3, "This member is no longer used.")
-	TWeakPtr<class IEditableSkeleton> EditableSkeleton;
 
 	TWeakObjectPtr<UAnimCurveMetaData> AnimCurveMetaData;
 	FOnAnimCurveBonesChange OnChange;
@@ -51,9 +50,6 @@ public:
 
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	UE_DEPRECATED(5.3, "Please use Refresh that takes a FName")
-	UNREALED_API void Refresh(const FSmartName& InCurveName, const TArray<FBoneReference>& CurrentLinks, uint8 InMaxLOD);
-
-	// refresh current Connected Bones data 
+	// refresh current Connected Bones data
 	UNREALED_API void Refresh(const FName& InCurveName, const TArray<FBoneReference>& CurrentLinks, uint8 InMaxLOD);
 };

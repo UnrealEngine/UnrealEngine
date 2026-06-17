@@ -14,13 +14,9 @@ Texture2DStreamIn.cpp: Stream in helper for 2D textures using texture streaming 
 #include "Streaming/Texture2DUpdate.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
+#include "EngineLogs.h"
 
 CSV_DECLARE_CATEGORY_EXTERN(TextureStreaming);
-
-#if PLATFORM_ANDROID
-#include "EngineLogs.h"
-#include "RenderUtils.h"
-#endif
 
 #if !UE_BUILD_SHIPPING
 float GTextureStreamInAbandonCallbackIOLatency = 0.0f;
@@ -42,21 +38,17 @@ FTexture2DStreamIn_IO::~FTexture2DStreamIn_IO()
 {
 }
 
-static void ValidateMipBulkDataSize(const UTexture2D& Texture, int32 MipSizeX, int32 MipSizeY, int32 MipIndex, int64& BulkDataSize)
+static void ValidateMipBulkDataSize(const UTexture2D& Texture, int32 MipSizeX, int32 MipSizeY, int32 MipIndex, int64 ActualMipSize, int64& BulkDataSize)
 {
-	// why is this not done on all platforms?
-#if PLATFORM_ANDROID
-	const int64 ExpectedMipSize = CalcTextureMipMapSize((uint32)MipSizeX, (uint32)MipSizeY, Texture.GetPixelFormat(), 0);
-	if (BulkDataSize != ExpectedMipSize)
+	if (BulkDataSize != ActualMipSize)
 	{
 #if !UE_BUILD_SHIPPING
-		UE_LOG(LogTexture, Warning, TEXT("Mip (%d) %dx%d has an unexpected size %lld, expected size %lld. %s, Pixel format %s"), 
-			MipIndex, MipSizeX, MipSizeY, BulkDataSize, ExpectedMipSize, *Texture.GetFullName(), GPixelFormats[Texture.GetPixelFormat()].Name);
+		UE_LOGF(LogTexture, Warning, "Mip (%d) %dx%d has an unexpected size %lld, expected size %lld. %ls, Pixel format %ls", 
+			MipIndex, MipSizeX, MipSizeY, BulkDataSize, ActualMipSize, *Texture.GetFullName(), GPixelFormats[Texture.GetPixelFormat()].Name);
 #endif
 		// Make sure we don't overrun buffer allocated for this mip
-		BulkDataSize = FMath::Min(BulkDataSize, ExpectedMipSize);
+		BulkDataSize = FMath::Min(BulkDataSize, ActualMipSize);
 	}
-#endif // PLATFORM_ANDROID
 }
 
 void FTexture2DStreamIn_IO::SetIORequests(const FContext& Context)
@@ -73,9 +65,7 @@ void FTexture2DStreamIn_IO::SetIORequests(const FContext& Context)
 		if (BulkDataSize > 0)
 		{
 			// Validate buffer size for the mip, so we don't overrun it on streaming
-			// note: MipData[] should have size
-			// ValidateMipBulkDataSize only does anything on Android
-			ValidateMipBulkDataSize(*Context.Texture, MipMap.SizeX, MipMap.SizeY, MipIndex, BulkDataSize);
+			ValidateMipBulkDataSize(*Context.Texture, MipMap.SizeX, MipMap.SizeY, MipIndex, MipData[MipIndex].Size, BulkDataSize);
 			
 			// reads directly into MipData[] , doesn't respect Pitch
 			// we do get a completion callback at AsyncFileCallBack
@@ -124,41 +114,41 @@ void FTexture2DStreamIn_IO::SetIORequests(const FContext& Context)
 	TaskSynchronization.Increment();
 
 	Batch.Issue([this, InFlightBulkSize](FBulkDataBatchRequest::EStatus Status)
-		{
+	{
 #if !UE_BUILD_SHIPPING
-			// This is separate from FRenderAssetStreamingSettings::ExtraIOLatency to make it easier to test abandons.
-			// FRenderAssetStreamingSettings::ExtraIOLatency is applied to many parts of the asset update that can in turn stall GC.
-			// Stalled GCs would not trigger the call to CanAbandon, testing which is the purpose of this CVar.
-			if (GTextureStreamInAbandonCallbackIOLatency > 0)
-			{
-				FPlatformProcess::Sleep(GTextureStreamInAbandonCallbackIOLatency * .001f); // Slow down the streaming.
-			}
+		// This is separate from FRenderAssetStreamingSettings::ExtraIOLatency to make it easier to test abandons.
+		// FRenderAssetStreamingSettings::ExtraIOLatency is applied to many parts of the asset update that can in turn stall GC.
+		// Stalled GCs would not trigger the call to CanAbandon, testing which is the purpose of this CVar.
+		if (GTextureStreamInAbandonCallbackIOLatency > 0)
+		{
+			FPlatformProcess::Sleep(GTextureStreamInAbandonCallbackIOLatency * .001f); // Slow down the streaming.
+		}
 #endif // !UE_BUILD_SHIPPING
 
-			TaskSynchronization.Decrement();
+		TaskSynchronization.Decrement();
 
-			if (Status != FBulkDataBatchRequest::EStatus::Ok && !bIsCancelled)
-			{
-				// If IO requests was cancelled but the streaming request wasn't, this is an IO error.
-				bFailedOnIOError = true;
-				MarkAsCancelled();
-			}
+		if (Status != FBulkDataBatchRequest::EStatus::Ok && !bIsCancelled)
+		{
+			// If IO requests was cancelled but the streaming request wasn't, this is an IO error.
+			bFailedOnIOError = true;
+			MarkAsCancelled();
+		}
 #if !UE_BUILD_SHIPPING
-			// On some platforms the IO is too fast to test cancelation requests timing issues.
-			if (FRenderAssetStreamingSettings::ExtraIOLatency > 0 && TaskSynchronization.GetValue() == 0)
-			{
-				FPlatformProcess::Sleep(FRenderAssetStreamingSettings::ExtraIOLatency * .001f); // Slow down the streaming.
-			}
+		// On some platforms the IO is too fast to test cancelation requests timing issues.
+		if (FRenderAssetStreamingSettings::ExtraIOLatency > 0 && TaskSynchronization.GetValue() == 0)
+		{
+			FPlatformProcess::Sleep(FRenderAssetStreamingSettings::ExtraIOLatency * .001f); // Slow down the streaming.
+		}
 #endif
-			if (bIsCancelled)
-			{
-				CSV_CUSTOM_STAT(TextureStreaming, CancelledMipsInMB, float(InFlightBulkSize) / (1024.0f * 1024.0f), ECsvCustomStatOp::Accumulate);
-			}
-			// The tick here is intended to schedule the success or cancel callback.
-			// Using TT_None ensure gets which could create a dead lock.
-			Tick(FTexture2DUpdate::TT_None);
-		},
-		BatchRequest);
+		if (bIsCancelled)
+		{
+			CSV_CUSTOM_STAT(TextureStreaming, CancelledMipsInMB, float(InFlightBulkSize) / (1024.0f * 1024.0f), ECsvCustomStatOp::Accumulate);
+		}
+		// The tick here is intended to schedule the success or cancel callback.
+		// Using TT_None ensure gets which could create a dead lock.
+		Tick(FTexture2DUpdate::TT_None);
+	},
+	BatchRequest);
 }
 
 void FTexture2DStreamIn_IO::CancelIORequests()
@@ -185,7 +175,7 @@ void FTexture2DStreamIn_IO::ReportIOError(const FContext& Context)
 		{
 			StreamingManager.MarkMountedStateDirty(Context.Texture->GetMipIoFilenameHash(ResourceState.AssetLODBias + MipIndex));
 		}
-		UE_LOG(LogContentStreaming, Warning, TEXT("[%s] Texture stream in request failed due to IO error (Mip %d-%d)."), *Context.Texture->GetName(), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
+		UE_LOGF(LogContentStreaming, Warning, "[%ls] Texture stream in request failed due to IO error (Mip %d-%d).", *Context.Texture->GetName(), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
 	}
 }
 

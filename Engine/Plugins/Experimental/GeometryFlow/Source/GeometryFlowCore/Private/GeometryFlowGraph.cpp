@@ -91,7 +91,7 @@ FGraph::FHandle FGraph::AddNodeOfType(
 	else
 	{
 		Handle = FHandle(); // invalid handle.
-		UE_LOG(LogGeometryFlowGraph, Warning, TEXT("Unregisterd type '%s' : Failed to add node '%s' "), *TypeName.ToString() , *Identifier);
+		UE_LOGF(LogGeometryFlowGraph, Warning, "Unregisterd type '%ls' : Failed to add node '%ls' ", *TypeName.ToString() , *Identifier);
 	}
 
 	return Handle;

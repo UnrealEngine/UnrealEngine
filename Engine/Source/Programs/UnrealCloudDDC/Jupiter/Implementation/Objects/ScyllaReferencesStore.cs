@@ -3,17 +3,14 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Cassandra;
 using Cassandra.Mapping;
-using EpicGames.Horde.Storage;
 using Jupiter.Common;
 using Jupiter.Common.Utils;
-using Jupiter.Implementation.Blob;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
@@ -37,7 +34,7 @@ namespace Jupiter.Implementation
 		private readonly PreparedStatement _getObjectsBucketsStatement;
 		private readonly PreparedStatement _getObjectsLastAccessForPartitionRangeStatement;
 
-		private readonly ConcurrentDictionary<NamespaceId, ConcurrentBag<BucketId>> _addedBuckets = new ConcurrentDictionary<NamespaceId, ConcurrentBag<BucketId>>();
+		private readonly ConcurrentDictionary<NamespaceId, ConcurrentDictionary<BucketId, DateTime>> _addedBuckets = new ConcurrentDictionary<NamespaceId, ConcurrentDictionary<BucketId, DateTime>>();
 
 		public ScyllaReferencesStore(IScyllaSessionManager scyllaSessionManager, IOptionsMonitor<ScyllaSettings> settings, INamespacePolicyResolver namespacePolicyResolver, Tracer tracer, ILogger<ScyllaReferencesStore> logger)
 		{
@@ -92,8 +89,8 @@ namespace Jupiter.Implementation
 			string cqlOptions = scyllaSessionManager.IsScylla ? "BYPASS CACHE" : "";
 			_getObjectsStatement = _session.Prepare($"SELECT namespace, bucket, name, last_access_time FROM objects {cqlOptions}");
 			_getObjectsLastAccessStatement = _session.Prepare($"SELECT namespace, bucket, name, last_access_time FROM object_last_access_v2 {cqlOptions}");
-			_getNamespacesStatement = _session.Prepare("SELECT DISTINCT namespace FROM buckets_v2");
-			_getNamespacesOldStatement = _session.Prepare("SELECT DISTINCT namespace FROM buckets");
+			_getNamespacesStatement = scyllaSessionManager.IsAWSKeyspace ? _session.Prepare("SELECT namespace FROM buckets_v2") :  _session.Prepare("SELECT DISTINCT namespace FROM buckets_v2");
+			_getNamespacesOldStatement = scyllaSessionManager.IsAWSKeyspace ? _session.Prepare("SELECT namespace FROM buckets") : _session.Prepare("SELECT DISTINCT namespace FROM buckets");
 
 			_getObjectsBucketsStatement = _session.Prepare("select namespace, bucket FROM objects");
 			_getObjectsForPartitionRangeStatement = _session.Prepare($"SELECT namespace, bucket, name, last_access_time FROM objects WHERE token(namespace, bucket, name) >= ? AND token(namespace, bucket, name) <= ? {cqlOptions}");
@@ -105,38 +102,50 @@ namespace Jupiter.Implementation
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get").SetAttribute("resource.name", $"{ns}.{bucket}.{name}");
 			scope.SetAttribute("BypassCache", false);
 
-			ScyllaObject? o;
-			bool includePayload = (fieldFlags & IReferencesStore.FieldFlags.IncludePayload) != 0;
-			if (includePayload)
+			try
 			{
-				o = await _mapper.SingleOrDefaultAsync<ScyllaObject>("WHERE namespace = ? AND bucket = ? AND name = ?", ns.ToString(), bucket.ToString(), name.ToString());
-			}
-			else
-			{
-				string cqlOptions = "";
-				if (_scyllaSessionManager.IsScylla && opFlags.HasFlag(IReferencesStore.OperationFlags.BypassCache))
+				ScyllaObject? o;
+				bool includePayload = (fieldFlags & IReferencesStore.FieldFlags.IncludePayload) != 0;
+				if (includePayload)
 				{
-					// BYPASS CACHE is a scylla specific extension to disable populating the cache, should be ignored by other cassandra dbs
-					cqlOptions = "BYPASS CACHE";
-					scope.SetAttribute("BypassCache", true);
+					o = await _mapper.SingleOrDefaultAsync<ScyllaObject>("WHERE namespace = ? AND bucket = ? AND name = ?", ns.ToString(),
+						bucket.ToString(), name.ToString());
+				}
+				else
+				{
+					string cqlOptions = "";
+					if (_scyllaSessionManager.IsScylla && opFlags.HasFlag(IReferencesStore.OperationFlags.BypassCache))
+					{
+						// BYPASS CACHE is a scylla specific extension to disable populating the cache, should be ignored by other cassandra dbs
+						cqlOptions = "BYPASS CACHE";
+						scope.SetAttribute("BypassCache", true);
+					}
+
+					// fetch everything except for the inline blob which is quite large
+					o = await _mapper.SingleOrDefaultAsync<ScyllaObject>(
+						$"SELECT namespace, bucket, name , payload_hash, is_finalized, last_access_time FROM objects WHERE namespace = ? AND bucket = ? AND name = ? {cqlOptions}",
+						ns.ToString(), bucket.ToString(), name.ToString());
 				}
 
-				// fetch everything except for the inline blob which is quite large
-				o = await _mapper.SingleOrDefaultAsync<ScyllaObject>($"SELECT namespace, bucket, name , payload_hash, is_finalized, last_access_time FROM objects WHERE namespace = ? AND bucket = ? AND name = ? {cqlOptions}", ns.ToString(), bucket.ToString(), name.ToString());
-			}
+				if (o == null)
+				{
+					throw new RefNotFoundException(ns, bucket, name);
+				}
 
-			if (o == null)
-			{
-				throw new RefNotFoundException(ns, bucket, name);
-			}
-			if (o.IsRequiredFieldIsMissing())
-			{
-				_logger.LogWarning("Partial object found {Namespace} {Bucket} {Name} cleaning up stale data. Will be ignored.", ns, bucket, name);
-				await DeleteAsync(ns, bucket, name, cancellationToken);
-				throw new RefNotFoundException(ns, bucket, name);
-			}
+				if (o.IsRequiredFieldIsMissing())
+				{
+					_logger.LogWarning("Partial object found {Namespace} {Bucket} {Name} cleaning up stale data. Will be ignored.", ns, bucket, name);
+					await DeleteAsync(ns, bucket, name, cancellationToken);
+					throw new RefNotFoundException(ns, bucket, name);
+				}
 
-			return new RefRecord(new NamespaceId(o.Namespace!), new BucketId(o.Bucket!), new RefId(o.Name!), o.LastAccessTime, o.InlinePayload, o.PayloadHash!.AsBlobIdentifier(), o.IsFinalized!.Value);
+				return new RefRecord(new NamespaceId(o.Namespace!), new BucketId(o.Bucket!), new RefId(o.Name!), o.LastAccessTime, o.InlinePayload,
+					o.PayloadHash!.AsBlobIdentifier(), o.IsFinalized!.Value);
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 		}
 
 		public async Task PutAsync(NamespaceId ns, BucketId bucket, RefId name, BlobId blobHash, byte[] blob, bool isFinalized, bool allowOverwrite = false, CancellationToken cancellationToken = default)
@@ -154,46 +163,58 @@ namespace Jupiter.Implementation
 				ttl = (int)policy.DefaultTTL.TotalSeconds;
 			}
 
-			Task? insertLastAccess = gcMethod == NamespacePolicy.StoragePoolGCMethod.LastAccess ? _mapper.InsertAsync<ScyllaObjectLastAccess>(new ScyllaObjectLastAccess(ns, bucket, name, DateTime.Now)) : null;
-
-			bool allowOverwrites = policy.AllowOverwritesOfRefs || allowOverwrite;
-			if (!allowOverwrites)
+			try
 			{
-				bool insertRef = false;
-				try
-				{
-					RefRecord oldRecord = await GetAsync(ns, bucket, name, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.None, cancellationToken);
+				Task? insertLastAccess = gcMethod == NamespacePolicy.StoragePoolGCMethod.LastAccess
+					? _mapper.InsertAsync<ScyllaObjectLastAccess>(new ScyllaObjectLastAccess(ns, bucket, name, DateTime.Now))
+					: null;
 
-					if (!oldRecord.BlobIdentifier.Equals(blobHash))
+				bool allowOverwrites = policy.AllowOverwritesOfRefs || allowOverwrite;
+				if (!allowOverwrites)
+				{
+					bool insertRef = false;
+					try
 					{
-						// blob was not the same, e.g. we attempted to change the value, this is not allowed
-						throw new RefAlreadyExistsException(ns, bucket, name, oldRecord);
+						RefRecord oldRecord = await GetAsync(ns, bucket, name, IReferencesStore.FieldFlags.IncludePayload,
+							IReferencesStore.OperationFlags.None, cancellationToken);
+
+						if (!oldRecord.BlobIdentifier.Equals(blobHash))
+						{
+							// blob was not the same, e.g. we attempted to change the value, this is not allowed
+							throw new RefAlreadyExistsException(ns, bucket, name, oldRecord);
+						}
+
+						// new record is the same as the old, this is fine there is no need to write anything
 					}
-					
-					// new record is the same as the old, this is fine there is no need to write anything
+					catch (RefNotFoundException)
+					{
+						insertRef = true;
+					}
+
+					if (insertRef)
+					{
+						await _mapper.InsertAsync<ScyllaObject>(new ScyllaObject(ns, bucket, name, blob, blobHash, isFinalized), ttl: ttl,
+							insertNulls: false);
+					}
 				}
-				catch (RefNotFoundException)
+				else
 				{
-					insertRef = true;
+					// if we allow overwrites we do the insert without the "if not exists" check which is much faster
+					await _mapper.InsertAsync<ScyllaObject>(new ScyllaObject(ns, bucket, name, blob, blobHash, isFinalized), ttl: ttl,
+						insertNulls: false);
 				}
 
-				if (insertRef)
+				if (insertLastAccess != null)
 				{
-					await _mapper.InsertAsync<ScyllaObject>(new ScyllaObject(ns, bucket, name, blob, blobHash, isFinalized), ttl: ttl, insertNulls: false);
+					await insertLastAccess;
 				}
-			}
-			else
-			{
-				// if we allow overwrites we do the insert without the "if not exists" check which is much faster
-				await _mapper.InsertAsync<ScyllaObject>(new ScyllaObject(ns, bucket, name, blob, blobHash, isFinalized), ttl: ttl, insertNulls: false);
-			}
 
-			if (insertLastAccess != null)
-			{
-				await insertLastAccess;
+				await addBucketTask;
 			}
-
-			await addBucketTask;
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 		}
 
 		public async Task FinalizeAsync(NamespaceId ns, BucketId bucket, RefId name, BlobId blobIdentifier, CancellationToken cancellationToken)
@@ -208,36 +229,58 @@ namespace Jupiter.Implementation
 				ttl = (int)policy.DefaultTTL.TotalSeconds;
 			}
 
-			if (ttl != null)
+			try
 			{
-				await _mapper.UpdateAsync<ScyllaObject>("USING TTL ? SET is_finalized=true WHERE namespace=? AND bucket=? AND name=?", ttl.Value, ns.ToString(), bucket.ToString(), name.ToString());
+				if (ttl != null)
+				{
+					await _mapper.UpdateAsync<ScyllaObject>("USING TTL ? SET is_finalized=true WHERE namespace=? AND bucket=? AND name=?", ttl.Value, ns.ToString(), bucket.ToString(), name.ToString());
+				}
+				else
+				{
+					await _mapper.UpdateAsync<ScyllaObject>("SET is_finalized=true WHERE namespace=? AND bucket=? AND name=?", ns.ToString(), bucket.ToString(), name.ToString());
+				}
 			}
-			else
+			catch (QueryExecutionException e)
 			{
-				await _mapper.UpdateAsync<ScyllaObject>("SET is_finalized=true WHERE namespace=? AND bucket=? AND name=?", ns.ToString(), bucket.ToString(), name.ToString());
+				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
 		}
 
 		public async Task<DateTime?> GetLastAccessTimeAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get_last_access_time").SetAttribute("resource.name", $"{ns}.{bucket}.{key}");
-			ScyllaObjectLastAccess? lastAccessRecord = await _mapper.SingleOrDefaultAsync<ScyllaObjectLastAccess>("WHERE namespace = ? AND bucket = ? AND name = ?", ns.ToString(), bucket.ToString(), key.ToString());
-			return lastAccessRecord?.LastAccessTime;
+			
+			try
+			{
+				ScyllaObjectLastAccess? lastAccessRecord = await _mapper.SingleOrDefaultAsync<ScyllaObjectLastAccess>("WHERE namespace = ? AND bucket = ? AND name = ?", ns.ToString(), bucket.ToString(), key.ToString());
+				return lastAccessRecord?.LastAccessTime;
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 		}
 
 		public async Task UpdateLastAccessTimeAsync(NamespaceId ns, BucketId bucket, RefId name, DateTime lastAccessTime, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.update_last_access_time");
 
-			Task? updateObjectLastAccessTask = null;
-			updateObjectLastAccessTask = _mapper.InsertAsync<ScyllaObjectLastAccess>(new ScyllaObjectLastAccess(ns, bucket, name, lastAccessTime));
-
-			if (_settings.CurrentValue.UpdateLegacyLastAccessField)
+			try
 			{
-				await _mapper.UpdateAsync<ScyllaObject>("SET last_access_time = ? WHERE namespace = ? AND bucket = ? AND name = ?", lastAccessTime, ns.ToString(), bucket.ToString(), name.ToString());
-			}
+				Task? updateObjectLastAccessTask = null;
+				updateObjectLastAccessTask = _mapper.InsertAsync<ScyllaObjectLastAccess>(new ScyllaObjectLastAccess(ns, bucket, name, lastAccessTime));
 
-			await updateObjectLastAccessTask;
+				if (_settings.CurrentValue.UpdateLegacyLastAccessField)
+				{
+					await _mapper.UpdateAsync<ScyllaObject>("SET last_access_time = ? WHERE namespace = ? AND bucket = ? AND name = ?", lastAccessTime, ns.ToString(), bucket.ToString(), name.ToString());
+				}
+
+				await updateObjectLastAccessTask;
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 		}
 
 		public async IAsyncEnumerable<(NamespaceId, BucketId, RefId, DateTime)> GetRecordsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
@@ -312,7 +355,7 @@ namespace Jupiter.Implementation
 						_logger.LogWarning("Cassandra read timeouts, attempted {Attempts} attempts now we give up.",
 							retryAttempts);
 						// we have failed to many times, rethrow the exception and abort to avoid stalling here for ever
-						throw timeoutException;
+						throw new RemoteServiceException("Error communicating with Scylla", timeoutException);
 					}
 				} while (!rowSet.IsFullyFetched);
 			}
@@ -386,7 +429,7 @@ namespace Jupiter.Implementation
 						_logger.LogWarning("Cassandra read timeouts, attempted {Attempts} attempts now we give up.",
 							retryAttempts);
 						// we have failed to many times, rethrow the exception and abort to avoid stalling here for ever
-						throw timeoutException;
+						throw new RemoteServiceException("Error communicating with Scylla", timeoutException);
 					}
 				} while (!rowSet.IsFullyFetched);
 			}
@@ -493,16 +536,52 @@ namespace Jupiter.Implementation
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get_namespaces");
 
 			{
-				RowSet rowSet = await _session.ExecuteAsync(_getNamespacesStatement.Bind());
+				RowSet rowSet;
 
-				foreach (Row row in rowSet)
+				try
 				{
-					if (rowSet.GetAvailableWithoutFetching() == 0)
+					rowSet = await _session.ExecuteAsync(_getNamespacesStatement.Bind());
+				}
+				catch (QueryExecutionException e)
+				{
+					throw new RemoteServiceException("Error communicating with Scylla", e);
+				}
+
+				if (_scyllaSessionManager.IsAWSKeyspace)
+				{
+					// keyspaces do not support the distinct keyword so we filter here on the client instead
+
+					List<NamespaceId> namespaces = new List<NamespaceId>();
+					foreach (Row row in rowSet)
 					{
-						await rowSet.FetchMoreResultsAsync();
+						if (rowSet.GetAvailableWithoutFetching() == 0)
+						{
+							await rowSet.FetchMoreResultsAsync();
+						}
+
+						NamespaceId ns = new NamespaceId(row.GetValue<string>(0));
+						if (!namespaces.Contains(ns))
+						{
+							namespaces.Add(ns);
+						}
 					}
 
-					yield return new NamespaceId(row.GetValue<string>(0));
+					foreach (NamespaceId namespaceId in namespaces)
+					{
+						yield return namespaceId;
+					}
+				}
+				else
+				{
+					foreach (Row row in rowSet)
+					{
+						if (rowSet.GetAvailableWithoutFetching() == 0)
+						{
+							await rowSet.FetchMoreResultsAsync();
+						}
+
+						yield return new NamespaceId(row.GetValue<string>(0));
+					}
 				}
 			}
 
@@ -511,7 +590,16 @@ namespace Jupiter.Implementation
 				// this will likely generate duplicates from the statements above but that is not a huge issue
 				using TelemetrySpan _ = _tracer.BuildScyllaSpan("scylla.get_old_namespaces");
 
-				RowSet rowSet = await _session.ExecuteAsync(_getNamespacesOldStatement.Bind());
+				RowSet rowSet;
+
+				try
+				{
+					rowSet = await _session.ExecuteAsync(_getNamespacesOldStatement.Bind());
+				}
+				catch (QueryExecutionException e)
+				{
+					throw new RemoteServiceException("Error communicating with Scylla", e);
+				}
 
 				foreach (Row row in rowSet)
 				{
@@ -527,7 +615,18 @@ namespace Jupiter.Implementation
 
 		public async IAsyncEnumerable<BucketId> GetBucketsAsync(NamespaceId ns, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
-			foreach (ScyllaBucket scyllaBucket in await _mapper.FetchAsync<ScyllaBucket>("WHERE namespace=?", ns.ToString()))
+			IEnumerable<ScyllaBucket> buckets;
+			
+			try
+			{
+				buckets = await _mapper.FetchAsync<ScyllaBucket>("WHERE namespace=?", ns.ToString());
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
+			
+			foreach (ScyllaBucket scyllaBucket in buckets)
 			{
 				if (scyllaBucket.Bucket == null)
 				{
@@ -542,64 +641,94 @@ namespace Jupiter.Implementation
 		{
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.delete_record").SetAttribute("resource.name", $"{ns}.{bucket}.{key}");
 
-			Task? lastAccessDeleteTask = _mapper.DeleteAsync<ScyllaObjectLastAccess>("WHERE namespace=? AND bucket=? AND name=?", ns.ToString(), bucket.ToString(), key.ToString());
+			try
+			{
+				Task? lastAccessDeleteTask = _mapper.DeleteAsync<ScyllaObjectLastAccess>("WHERE namespace=? AND bucket=? AND name=?", ns.ToString(), bucket.ToString(), key.ToString());
 
-			await _mapper.DeleteAsync<ScyllaObject>("WHERE namespace=? AND bucket=? AND name=?", ns.ToString(), bucket.ToString(), key.ToString());
+				await _mapper.DeleteAsync<ScyllaObject>("WHERE namespace=? AND bucket=? AND name=?", ns.ToString(), bucket.ToString(), key.ToString());
 
-			await lastAccessDeleteTask;
+				await lastAccessDeleteTask;
 
-			return true;
+				return true;
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 		}
 
 		public async Task<long> DropNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.delete_namespace");
-			RowSet rowSet = await _session.ExecuteAsync(new SimpleStatement("SELECT bucket, name FROM objects WHERE namespace = ? ALLOW FILTERING;", ns.ToString()));
-			long deletedCount = 0;
-			foreach (Row row in rowSet)
+
+			try
 			{
-				string bucket = row.GetValue<string>("bucket");
-				string name = row.GetValue<string>("name");
+				RowSet rowSet = await _session.ExecuteAsync(new SimpleStatement("SELECT bucket, name FROM objects WHERE namespace = ? ALLOW FILTERING;", ns.ToString()));
+				long deletedCount = 0;
+				foreach (Row row in rowSet)
+				{
+					string bucket = row.GetValue<string>("bucket");
+					string name = row.GetValue<string>("name");
 
-				await DeleteAsync(ns, new BucketId(bucket), new RefId(name), cancellationToken);
+					await DeleteAsync(ns, new BucketId(bucket), new RefId(name), cancellationToken);
 
-				deletedCount++;
+					deletedCount++;
+				}
+
+				// remove the tracking in the buckets table as well
+				await _session.ExecuteAsync(new SimpleStatement("DELETE FROM buckets WHERE namespace = ?", ns.ToString()));
+				await _session.ExecuteAsync(new SimpleStatement("DELETE FROM buckets_v2 WHERE namespace = ?", ns.ToString()));
+
+				return deletedCount;
 			}
-
-			// remove the tracking in the buckets table as well
-			await _session.ExecuteAsync(new SimpleStatement("DELETE FROM buckets WHERE namespace = ?", ns.ToString()));
-			await _session.ExecuteAsync(new SimpleStatement("DELETE FROM buckets_v2 WHERE namespace = ?", ns.ToString()));
-
-			return deletedCount;
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 		}
 
 		public async Task<long> DeleteBucketAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.delete_bucket");
 
-			RowSet rowSet = await _session.ExecuteAsync(new SimpleStatement("SELECT name FROM objects WHERE namespace = ? AND bucket = ? ALLOW FILTERING;", ns.ToString(), bucket.ToString()));
-			long deletedCount = 0;
-			foreach (Row row in rowSet)
+			try
 			{
-				string name = row.GetValue<string>("name");
+				RowSet rowSet = await _session.ExecuteAsync(new SimpleStatement("SELECT name FROM objects WHERE namespace = ? AND bucket = ? ALLOW FILTERING;", ns.ToString(), bucket.ToString()));
+				long deletedCount = 0;
+				foreach (Row row in rowSet)
+				{
+					string name = row.GetValue<string>("name");
 
-				await DeleteAsync(ns, bucket, new RefId(name), cancellationToken);
-				deletedCount++;
+					await DeleteAsync(ns, bucket, new RefId(name), cancellationToken);
+					deletedCount++;
+				}
+
+				// remove the tracking in the buckets table as well
+				await _mapper.DeleteAsync<ScyllaBucket>(new ScyllaBucket(ns, bucket));
+
+				return deletedCount;
 			}
-
-			// remove the tracking in the buckets table as well
-			await _mapper.DeleteAsync<ScyllaBucket>(new ScyllaBucket(ns, bucket));
-
-			return deletedCount;
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
 		}
 
 		public async Task UpdateTTL(NamespaceId ns, BucketId bucket, RefId key, uint ttl, CancellationToken cancellationToken = default)
 		{
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.update_ttl");
-			ScyllaObject? o = await _mapper.SingleOrDefaultAsync<ScyllaObject>("WHERE namespace=? AND bucket=? AND name=?", ns.ToString(), bucket.ToString(), key.ToString());
-			if (o != null)
+
+			try
 			{
-				await _mapper.InsertAsync<ScyllaObject>(o, false, (int)ttl);
+				ScyllaObject? o = await _mapper.SingleOrDefaultAsync<ScyllaObject>("WHERE namespace=? AND bucket=? AND name=?", ns.ToString(), bucket.ToString(), key.ToString());
+				if (o != null)
+				{
+					await _mapper.InsertAsync<ScyllaObject>(o, false, (int)ttl);
+				}
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
 		}
 
@@ -607,115 +736,102 @@ namespace Jupiter.Implementation
 		{
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.add_bucket");
 
-			ConcurrentBag<BucketId> addedBuckets = _addedBuckets.GetOrAdd(ns, id => new ConcurrentBag<BucketId>());
+			ConcurrentDictionary<BucketId, DateTime> addedBuckets = _addedBuckets.GetOrAdd(ns, id => new ConcurrentDictionary<BucketId, DateTime>());
 
-			bool alreadyAdded = addedBuckets.Contains(bucket);
-			if (!alreadyAdded)
+			DateTime now = DateTime.UtcNow;
+			if (addedBuckets.TryGetValue(bucket, out DateTime added))
+			{
+				if (added > now - TimeSpan.FromHours(1))
+				{
+					return;
+				}
+			}
+
+			try
 			{
 				Task addTask = _mapper.InsertAsync<ScyllaBucket>(new ScyllaBucket(ns, bucket));
-				addedBuckets.Add(bucket);
 				await addTask;
+				addedBuckets.AddOrUpdate(bucket, now, (_, _) => now);
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
 		}
 
 		public async Task CleanupTrackedStateAsync()
 		{
-			_logger.LogInformation("Starting internal scylla cleanup. ");
-			DateTime cleanupStart = DateTime.Now;
-			ConcurrentDictionary<NamespaceId, ConcurrentDictionary<BucketId, bool>> namespacesWithRefs = new();
-
-			// build lookup of which namespaces and buckets are actually references by live objects
+			try
 			{
-				RowSet rowSet = await _session.ExecuteAsync(_getObjectsBucketsStatement.Bind());
+				_logger.LogInformation("Starting internal scylla cleanup. ");
+				DateTime cleanupStart = DateTime.Now;
+				ConcurrentDictionary<NamespaceId, ConcurrentDictionary<BucketId, bool>> namespacesWithRefs = new();
 
-				foreach (Row row in rowSet)
+				// build lookup of which namespaces and buckets are actually references by live objects
 				{
-					if (rowSet.GetAvailableWithoutFetching() == 0)
+					RowSet rowSet = await _session.ExecuteAsync(_getObjectsBucketsStatement.Bind());
+
+					foreach (Row row in rowSet)
 					{
-						await rowSet.FetchMoreResultsAsync();
+						if (rowSet.GetAvailableWithoutFetching() == 0)
+						{
+							await rowSet.FetchMoreResultsAsync();
+						}
+
+						NamespaceId ns = new NamespaceId(row.GetValue<string>(0));
+						BucketId bucket = new BucketId(row.GetValue<string>(1));
+
+						ConcurrentDictionary<BucketId, bool> bucketTracking =
+							namespacesWithRefs.GetOrAdd(ns, new ConcurrentDictionary<BucketId, bool>());
+						bucketTracking.TryAdd(bucket, true);
+					}
+				}
+
+				// enumerate our cached namespaces and buckets and determine if any of them are old
+				await foreach (NamespaceId ns in GetNamespacesAsync(CancellationToken.None))
+				{
+					bool refFound = false;
+					if (!namespacesWithRefs.TryGetValue(ns, out ConcurrentDictionary<BucketId, bool>? foundBuckets))
+					{
+						// namespace does not exist, still need to processes all buckets to remove their tracking
+						foundBuckets = new ConcurrentDictionary<BucketId, bool>();
 					}
 
-					NamespaceId ns = new NamespaceId(row.GetValue<string>(0));
-					BucketId bucket = new BucketId(row.GetValue<string>(1));
+					await foreach (BucketId bucket in GetBucketsAsync(ns, CancellationToken.None))
+					{
+						// if the bucket had a ref we should not remove its tracking
+						if (foundBuckets.ContainsKey(bucket))
+						{
+							refFound = true;
+							continue;
+						}
 
-					ConcurrentDictionary<BucketId, bool> bucketTracking = namespacesWithRefs.GetOrAdd(ns, new ConcurrentDictionary<BucketId, bool>());
-					bucketTracking.TryAdd(bucket, true);
+						_logger.LogWarning("Namespace {Namespace} Bucket {Bucket} has no refs. Should be removed from tracking.", ns, bucket);
+
+						if (_settings.CurrentValue.CleanupOldTrackedState)
+						{
+							await _session.ExecuteAsync(new SimpleStatement("DELETE FROM buckets_v2 WHERE namespace = ? and bucket = ?",
+								ns.ToString(), bucket.ToString()));
+						}
+					}
+
+					if (!refFound)
+					{
+						_logger.LogWarning("Namespace {Namespace} has no refs. Should be removed from tracking.", ns);
+
+						if (_settings.CurrentValue.CleanupOldTrackedState)
+						{
+							await _session.ExecuteAsync(new SimpleStatement("DELETE FROM buckets_v2 WHERE namespace = ?", ns.ToString()));
+						}
+					}
 				}
+
+				TimeSpan cleanupDuration = DateTime.Now - cleanupStart;
+				_logger.LogInformation("Finished internal scylla cleanup. Cleanup took: {CleanupDuration}", cleanupDuration);
 			}
-
-			// enumerate our cached namespaces and buckets and determine if any of them are old
-			await foreach (NamespaceId ns in GetNamespacesAsync(CancellationToken.None))
+			catch (QueryExecutionException e)
 			{
-				bool refFound = false;
-				if (!namespacesWithRefs.TryGetValue(ns, out ConcurrentDictionary<BucketId, bool>? foundBuckets))
-				{
-					// namespace does not exist, still need to processes all buckets to remove their tracking
-					foundBuckets = new ConcurrentDictionary<BucketId, bool>();
-				}
-
-				await foreach (BucketId bucket in GetBucketsAsync(ns, CancellationToken.None))
-				{
-					// if the bucket had a ref we should not remove its tracking
-					if (foundBuckets.ContainsKey(bucket))
-					{
-						refFound = true;
-						continue;
-					}
-					_logger.LogWarning("Namespace {Namespace} Bucket {Bucket} has no refs. Should be removed from tracking.", ns, bucket);
-
-					if (_settings.CurrentValue.CleanupOldTrackedState)
-					{
-						await _session.ExecuteAsync(new SimpleStatement("DELETE FROM buckets_v2 WHERE namespace = ? and bucket = ?", ns.ToString(), bucket.ToString()));
-					}
-				}
-
-				if (!refFound)
-				{
-					_logger.LogWarning("Namespace {Namespace} has no refs. Should be removed from tracking.", ns);
-
-					if (_settings.CurrentValue.CleanupOldTrackedState)
-					{
-						await _session.ExecuteAsync(new SimpleStatement("DELETE FROM buckets_v2 WHERE namespace = ?", ns.ToString()));
-					}
-				}
-			}
-
-			TimeSpan cleanupDuration = DateTime.Now - cleanupStart;
-			_logger.LogInformation("Finished internal scylla cleanup. Cleanup took: {CleanupDuration}", cleanupDuration);
-		}
-
-		public async IAsyncEnumerable<RefId> GetRecordsInBucketAsync(NamespaceId ns, BucketId bucket, [EnumeratorCancellation] CancellationToken cancellationToken)
-		{
-			string nsAsString = ns.ToString();
-			string bucketAsString = bucket.ToString();
-
-			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get_refs_in_bucket")
-				.SetAttribute("resource.name", $"{nsAsString}.{bucketAsString}");
-
-			string[] hashPrefixes = new string[65536];
-			int i = 0;
-			for (int a = 0; a <= byte.MaxValue; a++)
-			{
-				for (int b = 0; b <= byte.MaxValue; b++)
-				{
-					hashPrefixes[i] = StringUtils.FormatAsHexString(new byte[] { (byte)a, (byte)b }).ToLower();
-					i++;
-				}
-			}
-
-			Debug.Assert(i == 65536);
-
-			foreach (string hashPrefix in hashPrefixes)
-			{
-				if (cancellationToken.IsCancellationRequested)
-				{
-					yield break;
-				}
-
-				foreach (ScyllaBucketReferencedRef referencedRef in await _mapper.FetchAsync<ScyllaBucketReferencedRef>("WHERE namespace = ? AND bucket_id = ?  AND hash_prefix = ?", ns.ToString(), bucket.ToString(), hashPrefix))
-				{
-					yield return new RefId(referencedRef.ReferenceId);
-				}
+				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
 		}
 	}

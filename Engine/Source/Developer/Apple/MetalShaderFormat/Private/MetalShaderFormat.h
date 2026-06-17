@@ -11,11 +11,6 @@
 #include "RHIFeatureLevel.h"
 #include "RHIShaderPlatform.h"
 
-//
-#ifndef UE_METAL_USE_METAL_SHADER_CONVERTER
-#define UE_METAL_USE_METAL_SHADER_CONVERTER PLATFORM_SUPPORTS_BINDLESS_RENDERING
-#endif // UE_METAL_USE_METAL_SHADER_CONVERTER
-
 // IOS and TVOS use the mobile toolchain.
 enum EAppleSDKType
 {
@@ -26,6 +21,7 @@ enum EAppleSDKType
 
 static FName NAME_SF_METAL_ES3_1_IOS(TEXT("SF_METAL_ES3_1_IOS"));
 static FName NAME_SF_METAL_SM5_IOS(TEXT("SF_METAL_SM5_IOS"));
+static FName NAME_SF_METAL_SM6_IOS(TEXT("SF_METAL_SM6_IOS"));
 static FName NAME_SF_METAL_ES3_1_TVOS(TEXT("SF_METAL_ES3_1_TVOS"));
 static FName NAME_SF_METAL_SM5_TVOS(TEXT("SF_METAL_SM5_TVOS"));
 static FName NAME_SF_METAL_SM5(TEXT("SF_METAL_SM5"));
@@ -71,6 +67,9 @@ public:
 	// Takes a Job and compiles a shader. Produces .air and .metallib
 	bool CompileMetalShader(struct FMetalShaderBytecodeJob& Job, struct FMetalShaderBytecode& Output) const;
 	
+	// Strips the Metal lib of debug symbols and optionally type info
+	bool StripMetalLib(EAppleSDKType SDK, const FString& InMetalLibFilePath, const FString& OutMetalLibFilePath, const bool bStripTypes) const;
+	
 	// Executes 'Command' on the local machine
 	bool ExecGenericCommand(const TCHAR* Command, const TCHAR* Params, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr, bool bIsConsoleApp = false) const;
 	// Executes the metal frontend compiler for 'SDK' on the local or remote machine, depending on the current configuration
@@ -113,7 +112,7 @@ public:
 				bool bSuccess = IFileManager::Get().MakeDirectory(*LocalTempFolder, true);
 				if (!bSuccess)
 				{
-					UE_LOG(LogMetalCompilerSetup, Fatal, TEXT("Attempting to create temporary directory at %s but failed."), *LocalTempFolder);
+					UE_LOGF(LogMetalCompilerSetup, Fatal, "Attempting to create temporary directory at %ls but failed.", *LocalTempFolder);
 				}
 			}
 			bLocalTempDirCreated = true;
@@ -137,7 +136,12 @@ public:
 	// True if Platform indicates a mobile (ios, tvos) platform
 	static bool IsMobile(const EShaderPlatform Platform)
 	{
-		return (Platform == SP_METAL_ES3_1_IOS || Platform == SP_METAL_SM5_IOS || Platform == SP_METAL_SIM || Platform == SP_METAL_ES3_1_TVOS || Platform == SP_METAL_SM5_TVOS);
+		return (Platform == SP_METAL_ES3_1_IOS ||
+				Platform == SP_METAL_SM5_IOS ||
+				Platform == SP_METAL_SM6_IOS ||
+				Platform == SP_METAL_SIM ||
+				Platform == SP_METAL_ES3_1_TVOS ||
+				Platform == SP_METAL_SM5_TVOS);
 	}
 
 	// True if Format is the FName of a mobile shader format (ios, tvos)

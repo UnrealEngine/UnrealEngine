@@ -13,7 +13,7 @@ class ITraceObject;
 struct ITraceFilterPreset : public TSharedFromThis<ITraceFilterPreset>
 {
 public:
-	virtual ~ITraceFilterPreset() {}
+	virtual ~ITraceFilterPreset() = default;
 
 	virtual FString GetName() const = 0;
 	virtual FText GetDisplayText() const = 0;

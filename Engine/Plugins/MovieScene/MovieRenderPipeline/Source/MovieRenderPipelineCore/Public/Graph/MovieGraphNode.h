@@ -4,8 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "MovieGraphPin.h"
-#include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
+#include "Graph/MovieGraphMultiValueContainer.h"
 #include "Graph/MovieGraphValueContainer.h"
 #include "Graph/MovieGraphFilenameResolveParams.h"
 #include "UObject/Interface.h"
@@ -202,6 +202,13 @@ public:
 	 */
 	MOVIERENDERPIPELINECORE_API virtual bool GetDynamicPropertyValue(const FName PropertyName, FString& OutValue);
 
+	/**
+	 * Gets the dynamic properties as a view. The view provides a scripting-friendly way of getting and modifying the values
+	 * within the dynamic properties.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	MOVIERENDERPIPELINECORE_API UMovieGraphMutableValueView* GetDynamicPropertiesView() const;
+
 	/** Gets the override property for the specified dynamic property. If one does not exist, returns nullptr. */
 	MOVIERENDERPIPELINECORE_API const FBoolProperty* FindOverridePropertyForDynamicProperty(const FName& InPropertyName) const;
 
@@ -261,6 +268,14 @@ public:
 	/** Unpromotes a given PropertyName from being pinned. Throws a kismet (scripting) exception if it's not already exposed. See GetExposedProperties() */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API virtual void UnpromotePropertyFromPin(const FName& PropertyName);
+	
+	/**
+	 * Allows subclasses to provide a custom serialized default value when a property is promoted
+	 * to a variable. Called during "Promote to Variable" before writing the variable's default.
+	 * Return true and set OutSerializedValue to override; return false for normal behavior.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	MOVIERENDERPIPELINECORE_API virtual bool GetCustomPromotionDefaultValue(const FMovieGraphPropertyInfo& InPropertyInfo, FString& OutSerializedValue) const;
 	
 	/**
 	 * Determines if this node type can be added to the graph interactively by a user or via the API when constructing a graph.
@@ -434,6 +449,10 @@ protected:
 	UPROPERTY(EditAnywhere, meta=(FixedLayout, ShowOnlyInnerProperties), Category = "Properties")
 	FInstancedPropertyBag DynamicProperties;
 
+	/** A property view which points to the dynamic properties on this node. */
+	UPROPERTY(Transient)
+	mutable TObjectPtr<UMovieGraphMutableValueView> DynamicPropertiesView = nullptr;
+
 	/** Tracks which properties have been exposed on the node as inputs. */
 	UPROPERTY()
 	TArray<FMovieGraphPropertyInfo> ExposedPropertyInfo;
@@ -530,6 +549,10 @@ public:
 	 * graph evaluation lifecycle that this resolve step occurs (eg, {camera_name}).
 	 *
 	 * Nodes that implement this method should also take care to call the super class in order to ensure inherited properties are covered.
+	 *
+	 * If the properties resolved here should use the token autocomplete widget in the details panel, include the MrgTokenAutocomplete
+	 * UPROPERTY metadata on them (eg, `meta=(MrgTokenAutocomplete)`). Note that this metadata will only take effect for top-level properties
+	 * (ie, properties that are directly declared on the node); properties that are embedded in structs, for example, will not be detected.
 	 */
 	MOVIERENDERPIPELINECORE_API virtual void ResolveTokenContainingProperties(TFunction<void(FString&)>& ResolveFunc, const FMovieGraphTokenResolveContext& InContext);
 	

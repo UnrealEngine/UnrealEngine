@@ -17,6 +17,11 @@ struct FDisplayClusterMoviePipelineConfiguration
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "nDisplay", meta = (DisplayName = "DC Root Actor"))
 	TSoftObjectPtr<ADisplayClusterRootActor> DCRootActor;
 
+	// Container with DCRA instance class:
+	// for using multiple instances of DCRA of the same class in multiple scenes.
+	UPROPERTY()
+	TSoftClassPtr<ADisplayClusterRootActor> DCRootActorClass;
+
 	// Render with nDisplay viewport resolutions.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "nDisplay")
 	bool bUseViewportResolutions = true;
@@ -53,10 +58,14 @@ public:
 	* 
 	 * return true if is whether it populated 1 or more viewports in the given array.
 	 */
-	bool GetViewports(const UWorld* InWorld, TArray<FString>& OutViewportss, TArray<FIntPoint>& OutViewportResolutions) const;
+	bool GetViewports(const UWorld* InWorld, TArray<FString>& OutViewports, TArray<FIntPoint>& OutViewportResolutions) const;
 
 #if WITH_EDITOR
 	virtual FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "DisplayClusterSettingDisplayName", "nDisplay"); }
+
+	// Begin UObject
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	// End UObject
 #endif
 
 protected:

@@ -38,7 +38,7 @@ namespace UE::MLDeformer
 	class FToolsMenuExtender
 	{
 	public:
-		virtual ~FToolsMenuExtender() {}
+		virtual ~FToolsMenuExtender() = default;
 		virtual FMenuEntryParams GetMenuEntry(FMLDeformerEditorToolkit& Toolkit) const = 0;
 		virtual TSharedPtr<FWorkflowTabFactory> GetTabSummoner(const TSharedRef<FMLDeformerEditorToolkit>& Toolkit) const { return nullptr; }
 	};
@@ -161,12 +161,7 @@ namespace UE::MLDeformer
 		static UE_API TConstArrayView<TUniquePtr<FToolsMenuExtender>> GetToolsMenuExtenders();
 
 	private:
-		UE_DEPRECATED(5.3, "Please use the OnModelChanged that takes two parameters instead.")
-		UE_API void OnModelChanged(int Index);
 		UE_API void OnModelChanged(int Index, bool bForceChange);
-
-		UE_DEPRECATED(5.3, "Please use the SwitchVizMode instead.")
-		UE_API void OnVizModeChanged(EMLDeformerVizMode Mode);
 
 		/* Toolbar related. */
 		UE_API void ExtendToolbar();

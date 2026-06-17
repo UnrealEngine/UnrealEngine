@@ -31,9 +31,7 @@ public:
 
 	void ValidateDispatch();
 
-	virtual ~FValidationComputeContext()
-	{
-	}
+	virtual ~FValidationComputeContext() = default;
 
 	virtual IRHIComputeContext& GetLowestLevelContext() override final
 	{
@@ -45,6 +43,8 @@ public:
 	{
 		IRHIComputeContext::SetExecutingCommandList(InCmdList);
 		RHIContext->SetExecutingCommandList(InCmdList);
+		
+		Tracker->SetExecutingCmdList(InCmdList);
 	}
 
 	virtual void RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState) override final
@@ -175,14 +175,15 @@ public:
 		FRHIBuffer* RecordArgBuffer,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches,
-		bool bEmulated) final override
+		ERHIShaderBundleMethod Method) final override
 	{
 		if (!GRHIGlobals.ShaderBundles.RequiresSharedBindlessParameters)
 		{
-			RHI_VALIDATION_CHECK(SharedBindlessParameters.Num() == 0, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
+			RHI_VALIDATION_CONTEXT_CHECK(SharedBindlessParameters.Num() == 0, this, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
 		}
-
-		RHI_VALIDATION_CHECK(Dispatches.Num() > 0, TEXT("A shader bundle must be dispatched with at least one record."));
+		
+		RHI_VALIDATION_CONTEXT_CHECK(Dispatches.Num() > 0, this, TEXT("A shader bundle must be dispatched with at least one record."));
+		
 		for (const FRHIShaderBundleComputeDispatch& Dispatch : Dispatches)
 		{
 			if (!Dispatch.IsValid())
@@ -198,7 +199,7 @@ public:
 			ValidateShaderParameters(Dispatch.Shader, Tracker, State.StaticUniformBuffers, State.BoundUniformBuffers, Dispatch.Parameters->ResourceParameters, ERHIAccess::SRVCompute, RHIValidation::EUAVMode::Compute);
 			ValidateShaderParameters(Dispatch.Shader, Tracker, State.StaticUniformBuffers, State.BoundUniformBuffers, Dispatch.Parameters->BindlessParameters, ERHIAccess::SRVCompute, RHIValidation::EUAVMode::Compute);
 
-			if (bEmulated)
+			if (Method == ERHIShaderBundleMethod::Emulation)
 			{
 				const uint32 ArgumentOffset = (Dispatch.RecordIndex * ShaderBundleRHI->ArgStride) + ShaderBundleRHI->ArgOffset;
 				FValidationRHI::ValidateDispatchIndirectArgsBuffer(RecordArgBuffer, ArgumentOffset);
@@ -207,7 +208,7 @@ public:
 
 		Tracker->Assert(RecordArgBuffer->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
 
-		RHIContext->RHIDispatchComputeShaderBundle(ShaderBundleRHI, RecordArgBuffer, SharedBindlessParameters, Dispatches, bEmulated);
+		RHIContext->RHIDispatchComputeShaderBundle(ShaderBundleRHI, RecordArgBuffer, SharedBindlessParameters, Dispatches, Method);
 	}
 	
 	virtual void RHIDispatchGraphicsShaderBundle(
@@ -216,16 +217,17 @@ public:
 		const FRHIShaderBundleGraphicsState& BundleState,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleGraphicsDispatch> Dispatches,
-		bool bEmulated) final override
+		ERHIShaderBundleMethod Method) final override
 	{
 		if (!GRHIGlobals.ShaderBundles.RequiresSharedBindlessParameters)
 		{
-			RHI_VALIDATION_CHECK(SharedBindlessParameters.Num() == 0, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
+			RHI_VALIDATION_CONTEXT_CHECK(SharedBindlessParameters.Num() == 0, this, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
 		}
 
 		// TODO:
 #if 0
-		RHI_VALIDATION_CHECK(Dispatches.Num() > 0, TEXT("A shader bundle must be dispatched with at least one record."));
+		RHI_VALIDATION_CONTEXT_CHECK(Dispatches.Num() > 0, this, TEXT("A shader bundle must be dispatched with at least one record."));
+		
 		for (const FRHIShaderBundleGraphicsDispatch& Dispatch : Dispatches)
 		{
 			if (!Dispatch.IsValid())
@@ -249,7 +251,7 @@ public:
 
 		Tracker->Assert(RecordArgBuffer->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
 #endif
-		RHIContext->RHIDispatchGraphicsShaderBundle(ShaderBundleRHI, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, bEmulated);
+		RHIContext->RHIDispatchGraphicsShaderBundle(ShaderBundleRHI, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, Method);
 	}
 
 	virtual void RHIBeginUAVOverlap() final override
@@ -286,13 +288,13 @@ public:
 	{
 		if (State.BoundShader == nullptr)
 		{
-			RHI_VALIDATION_CHECK(false, TEXT("A compute PSO has to be set to set resources into a shader!"));
+			RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A compute PSO has to be set to set resources into a shader!"));
 			return;
 		}
 
 		if (Shader != State.BoundShader)
 		{
-			RHI_VALIDATION_CHECK(false, *FString::Printf(TEXT("Invalid attempt to set parameters for compute shader '%s' while the currently bound shader is '%s'"), Shader->GetShaderName(), State.BoundShader->GetShaderName()));
+			RHI_VALIDATION_CONTEXT_CHECK(false, this, *FString::Printf(TEXT("Invalid attempt to set parameters for compute shader '%s' while the currently bound shader is '%s'"), Shader->GetShaderName(), State.BoundShader->GetShaderName()));
 			return;
 		}
 
@@ -306,7 +308,7 @@ public:
 	{
 		if (State.BoundShader == nullptr)
 		{
-			RHI_VALIDATION_CHECK(false, TEXT("A compute PSO has to be set to set resources into a shader!"));
+			RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A compute PSO has to be set to set resources into a shader!"));
 			return;
 		}
 
@@ -488,6 +490,8 @@ public:
 	{
 		IRHICommandContext::SetExecutingCommandList(InCmdList);
 		RHIContext->SetExecutingCommandList(InCmdList);
+		
+		Tracker->SetExecutingCmdList(InCmdList);
 	}
 
 	virtual void RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState) override final
@@ -559,14 +563,15 @@ public:
 		FRHIBuffer* RecordArgBuffer,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches,
-		bool bEmulated) final override
+		ERHIShaderBundleMethod Method) final override
 	{
 		if (!GRHIGlobals.ShaderBundles.RequiresSharedBindlessParameters)
 		{
-			RHI_VALIDATION_CHECK(SharedBindlessParameters.Num() == 0, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
+			RHI_VALIDATION_CONTEXT_CHECK(SharedBindlessParameters.Num() == 0, this, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
 		}
 
-		RHI_VALIDATION_CHECK(Dispatches.Num() > 0, TEXT("A shader bundle must be dispatched with at least one record."));
+		RHI_VALIDATION_CONTEXT_CHECK(Dispatches.Num() > 0, this, TEXT("A shader bundle must be dispatched with at least one record."));
+		
 		RHIValidation::FStageBoundUniformBuffers& BoundUniformBuffers = State.BoundUniformBuffers.Get(SF_Compute);
 
 		for (const FRHIShaderBundleComputeDispatch& Dispatch : Dispatches)
@@ -584,7 +589,7 @@ public:
 			ValidateShaderParameters(Dispatch.Shader, Tracker, State.StaticUniformBuffers, BoundUniformBuffers, Dispatch.Parameters->ResourceParameters, ERHIAccess::SRVCompute, RHIValidation::EUAVMode::Compute);
 			ValidateShaderParameters(Dispatch.Shader, Tracker, State.StaticUniformBuffers, BoundUniformBuffers, Dispatch.Parameters->BindlessParameters, ERHIAccess::SRVCompute, RHIValidation::EUAVMode::Compute);
 
-			if (bEmulated)
+			if (Method == ERHIShaderBundleMethod::Emulation)
 			{
 				const uint32 ArgumentOffset = (Dispatch.RecordIndex * ShaderBundleRHI->ArgStride) + ShaderBundleRHI->ArgOffset;
 				FValidationRHI::ValidateDispatchIndirectArgsBuffer(RecordArgBuffer, ArgumentOffset);
@@ -593,7 +598,7 @@ public:
 
 		Tracker->Assert(RecordArgBuffer->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
 
-		RHIContext->RHIDispatchComputeShaderBundle(ShaderBundleRHI, RecordArgBuffer, SharedBindlessParameters, Dispatches, bEmulated);
+		RHIContext->RHIDispatchComputeShaderBundle(ShaderBundleRHI, RecordArgBuffer, SharedBindlessParameters, Dispatches, Method);
 	}
 
 	virtual void RHIDispatchGraphicsShaderBundle(
@@ -602,16 +607,17 @@ public:
 		const FRHIShaderBundleGraphicsState& BundleState,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleGraphicsDispatch> Dispatches,
-		bool bEmulated) final override
+		ERHIShaderBundleMethod Method) final override
 	{
 		if (!GRHIGlobals.ShaderBundles.RequiresSharedBindlessParameters)
 		{
-			RHI_VALIDATION_CHECK(SharedBindlessParameters.Num() == 0, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
+			RHI_VALIDATION_CONTEXT_CHECK(SharedBindlessParameters.Num() == 0, this, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
 		}
 
 		// TODO
 #if 0
-		RHI_VALIDATION_CHECK(Dispatches.Num() > 0, TEXT("A shader bundle must be dispatched with at least one record."));
+		RHI_VALIDATION_CONTEXT_CHECK(Dispatches.Num() > 0, this, TEXT("SharedBindlessParameters should not be set on this platform and configuration"));
+
 		for (const FRHIShaderBundleGraphicsDispatch& Dispatch : Dispatches)
 		{
 			if (!Dispatch.IsValid())
@@ -636,7 +642,7 @@ public:
 
 		Tracker->Assert(RecordArgBuffer->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
 #endif
-		RHIContext->RHIDispatchGraphicsShaderBundle(ShaderBundleRHI, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, bEmulated);
+		RHIContext->RHIDispatchGraphicsShaderBundle(ShaderBundleRHI, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches, Method);
 	}
 
 	virtual void RHIBeginUAVOverlap() final override
@@ -677,7 +683,9 @@ public:
 
 	virtual void* RHIGetNativeCommandBuffer() override final
 	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return RHIContext->RHIGetNativeCommandBuffer();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	virtual void RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions) override final
@@ -748,19 +756,6 @@ public:
 	virtual void RHIEndRenderQuery(FRHIRenderQuery* RenderQuery) override final
 	{
 		RHIContext->RHIEndRenderQuery(RenderQuery);
-	}
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	virtual void RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery) override final
-	{
-		RHIContext->RHICalibrateTimers(CalibrationQuery);
-	}
-#endif
-
-	// This method is queued with an RHIThread, otherwise it will flush after it is queued; without an RHI thread there is no benefit to queuing this frame advance commands
-	virtual void RHIEndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync) override final
-	{
-		RHIContext->RHIEndDrawingViewport(Viewport, bPresent, bLockToVsync);
 	}
 
 	virtual void RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* VertexBuffer, uint32 Offset) override final
@@ -850,7 +845,7 @@ public:
 	{
 		if (!State.bGfxPSOSet)
 		{
-			RHI_VALIDATION_CHECK(false, TEXT("A graphics PSO has to be set to set resources into a shader!"));
+			RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A graphics PSO has to be set to set resources into a shader!"));
 			return;
 		}
 
@@ -868,13 +863,13 @@ public:
 	{
 		if (State.BoundShaders[SF_Compute] == nullptr)
 		{
-			RHI_VALIDATION_CHECK(false, TEXT("A compute PSO has to be set to set resources into a shader!"));
+			RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A compute PSO has to be set to set resources into a shader!"));
 			return;
 		}
 
 		if (Shader != State.BoundShaders[SF_Compute])
 		{
-			RHI_VALIDATION_CHECK(false, *FString::Printf(TEXT("Invalid attempt to set parameters for compute shader '%s' while the currently bound shader is '%s'"), Shader->GetShaderName(), State.BoundShaders[SF_Compute]->GetShaderName()));
+			RHI_VALIDATION_CONTEXT_CHECK(false, this, *FString::Printf(TEXT("Invalid attempt to set parameters for compute shader '%s' while the currently bound shader is '%s'"), Shader->GetShaderName(), State.BoundShaders[SF_Compute]->GetShaderName()));
 			return;
 		}
 
@@ -890,7 +885,7 @@ public:
 	{
 		if (!State.bGfxPSOSet)
 		{
-			RHI_VALIDATION_CHECK(false, TEXT("A graphics PSO has to be set to set resources into a shader!"));
+			RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A graphics PSO has to be set to set resources into a shader!"));
 			return;
 		}
 
@@ -901,7 +896,7 @@ public:
 	{
 		if (State.BoundShaders[SF_Compute] == nullptr)
 		{
-			RHI_VALIDATION_CHECK(false, TEXT("A compute PSO has to be set to set resources into a shader!"));
+			RHI_VALIDATION_CONTEXT_CHECK(false, this, TEXT("A compute PSO has to be set to set resources into a shader!"));
 			return;
 		}
 
@@ -949,16 +944,6 @@ public:
 		FValidationRHI::ValidateIndirectArgsBuffer(ArgumentBuffer, ArgumentOffset, sizeof(FRHIDrawIndirectParameters), 0);
 		Tracker->Assert(ArgumentBuffer->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
 		RHIContext->RHIDrawPrimitiveIndirect(ArgumentBuffer, ArgumentOffset);
-		Tracker->Draw();
-	}
-
-	virtual void RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentsBufferRHI, int32 DrawArgumentsIndex, uint32 NumInstances) override final
-	{
-		ValidateDrawing();
-		FValidationRHI::ValidateIndirectArgsBuffer(ArgumentsBufferRHI, DrawArgumentsIndex * ArgumentsBufferRHI->GetStride(), sizeof(FRHIDrawIndexedIndirectParameters), 0);
-		Tracker->Assert(ArgumentsBufferRHI->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
-		Tracker->Assert(IndexBufferRHI->GetWholeResourceIdentity(), ERHIAccess::VertexOrIndexBuffer);
-		RHIContext->RHIDrawIndexedIndirect(IndexBufferRHI, ArgumentsBufferRHI, DrawArgumentsIndex, NumInstances);
 		Tracker->Draw();
 	}
 
@@ -1046,10 +1031,11 @@ public:
 	}
 #endif // WITH_RHI_BREADCRUMBS
 
-	virtual void RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName) override final
+	void ValidateBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName)
 	{
 		checkf(!State.bInsideBeginRenderPass, TEXT("Trying to begin RenderPass '%s', but already inside '%s'!"), *State.RenderPassName, InName);
-		checkf(InName!=nullptr, TEXT("RenderPass should have a name!"));
+		checkf(InName != nullptr, TEXT("RenderPass should have a name!"));
+
 		State.bInsideBeginRenderPass = true;
 		State.RenderPassInfo = InInfo;
 		State.RenderPassName = InName;
@@ -1159,7 +1145,11 @@ public:
 			checkf(ShadingRateTexture->GetFormat() == GRHIVariableRateShadingImageFormat, TEXT("Shading rate texture is bound, but is not the correct format for this RHI."));
 			Tracker->Assert(ShadingRateTexture->GetViewIdentity(0, 0, 0, 0, 0, 0), ERHIAccess::ShadingRateSource);
 		}
+	}
 
+	virtual void RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName) override final
+	{
+		ValidateBeginRenderPass(InInfo, InName);
 		RHIContext->RHIBeginRenderPass(InInfo, InName);
 	}
 
@@ -1221,12 +1211,6 @@ public:
 		Tracker->Assert(SourceBuffer->GetWholeResourceIdentity(), ERHIAccess::CopySrc);
 		Tracker->Assert(DestBuffer->GetWholeResourceIdentity(), ERHIAccess::CopyDest);
 		RHIContext->RHICopyBufferRegion(DestBuffer, DstOffset, SourceBuffer, SrcOffset, NumBytes);
-	}
-
-	void RHIClearShaderBindingTable(FRHIShaderBindingTable* SBT)
-	{
-		SBT->Clear();
-		RHIContext->RHIClearShaderBindingTable(SBT);
 	}
 
 	void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIBuffer* InlineBindingDataBuffer)

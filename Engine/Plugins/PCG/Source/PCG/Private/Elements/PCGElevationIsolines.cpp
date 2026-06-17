@@ -80,6 +80,30 @@ bool FPCGElevationIsolinesElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 
+	const FBox Bounds = BoundingShape->GetBounds();
+	const FVector CellSize{ FMath::Abs(Settings->Resolution), FMath::Abs(Settings->Resolution), 1.0 };
+	const FVector HalfCellSize = CellSize / 2.0;
+	const FBox CellBounds{ -HalfCellSize, HalfCellSize };
+	const FVector Origin{ Bounds.Min.X, Bounds.Min.Y, Bounds.Max.Z };
+	const int64 CellMinX = FMath::CeilToInt((Bounds.Min.X) / CellSize.X);
+	const int64 CellMaxX = FMath::FloorToInt((Bounds.Max.X) / CellSize.X);
+	const int64 CellMinY = FMath::CeilToInt((Bounds.Min.Y) / CellSize.Y);
+	const int64 CellMaxY = FMath::FloorToInt((Bounds.Max.Y) / CellSize.Y);
+	const int64 CellXCount = CellMaxX - CellMinX;
+	const int64 CellYCount = CellMaxY - CellMinY;
+	const int64 CellCount64 = CellXCount * CellYCount;
+
+	using FHeightRotation = TTuple<double, FQuat>;
+
+	if (PCGFeatureSwitches::CVarCheckSamplerMemory.GetValueOnAnyThread()
+		&& PCGFeatureSwitches::Helpers::GetAvailableMemoryForSamplers() < (sizeof(FHeightRotation) * CellCount64))
+	{
+		PCGLog::LogErrorOnGraph(FText::Format((LOCTEXT("TooManyPoints", "Skipped - tried to sample too many points ({0}).\nAdjust the bounds, resolution or 'pcg.SamplerMemoryThreshold' if needed.")), CellCount64), InContext);
+		return true;
+	}
+
+	const int32 CellCount = static_cast<int32>(CellCount64);
+
 	for (const FPCGTaggedData& InputData : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
 		const UPCGSurfaceData* SurfaceData = Cast<UPCGSurfaceData>(InputData.Data);
@@ -88,23 +112,8 @@ bool FPCGElevationIsolinesElement::ExecuteInternal(FPCGContext* InContext) const
 			continue;
 		}
 
-		const FBox Bounds = BoundingShape->GetBounds();
-		const FVector CellSize{ Settings->Resolution, Settings->Resolution, 1.0 };
-		const FVector HalfCellSize = CellSize / 2.0;
-		const FBox CellBounds{ -HalfCellSize, HalfCellSize };
-		const FVector Origin{ Bounds.Min.X, Bounds.Min.Y, Bounds.Max.Z };
-		const int32 CellMinX = FMath::CeilToInt((Bounds.Min.X) / CellSize.X);
-		const int32 CellMaxX = FMath::FloorToInt((Bounds.Max.X) / CellSize.X);
-		const int32 CellMinY = FMath::CeilToInt((Bounds.Min.Y) / CellSize.Y);
-		const int32 CellMaxY = FMath::FloorToInt((Bounds.Max.Y) / CellSize.Y);
-		const int32 CellXCount = CellMaxX - CellMinX;
-		const int32 CellYCount = CellMaxY - CellMinY;
-		const int32 CellCount = CellXCount * CellYCount;
-
-		TArray<TTuple<double, FQuat>> HeightmapWithRotation;
+		TArray<FHeightRotation> HeightmapWithRotation;
 		HeightmapWithRotation.SetNumUninitialized(CellCount);
-
-		int32 NumPointsWritten = 0;
 
 		FPCGProjectionParams ProjectionParams{};
 		ProjectionParams.bProjectPositions = true;

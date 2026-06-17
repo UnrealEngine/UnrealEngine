@@ -15,7 +15,7 @@ namespace BuildPatchServices
 	class IChunkEvictionPolicy
 	{
 	public:
-		virtual ~IChunkEvictionPolicy() {}
+		virtual ~IChunkEvictionPolicy() = default;
 
 		/**
 		 * Query which chunks in a given set can be removed, or if necessary booted, in order to achieve the desired max count.

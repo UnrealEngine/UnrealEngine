@@ -14,4 +14,8 @@ public:
 	virtual void ShutdownModule() override;
 	virtual bool SupportsDynamicReloading() override { return true; }
 	//~ End IModuleInterface implementation
+
+#if WITH_EDITOR
+	void OnFastGeoComponentsPreRecreate(const TArray<struct FFastGeoRegisteredComponent>& InComponents) const;
+#endif
 };

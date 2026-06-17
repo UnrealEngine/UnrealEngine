@@ -111,6 +111,9 @@ struct FActiveDeviceProperty
  */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FHardwareInputDeviceChanged, const FPlatformUserId, UserId, const FInputDeviceId, DeviceId);
 
+/** Native delegate for non-UObject listeners for when new input device metadata is available. */
+DECLARE_MULTICAST_DELEGATE_TwoParams(FHardwareInputDeviceChangedNative, FPlatformUserId, FInputDeviceId);
+
 /**
 * The input device subsystem provides an interface to allow users to set Input Device Properties
 * on any Platform User. 
@@ -214,8 +217,21 @@ public:
 	/** A delegate that is fired when a platform user changes what Hardware Input device they are using */
 	UPROPERTY(BlueprintAssignable, Category = "Input Devices")
 	FHardwareInputDeviceChanged OnInputHardwareDeviceChanged;
+
+	/** Native companion to OnInputHardwareDeviceChanged — supports AddRaw/AddWeakLambda for non-UObject listeners. */
+	FHardwareInputDeviceChangedNative OnInputHardwareDeviceChangedNative;
 	
 protected:
+
+	void HandleDeviceConnectionChange(EInputDeviceConnectionState NewState, FPlatformUserId User, FInputDeviceId DeviceId);
+
+	/**
+	 * Handler subscribed to FInputDeviceRegistry::OnInputDeviceDescriptorChanged. Routes a descriptor
+	 * change into SetMostRecentlyUsedHardwareDevice so OnInputHardwareDeviceChanged becomes the single
+	 * delegate gameplay code needs to subscribe to in order to be notified of device-identity changes
+	 * (initial connect, descriptor refresh as the platform layer finalizes hardware metadata, etc).
+	 */
+	void HandleInputDeviceDescriptorChanged(const struct FInputDeviceDescriptor& Descriptor);
 
 	/** Set the most recently used hardware device from the input processor */
 	ENGINE_API void SetMostRecentlyUsedHardwareDevice(const FInputDeviceId InDeviceId, const FHardwareDeviceIdentifier& InHardwareId);

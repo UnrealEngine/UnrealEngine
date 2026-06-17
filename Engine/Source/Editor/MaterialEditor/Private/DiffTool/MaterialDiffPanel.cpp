@@ -2,6 +2,7 @@
 
 #include "DiffTool/MaterialDiffPanel.h"
 
+#include "Components/MeshComponent.h"
 #include "EdGraphUtilities.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "GraphDiffControl.h"
@@ -14,6 +15,7 @@
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialInstance.h"
 #include "Materials/MaterialExpressionBreakMaterialAttributes.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionStaticBool.h"
@@ -245,7 +247,7 @@ void FMaterialDiffPanel::SelectDownstreamNodes() const
 
 	if (WatchDogWhile >= LimitIteration)
 	{
-		UE_LOG(LogMaterialEditorDiff, Warning, TEXT("FMaterialDiffPanel::SelectDownstreamNodes - Infinite loop encounter"));
+		UE_LOGF(LogMaterialEditorDiff, Warning, "FMaterialDiffPanel::SelectDownstreamNodes - Infinite loop encounter");
 		return;
 	}
 
@@ -309,7 +311,7 @@ void FMaterialDiffPanel::SelectUpstreamNodes() const
 
 	if (WatchDogWhile >= LimitIteration)
 	{
-		UE_LOG(LogMaterialEditorDiff, Warning, TEXT("FMaterialDiffPanel::SelectUpstreamNodes - Infinite loop encounter"));
+		UE_LOGF(LogMaterialEditorDiff, Warning, "FMaterialDiffPanel::SelectUpstreamNodes - Infinite loop encounter");
 		return;
 	}
 
@@ -367,18 +369,35 @@ TSharedRef<SWidget> FMaterialDiffPanel::GetMaterialNodeDetailsViewWidget() const
 
 void FMaterialDiffPanel::SetViewportToDisplay()
 {
-	if (!MaterialGraph)
+	// Determine the preview target: MaterialInstance takes priority over MaterialGraph->Material
+	UMaterialInterface* PreviewTarget = nullptr;
+
+	if (MaterialInstance)
+	{
+		PreviewTarget = MaterialInstance;
+	}
+	else if (MaterialGraph)
+	{
+		PreviewTarget = MaterialGraph->Material;
+	}
+
+	if (!PreviewTarget)
 	{
 		return;
 	}
 
-	if (MaterialGraph->Material && MaterialGraph->Material->IsUIMaterial())
+	if (PreviewTarget->IsUIMaterial())
 	{
-		SAssignNew(Preview2DViewport, SMaterialEditorUIPreviewViewport, MaterialGraph->Material);
+		SAssignNew(Preview2DViewport, SMaterialEditorUIPreviewViewport, PreviewTarget);
 	}
 
 	SAssignNew(Preview3DViewport, SMaterialEditor3DPreviewViewport)
-		.PreviewMaterial(MaterialGraph->Material);
+		.PreviewMaterial(PreviewTarget);
+
+	if (Preview3DViewport->PreviewMeshComponent != nullptr)
+	{
+		Preview3DViewport->GetViewportClient()->FocusViewportOnBox(Preview3DViewport->PreviewMeshComponent->Bounds.GetBox(), true);
+	}
 
 	// See FMaterialEditor::InitMaterialEditor
 	if (MaterialGraph->MaterialFunction && MaterialGraph->Material)
@@ -426,11 +445,6 @@ TSharedRef<SWidget> FMaterialDiffPanel::GetViewportToDisplay() const
 
 void FMaterialDiffPanel::SetViewportVisibility(bool bShowViewport)
 {
-	if (!MaterialGraph)
-	{
-		return;
-	}
-
 	if (Preview2DViewport)
 	{
 		Preview2DViewport->SetVisibility(bShowViewport ? EVisibility::Visible : EVisibility::Collapsed);
@@ -576,6 +590,8 @@ void FMaterialDiffPanel::AddReferencedObjects(FReferenceCollector& Collector)
 	Collector.AddReferencedObject(ExpressionPreviewMaterial);
 	Collector.AddReferencedObject(PreviewExpression);
 	Collector.AddReferencedObject(MaterialGraph);
+	Collector.AddReferencedObject(MaterialInstance);
+	Collector.AddReferencedObject(EditorProxy);
 }
 
 FString FMaterialDiffPanel::GetReferencerName() const

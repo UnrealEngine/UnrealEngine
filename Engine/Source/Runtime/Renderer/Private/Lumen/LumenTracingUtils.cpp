@@ -4,6 +4,7 @@
 #include "ScenePrivate.h"
 #include "SceneRendering.h"
 #include "SystemTextures.h"
+#include "TextureFallbacksRDG.h"
 
 static TAutoConsoleVariable<float> CVarLumenSkylightLeakingRoughness(
 	TEXT("r.Lumen.SkylightLeaking.Roughness"),
@@ -19,10 +20,24 @@ static TAutoConsoleVariable<float> CVarLumenSkylightLeakingReflectionAverageAlbe
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenSampleFog(
-	TEXT("r.Lumen.SampleFog"),
+static TAutoConsoleVariable<int32> CVarLumenSampleHeightFog(
+	TEXT("r.Lumen.HeightFog"),
+	1,
+	TEXT("Whether to apply height fog to the lighting from Lumen's traces."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarLumenSampleHeightFogOnGI(
+	TEXT("r.Lumen.HeightFogOnGI"),
 	0,
-	TEXT("Sample the fog contribution in Lumen tracing. Disabled by default."),
+	TEXT("Whether to apply height fog to the lighting from Lumen's GI traces. This is usually less noticeable than fog on reflections and creates a mismatch with direct lighting in heavily fogged scenes (sky lighting is removed)."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenMinDistanceForFoggingSky(
+	TEXT("r.Lumen.HeightFog.MinDistanceForFoggingSky"),
+	100000.0f,
+	TEXT("Provides a minimum distance for fogging ray misses (sky) so that MaxTraceDistance is orthogonal from fog amount"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -49,7 +64,9 @@ void GetLumenCardTracingParameters(
 	TracingParameters.CachedLightingPreExposure = Lumen::GetCachedLightingPreExposure();
 	TracingParameters.OneOverCachedLightingPreExposure = 1.0f / Lumen::GetCachedLightingPreExposure();
 
-	TracingParameters.SampleHeightFog = CVarLumenSampleFog.GetValueOnRenderThread() > 0 ? 1u : 0u;
+	TracingParameters.SampleHeightFog = CVarLumenSampleHeightFog.GetValueOnRenderThread() > 0 ? 1u : 0u;
+	TracingParameters.SampleHeightFogOnGI = CVarLumenSampleHeightFog.GetValueOnRenderThread() > 0 && CVarLumenSampleHeightFogOnGI.GetValueOnRenderThread() > 0 ? 1u : 0u;
+	TracingParameters.MinDistanceForFoggingSky = CVarLumenMinDistanceForFoggingSky.GetValueOnRenderThread();
 	TracingParameters.FogUniformParameters = CreateFogUniformBuffer(GraphBuilder, View);
 
 	const FScene* Scene = ((const FScene*)View.Family->Scene);
@@ -88,9 +105,10 @@ void GetLumenCardTracingParameters(
 	TracingParameters.SurfaceCacheUpdateFrameIndex = Scene->GetLumenSceneData(View)->GetSurfaceCacheUpdateFrameIndex();
 
 	// Lumen surface cache atlas
-	TracingParameters.DirectLightingAtlas = FrameTemporaries.DirectLightingAtlas ? FrameTemporaries.DirectLightingAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
-	TracingParameters.IndirectLightingAtlas = FrameTemporaries.IndirectLightingAtlas ? FrameTemporaries.IndirectLightingAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
-	TracingParameters.FinalLightingAtlas = FrameTemporaries.FinalLightingAtlas ? FrameTemporaries.FinalLightingAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
+	TracingParameters.RadiosityNumFramesAccumulatedAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.RadiosityNumFramesAccumulatedAtlas);
+	TracingParameters.DirectLightingAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.DirectLightingAtlas);
+	TracingParameters.IndirectLightingAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
+	TracingParameters.FinalLightingAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.FinalLightingAtlas);
 	if (FrameTemporaries.TileShadowDownsampleFactorAtlas)
 	{
 		TracingParameters.TileShadowDownsampleFactorAtlasForResampling = GraphBuilder.CreateSRV(FrameTemporaries.TileShadowDownsampleFactorAtlas, PF_R32G32B32A32_UINT);
@@ -101,19 +119,20 @@ void GetLumenCardTracingParameters(
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(DummyBuffer, PF_R32G32B32A32_UINT), 0);
 		TracingParameters.TileShadowDownsampleFactorAtlasForResampling = GraphBuilder.CreateSRV(DummyBuffer, PF_R32G32B32A32_UINT);
 	}
-	TracingParameters.AlbedoAtlas = FrameTemporaries.AlbedoAtlas ? FrameTemporaries.AlbedoAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
-	TracingParameters.OpacityAtlas = FrameTemporaries.OpacityAtlas ? FrameTemporaries.OpacityAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
-	TracingParameters.NormalAtlas = FrameTemporaries.NormalAtlas ? FrameTemporaries.NormalAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
-	TracingParameters.EmissiveAtlas = FrameTemporaries.EmissiveAtlas ? FrameTemporaries.EmissiveAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
-	TracingParameters.DepthAtlas = FrameTemporaries.DepthAtlas ? FrameTemporaries.DepthAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
+	TracingParameters.AlbedoAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.AlbedoAtlas);
+	TracingParameters.NormalAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.NormalAtlas);
+	TracingParameters.EmissiveAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.EmissiveAtlas);
+	TracingParameters.DepthAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.DepthAtlas);
 
 	if (View.GlobalDistanceFieldInfo.PageObjectGridBuffer)
 	{
 		TracingParameters.GlobalDistanceFieldPageObjectGridBuffer = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(View.GlobalDistanceFieldInfo.PageObjectGridBuffer));
+		TracingParameters.GlobalDistanceFieldPageObjectGridBufferSize = View.GlobalDistanceFieldInfo.PageObjectGridBuffer->Desc.NumElements;
 	}
 	else
 	{
 		TracingParameters.GlobalDistanceFieldPageObjectGridBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f)));
+		TracingParameters.GlobalDistanceFieldPageObjectGridBufferSize = 0;
 	}
 
 	TracingParameters.NumGlobalSDFClipmaps = View.GlobalDistanceFieldInfo.Clipmaps.Num();

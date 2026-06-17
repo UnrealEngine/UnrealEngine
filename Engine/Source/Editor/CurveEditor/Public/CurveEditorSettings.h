@@ -124,6 +124,11 @@ public:
 	/** Sets whether or not the curve editor auto frames the selected curves. */
 	UE_API void SetAutoFrameCurveEditor(bool InbAutoFrameCurveEditor);
 
+	/** Gets whether or not the curve editor shows the transport controls panel. */
+	UE_API bool GetShowTransportControls() const;
+	/** Sets whether or not the curve editor shows the transport controls panel. */
+	UE_API void SetShowTransportControls(const bool bInShow);
+
 	/** Gets whether or not the curve editor shows key bar style curves, like for constraints and spaces. */
 	UE_API bool GetShowBars() const;
 	/** Sets whether or not the curve editor shows key bar style curves, like for constraints and spaces. */
@@ -143,6 +148,12 @@ public:
 	UE_API bool GetShowBufferedCurves() const;
 	/** Sets whether or not to show buffered curves in the curve editor. */
 	UE_API void SetShowBufferedCurves(bool InbShowBufferedCurves);
+
+
+	/** Get whether inserted key will be user tangent when possible. */
+	UE_API bool GetCubicAddKeyPrefersUserTangent() const;
+	/** Sets wGet whether inserted key will be user tangent when possible. */
+	UE_API void SetCubicAddKeyPrefersUserTangent(bool bInCubicAddKeyPrefersUserTangent);
 
 	/** Gets whether or not to show curve tool tips in the curve editor. */
 	UE_API bool GetShowCurveEditorCurveToolTips() const;
@@ -218,6 +229,11 @@ public:
 	/** Sets whether or not scrubbing time hot key starts from cursor. */
 	UE_API void SetScrubTimeStartFromCursor(bool bInValue);
 
+	/** Gets whether middle mouse button adds a keyframe in the curve editor. */
+	UE_API bool GetMiddleMouseButtonAddsKey() const;
+	/** Sets whether middle mouse button adds a keyframe in the curve editor. */
+	UE_API void SetMiddleMouseButtonAddsKey(bool bInValue);
+
 protected:
 
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -225,8 +241,15 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
 	ECurveEditorPanningMouseButton PanningMouseButton;
 
+	/** When enabled, clicking middle mouse button on a curve adds a keyframe at that position */
+	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
+	bool bMiddleMouseButtonAddsKey;
+
 	UPROPERTY( config, EditAnywhere, Category="Curve Editor" )
 	bool bAutoFrameCurveEditor;
+
+	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
+	bool bShowTransportControls;
 
 	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
 	bool bShowBars;
@@ -279,6 +302,9 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
 	bool bScrubTimeStartFromCursor;
 
+	/** When enabled, inserted key will be user tangent when possible */
+	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
+	bool bCubicAddKeyPrefersUserTangent;
 	/**
 	 * Determines how close you must move the selection marque to the center of a point in order to select it.
 	 * 

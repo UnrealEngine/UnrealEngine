@@ -9,7 +9,7 @@ rem if UE_USE_SYSTEM_DOTNET we assume a installed dotnet is present
 if "%UE_USE_SYSTEM_DOTNET%" == "1" goto verify_dotnet
 
 rem if UE_DOTNET_VERSION is already set we assume this script has already run
-if "%UE_DOTNET_VERSION%" == "8.0.412" goto Succeeded
+if "%UE_DOTNET_VERSION%" == "10.0" goto Succeeded
 
 rem figure out which architecture to use
 set UE_DOTNET_ARCH=win-x64
@@ -22,7 +22,7 @@ if "%PROCESSOR_ARCHITECTURE%" == "ARM64" (
 )
 
 rem add the dotnet sdk in the repo as the current dotnet sdk
-set UE_DOTNET_VERSION=8.0.412
+set UE_DOTNET_VERSION=10.0
 set UE_DOTNET_DIR=%~dp0..\..\Binaries\ThirdParty\DotNet\%UE_DOTNET_VERSION%\%UE_DOTNET_ARCH%
 set PATH=%UE_DOTNET_DIR%;%PATH%
 set DOTNET_ROOT=%UE_DOTNET_DIR%
@@ -49,7 +49,7 @@ exit /B 1
 
 :find_sdks
 
-set REQUIRED_MAJOR_VERSION=8
+set REQUIRED_MAJOR_VERSION=10
 set REQUIRED_MINOR_VERSION=0
 
 set FOUND_MAJOR=

@@ -7,6 +7,10 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementMementoTranslators)
 
+const UScriptStruct* UTedsMementoTranslatorBase::GetColumnToAddOnRestore() const
+{
+	return ColumnToAddOnRestore;
+}
 
 const UScriptStruct* UTedsDefaultMementoTranslator::GetMementoType() const
 {

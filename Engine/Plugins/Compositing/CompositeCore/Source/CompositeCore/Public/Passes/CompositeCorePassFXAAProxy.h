@@ -27,6 +27,9 @@ namespace UE
 
 			/** Optional r.FXAA.Quality setting override.  */
 			TOptional<int32> QualityOverride = {};
+
+			/** When true, applies a display transform (tonemap + gamma) before AA and inverts it after. Improves edge detection on linear content but may produce dark halos at alpha boundaries. */
+			bool bDisplayTransform = true;
 		};
 	}
 }

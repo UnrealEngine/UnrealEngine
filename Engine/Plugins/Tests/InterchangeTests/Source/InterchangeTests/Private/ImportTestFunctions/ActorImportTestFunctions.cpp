@@ -59,7 +59,7 @@ FInterchangeTestFunctionResult UActorImportTestFunctions::CheckActorClassCount(c
 
 	if (ImportedNumberOfActors != ExpectedNumberOfActors)
 	{
-		Result.AddError(FString::Printf(TEXT("Expected %d actors of class %s, imported %d."), ExpectedNumberOfActors, *Class->GetName(), ExpectedNumberOfActors));
+		Result.AddError(FString::Printf(TEXT("Expected %d actors of class %s, imported %d."), ExpectedNumberOfActors, *Class->GetName(), ImportedNumberOfActors));
 	}
 
 	return Result;

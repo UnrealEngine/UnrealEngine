@@ -49,6 +49,7 @@
 #include "/Engine/Private/Substrate/SubstrateEvaluation.ush"
 #include "/Engine/Private/Substrate/SubstrateLightingCommon.ush"
 #include "Lumen/LumenReflectionsCombine.ush"
+#include "PostProcessSubsurfaceDiffuse.ush"
 
 #define REFLECTION_SOURCE_SSR				0
 #define REFLECTION_SOURCE_TILED_SSR			1
@@ -407,6 +408,8 @@ void ReflectionEnvironmentSkyLighting(
 #if SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
 	, out float3 OutOpaqueRoughRefractionSceneColor : SV_Target1
 	, out float3 OutSubSurfaceSceneColor : SV_Target2
+#elif SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
+	, out float OutSeparatedSubsurfaceDiffuse : SV_Target1
 #endif
 	)
 {
@@ -545,9 +548,16 @@ void ReflectionEnvironmentSkyLighting(
 				CombinedScreenAndMaterialAO,
 				DiffuseLighting,
 				SpecularLighting);
-	
+
 		#if REFLECTION_SOURCE_TYPE == REFLECTION_SOURCE_LUMEN_STANDALONE
 			{
+				// Pre exposure the sky light specular evaluated from within SubstrateEnvLightingCommon (CompositeReflectionCapturesAndSkylightTWS) when rendering lumen HWRT reflections while diffuse global illumination is "none".
+				// This matches with the fact that LumenReflectionTexture is also already pre-exposed, see condition below using "REFLECTION_SOURCE_TYPE == REFLECTION_SOURCE_LUMEN_STANDALONE".
+				SpecularLighting *= View.PreExposure; 
+
+				// Diffuse lighting needs pre exposition as GetEnvDiffuseLighting() is not preexposed
+				DiffuseLighting *= View.PreExposure; 
+
 				const FLumenReflectionOnlyOutput LumenReflections = GetLumenReflectionOnly(SubstrateEnvLight, SubstrateBSDFContext.BSDF, BSDFThroughput, Texture2DArraySample(LumenReflectionTexture, LumenReflectionTextureSampler, float3(BufferUV, ClosureIndex)));
 
 				SpecularLighting *= min(LumenReflections.LightingLobe0.a, LumenReflections.LightingLobe1.a);
@@ -571,7 +581,11 @@ void ReflectionEnvironmentSkyLighting(
 				GetSSSRContribution(SubstrateEnvLight, SubstrateBSDFContext.BSDF, BSDFThroughput, SSRContribution);
 			}
 		#endif
-			
+
+		#if SUBSTRATE_EXPERIMENTAL_TOON_REFLECTION_QUANTIZATION
+			SpecularLighting = SubstrateToonQuantize(SubstrateEnvLight.ToonProfileID, SpecularLighting);
+		#endif
+
 			FLightAccumulator Out = (FLightAccumulator)0;
 			LightAccumulator_AddSplit(Out, DiffuseLighting, SpecularLighting, DiffuseLighting, 1.f /*CommonMultiplier*/, SubstrateEnvLight.bPostProcessSubsurface);
 			AccumulateSubstrateDeferredLighting(SubstrateLighting, Out, SubstrateEnvLight.bPostProcessSubsurface, BSDF_GETISTOPLAYER(SubstrateBSDFContext.BSDF));
@@ -639,5 +653,9 @@ void ReflectionEnvironmentSkyLighting(
 	}
 
 #endif // SUBSTRATE_ENABLED==1
+	
+#if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE && !SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
+	OutSeparatedSubsurfaceDiffuse = EncodeSeparatedSubsurfaceDiffuse(OutColor);
+#endif
 }
 

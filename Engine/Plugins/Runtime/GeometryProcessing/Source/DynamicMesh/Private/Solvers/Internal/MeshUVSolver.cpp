@@ -558,7 +558,7 @@ bool FSpectralConformalMeshUVSolver::SolveParameterization(const FSparseMatrixD&
 	}
 	else
 	{
-		UE_LOG(LogTemp, Error, TEXT("Spectral Conformal UV Solver failed."));
+		UE_LOGF(LogTemp, Error, "Spectral Conformal UV Solver failed.");
 		
 		return false;
 	}

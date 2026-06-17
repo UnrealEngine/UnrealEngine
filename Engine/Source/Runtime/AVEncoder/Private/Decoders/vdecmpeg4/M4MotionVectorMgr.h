@@ -107,9 +107,7 @@ private:
 	M4MotionVectorMgr(M4Decoder* decoder);
 
 	//!	Destructor
-	~M4MotionVectorMgr()
-	{
-	}
+	~M4MotionVectorMgr() = default;
 
 	//! motion vector prediction
 	void _predictMv(M4_VECTOR& res, int32 mbx, int32 mby, uint32 block);

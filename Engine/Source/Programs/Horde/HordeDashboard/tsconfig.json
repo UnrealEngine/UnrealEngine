@@ -25,6 +25,8 @@
       "hordePlugins/*": ["./plugins/*"]
     },
 
+    "preserveSymlinks": true,
+
     /* Linting */
     "strict": false,
     "noFallthroughCasesInSwitch": true,
@@ -34,6 +36,6 @@
     "noUnusedParameters": true,    
     */
   },
-  "include": ["src", "plugins"],
+  "include": ["src", "plugins", "tests"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

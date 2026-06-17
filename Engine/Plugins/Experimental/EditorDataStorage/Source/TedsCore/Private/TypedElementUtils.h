@@ -4,7 +4,7 @@
 
 #include "DataStorage/Handles.h"
 #include "Containers/ContainersFwd.h"
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 
 namespace UE::Editor::DataStorage
 {

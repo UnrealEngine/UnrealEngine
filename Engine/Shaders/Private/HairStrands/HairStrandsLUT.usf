@@ -21,7 +21,9 @@ uint AbsorptionCount;
 uint RoughnessCount;
 uint ThetaCount;
 uint SampleCountScale;
-RWTexture3D<float4>	OutputColor;
+uint3 OutputResolution;
+RWTexture3D<float4>	Out3D;
+RWTexture2D<float4>	Out2D;
 
  float radicalInverse_VdC(uint bits) {
 	bits = (bits << 16u) | (bits >> 16u);
@@ -39,6 +41,13 @@ float2 hammersley2d(uint i, uint N)
 
 #define TILE_PIXEL_SIZE 8
 #define JITTER_VIEW 0
+
+uint2 GetAtlasCoord2d(uint3 PixelCoord)
+{
+	const uint AbsorptionCountSqrt = uint(floor(sqrt(AbsorptionCount)));
+	const uint2 TileCoord = uint2(PixelCoord.z % AbsorptionCountSqrt, PixelCoord.z / AbsorptionCountSqrt);
+	return uint2(PixelCoord.x + TileCoord.x * ThetaCount, PixelCoord.y + TileCoord.y * RoughnessCount);
+}
 
 #if PERMUTATION_LUT_TYPE == PERMUTATION_LUT_TYPE_DUALSCATTERING
 
@@ -61,7 +70,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	const float Roughness	= W;
 	//const float Roughness = (PixelCoord.x+64.5f)/64.f * 0.1f;
 	const float3 SampleDirection = UniformSampleSphere(UV).xyz;
-	OutputColor[PixelCoord] = float4(PlotHairBSDF(Roughness, SampleDirection, View, Absorption).xxx,1); // * (SampleDirection+1) * 0.5f
+	Out3D[PixelCoord] = float4(PlotHairBSDF(Roughness, SampleDirection, View, Absorption).xxx,1); // * (SampleDirection+1) * 0.5f
 #endif
 
 
@@ -82,6 +91,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	// V
 	// Y
 	const uint3 PixelCoord = DispatchThreadId.xyz;
+	const uint2 AtlasCoord = GetAtlasCoord2d(PixelCoord);
 
 	const float SinAngle   	= saturate(float(PixelCoord.x+0.5f) / ThetaCount);
 	const float Roughness  	= saturate(float(PixelCoord.y+0.5f) / RoughnessCount);
@@ -164,10 +174,13 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	}
 
 	const float HemisphereFactor = 0.5f;
-	OutputColor[PixelCoord] = float4(
+	const float4 OutValue = float4(
 		saturate(FrontHemisphereOutput / FrontHemisphereCount * HemisphereFactor), 
 		saturate(BackHemisphereOutput / BackHemisphereCount * HemisphereFactor),
 		0, 1);
+
+	Out3D[PixelCoord] = OutValue;
+	Out2D[AtlasCoord] = OutValue;
 }
 
 #endif
@@ -197,6 +210,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	// V
 	// Y
 	const uint3 PixelCoord = DispatchThreadId.xyz;
+	const uint2 AtlasCoord = GetAtlasCoord2d(PixelCoord);
 
 	const float SinAngle = saturate(float(PixelCoord.x + 0.5f) / ThetaCount);
 	const float Roughness = saturate(float(PixelCoord.y + 0.5f) / RoughnessCount);
@@ -266,11 +280,14 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		++SampleCount;
 	}
 
-	OutputColor[PixelCoord] = float4(
+	const float4 OutValue = float4(
 		saturate(R_Output / SampleCount),
 		saturate(TT_Output / SampleCount),
 		saturate(TRT_Output / SampleCount),
 		1);
+
+	Out3D[PixelCoord] = OutValue;
+	Out2D[AtlasCoord] = OutValue;
 }
 
 #endif

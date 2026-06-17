@@ -21,7 +21,10 @@ public class TedsSettings : ModuleRules
 				{
 					"Core",
 					"CoreUObject",
+					"DeveloperSettings",
 					"Engine",
+					"Settings",
+					"SettingsEditor",
 					"Slate",
 					"SlateCore",
 					"UnrealEd",

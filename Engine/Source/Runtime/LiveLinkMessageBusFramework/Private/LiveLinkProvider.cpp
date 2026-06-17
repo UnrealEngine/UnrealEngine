@@ -253,16 +253,22 @@ void FLiveLinkProvider::SetLastSubjectFrameData(FName SubjectName, FLiveLinkFram
 void FLiveLinkProvider::ClearTrackedSubject(const FName& SubjectName)
 {
 	Subjects.Remove(SubjectName);
+
 	const int32 FrameIndex = FrameDatas.IndexOfByKey(SubjectName);
+	
 	if (FrameIndex != INDEX_NONE)
 	{
 		FrameDatas.RemoveAtSwap(FrameIndex);
 	}
+
 	const int32 StaticIndex = StaticDatas.IndexOfByKey(SubjectName);
+
 	if (StaticIndex != INDEX_NONE)
 	{
 		StaticDatas.RemoveAtSwap(StaticIndex);
 	}
+
+	SubjectFrameIds.Remove(SubjectName);
 }
 
 FLiveLinkProvider::FLiveLinkProvider(const FString& InProviderName)
@@ -434,6 +440,24 @@ bool FLiveLinkProvider::UpdateSubjectFrameData(const FName SubjectName, FLiveLin
 		return false;
 	}
 
+	// Assign a FrameId to this subject
+
+	if (FLiveLinkBaseFrameData* BaseData = FrameData.GetBaseData())
+	{
+		int32& NextFrameId = SubjectFrameIds.FindOrAdd(SubjectName, 0);
+
+		if (BaseData->FrameId < 0)
+		{
+			BaseData->FrameId = NextFrameId;
+			NextFrameId = int32(uint32(NextFrameId) + 1u);
+		}
+		else
+		{
+			// Provider manually set FrameId, so honor it and update our internal one with it.
+			NextFrameId = FMath::Max(NextFrameId, int32(uint32(BaseData->FrameId) + 1u));
+		}
+	}
+
 	ValidateConnections();
 
 	TMap<FName, FString> Annotations;
@@ -445,7 +469,7 @@ bool FLiveLinkProvider::UpdateSubjectFrameData(const FName SubjectName, FLiveLin
 		TArray<FMessageAddress> Addresses;
 		GetFilteredAddresses(SubjectName, Addresses);
 
-		bool bCanCompressData = CVarLiveLinkCompressAnimData.GetValueOnAnyThread() && FrameData.GetStruct()->IsChildOf(FLiveLinkAnimationFrameData::StaticStruct());
+		bool bCanCompressData = CVarLiveLinkCompressAnimData.GetValueOnAnyThread() && FrameData.GetStruct() == FLiveLinkAnimationFrameData::StaticStruct();
 		TMap<FMessageAddress, bool> SupportsCompression;
 
 		bool bAnyClientSupportsCompression = false;
@@ -462,7 +486,7 @@ bool FLiveLinkProvider::UpdateSubjectFrameData(const FName SubjectName, FLiveLin
 		bCanCompressData = bCanCompressData && bAnyClientSupportsCompression;
 
 		FLiveLinkSerializedFrameData SerializedData;
-		if (bCanCompressData && FrameData.GetStruct()->IsChildOf(FLiveLinkAnimationFrameData::StaticStruct()))
+		if (bCanCompressData && FrameData.GetStruct() == FLiveLinkAnimationFrameData::StaticStruct())
 		{
 			// If this is animation data, serialize and compress it to reduce throughput.
 			SerializedData = SerializeAnimationData(FrameData.Cast<FLiveLinkAnimationFrameData>());
@@ -537,7 +561,7 @@ void FLiveLinkProvider::HandlePingMessage(const FLiveLinkPingMessage& Message, c
 {
 	if (Message.LiveLinkVersion < LIVELINK_SupportedVersion)
 	{
-		UE_LOG(LogLiveLinkMessageBus, Warning, TEXT("A unsupported version of LiveLink is trying to communicate. Requested version: '%d'. Supported version: '%d'."), Message.LiveLinkVersion, LIVELINK_SupportedVersion)
+		UE_LOGF(LogLiveLinkMessageBus, Warning, "A unsupported version of LiveLink is trying to communicate. Requested version: '%d'. Supported version: '%d'.", Message.LiveLinkVersion, LIVELINK_SupportedVersion)
 		return;
 	}
 
@@ -550,7 +574,7 @@ void FLiveLinkProvider::HandleConnectMessage(const FLiveLinkConnectMessage& Mess
 
 	if (Message.LiveLinkVersion < LIVELINK_SupportedVersion)
 	{
-		UE_LOG(LogLiveLinkMessageBus, Error, TEXT("A unsupported version of LiveLink is trying to connect. Requested version: '%d'. Supported version: '%d'."), Message.LiveLinkVersion, LIVELINK_SupportedVersion)
+		UE_LOGF(LogLiveLinkMessageBus, Error, "A unsupported version of LiveLink is trying to connect. Requested version: '%d'. Supported version: '%d'.", Message.LiveLinkVersion, LIVELINK_SupportedVersion)
 		return;
 	}
 
@@ -566,7 +590,7 @@ void FLiveLinkProvider::HandleConnectMessage(const FLiveLinkConnectMessage& Mess
 		for (const auto& Subject : Subjects)
 		{
 			SendSubject(Subject.Key, Subject.Value);
-			FPlatformProcess::Sleep(0.1); //HACK: Try to help these go in order, editor needs extra buffering support to make sure this isn't needed in future.
+			FPlatformProcess::Sleep(0.1f); //HACK: Try to help these go in order, editor needs extra buffering support to make sure this isn't needed in future.
 			SendSubjectFrame(Subject.Key, Subject.Value);
 		}
 
@@ -586,7 +610,7 @@ void FLiveLinkProvider::HandleConnectMessage(const FLiveLinkConnectMessage& Mess
 			MessageEndpoint->Send(Data.StaticData.CloneData(), const_cast<UScriptStruct*>(Data.StaticData.GetStruct()), EMessageFlags::Reliable, Annotations, nullptr, MessageAddress, FTimespan::Zero(), FDateTime::MaxValue());
 		}
 
-		FPlatformProcess::Sleep(0.1); //HACK: Try to help these go in order, editor needs extra buffering support to make sure this isn't needed in future.
+		FPlatformProcess::Sleep(0.1f); //HACK: Try to help these go in order, editor needs extra buffering support to make sure this isn't needed in future.
 
 		for (const FTrackedFrameData& Data : FrameDatas)
 		{

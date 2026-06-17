@@ -6,11 +6,19 @@
 #include "Algo/Find.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
+#include "CoreGlobals.h"
+#include "IO/IoChunkId.h"
 #include "IO/IoContainerHeader.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IO/PackageId.h"
 #include "Internationalization/PackageLocalizationManager.h"
+#include "Logging/StructuredLog.h"
 #include "OnDemandIoStore.h"
+#include "OnDemandMisc.h"
+
+#if !UE_BUILD_SHIPPING
+#include "IO/OnDemandDevelopmentExtension.h"
+#endif
 
 namespace UE::IoStore
 {
@@ -62,10 +70,15 @@ public:
 							FPackageId PackageId,
 							FName PackageName,
 							FPackageStoreEntry& OutPackageStoreEntry) override;
-
+	virtual EPackageStoreEntryStatus GetPackageStoreEntryInternal(
+							FPackageId PackageId,
+							FPackageStoreEntry& OutPackageStoreEntry) override;
 	virtual TConstArrayView<uint32> GetSoftReferences(FPackageId PackageId, TConstArrayView<FPackageId>& OutPackageIds) override;
 
 private:
+	const FOnDemandPackageStoreEntry* FindPackageEntry(
+							const FPackageId& PackageId,
+							FPackageStoreEntry& OutPackageStoreEntry) const;
 	void				UpdateLookupTables(const TArray<FSharedOnDemandContainer>& AllContainers, const TArray<TBitArray<>>& ReferencedChunkEntryIndices);
 	void				UpdateReferencedPackages(const TArray<TBitArray<>>& ReferencedChunkEntryIndices);
 
@@ -153,26 +166,57 @@ EPackageStoreEntryStatus FOnDemandPackageStoreBackend::GetPackageStoreEntry(
 	FName PackageName,
 	FPackageStoreEntry& OutPackageStoreEntry)
 {
-	for (const FContainer& Container : Containers)
+	const FOnDemandPackageStoreEntry* PackageEntry = FindPackageEntry(PackageId, OutPackageStoreEntry);
+	if (PackageEntry == nullptr)
 	{
-		if (const FOnDemandPackageStoreEntry* PackageEntry = Container.EntryMap.Find(PackageId))
+		return EPackageStoreEntryStatus::Missing;
+	}
+
+	if (PackageEntry->IsReferenced || IsPackageStreamingEnabled())
+	{
+		return EPackageStoreEntryStatus::Ok;
+	}
+
+	EPackageStoreEntryStatus EntryStatus = EPackageStoreEntryStatus::NotInstalled;
+#if !UE_BUILD_SHIPPING
+	if (TSharedPtr<FOnDemandIoStore> Pinned = OnDemandIoStore.Pin(); Pinned.IsValid())
+	{
+		if (IOnDemandDevelopmentExtension* Ext = Pinned->TryGetDevelopmentExtension())
 		{
-			const FIoContainerHeader& ContainerHeader			= *Container.Container->Header;
-			const FFilePackageStoreEntry* PackageStoreEntries	= reinterpret_cast<const FFilePackageStoreEntry*>(ContainerHeader.StoreEntries.GetData());
-			const FFilePackageStoreEntry& PackageStoreEntry		= *(PackageStoreEntries + PackageEntry->PackageEntryIndex);
-
-			OutPackageStoreEntry.ImportedPackageIds =
-				MakeArrayView(PackageStoreEntry.ImportedPackages.Data(), PackageStoreEntry.ImportedPackages.Num());
-			OutPackageStoreEntry.ShaderMapHashes =
-				MakeArrayView(PackageStoreEntry.ShaderMapHashes.Data(), PackageStoreEntry.ShaderMapHashes.Num());
-
-			if (PackageEntry->IsReferenced)
+			if (PackageName.IsNone())
 			{
-				return EPackageStoreEntryStatus::Ok;
+				TUtf8StringBuilder<128> Filename;
+				TStringBuilder<128> Sb;
+
+				if (FStringView PackageNameView =
+					TryConvertChunkIdToPackageName(CreatePackageDataChunkId(PackageId), Filename, Sb);
+					PackageNameView.IsEmpty() == false)
+				{
+					PackageName = FName(PackageNameView);
+				}
 			}
 
-			return EPackageStoreEntryStatus::NotInstalled;
+			if (EPackageStoreEntryStatus Override = Ext->GetUnreferencedPackageStoreEntryStatus(
+				PackageName,
+				PackageId,
+				OutPackageStoreEntry,
+				IsDevModeEnabled()); Override == EPackageStoreEntryStatus::Missing)
+			{
+				EntryStatus = Override;
+			}
 		}
+	}
+#endif
+	return EntryStatus;
+}
+
+EPackageStoreEntryStatus FOnDemandPackageStoreBackend::GetPackageStoreEntryInternal(
+	FPackageId PackageId,
+	FPackageStoreEntry& OutPackageStoreEntry)
+{
+	if (const FOnDemandPackageStoreEntry* PackageEntry = FindPackageEntry(PackageId, OutPackageStoreEntry))
+	{
+		return EPackageStoreEntryStatus::Ok;
 	}
 
 	return EPackageStoreEntryStatus::Missing;
@@ -224,9 +268,34 @@ TConstArrayView<uint32> FOnDemandPackageStoreBackend::GetSoftReferences(FPackage
 	return TConstArrayView<uint32>();
 }
 
+const FOnDemandPackageStoreBackend::FOnDemandPackageStoreEntry* FOnDemandPackageStoreBackend::FindPackageEntry(
+	const FPackageId& PackageId,
+	FPackageStoreEntry& OutPackageStoreEntry) const
+{
+	for (const FContainer& Container : Containers)
+	{
+		if (const FOnDemandPackageStoreEntry* PackageEntry = Container.EntryMap.Find(PackageId))
+		{
+			const FIoContainerHeader& ContainerHeader			= *Container.Container->Header;
+			const FFilePackageStoreEntry* PackageStoreEntries	= reinterpret_cast<const FFilePackageStoreEntry*>(ContainerHeader.StoreEntries.GetData());
+			const FFilePackageStoreEntry& PackageStoreEntry		= *(PackageStoreEntries + PackageEntry->PackageEntryIndex);
+
+			OutPackageStoreEntry.ImportedPackageIds =
+				MakeArrayView(PackageStoreEntry.ImportedPackages.Data(), PackageStoreEntry.ImportedPackages.Num());
+			OutPackageStoreEntry.ShaderMapHashes =
+				MakeArrayView(PackageStoreEntry.ShaderMapHashes.Data(), PackageStoreEntry.ShaderMapHashes.Num());
+			
+			return PackageEntry;
+		}
+	}
+	
+	return nullptr;
+}
+
 void FOnDemandPackageStoreBackend::UpdateLookupTables(const TArray<FSharedOnDemandContainer>& AllContainers, const TArray<TBitArray<>>& ReferencedChunkEntryIndices)
 {
 	check(Mutex.IsLocked());
+	check(ReferencedChunkEntryIndices.Num() ==  AllContainers.Num());
 
 	Containers.Empty(AllContainers.Num());
 
@@ -251,6 +320,8 @@ void FOnDemandPackageStoreBackend::UpdateLookupTables(const TArray<FSharedOnDema
 				Hdr.PackageIds.Num());
 			Container.SoftRefs.Reserve(Hdr.PackageIds.Num());
 		}
+
+		check(ReferencedChunkEntryIndices[ContainerIdx].Num() == SharedContainer->GetNumChunks());
 
 		for (int32 EntryIdx = 0; const FFilePackageStoreEntry& Entry : Entries)
 		{
@@ -326,6 +397,7 @@ void FOnDemandPackageStoreBackend::UpdateReferencedPackages(const TArray<TBitArr
 	}
 	else
 	{
+		check(ReferencedChunkEntryIndices.Num() == Containers.Num());
 		for (int32 ContainerIdx = 0; FContainer& Container : Containers)
 		{
 			const TBitArray<>& Refs = ReferencedChunkEntryIndices[ContainerIdx];
@@ -338,7 +410,7 @@ void FOnDemandPackageStoreBackend::UpdateReferencedPackages(const TArray<TBitArr
 			}
 			else
 			{
-				ensure(Container.Container->ChunkEntries.Num() == Refs.Num());
+				ensure(Container.Container->GetNumChunks() == Refs.Num());
 				for (TPair<FPackageId, FOnDemandPackageStoreEntry>& Kv : Container.EntryMap)
 				{
 					Kv.Value.IsReferenced = Refs[Kv.Value.ChunkEntryIndex];
@@ -355,4 +427,4 @@ TSharedPtr<IOnDemandPackageStoreBackend> MakeOnDemandPackageStoreBackend(TWeakPt
 	return MakeShared<FOnDemandPackageStoreBackend>(MoveTemp(OnDemandIoStore));
 }
 
-} // namespace UE
+} // UE::IoStore

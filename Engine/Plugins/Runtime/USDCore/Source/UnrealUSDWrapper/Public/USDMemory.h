@@ -16,31 +16,37 @@
 
 LLM_DECLARE_TAG_API(Usd, UNREALUSDWRAPPER_API);
 
-#define USE_USD_MEMORY_MANAGER 1
+// Default to 0 in case the USD SDK is not used
+// Also, on Linux/Mac, the USD SDK doesn't need the memory overloads to support UE allocators so the USD memory manager is not needed
+#define USE_USD_MEMORY_MANAGER 0
 
 #if USE_USD_SDK
 #include "USDIncludesStart.h"
 #include "pxr/pxr.h"
 
+// See UnrealUSDWrapper.build.cs for the definition of this macro
 #if ENABLE_USD_MEMORY_OVERLOADS
 
-#ifdef PXR_RUNTIME_MEMORY_OVERLOADS_ENABLED
+#ifndef PXR_RUNTIME_MEMORY_OVERLOADS_ENABLED
+// The USD SDK was compiled without the support for UE memory overloads so the USD memory manager has to be enabled
 #undef USE_USD_MEMORY_MANAGER
-#define USE_USD_MEMORY_MANAGER 0
-#else
+#define USE_USD_MEMORY_MANAGER 1
 COMPILE_WARNING("The USD SDK was compiled without the memory overloads enabled. UE will use its USD Memory Manager instead.")
 #endif // PXR_RUNTIME_MEMORY_OVERLOADS_ENABLED
 
 #else
 
-// Currently supported on Windows x64
-#if PLATFORM_WINDOWS && !PLATFORM_CPU_ARM_FAMILY
+// USD memory overloads not enabled so the USD memory manager has to be enabled on Windows
+#if PLATFORM_WINDOWS
+#undef USE_USD_MEMORY_MANAGER
+#define USE_USD_MEMORY_MANAGER 1
 
+// On Windows the USD SDK is compiled with PXR_ENABLE_RUNTIME_MEMORY_OVERLOADS=ON, so this is just a sanity check
 #ifdef PXR_RUNTIME_MEMORY_OVERLOADS_ENABLED
-COMPILE_ERROR("The USD SDK was compiled with the memory overloads enabled but the UnrealUSDWrapper module was not. Make sure the memory overloads match between UE and the USD SDK.")
+COMPILE_WARNING("The USD SDK was compiled with the memory overloads enabled but the UnrealUSDWrapper module was not. Make sure the memory overloads match between UE and the USD SDK.")
 #endif // PXR_RUNTIME_MEMORY_OVERLOADS_ENABLED
 
-#endif // PLATFORM_WINDOWS && !PLATFORM_CPU_ARM_FAMILY
+#endif // PLATFORM_WINDOWS
 
 #endif // ENABLE_USD_MEMORY_OVERLOADS
 
@@ -172,10 +178,7 @@ public:
 										   // hopefully this is a good enough proxy)
 #ifndef DISABLE_USDMEMORY_WARNING	// This is not normally defined anywhere, but can be defined by the user to disable this check and allow
 									// compilation anyway
-#if !UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5	  // Ignore the warning when this is defined, because then we'll still be getting transitive
-												  // USDMemory.h includes from other USD files
 COMPILE_WARNING("You should only include USDMemory.h when necessary. In order to use the allocators from USDMemory.h, make sure that your module uses 'IMPLEMENT_MODULE_USD' on your main module .cpp file, and that 'PrivateDefinitions.Add(\"SUPPRESS_PER_MODULE_INLINE_FILE\");' is added to your module's .Build.cs file. For more info, refer to the official USDImporter documentation, or the documentation comments at the start of USDMemory.h, as well as on the end of UnrealUSDWrapper.Build.cs. You can also disable this compile-time check by defining DISABLE_USDMEMORY_WARNING before including USDMemory.h.")
-#endif
 #endif
 #endif
 #endif

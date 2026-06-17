@@ -67,7 +67,7 @@ public:
 
 	inline FImageDesc MakeImageDesc() const
 	{
-		return FImageDesc(ImageSize, ImageFormat, NumLODs);
+		return FImageDesc(ImageSize, ImageFormat, ImageFormat, NumLODs);
 	}
 
 	inline void InitVoid(const FImageDesc& Desc) 

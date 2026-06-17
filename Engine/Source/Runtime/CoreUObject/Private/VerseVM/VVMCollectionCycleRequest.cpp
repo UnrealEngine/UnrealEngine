@@ -29,7 +29,7 @@ void FCollectionCycleRequest::Wait(FIOContext Context) const
 	else
 	{
 		TUniqueLock Lock(FHeap::Mutex);
-		UE_LOG(LogVerseGC, Verbose, TEXT("Waiting for cycle %llu to finish"), RequestedCycleVersion);
+		UE_LOGF(LogVerseGC, Verbose, "Waiting for cycle %llu to finish", RequestedCycleVersion);
 		FHeap::CheckCycleTriggerInvariants();
 		while (FHeap::CompletedCycleVersion < RequestedCycleVersion)
 		{

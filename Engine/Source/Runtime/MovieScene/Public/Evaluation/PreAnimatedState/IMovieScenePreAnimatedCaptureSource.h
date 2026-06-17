@@ -20,7 +20,7 @@ struct FPreAnimatedStorageIndex;
 
 struct IPreAnimatedCaptureSource
 {
-	virtual ~IPreAnimatedCaptureSource(){}
+	virtual ~IPreAnimatedCaptureSource()= default;
 
 	virtual void Reset() = 0;
 	virtual bool ContainsInstanceHandle(FRootInstanceHandle RootInstanceHandle) const = 0;

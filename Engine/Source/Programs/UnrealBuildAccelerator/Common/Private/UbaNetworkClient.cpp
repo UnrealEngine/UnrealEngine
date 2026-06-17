@@ -20,22 +20,23 @@ namespace uba
 		const ConfigTable& table = *tablePtr;
 		table.GetValueAsU32(recvBufferSize, TC("RecvBufferSize"));
 		table.GetValueAsU32(sendBufferSize, TC("SendBufferSize"));
+		table.GetValueAsBool(useThreadedSend, TC("UseThreadedSend"));
 	}
 
 	struct NetworkClient::Connection
 	{
-		Connection(NetworkClient& o) : owner(o), disconnectedEvent(true) {}
+		Connection(NetworkClient& o) : owner(o), disconnectedEvent(EventResetType_Manual) {}
 		NetworkClient& owner;
 		void* backendConnection = nullptr;
-		Atomic<u32> connected;
+		Atomic<u32> connected = 0;
 		Event disconnectedEvent;
 		NetworkBackend* backend = nullptr;
 		Guid cryptoIV;
 
 		#if UBA_TRACK_NETWORK_TIMES
-		Atomic<u64> lastSendTime;
-		Atomic<u64> lastHeaderRecvTime;
-		Atomic<u64> lastBodyRecvTime;
+		Atomic<u64> lastSendTime = 0;
+		Atomic<u64> lastHeaderRecvTime = 0;
+		Atomic<u64> lastBodyRecvTime = 0;
 		#endif
 	};
 
@@ -43,8 +44,8 @@ namespace uba
 	: WorkManagerImpl(info.workerCount == ~0u ? GetLogicalProcessorCount() : info.workerCount, TC("UbaWrk/NetClnt"))
 	,	m_logWriter(info.logWriter)
 	,	m_logger(info.logWriter, SetGetPrefix(name))
-	,	m_isConnected(true)
-	,	m_isOrWasConnected(true)
+	,	m_isConnected(EventResetType_Manual)
+	,	m_isOrWasConnected(EventResetType_Manual)
 	{
 		outCtorSuccess = true;
 
@@ -55,6 +56,7 @@ namespace uba
 		m_sendSize = fixedSendSize;
 		m_receiveTimeoutSeconds = info.receiveTimeoutSeconds;
 		m_useMessagePriority = info.useMessagePriority;
+		m_useThreadedSend = info.useThreadedSend;
 		m_recvBufferSize = info.recvBufferSize;
 		m_sendBufferSize = info.sendBufferSize;
 
@@ -92,9 +94,8 @@ namespace uba
 	{
 		struct RecvContext
 		{
-			RecvContext(NetworkClient& c, NetworkBackend& b, void* bc) : client(c), backend(b), backendConnection(bc), recvEvent(true), exitScopeEvent(true)
+			RecvContext(NetworkClient& c, NetworkBackend& b, void* bc) : client(c), backend(b), backendConnection(bc), recvEvent(EventResetType_Manual), exitScopeEvent(EventResetType_Manual)
 			{
-				error = 255;
 			}
 
 			~RecvContext()
@@ -116,7 +117,7 @@ namespace uba
 			void* backendConnection;
 			Event recvEvent;
 			Event exitScopeEvent;
-			Atomic<u8> error;
+			Atomic<u8> error = 255;
 		};
 
 		backend.SetRecvTimeout(backendConnection, 10*1000, nullptr, nullptr); // 10 seconds timeout during adding connection. RecvContext set it to right time in ctor
@@ -128,6 +129,9 @@ namespace uba
 			if (m_sendBufferSize)
 				backend.SetSendBufferSize(backendConnection, m_sendBufferSize);
 		}
+
+		if (m_useThreadedSend)
+			backend.SetThreadedSend(backendConnection);
 
 		RecvContext rc(*this, backend, backendConnection);
 
@@ -249,10 +253,11 @@ namespace uba
 		if (rc.error == 6)
 			return m_logger.Warning(TC("A connection to a server with different uid was requested. Ignore"));
 
+		SCOPED_FUTEX(m_onConnectedFunctionsLock, lock);
+
 		if (m_connectionCount.fetch_add(1) != 0)
 			return true;
 
-		SCOPED_FUTEX(m_onConnectedFunctionsLock, lock);
 		for (auto& f : m_onConnectedFunctions)
 			f();
 		m_isConnected.Set();
@@ -389,8 +394,13 @@ namespace uba
 				found = m == &msg;
 			lock.Leave();
 			if (!found)
-				return client.m_isDisconnecting ? false : client.m_logger.Error(TC("NetworkClient got receive response body for message that does not exist"));
-
+			{
+				if (client.m_isDisconnecting)
+					return false;
+				u16 messageId = u16(headerData[0] << 8) | u16((*(u32*)(headerData + 1) & 0xff000000) >> 24);
+				u32 messageSize = *(u32*)(headerData + 1) & 0x00FFFFFF;
+				return client.m_logger.Error(TC("NetworkClient got receive response body for message that does not exist (Id: %u, Size: %u)"), u32(messageId), messageSize);
+			}
 			msg.m_error = 2;
 		}
 		#if UBA_TRACK_NETWORK_TIMES
@@ -626,6 +636,13 @@ namespace uba
 		return m_connections.front().backend;
 	}
 
+	void NetworkClient::TraverseConnections(const Function<void(NetworkBackend&, void*)>& func)
+	{
+		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+		for (auto& c : m_connections)
+			func(*c.backend, c.backendConnection);
+	}
+
 	void NetworkClient::OnDisconnected(Connection& connection, u32 reason)
 	{
 		if (connection.connected.exchange(0) == 1)
@@ -729,14 +746,14 @@ namespace uba
 		BinaryWriter& writer = *message.m_sendWriter;
 
 		u16 messageId = 0;
-		Event gotResponse;
+		EventSlim gotResponse;
 
 
 		if (response)
 		{
 			if (!async)
 			{
-				if (!gotResponse.Create(true))
+				if (!gotResponse.Create(EventResetType_Manual))
 				{
 					m_logger.Error(TC("Failed to create event, this should not happen?!?"));
 					message.m_error = 13;
@@ -787,7 +804,7 @@ namespace uba
 				{
 					UBA_ASSERT(!message.m_doneFunc);
 					message.m_doneUserData = &gotResponse;
-					message.m_doneFunc = [](bool error, void* userData) { ((Event*)userData)->Set(); };
+					message.m_doneFunc = [](bool error, void* userData) { ((EventSlim*)userData)->Set(); };
 				}
 				break;
 			}
@@ -854,7 +871,7 @@ namespace uba
 			u32 timeoutMs = 10 * 60 * 1000;
 			if (!gotResponse.IsSet(timeoutMs))
 			{
-				m_logger.Error(TC("Timed out after %s waiting for message response from server. (%s)"), TimeToText(GetTime() - waitStart, true).str, MessageToString(message.GetServiceId(), message.GetMessageType()).data);
+				m_logger.Warning(TC("Timed out after %s waiting for message response from server. (%s)"), TimeToText(GetTime() - waitStart, true).str, MessageToString(message.GetServiceId(), message.GetMessageType()).data);
 				message.m_error = 4;
 				OnDisconnected(connection, 4);
 			}
@@ -913,6 +930,12 @@ namespace uba
 		return m_client->Send(*this, nullptr, 0, false);
 	}
 
+	bool NetworkMessage::Send(Timer& outTimer)
+	{
+		TimerScope ts(outTimer);
+		return Send();
+	}
+
 	bool NetworkMessage::Send(BinaryReader& response)
 	{
 		if (!m_client->Send(*this, (u8*)response.GetPositionData(), u32(response.GetLeft()), false))
@@ -924,8 +947,7 @@ namespace uba
 	bool NetworkMessage::Send(BinaryReader& response, Timer& outTimer)
 	{
 		TimerScope ts(outTimer);
-		bool res = Send(response);
-		return res;
+		return Send(response);
 	}
 
 	bool NetworkMessage::SendAsync(BinaryReader& response, DoneFunc* func, void* userData)

@@ -50,12 +50,25 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				if (FileReference.Exists(SchemeFilePath))
 				{
 					string OldContents = File.ReadAllText(SchemeFilePath.FullName);
-					int OldCommandLineArgumentsStart = OldContents.IndexOf("<CommandLineArguments>") + "<CommandLineArguments>".Length;
-					int OldCommandLineArgumentsEnd = OldContents.IndexOf("</CommandLineArguments>");
+					int OldCommandLineArgumentsStart = OldContents.IndexOf("<CommandLineArguments>", StringComparison.Ordinal) + "<CommandLineArguments>".Length;
+					int OldCommandLineArgumentsEnd = OldContents.IndexOf("</CommandLineArguments>", StringComparison.Ordinal);
 					if (OldCommandLineArgumentsStart != -1 && OldCommandLineArgumentsEnd != -1)
 					{
 						OldCommandLineArguments = OldContents.Substring(OldCommandLineArgumentsStart, OldCommandLineArgumentsEnd - OldCommandLineArgumentsStart);
 					}
+				}
+
+				FileReference lldbInitFile = FileReference.Combine(SchemeFilePath.Directory, "LLDBInit");
+
+				List<string> sourceMappings = [];
+				if (UnrealData.RootPaths != null)
+				{
+					foreach ((uint id, DirectoryReference vfs, DirectoryReference local) in UnrealData.RootPaths)
+					{
+						sourceMappings.Add($"settings append target.source-map \"{vfs}\" \"{local}\"");
+					}
+
+					FileReference.WriteAllLines(lldbInitFile, sourceMappings);
 				}
 
 				IEnumerable<string> ScriptLines = new string[]
@@ -97,7 +110,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 				// convert special characters to be xml happy
 				IEnumerable<string> Lines = ScriptLines.Concat(UnrealData.ExtraPreBuildScriptLines);
-				Lines = Lines.Select(x => x.Replace("\"", "&quot;").Replace("&&", "&amp;&amp;"));
+				Lines = Lines.Select(x => x.Replace("\"", "&quot;", StringComparison.Ordinal).Replace("&&", "&amp;&amp;", StringComparison.Ordinal));
 
 				Content.WriteLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
 				Content.WriteLine("<Scheme");
@@ -160,6 +173,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				Content.WriteLine("   </TestAction>");
 				Content.WriteLine("   <LaunchAction");
 				Content.WriteLine("      buildConfiguration = \"" + DefaultConfiguration + "\"");
+				if (sourceMappings.Count > 0)
+				{
+					Content.WriteLine("      customLLDBInitFile = \"" + lldbInitFile + "\"");
+				}
 				Content.WriteLine("      selectedDebuggerIdentifier = \"Xcode.DebuggerFoundation.Debugger.LLDB\"");
 				Content.WriteLine("      selectedLauncherIdentifier = \"Xcode.DebuggerFoundation.Launcher.LLDB\"");
 				Content.WriteLine("      launchStyle = \"0\"");
@@ -178,6 +195,13 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				Content.WriteLine("            ReferencedContainer = \"container:" + ProjectName + ".xcodeproj\">");
 				Content.WriteLine("         </BuildableReference>");
 				Content.WriteLine("      </BuildableProductRunnable>");
+				Content.WriteLine("      <AdditionalOptions>");
+				Content.WriteLine("        <AdditionalOption");
+				Content.WriteLine("          key = \"APP_DISTRIBUTOR_ID_OVERRIDE\"");
+				Content.WriteLine("          value = \"com.apple.AppStore\"");
+				Content.WriteLine("          isEnabled = \"YES\">");
+				Content.WriteLine("        </AdditionalOption>");
+				Content.WriteLine(".     </AdditionalOptions>");
 				if (String.IsNullOrEmpty(OldCommandLineArguments))
 				{
 					if (bHasEditorConfiguration && !String.IsNullOrEmpty(GameProjectPath))

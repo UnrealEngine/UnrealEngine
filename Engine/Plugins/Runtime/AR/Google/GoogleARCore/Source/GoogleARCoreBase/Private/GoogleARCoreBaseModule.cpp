@@ -65,6 +65,7 @@ TSharedPtr< class IXRTrackingSystem, ESPMode::ThreadSafe > FGoogleARCoreBaseModu
 	auto ARCoreSystem = MakeShared<FGoogleARCoreXRTrackingSystem, ESPMode::ThreadSafe>();
 	ARCoreSystem->GetARCompositionComponent()->InitializeARSystem();
 	FGoogleARCoreDevice::GetInstance()->SetARSystem(ARCoreSystem->GetARCompositionComponent());
+	FGenericCrashContext::SetEngineData(TEXT("XR"), TEXT("XR GoogleARCore"));
 	return ARCoreSystem;
 #else
 	return TSharedPtr<class IXRTrackingSystem, ESPMode::ThreadSafe>();

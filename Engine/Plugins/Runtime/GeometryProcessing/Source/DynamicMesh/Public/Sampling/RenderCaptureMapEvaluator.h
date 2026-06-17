@@ -39,7 +39,7 @@ public:
 	TFunction<FVector4f(const int DataIdx, float*& In)> EvaluateColorCallback;
 
 public:
-	virtual ~FRenderCaptureMapEvaluator() {}
+	virtual ~FRenderCaptureMapEvaluator() = default;
 
 	// Begin FMeshMapEvaluator interface
 	virtual void Setup(const FMeshBaseBaker& Baker, FEvaluationContext& Context) override

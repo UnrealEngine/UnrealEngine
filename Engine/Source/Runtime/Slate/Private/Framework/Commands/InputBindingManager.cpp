@@ -192,11 +192,11 @@ void FUserDefinedChords::LoadChords()
 			{
 				for(const auto& BindingContextInfo : ChordsObj->Values)
 				{
-					const FName BindingContext = *BindingContextInfo.Key;
+					const FName BindingContext(BindingContextInfo.Key);
 					TSharedPtr<FJsonObject> BindingContextObj = BindingContextInfo.Value->AsObject();
 					for (const auto& CommandInfo : BindingContextObj->Values)
 					{
-						const FName CommandName = *CommandInfo.Key;
+						const FName CommandName(CommandInfo.Key);
 						TSharedPtr<FJsonObject> CommandObj = CommandInfo.Value->AsObject();
 						for (uint32 i = 0; i < static_cast<uint8>(EMultipleKeyBindingIndex::NumChords); ++i)
 						{
@@ -229,14 +229,14 @@ void FUserDefinedChords::SaveChords() const
 			TSharedPtr<FJsonObject> ChordInfoObj = ChordInfoValueObj->AsObject();
 
 			// Set the chord values for the command
-			ChordInfoObj->Values.Add( TEXT("BindingContext"), MakeShareable( new FJsonValueString( ChordInfo.Key.BindingContext.ToString() ) ) );
-			ChordInfoObj->Values.Add( TEXT("CommandName"), MakeShareable( new FJsonValueString( ChordInfo.Key.CommandName.ToString() ) ) );
-			ChordInfoObj->Values.Add(TEXT("ChordIndex"), MakeShareable(new FJsonValueNumber(static_cast<uint8>(ChordInfo.Key.ChordIndex))));
-			ChordInfoObj->Values.Add( TEXT("Control"), MakeShareable( new FJsonValueBoolean( ChordInfo.Value.NeedsControl() ) ) );
-			ChordInfoObj->Values.Add( TEXT("Alt"), MakeShareable( new FJsonValueBoolean( ChordInfo.Value.NeedsAlt() ) ) );
-			ChordInfoObj->Values.Add( TEXT("Shift"), MakeShareable( new FJsonValueBoolean( ChordInfo.Value.NeedsShift() ) ) );
-			ChordInfoObj->Values.Add( TEXT("Command"), MakeShareable( new FJsonValueBoolean( ChordInfo.Value.NeedsCommand() ) ) );
-			ChordInfoObj->Values.Add( TEXT("Key"), MakeShareable( new FJsonValueString( ChordInfo.Value.Key.ToString() ) ) );
+			ChordInfoObj->SetField( TEXT("BindingContext"), MakeShareable( new FJsonValueString( ChordInfo.Key.BindingContext.ToString() ) ) );
+			ChordInfoObj->SetField( TEXT("CommandName"), MakeShareable( new FJsonValueString( ChordInfo.Key.CommandName.ToString() ) ) );
+			ChordInfoObj->SetField(TEXT("ChordIndex"), MakeShareable(new FJsonValueNumber(static_cast<uint8>(ChordInfo.Key.ChordIndex))));
+			ChordInfoObj->SetField( TEXT("Control"), MakeShareable( new FJsonValueBoolean( ChordInfo.Value.NeedsControl() ) ) );
+			ChordInfoObj->SetField( TEXT("Alt"), MakeShareable( new FJsonValueBoolean( ChordInfo.Value.NeedsAlt() ) ) );
+			ChordInfoObj->SetField( TEXT("Shift"), MakeShareable( new FJsonValueBoolean( ChordInfo.Value.NeedsShift() ) ) );
+			ChordInfoObj->SetField( TEXT("Command"), MakeShareable( new FJsonValueBoolean( ChordInfo.Value.NeedsCommand() ) ) );
+			ChordInfoObj->SetField( TEXT("Key"), MakeShareable( new FJsonValueString( ChordInfo.Value.Key.ToString() ) ) );
 
 			auto JsonWriter = TJsonWriterFactory< TCHAR, TCondensedJsonPrintPolicy<TCHAR> >::Create( &ChordRawJsonContent );
 			FJsonSerializer::Serialize( ChordInfoObj.ToSharedRef(), JsonWriter );
@@ -245,12 +245,38 @@ void FUserDefinedChords::SaveChords() const
 			ChordJsonArray.Add(EscapedContent);
 		}
 
+		// Disable file operations to prevent the .ini from being deleted when all the sections are emptied below
+		const bool bFileOperationsDisabled = GConfig->AreFileOperationsDisabled();
+		if (!bFileOperationsDisabled)
+		{
+			GConfig->DisableFileOperations();
+		}
+
+		// Remove all sections not related to keybinds...
+		TArray<FString> SectionNames;
+		if (GConfig->GetSectionNames(GEditorKeyBindingsIni, SectionNames))
+		{
+			for (const FString& SectionKey : SectionNames)
+			{
+				GConfig->EmptySection(*SectionKey, GEditorKeyBindingsIni);
+			}
+		}
+
+		if (!bFileOperationsDisabled)
+		{
+			GConfig->EnableFileOperations();
+		}
+
 		GConfig->SetArray(TEXT("UserDefinedChords"), TEXT("UserDefinedChords"), ChordJsonArray, GEditorKeyBindingsIni);
 
 		// Clean up old keys (if they still exist)
 		GConfig->RemoveKey(TEXT("UserDefinedGestures"), TEXT("UserDefinedGestures"), GEditorKeyBindingsIni);
 		GConfig->RemoveKey(TEXT("UserDefinedChords"), TEXT("Content"), GEditorKeyBindingsIni);
 		GConfig->RemoveKey(TEXT("UserDefinedChords"), TEXT("Content"), GEditorKeyBindingsIni);
+
+		// Flush the .ini to ensure all new key bindings are saved
+		const bool bRemoveFromCache = false;
+		GConfig->Flush(bRemoveFromCache, GEditorKeyBindingsIni);
 	}
 }
 
@@ -346,7 +372,7 @@ void FInputBindingManager::CheckForDuplicateDefaultChords( const FBindingContext
 			if (ExistingInfo->CommandName != InCommandInfo->CommandName)
 			{
 				// Two different commands with the same name in the same context or parent context
-				UE_LOG(LogSlate, Warning, TEXT("The command '%s.%s' has the same default chord as '%s.%s' [%s]"),
+				UE_LOGF(LogSlate, Warning, "The command '%ls.%ls' has the same default chord as '%ls.%ls' [%ls]",
 					*InCommandInfo->BindingContext.ToString(),
 					*InCommandInfo->CommandName.ToString(),
 					*ExistingInfo->BindingContext.ToString(),
@@ -515,7 +541,7 @@ void FInputBindingManager::CreateInputCommand( const TSharedRef<FBindingContext>
 				if (*PreviousInfo->ActiveChords[i] != PreviousInfo->DefaultChords[i])
 				{
 					// two user defined chords are the same within a context.  If the keybinding editor was used this wont happen so this must have been directly a modified user setting file
-					UE_LOG(LogSlate, Error, TEXT("Duplicate user defined chords found: [%s,%s].  Chord for %s being removed"), *InCommandInfo->GetLabel().ToString(), *PreviousInfo->GetLabel().ToString(), (ExistingInfo  ? *ExistingInfo->GetLabel().ToString() : TEXT("")));
+					UE_LOGF(LogSlate, Error, "Duplicate user defined chords found: [%ls,%ls].  Chord for %ls being removed", *InCommandInfo->GetLabel().ToString(), *PreviousInfo->GetLabel().ToString(), (ExistingInfo  ? *ExistingInfo->GetLabel().ToString() : TEXT("")));
 				}
 				ContextEntry.ChordToCommandInfoMaps[i].Remove(*PreviousInfo->ActiveChords[i]);
 				// Remove the existing chord. 
@@ -777,7 +803,7 @@ void FInputBindingManager::PrintAllInputCommands(bool bBoundOnly)
 {
 #if WITH_EDITOR
 
-	UE_LOG(LogSlate, Log, TEXT("UIContext List  ---------------"));
+	UE_LOGF(LogSlate, Log, "UIContext List  ---------------");
 	TArray<FName> ContextNames;
 	{	
 		for (TMap< FName, FContextEntry >::TConstIterator It(ContextMap); It; ++It)
@@ -791,12 +817,12 @@ void FInputBindingManager::PrintAllInputCommands(bool bBoundOnly)
 		{
 			for (const FName& ContextName : ContextNames)
 			{
-				UE_LOG(LogSlate, Log, TEXT("%s"), *ContextName.ToString());
+				UE_LOGF(LogSlate, Log, "%ls", *ContextName.ToString());
 			}
 		}
 	}
 
-	UE_LOG(LogSlate, Log, TEXT("UICommand List ---------------"));
+	UE_LOGF(LogSlate, Log, "UICommand List ---------------");
 	for (const FName& ContextName : ContextNames)
 	{
 		TArray<FString> Commands;
@@ -827,7 +853,7 @@ void FInputBindingManager::PrintAllInputCommands(bool bBoundOnly)
 
 		for (const FString& CommandName : Commands)
 		{
-			UE_LOG(LogSlate, Log, TEXT("%s.%s"), *ContextName.ToString(), *CommandName);
+			UE_LOGF(LogSlate, Log, "%ls.%ls", *ContextName.ToString(), *CommandName);
 		}
 	}
 #endif // WITH_EDITOR

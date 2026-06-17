@@ -31,7 +31,7 @@ class ISimulationEditorExtender : public IModularFeature
 {
 
 public:
-	virtual ~ISimulationEditorExtender() { }
+	virtual ~ISimulationEditorExtender() = default;
 
 	/**
 	 * Called to identify the type of clothing simulation this editor extender can support.

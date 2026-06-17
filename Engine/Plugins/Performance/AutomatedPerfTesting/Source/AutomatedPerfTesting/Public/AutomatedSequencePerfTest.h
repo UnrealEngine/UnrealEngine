@@ -41,7 +41,6 @@ struct FAutomatedPerfTestMapSequenceCombo
 	 */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category="Sequence Perf Test", meta=(AllowedClasses="/Script/GameFramework.GameModeBase"))
 	FString GameModeOverride;
-	
 };
 
 
@@ -72,12 +71,6 @@ public:
 	/* How long to delay between setting up the sequence for the map before the sequence actually starts */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category="Sequence Perf Test")
 	float SequenceStartDelay=5.0;
-
-	/*
-	 * For Sequence Perf Tests, Separate will output one CSV per map tested, and Granular will output one CSV per camera-cut. 
-	 */
-	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category="Sequence Perf Test")
-	EAutomatedPerfTestCSVOutputMode CSVOutputMode;
 };
 
 /**
@@ -90,16 +83,15 @@ class UAutomatedSequencePerfTest : public UAutomatedPerfTestControllerBase
 
 public:
 	// ~Begin UAutomatedPerfTestControllerBase Interface
-	UE_API virtual FString GetTestID() override;
+	UE_API virtual FString GetPerfTestTypeID() const override;
 	UE_API virtual void SetupTest() override;
 	
 	UFUNCTION()
 	UE_API virtual void RunTest() override;
 	
 	UE_API virtual void TeardownTest(bool bExitAfterTeardown = true) override;
-	UE_API virtual void Exit() override;
 
-	UE_API virtual bool TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder = FString(), int32 Frames = -1) override;
+	UE_API void GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const override;
 	// ~End UAutomatedPerfTestControllerBase Interface
 	
 	// This function is called on world change to set up the map for the correct map/sequence combo
@@ -113,12 +105,10 @@ public:
 	UE_API void OnCameraCut(UCameraComponent* CameraComponent);
 	
 	UE_API FString GetCameraCutID();
-	UE_API FString GetCameraCutFullName();
 	
 protected:
 	UE_API virtual void OnInit() override;
 	UE_API virtual void UnbindAllDelegates() override;
-	UE_API virtual FString GetCSVFilename() override;
 
 private:
 	const UAutomatedSequencePerfTestProjectSettings* Settings;

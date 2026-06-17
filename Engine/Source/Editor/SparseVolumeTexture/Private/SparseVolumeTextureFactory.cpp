@@ -52,7 +52,8 @@ static void ComputeDefaultOpenVDBGridAssignment(const TArray<TSharedPtr<FOpenVDB
 	// Assign the components of the input grids to the components of the output SVT.
 	
 	const TSharedPtr<FOpenVDBGridComponentInfo>* DensityComponentInfoPtr = GridComponentInfo.FindByPredicate([](const TSharedPtr<FOpenVDBGridComponentInfo>& GridComponent) { return GridComponent->Name == TEXT("density"); });
-	const int32 NumNonDensityComponentInfos = GridComponentInfo.Num() - 1 - (DensityComponentInfoPtr ? 1 : 0); // -1 because there is always a <None> element in the list
+	const TSharedPtr<FOpenVDBGridComponentInfo>* NoneComponentInfoPtr = GridComponentInfo.FindByPredicate([](const TSharedPtr<FOpenVDBGridComponentInfo>& GridComponent) { return GridComponent->Name == TEXT("<None>"); });
+	const int32 NumNonDensityComponentInfos = GridComponentInfo.Num() - (NoneComponentInfoPtr ? 1 : 0) - (DensityComponentInfoPtr ? 1 : 0);
 	
 	// Optimized density assignment: density as 8bit unorm in Attributes A and all other components in Attributes B as 16bit float. This only works if there is a maximum of 4 non-density components.
 	// We also don't use this assignment if there are 3 non-density components as these will be padded to a 4 component format anyways, so we might as well put all 4 components into a single texture.
@@ -69,7 +70,7 @@ static void ComputeDefaultOpenVDBGridAssignment(const TArray<TSharedPtr<FOpenVDB
 		uint32 DstComponentIdx = 0;
 		for (const TSharedPtr<FOpenVDBGridComponentInfo>& GridComponent : GridComponentInfo)
 		{
-			if (!ensure(DstComponentIdx <= 3) || GridComponent->Index == INDEX_NONE || &GridComponent == DensityComponentInfoPtr)
+			if (GridComponent->Index == INDEX_NONE || &GridComponent == DensityComponentInfoPtr || !ensure(DstComponentIdx <= 3))
 			{
 				continue;
 			}
@@ -118,17 +119,17 @@ bool LoadOpenVDBPreviewData(const FString& Filename, FOpenVDBPreviewData* OutPre
 
 	if (!FFileHelper::LoadFileToArray(Result.LoadedFile, *Filename))
 	{
-		UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("OpenVDB file could not be loaded: %s"), *Filename);
+		UE_LOGF(LogSparseVolumeTextureFactory, Error, "OpenVDB file could not be loaded: %ls", *Filename);
 		return false;
 	}
 	if (!GetOpenVDBGridInfo(Result.LoadedFile, true /*bCreateStrings*/, &Result.GridInfo))
 	{
-		UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("Failed to read OpenVDB file: %s"), *Filename);
+		UE_LOGF(LogSparseVolumeTextureFactory, Error, "Failed to read OpenVDB file: %ls", *Filename);
 		return false;
 	}
 	if (Result.GridInfo.IsEmpty())
 	{
-		UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("OpenVDB file contains no grids: %s"), *Filename);
+		UE_LOGF(LogSparseVolumeTextureFactory, Error, "OpenVDB file contains no grids: %ls", *Filename);
 		return false;
 	}
 
@@ -178,7 +179,7 @@ bool LoadOpenVDBPreviewData(const FString& Filename, FOpenVDBPreviewData* OutPre
 
 	if (!bFoundSupportedGridType)
 	{
-		UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("OpenVDB file contains no grids of supported type: %s"), *Filename);
+		UE_LOGF(LogSparseVolumeTextureFactory, Error, "OpenVDB file contains no grids of supported type: %ls", *Filename);
 		return false;
 	}
 
@@ -396,7 +397,7 @@ EReimportResult::Type USparseVolumeTextureFactory::Reimport(UObject* Obj)
 	const FString Filename = StreamableSVT->AssetImportData->GetFirstFilename();
 	if (!Filename.Len() || IFileManager::Get().FileSize(*Filename) == INDEX_NONE || !FactoryCanImport(Filename))
 	{
-		UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("Reimport failed! Filename '%s' is invalid or no such file exists."), *Filename);
+		UE_LOGF(LogSparseVolumeTextureFactory, Error, "Reimport failed! Filename '%ls' is invalid or no such file exists.", *Filename);
 		return EReimportResult::Failed;
 	}
 
@@ -413,12 +414,17 @@ EReimportResult::Type USparseVolumeTextureFactory::Reimport(UObject* Obj)
 
 	return EReimportResult::Succeeded;
 #else
-	UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("Cannot import OpenVDB asset any platform other than Windows."));
+	UE_LOGF(LogSparseVolumeTextureFactory, Error, "Cannot import OpenVDB asset any platform other than Windows.");
 	return EReimportResult::Failed;
 #endif // OPENVDB_AVAILABLE
 }
 
-UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Parms, bool& bOutOperationCanceled, bool bIsReimport)
+UObject* USparseVolumeTextureFactory::ImportWithTransform(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Parms, bool& bOutOperationCanceled, const FTransform& AdditionalFrameTransform)
+{
+	return ImportInternal(InClass, InParent, InName, Flags, Filename, Parms, bOutOperationCanceled, false /*bIsReimport*/, AdditionalFrameTransform);
+}
+
+UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Parms, bool& bOutOperationCanceled, bool bIsReimport, const FTransform& AdditionalFrameTransform)
 {
 #if OPENVDB_AVAILABLE
 
@@ -468,7 +474,7 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 
 	if (!ValidateImportOptions(ImportOptions, PreviewData.GridInfo))
 	{
-		UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("Import options are invalid! This is likely due to invalid/out-of-bounds grid or component indices."));
+		UE_LOGF(LogSparseVolumeTextureFactory, Error, "Import options are invalid! This is likely due to invalid/out-of-bounds grid or component indices.");
 		return nullptr;
 	}
 
@@ -513,15 +519,17 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 
 		if (!bConversionSuccess)
 		{
-			UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("Failed to convert OpenVDB file to SparseVolumeTexture: %s"), *Filename);
+			UE_LOGF(LogSparseVolumeTextureFactory, Error, "Failed to convert OpenVDB file to SparseVolumeTexture: %ls", *Filename);
 			return nullptr;
 		}
+
+		FrameTransform = FrameTransform * AdditionalFrameTransform;
 
 		UStaticSparseVolumeTexture* StaticSVTexture = NewObject<UStaticSparseVolumeTexture>(InParent, UStaticSparseVolumeTexture::StaticClass(), InName, Flags);
 		const bool bInitSuccess = StaticSVTexture->Initialize(MakeArrayView(&TextureData, 1), MakeArrayView(&FrameTransform, 1));
 		if (!bInitSuccess)
 		{
-			UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("Failed to initialize SparseVolumeTexture: %s"), *Filename);
+			UE_LOGF(LogSparseVolumeTextureFactory, Error, "Failed to initialize SparseVolumeTexture: %ls", *Filename);
 			return nullptr;
 		}
 
@@ -569,7 +577,7 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 				TArray64<uint8> LoadedFrameFile;
 				if (!FFileHelper::LoadFileToArray(LoadedFrameFile, *FrameFilename))
 				{
-					UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("OpenVDB file could not be loaded: %s"), *FrameFilename);
+					UE_LOGF(LogSparseVolumeTextureFactory, Error, "OpenVDB file could not be loaded: %ls", *FrameFilename);
 					bErrored.store(true);
 					return;
 				}
@@ -577,7 +585,7 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 				TArray<FOpenVDBGridInfo> FrameGridInfo;
 				if (!GetOpenVDBGridInfo(LoadedFrameFile, true, &FrameGridInfo))
 				{
-					UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("Failed to read OpenVDB file: %s"), *FrameFilename);
+					UE_LOGF(LogSparseVolumeTextureFactory, Error, "Failed to read OpenVDB file: %ls", *FrameFilename);
 					bErrored.store(true);
 					return;
 				}
@@ -592,7 +600,7 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 						{
 							if ((int32)SourceGridIndex >= FrameGridInfo.Num())
 							{
-								UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("OpenVDB file is incompatible with other frames in the sequence: %s"), *FrameFilename);
+								UE_LOGF(LogSparseVolumeTextureFactory, Error, "OpenVDB file is incompatible with other frames in the sequence: %ls", *FrameFilename);
 								bErrored.store(true);
 								return;
 							}
@@ -600,7 +608,7 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 							const FOpenVDBGridInfo& FrameSourceGrid = FrameGridInfo[SourceGridIndex];
 							if (OrigSourceGrid.Type != FrameSourceGrid.Type || OrigSourceGrid.Name != FrameSourceGrid.Name)
 							{
-								UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("OpenVDB file is incompatible with other frames in the sequence: %s"), *FrameFilename);
+								UE_LOGF(LogSparseVolumeTextureFactory, Error, "OpenVDB file is incompatible with other frames in the sequence: %ls", *FrameFilename);
 								bErrored.store(true);
 								return;
 							}
@@ -648,7 +656,7 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 
 			AsyncTask(ENamedThreads::AnyNormalThreadNormalTask,
 				[FrameIdx, NumFrames, &PreviewData, &ImportOptions, &UncookedFramesData, &FrameTransforms,
-				AllTasksFinishedEvent, &bErrored, &bCanceled, &FinishedTasksCounter, &ProcessedFramesCounter, &VolumeBoundsMin]()
+				AllTasksFinishedEvent, &bErrored, &bCanceled, &FinishedTasksCounter, &ProcessedFramesCounter, &VolumeBoundsMin, &AdditionalFrameTransform]()
 				{
 					// Ensure the FinishedTasksCounter will be incremented in all cases
 					FScopedIncrementer Incremeter(FinishedTasksCounter, NumFrames, AllTasksFinishedEvent);
@@ -660,13 +668,13 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 
 					const FString& FrameFilename = PreviewData.SequenceFilenames[FrameIdx];
 
-					UE_LOG(LogSparseVolumeTextureFactory, Display, TEXT("Loading OpenVDB sequence frame #%i %s."), FrameIdx, *FrameFilename);
+					UE_LOGF(LogSparseVolumeTextureFactory, Display, "Loading OpenVDB sequence frame #%i %ls.", FrameIdx, *FrameFilename);
 
 					// Load file
 					TArray64<uint8> LoadedFrameFile;
 					if (!FFileHelper::LoadFileToArray(LoadedFrameFile, *FrameFilename))
 					{
-						UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("OpenVDB file could not be loaded: %s"), *FrameFilename);
+						UE_LOGF(LogSparseVolumeTextureFactory, Error, "OpenVDB file could not be loaded: %ls", *FrameFilename);
 						bErrored.store(true);
 						return;
 					}
@@ -677,13 +685,13 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 
 					if (!bConversionSuccess)
 					{
-						UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("Failed to convert OpenVDB file to SparseVolumeTexture: %s"), *FrameFilename);
+						UE_LOGF(LogSparseVolumeTextureFactory, Error, "Failed to convert OpenVDB file to SparseVolumeTexture: %ls", *FrameFilename);
 						bErrored.store(true);
 						return;
 					}
 
 					UncookedFramesData[FrameIdx] = MoveTemp(TextureData);
-					FrameTransforms[FrameIdx] = FrameTransform;
+					FrameTransforms[FrameIdx] = FrameTransform * AdditionalFrameTransform;
 
 					// Increment ProcessedFramesCounter
 					ProcessedFramesCounter.fetch_add(1);
@@ -758,7 +766,7 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 				UPackage* ExistingPackage = FindPackage(InParent->GetOuter(), *NewPackageName);
 				if (!ExistingPackage)
 				{
-					InParent->Rename(*NewPackageName, nullptr, REN_DontCreateRedirectors);
+					InParent->Rename(*NewPackageName, nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 					NewObjectName = *NewFileName;
 				}
 			}
@@ -768,7 +776,7 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 		const bool bInitSuccess = AnimatedSVTexture->Initialize(UncookedFramesData, FrameTransforms);
 		if (!bInitSuccess)
 		{
-			UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("Failed to initialize SparseVolumeTexture: %s"), *Filename);
+			UE_LOGF(LogSparseVolumeTextureFactory, Error, "Failed to initialize SparseVolumeTexture: %ls", *Filename);
 			return nullptr;
 		}
 
@@ -785,7 +793,7 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 #else // OPENVDB_AVAILABLE
 
 	// SVT_TODO Make sure we can also import on more platforms such as Linux. See SparseVolumeTextureOpenVDB.h
-	UE_LOG(LogSparseVolumeTextureFactory, Error, TEXT("Cannot import OpenVDB asset any platform other than Windows."));
+	UE_LOGF(LogSparseVolumeTextureFactory, Error, "Cannot import OpenVDB asset any platform other than Windows.");
 	return nullptr;
 
 #endif // OPENVDB_AVAILABLE

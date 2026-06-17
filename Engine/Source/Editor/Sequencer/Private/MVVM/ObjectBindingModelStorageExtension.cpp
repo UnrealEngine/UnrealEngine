@@ -247,7 +247,7 @@ void FObjectBindingModelStorageExtension::OnBindingRemoved(const FGuid& ObjectBi
 void FObjectBindingModelStorageExtension::OnTrackAddedToBinding(UMovieSceneTrack* Track, const FGuid& ObjectBindingID)
 {
 	TSharedPtr<FObjectBindingModel> Model = ObjectBindingToModel.FindRef(ObjectBindingID).Pin();
-	if (Model)
+	if (Model && Track && Track->ParentTrack == nullptr)
 	{
 		Model->AddTrack(Track);
 	}

@@ -14,12 +14,12 @@
     // Generic implementation for GCC/Clang compilers
     namespace uLang
     {
-        ULANG_FORCEINLINE uint32_t InterlockedCompareExchange(volatile uint32_t* Value, uint32_t ReplaceWithThis, uint32_t IfEqualToThis)
+        inline uint32_t InterlockedCompareExchange(volatile uint32_t* Value, uint32_t ReplaceWithThis, uint32_t IfEqualToThis)
         {
             return __sync_val_compare_and_swap(Value, IfEqualToThis, ReplaceWithThis);
         }
 
-        ULANG_FORCEINLINE void* InterlockedCompareExchange(void* volatile* Value, void* ReplaceWithThis, void* IfEqualToThis)
+        inline void* InterlockedCompareExchange(void* volatile* Value, void* ReplaceWithThis, void* IfEqualToThis)
         {
             return __sync_val_compare_and_swap(Value, IfEqualToThis, ReplaceWithThis);
         }

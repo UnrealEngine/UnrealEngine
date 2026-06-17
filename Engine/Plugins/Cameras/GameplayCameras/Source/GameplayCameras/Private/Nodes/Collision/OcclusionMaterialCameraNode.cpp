@@ -3,7 +3,7 @@
 #include "Nodes/Collision/OcclusionMaterialCameraNode.h"
 
 #include "CollisionQueryParams.h"
-#include "Components/StaticMeshComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Core/CameraEvaluationContext.h"
@@ -25,7 +25,6 @@ namespace UE::Cameras
 struct FOcclusionMaterialOverrideInfo
 {
 	TArray<UMaterialInterface*> OriginalMaterials;
-	TArray<UMaterialInterface*> OverrideMaterials;
 };
 
 class FOcclusionMaterialCameraNodeEvaluator : public FCameraNodeEvaluator
@@ -39,6 +38,7 @@ public:
 protected:
 
 	// FCameraNodeEvaluator interface.
+	virtual void OnAddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual void OnInitialize(const FCameraNodeEvaluatorInitializeParams& Params, FCameraNodeEvaluationResult& OutResult) override;
 	virtual void OnRun(const FCameraNodeEvaluationParams& Params, FCameraNodeEvaluationResult& OutResult) override;
 
@@ -47,10 +47,12 @@ private:
 	void RunOcclusionTrace(UWorld* World, const FCameraNodeEvaluationParams& Params, FCameraNodeEvaluationResult& OutResult);
 	void HandleOcclusionTraceResult(UWorld* World);
 
-	void ApplyOcclusionMaterial(TSet<UStaticMeshComponent*> MeshComponents);
-	void RemoveOcclusionMaterial(TSet<UStaticMeshComponent*> MeshComponents);
+	void FindAllPrimitiveComponents(UPrimitiveComponent* InPrimitiveComponent, TSet<UPrimitiveComponent*>& OutPrimitiveComponents);
 
-	void ResolveWeakMeshComponents(TSet<TWeakObjectPtr<UStaticMeshComponent>> WeakMeshComponents, TSet<UStaticMeshComponent*>& OutMeshComponents);
+	void ApplyOcclusionMaterial(TSet<UPrimitiveComponent*> PrimitiveComponents);
+	void RemoveOcclusionMaterial(TSet<UPrimitiveComponent*> PrimitiveComponents);
+
+	void ResolveWeakPrimitiveComponents(TSet<TWeakObjectPtr<UPrimitiveComponent>> WeakPrimitiveComponents, TSet<UPrimitiveComponent*>& OutPrimitiveComponents);
 
 private:
 
@@ -58,8 +60,9 @@ private:
 	TCameraParameterReader<FVector3d> OcclusionTargetOffsetReader;
 
 	FTraceHandle OcclusionTraceHandle;
-	TSet<TWeakObjectPtr<UStaticMeshComponent>> CurrentlyOccludedMeshComponents;
-	TMap<TWeakObjectPtr<UStaticMeshComponent>, FOcclusionMaterialOverrideInfo> AppliedMaterialOverrides;
+	TObjectPtr<UMaterialInstanceDynamic> OverrideMaterialInstance;
+	TSet<TWeakObjectPtr<UPrimitiveComponent>> CurrentlyOccludedPrimitiveComponents;
+	TMap<TWeakObjectPtr<UPrimitiveComponent>, FOcclusionMaterialOverrideInfo> AppliedMaterialOverrides;
 };
 
 UE_DEFINE_CAMERA_NODE_EVALUATOR(FOcclusionMaterialCameraNodeEvaluator)
@@ -67,9 +70,14 @@ UE_DEFINE_CAMERA_NODE_EVALUATOR(FOcclusionMaterialCameraNodeEvaluator)
 FOcclusionMaterialCameraNodeEvaluator::~FOcclusionMaterialCameraNodeEvaluator()
 {
 	// Make sure any occluded meshes are released when our camera rig is deactivated it.
-	TSet<UStaticMeshComponent*> MeshComponents;
-	ResolveWeakMeshComponents(CurrentlyOccludedMeshComponents, MeshComponents);
-	RemoveOcclusionMaterial(MeshComponents);
+	TSet<UPrimitiveComponent*> PrimitiveComponents;
+	ResolveWeakPrimitiveComponents(CurrentlyOccludedPrimitiveComponents, PrimitiveComponents);
+	RemoveOcclusionMaterial(PrimitiveComponents);
+}
+
+void FOcclusionMaterialCameraNodeEvaluator::OnAddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObject(OverrideMaterialInstance);
 }
 
 void FOcclusionMaterialCameraNodeEvaluator::OnInitialize(const FCameraNodeEvaluatorInitializeParams& Params, FCameraNodeEvaluationResult& OutResult)
@@ -80,10 +88,15 @@ void FOcclusionMaterialCameraNodeEvaluator::OnInitialize(const FCameraNodeEvalua
 	OcclusionSphereRadiusReader.Initialize(OcclusionMaterialNode->OcclusionSphereRadius);
 	OcclusionTargetOffsetReader.Initialize(OcclusionMaterialNode->OcclusionTargetOffset);
 
-	if (!OcclusionMaterialNode->OcclusionTransparencyMaterial)
+	if (OcclusionMaterialNode->OcclusionTransparencyMaterial)
 	{
-		UE_LOG(LogCameraSystem, Error, 
-				TEXT("OcclusionMaterialCameraNode: no occlusion transparency material set on '%s'"),
+		UObject* OuterObject = Params.EvaluationContext->GetOwner();
+		OverrideMaterialInstance = UMaterialInstanceDynamic::Create(OcclusionMaterialNode->OcclusionTransparencyMaterial, OuterObject);
+	}
+	else
+	{
+		UE_LOGF(LogCameraSystem, Error, 
+				"OcclusionMaterialCameraNode: no occlusion transparency material set on '%ls'",
 				*GetNameSafe(OcclusionMaterialNode));
 	}
 }
@@ -188,92 +201,101 @@ void FOcclusionMaterialCameraNodeEvaluator::HandleOcclusionTraceResult(UWorld* W
 
 	// Get the list of meshes collected by the occlusion trace, and figure out which ones are
 	// new, and which ones got out of the way.
-	TSet<UStaticMeshComponent*> MeshComponents;
+	TSet<UPrimitiveComponent*> PrimitiveComponents;
 	for (const FHitResult& Hit : TraceDatum.OutHits)
 	{
-		UStaticMeshComponent* MeshComponent = Cast<UStaticMeshComponent>(Hit.GetComponent());
-		if (MeshComponent)
-		{
-			MeshComponents.Add(MeshComponent);
-		}
+		FindAllPrimitiveComponents(Hit.GetComponent(), PrimitiveComponents);
 	}
 
-	TSet<UStaticMeshComponent*> CurrentMeshComponents;
-	ResolveWeakMeshComponents(CurrentlyOccludedMeshComponents, CurrentMeshComponents);
+	TSet<UPrimitiveComponent*> CurrentPrimitiveComponents;
+	ResolveWeakPrimitiveComponents(CurrentlyOccludedPrimitiveComponents, CurrentPrimitiveComponents);
 
-	TSet<UStaticMeshComponent*> NewMeshComponents = MeshComponents.Difference(CurrentMeshComponents);
-	TSet<UStaticMeshComponent*> OldMeshComponents = CurrentMeshComponents.Difference(MeshComponents);
+	TSet<UPrimitiveComponent*> NewPrimitiveComponents = PrimitiveComponents.Difference(CurrentPrimitiveComponents);
+	TSet<UPrimitiveComponent*> OldPrimitiveComponents = CurrentPrimitiveComponents.Difference(PrimitiveComponents);
 
-	CurrentlyOccludedMeshComponents.Reset();
-	for (UStaticMeshComponent* MeshComponent : MeshComponents)
+	CurrentlyOccludedPrimitiveComponents.Reset();
+	for (UPrimitiveComponent* PrimitiveComponent : PrimitiveComponents)
 	{
-		CurrentlyOccludedMeshComponents.Add(MeshComponent);
+		CurrentlyOccludedPrimitiveComponents.Add(PrimitiveComponent);
 	}
 
 	// Apply occlusion material changes to new/old components.
-	ApplyOcclusionMaterial(NewMeshComponents);
-	RemoveOcclusionMaterial(OldMeshComponents);
+	ApplyOcclusionMaterial(NewPrimitiveComponents);
+	RemoveOcclusionMaterial(OldPrimitiveComponents);
 
 	OcclusionTraceHandle.Invalidate();
 }
 
-void FOcclusionMaterialCameraNodeEvaluator::ApplyOcclusionMaterial(TSet<UStaticMeshComponent*> MeshComponents)
+void FOcclusionMaterialCameraNodeEvaluator::FindAllPrimitiveComponents(UPrimitiveComponent* InPrimitiveComponent, TSet<UPrimitiveComponent*>& OutPrimitiveComponents)
 {
-	const UOcclusionMaterialCameraNode* OcclusionMaterialNode = GetCameraNodeAs<UOcclusionMaterialCameraNode>();
-	UMaterialInterface* OcclusionTransparencyMaterial = OcclusionMaterialNode->OcclusionTransparencyMaterial;
-	if (!OcclusionTransparencyMaterial)
+	if (InPrimitiveComponent)
 	{
-		return;
-	}
+		OutPrimitiveComponents.Add(InPrimitiveComponent);
 
-	for (UStaticMeshComponent* MeshComponent : MeshComponents)
-	{
-		if (!MeshComponent || AppliedMaterialOverrides.Contains(MeshComponent))
+		for (USceneComponent* AttachedChild : InPrimitiveComponent->GetAttachChildren())
 		{
-			continue;
-		}
-
-		FOcclusionMaterialOverrideInfo& MaterialOverride = AppliedMaterialOverrides.Add(MeshComponent);
-		for (int32 MaterialIndex = 0; MaterialIndex < MeshComponent->GetNumMaterials(); ++MaterialIndex)
-		{
-			UMaterialInterface* OriginalMaterial = MeshComponent->GetMaterial(MaterialIndex);
-			UMaterialInterface* OverrideMaterial = MeshComponent->CreateDynamicMaterialInstance(MaterialIndex, OcclusionTransparencyMaterial);
-			MaterialOverride.OriginalMaterials.Add(OriginalMaterial);
-			MaterialOverride.OverrideMaterials.Add(OverrideMaterial);
-			MeshComponent->SetMaterial(MaterialIndex, OverrideMaterial);
-		}
-	}
-}
-
-void FOcclusionMaterialCameraNodeEvaluator::RemoveOcclusionMaterial(TSet<UStaticMeshComponent*> MeshComponents)
-{
-	for (UStaticMeshComponent* MeshComponent : MeshComponents)
-	{
-		if (!MeshComponent)
-		{
-			continue;
-		}
-
-		FOcclusionMaterialOverrideInfo MaterialOverrides;
-		const bool bFoundEntry = AppliedMaterialOverrides.RemoveAndCopyValue(MeshComponent, MaterialOverrides);
-		if (bFoundEntry)
-		{
-			const int32 NumMaterials = MaterialOverrides.OriginalMaterials.Num();
-			for (int32 MaterialIndex = 0; MaterialIndex < NumMaterials; ++MaterialIndex)
+			if (UPrimitiveComponent* AttachedPrimitiveComponent = Cast<UPrimitiveComponent>(AttachedChild))
 			{
-				MeshComponent->SetMaterial(MaterialIndex, MaterialOverrides.OriginalMaterials[MaterialIndex]);
+				FindAllPrimitiveComponents(AttachedPrimitiveComponent, OutPrimitiveComponents);
 			}
 		}
 	}
 }
 
-void FOcclusionMaterialCameraNodeEvaluator::ResolveWeakMeshComponents(TSet<TWeakObjectPtr<UStaticMeshComponent>> WeakMeshComponents, TSet<UStaticMeshComponent*>& OutMeshComponents)
+void FOcclusionMaterialCameraNodeEvaluator::ApplyOcclusionMaterial(TSet<UPrimitiveComponent*> PrimitiveComponents)
 {
-	for (TWeakObjectPtr<UStaticMeshComponent> WeakMeshComponent : WeakMeshComponents)
+	if (!OverrideMaterialInstance)
 	{
-		if (UStaticMeshComponent* MeshComponent = WeakMeshComponent.Get())
+		return;
+	}
+
+	for (UPrimitiveComponent* PrimitiveComponent : PrimitiveComponents)
+	{
+		if (!PrimitiveComponent || AppliedMaterialOverrides.Contains(PrimitiveComponent))
 		{
-			OutMeshComponents.Add(MeshComponent);
+			continue;
+		}
+
+		FOcclusionMaterialOverrideInfo& MaterialOverride = AppliedMaterialOverrides.Add(PrimitiveComponent);
+		const int32 NumMaterials = PrimitiveComponent->GetNumMaterials();
+		for (int32 MaterialIndex = 0; MaterialIndex < NumMaterials; ++MaterialIndex)
+		{
+			UMaterialInterface* OriginalMaterial = PrimitiveComponent->GetMaterial(MaterialIndex);
+			MaterialOverride.OriginalMaterials.Add(OriginalMaterial);
+			PrimitiveComponent->SetMaterial(MaterialIndex, OverrideMaterialInstance);
+		}
+	}
+}
+
+void FOcclusionMaterialCameraNodeEvaluator::RemoveOcclusionMaterial(TSet<UPrimitiveComponent*> PrimitiveComponents)
+{
+	for (UPrimitiveComponent* PrimitiveComponent : PrimitiveComponents)
+	{
+		if (!PrimitiveComponent)
+		{
+			continue;
+		}
+
+		FOcclusionMaterialOverrideInfo MaterialOverrides;
+		const bool bFoundEntry = AppliedMaterialOverrides.RemoveAndCopyValue(PrimitiveComponent, MaterialOverrides);
+		if (bFoundEntry)
+		{
+			const int32 NumMaterials = MaterialOverrides.OriginalMaterials.Num();
+			for (int32 MaterialIndex = 0; MaterialIndex < NumMaterials; ++MaterialIndex)
+			{
+				PrimitiveComponent->SetMaterial(MaterialIndex, MaterialOverrides.OriginalMaterials[MaterialIndex]);
+			}
+		}
+	}
+}
+
+void FOcclusionMaterialCameraNodeEvaluator::ResolveWeakPrimitiveComponents(TSet<TWeakObjectPtr<UPrimitiveComponent>> WeakPrimitiveComponents, TSet<UPrimitiveComponent*>& OutPrimitiveComponents)
+{
+	for (TWeakObjectPtr<UPrimitiveComponent> WeakPrimitiveComponent : WeakPrimitiveComponents)
+	{
+		if (UPrimitiveComponent* PrimitiveComponent = WeakPrimitiveComponent.Get())
+		{
+			OutPrimitiveComponents.Add(PrimitiveComponent);
 		}
 	}
 }

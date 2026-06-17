@@ -6,11 +6,13 @@ UE::Mutable::Private::ASTOpConstantMatrix::ASTOpConstantMatrix(FMatrix44f InitVa
 {
 }
 
-uint64 UE::Mutable::Private::ASTOpConstantMatrix::Hash() const
+uint32 UE::Mutable::Private::ASTOpConstantMatrix::Hash() const
 {
-	uint64 res = std::hash<uint64>()(uint64(EOpType::MA_CONSTANT));
-	hash_combine(res, value.ComputeHash());
-	return res;
+	uint32 Result = GetTypeHash(GetOpType());
+
+	Result = HashCombineFast(Result, value.ComputeHash());
+	
+	return Result;
 }
 
 bool UE::Mutable::Private::ASTOpConstantMatrix::IsEqual(const ASTOp& otherUntyped) const
@@ -31,17 +33,18 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::ASTOp> UE::Mutable::Private::AST
 	return n;
 }
 
-void UE::Mutable::Private::ASTOpConstantMatrix::Link(FProgram& program, FLinkerOptions* Options)
+void UE::Mutable::Private::ASTOpConstantMatrix::Link(FProgram& Program, FLinkerOptions* Options)
 {
-	if (!linkedAddress)
+	if (!LinkedAddress)
 	{
-		OP::MatrixConstantArgs Args;
+		FOperation::MatrixConstantArgs Args;
 		FMemory::Memzero(Args);
-		Args.value = program.AddConstant(value);
+		Args.value = Program.AddConstant(value);
 
-		linkedAddress = static_cast<OP::ADDRESS>(program.OpAddress.Num());
-		program.OpAddress.Add(static_cast<uint32_t>(program.ByteCode.Num()));
-		AppendCode(program.ByteCode, EOpType::MA_CONSTANT);
-		AppendCode(program.ByteCode, Args);
+		++Program.NumOps;
+		LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+		
+		AppendCode(Program.ByteCode, GetOpType());
+		AppendCode(Program.ByteCode, Args);
 	}
 }

@@ -21,21 +21,9 @@ UCustomizableObjectNodeFloatArithmeticOp::UCustomizableObjectNodeFloatArithmetic
 
 void UCustomizableObjectNodeFloatArithmeticOp::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	UEdGraphPin* XPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName("A"));
-	XPin->bDefaultValueIsIgnored = true;
-	XPin->PinFriendlyName = FText();
-
-	FName PinName = TEXT("B");
-	UEdGraphPin* YPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, PinName);
-	YPin->bDefaultValueIsIgnored = true;
-	YPin->PinFriendlyName = FText();
-
-	PinName = TEXT("Result");
-	UEdGraphPin* ResultPin = CustomCreatePin(EGPD_Output, Schema->PC_Float, PinName);
-	ResultPin->bDefaultValueIsIgnored = true;
-	ResultPin->PinFriendlyName = FText();
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, TEXT("A"), LOCTEXT("A", "A"));
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, TEXT("B"), LOCTEXT("B", "B"));
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Float, TEXT("Result"), LOCTEXT("Result", "Result"));
 }
 
 

@@ -14,14 +14,11 @@ void SAudioDrivenAnimationMood::Construct(const FArguments& InArgs, bool bInOffl
 
 	TArray<MoodGroup> EnumGroups;
 
-	if (bInOffline)
-	{
-		MoodGroup AutoDetect{ FText::FromString("Auto Detect"), {
-			EAudioDrivenAnimationMood::AutoDetect
-		} };
+	MoodGroup AutoDetect{ FText::FromString("Auto Detect"), {
+		EAudioDrivenAnimationMood::AutoDetect
+	} };
 
-		EnumGroups.Add(AutoDetect);
-	}
+	EnumGroups.Add(AutoDetect);
 	MoodGroup Neutral{ FText::FromString("Neutral"), {
 		EAudioDrivenAnimationMood::Neutral
 	} };
@@ -51,7 +48,7 @@ void SAudioDrivenAnimationMood::Construct(const FArguments& InArgs, bool bInOffl
 
 	EnumGroups.Append({ Neutral, Happiness, Sadness, Fear, Disgust, Anger, Surprise });
 
-	EAudioDrivenAnimationMood InitialMood = bInOffline ? EAudioDrivenAnimationMood::AutoDetect : EAudioDrivenAnimationMood::Neutral;
+	EAudioDrivenAnimationMood InitialMood = EAudioDrivenAnimationMood::AutoDetect;
 	uint8 MoodPropertyValue;
 	if (const FPropertyAccess::Result Result = InMoodPropertyHandle->GetValue(MoodPropertyValue); Result == FPropertyAccess::Success)
 	{

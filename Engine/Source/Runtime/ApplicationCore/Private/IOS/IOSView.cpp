@@ -11,8 +11,12 @@
 #import "IOS/IOSAsyncTask.h"
 #import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIGeometry.h>
+#import <UIKit/UIKeyConstants.h>
 
 #include "IOS/IOSCommandLineHelper.h"
+#include "IOS/IOSInputDefinitions.h"
+#include "IOS/IOSInputUtils.h"
+#include "HAL/PlatformApplicationMisc.h"
 
 #if WITH_ACCESSIBILITY
 #include "IOS/Accessibility/IOSAccessibilityCache.h"
@@ -132,16 +136,17 @@ MTL::Device* GMetalDevice = nullptr;
 	
 	// make sure the project setting has enabled Metal support (per-project user settings in the editor)
 	bool bSupportsMetal = false;
-	bool bSupportsMetalMRT = false;
+	bool bSupportsMetalMobileSM5 = false;
+	bool bSupportsMetalMobileSM6 = false;
 	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetal"), bSupportsMetal, GEngineIni);
-	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMRT"), bSupportsMetalMRT, GEngineIni);
+	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMobileSM5"), bSupportsMetalMobileSM5, GEngineIni);
+	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMobileSM6"), bSupportsMetalMobileSM6, GEngineIni);
 
 	bool bTriedToInit = false;
 
 	// the check for the function pointer itself is to determine if the Metal framework exists, before calling it
-	if ((bSupportsMetal || bSupportsMetalMRT) && MTLCreateSystemDefaultDevice != NULL)
+	if ((bSupportsMetal || bSupportsMetalMobileSM5 || bSupportsMetalMobileSM6) && MTLCreateSystemDefaultDevice != NULL)
 	{
-		SCOPED_BOOT_TIMING("CreateMetalDevice");
 		// if the device is unable to run with Metal (pre-A7), this will return nullptr
 		GMetalDevice = (__bridge MTL::Device*)MTLCreateSystemDefaultDevice();
 
@@ -172,8 +177,6 @@ MTL::Device* GMetalDevice = nullptr;
 
 - (id)initInternal:(CGRect)Frame
 {
-	SCOPED_BOOT_TIMING("[FIOSView initInternal]");
-
 	CachedMarkedText = nil;
 
 	check(GMetalDevice);
@@ -231,7 +234,15 @@ MTL::Device* GMetalDevice = nullptr;
 	[self CreateFramebuffer];
 	
 #endif
-	
+
+#if !PLATFORM_TVOS
+	bool bEnableGestureRecognizer = false;
+	GConfig->GetBool(TEXT("/Script/Engine.InputSettings"), TEXT("bEnableGestureRecognizer"), bEnableGestureRecognizer, GInputIni);
+	if (bEnableGestureRecognizer && FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())
+	{
+		[self SetupGestureRecognizers];
+	}
+#endif
 
 	return self;
 }
@@ -269,7 +280,7 @@ MTL::Device* GMetalDevice = nullptr;
 	const int32 RequestedResX = AppDelegate.RequestedResX;
 	const int32 RequestedResY = AppDelegate.RequestedResY;
 		
-//	UE_LOG(LogIOS, Log, TEXT("RequestedContentScaleFactor %f to nativeScale which is = (s:%f, ns:%f, csf:%f"), RequestedContentScaleFactor, AppDelegate.ScreenScale, mNativeScale, self.contentScaleFactor);
+//	UE_LOGF(LogIOS, Log, "RequestedContentScaleFactor %f to nativeScale which is = (s:%f, ns:%f, csf:%f", RequestedContentScaleFactor, AppDelegate.ScreenScale, mNativeScale, self.contentScaleFactor);
 	
 	int32 Width = ScreenWidth;
 	int32 Height = ScreenHeight;
@@ -287,12 +298,12 @@ MTL::Device* GMetalDevice = nullptr;
 			if (ScreenHeight > ScreenWidth)
 			{
 				Height = RequestedResX;
-				Width = FMath::TruncToInt(Height * AspectRatio + 0.5f);
+				Width = FMath::TruncToInt(static_cast<float>(Height) * AspectRatio + 0.5f);
 			}
 			else
 			{
 				Width = RequestedResX;
-				Height = FMath::TruncToInt(Width * AspectRatio + 0.5f);
+				Height = FMath::TruncToInt(static_cast<float>(Width) * AspectRatio + 0.5f);
 			}
 		}
 		else if (RequestedResY > 0)
@@ -301,12 +312,12 @@ MTL::Device* GMetalDevice = nullptr;
 			if (ScreenHeight > ScreenWidth)
 			{
 				Width = RequestedResY;
-				Height = FMath::TruncToInt(Width * AspectRatio + 0.5f);
+				Height = FMath::TruncToInt(static_cast<float>(Width) * AspectRatio + 0.5f);
 			}
 			else
 			{
 				Height = RequestedResY;
-				Width = FMath::TruncToInt(Height * AspectRatio + 0.5f);
+				Width = FMath::TruncToInt(static_cast<float>(Height) * AspectRatio + 0.5f);
 			}
 		}
 		else
@@ -646,16 +657,6 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 }
 
 
-
-
-
-
-
-
-
-
-
-
 #pragma mark Keyboard
 
 
@@ -675,18 +676,26 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 		[CachedMarkedText release];
 		CachedMarkedText = nil;
 	}
+	
+	TSharedPtr<FAppleKeyboardController> KeyboardController = ([self GetKeyboardController]).Pin();
+	if (!KeyboardController)
+	{
+		return;
+	}
 
 	// insert text one key at a time, as chars, not keydowns
 	for (int32 CharIndex = 0; CharIndex < [theText length]; CharIndex++)
 	{
 		int32 Char = [theText characterAtIndex:CharIndex];
 
-		// FPlatformMisc::LowLevelOutputDebugStringf(TEXT("sending key '%c' to game\n"), Char);
+		FAppleKeyboardController::FDeferredEvent KeyEvent;
+		
+		KeyEvent.CharCode = Char;
 
 		if (Char == '\n')
 		{
 			// send the enter keypress
-			FIOSInputInterface::QueueKeyInput(KEYCODE_ENTER, Char);
+			KeyEvent.TranslatedKeyCode = static_cast<uint32>(IOS::EUnrealKeyCode::Enter);
 			
 			// hide the keyboard
 			if (!bIsUsingIntegratedKeyboard)
@@ -696,8 +705,10 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 		}
 		else
 		{
-			FIOSInputInterface::QueueKeyInput(Char, Char);
+			KeyEvent.TranslatedKeyCode = Char;
 		}
+
+		KeyboardController->QueueOneOffExternalKeyEvent(KeyEvent);
 	}
 }
 
@@ -707,7 +718,19 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 		[CachedMarkedText release];
 		CachedMarkedText = nil;
 	}
-	FIOSInputInterface::QueueKeyInput(KEYCODE_BACKSPACE, '\b');
+
+
+	TSharedPtr<FAppleKeyboardController> KeyboardController = ([self GetKeyboardController]).Pin();
+	if (!KeyboardController)
+	{
+		return;
+	}
+	
+	FAppleKeyboardController::FDeferredEvent KeyEvent;
+	KeyEvent.CharCode = '\b';
+	KeyEvent.TranslatedKeyCode = static_cast<uint32>(IOS::EUnrealKeyCode::Backspace);
+	
+	KeyboardController->QueueOneOffExternalKeyEvent(KeyEvent);
 }
 
 -(void)ActivateKeyboard:(bool)bInSendEscapeOnClose
@@ -742,9 +765,8 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 			{
 				[self endEditing:YES];
 			}
-			[self becomeFirstResponder];
 			
-			FIOSInputInterface::SetKeyboardInhibited(true);
+			[self becomeFirstResponder];
 		}
 		
 		FPlatformAtomics::InterlockedDecrement(&KeyboardShowCount);
@@ -765,7 +787,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 			{
 				// Dismiss the existing keyboard, if one exists.
 				[self endEditing:YES];
-                FIOSInputInterface::SetKeyboardInhibited(false);
+
 			}
 		}
 	});
@@ -780,10 +802,21 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	return FParse::Param(FCommandLine::Get(), TEXT("NewKeyboard")) || bUseIntegratedKeyboard;
 }
 
+-(TWeakPtr<FAppleKeyboardController>)GetKeyboardController
+{
+	FIOSApplication* IOSApplication = [IOSAppDelegate GetDelegate].IOSApplication;
+	FIOSInputInterface* InputInterface = IOSApplication ? IOSApplication->GetIOSInputInterface() : nullptr;
+	
+	return InputInterface ? InputInterface->GetKeyboardController() : nullptr;
+}
+
 -(BOOL)becomeFirstResponder
 {
+	TSharedPtr<FAppleKeyboardController> KeyboardController = ([self GetKeyboardController]).Pin();
+	bool bIsAnyPhysicalKeyboardConnected = KeyboardController && KeyboardController->IsAnyKeyboardConnected();
+
 	volatile int32 ShowCount = KeyboardShowCount;
-	if (ShowCount >= 1)
+	if (ShowCount >= 1 && !bIsAnyPhysicalKeyboardConnected)
 	{
 		return [super becomeFirstResponder];
 	}
@@ -797,8 +830,16 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 {
 	if (bSendEscapeOnClose)
 	{
-		// tell the console to close itself
-		FIOSInputInterface::QueueKeyInput(KEYCODE_ESCAPE, 0);
+		TSharedPtr<FAppleKeyboardController> KeyboardController = ([self GetKeyboardController]).Pin();
+		if (KeyboardController)
+		{
+			FAppleKeyboardController::FDeferredEvent KeyEvent;
+			KeyEvent.CharCode = 0;
+			KeyEvent.TranslatedKeyCode = static_cast<uint32>(IOS::EUnrealKeyCode::Escape);
+
+			// tell the console to close itself
+			KeyboardController->QueueOneOffExternalKeyEvent(KeyEvent);
+		}
 	}
 	
 	return [super resignFirstResponder];
@@ -808,7 +849,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 // @todo keyboard: This is a helper define to show functions that _may_ need to be implemented as we go forward with keyboard support
 // for now, the very basics work, but most likely at some point for optimal functionality, we'll want to know the actual string
 // in the box, but that needs to come from Slate, and we currently don't have a way to get it
-#define REPORT_EVENT UE_LOG(LogIOS, Display, TEXT("Got a keyboard call, line %d"), __LINE__);
+#define REPORT_EVENT UE_LOGF(LogIOS, Display, "Got a keyboard call, line %d", __LINE__);
 
 
 - (NSString *)textInRange:(UITextRange *)range
@@ -1082,6 +1123,175 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 #endif
 }
 
+#if !PLATFORM_TVOS
+- (void)SetupGestureRecognizers
+{
+    // Pan — continuous single-finger drag
+    UIPanGestureRecognizer* Pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(HandlePanGesture:)];
+    Pan.minimumNumberOfTouches = 1;
+    Pan.maximumNumberOfTouches = 1;
+    Pan.cancelsTouchesInView = NO;
+    Pan.delegate = self;
+    [self addGestureRecognizer:Pan];
+    [Pan release];
+
+    // Pinch — two-finger scale
+    UIPinchGestureRecognizer* Pinch = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(HandlePinchGesture:)];
+    Pinch.cancelsTouchesInView = NO;
+    Pinch.delegate = self;
+    [self addGestureRecognizer:Pinch];
+    [Pinch release];
+
+    // Rotate — two-finger rotation
+    UIRotationGestureRecognizer* Rotation = [[UIRotationGestureRecognizer alloc] initWithTarget:self action:@selector(HandleRotateGesture:)];
+    Rotation.cancelsTouchesInView = NO;
+    Rotation.delegate = self;
+    [self addGestureRecognizer:Rotation];
+    [Rotation release];
+
+    // Tap — single tap
+    UITapGestureRecognizer* Tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(HandleTapGesture:)];
+    Tap.numberOfTapsRequired = 1;
+    Tap.cancelsTouchesInView = NO;
+    Tap.delegate = self;
+    [self addGestureRecognizer:Tap];
+    [Tap release];
+
+    // Long Press — continuous (Began → Changed → Ended)
+    UILongPressGestureRecognizer* LongPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(HandleLongPressGesture:)];
+    LongPress.cancelsTouchesInView = NO;
+    LongPress.delegate = self;
+    [self addGestureRecognizer:LongPress];
+    [LongPress release];
+
+}
+
+// Allow gesture recognizers to work simultaneously with raw touches
+- (BOOL)gestureRecognizer:(UIGestureRecognizer*)gestureRecognizer
+    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer*)otherGestureRecognizer
+{
+    return YES;
+}
+
+- (void)HandlePanGesture:(UIPanGestureRecognizer*)Recognizer
+{
+    CGPoint Translation = [Recognizer translationInView:self];
+    // Apply same view size scaling as touch events
+    CGPoint ViewSizeModifier = CGPointMake(_ViewSize.width / self.frame.size.width,
+                                           _ViewSize.height / self.frame.size.height);
+
+    TArray<GestureInput> Gestures;
+    GestureInput G;
+    G.Type = EGestureEvent::Pan;
+    G.Delta = FVector2D(Translation.x * ViewSizeModifier.x, Translation.y * ViewSizeModifier.y);
+    G.bIsStart = (Recognizer.state == UIGestureRecognizerStateBegan);
+    G.bIsEnd   = (Recognizer.state == UIGestureRecognizerStateEnded ||
+                  Recognizer.state == UIGestureRecognizerStateCancelled);
+    Gestures.Add(G);
+
+    // Detect flick: if pan ended with sufficient velocity, emit a one-shot Flick gesture.
+    // Angle convention matches FGestureRecognizer: right=0, up=90, left=180, down=270.
+    if (G.bIsEnd)
+    {
+        CGPoint Velocity = [Recognizer velocityInView:self];
+        CGFloat SpeedSq = Velocity.x * Velocity.x + Velocity.y * Velocity.y;
+        const CGFloat FlickThresholdSq = 500.0 * 500.0; // 500 pts/s
+        if (SpeedSq > FlickThresholdSq)
+        {
+            float Angle = (float)FRotator::ClampAxis(FMath::RadiansToDegrees(FMath::Atan2(-Velocity.y, Velocity.x)));
+            float VelocityMagnitude = (float)sqrt(SpeedSq);
+
+            GestureInput Flick;
+            Flick.Type = EGestureEvent::Flick;
+            Flick.Delta = FVector2D(Angle, VelocityMagnitude);
+            Flick.bIsStart = true;
+            Flick.bIsEnd = false;
+            Gestures.Add(Flick);
+        }
+    }
+
+    FIOSInputInterface::QueueGestureInput(Gestures);
+
+    // Reset translation so delta is per-callback, not cumulative
+    [Recognizer setTranslation:CGPointZero inView:self];
+}
+
+- (void)HandlePinchGesture:(UIPinchGestureRecognizer*)Recognizer
+{
+    TArray<GestureInput> Gestures;
+    GestureInput G;
+    G.Type = EGestureEvent::Magnify;
+    G.Delta = FVector2D((float)Recognizer.scale, 0.0f);
+    G.bIsStart = (Recognizer.state == UIGestureRecognizerStateBegan);
+    G.bIsEnd   = (Recognizer.state == UIGestureRecognizerStateEnded ||
+                  Recognizer.state == UIGestureRecognizerStateCancelled);
+    Gestures.Add(G);
+    FIOSInputInterface::QueueGestureInput(Gestures);
+
+    // Reset scale for delta-based reporting
+    Recognizer.scale = 1.0;
+}
+
+- (void)HandleRotateGesture:(UIRotationGestureRecognizer*)Recognizer
+{
+    TArray<GestureInput> Gestures;
+    GestureInput G;
+    G.Type = EGestureEvent::Rotate;
+    G.Delta = FVector2D(FMath::RadiansToDegrees((float)Recognizer.rotation), 0.0f);
+    G.bIsStart = (Recognizer.state == UIGestureRecognizerStateBegan);
+    G.bIsEnd   = (Recognizer.state == UIGestureRecognizerStateEnded ||
+                  Recognizer.state == UIGestureRecognizerStateCancelled);
+    Gestures.Add(G);
+    FIOSInputInterface::QueueGestureInput(Gestures);
+}
+
+- (void)HandleTapGesture:(UITapGestureRecognizer*)Recognizer
+{
+	// UITapGestureRecognizer is discrete — it only fires once at StateRecognized.
+	// We queue only the press here; ProcessGestures() defers the release to the
+	// next frame so EvaluateKeyMapState has one tick to read the non-zero value.
+	if (Recognizer.state != UIGestureRecognizerStateRecognized)
+	{
+		return;
+	}
+
+	CGPoint Location = [Recognizer locationInView:self];
+	CGPoint ViewSizeModifier = CGPointMake(_ViewSize.width / self.frame.size.width,
+										   _ViewSize.height / self.frame.size.height);
+	FVector2D ScreenLocation(Location.x * ViewSizeModifier.x, Location.y * ViewSizeModifier.y);
+
+	GestureInput Tap;
+	Tap.Type = EGestureEvent::Tap;
+	Tap.Delta = ScreenLocation;
+	Tap.bIsStart = true;
+	Tap.bIsEnd = false;
+
+	TArray<GestureInput> Gestures;
+	Gestures.Add(Tap);
+	FIOSInputInterface::QueueGestureInput(Gestures);
+}
+
+- (void)HandleLongPressGesture:(UILongPressGestureRecognizer*)Recognizer
+{
+	CGPoint Location = [Recognizer locationInView:self];
+	CGPoint ViewSizeModifier = CGPointMake(_ViewSize.width / self.frame.size.width,
+										   _ViewSize.height / self.frame.size.height);
+	FVector2D ScreenLocation(Location.x * ViewSizeModifier.x, Location.y * ViewSizeModifier.y);
+
+	bool bIsEnd = (Recognizer.state == UIGestureRecognizerStateEnded ||
+				  Recognizer.state == UIGestureRecognizerStateCancelled);
+
+	GestureInput G;
+	G.Type = EGestureEvent::LongPress;
+	G.Delta = bIsEnd ? FVector2D::ZeroVector : ScreenLocation;
+	G.bIsStart = (Recognizer.state == UIGestureRecognizerStateBegan);
+	G.bIsEnd = bIsEnd;
+
+	TArray<GestureInput> Gestures;
+	Gestures.Add(G);
+	FIOSInputInterface::QueueGestureInput(Gestures);
+}
+#endif // !PLATFORM_TVOS
 
 @end
 
@@ -1116,6 +1326,8 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	self.view.clearsContextBeforeDrawing = NO;
 #if !PLATFORM_TVOS
 	self.view.multipleTouchEnabled = NO;
+
+	[self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
 #endif
 }
 
@@ -1124,7 +1336,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
  */ 
 - (void) viewDidUnload
 {
-	UE_LOG(LogIOS, Log, TEXT("IOSViewController unloaded the view. This is unexpected, tell Josh Adams"));
+	UE_LOGF(LogIOS, Log, "IOSViewController unloaded the view. This is unexpected, tell Josh Adams");
 	[super viewDidUnload];
 }
 
@@ -1157,13 +1369,16 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	const FIOSView* View = [AppDelegate IOSView];
 	if (GIOSDelayRotationUntilPresent && AppDelegate.bPlatformInit && View != nil && (int)View->LastFrameInterfaceOrientationMask != 0)
 	{
+#if IOS_ROTATION_DEBUG_LOGGING
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] supportedInterfaceOrientations: allowing %d\n"), (int)View->LastFrameInterfaceOrientationMask);
+#endif
 
 		// Only allow rotation to the orientation of the last frame we have rendered, until a new one is available in the new orientation.
 		return View->LastFrameInterfaceOrientationMask;
 	}
 	else
 	{
+#if IOS_ROTATION_DEBUG_LOGGING
 		if (GIOSDelayRotationUntilPresent)
 		{
 			if (!AppDelegate.bPlatformInit)
@@ -1180,6 +1395,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] supportedInterfaceOrientations: last %d\n"), (int)View->LastFrameInterfaceOrientationMask);
 			}
 		}
+#endif
 
 		return [self supportedInterfaceOrientations_Internal];
 	}
@@ -1206,7 +1422,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 
 - (BOOL)prefersPointerLocked
 {
-    UE_LOG(LogIOS, Log, TEXT("IOSViewController prefersPointerLocked"));
+    UE_LOGF(LogIOS, Log, "IOSViewController prefersPointerLocked");
     return YES;
 }
 
@@ -1223,7 +1439,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 */
 - (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation
 {
-	FString PreferredLandscapeOrientation = "";
+	FString PreferredLandscapeOrientation;
 	bool bSupportsLandscapeLeft = false;
 	bool bSupportsLandscapeRight = false;
 
@@ -1245,7 +1461,20 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures
 {
-	return UIRectEdgeBottom;
+	// Default to all edges
+	// From IOSRuntimeSettings.h: (EIOSScreenEdge::Top | EIOSScreenEdge::Left | EIOSScreenEdge::Bottom | EIOSScreenEdge::Right)
+	int32 EdgeMask = 0xF;
+	if (!GConfig->GetInt(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("ScreenEdgesDeferredGestures"), EdgeMask, GEngineIni))
+	{
+		UE_LOGF(LogIOS, Log, "MISSING SCREENEDGE VALUE");
+	}
+
+	UIRectEdge Result = UIRectEdgeNone;
+	if (EdgeMask & (1 << 0)) Result |= UIRectEdgeTop;
+	if (EdgeMask & (1 << 1)) Result |= UIRectEdgeLeft;
+	if (EdgeMask & (1 << 2)) Result |= UIRectEdgeBottom;
+	if (EdgeMask & (1 << 3)) Result |= UIRectEdgeRight;
+	return Result;
 }
 
 - (void)viewWillTransitionToSize : (CGSize)size withTransitionCoordinator : (id<UIViewControllerTransitionCoordinator>)coordinator
@@ -1253,7 +1482,9 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	const IOSAppDelegate *AppDelegate = [IOSAppDelegate GetDelegate];
 	const FIOSView *View = [AppDelegate IOSView];
 	
+#if IOS_ROTATION_DEBUG_LOGGING
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] viewWillTransitionToSize\n"));
+#endif
 
 	[super viewWillTransitionToSize : size withTransitionCoordinator : coordinator];
 
@@ -1275,13 +1506,138 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 {
 	const FIOSView* View = [[IOSAppDelegate GetDelegate] IOSView];
 
+#if IOS_ROTATION_DEBUG_LOGGING
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] notifyPresentAfterRotate OrientationMask:%d SizeX:%d SizeY:%d\n"), NewOrientationMask, SizeX, SizeY);
-	
+#endif
+
 	View->LastFrameInterfaceOrientationMask = NewOrientationMask;
 
 	// Attempt to rotate to desired orientation
 	[IOSAppDelegate UpdateSupportedInterfaceOrientations];
  } 
  #endif
+
+- (BOOL)canBecomeFirstResponder
+{
+	return true;
+}
+
+-(TWeakPtr<FAppleKeyboardController>)GetKeyboardController
+{
+	FIOSApplication* IOSApplication = [IOSAppDelegate GetDelegate].IOSApplication;
+	FIOSInputInterface* InputInterface = IOSApplication ? IOSApplication->GetIOSInputInterface() : nullptr;
+	return InputInterface ? InputInterface->GetKeyboardController() : nullptr;
+}
+
+- (bool)IsAnyPhysicalKeyboardConnected
+{
+	TSharedPtr<FAppleKeyboardController> KeyboardController = ([self GetKeyboardController]).Pin();
+	return KeyboardController ? KeyboardController->IsAnyKeyboardConnected() : false;
+}
+
+- (bool)ProcessKeyPresses:(NSSet<UIPress *> *)keypresses eventType:(FAppleKeyboardController::EKeyEvent)eventType
+{
+	TSharedPtr<FAppleKeyboardController> KeyboardController = ([self GetKeyboardController]).Pin();
+	if (KeyboardController && KeyboardController->IsAnyKeyboardConnected())
+	{
+		for (UIPress* Press in keypresses.allObjects)
+		{
+			if (UIKey* PressedKey = Press ? Press.key : nil)
+			{
+
+				// This can contain escape secuences, or descriptive strings like Left Arrow. We only care about single characters, 
+				// we handle specific escape secuences we support manually
+				unichar Char = [PressedKey.characters length] == 1 ? [PressedKey.characters characterAtIndex:0] : 0;
+
+				// Anything in the unicode private area range is non printable
+				bool bNonPrintable = Char >= 0xF700 && Char <= 0xF8FF;
+
+				FAppleKeyboardController::FDeferredEvent KeyEvent;
+				KeyEvent.KeyEventType = eventType;
+				
+				// Unreal has two key input handling paths, one for keycodes and other for characters. for characters , the keycode needs to be the character
+				// for non character key events, we need to forward the translated unreal keycode, and no character... except for escape secuences for backspace and new line
+				// otherwise some UMG widgets will execute these actions.
+				
+				using namespace IOS;
+
+				EUnrealKeyCode TranslateKeycode = IOS::TranslateUSBHIDToUnrealKeycode(PressedKey.keyCode);
+				if (TranslateKeycode == EUnrealKeyCode::Unknown)
+				{
+					if (bNonPrintable)
+					{
+						// The event if from a key that is not printable or a mapped hid code, we can't handle this event
+						// so allow the responder chain to handle it
+						return false;
+					}
+					
+					KeyEvent.TranslatedKeyCode = Char;
+					KeyEvent.CharCode = Char;
+				}
+				else
+				{
+					KeyEvent.TranslatedKeyCode = static_cast<uint32>(TranslateKeycode);
+					
+					switch (PressedKey.keyCode) {
+						case UIKeyboardHIDUsageKeyboardDeleteOrBackspace:
+							KeyEvent.CharCode = '\b';
+							break;
+						case UIKeyboardHIDUsageKeyboardReturnOrEnter:
+							KeyEvent.CharCode = '\n';
+							break;
+						default:
+							KeyEvent.CharCode = bNonPrintable ? 0 : Char;
+							break;
+					}
+				}
+				
+				KeyboardController->QueueExternalKeyChangeEvent(KeyEvent);
+			}
+		}
+		
+		return true;
+	}
+	
+	return false;
+}
+
+- (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(nullable UIPressesEvent *)event
+{
+	if ([self ProcessKeyPresses:presses eventType:FAppleKeyboardController::EKeyEvent::KeyDown])
+	{
+		return;
+	}
+	
+	[super pressesBegan:presses withEvent:event];
+}
+
+- (void)pressesChanged:(NSSet<UIPress *> *)presses withEvent:(nullable UIPressesEvent *)event
+{
+	if ([self IsAnyPhysicalKeyboardConnected])
+	{
+		return;
+	}
+	[super pressesChanged:presses withEvent:event];
+}
+
+- (void)pressesEnded:(NSSet<UIPress *> *)presses withEvent:(nullable UIPressesEvent *)event
+{
+	if ([self ProcessKeyPresses:presses eventType:FAppleKeyboardController::EKeyEvent::KeyUp])
+	{
+		return;
+	}
+
+	[super pressesEnded:presses withEvent:event];
+}
+
+- (void)pressesCancelled:(NSSet<UIPress *> *)presses withEvent:(nullable UIPressesEvent *)event
+{
+	if ([self ProcessKeyPresses:presses eventType:FAppleKeyboardController::EKeyEvent::KeyUp])
+	{
+		return;
+	}
+
+	[super pressesCancelled:presses withEvent:event];
+}
 
 @end

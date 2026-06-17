@@ -18,6 +18,7 @@
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
 #include "LevelUtils.h"
+#include "Misc/PlayInEditorLoadingScope.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "World"
@@ -234,7 +235,7 @@ bool UWorldPartitionLevelStreamingDynamic::RequestLevel(UWorld* InPersistentWorl
 	// Can not load new level now either, we're still processing visibility for this one
 	if (LoadedLevel && (InPersistentWorld->IsLevelMakingVisible(LoadedLevel) || InPersistentWorld->IsLevelMakingInvisible(LoadedLevel)))
 	{
-		UE_LOG(LogLevelStreaming, Verbose, TEXT("Delaying load of new level %s, because still processing visibility request."), *WorldAssetPackageName);
+		UE_LOGF(LogLevelStreaming, Verbose, "Delaying load of new level %ls, because still processing visibility request.", *WorldAssetPackageName);
 		return false;
 	}
 
@@ -263,7 +264,7 @@ bool UWorldPartitionLevelStreamingDynamic::RequestLevel(UWorld* InPersistentWorl
 	{
 		// We're trying to reload a level that has very recently been marked for garbage collection, it might not have been cleaned up yet
 		// So continue attempting to reload the package if possible
-		UE_LOG(LogLevelStreaming, Verbose, TEXT("RequestLevel: Runtime level is marked as garbage %s"), *WorldAssetPackageFName.ToString());
+		UE_LOGF(LogLevelStreaming, Verbose, "RequestLevel: Runtime level is marked as garbage %ls", *WorldAssetPackageFName.ToString());
 		return false;
 	}
 
@@ -328,13 +329,26 @@ bool UWorldPartitionLevelStreamingDynamic::RequestLevel(UWorld* InPersistentWorl
 				{
 					if (IsAsyncLoading())
 					{
-						UE_LOG(LogStreaming, Display, TEXT("UWorldPartitionLevelStreamingDynamic::RequestLevel(%s) is flushing async loading"), *WorldAssetPackageName);
+						UE_LOGF(LogStreaming, Display, "UWorldPartitionLevelStreamingDynamic::RequestLevel(%ls) is flushing async loading", *WorldAssetPackageName);
 					}
 
-					// Finish all async loading. Since we will clear our requests upon completion of all loads, 
-					// we take a copy so FlushAsyncLoading won't touch an invalidated array view
-					TArray<int32> LocalRequestIDs = AsyncRequestIDs;
-					FlushAsyncLoading(LocalRequestIDs);
+					// Finish all async loading
+					// Note that FlushAsyncLoading will invoke completion callbacks, which may themselves trigger new async loading 
+					// requests (FWorldPartitionLevelHelper::LoadActorsWithPropertyOverridesInternal is a good example).
+					// Loop until no new requests are found in AsyncRequestIDs.
+					TSet<int32> PrevRequestIDs;
+					TSet<int32> CurrRequestIDs;
+					TSet<int32> DiffRequestIDs;
+					do
+					{
+						CurrRequestIDs = TSet<int32>(AsyncRequestIDs);
+						DiffRequestIDs = CurrRequestIDs.Difference(PrevRequestIDs);
+						if (DiffRequestIDs.Num() > 0)
+						{
+							FlushAsyncLoading(DiffRequestIDs.Array());
+							PrevRequestIDs = MoveTemp(CurrRequestIDs);
+						}
+					} while (DiffRequestIDs.Num() > 0);
 				}
 				else
 				{
@@ -424,6 +438,8 @@ bool UWorldPartitionLevelStreamingDynamic::IssueLoadRequests()
 	// Duplicate unsaved actors
 	if (UnsavedActorsContainer)
 	{
+		UE::Core::Private::FPlayInEditorLoadingScope PlayInEditorIDScope(RuntimeLevel->GetPackage()->GetPIEInstanceID());
+
 		// Set RuntimeLevel on container temporarily (for duplication) so that external code can find the Level in PostLoad code 
 		TGuardValue<TObjectPtr<ULevel>> ScopeRuntimeLevel(UnsavedActorsContainer->RuntimeLevel, RuntimeLevel);
 		FObjectDuplicationParameters Parameters(UnsavedActorsContainer, RuntimeLevel->GetPackage());
@@ -454,7 +470,7 @@ bool UWorldPartitionLevelStreamingDynamic::IssueLoadRequests()
 		bLoadSucceeded = bSucceeded;
 		if (!bSucceeded)
 		{
-			UE_LOG(LogLevelStreaming, Warning, TEXT("UWorldPartitionLevelStreamingDynamic::IssueLoadRequests failed %s"), *GetWorldAssetPackageName());
+			UE_LOGF(LogLevelStreaming, Warning, "UWorldPartitionLevelStreamingDynamic::IssueLoadRequests failed %ls", *GetWorldAssetPackageName());
 		}
 
 		FinalizeRuntimeLevel();
@@ -616,7 +632,7 @@ TOptional<FFolder::FRootObject> UWorldPartitionLevelStreamingDynamic::GetFolderR
  */
 void UWorldPartitionLevelStreamingDynamic::Load()
 {
-	UE_LOG(LogLevelStreaming, Verbose, TEXT("UWorldPartitionLevelStreamingDynamic::Loading %s"), *GetWorldAssetPackageName());
+	UE_LOGF(LogLevelStreaming, Verbose, "UWorldPartitionLevelStreamingDynamic::Loading %ls", *GetWorldAssetPackageName());
 
 	check(!ShouldBeLoaded());
 	
@@ -634,7 +650,7 @@ void UWorldPartitionLevelStreamingDynamic::Load()
  */
 void UWorldPartitionLevelStreamingDynamic::Unload()
 {
-	UE_LOG(LogLevelStreaming, Verbose, TEXT("UWorldPartitionLevelStreamingDynamic::Unloading %s"), *GetWorldAssetPackageName());
+	UE_LOGF(LogLevelStreaming, Verbose, "UWorldPartitionLevelStreamingDynamic::Unloading %ls", *GetWorldAssetPackageName());
 
 	check(ShouldBeLoaded() || (GetLevelStreamingState() == ELevelStreamingState::FailedToLoad));
 
@@ -648,7 +664,7 @@ void UWorldPartitionLevelStreamingDynamic::Unload()
   */
 void UWorldPartitionLevelStreamingDynamic::Activate()
 {
-	UE_LOG(LogLevelStreaming, Verbose, TEXT("UWorldPartitionLevelStreamingDynamic::Activating %s"), *GetWorldAssetPackageName());
+	UE_LOGF(LogLevelStreaming, Verbose, "UWorldPartitionLevelStreamingDynamic::Activating %ls", *GetWorldAssetPackageName());
 
 	check(!ShouldBeVisible());
 
@@ -668,7 +684,7 @@ void UWorldPartitionLevelStreamingDynamic::Activate()
  */
 void UWorldPartitionLevelStreamingDynamic::Deactivate()
 {
-	UE_LOG(LogLevelStreaming, Verbose, TEXT("UWorldPartitionLevelStreamingDynamic::Deactivating %s"), *GetWorldAssetPackageName());
+	UE_LOGF(LogLevelStreaming, Verbose, "UWorldPartitionLevelStreamingDynamic::Deactivating %ls", *GetWorldAssetPackageName());
 
 	check(ShouldBeLoaded() || (GetLevelStreamingState() == ELevelStreamingState::FailedToLoad));
 	check(ShouldBeVisible() || (GetLevelStreamingState() == ELevelStreamingState::FailedToLoad));

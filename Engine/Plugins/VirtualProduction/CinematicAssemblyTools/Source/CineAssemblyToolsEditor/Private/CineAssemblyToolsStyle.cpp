@@ -112,6 +112,19 @@ FCineAssemblyToolsStyle::FCineAssemblyToolsStyle()
 		.SetUniformPadding(FMargin(1))
 	);
 
+	// Textbox styles
+	FEditableTextBoxStyle DetailsEditableTextBoxStyle = FAppStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox");
+	DetailsEditableTextBoxStyle.SetFont(DEFAULT_FONT("Regular", 8));
+
+	Set("DetailsEditableTextBox", DetailsEditableTextBoxStyle);
+
+	FTextBlockStyle DetailsArgumentStyle = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>(TEXT("NormalText"));
+	DetailsArgumentStyle
+		.SetFont(DEFAULT_FONT("Bold", 8))
+		.SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f));
+
+	Set("DetailsEditableTextBoxArguments", DetailsArgumentStyle);
+
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
 
@@ -120,15 +133,15 @@ FCineAssemblyToolsStyle::~FCineAssemblyToolsStyle()
 	FSlateStyleRegistry::UnRegisterSlateStyle(*this);
 }
 
-FName FCineAssemblyToolsStyle::GetThumbnailBrushNameForSchema(const FString& SchemaName) const
+FName FCineAssemblyToolsStyle::GetThumbnailBrushNameForSchema(const FGuid& SchemaGuid) const
 {
-	const FName BrushName = *FString::Printf(TEXT("SchemaThumbnail.%s"), *SchemaName);
+	const FName BrushName = *FString::Printf(TEXT("SchemaThumbnail.%s"), *SchemaGuid.ToString());
 	return BrushName;
 }
 
-void FCineAssemblyToolsStyle::SetThumbnailBrushTextureForSchema(const FString& SchemaName, UTexture2D* BrushTexture)
+void FCineAssemblyToolsStyle::SetThumbnailBrushTextureForSchema(const FGuid& SchemaGuid, UTexture2D* BrushTexture)
 {
-	if (FSlateBrush* Result = BrushResources.FindRef(GetThumbnailBrushNameForSchema(SchemaName)))
+	if (FSlateBrush* Result = BrushResources.FindRef(GetThumbnailBrushNameForSchema(SchemaGuid)))
 	{
 		// Update the resource object and image type of the existing brush
 		if (BrushTexture)
@@ -154,6 +167,6 @@ void FCineAssemblyToolsStyle::SetThumbnailBrushTextureForSchema(const FString& S
 			NewBrush->ImageType = ESlateBrushImageType::FullColor;
 		}
 
-		Set(GetThumbnailBrushNameForSchema(SchemaName), NewBrush);
+		Set(GetThumbnailBrushNameForSchema(SchemaGuid), NewBrush);
 	}
 }

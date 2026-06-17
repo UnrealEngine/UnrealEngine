@@ -21,6 +21,7 @@ class TIndirectArray
 public:
 	typedef T                        ElementType;
 	typedef TArray<void*, Allocator> InternalArrayType;
+	typedef Allocator 				 AllocatorType;
 
 	/** Default constructors. */
 	[[nodiscard]] TIndirectArray() = default;
@@ -282,11 +283,6 @@ public:
 		}
 		Array.RemoveAt(Index, Count, AllowShrinking);
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAt")
-	UE_FORCEINLINE_HINT void RemoveAt(int32 Index, int32 Count, bool bAllowShrinking)
-	{
-		RemoveAt(Index, Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/**
 	 * Removes an element at given location optionally shrinking
@@ -332,11 +328,6 @@ public:
 			++Element;
 		}
 		Array.RemoveAtSwap(Index, Count, AllowShrinking);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAtSwap")
-	UE_FORCEINLINE_HINT void RemoveAtSwap(int32 Index, int32 Count, bool bAllowShrinking)
-	{
-		RemoveAtSwap(Index, Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/**

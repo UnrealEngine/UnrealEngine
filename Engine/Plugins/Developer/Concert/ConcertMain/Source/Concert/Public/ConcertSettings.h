@@ -15,11 +15,14 @@
 namespace ConcertSettingsUtils
 {
 
-	/** Returns an error messages if the user display name is invalid, otherwise, returns an empty text. */
+/** Returns an error messages if the user display name is invalid, otherwise, returns an empty text. */
 FText CONCERT_API ValidateDisplayName(const FString& Name);
 
 /** Returns an error messages if the specified session name is invalid, otherwise, returns an empty text. */
 FText CONCERT_API ValidateSessionName(const FString& Name);
+
+/** Returns an error messages if the specified path name is invalid, otherwise, returns an empty text. */
+FText CONCERT_API ValidateFileSharingPath(const FString& Path);
 
 }
 USTRUCT()

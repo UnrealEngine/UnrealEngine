@@ -75,7 +75,7 @@ protected:
 	int32 NumCategorySlots;
 	int32 NumCategories;
 
-	static bool bConsoleCommandsEnabled;
+	static GAMEPLAYDEBUGGER_API bool bConsoleCommandsEnabled;
 
 #if WITH_GAMEPLAY_DEBUGGER_MENU
 	friend struct FGameplayDebuggerConsoleCommands;

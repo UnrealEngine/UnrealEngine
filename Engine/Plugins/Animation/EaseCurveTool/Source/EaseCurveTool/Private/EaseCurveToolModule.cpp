@@ -1,14 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EaseCurveToolModule.h"
-#include "ContentBrowserModule.h"
 #include "EaseCurveEditorExtension.h"
 #include "EaseCurveStyle.h"
 #include "EaseCurveToolCommands.h"
 #include "EaseCurveToolExtender.h"
-#include "Framework/MultiBox/MultiBoxExtender.h"
 #include "ICurveEditorModule.h"
 #include "Menus/EaseCurveLibraryMenu.h"
+#include "ToolMenus.h"
 
 void FEaseCurveToolModule::StartupModule()
 {
@@ -34,35 +33,18 @@ void FEaseCurveToolModule::ShutdownModule()
 
 void FEaseCurveToolModule::RegisterContentBrowserExtender()
 {
-	FContentBrowserModule* const ContentBrowserModule = FModuleManager::GetModulePtr<FContentBrowserModule>(TEXT("ContentBrowser"));
-	if (!ContentBrowserModule)
+	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []
 	{
-		return;
-	}
-
-	TArray<FContentBrowserMenuExtender_SelectedAssets>& AssetMenuExtenders = ContentBrowserModule->GetAllAssetViewContextMenuExtenders();
-
-	AssetMenuExtenders.Add(FContentBrowserMenuExtender_SelectedAssets::CreateStatic(&UE::EaseCurveTool::FEaseCurveLibraryMenu::OnExtendContentBrowserAssetSelectionMenu));
-	ContentBrowserExtenderHandle = AssetMenuExtenders.Last().GetHandle();
+		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
+		{
+			UE::EaseCurveTool::FEaseCurveLibraryMenu::RegisterMenus();
+		}));
+	});
 }
 
 void FEaseCurveToolModule::UnregisterContentBrowserExtender()
 {
-	if (!ContentBrowserExtenderHandle.IsValid())
-	{
-		return;
-	}
-
-	if (FContentBrowserModule* const ContentBrowserModule = FModuleManager::GetModulePtr<FContentBrowserModule>(TEXT("ContentBrowser")))
-	{
-		TArray<FContentBrowserMenuExtender_SelectedAssets>& AssetMenuExtenders = ContentBrowserModule->GetAllAssetViewContextMenuExtenders();
-		AssetMenuExtenders.RemoveAll([this](const FContentBrowserMenuExtender_SelectedAssets& InDelegate)
-			{
-				return InDelegate.GetHandle() == ContentBrowserExtenderHandle;
-			});
-	}
-
-	ContentBrowserExtenderHandle.Reset();
+	UE::EaseCurveTool::FEaseCurveLibraryMenu::UnregisterMenus();
 }
 
 void FEaseCurveToolModule::RegisterCurveEditorExtender()

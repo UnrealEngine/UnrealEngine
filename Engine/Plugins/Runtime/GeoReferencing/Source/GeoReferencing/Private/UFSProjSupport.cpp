@@ -42,7 +42,7 @@ static const bool EnableLogging = true;
 PROJ_FILE_HANDLE* FUFSProj::Open(PJ_CONTEXT* ctx, const char* filename, PROJ_OPEN_ACCESS access, void* user_data)
 {
 	FUTF8ToTCHAR FilePath(filename);
-	UE_CLOG(EnableLogging, LogGeoReferencing, Log, TEXT("FUFSProj::open '%s'"), FilePath.Get());
+	UE_CLOGF(EnableLogging, LogGeoReferencing, Log, "FUFSProj::open '%ls'", FilePath.Get());
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	PROJ_FILE_HANDLE* Result = new PROJ_FILE_HANDLE;
@@ -60,21 +60,21 @@ PROJ_FILE_HANDLE* FUFSProj::Open(PJ_CONTEXT* ctx, const char* filename, PROJ_OPE
 /** Read sizeBytes into buffer from current position and return number of bytes read */
 size_t FUFSProj::Read(PJ_CONTEXT* ctx, PROJ_FILE_HANDLE* handle, void* buffer, size_t sizeBytes, void* user_data)
 {
-	UE_CLOG(EnableLogging, LogGeoReferencing, Log, TEXT("FUFSProj::read '%s'"), *handle->RequestedFile);
+	UE_CLOGF(EnableLogging, LogGeoReferencing, Log, "FUFSProj::read '%ls'", *handle->RequestedFile);
 	return handle->Handle->Read(static_cast<uint8*>(buffer), sizeBytes);
 }
 
 /** Write sizeBytes into buffer from current position and return number of bytes written */
 size_t FUFSProj::Write(PJ_CONTEXT* ctx, PROJ_FILE_HANDLE* handle, const void* buffer, size_t sizeBytes, void* user_data)
 {
-	UE_CLOG(EnableLogging, LogGeoReferencing, Log, TEXT("FUFSProj::write '%s'"), *handle->RequestedFile);
+	UE_CLOGF(EnableLogging, LogGeoReferencing, Log, "FUFSProj::write '%ls'", *handle->RequestedFile);
 	return handle->Handle->Write(static_cast<const uint8*>(buffer), sizeBytes);
 }
 
 /** Seek to offset using whence=SEEK_SET/SEEK_CUR/SEEK_END. Return TRUE in case of success */
 int FUFSProj::Seek(PJ_CONTEXT* ctx, PROJ_FILE_HANDLE* handle, long long offset, int whence, void* user_data)
 {
-	UE_CLOG(EnableLogging, LogGeoReferencing, Log, TEXT("FUFSProj::seek '%s'"), *handle->RequestedFile);
+	UE_CLOGF(EnableLogging, LogGeoReferencing, Log, "FUFSProj::seek '%ls'", *handle->RequestedFile);
 	switch (whence)
 	{
 	case SEEK_CUR:
@@ -89,14 +89,14 @@ int FUFSProj::Seek(PJ_CONTEXT* ctx, PROJ_FILE_HANDLE* handle, long long offset, 
 /** Return current file position */
 unsigned long long FUFSProj::Tell(PJ_CONTEXT* ctx, PROJ_FILE_HANDLE* handle, void* user_data)
 {
-	UE_CLOG(EnableLogging, LogGeoReferencing, Log, TEXT("FUFSProj::tell '%s'"), *handle->RequestedFile);
+	UE_CLOGF(EnableLogging, LogGeoReferencing, Log, "FUFSProj::tell '%ls'", *handle->RequestedFile);
 	return handle->Handle->Tell();
 }
 
 /** Close file */
 void FUFSProj::Close(PJ_CONTEXT* ctx, PROJ_FILE_HANDLE* handle, void* user_data)
 {
-	UE_CLOG(EnableLogging, LogGeoReferencing, Log, TEXT("FUFSProj::close '%s'"), *handle->RequestedFile);
+	UE_CLOGF(EnableLogging, LogGeoReferencing, Log, "FUFSProj::close '%ls'", *handle->RequestedFile);
 	handle->Handle = nullptr;
 	delete handle;
 }
@@ -105,7 +105,7 @@ void FUFSProj::Close(PJ_CONTEXT* ctx, PROJ_FILE_HANDLE* handle, void* user_data)
 int FUFSProj::Exists(PJ_CONTEXT* ctx, const char* filename, void* user_data)
 {
 	FUTF8ToTCHAR FilePath(filename);
-	UE_CLOG(EnableLogging, LogGeoReferencing, Log, TEXT("FUFSProj::exists '%s'"), FilePath.Get());
+	UE_CLOGF(EnableLogging, LogGeoReferencing, Log, "FUFSProj::exists '%ls'", FilePath.Get());
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	if (PlatformFile.FileExists(FilePath.Get()))
@@ -120,7 +120,7 @@ int FUFSProj::Exists(PJ_CONTEXT* ctx, const char* filename, void* user_data)
 int FUFSProj::MkDir(PJ_CONTEXT* ctx, const char* filename, void* user_data)
 {
 	FUTF8ToTCHAR FilePath(filename);
-	UE_CLOG(EnableLogging, LogGeoReferencing, Log, TEXT("FUFSProj::mkdir '%s'"), FilePath.Get());
+	UE_CLOGF(EnableLogging, LogGeoReferencing, Log, "FUFSProj::mkdir '%ls'", FilePath.Get());
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	if (PlatformFile.DirectoryExists(FilePath.Get()) || PlatformFile.CreateDirectory(FilePath.Get()))
@@ -135,7 +135,7 @@ int FUFSProj::MkDir(PJ_CONTEXT* ctx, const char* filename, void* user_data)
 int FUFSProj::Unlink(PJ_CONTEXT* ctx, const char* filename, void* user_data)
 {
 	FUTF8ToTCHAR FilePath(filename);
-	UE_CLOG(EnableLogging, LogGeoReferencing, Log, TEXT("FUFSProj::unlink '%s'"), FilePath.Get());
+	UE_CLOGF(EnableLogging, LogGeoReferencing, Log, "FUFSProj::unlink '%ls'", FilePath.Get());
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	if (PlatformFile.DeleteFile(FilePath.Get()))
@@ -151,6 +151,6 @@ int FUFSProj::Rename(PJ_CONTEXT* ctx, const char* oldPath, const char* newPath, 
 {
 	FUTF8ToTCHAR OldFilePath(oldPath);
 	FUTF8ToTCHAR NewFilePath(newPath);
-	UE_CLOG(EnableLogging, LogGeoReferencing, Log, TEXT("FUFSProj::rename '%s' -> '%s'"), OldFilePath.Get(), NewFilePath.Get());
+	UE_CLOGF(EnableLogging, LogGeoReferencing, Log, "FUFSProj::rename '%ls' -> '%ls'", OldFilePath.Get(), NewFilePath.Get());
 	return FALSE;
 }

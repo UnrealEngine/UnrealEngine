@@ -18,11 +18,15 @@ USTRUCT()
 struct FInstancedActorsInstanceIndex
 {
 	GENERATED_BODY()
+
+	static constexpr uint16 INSTANCED_INDEX_NONE = MAX_uint16;
+	static constexpr uint16 INSTANCED_INDEX_MAX = MAX_uint16 - 1;
 	
 	FInstancedActorsInstanceIndex() = default;
-	explicit FInstancedActorsInstanceIndex(const int32 InIndex) : Index((uint16)InIndex) 
+	explicit FInstancedActorsInstanceIndex(const int32 InIndex)
 	{ 
-		check((InIndex >= INDEX_NONE) && (InIndex < (MAX_uint16 - 1))); // -1 for INDEX_NONE
+		check(InIndex >= 0 && InIndex <= INSTANCED_INDEX_MAX);
+		Index = InIndex;
 	}
 
 	friend FArchive& operator<<(FArchive& Ar, FInstancedActorsInstanceIndex& InstanceIndex)
@@ -41,7 +45,7 @@ struct FInstancedActorsInstanceIndex
 		return uint32(InstanceIndex.Index);
 	}
 
-	bool IsValid() const { return Index != INDEX_NONE; }
+	bool IsValid() const { return Index != INSTANCED_INDEX_NONE; }
 
 	/** Returns a string suitable for debug logging to identify this instance. */
 	UE_API FString GetDebugName() const;
@@ -52,6 +56,8 @@ struct FInstancedActorsInstanceIndex
 
 	static constexpr inline int32 BuildCompositeIndex(const uint16 InstanceDataID, const int32 InstanceIndex)
 	{
+		check(InstanceIndex >= 0 && InstanceIndex <= INSTANCED_INDEX_MAX);
+
 		const uint32 HighBits = InstanceDataID;
 		const uint32 LowBits = InstanceIndex;
 		check(LowBits <= MAX_uint16);
@@ -71,7 +77,7 @@ struct FInstancedActorsInstanceIndex
 private:
 	/** Stable(consistent between client and server) instance index into UInstancedActorsData */
 	UPROPERTY()
-	uint16 Index = INDEX_NONE;
+	uint16 Index = INSTANCED_INDEX_NONE;
 
 	static constexpr int32 InstanceIndexBits = 16;
 	static constexpr int32 InstanceIndexMask = (1 << InstanceIndexBits) - 1;
@@ -82,7 +88,6 @@ struct TStructOpsTypeTraits<FInstancedActorsInstanceIndex> : public TStructOpsTy
 {
 	enum
 	{
-		WithZeroConstructor = true,
 		WithCopy = true,
 		WithIdenticalViaEquality = true,
 	};

@@ -8,13 +8,19 @@
 
 #define UE_API CONTROLRIG_API
 
-USTRUCT(meta = (Abstract, NodeColor = "0.4627450108528137 1.0 0.3294120132923126", Category = "Items"))
+/*
+ * Base class for all pure collection nodes
+ */
+USTRUCT(meta = (Abstract, NodeColor = "0.4627450108528137 1.0 0.3294120132923126", Category = "Items", DocumentationPolicy = "Strict"))
 struct FRigUnit_CollectionBase : public FRigUnit
 {
 	GENERATED_BODY()
 };
 
-USTRUCT(meta = (Abstract, NodeColor = "0.4627450108528137 1.0 0.3294120132923126", Category = "Items"))
+/*
+ * Base class for all mutable collection nodes
+ */
+USTRUCT(meta = (Abstract, NodeColor = "0.4627450108528137 1.0 0.3294120132923126", Category = "Items", DocumentationPolicy = "Strict"))
 struct FRigUnit_CollectionBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -137,12 +143,15 @@ struct FRigUnit_CollectionNameSearchArray : public FRigUnit_CollectionBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The partial name to look for
 	UPROPERTY(meta = (Input))
 	FName PartialName;
 
+	// The type of elements to look for
 	UPROPERTY(meta = (Input))
 	ERigElementType TypeToSearch;
 
+	// The resulting array of elements matching the filters
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Items;
 };
@@ -207,12 +216,15 @@ struct FRigUnit_CollectionChildrenArray : public FRigUnit_CollectionBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The parent to search the children for
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Parent;
 
+	// If True the parent will be included in the list of results
 	UPROPERTY(meta = (Input))
 	bool bIncludeParent;
 
+	// If True children of children will be included
 	UPROPERTY(meta = (Input))
 	bool bRecursive;
 
@@ -221,9 +233,11 @@ struct FRigUnit_CollectionChildrenArray : public FRigUnit_CollectionBase
 	UPROPERTY(meta = (Input))
 	bool bDefaultChildren;
 
+	// The type of children to look for
 	UPROPERTY(meta = (Input))
 	ERigElementType TypeToSearch;
 
+	// The resulting array of children
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Items;
 };
@@ -244,9 +258,11 @@ struct FRigUnit_CollectionGetAll : public FRigUnit_CollectionBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The type of elements to look for
 	UPROPERTY(meta = (Input))
 	ERigElementType TypeToSearch;
 
+	// The resulting array of elements
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Items;
 };
@@ -309,21 +325,27 @@ struct FRigUnit_CollectionReplaceItemsArray : public FRigUnit_CollectionBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input array of items to replace
 	UPROPERTY(meta = (Input))
 	TArray<FRigElementKey> Items;
 
+	// The old name to look for
 	UPROPERTY(meta = (Input))
 	FName Old;
 
+	// The new name to replace the old name with
 	UPROPERTY(meta = (Input))
 	FName New;
 
+	// If True items that don't exist (after the replace operation) will be removed from the list of results
 	UPROPERTY(meta = (Input))
 	bool RemoveInvalidItems;
 
+	// If True the list may contain duplicates
 	UPROPERTY(meta = (Input))
 	bool bAllowDuplicates;
 
+	// The resulting array of items
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Result;
 };
@@ -345,12 +367,15 @@ struct FRigUnit_CollectionItems : public FRigUnit_CollectionBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input array of items
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	TArray<FRigElementKey> Items;
 
+	// If True the collection may contain duplicates 
 	UPROPERTY(meta = (Input))
 	bool bAllowDuplicates;
 
+	// The resulting collection
 	UPROPERTY(meta = (Output))
 	FRigElementKeyCollection Collection;
 };
@@ -370,9 +395,11 @@ struct FRigUnit_CollectionGetItems : public FRigUnit_CollectionBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input collection to retrieve the items from
 	UPROPERTY(meta = (Input))
 	FRigElementKeyCollection Collection;
 
+	// The resulting items in the collection 
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Items;
 };
@@ -395,9 +422,11 @@ struct FRigUnit_CollectionGetParentIndices : public FRigUnit_CollectionBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The collection to retrieve the parent indices from
 	UPROPERTY(meta = (Input))
 	FRigElementKeyCollection Collection;
 
+	// The resulting parent indices
 	UPROPERTY(meta = (Output))
 	TArray<int32> ParentIndices;
 
@@ -423,9 +452,11 @@ struct FRigUnit_CollectionGetParentIndicesItemArray : public FRigUnit_Collection
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The input array of items to retrieve the parent indices for
 	UPROPERTY(meta = (Input))
 	TArray<FRigElementKey> Items;
 
+	// The resulting array of parent indices
 	UPROPERTY(meta = (Output))
 	TArray<int32> ParentIndices;
 };
@@ -621,11 +652,13 @@ struct FRigUnit_CollectionLoop : public FRigUnit_CollectionBaseMutable
 	}
 
 	// FRigVMStruct overrides
+#if WITH_EDITORONLY_DATA
 	virtual const TArray<FName>& GetControlFlowBlocks_Impl() const override
 	{
 		static const TArray<FName> Blocks = {ExecutePinName, ForLoopCompletedPinName};
 		return Blocks;
 	}
+#endif
 	virtual const bool IsControlFlowBlockSliced(const FName& InBlockName) const { return InBlockName == ExecutePinName; }
 	virtual int32 GetNumSlices() const override { return Count; }
 

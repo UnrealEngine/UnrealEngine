@@ -48,32 +48,35 @@ void FVulkanContextCommon::EndPayload()
 			{
 				checkSlow(!CommandBuffer->IsSubmitted() && CommandBuffer->HasBegun());
 
-				const bool bIsPrimaryCommandBuffer = (CommandBuffer->GetCommandBufferType() != EVulkanCommandBufferType::Secondary);
-				if (!CommandBuffer->IsOutsideRenderPass() && bIsPrimaryCommandBuffer)
+				const bool bIsPrimaryCommandBuffer = (CommandBuffer->GetCommandBufferType() == EVulkanCommandBufferType::Primary);
+				const bool bIsParallelCommandBuffer = (CommandBuffer->GetCommandBufferType() == EVulkanCommandBufferType::Parallel);
+
+				// Only record begin/end timestamps on primary command buffers
+				FVulkanQueryPool* OptionalTimestampQueryPool = GRHIGlobals.SupportsTimestampRenderQueries && (bIsPrimaryCommandBuffer || bIsParallelCommandBuffer)
+					? GetCurrentTimestampQueryPool(*Payload)
+					: nullptr;
+
+				if (!CommandBuffer->IsOutsideRenderPass() && (bIsPrimaryCommandBuffer || bIsParallelCommandBuffer))
 				{
 					if (Device.GetOptionalExtensions().HasKHRDynamicRendering)
 					{
-						UE_LOG(LogVulkanRHI, Warning, TEXT("Forcing EndDynamicRendering() for submission"));
-						CommandBuffer->EndDynamicRendering();
+						UE_LOGF(LogVulkanRHI, Warning, "Forcing EndDynamicRendering() for submission");
+						CommandBuffer->EndDynamicRendering(bIsParallelCommandBuffer ? OptionalTimestampQueryPool : nullptr);
 					}
 					else
 					{
-						UE_LOG(LogVulkanRHI, Warning, TEXT("Forcing EndRenderPass() for submission"));
+						UE_LOGF(LogVulkanRHI, Warning, "Forcing EndRenderPass() for submission");
 						CommandBuffer->EndRenderPass();
 					}
 				}
 
-				// Only record begin/end timestamps on primary command buffers
-				FVulkanQueryPool* OptionalTimestampQueryPool =
-					GRHIGlobals.SupportsTimestampRenderQueries && bIsPrimaryCommandBuffer ?
-					GetCurrentTimestampQueryPool(*Payload) : nullptr;
-				CommandBuffer->End(OptionalTimestampQueryPool);
+				CommandBuffer->End(bIsPrimaryCommandBuffer ? OptionalTimestampQueryPool : nullptr);
 			}
 		}
 	}
 }
 
-void FVulkanContextCommon::AppendParallelRenderPayload(FVulkanPayload* ParallelRenderingPayload)
+void FVulkanContextCommon::AppendParallelRenderPayload(FVulkanPayload* ParallelRenderingPayload, VkRenderingInfo* NeedsResumeInfo)
 {
 	check(Device.GetOptionalExtensions().HasKHRDynamicRendering);
 	check(ParallelRenderingPayload->CommandBuffers.IsEmpty() ||
@@ -81,7 +84,17 @@ void FVulkanContextCommon::AppendParallelRenderPayload(FVulkanPayload* ParallelR
 
 	EndPayload();
 	Payloads.Add(ParallelRenderingPayload);
-	PrepareNewCommandBuffer(*ParallelRenderingPayload);
+
+	// Close the last suspended render pass with an empty call, do not use any timestamps or work tracking
+	if (NeedsResumeInfo)
+	{
+		PrepareNewCommandBuffer(GetPayload(EPhase::Execute), false);
+		GetCommandBuffer().BeginDynamicRendering(*NeedsResumeInfo, nullptr);
+		GetCommandBuffer().EndDynamicRendering(nullptr);
+		GetCommandBuffer().End(nullptr);
+	}
+
+	PrepareNewCommandBuffer(GetPayload(EPhase::Execute));
 	CurrentPhase = EPhase::Execute;
 }
 
@@ -178,7 +191,7 @@ void FVulkanContextCommon::FreeUnusedCmdBuffers(bool bTrimMemory)
 #endif
 }
 
-void FVulkanContextCommon::PrepareNewCommandBuffer(FVulkanPayload& Payload)
+void FVulkanContextCommon::PrepareNewCommandBuffer(FVulkanPayload& Payload, bool bAllowTimestamp)
 {
 	FScopeLock ScopeLock(&Pool.CS);
 
@@ -207,10 +220,16 @@ void FVulkanContextCommon::PrepareNewCommandBuffer(FVulkanPayload& Payload)
 	Payload.CommandBuffers.Add(NewCommandBuffer);
 
 	// Only record begin/end timestamps on primary command buffers
-	const bool bIsPrimaryCommandBuffer = (NewCommandBuffer->GetCommandBufferType() != EVulkanCommandBufferType::Secondary);
-	FVulkanQueryPool* OptionalTimestampQueryPool = GRHIGlobals.SupportsTimestampRenderQueries && bIsPrimaryCommandBuffer ?
-		GetCurrentTimestampQueryPool(Payload) : nullptr;
-	VkRenderPass RenderPassHandle = GetParallelRenderPassInfo() ? GetParallelRenderPassInfo()->RenderPassHandle : VK_NULL_HANDLE;
+	const bool bIsPrimaryCommandBuffer = (NewCommandBuffer->GetCommandBufferType() == EVulkanCommandBufferType::Primary);
+	
+	FVulkanQueryPool* OptionalTimestampQueryPool = bAllowTimestamp && GRHIGlobals.SupportsTimestampRenderQueries && bIsPrimaryCommandBuffer
+		? GetCurrentTimestampQueryPool(Payload)
+		: nullptr;
+
+	VkRenderPass RenderPassHandle = GetParallelRenderPassInfo()
+		? GetParallelRenderPassInfo()->RenderPassHandle
+		: VK_NULL_HANDLE;
+
 	NewCommandBuffer->Begin(OptionalTimestampQueryPool, RenderPassHandle);
 }
 
@@ -253,44 +272,37 @@ void FVulkanContextCommon::HandleReservedResourceCommits(TArrayView<const FRHITr
 
 
 
-FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, ERHIPipeline InPipeline, FVulkanCommandListContext* InImmediate)
+FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, ERHIPipeline InPipeline, bool bInImmediate)
 	: FVulkanContextCommon(InDevice, *InDevice.GetQueue(InPipeline), EVulkanCommandBufferType::Primary)
-	, Immediate(InImmediate)
 	, RHIPipeline(InPipeline)
 	, bSupportsBreadcrumbs(GRHIGlobals.SupportsTimestampRenderQueries)
-#if (RHI_NEW_GPU_PROFILER == 0)
-	, GpuProfiler(this, &InDevice)
-#endif
+	, bImmediate(bInImmediate)
 {
-#if (RHI_NEW_GPU_PROFILER == 0)
-	FrameTiming = new FVulkanGPUTiming(this, &InDevice);
-	FrameTiming->Initialize();
-#endif
-
 	// Create Pending state, contains pipeline states such as current shader and etc..
 	PendingGfxState = new FVulkanPendingGfxState(Device);
 	PendingComputeState = new FVulkanPendingComputeState(Device);
 
-	GlobalUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
+	StaticUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
+
+	if (InDevice.GetOptionalExtensions().HasKHRDynamicRendering)
+	{
+		CurrentDynamicRenderingInfo = new FVulkanDynamicRenderingInfo;
+	}
 }
 
-FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, FVulkanCommandListContext* InImmediate, FVulkanParallelRenderPassInfo* InParallelRenderPassInfo)
-	: FVulkanContextCommon(InDevice, *InDevice.GetQueue(ERHIPipeline::Graphics), 
-		InDevice.GetOptionalExtensions().HasKHRDynamicRendering ? EVulkanCommandBufferType::Parallel : EVulkanCommandBufferType::Secondary)
-	, Immediate(InImmediate)
+FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, FVulkanParallelRenderPassInfo* InParallelRenderPassInfo)
+	: FVulkanContextCommon(InDevice, *InDevice.GetQueue(ERHIPipeline::Graphics), InDevice.GetOptionalExtensions().HasKHRDynamicRendering ? EVulkanCommandBufferType::Parallel : EVulkanCommandBufferType::Secondary)
 	, RHIPipeline(ERHIPipeline::Graphics)
 	, bSupportsBreadcrumbs(false)
+	, bImmediate(false)
 	, CurrentParallelRenderPassInfo(InParallelRenderPassInfo)
-#if (RHI_NEW_GPU_PROFILER == 0)
-	, GpuProfiler(this, &InDevice)
-#endif
 {
 	checkf(CurrentParallelRenderPassInfo, TEXT("Secondary command buffers should be created with a FVulkanParallelRenderPassInfo."));
 
 	// Only graphic commands can be used
 	PendingGfxState = new FVulkanPendingGfxState(Device);
 
-	GlobalUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
+	StaticUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
 }
 
 void FVulkanCommandListContext::NotifyDeletedRenderTarget(VkImage Image)
@@ -309,22 +321,16 @@ void FVulkanCommandListContext::ReleasePendingState()
 
 	delete PendingComputeState;
 	PendingComputeState = nullptr;
+
+	if (CurrentDynamicRenderingInfo)
+	{
+		delete CurrentDynamicRenderingInfo;
+		CurrentDynamicRenderingInfo = nullptr;
+	}
 }
 
 FVulkanCommandListContext::~FVulkanCommandListContext()
 {
-	if (GSupportsTimestampRenderQueries)
-	{
-#if (RHI_NEW_GPU_PROFILER == 0)
-		if (FrameTiming)
-		{
-			FrameTiming->Release();
-			delete FrameTiming;
-			FrameTiming = nullptr;
-		}
-#endif
-	}
-
 	ReleasePendingState();
 }
 
@@ -341,6 +347,9 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 	uint32 NumSamples = 0;
 	uint32 MipIndex = 0;
 	uint32 NumLayers = 0;
+
+	FMemory::Memzero(OutRenderingInfo.ColorAttachmentViews);
+	OutRenderingInfo.PartialDepthAttachmentView = nullptr;
 
 	// CustomResolveSubpass can have targets with a different NumSamples
 	// Also with a CustomResolveSubpass last color attachment is a resolve target
@@ -405,6 +414,8 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 					AttachmentInfo.resolveImageView = ResolveView->GetTextureView().View;
 				}
 			}
+
+			OutRenderingInfo.ColorAttachmentViews[Index] = View;
 		}
 	}
 
@@ -419,6 +430,8 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 		const FRHITextureDesc& TextureDesc = Texture->GetDesc();
 		check(IsDepthOrStencilFormat(TextureDesc.Format));
 
+		OutRenderingInfo.PartialDepthAttachmentView = Texture->PartialView;
+
 		VkExtent2D& Extent = RenderingInfo.renderArea.extent;
 		Extent.width = (Extent.width == 0) ? TextureDesc.Extent.X : FMath::Min<int32>(Extent.width, TextureDesc.Extent.X);
 		Extent.height = (Extent.height == 0) ? TextureDesc.Extent.Y : FMath::Min<int32>(Extent.height, TextureDesc.Extent.Y);
@@ -430,7 +443,10 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 		{
 			ZeroVulkanStruct(DepthAttachmentInfo, VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO);
 			RenderingInfo.pDepthAttachment = &DepthAttachmentInfo;
-			Texture->GetDepthStencilClearValue(DepthAttachmentInfo.clearValue.depthStencil.depth, DepthAttachmentInfo.clearValue.depthStencil.stencil);
+			if (Texture->HasClearValue())
+			{
+				Texture->GetDepthStencilClearValue(DepthAttachmentInfo.clearValue.depthStencil.depth, DepthAttachmentInfo.clearValue.depthStencil.stencil);
+			}
 
 			// We can't have the final layout be UNDEFINED, but it's possible that we get here from a transient texture
 			// where the stencil was never used yet.  We can set the layout to whatever we want, the next transition will
@@ -452,7 +468,7 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 				DepthAttachmentInfo.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
 			}
 
-			DepthView = FVulkanFramebuffer::GetDepthStencilTargetViewDesc(Texture, NumColorRenderTargets, MipIndex, NumLayers);
+			DepthView = FVulkanFramebuffer::GetDepthStencilTargetViewDesc(Texture, NumColorRenderTargets, MipIndex, InRenderPassInfo.MultiViewCount, NumLayers);
 			DepthAttachmentInfo.imageView = DepthView->GetTextureView().View;
 		}
 
@@ -461,7 +477,10 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 		{
 			ZeroVulkanStruct(StencilAttachmentInfo, VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO);
 			RenderingInfo.pStencilAttachment = &StencilAttachmentInfo;
-			Texture->GetDepthStencilClearValue(StencilAttachmentInfo.clearValue.depthStencil.depth, StencilAttachmentInfo.clearValue.depthStencil.stencil);
+			if (Texture->HasClearValue())
+			{
+				Texture->GetDepthStencilClearValue(StencilAttachmentInfo.clearValue.depthStencil.depth, StencilAttachmentInfo.clearValue.depthStencil.stencil);
+			}
 
 			if (CurrentStencilLayout != VK_IMAGE_LAYOUT_UNDEFINED)
 			{
@@ -481,7 +500,7 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 
 			if (!DepthView)
 			{
-				DepthView = FVulkanFramebuffer::GetDepthStencilTargetViewDesc(Texture, NumColorRenderTargets, MipIndex, NumLayers);
+				DepthView = FVulkanFramebuffer::GetDepthStencilTargetViewDesc(Texture, NumColorRenderTargets, MipIndex, InRenderPassInfo.MultiViewCount, NumLayers);
 			}
 			StencilAttachmentInfo.imageView = DepthView->GetTextureView().View;
 		}
@@ -587,9 +606,10 @@ void FVulkanCommandListContext::RHIEndParallelRenderPass()
 	if (!CurrentParallelRenderPassInfo->SecondaryPayloads.IsEmpty())
 	{
 		// Merge all the payloads into a single one
-		FVulkanPayload* MergedPayload = CurrentParallelRenderPassInfo->SecondaryPayloads.Pop();
-		for (FVulkanPayload* OtherPayload : CurrentParallelRenderPassInfo->SecondaryPayloads)
+		FVulkanPayload* MergedPayload = CurrentParallelRenderPassInfo->SecondaryPayloads[0];
+		for (int32 Index = 1; Index < CurrentParallelRenderPassInfo->SecondaryPayloads.Num(); ++Index)
 		{
+			FVulkanPayload* OtherPayload = CurrentParallelRenderPassInfo->SecondaryPayloads[Index];
 			MergedPayload->Merge(*OtherPayload);
 			delete OtherPayload;
 		}
@@ -597,46 +617,26 @@ void FVulkanCommandListContext::RHIEndParallelRenderPass()
 
 		if (Device.GetOptionalExtensions().HasKHRDynamicRendering)
 		{
-			// Sort the command buffer so that we have correct placement for the first and last based on suspend/resume flags
-			MergedPayload->CommandBuffers.Sort([](const FVulkanCommandBuffer& A, const FVulkanCommandBuffer& B)
+			// Make sure the first command buffer is the one that only suspends (should rarely happen)
+			if (VKHasAllFlags(MergedPayload->CommandBuffers[0]->LastDynamicRenderingFlags, VK_RENDERING_RESUMING_BIT))
+			{
+				for (int32 Index = 1; Index < MergedPayload->CommandBuffers.Num(); ++Index)
 				{
-					// Make sure our first command buffer has no RESUME
-					if (!VKHasAllFlags(A.LastDynamicRenderingFlags, VK_RENDERING_RESUMING_BIT))
+					if (!VKHasAllFlags(MergedPayload->CommandBuffers[Index]->LastDynamicRenderingFlags, VK_RENDERING_RESUMING_BIT))
 					{
-						return true;
+						MergedPayload->CommandBuffers.Swap(0, Index);
+						break;
 					}
-					else if (!VKHasAllFlags(B.LastDynamicRenderingFlags, VK_RENDERING_RESUMING_BIT))
-					{
-						return false;
-					}
-
-					// Make sure our last command buffer has no SUSPEND
-					if (!VKHasAllFlags(A.LastDynamicRenderingFlags, VK_RENDERING_SUSPENDING_BIT))
-					{
-						return false;
-					}
-					else if (!VKHasAllFlags(B.LastDynamicRenderingFlags, VK_RENDERING_SUSPENDING_BIT))
-					{
-						return true;
-					}
-
-					// the others don't matter, sort by handle
-					return A.GetHandle() < B.GetHandle();
-				});
+				}
+			}
 
 			// If the parallel pass has a single payload, it's possible we leave things in a suspended state
 			const bool bNeedsResume = VKHasAllFlags(MergedPayload->CommandBuffers.Last()->LastDynamicRenderingFlags, VK_RENDERING_SUSPENDING_BIT);
+			CurrentParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo.flags = VK_RENDERING_RESUMING_BIT;
+			VkRenderingInfo* NeedsResumeInfo = bNeedsResume ? &CurrentParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo : nullptr;
 
 			// Insert all the parallel payloads
-			AppendParallelRenderPayload(MergedPayload);
-
-			// Close the last suspended render pass
-			if (bNeedsResume)
-			{
-				CurrentParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo.flags = VK_RENDERING_RESUMING_BIT;
-				GetCommandBuffer().BeginDynamicRendering(CurrentParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo);
-				GetCommandBuffer().EndDynamicRendering();
-			}
+			AppendParallelRenderPayload(MergedPayload, NeedsResumeInfo);
 		}
 		else
 		{
@@ -717,31 +717,51 @@ bool FVulkanCommandListContext::AcquirePoolSetAndDescriptorsIfNeeded(const FVulk
 	return false;
 }
 
-void FVulkanCommandListContext::ApplyShaderBindingLayout(VkShaderStageFlags ShaderStageFlags)
+void FVulkanCommandListContext::ApplyShaderBindingLayout()
 {
 	if (ShaderBindingLayout && ShaderBindingLayout->GetNumUniformBufferEntries())
 	{
 		checkf(Device.GetBindlessDescriptorManager()->IsSupported(), TEXT("Static uniform buffer require bindless."));
 
-		uint32 UBBindlessIndices[FRHIShaderBindingLayout::MaxUniformBufferEntries];
+		TArray<uint32> UBBindlessIndices;
+		UBBindlessIndices.SetNum(ShaderBindingLayout->GetNumUniformBufferEntries());
 		for (uint32 Index = 0; Index < ShaderBindingLayout->GetNumUniformBufferEntries(); ++Index)
 		{
-			checkf(GlobalUniformBuffers[Index], TEXT("Missing static uniform buffer for shader binding layout (%s)."),
+			checkf(StaticUniformBuffers[Index], TEXT("Missing static uniform buffer for shader binding layout (%s)."),
 				*ShaderBindingLayout->GetUniformBufferEntry(Index).LayoutName);
 
-			FVulkanUniformBuffer* StaticUniformBuffer = ResourceCast(GlobalUniformBuffers[Index]);
+			FVulkanUniformBuffer* StaticUniformBuffer = ResourceCast(StaticUniformBuffers[Index]);
 			const FRHIDescriptorHandle BindlessHandle = StaticUniformBuffer->GetBindlessHandle();
 			check(BindlessHandle.IsValid());
 
 			UBBindlessIndices[Index] = BindlessHandle.GetIndex();
 		}
 
-		VulkanRHI::vkCmdPushConstants( GetCommandBuffer().GetHandle(), Device.GetBindlessDescriptorManager()->GetPipelineLayout(),
-			ShaderStageFlags, 0 /*offset*/, sizeof(uint32) * ShaderBindingLayout->GetNumUniformBufferEntries(), UBBindlessIndices);
+		GetCommandBuffer().SetStaticUniformBufferPushConstants(UBBindlessIndices);
 	}
 }
 
-
+// Inserts a Vulkan-specific end frame marker, which can be used by tools like RenderDoc to
+// identify when a frame is done when there is no native Present (e.g. with a standalone XR
+// device rendering to an offscreen buffer
+void FVulkanCommandListContext::InsertEndFrameDebugLabel()
+{
+#if VULKAN_ENABLE_DRAW_MARKERS
+	if (auto CmdDbgInsertLabel = Device.GetCmdInsertDebugLabel())
+	{
+		FTCHARToUTF8 Converter(TEXT("vr-marker,frame_end,type,application"));
+		VkDebugUtilsLabelEXT Label;
+		ZeroVulkanStruct(Label, VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT);
+		Label.pLabelName = Converter.Get();
+		const FLinearColor LColor = FLinearColor::Blue;
+		Label.color[0] = LColor.R;
+		Label.color[1] = LColor.G;
+		Label.color[2] = LColor.B;
+		Label.color[3] = LColor.A;
+		CmdDbgInsertLabel(GetCommandBuffer().GetHandle(), &Label);
+	}
+#endif //VULKAN_ENABLE_DRAW_MARKERS
+}
 
 
 TLockFreePointerListUnordered<FVulkanUploadContext, PLATFORM_CACHE_LINE_SIZE> FVulkanUploadContext::Pool;

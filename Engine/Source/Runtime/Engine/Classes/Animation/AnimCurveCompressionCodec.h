@@ -44,7 +44,7 @@ class UAnimCurveCompressionCodec : public UObject
 	/*
 	 * Called on load and when cooking to validate that the compressed data is good.
 	 * Codecs should perform necessary validation and emit an error when appropriate.
-	 * e.g: UE_LOG(LogAnimationCompression, Error, TEXT("Bad data!"));
+	 * e.g: UE_LOGF(LogAnimationCompression, Error, "Bad data!");
 	 * 
 	 * Returns true when the data is valid, false otherwise.
 	 */
@@ -90,7 +90,4 @@ class UAnimCurveCompressionCodec : public UObject
 	 * behavior should entirely be driven by code and the compressed data.
 	 */
 	virtual float DecompressCurve(const FCompressedAnimSequence& AnimSeq, FName CurveName, float CurrentTime) const PURE_VIRTUAL(UAnimCurveCompressionCodec::DecompressCurve, return 0.0f;);
-	
-	UE_DEPRECATED(5.3, "Please use DecompressCurve that takes an FName.")
-    virtual float DecompressCurve(const FCompressedAnimSequence& AnimSeq, SmartName::UID_Type CurveUID, float CurrentTime) const { return 0.0f; }
 };

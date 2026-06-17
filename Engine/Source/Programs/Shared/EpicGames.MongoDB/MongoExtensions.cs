@@ -26,7 +26,7 @@ namespace EpicGames.MongoDB
 			{
 				query = query.Skip(index.Value);
 			}
-			if(count != null)
+			if (count != null)
 			{
 				query = query.Limit(count.Value);
 			}
@@ -40,7 +40,7 @@ namespace EpicGames.MongoDB
 		/// <returns>New query</returns>
 		public static async Task<List<TResult>> ToListAsync<TDocument, TResult>(this IAsyncCursorSource<TDocument> query) where TDocument : TResult
 		{
-			List<TResult> results = new List<TResult>();
+			List<TResult> results = [];
 			using (IAsyncCursor<TDocument> cursor = await query.ToCursorAsync())
 			{
 				while (await cursor.MoveNextAsync())

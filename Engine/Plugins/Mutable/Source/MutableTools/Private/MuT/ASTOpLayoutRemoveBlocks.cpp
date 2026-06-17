@@ -6,7 +6,7 @@
 #include "Misc/AssertionMacros.h"
 #include "MuR/Mesh.h"
 #include "MuR/MeshBufferSet.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/RefCounted.h"
 #include "MuR/System.h"
@@ -47,11 +47,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpLayoutRemoveBlocks::Hash() const
+	uint32 ASTOpLayoutRemoveBlocks::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Source.child().get());
-		hash_combine(res, ReferenceLayout.child().get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		Result = HashCombineFast(Result, GetTypeHash(ReferenceLayout));
+
+		return Result;
 	}
 
 
@@ -71,21 +74,29 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpLayoutRemoveBlocks::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpLayoutRemoveBlocks::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::LayoutRemoveBlocksArgs Args;
+			FOperation::LayoutRemoveBlocksArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Source) Args.Source = Source->linkedAddress;
-			if (ReferenceLayout) Args.ReferenceLayout = ReferenceLayout->linkedAddress;
+			if (Source) 
+			{
+				Args.Source = Source->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::LA_REMOVEBLOCKS);
-			AppendCode(program.ByteCode, Args);
+			if (ReferenceLayout) 
+			{
+				Args.ReferenceLayout = ReferenceLayout->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 
 	}

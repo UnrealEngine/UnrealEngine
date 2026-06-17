@@ -6,18 +6,17 @@
 #include "CustomizableObjectCompileRunnable.h"
 #include "CustomizableObjectEditorModule.h"
 #include "CustomizableObjectEditorPerformanceAnalyzer.h"
-#include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DetailsViewArgs.h"
 #include "EdGraphUtilities.h"
-#include "Engine/StaticMesh.h"
+#include "EditorModeManager.h"
 #include "FileHelpers.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "GraphEditorActions.h"
-#include "HAL/PlatformApplicationMisc.h"
 #include "IDetailsView.h"
+#include "IMessageLogListing.h"
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
 #include "MuCO/CustomizableObjectInstance.h"
@@ -25,7 +24,6 @@
 #include "MuCO/CustomizableObjectCompilerTypes.h"
 #include "MuCOE/CustomizableObjectCustomSettings.h"
 #include "MuCOE/CustomizableObjectEditorActions.h"
-#include "MuCOE/CustomizableObjectEditorLogger.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
 #include "MuCOE/CustomizableObjectEditorNodeContextCommands.h"
 #include "MuCOE/CustomizableObjectEditorStyle.h"
@@ -33,7 +31,6 @@
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/CustomizableObjectPreviewScene.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeEnumParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeGroupProjectorParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipMorph.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipWithMesh.h"
@@ -44,7 +41,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
-#include "MuCOE/Nodes/CONodeModifierTransformWithBone.h"
+#include "MuCOE/Nodes/CONodeClipMeshWithMesh.h"
 #include "MuCOE/SCustomizableObjectEditorAdvancedPreviewSettings.h"
 #include "MuCOE/SCustomizableObjectEditorTagExplorer.h"
 #include "MuCOE/SCustomizableObjectEditorTextureAnalyzer.h"
@@ -55,17 +52,19 @@
 #include "SMutableGraphViewer.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectPrivate.h"
-#include "UObject/EnumProperty.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/STextComboBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "MuCO/BoneNames.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCO/UnrealMutableImageProvider.h"
 #include "MuCOE/CompileRequest.h"
-#include "MuCOE/CustomizableObjectInstanceFactory.h"
+#include "MessageLogModule.h"
+#include "ActorFactories/ActorFactoryBasicShape.h"
+#include "MuCOE/CompilationOptions.h"
+#include "Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
+#include "Nodes/CONodeTransformInMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectEditor)
 
@@ -89,6 +88,7 @@ const FName FCustomizableObjectEditor::PerformanceAnalyzerTabId(TEXT("Customizab
 const FName FCustomizableObjectEditor::TagExplorerTabId(TEXT("CustomizableObjectEditor_TagExplorer"));
 const FName FCustomizableObjectEditor::ObjectDebuggerTabId(TEXT("CustomizableObjectEditor_ObjectDebugger"));
 const FName FCustomizableObjectEditor::PopulationClassTagManagerTabId(TEXT("CustomizableObjectEditor_PopulationClassTabManager"));
+const FName FCustomizableObjectEditor::StatsTabId(TEXT("CustomizableObjectEditor_StatsTabManager"));
 
 
 void UUpdateClassWrapper::DelegatedCallback(UCustomizableObjectInstance* Instance)
@@ -135,6 +135,10 @@ void FCustomizableObjectEditor::RegisterTabSpawners(const TSharedRef<class FTabM
 	InTabManager->RegisterTabSpawner(TagExplorerTabId, FOnSpawnTab::CreateSP(this, &FCustomizableObjectEditor::SpawnTab_TagExplorer))
 		.SetDisplayName(LOCTEXT("TagExplorerTab", "Tag Explorer"))
 		.SetGroup(WorkspaceMenuCategoryRef);
+	
+	InTabManager->RegisterTabSpawner(StatsTabId, FOnSpawnTab::CreateSP(this, &FCustomizableObjectEditor::SpawnTab_Stats))
+		.SetDisplayName(LOCTEXT("StatsTab", "Mutable Log"))
+		.SetGroup(WorkspaceMenuCategoryRef);
 }
 
 
@@ -147,6 +151,7 @@ void FCustomizableObjectEditor::UnregisterTabSpawners(const TSharedRef<class FTa
 	InTabManager->UnregisterTabSpawner( AdvancedPreviewSettingsTabId );
 	InTabManager->UnregisterTabSpawner( TextureAnalyzerTabId );
 	InTabManager->UnregisterTabSpawner( PerformanceAnalyzerTabId );
+	InTabManager->UnregisterTabSpawner( StatsTabId );
 }	
 
 
@@ -155,9 +160,10 @@ FCustomizableObjectEditor::~FCustomizableObjectEditor()
 {
 	if (PreviewInstance)
 	{
-		if (PreviewInstance->GetPrivate()->bSelectedProfileDirty && PreviewInstance->GetPrivate()->SelectedProfileIndex != INDEX_NONE)
+		// Remove the message log list when closing the editor
+		if (PreviewInstance->GetPrivate()->UpdateLogger)
 		{
-			PreviewInstance->GetPrivate()->SaveParametersToProfile(PreviewInstance->GetPrivate()->SelectedProfileIndex);
+			PreviewInstance->GetPrivate()->UpdateLogger.Reset();
 		}
 	}
 	
@@ -166,6 +172,12 @@ FCustomizableObjectEditor::~FCustomizableObjectEditor()
 	FCoreUObjectDelegates::OnObjectModified.RemoveAll(this);
 
 	CustomizableObject->GetPrivate()->Status.GetOnStateChangedDelegate().RemoveAll(this);
+
+	// Remove the message log list when closing the editor
+	if (CustomizableObject->GetPrivate()->CompilationLogger)
+	{
+		CustomizableObject->GetPrivate()->CompilationLogger.Reset();
+	}
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 	AssetRegistryModule.Get().OnFilesLoaded().RemoveAll(this);
@@ -207,10 +219,23 @@ void FCustomizableObjectEditor::InitCustomizableObjectEditor(const EToolkitMode:
 	ObjectDetailsView = PropPlugin.CreateDetailView( DetailsViewArgs );
 	CustomizableInstanceDetailsView = PropPlugin.CreateDetailView( DetailsViewArgs );
 
+	// Create EditorModeManager before viewport construction so viewport clients
+	// receive the editor's ModeTools instead of creating their own.
+	CreateEditorModeManager();
+
 	// Viewport Panel
 	Viewport = SNew(SCustomizableObjectEditorViewportTabBody).CustomizableObjectEditor(SharedThis(this));
 	Viewport->SetCustomizableObject(CustomizableObject);
 	ViewportClient = Viewport->GetViewportClient();
+
+	if (ViewportClient)
+	{
+		if (FEditorModeTools* const ModeTools = ViewportClient->GetModeTools())
+		{
+			// Opt out of new ITF gizmos and viewport inputs for now
+			ModeTools->SetSupportsViewportITF(false);
+		}
+	}
 
 	// \TODO: Create only when needed?
 	TextureAnalyzer = SNew(SCustomizableObjecEditorTextureAnalyzer).CustomizableObjectEditor(this).CustomizableObjectInstanceEditor(nullptr);
@@ -227,16 +252,32 @@ void FCustomizableObjectEditor::InitCustomizableObjectEditor(const EToolkitMode:
 	CustomizableObjectEditorAdvancedPreviewSettings->LoadProfileEnvironment();
 	AdvancedPreviewSettingsWidget = CustomizableObjectEditorAdvancedPreviewSettings;
 
-	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout( "Standalone_CustomizableObjectEditor_Layout_v1.4" )
+	// Initialize the Log List for the current Customizable Object
+	InitLogList();
+
+	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout( "Standalone_CustomizableObjectEditor_Layout_v1.5" )
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()->SetOrientation(Orient_Horizontal)
 		->Split
 		(
-			FTabManager::NewStack()
+			FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)
 			->SetSizeCoefficient(0.6f)
-			->SetHideTabWell(true)
-			->AddTab(GraphTabId, ETabState::OpenedTab)
+			->Split
+			(
+				FTabManager::NewStack()
+				->SetHideTabWell(true)
+				->SetSizeCoefficient(0.8f)
+				->AddTab(GraphTabId, ETabState::OpenedTab)
+				->SetForegroundTab(GraphTabId)
+			)
+			->Split
+			(
+				FTabManager::NewStack()
+				->SetSizeCoefficient(0.2f)
+				->AddTab(StatsTabId, ETabState::OpenedTab)
+				->SetForegroundTab(StatsTabId)
+			)
 		)
 		->Split
 		(
@@ -297,6 +338,8 @@ void FCustomizableObjectEditor::InitCustomizableObjectEditor(const EToolkitMode:
 	PreviewInstance = CustomizableObject->CreateInstance();	
 	PreviewInstance->UpdatedNativeDelegate.AddSP(SharedThis(this), &FCustomizableObjectEditor::OnUpdatePreviewInstance);
 	PreviewInstance->SetBuildParameterRelevancy(true);
+	// Set the message log listing to get update messages
+	PreviewInstance->GetPrivate()->UpdateLogger = CustomizableObjectPrivate->CompilationLogger;
 
 	CustomizableInstanceDetailsView->SetObject(PreviewInstance, true);
 	
@@ -469,12 +512,6 @@ void FCustomizableObjectEditor::BindCommands()
 		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::ResetCompileOptions),
 		FCanExecuteAction(),
 		FIsActionChecked());
-
-	ToolkitCommands->MapAction(
-		Commands.CompileOptions_UseDiskCompilation,
-		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::CompileOptions_UseDiskCompilation_Toggled),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &FCustomizableObjectEditor::CompileOptions_UseDiskCompilation_IsChecked));
 
 	// Debug and options
 	ToolkitCommands->MapAction(
@@ -864,39 +901,52 @@ void FCustomizableObjectEditor::ShowGizmoClipMesh(UCustomizableObjectNode& Node,
 	int32 LODIndex = 0;
 	int32 SectionIndex = 0;
 	int32 MaterialSlotIndex = 0;
-
-	if (const UEdGraphPin* ConnectedPin = FollowInputPin(MeshPin))
+	
+	// Try to get the CLipMesh from the preview mesh part of the UCONodeClipSkeletalMeshWithSkeletalMesh node. This is the only node with this functionality for now.
+	if (const UCONodeClipSkeletalMeshWithSkeletalMesh* ClipSkeletalMeshWithSkeletalMeshNode = Cast<UCONodeClipSkeletalMeshWithSkeletalMesh>(&Node))
 	{
-		if (const UEdGraphNode* ConnectedNode = ConnectedPin->GetOwningNode())
+		ClipMesh = ClipSkeletalMeshWithSkeletalMeshNode->PreviewMesh;
+		LODIndex = ClipSkeletalMeshWithSkeletalMeshNode->PreviewMeshLOD;
+		SectionIndex = ClipSkeletalMeshWithSkeletalMeshNode->PreviewMeshSection;			// -1 Will show all sections
+		MaterialSlotIndex = ClipSkeletalMeshWithSkeletalMeshNode->PreviewMeshSection;		// -1 Will show all sections
+	}
+	
+	// No ClipMesh could be found. try getting it from the connected node
+	if (!ClipMesh)
+	{
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(MeshPin))
 		{
-			if (const UCustomizableObjectNodeStaticMesh* StaticMeshNode = Cast<UCustomizableObjectNodeStaticMesh>(ConnectedNode))
+			if (const UEdGraphNode* ConnectedNode = ConnectedPin->GetOwningNode())
 			{
-				ClipMesh = UE::Mutable::Private::LoadObject(StaticMeshNode->GetMesh());
-				StaticMeshNode->GetPinSection(*ConnectedPin, LODIndex, SectionIndex);
-				MaterialSlotIndex = SectionIndex;
-			}
-			else if (const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast<UCustomizableObjectNodeSkeletalMesh>(ConnectedNode))
-			{
-				ClipMesh = UE::Mutable::Private::LoadObject(SkeletalMeshNode->GetMesh());
-				SkeletalMeshNode->GetPinSection(*ConnectedPin, LODIndex, SectionIndex);
-				MaterialSlotIndex = SkeletalMeshNode->GetSkeletalMaterialIndexFor(*ConnectedPin);
-			}
-			else if (const UCustomizableObjectNodeTable* TableNode = Cast<UCustomizableObjectNodeTable>(ConnectedNode))
-			{
-				ClipMesh = TableNode->GetColumnDefaultAssetByType<UObject>(ConnectedPin);
-
-				TableNode->GetPinLODAndSection(ConnectedPin, LODIndex, SectionIndex);
-				MaterialSlotIndex = SectionIndex;
-
-				if (TableNode->GetPinMeshType(ConnectedPin) == ETableMeshPinType::SKELETAL_MESH)
+				if (const UCustomizableObjectNodeStaticMesh* StaticMeshNode = Cast<UCustomizableObjectNodeStaticMesh>(ConnectedNode))
 				{
-					MaterialSlotIndex = TableNode->GetDefaultSkeletalMaterialIndexFor(*ConnectedPin);
+					ClipMesh = UE::Mutable::Private::LoadObject(StaticMeshNode->GetMesh());
+					StaticMeshNode->GetPinSection(*ConnectedPin, LODIndex, SectionIndex);
+					MaterialSlotIndex = SectionIndex;
+				}
+				else if (const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast<UCustomizableObjectNodeSkeletalMesh>(ConnectedNode))
+				{
+					ClipMesh = UE::Mutable::Private::LoadObject(SkeletalMeshNode->GetMesh());
+					SkeletalMeshNode->GetPinSection(*ConnectedPin, LODIndex, SectionIndex);
+					MaterialSlotIndex = SkeletalMeshNode->GetSkeletalMaterialIndexFor(*ConnectedPin);
+				}
+				else if (const UCustomizableObjectNodeTable* TableNode = Cast<UCustomizableObjectNodeTable>(ConnectedNode))
+				{
+					ClipMesh = TableNode->GetColumnDefaultAssetByType<UObject>(ConnectedPin);
+
+					TableNode->GetPinLODAndSection(ConnectedPin, LODIndex, SectionIndex);
+					MaterialSlotIndex = SectionIndex;
+
+					if (TableNode->GetPinMeshType(ConnectedPin) == ETableMeshPinType::SKELETAL_MESH)
+					{
+						MaterialSlotIndex = TableNode->GetDefaultSkeletalMaterialIndexFor(*ConnectedPin);
+					}
 				}
 			}
 		}
 	}
-
-	if (ClipMesh && LODIndex >= 0 && MaterialSlotIndex >= 0)
+	
+	if (ClipMesh && LODIndex >= 0)
 	{
 		if (GizmoType != EGizmoType::ClipMesh)
 		{
@@ -907,6 +957,11 @@ void FCustomizableObjectEditor::ShowGizmoClipMesh(UCustomizableObjectNode& Node,
 		SelectSingleNode(Node);
 
 		Viewport->ShowGizmoClipMesh(Node, Transform, *ClipMesh, LODIndex, SectionIndex, MaterialSlotIndex);
+	}
+	else
+	{
+		// If the mesh to set is not valid ensure the viewport shows no mesh.
+		Viewport->HideGizmoClipMesh();
 	}
 }
 
@@ -928,7 +983,9 @@ void FCustomizableObjectEditor::HideGizmoClipMesh()
 		const UObject* Node = *NodeIt;
 		if (Node->IsA<UCustomizableObjectNodeModifierClipWithMesh>() ||
 			Node->IsA<UCustomizableObjectNodeModifierTransformInMesh>() ||
-			Node->IsA<UCONodeModifierTransformWithBone>())
+			Node->IsA<UCONodeTransformInMesh>() ||
+			Node->IsA<UCONodeClipMeshWithMesh>() ||
+			Node->IsA<UCONodeClipSkeletalMeshWithSkeletalMesh>())
 		{
 			GraphEditor->ClearSelectionSet();
 			break;
@@ -1103,32 +1160,6 @@ TSharedRef<SWidget> FCustomizableObjectEditor::GenerateCompileOptionsMenuContent
 			MenuBuilder.AddWidget(CompileTextureCompressionCombo.ToSharedRef(), LOCTEXT("MutableCompileTextureCompressionType", "Texture Compression"));
 		}
 
-		// Image tiling
-		// Unfortunately SNumericDropDown doesn't work with integers at the time of writing.
-		TArray<SNumericDropDown<float>::FNamedValue> TilingOptions;
-		TilingOptions.Add(SNumericDropDown<float>::FNamedValue(0, FText::FromString(TEXT("0")), FText::FromString(TEXT("Disabled"))));
-		TilingOptions.Add(SNumericDropDown<float>::FNamedValue(64, FText::FromString(TEXT("64")), FText::FromString(TEXT("64"))));
-		TilingOptions.Add(SNumericDropDown<float>::FNamedValue(128, FText::FromString(TEXT("128")), FText::FromString(TEXT("128"))));
-		TilingOptions.Add(SNumericDropDown<float>::FNamedValue(256, FText::FromString(TEXT("256")), FText::FromString(TEXT("256"))));
-		TilingOptions.Add(SNumericDropDown<float>::FNamedValue(512, FText::FromString(TEXT("512")), FText::FromString(TEXT("512"))));
-
-		CompileTilingCombo = SNew(SNumericDropDown<float>)
-			.DropDownValues(TilingOptions)
-			.Value_Lambda([this]() 
-				{ 
-					return CustomizableObject ? float(CustomizableObject->GetPrivate()->ImageTiling) : 0.0f;
-				})
-			.OnValueChanged_Lambda([this](float Value) 
-				{ 
-					if (CustomizableObject)
-					{
-						CustomizableObject->GetPrivate()->ImageTiling = int32(Value);
-						CustomizableObject->Modify();
-					}
-				});
-		MenuBuilder.AddWidget(CompileTilingCombo.ToSharedRef(), LOCTEXT("MutableCompileImageTiling", "Image Tiling"));
-
-		MenuBuilder.AddMenuEntry(FCustomizableObjectEditorCommands::Get().CompileOptions_UseDiskCompilation);
 	}
 	MenuBuilder.EndSection();
 
@@ -1161,32 +1192,6 @@ TSharedRef<SWidget> FCustomizableObjectEditor::GenerateCompileOptionsMenuContent
 					}
 				});
 			MenuBuilder.AddWidget(EmbeddedDataLimitCombo.ToSharedRef(), LOCTEXT("MutableCompileEmbeddedLimit", "Embedded Data Limit (Bytes)"));
-
-		// Packaging file size control.
-		TArray<SNumericDropDown<float>::FNamedValue> PackagedOptions;
-		PackagedOptions.Add(SNumericDropDown<float>::FNamedValue(0, FText::FromString(TEXT("0")), FText::FromString(TEXT("Split All"))));
-		PackagedOptions.Add(SNumericDropDown<float>::FNamedValue(16   * 1024, FText::FromString(TEXT("16 KB")), FText::FromString(TEXT("16 KB"))));
-		PackagedOptions.Add(SNumericDropDown<float>::FNamedValue(64   * 1024, FText::FromString(TEXT("64 KB")), FText::FromString(TEXT("64 KB"))));
-		PackagedOptions.Add(SNumericDropDown<float>::FNamedValue(1024 * 1024, FText::FromString(TEXT("1 MB")), FText::FromString(TEXT("1 MB"))));
-		PackagedOptions.Add(SNumericDropDown<float>::FNamedValue(64   * 1024 * 1024, FText::FromString(TEXT("64 MB")), FText::FromString(TEXT("64 MB"))));
-		PackagedOptions.Add(SNumericDropDown<float>::FNamedValue(256  * 1024 * 1024, FText::FromString(TEXT("256 MB")), FText::FromString(TEXT("256 MB"))));
-		PackagedOptions.Add(SNumericDropDown<float>::FNamedValue(1024 * 1024 * 1024, FText::FromString(TEXT("1 GB")), FText::FromString(TEXT("1 GB"))));
-
-		PackagedDataLimitCombo = SNew(SNumericDropDown<float>)
-			.DropDownValues(PackagedOptions)
-			.Value_Lambda([this]()
-				{
-					return CustomizableObject ? float(CustomizableObject->GetPrivate()->PackagedDataBytesLimit) : 0.0f;
-				})
-			.OnValueChanged_Lambda([this](float Value)
-				{
-					if (CustomizableObject)
-					{
-						CustomizableObject->GetPrivate()->PackagedDataBytesLimit = uint64(Value);
-						CustomizableObject->Modify();
-					}
-				});
-			MenuBuilder.AddWidget(PackagedDataLimitCombo.ToSharedRef(), LOCTEXT("MutableCompilePackagedLimit", "Packaged Data File Max Limit (Bytes)"));
 	}
 	MenuBuilder.EndSection();
 
@@ -1364,7 +1369,10 @@ void FCustomizableObjectEditor::CompileObject(bool bOnlySelectedParameters, bool
 	{
 		CompileRequest->Options.ParamNamesToSelectedOptions = GetCompileOnlySelectedParameters(*GetPreviewInstance());
 	}
-	
+
+	//Ensure the Stats tab is open and empty
+	GetTabManager()->TryInvokeTab(FCustomizableObjectEditor::StatsTabId);
+
 	ICustomizableObjectEditorModulePrivate::GetChecked().EnqueueCompileRequest(CompileRequest);
 }
 
@@ -1395,7 +1403,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> FCustomizableObjectEditor:
 	TArray<TSoftObjectPtr<const UStreamableRenderAsset>>& RuntimeMeshes,
 	TArray<FMutableSourceMeshData>& CompilerMeshes) const
 {
-	FCompilationOptions CompileOptions = CustomizableObject->GetPrivate()->GetCompileOptions();
+	FCompilationOptions CompileOptions = GetCompilationOptions(*CustomizableObject);
 	CompileOptions.TargetPlatform = GetTargetPlatform(DebugTargetPlatformName);
 	CompileOptions.bForceLargeLODBias = bDebugForceLargeLODBias;
 	
@@ -1468,6 +1476,14 @@ void FCustomizableObjectEditor::GraphViewer() const
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> RootNode = DebuggerCompile(Model, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
 	
+	if (!RootNode)
+	{
+		FNotificationInfo Info(LOCTEXT("GraphViewerError", "Unable to open Graph Viewer: No root node"));
+		FSlateNotificationManager::Get().AddNotification(Info);
+		
+		return;
+	}
+	
 	const TSharedPtr<SDockTab> NewMutableObjectTab = SNew(SDockTab)
 	.Label(LOCTEXT("GraphViewer", "Graph Viewer"))
 	[
@@ -1491,10 +1507,17 @@ void FCustomizableObjectEditor::CodeViewer() const
 	TArray<TSoftObjectPtr<const UStreamableRenderAsset>> RuntimeMeshes;
 	TArray<FMutableSourceMeshData> CompilerMeshes;
 
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> RootNode = DebuggerCompile(Model, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
+	DebuggerCompile(Model, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
 	
-	const TSharedRef<FBoneNames> BoneNames = MakeShared<FBoneNames>(*CustomizableObject->GetPrivate()->GetModelResources());
-	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>(BoneNames);
+	if (!Model)
+	{
+		FNotificationInfo Info(LOCTEXT("CodeViewerError", "Unable to open Code Viewer: No model"));
+		FSlateNotificationManager::Get().AddNotification(Info);
+
+		return;
+	}
+	
+	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>();
 	
 	const TSharedPtr<SDockTab> NewMutableObjectTab = SNew(SDockTab)
 	.Label(LOCTEXT("CodeViewer", "Code Viewer"))
@@ -1529,11 +1552,8 @@ void FCustomizableObjectEditor::ResetCompileOptions()
 	
 	UCustomizableObjectPrivate* DefaultObject = Cast<UCustomizableObjectPrivate>(CustomizableObject->GetPrivate()->StaticClass()->GetDefaultObject());
 	CustomizableObject->GetPrivate()->OptimizationLevel = DefaultObject->OptimizationLevel;
-	CustomizableObject->GetPrivate()->bUseDiskCompilation = DefaultObject->bUseDiskCompilation;
 	CustomizableObject->GetPrivate()->TextureCompression = DefaultObject->TextureCompression;
 	CustomizableObject->GetPrivate()->EmbeddedDataBytesLimit = DefaultObject->EmbeddedDataBytesLimit;
-	CustomizableObject->GetPrivate()->PackagedDataBytesLimit = DefaultObject->PackagedDataBytesLimit;
-	CustomizableObject->GetPrivate()->ImageTiling = DefaultObject->ImageTiling;
 }
 
 void FCustomizableObjectEditor::OnChangeCompileOptimizationLevel(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo)
@@ -1541,20 +1561,6 @@ void FCustomizableObjectEditor::OnChangeCompileOptimizationLevel(TSharedPtr<FStr
 	const FScopedTransaction Transaction(LOCTEXT("ChangedOptimizationLevelTransaction", "Changed Optimization Level"));
 	CustomizableObject->Modify();
 	CustomizableObject->GetPrivate()->OptimizationLevel = CompileOptimizationStrings.Find(NewSelection);
-}
-
-
-void FCustomizableObjectEditor::CompileOptions_UseDiskCompilation_Toggled()
-{
-	const FScopedTransaction Transaction(LOCTEXT("ChangedEnableCompilingUsingTheDiskAsMemory", "Changed Enable compiling using the disk as memory"));
-	CustomizableObject->Modify();
-	CustomizableObject->GetPrivate()->bUseDiskCompilation = !CustomizableObject->GetPrivate()->bUseDiskCompilation;
-}
-
-
-bool FCustomizableObjectEditor::CompileOptions_UseDiskCompilation_IsChecked()
-{
-	return CustomizableObject->GetPrivate()->bUseDiskCompilation;
 }
 
 
@@ -1568,14 +1574,6 @@ void FCustomizableObjectEditor::OnChangeCompileTextureCompressionType(TSharedPtr
 
 void FCustomizableObjectEditor::SaveAsset_Execute()
 {
-	if (PreviewInstance)
-	{
-		if (PreviewInstance->GetPrivate()->IsSelectedParameterProfileDirty())
-		{
-			PreviewInstance->GetPrivate()->SaveParametersToProfile(PreviewInstance->GetPrivate()->SelectedProfileIndex);
-		}
-	}
-
 	UPackage* Package = CustomizableObject->GetOutermost();
 
 	if (Package)
@@ -1596,6 +1594,15 @@ void FCustomizableObjectEditor::OnSelectedGraphNodesChanged(const FGraphPanelSel
 		Objects.Add(*It);
 	}
 
+	// If the previously active node was one with a preview mesh (Clip Skeletal mesh with Skeletal Mesh) then clear its delegate
+	if (PreviouslySelectedNodeWithPreview)
+	{
+		check(PreviewMeshChangedDelegateHandle.IsValid());
+		PreviouslySelectedNodeWithPreview->PreviewMeshChangedDelegate.Remove(PreviewMeshChangedDelegateHandle);
+		
+		PreviouslySelectedNodeWithPreview = nullptr;
+	}
+	
 	// Standard details
 	if (ObjectDetailsView.IsValid())
 	{
@@ -1639,11 +1646,40 @@ void FCustomizableObjectEditor::OnSelectedGraphNodesChanged(const FGraphPanelSel
 				ShowGizmoClipMesh(*NodeModifierClipWithMesh, &NodeModifierClipWithMesh->Transform, *Pin);
 			}
 		}
+		else if (UCONodeClipMeshWithMesh* NodeClipMeshWithMesh = Cast<UCONodeClipMeshWithMesh>(Objects[0]))
+		{
+			if (const UEdGraphPin* CLipMeshPin = NodeClipMeshWithMesh->ClipMeshPin.Get())
+			{
+				ShowGizmoClipMesh(*NodeClipMeshWithMesh, &NodeClipMeshWithMesh->Transform, *CLipMeshPin);
+			}
+		}
+		else if (UCONodeClipSkeletalMeshWithSkeletalMesh* NodeClipSkeletalMeshWithSkeletalMesh = Cast<UCONodeClipSkeletalMeshWithSkeletalMesh>(Objects[0]))
+		{
+			if (const UEdGraphPin* CLipSkeletalMeshPin = NodeClipSkeletalMeshWithSkeletalMesh->ClipSkeletalMeshPin.Get())
+			{
+				ShowGizmoClipMesh(*NodeClipSkeletalMeshWithSkeletalMesh, &NodeClipSkeletalMeshWithSkeletalMesh->Transform, *CLipSkeletalMeshPin);
+				
+				// Handle changes in the preview mesh or the preview mesh settings
+				PreviewMeshChangedDelegateHandle = NodeClipSkeletalMeshWithSkeletalMesh->PreviewMeshChangedDelegate.AddSP(this,
+					&FCustomizableObjectEditor::ShowGizmoClipMesh);
+				
+				// Keep a strong reference to this object so we ensure it is valid at least until we select another node or we close the editor.
+				// If we do not do this it may happen that the node gets removed 
+				PreviouslySelectedNodeWithPreview = TStrongObjectPtr<UCONodeClipSkeletalMeshWithSkeletalMesh>(NodeClipSkeletalMeshWithSkeletalMesh);
+			}
+		}
 		else if (UCustomizableObjectNodeModifierTransformInMesh* NodeModifierTransformInMesh = Cast<UCustomizableObjectNodeModifierTransformInMesh>(Objects[0]))
 		{
-			if (const UEdGraphPin* Pin = NodeModifierTransformInMesh->GetBoundingMeshPin())
+			if (const UEdGraphPin* Pin = NodeModifierTransformInMesh->BoundingMeshPin.Get())
 			{
 				ShowGizmoClipMesh(*NodeModifierTransformInMesh, &NodeModifierTransformInMesh->BoundingMeshTransform, *Pin);
+			}
+		}
+		else if (UCONodeTransformInMesh* NodeTransformInMesh = Cast<UCONodeTransformInMesh>(Objects[0]))
+		{
+			if (const UEdGraphPin* Pin = NodeTransformInMesh->BoundingMeshPin.Get())
+			{
+				ShowGizmoClipMesh(*NodeTransformInMesh, &NodeTransformInMesh->BoundingMeshTransform, *Pin);
 			}
 		}
 		else if (UCustomizableObjectNodeProjectorConstant* NodeProjectorConstant = Cast<UCustomizableObjectNodeProjectorConstant>(Objects[0]))
@@ -1709,125 +1745,17 @@ const UObject* FCustomizableObjectEditor::GetObjectBeingEdited()
 	return (*GetObjectsCurrentlyBeingEdited())[0];
 }
 
-
-void FCustomizableObjectEditor::FindProperty(const FProperty* Property, const void* InContainer, const FString& FindString, const UObject& Context, bool& bFound)
+FEditorModeTools* FCustomizableObjectEditor::GetEditorModeTools()
 {
-	if (!Property || !InContainer)
-	{
-		return;
-	}
-
-	const FString PropertyName = Property->GetDisplayNameText().ToString();
-	if (PropertyName.Contains(FindString))
-	{
-		LogSearchResult(Context, "Property Name", bFound, *PropertyName);
-		bFound = true;
-	}
-	
-	for (int32 Index = 0; Index < Property->ArrayDim; ++Index)
-	{
-		const uint8* ValuePtr = Property->ContainerPtrToValuePtr<uint8>(InContainer, Index);
-
-		if (const FStrProperty* StringProperty = CastField<FStrProperty>(Property))
-		{
-			const FString* StringResult = StringProperty->GetPropertyValuePtr(ValuePtr);
-			if (StringResult->Contains(FindString))
-			{
-				LogSearchResult(Context, "Property Value", bFound, *StringResult);
-				bFound = true;
-			}
-		}
-		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
-		{
-			const UEnum* EnumResult = EnumProperty->GetEnum();
-
-			const FString StringResult = EnumResult->GetDisplayNameTextByIndex(*ValuePtr).ToString();
-			if (StringResult.Contains(FindString))
-			{
-				LogSearchResult(Context, "Property Value", bFound, StringResult);
-				bFound = true;
-			}
-		}
-		else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
-		{
-			const FString ObjectPath = SoftObjectProperty->GetPropertyValuePtr(ValuePtr)->ToString();
-			if (ObjectPath.Contains(FindString))
-			{
-				LogSearchResult(Context, "Property Value", bFound, ObjectPath);
-				bFound = true;
-			}
-		}
-		else if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
-		{
-			if (const UObject* ObjectValue = ObjectProperty->GetObjectPropertyValue(ValuePtr))
-			{
-				const FString Name = ObjectValue->GetName();
-			
-				if (ObjectValue->GetName().Contains(FindString))
-				{
-					LogSearchResult(Context, "Property Value", bFound, Name);
-					bFound = true;
-				}				
-			}
-		}
-		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-		{
-			for (TFieldIterator<FProperty> It(StructProperty->Struct); It; ++It)
-			{
-				FindProperty(*It, ValuePtr, FindString, Context, bFound);
-			}
-		}
-		else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
-		{
-			FScriptArrayHelper ArrayHelper(ArrayProperty, ValuePtr);
-			for (int32 ValueIdx = 0; ValueIdx < ArrayHelper.Num(); ++ValueIdx)
-			{
-				FindProperty(ArrayProperty->Inner, ArrayHelper.GetRawPtr(ValueIdx), FindString, Context, bFound);
-			}
-		}
-		else if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
-		{
-			FScriptSetHelper SetHelper(SetProperty, ValuePtr);
-			for (FScriptSetHelper::FIterator SetIt = SetHelper.CreateIterator(); SetIt; ++SetIt)
-			{
-				FindProperty(SetProperty->ElementProp, SetHelper.GetElementPtr(SetIt), FindString, Context, bFound);
-			}
-		}
-		else if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
-		{
-			FScriptMapHelper MapHelper(MapProperty, ValuePtr);
-			for (FScriptMapHelper::FIterator MapIt = MapHelper.CreateIterator(); MapIt; ++MapIt)
-			{
-				const uint8* MapValuePtr = MapHelper.GetPairPtr(MapIt);
-				FindProperty(MapProperty->KeyProp, MapValuePtr, FindString, Context, bFound);
-				FindProperty(MapProperty->ValueProp, MapValuePtr, FindString, Context, bFound);
-			}
-		}
-	}
+	// EditorModeManager may not be created yet during early widget construction
+	// (viewport is built in InitCustomizableObjectEditor before InitAssetEditor calls CreateEditorModeManager)
+	return EditorModeManager.IsValid() ? EditorModeManager.Get() : nullptr;
 }
-
 
 void FCustomizableObjectEditor::OnPostCompile()
 {
 	Viewport->CreatePreviewActor(PreviewInstance);
 	PreviewInstance->UpdateSkeletalMeshAsync(true, true);
-}
-
-
-void FCustomizableObjectEditor::LogSearchResult(const UObject& Context, const FString& Type, bool bIsFirst, const FString& Result) const
-{
-	if (!bIsFirst)
-	{
-		FCustomizableObjectEditorLogger::CreateLog(LOCTEXT("SearchResults", "Search Results:"))
-		.Notification(false)
-		.Log();
-	}
-	
-	FCustomizableObjectEditorLogger::CreateLog(FText::FromString(Type + ": " + Result))
-	.Context(Context)
-	.BaseObject()
-	.Notification(false)
-	.Log();
 }
 
 
@@ -1894,6 +1822,18 @@ TSharedRef<SDockTab> FCustomizableObjectEditor::SpawnTab_TagExplorer(const FSpaw
 }
 
 
+TSharedRef<SDockTab> FCustomizableObjectEditor::SpawnTab_Stats(const FSpawnTabArgs& Args)
+{
+	check(Args.GetTabId() == StatsTabId);
+
+	return SNew(SDockTab)
+	.Label(LOCTEXT("StatsTabLabel", "Stats"))
+	[
+		StatsWidget.ToSharedRef()
+	];
+}
+
+
 UCustomizableObject* FCustomizableObjectEditor::GetAbsoluteCOParent(const UCustomizableObjectNodeObject* const Root)
 {
 	if (Root->ParentObject != nullptr)
@@ -1915,28 +1855,6 @@ UCustomizableObject* FCustomizableObjectEditor::GetAbsoluteCOParent(const UCusto
 	}
 
 	return nullptr;
-}
-
-
-void RemoveRestrictedChars(FString& String)
-{
-	// Remove restricted chars, according to FPaths::ValidatePath, RestrictedChars = "/?:&\\*\"<>|%#@^ ";
-
-	String = String.Replace(TEXT("/"), TEXT(""));
-	String = String.Replace(TEXT("?"), TEXT(""));
-	String = String.Replace(TEXT(":"), TEXT(""));
-	String = String.Replace(TEXT("&"), TEXT(""));
-	String = String.Replace(TEXT("\\"), TEXT(""));
-	String = String.Replace(TEXT("*"), TEXT(""));
-	String = String.Replace(TEXT("\""), TEXT(""));
-	String = String.Replace(TEXT("<"), TEXT(""));
-	String = String.Replace(TEXT(">"), TEXT(""));
-	String = String.Replace(TEXT("|"), TEXT(""));
-	String = String.Replace(TEXT("%"), TEXT(""));
-	String = String.Replace(TEXT("#"), TEXT(""));
-	String = String.Replace(TEXT("@"), TEXT(""));
-	String = String.Replace(TEXT("^"), TEXT(""));
-	String = String.Replace(TEXT(" "), TEXT(""));
 }
 
 
@@ -1965,6 +1883,63 @@ void FCustomizableObjectEditor::OnCustomizableObjectStatusChanged(FCustomizableO
 void FCustomizableObjectEditor::OnChangeDebugPlatform(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo)
 {
 	DebugTargetPlatformName = NewSelection;
+}
+
+
+void FCustomizableObjectEditor::InitLogList()
+{
+	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+	TSharedPtr<FEditorLogger> EditorLogger;
+
+	if (!CustomizableObject)
+	{
+		return;
+	}
+
+	if (!CustomizableObject->GetPrivate()->CompilationLogger)
+	{
+		FMessageLogInitializationOptions LogOptions;
+		LogOptions.bShowPages = false;
+		LogOptions.bShowFilters = false;
+		LogOptions.bAllowClear = false;
+		LogOptions.MaxPageCount = 1;
+
+		EditorLogger = MakeShared<FEditorLogger>();
+		EditorLogger->MessageLogListing = MessageLogModule.CreateLogListing("MutableEditor", LogOptions);
+
+		CustomizableObject->GetPrivate()->CompilationLogger = EditorLogger;
+	}
+	else
+	{
+		EditorLogger = StaticCastSharedPtr<FEditorLogger>(CustomizableObject->GetPrivate()->CompilationLogger);
+	}
+
+	// Set the CO's LogListing as the point to get the messages of the States Tab
+	StatsWidget = MessageLogModule.CreateLogListingWidget(EditorLogger->MessageLogListing.ToSharedRef());
+}
+
+
+// ---- FEditorLogger class ---
+
+bool FEditorLogger::LogMessage(TSharedRef<FTokenizedMessage> Message)
+{
+	if (MessageLogListing)
+	{
+		MessageLogListing->AddMessage(Message);
+		
+		return true;
+	}
+
+	return false;
+}
+
+
+void FEditorLogger::ClearLogMessageList()
+{
+	if (MessageLogListing)
+	{
+		MessageLogListing->ClearMessages();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

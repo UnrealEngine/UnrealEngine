@@ -3,7 +3,7 @@
 #include "MuT/ASTOpMeshApplyShape.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
@@ -50,15 +50,17 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshApplyShape::Hash() const
+	uint32 ASTOpMeshApplyShape::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(Mesh.child().get());
-		hash_combine(Result, Shape.child().get());
-		hash_combine(Result, bool(bRecomputeNormals));
-		hash_combine(Result, bool(bReshapeSkeleton));
-		hash_combine(Result, bool(bReshapePhysicsVolumes));
-		hash_combine(Result, bool(bReshapeVertices));
-		hash_combine(Result, bool(bApplyLaplacian));
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Mesh));
+		Result = HashCombineFast(Result, GetTypeHash(Shape));
+		Result = HashCombineFast(Result, GetTypeHash(bRecomputeNormals));
+		Result = HashCombineFast(Result, GetTypeHash(bReshapeSkeleton));
+		Result = HashCombineFast(Result, GetTypeHash(bReshapePhysicsVolumes));
+		Result = HashCombineFast(Result, GetTypeHash(bReshapeVertices));
+		Result = HashCombineFast(Result, GetTypeHash(bApplyLaplacian));
 
 		return Result;
 	}
@@ -85,12 +87,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpMeshApplyShape::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshApplyShape::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshApplyShapeArgs Args;
+			FOperation::MeshApplyShapeArgs Args;
 			FMemory::Memzero(Args);
 
 			constexpr EMeshBindShapeFlags NoFlags = EMeshBindShapeFlags::None;
@@ -103,13 +105,14 @@ namespace UE::Mutable::Private
 
 			Args.flags = static_cast<uint32>(BindFlags);
 
-			Args.mesh = Mesh ? Mesh->linkedAddress : 0;
-			Args.shape = Shape ? Shape->linkedAddress : 0;
+			Args.mesh = Mesh ? Mesh->LinkedAddress : 0;
+			Args.shape = Shape ? Shape->LinkedAddress : 0;
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_APPLYSHAPE);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 
 	}

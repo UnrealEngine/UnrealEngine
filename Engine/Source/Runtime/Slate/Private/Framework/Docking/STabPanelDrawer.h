@@ -27,6 +27,8 @@ private:
 	TSharedRef<SWidget> MakeContextMenu() const;
 	void OpenTabInNewWindow() const;
 	void InvokeTabOutsidePanelDrawer() const;
+	FMargin GetTabLabelOverlayPadding() const;
+	FOptionalSize GetTabLabelOverlayMaxSize() const;
 
 	FReply OnButtonDismissTabClicked() const;
 	FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
@@ -38,6 +40,10 @@ private:
 	FReply OnButtonOpenTabInNewWindowClicked() const;
 
 	TSharedPtr<SDockTab> DisplayedTab;
+	TWeakPtr<SWidget> TabLabelOverlay;
+	TWeakPtr<SWidget> OpenTabInNewWindowButton;
+	TWeakPtr<SWidget> ButtonSpacer;
+	TWeakPtr<SWidget> DismissButton;
 	FSlateBrush DarkerTabBrush;
 };
 

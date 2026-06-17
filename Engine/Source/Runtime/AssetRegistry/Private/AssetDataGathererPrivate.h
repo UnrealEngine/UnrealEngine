@@ -57,7 +57,7 @@ struct FSetPathProperties
 	bool IsSet() const
 	{
 		return IsOnAllowList.IsSet() | HasScanned.IsSet() | MatchesDenyList.IsSet() | //-V792
-			IgnoreDenyList.IsSet(); //-V792
+			IgnoreDenyList.IsSet();
 	}
 };
 
@@ -365,7 +365,7 @@ private:
  *
  * This class is not ThreadSafe; The FAssetDataDiscovery reads/writes its data only while holding TreeLock.
  */
-class FScanDir : public FRefCountBase
+class FScanDir : public FRefCountedObject
 {
 public:
 	/** Holder for fields on FScanDir that are inherited from parents */
@@ -904,9 +904,9 @@ private:
 		TRefCountPtr<FScanDir> ScanDir;
 		FScanDir::FInherited ParentData;
 		// This type is used in a TArray, and TArray assumes elements can be memmoved. 
-		// TStringBuilder<N> cannot be memmoved, so use FStringBuilderBase without a buffer.
-		FStringBuilderBase DirLocalAbsPath;
-		FStringBuilderBase DirLongPackageName;
+		// TStringBuilder<N> cannot be memmoved, so use TStringBuilder<0> without a buffer.
+		TStringBuilder<0> DirLocalAbsPath;
+		TStringBuilder<0> DirLongPackageName;
 		TArray<FDiscoveredPathData> IteratedSubDirs;
 		TArray<FDiscoveredPathData> IteratedFiles;
 		int32 NumIteratedDirs = 0;
@@ -954,7 +954,7 @@ public:
 	static constexpr int32 MinSecondsToElapseBeforeCacheWrite = 300;
 	static constexpr int32 MinAssetReadsBeforeCacheWrite = 100000;
 	static constexpr int32 CacheShardAssetCount = 250000;
-	static constexpr uint32 CacheSerializationMagic = 0x29FE48B0; // Versioning and integrity checking
+	static constexpr uint32 CacheSerializationMagic = 0xC2832E98; // Versioning and integrity checking
 	static constexpr uint64 CurrentVersion = FAssetRegistryVersion::LatestVersion | (uint64(CacheSerializationMagic) << 32);
 	static inline const FTimespan CachePruneAge = FTimespan(7, 0, 0, 0);
 
@@ -988,6 +988,7 @@ public:
 	static inline int32 GARGatherCacheParallelism = 16;
 
 	void Initialize();
+	bool IsInitialized() const;
 	bool IsAsyncEnabled() const;
 	bool IsGatherCacheReadEnabled() const;
 	bool IsGatherCacheWriteEnabled() const;
@@ -999,14 +1000,16 @@ public:
 	bool IsGatherDependsData() const;
 	bool IsForceDependsGathering() const;
 	EEditorGameScanMode GetEditorGameScanMode() const;
-	FString GetLegacyCacheFilename() const;
-	FString GetLegacyNonMonolithicCacheDirectory() const;
+	FString GetCacheDirectory() const;
 	const FString& GetCacheBaseFilename() const;
+	const FString& GetLegacyCacheBaseFilename() const;
 	const FString& GetAssetRegistryCacheRootFolder() const;
 	TArray<FString> FindShardedCacheFiles() const;
+	TArray<FString> FindLegacyShardedCacheFiles() const;
 
 private:
 	FString CacheBaseFilename;
+	FString LegacyCacheBaseFilename;
 	FString AssetRegistryCacheRootFolder;
 	bool bForceDependsGathering = false;
 	bool bGatherDependsData = false;
@@ -1022,12 +1025,24 @@ private:
 };
 extern FGatherSettings GGatherSettings;
 
+enum class ECacheCleanupContext
+{
+	PreLoad,
+	PostWrite,
+};
+void CleanupOrphanedCacheFiles(const FString& CacheBaseFilename, ECacheCleanupContext Context);
+
 /** Checks if the given path, for a given file type, matches the naming conventions for said type. */
 bool DoesPathContainInvalidCharacters(const EGatherableFileType FileType, FStringView FilePath);
 
 ///////////////////////////////////////////////////////
 // Inline implementations
 ///////////////////////////////////////////////////////
+
+inline bool FGatherSettings::IsInitialized() const
+{
+	return bInitialized;
+}
 
 inline bool FGatherSettings::IsAsyncEnabled() const
 {
@@ -1084,19 +1099,19 @@ inline EEditorGameScanMode FGatherSettings::GetEditorGameScanMode() const
 	return EditorGameScanMode;
 }
 
-inline FString FGatherSettings::GetLegacyCacheFilename() const
+inline FString FGatherSettings::GetCacheDirectory() const
 {
-	return CacheBaseFilename + TEXT(".bin");
-}
-
-inline FString FGatherSettings::GetLegacyNonMonolithicCacheDirectory() const
-{
-	return GetAssetRegistryCacheRootFolder() / TEXT("AssetRegistryCache");
+	return GetAssetRegistryCacheRootFolder() / TEXT("CachedAssetRegistry");
 }
 
 inline const FString& FGatherSettings::GetCacheBaseFilename() const
 {
 	return CacheBaseFilename;
+}
+
+inline const FString& FGatherSettings::GetLegacyCacheBaseFilename() const
+{
+	return LegacyCacheBaseFilename;
 }
 
 inline const FString& FGatherSettings::GetAssetRegistryCacheRootFolder() const

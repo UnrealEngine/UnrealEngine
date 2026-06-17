@@ -59,8 +59,7 @@ private:
 
 	// @note: these can differ from the selection when interacting
 	FGeometryMaskCanvasId PreviewCanvasId;
-	EGeometryMaskColorChannel PreviewCanvasChannel = EGeometryMaskColorChannel::Red;
-	
+
 	AActor* GetActorToParentTo() const;
 
 	void OnActorSpawned(AActor* InActor);

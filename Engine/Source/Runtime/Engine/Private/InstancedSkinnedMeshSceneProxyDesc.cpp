@@ -2,27 +2,29 @@
 
 #include "InstancedSkinnedMeshSceneProxyDesc.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
-#include "SkeletalRenderNanite.h"
-#include "SkeletalRenderGPUSkin.h"
+#include "InstancedSkeletalMeshObject.h"
 #include "InstancedSkinnedMeshSceneProxy.h"
 #include "Rendering/NaniteResourcesHelper.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 
 FSkeletalMeshObject* FInstancedSkinnedMeshSceneProxyDesc::CreateMeshObject(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
 {
 	if (InMeshDesc.ShouldNaniteSkin())
 	{
-		return new FInstancedSkeletalMeshObjectNanite(InMeshDesc, InRenderData, InFeatureLevel);
+		return new FInstancedSkeletalMeshObject(InMeshDesc, InRenderData, InFeatureLevel, FInstancedSkeletalMeshObject::EType::Nanite);
 	}
-#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
-	else if (!InMeshDesc.ShouldCPUSkin())
+	else if (InMeshDesc.bRenderStatic)
 	{
-		return new FInstancedSkeletalMeshObjectGPUSkin(InMeshDesc, InRenderData, InFeatureLevel);
+		return new FInstancedSkeletalMeshObject(InMeshDesc, InRenderData, InFeatureLevel, FInstancedSkeletalMeshObject::EType::Static);
 	}
-#endif
+	else if (!InMeshDesc.ShouldCPUSkin() && IsGPUSkinSceneExtensionEnabled())
+	{
+		return new FInstancedSkeletalMeshObject(InMeshDesc, InRenderData, InFeatureLevel, FInstancedSkeletalMeshObject::EType::GPUSkin);
+	}
 	return nullptr;
 }
 
-FPrimitiveSceneProxy* FInstancedSkinnedMeshSceneProxyDesc::CreateSceneProxy(const FInstancedSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, bool bShouldNaniteSkin, bool bIsEnabled, int32 MinLODIndex)
+FPrimitiveSceneProxy* FInstancedSkinnedMeshSceneProxyDesc::CreateSceneProxy(const FInstancedSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, bool bShouldNaniteSkin, bool bIsEnabled)
 {
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
 	FPrimitiveSceneProxy* Result = nullptr;
@@ -36,38 +38,24 @@ FPrimitiveSceneProxy* FInstancedSkinnedMeshSceneProxyDesc::CreateSceneProxy(cons
 		!bHideSkin &&
 		MeshObject)
 	{
-		// Only create a scene proxy if the bone count being used is supported, or if we don't have a skeleton (this is the case with destructibles)
-		int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(MinLODIndex);
-		int32 MaxSupportedNumBones = MeshObject->IsCPUSkinned() ? MAX_int32 : FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
-		if (MaxBonesPerChunk <= MaxSupportedNumBones)
+		if (bIsEnabled)
 		{
-			if (bIsEnabled)
+			if (bShouldNaniteSkin)
 			{
-				if (bShouldNaniteSkin)
-				{
-					Nanite::FMaterialAudit NaniteMaterials{};
-					const bool bSetMaterialUsageFlags = true;
-					Nanite::FNaniteResourcesHelper::AuditMaterials(&Desc, NaniteMaterials, bSetMaterialUsageFlags);
-
-					const bool bForceNaniteForMasked = false;
-					const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(Desc.GetWorld(), bForceNaniteForMasked);
-					if (NaniteMaterials.IsValid(bIsMaskingAllowed))
-					{
-						Result = ::new FNaniteInstancedSkinnedMeshSceneProxy(NaniteMaterials, Desc, SkelMeshRenderData);
-					}
-				}
-#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
-				else if (MeshObject->IsGPUSkinMesh())
-				{
-					Result = ::new FInstancedSkinnedMeshSceneProxy(Desc, SkelMeshRenderData);
-				}
-#endif
+				Nanite::FMaterialAudit NaniteMaterials{};
+				const bool bSetMaterialUsageFlags = true;
+				Nanite::FNaniteResourcesHelper::AuditMaterials(&Desc, NaniteMaterials, bSetMaterialUsageFlags);
+				Result = ::new FNaniteInstancedSkinnedMeshSceneProxy(NaniteMaterials, Desc, SkelMeshRenderData);
 			}
-
-			if (Result == nullptr)
+			else if (!MeshObject->IsNaniteMesh())
 			{
-				Result = FSkinnedMeshSceneProxyDesc::CreateSceneProxy(Desc, bHideSkin, MinLODIndex);
+				Result = ::new FInstancedSkinnedMeshSceneProxy(Desc, SkelMeshRenderData);
 			}
+		}
+
+		if (Result == nullptr)
+		{
+			Result = FSkinnedMeshSceneProxyDesc::CreateSceneProxy(Desc, bHideSkin);
 		}
 	}
 
@@ -96,4 +84,7 @@ void FInstancedSkinnedMeshSceneProxyDesc::InitializeFromInstancedSkinnedMeshComp
 	bAllowAlwaysVisible = true;
 
 	InstanceDataSceneProxy = InComponent->GetInstanceDataSceneProxy();
+
+	bUseGpuLodSelection = InComponent->bUseGpuLodSelection;
+	bForceAnimateSockets = InComponent->bForceAnimateSockets;
 }

@@ -37,7 +37,7 @@ class FCookProfilerProvider
 {
 public:
 	explicit FCookProfilerProvider(IAnalysisSession& Session);
-	virtual ~FCookProfilerProvider() {}
+	virtual ~FCookProfilerProvider() = default;
 
 	//////////////////////////////////////////////////
 	// Read operations

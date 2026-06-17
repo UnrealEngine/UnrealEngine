@@ -189,7 +189,7 @@ void FGameplayDebuggerCategory_SmartObject::CollectData(APlayerController* Owner
 #if UE_ENABLE_DEBUG_DRAWING
 			const FVector AxisX = SlotTransform.GetUnitAxis(EAxis::X);
 			const FVector AxisY = SlotTransform.GetUnitAxis(EAxis::Y);
-			if (SlotShape == ESmartObjectSlotShape::Circle)
+			if (SlotShape == ESmartObjectSlotShape::Circle) //-V547
 			{
 				AddShape(FGameplayDebuggerShape::MakeCircle(Pos, AxisX, AxisY, SlotSize, DebugColor));
 				AddShape(FGameplayDebuggerShape::MakeCircle(Pos, AxisX, AxisY, 0.75f * SlotSize, /* Thickness */5.f, StateColor));

@@ -10,6 +10,7 @@ class IPlatformCryptoDecryptor;
 class IPlatformCryptoEncryptor;
 enum class EPlatformCryptoResult;
 class IPlatformCryptoContext;
+struct FCryptoKeyPair;
 
 /** Implementation details for SHA256 computation using OpenSSL */
 struct FSHA256HasherOpenSSL final
@@ -52,6 +53,125 @@ private:
 	TPimplPtr<FImplDetails> Inner;
 };
 using FSHA256Hasher = FSHA256HasherOpenSSL;
+
+/** Implementation details for ed25519 signing using OpenSSL */
+class FSignerEd25519OpenSSL final
+{
+public:
+	FSignerEd25519OpenSSL();
+
+	FSignerEd25519OpenSSL(FSignerEd25519OpenSSL&&) = default;
+	FSignerEd25519OpenSSL(const FSignerEd25519OpenSSL&) = delete;
+	FSignerEd25519OpenSSL& operator=(FSignerEd25519OpenSSL&&) = default;
+	FSignerEd25519OpenSSL& operator=(const FSignerEd25519OpenSSL&) = delete;
+
+	~FSignerEd25519OpenSSL();
+
+	/**
+	* Set private key for signing
+	*
+	* @param Key Buffer pointing to the private key data
+	* @return True if initialized succesfully
+	*/
+	bool SetPrivateKey(const TArrayView<const uint8> Key);
+
+	/**
+	* Signing data block
+	*
+	* @param Message Buffer pointing to the data
+	* @param Signature Buffer pointing to the signature
+	* @return True if signed succesfully
+	*/
+	bool Sign(const TArrayView<const uint8> Message, const TArrayView<uint8> Signature);
+	
+	/**
+	* Check if signer are ready
+	*/
+	bool IsReady() const;
+
+	/**
+	 * The final signature length in bytes.
+	*/
+	static constexpr const uint32 OutputSignatureLength = 64;
+
+	/**
+	 * The key length in bytes.
+	*/
+	static constexpr const uint32 KeyBufferLength = 32;
+
+private:
+	friend class FEncryptionContextOpenSSL;
+
+	struct FImplDetails;
+	TPimplPtr<FImplDetails> Inner;
+};
+using FSignerEd25519 = FSignerEd25519OpenSSL;
+
+/** Implementation details for ed25519 verify signature using OpenSSL */
+class FVerifierEd25519OpenSSL final
+{
+public:
+	FVerifierEd25519OpenSSL();
+
+	FVerifierEd25519OpenSSL(FVerifierEd25519OpenSSL&&) = default;
+	FVerifierEd25519OpenSSL(const FVerifierEd25519OpenSSL&) = delete;
+	FVerifierEd25519OpenSSL& operator=(FVerifierEd25519OpenSSL&&) = default;
+	FVerifierEd25519OpenSSL& operator=(const FVerifierEd25519OpenSSL&) = delete;
+
+	~FVerifierEd25519OpenSSL();
+
+	/**
+	* Set public key for verify signature
+	*
+	* @param Key Buffer pointing to the public key data
+	* @return True if inited successfully
+	*/
+	bool SetPublicKey(const TArrayView<const uint8> Key);
+
+	/**
+	* Verify data block
+	*
+	* @param Message Buffer pointing to the data
+	* @param Signature Buffer pointing to the signature
+	* @return True if signature are correct
+	*/
+	bool Verify(const TArrayView<const uint8> Message, const TArrayView<const uint8> Signature);
+
+	/**
+	* Check if verifier are ready
+	*/
+	bool IsReady() const;
+
+	/**
+	* The signature length in bytes.
+	*/
+	static constexpr const uint32 SignatureLength = 64;
+
+	/**
+	 * The key length in bytes.
+	*/
+	static constexpr const uint32 KeyBufferLength = 32;
+
+private:
+	friend class FEncryptionContextOpenSSL;
+
+	struct FImplDetails;
+	TPimplPtr<FImplDetails> Inner;
+};
+using FVerifierEd25519 = FVerifierEd25519OpenSSL;
+
+/** Implementation of crypto key generator using OpenSSL. */
+class FCryptoKeyGeneratorOpenSSL final
+{
+public:
+	/**
+	* Generates Ed25519 key pair.
+	*
+	* @return The structure with public/private key pair when success.
+	*/
+	TOptional<FCryptoKeyPair> GenerateEd25519() const;
+};
+using FCryptoKeyGenerator = FCryptoKeyGeneratorOpenSSL;
 
 /**
  * Interface to certain cryptographic algorithms, using OpenSSL to implement them.

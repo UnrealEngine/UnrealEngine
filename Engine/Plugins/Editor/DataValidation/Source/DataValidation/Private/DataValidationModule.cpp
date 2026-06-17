@@ -15,7 +15,10 @@
 #include "EditorValidatorBase.h"
 #include "EditorValidator_Material.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
+#include "HAL/IConsoleManager.h"
+#include "LoadExternalObjectsForValidation.h"
 #include "Logging/MessageLog.h"
+#include "ProfilingDebugging/ScopedTimers.h"
 #include "UObject/ICookInfo.h"
 
 #include "ContentBrowserMenuContexts.h"
@@ -32,6 +35,15 @@
 
 #define LOCTEXT_NAMESPACE "DataValidationModule"
 
+namespace DataValidationOptions
+{
+	static bool bReportCookValidationStats = true;
+	static FAutoConsoleVariableRef CVarReportCookValidationStats(
+		TEXT("DataValidation.ReportCookValidationStats"),
+		bReportCookValidationStats,
+		TEXT("True to report post-cook statistics for each validator"));
+}
+
 class FDataValidationModule : public IDataValidationModule
 {
 	// Begin IModuleInterface
@@ -47,6 +59,11 @@ class FDataValidationModule : public IDataValidationModule
 private:
 	void OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext);
 
+	void OnCookStarted(UE::Cook::ICookInfo& CookInfo);
+	void OnCookFinished(UE::Cook::ICookInfo& CookInfo);
+#if ENABLE_COOK_STATS
+	void LogCookStats(FCookStatsManager::AddStatFuncRef AddStat);
+#endif
 	EDataValidationResult OnValidateSourcePackageDuringCook(UPackage* Package, FDataValidationContext& ValidationContext);
 
 	// Adds Asset and any assets it depends on to the set DependentAssets
@@ -55,12 +72,26 @@ private:
 	void RegisterMenus();
 	static FText Menu_ValidateDataGetTitle();
 	static void Menu_ValidateData();
+
+	struct FCookValidationStats
+	{
+		TMap<FTopLevelAssetPath, FValidatorStatistics> ValidatorStats;
+		double ExternalObjectLoadTotalDurationSeconds = 0.0;
+		double ExternalObjectUnloadTotalDurationSeconds = 0.0;
+		int32 ExternalObjectTotalCount = 0;
+	};
+	TOptional<FCookValidationStats> CookValidationStats;
 };
 
 IMPLEMENT_MODULE(FDataValidationModule, DataValidation)
 
 void FDataValidationModule::StartupModule()
 {	
+	UE::Cook::FDelegates::CookStarted.AddRaw(this, &FDataValidationModule::OnCookStarted);
+	UE::Cook::FDelegates::CookFinished.AddRaw(this, &FDataValidationModule::OnCookFinished);
+#if ENABLE_COOK_STATS
+	FCookStatsManager::CookStatsCallbacks.AddRaw(this, &FDataValidationModule::LogCookStats);
+#endif
 	UE::Cook::FDelegates::ValidateSourcePackage.BindRaw(this, &FDataValidationModule::OnValidateSourcePackageDuringCook);
 
 	if (!IsRunningCommandlet() && !IsRunningGame() && FSlateApplication::IsInitialized())
@@ -84,6 +115,11 @@ void FDataValidationModule::StartupModule()
 
 void FDataValidationModule::ShutdownModule()
 {
+	UE::Cook::FDelegates::CookStarted.RemoveAll(this);
+	UE::Cook::FDelegates::CookFinished.RemoveAll(this);
+#if ENABLE_COOK_STATS
+	FCookStatsManager::CookStatsCallbacks.RemoveAll(this);
+#endif
 	UE::Cook::FDelegates::ValidateSourcePackage.Unbind();
 
 	if (!IsRunningCommandlet() && !IsRunningGame() && !IsRunningDedicatedServer())
@@ -328,7 +364,7 @@ void FDataValidationModule::ValidateAssets(const TArray<FAssetData>& SelectedAss
 		Settings.bSkipExcludedDirectories = false;
 		Settings.bShowIfNoFailures = true;
 		Settings.ValidationUsecase = InValidationUsecase;
-		Settings.MessageLogPageTitle = FText::Format(LOCTEXT("MessageLogPageTitle.ValidateSelectedAssets", "Asset Validation: {0}"), SelectedAssets.Num() == 1 ? FText::FromName(SelectedAssets[0].AssetName) : LOCTEXT("MultipleAssets", "multiple assets"));
+		Settings.MessageLogPageTitle = UE::DataValidation::MakeTimestampedMessageLogPageTitle(FText::Format(LOCTEXT("MessageLogPageTitle.ValidateSelectedAssets", "Asset Validation: {0}"), SelectedAssets.Num() == 1 ? FText::FromName(SelectedAssets[0].AssetName) : LOCTEXT("MultipleAssets", "multiple assets")));
 
 		if (InValidationUsecase == EDataValidationUsecase::Manual)
 		{
@@ -381,28 +417,95 @@ void FDataValidationModule::OnPackageSaved(const FString& PackageFileName, UPack
 	}
 }
 
+void FDataValidationModule::OnCookStarted(UE::Cook::ICookInfo& CookInfo)
+{
+	using namespace UE::Cook;
+
+	if (DataValidationOptions::bReportCookValidationStats)
+	{
+		CookValidationStats.Emplace();
+	}
+	else
+	{
+		CookValidationStats.Reset();
+	}
+
+	if (EnumHasAnyFlags(CookInfo.GetCookValidationOptions(), ECookValidationOptions::RunAssetValidation))
+	{
+		// Log the enabled validators
+		// This will also preload any BP-based validators before we start the main cook
+		if (UEditorValidatorSubsystem* EditorValidationSubsystem = GEditor->GetEditorSubsystem<UEditorValidatorSubsystem>())
+		{
+			int32 NumEnabledValidators = 0;
+
+			UE_LOGF(LogContentValidation, Display, "Enabled validators:");
+			EditorValidationSubsystem->ForEachEnabledValidator([&NumEnabledValidators](UEditorValidatorBase* Validator)
+			{
+				++NumEnabledValidators;
+				UE_LOGF(LogContentValidation, Display, "\t%ls", *Validator->GetClass()->GetClassPathName().ToString());
+				return true;
+			});
+
+			if (CookValidationStats)
+			{
+				CookValidationStats->ValidatorStats.Reserve(NumEnabledValidators);
+			}
+		}
+	}
+}
+
+void FDataValidationModule::OnCookFinished(UE::Cook::ICookInfo& CookInfo)
+{
+	using namespace UE::Cook;
+
+	if (CookValidationStats && EnumHasAnyFlags(CookInfo.GetCookValidationOptions(), ECookValidationOptions::RunAssetValidation))
+	{
+		// Report the validators, slowest to fastest
+		CookValidationStats->ValidatorStats.ValueSort(
+			[](const FValidatorStatistics& One, const FValidatorStatistics& Two)
+			{
+				return One.TotalDurationSeconds > Two.TotalDurationSeconds;
+			});
+
+		UE_LOGF(LogContentValidation, Display, "Validation stats: (%d external objects took %f seconds to load and %f seconds to unload)", CookValidationStats->ExternalObjectTotalCount, CookValidationStats->ExternalObjectLoadTotalDurationSeconds, CookValidationStats->ExternalObjectUnloadTotalDurationSeconds);
+		for (const TTuple<FTopLevelAssetPath, FValidatorStatistics>& ValidatorStatsPair : CookValidationStats->ValidatorStats)
+		{
+			UE_LOGF(LogContentValidation, Display, "\t%ls validated %d assets in %f seconds", *ValidatorStatsPair.Key.ToString(), ValidatorStatsPair.Value.AssetsValidated, ValidatorStatsPair.Value.TotalDurationSeconds);
+		}
+	}
+}
+
+#if ENABLE_COOK_STATS
+void FDataValidationModule::LogCookStats(FCookStatsManager::AddStatFuncRef AddStat)
+{
+	if (CookValidationStats)
+	{
+		UE::DataValidation::ValidationStatsToAnalyticEventData(CookValidationStats->ValidatorStats, AddStat);
+
+		if (CookValidationStats->ExternalObjectTotalCount > 0)
+		{
+			AddStat(
+				TEXT("Validation_ExternalObjectLoad"),
+				FCookStatsManager::CreateKeyValueArray(TEXT("TotalDurationSecs"), CookValidationStats->ExternalObjectLoadTotalDurationSeconds, TEXT("AssetsValidated"), CookValidationStats->ExternalObjectTotalCount)
+				);
+
+			AddStat(
+				TEXT("Validation_ExternalObjectUnload"),
+				FCookStatsManager::CreateKeyValueArray(TEXT("TotalDurationSecs"), CookValidationStats->ExternalObjectUnloadTotalDurationSeconds, TEXT("AssetsValidated"), CookValidationStats->ExternalObjectTotalCount)
+				);
+		}
+	}
+}
+#endif
+
 EDataValidationResult FDataValidationModule::OnValidateSourcePackageDuringCook(UPackage* Package, FDataValidationContext& ValidationContext)
 {
 	EDataValidationResult FinalValidationResult = EDataValidationResult::NotValidated;
 
 	if (UEditorValidatorSubsystem* EditorValidationSubsystem = GEditor->GetEditorSubsystem<UEditorValidatorSubsystem>())
 	{
-		// Log the enabled set of validators, but only once
-		{
-			static const bool LogValidatorsListOnce = [EditorValidationSubsystem]()
-			{
-				UE_LOG(LogContentValidation, Display, TEXT("Enabled validators:"));
-				EditorValidationSubsystem->ForEachEnabledValidator([](UEditorValidatorBase* Validator)
-				{
-					UE_LOG(LogContentValidation, Display, TEXT("\t%s"), *Validator->GetClass()->GetClassPathName().ToString());
-					return true;
-				});
-				return true;
-			}();
-		}
-
 		TArray<FAssetData> AssetList;
-		IAssetRegistry::GetChecked().GetAssetsByPackageName(Package->GetFName(), AssetList);
+		IAssetRegistry::GetChecked().GetAssetsByPackageName(Package->GetFName(), AssetList, /*bIncludeOnlyOnDiskAssets*/true);
 
 		{
 			FValidateAssetsSettings Settings;
@@ -431,8 +534,27 @@ EDataValidationResult FDataValidationModule::OnValidateSourcePackageDuringCook(U
 						->AddToken(FAssetDataToken::Create(AssetData))
 						->AddToken(FTextToken::Create(LOCTEXT("Data.ValidatingAsset", "Validating asset")));
 
+					TOptional<UE::DataValidation::FScopedLoadExternalObjects> ExternalObjectsLoader;
+					if (!ValidationContext.GetAssociatedExternalObjects().IsEmpty())
+					{
+						if (CookValidationStats)
+						{
+							double LoadDuration = 0.0;
+							{
+								FScopedDurationTimer ValidationTimer(LoadDuration);
+								ExternalObjectsLoader.Emplace(Asset, ValidationContext, true);
+							}
+							CookValidationStats->ExternalObjectLoadTotalDurationSeconds += LoadDuration;
+							CookValidationStats->ExternalObjectTotalCount += ValidationContext.GetAssociatedExternalObjects().Num();
+						}
+						else
+						{
+							ExternalObjectsLoader.Emplace(Asset, ValidationContext, true);
+						}
+					}
+
 					UE::DataValidation::FScopedLogMessageGatherer LogGatherer;
-					EDataValidationResult ValidationResult = EditorValidationSubsystem->IsObjectValidWithContext(Asset, ValidationContext);
+					EDataValidationResult ValidationResult = EditorValidationSubsystem->ValidateObjectInternal(AssetData, Asset, ValidationContext, CookValidationStats ? &CookValidationStats->ValidatorStats : nullptr);
 
 					TArray<FString> LogWarnings;
 					TArray<FString> LogErrors;
@@ -460,6 +582,23 @@ EDataValidationResult FDataValidationModule::OnValidateSourcePackageDuringCook(U
 
 					UE::DataValidation::AddAssetValidationMessages(AssetData, DataValidationLog, ValidationContext);
 					DataValidationLog.Flush();
+
+					if (ExternalObjectsLoader)
+					{
+						if (CookValidationStats)
+						{
+							double UnloadDuration = 0.0;
+							{
+								FScopedDurationTimer ValidationTimer(UnloadDuration);
+								ExternalObjectsLoader.Reset();
+							}
+							CookValidationStats->ExternalObjectUnloadTotalDurationSeconds += UnloadDuration;
+						}
+						else
+						{
+							ExternalObjectsLoader.Reset();
+						}
+					}
 				}
 			}
 

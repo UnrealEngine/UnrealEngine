@@ -2,6 +2,7 @@
 
 #include "SEditorDiagnosticsTab.h"
 
+#include "CrashDiagnosticsModule.h"
 #include "SEditorPerformanceDialogs.h"
 #include "StallLogSubsystem.h"
 
@@ -31,6 +32,7 @@ void FEditorDiagnosticsCommands::RegisterCommands()
 {	
 	UI_COMMAND(SetShowActivityMonitor, "Activity", "Displays the activity monitor", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(SetShowStalls, "Stalls", "Displays the stalls log", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(SetShowCrashes, "Crashes", "Displays the crashes log", EUserInterfaceActionType::ToggleButton, FInputChord());
 }
 
 void SEditorDiagnosticsTab::Construct(const FArguments& InArgs)
@@ -98,13 +100,21 @@ TSharedRef<SWidget> SEditorDiagnosticsTab::CreateToolBar()
 	}
 
 	TWeakPtr<FUICommandInfo> ShowStallsCommand = FEditorDiagnosticsCommands::Get().SetShowStalls;
-
 	ToolBarCommandList->MapAction(FEditorDiagnosticsCommands::Get().SetShowStalls,
 		FExecuteAction::CreateRaw(this, &SEditorDiagnosticsTab::SetShowStalls),
 		FCanExecuteAction(),
 		FGetActionCheckState::CreateLambda([this, ShowStallsCommand] ()
 			{
 				return SelectedCommand == ShowStallsCommand ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;		
+			}));
+
+	TWeakPtr<FUICommandInfo> ShowCrashesCommand = FEditorDiagnosticsCommands::Get().SetShowCrashes;
+	ToolBarCommandList->MapAction(FEditorDiagnosticsCommands::Get().SetShowCrashes,
+		FExecuteAction::CreateRaw(this, &SEditorDiagnosticsTab::SetShowCrashes),
+		FCanExecuteAction(),
+		FGetActionCheckState::CreateLambda([this, ShowCrashesCommand] ()
+			{
+				return SelectedCommand == ShowCrashesCommand ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			}));
 
 	constexpr bool bForceSmallIcons = true; 
@@ -124,6 +134,7 @@ TSharedRef<SWidget> SEditorDiagnosticsTab::CreateToolBar()
 	}
 
 	ToolBarBuilder.AddToolBarButton(FEditorDiagnosticsCommands::Get().SetShowStalls);
+	ToolBarBuilder.AddToolBarButton(FEditorDiagnosticsCommands::Get().SetShowCrashes);
 
 	return ToolBarBuilder.MakeWidget();
 }
@@ -138,6 +149,13 @@ TSharedRef<SWidget> SEditorDiagnosticsTab::CreateStallLogPanel()
 	UStallLogSubsystem* StallLogSubsystem = GEditor->GetEditorSubsystem<UStallLogSubsystem>();
 
 	return StallLogSubsystem->CreateStallLogPanel();
+}
+
+TSharedRef<SWidget> SEditorDiagnosticsTab::CreateCrashesLogPanel()
+{
+	using namespace UE::Editor::CrashDiagnostics;
+	FCrashDiagnosticsModule& CrashDiagnostics = FCrashDiagnosticsModule::GetChecked();
+	return CrashDiagnostics.CreateCrashLogPanel();
 }
 
 void SEditorDiagnosticsTab::SetShowActivityMonitor()
@@ -155,6 +173,15 @@ void SEditorDiagnosticsTab::SetShowStalls()
 	{
 		BorderWidget->SetContent(CreateStallLogPanel());
 		SelectedCommand = FEditorDiagnosticsCommands::Get().SetShowStalls;
+	}
+}
+
+void SEditorDiagnosticsTab::SetShowCrashes()
+{
+	if (TSharedPtr<SBorder> BorderWidget = ContentBorder.Pin())
+	{
+		BorderWidget->SetContent(CreateCrashesLogPanel());
+		SelectedCommand = FEditorDiagnosticsCommands::Get().SetShowCrashes;
 	}
 }
 

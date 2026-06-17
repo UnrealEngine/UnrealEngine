@@ -29,7 +29,7 @@ UObject* UInterchangeSkeletalMeshActorFactory::ProcessActor(AActor& SpawnedActor
 	if (USkeletalMeshComponent* SkeletalMeshComponent = SkeletalMeshActor->GetSkeletalMeshComponent())
 	{
 		USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset();
-		if (SkeletalMesh && Params.ImportAssets.Contains(SkeletalMesh))
+		if (SkeletalMesh)
 		{
 #if WITH_EDITOR
 			//If we are importing the skeletal mesh, we need to use a async build scope to unregister the component to avoid a deadlock
@@ -110,7 +110,7 @@ void UInterchangeSkeletalMeshActorFactory::SetupObject_GameThread(const FSetupOb
 
 					if (const UInterchangeMeshActorFactoryNode* MeshActorFactoryNode = Cast<UInterchangeMeshActorFactoryNode>(Arguments.FactoryNode))
 					{
-						UE::Interchange::ActorHelper::ApplySlotMaterialDependencies(*Arguments.NodeContainer, *MeshActorFactoryNode, *SkeletalMeshComponent);
+						UE::Interchange::ActorHelper::ApplySlotMaterialDependencies(*Arguments.NodeContainer, *MeshActorFactoryNode, *SkeletalMeshComponent, Cast<UInterchangeMeshActorFactoryNode>(PreviousFactoryNode));
 
 						FString AnimationAssetUidToPlay;
 						if (MeshActorFactoryNode->GetCustomAnimationAssetUidToPlay(AnimationAssetUidToPlay))

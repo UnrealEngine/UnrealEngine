@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ASTOpImageParameterConvert.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/Image.h"
@@ -10,7 +11,7 @@
 #include "MuR/OpImageProject.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
 #include "MuR/Serialisation.h"
 #include "MuT/AST.h"
@@ -38,6 +39,7 @@
 #include "MuT/ASTOpImagePlainColor.h"
 #include "MuT/ASTOpImageDisplace.h"
 #include "MuT/ASTOpImageInvert.h"
+#include "MuT/ASTOpImageMultiCompose.h"
 #include "MuT/ASTOpMaterialBreak.h"
 #include "MuT/ASTOpMaterialBreakImageParameter.h"
 #include "MuT/ASTOpMeshExtractLayoutBlocks.h"
@@ -52,27 +54,29 @@
 #include "MuT/ErrorLog.h"
 #include "MuT/Node.h"
 #include "MuT/NodeBool.h"
-#include "MuT/NodeColour.h"
-#include "MuT/NodeColourFromScalars.h"
-#include "MuT/NodeColourConstant.h"
+#include "MuT/NodeColor.h"
+#include "MuT/NodeColorFromScalars.h"
+#include "MuT/NodeColorConstant.h"
 #include "MuT/NodeImage.h"
 #include "MuT/NodeImageBinarise.h"
-#include "MuT/NodeImageColourMap.h"
+#include "MuT/NodeImageColorMap.h"
 #include "MuT/NodeImageConditional.h"
 #include "MuT/NodeImageConstant.h"
+#include "MuT/NodeImageExternal.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeImageFromMaterialParameter.h"
 #include "MuT/NodeImageInterpolate.h"
 #include "MuT/NodeImageInvert.h"
 #include "MuT/NodeImageLayer.h"
-#include "MuT/NodeImageLayerColour.h"
+#include "MuT/NodeImageLayerColor.h"
 #include "MuT/NodeImageLuminance.h"
 #include "MuT/NodeImageMaterialBreak.h"
 #include "MuT/NodeImageMipmap.h"
 #include "MuT/NodeImageMultiLayer.h"
 #include "MuT/NodeImageNormalComposite.h"
-#include "MuT/NodeImageParameter.h"
-#include "MuT/NodeImagePlainColour.h"
+#include "MuT/NodeImageObjectParameter.h"
+#include "MuT/NodeImageConvert.h"
+#include "MuT/NodeImagePlainColor.h"
 #include "MuT/NodeImageProject.h"
 #include "MuT/NodeImageResize.h"
 #include "MuT/NodeImageSaturate.h"
@@ -120,19 +124,19 @@ namespace UE::Mutable::Private
 		case Node::EType::ImageSaturate: GenerateImage_Saturate(Options, Result, static_cast<const NodeImageSaturate*>(Node)); break;
 		case Node::EType::ImageTable: GenerateImage_Table(Options, Result, static_cast<const NodeImageTable*>(Node)); break;
 		case Node::EType::ImageSwizzle: GenerateImage_Swizzle(Options, Result, static_cast<const NodeImageSwizzle*>(Node)); break;
-		case Node::EType::ImageColorMap: GenerateImage_ColourMap(Options, Result, static_cast<const NodeImageColourMap*>(Node)); break;
+		case Node::EType::ImageColorMap: GenerateImage_ColorMap(Options, Result, static_cast<const NodeImageColorMap*>(Node)); break;
 		case Node::EType::ImageBinarise: GenerateImage_Binarise(Options, Result, static_cast<const NodeImageBinarise*>(Node)); break;
 		case Node::EType::ImageLuminance: GenerateImage_Luminance(Options, Result, static_cast<const NodeImageLuminance*>(Node)); break;
 		case Node::EType::ImageLayer: GenerateImage_Layer(Options, Result, static_cast<const NodeImageLayer*>(Node)); break;
-		case Node::EType::ImageLayerColour: GenerateImage_LayerColour(Options, Result, static_cast<const NodeImageLayerColour*>(Node)); break;
+		case Node::EType::ImageLayerColor: GenerateImage_LayerColor(Options, Result, static_cast<const NodeImageLayerColor*>(Node)); break;
 		case Node::EType::ImageResize: GenerateImage_Resize(Options, Result, static_cast<const NodeImageResize*>(Node)); break;
-		case Node::EType::ImagePlainColour: GenerateImage_PlainColour(Options, Result, static_cast<const NodeImagePlainColour*>(Node)); break;
+		case Node::EType::ImagePlainColor: GenerateImage_PlainColor(Options, Result, static_cast<const NodeImagePlainColor*>(Node)); break;
 		case Node::EType::ImageProject: GenerateImage_Project(Options, Result, static_cast<const NodeImageProject*>(Node)); break;
 		case Node::EType::ImageMipmap: GenerateImage_Mipmap(Options, Result, static_cast<const NodeImageMipmap*>(Node)); break;
 		case Node::EType::ImageSwitch: GenerateImage_Switch(Options, Result, static_cast<const NodeImageSwitch*>(Node)); break;
 		case Node::EType::ImageConditional: GenerateImage_Conditional(Options, Result, static_cast<const NodeImageConditional*>(Node)); break;
 		case Node::EType::ImageFormat: GenerateImage_Format(Options, Result, static_cast<const NodeImageFormat*>(Node)); break;
-		case Node::EType::ImageParameter: GenerateImage_Parameter(Options, Result, static_cast<const NodeImageParameter*>(Node)); break;
+		case Node::EType::ImageObjectParameter: GenerateImage_Parameter(Options, Result, static_cast<const NodeImageObjectParameter*>(Node)); break;
 		case Node::EType::ImageMultiLayer: GenerateImage_MultiLayer(Options, Result, static_cast<const NodeImageMultiLayer*>(Node)); break;
 		case Node::EType::ImageInvert: GenerateImage_Invert(Options, Result, static_cast<const NodeImageInvert*>(Node)); break;
 		case Node::EType::ImageVariation: GenerateImage_Variation(Options, Result, static_cast<const NodeImageVariation*>(Node)); break;
@@ -140,6 +144,8 @@ namespace UE::Mutable::Private
 		case Node::EType::ImageTransform: GenerateImage_Transform(Options, Result, static_cast<const NodeImageTransform*>(Node)); break;
 		case Node::EType::ImageMaterialBreak: GenerateImage_MaterialBreak(Options, Result, static_cast<const NodeImageMaterialBreak*>(Node)); break;
 		case Node::EType::ImageFromMaterialParameter: GenerateImage_FromMaterialParameter(Options, Result, static_cast<const NodeImageFromMaterialParameter*>(Node)); break;
+		case Node::EType::ImageExternal: GenerateImage_External(Options, Result, static_cast<const NodeImageExternal*>(Node)); break;
+		case Node::EType::ImageConvert: GenerateImage_ParameterConvert(Options, Result, static_cast<const NodeImageConvert*>(Node)); break;
 		default: check(false);
 		}
 
@@ -217,12 +223,11 @@ namespace UE::Mutable::Private
     {
 		const NodeImageConstant& node = *InNode;
 		
+		// Image not suitable for multicompose operations
+		Result.bCanMulticompose = false;
+
         // TODO: check duplicates
-        TSharedPtr<const FImage> pImage;
-		if (node.Proxy)
-		{
-			pImage = node.Proxy->Get();
-		}
+        TManagedPtr<const FImage> pImage = InNode->Image;
 
         if (!pImage)
         {
@@ -238,7 +243,7 @@ namespace UE::Mutable::Private
 		{
 			Ptr<ASTOpReferenceResource> ReferenceOp = new ASTOpReferenceResource();
 			ReferenceOp->Type = EOpType::IM_REFERENCE;
-			ReferenceOp->ID = pImage->GetReferencedTexture();
+			ReferenceOp->ID = pImage->PassthroughObject.GetId();
 			ReferenceOp->bForceLoad = pImage->IsForceLoad();
 			ReferenceOp->SourceDataDescriptor = InNode->SourceDataDescriptor;
 
@@ -248,14 +253,14 @@ namespace UE::Mutable::Private
 			// channel if not used.
 			// TODO: review this, probably the reference descriptor generation needs to check for alpha channels 
 			// as well.
-			ReferenceOp->ImageDesc = FImageDesc(pImage->GetSize(), EImageFormat::None, pImage->GetLODCount());
+			ReferenceOp->ImageDesc = FImageDesc(pImage->GetSize(), EImageFormat::None, EImageFormat::None, pImage->GetLODCount());
 			Result.op = ReferenceOp;
 		}
 		else
 		{
 			Ptr<ASTOpConstantResource> op = new ASTOpConstantResource();
 			op->Type = EOpType::IM_CONSTANT;
-			op->SetValue(pImage, CompilerOptions->OptimisationOptions.DiskCacheContext);
+			op->SetValue(pImage);
 			op->SourceDataDescriptor = InNode->SourceDataDescriptor;
 			Result.op = op;
 		}
@@ -264,7 +269,7 @@ namespace UE::Mutable::Private
     }
 
 
-	void CodeGenerator::GenerateImage_Parameter(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageParameter* Node )
+	void CodeGenerator::GenerateImage_Parameter(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageObjectParameter* Node )
     {
         Ptr<ASTOpParameter> op;
 
@@ -280,7 +285,7 @@ namespace UE::Mutable::Private
 				op->Parameter.Name = Node->Name;
 				bool bParseOk = FGuid::Parse(Node->UID, op->Parameter.UID);
 				check(bParseOk);
-				op->Parameter.Type = EParameterType::Image;
+				op->Parameter.Type = EParameterType::Texture;
 				op->Parameter.DefaultValue.Set<FParamTextureType>(nullptr);
 
 				FirstPass.ParameterNodes.GenericParametersCache.Add(Node, op);
@@ -297,7 +302,7 @@ namespace UE::Mutable::Private
 			for (int32 a = 0; a < Node->Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, Node->Ranges[a]);
+				GenerateRange(rangeResult, Options.GenericOptions, Node->Ranges[a]);
 				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 		}
@@ -310,6 +315,9 @@ namespace UE::Mutable::Private
 	void CodeGenerator::GenerateImage_Layer(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageLayer* Node)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(NodeImageLayer);
+
+		// Image not suitable for multicompose operations
+		Result.bCanMulticompose = false;
 
         Ptr<ASTOpImageLayer> op = new ASTOpImageLayer();
 
@@ -381,20 +389,23 @@ namespace UE::Mutable::Private
     }
 
 
-	void CodeGenerator::GenerateImage_LayerColour(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageLayerColour* Node)
+	void CodeGenerator::GenerateImage_LayerColor(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageLayerColor* Node)
 	{		
-		MUTABLE_CPUPROFILER_SCOPE(NodeImageLayerColour);
+		MUTABLE_CPUPROFILER_SCOPE(NodeImageLayerColor);
+
+		bool bCanMulticompose = true;
 
         Ptr<ASTOpImageLayerColor> op = new ASTOpImageLayerColor();
 		op->blendType = Node->Type;
 
         // Base image
         Ptr<ASTOp> base;
-        if (Node->Base )
+        if (Node->Base)
         {
 			FImageGenerationResult BaseResult;
 			GenerateImage(Options, BaseResult, Node->Base);
 			base = BaseResult.op;
+			bCanMulticompose = BaseResult.bCanMulticompose;
         }
         else
         {
@@ -417,39 +428,44 @@ namespace UE::Mutable::Private
 
         // Mask of the effect
         Ptr<ASTOp> mask;
-        if (Node->Mask )
+        if (Node->Mask)
         {
 			FImageGenerationResult MaskResult;
 			GenerateImage(Options, MaskResult, Node->Mask);
 			mask = MaskResult.op;
+			bCanMulticompose = bCanMulticompose && MaskResult.bCanMulticompose;
 			
 			mask = GenerateImageFormat( mask, EImageFormat::L_UByte );
             mask = GenerateImageSize( mask, TargetSize);
         }
         op->mask = mask;
 
-        // Colour to apply
-        Ptr<ASTOp> colour = 0;
-        if (Node->Colour )
+        // Color to apply
+        Ptr<ASTOp> color = 0;
+        if (Node->Color )
         {
 			FColorGenerationResult ColorResult;
-            GenerateColor(ColorResult, Options, Node->Colour);
-			colour = ColorResult.op;
+            GenerateColor(ColorResult, Options.GenericOptions, Node->Color);
+			color = ColorResult.op;
         }
         else
         {
             // This argument is required
-            colour = GenerateMissingColourCode(TEXT("Layer colour"), Node->GetMessageContext() );
+            color = GenerateMissingColorCode(TEXT("Layer color"), Node->GetMessageContext() );
         }
-        op->color = colour;
+        op->color = color;
 
         Result.op = op;
+		Result.bCanMulticompose = bCanMulticompose;
     }
 
 
 	void CodeGenerator::GenerateImage_MultiLayer(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageMultiLayer* Node)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(NodeImageMultiLayer);
+
+		// Image not suitable for multicompose operations
+		Result.bCanMulticompose = false;
 
         Ptr<ASTOpImageMultiLayer> op = new ASTOpImageMultiLayer();
 
@@ -517,7 +533,7 @@ namespace UE::Mutable::Private
         if (Node->Range )
         {
             FRangeGenerationResult rangeResult;
-            GenerateRange( rangeResult, Options, Node->Range );
+            GenerateRange( rangeResult, Options.GenericOptions, Node->Range );
 
             op->range.rangeSize = rangeResult.sizeOp;
             op->range.rangeName = rangeResult.rangeName;
@@ -531,6 +547,9 @@ namespace UE::Mutable::Private
 	void CodeGenerator::GenerateImage_NormalComposite(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageNormalComposite* Node)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(NodeImageNormalComposite);
+
+		// Image not suitable for multicompose operations
+		Result.bCanMulticompose = false;
 
         Ptr<ASTOpImageNormalComposite> op = new ASTOpImageNormalComposite();
 
@@ -567,7 +586,7 @@ namespace UE::Mutable::Private
         op->Base = base;
 
         Ptr<ASTOp> normal;
-        if (Node->Normal )
+        if (Node->Normal)
         {
 			FImageGenerationResult BaseResult;
 			GenerateImage(Options, BaseResult, Node->Normal);
@@ -593,13 +612,16 @@ namespace UE::Mutable::Private
     {
         MUTABLE_CPUPROFILER_SCOPE(NodeImageTransform);
 
+		// Image not suitable for multicompose operations
+		Result.bCanMulticompose = false;
+
         Ptr<ASTOpImageTransform> Op = new ASTOpImageTransform();
 
 		Ptr<ASTOp> OffsetX;
 		if (Node->OffsetX)
 		{
 			FScalarGenerationResult ScalarResult;
-			GenerateScalar(ScalarResult, Options, Node->OffsetX);
+			GenerateScalar(ScalarResult, Options.GenericOptions, Node->OffsetX);
 			OffsetX = ScalarResult.op;
 		}
 
@@ -607,7 +629,7 @@ namespace UE::Mutable::Private
 		if (Node->OffsetY)
 		{
 			FScalarGenerationResult ScalarResult;
-			GenerateScalar(ScalarResult, Options, Node->OffsetY);
+			GenerateScalar(ScalarResult, Options.GenericOptions, Node->OffsetY);
 			OffsetY = ScalarResult.op;
 		}
 	
@@ -615,7 +637,7 @@ namespace UE::Mutable::Private
 		if (Node->ScaleX)
 		{
 			FScalarGenerationResult ScalarResult;
-			GenerateScalar(ScalarResult, Options, Node->ScaleX);
+			GenerateScalar(ScalarResult, Options.GenericOptions, Node->ScaleX);
 			ScaleX = ScalarResult.op;
 		}
 	
@@ -623,7 +645,7 @@ namespace UE::Mutable::Private
 		if (Node->ScaleY)
 		{
 			FScalarGenerationResult ScalarResult;
-			GenerateScalar(ScalarResult, Options, Node->ScaleY);
+			GenerateScalar(ScalarResult, Options.GenericOptions, Node->ScaleY);
 			ScaleY = ScalarResult.op;
 		}
 
@@ -631,7 +653,7 @@ namespace UE::Mutable::Private
 		if (Node->Rotation)
 		{
 			FScalarGenerationResult ScalarResult;
-			GenerateScalar(ScalarResult, Options, Node->Rotation);
+			GenerateScalar(ScalarResult, Options.GenericOptions, Node->Rotation);
 			Rotation = ScalarResult.op;
 		}
 
@@ -722,13 +744,16 @@ namespace UE::Mutable::Private
 	{
 		MUTABLE_CPUPROFILER_SCOPE(NodeImageInterpolate);
 
+		// Image not suitable for multicompose operations
+		Result.bCanMulticompose = false;
+
         Ptr<ASTOpImageInterpolate> op = new ASTOpImageInterpolate();
 
         // Factor
         if ( NodeScalar* Factor = Node->Factor.get() )
         {
 			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, Options, Factor);
+			GenerateScalar(ParamResult, Options.GenericOptions, Factor);
 			op->Factor = ParamResult.op;
         }
         else
@@ -783,6 +808,8 @@ namespace UE::Mutable::Private
 
 	void CodeGenerator::GenerateImage_Swizzle(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageSwizzle* Node)
 	{
+		bool bCanMulticompose = true;
+
 		if (Node->NewFormat == EImageFormat::None)
 		{
 			Result.op = GenerateMissingImageCode(TEXT("Make Texture channel."), EImageFormat::L_UByte, Node->GetMessageContext(), Options);
@@ -849,8 +876,7 @@ namespace UE::Mutable::Private
 				FImageGenerationResult BaseResult;
 				GenerateImage(Options, BaseResult, Node->Sources[SourceIndex]);
                 Ptr<ASTOp> Source = BaseResult.op;
-
-				Source = GenerateImageUncompressed(Source);
+				bCanMulticompose = bCanMulticompose && BaseResult.bCanMulticompose;
 
 				if (!Source)
 				{
@@ -858,6 +884,21 @@ namespace UE::Mutable::Private
 					Source = GenerateMissingImageCode(TEXT("Swizzle channel"), EImageFormat::L_UByte, Node->GetMessageContext(), Options);
 				}
 
+				const FImageDesc SourceImageDesc = Source->GetImageDesc();
+
+				const bool bUseFormatWithAlpha = Node->SourceChannels[SourceIndex] == 3 && SourceImageDesc.FormatIfAlpha != EImageFormat::None;
+				const EImageFormat SourceFormat = bUseFormatWithAlpha  ? SourceImageDesc.FormatIfAlpha : SourceImageDesc.m_format;
+				const EImageFormat TargetFormat = GetUncompressedFormat(SourceFormat);
+
+				if (TargetFormat != SourceFormat)
+				{
+					// Generate uncompressed format
+					Ptr<ASTOpImagePixelFormat> FormatOp = new ASTOpImagePixelFormat();
+					FormatOp->Source = Source;
+					FormatOp->Format = TargetFormat;
+					Source = FormatOp;
+				}
+				
                 Ptr<ASTOp> SizedSource;
 				if (FirstValid && FirstValidDesc.m_size[0])
 				{
@@ -894,6 +935,7 @@ namespace UE::Mutable::Private
 		}
 
         Result.op = ResultOp;
+		Result.bCanMulticompose = bCanMulticompose;
 	}
 
 
@@ -901,9 +943,11 @@ namespace UE::Mutable::Private
 	{
 		MUTABLE_CPUPROFILER_SCOPE(NodeImageFormat);
 
-        check(Node->Format != EImageFormat::None);
-
-        Ptr<ASTOpImagePixelFormat> fop = new ASTOpImagePixelFormat();
+		bool bCanMulticompose = true; 
+        
+		check(Node->Format != EImageFormat::None);
+        
+		Ptr<ASTOpImagePixelFormat> fop = new ASTOpImagePixelFormat();
         fop->Format = Node->Format;
         fop->FormatIfAlpha = Node->FormatIfAlpha;
 
@@ -918,23 +962,28 @@ namespace UE::Mutable::Private
 			GenerateImage(Options, BaseResult, Node->Source);
 			fop->Source = BaseResult.op;
 			Result.Parameter = BaseResult.Parameter;
+			bCanMulticompose = BaseResult.bCanMulticompose;
 		}
 
         Result.op = fop;
+		Result.bCanMulticompose = bCanMulticompose;
 	}
 
 
 	void CodeGenerator::GenerateImage_Saturate(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageSaturate* Node)
 	{
-		Ptr<ASTOpImageSaturate> op = new ASTOpImageSaturate();
+		bool bCanMulticompose = true; 
 
-        // Source image
+		Ptr<ASTOpImageSaturate> op = new ASTOpImageSaturate();
+        
+		// Source image
         Ptr<ASTOp> Base;
         if (Node->Source )
         {
 			FImageGenerationResult BaseResult;
 			GenerateImage(Options, BaseResult, Node->Source);
 			Base = BaseResult.op;
+			bCanMulticompose = BaseResult.bCanMulticompose;
 		}
         else
         {
@@ -951,7 +1000,7 @@ namespace UE::Mutable::Private
         if ( NodeScalar* Factor = Node->Factor.get() )
         {
 			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, Options, Factor);
+			GenerateScalar(ParamResult, Options.GenericOptions, Factor);
 			op->Factor = ParamResult.op;
 		}
         else
@@ -961,20 +1010,24 @@ namespace UE::Mutable::Private
         }
 
         Result.op = op;
+		Result.bCanMulticompose = bCanMulticompose;
     }
 
 
 	void CodeGenerator::GenerateImage_Luminance(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageLuminance* Node)
 	{
+		bool bCanMulticompose = true; 
+		
 		Ptr<ASTOpImageLuminance> op = new ASTOpImageLuminance();
-
-        // Source image
+        
+		// Source image
         Ptr<ASTOp> base;
         if (Node->Source )
         {
 			FImageGenerationResult BaseResult;
 			GenerateImage(Options, BaseResult, Node->Source);
 			base = BaseResult.op;
+			bCanMulticompose = BaseResult.bCanMulticompose;
         }
         else
         {
@@ -985,11 +1038,15 @@ namespace UE::Mutable::Private
         op->Base = base;
 
         Result.op = op;
+		Result.bCanMulticompose = bCanMulticompose;
     }
 
 
-	void CodeGenerator::GenerateImage_ColourMap(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageColourMap* Node)
+	void CodeGenerator::GenerateImage_ColorMap(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageColorMap* Node)
 	{
+		// Image not suitable for multicompose operations
+		Result.bCanMulticompose = false;
+
 		Ptr<ASTOpImageColorMap> op = new ASTOpImageColorMap();
 
         // Base image
@@ -1003,7 +1060,7 @@ namespace UE::Mutable::Private
         else
         {
             // This argument is required
-            base = GenerateMissingImageCode(TEXT("Colourmap base image"), EImageFormat::RGB_UByte, Node->GetMessageContext(), Options);
+            base = GenerateMissingImageCode(TEXT("Colormap base image"), EImageFormat::RGB_UByte, Node->GetMessageContext(), Options);
         }
         base = GenerateImageSize( base, Options.RectSize);
         op->Base = base;
@@ -1056,6 +1113,8 @@ namespace UE::Mutable::Private
 	{
 		Ptr<ASTOpImageBinarize> op = new ASTOpImageBinarize();
 
+		bool bCanMulticompose = true; 
+
         // A image
         Ptr<ASTOp> BaseOp;
         if (Node->Base )
@@ -1063,6 +1122,7 @@ namespace UE::Mutable::Private
 			FImageGenerationResult BaseResult;
 			GenerateImage(Options, BaseResult, Node->Base);
 			BaseOp = BaseResult.op;
+			bCanMulticompose = BaseResult.bCanMulticompose;
 		}
         else
         {
@@ -1078,7 +1138,7 @@ namespace UE::Mutable::Private
         if ( NodeScalar* ThresholdNode = Node->Threshold.get() )
         {
 			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, Options, ThresholdNode);
+			GenerateScalar(ParamResult, Options.GenericOptions, ThresholdNode);
 			ThresholdOp = ParamResult.op;
         }
         else
@@ -1089,6 +1149,7 @@ namespace UE::Mutable::Private
         op->Threshold = ThresholdOp;
 
         Result.op = op;
+		Result.bCanMulticompose = bCanMulticompose;
     }
 
 
@@ -1099,7 +1160,8 @@ namespace UE::Mutable::Private
         // Source image
         Ptr<ASTOp> base;
 		bool bParameter = false;
-        if (Node->Base )
+		bool bCanMulticompose = true;
+        if (Node->Base)
         {
 			FImageGenerationOptions NewOptions = Options;
 			
@@ -1113,6 +1175,7 @@ namespace UE::Mutable::Private
 			GenerateImage(NewOptions, BaseResult, Node->Base);
         	base = BaseResult.op;
         	bParameter = BaseResult.Parameter;
+			bCanMulticompose = BaseResult.bCanMulticompose;
         }
         else
         {
@@ -1121,7 +1184,7 @@ namespace UE::Mutable::Private
         }
 
         // Size
-        if (Node->bRelative )
+        if (Node->bRelative)
         {
             Ptr<ASTOpImageResizeRel> NewOp = new ASTOpImageResizeRel();
 			NewOp->Factor[0] = Node->SizeX;
@@ -1163,23 +1226,25 @@ namespace UE::Mutable::Private
         		GenerateCrop(Options, Result, *Node);
         	}
         }
+
+		Result.bCanMulticompose = bCanMulticompose;
     }
 
 
-	void CodeGenerator::GenerateImage_PlainColour(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImagePlainColour* Node)
+	void CodeGenerator::GenerateImage_PlainColor(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImagePlainColor* Node)
 	{
-		// Source colour
+		// Source color
         Ptr<ASTOp> base;
-        if (Node->Colour )
+        if (Node->Color )
         {
 			FColorGenerationResult ColorResult;
-            GenerateColor( ColorResult, Options, Node->Colour.get() );
+            GenerateColor( ColorResult, Options.GenericOptions, Node->Color.get() );
 			base = ColorResult.op;
         }
         else
         {
             // This argument is required
-            base = GenerateMissingColourCode(TEXT("Image plain colour base"), Node->GetMessageContext() );
+            base = GenerateMissingColorCode(TEXT("Image plain color base"), Node->GetMessageContext() );
         }
 
 		UE::Math::TIntVector2<int32> FinalImageSize = { 0, 0 };
@@ -1230,6 +1295,8 @@ namespace UE::Mutable::Private
 	{
 		MUTABLE_CPUPROFILER_SCOPE(NodeImageSwitch);
 
+		bool bCanMulticompose = true;
+
         if (Node->Options.Num() == 0)
 		{
 			// No options in the switch!
@@ -1244,7 +1311,7 @@ namespace UE::Mutable::Private
 		if (Node->Parameter )
 		{
 			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, Options, Node->Parameter.get());
+			GenerateScalar(ParamResult, Options.GenericOptions, Node->Parameter.get());
 			op->Variable = ParamResult.op;
 		}
 		else
@@ -1263,6 +1330,7 @@ namespace UE::Mutable::Private
 				FImageGenerationResult BaseResult;
 				GenerateImage(Options, BaseResult, Node->Options[OptionIndex]);
 				branch = BaseResult.op;
+				bCanMulticompose = bCanMulticompose && BaseResult.bCanMulticompose;
 			}
             else
             {
@@ -1276,6 +1344,7 @@ namespace UE::Mutable::Private
         Ptr<ASTOp> switchAt = op;
 
         Result.op = switchAt;
+		Result.bCanMulticompose = bCanMulticompose;
     }
 
 
@@ -1285,10 +1354,10 @@ namespace UE::Mutable::Private
         op->type = EOpType::IM_CONDITIONAL;
 
         // Condition
-        if (Node->Parameter )
+        if (Node->Parameter)
         {
 			FBoolGenerationResult ParamResult;
-			GenerateBool(ParamResult, Options, Node->Parameter.get());
+			GenerateBool(ParamResult, Options.GenericOptions, Node->Parameter.get());
 			op->condition = ParamResult.op;
 		}
         else
@@ -1307,12 +1376,16 @@ namespace UE::Mutable::Private
 		op->no = NoResult.op;
 		
         Result.op = op;
+		Result.bCanMulticompose = NoResult.bCanMulticompose && YesResult.bCanMulticompose;
     }
 
 
 	void CodeGenerator::GenerateImage_Project(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageProject* Node)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(NodeImageProject);
+
+		// Image not suitable for multicompose operations
+		Result.bCanMulticompose = false;
 
         // Mesh project operation
         //------------------------------
@@ -1324,7 +1397,7 @@ namespace UE::Mutable::Private
         FProjectorGenerationResult projectorResult;
         if (Node->Projector )
         {
-            GenerateProjector( projectorResult, Options, Node->Projector );
+            GenerateProjector( projectorResult, Options.GenericOptions, Node->Projector );
             //projectorAt = Generate( Node->Projector.get() );
         }
         else
@@ -1348,25 +1421,19 @@ namespace UE::Mutable::Private
 			// TODO: This will probably Result in a duplicated mesh subgraph, with the original mesh but new layout block ids.
 			// See if it can be optimized and try to reuse the existing layout block ids instead of generating new ones.
 			FMeshGenerationStaticOptions MeshStaticOptions(Options.ComponentId, Options.LODIndex);
-			MeshStaticOptions.State = Options.State;
-			MeshStaticOptions.ActiveTags = Options.ActiveTags;
+			MeshStaticOptions.State = Options.GenericOptions.State;
+			MeshStaticOptions.ActiveTags = Options.GenericOptions.ActiveTags;
 			FMeshGenerationDynamicOptions MeshOptions;
 			MeshOptions.bLayouts = true;			// We need the layout that we will use to render
 			MeshOptions.bNormalizeUVs = true;		// We need normalized UVs for the projection
 
 			FMeshTask MeshTask = GenerateMesh(MeshStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(MeshOptions), Node->Mesh );
 			// This forces a wait to sync here. When images are also generated in tasks, it can be turned into a prerequisite instead.
-			if (WaitCallback.IsSet())
-			{
-				while (!MeshTask.IsCompleted())
-				{
-					WaitCallback();
-				}
-			}
+    		WaitTask(MeshTask);
 			FMeshGenerationResult MeshResult = MeshTask.GetResult();
 
 			// Match the block id of the block we are generating with the id that resulted in the generated mesh			
-			TSharedPtr<const FLayout> Layout = MeshResult.GeneratedLayouts.IsValidIndex(Node->Layout) ? MeshResult.GeneratedLayouts[Node->Layout].Layout : nullptr;
+			TManagedPtr<const FLayout> Layout = MeshResult.GeneratedLayouts.IsValidIndex(Node->Layout) ? MeshResult.GeneratedLayouts[Node->Layout].Layout : nullptr;
 			if (Layout && Layout->Blocks.IsValidIndex(LayoutBlockIndex))
 			{
 				GeneratedLayoutBlockId = Layout->Blocks[LayoutBlockIndex].Id;
@@ -1401,15 +1468,17 @@ namespace UE::Mutable::Private
                 Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
                 cop->Type = EOpType::ME_CONSTANT;
 				cop->SourceDataDescriptor = CurrentMeshToProjectOp->GetSourceDataDescriptor();
-				TSharedPtr<FMesh> FormatMeshResult = MakeShared<FMesh>();
+				TManagedPtr<FMesh> FormatMeshResult = MakeManaged<FMesh>();
 				CreateMeshOptimisedForWrappingProjection(FormatMeshResult.Get(), Node->Layout);
 
-                cop->SetValue(FormatMeshResult, CompilerOptions->OptimisationOptions.DiskCacheContext);
+                cop->SetValue(FormatMeshResult);
 
                 Ptr<ASTOpMeshFormat> FormatOp = new ASTOpMeshFormat();
-				FormatOp->Flags = OP::MeshFormatArgs::Vertex
-                        | OP::MeshFormatArgs::Index
-                        | OP::MeshFormatArgs::ResetBufferIndices;
+				FormatOp->Flags = 
+					FOperation::MeshFormatArgs::Vertex | 
+					FOperation::MeshFormatArgs::Index  | 
+					FOperation::MeshFormatArgs::ResetBufferIndices;
+
 				FormatOp->Format = cop;
 				FormatOp->Source = CurrentMeshToProjectOp;
 				CurrentMeshToProjectOp = FormatOp;
@@ -1417,7 +1486,7 @@ namespace UE::Mutable::Private
             else
             {
                 // Extract the mesh layout block
-                if ( GeneratedLayoutBlockId!= FLayoutBlock::InvalidBlockId)
+                if (GeneratedLayoutBlockId!= FLayoutBlock::InvalidBlockId)
                 {
                     Ptr<ASTOpMeshExtractLayoutBlocks> eop = new ASTOpMeshExtractLayoutBlocks();
                     eop->Source = CurrentMeshToProjectOp;
@@ -1433,15 +1502,15 @@ namespace UE::Mutable::Private
                 cop->Type = EOpType::ME_CONSTANT;
 				cop->SourceDataDescriptor = CurrentMeshToProjectOp->GetSourceDataDescriptor();
 
-				TSharedPtr<FMesh> FormatMeshResult = MakeShared<FMesh>();
+				TManagedPtr<FMesh> FormatMeshResult = MakeManaged<FMesh>();
                 CreateMeshOptimisedForProjection(FormatMeshResult.Get(), Node->Layout);
 
-                cop->SetValue(FormatMeshResult, CompilerOptions->OptimisationOptions.DiskCacheContext);
+                cop->SetValue(FormatMeshResult);
 
                 Ptr<ASTOpMeshFormat> FormatOp = new ASTOpMeshFormat();
-				FormatOp->Flags = OP::MeshFormatArgs::Vertex
-					| OP::MeshFormatArgs::Index
-					| OP::MeshFormatArgs::ResetBufferIndices;
+				FormatOp->Flags = FOperation::MeshFormatArgs::Vertex
+					| FOperation::MeshFormatArgs::Index
+					| FOperation::MeshFormatArgs::ResetBufferIndices;
 				FormatOp->Format = cop;
 				FormatOp->Source = CurrentMeshToProjectOp;
 				CurrentMeshToProjectOp = FormatOp;
@@ -1453,10 +1522,10 @@ namespace UE::Mutable::Private
         else
         {
             // This argument is required
-            TSharedPtr<const FMesh> TempMesh = MakeShared<FMesh>();
+            TManagedPtr<const FMesh> TempMesh = MakeManaged<FMesh>();
             Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
             cop->Type = EOpType::ME_CONSTANT;
-            cop->SetValue(TempMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
+            cop->SetValue(TempMesh);
 			ProjectOp->Mesh = cop;
             ErrorLog->Add( "Projector mesh not set.", ELMT_ERROR, Node->GetMessageContext() );
         }
@@ -1571,13 +1640,13 @@ namespace UE::Mutable::Private
 		ImageRasterOp->SamplingMethod = Node->SamplingMethod;
 		ImageRasterOp->MinFilterMethod = Node->MinFilterMethod;
 
-		// Fading angles are optional, and stored in a colour. If one exists, we generate both.
+		// Fading angles are optional, and stored in a color. If one exists, we generate both.
 		if (Node->AngleFadeStart || Node->AngleFadeEnd)
 		{
 			Ptr<NodeScalarConstant> pDefaultFade = new NodeScalarConstant();
 			pDefaultFade->Value = 180.0f;
 
-			Ptr<NodeColourFromScalars> pPropsNode = new NodeColourFromScalars();
+			Ptr<NodeColorFromScalars> pPropsNode = new NodeColorFromScalars();
 
 			if (Node->AngleFadeStart)
 			{
@@ -1598,7 +1667,7 @@ namespace UE::Mutable::Private
 			}
 
 			FColorGenerationResult ParamResult;
-			GenerateColor(ParamResult, Options, pPropsNode);
+			GenerateColor(ParamResult, Options.GenericOptions, pPropsNode);
 			ImageRasterOp->angleFadeProperties = ParamResult.op;
 		}
 
@@ -1651,6 +1720,8 @@ namespace UE::Mutable::Private
 	{
 		MUTABLE_CPUPROFILER_SCOPE(NodeImageMipmap);
 
+		bool bCanMulticompose = true;
+
         Ptr<ASTOp> res;
 
         Ptr<ASTOpImageMipmap> op = new ASTOpImageMipmap();
@@ -1666,6 +1737,7 @@ namespace UE::Mutable::Private
 			FImageGenerationResult BaseResult;
 			GenerateImage(Options, BaseResult, Node->Source);
 			base = BaseResult.op;
+			bCanMulticompose = BaseResult.bCanMulticompose;
 		}
         else
         {
@@ -1679,9 +1751,7 @@ namespace UE::Mutable::Private
         // optimisation operations. Scan the source image code looking for this info
         int32 blockX = 0;
         int32 blockY = 0;
-        if ( Options.ImageLayoutStrategy
-             !=
-             CompilerOptions::TextureLayoutStrategy::None )
+        if (Options.ImageLayoutStrategy != CompilerOptions::TextureLayoutStrategy::None)
         {
             MUTABLE_CPUPROFILER_SCOPE(GetLayoutBlockSize);
             op->Source->GetLayoutBlockSize( &blockX, &blockY );
@@ -1705,11 +1775,13 @@ namespace UE::Mutable::Private
         res = op;
 
         Result.op = res;
+		Result.bCanMulticompose = bCanMulticompose;
     }
 
 
 	void CodeGenerator::GenerateImage_Invert(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageInvert* Node)
 	{
+		bool bCanMulticompose = true;
 		Ptr<ASTOpImageInvert> op = new ASTOpImageInvert();
 
 		Ptr<ASTOp> a;
@@ -1718,6 +1790,7 @@ namespace UE::Mutable::Private
 			FImageGenerationResult BaseResult;
 			GenerateImage(Options, BaseResult, Node->Base);
 			a = BaseResult.op;
+			bCanMulticompose = BaseResult.bCanMulticompose;
 		}
 		else
 		{
@@ -1729,11 +1802,13 @@ namespace UE::Mutable::Private
 		op->Base = a;
 
 		Result.op = op;
+		Result.bCanMulticompose = bCanMulticompose;
 	}
 
 
 	void CodeGenerator::GenerateImage_Variation(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageVariation* Node)
 	{
+		bool bCanMulticompose = true;
 		Ptr<ASTOp> currentOp;
 
         // Default case
@@ -1771,6 +1846,7 @@ namespace UE::Mutable::Private
 				FImageGenerationResult VariationResult;
 				GenerateImage(Options, VariationResult, Node->Variations[t].Image);
 				variationOp = VariationResult.op;
+				bCanMulticompose = bCanMulticompose && VariationResult.bCanMulticompose;
             }
             else
             {
@@ -1819,6 +1895,7 @@ namespace UE::Mutable::Private
         }
 
         Result.op = currentOp;
+		Result.bCanMulticompose = bCanMulticompose;
     }
 
 	
@@ -1826,16 +1903,12 @@ namespace UE::Mutable::Private
 	{
 		const NodeImageTable& node = *InNode;
 
+		bool bCanMulticompose = true;
 		Result.op = GenerateTableSwitch<NodeImageTable, ETableColumnType::Image, EOpType::IM_SWITCH>(node,
-			[this, InNode, Options](const NodeImageTable& node, int32 colIndex, int32 row, FErrorLog* LocalErrorLog)
+			[this, InNode, Options, &bCanMulticompose](const NodeImageTable& node, int32 colIndex, int32 row, FErrorLog* LocalErrorLog)
 			{
 				const FTableValue& CellData = node.Table->GetPrivate()->Rows[row].Values[colIndex];
-				TSharedPtr<const FImage> pImage = nullptr;
-
-				if (Ptr<TResourceProxy<FImage>> pProxyImage = CellData.ProxyImage)
-				{
-					pImage = pProxyImage->Get();
-				}
+				TManagedPtr<FImage> pImage = CellData.Image;
 
 				Ptr<ASTOp> ImageOp;
 
@@ -1852,7 +1925,7 @@ namespace UE::Mutable::Private
 				else
 				{
 					Ptr<NodeImageConstant> ImageConst = new NodeImageConstant();
-					ImageConst->SetValue(pImage);
+					ImageConst->Image = pImage;
 
 					// TODO: We probably want to get the data tags from the table row.
 					ImageConst->SourceDataDescriptor = InNode->SourceDataDescriptor;
@@ -1865,6 +1938,7 @@ namespace UE::Mutable::Private
 					FImageGenerationResult Result;
 					GenerateImage(Options, Result, ImageConst);
 					ImageOp = Result.op;
+					bCanMulticompose = bCanMulticompose && Result.bCanMulticompose;
 
 					int32 MaxTextureSize = FMath::Max(node.ReferenceImageDesc.m_size[0], node.ReferenceImageDesc.m_size[1]);
 
@@ -1882,6 +1956,7 @@ namespace UE::Mutable::Private
 
 				return ImageOp;
 			});
+		Result.bCanMulticompose = bCanMulticompose;
 	}
 
 
@@ -1889,15 +1964,15 @@ namespace UE::Mutable::Private
 	{
 		Ptr<ASTOpMaterialBreak> MaterialOp = new ASTOpMaterialBreak();
 
-		// Set the parameter name that this break node will generate
-		MaterialOp->ParameterName = Node->ParameterName;
+		// Set the parameter key that this break node will generate
+		MaterialOp->ParameterKey = Node->ParameterKey;
 
 		// Generate Material Source
 		FMaterialGenerationResult MaterialSourceResult;
 		FMaterialGenerationOptions MaterialSourceOptions;
-		// Temporary fix
 		MaterialSourceOptions.ComponentId = InOptions.ComponentId;
 		MaterialSourceOptions.LODIndex = InOptions.LODIndex;
+		MaterialSourceOptions.GenericOptions.State = InOptions.GenericOptions.State;
 		MaterialSourceOptions.ImageLayoutStrategy = InOptions.ImageLayoutStrategy;
 		MaterialSourceOptions.RectSize = InOptions.RectSize;
 		MaterialSourceOptions.LayoutBlockId = InOptions.LayoutBlockId;
@@ -1915,20 +1990,49 @@ namespace UE::Mutable::Private
 	{
 		Ptr<ASTOpImageFromMaterialParameter> ImageOp = new ASTOpImageFromMaterialParameter();
 		ImageOp->MaterialParameter = InOptions.MaterialParameter;
-		ImageOp->ParameterName = InNode->ImageParameterName;
+		ImageOp->ParameterKey = InNode->ImageParameterKey;
 
 		Result.op = ImageOp;
 	}
 
 
-	TSharedPtr<FImage> CodeGenerator::GenerateMissingImage(EImageFormat Format)
+	void CodeGenerator::GenerateImage_External(const FImageGenerationOptions& InOptions, FImageGenerationResult& Result, const NodeImageExternal* InNode)
+	{
+		FExternalGenerationOptions Options;
+		Options.ImageOptions = InOptions;
+
+		FExternalTask ExtensionResult = GenerateExternal(Options, InNode->Node);
+		WaitTask(ExtensionResult);
+
+		Result.op = ExtensionResult.GetResult().Op;
+		Result.Parameter = false;
+		Result.bCanMulticompose = false;
+	}
+
+	
+	void CodeGenerator::GenerateImage_ParameterConvert(const FImageGenerationOptions& InOptions, FImageGenerationResult& Result, const NodeImageConvert* InNode)
+	{
+		Ptr<ASTOpImageParameterConvert> ReferenceConvert = new ASTOpImageParameterConvert();
+
+		FImageGenerationResult PassthroughImageResult;
+		GenerateImage(InOptions, PassthroughImageResult, InNode->ImageParameter);
+
+		ReferenceConvert->ImageParameter = PassthroughImageResult.op;
+		ReferenceConvert->ImageDescriptor = InNode->ImageDescriptor;
+		
+		Result.op = ReferenceConvert;
+		Result.Parameter = PassthroughImageResult.Parameter;
+	}
+
+
+	TManagedPtr<FImage> CodeGenerator::GenerateMissingImage(EImageFormat Format)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMissingImage);
 
 		// Make a checkered debug image
 		const FImageSize Size(16, 16);
 
-		TSharedPtr<FImage> GeneratedImage = MakeShared<FImage>(Size[0], Size[1], 1, Format, EInitializationType::NotInitialized);
+		TManagedPtr<FImage> GeneratedImage = MakeManaged<FImage>(Size[0], Size[1], 1, Format, EInitializationType::NotInitialized);
 
 		switch (Format)
 		{
@@ -2015,10 +2119,10 @@ namespace UE::Mutable::Private
 		ErrorLog->Add( Msg, ELMT_ERROR, ErrorContext);
 
 		// Make a checkered debug image
-		TSharedPtr<FImage> GeneratedImage = GenerateMissingImage( format );
+		TManagedPtr<FImage> GeneratedImage = GenerateMissingImage( format );
 
 		Ptr<NodeImageConstant> pNode = new NodeImageConstant();
-		pNode->SetValue(GeneratedImage);
+		pNode->Image = GeneratedImage;
 
 		FImageGenerationResult Result;
 		GenerateImage(Options, Result, pNode);
@@ -2029,11 +2133,11 @@ namespace UE::Mutable::Private
 
     Ptr<ASTOp> CodeGenerator::GeneratePlainImageCode( const FVector4f& InColor, const FImageGenerationOptions& Options )
     {
-		Ptr<NodeColourConstant> ConstantColor = new NodeColourConstant();
+		Ptr<NodeColorConstant> ConstantColor = new NodeColorConstant();
 		ConstantColor->Value = InColor;
 
-        Ptr<NodeImagePlainColour> PlainNode = new NodeImagePlainColour();
-		PlainNode->Colour = ConstantColor;
+        Ptr<NodeImagePlainColor> PlainNode = new NodeImagePlainColor();
+		PlainNode->Color = ConstantColor;
 
 		FImageGenerationResult TempResult;
 		GenerateImage(Options, TempResult, PlainNode);
@@ -2060,29 +2164,6 @@ namespace UE::Mutable::Private
     }
 
 
-    Ptr<ASTOp> CodeGenerator::GenerateImageUncompressed( Ptr<ASTOp> at )
-    {
-        Ptr<ASTOp> Result = at;
-
-        if (at)
-        {
-            EImageFormat sourceFormat = at->GetImageDesc().m_format;
-            EImageFormat targetFormat = GetUncompressedFormat( sourceFormat );
-
-            if ( targetFormat != sourceFormat )
-            {
-                // Generate the format change code
-                Ptr<ASTOpImagePixelFormat> op = new ASTOpImagePixelFormat();
-                op->Source = at;
-                op->Format = targetFormat;
-                Result = op;
-            }
-        }
-
-        return Result;
-    }
-
-
     Ptr<ASTOp> CodeGenerator::GenerateImageSize( Ptr<ASTOp> at, UE::Math::TIntVector2<int32> size )
     {
         Ptr<ASTOp> Result = at;
@@ -2102,4 +2183,55 @@ namespace UE::Mutable::Private
         return Result;
     }
 
+
+	Ptr<ASTOp> CodeGenerator::GenerateImageMulticompose(
+			Ptr<ASTOp> InBaseImageOp, 
+			Ptr<ASTOp> InLayoutOp, 
+			const FImageGenerationOptions& InBaseImageOptions,
+			const NodeImagePtrConst& NodeImage, 
+			TManagedPtr<const FLayout> SourceLayout, 
+			const CodeGenerator::FLayoutBlockDesc& InLayoutBlockDesc)
+	{
+		Ptr<ASTOp> Result = InBaseImageOp;
+
+		// Single block layout to generate the entire SourceImage
+		TManagedPtr<FLayout> AuxLayout = SourceLayout->Clone();
+		AuxLayout->Blocks.SetNum(1);
+		AuxLayout->Blocks[0].Min = FIntVector2::ZeroValue;
+		AuxLayout->Blocks[0].Size = AuxLayout->Size;
+
+		// Generate the SourceImage
+		FImageGenerationOptions ImageOptions = InBaseImageOptions;
+		ImageOptions.LayoutToApply = AuxLayout;
+		ImageOptions.LayoutBlockId = AuxLayout->Blocks[0].Id;
+		FImageGenerationResult ImageResult;
+		GenerateImage(ImageOptions, ImageResult, NodeImage);
+
+		Ptr<ASTOp> SourceImage = ImageResult.op;
+		if (SourceImage)
+		{
+			// SourceImage Layout
+			Ptr<ASTOpConstantResource> SourceLayoutOp = new ASTOpConstantResource();
+			SourceLayoutOp->Type = EOpType::LA_CONSTANT;
+			SourceLayoutOp->SetValue(SourceLayout);
+
+			// Compose layout operation
+			Ptr<ASTOpImageMultiCompose> MultiComposeOp = new ASTOpImageMultiCompose();
+			MultiComposeOp->Layout = InLayoutOp;
+			MultiComposeOp->Base = InBaseImageOp;
+			MultiComposeOp->SourceLayout = SourceLayoutOp;
+			MultiComposeOp->SourceImage = SourceImage;
+
+			MultiComposeOp->LayoutBlockSizeInPixelsX = InLayoutBlockDesc.BlockPixelsX;
+			MultiComposeOp->LayoutBlockSizeInPixelsY = InLayoutBlockDesc.BlockPixelsY;
+
+			FImageDesc SourceDesc = SourceImage->GetImageDesc(true);
+			MultiComposeOp->SourceSizeX = SourceDesc.m_size.X;
+			MultiComposeOp->SourceSizeY = SourceDesc.m_size.Y;
+			
+			Result = MultiComposeOp;
+		}
+
+		return Result;
+	}
 }

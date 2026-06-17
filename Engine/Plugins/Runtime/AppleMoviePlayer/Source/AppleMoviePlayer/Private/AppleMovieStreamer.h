@@ -8,6 +8,10 @@
 
 #include "Slate/SlateTextures.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #import <AVFoundation/AVFoundation.h>
 
 

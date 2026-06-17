@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Animation/Skeleton.h"
 #include "InterchangePipelineBase.h"
 #include "Math/Color.h"
 #include "Math/Rotator.h"
@@ -12,13 +13,13 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/SoftObjectPtr.h"
 
 #include "InterchangeGenericAssetsPipelineSharedSettings.generated.h"
 
 #define UE_API INTERCHANGEPIPELINES_API
 
 class UInterchangeSkeletonFactoryNode;
-class USkeleton;
 
 /** Enumerates the options for importing all meshes as one type. */
 UENUM(BlueprintType)
@@ -66,23 +67,28 @@ public:
 	 * For skeletal meshes the conversion will happen only if there is no skinned meshes.
 	 * Mixing rigid skeletal mesh with skinned mesh is not good and will result in multiple skeletal meshes.
 	 */
- 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes")
- 	EInterchangeForceMeshType ForceAllMeshAsType = EInterchangeForceMeshType::IFMT_None;
+ 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Conversion"))
+	EInterchangeForceMeshType ForceAllMeshAsType = EInterchangeForceMeshType::IFMT_None;
+
+	/** If enabled, and some static mesh transforms are animated, the pipeline will convert the static mesh into a rigid skeletal mesh. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Conversion", editcondition = "ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_None"))
+	bool bConvertStaticsWithAnimatedTransformToSkeletals = true;
+
+	/** If enabled, all static meshes that have morph targets will be imported as skeletal meshes instead. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Conversion", editcondition = "ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_None"))
+	bool bConvertStaticsWithMorphTargetsToSkeletals = false;
+
+	/** If enabled, all static meshes nested in bone hierarchies will be imported as skeletal meshes instead. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Conversion", editcondition = "ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_None"))
+	bool bConvertStaticsInBoneHierarchyToSkeletals = true;
 
 	/**
 	* If enabled, converted static meshes to skeletal meshes will use a skeleton with a unique bone at the geometry origin.
 	* Otherwise, the bone structure is determined by the model hierarchy.
 	* This setting is only used if Force All Meshes As Type setting is set to "Skeletal Mesh".
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (editcondition = "ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Conversion", editcondition = "ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh"))
 	bool bSingleBoneSkeleton = false;
-
-	/**
-	 * If enabled, and some static mesh transforms are animated, the pipeline will convert the static mesh into a rigid skeletal mesh.
-	 * This setting is only used if the Force All Meshes As Type setting is set to "None".
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (editcondition = "ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_None"))
-	bool bAutoDetectMeshType = true;
 
 	/** If enabled, any existing LODs for meshes are imported. This setting is only used if the Bake Meshes setting is also enabled. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes")
@@ -147,14 +153,21 @@ public:
 	/** If true, degenerate triangles are removed. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (SubCategory = "Build"))
 	bool bRemoveDegenerates = false;
+
+	UE_DEPRECATED(5.8, "Use bConvertStaticsWithAnimatedTransformToSkeletals instead")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "bAutoDetectMeshType is deprecated. Use bConvertStaticsWithAnimatedTransformToSkeletals instead."))
+	bool bAutoDetectMeshType_DEPRECATED = true;
+
 #if WITH_EDITOR
 	virtual bool IsPropertyChangeNeedRefresh(const FPropertyChangedEvent& PropertyChangedEvent) const override
 	{
 		static const TSet<FName> NeedRefreshProperties =
 		{
 			GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, ForceAllMeshAsType),
-			GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, bSingleBoneSkeleton),
-			GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, bAutoDetectMeshType)
+			GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, bConvertStaticsWithAnimatedTransformToSkeletals),
+			GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, bConvertStaticsWithMorphTargetsToSkeletals),
+			GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, bConvertStaticsInBoneHierarchyToSkeletals),
+			GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, bSingleBoneSkeleton)
 		};
 
 		if (NeedRefreshProperties.Contains(PropertyChangedEvent.GetPropertyName()))
@@ -181,16 +194,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Skeletal Meshes and Animations")
 	bool bImportOnlyAnimations = false;
 
-	/** Skeleton to use for imported asset. When importing a skeletal mesh, leaving this as "None" will create a new skeleton. When importing an animation, this must be specified. */
+	/** If enabled, the pipeline will try to find a skeleton asset at the import location if available and set the skeleton property to use that asset. A new skeleton will be created if no skeleton asset is found. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Skeletal Meshes and Animations")
-	TWeakObjectPtr<USkeleton> Skeleton;
+	bool bTryAutoSelectSkeleton = false;
 
-	/** 
-	 * If enabled, meshes nested in bone hierarchies will be imported as meshes instead of being converted to bones. If the meshes are not skinned, they are
-	 * added to the skeletal mesh and removed from the list of static meshes.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Skeletal Meshes and Animations")
-	bool bImportMeshesInBoneHierarchy = true;
+	/** Skeleton to use for imported asset. When importing a skeletal mesh, leaving this as "None" will create a new skeleton. When importing an animation, this must be specified. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Skeletal Meshes and Animations", meta = (EditCondition = "!bTryAutoSelectSkeleton"))
+	TSoftObjectPtr<USkeleton> Skeleton;
 
 	/** If enabled, skinned meshes will be rebind using the joints transform pose at frame 0 instead of being import with the bind pose. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Skeletal Meshes and Animations", meta=(DisplayName="Use T0 As Ref Pose"))
@@ -200,19 +210,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Skeletal Meshes and Animations")
 	bool bAddCurveMetadataToSkeleton = true;
 
-	/** If enabled, all static meshes that have morph targets will be imported as skeletal meshes instead. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes")
-	bool bConvertStaticsWithMorphTargetsToSkeletals = false;
+	UE_DEPRECATED(5.8, "Use UInterchangeGenericCommonMeshesProperties::bConvertStaticsInBoneHierarchyToSkeletals instead")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "bImportMeshesInBoneHierarchy is deprecated. Use UInterchangeGenericCommonMeshesProperties::bConvertStaticsInBoneHierarchyToSkeletals instead."))
+	bool bImportMeshesInBoneHierarchy_DEPRECATED = true;
+
+	UE_DEPRECATED(5.8, "Use UInterchangeGenericCommonMeshesProperties::bConvertStaticsWithMorphTargetsToSkeletals instead")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "bConvertStaticsWithMorphTargetsToSkeletals is deprecated. Use UInterchangeGenericCommonMeshesProperties::bConvertStaticsWithMorphTargetsToSkeletals instead."))
+	bool bConvertStaticsWithMorphTargetsToSkeletals_DEPRECATED = false;
 
 #if WITH_EDITOR
 	virtual bool IsPropertyChangeNeedRefresh(const FPropertyChangedEvent& PropertyChangedEvent) const override
 	{
 		static const TSet<FName> NeedRefreshProperties =
 		{
-			GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties, bConvertStaticsWithMorphTargetsToSkeletals),
-			GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties, bImportMeshesInBoneHierarchy),
 			GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties, Skeleton),
-			GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties, bImportOnlyAnimations)
+			GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties, bImportOnlyAnimations),
+			GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties, bTryAutoSelectSkeleton),
 		};
 
 		if (NeedRefreshProperties.Contains(PropertyChangedEvent.GetPropertyName()))
@@ -222,10 +235,13 @@ public:
 
 		return Super::IsPropertyChangeNeedRefresh(PropertyChangedEvent);
 	}
+
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
 #endif //WITH_EDITOR
 	virtual bool IsSettingsAreValid(TOptional<FText>& OutInvalidReason) const override
 	{
-		if (bImportOnlyAnimations && !Skeleton.IsValid())
+		if (bImportOnlyAnimations && !IsSkeletonValid())
 		{
 			OutInvalidReason = NSLOCTEXT("UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties", "SkeletonMustBeSpecified", "When importing only animations, a valid skeleton must be set.");
 			return false;
@@ -233,8 +249,10 @@ public:
 		return Super::IsSettingsAreValid(OutInvalidReason);
 	}
 
-	/** Create a UInterchangeSkeletonFactorynode */
-	UE_API UInterchangeSkeletonFactoryNode* CreateSkeletonFactoryNode(UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& RootJointUid);
+	/** Create a UInterchangeSkeletonFactoryNode */
+	UE_API UInterchangeSkeletonFactoryNode* CreateSkeletonFactoryNode(UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& RootJointUid, const FString& SourceFileName/*Used for Warning generation*/);
+
+	UE_API bool IsSkeletonValid() const;
 };
 
 #undef UE_API

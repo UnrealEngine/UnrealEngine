@@ -15,16 +15,13 @@ public:
 
 	UMetaHumanDefaultEditorPipelineUEFN();
 
-	//~Begin UMetaHumanDefaultEditorPipelineLegacy interface
-	virtual bool PreBuildCollection(TNotNull<class UMetaHumanCollection*> InCollection, const FString& InCharacterName) override;
-	virtual void UnpackCollectionAssets(
-		TNotNull<UMetaHumanCollection*> InCharacterPalette, 
-		FMetaHumanCollectionBuiltData& InCollectionBuiltData, 
-		const FOnUnpackComplete& InOnComplete) const override;
+	//~Begin UMetaHumanCollectionEditorPipeline interface
+	virtual bool BeginCharacterEditorAssemble(TNotNull<class UMetaHumanCollection*> InCollection, const FString& InCharacterName) override;
+	virtual void EndCharacterEditorAssemble(TNotNull<class UMetaHumanCollection*> InCollection) override;
 
 	virtual UBlueprint* WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const override;
-	virtual bool UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const override;
-	//~End UMetaHumanDefaultEditorPipelineLegacy interface
+	virtual bool UpdateActorBlueprint(const UMetaHumanInstance* InCharacterInstance, UBlueprint* InBlueprint) const override;
+	//~End UMetaHumanCollectionEditorPipeline interface
 
 public:
 
@@ -35,6 +32,14 @@ public:
 	/** Max LOD level to evaluate body correctives to be set in the MetaHuman Component for UEFN */
 	UPROPERTY(EditAnywhere, Category = "Scalability")
 	int32 BodyLODThreshold = INDEX_NONE;
+
+	// Helper functions
+	static void ResizeTexture(TNotNull<UTexture2D*> InTexture);
+	static TArray<UMaterialExpression*> ReconnectPathTracingQualitySwitches(TNotNull<UObject*> InMaterialOrMaterialFunction);
+	static void RemovePathTracingQualitySwitches(TNotNull<UObject*> InMaterialOrMaterialFunction);
+	static void RemoveAssetGuidelines(TNotNull<UObject*> InObject);
+	static void SaveObjectForUEFNProject(TNotNull<UObject*> TargetObject);
+	static void RemoveAllGraphsFromBlueprint(UBlueprint* Blueprint);
 
 protected:
 
@@ -55,7 +60,7 @@ private:
 
 	void OnCommonDependenciesUnpacked(const TMap<UObject*, UObject*>& InDuplicatedDependencies) const;
 
-	mutable TSharedPtr<class IPlugin> UEFNPlugin;
+	TSharedPtr<class IPlugin> UEFNPlugin;
 
-	mutable FString MountingPoint;
+	FString MountingPoint;
 };

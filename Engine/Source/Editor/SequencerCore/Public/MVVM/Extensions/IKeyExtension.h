@@ -45,7 +45,7 @@ public:
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IKeyExtension)
 
 
-	virtual ~IKeyExtension(){}
+	virtual ~IKeyExtension()= default;
 
 	virtual bool UpdateCachedKeys(TSharedPtr<FCachedKeys>& OutCachedKeys) const = 0;
 

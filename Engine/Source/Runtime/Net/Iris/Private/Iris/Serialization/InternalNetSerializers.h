@@ -83,6 +83,36 @@ public:
 	uint32 MaxQuantizedSizeBits = DefaultMaxQuantizedSizeBits;
 };
 
+USTRUCT()
+struct FOptionalPropertyNetSerializerConfig : public FNetSerializerConfig
+{
+	GENERATED_BODY()
+
+	IRISCORE_API FOptionalPropertyNetSerializerConfig();
+	IRISCORE_API ~FOptionalPropertyNetSerializerConfig();
+
+	FOptionalPropertyNetSerializerConfig(const FOptionalPropertyNetSerializerConfig&) = delete;
+	FOptionalPropertyNetSerializerConfig(FOptionalPropertyNetSerializerConfig&&) = delete;
+
+	FOptionalPropertyNetSerializerConfig& operator=(const FOptionalPropertyNetSerializerConfig&) = delete;
+	FOptionalPropertyNetSerializerConfig& operator=(FOptionalPropertyNetSerializerConfig&&) = delete;
+
+	UPROPERTY()
+	TFieldPath<FOptionalProperty> Property;
+
+	TRefCountPtr<const UE::Net::FReplicationStateDescriptor> StateDescriptor;
+};
+
+template<>
+struct TStructOpsTypeTraits<FOptionalPropertyNetSerializerConfig> : public TStructOpsTypeTraitsBase2<FOptionalPropertyNetSerializerConfig>
+{
+	enum
+	{
+		WithCopy = false
+	};
+};
+
+
 // ENetRole. With role swapping at deserialization
 USTRUCT()
 struct FNetRoleNetSerializerConfig : public FNetSerializerConfig
@@ -140,6 +170,7 @@ UE_NET_DECLARE_SERIALIZER_INTERNAL(FLastResortPropertyNetSerializer, IRISCORE_AP
 UE_NET_DECLARE_SERIALIZER_INTERNAL(FArrayPropertyNetSerializer, IRISCORE_API);
 UE_NET_DECLARE_SERIALIZER_INTERNAL(FNetRoleNetSerializer, IRISCORE_API);
 UE_NET_DECLARE_SERIALIZER_INTERNAL(FFieldPathNetSerializer, IRISCORE_API);
+UE_NET_DECLARE_SERIALIZER_INTERNAL(FOptionalPropertyNetSerializer, IRISCORE_API);
 
 IRISCORE_API bool InitBitfieldNetSerializerConfigFromProperty(FBitfieldNetSerializerConfig& OutConfig, const FBoolProperty* Bitfield);
 

@@ -187,7 +187,7 @@ void FStackSamplesProvider::AddStackSample(uint32 SystemThreadId, double Time, u
 	// Ensure monotonic increase of time values.
 	if (!ensure(Time >= Thread.LastSampleTime))
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[StackSampling] Time should increase monotonically (SysThreadId=0x%X, Time=%f < %f)!"), SystemThreadId, Time, Thread.LastSampleTime);
+		UE_LOGF(LogTraceServices, Warning, "[StackSampling] Time should increase monotonically (SysThreadId=0x%X, Time=%f < %f)!", SystemThreadId, Time, Thread.LastSampleTime);
 		Time = Thread.LastSampleTime;
 	}
 
@@ -268,7 +268,7 @@ bool FStackSamplesProvider::UpdateTimerName(FStackSampleFrame& StackFrame, bool 
 	FString TimerName;
 	if (!StackFrame.Symbol)
 	{
-		TimerName = FString::Printf(TEXT("0x%X"), StackFrame.Address);
+		TimerName = FString::Printf(TEXT("0x%llX"), StackFrame.Address);
 	}
 	else
 	{
@@ -277,13 +277,13 @@ bool FStackSamplesProvider::UpdateTimerName(FStackSampleFrame& StackFrame, bool 
 			case TraceServices::ESymbolQueryResult::Pending:
 				if (bFirstTime)
 				{
-					TimerName = FString::Printf(TEXT("0x%X pending..."), StackFrame.Address);
+					TimerName = FString::Printf(TEXT("0x%llX pending..."), StackFrame.Address);
 				}
 				bIsPending = true;
 				break;
 
 			case TraceServices::ESymbolQueryResult::OK:
-				TimerName = FString::Printf(TEXT("%s (%s / 0x%X)"),
+				TimerName = FString::Printf(TEXT("%s (%s / 0x%llX)"),
 					StackFrame.Symbol->Name ? StackFrame.Symbol->Name : TEXT("N/A"),
 					StackFrame.Symbol->Module ? StackFrame.Symbol->Module : TEXT("N/A"),
 					StackFrame.Address);
@@ -294,25 +294,25 @@ bool FStackSamplesProvider::UpdateTimerName(FStackSampleFrame& StackFrame, bool 
 				break;
 
 			case TraceServices::ESymbolQueryResult::NotLoaded:
-				TimerName = FString::Printf(TEXT("%s / 0x%X NotLoaded"),
+				TimerName = FString::Printf(TEXT("%s / 0x%llX NotLoaded"),
 					StackFrame.Symbol->Module ? StackFrame.Symbol->Module : TEXT("N/A"),
 					StackFrame.Address);
 				break;
 
 			case TraceServices::ESymbolQueryResult::Mismatch:
-				TimerName = FString::Printf(TEXT("%s / 0x%X Mismatch"),
+				TimerName = FString::Printf(TEXT("%s / 0x%llX Mismatch"),
 					StackFrame.Symbol->Module ? StackFrame.Symbol->Module : TEXT("N/A"),
 					StackFrame.Address);
 				break;
 
 			case TraceServices::ESymbolQueryResult::NotFound:
-				TimerName = FString::Printf(TEXT("%s / 0x%X NotFound"),
+				TimerName = FString::Printf(TEXT("%s / 0x%llX NotFound"),
 					StackFrame.Symbol->Module ? StackFrame.Symbol->Module : TEXT("N/A"),
 					StackFrame.Address);
 				break;
 
 			default:
-				TimerName = FString::Printf(TEXT("0x%X Invalid !!!"), StackFrame.Address);
+				TimerName = FString::Printf(TEXT("0x%llX Invalid !!!"), StackFrame.Address);
 				break;
 		}
 	}
@@ -363,8 +363,8 @@ double FStackSamplesProvider::OnAnalysisEnd()
 		Thread->LastSampleStack.Reset();
 	}
 
-	UE_LOG(LogTraceServices, Log, TEXT("[StackSampling] max stack size: %d frames"), MaxStackSize);
-	UE_LOG(LogTraceServices, Log, TEXT("[StackSampling] Analysis completed (%llu timers, %d timelines, %llu threads, %llu stack samples, %llu stack frames)."),
+	UE_LOGF(LogTraceServices, Log, "[StackSampling] max stack size: %d frames", MaxStackSize);
+	UE_LOGF(LogTraceServices, Log, "[StackSampling] Analysis completed (%llu timers, %d timelines, %llu threads, %llu stack samples, %llu stack frames).",
 		StackFrames.Num(), Timelines.Num(), Threads.Num(), TotalNumSamples, TotalNumFrames);
 
 	return MaxEndTime;

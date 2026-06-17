@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
@@ -108,6 +109,8 @@ enum class EGuidFormats
 struct FGuid
 {
 public:
+	// FGuid can be returned from AutoRTFM::Open() via a copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
 
 	/** Default constructor. */
 	constexpr FGuid()
@@ -263,13 +266,6 @@ public:
 		return true;
 	}
 
-	// Allows a FGuid to be returned from AutoRTFM::Open().
-	// See AutoRTFM::Open().
-	static inline void AutoRTFMAssignFromOpenToClosed(FGuid& Closed, FGuid Open)
-	{
-		Closed = Open;
-	}
-
 public:
 
 	/**
@@ -387,11 +383,18 @@ public:
 	static CORE_API FGuid NewGuidFromHashBytes(const void* HashData, int64 DataLen);
 
 	/**
-	 * Returns a GUID which is a combinationof the two provided ones.
+	 * Returns a GUID which is a combination of the two provided ones.
 	 *
 	 * @return The combined GUID.
 	 */
 	static CORE_API FGuid Combine(const FGuid& GuidA, const FGuid& GuidB);
+
+	/**
+	 * Returns a GUID which is a combination of the two provided ones, ignoring any invalid ones in the process.
+	 *
+	 * @return The combined GUID, invalid if both inputs are invalid.
+	 */
+	static CORE_API FGuid CombineValid(const FGuid& GuidA, const FGuid& GuidB);
 
 	/**
 	 * Converts a string to a GUID.

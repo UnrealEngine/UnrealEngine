@@ -8,6 +8,7 @@
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMAbstractVisitor.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMFailureContext.h"
 
 namespace Verse
 {
@@ -19,7 +20,11 @@ template <typename TVisitor>
 void VFastFailureContext::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Parent, TEXT("Parent"));
-	Visitor.Visit(CapturedFrame, TEXT("CapturedFrame"));
+	Visitor.Visit(Frame, TEXT("Frame"));
+	Visitor.Visit(BatchedRefs, TEXT("BatchedRefs"));
+	Visitor.Visit(EnclosingFailureContext, TEXT("EnclosingFailureContext"));
+	Visitor.Visit(IncomingEffectToken, TEXT("IncomingEffectToken"));
+	Visitor.Visit(DoneEffectToken, TEXT("DoneEffectToken"));
 }
 
 } // namespace Verse

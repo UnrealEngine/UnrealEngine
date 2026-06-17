@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MontageTrack.h"
+#include "Common/ProviderLock.h"
 #include "GameplayProvider.h"
 #include "AnimationProvider.h"
 #include "Insights/ViewModels/TimingTrackViewport.h"
@@ -42,7 +43,8 @@ void FMontageTrack::AddAllSeries()
 
 	if(AnimationProvider && GameplayProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
+		TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 
 		AnimationProvider->EnumerateMontageIds(GetGameplayTrack().GetObjectId(), [this, &AnimationProvider, &GameplayProvider](uint64 InMontageId)
 		{
@@ -113,11 +115,10 @@ bool FMontageTrack::UpdateSeriesBoundsHelper(FMontageSeries& InSeries, const FTi
 
 	if (AnimationProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
-
 		InSeries.CurrentMin = 0.0;
 		InSeries.CurrentMax = 0.0;
 
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 		AnimationProvider->ReadMontageTimeline(GetGameplayTrack().GetObjectId(), [&bFoundEvents, &InViewport, &InSeries, &Projection](const FAnimationProvider::AnimMontageTimeline& InTimeline)
 		{
 			InTimeline.EnumerateEvents(InViewport.GetStartTime(), InViewport.GetEndTime(), [&bFoundEvents, &InSeries, &Projection](double InStartTime, double InEndTime, uint32 InDepth, const FAnimMontageMessage& InMessage)
@@ -158,10 +159,9 @@ void FMontageTrack::UpdateSeriesHelper(FMontageSeries& InSeries, const FTimingTr
 
 	if (AnimationProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
-
 		FGraphTrackBuilder Builder(*this, InSeries, InViewport);
 
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 		AnimationProvider->ReadMontageTimeline(GetGameplayTrack().GetObjectId(), [this, &AnimationProvider, &Builder, &InViewport, &InSeries, &Projection](const FAnimationProvider::AnimMontageTimeline& InTimeline)
 		{
 			uint16 FrameCounter = 0;
@@ -214,24 +214,22 @@ void FMontageTrack::InitTooltip(FTooltipDrawState& Tooltip, const ITimingEvent& 
 		Tooltip.AddNameValueTextLine(LOCTEXT("EventDesiredWeight", "Desired Weight").ToString(), FText::AsNumber(InMessage.DesiredWeight).ToString());
 		Tooltip.AddNameValueTextLine(LOCTEXT("EventPosition", "Position").ToString(), FText::AsNumber(InMessage.Position).ToString()); 
 
+		const FGameplayProvider* GameplayProvider = SharedData.GetAnalysisSession().ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
+		if(GameplayProvider)
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+			const FObjectInfo& MontageInfo = GameplayProvider->GetObjectInfo(InMessage.MontageId);
+			Tooltip.AddNameValueTextLine(LOCTEXT("MontageName", "Montage").ToString(), MontageInfo.PathName);
+		}
 
-			const FGameplayProvider* GameplayProvider = SharedData.GetAnalysisSession().ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
-			if(GameplayProvider)
-			{
-				const FObjectInfo& MontageInfo = GameplayProvider->GetObjectInfo(InMessage.MontageId);
-				Tooltip.AddNameValueTextLine(LOCTEXT("MontageName", "Montage").ToString(), MontageInfo.PathName);
-			}
-
-			const FAnimationProvider* AnimationProvider = SharedData.GetAnalysisSession().ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
-			if(AnimationProvider)
-			{
-				const TCHAR* CurrentSectionName = AnimationProvider->GetName(InMessage.CurrentSectionNameId);
-				Tooltip.AddNameValueTextLine(LOCTEXT("CurrentSectionName", "Current Section").ToString(), FText::FromString(CurrentSectionName).ToString());
-				const TCHAR* NextSectionName = AnimationProvider->GetName(InMessage.NextSectionNameId);
-				Tooltip.AddNameValueTextLine(LOCTEXT("NextSectionName", "Next Section").ToString(), FText::FromString(NextSectionName).ToString());
-			}
+		const FAnimationProvider* AnimationProvider = SharedData.GetAnalysisSession().ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
+		if (AnimationProvider)
+		{
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
+			const TCHAR* CurrentSectionName = AnimationProvider->GetName(InMessage.CurrentSectionNameId);
+			Tooltip.AddNameValueTextLine(LOCTEXT("CurrentSectionName", "Current Section").ToString(), FText::FromString(CurrentSectionName).ToString());
+			const TCHAR* NextSectionName = AnimationProvider->GetName(InMessage.NextSectionNameId);
+			Tooltip.AddNameValueTextLine(LOCTEXT("NextSectionName", "Next Section").ToString(), FText::FromString(NextSectionName).ToString());
 		}
 
 		Tooltip.AddNameValueTextLine(LOCTEXT("EventWorld", "World").ToString(), GetGameplayTrack().GetWorldName(SharedData.GetAnalysisSession()).ToString());
@@ -263,7 +261,7 @@ void FMontageTrack::FindMontageMessage(const FTimingEventSearchParameters& InPar
 
 			if(AnimationProvider)
 			{
-				TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 
 				AnimationProvider->ReadMontageTimeline(GetGameplayTrack().GetObjectId(), [&InContext](const FAnimationProvider::AnimMontageTimeline& InTimeline)
 				{
@@ -300,7 +298,8 @@ void FMontageTrack::GetVariantsAtFrame(const TraceServices::FFrame& InFrame, TAr
 
 	if(AnimationProvider && GameplayProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
+		TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 
 		AnimationProvider->ReadMontageTimeline(GetGameplayTrack().GetObjectId(), [this, &InFrame, &AnimationProvider, &GameplayProvider, &Header](const FAnimationProvider::AnimMontageTimeline& InTimeline)
 		{

@@ -3,7 +3,6 @@
 
 #include "Core/HaveStates.h"
 #include "Core/Types.h"
-#include "UI/Visu.h"
 
 #include "Math/Point.h"
 
@@ -97,13 +96,6 @@ public:
 	void ComputeMeshGapCount(int32& OutCycleCount, int32& OutChainCount) const;
 	double ComputeMaxAngle() const;
 	bool CheckOrientation() const;
-
-	void Display();
-
-private:
-	void DisplayTriangle(const Analyzer::FTriangle& Triangle);
-	void DisplayEdge(const Analyzer::FEdge& Edge, EVisuProperty Property);
-
 };
 
 }

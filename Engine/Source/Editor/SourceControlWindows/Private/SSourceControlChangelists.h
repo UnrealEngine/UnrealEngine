@@ -177,6 +177,10 @@ private:
 	void OnDiffAgainstWorkspace();
 	bool CanDiffAgainstWorkspace();
 
+	/** Save assets in changelist operations */
+	void OnSaveAssetsInChangelist();
+	bool CanSaveAssetsInChangelist();
+
 	/** Uncontrolled changelist module callback. */
 	void OnUncontrolledChangelistStateChanged();
 
@@ -268,6 +272,6 @@ private:
 	bool bIsRefreshing = false;
 	double RefreshStatusStartSecs;
 
-	float ChangelistAreaSize = 0.3; // [0.0f, 1.0f]
-	float FileAreaSize = 0.7;
+	float ChangelistAreaSize = 0.3f; // [0.0f, 1.0f]
+	float FileAreaSize = 0.7f;
 };

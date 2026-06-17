@@ -12,6 +12,7 @@
 #include "RenderGraphUtils.h"
 #include "SystemTextures.h"
 #include "HairStrandsInterpolation.h"
+#include "ShaderCompilerCore.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DeformerGroomGuidesWrite)
 

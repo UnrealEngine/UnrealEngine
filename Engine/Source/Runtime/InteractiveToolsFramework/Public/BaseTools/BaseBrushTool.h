@@ -32,7 +32,7 @@ public:
 
 	/** Radius of brush */
 	UPROPERTY(EditAnywhere, Category = Brush, AdvancedDisplay, meta = (EditCondition = "bSpecifyRadius",
-		DisplayName = "Radius", UIMin = "1.0", UIMax = "1000.0", ClampMin = "0.1", ClampMax = "50000.0"))
+		DisplayName = "Radius", UIMin = "1.0", UIMax = "1000.0", ClampMin = "0.1", ClampMax = "50000.0", ModelingQuickSettings = 100))
 	float BrushRadius;
 
 	//~Set by tool and determines whether the bEnablePressureSensitivity flag below is shown and used.

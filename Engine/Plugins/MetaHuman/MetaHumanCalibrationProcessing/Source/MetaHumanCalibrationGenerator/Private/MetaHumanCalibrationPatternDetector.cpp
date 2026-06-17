@@ -17,7 +17,9 @@ FMetaHumanCalibrationPatternDetector::CreateFromExistingCalibrator(TSharedPtr<UE
 }
 
 TUniquePtr<FMetaHumanCalibrationPatternDetector> 
-FMetaHumanCalibrationPatternDetector::CreateFromNew(const FPatternInfo& InBoardInfo, const TMap<FString, FIntVector2>& InCameras, float InScale)
+FMetaHumanCalibrationPatternDetector::CreateFromNew(const FPatternInfo& InBoardInfo, 
+													const TArray<FCameraInfo>& InCameras,
+													float InScale)
 {
 	TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> StereoCalibrator = 
 		MakeShared<UE::Wrappers::FMetaHumanStereoCalibrator>();
@@ -28,9 +30,9 @@ FMetaHumanCalibrationPatternDetector::CreateFromNew(const FPatternInfo& InBoardI
 		return nullptr;
 	}
 
-	for (const TPair<FString, FIntVector2>& Camera : InCameras)
+	for (const FCameraInfo& Camera : InCameras)
 	{
-		bResult &= StereoCalibrator->AddCamera(Camera.Key, Camera.Value.X * InScale, Camera.Value.Y * InScale);
+		bResult &= StereoCalibrator->AddCamera(Camera.Name, Camera.Dimensions.X * InScale, Camera.Dimensions.Y * InScale);
 	}
 
 	if (!bResult)
@@ -55,6 +57,24 @@ void FMetaHumanCalibrationPatternDetector::SetOnProgressReporter(FProgressReport
 	ProgressReporter = MoveTemp(InProgressReporter);
 }
 
+void FMetaHumanCalibrationPatternDetector::SetMaximumNumberOfThreads(int32 InMaximumNumberOfThreads)
+{
+	if (!GThreadPool)
+	{
+		return;
+	}
+
+	if (InMaximumNumberOfThreads > 0 && InMaximumNumberOfThreads < GThreadPool->GetNumThreads())
+	{
+		MaximumNumberOfThreads = InMaximumNumberOfThreads;
+	}
+}
+
+void FMetaHumanCalibrationPatternDetector::SetStopToken(UE::CaptureManager::FStopToken InStopToken)
+{
+	StopToken = MoveTemp(InStopToken);
+}
+
 FMetaHumanCalibrationPatternDetector::FDetectedFrames 
 FMetaHumanCalibrationPatternDetector::DetectPatterns(const TPair<FString, FString>& InCameraNames,
 													 const TPair<TArray<FString>, TArray<FString>>& InFilteredFrames,
@@ -69,9 +89,19 @@ FMetaHumanCalibrationPatternDetector::DetectPatterns(const TPair<FString, FStrin
 	const FString& FirstCameraName = InCameraNames.Key;
 	const FString& SecondCameraName = InCameraNames.Value;
 
-	static constexpr int32 NumberOfThreads = 4;
+	if (InFilteredFrames.Key.IsEmpty() || InFilteredFrames.Value.IsEmpty())
+	{
+		return FDetectedFrames();
+	}
+
+	if (InFilteredFrames.Key.Num() != InFilteredFrames.Value.Num())
+	{
+		return FDetectedFrames();
+	}
+
 	const int32 TotalNumberOfImages = InFilteredFrames.Key.Num();
-	int32 NumberOfThreadsActuallyUsed = NumberOfThreads > TotalNumberOfImages ? TotalNumberOfImages : NumberOfThreads;
+
+	int32 NumberOfThreadsActuallyUsed = MaximumNumberOfThreads > TotalNumberOfImages ? TotalNumberOfImages : MaximumNumberOfThreads;
 
 	const int32 NumberOfImagesPerThread = InFilteredFrames.Key.Num() / NumberOfThreadsActuallyUsed;
 
@@ -106,6 +136,12 @@ FMetaHumanCalibrationPatternDetector::DetectPatterns(const TPair<FString, FStrin
 
 		for (int32 Index = StartIndex; Index < StartIndex + NumberOfFrames; ++Index)
 		{
+			if (StopToken.IsSet() && StopToken->IsStopRequested())
+			{
+				// Interrupt early
+				return;
+			}
+
 			FFramePaths CurrentFrame = { InFilteredFrames.Key[Index], InFilteredFrames.Value[Index] };
 			TOptional<FDetectedFrame> DetectedFrame =
 				DetectPattern({ FirstCameraName, SecondCameraName }, CurrentFrame, InSharpnessThreshold);
@@ -114,6 +150,12 @@ FMetaHumanCalibrationPatternDetector::DetectPatterns(const TPair<FString, FStrin
 			{
 				for (int32 Try = 1; Try <= 5; ++Try)
 				{
+					if (StopToken.IsSet() && StopToken->IsStopRequested())
+					{
+						// Interrupt early
+						return;
+					}
+
 					TOptional<FFramePaths> NewFrame = InOnFailureFrameProvider.Execute(CurrentFrame, Try);
 
 					if (!NewFrame.IsSet())
@@ -136,7 +178,7 @@ FMetaHumanCalibrationPatternDetector::DetectPatterns(const TPair<FString, FStrin
 			if (DetectedFrame.IsSet())
 			{
 				TMonitor<FDetectedFrames>::FHelper Helper = ValidFrames.Lock();
-				Helper->Emplace(MoveTemp(DetectedFrame.GetValue()));
+				Helper->Emplace(Index, MoveTemp(DetectedFrame.GetValue()));
 			}
 		}
 	});
@@ -170,14 +212,14 @@ FMetaHumanCalibrationPatternDetector::DetectPattern(const TPair<FString, FString
 	FImage SecondCameraImage = MoveTemp(SecondCameraImageOpt.GetValue());
 
 	float SharpnessThreshold = InSharpnessThreshold;
-
+	
 	if (Scale.IsSet())
 	{
 		float ScaleValue = Scale.GetValue();
 
 		FImageCore::ResizeImageInPlace(FirstCameraImage, FirstCameraImage.SizeX * ScaleValue, FirstCameraImage.SizeY * ScaleValue);
 		FImageCore::ResizeImageInPlace(SecondCameraImage, SecondCameraImage.SizeX * ScaleValue, SecondCameraImage.SizeY * ScaleValue);
-
+		
 		SharpnessThreshold *= ScaleValue;
 	}
 

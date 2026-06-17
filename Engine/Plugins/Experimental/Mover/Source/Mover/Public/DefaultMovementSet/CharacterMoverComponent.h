@@ -98,6 +98,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	UE_API virtual void UnCrouch();
 
+	// Get Crouch Intent
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	bool GetCrouchIntent() const { return bWantsToCrouch; };
+
 	// Broadcast when this actor changes stances.
 	UPROPERTY(BlueprintAssignable, Category = Mover)
 	FMover_OnStanceChanged OnStanceChanged;

@@ -3,6 +3,7 @@
 #include "Graph/Nodes/MovieGraphModifierNode.h"
 
 #include "Graph/MovieGraphConfig.h"
+#include "MoviePipelineTelemetry.h"
 #include "Styling/AppStyle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphModifierNode)
@@ -156,6 +157,11 @@ void UMovieGraphModifierNode::PostEditChangeProperty(FPropertyChangedEvent& Prop
 FString UMovieGraphModifierNode::GetNodeInstanceName() const
 {
 	return ModifierName;
+}
+
+void UMovieGraphModifierNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesModifier = true;
 }
 
 UMovieGraphCollectionModifier* UMovieGraphModifierNode::GetModifier(TSubclassOf<UMovieGraphCollectionModifier> ModifierType) const

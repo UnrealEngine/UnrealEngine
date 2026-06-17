@@ -63,6 +63,12 @@ let ENVIRONMENT: {[param: string]: any}
 			parse: str => str === "false" ? false : true,
 			env: 'LDAP_SIGN_IN',
 			dflt: true
+		},
+		behindLoadBalancer: {
+			match: /^(-behindLoadBalancer)$/,
+			parse: str => str === "false" ? false : true,
+			env: 'ROBO_BEHIND_LOADBALANCER',
+			dflt: false
 		}
 	}
 
@@ -123,8 +129,8 @@ interface BackendFunctions {
 export class RoboServer {
 
 	constructor(externalUrl: string, sendMessage: (msg: string, args?: any[]) => any, getLogTail: Function | null, 
-		getLastCrash: Function, stopBot: Function, startBot: Function) {
-		this.server = new WebServer(this.roboserverLogger)
+		getLastCrash: Function, stopBot: Function, startBot: Function, behindLoadBalancer?: boolean) {
+		this.server = new WebServer(this.roboserverLogger, behindLoadBalancer)
 		this.functions = {
 			sendMessage: sendMessage,
 			getLogTail: getLogTail,
@@ -250,17 +256,12 @@ class RoboWebApp implements AppInterface {
 			throw new Error('Secure call but no auth data?')
 		}
 
-		const queryObj: {[key: string]: string} = {}
-		for (const [key, val] of this.request.url.searchParams) {
-			queryObj[key] = val
-		}
-
 		const tagsObj: {[key: string]: boolean} = {}
 		for (const tag of this.authData.tags) {
 			tagsObj[tag] = true
 		}
 
-		return this.sendMessage('trackChange', [queryObj, tagsObj])
+		return this.sendMessage('trackChange', [this.getQueryFromSecure(), tagsObj])
 	}
 
 
@@ -624,7 +625,7 @@ class RoboWebApp implements AppInterface {
 
 	// Simple test message which assumes user has an email address taking the form of user@companyname.com
 	// Example usage:
-	// curl -X POST -k -v --cookie "auth=AUTH_COOKIE_FROM_BROWSER" https://robomerge.companyname.net/api/test/directmessage/jake.romigh
+	// curl -X POST -k -v --cookie "auth=AUTH_COOKIE_FROM_BROWSER" https://robomerge.companyname.net/api/test/directmessage/user
 	@SecureHandler('POST', '/api/test/directmessage/*', {requiredTags: ['admin']})
 	sendTestDirectMessage(user : string) {
 		this.webAppLogger.verbose('Received request for direct message')
@@ -858,12 +859,29 @@ class RoboWebApp implements AppInterface {
 	}
 }
 
+// Raw operation parameters for building Slack interactive button values
+export interface BlockageNodeOpParams {
+	bot: string
+	branch: string
+	cl: number
+	// The robomerge instance that should handle this action (its externalUrl)
+	host: string
+	// For acknowledge and skip (the edge/target branch name)
+	edge?: string
+	// For createShelf, stomp, unlock (the target branch name — same value as edge)
+	target?: string
+	// For createShelf (the target branch stream, used for workspace lookup)
+	targetStream?: string
+}
+
 export interface BlockageNodeOpUrls {
 	acknowledgeUrl: string
 	createShelfUrl?: string
 	skipUrl?: string
 	stompUrl?: string
 	unlockUrl?: string
+	// Raw params for Slack interactive buttons
+	params?: BlockageNodeOpParams
 }
 export class OperationUrlHelper {
 	static createAcknowledgeUrl(externalRobomergeUrl: string, botname: string, branchname: string, changelistNum: string, edge?: string) {

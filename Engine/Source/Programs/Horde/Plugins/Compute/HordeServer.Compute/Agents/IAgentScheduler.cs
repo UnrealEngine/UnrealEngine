@@ -55,6 +55,14 @@ namespace HordeServer.Agents
 		Task<RpcSession?> TryGetSessionAsync(SessionId sessionId, CancellationToken cancellationToken = default);
 
 		/// <summary>
+		/// Batch fetch the latest state of multiple sessions in a single round-trip
+		/// </summary>
+		/// <param name="sessionIds">The session identifiers to look up</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Dictionary mapping each found session ID to its session object. Missing sessions are omitted.</returns>
+		Task<Dictionary<SessionId, RpcSession>> TryGetSessionsAsync(IReadOnlyList<SessionId> sessionIds, CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// Attempt to get capabilities for the given session
 		/// </summary>
 		/// <param name="session">The session object</param>
@@ -122,6 +130,14 @@ namespace HordeServer.Agents
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>List of expired sessions</returns>
 		IAsyncEnumerable<RpcSession> FindExpiredSessionsAsync(CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Remove session states that are not registered in the "current session key"
+		/// This can happen when upgrading Horde to a newer version and old agents that created new sessions after that.
+		/// Clearing Redis can also fix this issue.
+		/// </summary>
+		/// <param name="cancellationToken">Cancellation token</param>
+		public Task<List<SessionId>> RemoveOrphanedSessionsAsync(CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Finds all active agent lease IDs

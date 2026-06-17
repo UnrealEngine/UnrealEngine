@@ -9,10 +9,14 @@
 #include "Iris/ReplicationSystem/DeltaCompression/DeltaCompressionBaseline.h"
 #include "Iris/ReplicationSystem/DeltaCompression/DeltaCompressionBaselineStorage.h"
 
+namespace UE::Net
+{
+	typedef uint32 FInternalNetRefIndex;
+}
+
 namespace UE::Net::Private
 {
 	class FDeltaCompressionBaselineManager;
-	typedef uint32 FInternalNetRefIndex;
 }
 
 namespace UE::Net::Private

@@ -2,6 +2,7 @@
 
 #include <nls/solver/GaussNewtonSolver.h>
 #include <nls/Context.h>
+#include <nls/Cost.h>
 #include <nls/PatternCheck.h>
 #include <nls/Variable.h>
 #include <nls/math/PCG.h>
@@ -206,6 +207,159 @@ bool GaussNewtonSolver<T>::Solve(const std::function<DiffData<T>(Context<T>*)>& 
             if (newActualReduction < actualReduction)
             {
                 // results get worse, so we need to invert the last step and stop
+                context.Set(currX);
+                context.Update(currStep * finalDx);
+                break;
+            }
+            else
+            {
+                actualReduction = newActualReduction;
+                currStep = nextStep;
+            }
+        }
+
+        if (actualReduction <= 0)
+        {
+            if (predictedReduction / residualError > T(10) * predictionReductionStoppingCriterion)
+            {
+                LOG_VERBOSE("Gauss Newton - last info: {} {} {}", normStep, predictedReduction / residualError, predictionReductionStoppingCriterion);
+                LOG_INFO("Gauss Newton, iteration {}: failed to further reduce the error, despite no stopping criterion was hit.", iter);
+            }
+            return true;
+        }
+    }
+
+    return true;
+}
+
+template <class T>
+bool GaussNewtonSolver<T>::Solve(const std::function<Cost<T>(Context<T>*)>& evaluationFunction, Context<T>& context, const Settings& settings) const
+{
+    const T residualErrorStoppingCriterion = ResidualErrorStoppingCriterion<T>();
+    const T predictionReductionStoppingCriterion = PredictionReductionErrorStoppingCriterion<T>();
+
+    #ifdef EIGEN_USE_MKL_ALL
+    Eigen::PardisoLDLT<Eigen::SparseMatrix<T, Eigen::RowMajor>> solver;
+    #else
+    PCG<Eigen::SparseMatrix<T, Eigen::RowMajor>> solver;
+    #endif
+
+    PatternCheck<T> jtjPatternChecker;
+
+    for (int iter = 0; iter < settings.iterations; ++iter)
+    {
+        Cost<T> cost = evaluationFunction(&context);
+        if (!cost.HasJacobian())
+        {
+            CARBON_CRITICAL("cost terms do not contain a Jacobian");
+        }
+        const Vector<T> fx = cost.Value();
+        const T residualError = fx.squaredNorm();
+
+        const Vector<T> currX = context.Value();
+
+        if (residualError < residualErrorStoppingCriterion)
+        {
+            return true;
+        }
+
+        const int numTotalVariables = context.UpdateSize();
+        const int numCols = cost.Cols();
+
+        // Jtb = -J^T * f(x) via per-term accumulation
+        Vector<T> Jtb = Vector<T>::Zero(numCols);
+        cost.AddJtx(Jtb, fx, T(-1));
+
+        Eigen::SparseMatrix<T, Eigen::RowMajor> JtJ;
+        if (settings.useDenseJtJAccumulation)
+        {
+            Eigen::Matrix<T, -1, -1> JtJDense = Eigen::Matrix<T, -1, -1>::Zero(numCols, numCols);
+            cost.AddDenseJtJLower(JtJDense, T(1), TaskThreadPool::GlobalInstance(true).get());
+            Eigen::Matrix<T, -1, -1, Eigen::RowMajor> JtJFull = JtJDense.template selfadjointView<Eigen::Lower>();
+            JtJ = JtJFull.sparseView();
+        }
+        else
+        {
+            // Sparse JtJ for large systems (e.g. vertex refinement with thousands of variables)
+            std::vector<Eigen::Triplet<T>> triplets;
+            cost.AddSparseJtJLower(triplets, T(1));
+            SparseMatrix<T> JtJLower(numCols, numCols);
+            JtJLower.setFromTriplets(triplets.begin(), triplets.end());
+            JtJ = SparseMatrix<T>(JtJLower.template selfadjointView<Eigen::Lower>());
+        }
+
+        if (settings.reg > 0)
+        {
+            for (int i = 0; i < JtJ.cols(); i++)
+            {
+                JtJ.coeffRef(i, i) += settings.reg;
+            }
+        }
+
+        #ifdef EIGEN_USE_MKL_ALL
+        if (jtjPatternChecker.checkAndUpdatePattern(JtJ))
+        {
+            solver.analyzePattern(JtJ);
+        }
+
+        solver.factorize(JtJ);
+
+        if (solver.info() != Eigen::Success)
+        {
+            CARBON_CRITICAL("Gauss Newton: failed to analyze matrix - singularity?");
+        }
+
+        const Vector<T> dx = solver.solve(Jtb);
+        #else
+        const Vector<T> dx = solver.Solve(settings.cgIterations, JtJ, Jtb, Eigen::VectorX<T>());
+        #endif
+        const T normStep = dx.norm();
+        const T stepRegCost = normStep * normStep * settings.reg;
+        const T predictedReduction = Jtb.dot(dx) - stepRegCost;
+
+        if (predictedReduction / residualError < predictionReductionStoppingCriterion)
+        {
+            return true;
+        }
+
+        Vector<T> finalDx;
+        if (numCols < numTotalVariables)
+        {
+            finalDx = Vector<T>::Zero(numTotalVariables);
+            finalDx.head(numCols) = dx;
+        }
+        else
+        {
+            finalDx = dx;
+        }
+        context.Update(finalDx);
+
+        T newResidualError = evaluationFunction(nullptr).Value().squaredNorm() + stepRegCost;
+        T actualReduction = residualError - newResidualError;
+
+        const T alpha = T(0.25);
+        T currStep = T(1.0);
+        int lineSearchIter = 0;
+
+        while (actualReduction < alpha * currStep * predictedReduction && lineSearchIter < settings.maxLineSearchIterations)
+        {
+            lineSearchIter++;
+
+            const T quadraticStep = -(-predictedReduction) / (2 * (newResidualError - residualError - (-predictedReduction)));
+            if ((quadraticStep <= 0) || (quadraticStep >= 1.0))
+            {
+                CARBON_CRITICAL("Gauss Newton: quadratic interpolation has failed.");
+            }
+            const T nextStep = (quadraticStep > T(0.05)) ? quadraticStep * currStep : T(0.25) * currStep;
+
+            context.Set(currX);
+            context.Update(nextStep * finalDx);
+
+            newResidualError = evaluationFunction(nullptr).Value().squaredNorm() + nextStep * nextStep * stepRegCost;
+            T newActualReduction = residualError - newResidualError;
+
+            if (newActualReduction < actualReduction)
+            {
                 context.Set(currX);
                 context.Update(currStep * finalDx);
                 break;

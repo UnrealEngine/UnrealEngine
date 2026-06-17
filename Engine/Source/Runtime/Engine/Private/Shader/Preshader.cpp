@@ -91,30 +91,14 @@ struct FPreshaderDebugStack
 	}
 };
 
-FPreshaderType::FPreshaderType(const FType& InType) : ValueType(InType.ValueType)
-{
-	if (InType.IsStruct())
-	{
-		StructTypeHash = InType.StructType->Hash;
-		StructComponentTypes = InType.StructType->ComponentTypes;
-	}
-}
-
 FPreshaderType::FPreshaderType(EValueType InType) : ValueType(InType)
 {
 }
 
 EValueComponentType FPreshaderType::GetComponentType(int32 Index) const
 {
-	if (IsStruct())
-	{
-		return StructComponentTypes.IsValidIndex(Index) ? StructComponentTypes[Index] : EValueComponentType::Void;
-	}
-	else
-	{
-		const FValueTypeDescription& TypeDesc = GetValueTypeDescription(ValueType);
-		return (Index >= 0 && Index < TypeDesc.NumComponents) ? TypeDesc.ComponentType : EValueComponentType::Void;
-	}
+	const FValueTypeDescription& TypeDesc = GetValueTypeDescription(ValueType);
+	return (Index >= 0 && Index < TypeDesc.NumComponents) ? TypeDesc.ComponentType : EValueComponentType::Void;
 }
 
 void FPreshaderStack::PushValue(const FValue& InValue)
@@ -205,21 +189,8 @@ FPreshaderValue FPreshaderStack::PeekValue(int32 Offset)
 FValue FPreshaderValue::AsShaderValue(const FStructTypeRegistry* TypeRegistry) const
 {
 	FValue Result;
-	if (!Type.IsStruct())
-	{
-		Result.Type = Type.ValueType;
-		Result.Component.Append(Component.GetData(), Component.Num());
-	}
-	else if (ensure(TypeRegistry))
-	{
-		Result.Type = TypeRegistry->FindType(Type.StructTypeHash);
-		if (Result.Type.IsStruct())
-		{
-			check(Result.Type.GetNumComponents() == Component.Num());
-			Result.Component.Append(Component.GetData(), Component.Num());
-		}
-	}
-
+	Result.Type = Type.ValueType;
+	Result.Component.Append(Component.GetData(), Component.Num());
 	return Result;
 }
 
@@ -240,43 +211,13 @@ void FPreshaderData::WriteName(const FScriptName& Name)
 	Write((uint16)Index);
 }
 
-void FPreshaderData::WriteType(const FType& Type)
-{
-	Write(Type.ValueType);
-	if (Type.IsStruct())
-	{
-		const uint64 Hash = Type.StructType->Hash;
-		int32 Index = INDEX_NONE;
-		for (int32 PrevIndex = 0; PrevIndex < StructTypes.Num(); ++PrevIndex)
-		{
-			if (StructTypes[PrevIndex].Hash == Hash)
-			{
-				Index = PrevIndex;
-				break;
-			}
-		}
-		if (Index == INDEX_NONE)
-		{
-			Index = StructTypes.Num();
-			FPreshaderStructType& PreshaderStructType = StructTypes.AddDefaulted_GetRef();
-			PreshaderStructType.Hash = Hash;
-			PreshaderStructType.ComponentTypeIndex = StructComponentTypes.Num();
-			PreshaderStructType.NumComponents = Type.StructType->ComponentTypes.Num();
-			StructComponentTypes.Append(Type.StructType->ComponentTypes.GetData(), Type.StructType->ComponentTypes.Num());
-		}
-
-		check(Index >= 0 && Index <= 0xffff);
-		Write((uint16)Index);
-	}
-}
-
 void FPreshaderData::WriteValue(const FValue& Value)
 {
 	const int32 NumComponents = Value.Type.GetNumComponents();
 
-	check(!Value.Type.IsObject());
+	check(!Value.Type.IsObject() && !Value.Type.IsStruct());
 
-	WriteType(Value.Type);
+	Write(Value.Type.ValueType);
 	for (int32 Index = 0; Index < NumComponents; ++Index)
 	{
 		const EValueComponentType ComponentType = Value.Type.GetComponentType(Index);
@@ -286,54 +227,21 @@ void FPreshaderData::WriteValue(const FValue& Value)
 	}
 }
 
-FPreshaderLabel FPreshaderData::WriteJump(EPreshaderOpcode Op)
-{
-	WriteOpcode(Op);
-	const int32 Offset = Data.Num();
-	Write((uint32)0xffffffff); // Write a placeholder for the jump offset
-	return FPreshaderLabel(Offset);
-}
-
-void FPreshaderData::WriteJump(EPreshaderOpcode Op, FPreshaderLabel Label)
-{
-	WriteOpcode(Op);
-	const int32 Offset = Data.Num();
-	const int32 JumpOffset = Label.Offset - Offset - 4; // Compute the offset to jump
-	Write(JumpOffset);
-}
-
-void FPreshaderData::SetLabel(FPreshaderLabel InLabel)
-{
-	const int32 TargetOffset = Data.Num();
-	const int32 BaseOffset = InLabel.Offset;
-	const int32 JumpOffset = TargetOffset - BaseOffset - 4; // Compute the offset to jump
-	check(JumpOffset >= 0);
-
-	uint8* Dst = &Data[BaseOffset];
-	check(Dst[0] == 0xff && Dst[1] == 0xff && Dst[2] == 0xff && Dst[3] == 0xff);
-	FMemory::Memcpy(Dst, &JumpOffset, 4); // Patch the offset into the jump opcode
-}
-
-FPreshaderLabel FPreshaderData::GetLabel()
-{
-	return FPreshaderLabel(Data.Num());
-}
-
-FPreshaderDataContext::FPreshaderDataContext(const FPreshaderData& InData)
+FPreshaderDataContext::FPreshaderDataContext(const FPreshaderData& InData, TArrayView<float> InResultsBuffer)
 	: Ptr(InData.Data.GetData())
 	, EndPtr(Ptr + InData.Data.Num())
 	, Names(InData.Names)
-	, StructTypes(InData.StructTypes)
-	, StructComponentTypes(InData.StructComponentTypes)
+	, ResultsBuffer(InResultsBuffer)
 {}
 
 FPreshaderDataContext::FPreshaderDataContext(const FPreshaderDataContext& InContext, uint32 InOffset, uint32 InSize)
 	: Ptr(InContext.Ptr + InOffset)
 	, EndPtr(Ptr + InSize)
 	, Names(InContext.Names)
-	, StructTypes(InContext.StructTypes)
-	, StructComponentTypes(InContext.StructComponentTypes)
-{}
+{
+	// Preshader2 doesn't include individual preshaders, just a single bytecode stream, so this function shouldn't be called on those.
+	check(InContext.IsPreshader2() == false);
+}
 
 static inline void ReadPreshaderData(FPreshaderDataContext& RESTRICT Data, int32 Size, void* Result)
 {
@@ -369,13 +277,6 @@ FPreshaderType ReadPreshaderValue<FPreshaderType>(FPreshaderDataContext& RESTRIC
 {
 	FPreshaderType Result;
 	Result.ValueType = ReadPreshaderValue<EValueType>(Data);
-	if (Result.ValueType == EValueType::Struct)
-	{
-		const uint16 Index = ReadPreshaderValue<uint16>(Data);
-		const FPreshaderStructType& PreshaderStruct = Data.StructTypes[Index];
-		Result.StructTypeHash = PreshaderStruct.Hash;
-		Result.StructComponentTypes = MakeArrayView(Data.StructComponentTypes.GetData() + PreshaderStruct.ComponentTypeIndex, PreshaderStruct.NumComponents);
-	}
 	return Result;
 }
 
@@ -417,24 +318,12 @@ static void EvaluateConstant(FPreshaderStack& Stack, FPreshaderDataContext& REST
 {
 	const FPreshaderType Type = ReadPreshaderValue<FPreshaderType>(Data);
 	TArrayView<FValueComponent> Component = Stack.PushEmptyValue(Type);
-	if (!Type.IsStruct())
+
+	const FValueTypeDescription& TypeDesc = GetValueTypeDescription(Type.ValueType);
+	const int32 ComponmentSizeInBytes = TypeDesc.ComponentSizeInBytes;
+	for (int32 Index = 0; Index < Component.Num(); ++Index)
 	{
-		// Common case:  not a struct
-		const FValueTypeDescription& TypeDesc = GetValueTypeDescription(Type.ValueType);
-		const int32 ComponmentSizeInBytes = TypeDesc.ComponentSizeInBytes;
-		for (int32 Index = 0; Index < Component.Num(); ++Index)
-		{
-			ReadPreshaderData(Data, ComponmentSizeInBytes, &Component[Index].Packed);
-		}
-	}
-	else
-	{
-		for (int32 Index = 0; Index < Component.Num(); ++Index)
-		{
-			const EValueComponentType ComponentType = Type.GetComponentType(Index);
-			const int32 ComponmentSizeInBytes = GetComponentTypeSizeInBytes(ComponentType);
-			ReadPreshaderData(Data, ComponmentSizeInBytes, &Component[Index].Packed);
-		}
+		ReadPreshaderData(Data, ComponmentSizeInBytes, &Component[Index].Packed);
 	}
 }
 
@@ -451,93 +340,6 @@ static void EvaluateConstant(FPreshaderDebugStack& Stack, FPreshaderDataContext&
 		bool bIsScalar = TempStack.PeekValue().Type.ValueType == EValueType::Float1;
 		TStringBuilder<256> ValueBuffer;
 		Stack.Push(TempStack.PeekValue().AsShaderValue().ToString(bIsScalar ? EValueStringFormat::Description : EValueStringFormat::HLSL, ValueBuffer), EPreshaderDebugStackType::Singular);
-	}
-}
-
-static void EvaluateSetField(FPreshaderStack& Stack, FPreshaderDataContext& RESTRICT Data)
-{
-	const FPreshaderValue Value = Stack.PopValue();
-	const FPreshaderValue StructValue = Stack.PeekValue();
-
-	const int32 ComponentIndex = ReadPreshaderValue<int32>(Data);
-	const int32 ComponentNum = ReadPreshaderValue<int32>(Data);
-	
-	// Modify the struct value in-place
-	if (Value.Component.Num() == 1)
-	{
-		// Splat scalar
-		const FValueComponent Component = Value.Component[0];
-		for (int32 Index = 0; Index < ComponentNum; ++Index)
-		{
-			StructValue.Component[ComponentIndex + Index] = Component;
-		}
-	}
-	else
-	{
-		const int32 NumComponentsToCopy = FMath::Min(ComponentNum, Value.Component.Num());
-		for (int32 Index = 0; Index < NumComponentsToCopy; ++Index)
-		{
-			StructValue.Component[ComponentIndex + Index] = Value.Component[Index];
-		}
-		for (int32 Index = NumComponentsToCopy; Index < ComponentNum; ++Index)
-		{
-			StructValue.Component[ComponentIndex + Index] = FValueComponent();
-		}
-	}
-}
-
-static void EvaluateSetField(FPreshaderDebugStack& Stack, FPreshaderDataContext& RESTRICT Data)
-{
-	Stack.OpCount++;
-
-	const int32 ComponentIndex = ReadPreshaderValue<int32>(Data);
-	const int32 ComponentNum = ReadPreshaderValue<int32>(Data);
-
-	if (Stack.bGenerateString)
-	{
-		FString Value = Stack.Elements.Pop().Text;
-
-		Stack.Elements.Last().Text = FString::Printf(TEXT("SetField(%s[%d,%d], %s)"), *Stack.Elements.Last().Text, ComponentIndex, ComponentNum, *Value);
-		Stack.Elements.Last().DebugStackType = EPreshaderDebugStackType::Singular;
-	}
-}
-
-static void EvaluateGetField(FPreshaderStack& Stack, FPreshaderDataContext& RESTRICT Data)
-{
-	const FPreshaderValue StructValue = Stack.PopValue();
-	const FPreshaderType FieldType = ReadPreshaderValue<FPreshaderType>(Data);
-	const int32 ComponentIndex = ReadPreshaderValue<int32>(Data);
-	const int32 ComponentNum = FieldType.GetNumComponents();
-
-	// Need to make a local copy of components, since StructValue.Component is only valid until we push the result
-	TArray<FValueComponent, TInlineAllocator<64>> FieldComponents;
-	FieldComponents.Empty(ComponentNum);
-	for (int32 Index = 0; Index < ComponentNum; ++Index)
-	{
-		FieldComponents.Add(StructValue.Component[ComponentIndex + Index]);
-	}
-	Stack.PushValue(FieldType, FieldComponents);
-}
-
-static void EvaluateGetField(FPreshaderDebugStack& Stack, FPreshaderDataContext& RESTRICT Data)
-{
-	Stack.OpCount++;
-
-	const FPreshaderType FieldType = ReadPreshaderValue<FPreshaderType>(Data);
-	const int32 ComponentIndex = ReadPreshaderValue<int32>(Data);
-	const int32 ComponentNum = FieldType.GetNumComponents();
-
-	if (Stack.bGenerateString)
-	{
-		if (Stack.Elements.Last().DebugStackType == EPreshaderDebugStackType::Singular)
-		{
-			Stack.Elements.Last().Text.Append(FString::Printf(TEXT("[%d]"), ComponentIndex));
-		}
-		else
-		{
-			Stack.Elements.Last().Text = FString::Printf(TEXT("(%s)[%d]"), *Stack.Elements.Last().Text, ComponentIndex);
-			Stack.Elements.Last().DebugStackType = EPreshaderDebugStackType::Singular;
-		}
 	}
 }
 
@@ -816,10 +618,7 @@ static inline void EvaluateUnaryOpInPlace(FPreshaderStack& Stack, const Operatio
 	// to a loose EValueType and array of FValueComponent, as opposed to requiring those two things to be copied into an FValue first.
 	// It's possible for any given operation to modify the type, so we override the type of the top item based on the return value.
 	FPreshaderValue Top = Stack.PeekValue();
-	if (!Top.Type.IsStruct())
-	{
-		Stack.OverrideTopType(Op(Top.Type.ValueType, Top.Component));
-	}
+	Stack.OverrideTopType(Op(Top.Type.ValueType, Top.Component));
 }
 
 static inline void EvaluateUnaryOpInPlaceDebug(FPreshaderDebugStack& Stack, const TCHAR* Op)
@@ -913,18 +712,11 @@ static inline void EvaluateBinaryOpInPlace(FPreshaderStack& Stack, const Operati
 	// Lhs is one below top of stack, Rhs is top
 	FPreshaderValue Lhs = Stack.PeekValue(1);
 	FPreshaderValue Rhs = Stack.PeekValue(0);
-	if (Lhs.Type.IsStruct() || Rhs.Type.IsStruct())
-	{
-		// Throw up our hands if one of the inputs is a struct, and run the old logic.  Probably a bug for a struct to be passed to a BinaryOp.
-		EvaluateBinaryOp(Stack, FallbackOp);
-	}
-	else
-	{
-		// Initialize to avoid static analysis warning -- all code paths do fill in ComponentsConsumed
-		int32 ComponentsConsumed = 0;
-		EValueType ResultType = Op(Lhs.Type.ValueType, Rhs.Type.ValueType, TArrayView<FValueComponent>(Lhs.Component.GetData(), Lhs.Component.Num() + Rhs.Component.Num()), ComponentsConsumed);
-		Stack.MergeTopTwoValues(ResultType, ComponentsConsumed);
-	}
+
+	// Initialize to avoid static analysis warning -- all code paths do fill in ComponentsConsumed
+	int32 ComponentsConsumed = 0;
+	EValueType ResultType = Op(Lhs.Type.ValueType, Rhs.Type.ValueType, TArrayView<FValueComponent>(Lhs.Component.GetData(), Lhs.Component.Num() + Rhs.Component.Num()), ComponentsConsumed);
+	Stack.MergeTopTwoValues(ResultType, ComponentsConsumed);
 }
 
 template<typename Operation>
@@ -956,7 +748,6 @@ static void EvaluateComponentSwizzle(FPreshaderStack& Stack, FPreshaderDataConte
 	// the elements, so we can still access them, but saves time over having to re-fetch the component pointer
 	// in case the component array gets resized between the read and write.
 	const FPreshaderType& OriginalType = Stack.PeekType();
-	check(OriginalType.IsStruct() == false);
 
 	const int32 OriginalNumComponents = GetValueTypeDescription(OriginalType.ValueType).NumComponents;
 	const int32 NumElements = (int32)ReadPreshaderValue<uint8>(Data);
@@ -1022,7 +813,7 @@ static void EvaluateComponentSwizzle(FPreshaderStack& Stack, FPreshaderDataConte
 		}
 		break;
 	default:
-		UE_LOG(LogMaterial, Fatal, TEXT("Invalid number of swizzle elements: %d"), NumElements);
+		UE_LOGF(LogMaterial, Fatal, "Invalid number of swizzle elements: %d", NumElements);
 		break;
 	}
 }
@@ -1282,40 +1073,6 @@ static void EvaluateSparseTextureUniform(const FMaterialRenderContext& Context, 
 	}
 }
 
-static void EvaluateJump(FPreshaderDataContext& RESTRICT Data)
-{
-	const int32 JumpOffset = ReadPreshaderValue<int32>(Data);
-	check(Data.Ptr + JumpOffset <= Data.EndPtr);
-	Data.Ptr += JumpOffset;
-}
-
-static void EvaluateJumpIfFalse(FPreshaderStack& Stack, FPreshaderDataContext& RESTRICT Data)
-{
-	const int32 JumpOffset = ReadPreshaderValue<int32>(Data);
-	check(Data.Ptr + JumpOffset <= Data.EndPtr);
-
-	const FValue ConditionValue = Stack.PopValue().AsShaderValue();
-	if (!ConditionValue.AsBoolScalar())
-	{
-		Data.Ptr += JumpOffset;
-	}
-}
-
-static void EvaluateJumpIfFalse(FPreshaderDebugStack& Stack, FPreshaderDataContext& RESTRICT Data)
-{
-	Stack.OpCount++;
-
-	const int32 JumpOffset = ReadPreshaderValue<int32>(Data);
-	check(Data.Ptr + JumpOffset <= Data.EndPtr);
-
-	// It's complicated to include conditional jumps in a stack evaluator.  Ideally we'd want to evaluate and display both
-	// branches, but that requires evaluating both branches forward to where the branches reach the same instruction
-	// again, then converting stack entries that diverge between the two code paths to include a conditional expression.
-
-	// The new translator can generate conditionals, until as above is implemented, ignore the conditional.
-	// This may elevate the reported count as actually exclusive branches may both be debug evaluated.
-}
-
 FPreshaderValue EvaluatePreshader(const FUniformExpressionSet* UniformExpressionSet, const FMaterialRenderContext& Context, FPreshaderStack& Stack, FPreshaderDataContext& RESTRICT Data)
 {
 	uint8 const* const DataEnd = Data.EndPtr;
@@ -1328,8 +1085,6 @@ FPreshaderValue EvaluatePreshader(const FUniformExpressionSet* UniformExpression
 		{
 		case EPreshaderOpcode::ConstantZero: EvaluateConstantZero(Stack, Data); break;
 		case EPreshaderOpcode::Constant: EvaluateConstant(Stack, Data); break;
-		case EPreshaderOpcode::GetField: EvaluateGetField(Stack, Data); break;
-		case EPreshaderOpcode::SetField: EvaluateSetField(Stack, Data); break;
 		case EPreshaderOpcode::Parameter:
 			EvaluateParameter(Stack, UniformExpressionSet, ReadPreshaderValue<uint16>(Data), Context);
 			break;
@@ -1384,10 +1139,8 @@ FPreshaderValue EvaluatePreshader(const FUniformExpressionSet* UniformExpression
 		case EPreshaderOpcode::ExternalTextureCoordinateOffset: EvaluateExternalTextureCoordinateOffset(Context, Stack, Data); break;
 		case EPreshaderOpcode::RuntimeVirtualTextureUniform: EvaluateRuntimeVirtualTextureUniform(Context, Stack, Data); break;
 		case EPreshaderOpcode::SparseVolumeTextureUniform: EvaluateSparseTextureUniform(Context, Stack, Data); break;
-		case EPreshaderOpcode::Jump: EvaluateJump(Data); break;
-		case EPreshaderOpcode::JumpIfFalse: EvaluateJumpIfFalse(Stack, Data); break;
 		default:
-			UE_LOG(LogMaterial, Fatal, TEXT("Unknown preshader opcode %d"), (uint8)Opcode);
+			UE_LOGF(LogMaterial, Fatal, "Unknown preshader opcode %d", (uint8)Opcode);
 			break;
 		}
 	}
@@ -1419,8 +1172,6 @@ static void EvaluatePreshaderDebug(const FUniformExpressionSet* UniformExpressio
 		{
 		case EPreshaderOpcode::ConstantZero: EvaluateConstantZero(Stack, Data); break;
 		case EPreshaderOpcode::Constant: EvaluateConstant(Stack, Data); break;
-		case EPreshaderOpcode::GetField: EvaluateGetField(Stack, Data); break;
-		case EPreshaderOpcode::SetField: EvaluateSetField(Stack, Data); break;
 		case EPreshaderOpcode::Parameter:
 			EvaluateParameter(Stack, UniformExpressionSet, ReadPreshaderValue<uint16>(Data), Context);
 			break;
@@ -1475,10 +1226,8 @@ static void EvaluatePreshaderDebug(const FUniformExpressionSet* UniformExpressio
 		case EPreshaderOpcode::ExternalTextureCoordinateOffset: EvaluateExternalTextureCoordinateOffset(Context, Stack, Data); break;
 		case EPreshaderOpcode::RuntimeVirtualTextureUniform: EvaluateRuntimeVirtualTextureUniform(Context, Stack, Data); break;
 		case EPreshaderOpcode::SparseVolumeTextureUniform: EvaluateSparseTextureUniform(Context, Stack, Data); break;
-		case EPreshaderOpcode::Jump: EvaluateJump(Data); break;
-		case EPreshaderOpcode::JumpIfFalse: EvaluateJumpIfFalse(Stack, Data); break;
 		default:
-			UE_LOG(LogMaterial, Fatal, TEXT("Unknown preshader opcode %d"), (uint8)Opcode);
+			UE_LOGF(LogMaterial, Fatal, "Unknown preshader opcode %d", (uint8)Opcode);
 			break;
 		}
 	}
@@ -1524,9 +1273,8 @@ FPreshaderValue FPreshaderData::EvaluateConstant(const FMaterial& Material, FPre
 
 void FPreshaderData::AppendHash(FXxHash64Builder& OutHasher) const
 {
+	OutHasher.Update(&bPreshader2, sizeof(bPreshader2));
 	OutHasher.Update(Names.GetData(), Names.Num() * Names.GetTypeSize());
-	OutHasher.Update(StructTypes.GetData(), StructTypes.Num() * StructTypes.GetTypeSize());
-	OutHasher.Update(StructComponentTypes.GetData(), StructComponentTypes.Num() * StructComponentTypes.GetTypeSize());
 	OutHasher.Update(Data.GetData(), Data.Num() * Data.GetTypeSize());
 }
 

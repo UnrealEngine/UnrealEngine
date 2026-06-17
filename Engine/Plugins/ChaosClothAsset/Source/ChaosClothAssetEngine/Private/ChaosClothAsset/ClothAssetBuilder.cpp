@@ -220,7 +220,7 @@ void UChaosClothAsset::FBuilder::BuildLod(FSkeletalMeshLODModel& LODModel, const
 			if (!ClothAsset.GetMaterials().IsValidIndex(MaterialIndex))
 			{
 				const FString MaterialPath = RenderPatternFacade.GetRenderMaterialSoftObjectPathName().ToString();
-				UE_LOG(LogChaosClothAsset, Warning, TEXT("Cloth Asset BuildLod: Pattern %d in LOD %d has invalid material index. Material index is %d, asset has %d materials. Expected material path for this pattern: %s"),
+				UE_LOGF(LogChaosClothAsset, Warning, "Cloth Asset BuildLod: Pattern %d in LOD %d has invalid material index. Material index is %d, asset has %d materials. Expected material path for this pattern: %ls",
 					SectionIndex, LodIndex, MaterialIndex, ClothAsset.GetMaterials().Num(), *MaterialPath);
 			}
 

@@ -25,38 +25,7 @@ void UEnvQueryGenerator_ProjectedPoints::ProjectAndFilterNavPoints(TArray<FNavLo
 	const ANavigationData* NavData = nullptr;
 	if (ProjectionData.TraceMode != EEnvQueryTrace::None)
 	{
-		if (NavDataOverrideContext)
-		{
-			TArray<AActor*> NavDataCandidateActors;
-			if (QueryInstance.PrepareContext(NavDataOverrideContext, NavDataCandidateActors))
-			{
-				const UNavigationSystemV1* NavigationSystem = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
-
-				for (const AActor* NavDataCandidateActor : NavDataCandidateActors)
-				{
-					if (const ANavigationData* NavDataCandidate = Cast<ANavigationData>(NavDataCandidateActor))
-					{
-						// NavigationData found, we can stop here
-						NavData = NavDataCandidate;
-						break;
-					}
-					else if (const APawn* PawnCandidate = Cast<APawn>(NavDataCandidateActor))
-					{
-						// Check if this actor use a NavData that could be used
-						if (NavigationSystem)
-						{
-							NavData = NavigationSystem->GetNavDataForProps(PawnCandidate->GetNavAgentPropertiesRef());
-							break;
-						}
-					}
-				}
-			}
-		}
-
-		if (!NavData)
-		{
-			NavData = FEQSHelpers::FindNavigationDataForQuery(QueryInstance);
-		}
+		NavData = FEQSHelpers::FindNavigationDataForQuery(QueryInstance, NavDataOverrideContext);
 	}
 
 	const UObject* Querier = QueryInstance.Owner.Get();

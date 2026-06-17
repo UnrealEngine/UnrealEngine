@@ -6,6 +6,8 @@
 #include "UObject/Object.h"
 #include "SceneStatePlayer.generated.h"
 
+#define UE_API SCENESTATE_API
+
 class USceneStateObject;
 
 /**
@@ -25,7 +27,7 @@ public:
 	}
 
 	/** Sets the class of the root state object. Destroying the existing one */
-	SCENESTATE_API void SetSceneStateClass(TSubclassOf<USceneStateObject> InSceneStateClass);
+	UE_API void SetSceneStateClass(TSubclassOf<USceneStateObject> InSceneStateClass);
 
 	USceneStateObject* GetSceneState() const
 	{
@@ -33,26 +35,26 @@ public:
 	}
 
 	/** Returns the context name for this player, for debugging purposes */
-	SCENESTATE_API FString GetContextName() const;
+	UE_API FString GetContextName() const;
 
 	/** Returns the context object for this player */
-	SCENESTATE_API UObject* GetContextObject() const;
+	UE_API UObject* GetContextObject() const;
 
 	/** Should be called prior to the start of the execution */
-	SCENESTATE_API void Setup();
+	UE_API void Setup();
 
 	/** Should be called to start the execution of the scene state object */
-	SCENESTATE_API void Begin();
+	UE_API void Begin();
 
 	/** Should be called every tick during the execution of the scene state object */
-	SCENESTATE_API void Tick(float InDeltaTime);
+	UE_API void Tick(float InDeltaTime);
 
 	/** Should be called to end the execution of the scene state object */
-	SCENESTATE_API void End();
+	UE_API void End();
 
 	//~ Begin UObject
 #if WITH_EDITOR
-	SCENESTATE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 	//~ End UObject
 
@@ -93,3 +95,5 @@ protected:
 	bool bEditableSceneStateClass = true;
 #endif
 };
+
+#undef UE_API

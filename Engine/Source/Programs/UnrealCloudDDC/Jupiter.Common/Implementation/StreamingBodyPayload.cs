@@ -165,9 +165,9 @@ namespace Jupiter.Common.Implementation
 		public long MemoryBufferSize { get; set; } = int.MaxValue;
 
 		/// <summary>
-		/// The default root to create temporary buffered files under, defaults to %TEMP% or /tmp
+		/// The default root to create temporary buffered files under, defaults to %TEMP%/temp-payloads or /tmp/temp-payloads
 		/// </summary>
-		public string FilesystemTempPayloadRoot { get; set; } = Path.GetTempPath();
+		public string FilesystemTempPayloadRoot { get; set; } = Path.Combine(Path.GetTempPath(), "temp-payloads");
 	}
 
 	public class BufferedPayloadFactory

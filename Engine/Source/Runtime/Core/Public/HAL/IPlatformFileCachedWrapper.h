@@ -34,9 +34,7 @@ public:
 		FlushCache();
 	}
 	
-	virtual ~FCachedFileHandle()
-	{
-	}
+	virtual ~FCachedFileHandle() = default;
 
 	
 	virtual int64		Tell() override
@@ -309,7 +307,7 @@ public:
 				bResult = true;
 			}
 
-			UE_LOG(LogPlatformFile, Verbose, TEXT("%s cached read wrapper"), bResult ? TEXT("Using") : TEXT("Not using"));
+			UE_LOGF(LogPlatformFile, Verbose, "%ls cached read wrapper", bResult ? TEXT("Using") : TEXT("Not using"));
 		}
 #endif
 		return bResult;
@@ -459,6 +457,10 @@ public:
 	virtual FOpenMappedResult OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None, int64 MaximumSize = 0) override
 	{
 		return LowerLevel->OpenMappedEx(Filename, OpenOptions, MaximumSize);
+	}
+	virtual FOpenMappedResult OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions = EOpenMappedFlags::None, int64 MaximumSize = 0) override
+	{
+		return LowerLevel->OpenMappedEx2(Filename, OpenOptions, MaximumSize);
 	}
 	virtual void SetAsyncMinimumPriority(EAsyncIOPriorityAndFlags MinPriority) override
 	{

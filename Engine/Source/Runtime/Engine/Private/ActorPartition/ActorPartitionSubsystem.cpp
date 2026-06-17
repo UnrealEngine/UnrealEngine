@@ -281,7 +281,7 @@ public:
 				ExistingActor->Modify();
 				// Don't go through AActor::Rename here because we aren't changing outers (the actor's level). We just want to rename that actor 
 				// out of the way so we can spawn the new one in the exact same package, keeping the package name intact.
-				ExistingActor->UObject::Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
+				ExistingActor->UObject::Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 				
 				// Reuse ActorGuid so that ActorDesc can be updated on save
 				SpawnParams.OverrideActorGuid = ExistingActor->GetActorGuid();
@@ -479,7 +479,7 @@ bool UActorPartitionSubsystem::MoveActorToDataLayers(APartitionActor* InActor, c
 				DependantObjects.Add(Object);
 			}
 			return true;
-		}, false, RF_NoFlags, EInternalObjectFlags::Garbage); // Skip garbage objects (like child actors destroyed when de-externalizing the actor)
+		}, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage); // Skip garbage objects (like child actors destroyed when de-externalizing the actor)
 
 		InActor->SetPackageExternal(true, bShouldDirty, InNewActorPackage);
 		check(InNewActorPackage == InActor->GetExternalPackage());
@@ -499,13 +499,13 @@ bool UActorPartitionSubsystem::MoveActorToDataLayers(APartitionActor* InActor, c
 
 	if (!InActor->IsPartitionActorNameAffectedByDataLayers())
 	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("Failed to move actor %s to Data Layers: Use UDataLayerEditorSubsystem::MoveActorToDataLayers instead."), *InActor->GetName());
+		UE_LOGF(LogWorldPartition, Warning, "Failed to move actor %ls to Data Layers: Use UDataLayerEditorSubsystem::MoveActorToDataLayers instead.", *InActor->GetName());
 		return false;
 	}
 
 	UWorld* World = InActor->GetWorld();
 	TArray<FName> DataLayerInstanceNames;
-	Algo::Transform(InDataLayerInstances, DataLayerInstanceNames, [](UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->GetDataLayerFName(); });
+	Algo::Transform(InDataLayerInstances, DataLayerInstanceNames, [](UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->GetFName(); });
 	const uint32 DataLayerEditorContextHash = FDataLayerEditorContext(World, DataLayerInstanceNames).GetHash();
 	const FActorPartitionIdentifier ActorPartitionId(InActor->GetClass(), InActor->GetGridGuid(), FActorPartitionContextHash::Get(InActor->GetContentBundleGuid(), DataLayerEditorContextHash));
 	const TUniquePtr<FWorldPartitionActorDesc> ActorDesc = InActor->CreateActorDesc();
@@ -532,7 +532,7 @@ bool UActorPartitionSubsystem::MoveActorToDataLayers(APartitionActor* InActor, c
 		FText FailureReason;
 		if (!FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer({ InActor }, Params, &FailureReason))
 		{
-			UE_LOG(LogWorldPartition, Warning, TEXT("Can't move actor %s to External Data Layer. %s"), *InActor->GetName(), *FailureReason.ToString());
+			UE_LOGF(LogWorldPartition, Warning, "Can't move actor %ls to External Data Layer. %ls", *InActor->GetName(), *FailureReason.ToString());
 			return false;
 		}
 	}
@@ -542,7 +542,7 @@ bool UActorPartitionSubsystem::MoveActorToDataLayers(APartitionActor* InActor, c
 	constexpr bool bBoundsSearch = false;
 	if (APartitionActor* ExistingActor = GetActor(ActorPartitionId, CellCoord, bCreate, InActor->GetGridSize(), bBoundsSearch); ExistingActor && (ExistingActor != InActor))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Failed to move actor %s to Data Layers: Another partition actor %s already exists."), *InActor->GetName(), *ExistingActor->GetName());
+		UE_LOGF(LogEngine, Warning, "Failed to move actor %ls to Data Layers: Another partition actor %ls already exists.", *InActor->GetName(), *ExistingActor->GetName());
 		return false;
 	}
 
@@ -591,12 +591,19 @@ bool UActorPartitionSubsystem::MoveActorToDataLayers(APartitionActor* InActor, c
 	InActor->Rename(*NewActorName, nullptr, REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty);
 	APartitionActor::SetLabelForActor(InActor, ActorPartitionId, InActor->GetGridSize(), CellCoord.X, CellCoord.Y, CellCoord.Z);
 
-	// Move to new Data Layers (except for the External Data Layer)
+	// Move to new Data Layers:
+	// First, remove all non-EDL layers
 	const bool bIncludeExternalDataLayerAsset = false;
 	for (const UDataLayerAsset* DataLayerAsset : InActor->GetDataLayerAssets(bIncludeExternalDataLayerAsset))
 	{
 		FAssignActorDataLayer::RemoveDataLayerAsset(InActor, DataLayerAsset);
 	}
+	// Second, move to new External Data Layer if any or different. Subsequent valid data layers should be in that EDL, and the EDL must be added first for package paths to allow adding the DLs.
+	if (OldExternalDataLayerAsset != NewExternalDataLayerAsset)
+	{
+		verify(FExternalDataLayerHelper::MoveActorsToExternalDataLayer({ InActor }, Params));
+	}
+	// Finally, apply the rest of the layers
 	for (const UDataLayerInstance* DataLayerInstance : InDataLayerInstances)
 	{
 		if (const UDataLayerAsset* DataLayerAsset = !DataLayerInstance->IsA<UExternalDataLayerInstance>() ? DataLayerInstance->GetAsset() : nullptr)
@@ -604,11 +611,7 @@ bool UActorPartitionSubsystem::MoveActorToDataLayers(APartitionActor* InActor, c
 			FAssignActorDataLayer::AddDataLayerAsset(InActor, DataLayerAsset);
 		}
 	}
-	// Move to new External Data Layer
-	if (OldExternalDataLayerAsset != NewExternalDataLayerAsset)
-	{
-		verify(FExternalDataLayerHelper::MoveActorsToExternalDataLayer({ InActor }, Params));
-	}
+
 	return true;
 }
 

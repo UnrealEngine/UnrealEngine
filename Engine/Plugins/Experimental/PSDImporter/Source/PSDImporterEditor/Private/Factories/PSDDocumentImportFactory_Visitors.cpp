@@ -85,7 +85,7 @@ void FPSDDocumentImportFactory_Visitors::OnImportComplete()
 
 		if (!EditorAssetSubsystem->DeleteAsset(LayerTexturePath))
 		{
-			UE_LOG(LogPSDImporterEditor, Error, TEXT("Error deleting texture asset for layer."));
+			UE_LOGF(LogPSDImporterEditor, Error, "Error deleting texture asset for layer.");
 		}
 	};
 
@@ -210,7 +210,7 @@ void FPSDDocumentImportFactory_Visitors::OnImportLayer(const FLayerInputType& In
 
 					if (!LayerTexture)
 					{
-						UE_LOG(LogPSDImporterEditor, Error, TEXT("Error creating texture for layer"));
+						UE_LOGF(LogPSDImporterEditor, Error, "Error creating texture for layer");
 					}
 					else
 					{
@@ -262,7 +262,7 @@ void FPSDDocumentImportFactory_Visitors::OnImportLayer(const FLayerInputType& In
 
 							if (!MaskTexture)
 							{
-								UE_LOG(LogPSDImporterEditor, Error, TEXT("Error creating mask texture for layer"));
+								UE_LOGF(LogPSDImporterEditor, Error, "Error creating mask texture for layer");
 							}
 							else
 							{

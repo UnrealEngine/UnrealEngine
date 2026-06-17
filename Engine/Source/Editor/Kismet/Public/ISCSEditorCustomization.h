@@ -14,7 +14,7 @@ class USceneComponent;
 class ISCSEditorCustomization
 {
 public:
-	virtual ~ISCSEditorCustomization() {}
+	virtual ~ISCSEditorCustomization() = default;
 
 	/** 
 	 * Process click in the viewport.

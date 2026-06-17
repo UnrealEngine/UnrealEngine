@@ -17,6 +17,7 @@
 #include "WorldPartition/DataLayer/DataLayerInstanceProviderInterface.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #if WITH_EDITOR
+#include "WorldPartition/WorldPartitionSubsystem.h"
 #include "CookPackageSplitter.h"
 #include "Misc/HierarchicalLogArchive.h"
 #endif
@@ -87,9 +88,6 @@ public:
 	ENGINE_API const UObject* GetLevelMountPointContextObject() const;
 
 #if WITH_EDITOR
-	UE_DEPRECATED(5.4, "PopulateGeneratorPackageForCook is depreacted and was replaced by OnPopulateGeneratorPackageForCook")
-	ENGINE_API void PopulateGeneratorPackageForCook();
-
 	//~Begin IWorldPartitionCookPackageObject interface
 	virtual bool IsLevelPackage() const override { return false; }
 	virtual const UExternalDataLayerAsset* GetExternalDataLayerAsset() const override { return ExternalDataLayerAsset; }
@@ -168,10 +166,18 @@ public:
 	static ENGINE_API FWorldPartitionStreamingContext Create(const UWorld* InWorld);
 	ENGINE_API FWorldPartitionStreamingContext();
 	bool IsValid() const { return bIsValid; }
+	ENGINE_API EDataLayerRuntimeState GetDataLayerEffectiveRuntimeState(FName DataLayerName) const;
+#if WITH_EDITOR
+	const FDynamicLoadingRangeScales& GetDynamicLoadingRangeScales() const { return DynamicLoadingRangeScales; }
+#endif // WITH_EDITOR
 
 private:
 	ENGINE_API FWorldPartitionStreamingContext(const UWorld* InWorld);
-	ENGINE_API FWorldPartitionStreamingContext(EWorldPartitionDataLayersLogicOperator InDataLayersLogicOperator, const FWorldDataLayersEffectiveStates& InDataLayerEffectiveStates, int32 InUpdateStreamingStateEpoch);
+	ENGINE_API FWorldPartitionStreamingContext(EWorldPartitionDataLayersLogicOperator InDataLayersLogicOperator, const FWorldDataLayersEffectiveStates& InDataLayerEffectiveStates, int32 InUpdateStreamingStateEpoch
+#if WITH_EDITOR
+		, const FDynamicLoadingRangeScales& InDynamicLoadingRangeScales = {}
+#endif // WITH_EDITOR
+	);
 
 	int32 GetResolvingDataLayersRuntimeStateEpoch() const { check(IsValid()); return DataLayerEffectiveStates->GetUpdateEpoch(); }
 	int32 GetUpdateStreamingStateEpoch() const { check(IsValid()); return UpdateStreamingStateEpoch; }
@@ -181,11 +187,23 @@ private:
 	EWorldPartitionDataLayersLogicOperator DataLayersLogicOperator;
 	const FWorldDataLayersEffectiveStates* DataLayerEffectiveStates;
 	int32 UpdateStreamingStateEpoch;
+#if WITH_EDITOR
+	FDynamicLoadingRangeScales DynamicLoadingRangeScales;
+#endif // WITH_EDITOR
 
 	friend class UWorldPartitionStreamingPolicy;
 	friend class UWorldPartitionRuntimeCell;
 	friend class UWorldPartitionRuntimeCellData;
 };
+
+#if WITH_EDITOR
+struct FFixedGridInfo
+{
+	uint32 CellSize = 0;
+	FVector Origin = FVector::ZeroVector;
+	bool bIs2D = false;
+};
+#endif
 
 UCLASS(Abstract, Config=Engine, AutoExpandCategories=(WorldPartition), Within=WorldPartition, MinimalAPI)
 class UWorldPartitionRuntimeHash : public UObject
@@ -194,6 +212,7 @@ class UWorldPartitionRuntimeHash : public UObject
 
 	friend class UWorldPartition;
 	friend class URuntimePartition;
+	friend class UWorldPartitionStreamingPolicy;
 
 #if WITH_EDITOR
 	virtual void SetDefaultValues() {}
@@ -204,32 +223,19 @@ class UWorldPartitionRuntimeHash : public UObject
 	virtual FName GetDefaultGrid() const { return NAME_None; }
 	virtual bool IsValidGrid(FName GridName, const UClass* ActorClass) const { return false; }
 	virtual bool IsValidHLODLayer(FName GridName, const FSoftObjectPath& HLODLayerPath) const { return false; }
+	virtual TOptional<FFixedGridInfo> GetFixedGridInfo(FName InGridName) const { return {}; }
+	virtual void ForEachHLODLayer(TFunctionRef<bool(FName, FName, int32)> Func) const {}; // RuntimePartitionName, HLODSetupName, HLODSetupIndex
+	virtual int32 ComputeHLODHierarchyDepth() const { return 0; }
+	virtual FName ResolveRuntimeGridNameForHLODLayer(FName RuntimeGrid, const FSoftObjectPath& HLODLayerPath) const { return NAME_None; }
+	virtual bool CopyGridSetupFrom(const UWorldPartitionRuntimeHash* Other) { return false; }
 	virtual void DrawPreview() const {}
 
 	virtual bool HasStreamingContent() const { return false; }
 	ENGINE_API URuntimeHashExternalStreamingObjectBase* StoreStreamingContentToExternalStreamingObject();
 
-	UE_DEPRECATED(5.5, "StoreStreamingContentToExternalStreamingObject(FName) is deprecated, use StoreStreamingContentToExternalStreamingObject() instead")
-	URuntimeHashExternalStreamingObjectBase* StoreStreamingContentToExternalStreamingObject(FName InStreamingObjectName) { return StoreStreamingContentToExternalStreamingObject(); }
-
 	ENGINE_API virtual void FlushStreamingContent();
 	virtual TSubclassOf<URuntimeHashExternalStreamingObjectBase> GetExternalStreamingObjectClass() const PURE_VIRTUAL(UWorldPartitionRuntimeHash::GetExternalStreamingObjectClass, return nullptr;);
 	ENGINE_API virtual void DumpStateLog(FHierarchicalLogArchive& Ar) const;
-
-	//~Begin Deprecation
-	UE_DEPRECATED(5.4, "Use StoreStreamingContentToExternalStreamingObject instead.")
-	virtual URuntimeHashExternalStreamingObjectBase* StoreToExternalStreamingObject(UObject* StreamingObjectOuter, FName StreamingObjectName) { return nullptr; }
-	UE_DEPRECATED(5.4, "Use FlushStreamingContent instead.")
-	virtual void FlushStreaming() { FlushStreamingContent(); }
-	UE_DEPRECATED(5.4, "PrepareGeneratorPackageForCook is deprecated.")
-	bool PrepareGeneratorPackageForCook(TArray<UPackage*>& OutModifiedPackages) { return false; }
-	UE_DEPRECATED(5.4, "PopulateGeneratorPackageForCook is deprecated.")
-	bool PopulateGeneratorPackageForCook(const TArray<FWorldPartitionCookPackage*>& PackagesToCook, TArray<UPackage*>& OutModifiedPackages) { return false; }
-	UE_DEPRECATED(5.4, "PopulateGeneratedPackageForCook is deprecated.")
-	bool PopulateGeneratedPackageForCook(const FWorldPartitionCookPackage& PackagesToCook, TArray<UPackage*>& OutModifiedPackages) { return false; }
-	UE_DEPRECATED(5.4, "GetCellForPackage is deprecated.")
-	UWorldPartitionRuntimeCell* GetCellForPackage(const FWorldPartitionCookPackage& PackageToCook) const { return nullptr; }
-	//~End Deprecation
 #endif
 
 	virtual void OnBeginPlay() {}
@@ -254,11 +260,6 @@ public:
 		int32 Num() const { return Cells.Num(); }
 		TSet<const UWorldPartitionRuntimeCell*>& GetCells() { return Cells; }
 
-		//~Begin Deprecation
-		UE_DEPRECATED(5.5, "Use version that takes FWorldPartitionStreamingContext instead.")
-		void AddCell(const UWorldPartitionRuntimeCell* Cell, const FWorldPartitionStreamingSource& Source, const FSphericalSector& SourceShape) {}
-		//~End Deprecation
-
 	private:
 		TSet<const UWorldPartitionRuntimeCell*> Cells;
 	};
@@ -272,8 +273,6 @@ public:
 
 	ENGINE_API bool IsCellRelevantFor(bool bClientOnlyVisible) const;
 
-	UE_DEPRECATED(5.6, "Use version that has also flags if streaming should block (bOutShouldBlock) instead.")
-	ENGINE_API EWorldPartitionStreamingPerformance GetStreamingPerformance(const TSet<const UWorldPartitionRuntimeCell*>& CellsToActivate) const;	
 	ENGINE_API EWorldPartitionStreamingPerformance GetStreamingPerformance(const TSet<const UWorldPartitionRuntimeCell*>& CellsToActivate, bool& bOutShouldBlock) const;	
 
 	ENGINE_API virtual bool IsExternalStreamingObjectInjected(URuntimeHashExternalStreamingObjectBase* InExternalStreamingObject) const;
@@ -292,8 +291,6 @@ public:
 	ENGINE_API UWorldPartitionRuntimeCell* CreateRuntimeCell(UClass* CellClass, UClass* CellDataClass, const FString& CellName, const FString& CellInstanceSuffix, UObject* InOuter = nullptr);
 
 protected:
-	UE_DEPRECATED(5.6, "Use version that has also flags if streaming should block (bOutShouldBlock) instead.")
-	virtual EWorldPartitionStreamingPerformance GetStreamingPerformanceForCell(const UWorldPartitionRuntimeCell* Cell) const;
 	virtual EWorldPartitionStreamingPerformance GetStreamingPerformanceForCell(const UWorldPartitionRuntimeCell* Cell, bool& bOutShouldBlock) const;
 
 #if WITH_EDITORONLY_DATA
@@ -321,6 +318,9 @@ protected:
 #endif
 
 	TSet<TWeakObjectPtr<URuntimeHashExternalStreamingObjectBase>> InjectedExternalStreamingObjects;
+
+	// Variable set in scoped guard to skip non spatials cells in repeated queries
+	mutable bool bQueryNonSpatialCells = true;
 
 	virtual bool SupportsWorldAssetStreaming(const FName& InTargetGrid) { return false; }
 	virtual FGuid RegisterWorldAssetStreaming(const UWorldPartition::FRegisterWorldAssetStreamingParams& InParams) { return FGuid(); }

@@ -4,6 +4,7 @@
 
 #include "Settings/CaptureManagerEditorTemplateTokens.h"
 #include "Settings/CaptureManagerEditorSettings.h"
+#include "CaptureManagerEncoderNamingTokens.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Editor.h"
@@ -110,6 +111,30 @@ void FCaptureManagerEditorSettingsCustomization::CustomizeDetails(IDetailLayoutB
 		LensFileArgs.AdditionalNamespacesToInclude.Add(LensFileTokens->GetNamespace());
 	}
 	BuildSlate(LensFileTokensHandle, LensFileTokensRow, LensFileArgs);
+
+	// Video command tokens
+	const TSharedRef<IPropertyHandle> VideoCommandTokensHandle = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCaptureManagerEditorSettings, VideoCommandTokens));
+	IDetailPropertyRow* VideoCommandTokensRow = InDetailBuilder.EditDefaultProperty(VideoCommandTokensHandle);
+	check(VideoCommandTokensRow);
+
+	FNamingTokenFilterArgs VideoCommandArgs = DefaultArgs;
+	if (const TObjectPtr<const UCaptureManagerVideoEncoderTokens> VideoTokens = GetDefault<UCaptureManagerEditorSettings>()->GetVideoEncoderNamingTokens())
+	{
+		VideoCommandArgs.AdditionalNamespacesToInclude.Add(VideoTokens->GetNamespace());
+	}
+	BuildSlate(VideoCommandTokensHandle, VideoCommandTokensRow, VideoCommandArgs);
+
+	// Audio command tokens
+	const TSharedRef<IPropertyHandle> AudioCommandTokensHandle = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCaptureManagerEditorSettings, AudioCommandTokens));
+	IDetailPropertyRow* AudioCommandTokensRow = InDetailBuilder.EditDefaultProperty(AudioCommandTokensHandle);
+	check(AudioCommandTokensRow);
+
+	FNamingTokenFilterArgs AudioCommandArgs = DefaultArgs;
+	if (const TObjectPtr<const UCaptureManagerAudioEncoderTokens> AudioTokens = GetDefault<UCaptureManagerEditorSettings>()->GetAudioEncoderNamingTokens())
+	{
+		AudioCommandArgs.AdditionalNamespacesToInclude.Add(AudioTokens->GetNamespace());
+	}
+	BuildSlate(AudioCommandTokensHandle, AudioCommandTokensRow, AudioCommandArgs);
 
 	// Global tokens
 	const TSharedRef<IPropertyHandle> GlobalTokensHandle = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCaptureManagerEditorSettings, GlobalTokens));

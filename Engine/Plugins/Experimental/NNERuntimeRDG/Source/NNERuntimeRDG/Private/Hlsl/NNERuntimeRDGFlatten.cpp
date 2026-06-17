@@ -62,7 +62,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if (Axis > InputRank || Axis < -InputRank)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Flatten: 'Axis' attribute should be in the range [-r,r] with r being the rank of the input (name: %s) however axis is %d while rank is %d."), *InputTensorDescs[0].GetName(), Axis, InputRank);
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Flatten: 'Axis' attribute should be in the range [-r,r] with r being the rank of the input (name: %ls) however axis is %d while rank is %d.", *InputTensorDescs[0].GetName(), Axis, InputRank);
 				return false;
 			}
 			if (Axis < 0)
@@ -84,7 +84,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			const FTensorRDG& Output = *OutputTensors[0];
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorFlatten, "NNE.Operator.Hlsl.Flatten");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorFlatten);
 
 			AddCopyBufferPass(GraphBuilder, Output.GetBuffer(), Data.GetBuffer());
 		}

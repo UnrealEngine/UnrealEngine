@@ -189,7 +189,7 @@ PAS_HEAP_CONFIG_SPECIALIZATION_DECLARATIONS(jit_heap_config);
             .shared_payload_size = 0, \
             .exclusive_payload_size = JIT_SMALL_PAGE_SIZE, \
             .shared_logging_mode = pas_segregated_deallocation_no_logging_mode, \
-            .exclusive_logging_mode = pas_segregated_deallocation_size_oblivious_logging_mode, \
+            .exclusive_logging_mode = pas_segregated_deallocation_no_logging_mode, \
             .use_reversed_current_word = PAS_ARM64, \
             .check_deallocation = false, \
             .enable_empty_word_eligibility_optimization_for_shared = false, \
@@ -219,7 +219,7 @@ PAS_HEAP_CONFIG_SPECIALIZATION_DECLARATIONS(jit_heap_config);
         .aligned_allocator = jit_aligned_allocator, \
         .aligned_allocator_talks_to_sharing_pool = true, \
         .deallocator = NULL, \
-        .mmap_capability = pas_may_not_mmap, \
+        .mmap_capability = pas_may_not_mmap_or_commit, \
         .root_data = &jit_root_data, \
         .prepare_to_enumerate = jit_prepare_to_enumerate, \
         .for_each_shared_page_directory = jit_heap_config_for_each_shared_page_directory, \

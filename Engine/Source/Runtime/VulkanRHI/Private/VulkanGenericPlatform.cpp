@@ -4,6 +4,7 @@
 #include "VulkanCommandWrappers.h"
 #include "VulkanDevice.h"
 #include "HAL/FileManager.h"
+#include "HAL/Platform.h"
 #include "Misc/CommandLine.h"
 #include "VulkanCommandBuffer.h"
 
@@ -146,8 +147,7 @@ void FVulkanGenericPlatform::DestroySwapchainKHR(VkDevice Device, VkSwapchainKHR
 	VulkanRHI::vkDestroySwapchainKHR(Device, Swapchain, Allocator);
 }
 
-#pragma warning(push)
-#pragma warning(disable : 4191) // warning C4191: 'type cast': unsafe conversion
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 bool FVulkanGenericPlatform::LoadVulkanInstanceFunctions(VkInstance InInstance)
 {
 	if (VulkanDynamicAPI::vkGetInstanceProcAddr != nullptr)
@@ -155,7 +155,7 @@ bool FVulkanGenericPlatform::LoadVulkanInstanceFunctions(VkInstance InInstance)
 		bool bFoundAllEntryPoints = true;
 
 #define GETINSTANCE_VK_ENTRYPOINTS(Type, Func) VulkanDynamicAPI::Func = (Type)VulkanDynamicAPI::vkGetInstanceProcAddr(InInstance, #Func);
-#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == nullptr) { bFoundAllEntryPoints = false; UE_LOG(LogRHI, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == nullptr) { bFoundAllEntryPoints = false; UE_LOGF(LogRHI, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 
 		// Initialize basic common instance entrypoints and verify they are all present
 		ENUM_VK_ENTRYPOINTS_INSTANCE(GETINSTANCE_VK_ENTRYPOINTS);
@@ -171,7 +171,7 @@ bool FVulkanGenericPlatform::LoadVulkanInstanceFunctions(VkInstance InInstance)
 	}
 	return false;
 }
-#pragma warning(pop) // restore 4191
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 
 void FVulkanGenericPlatform::ClearVulkanInstanceFunctions()
@@ -198,3 +198,86 @@ FString FVulkanGenericPlatform::GetVulkanProfileNameForFeatureLevel(ERHIFeatureL
 	}
 	return ProfileName;
 }
+
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+void FVulkanGenericPlatform::OnCreatePipelineCrash(FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, TStringView<TCHAR> ExtraInfo, bool bIsPrecache)
+{
+	auto GetHash = [](const FVulkanShader* Shader)
+	{
+			switch (Shader->Frequency)
+			{
+			case SF_Vertex: return static_cast<const FVulkanVertexShader*>(Shader)->GetHash();
+			case SF_Pixel: return static_cast<const FVulkanPixelShader*>(Shader)->GetHash();
+			case SF_Mesh: return static_cast<const FVulkanMeshShader*>(Shader)->GetHash();
+			case SF_Amplification: return static_cast<const FVulkanTaskShader*>(Shader)->GetHash();
+			case SF_Geometry: return static_cast<const FVulkanGeometryShader*>(Shader)->GetHash();
+
+			case SF_Compute: return static_cast<const FVulkanComputeShader*>(Shader)->GetHash();
+
+			case SF_RayGen:
+			case SF_RayMiss:
+			case SF_RayHitGroup:
+			case SF_RayCallable:
+				return static_cast<const FVulkanRayTracingShader*>(Shader)->GetHash();
+
+			default: return FShaderHash();
+			}
+	};
+
+	constexpr int32 SizeOfHashString = (sizeof(uint64) * 2) + 1;
+
+	// write hash strings out, trying to avoid allocating
+	auto HashToString = [SizeOfHashString](const FShaderHash& ShaderHash, TCHAR(&Output)[SizeOfHashString])
+	{
+		uint8 Bytes[sizeof(uint64)];
+		ShaderHash.ToByteArray(Bytes);
+		static_assert(sizeof(Bytes) * 2 < SizeOfHashString);
+		UE::String::BytesToHex(MakeArrayView(Bytes), Output);
+		Output[sizeof(Bytes) * 2] = '\0';
+	};
+
+	bool bFirstShader = true;
+	int32 StrLength = 0;
+	TCHAR CrashString[4096] = { 0 };
+	for (const FVulkanShader* Shader : Shaders)
+	{
+		if (Shader)
+		{
+			const FShaderHash Hash = GetHash(Shader);
+			TCHAR HashString[SizeOfHashString] = { 0 };
+			HashToString(Hash, HashString);
+			const int32 Ret = FCString::Snprintf(
+				&CrashString[StrLength], UE_ARRAY_COUNT(CrashString) - StrLength, 
+				TEXT("%s%s=%s"),
+				bFirstShader ? TEXT("") : TEXT(", "),
+				GetShaderFrequencyString(Shader->Frequency, false),
+				HashString
+			);
+
+			// Only move forward if call succeeded
+			if (Ret > 0)
+			{
+				StrLength += Ret;
+			}
+
+			bFirstShader = false;
+		}
+	}
+
+	if (!ExtraInfo.IsEmpty())
+	{
+		const int32 Ret = FCString::Snprintf(
+			&CrashString[StrLength], UE_ARRAY_COUNT(CrashString) - StrLength,
+			TEXT(" %.*s"),
+			ExtraInfo.Len(), ExtraInfo.GetData());
+
+		if (Ret > 0)
+		{
+			StrLength += Ret;
+		}
+	}
+
+	Writer.AddString(TEXT("VKhashes"), CrashString);
+	UE_LOGF(LogVulkanRHI, Log, "CreatePipeline: %ls", CrashString);
+}
+#endif // WITH_ADDITIONAL_CRASH_CONTEXTS

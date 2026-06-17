@@ -5,7 +5,7 @@
 =============================================================================*/
 
 #include "PostProcess/DiaphragmDOF.h"
-
+#include "SceneRendering.h"
 
 namespace 
 {
@@ -37,7 +37,7 @@ float ComputeFocalLengthFromFov(const FSceneView& View)
 	// f = 0.5 * d * (1/tan(fov/2))
 
 	float const d = View.FinalPostProcessSettings.DepthOfFieldSensorWidth;
-	float const HalfFOV = FMath::Atan(1.0f / View.ViewMatrices.GetProjectionMatrix().M[0][0]);
+	float const HalfFOV = FMath::Atan(1.0f / View.ViewMatrices.GetViewToClip().M[0][0]);
 	float const FocalLength = 0.5f * d * (1.0f/FMath::Tan(HalfFOV));
 
 	return FocalLength;
@@ -49,7 +49,8 @@ float ComputeFocalLengthFromFov(const FSceneView& View)
 FVector4f DiaphragmDOF::CircleDofHalfCoc(const FViewInfo& View)
 {
 	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DepthOfFieldQuality"));
-	bool bDepthOfField = View.Family->EngineShowFlags.DepthOfField && CVar->GetValueOnRenderThread() > 0 && View.FinalPostProcessSettings.DepthOfFieldFocalDistance > 0;
+	bool bDepthOfField = View.Family->EngineShowFlags.DepthOfField && CVar->GetValueOnRenderThread() > 0 
+		&& View.FinalPostProcessSettings.DepthOfFieldEnabled && View.FinalPostProcessSettings.DepthOfFieldFocalDistance > 0;
 
 	FVector4f Ret(0, 1, 0, 0);
 
@@ -120,8 +121,8 @@ void DiaphragmDOF::FPhysicalCocModel::Compile(const FViewInfo& View)
 		}
 
 		RenderingAspectRatio = float(View.UnscaledViewRect.Width()) / float(View.UnscaledViewRect.Height()) * View.FinalPostProcessSettings.DepthOfFieldAspectRatioScalar;
-		const float HorizontalHalfFOV = FMath::Atan(1.0f / View.ViewMatrices.GetProjectionMatrix().M[0][0]);
-		const float VerticalHalfFOV = FMath::Atan(1.0f / View.ViewMatrices.GetProjectionMatrix().M[1][1]);
+		const float HorizontalHalfFOV = FMath::Atan(1.0f / View.ViewMatrices.GetViewToClip().M[0][0]);
+		const float VerticalHalfFOV = FMath::Atan(1.0f / View.ViewMatrices.GetViewToClip().M[1][1]);
 
 		// If the focal length isn't set, compute based of the sensor height and vertical FOV.
 		const float SensorAspectRatio = RenderingAspectRatio / Squeeze;

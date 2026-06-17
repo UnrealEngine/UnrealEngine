@@ -19,6 +19,7 @@
 namespace UE::MovieScene
 {
 	struct FPropertyDefinition;
+	struct FSourcePropertyValue;
 }
 
 /**
@@ -44,6 +45,20 @@ public:
 	virtual void InitializeFromProperty(const FProperty* Property, const UE::MovieScene::FPropertyDefinition* Definition)
 	{
 	}
+
+#if WITH_EDITOR
+	/**
+	 * Allow specialized property tracks to process a property value before it is used to generate keys.
+	 *
+	 * UMovieSceneVisibilityTrack overrides this to invert bool values: the bound property (e.g. AActor::bHidden)
+	 * stores hidden semantics while the track's bool channel stores visible semantics, so the value must be
+	 * inverted at key time.
+	 *
+	 * @param Property    The property whose value is being keyed.
+	 * @param InOutValue  The source property value, transformed in place.
+	 */
+	virtual void ProcessSourceValueForKeying(const FProperty* Property, UE::MovieScene::FSourcePropertyValue& InOutValue) const {}
+#endif
 
 #if WITH_EDITORONLY_DATA
 	MOVIESCENETRACKS_API virtual FText GetDefaultDisplayName() const override;

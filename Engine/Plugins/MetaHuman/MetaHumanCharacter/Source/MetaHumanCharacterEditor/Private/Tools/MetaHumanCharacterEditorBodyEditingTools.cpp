@@ -1,63 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCharacterEditorBodyEditingTools.h"
-#include "MetaHumanCharacter.h"
-#include "MetaHumanCharacterEditorActorInterface.h"
-#include "MetaHumanCharacterEditorSubsystem.h"
-#include "MetaHumanCharacterEditorCommands.h"
-#include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterEditorViewportClient.h"
 #include "Async/Async.h"
+#include "Components/StaticMeshComponent.h"
+#include "DNAUtils.h"
 #include "Editor/EditorEngine.h"
 #include "InteractiveToolManager.h"
+#include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterEditorActorInterface.h"
+#include "MetaHumanCharacterEditorCommands.h"
+#include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanRigEvaluatedState.h"
+#include "Misc/ScopedSlowTask.h"
 #include "SceneManagement.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
-#include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 #include "ToolTargetManager.h"
-#include "Misc/ScopedSlowTask.h"
-#include "DNAUtils.h"
+#include "Tools/MetaHumanCharacterEditorToolCommandChange.h"
+#include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
-
-/**
-* Body Tool Command change for undo/redo transactions.
-*/
-class FMetaHumanCharacterEditorBodyToolCommandChange : public FToolCommandChange
-{
-public:
-	FMetaHumanCharacterEditorBodyToolCommandChange(
-		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> InOldState,
-		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> InNewState,
-		TNotNull<UInteractiveToolManager*> InToolManager)
-		: OldState(InOldState)
-		, NewState(InNewState)
-		, ToolManager(InToolManager)
-	{
-	}
-
-	virtual void Apply(UObject* Object) override
-	{
-		UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(Object);
-		UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyState(Character, NewState);
-	}
-
-	virtual void Revert(UObject* Object) override
-	{
-		UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(Object);
-		UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyState(Character, OldState);
-	}
-
-	virtual bool HasExpired(UObject* InObject) const override
-	{
-		// If the ToolManager is not valid anymore it means the asset editor was closed so mark the transaction as expired
-		return !ToolManager.IsValid();
-	}
-
-private:
-	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OldState;
-	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> NewState;
-
-	TWeakObjectPtr<UInteractiveToolManager> ToolManager;
-};
 
 class FBodyParametricFitDNACommandChange : public FToolCommandChange
 {
@@ -104,6 +67,11 @@ private:
 	TWeakObjectPtr<UInteractiveToolManager> ToolManager;
 };
 
+bool UMetaHumanCharacterEditorBodyToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
+{
+	return Super::CanBuildTool(InSceneState) && !IsCharacterRigged(InSceneState);
+}
+
 UInteractiveTool* UMetaHumanCharacterEditorBodyToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
 {
 	UToolTarget* Target = InSceneState.TargetManager->BuildFirstSelectedTargetable(InSceneState, GetTargetRequirements());
@@ -119,7 +87,7 @@ UInteractiveTool* UMetaHumanCharacterEditorBodyToolBuilder::BuildTool(const FToo
 		}
 		case EMetaHumanCharacterBodyEditingTool::Blend:
 		{
-			UMetaHumanCharacterEditorBodyBlendTool* BlendTool = NewObject<UMetaHumanCharacterEditorBodyBlendTool>(InSceneState.ToolManager);
+			UMetaHumanCharacterEditorHeadAndBodyBlendTool* BlendTool = NewObject<UMetaHumanCharacterEditorHeadAndBodyBlendTool>(InSceneState.ToolManager);
 			BlendTool->SetTarget(Target);
 			BlendTool->SetWorld(InSceneState.World);
 			return BlendTool;
@@ -129,23 +97,12 @@ UInteractiveTool* UMetaHumanCharacterEditorBodyToolBuilder::BuildTool(const FToo
 	return nullptr;
 }
 
-const FToolTargetTypeRequirements& UMetaHumanCharacterEditorBodyToolBuilder::GetTargetRequirements() const
-{
-	static FToolTargetTypeRequirements TypeRequirements(
-		TArray<const UClass*>
-		{
-			UPrimitiveComponentBackedTarget::StaticClass()
-		}
-	);
-
-	return TypeRequirements;
-}
-
 void FMetaHumanCharacterClothVisibilityBase::UpdateClothVisibility(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, bool bStartBodyModeling, bool bUpdateMaterialHiddenFaces /*= true*/)
 {
-	if (UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(InMetaHumanCharacter))
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	if (MetaHumanCharacterSubsystem->IsCharacterOutfitSelected(InMetaHumanCharacter))
 	{
-		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 		// Body is/was already hidden when modeling started so no need to hide it and update it later
 		if(!(MetaHumanCharacterSubsystem->GetClothingVisibilityState(InMetaHumanCharacter) == EMetaHumanClothingVisibilityState::Hidden && bStartBodyModeling))
@@ -186,7 +143,9 @@ void UMetaHumanCharacterParametricBodyProperties::PostEditChangeProperty(FProper
 	UMetaHumanCharacterEditorBodyModelTool* BodyModelTool = GetTypedOuter<UMetaHumanCharacterEditorBodyModelTool>();
 
 	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bScaleRangesByHeight))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bScaleRangesByHeight) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bUnlockBodyRanges) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, ParametersRangeMultiplier))
 	{
 		BodyModelTool->ParametricBodyProperties->OnBodyStateChanged();
 	}
@@ -206,23 +165,36 @@ bool UMetaHumanCharacterParametricBodyProperties::IsFixedBodyType() const
 	return MetaHumanCharacter->bFixedBodyType;
 }
 
-static void UpdateConstraintItem(const FMetaHumanCharacterBodyConstraint& InBodyConstraint, FMetaHumanCharacterBodyConstraintItemPtr& OutConstraintItem)
+static void UpdateConstraintItem(const FMetaHumanCharacterBodyConstraint& InBodyConstraint, FMetaHumanCharacterBodyConstraintItemPtr& OutConstraintItem, bool bUnlockBodyRanges, float Multiplier = 1.f)
 {
 	OutConstraintItem->Name = InBodyConstraint.Name;
 	OutConstraintItem->bIsActive = InBodyConstraint.bIsActive;
 	OutConstraintItem->TargetMeasurement = InBodyConstraint.TargetMeasurement;
 	OutConstraintItem->ActualMeasurement = InBodyConstraint.TargetMeasurement;
-	OutConstraintItem->MinMeasurement = InBodyConstraint.MinMeasurement;
-	OutConstraintItem->MaxMeasurement = InBodyConstraint.MaxMeasurement;
+
+	float MinMeasurement = InBodyConstraint.MinMeasurement;
+	float MaxMeasurement = InBodyConstraint.MaxMeasurement;
+	if(bUnlockBodyRanges)
+	{
+		const float Center = (MinMeasurement + MaxMeasurement) * .5f;
+		const float HalfRange = (MaxMeasurement - MinMeasurement) * .5f;
+		const float NewHalfRange = HalfRange * Multiplier;
+
+		MinMeasurement = Center - NewHalfRange;
+		MaxMeasurement = Center + NewHalfRange;
+	}
+
+	OutConstraintItem->MinMeasurement = MinMeasurement;
+	OutConstraintItem->MaxMeasurement = MaxMeasurement;
 }
 
-static TArray<FMetaHumanCharacterBodyConstraintItemPtr> BodyConstraintsToConstraintItems(const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints)
+static TArray<FMetaHumanCharacterBodyConstraintItemPtr> BodyConstraintsToConstraintItems(const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints, bool bUnlockBodyRanges, float Multiplier = 1.f)
 {
 	TArray<FMetaHumanCharacterBodyConstraintItemPtr> BodyConstraintItems;
 	for (const FMetaHumanCharacterBodyConstraint& BodyConstraint : InBodyConstraints)
 	{
 		FMetaHumanCharacterBodyConstraintItemPtr BodyConstraintItem = MakeShared<FMetaHumanCharacterBodyConstraintItem>();
-		UpdateConstraintItem(BodyConstraint, BodyConstraintItem);
+		UpdateConstraintItem(BodyConstraint, BodyConstraintItem, bUnlockBodyRanges, Multiplier);
 
 		BodyConstraintItems.Add(BodyConstraintItem);
 	}
@@ -281,8 +253,8 @@ void UMetaHumanCharacterParametricBodyProperties::OnConstraintItemsChanged(bool 
 	}
 	else
 	{
-		// Update measurements
-		UpdateMeasurements();
+		// Skip Min/Max range refresh on live update
+		UpdateMeasurements(/*bUpdateRanges=*/false);
 	}
 }
 
@@ -377,7 +349,7 @@ void UMetaHumanCharacterParametricBodyProperties::OnBodyStateChanged()
 	for (int32 ConstraintIndex = 0; ConstraintIndex < NumConstraints; ConstraintIndex++)
 	{
 		// Update constraint item
-		UpdateConstraintItem(BodyConstraints[ConstraintIndex], BodyConstraintItems[ConstraintIndex]);
+		UpdateConstraintItem(BodyConstraints[ConstraintIndex], BodyConstraintItems[ConstraintIndex], bUnlockBodyRanges, ParametersRangeMultiplier);
 		
 		// Update measurements
 		BodyConstraintItems[ConstraintIndex]->ActualMeasurement = BodyState->GetMeasurement(ConstraintIndex);
@@ -390,16 +362,23 @@ void UMetaHumanCharacterParametricBodyProperties::OnBodyStateChanged()
 	}
 }
 
-void UMetaHumanCharacterParametricBodyProperties::UpdateMeasurements()
+void UMetaHumanCharacterParametricBodyProperties::UpdateMeasurements(bool bUpdateRanges)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterParametricBodyProperties::UpdateMeasurements");
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	UMetaHumanCharacterEditorBodyModelTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyModelTool>();
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->GetBodyState(MetaHumanCharacter);
 
-	TArray<FMetaHumanCharacterBodyConstraint> BodyConstraints = BodyState->GetBodyConstraints(bScaleRangesByHeight);
-	int32 NumConstraints = BodyConstraints.Num();
+	TArray<FMetaHumanCharacterBodyConstraint> BodyConstraints;
+	int32 NumConstraints = BodyConstraintItems.Num();
+	if (bUpdateRanges)
+	{
+		BodyConstraints = BodyState->GetBodyConstraints(bScaleRangesByHeight);
+		NumConstraints = BodyConstraints.Num();
+	}
 	ActiveContours.Init({}, NumConstraints);
+
 	for (int32 ConstraintIndex = 0; ConstraintIndex < NumConstraints; ConstraintIndex++)
 	{
 		// Update measurements
@@ -411,9 +390,23 @@ void UMetaHumanCharacterParametricBodyProperties::UpdateMeasurements()
 			ActiveContours.Add(BodyState->GetContourVertices(ConstraintIndex));
 		}
 
-		//update min max
-		BodyConstraintItems[ConstraintIndex]->MinMeasurement = BodyConstraints[ConstraintIndex].MinMeasurement;
-		BodyConstraintItems[ConstraintIndex]->MaxMeasurement = BodyConstraints[ConstraintIndex].MaxMeasurement;
+		if (bUpdateRanges)
+		{
+			float MinMeasurement = BodyConstraints[ConstraintIndex].MinMeasurement;
+			float MaxMeasurement = BodyConstraints[ConstraintIndex].MaxMeasurement;
+			if (bUnlockBodyRanges)
+			{
+				const float Center = (MinMeasurement + MaxMeasurement) * .5f;
+				const float HalfRange = (MaxMeasurement - MinMeasurement) * .5f;
+				const float NewHalfRange = HalfRange * ParametersRangeMultiplier;
+
+				MinMeasurement = Center - NewHalfRange;
+				MaxMeasurement = Center + NewHalfRange;
+			}
+
+			BodyConstraintItems[ConstraintIndex]->MinMeasurement = MinMeasurement;
+			BodyConstraintItems[ConstraintIndex]->MaxMeasurement = MaxMeasurement;
+		}
 	}
 }
 
@@ -453,78 +446,15 @@ void UMetaHumanCharacterFixedCompatibilityBodyProperties::OnMetaHumanBodyTypeCha
 	MetaHumanCharacterSubsystem->SetMetaHumanBodyType(MetaHumanCharacter, MetaHumanBodyType, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
 	OwnerTool->bNeedsFullUpdate = true;
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+	
+	MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, BodyState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+	OwnerTool->bNeedsFullUpdate = true;
 
 	const FText CommandChangeDescription = LOCTEXT("BodyFixedCompatibilityCommandChange", "Set Fixed Compatibility Body");
 	
 	// Creates a command change that allows the user to revert back the state
 	TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(PreviousBodyState.ToSharedRef(), BodyState.ToSharedRef(), OwnerTool->GetToolManager());
 	OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
-}
-
-void UMetaHumanCharacterEditorBodyParameterProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-	OnPostEditChangeProperty(PropertyChangedEvent);
-}
-
-void UMetaHumanCharacterEditorBodyParameterProperties::OnPostEditChangeProperty(const FPropertyChangedEvent& PropertyChangedEvent)
-{
-	if (PreviousBodyState.IsValid())
-	{
-		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-		USingleSelectionTool* OwnerTool = GetTypedOuter<USingleSelectionTool>();
-		UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
-
-		if (PreviousBodyState->GetGlobalDeltaScale() != GlobalDelta)
-		{
-			Subsystem->SetBodyGlobalDeltaScale(MetaHumanCharacter, GlobalDelta);
-			OnBodyParameterChangedDelegate.Broadcast();
-
-			if ((PropertyChangedEvent.ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::ResetToDefault)) != 0u && ((PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) == 0u))
-			{
-				TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> CurrentState = Subsystem->CopyBodyState(MetaHumanCharacter);
-				Subsystem->CommitBodyState(MetaHumanCharacter, CurrentState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
-
-				//Creates a command change that allows the user to revert back the state
-				const FText CommandChangeDescription = LOCTEXT("BodyGlobalDeltaCommandChange", "Change Body Global Delta");
-				TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(PreviousBodyState.ToSharedRef(), CurrentState.ToSharedRef(), OwnerTool->GetToolManager());
-				OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
-
-				PreviousBodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
-			}
-		}
-	}
-}
-
-void UMetaHumanCharacterEditorBodyParameterProperties::OnBodyStateChanged()
-{
-	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	USingleSelectionTool* OwnerTool = GetTypedOuter<USingleSelectionTool>();
-	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
-	GlobalDelta = UMetaHumanCharacterEditorSubsystem::Get()->GetBodyGlobalDeltaScale(MetaHumanCharacter);
-}
-
-void UMetaHumanCharacterEditorBodyParameterProperties::ResetBody()
-{
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	USingleSelectionTool* OwnerTool = GetTypedOuter<USingleSelectionTool>();
-	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
-
-	MetaHumanCharacterSubsystem->ResetParametricBody(MetaHumanCharacter);
-
-	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
-	MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, BodyState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
-
-	if (PreviousBodyState.IsValid())
-	{
-		const FText CommandChangeDescription = LOCTEXT("BodyParametricResetCommandChange", "Reset Parametric Body");
-	
-		// Creates a command change that allows the user to revert back the stateZ
-		TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(PreviousBodyState.ToSharedRef(), BodyState.ToSharedRef(), OwnerTool->GetToolManager());
-		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
-
-		PreviousBodyState = BodyState;
-	}
 }
 
 void UMetaHumanCharacterEditorBodyModelTool::Setup()
@@ -541,7 +471,7 @@ void UMetaHumanCharacterEditorBodyModelTool::Setup()
 
 	ParametricBodyProperties = NewObject<UMetaHumanCharacterParametricBodyProperties>(this);
 	ParametricBodyProperties->RestoreProperties(this, TEXT("BodyModelToolParametric"));
-	ParametricBodyProperties->BodyConstraintItems = BodyConstraintsToConstraintItems(BodyState->GetBodyConstraints(ParametricBodyProperties->bScaleRangesByHeight));
+	ParametricBodyProperties->BodyConstraintItems = BodyConstraintsToConstraintItems(BodyState->GetBodyConstraints(ParametricBodyProperties->bScaleRangesByHeight), ParametricBodyProperties->bUnlockBodyRanges, ParametricBodyProperties->ParametersRangeMultiplier);
 	ParametricBodyProperties->UpdateMeasurements();	
 	ParametricBodyProperties->PreviousBodyState = BodyState;
 
@@ -549,8 +479,8 @@ void UMetaHumanCharacterEditorBodyModelTool::Setup()
 	FixedCompatibilityBodyProperties->MetaHumanBodyType = BodyState->GetMetaHumanBodyType();
 	FixedCompatibilityBodyProperties->UpdateHeightFromBodyType();
 
-	BodyParameterProperties = NewObject<UMetaHumanCharacterEditorBodyParameterProperties>(this);
-	BodyParameterProperties->GlobalDelta = BodyState->GetGlobalDeltaScale();
+	BodyParameterProperties = NewObject<UMetaHumanCharacterEditorHeadAndBodyParameterProperties>(this); // Body model tool's own instance (not inherited from FaceTool)
+	BodyParameterProperties->BodyDelta = BodyState->GetGlobalDeltaScale();
 	BodyParameterProperties->PreviousBodyState = BodyState;
 	AddToolPropertySource(BodyParameterProperties);
 
@@ -674,18 +604,22 @@ void UBodyStateChangeTransactor::CommitEndDragState(UInteractiveToolManager* InT
 	// We cannot simply update the cloth visibility here since the body state is not committed and we need to explicitly update the body
 	// This code should be in sync with UMetaHumanCharacterEditorSubsystem::CommitBodyState
 	//UpdateClothVisibility(InMetaHumanCharacter, EMetaHumanClothingVisibilityState::Shown);
-	if (UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(InMetaHumanCharacter))
+	
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	if (MetaHumanCharacterSubsystem->IsCharacterOutfitSelected(InMetaHumanCharacter))
 	{
 		FScopedSlowTask RefitClothingSlowTask{ 2.0f, LOCTEXT("RefitClothingSlowTask", "Fitting outfit to body mesh") };
-
-		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 		// Update body state so that outfit resizing will see the updated mesh
 		MetaHumanCharacterSubsystem->ApplyBodyState(InMetaHumanCharacter, Subsystem->CopyBodyState(InMetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
 
 		RefitClothingSlowTask.EnterProgressFrame();
 
-		MetaHumanCharacterSubsystem->SetClothingVisibilityState(InMetaHumanCharacter, EMetaHumanClothingVisibilityState::Shown, false);
+		if (SavedClothingVisibilityState.IsSet())
+		{
+			UpdateClothVisibility(InMetaHumanCharacter, false);
+		}
 
 		MetaHumanCharacterSubsystem->RunCharacterEditorPipelineForPreview(InMetaHumanCharacter);
 
@@ -704,22 +638,21 @@ TSharedRef<FMetaHumanCharacterBodyIdentity::FState> UBodyStateChangeTransactor::
 }
 
 // -----------------------------------------------------
-// BodyBlendTool implementation ------------------------
+// HeadAndBodyBlendTool implementation ------------------------
 // -----------------------------------------------------
 
-bool UMetaHumanCharacterEditorBodyBlendToolProperties::IsFixedBodyType() const
+bool UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties::IsFixedBodyType() const
 {
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	UMetaHumanCharacterEditorBodyBlendTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyBlendTool>();
+	UMetaHumanCharacterEditorMeshBlendTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshBlendTool>();
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 
 	return MetaHumanCharacter->bFixedBodyType;
 }
 
-void UMetaHumanCharacterEditorBodyBlendToolProperties::PerformParametricFit() const
+void UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties::PerformParametricFit() const
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	UMetaHumanCharacterEditorBodyBlendTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyBlendTool>();
+	UMetaHumanCharacterEditorMeshBlendTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshBlendTool>();
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 
 	if (MetaHumanCharacter->HasBodyDNA())
@@ -748,111 +681,456 @@ void UMetaHumanCharacterEditorBodyBlendToolProperties::PerformParametricFit() co
 	}
 }
 
-void UMetaHumanCharacterEditorBodyBlendTool::InitStateChangeTransactor()
+// -----------------------------------------------------
+// DualStateChangeTransactor implementation ------------
+// -----------------------------------------------------
+
+FSimpleMulticastDelegate& UDualStateChangeTransactor::GetStateChangedDelegate(UMetaHumanCharacter* InMetaHumanCharacter)
 {
-	UBodyStateChangeTransactor* BodyStateChangeTransactor = NewObject<UBodyStateChangeTransactor>(this);
-	if (BodyStateChangeTransactor && BodyStateChangeTransactor->GetClass()->ImplementsInterface(UMeshStateChangeTransactorInterface::StaticClass()))
+	if (!bDelegatesBound)
 	{
-		MeshStateChangeTransactor.SetInterface(Cast<IMeshStateChangeTransactorInterface>(BodyStateChangeTransactor));
-		MeshStateChangeTransactor.SetObject(BodyStateChangeTransactor);
+		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+		Subsystem->OnBodyStateChanged(InMetaHumanCharacter).AddWeakLambda(this, [this] { CombinedStateChangedDelegate.Broadcast(); });
+		Subsystem->OnFaceStateChanged(InMetaHumanCharacter).AddWeakLambda(this, [this] { CombinedStateChangedDelegate.Broadcast(); });
+		bDelegatesBound = true;
+	}
+	return CombinedStateChangedDelegate;
+}
+
+void UDualStateChangeTransactor::StoreBeginDragState(UMetaHumanCharacter* InMetaHumanCharacter)
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	BodyBeginDragState = Subsystem->CopyBodyState(InMetaHumanCharacter);
+	FaceBeginDragState = Subsystem->CopyFaceState(InMetaHumanCharacter);
+
+	if (bBlendBothTypes || IsBodyManipulator(ActiveManipulatorIndex))
+	{
+		UpdateClothVisibility(InMetaHumanCharacter, true);
 	}
 }
 
-void UMetaHumanCharacterEditorBodyBlendTool::Setup()
+void UDualStateChangeTransactor::CommitEndDragState(UInteractiveToolManager* InToolManager, UMetaHumanCharacter* InMetaHumanCharacter, const FText& InCommandChangeDescription)
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	const bool bBodyChanged = bBlendBothTypes || IsBodyManipulator(ActiveManipulatorIndex);
+	const bool bFaceChanged = bBlendBothTypes || !IsBodyManipulator(ActiveManipulatorIndex);
+
+	if (bBodyChanged && bFaceChanged)
+	{
+		// Both body and face changed — emit a single combined undo transaction
+		TUniquePtr<FMetaHumanCharacterEditorStateCommandChange> CombinedChange = MakeUnique<FMetaHumanCharacterEditorStateCommandChange>(
+			InToolManager,
+			BodyBeginDragState.ToSharedRef(),
+			FaceBeginDragState.ToSharedRef(),
+			Subsystem->CopyBodyState(InMetaHumanCharacter),
+			Subsystem->CopyFaceState(InMetaHumanCharacter),
+			InCommandChangeDescription.ToString());
+		InToolManager->GetContextTransactionsAPI()->AppendChange(InMetaHumanCharacter, MoveTemp(CombinedChange), InCommandChangeDescription);
+	}
+	else if (bBodyChanged)
+	{
+		// Body-only undo change
+		TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> BodyChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(
+			BodyBeginDragState.ToSharedRef(),
+			Subsystem->CopyBodyState(InMetaHumanCharacter),
+			InToolManager);
+		InToolManager->GetContextTransactionsAPI()->AppendChange(InMetaHumanCharacter, MoveTemp(BodyChange), InCommandChangeDescription);
+	}
+	else if (bFaceChanged)
+	{
+		// Face-only undo change
+		TUniquePtr<FMetaHumanCharacterEditorFaceToolCommandChange> FaceChange = MakeUnique<FMetaHumanCharacterEditorFaceToolCommandChange>(
+			FaceBeginDragState.ToSharedRef(),
+			InMetaHumanCharacter,
+			InToolManager);
+		InToolManager->GetContextTransactionsAPI()->AppendChange(InMetaHumanCharacter, MoveTemp(FaceChange), InCommandChangeDescription);
+	}
+
+	if (bBodyChanged)
+	{
+		// Handle cloth visibility and outfit refit for body changes
+		if (Subsystem->IsCharacterOutfitSelected(InMetaHumanCharacter))
+		{
+			FScopedSlowTask RefitClothingSlowTask{ 2.0f, LOCTEXT("RefitClothingSlowTask", "Fitting outfit to body mesh") };
+			Subsystem->ApplyBodyState(InMetaHumanCharacter, Subsystem->CopyBodyState(InMetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+			RefitClothingSlowTask.EnterProgressFrame();
+
+			if (SavedClothingVisibilityState.IsSet())
+			{
+				UpdateClothVisibility(InMetaHumanCharacter, false);
+			}
+
+			Subsystem->RunCharacterEditorPipelineForPreview(InMetaHumanCharacter);
+
+			if (SavedPreviewMaterial.IsSet())
+			{
+				Subsystem->UpdateCharacterPreviewMaterial(InMetaHumanCharacter, SavedPreviewMaterial.GetValue());
+				SavedPreviewMaterial.Reset();
+			}
+		}
+	}
+}
+
+void UDualStateChangeTransactor::CommitShutdownState(UInteractiveToolManager* InToolManager, UMetaHumanCharacter* InMetaHumanCharacter, EToolShutdownType InShutdownType, const FText& InCommandChangeDescription)
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	// Handle body shutdown state
+	if (BodyBeginDragState.IsValid())
+	{
+		Subsystem->CommitBodyState(InMetaHumanCharacter, Subsystem->GetBodyState(InMetaHumanCharacter));
+
+		const FText CommandChangeDescription = FText::Format(LOCTEXT("DualBodyEditingCommandChangeTransaction", "{0} {1}"),
+			UEnum::GetDisplayValueAsText(InShutdownType),
+			InCommandChangeDescription);
+
+		TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> BodyChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(
+			BodyBeginDragState.ToSharedRef(), Subsystem->CopyBodyState(InMetaHumanCharacter), InToolManager);
+		InToolManager->GetContextTransactionsAPI()->AppendChange(InMetaHumanCharacter, MoveTemp(BodyChange), CommandChangeDescription);
+
+		UpdateClothVisibility(InMetaHumanCharacter, false);
+	}
+
+	// Handle face shutdown state
+	if (FaceBeginDragState.IsValid())
+	{
+		const FText CommandChangeDescription = FText::Format(LOCTEXT("DualFaceEditingCommandChangeTransaction", "{0} {1}"),
+			UEnum::GetDisplayValueAsText(InShutdownType),
+			InCommandChangeDescription);
+
+		TUniquePtr<FMetaHumanCharacterEditorFaceToolCommandChange> FaceChange = MakeUnique<FMetaHumanCharacterEditorFaceToolCommandChange>(
+			FaceBeginDragState.ToSharedRef(), InMetaHumanCharacter, InToolManager);
+		InToolManager->GetContextTransactionsAPI()->AppendChange(InMetaHumanCharacter, MoveTemp(FaceChange), CommandChangeDescription);
+	}
+
+	// Always commit current face state on shutdown
+	if (TSharedPtr<FMetaHumanCharacterIdentity::FState> NewFaceState = Subsystem->CopyFaceState(InMetaHumanCharacter))
+	{
+		Subsystem->CommitFaceState(InMetaHumanCharacter, NewFaceState.ToSharedRef());
+	}
+}
+
+// -----------------------------------------------------
+// HeadAndBodyBlendTool implementation ------------------------
+// -----------------------------------------------------
+
+void UMetaHumanCharacterEditorHeadAndBodyBlendTool::InitStateChangeTransactor()
+{
+	UDualStateChangeTransactor* DualTransactor = NewObject<UDualStateChangeTransactor>(this);
+	if (DualTransactor && DualTransactor->GetClass()->ImplementsInterface(UMeshStateChangeTransactorInterface::StaticClass()))
+	{
+		MeshStateChangeTransactor.SetInterface(Cast<IMeshStateChangeTransactorInterface>(DualTransactor));
+		MeshStateChangeTransactor.SetObject(DualTransactor);
+	}
+}
+
+void UMetaHumanCharacterEditorHeadAndBodyBlendTool::Setup()
 {
 	Super::Setup();
-	BlendProperties = NewObject<UMetaHumanCharacterEditorBodyBlendToolProperties>(this);
+
+	// Extend the shortcuts set by the base class to also advertise Shift+Ctrl for blending all features on both head and body
+	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
+	FMetaHumanCharacterViewportClient* MetaHumanCharacterViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
+	if (MetaHumanCharacterViewportClient)
+	{
+		MetaHumanCharacterViewportClient->SetShortcuts({
+			{LOCTEXT("HeadBodyBlendToolShortcutShiftCtrlKey", "SHIFT+CTRL"), LOCTEXT("HeadBodyBlendToolShortcutShiftCtrlValue", "blend all head and body features")}
+		});
+	}
+
+	BlendProperties = NewObject<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>(this);
 	BlendProperties->RestoreProperties(this, GetCommandChangeDescription().ToString());
 	AddToolPropertySource(BlendProperties);
 
-	BodyParameterProperties = NewObject<UMetaHumanCharacterEditorBodyParameterProperties>(this);
-	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> OriginalState = UMetaHumanCharacterEditorSubsystem::Get()->CopyBodyState(MetaHumanCharacter);
-	BodyParameterProperties->GlobalDelta = OriginalState->GetGlobalDeltaScale();
-	BodyParameterProperties->PreviousBodyState = OriginalState;
-	AddToolPropertySource(BodyParameterProperties);
+	UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties* HeadBodyBlendProperties = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>(BlendProperties);
+	HeadBodyBlendProperties->WatchProperty(HeadBodyBlendProperties->bShowManipulators, [this](bool bVisible)
+	{
+		for (UStaticMeshComponent* Component : ManipulatorComponents)
+		{
+			if (IsValid(Component))
+			{
+				// Pending a correction of the landmark dataset, hide manipulators that evaluate to world origin.
+				Component->SetVisibility(bVisible && !Component->GetComponentLocation().IsZero());
+			}
+		}
+	});
 
-	BodyParameterProperties->OnBodyParameterChangedDelegate.AddWeakLambda(this, [this] ()
+	// Initialize the body parts of the shared HeadAndBodyParameterProperties created by FaceTool::Setup()
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> OriginalState = UMetaHumanCharacterEditorSubsystem::Get()->CopyBodyState(MetaHumanCharacter);
+	GetHeadAndBodyParameterProperties()->BodyDelta = OriginalState->GetGlobalDeltaScale();
+	GetHeadAndBodyParameterProperties()->PreviousBodyState = OriginalState;
+
+	GetHeadAndBodyParameterProperties()->OnBodyParameterChangedDelegate.AddWeakLambda(this, [this]()
 	{
 		UpdateManipulatorPositions();
 	});
-	
+
 	UMetaHumanCharacterEditorSubsystem::Get()->OnBodyStateChanged(MetaHumanCharacter).AddWeakLambda(this, [this]
 	{
-		BodyParameterProperties->OnBodyStateChanged();
+		GetHeadAndBodyParameterProperties()->OnBodyStateChanged();
 	});
 }
 
-const FText UMetaHumanCharacterEditorBodyBlendTool::GetDescription() const
+const FText UMetaHumanCharacterEditorHeadAndBodyBlendTool::GetDescription() const
 {
-	return LOCTEXT("BodyBlendToolName", "Blend");
+	return LOCTEXT("HeadAndBodyBlendToolName", "Blend");
 }
 
-const FText UMetaHumanCharacterEditorBodyBlendTool::GetCommandChangeDescription() const
+const FText UMetaHumanCharacterEditorHeadAndBodyBlendTool::GetCommandChangeDescription() const
 {
-	return LOCTEXT("BodyBlendToolCommandChange", "Body Blend Tool");
+	return LOCTEXT("HeadAndBodyBlendToolCommandChange", "Head And Body Blend Tool");
 }
 
-const FText UMetaHumanCharacterEditorBodyBlendTool::GetCommandChangeIntermediateDescription() const
+const FText UMetaHumanCharacterEditorHeadAndBodyBlendTool::GetCommandChangeIntermediateDescription() const
 {
-	return LOCTEXT("BodyBlendToolIntermediateCommandChange", "Move Body Blend Manipulator");
+	return LOCTEXT("HeadBodyBlendToolIntermediateCommandChange", "Move Blend Manipulator");
 }
 
-float UMetaHumanCharacterEditorBodyBlendTool::GetManipulatorScale() const
+float UMetaHumanCharacterEditorHeadAndBodyBlendTool::GetManipulatorScale() const
 {
 	return 0.006f;
 }
 
-float UMetaHumanCharacterEditorBodyBlendTool::GetAncestryCircleRadius() const
+float UMetaHumanCharacterEditorHeadAndBodyBlendTool::GetAncestryCircleRadius() const
 {
 	return 9.f;
 }
 
-TArray<FVector3f> UMetaHumanCharacterEditorBodyBlendTool::GetManipulatorPositions() const
+TArray<FVector3f> UMetaHumanCharacterEditorHeadAndBodyBlendTool::GetManipulatorPositions() const
 {
-	return UMetaHumanCharacterEditorSubsystem::Get()->GetBodyGizmos(MetaHumanCharacter);
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	TArray<FVector3f> BodyGizmos = Subsystem->GetBodyGizmos(MetaHumanCharacter);
+	TArray<FVector3f> FaceGizmos = Subsystem->GetFaceGizmos(MetaHumanCharacter);
+
+	NumBodyManipulators = BodyGizmos.Num();
+
+	TArray<FVector3f> Combined;
+	Combined.Append(BodyGizmos);
+	Combined.Append(FaceGizmos);
+	return Combined;
 }
 
-TArray<FVector3f> UMetaHumanCharacterEditorBodyBlendTool::BlendPresets(int32 InManipulatorIndex, const TArray<float>& Weights)
+void UMetaHumanCharacterEditorHeadAndBodyBlendTool::OnBeginDrag(const FRay& InRay)
 {
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	UMetaHumanCharacterEditorBodyBlendToolProperties* BlendToolProperties = Cast<UMetaHumanCharacterEditorBodyBlendToolProperties>(BlendProperties);
-	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BeginDragState = Cast<UBodyStateChangeTransactor>(MeshStateChangeTransactor.GetObject())->GetBeginDragState();
-	return MetaHumanCharacterEditorSubsystem->BlendBodyRegion(MetaHumanCharacter, InManipulatorIndex, BlendToolProperties->BlendOptions, BeginDragState, PresetStates, Weights);
-}
-
-void UMetaHumanCharacterEditorBodyBlendTool::AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset, int32 InItemIndex)
-{
-	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> PresetState = UMetaHumanCharacterEditorSubsystem::Get()->CopyBodyState(MetaHumanCharacter);
-	PresetState->Deserialize(InCharacterPreset->GetBodyStateData());
-	if (PresetStates.Num() <= InItemIndex)
+	if (UDualStateChangeTransactor* DualTransactor = Cast<UDualStateChangeTransactor>(MeshStateChangeTransactor.GetObject()))
 	{
-		PresetStates.AddDefaulted(InItemIndex - PresetStates.Num() + 1);
+		DualTransactor->SetNumBodyManipulators(NumBodyManipulators);
+		if (GetShiftToggle() && GetCtrlToggle())
+		{
+			// Shift+Ctrl: blend all regions of both head and body — signal the transactor so it
+			// captures both states for undo/redo and shows cloth visibility correctly.
+			DualTransactor->SetBlendBothTypes();
+		}
+		else
+		{
+			DualTransactor->SetActiveManipulatorIndex(SelectedManipulator);
+		}
 	}
-	PresetStates[InItemIndex] = PresetState;
+
+	Super::OnBeginDrag(InRay);
 }
 
-void UMetaHumanCharacterEditorBodyBlendTool::RemoveMetaHumanCharacterPreset(int32 InItemIndex)
+TArray<FVector3f> UMetaHumanCharacterEditorHeadAndBodyBlendTool::BlendPresets(int32 InManipulatorIndex, const TArray<float>& Weights)
 {
-	if (InItemIndex < PresetStates.Num())
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties* BlendToolProperties = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>(BlendProperties);
+	UDualStateChangeTransactor* DualTransactor = Cast<UDualStateChangeTransactor>(MeshStateChangeTransactor.GetObject());
+
+	TArray<FVector3f> BodyPositions;
+	TArray<FVector3f> FacePositions;
+
+	// Shift+Ctrl held: blend all regions of both head and body simultaneously.
+	// Face must be blended first so that UpdateFaceFromBodyInternal (called inside BlendBodyRegion)
+	// adjusts the already-blended face state rather than the raw begin-drag state.
+	if (InManipulatorIndex == INDEX_NONE && GetCtrlToggle())
 	{
-		PresetStates[InItemIndex].Reset();
+		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyBeginDragState = DualTransactor->GetBodyBeginDragState();
+		TSharedRef<FMetaHumanCharacterIdentity::FState> FaceBeginDragState = MakeShared<FMetaHumanCharacterIdentity::FState>(*DualTransactor->GetFaceBeginDragState());
+		BodyPositions = Subsystem->BlendBodyRegion(MetaHumanCharacter, INDEX_NONE, BlendToolProperties->BodyBlendOptions, BodyBeginDragState, BodyPresetStates, Weights);
+		// Update starting face state from body before blending
+		FaceBeginDragState->SetBodyJointsAndBodyFaceVertices(Subsystem->GetBodyState(MetaHumanCharacter)->CopyBindPose(), Subsystem->GetBodyState(MetaHumanCharacter)->GetVerticesAndVertexNormals().Vertices);
+		FacePositions = Subsystem->BlendFaceRegion(MetaHumanCharacter, INDEX_NONE, FaceBeginDragState, FacePresetStates, Weights, BlendToolProperties->FaceBlendOptions, MeshEditingToolProperties->bSymmetricModeling);
+	}
+	else
+	{
+		// Determine if this is a body or face manipulator (or INDEX_NONE for shift-blend-all of one type)
+		bool bIsBodyManipulator;
+		if (InManipulatorIndex == INDEX_NONE)
+		{
+			// Shift held: blend all regions of whichever type is selected
+			bIsBodyManipulator = (SelectedManipulator >= 0 && SelectedManipulator < NumBodyManipulators);
+		}
+		else
+		{
+			bIsBodyManipulator = (InManipulatorIndex < NumBodyManipulators);
+		}
+
+		if (bIsBodyManipulator)
+		{
+			TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyBeginDragState = DualTransactor->GetBodyBeginDragState();
+			int32 BodyRegionIndex = (InManipulatorIndex == INDEX_NONE) ? INDEX_NONE : InManipulatorIndex;
+			BodyPositions = Subsystem->BlendBodyRegion(MetaHumanCharacter, BodyRegionIndex, BlendToolProperties->BodyBlendOptions, BodyBeginDragState, BodyPresetStates, Weights);
+			FacePositions = Subsystem->GetFaceGizmos(MetaHumanCharacter);
+		}
+		else
+		{
+			TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceBeginDragState = DualTransactor->GetFaceBeginDragState();
+			int32 FaceRegionIndex = (InManipulatorIndex == INDEX_NONE) ? INDEX_NONE : (InManipulatorIndex - NumBodyManipulators);
+			BodyPositions = Subsystem->GetBodyGizmos(MetaHumanCharacter);
+			FacePositions = Subsystem->BlendFaceRegion(MetaHumanCharacter, FaceRegionIndex, FaceBeginDragState, FacePresetStates, Weights, BlendToolProperties->FaceBlendOptions, MeshEditingToolProperties->bSymmetricModeling);
+		}
+	}
+
+	TArray<FVector3f> Combined;
+	Combined.Append(BodyPositions);
+	Combined.Append(FacePositions);
+	return Combined;
+}
+
+void UMetaHumanCharacterEditorHeadAndBodyBlendTool::Shutdown(EToolShutdownType InShutdownType)
+{
+	Super::Shutdown(InShutdownType);
+	BlendProperties->SaveProperties(this, GetCommandChangeDescription().ToString());
+}
+
+void UMetaHumanCharacterEditorHeadAndBodyBlendTool::AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset, int32 InItemIndex)
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	// Face preset state
+	TSharedPtr<FMetaHumanCharacterIdentity::FState> FacePresetState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	FacePresetState->Deserialize(InCharacterPreset->GetFaceStateData());
+	FMetaHumanCharacterIdentity::FSettings Settings = FacePresetState->GetSettings();
+	Settings.SetGlobalVertexDeltaScale(MetaHumanCharacter->FaceEvaluationSettings.GlobalDelta);
+
+	// Body preset state
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyPresetState = Subsystem->CopyBodyState(MetaHumanCharacter);
+	BodyPresetState->Deserialize(InCharacterPreset->GetBodyStateData());
+
+	// Grow both arrays to fit
+	if (FacePresetStates.Num() <= InItemIndex)
+	{
+		FacePresetStates.AddDefaulted(InItemIndex - FacePresetStates.Num() + 1);
+	}
+	if (BodyPresetStates.Num() <= InItemIndex)
+	{
+		BodyPresetStates.AddDefaulted(InItemIndex - BodyPresetStates.Num() + 1);
+	}
+
+	FacePresetStates[InItemIndex] = FacePresetState;
+	BodyPresetStates[InItemIndex] = BodyPresetState;
+}
+
+void UMetaHumanCharacterEditorHeadAndBodyBlendTool::RemoveMetaHumanCharacterPreset(int32 InItemIndex)
+{
+	if (InItemIndex < FacePresetStates.Num())
+	{
+		FacePresetStates[InItemIndex].Reset();
+	}
+	if (InItemIndex < BodyPresetStates.Num())
+	{
+		BodyPresetStates[InItemIndex].Reset();
 	}
 }
 
-void UMetaHumanCharacterEditorBodyBlendTool::BlendToMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset)
+void UMetaHumanCharacterEditorHeadAndBodyBlendTool::BlendToMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset)
 {
-	// set drag state to enable undo of selecting preset
+	// Signal that this blends both face and body
+	if (UDualStateChangeTransactor* DualTransactor = Cast<UDualStateChangeTransactor>(MeshStateChangeTransactor.GetObject()))
+	{
+		DualTransactor->SetBlendBothTypes();
+		DualTransactor->SetNumBodyManipulators(NumBodyManipulators);
+	}
+
 	MeshStateChangeTransactor->StoreBeginDragState(MetaHumanCharacter);
 
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	UMetaHumanCharacterEditorBodyBlendToolProperties* BlendToolProperties = Cast<UMetaHumanCharacterEditorBodyBlendToolProperties>(BlendProperties);
-	TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState> InitState = MetaHumanCharacterEditorSubsystem->GetBodyState(MetaHumanCharacter);
-	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> State = MetaHumanCharacterEditorSubsystem->CopyBodyState(MetaHumanCharacter);
-	State->Deserialize(InCharacterPreset->GetBodyStateData());
-	TArray<TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState>> States = { State };
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties* BlendToolProperties = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>(BlendProperties);
 	TArray<float> Weights = { 1.0f };
-	TArray<FVector3f> ManipulatorPositions = MetaHumanCharacterEditorSubsystem->BlendBodyRegion(MetaHumanCharacter, INDEX_NONE, BlendToolProperties->BlendOptions, InitState, States, Weights);
-	UpdateManipulatorPositions(ManipulatorPositions);
+
+	// Blend body
+	TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState> BodyInitState = Subsystem->GetBodyState(MetaHumanCharacter);
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
+	BodyState->Deserialize(InCharacterPreset->GetBodyStateData());
+	TArray<TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState>> BodyStates = { BodyState };
+	TArray<FVector3f> BodyPositions = Subsystem->BlendBodyRegion(MetaHumanCharacter, INDEX_NONE, BlendToolProperties->BodyBlendOptions, BodyInitState, BodyStates, Weights);
+
+	// Blend face
+	TSharedPtr<const FMetaHumanCharacterIdentity::FState> FaceInitState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	FaceState->Deserialize(InCharacterPreset->GetFaceStateData());
+	TArray<TSharedPtr<const FMetaHumanCharacterIdentity::FState>> FaceStates = { FaceState };
+	TArray<FVector3f> FacePositions = Subsystem->BlendFaceRegion(MetaHumanCharacter, INDEX_NONE, FaceInitState, FaceStates, Weights, BlendToolProperties->FaceBlendOptions, /*bInBlendSymmetrically*/ true);
+
+	// Combine positions
+	TArray<FVector3f> Combined;
+	Combined.Append(BodyPositions);
+	Combined.Append(FacePositions);
+	UpdateManipulatorPositions(Combined);
+
+	MeshStateChangeTransactor->CommitEndDragState(GetToolManager(), MetaHumanCharacter, GetCommandChangeIntermediateDescription());
+}
+
+void UMetaHumanCharacterEditorHeadAndBodyBlendTool::BlendToMetaHumanCharacterPresetHeadOnly(UMetaHumanCharacter* InCharacterPreset)
+{
+	if (UDualStateChangeTransactor* DualTransactor = Cast<UDualStateChangeTransactor>(MeshStateChangeTransactor.GetObject()))
+	{
+		DualTransactor->SetActiveManipulatorIndex(INDEX_NONE);
+		DualTransactor->SetNumBodyManipulators(NumBodyManipulators);
+	}
+	MeshStateChangeTransactor->StoreBeginDragState(MetaHumanCharacter);
+
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties* BlendToolProperties = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>(BlendProperties);
+	TArray<float> Weights = { 1.0f };
+
+	// Body stays unchanged: just get gizmos
+	TArray<FVector3f> BodyPositions = Subsystem->GetBodyGizmos(MetaHumanCharacter);
+
+	// Blend face from preset
+	TSharedPtr<const FMetaHumanCharacterIdentity::FState> FaceInitState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	FaceState->Deserialize(InCharacterPreset->GetFaceStateData());
+	TArray<TSharedPtr<const FMetaHumanCharacterIdentity::FState>> FaceStates = { FaceState };
+	TArray<FVector3f> FacePositions = Subsystem->BlendFaceRegion(MetaHumanCharacter, INDEX_NONE, FaceInitState, FaceStates, Weights, BlendToolProperties->FaceBlendOptions, /*bInBlendSymmetrically*/ true);
+
+	TArray<FVector3f> Combined;
+	Combined.Append(BodyPositions);
+	Combined.Append(FacePositions);
+	UpdateManipulatorPositions(Combined);
+
+	MeshStateChangeTransactor->CommitEndDragState(GetToolManager(), MetaHumanCharacter, GetCommandChangeIntermediateDescription());
+}
+
+void UMetaHumanCharacterEditorHeadAndBodyBlendTool::BlendToMetaHumanCharacterPresetBodyOnly(UMetaHumanCharacter* InCharacterPreset)
+{
+	// Body-only: use a valid body manipulator index so only body changes are recorded
+	if (UDualStateChangeTransactor* DualTransactor = Cast<UDualStateChangeTransactor>(MeshStateChangeTransactor.GetObject()))
+	{
+		DualTransactor->SetActiveManipulatorIndex(0);
+		DualTransactor->SetNumBodyManipulators(NumBodyManipulators);
+	}
+	MeshStateChangeTransactor->StoreBeginDragState(MetaHumanCharacter);
+
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties* BlendToolProperties = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>(BlendProperties);
+	TArray<float> Weights = { 1.0f };
+
+	// Blend body from preset
+	TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState> BodyInitState = Subsystem->GetBodyState(MetaHumanCharacter);
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
+	BodyState->Deserialize(InCharacterPreset->GetBodyStateData());
+	TArray<TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState>> BodyStates = { BodyState };
+	TArray<FVector3f> BodyPositions = Subsystem->BlendBodyRegion(MetaHumanCharacter, INDEX_NONE, BlendToolProperties->BodyBlendOptions, BodyInitState, BodyStates, Weights);
+
+	// Face stays unchanged: just get face gizmos
+	TArray<FVector3f> FacePositions = Subsystem->GetFaceGizmos(MetaHumanCharacter);
+
+	TArray<FVector3f> Combined;
+	Combined.Append(BodyPositions);
+	Combined.Append(FacePositions);
+	UpdateManipulatorPositions(Combined);
 
 	MeshStateChangeTransactor->CommitEndDragState(GetToolManager(), MetaHumanCharacter, GetCommandChangeIntermediateDescription());
 }

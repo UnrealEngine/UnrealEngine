@@ -16,6 +16,7 @@
 #include "Engine/OverlapInfo.h"
 #include "Components/SceneComponent.h"
 #include "Components/ActorPrimitiveComponentInterface.h"
+#include "Streaming/SimpleStreamableAssetManagerHandle.h"
 #include "RenderCommandFence.h"
 #include "GameFramework/Actor.h"
 #include "CollisionQueryParams.h"
@@ -31,17 +32,23 @@
 #include "HLOD/HLODLevelExclusion.h"
 #include "Stats/Stats.h"
 #include "PSOPrecacheFwd.h"
+#include "PSOPrecacheComponent.h"
 #include "PipelineStateCache.h"
 #include "MeshDrawCommandStatsDefines.h"
 #include "PrimitiveSceneInfoData.h"
+#include "Streaming/RenderAssetOwnerStreamingState.h"
+#include "Materials/MaterialParameters.h"
+#include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
 #include "PrimitiveComponent.generated.h"
 
 DECLARE_CYCLE_STAT_EXTERN(TEXT("BeginComponentOverlap"), STAT_BeginComponentOverlap, STATGROUP_Game, ENGINE_API);
 DECLARE_CYCLE_STAT_EXTERN(TEXT("MoveComponent FastOverlap"), STAT_MoveComponent_FastOverlap, STATGROUP_Game, ENGINE_API);
 
 class AController;
+class APlayerController;
 class FPrimitiveSceneProxy;
 class UMaterialInterface;
+class UPhysicalMaterial;
 class UPrimitiveComponent;
 class UTexture;
 class URuntimeVirtualTexture;
@@ -54,12 +61,25 @@ struct FOverlapResult;
 
 enum class EObjectMigrationSendType : uint8;
 
+/**
+ * Selects which families of touch component events UPrimitiveComponent::DispatchTouchHitResult should fire.
+ * BeginEnd mirrors APlayerController::bEnableTouchEvents; Over mirrors bEnableTouchOverEvents.
+ */
+enum class ETouchEventFamilies : uint8
+{
+	None = 0,
+	BeginEnd = 1 << 0,
+	Over = 1 << 1,
+	All = BeginEnd | Over,
+};
+ENUM_CLASS_FLAGS(ETouchEventFamilies);
+
 namespace PrimitiveComponentCVars
 {
 	extern float HitDistanceToleranceCVar;
 	extern float InitialOverlapToleranceCVar;
-	extern int32 bAllowCachedOverlapsCVar;
-	extern int32 bEnableFastOverlapCheck;
+	ENGINE_API extern int32 bAllowCachedOverlapsCVar;
+	ENGINE_API extern int32 bEnableFastOverlapCheck;
 }
 
 /** Determines whether a Character can attempt to step up onto a component when they walk in to it. */
@@ -186,8 +206,14 @@ struct FPredicateOverlapHasSameActor
 
 	bool operator() (const FOverlapInfo& Info)
 	{
+		// since we only care whether the overlaping actor is the same as MyOwnerPtr
+		// we only call GetCachedActor (which resolves the stored handle and returns the actor)
+		// rather than calling FindActor which could cause actor spawning if the entity hit
+		// is an instanced actor. We obviously don't need to spawn an actor to determine 
+		// that it won't be the same as MyOwnerPtr (which has already been spawned).
+		const AActor* HitActor = Info.OverlapInfo.HitObjectHandle.GetCachedActor();
 		// MyOwnerPtr is always valid, so we don't need the IsValid() checks in the WeakObjectPtr comparison operator.
-		return MyOwnerPtr.HasSameIndexAndSerialNumber(Info.OverlapInfo.HitObjectHandle.FetchActor());
+		return HitActor && MyOwnerPtr.HasSameIndexAndSerialNumber(HitActor);
 	}
 
 private:
@@ -204,8 +230,14 @@ struct FPredicateOverlapHasDifferentActor
 
 	bool operator() (const FOverlapInfo& Info)
 	{
+		// since we only care whether the overlaping actor is not the same as MyOwnerPtr
+		// we only call GetCachedActor (which resolves the stored handle and returns the actor)
+		// rather than calling FindActor which could cause actor spawning if the entity hit
+		// is an instanced actor. We obviously don't need to spawn an actor to determine 
+		// that it won't be the same as MyOwnerPtr (which has already been spawned).
+		const AActor* HitActor = Info.OverlapInfo.HitObjectHandle.GetCachedActor();
 		// MyOwnerPtr is always valid, so we don't need the IsValid() checks in the WeakObjectPtr comparison operator.
-		return !MyOwnerPtr.HasSameIndexAndSerialNumber(Info.OverlapInfo.HitObjectHandle.FetchActor());
+		return !HitActor || !MyOwnerPtr.HasSameIndexAndSerialNumber(HitActor);
 	}
 
 private:
@@ -220,6 +252,19 @@ enum class EComponentPhysicsStateChange : uint8
 {
 	Created,
 	Destroyed
+};
+
+/** Used to gather information on custom primitive data from the materials. */
+struct FCustomPrimitiveDataParameter
+{
+	TWeakObjectPtr<UPrimitiveComponent> Component;
+	TWeakObjectPtr<UMaterialInterface> Material;
+	FMaterialParameterInfo Info;
+	uint8 IndexOffset;
+	EMaterialParameterType Type;
+#if WITH_EDITOR
+	FGuid ExpressionID;
+#endif // WITH_EDITOR
 };
 
 /**
@@ -244,6 +289,10 @@ DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_OneParam( FComponentBeginCursorOverSig
 DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_OneParam( FComponentEndCursorOverSignature, UPrimitiveComponent, OnEndCursorOver, UPrimitiveComponent*, TouchedComponent );
 DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_TwoParams( FComponentOnClickedSignature, UPrimitiveComponent, OnClicked, UPrimitiveComponent*, TouchedComponent , FKey, ButtonPressed);
 DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_TwoParams( FComponentOnReleasedSignature, UPrimitiveComponent, OnReleased, UPrimitiveComponent*, TouchedComponent, FKey, ButtonReleased);
+DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_FourParams( FComponentOnTouchBeganSignature, UPrimitiveComponent, OnTouchBegan, const FTouchId, TouchId, APlayerController*, Controller, const FHitResult&, HitResult, UPrimitiveComponent*, TouchedComponent );
+DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_FourParams( FComponentOnTouchEndedSignature, UPrimitiveComponent, OnTouchEnded, const FTouchId, TouchId, APlayerController*, Controller, const FHitResult&, HitResult, UPrimitiveComponent*, TouchedComponent );
+DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_FourParams( FComponentOnTouchEnteredSignature, UPrimitiveComponent, OnTouchEntered, const FTouchId, TouchId, APlayerController*, Controller, const FHitResult&, HitResult, UPrimitiveComponent*, TouchedComponent );
+DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_FourParams( FComponentOnTouchExitedSignature, UPrimitiveComponent, OnTouchExited, const FTouchId, TouchId, APlayerController*, Controller, const FHitResult&, HitResult, UPrimitiveComponent*, TouchedComponent );
 DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_TwoParams( FComponentOnInputTouchBeginSignature, UPrimitiveComponent, OnInputTouchBegin, ETouchIndex::Type, FingerIndex, UPrimitiveComponent*, TouchedComponent );
 DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_TwoParams( FComponentOnInputTouchEndSignature, UPrimitiveComponent, OnInputTouchEnd, ETouchIndex::Type, FingerIndex, UPrimitiveComponent*, TouchedComponent );
 DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_TwoParams( FComponentBeginTouchOverSignature, UPrimitiveComponent, OnInputTouchEnter, ETouchIndex::Type, FingerIndex, UPrimitiveComponent*, TouchedComponent );
@@ -255,9 +304,10 @@ DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_TwoParams( FComponentEndTouchOverSigna
  * ShapeComponents generate geometry that is used for collision detection but are not rendered, while StaticMeshComponents and SkeletalMeshComponents contain pre-built geometry that is rendered, but can also be used for collision detection.
  */
 UCLASS(abstract, HideCategories=(Mobility, VirtualTexture), ShowCategories=(PhysicsVolume), MinimalAPI)
-class UPrimitiveComponent : public USceneComponent, public INavRelevantInterface, public IInterface_AsyncCompilation, public IPhysicsComponent
+class UPrimitiveComponent : public USceneComponent, public INavRelevantInterface, public IInterface_AsyncCompilation, public IPhysicsComponent, public FRenderAssetOwnerStreamingState, public IPhysicsBodyInstanceOwner, public IPhysicsBodyInstanceOwnerResolver
 {
 	GENERATED_BODY()
+	UE_DECLARE_COMPONENT_ACTOR_INTERFACE(PrimitiveComponent)
 
 public:
 	/**
@@ -276,6 +326,11 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=LOD)
 	float MinDrawDistance;
+
+	float GetMinDrawDistance() const
+	{
+		return MinDrawDistance;
+	}
 
 	/**  Max draw distance exposed to LDs. The real max draw distance is the min (disregarding 0) of this and volumes affecting this object. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=LOD, meta=(DisplayName="Desired Max Draw Distance") )
@@ -332,23 +387,13 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=LOD)
 	uint8 bNeverDistanceCull : 1;
 
-	/** Whether this primitive is referenced by a FLevelRenderAssetManager  */
-	mutable uint8 bAttachedToStreamingManagerAsStatic : 1;
-	/** Whether this primitive is referenced by a FDynamicRenderAssetInstanceManager */
-	mutable uint8 bAttachedToStreamingManagerAsDynamic : 1;
-	/** Whether this primitive is handled as dynamic, although it could have no references */
-	mutable uint8 bHandledByStreamingManagerAsDynamic : 1;
-	/** When true, texture streaming manager won't update the component state. Used to perform early exits when updating component. */
-	mutable uint8 bIgnoreStreamingManagerUpdate : 1;
-
-	/** Whether this primitive is referenced by a Nanite::FCoarseMeshStreamingManager  */
-	mutable uint8 bAttachedToCoarseMeshStreamingManager : 1;
-
 	/** Primitive is part of a batch being bulk reregistered. Applies to UStaticMeshComponent, see FStaticMeshComponentBulkReregisterContext for details. */
 	mutable uint8 bBulkReregister : 1;
 
-	/** Whether this primitive is referenced by the streaming manager and should sent callbacks when detached or destroyed */
-	inline bool IsAttachedToStreamingManager() const { return !!(bAttachedToStreamingManagerAsStatic | bAttachedToStreamingManagerAsDynamic); }
+	FRenderAssetOwnerStreamingState& GetStreamingState() const
+	{
+		return static_cast<FRenderAssetOwnerStreamingState&>(const_cast<UPrimitiveComponent&>(*this));
+	}
 
 	/** 
 	 * Indicates if we'd like to create physics state all the time (for collision and simulation). 
@@ -427,6 +472,10 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Rendering)
 	uint8 bVisibleInRayTracing : 1;
 
+	/** If true, this component will be visible in ray traced reflections. Screen space traces will ignore this flag, as they directly sample SceneColor */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Rendering)
+	uint8 bVisibleInReflections : 1;
+
 	/** If true, this component will be rendered in the main pass (z prepass, basepass, transparency) */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Rendering)
 	uint8 bRenderInMainPass:1;
@@ -480,6 +529,11 @@ public:
 	/** If true, forces mips for textures used by this component to be resident when this component's level is loaded. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=TextureStreaming)
 	uint8 bForceMipStreaming:1;
+
+	bool IsMipStreamingForced() const
+	{
+		return bForceMipStreaming;
+	}
 
 	/** If true a hit-proxy will be generated for each instance of instanced static meshes.
 	 *  This allows for other systems, like selection in viewports, to function at the individual instance.
@@ -663,8 +717,8 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Rendering, meta = (DisplayName = "Hidden In Scene Capture", ToolTip = "When true, will not be captured by Scene Capture"))
 	uint8 bHiddenInSceneCapture : 1;
 
-	/** If true, this component will be available to ray trace as a far field primitive even if hidden. */
-	UPROPERTY()
+	/** If true, this component will be included in the ray tracing far field layer instead of the near field. The ray tracing far field layer ignores whether the component is hidden. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = RayTracing)
 	uint8 bRayTracingFarField : 1;
 
 	/** If true, a single top-down Lumen card is allocated */
@@ -694,15 +748,13 @@ protected:
 	uint8 bStaticWhenNotMoveable:1;
 
 	uint8 bIgnoreBoundsForEditorFocus : 1;
-
+	
 public:
-#if UE_WITH_PSO_PRECACHING
-	/** PSOs requested priority */
-	EPSOPrecachePriority PSOPrecacheRequestPriority : 2;
-	static_assert((int)EPSOPrecachePriority::Highest < 1 << 2);
-#endif
 
 #if WITH_EDITOR
+	/** If true, then this component was added to the navigation octree when it was registered. */
+	uint8 bRegisteredForNavigation : 1;
+
 	uint8 bAlwaysAllowTranslucentSelect : 1;
 
 	uint8 SelectionOutlineColorIndex;
@@ -776,16 +828,6 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Lighting)
 	FLightingChannels LightingChannels;
-
-#if UE_WITH_PSO_PRECACHING 
-	/** Cached array of material PSO requests which can be used to boost the priority */
-	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
-	/** Atomic int used to track the last PSO precache events */
-	std::atomic<int> LatestPSOPrecacheJobSetCompleted = 0;
-	int32 LatestPSOPrecacheJobSet = 0;
-	/** Helper flag to check if PSOs have been precached already */
-	uint8 bPSOPrecacheCalled : 1;
-#endif
 
 	/**
 	* Defines how quickly it should be culled. For example buildings should have a low priority, but small dressing should have a high priority.
@@ -909,6 +951,9 @@ protected:
 	/** Last time we checked AreAllCollideableDescendantsRelative(), so we can throttle those tests since it rarely changes once false. */
 	float LastCheckedAllCollideableDescendantsTime;
 
+	/** All PSO related data for the component */
+	FPSOPrecacheComponentData PSOPrecacheComponentData;
+
 private:
 	
 	float OcclusionBoundsSlack;
@@ -923,8 +968,6 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=Rendering, meta=(UIMin = "1", UIMax = "10.0"))
 	float BoundsScale;
-
-	UE_DECLARE_COMPONENT_ACTOR_INTERFACE(PrimitiveComponent)
 
 private:
 	
@@ -941,7 +984,7 @@ private:
 public:	
 
 	FPrimitiveSceneInfoData& GetSceneData() { return SceneData; }
-	FThreadSafeCounter* GetAttachmentCounter() { return &GetSceneData().AttachmentCounter; }
+	FAttachmentCounter* GetAttachmentCounter() { return &GetSceneData().AttachmentCounter; }
 
 	ENGINE_API int32 GetRayTracingGroupId() const;
 
@@ -981,21 +1024,25 @@ public:
 	/** Precache all PSOs which can be used by the primitive component */
 	ENGINE_API virtual void PrecachePSOs() override;
 
-	/** Schedule task to mark render state dirty when the PSO precaching tasks are done */
-	ENGINE_API void RequestRecreateRenderStateWhenPSOPrecacheFinished(const FGraphEventArray& PSOPrecacheCompileEvents);
+	/** Store all the PSO precache data and schedule task to mark when precaching is done so component can be notified about it */
+	ENGINE_API void SetMaterialPSOPrecacheData(TArray<FMaterialPSOPrecacheRequestID>& MaterialPSOPrecacheRequestIDs, const FGraphEventArray& PSOPrecacheCompileEvents);
 
-	/** Check if PSOs are still precaching */
-	ENGINE_API bool IsPSOPrecaching() const;
+	/** Check if PSOs are still precaching */	
+	bool IsPSOPrecaching() const { return PSOPrecacheComponentData.IsPSOPrecaching(); }
 
-	/** Whether the render proxy should fallback to the default material because the PSOs are still precaching */
-	ENGINE_API bool ShouldRenderProxyFallbackToDefaultMaterial() const;
+	/** Get the PSO precaching data */
+	FPSOPrecacheComponentData& GetPSOPrecacheComponentData() { return PSOPrecacheComponentData; }
+	const FPSOPrecacheComponentData& GetPSOPrecacheComponentData() const { return PSOPrecacheComponentData; }
 
 	/**
 	 * Check if PSOs are still precaching and boost priority if not done yet.
 	 * PSOPrecachePriority specifies the new priority to boost to. calls that would reduce the current priority are ignored, highest pri is used for components that are actively rendering.
 	 * Returns true if the PSOs are still precaching.
 	 */
-	ENGINE_API bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority PSOPrecachePriority = EPSOPrecachePriority::High);
+	bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority PSOPrecachePriority = EPSOPrecachePriority::High)
+	{
+		return PSOPrecacheComponentData.CheckPSOPrecachingAndBoostPriority(PSOPrecachePriority);
+	}
 
 protected:
 
@@ -1228,6 +1275,18 @@ public:
 	 */
 	const FCustomPrimitiveData& GetDefaultCustomPrimitiveData() const { return CustomPrimitiveData; }
 
+	/**
+	 * Gather the default custom primitive data parameters. Non-const as it keeps a non-const weak pointer on 'this'.
+	 * Outputs an array of pairs of primitive indices with the corresponding parameter and the max primitive data index.
+	 */
+	ENGINE_API void GatherDefaultCustomPrimitiveDataParametersFromMaterials(TArray<TPair<uint8 /*PrimitiveIndex*/, FCustomPrimitiveDataParameter>>& OutParameters, int32& OutMaxPrimitiveDataIndex);
+
+	/**
+	 * Setup the Default Custom Primitive Data based on the assigned materials. Wipes any existing data.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
+	ENGINE_API void SetupDefaultCustomPrimitiveDataFromMaterials();
+
 #if WITH_EDITOR
 	/** Override delegate used for checking the selection state of a component */
 	DECLARE_DELEGATE_RetVal_OneParam( bool, FSelectionOverride, const UPrimitiveComponent* );
@@ -1453,22 +1512,46 @@ public:
 	/** Event called when the left mouse button is released while the mouse is over this component click events are enabled in the player controller */
 	UPROPERTY(BlueprintAssignable, Category="Input|Mouse Input")
 	FComponentOnReleasedSignature OnReleased;
-		 
+
+	/** Event called when a touch input is received over this component when touch events are enabled in the player controller
+	 * This will be deprecated in the next engine release.  Use OnTouchBegan with TouchId, Player Controller, and Hit Result arguments instead.
+	 */
+	UPROPERTY(BlueprintAssignable, Category="Input|Touch Input", DisplayName="On Touch Began (finger only)")
+	FComponentOnInputTouchBeginSignature OnInputTouchBegin;
+
+	/** Event called when a touch input is released over this component when touch events are enabled in the player controller
+	 * This will be deprecated in the next engine release.  Use OnTouchEnded with TouchId, Player Controller, and Hit Result arguments instead.
+	 */
+	UPROPERTY(BlueprintAssignable, Category="Input|Touch Input", DisplayName="On Touch Ended (finger only)")
+	FComponentOnInputTouchEndSignature OnInputTouchEnd;
+
+	/** Event called when a finger is moved over this component when touch over events are enabled in the player controller
+	 * This will be deprecated in the next engine release.  Use OnTouchEntered with TouchId, Player Controller, and Hit Result arguments instead.
+	 */
+	UPROPERTY(BlueprintAssignable, Category="Input|Touch Input", DisplayName="On Touch Entered (finger only)")
+	FComponentBeginTouchOverSignature OnInputTouchEnter;
+
+	/** Event called when a finger is moved off this component when touch over events are enabled in the player controller
+	 * This will be deprecated in the next engine release.  Use OnTouchExited with TouchId, Player Controller, and Hit Result arguments instead.
+	 */
+	UPROPERTY(BlueprintAssignable, Category="Input|Touch Input", DisplayName="On Touch Exited (finger only)")
+	FComponentEndTouchOverSignature OnInputTouchLeave;
+
 	/** Event called when a touch input is received over this component when touch events are enabled in the player controller */
 	UPROPERTY(BlueprintAssignable, Category="Input|Touch Input")
-	FComponentOnInputTouchBeginSignature OnInputTouchBegin;
+	FComponentOnTouchBeganSignature OnTouchBegan;
 
 	/** Event called when a touch input is released over this component when touch events are enabled in the player controller */
 	UPROPERTY(BlueprintAssignable, Category="Input|Touch Input")
-	FComponentOnInputTouchEndSignature OnInputTouchEnd;
+	FComponentOnTouchEndedSignature OnTouchEnded;
 
 	/** Event called when a finger is moved over this component when touch over events are enabled in the player controller */
 	UPROPERTY(BlueprintAssignable, Category="Input|Touch Input")
-	FComponentBeginTouchOverSignature OnInputTouchEnter;
+	FComponentOnTouchEnteredSignature OnTouchEntered;
 
 	/** Event called when a finger is moved off this component when touch over events are enabled in the player controller */
 	UPROPERTY(BlueprintAssignable, Category="Input|Touch Input")
-	FComponentEndTouchOverSignature OnInputTouchLeave;
+	FComponentOnTouchExitedSignature OnTouchExited;
 
 	/** Scale the bounds of this object, used for frustum culling. Useful for features like WorldPositionOffset. */
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
@@ -1480,7 +1563,7 @@ public:
 	 * @return the material used by the indexed element of this mesh.
 	 */
 	UFUNCTION(BlueprintPure, Category="Rendering|Material")
-	ENGINE_API virtual class UMaterialInterface* GetMaterial(int32 ElementIndex) const;
+	ENGINE_API virtual class UMaterialInterface* GetMaterial(int32 ElementIndex) const override;
 
 #if WITH_EDITOR
 	/** Returns the material to show in the editor details panel as being used. Skips Nanite Override materials. */
@@ -1556,7 +1639,7 @@ public:
 
 	/** Returns the slope override struct for this component. */
 	UFUNCTION(BlueprintPure, Category="Physics")
-	ENGINE_API const struct FWalkableSlopeOverride& GetWalkableSlopeOverride() const;
+	ENGINE_API virtual const struct FWalkableSlopeOverride& GetWalkableSlopeOverride() const override;
 
 	/** Sets a new slope override for this component instance. */
 	UFUNCTION(BlueprintCallable, Category="Physics")
@@ -1745,16 +1828,16 @@ public:
 	 *	Get the linear velocity of a single body. 
 	 *	@param BoneName			If a SkeletalMeshComponent, name of body to get velocity of. 'None' indicates root body.
 	 */
-	UFUNCTION(BlueprintCallable, Category="Physics", meta=(UnsafeDuringActorConstruction="true"))	
-	ENGINE_API FVector GetPhysicsLinearVelocity(FName BoneName = NAME_None);
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="Physics", meta=(UnsafeDuringActorConstruction="true"))	
+	ENGINE_API FVector GetPhysicsLinearVelocity(FName BoneName = NAME_None) const;
 
 	/**
 	*	Get the linear velocity of a point on a single body.
 	*	@param Point			Point is specified in world space.
 	*	@param BoneName			If a SkeletalMeshComponent, name of body to get velocity of. 'None' indicates root body.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "Physics", meta=(UnsafeDuringActorConstruction="true"))
-	ENGINE_API FVector GetPhysicsLinearVelocityAtPoint(FVector Point, FName BoneName = NAME_None);
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category = "Physics", meta=(UnsafeDuringActorConstruction="true"))
+	ENGINE_API FVector GetPhysicsLinearVelocityAtPoint(FVector Point, FName BoneName = NAME_None) const;
 
 	/**
 	 *	Set the linear velocity of all bodies in this component.
@@ -2162,6 +2245,11 @@ public:
 	virtual ELightMapInteractionType GetStaticLightingType() const	{ return LMIT_None;	}
 
 	/**
+	 * Returns the streamable Nanite asset owned by this primitive.
+	 */
+	ENGINE_API virtual UStreamableRenderAsset* GetStreamableNaniteAsset() const;
+
+	/**
 	 * Enumerates the streaming textures/meshes used by the primitive.
 	 * @param LevelContext - Level scope context used to process texture streaming build data.
 	 * @param OutStreamingRenderAssets - Upon return, contains a list of the streaming textures/meshes used by the primitive.
@@ -2172,6 +2260,7 @@ public:
 	 * Call GetStreamingRenderAssetInfo and remove the elements with a NULL texture
 	 * @param OutStreamingRenderAssets - Upon return, contains a list of the non-null streaming textures or meshes used by the primitive.
 	 */
+	UE_DEPRECATED(5.8, "This has been replaced with LevelContext.GetStreamingRenderAssetInfoWithNULLRemoval")
 	ENGINE_API void GetStreamingRenderAssetInfoWithNULLRemoval(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const;
 
 	/**
@@ -2234,7 +2323,7 @@ public:
 
 	/** Return number of material elements in this primitive */
 	UFUNCTION(BlueprintPure, Category="Rendering|Material")
-	ENGINE_API virtual int32 GetNumMaterials() const;
+	ENGINE_API virtual int32 GetNumMaterials() const override;
 	
 	/**
 	 * Returns BodyInstance of the component.
@@ -2245,7 +2334,7 @@ public:
 	*
 	* @return		Returns the BodyInstance based on various states (does component have multiple bodies? Is the body welded to another body?)
 	*/
-	ENGINE_API virtual FBodyInstance* GetBodyInstance(FName BoneName = NAME_None, bool bGetWelded = true, int32 Index = INDEX_NONE) const;
+	ENGINE_API virtual FBodyInstance* GetBodyInstance(FName BoneName = NAME_None, bool bGetWelded = true, int32 Index = INDEX_NONE) const override;
 
 	/**
 	 * Returns BodyInstanceAsyncPhysicsTickHandle of the component. For use in the Async Physics Tick event
@@ -2459,6 +2548,7 @@ public:
 	ENGINE_API virtual void SendRenderTransform_Concurrent() override;
 	ENGINE_API virtual void OnRegister()  override;
 	ENGINE_API virtual void OnUnregister()  override;
+	ENGINE_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 	ENGINE_API virtual void DestroyRenderState_Concurrent() override;
 	ENGINE_API virtual void OnCreatePhysicsState() override;
 	ENGINE_API virtual void OnDestroyPhysicsState() override;
@@ -2476,9 +2566,10 @@ public:
 	//~ End UActorComponent Interface
 
 	//~ Begin IAsyncPhysicsStateProcessor
+	ENGINE_API virtual void OnAsyncCreatePhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects) override;
 	ENGINE_API virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
 	ENGINE_API virtual bool OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout) override;
-	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects) override;
 	ENGINE_API virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 	ENGINE_API virtual void CollectBodySetupsWithPhysicsMeshesToCreate(TSet<UBodySetup*>& OutBodySetups) const override;
 	//~ End IAsyncPhysicsStateProcessor
@@ -2547,6 +2638,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Collision")
 	ENGINE_API virtual ECollisionChannel GetCollisionObjectType() const override;
 	
+	ENGINE_API virtual void OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex);
 	ENGINE_API virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport = ETeleportType::None) override;
 	ENGINE_API virtual void OnAttachmentChanged() override;
 	ENGINE_API virtual bool IsSimulatingPhysics(FName BoneName = NAME_None) const override;
@@ -3115,12 +3207,41 @@ public:
 	/** Set value of HasCustomNavigableGeometry */
 	ENGINE_API void SetCustomNavigableGeometry(const EHasCustomNavigableGeometry::Type InType);
 
+	/**
+	 * Dispatches Begin/End/Over component events for a single touch.
+	 *
+	 * @param Controller the responsible Player Controller, or null.
+	 * @param EnabledFamilies selects which event families to fire (BeginEnd, Over, or both).
+	 * @param TouchedPrimitives per-finger-index array of the caller's currently touched components.  Assumes caller is coupled to a single device.
+	 */
+	static ENGINE_API void DispatchTouchHitResult(
+		const FTouchId TouchId,
+		const ETouchType::Type Type,
+		const FHitResult& HitResult,
+		const bool bHit,
+		APlayerController* const Controller,
+		const ETouchEventFamilies EnabledFamilies,
+		TArrayView<TWeakObjectPtr<UPrimitiveComponent>> TouchedPrimitives);
+
 	static ENGINE_API void DispatchMouseOverEvents(UPrimitiveComponent* CurrentComponent, UPrimitiveComponent* NewComponent);
+
+	UE_DEPRECATED(5.8, "Use overload with Touch ID, Player Controller, and Hit Result." )
 	static ENGINE_API void DispatchTouchOverEvents(ETouchIndex::Type FingerIndex, UPrimitiveComponent* CurrentComponent, UPrimitiveComponent* NewComponent);
+
+	static ENGINE_API void DispatchTouchOverEvents(const FTouchId TouchId, APlayerController* const Controller, const FHitResult& HitResult, UPrimitiveComponent* const CurrentComponent, UPrimitiveComponent* const NewComponent);
+
 	ENGINE_API void DispatchOnClicked(FKey ButtonClicked = EKeys::LeftMouseButton);
 	ENGINE_API void DispatchOnReleased(FKey ButtonReleased = EKeys::LeftMouseButton);
+
+	UE_DEPRECATED(5.8, "Use overload with Touch ID, Player Controller, and Hit Result." )
 	ENGINE_API void DispatchOnInputTouchBegin(const ETouchIndex::Type Key);
+
+	UE_DEPRECATED(5.8, "Use overload with Touch ID, Player Controller, and Hit Result." )
 	ENGINE_API void DispatchOnInputTouchEnd(const ETouchIndex::Type Key);
+
+	ENGINE_API void DispatchOnInputTouchBegin(const FTouchId TouchId, APlayerController* const Controller, const FHitResult& HitResult);
+
+	ENGINE_API void DispatchOnInputTouchEnd(const FTouchId TouchId, APlayerController* const Controller, const FHitResult& HitResult);
 
 	//~ Begin IPhysicsComponent Interface.
 public:
@@ -3130,11 +3251,74 @@ public:
 	ENGINE_API virtual Chaos::FPhysicsObjectId GetIdFromGTParticle(Chaos::FGeometryParticle* Particle) const override;
 	//~ End IPhysicsComponent Interface.
 
+	//~Begin IPhysicsBodyInstanceOwnerResolver
+	ENGINE_API virtual IPhysicsBodyInstanceOwner* ResolvePhysicsBodyInstanceOwner(Chaos::FConstPhysicsObjectHandle PhysicsObject) override;
+	//~End IPhysicsBodyInstanceOwnerResolver
+	
+	//~ Begin IPhysicsBodyInstanceOwner Interface.
+
 	/** Whether the physics is static for this component. */
-	inline bool IsStaticPhysics() const { return Mobility != EComponentMobility::Movable && bStaticWhenNotMoveable; }
+	virtual bool IsStaticPhysics() const override { return Mobility != EComponentMobility::Movable && bStaticWhenNotMoveable; }
+
+	/**
+	 * If true, this body instance owner will generate individual overlaps for each overlapping physics body if it is a multi-body object. When false, it will
+	 * generate only one overlap, regardless of how many physics bodies it has and how many of them are overlapping another body. This flag has no
+	 * influence on single body objects.
+	 */
+	virtual bool IsMultiBodyOverlap() const override { return bMultiBodyOverlap; }
+
+	/** Returns the source UObject of this body instance owner. */
+	virtual UObject* GetSourceObject() const override { return const_cast<UPrimitiveComponent*>(this); }
+
+	/** Returns the owner of the source UObject of this body instance owner. */
+	ENGINE_API virtual UObject* GetSourceObjectOwner() const override;
+
+	/** Returns the transform of this body instance owner. */
+	virtual FTransform GetPhysicsOwnerTransform() const override { return GetComponentTransform(); }
+
+	/** Return the BodySetup to use for this body instance owner (single body case) */
+	virtual UBodySetup* GetPhysicsBodySetup() const override { return const_cast<UPrimitiveComponent*>(this)->GetBodySetup(); }
+
+	/** Returns the body instance's physical material override. */
+	ENGINE_API virtual UPhysicalMaterial* GetPhysicsMaterialOverride() const override;
+
+	/** Returns the body instance owner mesh material. */
+	ENGINE_API virtual UMaterialInterface* GetPhysicsMaterialBase() const override;
+
+	/** Whether this body instance owner is movable or not. On UPrimitiveComponents this checks the Mobility type property. */
+	ENGINE_API virtual bool IsPhysicsOwnerMovable() const override;
+	
+	/** Whether this body instance owner is simulating physics or not */
+	ENGINE_API virtual bool IsPhysicsOwnerSimulatingPhysics() const override;
+	
+	/** Gets the body instance owner velocity. Since this is a UPrimitiveComponent we will also check component velocity. */
+	ENGINE_API virtual FVector GetPhysicsOwnerVelocity() const override;
+	
+	/** Returns the attachment root of the body instance owner if it exists */
+	ENGINE_API virtual UObject* GetPhysicsOwnerAttachmentRoot() const override;
+	
+	/** Whether this body instance is world geometry or not */
+	ENGINE_API virtual bool IsPhysicsObjectWorldGeometry() const override;
+	
+	ENGINE_API virtual FTransform GetPhysicsOwnerSocketTransform(FName InSocketName) const override;
+	
+	/** Checks for a socket on the body instance owner */
+	ENGINE_API virtual bool DoesSocketExistOnPhysicsOwner(FName InSocketName) const override;
+	
+	//~ End IPhysicsBodyInstanceOwner Interface.
 
 	/** Wheter the component is relevant for first person */
 	inline bool IsFirstPersonRelevant() const { return FirstPersonPrimitiveType != EFirstPersonPrimitiveType::None; }
+
+	/** Thread-safe accessor for this component's SimpleStreamableAssetManager (SSAM) handle.
+	 *  Returns the default-invalid handle if the component was never registered (SSAM disabled,
+	 *  or ClearPrimitiveHandle already ran). */
+	FSSAMPrimitiveHandle GetSSAMPrimitiveHandle() const { return SSAMPrimitiveHandle; }
+private:
+	friend class FSimpleStreamableAssetManager;
+	/** SSAM handle for this component. Aliases the proxy's SSAMPrimitiveHandle when both are
+	 *  live. Same atomicity reasoning as the proxy-side field -- see PrimitiveSceneProxy.h. */
+	FSSAMAtomicPrimitiveHandle SSAMPrimitiveHandle;
 protected:
 
 	UFUNCTION()
@@ -3374,8 +3558,3 @@ bool UPrimitiveComponent::GetOverlapsWithActor_Template(const AActor* Actor, TAr
 
 	return InitialCount != OutOverlaps.Num();
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "InputCoreTypes.h"
-#include "PSOPrecache.h"
-#endif

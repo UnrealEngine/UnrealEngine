@@ -15,7 +15,9 @@ enum class EFrameAnimationQuality : uint8
 	Undefined,
 	Preview,
 	Final,
-	PostFiltered
+	PostFiltered,
+	Custom1,
+	Custom2,
 };
 
 UENUM()
@@ -26,6 +28,17 @@ enum class EAudioProcessingMode : uint8
 	TongueTracking,
 	MouthOnly
 };
+
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class EFrameAnimationDataType : uint8
+{
+	Face = 1 << 0,
+	Body = 1 << 1,
+
+	Any = Face | Body,
+};
+
+ENUM_CLASS_FLAGS(EFrameAnimationDataType)
 
 USTRUCT(BlueprintType)
 struct FFrameAnimationData
@@ -44,6 +57,21 @@ struct FFrameAnimationData
 	UPROPERTY(Transient)
 	TMap<FString, float> RawAnimationData;
 
+	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
+	TMap<FString, FTransform> BodyAnimationData;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
+	TArray<float> RawBodyAnimationSMPLXShape;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
+	TArray<float> RawBodyAnimationSMPLXPose;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
+	FVector RawBodyAnimationSMPLXTranslation = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
+	TMap<FString, FTransform> RawBodyAnimationSMPLXData;
+
 	UPROPERTY(Transient)
 	FMetaHumanMeshData MeshData;
 
@@ -53,7 +81,10 @@ struct FFrameAnimationData
 	UPROPERTY()
 	EAudioProcessingMode AudioProcessingMode = EAudioProcessingMode::Undefined;
 
+	UE_DEPRECATED(5.8, "ContainsData() is deprecated. Use new ContainsData function which takes the data type as a parameter")
 	UE_API bool ContainsData() const;
+
+	UE_API bool ContainsData(EFrameAnimationDataType InDataType) const;
 
 	friend FArchive& operator<<(FArchive& Ar, FFrameAnimationData& P)
 	{

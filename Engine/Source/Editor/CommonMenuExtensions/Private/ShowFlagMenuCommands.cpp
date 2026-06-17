@@ -169,6 +169,15 @@ void FShowFlagMenuCommands::PopulateAllShowFlagsSection(FToolMenuSection& Sectio
 	CreateSubMenuIfRequired(
 		Section,
 		Filter,
+		SFG_MegaLights,
+		"SFG_MegaLights",
+		LOCTEXT("MegaLightsShowFlagsMenu", "MegaLights"),
+		LOCTEXT("MegaLightsShowFlagsMenu_ToolTip", "MegaLights show flags"),
+		"ShowFlagsMenu.SubMenu.MegaLights"
+	);
+	CreateSubMenuIfRequired(
+		Section,
+		Filter,
 		SFG_Nanite,
 		"SFG_Nanite",
 		LOCTEXT("NaniteShowFlagsMenu", "Nanite"),

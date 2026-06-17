@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "Retargeter/IKRetargetChainMapping.h"
@@ -15,20 +15,21 @@ struct FRetargetStretchChainSettings;
 
 struct FChainStretcher
 {
-	bool Initialize(
+	FChainStretcher(
 		const FRetargetStretchChainSettings* InSettings,
 		const FResolvedBoneChain& InSourceBoneChain,
-		const FResolvedBoneChain& InTargetBoneChain,
-		const FRetargetSkeleton& InSourceSkeleton,
-		const FRetargetSkeleton& InTargetSkeleton);
+		const FResolvedBoneChain& InTargetBoneChain);
+	
+	void Initialize(const FRetargetSkeleton& InTargetSkeleton);
 
 	void StretchChain(
 		const TArray<FTransform> &InSourceGlobalPose,
 		const FRetargetSkeleton& InTargetSkeleton,
-		TArray<FTransform> &OutTargetGlobalPose) const;
+		TArray<FTransform> &OutTargetGlobalPose);
 	
 private:
-	
+
+	bool bIsInitialized = false;
 	TArray<int32> AllChildrenOfChain;
 	const FRetargetStretchChainSettings* Settings;
 	const FResolvedBoneChain* SourceBoneChain;
@@ -44,24 +45,26 @@ struct FRetargetStretchChainSettings
 	FRetargetStretchChainSettings(FName InTargetChainName) : TargetChainName(InTargetChainName) {}
 	
 	/** The name of the target chain to stretch. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit, NotOverrideable))
 	FName TargetChainName;
 
 	/** Enable/disable stretching. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stretch Chain", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chain Settings")
 	bool bEnabled = false;
 
 	/** Range 0 to 1. Default 0. Matches the total length of this chain with the mapped source chain.
 	*  At 0, the chain's length will be left alone
 	*  At 1, the chain will be stretched to match the length of the source.*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stretch Chain", meta = (EditCondition = "bEnabled", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chain Settings", meta = (EditCondition = "bEnabled", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	double MatchSourceLength = 0.0f;
 
 	/** Range 0 to inf. Default 1. A multiplier on the length of the chain, applied after matching the source length. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stretch Chain", meta = (EditCondition = "bEnabled", UIMin = "0.0", UIMax = "5.0", ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chain Settings", meta = (EditCondition = "bEnabled", UIMin = "0.0", UIMax = "5.0", ClampMin = "0.0"))
 	double ScaleChainLength = 1.0f;
 	
 	bool operator==(const FRetargetStretchChainSettings& Other) const;
+	FName GetName() const { return TargetChainName; };
+	void SetName(const FName InName) { TargetChainName = InName; };
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Stretch Chain Settings"))
@@ -73,7 +76,7 @@ struct FIKRetargetStretchChainOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Rig Asset", meta=(ReinitializeOnEdit))
 	TObjectPtr<const UIKRigDefinition> IKRigAsset = nullptr;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stretch Chain Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(TitleProperty="TargetChainName"))
 	TArray<FRetargetStretchChainSettings> ChainsToStretch;
 
 	virtual const UClass* GetControllerType() const override;
@@ -119,9 +122,9 @@ struct FIKRetargetStretchChainOp : public FIKRetargetOpBase
 
 #if WITH_EDITOR
 	UE_API virtual FText GetWarningMessage() const override;
-
 	UE_API virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
 	UE_API virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
+	UE_API virtual uint8* GetChainSettingsMemory(const FName InChainName) override;
 #endif
 
 	UPROPERTY()

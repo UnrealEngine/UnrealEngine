@@ -43,7 +43,10 @@
 
 <div style="margin:40px" >
 <table id="tabledemo" width="100%">
-</table>
+    <tr>
+        <th><b>Name</b></th>
+        <th><b>Help</b></th>
+    </tr></table>
 </div>
 
 
@@ -119,7 +122,12 @@ td {
     border:1px solid #cccccc;
 }
      
-
+.nameCell {
+    color: #ff8844;
+}
+.helpCell {
+    white-space: pre-line;
+}
 
         
   
@@ -143,7 +151,6 @@ function EscapeReg(str)
 }   
     
 var ReBuildIncremental_prefixstr;
-var ReBuildIncremental_index;
 var ReBuildIncremental_bSearchInHelp;
 var ReBuildIncremental_bSearchInVar;
 var ReBuildIncremental_bSearchInCmd;
@@ -212,13 +219,13 @@ function IsValid(prefixstr, cvar, bDoFilter)
     return bDo;
 }
 
+const TableRows = [];
 
 function Rebuild(prefixstr)
 {
  prefixstr = EscapeReg(prefixstr);
   
  ReBuildIncremental_prefixstr = prefixstr;
- ReBuildIncremental_index = 0;
  ReBuildIncremental_bSearchInHelp = document.getElementById("SearchInHelpId").checked;
  ReBuildIncremental_bSearchInVar = document.getElementById("Var").checked;
  ReBuildIncremental_bSearchInCmd = document.getElementById("Cmd").checked;
@@ -231,41 +238,39 @@ function Rebuild(prefixstr)
    aa.innerHTML += '<a href="a" id="' + cvars_prefix[index].prefix +'" onclick="return OnLinkClick(this.id);" class=\"prefix"\>' 
         + cvars_prefix[index].name + "&nbsp;(" + cvars_prefix[index].count + ")" + "</a> ";
  }
-  
- // -----------------
 
- aa = document.getElementById("tabledemo");
- aa.innerHTML = "<tr><th><b>Name</b></th><th><b>Help</b></th></tr>";
-}
-
-function RebuildIncremental(UpdateCount)
-{ 
- aa = document.getElementById("tabledemo");
-
- for(Update = 0; Update < UpdateCount; Update++) 
+ for(let Update = 0; Update < cvars.length; Update++) 
  {
-  if(ReBuildIncremental_index >= cvars.length) 
-   break;
-
-  if(IsValid(ReBuildIncremental_prefixstr, cvars[ReBuildIncremental_index], true))
+  if (IsValid(ReBuildIncremental_prefixstr, cvars[Update], true))
   {
-    var help = cvars[ReBuildIncremental_index].help;
-     
-    help = help.replace(/\n/g, "<br>");
-     
-    aa.innerHTML += "<tr><td style='color: #ff8844;' >" + cvars[ReBuildIncremental_index].name + "</td><td>" + help + "</td></tr>";
+    TableRows[Update].style.display = "";
   }
-   
-  ++ReBuildIncremental_index;
+  else
+  {
+    TableRows[Update].style.display = "none";
+  }
  }
- 
 }
 
+function BuildTableRows()
+{ 
+ const aa = document.getElementById("tabledemo");
  
-function OnTick()
-{
- // larger number means faster search but more hitching
- RebuildIncremental(25);
+ for(let Update = 0; Update < cvars.length; Update++) 
+ {
+    const tr = document.createElement("tr");
+    const nameCell = document.createElement("td");
+    nameCell.className = "nameCell";
+    nameCell.textContent = cvars[Update].name;
+    tr.appendChild(nameCell);
+        
+    const helpCell = document.createElement("td");
+    helpCell.className = "helpCell";
+    helpCell.textContent = cvars[Update].help;
+    tr.appendChild(helpCell);
+    aa.appendChild(tr);
+    TableRows[Update] = tr;
+ }
 }
 
 function BuildCounts()
@@ -310,13 +315,6 @@ function OnLinkClick(value)
  return false;
 }
 
-
-
-function changeText(id) { 
-    id.innerHTML = "Ooops!";
-}
-
-
 var cvars_prefix = [
   
   {prefix: "", name:"All", count:0 },
@@ -360,11 +358,8 @@ var cvars_prefix = [
    
 // -------------------------------------------
 
-// call OnTick every x ms
-setInterval(function () {OnTick()}, 20);
-//setInterval(function(){alert('Hello')},3000);
-
 BuildCounts();
+BuildTableRows();
 
 // by default we show all variables
 document.forms[0]["input1"].value = "";

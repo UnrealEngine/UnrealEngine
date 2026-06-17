@@ -49,35 +49,107 @@ private:
 	uint32 Id = 0;
 };
 
+enum class ERemoteWorkType
+{
+	Migration = 0,
+	Normal = 1
+};
+
+COREUOBJECT_API const TCHAR* EnumToString(ERemoteWorkType WorkType);
+
 struct FRemoteWorkPriority
 {
+	uint64 PackedData = 0;
+
 	// the data is packed in a uint64 to allow passing by value in a register
-	// [63:32] : FRemoteServerId RootServerId
-	// [31:24] : uint8 WorkDepth
-	// [23:0]  : FRemoteTransactionId RootWorkTransactionId
-	//
 	// this allows comparison of priority to be a single uint64 compare-less-than
 	// 
 	// the WorkDepth is stored subtracted from 0xFF so that less-than means higher priority
 	//   0xFF is the root depth
 	//   0xFE is one deeper
-	//   
-	uint64 PackedData = 0;
-	static_assert(sizeof(FRemoteServerId) == 4);
-	static_assert(sizeof(FRemoteTransactionId) == 4);
+	//
+	using FPriorityPacking = TIntegerSequence<int32,
+		1, // 0 if this priority represents (higher priority) transactional migration work, 1 otherwise
+		REMOTE_OBJECT_SERVER_ID_BIT_SIZE, // FRemoteServerId RootServerId
+		8, // uint8 WorkDepth
+		32>; // unique id bits to ensure this priority is unique
 
-	FRemoteServerId GetRootServerId() const { return FRemoteServerId::FromIdNumber(static_cast<uint32>(PackedData >> 32)); }
-	uint32 GetWorkDepth() const { return (PackedData >> 24) & 0xFFu; }
-	FRemoteTransactionId GetRootWorkTransactionId() const { return FRemoteTransactionId(PackedData & 0xFFFFFFu); }
-
+	ERemoteWorkType GetWorkType() const { return !(UnpackPriorityElement(PackedData, 0)) ? ERemoteWorkType::Migration : ERemoteWorkType::Normal; }
+	FRemoteServerId GetRootServerId() const { return FRemoteServerId::FromIdNumber((uint32)UnpackPriorityElement(PackedData, 1)); }
+	uint32 GetWorkDepth() const { return (uint32)UnpackPriorityElement(PackedData, 2); }
+	uint32 GetUniqueId() const { return (uint32)UnpackPriorityElement(PackedData, 3); }
 	bool IsValid() const { return GetRootServerId().IsValid(); }
 
-	COREUOBJECT_API static FRemoteWorkPriority CreateRootWorkPriority(FRemoteServerId ServerId, FRemoteTransactionId TransactionId);
+	FRemoteWorkPriority()
+	{
+		PackedData = PackPriority(ERemoteWorkType::Normal, 0, 0, 0);
+	}
+	
+	COREUOBJECT_API static FRemoteWorkPriority CreateRootWorkPriority(FRemoteServerId ServerId, ERemoteWorkType WorkType = ERemoteWorkType::Normal);
 
 	// creates a copy of this priority with the WorkDepth decreased by 1
 	COREUOBJECT_API FRemoteWorkPriority CreateDependentWorkPriority() const;
 
 	COREUOBJECT_API FString ToString() const;
+
+private:
+	template<int32... Bits, typename... ArgTypes>
+	static uint64 PackPriorityImpl(TIntegerSequence<int32, Bits...>, ArgTypes... InValues)
+	{
+		static_assert(sizeof...(Bits) == sizeof...(ArgTypes));
+		static_assert((Bits + ...) <= 64, "sum of the bit sizes must be <= 64");
+
+		int32 BitWidths[] = { Bits... };
+		uint64 Values[] = { static_cast<uint64>(InValues)... };
+
+		uint64 Result = 0;
+		int32 Offset = 64; // pack the values in decreasing significance
+
+		for(int32 Index = 0; Index < sizeof...(Bits); Index++)
+		{
+			Offset -= BitWidths[Index];
+			uint64 Mask = (1ULL << BitWidths[Index]) - 1;
+			Result |= (Values[Index] & Mask) << Offset;
+		}
+
+		return Result;
+	}
+
+	template<int32... Bits>
+	static uint64 UnpackPriorityElementImpl(TIntegerSequence<int32, Bits...>, uint64 PackedPriority, int32 OutIndex)
+	{
+		static_assert((Bits + ...) <= 64, "sum of the bit sizes must be <= 64");
+
+		int32 BitWidths[] = { Bits... };
+
+		int32 Offset = 64;
+		uint64 Result = 0;
+		for(int32 Index = 0; Index < sizeof...(Bits); Index++)
+		{
+			Offset -= BitWidths[Index];
+
+			uint64 Mask = (1ULL << BitWidths[Index]) - 1;
+
+			if (Index == OutIndex)
+			{
+				Result = (PackedPriority >> Offset) & Mask;
+				break;
+			}
+		}
+
+		return Result;
+	}
+
+	template<typename... ArgTypes>
+	static uint64 PackPriority(ArgTypes... Values)
+	{
+		return PackPriorityImpl(FPriorityPacking{}, Values...);
+	}
+
+	static uint64 UnpackPriorityElement(uint64 PackedPriority, int32 OutIndex)
+	{
+		return UnpackPriorityElementImpl(FPriorityPacking{}, PackedPriority, OutIndex);
+	}
 };
 
 COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteWorkPriority& Priority);
@@ -90,11 +162,15 @@ class FRemoteSubsystemBase
 {
 protected:
 	TArray<TTuple<FRemoteTransactionId, void*>> Requests;
+	FRemoteServerId LocalServerId;
 
 public:
 
 	FRemoteSubsystemBase() = default;
+	explicit FRemoteSubsystemBase(FRemoteServerId InLocalServerId) : LocalServerId(InLocalServerId) {}
 	virtual ~FRemoteSubsystemBase() = default;
+
+	FRemoteServerId GetLocalServerId() const { return LocalServerId; }
 
 	int32 GetRequestCount() const { return Requests.Num(); }
 
@@ -103,6 +179,9 @@ public:
 	virtual void DestroyRequest(FRemoteTransactionId RequestId) = 0;
 	virtual void SetActiveRequest(FRemoteTransactionId RequestId) = 0;
 	virtual void ClearActiveRequest() = 0;
+
+	virtual void ActivateForTesting() = 0;
+	virtual void DeactivateForTesting() = 0;
 
 	// for subsystem implementor to override:
 	virtual const TCHAR* NameForDebug() = 0;
@@ -119,10 +198,32 @@ public:
 	virtual void EndRequest(bool bTransactionCommitted) = 0;
 };
 
-template<typename RequestType>
+template<typename SubsystemType, typename RequestType>
 class FRemoteSubsystem : public FRemoteSubsystemBase
 {
 public:
+	using FRemoteSubsystemBase::FRemoteSubsystemBase;
+
+	static inline SubsystemType* Instance = nullptr;
+
+	~FRemoteSubsystem()
+	{
+		if (Instance == this)
+		{
+			Instance = nullptr;
+		}
+	}
+
+	void ActivateForTesting() final
+	{
+		Instance = static_cast<SubsystemType*>(this);
+	}
+
+	void DeactivateForTesting() final
+	{
+		Instance = nullptr;
+	}
+
 	RequestType* ActiveRequest = nullptr;
 
 	RequestType* GetRequestByIndex(int32 RequestIndex) const
@@ -190,19 +291,52 @@ public:
 	}
 };
 
+class FRemoteExecutor;
+
+struct FRemoteExecutorDelegates
+{
+	// Protocol delegates
+	TDelegate<void()> TickNetworkDelegate;
+	TDelegate<void(FRemoteTransactionId, FRemoteWorkPriority, const TArray<FRemoteServerId>&)> BeginMultiServerCommitDelegate;
+	TDelegate<void(FRemoteTransactionId, const TArray<FRemoteServerId>&)> ReadyMultiServerCommitDelegate;
+	TDelegate<void(FRemoteTransactionId, const TArray<FRemoteServerId>&)> AbandonMultiServerCommitDelegate;
+	TDelegate<void(FRemoteTransactionId, const TArray<FRemoteServerId>&)> EndMultiServerCommitDelegate;
+	TDelegate<void(FRemoteTransactionId, FRemoteServerId)> ReadyRemoteMultiServerCommitDelegate;
+	TDelegate<void(FRemoteTransactionId, FRemoteServerId)> AbortRemoteMultiServerCommitDelegate;
+};
+
 namespace UE::RemoteExecutor
 {
-	/** Delegate that pumps the network and executes RPC handlers */
-	extern COREUOBJECT_API TDelegate<void()> TickNetworkDelegate;
-	extern COREUOBJECT_API TDelegate<void(FRemoteTransactionId, FRemoteWorkPriority, const TArray<FRemoteServerId>&)> BeginMultiServerCommitDelegate;
-	extern COREUOBJECT_API TDelegate<void(FRemoteTransactionId, const TArray<FRemoteServerId>&)> ReadyMultiServerCommitDelegate;
-	extern COREUOBJECT_API TDelegate<void(FRemoteTransactionId, const TArray<FRemoteServerId>&)> AbandonMultiServerCommitDelegate;
-	extern COREUOBJECT_API TDelegate<void(FRemoteTransactionId, const TArray<FRemoteServerId>&)> EndMultiServerCommitDelegate;
-	extern COREUOBJECT_API TDelegate<void(FRemoteTransactionId, FRemoteServerId)> ReadyRemoteMultiServerCommitDelegate;
-	extern COREUOBJECT_API TDelegate<void(FRemoteTransactionId, FRemoteServerId)> AbortRemoteMultiServerCommitDelegate;
+	enum class EAbortTransactionBehavior : uint8
+	{
+		// We abort the transaction immediately (we do not finish the current callstack)
+		Immediately,
 
-	/** Fetch the next deferred RPC request **/
-	extern COREUOBJECT_API TDelegate<TOptional<TTuple<FName, FRemoteWorkPriority, bool, TFunction<void(void)>>>(void)> FetchNextDeferredRPCDelegate;
+		// We abort the transaction instead of committing it (we continue to execute speculatively)
+		BeforeCommit
+	};
+
+	enum class ERemoteExecutorAbortReason : uint8
+	{
+		Unspecified,
+		RequiresDependencies,
+		AbandonWork
+	};
+
+	/**
+	 * Denote that this scope runs in speculation mode.
+	 * Speculation mode allows us to return stale objects, or null when in a transaction & dereferencing a remote object.
+	 * Execution will continue (rather than aborting), but cannot commit in this mode (an attempt to commit will instead abort).
+	 * This allows us to continue to speculate about what a transaction might do, request those results, and abort only once.
+	 * 
+	 * Note: Due to the possibility of returning null, a scope must protect against null even if the object
+	 * actually exists on another server.
+	 */
+	struct FSpeculationExecutionScope
+	{
+		COREUOBJECT_API FSpeculationExecutionScope();
+		COREUOBJECT_API ~FSpeculationExecutionScope();
+	};
 
 	/** Delegate executed when a transaction is queued in the executor for execution */
 	extern COREUOBJECT_API TMulticastDelegate<void(FRemoteTransactionId, FName)> OnTransactionQueuedDelegate;
@@ -222,16 +356,36 @@ namespace UE::RemoteExecutor
 	extern COREUOBJECT_API TDelegate<void(FName /*Text*/)> OnRegionBeginDelegate;
 	extern COREUOBJECT_API TDelegate<void(const FString& /*Text*/)> OnRegionEndDelegate;
 
-	COREUOBJECT_API void RegisterRemoteSubsystem(FRemoteSubsystemBase* Subsystem);
+	COREUOBJECT_API FRemoteExecutor* CreateRemoteExecutor(
+		FRemoteServerId LocalServerId,
+		FRemoteExecutorDelegates* Delegates);
+
+	COREUOBJECT_API void DestroyRemoteExecutor(FRemoteExecutor* Executor);
+
+	COREUOBJECT_API void SetRemoteExecutorForTesting(FRemoteExecutor* Executor);
+	COREUOBJECT_API void SetSingleStepModeForTesting(bool bEnable);
+	
+	COREUOBJECT_API bool IsRemoteExecutorActive();
+
+	COREUOBJECT_API bool IsSpeculationMode();
+	COREUOBJECT_API void RegisterRemoteSubsystem(FRemoteExecutor* Executor, FRemoteSubsystemBase* Subsystem);
+
+	/** Notify the executor that the network is waiting (we should tick it next chance we get) */
+	COREUOBJECT_API void NotifyNetworkIsWaiting();
 
 	COREUOBJECT_API void ExecuteTransactional(FName WorkName, const TFunctionRef<void(void)>& Work);
 	COREUOBJECT_API void ExecuteTransactionalWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, const TFunctionRef<void(void)>& Work);
-	COREUOBJECT_API void EnqueueWorkWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, bool bIsTransactional, const TFunction<void(void)>& Work);
-	COREUOBJECT_API void EnqueueWork(FName WorkName, bool bIsTransactional, const TFunction<void(void)>& Work);
+	COREUOBJECT_API void EnqueueWorkWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, bool bIsTransactional, TUniqueFunction<void(void)>&& Work);
+	COREUOBJECT_API void EnqueueWork(FName WorkName, bool bIsTransactional, TUniqueFunction<void(void)>&& Work);
+	COREUOBJECT_API void EnqueueMigrationWork(FName WorkName, TUniqueFunction<void(void)>&& InWork);
+	COREUOBJECT_API void EnqueueWorkListWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, bool bIsTransactional, TArray<TUniqueFunction<void(void)>>&& WorkList);
+	COREUOBJECT_API void EnqueueWorkList(FName WorkName, bool bIsTransactional, TArray<TUniqueFunction<void(void)>>&& WorkList);
 	COREUOBJECT_API void ExecutePendingWork();
+	COREUOBJECT_API bool HasPendingWork();
+
+	COREUOBJECT_API void AbortCurrentTransaction(EAbortTransactionBehavior AbortBehavior, ERemoteExecutorAbortReason AbortReason, FStringView AbortDescription);
 
 	COREUOBJECT_API void AbortTransactionRequiresDependencies(FStringView Description);
-	COREUOBJECT_API void RollbackTransactionRequiresDependencies(FStringView Description);
 	COREUOBJECT_API void AbortTransactionAndAbandonWork(FStringView Description);
 
 	COREUOBJECT_API void TransactionRequiresMultiServerCommit(FStringView Description);
@@ -240,15 +394,10 @@ namespace UE::RemoteExecutor
 	COREUOBJECT_API void ReadyRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId RequestId);
 	COREUOBJECT_API void AbandonRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId RequestId);
 	COREUOBJECT_API void EndRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId RequestId);
-	COREUOBJECT_API void EnqueueRemoteMultiServerCommitAction(FRemoteServerId ServerId, FRemoteTransactionId RequestId, const TFunction<void()>& Action);
+	COREUOBJECT_API void EnqueueRemoteMultiServerCommitAction(FRemoteServerId ServerId, FRemoteTransactionId RequestId, TUniqueFunction<void()>&& Action);
 
 	COREUOBJECT_API void ReadyMultiServerCommitResponse(FRemoteServerId ServerId, FRemoteTransactionId RequestId);
 	COREUOBJECT_API void AbortMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId RequestId);
 	
-	/** Establishes a synchronization barrier across all servers */
-	COREUOBJECT_API void GlobalServerSync(FName SyncName);
-	COREUOBJECT_API void GlobalServerSyncAndReturnBorrowedObjects(FName SyncName);
-	COREUOBJECT_API void GlobalServerSyncAndRecomputeObjectOwners(FName SyncName);
-
 	COREUOBJECT_API FRemoteWorkPriority CreateRootWorkPriority();
 }

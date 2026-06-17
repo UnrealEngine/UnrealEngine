@@ -107,7 +107,7 @@ class FSkeletalMeshVertexDataInterface
 public:
 
 	/** Virtual destructor. */
-	virtual ~FSkeletalMeshVertexDataInterface() {}
+	virtual ~FSkeletalMeshVertexDataInterface() = default;
 
 	/**
 	* Resizes the vertex data buffer, discarding any data which no longer fits.

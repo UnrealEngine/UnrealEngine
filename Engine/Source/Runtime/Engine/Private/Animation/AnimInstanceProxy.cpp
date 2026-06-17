@@ -49,11 +49,17 @@ LLM_DEFINE_TAG(Animation_Graph);
 
 #define LOCTEXT_NAMESPACE "AnimInstance"
 
-const FName NAME_AnimBlueprintLog(TEXT("AnimBlueprintLog"));
-const FName NAME_PIELog(TEXT("PIE"));
-const FName NAME_Evaluate(TEXT("Evaluate"));
-const FName NAME_Update(TEXT("Update"));
-const FName NAME_AnimGraph(TEXT("AnimGraph"));
+const FName NAME_AnimBlueprintLog("AnimBlueprintLog");
+const FName NAME_PIELog("PIE");
+const FName NAME_Evaluate("Evaluate");
+const FName NAME_Update("Update");
+const FName NAME_AnimGraph("AnimGraph");
+
+bool GWarnOnDuplicateSlotNode = true;
+static FAutoConsoleVariableRef CVarWarnOnDuplicateSlotNode(
+	TEXT("a.WarnOnDuplicateSlotNode"),
+	GWarnOnDuplicateSlotNode,
+	TEXT("1 = Warn when duplicate slot nodes exist in the anim graph. 0 = off"));
 
 FAnimInstanceProxy::FAnimInstanceProxy()
 	: AnimInstanceObject(nullptr)
@@ -987,16 +993,19 @@ void FAnimInstanceProxy::RegisterSlotNodeWithAnimInstance(const FName& SlotNodeN
 	// then warn users, this is invalid
 	if (SlotNameToTrackerIndex.Contains(SlotNodeName))
 	{
-		UClass* ActualAnimClass = IAnimClassInterface::GetActualAnimClass(GetAnimClassInterface());
-		FString ClassNameString = ActualAnimClass ? ActualAnimClass->GetName() : FString("Unavailable");
-		if (IsInGameThread())
+		if (GWarnOnDuplicateSlotNode)
 		{
-			// message log access means we need to run this in the game thread
-		FMessageLog("AnimBlueprintLog").Warning(FText::Format(LOCTEXT("AnimInstance_SlotNode", "SLOTNODE: '{0}' in animation instance class {1} already exists. Remove duplicates from the animation graph for this class."), FText::FromString(SlotNodeName.ToString()), FText::FromString(ClassNameString)));
-		}
-		else
-		{
-			UE_LOG(LogAnimation, Warning, TEXT("SLOTNODE: '%s' in animation instance class %s already exists. Remove duplicates from the animation graph for this class."), *SlotNodeName.ToString(), *ClassNameString);
+			UClass* ActualAnimClass = IAnimClassInterface::GetActualAnimClass(GetAnimClassInterface());
+			FString ClassNameString = ActualAnimClass ? ActualAnimClass->GetName() : FString("Unavailable");
+			if (IsInGameThread())
+			{
+				// message log access means we need to run this in the game thread
+				FMessageLog("AnimBlueprintLog").Warning(FText::Format(LOCTEXT("AnimInstance_SlotNode", "SLOTNODE: '{0}' in animation instance class {1} already exists. Remove duplicates from the animation graph for this class."), FText::FromString(SlotNodeName.ToString()), FText::FromString(ClassNameString)));
+			}
+			else
+			{
+				UE_LOGF(LogAnimation, Warning, "SLOTNODE: '%ls' in animation instance class %ls already exists. Remove duplicates from the animation graph for this class.", *SlotNodeName.ToString(), *ClassNameString);
+			}
 		}
 		return;
 	}
@@ -1227,6 +1236,7 @@ void FAnimInstanceProxy::UpdateAnimation()
 	FMemMark Mark(FMemStack::Get());
 	FAnimationUpdateSharedContext SharedContext;
 	FAnimationUpdateContext Context(this, CurrentDeltaSeconds, &SharedContext);
+	UE_LOG_CONTEXT("AnimBlueprint", FTopLevelAssetPath(GetAnimInstanceObject() ? GetAnimInstanceObject()->GetClass() : nullptr));
 
 	if(AnimClassInterface && AnimClassInterface->GetAnimBlueprintFunctions().Num() > 0)
 	{
@@ -1234,9 +1244,27 @@ void FAnimInstanceProxy::UpdateAnimation()
 	}
 
 	UpdateAnimation_WithRoot(Context, RootNode, NAME_AnimGraph);
-
+	
 	// Tick syncing
 	Sync.TickAssetPlayerInstances(*this, CurrentDeltaSeconds);
+	
+	// Now that we have updated our asset players we record their tick records from read buffer (meaning they have up-to-date info).
+#if ANIM_TRACE_ENABLED
+	{
+		for (const TTuple<FName, FAnimGroupInstance>& TickRecordGroup : Sync.GetSyncGroupMapRead())
+		{
+			for (const FAnimTickRecord& TickRecord : TickRecordGroup.Value.ActivePlayers)
+			{
+				TRACE_ANIM_TICK_RECORD(Context, TickRecord)
+			}
+		}
+
+		for (const FAnimTickRecord& TickRecord : Sync.GetUngroupedActivePlayersRead())
+		{
+			TRACE_ANIM_TICK_RECORD(Context, TickRecord)
+		}
+	}
+#endif
 }
 
 void FAnimInstanceProxy::UpdateAnimation_WithRoot(const FAnimationUpdateContext& InContext, FAnimNode_Base* InRootNode, FName InLayerName)
@@ -1551,7 +1579,6 @@ void FAnimInstanceProxy::SlotEvaluatePoseWithBlendProfiles(const FName& SlotNode
 	FBlendProfileScratchData& BlendProfileScratchData = FBlendProfileScratchData::Get();
 	TArray<TArray<float>>& PerBoneWeights = BlendProfileScratchData.PerBoneWeights;
 	TArray<float>& PerBoneWeightTotals = BlendProfileScratchData.PerBoneWeightTotals;
-	TArray<float>& PerBoneWeightTotalsAdditive = BlendProfileScratchData.PerBoneWeightTotalsAdditive;
 	TArray<float>& BoneBlendProfileScales = BlendProfileScratchData.BoneBlendProfileScales;
 	check(BlendProfileScratchData.IsEmpty());
 
@@ -1561,7 +1588,6 @@ void FAnimInstanceProxy::SlotEvaluatePoseWithBlendProfiles(const FName& SlotNode
 	{
 		PerBoneWeightTotals[BoneIndex] = 0.0f;
 	}
-	PerBoneWeightTotalsAdditive = PerBoneWeightTotals;
 	PerBoneWeights.Reset(GetMontageEvaluationData().Num());
 
 	//------------------------------------------
@@ -1647,19 +1673,12 @@ void FAnimInstanceProxy::SlotEvaluatePoseWithBlendProfiles(const FName& SlotNode
 				}
 			}
 
-			// Sum up the total weights per bone.
+			// Sum up the total weights per bone for non-additive poses.
 			if (AdditiveAnimType == AAT_None)
 			{
 				for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
 				{
 					PerBoneWeightTotals[BoneIndex] += PerBoneWeights[CurrentPoseIndex][BoneIndex];
-				}
-			}
-			else
-			{
-				for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
-				{
-					PerBoneWeightTotalsAdditive[BoneIndex] += PerBoneWeights[CurrentPoseIndex][BoneIndex];
 				}
 			}
 			
@@ -1983,6 +2002,8 @@ void FAnimInstanceProxy::SlotEvaluatePose(const FName& SlotNodeName, const FAnim
 					TickRecord.TimeAccumulator = &CurrentTime;
 					TickRecord.DeltaTimeRecord = &ExtractionContext.DeltaTimeRecord;
 					TickRecord.EffectiveBlendWeight = MontageWeight;
+					TickRecord.SourceProxy = Context.AnimInstanceProxy;
+					
 					TRACE_ANIM_TICK_RECORD(Context, TickRecord);
 				}
 			}
@@ -2110,7 +2131,7 @@ void FAnimInstanceProxy::GetSlotWeight(const FName& SlotNodeName, float& out_Slo
 				TotalDesiredWeight += EvalState->DesiredWeight;
 #endif
 #if ENABLE_ANIM_LOGGING
-				UE_LOG(LogAnimation, Verbose, TEXT("GetSlotWeight : Owner: %s, AnimMontage: %s,  (DesiredWeight:%0.2f, Weight:%0.2f)"),
+				UE_LOGF(LogAnimation, Verbose, "GetSlotWeight : Owner: %ls, AnimMontage: %ls,  (DesiredWeight:%0.2f, Weight:%0.2f)",
 							*GetActorName(), *EvalState.Montage->GetName(), EvalState.BlendInfo.GetDesiredValue(), MontageWeight);
 #endif
 			}
@@ -2141,7 +2162,7 @@ void FAnimInstanceProxy::GetSlotWeight(const FName& SlotNodeName, float& out_Slo
 		// this can happen when it's blending in OR when newer animation comes in with longer blendtime
 		// say #1 animation was blending out time with current blendtime 0.2 #2 animation was blending in with 0.2 (old) but got blend out with new blendtime 1.f
 		// #3 animation was blending in with the new blendtime 1.f, you'll have sum of #1, 2, 3 doesn't meet 1.f
-		UE_LOG(LogAnimation, Warning, TEXT("[%s] Montage has less weight. Blending in?(%f)"), *SlotNodeName.ToString(), TotalSum);
+		UE_LOGF(LogAnimation, Warning, "[%ls] Montage has less weight. Blending in?(%f)", *SlotNodeName.ToString(), TotalSum);
 	}
 #endif
 
@@ -2165,20 +2186,6 @@ const FMontageEvaluationState* FAnimInstanceProxy::GetActiveMontageEvaluationSta
 	return nullptr;
 }
 
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-TMap<FName, UE::Anim::FSlotInertializationRequest>& FAnimInstanceProxy::GetSlotGroupInertializationRequestMap()
-{
-	if (bUseMainInstanceMontageEvaluationData && GetMainInstanceProxy())
-	{
-		return GetMainInstanceProxy()->SlotGroupInertializationRequestMap;
-	}
-
-	return SlotGroupInertializationRequestMap;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TMap<FName, FInertializationRequest>& FAnimInstanceProxy::GetSlotGroupInertializationRequestDataMap()
 {

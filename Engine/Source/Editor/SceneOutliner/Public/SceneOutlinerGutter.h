@@ -26,7 +26,7 @@ public:
 	/**	Constructor */
 	UE_API FSceneOutlinerGutter(ISceneOutliner& Outliner);
 
-	virtual ~FSceneOutlinerGutter() {}
+	virtual ~FSceneOutlinerGutter() = default;
 
 	static FName GetID() { return FSceneOutlinerBuiltInColumnTypes::Gutter(); }
 
@@ -60,6 +60,12 @@ protected:
 
 	/** Get and cache visibility for items. Cached per-frame to avoid expensive recursion. */
 	FSceneOutlinerVisibilityCache VisibilityCache;
+};
+
+template<>
+struct TWidgetTypeTraits<class SVisibilityWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 /** Widget responsible for managing the visibility for a single item */

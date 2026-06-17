@@ -2,7 +2,7 @@ name: live_link_vcam
 description: A rebuild of the Live Link VCAM app for Flutter, enabling cross-platform deployment.
 publish_to: 'none'
 
-version: 2.2.1+43891908
+version: 2.3.0+47388791
 
 environment:
   sdk: '>=3.1.0 <4.0.0'

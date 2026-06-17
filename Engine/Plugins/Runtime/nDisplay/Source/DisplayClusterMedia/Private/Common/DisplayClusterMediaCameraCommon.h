@@ -27,6 +27,11 @@ protected:
 
 private:
 
+	/** Checks whether any valid per-node OCIO configuration is set */
+	bool HasAnyValidPerNodeOCIOConfiguration() const;
+
+private:
+
 	/** Holds ICVFX camera component name associated with this media adapter */
 	const FString CameraId;
 };

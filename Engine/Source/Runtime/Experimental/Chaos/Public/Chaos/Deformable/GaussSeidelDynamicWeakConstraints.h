@@ -20,24 +20,23 @@
 namespace Chaos::Softs
 {
 	using Chaos::TVec3;
-	template <typename T, typename ParticleType>
-	struct FGaussSeidelDynamicWeakConstraints: public FGaussSeidelWeakConstraints <T, ParticleType>
+	struct FGaussSeidelDynamicSpringConstraints: public FGaussSeidelSpringConstraints
 	{
 
-		typedef FGaussSeidelWeakConstraints<T, ParticleType> Base;
+		typedef FGaussSeidelSpringConstraints Base;
 		using Base::ConstraintsData;
 		using Base::NodalWeights;
 		using Base::WCIncidentElements;
 		using Base::WCIncidentElementsLocal;
-		typedef typename FGaussSeidelWeakConstraints<T, ParticleType>::FGaussSeidelConstraintHandle GSConstraintHandle;
+		typedef typename FGaussSeidelSpringConstraints::FGaussSeidelConstraintHandle GSConstraintHandle;
 
-		FGaussSeidelDynamicWeakConstraints(const FDeformableXPBDWeakConstraintParams& InParams)
-		: Base({}, {}, {}, {}, {}, InParams)
+		FGaussSeidelDynamicSpringConstraints(const FDeformableXPBDWeightedSpringConstraintParams& InParams)
+			: Base({}, {}, {}, {}, {}, {}, {}, InParams)
 		{
 			ConstraintsData.AddArray(&Handles);
 		}
 
-		virtual ~FGaussSeidelDynamicWeakConstraints()
+		virtual ~FGaussSeidelDynamicSpringConstraints()
 		{
 			for (GSConstraintHandle* Handle:Handles)
 			{
@@ -45,7 +44,7 @@ namespace Chaos::Softs
 			}
 		}
 		
-		const GSConstraintHandle* AddSingleParticleTetrahedraConstraint(const GeometryCollection::Facades::FTetrahedralFacade& InTargetGeom, const ParticleType& AllParticles, const GeometryCollection::Facades::TetrahedralParticleEmbedding& InIntersection, const int32 InConstraintIndex, const Chaos::FRange& SourceRange, const Chaos::FRange& TargetRange, const T PositionTargetStiffness)
+		const GSConstraintHandle* AddSingleParticleTetrahedraConstraint(const GeometryCollection::Facades::FTetrahedralFacade& InTargetGeom, const FSolverParticles& AllParticles, const GeometryCollection::Facades::TetrahedralParticleEmbedding& InIntersection, const int32 InConstraintIndex, const Chaos::FRange& SourceRange, const Chaos::FRange& TargetRange, const FSolverReal PositionTargetStiffness)
 		{
 			GSConstraintHandle* NewConstraintPtr = new GSConstraintHandle();
 			NewConstraintPtr -> ConstraintIndex = InConstraintIndex;
@@ -53,20 +52,20 @@ namespace Chaos::Softs
 
 			const FIntVector4 TargetTet = InTargetGeom.Tetrahedron[InTargetGeom.TetrahedronStart[InIntersection.GeometryIndex] + InIntersection.TetrahedronIndex] + FIntVector4(TargetRange.Start);
 
-			FGaussSeidelWeakConstraintSingleData<T> SingleConstraintData;
+			FGaussSeidelSpringConstraintSingleData SingleConstraintData;
 			SingleConstraintData.SingleIndices = { InIntersection.ParticleIndex + SourceRange.Start };
 			SingleConstraintData.SingleSecondIndices =  {TargetTet[0], TargetTet[1], TargetTet[2], TargetTet[3]};
-			SingleConstraintData.SingleWeights = {(T)1.};
+			SingleConstraintData.SingleWeights = {(FSolverReal)1.};
 			SingleConstraintData.SingleSecondWeights = {InIntersection.BarycentricWeights[0], InIntersection.BarycentricWeights[1], InIntersection.BarycentricWeights[2], InIntersection.BarycentricWeights[3]};
 			SingleConstraintData.bIsAnisotropic = false;
-			SingleConstraintData.SingleNormal = TVec3<T>((T)0.);
+			SingleConstraintData.SingleNormal = TVec3<FSolverReal>((FSolverReal)0.);
 			float ConstraintStiffness = 0.f;
 			for (int32 k = 0; k < 4; k++)
 			{
 				ConstraintStiffness += SingleConstraintData.SingleSecondWeights[k] * PositionTargetStiffness * AllParticles.M(TargetTet[k]);
 			}
 			ConstraintStiffness += PositionTargetStiffness * AllParticles.M(SingleConstraintData.SingleIndices[0]);
-			SingleConstraintData.SingleStiffness = (T)ConstraintStiffness;
+			SingleConstraintData.SingleStiffness = (FSolverReal)ConstraintStiffness;
 
 			ConstraintsData.SetSingleConstraint(SingleConstraintData, InConstraintIndex);
 
@@ -78,7 +77,7 @@ namespace Chaos::Softs
 		{
 			const int32 OldConstraintIndex = DeletedSingleConstraint->ConstraintIndex;
 
-			const FGaussSeidelWeakConstraintSingleData<T>& SingleData = ConstraintsData.GetSingleConstraintData(OldConstraintIndex);
+			const FGaussSeidelSpringConstraintSingleData& SingleData = ConstraintsData.GetSingleConstraintData(OldConstraintIndex);
 
 			delete DeletedSingleConstraint;
 
@@ -118,7 +117,7 @@ namespace Chaos::Softs
 			
 		}
 
-		TArray<const GSConstraintHandle*> AddParticleTetrahedraConstraints(const GeometryCollection::Facades::FTetrahedralFacade& InTargetGeom, const ParticleType& AllParticles, const TArray<GeometryCollection::Facades::TetrahedralParticleEmbedding>& InIntersections, const Chaos::FRange& SourceRange, const Chaos::FRange& TargetRange, const T ConstraintStiffness)
+		TArray<const GSConstraintHandle*> AddParticleTetrahedraConstraints(const GeometryCollection::Facades::FTetrahedralFacade& InTargetGeom, const FSolverParticles& AllParticles, const TArray<GeometryCollection::Facades::TetrahedralParticleEmbedding>& InIntersections, const Chaos::FRange& SourceRange, const Chaos::FRange& TargetRange, const FSolverReal ConstraintStiffness)
 		{
 			TArray<const GSConstraintHandle*> ConstraintHandles;
 			ConstraintHandles.SetNum(InIntersections.Num());
@@ -147,13 +146,13 @@ namespace Chaos::Softs
 			for (const int32 Vert : DirtyVerts)
 			{
 				check(Vert < NodalWeights.Num());
-				NodalWeights[Vert].Init(T(0), 6);
+				NodalWeights[Vert].Init(FSolverReal(0), 6);
 				for (int32 j = 0; j < WCIncidentElements[Vert].Num(); j++)
 				{
 					const int32 ConstraintIndex = WCIncidentElements[Vert][j];
 					const int32 LocalIndex = WCIncidentElementsLocal[Vert][j];
 
-					T Weight = T(0);
+					FSolverReal Weight = FSolverReal(0);
 					if (LocalIndex >= ConstraintsData.GetIndices(ConstraintIndex).Num())
 					{
 						Weight = ConstraintsData.GetSecondWeights(ConstraintIndex)[LocalIndex - ConstraintsData.GetIndices(ConstraintIndex).Num()];
@@ -185,16 +184,16 @@ namespace Chaos::Softs
 			}
 		}
 
-		void AdjustStiffness(const TArray<const GSConstraintHandle*> ConstraintHandles, const TArray<T>& StiffnessPerConstraint, const ParticleType& Particles)
+		void AdjustStiffness(const TArray<const GSConstraintHandle*> ConstraintHandles, const TArray<FSolverReal>& StiffnessPerConstraint, const FSolverParticles& Particles)
 		{
 			TSet<int32> DirtyVertices;
 			for (int32 i = 0; i < ConstraintHandles.Num(); i++)
 			{
 				const GSConstraintHandle* SingleHandle = ConstraintHandles[i];
-				const T NewStiffness = StiffnessPerConstraint[i];
+				const FSolverReal NewStiffness = StiffnessPerConstraint[i];
 				const int32 ConstraintIndex = SingleHandle->ConstraintIndex;
-				const FGaussSeidelWeakConstraintSingleData<T>& SingleConstraintData = ConstraintsData.GetSingleConstraintData(ConstraintIndex);
-				T NewConstraintStiffness = (T)0.;
+				const FGaussSeidelSpringConstraintSingleData& SingleConstraintData = ConstraintsData.GetSingleConstraintData(ConstraintIndex);
+				FSolverReal NewConstraintStiffness = (FSolverReal)0.;
 				for (int32 k = 0; k < SingleConstraintData.SingleWeights.Num(); k++)
 				{
 					NewConstraintStiffness += SingleConstraintData.SingleWeights[k] * NewStiffness * Particles.M(SingleConstraintData.SingleIndices[k]);
@@ -214,4 +213,7 @@ namespace Chaos::Softs
 
 	};
 
-}
+	template <typename T, typename ParticleType>
+	using FGaussSeidelDynamicWeakConstraints UE_DEPRECATED(5.8, "Deprecated. this struct is to be deleted, use FGaussSeidelDynamicSpringConstraints instead") = FGaussSeidelDynamicSpringConstraints;
+
+} //End namespace Chaos::Softs

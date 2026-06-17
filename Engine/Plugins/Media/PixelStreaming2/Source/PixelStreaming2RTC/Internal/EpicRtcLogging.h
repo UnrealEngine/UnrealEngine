@@ -7,6 +7,7 @@
 #include "Logging/LogMacros.h"
 
 #include "epic_rtc/common/logging.h"
+#include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
 #define UE_API PIXELSTREAMING2RTC_API
 
@@ -61,8 +62,12 @@ namespace UE::PixelStreaming2
 	class FEpicRtcLogFilter : public ILogManipulator
 	{
 	public:
+		// Default constructor. Populates the contents of RegexPatterns with values from CVarEpicRtcLogFilter
 		UE_API FEpicRtcLogFilter();
-		UE_API ~FEpicRtcLogFilter();
+		// Alternate constructor that takes in a pre-populated array. Used for internal testing
+		UE_API FEpicRtcLogFilter(const TArray<FRegexPattern>& RegexPatterns);
+
+		UE_API virtual ~FEpicRtcLogFilter();
 
 		UE_API virtual bool IsFiltered(ELogVerbosity::Type LogVerbosity, const FString& LogString) override;
 
@@ -87,6 +92,11 @@ namespace UE::PixelStreaming2
 
 	private:
 		TSharedPtr<ILogManipulator> LogManipulator;
+
+	public:
+		// Begin EpicRtcRefCountInterface
+		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
+		// End EpicRtcRefCountInterface
 	};
 } // namespace UE::PixelStreaming2
 

@@ -6,7 +6,25 @@
 #include "Graph/UAFGraphInstanceComponent.h"
 #include "AnimNextAnimGraphStats.h"
 #include "Graph/AnimNextGraphInstance.h"
+#include "Graph/UAFSystemOutputComponent.h"
+#include "Module/AnimNextModuleInstance.h"
 #include "TraitCore/TraitEventRaising.h"
+
+#ifndef DO_UAF_GRAPH_LOOPGUARD
+	#if (!(UE_BUILD_SHIPPING || UE_BUILD_TEST) || WITH_EDITOR)
+		#define DO_UAF_GRAPH_LOOPGUARD 1
+	#else
+		#define DO_UAF_GRAPH_LOOPGUARD 0
+	#endif
+#endif
+
+static int32 GMaxUAFGraphUpdateLoopCount = 1000;
+static FAutoConsoleVariableRef CVarMaxUAFGraphUpdateLoopCount(
+	TEXT("UAF.MaxGraphUpdateLoopCount"),
+	GMaxUAFGraphUpdateLoopCount,
+	TEXT("Sets the number of update loops before graph is considered in an infinite loop and will break out of update.\n"),
+	ECVF_Default
+);
 
 namespace UE::UAF
 {
@@ -218,6 +236,16 @@ namespace UE::UAF
 		// Nothing to do
 		// This function is called for each trait on the stack, one by one
 		// No need to forward to our super
+	}
+
+	TWeakObjectPtr<const USkeletalMeshComponent> FUpdateGraphContext::GetBindingObject() const
+	{
+		// Pull the component from the system's output component
+		if (FAnimNextModuleInstance* SystemInstance = GraphInstance.GetModuleInstance())
+		{
+			return SystemInstance->GetOrAddComponent<FUAFSystemOutputComponent>().GetSkeletalMeshComponent();
+		}
+		return TWeakObjectPtr<const USkeletalMeshComponent>();
 	}
 
 	//////////////////////////////////////////////////////////////////////////
@@ -495,7 +523,6 @@ namespace UE::UAF
 		FUpdateTraversalContext TraversalContext;
 		TraversalContext.InputEventList = &InputEventList;
 		TraversalContext.OutputEventList = &OutputEventList;
-		TraversalContext.SetBindingObject(UpdateGraphContext.GetBindingObject());
 
 		FMemStack& MemStack = TraversalContext.GetMemStack();
 		FMemMark Mark(MemStack);
@@ -531,6 +558,9 @@ namespace UE::UAF
 		Private::FUpdateEntry RootEntry(GraphInstance.GetGraphRootPtr(), RootState);
 		TraversalContext.PushUpdateEntry(&RootEntry);
 
+#if DO_UAF_GRAPH_LOOPGUARD
+		int32 ActiveUpdateLoopCount = 0;
+#endif		
 		while (Private::FUpdateEntry* Entry = TraversalContext.PopUpdateEntry())
 		{
 			TraversalContext.ExecutingEntry = Entry;
@@ -551,7 +581,7 @@ namespace UE::UAF
 				// unless a property opts to always update regardless.
 				const bool bIsFrozen = Entry->TraitState.IsBlendingOut();
 				const bool bJustBecameRelevant = Entry->TraitState.IsNewlyRelevant();
-				Entry->TraitStack.SnapshotLatentProperties(bIsFrozen, bJustBecameRelevant);
+				Entry->TraitStack.SnapshotLatentProperties(DeltaTime, bIsFrozen, bJustBecameRelevant);
 
 				const bool bImplementsIUpdate = Entry->TraitStack.GetInterface(Entry->UpdateTrait);
 
@@ -641,6 +671,17 @@ namespace UE::UAF
 				// We don't need this entry anymore
 				TraversalContext.PushFreeEntry(Entry);
 			}
+			
+#if DO_UAF_GRAPH_LOOPGUARD
+			// Check for loop count and break out if a potential endless loop is detected
+			++ActiveUpdateLoopCount;
+			if (!ensureMsgf(ActiveUpdateLoopCount < GMaxUAFGraphUpdateLoopCount, 
+				TEXT("Potential endless loop detected in Graph [%s] of System [%s] - will break out of the update loop"),
+				 *GraphInstance.GetAssetName().ToString(), GraphInstance.GetModuleInstance() ? *GraphInstance.GetModuleInstance()->GetAssetName().ToString() : TEXT("NONE")))
+			{
+				break;
+			}
+#endif	
 		}
 
 		// Clear our executing entry

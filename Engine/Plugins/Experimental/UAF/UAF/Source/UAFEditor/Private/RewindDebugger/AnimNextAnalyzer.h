@@ -2,18 +2,18 @@
 
 #pragma once
 
-#include "RewindDebugger/AnimNextTrace.h"
+#include "RewindDebugger/UAFTrace.h"
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 #include "Trace/Analyzer.h"
 
-class FAnimNextProvider;
+class FUAFProvider;
 namespace TraceServices { class IAnalysisSession; }
 
-class FAnimNextAnalyzer : public UE::Trace::IAnalyzer
+class FUAFAnalyzer : public UE::Trace::IAnalyzer
 {
 public:
-	FAnimNextAnalyzer(TraceServices::IAnalysisSession& InSession, FAnimNextProvider& InProvider);
+	FUAFAnalyzer(TraceServices::IAnalysisSession& InSession, FUAFProvider& InProvider);
 
 	virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
 	virtual void OnAnalysisEnd() override {}
@@ -29,6 +29,6 @@ private:
 	};
 
 	TraceServices::IAnalysisSession& Session;
-	FAnimNextProvider& Provider;
+	FUAFProvider& Provider;
 };
-#endif // ANIMNEXT_TRACE_ENABLED
+#endif // UAF_TRACE_ENABLED

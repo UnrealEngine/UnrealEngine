@@ -36,7 +36,7 @@ cti::continuable<int32> Job_LoadStaticImageResource::PreExecAsync(ENamedThreads:
 
 	if (CachedResult)
 	{
-		UE_LOG(LogData, Log, TEXT("[ChannelSource - %s] Found cached Result!"), *Source->GetAssetUUID());
+		UE_LOGF(LogData, Log, "[ChannelSource - %ls] Found cached Result!", *Source->GetAssetUUID());
 
 		check(Source->BlobObj == Result.get());
 		Source->BlobObj = std::static_pointer_cast<TiledBlob>(CachedResult.get());
@@ -56,7 +56,7 @@ cti::continuable<int32> Job_LoadStaticImageResource::PreExecAsync(ENamedThreads:
 
 cti::continuable<int32> Job_LoadStaticImageResource::ExecAsync(ENamedThreads::Type execThread, ENamedThreads::Type returnThread)
 {
-	UE_LOG(LogData, Log, TEXT("Loading ChannelSource: %s [UUID: %s]"), *Source->GetAssetUUID(), *Source->GetAssetUUID());
+	UE_LOGF(LogData, Log, "Loading ChannelSource: %ls [UUID: %ls]", *Source->GetAssetUUID(), *Source->GetAssetUUID());
 
 	if (IsDone())
 	{
@@ -67,12 +67,12 @@ cti::continuable<int32> Job_LoadStaticImageResource::ExecAsync(ENamedThreads::Ty
 	return Job::BeginNative(RunInfo)
 		.then([this]()
 		{
-			UE_LOG(LogData, Log, TEXT("[ChannelSource - %s] Calling source load ..."), *Source->GetAssetUUID());
+			UE_LOGF(LogData, Log, "[ChannelSource - %ls] Calling source load ...", *Source->GetAssetUUID());
 			return Source->Load(RunInfo.Cycle);
 		})
 		.then([this](TiledBlobRef LoadedSource) mutable
 		{
-			UE_LOG(LogData, Log, TEXT("[ChannelSource - %s] Source loaded. Setting up the asset!"), *Source->GetAssetUUID());
+			UE_LOGF(LogData, Log, "[ChannelSource - %ls] Source loaded. Setting up the asset!", *Source->GetAssetUUID());
 			
 			Source->BlobObj = LoadedSource.get();
 			Result->CopyResolveLateBound(Source->BlobObj);
@@ -107,7 +107,7 @@ cti::continuable<int32> Job_LoadStaticImageResource::ExecAsync(ENamedThreads::Ty
 		})
 		.fail([this](std::exception_ptr e) mutable
 		{
-			UE_LOG(LogData, Log, TEXT("[ChannelSource - %s] Promise failure!"), *Source->GetAssetUUID());
+			UE_LOGF(LogData, Log, "[ChannelSource - %ls] Promise failure!", *Source->GetAssetUUID());
 			EndNative();
 			return -1;
 		});

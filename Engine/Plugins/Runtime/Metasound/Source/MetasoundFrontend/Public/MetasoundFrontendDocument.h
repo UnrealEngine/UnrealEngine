@@ -1,10 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Algo/Transform.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
-#include "HAL/IConsoleManager.h"
+#include "DocumentTemplates/MetasoundFrontendDocumentTemplate.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "Internationalization/Text.h"
 #include "MetasoundAccessPtr.h"
@@ -15,12 +14,10 @@
 #include "Misc/EnumRange.h"
 #include "Misc/Guid.h"
 #include "StructUtils/InstancedStruct.h"
-#include "StructUtils/SharedStruct.h"
 #include "StructUtils/StructView.h"
 #include "Templates/Function.h"
 #include "Templates/Invoke.h"
 #include "Templates/TypeHash.h"
-#include "UObject/NoExportTypes.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Types/SlateVector2.h"
@@ -970,6 +967,9 @@ struct FMetasoundFrontendClassStyleDisplay
 	,	bShowInputNames(InDisplayStyle.bShowInputNames)
 	,	bShowOutputNames(InDisplayStyle.bShowOutputNames)
 	,	bShowLiterals(InDisplayStyle.bShowLiterals)
+	,	StyleSet(InDisplayStyle.StyleSet)
+	,	Icon(InDisplayStyle.Icon)
+	,	Color(InDisplayStyle.Color)
 	{
 	}
 
@@ -987,6 +987,15 @@ struct FMetasoundFrontendClassStyleDisplay
 
 	UPROPERTY()
 	bool bShowLiterals = true;
+
+	UPROPERTY()
+	FName StyleSet;
+
+	UPROPERTY()
+	FName Icon;
+
+	UPROPERTY()
+	FName Color;
 #endif // WITH_EDITORONLY_DATA
 };
 
@@ -1023,7 +1032,7 @@ struct FMetasoundFrontendClassInput : public FMetasoundFrontendClassVertex
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecationMessage = "5.5 - Direct access will be revoked and page manipulation limited to public API in future builds. Field has been rolled into DefaultLiterals Array."))
-	FMetasoundFrontendLiteral DefaultLiteral;
+	FMetasoundFrontendLiteral DefaultLiteral = FMetasoundFrontendLiteral::GetInvalid();
 #endif // WITH_EDITORONLY_DATA
 
 	static UE_API bool IsFunctionalEquivalent(const FMetasoundFrontendClassInput& InLHS, const FMetasoundFrontendClassInput& InRHS);
@@ -1366,7 +1375,7 @@ struct FMetasoundFrontendInterfaceUClassOptions
 	UE_API FMetasoundFrontendInterfaceUClassOptions(const FTopLevelAssetPath& InClassPath, bool bInIsModifiable = true, bool bInIsDefault = false);
 
 	// Path to MetaSound class interface can be added to (ex. UMetaSoundSource or UMetaSound)
-	UPROPERTY(BlueprintReadOnly, meta = (Category = Interface))
+	UPROPERTY(BlueprintReadOnly, Category = Interface)
 	FTopLevelAssetPath ClassPath;
 
 	// True if user can add or remove the given class directly to or from the inherited interface UI, false if not.
@@ -1385,13 +1394,19 @@ struct FMetasoundFrontendInterfaceMetadata
 	GENERATED_BODY()
 
 	// Name and version number of the interface
-	UPROPERTY(BlueprintReadOnly, meta = (Category = Interface))
+	UPROPERTY(BlueprintReadOnly, Category = Interface)
 	FMetasoundFrontendVersion Version;
 
 	// If specified, options used to restrict a corresponding UClass that interface may be
 	// applied to.  If unspecified, interface is assumed to be applicable to any arbitrary UClass.
-	UPROPERTY(BlueprintReadOnly, meta = (Category = Interface))
+	UPROPERTY(BlueprintReadOnly, Category = Interface)
 	TArray<FMetasoundFrontendInterfaceUClassOptions> UClassOptions;
+
+#if WITH_EDITORONLY_DATA
+	// Developer-supplied description of the interface
+	UPROPERTY(VisibleAnywhere, Category = Interface)
+	FText Description;
+#endif
 };
 
 
@@ -1556,7 +1571,7 @@ private:
 #endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, Category = Metasound, meta = (Bitmask, BitmaskEnum = "/Script/MetasoundFrontend.EMetasoundFrontendClassAccessFlags"))
-	uint16 AccessFlags = static_cast<uint8>(EMetasoundFrontendClassAccessFlags::Referenceable);
+	uint16 AccessFlags = static_cast<uint16>(EMetasoundFrontendClassAccessFlags::Referenceable);
 
 #if WITH_EDITORONLY_DATA
 	// If true, auto-update will manage (add and remove)
@@ -1882,15 +1897,13 @@ struct FMetasoundFrontendGraphClassPresetOptions
 {
 	GENERATED_BODY()
 
-	// Whether or not graph class is a preset or not.
-	UPROPERTY()
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "5.8 - Preset options are now serialized in the Preset MetaSound Template. See 'FMetaSoundFrontendPresetTemplate'"))
 	bool bIsPreset = false;
 
-	// Names of all inputs inheriting default values from the referenced node. All input names
-	// in this set have their default value set on update when registered with the Frontend Class
-	// Registry.  Omitted inputs remain using the pre-existing, serialized default values.
-	UPROPERTY()
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "5.8 - Preset options are now serialized in the Preset MetaSound Template. See 'FMetaSoundFrontendPresetTemplate'"))
 	TSet<FName> InputsInheritingDefault;
+#endif // WITH_EDITORONLY_DATA
 };
 
 USTRUCT()
@@ -1945,11 +1958,10 @@ private:
 	TArray<FMetasoundFrontendGraph> PagedGraphs;
 
 public:
-	UPROPERTY()
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(meta = (DeprecationMessage = "5.8 - PresetOptions is now characterized as configuration vertex metadata on MetaSound Document."))
 	FMetasoundFrontendGraphClassPresetOptions PresetOptions;
 
-public:
-#if WITH_EDITORONLY_DATA
 	UE_API const FMetasoundFrontendGraph& AddGraphPage(const FGuid& InPageID, bool bDuplicateLastGraph = true, bool bSetAsBuildGraph = true);
 
 	// Removes the page associated with the given PageID.  Returns true if removed, false if not.
@@ -1999,21 +2011,13 @@ class UMetaSoundFrontendMemberMetadata : public UObject
 	GENERATED_BODY()
 
 public:
-	UE_DEPRECATED(5.5, "Implementation moved to child editor class instead of compiled out (not required by Frontend representation")
-	virtual void ForceRefresh() { }
-
-	UE_DEPRECATED(5.5, "Default is no longer required to be stored or represented in metadata and may differ in paged or non-paged implementation")
-	FMetasoundFrontendLiteral GetDefault() const { return FMetasoundFrontendLiteral(); }
-
-	UE_DEPRECATED(5.5, "Implementation moved to child editor class instead of compiled out (not required by Frontend representation")
-	virtual EMetasoundFrontendLiteralType GetLiteralType() const { return EMetasoundFrontendLiteralType::None; }
-
-	UE_DEPRECATED(5.5, "Default is no longer required to be stored or represented in metadata and may differ in paged or non-paged implementation")
-	virtual void SetFromLiteral(const FMetasoundFrontendLiteral& InLiteral, const FGuid& InPageID = Metasound::Frontend::DefaultPageID) { }
-
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FGuid MemberID;
+
+	// Enables migrating properties during asynchronous versioning safely. Favor using this
+	// over versioning properties on 'PostLoad' to avoid race conditions.
+	virtual bool MigrateProperties() { return false; }
 #endif // WITH_EDITORONLY_DATA
 };
 
@@ -2044,6 +2048,7 @@ struct FMetasoundFrontendDocument
 
 public:
 #if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "MaxVersion is now externally accessible via FVersioningManager::GetMaxDocumentVersion()")
 	static UE_API FMetasoundFrontendVersionNumber GetMaxVersion();
 #endif // WITH_EDITORONLY_DATA
 
@@ -2065,6 +2070,9 @@ public:
 
 	UPROPERTY()
 	TArray<FMetasoundFrontendClass> Dependencies;
+
+	UPROPERTY(EditAnywhere, Category = CustomView)
+	TInstancedStruct<FMetaSoundFrontendDocumentTemplate> Template;
 
 	uint32 GetNextIdCounter() const
 	{
@@ -2088,27 +2096,19 @@ private:
 
 public:
 #if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "Moved to internal implementation. See 'MigrateProperties'")
 	bool RequiresInterfaceVersioning() const
 	{
-		return ArchetypeVersion.IsValid() || !InterfaceVersions.IsEmpty();
+		return false;
 	}
 
-	// Data migration for 5.0 Early Access data. ArchetypeVersion/InterfaceVersions properties can be removed post 5.0 release
-	// and this fix-up can be removed post 5.0 release.
+	UE_DEPRECATED(5.8, "Moved to internal implementation. See 'MigrateProperties'")
 	void VersionInterfaces()
 	{
-		if (ArchetypeVersion.IsValid())
-		{
-			Interfaces.Add(ArchetypeVersion);
-			ArchetypeVersion = FMetasoundFrontendVersion::GetInvalid();
-		}
-
-		if (!InterfaceVersions.IsEmpty())
-		{
-			Interfaces.Append(InterfaceVersions);
-			InterfaceVersions.Reset();
-		}
 	}
+
+	// Migrates data from deprecated properties to new properties
+	UE_INTERNAL bool MigrateProperties();
 #endif // WITH_EDITORONLY_DATA
 };
 

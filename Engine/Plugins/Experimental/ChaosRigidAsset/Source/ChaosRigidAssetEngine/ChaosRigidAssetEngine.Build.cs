@@ -15,6 +15,7 @@ public class ChaosRigidAssetEngine : ModuleRules
 				"Engine",
 				"DataflowCore",
 				"DataflowEngine",
+				"DataflowEnginePlugin"
 			}
 		);
 		
@@ -27,5 +28,7 @@ public class ChaosRigidAssetEngine : ModuleRules
 		);
 
 		bAllowUETypesInNamespaces = true;
+
+		SetupModulePhysicsSupport(Target);
 	}
 }

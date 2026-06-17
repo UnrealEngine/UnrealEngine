@@ -64,8 +64,16 @@ namespace Chaos::Private
 		// Clear the hash map and reserve space for the specified number of elements (will not shrink)
 		void Reset(const int32 InReserveElements)
 		{
+			check(InReserveElements >= 0);
+
 			HashTable.Clear();
-			HashTable.Resize(InReserveElements);
+
+			// Resize will tightly fit the internal index allocation - only do this if the container grows
+			if((uint32)InReserveElements > HashTable.GetIndexSize())
+			{
+				HashTable.Resize(InReserveElements);
+			}
+
 			Elements.Reset(InReserveElements);
 		}
 
@@ -94,8 +102,10 @@ namespace Chaos::Private
 			return false;
 		}
 
-		// Add an element with the specified ID to the map. Asserts if an Element with the same ID is already in the map.
-		FORCEINLINE void Add(const FIDType ID, const FElementType& Element)
+		// Add an element with the specified ID to the map. Returns a reference to the newly inserted element.
+		// It is an error to insert an item twice, but this is only detected in debug builds. Use TryAdd
+		// if you do not know whether the items already exists in the map.
+		FORCEINLINE FElementType& Add(const FIDType ID, const FElementType& Element)
 		{
 			checkSlow(Find(ID) == nullptr);
 
@@ -103,13 +113,17 @@ namespace Chaos::Private
 			const FHashType Key = FTraits::GetIDHash(ID);
 
 			HashTable.Add(Key, Index);
+
+			return Elements[Index];
 		}
 
-		// Add an element with the specified ID to the map. 
+		// Add an element with the specified ID to the map. Returns a reference to the newly inserted element.
+		// It is an error to insert an item twice, but this is only detected in debug builds. Use TryEmplace
+		// if you do not know whether the items already exists in the map.
 		// NOTE: since your element type will also need to contain the ID, you usually have to pass the ID twice
 		// to emplace, which is a little annoying, but shouldn't affect much.
 		template <typename... ArgsType>
-		FORCEINLINE void Emplace(const FIDType ID, ArgsType&&... Args)
+		FORCEINLINE FElementType& Emplace(const FIDType ID, ArgsType&&... Args)
 		{
 			checkSlow(Find(ID) == nullptr);
 
@@ -117,6 +131,8 @@ namespace Chaos::Private
 			const FHashType Key = FTraits::GetIDHash(ID);
 
 			HashTable.Add(Key, Index);
+
+			return Elements[Index];
 		}
 
 		void Remove(const FIDType ID)

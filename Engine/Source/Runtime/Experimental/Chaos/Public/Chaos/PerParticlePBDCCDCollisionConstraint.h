@@ -3,9 +3,6 @@
 
 // HEADER_UNIT_SKIP - Internal
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Chaos/GeometryParticlesfwd.h"
-#endif
 #include "Chaos/SoftsSolverCollisionParticles.h"
 #include "Chaos/Transform.h"
 #include "Chaos/PBDActiveView.h"

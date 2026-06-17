@@ -4,6 +4,7 @@
 
 #include "Containers/ArrayView.h"
 #include "Delegates/Delegate.h"
+#include "Editor.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -14,6 +15,7 @@
 #include "Misc/Guid.h"
 #include "MovieSceneSection.h"
 #include "ScopedTransaction.h"
+#include "Constraints/MovieSceneConstraintChannelHelper.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "Styling/SlateTypes.h"
 #include "Templates/Casts.h"
@@ -195,11 +197,39 @@ void FTransformSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder, const
 	MenuBuilder.EndSection();
 }
 
+namespace UE::Private
+{
+	static const FName ConstraintsSectionName(TEXT("Constraints"));
+}
+
 bool FTransformSection::RequestDeleteCategory(const TArray<FName>& CategoryNamePaths)
 {
+	if (CategoryNamePaths.IsEmpty())
+	{
+		return false;
+	}
+	
 	UMovieScene3DTransformSection* TransformSection = CastChecked<UMovieScene3DTransformSection>(WeakSection.Get());
 	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
-		
+
+	if (CategoryNamePaths[0] == UE::Private::ConstraintsSectionName)
+	{
+		constexpr bool bDoNotCompensate = false;
+		if (UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr)
+		{
+			const FScopedTransaction Transaction(LOCTEXT("DeleteConstraintChannels", "Delete Constraint Channels"));
+			if (TransformSection->TryModify())
+			{
+				if (TransformSection->RemoveAllConstraints(World, bDoNotCompensate))
+				{
+					SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+				}
+				return true;
+			}
+		}
+		return false;
+	}
+	
 	const FScopedTransaction Transaction( LOCTEXT( "DeleteTransformCategory", "Delete transform category" ) );
 
 	if (TransformSection->TryModify())
@@ -222,9 +252,39 @@ bool FTransformSection::RequestDeleteCategory(const TArray<FName>& CategoryNameP
 
 bool FTransformSection::RequestDeleteKeyArea(const TArray<FName>& KeyAreaNamePaths)
 {
+	if (KeyAreaNamePaths.IsEmpty())
+	{
+		return false;
+	}
+
 	UMovieScene3DTransformSection* TransformSection = CastChecked<UMovieScene3DTransformSection>(WeakSection.Get());
 	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
+	
+	if (KeyAreaNamePaths.Num() == 2 && KeyAreaNamePaths[0] == UE::Private::ConstraintsSectionName)
+	{
+		UTickableConstraint* Constraint = TransformSection->FindConstraint(KeyAreaNamePaths[1]);
+		if (!Constraint)
+		{
+			return false;
+		}
 
+		if (UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr)
+		{
+			const FScopedTransaction Transaction(LOCTEXT("DeleteConstraintChannel", "Delete Constraint Channel"));
+			if (TransformSection->TryModify())
+			{
+				FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+				if (Controller.RemoveConstraint(Constraint))
+				{
+					SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+				}
+				return true;
+			}
+		}
+		
+		return false;
+	}
+	
 	const FScopedTransaction Transaction( LOCTEXT( "DeleteTransformChannel", "Delete transform channel" ) );
 
 	if (TransformSection->TryModify())

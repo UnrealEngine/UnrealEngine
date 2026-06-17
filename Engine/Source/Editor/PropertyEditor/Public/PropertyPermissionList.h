@@ -16,6 +16,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogPropertyEditorPermissionList, Log, All);
 
 /** Struct, OwnerName */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FPermissionListUpdated, TSoftObjectPtr<const UStruct>, FName);
+DECLARE_DELEGATE_RetVal_OneParam(bool, FIsEnabledForPackage, const UPackage*);
 DECLARE_DELEGATE_RetVal_OneParam(TOptional<bool>, FCustomDetailTreeNodePermissionDelegate, TSharedRef<FDetailTreeNode> DetailTreeNode);
 
 /**
@@ -26,7 +27,7 @@ DECLARE_DELEGATE_RetVal_OneParam(TOptional<bool>, FCustomDetailTreeNodePermissio
  * 
  * For example, if you have:
  * class A - (UseExistingPermissionList "MyProp")						PermissionList = "MyProp"
- * class B : public class A - (AllowListListAllProperties)				PermissionList = "MyProp","PropA1","PropA2"
+ * class B : public class A - (AllowListAllProperties)					PermissionList = "MyProp","PropA1","PropA2"
  * class C : public class B - (UseExistingPermissionList "AnotherProp")	PermissionList = "MyProp","PropA1","PropA2","AnotherProp"
  * class D : public class B - (UseExistingPermissionList)				PermissionList = "MyProp","PropA1","PropA2","PropD1","PropD2"
  * Note that because class C manually defines a PermissionList, it does not inherit the AllowListAllProperties rule from class B, while
@@ -88,13 +89,17 @@ public:
 	FSimpleMulticastDelegate PermissionListEnabledDelegate;
 
 	/** Controls whether DoesPropertyPassFilter always returns true or performs property-based filtering. */
-	bool IsEnabled() const { return bEnablePermissionList; }
+	bool IsEnabled() const { return EnablePermissionList.IsBound() && EnablePermissionList.Execute(); }
 	/** 
 	 * Turn on or off the property PermissionList. DoesPropertyPassFilter will always return true if disabled.
 	 * Optionally the change can be announced through a broadcast, which is typically recommended, but may not be needed
 	 * if the permission list is only temporary enabled, e.g. during saving.
+	 * 
+	 * Under the hood, it will be a delegate that will always return bEnabled. If a delegate is passed in instead, that
+	 * delegate is called to return dynamically whether the filter is enabled or not.
 	 */
 	UE_API void SetEnabled(bool bEnable, bool bAnnounce = true);
+	UE_API void SetEnabled(const FDelegateEnablePathFilter& bEnable, bool bAnnounce = true);
 
 	/** Checks if the provided struct has any entries in the allow, deny and deny all lists and returns true in that case. */
 	UE_API bool HasFiltering(const UStruct* ObjectStruct) const;
@@ -122,20 +127,30 @@ public:
 	/** Clear CachedPropertyPermissionList to cause the PermissionListed property list to be regenerated next time it's queried */
 	UE_API void ClearCache();
 
+	/** Gets a read-only reference to the cached permission list for the given struct, or null if the filtering is disabled. A non-null value will remain valid to read, but the info in it may become stale if this struct is re-cached because its raw rules change. */
+	UE_API TSharedPtr<const FNamePermissionList> GetCachedPermissionListForStructIfEnabled(const UStruct* Struct) const;
+
 	/** If true, PermissionListUpdatedDelegate will not broadcast when modifying the permission lists */
 	bool bSuppressUpdateDelegate = false;
+
+	const FDelegateEnablePathFilter& DelegateEnablePathFilter() { return EnablePermissionList; }
 
 protected:
 	UE_API FPropertyPermissionList();
 	UE_API ~FPropertyPermissionList();
 
 private:
-	UE_API bool Tick(float DeltaTime);
-	UE_API void RegisterOnBlueprintCompiled();
-	UE_API void ClearCacheAndBroadcast(TSoftObjectPtr<const UStruct> ObjectStruct = nullptr, FName OwnerName = NAME_None);
+	bool Tick(float DeltaTime);
+	void OnObjectPostCDOCompiled(UObject* CDO, const FObjectPostCDOCompiledContext& Context);
 
-	/** Whether DoesPropertyPassFilter should perform its PermissionList check or always return true */
-	bool bEnablePermissionList = false;
+	/** Reset the cache and queue a broadcast. You must hold a write lock on PermissionListRW before calling this function! */
+	void ClearCacheAndQueueBroadcast_NoLock(TSoftObjectPtr<const UStruct> ObjectStruct = nullptr, FName OwnerName = NAME_None);
+
+	/** Clear the given class (and any derived classes) from the cache. You must hold a write lock on PermissionListRW before calling this function! */
+	void ClearCacheForClass_NoLock(const UClass* Class);
+
+	/** Delegate to return whether DoesPropertyPassFilter should perform its PermissionList check or always return true */
+	FDelegateEnablePathFilter EnablePermissionList;
 
 	/** Stores assigned PermissionLists from AddPermissionList(), which are later flattened and stored in CachedPropertyPermissionList. */
 	TMap<TSoftObjectPtr<const UStruct>, FPropertyPermissionListEntry> RawPropertyPermissionList;
@@ -152,12 +167,26 @@ private:
 	friend bool operator==(const FPermissionListUpdate& A, const FPermissionListUpdate& B);
 	friend uint32 GetTypeHash(const FPermissionListUpdate& PermisisonList);
 	TSet< FPermissionListUpdate > PendingUpdates;
+
+	struct FCachedPermissionList
+	{
+		FCachedPermissionList(FNamePermissionList&& InPermissionList, EPropertyPermissionListRules InRules)
+			: PermissionList(MakeShared<FNamePermissionList>(MoveTemp(InPermissionList)))
+			, Rules(InRules)
+		{
+		}
+
+		TSharedRef<const FNamePermissionList> PermissionList;
+		EPropertyPermissionListRules Rules = EPropertyPermissionListRules::UseExistingPermissionList;
+	};
 	/** Lazily-constructed combined cache of both the flattened class PermissionList and struct PermissionList */
-	mutable TMap<TWeakObjectPtr<const UStruct>, FPropertyPermissionListEntry> CachedPropertyPermissionList;
+	mutable TMap<TWeakObjectPtr<const UStruct>, TSharedRef<const FCachedPermissionList>> CachedPropertyPermissionList;
+
+	/** Protects RawPropertyPermissionList, CachedPropertyPermissionList, and PendingUpdates */
+	mutable FRWLock PermissionListRW;
 
 	/** Get or create the cached PermissionList for a specific UStruct */
-	const FNamePermissionList& GetCachedPermissionListForStruct(const UStruct* Struct) const;
-	const FPropertyPermissionListEntry& GetCachedPermissionListEntryForStructHelper(const UStruct* Struct) const;
+	TSharedRef<const FCachedPermissionList> GetCachedPermissionListEntryForStruct(const UStruct* Struct) const;
 };
 
 class FPropertyEditorPermissionList : public FPropertyPermissionList
@@ -169,10 +198,16 @@ public:
 	bool ShouldShowMenuEntries() const { return bShouldShowMenuEntries; }
 	/** Turn on or off menu entries to modify the PermissionList from a Details View */
 	void SetShouldShowMenuEntries(bool bShow) { bShouldShowMenuEntries = bShow; }
+	/** Set the delegate that is called in IsEnabledForPackage */
+	void SetIsEnabledForPackageDelegate(const FIsEnabledForPackage& InIsEnabledForPackage ) { IsEnabledForPackageDelegate = InIsEnabledForPackage; }
+	/** A special call to disable the filter for a specific blueprint, if the IsEnabledForPackageDelegate is set and returns false */
+	UE_API bool IsEnabledForPackage(const UPackage* Package) const;
 
 private:
 	FPropertyEditorPermissionList() = default;
 	~FPropertyEditorPermissionList() = default;
+
+	FIsEnabledForPackage IsEnabledForPackageDelegate;
 
 	/** Whether SDetailSingleItemRow should add menu items to add/remove properties to/from the PermissionList */
 	bool bShouldShowMenuEntries = false;

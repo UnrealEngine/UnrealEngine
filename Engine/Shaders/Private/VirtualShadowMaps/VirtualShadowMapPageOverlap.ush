@@ -72,16 +72,31 @@ uint4 GatherReceiverMask(uint2 TexelCoord, uint HMipLevel)
 	return GatherPageTable(VirtualShadowMap.PageReceiverMasks, TexelCoord, HMipLevel, VirtualShadowMap.PageReceiverMaskTextureSizeInvSize.zw);
 }
 
+bool TestPageFlagMask(uint PageFlags, uint PageFlagMask)
+{
+	// This mask consists of flags that we are testing for if any are set.
+	uint AnyMask = PageFlagMask & VSM_FLAG_TEST_ANY_MASK;
+	if ((PageFlags & AnyMask) == 0u)
+	{
+		return false;
+	}
+	// sub-mask for flag types where all must be set to pass
+	uint AllMask = PageFlagMask & VSM_FLAG_TEST_ALL_MASK;
+	return (PageFlags & AllMask) == AllMask;
+}
+
 // Returns true if ANY flags in FlagMask are set on at least one overlapped page (see GetPageFlagMaskForRendering below)
 // NOTE: Only VSM_FLAG_* are allowed to be used here, not VSM_EXTENDED_*, as this does a hierarchical page flag lookup
 // If bDetailGeometry is set, additionally tests whether at least one page has VSM_FLAG_DETAIL_GEOMETRY marked on it
-bool OverlapsAnyValidPage(FVirtualShadowMapHandle VirtualShadowMapHandle, uint MipLevel, uint4 RectPages, uint FlagMask, bool bDetailGeometry)
+bool OverlapsAnyValidPage(FVirtualShadowMapHandle VirtualShadowMapHandle, uint MipLevel, uint4 RectPages, uint InFlagMask, bool bDetailGeometry)
 {
 	// Skip empty rectangles (inclusive).
 	if (any(RectPages.zw < RectPages.xy))
 	{
 		return false;
 	}
+
+	uint FlagMask = InFlagMask | (bDetailGeometry ? VSM_FLAG_DETAIL_GEOMETRY : 0u);
 
 	uint HMipLevel = MipLevelForRect(RectPages, 2);
 
@@ -96,13 +111,7 @@ bool OverlapsAnyValidPage(FVirtualShadowMapHandle VirtualShadowMapHandle, uint M
 
 	// Merge the adjacent flags
 	uint PageFlags = PageFlags2x2.x | PageFlags2x2.y | PageFlags2x2.z | PageFlags2x2.w;
-	if ((PageFlags & FlagMask) != 0 &&
-		(!bDetailGeometry || ((PageFlags & VSM_FLAG_DETAIL_GEOMETRY) != 0)))
-	{
-		return true;
-	}
-
-	return false;
+	return TestPageFlagMask(PageFlags, FlagMask);
 }
 
 bool IntersectMask8x8(uint4 Mask2x2, uint2 Min, uint2 Max)
@@ -143,7 +152,7 @@ bool IntersectMask8x8(uint4 Mask2x2, uint2 Min, uint2 Max)
 /**
  * Expectes a pixel rect clamped to the valid page region but still in pixels rather than pages.
  */
-bool OverlapsAnyValidPage(FVirtualShadowMapHandle VirtualShadowMapHandle, uint MipLevel, FScreenRect ClampedScreenRect, uint FlagMask, bool bDetailGeometry, bool bUseReceiverMask)
+bool OverlapsAnyValidPage(FVirtualShadowMapHandle VirtualShadowMapHandle, uint MipLevel, FScreenRect ClampedScreenRect, uint InFlagMask, bool bDetailGeometry, bool bUseReceiverMask)
 {
 	// Skip empty rectangles (inclusive).
 	if (any(ClampedScreenRect.Pixels.zw < ClampedScreenRect.Pixels.xy))
@@ -152,6 +161,8 @@ bool OverlapsAnyValidPage(FVirtualShadowMapHandle VirtualShadowMapHandle, uint M
 	}
 	uint4 RectPages = VirtualShadowMapGetPageRect(ClampedScreenRect); 
 	uint HMipLevel = MipLevelForRect(RectPages, 2);
+
+	uint FlagMask = InFlagMask | (bDetailGeometry ? VSM_FLAG_DETAIL_GEOMETRY : 0u);
 
 	// Calculate the offset in the root mip-level (to support UV based Gather)
 	FVSMPageOffset VSMPageOffset = CalcPageOffset(VirtualShadowMapHandle, MipLevel, RectPages.xy);
@@ -164,8 +175,7 @@ bool OverlapsAnyValidPage(FVirtualShadowMapHandle VirtualShadowMapHandle, uint M
 
 	// Merge the adjacent flags
 	uint PageFlags = PageFlags2x2.x | PageFlags2x2.y | PageFlags2x2.z | PageFlags2x2.w;
-	if ((PageFlags & FlagMask) != 0 &&
-		(!bDetailGeometry || ((PageFlags & VSM_FLAG_DETAIL_GEOMETRY) != 0)))
+	if (TestPageFlagMask(PageFlags, FlagMask))
 	{
 		BRANCH
 		if (bUseReceiverMask)
@@ -390,11 +400,13 @@ RWStructuredBuffer<uint> OutDirtyPageFlags;
 #define VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_DYNAMIC 	4
 #define VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_STATIC 		8
 #define VSM_MARK_PAGE_DIRTY_FLAG_WPO_ALLOWED			16
+#define VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_LOD_DELTA	32
 
 uint VirtualShadowMapGetMarkPageDirtyFlags(
 	bool bCacheAsStatic,
 	bool bInvalidatePage,
-	bool bWPOAllowed)
+	bool bWPOAllowed,
+	bool bInvalidateLODDelta)
 {
 	uint Flags = bCacheAsStatic ? VSM_MARK_PAGE_DIRTY_FLAG_STATIC : VSM_MARK_PAGE_DIRTY_FLAG_DYNAMIC;
 	if (bInvalidatePage)
@@ -404,6 +416,11 @@ uint VirtualShadowMapGetMarkPageDirtyFlags(
 	else if (bWPOAllowed)
 	{
 		Flags |= VSM_MARK_PAGE_DIRTY_FLAG_WPO_ALLOWED;
+	}
+	if (bInvalidateLODDelta)
+	{
+		// Additive bit: independent of the must-respect invalidate path; budget-gated downstream.
+		Flags |= VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_LOD_DELTA;
 	}
 	return Flags;
 }
@@ -436,6 +453,10 @@ bool VirtualShadowMapMarkPageDirty(
 		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_WPO_ALLOWED)
 		{
 			OutDirtyPageFlags[(VirtualShadowMap.MaxPhysicalPages * 4U) + PhysPageIndex] = 1U;
+		}
+		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_LOD_DELTA)
+		{
+			OutDirtyPageFlags[(VirtualShadowMap.MaxPhysicalPages * 5U) + PhysPageIndex] = 1U;
 		}
 		return true;
 	}

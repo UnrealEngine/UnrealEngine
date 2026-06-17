@@ -9,6 +9,7 @@
 #include "Framework/Text/TextLayout.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/OutputDeviceHelper.h"
+#include "Misc/OutputDevice.h"
 #include "Misc/ScopeLock.h"
 #include "SlateOptMacros.h"
 #include "Textures/SlateIcon.h"
@@ -42,9 +43,36 @@
 #include "OutputLogMenuContext.h"
 #include "ToolMenus.h"
 #include "Widgets/Input/SSegmentedControl.h"
+#include "Trace/SlateTrace.h"
 
 
 #define LOCTEXT_NAMESPACE "SOutputLog"
+
+namespace OutputLogUtils
+{
+	TArray<IConsoleCommandExecutor*> GetAllowedConsoleCommandExecutors()
+	{
+		TArray<IConsoleCommandExecutor*> CommandExecutors = IModularFeatures::Get().GetModularFeatureImplementations<IConsoleCommandExecutor>(IConsoleCommandExecutor::ModularFeatureName());
+
+		const TUniquePtr<FNamePermissionList>& PermissionList = FOutputLogModule::Get().GetConsoleCommandExecutorPermissionList();
+		if (PermissionList->HasFiltering())
+		{
+			TArray<IConsoleCommandExecutor*> FilteredCommandExecutors;
+			FilteredCommandExecutors.Reserve(CommandExecutors.Num());
+			for (IConsoleCommandExecutor* CommandExecutor : CommandExecutors)
+			{
+				if (PermissionList->PassesFilter(CommandExecutor->GetName()))
+				{
+					FilteredCommandExecutors.Add(CommandExecutor);
+				}
+			}
+
+			return FilteredCommandExecutors;
+		}
+
+		return CommandExecutors;
+	}
+}
 
 class FCategoryLineHighlighter : public ISlateLineHighlighter
 {
@@ -161,7 +189,9 @@ void SConsoleInputBox::Construct(const FArguments& InArgs)
 {
 	OnConsoleCommandExecuted = InArgs._OnConsoleCommandExecuted;
 	ConsoleCommandCustomExec = InArgs._ConsoleCommandCustomExec;
-	OnCloseConsole = InArgs._OnCloseConsole;
+	InterceptConsoleCommand  = InArgs._OnInterceptConsoleCommand;
+	HistoryOverride          = InArgs._OnHistoryOverride;
+	OnCloseConsole           = InArgs._OnCloseConsole;
 
 	if (!ConsoleCommandCustomExec.IsBound()) // custom execs always show the default executor in the UI (which has the selector disabled)
 	{
@@ -176,6 +206,8 @@ void SConsoleInputBox::Construct(const FArguments& InArgs)
 
 	IModularFeatures::Get().OnModularFeatureRegistered().AddSP(this, &SConsoleInputBox::OnCommandExecutorRegistered);
 	IModularFeatures::Get().OnModularFeatureUnregistered().AddSP(this, &SConsoleInputBox::OnCommandExecutorUnregistered);
+	FOutputLogModule::Get().GetConsoleCommandExecutorPermissionList()->OnFilterChanged().AddSP(this, &SConsoleInputBox::SyncActiveCommandExecutor);
+
 	EPopupMethod PopupMethod = GIsEditor ? EPopupMethod::CreateNewWindow : EPopupMethod::UseCurrentWindow;
 	ChildSlot
 	[
@@ -410,21 +442,34 @@ void SConsoleInputBox::OnTextCommitted( const FText& InText, ETextCommit::Type C
 			// re-entered.  We want to make sure the text string is empty on re-entry, so we'll clear it out
 			const FString ExecString = InText.ToString();
 
+			bool bWasIntercepted = false;
+			if (InterceptConsoleCommand.IsBound())
+			{
+				// Get the executor name (NAME_None represents the default console executor)
+				const FName ExecutorName = ActiveCommandExecutor ? ActiveCommandExecutor->GetName() : NAME_None;
+				// Execute interception logic; returns whether the command was intercepted.
+				bWasIntercepted = InterceptConsoleCommand.Execute(ExecutorName, ExecString);
+			}
+
 			// Clear the console input area
 			bIgnoreUIUpdate = true;
 			InputText->SetText(FText::GetEmpty());
 			ClearSuggestions();
 			bIgnoreUIUpdate = false;
-			
-			// Exec!
-			if (ConsoleCommandCustomExec.IsBound())
+
+			// If not intercepted, then execute it
+			if (!bWasIntercepted)
 			{
-				IConsoleManager::Get().AddConsoleHistoryEntry(TEXT(""), *ExecString);
-				ConsoleCommandCustomExec.Execute(ExecString);
-			}
-			else if (ActiveCommandExecutor)
-			{
-				ActiveCommandExecutor->Exec(*ExecString);
+				// Exec!
+				if (ConsoleCommandCustomExec.IsBound())
+				{
+					IConsoleManager::Get().AddConsoleHistoryEntry(TEXT(""), *ExecString);
+					ConsoleCommandCustomExec.Execute(ExecString);
+				}
+				else if (ActiveCommandExecutor)
+				{
+					ActiveCommandExecutor->Exec(*ExecString);
+				}
 			}
 		}
 		else
@@ -482,29 +527,10 @@ FReply SConsoleInputBox::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKe
 			const bool bShowHistory = InputText->GetText().IsEmpty() || KeyEvent.IsControlDown();
 			if (bShowHistory)
 			{
-				IConsoleManager& ConsoleManager = IConsoleManager::Get();
-				TArray<FString> HistoryNames;
-				if (ActiveCommandExecutor)
-				{
-					ActiveCommandExecutor->GetExecHistory(HistoryNames);
-				}
-				else
-				{
-					ConsoleManager.GetConsoleHistory(TEXT(""), HistoryNames);
-				}
-				TArray<FConsoleSuggestion> History;
-				for (const FString& Name : HistoryNames)
-				{
-					FString HelpString;
-					// Try to find a console object for this history entry in order to retrieve a help string if possible :
-					const TCHAR* NamePtr = *Name;
-					if (IConsoleObject* CObj = ConsoleManager.FindConsoleObject(*FParse::Token(NamePtr, /*UseEscape = */false), /*bTrackFrequentCalls = */false); CObj && CObj->IsEnabled())
-					{
-						HelpString = CObj->GetDetailedHelp().ToString();
-					}
+				// Generate suggestions list
+				TArray<FConsoleSuggestion> History = GenerateSuggestions();
 
-					History.Add(FConsoleSuggestion(Name, HelpString));
-				}
+				// Set data to the suggestion widget
 				SetSuggestions(History, FText::GetEmpty());
 				
 				if(Suggestions.HasSuggestions())
@@ -546,6 +572,49 @@ FReply SConsoleInputBox::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKe
 	}
 
 	return FReply::Unhandled();
+}
+
+TArray<FConsoleSuggestion> SConsoleInputBox::GenerateSuggestions() const
+{
+	IConsoleManager& ConsoleManager = IConsoleManager::Get();
+	TArray<FString> HistoryNames;
+
+	// See if there is an external history provider
+	bool bHistoryOverriden = false;
+	if (HistoryOverride.IsBound())
+	{
+		const FName ExecutorName = ActiveCommandExecutor ? ActiveCommandExecutor->GetName() : NAME_None;
+		bHistoryOverriden = HistoryOverride.Execute(ExecutorName, HistoryNames);
+	}
+
+	// If no external history provider, then fetch internally
+	if (!bHistoryOverriden)
+	{
+		if (ActiveCommandExecutor)
+		{
+			ActiveCommandExecutor->GetExecHistory(HistoryNames);
+		}
+		else
+		{
+			ConsoleManager.GetConsoleHistory(TEXT(""), HistoryNames);
+		}
+	}
+
+	TArray<FConsoleSuggestion> History;
+	for (const FString& Name : HistoryNames)
+	{
+		FString HelpString;
+		// Try to find a console object for this history entry in order to retrieve a help string if possible :
+		const TCHAR* NamePtr = *Name;
+		if (IConsoleObject* CObj = ConsoleManager.FindConsoleObject(*FParse::Token(NamePtr, /*UseEscape = */false), /*bTrackFrequentCalls = */false); CObj && CObj->IsEnabled())
+		{
+			HelpString = CObj->GetDetailedHelp().ToString();
+		}
+
+		History.Add(FConsoleSuggestion(Name, HelpString));
+	}
+
+	return History;
 }
 
 void SConsoleInputBox::SetSuggestions(TArray<FConsoleSuggestion>& Elements, FText Highlight)
@@ -637,7 +706,11 @@ void SConsoleInputBox::OnCommandExecutorUnregistered(const FName& Type, class IM
 
 void SConsoleInputBox::SyncActiveCommandExecutor()
 {
-	TArray<IConsoleCommandExecutor*> CommandExecutors = IModularFeatures::Get().GetModularFeatureImplementations<IConsoleCommandExecutor>(IConsoleCommandExecutor::ModularFeatureName());
+	TArray<IConsoleCommandExecutor*> CommandExecutors = OutputLogUtils::GetAllowedConsoleCommandExecutors();
+	CommandExecutors.Sort([](IConsoleCommandExecutor& LHS, IConsoleCommandExecutor& RHS)
+	{
+		return LHS.GetDisplayName().CompareTo(RHS.GetDisplayName()) < 0;
+	});
 	ActiveCommandExecutor = nullptr;
 
 	if (CommandExecutors.IsValidIndex(0))
@@ -714,7 +787,7 @@ bool SConsoleInputBox::IsCommandExecutorMenuEnabled() const
 void SConsoleInputBox::MakeNextCommandExecutorActive()
 {
 	// Sorted so the iteration order matches the displayed order.
-	TArray<IConsoleCommandExecutor*> CommandExecutors = IModularFeatures::Get().GetModularFeatureImplementations<IConsoleCommandExecutor>(IConsoleCommandExecutor::ModularFeatureName());
+	TArray<IConsoleCommandExecutor*> CommandExecutors = OutputLogUtils::GetAllowedConsoleCommandExecutors();
 	CommandExecutors.Sort([](IConsoleCommandExecutor& LHS, IConsoleCommandExecutor& RHS)
 		{
 			return LHS.GetDisplayName().CompareTo(RHS.GetDisplayName()) < 0;
@@ -747,7 +820,7 @@ TSharedRef<SWidget> SConsoleInputBox::GetCommandExecutorMenuContent()
 			{
 				if (TSharedPtr<SConsoleInputBox> This = Context->GetConsoleInputBox())
 				{
-					TArray<IConsoleCommandExecutor*> CommandExecutors = IModularFeatures::Get().GetModularFeatureImplementations<IConsoleCommandExecutor>(IConsoleCommandExecutor::ModularFeatureName());
+					TArray<IConsoleCommandExecutor*> CommandExecutors = OutputLogUtils::GetAllowedConsoleCommandExecutors();
 					CommandExecutors.Sort([](IConsoleCommandExecutor& LHS, IConsoleCommandExecutor& RHS)
 					{
 						return LHS.GetDisplayName().CompareTo(RHS.GetDisplayName()) < 0;
@@ -931,6 +1004,10 @@ void FOutputLogTextLayoutMarshaller::AppendPendingMessagesToTextLayout()
 		return;
 	}
 
+#if UE_SLATE_TRACE_ENABLED
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FOutputLogTextLayoutMarshaller::AppendPendingMessagesToTextLayout, SlateChannel);
+#endif
+
 	if (TextLayout)
 	{
 		// If we were previously empty, then we'd have inserted a dummy empty line into the document
@@ -968,7 +1045,7 @@ void FOutputLogTextLayoutMarshaller::AppendPendingMessagesToTextLayout()
 
 	for (int32 MessageIndex = NextPendingMessageIndex; MessageIndex < CurrentMessagesCount; ++MessageIndex)
 	{
-		const TSharedPtr<FOutputLogMessage> Message = Messages[MessageIndex];
+		const TSharedPtr<FOutputLogMessage>& Message = Messages[MessageIndex];
 		const int32 LineIndex = TextLayout->GetLineModels().Num() + NumAddedMessages;
 
 		if (!Message)
@@ -1187,6 +1264,7 @@ FOutputLogTextLayoutMarshaller::FOutputLogTextLayoutMarshaller(TArray< TSharedPt
 	: Messages(MoveTemp(InMessages))
 	, NextPendingMessageIndex(0)
 	, CachedNumMessages(0)
+	, bNumMessagesCacheDirty(false)
 	, Filter(InFilter)
 	, TextLayout(nullptr)
 {
@@ -1211,7 +1289,20 @@ namespace
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SOutputLog::Construct( const FArguments& InArgs, bool bCreateDrawerDockButton)
 {
+#if UE_SLATE_TRACE_ENABLED
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(SOutputLog::Construct, SlateChannel);
+#endif
+
 	bShouldCreateDrawerDockButton = bCreateDrawerDockButton;
+
+	if (InArgs._InitialLogFilter)
+	{
+		Filter = *InArgs._InitialLogFilter;
+	}
+	if (InArgs._InitialLogFilterSettings)
+	{
+		Filter.ApplySettings(*InArgs._InitialLogFilterSettings);
+	}
 	BuildInitialLogCategoryFilter(InArgs);
 
 	bShouldShowLoggingLimitMenu = InArgs._EnableLoggingLimitMenu;
@@ -1220,7 +1311,7 @@ void SOutputLog::Construct( const FArguments& InArgs, bool bCreateDrawerDockButt
 
 	OnCloseConsole = InArgs._OnCloseConsole;
 
-	MessagesTextMarshaller = FOutputLogTextLayoutMarshaller::Create(InArgs._Messages, &Filter);
+	MessagesTextMarshaller = FOutputLogTextLayoutMarshaller::Create(InArgs._Messages ? *InArgs._Messages : TArray< TSharedPtr<FOutputLogMessage> >{}, &Filter);
 
 	MessagesTextBox = SNew(SMultiLineEditableTextBox)
 		.Style(FOutputLogStyle::Get(), "Log.TextBox")
@@ -1542,11 +1633,18 @@ void SOutputLog::ExtendTextBoxMenu(FMenuBuilder& Builder)
 		);
 
 	Builder.AddMenuEntry(
-		NSLOCTEXT("OutputLog", "ClearLogLabel", "Clear Log"), 
-		NSLOCTEXT("OutputLog", "ClearLogTooltip", "Clears all log messages"), 
-		FSlateIcon(), 
+		NSLOCTEXT("OutputLog", "ClearLogLabel", "Clear Log"),
+		NSLOCTEXT("OutputLog", "ClearLogTooltip", "Clears all log messages"),
+		FSlateIcon(FOutputLogStyle::Get().GetStyleSetName(), "OutputLog.ClearLog"),
 		ClearOutputLogAction
 		);
+
+	Builder.AddMenuEntry(
+		NSLOCTEXT("OutputLog", "ShowLogInExplorerLabel", "Show Log File in Explorer"),
+		NSLOCTEXT("OutputLog", "ShowLogInExplorerTooltip", "Opens the folder containing the current Output Log file in Explorer"),
+		FSlateIcon(FOutputLogStyle::Get().GetStyleSetName(), "OutputLog.OpenSourceLocation"),
+		FUIAction(FExecuteAction::CreateRaw(this, &SOutputLog::OpenLogFileInExplorer))
+	);
 
 	Builder.AddMenuEntry(
 		FUIAction(
@@ -1677,6 +1775,10 @@ void SOutputLog::RequestForceScroll(bool bIfUserHasNotScrolledUp)
 
 void SOutputLog::Refresh()
 {
+#if UE_SLATE_TRACE_ENABLED
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(SOutputLog::Refresh, SlateChannel);
+#endif
+
 	// Re-count messages if filter changed before we refresh
 	MessagesTextMarshaller->CountMessages();
 
@@ -1785,10 +1887,19 @@ void SOutputLog::BuildInitialLogCategoryFilter(const FArguments& InArgs)
 {
 	Filter.AllowLogCategoryCallback = InArgs._AllowInitialLogCategory;
 
-	for (const auto& Message : InArgs._Messages)
+	if (InArgs._Messages && InArgs._AllowInitialLogCategory.IsBound()) // There is no need to process the log categories now if this is not bound, as adding the messages will do it for us
 	{
-		const bool bIsDeselectedByDefault = InArgs._AllowInitialLogCategory.IsBound() && !InArgs._AllowInitialLogCategory.Execute(Message->Category);
-		Filter.AddAvailableLogCategory(Message->Category, bIsDeselectedByDefault ? false : TOptional<bool>());
+		bool bCategoryAlreadyInSet;
+		TSet<FName> CategoryNames;
+		for (const TSharedPtr<FOutputLogMessage>& Message : *InArgs._Messages)
+		{
+			CategoryNames.Add(Message->Category, &bCategoryAlreadyInSet);
+			if (!bCategoryAlreadyInSet)
+			{
+				const bool bIsDeselectedByDefault = !InArgs._AllowInitialLogCategory.Execute(Message->Category);
+				Filter.AddAvailableLogCategory(Message->Category, bIsDeselectedByDefault ? false : TOptional<bool>());
+			}
+		}
 	}
 
 	for (auto DefaultCategorySelectionIt = InArgs._DefaultCategorySelection.CreateConstIterator(); DefaultCategorySelectionIt; ++DefaultCategorySelectionIt)
@@ -2411,20 +2522,25 @@ FReply SOutputLog::OnDockInLayoutClicked()
 
 ECheckBoxState FOutputLogFilter::AreAllCategoriesSelected() const
 {
-	int32 Count = 0;
-	for (const FOutputLogCategorySettings& Item : Categories)
+	int32 NumCategoriesEnabled = 0;
+	for (const TPair<FName, FOutputLogCategorySettings>& Pair : Categories)
 	{
-		if (Item.bEnabled)
+		const FOutputLogCategorySettings& Category = Pair.Value;
+		if (Category.bEnabled)
 		{
-			Count++; 
+			++NumCategoriesEnabled;
+		}
+		else if (NumCategoriesEnabled > 0)
+		{
+			return ECheckBoxState::Undetermined; // We have both enabled and disabled ones, no need to continue
 		}
 	}
 	
-	if (Count == Categories.Num())
+	if (NumCategoriesEnabled == Categories.Num())
 	{
 		return ECheckBoxState::Checked;
 	}
-	if (Count == 0)
+	if (NumCategoriesEnabled == 0)
 	{
 		return ECheckBoxState::Unchecked;
 	}
@@ -2472,7 +2588,7 @@ void FOutputLogFilter::ExportSettings(FOutputLogFilterSettings& OutSettings) con
 	}
 	else
 	{
-		OutSettings.Categories = Categories;
+		OutSettings.Categories = GetCategoryFilters();
 	}
 }
 
@@ -2513,57 +2629,43 @@ ELogLevelFilter FOutputLogFilter::GetMessageLevelFilter(const TSharedPtr<FOutput
 	}
 }
 
-void FOutputLogFilter::AddAvailableLogCategory(const FName& LogCategory, TOptional<bool> InitiallySelected)
+TArray<FOutputLogCategorySettings> FOutputLogFilter::GetCategoryFilters() const
 {
-	const int32 InsertIndex = Algo::LowerBoundBy(Categories, LogCategory, &FOutputLogCategorySettings::Name,
-		[](const FName& A, const FName& B)
-		{
-			return A.Compare(B) < 0;
-		});
+#if UE_SLATE_TRACE_ENABLED
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FOutputLogFilter::GetCategoryFilters, SlateChannel);
+#endif
 
-	const bool bCategoryExists = InsertIndex < Categories.Num() && Categories[InsertIndex].Name == LogCategory;
-	if (bCategoryExists)
+	if (bCategoriesNeedSorting)
 	{
-		return;
+		const_cast<FOutputLogFilter*>(this)->Categories.KeyStableSort(FNameLexicalLess());
+		bCategoriesNeedSorting = false;
 	}
+	TArray<FOutputLogCategorySettings> CategoryFilters;
+	Categories.GenerateValueArray(CategoryFilters);
+	return CategoryFilters;
+}
 
-	const bool bEnabled = InitiallySelected.IsSet()
-		? InitiallySelected.GetValue()
-		: (bSelectNewCategories && (!AllowLogCategoryCallback.IsBound() || AllowLogCategoryCallback.Execute(LogCategory)));
+void FOutputLogFilter::AddAvailableLogCategory(const FName& LogCategory, const TOptional<bool>& InitiallySelected)
+{
+#if UE_SLATE_TRACE_ENABLED
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FOutputLogFilter::AddAvailableLogCategory, SlateChannel);
+#endif
 
-	Categories.EmplaceAt(InsertIndex, LogCategory, bEnabled);
+	if (!Categories.Contains(LogCategory))
+	{
+		Categories.Add(LogCategory, { LogCategory, InitiallySelected.Get(bSelectNewCategories) });
+		bCategoriesNeedSorting = true;
+	}
 }
 
 bool FOutputLogFilter::IsLogCategoryAvailable(const FName& LogCategory) const
 {
-	return FindCategoryFilter(LogCategory) != nullptr;
-}
-
-FOutputLogCategorySettings* FOutputLogFilter::FindCategoryFilter(const FName& LogCategory)
-{
-	const int32 FoundIndex = Algo::BinarySearchBy(Categories, LogCategory, &FOutputLogCategorySettings::Name,
-		[](const FName& A, const FName& B)
-		{
-			return A.Compare(B) < 0;
-		});
-	
-	return FoundIndex != INDEX_NONE ? &Categories[FoundIndex] : nullptr;
-}
-
-const FOutputLogCategorySettings* FOutputLogFilter::FindCategoryFilter(const FName& LogCategory) const
-{
-	const int32 FoundIndex = Algo::BinarySearchBy(Categories, LogCategory, &FOutputLogCategorySettings::Name,
-		[](const FName& A, const FName& B)
-		{
-			return A.Compare(B) < 0;
-		});
-
-	return FoundIndex != INDEX_NONE ? &Categories[FoundIndex] : nullptr;
+	return Categories.Find(LogCategory) != nullptr;
 }
 
 void FOutputLogFilter::SetLogCategoryEnabled(const FName& LogCategory, bool bEnabled)
 {
-	if (FOutputLogCategorySettings* CategoryFilter = FindCategoryFilter(LogCategory))
+	if (FOutputLogCategorySettings* CategoryFilter = Categories.Find(LogCategory))
 	{
 		CategoryFilter->bEnabled = bEnabled;
 	}
@@ -2575,15 +2677,16 @@ void FOutputLogFilter::SetLogCategoryEnabled(const FName& LogCategory, bool bEna
 
 void FOutputLogFilter::SetAllCategoriesEnabled(bool bEnabled)
 {
-	for (FOutputLogCategorySettings& Item : Categories)
+	for (TPair<FName, FOutputLogCategorySettings>& Pair : Categories)
 	{
-		Item.bEnabled = bEnabled;
+		FOutputLogCategorySettings& Category = Pair.Value;
+		Category.bEnabled = bEnabled;
 	}
 }
 
 void FOutputLogFilter::ToggleLogCategory(const FName& LogCategory)
 {
-	if (FOutputLogCategorySettings* CategoryFilter = FindCategoryFilter(LogCategory))
+	if (FOutputLogCategorySettings* CategoryFilter = Categories.Find(LogCategory))
 	{
 		CategoryFilter->bEnabled = !CategoryFilter->bEnabled;
 	}
@@ -2595,7 +2698,7 @@ void FOutputLogFilter::ToggleLogCategory(const FName& LogCategory)
 
 bool FOutputLogFilter::IsLogCategoryEnabled(const FName& LogCategory) const
 {
-	if (const FOutputLogCategorySettings* CategoryFilter = FindCategoryFilter(LogCategory))
+	if (const FOutputLogCategorySettings* CategoryFilter = Categories.Find(LogCategory))
 	{
 		return CategoryFilter->bEnabled;
 	}

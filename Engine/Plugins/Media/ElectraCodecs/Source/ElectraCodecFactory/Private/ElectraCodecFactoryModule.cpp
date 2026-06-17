@@ -60,7 +60,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogElectraCodecFactory, Warning, TEXT("The standard ElectraDecoders module was not loaded correctly. Decoders may not be available."));
+			UE_LOGF(LogElectraCodecFactory, Warning, "The standard ElectraDecoders module was not loaded correctly. Decoders may not be available.");
 		}
 	}
 
@@ -74,7 +74,7 @@ public:
 		return false;
 	}
 
-	TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> GetBestFactoryForFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) override;
+	TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> GetBestDecoderFactoryForFormat(TMap<FString, FVariant>& OutFormatInfo, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) override;
 
 private:
 	FElectraCodecRegistry StandardDecoders;
@@ -83,33 +83,41 @@ private:
 IMPLEMENT_MODULE(FElectraCodecFactoryModule, ElectraCodecFactory);
 
 
-TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FElectraCodecFactoryModule::GetBestFactoryForFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions)
+TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FElectraCodecFactoryModule::GetBestDecoderFactoryForFormat(TMap<FString, FVariant>& OutFormatInfo, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	IModularFeatures::FScopedLockModularFeatureList ScopedLockModularFeatureList;
-	// Get the list of registered factories
-	TArray<IElectraCodecModularFeature*> Factories = IModularFeatures::Get().GetModularFeatureImplementations<IElectraCodecModularFeature>(GetModularFeatureName());
-	TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> BestFactory;
-	int32 BestPriority = 0;
-	for(int32 i=0; i<Factories.Num(); ++i)
+	if (InCodecFormat.Type == Electra::FCodecTypeFormat::EType::Video || InCodecFormat.Type == Electra::FCodecTypeFormat::EType::Audio)
 	{
-		TArray<TWeakPtr<IElectraCodecFactory, ESPMode::ThreadSafe>> FormatFactories;
-		Factories[i]->GetListOfFactories(FormatFactories);
-		for(int32 j=0; j<FormatFactories.Num(); ++j)
+		IModularFeatures::FScopedLockModularFeatureList ScopedLockModularFeatureList;
+		// Get the list of registered factories
+		TArray<IElectraCodecModularFeature*> Factories = IModularFeatures::Get().GetModularFeatureImplementations<IElectraCodecModularFeature>(GetModularFeatureName());
+		TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> BestFactory;
+		int32 BestPriority = 0;
+		for(int32 i=0; i<Factories.Num(); ++i)
 		{
-			TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FormatFactory = FormatFactories[j].Pin();
-			TMap<FString, FVariant> FormatInfo;
-			int32 SupportedPriority = FormatFactory.IsValid() ? FormatFactory->SupportsFormat(FormatInfo, InCodecFormat, bInEncoder, InOptions) : 0;
-			if (SupportedPriority > BestPriority)
+			TArray<TWeakPtr<IElectraCodecFactory, ESPMode::ThreadSafe>> FormatFactories;
+			Factories[i]->GetListOfFactories(FormatFactories);
+			for(int32 j=0; j<FormatFactories.Num(); ++j)
 			{
-				BestPriority = SupportedPriority;
-				BestFactory = FormatFactory;
-				OutFormatInfo = MoveTemp(FormatInfo);
+				TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FormatFactory = FormatFactories[j].Pin();
+				TMap<FString, FVariant> FormatInfo;
+				int32 SupportedPriority = FormatFactory.IsValid() ? FormatFactory->SupportsDecoding(FormatInfo, InCodecFormat, InAdditionalOptions) : 0;
+				if (SupportedPriority > BestPriority)
+				{
+					BestPriority = SupportedPriority;
+					BestFactory = FormatFactory;
+					OutFormatInfo = MoveTemp(FormatInfo);
+				}
 			}
 		}
+		return BestFactory;
 	}
-
-	return BestFactory;
+	else
+	{
+		UE_LOGF(LogElectraCodecFactory, Warning, "GetBestDecoderFactoryForFormat() handles only video and audio at the moment.");
+		return nullptr;
+	}
 }
+
 
 // -----------------------------------------------------------------------------------------------------------------------------------
 void FElectraCodecRegistry::AddCodecFactory(TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> InCodecFactory)
@@ -126,6 +134,5 @@ void FElectraCodecRegistry::GetListOfFactories(TArray<TWeakPtr<IElectraCodecFact
 	FScopeLock lock(&Lock);
 	OutCodecFactories.Append(RegisteredCodecFactories);
 }
-
 
 #undef LOCTEXT_NAMESPACE

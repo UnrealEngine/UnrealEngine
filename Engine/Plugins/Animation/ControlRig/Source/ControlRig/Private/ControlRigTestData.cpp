@@ -28,15 +28,15 @@ bool FControlRigTestDataFrame::Store(UControlRig* InControlRig, bool bInitial)
 	for(const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 	{
 		FControlRigReplayVariable VariableData;
-		VariableData.Name = ExternalVariable.Name;
-		VariableData.CPPType = ExternalVariable.TypeName;
+		VariableData.Name = ExternalVariable.GetName();
+		VariableData.CPPType = ExternalVariable.GetExtendedCPPType();
 
-		if(ExternalVariable.Property && ExternalVariable.Memory)
+		if(ExternalVariable.GetProperty() && ExternalVariable.GetMemory())
 		{
-			ExternalVariable.Property->ExportText_Direct(
+			ExternalVariable.GetProperty()->ExportText_Direct(
 				VariableData.Value,
-				ExternalVariable.Memory,
-				ExternalVariable.Memory,
+				ExternalVariable.GetMemory(),
+				ExternalVariable.GetMemory(),
 				nullptr,
 				PPF_None,
 				nullptr
@@ -72,7 +72,7 @@ bool FControlRigTestDataFrame::Restore(UControlRig* InControlRig, bool bInitial)
 		const FRigElementKey& Key = PoseElement.Index.GetKey(); 
 		if(!Hierarchy->Contains(Key))
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Control Rig does not contain hierarchy element '%s'. Please re-create the test data asset."), *Key.ToString());
+			UE_LOGF(LogControlRig, Error, "Control Rig does not contain hierarchy element '%ls'. Please re-create the test data asset.", *Key.ToString());
 			return false;
 		}
 	}
@@ -107,32 +107,32 @@ bool FControlRigTestDataFrame::RestoreVariables(UControlRig* InControlRig) const
 
 	if(ExternalVariables.Num() != Variables.Num())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Variable data does not match the Rig. Please re-create the test data asset."));
+		UE_LOGF(LogControlRig, Error, "Variable data does not match the Rig. Please re-create the test data asset.");
 		return false;
 	}
 	
 	for(const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 	{
-		if(ExternalVariable.Memory == nullptr || ExternalVariable.Property == nullptr)
+		if(ExternalVariable.GetMemory() == nullptr || ExternalVariable.GetProperty() == nullptr)
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Variable '%s' is not valid."), *ExternalVariable.Name.ToString());
+			UE_LOGF(LogControlRig, Error, "Variable '%ls' is not valid.", *ExternalVariable.GetName().ToString());
 			return false;
 		}
 		
 		const FControlRigReplayVariable* VariableData = Variables.FindByPredicate(
 			[ExternalVariable](const FControlRigReplayVariable& InVariable) -> bool
 			{
-				return InVariable.Name == ExternalVariable.Name &&
-					InVariable.CPPType == ExternalVariable.TypeName;
+				return InVariable.Name == ExternalVariable.GetName() &&
+					InVariable.CPPType == ExternalVariable.GetExtendedCPPType();
 			}
 		);
 
 		if(VariableData)
 		{
 			FControlRigTestDataFrame_ErrorPipe ErrorPipe;
-			ExternalVariable.Property->ImportText_Direct(
+			ExternalVariable.GetProperty()->ImportText_Direct(
 				*VariableData->Value,
-				ExternalVariable.Memory,
+				const_cast<uint8*>(ExternalVariable.GetMemory()),
 				nullptr,
 				PPF_None,
 				&ErrorPipe
@@ -142,14 +142,14 @@ bool FControlRigTestDataFrame::RestoreVariables(UControlRig* InControlRig) const
 			{
 				for(const FString& ImportError : ErrorPipe.Errors)
 				{
-					UE_LOG(LogControlRig, Error, TEXT("Import Error for Variable '%s': %s"), *ExternalVariable.Name.ToString(), *ImportError);
+					UE_LOGF(LogControlRig, Error, "Import Error for Variable '%ls': %ls", *ExternalVariable.GetName().ToString(), *ImportError);
 				}
 				return false;
 			}
 		}
 		else
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Variable data for '%s' is not part of the test file. Please re-create the test data asset."), *ExternalVariable.Name.ToString());
+			UE_LOGF(LogControlRig, Error, "Variable data for '%ls' is not part of the test file. Please re-create the test data asset.", *ExternalVariable.GetName().ToString());
 			return false;
 		}
 	}
@@ -695,8 +695,8 @@ bool UControlRigTestData::PerformTest(UControlRig* InSubject, TFunction<void(EMe
 			const FControlRigReplayVariable* VariableData = OutputFrame.Variables.FindByPredicate(
 				[ExternalVariable](const FControlRigReplayVariable& InVariable) -> bool
 				{
-					return InVariable.Name == ExternalVariable.Name &&
-						InVariable.CPPType == ExternalVariable.TypeName;
+					return InVariable.Name == ExternalVariable.GetName() &&
+						InVariable.CPPType == ExternalVariable.GetExtendedCPPType();
 				}
 			);
 
@@ -706,10 +706,10 @@ bool UControlRigTestData::PerformTest(UControlRig* InSubject, TFunction<void(EMe
 			if(VariableData)
 			{
 				FString CurrentValue;
-				ExternalVariable.Property->ExportText_Direct(
+				ExternalVariable.GetProperty()->ExportText_Direct(
 					CurrentValue,
-					ExternalVariable.Memory,
-					ExternalVariable.Memory,
+					ExternalVariable.GetMemory(),
+					ExternalVariable.GetMemory(),
 					nullptr,
 					PPF_None,
 					nullptr
@@ -717,8 +717,8 @@ bool UControlRigTestData::PerformTest(UControlRig* InSubject, TFunction<void(EMe
 
 				if(CurrentValue != VariableData->Value)
 				{
-					UE_LOG(LogControlRig, Error, TEXT("Variable '%s' doesn't match: %s vs expected '%s'"),
-						*ExternalVariable.Name.ToString(),
+					UE_LOGF(LogControlRig, Error, "Variable '%ls' doesn't match: %ls vs expected '%ls'",
+						*ExternalVariable.GetName().ToString(),
 						*CurrentValue,
 						*VariableData->Value
 					);

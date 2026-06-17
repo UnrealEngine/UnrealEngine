@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaEnvironment.h"
+#include "UbaFile.h"
+#include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 
 #if PLATFORM_WINDOWS
 #include <powerbase.h>
 #pragma comment(lib, "Powrprof.lib")
+#include <winternl.h>
 #elif PLATFORM_MAC
 #include <mach/vm_statistics.h>
 #include <mach/mach_types.h>
@@ -130,13 +133,45 @@ namespace uba
 	void ElevateCurrentThreadPriority()
 	{
 		#if PLATFORM_WINDOWS
-		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+		//SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+		#elif PLATFORM_MAC
+		pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
 		#endif
 	}
 
 #if PLATFORM_WINDOWS
 	u64 GetMaxPageFileSize(Logger& logger, MEMORYSTATUSEX& memStatus)
 	{
+		struct SYSTEM_PAGEFILE_INFORMATION
+		{
+			ULONG NextEntryOffset;
+			ULONG TotalSize;      // in pages
+			ULONG TotalInUse;     // in pages
+			ULONG PeakUsage;      // in pages
+			UNICODE_STRING PageFileName;
+		};
+
+		Vector<u8> queryBuffer(64*1024);
+		ULONG returnedSize;
+		constexpr auto systemPageFileInformation = (SYSTEM_INFORMATION_CLASS)0x12;
+		if (NtQuerySystemInformation(systemPageFileInformation, queryBuffer.data(), (u32)queryBuffer.size(), &returnedSize) == STATUS_SUCCESS)
+		{
+			u64 totalSize = 0;
+			u8* entryIt = queryBuffer.data();
+			while (true)
+			{
+				auto& info = *reinterpret_cast<SYSTEM_PAGEFILE_INFORMATION*>(entryIt);
+				totalSize += u64(info.TotalSize)*4096;
+				if (info.NextEntryOffset == 0)
+					break;
+				entryIt += info.NextEntryOffset;
+			}
+			return totalSize;
+		}
+
+		// Old fallback path.. doesn't really work well with system managed page files because they take into account lots of things
+		// There is some binary blob inside the registry that contains some sort of history etc.
+
 		tchar systemDrive = 'c';
 		{
 			tchar temp[32];
@@ -206,7 +241,11 @@ namespace uba
 				}
 
 				// Max possible system-managed page file
-				maxSizeMb = Max(u64(memStatus.ullTotalPhys) * 3, 4ull * 1024 * 1024 * 1024);
+				u64 maxSize = Max(u64(memStatus.ullTotalPhys) * 3, 4ull * 1024 * 1024 * 1024);
+
+				// There seems to be something inside windows that limits the system managed pagefile..
+				// .. machines with 256gb ram and 2tb os drives still hit oom at ~326gb
+				maxSize = Min(maxSize, 64ull * 1024 * 1024 * 1024);
 
 				// Check if disk is limiting factor of system-managed page file
 				// Page file can be max 1/8 of volume size and ofc not more than free space
@@ -216,7 +255,7 @@ namespace uba
 					return logger.Error(TC("GetDiskFreeSpaceExW failed to get information about %s (%s)"), drive.data, LastErrorToText().data);
 
 				u64 maxDiskPageFileSize = Min(totalNumberOfBytes.QuadPart / 8, totalNumberOfFreeBytes.QuadPart);
-				maxPageSize += Min(maxDiskPageFileSize, maxSizeMb);
+				maxPageSize += Min(maxDiskPageFileSize, maxSize);
 			}
 		}
 		return maxPageSize;
@@ -286,6 +325,27 @@ namespace uba
 		{
 			outTotal = memStatus.ullTotalPageFile;
 			outAvailable = memStatus.ullAvailPageFile;
+		}
+#elif PLATFORM_MAC
+		u64 memKb;
+		GetPhysicallyInstalledSystemMemory(memKb);
+		outTotal = memKb*1024*1024;
+
+		mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+		vm_statistics64_data_t vm_stat;
+		if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vm_stat, &count) == KERN_SUCCESS)
+		{
+			vm_size_t page_size;
+			host_page_size(mach_host_self(), &page_size);
+			uint64_t active      = vm_stat.active_count * page_size;
+			uint64_t wired       = vm_stat.wire_count * page_size;
+			uint64_t compressed  = vm_stat.compressor_page_count * page_size;
+			uint64_t used = active + wired + compressed;
+			outAvailable = outTotal - used;
+		}
+		else
+		{
+			outAvailable = outTotal;
 		}
 #else
 		u64 memKb;
@@ -502,4 +562,68 @@ namespace uba
 #endif
 		return true;
 	}
+
+	bool g_memoryLockEnabled;
+
+	void SetMemoryWorkingSet(Logger& logger, u64 minWorkingSet)
+	{
+		if (!SetMemoryWorkingSet(minWorkingSet))
+		{
+			LogEntryType type = LogEntryType_Detail;
+			#if UBA_DEBUG
+			type = LogEntryType_Error;
+			#endif
+			logger.Logf(type, TC("Failed to set memory working set (%s)"), LastErrorToText().data);
+			return;
+		}
+
+		logger.Detail(TC("MemoryWorkingSet min set to %s"), BytesToText(minWorkingSet).str);
+		g_memoryLockEnabled = true;
+	}
+
+	void LockMemory(Logger& logger, void* dest, u64 size, const tchar* hint)
+	{
+		if (!g_memoryLockEnabled)
+			return;
+
+		#if PLATFORM_WINDOWS
+		if (!VirtualLock(dest, size))
+		{
+			g_memoryLockEnabled = false;
+			LogEntryType type = LogEntryType_Detail;
+			#if UBA_DEBUG
+			type = LogEntryType_Error;
+			#endif
+			logger.Logf(type, TC("LockMemory of %s failed for %s (%s)"), BytesToText(size).str, hint, LastErrorToText().data);
+		}
+		#endif
+	}
+
+	#if PLATFORM_WINDOWS
+	StringView GetUbaWineModulePath()
+	{
+		static StringView sv = []()
+			{
+				static StringBuffer<> dllPath;
+				LoggerWithWriter logger(g_consoleLogWriter);
+				if (GetDirectoryOfCurrentModule(logger, dllPath))
+					dllPath.EnsureEndsWithSlash();
+				dllPath.Append(TCV("UbaWine.dll.so"));
+				return StringView(dllPath);
+			}();
+		return sv;
+	}
+	void* GetUbaWineModule()
+	{
+		static HMODULE ubaWineModule = []()
+			{
+				StringView sv = GetUbaWineModulePath();
+				HMODULE res = LoadLibraryW(sv.data);
+				if (!res)
+					LoggerWithWriter(g_consoleLogWriter).Info(TC("Failed to load UbaWine module from %s"), sv.data);
+				return res;
+			}();
+		return ubaWineModule;
+	}
+	#endif
 }

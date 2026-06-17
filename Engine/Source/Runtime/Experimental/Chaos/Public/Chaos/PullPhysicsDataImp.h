@@ -127,8 +127,12 @@ struct FDirtyClusterUnionData : public TBasePullData<FClusterUnionPhysicsProxy, 
 	TSharedPtr<FImplicitObject, ESPMode::ThreadSafe> SharedGeometry = nullptr;
 	
 	TArray<FCollisionData> CollisionData;
+	UE_DEPRECATED(5.8, "Use ShapeInstanceData and ShapeFilterData instead")
 	TArray<FCollisionFilterData> QueryData;
+	UE_DEPRECATED(5.8, "Use ShapeInstanceData and ShapeFilterData instead")
 	TArray<FCollisionFilterData> SimData;
+	TArray<Chaos::Filter::FShapeFilterData> ShapeFilterData;
+	TArray<Chaos::Filter::FInstanceData> ShapeInstanceData;
 };
 
 struct FJointConstraintOutputData {

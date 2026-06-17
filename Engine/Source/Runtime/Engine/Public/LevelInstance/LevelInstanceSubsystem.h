@@ -7,6 +7,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/GCObject.h"
 #include "Folder.h"
+#include "LevelInstance/ILevelInstanceEditorModule.h"
 #include "LevelInstance/LevelInstanceTypes.h"
 #include "WorldPartition/Filter/WorldPartitionActorFilter.h"
 #include "WorldPartition/WorldPartitionHandle.h"
@@ -236,6 +237,8 @@ private:
 	ENGINE_API bool ForEachLevelInstanceChildImpl(ILevelInstanceInterface* LevelInstance, bool bRecursive, TFunctionRef<bool(ILevelInstanceInterface*)> Operation) const;
 
 	ENGINE_API void BreakLevelInstance_Impl(ILevelInstanceInterface* LevelInstance, uint32 Levels, TArray<AActor*>& OutMovedActors, ELevelInstanceBreakFlags Flags);
+
+	void BroadcastOnLevelInstanceEditModeChanged(ILevelInstanceInterface* LevelInstance, ILevelInstanceEditorModule::ELevelInstanceEditMode NewMode);
 
 	static ENGINE_API bool ShouldIgnoreDirtyPackage(UPackage* DirtyPackage, const UWorld* EditingWorld);
 

@@ -95,6 +95,8 @@ void SProjectLauncherDeployRepositorySettings::Construct(const FArguments& InArg
 /* SProjectLauncherDeployRepositorySettings callbacks
  *****************************************************************************/
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FReply SProjectLauncherDeployRepositorySettings::HandleBrowseButtonClicked()
 {
 	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
@@ -156,5 +158,6 @@ void SProjectLauncherDeployRepositorySettings::OnTextCommitted(const FText& InTe
 	}
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

@@ -29,7 +29,7 @@ public:
 	}
 
 private:
-	inline static FName GameplayTokenStoreName = TEXT("GameplayTagTokenStore");
+	inline static FName GameplayTokenStoreName = "GameplayTagTokenStore";
 };
 
 }

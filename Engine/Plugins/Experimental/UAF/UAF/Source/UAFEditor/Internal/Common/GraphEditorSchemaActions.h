@@ -103,6 +103,8 @@ struct FAnimNextSchemaAction_Variable : public FAnimNextSchemaAction
 	UE_API virtual const FSlateBrush* GetIconBrush() const override;
 
 	UE_API virtual const FLinearColor& GetIconColor() const override;
+	
+	UE_API void SetVariableAccessorChoice(EVariableAccessorChoice InVariableAccessorChoice, bool bUpdateSearchData = false);
 
 private:
 	FName Name;
@@ -136,6 +138,8 @@ struct FAnimNextSchemaAction_Function : public FAnimNextSchemaAction
 
 	FAnimNextSchemaAction_Function(const FRigVMGraphFunctionHeader& InReferencedPublicFunctionHeader, const FText& InNodeCategory, const FText& InMenuDesc, const FText& InToolTip, const FText& InKeywords = FText::GetEmpty());
 	FAnimNextSchemaAction_Function(const URigVMLibraryNode* InFunctionLibraryNode, const FText& InNodeCategory, const FText& InMenuDesc, const FText& InToolTip, const FText& InKeywords = FText::GetEmpty());
+	
+	FAnimNextSchemaAction_Function(const URigVMLibraryNode* InFunctionLibraryNode);
 
 	virtual const FSlateBrush* GetIconBrush() const override;
 	

@@ -80,7 +80,7 @@ int32 UReplaceAssetsCommandlet::Main(const FString& InParams)
 	bool bHasReplacementAssets = !AssetSourcePath.IsEmpty() && IFileManager::Get().DirectoryExists(*AssetSourcePath);
 	if (!bHasReplacementAssets)
 	{
-		UE_LOG(LogReplaceAssetsCommandlet, Error, TEXT("Source Path for replacement assets does not exist - please specify a valid location for -AssetSourcePath on the commandline"));
+		UE_LOGF(LogReplaceAssetsCommandlet, Error, "Source Path for replacement assets does not exist - please specify a valid location for -AssetSourcePath on the commandline");
 		return 1;
 	}
 
@@ -88,7 +88,7 @@ int32 UReplaceAssetsCommandlet::Main(const FString& InParams)
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
 	// Update Registry Module
-	UE_LOG(LogReplaceAssetsCommandlet, Display, TEXT("Searching Asset Registry"));
+	UE_LOGF(LogReplaceAssetsCommandlet, Display, "Searching Asset Registry");
 	AssetRegistryModule.Get().SearchAllAssets(true);
 
 	TArray<FAssetData> FinalAssetList;
@@ -96,7 +96,7 @@ int32 UReplaceAssetsCommandlet::Main(const FString& InParams)
 	// Get assets from paths and classes that we want to replace
 	if (ReplacedPaths.Num() > 0)
 	{
-		UE_LOG(LogReplaceAssetsCommandlet, Display, TEXT("Getting Assets from specified paths"));
+		UE_LOGF(LogReplaceAssetsCommandlet, Display, "Getting Assets from specified paths");
 		FARFilter Filter;
 		Filter.bIncludeOnlyOnDiskAssets = true;
 		Filter.bRecursivePaths = true;
@@ -113,7 +113,7 @@ int32 UReplaceAssetsCommandlet::Main(const FString& InParams)
 	}
 	if (ReplacedClasses.Num() > 0)
 	{
-		UE_LOG(LogReplaceAssetsCommandlet, Display, TEXT("Getting Assets of specified classes"));
+		UE_LOGF(LogReplaceAssetsCommandlet, Display, "Getting Assets of specified classes");
 		FARFilter Filter;
 		Filter.bIncludeOnlyOnDiskAssets = true;
 		Filter.PackagePaths.Add(TEXT("/Game"));
@@ -123,7 +123,7 @@ int32 UReplaceAssetsCommandlet::Main(const FString& InParams)
 			FTopLevelAssetPath ReplacedClassPathName = UClass::TryConvertShortTypeNameToPathName<UStruct>(ReplacedClass, ELogVerbosity::Error, TEXT("UReplaceAssetsCommandlet"));
 			if (ReplacedClassPathName.IsNull())
 			{
-				UE_LOG(LogReplaceAssetsCommandlet, Error, TEXT("Failed to convert short class name \"%s\" to path name. Please use class path names for ReplacedClasses."), *ReplacedClass);
+				UE_LOGF(LogReplaceAssetsCommandlet, Error, "Failed to convert short class name \"%ls\" to path name. Please use class path names for ReplacedClasses.", *ReplacedClass);
 			}
 			else
 			{
@@ -141,7 +141,7 @@ int32 UReplaceAssetsCommandlet::Main(const FString& InParams)
 	// Run through paths and classes that should be excluded
 	if (FinalAssetList.Num() > 0 && ExcludedPaths.Num() > 0)
 	{
-		UE_LOG(LogReplaceAssetsCommandlet, Display, TEXT("Excluding Assets from specified paths"));
+		UE_LOGF(LogReplaceAssetsCommandlet, Display, "Excluding Assets from specified paths");
 		FARFilter Filter;
 		Filter.bIncludeOnlyOnDiskAssets = true;
 		Filter.bRecursivePaths = true;
@@ -155,7 +155,7 @@ int32 UReplaceAssetsCommandlet::Main(const FString& InParams)
 	}
 	if (FinalAssetList.Num() > 0 && ExcludedClasses.Num() > 0)
 	{
-		UE_LOG(LogReplaceAssetsCommandlet, Display, TEXT("Excluding Assets of specified classes"));
+		UE_LOGF(LogReplaceAssetsCommandlet, Display, "Excluding Assets of specified classes");
 		FARFilter Filter;
 		Filter.bIncludeOnlyOnDiskAssets = true;
 		Filter.PackagePaths.Add(TEXT("/Game"));
@@ -165,7 +165,7 @@ int32 UReplaceAssetsCommandlet::Main(const FString& InParams)
 			FTopLevelAssetPath ExcludedClassPathName = UClass::TryConvertShortTypeNameToPathName<UStruct>(ExcludedClass, ELogVerbosity::Error, TEXT("UReplaceAssetsCommandlet"));
 			if (ExcludedClassPathName.IsNull())
 			{
-				UE_LOG(LogReplaceAssetsCommandlet, Error, TEXT("Failed to convert short class name \"%s\" to path name. Please use class path names for ExcludedClasses."), *ExcludedClass);
+				UE_LOGF(LogReplaceAssetsCommandlet, Error, "Failed to convert short class name \"%ls\" to path name. Please use class path names for ExcludedClasses.", *ExcludedClass);
 			}
 			else
 			{
@@ -180,20 +180,20 @@ int32 UReplaceAssetsCommandlet::Main(const FString& InParams)
 	TArray<FString> FinalFileList;
 	if (FinalAssetList.Num() > 0)
 	{
-		UE_LOG(LogReplaceAssetsCommandlet, Display, TEXT("Converting Package Names to File Paths"));
+		UE_LOGF(LogReplaceAssetsCommandlet, Display, "Converting Package Names to File Paths");
 		for (FAssetData& RemovedAsset : FinalAssetList)
 		{
 			bool bIsMap = RemovedAsset.AssetClassPath == UWorld::StaticClass()->GetClassPathName();
 			FinalFileList.AddUnique(FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(RemovedAsset.PackageName.ToString(), bIsMap ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension())));
 		}
 
-		UE_LOG(LogReplaceAssetsCommandlet, Display, TEXT("Replacing files..."));
+		UE_LOGF(LogReplaceAssetsCommandlet, Display, "Replacing files...");
 		for (const FString& ReplacedPath : FinalFileList)
 		{
-			UE_LOG(LogReplaceAssetsCommandlet, Log, TEXT("Replacing asset: %s"), *ReplacedPath);
+			UE_LOGF(LogReplaceAssetsCommandlet, Log, "Replacing asset: %ls", *ReplacedPath);
 			if (!IFileManager::Get().Delete(*ReplacedPath, false, true))
 			{
-				UE_LOG(LogReplaceAssetsCommandlet, Error, TEXT("Failed to delete asset: %s"), *ReplacedPath);
+				UE_LOGF(LogReplaceAssetsCommandlet, Error, "Failed to delete asset: %ls", *ReplacedPath);
 			}
 			FString ReplacementPath = ReplacedPath;
 			FPaths::MakePathRelativeTo(ReplacementPath, *FPaths::RootDir());
@@ -202,7 +202,7 @@ int32 UReplaceAssetsCommandlet::Main(const FString& InParams)
 			{
 				if (IFileManager::Get().Copy(*ReplacedPath, *ReplacementPath) != COPY_OK)
 				{
-					UE_LOG(LogReplaceAssetsCommandlet, Error, TEXT("Failed to copy asset: %s"), *ReplacementPath);
+					UE_LOGF(LogReplaceAssetsCommandlet, Error, "Failed to copy asset: %ls", *ReplacementPath);
 				}
 			}
 		}

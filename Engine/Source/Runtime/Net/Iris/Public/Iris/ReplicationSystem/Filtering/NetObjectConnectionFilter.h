@@ -55,16 +55,16 @@ protected:
 	virtual void OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex) override {}
 	IRISCORE_API virtual void AddConnection(uint32 ConnectionId) override;
 	IRISCORE_API virtual void RemoveConnection(uint32 ConnectionId) override;
-	IRISCORE_API virtual bool AddObject(uint32 ObjectIndex, FNetObjectFilterAddObjectParams&) override;
-	IRISCORE_API virtual void RemoveObject(uint32 ObjectIndex, const FNetObjectFilteringInfo&) override;
+	IRISCORE_API virtual bool AddObject(UE::Net::FInternalNetRefIndex ObjectIndex, FNetObjectFilterAddObjectParams&) override;
+	IRISCORE_API virtual void RemoveObject(UE::Net::FInternalNetRefIndex ObjectIndex, const FNetObjectFilteringInfo&) override;
 	IRISCORE_API virtual void PreFilter(FNetObjectPreFilteringParams&) override;
 	IRISCORE_API virtual void Filter(FNetObjectFilteringParams&) override;
 
 	TStrongObjectPtr<UNetObjectConnectionFilterConfig> Config;
-	TArray<uint32> LocalToNetRefIndex;
+	TArray<UE::Net::FInternalNetRefIndex> LocalToNetRefIndex;
 	TArray<FPerConnectionInfo> PerConnectionInfos;
 	UE::Net::FNetBitArray UsedLocalInfoIndices;
 
-	uint32 MaxInternalIndex = 0;
+	UE::Net::FInternalNetRefIndex MaxInternalIndex = 0;
 	bool bObjectRemoved = false;
 };

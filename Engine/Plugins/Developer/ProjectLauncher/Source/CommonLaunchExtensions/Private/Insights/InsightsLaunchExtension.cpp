@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Insights/InsightsLaunchExtension.h"
+#include "Utils/LauncherCmdLineUtils.h"
 #include "Trace/Trace.h"
 
 
@@ -12,17 +13,27 @@ const TCHAR* FInsightsLaunchExtensionInstance::TraceParam = TEXT("-trace=");
 const TCHAR* FInsightsLaunchExtensionInstance::StatNamedEventsParam = TEXT("-statnamedevents");
 
 
+TSharedRef<ProjectLauncher::FCmdLineParametersExtension> FInsightsLaunchExtensionInstance::Create( const ProjectLauncher::FCmdLineParametersExtension::FArgs& InArgs )
+{
+	return MakeShared<FInsightsCommandLineExtension>(InArgs);
+}
 
-bool FInsightsLaunchExtensionInstance::GetExtensionParameters( TArray<FString>& OutParameters ) const
+
+
+
+FInsightsLaunchExtensionInstance::FInsightsCommandLineExtension::FInsightsCommandLineExtension( const ProjectLauncher::FCmdLineParametersExtension::FArgs& InArgs )
+	: ProjectLauncher::FCmdLineParametersExtension(InArgs)
+{
+}
+
+void FInsightsLaunchExtensionInstance::GetCmdLineParameters( TArray<FString>& OutParameters ) const
 {
 	OutParameters.Add(HostParam);
 	OutParameters.Add(FileParam);
 	OutParameters.Add(StatNamedEventsParam);
-
-	return true;
 }
 
-FText FInsightsLaunchExtensionInstance::GetExtensionParameterDisplayName( const FString& InParameter ) const
+FText FInsightsLaunchExtensionInstance::GetCmdLineParameterDisplayName( const FString& InParameter ) const
 {
 	if (InParameter == HostParam)
 	{
@@ -37,22 +48,22 @@ FText FInsightsLaunchExtensionInstance::GetExtensionParameterDisplayName( const 
 		return LOCTEXT("TraceNamedEventsParam", "Capture named events");
 	}
 
-	return FLaunchExtensionInstance::GetExtensionParameterDisplayName(InParameter);
+	return ProjectLauncher::ICmdLineParametersExtensionFactory::GetCmdLineParameterDisplayName(InParameter);
 
 }
 
 
-void FInsightsLaunchExtensionInstance::CacheTraceChannels()
+void FInsightsLaunchExtensionInstance::FInsightsCommandLineExtension::CacheTraceChannels()
 {
 	TraceChannels.Reset();
 
-	FString TraceParamValue = GetParameterValue(TraceParam);
+	FString TraceParamValue = ProjectLauncher::CmdLineUtils::GetParameterValue(GetCommandLine(), TraceParam);
 	TraceParamValue.ParseIntoArray(TraceChannels, TEXT(",") );
 
 	TraceChannels.Sort();
 }
 
-void FInsightsLaunchExtensionInstance::ToggleTraceChannel( const FString& InChannel )
+void FInsightsLaunchExtensionInstance::FInsightsCommandLineExtension::ToggleTraceChannel( const FString& InChannel )
 {
 	if (TraceChannels.Contains(InChannel))
 	{
@@ -63,24 +74,26 @@ void FInsightsLaunchExtensionInstance::ToggleTraceChannel( const FString& InChan
 		TraceChannels.Add(InChannel);
 	}
 
+	FString CommandLine = GetCommandLine();
 	if (TraceChannels.IsEmpty())
 	{
-		RemoveParameter(TraceParam);
+		ProjectLauncher::CmdLineUtils::RemoveParameter(CommandLine, TraceParam);
 	}
 	else
 	{
 		FString TraceParamValue = FString::Join( TraceChannels, TEXT(",") );
-		UpdateParameterValue( TraceParam, TraceParamValue );
+		ProjectLauncher::CmdLineUtils::UpdateParameterValue( CommandLine, TraceParam, TraceParamValue );
 	}
+	SetCommandLine(CommandLine);
 }
 
-bool FInsightsLaunchExtensionInstance::IsTraceChannelEnabled( const FString InChannel ) const
+bool FInsightsLaunchExtensionInstance::FInsightsCommandLineExtension::IsTraceChannelEnabled( const FString InChannel ) const
 {
 	return TraceChannels.Contains(InChannel);
 }
 
 
-void FInsightsLaunchExtensionInstance::CustomizeParametersSubmenu( FMenuBuilder& MenuBuilder )
+void FInsightsLaunchExtensionInstance::FInsightsCommandLineExtension::CustomizeParametersSubmenu( FMenuBuilder& MenuBuilder )
 {
 #if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
 	auto ChannelsMenuDelegate = [this]( FMenuBuilder& MenuBuilder )
@@ -103,13 +116,22 @@ void FInsightsLaunchExtensionInstance::CustomizeParametersSubmenu( FMenuBuilder&
 		}, &AllTraceChannels );
 		AllTraceChannels.Sort();
 
+		auto SetNone = [this]()
+		{
+			FString CommandLine = GetCommandLine();
+			ProjectLauncher::CmdLineUtils::RemoveParameter(CommandLine, TraceParam);
+			SetCommandLine(CommandLine);
+
+			TraceChannels.Reset();
+		};
+
 		// add menu item to clear the selected channels
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("ClearTraceChannelsLabel", "None"),
 			FText::GetEmpty(),
 			FSlateIcon(),
 			FUIAction( 
-				FExecuteAction::CreateLambda( [this]() { RemoveParameter(TraceParam); TraceChannels.Reset(); } ),
+				FExecuteAction::CreateLambda(SetNone),
 				FCanExecuteAction(),
 				FIsActionChecked::CreateLambda( [this]() { return (TraceChannels.IsEmpty()); } )
 				),

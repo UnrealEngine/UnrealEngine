@@ -20,26 +20,23 @@ ILauncherWorkerPtr FLauncher::Launch(const TSharedRef<ITargetDeviceProxyManager>
 {
 	if (Profile->IsValidForLaunch())
 	{
-		FLauncherWorker* LauncherWorker = new FLauncherWorker(DeviceProxyManager, Profile);
-		FString WorkerName(FString::Printf(TEXT("LauncherWorker%i"), WorkerCounter.Increment()));
-
-		if ((LauncherWorker != nullptr) && (FRunnableThread::Create(LauncherWorker, *WorkerName) != nullptr))
+		TSharedPtr<FLauncherWorker> LauncherWorker = MakeShared<FLauncherWorker>(DeviceProxyManager, Profile, *FString::Printf(TEXT("LauncherWorker%i"), WorkerCounter.Increment()));
+		if (LauncherWorker->IsValid())
 		{
-			ILauncherWorkerPtr Worker = MakeShareable(LauncherWorker);
-			FLauncherWorkerStartedDelegate.Broadcast(Worker, Profile);
-			return Worker;
+			FLauncherWorkerStartedDelegate.Broadcast(LauncherWorker, Profile);
+			return MoveTemp(LauncherWorker);
 		}
 	}
 	else
 	{
-		UE_LOG(LogLauncherProfile, Error, TEXT("Launcher profile '%s' for is not valid for launch."),
+		UE_LOGF(LogLauncherProfile, Error, "Launcher profile '%ls' for is not valid for launch.",
 			*Profile->GetName());
 		for (int32 I = 0; I < (int32)ELauncherProfileValidationErrors::Count; ++I)
 		{
 			ELauncherProfileValidationErrors::Type Error = (ELauncherProfileValidationErrors::Type)I;
 			if (Profile->HasValidationError(Error))
 			{
-				UE_LOG(LogLauncherProfile, Error, TEXT("ValidationError: %s"), *LexToStringLocalized(Error));
+				UE_LOGF(LogLauncherProfile, Error, "ValidationError: %ls", *LexToStringLocalized(Error));
 			}
 		}
 	}

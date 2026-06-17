@@ -32,7 +32,7 @@ public:
 	 */
 	void Construct( const FArguments& InArgs );
 
-	virtual ~STransportControl() {}
+	virtual ~STransportControl() = default;
 
 	using SWidget::Tick;
 

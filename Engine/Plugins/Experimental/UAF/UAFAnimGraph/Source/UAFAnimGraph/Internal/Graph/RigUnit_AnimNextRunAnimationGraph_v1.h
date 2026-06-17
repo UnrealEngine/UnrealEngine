@@ -32,7 +32,7 @@ struct FRigUnit_AnimNextRunAnimationGraph_v1 : public FRigUnit_AnimNextBase
 
 	// Graph to run
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input, ExportAsReference="true"))
-	TObjectPtr<UAnimNextAnimationGraph> Graph;
+	TObjectPtr<UUAFAnimGraph> Graph;
 
 	// Instance used to hold graph state
 	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input, Output))

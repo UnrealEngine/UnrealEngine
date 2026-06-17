@@ -13,10 +13,9 @@ namespace UnrealBuildTool.Rules
 
 			// This is the third party library provided by Microsoft for GameInput on Windows.
 			// It comes from their NuGet repository: https://www.nuget.org/packages/Microsoft.GameInput/
-			// Current version is: 0.2303.22621.3037
-
-			// Game Input only supports x64 based platforms.
-			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) && Target.Architecture.bIsX64)
+			// Current version is: 3.1.26100.6879
+			
+			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 			{
 				// Add the third party include folders so that we can include GameInput.h
 				PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, "ThirdParty"));

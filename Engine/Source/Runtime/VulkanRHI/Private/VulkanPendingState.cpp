@@ -11,6 +11,8 @@
 #include "VulkanPipeline.h"
 #include "VulkanContext.h"
 
+extern int32 GVulkanNumFramesToWaitForResourceDelete;
+
 FVulkanDescriptorPool::FVulkanDescriptorPool(FVulkanDevice* InDevice, const FVulkanDescriptorSetsLayout& InLayout, uint32 MaxSetsAllocations)
 	: Device(InDevice)
 	, MaxDescriptorSets(0)
@@ -292,7 +294,7 @@ void FVulkanDescriptorPoolsManager::GC()
 	for (int32 Index = PoolSets.Num() - 1; Index >= 0; Index--)
 	{
 		auto* PoolSet = PoolSets[Index];
-		if (PoolSet->IsUnused() && GFrameNumberRenderThread - PoolSet->GetLastFrameUsed() > VulkanRHI::NUM_FRAMES_TO_WAIT_BEFORE_RELEASING_TO_OS)
+		if (PoolSet->IsUnused() && ((int32)(GFrameNumberRenderThread - PoolSet->GetLastFrameUsed()) > GVulkanNumFramesToWaitForResourceDelete))
 		{
 			PoolSets.RemoveAtSwap(Index, EAllowShrinking::Yes);
 
@@ -327,19 +329,6 @@ FVulkanPendingComputeState::~FVulkanPendingComputeState()
 	}
 }
 
-void FVulkanPendingComputeState::SetSRVForUBResource(uint32 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV)
-{
-	check(SRV);
-	CurrentState->SetSRV(true, DescriptorSet, BindingIndex, SRV);
-}
-
-void FVulkanPendingComputeState::SetUAVForUBResource(uint32 DescriptorSet, uint32 BindingIndex, FVulkanUnorderedAccessView* UAV)
-{
-	check(UAV);
-	CurrentState->SetUAV(true, DescriptorSet, BindingIndex, UAV);
-}
-
-
 void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& Context)
 {
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
@@ -351,7 +340,7 @@ void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& C
 	if (CurrentPipeline->UsesBindless())
 	{
 		CurrentState->UpdateBindlessDescriptors(Context);
-		CurrentPipeline->Bind(Context.GetCommandBuffer().GetHandle());
+		CurrentPipeline->Bind(Context.GetCommandBuffer());
 	}
 	else
 	{
@@ -362,11 +351,10 @@ void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& C
 		SCOPE_CYCLE_COUNTER(STAT_VulkanPipelineBind);
 #endif
 
-		const VkCommandBuffer CommandBufferHandle = Context.GetCommandBuffer().GetHandle();
-		CurrentPipeline->Bind(CommandBufferHandle);
+		CurrentPipeline->Bind(Context.GetCommandBuffer());
 		if (bHasDescriptorSets)
 		{
-			CurrentState->BindDescriptorSets(CommandBufferHandle);
+			CurrentState->BindDescriptorSets(Context.GetCommandBuffer().GetHandle());
 		}
 	}
 }
@@ -401,8 +389,7 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 		// TODO: Add 'dirty' flag? Need to rebind only on PSO change
 		if (CurrentPipeline->bHasInputAttachments)
 		{
-			FVulkanFramebuffer* CurrentFramebuffer = Context.GetCurrentFramebuffer();
-			UpdateInputAttachments(CurrentFramebuffer);
+			UpdateInputAttachments(Context);
 		}
 
 		const bool bHasDescriptorSets = CurrentState->UpdateDescriptorSets(Context);
@@ -468,7 +455,7 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 					{
 						uint64 VertexShaderKey = GetCurrentShaderKey(ShaderStage::Vertex);
 						FVulkanVertexShader* VertexShader = Device.GetShaderFactory().LookupShader<FVulkanVertexShader>(VertexShaderKey);
-						UE_LOG(LogVulkanRHI, Warning, TEXT("Missing input assembly binding on location %d in Vertex shader '%s'"),
+						UE_LOGF(LogVulkanRHI, Warning, "Missing input assembly binding on location %d in Vertex shader '%ls'",
 							CurrBinding.binding,
 							VertexShader ? *VertexShader->GetDebugName() : TEXT("Null"));
 						ensure(0);
@@ -497,6 +484,11 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 
 void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBuffer)
 {
+	const bool bHasEXTExtendedDynamicState1 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState1 || Device.SupportsShaderObjects();
+	const bool bHasEXTExtendedDynamicState2 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState2 || Device.SupportsShaderObjects();
+	const bool bHasEXTExtendedDynamicState3 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState3 || Device.SupportsShaderObjects();
+	const bool bHasEXTVertexInputDynamicState = Device.GetOptionalExtensions().HasEXTVertexInputDynamicState || Device.SupportsShaderObjects();
+
 	const bool bNeedsUpdateViewport = !CommandBuffer.bHasViewport || Viewports.Num() != CommandBuffer.CurrentViewports.Num() ||
 		(FMemory::Memcmp((const void*)CommandBuffer.CurrentViewports.GetData(), (const void*)Viewports.GetData(), Viewports.Num() * sizeof(VkViewport)) != 0);
 	// Validate and update Viewport
@@ -513,7 +505,7 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 			FlippedViewport.height = -FlippedViewport.height;
 		}
 
-		if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState1)
+		if (bHasEXTExtendedDynamicState1)
 		{
 			VulkanRHI::vkCmdSetViewportWithCountEXT(CommandBuffer.GetHandle(), FlippedViewports.Num(), FlippedViewports.GetData());
 		}
@@ -530,7 +522,7 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 		(FMemory::Memcmp((const void*)CommandBuffer.CurrentScissors.GetData(), (const void*)Scissors.GetData(), Scissors.Num() * sizeof(VkRect2D)) != 0);
 	if (bNeedsUpdateScissor)
 	{
-		if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState1)
+		if (bHasEXTExtendedDynamicState1)
 		{
 			VulkanRHI::vkCmdSetScissorWithCountEXT(CommandBuffer.GetHandle(), Scissors.Num(), Scissors.GetData());
 		}
@@ -557,6 +549,12 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 	const bool bHasMeshShader = (CurrentPipeline->GetVulkanShader(SF_Mesh) != nullptr);
 	const bool bHasGeometryShader = (CurrentPipeline->GetVulkanShader(SF_Geometry) != nullptr);
 
+	// Set the unused graphic states at least once when we use a command buffer for graphics the first time
+	if (bForceUpdate)
+	{
+		CommandBuffer.SetUnusedGraphicsDynamicStates();
+	}
+
 	// Bunch of macros to make dynamic state comparions below easier to read
 #define VULKAN_DYNAMIC_STATE_COMPARE(Name) (LastDynamicStateUpdate->Name != NewDynamicState.Name)
 #define VULKAN_DYNAMIC_STATE_COMPARE1(Name, ...) VULKAN_DYNAMIC_STATE_COMPARE(Name)
@@ -573,7 +571,7 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 
 	// NOTE: All of the different VK_DYNAMIC_STATE_* values being set can be found in VulkanPipeline.cpp
 
-	if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState1)
+	if (bHasEXTExtendedDynamicState1)
 	{
 		check(LastDynamicStateUpdate);
 
@@ -645,22 +643,18 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 		VULKAN_DYNAMIC_STATE_BLOCK_END();
 	}
 
-	if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState2)
+	if (bHasEXTExtendedDynamicState2)
 	{
 		// VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE
-		const float OldDepthBiasConstantFactor = NewDynamicState.Rasterizer.DepthBiasConstantFactor;
-		VULKAN_DYNAMIC_STATE_BLOCK_START(Rasterizer.DepthBiasConstantFactor);
+		// VK_DYNAMIC_STATE_DEPTH_BIAS
+		VULKAN_DYNAMIC_STATE_BLOCK_START(Rasterizer.DepthBiasConstantFactor, Rasterizer.DepthBiasSlopeScale);
+		constexpr float depthBiasClamp = 0.0f;
 		VulkanRHI::vkCmdSetDepthBiasEnableEXT(CommandBuffer.GetHandle(), (NewDynamicState.Rasterizer.DepthBiasConstantFactor != 0.0f) ? VK_TRUE : VK_FALSE);
-		// Put back the old value if VK_DYNAMIC_STATE_DEPTH_BIAS is int use so that it gets updated
-		// Note: this does mean we call enable for each DepthBiasConstantFactor
-		if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState3)
-		{
-			LastDynamicStateUpdate->Rasterizer.DepthBiasConstantFactor = OldDepthBiasConstantFactor;
-		}
+		VulkanRHI::vkCmdSetDepthBias(CommandBuffer.GetHandle(), NewDynamicState.Rasterizer.DepthBiasConstantFactor, depthBiasClamp, NewDynamicState.Rasterizer.DepthBiasSlopeScale);
 		VULKAN_DYNAMIC_STATE_BLOCK_END();
 	}
 
-	if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState3)
+	if (bHasEXTExtendedDynamicState3)
 	{
 		// VK_DYNAMIC_STATE_POLYGON_MODE_EXT
 		VULKAN_DYNAMIC_STATE_BLOCK_START(Rasterizer.PolygonMode);
@@ -739,7 +733,7 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 		}
 	}
 
-	if (Device.GetOptionalExtensions().HasEXTVertexInputDynamicState)
+	if (bHasEXTVertexInputDynamicState)
 	{
 		bDirtyDynamicVertexInput = bDirtyDynamicVertexInput || bForceUpdate;
 
@@ -782,6 +776,60 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 		}
 	}
 
+	if (Device.SupportsShaderObjects())
+	{
+		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.FrontCompareMask);
+		VulkanRHI::vkCmdSetStencilCompareMask(CommandBuffer.GetHandle(), VK_STENCIL_FACE_FRONT_BIT, NewDynamicState.DepthStencil.FrontCompareMask);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.BackCompareMask);
+		VulkanRHI::vkCmdSetStencilCompareMask(CommandBuffer.GetHandle(), VK_STENCIL_FACE_BACK_BIT, NewDynamicState.DepthStencil.BackCompareMask);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.FrontWriteMask);
+		VulkanRHI::vkCmdSetStencilWriteMask(CommandBuffer.GetHandle(), VK_STENCIL_FACE_FRONT_BIT, NewDynamicState.DepthStencil.FrontWriteMask);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.BackWriteMask);
+		VulkanRHI::vkCmdSetStencilWriteMask(CommandBuffer.GetHandle(), VK_STENCIL_FACE_BACK_BIT, NewDynamicState.DepthStencil.BackWriteMask);
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+
+		VULKAN_DYNAMIC_STATE_BLOCK_START(ShadingRate, RenderTargets.bHasFragmentDensityAttachment, Combiner);
+		{
+			if (GRHISupportsPipelineVariableRateShading && (GRHIVariableRateShadingImageDataType == VRSImage_Palette))
+			{
+				const bool bNewUsingVariableRateShading = (NewDynamicState.ShadingRate != EVRSShadingRate::VRSSR_1x1) ||
+					(NewDynamicState.RenderTargets.bHasFragmentDensityAttachment && NewDynamicState.Combiner != EVRSRateCombiner::VRSRB_Passthrough);
+
+				if (bNewUsingVariableRateShading)
+				{
+					extern VkFragmentShadingRateCombinerOpKHR GetFragmentCombinerOp(EVRSRateCombiner RateCombiner);
+
+					const VkExtent2D FragmentSize = Device.GetBestMatchedFragmentSize(NewDynamicState.ShadingRate);
+					VkFragmentShadingRateCombinerOpKHR CombinerOps[2] =
+					{
+						GetFragmentCombinerOp(NewDynamicState.Combiner),
+						VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MAX_KHR // @todo: This needs to be specified too.
+					};
+					VulkanRHI::vkCmdSetFragmentShadingRateKHR(CommandBuffer.GetHandle(), &FragmentSize, CombinerOps);
+				}
+				else
+				{
+					const VkExtent2D FragmentSize = { 1, 1 };
+					const VkFragmentShadingRateCombinerOpKHR CombinerOps[] = { VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR , VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR };
+					VulkanRHI::vkCmdSetFragmentShadingRateKHR(CommandBuffer.GetHandle(), &FragmentSize, CombinerOps);
+				}
+			}
+			else if (bForceUpdate && Device.GetOptionalExtensionProperties().FragmentShadingRateFeatures.pipelineFragmentShadingRate)
+			{
+				const VkExtent2D FragmentSize = { 1, 1 };
+				const VkFragmentShadingRateCombinerOpKHR CombinerOps[] = { VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR , VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR };
+				VulkanRHI::vkCmdSetFragmentShadingRateKHR(CommandBuffer.GetHandle(), &FragmentSize, CombinerOps);
+			}
+		}
+		VULKAN_DYNAMIC_STATE_BLOCK_END();
+	}
+
 #undef VULKAN_DYNAMIC_STATE_COMPARE
 #undef VULKAN_DYNAMIC_STATE_UPDATE
 #undef VULKAN_DYNAMIC_STATE_BLOCK_START
@@ -790,14 +838,26 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 	CommandBuffer.bNeedsFullDynamicStateUpdate = false;
 }
 
-void FVulkanPendingGfxState::UpdateInputAttachments(FVulkanFramebuffer* Framebuffer)
+void FVulkanPendingGfxState::UpdateInputAttachments(FVulkanCommandListContext& Context)
 {
 	const FVulkanShader* PixelShader = CurrentPipeline->GetVulkanShader(SF_Pixel);
 	if (PixelShader)
 	{
+		const bool bHasDynamicRendering = Device.GetOptionalExtensions().HasKHRDynamicRendering;
 		const FVulkanShaderHeader& Header = PixelShader->GetCodeHeader();
 		const TArray<FVulkanShaderHeader::FInputAttachmentInfo>& InputAttachmentData = Header.InputAttachmentInfos;
 	
+		auto GetDynamicRenderingInfo = [&Context]() {
+
+			FVulkanDynamicRenderingInfo* DynamicRenderingInfo = Context.CurrentDynamicRenderingInfo;
+			if (!DynamicRenderingInfo && Context.GetParallelRenderPassInfo())
+			{
+				DynamicRenderingInfo = Context.GetParallelRenderPassInfo()->DynamicRenderingInfo;
+			}
+			checkf(DynamicRenderingInfo, TEXT("Missing DynamicRenderingInfo fo input attachments!"));
+			return DynamicRenderingInfo;
+		};
+
 		for (int32 Index = 0; Index < InputAttachmentData.Num(); ++Index)
 		{
 			const FVulkanShaderHeader::FInputAttachmentInfo& AttachmentData = InputAttachmentData[Index];
@@ -814,31 +874,45 @@ void FVulkanPendingGfxState::UpdateInputAttachments(FVulkanFramebuffer* Framebuf
 			case FVulkanShaderHeader::EAttachmentType::Color7:
 			{
 				const int32 ColorIndex = static_cast<int32>(AttachmentData.Type) - (int32)FVulkanShaderHeader::EAttachmentType::Color0;
-				check((ColorIndex >= 0) && (ColorIndex < (int32)Framebuffer->GetNumColorAttachments()));
-				CurrentState->SetInputAttachment(ShaderStage::Pixel, AttachmentData.BindingIndex, Framebuffer->AttachmentTextureViews[ColorIndex]->GetTextureView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+				const FVulkanView* ColorView = nullptr;
+				if (bHasDynamicRendering)
+				{
+					ColorView = GetDynamicRenderingInfo()->ColorAttachmentViews[ColorIndex];
+				}
+				else
+				{
+					check((ColorIndex >= 0) && (ColorIndex < (int32)Context.GetCurrentFramebuffer()->GetNumColorAttachments()));
+					ColorView = Context.GetCurrentFramebuffer()->AttachmentTextureViews[ColorIndex];
+				}
+
+				checkf(ColorView, TEXT("Missing view pointer for color attachment %d."), ColorIndex);
+				CurrentState->SetInputAttachment(ShaderStage::Pixel, AttachmentData.BindingIndex, ColorView->GetTextureView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 			}
 			break;
 			case FVulkanShaderHeader::EAttachmentType::Depth:
-				CurrentState->SetInputAttachment(ShaderStage::Pixel, AttachmentData.BindingIndex, Framebuffer->GetPartialDepthTextureView(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-				break;
+			{
+				const FVulkanView::FTextureView* PartialDepthView = nullptr;
+				if (bHasDynamicRendering)
+				{
+					FVulkanDynamicRenderingInfo* DynamicRenderingInfo = GetDynamicRenderingInfo();
+					checkf(DynamicRenderingInfo->PartialDepthAttachmentView, TEXT("Missing PartialDepthAttachmentView for input attachments!"))
+					PartialDepthView = &DynamicRenderingInfo->PartialDepthAttachmentView->GetTextureView();
+				}
+				else
+				{
+					PartialDepthView = &Context.GetCurrentFramebuffer()->GetPartialDepthTextureView();
+				}
+
+				CurrentState->SetInputAttachment(ShaderStage::Pixel, AttachmentData.BindingIndex, *PartialDepthView, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+			}
+			break;
 			default:
-				check(0);
+				checkf(0, TEXT("Unknown attachment type %d."), (int32)AttachmentData.Type);
 			}
 		}
 	}
 }
 
-void FVulkanPendingGfxState::SetSRVForUBResource(uint8 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV)
-{
-	check(SRV);
-	CurrentState->SetSRV(false, DescriptorSet, BindingIndex, SRV);
-}
-
-void FVulkanPendingGfxState::SetUAVForUBResource(uint8 DescriptorSet, uint32 BindingIndex, FVulkanUnorderedAccessView* UAV)
-{
-	check(UAV);
-	CurrentState->SetUAV(false, DescriptorSet, BindingIndex, UAV);
-}
 
 int32 GDSetCacheTargetSetsPerPool = 4096;
 FAutoConsoleVariableRef CVarDSetCacheTargetSetsPerPool(
@@ -970,7 +1044,7 @@ void FVulkanDescriptorSetCache::AddCachedPool()
 		}
 
 		// Don't write 'error' as it confuses reporting; it's a perf warning more than an actual error
-		UE_LOG(LogVulkanRHI, Display, TEXT("FVulkanDescriptorSetCache::AddCachedPool() MaxDescriptorSets Delta/Err: %f. Tolerance: [%f..%f]."),	Error, MinErrorTolerance, MaxErrorTolerance);
+		UE_LOGF(LogVulkanRHI, Display, "FVulkanDescriptorSetCache::AddCachedPool() MaxDescriptorSets Delta/Err: %f. Tolerance: [%f..%f].",	Error, MinErrorTolerance, MaxErrorTolerance);
 		FreePool.Reset();
 	}
 	
@@ -1012,7 +1086,7 @@ void FVulkanDescriptorSetCache::GC()
 		const uint32 RemoveIndex = (CachedPools.Num() - 1);
 		if (FreePool)
 		{
-			UE_LOG(LogVulkanRHI, Warning, TEXT("FVulkanDescriptorSetCache::GC() Free Pool is not empty! Too small r.Vulkan.DSetCacheTargetSetsPerPool?"));
+			UE_LOGF(LogVulkanRHI, Warning, "FVulkanDescriptorSetCache::GC() Free Pool is not empty! Too small r.Vulkan.DSetCacheTargetSetsPerPool?");
 		}
 		FreePool = MoveTemp(CachedPools[RemoveIndex]);
 		CachedPools.RemoveAt(RemoveIndex, EAllowShrinking::No);
@@ -1113,8 +1187,7 @@ void FVulkanDescriptorSetCache::FCachedPool::Reset()
 
 bool FVulkanDescriptorSetCache::FCachedPool::CanGC() const
 {
-	constexpr uint32 FramesBeforeGC = VulkanRHI::NUM_FRAMES_TO_WAIT_BEFORE_RELEASING_TO_OS;
-	return ((GFrameNumberRenderThread - RecentFrame) > FramesBeforeGC);
+	return ((int32)(GFrameNumberRenderThread - RecentFrame) > GVulkanNumFramesToWaitForResourceDelete);
 }
 
 float FVulkanDescriptorSetCache::FCachedPool::CalcAllocRatio() const
@@ -1122,7 +1195,7 @@ float FVulkanDescriptorSetCache::FCachedPool::CalcAllocRatio() const
 	float AllocRatio = (static_cast<float>(SetCache.Num()) / static_cast<float>(Pool.GetMaxDescriptorSets()));
 	if (AllocRatio < MinAllocRatio)
 	{
-		UE_LOG(LogVulkanRHI, Warning, TEXT("FVulkanDescriptorSetCache::FCachedPool::CalcAllocRatio() Pool Allocation Ratio is too low: %f. Using: %f."), AllocRatio, MinAllocRatio);
+		UE_LOGF(LogVulkanRHI, Warning, "FVulkanDescriptorSetCache::FCachedPool::CalcAllocRatio() Pool Allocation Ratio is too low: %f. Using: %f.", AllocRatio, MinAllocRatio);
 		AllocRatio = MinAllocRatio;
 	}
 	return AllocRatio;

@@ -13,12 +13,21 @@ void UPolygroupLayersProperties::InitializeGroupLayers(const FDynamicMesh3* Mesh
 {
 	GroupLayersList.Reset();
 	GroupLayersList.Add(TEXT("Default"));		// always have standard group
-	if (Mesh->Attributes())
+	
+	if (const FDynamicMeshAttributeSet* Attributes = Mesh->Attributes())
 	{
-		for (int32 k = 0; k < Mesh->Attributes()->NumPolygroupLayers(); k++)
+		for (int32 k = 0; k < Attributes->NumPolygroupLayers(); k++)
 		{
-			FName Name = Mesh->Attributes()->GetPolygroupLayer(k)->GetName();
+			FName Name = Attributes->GetPolygroupLayer(k)->GetName();
 			GroupLayersList.Add(Name.ToString());
+		}
+		
+		if (bSupportLabels)
+		{
+			for (const auto& [AttrName, TriangleLabelAttr]: Attributes->GetTriangleLabelAttributes())
+			{
+				GroupLayersList.Add(AttrName.ToString());
+			}
 		}
 	}
 

@@ -38,7 +38,6 @@ public class LiveLinkHubLauncher : ModuleRules
 				"ProfileVisualizer",
 				"Projects",
 				"PreLoadScreen",
-				"PIEPreviewDeviceProfileSelector",
 				"RenderCore",
 				"RHI",
 				"Slate",
@@ -98,6 +97,7 @@ public class LiveLinkHubLauncher : ModuleRules
 		}
 
 		ShortName = "LLHub";
+		bRequiresPlatformSDK = true;
 
 		AddRuntimeDependencies();
 	}

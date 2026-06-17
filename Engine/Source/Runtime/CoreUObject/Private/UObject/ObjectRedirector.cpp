@@ -12,6 +12,7 @@
 #include "Templates/Casts.h"
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/PropertyPortFlags.h"
+#include "UObject/RegisterCompiledInObjects.h"
 #include "UObject/UnrealType.h"
 
 /*-----------------------------------------------------------------------------
@@ -57,13 +58,6 @@ void UObjectRedirector::Serialize( FStructuredArchive::FRecord Record )
 bool UObjectRedirector::NeedsLoadForEditorGame() const
 {
 	return true;
-}
-
-void UObjectRedirector::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 }
 
 void UObjectRedirector::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const

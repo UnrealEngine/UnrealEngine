@@ -14,6 +14,7 @@
 #include "NiagaraSystemInstanceController.h"
 #include "NiagaraGpuComputeDebugInterface.h"
 #include "NiagaraDataInterfaceGrid3DCollectionUtils.h"
+#include "NiagaraScriptRuntimeData.h"
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/TextureRenderTargetVolume.h"
@@ -133,6 +134,11 @@ const FName UNiagaraDataInterfaceGrid3DCollection::GetPreviousFloatValueFunction
 const FName UNiagaraDataInterfaceGrid3DCollection::SamplePreviousGridFloatFunctionName("SamplePreviousGridFloatValue");
 const FName UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridFloatFunctionName("CubicSamplePreviousGridFloatValue");
 
+const FName UNiagaraDataInterfaceGrid3DCollection::GetOutputGridFloatValueFunctionName("GetOutputGridFloatValue");
+const FName UNiagaraDataInterfaceGrid3DCollection::GetOutputGridVector2ValueFunctionName("GetOutputGridVector2Value");
+const FName UNiagaraDataInterfaceGrid3DCollection::GetOutputGridVectorValueFunctionName("GetOutputGridVectorValue");
+const FName UNiagaraDataInterfaceGrid3DCollection::GetOutputGridVector4ValueFunctionName("GetOutputGridVector4Value");
+
 const FName UNiagaraDataInterfaceGrid3DCollection::GetVector4AttributeIndexFunctionName("GetVector4AttributeIndex");
 const FName UNiagaraDataInterfaceGrid3DCollection::GetVectorAttributeIndexFunctionName("GetVectorAttributeIndex");
 const FName UNiagaraDataInterfaceGrid3DCollection::GetVector2DAttributeIndexFunctionName("GetVector2DAttributeIndex");
@@ -156,6 +162,7 @@ struct FNiagaraGridCollection3DDIFunctionVersion
 	enum Type
 	{
 		InitialVersion = 0,
+		AddGetOutputGridValue,
 
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
@@ -173,7 +180,8 @@ bool UNiagaraDataInterfaceGrid3DCollection::CanCreateVarFromFuncName(const FName
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetVector4ValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetPreviousVector4ValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SamplePreviousGridVector4AtIndexFunctionName ||
-		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridVector4AtIndexFunctionName)
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridVector4AtIndexFunctionName ||
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetOutputGridVector4ValueFunctionName)
 
 		return true;
 	else if (
@@ -185,7 +193,8 @@ bool UNiagaraDataInterfaceGrid3DCollection::CanCreateVarFromFuncName(const FName
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetVector3ValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetPreviousVector3ValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SamplePreviousGridVector3AtIndexFunctionName ||
-		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridVector3AtIndexFunctionName)
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridVector3AtIndexFunctionName ||
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetOutputGridVectorValueFunctionName)
 		return true;
 	else if (
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetVector2ValueFunctionName ||
@@ -196,7 +205,8 @@ bool UNiagaraDataInterfaceGrid3DCollection::CanCreateVarFromFuncName(const FName
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetVector2ValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetPreviousVector2ValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SamplePreviousGridVector2AtIndexFunctionName ||
-		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridVector2AtIndexFunctionName)
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridVector2AtIndexFunctionName ||
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetOutputGridVector2ValueFunctionName)
 		return true;
 	else if (
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetFloatValueFunctionName ||
@@ -206,7 +216,8 @@ bool UNiagaraDataInterfaceGrid3DCollection::CanCreateVarFromFuncName(const FName
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetFloatValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetPreviousFloatValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SamplePreviousGridFloatAtIndexFunctionName ||
-		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridFloatAtIndexFunctionName)
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridFloatAtIndexFunctionName ||
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetOutputGridFloatValueFunctionName)
 		return true;
 	return false;
 }
@@ -221,7 +232,8 @@ FNiagaraTypeDefinition UNiagaraDataInterfaceGrid3DCollection::GetValueTypeFromFu
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetVector4ValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetPreviousVector4ValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SamplePreviousGridVector4AtIndexFunctionName ||
-		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridVector4AtIndexFunctionName)
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridVector4AtIndexFunctionName ||
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetOutputGridVector4ValueFunctionName)
 		return FNiagaraTypeDefinition::GetVec4Def();
 	else if (
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetVector3ValueFunctionName ||
@@ -232,7 +244,8 @@ FNiagaraTypeDefinition UNiagaraDataInterfaceGrid3DCollection::GetValueTypeFromFu
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetVector3ValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetPreviousVector3ValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SamplePreviousGridVector3AtIndexFunctionName ||
-		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridVector3AtIndexFunctionName)
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridVector3AtIndexFunctionName ||
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetOutputGridVectorValueFunctionName)
 		return FNiagaraTypeDefinition::GetVec3Def();
 	else if (
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetVector2ValueFunctionName ||
@@ -243,7 +256,8 @@ FNiagaraTypeDefinition UNiagaraDataInterfaceGrid3DCollection::GetValueTypeFromFu
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetVector2ValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetPreviousVector2ValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SamplePreviousGridVector2AtIndexFunctionName ||
-		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridVector2AtIndexFunctionName)
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridVector2AtIndexFunctionName ||
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetOutputGridVector2ValueFunctionName)
 		return FNiagaraTypeDefinition::GetVec2Def();
 	else if (
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetFloatValueFunctionName ||
@@ -253,7 +267,8 @@ FNiagaraTypeDefinition UNiagaraDataInterfaceGrid3DCollection::GetValueTypeFromFu
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetFloatValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetPreviousFloatValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SamplePreviousGridFloatAtIndexFunctionName ||
-		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridFloatAtIndexFunctionName)
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridFloatAtIndexFunctionName ||
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetOutputGridFloatValueFunctionName)
 		return FNiagaraTypeDefinition::GetFloatDef();
 
 	return FNiagaraTypeDefinition();
@@ -269,8 +284,9 @@ int32 UNiagaraDataInterfaceGrid3DCollection::GetComponentCountFromFuncName(const
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetVector4ValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetPreviousVector4ValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SamplePreviousGridVector4AtIndexFunctionName ||
-		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridVector4AtIndexFunctionName || 
-		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetVector4AttributeIndexFunctionName)
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridVector4AtIndexFunctionName ||
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetVector4AttributeIndexFunctionName ||
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetOutputGridVector4ValueFunctionName)
 		return 4;
 	else if (
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetVector3ValueFunctionName ||
@@ -282,7 +298,8 @@ int32 UNiagaraDataInterfaceGrid3DCollection::GetComponentCountFromFuncName(const
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetPreviousVector3ValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SamplePreviousGridVector3AtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridVector3AtIndexFunctionName ||
-		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetVectorAttributeIndexFunctionName)
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetVectorAttributeIndexFunctionName ||
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetOutputGridVectorValueFunctionName)
 		return 3;
 	else if (
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetVector2ValueFunctionName ||
@@ -294,7 +311,8 @@ int32 UNiagaraDataInterfaceGrid3DCollection::GetComponentCountFromFuncName(const
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetPreviousVector2ValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SamplePreviousGridVector2AtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridVector2AtIndexFunctionName ||
-		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetVector2DAttributeIndexFunctionName)
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetVector2DAttributeIndexFunctionName ||
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetOutputGridVector2ValueFunctionName)
 		return 2;
 	else if (
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SetFloatValueFunctionName ||
@@ -305,7 +323,8 @@ int32 UNiagaraDataInterfaceGrid3DCollection::GetComponentCountFromFuncName(const
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetPreviousFloatValueAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::SamplePreviousGridFloatAtIndexFunctionName ||
 		FuncName == UNiagaraDataInterfaceGrid3DCollection::CubicSamplePreviousGridFloatAtIndexFunctionName ||
-		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetFloatAttributeIndexFunctionName)
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetFloatAttributeIndexFunctionName ||
+		FuncName == UNiagaraDataInterfaceGrid3DCollection::GetOutputGridFloatValueFunctionName)
 		return 1;
 
 	return INDEX_NONE;
@@ -383,8 +402,9 @@ void UNiagaraDataInterfaceGrid3DCollection::GetFeedback(UNiagaraSystem* Asset, U
 	{
 		OutWarnings.Emplace(LOCTEXT("Grid3DZeroAttrs", "Zero attributes defined on grid"),
 			LOCTEXT("Grid3DZeroAttrsFmt", "Zero attributes defined on grid"),
-			FNiagaraDataInterfaceFix());		
+			FNiagaraDataInterfaceFix());
 	}
+
 }
 #endif
 #if WITH_EDITORONLY_DATA
@@ -915,6 +935,88 @@ void UNiagaraDataInterfaceGrid3DCollection::GetFunctionsInternal(TArray<FNiagara
 		Sig.Description = NSLOCTEXT("Niagara", "NiagaraDataInterfaceGridColl3D_CubicSampleFloat", "Cubic Sample a float value on the Grid by Attribute name.");
 		OutFunctions.Add(Sig);
 
+	}
+
+	// GetOutputGrid* functions - read from OutputGrid UAV (destination buffer) for in-place iterative solvers (e.g. RBGS-SOR).
+	// NOTE: bWriteFunction is set to true even though these functions only READ from the OutputGrid. This is intentional:
+	// bWriteFunction adds the DI to OutputDestinations, which makes IsOutputStage()=true so PreStage/PostStage fire.
+	// Crucially, bReadFunction is NOT set, so the DI is NOT added to InputDataInterfaces, meaning IsInputStage()=false.
+	// This causes BeginSimulate to receive RequiresBuffering=false, which sets DestinationData=CurrentData (single buffer).
+	// If we used bReadFunction instead, it would force double-buffering, defeating the purpose of these functions.
+	{
+		FNiagaraFunctionSignature Sig;
+		Sig.Name = GetOutputGridFloatValueFunctionName;
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Grid")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexX")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexY")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexZ")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Value")));
+		Sig.FunctionSpecifiers.Add(FName(UNiagaraDataInterfaceRWBase::NAME_Attribute));
+		Sig.bMemberFunction = true;
+		Sig.bRequiresContext = false;
+		Sig.ModuleUsageBitmask = ENiagaraScriptUsageMask::Particle;
+		Sig.bSupportsCPU = false;
+		Sig.bSupportsGPU = true;
+		Sig.bWriteFunction = true;
+		Sig.Description = NSLOCTEXT("Niagara", "NiagaraDataInterfaceGridColl3D_GetOutputGridFloat", "Gets a float value from the current OutputGrid (destination buffer) by Attribute name. Use for in-place iterative solvers like Red-Black Gauss-Seidel.");
+		OutFunctions.Add(Sig);
+	}
+
+	{
+		FNiagaraFunctionSignature Sig;
+		Sig.Name = GetOutputGridVector2ValueFunctionName;
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Grid")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexX")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexY")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexZ")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetVec2Def(), TEXT("Value")));
+		Sig.FunctionSpecifiers.Add(FName(UNiagaraDataInterfaceRWBase::NAME_Attribute));
+		Sig.bMemberFunction = true;
+		Sig.bRequiresContext = false;
+		Sig.ModuleUsageBitmask = ENiagaraScriptUsageMask::Particle;
+		Sig.bSupportsCPU = false;
+		Sig.bSupportsGPU = true;
+		Sig.bWriteFunction = true;
+		Sig.Description = NSLOCTEXT("Niagara", "NiagaraDataInterfaceGridColl3D_GetOutputGridVector2", "Gets a Vector2 value from the current OutputGrid (destination buffer) by Attribute name. Use for in-place iterative solvers like Red-Black Gauss-Seidel.");
+		OutFunctions.Add(Sig);
+	}
+
+	{
+		FNiagaraFunctionSignature Sig;
+		Sig.Name = GetOutputGridVectorValueFunctionName;
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Grid")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexX")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexY")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexZ")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Value")));
+		Sig.FunctionSpecifiers.Add(FName(UNiagaraDataInterfaceRWBase::NAME_Attribute));
+		Sig.bMemberFunction = true;
+		Sig.bRequiresContext = false;
+		Sig.ModuleUsageBitmask = ENiagaraScriptUsageMask::Particle;
+		Sig.bSupportsCPU = false;
+		Sig.bSupportsGPU = true;
+		Sig.bWriteFunction = true;
+		Sig.Description = NSLOCTEXT("Niagara", "NiagaraDataInterfaceGridColl3D_GetOutputGridVector", "Gets a Vector3 value from the current OutputGrid (destination buffer) by Attribute name. Use for in-place iterative solvers like Red-Black Gauss-Seidel.");
+		OutFunctions.Add(Sig);
+	}
+
+	{
+		FNiagaraFunctionSignature Sig;
+		Sig.Name = GetOutputGridVector4ValueFunctionName;
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Grid")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexX")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexY")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexZ")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetVec4Def(), TEXT("Value")));
+		Sig.FunctionSpecifiers.Add(FName(UNiagaraDataInterfaceRWBase::NAME_Attribute));
+		Sig.bMemberFunction = true;
+		Sig.bRequiresContext = false;
+		Sig.ModuleUsageBitmask = ENiagaraScriptUsageMask::Particle;
+		Sig.bSupportsCPU = false;
+		Sig.bSupportsGPU = true;
+		Sig.bWriteFunction = true;
+		Sig.Description = NSLOCTEXT("Niagara", "NiagaraDataInterfaceGridColl3D_GetOutputGridVector4", "Gets a Vector4 value from the current OutputGrid (destination buffer) by Attribute name. Use for in-place iterative solvers like Red-Black Gauss-Seidel.");
+		OutFunctions.Add(Sig);
 	}
 
 	{
@@ -1762,6 +1864,51 @@ void UNiagaraDataInterfaceGrid3DCollection::WriteGetHLSL(const FNiagaraDataInter
 	OutHLSL += FString::Format(*FormatBounds, ArgsBounds);
 }
 
+void UNiagaraDataInterfaceGrid3DCollection::WriteGetOutputGridHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, int32 InNumChannels, FString& OutHLSL)
+{
+	// Like WriteGetHLSL but reads from OutputGrid UAV instead of Grid SRV
+	FString FormatBounds = TEXT(R"(
+			void {FunctionName}(int In_IndexX, int In_IndexY, int In_IndexZ, out float{NumChannelsVariableSuffix} Out_Val)
+			{
+				int In_AttributeIndex = {AttributeIndicesName}[{AttributeIndexGroup}]{AttributeIndexComponent};
+
+			    for (int i = 0; i < {NumChannels}; i++)
+				{
+					int CurAttributeIndex = In_AttributeIndex + i;
+					int3 TileOffset = {PerAttributeDataName}[CurAttributeIndex].xyz;
+					float Val = {OutputGrid}[int3(In_IndexX + TileOffset.x, In_IndexY + TileOffset.y, In_IndexZ + TileOffset.z)];
+					)");
+	if (InNumChannels == 1)
+	{
+		FormatBounds += TEXT("					Out_Val = Val;\n");
+	}
+	else
+	{
+		FormatBounds += TEXT("					Out_Val[i] = Val;\n");
+	}
+	FormatBounds += TEXT(R"(
+				}
+			}
+		)");
+	TMap<FString, FStringFormatArg> ArgsBounds = {
+		{TEXT("ParameterName"),				ParamInfo.DataInterfaceHLSLSymbol},
+		{TEXT("FunctionName"),				FunctionInfo.InstanceName},
+		{TEXT("OutputGrid"),				ParamInfo.DataInterfaceHLSLSymbol + OutputGridName},
+		{TEXT("Grid"),						ParamInfo.DataInterfaceHLSLSymbol + GridName},
+		{TEXT("NumCellsName"),				ParamInfo.DataInterfaceHLSLSymbol + UNiagaraDataInterfaceRWBase::NumCellsName},
+		{TEXT("UnitToUVName"),				ParamInfo.DataInterfaceHLSLSymbol + UNiagaraDataInterfaceRWBase::UnitToUVName},
+		{TEXT("PerAttributeDataName"),		ParamInfo.DataInterfaceHLSLSymbol + TEXT("_") + PerAttributeDataName},
+		{TEXT("AttributeIndicesName"),		ParamInfo.DataInterfaceHLSLSymbol + TEXT("_") + AttributeIndicesBaseName},
+		{TEXT("AttributeIndexGroup"),		FunctionInstanceIndex / 4},
+		{TEXT("AttributeIndexComponent"),	VectorComponentNames[FunctionInstanceIndex % 4]},
+		{TEXT("NumChannels"),				FString::FromInt(InNumChannels)},
+		{TEXT("NumChannelsVariableSuffix"),	InNumChannels > 1 ? FString::FromInt(InNumChannels) : TEXT("")},
+		{TEXT("NumTiles"),					ParamInfo.DataInterfaceHLSLSymbol + NumTilesName},
+		{TEXT("NumAttributesName"),			ParamInfo.DataInterfaceHLSLSymbol + UNiagaraDataInterfaceRWBase::NumAttributesName},
+	};
+	OutHLSL += FString::Format(*FormatBounds, ArgsBounds);
+}
+
 void UNiagaraDataInterfaceGrid3DCollection::WriteSampleHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, int32 InNumChannels, FString SampleFunction, FString& OutHLSL)
 {
 	SampleFunction.ReplaceInline(TEXT("{Grid}"), *(ParamInfo.DataInterfaceHLSLSymbol + GridName));
@@ -2370,6 +2517,54 @@ bool UNiagaraDataInterfaceGrid3DCollection::GetFunctionHLSL(const FNiagaraDataIn
 
 		return true;
 	}
+	else if (FunctionInfo.DefinitionName == GetOutputGridVector4ValueFunctionName)
+	{
+		if (AttributeWriter.UseRGBAGrid())
+		{
+			AttributeWriter.WriteGetOutputGridHLSL(EGridAttributeRetrievalMode::RGBAGrid, FunctionInfo, OutHLSL);
+		}
+		else
+		{
+			WriteGetOutputGridHLSL(ParamInfo, FunctionInfo, FunctionInstanceIndex, 4, OutHLSL);
+		}
+		return true;
+	}
+	else if (FunctionInfo.DefinitionName == GetOutputGridVectorValueFunctionName)
+	{
+		if (AttributeWriter.UseRGBAGrid())
+		{
+			AttributeWriter.WriteGetOutputGridHLSL(EGridAttributeRetrievalMode::RGBAGrid, FunctionInfo, OutHLSL);
+		}
+		else
+		{
+			WriteGetOutputGridHLSL(ParamInfo, FunctionInfo, FunctionInstanceIndex, 3, OutHLSL);
+		}
+		return true;
+	}
+	else if (FunctionInfo.DefinitionName == GetOutputGridVector2ValueFunctionName)
+	{
+		if (AttributeWriter.UseRGBAGrid())
+		{
+			AttributeWriter.WriteGetOutputGridHLSL(EGridAttributeRetrievalMode::RGBAGrid, FunctionInfo, OutHLSL);
+		}
+		else
+		{
+			WriteGetOutputGridHLSL(ParamInfo, FunctionInfo, FunctionInstanceIndex, 2, OutHLSL);
+		}
+		return true;
+	}
+	else if (FunctionInfo.DefinitionName == GetOutputGridFloatValueFunctionName)
+	{
+		if (AttributeWriter.UseRGBAGrid())
+		{
+			AttributeWriter.WriteGetOutputGridHLSL(EGridAttributeRetrievalMode::RGBAGrid, FunctionInfo, OutHLSL);
+		}
+		else
+		{
+			WriteGetOutputGridHLSL(ParamInfo, FunctionInfo, FunctionInstanceIndex, 1, OutHLSL);
+		}
+		return true;
+	}
 	else if (FunctionInfo.DefinitionName == SamplePreviousGridFloatFunctionName)
 	{
 		if (AttributeWriter.UseRGBAGrid())
@@ -2497,7 +2692,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::GetFunctionHLSL(const FNiagaraDataIn
 		if (AttributeWriter.UseRGBAGrid())
 		{
 			//#todo(dmp): maybe fix this at some point or deprecate?
-			UE_LOG(LogNiagara, Error, TEXT("RGBA grids are not supported for this function"));
+			UE_LOGF(LogNiagara, Error, "RGBA grids are not supported for this function");
 			return false;
 		}
 		else
@@ -2525,7 +2720,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::GetFunctionHLSL(const FNiagaraDataIn
 		if (AttributeWriter.UseRGBAGrid())
 		{
 			//#todo(dmp): maybe fix this at some point or deprecate?
-			UE_LOG(LogNiagara, Error, TEXT("RGBA grids are not supported for this function"));
+			UE_LOGF(LogNiagara, Error, "RGBA grids are not supported for this function");
 			return false;
 		}
 		else
@@ -2546,7 +2741,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::GetFunctionHLSL(const FNiagaraDataIn
 		if (AttributeWriter.UseRGBAGrid())
 		{
 			//#todo(dmp): maybe fix this at some point or deprecate?
-			UE_LOG(LogNiagara, Error, TEXT("RGBA grids are not supported for this function"));
+			UE_LOGF(LogNiagara, Error, "RGBA grids are not supported for this function");
 			return false;
 		}
 		else
@@ -3146,7 +3341,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::InitPerInstanceData(void* PerInstanc
 	// give an error if there are any unnamed attributes
 	if (NumAttributes > 0 && NumNamedAttribChannelsFound > 0)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("%s: Unnamed attributes should not be used with named.  This is a deprecated workflow"), *Proxy->SourceDIName.ToString());
+		UE_LOGF(LogNiagara, Warning, "%ls: Unnamed attributes should not be used with named.  This is a deprecated workflow", *Proxy->GetSourceDIName().ToString());
 	}
 
 	if (SetResolutionMethod == ESetResolutionMethod::Independent)
@@ -3219,7 +3414,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::InitPerInstanceData(void* PerInstanc
 		InstanceData->NumCells.Y <= 0 ||
 		InstanceData->NumCells.Z <= 0)
 	{
-		UE_LOG(LogNiagara, Error, TEXT("Zero grid resolution defined on %s"), *Proxy->SourceDIName.ToString());
+		UE_LOGF(LogNiagara, Error, "Zero grid resolution defined on %ls", *Proxy->GetSourceDIName().ToString());
 		return false;
 	}
 
@@ -3232,9 +3427,9 @@ bool UNiagaraDataInterfaceGrid3DCollection::InitPerInstanceData(void* PerInstanc
 
 	if (NumAttribChannelsFound == 0)
 	{
-		if (!Proxy->SourceDIName.IsNone())
+		if (!Proxy->GetSourceDIName().IsNone())
 		{
-			UE_LOG(LogNiagara, Log, TEXT("Zero attributes defined on %s"), *Proxy->SourceDIName.ToString());
+			UE_LOGF(LogNiagara, Log, "Zero attributes defined on %ls", *Proxy->GetSourceDIName().ToString());
 		}
 
 		// Push Updates to Proxy.
@@ -3265,7 +3460,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::InitPerInstanceData(void* PerInstanc
 
 		if (NumAttribChannelsFound - NumNamedAttribChannelsFound > 0)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("%s: Unnamed attributes do not work with rgba textures"), *Proxy->SourceDIName.ToString());
+			UE_LOGF(LogNiagara, Error, "%ls: Unnamed attributes do not work with rgba textures", *Proxy->GetSourceDIName().ToString());
 			return false;
 		}
 
@@ -3273,7 +3468,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::InitPerInstanceData(void* PerInstanc
 		InstanceData->NumTiles.Y = 1;
 		InstanceData->NumTiles.Z = 1;
 		
-		InstanceData->PixelFormat = FNiagaraUtilities::BufferFormatToPixelFormat(BufferFormat, GNDIGrid3DFomatCaps, NumAttribChannelsFound);
+		InstanceData->PixelFormat = FNiagaraUtilities::BufferFormatToPixelFormat(BufferFormat, GNDIGrid3DFomatCaps, NumAttribChannelsFound, this);
 
 		InstanceData->UseRGBATexture = true;
 	}
@@ -3290,13 +3485,13 @@ bool UNiagaraDataInterfaceGrid3DCollection::InitPerInstanceData(void* PerInstanc
 
 		if (InstanceData->NumCells.X > MaxDim || InstanceData->NumCells.Y > MaxDim || InstanceData->NumCells.Z > MaxDim)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("Resolution is too high on %s... max is 2048, defined as %d, %d %d"), *Proxy->SourceDIName.ToString(), InstanceData->NumCells.X, InstanceData->NumCells.Y, InstanceData->NumCells.Z);
+			UE_LOGF(LogNiagara, Error, "Resolution is too high on %ls... max is 2048, defined as %d, %d %d", *Proxy->GetSourceDIName().ToString(), InstanceData->NumCells.X, InstanceData->NumCells.Y, InstanceData->NumCells.Z);
 			return false;
 		}
 
 		if (NumAttribChannelsFound > MaxAttributes && MaxAttributes > 0)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("Invalid number of attributes defined on %s... max is %d, num defined is %d"), *Proxy->SourceDIName.ToString(), MaxAttributes, NumAttribChannelsFound);
+			UE_LOGF(LogNiagara, Error, "Invalid number of attributes defined on %ls... max is %d, num defined is %d", *Proxy->GetSourceDIName().ToString(), MaxAttributes, NumAttribChannelsFound);
 			return false;
 		}
 
@@ -3314,12 +3509,12 @@ bool UNiagaraDataInterfaceGrid3DCollection::InitPerInstanceData(void* PerInstanc
 		check(InstanceData->NumTiles.Z > 0);
 
 		InstanceData->UseRGBATexture = false;
-		InstanceData->PixelFormat = FNiagaraUtilities::BufferFormatToPixelFormat(BufferFormat, GNDIGrid3DFomatCaps);
+		InstanceData->PixelFormat = FNiagaraUtilities::BufferFormatToPixelFormat(BufferFormat, GNDIGrid3DFomatCaps, 1, this);
 	}
 
 	InstanceData->TargetTexture = nullptr;
 	InstanceData->RTUserParamBinding.Init(SystemInstance->GetInstanceParameters(), RenderTargetUserParameter.Parameter);
-	InstanceData->UpdateTargetTexture(BufferFormat);
+	InstanceData->UpdateTargetTexture(BufferFormat, this);
 
 #if WITH_EDITOR
 	InstanceData->bPreviewGrid = bPreviewGrid;
@@ -3351,7 +3546,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::InitPerInstanceData(void* PerInstanc
 
 		if (InstanceData->PreviewAttribute == FIntVector4(INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE))
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Failed to map PreviewAttribute %s to a grid index"), *PreviewAttribute.ToString());
+			UE_LOGF(LogNiagara, Warning, "Failed to map PreviewAttribute %ls to a grid index", *PreviewAttribute.ToString());
 		}
 	}
 #endif
@@ -3366,7 +3561,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::InitPerInstanceData(void* PerInstanc
 			check(!RT_Proxy->SystemInstancesToProxyData_RT.Contains(InstanceID));
 			FGrid3DCollectionRWInstanceData_RenderThread* TargetData = &RT_Proxy->SystemInstancesToProxyData_RT.Add(InstanceID);
 
-			TargetData->SourceDIName = RT_Proxy->SourceDIName;
+			TargetData->SourceDIName = RT_Proxy->GetSourceDIName();
 
 			TargetData->ClearBeforeNonIterationStage = RT_InstanceData.ClearBeforeNonIterationStage;
 
@@ -3432,7 +3627,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::PerInstanceTick(void* PerInstanceDat
 	{
 		BufferFormat = ENiagaraGpuBufferFormat(GNiagaraGrid3DOverrideFormat);
 	}
-	bool NeedsReset = InstanceData->UpdateTargetTexture(BufferFormat);
+	bool NeedsReset = InstanceData->UpdateTargetTexture(BufferFormat, this);
 
 	FNiagaraDataInterfaceProxyGrid3DCollectionProxy* RT_Proxy = GetProxyAs<FNiagaraDataInterfaceProxyGrid3DCollectionProxy>();
 	ENQUEUE_RENDER_COMMAND(FUpdateData)(
@@ -3777,19 +3972,19 @@ bool UNiagaraDataInterfaceGrid3DCollection::PerInstanceTickPostSimulate(void* Pe
 
 			if (InstanceData->NumCells.X > MaxDim || InstanceData->NumCells.Y > MaxDim || InstanceData->NumCells.Z > MaxDim)
 			{
-				UE_LOG(LogNiagara, Error, TEXT("Resolution is too high on %s... max is 2048, defined as %d, %d %d"), *Proxy->SourceDIName.ToString(), InstanceData->NumCells.X, InstanceData->NumCells.Y, InstanceData->NumCells.Z);
+				UE_LOGF(LogNiagara, Error, "Resolution is too high on %ls... max is 2048, defined as %d, %d %d", *Proxy->GetSourceDIName().ToString(), InstanceData->NumCells.X, InstanceData->NumCells.Y, InstanceData->NumCells.Z);
 				return false;
 			}
 
 			if ((InstanceData->TotalNumAttributes > MaxAttributes && MaxAttributes > 0))
 			{
-				UE_LOG(LogNiagara, Error, TEXT("Invalid number of attributes defined on %s... max is %d, num defined is %d"), *Proxy->SourceDIName.ToString(), MaxAttributes, InstanceData->TotalNumAttributes);
+				UE_LOGF(LogNiagara, Error, "Invalid number of attributes defined on %ls... max is %d, num defined is %d", *Proxy->GetSourceDIName().ToString(), MaxAttributes, InstanceData->TotalNumAttributes);
 				return false;
 			}
 
 			if (InstanceData->TotalNumAttributes <= 0)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Invalid number of attributes defined on %s... max is %d, num defined is %d"), *Proxy->SourceDIName.ToString(), MaxAttributes, InstanceData->TotalNumAttributes);
+				UE_LOGF(LogNiagara, Warning, "Invalid number of attributes defined on %ls... max is %d, num defined is %d", *Proxy->GetSourceDIName().ToString(), MaxAttributes, InstanceData->TotalNumAttributes);
 				return false;
 			}
 
@@ -3885,7 +4080,7 @@ int32 FGrid3DCollectionRWInstanceData_GameThread::FindAttributeIndexByName(const
 	return INDEX_NONE;
 }
 
-bool FGrid3DCollectionRWInstanceData_GameThread::UpdateTargetTexture(ENiagaraGpuBufferFormat BufferFormat)
+bool FGrid3DCollectionRWInstanceData_GameThread::UpdateTargetTexture(ENiagaraGpuBufferFormat BufferFormat, UObject* Owner)
 {
 	// Pull value from user parameter
 	if (UObject* UserParamObject = RTUserParamBinding.GetValue())
@@ -3894,7 +4089,7 @@ bool FGrid3DCollectionRWInstanceData_GameThread::UpdateTargetTexture(ENiagaraGpu
 
 		if (TargetTexture == nullptr)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("RenderTarget UserParam is a '%s' but is expected to be a UTextureRenderTargetVolume"), *GetNameSafe(UserParamObject->GetClass()));
+			UE_LOGF(LogNiagara, Error, "RenderTarget UserParam is a '%ls' but is expected to be a UTextureRenderTargetVolume", *GetNameSafe(UserParamObject->GetClass()));
 		}
 	}
 
@@ -3902,7 +4097,7 @@ bool FGrid3DCollectionRWInstanceData_GameThread::UpdateTargetTexture(ENiagaraGpu
 	if (TargetTexture != nullptr)
 	{
 		const FIntVector RTSize(NumCells.X * NumTiles.X, NumCells.Y * NumTiles.Y, NumCells.Z * NumTiles.Z);
-		const TOptional<EPixelFormat> RenderTargetFormat = FNiagaraUtilities::BufferFormatToPixelFormat(BufferFormat, GNDIGrid3DFomatCaps);
+		const TOptional<EPixelFormat> RenderTargetFormat = FNiagaraUtilities::BufferFormatToPixelFormat(BufferFormat, GNDIGrid3DFomatCaps, 1, Owner);
 		if (RenderTargetFormat.IsSet())
 		{
 			if (TargetTexture->SizeX != RTSize.X || TargetTexture->SizeY != RTSize.Y || TargetTexture->SizeZ != RTSize.Z || TargetTexture->OverrideFormat != RenderTargetFormat.GetValue())
@@ -3940,19 +4135,6 @@ void FGrid3DCollectionRWInstanceData_RenderThread::BeginSimulate(FRDGBuilder& Gr
 		const FIntVector TextureSize(NumCells.X * NumTiles.X, NumCells.Y * NumTiles.Y, NumCells.Z * NumTiles.Z);
 		const FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create3D(TextureSize, PixelFormat.GetValue(), FClearValueBinding::Black, ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV);
 
-	#if 0
-		// Note: Invalid as the render target pool holds onto a pointer and can exist beyond the lifetime of the grid
-		TStringBuilder<128> StringBuilder;
-		SourceDIName.AppendString(StringBuilder);
-		StringBuilder.Append("_");
-		for (FName CurrName : Vars)
-		{
-			CurrName.AppendString(StringBuilder);
-			StringBuilder.Append("_");
-		}
-		StringBuilder.Append("Grid3DCollection");
-		GridTextureName = *StringBuilder;
-	#endif
 		DestinationData->Initialize(GraphBuilder, TEXT("Grid3D::GridTexture"), TextureDesc);
 
 		// This destination buffer will sometimes have old data in it.  Force it to clear.
@@ -3988,6 +4170,7 @@ void FNiagaraDataInterfaceProxyGrid3DCollectionProxy::PreStage(const FNDIGpuComp
 	{
 		FGrid3DCollectionRWInstanceData_RenderThread* ProxyData = SystemInstancesToProxyData_RT.Find(Context.GetSystemInstanceID());
 		FRDGBuilder& GraphBuilder = Context.GetGraphBuilder();
+
 		ProxyData->BeginSimulate(GraphBuilder, Context.IsInputStage());
 
 		// If there is an output DI and the stage dispatch count is different from the grid resolution, then we want to consider it for a pre-stage UAV clear.
@@ -3995,11 +4178,21 @@ void FNiagaraDataInterfaceProxyGrid3DCollectionProxy::PreStage(const FNDIGpuComp
 		const FNiagaraSimStageData& SimStageData = Context.GetSimStageData();
 		const FIntVector3& ElementCount = SimStageData.DispatchArgs.ElementCount;
 
-		if (ProxyData->ClearBeforeNonIterationStage && 
+		if (ProxyData->ClearBeforeNonIterationStage &&
 			ProxyData->DestinationData &&
 			(ElementCount.X != ProxyData->NumCells.X || ElementCount.Y != ProxyData->NumCells.Y || ElementCount.Z != ProxyData->NumCells.Z))
 		{
-			AddClearUAVPass(GraphBuilder, ProxyData->DestinationData->GetOrCreateUAV(GraphBuilder), FVector4f(ForceInitToZero));
+			// When the grid is in single-buffer mode (DestinationData == CurrentData), clearing
+			// the destination would destroy the only copy of the data. This happens when the grid
+			// is an output but not an input for a stage (e.g. only GetOutputGrid* + Set* are used,
+			// no read functions), so BeginSimulate receives RequiresBuffering=false and reuses the
+			// same buffer for both read and write. Skip the clear in this case.
+			// #todo(dmp): surface this as a per-instance editor warning in GetFeedback so users
+			// know ClearBeforeNonIterationStage has no effect when the grid is in single-buffer mode.
+			if (ProxyData->DestinationData != ProxyData->CurrentData)
+			{
+				AddClearUAVPass(GraphBuilder, ProxyData->DestinationData->GetOrCreateUAV(GraphBuilder), FVector4f(ForceInitToZero));
+			}
 		}
 	}
 }
@@ -4030,11 +4223,11 @@ void FNiagaraDataInterfaceProxyGrid3DCollectionProxy::PostSimulate(const FNDIGpu
 		if (ProxyData->PreviewAttribute[0] != INDEX_NONE)
 		{
 			const FIntVector4 TotalNumAttributeVector = FIntVector4(ProxyData->NumTiles.X, ProxyData->NumTiles.Y, ProxyData->NumTiles.Z, 0);
-			GpuComputeDebugInterface.AddAttributeTexture(GraphBuilder, Context.GetSystemInstanceID(), SourceDIName, ProxyData->CurrentData->GetOrCreateTexture(GraphBuilder), TotalNumAttributeVector, ProxyData->PreviewAttribute);
+			GpuComputeDebugInterface.AddAttributeTexture(GraphBuilder, Context.GetSystemInstanceID(), GetSourceDIName(), ProxyData->CurrentData->GetOrCreateTexture(GraphBuilder), TotalNumAttributeVector, ProxyData->PreviewAttribute);
 		}
 		else
 		{
-			GpuComputeDebugInterface.AddTexture(GraphBuilder, Context.GetSystemInstanceID(), SourceDIName, ProxyData->CurrentData->GetOrCreateTexture(GraphBuilder));
+			GpuComputeDebugInterface.AddTexture(GraphBuilder, Context.GetSystemInstanceID(), GetSourceDIName(), ProxyData->CurrentData->GetOrCreateTexture(GraphBuilder));
 		}
 	}
 #endif
@@ -4095,16 +4288,20 @@ void UNiagaraDataInterfaceGrid3DCollection::FindAttributes(TArray<FNiagaraVariab
 			FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData();
 			if (EmitterData && EmitterHandle.GetIsEnabled() && EmitterData->IsValid() && (EmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim))
 			{
-				CollectAttributesForScript(EmitterData->GetGPUComputeScript(), this, OutVariables, OutVariableOffsets, TotalAttributes, OutWarnings);
+				TSharedPtr<const FNiagaraScriptRuntimeData> ScriptRuntimeData = OwnerSystem->GetScriptRuntimeData(EmitterHandle.GetId(), ENiagaraScriptUsage::ParticleGPUComputeScript, FGuid());
+				if (ScriptRuntimeData.IsValid())
+				{
+					CollectAttributesForScript(EmitterData->GetGPUComputeScript(), *ScriptRuntimeData, this, OutVariables, OutVariableOffsets, TotalAttributes, OutWarnings);
+				}
 			}
 		}
 		OutNumAttribChannelsFound = TotalAttributes - NumAttributes;
 	}
 }
 
-void UNiagaraDataInterfaceGrid3DCollection::CollectAttributesForScript(UNiagaraScript* Script, const UNiagaraDataInterface* DataInterface, TArray<FNiagaraVariableBase>& OutVariables, TArray<uint32>& OutVariableOffsets, int32& TotalAttributes, TArray<FText>* OutWarnings)
+void UNiagaraDataInterfaceGrid3DCollection::CollectAttributesForScript(UNiagaraScript* Script, const FNiagaraScriptRuntimeData& ScriptRuntimeData, const UNiagaraDataInterface* DataInterface, TArray<FNiagaraVariableBase>& OutVariables, TArray<uint32>& OutVariableOffsets, int32& TotalAttributes, TArray<FText>* OutWarnings)
 {
-	if (const FNiagaraScriptExecutionParameterStore* ParameterStore = Script->GetExecutionReadyParameterStore(ENiagaraSimTarget::GPUComputeSim))
+	if (const FNiagaraScriptExecutionParameterStore* ParameterStore = ScriptRuntimeData.GetExecutionReadyParameterStore())
 	{
 		int32 IndexOfDataInterface = ParameterStore->GetDataInterfaces().IndexOfByKey(DataInterface);
 		if (IndexOfDataInterface != INDEX_NONE)

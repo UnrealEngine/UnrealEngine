@@ -14,6 +14,20 @@ UTakeRecorderSource::UTakeRecorderSource(const FObjectInitializer& ObjInit)
 	TrackTint = FColor(127, 127, 127);
 }
 
+#if WITH_EDITOR
+void UTakeRecorderSource::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	
+	UTakeRecorderSources::OnSourceModified().Broadcast(this);
+}
+#endif
+
+bool UTakeRecorderSource::OverwriteExistingTrackData() const
+{
+	return true;
+}
+
 const FSlateBrush* UTakeRecorderSource::GetDisplayIconImpl() const
 {
 	return FSlateIconFinder::FindCustomIconBrushForClass(GetClass(), TEXT("ClassThumbnail"));

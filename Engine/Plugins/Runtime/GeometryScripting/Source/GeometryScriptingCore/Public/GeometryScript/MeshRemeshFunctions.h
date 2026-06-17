@@ -141,6 +141,30 @@ public:
 	float TargetEdgeLength = 1.0f;
 };
 
+/**
+ * Adaptive Remeshing Options
+ */
+USTRUCT(Blueprintable)
+struct FGeometryScriptAdaptiveRemeshOptions
+{
+	GENERATED_BODY()
+public:
+	/** Method used to define target/goal of Adaptive Remeshing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	EGeometryScriptUniformRemeshTargetType TargetType = EGeometryScriptUniformRemeshTargetType::TriangleCount;
+
+	/** Approximate Target Triangle Count, combined with mesh surface area to derive a TargetEdgeLength */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (UIMin = 0, ClampMin = 0, EditCondition = "TargetType == EGeometryScriptUniformRemeshTargetType::TriangleCount"))
+	int32 TargetTriangleCount = 5000;
+
+	/** Explicit Target Edge Length that is desired in the output uniform mesh */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (UIMin = 0, ClampMin = 0, EditCondition = "TargetType == EGeometryScriptUniformRemeshTargetType::TargetEdgeLength"))
+	float TargetEdgeLength = 1.0f;
+
+	/** Amount to adjust density in regions where the vertex weight map is greater than zero. A positive value here results in a denser mesh, a negative value results in a coarser one */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (UIMin = "-2.0", UIMax = "2.0"))
+	float RelativeDensity = 0.f;
+};
 
 
 UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_Remeshing"))
@@ -159,6 +183,15 @@ public:
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptRemeshOptions RemeshOptions,
 		FGeometryScriptUniformRemeshOptions UniformOptions,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Simplification", meta = (ScriptMethod, HidePin = "Debug"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	ApplyAdaptiveRemesh(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptRemeshOptions RemeshOptions,
+		FGeometryScriptAdaptiveRemeshOptions AdaptiveOptions,
+		FGeometryScriptWeightMapHandle WeightMapHandle,
 		UGeometryScriptDebug* Debug = nullptr);
 
 };

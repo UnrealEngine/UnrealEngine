@@ -3,6 +3,7 @@
 using UnrealBuildTool;
 using System.IO;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class SubobjectDataInterface : ModuleRules
 {
 	public SubobjectDataInterface(ReadOnlyTargetRules Target) : base(Target)
@@ -12,6 +13,7 @@ public class SubobjectDataInterface : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
+				"TypedElementFramework"
 			}
 		);
 

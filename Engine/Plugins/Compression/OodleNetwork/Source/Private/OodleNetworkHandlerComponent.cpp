@@ -98,28 +98,28 @@ namespace UE::Oodle
 
 /** To be placed outside and before the scope of the measured code */
 #define UE_OODLE_LIGHTWEIGHT_TIME_GUARD_DECLARE(Name, ThresholdMS) \
-	const double PREPROCESSOR_JOIN(__TimeGuard_ThresholdMS_, Name) = ThresholdMS; \
-	double PREPROCESSOR_JOIN(__TimeGuard_MSElapsed_, Name) = 0.0;
+	const double UE_JOIN(__TimeGuard_ThresholdMS_, Name) = ThresholdMS; \
+	double UE_JOIN(__TimeGuard_MSElapsed_, Name) = 0.0;
 
 /** To be placed inside the scope, directly before the measured code */
 #define UE_OODLE_LIGHTWEIGHT_TIME_GUARD_BEGIN(Name) \
-	uint64 PREPROCESSOR_JOIN(__TimeGuard_StartCycles_, Name) = \
-		(PREPROCESSOR_JOIN(__TimeGuard_ThresholdMS_, Name) > 0.0 && UE::Oodle::GOodleTimeguardLimit > 0) ? FPlatformTime::Cycles64() : 0;
+	uint64 UE_JOIN(__TimeGuard_StartCycles_, Name) = \
+		(UE_JOIN(__TimeGuard_ThresholdMS_, Name) > 0.0 && UE::Oodle::GOodleTimeguardLimit > 0) ? FPlatformTime::Cycles64() : 0;
 
 /** To be placed inside the scope, directly after the measured code */
 #define UE_OODLE_LIGHTWEIGHT_TIME_GUARD_END(Name) \
-	if (PREPROCESSOR_JOIN(__TimeGuard_ThresholdMS_, Name) > 0.0 && UE::Oodle::GOodleTimeguardLimit > 0) \
+	if (UE_JOIN(__TimeGuard_ThresholdMS_, Name) > 0.0 && UE::Oodle::GOodleTimeguardLimit > 0) \
 	{ \
-		PREPROCESSOR_JOIN(__TimeGuard_MSElapsed_, Name) = \
-			FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - PREPROCESSOR_JOIN(__TimeGuard_StartCycles_, Name)); \
+		UE_JOIN(__TimeGuard_MSElapsed_, Name) = \
+			FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - UE_JOIN(__TimeGuard_StartCycles_, Name)); \
 	}
 
 /** To be placed outside and after the scope of the measured code */
 #define UE_OODLE_LIGHTWEIGHT_TIME_GUARD_REPORT(Name) \
-	if (PREPROCESSOR_JOIN(__TimeGuard_MSElapsed_, Name) > PREPROCESSOR_JOIN(__TimeGuard_ThresholdMS_, Name)) \
+	if (UE_JOIN(__TimeGuard_MSElapsed_, Name) > UE_JOIN(__TimeGuard_ThresholdMS_, Name)) \
 	{ \
-		UE_LOG(OodleNetworkHandlerComponentLog, Warning, TEXT("OodleNetworkHandlerComponent '%s' took %.2fms!"), TEXT(#Name), \
-				PREPROCESSOR_JOIN(__TimeGuard_MSElapsed_, Name)); \
+		UE_LOGF(OodleNetworkHandlerComponentLog, Warning, "OodleNetworkHandlerComponent '%ls' took %.2fms!", TEXT(#Name), \
+				UE_JOIN(__TimeGuard_MSElapsed_, Name)); \
 		UE::Oodle::GOodleTimeguardLimit--; \
 	}
 
@@ -179,7 +179,7 @@ TAutoConsoleVariable<FString> CVarOodleClientEnableMode(
 // @todo #JohnB: Remove after Oodle update, and after checking with Luigi
 static OO_BOOL STDCALL UEOodleDisplayAssert(const char* File, const int Line, const char* Function, const char* Message)
 {
-	UE_LOG(OodleNetworkHandlerComponentLog, Log, TEXT("Oodle Assert: File: %s, Line: %i, Function: %s, Message: %s"), UTF8_TO_TCHAR(File),
+	UE_LOGF(OodleNetworkHandlerComponentLog, Log, "Oodle Assert: File: %ls, Line: %i, Function: %ls, Message: %ls", UTF8_TO_TCHAR(File),
 			Line, UTF8_TO_TCHAR(Function), UTF8_TO_TCHAR(Message));
 
 	// @todo #JohnB: Get a good repro for this, and test it
@@ -385,7 +385,7 @@ void OodleNetworkHandlerComponent::InitFirstRunConfig()
 void OodleNetworkHandlerComponent::Initialize()
 {
 	#if OODLE_HANDLER_VERBOSE_LOG
-	UE_LOG(OodleNetworkHandlerComponentLog, Log, TEXT("OodleNetworkHandlerComponent::Initialize"));
+	UE_LOGF(OodleNetworkHandlerComponentLog, Log, "OodleNetworkHandlerComponent::Initialize");
 	#endif
 
 	// Reset stats
@@ -398,12 +398,12 @@ void OodleNetworkHandlerComponent::Initialize()
 	GConfig->GetBool(OODLE_INI_SECTION, TEXT("bEnableOodle"), bEnableOodle, GEngineIni);
 	
 	#if OODLE_HANDLER_VERBOSE_LOG
-	UE_LOG(OodleNetworkHandlerComponentLog, Log, TEXT("OodleNetworkHandlerComponent::bEnableOodle = %s"), bEnableOodle ? TEXT("yes") : TEXT("no"));
+	UE_LOGF(OodleNetworkHandlerComponentLog, Log, "OodleNetworkHandlerComponent::bEnableOodle = %ls", bEnableOodle ? TEXT("yes") : TEXT("no"));
 	#endif
 
 	if (!bEnableOodle && bOodleForceEnable)
 	{
-		UE_LOG(OodleNetworkHandlerComponentLog, Log, TEXT("Force-enabling Oodle from commandline."));
+		UE_LOGF(OodleNetworkHandlerComponentLog, Log, "Force-enabling Oodle from commandline.");
 		bEnableOodle = true;
 	}
 
@@ -424,7 +424,7 @@ void OodleNetworkHandlerComponent::Initialize()
 			}
 			else
 			{
-				UE_LOG(OodleNetworkHandlerComponentLog, Error, TEXT("Failed to parse EOodleNetworkEnableMode value '%s'"), *ModeStr);
+				UE_LOGF(OodleNetworkHandlerComponentLog, Error, "Failed to parse EOodleNetworkEnableMode value '%ls'", *ModeStr);
 			}
 
 			return bSuccess;
@@ -459,7 +459,7 @@ void OodleNetworkHandlerComponent::Initialize()
 
 	if (!bUseDictionaryIfPresent && bOodleForceEnable)
 	{
-		UE_LOG(OodleNetworkHandlerComponentLog, Log, TEXT("Force-enabling 'bUseDictionaryIfPresent', due to -Oodle on commandline."));
+		UE_LOGF(OodleNetworkHandlerComponentLog, Log, "Force-enabling 'bUseDictionaryIfPresent', due to -Oodle on commandline.");
 		bUseDictionaryIfPresent = true;
 	}
 #endif
@@ -472,7 +472,7 @@ void OodleNetworkHandlerComponent::Initialize()
 		bCaptureMode = FParse::Param(FCommandLine::Get(), TEXT("OodleCapturing"));
 		
 		#if OODLE_HANDLER_VERBOSE_LOG
-		UE_LOG(OodleNetworkHandlerComponentLog, Log, TEXT("OodleNetworkHandlerComponent::bCaptureMode = %s"), bCaptureMode ? TEXT("yes") : TEXT("no"));
+		UE_LOGF(OodleNetworkHandlerComponentLog, Log, "OodleNetworkHandlerComponent::bCaptureMode = %ls", bCaptureMode ? TEXT("yes") : TEXT("no"));
 		#endif
 
 		if (bCaptureMode)
@@ -482,7 +482,7 @@ void OodleNetworkHandlerComponent::Initialize()
 
 			int32 RandNum = FMath::RandRange(0, 100);
 			const bool bShouldEnableCapture = (RandNum <= CapturePercentage);
-			UE_LOG(OodleNetworkHandlerComponentLog, Log, TEXT("Enabling Oodle capture mode: [%s]. Random number is: %d, Capture Percentage is: %d, random number must be less than capture percentage to capture."), bShouldEnableCapture ? TEXT("TRUE") : TEXT("FALSE"), RandNum, CapturePercentage);
+			UE_LOGF(OodleNetworkHandlerComponentLog, Log, "Enabling Oodle capture mode: [%ls]. Random number is: %d, Capture Percentage is: %d, random number must be less than capture percentage to capture.", bShouldEnableCapture ? TEXT("TRUE") : TEXT("FALSE"), RandNum, CapturePercentage);
 			if (bShouldEnableCapture)
 			{
 				InitializePacketLogs();
@@ -492,7 +492,7 @@ void OodleNetworkHandlerComponent::Initialize()
 
 		// in shipping build
 		#if OODLE_HANDLER_VERBOSE_LOG
-		UE_LOG(OodleNetworkHandlerComponentLog, Log, TEXT("build config does not allow -OodleCapturing"));
+		UE_LOGF(OodleNetworkHandlerComponentLog, Log, "build config does not allow -OodleCapturing");
 		#endif
 
 #endif
@@ -543,14 +543,14 @@ void OodleNetworkHandlerComponent::InitializeDictionaries()
 #if !UE_BUILD_SHIPPING || OODLE_DEV_SHIPPING
 		if (bCaptureMode)
 		{
-			UE_LOG(OodleNetworkHandlerComponentLog, Warning, TEXT("Failed to load Oodle dictionaries. Continuing due to capture mode."));
+			UE_LOGF(OodleNetworkHandlerComponentLog, Warning, "Failed to load Oodle dictionaries. Continuing due to capture mode.");
 		}
 		else
 #endif
 		{
 			//LowLevelFatalError(TEXT("Failed to load Oodle dictionaries."));
 
-  			UE_LOG(OodleNetworkHandlerComponentLog, Warning, TEXT("Failed to load Oodle dictionaries."));
+  			UE_LOGF(OodleNetworkHandlerComponentLog, Warning, "Failed to load Oodle dictionaries.");
   			bInitializedDictionaries = false;
 		}
 	}
@@ -593,7 +593,7 @@ void OodleNetworkHandlerComponent::InitializeDictionary(FString FilePath, TShare
 
 			if (!BoundArc.IsError())
 			{
-				UE_LOG(OodleNetworkHandlerComponentLog, Log, TEXT("Loading dictionary file: %s"), *FilePath);
+				UE_LOGF(OodleNetworkHandlerComponentLog, Log, "Loading dictionary file: %ls", *FilePath);
 
 				// Uncompact the compressor state
 				uint32 CompressorStateSize = static_cast<uint32>(OodleNetwork1UDP_State_Size());
@@ -602,7 +602,7 @@ void OodleNetworkHandlerComponent::InitializeDictionary(FString FilePath, TShare
 				OO_BOOL UncompactOk = OodleNetwork1UDP_State_Uncompact_ForVersion(CompressorState, (OodleNetwork1UDP_StateCompacted*)CompactCompressorState, BoundArc.Header.OodleMajorHeaderVersion);
 				if ( ! UncompactOk )
 				{
-					UE_LOG(OodleNetworkHandlerComponentLog, Error, TEXT("OodleNetwork1UDP_State_Uncompact failed!"));
+					UE_LOGF(OodleNetworkHandlerComponentLog, Error, "OodleNetwork1UDP_State_Uncompact failed!");
 					// @todo Oodle does soft-fail like this work?
 					//	we'd like to have failures just disable OodleNetwork and allow work to continue
 					bEnableOodle = false;
@@ -631,7 +631,7 @@ void OodleNetworkHandlerComponent::InitializeDictionary(FString FilePath, TShare
 			}
 			else
 			{
-				UE_LOG(OodleNetworkHandlerComponentLog, Warning, TEXT("Error loading dictionary file: %s"), *FilePath);
+				UE_LOGF(OodleNetworkHandlerComponentLog, Warning, "Error loading dictionary file: %ls", *FilePath);
 
 				if (DictionaryData != nullptr)
 				{
@@ -707,7 +707,7 @@ bool OodleNetworkHandlerComponent::GetDictionaryPaths(FString& OutServerDictiona
 		}
 		else
 		{
-			UE_LOG(OodleNetworkHandlerComponentLog, Warning, TEXT("%s"), Msg);
+			UE_LOGF(OodleNetworkHandlerComponentLog, Warning, "%ls", Msg);
 		}
 
 		bSuccess = false;
@@ -736,7 +736,7 @@ bool OodleNetworkHandlerComponent::GetDictionaryPaths(FString& OutServerDictiona
 			}
 			else
 			{
-				UE_LOG(OodleNetworkHandlerComponentLog, Warning, TEXT("%s"), Msg);
+				UE_LOGF(OodleNetworkHandlerComponentLog, Warning, "%ls", Msg);
 			}
 
 			bSuccess = false;
@@ -812,8 +812,8 @@ bool OodleNetworkHandlerComponent::FindFallbackDictionaries(FString& OutServerDi
 
 			if (!bTestOnly)
 			{
-				UE_LOG(OodleNetworkHandlerComponentLog, Log,
-						TEXT("Searched for Oodle dictionary files, and selected the following non-default dictionaries:"));
+				UE_LOGF(OodleNetworkHandlerComponentLog, Log,
+						"Searched for Oodle dictionary files, and selected the following non-default dictionaries:");
 			}
 
 			if (bSuccess)
@@ -833,14 +833,14 @@ bool OodleNetworkHandlerComponent::FindFallbackDictionaries(FString& OutServerDi
 
 				if (!bTestOnly)
 				{
-					UE_LOG(OodleNetworkHandlerComponentLog, Log, TEXT("WARNING: Using the same dictionary for both server/client!"));
+					UE_LOGF(OodleNetworkHandlerComponentLog, Log, "WARNING: Using the same dictionary for both server/client!");
 				}
 			}
 
 			if (!bTestOnly)
 			{
-				UE_LOG(OodleNetworkHandlerComponentLog, Log, TEXT("   Server: %s"), *OutServerDictionary);
-				UE_LOG(OodleNetworkHandlerComponentLog, Log, TEXT("   Client: %s"), *OutClientDictionary);
+				UE_LOGF(OodleNetworkHandlerComponentLog, Log, "   Server: %ls", *OutServerDictionary);
+				UE_LOGF(OodleNetworkHandlerComponentLog, Log, "   Client: %ls", *OutClientDictionary);
 			}
 		}
 	}
@@ -860,7 +860,7 @@ void OodleNetworkHandlerComponent::InitializePacketLogs()
 		FString BaseFilename;
 		
 		#if OODLE_HANDLER_VERBOSE_LOG
-		UE_LOG(OodleNetworkHandlerComponentLog, Log, TEXT("ReadOutputLogDirectory : %s"), *ReadOutputLogDirectory );
+		UE_LOGF(OodleNetworkHandlerComponentLog, Log, "ReadOutputLogDirectory : %ls", *ReadOutputLogDirectory );
 		#endif
 
 		PlatformFile.CreateDirectoryTree(*ReadOutputLogDirectory);
@@ -983,7 +983,7 @@ void OodleNetworkHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 					if (PacketBytes < 2)
 					{
 #if !UE_BUILD_SHIPPING
-						UE_LOG(OodleNetworkHandlerComponentLog, Error, TEXT("Couldn't decode uncompressed length"), 0);
+						UE_LOGF(OodleNetworkHandlerComponentLog, Error, "Couldn't decode uncompressed length");
 #endif
 						return;
 					}
@@ -1035,7 +1035,7 @@ void OodleNetworkHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 						if (!bSuccess)
 						{
 #if !UE_BUILD_SHIPPING
-							UE_LOG(OodleNetworkHandlerComponentLog, Error, TEXT("Error decoding Oodle network data."));
+							UE_LOGF(OodleNetworkHandlerComponentLog, Error, "Error decoding Oodle network data.");
 #endif
 
 							// Packets which fail to compress are detected before send, and bCompressedPacket is disabled;
@@ -1056,7 +1056,7 @@ void OodleNetworkHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 #if !UE_BUILD_SHIPPING
 							QUICK_SCOPE_CYCLE_COUNTER(STAT_Oodle_InCaptureTime);
 							CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Oodle_InCaptureTime);
-							GPacketHandlerDiscardTimeguardMeasurement = true;
+							UE::Net::SetDiscardTimeguardMeasurement(true);
 #endif
 
 							InPacketLog->SerializePacket((void*)Packet.GetData(), DecompressedLength);
@@ -1085,8 +1085,8 @@ void OodleNetworkHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 				else
 				{
 #if !UE_BUILD_SHIPPING
-					UE_LOG(OodleNetworkHandlerComponentLog, Error,
-							TEXT("Received packet with DecompressedLength (%i) >= MAX_OODLE_PACKET_SIZE"), DecompressedLength);
+					UE_LOGF(OodleNetworkHandlerComponentLog, Error,
+							"Received packet with DecompressedLength (%i) >= MAX_OODLE_PACKET_SIZE", DecompressedLength);
 #endif
 
 					Packet.SetError();
@@ -1126,7 +1126,7 @@ void OodleNetworkHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 #if !UE_BUILD_SHIPPING
 					QUICK_SCOPE_CYCLE_COUNTER(STAT_Oodle_InCaptureTime);
 					CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Oodle_InCaptureTime);
-					GPacketHandlerDiscardTimeguardMeasurement = true;
+					UE::Net::SetDiscardTimeguardMeasurement(true);
 #endif
 
 					InPacketLog->SerializePacket((void*)Packet.GetData(), SizeOfPacket);
@@ -1153,7 +1153,7 @@ void OodleNetworkHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits
 #if !UE_BUILD_SHIPPING
 				QUICK_SCOPE_CYCLE_COUNTER(STAT_Oodle_OutCaptureTime);
 				CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Oodle_OutCaptureTime);
-				GPacketHandlerDiscardTimeguardMeasurement = true;
+				UE::Net::SetDiscardTimeguardMeasurement(true);
 #endif
 
 				OutPacketLog->SerializePacket((void*)Packet.GetData(), SizeOfPacket);
@@ -1351,7 +1351,7 @@ void OodleNetworkHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits
 				}
 				else
 				{
-					UE_LOG(OodleNetworkHandlerComponentLog, Error, TEXT("Compressed packet larger than uncompressed packet! (%u vs %u)"),
+					UE_LOGF(OodleNetworkHandlerComponentLog, Error, "Compressed packet larger than uncompressed packet! (%u vs %u)",
 							CompressedBytes, UncompressedBytes);
 
 					Packet.Reset();
@@ -1360,7 +1360,7 @@ void OodleNetworkHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits
 			}
 			else
 			{
-				UE_LOG(OodleNetworkHandlerComponentLog, Error, TEXT("Failed to compress packet of size: %u bytes (%u bits)"),
+				UE_LOGF(OodleNetworkHandlerComponentLog, Error, "Failed to compress packet of size: %u bytes (%u bits)",
 						UncompressedBytes, UncompressedBits);
 
 				Packet.Reset();
@@ -1477,6 +1477,16 @@ void OodleNetworkHandlerComponent::NotifyAnalyticsProvider()
 	bOodleNetworkAnalytics = NetAnalyticsData.IsValid();
 }
 
+bool OodleNetworkHandlerComponent::SupportsParallelConnectionOutgoing() const
+{
+	//Use of NetAnalytics means that we need Multithreading support for this component to support parallel connections
+#if NET_ANALYTICS_MULTITHREADING
+	return true;
+#else
+	return false;
+#endif //NET_ANALYTICS_MULTITHREADING
+}
+
 #if !UE_BUILD_SHIPPING
 /**
  * Exec Interface
@@ -1485,7 +1495,7 @@ static bool OodleExec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 {
 
 	#if OODLE_HANDLER_VERBOSE_LOG
-	UE_LOG(OodleNetworkHandlerComponentLog, Log, TEXT("OodleExec") );
+	UE_LOGF(OodleNetworkHandlerComponentLog, Log, "OodleExec" );
 	#endif
 
 	bool bReturnVal = false;
@@ -1761,7 +1771,7 @@ void FOodleComponentModuleInterface::StartupModule()
 {
 
 	#if OODLE_HANDLER_VERBOSE_LOG
-	UE_LOG(OodleNetworkHandlerComponentLog, Log, TEXT("FOodleComponentModuleInterface::StartupModule") );
+	UE_LOGF(OodleNetworkHandlerComponentLog, Log, "FOodleComponentModuleInterface::StartupModule" );
 	#endif
 
 	// If Oodle is force-enabled on the commandline, execute the commandlet-enable command, which also adds to the PacketHandler list

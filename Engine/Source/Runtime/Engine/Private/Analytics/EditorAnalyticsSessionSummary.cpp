@@ -7,10 +7,19 @@
 #include "Editor.h"
 #include "IVREditorModule.h"
 #include "Framework/Application/SlateApplication.h"
+
+// includes for editor focus summary test
+#include "Framework/Application/SlateUser.h"
+#include "Framework/Docking/SDockingTabStack.h"
+#include "Widgets/Docking/SDockTab.h"
+
+#include "EditorUsageAnalyticsSummary.h"
+
 #include "Interfaces/IAnalyticsPropertyStore.h"
 #include "Kismet2/DebuggerCommands.h"
 #include "ProfilingDebugging/StallDetector.h"
 #include "ShaderCompiler.h"
+
 
 namespace EditorAnalyticsProperties
 {
@@ -38,6 +47,15 @@ namespace EditorAnalyticsProperties
 	static const TAnalyticsProperty<uint32> ShaderDDCHits			= TEXT("ShaderDDCHits");
 	static const TAnalyticsProperty<double> TimeShaderCompilationWasActive = TEXT("TimeShaderCompilationWasActive ");
 }
+
+namespace EditorAnalyticsCVars
+{
+	static TAutoConsoleVariable<bool> CVarDisableFocusTimes(
+		TEXT("EditorAnalytics.DisableFocusTimes"),
+		false,
+		TEXT("Disables collecting focused widget times for analytics summary."));
+}
+
 
 FEditorAnalyticsSessionSummary::FEditorAnalyticsSessionSummary(TSharedPtr<IAnalyticsPropertyStore> Store, uint32 MonitorProcessId)
 	: FEngineAnalyticsSessionSummary(MoveTemp(Store), MonitorProcessId)
@@ -82,10 +100,21 @@ FEditorAnalyticsSessionSummary::FEditorAnalyticsSessionSummary(TSharedPtr<IAnaly
 	FSlateApplication::Get().GetOnModalLoopTickEvent().AddRaw(this, &FEditorAnalyticsSessionSummary::Tick);
 	FSlateApplication::Get().GetLastUserInteractionTimeUpdateEvent().AddRaw(this, &FEditorAnalyticsSessionSummary::OnSlateUserInteraction);
 	UPackage::PackageDirtyStateChangedEvent.AddRaw(this, &FEditorAnalyticsSessionSummary::OnDirtyPackageStateChanged);
+
+	if (!EditorAnalyticsCVars::CVarDisableFocusTimes.GetValueOnAnyThread())
+	{
+		// we want to make sure an instance is created so the usage summary starts listening to events
+		FEditorUsageAnalyticsSummary::Get().Start();
+	}
 }
 
 void FEditorAnalyticsSessionSummary::ShutdownInternal()
 {
+	if (!EditorAnalyticsCVars::CVarDisableFocusTimes.GetValueOnAnyThread())
+	{
+		FEditorUsageAnalyticsSummary::Get().Shutdown();
+	}
+
 	FEditorDelegates::PreBeginPIE.RemoveAll(this);
 	FEditorDelegates::EndPIE.RemoveAll(this);
 	FSlateApplication::Get().GetOnModalLoopTickEvent().RemoveAll(this);

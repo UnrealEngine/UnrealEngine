@@ -29,19 +29,29 @@ namespace EpicGames.UHT.Types
 		{
 		}
 
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtInt8Property(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
 		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FInt8PropertyParams");
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
-		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FInt8PropertyParams", "UECodeGen_Private::EPropertyGenFlags::Int8");
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
-			return builder;
-		}
+		protected override string CodeGenParamsStruct => "FInt8PropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::Int8";
 
 		/// <inheritdoc/>
 		public override bool SanitizeDefaultValue(IUhtTokenReader defaultValueReader, StringBuilder innerDefaultValue)
@@ -59,7 +69,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "int8", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? Int8Property(UhtPropertyResolveArgs args)
+		private static UhtInt8Property? Int8Property(UhtPropertyResolveArgs args)
 		{
 			return new UhtInt8Property(args.PropertySettings);
 		}

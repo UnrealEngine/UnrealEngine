@@ -17,29 +17,92 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "EngineModule.h"
 #include "LegacyScreenPercentageDriver.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "OpenColorIODisplayExtension.h"
+#include "PostProcess/PostProcessInputs.h"
 #include "SceneManagement.h"
+#include "SceneRenderTargetParameters.h"
 #include "SceneView.h"
 #include "Tasks/Task.h"
 #include "TextureResource.h"
-
 
 #include "MoviePipelineBlueprintLibrary.h" // For overscan calculations
 #include "MoviePipelineUtils.h" // For Sub-Pixel Jitter
 #include "MovieRenderPipelineDataTypes.h" // For the 1D Weight table for accumulation
 
-namespace UE::MovieGraph::Rendering
+// Shader parameter struct used to force depth buffer decompression via RDG resource transition.
+// On AMD GPUs, the depth buffer may remain HTile-compressed when Movie Render Graph disables
+// intermediate post-process passes (DOF, MotionBlur, TAA) that would normally trigger decompression.
+// Adding an empty RDG pass with this struct as SRV forces the necessary decompression barrier.
+BEGIN_SHADER_PARAMETER_STRUCT(FBufferVisDepthDecompressParameters, )
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, SceneDepth)
+END_SHADER_PARAMETER_STRUCT()
+
+// Scene view extension that forces depth buffer decompression before post-processing begins.
+// This ensures buffer visualization post-process materials (WorldDepth, etc.) can correctly
+// read SceneDepth on all GPU vendors.
+class FMovieGraphDepthDecompressExtension : public ISceneViewExtension
 {
-	namespace MetadataHelper
+public:
+	virtual ~FMovieGraphDepthDecompressExtension() = default;
+
+	virtual void PrePostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessingInputs& Inputs) override
 	{
-		void UpdateSpatialSampleMetadata(const FSceneViewProjectionData& InProjectionData, TMap<FString, FString>& InOutMetadataMap, const FMovieGraphRenderDataIdentifier& InIdentifier)
+		if (Inputs.SceneTextures)
 		{
-			FString Prefix = UE::MoviePipeline::GetMetadataPrefixPath(InIdentifier);
-			InOutMetadataMap.Add(FString::Printf(TEXT("%s/matrix/worldToCamera"), *Prefix), InProjectionData.ViewRotationMatrix.ToString());
-			InOutMetadataMap.Add(FString::Printf(TEXT("%s/matrix/worldToUEClip"), *Prefix), InProjectionData.ProjectionMatrix.ToString());
+			if (const FRDGTextureRef SceneDepthTexture = (*Inputs.SceneTextures)->SceneDepthTexture)
+			{
+				FBufferVisDepthDecompressParameters* DecompressParams = GraphBuilder.AllocParameters<FBufferVisDepthDecompressParameters>();
+				DecompressParams->SceneDepth = SceneDepthTexture;
+				GraphBuilder.AddPass(
+					RDG_EVENT_NAME("MRG_DecompressDepthForBufferVisualization"),
+					DecompressParams,
+					ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
+					[](FRDGAsyncTask, FRHICommandList&) {}
+				);
+			}
 		}
 	}
+};
+
+namespace UE::MovieGraph::Rendering
+{
+void FMovieGraphDeferredPass::WritePerViewMetadata(
+	TMap<FString, FString>& InOutMetadata,
+	const FSceneView& InView,
+	const FSceneViewInitOptions& InViewInitOptions,
+	const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo,
+	const FMovieGraphRenderDataIdentifier& InIdentifier)
+{
+	const FString Prefix = UE::MoviePipeline::GetMetadataPrefixPath(InIdentifier);
+
+	InOutMetadata.Add(FString::Printf(TEXT("%s/matrix/worldToCamera"), *Prefix), InViewInitOptions.ViewRotationMatrix.ToString());
+	InOutMetadata.Add(FString::Printf(TEXT("%s/matrix/worldToUEClip"), *Prefix), InViewInitOptions.ProjectionMatrix.ToString());
+
+	UE::MoviePipeline::GetMetadataFromCameraLocRot(
+		InCameraInfo.ViewInfo.Location, InCameraInfo.ViewInfo.Rotation,
+		InCameraInfo.ViewInfo.PreviousViewTransform.Get(FTransform::Identity).GetLocation(),
+		InCameraInfo.ViewInfo.PreviousViewTransform.Get(FTransform::Identity).GetRotation().Rotator(),
+		Prefix, InOutMetadata);
+
+	// TODO: If an actor had multiple cine camera components this could be wrong, but Sequencer also can't disambiguate between multiple camera components on a single actor.
+	UE::MoviePipeline::GetMetadataFromCineCamera(
+		InCameraInfo.ViewActor ? InCameraInfo.ViewActor->GetComponentByClass<UCineCameraComponent>() : nullptr,
+		Prefix, InOutMetadata);
+
+	// Per-view blended camera metadata (post-process settings reflect the final blended result)
+	InOutMetadata.Add(FString::Printf(TEXT("%s/fstop"), *Prefix),           FString::SanitizeFloat(InView.FinalPostProcessSettings.DepthOfFieldFstop));
+	InOutMetadata.Add(FString::Printf(TEXT("%s/fov"), *Prefix),             FString::SanitizeFloat(InViewInitOptions.FOV));
+	InOutMetadata.Add(FString::Printf(TEXT("%s/focalDistance"), *Prefix),   FString::SanitizeFloat(InView.FinalPostProcessSettings.DepthOfFieldFocalDistance));
+	InOutMetadata.Add(FString::Printf(TEXT("%s/sensorWidth"), *Prefix),     FString::SanitizeFloat(InView.FinalPostProcessSettings.DepthOfFieldSensorWidth));
+	InOutMetadata.Add(FString::Printf(TEXT("%s/overscanPercent"), *Prefix), FString::SanitizeFloat(InCameraInfo.ViewInfo.GetOverscan()));
+}
+
+int32 FMovieGraphDeferredPass::GetRenderCameraIndex() const
+{
+	return LayerData.CameraIndex;
+}
 
 FSceneViewStateInterface* FMovieGraphDeferredPass::GetSceneViewState(UMovieGraphImagePassBaseNode* ParentNodeThisFrame, int32_t TileX, int32_t TileY)
 {
@@ -50,6 +113,97 @@ FSceneViewStateInterface* FMovieGraphDeferredPass::GetSceneViewState(UMovieGraph
 
 	// This function can't be const because GetReference() isn't const
 	return SceneViewStates[TileIndex].GetReference();
+}
+
+FMovieGraphDeferredPass::FResolutionAndCameraInfo FMovieGraphDeferredPass::GetResolutionAndCameraInfo(UMovieGraphEvaluatedConfig* InEvaluatedConfig) const
+{
+	FResolutionAndCameraInfo Info;
+
+	const UMovieGraphImagePassBaseNode* ParentNodeThisFrame = GetParentNode(InEvaluatedConfig);
+	if (!ParentNodeThisFrame)
+	{
+		// GetParentNode() will log a warning; no need to log another warning here.
+		return Info;
+	}
+
+	constexpr bool bIncludeCDOs = false;
+	const UMovieGraphCameraSettingNode* CameraNode = InEvaluatedConfig->GetSettingForBranch<UMovieGraphCameraSettingNode>(LayerData.BranchName, bIncludeCDOs);
+
+	Info.CameraInfo = GetRenderCameraInfo();
+
+	// Get the overscan fraction and if all cameras should be rendered
+	bool bOverscanFromMRGOverride = false;
+	{
+		// By default, use the overscan fraction specified directly on the camera actor
+		Info.OverscanFraction = GetRenderCameraOverscan();
+
+		// The Camera Settings node in the graph may specify an overscan override
+		if (CameraNode)
+		{
+			Info.bRenderAllCameras = CameraNode->bRenderAllCameras;
+
+			if (CameraNode->bOverride_OverscanPercentage)
+			{
+				Info.OverscanFraction = FMath::Clamp(CameraNode->OverscanPercentage / 100.f, 0.f, 1.f);
+				bOverscanFromMRGOverride = true;
+			}
+		}
+	}
+
+	Info.CameraAspectRatio = (Info.CameraInfo.bAllowCameraAspectRatio && Info.CameraInfo.ViewInfo.bConstrainAspectRatio)
+		? Info.CameraInfo.ViewInfo.AspectRatio
+		: 0.f;
+
+	// Camera asked for overscan-without-crop (UCameraComponent::bCropOverscan == false), expecting a downstream
+	// pass like lens distortion to consume the extra pixels. Don't enlarge the accumulator and don't center-cut
+	// at output because the rendered overscanned frame is the intended output.
+	const bool bCameraRequestsNoCrop =
+		!bOverscanFromMRGOverride
+		&& !FMath::IsNearlyZero(Info.OverscanFraction)
+		&& FMath::IsNearlyEqual(Info.CameraInfo.ViewInfo.CropFraction, 1.0f);
+
+	const float OverscanFractionForAccumulator = bCameraRequestsNoCrop ? 0.0f : Info.OverscanFraction;
+	Info.AccumulatorResolution = UMovieGraphBlueprintLibrary::GetOverscannedResolution(InEvaluatedConfig, OverscanFractionForAccumulator, Info.CameraAspectRatio);
+
+	if (bCameraRequestsNoCrop)
+	{
+		Info.AccumulatorResolutionCropRect = FIntRect(FIntPoint::ZeroValue, Info.AccumulatorResolution);
+	}
+	else
+	{
+		// Center cut applied at write time: non-EXR formats crop to this rect, but EXR uses it as the display window.
+		Info.AccumulatorResolutionCropRect = UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(InEvaluatedConfig, Info.OverscanFraction, Info.CameraAspectRatio);
+	}
+
+	// If a custom camera source is active, let it override the accumulator resolution, crop rect,
+	// and overscan fraction computed above with per-camera values.
+	const TSharedPtr<const FMovieGraphRenderCameraSource> CameraSource = GetRenderCameraSource();
+	if (CameraSource && CameraSource->GetCameraOverscannedResolution(GetRenderCameraIndex(),
+		Info.AccumulatorResolution, Info.AccumulatorResolutionCropRect, Info.OverscanFraction))
+	{
+		// A custom camera source provides multiple cameras, so bRenderAllCameras must be
+		// set to override the default single-camera path and render all of them.
+		Info.bRenderAllCameras = true;
+	}
+
+	// This is what the actual renders would be at, without overlap.
+	const FIntPoint TileCount = ParentNodeThisFrame->GetTileCount();
+	Info.BackbufferResolution = FIntPoint(
+		FMath::CeilToInt(static_cast<float>(Info.AccumulatorResolution.X) / static_cast<float>(TileCount.X)),
+		FMath::CeilToInt(static_cast<float>(Info.AccumulatorResolution.Y) / static_cast<float>(TileCount.Y))
+	);
+
+	// Tile size is the size of a tile before any overlap padding.
+	Info.TileSize = Info.BackbufferResolution;
+
+	// User deals with overlap as 0-100, we need it as 0-1
+	const float TileOverlapFraction = ParentNodeThisFrame->GetTileOverlapPercentage() / 100.f;
+
+	// We now apply the overlap ratio (which is effectively overscan) to the backbuffer, but we use twice the user-specified overscan. This is because
+	// in High Res Tiling it's "overlap" percentage, so 10% overlap implies 10% on each side, while for Overscan, 10% overscan implies 10% bigger.
+	Info.BackbufferResolution = UE::MoviePipeline::ScaleResolutionByOverscan(TileOverlapFraction * 2, Info.BackbufferResolution);
+
+	return Info;
 }
 
 void FMovieGraphDeferredPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> InRenderer, TWeakObjectPtr<UMovieGraphImagePassBaseNode> InRenderPassNode, const FMovieGraphRenderPassLayerData& InLayer)
@@ -98,7 +252,7 @@ void FMovieGraphDeferredPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> I
 		}
 
 		// ToDo: This doesn't take into account blended post-process values from the world, but we don't have a way to do the blending without having a FSceneView which doesn't exist until render time.
-		const UE::MovieGraph::DefaultRenderer::FCameraInfo& CameraInfo = InRenderer->GetCameraInfo(InLayer.CameraIndex);
+		const UE::MovieGraph::DefaultRenderer::FCameraInfo& CameraInfo = GetRenderCameraInfo();
 		const bool bUsesAutoExposure = CameraInfo.ViewInfo.PostProcessSettings.bOverride_AutoExposureMethod && CameraInfo.ViewInfo.PostProcessSettings.AutoExposureMethod != EAutoExposureMethod::AEM_Manual;
 
 		const bool bHighRes = ParentNode->GetEnableHighResolutionTiling();
@@ -133,7 +287,7 @@ void FMovieGraphDeferredPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> I
 	// The user may request that the beauty pass isn't written to disk (sometimes used if only PPM passes are desired).
 	bWriteBeautyPassToDisk = ParentNode->GetWriteBeautyPassToDisk();
 
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Initialized Renderer: %s Layer: %s TileCount[%d, %d]/[%d, %d] AutoExposurePass: %d HighRes: %d PageToSystem: %d TotalSceneViewStateReferences: %d"),
+	UE_LOGF(LogMovieRenderPipeline, Log, "Initialized Renderer: %ls Layer: %ls TileCount[%d, %d]/[%d, %d] AutoExposurePass: %d HighRes: %d PageToSystem: %d TotalSceneViewStateReferences: %d",
 		*RenderDataIdentifier.RendererName, *RenderDataIdentifier.LayerName, ParentNode->GetTileCount().X, ParentNode->GetTileCount().Y, TileCountWithHistory.X, TileCountWithHistory.Y,
 		bHasAutoExposurePass, ParentNode->GetEnableHighResolutionTiling(), ParentNode->GetEnablePageToSystemMemory(), NumSceneViewStateReferencesAllocated);
 }
@@ -189,6 +343,8 @@ void FMovieGraphDeferredPass::GatherOutputPasses(UMovieGraphEvaluatedConfig* InC
 
 void FMovieGraphDeferredPass::AddReferencedObjects(FReferenceCollector& Collector)
 {
+	FMovieGraphImagePassBase::AddReferencedObjects(Collector);
+
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSceneViewStateInterface* SceneViewRef = SceneViewState.GetReference();
 	if (SceneViewRef)
@@ -210,6 +366,11 @@ void FMovieGraphDeferredPass::AddReferencedObjects(FReferenceCollector& Collecto
 FName FMovieGraphDeferredPass::GetBranchName() const
 {
 	return LayerData.BranchName;
+}
+
+FString FMovieGraphDeferredPass::GetCameraName() const
+{
+	return LayerData.CameraName;
 }
 
 bool FMovieGraphDeferredPass::ShouldDiscardOutput(const TSharedRef<FSceneViewFamilyContext>& InFamily, const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo) const
@@ -245,9 +406,81 @@ UMovieGraphImagePassBaseNode* FMovieGraphDeferredPass::GetParentNode(UMovieGraph
 	return ParentNode;
 }
 
+FMovieGraphDeferredPass::FCreateViewResult::FCreateViewResult(const TSharedRef<FSceneViewFamilyContext> InViewFamily)
+	: ViewFamily(InViewFamily)
+{
+}
+
 bool FMovieGraphDeferredPass::HasRenderResourceParametersChanged(const FIntPoint& AccumulatorResolution, const FIntPoint& BackbufferResolution) const
 {
 	return (PrevAccumulatorResolution != AccumulatorResolution) || (PrevBackbufferResolution != BackbufferResolution);
+}
+
+FMovieGraphDeferredPass::FCreateViewResult FMovieGraphDeferredPass::CreateConfiguredView(
+	UE::MovieGraph::DefaultRenderer::FCameraInfo& InOutCameraInfo,
+	const FViewFamilyInitData& InViewFamilyInitData,
+	const FIntPoint& InBackbufferResolution,
+	const FIntPoint& InAccumulatorResolution,
+	UMovieGraphImagePassBaseNode* InParentNode,
+	const int32 TileX,
+	const int32 TileY)
+{
+	FSceneViewStateInterface* ViewState = GetSceneViewState(InParentNode, TileX, TileY);
+
+	// Optional system memory mirroring. Skipped when bAutoRestoreViewStateMirror is false so derived passes
+	// can drive restore/backup as needed.
+	if (bAutoRestoreViewStateMirror && ViewState && InParentNode->GetEnableHistoryPerTile() && InParentNode->GetEnablePageToSystemMemory())
+	{
+		ViewState->SystemMemoryMirrorRestore(SystemMemoryMirror.Get());
+	}
+
+	const TSharedRef<FSceneViewFamilyContext> ViewFamily = CreateSceneViewFamily(InViewFamilyInitData);
+
+	FSceneViewInitOptions SceneViewInitOptions = CreateViewInitOptions(InOutCameraInfo, ViewFamily.ToSharedPtr().Get(), ViewState);
+
+	CalculateProjectionMatrix(InOutCameraInfo, SceneViewInitOptions, InBackbufferResolution, InAccumulatorResolution);
+
+	// Modify the perspective matrix to do an off center projection, with overlap for high-res tiling
+	const bool bOrthographic = InOutCameraInfo.ViewInfo.ProjectionMode == ECameraProjectionMode::Type::Orthographic;
+	ModifyProjectionMatrixForTiling(InOutCameraInfo.TilingParams, bOrthographic, SceneViewInitOptions.ProjectionMatrix, InOutCameraInfo.DoFSensorScale);
+
+	// Scale the DoF sensor scale to counteract overscan, otherwise the size of Bokeh changes when you have Overscan enabled.
+	// This needs to come after we modify it for Tiling.
+	InOutCameraInfo.DoFSensorScale *= 1.0 + InOutCameraInfo.ViewInfo.GetOverscan();
+
+	// Construct a View to go within this family.
+	FSceneView* NewView = CreateSceneView(SceneViewInitOptions, ViewFamily, InOutCameraInfo);
+
+	// Object Occlusion/Histories — force reset when tiling to avoid queries from other tiles
+	{
+		const FIntPoint TileCount = InOutCameraInfo.TilingParams.TileCount;
+		if (TileCount.X > 1 || TileCount.Y > 1)
+		{
+			NewView->bForceCameraVisibilityReset = true;
+		}
+	}
+
+	// Viewport-look mode may need to apply additional customizations to the view
+#if WITH_EDITOR
+	constexpr bool bIncludeCDOs = false;
+	constexpr bool bExactMatch = true;
+	if (const UMovieGraphApplyViewportLookNode* ViewportLookNode = InViewFamilyInitData.TimeData.EvaluatedConfig->GetSettingForBranch<UMovieGraphApplyViewportLookNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs, bExactMatch))
+	{
+		ViewportLookNode->UpdateSceneView(NewView);
+	}
+#endif	// WITH_EDITOR
+
+	// Then apply Movie Render Queue specific overrides to the ViewFamily, and then to the SceneView.
+	ApplyMovieGraphOverridesToViewFamily(ViewFamily, InViewFamilyInitData);
+
+	ApplyMovieGraphOverridesToSceneView(ViewFamily, InViewFamilyInitData, InOutCameraInfo);
+
+	FCreateViewResult Result(ViewFamily);
+	Result.View = NewView;
+	Result.ViewFamilyInitData = InViewFamilyInitData;
+	Result.SceneViewInitOptions = SceneViewInitOptions;
+
+	return Result;
 }
 
 void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData)
@@ -266,7 +499,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 	const bool bWriteAllSamples = ParentNodeThisFrame->GetWriteAllSamples() && InFrameTraversalContext.Shot->ShotInfo.State == EMovieRenderShotState::Rendering;
 	const bool bIsRenderingState = InFrameTraversalContext.Shot->ShotInfo.State == EMovieRenderShotState::Rendering ||
 									InFrameTraversalContext.Shot->ShotInfo.State == EMovieRenderShotState::CoolingDown;
-	int32 NumSpatialSamples = FMath::Max(1, bIsRenderingState ? ParentNodeThisFrame->GetNumSpatialSamples() : ParentNodeThisFrame->GetNumSpatialSamplesDuringWarmUp());
+	int32 NumSpatialSamples = FMath::Max(1, bIsRenderingState ? ParentNodeThisFrame->GetNumSpatialSamples() : ParentNodeThisFrame->GetNumSpatialSamplesDuringWarmUp(InFrameTraversalContext, InTimeData));
 	const int32 SeedOffset = ParentNodeThisFrame->GetSeedOffset();
 	const FIntPoint TileCount = ParentNodeThisFrame->GetTileCount();
 	const float TileOverlapFraction = ParentNodeThisFrame->GetTileOverlapPercentage() / 100.f; // User deals with overlap as 0-100, we want it as 0-1
@@ -274,49 +507,12 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 	const ESceneCaptureSource SceneCaptureSource = ParentNodeThisFrame->GetDisableToneCurve() ? ESceneCaptureSource::SCS_FinalColorHDR : ESceneCaptureSource::SCS_FinalToneCurveHDR;
 	const EAntiAliasingMethod AntiAliasingMethod = UE::MovieRenderPipeline::GetEffectiveAntiAliasingMethod(ParentNodeThisFrame->GetOverrideAntiAliasing(), ParentNodeThisFrame->GetAntiAliasingMethod());
 
-	UE::MovieGraph::DefaultRenderer::FCameraInfo GlobalCameraInfo = GetRenderer()->GetCameraInfo(LayerData.CameraIndex);
-	float CameraOverscanFraction = GetRenderer()->GetCameraOverscan(LayerData.CameraIndex);
-
-	// We need the aspect ratio from the camera, but below it ends up getting modified and we pass references around
-	// so they need to stay unique instances below.
-	const float CameraAspectRatio = GlobalCameraInfo.bAllowCameraAspectRatio && GlobalCameraInfo.ViewInfo.bConstrainAspectRatio ? GlobalCameraInfo.ViewInfo.AspectRatio : 0.f;
-
-	// Camera nodes are optional
-	const bool bIncludeCDOs = false;
-	bool bRenderAllCameras = false;
-	const UMovieGraphCameraSettingNode* CameraNode = InTimeData.EvaluatedConfig->GetSettingForBranch<UMovieGraphCameraSettingNode>(LayerData.BranchName, bIncludeCDOs);
-	if (CameraNode)
-	{
-		bRenderAllCameras = CameraNode->bRenderAllCameras;
-		if (CameraNode->bOverride_OverscanPercentage)
-		{
-			CameraOverscanFraction = FMath::Clamp(CameraNode->OverscanPercentage / 100.f, 0.f, 1.f);
-		}
-	}
-
-	// The Accumulator Resolution is the size of the accumulator we should allocate. This can be bigger than the final output resolution due to camera overscan and
-	// later cropping, ie: a 1920x1080 /w 10% overscan makes a 2112x1188 accumulator, and then the overscan crop rectangle crops it back down to 1080 for jpeg/etc,
-	// and for exr it sticks it in the margins.
-	const FIntPoint AccumulatorResolution = UMovieGraphBlueprintLibrary::GetOverscannedResolution(InTimeData.EvaluatedConfig, CameraOverscanFraction, CameraAspectRatio);
-	// Specifies a crop within the AccumulatorResolution for us to take center-out crops later where needed.
-	const FIntRect AccumulatorResolutionCropRect = UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(InTimeData.EvaluatedConfig, CameraOverscanFraction, CameraAspectRatio);
-	
-	// This is what the actual renders would be at, without overlap.
-	FIntPoint BackbufferResolution = FIntPoint(
-		FMath::CeilToInt((float)AccumulatorResolution.X / (float)TileCount.X),
-		FMath::CeilToInt((float)AccumulatorResolution.Y / (float)TileCount.Y)
-	);
-
-	// Tile size is the size of a tile before any overlap padding.
-	const FIntPoint TileSize = BackbufferResolution;
-
-	// We now apply the overlap ratio (which is effectively overscan) to the backbuffer, but we use twice the user-specified overscan. This is because
-	// in High Res Tiling it's "overlap" percentage, so 10% overlap implies 10% on each side, while for Overscan, 10% overscan implies 10% bigger.
-	BackbufferResolution = UE::MoviePipeline::ScaleResolutionByOverscan(TileOverlapFraction * 2, BackbufferResolution);
-
+	const FResolutionAndCameraInfo ResolutionAndCameraInfo = GetResolutionAndCameraInfo(InTimeData.EvaluatedConfig.Get());
+	const FIntPoint AccumulatorResolution = ResolutionAndCameraInfo.AccumulatorResolution;
+	const FIntPoint BackbufferResolution = ResolutionAndCameraInfo.BackbufferResolution;
 	if (HasRenderResourceParametersChanged(AccumulatorResolution, BackbufferResolution))
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Set-up Renderer: %s Layer: %s AccumulatorResolution: [%d, %d] BackbufferResolution: [%d, %d]"),
+		UE_LOGF(LogMovieRenderPipeline, Log, "Set-up Renderer: %ls Layer: %ls AccumulatorResolution: [%d, %d] BackbufferResolution: [%d, %d]",
 			*RenderDataIdentifier.RendererName, *RenderDataIdentifier.LayerName, AccumulatorResolution.X, AccumulatorResolution.Y, BackbufferResolution.X, BackbufferResolution.Y);
 
 		PrevAccumulatorResolution = AccumulatorResolution;
@@ -324,7 +520,6 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 	}
 
 	DefaultRenderer::FRenderTargetInitParams RenderTargetInitParams = GetRenderTargetInitParams(InTimeData, BackbufferResolution);
-
 
 	for (int32 TileY = 0; TileY < TileCount.Y; TileY++)
 	{
@@ -356,8 +551,9 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				}
 
 				// These are the parameters of our camera 
-				UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderer()->GetCameraInfo(LayerData.CameraIndex);
+				UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderCameraInfo();
 
+				FIntPoint TileSize = ResolutionAndCameraInfo.TileSize;
 				FIntPoint OverlappedPad = FIntPoint(FMath::CeilToInt(TileSize.X * TileOverlapFraction), FMath::CeilToInt(TileSize.Y * TileOverlapFraction));
 
 				CameraInfo.bAllowCameraAspectRatio = true;
@@ -370,14 +566,16 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				CameraInfo.SamplingParams.SpatialSampleIndex = SpatialIndex;
 				CameraInfo.SamplingParams.SpatialSampleCount = NumSpatialSamples;
 				CameraInfo.SamplingParams.SeedOffset = SeedOffset;
-				CameraInfo.ProjectionMatrixJitterAmount = FVector2D((SpatialShiftAmount.X) * 2.0f / (float)BackbufferResolution.X, SpatialShiftAmount.Y * -2.0f / (float)BackbufferResolution.Y);
-				CameraInfo.bUseCameraManagerPostProcess = !bRenderAllCameras;
+				FVector2D DefaultJitter = FVector2D(
+					SpatialShiftAmount.X * 2.0f / static_cast<float>(BackbufferResolution.X),
+					SpatialShiftAmount.Y * -2.0f / static_cast<float>(BackbufferResolution.Y));
+				CameraInfo.ProjectionMatrixJitterAmount = ComputeProjectionMatrixJitter(DefaultJitter, BackbufferResolution);
+				CameraInfo.bUseCameraManagerPostProcess = !ResolutionAndCameraInfo.bRenderAllCameras;
 
 				// Make sure our View Info is updated with the correct values from global camera overscan, this needs to happen
 				// before we start tinkering with the matrices for tiling.
-				CameraInfo.ViewInfo.ClearOverscan();
-				CameraInfo.ViewInfo.ApplyOverscan(CameraOverscanFraction);
-
+				const FIntPoint OutputResolution = UMovieGraphBlueprintLibrary::GetDesiredOutputResolution(InTimeData.EvaluatedConfig.Get(), ResolutionAndCameraInfo.CameraAspectRatio);
+				ReapplyOverscanPreservingEngineScaling(CameraInfo, ResolutionAndCameraInfo.OverscanFraction, ResolutionAndCameraInfo.AccumulatorResolution, OutputResolution);
 
 				// For this particular tile, what is the offset into the output image
 				FIntPoint OverlappedOffset = FIntPoint(CameraInfo.TilingParams.TileIndexes.X * TileSize.X - OverlappedPad.X, CameraInfo.TilingParams.TileIndexes.Y * TileSize.Y - OverlappedPad.Y);
@@ -385,8 +583,6 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				// Move the final render by this much in the accumulator to counteract the offset put into the view matrix.
 				// Note that when bAllowSpatialJitter is false, SpatialShiftX/Y will always be zero.
 				FVector2D OverlappedSubpixelShift = FVector2D(0.5f - SpatialShiftAmount.X, 0.5f - SpatialShiftAmount.Y);
-
-
 
 				// The Scene View Family must be constructed first as the FSceneView needs it to be constructed
 				UE::MovieGraph::Rendering::FViewFamilyInitData ViewFamilyInitData;
@@ -400,59 +596,11 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				ViewFamilyInitData.ShowFlags = ParentNodeThisFrame->GetShowFlags();
 				ViewFamilyInitData.ViewModeIndex = ParentNodeThisFrame->GetViewModeIndex();
 				ViewFamilyInitData.ProjectionMode = CameraInfo.ViewInfo.ProjectionMode;
+				ViewFamilyInitData.bIsCameraCut = InTimeData.bIsCameraCut;
 
-				FSceneViewStateInterface* ViewState = GetSceneViewState(ParentNodeThisFrame, TileX, TileY);
-				
-				// Optional system memory mirroring
-				if (ViewState && ParentNodeThisFrame->GetEnableHistoryPerTile() && ParentNodeThisFrame->GetEnablePageToSystemMemory())
-				{
-					ViewState->SystemMemoryMirrorRestore(SystemMemoryMirror.Get());
-				}
-
-				TSharedRef<FSceneViewFamilyContext> ViewFamily = CreateSceneViewFamily(ViewFamilyInitData);
-
-				FSceneViewInitOptions SceneViewInitOptions = CreateViewInitOptions(CameraInfo, ViewFamily.ToSharedPtr().Get(), ViewState);
-		
-		
-				CalculateProjectionMatrix(CameraInfo, SceneViewInitOptions, BackbufferResolution, AccumulatorResolution);
-	
-				// Modify the perspective matrix to do an off center projection, with overlap for high-res tiling
-				const bool bOrthographic = CameraInfo.ViewInfo.ProjectionMode == ECameraProjectionMode::Type::Orthographic;
-				ModifyProjectionMatrixForTiling(CameraInfo.TilingParams, bOrthographic, SceneViewInitOptions.ProjectionMatrix, CameraInfo.DoFSensorScale);
-		
-				// Scale the DoF sensor scale to counteract overscan, otherwise the size of Bokeh changes when you have Overscan enabled.
-				// This needs to come after we modify it for Tiling.
-				CameraInfo.DoFSensorScale *= 1.0 + CameraInfo.ViewInfo.GetOverscan();
-		 
-				// Construct a View to go within this family.
-				FSceneView* NewView = CreateSceneView(SceneViewInitOptions, ViewFamily, CameraInfo);
-
-				// Object Occlusion/Histories
-				{
-					// If we're using tiling, we force the reset of histories each frame so that we don't use the previous tile's
-					// object occlusion queries, as that causes things to disappear from some views.
-					if (TileCount.X > 1 || TileCount.Y > 1)
-					{
-						NewView->bForceCameraVisibilityReset = true;
-					}
-				}
-
-				// Viewport-look mode may need to apply additional customizations to the view
-		#if WITH_EDITOR
-				constexpr bool bExactMatch = true;
-				if (const UMovieGraphApplyViewportLookNode* ViewportLookNode = InTimeData.EvaluatedConfig->GetSettingForBranch<UMovieGraphApplyViewportLookNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs, bExactMatch))
-				{
-					ViewportLookNode->UpdateSceneView(NewView);
-				}
-		#endif	// WITH_EDITOR
-		
-				// Then apply Movie Render Queue specific overrides to the ViewFamily, and then to the SceneView.
-				ApplyMovieGraphOverridesToViewFamily(ViewFamily, ViewFamilyInitData);
-		
-				// ToDo: This really only needs access to the ViewFamily for path tracer related things,
-				// and would rather just take a FSceneView* 
-				ApplyMovieGraphOverridesToSceneView(ViewFamily, ViewFamilyInitData, CameraInfo);
-		
+				FCreateViewResult ViewResult = CreateConfiguredView(CameraInfo, ViewFamilyInitData, BackbufferResolution, AccumulatorResolution, ParentNodeThisFrame, TileX, TileY);
+				TSharedRef<FSceneViewFamilyContext> ViewFamily = ViewResult.ViewFamily;
+				FSceneView* NewView = ViewResult.View;
 
 				FHitProxyConsumer* HitProxyConsumer = nullptr;
 				const float DPIScale = 1.0f;
@@ -480,7 +628,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 					SampleState.OverlappedOffset = OverlappedOffset;
 					SampleState.OverlappedSubpixelShift = OverlappedSubpixelShift;
 					SampleState.OverscanFraction = CameraInfo.ViewInfo.GetOverscan();
-					SampleState.CropRectangle = AccumulatorResolutionCropRect;
+					SampleState.CropRectangle = ResolutionAndCameraInfo.AccumulatorResolutionCropRect;
 					SampleState.bAllowOCIO = ParentNodeThisFrame->GetAllowOCIO();
 					SampleState.bForceLosslessCompression = ParentNodeThisFrame->GetForceLosslessCompression();
 					SampleState.bAllowsCompositing = ParentNodeThisFrame->GetAllowsCompositing();
@@ -492,16 +640,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 
 				ApplyMovieGraphOverridesToSampleState(SampleState);
 
-				MetadataHelper::UpdateSpatialSampleMetadata(SceneViewInitOptions, SampleState.AdditionalFileMetadata, RenderDataIdentifier);
-				FString MetadataPrefix = UE::MoviePipeline::GetMetadataPrefixPath(RenderDataIdentifier);
-					UE::MoviePipeline::GetMetadataFromCameraLocRot(
-					CameraInfo.ViewInfo.Location, CameraInfo.ViewInfo.Rotation, 
-					CameraInfo.ViewInfo.PreviousViewTransform.Get(FTransform::Identity).GetLocation(), CameraInfo.ViewInfo.PreviousViewTransform.Get(FTransform::Identity).GetRotation().Rotator(), 
-					MetadataPrefix, SampleState.AdditionalFileMetadata
-				);
-				
-				// ToDo: If an actor had multiple cine camera components this could be wrong, but Sequencer also can't disambiguate between multiple camera components on a single actor.
-				UE::MoviePipeline::GetMetadataFromCineCamera(CameraInfo.ViewActor->GetComponentByClass<UCineCameraComponent>(), MetadataPrefix, SampleState.AdditionalFileMetadata);
+				WritePerViewMetadata(SampleState.AdditionalFileMetadata, *NewView, ViewResult.SceneViewInitOptions, CameraInfo, RenderDataIdentifier);
 
 				// If this was just to contribute to the history buffer, no need to go any further. Never discard if we're writing individual samples, though.
 				bool bRenderPass = (!InTimeData.bDiscardOutput && !ShouldDiscardOutput(ViewFamily, CameraInfo)) || SampleState.bWriteSampleToDisk;
@@ -553,6 +692,12 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 						// PPM passes are never the beauty pass.
 						PassSampleState.bIsBeautyPass = false;
 
+						// Post process materials that don't explicitly output alpha will inherit the render
+						// target's clear color (alpha=0), producing a fully transparent image. Detect this
+						// case so the accumulator/output path can force alpha to 1.0.
+						UMaterial* BaseMaterial = Material->GetMaterial();
+						PassSampleState.bForceOpaqueAlpha = !(BaseMaterial && BaseMaterial->IsPostProcessMaterialOutputingAlpha());
+
 						// PPM passes may override the file name format that they use.
 						PassSampleState.FilenameFormatOverride = ParentNode->GetPPMFileNameFormatString();
 
@@ -571,6 +716,15 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				// The denoiser is disabled during warm-up frames.
 				NewView->FinalPostProcessSettings.PathTracingEnableDenoiser = bIsRenderingState && ParentNodeThisFrame->GetAllowDenoiser();
 
+				// When buffer visualization PPMs are active, register a view extension that forces depth
+				// buffer decompression before post-processing. This prevents AMD HTile corruption when
+				// PPMs read SceneDepth as SRV after intermediate passes that normally trigger decompression
+				// (DOF, MotionBlur, TAA) have been skipped.
+				if (NumValidMaterials > 0)
+				{
+					ViewFamily->ViewExtensions.Add(MakeShareable(new FMovieGraphDepthDecompressExtension()));
+				}
+
 				// Submit the renderer to be rendered
 				GetRendererModule().BeginRenderingViewFamily(&Canvas, ViewFamily.ToSharedPtr().Get());
 
@@ -582,9 +736,12 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 					});
 
 				// After submission, if we're paging to system memory, mark the resources for download into system memory.
-				if (ViewState && ParentNodeThisFrame->GetEnableHistoryPerTile() && ParentNodeThisFrame->GetEnablePageToSystemMemory())
+				if (ParentNodeThisFrame->GetEnableHistoryPerTile() && ParentNodeThisFrame->GetEnablePageToSystemMemory())
 				{
-					ViewState->SystemMemoryMirrorBackup(SystemMemoryMirror.Get());
+					if (FSceneViewStateInterface* ViewState = GetSceneViewState(ParentNodeThisFrame, TileX, TileY))
+					{
+						ViewState->SystemMemoryMirrorBackup(SystemMemoryMirror.Get());
+					}
 				}
 
 				// Data may not be something we actually want to read back and write to disk after rendering.
@@ -653,7 +810,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 					}
 					else
 					{
-						UE_LOG(LogMovieRenderPipeline, Error, TEXT("De-queue post-submission parameters failed. Attempted to send a frame to post-render submission, but no frames were available in the FIFO queue."));
+						UE_LOGF(LogMovieRenderPipeline, Error, "De-queue post-submission parameters failed. Attempted to send a frame to post-render submission, but no frames were available in the FIFO queue.");
 					}
 				}
 				else
@@ -682,7 +839,7 @@ void FMovieGraphDeferredPass::PostRendererSubmission(
 		const FMinimalViewInfo CameraCache = InCameraInfo.ViewInfo;
 		
 		// Taking overscan into account.
-		const FIntPoint FullOutputSize = InSampleState.AccumulatorResolution;
+        const FIntPoint FullOutputSize = InSampleState.AccumulatorResolution;
 	
 		const float OutputSizeAspectRatio = FullOutputSize.X / (float)FullOutputSize.Y;
 		const float CameraAspectRatio = InCameraInfo.bAllowCameraAspectRatio ? CameraCache.AspectRatio : OutputSizeAspectRatio;
@@ -696,7 +853,7 @@ void FMovieGraphDeferredPass::PostRendererSubmission(
 		const FIntPoint TileViewMax = TileViewMin + InSampleState.BackbufferResolution;
 	
 		// Camera ratio constrained rect, clipped by the tile rect
-		FIntPoint ConstrainedViewMin = (FullOutputSize - ConstrainedFullSize) / 2;
+        FIntPoint ConstrainedViewMin = (FullOutputSize - ConstrainedFullSize) / 2;
 		FIntPoint ConstrainedViewMax = ConstrainedViewMin + ConstrainedFullSize;
 		ConstrainedViewMin = FIntPoint(FMath::Clamp(ConstrainedViewMin.X, TileViewMin.X, TileViewMax.X),
 			FMath::Clamp(ConstrainedViewMin.Y, TileViewMin.Y, TileViewMax.Y));
@@ -737,4 +894,10 @@ void FMovieGraphDeferredPass::PostRendererSubmission(
 	
 	FMovieGraphImagePassBase::PostRendererSubmission(InSampleState, InRenderTargetInitParams, InCanvas, InCameraInfo);
 }
+
+FVector2D FMovieGraphDeferredPass::ComputeProjectionMatrixJitter(const FVector2D& InDefaultJitter, const FIntPoint& InBackbufferResolution) const
+{
+	return InDefaultJitter;
+}
+
 } // namespace UE::MovieGraph::Rendering

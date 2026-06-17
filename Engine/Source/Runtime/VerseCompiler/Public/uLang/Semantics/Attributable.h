@@ -66,6 +66,7 @@ public:
     UE_API const TArray<CExpressionBase*> FindAttributeSubclassExprs(const CClass* AttributeClass, const CSemanticProgram& Program) const;
 
     UE_API TOptional<SAttribute> FindAttribute(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    UE_API TOptional<SAttribute> FindAttributeHack(const CClass* AttributeClass, const CSemanticProgram& Program) const;
     UE_API TArray<SAttribute> FindAttributes(const CClass* AttributeClass, const CSemanticProgram& Program) const;
 
     UE_API void AddAttributeClass(const CClass* AttributeClass);

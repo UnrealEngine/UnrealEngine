@@ -30,13 +30,13 @@ FPropertyLocalizationDataGatherer::FPropertyLocalizationDataGatherer(TArray<FGat
 	{
 		AllObjectsInPackage.Add(Object);
 		return true;
-	}, true, RF_Transient, EInternalObjectFlags::Garbage);
+	}, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
 
 	// Iterate over each root object in the package
 	// Note: This calls GetObjectsWithPackage rather than test the AllObjectsInPackage array, as external actors don't pass a "Object->GetOuter() == Package" test when trying to query for root objects
 	{
 		TArray<UObject*> RootObjectsInPackage;
-		GetObjectsWithPackage(Package, RootObjectsInPackage, false, RF_Transient, EInternalObjectFlags::Garbage);
+		GetObjectsWithPackage(Package, RootObjectsInPackage, EGetObjectsFlags::None, RF_Transient, EInternalObjectFlags::Garbage);
 
 		for (const UObject* Object : RootObjectsInPackage)
 		{
@@ -264,7 +264,7 @@ void FPropertyLocalizationDataGatherer::GatherLocalizationDataFromObject(const U
 	if (!(GatherTextFlags & EPropertyLocalizationGathererTextFlags::SkipSubObjects))
 	{
 		TArray<UObject*> InnerObjects;
-		GetObjectsWithOuter(Object, InnerObjects, false, RF_Transient, EInternalObjectFlags::Garbage);
+		GetObjectsWithOuter(Object, InnerObjects, EGetObjectsFlags::None, RF_Transient, EInternalObjectFlags::Garbage);
 		for (UObject* ChildObject : InnerObjects)
 		{
 			// if the child object as a package set, do not gather from it
@@ -558,7 +558,7 @@ void FPropertyLocalizationDataGatherer::GatherLocalizationDataFromChildTextPrope
 
 void FPropertyLocalizationDataGatherer::GatherTextInstance(const FText& Text, const FString& Description, const bool bIsEditorOnly)
 {
-	auto AddGatheredText = [this, &Description](const FString& InNamespace, const FString& InKey, const FTextSourceData& InSourceData, const bool InIsEditorOnly)
+	auto AddGatheredText = [this, &Description](const FString& InNamespace, const FString& InKey, const FTextSourceData& InSourceData, const bool InIsEditorOnly, const FString& InDevNotes)
 	{
 		FGatherableTextData* GatherableTextData = GatherableTextDataArray.FindByPredicate([&](const FGatherableTextData& Candidate)
 		{
@@ -593,6 +593,9 @@ void FPropertyLocalizationDataGatherer::GatherTextInstance(const FText& Text, co
 				SourceSiteContext.SiteDescription = Description;
 				SourceSiteContext.IsEditorOnly = InIsEditorOnly;
 				SourceSiteContext.IsOptional = false;
+#if WITH_EDITORONLY_DATA
+				SourceSiteContext.DevNotes = InDevNotes;
+#endif
 			}
 		}
 	};
@@ -621,7 +624,12 @@ void FPropertyLocalizationDataGatherer::GatherTextInstance(const FText& Text, co
 
 	// Always include the text without its package localization ID
 	const FString CleanNamespace = TextNamespaceUtil::StripPackageNamespace(Namespace);
-	AddGatheredText(CleanNamespace, Key, SourceData, bIsEditorOnly);
+#if WITH_EDITORONLY_DATA
+	AddGatheredText(CleanNamespace, Key, SourceData, bIsEditorOnly, Text.GetDevNotes());
+#else
+	static const FString EmptyString = TEXT("");
+	AddGatheredText(CleanNamespace, Key, SourceData, bIsEditorOnly, EmptyString);
+#endif
 
 #if USE_STABLE_LOCALIZATION_KEYS
 	// Sanity check that the text we gathered has the expected package localization ID
@@ -668,7 +676,7 @@ private:
 
 	#define SERIALIZEEXPR_INC
 	#define SERIALIZEEXPR_AUTO_UNDEF_XFER_MACROS
-	#include "UObject/ScriptSerialization.h"
+	#include "UObject/ScriptSerialization.inl"
 		return Expr;
 	#undef SERIALIZEEXPR_INC
 	#undef SERIALIZEEXPR_AUTO_UNDEF_XFER_MACROS
@@ -712,9 +720,6 @@ private:
 				iCode += sizeof(uint16);
 			}
 			while (Script[iCode-1] || Script[iCode-2]);
-
-			// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-			StringConv::InlineCombineSurrogates(LastParsedString);
 		}
 		else
 		{
@@ -738,6 +743,7 @@ private:
 			break;
 
 		case EBlueprintTextLiteralType::LocalizedText:
+		case EBlueprintTextLiteralType::LocalizedTextWithNotes:
 			{
 				bIsParsingText = true;
 
@@ -749,10 +755,21 @@ private:
 
 				SerializeExpr(iCode, Ar);
 				const FString TextNamespace = MoveTemp(LastParsedString);
+				
+				FString DevNotes;
+				if (TextLiteralType == EBlueprintTextLiteralType::LocalizedTextWithNotes)
+				{
+					SerializeExpr(iCode, Ar);
+					DevNotes = MoveTemp(LastParsedString);
+				}
 
 				bIsParsingText = false;
 
+#if WITH_EDITORONLY_DATA
+				const FText TextInstance = FText::AsLocalizable_Advanced(TextNamespace, TextKey, MoveTemp(SourceString), DevNotes);
+#else
 				const FText TextInstance = FText::AsLocalizable_Advanced(TextNamespace, TextKey, MoveTemp(SourceString));
+#endif
 				if (!PropertyLocalizationDataGatherer.IsDefaultTextInstance(TextInstance))
 				{
 					PropertyLocalizationDataGatherer.GatherTextInstance(TextInstance, FString::Printf(TEXT("%s [Script Bytecode]"), SourceDescription), bTreatAsEditorOnlyData);

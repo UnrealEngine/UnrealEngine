@@ -3,16 +3,16 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Logic/ChangelistService.h"
 #include "Logic/TasksService.h"
-#include "Logic/TagService.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
+#include "Logic/Services/Interfaces/ITagService.h"
+#include "Logic/Services/Interfaces/ILockdownService.h"
+#include "Logic/Services/Interfaces/ICredentialsService.h"
 #include "Logic/JiraService.h"
 #include "Logic/IntegrationService.h"
 #include "Logic/SwarmService.h"
 #include "Logic/PreflightService.h"
-#include "Logic/P4LockdownService.h"
-#include "Logic/CredentialsService.h"
 #include "Logic/UpdateService.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
 #include "Models/Tag.h"
@@ -31,7 +31,6 @@ enum class ESubmitToolAppState : uint8 {
 	Errored = 3,
 	P4BlockingOperation = 4,
 	Submitting = 5,
-	SubmitLocked = 6,
 	Finished = 7,
 };
 
@@ -45,34 +44,23 @@ namespace SubmitToolAppState {
 		{ ESubmitToolAppState::Initializing, StateList {
 				ESubmitToolAppState::WaitingUserInput,
 				ESubmitToolAppState::P4BlockingOperation,
-				ESubmitToolAppState::Errored,
-				ESubmitToolAppState::SubmitLocked
+				ESubmitToolAppState::Errored
 		}},
 		{ ESubmitToolAppState::WaitingUserInput, StateList {
 				ESubmitToolAppState::Submitting,
 				ESubmitToolAppState::Errored,
-				ESubmitToolAppState::P4BlockingOperation,
-				ESubmitToolAppState::SubmitLocked
+				ESubmitToolAppState::P4BlockingOperation
 		}},
 		{ ESubmitToolAppState::Errored, StateList {
-			ESubmitToolAppState::WaitingUserInput,
-			ESubmitToolAppState::SubmitLocked
+			ESubmitToolAppState::WaitingUserInput
 		}},
 		{ ESubmitToolAppState::P4BlockingOperation, StateList {
 				ESubmitToolAppState::WaitingUserInput,
 				ESubmitToolAppState::Errored,
-				ESubmitToolAppState::SubmitLocked,
 				ESubmitToolAppState::Finished
 		}},
 		{ ESubmitToolAppState::Submitting, StateList {
 				ESubmitToolAppState::WaitingUserInput,
-				ESubmitToolAppState::Errored,
-				ESubmitToolAppState::SubmitLocked,
-				ESubmitToolAppState::Finished
-		}},
-		{ ESubmitToolAppState::SubmitLocked, StateList {
-				ESubmitToolAppState::WaitingUserInput,
-				ESubmitToolAppState::SubmitLocked,
 				ESubmitToolAppState::Errored,
 				ESubmitToolAppState::Finished
 		}},
@@ -84,19 +72,20 @@ namespace SubmitToolAppState {
 
 DECLARE_MULTICAST_DELEGATE(FPreSubmitCallBack)
 DECLARE_MULTICAST_DELEGATE(FFilesRefresh)
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnSubmit, bool /*bSuccess*/)
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStateChanged, const ESubmitToolAppState /*InFrom*/, const ESubmitToolAppState /*InTo*/)
 
 class FModelInterface
 {
 public:
-	FModelInterface(const FSubmitToolParameters& InParameters);
+	FModelInterface(FSubmitToolParameters&& InParameters, const TSharedPtr<ISTSourceControlService>& InSourceControlService);
 	~FModelInterface();
 	void Dispose() const;
-	void ParseValidators() const;
-	void ParsePreSubmitOperations() const;
+	void ParseTasksConfig(const TMap<FString, FString>& InTasksConfig, TSharedRef<FTasksService> InOutTaskService);
 
 	void SetMainTab(TSharedPtr<SDockTab> InMainTab)									{ MainTab = InMainTab; }
 	TWeakPtr<SDockTab> GetMainTab() const											{ return MainTab; }
+	void SetDescriptionBox(const TWeakPtr<SWidget> InDescriptionBox)				{ DescriptionBox = InDescriptionBox; }
 
 	void ApplyTag(const FString& tagID) const										{ TagService->ApplyTag(tagID);}
 	void ApplyTag(const FTag& tag) const											{ TagService->ApplyTag(const_cast<FTag&>(tag)); ValidationService->InvalidateForChanges(ETaskArea::Changelist); }
@@ -110,7 +99,8 @@ public:
 	const TArray<const FTag*>& GetTagsArray() const									{ return TagService->GetTagsArray(); }
 	void RegisterTagUpdatedCallback(const FTagUpdated::FDelegate Callback)			{ TagService->OnTagUpdated.Add(Callback); }
 
-	void SetCLDescription(const FText& newDescription, bool DoNotInvalidate = false) const;
+	void SetCLDescription(const FText& newDescription, bool DoNotInvalidate = false);
+	void GenerateCLDescription();
 	void SendDescriptionToP4() const;
 	void UpdateCLFromP4Async() const;
 	const FString& GetCLDescription() const											{ return ChangelistService->GetCLDescription(); }
@@ -118,21 +108,22 @@ public:
 
 	FOnCLDescriptionUpdated& GetCLDescriptionUpdatedDelegate()						{ return ChangelistService->OnCLDescriptionUpdated; }
 	
-	const TArray<FSourceControlStateRef>& GetFilesInCL() const						{ return ChangelistService->GetFilesInCL(); }
-	const TArray<FString>& GetDepotFilesInCL() const								{ return ChangelistService->GetFilesDepotPaths(); }
+	const TArray<FSCFileRef>& GetFilesInCL() const									{ return ChangelistService->GetFilesInCL(); }
 	bool HasShelvedFiles() const													{ return ChangelistService->HasShelvedFiles(); }
 
-	bool IsP4OperationRunning(FName OperationName = FName()) const					{ return SubmitToolState == ESubmitToolAppState::P4BlockingOperation || ChangelistService->IsP4OperationRunning(OperationName); }
-	bool IsBlockingOperationRunning() const											{ return SubmitToolState == ESubmitToolAppState::P4BlockingOperation || SwarmService->IsRequestRunning() || JiraService->IsBlockingRequestRunning() || P4LockdownService->IsBlockingOperationRunning(); }
-	void CancelP4Operations(FName OperationName = FName()) const					{ ChangelistService->CancelP4Operations(OperationName); SwarmService->CancelOperations(); }
+	bool IsP4OperationRunning() const												{ return ChangelistService->HasP4OperationsRunning(); }
+	bool IsBlockingOperationRunning() const											{ return SwarmService->IsRequestRunning() || JiraService->IsBlockingRequestRunning() || P4LockdownService->IsBlockingOperationRunning(); }
+	void CancelP4Operations(FName OperationName = FName()) const					{ ChangelistService->CancelP4Operations(); SwarmService->CancelOperations(); }
 
-	void ValidateChangelist() const													{ ValidationService->QueueAll(); }
-	void ValidateSingle(const FName& ValidatorId, bool bForce = true)				{ ValidationService->QueueSingle(ValidatorId, bForce); }
+	void ValidateChangelist() const;
+	void ValidateSingle(const FName& ValidatorId, bool bForce = true) const;
+	void ValidateByArea(const ETaskArea InValidateArea) const;
 	void ToggleValidator(const FName& ValidatorId);
 	void ValidateCLDescription() const												{ ValidationService->StopTasksByArea(ETaskArea::Changelist); ValidationService->QueueByArea(ETaskArea::Changelist); }
 	bool IsCLValid() const															{ return ValidationService->GetIsRunSuccessful(!IsIntegrationRequired()); }
 	bool CanLaunchPreflight() const;
 	void EvaluateDisabledValidatorsTag();
+	void EvaluateFailedValidatorsTag();
 	void ReevaluateSubmitToolTag();
 	void UpdateSubmitToolTag(bool InbAdd);
 	bool HasSubmitToolTag() const;
@@ -141,6 +132,8 @@ public:
 	const TArray<TWeakPtr<const FValidatorBase>>& GetPreSubmitOperations() const	{ return PresubmitOperationsService->GetTasks(); }
 	void CancelValidations(const FName& InValidatorId = FName(), bool InbAsFailed = false) const { ValidationService->StopTasks(InValidatorId, InbAsFailed); }
 	void CheckForFileEdits() const													{ ValidationService->CheckForLocalFileEdit(); }
+
+	bool IsDescriptionGenerationRunning() const										{ return DescGenProcess != nullptr && DescGenProcess->IsRunning(); }
 
 	FDelegateHandle AddSingleValidatorFinishedCallback
 		(const FOnSingleTaskFinished::FDelegate& Callback) const					{ return ValidationService->OnSingleTaskFinished.Add(Callback); }
@@ -172,13 +165,15 @@ public:
 	static bool GetInputEnabled();
 	static void SetErrorState()														{ ChangeState(ESubmitToolAppState::Errored);}
 	static const ESubmitToolAppState GetState()										{ return SubmitToolState; }
-	bool IsSubmitBlocked() const													{ return SubmitToolState == ESubmitToolAppState::SubmitLocked; }
-	void DeleteShelvedFiles() const													{ ChangelistService->DeleteShelvedFiles(DeleteShelveCallback); }
+	void DeleteShelvedFiles() const													{ ChangelistService->DeleteShelvedFiles(); }
+	void ReplaceShelvedFiles() const												{ ChangelistService->ReplaceShelvedFiles(); }
+
 
 	void RequestPreflight(bool bForceStart = false);
 	bool IsPreflightRequestInProgress() const										{ return PreflightService->IsRequestInProgress(); }
+	bool IsShelfReady() const														{ return ChangelistService->IsShelfReady(); }
 	bool IsPreflightQueued() const													{ return bPreflightQueued; }
-	void RefreshPreflightInformation() const										{ PreflightService->FetchPreflightInfo(); UE_LOG(LogSubmitTool, Log, TEXT("Requesting preflight information...")); }
+	void RefreshPreflightInformation() const										{ PreflightService->FetchPreflightInfo(); UE_LOGF(LogSubmitTool, Log, "Requesting preflight information..."); }
 	const TUniquePtr<FPreflightList>& GetPreflightData()							{ return PreflightService->GetPreflightData(); }
 
 
@@ -197,17 +192,37 @@ public:
 	TWeakPtr<FSwarmService> GetSwarmService() { return this->SwarmService; }
 	TWeakPtr<FPreflightService> GetPreflightService() { return this->PreflightService; }
 
-	bool bIsUserInAllowlist = false;
+	FSubmitToolLockdownData LockdownStatus;
+	TSet<FString> FixedLockdownIds;
+	TMap<FName, TSet<FString>> DynamicValidatorLockdownIds;
+	void DynamicValidatorLockdownRefreshed(const FValidatorBase& InValidator);
+	void ReevaluateControlledLockdown();
+	bool EvaluateControlledLockdownAllowed();
 
 	const FSubmitToolParameters& GetParameters() const { return Parameters; }
 
-	bool IsIntegrationRequired() const { return GetState() == ESubmitToolAppState::SubmitLocked; };
-	void RequestIntegration() const;
-	const TMap<FString, TSharedPtr<FIntegrationOptionBase>>& GetIntegrationOptions() { return FNIntegrationService->GetIntegrationOptions(); }
-	bool ValidateIntegrationOptions(bool bSilent) const	{ return FNIntegrationService->ValidateIntegrationOptions(bSilent); }
+	const FString& GetTitleMessage() const;
+	bool IsIntegrationRequired() const { return LockdownStatus.LockdownType == ELockdownType::Hardcore; };
+	bool IsSubmissionBlocked() const { return bIsControlledLock; }
+	void RequestIntegration();
+	const TMap<FString, TSharedPtr<FIntegrationOptionBase>>& GetIntegrationOptions() { return IntegrationService->GetIntegrationOptions(); }
+	bool ValidateIntegrationOptions(bool bSilent) const	
+	{
+		if (IntegrationService->ValidateIntegrationOptions(bSilent))
+		{
+			if (!HasSubmitToolTag())
+			{
+				ValidateCLDescription();
+			}
+
+			return true;
+		}
+		return false;
+	}
 
 
 	static FOnStateChanged OnStateChanged;
+	FOnSubmit SubmitFinishedCallback;
 	FPreSubmitCallBack PrepareSubmitCallBack;
 	FFilesRefresh FileRefreshedCallback;
 	bool bSubmitOnSuccessfulValidation = false;
@@ -242,63 +257,45 @@ public:
 	}
 
 private:	
-	const FSubmitToolParameters& Parameters;
-	void OnChangelistRefresh(ETaskArea InChangeType)
-	{
-		if((InChangeType & ETaskArea::Changelist) == ETaskArea::Changelist)
-		{
-			TagService->ParseCLDescription();
-		}
-
-		if((InChangeType & ETaskArea::LocalFiles) == ETaskArea::LocalFiles)
-		{
-			FileRefreshedCallback.Broadcast();		
-		}
-
-		if((InChangeType & (ETaskArea::LocalFiles | ETaskArea::ShelvedFiles)) != ETaskArea::None)
-		{
-			RefreshStateBasedOnFiles();
-		}
-
-
-		ValidationService->InvalidateForChanges(InChangeType);
-	}
+	const FSubmitToolParameters Parameters;
+	void OnChangelistRefresh(ETaskArea InChangeType);
+	void PreValidate(const TArray<const TWeakPtr<const FValidatorBase>>& InValidators) const;
 	void RefreshStateBasedOnFiles();
 	void OnChangelistReady(bool bIsValid);
-	void RevertUnchangedAndSubmit();
 	void Submit();
-	void OnDeleteShelveOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result);
-	void OnRevertUnchangedOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result);
 	void OnPresubmitOperationsComplete(bool bInSuccess);
-	void OnSubmitOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result);
+	void OnSubmitOperationComplete(const FSCCommand& InCmd);
 	void OnGetUsersFromSwarmCompleted(const TUniquePtr<FSwarmReview>& InReview, const FString& InErrorMessage);
 	void OnSwarmCreateCompleted(bool InResult, const FString& InErrorMessage);
+	bool RemoveTagFromDescription(const FString& InTag, FString& InOutCLDescription) const;
 
 	FOnChangeListReadyDelegate CLReadyCallback;
 	FOnChangelistRefreshDelegate CLRefreshCallback;
-	FSourceControlOperationComplete SubmitFinishedCallback;
-	FSourceControlOperationComplete DeleteShelveCallback;
-	FSourceControlOperationComplete RevertUnchangedCallback;
 	FDelegateHandle OnValidationStateUpdatedHandle;
 	FDelegateHandle OnValidationFinishedHandle;
 	FDelegateHandle OnPresubmitFinishedHandle;
 	FDelegateHandle OnSingleValidationFinishedHandle;
+	TUniquePtr<FProcessWrapper> DescGenProcess;
+	FString GeneratedDescription;
 
 	TSharedPtr<ISTSourceControlService> SourceControlService;
-	TSharedPtr<FChangelistService> ChangelistService;
-	TSharedPtr<FP4LockdownService> P4LockdownService;
-	TSharedPtr<FTagService> TagService;
+	TSharedPtr<IChangelistService> ChangelistService;
+	TSharedPtr<ILockdownService> P4LockdownService;
+	TSharedPtr<ITagService> TagService;
 	TSharedPtr<FTasksService> ValidationService;
 	TSharedPtr<FJiraService> JiraService;
 	TSharedPtr<FPreflightService> PreflightService;
 	TWeakPtr<SDockTab> MainTab;
+	TWeakPtr<SWidget> DescriptionBox;
 	TSharedPtr<FTasksService> PresubmitOperationsService;
-	TSharedPtr<FIntegrationService> FNIntegrationService;
+	TSharedPtr<FIntegrationService> IntegrationService;
 	TSharedPtr<FSwarmService> SwarmService;
-	TSharedPtr<FCredentialsService> CredentialsService;
+	TSharedPtr<ICredentialsService> CredentialsService;
 	TSharedPtr<FUpdateService> UpdateService;
 	TSharedPtr<FSubmitToolServiceProvider> ServiceProvider;
 	bool bPreflightQueued = false;
+	bool bIsControlledLock = false;
+	mutable FString TitleMessage;
 	bool Tick(float InDeltaTime);
 
 	static ESubmitToolAppState SubmitToolState;

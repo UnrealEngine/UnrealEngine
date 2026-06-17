@@ -3,13 +3,19 @@
 
 #include "MetasoundFrontend.h"
 
+#include "Delegates/IDelegateInstance.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "Interfaces/IPluginManager.h"
 #include "MetasoundAudioBuffer.h"
+#include "MetasoundChannelAgnosticType.h"
 #include "MetasoundDataTypeRegistrationMacro.h"
 #include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundFrontendGraph.h"
+#include "MetasoundFrontendNodeClassRegistryPrivate.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
+#include "MetasoundFrontendModuleRegistrationMacros.h"
 #include "MetasoundFrontendRegistryContainer.h"
 #include "MetasoundFrontendRegistryTransaction.h"
 #include "MetasoundJsonBackend.h"
@@ -36,7 +42,7 @@ namespace Metasound
 			FMetasoundFrontendClass ClassDescription;
 
 			ClassDescription.Metadata = FMetasoundFrontendClassMetadata::GenerateClassMetadata(InNodeMetadata, ClassType);
-			ClassDescription.SetDefaultInterface(FMetasoundFrontendClassInterface::GenerateClassInterface(InNodeMetadata.DefaultInterface));
+			ClassDescription.SetDefaultInterface(FMetasoundFrontendClassInterface::GenerateClassInterface(InNodeMetadata.DefaultInterface.CreateVertexInterface()));
 #if WITH_EDITORONLY_DATA
 			ClassDescription.Style = FMetasoundFrontendClassStyle::GenerateClassStyle(InNodeMetadata.DisplayStyle);
 #endif // WITH_EDITORONLY_DATA
@@ -114,7 +120,7 @@ namespace Metasound
 					if (!bCreateProxies &&
 						((EMetasoundFrontendLiteralType::UObject == LiteralType) || (EMetasoundFrontendLiteralType::UObjectArray == LiteralType)))
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Ignoring default literal set on vertex %s of node %s. Please update construct of node to use FNodeData"), *ClassInput.Name.ToString(), *InNodeClass.Metadata.GetClassName().ToString());
+						UE_LOGF(LogMetaSound, Warning, "Ignoring default literal set on vertex %ls of node %ls. Please update construct of node to use FNodeData", *ClassInput.Name.ToString(), *InNodeClass.Metadata.GetClassName().ToString());
 						DefaultLiteral = nullptr;
 					}
 				}
@@ -187,23 +193,62 @@ class FMetasoundFrontendModule : public IModuleInterface
 {
 	virtual void StartupModule() override
 	{
+		using namespace Metasound;
 		using namespace Metasound::Frontend;
 
 		RegisterNodeTemplate(MakeUnique<FAudioAnalyzerNodeTemplate>());
 		RegisterNodeTemplate(MakeUnique<FInputNodeTemplate>());
 		RegisterNodeTemplate(MakeUnique<FRerouteNodeTemplate>());
 		METASOUND_REGISTER_ITEMS_IN_MODULE
+
+#if WITH_EDITORONLY_DATA
+		FVersioningManager::Initialize();
+#endif // WITH_EDITORONLY_DATA
+
+		FModuleManager::LoadModuleChecked<IModuleInterface>("AudioChannelAgnosticCore");
+		OnPluginUnmountedHandle = IPluginManager::Get().OnPluginUnmounted().AddLambda([](IPlugin& Plugin)
+		{
+			FNodeClassRegistry::Get().NotifyPluginUnmounted(Plugin);
+		});
+
+		// Only register/unregister CAT types if the experimental plugin is enabled. 
+		if (IsExperimentalPluginEnabled())
+		{
+			RegisterDataType<FChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+			RegisterDataType<FCompositeChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+			RegisterDataType<FDiscreteChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+			RegisterDataType<FSoundfieldChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+		}
 	}
 
 	virtual void ShutdownModule() override
 	{
+		using namespace Metasound;
 		using namespace Metasound::Frontend;
+
+		IPluginManager::Get().OnPluginUnmounted().Remove(OnPluginUnmountedHandle);
+
+#if WITH_EDITORONLY_DATA
+		FVersioningManager::Shutdown();
+#endif // WITH_EDITORONLY_DATA
 
 		METASOUND_UNREGISTER_ITEMS_IN_MODULE
 		UnregisterNodeTemplate(FAudioAnalyzerNodeTemplate::ClassName, FAudioAnalyzerNodeTemplate::VersionNumber);
 		UnregisterNodeTemplate(FInputNodeTemplate::ClassName, FInputNodeTemplate::VersionNumber);
 		UnregisterNodeTemplate(FRerouteNodeTemplate::ClassName, FRerouteNodeTemplate::VersionNumber);
+
+		// Only register/unregister CAT types if the experimental plugin is enabled. 
+		if (IsExperimentalPluginEnabled())
+		{
+			UnregisterDataType<FChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+			UnregisterDataType<FCompositeChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+			UnregisterDataType<FDiscreteChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+			UnregisterDataType<FSoundfieldChannelAgnosticType>(METASOUND_GET_MODULE_LIST_INFO);
+		}
 	}
+
+private:
+	FDelegateHandle OnPluginUnmountedHandle;
 };
 
 METASOUND_IMPLEMENT_MODULE_REGISTRATION_LIST

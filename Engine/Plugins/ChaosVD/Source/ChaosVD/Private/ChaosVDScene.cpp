@@ -150,7 +150,7 @@ void FChaosVDScene::UpdateFromRecordedSolverStageData(const int32 SolverID, cons
 	}
 	else
 	{
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Attempted to playback a solver frame from an invalid solver container"), ANSI_TO_TCHAR(__FUNCTION__));	
+		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Attempted to playback a solver frame from an invalid solver container", ANSI_TO_TCHAR(__FUNCTION__));	
 	}
 
 	if (!SolverSceneData)
@@ -275,7 +275,7 @@ void FChaosVDScene::HandleEnterNewGameFrame(int32 FrameNumber, const TArray<int3
 		AChaosVDSolverInfoActor* SolverInfoActor = GetOrCreateSolverInfoActor(SolverID);
 		if (!ensure(SolverInfoActor))
 		{
-			UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to create solver data actor for id [%d]"), __func__, SolverID);
+			UE_LOGF(LogChaosVDEditor, Error, "[%s] Failed to create solver data actor for id [%d]", __func__, SolverID);
 		}
 	}
 
@@ -285,7 +285,7 @@ void FChaosVDScene::HandleEnterNewGameFrame(int32 FrameNumber, const TArray<int3
 	{
 		if (!AvailableSolversSet.Contains(RemoveIterator.Key()))
 		{
-			UE_LOG(LogChaosVDEditor, Log, TEXT("[%s] Removing Solver [%d] as it is no longer present in the recording"), ANSI_TO_TCHAR(__FUNCTION__), RemoveIterator.Key());
+			UE_LOGF(LogChaosVDEditor, Log, "[%ls] Removing Solver [%d] as it is no longer present in the recording", ANSI_TO_TCHAR(__FUNCTION__), RemoveIterator.Key());
 
 			if (AChaosVDSolverInfoActor* SolverInfoActor = RemoveIterator.Value())
 			{
@@ -392,11 +392,21 @@ Chaos::FConstImplicitObjectPtr FChaosVDScene::GetUpdatedGeometry(int32 GeometryI
 		}
 		else
 		{
-			UE_LOG(LogChaosVDEditor, Warning, TEXT("Geometry for key [%d] is not loaded in the recording yet"), GeometryID);
+			UE_LOGF(LogChaosVDEditor, Warning, "Geometry for key [%d] is not loaded in the recording yet", GeometryID);
 		}
 	}
 
 	return nullptr;
+}
+
+const Chaos::FImplicitObject* FChaosVDScene::UnpackGeometry(const Chaos::FImplicitObject* InImplicitObject, Chaos::FRigidTransform3& InOutTransform) const
+{
+	return GeometryGenerator->UnpackImplicitObject(InImplicitObject, InOutTransform);
+}
+
+bool FChaosVDScene::DoesGeometryNeedUnpacking(const Chaos::FImplicitObject* InImplicitObject) const
+{
+	return GeometryGenerator->ImplicitObjectNeedsUnpacking(InImplicitObject);
 }
 
 TSharedPtr<FChaosVDSceneParticle> FChaosVDScene::GetParticleInstance(int32 SolverID, int32 ParticleID)

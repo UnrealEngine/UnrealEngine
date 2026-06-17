@@ -2,33 +2,30 @@
 
 from __future__ import annotations
 
+from enum import IntEnum
 import pathlib
 from typing import Callable
 from uuid import UUID
 
 from PySide6 import QtCore, QtWidgets
 
-from switchboard import message_protocol, switchboard_widgets
-from switchboard.config import CONFIG, Setting, BoolSetting, FilePathSetting, StringSetting
+from switchboard import message_protocol
+from switchboard.config import (
+    CONFIG, Setting, BoolSetting, FilePathListSetting, FilePathSetting, FloatSetting, StringSetting)
 from switchboard.devices.device_base import Device, DeviceStatus, PluginHeaderWidgets
-from switchboard.devices.unreal.plugin_unreal import (DeviceUnreal, DeviceWidgetUnreal, ProgramStartQueue,
-                                                      ProgramStartQueueItem)
+from switchboard.devices.unreal.plugin_unreal import DeviceUnreal, DeviceWidgetUnreal, ProgramStartQueueItem
 from switchboard.switchboard_logging import LOGGER
+
+
+class LiveLinkHubTopologyMode(IntEnum):
+    Hub = 0
+    Spoke = 1
 
 
 class DeviceLiveLinkHub(DeviceUnreal):
     LLH_PROG_NAME = 'livelinkhub'
 
-    all_llh_devices: set[DeviceLiveLinkHub] = set()
-
     csettings: dict[str, Setting] = {
-        'primary_device_name': StringSetting(
-            attr_name='primary_device_name',
-            nice_name='Primary Device',
-            value='',
-            tool_tip='Identifies which Live Link Hub device should operate in "hub" (non-spoke) mode',
-            show_ui=False,
-        ),
         'executable_name': StringSetting(
             attr_name='executable_name',
             nice_name='Live Link Hub executable filename',
@@ -44,10 +41,11 @@ class DeviceLiveLinkHub(DeviceUnreal):
         ),
         'session_path': FilePathSetting(
             attr_name='session_path',
-            nice_name='Session File Path',
+            nice_name='Config File Path',
             value='',
             tool_tip='Path to the Live Link Hub session file to load on startup',
             category='General Settings',
+            file_path_filter="JSON files (*.json);;All Files (*)",
         ),
         'retrieve_logs': BoolSetting(
             attr_name='retrieve_logs',
@@ -56,12 +54,35 @@ class DeviceLiveLinkHub(DeviceUnreal):
             tool_tip='When checked, retrieves logs after Live Link Hub terminates',
             category='General Settings',
         ),
+        'soft_kill_timeout': FloatSetting(
+            attr_name='soft_kill_timeout',
+            nice_name='Soft Kill Timeout',
+            value=3.0,
+            tool_tip=(
+                'Timeout in seconds for graceful process shutdown before force termination. '
+                'Live Link Hub processes have this amount of time to save state and clean up before being forcefully killed.'
+            ),
+            category='General Settings',
+            show_ui=False,  # For now, avoiding the extra clutter.
+        ),
         'disable_crash_recovery': BoolSetting(
             attr_name='disable_crash_recovery',
             nice_name='Disable Crash Recovery',
             value=False,
             tool_tip='Stops Live Link Hub from prompting to recover after an unclean shutdown.',
             category='General Settings',
+        ),
+        'vendor_plugin_paths': FilePathListSetting(
+            attr_name='vendor_plugin_paths',
+            nice_name='Vendor Plugin Paths',
+            value=[],
+            tool_tip=(
+                'List of vendor / third-party .uplugin files to compile into LiveLinkHub '
+                'and enable at runtime. Paths may be absolute or relative to the engine '
+                'workspace root. See InstalledLiveLinkHubBuild.xml for examples.'
+            ),
+            category='General Settings',
+            file_path_filter='Unreal Plugin (*.uplugin);;All Files (*)',
         ),
         'port': DeviceUnreal.csettings['port'],
     }
@@ -70,6 +91,12 @@ class DeviceLiveLinkHub(DeviceUnreal):
         super().__init__(name, address, *args, **kwargs)
 
         self.widget: DeviceWidgetLiveLinkHub
+        self.setting_spoke_mode = BoolSetting(
+            attr_name='spoke_mode',
+            nice_name='Spoke Mode',
+            value=kwargs.pop('spoke_mode', False),
+            tool_tip='Whether to start this instance of Live Link Hub in "spoke" topology mode',
+        )
 
     @property
     def llh_proj_dir(self) -> pathlib.Path:
@@ -77,23 +104,25 @@ class DeviceLiveLinkHub(DeviceUnreal):
         engine_dir = pathlib.Path(CONFIG.ENGINE_DIR.get_value(self.name))
         return engine_dir / 'Source' / 'Programs' / 'LiveLinkHub'
 
-    @classmethod
-    def select_device_as_primary(cls, selected_device: DeviceLiveLinkHub):
-        ''' Selects the given device as the "hub" (non-spoke) device '''
+    def _resolved_vendor_plugin_paths(self) -> list[str]:
+        '''
+        Returns the configured vendor plugin paths with empty entries removed.
+        Relative paths are resolved against the workspace root (parent of ENGINE_DIR),
+        matching the convention used by InstalledLiveLinkHubBuild.xml.
+        '''
+        raw_paths = DeviceLiveLinkHub.csettings['vendor_plugin_paths'].get_value(self.name) or []
+        workspace_root = pathlib.Path(CONFIG.ENGINE_DIR.get_value(self.name)).parent
 
-        cls.csettings['primary_device_name'].update_value(selected_device.name)
-
-        for dev in cls.all_llh_devices:
-            if dev.widget:
-                dev.widget.primary_button.setChecked(dev.name == selected_device.name)
-
-    def is_primary(self):
-        ''' Check if the device is the "hub" (non-spoke) device or not '''
-        return self.name == DeviceLiveLinkHub.csettings['primary_device_name'].get_value()
-
-    def select_as_primary(self):
-        ''' Selects this device as the "hub" (non-spoke) device '''
-        DeviceLiveLinkHub.select_device_as_primary(self)
+        resolved: list[str] = []
+        for entry in raw_paths:
+            entry = (entry or '').strip()
+            if not entry:
+                continue
+            path = pathlib.Path(entry)
+            if not path.is_absolute():
+                path = workspace_root / path
+            resolved.append(str(path))
+        return resolved
 
     #@override
     @classmethod
@@ -103,12 +132,17 @@ class DeviceLiveLinkHub(DeviceUnreal):
     #@override
     def device_settings(self):
         return Device.device_settings(self) + [
+            self.setting_spoke_mode
         ]
 
     #@override
     def setting_overrides(self):
         return [
+            DeviceUnreal.csettings['udpmessaging_unicast_endpoint'],
+            DeviceUnreal.csettings['udpmessaging_extra_static_endpoints'],
             DeviceLiveLinkHub.csettings['command_line_arguments'],
+            DeviceLiveLinkHub.csettings['session_path'],
+            DeviceLiveLinkHub.csettings['vendor_plugin_paths'],
             CONFIG.ENGINE_DIR,
             CONFIG.SOURCE_CONTROL_WORKSPACE,
         ]
@@ -119,31 +153,21 @@ class DeviceLiveLinkHub(DeviceUnreal):
         return super().plugin_header_widget_config() & ~PluginHeaderWidgets.AUTOJOIN_MU
 
     #@override
-    @classmethod
-    def added_device(cls, device: DeviceLiveLinkHub):
-        super().added_device(device)
-
-        assert device not in DeviceLiveLinkHub.all_llh_devices
-        DeviceLiveLinkHub.all_llh_devices.add(device)
-
-        if not cls.csettings['primary_device_name'].get_value():
-            # Automatically make the first added device "primary"
-            cls.select_device_as_primary(device)
-
-    #@override
-    @classmethod
-    def removed_device(cls, device: DeviceLiveLinkHub):
-        super().removed_device(device)
-
-        assert device in DeviceLiveLinkHub.all_llh_devices
-        DeviceLiveLinkHub.all_llh_devices.remove(device)
-
-    #@override
     def device_widget_registered(self, device_widget: DeviceWidgetLiveLinkHub):
         super().device_widget_registered(device_widget)
 
-        device_widget.signal_device_widget_primary.connect(self.select_as_primary)
-        device_widget.primary_button.setChecked(self.is_primary())
+        # Reflect current mode in the widget
+        if self.setting_spoke_mode.get_value():
+            current_mode = LiveLinkHubTopologyMode.Spoke
+        else:
+            current_mode = LiveLinkHubTopologyMode.Hub
+
+        device_widget.mode_dropdown.setCurrentIndex(current_mode)
+
+        # Respond to mode changes via the widget
+        device_widget.signal_device_widget_spoke_mode.connect(
+            lambda new_is_spoke: self.setting_spoke_mode.update_value(new_is_spoke)
+        )
 
     #@override
     @property
@@ -160,32 +184,54 @@ class DeviceLiveLinkHub(DeviceUnreal):
         return DeviceLiveLinkHub.csettings['session_path'].get_value(self.name)
 
     #@override
+    def setup_osc_client(self, osc_port):
+        ''' Live Link Hub devices should not send or receive OSC '''
+        return
+
+    #@override
+    def send_osc_message(self, command, value, log=True):
+        ''' Live Link Hub devices should not send or receive OSC '''
+        return
+
+    #@override
     def get_remote_log_path(self):
         return self.llh_proj_dir / 'Saved' / 'Logs'
 
     #@override
     def generate_unreal_command_line_args(self, map_name: str):
-        command_line_args = f'{self.extra_cmdline_args_setting}'
+        command_line_args: list[str] = []
+        command_line_args.append(f'{self.extra_cmdline_args_setting}')
 
-        command_line_args += f' Log={self.log_filename}'
+        command_line_args.append(f'Log={self.log_filename}')
 
-        if self.is_primary():
-            command_line_args += ' -hub'
-            command_line_args += ' -UDPMESSAGING_SHARE_KNOWN_NODES=1'
+        if self.setting_spoke_mode.get_value() == False:
+            command_line_args.extend(['-hub',
+                                      '-UDPMESSAGING_SHARE_KNOWN_NODES=1'])
         else:
-            command_line_args += ' -spoke'
+            command_line_args.append('-spoke')
+
+        # UdpMessaging endpoints
+        command_line_args.extend(self.build_udpmessaging_args())
 
         if self.session_path:
-            command_line_args += f' -SessionPath="{self.session_path}"'
+            command_line_args.append(f' -SessionPath="{self.session_path}"')
+
+        # Enable any user-specified vendor plugins at runtime. LiveLinkHub disables
+        # engine plugins by default, so plugins compiled in via -Plugin=<path> at
+        # build time still need to be explicitly enabled when launching.
+        vendor_plugin_paths = self._resolved_vendor_plugin_paths()
+        if vendor_plugin_paths:
+            plugin_names = ','.join(pathlib.Path(p).stem for p in vendor_plugin_paths)
+            command_line_args.append(f'-EnablePlugins={plugin_names}')
 
         if DeviceLiveLinkHub.csettings['disable_crash_recovery'].get_value():
-            command_line_args += (
+            command_line_args.append(
                 ' -ini:Engine:'
                 '[/Script/LiveLinkHub.LiveLinkHubSettings]:'
                 'bEnableCrashRecovery=false'
             )
 
-        return command_line_args
+        return ' '.join(command_line_args)
 
     #@override
     def launch(self, map_name: str):
@@ -214,15 +260,19 @@ class DeviceLiveLinkHub(DeviceUnreal):
         )
 
     #@override
-    def close(self, force=False):
+    def close(self, force=False, soft_kill_timeout=None):
         llh_puuids = self.program_start_queue.running_puuids_named(self.LLH_PROG_NAME)
+
+        # Get soft kill timeout for this device (use provided value or setting)
+        if soft_kill_timeout is None:
+            soft_kill_timeout = DeviceLiveLinkHub.csettings['soft_kill_timeout'].get_value(self.name)
 
         if not llh_puuids:
             self.status = DeviceStatus.CLOSED
         else:
             self.status = DeviceStatus.CLOSING
             for llh_puuid in llh_puuids:
-                _, msg = message_protocol.create_kill_process_message(llh_puuid)
+                _, msg = message_protocol.create_kill_process_message(llh_puuid, soft_kill_timeout)
                 self.unreal_client.send_message(msg)
 
     #@override
@@ -264,17 +314,25 @@ class DeviceLiveLinkHub(DeviceUnreal):
         requesting_device: DeviceUnreal,
         puuid_dependency: UUID | None = None,
     ) -> UUID | None:
-        ubt_args = (f'LiveLinkHub {requesting_device.target_platform} Development -Progress')
+        ubt_args = f'LiveLinkHub {requesting_device.target_platform} Development -Progress'
+        # Enable additional plugins by name (matches the -EnablePlugin=<Name> pattern
+        # used in InstalledLiveLinkHubBuild.xml). Note: do NOT use UBT's -Plugin=<path>
+        # form here — that puts UBT into single foreign-plugin build mode and replaces
+        # the target's EnablePlugins list, which would drop all the LiveLink* and
+        # MetaHumanLiveLink* modules baked into LiveLinkHub.Target.cs.
+        for plugin_path in self._resolved_vendor_plugin_paths():
+            plugin_name = pathlib.Path(plugin_path).stem
+            ubt_args += f' -EnablePlugin={plugin_name}'
         return requesting_device._queue_build('livelinkhub', ubt_args, puuid_dependency)
 
 
 class DeviceWidgetLiveLinkHub(DeviceWidgetUnreal):
-    signal_device_widget_primary = QtCore.Signal(object)
+    signal_device_widget_spoke_mode = QtCore.Signal(bool)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
-        self.primary_button: switchboard_widgets.ControlQPushButton
+        self.mode_dropdown: QtWidgets.QComboBox
 
     #@override
     @property
@@ -289,17 +347,16 @@ class DeviceWidgetLiveLinkHub(DeviceWidgetUnreal):
     #@override
     def add_widget_to_layout(self, widget):
         if widget == self.name_line_edit:
-            self._add_primary_button()
+            self._add_mode_dropdown()
 
-            # shorten the widget to account for the inserted primary button
-            btn_added_width = (
-                max(self.primary_button.iconSize().width(),
-                    self.primary_button.minimumSize().width())
+            # shorten the widget to account for the inserted dropdown
+            added_width = (
+                self.mode_dropdown.minimumSize().width()
                 + 2 * self.layout.spacing()
-                + self.primary_button.contentsMargins().left()
-                + self.primary_button.contentsMargins().right())
+                + self.mode_dropdown.contentsMargins().left()
+                + self.mode_dropdown.contentsMargins().right())
 
-            le_maxwidth = self.name_line_edit.maximumWidth() - btn_added_width
+            le_maxwidth = self.name_line_edit.maximumWidth() - added_width
             self.name_line_edit.setMaximumWidth(le_maxwidth)
 
         super().add_widget_to_layout(widget)
@@ -311,26 +368,32 @@ class DeviceWidgetLiveLinkHub(DeviceWidgetUnreal):
         cmenu.addAction('Open fetched log', lambda: self.signal_open_last_log.emit(self))
         cmenu.addAction('Copy last launch command', lambda: self.signal_copy_last_launch_command.emit(self))
 
-    def _add_primary_button(self):
+    #@override
+    def _update_connected_ui(self):
+        super()._update_connected_ui()
+        self.mode_dropdown.setDisabled(False)
+
+    #@override
+    def _update_disconnected_ui(self):
+        super()._update_disconnected_ui()
+        self.mode_dropdown.setDisabled(True)
+
+    def _add_mode_dropdown(self):
         '''
-        Adds to the layout a button to select which device should be the
-        "hub"-mode device; all others are inferred to be "spoke" mode.
+        Adds to the layout a dropdown to select which topology mode the device should be in.
         '''
 
-        self.primary_button = switchboard_widgets.ControlQPushButton.create(
-            ':/icons/images/star_yellow_off.png',
-            icon_disabled=':/icons/images/star_yellow_off.png',
-            icon_hover=':/icons/images/star_yellow_off.png',
-            icon_disabled_on=':/icons/images/star_yellow_off.png',
-            icon_on=':/icons/images/star_yellow.png',
-            icon_hover_on=':/icons/images/star_yellow.png',
-            icon_size=QtCore.QSize(16, 16),
-            tool_tip='Select as "hub" (non-spoke) device'
-        )
+        self.mode_dropdown = QtWidgets.QComboBox(self)
+        self.mode_dropdown.setFixedSize(40, 32)
+        self.mode_dropdown.view().setFixedWidth(100)
+        for mode in LiveLinkHubTopologyMode:
+            self.mode_dropdown.addItem(mode.name)
+            self.mode_dropdown.setItemData(mode.value, self.icons[f'{mode.name}Mode'],
+                                           QtCore.Qt.ItemDataRole.DecorationRole)
 
-        self.add_widget_to_layout(self.primary_button)
+        self.add_widget_to_layout(self.mode_dropdown)
 
-        self.primary_button.clicked.connect(self._on_primary_button_clicked)
+        self.mode_dropdown.currentIndexChanged.connect(self._on_mode_dropdown_current_index_changed)
 
-    def _on_primary_button_clicked(self):
-        self.signal_device_widget_primary.emit(self)
+    def _on_mode_dropdown_current_index_changed(self, idx: int):
+        self.signal_device_widget_spoke_mode.emit(idx == LiveLinkHubTopologyMode.Spoke)

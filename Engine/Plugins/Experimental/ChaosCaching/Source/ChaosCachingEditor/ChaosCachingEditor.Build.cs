@@ -37,6 +37,12 @@ namespace UnrealBuildTool.Rules
 					"TakeTrackRecorders",
 				});
 
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"AssetDefinition"
+				});
+
 			SetupModulePhysicsSupport(Target);
 			PrivateDefinitions.Add("CHAOS_INCLUDE_LEVEL_1=1");
 		}

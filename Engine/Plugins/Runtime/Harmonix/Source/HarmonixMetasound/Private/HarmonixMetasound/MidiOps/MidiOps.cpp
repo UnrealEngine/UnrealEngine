@@ -17,7 +17,7 @@ namespace Harmonix::Midi::Ops
 		// bad input: > 16 is no channels
 		if (MidiChannel > 16)
 		{
-			UE_LOG(LogHarmonixMidiOps, Warning, TEXT("Provided a MIDI channel > 16. You probably didn't mean to do that. Failing gracefully, probably."));
+			UE_LOGF(LogHarmonixMidiOps, Warning, "Provided a MIDI channel > 16. You probably didn't mean to do that. Failing gracefully, probably.");
 			return AllChannelsOff;
 		}
 

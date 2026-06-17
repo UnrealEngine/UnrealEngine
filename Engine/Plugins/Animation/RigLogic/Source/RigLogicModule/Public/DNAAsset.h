@@ -11,6 +11,7 @@
 #include "Engine/AssetUserData.h"
 #include "Interfaces/Interface_AssetUserData.h"
 
+#include "DNACommon.h"
 #include "RigLogic.h"
 
 #include "DNAAsset.generated.h"
@@ -36,7 +37,7 @@ enum class EDNADataLayer: uint8;
   * Currently, the design-time part still loads the geometry, as it is needed for the skeletal mesh update; once SkeletalMeshDNAReader is
   * fully implemented, it will be able to read the geometry directly from the SkeletalMesh and won't load it into this asset 
   **/
-UCLASS(MinimalAPI, BlueprintType, meta = (DisplayName = "MetaHuman DNA Data"))
+UCLASS(MinimalAPI, BlueprintType, meta = (DisplayName = "Legacy MetaHuman DNA Data"))
 class UDNAAsset : public UAssetUserData
 {
 	GENERATED_BODY()
@@ -49,14 +50,19 @@ public:
 	UPROPERTY(VisibleAnywhere, Instanced, Category = ImportSettings)
 	TObjectPtr<class UAssetImportData> AssetImportData;
 #endif
-
+	
+	UE_DEPRECATED(5.8, "This function has been deprecated, use GetDNAReader instead")
 	UE_API TSharedPtr<IDNAReader> GetBehaviorReader();
+
 #if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "This function has been deprecated, use GetDNAReader instead")
 	UE_API TSharedPtr<IDNAReader> GetGeometryReader();
 #endif
 
-	UPROPERTY(AssetRegistrySearchable)
-	FString DnaFileName;
+	UE_API TSharedPtr<IDNAReader> GetDNAReader();
+
+	UPROPERTY(AssetRegistrySearchable, meta = (DeprecatedProperty))
+	FString DnaFileName_DEPRECATED;
 
 	/** In non-editor builds, the DNA source data will be unloaded to save memory after the runtime
 	  * data has been initialized from it.
@@ -84,9 +90,19 @@ public:
 	UE_API void Serialize(FArchive& Ar) override;
 
 	/** Used when importing behavior into archetype SkelMesh in the editor,
-	  * and when updating SkeletalMesh runtime with GeneSplicer
+	* and when updating SkeletalMesh runtime with GeneSplicer.
+	*
+	* Pass ERigLogicInitPolicy::Defer when this call is immediately followed by another
+	* operation that rebuilds the runtime context (e.g. RestoreLegacyUEMHCCompatibility)
+	* to avoid constructing an FRigLogic that will be thrown away.
 	**/
+	UE_API void SetDNAReader(TSharedPtr<IDNAReader> SourceDNAReader,
+							 EDNACopyPolicy CopyPolicy = EDNACopyPolicy::Copy,
+							 ERigLogicInitPolicy InitPolicy = ERigLogicInitPolicy::Initialize);
+	
+	UE_DEPRECATED(5.8, "This function has been deprecated, use SetDNAReader instead")
 	UE_API void SetBehaviorReader(TSharedPtr<IDNAReader> SourceDNAReader);
+	UE_DEPRECATED(5.8, "This function has been deprecated, use SetDNAReader instead")
 	UE_API void SetGeometryReader(TSharedPtr<IDNAReader> SourceDNAReader);
 
 	/** Initialize this object for use at runtime from another instance that has already been
@@ -105,18 +121,21 @@ public:
 	UE_API TSharedPtr<FSharedRigRuntimeContext> GetRigRuntimeContext();
 	UE_API TSharedPtr<FDNAIndexMapping> GetDNAIndexMapping(const USkeleton* Skeleton, const USkeletalMesh* SkeletalMesh);
 
-	/** 
-	 * Convert the UDNAAsset to a shared ref to IDNAReader
-	 */ 
-	UE_API TSharedRef<IDNAReader> GetDnaReaderFromAsset();
-
+	UE_DEPRECATED(5.8, "This function has been deprecated, use GetDNAReader instead since now we don't need to pack in both Geometry and Behavior into one reader.")
+	UE_API const TSharedRef<IDNAReader> GetDnaReaderFromAsset();
+	/**
+	 * Fallback for users who have not updated to the new conversion workflow.
+	 * Converts DNA reader data back to its original source space (Maya coordinate space)
+	 * and provides RigLogic with the same transformed data as in the legacy pipeline.
+	**/
+	UE_API void RestoreLegacyUEMHCCompatibility();
 
 private:
 	friend struct FAnimNode_RigLogic;
 	friend struct FRigUnit_RigLogic;
 
-	UE_API void InvalidateRigRuntimeContext();
-	UE_API void InitializeRigRuntimeContext();
+	void InvalidateRigRuntimeContext();
+	void InitializeRigRuntimeContext(TSharedPtr<IDNAReader> ReaderForRigLogic);
 
 private:
 	struct FSkeletalMeshSkeletonToDNAIndexMappingKey
@@ -148,13 +167,10 @@ private:
 	// Synchronize DNA Index Mapping updates
 	FTransactionallySafeRWLock DNAIndexMappingUpdateLock;
 
-	/** Part of the .dna file needed for run-time execution of RigLogic;
-	 **/
-	TSharedPtr<IDNAReader> BehaviorReader;
-
-	/** Part of the .dna file used design-time for updating SkeletalMesh geometry
-	 **/
-	TSharedPtr<IDNAReader> GeometryReader;
+	/**
+	*	Unified DNA Reader used for run-time execution of RigLogic and updating of SkeletalMesh geometry
+	**/
+	TSharedPtr<IDNAReader> DNAReader;
 
 	/** Runtime data necessary for rig computations that is shared between
 	  * multiple rig instances based on the same DNA.

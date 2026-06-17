@@ -15,7 +15,7 @@ struct FClothingPatternData
 	TConstArrayView<uint32> PatternToWeldedIndices;
 	TArray<TVec3<FVec2f>> WeldedFaceVertexPatternPositions; // This will be empty if there are no PatternPositions
 
-	FClothingPatternData(
+	CHAOSCLOTH_API FClothingPatternData(
 		int32 InNumParticles,
 		const TConstArrayView<uint32>& InIndices,
 		const TConstArrayView<FVector2f>& InPatternPositions,

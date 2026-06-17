@@ -2,6 +2,9 @@
 
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 
+#include "Columns/SceneOutlinerColumns.h"
+#include "Columns/TedsActorMobilityColumns.h"
+#include "Columns/TedsActorUncachedLightsColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
@@ -9,12 +12,15 @@
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
-#include "Columns/TedsActorMobilityColumns.h"
+#include "Columns/TedsActorSocketColumns.h"
+#include "Columns/TedsActorWorldPartitionColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Layers/Columns/LayersColumns.h"
+#include "Modules/ModuleManager.h"
 #include "SceneOutlinerPublicTypes.h"
 #include "TedsOutlinerHelpers.h"
-#include "Modules/ModuleManager.h"
+#include "ActorDesc/TedsActorDescColumns.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SceneOutlinerTedsBridge)
@@ -36,11 +42,19 @@ void USceneOutlinerTedsBridgeFactory::PreRegister(UE::Editor::DataStorage::ICore
 	TEDSToOutlinerDefaultColumnMapping.Add(FTedsActorMobilityColumn::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::Mobility());
 	TEDSToOutlinerDefaultColumnMapping.Add(FTypedElementLabelColumn::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::Label());
 	TEDSToOutlinerDefaultColumnMapping.Add(FLevelColumn::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::Level());
+	TEDSToOutlinerDefaultColumnMapping.Add(FTedsPrimaryPackageObjectTag::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::Unsaved());
+	TEDSToOutlinerDefaultColumnMapping.Add(FTedsActorSocketColumn::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::Socket());
+	TEDSToOutlinerDefaultColumnMapping.Add(FEditorDataStorageActorLayersColumn::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::Layer());
+	TEDSToOutlinerDefaultColumnMapping.Add(FWorldPartitionPinnedColumn::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::Pinned());
+	TEDSToOutlinerDefaultColumnMapping.Add(FWorldPartitionDataLayerColumn::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::DataLayer());
+	TEDSToOutlinerDefaultColumnMapping.Add(FWorldPartitionSubPackageColumn::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::SubPackage());
+	TEDSToOutlinerDefaultColumnMapping.Add(FWorldPartitionContentBundleColumn::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::ContentBundle());
+	TEDSToOutlinerDefaultColumnMapping.Add(FTedsActorUncachedLightsTag::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::UncachedLights());
 }
 
 void USceneOutlinerTedsBridgeFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
-	DataStorage.RegisterTable<FTedsOutlinerColumn, FTedsOutlinerColumnQueryColumn, FTedsOutlinerSelectionChangeColumn>(UE::Editor::Outliner::Helpers::GetTedsOutlinerTableName());
+	DataStorage.RegisterTable<FSceneOutlinerColumn, FTedsOutlinerColumnRefreshEventColumn, FTedsOutlinerSelectionChangeColumn, FTedsOutlinerPendingItemActionsColumn, FTedsOutlinerRowHandleDealiaserColumn>(UE::Editor::Outliner::Helpers::GetTedsOutlinerTableName());
 }
 
 void USceneOutlinerTedsBridgeFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
@@ -82,6 +96,16 @@ FName USceneOutlinerTedsBridgeFactory::FindOutlinerColumnFromTedsColumns(TConstA
 		}
 	}
 	return NAME_None;
+}
+
+void USceneOutlinerTedsBridgeFactory::RemoveTedsColumnMappingToOutlinerColumn(TWeakObjectPtr<const UScriptStruct> TEDSColumnToRemove)
+{
+	TEDSToOutlinerDefaultColumnMapping.Remove(TEDSColumnToRemove);
+}
+
+void USceneOutlinerTedsBridgeFactory::AddTedsColumnMappingToOutlinerColumn(TWeakObjectPtr<const UScriptStruct> TEDSColumnToAdd, const FName& OutlinerColumnId)
+{
+	TEDSToOutlinerDefaultColumnMapping.Add(TEDSColumnToAdd, OutlinerColumnId);
 }
 
 #undef LOCTEXT_NAMESPACE

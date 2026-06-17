@@ -9,6 +9,8 @@
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 
+class UTypedElementSelectionSet;
+
 namespace InternalEditorLevelLibrary
 {
 	TSharedPtr<SLevelViewport> GetLevelViewport(const FName& ViewportConfigKey);
@@ -16,4 +18,9 @@ namespace InternalEditorLevelLibrary
 	bool IsEditingLevelInstanceCurrentLevel(UWorld* InWorld);
 	AActor* GetEditingLevelInstance(UWorld* InWorld);
 	bool IsActorEditorContextVisible(UWorld* InWorld);
+	/**
+	 * When converted to objects that would be given to the detail panel, does the selection contain anything that
+	 *  is not an actor or component?
+	 */
+	bool DoesDetailSelectionContainNonActorsOrComponents(const UTypedElementSelectionSet* SelectionSet);
 }

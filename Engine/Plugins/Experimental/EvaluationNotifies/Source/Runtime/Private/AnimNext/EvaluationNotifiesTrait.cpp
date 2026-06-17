@@ -42,10 +42,12 @@ namespace UE::UAF
 		ensure(Binding.GetStackInterfaceSuper(TimelinePlayerTrait));
 
 		// Get current state from the stack, advance time, then get the delta state
-		const FTimelineState PreAdvanceState = TimelineTrait.GetState(Context);
+		FTimelineState PreAdvanceState;
+		const bool bHasState = TimelineTrait.GetState(Context, PreAdvanceState);
+
 		TimelinePlayerTrait.AdvanceBy(Context, DeltaTime, bDispatchEvents);
 
-		if (!bDispatchEvents)
+		if (!bDispatchEvents || !bHasState)
 		{
 			return;
 		}
@@ -53,7 +55,8 @@ namespace UE::UAF
 		TTraitBinding<INotifySource> NotifySourceTrait;
 		ensure(Binding.GetStackInterfaceSuper(NotifySourceTrait));
 
-		const FTimelineDelta Delta = TimelineTrait.GetDelta(Context);
+		FTimelineDelta Delta;
+		ensure(TimelineTrait.GetDelta(Context, Delta));
 
 		// Query for notifies
 		TArray<FAnimNotifyEventReference> Notifies;
@@ -112,7 +115,7 @@ namespace UE::UAF
 			TTraitBinding<IAttributeProvider> AttributeTrait;
 			if (!Binding.GetStackInterface(AttributeTrait))
 			{
-				// UE_LOG(LogAnimNextWarping, Error, TEXT("FSteeringTrait::PostEvaluate, missing IAttributeProvider"));
+				// UE_LOGF(LogAnimNextWarping, Error, "FSteeringTrait::PostEvaluate, missing IAttributeProvider");
 				return;
 			}
 

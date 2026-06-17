@@ -27,7 +27,7 @@ struct FWebJSParam
 
 	struct IStructWrapper
 	{
-		virtual ~IStructWrapper() {};
+		virtual ~IStructWrapper() = default;
 		virtual UStruct* GetTypeInfo() = 0;
 		virtual const void* GetData() = 0;
 		virtual IStructWrapper* Clone() = 0;
@@ -40,8 +40,7 @@ struct FWebJSParam
 		FStructWrapper(const T& InValue)
 			: StructValue(InValue)
 		{}
-		virtual ~FStructWrapper()
-		{}
+		virtual ~FStructWrapper() = default;
 		virtual UStruct* GetTypeInfo() override
 		{
 			return T::StaticStruct();

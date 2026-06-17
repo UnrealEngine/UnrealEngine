@@ -11,7 +11,8 @@ namespace Geometry
 namespace Spline
 {
     
-DEFINE_LOG_CATEGORY_STATIC(LogSpline, Log, All);
+GEOMETRYCORE_API DECLARE_LOG_CATEGORY_EXTERN(LogSpline, Log, All);
+
 /** Helper for static_assert that depends on template parameter */
 template<typename T>
 struct TDependentFalse : std::false_type {};
@@ -102,11 +103,11 @@ public:
         
         if (bImplNameMismatch || bValueNameMismatch)
         {
-            UE_LOG(LogSpline, Error, TEXT(" HASH COLLISION in SplineTypeId!! ️"));
-            UE_LOG(LogSpline, Error, TEXT("  TypeId: 0x%08X"), TypeId);
-            UE_LOG(LogSpline, Error, TEXT("  Attempted registration: Impl=%s, Value=%s"), 
+            UE_LOGF(LogSpline, Error, " HASH COLLISION in SplineTypeId!! ️");
+            UE_LOGF(LogSpline, Error, "  TypeId: 0x%08X", TypeId);
+            UE_LOGF(LogSpline, Error, "  Attempted registration: Impl=%ls, Value=%ls", 
                    *ImplName, *ValueTypeName);
-            UE_LOG(LogSpline, Error, TEXT("  Existing registration: Impl=%s, Value=%s"),
+            UE_LOGF(LogSpline, Error, "  Existing registration: Impl=%ls, Value=%ls",
                    *ExistingImplName, *ExistingValueTypeName);
             return true;
         }

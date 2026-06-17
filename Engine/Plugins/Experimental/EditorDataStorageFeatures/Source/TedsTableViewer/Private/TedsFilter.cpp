@@ -8,79 +8,13 @@ namespace UE::Editor::DataStorage
 {
 	class STedsFilterBar;
 
-	FTedsFilterData::FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
-    	const TSharedPtr<FFilterCategory>& InCategory, const QueryHandle& InFilterQuery)
-    	: FilterName(InFilterName)
-    	, FilterDisplayName(InFilterDisplayName)
-    	, FilterToolTip(InFilterToolTip)
-    	, FilterIconName(InFilterIconName)
-    	, FilterCategory(InCategory)
-    {
-    	FilterQuery.Set<QueryHandle>(CheckValidFilterQueryHandle(InFilterQuery) ? InFilterQuery : InvalidQueryHandle);
-    }
-    
-    FTedsFilterData::FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const QueryHandle& InFilterQuery)
-    	: FTedsFilterData(
-    		InFilterName, 
-    		InFilterDisplayName, 
-    		FText::FromString(InFilterName.ToString()), 
-    		FName(), 
-    		nullptr, 
-    		InFilterQuery)
-    {}
-    
-    FTedsFilterData::FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
-    	const TSharedPtr<FFilterCategory>& InCategory, const Queries::TQueryFunction<bool>& InFilterQuery)
-    	: FilterName(InFilterName)
-    	, FilterDisplayName(InFilterDisplayName)
-    	, FilterToolTip(InFilterToolTip)
-    	, FilterIconName(InFilterIconName)
-    	, FilterCategory(InCategory)
-    {
-    	FilterQuery.Set<Queries::TQueryFunction<bool>>(InFilterQuery);
-    }
-    
-    FTedsFilterData::FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const Queries::TQueryFunction<bool>& InFilterQuery)
-    	: FTedsFilterData(
-    		InFilterName, 
-    		InFilterDisplayName, 
-    		FText::FromString(InFilterName.ToString()), 
-    		FName(), 
-    		nullptr, 
-    		InFilterQuery)
-    {}
-    
-    FTedsFilterData::FTedsFilterData(const FTedsFilterData&) = default;
-    FTedsFilterData::~FTedsFilterData() = default;
-		
-	FString FTedsFilter::GetName() const
+	void FTedsFilter::SetTedsFilterBar(const TSharedPtr<STedsFilterBar>& InTedsFilterBar)
 	{
-		return FilterName.ToString();
-	}
-
-	FText FTedsFilter::GetDisplayName() const
-	{
-		return FilterDisplayName;
-	}
-
-	FText FTedsFilter::GetToolTipText() const
-	{
-		return FilterToolTip;
-	}
-
-	FLinearColor FTedsFilter::GetColor() const
-	{
-		return FLinearColor();	
-	}
-
-	FName FTedsFilter::GetIconName() const
-	{
-		return FilterIconName;
-	}
-
-	bool FTedsFilter::IsInverseFilter() const
-	{
-		return false;
+		TedsFilterBar = InTedsFilterBar;
+		if(IsActiveByDefault())
+		{
+			ActiveStateChanged(true);
+		}
 	}
 
 	void FTedsFilter::ActiveStateChanged(bool bActive)
@@ -95,15 +29,15 @@ namespace UE::Editor::DataStorage
 				if (bIsClassFilter)
 				{
 					// Class filters are separated since we want to OR them with each other
-					TedsFilterBarPin->AddClassQueryFunction(FilterName, FilterQuery.Get<TQueryFunction<bool>>());
+					TedsFilterBarPin->AddClassQueryFunction(FilterName, FilterQuery.Get<TConstQueryFunction<bool>>());
 				}
 				else if (FilterQuery.IsType<QueryHandle>())
 				{
 					TedsFilterBarPin->AddExternalQuery(FilterName, FilterQuery.Get<QueryHandle>());
 				}
-				else /* if (FilterQuery.IsType<TQueryFunction<bool>>()) */
+				else /* if (FilterQuery.IsType<TConstQueryFunction<bool>>()) */
 				{
-					TedsFilterBarPin->AddExternalQueryFunction(FilterName, FilterQuery.Get<TQueryFunction<bool>>());
+					TedsFilterBarPin->AddExternalQueryFunction(FilterName, FilterQuery.Get<TConstQueryFunction<bool>>());
 				}
 			}
 			else
@@ -122,21 +56,6 @@ namespace UE::Editor::DataStorage
 				}
 			}
 		}
-	}
-
-	void FTedsFilter::ModifyContextMenu(FMenuBuilder& MenuBuilder)
-	{
-		
-	}
-
-	void FTedsFilter::SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const
-	{
-		
-	}
-
-	void FTedsFilter::LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString)
-	{
-		
 	}
 
 	bool FTedsFilter::PassesFilter(FTedsRowHandle& InItem) const

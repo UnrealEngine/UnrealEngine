@@ -19,7 +19,12 @@ namespace UE::Editor::DataStorage::QueryStack
 
 	FQueryNode::~FQueryNode()
 	{
-		Storage.UnregisterQuery(QueryHandle);
+		// Hack to work around cases where systems that persist after UObject destruction hold onto a query node, which causes a crash since
+		// Storage is a UObject
+		if (UObjectInitialized() && !IsEngineExitRequested())
+		{
+			Storage.UnregisterQuery(QueryHandle);
+		}
 	}
 
 	void FQueryNode::SetQuery(UE::Editor::DataStorage::FQueryDescription Query)
@@ -44,9 +49,14 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Revision;
 	}
 
-	void FQueryNode::Update()
+	void FQueryNode::Update(FTimespan AllottedTime)
 	{
 		// Nothing to update.
+	}
+
+	void FQueryNode::VisitParents(ParentListCallback Callback)
+	{
+		// No parents to report.
 	}
 
 	QueryHandle FQueryNode::GetQuery() const

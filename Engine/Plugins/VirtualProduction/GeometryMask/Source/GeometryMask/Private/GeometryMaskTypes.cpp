@@ -137,14 +137,15 @@ UGeometryMaskCanvasReferenceComponentBase::~UGeometryMaskCanvasReferenceComponen
 	Cleanup();
 }
 
-UCanvasRenderTarget2D* UGeometryMaskCanvasReferenceComponentBase::GetTexture()
+UCanvasRenderTarget2D* UGeometryMaskCanvasReferenceComponentBase::GetTexture() const
 {
-	if (const UGeometryMaskCanvas* Canvas = CanvasWeak.Get())
-	{
-		return Canvas->GetTexture();
-	}
-	
 	return nullptr;
+}
+
+UTextureRenderTarget2DArray* UGeometryMaskCanvasReferenceComponentBase::GetRenderTarget() const
+{
+	const UGeometryMaskCanvas* Canvas = CanvasWeak.Get();
+	return Canvas ? Canvas->GetRenderTarget() : nullptr;
 }
 
 void UGeometryMaskCanvasReferenceComponentBase::BeginPlay()
@@ -199,7 +200,7 @@ bool UGeometryMaskCanvasReferenceComponentBase::TryResolveNamedCanvas(FName InCa
 
 	if (UGeometryMaskWorldSubsystem* Subsystem = GetWorld()->GetSubsystem<UGeometryMaskWorldSubsystem>())
 	{
-		Canvas = Subsystem->GetNamedCanvas(GetComponentLevel(), InCanvasName);
+		Canvas = Subsystem->GetNamedCanvas(GetComponentLevel(), InCanvasName, this);
 
 		CanvasWeak = Canvas;
 		
@@ -224,3 +225,9 @@ bool UGeometryMaskCanvasReferenceComponentBase::Cleanup()
 
 	return true;
 }
+
+bool UGeometryMaskCanvasReferenceComponentBase::ForEachUsedCanvasName(TFunctionRef<bool(FName)> InFunc) const
+{
+	return true;
+}
+

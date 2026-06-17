@@ -38,8 +38,10 @@ namespace ElectraDecodersUtil
 				H264 = 0x21,
 				H264_ParameterSets = 0x22,
 				H265 = 0x23,
-				MPEG4_Audio = 0x40,
-				MPEG1_Audio = 0x6b
+				MPEG4_Audio = 0x40,		// ISO/IEC 14496-3
+				MPEG2_AAC_LC = 0x67,	// ISO/IEC 13818-7
+				MPEG2_Audio = 0x69,		// ISO/IEC 13818-3
+				MPEG1_Audio = 0x6b		// ISO/IEC 11172-3
 			};
 			enum class FStreamType
 			{

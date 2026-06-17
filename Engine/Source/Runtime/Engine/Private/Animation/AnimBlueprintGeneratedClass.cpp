@@ -997,13 +997,13 @@ int32 UAnimBlueprintGeneratedClass::GetAnimNodePropertyCount(const UScriptStruct
 
 FName UAnimBlueprintGeneratedClass::GetConstantsStructName()
 {
-	static const FName Name(TEXT("AnimBlueprintGeneratedConstantData"));
+	static const FName Name("AnimBlueprintGeneratedConstantData");
 	return Name;
 }
 
 FName UAnimBlueprintGeneratedClass::GetMutablesStructName()
 {
-	static const FName Name(TEXT("AnimBlueprintGeneratedMutableData"));
+	static const FName Name("AnimBlueprintGeneratedMutableData");
 	return Name;
 }
 

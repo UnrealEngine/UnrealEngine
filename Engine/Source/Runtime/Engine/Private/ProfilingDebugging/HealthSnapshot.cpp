@@ -175,7 +175,7 @@ void FHealthSnapshot::Dump(FOutputDevice& Ar)
 #if !NO_LOGGING
 		const FName CategoryName(LogHealthSnapshot.GetCategoryName());
 #else
-		const FName CategoryName(TEXT("LogHealthSnapshot"));
+		const FName CategoryName("LogHealthSnapshot");
 #endif
 
 		Ar.CategorizedLogf(CategoryName, ELogVerbosity::Log, TEXT("======= Snapshot: %s ======="), *Title);

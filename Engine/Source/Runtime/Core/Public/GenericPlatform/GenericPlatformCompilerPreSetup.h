@@ -4,6 +4,10 @@
 
 // HEADER_UNIT_SKIP - Cause cirular dependencies for header units
 
+#ifndef UE_CLANG_SUPPRESS
+	#define UE_CLANG_SUPPRESS
+#endif
+
 #ifndef PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	#define PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #endif
@@ -38,10 +42,6 @@
 	#endif
 #endif
 
-#ifndef DEPRECATED_MACRO
-	#define DEPRECATED_MACRO(Version, Message) UE_DEPRECATED_MACRO(5.1, "The DEPRECATED_MACRO macro has been deprecated in favor of UE_DEPRECATED_MACRO.") UE_DEPRECATED_MACRO(Version, Message)
-#endif
-
 #ifndef PRAGMA_DEFAULT_VISIBILITY_START
 	#define PRAGMA_DEFAULT_VISIBILITY_START
 #endif
@@ -56,6 +56,13 @@
 
 #ifndef PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
 	#define PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
+#endif
+
+#ifndef UE_UNREACHABLE_CODE
+	#define UE_UNREACHABLE_CODE(...) \
+		PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS \
+		__VA_ARGS__ \
+		PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 #endif
 
 // Disable CA warnings around SDK includes - default to those disabled at the compiler level

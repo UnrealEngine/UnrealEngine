@@ -161,10 +161,29 @@ public:
 	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Fragments, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
 
 	UPROPERTY(Transient, Replicated)
-	TObjectPtr<UObject> ObjectRef;
+	TWeakObjectPtr<UObject> ObjectRef;
 
 	// Used to store subobject created before we start replication
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> CreatedSubObjectRef;
 };
+
+UCLASS()
+class UTestObjectReferences_TestClassWithNestedDefaultSubObjects : public UReplicatedTestObject
+{
+	GENERATED_BODY()
+
+public:
+	UTestObjectReferences_TestClassWithNestedDefaultSubObjects(); /* : UReplicatedTestObject() {} */
+
+	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Fragments, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
+
+	UPROPERTY(Transient, Replicated)
+	TWeakObjectPtr<UObject> ObjectRef;
+
+	// Used to store subobject created before we start replication
+	UPROPERTY(Transient)
+	TObjectPtr<UTestObjectReferences_TestClassWithDefaultSubObject> CreatedSubObjectRef;
+};
+
 

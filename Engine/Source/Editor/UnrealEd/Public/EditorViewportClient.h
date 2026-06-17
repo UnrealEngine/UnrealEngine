@@ -40,6 +40,7 @@ class SEditorViewport;
 class UActorFactory;
 class UTypedElementViewportInteraction;
 enum class EViewStatusForScreenPercentage;
+enum class EColorChannelMask : int8;
 struct FGizmoState;
 struct FViewportClientNavigationHelper;
 namespace UE::RenderViewportFeedback
@@ -485,6 +486,18 @@ public:
 
 	/** Callback for checking the collision geometry show flag. */
 	UNREALED_API bool IsSetShowCollisionChecked() const;
+	
+	/** Callback for toggling the geometry inspection show wireframe flag. */
+	UNREALED_API void ToggleGeometryInspectionShowWireframe();
+
+	/** Callback for checking the geometry inspection show wireframe flag. */
+	UNREALED_API bool IsSetGeometryInspectionShowWireframe() const;
+
+	/** Callback for setting a specific channel mask flag */
+	UNREALED_API void SetChannelMask(EColorChannelMask InColorChannelMask);
+
+	/** Callback for checking a specific channel mask flag */
+	UNREALED_API bool IsChannelBeingMasked(EColorChannelMask InColorChannelMask) const;
 
 	/** Gets ViewportCameraTransform object for the current viewport type */
 	FViewportCameraTransform& GetViewTransform()
@@ -613,7 +626,7 @@ public:
 	UNREALED_API virtual void RequestInvalidateHitProxy(FViewport* Viewport) override;
 	UNREALED_API virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
 	UNREALED_API virtual bool InputAxis(const FInputKeyEventArgs& Args) override;
-	UNREALED_API virtual bool InputGesture(FViewport* Viewport, const FInputDeviceId DeviceId, EGestureEvent GestureType, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice, const uint64 Timestamp) override;
+	UNREALED_API virtual bool InputGesture(FViewport* Viewport, const FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice, const uint64 Timestamp) override;
 	UNREALED_API virtual void ReceivedFocus(FViewport* Viewport) override;
 	UNREALED_API virtual void MouseEnter(FViewport* Viewport,int32 x, int32 y) override;
 	UNREALED_API virtual void MouseMove(FViewport* Viewport,int32 x, int32 y) override;
@@ -632,6 +645,7 @@ public:
 
 	virtual bool BeginTransform(const FGizmoState& InState) { return false; }
 	virtual bool EndTransform(const FGizmoState& InState) { return false; }
+	virtual bool OnTransformCanceled(const FGizmoState& InState) { return EndTransform(InState); }
 	
 protected:
 
@@ -639,6 +653,8 @@ protected:
 	UNREALED_API virtual bool Internal_InputAxis(FViewport* Viewport, FInputDeviceId DeviceID, FKey Key, float Delta, float DeltaTime, int32 NumSamples=1, bool bGamepad=false);
 
 public:
+	UNREALED_API virtual void AddAssociation(FViewport& InViewport) override;
+	UNREALED_API virtual void RemoveAssociation(FViewport& InViewport) override;
 	
 	/** FGCObject interface */
 	UNREALED_API virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
@@ -660,7 +676,7 @@ public:
 	 * Override to specify what should happen when a context menu is requested
 	 * @param HitProxyElement the clicked element
 	 */
-	UNREALED_API virtual void SummonContextMenu(const FTypedElementHandle& HitProxyElement = FTypedElementHandle()) {}
+	virtual void SummonContextMenu(const FTypedElementHandle& HitProxyElement = FTypedElementHandle()) {}
 
 	/**
 	 * Called when mouse movement tracking begins
@@ -990,6 +1006,13 @@ public:
 	 */
 	UNREALED_API virtual void SetViewMode(EViewModeIndex InViewModeIndex);
 	
+	/**
+	 * Sets how the viewport is displayed (Geometry Inspection Modes) and displays warning
+	 * 
+	 * @param	InViewModeIndex				View mode to set for the current viewport type
+	 */
+	UNREALED_API virtual void SetGeometryInspectionViewMode(EViewModeIndex InViewModeIndex);
+
 	/**
 	 * Sets the viewport type to Geometry Inspection Zebra mode, horizontal or vertical type
 	 * 
@@ -1359,10 +1382,7 @@ public:
 	UNREALED_API float GetFarClipPlaneOverride() const;
 	
 	/** Override the far clipping plane. Set to a negative value to disable the override. */
-	UNREALED_API void OverrideFarClipPlane(const float InFarPlane);
-
-	/** Accessor for whether orthographic control should be enabled. */
-	bool SupportsManualOrthographicDepthControl() const; 
+	UNREALED_API void OverrideFarClipPlane(const float InFarPlane); 
 
 	/** Get the orthographic near plane override for this viewport. */
 	UNREALED_API TOptional<double> GetOrthographicNearPlaneOverride() const;
@@ -1466,6 +1486,26 @@ public:
 	 * Returns the FText display name associated with CurrentLumenVisualizationMode.
 	 */
 	UNREALED_API FText GetCurrentLumenVisualizationModeDisplayName() const;
+
+	/**
+	 * Changes the MegaLights visualization mode for this viewport.
+	 *
+	 * @param InName	The ID of the required visualization mode
+	 */
+	UNREALED_API void ChangeMegaLightsVisualizationMode(FName InName);
+
+	/**
+	 * Checks if a MegaLights visualization mode is selected.
+	 *
+	 * @param InName	The ID of the required visualization mode
+	 * @return	true if the supplied MegaLights visualization mode is checked
+	 */
+	UNREALED_API bool IsMegaLightsVisualizationModeSelected(FName InName) const;
+
+	/**
+	 * Returns the FText display name associated with CurrentMegaLightsVisualizationMode.
+	 */
+	UNREALED_API FText GetCurrentMegaLightsVisualizationModeDisplayName() const;
 
 	/**
 	 * Changes the Substrate visualization mode for this viewport.
@@ -1668,6 +1708,11 @@ public:
 		return ViewportNavigationHelper;
 	}
 
+	/**
+	 * Translates the viewport camera by the specified amount.
+	 */
+	UNREALED_API void TranslateViewportCamera(const FVector& InTranslation);
+
 protected:
 	/** Invalidates the viewport widget (if valid) to register its active timer */
 	UNREALED_API void InvalidateViewportWidget();
@@ -1845,6 +1890,21 @@ private:
 	UNREALED_API void UpdateCameraMovement( float DeltaTime );
 
 	/**
+	 * Updates the camera based on external movement sources.
+	 */
+	bool ConsumeExternalCameraMovement();
+
+	/**
+	 * Directs the camera to orbit based on a screen space movement delta
+	 */
+	void OrbitPerspectiveCamera(const FRotator& InOrbit);
+
+	/**
+	 * Dollies the camera towards or away from its orbit point
+	 */
+	void DollyPerspectiveCamera(double InDelta);
+
+	/**
 	 * Forcibly disables lighting show flags if there are no lights in the scene, or restores lighting show
 	 * flags if lights are added to the scene.
 	 */
@@ -1931,6 +1991,7 @@ public:
 	FName CurrentBufferVisualizationMode;
 	FName CurrentNaniteVisualizationMode;
 	FName CurrentLumenVisualizationMode;
+	FName CurrentMegaLightsVisualizationMode;
 	FName CurrentSubstrateVisualizationMode;
 	FName CurrentGroomVisualizationMode;
 	FName CurrentVirtualShadowMapVisualizationMode;
@@ -1988,6 +2049,21 @@ public:
 
 	// Override the LOD of landscape in this viewport
 	int8 LandscapeLODOverride;
+
+	/** Parameters for masking specific color channels for visualization */
+	struct FColorChannelMaskParams
+	{
+		/** The color channel to mask to, whose value will be output as a grayscale color */
+		EColorChannelMask ColorChannelMask;
+
+		/** When true, the alpha channel is inverted when being visualized; does not effect the actual alpha value, just its visualization */
+		bool bInvertAlphaChannelMask;
+
+		/** Indicates that a checkerboard should be alpha blended underneath the viewport to help visualize the view's alpha */
+		bool bDrawAlphaBlendedCheckerboard;
+
+		FColorChannelMaskParams();
+	} ChannelMaskParams;
 
 	/** If true, draw vertices for selected BSP brushes and static meshes if the large vertices show flag is set. */
 	bool bDrawVertices;
@@ -2178,15 +2254,12 @@ protected:
 	/** A list of all the stat names which are enabled for this viewport */
 	TArray<FString> EnabledStats;
 
-
 	// Used by the custom temporal upscaler plugin
 public:
 	class ICustomTemporalUpscalerData
 	{
 	public:
-		virtual ~ICustomTemporalUpscalerData()
-		{
-		}
+		virtual ~ICustomTemporalUpscalerData() = default;
 	};
 
 	TSharedPtr<ICustomTemporalUpscalerData> GetCustomTemporalUpscalerData() const
@@ -2285,6 +2358,9 @@ private:
 	 * true during FEditorViewportClient::StopTracking. Used to guard against reentry.
 	 */
 	bool bIsTrackingBeingStopped;
+
+	/** true if Geometry Inspection Mode Wireframe option is on. */
+	bool bIsGeometryInspectionWireframeOn = true;
 };
 
 

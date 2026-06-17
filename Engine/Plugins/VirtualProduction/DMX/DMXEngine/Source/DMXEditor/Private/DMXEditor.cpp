@@ -274,7 +274,7 @@ void FDMXEditor::OnAddNewEntity(TSubclassOf<UDMXEntity> InEntityClass)
 			}
 			else
 			{
-				UE_LOG(LogDMXRuntime, Warning, TEXT("Cannot create a fixture patch in Library %s when the Library doesn't define any Fixture Types."), *DMXLibrary->GetName());
+				UE_LOGF(LogDMXRuntime, Warning, "Cannot create a fixture patch in Library %ls when the Library doesn't define any Fixture Types.", *DMXLibrary->GetName());
 			}
 		}
 	}

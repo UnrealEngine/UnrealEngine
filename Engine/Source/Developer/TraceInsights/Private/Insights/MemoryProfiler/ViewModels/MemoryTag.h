@@ -30,7 +30,7 @@ public:
 
 public:
 	FMemoryTagSet(FMemoryTagSetId InId, const FString& InName) : Id(InId), Name(InName) {}
-	virtual ~FMemoryTagSet() {}
+	virtual ~FMemoryTagSet() = default;
 
 	int32 GetIndex() const { return (int32)Id; }
 	FMemoryTagSetId GetId() const { return Id; }

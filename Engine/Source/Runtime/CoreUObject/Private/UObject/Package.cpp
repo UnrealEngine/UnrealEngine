@@ -21,6 +21,32 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Package)
 
+FText AssetAccessSpecifierAsText(EAssetAccessSpecifier InAccess)
+{
+#define LOCTEXT_NAMESPACE "AssetAccessSpecifier"
+	switch (InAccess)
+	{
+	case EAssetAccessSpecifier::Public:
+	{
+		return LOCTEXT("Public", "Public");
+	}
+
+	case EAssetAccessSpecifier::EpicInternal:
+	{
+		return LOCTEXT("EpicInternal", "Epic Internal");
+	}
+
+	case EAssetAccessSpecifier::Private:
+	{
+		return LOCTEXT("Private", "Private");
+	}
+	default:
+		ensureMsgf(false, TEXT("Unknwon EAssetAccessSpecifier value %d"), EnumToUnderlyingType(InAccess));
+		return FText::GetEmpty();
+	}
+#undef LOCTEXT_NAMESPACE
+}
+
 /*-----------------------------------------------------------------------------
 	UPackage.
 -----------------------------------------------------------------------------*/
@@ -61,7 +87,7 @@ static FAutoConsoleVariable DumpStackTraceOnPackageDirty(
 					const SIZE_T StackTraceSize = 65536;
 					ANSICHAR StackTrace[StackTraceSize] = { 0 };
 					FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 1);
-					UE_LOG(LogObj, Warning, TEXT("***** Package %s Marked Dirty ******\n%s"), *InPackage->GetPathName(), ANSI_TO_TCHAR(StackTrace));
+					UE_LOGF(LogObj, Warning, "***** Package %ls Marked Dirty ******\n%ls", *InPackage->GetPathName(), ANSI_TO_TCHAR(StackTrace));
 					RunsSoFar++;
 				}
 			});
@@ -69,10 +95,6 @@ static FAutoConsoleVariable DumpStackTraceOnPackageDirty(
 	}));
 #endif // WITH_EDITOR && !UE_BUILD_SHIPPING
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-UPackage::FPreSavePackage UPackage::PreSavePackageEvent;
-UPackage::FOnPackageSaved UPackage::PackageSavedEvent;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 UPackage::FPreSavePackageWithContext UPackage::PreSavePackageWithContextEvent;
 UPackage::FOnPackageSavedWithContext UPackage::PackageSavedWithContextEvent;
 /** Delegate to notify subscribers when the dirty state of a package is changed.
@@ -251,27 +273,28 @@ UObject* UPackage::FindAssetInPackage(EObjectFlags RequiredTopLevelFlags) const
 				}
 			}
 			return true;
-		}, false /*bIncludeNestedObjects*/);
+		}, EGetObjectsFlags::None);
 	return Asset;
 }
 
 TArray<UPackage*> UPackage::GetExternalPackages() const
 {
-	TArray<UPackage*> Result;
-	TArray<UObject*> TopLevelObjects;
-	GetObjectsWithPackage(const_cast<UPackage*>(this), TopLevelObjects, false);
-	for (UObject* Object : TopLevelObjects)
-	{
-		ForEachObjectWithOuter(Object, [&Result, ThisPackage = this](UObject* InObject)
-			{
-				UPackage* ObjectPackage = InObject->GetExternalPackage();
-				if (ObjectPackage && ObjectPackage != ThisPackage)
+	TSet<UPackage*> Result;
+	ForEachObjectWithPackage(const_cast<UPackage*>(this), 
+		[this, &Result](UObject* Object)
+		{
+			ForEachObjectWithOuter(Object, 
+				[this, &Result](UObject* InObject)
 				{
-					Result.Add(ObjectPackage);
-				}
-			});
-	}
-	return Result;
+					UPackage* ObjectPackage = InObject->GetExternalPackage();
+					if (ObjectPackage && ObjectPackage != this)
+					{
+						Result.Add(ObjectPackage);
+					}
+				});
+			return true;
+		}, EGetObjectsFlags::None);
+	return Result.Array();
 }
 
 #if WITH_METADATA

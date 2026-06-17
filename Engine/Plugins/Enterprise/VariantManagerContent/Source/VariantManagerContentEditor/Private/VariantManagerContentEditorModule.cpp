@@ -15,6 +15,7 @@
 #include "ObjectTools.h"
 #include "PackageTools.h"
 #include "PropertyEditorModule.h"
+#include "VariantManagerContentStyle.h"
 
 #define LOCTEXT_NAMESPACE "VariantManagerContentEditorModule"
 
@@ -25,6 +26,8 @@ class FVariantManagerContentEditorModule : public IVariantManagerContentEditorMo
 public:
 	virtual void StartupModule() override
 	{
+		FVariantManagerContentStyle::Initialize();
+
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 		PropertyModule.RegisterCustomClassLayout(TEXT("LevelVariantSetsActor"), FOnGetDetailCustomizationInstance::CreateStatic(&FLevelVariantSetsActorCustomization::MakeInstance));
 		PropertyModule.RegisterCustomClassLayout(TEXT("SwitchActor"), FOnGetDetailCustomizationInstance::CreateStatic(&FSwitchActorCustomization::MakeInstance));
@@ -32,9 +35,13 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-        FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked< FPropertyEditorModule >(TEXT("PropertyEditor"));
-		PropertyModule.UnregisterCustomClassLayout(TEXT("LevelVariantSetsActor"));
-		PropertyModule.UnregisterCustomClassLayout(TEXT("SwitchActor"));
+        if (FPropertyEditorModule* PropertyModule = FModuleManager::LoadModulePtr< FPropertyEditorModule >(TEXT("PropertyEditor")))
+        {
+        	PropertyModule->UnregisterCustomClassLayout(TEXT("LevelVariantSetsActor"));
+			PropertyModule->UnregisterCustomClassLayout(TEXT("SwitchActor"));
+		}
+
+		FVariantManagerContentStyle::Shutdown();
 	}
 
 	virtual void RegisterOnLevelVariantSetsDelegate(FOnLevelVariantSetsEditor Delegate) override
@@ -62,7 +69,7 @@ public:
 
 		if (SafePackagePath.IsEmpty() || SafeAssetName.IsEmpty())
 		{
-			UE_LOG(LogVariantManagerContentEditor, Error, TEXT("Invalid ULevelVariantSets asset name or package path!"));
+			UE_LOGF(LogVariantManagerContentEditor, Error, "Invalid ULevelVariantSets asset name or package path!");
 			return nullptr;
 		}
 
@@ -109,7 +116,7 @@ public:
 
 							if (!bDeleteSucceeded || !IsUniqueObjectName(*AssetName, Pkg))
 							{
-								UE_LOG(LogVariantManagerContentEditor, Error, TEXT("Failed to delete old ULevelVariantSets asset at '%s'. New asset can't be created."), *PackageName);
+								UE_LOGF(LogVariantManagerContentEditor, Error, "Failed to delete old ULevelVariantSets asset at '%ls'. New asset can't be created.", *PackageName);
 								return nullptr;
 							}
 						}
@@ -170,7 +177,7 @@ public:
 		UActorFactory* ActorFactory = GEditor->FindActorFactoryForActorClass(ALevelVariantSetsActor::StaticClass());
 		if (ActorFactory == nullptr)
 		{
-			UE_LOG(LogVariantManagerContentEditor, Error, TEXT("Failed to create LevelVariantSetsActor!"));
+			UE_LOGF(LogVariantManagerContentEditor, Error, "Failed to create LevelVariantSetsActor!");
 			return nullptr;
 		}
 

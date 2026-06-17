@@ -1,17 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ImgMediaPrivate.h"
-
+#include "FileMediaSource.h"
+#include "IImgMediaModule.h"
+#include "IImgMediaModulePrivate.h"
 #include "IMediaClock.h"
 #include "IMediaModule.h"
-#include "Misc/QueuedThreadPool.h"
-
 #include "ImgMediaGlobalCache.h"
-#include "Player/ImgMediaPlayer.h"
+#include "ImgMediaPrivate.h"
 #include "ImgMediaSceneViewExtension.h"
-#include "Scheduler/ImgMediaScheduler.h"
 #include "ImgMediaSource.h"
-#include "IImgMediaModule.h"
+#include "ITmvMediaModule.h"
+#include "Decoder/ITmvMediaDecoderFactory.h"
+#include "Decoder/ITmvMediaDemuxerFactory.h"
+#include "Misc/QueuedThreadPool.h"
+#include "Player/ImgMediaPlayer.h"
+#include "Scheduler/ImgMediaScheduler.h"
 
 CSV_DEFINE_CATEGORY_MODULE(IMGMEDIA_API, ImgMedia, false);
 DEFINE_LOG_CATEGORY(LogImgMedia);
@@ -94,7 +97,7 @@ FQueuedThreadPool* GetImgMediaThreadPoolSlow()
  * Implements the AVFMedia module.
  */
 class FImgMediaModule
-	: public IImgMediaModule
+	: public IImgMediaModulePrivate
 {
 public:
 
@@ -135,29 +138,47 @@ public:
 	{
 		// Register media source spawners.
 		FMediaSourceSpawnDelegate SpawnDelegate =
-			FMediaSourceSpawnDelegate::CreateStatic(&FImgMediaModule::SpawnMediaSourceForString);
+			FMediaSourceSpawnDelegate::CreateRaw(this, &FImgMediaModule::SpawnMediaSourceForString);
+
 		for (const FString& Ext : FileExtensions)
 		{
 			UMediaSource::RegisterSpawnFromFileExtension(Ext, SpawnDelegate);
 		}
 
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FImgMediaModule::OnPostEngineInit);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FImgMediaModule::OnPostEngineInit);
+		FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddRaw(this, &FImgMediaModule::OnAllModuleLoadingPhasesComplete);
 		FCoreDelegates::OnEnginePreExit.AddRaw(this, &FImgMediaModule::OnEnginePreExit);
+
+		ConsoleCmds.Add(IConsoleManager::Get().RegisterConsoleCommand(
+			TEXT("ImgMedia.EmptyGlobalCache"),
+			TEXT("Empty the ImgMedia Module's global cache."),
+			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FImgMediaModule::EmptyGlobalCacheCommand),
+			ECVF_Default
+			));
 	}
 
 	virtual void ShutdownModule() override
 	{
+		for (IConsoleObject* ConsoleCmd : ConsoleCmds)
+		{
+			IConsoleManager::Get().UnregisterConsoleObject(ConsoleCmd);
+		}
+		ConsoleCmds.Empty();
+		
 		// Unregister media source spawners.
 		for (const FString& Ext : FileExtensions)
 		{
 			UMediaSource::UnregisterSpawnFromFileExtension(Ext);
 		}
 
+		UnregisterTmvMediaFactories();
+
 		Scheduler.Reset();
 		GlobalCache.Reset();
 
 		FCoreDelegates::OnEnginePreExit.RemoveAll(this);
-		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+		FCoreDelegates::OnAllModuleLoadingPhasesComplete.RemoveAll(this);
+		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
 #if USE_IMGMEDIA_DEALLOC_POOL
 		ImgMediaThreadPool.Reset();
@@ -169,6 +190,74 @@ private:
 	void OnPostEngineInit()
 	{
 		SceneViewExtension = FSceneViewExtensions::NewExtension<FImgMediaSceneViewExtension>();
+	}
+
+	void OnAllModuleLoadingPhasesComplete()
+	{
+		RegisterTmvMediaFactories();
+	}
+
+	/** Register media source spawners from TmvMedia decoder and demuxer factories. */
+	void RegisterTmvMediaFactories()
+	{
+		const ITmvMediaModule* TmvMediaModule = ITmvMediaModule::Get();
+		if (!TmvMediaModule)
+		{
+			return;
+		}
+
+		FMediaSourceSpawnDelegate SpawnDelegate = FMediaSourceSpawnDelegate::CreateRaw(this, &FImgMediaModule::SpawnMediaSourceForString);
+
+		// Register all the tmv decoder factories for file sequence.
+		{
+			TArray<TWeakPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe>> DecoderFactories;
+			TmvMediaModule->GetDecoderFactories(DecoderFactories);
+
+			for (const TWeakPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe>& DecoderFactoryWeak : DecoderFactories)
+			{
+				if (const TSharedPtr<ITmvMediaDecoderFactory> DecoderFactory = DecoderFactoryWeak.Pin())
+				{
+					for (const FString& Extension : DecoderFactory->GetSupportedFileExtensions())
+					{
+						if (!TmvMediaFileExtensions.Contains(Extension))
+						{
+							UMediaSource::RegisterSpawnFromFileExtension(Extension, SpawnDelegate);
+							TmvMediaFileExtensions.Add(Extension);
+						}
+					}
+				}
+			}
+		}
+
+		// Register all tmv demuxer factories for container.
+		{
+			TArray<TWeakPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe>> DemuxerFactories;
+			TmvMediaModule->GetDemuxerFactories(DemuxerFactories);
+
+			for (const TWeakPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe>& DemuxerFactoryWeak : DemuxerFactories)
+			{
+				if (const TSharedPtr<ITmvMediaDemuxerFactory> DemuxerFactory = DemuxerFactoryWeak.Pin())
+				{
+					for (const FString& Extension : DemuxerFactory->GetSupportedContainerFormats())
+					{
+						if (!TmvMediaFileExtensions.Contains(Extension))
+						{
+							UMediaSource::RegisterSpawnFromFileExtension(Extension, SpawnDelegate);
+							TmvMediaFileExtensions.Add(Extension);
+							TmvMediaContainerExtensions.Add(Extension);
+						}
+					}
+				}
+			}
+		}
+	}
+	
+	void UnregisterTmvMediaFactories()
+	{
+		for (const FString& Extension : TmvMediaFileExtensions)
+		{
+			UMediaSource::UnregisterSpawnFromFileExtension(Extension);
+		}
 	}
 
 	void OnEnginePreExit()
@@ -197,19 +286,39 @@ private:
 		GlobalCache->Initialize();
 	}
 
+	void EmptyGlobalCacheCommand(const TArray<FString>& InArgs)
+	{
+		if (GlobalCache)
+		{
+			GlobalCache->EmptyCache();
+			UE_LOGF(LogImgMedia, Log, "GlobalCache Emptied.");
+		}
+		else
+		{
+			UE_LOGF(LogImgMedia, Warning, "Unable to empty GlobalCache. It is either deleted or not created yet.");
+		}
+	}
+
 	/**
 	 * Creates a media source for MediaPath.
 	 *
 	 * @param	MediaPath		File path to the media.
 	 * @param	Outer			Outer to use for this object.
 	 */
-	static UMediaSource* SpawnMediaSourceForString(const FString& MediaPath, UObject* Outer)
+	UMediaSource* SpawnMediaSourceForString(const FString& MediaPath, UObject* Outer) const
 	{
-		TObjectPtr<UImgMediaSource> MediaSource = 
-			NewObject<UImgMediaSource>(Outer, NAME_None, RF_Transactional);
-		MediaSource->SetSequencePath(MediaPath);
+		// For supported container extensions, we will create a UFileMediaSource.
+		if (TmvMediaContainerExtensions.Contains(FPaths::GetExtension(MediaPath)))
+		{
+			TObjectPtr<UFileMediaSource> FileMediaSource = NewObject<UFileMediaSource>(Outer, NAME_None, RF_Transactional);
+			FileMediaSource->SetFilePath(MediaPath);
+			return FileMediaSource;
+		}
 
-		return MediaSource;
+		// All other extensions are file sequence.
+		TObjectPtr<UImgMediaSource> ImgMediaSource = NewObject<UImgMediaSource>(Outer, NAME_None, RF_Transactional);
+		ImgMediaSource->SetSequencePath(MediaPath);
+		return ImgMediaSource;
 	}
 
 	TSharedPtr<FImgMediaScheduler, ESPMode::ThreadSafe> Scheduler;
@@ -225,8 +334,17 @@ private:
 		TEXT("jpg"),
 		TEXT("jpeg"),
 		TEXT("png"),
-		TEXT("dds"),
+		TEXT("dds")
 	};
+	
+	/** Extra file extensions supported by Tmv Media Module factories. */
+	TSet<FString> TmvMediaFileExtensions;
+
+	/** File extensions supported by Tmv Container factories. */
+	TSet<FString> TmvMediaContainerExtensions;
+
+	/** Registered console commands. */
+	TArray<IConsoleObject*> ConsoleCmds;
 };
 
 

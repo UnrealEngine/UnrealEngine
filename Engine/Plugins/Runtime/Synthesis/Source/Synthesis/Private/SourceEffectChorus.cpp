@@ -91,62 +91,62 @@ void FSourceEffectChorus::ProcessAudio(const FSoundEffectSourceInputData& InData
 
 void FSourceEffectChorus::SetDepthModulator(const USoundModulatorBase* InModulator)
 {
-	DepthMod.UpdateModulators({ InModulator });
+	DepthMod.SetModulators({ InModulator });
 }
 
 void FSourceEffectChorus::SetFeedbackModulator(const USoundModulatorBase* InModulator)
 {
-	FeedbackMod.UpdateModulators({ InModulator });
+	FeedbackMod.SetModulators({ InModulator });
 }
 
 void FSourceEffectChorus::SetSpreadModulator(const USoundModulatorBase* InModulator)
 {
-	SpreadMod.UpdateModulators({ InModulator });
+	SpreadMod.SetModulators({ InModulator });
 }
 
 void FSourceEffectChorus::SetDryModulator(const USoundModulatorBase* InModulator)
 {
-	DryMod.UpdateModulators({ InModulator });
+	DryMod.SetModulators({ InModulator });
 }
 
 void FSourceEffectChorus::SetWetModulator(const USoundModulatorBase* InModulator)
 {
-	WetMod.UpdateModulators({ InModulator });
+	WetMod.SetModulators({ InModulator });
 }
 
 void FSourceEffectChorus::SetFrequencyModulator(const USoundModulatorBase* InModulator)
 {
-	FrequencyMod.UpdateModulators({ InModulator });
+	FrequencyMod.SetModulators({ InModulator });
 }
 
 void FSourceEffectChorus::SetDepthModulators(const TSet<USoundModulatorBase*>& InModulators)
 {
-	DepthMod.UpdateModulators(InModulators);
+	DepthMod.SetModulators(InModulators);
 }
 
 void FSourceEffectChorus::SetFeedbackModulators(const TSet<USoundModulatorBase*>& InModulators)
 {
-	FeedbackMod.UpdateModulators(InModulators);
+	FeedbackMod.SetModulators(InModulators);
 }
 
 void FSourceEffectChorus::SetSpreadModulators(const TSet<USoundModulatorBase*>& InModulators)
 {
-	SpreadMod.UpdateModulators(InModulators);
+	SpreadMod.SetModulators(InModulators);
 }
 
 void FSourceEffectChorus::SetDryModulators(const TSet<USoundModulatorBase*>& InModulators)
 {
-	DryMod.UpdateModulators(InModulators);
+	DryMod.SetModulators(InModulators);
 }
 
 void FSourceEffectChorus::SetWetModulators(const TSet<USoundModulatorBase*>& InModulators)
 {
-	WetMod.UpdateModulators(InModulators);
+	WetMod.SetModulators(InModulators);
 }
 
 void FSourceEffectChorus::SetFrequencyModulators(const TSet<USoundModulatorBase*>& InModulators)
 {
-	FrequencyMod.UpdateModulators(InModulators);
+	FrequencyMod.SetModulators(InModulators);
 }
 
 void USourceEffectChorusPreset::OnInit()
@@ -158,7 +158,7 @@ void USourceEffectChorusPreset::OnInit()
 		return Objects;
 	};
 
-	SetDepthModulators(TransformObjectPtrSet(Settings.SpreadModulation.Modulators));
+	SetDepthModulators(TransformObjectPtrSet(Settings.DepthModulation.Modulators));
 	SetDryModulators(TransformObjectPtrSet(Settings.DryModulation.Modulators));
 	SetWetModulators(TransformObjectPtrSet(Settings.WetModulation.Modulators));
 	SetFeedbackModulators(TransformObjectPtrSet(Settings.FeedbackModulation.Modulators));

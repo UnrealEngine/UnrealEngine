@@ -29,7 +29,7 @@ void UDestructibleMesh::PostLoad()
 
 #if WITH_DESTRUCTIBLE_DEPRECATION
 	// Deprecation message as of UE5.1
-	UE_LOG(LogDestructible, Warning, TEXT("During PostLoad for Mesh %s: DestructibleMesh is deprecated. Destruction is now supported by UGeometryCollection. Please update your assets before upgrading to the next release."), *GetPathName());
+	UE_LOGF(LogDestructible, Warning, "During PostLoad for Mesh %ls: DestructibleMesh is deprecated. Destruction is now supported by UGeometryCollection. Please update your assets before upgrading to the next release.", *GetPathName());
 #endif
 
 	// BodySetup is used for uniform lookup of PhysicalMaterials.
@@ -207,7 +207,7 @@ APEXDESTRUCTION_API bool UDestructibleMesh::SetupChunksFromStaticMeshes( const T
 #if WITH_EDITOR
 	if (SourceStaticMesh == NULL)
 	{
-		UE_LOG(LogDestructible, Warning, TEXT("Unable to import FBX as level 1 chunks if the DM was not created from a static mesh."));
+		UE_LOGF(LogDestructible, Warning, "Unable to import FBX as level 1 chunks if the DM was not created from a static mesh.");
 		return false;
 	}
 

@@ -19,11 +19,7 @@
 #include "InterchangeTranslatorBase.generated.h"
 
 class UInterchangeBaseNodeContainer;
-
-namespace UE::Interchange
-{
-	struct FAnalyticsHelper;
-}
+class UInterchangeAnalyticsHandlerBase;
 
 /**
  * Base class for translator settings, the UInterchangeAssetImportData will store this data if the source translator exist
@@ -180,5 +176,5 @@ public:
 	UPROPERTY()
 	TObjectPtr<const UInterchangeSourceData> SourceData;
 
-	TSharedPtr<UE::Interchange::FAnalyticsHelper> AnalyticsHelper = nullptr;
+	TObjectPtr<UInterchangeAnalyticsHandlerBase> AnalyticsHandler = nullptr;
 };

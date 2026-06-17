@@ -33,6 +33,7 @@ public:
 	virtual bool IsDataBufferSizeControlledByInput() const override { return true; }
 	virtual void AddChannel(ITimedDataInputChannel* Channel) override { Channels.Add(Channel); }
 	virtual void RemoveChannel(ITimedDataInputChannel* Channel) override { Channels.RemoveSingleSwap(Channel); }
+	UE_API virtual UObject* GetSettingsObject() const override;
 #if WITH_EDITOR
 	UE_API virtual const FSlateBrush* GetDisplayIcon() const override;
 #endif

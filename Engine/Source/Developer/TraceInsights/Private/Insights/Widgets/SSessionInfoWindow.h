@@ -137,6 +137,9 @@ private:
 	TSharedRef<SDockTab> SpawnTab_SessionInfo(const FSpawnTabArgs& Args);
 	void OnSessionInfoTabClosed(TSharedRef<SDockTab> TabBeingClosed);
 
+	void UpdateStreamTypeAndSessionName(const TraceServices::IAnalysisSession& Session);
+	bool TryUpdateDiagnosticsInfo(const TraceServices::IAnalysisSession& Session);
+
 	FText GetStreamTypeText() const { return StreamTypeText; }
 	FText GetSessionNameText() const { return SessionNameText; }
 	FText GetUriText() const { return UriText; }
@@ -144,12 +147,14 @@ private:
 	FText GetPlatformText() const { return PlatformText; }
 	FText GetAppNameText() const { return AppNameText; }
 	FText GetProjectNameText() const { return ProjectNameText; }
-	FText GetBranchText() const { return BranchText; }
+	FText GetEngineVersionText() const { return EngineVersionText; }
 	FText GetBuildVersionText() const { return BuildVersionText; }
+	FText GetBranchText() const { return BranchText; }
 	FText GetChangelistText() const { return ChangelistText; }
 	FText GetBuildConfigText() const { return BuildConfigurationTypeText; }
 	FText GetBuildTargetText() const { return BuildTargetTypeText; }
 	FText GetCommandLineText() const { return CommandLineText; }
+	FText GetVFSPathsText() const { return VFSPathsText; }
 	FText GetOtherMetadataText() const { return OtherMetadataText; }
 
 	EVisibility IsAlwaysVisible() const { return EVisibility::Visible; }
@@ -158,12 +163,14 @@ private:
 	EVisibility IsVisiblePlatformText() const { return PlatformText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; }
 	EVisibility IsVisibleAppNameText() const { return AppNameText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; }
 	EVisibility IsVisibleProjectNameText() const { return ProjectNameText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; }
+	EVisibility IsVisibleEngineVersionText() const { return EngineVersionText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; }
 	EVisibility IsVisibleBranchText() const { return BranchText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; }
 	EVisibility IsVisibleBuildVersionText() const { return BuildVersionText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; }
 	EVisibility IsVisibleChangelistText() const { return ChangelistText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; }
 	EVisibility IsVisibleBuildConfigText() const { return BuildConfigurationTypeText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; }
 	EVisibility IsVisibleBuildTargetText() const { return BuildTargetTypeText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; }
 	EVisibility IsVisibleCommandLineText() const { return CommandLineText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; }
+	EVisibility IsVisibleVFSPathsText() const { return VFSPathsText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; }
 	EVisibility IsVisibleOtherMetadataText() const { return OtherMetadataText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; }
 
 	FText GetFileSizeText() const;
@@ -189,12 +196,14 @@ private:
 	FText PlatformText;
 	FText AppNameText;
 	FText ProjectNameText;
-	FText BranchText;
+	FText EngineVersionText;
 	FText BuildVersionText;
+	FText BranchText;
 	FText ChangelistText;
 	FText BuildConfigurationTypeText;
 	FText BuildTargetTypeText;
 	FText CommandLineText;
+	FText VFSPathsText;
 	FText OtherMetadataText;
 
 	TSharedPtr<const TraceServices::IAnalysisSession> AnalysisSession;

@@ -67,7 +67,9 @@ TSharedRef<SWidget> UAudioMaterialButton::RebuildWidget()
 		.Owner(this)
 		.AudioMaterialButtonStyle(&WidgetStyle)
 		.bIsPressedAttribute(bIsPressed)
-		.OnBooleanValueChanged(BIND_UOBJECT_DELEGATE(FOnBooleanValueChanged, HandleOnPressedValueChanged));
+		.OnBooleanValueChanged(BIND_UOBJECT_DELEGATE(FOnBooleanValueChanged, HandleOnPressedValueChanged))
+		.OnMouseCaptureBegin(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureBegin))
+		.OnMouseCaptureEnd(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnMouseCaptureEnd));
 
 	return Button.ToSharedRef();
 }
@@ -76,6 +78,16 @@ void UAudioMaterialButton::HandleOnPressedValueChanged(bool InPressedSate)
 {
 	bIsPressed = InPressedSate;
 	OnButtonPressedChangedEvent.Broadcast(InPressedSate);
+}
+
+void UAudioMaterialButton::HandleOnMouseCaptureBegin()
+{
+	OnMouseCaptureBegin.Broadcast();
+}
+
+void UAudioMaterialButton::HandleOnMouseCaptureEnd()
+{
+	OnMouseCaptureEnd.Broadcast();
 }
 
 #undef LOCTEXT_NAMESPACE

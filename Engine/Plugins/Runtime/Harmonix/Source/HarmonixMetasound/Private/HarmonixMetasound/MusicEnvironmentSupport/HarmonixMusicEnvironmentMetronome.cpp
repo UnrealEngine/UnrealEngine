@@ -34,15 +34,12 @@ bool UHarmonixMusicEnvironmentMetronome::Initialize(UWorld* InWorld)
 
 void UHarmonixMusicEnvironmentMetronome::Tick(float DeltaSecs)
 {
-	if (MusicClockComponent)
-	{
-		MusicClockComponent->TickComponentInternal();
-	}
+	// MusicClock no longer ticks, this function is empty
 }
 
 void UHarmonixMusicEnvironmentMetronome::Start(double FromSeconds)
 {
-	UE_LOG(LogMIDI, Verbose, TEXT("UHarmonixMusicEnvironmentMetronome: Starting Metronome at %f seconds"), FromSeconds);
+	UE_LOGF(LogMIDI, Verbose, "UHarmonixMusicEnvironmentMetronome: Starting Metronome at %f seconds", FromSeconds);
 
 	if (!AudioComponent || !MusicClockComponent)
 	{
@@ -67,7 +64,7 @@ void UHarmonixMusicEnvironmentMetronome::Seek(double ToSeconds)
 
 void UHarmonixMusicEnvironmentMetronome::Stop()
 {
-	UE_LOG(LogMIDI, Verbose, TEXT("UHarmonixMusicEnvironmentMetronome: Stopping Metronome"));
+	UE_LOGF(LogMIDI, Verbose, "UHarmonixMusicEnvironmentMetronome: Stopping Metronome");
 
 	if (MusicClockComponent)
 	{

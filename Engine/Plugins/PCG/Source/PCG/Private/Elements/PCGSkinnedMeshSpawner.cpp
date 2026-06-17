@@ -2,9 +2,9 @@
 
 #include "Elements/PCGSkinnedMeshSpawner.h"
 
-#include "PCGComponent.h"
 #include "PCGCustomVersion.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedResourceContainer.h"
 #include "Compute/PCGKernelHelpers.h"
 #include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
 #include "Data/PCGPointData.h"
@@ -22,6 +22,10 @@
 #include "Materials/MaterialInterface.h"
 #include "UObject/Package.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSkinnedMeshSpawner)
 
 #define LOCTEXT_NAMESPACE "PCGSkinnedMeshSpawnerElement"
@@ -38,11 +42,19 @@ UPCGSkinnedMeshSpawnerSettings::UPCGSkinnedMeshSpawnerSettings(const FObjectInit
 }
 
 #if WITH_EDITOR
-void UPCGSkinnedMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
+void UPCGSkinnedMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
-	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
+	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this, InNode);
+
+	const bool bProduceOutputPoints = !InNode || InNode->IsOutputPinConnected(PCGPinConstants::DefaultOutputLabel) || bIsInspecting || bDebug;
+
+	if (!bProduceOutputPoints)
+	{
+		CreateParams.NodeOutputPinsToWire.Empty();
+	}
 
 	UPCGSkinnedMeshSpawnerKernel* SpawnerKernel = PCGKernelHelpers::CreateKernel<UPCGSkinnedMeshSpawnerKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
+	SpawnerKernel->SetProduceOutputPoints(bProduceOutputPoints);
 
 	// If doing by-attribute selection, add analysis kernel that will count how many instances of each mesh are present.
 	if (const UPCGSkinnedMeshSelector* Selector = Cast<UPCGSkinnedMeshSelector>(MeshSelectorParameters); ensure(Selector))
@@ -54,6 +66,7 @@ void UPCGSkinnedMeshSpawnerSettings::CreateKernels(FPCGGPUCompilationContext& In
 		CountKernel->SetAttributeName(MeshSelectorParameters->MeshAttribute.GetName());
 		// We operate across all input data rather than spawning for each input data separately.
 		CountKernel->SetEmitPerDataCounts(false);
+		CountKernel->SetMaxNumUniqueValuesSource(EPCGMaxNumUniqueValuesSource::StringKeyValues);
 
 		OutEdges.Emplace(FPCGPinReference(CountKernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(SpawnerKernel, PCGSkinnedMeshSpawnerConstants::InstanceCountsPinLabel));
 	}
@@ -108,11 +121,8 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 		return true;
 	}
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	if (!SourceComponent)
-	{
-		return true;
-	}
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(ExecutionSource);
 
 #if WITH_EDITOR
 	// In editor, we always want to generate this data for inspection & to prevent caching issues
@@ -132,10 +142,10 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 			GetDependenciesCrc(FPCGGetDependenciesCrcParams(&Context->InputData, Settings, Context->ExecutionSource.Get()), Context->DependenciesCrc);
 		}
 		
-		if (Context->DependenciesCrc.IsValid())
+		if (Context->DependenciesCrc.IsValid() && ManagedResourcesContainerHelper.IsValid())
 		{
 			TArray<UPCGManagedISKMComponent*> MISKMCs;
-			SourceComponent->ForEachManagedResource([&MISKMCs, &Context, Settings](UPCGManagedResource* InResource)
+			ManagedResourcesContainerHelper.ForEachManagedResource([&MISKMCs, &Context, Settings](UPCGManagedResource* InResource)
 			{
 				if (UPCGManagedISKMComponent* Resource = Cast<UPCGManagedISKMComponent>(InResource))
 				{
@@ -198,7 +208,7 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 				continue;
 			}
 
-			AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTargetActor(nullptr);
+			AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTypedExecutionTarget<AActor>();
 			if (!TargetActor)
 			{
 				PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidTargetActor", "Invalid target actor. Ensure TargetActor member is initialized when creating SpatialData."));
@@ -310,6 +320,10 @@ bool FPCGSkinnedMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) cons
 	const UPCGSkinnedMeshSpawnerSettings* Settings = Context->GetInputSettings<UPCGSkinnedMeshSpawnerSettings>();
 	check(Settings && !Settings->ShouldExecuteOnGPU());
 
+#if WITH_EDITOR
+	FScopedTransaction Transaction(LOCTEXT("AddISKM", "Adding ISKM/instances to an ISKM from PCG"), Context->ExecutionSource.Get() && Context->ExecutionSource->GetExecutionState().UseTransactions());
+#endif
+
 	while(!Context->MeshInstancesData.IsEmpty())
 	{
 		const FPCGSkinnedMeshSpawnerContext::FPackedInstanceListData& InstanceList = Context->MeshInstancesData.Last();
@@ -370,7 +384,7 @@ bool FPCGSkinnedMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) cons
 	const bool bFinishedExecution = Context->MeshInstancesData.IsEmpty();
 	if (bFinishedExecution)
 	{
-		if (AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTargetActor(nullptr))
+		if (AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTypedExecutionTarget<AActor>())
 		{
 			for (UFunction* Function : PCGHelpers::FindUserFunctions(TargetActor->GetClass(), Settings->PostProcessFunctionNames, { UPCGFunctionPrototypes::GetPrototypeWithNoParams() }, Context))
 			{
@@ -456,8 +470,18 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 	Params.SettingsCrc = Settings->GetSettingsCrc();
 	ensure(Params.SettingsCrc.IsValid());
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	UPCGManagedISKMComponent* MISKMC = UPCGActorHelpers::GetOrCreateManagedABMC(TargetActor, SourceComponent, Params, Context);
+	// Implementation note: in order to prevent components from merging together when they have tags, we need to incorporate the tags hash
+	// into the settings crc. This will make sure we don't select component that don't match up with what we're expecting.
+	// However, this validation is potentially too restrictive, as the order and composition of the tags ultimately don't really matter.
+	// TODO- improve this, however since this stems from a path where we build those, the ordering of tags could be sorted in other ways.
+	if (Params.Descriptor.HasTags())
+	{
+		const uint32 TagsArrayHash = Params.Descriptor.ComponentTags.IsEmpty() ? 1 : GetTypeHash(Params.Descriptor.ComponentTags);
+		const uint32 AdditionalTagsHash = Params.Descriptor.AdditionalCommaSeparatedTags.IsEmpty() ? 1 : GetTypeHash(Params.Descriptor.AdditionalCommaSeparatedTags);
+		Params.SettingsCrc.Combine(HashCombine(TagsArrayHash, AdditionalTagsHash));
+	}
+
+	UPCGManagedISKMComponent* MISKMC = UPCGActorHelpers::GetOrCreateManagedABMC(TargetActor, Context->ExecutionSource.Get(), Params, Context);
 
 	check(MISKMC);
 	MISKMC->SetCrc(Context->DependenciesCrc);

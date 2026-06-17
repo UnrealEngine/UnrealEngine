@@ -636,7 +636,7 @@ void FAggregator::BroadcastOnDirty()
 	TArray<FActiveGameplayEffectHandle> DependantsLocalCopy = Dependents;
 	Dependents.Empty(); // We will add valid handles back as we process the local list
 
-	for (FActiveGameplayEffectHandle Handle : DependantsLocalCopy)
+	for (FActiveGameplayEffectHandle& Handle : DependantsLocalCopy)
 	{
 		UAbilitySystemComponent* ASC = Handle.GetOwningAbilitySystemComponent();
 		if (ASC)
@@ -656,7 +656,7 @@ void FAggregatorRef::TakeSnapshotOf(const FAggregatorRef& RefToSnapshot)
 	{
 		FAggregator* SrcData = RefToSnapshot.Data.Get();
 
-		Data = TSharedPtr<FAggregator>(new FAggregator());
+		Data = MakeShared<FAggregator>();
 		Data->TakeSnapshotOf(*SrcData);
 	}
 	else

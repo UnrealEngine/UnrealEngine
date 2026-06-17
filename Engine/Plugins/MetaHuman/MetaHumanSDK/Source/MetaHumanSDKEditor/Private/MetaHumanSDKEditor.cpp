@@ -19,6 +19,8 @@ DEFINE_LOG_CATEGORY(LogMetaHumanSDK);
 
 namespace UE::MetaHuman
 {
+const FName MessageLogName("MetaHuman");
+
 class FMetaHumanSDKEditorModule final
 	: public IModuleInterface
 {

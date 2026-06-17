@@ -8,13 +8,19 @@
 
 #define UE_API CONTROLRIG_API
 
-USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "Modules"))
+/*
+ * Base class for all pure module nodes
+ */
+USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "Modules", DocumentationPolicy = "Strict"))
 struct FRigUnit_RigModulesBase : public FRigUnit
 {
 	GENERATED_BODY()
 };
 
-USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "Modules"))
+/*
+ * Base class for all mutable module nodes
+ */
+USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "Modules", DocumentationPolicy = "Strict"))
 struct FRigUnit_RigModulesBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -65,7 +71,7 @@ struct FRigUnit_ResolveConnector : public FRigUnit_RigModulesBase
 };
 
 /**
-* Returns the resolved item of the connector.
+* Returns the resolved array of items of the connector.
 */
 USTRUCT(meta=(DisplayName="Get Array Connection", Keywords="Connector,GetResolved,Target,Resolve", Varying))
 struct FRigUnit_ResolveArrayConnector : public FRigUnit_RigModulesBase
@@ -96,7 +102,7 @@ struct FRigUnit_ResolveArrayConnector : public FRigUnit_RigModulesBase
 	bool SkipSocket;
 
 	/*
-	 * The resulting item the connector is resolved to
+	 * The resulting array of items the connector is resolved to
 	 */
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Result;
@@ -378,6 +384,7 @@ struct FRigUnit_GetItemsInModule : public FRigUnit_RigModulesBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The types of elements to search for
 	UPROPERTY(meta = (Input))
 	ERigElementType TypeToSearch;
 

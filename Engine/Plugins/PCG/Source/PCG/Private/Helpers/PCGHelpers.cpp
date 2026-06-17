@@ -117,7 +117,7 @@ namespace PCGHelpers
 		}
 	}
 
-	FBox GetGridBounds(const AActor* Actor, const UPCGComponent* Component)
+	FBox GetGridBounds(const AActor* Actor, const IPCGGraphExecutionSource* Source)
 	{
 		FBox Bounds(EForceInit::ForceInit);
 
@@ -126,12 +126,12 @@ namespace PCGHelpers
 			// First, get the bounds from the partition actor
 			Bounds = PartitionActor->GetFixedBounds();
 
-			const UPCGComponent* OriginalComponent = Component ? PartitionActor->GetOriginalComponent(Component) : nullptr;
-			if (OriginalComponent)
+			const IPCGGraphExecutionSource* OriginalSource = Source ? Source->GetExecutionState().GetOriginalSource() : nullptr;
+			if (OriginalSource)
 			{
-				if (OriginalComponent->GetOwner() != PartitionActor)
+				if (OriginalSource->GetExecutionState().GetTarget() != PartitionActor)
 				{
-					Bounds = Bounds.Overlap(OriginalComponent->GetGridBounds());
+					Bounds = Bounds.Overlap(OriginalSource->GetExecutionState().GetBounds());
 				}
 			}
 		}
@@ -146,7 +146,7 @@ namespace PCGHelpers
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Actor is invalid in GetGridBounds"));
+			UE_LOGF(LogPCG, Error, "Actor is invalid in GetGridBounds");
 		}
 
 		return Bounds;
@@ -183,7 +183,7 @@ namespace PCGHelpers
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Actor is invalid in GetActorBounds"));
+			UE_LOGF(LogPCG, Error, "Actor is invalid in GetActorBounds");
 		}
 
 		return Box;
@@ -251,7 +251,7 @@ namespace PCGHelpers
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Actor is invalid in GetActorLocalBounds"));
+			UE_LOGF(LogPCG, Error, "Actor is invalid in GetActorLocalBounds");
 		}
 
 		return Box;
@@ -774,19 +774,20 @@ namespace PCGHelpers
 		}
 	}
 
-	int32 GetNumberOfElements(const UPCGData* InData)
+	int32 GetNumberOfElements(const UPCGData* InData, const FPCGMetadataDomainID& InDomainID)
 	{
-		if (!InData->IsSupportedMetadataDomainID(PCGMetadataDomainID::Elements))
+		if (!InData->IsSupportedMetadataDomainID(InDomainID))
 		{
 			return 0;
 		}
-		
-		FPCGAttributePropertyInputSelector ElementSelector;
-		ElementSelector.SetAttributeName(NAME_None);
-		InData->SetDomainFromDomainID(PCGMetadataDomainID::Elements, ElementSelector);
-		TUniquePtr<const IPCGAttributeAccessorKeys> ElementKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InData, ElementSelector);
-		return ElementKeys ? ElementKeys->GetNum() : 0;
+
+		FPCGAttributePropertyInputSelector DomainSelector;
+		DomainSelector.SetAttributeName(NAME_None);
+		InData->SetDomainFromDomainID(InDomainID, DomainSelector);
+		TUniquePtr<const IPCGAttributeAccessorKeys> DomainKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InData, DomainSelector);
+		return DomainKeys ? DomainKeys->GetNum() : 0;
 	}
+
 #if UE_ENABLE_DEBUG_DRAWING
 
 	void DebugDrawGenerationVolume(FPCGContext* InContext, const FColor* InOverrideColor)
@@ -816,7 +817,7 @@ namespace PCGHelpers
 			if (ComponentInner && World->IsGameWorld())
 			{
 				FString Text;
-				if (ComponentInner->GetGenerationGrid() == EPCGHiGenGrid::Unbounded)
+				if (ComponentInner->GetGenerationGridSize() == PCGHiGenGrid::UnboundedGridSize())
 				{
 					if (ComponentInner->GetOwner())
 					{

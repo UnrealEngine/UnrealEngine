@@ -240,6 +240,9 @@ public:
 	/** Ticks all active modes */
 	UNREALED_API void Tick( FEditorViewportClient* ViewportClient, float DeltaTime );
 
+	// Convert any pending tools-context invalidations into ViewportClient->Invalidate() calls
+	UNREALED_API void PropagateInvalidations( FEditorViewportClient* ViewportClient );
+
 	/** Notifies all active modes of any change in mouse movement */
 	UNREALED_API bool InputDelta( FEditorViewportClient* InViewportClient,FViewport* InViewport,FVector& InDrag,FRotator& InRot,FVector& InScale );
 
@@ -301,6 +304,9 @@ public:
 
 	/** True if we should disallow mouse delta tracking. */
 	UNREALED_API bool DisallowMouseDeltaTracking() const;
+	
+	/** True if legacy gizmos are required */
+	UNREALED_API bool RequiresLegacyViewportInteractions() const;
 
 	/** Get a cursor to override the default with, if any */
 	UNREALED_API bool GetCursor(EMouseCursor::Type& OutCursor) const;
@@ -312,8 +318,12 @@ public:
 	 */
 	UNREALED_API TSharedPtr<SWidget> MapCursor() const;
 
+	UE_DEPRECATED(5.8, "Use GetCursorVisibilityOverride() instead. `bSoftwareCursorVisible` is not a ref and is hence broken")
 	/** Get override cursor visibility settings */
 	UNREALED_API bool GetOverrideCursorVisibility(bool& bWantsOverride, bool& bHardwareCursorVisible, bool bSoftwareCursorVisible) const;
+	
+	/** Get override cursor visibility settings */
+	UNREALED_API bool GetCursorVisibilityOverride(bool& bOutWantsOverride, bool& bOutHardwareCursorVisible, bool& bOutSoftwareCursorVisible) const;
 
 	/** Called before converting mouse movement to drag/rot */
 	UNREALED_API bool PreConvertMouseMovement(FEditorViewportClient* InViewportClient);
@@ -526,6 +536,7 @@ public:
 	UNREALED_API EEditAction::Type  GetActionEditCut();
 	UNREALED_API EEditAction::Type  GetActionEditCopy();
 	UNREALED_API EEditAction::Type GetActionEditPaste();
+	UNREALED_API EEditAction::Type GetActionDragDuplicate();
 
 	UE_DEPRECATED(5.0, "This function is redundant, and is handled as part of a call to ActivateMode.")
 	UNREALED_API void DeactivateOtherVisibleModes(FEditorModeID InMode);
@@ -557,24 +568,25 @@ public:
 	UNREALED_API UModeManagerInteractiveToolsContext* GetInteractiveToolsContext() const;
 
 	/** Begin New TRS Gizmo interface */
+	UNREALED_API bool UsesViewportITF() const;
+	UNREALED_API void SetSupportsViewportITF(bool bIsSupported);
+	UNREALED_API bool SupportsViewportITF() const;
 	UNREALED_API IGizmoStateTarget* GetGizmoStateTarget();
 	UNREALED_API bool BeginTransform(const FGizmoState& InState);
 	UNREALED_API bool EndTransform(const FGizmoState& InState) const;
+	UNREALED_API bool OnTransformCanceled(const FGizmoState& InState) const;
 	UNREALED_API bool HasOngoingTransform() const;
 	UNREALED_API UEditorTransformGizmoContextObject* GetGizmoContext() const;
 	UNREALED_API const FRotationContext& GetRotationContext() const;
 	/** End New TRS Gizmo interface */
 	
 protected:
-	/** 
-	 * Delegate handlers
-	 **/
-	UNREALED_API void OnEditorSelectionChanged(UObject* NewSelection);
-	UNREALED_API void OnEditorSelectNone();
 
 
 	/** Handles the notification when a world is going through GC to clean up any modes pending deactivation. */
 	UNREALED_API void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);
+	
+	UNREALED_API void OnViewportListChanged();
 
 	UNREALED_API virtual void DrawBrackets(FEditorViewportClient* ViewportClient, FViewport* Viewport, const FSceneView* View, FCanvas* Canvas);
 
@@ -663,6 +675,9 @@ private:
 
 	/** GizmoContext used to get context specific gizmo properties. */
 	mutable TWeakObjectPtr<UEditorTransformGizmoContextObject> WeakGizmoContext;
+
+	/** Determines whether this mode tool can ever support TRS gizmos. */
+	bool bViewportITF = true;
 
 	/** Flag to track if we started a new TRS gizmo transform.
 	 * NOTE: we have to use it for now as StartTracking / EndTracking iterates thru the modes even if the ITF context captured something.

@@ -61,14 +61,15 @@ class FExrImgMediaReaderGpu
 {
 public:
 
-	/** Default constructor. */
-	FExrImgMediaReaderGpu(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader);
+	/** Constructor. */
+	FExrImgMediaReaderGpu(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader, const FString& InLayerName = FString());
 	virtual ~FExrImgMediaReaderGpu();
 
 public:
 
 	//~ FExrImgMediaReader interface
-	virtual bool ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame) override;
+	virtual bool GetFrameInfo(const FString& ImagePath, FImgMediaFrameInfo& OutInfo) override;
+	virtual bool ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame) override;
 	
 	/**
 	* For performance reasons we want to pre-allocate structured buffers to at least the number of concurrent frames.
@@ -101,7 +102,7 @@ protected:
 	*/
 	EReadResult ReadMip
 		( const int32 CurrentMipLevel
-		, const FImgMediaTileSelection& CurrentTileSelection
+		, const FMediaTileSelection& CurrentTileSelection
 		, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame
 		, FSampleConverterParameters& ConverterParams
 		, TSharedPtr<FExrMediaTextureSampleConverter, ESPMode::ThreadSafe> SampleConverter
@@ -131,8 +132,8 @@ private:
 	/** A flag indicating this reader is being destroyed, therefore memory should not be returned. */
 	bool bIsShuttingDown;
 
-	/** If true, then just use the CPU to read the file. */
-	bool bFallBackToCPU;
+	/** If true, then just use the CPU to read the file. Written once with memory_order_release, read lock-free with memory_order_acquire. */
+	std::atomic_bool bFallBackToCPU;
 };
 
 
@@ -180,14 +181,14 @@ struct FSampleConverterParameters
 };
 
 
-FUNC_DECLARE_DELEGATE(FExrConvertBufferCallback, bool, FRHICommandListImmediate& /*RHICmdList*/, FTextureRHIRef /*RenderTargetTextureRHI*/, TMap<int32, FStructuredBufferPoolItemSharedPtr>& /*MipBuffers*/, const FSampleConverterParameters /*ConverterParams*/)
+using FExrConvertBufferCallback = TDelegate<bool(FRHICommandListImmediate& RHICmdList, FTextureRHIRef RenderTargetTextureRHI, TMap<int32, FStructuredBufferPoolItemSharedPtr>& MipBuffers, const FSampleConverterParameters ConverterParams)>;
 
 class FExrMediaTextureSampleConverter: public IMediaTextureSampleConverter
 {
 
 public:
 	virtual bool Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints) override;
-	virtual ~FExrMediaTextureSampleConverter() {};
+	virtual ~FExrMediaTextureSampleConverter() = default;
 	
 	void AddCallback(FExrConvertBufferCallback&& Callback) 
 	{

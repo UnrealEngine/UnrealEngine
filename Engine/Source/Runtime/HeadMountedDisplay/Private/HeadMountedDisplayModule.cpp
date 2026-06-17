@@ -25,7 +25,7 @@ class FHeadMountedDisplayModule : public IHeadMountedDisplayModule
 
 	FString GetModuleKeyName() const
 	{
-		return FString(TEXT("Default"));
+		return FString("Default");
 	}
 };
 

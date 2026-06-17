@@ -21,6 +21,7 @@ Texture2D			{DataInterfaceName}_NormalVirtualTexture1;
 Texture2D<uint4>	{DataInterfaceName}_NormalVirtualTexturePageTable;
 Texture2D<uint>		{DataInterfaceName}_NormalVirtualTexturePageTableIndirection;
 uint				{DataInterfaceName}_NormalVirtualTextureAdaptive;
+uint2				{DataInterfaceName}_NormalVirtualTexturePageTableLayers;
 SamplerState		{DataInterfaceName}_NormalVirtualTexture0Sampler;
 SamplerState		{DataInterfaceName}_NormalVirtualTexture1Sampler;
 float3				{DataInterfaceName}_NormalVirtualTextureLWCTile;
@@ -115,7 +116,7 @@ float GetHeight_{DataInterfaceName}(float3 InWorldPos)
 			{DataInterfaceName}_HeightVirtualTexture,
 			{DataInterfaceName}_HeightVirtualTextureSampler,
 			PageTable,
-			0,
+			0, // Height is always in layer 0.
 			VTUniform_Unpack({DataInterfaceName}_HeightVirtualTextureUniforms));
 
 		return VirtualTextureUnpackHeight(PackedValue, UnpackHeightScaleBias);
@@ -188,14 +189,14 @@ float3 GetNormal_{DataInterfaceName}(float3 InWorldPos)
 			{DataInterfaceName}_NormalVirtualTexture0,
 			{DataInterfaceName}_NormalVirtualTexture0Sampler,
 			PageTable,
-			0,
+			{DataInterfaceName}_NormalVirtualTexturePageTableLayers.x,
 			VTUniform_Unpack({DataInterfaceName}_NormalVirtualTextureUniforms0));
 
 		const float4 PackedValue1 = TextureVirtualSample(
 			{DataInterfaceName}_NormalVirtualTexture1,
 			{DataInterfaceName}_NormalVirtualTexture1Sampler,
 			PageTable,
-			0,
+			{DataInterfaceName}_NormalVirtualTexturePageTableLayers.y,
 			VTUniform_Unpack({DataInterfaceName}_NormalVirtualTextureUniforms1));
 
 		if ({DataInterfaceName}_NormalVirtualTextureUnpackMode == VIRTUAL_TEXTURE_UNPACK_NORMAL_BC3BC3)
@@ -262,7 +263,7 @@ float3 GetBaseColor_{DataInterfaceName}(float3 InWorldPos)
 			{DataInterfaceName}_BaseColorVirtualTexture,
 			{DataInterfaceName}_BaseColorVirtualTextureSampler,
 			PageTable,
-			0,
+			0, // BaseColor is always in layer 0.
 			VTUniform_Unpack({DataInterfaceName}_BaseColorVirtualTextureUniforms));
 
 		if ({DataInterfaceName}_BaseColorVirtualTextureUnpackSRGB)

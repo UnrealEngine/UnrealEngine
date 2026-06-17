@@ -3,6 +3,9 @@
 using System.Diagnostics;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.Horde.Agents;
+using EpicGames.Horde.Agents.Leases;
+using EpicGames.Horde.Agents.Metrics;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using HordeAgent.Services;
@@ -54,7 +57,7 @@ namespace HordeAgent.Leases
 		/// <summary>
 		/// Object used for controlling access to the access tokens and active sessions list
 		/// </summary>
-		readonly object _lockObject = new object();
+		readonly Lock _lockObject = new Lock();
 
 		/// <summary>
 		/// The list of active leases.
@@ -184,7 +187,7 @@ namespace HordeAgent.Leases
 				try
 				{
 					_logger.LogInformation("Draining leases... ({NumLeases} remaining)", _activeLeases.Count);
-					await DrainLeasesAsync("session terminating");
+					await DrainLeasesAsync(LeaseOutcomeReason.AgentSessionTerminated);
 				}
 				catch (Exception ex)
 				{
@@ -198,14 +201,14 @@ namespace HordeAgent.Leases
 		/// <summary>
 		/// Drain and terminate any currently running leases
 		/// </summary>
-		/// <param name="reason">Human-readable reason</param>
+		/// <param name="reason">Reason for draining the leases</param>
 		/// <param name="graceful">Whether to warn workload about upcoming lease termination via signal file</param>
-		async Task DrainLeasesAsync(string reason, bool graceful = false)
+		async Task DrainLeasesAsync(LeaseOutcomeReason reason, bool graceful = false)
 		{
 			if (graceful)
 			{
 				TimeSpan ttl = TimeSpan.FromSeconds(1);
-				await WriteTerminationSignalFileAsync(_settings.CurrentValue.GetTerminationSignalFile().FullName, reason, DateTime.UtcNow + ttl, ttl, CancellationToken.None);
+				await WriteTerminationSignalFileAsync(_settings.CurrentValue.GetTerminationSignalFile().FullName, reason.ToString(), DateTime.UtcNow + ttl, ttl, CancellationToken.None);
 				await Task.Delay(TimeSpan.FromSeconds(6)); // Allow workload some time to act on signal file
 			}
 			
@@ -336,6 +339,14 @@ namespace HordeAgent.Leases
 				// Update the capabilities whenever the background task has generated a new instance
 				updateSessionRequest.Capabilities = Interlocked.Exchange(ref _capabilities, null);
 
+				// Add working disk free space as a capability override (updated every UpdateSession for fresh data)
+				DiskMetrics? workingDiskMetrics = _systemMetrics.GetWorkingDisk();
+				if (workingDiskMetrics != null)
+				{
+					updateSessionRequest.CapabilityOverrides ??= new RpcAgentCapabilities();
+					updateSessionRequest.CapabilityOverrides.Properties.Add($"{KnownPropertyNames.WorkingDiskFreeSpace}={workingDiskMetrics.FreeSpace}");
+				}
+
 				// Complete the wait task if we subsequently stop
 				using (stopping ? (CancellationTokenRegistration?)null : stoppingToken.Register(() => _updateLeasesEvent.Set()))
 				{
@@ -372,7 +383,7 @@ namespace HordeAgent.Leases
 									if (handler != null)
 									{
 										_logger.LogInformation("Cancelling lease {LeaseId}", serverLease.Id);
-										handler.Cancel("cancelled by server");
+										handler.Cancel(LeaseOutcomeReason.ServerInitiated);
 									}
 								}
 								if (serverLease.State == RpcLeaseState.Pending && !_activeLeases.Any(x => x.RpcLease.Id == serverLease.Id))
@@ -382,7 +393,7 @@ namespace HordeAgent.Leases
 									_logger.LogInformation("Adding lease {LeaseId}", serverLease.Id);
 
 									LeaseHandler leaseHandler = CreateLeaseHandler(serverLease);
-									leaseHandler.Start(_session, _tracer, _logger, _leaseLoggerFactory);
+									leaseHandler.Start(_session, _systemMetrics, _tracer, _logger, _leaseLoggerFactory);
 									leaseHandler.Result.ContinueWith((Task<LeaseResult> task) =>
 									{
 										LeaseResult result = task.Result;
@@ -422,7 +433,7 @@ namespace HordeAgent.Leases
 						if (_activeLeases.Count > 0)
 						{
 							_logger.LogInformation("Agent marked itself as busy. Draining any active leases to prevent them from using up local resources...");
-							await DrainLeasesAsync("user is active", true);
+							await DrainLeasesAsync(LeaseOutcomeReason.AgentBusy, true);
 						}
 					}
 					else if (_activeLeases.Count == 0)
@@ -458,7 +469,7 @@ namespace HordeAgent.Leases
 			if (!_typeUrlToLeaseHandler.TryGetValue(payload.TypeUrl, out LeaseHandlerFactory? leaseHandlerFactory))
 			{
 				_logger.LogError("Invalid lease payload type ({PayloadType})", payload.TypeUrl);
-				return new DefaultLeaseHandler(lease, LeaseResult.Failed);
+				return new DefaultLeaseHandler(lease, new LeaseResult(LeaseOutcome.Failed, LeaseOutcomeReason.UnexpectedError));
 			}
 			return leaseHandlerFactory.CreateHandler(lease);
 		}
@@ -570,9 +581,11 @@ namespace HordeAgent.Leases
 				{
 					CpuMetrics? cpuMetrics = _systemMetrics.GetCpu();
 					MemoryMetrics? memMetrics = _systemMetrics.GetMemory();
-					DiskMetrics? diskMetrics = _systemMetrics.GetDisk();
 
-					if (cpuMetrics != null || memMetrics != null || diskMetrics != null)
+					DiskMetrics? workingDiskMetrics = _systemMetrics.GetWorkingDisk();
+					DiskMetrics? systemDiskMetrics = _systemMetrics.GetSystemDisk();
+
+					if (cpuMetrics != null || memMetrics != null || workingDiskMetrics != null || systemDiskMetrics != null)
 					{
 						RpcUploadTelemetryRequest request = new RpcUploadTelemetryRequest();
 						request.AgentId = _session.AgentId.ToString();
@@ -588,10 +601,15 @@ namespace HordeAgent.Leases
 							request.FreeRam = memMetrics.Available / 1024;
 							request.UsedRam = memMetrics.Used / 1024;
 						}
-						if (diskMetrics != null)
+						if (workingDiskMetrics != null)
 						{
-							request.FreeDisk = (ulong)(diskMetrics.FreeSpace / (1024 * 1024));
-							request.TotalDisk = (ulong)(diskMetrics.TotalSize / (1024 * 1024));
+							request.WorkingFreeDisk = (ulong)(workingDiskMetrics.FreeSpace / (1024 * 1024));
+							request.WorkingTotalDisk = (ulong)(workingDiskMetrics.TotalSize / (1024 * 1024));
+						}
+						if (systemDiskMetrics != null)
+						{
+							request.SystemFreeDisk = (ulong)(systemDiskMetrics.FreeSpace / (1024 * 1024));
+							request.SystemTotalDisk = (ulong)(systemDiskMetrics.TotalSize / (1024 * 1024));
 						}
 
 						await hordeRpc.UploadTelemetryAsync(request, cancellationToken: cancellationToken);

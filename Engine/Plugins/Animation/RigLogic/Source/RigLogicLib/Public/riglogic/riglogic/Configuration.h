@@ -10,12 +10,12 @@ namespace rl4 {
     @brief Implementation type for RigLogic calculations.
 */
 enum class CalculationType : std::uint8_t {
-    Scalar,  ///< scalar CPU algorithm
-    SSE,  ///< vectorized (SSE) CPU algorithm
-    AVX,  ///< vectorized (AVX) CPU algorithm (RigLogic must be built with AVX support,
-          ///< otherwise it falls back to using the Scalar version)
-    NEON,  ///< vectorized (NEON) CPU algorithm (RigLogic must be built with NEON support,
-           ///< otherwise it falls back to using the Scalar version)
+    Scalar,    ///< scalar CPU algorithm
+    SSE,       ///< vectorized (SSE) CPU algorithm
+    AVX,       ///< vectorized (AVX) CPU algorithm (RigLogic must be built with AVX support,
+               ///< otherwise it falls back to using the Scalar version)
+    NEON,      ///< vectorized (NEON) CPU algorithm (RigLogic must be built with NEON support,
+               ///< otherwise it falls back to using the Scalar version)
     AnyVector  ///< Pick any available vectorization
 };
 
@@ -43,18 +43,6 @@ enum class RotationType : std::uint8_t {
 };
 
 /**
-    @brief Rotation order to use when converting Euler angles to/from quaternions.
-*/
-enum class RotationOrder : std::uint8_t {
-    XYZ,
-    XZY,
-    YXZ,
-    YZX,
-    ZXY,
-    ZYX
-};
-
-/**
     @brief Scale type to be used by RigLogic.
 */
 enum class ScaleType : std::uint8_t {
@@ -62,7 +50,8 @@ enum class ScaleType : std::uint8_t {
 };
 
 struct Configuration {
-    CalculationType calculationType = CalculationType::SSE;
+    CalculationType calculationType = CalculationType::AnyVector;
+    FloatingPointType floatingPointType = FloatingPointType::HalfFloat;
     bool loadJoints = true;
     bool loadBlendShapes = true;
     bool loadAnimatedMaps = true;
@@ -71,11 +60,10 @@ struct Configuration {
     bool loadTwistSwingBehavior = true;
     TranslationType translationType = TranslationType::Vector;
     RotationType rotationType = RotationType::EulerAngles;
-    RotationOrder rotationOrder = RotationOrder::XYZ;
     ScaleType scaleType = ScaleType::Vector;
     float translationPruningThreshold = 0.0f;  // Reasonably safe to try 0.0001f;
-    float rotationPruningThreshold = 0.0f;  // Reasonably safe to try 0.1f
-    float scalePruningThreshold = 0.0f;  // Reasonably safe to try 0.001f;
+    float rotationPruningThreshold = 0.0f;     // Reasonably safe to try 0.1f
+    float scalePruningThreshold = 0.0f;        // Reasonably safe to try 0.001f;
 };
 
 }  // namespace rl4

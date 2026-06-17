@@ -5,9 +5,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GraphInstanceInjectionComponent)
 
-FGraphInstanceInjectionComponent::FGraphInstanceInjectionComponent()
-	: FUAFGraphInstanceComponent()
-	, InjectionInfo(GetGraphInstance())
+void FGraphInstanceInjectionComponent::OnBindToInstance()
 {
+	InjectionInfo = UE::UAF::FInjectionInfo(GetGraphInstance());
 }
 

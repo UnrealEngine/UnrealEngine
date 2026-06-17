@@ -15,6 +15,7 @@ public class AudioModulationEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AssetDefinition",
 				"Core",
 				"CoreUObject",
 				"Engine",
@@ -28,15 +29,25 @@ public class AudioModulationEditor : ModuleRules
 				"InputCore",				
 				"AudioEditor",
 				"AudioExtensions",
-				"AudioInsights",
-				"AudioInsightsEditor",
 				"AudioModulation",
 				"CurveEditor",
 				"EditorWidgets",
 				"ToolWidgets",
-				"TraceAnalysis",
 				"WaveTable",
-				"WaveTableEditor"
+				"WaveTableEditor",
+				"MovieScene",
+				"Sequencer",
+				"SequencerCore",
+				"MovieSceneTools",
+				"LevelSequence"
+			}
+		);
+
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Sequencer",
+				"MovieSceneTools"
 			}
 		);
 

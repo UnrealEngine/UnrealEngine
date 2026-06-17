@@ -7,7 +7,7 @@
 class IPropertyTableCellPresenter
 {
 public:
-	virtual ~IPropertyTableCellPresenter() { }
+	virtual ~IPropertyTableCellPresenter() = default;
 
 	virtual TSharedRef< class SWidget > ConstructDisplayWidget() = 0;
 

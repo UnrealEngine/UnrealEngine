@@ -26,6 +26,7 @@
 #include "Internationalization/Regex.h"
 #include "Logging/LogVerbosity.h"
 #include "Math/Color.h"
+#include "Misc/EnumClassFlags.h"
 #include "Math/MathFwd.h"
 #include "Math/Rotator.h"
 #include "Math/UnrealMathUtility.h"
@@ -77,7 +78,7 @@ class FTextFilterExpressionEvaluator;
 // This macro allows for early exit of the executing unit test function when the condition is false
 // It explicitly uses the condition to ensure static analysis is happy with nullptr checks
 #ifndef UE_RETURN_ON_ERROR
-#define UE_RETURN_ON_ERROR(Condition, Message) const bool PREPROCESSOR_JOIN(UE____bCondition_Line_, __LINE__) = (Condition); AddErrorIfFalse(PREPROCESSOR_JOIN(UE____bCondition_Line_, __LINE__), (Message)); if(!PREPROCESSOR_JOIN(UE____bCondition_Line_, __LINE__)) return false
+#define UE_RETURN_ON_ERROR(Condition, Message) const bool UE_JOIN(UE____bCondition_Line_, __LINE__) = (Condition); AddErrorIfFalse(UE_JOIN(UE____bCondition_Line_, __LINE__), (Message)); if(!UE_JOIN(UE____bCondition_Line_, __LINE__)) return false
 #endif
 
 /**
@@ -525,7 +526,7 @@ class IAutomationLatentCommand : public TSharedFromThis<IAutomationLatentCommand
 {
 public:
 	/* virtual destructor */
-	virtual ~IAutomationLatentCommand() {};
+	virtual ~IAutomationLatentCommand() = default;
 
 	/**
 	 * Updates the current command and will only return TRUE when it has fulfilled its role (Load map has completed and wait time has expired)
@@ -577,7 +578,7 @@ class FThreadedAutomationLatentCommand : public IAutomationLatentCommand
 {
 public:
 
-	virtual ~FThreadedAutomationLatentCommand() {};
+	virtual ~FThreadedAutomationLatentCommand() = default;
 
 	virtual bool Update() override
 	{
@@ -610,7 +611,7 @@ class IAutomationNetworkCommand : public TSharedFromThis<IAutomationNetworkComma
 {
 public:
 	/* virtual destructor */
-	virtual ~IAutomationNetworkCommand() {};
+	virtual ~IAutomationNetworkCommand() = default;
 
 	/** 
 	 * Identifier to distinguish which worker on the network should execute this command 
@@ -1494,10 +1495,10 @@ private:
 	TMap<FString, TSet<FString>> ImmutableTags;
 
 	/** Queue of deferred commands */
-	TQueue< TSharedPtr<IAutomationLatentCommand> > LatentCommands;
+	TQueue<TSharedPtr<IAutomationLatentCommand>, EQueueMode::SingleThreaded> LatentCommands;
 
 	/** Queue of deferred commands */
-	TQueue< TSharedPtr<IAutomationNetworkCommand> > NetworkCommands;
+	TQueue<TSharedPtr<IAutomationNetworkCommand>, EQueueMode::SingleThreaded> NetworkCommands;
 
 	/** Whether we are currently executing smoke tests for startup/commandlet to minimize log spam */
 	EAutomationTestFlags RequestedTestFilter;
@@ -1568,7 +1569,7 @@ public:
 		bool Registered = FAutomationTestFramework::Get().RegisterAutomationTestTags( InTestFullName, InTags );
 		if (!Registered)
 		{
-			UE_LOG(LogAutomationTestFramework, Warning, TEXT("Tag registration already exists for test '%s', existing value was not overridden"), *TestFullName);
+			UE_LOGF(LogAutomationTestFramework, Warning, "Tag registration already exists for test '%ls', existing value was not overridden", *TestFullName);
 		}
 	}
 
@@ -1664,26 +1665,6 @@ public:
 	 * @return	False if there was an error
 	 */
 	CORE_API virtual bool AddErrorIfFalse( bool bCondition, const FString& InError, int32 StackOffset = 0 );
-
-	/**
-	 * Adds an error message to this test
-	 *
-	 * @param	InError	Error message to add to this test
-	 * @param	InFilename	The filename the error originated in
-	 * @param	InLineNumber	The line number in the file this error originated in
-	 */
-	UE_DEPRECATED(5.4, "Please use AddError instead.")
-	CORE_API virtual void AddErrorS(const FString& InError, const FString& InFilename, int32 InLineNumber);
-
-	/**
-	 * Adds an warning message to this test
-	 *
-	 * @param	InWarning	Warning message to add to this test
-	 * @param	InFilename	The filename the error originated in
-	 * @param	InLineNumber	The line number in the file this error originated in
-	 */
-	UE_DEPRECATED(5.4, "Please use AddWarning instead.")
-	CORE_API virtual void AddWarningS(const FString& InWarning, const FString& InFilename, int32 InLineNumber);
 
 	/**
 	 * Adds a warning to this test
@@ -2003,9 +1984,7 @@ public:
 
 	CORE_API bool TestEqual(const TCHAR* What, const int32 Actual, const int32 Expected);
 	CORE_API bool TestEqual(const TCHAR* What, const int64 Actual, const int64 Expected);
-#if PLATFORM_64BITS
 	CORE_API bool TestEqual(const TCHAR* What, const SIZE_T Actual, const SIZE_T Expected);
-#endif
 	CORE_API bool TestEqual(const TCHAR* What, const float Actual, const float Expected, float Tolerance = UE_KINDA_SMALL_NUMBER);
 	CORE_API bool TestEqual(const TCHAR* What, const double Actual, const double Expected, double Tolerance = UE_KINDA_SMALL_NUMBER);
 	CORE_API bool TestEqual(const TCHAR* What, const FVector Actual, const FVector Expected, float Tolerance = UE_KINDA_SMALL_NUMBER);
@@ -2031,19 +2010,6 @@ public:
 	CORE_API bool TestNotEqual(const TCHAR* What, FUtf8StringView Actual, FUtf8StringView Expected);
 	CORE_API bool TestNotEqual(const TCHAR* What, const FText Actual, const FText Expected);
 	CORE_API bool TestNotEqual(const TCHAR* What, const FName Actual, const FName Expected);
-
-	UE_DEPRECATED(5.5, "Use TestEqual instead (string tests are case insensitive by default)")
-	CORE_API bool TestEqualInsensitive(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected);
-	UE_DEPRECATED(5.5, "Use TestEqual instead (string tests are case insensitive by default)")
-	CORE_API bool TestEqualInsensitive(const TCHAR* What, FStringView Actual, FStringView Expected);
-	UE_DEPRECATED(5.5, "Use TestEqual instead (string tests are case insensitive by default)")
-	CORE_API bool TestEqualInsensitive(const TCHAR* What, FUtf8StringView Actual, FUtf8StringView Expected);
-	UE_DEPRECATED(5.5, "Use TestNotEqual instead (string tests are case insensitive by default)")
-	CORE_API bool TestNotEqualInsensitive(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected);
-	UE_DEPRECATED(5.5, "Use TestNotEqual instead (string tests are case insensitive by default)")
-	CORE_API bool TestNotEqualInsensitive(const TCHAR* What, FStringView Actual, FStringView Expected);
-	UE_DEPRECATED(5.5, "Use TestNotEqual instead (string tests are case insensitive by default)")
-	CORE_API bool TestNotEqualInsensitive(const TCHAR* What, FUtf8StringView Actual, FUtf8StringView Expected);
 
 	CORE_API bool TestEqualSensitive(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected);
 	CORE_API bool TestEqualSensitive(const TCHAR* What, FStringView Actual, FStringView Expected);
@@ -2182,6 +2148,31 @@ public:
 		return TestNotEqualSensitive(*What, Tmp, Expected);
 	}
 
+	struct FHasToString
+	{
+		template<typename ValueType>
+		auto Requires(ValueType& InElem) -> decltype(InElem.ToString());
+	};
+
+	template<typename ValueType> 
+	inline void ReportError(const TCHAR* What, const ValueType& Actual, const ValueType& Expected)
+	{
+		if constexpr (TModels_V<FHasToString, ValueType>)
+		{
+			ReportError(What, *Actual.ToString(), *Expected.ToString());
+		}
+		else
+		{
+			AddError(FString::Printf(TEXT("%s: The two values are not equal."), What));
+		}
+	}
+
+	template<> 
+	inline void ReportError(const TCHAR* What, const FString& Actual, const FString& Expected)
+	{
+		AddError(FString::Printf(TEXT("%s: The two values are not equal (actual=%s, expected=%s)."), What, *Actual, *Expected));
+	}
+
 	/**
 	 * Logs an error if the two values are not equal.
 	 *
@@ -2196,7 +2187,7 @@ public:
 	{
 		if (Actual != Expected)
 		{
-			AddError(FString::Printf(TEXT("%s: The two values are not equal."), What));
+			ReportError(What, Actual, Expected);
 			return false;
 		}
 		return true;
@@ -2247,12 +2238,10 @@ public:
 	CORE_API bool TestLessEqual(const TCHAR* What, const int64 Actual, const int64 Expected);
 	CORE_API bool TestGreaterEqual(const TCHAR* What, const int32 Actual, const int32 Expected);
 	CORE_API bool TestGreaterEqual(const TCHAR* What, const int64 Actual, const int64 Expected);
-#if PLATFORM_64BITS
 	CORE_API bool TestLessThan(const TCHAR* What, const SIZE_T Actual, const SIZE_T Expected);
 	CORE_API bool TestGreaterThan(const TCHAR* What, const SIZE_T Actual, const SIZE_T Expected);
 	CORE_API bool TestLessEqual(const TCHAR* What, const SIZE_T Actual, const SIZE_T Expected);
 	CORE_API bool TestGreaterEqual(const TCHAR* What, const SIZE_T Actual, const SIZE_T Expected);
-#endif
 	CORE_API bool TestLessThan(const TCHAR* What, const float Actual, const float Expected, float Tolerance = UE_KINDA_SMALL_NUMBER);
 	CORE_API bool TestLessThan(const TCHAR* What, const double Actual, const double Expected, double Tolerance = UE_KINDA_SMALL_NUMBER);
 	CORE_API bool TestGreaterThan(const TCHAR* What, const float Actual, const float Expected, float Tolerance = UE_KINDA_SMALL_NUMBER);
@@ -2340,6 +2329,31 @@ public:
 	bool TestGreaterEqual(const FString& What, const double Actual, const double Expected, double Tolerance = UE_KINDA_SMALL_NUMBER)
 	{
 		return TestGreaterEqual(*What, Actual, Expected, Tolerance);
+	}
+
+	CORE_API bool TestBetweenExclusive(const TCHAR* What, const int32 Actual, const int32 ExpectedLow, const int32 ExpectedHigh);
+	CORE_API bool TestBetweenExclusive(const TCHAR* What, const int64 Actual, const int64 ExpectedLow, const int64 ExpectedHigh);
+	CORE_API bool TestBetweenInclusive(const TCHAR* What, const int32 Actual, const int32 ExpectedLow, const int32 ExpectedHigh);
+	CORE_API bool TestBetweenInclusive(const TCHAR* What, const int64 Actual, const int64 ExpectedLow, const int64 ExpectedHigh);
+
+	bool TestBetweenExclusive(const FString& What, const int32 Actual, const int32 ExpectedLow, const int32 ExpectedHigh)
+	{
+		return TestBetweenExclusive(*What, Actual, ExpectedLow, ExpectedHigh);
+	}
+
+	bool TestBetweenExclusive(const FString& What, const int64 Actual, const int64 ExpectedLow, const int64 ExpectedHigh)
+	{
+		return TestBetweenExclusive(*What, Actual, ExpectedLow, ExpectedHigh);
+	}
+
+	bool TestBetweenInclusive(const FString& What, const int32 Actual, const int32 ExpectedLow, const int32 ExpectedHigh)
+	{
+		return TestBetweenInclusive(*What, Actual, ExpectedLow, ExpectedHigh);
+	}
+
+	bool TestBetweenInclusive(const FString& What, const int64 Actual, const int64 ExpectedLow, const int64 ExpectedHigh)
+	{
+		return TestBetweenInclusive(*What, Actual, ExpectedLow, ExpectedHigh);
 	}
 
 	/**
@@ -2897,8 +2911,7 @@ private:
 			, bSkipIfErrored(bInSkipIfErrored)
 		{ }
 
-		virtual ~FSingleExecuteLatentCommand()
-		{ }
+		virtual ~FSingleExecuteLatentCommand() = default;
 
 		virtual bool Update() override
 		{
@@ -2931,8 +2944,7 @@ private:
 			, bDone(false)
 		{ }
 
-		virtual ~FUntilDoneLatentCommand()
-		{ }
+		virtual ~FUntilDoneLatentCommand() = default;
 
 		virtual bool Update() override
 		{
@@ -2954,7 +2966,7 @@ private:
 				Reset();
 				return true;
 			}
-			else if (FDateTime::UtcNow() >= StartedRunning + Timeout)
+			else if ((FDateTime::UtcNow() >= StartedRunning + Timeout) && !FPlatformMisc::IsDebuggerPresent())
 			{
 				Reset();
 				Spec->AddError(TEXT("Latent command timed out."), 0);
@@ -3006,8 +3018,7 @@ private:
 			, bDone(false)
 		{ }
 
-		virtual ~FAsyncUntilDoneLatentCommand()
-		{ }
+		virtual ~FAsyncUntilDoneLatentCommand() = default;
 
 		virtual bool Update() override
 		{
@@ -3021,7 +3032,8 @@ private:
 				UE::TScopeLock CriticalSection(ActionCS);
 				bDone = false;
 				StartedRunning = FDateTime::UtcNow();
-				Future = Async(Execution, [this]() {
+				Future = Async(Execution, [this]()
+				{
 					Predicate(FDoneDelegate::CreateRaw(this, &FAsyncUntilDoneLatentCommand::Done));
 				});
 			}
@@ -3031,7 +3043,7 @@ private:
 				Reset();
 				return true;
 			}
-			else if (FDateTime::UtcNow() >= StartedRunning + Timeout)
+			else if ((FDateTime::UtcNow() >= StartedRunning + Timeout) && !FPlatformMisc::IsDebuggerPresent())
 			{
 				Reset();
 				Spec->AddError(TEXT("Latent command timed out."), 0);
@@ -3087,8 +3099,7 @@ private:
 			, bDone(false)
 		{ }
 
-		virtual ~FAsyncLatentCommand()
-		{ }
+		virtual ~FAsyncLatentCommand() = default;
 
 		virtual bool Update() override
 		{
@@ -3102,7 +3113,8 @@ private:
 				UE::TScopeLock CriticalSection(ActionCS);
 				bDone = false;
 				StartedRunning = FDateTime::UtcNow();
-				Future = Async(Execution, [this]() {
+				Future = Async(Execution, [this]()
+				{
 					Predicate();
 					Done();
 				});
@@ -3113,7 +3125,7 @@ private:
 				Reset();
 				return true;
 			}
-			else if (FDateTime::UtcNow() >= StartedRunning + Timeout)
+			else if ((FDateTime::UtcNow() >= StartedRunning + Timeout) && !FPlatformMisc::IsDebuggerPresent())
 			{
 				Reset();
 				Spec->AddError(TEXT("Latent command timed out."), 0);
@@ -3302,6 +3314,11 @@ public:
 	}
 
 	void xDescribe(const FString& InDescription, TFunction<void()> DoWork)
+	{
+		//disabled
+	}
+
+	void xDescribe(const TArray<FString> InDescriptions, TFunction<void(int32 /*Iteration*/)> DoWork)
 	{
 		//disabled
 	}
@@ -4127,6 +4144,7 @@ public: \
 			OutBeautifiedNames.Add(PrettyName); \
 			OutTestCommands.Add(FString()); \
 		} \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
 		virtual bool RunTest(const FString& Parameters) override; \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
 	};
@@ -4155,6 +4173,7 @@ public: \
 		virtual int32 GetTestSourceFileLine() const override { return LineNumber; } \
 	protected: \
 		virtual void GetTests(TArray<FString>& OutBeautifiedNames, TArray <FString>& OutTestCommands) const override; \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
 		virtual bool RunTest(const FString& Parameters) override; \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
 	};
@@ -4184,6 +4203,7 @@ public: \
 			OutBeautifiedNames.Add(PrettyName); \
 			OutTestCommands.Add(FString()); \
 		} \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
 		virtual bool RunTest(const FString& Parameters) override; \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
 	};
@@ -4209,6 +4229,7 @@ public: \
 		virtual FString GetTestSourceFileName() const override { return FileName; } \
 		virtual int32 GetTestSourceFileLine() const override { return LineNumber; } \
 	protected: \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
 		virtual bool RunTest(const FString& Parameters) override; \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
 	private: \
@@ -4243,7 +4264,7 @@ public: \
 	};
 
 #define BEGIN_DEFINE_SPEC_PRIVATE( TClass, PrettyName, TFlags, FileName, LineNumber ) \
-	class TClass : public FAutomationSpecBase \
+	class AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) TClass : public FAutomationSpecBase \
 	{ \
 	public: \
 		TClass( const FString& InName ) \
@@ -4722,9 +4743,7 @@ public:
 	{
 	}
 
-	virtual ~FFunctionLatentCommand()
-	{
-	}
+	virtual ~FFunctionLatentCommand() = default;
 
 	virtual bool Update() override
 	{
@@ -4770,6 +4789,12 @@ public:
 		, Timeout(InTimeout)
 	{}
 
+	FUntilCommand(TFunction<bool()> InCallback, float InTimeout = 5.0f)
+		: Callback(MoveTemp(InCallback))
+		, TimeoutCallback([]() { return true; })
+		, Timeout(InTimeout)
+	{}
+
 	virtual bool Update() override
 	{
 		if ( !Callback() )
@@ -4802,14 +4827,14 @@ private:
 class IAutomationLatentCommandWithRetriesAndDelays : public IAutomationLatentCommand
 {
 public:
-	virtual ~IAutomationLatentCommandWithRetriesAndDelays() {}
+	virtual ~IAutomationLatentCommandWithRetriesAndDelays() = default;
 
 	virtual void CommandFailedDueToError(const FString& ErrorMessage)
 	{
 		// Stop further commands and log error so the test fails.
 		FAutomationTestFramework::Get().DequeueAllCommands();
 		// Must log here so that Gauntlet can also pick up the error for its report. Otherwise, it will only show up in the Automation log.
-		UE_LOG(LogLatentCommands, Error, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogLatentCommands, Error, "%ls", *ErrorMessage);
 		GetCurrentTest()->AddError(ErrorMessage);
 	}
 
@@ -4854,17 +4879,17 @@ public:
 		// auto-logging for limited retries and unlimited retries
 		if (bHasUnlimitedRetries)
 		{
-			UE_LOG(LogLatentCommands, Log, TEXT("%s Executing Attempt %d."), *GetTestAndCommandName(), CurrentIteration);
+			UE_LOGF(LogLatentCommands, Log, "%ls Executing Attempt %d.", *GetTestAndCommandName(), CurrentIteration);
 		}
 		else
 		{
-			UE_LOG(LogLatentCommands, Log, TEXT("%s Executing Attempt %d of %d."), *GetTestAndCommandName(), CurrentIteration, MaxRetries);
+			UE_LOGF(LogLatentCommands, Log, "%ls Executing Attempt %d of %d.", *GetTestAndCommandName(), CurrentIteration, MaxRetries);
 		}
 
 		if (Execute())
 		{
 			// completion log message, logs total time taken.
-			UE_LOG(LogLatentCommands, Log, TEXT("%s Completed Successfully, total run time: %f seconds."), *GetTestAndCommandName(), GetCurrentRunTime());
+			UE_LOGF(LogLatentCommands, Log, "%ls Completed Successfully, total run time: %f seconds.", *GetTestAndCommandName(), GetCurrentRunTime());
 
 			return true;
 		}
@@ -4900,10 +4925,8 @@ protected:
 		if (bHasUnlimitedRetries)
 		{
 			// Must log here so that Gauntlet can also pick up the error for its report. Otherwise, it will only show up in the Automation log.
-			UE_LOG(LogLatentCommands, Warning,
-				TEXT("%s has been set to Unlimited retries. Will be using MaxTotalRunTime to prevent ")
-				TEXT("running forever. Default time is set at 300 seconds. If this is not enough time, ")
-				TEXT("make sure to override this in your Execute() loop."), *GetTestAndCommandName());
+			UE_LOGF(LogLatentCommands, Warning,
+				"%ls has been set to Unlimited retries. Will be using MaxTotalRunTime to prevent " "running forever. Default time is set at 300 seconds. If this is not enough time, " "make sure to override this in your Execute() loop.", *GetTestAndCommandName());
 		}
 	}
 
@@ -4974,7 +4997,3 @@ private:
 	double MaxTotalRunTimeInSeconds = 300.0;
 	
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-# include "TextFilterExpressionEvaluator.h"
-#endif

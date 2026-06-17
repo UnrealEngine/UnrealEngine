@@ -28,6 +28,8 @@ enum class EMVVMBlueprintViewModelContextCreationType : uint8
 	PropertyPath,
 	// The viewmodel will be fetched by evaluating the resolver object.
 	Resolver,
+	// The viewmodel will be fetched from any local context provider, can also be set manually
+	Context,
 };
 
 namespace UE::MVVM
@@ -105,7 +107,7 @@ public:
 	}
 
 #if WITH_EDITOR
-	[[nodiscard]] UE_API TObjectPtr<UMVVMViewModelContextResolver> CreateDefaultResolver(UPackage* Package) const;
+	[[nodiscard]] UE_API TObjectPtr<UMVVMViewModelContextResolver> CreateDefaultResolver(UObject* Outer) const;
 #endif
 
 private:

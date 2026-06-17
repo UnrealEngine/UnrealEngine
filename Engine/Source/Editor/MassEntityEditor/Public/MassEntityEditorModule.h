@@ -1,17 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma  once
+#pragma once
 
+#include "Delegates/IDelegateInstance.h"
 #include "Modules/ModuleInterface.h"
 #include "Toolkits/AssetEditorToolkit.h"
-#include "Delegates/IDelegateInstance.h"
 
 #define UE_API MASSENTITYEDITOR_API
 
-class IMassEntityEditor;
-struct FGraphPanelNodeFactory;
 struct FGraphNodeClassHelper;
+struct FGraphPanelNodeFactory;
+class FMassEntitiesTrackCreator;
+class FMassEntityTrackCreator;
+class FMassRewindDebuggerRuntimeExtension;
+class IMassEntityEditor;
 class UWorld;
+namespace UE::Mass::Trace
+{
+class FEntityTrackCreator;
+}
 
 /**
 * The public interface to this module
@@ -47,6 +54,10 @@ protected:
 
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
+
+	//~ RewindDebugger integration
+	TUniquePtr<UE::Mass::Trace::FEntityTrackCreator> EntityTrackCreator;
+	TUniquePtr<FMassRewindDebuggerRuntimeExtension> RuntimeExtension;
 };
 
 #undef UE_API

@@ -2256,7 +2256,7 @@ void FMeshBevel::AppendEdgeQuads_Multi(FDynamicMesh3& Mesh, FBevelEdge& Edge)
 	const FQuadGridPatch* PrevQuadPatch = GetConnectedQuadStripRef(BevelEdgeVerts.A, Edge.EdgeIndex);
 	const FQuadGridPatch* NextQuadPatch = GetConnectedQuadStripRef(BevelEdgeVerts.B, Edge.EdgeIndex);
 
-	// now add columns of vertices for each inital vertex along the bevel-edge (by iterating along mesh-edges) 
+	// now add columns of vertices for each initial vertex along the bevel-edge (by iterating along mesh-edges) 
 	for (int32 k = 0; k < NumEdges; ++k)
 	{
 		FIndex2i EdgeV0 = SequentialQuadEdges[k].EdgeV0;
@@ -2749,7 +2749,7 @@ void FMeshBevel::AppendJunctionVertexPolygon_Multi(FDynamicMesh3& Mesh, FBevelVe
 	{
 		FDenseGrid2i VertexGrid;
 		VertexGrid.Resize(NumEdgeVerts, NumEdgeVerts);
-		VertexGrid.AssignAll(-1);
+		VertexGrid.Assign(-1);
 
 		// transfer vertex polygon into border of grid
 		int32 PolygonIdx = 0;

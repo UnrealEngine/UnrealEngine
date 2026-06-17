@@ -7,22 +7,27 @@ public class BuildStorageTool : ModuleRules
 	public BuildStorageTool(ReadOnlyTargetRules Target) : base(Target)
 	{
 		bTreatAsEngineModule = true;
+		bRequiresPlatformSDK = true;
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"Analytics",
 				"ApplicationCore",
 				"Core",
 				"DesktopPlatform",
 				"Json",
+				"OutputLog",
 				"PakFile",
 				"Projects",
 				"Slate",
 				"SlateCore",
+				"Sockets",
 				"StandaloneRenderer",
 				"StorageServerWidgets",
+				"StudioTelemetry",
+				"ToolWidgets",
 				"Zen",
-				"OutputLog"
 			});
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
@@ -35,7 +40,10 @@ public class BuildStorageTool : ModuleRules
 			);
 		}
 
-		PublicIncludePathModuleNames.Add("Launch");
+		PrivateIncludePathModuleNames.AddRange(
+			new string[] {
+				"Launch",
+			});
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{

@@ -15,7 +15,7 @@ namespace Verse
 // A helper struct that maps strings to VValues
 struct VNameValueMap
 {
-	VNameValueMap(FAllocationContext Context, uint32 Capacity)
+	AUTORTFM_DISABLE VNameValueMap(FAllocationContext Context, uint32 Capacity)
 		: NameAndValues(Context, &VMutableArray::New(Context, 0, Capacity, EArrayType::VValue))
 	{
 	}
@@ -58,7 +58,7 @@ struct VNameValueMap
 		NameAndValues->AddValue(Context, Value);
 	}
 
-	TOptional<VValue> RemoveValue(FUtf8StringView Name)
+	TOptional<VValue> RemoveValue(FAccessContext Context, FUtf8StringView Name)
 	{
 		uint32 Index = IndexOf(Name);
 		if (Index == INDEX_NONE)
@@ -67,7 +67,7 @@ struct VNameValueMap
 		}
 
 		VValue RemovedValue = NameAndValues->GetValue(2 * Index + 1);
-		NameAndValues->RemoveRange(2 * Index, 2);
+		NameAndValues->RemoveRange(Context, 2 * Index, 2);
 		return RemovedValue;
 	}
 

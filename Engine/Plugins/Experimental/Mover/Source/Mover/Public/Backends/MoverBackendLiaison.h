@@ -31,9 +31,19 @@ public:
 
 	// Whether this backend will simulate movement asynchronously
 	virtual bool IsAsync() const { return false; }
+	// Whether the underlying simulation advances time in fixed increments
+	virtual bool IsFixedDt() const { return false; }
+	// During a resim, whether this particular mover should resimulate
+	virtual bool ShouldResim() const { return true; }
 
 	// How much delay to apply to scheduled events. This is important for networked events, and should be greater than the RTT to ensure the event will be executed on all end points at the same frame.
 	virtual float GetEventSchedulingMinDelaySeconds() const {return 0.3f;}
+	// Util function that returns a time in the future far enough for all end points to receive a networked message before that time elapses. This is only useful in the context of networked events.
+	virtual FMoverTime GetScheduledNetworkTime(const FMoverTime& Time) const
+	{
+		ensureMsgf(!IsFixedDt(), TEXT("In Fixed Dt it is recommended to also override GetScheduledNetworkTime to return a correct scheduled frame count time"));
+		return FMoverTime(INDEX_NONE, Time.TimeMs + GetEventSchedulingMinDelaySeconds() * 1000);
+	}
 
 	// Pending State: the simulation state currently being authored
 	virtual bool ReadPendingSyncState(OUT FMoverSyncState& OutSyncState) { return false; }
@@ -46,6 +56,13 @@ public:
 	// Previous Presentation State: the state that our optional smoothing process is moving away from, towards a more recent state. Writing to it does not affect the official simulation record.
 	virtual bool ReadPrevPresentationSyncState(OUT FMoverSyncState& OutSyncState) { return false; }
 	virtual bool WritePrevPresentationSyncState(const FMoverSyncState& SyncStateToWrite) { return false; }
+
+	/** Called on the game thread when a rollback occurs, after simulation state has been restored.
+	 *  NewBaseTimeStep is the frame we are about to re-simulate from.
+	 *  PreRollbackTimeStep is the last forward-simulated frame before the rollback -- together they define
+	 *  the window of time that was invalidated (mirrors the FMover_OnPostSimRollback delegate).
+	 *  NewSyncState is the sync state at NewBaseTimeStep, i.e., the state the simulation has been restored to. */
+	virtual void OnSimulationRollback(const FMoverSyncState& NewSyncState, const FMoverTimeStep& NewBaseTimeStep, const FMoverTimeStep& PreRollbackTimeStep) {}
 
 #if WITH_EDITOR
 	virtual EDataValidationResult ValidateData(FDataValidationContext& Context, const UMoverComponent& ValidationMoverComp) const { return EDataValidationResult::Valid; }

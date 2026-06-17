@@ -30,12 +30,12 @@ namespace ChaosTest {
 	struct FSimpleRaycastVisitor: ISpatialVisitor<FAccelerationStructureHandle>
 	{
 		using FPayload = FAccelerationStructureHandle;
-		FVec3 Start;
-		bool bHit;
-		bool bQueryGameThread; // Query game thread or physics thread data?
+		FVec3 Start = FVec3::Zero();
+		bool bHit = false;
+		bool bQueryGameThread = true; // Query game thread or physics thread data?
 
-		bool bUseQueryFilter;
-		FCollisionFilterData FilterData;
+		bool bUseQueryFilter = false;
+		Chaos::Filter::FQueryFilterData FilterData;
 
 		FSimpleRaycastVisitor(const FVec3& InStart, bool bInQueryGameThread)
 			: Start(InStart)
@@ -44,24 +44,22 @@ namespace ChaosTest {
 		{
 		}
 
-		FSimpleRaycastVisitor(const FVec3& InStart, FCollisionFilterData& InFilterData, bool bInQueryGameThread)
+		FSimpleRaycastVisitor(const FVec3& InStart, const Chaos::Filter::FQueryFilterData& InFilterData, bool bInQueryGameThread)
 			: Start(InStart)
 			, bHit(false)
 			, bQueryGameThread(bInQueryGameThread)
 			, bUseQueryFilter(true)
 			, FilterData(InFilterData)
-			
 		{
 		}
 
-		virtual const void* GetQueryData() const override
+		virtual bool PrePreFilter(const FAccelerationStructureHandle& Payload) const override
 		{
 			if (bUseQueryFilter)
 			{
-				return &FilterData;
+				return Payload.PrePreFilter(FilterData);
 			}
-
-			return nullptr;
+			return false;
 		}
 
 		enum class SQType
@@ -138,9 +136,17 @@ namespace ChaosTest {
 	{
 		FChaosSQAccelerator SQAccelerator(*Scene.GetSpacialAcceleration());
 		FSQHitBuffer<ChaosInterface::FOverlapHit> HitBuffer;
-		FOverlapAllQueryCallback QueryCallback;
-		SQAccelerator.Overlap(Chaos::FSphere(FVec3(0), Radius), InTM, HitBuffer, FChaosQueryFilterData(), QueryCallback, FQueryDebugParams());
+		FOverlapAllCollisionQueryFilterCallback QueryCallback;
+		ChaosInterface::FSceneQueryCommonParams CommonParams(QueryCallback);
+		SQAccelerator.Overlap(Chaos::FSphere(FVec3(0), Radius), InTM, HitBuffer, CommonParams);
 		return HitBuffer;
+	}
+
+	bool PrePreFilter(const Chaos::Filter::FQueryFilterData& QueryFilter, const Chaos::Filter::FShapeFilterData& ShapeFilter)
+	{
+		Chaos::Filter::FShapeUnionFilterData ParticleFilter;
+		ParticleFilter.Combine(ShapeFilter);
+		return ParticleFilter.BroadFilter(QueryFilter) == Chaos::Filter::EBroadFilterResult::Reject;
 	}
 
 	GTEST_TEST(EngineInterface, CreateAndReleaseActor)
@@ -473,57 +479,48 @@ namespace ChaosTest {
 		Scene.StartFrame();
 		Scene.EndFrame();
 
-
-		// Make query filter that will allow query against particle that blocks/touches all channels.
-		// Filter will fail against particle that has no query allowed (default query filter).
-		FCollisionFilterData QueryFilter;
-		QueryFilter.Word0 = 1; // Setting to non-zero to set query type that will filter
-
-		// This is setting a somewhat arbritrary trace channels. It's very hard to make sense of these bitfields at this level of API.
-		// Below particle uses a filter that touches/blocks anything, so these bits are enough to make filter pass.
-		QueryFilter.Word3 = 7 << 21; 
-
+		// Make a query filter that will block against a particle that blocks all channels but fails on the default particle.
+		// The channel index of 7 is arbitrary.
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		Chaos::Filter::FQueryTraceFilterBuilder Builder;
+		Builder.SetCollisionChannelIndex(7);
+		const Chaos::Filter::FQueryFilterData QueryFilterData = Builder.Build();
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		// Get collision data off shape
 		for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Particle.ShapesArray())
 		{
-			const FCollisionData& CollisionData = Shape->GetCollisionData();
-			PRAGMA_DISABLE_INTERNAL_WARNINGS
-			const FCollisionFilterData QueryData = CollisionData.GetQueryData();
-			PRAGMA_ENABLE_INTERNAL_WARNINGS
-			EXPECT_EQ(QueryData.Word0, 0); // ensure query filter is defaulted to 0 (no query allowed at all)
-
+			const Chaos::Filter::FShapeFilterData& ShapeFilter = Shape->GetShapeFilterData();
 			// Verify query is filtered out with default collision data on shape
-			bool bFiltered = PrePreQueryFilterImp(QueryFilter, QueryData);
+			bool bFiltered = PrePreFilter(QueryFilterData, ShapeFilter);
 			EXPECT_EQ(bFiltered, true);
 		}
 
 		// Query against particle on game thread, should fail to hit due to particle filter being defaulted, no touch/block set.
 		{
 			bool bQueryGameThread = true;
-			FSimpleRaycastVisitor Visitor(Start, QueryFilter, bQueryGameThread);
+			FSimpleRaycastVisitor Visitor(Start, QueryFilterData, bQueryGameThread);
 			Scene.GetSpacialAcceleration()->Raycast(Start, Dir, Length, Visitor);
 			EXPECT_EQ(Visitor.bHit, false);
 		}
 
 		// Change filter data on game thread to contain touch/block on all channels.
-		FCollisionFilterData NewParticleQueryFilter;
-		NewParticleQueryFilter.Word1 = TNumericLimits<int32>::Max();
-		NewParticleQueryFilter.Word2 = TNumericLimits<int32>::Max();
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		Chaos::Filter::FShapeFilterBuilder ShapeFilterBuilder;
+		ShapeFilterBuilder.SetBlockChannelMask(TNumericLimits<uint64>::Max());
+		ShapeFilterBuilder.SetOverlapChannelMask(TNumericLimits<uint64>::Max());
+		ShapeFilterBuilder.SetFilterFlags(Chaos::EFilterFlags::All);
+		const Chaos::Filter::FShapeFilterData NewParticleQueryFilter = ShapeFilterBuilder.Build();
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
+
 		for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Particle.ShapesArray())
 		{
-			PRAGMA_DISABLE_INTERNAL_WARNINGS
-			const FCollisionData& CollisionData = Shape->GetCollisionData();
-
 			// Update filter
-			FCollisionData NewCollisionData = CollisionData;
-			NewCollisionData.SetQueryData(NewParticleQueryFilter);
-			Shape->SetCollisionData(NewCollisionData);
+			Shape->SetShapeFilterData(NewParticleQueryFilter);
 
 			// Filter with new data, ensuring we pass and are not filtered out.
-			bool bFiltered = PrePreQueryFilterImp(QueryFilter, NewCollisionData.GetQueryData());
+			bool bFiltered = PrePreFilter(QueryFilterData, NewParticleQueryFilter);
 			EXPECT_EQ(bFiltered, false);
-			PRAGMA_ENABLE_INTERNAL_WARNINGS
 		}
 
 		// Update particle in GT accel structure so cached PrePreFilter updates
@@ -532,7 +529,7 @@ namespace ChaosTest {
 		// Query against particle on game thread, should hit with new filter.
 		{
 			bool bQueryGameThread = true;
-			FSimpleRaycastVisitor Visitor(Start, QueryFilter, bQueryGameThread);
+			FSimpleRaycastVisitor Visitor(Start, QueryFilterData, bQueryGameThread);
 			Scene.GetSpacialAcceleration()->Raycast(Start, Dir, Length, Visitor);
 			EXPECT_EQ(Visitor.bHit, true);
 		}
@@ -545,7 +542,7 @@ namespace ChaosTest {
 		// If this fails it means we did not update cached filter data in acceleration structure entry.
 		{
 			bool bQueryGameThread = false;
-			FSimpleRaycastVisitor Visitor(Start, QueryFilter, bQueryGameThread);
+			FSimpleRaycastVisitor Visitor(Start, QueryFilterData, bQueryGameThread);
 			Scene.GetSolver()->GetEvolution()->GetSpatialAcceleration()->Raycast(Start, Dir, Length, Visitor);
 			EXPECT_EQ(Visitor.bHit, true);
 		}
@@ -1957,14 +1954,15 @@ namespace ChaosTest {
 
 		FChaosSQAccelerator SQ{ *Scene.GetSpacialAcceleration() };
 		FSQHitBuffer<ChaosInterface::FOverlapHit> HitBuffer;
-		FOverlapAllQueryCallback QueryCallback;
+		FOverlapAllCollisionQueryFilterCallback QueryCallback;
+		ChaosInterface::FSceneQueryCommonParams CommonParams(QueryCallback);
 
 		// Here we query from a position under the box, but using a shape that has an offset. This tests
 		// a failure case that was previously present where the query system assumed that the QueryTM
 		// was inside the geometry being used to query.
 		const FTransform QueryTM{ FVec3{0.0f, 0.0f, -110.0f} };
 		constexpr FReal SphereRadius = static_cast<FReal>(50.0);
-		SQ.Overlap(Chaos::FSphere(FVec3(0.0f, 0.0f, 100.0f), SphereRadius), QueryTM, HitBuffer, FChaosQueryFilterData(), QueryCallback, FQueryDebugParams());
+		SQ.Overlap(Chaos::FSphere(FVec3(0.0f, 0.0f, 100.0f), SphereRadius), QueryTM, HitBuffer, CommonParams);
 
 		EXPECT_TRUE(HitBuffer.HasBlockingHit());
 	}
@@ -2007,7 +2005,8 @@ namespace ChaosTest {
 
 		FChaosSQAccelerator SQ{ *Scene.GetSpacialAcceleration() };
 		FSQHitBuffer<ChaosInterface::FSweepHit> HitBuffer;
-		FBlockAllQueryCallback QueryCallback;
+		FBlockAllCollisionQueryFilterCallback QueryCallback;
+		ChaosInterface::FSceneQueryCommonParams CommonParams(QueryCallback);
 
 		// Another box of same size that is offset from origin by 200.
 		FVec3 Offset(200.f,0,0);
@@ -2017,7 +2016,7 @@ namespace ChaosTest {
 		const FTransform QueryTM{ FVec3{-200.f, 0, 100.0f} };
 		const FVec3 Dir(0,0,-1);
 		const FReal Length = 200;
-		SQ.Sweep(QueryBox, QueryTM, Dir, Length, HitBuffer, EHitFlags::None, FQueryFilterData(), QueryCallback, FQueryDebugParams());
+		SQ.Sweep(QueryBox, QueryTM, Dir, Length, HitBuffer, EHitFlags::None, CommonParams);
 
 		EXPECT_TRUE(HitBuffer.HasBlockingHit());
 	}
@@ -2053,7 +2052,8 @@ namespace ChaosTest {
 
 		FChaosSQAccelerator SQ{ *Scene.GetSpacialAcceleration() };
 		FSQHitBuffer<ChaosInterface::FSweepHit> HitBuffer;
-		FBlockAllQueryCallback QueryCallback;
+		FBlockAllCollisionQueryFilterCallback QueryCallback;
+		ChaosInterface::FSceneQueryCommonParams CommonParams(QueryCallback);
 
 		const FReal SphereRadius = 25;
 		const Chaos::FSphere QuerySphere(FVec3::ZeroVector, SphereRadius);
@@ -2062,7 +2062,7 @@ namespace ChaosTest {
 		FTransform QueryTM{ FVec3{-5, 0, 50} };
 		const FVec3 Dir(0,0,-1);
 		const FReal Length = 200;
-		SQ.Sweep(QuerySphere, QueryTM, Dir, Length, HitBuffer, EHitFlags::MTD, FQueryFilterData(), QueryCallback, FQueryDebugParams());
+		SQ.Sweep(QuerySphere, QueryTM, Dir, Length, HitBuffer, EHitFlags::MTD, CommonParams);
 
 		EXPECT_TRUE(HitBuffer.HasBlockingHit());
 		const FSweepHit* BlockingHit = HitBuffer.GetBlock(); 
@@ -2073,7 +2073,7 @@ namespace ChaosTest {
 
 		// Now do a second sweep down, this time over shape 1 more.
 		QueryTM = FTransform{ FVec3{5, 0, 50} };
-		SQ.Sweep(QuerySphere, QueryTM, Dir, Length, HitBuffer, EHitFlags::MTD, FQueryFilterData(), QueryCallback, FQueryDebugParams());
+		SQ.Sweep(QuerySphere, QueryTM, Dir, Length, HitBuffer, EHitFlags::MTD, CommonParams);
 
 		EXPECT_TRUE(HitBuffer.HasBlockingHit());
 		BlockingHit = HitBuffer.GetBlock();
@@ -2118,7 +2118,8 @@ namespace ChaosTest {
 
 		FChaosSQAccelerator SQ{ *Scene.GetSpacialAcceleration() };
 		FSQHitBuffer<ChaosInterface::FSweepHit> HitBuffer;
-		FBlockAllQueryCallback QueryCallback;
+		FBlockAllCollisionQueryFilterCallback QueryCallback;
+		ChaosInterface::FSceneQueryCommonParams CommonParams(QueryCallback);
 
 		const FReal SphereRadius = 25;
 		const Chaos::FSphere QuerySphere(FVec3::ZeroVector, SphereRadius);
@@ -2127,7 +2128,7 @@ namespace ChaosTest {
 		FTransform QueryTM{ FVec3{-5, 0, 50} };
 		const FVec3 Dir(0, 0, -1);
 		const FReal Length = 200;
-		SQ.Sweep(QuerySphere, QueryTM, Dir, Length, HitBuffer, EHitFlags::MTD, FQueryFilterData(), QueryCallback, FQueryDebugParams());
+		SQ.Sweep(QuerySphere, QueryTM, Dir, Length, HitBuffer, EHitFlags::MTD, CommonParams);
 
 		EXPECT_TRUE(HitBuffer.HasBlockingHit());
 		const FSweepHit* BlockingHit = HitBuffer.GetBlock();
@@ -2138,7 +2139,7 @@ namespace ChaosTest {
 
 		// Now do a second sweep down, this time over shape 1 more.
 		QueryTM = FTransform{ FVec3{5, 0, 50} };
-		SQ.Sweep(QuerySphere, QueryTM, Dir, Length, HitBuffer, EHitFlags::MTD, FQueryFilterData(), QueryCallback, FQueryDebugParams());
+		SQ.Sweep(QuerySphere, QueryTM, Dir, Length, HitBuffer, EHitFlags::MTD, CommonParams);
 
 		EXPECT_TRUE(HitBuffer.HasBlockingHit());
 		BlockingHit = HitBuffer.GetBlock();

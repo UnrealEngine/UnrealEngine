@@ -4,6 +4,7 @@
 
 #include "ConcertLogGlobal.h"
 #include "IConcertSession.h"
+#include "Replication/Processing/IReplicationDataItem.h"
 #include "Replication/Processing/IReplicationDataSource.h"
 #include "Trace/ConcertProtocolTrace.h"
 
@@ -31,7 +32,7 @@ namespace UE::ConcertSyncCore
 		if (!EventToSend.Streams.IsEmpty())
 		{
 			const int32 NumObjects = Algo::TransformAccumulate(EventToSend.Streams, [](const FConcertReplication_StreamReplicationEvent& Event){ return Event.ReplicatedObjects.Num(); }, 0);
-			UE_CLOG(CVarLogSentObjects.GetValueOnGameThread(), LogConcert, Log, TEXT("Sending %d streams with %d objects to %s"),
+			UE_CLOGF(CVarLogSentObjects.GetValueOnGameThread(), LogConcert, Log, "Sending %d streams with %d objects to %ls",
 				EventToSend.Streams.Num(),
 				NumObjects,
 				*TargetEndpointId.ToString()
@@ -70,7 +71,7 @@ namespace UE::ConcertSyncCore
 				Forward<TPayloadRefType>(Payload)
 			});
 		};
-		GetDataSource().ExtractReplicationDataForObject(Args.ObjectInfo.ObjectId, CaptureData, CaptureData);
+		Args.Item.ExtractReplicationDataForObject(CaptureData, CaptureData);
 	}
 
 	inline void FObjectReplicationSender::MarkObjectForTrace(const FConcertReplicatedObjectId& Object, FSequenceId Id)

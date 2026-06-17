@@ -495,7 +495,7 @@ namespace HarmonixMetasoundTests::MidiClock
 				SongMaps = MakeShared<FSongMaps>(123, 5, 8);
 				constexpr int32 NumChanges = 4;
 				constexpr int32 TempoChangeTicks[NumChanges] = { 230, 231, 232, 233 };
-				constexpr float TempoChangeTempos [NumChanges] = { 89.0, 89.2, 89.4, 89.6 };
+				constexpr float TempoChangeTempos [NumChanges] = { 89.0f, 89.2f, 89.4f, 89.6f };
 				for (int32 i = 0; i < NumChanges; ++i)
 				{
 					SongMaps->AddTempoChange(TempoChangeTicks[i], TempoChangeTempos[i]);

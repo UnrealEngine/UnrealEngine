@@ -208,8 +208,3 @@ private:
 	/** Cached AssetData of object selected */
 	mutable FAssetData CachedAssetData;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Engine/MeshMerging.h"
-#endif

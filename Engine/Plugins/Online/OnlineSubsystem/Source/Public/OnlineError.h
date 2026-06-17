@@ -56,6 +56,8 @@ enum class EOnlineErrorResult : uint8
 	FailExtended,
 	/** No game session found */
 	NoGameSession,
+	/** Failed due to mismatched or missing user between title and store */
+	MismatchedUser,
 
 	/** Default state */
 	Unknown

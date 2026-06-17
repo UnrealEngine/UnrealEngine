@@ -41,7 +41,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IGameLayer() { }
+	virtual ~IGameLayer() = default;
 };
 
 UENUM()
@@ -82,6 +82,7 @@ public:
 	virtual void SetWindowTitleBarState(const TSharedPtr<SWidget>& TitleBarContent, EWindowTitleBarMode Mode, bool bTitleBarDragEnabled, bool bWindowButtonsVisible, bool bTitleBarVisible) = 0;
 	virtual void RestorePreviousWindowTitleBarState() = 0;
 	virtual void SetWindowTitleBarVisibility(bool bIsVisible) = 0;
+	virtual TSharedRef<SWidget> AsWidget() = 0;
 };
 
 /**
@@ -150,16 +151,18 @@ public:
 	ENGINE_API virtual void SetWindowTitleBarState(const TSharedPtr<SWidget>& TitleBarContent, EWindowTitleBarMode Mode, bool bTitleBarDragEnabled, bool bWindowButtonsVisible, bool bTitleBarVisible);
 	ENGINE_API virtual void RestorePreviousWindowTitleBarState();
 	ENGINE_API virtual void SetWindowTitleBarVisibility(bool bIsVisible);
+	ENGINE_API virtual TSharedRef<SWidget> AsWidget() override;
 	// End IGameLayerManager
 
-public:
-
 	//~ Begin SWidget overrides
+protected:
+	virtual bool CustomPrepass(float LayoutScaleMultiplier) override;
 	ENGINE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	ENGINE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	ENGINE_API virtual bool OnVisualizeTooltip(const TSharedPtr<SWidget>& TooltipContent) override;
 	//~ End SWidget overrides
 
+public:
 	/**
 	 * Function will instruct internal DPI computations to use a provided reference viewport size instead of the actual viewport size.
 	 * After the DPI will be retrieved it will be scaled down with the ratio between the actual viewport size and the provided one.

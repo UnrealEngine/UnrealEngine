@@ -10,6 +10,9 @@
 #include "Templates/SharedPointer.h"
 
 
+#include "AIAssistantCurrentConfig.h"
+#include "ToolsetRegistry/DelegateHandle.h"
+
 class FAIAssistantInputProcessor;
 class FSpawnTabArgs;
 class SAIAssistantWebBrowser;
@@ -84,13 +87,12 @@ private:
 	void GenerateStatusBarPanelDrawerSummon(TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>& OutTabIdsAndLabels, const TSharedRef<SDockTab>& InParentTab) const;
 
 	TSharedRef<SDockTab> OnSpawnPluginTab(const FSpawnTabArgs& SpawnTabArgs);
-
-
-	bool bIsAIAssistantEnabled = true;
 	
+	TSharedPtr<UE::AIAssistant::FCurrentConfig> CurrentConfig;
 	TSharedPtr<FUICommandList> PluginCommands;
 	TSharedPtr<FAIAssistantInputProcessor> InputProcessor;
 	TSharedPtr<SAIAssistantWebBrowser> AIAssistantWebBrowserWidget;
 
 	FDelegateHandle StatusBarPanelDrawerSummonHandle;
+	UE::ToolsetRegistry::FDelegateHandleRaii OnPostEngineInitHandle;
 };

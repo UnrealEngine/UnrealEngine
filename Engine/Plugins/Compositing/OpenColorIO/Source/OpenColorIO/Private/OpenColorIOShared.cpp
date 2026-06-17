@@ -63,7 +63,7 @@ OPENCOLORIO_API void FOpenColorIOTransformResource::CancelCompilation()
 	{
 		FOpenColorIOShaderMap::RemovePendingColorTransform(this);
 
-		UE_LOG(LogShaders, Log, TEXT("CancelCompilation %p."), this);
+		UE_LOGF(LogShaders, Log, "CancelCompilation %p.", this);
 		OutstandingCompileShaderMapIds.Empty();
 	}
 }
@@ -72,7 +72,7 @@ OPENCOLORIO_API void FOpenColorIOTransformResource::RemoveOutstandingCompileId(c
 {
 	if (0 <= OutstandingCompileShaderMapIds.Remove(InOldOutstandingCompileShaderMapId))
 	{
-		UE_LOG(LogShaders, Log, TEXT("RemoveOutstandingCompileId %p %d"), this, InOldOutstandingCompileShaderMapId);
+		UE_LOGF(LogShaders, Log, "RemoveOutstandingCompileId %p %d", this, InOldOutstandingCompileShaderMapId);
 	}
 }
 
@@ -126,7 +126,7 @@ OPENCOLORIO_API void FOpenColorIOTransformResource::GetShaderMapId(EShaderPlatfo
 #else
 		if (TargetPlatform != nullptr)
 		{
-			UE_LOG(LogShaders, Error, TEXT("FOpenColorIOTransformResource::GetShaderMapId: TargetPlatform is not null, but a cooked executable cannot target platforms other than its own."));
+			UE_LOGF(LogShaders, Error, "FOpenColorIOTransformResource::GetShaderMapId: TargetPlatform is not null, but a cooked executable cannot target platforms other than its own.");
 		}
 		OutId.LayoutParams.InitializeForCurrent();
 #endif
@@ -161,7 +161,7 @@ void FOpenColorIOTransformResource::SerializeShaderMap(FArchive& Ar)
 
 	if (FPlatformProperties::RequiresCookedData() && !bCooked && Ar.IsLoading())
 	{
-		UE_LOG(LogShaders, Fatal, TEXT("This platform requires cooked packages, and shaders were not cooked into this OCIO transform %s."), *GetFriendlyName());
+		UE_LOGF(LogShaders, Fatal, "This platform requires cooked packages, and shaders were not cooked into this OCIO transform %ls.", *GetFriendlyName());
 	}
 
 	if (bCooked)
@@ -181,7 +181,7 @@ void FOpenColorIOTransformResource::SerializeShaderMap(FArchive& Ar)
 			//else if (GameThreadShaderMap != nullptr && !GameThreadShaderMap->CompiledSuccessfully())
 			//{
 			//	FString Name;
-			//	UE_LOG(LogShaders, Error, TEXT("Failed to compile OpenColorIO shader %s."), *GetFriendlyName());
+			//	UE_LOGF(LogShaders, Error, "Failed to compile OpenColorIO shader %ls.", *GetFriendlyName());
 			//}
 #endif
 		}
@@ -231,7 +231,7 @@ void FOpenColorIOTransformResource::SetupResource(ERHIFeatureLevel::Type InFeatu
 
 	if (!ShaderParametersMetadata.IsValid())
 	{
-		UE_LOG(LogOpenColorIO, Error, TEXT("OpenColorIO shader transform resource is expecting a valid shader parameter metadata for compilation."));
+		UE_LOGF(LogOpenColorIO, Error, "OpenColorIO shader transform resource is expecting a valid shader parameter metadata for compilation.");
 	}
 
 	SetFeatureLevel(InFeatureLevel);
@@ -301,11 +301,11 @@ bool FOpenColorIOTransformResource::CacheShaders(const FOpenColorIOShaderMapId& 
 				FOpenColorIOShaderMap::LoadFromDerivedDataCache(this, InShaderMapId, InPlatform, GameThreadShaderMap);
 				if (GameThreadShaderMap && GameThreadShaderMap->IsValid())
 				{
-					UE_LOG(LogOpenColorIO, Display, TEXT("Loaded shader %s for transform %s from DDC"), *GameThreadShaderMap->GetFriendlyName(), *GetFriendlyName());
+					UE_LOGF(LogOpenColorIO, Display, "Loaded shader %ls for transform %ls from DDC", *GameThreadShaderMap->GetFriendlyName(), *GetFriendlyName());
 				}
 				else
 				{
-					UE_LOG(LogOpenColorIO, Display, TEXT("Shader for transform %s was not loaded from the DDC, needs recompile."), *GetFriendlyName());
+					UE_LOGF(LogOpenColorIO, Display, "Shader for transform %ls was not loaded from the DDC, needs recompile.", *GetFriendlyName());
 				}
 #endif // WITH_EDITOR
 			}
@@ -327,7 +327,7 @@ bool FOpenColorIOTransformResource::CacheShaders(const FOpenColorIOShaderMapId& 
 	if (GameThreadShaderMap && GameThreadShaderMap->TryToAddToExistingCompilationTask(this))
 	{
 		OutstandingCompileShaderMapIds.AddUnique(GameThreadShaderMap->GetCompilingId());
-		UE_LOG(LogShaders, Log, TEXT("CacheShaders AddUniqueExisting %p %d"), this, GameThreadShaderMap->GetCompilingId());
+		UE_LOGF(LogShaders, Log, "CacheShaders AddUniqueExisting %p %d", this, GameThreadShaderMap->GetCompilingId());
 
 		GameThreadShaderMap = nullptr;
 		bSucceeded = true;
@@ -338,13 +338,13 @@ bool FOpenColorIOTransformResource::CacheShaders(const FOpenColorIOShaderMapId& 
 	{
 		if (bContainsInlineShaders || FPlatformProperties::RequiresCookedData())
 		{
-			UE_LOG(LogShaders, Log, TEXT("Can't compile %s with cooked content!"), *GetFriendlyName());
+			UE_LOGF(LogShaders, Log, "Can't compile %ls with cooked content!", *GetFriendlyName());
 			GameThreadShaderMap = nullptr;
 		}
 #if WITH_EDITOR
 		else
 		{
-			UE_LOG(LogShaders, Log, TEXT("%s cached shader map for color transform %s, compiling."), GameThreadShaderMap? TEXT("Incomplete") : TEXT("Missing"), *GetFriendlyName());
+			UE_LOGF(LogShaders, Log, "%ls cached shader map for color transform %ls, compiling.", GameThreadShaderMap? TEXT("Incomplete") : TEXT("Missing"), *GetFriendlyName());
 
 			// If there's no cached shader map for this color transform compile a new one.
 			// This is just kicking off the compile, GameThreadShaderMap will not be complete yet
@@ -388,7 +388,7 @@ void FOpenColorIOTransformResource::FinishCompilation()
 	{
 		for (int32 i = 0; i < ShaderMapIdsToFinish.Num(); i++)
 		{
-			UE_LOG(LogShaders, Log, TEXT("FinishCompilation()[%d] %s id %d!"), i, *GetFriendlyName(), ShaderMapIdsToFinish[i]);
+			UE_LOGF(LogShaders, Log, "FinishCompilation()[%d] %ls id %d!", i, *GetFriendlyName(), ShaderMapIdsToFinish[i]);
 		}
 	
 		// Block until the shader maps that we will save have finished being compiled
@@ -447,7 +447,7 @@ bool FOpenColorIOTransformResource::BeginCompileShaderMap(const FOpenColorIOShad
 	}
 	else
 	{
-		UE_LOG(LogShaders, Log, TEXT("BeginCompileShaderMap AddUnique %p %d"), this, NewShaderMap->GetCompilingId());
+		UE_LOGF(LogShaders, Log, "BeginCompileShaderMap AddUnique %p %d", this, NewShaderMap->GetCompilingId());
 		OutstandingCompileShaderMapIds.AddUnique(NewShaderMap->GetCompilingId());
 		
 		// Async compile, use nullptr to detect it if used

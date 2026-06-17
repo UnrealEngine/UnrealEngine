@@ -14,7 +14,7 @@ class FTrackHeader
 {
 public:
 	FTrackHeader(FBaseTimingTrack& InParentTrack);
-	~FTrackHeader() {}
+	~FTrackHeader() = default;
 
 	void Reset();
 

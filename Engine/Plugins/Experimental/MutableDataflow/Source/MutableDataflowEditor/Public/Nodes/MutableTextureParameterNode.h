@@ -5,17 +5,15 @@
 #include "Misc/Guid.h"
 #include "CoreMinimal.h"
 #include "MutableDataflowParameters.h"
+#include "MutableParameterNode.h"
 
 #include "MutableTextureParameterNode.generated.h"
 
 USTRUCT(meta = (Experimental))
-struct FMutableTextureParameterNode : public FDataflowNode
+struct FMutableTextureParameterNode : public FMutableParameterNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMutableTextureParameterNode, "MutableTextureParameter", "Mutable", "")
-
-	UPROPERTY(EditAnywhere, Category = "Mutable", meta = (DataflowInput))
-	FString ParameterName;
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMutableTextureParameterNode, "MutableTextureParameter", "Mutable|Parameters", "")
 
 	UPROPERTY(EditAnywhere, Category = "Mutable", meta = (DataflowInput))
 	TObjectPtr<UTexture2D> Texture;

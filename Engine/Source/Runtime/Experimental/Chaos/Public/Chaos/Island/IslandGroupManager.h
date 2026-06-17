@@ -108,6 +108,12 @@ namespace Chaos
 			inline FPBDIslandConstraintGroupSolver* GetGroup(const int32 GroupIndex) { return IslandGroups[GroupIndex].Get(); }
 
 			/**
+			 * Returns the max number of serial constraint batches for the given ContainerId across all active island groups.
+			 * Returns 0 if partitioning is disabled or no group has batches for the given container.
+			*/
+			UE_INTERNAL int32 GetMaxSerialConstraintBatches(const int32 ContainerId) const;
+
+			/**
 			 * Pull all the active islands from the IslandManager and assign to groups.
 			 * @return 
 			*/
@@ -162,8 +168,23 @@ namespace Chaos
 			CHAOS_API void SolveParallelTasks(const FReal Dt);
 
 			CHAOS_API void BuildGatherBatches(TArray<FIslandGroupRange>& BodyRanges, TArray<FIslandGroupRange>& ConstraintRanges);
-			CHAOS_API void SolveGroupConstraints(const int32 GroupIndex, const FReal Dt);
 
+			CHAOS_API void SolveGroupConstraintsSerial(const int32 GroupIndex, const FReal Dt);
+			CHAOS_API void SolveGroupConstraintsParallelCalledFromTask(const int32 GroupIndex, const FReal Dt);
+			CHAOS_API void SolveGroupConstraintsParallelNotCalledFromTask(const int32 GroupIndex, const FReal Dt);
+
+			CHAOS_API void SolveGroupConstraintsCalledFromTask(const int32 GroupIndex, const FReal Dt);
+			CHAOS_API void SolveGroupConstraintsNotCalledFromTask(const int32 GroupIndex, const FReal Dt);
+
+			template<typename Lambda>
+			TArray<UE::Tasks::FTask> DispatchBatchedTasks(
+				Lambda BatchedTask,
+				const int32 NumTasks,
+				const int32 NumItemsPerTask,
+				const int32 NumItems,
+				const FReal Dt,
+				const TArray<UE::Tasks::FTask>& Prereqs
+			);
 
 			FPBDIslandManager& IslandManager;
 			TArray<TUniquePtr<FPBDIslandConstraintGroupSolver>> IslandGroups;

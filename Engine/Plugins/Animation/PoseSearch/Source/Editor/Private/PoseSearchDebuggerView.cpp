@@ -2,6 +2,7 @@
 
 #include "PoseSearchDebuggerView.h"
 #include "Animation/TrajectoryTypes.h"
+#include "Common/ProviderLock.h"
 #include "Editor.h"
 #include "IGameplayProvider.h"
 #include "Modules/ModuleManager.h"
@@ -30,9 +31,9 @@
 namespace UE::PoseSearch
 {
 
-FText GenerateSearchName(const FTraceMotionMatchingStateMessage& MotionMatchingState, const IGameplayProvider* GameplayProvider)
+typedef TStringBuilder<256> FStringBuilder256;
+void GenerateSearchName(const FTraceMotionMatchingStateMessage& MotionMatchingState, const IGameplayProvider* GameplayProvider, FStringBuilder256& StringBuilder)
 {
-	TStringBuilder<256> StringBuilder;
 	if (GameplayProvider)
 	{
 		bool bAddDatabasesSeparator = false;
@@ -87,7 +88,40 @@ FText GenerateSearchName(const FTraceMotionMatchingStateMessage& MotionMatchingS
 	{
 		StringBuilder.Append("Error!");
 	}
+}
 
+FText GenerateSearchName(const FTraceMotionMatchingStateMessage& MotionMatchingState, const IGameplayProvider* GameplayProvider)
+{
+	FStringBuilder256 StringBuilder;
+	GenerateSearchName(MotionMatchingState, GameplayProvider, StringBuilder);
+	return FText::FromString(StringBuilder.ToString());
+}
+
+FText GenerateSearchNameWithBestScore(const FTraceMotionMatchingStateMessage& MotionMatchingState, const IGameplayProvider* GameplayProvider)
+{
+	FStringBuilder256 StringBuilder;
+	GenerateSearchName(MotionMatchingState, GameplayProvider, StringBuilder);
+
+	float BestCost = UE_MAX_FLT;
+	for (const FTraceMotionMatchingStateDatabaseEntry& DbEntry : MotionMatchingState.DatabaseEntries)
+	{
+		for (const FTraceMotionMatchingStatePoseEntry& PoseEntry : DbEntry.PoseEntries)
+		{
+			if (EnumHasAnyFlags(PoseEntry.PoseCandidateFlags, EPoseCandidateFlags::AnyValidMask))
+			{
+				BestCost = FMath::Min(PoseEntry.Cost, BestCost);
+			}
+		}
+	}
+
+	if (FMath::IsNearlyEqual(BestCost, UE_MAX_FLT))
+	{
+		StringBuilder.Appendf(TEXT(" [Invalid]"), BestCost);
+	}
+	else
+	{
+		StringBuilder.Appendf(TEXT(" [%.3f]"), BestCost);
+	}
 	return FText::FromString(StringBuilder.ToString());
 }
 
@@ -380,7 +414,7 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 						if (!DrawParams)
 						{
 							DrawParams = &CachedDebugDrawParams.Add(RowDatabase);
-							DrawParams->Init(AnimContexts, PoseHistories, RoleToIndex, RowDatabase);
+							DrawParams->Init(AnimContexts, PoseHistories, RoleToIndex, RowDatabase, FDebugDrawParams::EDrawContext::DrawCandidate);
 						}
 
 						DrawParams->DrawFeatureVector(Row->PoseIdx);
@@ -397,6 +431,9 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 		// Draw queries: either the one for the selected row databases or ALL of them
 		if (Model->GetDrawQuery())
 		{
+			// resetting CachedDebugDrawParams since we're now drawing the queries, that have a different drawing context
+			CachedDebugDrawParams.Reset();
+
 			for (const FTraceMotionMatchingStateDatabaseEntry& DbEntry : State->DatabaseEntries)
 			{
 				const UPoseSearchDatabase* Database = ResolveDatabaseFromId(DbEntry.DatabaseId);
@@ -409,7 +446,7 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 					if (!DrawParams)
 					{
 						DrawParams = &CachedDebugDrawParams.Add(Database);
-						DrawParams->Init(AnimContexts, PoseHistories, RoleToIndex, Database);
+						DrawParams->Init(AnimContexts, PoseHistories, RoleToIndex, Database, FDebugDrawParams::EDrawContext::DrawQuery);
 					}
 
 					DrawParams->DrawFeatureVector(DbEntry.QueryVector);
@@ -487,23 +524,39 @@ bool SDebuggerView::UpdateNodeSelection()
 		IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 		const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
 		check(AnalysisSession);
-		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 
-		for (const FTraceMotionMatchingStateMessage& MotionMatchingState : MotionMatchingStates)
+		// Cache display text under a tight lock scope
+		struct FCachedSearchEntry
 		{
-			Model->OnUpdateSearchSelection(MotionMatchingState.GetSearchId());
+			FText DisplayText;
+			int32 SearchId;
+		};
+
+		TArray<FCachedSearchEntry> CachedEntries;
+		{
+			const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+			for (const FTraceMotionMatchingStateMessage& MotionMatchingState : MotionMatchingStates)
+			{
+				CachedEntries.Add({ GenerateSearchNameWithBestScore(MotionMatchingState, GameplayProvider), MotionMatchingState.GetSearchId() });
+			}
+		}
+
+		// Build widgets outside the lock
+		for (const FCachedSearchEntry& Entry : CachedEntries)
+		{
+			Model->OnUpdateSearchSelection(Entry.SearchId);
 			SelectionView->AddSlot()
 				.HAlign(HAlign_Fill)
 				.VAlign(VAlign_Center)
 				.Padding(10.0f)
 				[
 					SNew(SButton)
-						.Text(GenerateSearchName(MotionMatchingState, GameplayProvider))
+						.Text(Entry.DisplayText)
 						.HAlign(HAlign_Center)
 						.VAlign(VAlign_Center)
 						.ContentPadding(10.0f)
-						.OnClicked(this, &SDebuggerView::OnUpdateSearchSelection, MotionMatchingState.GetSearchId())
+						.OnClicked(this, &SDebuggerView::OnUpdateSearchSelection, Entry.SearchId)
 				];
 		}
 	}
@@ -638,7 +691,7 @@ TSharedRef<SHorizontalBox> SDebuggerView::GenerateReturnButtonView()
 				.VAlign(VAlign_Center)
 				[
 					SNew(STextBlock)
-					.Text(FText::FromString("Return to Search Selection"))
+					.Text(LOCTEXT("ReturnToSearchSelectionLabel", "Return to Search Selection"))
 					.Justification(ETextJustify::Center)
 				]
 			]
@@ -721,6 +774,7 @@ TSharedRef<SHorizontalBox> SDebuggerView::GenerateReturnButtonView()
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("PoseSearchDebuggerDrawHistory", "Draw History"))
+					.ToolTipText(LOCTEXT("PoseSearchDebuggerDrawHistory_ToolTip", "Draws recorded bones paths in red. Additionally draws the previous frame directions of the root bone in White, the trajectory in Black, and the mesh at the time of the search in Turquoise"))
 				]
 			]
 		]

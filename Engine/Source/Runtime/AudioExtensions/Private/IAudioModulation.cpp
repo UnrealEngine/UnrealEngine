@@ -20,9 +20,12 @@ namespace Audio
 	{
 		class FModulationParameterRegistry
 		{
+		private:
 			TMap<FName, TUniquePtr<FModulationParameter>> Values;
+			TMap<FName, bool> ClampOverrides;
 
 			mutable FCriticalSection ThreadSafeValueAccessor;
+			mutable FCriticalSection ThreadSafeClampOverrideAccessor;
 
 		public:
 			bool IsRegistered(FName InName) const
@@ -42,7 +45,7 @@ namespace Audio
 						return;
 					}
 				}
-				
+
 				Values.Add(InName, MakeUnique<FModulationParameter>(FModulationParameter(InParameter)));
 			}
 
@@ -58,10 +61,37 @@ namespace Audio
 				Values.Reset();
 			}
 
+			void SetClampOverride(FName InName, bool bClampOverride)
+			{
+				FScopeLock Lock(&ThreadSafeClampOverrideAccessor);
+				if (ClampOverrides.Contains(InName))
+				{
+					ClampOverrides[InName] = bClampOverride;
+				}
+				else
+				{
+					ClampOverrides.Add(InName, bClampOverride);
+				}
+			}
+
+			void ClearClampOverride(FName InName)
+			{
+				FScopeLock Lock(&ThreadSafeClampOverrideAccessor);
+				if (ClampOverrides.Contains(InName))
+				{
+					ClampOverrides.Remove(InName);
+				}
+			}
+
+			void ClearAllClampOverrides()
+			{
+				FScopeLock Lock(&ThreadSafeClampOverrideAccessor);
+				ClampOverrides.Empty();
+			}
+			
 			const FModulationParameter* Get(FName InName) const
 			{
 				FScopeLock Lock(&ThreadSafeValueAccessor);
-
 				if (const TUniquePtr<FModulationParameter>* ParamPtr = Values.Find(InName))
 				{
 					if (const FModulationParameter* Param = ParamPtr->Get())
@@ -71,6 +101,28 @@ namespace Audio
 				}
 
 				return nullptr;
+			}
+
+			bool GetParameterClamp(FName InName) const
+			{
+				FScopeLock Lock(&ThreadSafeValueAccessor);
+				FScopeLock ClampLock(&ThreadSafeClampOverrideAccessor);
+
+				// First check for overrides
+				if (ClampOverrides.Contains(InName))
+				{
+					return ClampOverrides[InName];
+				}
+				
+				if (const TUniquePtr<FModulationParameter>* ParamPtr = Values.Find(InName))
+				{
+					if (FModulationParameter* Param = ParamPtr->Get())
+					{
+						return Param->bClampToNormalizedRange;
+					}
+				}
+
+				return true;
 			}
 		} ParameterRegistry;
 	}
@@ -85,78 +137,6 @@ namespace Audio
 		, UnitFunction(GetDefaultUnitConversionFunction())
 		, NormalizedFunction(GetDefaultNormalizedConversionFunction())
 	{
-	}
-
-	FModulationParameter::FModulationParameter(FModulationParameter&& InParam)
-		: ParameterName(MoveTemp(InParam.ParameterName))
-		, DefaultValue(InParam.DefaultValue)
-		, MinValue(InParam.MinValue)
-		, MaxValue(InParam.MaxValue)
-		, bRequiresConversion(InParam.bRequiresConversion)
-	#if WITH_EDITORONLY_DATA
-		, UnitDisplayName(MoveTemp(InParam.UnitDisplayName))
-		, ClassName(MoveTemp(InParam.ClassName))
-	#endif // WITH_EDITORONLY_DATA
-		, MixFunction(MoveTemp(InParam.MixFunction))
-		, UnitFunction(MoveTemp(InParam.UnitFunction))
-		, NormalizedFunction(MoveTemp(InParam.NormalizedFunction))
-	{
-	}
-
-	FModulationParameter::FModulationParameter(const FModulationParameter& InParam)
-		: ParameterName(InParam.ParameterName)
-		, DefaultValue(InParam.DefaultValue)
-		, MinValue(InParam.MinValue)
-		, MaxValue(InParam.MaxValue)
-		, bRequiresConversion(InParam.bRequiresConversion)
-#if WITH_EDITORONLY_DATA
-		, UnitDisplayName(InParam.UnitDisplayName)
-		, ClassName(InParam.ClassName)
-#endif // WITH_EDITORONLY_DATA
-		, MixFunction(InParam.MixFunction)
-		, UnitFunction(InParam.UnitFunction)
-		, NormalizedFunction(InParam.NormalizedFunction)
-	{
-	}
-
-	FModulationParameter& FModulationParameter::operator=(const FModulationParameter& InParam)
-	{
-		ParameterName = InParam.ParameterName;
-		DefaultValue = InParam.DefaultValue;
-		MinValue = InParam.MinValue;
-		MaxValue = InParam.MaxValue;
-		bRequiresConversion = InParam.bRequiresConversion;
-
-#if WITH_EDITORONLY_DATA
-		UnitDisplayName = InParam.UnitDisplayName;
-		ClassName = InParam.ClassName;
-#endif // WITH_EDITORONLY_DATA
-
-		MixFunction = InParam.MixFunction;
-		UnitFunction = InParam.UnitFunction;
-		NormalizedFunction = InParam.NormalizedFunction;
-
-		return *this;
-	}
-
-	FModulationParameter& FModulationParameter::operator=(FModulationParameter&& InParam)
-	{
-		ParameterName = MoveTemp(InParam.ParameterName);
-		DefaultValue = InParam.DefaultValue;
-		MinValue = InParam.MinValue;
-		MaxValue = InParam.MaxValue;
-		bRequiresConversion = InParam.bRequiresConversion;
-
-	#if WITH_EDITORONLY_DATA
-		UnitDisplayName = MoveTemp(InParam.UnitDisplayName);
-		ClassName = MoveTemp(InParam.ClassName);
-	#endif // WITH_EDITORONLY_DATA
-
-		MixFunction = MoveTemp(InParam.MixFunction);
-		UnitFunction = MoveTemp(InParam.UnitFunction);
-		NormalizedFunction = MoveTemp(InParam.NormalizedFunction);
-
-		return *this;
 	}
 
 	const FModulationMixFunction& FModulationParameter::GetDefaultMixFunction()
@@ -220,6 +200,32 @@ namespace Audio
 	const FModulationParameter& GetDefaultModulationParameter()
 	{
 		return ModulationPrivate::DefaultParameter;
+	}
+
+	void SetModulationParameterClampOverride(FName InName, bool bClamp)
+	{
+		ModulationInterfacePrivate::ParameterRegistry.SetClampOverride(InName, bClamp);
+	}
+
+	void ClearModulationParameterClampOverride(FName InName)
+	{
+		ModulationInterfacePrivate::ParameterRegistry.ClearClampOverride(InName);
+	}
+
+	void ClearAllModulationParameterClampOverrides()
+	{
+		ModulationInterfacePrivate::ParameterRegistry.ClearAllClampOverrides();
+	}
+
+	bool GetModulationParameterClampValue(const FName& ParameterName, bool& bClampOut)
+	{
+		if (ModulationInterfacePrivate::ParameterRegistry.IsRegistered(ParameterName))
+		{
+			bClampOut = ModulationInterfacePrivate::ParameterRegistry.GetParameterClamp(ParameterName);
+			return true;
+		}
+
+		return false;
 	}
 
 	const FModulationParameter& GetModulationParameter(FName InName)

@@ -3,9 +3,9 @@
 #include "Elements/PCGCreateSpline.h"
 
 #include "PCGCommon.h"
-#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedResourceContainer.h"
 #include "PCGPin.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSplineData.h"
@@ -18,6 +18,10 @@
 #include "Components/SplineComponent.h"
 #include "Engine/World.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCreateSpline)
 
 #define LOCTEXT_NAMESPACE "PCGCreateSpline"
@@ -29,6 +33,7 @@ UPCGCreateSplineSettings::UPCGCreateSplineSettings()
 	{
 		ArriveTangentAttribute = PCGSplineSamplerConstants::ArriveTangentAttributeName;
 		LeaveTangentAttribute = PCGSplineSamplerConstants::LeaveTangentAttributeName;
+		InterpTypeAttribute = PCGSplineSamplerConstants::InterpTypeAttributeName;
 	}
 }
 
@@ -87,8 +92,8 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 			continue;
 		}
 
-		AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTargetActor(nullptr);
-		if (!TargetActor)
+		AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTypedExecutionTarget<AActor>();
+		if (!TargetActor && Settings->Mode != EPCGCreateSplineMode::CreateDataOnly)
 		{
 			PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidTargetActor", "Invalid target actor. Ensure TargetActor member is initialized when creating SpatialData."));
 			continue;
@@ -104,6 +109,7 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 
 		const FPCGMetadataAttribute<FVector>* ArriveTangentAttribute = nullptr;
 		const FPCGMetadataAttribute<FVector>* LeaveTangentAttribute = nullptr;
+		const FPCGMetadataAttribute<int32>* InterpTypeAttribute = nullptr;
 
 		if (Settings->bApplyCustomTangents && !Settings->bLinear)
 		{
@@ -133,6 +139,22 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 			LeaveTangentAttribute = static_cast<const FPCGMetadataAttribute<FVector>*>(LeaveTangentBaseAttribute);
 		}
 
+		if (Settings->bUseInterpTypeAttribute)
+		{
+			const UPCGMetadata* PointMetadata = PointData->ConstMetadata();
+			check(PointMetadata);
+
+			FName LocalPointAttributeName = ((Settings->InterpTypeAttribute == NAME_None) ? PointMetadata->GetLatestAttributeNameOrNone() : Settings->InterpTypeAttribute);
+			const FPCGMetadataAttributeBase* InterpTypeBaseAttribute = PointMetadata->GetConstAttribute(LocalPointAttributeName);
+			if (!InterpTypeBaseAttribute || InterpTypeBaseAttribute->GetTypeId() != PCG::Private::MetadataTypes<int32>::Id)
+			{
+				PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("PointTypeAttributeMissing", "Point Type Attribute '{0}' does not exist or is not an int32."), FText::FromString(LocalPointAttributeName.ToString())));
+				continue;
+			}
+
+			InterpTypeAttribute = static_cast<const FPCGMetadataAttribute<int32>*>(InterpTypeBaseAttribute);
+		}
+
 		UPCGSplineData* SplineData = FPCGContext::NewObject_AnyThread<UPCGSplineData>(Context);
 		SplineData->InitializeFromData(PointData);
 		AActor* SplineActor = TargetActor;
@@ -145,16 +167,16 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 		SplineEntryKeys.Reserve(NumPoints);
 		bool bHasAValidEntry = false;
 
-		const FTransform SplineActorTransform = SplineActor->GetTransform();
+		const FTransform SplineActorTransform = SplineActor ? SplineActor->GetTransform() : FTransform::Identity;
 		
-		ESplinePointType::Type PointType = ESplinePointType::Curve;
+		ESplinePointType::Type FixedPointType = ESplinePointType::Curve;
 		if (Settings->bLinear)
 		{
-			PointType = ESplinePointType::Linear;
+			FixedPointType = ESplinePointType::Linear;
 		}
 		else if (Settings->bApplyCustomTangents)
 		{
-			PointType = ESplinePointType::CurveCustomTangent;
+			FixedPointType = ESplinePointType::CurveCustomTangent;
 		}
 
 		FConstPCGPointValueRanges InRanges(PointData);
@@ -171,7 +193,7 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 				LeaveTangentAttribute ? LeaveTangentAttribute->GetValueFromItemKey(PointMetadataEntry) : FVector::ZeroVector,
 				PointTransform.GetRotation().Rotator(),
 				PointTransform.GetScale3D(),
-				PointType);
+				InterpTypeAttribute ? static_cast<ESplinePointType::Type>(InterpTypeAttribute->GetValueFromItemKey(PointMetadataEntry)) : FixedPointType);
 
 			SplineEntryKeys.Emplace(PointMetadataEntry);
 			bHasAValidEntry |= (PointMetadataEntry != PCGInvalidEntryKey);
@@ -189,11 +211,25 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 		if (Settings->Mode != EPCGCreateSplineMode::CreateDataOnly)
 		{
 			check(IsInGameThread());
-			if (UPCGComponent* SourceComponent = CastChecked<UPCGComponent>(Context->ExecutionSource.Get()))
+			check(SplineActor);
+
+			IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+			FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(ExecutionSource);
+			UObject* ExecutionSourceAsObject = Cast<UObject>(ExecutionSource);
+
+#if WITH_EDITOR
+			FScopedTransaction Transaction(LOCTEXT("AddSplineComponents", "Adding spline component to actor from PCG"), ExecutionSource && ExecutionSource->GetExecutionState().UseTransactions());
+#endif
+
+			if(ExecutionSourceAsObject && ManagedResourcesContainerHelper.IsValid())
 			{
 				SplineComponent = NewObject<USplineComponent>(SplineActor);
-				SplineComponent->ComponentTags.Add(SourceComponent->GetFName());
+				SplineComponent->ComponentTags.Add(ExecutionSourceAsObject->GetFName());
 				SplineComponent->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
+				for (const FName& Tag : Settings->TagsToAddOnComponents)
+				{
+					SplineComponent->ComponentTags.AddUnique(Tag);
+				}
 
 				SplineComponent->RegisterComponent();
 				SplineActor->AddInstanceComponent(SplineComponent);
@@ -205,25 +241,15 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 
 				SplineData->ApplyTo(SplineComponent);
 
-				UPCGManagedComponent* ManagedComponent = NewObject<UPCGManagedComponent>(SourceComponent);
+				UPCGManagedComponent* ManagedComponent = NewObject<UPCGManagedComponent>(ExecutionSourceAsObject);
 				ManagedComponent->GeneratedComponent = SplineComponent;
 
-				SourceComponent->AddToManagedResources(ManagedComponent);
-			}
-		}
-
-		// Execute PostProcess Functions
-		if (SplineActor)
-		{
-			// @todo_pcg: for 5.7 move lock inside UPCGFunctionPrototypes::GetPrototypeWithNoParams().
-			// for 5.6.1 keeping fix in cpp to preserve abi.
-			// This can run off the GameThread and UPCGFunctionPrototypes::GetPrototypeWithNoParams() does a FindObject which can't run while GC is running
-			UFunction* FunctionPrototype = nullptr;
-			{
-				FGCScopeGuard Guard;
-				FunctionPrototype = UPCGFunctionPrototypes::GetPrototypeWithNoParams();
+				ManagedResourcesContainerHelper.AddManagedResource(ManagedComponent);
 			}
 
+			UFunction* FunctionPrototype = UPCGFunctionPrototypes::GetPrototypeWithNoParams();
+
+			// Execute PostProcess Functions
 			for (UFunction* Function : PCGHelpers::FindUserFunctions(SplineActor->GetClass(), Settings->PostProcessFunctionNames, { FunctionPrototype }, Context))
 			{
 				SplineActor->ProcessEvent(Function, nullptr);

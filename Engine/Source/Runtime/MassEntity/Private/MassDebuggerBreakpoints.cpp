@@ -485,6 +485,23 @@ namespace UE::Mass::Debug
 		return false;
 	}
 
+	bool FBreakpoint::CheckFragmentRemoveBreakpoints(TConstArrayView<FMassEntityHandle> Entities, const UScriptStruct* FragmentType)
+	{
+		if (LIKELY(!bHasBreakpoint))
+		{
+			return false;
+		}
+
+		for (const FMassEntityHandle& Handle : Entities)
+		{
+			if (CheckFragmentRemoveBreakpoints(Handle, FragmentType))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	bool FBreakpoint::CheckCreateEntityBreakpoints(TArray<const UScriptStruct*> Fragments)
 	{
 		if (LIKELY(!bHasBreakpoint))

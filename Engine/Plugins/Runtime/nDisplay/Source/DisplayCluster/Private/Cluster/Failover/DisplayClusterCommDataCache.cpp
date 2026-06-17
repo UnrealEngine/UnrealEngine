@@ -100,12 +100,12 @@ void FDisplayClusterCommDataCache::Initialize_GetTimeData()
 
 void FDisplayClusterCommDataCache::Initialize_GetObjectsData()
 {
-	GetObjectsData_OpLoad = [this](const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)
+	GetObjectsData_OpLoad = [this](const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData)
 		{
 			OpLoadImpl<FCache_GetObjectsData>(GetObjectsDataSlotName(InSyncGroup), OutObjectsData);
 		};
 
-	GetObjectsData_OpSave = [this](const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& InObjectsData)
+	GetObjectsData_OpSave = [this](const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& InObjectsData)
 		{
 			OpSaveImpl<FCache_GetObjectsData>(GetObjectsDataSlotName(InSyncGroup), InObjectsData);
 		};
@@ -144,12 +144,12 @@ void FDisplayClusterCommDataCache::Initialize_GetEventsData()
 
 void FDisplayClusterCommDataCache::Initialize_GetNativeInputData()
 {
-	GetNativeInputData_OpLoad = [this](TMap<FString, FString>& OutNativeInputData)
+	GetNativeInputData_OpLoad = [this](TMap<FString, TArray<uint8>>& OutNativeInputData)
 		{
 			OpLoadImpl<FCache_GetNativeInputData>(UE::nDisplay::Failover::Private::Name_SlotNativeInput, OutNativeInputData);
 		};
 
-	GetNativeInputData_OpSave = [this](TMap<FString, FString>& InNativeInputData)
+	GetNativeInputData_OpSave = [this](TMap<FString, TArray<uint8>>& InNativeInputData)
 		{
 			OpSaveImpl<FCache_GetNativeInputData>(UE::nDisplay::Failover::Private::Name_SlotNativeInput, InNativeInputData);
 		};
@@ -198,7 +198,7 @@ bool FDisplayClusterCommDataCache::OpIsCachedImpl(const FName& SlotName) const
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterFailover, Warning, TEXT("Local cache doesn't have a '%s' slot"), *SlotName.ToString());
+			UE_LOGF(LogDisplayClusterFailover, Warning, "Local cache doesn't have a '%ls' slot", *SlotName.ToString());
 			checkNoEntry();
 		}
 	}
@@ -250,7 +250,7 @@ void FDisplayClusterCommDataCache::OpLoadImpl(const FName& SlotName, Args&... Sl
 		}
 	}
 
-	UE_LOG(LogDisplayClusterFailover, Warning, TEXT("No cached data found for '%s'"), *SlotName.ToString());
+	UE_LOGF(LogDisplayClusterFailover, Warning, "No cached data found for '%ls'", *SlotName.ToString());
 	checkNoEntry();
 }
 
@@ -305,7 +305,7 @@ void FDisplayClusterCommDataCache::SubscribeToCallbacks()
 
 		if (!bSubscribedToNegotiationSync)
 		{
-			UE_LOG(LogDisplayClusterFailover, Warning, TEXT("Couldn't set up a post-failure negotiation delegate"));
+			UE_LOGF(LogDisplayClusterFailover, Warning, "Couldn't set up a post-failure negotiation delegate");
 		}
 	}
 }
@@ -346,7 +346,7 @@ void FDisplayClusterCommDataCache::ProcessDCEndFrame(uint64 FrameNum)
 
 void FDisplayClusterCommDataCache::OnPostFailureBarrierSync(FDisplayClusterBarrierPreSyncEndDelegateData& SyncData)
 {
-	UE_LOG(LogDisplayClusterFailover, Log, TEXT("Post-failure recovery. Building actual sync state..."));
+	UE_LOGF(LogDisplayClusterFailover, Log, "Post-failure recovery. Building actual sync state...");
 
 	// Build cluster sync state based on the sync states of all nodes
 	BuildClusterSyncState(SyncData.RequestData, SyncData.ResponseData);
@@ -368,7 +368,7 @@ void FDisplayClusterCommDataCache::GenerateNodeSyncState(TArray<uint8>& OutNodeS
 
 	FScopeLock Lock(&LocalDataCache.GameThreadDataCacheCS);
 
-	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Post-failure recovery. Local sync state:\n%s"), *LocalDataCache.ToLogString());
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Post-failure recovery. Local sync state:\n%ls", *LocalDataCache.ToLogString());
 
 	// Serialize local state
 	FMemoryWriter MemoryWriter(OutNodeSyncState);
@@ -381,20 +381,20 @@ void FDisplayClusterCommDataCache::UpdateClusterSyncState(const TArray<uint8>& I
 	FMemoryReader MemoryReader(InClusterSyncState);
 	ClusterDataCache.Serialize(MemoryReader);
 
-	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Post-failure recovery. Got cluster sync state:\n%s"), *ClusterDataCache.ToLogString());
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Post-failure recovery. Got cluster sync state:\n%ls", *ClusterDataCache.ToLogString());
 }
 
 void FDisplayClusterCommDataCache::BuildClusterSyncState(const TMap<FString, TArray<uint8>>& RequestData, TMap<FString, TArray<uint8>>& ResponseData)
 {
 	// Deserialize all node states
-	UE_LOG(LogDisplayClusterFailover, Log, TEXT("\n Post-failure synchronization \n\nInput states: \n"));
+	UE_LOGF(LogDisplayClusterFailover, Log, "\n Post-failure synchronization \n\nInput states: \n");
 	TMap<FString, FDataCacheHolder> NodeSyncStates;
 	for (const TPair<FString, TArray<uint8>>& NodeRequest : RequestData)
 	{
 		FMemoryReader MemoryReader(NodeRequest.Value);
 		FDataCacheHolder& NodeSyncState = NodeSyncStates.Emplace(NodeRequest.Key, 0);
 		NodeSyncState.Serialize(MemoryReader);
-		UE_LOG(LogDisplayClusterFailover, Log, TEXT(" * %s: %s\n"), *NodeRequest.Key, *NodeSyncState.ToLogString());
+		UE_LOGF(LogDisplayClusterFailover, Log, " * %ls: %ls\n", *NodeRequest.Key, *NodeSyncState.ToLogString());
 	}
 
 	// Cluster sync state. This one gonna be the post-failure negotiation outcome.
@@ -457,7 +457,7 @@ void FDisplayClusterCommDataCache::BuildClusterSyncState(const TMap<FString, TAr
 	}
 
 
-	UE_LOG(LogDisplayClusterFailover, Log, TEXT("\nOutput state: \n [%s]"), *ClusterSyncData.ToLogString());
+	UE_LOGF(LogDisplayClusterFailover, Log, "\nOutput state: \n [%ls]", *ClusterSyncData.ToLogString());
 
 	// Serialize the final cluster state
 	TArray<uint8> GeneratedResponseData;
@@ -545,9 +545,9 @@ FString FDisplayClusterCommDataCache::FCache_GetObjectsData::ToLogString() const
 
 	Output = FString::Printf(TEXT("OD[%s]: "), bCached ? TEXT("+") : TEXT("-"));
 	int32 Idx = 0;
-	for (const TPair<FString, FString>& DataIt : ObjData)
+	for (const TPair<FString, TArray<uint8>>& DataIt : ObjData)
 	{
-		Output += FString::Printf(TEXT("<%d : %s=%s> "), Idx++, *DataIt.Key, *DataIt.Value);
+		Output += FString::Printf(TEXT("<%d : %s=[%d bytes]> "), Idx++, *DataIt.Key, DataIt.Value.Num());
 	}
 
 	return Output;
@@ -628,9 +628,9 @@ FString FDisplayClusterCommDataCache::FCache_GetNativeInputData::ToLogString() c
 
 	Output = FString::Printf(TEXT("ID[%s]: "), bCached ? TEXT("+") : TEXT("-"));
 	int32 Idx = 0;
-	for (const TPair<FString, FString>& DataIt : NativeInputData)
+	for (const TPair<FString, TArray<uint8>>& DataIt : NativeInputData)
 	{
-		Output += FString::Printf(TEXT("<%d : %s=%s> "), Idx++, *DataIt.Key, *DataIt.Value);
+		Output += FString::Printf(TEXT("<%d : %s -> %d bytes> "), Idx++, *DataIt.Key, DataIt.Value.Num());
 	}
 
 	return Output;
@@ -727,7 +727,7 @@ FString FDisplayClusterCommDataCache::FDataCacheHolder::ToLogString() const
 			LogStr += FString::Printf(TEXT("\t\t> %s - %d callers\n"), *BarrierSlot.Key.ToString(), BarrierSlot.Value.Num());
 			for (const TPair<FName, uint64>& BarrierCaller : BarrierSlot.Value)
 			{
-				LogStr += FString::Printf(TEXT("\t\t\t%s=%lu\n"), *BarrierCaller.Key.ToString(), BarrierCaller.Value);
+				LogStr += FString::Printf(TEXT("\t\t\t%s=%llu\n"), *BarrierCaller.Key.ToString(), BarrierCaller.Value);
 			}
 		}
 	}

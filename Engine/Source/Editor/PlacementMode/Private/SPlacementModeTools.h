@@ -14,8 +14,15 @@
 #include "Widgets/Views/STableRow.h"
 #include "Misc/TextFilter.h"
 
+class ULevel;
 class STextBlock;
 class FCategoryDrivenContentBuilder;
+
+template <>
+struct TWidgetTypeTraits<class SPlacementAssetEntry>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
  * A tile representation of the class or the asset.  These are embedded into the views inside
@@ -77,6 +84,8 @@ public:
 	TSharedPtr<const FPlaceableItem> Item;
 
 	virtual FSlateColor GetForegroundColor() const override;
+private:
+	bool TryPlacingItemInLevel(TNotNull<ULevel*> DesiredLevel, AActor*& OutPlacedActor);
 
 private:
 	const FSlateBrush* GetBorder() const;

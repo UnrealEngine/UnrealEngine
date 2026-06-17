@@ -117,6 +117,8 @@ public:
 	
 public:
 
+	UE_API virtual bool HasEverEvaluated() const override;
+
 	/**
 	 * Get the current playback position
 	 * @return The current playback position
@@ -128,6 +130,12 @@ public:
 	 */
 	UE_API virtual FQualifiedFrameTime GetDuration() const override;
 
+	/**
+	 * Returns the number of times this sequence has been looped
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
+	UE_API virtual int32 GetCurrentNumLoops() const {return CurrentNumLoops;} ;
+	
 	/**
 	 * Get this sequence's duration in frames
 	 */
@@ -644,6 +652,8 @@ private:
 	float LastUnpausedTimeSeconds = -1;
 	/** The value of UWorld::GetTimeSeconds last time this player was evaluated */
 	float LastTimeSeconds = -1;
+
+	bool bHasEverEvaluated = false;
 };
 
 #undef UE_API

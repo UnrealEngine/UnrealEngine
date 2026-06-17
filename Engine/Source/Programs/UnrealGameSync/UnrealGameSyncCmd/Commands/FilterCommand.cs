@@ -3,13 +3,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 
 using Microsoft.Extensions.Logging;
 
 using EpicGames.Core;
-using EpicGames.Perforce;
 
 using UnrealGameSync;
 using UnrealGameSyncCmd.Utils;
@@ -22,6 +20,10 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		[CommandLine("-Reset")]
 		public bool Reset { get; set; } = false;
+
+		[CommandLine("-SetSyncBaseContent", Value = "true")]
+		[CommandLine("-UnsetSyncBaseContent", Value = "false")]
+		public bool? SyncBaseContent { get; set; } = null;
 
 		[CommandLine("-Include=")]
 		public List<string> Include { get; set; } = new List<string>();
@@ -62,34 +64,43 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger;
+			await Task.Run(() => ExecuteInternal(context));
+		}
 
-			UserWorkspaceSettings workspaceSettings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
-			using IPerforceConnection perforceClient = await PerforceConnectionUtils.ConnectAsync(workspaceSettings, context.LoggerFactory);
-			WorkspaceStateWrapper workspaceState = await WorkspaceStateUtils.ReadWorkspaceState(perforceClient, workspaceSettings, context.UserSettings, logger);
-			ProjectInfo projectInfo = new ProjectInfo(workspaceSettings.RootDir, workspaceState.Current);
+		private static void ExecuteInternal(CommandContext context)
+		{
+			ILogger logger = context.Logger!;
+			UserWorkspaceSettings workspaceSettings = context.UserWorkspaceSettings!;
+			UserProjectSettings userProjectSettings = context.UserProjectSettings!;
+			WorkspaceStateWrapper workspaceState = context.WorkspaceState!;
+			ConfigFile projectConfig = context.ProjectConfig!;
 
-			ConfigFile projectConfig = await ConfigUtils.ReadProjectConfigFileAsync(perforceClient, projectInfo, logger, CancellationToken.None);
 			Dictionary<Guid, WorkspaceSyncCategory> syncCategories = ConfigUtils.GetSyncCategories(projectConfig);
 
-			FilterSettings globalFilter = context.UserSettings.Global.Filter;
+			FilterSettings globalFilter = context.UserSettings!.Global.Filter;
 			FilterSettings workspaceFilter = workspaceSettings.Filter;
 
 			IDictionary<string, Preset> roles = ConfigUtils.GetPresets(projectConfig, workspaceState.Current.ProjectIdentifier);
 
-			roles.TryGetValue(workspaceSettings.Preset, out Preset? role);
+			roles.TryGetValue(userProjectSettings.Preset, out Preset? role);
 
-			FilterCommandOptions options = context.Arguments.ApplyTo<FilterCommandOptions>(logger);
-			context.Arguments.CheckAllArgumentsUsed(context.Logger);
+			FilterCommandOptions options = context.Arguments!.ApplyTo<FilterCommandOptions>(logger);
+			context.Arguments.CheckAllArgumentsUsed(logger);
+
+			if (options.SyncBaseContent != null)
+			{
+				workspaceSettings.SyncBaseContent = options.SyncBaseContent.Value;
+				workspaceSettings.Save(logger);
+			}
 
 			if (options.Global)
 			{
-				ApplyCommandOptions(context.UserSettings.Global.Filter, options, syncCategories.Values, logger);
+				ApplyCommandOptions(logger, context, globalFilter, options, syncCategories.Values);
 				context.UserSettings.Save(logger);
 			}
 			else
 			{
-				ApplyCommandOptions(workspaceSettings.Filter, options, syncCategories.Values, logger);
+				ApplyCommandOptions(logger, context, workspaceFilter, options, syncCategories.Values);
 				workspaceSettings.Save(logger);
 			}
 
@@ -102,13 +113,14 @@ namespace UnrealGameSyncCmd.Commands
 				bool enabled;
 
 				string scope = "(Default)";
-				if (globalCategories.TryGetValue(syncCategory.UniqueId, out enabled))
-				{
-					scope = "(Global)";
-				}
-				else if (workspaceCategories.TryGetValue(syncCategory.UniqueId, out enabled))
+
+				if (workspaceCategories.TryGetValue(syncCategory.UniqueId, out enabled))
 				{
 					scope = "(Workspace)";
+				}
+				else if (globalCategories.TryGetValue(syncCategory.UniqueId, out enabled))
+				{
+					scope = "(Global)";
 				}
 				else
 				{
@@ -133,6 +145,7 @@ namespace UnrealGameSyncCmd.Commands
 					logger.LogInformation("  {Line}", line);
 				}
 			}
+
 			if (workspaceFilter.View.Count > 0)
 			{
 				logger.LogInformation("");
@@ -142,6 +155,7 @@ namespace UnrealGameSyncCmd.Commands
 					logger.LogInformation("  {Line}", line);
 				}
 			}
+
 			if (role != null && role.Views.Count > 0)
 			{
 				logger.LogInformation("");
@@ -152,7 +166,29 @@ namespace UnrealGameSyncCmd.Commands
 				}
 			}
 
-			string[] filter = SyncFilterUtils.ReadSyncFilter(workspaceSettings, context.UserSettings, projectConfig, workspaceState.Current.ProjectIdentifier);
+			if (workspaceSettings.ClientProjectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
+			{
+				logger.LogInformation("");
+				logger.LogInformation("Base Content:");
+				ISet<string> baseContentPaths = ConfigUtils.GetBaseContentPaths(projectConfig, workspaceState.Current.ProjectIdentifier);
+
+				logger.LogInformation("Sync Base Content: {Value}", workspaceSettings.SyncBaseContent ? "True" : "False");
+
+				if (baseContentPaths.Any())
+				{
+					logger.LogInformation("Base Content paths to sync:");
+					foreach (string baseContentPath in baseContentPaths)
+					{
+						logger.LogInformation("  {BaseContentPath}", baseContentPath);
+					}
+				}
+				else
+				{
+					logger.LogInformation("No Base Content Available for this project.");
+				}
+			}
+			
+			string[] filter = SyncFilterUtils.ReadSyncFilter(workspaceSettings, context.UserProjectSettings!, context.UserSettings, projectConfig, workspaceState.Current.ProjectIdentifier);
 
 			logger.LogInformation("");
 			logger.LogInformation("Combined view:");
@@ -161,9 +197,19 @@ namespace UnrealGameSyncCmd.Commands
 				logger.LogInformation("  {FilterLine}", filterLine);
 			}
 		}
-
-		static void ApplyCommandOptions(FilterSettings settings, FilterCommandOptions commandOptions, IEnumerable<WorkspaceSyncCategory> syncCategories, ILogger logger)
+		private static void ApplyCommandOptions(
+			ILogger logger,
+			CommandContext context,
+			FilterSettings settings, 
+			FilterCommandOptions commandOptions, 
+			IEnumerable<WorkspaceSyncCategory> syncCategories)
 		{
+			if (context.UserWorkspaceSettings!.LocalProjectPath!.HasExtension(".uefnproject") && context.UserWorkspaceSettings!.SyncBaseContent == false)
+			{
+				logger.LogInformation("Sync Base Content is not active, Categories and Views are readonly");
+				return;
+			}
+
 			if (commandOptions.Reset)
 			{
 				logger.LogInformation("Resetting settings...");
@@ -178,7 +224,7 @@ namespace UnrealGameSyncCmd.Commands
 			{
 				throw new UserErrorException("Category {Id} cannot be both included and excluded", id);
 			}
-
+			
 			includeCategories.ExceptWith(settings.IncludeCategories);
 			settings.IncludeCategories.AddRange(includeCategories);
 
@@ -207,7 +253,7 @@ namespace UnrealGameSyncCmd.Commands
 			settings.UprojectSpecificSln = commandOptions.UprojectSpecificSln ?? settings.UprojectSpecificSln;
 		}
 
-		static Guid GetCategoryId(string text, IEnumerable<WorkspaceSyncCategory> syncCategories)
+		private static Guid GetCategoryId(string text, IEnumerable<WorkspaceSyncCategory> syncCategories)
 		{
 			Guid id;
 			if (Guid.TryParse(text, out id))

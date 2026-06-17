@@ -54,7 +54,7 @@ void FGeometryCollectionSelectRigidBodyEdMode::ActivateMode(TSharedRef<IProperty
 			GEditor->RequestToggleBetweenPIEandSIE();
 
 			// Log/display message
-			UE_LOG(LogGeometryCollectionSelectRigidBodyEdMode, Warning, TEXT("Player possession ejected by rigid body picker."));
+			UE_LOGF(LogGeometryCollectionSelectRigidBodyEdMode, Warning, "Player possession ejected by rigid body picker.");
 			if (GEngine)
 			{
 				GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Yellow, TEXT("Player possession ejected by rigid body picker."));
@@ -78,7 +78,7 @@ void FGeometryCollectionSelectRigidBodyEdMode::ActivateMode(TSharedRef<IProperty
 			}
 
 			// Log/display message
-			UE_LOG(LogGeometryCollectionSelectRigidBodyEdMode, Log, TEXT("Click on the rigid body to select..."));
+			UE_LOGF(LogGeometryCollectionSelectRigidBodyEdMode, Log, "Click on the rigid body to select...");
 			if (GEngine)
 			{
 				GEngine->AddOnScreenDebugMessage(MessageKey, 3600.f, FColor::White, TEXT("Click on the rigid body to select..."));
@@ -88,7 +88,7 @@ void FGeometryCollectionSelectRigidBodyEdMode::ActivateMode(TSharedRef<IProperty
 	else
 	{
 		// Can't pick in non playing editor
-		UE_LOG(LogGeometryCollectionSelectRigidBodyEdMode, Error, TEXT("The rigid body picker is only available in play in editor."));
+		UE_LOGF(LogGeometryCollectionSelectRigidBodyEdMode, Error, "The rigid body picker is only available in play in editor.");
 		if (GEngine)
 		{
 			GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Red, TEXT("The rigid body picker is only available in play in editor."));
@@ -131,7 +131,7 @@ bool FGeometryCollectionSelectRigidBodyEdMode::MouseMove(FEditorViewportClient* 
 	// Hover status
 	const HHitProxy* const HitProxy = Viewport->GetHitProxy(x, y);
 	bIsHoveringGeometryCollection = HitProxy && HitProxy->IsA(HGeometryCollection::StaticGetType());
-	UE_CLOG(bIsHoveringGeometryCollection, LogGeometryCollectionSelectRigidBodyEdMode, VeryVerbose, TEXT("Hovering GeometryCollectionActor %s, Transform Index %d."), *static_cast<const HGeometryCollection*>(HitProxy)->Component->GetOwner()->GetName(), static_cast<const HGeometryCollection*>(HitProxy)->BoneIndex);
+	UE_CLOGF(bIsHoveringGeometryCollection, LogGeometryCollectionSelectRigidBodyEdMode, VeryVerbose, "Hovering GeometryCollectionActor %ls, Transform Index %d.", *static_cast<const HGeometryCollection*>(HitProxy)->Component->GetOwner()->GetName(), static_cast<const HGeometryCollection*>(HitProxy)->BoneIndex);
 #endif // #if GEOMETRYCOLLECTION_EDITOR_SELECTION
 	return true;
 }
@@ -153,7 +153,7 @@ void FGeometryCollectionSelectRigidBodyEdMode::EnableTransformSelectionMode(bool
 		UGeometryCollectionComponent* const GeometryCollectionComponent = ActorIterator->GetGeometryCollectionComponent();
 		if (GeometryCollectionComponent)
 		{
-			UE_LOG(LogGeometryCollectionSelectRigidBodyEdMode, Verbose, TEXT("EnableTransformSelectionMode(%d) called for AGeometryCollectionActor %s."), bEnable, *ActorIterator->GetName());
+			UE_LOGF(LogGeometryCollectionSelectRigidBodyEdMode, Verbose, "EnableTransformSelectionMode(%d) called for AGeometryCollectionActor %ls.", bEnable, *ActorIterator->GetName());
 #if GEOMETRYCOLLECTION_EDITOR_SELECTION
 			GeometryCollectionComponent->EnableTransformSelectionMode(bEnable);
 #endif // #if GEOMETRYCOLLECTION_EDITOR_SELECTION

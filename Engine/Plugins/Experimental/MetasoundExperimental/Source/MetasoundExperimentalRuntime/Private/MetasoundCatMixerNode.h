@@ -35,7 +35,7 @@ struct FMetaSoundCatMixingNodeConfiguration : public FMetaSoundFrontendNodeConfi
 	EMetasoundCatCastingMethod CatCastingMethod = EMetasoundCatCastingMethod::ChannelDrop;
 
 	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions", EditCondition = "FormatChoosingMethod == EMetasoundMixerFormatChoosingMethod::Custom", EditConditionHides))
-	FName CustomMixFormat = TEXT("Mono");
+	FName CustomMixFormat = TEXT("Cat");
 
 	UPROPERTY(EditAnywhere, Category = General, meta = (ClampMin=1, ClampMax=100))
 	int32 NumInputs = 1;

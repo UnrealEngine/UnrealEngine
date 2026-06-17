@@ -124,9 +124,9 @@ Name(const T& Value, U ExpectedValue, const char* ValueText, const char* Expecte
 #if UE_NET_WITH_LOW_LEVEL_TESTS
 
 #define UE_NET_TEST_MSG_INTERNAL(Message) \
-	UE::Net::FTestMessage PREPROCESSOR_JOIN(TestMessage, __LINE__); \
-	PREPROCESSOR_JOIN(TestMessage, __LINE__) << Message; \
-	UNSCOPED_INFO(PREPROCESSOR_JOIN(TestMessage, __LINE__).C_Str())
+	UE::Net::FTestMessage UE_JOIN(TestMessage, __LINE__); \
+	UE_JOIN(TestMessage, __LINE__) << Message; \
+	UNSCOPED_INFO(UE_JOIN(TestMessage, __LINE__).C_Str())
 
 #define UE_NET_ASSERT_EQ(V1, V2) REQUIRE(V1 == V2)
 #define UE_NET_ASSERT_NE(V1, V2) REQUIRE(V1 != V2)

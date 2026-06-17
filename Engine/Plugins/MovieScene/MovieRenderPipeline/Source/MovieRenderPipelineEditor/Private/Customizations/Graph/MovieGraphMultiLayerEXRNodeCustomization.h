@@ -9,7 +9,7 @@
 #include "MovieGraphImageSequenceOutputNode.h"
 #include "MovieRenderPipelineCoreModule.h"
 
-/* Customizes how the multi-layer EXR node's properties appear in the details panel. */
+/* Customizes how EXR output node properties appear in the details panel. */
 class FMovieGraphMultiLayerEXRNodeCustomization : public IDetailCustomization
 {
 public:
@@ -27,6 +27,34 @@ protected:
 	
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
 	{
+		const TArray<TWeakObjectPtr<UMovieGraphImageSequenceOutputNode_EXR>> ExrNodes =
+			DetailBuilder.GetObjectsOfTypeBeingCustomized<UMovieGraphImageSequenceOutputNode_EXR>();
+		if (ExrNodes.IsEmpty())
+		{
+			return;
+		}
+
+		const TSharedRef<IPropertyHandle> CompressionLevelProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMovieGraphImageSequenceOutputNode_EXR, CompressionLevel));
+		const TAttribute<EVisibility> CompressionLevelVisibleAttr = TAttribute<EVisibility>::Create([ExrNodes]()
+		{
+			for (const TWeakObjectPtr<UMovieGraphImageSequenceOutputNode_EXR>& ExrNode : ExrNodes)
+			{
+				if (const UMovieGraphImageSequenceOutputNode_EXR* ExrNodePtr = ExrNode.Get())
+				{
+					if (ExrNodePtr->Compression == EEXRCompressionFormat::DWAA || ExrNodePtr->Compression == EEXRCompressionFormat::DWAB)
+					{
+						return EVisibility::Visible;
+					}
+				}
+			}
+
+			return EVisibility::Collapsed;
+		});
+		if (IDetailPropertyRow* CompressionLevelRow = DetailBuilder.EditDefaultProperty(CompressionLevelProperty))
+		{
+			CompressionLevelRow->Visibility(CompressionLevelVisibleAttr);
+		}
+
 		// These properties are only relevant to single-layer EXRs, not multi-layer.
 		const TSharedRef<IPropertyHandle> CompositeOntoFinalImageProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMovieGraphImageSequenceOutputNode_EXR, bCompositeOntoFinalImage));
 		const TSharedRef<IPropertyHandle> BurnInFileNameFormatProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMovieGraphImageSequenceOutputNode_EXR, BurnInFileNameFormat));

@@ -12,18 +12,23 @@
 #include "Net/Core/Connection/ConnectionHandle.h"
 #include "Containers/Array.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 class UReplicationFilteringConfig;
 class UReplicationSystem;
+struct FNetObjectFilterDefinition;
+
 namespace UE::Net
 {
+	enum class ENetConnectionTraits : uint32;
 	typedef uint32 FNetObjectFilterHandle;
+	typedef uint32 FInternalNetRefIndex;
+
 	namespace Private
 	{
 		class FNetRefHandleManager;
 		class FNetObjectGroups;
 		class FReplicationConnections;
-		typedef uint32 FInternalNetRefIndex;
 	}
 }
 
@@ -108,6 +113,18 @@ public:
 	/** Returns the name of the Filter represented by the handle. */
 	FName GetFilterName(FNetObjectFilterHandle Filter) const;
 
+	/**
+	 * Create a filter at runtime.
+	 * @see UReplicationSystem::CreateFilter().
+	 */
+	TWeakObjectPtr<UNetObjectFilter> CreateFilter(const FNetObjectFilterDefinition& Definition);
+
+	/**
+	* Destroy a filter.
+	* @see UReplicationSystem::DestroyFilter().
+	*/
+	void DestroyFilter(const FName FilterName);
+
 	/** Fill the passed in list with root objects considered always relevant */
 	void BuildAlwaysRelevantList(FNetBitArrayView OutAlwaysRelevantList, const FNetBitArrayView ScopeList) const;
 
@@ -115,7 +132,7 @@ public:
 	void BuildObjectsInFilterList(FNetBitArrayView OutObjectsInFilter, FName FilterName) const;
 
 	// Connection handling
-	void AddConnection(uint32 ConnectionId);
+	void AddConnection(uint32 ConnectionId, ENetConnectionTraits NetConnectionTraits);
 	void RemoveConnection(uint32 ConnectionId);
 
 	// Group based filtering
@@ -161,6 +178,8 @@ private:
 		FNetBitArray ObjectsInScopeBeforeDynamicFiltering;
 		// Group inclusion filtering is assumed to happen seldom. Applied after dynamic filtering, but before dependent objects.
 		FNetBitArray GroupIncludedObjects;
+		// Creation dependents that have been filtered because a dependency has been filtered.
+		FNetBitArray FilteredOutCreationDependents;
 		// Objects in scope after all kinds of filtering, including dynamic filtering, has been applied
 		FNetBitArray ObjectsInScope;
 		// Which objects are filtered out after dynamic filters have been processed.
@@ -198,6 +217,9 @@ private:
 
 	struct FFilterInfo
 	{
+		bool IsValid() const { return Filter != nullptr; };
+		explicit operator bool() const { return IsValid(); }
+
 		TStrongObjectPtr<UNetObjectFilter> Filter;
 		FName Name;
 		uint32 ObjectCount = 0;
@@ -238,7 +260,14 @@ private:
 
 	bool HasDynamicFilters() const;
 
-	void UpdateCreationDependentParent(uint32 ChildIndex, const FNetBitArrayView ObjectsWithCreationDependencies, FNetBitArrayView OutConnectionObjectsInScope, bool bIsRecursive) const;
+	// Mark creation dependents as filtered out. This may only be called from within the creation dependency update.
+	void FilterOutCreationDependents(uint32 ParentIndex, FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithCreationDependents) const;
+	// Mark creation dependents as filtered in if none of their ancestors are filtered out. This may only be called from within the creation dependency update.
+	void FilterInCreationDependents(uint32 ParentIndex, FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithCreationDependents) const;
+	// Reevaluate the filter status of an object based on creation dependencies. This may only be called from within the creation dependency update.
+	void RefreshCreationDependencyFilterStatus(uint32 ObjectIndex, FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithCreationDependents) const;
+
+	void UpdateCreationDependentParent(uint32 ChildIndex, const FNetBitArrayView ObjectsWithCreationDependencies, FNetBitArrayView OutConnectionObjectsInScope, FNetBitArrayView ProcessedObjects, bool bIsRecursive) const;
 
 	// Helper to update and reset group exclusion filter effects if objects are removed from a filter or after a filter status change, returns true if the group filter was changed
 	bool ClearGroupExclusionFilterEffectsForObject(uint32 ObjectIndex, uint32 ConnectionId);
@@ -263,6 +292,7 @@ private:
 	FPerSubObjectFilterGroupInfo* GetPerSubObjectFilterGroupInfo(FNetObjectGroupHandle::FGroupIndexType GroupIndex);
 	const FPerSubObjectFilterGroupInfo* GetPerSubObjectFilterGroupInfo(FNetObjectGroupHandle::FGroupIndexType GroupIndex) const;
 
+	ENetFilterStatus GetDependentObjectFilterStatus(uint32 ConnectionId, FInternalNetRefIndex ObjectIndex, TSet<FInternalNetRefIndex>& Visited);
 	ENetFilterStatus GetConnectionFilterStatus(const FPerObjectInfo& ObjectInfo, uint32 ConnectionId) const;
 	bool IsAnyConnectionFilterStatusAllowed(const FPerObjectInfo& ObjectInfo) const;
 	bool IsAnyConnectionFilterStatusDisallowed(const FPerObjectInfo& ObjectInfo) const;
@@ -277,10 +307,11 @@ private:
 
 	uint32 GetOwningConnectionIfDirty(uint32 ObjectIndex) const;
 
-	void RemoveFromDynamicFilter(uint32 ObjectIndex, uint32 FilterIndex);
+	bool IsValidDynamicFilter(uint32 FilterIndex) const;
+	void RemoveFromDynamicFilter(UE::Net::FInternalNetRefIndex ObjectIndex, uint32 FilterIndex);
 
 	void NotifyFiltersOfDirtyObjects();
-	void BatchNotifyFiltersOfDirtyObjects(FUpdateDirtyObjectsBatchHelper& BatchHelper, const uint32* ObjectIndices, uint32 ObjectCount);
+	void BatchNotifyFiltersOfDirtyObjects(FUpdateDirtyObjectsBatchHelper& BatchHelper, const UE::Net::FInternalNetRefIndex* ObjectIndices, uint32 ObjectCount);
 
 	/** Returns all the filtering infos. */
 	TArrayView<FNetObjectFilteringInfo> GetNetObjectFilteringInfos();
@@ -289,6 +320,14 @@ private:
 
 	bool HasSubObjectInScopeWithFilteredOutRootObject(FNetBitArrayView Objects) const;
 	bool HasSubObjectInScopeWithFilteredOutRootObject(uint32 connectionId) const;
+
+	// Get InitParams for a filter.
+	// @param ConfigClass Filter-specific config class. May be nullptr.
+	// @return InitParams suitable for passing to UNetObjectFilter::Init().
+	FNetObjectFilterInitParams GetFilterInitParams(UClass* ConfigClass) const;
+
+	// Create & initialize an instance of the no-op filter.
+	TStrongObjectPtr<UNetObjectFilter> MakeNoOpNetObjectFilter() const;
 
 private:
 	enum EHysteresisProcessingMode : uint32
@@ -344,6 +383,11 @@ private:
 	FInternalNetRefIndex MaxInternalNetRefIndex = 0;
 	uint32 WordCountForObjectBitArrays = 0;
 
+	// Scratch buffers for scope delta tracking (shared across connections, reused each iteration)
+	FNetBitArray ScopeDeltaPrevObjects;
+	FNetBitArray ScopeDeltaNewlyInObjects;
+	FNetBitArray ScopeDeltaNewlyOutObjects;
+
 	// Filter specifics
 	FNetBitArray ObjectsWithDirtyOwnerFilter;
 	FNetBitArray ObjectsWithDirtyOwner;
@@ -398,6 +442,7 @@ private:
 	// Dynamic filters 
 	TArray<FNetObjectFilteringInfo> NetObjectFilteringInfos;
 	TArray<uint8> ObjectIndexToDynamicFilterIndex;
+	// Dynamic Filter infos. May contain invalid/null filters after dynamic filters are destroyed. Invalid/null filters must be ignored.
 	TArray<FFilterInfo> DynamicFilterInfos;
 
 	FNetBitArray DynamicFilterEnabledObjects;
@@ -415,6 +460,8 @@ private:
 	uint32 bHasDirtyInclusionFilterGroup : 1;
 	// Is true if any initialized DynamicFilter has the NeedsUpdate trait
 	uint32 bHasDynamicFiltersWithUpdateTrait : 1;
+
+	uint32 LoggedCyclicDependencyCount = 0U;
 };
 
 inline bool FReplicationFiltering::HasDynamicFilters() const

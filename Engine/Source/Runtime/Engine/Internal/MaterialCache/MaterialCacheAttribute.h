@@ -3,7 +3,7 @@
 #pragma once
 
 #include "PixelFormat.h"
-#include "VirtualTexturing.h"
+#include "VirtualTexturingFwd.h"
 #include "MaterialValueType.h"
 #include "Containers/Array.h"
 #include "MaterialCacheAttribute.generated.h"
@@ -33,6 +33,9 @@ enum class EMaterialCacheAttribute : uint8
 	Opacity,
 	WorldPosition,
 
+	/** Displacement, [0-1] normalized */
+	Displacement,
+
 	/** World height */
 	/** TODO[MP]: Store local to the primitives bounds */
 	WorldHeight,
@@ -51,7 +54,10 @@ enum class EMaterialCacheAttributeIdentity : uint8
 	None,
 	BaseColorRoughness,
 	NormalSpecularOpacity,
-	MetallicWorldPositionOffset
+	MetallicWorldPositionOffset,
+	SpecularRoughnessMetallicOpacity,
+	RoughnessMetallic,
+	Displacement
 };
 
 /** All default attributes */
@@ -77,6 +83,7 @@ static bool IsMaterialAttribute(EMaterialCacheAttribute Attribute)
 	case EMaterialCacheAttribute::Metallic:
 	case EMaterialCacheAttribute::Opacity:
 	case EMaterialCacheAttribute::WorldPosition:
+	case EMaterialCacheAttribute::Displacement:
 		return true;
 	}
 }
@@ -92,7 +99,7 @@ struct FMaterialCacheLayer
 
 	/** The compressed (stored) format */
 	UPROPERTY(VisibleAnywhere, Category = Layer)
-	TEnumAsByte<EPixelFormat> CompressedFormat = PF_Unknown;
+	TEnumAsByte<EPixelFormat> StorageFormat = PF_Unknown;
 
 	/** Total number of components in this layer */
 	UPROPERTY()
@@ -102,6 +109,10 @@ struct FMaterialCacheLayer
 	UPROPERTY(VisibleAnywhere, Category = Layer)
 	bool bIsSRGB = false;
 
+	/** Is this layer stored in YCoCg? */
+	UPROPERTY(VisibleAnywhere, Category = Layer)
+	bool bYCoCg = false;
+	
 	/** Optional, attribute identity */
 	UPROPERTY(VisibleAnywhere, Category = Layer)
 	EMaterialCacheAttributeIdentity Identity = EMaterialCacheAttributeIdentity::None;
@@ -172,6 +183,8 @@ static uint8 GetMaterialCacheAttributeComponentCount(EMaterialCacheAttribute Att
 		return 1;
 	case EMaterialCacheAttribute::Float:
 		return 1;
+	case EMaterialCacheAttribute::Displacement:
+		return 1;
 	}
 
 	checkNoEntry();
@@ -220,6 +233,8 @@ static EMaterialValueType GetMaterialCacheAttributeValueType(EMaterialCacheAttri
 		return MCT_Float1;
 	case EMaterialCacheAttribute::Float:
 		return MCT_Float1;
+	case EMaterialCacheAttribute::Displacement:
+		return MCT_Float1;
 	}
 
 	checkNoEntry();
@@ -250,6 +265,8 @@ static FString GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute Attri
 		return TEXT("Mask");
 	case EMaterialCacheAttribute::Float:
 		return TEXT("Float");
+	case EMaterialCacheAttribute::Displacement:
+		return TEXT("Displacement");
 	}
 
 	checkNoEntry();
@@ -268,6 +285,10 @@ static FString GetMaterialCacheLayerDecoration(const FMaterialCacheLayer& Layer)
 			return TEXT("NormalSpecularOpacity");
 		case EMaterialCacheAttributeIdentity::MetallicWorldPositionOffset:
 			return TEXT("MetallicWorldPositionOffset");
+		case EMaterialCacheAttributeIdentity::RoughnessMetallic:
+			return TEXT("RoughnessMetallic");
+		case EMaterialCacheAttributeIdentity::Displacement:
+			return TEXT("Displacement");
 	}
 
 	FString Composite;
@@ -306,41 +327,68 @@ static FString GetMaterialCacheLayerDecoration(const FMaterialCacheLayer& Layer)
 			case EMaterialCacheAttribute::Float:
 				Composite += TEXT("Float");
 				break;
+			case EMaterialCacheAttribute::Displacement:
+				Composite += TEXT("Displacement");
+				break;
 		}
 	}
 
 	return Composite;
 }
 
+struct FMaterialCachePackInfo
+{
+	/** Enable compression in general? */
+	bool bEnableCompression = true;
+	
+	/** Enable YCoCg for base color storage? */
+	bool bEnableBaseColorHQ = true;
+	
+	/** Enable separate storage for normals? */
+	bool bEnableNormalHQ = true;
+};
+
 /** Try to pack all attributes down to a set of runtime layers */
 template<typename A>
-static void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attributes, TArray<FMaterialCacheLayer, A>& Out)
+static void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attributes, const FMaterialCachePackInfo& Info, TArray<FMaterialCacheLayer, A>& Out)
 {
 	/** First, try to find the set of identities that we can optimally represent */
 
 	if (MaterialCacheDebugUseIdentities)
 	{
-		// BaseColor.xyz Roughness.w
-		if (MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::BaseColor, EMaterialCacheAttribute::Roughness })))
+		// BaseColor.xyz Roughness.w (-YCoCg)
+		if (!Info.bEnableBaseColorHQ && MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::BaseColor, EMaterialCacheAttribute::Roughness })))
 		{
 			FMaterialCacheLayer Layer;
 			Layer.Identity = EMaterialCacheAttributeIdentity::BaseColorRoughness;
 			Layer.Attributes = { EMaterialCacheAttribute::BaseColor, EMaterialCacheAttribute::Roughness };
 			Layer.RenderFormat = PF_R8G8B8A8;
-			Layer.CompressedFormat = PF_DXT5;
+			Layer.StorageFormat = PF_DXT5;
 			Layer.ComponentCount = 4;
 			Layer.bIsSRGB = true;
 			Out.Add(Layer);
 		}
 
 		// Normal.xy Specular.z Opacity.w
-		if (MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::Normal, EMaterialCacheAttribute::Specular, EMaterialCacheAttribute::Opacity })))
+		if (!Info.bEnableNormalHQ && MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::Normal, EMaterialCacheAttribute::Specular, EMaterialCacheAttribute::Opacity })))
 		{
 			FMaterialCacheLayer Layer;
 			Layer.Identity = EMaterialCacheAttributeIdentity::NormalSpecularOpacity;
 			Layer.Attributes = { EMaterialCacheAttribute::Normal, EMaterialCacheAttribute::Specular, EMaterialCacheAttribute::Opacity };
 			Layer.RenderFormat = PF_A2B10G10R10;
-			Layer.CompressedFormat = PF_DXT5;
+			Layer.StorageFormat = PF_DXT5;
+			Layer.ComponentCount = 4;
+			Out.Add(Layer);
+		}
+
+		// Specular.x Roughness.y Metallic.z Opacity.w
+		if (MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::Specular, EMaterialCacheAttribute::Roughness, EMaterialCacheAttribute::Metallic, EMaterialCacheAttribute::Opacity })))
+		{
+			FMaterialCacheLayer Layer;
+			Layer.Identity = EMaterialCacheAttributeIdentity::SpecularRoughnessMetallicOpacity;
+			Layer.Attributes = { EMaterialCacheAttribute::Specular, EMaterialCacheAttribute::Roughness, EMaterialCacheAttribute::Metallic, EMaterialCacheAttribute::Opacity };
+			Layer.RenderFormat = PF_A2B10G10R10;
+			Layer.StorageFormat = PF_DXT5;
 			Layer.ComponentCount = 4;
 			Out.Add(Layer);
 		}
@@ -352,8 +400,32 @@ static void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& At
 			Layer.Identity = EMaterialCacheAttributeIdentity::MetallicWorldPositionOffset;
 			Layer.Attributes = { EMaterialCacheAttribute::Metallic, EMaterialCacheAttribute::WorldPosition };
 			Layer.RenderFormat = PF_R8G8B8A8;
-			Layer.CompressedFormat = PF_DXT5;
+			Layer.StorageFormat = PF_DXT5;
 			Layer.ComponentCount = 4;
+			Out.Add(Layer);
+		}
+
+		// Roughness.x Metallic.y
+		if (MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::Roughness, EMaterialCacheAttribute::Metallic })))
+		{
+			FMaterialCacheLayer Layer;
+			Layer.Identity = EMaterialCacheAttributeIdentity::RoughnessMetallic;
+			Layer.Attributes = { EMaterialCacheAttribute::Roughness, EMaterialCacheAttribute::Metallic };
+			Layer.RenderFormat = PF_R8G8;
+			Layer.StorageFormat = PF_BC7;
+			Layer.ComponentCount = 2;
+			Out.Add(Layer);
+		}
+
+		// Displacement.x
+		if (MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::Displacement })))
+		{
+			FMaterialCacheLayer Layer;
+			Layer.Identity = EMaterialCacheAttributeIdentity::Displacement;
+			Layer.Attributes = { EMaterialCacheAttribute::Displacement };
+			Layer.RenderFormat  = PF_G16;
+			Layer.StorageFormat = PF_BC4;
+			Layer.ComponentCount = 1;
 			Out.Add(Layer);
 		}
 	}
@@ -372,47 +444,70 @@ static void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& At
 		switch (Attribute)
 		{
 		case EMaterialCacheAttribute::BaseColor:
-			Layer.RenderFormat     = PF_R8G8B8;
-			Layer.CompressedFormat = PF_DXT5;
-			Layer.bIsSRGB          = true;
+			Layer.RenderFormat  = PF_R8G8B8A8;
+			Layer.StorageFormat = PF_DXT5;
+			Layer.bYCoCg        = Info.bEnableBaseColorHQ;
+			Layer.bIsSRGB       = !Info.bEnableBaseColorHQ;
 			break;
 		case EMaterialCacheAttribute::Normal:
-			Layer.RenderFormat     = PF_A2B10G10R10;
-			Layer.CompressedFormat = PF_DXT5;
+			// bEnableNormalHQ or just not any matching identity
+			Layer.RenderFormat  = PF_A2B10G10R10;
+			Layer.StorageFormat = PF_BC5;
 			break;
 		case EMaterialCacheAttribute::Roughness:
 		case EMaterialCacheAttribute::Specular:
 		case EMaterialCacheAttribute::Metallic:
 		case EMaterialCacheAttribute::Opacity:
-			Layer.RenderFormat     = PF_R8;
-			Layer.CompressedFormat = PF_DXT1;
+			Layer.RenderFormat  = PF_R8;
+			Layer.StorageFormat = PF_DXT1;
 			break;
 		case EMaterialCacheAttribute::WorldPosition:
-			Layer.RenderFormat     = PF_R8G8B8;
-			Layer.CompressedFormat = PF_DXT5;
+			Layer.RenderFormat  = PF_R8G8B8A8;
+			Layer.StorageFormat = PF_DXT5;
 			break;
 		case EMaterialCacheAttribute::WorldHeight:
-			Layer.RenderFormat     = PF_R16F;
-			Layer.CompressedFormat = PF_R16F;
+			Layer.RenderFormat  = PF_R16F;
+			Layer.StorageFormat = PF_R16F;
 			break;
 		case EMaterialCacheAttribute::Mask:
-			Layer.RenderFormat     = PF_R8;
-			Layer.CompressedFormat = PF_DXT1;
+			Layer.RenderFormat  = PF_R8;
+			Layer.StorageFormat = PF_DXT1;
 			break;
 		case EMaterialCacheAttribute::Float:
-			Layer.RenderFormat     = PF_R32_FLOAT;
-			Layer.CompressedFormat = PF_R32_FLOAT;
+			Layer.RenderFormat  = PF_R32_FLOAT;
+			Layer.StorageFormat = PF_R32_FLOAT;
+			break;
+		case EMaterialCacheAttribute::Displacement:
+			Layer.RenderFormat  = PF_G16;
+			Layer.StorageFormat = PF_BC4;
 			break;
 		}
 
 		Layer.ComponentCount = GetMaterialCacheAttributeComponentCount(Attribute, true);
 		Out.Add(Layer);
 	}	
+		
+	if (!Info.bEnableCompression)
+	{
+		for (FMaterialCacheLayer& Layer : Out)
+		{
+			Layer.StorageFormat = Layer.RenderFormat;
+			Layer.bYCoCg        = false;
+			Layer.bIsSRGB       = false;
+		}
+	}
+}
+
+template<typename A>
+static void PackMaterialCacheAttributeLayers(const TArrayView<EMaterialCacheAttribute>& Attributes, const FMaterialCachePackInfo& Info, TArray<FMaterialCacheLayer, A>& Out)
+{
+	TArray<EMaterialCacheAttribute> AttributesCopy(Attributes);
+	PackMaterialCacheAttributeLayers(AttributesCopy, Info, Out);
 }
 
 template<typename A>
 static void PackMaterialCacheAttributeLayers(const TArrayView<EMaterialCacheAttribute>& Attributes, TArray<FMaterialCacheLayer, A>& Out)
 {
 	TArray<EMaterialCacheAttribute> AttributesCopy(Attributes);
-	PackMaterialCacheAttributeLayers(AttributesCopy, Out);
+	PackMaterialCacheAttributeLayers(AttributesCopy, FMaterialCachePackInfo {}, Out);
 }

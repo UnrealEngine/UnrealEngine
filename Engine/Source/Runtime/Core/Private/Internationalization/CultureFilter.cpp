@@ -112,7 +112,7 @@ void FCultureFilter::Init(const EBuildConfiguration BuildConfig, const ELocaliza
 			}
 			else
 			{
-				UE_LOG(LogLocalization, Warning, TEXT("Culture '%s' is unknown and has been ignored when parsing the enabled/disabled culture list."), *CultureName);
+				UE_LOGF(LogLocalization, Warning, "Culture '%ls' is unknown and has been ignored when parsing the enabled/disabled culture list.", *CultureName);
 			}
 		}
 	};

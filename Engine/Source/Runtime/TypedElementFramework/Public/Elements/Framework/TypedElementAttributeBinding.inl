@@ -184,6 +184,67 @@ namespace UE::Editor::DataStorage
 		return BindColumn<AttributeType, ColumnType>(TFunction<AttributeType(const ColumnType&)>(InConverter));
 	}
 	
+	template <typename AttributeType, TColumnType... ColumnTypes>
+    TAttribute<AttributeType> FAttributeBinder::BindColumnsPresence(TFunction<AttributeType(const bool)> InConverter)
+    {
+    	if(DataStorage)
+    	{
+    		return TAttribute<AttributeType>::CreateLambda(
+    			[
+    				Convertor = InConverter, 
+    				Storage = DataStorage, 
+    				Row = TargetRow 
+    			]()
+    			{
+    				return Convertor(Storage->HasColumns<ColumnTypes...>(Row));
+    			});
+    	}
+    	return TAttribute<AttributeType>();
+    }
+    	
+	template <TColumnType... ColumnTypes, typename FunctionType>
+		requires DataStorage::Private::AttributeBinderColumnPresenceInvocable<FunctionType>
+	auto FAttributeBinder::BindColumnsPresence(FunctionType&& InConverter)
+	{
+		// Deduce the attribute type from the return value of the converter function
+		using AttributeType = decltype(InConverter(std::declval<const bool>()));
+    	
+		return BindColumnsPresence<AttributeType, ColumnTypes...>(TFunction<AttributeType(const bool)>(MoveTemp(InConverter)));
+	}
+
+	template <typename AttributeType>
+	TAttribute<AttributeType> FAttributeBinder::BindColumnsPresence(Queries::FConditions InConditions, TFunction<AttributeType(const bool)> InConverter)
+	{
+		if(DataStorage)
+		{
+			if (!InConditions.IsCompiled())
+			{
+				InConditions.Compile(Queries::FEditorStorageQueryConditionCompileContext(DataStorage));
+			}
+			return TAttribute<AttributeType>::CreateLambda(
+				[
+					Conditions = InConditions,
+					Convertor = InConverter, 
+					Storage = DataStorage, 
+					Row = TargetRow 
+				]()
+				{
+					return Convertor(Storage->MatchesColumns(Row, Conditions));
+				});
+		}
+		return TAttribute<AttributeType>();
+	}
+    	
+	template <typename FunctionType>
+		requires DataStorage::Private::AttributeBinderColumnPresenceInvocable<FunctionType>
+	auto FAttributeBinder::BindColumnsPresence(Queries::FConditions InConditions, FunctionType&& InConverter)
+	{
+		// Deduce the attribute type from the return value of the converter function
+		using AttributeType = decltype(InConverter(std::declval<const bool>()));
+    	
+		return BindColumnsPresence<AttributeType>(InConditions, TFunction<AttributeType(const bool)>(MoveTemp(InConverter)));
+	}
+	
 	template <typename AttributeType>
 	TAttribute<AttributeType> FAttributeBinder::BindColumnData(const TWeakObjectPtr<const UScriptStruct>& InColumnType,
 		const TFunction<AttributeType(const TWeakObjectPtr<const UScriptStruct>&, const void*)>& InConverter)
@@ -251,11 +312,11 @@ namespace UE::Editor::DataStorage
 	TDelegate<InRetValType(ParamTypes...)> FAttributeBinder::BindEvent(const FName& InIdentifier, TDelegate<InRetValType(ParamTypes...)> ColumnType::* InVariable)
 	{
 		using namespace DataStorage::Private;
-		
+
 		// Create a property for the delegate
 		TProperty<TDelegate<InRetValType(ParamTypes...)>> Prop;
 		Prop.Bind(InVariable);
-	
+
 		return TDelegate<InRetValType(ParamTypes...)>::CreateLambda([Property = MoveTemp(Prop), Storage = DataStorage,
 			Row = TargetRow, Identifier = InIdentifier](ParamTypes&&... Params)
 		{
@@ -273,7 +334,104 @@ namespace UE::Editor::DataStorage
 			return InRetValType();
 		});
 	}
-	
+
+	template <typename InRetValType, typename... ParamTypes, TDataColumnType ColumnType>
+	TDelegate<InRetValType(ParamTypes...)> FAttributeBinder::BindEvent(TSharedPtr<TDelegate<InRetValType(ParamTypes...)>> ColumnType::* InVariable)
+	{
+		using namespace DataStorage::Private;
+
+		TProperty<TSharedPtr<TDelegate<InRetValType(ParamTypes...)>>> Prop;
+		Prop.Bind(InVariable);
+
+		return TDelegate<InRetValType(ParamTypes...)>::CreateLambda([Property = MoveTemp(Prop), Storage = DataStorage,
+			Row = TargetRow](ParamTypes&&... Params)
+		{
+			if (ColumnType* Column = GetColumn<ColumnType>(Storage, Row))
+			{
+				TSharedPtr<TDelegate<InRetValType(ParamTypes...)>>& SharedDelegate = Property.Get(*Column);
+				if (SharedDelegate && SharedDelegate->IsBound())
+				{
+					return SharedDelegate->Execute(Forward<ParamTypes>(Params)...);
+				}
+			}
+			return InRetValType();
+		});
+	}
+
+	template <typename InRetValType, typename... ParamTypes, TDynamicColumnTemplate ColumnType>
+	TDelegate<InRetValType(ParamTypes...)> FAttributeBinder::BindEvent(const FName& InIdentifier, TSharedPtr<TDelegate<InRetValType(ParamTypes...)>> ColumnType::* InVariable)
+	{
+		using namespace DataStorage::Private;
+
+		TProperty<TSharedPtr<TDelegate<InRetValType(ParamTypes...)>>> Prop;
+		Prop.Bind(InVariable);
+
+		return TDelegate<InRetValType(ParamTypes...)>::CreateLambda([Property = MoveTemp(Prop), Storage = DataStorage,
+			Row = TargetRow, Identifier = InIdentifier](ParamTypes&&... Params)
+		{
+			if (ColumnType* Column = GetColumn<ColumnType>(Storage, Row, Identifier))
+			{
+				TSharedPtr<TDelegate<InRetValType(ParamTypes...)>>& SharedDelegate = Property.Get(*Column);
+				if (SharedDelegate && SharedDelegate->IsBound())
+				{
+					return SharedDelegate->Execute(Forward<ParamTypes>(Params)...);
+				}
+			}
+			return InRetValType();
+		});
+	}
+
+	template <typename InRetValType, TDataColumnType ColumnType>
+	TAttribute<InRetValType> FAttributeBinder::BindEventAttribute(
+		TSharedPtr<TDelegate<InRetValType()>> ColumnType::* InVariable,
+		InRetValType DefaultValue)
+	{
+		using namespace DataStorage::Private;
+
+		TProperty<TSharedPtr<TDelegate<InRetValType()>>> Prop;
+		Prop.Bind(InVariable);
+
+		return TAttribute<InRetValType>::CreateLambda([Property = MoveTemp(Prop), Storage = DataStorage,
+			Row = TargetRow, Default = MoveTemp(DefaultValue)]()
+		{
+			if (ColumnType* Column = GetColumn<ColumnType>(Storage, Row))
+			{
+				TSharedPtr<TDelegate<InRetValType()>>& SharedDelegate = Property.Get(*Column);
+				if (SharedDelegate && SharedDelegate->IsBound())
+				{
+					return SharedDelegate->Execute();
+				}
+			}
+			return Default;
+		});
+	}
+
+	template <typename InRetValType, TDynamicColumnTemplate ColumnType>
+	TAttribute<InRetValType> FAttributeBinder::BindEventAttribute(
+		const FName& InIdentifier,
+		TSharedPtr<TDelegate<InRetValType()>> ColumnType::* InVariable,
+		InRetValType DefaultValue)
+	{
+		using namespace DataStorage::Private;
+
+		TProperty<TSharedPtr<TDelegate<InRetValType()>>> Prop;
+		Prop.Bind(InVariable);
+
+		return TAttribute<InRetValType>::CreateLambda([Property = MoveTemp(Prop), Storage = DataStorage,
+			Row = TargetRow, Identifier = InIdentifier, Default = MoveTemp(DefaultValue)]()
+		{
+			if (ColumnType* Column = GetColumn<ColumnType>(Storage, Row, Identifier))
+			{
+				TSharedPtr<TDelegate<InRetValType()>>& SharedDelegate = Property.Get(*Column);
+				if (SharedDelegate && SharedDelegate->IsBound())
+				{
+					return SharedDelegate->Execute();
+				}
+			}
+			return Default;
+		});
+	}
+
 	template <TDataColumnType ColumnType>
 	TAttribute<FText> FAttributeBinder::BindText(FString ColumnType::* InFStringVariable)
 	{

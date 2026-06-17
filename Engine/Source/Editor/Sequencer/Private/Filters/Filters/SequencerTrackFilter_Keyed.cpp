@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Filters/Filters/SequencerTrackFilter_Keyed.h"
 #include "Filters/SequencerFilterBar.h"
@@ -6,6 +6,7 @@
 #include "Framework/Commands/Commands.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/CategoryModel.h"
+#include "MVVM/Extensions/ISectionOwnerExtension.h"
 #include "Sequencer.h"
 
 using namespace UE::Sequencer;
@@ -48,45 +49,9 @@ bool FSequencerTrackFilter_Keyed::PassesFilter(FSequencerTrackFilterType InItem)
 	{
 		return ChannelGroupOutlinerModel->IsAnimated();
 	}
-
-	const TWeakViewModelPtr<ITrackExtension> WeakTrack = GetFilterInterface().GetFilterData().ResolveTrack(InItem);
-	return DoesTrackExtensionHaveKeys(WeakTrack);
-}
-
-FText FSequencerTrackFilter_Keyed::GetDisplayName() const
-{
-	return LOCTEXT("SequenceTrackFilter_Keyed", "Keyed");
-}
-
-FSlateIcon FSequencerTrackFilter_Keyed::GetIcon() const
-{
-	return FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.IconKeyUser"));
-}
-
-FString FSequencerTrackFilter_Keyed::GetName() const
-{
-	return StaticName();
-}
-
-bool FSequencerTrackFilter_Keyed::DoesTrackExtensionHaveKeys(const TWeakViewModelPtr<ITrackExtension>& InTrack)
-{
-	const TViewModelPtr<ITrackExtension> Track = InTrack.Pin();
-	if (!Track.IsValid())
+	else if (const TViewModelPtr<ISectionOwnerExtension> WeakSectionOwner = InItem.ImplicitCast())
 	{
-		return false;
-	}
-
-	UMovieSceneTrack* const TrackObject = Track->GetTrack();
-	if (!TrackObject)
-	{
-		return false;
-	}
-
-	const int32 RowIndex = Track->GetRowIndex();
-
-	for (const UMovieSceneSection* const Section : TrackObject->GetAllSections())
-	{
-		if (Section->GetRowIndex() == RowIndex)
+		for (const UMovieSceneSection* const Section : WeakSectionOwner->GetSections())
 		{
 			for (const FMovieSceneChannelEntry& ChannelEntry : Section->GetChannelProxy().GetAllEntries())
 			{
@@ -104,6 +69,21 @@ bool FSequencerTrackFilter_Keyed::DoesTrackExtensionHaveKeys(const TWeakViewMode
 	}
 
 	return false;
+}
+
+FText FSequencerTrackFilter_Keyed::GetDisplayName() const
+{
+	return LOCTEXT("SequenceTrackFilter_Keyed", "Keyed");
+}
+
+FSlateIcon FSequencerTrackFilter_Keyed::GetIcon() const
+{
+	return FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.IconKeyUser"));
+}
+
+FString FSequencerTrackFilter_Keyed::GetName() const
+{
+	return StaticName();
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -150,9 +150,9 @@ namespace UE::ConcertClientSharedSlate
 	bool SFilteredPropertyTreeView::PassesAnyFilters(const ConcertSharedSlate::FPropertyData& ReplicatedPropertyData) const
 	{
 		TSharedPtr<TFilterCollection<const ConcertSharedSlate::FPropertyData&>> FilterCollection = FilterBar->GetAllActiveFilters();
-		for (int32 Index = 0; Index < FilterCollection->Num(); Index++)
+		for (const TSharedPtr<IFilter<const ConcertSharedSlate::FPropertyData&>>& Filter : *FilterCollection.Get())
 		{
-			if (FilterCollection->GetFilterAtIndex(Index)->PassesFilter(ReplicatedPropertyData))
+			if (Filter->PassesFilter(ReplicatedPropertyData))
 			{
 				return true;
 			}

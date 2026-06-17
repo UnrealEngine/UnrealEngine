@@ -188,7 +188,7 @@ namespace AJA
 
 				if (!bValidDeviceInfo)
 				{
-					UE_LOG(LogTemp,  Display, TEXT("AutoDetectChannel: Device %d is not valid.\n"), DeviceIndex);
+					UE_LOGF(LogTemp,  Display, "AutoDetectChannel: Device %d is not valid.\n", DeviceIndex);
 					break;
 				}
 
@@ -212,7 +212,7 @@ namespace AJA
 				const DWORD TimeoutMilli = 2000;
 				if (Counter * SleepMilli > TimeoutMilli)
 				{
-					UE_LOG(LogTemp,  Display, TEXT("AutoDetectChannel: Can't get the %d device initialized.\n"), InDeviceIndex);
+					UE_LOGF(LogTemp,  Display, "AutoDetectChannel: Can't get the %d device initialized.\n", InDeviceIndex);
 					return false;
 				}
 				++Counter;

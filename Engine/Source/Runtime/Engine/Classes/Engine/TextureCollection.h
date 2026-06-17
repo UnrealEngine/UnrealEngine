@@ -64,7 +64,7 @@ public:
 
 	virtual ENGINE_API FTextureCollectionResource* CreateResource();
 	ENGINE_API void ReleaseResource();
-	ENGINE_API void UpdateResource();
+	ENGINE_API void UpdateResource(bool bNotifyMaterials = true);
 
 	virtual bool IsVirtualCollection() const { return false; }
 	

@@ -4,6 +4,29 @@
 
 #include "CompositeActor.h"
 
+UE::CompositeCore::ResourceId FCompositeTraversalContext::FindOrCreateExternalTexture(TWeakObjectPtr<UTexture> InTexture, UE::CompositeCore::FResourceMetadata InMetadata)
+{
+	int32 TextureIndex = ExternalTextures.IndexOfByPredicate([&InTexture, &InMetadata](const UE::CompositeCore::FExternalTexture& InExternalTexture)
+		{
+			return (InExternalTexture.Texture.Get() == InTexture.Get()) && (InExternalTexture.Metadata == InMetadata);
+		}
+	);
+
+	if (TextureIndex == INDEX_NONE)
+	{
+		ExternalTextures.Add(UE::CompositeCore::FExternalTexture{ MoveTemp(InTexture), MoveTemp(InMetadata) });
+
+		TextureIndex = ExternalTextures.Num() - 1;
+	}
+
+	return UE::CompositeCore::MakeExternalResourceId(TextureIndex);
+}
+
+const TArray<UE::CompositeCore::FExternalTexture>& FCompositeTraversalContext::GetExternalTextures() const
+{
+	return ExternalTextures;
+}
+
 UCompositePassBase::UCompositePassBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -14,24 +37,18 @@ UCompositePassBase::UCompositePassBase(const FObjectInitializer& ObjectInitializ
 	}
 
 #if WITH_EDITOR
-	DisplayName = GetClass()->GetName();
-	
-	const int32 NameNumber = GetFName().GetNumber();
-	if (NameNumber > 1)
-	{
-		DisplayName.AppendInt(NameNumber);
-	}
+	DisplayName = GetClass()->GetDisplayNameText().ToString();
 #endif
 }
 
 UCompositePassBase::~UCompositePassBase() = default;
 
-bool UCompositePassBase::IsEnabled() const
+bool UCompositePassBase::GetIsEnabled() const
 {
 	return bIsEnabled;
 }
 
-void UCompositePassBase::SetEnabled(bool bInEnabled)
+void UCompositePassBase::SetIsEnabled(bool bInEnabled)
 {
 	bIsEnabled = bInEnabled;
 }

@@ -4,6 +4,7 @@
 
 #include "IOS/Accessibility/IOSAccessibilityElement.h"
 
+#include "Apple/AppleStringUtils.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
 #include "IOS/Accessibility/IOSAccessibilityCache.h"

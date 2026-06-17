@@ -130,8 +130,8 @@ void FRedirectCollector::ResolveAllSoftObjectPaths(FName FilterPackage)
 
 		if (ToLoad.Len() > 0 )
 		{
-			UE_LOG(LogRedirectors, Verbose, TEXT("Resolving Soft Object Path '%s'"), *ToLoad);
-			UE_CLOG(SoftObjectPathProperty.GetPropertyName().ToString().Len(), LogRedirectors, Verbose, TEXT("    Referenced by '%s'"), *SoftObjectPathProperty.GetPropertyName().ToString());
+			UE_LOGF(LogRedirectors, Verbose, "Resolving Soft Object Path '%ls'", *ToLoad);
+			UE_CLOGF(SoftObjectPathProperty.GetPropertyName().ToString().Len(), LogRedirectors, Verbose, "    Referenced by '%ls'", *SoftObjectPathProperty.GetPropertyName().ToString());
 
 			int32 DotIndex = ToLoad.Find(TEXT("."));
 			FString PackageName = DotIndex != INDEX_NONE ? ToLoad.Left(DotIndex) : ToLoad;
@@ -147,7 +147,7 @@ void FRedirectCollector::ResolveAllSoftObjectPaths(FName FilterPackage)
 			if (Loaded)
 			{
 				FSoftObjectPath Dest(Loaded);
-				UE_LOG(LogRedirectors, Verbose, TEXT("    Resolved to '%s'"), *Dest.ToString());
+				UE_LOGF(LogRedirectors, Verbose, "    Resolved to '%ls'", *Dest.ToString());
 				if (Dest.ToString() != ToLoad)
 				{
 					AddObjectPathRedirectionInternal(ToLoadPath, Dest);
@@ -157,7 +157,7 @@ void FRedirectCollector::ResolveAllSoftObjectPaths(FName FilterPackage)
 			else
 			{
 				const FString Referencer = SoftObjectPathProperty.GetPropertyName().ToString().Len() ? SoftObjectPathProperty.GetPropertyName().ToString() : TEXT("Unknown");
-				UE_LOG(LogRedirectors, Display, TEXT("Soft Object Path '%s' was not found when resolving paths! (Referencer '%s:%s')"), *ToLoad, *ReferencerPackageName.ToString(), *Referencer);
+				UE_LOGF(LogRedirectors, Display, "Soft Object Path '%ls' was not found when resolving paths! (Referencer '%ls:%ls')", *ToLoad, *ReferencerPackageName.ToString(), *Referencer);
 			}
 		}
 	};
@@ -372,12 +372,12 @@ const FSoftObjectPath& FRedirectCollector::TraverseToFinalTarget(const FSoftObje
 			ensureMsgf(!SeenPaths.Contains(CurrentTarget),
 				TEXT("Found circular redirect from %s to itself! Setting FinalDestination of %s to %s."),
 				*CurrentTarget.ToString(), *FirstTarget->ToString(), *CurrentTarget.ToString());
-			UE_LOG(LogRedirectors, Error, TEXT("Logging redirection chain: "));
+			UE_LOGF(LogRedirectors, Error, "Logging redirection chain: ");
 			for (const FSoftObjectPath& Entry : SeenPaths)
 			{
-				UE_LOG(LogRedirectors, Error, TEXT(" %s"), *Entry.ToString());
+				UE_LOGF(LogRedirectors, Error, " %ls", *Entry.ToString());
 			}
-			UE_LOG(LogRedirectors, Error, TEXT(" %s"), *CurrentTarget.ToString());
+			UE_LOGF(LogRedirectors, Error, " %ls", *CurrentTarget.ToString());
 
 			return CurrentTarget;
 		}
@@ -470,12 +470,10 @@ void FRedirectCollector::RemoveAssetPathRedirection(const FSoftObjectPath& Origi
 
 FSoftObjectPath FRedirectCollector::GetAssetPathRedirection(const FSoftObjectPath& OriginalPath) const
 {
-	const uint32 OriginalPathHash = GetTypeHash(OriginalPath);
-
 	FScopeLock ScopeLock(&CriticalSection);
 
 	const FSimpleOrChainedRedirect* Redirection;
-	if (Redirection = ObjectPathRedirectionMap.FindByHash(OriginalPathHash, OriginalPath); Redirection)
+	if (Redirection = ObjectPathRedirectionMap.Find(OriginalPath); Redirection)
 	{
 		return Redirection->GetFinalTarget();
 	}
@@ -495,19 +493,6 @@ void FRedirectCollector::EnumerateRedirectsUnderLock(TFunctionRef<void(FRedirect
 		FRedirectionData RedirectionData{ Pair.Key, Pair.Value.GetFirstTarget(), Pair.Value.GetFinalTarget() };
 		Callback(RedirectionData);
 	}
-}
-
-const TMap<FSoftObjectPath, FSoftObjectPath>& FRedirectCollector::GetObjectPathRedirectionMapUnderLock(
-	const UE::TDynamicUniqueLock<FCriticalSection>& Lock) const
-{
-	ensure(Lock.OwnsLock());
-	static TMap<FSoftObjectPath, FSoftObjectPath> Result;
-	Result.Empty();
-	for (const TPair<FSoftObjectPath, FSimpleOrChainedRedirect>& Pair : ObjectPathRedirectionMap)
-	{
-		Result.Add(Pair.Key, Pair.Value.GetFirstTarget());
-	}
-	return Result;
 }
 
 FRedirectCollector GRedirectCollector;

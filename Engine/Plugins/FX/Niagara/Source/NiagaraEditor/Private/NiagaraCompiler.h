@@ -38,7 +38,7 @@ protected:
 public:
 
 	NIAGARAEDITOR_API FHlslNiagaraCompiler();
-	virtual ~FHlslNiagaraCompiler() {}
+	virtual ~FHlslNiagaraCompiler() = default;
 
 	//Begin INiagaraCompiler Interface
 	UE_DEPRECATED(5.4, "Please update to supply the GroupName directly as this will be removed in a future version.")

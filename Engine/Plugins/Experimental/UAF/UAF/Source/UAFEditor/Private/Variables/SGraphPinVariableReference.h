@@ -5,6 +5,7 @@
 #include "SGraphPin.h"
 #include "Param/ParamType.h"
 #include "Variables/AnimNextSoftVariableReference.h"
+#include "Variables/VariablePickerArgs.h"
 
 class URigVMGraph;
 enum class ERigVMGraphNotifType : uint8;
@@ -53,7 +54,11 @@ private:
 
 	TSharedPtr<SVariablePickerCombo> PickerCombo;
 
-	UScriptStruct* VariableReferenceStruct = nullptr; 
+	TWeakObjectPtr<UUAFRigVMAsset> WeakFilterAsset;
+
+	FOnIsContextSensitive OnIsContextSensitiveDelegate;
+
+	bool bIsContextSensitive = true;
 };
 
 }

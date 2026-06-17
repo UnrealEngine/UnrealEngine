@@ -4,7 +4,7 @@
 
 UVCamOutputMediaOutput::UVCamOutputMediaOutput()
 {
-	DisplayType = EVPWidgetDisplayType::PostProcessWithBlendMaterial;
+	DisplayType = EViewportWidgetOverlay_DisplayType::PostProcessWithBlendMaterial;
 }
 
 void UVCamOutputMediaOutput::OnActivate()
@@ -42,18 +42,18 @@ void UVCamOutputMediaOutput::StartCapturing()
 				}
 				else
 				{
-					UE_LOG(LogVCamOutputProvider, Warning, TEXT("MediaOutput mode - failed to find valid SceneViewport"));
+					UE_LOGF(LogVCamOutputProvider, Warning, "MediaOutput mode - failed to find valid SceneViewport");
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogVCamOutputProvider, Warning, TEXT("MediaOutput mode - failed to create MediaCapture"));
+			UE_LOGF(LogVCamOutputProvider, Warning, "MediaOutput mode - failed to create MediaCapture");
 		}
 	}
 	else
 	{
-		UE_LOG(LogVCamOutputProvider, Warning, TEXT("MediaOutput mode - missing valid OutputConfig"));
+		UE_LOGF(LogVCamOutputProvider, Warning, "MediaOutput mode - missing valid OutputConfig");
 	}
 }
 

@@ -20,9 +20,9 @@ namespace UE::Mutable::Private
 	FNodeType NodeLayout::StaticType = FNodeType(Node::EType::Layout, Node::GetStaticType() );
 
 
-	TSharedPtr<FLayout> NodeLayout::BuildRuntimeLayout(uint32 BlockIDPrefix) const
+	TManagedPtr<FLayout> NodeLayout::BuildRuntimeLayout(uint32 BlockIDPrefix) const
 	{
-		TSharedPtr<FLayout> GeneratedLayout = MakeShared<FLayout>();
+		TManagedPtr<FLayout> GeneratedLayout = MakeManaged<FLayout>();
 		GeneratedLayout->Size = Size;
 		GeneratedLayout->MaxSize = MaxSize;
 		GeneratedLayout->Strategy = Strategy;
@@ -55,7 +55,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void NodeLayout::GenerateLayoutBlocks(const TSharedPtr<FMesh>& Mesh, int32 LayoutIndex )
+	void NodeLayout::GenerateLayoutBlocks(const UE::Mutable::Private::TManagedPtr<FMesh>& Mesh, int32 LayoutIndex )
 	{
 		if (!(Mesh && LayoutIndex >= 0 && Size.X > 0 && Size.Y > 0))
 		{
@@ -68,7 +68,7 @@ namespace UE::Mutable::Private
 		{
 			VerticesAlreadyClassified.SetNumZeroed(VertexCount);
 
-			TSharedPtr<FLayout> RuntimeLayout = BuildRuntimeLayout(0);
+			TManagedPtr<FLayout> RuntimeLayout = BuildRuntimeLayout(0);
 			FMutableLayoutClassifyResult ClassifyResult;
 			bool bNormalizeUVs = false;
 			bool bClampUVIslands = true;
@@ -293,7 +293,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void NodeLayout::GenerateLayoutBlocksFromUVIslands(const TSharedPtr<FMesh>& Mesh, int32 LayoutIndex)
+	void NodeLayout::GenerateLayoutBlocksFromUVIslands(const UE::Mutable::Private::TManagedPtr<FMesh>& Mesh, int32 LayoutIndex)
 	{
 		if (!(Mesh && LayoutIndex >= 0 && Size.X > 0 && Size.Y > 0))
 		{
@@ -555,7 +555,7 @@ namespace UE::Mutable::Private
 			// TODO: Size?
 			int32 SizeX = 1024;
 			int32 SizeY = 1024;
-			TSharedPtr<FImage> Mask = MakeShared<FImage>(SizeX, SizeY, 1, EImageFormat::L_UByte, EInitializationType::Black);
+			TManagedPtr<FImage> Mask = MakeManaged<FImage>(SizeX, SizeY, 1, EImageFormat::L_UByte, EInitializationType::Black);
 			const TArrayView<uint8> ImageData = Mask->DataStorage.GetLOD(0);
 
 			for (int32 TriangleIndex = 0; TriangleIndex < NumTriangles; ++TriangleIndex)

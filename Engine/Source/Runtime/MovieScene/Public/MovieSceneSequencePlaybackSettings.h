@@ -53,9 +53,6 @@ struct FMovieSceneSequencePlaybackSettings
 		, PlayRate(1.f)
 		, StartTime(0.f)
 		, bRandomStartTime(false)
-#if WITH_EDITORONLY_DATA
-		, bRestoreState_DEPRECATED(false)
-#endif
 		, bDisableMovementInput(false)
 		, bDisableLookAtInput(false)
 		, bHidePlayer(false)
@@ -91,14 +88,6 @@ struct FMovieSceneSequencePlaybackSettings
 	/** Start playback at a random time */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Playback")
 	uint32 bRandomStartTime : 1;
-
-#if WITH_EDITORONLY_DATA
-	/** Flag used to specify whether actor states should be restored on stop. 
-	* This has been deprecated in favor of FinishCompletionStateOverride.
-	*/
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use Settings.FinishCompletionStateOverride instead"))
-	uint32 bRestoreState_DEPRECATED : 1;
-#endif
 
 	/** Disable Input from player during play */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cinematic")

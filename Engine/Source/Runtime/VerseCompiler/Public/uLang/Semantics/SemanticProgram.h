@@ -14,7 +14,7 @@
 #include "uLang/Semantics/SemanticInterface.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/UnknownType.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 
 #define UE_API VERSECOMPILER_API
 
@@ -60,7 +60,7 @@ struct SConvertEffectClassesToEffectSetError
     SEffectSet ResultSet;
 };
 
-ULANG_FORCEINLINE uint32_t GetTypeHash(const SCachedEffectSetToEffectClassesKey& Key)
+inline uint32_t GetTypeHash(const SCachedEffectSetToEffectClassesKey& Key)
 {
     return HashCombineFast(GetTypeHash(Key.TargetEffects), GetTypeHash(Key.Default));
 }
@@ -108,13 +108,14 @@ public:
     // CLogicalScope interface
     UE_API virtual SmallDefinitionArray FindDefinitions(
         const CSymbol& Name,
-        EMemberOrigin Origin = EMemberOrigin::InheritedOrOriginal,
-        const SQualifier& Qualifier = SQualifier::Unknown(),
-        const CAstPackage* ContextPackage = nullptr,
-        VisitStampType VisitStamp = GenerateNewVisitStamp()) const override;
+        EMemberOrigin Origin,
+        const SQualifier& Qualifier,
+        const CAstPackage* ContextPackage,
+        CVisitSet& VisitSet) const override;
+    UE_API virtual void ForAllDefinitions(EMemberOrigin, const TFunction<void(const CDefinition&)>&, CVisitSet&) const override;
 
     // CTypeBase interface.
-    UE_API virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage = nullptr, VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const override;
+    UE_API virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const override;
     virtual bool IsPersistable() const override { return false; }
     virtual bool IsExplicitlyCastable() const override { return false; }
     virtual bool IsExplicitlyConcrete() const override { return false; }
@@ -134,11 +135,16 @@ public:
 
     virtual bool IsPersistenceCompatConstraint() const override { return _bPersistenceCompatConstraint; }
 
+    UE_API void MarkEntitlementCompatConstraint() const;
+
+    virtual bool IsEntitlementCompatConstraint() const override { return _bEntitlementCompatConstraint; }
+
 private:
     // The partial modules that make up this module (in 99% of cases there will be just one)
     PartArray _Parts;
 
-    mutable bool _bPersistenceCompatConstraint{ false };
+    mutable bool _bPersistenceCompatConstraint{false};
+    mutable bool _bEntitlementCompatConstraint{false};
 };
 
 /**
@@ -265,7 +271,8 @@ public:
     // CScope interface
     virtual CSymbol GetScopeName() const override { return GetSymbols()->AddChecked("CompatConstraintRoot"); }
 
-    UE_API virtual SmallDefinitionArray FindDefinitions(const CSymbol& Name, EMemberOrigin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType) const override;
+    UE_API virtual SmallDefinitionArray FindDefinitions(const CSymbol& Name, EMemberOrigin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet&) const override;
+    UE_API virtual void ForAllDefinitions(EMemberOrigin, const TFunction<void(const CDefinition&)>&, CVisitSet&) const override;
 };
 
 using SSymbolDefinitionArray = TArrayG<const CDefinition*, TInlineElementAllocator<1>>;
@@ -331,6 +338,9 @@ public:
     // Leaderboard class
     UE_API const CClassDefinition* GetLeaderboardClassDefinition() const;
 
+    // Entitlement class
+    UE_API const CClassDefinition* GetEntitlementClassDefinition() const;
+
     // Attribute classes
     CClass* _attributeClass{nullptr};
     CClass* _abstractClass{nullptr};     // <abstract> - class: cannot be instantiated - only its subclasses
@@ -376,6 +386,7 @@ public:
     CClass* _getterClass{nullptr};
     CClass* _setterClass{nullptr};
     CClass* _predictsClass{nullptr};     // <predicts> - data definition that should be accessible from <predicts> contexts
+    CClass* _uhtComparableClass{nullptr}; // <uht_comparable> - native UHT structure that supports equality
 
     CClass* _attributeScopeAttribute{ nullptr };    // @attribscope_attribute - attribute which can be used with prefix @attr syntax
     CClass* _attributeScopeSpecifier{ nullptr };    // @attribscope_specifier - attribute which can be used with suffix <spec> syntax
@@ -403,6 +414,9 @@ public:
 
     CClass* _availableClass{nullptr};             // @available - this definition is only available in certain versions
 
+    CClass* _expose_to_web_data_sync_service_reads{nullptr};
+    CClass* _expose_to_web_data_sync_service_writes{nullptr};
+
     // Cached references to some attributes that are defined in code, but commonly interpreted by the compiler.
     template<typename DefinitionType>
     struct TCachedIntrinsicDefinition
@@ -423,19 +437,35 @@ public:
         mutable TOptional<DefinitionType*> _CachedValue;
     };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _editable{ *this,"/Verse.org/Simulation/editable" };
-    TCachedIntrinsicDefinition<CClassDefinition> _editable_non_concrete{ *this,"/Verse.org/Simulation/editable_non_concrete" };
+    TCachedIntrinsicDefinition<CClassDefinition> _editable{ *this, "/Verse.org/Simulation/editable" };
+    TCachedIntrinsicDefinition<CClassDefinition> _editable_non_concrete{ *this, "/Verse.org/Simulation/editable_non_concrete" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _import_as_attribute{ *this,"/Verse.org/Native/import_as_attribute" };
-    TCachedIntrinsicDefinition<CFunction> _import_as{ *this,"/Verse.org/Native/import_as" };
+    TCachedIntrinsicDefinition<CClassDefinition> _import_as_attribute{ *this, "/Verse.org/Native/import_as_attribute" };
+    TCachedIntrinsicDefinition<CFunction> _import_as{ *this, "/Verse.org/Native/import_as" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _doc_attribute{ *this,"/Verse.org/Native/doc_attribute" };
+    TCachedIntrinsicDefinition<CClassDefinition> _cpp_name_attribute{ *this, "/Verse.org/Native/cpp_name_attribute" };
+    TCachedIntrinsicDefinition<CFunction> _cpp_name{ *this, "/Verse.org/Native/cpp_name" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _message_class{ *this,"/Verse.org/Verse/message" };
+    TCachedIntrinsicDefinition<CClassDefinition> _doc_attribute{ *this, "/Verse.org/Native/doc_attribute" };
+
+    TCachedIntrinsicDefinition<CClassDefinition> _message_class{ *this, "/Verse.org/Verse/message" };
+
+    TCachedIntrinsicDefinition<CFunction> _taskFunction{ *this, "/Verse.org/Concurrency/task" };
+
+    TCachedIntrinsicDefinition<CClassDefinition> _leaderboardClassDefinition{ *this, "/Verse.org/Leaderboards/player_leaderboard" };
+
+    TCachedIntrinsicDefinition<CClassDefinition> _entitlementClassDefinition{ *this, "/Fortnite.com/Marketplace/entitlement" };
 
     TCachedIntrinsicDefinition<CClassDefinition> _agent_class{ *this, "/Verse.org/Simulation/agent" };
 
     TCachedIntrinsicDefinition<CClassDefinition> _replicated{ *this, "/Verse.org/Temporary/EpicGamesRestricted/Network/replicated_attribute" };
+
+    TCachedIntrinsicDefinition<CClassDefinition> _preload{ *this, "/Verse.org/Native/preload" };
+
+    TCachedIntrinsicDefinition<CFunction> _MakeMessageInternalFunction{ *this, "/Verse.org/Verse/MakeMessageInternal" };
+    TCachedIntrinsicDefinition<CFunction> _MakeAssetFunction{ *this, "/Verse.org/Assets/MakeAsset" };
+    TCachedIntrinsicDefinition<CFunction> _MakeCollisionProfileFunction{ *this, "/Verse.org/SceneGraph/MakeCollisionProfile" };
+    TCachedIntrinsicDefinition<CFunction> _InitializeComponentFieldFunction{ *this, "/Verse.org/SceneGraph/InitializeComponentField" };
 
     // Intrinsic functions.
     CFunction* _ComparableEqualOp{nullptr};
@@ -522,8 +552,6 @@ public:
 
     TSPtr<CAstProject> _AstProject;
 
-    TSet<CClassDefinition*> _PredictsClasses;
-
 private:
     TSPtr<CAstProject> _IrProject;
 public:
@@ -536,10 +564,10 @@ public:
 
 // Methods
 
-    ULANG_FORCEINLINE CSemanticProgram()
+    CSemanticProgram()
         : CLogicalScope(CScope::EKind::Program, nullptr, *this)
     {}
-    ULANG_FORCEINLINE ~CSemanticProgram()
+    ~CSemanticProgram()
     {
         // Destroy IR first. There are several asserts that fail if Ast is destroyed before IR.
         _IrProject.Reset();
@@ -551,7 +579,7 @@ public:
 
     UE_API void Initialize(TSPtr<CSymbolTable> Symbols = TSPtr<CSymbolTable>());
 
-    ULANG_FORCEINLINE const TSPtr<CSymbolTable>& GetSymbols() const { return _Symbols; }
+    const TSPtr<CSymbolTable>& GetSymbols() const { return _Symbols; }
 
     UE_API CSnippet& GetOrCreateSnippet(const CSymbol& Path, CScope* ParentScope);
     UE_API CSnippet* FindSnippet(const CUTF8StringView& NameStr) const;
@@ -589,6 +617,7 @@ public:
         const CTypeBase& ParamsType,
         const CTypeBase& ReturnType,
         SEffectSet Effects = EffectSets::FunctionDefault,
+        bool bClosed = false,
         TArray<const CTypeVariable*> TypeVariables = {},
         bool ImplicitlySpecialized = false);
 
@@ -658,7 +687,7 @@ public:
 
     UE_API TOptional<TArray<const CClass*>> ConvertEffectSetToEffectClasses(const SEffectSet& EffectSet, const SEffectSet& DefaultEffectSet) const;
 
-    UE_API const SSymbolDefinitionArray* GetDefinitionsBySymbol(CSymbol Symbol) const;
+    UE_API const SSymbolDefinitionArray* GetGlobalDefinitionsBySymbol(CSymbol Symbol) const;
 
 #if WITH_VERSE_BPVM
     UE_API const CTupleType* GetProfileLocusType();
@@ -707,10 +736,10 @@ private:
     TURefArray<CFlowType> _FlowTypes;
 
     // Ints constrained with the 'where' clause (the top int also happens to be retained here for easy hash-consing).
-    TURefArray<CIntType> _ConstrainedIntTypes;
+    TURefSet<CIntType, CIntType::Key> _ConstrainedIntTypes;
 
     // Floats constrained with the 'where' clause (the top float also happens to be retained here for easy hash-consing).
-    TURefArray<CFloatType> _ConstrainedFloatTypes;
+    TURefSet<CFloatType, CFloatType::Key> _ConstrainedFloatTypes;
 
     // Instantiated classes
     TURefArray<CInstantiatedClass> _InstantiatedClasses;
@@ -724,12 +753,6 @@ private:
     /// Shared symbol table for this program. It can be the same table as other areas too
     /// though all structures storing a symbol in this program must use this table.
     TSPtr<CSymbolTable> _Symbols;
-
-    // A cached reference to the task(t) function.
-    mutable CFunction* _taskFunction{nullptr};
-
-    // A cached reference to the leaderboard class.
-    mutable CClassDefinition* _leaderboardClassDefinition{ nullptr };
 
     int32_t _NumFunctions{0};
 
@@ -750,7 +773,7 @@ private:
 
     mutable TMap<SCachedEffectSetToEffectClassesKey, TArray<const CClass*>> _CachedEffectSetToEffectClasses;
 
-    TMap<CSymbol, SSymbolDefinitionArray> _SymbolMap;
+    TMap<CSymbol, SSymbolDefinitionArray> _GlobalSymbolMap;
 
 #if WITH_VERSE_BPVM
     // Caches of some profiling data structures

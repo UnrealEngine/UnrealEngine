@@ -19,6 +19,7 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"AssetDefinition",
 					"AnimGraph",
 					"AssetRegistry",
 					"BlueprintGraph",
@@ -29,10 +30,12 @@ namespace UnrealBuildTool.Rules
 					"EditorStyle",
 					"EditorWidgets",
 					"Engine",
+					"EngineAssetDefinitions",
 					"InputCore",
 					"KismetCompiler",
 					"GraphEditor",
 					"LiveLinkComponents",
+					"LiveLinkDevice",
 					"LiveLinkGraphNode",
 					"LiveLinkMessageBusFramework",
 					"LiveLinkMovieScene",
@@ -49,6 +52,7 @@ namespace UnrealBuildTool.Rules
 					"EditorFramework",
 					"UnrealEd",
 					"WorkspaceMenuStructure",
+					"ToolMenus",
 					"ToolWidgets",
 				}
 			);

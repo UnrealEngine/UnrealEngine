@@ -102,6 +102,8 @@
 
 #endif // SAMPLE_OPAQUE_SHADOW
 
+#define BlueNoise SkyAtmosphere.BlueNoise
+#include "BlueNoise.ush"
 
 #if (SAMPLE_CLOUD_SHADOW || SAMPLE_CLOUD_SKYAO)
 #include "VolumetricCloudCommon.ush" 
@@ -160,9 +162,7 @@ float RaySphereIntersectNearest(float3 RayOrigin, float3 RayDir, float3 SphereCe
 
 float4 GetScreenTranslatedWorldPos(float4 SVPos, float DeviceZ)
 {
-#if HAS_INVERTED_Z_BUFFER
 	DeviceZ = max(0.000000000001, DeviceZ);	// TODO: investigate why SvPositionToWorld returns bad values when DeviceZ is far=0 when using inverted z
-#endif
 	return float4(SvPositionToTranslatedWorld(float4(SVPos.xy, DeviceZ, 1.0)), 1.0);
 }
 
@@ -395,6 +395,7 @@ float3 GetTransmittance(in float LightZenithCosAngle, in float PHeight)
 	float3 TransmittanceToLight = 1.0f;
 #else
 	float3 TransmittanceToLight = TransmittanceLutTexture.SampleLevel(TransmittanceLutTextureSampler, UV, 0).rgb;
+	TransmittanceToLight = DecodeTransmittance(TransmittanceToLight);
 #endif
 	return TransmittanceToLight;
 }
@@ -406,7 +407,11 @@ float SkyAtmosphereNoise(float2 UV)
 	//	return DEFAULT_SAMPLE_OFFSET;
 	//	return float(Rand3DPCG32(int3(UV.x, UV.y, S)).x) / 4294967296.0f;
 #if VIEWDATA_AVAILABLE && PER_PIXEL_NOISE
+#if 0 // Simple noise
 	return View.RealTimeReflectionCapture ? DEFAULT_SAMPLE_OFFSET : InterleavedGradientNoise(UV.xy, float(View.StateFrameIndexMod8));
+#else // Blue noise works best
+	return View.RealTimeReflectionCapture ? DEFAULT_SAMPLE_OFFSET : BlueNoiseScalar(uint2(UV), View.StateFrameIndex);
+#endif
 #else
 	return DEFAULT_SAMPLE_OFFSET;
 #endif
@@ -1073,8 +1078,26 @@ void RenderSkyAtmosphereRayMarchingPS(
 		return;
 	}
 
+#if RENDERSKY_ENABLED
+	if (DeviceZ != FarDepthValue)
+	{
+		// Offset start of integration only if we are going ot hit an opaque pixel (aerial perspective part) and only if we are not going to go past it.
+		const float3 DepthBufferTranslatedWorldPos = GetScreenTranslatedWorldPos(SVPos, DeviceZ).xyz;
+		if (length(DepthBufferTranslatedWorldPos - GetCameraTranslatedWorldPos()) > AerialPerspectiveStartDepthKm * KILOMETER_TO_CENTIMETER)
+		{
+			WorldPos += WorldDir * AerialPerspectiveStartDepthKm;
+		}
+		else
+		{
+			OutLuminance = PrepareOutput(float3(0.0f, 0.0f, 0.0f), float3(1.0f, 1.0f, 1.0f));
+			clip(-1.0f);
+			return;
+		}
+	}
+#else
 	// Apply the start depth offset after moving to the top of atmosphere for consistency (and to avoid wrong out-of-atmosphere test resulting in black pixels).
 	WorldPos += WorldDir * AerialPerspectiveStartDepthKm;
+#endif
 
 	SamplingSetup Sampling = (SamplingSetup)0;
 	{
@@ -1173,6 +1196,8 @@ void RenderTransmittanceLutCS(uint3 ThreadId : SV_DispatchThreadID)
 		AerialPespectiveViewDistanceScale);
 
 	float3 transmittance = exp(-ss.OpticalDepth);
+
+	transmittance = EncodeTransmittance(transmittance);
 
 #if SHADING_PATH_MOBILE
 	TransmittanceLutUAV[int2(PixPos)] = float4(transmittance, 0.0f);

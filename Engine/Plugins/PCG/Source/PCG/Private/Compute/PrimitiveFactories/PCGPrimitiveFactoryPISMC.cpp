@@ -24,9 +24,35 @@ FPrimitiveSceneProxy* FPCGPrimitiveFactoryPISMC::GetSceneProxy(int32 InPrimitive
 	}
 }
 
-int32 FPCGPrimitiveFactoryPISMC::GetNumInstances(int32 InPrimitiveIndex) const
+int32 FPCGPrimitiveFactoryPISMC::GetNumInstances(int32 InPrimitiveIndex, int32 InCellID) const
 {
-	return NumInstances.IsValidIndex(InPrimitiveIndex) ? NumInstances[InPrimitiveIndex] : -1;
+	if (ensure(PrimitiveInfos.IsValidIndex(InPrimitiveIndex)))
+	{
+		for (const FPCGInstanceRange& InstanceRange : PrimitiveInfos[InPrimitiveIndex].InstanceRanges)
+		{
+			if (InstanceRange.GetCellID() == InCellID)
+			{
+				return InstanceRange.GetNumInstances();
+			}
+		}
+	}
+
+	return 0;
+}
+
+int32 FPCGPrimitiveFactoryPISMC::GetNumInstancesTotal(int32 InPrimitiveIndex) const
+{
+	int32 NumInstances = 0;
+
+	if (ensure(PrimitiveInfos.IsValidIndex(InPrimitiveIndex)))
+	{
+		for (const FPCGInstanceRange& PrimitiveInfo : PrimitiveInfos[InPrimitiveIndex].InstanceRanges)
+		{
+			NumInstances += PrimitiveInfo.GetNumInstances();
+		}
+	}
+
+	return NumInstances;
 }
 
 bool FPCGPrimitiveFactoryPISMC::IsRenderStateCreated() const
@@ -43,9 +69,24 @@ bool FPCGPrimitiveFactoryPISMC::IsRenderStateCreated() const
 	return true;
 }
 
+bool FPCGPrimitiveFactoryPISMC::IsAnyRenderStateDirty() const
+{
+	for (const TWeakObjectPtr<UPrimitiveComponent>& WeakComp : Components)
+	{
+		const UPrimitiveComponent* Comp = WeakComp.Get();
+		if (Comp && Comp->IsRenderStateDirty())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void FPCGPrimitiveFactoryPISMC::Initialize(FParameters&& InParameters)
 {
-	Descriptors = InParameters.Descriptors;
+	PrimitiveInfos = MoveTemp(InParameters.PrimitiveInfos);
+	CustomPrimitiveData = MoveTemp(InParameters.CustomPrimitiveData);
 	TargetActor = InParameters.TargetActor;
 }
 
@@ -56,30 +97,48 @@ bool FPCGPrimitiveFactoryPISMC::Create(FPCGContext* InContext)
 	{
 		if (InContext->ExecutionSource.IsValid())
 		{
-			UE_LOG(LogPCG, Error, TEXT("FPCGPrimitiveFactoryPISMC: This primitive factory currently requires a PCG component execution source."));
+			UE_LOGF(LogPCG, Error, "FPCGPrimitiveFactoryPISMC: This primitive factory currently requires a PCG component execution source.");
 		}
 
 		return true;
 	}
 
-	FPCGProceduralISMCBuilderParameters Params;
-	Params.bAllowDescriptorChanges = false;
-
-	const int32 NumToCreate = FMath::Min(Descriptors.Num(), PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
+	const int32 NumToCreate = FMath::Min(PrimitiveInfos.Num(), PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
 
 	while (NumPrimitivesProcessed < NumToCreate)
 	{
-		const FPCGProceduralISMComponentDescriptor& Desc = Descriptors[NumPrimitivesProcessed];
+		FPCGPrimitiveInfo& PrimitiveInfo = PrimitiveInfos[NumPrimitivesProcessed];
+		FPCGProceduralISMComponentDescriptor& Desc = PrimitiveInfo.Descriptor;
 
-		Params.Descriptor = Desc;
+		TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem> Hashes;
+		FBox BoundsOfAllCells(EForceInit::ForceInit);
+		
+		PopulateHashes(PrimitiveInfo, SourceComponent->GetExecutionState().GetBounds(), Hashes, BoundsOfAllCells);
+		
+		if (BoundsOfAllCells.IsValid)
+		{
+			Desc.WorldBounds = Desc.WorldBounds.Overlap(BoundsOfAllCells);
+		}
 
-		UPCGManagedProceduralISMComponent* ManagedComponent = PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(TargetActor, SourceComponent, /*InSettingsUID=*/0, Params);
+		const int32 PrimNumInstances = Desc.NumInstances;
+		FBox BoundingBox = Desc.StaticMesh.IsValid() ? Desc.StaticMesh->GetBoundingBox() : FBox{};
+
+		FPCGProceduralISMCBuilderParameters Params =
+		{
+			.Descriptor = MoveTemp(Desc),
+			.CustomPrimitiveData = CustomPrimitiveData.GetViewForIndex(NumPrimitivesProcessed),
+			.bAllowDescriptorChanges = false,
+		};
+		
+		UPCGManagedProceduralISMComponent* ManagedComponent = PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(TargetActor, SourceComponent, /*InSettingsUID=*/0, MoveTemp(Params));
 
 		if (ManagedComponent)
 		{
-			Components.Add(ManagedComponent->GetComponent());
-			NumInstances.Add(Desc.NumInstances);
-			MeshBounds.Add(Desc.StaticMesh->GetBoundingBox());
+			UPCGProceduralISMComponent* PISMC = ManagedComponent->GetComponent();
+			PISMC->SetSpatialHashes(MoveTemp(Hashes));
+
+			Components.Add(PISMC);
+			MeshBounds.Add(MoveTemp(BoundingBox));
 		}
 
 		++NumPrimitivesProcessed;

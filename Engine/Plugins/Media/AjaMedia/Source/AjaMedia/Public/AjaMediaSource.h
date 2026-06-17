@@ -32,7 +32,7 @@ enum class EAjaMediaAudioChannel : uint8
 /**
  * Media source for AJA streams.
  */
-UCLASS(BlueprintType, hideCategories=(Platforms,Object), PrioritizeCategories=(AJA, Video, Audio, Ancillary, Synchronization, Debug), meta=(MediaIOCustomLayout="AJA"))
+UCLASS(BlueprintType, hideCategories=(Platforms,Object), PrioritizeCategories=(AJA, Video, ColorManagement, Audio, Ancillary, Synchronization, Debug), meta=(MediaIOCustomLayout="AJA"))
 class AJAMEDIA_API UAjaMediaSource : public UCaptureCardMediaSource
 {
 	GENERATED_BODY()

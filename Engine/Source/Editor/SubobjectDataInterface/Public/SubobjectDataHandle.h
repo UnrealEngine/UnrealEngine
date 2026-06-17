@@ -32,6 +32,9 @@ struct FSubobjectDataHandle
 	explicit FSubobjectDataHandle()
 		: DataPtr(nullptr)
 	{}
+	FSubobjectDataHandle(const TSharedPtr<FSubobjectData> Data)
+		: DataPtr(Data)
+	{}
 	
 	~FSubobjectDataHandle()
 	{

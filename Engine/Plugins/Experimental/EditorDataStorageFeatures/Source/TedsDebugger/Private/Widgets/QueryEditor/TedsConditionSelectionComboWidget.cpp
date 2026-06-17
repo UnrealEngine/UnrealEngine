@@ -229,7 +229,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		EErrorCode ErrorCode = Model->SetOperatorType(InItem->Handle, ConditionType);
 		if (ErrorCode != EErrorCode::Success)
 		{
-			UE_LOG(LogEditorDataStorage, Error, TEXT("Could not set model condition: [%d]"), static_cast<int>(ErrorCode));
+			UE_LOGF(LogEditorDataStorage, Error, "Could not set model condition: [%d]", static_cast<int>(ErrorCode));
 		}
 		ComboListView->ClearSelection();
 	}

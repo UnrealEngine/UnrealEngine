@@ -78,7 +78,7 @@ class FAbcPolyMesh : public IAbcObject
 {
 public:
 	UE_API FAbcPolyMesh(const Alembic::AbcGeom::IPolyMesh& InPolyMesh, const FAbcFile* InFile, IAbcObject* InParent = nullptr);
-	virtual ~FAbcPolyMesh() {}
+	virtual ~FAbcPolyMesh() = default;
 
 	/** Begin IAbcObject overrides */
 	UE_API virtual bool ReadFirstFrame(const float InTime, const int32 FrameIndex) final;

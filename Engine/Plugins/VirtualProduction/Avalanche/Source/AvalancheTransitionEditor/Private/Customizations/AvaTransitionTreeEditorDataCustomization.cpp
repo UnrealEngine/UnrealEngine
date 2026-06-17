@@ -33,12 +33,6 @@ void FAvaTransitionTreeEditorDataCustomization::CustomizeDetails(IDetailLayoutBu
 		}
 	}
 
-	// Hide property as it's going to show in the Toolbar
-	TSharedRef<IPropertyHandle> LayerHandle = InDetailBuilder.GetProperty(UAvaTransitionTreeEditorData::GetTransitionLayerPropertyName()
-		, UAvaTransitionTreeEditorData::StaticClass());
-
-	InDetailBuilder.HideProperty(LayerHandle);
-
 	if (EditorMode != EAvaTransitionEditorMode::Advanced)
 	{
 		InDetailBuilder.HideCategory(TEXT("Evaluators"));

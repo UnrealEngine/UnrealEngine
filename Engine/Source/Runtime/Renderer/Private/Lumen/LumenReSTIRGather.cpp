@@ -4,7 +4,6 @@
 #include "LumenScreenProbeGather.h"
 #include "BasePassRendering.h"
 #include "Lumen/LumenRadianceCache.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -17,20 +16,16 @@
 #include "ShaderPrint.h"
 #include "Substrate/Substrate.h"
 #include "LumenReflections.h"
+#include "LumenShortRangeAO.h"
 #include "DepthCopy.h"
+#include "SceneViewState.h"
+#include "DeferredShadingRenderer.h"
 
 #if RHI_RAYTRACING
 #include "RayTracing/RaytracingOptions.h"
 #include "RayTracing/RayTracingLighting.h"
 #include "LumenHardwareRayTracingCommon.h"
 #endif
-
-static TAutoConsoleVariable<int32> CVarLumenReSTIRGather(
-	TEXT("r.Lumen.ReSTIRGather"),
-	0,
-	TEXT("Whether to use the prototype ReSTIR Final Gather.  Disabled by default, as quality is currently much lower than LumenScreenProbeGather, and fewer features supported."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
 
 int32 GLumenReSTIRDownsampleFactor = 2;
 FAutoConsoleVariableRef CVarLumenReSTIRDownsampleFactor(
@@ -286,9 +281,10 @@ namespace Lumen
 	bool UseReSTIRGather(const FSceneViewFamily& ViewFamily, EShaderPlatform ShaderPlatform)
 	{
 #if RHI_RAYTRACING
+		static IConsoleVariable* LumenFinalGatherMethod = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.FinalGatherMethod"));
 		return IsRayTracingEnabled()
 			&& Lumen::UseHardwareRayTracing(ViewFamily)
-			&& (CVarLumenReSTIRGather.GetValueOnAnyThread() != 0)
+			&& (LumenFinalGatherMethod->GetInt() == 2)
 			&& DoesPlatformSupportLumenReSTIRGather(ShaderPlatform);
 #else
 		return false;
@@ -392,7 +388,7 @@ IMPLEMENT_GLOBAL_SHADER(FLumenInitialSamplingRGS, "/Engine/Private/Lumen/LumenRe
 
 void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReSTIRLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (Lumen::UseReSTIRGather(*View.Family, ShaderPlatform))
+	if (Lumen::GetFinalGatherMethod(*View.Family, ShaderPlatform) == ELumenFinalGatherMethod::ReSTIRGather)
 	{
 		{
 			FLumenValidateReservoirsRGS::FPermutationDomain PermutationVector;
@@ -412,7 +408,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReSTIRLumenMat
 
 void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReSTIR(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (Lumen::UseReSTIRGather(*View.Family, ShaderPlatform))
+	if (Lumen::GetFinalGatherMethod(*View.Family, ShaderPlatform) == ELumenFinalGatherMethod::ReSTIRGather)
 	{
 		const bool bUseHitLighting = LumenReflections::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod);
 
@@ -961,10 +957,10 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 	ReSTIRParameters.UAVs = CreateReservoirUAVs(GraphBuilder, ReSTIRParameters.Textures);
 	
 	FRDGTextureDesc DownsampledSceneDepthDesc(FRDGTextureDesc::Create2D(ReservoirBufferSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
-	ReSTIRParameters.DownsampledSceneDepth = FrameTemporaries.DownsampledSceneDepth2x2.CreateSharedRT(GraphBuilder, DownsampledSceneDepthDesc, ReservoirViewExtent, TEXT("Lumen.ReSTIRGather.DownsampledSceneDepth"));
+	ReSTIRParameters.DownsampledSceneDepth = FrameTemporaries.StochasticLighting.DownsampledSceneDepth2x2.CreateSharedRT(GraphBuilder, DownsampledSceneDepthDesc, ReservoirViewExtent, TEXT("Lumen.ReSTIRGather.DownsampledSceneDepth"));
 
 	FRDGTextureDesc DownsampledWorldNormalDesc(FRDGTextureDesc::Create2D(ReservoirBufferSize, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
-	ReSTIRParameters.DownsampledWorldNormal = FrameTemporaries.DownsampledWorldNormal2x2.CreateSharedRT(GraphBuilder, DownsampledWorldNormalDesc, ReservoirViewExtent, TEXT("Lumen.ReSTIRGather.DownsampledWorldNormal"));
+	ReSTIRParameters.DownsampledWorldNormal = FrameTemporaries.StochasticLighting.DownsampledWorldNormal2x2.CreateSharedRT(GraphBuilder, DownsampledWorldNormalDesc, ReservoirViewExtent, TEXT("Lumen.ReSTIRGather.DownsampledWorldNormal"));
 
 	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
 	ReSTIRParameters.BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleFrame);
@@ -1305,7 +1301,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 	if (GLumenReSTIRGatherShortRangeAmbientOcclusion != 0 && ViewFamily.EngineShowFlags.LumenShortRangeAmbientOcclusion)
 	{
 		float MaxScreenTraceFraction = GLumenReSTIRGatherShortRangeAOMaxScreenTraceFraction;
-		ScreenSpaceBentNormalParameters = ComputeScreenSpaceShortRangeAO(GraphBuilder, Scene, View, FrameTemporaries, SceneTextures, LightingChannelsTexture, BlueNoise, FVector2f(MaxScreenTraceFraction), 1.0f, ComputePassFlags);
+		const uint32 DownsampleFactor = LumenShortRangeAO::GetRequestedDownsampleFactor();
+		ScreenSpaceBentNormalParameters = ComputeScreenSpaceShortRangeAO(GraphBuilder, Scene, View, FrameTemporaries, SceneTextures, LightingChannelsTexture, BlueNoise, FVector2f(MaxScreenTraceFraction), DownsampleFactor, 1.0f, ComputePassFlags);
 	}
 
 	return DenoiserOutputs;

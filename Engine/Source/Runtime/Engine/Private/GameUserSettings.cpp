@@ -18,6 +18,7 @@
 #include "HDRHelper.h"
 #include "UnrealClient.h"
 #include "ComponentRecreateRenderStateContext.h"
+#include "RenderUtils.h"
 
 // For sandboxing migration of UserSettings from AppData\Local to AppData\LocalLow.
 #if PLATFORM_WINDOWS
@@ -64,7 +65,7 @@ FIntPoint UGameUserSettings::GetDesktopResolution() const
 	FDisplayMetrics DisplayMetrics;
 	if (FSlateApplication::IsInitialized())
 	{
-		FSlateApplication::Get().GetInitialDisplayMetrics(DisplayMetrics);
+		FSlateApplication::Get().GetCachedDisplayMetrics(DisplayMetrics);
 	}
 	else
 	{
@@ -79,7 +80,16 @@ FIntPoint UGameUserSettings::GetDesktopResolution() const
 			DisplayMetrics.PrimaryDisplayHeight = 0;
 		}
 	}
-	return FIntPoint(DisplayMetrics.PrimaryDisplayWidth, DisplayMetrics.PrimaryDisplayHeight);
+
+	FIntPoint Resolution = FIntPoint(DisplayMetrics.PrimaryDisplayWidth, DisplayMetrics.PrimaryDisplayHeight);
+	const int32 MonitorIndex = DisplayMetrics.GetClosestMonitorFromIDAndIndex(DisplayID, DisplayIndex);
+	if (DisplayMetrics.MonitorInfo.IsValidIndex(MonitorIndex))
+	{
+		const FPlatformRect& DisplayRect = DisplayMetrics.MonitorInfo[MonitorIndex].DisplayRect;
+		Resolution.X = DisplayRect.Right - DisplayRect.Left;
+		Resolution.Y = DisplayRect.Bottom - DisplayRect.Top;
+	}
+	return Resolution;
 }
 
 void UGameUserSettings::SetScreenResolution(FIntPoint Resolution)
@@ -141,6 +151,51 @@ EWindowMode::Type UGameUserSettings::GetPreferredFullscreenMode() const
 	return PreferredFullscreenMode == 0 ? EWindowMode::Fullscreen : EWindowMode::WindowedFullscreen;
 }
 
+FString UGameUserSettings::GetDisplayID() const
+{
+	return DisplayID;
+}
+
+FString UGameUserSettings::GetLastConfirmedDisplayID() const
+{
+	return LastUserConfirmedDisplayID;
+}
+
+int32 UGameUserSettings::GetDisplayIndex() const
+{
+	return DisplayIndex;
+}
+
+int32 UGameUserSettings::GetLastConfirmedDisplayIndex() const
+{
+	return LastUserConfirmedDisplayIndex;
+}
+
+static int32 GetClosestMonitorFromIDAndIndex(const FString& DisplayID, int32 DisplayIndex)
+{
+	int32 MonitorIndex = -1;
+
+	if (!DisplayID.IsEmpty() || (DisplayIndex != -1))
+	{
+		FDisplayMetrics DisplayMetrics;
+		FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
+		MonitorIndex = DisplayMetrics.GetClosestMonitorFromIDAndIndex(DisplayID, DisplayIndex);
+	}
+
+	return MonitorIndex;
+}
+
+int32 UGameUserSettings::GetClosestMonitorIndex() const
+{
+	return GetClosestMonitorFromIDAndIndex(DisplayID, DisplayIndex);
+}
+
+void UGameUserSettings::SetDisplayProperties(const FString& ID, int32 Index)
+{
+	DisplayID = ID;
+	DisplayIndex = Index;
+}
+
 void UGameUserSettings::SetVSyncEnabled(bool bEnable)
 {
 	bUseVSync = bEnable;
@@ -164,7 +219,7 @@ bool UGameUserSettings::IsDynamicResolutionEnabled() const
 bool UGameUserSettings::IsScreenResolutionDirty() const
 {
 	bool bIsDirty = false;
-	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->ViewportFrame)
+	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
 	{
 		bIsDirty = (ResolutionSizeX != GSystemResolution.ResX || ResolutionSizeY != GSystemResolution.ResY) ? true : false;
 	}
@@ -174,7 +229,7 @@ bool UGameUserSettings::IsScreenResolutionDirty() const
 bool UGameUserSettings::IsFullscreenModeDirty() const
 {
 	bool bIsDirty = false;
-	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->ViewportFrame)
+	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
 	{
 		EWindowMode::Type CurrentFullscreenMode = GEngine->GameViewport->Viewport->GetWindowMode();
 		EWindowMode::Type NewFullscreenMode = GetFullscreenMode();
@@ -186,7 +241,7 @@ bool UGameUserSettings::IsFullscreenModeDirty() const
 bool UGameUserSettings::IsVSyncDirty() const
 {
 	bool bIsDirty = false;
-	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->ViewportFrame)
+	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
 	{
 		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VSync"));
 		bIsDirty = (bUseVSync != (CVar->GetValueOnAnyThread() != 0));
@@ -197,7 +252,7 @@ bool UGameUserSettings::IsVSyncDirty() const
 bool UGameUserSettings::IsDynamicResolutionDirty() const
 {
 	bool bIsDirty = false;
-	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->ViewportFrame)
+	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
 	{
 		bIsDirty = (bUseDynamicResolution != GEngine->GetDynamicResolutionUserSetting());
 	}
@@ -214,6 +269,8 @@ void UGameUserSettings::ConfirmVideoMode()
 	LastConfirmedFullscreenMode = FullscreenMode;
 	LastUserConfirmedResolutionSizeX = ResolutionSizeX;
 	LastUserConfirmedResolutionSizeY = ResolutionSizeY;
+	LastUserConfirmedDisplayID = DisplayID;
+	LastUserConfirmedDisplayIndex = DisplayIndex;
 }
 
 void UGameUserSettings::RevertVideoMode()
@@ -221,6 +278,10 @@ void UGameUserSettings::RevertVideoMode()
 	FullscreenMode = LastConfirmedFullscreenMode;
 	ResolutionSizeX = LastUserConfirmedResolutionSizeX;
 	ResolutionSizeY = LastUserConfirmedResolutionSizeY;
+	DisplayID = LastUserConfirmedDisplayID;
+	DisplayIndex = LastUserConfirmedDisplayIndex;
+
+	OnGameUserSettingsVideoRevert.Broadcast();
 }
 
 void UGameUserSettings::SetToDefaults()
@@ -234,6 +295,7 @@ void UGameUserSettings::SetToDefaults()
 	WindowPositions.Reset();
 	FullscreenMode = GetDefaultWindowMode();
 	FrameRateLimit = 0.0f;
+	DynamicResolutionFrameTarget = 0.0f;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MinResolutionScale = Scalability::MinResolutionScale;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -252,6 +314,11 @@ void UGameUserSettings::SetToDefaults()
 	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FullScreenMode"));
 	PreferredFullscreenMode = CVar->GetValueOnGameThread();
 
+	DisplayID.Empty();
+	DisplayIndex = -1;
+	LastUserConfirmedDisplayID = DisplayID;
+	LastUserConfirmedDisplayIndex = DisplayIndex;
+
 	ScalabilityQuality.SetDefaults();
 
 	if (FApp::CanEverRender())
@@ -262,6 +329,9 @@ void UGameUserSettings::SetToDefaults()
 	bUseDynamicResolution = false;
 	bUseHDRDisplayOutput = FPlatformMisc::UseHDRByDefault();
 	HDRDisplayOutputNits = 1000;
+	HDRPaperWhiteNits = 203.f; // HDR Reference White in BT.2408
+	HDRUILuminanceNits = 203.f; // Graphics White in BT.2408
+	bIsHDRUILuminanceSeparate = false;
 }
 
 bool UGameUserSettings::IsVersionValid()
@@ -276,9 +346,6 @@ void UGameUserSettings::UpdateVersion()
 
 void UGameUserSettings::UpdateResolutionQuality()
 {
-	const int32 MinHeight = UKismetSystemLibrary::GetMinYResolutionFor3DView();
-	const int32 ScreenWidth = (FullscreenMode == EWindowMode::WindowedFullscreen) ? GetDesktopResolution().X : ResolutionSizeX;
-	const int32 ScreenHeight = (FullscreenMode == EWindowMode::WindowedFullscreen) ? GetDesktopResolution().Y : ResolutionSizeY;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MinResolutionScale = Scalability::MinResolutionScale;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -409,6 +476,8 @@ void UGameUserSettings::ValidateSettings()
 		LastConfirmedFullscreenMode = FullscreenMode;
 		LastUserConfirmedResolutionSizeX = ResolutionSizeX;
 		LastUserConfirmedResolutionSizeY = ResolutionSizeY;
+		LastUserConfirmedDisplayID = DisplayID;
+		LastUserConfirmedDisplayIndex = DisplayIndex;
 	}
 
 	const int32 ScreenWidth = (FullscreenMode == EWindowMode::WindowedFullscreen) ? GetDesktopResolution().X : ResolutionSizeX;
@@ -418,7 +487,6 @@ void UGameUserSettings::ValidateSettings()
 
 	LastUserConfirmedDesiredScreenWidth = DesiredScreenWidth;
 	LastUserConfirmedDesiredScreenHeight = DesiredScreenHeight;
-
 
 	// We do not modify the user setting on console if HDR is not supported
 	if (!FPlatformMisc::UseHDRByDefault())
@@ -443,7 +511,7 @@ void UGameUserSettings::ApplyNonResolutionSettings()
 
 	// Update vsync cvar
 	{
-		FString ConfigSection = TEXT("SystemSettings");
+		FString ConfigSection = "SystemSettings";
 #if WITH_EDITOR
 		if (GIsEditor)
 		{
@@ -453,7 +521,7 @@ void UGameUserSettings::ApplyNonResolutionSettings()
 		int32 VSyncValue = 0;
 		if (GConfig->GetInt(*ConfigSection, TEXT("r.Vsync"), VSyncValue, GEngineIni))
 		{
-			// VSync was already set by system settings. We are capable of setting it here.
+			// VSync was already set by system settings. We are not capable of setting it here.
 		}
 		else
 		{
@@ -490,7 +558,6 @@ void UGameUserSettings::ApplyNonResolutionSettings()
 	bool bEnableHDR = (IsHDRAllowed() && bUseHDRDisplayOutput);
 
 	EnableHDRDisplayOutputInternal(bEnableHDR, HDRDisplayOutputNits, true);
-
 }
 
 void UGameUserSettings::ApplyResolutionSettings(bool bCheckForCommandLineOverrides)
@@ -508,7 +575,8 @@ void UGameUserSettings::ApplyResolutionSettings(bool bCheckForCommandLineOverrid
 	EWindowMode::Type NewFullscreenMode = GetFullscreenMode();
 
 	// Request a resolution change
-	RequestResolutionChange(ResolutionSizeX, ResolutionSizeY, NewFullscreenMode, bCheckForCommandLineOverrides);
+	const int32 MonitorIndex = GetClosestMonitorIndex();
+	RequestResolutionChange(ResolutionSizeX, ResolutionSizeY, NewFullscreenMode, bCheckForCommandLineOverrides, MonitorIndex);
 
 	if (NewFullscreenMode == EWindowMode::Fullscreen || NewFullscreenMode == EWindowMode::WindowedFullscreen)
 	{
@@ -541,11 +609,11 @@ void UGameUserSettings::LoadSettings(bool bForceReload/*=false*/)
         if (OnUpdateGameUserSettingsFileFromCloud.IsBound())
         {
             FString IniFileLocation = FPaths::GeneratedConfigDir() + UGameplayStatics::GetPlatformName() + "/" +  GGameUserSettingsIni + ".ini";
-            UE_LOG(LogGameUserSettings, Verbose, TEXT("%s"), *IniFileLocation);
+            UE_LOGF(LogGameUserSettings, Verbose, "%ls", *IniFileLocation);
 
             if (!OnUpdateGameUserSettingsFileFromCloud.Execute(FString(*IniFileLocation)))
             {
-                UE_LOG(LogGameUserSettings, Warning, TEXT("Failed to read the ini file from the Cloud interface %s"), *IniFileLocation);
+                UE_LOGF(LogGameUserSettings, Warning, "Failed to read the ini file from the Cloud interface %ls", *IniFileLocation);
             }
         }
         
@@ -585,7 +653,7 @@ void UGameUserSettings::LoadSettings(bool bForceReload/*=false*/)
 	}
 }
 
-void UGameUserSettings::RequestResolutionChange(int32 InResolutionX, int32 InResolutionY, EWindowMode::Type InWindowMode, bool bInDoOverrides /* = true */)
+void UGameUserSettings::RequestResolutionChange(int32 InResolutionX, int32 InResolutionY, EWindowMode::Type InWindowMode, bool bInDoOverrides /* = true */, int32 MonitorIndex /* = -1 */)
 {
 	if (FPlatformProperties::HasFixedResolution())
 	{
@@ -594,9 +662,10 @@ void UGameUserSettings::RequestResolutionChange(int32 InResolutionX, int32 InRes
 
 	if (bInDoOverrides)
 	{
-		UGameEngine::ConditionallyOverrideSettings(InResolutionX, InResolutionY, InWindowMode);
+		UGameEngine::ConditionallyOverrideSettings(InResolutionX, InResolutionY, InWindowMode, MonitorIndex);
 	}
 
+	FSystemResolution::SetMonitorIndex(MonitorIndex);
 	FSystemResolution::RequestResolutionChange(InResolutionX, InResolutionY, InWindowMode);
 }
 
@@ -616,14 +685,14 @@ void UGameUserSettings::SaveSettings()
     if (OnUpdateCloudDataFromGameUserSettings.IsBound())
     {
         FString IniFileLocation = FPaths::GeneratedConfigDir() + UGameplayStatics::GetPlatformName() + "/" +  GGameUserSettingsIni + ".ini";
-        UE_LOG(LogGameUserSettings, Verbose, TEXT("%s"), *IniFileLocation);
+        UE_LOGF(LogGameUserSettings, Verbose, "%ls", *IniFileLocation);
 
         bool bDidSucceed = false;
         bDidSucceed = OnUpdateCloudDataFromGameUserSettings.Execute(FString(*IniFileLocation));
         
         if (!bDidSucceed)
         {
-            UE_LOG(LogGameUserSettings, Warning, TEXT("Failed to load the ini file from the Cloud interface %s"), *IniFileLocation);
+            UE_LOGF(LogGameUserSettings, Warning, "Failed to load the ini file from the Cloud interface %ls", *IniFileLocation);
         }
     }
 }
@@ -656,12 +725,12 @@ void UGameUserSettings::LoadConfigIni(bool bForceReload/*=false*/)
 					IFileManager::Get().GetTimeStampPair(*MediumIntegrityPath, *LowIntegrityPath, MediumIntegrityTimestamp, LowIntegrityTimestamp);
 					if (MediumIntegrityTimestamp > LowIntegrityTimestamp)
 					{
-						UE_LOG(LogGameUserSettings, Log, TEXT("Migrating config file to low integrity. %s to %s"), *MediumIntegrityPath, *LowIntegrityPath);
+						UE_LOGF(LogGameUserSettings, Log, "Migrating config file to low integrity. %ls to %ls", *MediumIntegrityPath, *LowIntegrityPath);
 						IFileManager::Get().Copy(*LowIntegrityPath, *MediumIntegrityPath, true);
 					}
 					else
 					{
-						UE_LOG(LogGameUserSettings, Log, TEXT("Skipping config file migration to low integrity. %s is newer than %s"), *LowIntegrityPath, *MediumIntegrityPath);
+						UE_LOGF(LogGameUserSettings, Log, "Skipping config file migration to low integrity. %ls is newer than %ls", *LowIntegrityPath, *MediumIntegrityPath);
 					}
 				}
 			}
@@ -680,8 +749,8 @@ void UGameUserSettings::PreloadResolutionSettings(bool bAllowCmdLineOverrides /*
 	// When changing this code care must be taken to ensure the window starts at the same resolution as the in game resolution
 	LoadConfigIni();
 
-	FString ScriptEngineCategory = TEXT("/Script/Engine.Engine");
-	FString GameUserSettingsCategory = TEXT("/Script/Engine.GameUserSettings");
+	FString ScriptEngineCategory = "/Script/Engine.Engine";
+	FString GameUserSettingsCategory = "/Script/Engine.GameUserSettings";
 
 	GConfig->GetString(*ScriptEngineCategory, TEXT("GameUserSettingsClassName"), GameUserSettingsCategory, GEngineIni);
 
@@ -690,6 +759,8 @@ void UGameUserSettings::PreloadResolutionSettings(bool bAllowCmdLineOverrides /*
 	EWindowMode::Type WindowMode = GetDefaultWindowMode();
 	bool bUseDesktopResolution = false;
 	bool bUseHDR = FPlatformMisc::UseHDRByDefault();
+	FString DisplayID;
+	int32 DisplayIndex = -1;
 
 	int32 Version = 0;
 	if (GConfig->GetInt(*GameUserSettingsCategory, TEXT("Version"), Version, GGameUserSettingsIni) && Version == UE_GAMEUSERSETTINGS_VERSION)
@@ -703,15 +774,26 @@ void UGameUserSettings::PreloadResolutionSettings(bool bAllowCmdLineOverrides /*
 		GConfig->GetInt(*GameUserSettingsCategory, TEXT("ResolutionSizeX"), ResolutionX, GGameUserSettingsIni);
 		GConfig->GetInt(*GameUserSettingsCategory, TEXT("ResolutionSizeY"), ResolutionY, GGameUserSettingsIni);
 
+		GConfig->GetString(*GameUserSettingsCategory, TEXT("DisplayID"), DisplayID, GGameUserSettingsIni);
+		GConfig->GetInt(*GameUserSettingsCategory, TEXT("DisplayIndex"), DisplayIndex, GGameUserSettingsIni);
+
 #if PLATFORM_DESKTOP
 		if (bUseDesktopResolution && ResolutionX == 0 && ResolutionY == 0 && WindowMode != EWindowMode::Windowed)
 		{
-			// Grab display metrics so we can get the primary display output size.
+			// Grab display metrics so we can get the display output size.
 			FDisplayMetrics DisplayMetrics;
 			FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
-
-			ResolutionX = DisplayMetrics.PrimaryDisplayWidth;
-			ResolutionY = DisplayMetrics.PrimaryDisplayHeight;
+			const int32 MonitorIndex = DisplayMetrics.GetClosestMonitorFromIDAndIndex(DisplayID, DisplayIndex);
+			if (DisplayMetrics.MonitorInfo.IsValidIndex(MonitorIndex))
+			{
+				ResolutionX = DisplayMetrics.MonitorInfo[MonitorIndex].NativeWidth;
+				ResolutionY = DisplayMetrics.MonitorInfo[MonitorIndex].NativeHeight;
+			}
+			else
+			{
+				ResolutionX = DisplayMetrics.PrimaryDisplayWidth;
+				ResolutionY = DisplayMetrics.PrimaryDisplayHeight;
+			}
 		}
 #endif
 
@@ -730,7 +812,8 @@ void UGameUserSettings::PreloadResolutionSettings(bool bAllowCmdLineOverrides /*
 	}
 #endif
 
-	RequestResolutionChange(ResolutionX, ResolutionY, WindowMode, bAllowCmdLineOverrides);
+	const int32 MonitorIndex = GetClosestMonitorFromIDAndIndex(DisplayID, DisplayIndex);
+	RequestResolutionChange(ResolutionX, ResolutionY, WindowMode, bAllowCmdLineOverrides, MonitorIndex);
 
 	IConsoleManager::Get().CallAllConsoleVariableSinks();
 }
@@ -815,7 +898,7 @@ void UGameUserSettings::SetWindowPosition(int32 WinX, int32 WinY, int32 SaveSlot
 	}
 	else
 	{
-		UE_LOG(LogGameUserSettings, Warning, TEXT("UGameUserSettings::SetWindowPosition attempted to save window position in invalid slot %d. Maximum slot index is %d."),
+		UE_LOGF(LogGameUserSettings, Warning, "UGameUserSettings::SetWindowPosition attempted to save window position in invalid slot %d. Maximum slot index is %d.",
 			SaveSlotIndex, CVar_GameUserSettings_WindowPositionsMaxSize.GetValueOnAnyThread() - 1);
 	}
 }
@@ -1021,6 +1104,16 @@ int32 UGameUserSettings::GetShadingQuality() const
 	return ScalabilityQuality.ShadingQuality;
 }
 
+void UGameUserSettings::SetLandscapeQuality(int32 Value)
+{
+	ScalabilityQuality.SetLandscapeQuality(Value);
+}
+
+int32 UGameUserSettings::GetLandscapeQuality() const
+{
+	return ScalabilityQuality.LandscapeQuality;
+}
+
 UGameUserSettings* UGameUserSettings::GetGameUserSettings()
 {
 	return GEngine->GetGameUserSettings();
@@ -1051,7 +1144,11 @@ void UGameUserSettings::ApplyHardwareBenchmarkResults()
 
 bool UGameUserSettings::SupportsHDRDisplayOutput() const
 {
+#if PLATFORM_USES_DYNAMIC_HDR_SETTING
+	return true;
+#else
 	return GRHISupportsHDROutput;
+#endif
 }
 
 void UGameUserSettings::EnableHDRDisplayOutput(bool bEnable, int32 DisplayNits /*= 1000*/)
@@ -1065,14 +1162,11 @@ void UGameUserSettings::EnableHDRDisplayOutputInternal(bool bEnable, int32 Displ
 
 	if (CVarHDROutputEnabled)
 	{
-		if (bEnable && !(GRHISupportsHDROutput && IsHDRAllowed()))
+		if (bEnable && (!SupportsHDRDisplayOutput() || !IsHDRAllowed()))
 		{
-			UE_LOG(LogGameUserSettings, Display, TEXT("Tried to enable HDR display output but unsupported or disallowed, forcing off."));
+			UE_LOGF(LogGameUserSettings, Display, "Tried to enable HDR display output but unsupported or disallowed, forcing off.");
 			bEnable = false;
 		}
-
-		// Only support 1000 and 2000 nit curves so push to closest
-		int32 DisplayNitLevel = DisplayNits;
 
 		// Apply device-specific output encoding
 		if (bEnable)
@@ -1091,7 +1185,7 @@ void UGameUserSettings::EnableHDRDisplayOutputInternal(bool bEnable, int32 Displ
 		// Do not override the user setting on console (we rely on the OS setting)
 		bUseHDRDisplayOutput = bEnable;
 #endif
-		HDRDisplayOutputNits = DisplayNitLevel;
+		HDRDisplayOutputNits = DisplayNits;
 	}
 }
 
@@ -1100,7 +1194,76 @@ int32 UGameUserSettings::GetCurrentHDRDisplayNits() const
 	return bUseHDRDisplayOutput ? HDRDisplayOutputNits : 0;
 }
 
+void UGameUserSettings::SetMaximumHDRDisplayNits(int32 DisplayNits)
+{
+	HDRDisplayOutputNits = DisplayNits;
+}
+
+int32 UGameUserSettings::GetMaximumHDRDisplayNits() const
+{
+	return HDRDisplayOutputNits;
+}
+
+void UGameUserSettings::SetHDRCalibrationUsed(bool bUseCalibration)
+{
+	bUseHDRDisplayCalibration = bUseCalibration;
+}
+
+bool UGameUserSettings::IsHDRCalibrationUsed() const
+{
+	return bUseHDRDisplayCalibration;
+}
+
+void UGameUserSettings::SetHDRPaperWhiteNits(float Nits)
+{
+	HDRPaperWhiteNits = Nits;
+}
+
+float UGameUserSettings::GetHDRPaperWhiteNits() const
+{
+	return HDRPaperWhiteNits;
+}
+
+void UGameUserSettings::SetHDRUILuminanceNits(float Nits)
+{
+	HDRUILuminanceNits = Nits;
+}
+
+float UGameUserSettings::GetHDRUILuminanceNits() const
+{
+	return HDRUILuminanceNits;
+}
+
+void UGameUserSettings::SetHDRUILuminanceSeparate(bool bIndependent)
+{
+	bIsHDRUILuminanceSeparate = bIndependent;
+}
+
+bool UGameUserSettings::IsHDRUILuminanceSeparate() const
+{
+	return bIsHDRUILuminanceSeparate;
+}
+
+void UGameUserSettings::SetHDREnabled(bool bEnableHDR)
+{
+	EnableHDRDisplayOutputInternal(bEnableHDR, HDRDisplayOutputNits, true);
+}
+
 bool UGameUserSettings::IsHDREnabled() const
 {
 	return bUseHDRDisplayOutput;
+}
+
+bool UGameUserSettings::IsGlobalIlluminationAllowed(UObject* WorldContextObject) const
+{
+	UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull);
+
+	const EShaderPlatform ShaderPlatform = World && World->Scene ? World->Scene->GetShaderPlatform() : GMaxRHIShaderPlatform;
+
+	static const auto CVarLumenAllowed = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Lumen.DiffuseIndirect.Allow"));
+
+	const bool bLumenAllowed = CVarLumenAllowed->GetValueOnGameThread()
+		&& DoesPlatformSupportLumenGI(ShaderPlatform);
+
+	return bLumenAllowed;
 }

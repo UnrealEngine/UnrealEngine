@@ -39,6 +39,8 @@ namespace InstallBundleUtil
 
 	INSTALLBUNDLEMANAGER_API const FString& GetInstallBundleSectionPrefix();
 
+	INSTALLBUNDLEMANAGER_API const FString& GetInstallBundleSubsetSectionPrefix();
+
 	INSTALLBUNDLEMANAGER_API bool GetConfiguredBundleSources(TArray<FString>& OutSources, TMap<FString, FString>& OutFallbackSources);
 
 	// returns true if the given BundleName exists in the InstallBundle.ini config
@@ -63,11 +65,21 @@ namespace InstallBundleUtil
 		const FConfigFile& InstallBundleConfig,
 		TFunctionRef<bool(const FConfigFile& InstallBundleConfig, const FString& Section)> SectionPredicate = AllInstallBundlePredicate);
 
+	// Returns an ordered regex list used to map files to bundle subsets
+	INSTALLBUNDLEMANAGER_API TArray<TPair<FString, TArray<FRegexPattern>>> LoadBundleSubsetRegexFromConfig(
+		const FConfigFile& InstallBundleConfig);
+
 	// Finds a matching install bundle for a given path
 	INSTALLBUNDLEMANAGER_API bool MatchBundleRegex(
 		const TArray<TPair<FString, TArray<FRegexPattern>>>& BundleRegexList,
 		const FString& Path,
 		FString& OutBundleName);
+
+	// Return true for a matching install bundle subset for a given path
+	INSTALLBUNDLEMANAGER_API bool MatchBundleSubsetRegex(
+		const FString& BundleSubset,
+		const TArray<TPair<FString, TArray<FRegexPattern>>>& BundleSubsetRegexList,
+		const FString& Path);
 
 	constexpr float MinimumBundleWeight = 0.05f;
 
@@ -498,7 +510,7 @@ namespace InstallBundleUtil
 			{
 			}
 
-			virtual ~FBundlePersistentStats() {}
+			virtual ~FBundlePersistentStats() = default;
 
 			//Implementation for FInstallBundleStatsContainerBase
 		public:
@@ -534,7 +546,7 @@ namespace InstallBundleUtil
 			{
 			}
 
-			virtual ~FSessionPersistentStats() {}
+			virtual ~FSessionPersistentStats() = default;
 
 			INSTALLBUNDLEMANAGER_API void AddRequiredBundles(const TArray<FString>& RequiredBundlesToAdd);
 			INSTALLBUNDLEMANAGER_API void AddRequiredBundles(const TArray<FName>& RequiredBundlesToAdd);
@@ -686,7 +698,7 @@ namespace InstallBundleUtil
 
 	struct IBundleSourceContentRequestSharedContext
 	{
-		virtual ~IBundleSourceContentRequestSharedContext() {}
+		virtual ~IBundleSourceContentRequestSharedContext() = default;
 	};
 
 	struct FContentRequestSharedContext
@@ -698,6 +710,9 @@ namespace InstallBundleUtil
 		FContentRequestSharedContext& operator=(FContentRequestSharedContext&& Other) = default;
 
 		TMap<FInstallBundleSourceType, TUniquePtr<IBundleSourceContentRequestSharedContext>> BundleSourceSharedContext;
+
+		// (Optional) - can be used to pass a list of requested bundles to IInstallBundleSource implementations
+		TArray<FName> RequestedBundles;	
 	};
 	using FContentRequestSharedContextPtr = TSharedPtr<FContentRequestSharedContext>;
 } // InstallBundleUtil

@@ -30,12 +30,21 @@ namespace UE::Editor::DataStorage
 
 			/** Delegate fired on selection change */
 			SLATE_EVENT( FOnSelectionChanged, OnSelectionChanged )
+			
+			/** Delegate fired on expansion change */
+			SLATE_EVENT( FOnExpansionChanged, OnExpansionChanged )
+
+			/** Delegate fired on a request to change expansion on an item and it's children */
+			SLATE_EVENT( FOnSetExpansionRecursive, OnSetExpansionRecursive )
 
 			/** Delegate that determines the selection mode */
 			SLATE_ATTRIBUTE( ESelectionMode::Type, SelectionMode )
 
 			/** The header row widget to use */
 			SLATE_ARGUMENT( TSharedPtr<SHeaderRow>, HeaderRow )
+
+			/** Allows collapsed or temporarily hidden items to still be selected */
+			SLATE_ARGUMENT(bool, AllowInvisibleItemSelection);
 			
 		SLATE_END_ARGS()
 		

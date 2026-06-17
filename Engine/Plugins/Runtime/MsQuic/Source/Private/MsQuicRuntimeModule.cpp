@@ -19,16 +19,16 @@ bool FMsQuicRuntimeModule::InitRuntime()
 {
 	if (MsQuicLibraryHandle)
 	{
-		UE_LOG(LogMsQuicRuntime, Display,
-			TEXT("[MsQuicRuntimeModule] MsQuic DLL already loaded."));
+		UE_LOGF(LogMsQuicRuntime, Display,
+			"[MsQuicRuntimeModule] MsQuic DLL already loaded.");
 
 		return true;
 	}
 
 	if (!LoadMsQuicDll())
 	{
-		UE_LOG(LogMsQuicRuntime, Error,
-			TEXT("[MsQuicRuntimeModule] Could not load MsQuic DLL."));
+		UE_LOGF(LogMsQuicRuntime, Error,
+			"[MsQuicRuntimeModule] Could not load MsQuic DLL.");
 
 		return false;
 	}

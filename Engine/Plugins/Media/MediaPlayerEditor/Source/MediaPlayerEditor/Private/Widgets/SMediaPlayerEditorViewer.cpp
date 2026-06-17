@@ -37,9 +37,25 @@
 #include "SMediaPlayerEditorCache.h"
 #include "SMediaPlayerEditorViewport.h"
 
+#include "EditorWidgetsModule.h"
+#include "Models/MediaPlayerEditorCommands.h"
+#include "Modules/ModuleManager.h"
+#include "Widgets/SMediaControls.h"
+
 
 #define LOCTEXT_NAMESPACE "SMediaPlayerEditorViewer"
 
+namespace UE::MediaPlayerEditor
+{
+	FTimespan GetVideoFrameDuration(const UMediaPlayer* InMediaPlayer)
+	{
+		// Get selected track's frame rate.
+		constexpr int32 SelectedTrackIndex = INDEX_NONE;
+		constexpr int32 SelectedFormatIndex = INDEX_NONE;
+		const float Framerate = InMediaPlayer ? InMediaPlayer->GetVideoTrackFrameRate(SelectedTrackIndex, SelectedFormatIndex) : 0.0f;
+		return Framerate > 0.0f ? FTimespan::FromSeconds(1.0f / Framerate) : FTimespan::Zero();
+	}
+}
 
 /* SMediaPlayerEditorPlayer structors
  *****************************************************************************/
@@ -69,6 +85,7 @@ void SMediaPlayerEditorViewer::Construct(const FArguments& InArgs, UMediaPlayer&
 {
 	MediaPlayer = &InMediaPlayer;
 	Style = InStyle;
+	CommandListWeak = InArgs._Commands;
 
 	// initialize media player asset
 	MediaPlayer->OnMediaEvent().AddSP(this, &SMediaPlayerEditorViewer::HandleMediaPlayerMediaEvent);
@@ -225,13 +242,29 @@ void SMediaPlayerEditorViewer::Construct(const FArguments& InArgs, UMediaPlayer&
 				FSlateIcon()
 			);
 
+			SettingsMenuBuilder.AddSubMenu(
+				LOCTEXT("BackgroundMenuLabel", "Background"),
+				LOCTEXT("BackgroundMenuTooltip", "Change the background behind the media"),
+				FNewMenuDelegate::CreateRaw(this, &SMediaPlayerEditorViewer::HandleBackgroundMenuNewMenu),
+				false,
+				FSlateIcon()
+			);
+
+			SettingsMenuBuilder.AddSubMenu(
+				LOCTEXT("TimerUnitMenuLabel", "Timer Units"),
+				LOCTEXT("TimerUnitMenuTooltip", "Change the timer units"),
+				FNewMenuDelegate::CreateRaw(this, &SMediaPlayerEditorViewer::HandleTimerUnitMenuNewMenu),
+				false,
+				FSlateIcon()
+			);
+
 			SettingsMenuBuilder.AddMenuEntry(
 				LOCTEXT("ShowTextOverlaysMenuLabel", "Show Text Overlays"),
 				LOCTEXT("ShowTextOverlaysMenuTooltip", "Show caption and subtitle text overlays"),
 				FSlateIcon(),
 				FUIAction(
 					FExecuteAction::CreateLambda([]{
-						auto Settings = GetMutableDefault<UMediaPlayerEditorSettings>();
+						UMediaPlayerEditorSettings* Settings = GetMutableDefault<UMediaPlayerEditorSettings>();
 						Settings->ShowTextOverlays = !Settings->ShowTextOverlays;
 						Settings->SaveConfig();
 					}),
@@ -342,7 +375,7 @@ void SMediaPlayerEditorViewer::Construct(const FArguments& InArgs, UMediaPlayer&
 							.Padding(0.0f)
 							[
 								// movie area
-								SAssignNew(PlayerViewport, SMediaPlayerEditorViewport, InMediaPlayer, InMediaTexture, InStyle, bInIsSoundEnabled)
+								SAssignNew(PlayerViewport, SMediaPlayerEditorViewport, InMediaPlayer, InMediaTexture, InStyle, bInIsSoundEnabled, InArgs._Commands)
 							]
 					]
 
@@ -400,48 +433,60 @@ void SMediaPlayerEditorViewer::Construct(const FArguments& InArgs, UMediaPlayer&
 									[
 										SNew(SHorizontalBox)
 
-										// timer
 										+ SHorizontalBox::Slot()
 											.AutoWidth()
-											.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 											.VAlign(VAlign_Center)
+											.HAlign(HAlign_Left)
 											[
-												SNew(STextBlock)
-													.Text(this, &SMediaPlayerEditorViewer::HandleTimerTextBlockText)
-													.ToolTipText(this, &SMediaPlayerEditorViewer::HandleTimerTextBlockToolTipText)
+												SNew(SHorizontalBox)
+
+												// timer
+												+ SHorizontalBox::Slot()
+													.MinWidth(85.f)
+													.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+													.VAlign(VAlign_Center)
+													.HAlign(HAlign_Right)
+													[
+														SNew(STextBlock)
+															.Text(this, &SMediaPlayerEditorViewer::HandleTimerTextBlockText)
+															.ToolTipText(this, &SMediaPlayerEditorViewer::HandleTimerTextBlockToolTipText)
+													]
+
+												// fps
+												+ SHorizontalBox::Slot()
+													.MinWidth(45.f)
+													.Padding(8.0f, 0.0f, 4.0f, 0.0f)
+													.VAlign(VAlign_Center)
+													.HAlign(HAlign_Left)
+													[
+														SNew(STextBlock)
+															.Text(this, &SMediaPlayerEditorViewer::HandleFpsTextBlockText)
+													]
+
+												// buffering indicator
+												+ SHorizontalBox::Slot()
+													.AutoWidth()
+													.Padding(4.0f, 0.0f)
+													.VAlign(VAlign_Center)
+													[
+														SNew(SThrobber)
+															.ToolTipText(LOCTEXT("BufferingTooltip", "Buffering..."))
+															.Visibility_Lambda([this]() -> EVisibility
+															{
+																return MediaPlayer->IsBuffering() ? EVisibility::Visible : EVisibility::Hidden;
+															})
+													]
 											]
 
-										// fps
-										+ SHorizontalBox::Slot()
-											.AutoWidth()
-											.Padding(8.0f, 0.0f, 4.0f, 0.0f)
-											.VAlign(VAlign_Center)
-											[
-												SNew(STextBlock)
-													.Text(this, &SMediaPlayerEditorViewer::HandleFpsTextBlockText)
-											]
-
-										// buffering indicator
-										+ SHorizontalBox::Slot()
-											.AutoWidth()
-											.Padding(4.0f, 0.0f)
-											.VAlign(VAlign_Center)
-											[
-												SNew(SThrobber)
-													.ToolTipText(LOCTEXT("BufferingTooltip", "Buffering..."))
-													.Visibility_Lambda([this]() -> EVisibility
-													{
-														return MediaPlayer->IsBuffering() ? EVisibility::Visible : EVisibility::Hidden;
-													})
-											]
 
 										// transport controls
 										+ SHorizontalBox::Slot()
 											.FillWidth(1.0f)
 											.Padding(8.0f, 0.0f)
 											.VAlign(VAlign_Center)
+											.HAlign(HAlign_Center)
 											[
-												SNew(SSpacer)//SNew(STransportControl)
+												CreatePlayerControls()
 											]
 
 										// settings
@@ -504,11 +549,65 @@ void SMediaPlayerEditorViewer::Construct(const FArguments& InArgs, UMediaPlayer&
 	];
 }
 
+UMediaPlayer* SMediaPlayerEditorViewer::GetMediaPlayer() const
+{
+	return MediaPlayer;
+}
+
 void SMediaPlayerEditorViewer::EnableMouseControl(bool bIsEnabled)
 {
 	if (PlayerViewport.IsValid())
 	{
 		PlayerViewport->EnableMouseControl(bIsEnabled);
+	}
+}
+
+MediaPlayerEditor::MediaImage::ETextureChannelMask SMediaPlayerEditorViewer::GetChannelMask() const
+{
+	if (PlayerViewport.IsValid())
+	{
+		return PlayerViewport->GetChannelMask();
+	}
+
+	return MediaPlayerEditor::MediaImage::ETextureChannelMask::RGBA;
+}
+
+bool SMediaPlayerEditorViewer::IsChannelMasked(MediaPlayerEditor::MediaImage::ETextureChannelMask InChannel) const
+{
+	if (PlayerViewport.IsValid())
+	{
+		return EnumHasAllFlags(PlayerViewport->GetChannelMask(), InChannel);
+	}
+
+	return true;
+}
+
+void SMediaPlayerEditorViewer::SetChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InMask)
+{
+	if (PlayerViewport.IsValid())
+	{
+		PlayerViewport->SetChannelMask(InMask);
+	}
+}
+
+void SMediaPlayerEditorViewer::ToggleChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InChannelToToggle)
+{
+	if (!PlayerViewport.IsValid())
+	{
+		return;
+	}
+
+	using namespace MediaPlayerEditor::MediaImage;
+
+	const ETextureChannelMask CurrentMask = PlayerViewport->GetChannelMask();
+
+	if (EnumHasAllFlags(CurrentMask, InChannelToToggle))
+	{
+		PlayerViewport->SetChannelMask(CurrentMask & ~InChannelToToggle);
+	}
+	else
+	{
+		PlayerViewport->SetChannelMask(CurrentMask | InChannelToToggle);
 	}
 }
 
@@ -574,7 +673,7 @@ FReply SMediaPlayerEditorViewer::OnDrop(const FGeometry& MyGeometry, const FDrag
 
 void SMediaPlayerEditorViewer::MakeCaptureDeviceMenu(TArray<FMediaCaptureDeviceInfo>& DeviceInfos, FMenuBuilder& MenuBuilder)
 {
-	for (const auto& DeviceInfo : DeviceInfos)
+	for (const FMediaCaptureDeviceInfo& DeviceInfo : DeviceInfos)
 	{
 		MenuBuilder.AddMenuEntry(
 			DeviceInfo.DisplayName,
@@ -620,7 +719,7 @@ void SMediaPlayerEditorViewer::SetDesiredPlayerName(FName PlayerName)
 		}
 	}
 
-	auto Settings = GetMutableDefault<UMediaPlayerEditorSettings>();
+	UMediaPlayerEditorSettings* Settings = GetMutableDefault<UMediaPlayerEditorSettings>();
 	{
 		Settings->DesiredPlayerName = PlayerName;
 		Settings->SaveConfig();
@@ -658,7 +757,7 @@ void SMediaPlayerEditorViewer::HandleDecoderMenuNewMenu(FMenuBuilder& MenuBuilde
 	MenuBuilder.AddMenuSeparator();
 
 	// get registered player plug-ins
-	auto MediaModule = FModuleManager::LoadModulePtr<IMediaModule>("Media");
+	const IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>("Media");
 
 	if (MediaModule == nullptr)
 	{
@@ -844,7 +943,7 @@ void SMediaPlayerEditorViewer::HandleScaleMenuNewMenu(FMenuBuilder& MenuBuilder)
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda([]{
-				auto Settings = GetMutableDefault<UMediaPlayerEditorSettings>();
+				UMediaPlayerEditorSettings* Settings = GetMutableDefault<UMediaPlayerEditorSettings>();
 				Settings->ViewportScale = EMediaPlayerEditorScale::Fit;
 				Settings->SaveConfig();
 			}),
@@ -861,7 +960,7 @@ void SMediaPlayerEditorViewer::HandleScaleMenuNewMenu(FMenuBuilder& MenuBuilder)
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda([]{
-				auto Settings = GetMutableDefault<UMediaPlayerEditorSettings>();
+				UMediaPlayerEditorSettings* Settings = GetMutableDefault<UMediaPlayerEditorSettings>();
 				Settings->ViewportScale = EMediaPlayerEditorScale::Fill;
 				Settings->SaveConfig();
 			}),
@@ -878,7 +977,7 @@ void SMediaPlayerEditorViewer::HandleScaleMenuNewMenu(FMenuBuilder& MenuBuilder)
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda([]{
-				auto Settings = GetMutableDefault<UMediaPlayerEditorSettings>();
+				UMediaPlayerEditorSettings* Settings = GetMutableDefault<UMediaPlayerEditorSettings>();
 				Settings->ViewportScale = EMediaPlayerEditorScale::Original;
 				Settings->SaveConfig();
 			}),
@@ -890,6 +989,42 @@ void SMediaPlayerEditorViewer::HandleScaleMenuNewMenu(FMenuBuilder& MenuBuilder)
 	);
 }
 
+void SMediaPlayerEditorViewer::HandleTimerUnitMenuNewMenu(FMenuBuilder& MenuBuilder)
+{
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("TimerUnitTimecodesMenuLabel", "Timecode (HH:MM:SS)"),
+		LOCTEXT("TimerUnitTimecodesMenuTooltip", "Display the timer as HH:MM:SS formatted timecode."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([]{
+				UMediaPlayerEditorSettings* Settings = GetMutableDefault<UMediaPlayerEditorSettings>();
+				Settings->TimerUnit = EMediaPlayerEditorTimerUnit::Timecode;
+				Settings->SaveConfig();
+			}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([]{ return (GetDefault<UMediaPlayerEditorSettings>()->TimerUnit == EMediaPlayerEditorTimerUnit::Timecode); })
+		),
+		NAME_None,
+		EUserInterfaceActionType::RadioButton
+	);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("TimerUnitFramesMenuLabel", "Frame Number"),
+		LOCTEXT("TimerUnitFramesMenuTooltip", "Display the timer as frame number. Note: will revert to \"timecode\" for variable frame rate videos."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([]{
+				UMediaPlayerEditorSettings* Settings = GetMutableDefault<UMediaPlayerEditorSettings>();
+				Settings->TimerUnit = EMediaPlayerEditorTimerUnit::FrameNumber;
+				Settings->SaveConfig();
+			}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([]{ return (GetDefault<UMediaPlayerEditorSettings>()->TimerUnit == EMediaPlayerEditorTimerUnit::FrameNumber); })
+		),
+		NAME_None,
+		EUserInterfaceActionType::RadioButton
+	);
+}
 
 FText SMediaPlayerEditorViewer::HandleTimerTextBlockText() const
 {
@@ -898,15 +1033,41 @@ FText SMediaPlayerEditorViewer::HandleTimerTextBlockText() const
 		return FText::GetEmpty();
 	}
 
-	FTimespan Time = MediaPlayer->GetDisplayTime();
+	const FTimespan Time = MediaPlayer->GetDisplayTime();
 
 	// empty string if time n/a
 	if (Time < FTimespan::Zero())
 	{
 		return FText::GetEmpty();
 	}
+	
+	const FTimespan Duration = MediaPlayer->GetDuration();
 
-	FTimespan Duration = MediaPlayer->GetDuration();
+	const FText TimerTextBlockFormat = LOCTEXT("TimerTextBlockFormat", "{0} / {1}");
+
+	if (GetDefault<UMediaPlayerEditorSettings>()->TimerUnit == EMediaPlayerEditorTimerUnit::FrameNumber)
+	{
+		const FTimespan FrameDuration = UE::MediaPlayerEditor::GetVideoFrameDuration(MediaPlayer);
+
+		// Note: if the frame rate is not available, we fall back to displaying the time code. 
+		if (FrameDuration != FTimespan::Zero())
+		{
+			const int32 FrameNumber = static_cast<int32>(FMath::RoundHalfToEven(Time.GetTotalSeconds() / FrameDuration.GetTotalSeconds()));
+			
+			// time only if duration n/a
+			if (Duration <= FTimespan::Zero())
+			{
+				return FText::AsNumber(FrameNumber);
+			}
+
+			// format time & duration
+			const FText DurationText = (Duration == FTimespan::MaxValue())
+				? FText::FromString(TEXT("\u221E")) // infinity symbol
+				: FText::AsNumber(static_cast<int32>(FMath::RoundHalfToEven(Duration.GetTotalSeconds() / FrameDuration.GetTotalSeconds())));
+
+			return FText::Format(TimerTextBlockFormat, FText::AsNumber(FrameNumber), DurationText);
+		}
+	}
 
 	// time only if duration n/a
 	if (Duration <= FTimespan::Zero())
@@ -919,7 +1080,7 @@ FText SMediaPlayerEditorViewer::HandleTimerTextBlockText() const
 		? FText::FromString(TEXT("\u221E")) // infinity symbol
 		: FText::AsTimespan(Duration);
 
-	return FText::Format(LOCTEXT("TimerTextBlockFormat", "{0} / {1}"), FText::AsTimespan(Time), DurationText);
+	return FText::Format(TimerTextBlockFormat, FText::AsTimespan(Time), DurationText);
 }
 
 
@@ -945,6 +1106,55 @@ FText SMediaPlayerEditorViewer::HandleTimerTextBlockToolTipText() const
 	}
 
 	return FText::Format(LOCTEXT("TimeRemainingTooltipFormat", "{0} remaining"), FText::AsTimespan(Remaining));
+}
+
+void SMediaPlayerEditorViewer::HandleBackgroundMenuNewMenu(FMenuBuilder& MenuBuilder)
+{
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BackgroundBlack", "Black"),
+		LOCTEXT("BackgroundBlackTooltip", "Use a black media background"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda(
+				[] 
+				{
+					UMediaPlayerEditorSettings* Settings = GetMutableDefault<UMediaPlayerEditorSettings>();
+					Settings->MediaBackground = EMediaPlayerEditorBackground::Black;
+					Settings->SaveConfig();
+				}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda(
+				[] 
+				{ 
+					return GetDefault<UMediaPlayerEditorSettings>()->MediaBackground == EMediaPlayerEditorBackground::Black;
+				})
+		),
+		NAME_None,
+		EUserInterfaceActionType::RadioButton
+	);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BackgroundCheckered", "Checkered"),
+		LOCTEXT("BackgroundCheckeredTooltip", "Use a checkered media background"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda(
+				[] 
+				{
+					UMediaPlayerEditorSettings* Settings = GetMutableDefault<UMediaPlayerEditorSettings>();
+					Settings->MediaBackground = EMediaPlayerEditorBackground::Checkered;
+					Settings->SaveConfig();
+				}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda(
+				[] 
+				{ 
+					return GetDefault<UMediaPlayerEditorSettings>()->MediaBackground == EMediaPlayerEditorBackground::Checkered;
+				})
+		),
+		NAME_None,
+		EUserInterfaceActionType::RadioButton
+	);
 }
 
 
@@ -1031,6 +1241,9 @@ void SMediaPlayerEditorViewer::HandleVideoCaptureDevicesMenuNewMenu(FMenuBuilder
 	MakeCaptureDeviceMenu(DeviceInfos, MenuBuilder);
 }
 
-
+TSharedRef<SWidget> SMediaPlayerEditorViewer::CreatePlayerControls()
+{
+	return SNew(SMediaControls, CommandListWeak.Pin(), MediaPlayer);
+}
 
 #undef LOCTEXT_NAMESPACE

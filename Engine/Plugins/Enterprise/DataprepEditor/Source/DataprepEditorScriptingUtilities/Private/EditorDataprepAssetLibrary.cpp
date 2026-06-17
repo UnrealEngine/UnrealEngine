@@ -13,17 +13,17 @@ namespace EditorDataprepAssetLibraryUtils
 {
 	void LogInvalidDataprepAssetInterface()
 	{
-		UE_LOG(LogDataprepEditorScripting, Error, TEXT("The dataprep asset interface was null."))
+		UE_LOGF(LogDataprepEditorScripting, Error, "The dataprep asset interface was null.")
 	}
 
 	void LogInvalidDataprepAsset()
 	{
-		UE_LOG(LogDataprepEditorScripting, Error, TEXT("The dataprep asset was null."))
+		UE_LOGF(LogDataprepEditorScripting, Error, "The dataprep asset was null.")
 	}
 
 	void LogInvalidDataprepAction()
 	{
-		UE_LOG(LogDataprepEditorScripting, Error, TEXT("The dataprep action was null."));
+		UE_LOGF(LogDataprepEditorScripting, Error, "The dataprep action was null.");
 	}
 
 	const UDataprepAssetProducers* GetProducers(const UDataprepAssetInterface* DataprepAssetInterface)
@@ -54,7 +54,7 @@ namespace EditorDataprepAssetLibraryUtils
 		UClass* Class = ProducerClass.Get();
 		if ( !Class || bool(Class->ClassFlags & CLASS_Abstract) )
 		{
-			UE_LOG(LogDataprepEditorScripting, Error, TEXT("Cannot add a producer because the class is not abstract or null"));
+			UE_LOGF(LogDataprepEditorScripting, Error, "Cannot add a producer because the class is not abstract or null");
 			return nullptr;
 		}
 
@@ -81,7 +81,7 @@ bool UEditorDataprepAssetLibrary::ExecuteDataprep(UDataprepAssetInterface* Datap
 	{
 		if ( nullptr == DataprepAssetInterface->GetConsumer() )
 		{
-			UE_LOG( LogDataprepEditorScripting, Error, TEXT("Cannot execute recipe: no Dataprep consumer found.") )
+			UE_LOGF( LogDataprepEditorScripting, Error, "Cannot execute recipe: no Dataprep consumer found." )
 			return false;
 		}
 		
@@ -228,7 +228,7 @@ UDataprepActionAsset* UEditorDataprepAssetLibrary::AddActionByDuplication(UDatap
 	}
 	else if ( !ActionToDuplicate )
 	{
-		UE_LOG(LogDataprepEditorScripting, Error, TEXT("The action to duplicate is null."))
+		UE_LOGF(LogDataprepEditorScripting, Error, "The action to duplicate is null.")
 	}
 	else
 	{

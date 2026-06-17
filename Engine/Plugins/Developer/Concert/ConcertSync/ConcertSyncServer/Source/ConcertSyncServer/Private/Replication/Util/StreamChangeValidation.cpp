@@ -56,7 +56,7 @@ namespace UE::ConcertSyncServer::Replication
 				else
 				{
 					// ObjectsToPut can only write to pre-existing streams
-					UE_LOG(LogConcert, Log, TEXT("Semantic error: unknown stream %s"), *StreamToModify.ToString(EGuidFormats::Short));
+					UE_LOGF(LogConcert, Log, "Semantic error: unknown stream %ls", *StreamToModify.ToString(EGuidFormats::Short));
 					OutResponse.ObjectsToPutSemanticErrors.Add(ChangedObject, EConcertPutObjectErrorCode::UnresolvedStream);
 				}
 			}
@@ -81,7 +81,7 @@ namespace UE::ConcertSyncServer::Replication
 					|| bIsDuplicateEntry
 					|| NewStream.BaseDescription.ReplicationMap.IsEmpty())
 				{
-					UE_LOG(LogConcert, Log, TEXT("Failed to create stream %s"), *NewStreamId.ToString(EGuidFormats::Short));
+					UE_LOGF(LogConcert, Log, "Failed to create stream %ls", *NewStreamId.ToString(EGuidFormats::Short));
 					OutResponse.FailedStreamCreation.Add(NewStreamId);
 				}
 			}
@@ -114,7 +114,7 @@ namespace UE::ConcertSyncServer::Replication
 						const FConcertReplicatedObjectId ConflictingObject = { { StreamId, ReplicatedObjectInfo.Object }, ClientId };
 						OutResponse.AuthorityConflicts.Add(ReplicatedObjectInfo, ConflictingObject);
 						
-						UE_LOG(LogConcert, Log, TEXT("Authority conflict with client %s for stream %s for property %s"), *ClientId.ToString(EGuidFormats::Short), *StreamId.ToString(EGuidFormats::Short), *Property.ToString());
+						UE_LOGF(LogConcert, Log, "Authority conflict with client %ls for stream %ls for property %ls", *ClientId.ToString(EGuidFormats::Short), *StreamId.ToString(EGuidFormats::Short), *Property.ToString());
 						return EBreakBehavior::Continue;
 					});
 			}

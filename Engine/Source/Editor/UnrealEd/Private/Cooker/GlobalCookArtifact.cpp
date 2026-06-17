@@ -2,20 +2,29 @@
 
 #include "Cooker/GlobalCookArtifact.h"
 
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Engine/DataAsset.h"
 #include "Containers/Set.h"
+#include "Cooker/CookArtifactReader.h"
+#include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookTypes.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "HAL/PlatformFileManager.h"
 #include "Hash/xxhash.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Logging/LogMacros.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/ConfigAccessTracking.h"
 #include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/ICookInfo.h"
 #include "UObject/NameTypes.h"
 
 namespace UE::Cook
@@ -52,12 +61,14 @@ FConfigFile FGlobalCookArtifact::CalculateCurrentSettings(ICookInfo& CookInfo, c
 
 	CookSettingStrings.Add(FName(TEXT("Version")), TEXT("21F52B9EDD4D456AB1AF381CA172BD28"));
 	CookSettingStrings.Add(FName(TEXT("LegacyBuildDependencies")), ::LexToString(COTFS.bLegacyBuildDependencies));
+	CookSettingStrings.Add(FName(TEXT("DependencyTrackingEnabled")), ::LexToString(COTFS.bDependencyTrackingEnabled));
 
 	if (!COTFS.bLegacyBuildDependencies)
 	{
 		// Store the CookIncrementalVersion in the global settings, so that it will cause deletion of all artifacts
 		// when it changes, in addition to invalidating all cooked packages.
 		CookSettingStrings.Add(FName(TEXT("CookIncrementalVersion")), CookIncrementalVersion.ToString());
+		CookSettingStrings.Add(FName(TEXT("ProjectCookIncrementalVersion")), ProjectCookIncrementalVersion.ToString());
 	}
 	else
 	{
@@ -133,7 +144,7 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 	const FConfigSection* PreviousSettings = Context.GetPrevious().FindSection(TEXT_CookSettings);
 	if (PreviousSettings == nullptr)
 	{
-		UE_LOG(LogCook, Display, TEXT("Cook invalidated for platform %s because CookSettings file %s is invalid. Clearing previously cooked packages."),
+		UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because CookSettings file %ls is invalid. Clearing previously cooked packages.",
 			*TargetPlatform->PlatformName(), *Context.GetPreviousFileName());
 		Context.RequestFullRecook(true);
 		return;
@@ -155,7 +166,7 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 		const FConfigValue* PreviousSetting = PreviousSettings->Find(CurrentSetting.Key);
 		if (!PreviousSetting || PreviousSetting->GetValue() != CurrentSetting.Value.GetValue())
 		{
-			UE_LOG(LogCook, Display, TEXT("Cook invalidated for platform %s because %s has changed. Old: %s, New: %s. Clearing previously cooked packages."),
+			UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because %ls has changed. Old: %ls, New: %ls. Clearing previously cooked packages.",
 				*TargetPlatform->PlatformName(), *CurrentSetting.Key.ToString(),
 				PreviousSetting ? *PreviousSetting->GetValue() : TEXT(""),
 				*CurrentSetting.Value.GetValue());
@@ -169,8 +180,7 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 		bool bCookInProgress;
 		if (Context.GetPrevious().GetBool(TEXT_CookSettings, TEXT_CookInProgress, bCookInProgress) && bCookInProgress)
 		{
-			UE_LOG(LogCook, Display, TEXT("Cook invalidated for platform %s because the previous cook crashed (or otherwise did not report completion).")
-				TEXT(" CookSettings file %s still has [%s]:%s=true. Clearing previously cooked packages."),
+			UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because the previous cook crashed (or otherwise did not report completion)." " CookSettings file %ls still has [%ls]:%ls=true. Clearing previously cooked packages.",
 				*TargetPlatform->PlatformName(), *Context.GetPreviousFileName(), TEXT_CookSettings, TEXT_CookInProgress);
 			Context.RequestFullRecook(true);
 			return;
@@ -179,7 +189,7 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 
 	if (!COTFS.bLegacyIterativeIgnoreIni && COTFS.bLegacyBuildDependencies && COTFS.IniSettingsOutOfDate(TargetPlatform))
 	{
-		UE_LOG(LogCook, Display, TEXT("Cook invalidated for platform %s because ini settings have changed. Clearing previously cooked packages."),
+		UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because ini settings have changed. Clearing previously cooked packages.",
 			*TargetPlatform->PlatformName());
 		Context.RequestFullRecook(true);
 		return;
@@ -190,7 +200,7 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 		const FConfigValue* CurrentHash = CurrentSettings->Find(ExecutableHashName);
 		if (!CurrentHash)
 		{
-			UE_LOG(LogCook, Display, TEXT("Cook invalidated for platform %s because current executable hash is invalid. Invalid module=%s. Clearing previously cooked packages."),
+			UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because current executable hash is invalid. Invalid module=%ls. Clearing previously cooked packages.",
 				*TargetPlatform->PlatformName(), *CurrentSettings->FindRef(ExecutableHashInvalidModuleName).GetValue());
 			Context.RequestFullRecook(true);
 			return;
@@ -199,18 +209,150 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 		if (!PreviousHash)
 		{
 			const FConfigValue* InvalidModuleName = PreviousSettings->Find(ExecutableHashInvalidModuleName);
-			UE_LOG(LogCook, Display, TEXT("Cook invalidated for platform %s because old executable hash is invalid. Invalid module=%s. Clearing previously cooked packages."),
+			UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because old executable hash is invalid. Invalid module=%ls. Clearing previously cooked packages.",
 				*TargetPlatform->PlatformName(), InvalidModuleName ? *InvalidModuleName->GetValue() : TEXT(""));
 			Context.RequestFullRecook(true);
 			return;
 		}
 		if (!CurrentHash->GetValue().Equals(*PreviousHash->GetValue(), ESearchCase::CaseSensitive))
 		{
-			UE_LOG(LogCook, Display, TEXT("Cook invalidated for platform %s because executable hash has changed. Old: %s, New: %s. Clearing previously cooked packages."),
+			UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because executable hash has changed. Old: %ls, New: %ls. Clearing previously cooked packages.",
 				*TargetPlatform->PlatformName(), *PreviousHash->GetValue(), *CurrentHash->GetValue());
 			Context.RequestFullRecook(true);
 			return;
 		}
+	}
+
+	if (!TryLoadPreviousAssetRegistry(Context))
+	{
+		// Log and RequestFullRecook was issued by TryLoadPreviousAssetRegistry.
+		return;
+	}
+}
+
+bool FGlobalCookArtifact::TryLoadPreviousAssetRegistry(UE::Cook::Artifact::FCompareSettingsContext& Context)
+{
+	// Load the previous asset registry; if we cannot load it then we are missing required data for all packages
+	// and will need to do a full recook. After loading the PreviousAssetRegistry we hand it over during
+	// PopulateCookedPackages to the AssetRegistryGenerator for update during the cook and writing at end of cook.
+	const ITargetPlatform* TargetPlatform = Context.GetTargetPlatform();
+	FPlatformData* PlatformData = COTFS.PlatformManager->GetPlatformData(TargetPlatform);
+	check(PlatformData);
+	FString PreviousAssetRegistryFile;
+	if (!PlatformData->bLegacyIterativeSharedBuild)
+	{
+		PreviousAssetRegistryFile = FPaths::Combine(Context.GetCookInfo().GetCookMetadataOutputFolder(TargetPlatform),
+			GetDevelopmentAssetRegistryFilename());
+	}
+	else
+	{
+		PreviousAssetRegistryFile = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("SharedIterativeBuild"),
+			*TargetPlatform->PlatformName(), TEXT("Metadata"), GetDevelopmentAssetRegistryFilename());
+	}
+
+	TUniquePtr<FArchive> Reader(Context.GetArtifactReader().CreateFileReader(*PreviousAssetRegistryFile));
+
+	if (!Reader)
+	{
+		UE_LOGFMT(LogCook, Display, "Cook invalidated for platform {Platform} because the previous AssetRegistry is not available. "
+			"Unable to load '{AssetRegistryFile}'. Clearing previously cooked packages.",
+			*TargetPlatform->PlatformName(), *PreviousAssetRegistryFile);
+		Context.RequestFullRecook(true);
+		return false;
+	}
+
+	TUniquePtr<FAssetRegistryState> PreviousState = MakeUnique<FAssetRegistryState>();
+	if (!PreviousState->Load(*Reader))
+	{
+		UE_LOGFMT(LogCook, Display, "Cook invalidated for platform {Platform} because the previous AssetRegistry is not available. "
+			"Error during reading '{AssetRegistryFile}'. Clearing previously cooked packages.",
+			*TargetPlatform->PlatformName(), *PreviousAssetRegistryFile);
+		Context.RequestFullRecook(true);
+		return false;
+	}
+
+	PreviousAssetRegistries.Add(TargetPlatform, MoveTemp(PreviousState));
+	return true;
+}
+
+TUniquePtr<FAssetRegistryState> FGlobalCookArtifact::DetachAssetRegistry(const ITargetPlatform* TargetPlatform)
+{
+	TUniquePtr<FAssetRegistryState> Result;
+	PreviousAssetRegistries.RemoveAndCopyValue(TargetPlatform, Result);
+	return Result;
+}
+
+void FGlobalCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context)
+{
+	const ITargetPlatform* TargetPlatform = Context.GetTargetPlatform();
+	FPlatformData* PlatformData = COTFS.PlatformManager->GetPlatformData(TargetPlatform);
+	check(PlatformData && PlatformData->RegistryGenerator);
+	FAssetRegistryGenerator& Generator = *PlatformData->RegistryGenerator;
+
+	Generator.RemoveStalePackages(Context.GetOplogPackages());
+	Generator.AddGlobalsToCookedAssetRegistry(COTFS);
+}
+
+void FGlobalCookArtifact::StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOplogContext& Context)
+{
+	if (!COTFS.CookByTheBookOptions)
+	{
+		return;
+	}
+	const TSet<FName>& StartupPackages = COTFS.CookByTheBookOptions->StartupPackages;
+	if (StartupPackages.IsEmpty())
+	{
+		return;
+	}
+
+	FCbWriter Writer;
+	Writer.BeginObject();
+	Writer.BeginArray("StartupPackages");
+	for (const FName& PackageName : StartupPackages)
+	{
+		Writer << PackageName;
+	}
+	Writer.EndArray();
+	Writer.EndObject();
+	Context.AppendOp(TEXT("Cook.StartupPackages"), Writer.Save().AsObject());
+}
+
+void FGlobalCookArtifact::AppendPackageMetadata(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context)
+{
+	if (!Context.Package)
+	{
+		return;
+	}
+
+	static const FName MetadataKey = TEXT("meta.cook.package");
+
+	if (UObject* Asset = Context.Package->FindAssetInPackage())
+	{
+		FString ClassPath;
+		if (UClass* AssetAsClass = Cast<UClass>(Asset))
+		{
+			// Blueprint/cooked case: the asset is the generated class itself
+			ClassPath = AssetAsClass->GetClassPathName().ToString();   // -> /Game/Foo.Foo_C
+		}
+		else if (Asset->GetClass())
+		{
+			ClassPath = Asset->GetClass()->GetClassPathName().ToString();
+		}
+
+		FCbWriter Writer;
+		Writer.BeginObject();
+
+		if (!ClassPath.IsEmpty())
+		{
+			Writer << "class" << ClassPath;
+		}
+		if (Asset->IsA(UPrimaryDataAsset::StaticClass()))
+		{
+			Writer << "isprimaryasset" << true;
+		}
+
+		Writer.EndObject();
+		Context.SetAttachment(MetadataKey, Writer.Save().AsObject(), UE::Cook::Artifact::Inline);
 	}
 }
 

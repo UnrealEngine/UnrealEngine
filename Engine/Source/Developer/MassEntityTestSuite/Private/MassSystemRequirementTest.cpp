@@ -51,8 +51,8 @@ struct FGenericSubsystemAccessAPI : FSystemRequirementTestBase
 	{
 		UWorld* World = FAITestHelpers::GetWorld();
 		check(World);
-		FMassSubsystemAccess SubsystemAccessBits(World);
-		FMassSubsystemAccess SubsystemAccessClasses(World);
+		FMassSubsystemAccess SubsystemAccessBits(EntityManager.Get());
+		FMassSubsystemAccess SubsystemAccessClasses(EntityManager.Get());
 
 		EntityQuery.AddSubsystemRequirement<UMassTestWorldSubsystem>(EMassFragmentAccess::ReadWrite);
 		EntityQuery.AddSubsystemRequirement<UMassTestEngineSubsystem>(EMassFragmentAccess::ReadWrite);
@@ -122,8 +122,8 @@ struct FGameSubsystemAccessAPI : FSystemRequirementTestBase
 			return true;
 		}
 
-		FMassSubsystemAccess SubsystemAccessBits(World);
-		FMassSubsystemAccess SubsystemAccessClasses(World);
+		FMassSubsystemAccess SubsystemAccessBits(EntityManager.Get());
+		FMassSubsystemAccess SubsystemAccessClasses(EntityManager.Get());
 
 		EntityQuery.AddSubsystemRequirement<UMassTestLocalPlayerSubsystem>(EMassFragmentAccess::ReadWrite);
 		EntityQuery.AddSubsystemRequirement<UMassTestGameInstanceSubsystem>(EMassFragmentAccess::ReadWrite);

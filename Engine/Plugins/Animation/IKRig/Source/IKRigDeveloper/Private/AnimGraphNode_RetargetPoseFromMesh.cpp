@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimGraphNode_RetargetPoseFromMesh.h"
+
+#include "PropertyBagDetails.h"
 #include "Animation/AnimInstance.h"
 #include "Kismet2/CompilerResultsLog.h"
 
@@ -50,6 +52,152 @@ void UAnimGraphNode_RetargetPoseFromMesh::CustomizePinData(UEdGraphPin* Pin, FNa
 	}
 }
 
+void UAnimGraphNode_RetargetPoseFromMesh::CreateCustomPins(TArray<UEdGraphPin*>* InOldPins)
+{
+	Super::CreateCustomPins(InOldPins);
+
+	// if we don't have an asset, we can't have custom variable pins
+	if (!IsValid(Node.IKRetargeterAsset))
+	{
+		return;
+	}
+
+	// handle the 'PostLoad' race condition (if ABP is loaded before the asset)
+	if (Node.IKRetargeterAsset->HasAllFlags(RF_NeedPostLoad)) 
+	{
+		CreateCustomPinsFromUnloadedAsset(InOldPins);
+		return;
+	}
+
+	// asset is valid and loaded, generate current pins
+	CreateCustomPinsFromValidAsset();
+}
+
+void UAnimGraphNode_RetargetPoseFromMesh::AddVariablesToDetailsPanel(IDetailLayoutBuilder& DetailBuilder)
+{
+	// NOTE: this lists all the variables in the asset and adds/removes from the TArray<FName> ExposedVariableNames
+	// Variables stored in ExposedVariableNames will become pins on the anim node.
+
+	
+	UIKRetargeter* RetargeterAsset = Node.IKRetargeterAsset;
+	if (!RetargeterAsset)
+	{
+		return;
+	}
+
+	const FInstancedPropertyBag& Bag = RetargeterAsset->GetVariables().Bag;
+	const UPropertyBag* BagStruct = Bag.GetPropertyBagStruct();
+	if (!BagStruct)
+	{
+		return;
+	}
+
+	// create a dedicated category for pin exposure
+	IDetailCategoryBuilder& PinCategory = DetailBuilder.EditCategory("Variable Pins", LOCTEXT("VariablePins", "Variable Pins"));
+
+	for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+	{
+		const FName VarName = Desc.Name;
+
+		PinCategory.AddCustomRow(FText::FromName(VarName))
+		.NameContent()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromName(VarName))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+		]
+		.ValueContent()
+		[
+			SNew(SCheckBox)
+			.IsChecked_Lambda([this, VarName]()
+			{
+				return ExposedVariableNames.Contains(VarName) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([this, VarName](ECheckBoxState NewState)
+			{
+				if (NewState == ECheckBoxState::Checked)
+				{
+					ExposedVariableNames.Add(VarName);
+				}
+				else
+				{
+					ExposedVariableNames.Remove(VarName);
+				}
+				
+				// force the node to recreate pins to show/hide the change immediately
+				ReconstructNode();
+			})
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("ExposePinLabel", "Expose as Pin"))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+		];
+	}
+}
+
+void UAnimGraphNode_RetargetPoseFromMesh::CreateCustomPinsFromValidAsset()
+{
+	const FInstancedPropertyBag& Bag = Node.IKRetargeterAsset->GetVariables().Bag;
+	const UPropertyBag* BagStruct = Bag.GetPropertyBagStruct();
+	const uint8* BagMemory = Bag.GetValue().GetMemory();
+
+	if (!BagStruct || !BagMemory)
+	{
+		return;
+	}
+	
+	for (const FName& VarName : ExposedVariableNames)
+	{
+		const FPropertyBagPropertyDesc* Desc = BagStruct->FindPropertyDescByName(VarName);
+		if (!Desc)
+		{
+			continue;
+		}
+		
+		FEdGraphPinType PinType = UE::StructUtils::GetPropertyDescAsPin(*Desc);
+		UEdGraphPin* NewPin = CreatePin(EGPD_Input, PinType, VarName);
+		NewPin->PinFriendlyName = FText::FromName(VarName);
+		
+		// extract the default value from the asset and assign it to the pin
+		// NOTE: assigning a default value is necessary to avoid BP compile errors
+		if (FProperty* BagProp = BagStruct->FindPropertyByName(VarName))
+		{
+			const void* ValuePtr = BagProp->ContainerPtrToValuePtr<void>(BagMemory);
+			
+			FString DefaultString;
+			BagProp->ExportTextItem_Direct(DefaultString, ValuePtr, nullptr, nullptr, PPF_None);
+			NewPin->DefaultValue = DefaultString;
+		}
+	}
+}
+
+void UAnimGraphNode_RetargetPoseFromMesh::CreateCustomPinsFromUnloadedAsset(TArray<UEdGraphPin*>* InOldPins)
+{
+	if (!InOldPins)
+	{
+		return;
+	}
+
+	for (UEdGraphPin* OldPin : *InOldPins)
+	{
+		// only recreate pins that belonged to our dynamic variable set
+		if (OldPin->Direction == EGPD_Input && ExposedVariableNames.Contains(OldPin->GetFName()))
+		{
+			// check if this pin already exists (avoid duplicates during reconstruction)
+			if (!FindPin(OldPin->GetFName(), EGPD_Input))
+			{
+				CreatePin(EGPD_Input, OldPin->PinType, OldPin->GetFName());
+			}
+		}
+	}
+}
+
 UObject* UAnimGraphNode_RetargetPoseFromMesh::GetJumpTargetForDoubleClick() const
 {
 	return Node.IKRetargeterAsset;
@@ -57,14 +205,20 @@ UObject* UAnimGraphNode_RetargetPoseFromMesh::GetJumpTargetForDoubleClick() cons
 
 void UAnimGraphNode_RetargetPoseFromMesh::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
+	Super::PostEditChangeProperty(PropertyChangedEvent); // required for UAnimGraphNode_CustomProperty base
+
 	const FName PropertyName = (PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None);
 	if ((PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FAnimNode_RetargetPoseFromMesh, RetargetFrom)))
 	{
 		ReconstructNode();
 	}
+	else if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FAnimNode_RetargetPoseFromMesh, IKRetargeterAsset))
+	{
+		ReconstructNode();
+	}
 }
 
-void UAnimGraphNode_RetargetPoseFromMesh::ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton,	FCompilerResultsLog& MessageLog)
+void UAnimGraphNode_RetargetPoseFromMesh::ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog)
 {
 	Super::ValidateAnimNodeDuringCompilation(ForSkeleton, MessageLog);
 
@@ -121,7 +275,7 @@ void UAnimGraphNode_RetargetPoseFromMesh::ValidateAnimNodeDuringCompilation(USke
 			{
 				MessageLog.Warning(*Warning.ToString());
 			}
-		
+			
 			const TArray<FText>& Errors = Processor->Log.GetErrors();
 			for (const FText& Error : Errors)
 			{
@@ -150,6 +304,13 @@ void UAnimGraphNode_RetargetPoseFromMesh::ValidateAnimNodeDuringCompilation(USke
 	}
 }
 
+void UAnimGraphNode_RetargetPoseFromMesh::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+{
+	Super::CustomizeDetails(DetailBuilder);
+
+	AddVariablesToDetailsPanel(DetailBuilder);
+}
+
 void UAnimGraphNode_RetargetPoseFromMesh::PreloadRequiredAssets()
 {
 	Super::PreloadRequiredAssets();
@@ -163,4 +324,3 @@ void UAnimGraphNode_RetargetPoseFromMesh::PreloadRequiredAssets()
 }
 
 #undef LOCTEXT_NAMESPACE
-

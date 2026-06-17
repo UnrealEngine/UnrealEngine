@@ -24,7 +24,7 @@ namespace UE::MapAttributeHelperTests::Private
 	{
 		using namespace UE::Interchange;
 
-		const FString BaseKeyName = TEXT("TestKey");
+		const FString BaseKeyName = "TestKey";
 		TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> TestStorage = MakeShared<FAttributeStorage>();
 
 		UE::Interchange::TMapAttributeHelper<T, U> Helper;

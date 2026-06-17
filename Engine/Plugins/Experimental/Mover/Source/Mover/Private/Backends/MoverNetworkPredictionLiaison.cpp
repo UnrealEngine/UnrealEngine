@@ -5,6 +5,8 @@
 #include "NetworkPredictionProxyInit.h"
 #include "NetworkPredictionProxyWrite.h"
 #include "GameFramework/Actor.h"
+#include "InputContainerStruct.h"
+#include "KinematicActorSimulation.h"
 #include "MoverComponent.h"
 
 #if WITH_EDITOR
@@ -46,6 +48,8 @@ UMoverNetworkPredictionLiaisonComponent::UMoverNetworkPredictionLiaisonComponent
 	bWantsInitializeComponent = true;
 	bAutoActivate = true;
 	SetIsReplicatedByDefault(true);
+
+	SimulationClass = UKinematicActorSimulation::StaticClass();
 }
 
 void UMoverNetworkPredictionLiaisonComponent::ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd)
@@ -54,9 +58,20 @@ void UMoverNetworkPredictionLiaisonComponent::ProduceInput(const int32 DeltaTime
 	MoverComp->ProduceInput(DeltaTimeMS, Cmd);
 }
 
+bool UMoverNetworkPredictionLiaisonComponent::ShouldReconcile(const FMoverSyncState* PredictedState, const FMoverSyncState* AuthorityState) const
+{
+	return PredictedState->ShouldReconcile(*AuthorityState);
+}
+
+bool UMoverNetworkPredictionLiaisonComponent::ShouldReconcile(const FMoverAuxStateContext* PredictedState, const FMoverAuxStateContext* AuthorityState) const
+{
+	return PredictedState->ShouldReconcile(*AuthorityState);
+}
+
 void UMoverNetworkPredictionLiaisonComponent::RestoreFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
 {
 	check(MoverComp);
+	check(Simulation);
 
 	int32 NewBaseSimTimeMs = 0;
 	int32 NextFrameNum = 0;
@@ -90,11 +105,16 @@ void UMoverNetworkPredictionLiaisonComponent::RestoreFrame(const FMoverSyncState
 	MoverTimeStep.BaseSimTimeMs = NewBaseSimTimeMs;
 	MoverTimeStep.StepMs = 0;
 
-	MoverComp->RestoreFrame(SyncState, AuxState, MoverTimeStep);
+	Simulation->RollbackToPriorState(MoverTimeStep, *SyncState, *AuxState);
+
+	MoverComp->OnSimulationRollback(SyncState, AuxState, MoverTimeStep);
+
 }
 
 void UMoverNetworkPredictionLiaisonComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
 {
+	ensureMsgf(IsInGameThread(), TEXT("%hs must only be called on the game thread"), __FUNCTION__);
+
 	check(MoverComp);
 
 	const FNetworkPredictionSettings NetworkPredictionSettings = UNetworkPredictionWorldManager::ActiveInstance->GetSettings();
@@ -116,14 +136,32 @@ void UMoverNetworkPredictionLiaisonComponent::FinalizeSmoothingFrame(const FMove
 void UMoverNetworkPredictionLiaisonComponent::InitializeSimulationState(FMoverSyncState* OutSync, FMoverAuxStateContext* OutAux)
 {
 	check(MoverComp);
+	check(Simulation);
 	StartingOutSync = OutSync;
 	StartingOutAux = OutAux;
-	MoverComp->InitializeSimulationState(StartingOutSync, StartingOutAux);
+
+	Simulation->InitializeSimulationState(*StartingOutSync, *StartingOutAux);
+
+	MoverComp->OnSimulationStateInitialized(*OutSync, *OutAux);
+
 }
 
 void UMoverNetworkPredictionLiaisonComponent::SimulationTick(const FNetSimTimeStep& TimeStep, const TNetSimInput<KinematicMoverStateTypes>& SimInput, const TNetSimOutput<KinematicMoverStateTypes>& SimOutput)
 {
 	check(MoverComp);
+	check(Simulation);
+
+	if (!HasBegunPlay())	// If we're not ready to run yet, maintain the same simulation state
+	{
+		*SimOutput.Sync = *SimInput.Sync;
+		*SimOutput.Aux.Get() = *SimInput.Aux;
+		return;
+	}
+
+	FMoverSimContext SimContext;
+	SimContext.Simulation = Simulation;
+	SimContext.Blackboard = Simulation->GetRollbackBlackboardSimWrapper();
+	SimContext.SimulationOwner = MoverComp;
 
 	FMoverTickStartData StartData;
 	FMoverTickEndData EndData;
@@ -133,6 +171,7 @@ void UMoverNetworkPredictionLiaisonComponent::SimulationTick(const FNetSimTimeSt
 	StartData.AuxState  = *SimInput.Aux;
 
 	// Ensure persistent SyncStates are present in the start state for a SimTick.
+	// TODO: Consider moving this functionality to a common utility in the Simulation
 	for (const FMoverDataPersistence& PersistentSyncEntry : MoverComp->PersistentSyncStateDataTypes)
 	{
 		StartData.SyncState.SyncStateCollection.FindOrAddDataByType(PersistentSyncEntry.RequiredType);
@@ -144,7 +183,11 @@ void UMoverNetworkPredictionLiaisonComponent::SimulationTick(const FNetSimTimeSt
 	MoverTimeStep.BaseSimTimeMs = TimeStep.TotalSimulationTime;
 	MoverTimeStep.StepMs		= TimeStep.StepMS;
 
-	MoverComp->SimulationTick(MoverTimeStep, StartData, OUT EndData);
+	MoverComp->OnPreSimulate(MoverTimeStep, StartData);
+
+	Simulation->DoSimulationTick(MoverTimeStep, StartData, OUT EndData);
+
+	MoverComp->OnPostSimulate(MoverTimeStep, StartData, EndData);
 
 	*SimOutput.Sync = EndData.SyncState;
     *SimOutput.Aux.Get() = EndData.AuxState;
@@ -270,8 +313,58 @@ void UMoverNetworkPredictionLiaisonComponent::BeginPlay()
 }
 
 
+void UMoverNetworkPredictionLiaisonComponent::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (Simulation)
+	{
+		Simulation->Uninit();
+		Simulation = nullptr;
+	}
+
+	MoverComp = nullptr;
+
+	Super::EndPlay(Reason);
+}
+
 void UMoverNetworkPredictionLiaisonComponent::InitializeComponent()
 {
+	MoverComp = GetOwner()->FindComponentByClass<UMoverComponent>();
+
+	if (ensureMsgf(MoverComp, TEXT("Use of UMoverNetworkPredictionLiaisonComponent requires a sibling UMoverComponent. No movement will occur.")))
+	{
+		Simulation = NewObject<UKinematicActorSimulation>(MoverComp, SimulationClass, *SimulationClass->GetName(), RF_Transient);
+
+		UKinematicActorSimulation::FInitParams SimInitParams;
+
+		if (MoverComp)
+		{
+			MoverComp->SetSimulation(*Simulation);
+
+			SimInitParams.StartingMovementMode = MoverComp->StartingMovementMode;
+			SimInitParams.World = GetWorld();
+			SimInitParams.MoverComp = MoverComp;
+			SimInitParams.UpdatedComp = MoverComp->GetUpdatedComponent();
+
+			for (const TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : MoverComp->MovementModes)
+			{
+				if (Element.Key != NAME_None && Element.Value.Get() != nullptr)
+				{
+					SimInitParams.ModesToRegister.Add(Element.Key, TWeakObjectPtr<UBaseMovementMode>(Element.Value.Get()));
+				}
+			}
+
+			for (const TObjectPtr<UBaseMovementModeTransition>& Transition : MoverComp->Transitions)
+			{
+				if (Transition != nullptr)
+				{
+					SimInitParams.TransitionsToRegister.Add(TWeakObjectPtr<UBaseMovementModeTransition>(Transition.Get()));
+				}
+			}
+		}
+
+		Simulation->Init(SimInitParams);
+	}
+
 	Super::InitializeComponent();
 }
 
@@ -279,6 +372,12 @@ void UMoverNetworkPredictionLiaisonComponent::InitializeComponent()
 void UMoverNetworkPredictionLiaisonComponent::UninitializeComponent()
 {
 	NetworkPredictionProxy.EndPlay();
+
+	if (Simulation)
+	{
+		Simulation->Uninit();
+		Simulation = nullptr;
+	}
 
 	Super::UninitializeComponent();
 }

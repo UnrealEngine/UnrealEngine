@@ -6,7 +6,7 @@
 #include "IPropertyTypeCustomization.h"
 #include "DetailCategoryBuilder.h"
 #include "IDetailChildrenBuilder.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "AnimNode_ControlRigBase.h"
 
 class IDetailLayoutBuilder;

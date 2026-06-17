@@ -103,7 +103,7 @@ namespace EpicGames.Perforce.Managed
 		/// <returns>List of files</returns>
 		public List<WorkspaceFileInfo> GetFiles()
 		{
-			List<WorkspaceFileInfo> files = new List<WorkspaceFileInfo>();
+			List<WorkspaceFileInfo> files = [];
 			GetFilesInternal(files);
 			return files;
 		}
@@ -129,8 +129,8 @@ namespace EpicGames.Perforce.Managed
 		/// <param name="numWorkers">Number of concurrent workers to use when refreshing</param>
 		public async Task<(FileInfo[] filesToDelete, DirectoryInfo[] directoriesToDelete)> RefreshAsync(bool removeUntracked, int numWorkers)
 		{
-			ConcurrentQueue<FileInfo> concurrentFilesToDelete = new ConcurrentQueue<FileInfo>();
-			ConcurrentQueue<DirectoryInfo> concurrentDirectoriesToDelete = new ConcurrentQueue<DirectoryInfo>();
+			ConcurrentQueue<FileInfo> concurrentFilesToDelete = new();
+			ConcurrentQueue<DirectoryInfo> concurrentDirectoriesToDelete = new();
 			using AsyncThreadPoolWorkQueue queue = new(numWorkers);
 			await queue.EnqueueAsync(_ => RefreshAsync(new DirectoryInfo(GetFullName()), removeUntracked, concurrentFilesToDelete, concurrentDirectoriesToDelete, queue));
 			await queue.ExecuteAsync();
@@ -148,10 +148,10 @@ namespace EpicGames.Perforce.Managed
 		async Task RefreshAsync(DirectoryInfo info, bool removeUntracked, ConcurrentQueue<FileInfo> filesToDelete, ConcurrentQueue<DirectoryInfo> directoriesToDelete, AsyncThreadPoolWorkQueue queue)
 		{
 			// Recurse through subdirectories
-			Dictionary<Utf8String, WorkspaceDirectoryInfo> newNameToSubDirectory = new Dictionary<Utf8String, WorkspaceDirectoryInfo>(NameToSubDirectory.Count, NameToSubDirectory.Comparer);
+			Dictionary<Utf8String, WorkspaceDirectoryInfo> newNameToSubDirectory = new(NameToSubDirectory.Count, NameToSubDirectory.Comparer);
 
 			// Figure out which files have changed.
-			Dictionary<Utf8String, WorkspaceFileInfo> newNameToFile = new Dictionary<Utf8String, WorkspaceFileInfo>(NameToFile.Count, NameToFile.Comparer);
+			Dictionary<Utf8String, WorkspaceFileInfo> newNameToFile = new(NameToFile.Count, NameToFile.Comparer);
 
 			foreach (FileSystemInfo fileSystemInfo in info.EnumerateFileSystemInfos())
 			{
@@ -217,7 +217,7 @@ namespace EpicGames.Perforce.Managed
 			using AsyncThreadPoolWorkQueue queue = new(numWorkers);
 			await queue.EnqueueAsync(_ => FindDifferencesAsync(new DirectoryInfo(GetFullName()), "/", paths, queue));
 			await queue.ExecuteAsync();
-			return paths.OrderBy(x => x).ToArray();
+			return [.. paths.OrderBy(x => x)];
 		}
 
 		/// <summary>
@@ -230,7 +230,7 @@ namespace EpicGames.Perforce.Managed
 		async Task FindDifferencesAsync(DirectoryInfo directory, string path, ConcurrentQueue<string> paths, AsyncThreadPoolWorkQueue queue)
 		{
 			// Recurse through subdirectories
-			HashSet<Utf8String> remainingSubDirectoryNames = new HashSet<Utf8String>(NameToSubDirectory.Keys);
+			HashSet<Utf8String> remainingSubDirectoryNames = [.. NameToSubDirectory.Keys];
 			foreach (DirectoryInfo subDirectory in directory.EnumerateDirectories())
 			{
 				WorkspaceDirectoryInfo? stagedSubDirectory;
@@ -248,7 +248,7 @@ namespace EpicGames.Perforce.Managed
 			}
 
 			// Search through files
-			HashSet<Utf8String> remainingFileNames = new HashSet<Utf8String>(NameToFile.Keys);
+			HashSet<Utf8String> remainingFileNames = [.. NameToFile.Keys];
 			foreach (FileInfo file in directory.EnumerateFiles())
 			{
 				WorkspaceFileInfo? stagedFile;
@@ -278,7 +278,7 @@ namespace EpicGames.Perforce.Managed
 		/// <returns></returns>
 		public string GetFullName()
 		{
-			StringBuilder builder = new StringBuilder();
+			StringBuilder builder = new();
 			AppendFullPath(builder);
 			return builder.ToString();
 		}
@@ -360,7 +360,7 @@ namespace EpicGames.Perforce.Managed
 			{
 				Utf8String name = reader.ReadNullTerminatedUtf8String();
 
-				WorkspaceDirectoryInfo subDirectory = new WorkspaceDirectoryInfo(directoryInfo, name, null);
+				WorkspaceDirectoryInfo subDirectory = new(directoryInfo, name, null);
 				reader.ReadWorkspaceDirectoryInfo(subDirectory, version);
 				directoryInfo.NameToSubDirectory[subDirectory.Name] = subDirectory;
 			}

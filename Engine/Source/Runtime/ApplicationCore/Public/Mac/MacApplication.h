@@ -2,12 +2,16 @@
 
 #pragma once
 
+#include "Apple/ScopeAutoreleasePool.h"
 #include "CoreMinimal.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "Mac/MacWindow.h"
 #include "Mac/MacTextInputMethodSystem.h"
+#include "Misc/CoreDelegates.h"
 #include "GenericPlatform/IInputInterface.h"
+#include <atomic>
 
+class FAppleMouseController;
 class IModularFeature;
 
 struct FDeferredMacEvent
@@ -165,6 +169,8 @@ public:
 
 	virtual void ProcessDeferredEvents(const float TimeDelta) override;
 
+	void DismissAllMenusOnGameThread();
+
 	virtual TSharedRef<FGenericWindow> MakeWindow() override;
 
 	virtual void InitializeWindow(const TSharedRef<FGenericWindow>& Window, const TSharedRef<FGenericWindowDefinition>& InDefinition, const TSharedPtr<FGenericWindow>& InParent, const bool bShowImmediately) override;
@@ -194,9 +200,9 @@ public:
 #if WITH_EDITOR
 	virtual void SendAnalytics(IAnalyticsProvider* Provider) override;
 
-	void StartScopedModalEvent();
+	void StartScopedModalEvent(const FCoreDelegates::FModalWindowContext& Context);
 
-	void EndScopedModalEvent();
+	void EndScopedModalEvent(const FCoreDelegates::FModalWindowContext& Context);
 #endif
 
 public:
@@ -216,6 +222,10 @@ public:
 	void InvalidateTextLayout(FCocoaWindow* Window);
 
 	void ResetModifierKeys() { ModifierKeysFlags = 0; }
+
+	/** Restore mouse input state after macOS state transitions (sleep, minimize, app switch)
+	 *  that may silently reset CGAssociate or invalidate GCMouse handlers. */
+	void ReassociateMouseInput();
 
 	bool IsWorkspaceSessionActive() const { return bIsWorkspaceSessionActive; }
 
@@ -251,8 +261,9 @@ public:
 	virtual void SetForceFeedbackChannelValue (int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value) override;
 	virtual void SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &Values) override;
 	virtual void SetHapticFeedbackValues(int32 ControllerId, int32 Hand, const FHapticFeedbackValues& Values) override;
-	virtual void SetLightColor(int32 ControllerId, FColor Color) override { }
-	virtual void ResetLightColor(int32 ControllerId) override { }
+	virtual void SetLightColor(int32 ControllerId, FColor Color) override;
+	virtual void ResetLightColor(int32 ControllerId) override;
+	virtual void SetDeviceProperty(int32 ControllerId, const FInputDeviceProperty* Property) override;
 public:
 
 	static void UpdateScreensArray();
@@ -361,6 +372,10 @@ private:
 	
 	TSharedRef<class FMacControllerInterface> HIDInput;
 
+	TSharedPtr<FAppleMouseController> MouseController;
+	
+	void HandleMouseControllerMovement(FIntVector2 Delta);
+
 	/** List of input devices implemented in external modules. */
 	TArray<TSharedPtr<class IInputDevice>> ExternalInputDevices;
 	bool bHasLoadedInputPlugins;
@@ -384,6 +399,7 @@ private:
 	bool bEmulatingRightClick;
 
 	volatile int32 bIgnoreMouseMoveDelta;
+	std::atomic<bool> bMouseInputNeedsReassociation;
 
 	FCriticalSection WindowsToCloseMutex;
 	TArray<FCocoaWindow*> CocoaWindowsToClose;
@@ -401,6 +417,8 @@ private:
 	id WorkspaceActivationObserver;
 	id WorkspaceDeactivationObserver;
 	id WorkspaceActiveSpaceChangeObserver;
+	id ScreensDidWakeObserver;
+	id SystemDidWakeObserver;
 
 	id EventMonitor;
 	id MouseMovedEventMonitor;

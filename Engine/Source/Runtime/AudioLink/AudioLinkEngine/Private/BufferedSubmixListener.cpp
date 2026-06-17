@@ -11,8 +11,8 @@ namespace BufferedSubmixListenerPrivate
 /** Buffered Submix Listener. */
 FBufferedSubmixListener::FBufferedSubmixListener(int32 InDefaultCircularBufferSize, bool bInZeroInputBuffer, const FString* InName)
 	: FBufferedListenerBase{ InDefaultCircularBufferSize }
-	, DeviceId{ BufferedSubmixListenerPrivate::InvalidAudioDeviceId }
 	, bZeroInputBuffer{ bInZeroInputBuffer }
+	, DeviceId{ BufferedSubmixListenerPrivate::InvalidAudioDeviceId }
 {
 	if (InName)
 	{
@@ -32,33 +32,33 @@ const FString& FBufferedSubmixListener::GetListenerName() const
 	return Name;
 }
 
-void FBufferedSubmixListener::RegisterWithAudioDevice(FAudioDevice* InDevice)
+bool FBufferedSubmixListener::Start(FAudioDevice* InAudioDevice, USoundSubmix* InSubmix)
 {
-	check(InDevice);
-
-	DeviceId = InDevice->DeviceID;
-	InDevice->RegisterSubmixBufferListener(AsShared(), InDevice->GetMainSubmixObject());
-}
-
-void FBufferedSubmixListener::UnregsiterWithAudioDevice(FAudioDevice* InDevice)
-{
-	check(InDevice);
-
-	if (ensure(DeviceId != BufferedSubmixListenerPrivate::InvalidAudioDeviceId))
+	if (ensure(InAudioDevice))
 	{
-		DeviceId = BufferedSubmixListenerPrivate::InvalidAudioDeviceId;
-		InDevice->UnregisterSubmixBufferListener(AsShared(), InDevice->GetMainSubmixObject());
+		if (TrySetStartedFlag())
+		{
+			USoundSubmix* QualifiedSubmix = InSubmix ? TObjectPtr<USoundSubmix>(InSubmix) : TObjectPtr<USoundSubmix>(&InAudioDevice->GetMainSubmixObject());
+			
+			check(IsInAudioThread() || IsInGameThread());
+			if (ensure(IsValid(QualifiedSubmix)))
+			{
+				InAudioDevice->RegisterSubmixBufferListener(AsShared(), *QualifiedSubmix);
+				DeviceId = InAudioDevice->DeviceID;
+				Submix = QualifiedSubmix;
+				return true;
+			}
+
+		}
 	}
+	return false;
 }
 
 bool FBufferedSubmixListener::Start(FAudioDevice* InAudioDevice)
 {
 	if (ensure(InAudioDevice))
 	{
-		if (TrySetStartedFlag())
-		{
-			RegisterWithAudioDevice(InAudioDevice);
-		}
+		return Start(InAudioDevice, &InAudioDevice->GetMainSubmixObject());
 	}
 	return false;
 }
@@ -71,13 +71,22 @@ void FBufferedSubmixListener::Stop(FAudioDevice* InAudioDevice)
 		{
 			if (TryUnsetStartedFlag())
 			{
-				UnregsiterWithAudioDevice(InAudioDevice);
+				check(IsInAudioThread() || IsInGameThread());
+
+				// In audio thread, GC cannot interrupt this task
+				if (USoundSubmix* QualifiedSubmix = Submix.Get())
+				{
+					InAudioDevice->UnregisterSubmixBufferListener(AsShared(), *QualifiedSubmix);
+				}
+
+				DeviceId = BufferedSubmixListenerPrivate::InvalidAudioDeviceId;
+				Submix = nullptr;
 			}
 		}
 	}
 }
 
-void FBufferedSubmixListener::OnNewSubmixBuffer(const USoundSubmix* OwningSubmix, float* AudioData, int32 InNumSamples, int32 InNumChannels, const int32 InSampleRate, double)
+void FBufferedSubmixListener::OnNewSubmixBuffer(const USoundSubmix* OwningSubmix, float* AudioData, int32 InNumSamples, int32 InNumChannels, const int32 InSampleRate, double /*AudioClock*/)
 {
 	if (IsStartedNonAtomic())
 	{
@@ -95,6 +104,6 @@ void FBufferedSubmixListener::OnNewSubmixBuffer(const USoundSubmix* OwningSubmix
 		if (bZeroInputBuffer)
 		{
 			FMemory::Memzero(AudioData, sizeof(float) * InNumSamples);
-		}	
+		}
 	}
 }

@@ -27,7 +27,7 @@ void FNetObjectFactoryRegistry::RegisterFactory(UClass* FactoryClass, FName Fact
 	// Factories cannot be modified while Iris NetDrivers exist
 	if (!bIsFactoryRegistrationAllowed)
 	{
-		UE_LOG(LogIris, Error, TEXT("FNetObjectFactoryRegistry::RegisterFactory cannot register factory: %s name: %s because it was called while Iris replication was already started"), *GetNameSafe(FactoryClass), *FactoryName.ToString());
+		UE_LOGF(LogIris, Error, "FNetObjectFactoryRegistry::RegisterFactory cannot register factory: %ls name: %ls because it was called while Iris replication was already started", *GetNameSafe(FactoryClass), *FactoryName.ToString());
 		check(bIsFactoryRegistrationAllowed);
 		return;
 	}
@@ -42,7 +42,7 @@ void FNetObjectFactoryRegistry::RegisterFactory(UClass* FactoryClass, FName Fact
 
 	if (NetFactories.Num() >= MaxFactories)
 	{
-		UE_LOG(LogIris, Error, TEXT("FNetObjectFactoryRegistry::RegisterFactory already has %u factories registered. Cannot register factory: %s with name: %s"), MaxFactories, *GetNameSafe(FactoryClass), *FactoryName.ToString());
+		UE_LOGF(LogIris, Error, "FNetObjectFactoryRegistry::RegisterFactory already has %u factories registered. Cannot register factory: %ls with name: %ls", MaxFactories, *GetNameSafe(FactoryClass), *FactoryName.ToString());
 		ensure(false);
 		return;
 	}
@@ -52,7 +52,7 @@ void FNetObjectFactoryRegistry::RegisterFactory(UClass* FactoryClass, FName Fact
 	{
 		if (FactoryData.Name == FactoryName)
 		{
-			UE_LOG(LogIris, Error, TEXT("FNetObjectFactoryRegistry::RegisterFactory cannot register factory: %s with name: %s. This name is already used by factory: %s id: %u"), *GetNameSafe(FactoryClass), *FactoryName.ToString(), *GetNameSafe(FactoryData.NetFactoryClass.Get()), FactoryData.Id);
+			UE_LOGF(LogIris, Error, "FNetObjectFactoryRegistry::RegisterFactory cannot register factory: %ls with name: %ls. This name is already used by factory: %ls id: %u", *GetNameSafe(FactoryClass), *FactoryName.ToString(), *GetNameSafe(FactoryData.NetFactoryClass.Get()), FactoryData.Id);
 			ensure(false);
 			return;
 		}
@@ -90,7 +90,7 @@ void FNetObjectFactoryRegistry::RegisterFactory(UClass* FactoryClass, FName Fact
 		NetFactories[Index].Id = IntCastChecked<FNetObjectFactoryId>(Index);
 	}
 
-	UE_LOG(LogIris, Verbose, TEXT("FNetObjectFactoryRegistry::RegisterFactory has registered factory: %s name: %s id: %u"), *GetNameSafe(NetFactories[Index].NetFactoryClass.Get()), *NetFactories[Index].Name.ToString(), NetFactories[Index].Id);
+	UE_LOGF(LogIris, Verbose, "FNetObjectFactoryRegistry::RegisterFactory has registered factory: %ls name: %ls id: %u", *GetNameSafe(NetFactories[Index].NetFactoryClass.Get()), *NetFactories[Index].Name.ToString(), NetFactories[Index].Id);
 }
 
 void FNetObjectFactoryRegistry::UnregisterFactory(FName FactoryName)
@@ -100,7 +100,7 @@ void FNetObjectFactoryRegistry::UnregisterFactory(FName FactoryName)
 	// Factories cannot be modified while Iris NetDrivers exist
 	if (!bIsFactoryRegistrationAllowed)
 	{
-		UE_LOG(LogIris, Error, TEXT("FNetObjectFactoryRegistry::UnregisterFactory cannot unregister factory name: %s because it was called while Iris replication was already started"), *FactoryName.ToString());
+		UE_LOGF(LogIris, Error, "FNetObjectFactoryRegistry::UnregisterFactory cannot unregister factory name: %ls because it was called while Iris replication was already started", *FactoryName.ToString());
 		check(bIsFactoryRegistrationAllowed);
 		return;
 	}
@@ -110,7 +110,7 @@ void FNetObjectFactoryRegistry::UnregisterFactory(FName FactoryName)
 		const FFactoryData& Data = NetFactories[Index];
 		if (Data.Name == FactoryName)
 		{
-			UE_LOG(LogIris, Verbose, TEXT("FNetObjectFactoryRegistry::UnregisterFactory is unregistering factory: %s name: %s id: %u"), *GetNameSafe(Data.NetFactoryClass.Get()), *Data.Name.ToString(), Data.Id);
+			UE_LOGF(LogIris, Verbose, "FNetObjectFactoryRegistry::UnregisterFactory is unregistering factory: %ls name: %ls id: %u", *GetNameSafe(Data.NetFactoryClass.Get()), *Data.Name.ToString(), Data.Id);
 			
 			// Reset the entry to keep the Id's mapped to their index
 			NetFactories[Index] = FFactoryData{};
@@ -118,7 +118,7 @@ void FNetObjectFactoryRegistry::UnregisterFactory(FName FactoryName)
 		}
 	}
 
-	UE_LOG(LogIris, Error, TEXT("FNetObjectFactoryRegistry::UnregisterFactory could not find any factories using name: %s"), *FactoryName.ToString());
+	UE_LOGF(LogIris, Error, "FNetObjectFactoryRegistry::UnregisterFactory could not find any factories using name: %ls", *FactoryName.ToString());
 	ensure(false);
 }
 	  

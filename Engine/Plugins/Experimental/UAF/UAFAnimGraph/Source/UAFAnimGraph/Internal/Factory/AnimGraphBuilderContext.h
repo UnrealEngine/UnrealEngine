@@ -6,7 +6,9 @@
 #include "TraitCore/EntryPointHandle.h"
 #include "TraitCore/TraitWriter.h"
 
-class UAnimNextAnimationGraph;
+class IRigVMRuntimeAssetInterface;
+class UUAFRigVMAsset;
+class UUAFAnimGraph;
 class FAnimationAnimNextRuntimeTest_SimpleGraphBuilder;
 
 namespace UE::UAF
@@ -21,10 +23,10 @@ struct FAnimGraphBuilderContext
 {
 private:
 	friend FAnimGraphFactory;
-	friend ::FAnimationAnimNextRuntimeTest_SimpleGraphBuilder;
+	friend FAnimationAnimNextRuntimeTest_SimpleGraphBuilder;
 
 	// Builds a graph using the populated TraitWriter and VariableStructs
-	UAFANIMGRAPH_API const UAnimNextAnimationGraph* Build();
+	UAFANIMGRAPH_API const UUAFAnimGraph* Build();
 
 public:
 	// Root trait handle
@@ -35,6 +37,15 @@ public:
 
 	// Variable structs used to communicate with the graph
 	TArray<const UScriptStruct*> VariableStructs;
+
+	// Component structs used to communicate with the graph instance
+	TArray<const UScriptStruct*> ComponentStructs;
+
+	// All the IRigVMRuntimeAssetInterface whose variables we will reference/instance at runtime
+	TSet<TScriptInterface<const IRigVMRuntimeAssetInterface>> ReferencedVariableRigVMAssets;
+
+	// All the assets whose variables we will reference/instance at runtime
+	TSet<TObjectPtr<const UUAFRigVMAsset>> ReferencedVariableAssets;
 };
 
 }

@@ -38,6 +38,17 @@ enum class EHLODLayerType : uint8
 	CustomHLODActor			UMETA(DisplayName = "Custom HLOD Actor"),
 };
 
+UENUM()
+enum class EHLODLayerEditorLoadingBehavior : uint8
+{
+	/** Use default behavior: Instancing layers are not loaded (except if non-spatial), other layer types are loaded */
+	Default					UMETA(DisplayName = "Default"),
+	/** Always load HLODs from this layer in the editor */
+	ForceLoaded				UMETA(DisplayName = "Always Loaded"),
+	/** Never load HLODs from this layer in the editor */
+	ForceNotLoaded			UMETA(DisplayName = "Never Loaded"),
+};
+
 UCLASS(Blueprintable, MinimalAPI)
 class UHLODLayer : public UObject
 {
@@ -57,11 +68,14 @@ public:
 	const UHLODBuilderSettings* GetHLODBuilderSettings() const { return HLODBuilderSettings; }
 	const TSubclassOf<AWorldPartitionHLOD> GetHLODActorClass() const { return HLODActorClass; }
 	const TSubclassOf<UWorldPartitionHLODModifier> GetHLODModifierClass() const { return HLODModifierClass; }
+	bool GetForceRayTracingFarField() const { return bForceRayTracingFarField; }
 	UHLODLayer* GetParentLayer() const { return ParentLayer; }
 	void SetParentLayer(UHLODLayer* InParentLayer) { ParentLayer = InParentLayer; }
 	UHLODLayer* GetLinkedLayer() const { return LinkedLayer; }
+	EHLODLayerEditorLoadingBehavior GetEditorLoadingBehavior() const { return EditorLoadingBehavior; }
 	ENGINE_API bool DoesRequireWarmup() const;
 	ENGINE_API void ComputeHLODHash(FHLODHashBuilder& InHLODHashBuilder) const;
+	ENGINE_API bool MustBeLoadedOnServer() const;
 
 	UE_DEPRECATED(5.7, "Deprecated. These streaming grid properties are now specified in the partition's settings.")
 	ENGINE_API FName GetRuntimeGrid(uint32 InHLODLevel) const;
@@ -132,6 +146,23 @@ private:
 	UPROPERTY(EditAnywhere, Category = General, AdvancedDisplay, meta = (DisplayName = "HLOD Modifier Class"))
 	TSubclassOf<UWorldPartitionHLODModifier> HLODModifierClass;
 
+	/**
+	 * When enabled, static mesh components generated for this HLOD layer will be included in the ray tracing far field,
+	 * even if the HLOD is spatially loaded. This is useful for cases where the last HLOD level is spatially
+	 * loaded but should still contribute to ray traced reflections and global illumination.
+	 */
+	UPROPERTY(EditAnywhere, Category = General, AdvancedDisplay)
+	uint32 bForceRayTracingFarField : 1;
+
+	/**
+	 * Controls whether HLODs from this layer are loaded in the editor.
+	 * - Default: Instancing layers are not loaded (except if non-spatial), other layer types are loaded
+	 * - Always Loaded: Force load HLODs from this layer in editor
+	 * - Never Loaded: Prevent loading HLODs from this layer in editor
+	 */
+	UPROPERTY(EditAnywhere, Category = General, AdvancedDisplay)
+	EHLODLayerEditorLoadingBehavior EditorLoadingBehavior;
+
 	friend class FWorldPartitionHLODLayerDetailsCustomization;
 
 private:
@@ -149,8 +180,3 @@ private:
 	uint32 bAlwaysLoaded_DEPRECATED : 1;
 #endif
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Engine/MeshMerging.h"
-#endif

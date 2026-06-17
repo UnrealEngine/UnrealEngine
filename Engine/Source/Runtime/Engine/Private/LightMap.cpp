@@ -166,12 +166,12 @@ FString ULightMapTexture2D::GetDesc()
 #if WITH_EDITOR
 static void DumpLightmapSizeOnDisk()
 {
-	UE_LOG(LogLightMap,Log,TEXT("Lightmap size on disk"));
-	UE_LOG(LogLightMap,Log,TEXT("Source (KB),Source is Compressed,Platform Data (KB),Lightmap"));
+	UE_LOGF(LogLightMap,Log,"Lightmap size on disk");
+	UE_LOGF(LogLightMap,Log,"Source (KB),Source is Compressed,Platform Data (KB),Lightmap");
 	for (TObjectIterator<ULightMapTexture2D> It; It; ++It)
 	{
 		ULightMapTexture2D* Lightmap = *It;
-		UE_LOG(LogLightMap,Log,TEXT("%f,%d,%f,%s"),
+		UE_LOGF(LogLightMap,Log,"%f,%d,%f,%ls",
 			Lightmap->Source.GetSizeOnDisk() / 1024.0f,
 			Lightmap->Source.IsSourceCompressed(),
 			Lightmap->CalcTextureMemorySizeEnum(TMC_AllMips) / 1024.0f,
@@ -1985,7 +1985,7 @@ void FLightMapPendingTexture::StartEncoding(const FStaticLightingBuildContext* L
 FName FLightMapPendingTexture::GetLightmapName(int32 TextureIndex, int32 CoefficientIndex)
 {
 	check(CoefficientIndex >= 0 && CoefficientIndex < NUM_STORED_LIGHTMAP_COEF);
-	FString PotentialName = TEXT("");
+	FString PotentialName;
 	UObject* ExistingObject = NULL;
 	int32 LightmapIndex = 0;
 	// Search for an unused name
@@ -1993,11 +1993,11 @@ FName FLightMapPendingTexture::GetLightmapName(int32 TextureIndex, int32 Coeffic
 	{
 		if (CoefficientIndex < NUM_HQ_LIGHTMAP_COEF)
 		{
-			PotentialName = FString(TEXT("HQ_Lightmap")) + FString::FromInt(LightmapIndex) + TEXT("_") + FString::FromInt(TextureIndex);
+			PotentialName = FString("HQ_Lightmap") + FString::FromInt(LightmapIndex) + TEXT("_") + FString::FromInt(TextureIndex);
 		}
 		else
 		{
-			PotentialName = FString(TEXT("LQ_Lightmap")) + TEXT("_") + FString::FromInt(LightmapIndex) + TEXT("_") + FString::FromInt(TextureIndex);
+			PotentialName = FString("LQ_Lightmap") + TEXT("_") + FString::FromInt(LightmapIndex) + TEXT("_") + FString::FromInt(TextureIndex);
 		}
 		ExistingObject = FindObject<UObject>(Outer, *PotentialName);
 		LightmapIndex++;
@@ -2008,13 +2008,13 @@ FName FLightMapPendingTexture::GetLightmapName(int32 TextureIndex, int32 Coeffic
 
 FName FLightMapPendingTexture::GetSkyOcclusionTextureName(int32 TextureIndex)
 {
-	FString PotentialName = TEXT("");
+	FString PotentialName;
 	UObject* ExistingObject = NULL;
 	int32 LightmapIndex = 0;
 	// Search for an unused name
 	do
 	{
-		PotentialName = FString(TEXT("SkyOcclusion")) + FString::FromInt(LightmapIndex) + TEXT("_") + FString::FromInt(TextureIndex);
+		PotentialName = FString("SkyOcclusion") + FString::FromInt(LightmapIndex) + TEXT("_") + FString::FromInt(TextureIndex);
 
 		ExistingObject = FindObject<UObject>(Outer, *PotentialName);
 		LightmapIndex++;
@@ -2025,13 +2025,13 @@ FName FLightMapPendingTexture::GetSkyOcclusionTextureName(int32 TextureIndex)
 
 FName FLightMapPendingTexture::GetAOMaterialMaskTextureName(int32 TextureIndex)
 {
-	FString PotentialName = TEXT("");
+	FString PotentialName;
 	UObject* ExistingObject = NULL;
 	int32 LightmapIndex = 0;
 	// Search for an unused name
 	do
 	{
-		PotentialName = FString(TEXT("AOMaterialMask")) + FString::FromInt(LightmapIndex) + TEXT("_") + FString::FromInt(TextureIndex);
+		PotentialName = FString("AOMaterialMask") + FString::FromInt(LightmapIndex) + TEXT("_") + FString::FromInt(TextureIndex);
 
 		ExistingObject = FindObject<UObject>(Outer, *PotentialName);
 		LightmapIndex++;
@@ -2042,13 +2042,13 @@ FName FLightMapPendingTexture::GetAOMaterialMaskTextureName(int32 TextureIndex)
 
 FName FLightMapPendingTexture::GetShadowTextureName(int32 TextureIndex)
 {
-	FString PotentialName = TEXT("");
+	FString PotentialName;
 	UObject* ExistingObject = NULL;
 	int32 LightmapIndex = 0;
 	// Search for an unused name
 	do
 	{
-		PotentialName = FString(TEXT("StaticShadow")) + FString::FromInt(LightmapIndex) + TEXT("_") + FString::FromInt(TextureIndex);
+		PotentialName = FString("StaticShadow") + FString::FromInt(LightmapIndex) + TEXT("_") + FString::FromInt(TextureIndex);
 
 		ExistingObject = FindObject<UObject>(Outer, *PotentialName);
 		LightmapIndex++;
@@ -2058,7 +2058,7 @@ FName FLightMapPendingTexture::GetShadowTextureName(int32 TextureIndex)
 
 FName FLightMapPendingTexture::GetVirtualTextureName(int32 TextureIndex, int32 CoefficientIndex)
 {
-	FString PotentialName = TEXT("");
+	FString PotentialName;
 	UObject* ExistingObject = NULL;
 	int32 LightmapIndex = 0;
 	// Search for an unused name
@@ -2066,11 +2066,11 @@ FName FLightMapPendingTexture::GetVirtualTextureName(int32 TextureIndex, int32 C
 	{
 		if (CoefficientIndex < NUM_HQ_LIGHTMAP_COEF)
 		{
-			PotentialName = FString(TEXT("VirtualTexture")) + FString::FromInt(LightmapIndex) + TEXT("_") + FString::FromInt(TextureIndex) + FString(TEXT("_HQ"));
+			PotentialName = FString("VirtualTexture") + FString::FromInt(LightmapIndex) + TEXT("_") + FString::FromInt(TextureIndex) + FString("_HQ");
 		}
 		else
 		{
-			PotentialName = FString(TEXT("VirtualTexture")) + FString::FromInt(LightmapIndex) + TEXT("_") + FString::FromInt(TextureIndex) + FString(TEXT("_LQ"));
+			PotentialName = FString("VirtualTexture") + FString::FromInt(LightmapIndex) + TEXT("_") + FString::FromInt(TextureIndex) + FString("_LQ");
 		}
 
 		ExistingObject = FindObject<UObject>(Outer, *PotentialName);

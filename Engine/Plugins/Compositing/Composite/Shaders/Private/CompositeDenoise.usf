@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ScreenPass.ush"
 
 #include "CompositeColorKeyerCommon.ush"
 
@@ -16,9 +17,11 @@
 #define LDS_ARRAY_SIZE (LDS_TILE_WIDTH * LDS_TILE_WIDTH)
 #define THREADGROUP_TOTAL (TILE_SIZE * TILE_SIZE)
 
-Texture2D InputTexture;
+Texture2D Input_Texture;
+SamplerState Input_Sampler;
+SCREEN_PASS_TEXTURE_VIEWPORT(Input)
+
 RWTexture2D<float4> RWOutputTexture;
-uint2 Dimensions;
 
 groupshared float4 SharedColor[LDS_ARRAY_SIZE];
 
@@ -67,13 +70,13 @@ void MainCS(
 			uint2 TexelLocation =  GroupTexelOffset + uint2(
 				LinearGroupThreadId % LDS_TILE_WIDTH,
 				LinearGroupThreadId / LDS_TILE_WIDTH);
-			TexelLocation = min(TexelLocation, Dimensions - 1);
+			TexelLocation = min(TexelLocation, uint2(Input_ViewportSize) - 1);
 
 			if ((LinearGroupThreadId < LDS_ARRAY_SIZE) ||
 				(i != LoadCount - 1) ||
 				(LDS_ARRAY_SIZE % THREADGROUP_TOTAL) == 0)
 			{
-				SharedColor[LinearGroupThreadId] = InputTexture[TexelLocation];
+				SharedColor[LinearGroupThreadId] = Input_Texture[TexelLocation + uint2(Input_ViewportMin)];
 			}
 			LinearGroupThreadId += THREADGROUP_TOTAL;
 		}
@@ -82,7 +85,7 @@ void MainCS(
 	GroupMemoryBarrierWithGroupSync();
 
     // Discard out-of-bound texels
-    if (any(DispatchThreadId >= Dimensions))
+    if (any(DispatchThreadId >= uint2(Input_ViewportSize)))
     {
         return;
     }

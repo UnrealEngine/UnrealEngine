@@ -28,7 +28,7 @@ void BarycentricCoordinatesForOddLods<T>::Init(const RigGeometry<T>& headRigGeom
 
             for (int vID = 0; vID < headRigGeometry.GetMesh(headMeshIndex).Vertices().cols(); ++vID)
             {
-                auto [tID, bcWeights, dist] = aabbTree.getClosestPoint(headRigGeometry.GetMesh(headMeshIndex).Vertices().col(vID).transpose(), std::numeric_limits<float>::max());
+                auto [tID, bcWeights, dist] = aabbTree.getClosestPoint(headRigGeometry.GetMesh(headMeshIndex).Vertices().col(vID).transpose(), std::numeric_limits<float>::infinity());
 
                 if (tID != -1)
                 {

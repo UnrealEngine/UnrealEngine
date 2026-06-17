@@ -22,7 +22,7 @@ namespace BuildPatchServices
 		/**
 		 * Virtual destructor.
 		 */
-		virtual ~IPrerequisites() { }
+		virtual ~IPrerequisites() = default;
 
 		/**
 		 * Runs any prerequisites associated with the installation.

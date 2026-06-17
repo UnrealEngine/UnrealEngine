@@ -12,6 +12,7 @@
 #include "HAL/IConsoleManager.h"
 #include "IAjaMediaOutputModule.h"
 #include "IAjaMediaModule.h"
+#include "IMediaIOCoreModule.h"
 #include "MediaIOCoreDefinitions.h"
 #include "MediaIOCoreFileWriter.h"
 #include "MediaIOCoreSubsystem.h"
@@ -164,30 +165,6 @@ namespace AjaMediaCaptureUtils
 	}
 }
 
-#if WITH_EDITOR
-namespace AjaMediaCaptureAnalytics
-{
-	/**
-	 * @EventName MediaFramework.AjaCaptureStarted
-	 * @Trigger Triggered when a Aja capture of the viewport or render target is started.
-	 * @Type Client
-	 * @Owner MediaIO Team
-	 */
-	void SendCaptureEvent(const FIntPoint& Resolution, const FFrameRate FrameRate, const FString& CaptureType)
-	{
-		if (FEngineAnalytics::IsAvailable())
-		{
-			TArray<FAnalyticsEventAttribute> EventAttributes;
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("CaptureType"), CaptureType));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), Resolution.X)));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), Resolution.Y)));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), FrameRate.ToPrettyText().ToString()));
-			FEngineAnalytics::GetProvider().RecordEvent(TEXT("MediaFramework.AjaCaptureStarted"), EventAttributes);
-		}
-	}
-}
-#endif
-
 bool bAjaWriteInputRawDataCmdEnable = false;
 static FAutoConsoleCommand AjaWriteInputRawDataCmd(
 	TEXT("Aja.WriteInputRawData"),
@@ -270,7 +247,7 @@ bool UAjaMediaCapture::ValidateMediaOutput() const
 	UAjaMediaOutput* AjaMediaOutput = Cast<UAjaMediaOutput>(MediaOutput);
 	if (!AjaMediaOutput)
 	{
-		UE_LOG(LogAjaMediaOutput, Error, TEXT("Can not start the capture. MediaSource's class is not supported."));
+		UE_LOGF(LogAjaMediaOutput, Error, "Can not start the capture. MediaSource's class is not supported.");
 		return false;
 	}
 
@@ -294,12 +271,6 @@ bool UAjaMediaCapture::InitializeCapture()
 		GEngine->GetEngineSubsystem<UMediaIOCoreSubsystem>()->OnBufferReceived_AudioThread().AddUObject(this, &UAjaMediaCapture::OnAudioBufferReceived_AudioThread);
 	}
 	
-	if (bResult)
-	{
-#if WITH_EDITOR
-		AjaMediaCaptureAnalytics::SendCaptureEvent(AjaMediaSource->GetRequestedSize(), FrameRate, GetCaptureSourceType());
-#endif
-	}
 	return bResult;
 }
 
@@ -317,6 +288,12 @@ bool UAjaMediaCapture::UpdateSceneViewportImpl(TSharedPtr<FSceneViewport>& InSce
 }
 
 bool UAjaMediaCapture::UpdateRenderTargetImpl(UTextureRenderTarget2D* InRenderTarget)
+{
+	RestoreViewportTextureAlpha(GetCapturingSceneViewport());
+	return true;
+}
+
+bool UAjaMediaCapture::UpdateMediaTextureImpl(UMediaTexture* InMediaTexture)
 {
 	RestoreViewportTextureAlpha(GetCapturingSceneViewport());
 	return true;
@@ -475,6 +452,37 @@ void UAjaMediaCapture::WaitForGPU(FRHITexture* InRHITexture)
 	}
 }
 
+
+#if WITH_EDITOR
+FString UAjaMediaCapture::GetAnalyticsEventPrefix() const
+{
+	return TEXT("MediaFramework.Aja"); 
+}
+
+void UAjaMediaCapture::GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const
+{
+	Super::GetAnalyticsEventAttributes(EventName, InOutAttributes);
+
+	UAjaMediaOutput* AjaMediaOutput = CastChecked<UAjaMediaOutput>(MediaOutput);
+
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Framerate"), AjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaMode.FrameRate.ToPrettyText().ToString()));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Device"), AjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaConnection.Device.DeviceName));
+
+	if (IMediaIOCoreDeviceProvider* DeviceProvider = IMediaIOCoreModule::Get().GetDeviceProvider(FAjaDeviceProvider::GetProviderName()))
+	{
+		const FString DestStr = FString::Format(TEXT("{0} {1}"), {
+			DeviceProvider->GetTransportName(
+				AjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaConnection.TransportType,
+				AjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaConnection.QuadTransportType).ToString(),
+			AjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaConnection.PortIdentifier });
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Destination"), DestStr));
+	}
+
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Standard"), UEnum::GetValueAsString(AjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaMode.Standard)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Reference"), UEnum::GetValueAsString(AjaMediaOutput->OutputConfiguration.OutputReference)));
+}
+#endif
+
 bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 {
 	check(InAjaMediaOutput);
@@ -482,7 +490,7 @@ bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 	IAjaMediaModule& MediaModule = FModuleManager::LoadModuleChecked<IAjaMediaModule>(TEXT("AjaMedia"));
 	if (!MediaModule.CanBeUsed())
 	{
-		UE_LOG(LogAjaMediaOutput, Warning, TEXT("The AjaMediaCapture can't open MediaOutput '%s' because Aja card cannot be used. Are you in a Commandlet? You may override this behavior by launching with -ForceAjaUsage"), *InAjaMediaOutput->GetName());
+		UE_LOGF(LogAjaMediaOutput, Warning, "The AjaMediaCapture can't open MediaOutput '%ls' because Aja card cannot be used. Are you in a Commandlet? You may override this behavior by launching with -ForceAjaUsage", *InAjaMediaOutput->GetName());
 		return false;
 	}
 
@@ -497,7 +505,7 @@ bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 	{
 		if (InAjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaMode.Standard != EMediaIOStandardType::Progressive)
 		{
-			UE_LOG(LogAjaMediaOutput, Warning, TEXT("GPU DMA is not supported with interlaced, defaulting to regular path."));
+			UE_LOGF(LogAjaMediaOutput, Warning, "GPU DMA is not supported with interlaced, defaulting to regular path.");
 			TextureTransfer.Reset();
 		}
 	}
@@ -546,7 +554,7 @@ bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 	{
 		if (!CreateAudioOutput(AudioDeviceHandle, InAjaMediaOutput))
 		{
-			UE_LOG(LogAjaMediaOutput, Error, TEXT("Failed to initialize audio output."));
+			UE_LOGF(LogAjaMediaOutput, Error, "Failed to initialize audio output.");
 		}
 	}
 	
@@ -562,7 +570,7 @@ bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 	OutputChannel = MakePimpl<FAJAOutputChannel>();
 	if (!OutputChannel->Initialize(DeviceOptions, ChannelOptions))
 	{
-		UE_LOG(LogAjaMediaOutput, Warning, TEXT("The AJA output port for '%s' could not be opened."), *InAjaMediaOutput->GetName());
+		UE_LOGF(LogAjaMediaOutput, Warning, "The AJA output port for '%ls' could not be opened.", *InAjaMediaOutput->GetName());
 		OutputChannel.Reset();
 		OutputCallback.Reset();
 		return false;
@@ -574,7 +582,7 @@ bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 		bool bLockToVsync = CVar->GetValueOnGameThread() != 0;
 		if (bLockToVsync)
 		{
-			UE_LOG(LogAjaMediaOutput, Warning, TEXT("The Engine use VSync and something wants to wait for the sync event. This may break the \"gen-lock\"."));
+			UE_LOGF(LogAjaMediaOutput, Warning, "The Engine use VSync and something wants to wait for the sync event. This may break the \"gen-lock\".");
 		}
 
 		const bool bIsManualReset = false;
@@ -583,7 +591,7 @@ bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 
 	if (ShouldCaptureRHIResource())
 	{
-		UE_LOG(LogAjaMediaOutput, Display, TEXT("Aja capture started using GPU Direct"));
+		UE_LOGF(LogAjaMediaOutput, Display, "Aja capture started using GPU Direct");
 	}
 
 	return true;
@@ -747,12 +755,12 @@ bool UAjaMediaCapture::FAjaOutputCallback::OnOutputFrameCopied(const AJA::AJAOut
 			static const int32 NumMaxFrameBeforeWarning = 50;
 			if (PreviousDroppedCount % NumMaxFrameBeforeWarning == 0)
 			{
-				UE_LOG(LogAjaMediaOutput, Warning, TEXT("Loosing frames on AJA output %s. The current count is %d."), *Owner->PortName, PreviousDroppedCount);
+				UE_LOGF(LogAjaMediaOutput, Warning, "Loosing frames on AJA output %ls. The current count is %lld.", *Owner->PortName, PreviousDroppedCount);
 			}
 		}
 		else if (PreviousDroppedCount > 0)
 		{
-			UE_LOG(LogAjaMediaOutput, Warning, TEXT("Lost %d frames on AJA output %s. Frame rate may be too slow."), PreviousDroppedCount, *Owner->PortName);
+			UE_LOGF(LogAjaMediaOutput, Warning, "Lost %lld frames on AJA output %ls. Frame rate may be too slow.", PreviousDroppedCount, *Owner->PortName);
 			PreviousDroppedCount = 0;
 		}
 	}

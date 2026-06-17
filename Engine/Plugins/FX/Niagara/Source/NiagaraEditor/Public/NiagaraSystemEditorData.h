@@ -126,6 +126,7 @@ public:
 	
 	NIAGARAEDITOR_API UNiagaraScriptVariable* FindOrAddUserScriptVariable(FNiagaraVariable UserParameter, UNiagaraSystem& System);
 	NIAGARAEDITOR_API const UNiagaraScriptVariable* FindUserScriptVariable(FGuid UserParameterGuid) const;
+	NIAGARAEDITOR_API const UNiagaraScriptVariable* FindUserScriptVariable(FNiagaraVariable UserParameter, const UNiagaraSystem& System) const;
 	NIAGARAEDITOR_API bool RenameUserScriptVariable(FNiagaraVariable OldVariable, FName NewName);
 	NIAGARAEDITOR_API bool RemoveUserScriptVariable(FNiagaraVariable Variable);
 
@@ -133,6 +134,12 @@ public:
 	NIAGARAEDITOR_API void SetAssetViewportSettings(FNiagaraPerAssetViewportSettings InSettings);
 	NIAGARAEDITOR_API void SetUseOrbitMode(bool bInUseOrbitMode);
 	
+	bool GetViewportManualFocusDistanceEnabled() const { return bViewportManualFocusDistanceEnabled; }
+	void SetViewportManualFocusDistanceEnabled(bool bEnabled) { bViewportManualFocusDistanceEnabled = bEnabled; }
+
+	float GetViewportManualFocusDistance() const { return ViewportManualFocusDistance; }
+	void SetViewportManualFocusDistance(float Distance) { ViewportManualFocusDistance = FMath::Max(Distance, 1.0f); }
+
 	/** Contains the root ids for organizing user parameters. */
 	UPROPERTY()
 	TObjectPtr<UHierarchyRoot> UserParameterHierarchy;
@@ -179,4 +186,10 @@ private:
 	TArray<TObjectPtr<UNiagaraScriptVariable>> UserParameterMetaData;
 	
 	FOnUserParameterScriptVariablesSynced OnUserParameterScriptVariablesSyncedDelegate;
+
+	UPROPERTY()
+	bool bViewportManualFocusDistanceEnabled = false;
+
+	UPROPERTY()
+	float ViewportManualFocusDistance = 100.0f;
 };

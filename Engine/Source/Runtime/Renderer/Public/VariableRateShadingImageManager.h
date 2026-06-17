@@ -9,10 +9,19 @@
 
 #include "Logging/LogMacros.h"
 #include "RHI.h"
-#include "RendererInterface.h"
 #include "RenderGraphDefinitions.h"
+#include "RenderResource.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "RendererInterface.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 struct FMinimalSceneTextures; // Forward declaration from SceneTextures.
+
+class FViewInfo;
+class FSceneView;
+class FSceneViewFamily;
+struct IPooledRenderTarget;
 
 class IVariableRateShadingImageGenerator;
 
@@ -162,7 +171,7 @@ RENDERER_API extern TGlobalResource<FVariableRateShadingImageManager> GVRSImageM
 class IVariableRateShadingImageGenerator
 {
 public:
-	virtual ~IVariableRateShadingImageGenerator() {};
+	virtual ~IVariableRateShadingImageGenerator() = default;
 
 	// Returns cached VRS image.
 	virtual FRDGTextureRef GetImage(FRDGBuilder& GraphBuilder, const FViewInfo& ViewInfo, FVariableRateShadingImageManager::EVRSImageType ImageType, bool bGetSoftwareImage = false) = 0;

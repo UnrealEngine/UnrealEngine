@@ -125,12 +125,12 @@ void FAnimPose::SetPose(USkeletalMeshComponent* Component)
 				}
 				else
 				{
-					UE_LOG(LogAnimationPoseScripting, Warning, TEXT("Failed to find local Bone Index for Skeleton Bone Index %i [%s]"), SkeletonBoneIndex, *ContextBoneContainer.GetReferenceSkeleton().GetBoneName(SkeletonBoneIndex).ToString());
+					UE_LOGF(LogAnimationPoseScripting, Warning, "Failed to find local Bone Index for Skeleton Bone Index %i [%ls]", SkeletonBoneIndex, *ContextBoneContainer.GetReferenceSkeleton().GetBoneName(SkeletonBoneIndex).ToString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogAnimationPoseScripting, Warning, TEXT("Failed to find Skeleton index for Compact Pose Bone Index %i"), BoneIndex);
+				UE_LOGF(LogAnimationPoseScripting, Warning, "Failed to find Skeleton index for Compact Pose Bone Index %i", BoneIndex);
 			}
 		}
 
@@ -164,7 +164,7 @@ void FAnimPose::GenerateWorldSpaceTransforms()
 	}
 	else
 	{
-		UE_LOG(LogAnimationPoseScripting, Warning, TEXT("Anim Pose was not previously populated"));
+		UE_LOGF(LogAnimationPoseScripting, Warning, "Anim Pose was not previously populated");
 	}
 }
 
@@ -188,12 +188,12 @@ void FAnimPose::SetPose(const FAnimationPoseData& PoseData)
 				}
 				else
 				{
-					UE_LOG(LogAnimationPoseScripting, Warning, TEXT("Failed to find local Bone Index for Skeleton Bone Index %i [%s]"), SkeletonBoneIndex, *ContextBoneContainer.GetReferenceSkeleton().GetBoneName(SkeletonBoneIndex).ToString());
+					UE_LOGF(LogAnimationPoseScripting, Warning, "Failed to find local Bone Index for Skeleton Bone Index %i [%ls]", SkeletonBoneIndex, *ContextBoneContainer.GetReferenceSkeleton().GetBoneName(SkeletonBoneIndex).ToString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogAnimationPoseScripting, Warning, TEXT("Failed to find Skeleton index for Compact Pose Bone Index %i"), BoneIndex.GetInt());
+				UE_LOGF(LogAnimationPoseScripting, Warning, "Failed to find Skeleton index for Compact Pose Bone Index %i", BoneIndex.GetInt());
 			}
 		}
 
@@ -232,7 +232,7 @@ void FAnimPose::SetPose(const FAnimationPoseData& PoseData)
 	}
 	else
 	{
-		UE_LOG(LogAnimationPoseScripting, Warning, TEXT("Anim Pose was not previously initialized"));
+		UE_LOGF(LogAnimationPoseScripting, Warning, "Anim Pose was not previously initialized");
 	}
 }
 
@@ -245,7 +245,7 @@ void FAnimPose::SetToRefPose()
 	}
 	else
 	{
-		UE_LOG(LogAnimationPoseScripting, Warning, TEXT("Anim Pose was not previously initialized"));
+		UE_LOGF(LogAnimationPoseScripting, Warning, "Anim Pose was not previously initialized");
 	}
 }
 
@@ -296,12 +296,12 @@ const FTransform& UAnimPoseExtensions::GetBonePose(const FAnimPose& Pose, FName 
 		}
 		else
 		{
-			UE_LOG(LogAnimationPoseScripting, Warning, TEXT("No bone with name %s was found"), *BoneName.ToString());
+			UE_LOGF(LogAnimationPoseScripting, Warning, "No bone with name %ls was found", *BoneName.ToString());
 		}
 	}
 	else
 	{		
-		UE_LOG(LogAnimationPoseScripting, Error, TEXT("Provided Pose is not valid"));	
+		UE_LOGF(LogAnimationPoseScripting, Error, "Provided Pose is not valid");	
 	}
 	return FTransform::Identity;
 }
@@ -328,12 +328,12 @@ void UAnimPoseExtensions::SetBonePose(FAnimPose& Pose, FTransform Transform, FNa
 		}
 		else
 		{
-			UE_LOG(LogAnimationPoseScripting, Warning, TEXT("No bone with name %s was found"), *BoneName.ToString());
+			UE_LOGF(LogAnimationPoseScripting, Warning, "No bone with name %ls was found", *BoneName.ToString());
 		}
 	}
 	else
 	{		
-		UE_LOG(LogAnimationPoseScripting, Error, TEXT("Provided Pose is not valid"));	
+		UE_LOGF(LogAnimationPoseScripting, Error, "Provided Pose is not valid");	
 	}
 }
 	
@@ -348,12 +348,12 @@ const FTransform& UAnimPoseExtensions::GetRefBonePose(const FAnimPose& Pose, FNa
 		}
 		else
 		{
-			UE_LOG(LogAnimationPoseScripting, Warning, TEXT("No bone with name %s was found"), *BoneName.ToString());
+			UE_LOGF(LogAnimationPoseScripting, Warning, "No bone with name %ls was found", *BoneName.ToString());
 		}
 	}
 	else
 	{		
-		UE_LOG(LogAnimationPoseScripting, Error, TEXT("Provided Pose is not valid"));	
+		UE_LOGF(LogAnimationPoseScripting, Error, "Provided Pose is not valid");	
 	}
 
 	return FTransform::Identity;	
@@ -376,12 +376,12 @@ FTransform UAnimPoseExtensions::GetRelativeTransform(const FAnimPose& Pose, FNam
 		}
 		else
 		{
-			UE_LOG(LogAnimationPoseScripting, Warning, TEXT("No bone with name %s or %s was found"), *FromBoneName.ToString(), *ToBoneName.ToString());
+			UE_LOGF(LogAnimationPoseScripting, Warning, "No bone with name %ls or %ls was found", *FromBoneName.ToString(), *ToBoneName.ToString());
 		}
 	}
 	else
 	{		
-		UE_LOG(LogAnimationPoseScripting, Error, TEXT("Provided Pose is not valid"));	
+		UE_LOGF(LogAnimationPoseScripting, Error, "Provided Pose is not valid");	
 	}
 
 	return FTransform::Identity;
@@ -401,12 +401,12 @@ FTransform UAnimPoseExtensions::GetRelativeToRefPoseTransform(const FAnimPose& P
 		}
 		else
 		{
-			UE_LOG(LogAnimationPoseScripting, Warning, TEXT("No bone with name %s was found"), *BoneName.ToString());
+			UE_LOGF(LogAnimationPoseScripting, Warning, "No bone with name %ls was found", *BoneName.ToString());
 		}
 	}
 	else
 	{		
-		UE_LOG(LogAnimationPoseScripting, Error, TEXT("Provided Pose is not valid"));	
+		UE_LOGF(LogAnimationPoseScripting, Error, "Provided Pose is not valid");	
 	}
 
 	return FTransform::Identity;
@@ -429,12 +429,12 @@ FTransform UAnimPoseExtensions::GetRefPoseRelativeTransform(const FAnimPose& Pos
 		}
 		else
 		{
-			UE_LOG(LogAnimationPoseScripting, Warning, TEXT("No bone with name %s or %s was found"), *FromBoneName.ToString(), *ToBoneName.ToString());
+			UE_LOGF(LogAnimationPoseScripting, Warning, "No bone with name %ls or %ls was found", *FromBoneName.ToString(), *ToBoneName.ToString());
 		}
 	}
 	else
 	{		
-		UE_LOG(LogAnimationPoseScripting, Error, TEXT("Provided Pose is not valid"));	
+		UE_LOGF(LogAnimationPoseScripting, Error, "Provided Pose is not valid");	
 	}
 
 	return FTransform::Identity;
@@ -461,12 +461,12 @@ FTransform UAnimPoseExtensions::GetSocketPose(const FAnimPose& Pose, FName Socke
 		}
 		else
 		{
-			UE_LOG(LogAnimationPoseScripting, Warning, TEXT("No socket with name %s was found"), *SocketName.ToString());
+			UE_LOGF(LogAnimationPoseScripting, Warning, "No socket with name %ls was found", *SocketName.ToString());
 		}
 	}
 	else
 	{		
-		UE_LOG(LogAnimationPoseScripting, Error, TEXT("Provided Pose is not valid"));	
+		UE_LOGF(LogAnimationPoseScripting, Error, "Provided Pose is not valid");	
 	}
 		
 	return FTransform::Identity;
@@ -531,33 +531,33 @@ void UAnimPoseExtensions::EvaluateAnimationBlueprintWithInputPose(const FAnimPos
 						}
 						else
 						{
-							UE_LOG(LogAnimationPoseScripting, Warning, TEXT("Failed to retrieve Input Pose Node from Animation Graph %s"), *AnimationBlueprint->GetName());	
+							UE_LOGF(LogAnimationPoseScripting, Warning, "Failed to retrieve Input Pose Node from Animation Graph %ls", *AnimationBlueprint->GetName());	
 						}
 					}
 					else
 					{
-						UE_LOG(LogAnimationPoseScripting, Error, TEXT("Animation Blueprint target Skeleton %s does not match Target Skeletal Mesh its Skeleton %s"), *AnimGeneratedClass->TargetSkeleton->GetName(), *TargetSkeletalMesh->GetSkeleton()->GetName());	
+						UE_LOGF(LogAnimationPoseScripting, Error, "Animation Blueprint target Skeleton %ls does not match Target Skeletal Mesh its Skeleton %ls", *AnimGeneratedClass->TargetSkeleton->GetName(), *TargetSkeletalMesh->GetSkeleton()->GetName());	
 					}
 				
 				}
 				else
 				{
-					UE_LOG(LogAnimationPoseScripting, Warning, TEXT("Failed to retrieve Animation Blueprint generated class"));	
+					UE_LOGF(LogAnimationPoseScripting, Warning, "Failed to retrieve Animation Blueprint generated class");	
 				}
 			}
 			else
 			{
-				UE_LOG(LogAnimationPoseScripting, Warning, TEXT("Invalid Animation Blueprint"));			
+				UE_LOGF(LogAnimationPoseScripting, Warning, "Invalid Animation Blueprint");			
 			}	
 		}
 		else
 		{		
-			UE_LOG(LogAnimationPoseScripting, Warning, TEXT("Invalid Target Skeletal Mesh"));
+			UE_LOGF(LogAnimationPoseScripting, Warning, "Invalid Target Skeletal Mesh");
 		}
 	}
 	else
 	{		
-		UE_LOG(LogAnimationPoseScripting, Error, TEXT("Provided Pose is not valid"));	
+		UE_LOGF(LogAnimationPoseScripting, Error, "Provided Pose is not valid");	
 	}
 }
 
@@ -582,7 +582,7 @@ void UAnimPoseExtensions::GetReferencePose(USkeleton* Skeleton, FAnimPose& OutPo
 	}
 	else
 	{		
-		UE_LOG(LogAnimationPoseScripting, Error, TEXT("Invalid Skeleton provided"));	
+		UE_LOGF(LogAnimationPoseScripting, Error, "Invalid Skeleton provided");	
 	}
 }
 
@@ -730,13 +730,13 @@ void UAnimPoseExtensions::GetAnimPoseAtTimeIntervals(const UAnimSequenceBase* An
 			}
 			else
 			{
-				UE_LOG(LogAnimationPoseScripting, Warning, TEXT("Invalid time value %f for Animation Sequence %s supplied for GetBonePosesForTime"), EvalInterval, *AnimationSequenceBase->GetName());
+				UE_LOGF(LogAnimationPoseScripting, Warning, "Invalid time value %f for Animation Sequence %ls supplied for GetBonePosesForTime", EvalInterval, *AnimationSequenceBase->GetName());
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogAnimationPoseScripting, Warning, TEXT("Invalid Animation Sequence supplied for GetBonePosesForTime"));
+		UE_LOGF(LogAnimationPoseScripting, Warning, "Invalid Animation Sequence supplied for GetBonePosesForTime");
 	}
 }
 

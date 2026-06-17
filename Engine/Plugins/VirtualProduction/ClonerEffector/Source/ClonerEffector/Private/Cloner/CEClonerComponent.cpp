@@ -9,6 +9,7 @@
 #include "Cloner/Layouts/CEClonerLayoutBase.h"
 #include "Components/BillboardComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "DataInterface/NiagaraDataInterfaceArrayMesh.h"
 #include "Engine/Level.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
@@ -17,6 +18,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/EnumerateRange.h"
+#include "NiagaraFunctionLibrary.h"
 #include "NiagaraMeshRendererProperties.h"
 #include "NiagaraSystem.h"
 #include "Settings/CEClonerEffectorSettings.h"
@@ -31,6 +33,7 @@
 #include "Misc/MessageDialog.h"
 #include "Misc/ScopedSlowTask.h"
 #include "ScopedTransaction.h"
+#include "UObject/ObjectSaveContext.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "CEClonerComponent"
@@ -119,6 +122,15 @@ void UCEClonerComponent::PostLoad()
 }
 
 #if WITH_EDITOR
+void UCEClonerComponent::PreSave(FObjectPreSaveContext InSaveContext)
+{
+	Super::PreSave(InSaveContext);
+
+	// Used MIDs could get gc'd on save, causing the mesh renderer to have an array of dangling pointers.
+	// MarkRenderStateDirty to update to the latest state.
+	MarkRenderStateDirty();
+}
+
 void UCEClonerComponent::PreDuplicate(FObjectDuplicationParameters& InParams)
 {
 	Super::PreDuplicate(InParams);
@@ -195,10 +207,10 @@ void UCEClonerComponent::OnComponentDestroyed(bool bInDestroyingHierarchy)
 
 	FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
 
-	FTSTicker::GetCoreTicker().RemoveTicker(ClonerTickerHandle);
+	FTSTicker::RemoveTicker(ClonerTickerHandle);
 	ClonerTickerHandle.Reset();
 
-	FTSTicker::GetCoreTicker().RemoveTicker(ConversionTickerHandle);
+	FTSTicker::RemoveTicker(ConversionTickerHandle);
 	ConversionTickerHandle.Reset();
 }
 
@@ -253,10 +265,10 @@ void UCEClonerComponent::UpdateDirtyMeshesAsync()
 
 	if (ConversionTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(ConversionTickerHandle);
+		FTSTicker::RemoveTicker(ConversionTickerHandle);
 	}
 
-	UE_LOG(LogCECloner, Verbose, TEXT("%s : Updating %i dirty actor meshes..."), *GetOwner()->GetActorNameOrLabel(), ClonerTree.DirtyItemAttachments.Num());
+	UE_LOGF(LogCECloner, Verbose, "%ls : Updating %i dirty actor meshes...", *GetOwner()->GetActorNameOrLabel(), ClonerTree.DirtyItemAttachments.Num());
 
 	const double StartTime = FPlatformTime::Seconds();
 	const int32 DirtyItemCount = ClonerTree.DirtyItemAttachments.Num();
@@ -313,7 +325,7 @@ void UCEClonerComponent::UpdateDirtyMeshesAsync()
 				}
 			}
 
-			UE_LOG(LogCECloner, Verbose, TEXT("%s : Updated %i dirty actor meshes in %.3fs"), *This->GetOwner()->GetActorNameOrLabel(), DirtyItemCount, FPlatformTime::Seconds() - StartTime);
+			UE_LOGF(LogCECloner, Verbose, "%ls : Updated %i dirty actor meshes in %.3fs", *This->GetOwner()->GetActorNameOrLabel(), DirtyItemCount, FPlatformTime::Seconds() - StartTime);
 
 			// update niagara asset
 			This->OnDirtyMeshesUpdated(/** Success */true);
@@ -375,7 +387,7 @@ void UCEClonerComponent::UpdateActorDynamicMesh(AActor* InActor)
 		ClonerTree.MarkCacheOutdated(InActor);
 	}
 
-	UE_LOG(LogCECloner, Verbose, TEXT("%s : Updated actor dynamic mesh : %s - %i"), *ClonerActor->GetActorNameOrLabel(), *InActor->GetActorNameOrLabel(), Mesh->GetTriangleCount());
+	UE_LOGF(LogCECloner, Verbose, "%ls : Updated actor dynamic mesh : %ls - %i", *ClonerActor->GetActorNameOrLabel(), *InActor->GetActorNameOrLabel(), Mesh->GetTriangleCount());
 }
 
 void UCEClonerComponent::UpdateActorStaticMesh(AActor* InRootActor)
@@ -444,7 +456,7 @@ void UCEClonerComponent::UpdateActorStaticMesh(AActor* InRootActor)
 	RootItem->MeshSize = ClonerTree.GetAttachmentBounds(InRootActor, /** IncludeChildren */true).GetSize();
 #endif
 
-	UE_LOG(LogCECloner, Verbose, TEXT("%s : Updated actor static mesh : %s - %i - %i"), *ClonerActor->GetActorNameOrLabel(), *InRootActor->GetActorNameOrLabel(), Mesh->GetNumTriangles(/** LOD */0), AttachmentItems.Num());
+	UE_LOGF(LogCECloner, Verbose, "%ls : Updated actor static mesh : %ls - %i - %i", *ClonerActor->GetActorNameOrLabel(), *InRootActor->GetActorNameOrLabel(), Mesh->GetNumTriangles(/** LOD */0), AttachmentItems.Num());
 }
 
 void UCEClonerComponent::OnActorStaticMeshPostBuild(UStaticMesh* InMesh)
@@ -495,10 +507,11 @@ void UCEClonerComponent::InitializeCloner()
 
 	bClonerInitialized = true;
 
-	SetAsset(nullptr);
-
 #if WITH_EDITOR
-	OnVisualizerSpriteVisibleChanged();
+	if (GIsEditor)
+	{
+		OnVisualizerSpriteVisibleChanged();
+	}
 
 	// Skip init for preview actor
 	if (Owner->bIsEditorPreviewActor)
@@ -765,14 +778,10 @@ void UCEClonerComponent::SetVisualizerSpriteVisible(bool bInVisible)
 
 int32 UCEClonerComponent::GetMeshCount() const
 {
-	if (const UCEClonerLayoutBase* LayoutSystem = GetActiveLayout())
+	if (const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UE::ClonerEffector::FindMeshArrayDataInterface(const_cast<UCEClonerComponent*>(this)))
 	{
-		if (const UNiagaraMeshRendererProperties* MeshRenderer = LayoutSystem->GetMeshRenderer())
-		{
-			return MeshRenderer->Meshes.Num();
-		}
+		return MeshArrayDI->MeshData.Num();
 	}
-
 	return 0;
 }
 
@@ -872,15 +881,13 @@ void UCEClonerComponent::ConvertToStaticMesh()
 	FScopedSlowTask SlowTask(0.0f, LOCTEXT("ConvertToStaticMesh", "Converting cloner to static mesh"));
 	SlowTask.MakeDialog();
 
-	UE_LOG(LogCECloner, Log, TEXT("%s : Request ConvertToStaticMesh..."), *GetOwner()->GetActorNameOrLabel())
-
 	if (UE::ClonerEffector::Conversion::ConvertClonerToStaticMesh(this))
 	{
-		UE_LOG(LogCECloner, Log, TEXT("%s : ConvertToStaticMesh Completed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOGF(LogCECloner, Log, "%ls : ConvertToStaticMesh Completed", *GetOwner()->GetActorNameOrLabel())
 	}
 	else
 	{
-		UE_LOG(LogCECloner, Warning, TEXT("%s : ConvertToStaticMesh Failed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOGF(LogCECloner, Warning, "%ls : ConvertToStaticMesh Failed", *GetOwner()->GetActorNameOrLabel())
 	}
 }
 
@@ -894,15 +901,13 @@ void UCEClonerComponent::ConvertToDynamicMesh()
 	FScopedSlowTask SlowTask(0.0f, LOCTEXT("ConvertToDynamicMesh", "Converting cloner to dynamic mesh"));
 	SlowTask.MakeDialog();
 
-	UE_LOG(LogCECloner, Log, TEXT("%s : Request ConvertToDynamicMesh..."), *GetOwner()->GetActorNameOrLabel())
-
 	if (UE::ClonerEffector::Conversion::ConvertClonerToDynamicMesh(this))
 	{
-		UE_LOG(LogCECloner, Log, TEXT("%s : ConvertToDynamicMesh Completed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOGF(LogCECloner, Log, "%ls : ConvertToDynamicMesh Completed", *GetOwner()->GetActorNameOrLabel())
 	}
 	else
 	{
-		UE_LOG(LogCECloner, Warning, TEXT("%s : ConvertToDynamicMesh Failed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOGF(LogCECloner, Warning, "%ls : ConvertToDynamicMesh Failed", *GetOwner()->GetActorNameOrLabel())
 	}
 }
 
@@ -916,15 +921,13 @@ void UCEClonerComponent::ConvertToStaticMeshes()
 	FScopedSlowTask SlowTask(0.0f, LOCTEXT("ConvertToStaticMeshes", "Converting cloner to static meshes"));
 	SlowTask.MakeDialog();
 
-	UE_LOG(LogCECloner, Log, TEXT("%s : Request ConvertToStaticMeshes..."), *GetOwner()->GetActorNameOrLabel())
-
 	if (!UE::ClonerEffector::Conversion::ConvertClonerToStaticMeshes(this).IsEmpty())
 	{
-		UE_LOG(LogCECloner, Log, TEXT("%s : ConvertToStaticMeshes Completed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOGF(LogCECloner, Log, "%ls : ConvertToStaticMeshes Completed", *GetOwner()->GetActorNameOrLabel())
 	}
 	else
 	{
-		UE_LOG(LogCECloner, Warning, TEXT("%s : ConvertToStaticMeshes Failed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOGF(LogCECloner, Warning, "%ls : ConvertToStaticMeshes Failed", *GetOwner()->GetActorNameOrLabel())
 	}
 }
 
@@ -938,15 +941,13 @@ void UCEClonerComponent::ConvertToDynamicMeshes()
 	FScopedSlowTask SlowTask(0.0f, LOCTEXT("ConvertToDynamicMeshes", "Converting cloner to dynamic meshes"));
 	SlowTask.MakeDialog();
 
-	UE_LOG(LogCECloner, Log, TEXT("%s : Request ConvertToDynamicMeshes..."), *GetOwner()->GetActorNameOrLabel())
-
 	if (!UE::ClonerEffector::Conversion::ConvertClonerToDynamicMeshes(this).IsEmpty())
 	{
-		UE_LOG(LogCECloner, Log, TEXT("%s : ConvertToDynamicMeshes Completed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOGF(LogCECloner, Log, "%ls : ConvertToDynamicMeshes Completed", *GetOwner()->GetActorNameOrLabel())
 	}
 	else
 	{
-		UE_LOG(LogCECloner, Warning, TEXT("%s : ConvertToDynamicMeshes Failed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOGF(LogCECloner, Warning, "%ls : ConvertToDynamicMeshes Failed", *GetOwner()->GetActorNameOrLabel())
 	}
 }
 
@@ -960,15 +961,13 @@ void UCEClonerComponent::ConvertToInstancedStaticMeshes()
 	FScopedSlowTask SlowTask(0.0f, LOCTEXT("ConvertToInstancedStaticMeshes", "Converting cloner to instanced static meshes"));
 	SlowTask.MakeDialog();
 
-	UE_LOG(LogCECloner, Log, TEXT("%s : Request ConvertToInstancedStaticMeshes..."), *GetOwner()->GetActorNameOrLabel())
-
 	if (!UE::ClonerEffector::Conversion::ConvertClonerToInstancedStaticMeshes(this).IsEmpty())
 	{
-		UE_LOG(LogCECloner, Log, TEXT("%s : ConvertToInstancedStaticMeshes Completed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOGF(LogCECloner, Log, "%ls : ConvertToInstancedStaticMeshes Completed", *GetOwner()->GetActorNameOrLabel())
 	}
 	else
 	{
-		UE_LOG(LogCECloner, Warning, TEXT("%s : ConvertToInstancedStaticMeshes Failed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOGF(LogCECloner, Warning, "%ls : ConvertToInstancedStaticMeshes Failed", *GetOwner()->GetActorNameOrLabel())
 	}
 }
 #endif
@@ -1335,11 +1334,11 @@ void UCEClonerComponent::OnActiveLayoutLoaded(UCEClonerLayoutBase* InLayout, boo
 
 	if (!bInSuccess)
 	{
-		UE_LOG(LogCECloner, Warning, TEXT("%s : Cloner layout system failed to load %s - %s"), *GetOwner()->GetActorNameOrLabel(), *InLayout->GetLayoutName().ToString(), *InLayout->GetLayoutAssetPath());
+		UE_LOGF(LogCECloner, Warning, "%ls : Cloner layout system failed to load %ls - %ls", *GetOwner()->GetActorNameOrLabel(), *InLayout->GetLayoutName().ToString(), *InLayout->GetLayoutAssetPath());
 		return;
 	}
 
-	UE_LOG(LogCECloner, Log, TEXT("%s : Cloner layout system loaded %s - %s"), *GetOwner()->GetActorNameOrLabel(), *InLayout->GetLayoutName().ToString(), *InLayout->GetLayoutAssetPath());
+	UE_LOGF(LogCECloner, Verbose, "%ls : Cloner layout system loaded %ls - %ls", *GetOwner()->GetActorNameOrLabel(), *InLayout->GetLayoutName().ToString(), *InLayout->GetLayoutAssetPath());
 
 	OnClonerLayoutLoadedDelegate.Broadcast(this, InLayout);
 
@@ -1371,7 +1370,7 @@ void UCEClonerComponent::ActivateLayout(UCEClonerLayoutBase* InLayout)
 
 	ActiveLayout = InLayout;
 
-	UE_LOG(LogCECloner, Log, TEXT("%s : Cloner layout system changed %s - %s"), *GetOwner()->GetActorNameOrLabel(), *InLayout->GetLayoutName().ToString(), *InLayout->GetLayoutAssetPath());
+	UE_LOGF(LogCECloner, Verbose, "%ls : Cloner layout system changed %ls - %ls", *GetOwner()->GetActorNameOrLabel(), *InLayout->GetLayoutName().ToString(), *InLayout->GetLayoutAssetPath());
 
 	OnActiveLayoutChanged();
 
@@ -1430,6 +1429,12 @@ void UCEClonerComponent::UpdateClonerMeshes()
 		return;
 	}
 
+	const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UE::ClonerEffector::FindMeshArrayDataInterface(this);
+	if (!MeshArrayDI)
+	{
+		return;
+	}
+
 	UNiagaraSystem* ActiveSystem = GetAsset();
 
 	if (!ActiveSystem || !ActiveLayout)
@@ -1439,7 +1444,7 @@ void UCEClonerComponent::UpdateClonerMeshes()
 
 	if (ActiveLayout->GetSystem() != ActiveSystem)
 	{
-		UE_LOG(LogCECloner, Warning, TEXT("%s : Invalid system for cloner layout"), *ClonerActor->GetActorNameOrLabel());
+		UE_LOGF(LogCECloner, Warning, "%ls : Invalid system for cloner layout", *ClonerActor->GetActorNameOrLabel());
 		return;
 	}
 
@@ -1447,44 +1452,44 @@ void UCEClonerComponent::UpdateClonerMeshes()
 
 	if (!MeshRenderer)
 	{
-		UE_LOG(LogCECloner, Warning, TEXT("%s : Invalid mesh renderer for cloner system"), *ClonerActor->GetActorNameOrLabel());
+		UE_LOGF(LogCECloner, Warning, "%ls : Invalid mesh renderer for cloner system", *ClonerActor->GetActorNameOrLabel());
 		return;
 	}
 
-	bool bMeshChanged = MeshRenderer->Meshes.Num() != ClonerTree.RootItemAttachments.Num();
+	TArray<FNiagaraMeshRendererMeshPropertiesBase> MeshData = MeshArrayDI->MeshData;
+	bool bMeshChanged = MeshData.Num() != ClonerTree.RootItemAttachments.Num();
 
 	if (ClonerTree.bItemAttachmentsDirty)
 	{
 		// Resize mesh array properly
-		if (MeshRenderer->Meshes.Num() > ClonerTree.RootItemAttachments.Num())
-		{
-			MeshRenderer->Meshes.SetNum(ClonerTree.RootItemAttachments.Num());
-		}
+		MeshData.SetNum(ClonerTree.RootItemAttachments.Num());
 
 		// Set baked meshes in mesh renderer array
 		for (TConstEnumerateRef<FCEClonerAttachmentRootItem> RootItem : EnumerateRange(ClonerTree.RootItemAttachments))
 		{
-			UStaticMesh* StaticMesh = RootItem->MergedBakedMesh.Get();
-			const int32 Index = RootItem.GetIndex();
+			FNiagaraMeshRendererMeshPropertiesBase& MeshProperties = MeshData[RootItem.GetIndex()];
 
-			FNiagaraMeshRendererMeshProperties& MeshProperties = !MeshRenderer->Meshes.IsValidIndex(Index) ? MeshRenderer->Meshes.AddDefaulted_GetRef() : MeshRenderer->Meshes[Index];
-			bMeshChanged |= MeshProperties.Mesh != StaticMesh;
-
-			if (StaticMesh && StaticMesh->GetNumTriangles(0) > 0)
+			UStaticMesh* TargetStaticMesh = RootItem->MergedBakedMesh.Get();
+			if (TargetStaticMesh && TargetStaticMesh->GetNumTriangles(0) <= 0)
 			{
-				MeshProperties.Mesh = StaticMesh;
+				TargetStaticMesh = nullptr;
 			}
-			else
-			{
-				MeshProperties.Mesh = nullptr;
-			}
+			bMeshChanged = bMeshChanged || MeshProperties.Mesh != TargetStaticMesh;
+			MeshProperties.Mesh = TargetStaticMesh;
 
 			if (const AActor* RootActor = RootItem->RootActor.Get())
 			{
 				if (const USceneComponent* SceneComponent = RootActor->GetRootComponent())
 				{
-					MeshProperties.Rotation = GlobalRotation + SceneComponent->GetRelativeRotation();
-					MeshProperties.Scale = GlobalScale * SceneComponent->GetRelativeScale3D();
+					const FRotator TargetRotation = GlobalRotation + SceneComponent->GetRelativeRotation();
+					const FVector TargetScale = GlobalScale * SceneComponent->GetRelativeScale3D();
+
+					bMeshChanged = bMeshChanged 
+						|| !MeshProperties.Rotation.Equals(TargetRotation)
+						|| !MeshProperties.Scale.Equals(TargetScale);
+
+					MeshProperties.Rotation = TargetRotation;
+					MeshProperties.Scale = TargetScale;
 				}
 			}
 		}
@@ -1494,29 +1499,27 @@ void UCEClonerComponent::UpdateClonerMeshes()
 
 	for (const TObjectPtr<UCEClonerExtensionBase>& ActiveExtension : ActiveExtensions)
 	{
+		// Extensions can override mesh renderer meshes array
+		bMeshChanged |= ActiveExtension->OnUpdateClonerMeshes(MeshData);
+	}
+
+	bMeshChanged = bMeshChanged || ClonerTree.RootItemAttachments.Num() != MeshData.Num();
+	if (!bMeshChanged)
+	{
+		return;
+	}
+
+	for (const TObjectPtr<UCEClonerExtensionBase>& ActiveExtension : ActiveExtensions)
+	{
 		ActiveExtension->OnClonerMeshesUpdated();
 	}
 
-	// Extensions could override mesh renderer meshes array
-	bMeshChanged |= ClonerTree.RootItemAttachments.Num() != MeshRenderer->Meshes.Num();
-
-	if (bMeshChanged)
-	{
-		UE_LOG(LogCECloner, Log, TEXT("%s : Cloner mesh updated - %i cached meshes - %i rendered meshes"), *ClonerActor->GetActorNameOrLabel(), ClonerTree.RootItemAttachments.Num(), MeshRenderer->Meshes.Num())
-	}
+	UE_LOGF(LogCECloner, Verbose, "%ls : Cloner mesh updated - %i cached meshes - %i rendered meshes", *ClonerActor->GetActorNameOrLabel(), ClonerTree.RootItemAttachments.Num(), MeshData.Num());
 
 	// Set new number of meshes in renderer
-	SetIntParameter(TEXT("MeshNum"), MeshRenderer->Meshes.Num());
+	SetIntParameter(TEXT("MeshNum"), MeshData.Num());
 
-#if WITH_EDITORONLY_DATA
-	MeshRenderer->OnMeshChanged();
-
-	// Used by other data interfaces to update their cached data
-	MeshRenderer->OnChanged().Broadcast();
-#else
-	FNiagaraSystemUpdateContext ReregisterContext(ActiveSystem, /** bReset */ true);
-#endif
-
+	UNiagaraDataInterfaceArrayMesh::SetNiagaraArrayMesh(this, UE::ClonerEffector::MeshArrayName, MeshData);
 	OnClonerMeshUpdatedDelegate.Broadcast(this);
 }
 

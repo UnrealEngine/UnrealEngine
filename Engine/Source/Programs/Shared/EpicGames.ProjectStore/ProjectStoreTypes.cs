@@ -8,6 +8,7 @@ using System.Linq;
 using System.Net.Http.Headers;
 using System.Net.Http;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
 using System.Text.Json;
 using System.Text;
@@ -54,11 +55,16 @@ namespace EpicGames.ProjectStore
 		/// <summary>
 		/// The list of remote host names for zenserver
 		/// </summary>
-		public List<string> RemoteHostNames { get; } = new List<string>();
+		public List<string> RemoteHostNames { get; } = [];
 		/// <summary>
 		/// The port for zenserver on the host
 		/// </summary>
 		public int HostPort { get; set; } = 8558;
+		/// <summary>
+		/// Authentication details for connecting to zenserver. Null if no authentication is required.
+		/// Stored as an opaque JSON object that is passed through from the platform storage.
+		/// </summary>
+		public JsonElement? HostAuth { get; set; }
 		/// <summary>
 		/// The project identifier for the stored data in zenserver
 		/// </summary>
@@ -94,7 +100,7 @@ namespace EpicGames.ProjectStore
 	/// <summary>
 	/// Exception indicating errors when finding or importing snapshots.
 	/// </summary>
-	public class BuildIndexException : Exception 
+	public class BuildIndexException : Exception
 	{
 		/// <summary>
 		/// Default constructor
@@ -127,16 +133,16 @@ namespace EpicGames.ProjectStore
 	/// Base class for all builds we could want to import, whether discovered via looking them up in the P:/ drive or
 	/// discovered via the Unreal Cloud DDC builds API.
 	/// </summary>
-	#pragma warning disable CA1724
+#pragma warning disable CA1724
 	public abstract class Build
-	#pragma warning restore CA1724
+#pragma warning restore CA1724
 	{
 		/// <summary>
 		/// Delegate used to run command-line applications
 		/// </summary>
-		#pragma warning disable CA1051	
-		protected readonly RunAppDelegate _runApp;
-		#pragma warning restore CA1051	
+#pragma warning disable CA1051
+		protected readonly RunAppDelegate RunApp;
+#pragma warning restore CA1051
 
 		/// <summary>
 		/// Constructor.
@@ -144,7 +150,7 @@ namespace EpicGames.ProjectStore
 		/// <param name="runApp">Delegate used to run command-line applications.</param>
 		protected Build(RunAppDelegate runApp)
 		{
-			_runApp = runApp;
+			RunApp = runApp;
 		}
 
 		/// <summary>
@@ -175,7 +181,7 @@ namespace EpicGames.ProjectStore
 
 		private static string[] GetHostAddresses()
 		{
-			return Dns.GetHostAddresses("", System.Net.Sockets.AddressFamily.InterNetwork).Select(addr => addr.ToString()).ToArray();
+			return [.. Dns.GetHostAddresses("", System.Net.Sockets.AddressFamily.InterNetwork).Select(addr => addr.ToString())];
 		}
 
 		/// <summary>
@@ -183,7 +189,7 @@ namespace EpicGames.ProjectStore
 		/// </summary>
 		public static JsonSerializerOptions GetDefaultJsonSerializerOptions()
 		{
-			JsonSerializerOptions options = new JsonSerializerOptions();
+			JsonSerializerOptions options = new();
 			options.AllowTrailingCommas = true;
 			options.ReadCommentHandling = JsonCommentHandling.Skip;
 			options.PropertyNameCaseInsensitive = true;
@@ -209,15 +215,12 @@ namespace EpicGames.ProjectStore
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA1308", Justification = "We know the hashed strings are safe to lowercase using ToLowerInvariant()")]
 		protected static string GetProjectID(FileReference projectFile)
 		{
-			using (System.Security.Cryptography.MD5 hasher = System.Security.Cryptography.MD5.Create())
-			{
-				byte[] bytes = System.Text.Encoding.UTF8.GetBytes(projectFile.FullName.Replace("\\", "/", StringComparison.InvariantCulture));
-				byte[] hashed = hasher.ComputeHash(bytes);
+			byte[] bytes = Encoding.UTF8.GetBytes(projectFile.FullName.Replace("\\", "/", StringComparison.InvariantCulture));
+			byte[] hashed = System.Security.Cryptography.MD5.HashData(bytes);
 
-				string hexString = Convert.ToHexString(hashed).ToLowerInvariant();
+			string hexString = Convert.ToHexString(hashed).ToLowerInvariant();
 
-				return projectFile.GetFileNameWithoutAnyExtensions() + "." + hexString.Substring(0, 8);
-			}
+			return projectFile.GetFileNameWithoutAnyExtensions() + "." + hexString.Substring(0, 8);
 		}
 
 		/// <summary>
@@ -238,10 +241,10 @@ namespace EpicGames.ProjectStore
 		protected void CreateProject(FileReference projectFile, DirectoryReference rootDirectory, DirectoryReference engineDirectory)
 		{
 			string projectId = GetProjectID(projectFile);
-			StringBuilder projectCreateCommandLine = new StringBuilder();
+			StringBuilder projectCreateCommandLine = new();
 			projectCreateCommandLine.AppendFormat("project-create --force-update {0} {1} {2} {3} {4}", projectId, rootDirectory.FullName, engineDirectory.FullName, projectFile.Directory.FullName, projectFile.FullName);
 
-			_runApp(GetZenExecutable(engineDirectory).FullName, projectCreateCommandLine.ToString());
+			RunApp(GetZenExecutable(engineDirectory).FullName, projectCreateCommandLine.ToString());
 		}
 
 		/// <summary>
@@ -253,6 +256,123 @@ namespace EpicGames.ProjectStore
 				: (OperatingSystem.IsMacOS() ? "Mac" : "Linux"));
 
 			return new FileReference(Path.Combine(engineDirectory.FullName, "Binaries", platform, String.Format("zen{0}", RuntimePlatform.ExeExtension)));
+		}
+
+		/// <summary>
+		/// Retrieves the Zen host auth data from the platform credential store as an opaque JSON element,
+		/// matching the storage used by FPlatformMisc::GetStoredValue(TEXT("Epic Games"), TEXT("Zen"), TEXT("HostAuth")).
+		/// Returns null if no auth data is stored or if reading/parsing fails.
+		/// </summary>
+		private static JsonElement? GetZenHostAuth()
+		{
+			try
+			{
+				string? authJson = null;
+				if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+				{
+					using Microsoft.Win32.RegistryKey? key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Epic Games\Zen");
+					authJson = key?.GetValue("HostAuth") as string;
+				}
+				else
+				{
+					// On Mac and Linux, FPlatformMisc::SetStoredValue writes to an INI file:
+					//   ApplicationSettingsDir() / "Epic Games" / "KeyValueStore.ini"
+					// with section [Zen] and key HostAuth=<value>
+					// Mac ApplicationSettingsDir: ~/Library/Application Support/Epic/
+					// Linux ApplicationSettingsDir: ~/.config/Epic/
+					string appSettingsDir;
+					if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+					{
+						appSettingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+							"Library", "Application Support", "Epic");
+					}
+					else
+					{
+						appSettingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+							".config", "Epic");
+					}
+
+					string iniPath = Path.Combine(appSettingsDir, "Epic Games", "KeyValueStore.ini");
+					if (File.Exists(iniPath))
+					{
+						authJson = ReadIniValue(iniPath, "Zen", "HostAuth");
+					}
+				}
+
+				if (!String.IsNullOrEmpty(authJson))
+				{
+					using JsonDocument doc = JsonDocument.Parse(authJson);
+					return doc.RootElement.Clone();
+				}
+			}
+			catch
+			{
+				// Silently fail - auth is optional
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Reads a value from a UE-style INI file given a section name and key name.
+		/// Handles UE's quoted-string format: if the value is wrapped in double quotes,
+		/// the quotes are stripped and escape sequences are processed to match the
+		/// behavior of FParse::QuotedString / FConfigFile::ShouldExportQuotedString.
+		/// </summary>
+		private static string? ReadIniValue(string iniPath, string sectionName, string keyName)
+		{
+			bool inSection = false;
+			string sectionHeader = $"[{sectionName}]";
+			foreach (string rawLine in File.ReadLines(iniPath))
+			{
+				string line = rawLine.Trim();
+				if (line.StartsWith('['))
+				{
+					inSection = String.Equals(line, sectionHeader, StringComparison.OrdinalIgnoreCase);
+					continue;
+				}
+				if (inSection)
+				{
+					int eqIndex = line.IndexOf('=', StringComparison.Ordinal);
+					if (eqIndex > 0 && String.Equals(line.Substring(0, eqIndex), keyName, StringComparison.OrdinalIgnoreCase))
+					{
+						string raw = line.Substring(eqIndex + 1);
+						if (raw.Length >= 2 && raw[0] == '"' && raw[^1] == '"')
+						{
+							return UnescapeIniQuotedString(raw.AsSpan(1, raw.Length - 2));
+						}
+						return raw;
+					}
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Unescapes a UE INI quoted string value, matching FParse::QuotedString.
+		/// </summary>
+		private static string UnescapeIniQuotedString(ReadOnlySpan<char> value)
+		{
+			StringBuilder sb = new(value.Length);
+			for (int i = 0; i < value.Length; i++)
+			{
+				if (value[i] != '\\' || i + 1 >= value.Length)
+				{
+					sb.Append(value[i]);
+					continue;
+				}
+				char esc = value[++i];
+				switch (esc)
+				{
+					case '\\': sb.Append('\\'); break;
+					case '"':  sb.Append('"');  break;
+					case '\'': sb.Append('\''); break;
+					case 'n':  sb.Append('\n'); break;
+					case 'r':  sb.Append('\r'); break;
+					case 't':  sb.Append('\t'); break;
+					default:   sb.Append('\\'); sb.Append(esc); break;
+				}
+			}
+			return sb.ToString();
 		}
 
 		/// <summary>
@@ -268,13 +388,14 @@ namespace EpicGames.ProjectStore
 				DirectoryReference.CreateDirectory(platformCookDirectory);
 			}
 
-			FileReference projectStoreFile = new FileReference(Path.Combine(platformCookDirectory.FullName, "ue.projectstore"));
+			FileReference projectStoreFile = new(Path.Combine(platformCookDirectory.FullName, "ue.projectstore"));
 
-			ProjectStoreData data = new ProjectStoreData();
+			ProjectStoreData data = new();
 			data.ZenServer = new ZenServerStoreData();
 			data.ZenServer.IsLocalHost = true;
 			data.ZenServer.HostName = "[::1]";
 			data.ZenServer.HostPort = 8558;
+			data.ZenServer.HostAuth = GetZenHostAuth();
 			data.ZenServer.ProjectId = projectId;
 			data.ZenServer.OplogId = platform;
 			data.ZenServer.RemoteHostNames.AddRange(GetHostAddresses());
@@ -383,10 +504,10 @@ namespace EpicGames.ProjectStore
 			/// <summary>
 			/// The list of snapshots contained within this collection.
 			/// </summary>
-			public List<SnapshotDescriptor> Snapshots { get; set; } = new List<SnapshotDescriptor>();
+			public List<SnapshotDescriptor> Snapshots { get; set; } = [];
 		}
 
-		private readonly SnapshotDescriptorCollection _snapshotDescriptors = new SnapshotDescriptorCollection();
+		private readonly SnapshotDescriptorCollection _snapshotDescriptors = new();
 		private readonly int _changelist;
 
 		private void LoadSnapshotDescriptors(string snapshotDescriptorJSON)
@@ -451,11 +572,11 @@ namespace EpicGames.ProjectStore
 
 				string oplogName = descriptor.TargetPlatform;
 
-				StringBuilder oplogCreateCommandLine = new StringBuilder();
+				StringBuilder oplogCreateCommandLine = new();
 				oplogCreateCommandLine.AppendFormat("oplog-create --force-update {0} {1}", projectId, oplogName);
 
-				StringBuilder oplogImportCommandLine = new StringBuilder();
-				oplogImportCommandLine.AppendFormat("oplog-import {0} {1} {2} --ignore-missing-attachments --clean", projectId, oplogName, projectStoreFile.FullName);
+				StringBuilder oplogImportCommandLine = new();
+				oplogImportCommandLine.AppendFormat("oplog-import {0} {1} {2} --clean", projectId, oplogName, projectStoreFile.FullName);
 
 				if (forceImport)
 				{
@@ -490,8 +611,8 @@ namespace EpicGames.ProjectStore
 				}
 
 				FileReference zenExe = GetZenExecutable(engineDirectory);
-				_runApp(zenExe.FullName, oplogCreateCommandLine.ToString());
-				_runApp(zenExe.FullName, oplogImportCommandLine.ToString());
+				RunApp(zenExe.FullName, oplogCreateCommandLine.ToString());
+				RunApp(zenExe.FullName, oplogImportCommandLine.ToString());
 			}
 		}
 
@@ -549,11 +670,11 @@ namespace EpicGames.ProjectStore
 
 			string oplogName = _buildData.Metadata.CookPlatform;
 
-			StringBuilder oplogCreateCommandLine = new StringBuilder();
+			StringBuilder oplogCreateCommandLine = new();
 			oplogCreateCommandLine.AppendFormat("oplog-create --force-update {0} {1}", projectId, oplogName);
 
-			StringBuilder oplogImportCommandLine = new StringBuilder();
-			oplogImportCommandLine.AppendFormat("oplog-import {0} {1} {2} --ignore-missing-attachments --clean", projectId, oplogName, projectStoreFile.FullName);
+			StringBuilder oplogImportCommandLine = new();
+			oplogImportCommandLine.AppendFormat("oplog-import {0} {1} {2} --clean", projectId, oplogName, projectStoreFile.FullName);
 
 			if (forceImport)
 			{
@@ -572,8 +693,8 @@ namespace EpicGames.ProjectStore
 			oplogImportCommandLine.AppendFormat(" --builds-id {0}", _buildData.BuildId);
 
 			FileReference zenExe = GetZenExecutable(engineDirectory);
-			_runApp(zenExe.FullName, oplogCreateCommandLine.ToString());
-			_runApp(zenExe.FullName, oplogImportCommandLine.ToString());
+			RunApp(zenExe.FullName, oplogCreateCommandLine.ToString());
+			RunApp(zenExe.FullName, oplogImportCommandLine.ToString());
 		}
 
 		/// <inheritdoc/>
@@ -594,15 +715,15 @@ namespace EpicGames.ProjectStore
 		/// <param name="runApp">A delegate used to run command-line apps.</param>
 		protected BuildIndex(RunAppDelegate runApp)
 		{
-			_runApp = runApp;
+			RunApp = runApp;
 		}
 
 		/// <summary>
 		/// A delegate used to run command-line apps. See documentation of RunAppDelegate for details.
 		/// </summary>
-		#pragma warning disable CA1051	
-		protected readonly RunAppDelegate _runApp;
-		#pragma warning restore CA1051	
+#pragma warning disable CA1051
+		protected readonly RunAppDelegate RunApp;
+#pragma warning restore CA1051
 
 		/// <summary>
 		/// Retrieves a list of changelists for a given branch/project/platform/runtime that can be imported
@@ -674,7 +795,7 @@ namespace EpicGames.ProjectStore
 
 			string runtimeSuffix = (runtime == "game" ? "" : textInfo.ToTitleCase(runtime));
 
-			if (platform.ToLower() == "win64")
+			if (platform.Equals("win64", StringComparison.OrdinalIgnoreCase))
 			{
 				buildsDir = DirectoryReference.Combine(buildsDir, "Windows" + runtimeSuffix);
 			}
@@ -695,8 +816,8 @@ namespace EpicGames.ProjectStore
 		public override List<int> GetAvailableChangelists(string branch, string project, string platform, string runtime)
 		{
 			DirectoryReference buildsDir = GetBuildsDir(branch, project, platform, runtime);
-			List<DirectoryReference> directories = DirectoryReference.EnumerateDirectories(buildsDir).ToList();
-			List<int> changelists = new List<int>();
+			List<DirectoryReference> directories = [.. DirectoryReference.EnumerateDirectories(buildsDir)];
+			List<int> changelists = [];
 
 			foreach (DirectoryReference d in directories)
 			{
@@ -728,7 +849,7 @@ namespace EpicGames.ProjectStore
 			}
 
 			DirectoryReference buildDir = DirectoryReference.Combine(buildsDir, changelist.ToString());
-			return new FileshareBuild(DirectoryReference.EnumerateFiles(buildDir).First(), foundChangelist, _runApp);
+			return new FileshareBuild(DirectoryReference.EnumerateFiles(buildDir).First(), foundChangelist, RunApp);
 		}
 	}
 
@@ -822,7 +943,7 @@ namespace EpicGames.ProjectStore
 		/// <param name="ns">The Unreal Cloud namespace to search.</param>
 		/// <param name="accessTokenInfo"></param>
 		/// <param name="runApp">A delegate used to run command-line apps.</param>
-		public UnrealCloudDDCBuildIndex(string host, string ns, OidcTokenInfo accessTokenInfo, RunAppDelegate runApp)
+		public UnrealCloudDDCBuildIndex(string host, string ns, IOidcTokenInfo accessTokenInfo, RunAppDelegate runApp)
 			: base(runApp)
 		{
 			_host = host;
@@ -850,12 +971,12 @@ namespace EpicGames.ProjectStore
 
 			IConfiguration config = ProviderConfigurationFactory.BindOptions(authConfig);
 			using (ITokenStore tokenStore = TokenStoreFactory.CreateTokenStore())
-			{ 
+			{
 				OidcTokenManager tokenManager = OidcTokenManager.CreateTokenManager(config, tokenStore);
 
 				try
 				{
-					OidcTokenInfo tokenInfo = await tokenManager.GetAccessToken(authConfig.DefaultProvider);
+					IOidcTokenInfo tokenInfo = await tokenManager.GetAccessToken(authConfig.DefaultProvider);
 					return new UnrealCloudDDCBuildIndex(host, ns, tokenInfo, runApp);
 				}
 				catch (NotLoggedInException)
@@ -865,7 +986,7 @@ namespace EpicGames.ProjectStore
 						throw;
 					}
 
-					OidcTokenInfo tokenInfo = await tokenManager.LoginAsync(authConfig.DefaultProvider);
+					IOidcTokenInfo tokenInfo = await tokenManager.LoginAsync(authConfig.DefaultProvider);
 					return new UnrealCloudDDCBuildIndex(host, ns, tokenInfo, runApp);
 				}
 			}
@@ -890,13 +1011,13 @@ namespace EpicGames.ProjectStore
 			}
 
 			DirectoryReference oidcDir = DirectoryReference.Combine(Unreal.RootDirectory, "Engine", "Binaries", "DotNET", "OidcToken", binaryType);
-			FileReference oidcExe = new FileReference(Path.Combine(oidcDir.FullName, "OidcToken" + RuntimePlatform.ExeExtension));
-			FileReference outputFile = new FileReference(Path.Combine(Path.GetTempPath(), Path.GetTempFileName()));
+			FileReference oidcExe = new(Path.Combine(oidcDir.FullName, "OidcToken" + RuntimePlatform.ExeExtension));
+			FileReference outputFile = new(Path.Combine(Path.GetTempPath(), Path.GetTempFileName()));
 
-			StringBuilder commandLine = new StringBuilder();
+			StringBuilder commandLine = new();
 
 			commandLine.AppendFormat(" --Service={0} --OutFile={1}", cloudAuthServiceName, outputFile.FullName);
-			_runApp(oidcExe.FullName, commandLine.ToString());
+			RunApp(oidcExe.FullName, commandLine.ToString());
 
 			string oidcOutput = FileReference.ReadAllText(outputFile);
 			AccessTokenOutput? token = JsonSerializer.Deserialize<AccessTokenOutput>(oidcOutput);
@@ -910,13 +1031,13 @@ namespace EpicGames.ProjectStore
 
 		class QueryBuildsResponse
 		{
-			public List<UnrealCloudDDCBuildData> Results { get; set; } = new List<UnrealCloudDDCBuildData>();
+			public List<UnrealCloudDDCBuildData> Results { get; set; } = [];
 			public bool PartialResult { get; set; }
 		}
 
 		class QueryBucketsResponse
 		{
-			public List<string> Buckets { get; set; } = new List<string>();
+			public List<string> Buckets { get; set; } = [];
 		}
 
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA1308", Justification = "We know the provided strings are safe to lowercase using ToLowerInvariant()")]
@@ -942,7 +1063,7 @@ namespace EpicGames.ProjectStore
 				platform = "linuxserver";
 			}
 
-			return String.Format("{0}.oplog.{1}.{2}",  project, branch, platform);
+			return String.Format("{0}.oplog.{1}.{2}", project, branch, platform);
 		}
 
 		/// <summary>
@@ -954,12 +1075,12 @@ namespace EpicGames.ProjectStore
 		/// <exception cref="BuildIndexException">Raised on request failure or unexpected response format.</exception>
 		public List<string> GetAvailablePlatforms(string branch, string project)
 		{
-			Uri uri = new Uri(String.Format("{0}/api/v2/builds/{1}", _host, _namespace));
+			Uri uri = new(String.Format("{0}/api/v2/builds/{1}", _host, _namespace));
 
 			HttpResponseMessage response;
-			using (HttpClient client = new HttpClient())
+			using (HttpClient client = new())
 			{
-				using (HttpRequestMessage request = new HttpRequestMessage())
+				using (HttpRequestMessage request = new())
 				{
 					request.Method = HttpMethod.Get;
 					request.RequestUri = uri;
@@ -970,7 +1091,7 @@ namespace EpicGames.ProjectStore
 			}
 
 			string body;
-			using (StreamReader reader = new StreamReader(response.Content.ReadAsStream()))
+			using (StreamReader reader = new(response.Content.ReadAsStream()))
 			{
 				body = reader.ReadToEnd();
 			}
@@ -990,37 +1111,36 @@ namespace EpicGames.ProjectStore
 			// Bucket format for snapshot buckets is <project>.oplog.<branch>.<platform>.
 			// Find buckets matching the format, with the specified project and branch,
 			// then return the associated platform.
-			return buckets.Buckets
+			return [.. buckets.Buckets
 				.Select(b => b.Split("."))
 				.Where(b =>
 					b.Length == 4
 					&& b[0].Equals(project, StringComparison.OrdinalIgnoreCase)
 					&& b[1].Equals("oplog", StringComparison.OrdinalIgnoreCase)
 					&& b[2].Equals(branch, StringComparison.OrdinalIgnoreCase))
-				.Select(b => b[3].ToLower())
-				.ToList();
+				.Select(b => b[3].ToLower())];
 		}
 
 		private List<UnrealCloudDDCBuildData> QueryBuilds(string branch, string project, string platform, string runtime, int changelist = 0)
 		{
 			string bucket = GetBucket(project, branch, platform, runtime);
-			Uri uri = new Uri(String.Format("{0}/api/v2/builds/{1}/{2}/search", _host, _namespace, bucket));
+			Uri uri = new(String.Format("{0}/api/v2/builds/{1}/{2}/search", _host, _namespace, bucket));
 
 			HttpResponseMessage response;
-			using (HttpClient client = new HttpClient())
+			using (HttpClient client = new())
 			{
-				using (HttpRequestMessage request = new HttpRequestMessage())
+				using (HttpRequestMessage request = new())
 				{
 					request.RequestUri = uri;
 					request.Method = HttpMethod.Post;
 
 					if (changelist > 0)
 					{
-						request.Content = new StringContent(String.Format("{{\"query\": {{\"runtime\": {{\"$eq\": \"{0}\"}}, \"changelist\": {{\"$lte\": {1}}}, \"branch\": {{\"$eq\": \"{2}\"}}}}}}", runtime, changelist, branch), MediaTypeHeaderValue.Parse("application/json"));
+						request.Content = new StringContent(String.Format("{{\"query\": {{\"isPreflight\": {{\"$eq\": false}}, \"runtime\": {{\"$eq\": \"{0}\"}}, \"changelist\": {{\"$lte\": {1}}}, \"branch\": {{\"$eq\": \"{2}\"}}}}}}", runtime, changelist, branch), MediaTypeHeaderValue.Parse("application/json"));
 					}
 					else
 					{
-						request.Content = new StringContent(String.Format("{{\"query\": {{\"runtime\": {{\"$eq\": \"{0}\"}}, \"branch\": {{\"$eq\": \"{1}\"}}}}}}", runtime, branch), MediaTypeHeaderValue.Parse("application/json"));
+						request.Content = new StringContent(String.Format("{{\"query\": {{\"isPreflight\": {{\"$eq\": false}}, \"runtime\": {{\"$eq\": \"{0}\"}}, \"branch\": {{\"$eq\": \"{1}\"}}}}}}", runtime, branch), MediaTypeHeaderValue.Parse("application/json"));
 					}
 
 					request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
@@ -1030,7 +1150,7 @@ namespace EpicGames.ProjectStore
 			}
 
 			string body;
-			using (StreamReader reader = new StreamReader(response.Content.ReadAsStream()))
+			using (StreamReader reader = new(response.Content.ReadAsStream()))
 			{
 				body = reader.ReadToEnd();
 			}
@@ -1052,9 +1172,7 @@ namespace EpicGames.ProjectStore
 		/// <inheritdoc />
 		public override List<int> GetAvailableChangelists(string branch, string project, string platform, string runtime)
 		{
-			return QueryBuilds(branch, project, platform, runtime)
-				.Select(b => b.Metadata.Changelist)
-				.ToList();
+			return [.. QueryBuilds(branch, project, platform, runtime).Select(b => b.Metadata.Changelist)];
 		}
 
 		/// <inheritdoc />
@@ -1074,7 +1192,7 @@ namespace EpicGames.ProjectStore
 				throw new BuildIndexException("Exact match for target changelist requested, but no snapshots matching that changelist were found");
 			}
 
-			return new UnrealCloudDDCBuild(builds.Last(), _host, _namespace, GetBucket(project, branch, platform, runtime), _accessToken, _runApp);
+			return new UnrealCloudDDCBuild(builds.Last(), _host, _namespace, GetBucket(project, branch, platform, runtime), _accessToken, RunApp);
 		}
 	}
 }

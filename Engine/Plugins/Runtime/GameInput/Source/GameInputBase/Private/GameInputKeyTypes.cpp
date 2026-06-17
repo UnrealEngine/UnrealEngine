@@ -51,3 +51,10 @@ const FKey FGameInputKeys::ArcadeStick_Action5("GameInput_ArcadeStick_Action5");
 const FKey FGameInputKeys::ArcadeStick_Action6("GameInput_ArcadeStick_Action6");
 const FKey FGameInputKeys::ArcadeStick_Special1("GameInput_ArcadeStick_Special1");
 const FKey FGameInputKeys::ArcadeStick_Special2("GameInput_ArcadeStick_Special2");
+
+//
+// Sensor Types
+//
+
+// Analog Types
+const FKey FGameInputKeys::Sensor_HeadingInDegreesFromMagneticNorth("GameInput_Sensor_HeadingInDegreesFromMagneticNorth");

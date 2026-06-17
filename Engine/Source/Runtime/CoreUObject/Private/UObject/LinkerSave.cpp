@@ -89,7 +89,7 @@ bool FLinkerSave::TryAssignFileSaver(FStringView InFilename, bool bForceByteSwap
 		{
 			FCString::Strcpy(LastErrorText, TEXT("Unknown failure reason."));
 		}
-		UE_LOG(LogLinker, Error, TEXT("Error opening file '%.*s': %s"),
+		UE_LOGF(LogLinker, Error, "Error opening file '%.*ls': %ls",
 			InFilename.Len(), InFilename.GetData(), LastErrorText);
 		return false;
 	}
@@ -144,6 +144,15 @@ bool FLinkerSave::CloseAndDestroySaver()
 FLinkerSave::~FLinkerSave()
 {
 	CloseAndDestroySaver();
+}
+
+bool FLinkerSave::IsUnsaveable(TObjectPtr<UObject> Object) const
+{
+	if (SaveContext)
+	{
+		return SaveContext->IsUnsaveable(Object, SaveContext->GetCachedObjectStatus(Object), /*bEmitWarning*/false);
+	}
+	return false;
 }
 
 int32 FLinkerSave::MapName(FNameEntryId Id) const
@@ -218,7 +227,7 @@ FPackageIndex FLinkerSave::MapObject(TObjectPtr<const UObject> Object, bool bVal
 					const bool IsNativeDep = FPackageName::IsScriptPackage(ImpExpObjectNameString);
 					if (!IsNativeDep)
 					{
-						UE_LOG(LogLinker, Fatal, TEXT("Attempt to map an object during save that was not listed as a dependency. Saving Export %d %s in %s. Missing Dep on %s %s."),
+						UE_LOGF(LogLinker, Fatal, "Attempt to map an object during save that was not listed as a dependency. Saving Export %d %ls in %ls. Missing Dep on %ls %ls.",
 							CurrentlySavingExport.ForDebugging(), *SavingExport.ObjectName.ToString(), *GetArchiveName(),
 							Found->IsExport() ? TEXT("Export") : TEXT("Import"), *ImpExpObjectNameString
 							);
@@ -230,8 +239,8 @@ FPackageIndex FLinkerSave::MapObject(TObjectPtr<const UObject> Object, bool bVal
 		}
 		else if (bValidateExcluded && SaveContext)
 		{
-			UE_CLOG(SaveContext->FindCachedObjectStatus(Object) == nullptr, LogLinker, Error,
-					TEXT("Invalid serialization during save of Export '%s' in package '%s'. Object '%s' encountered during serialization without being previously harvested. This will cause the reference to be null at runtime. "),
+			UE_CLOGF(SaveContext->FindCachedObjectStatus(Object) == nullptr, LogLinker, Error,
+					"Invalid serialization during save of Export '%ls' in package '%ls'. Object '%ls' encountered during serialization without being previously harvested. This will cause the reference to be null at runtime. ",
 					(CurrentlySavingExport.IsExport() ? *Exp(CurrentlySavingExport).ObjectName.ToString() : TEXT("Unknown")),
 					*LinkerRoot->GetPathName(),
 					*Object->GetPathName()
@@ -437,11 +446,6 @@ bool FLinkerSave::ShouldSkipProperty(const FProperty* InProperty) const
 	return false;
 }
 
-FUObjectSerializeContext* FLinkerSave::GetSerializeContext()
-{
-	return FUObjectThreadContext::Get().GetSerializeContext();
-}
-
 void FLinkerSave::UsingCustomVersion(const struct FGuid& Guid)
 {
 	FArchiveUObject::UsingCustomVersion(Guid);
@@ -476,7 +480,7 @@ void FLinkerSave::UsingCustomVersion(const struct FGuid& Guid)
 			}
 		}
 
-		UE_LOG(LogLinker, Warning, TEXT("%s"), *CustomVersionWarning);
+		UE_LOGF(LogLinker, Warning, "%ls", *CustomVersionWarning);
 	}
 }
 
@@ -529,7 +533,7 @@ void FLinkerSave::SetFilterEditorOnly(bool bInFilterEditorOnly)
 #if WITH_EDITORONLY_DATA
 UE::FDerivedData FLinkerSave::AddDerivedData(const UE::FDerivedData& Data)
 {
-	UE_LOG(LogLinker, Warning, TEXT("Data will not be able to load because derived data is not saved yet."));
+	UE_LOGF(LogLinker, Warning, "Data will not be able to load because derived data is not saved yet.");
 
 	UE::DerivedData::Private::FCookedData CookedData;
 
@@ -677,7 +681,7 @@ bool FLinkerSave::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 		else if (bSaveBulkDataToSeparateFiles && FBulkData::HasFlags(SerializedMeta.Flags, BULKDATA_MemoryMappedPayload) && bSupportsMemoryMapping)
 		{
 #if UE_DISABLE_COOKEDINDEX_FOR_MEMORYMAPPED
-			UE_CLOG(!Params.CookedIndex.IsDefault(), LogLinker, Warning, TEXT("%s: Cooked Index is not supported for MemoryMappedPayloads, value will be ignored"), *LinkerRoot->GetName());
+			UE_CLOGF(!Params.CookedIndex.IsDefault(), LogLinker, Warning, "%ls: Cooked Index is not supported for MemoryMappedPayloads, value will be ignored", *LinkerRoot->GetName());
 
 			FFileRegionMemoryWriter& Ar = GetMemoryMappedBulkDataArchive(FBulkDataCookedIndex::Default);
 #else
@@ -698,7 +702,7 @@ bool FLinkerSave::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 			if (bSaveBulkDataToSeparateFiles && FBulkData::HasFlags(SerializedMeta.Flags, BULKDATA_DuplicateNonOptionalPayload))
 			{
 #if UE_DISABLE_COOKEDINDEX_FOR_NONDUPLICATE
-				UE_CLOG(!Params.CookedIndex.IsDefault(), LogLinker, Warning, TEXT("%s: Cooked Index is not supported for DuplicateNonOptionalPayloads, value will be ignored"), *LinkerRoot->GetName());
+				UE_CLOGF(!Params.CookedIndex.IsDefault(), LogLinker, Warning, "%ls: Cooked Index is not supported for DuplicateNonOptionalPayloads, value will be ignored", *LinkerRoot->GetName());
 
 				FFileRegionMemoryWriter& OptionalAr = GetOptionalBulkDataArchive(FBulkDataCookedIndex::Default);
 #else

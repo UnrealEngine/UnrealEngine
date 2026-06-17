@@ -8,14 +8,16 @@
 #include "DeferredShadingRenderer.h"
 #include "RenderGraphUtils.h"
 #include "PixelShaderUtils.h"
-#include "ScenePrivate.h"
 #include "SceneTextureParameters.h"
 #include "SingleLayerWaterRendering.h"
 #include "VolumetricCloudRendering.h"
 #include "RendererUtils.h"
 #include "PostProcess/PostProcessing.h" // IsPostProcessingWithAlphaChannelSupported
 #include "EnvironmentComponentsFlags.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
+#include "SceneViewState.h"
+#include "RenderTargetPool.h"
+#include "FogSeparateComposition.h"
 
 static TAutoConsoleVariable<int32> CVarVolumetricRenderTarget(
 	TEXT("r.VolumetricRenderTarget"), 1,
@@ -238,7 +240,7 @@ void FVolumetricRenderTargetViewStateData::Initialise(
 	bValid = TextureResolutionInCopy.X > 0 && TextureResolutionInCopy.Y > 0;
 	if (!bValid)
 	{
-		UE_LOG(LogRenderer, Warning, TEXT("Warning: A viewport of resolution 0x0 was specified - VolumetricCloud not rendered."));
+		UE_LOGF(LogRenderer, Warning, "Warning: A viewport of resolution 0x0 was specified - VolumetricCloud not rendered.");
 		return;
 	}
 
@@ -286,6 +288,7 @@ void FVolumetricRenderTargetViewStateData::Initialise(
 			VolumetricReconstructRT[CurrentRT].SafeRelease();
 			VolumetricReconstructSecondaryRT[CurrentRT].SafeRelease();
 			VolumetricReconstructRTDepth[CurrentRT].SafeRelease();
+			VolumetricReconstructRTForCloudOnTranslucent.SafeRelease();
 		}
 
 		// Regular every frame update
@@ -353,6 +356,7 @@ void FVolumetricRenderTargetViewStateData::Reset()
 		VolumetricReconstructSecondaryRT[i].SafeRelease();
 		VolumetricReconstructRTDepth[i].SafeRelease();
 	}
+	VolumetricReconstructRTForCloudOnTranslucent.SafeRelease();
 }
 
 FRDGTextureRef FVolumetricRenderTargetViewStateData::GetOrCreateVolumetricTracingRT(FRDGBuilder& GraphBuilder)
@@ -434,6 +438,26 @@ FVector2f FVolumetricRenderTargetViewStateData::GetVolumetricTracingUVMax() cons
 		(float(TracingViewRect.Y) - 0.51f) / TracingViewRect.Y);
 
 	return UVMax;
+}
+
+FRDGTextureRef FVolumetricRenderTargetViewStateData::GetOrCreateVolumetricReconstructRTForCloudOnTranslucent(FRDGBuilder& GraphBuilder)
+{
+	check(VolumetricReconstructRTResolution != FIntPoint::ZeroValue); // check that initialization has been done at least once
+
+	if (!VolumetricReconstructRTForCloudOnTranslucent.IsValid())
+	{
+		FPooledRenderTargetDesc Desc = FPooledRenderTargetDesc::Create2DDesc(
+			VolumetricReconstructRTResolution, PF_FloatRGBA, FClearValueBinding(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f)),
+			TexCreate_None, TexCreate_ShaderResource | TexCreate_RenderTargetable, false);
+		GRenderTargetPool.FindFreeElement(GraphBuilder.RHICmdList, Desc, VolumetricReconstructRTForCloudOnTranslucent, TEXT("VolumetricRenderTarget.Reconstruct.WithFog"));
+	}
+
+	return GraphBuilder.RegisterExternalTexture(VolumetricReconstructRTForCloudOnTranslucent);
+}
+
+TRefCountPtr<IPooledRenderTarget> FVolumetricRenderTargetViewStateData::GetVolumetricReconstructRTForCloudOnTranslucent()
+{
+	return VolumetricReconstructRTForCloudOnTranslucent;
 }
 
 FRDGTextureRef FVolumetricRenderTargetViewStateData::GetDstVolumetricReconstructRT(FRDGBuilder& GraphBuilder)
@@ -704,10 +728,14 @@ class FReconstructVolumetricRenderTargetPS : public FGlobalShader
 	class FHistoryAvailable : SHADER_PERMUTATION_BOOL("PERMUTATION_HISTORY_AVAILABLE");
 	class FReprojectionBoxConstraint : SHADER_PERMUTATION_BOOL("PERMUTATION_REPROJECTION_BOX_CONSTRAINT");
 	class FCloudMinAndMaxDepth : SHADER_PERMUTATION_BOOL("PERMUTATION_CLOUD_MIN_AND_MAX_DEPTH");
-	using FPermutationDomain = TShaderPermutationDomain<FHistoryAvailable, FReprojectionBoxConstraint, FCloudMinAndMaxDepth>;
+	class FApplyFog : SHADER_PERMUTATION_BOOL("PERMUTATION_APPLY_FOG");
+	class FApplyLocalFogVolume : SHADER_PERMUTATION_BOOL("PERMUTATION_APPLY_LOCAL_FOG_VOLUME");
+	using FPermutationDomain = TShaderPermutationDomain<FHistoryAvailable, FReprojectionBoxConstraint, FCloudMinAndMaxDepth, FApplyFog, FApplyLocalFogVolume>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
+		SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, LFV)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, FogStruct)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, TracingVolumetricTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SecondaryTracingVolumetricTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, TracingVolumetricDepthTexture)
@@ -732,6 +760,8 @@ class FReconstructVolumetricRenderTargetPS : public FGlobalShader
 		SHADER_PARAMETER(float, MinimumDistanceKmToDisableDisoclusion)
 		SHADER_PARAMETER(float, HistoryPreExposureCorrection)
 		SHADER_PARAMETER(FVector2f, PreviousFrameVolumetricTextureUVScale)
+		SHADER_PARAMETER(FVector2f, SourceViewRectMin)
+		SHADER_PARAMETER(FVector2f, SourceViewRectSize)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
@@ -768,7 +798,6 @@ void ReconstructVolumetricRenderTarget(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VolCloudReconstruction, "VolCloudReconstruction");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, VolCloudReconstruction);
 	SCOPED_NAMED_EVENT(VolCloudReconstruction, FColor::Emerald);
 
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
@@ -795,6 +824,7 @@ void ReconstructVolumetricRenderTarget(
 			// No reconstruction needed.
 			continue;
 		}
+		const bool bShouldVolumetricCloudsApplyFogDuringUpsamplingForCloudOnTranslucent = ShouldVolumetricCloudsApplyFogDuringUpsamplingForCloudOnTranslucent(ViewInfo);
 
 		FRDGTextureRef DstVolumetric = VolumetricCloudRT.GetOrCreateDstVolumetricReconstructRT(GraphBuilder);
 		FRDGTextureRef DstVolumetricSecondary = VolumetricCloudRT.GetOrCreateDstVolumetricReconstructSecondaryRT(GraphBuilder);
@@ -814,6 +844,8 @@ void ReconstructVolumetricRenderTarget(
 		PermutationVector.Set<FReconstructVolumetricRenderTargetPS::FHistoryAvailable>(VolumetricCloudRT.GetHistoryValid());
 		PermutationVector.Set<FReconstructVolumetricRenderTargetPS::FReprojectionBoxConstraint>(CVarVolumetricRenderTargetReprojectionBoxConstraint.GetValueOnAnyThread() > 0);
 		PermutationVector.Set<FReconstructVolumetricRenderTargetPS::FCloudMinAndMaxDepth>(bMinMaxDepth);
+		PermutationVector.Set<FReconstructVolumetricRenderTargetPS::FApplyFog>(bShouldVolumetricCloudsApplyFogDuringUpsamplingForCloudOnTranslucent && ShouldRenderFog(*ViewInfo.Family));
+		PermutationVector.Set<FReconstructVolumetricRenderTargetPS::FApplyLocalFogVolume>(bShouldVolumetricCloudsApplyFogDuringUpsamplingForCloudOnTranslucent && ViewInfo.LocalFogVolumeViewData.GPUInstanceCount > 0);
 		TShaderMapRef<FReconstructVolumetricRenderTargetPS> PixelShader(ViewInfo.ShaderMap, PermutationVector);
 
 		FReconstructVolumetricRenderTargetPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReconstructVolumetricRenderTargetPS::FParameters>();
@@ -823,10 +855,18 @@ void ReconstructVolumetricRenderTarget(
 		{
 			PassParameters->RenderTargets[1] = FRenderTargetBinding(DstVolumetricSecondary, ERenderTargetLoadAction::ENoAction);
 			PassParameters->RenderTargets[2] = FRenderTargetBinding(DstVolumetricDepth, ERenderTargetLoadAction::ENoAction);
+			if (bShouldVolumetricCloudsApplyFogDuringUpsamplingForCloudOnTranslucent)
+			{
+				PassParameters->RenderTargets[3] = FRenderTargetBinding(VolumetricCloudRT.GetOrCreateVolumetricReconstructRTForCloudOnTranslucent(GraphBuilder), ERenderTargetLoadAction::ENoAction);
+			}
 		}
 		else
 		{
 			PassParameters->RenderTargets[1] = FRenderTargetBinding(DstVolumetricDepth, ERenderTargetLoadAction::ENoAction);
+			if (bShouldVolumetricCloudsApplyFogDuringUpsamplingForCloudOnTranslucent)
+			{
+				PassParameters->RenderTargets[2] = FRenderTargetBinding(VolumetricCloudRT.GetOrCreateVolumetricReconstructRTForCloudOnTranslucent(GraphBuilder), ERenderTargetLoadAction::ENoAction);
+			}
 		}
 		PassParameters->TracingVolumetricTexture = SrcTracingVolumetric;
 		PassParameters->SecondaryTracingVolumetricTexture = SrcSecondaryTracingVolumetric;
@@ -844,9 +884,18 @@ void ReconstructVolumetricRenderTarget(
 		PassParameters->MinimumDistanceKmToDisableDisoclusion = GetMinimumDistanceKmToDisableDisoclusion();
 		PassParameters->HistoryPreExposureCorrection = ViewInfo.PreExposure / VolumetricCloudRT.GetPrevViewExposure();
 
+		PassParameters->SourceViewRectMin = ViewInfo.ViewRect.Min;
+		PassParameters->SourceViewRectSize = ViewInfo.ViewRect.Size();
+
+		if (bShouldVolumetricCloudsApplyFogDuringUpsamplingForCloudOnTranslucent)
+		{
+			PassParameters->FogStruct = CreateFogUniformBuffer(GraphBuilder, ViewInfo);
+			PassParameters->LFV = ViewInfo.LocalFogVolumeViewData.UniformParametersStruct;
+		}
+
 		const bool bVisualizeConservativeDensity = ShouldViewVisualizeVolumetricCloudConservativeDensity(ViewInfo, ViewInfo.Family->EngineShowFlags);
 		PassParameters->HalfResDepthTexture = bVisualizeConservativeDensity ?
-			((bool)ERHIZBuffer::IsInverted ? SystemTextures.Black : SystemTextures.White) :
+			SystemTextures.Black :
 			((VolumetricCloudRT.GetMode() == 0 || VolumetricCloudRT.GetMode() == 3) ?
 				HalfResolutionDepthCheckerboardMinMaxTexture :
 				SceneDepthTexture);
@@ -864,7 +913,7 @@ void ReconstructVolumetricRenderTarget(
 		PassParameters->PreviousVolumetricTextureSizeAndInvSize = FVector4f(PreviousVolumetricTextureSize.X, PreviousVolumetricTextureSize.Y, 1.0f / PreviousVolumetricTextureSize.X, 1.0f / PreviousVolumetricTextureSize.Y);
 
 		FPixelShaderUtils::AddFullscreenPass<FReconstructVolumetricRenderTargetPS>(
-			GraphBuilder, ViewInfo.ShaderMap, RDG_EVENT_NAME("VolumetricReconstruct"), PixelShader, PassParameters,
+			GraphBuilder, ViewInfo.ShaderMap, RDG_EVENT_NAME("VolumetricReconstruct"), PixelShader, PassParameters, 
 			FIntRect(0, 0, DstVolumetricSize.X, DstVolumetricSize.Y));
 
 		VolumetricCloudRT.PostRenderUpdate(ViewInfo.PreExposure);
@@ -881,7 +930,7 @@ class FComposeVolumetricRTOverScenePS : public FGlobalShader
 
 	class FUpsamplingMode : SHADER_PERMUTATION_RANGE_INT("PERMUTATION_UPSAMPLINGMODE", 0, 5);
 	class FRenderUnderWaterBuffer : SHADER_PERMUTATION_BOOL("PERMUTATION_RENDER_UNDERWATER_BUFFER");	// Render into the water scene color buffer (used when rendering from water system)
-	class FRenderCameraComposeWithWater : SHADER_PERMUTATION_BOOL("PERMUTATION_COMPOSE_WITH_WATER");	// When water us used and the camera is under water, use that permutation (to handle camera intersection with water and double cloud composition) 
+	class FRenderCameraComposeWithWater : SHADER_PERMUTATION_BOOL("PERMUTATION_COMPOSE_WITH_WATER");	// When water us used and the camera is under water, use that permutation (to handle camera intersection with water and double cloud composition)
 	class FMSAASampleCount : SHADER_PERMUTATION_SPARSE_INT("PERMUTATION_MSAA_SAMPLE_COUNT", 1, 2, 4, 8);
 	class FApplyFog : SHADER_PERMUTATION_BOOL("PERMUTATION_APPLY_FOG");
 	class FApplyLocalFogVolume : SHADER_PERMUTATION_BOOL("PERMUTATION_APPLY_LOCAL_FOG_VOLUME");
@@ -911,6 +960,7 @@ class FComposeVolumetricRTOverScenePS : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, SceneWithoutSingleLayerWaterViewRect)
 		SHADER_PARAMETER(FUintVector4, VolumetricTextureValidCoordRect)
 		SHADER_PARAMETER(FVector4f, VolumetricTextureValidUvRect)
+		SHADER_PARAMETER(FVector2f, ViewSeparateFogDepthOriginOffset)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 	END_SHADER_PARAMETER_STRUCT()
@@ -982,20 +1032,21 @@ static int32 GetCompositionUpsamplingMode(uint32 VRTMode, int32 UpsamplingMode)
 
 void ComposeVolumetricRenderTargetOverScene(
 	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
 	TArrayView<FViewInfo> Views,
 	FRDGTextureRef SceneColorTexture,
 	FRDGTextureRef SceneDepthTexture,
 	bool bComposeWithWater,
 	const FSceneWithoutWaterTextures& WaterPassData,
-	const FMinimalSceneTextures& SceneTextures)
+	const FMinimalSceneTextures& SceneTextures,
+	TArray<FFogSeparateCompositionViewResources>* FogSeparateCompositionViewResources)
 {
-	if (!AnyViewRequiresProcessing(Views))
+	if (!Scene || !AnyViewRequiresProcessing(Views))
 	{
 		return;
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VolCloudComposeOverScene, "VolCloudComposeOverScene");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, VolCloudComposeOverScene);
 	SCOPED_NAMED_EVENT(VolCloudComposeOverScene, FColor::Emerald);
 
 	FRHIBlendState* PreMultipliedColorTransmittanceBlend;
@@ -1047,21 +1098,37 @@ void ComposeVolumetricRenderTargetOverScene(
 		const bool bForwardShading = IsForwardShadingEnabled(ViewInfo.GetShaderPlatform());
 		check(bForwardShading || (!bForwardShading && SceneDepthTexture->Desc.NumSamples==1));
 
-		const bool bShouldVolumetricCloudsApplyFogDuringReconstruction = ShouldVolumetricCloudsApplyFogDuringReconstruction(ViewInfo);
+		const bool bShouldVolumetricCloudsApplyFogDuringUpsampling = ShouldVolumetricCloudsApplyFogDuringUpsampling(ViewInfo);
+
+		// Check if we should apply fog separate composition on clouds
+		check(!FogSeparateCompositionViewResources || FogSeparateCompositionViewResources->Num() > ViewIndex);
+		const bool bApplyFogSeparateComposition = FogSeparateCompositionViewResources
+			&& (*FogSeparateCompositionViewResources)[ViewIndex].FogSeparateCompositionTexture0 != nullptr
+			&& (*FogSeparateCompositionViewResources)[ViewIndex].FogSeparateCompositionTexture1 != nullptr;
+		FRDGTextureRef SceneSeparateColorTextureOverride = bApplyFogSeparateComposition ? (*FogSeparateCompositionViewResources)[ViewIndex].FogSeparateCompositionTexture0 : nullptr;
 
 		FComposeVolumetricRTOverScenePS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FUpsamplingMode>(UpsamplingMode);
 		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FRenderUnderWaterBuffer>(0);
 		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FRenderCameraComposeWithWater>((bComposeWithWater && ViewInfo.IsUnderwater()) ? 1 : 0);
 		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FMSAASampleCount>(SceneDepthTexture->Desc.NumSamples);
-		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FApplyFog>(bShouldVolumetricCloudsApplyFogDuringReconstruction && (ViewInfo.Family->Scene->HasAnyExponentialHeightFog() || ViewInfo.LocalFogVolumeViewData.GPUInstanceCount > 0) && ShouldRenderFog(*ViewInfo.Family));
-		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FApplyLocalFogVolume>(bShouldVolumetricCloudsApplyFogDuringReconstruction && ViewInfo.LocalFogVolumeViewData.GPUInstanceCount > 0);
+		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FApplyFog>(bShouldVolumetricCloudsApplyFogDuringUpsampling && (ViewInfo.Family->Scene->HasAnyExponentialHeightFog() || ViewInfo.LocalFogVolumeViewData.GPUInstanceCount > 0) && ShouldRenderFog(*ViewInfo.Family));
+		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FApplyLocalFogVolume>(bShouldVolumetricCloudsApplyFogDuringUpsampling && ViewInfo.LocalFogVolumeViewData.GPUInstanceCount > 0);
 		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FMinMaxDepthAvailable>(bMinMaxDepth);
 		TShaderMapRef<FComposeVolumetricRTOverScenePS> PixelShader(ViewInfo.ShaderMap, PermutationVector);
 
 		FComposeVolumetricRTOverScenePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FComposeVolumetricRTOverScenePS::FParameters>();
 		PassParameters->ViewUniformBuffer = ViewInfo.ViewUniformBuffer;
-		PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ELoad);
+		if (SceneSeparateColorTextureOverride)
+		{
+			PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneSeparateColorTextureOverride, ERenderTargetLoadAction::ELoad);
+			PassParameters->ViewSeparateFogDepthOriginOffset = FVector2f(ViewInfo.ViewRect.Min);
+		}
+		else
+		{
+			PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ELoad);
+			PassParameters->ViewSeparateFogDepthOriginOffset = FVector2f(0.0f, 0.0f);
+		}
 		PassParameters->MSAADepthTexture = SceneDepthTexture;
 		PassParameters->VolumetricTexture = VolumetricTexture;
 		PassParameters->VolumetricSecondaryTexture = bMinMaxDepth ? VolumetricSecondaryTexture : VolumetricTexture;
@@ -1094,11 +1161,25 @@ void ComposeVolumetricRenderTargetOverScene(
 		PassParameters->FogStruct = CreateFogUniformBuffer(GraphBuilder, ViewInfo);
 		PassParameters->LFV = ViewInfo.LocalFogVolumeViewData.UniformParametersStruct;
 
-		FPixelShaderUtils::AddFullscreenPass<FComposeVolumetricRTOverScenePS>(
-			GraphBuilder, ViewInfo.ShaderMap, RDG_EVENT_NAME("VolumetricComposeCloudOverScene"), PixelShader, PassParameters, ViewInfo.ViewRect,
-			PreMultipliedColorTransmittanceBlend);
+		if (SceneSeparateColorTextureOverride)
+		{
+			FRHIBlendState* AlphaBlendMode = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_SourceAlpha>::GetRHI(); // multiply transmitance of clouds into alpha.
 
-		if (bSupportsAlpha && VolumetricCloudRT.GetHoldoutValid())
+			FIntRect SceneSeparateColorRect = ViewInfo.ViewRect;
+			SceneSeparateColorRect -= ViewInfo.ViewRect.Min; // Make it relative to 0,0 
+
+			FPixelShaderUtils::AddFullscreenPass<FComposeVolumetricRTOverScenePS>(
+				GraphBuilder, ViewInfo.ShaderMap, RDG_EVENT_NAME("VolumetricComposeCloudOverScene"), PixelShader, PassParameters, SceneSeparateColorRect,
+				AlphaBlendMode);
+		}
+		else
+		{
+			FPixelShaderUtils::AddFullscreenPass<FComposeVolumetricRTOverScenePS>(
+				GraphBuilder, ViewInfo.ShaderMap, RDG_EVENT_NAME("VolumetricComposeCloudOverScene"), PixelShader, PassParameters, ViewInfo.ViewRect,
+				PreMultipliedColorTransmittanceBlend);
+		}
+
+		if (bSupportsAlpha && VolumetricCloudRT.GetHoldoutValid() && !SceneSeparateColorTextureOverride)
 		{
 			check(VRTMode == 3);	// This is the only supported way today.
 
@@ -1135,7 +1216,6 @@ void ComposeVolumetricRenderTargetOverSceneUnderWater(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VolCloudComposeUnderSLW, "VolCloudComposeUnderSLW");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, VolCloudComposeUnderSLW);
 	SCOPED_NAMED_EVENT(VolCloudComposeUnderSLW, FColor::Emerald);
 
 	FRHIBlendState* PreMultipliedColorTransmittanceBlend = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI();
@@ -1161,7 +1241,7 @@ void ComposeVolumetricRenderTargetOverSceneUnderWater(
 		int32 UpsamplingMode = GetCompositionUpsamplingMode(VRTMode, VolumetricCloudRT.GetUpsamplingMode());
 		const bool bMinMaxDepth = ShouldVolumetricCloudTraceWithMinMaxDepth(ViewInfo);
 
-		const bool bShouldVolumetricCloudsApplyFogDuringReconstruction = ShouldVolumetricCloudsApplyFogDuringReconstruction(ViewInfo);
+		const bool bShouldVolumetricCloudsApplyFogDuringUpsampling = ShouldVolumetricCloudsApplyFogDuringUpsampling(ViewInfo);
 
 		FRDGTextureRef VolumetricTexture = nullptr;
 		FRDGTextureRef VolumetricSecondaryTexture = nullptr;
@@ -1174,8 +1254,8 @@ void ComposeVolumetricRenderTargetOverSceneUnderWater(
 		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FRenderUnderWaterBuffer>(1);
 		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FRenderCameraComposeWithWater>(0);
 		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FMSAASampleCount>(1);
-		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FApplyFog>(bShouldVolumetricCloudsApplyFogDuringReconstruction && (ViewInfo.Family->Scene->HasAnyExponentialHeightFog() || ViewInfo.LocalFogVolumeViewData.GPUInstanceCount > 0) && ShouldRenderFog(*ViewInfo.Family));
-		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FApplyLocalFogVolume>(bShouldVolumetricCloudsApplyFogDuringReconstruction && ViewInfo.LocalFogVolumeViewData.GPUInstanceCount > 0);
+		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FApplyFog>(bShouldVolumetricCloudsApplyFogDuringUpsampling && (ViewInfo.Family->Scene->HasAnyExponentialHeightFog() || ViewInfo.LocalFogVolumeViewData.GPUInstanceCount > 0) && ShouldRenderFog(*ViewInfo.Family));
+		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FApplyLocalFogVolume>(bShouldVolumetricCloudsApplyFogDuringUpsampling && ViewInfo.LocalFogVolumeViewData.GPUInstanceCount > 0);
 		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FMinMaxDepthAvailable>(bMinMaxDepth);
 		TShaderMapRef<FComposeVolumetricRTOverScenePS> PixelShader(ViewInfo.ShaderMap, PermutationVector);
 
@@ -1200,7 +1280,7 @@ void ComposeVolumetricRenderTargetOverSceneUnderWater(
 		PassParameters->ForwardShadingEnable = 0;
 		PassParameters->VolumeTracingStartDistanceFromCamera = VolumetricCloudRT.GetStartTracingDistance();
 
-		if (bShouldVolumetricCloudsApplyFogDuringReconstruction)
+		if (bShouldVolumetricCloudsApplyFogDuringUpsampling)
 		{
 			PassParameters->FogStruct = CreateFogUniformBuffer(GraphBuilder, ViewInfo);
 			PassParameters->LFV = ViewInfo.LocalFogVolumeViewData.UniformParametersStruct;
@@ -1232,7 +1312,6 @@ void ComposeVolumetricRenderTargetOverSceneForVisualization(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VolCloudComposeForVis, "VolCloudComposeForVis");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, VolCloudComposeForVis);
 	SCOPED_NAMED_EVENT(VolCloudComposeForVis, FColor::Emerald);
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)

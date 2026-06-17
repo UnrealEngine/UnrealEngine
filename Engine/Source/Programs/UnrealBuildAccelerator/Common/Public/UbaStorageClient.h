@@ -25,6 +25,7 @@ namespace uba
 		bool sendCompressed = true;
 		bool allowProxy = true;
 		bool sendOneBigFileAtTheTime = true;
+		bool fileParallelSend = false;
 		bool checkExistsOnServer = false; // There is no point having this enabled if server is not writing received cas files to disk (which is default)
 		bool resendCas = false; // Will try to send created file everytime even if the cas has been seen before
 		
@@ -52,13 +53,13 @@ namespace uba
 
 		virtual bool GetCasFileName(StringBufferBase& out, const CasKey& casKey) override;
 
-		virtual MappedView MapView(const CasKey& casKey, const tchar* hint) override;
+		virtual MappedView2 MapView(const CasKey& casKey, const tchar* hint) override;
 
 		virtual bool GetZone(StringBufferBase& out) override;
-		virtual bool RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, const tchar* hint, FileMappingBuffer* mappingBuffer = nullptr, u64 memoryMapAlignment = 1, bool allowProxy = true, u32 clientId = 0) override;
+		virtual bool RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, StringKey keyHint, const tchar* hint, FileMappingBuffer* mappingBuffer = nullptr, bool createIndependentMapping = false, u64 memoryMapAlignment = 1, bool allowProxy = true, u32 clientId = 0) override;
 		virtual bool StoreCasFile(CasKey& out, const tchar* fileName, const CasKey& casKeyOverride, bool deferCreation) override;
-		virtual bool StoreCasFileClient(CasKey& out, StringKey fileNameKey, const tchar* fileName, FileMappingHandle mappingFile, u64 mappingOffset, u64 fileSize, const tchar* hint, bool keepMappingInMemory = false, bool storeCompressed = true) override;
-		virtual bool HasCasFile(const CasKey& casKey, CasEntry** out = nullptr) override;
+		virtual bool StoreCasFileClient(CasKey& out, StringKey fileNameKey, const tchar* fileName, SharedMemoryHandle mappingFile, u64 mappingOffset, u64 fileSize, const tchar* hint, bool keepMappingInMemory = false, bool storeCompressed = true) override;
+		virtual bool HasCasFile(const CasKey& casKey, CasEntry** out, bool useMapping, bool allowFail) override;
 		virtual void Ping() override;
 		virtual void PrintSummary(Logger& logger) override;
 
@@ -69,6 +70,7 @@ namespace uba
 		bool m_sendCompressed;
 		bool m_allowProxy;
 		bool m_sendOneBigFileAtTheTime;
+		bool m_fileParallelSend;
 		bool m_checkExistsOnServer;
 		bool m_resendCas;
 

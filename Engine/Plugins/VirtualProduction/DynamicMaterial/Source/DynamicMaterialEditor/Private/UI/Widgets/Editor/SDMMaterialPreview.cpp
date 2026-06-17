@@ -14,6 +14,7 @@
 #include "Engine/Engine.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
+#include "SceneInterface.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Material/DynamicMaterialInstance.h"
 #include "MaterialEditor/MaterialEditorMeshComponent.h"
@@ -40,11 +41,6 @@ void SDMMaterialPreview::PrivateRegisterAttributes(FSlateAttributeDescriptor::FI
 
 SDMMaterialPreview::~SDMMaterialPreview()
 {
-	if (EditorViewportClient.IsValid())
-	{
-		EditorViewportClient->Viewport = nullptr;
-	}
-
 	if (!FDynamicMaterialModule::AreUObjectsSafe())
 	{
 		return;
@@ -59,7 +55,7 @@ SDMMaterialPreview::~SDMMaterialPreview()
 
 	if (UEditorEngine* Editor = CastChecked<UEditorEngine>(GEngine))
 	{
-		Editor->OnPreviewFeatureLevelChanged().RemoveAll(this);
+		Editor->OnPreviewShaderPlatformChanged().RemoveAll(this);
 	}
 
 	if (UDynamicMaterialEditorSettings* EditorSettings = UDynamicMaterialEditorSettings::Get())
@@ -91,9 +87,9 @@ void SDMMaterialPreview::Construct(const FArguments& InArgs, const TSharedRef<SD
 	// restore last used feature level
 	UWorld* PreviewWorld = PreviewScene->GetWorld();
 
-	if (PreviewWorld != nullptr)
+	if (PreviewWorld != nullptr && GWorld != nullptr && GWorld->Scene != nullptr)
 	{
-		PreviewWorld->ChangeFeatureLevel(GWorld->GetFeatureLevel());
+		PreviewWorld->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 	}
 
 	UDynamicMaterialEditorSettings* EditorSettings = UDynamicMaterialEditorSettings::Get();
@@ -110,7 +106,7 @@ void SDMMaterialPreview::Construct(const FArguments& InArgs, const TSharedRef<SD
 
 	if (UEditorEngine* Editor = Cast<UEditorEngine>(GEngine))
 	{
-		Editor->OnPreviewFeatureLevelChanged().AddSP(this, &SDMMaterialPreview::OnFeatureLevelChanged);
+		Editor->OnPreviewShaderPlatformChanged().AddSP(this, &SDMMaterialPreview::OnFeatureLevelChanged);
 	}
 
 	if (UDynamicMaterialInstance* MaterialInstance = InMaterialModelBase->GetDynamicMaterialInstance())
@@ -434,13 +430,13 @@ void SDMMaterialPreview::OnPropertyChanged(UObject* InObjectBeingModified, FProp
 {
 }
 
-void SDMMaterialPreview::OnFeatureLevelChanged(ERHIFeatureLevel::Type InNewFeatureLevel)
+void SDMMaterialPreview::OnFeatureLevelChanged(EShaderPlatform NewShaderPlatform)
 {
 	if (UWorld* World = PreviewScene->GetWorld())
 	{
-		World->ChangeFeatureLevel(InNewFeatureLevel);
+		World->ShaderPlatformChanged(NewShaderPlatform);
 	}
-	
+
 }
 
 TSharedRef<SWidget> SDMMaterialPreview::GenerateToolbarMenu()

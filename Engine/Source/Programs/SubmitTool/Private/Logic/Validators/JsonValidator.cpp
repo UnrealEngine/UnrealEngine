@@ -5,11 +5,14 @@
 #include "Internationalization/Regex.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/StringOutputDevice.h"
 
 #include "Models/ModelInterface.h"
+
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::JsonValidator, FJsonValidator)
 
 FJsonValidator::FJsonValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition) :
 	FValidatorBaseAsync(InNameId, InParameters, InServiceProvider, InDefinition)
@@ -17,23 +20,23 @@ FJsonValidator::FJsonValidator(const FName& InNameId, const FSubmitToolParameter
 	ParseDefinition(InDefinition);
 }
 
-void FJsonValidator::StartAsyncWork(const FString& CLDescription, const TArray<FSourceControlStateRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags)
+void FJsonValidator::StartAsyncWork(const FString& CLDescription, const TArray<FSCFileRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags)
 {
-	TArray<TArray<FSourceControlStateRef>> Batches;
-	Batches.Add(TArray<FSourceControlStateRef>());
+	TArray<TArray<FSCFileRef>> Batches;
+	Batches.Add(TArray<FSCFileRef>());
 
 	const int32 MaxTasks = FMath::Max(1, FilteredFilesInCL.Num() / 4);
-	for (const FSourceControlStateRef& File : FilteredFilesInCL)
+	for (const FSCFileRef& File : FilteredFilesInCL)
 	{
 		if (Batches.Last().Num() >= MaxTasks)
 		{
-			Batches.Add(TArray<FSourceControlStateRef>());
+			Batches.Add(TArray<FSCFileRef>());
 		}
 
 		Batches.Last().Add(File);
 	}
 
-	for (const TArray<FSourceControlStateRef>& Batch : Batches)
+	for (const TArray<FSCFileRef>& Batch : Batches)
 	{
 		this->StartAsyncTask([this, Batch](const UE::Tasks::FCancellationToken& InCancellationToken) -> bool
 			{
@@ -42,11 +45,11 @@ void FJsonValidator::StartAsyncWork(const FString& CLDescription, const TArray<F
 	}
 }
 
-bool FJsonValidator::ValidateJson(const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const UE::Tasks::FCancellationToken& InCancellationToken) const
+bool FJsonValidator::ValidateJson(const TArray<FSCFileRef>& InFilteredFilesInCL, const UE::Tasks::FCancellationToken& InCancellationToken) const
 {
 	bool bValid = true;
 
-	for (const FSourceControlStateRef& File : InFilteredFilesInCL)
+	for (const FSCFileRef& File : InFilteredFilesInCL)
 	{
 		if (InCancellationToken.IsCanceled())
 		{
@@ -105,7 +108,7 @@ void FJsonValidator::ParseDefinition(const FString& InDefinition)
 
 	if (!Errors.IsEmpty())
 	{
-		UE_LOG(LogSubmitTool, Error, TEXT("[%s] Error loading parameter file %s"), *GetValidatorName(), *Errors);
+		UE_LOGF(LogSubmitTool, Error, "[%ls] Error loading parameter file %ls", *GetValidatorName(), *Errors);
 		FModelInterface::SetErrorState();
 	}
 }

@@ -30,7 +30,7 @@ public:
 	SLATE_END_ARGS();
 
 	void Construct(const FArguments& InArgs, const FContextualAnimViewportRequiredArgs& InRequiredArgs);
-	virtual ~SContextualAnimViewport(){}
+	virtual ~SContextualAnimViewport()= default;
 
 	// ~ICommonEditorViewportToolbarInfoProvider interface
 	virtual TSharedRef<class SEditorViewport> GetViewportWidget() override;

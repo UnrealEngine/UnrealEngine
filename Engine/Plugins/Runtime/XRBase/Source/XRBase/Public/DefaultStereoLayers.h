@@ -32,7 +32,6 @@ public:
 	/** IStereoLayers interface */
 	UE_API virtual TArray<FTextureRHIRef, TInlineAllocator<2>> GetDebugLayerTextures_RenderThread() override;
 	UE_API TArray<FTextureRHIRef, TInlineAllocator<2>> GetDebugLayerTexturesImpl_RenderThread();
-	UE_API virtual void GetAllocatedTexture(uint32 LayerId, FTextureRHIRef& Texture, FTextureRHIRef& LeftTexture) override final;
 
 	/** Experimental method */
 	struct FStereoLayerToRenderTransfer
@@ -45,11 +44,16 @@ public:
 		FBox2D UVRect;
 		FTransform Transform;
 		FTextureResource* Texture;
-		FTextureRHIRef Texture_Deprecated;
+
+#if WITH_EDITOR
+		FString Name;	
+#endif
 
 		XRBASE_API FStereoLayerToRenderTransfer(const FLayerDesc& Desc);
+
 		FStereoLayerToRenderTransfer(const FStereoLayerToRenderTransfer&) = default;
 	};
+	
 	struct FStereoLayerToRender
 	{
 		uint32 Id;
@@ -61,11 +65,19 @@ public:
 		FTransform Transform;
 		FTextureRHIRef Texture;
 
+#if WITH_EDITOR
+		FString Name;
+#endif
+
 		XRBASE_API FStereoLayerToRender(const FStereoLayerToRenderTransfer& Transfer);
 		FStereoLayerToRender(const FStereoLayerToRender&) = default;
 		FStereoLayerToRender(FStereoLayerToRender&&) = default;
+
+		[[nodiscard]] XRBASE_API bool operator < (const FStereoLayerToRender& Lhs);
+		[[nodiscard]] XRBASE_API bool operator > (const FStereoLayerToRender& Lhs);
 	};
 	static UE_API void StereoLayerRender(FRHICommandListImmediate& RHICmdList, TArrayView<const FStereoLayerToRender> LayersToRender, const FDefaultStereoLayers_LayerRenderParams& RenderParams);
+	static UE_API void StereoLayerRender(FRHICommandListImmediate& RHICmdList, const FStereoLayerToRender& Layer, const FDefaultStereoLayers_LayerRenderParams& RenderParams);
 
 protected:
 	

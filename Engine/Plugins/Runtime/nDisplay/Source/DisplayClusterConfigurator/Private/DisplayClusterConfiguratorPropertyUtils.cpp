@@ -49,6 +49,18 @@ TSharedPtr<IPropertyHandle> UE::DisplayClusterConfiguratorPropertyUtils::AddKeyV
 	TSharedPtr<IPropertyHandleMap> MapHandle = PropertyHandle->AsMap();
 	check(MapHandle.IsValid());
 
+	// Original approach — currently crashes consistently during RemoveKeyFromMap().
+	// The root cause is most likely within the compact hashmap implementation,
+	// but that is for another discussion.
+	//
+	// The algorithm was structured as follows:
+	// 1. Remove the existing 'Key' entry (it will be recreated later anyway).
+	// 2. Remove any existing empty key, since a new empty key will be introduced.
+	// 3. Add a new key–value pair, which initially has an empty key
+	//    (hence the need for step [2]).
+	// 4. Locate the newly created entry from step [3].
+	// ... set up key/value data for the entry
+#if 0
 	// Remove existing key if it exists.
 	RemoveKeyFromMap(MapOwner, PropertyHandle, Key);
 	
@@ -64,6 +76,31 @@ TSharedPtr<IPropertyHandle> UE::DisplayClusterConfiguratorPropertyUtils::AddKeyV
 
 	const int32 IndexToModify = FindMapHandleIndexFromKey(MapHandle, MapHelper, TEXT(""));
 	check(IndexToModify >= 0);
+#else
+	// Revised approach - avoids calling RemoveKeyFromMap(), eliminating the crash.
+	//
+	// This version achieves the same result via a different flow:
+	// 1. Look up the existing 'Key' entry.
+	// 2. If it does not exist, create a new entry with an empty key.
+	// 3. Locate the resulting entry (either the existing one or the newly created one)
+	// ... set up key/value data for the entry
+	void* MapContainer = MapProperty->ContainerPtrToValuePtr<void*>(MapOwner);
+	FScriptMapHelper MapHelper(MapProperty, MapContainer);
+	
+	int32 IndexToModify = FindMapHandleIndexFromKey(MapHandle, MapHelper, Key);
+	if (IndexToModify == INDEX_NONE)
+	{
+		const FString DefaultKey = TEXT("");
+		IndexToModify = FindMapHandleIndexFromKey(MapHandle, MapHelper, DefaultKey);
+		if (IndexToModify == INDEX_NONE)
+		{
+			const FPropertyAccess::Result Result = MapHandle->AddItem();
+			check(Result == FPropertyAccess::Success);
+			IndexToModify = FindMapHandleIndexFromKey(MapHandle, MapHelper, DefaultKey);
+		}
+	}
+	check(IndexToModify >= 0);
+#endif
 
 	TSharedPtr<IPropertyHandle> PairHandle = PropertyHandle->GetChildHandle(IndexToModify);
 	check(PairHandle.IsValid());
@@ -156,7 +193,7 @@ int32 UE::DisplayClusterConfiguratorPropertyUtils::FindMapHandleIndexFromKey(TSh
 {
 	check(MapHandle.IsValid());
 	
-	uint32 NumElements;
+	uint32 NumElements = 0;
 	{
 		const FPropertyAccess::Result Result = MapHandle->GetNumElements(NumElements);
 		check(Result == FPropertyAccess::Success);

@@ -18,6 +18,7 @@
 #define UE_API SEQUENCERCORE_API
 
 struct FSlateBrush;
+enum class EItemDropZone;
 
 namespace UE
 {
@@ -69,6 +70,15 @@ public:
 	 */
 	UE_API bool ValidateParentChildDrop(const FViewModel& ProspectiveItem);
 
+	/*
+	* Based on the current view model being hovered, return the 'target' model and the 'drop model'. 
+	* DropModel is the model we will call to execute the drop. 
+	* TargetModel is only set if we're inserting before or after a child model of DropModel. 
+	* We default to using the CurrentViewModel for the DropModel unless we've dragged above or below the CurrentViewModel,
+	* in which we default to the CurrentViewModel's parent for the DropModel and the TargetModel as the CurrentViewModel.
+	*/
+	UE_API virtual void GetTargetAndDropModel(const FViewModelPtr& CurrentViewModel, EItemDropZone InItemDropZone, FViewModelPtr& DropModel, FViewModelPtr& TargetModel) const;
+
 private:
 
 	void AddSnapTime(FFrameNumber SnapTime) override
@@ -108,7 +118,7 @@ public:
 protected:
 
 	/** The nodes currently being dragged. */
-	TArray<TWeakViewModelPtr<IOutlinerExtension>> WeakViewModels;
+	TArray<TWeakViewModelPtr<IOutlinerExtension>> WeakViewModels; 
 	
 	/** Default string to show as hover text */
 	FText DefaultHoverText;

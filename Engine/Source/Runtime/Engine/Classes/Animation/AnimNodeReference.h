@@ -65,7 +65,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("%s called on an invalid context or with an invalid type"), InFunctionNameForErrorReporting);
+			UE_LOGF(LogAnimation, Warning, "%ls called on an invalid context or with an invalid type", InFunctionNameForErrorReporting);
 		}
 	}
 	

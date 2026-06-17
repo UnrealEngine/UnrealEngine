@@ -434,9 +434,10 @@ namespace Gauntlet
 					LogFile = !string.IsNullOrEmpty(M.Groups[1].Value) ? M.Groups[1].Value : M.Groups[2].Value;
 				}
 
-				// Explicitly set log file when not already defined if not build machine
+				// Explicitly set log file either when stdout processing is disabled, or when not already defined if not build machine
 				// -abslog makes sure Unreal dynamically update the log window when using -log
-				if (!CommandUtils.IsBuildMachine && (!string.IsNullOrEmpty(LogFile) || AppConfig.CommandLine.Contains("-log")))
+				if (AppConfig.DisableStdoutProcessing ||
+					!CommandUtils.IsBuildMachine && (!string.IsNullOrEmpty(LogFile) || AppConfig.CommandLine.Contains("-log")))
 				{
 					string LogFolder = string.IsNullOrEmpty(LogFile) ?
 						(string.IsNullOrEmpty(UserDir) ? Path.Combine(Device.LocalCachePath, "Logs") : Path.Combine(UserDir, "Saved", "Logs")) :
@@ -449,7 +450,7 @@ namespace Gauntlet
 
 					if (string.IsNullOrEmpty(LogFile))
 					{
-						LogFile = Path.Combine(LogFolder, $"{ProjectName}.log");
+						LogFile = Path.Combine(LogFolder, $"{ProjectName}_{AppConfig.ProcessType.ToString()}.log");
 						CommandArguments += string.Format(" -abslog=\"{0}\"", LogFile);
 					}
 
@@ -457,7 +458,7 @@ namespace Gauntlet
 				}
 			}
 
-			if(Globals.UseExperimentalFeatures && Globals.IsRunningDev && AppConfig.OverlayExecutable.GetOverlay(ExecutablePath, out string OverlayExecutable))
+			if(Globals.IsRunningDev && AppConfig.OverlayExecutable.GetOverlay(ExecutablePath, out string OverlayExecutable))
 			{
 				CommandArguments += string.Format(" -basedir=\"{0}\"", Path.GetDirectoryName(ExecutablePath));
 				ExecutablePath = OverlayExecutable;
@@ -523,6 +524,8 @@ namespace Gauntlet
 				return new LogFileReader(ProcessLogFile);
 			}
 
+			Log.Warning(KnownLogEvents.Horde_BuildHealth_Ignore, "Log file '{filepath}' is missing. The buffer will be used instead but will most likely lack the beginning of the file.", ProcessLogFile);
+
 			return ProcessLogOutput.GetReader();
 		}
 
@@ -547,10 +550,16 @@ namespace Gauntlet
 			{
 				ProcessUtils.CheckProcessLogReachedSizeLimit(new FileReference(ProcessLogFile));
 				File.Copy(ProcessLogFile, FilePath, true);
+				if (HasExited)
+				{
+					// Follow the new location
+					// SaveRoleArtifacts may clean device cache folder prior parsing the log file
+					ProcessLogFile = FilePath;
+				}
 			}
 			else
 			{
-				Log.Warning("Log file '{filepath}' is missing at the time of making a copy. The buffer will be used instead but will most likely lack the beginning of the file.", ProcessLogFile);
+				Log.Warning(KnownLogEvents.Horde_BuildHealth_Ignore, "Log file '{filepath}' is missing at the time of making a copy. The buffer will be used instead but will most likely lack the beginning of the file.", ProcessLogFile);
 				StreamWriter Writer = ProcessUtils.CreateWriterForProcessLog(FilePath, CommandLine);
 				foreach(string Line in ProcessLogOutput)
 				{

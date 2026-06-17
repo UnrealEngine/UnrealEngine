@@ -3,14 +3,48 @@
 #if WITH_EDITOR
 
 #include "PostProcess/PostProcessSelectionOutline.h"
-#include "PostProcess/PostProcessCompositeEditorPrimitives.h"
-#include "EditorPrimitivesRendering.h"
-#include "SceneTextureParameters.h"
-#include "CanvasTypes.h"
+#include "CoreMinimal.h"
 #include "ClearQuad.h"
-#include "ScenePrivate.h"
-#include "PostProcess/SceneRenderTargets.h"
+#include "Containers/StaticArray.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "EditorPrimitivesRendering.h"
+#include "Engine/Engine.h"
+#include "GlobalShader.h"
+#include "HairStrands/HairStrandsData.h"
+#include "HAL/IConsoleManager.h"
+#include "InstanceCulling/InstanceCullingContext.h"
+#include "Logging/LogMacros.h"
+#include "Math/Color.h"
+#include "MeshDrawCommands.h"
+#include "MeshPassProcessor.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "Nanite/NaniteCullRaster.h"
+#include "Nanite/NaniteEditor.h"
 #include "PixelShaderUtils.h"
+#include "PostProcess/LensDistortion.h"
+#include "PostProcess/PostProcessCompositePrimitivesCommon.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "SceneInterface.h"
+#include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneTexturesConfig.h"
+#include "SceneUniformBuffer.h"
+#include "SceneView.h"
+#include "ScreenPass.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "Stats/Stats.h"
+#include "StereoRendering.h"
+#include "SystemTextures.h"
+#include "UnrealClient.h"
 
 namespace
 {
@@ -115,7 +149,6 @@ FScreenPassTexture AddSelectionOutlinePass(
 	const bool bNaniteEnabled = NaniteRasterResults != nullptr;
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, EditorPrimitives, "EditorSelectionOutlines");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, EditorPrimitives);
 
 	const uint32 NumSamples = View.GetSceneTexturesConfig().NumSamples;
 
@@ -157,7 +190,7 @@ FScreenPassTexture AddSelectionOutlinePass(
 				DepthStencilDesc.Reset();
 				DepthStencilDesc.Format = PF_DepthStencil;
 				// This is a reversed Z depth surface, so 0.0f is the far plane.
-				DepthStencilDesc.ClearValue = FClearValueBinding((float)ERHIZBuffer::FarPlane, 0);
+				DepthStencilDesc.ClearValue = FClearValueBinding(0.f, 0);
 				DepthStencilDesc.Flags = TexCreate_DepthStencilTargetable | TexCreate_ShaderResource;
 				DepthStencilDesc.NumSamples = NumSamples;
 				DepthStencilDesc.Extent = DepthStencilViewport.Extent;
@@ -260,16 +293,16 @@ FScreenPassTexture AddSelectionOutlinePass(
 
 					// top
 					RHICmdList.SetScissorRect(true, DepthStencilViewport.Rect.Min.X, DepthStencilViewport.Rect.Min.Y, DepthStencilViewport.Rect.Max.X, InnerRect.Min.Y);
-					DrawClearQuad(RHICmdList, false, FLinearColor(), true, (float)ERHIZBuffer::FarPlane, true, 0, DepthStencilViewport.Extent, FIntRect());
+					DrawClearQuad(RHICmdList, false, FLinearColor(), true, 0.f, true, 0, DepthStencilViewport.Extent, FIntRect());
 					// bottom
 					RHICmdList.SetScissorRect(true, DepthStencilViewport.Rect.Min.X, InnerRect.Max.Y, DepthStencilViewport.Rect.Max.X, DepthStencilViewport.Rect.Max.Y);
-					DrawClearQuad(RHICmdList, false, FLinearColor(), true, (float)ERHIZBuffer::FarPlane, true, 0, DepthStencilViewport.Extent, FIntRect());
+					DrawClearQuad(RHICmdList, false, FLinearColor(), true, 0.f, true, 0, DepthStencilViewport.Extent, FIntRect());
 					// left
 					RHICmdList.SetScissorRect(true, DepthStencilViewport.Rect.Min.X, DepthStencilViewport.Rect.Min.Y, InnerRect.Min.X, DepthStencilViewport.Rect.Max.Y);
-					DrawClearQuad(RHICmdList, false, FLinearColor(), true, (float)ERHIZBuffer::FarPlane, true, 0, DepthStencilViewport.Extent, FIntRect());
+					DrawClearQuad(RHICmdList, false, FLinearColor(), true, 0.f, true, 0, DepthStencilViewport.Extent, FIntRect());
 					// right
 					RHICmdList.SetScissorRect(true, InnerRect.Max.X, DepthStencilViewport.Rect.Min.Y, DepthStencilViewport.Rect.Max.X, DepthStencilViewport.Rect.Max.Y);
-					DrawClearQuad(RHICmdList, false, FLinearColor(), true, (float)ERHIZBuffer::FarPlane, true, 0, DepthStencilViewport.Extent, FIntRect());
+					DrawClearQuad(RHICmdList, false, FLinearColor(), true, 0.f, true, 0, DepthStencilViewport.Extent, FIntRect());
 
 					RHICmdList.SetScissorRect(false, 0, 0, 0, 0);
 				}
@@ -380,8 +413,20 @@ FScreenPassTexture AddSelectionOutlinePass(
 			}
 		}
 
-		static const auto CVarHDRUILuminance = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.HDR.UI.Luminance"));
-		float UILuminance = CVarHDRUILuminance ? CVarHDRUILuminance->GetValueOnRenderThread() : 300.0f;
+		float UILuminance = 203.f;
+		static const auto* const CVarHDRUILuminanceMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.UI.Luminance.Mode"));
+		if (CVarHDRUILuminanceMode && (CVarHDRUILuminanceMode->GetValueOnRenderThread() == 0))
+		{
+			UILuminance = View.Family->RenderTarget->GetHDRPaperWhiteInNits();
+		}
+		else
+		{
+			static const auto* const CVarHDRUILuminance = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.HDR.UI.Luminance"));
+			if (CVarHDRUILuminance)
+			{
+				UILuminance = CVarHDRUILuminance->GetValueOnRenderThread();
+			}
+		}
 		PassParameters->UILuminanceAndIsSCRGB = bIsSCRGB ? UILuminance : -UILuminance;
 
 		FSelectionOutlinePS::FPermutationDomain PermutationVector;

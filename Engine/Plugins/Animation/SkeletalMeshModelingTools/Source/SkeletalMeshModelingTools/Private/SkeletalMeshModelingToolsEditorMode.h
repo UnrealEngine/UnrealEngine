@@ -4,21 +4,23 @@
 
 #include "CoreMinimal.h"
 #include "EdMode.h"
+#include "GizmoEdModeInterface.h"
+#include "ModelingSelectionInteraction.h"
+#include "MorphTargetManagerDataSource.h"
 #include "SkeletalMeshModelingModeToolExtensions.h"
 #include "SkeletalMeshNotifier.h"
+#include "ToolContextInterfaces.h"
 #include "Interfaces/ISKMBackedDynaMeshComponentProvider.h"
-#include "Animation/DebugSkelMeshComponent.h"
+#include "SkeletalMesh/IHotkeyHintProvider.h"
 #include "Changes/ValueWatcher.h"
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 #include "SkeletalMeshModelingToolsEditorMode.generated.h"
 
+class UViewportInteractionsBehaviorSource;
+class USkeletalMeshGeometrySelectionTransformTweaker;
 class FSkeletalMeshModelingToolsEditorModeToolkit;
-
-namespace UE::SkeletalMeshEditorUtils
-{
-	struct FSkeletalMeshNotifierBindScope;
-}
 
 class USkeletalMeshEditingCache;
 //class FStylusStateTracker;
@@ -35,6 +37,10 @@ enum class EToolSide;
 enum class EToolShutdownType : uint8;
 struct FToolBuilderState;
 class USkeletonModifier;
+class UGeometrySelectionManager;
+class UModelingSelectionInteraction;
+class UInteractiveCommand;
+class USkeletalMesh;
 
 namespace UE
 {
@@ -42,6 +48,10 @@ namespace UE
 }
 
 class USkeletalMeshModelingToolsEditorMode;
+
+// Mode Notifier simply serves as middle man between tools and editing cache to help
+// record bone selection during tool <-> cache transitions, it does not start notifications
+// instead it simply forwards the notification
 class FSkeletalMeshModelingToolsEditorModeNotifier: public ISkeletalMeshNotifier
 {
 public:
@@ -71,7 +81,10 @@ private:
 UCLASS()
 class USkeletalMeshModelingToolsEditorMode : 
 	public UBaseLegacyWidgetEdMode,
-	public ISkeletalMeshBackedDynamicMeshComponentProvider 
+	public ISkeletalMeshBackedDynamicMeshComponentProvider,
+	public IGizmoEdModeInterface,
+	public IMorphTargetManagerDataSource,
+	public IHotkeyHintProvider
 {
 	GENERATED_BODY()
 public:
@@ -94,9 +107,16 @@ public:
 	virtual bool ComputeBoundingBoxForViewportFocus(AActor* Actor, UPrimitiveComponent* PrimitiveComponent, FBox& InOutBox) const override;
 	virtual bool UsesToolkits() const override { return true; }
 	virtual bool ShouldToolStartBeAllowed(const FString& ToolIdentifier) const override;
-	virtual bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
-	virtual bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
+	virtual void RegisterTool(TSharedPtr<FUICommandInfo> UICommand, FString ToolIdentifier, UInteractiveToolBuilder* Builder, EToolsContextScope ToolScope = EToolsContextScope::Default) override;
+
+	/** Returns the FUICommandInfo that registered the given tool identifier (palette button command), or nullptr if not registered through RegisterTool. */
+	TSharedPtr<FUICommandInfo> FindCommandForTool(const FString& ToolIdentifier) const;
+
+	virtual bool MouseEnter(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 X, int32 Y) override;
+	// virtual bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
+	// virtual bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	virtual bool InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale) override;
+	virtual bool InputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event) override;
 	virtual void DrawHUD(FEditorViewportClient* ViewportClient, FViewport* Viewport, const FSceneView* View, FCanvas* Canvas) override;
 	virtual bool AllowWidgetMove() override;
 	virtual bool ShouldDrawWidget() const override;
@@ -105,21 +125,28 @@ public:
 	virtual bool GetCustomDrawingCoordinateSystem(FMatrix& InMatrix, void* InData) override;
 	virtual bool GetCustomInputCoordinateSystem(FMatrix& InMatrix, void* InData) override;
 	virtual bool HandleClick(FEditorViewportClient* InViewportClient, HHitProxy *HitProxy, const FViewportClick &Click) override;
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 
 	virtual void PostUndo() override;
+	virtual bool OnRequestClose() override;
 
 	// ISkeletalMeshBackedDynamicMeshComponentProvider
 	virtual USkeletalMeshBackedDynamicMeshComponent* GetComponent(UObject* SourceObject) override;
-	bool ShouldCommitToSkeletalMeshOnToolCommit() override;
+
+
+	// IGizmoEdModeInterface
+	virtual bool BeginTransform(const FGizmoState& InState) override;
+	virtual bool EndTransform(const FGizmoState& InState) override;
 	
 	// binding
 	TSharedPtr<ISkeletalMeshEditorBinding> GetModeBinding();
 
 	void SetEditorBinding(const TWeakPtr<ISkeletalMeshEditor>& InSkeletalMeshEditor);
 	TSharedPtr<ISkeletalMeshEditorBinding> GetEditorBinding();
-	TSharedPtr<ISkeletalMeshEditor> GetEditor();
+	TSharedPtr<ISkeletalMeshEditor> GetEditor() const;
 	
 	USkeletalMesh* GetSkeletalMesh() const;
+	void HandleSkeletalMeshPreChange();
 	void HandleSkeletalMeshChanged();
 	
 	bool CanSetEditingLOD();
@@ -131,49 +158,65 @@ public:
 	void ApplyChanges();
 	void DiscardChanges();
 	
-	enum class EApplyMode: uint8
+	enum class EToolAcceptAction: uint8
 	{
-		ApplyOnToolExit,
-		ApplyManually,
+		ApplyToAsset,
+		ExitTool,
 	};
 	
-	EApplyMode GetApplyMode() const;
-	void SetApplyMode(EApplyMode InApplyMode);
+	EToolAcceptAction GetToolAcceptAction() const;
+	void SetToolAcceptAction(EToolAcceptAction InAction);
 
+	void RequestApplyChangesToAssetOnToolEnd();
 	
 	void HideSkeletonForTool();	
 	void ShowSkeletonForTool();
-	const TArray<FTransform>& GetComponentSpaceBoneTransforms() const;
 	void ToggleBoneManipulation(bool bEnable);
 	USkeletonModifier* GetSkeletonReader();
+	void SetSelectedBones(const TArray<FName>& InSelectedBones);
 	TArray<FName> GetSelectedBones() const;
 	
-	FName GetEditingMorphTarget();
-	void HandleSetEditingMorphTarget(FName InMorphTarget);
-
-	TArray<FName> GetMorphTargets();
-
-	float GetMorphTargetWeight(FName MorphTarget);
-	FName HandleAddMorphTarget(FName InName);
-	FName HandleRenameMorphTarget(FName OldName, FName NameName);
-	void HandleRemoveMorphTargets(const TArray<FName>& Names);
-	TArray<FName> HandleDuplicateMorphTargets(const TArray<FName>& Names);
-	
-	void HandleSetMorphTargetWeight(FName MorphTarget, float Weight);
-	bool GetMorphTargetAutoFill(FName MorphTarget);
-	void HandleSetMorphTargetAutoFill(FName MorphTarget, bool bAutoFill, float PreviousOverrideWeight);
+	// IMorphTargetManagerDataSource
+	virtual TArray<FName> GetMorphTargets() override;
+	virtual float         GetMorphTargetWeight(FName MorphTarget) override;
+	virtual void          SetMorphTargetWeight(FName MorphTarget, float Weight) override;
+	virtual bool          GetMorphTargetAutoFill(FName MorphTarget) override;
+	virtual void          SetMorphTargetAutoFill(FName MorphTarget, bool bAutoFill, float PreviousOverrideWeight) override;
+	virtual FName         GetEditingMorphTarget() const override;
+	virtual void          SetEditingMorphTarget(FName MorphTarget) override;
+	virtual FName         AddMorphTarget(FName InName) override;
+	virtual TArray<FName> AddMorphTargetsIfMissing(const TArray<FName>& Names) override;
+	virtual FName         RenameMorphTarget(FName OldName, FName NewName) override;
+	virtual void          RemoveMorphTargets(const TArray<FName>& Names) override;
+	virtual TArray<FName> DuplicateMorphTargets(const TArray<FName>& Names) override;
+	virtual void          MirrorMorphTargets(const TArray<FName>& Names) override;
+	virtual void          FlipMorphTargets(const TArray<FName>& Names) override;
+	virtual FName         MergeMorphTargets(const TArray<FName>& Names) override;
+	virtual void          ApplyCurrentWeightToMorphTarget(FName Name) override;
+	virtual void          GenerateFlippedMorphTargets(const TArray<TPair<FName, FName>>& InPairs) override;
+	virtual FSimpleMulticastDelegate& OnMorphTargetDataChanged() override { return OnMorphTargetDataChangedDelegate; }
 
 	TSharedPtr<FTabManager> GetAssociatedTabManager();
+
+	void BindToolSkeletonTree(ISkeletalMeshEditingInterface* InEditingInterface);
+	void UnbindToolSkeletonTree();
+	
 	FSimpleMulticastDelegate& OnInitialized() { return OnInitializedDelegate; }
 
-
+	UGeometrySelectionManager* GetSelectionManager() const;
+	
 protected:
 	virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
 	void OnToolPostBuild(UInteractiveToolManager* InToolManager, EToolSide InSide, UInteractiveTool* InBuiltTool, UInteractiveToolBuilder* InToolBuilder, const FToolBuilderState& ToolState);
 	void OnToolEndedWithStatus(UInteractiveToolManager* Manager, UInteractiveTool* Tool, EToolShutdownType ShutdownType);
+	
+	void OnToolContextRender(IToolsContextRenderAPI* ToolsContextRenderAPI);
+	void OnToolContextDrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* ToolsContextRenderAPI);
 
+	void HandlePreSaveAsset();
 private:
-	EApplyMode ApplyMode = EApplyMode::ApplyOnToolExit;
+	EToolAcceptAction ToolAcceptAction = EToolAcceptAction::ApplyToAsset;
+	bool bApplyChangesToAssetOnToolEnd = false;
 	
 	TSharedPtr<FSkeletalMeshModelingToolsEditorModeBinding> ModeBinding;
 
@@ -181,15 +224,19 @@ private:
 	TWeakPtr<ISkeletalMeshEditorBinding> EditorBinding;
 	TWeakObjectPtr<USkeletalMesh> SkeletalMesh;
 
-	TUniquePtr<UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope> EditorBindScope;
-	
-	UPROPERTY()
+	UPROPERTY(NonTransactional)
 	TObjectPtr<USkeletalMeshEditingCache> CurrentEditingCache = nullptr;
 
+	bool bExternalChangeDetected = false;
 	void RecreateEditingCache(EMeshLODIdentifier InLOD);
 
-	TUniquePtr<UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope> EditingCacheNotifierBindScope;
+	TUniquePtr<FSkeletalMeshNotifierBindScope> EditingCacheNotifierBindScope;
 
+	// Represents the collection of bones currently selected in the viewport for whichever skeleton that is currently active
+	// Helps maintain consistent bone selection state as different skeleton tree widget activates
+	TArray<FName> SelectedBones;
+
+	UPROPERTY()
 	FName EditingMorphTarget = NAME_None;
 	
 	// Stylus support is currently disabled; this is left in for reference if/when it is brought back
@@ -204,17 +251,37 @@ private:
 	void ToggleSkeletalMeshBoneManipulation(bool bEnable);
 	bool IsSkeletalMeshBoneManipulationEnabled();
 
+	struct FDesiredSkeletonState
+	{
+		bool bVisible = true;
+		bool bManipulation = true;
+		friend bool operator==(const FDesiredSkeletonState&, const FDesiredSkeletonState&) = default;
+	};
+
+	FDesiredSkeletonState DesiredSkeletonState;
+	
 	// A dummy read-only modifier to host the current edited skeleton for RefSkeletonTree UI
-	UPROPERTY()
+	UPROPERTY(NonTransactional)
 	TObjectPtr<USkeletonModifier> SkeletonReader = nullptr;
 
-	TValueWatcher<int32> CacheChangeCountWatcher;
-	TValueWatcher<bool> CacheDynamicMeshSkeletonStatusWatcher;
-	TValueWatcher<int32> CacheSkeletonChangeCountWatcher;
+	struct FSkeletonTreeHostStateFactors
+	{
+		bool bEnableDynamicMeshSkeleton = false;
+		bool bIsUsingToolSkeletonWidget = false;
+		bool bActiveToolModifiesSkeleton = false;
+		friend bool operator==(const FSkeletonTreeHostStateFactors&, const FSkeletonTreeHostStateFactors&) = default;
+	};
+	
+	// Decides which skeleton tree widget to show to the user
+	TValueWatcher<FSkeletonTreeHostStateFactors> SkeletonTreeHostStateUpdater;
+
+	bool bIsUsingToolSkeletonWidget = false;
+	bool bActiveToolModifiesSkeleton = false;
 	
 	TWeakPtr<FSkeletalMeshModelingToolsEditorModeToolkit> TypedToolkit = nullptr;
 	
 	bool bDeactivateOnPIEStartStateToRestore;
+	bool bDeactivateOnSaveWorldStateToRestore;
 
 	void RegisterExtensions();
 	// Support extension tools having their own hotkey classes
@@ -226,5 +293,90 @@ private:
 	// Used to unbind extension tool commands
 	TFunction<const UE::IInteractiveToolCommandsInterface& ()> ExtensionToolCommandsGetter;
 
+	// Separate from the toolkit list so chord dispatch isn't short-circuited by a disabled mode
+	// command sharing the chord (FUICommandList::ConditionalProcessCommandBindings short-circuits
+	// on the first chord match regardless of CanExecute).
+	TSharedPtr<FUICommandList> ActiveToolCommandList;
+	TSharedPtr<FUICommandList> ActiveGeometrySelectionCommandList;
+
+	bool bShowHotkeyHints = true;
+
+	void DrawActiveToolHotkeyHints(FViewport* Viewport, FCanvas* Canvas) const;
+	virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
+
 	FSimpleMulticastDelegate OnInitializedDelegate;
+	FSimpleMulticastDelegate OnMorphTargetDataChangedDelegate;
+
+
+
+	UPROPERTY(NonTransactional)
+	TObjectPtr<UGeometrySelectionManager> SelectionManager;
+
+	UPROPERTY(NonTransactional)
+	TObjectPtr<USkeletalMeshGeometrySelectionTransformTweaker> SelectionTransformTweaker;
+	
+	// Handlers for USkeletalMeshEditingCache events. Wired up in RecreateEditingCache.
+	void HandleEditingCacheComponentChanged();
+	void HandleEditingCacheSkeletonChanged();
+	void HandleEditingCachePreviewMeshDeformed();
+
+	// GeometrySelectionStateWatcher writes DesiredSkeletonState.bManipulation, which
+	// SkeletonStateUpdater reads — run them in order so the cascade settles in one pass.
+	// Also bound to SelectionManager->OnSelectionModified so any manager-driven state change
+	// (including undo/redo of selection mode) re-settles the derived state.
+	void UpdateGeometrySelectionDerivedState();
+
+	void SetSuspendGeometrySelection(bool bSuspend);
+	void SetIsUsingToolSkeletonWidget(bool bUsing);
+	void SetActiveToolModifiesSkeleton(bool bModifies);
+
+	bool bSuspendGeometrySelection = false;
+
+	void InitializeGeometrySelectionSystems();
+
+	void OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source);
+	void PostBuildViewportInteractions(const UViewportInteractionsBehaviorSource* Source);
+
+	// Used to keep the command objects alive
+	UPROPERTY(NonTransactional)
+	TArray<TObjectPtr<UInteractiveCommand>> ModelingModeCommands;
+
+	TValueWatcher<bool> GeometrySelectionStateWatcher;
+
+	bool IsGeometrySelectionActive() const;
+	bool HasActiveGeometrySelection() const;
+	void ToggleGeometrySelectionViewportInteractions(bool bEnable);
+	
+	// Geometry isolation (return false if no-op)
+	bool IsolateSelection();
+	bool HideSelection();
+	bool ShowFullMesh();
+
+	FString LastActivatedToolName;
+
+	TMap<FString, TSharedPtr<FUICommandInfo>> ToolIdentifierToCommand;
+
+	void ShowQuickAccessMenu();
+
+
+	struct FSkeletonStateFactors
+	{
+		bool bIsGeometrySelectionActive = false;
+		FDesiredSkeletonState DesiredSkeletonState;
+		friend bool operator==(const FSkeletonStateFactors&, const FSkeletonStateFactors&) = default;
+	};
+	FSkeletonStateFactors GetSkeletonStateFactors();
+
+	TValueWatcher<FSkeletonStateFactors> SkeletonStateUpdater;
+	
+	int32 ToolReactivateScopeDepth = 0;
+
+	struct FToolReactivateScope
+	{
+		FToolReactivateScope(USkeletalMeshModelingToolsEditorMode* InMode);
+		~FToolReactivateScope();
+	private:
+		USkeletalMeshModelingToolsEditorMode* Mode = nullptr;
+		bool bNeedsReactivate = false;
+	};
 };

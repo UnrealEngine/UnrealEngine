@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UAF/AbstractSkeleton/Sets/SetCollectionFactory.h"
+#include "UAF/AbstractSkeleton/SetCollectionFactory.h"
 
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
 #include "UObject/Package.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SetCollectionFactory)
 
 UAbstractSkeletonSetCollectionFactory::UAbstractSkeletonSetCollectionFactory()
 {

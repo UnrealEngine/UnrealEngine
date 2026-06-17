@@ -31,11 +31,17 @@
 #include "WorkspaceAssetViewportClient.h"
 #include "WorkspaceViewportController.h"
 #include "Viewports.h"
+#include "AssetToolsModule.h"
+#include "IAssetTools.h"
+#include "Styling/SlateIconFinder.h"
 
 #define LOCTEXT_NAMESPACE "WorkspaceEditor"
 
 namespace UE::Workspace
 {
+
+static bool GOutputWorkspaceStateToCrashContext = false;
+static FAutoConsoleVariableRef GOutputWorkspaceStateToCrashContextVar(TEXT("Workspace.OutputWorkspaceStateToCrashContext"), GOutputWorkspaceStateToCrashContext, TEXT("When enabled will output the state of all workspace editor instances to the crash context"));
 
 FWorkspaceEditorSelectionScope::FWorkspaceEditorSelectionScope(const TSharedPtr< IWorkspaceEditor>& InWorkspaceEditor) : WeakWorkspaceEditor(InWorkspaceEditor)
 {
@@ -72,6 +78,7 @@ namespace WorkspaceTabs
 	const FName BottomMiddleDocumentArea("BottomMiddleDocumentArea");
 	const FName TopRightDocumentArea("TopRightDocumentArea");
 	const FName BottomRightDocumentArea("BottomRightDocumentArea");
+	const FName RightSidebarDocumentArea("RightSidebarDocumentArea");
 }
 
 const FName WorkspaceAppIdentifier("WorkspaceEditor");
@@ -117,10 +124,14 @@ void FWorkspaceEditor::CreateWidgets()
 	BottomRightAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::BottomRightDocumentArea));
 	DocumentManager->RegisterDocumentFactory(BottomRightAssetDocumentSummoner);
 
+	const TSharedRef<FAssetDocumentSummoner> RightSidebarAssetDocumentSummoner = MakeShared<FAssetDocumentSummoner>(WorkspaceTabs::RightSidebarDocumentArea, SharedThis(this));
+	RightSidebarAssetDocumentSummoner->SetAllowedClassPaths(WorkspaceEditorModule.GetAllowedObjectTypesForArea(WorkspaceTabs::RightSidebarDocumentArea));
+	DocumentManager->RegisterDocumentFactory(RightSidebarAssetDocumentSummoner);
+
 	check(DetailsView.IsValid());
 	WorkspaceEditorModule.ApplyWorkspaceDetailsCustomization(StaticCastWeakPtr<IWorkspaceEditor>(this->AsWeak()), DetailsView);
 
-	StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_WorkspaceEditor_Layout_v3")
+	StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_WorkspaceEditor_Layout_v5")
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()
@@ -140,7 +151,8 @@ void FWorkspaceEditor::CreateWidgets()
 					->SetSizeCoefficient(0.5f)
 					->SetHideTabWell(false)
 					->AddTab(WorkspaceTabs::TopLeftDocumentArea, ETabState::ClosedTab)
-					->AddTab(FBaseAssetToolkit::ViewportTabID, ETabState::OpenedTab)
+					->AddTab(WorkspaceTabs::WorkspaceView, ETabState::OpenedTab)
+					->SetExtensionId(WorkspaceTabs::TopLeftDocumentArea)
 				)
 				->Split
 				(
@@ -148,6 +160,7 @@ void FWorkspaceEditor::CreateWidgets()
 					->SetSizeCoefficient(0.5f)
 					->SetHideTabWell(false)
 					->AddTab(WorkspaceTabs::BottomLeftDocumentArea, ETabState::ClosedTab)
+					->SetExtensionId(WorkspaceTabs::BottomLeftDocumentArea)
 				)
 			)
 			->Split
@@ -161,6 +174,7 @@ void FWorkspaceEditor::CreateWidgets()
 					->SetSizeCoefficient(0.75f)
 					->SetHideTabWell(false)
 					->AddTab(WorkspaceTabs::TopMiddleDocumentArea, ETabState::ClosedTab)
+					->SetExtensionId(WorkspaceTabs::TopMiddleDocumentArea)
 				)
 				->Split
 				(
@@ -168,6 +182,7 @@ void FWorkspaceEditor::CreateWidgets()
 					->SetSizeCoefficient(0.25f)
 					->SetHideTabWell(false)
 					->AddTab(WorkspaceTabs::BottomMiddleDocumentArea, ETabState::ClosedTab)
+					->SetExtensionId(WorkspaceTabs::BottomMiddleDocumentArea)
 				)
 			)
 			->Split
@@ -180,8 +195,9 @@ void FWorkspaceEditor::CreateWidgets()
 					FTabManager::NewStack()
 					->SetSizeCoefficient(0.5f)
 					->SetHideTabWell(false)
-					->AddTab(WorkspaceTabs::WorkspaceView, ETabState::OpenedTab)
+					->AddTab(FBaseAssetToolkit::ViewportTabID, ETabState::OpenedTab)
 					->AddTab(WorkspaceTabs::TopRightDocumentArea, ETabState::ClosedTab)
+					->SetExtensionId(WorkspaceTabs::TopRightDocumentArea)
 				)
 				->Split
 				(
@@ -190,7 +206,13 @@ void FWorkspaceEditor::CreateWidgets()
 					->SetHideTabWell(false)
 					->AddTab(WorkspaceTabs::BottomRightDocumentArea, ETabState::ClosedTab)
 					->AddTab(FBaseAssetToolkit::DetailsTabID, ETabState::OpenedTab)
+					->SetExtensionId(WorkspaceTabs::BottomRightDocumentArea)
 				)
+			)
+			->Split
+			(
+				FTabManager::NewStack()
+				->AddTab(WorkspaceTabs::RightSidebarDocumentArea, ETabState::SidebarTab, ESidebarLocation::Right, /*SidebarSizeCoefficient*/ 0.2f)
 			)
 		)
 	);
@@ -198,7 +220,16 @@ void FWorkspaceEditor::CreateWidgets()
 	WorkspaceEditorModule.OnExtendTabs().Broadcast(*LayoutExtender.Get(), StaticCastSharedRef<UE::Workspace::IWorkspaceEditor>(AsShared()));
 	StandaloneDefaultLayout->ProcessExtensions(*LayoutExtender.Get());
 
-	WorkspaceView = SNew(SWorkspaceView, Workspace, StaticCastSharedRef<UE::Workspace::IWorkspaceEditor>(AsShared()));
+	WorkspaceView = SNew(SWorkspaceView, Workspace, StaticCastSharedRef<UE::Workspace::IWorkspaceEditor>(AsShared()))
+		.CanSaveAll_Lambda([this]()
+		{
+			return AreAssetEntriesModified();
+		})
+		.OnSaveAll_Lambda([this]()
+		{
+			SaveAssetEntries();
+			return FReply::Handled();
+		});
 
 	OnOutlinerSelectionChangedDelegate.AddSP(this, &FWorkspaceEditor::HandleOutlinerSelectionChanged);
 	
@@ -207,6 +238,13 @@ void FWorkspaceEditor::CreateWidgets()
 
 void FWorkspaceEditor::PostInitAssetEditor()
 {
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+	if (GOutputWorkspaceStateToCrashContext)
+	{
+		FGenericCrashContext::OnAdditionalCrashContextDelegate().AddSP(this, &FWorkspaceEditor::OnProvideAdditionalCrashContext);
+	}
+#endif // WITH_ADDITIONAL_CRASH_CONTEXTS
+
 	if (UContextObjectStore* ContextObjectStore = GetEditorModeManager().GetInteractiveToolsContext()->ContextObjectStore)
 	{
 		UAssetEditorToolkitMenuContext* AssetEditorContext = ContextObjectStore->FindContext<UAssetEditorToolkitMenuContext>();
@@ -218,12 +256,13 @@ void FWorkspaceEditor::PostInitAssetEditor()
 		}
 	}
 	
+	ExtendMenu();
+	ExtendToolbar();
+	
 	Workspace->LoadState();
 	GetSchema()->OnLoadWorkspaceState(SharedThis(this), Workspace->GetState()->UserState);
 	RestoreEditedObjectState();
 
-	ExtendMenu();
-	ExtendToolbar();
 	RegenerateMenusAndToolbars();
 
 	// Default pin the document that was opened (the root-most asset)
@@ -318,7 +357,15 @@ TSharedPtr<SDockTab> FWorkspaceEditor::OpenDocument(const UObject* InForObject, 
 	const bool bIsSupportedDocument = DocumentManager->FindSupportingFactory(Payload).IsValid();
 	if (bIsSupportedDocument)
 	{
-		AddEditingObject(const_cast<UObject*>(InForObject));
+		const bool bIsRootAsset = Workspace->GetRootAsset() == InForObject;
+		
+		if (bIsRootAsset || Workspace->GetSchema()->SupportsMultipleAssets())
+		{
+			// Only associate this workspace editor with the root level asset
+			// Referenced assets are opened as a 'preview' but should not be used in AddEditingObject
+			// as it will prevents opening that asset in a new workspace editor as a root-level asset
+			AddEditingObject(const_cast<UObject*>(InForObject));
+		}
 	}
 	
 	TSharedPtr<SDockTab> NewTab = DocumentManager->OpenDocument(Payload, InCause);
@@ -473,7 +520,7 @@ void FWorkspaceEditor::RefreshDetails()
 {
 	if (DetailsView.IsValid())
 	{
-		DetailsView->ForceRefresh();
+		DetailsView->RequestForceRefresh();
 	}
 }
 
@@ -616,9 +663,10 @@ const FWorkspaceDocument& FWorkspaceEditor::GetFocusedWorkspaceDocument() const
 	
 void FWorkspaceEditor::ReinitViewportScene()
 {
+	FAdvancedPreviewScene* PreviewScene = static_cast<FAdvancedPreviewScene*>(ViewportClient->GetPreviewScene());
 	if (ActiveViewportController)
 	{
-		ActiveViewportController->OnExit();
+		ActiveViewportController->OnExit(PreviewScene);
 		ActiveViewportController = nullptr;
 	}
 
@@ -636,7 +684,7 @@ void FWorkspaceEditor::ReinitViewportScene()
 			if (ActiveViewportController)
 			{
 				IWorkspaceViewportController::FViewportContext ViewportContext;
-				ViewportContext.PreviewScene = static_cast<FAdvancedPreviewScene*>(ViewportClient->GetPreviewScene());
+				ViewportContext.PreviewScene = PreviewScene;
 				ViewportContext.OutlinerObject = AssetObject;
 				ViewportContext.SceneDescription = SceneDescription;
 				
@@ -679,8 +727,8 @@ void FWorkspaceEditor::ExtendToolbar() const
 {
 	if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(GetToolMenuToolbarName()))
 	{
-		FToolMenuSection& WorkspaceOperationsSection = Menu->AddSection("WorkspaceOperations");
-		WorkspaceOperationsSection.AddEntry(FToolMenuEntry::InitToolBarButton(FWorkspaceAssetEditorCommands::Get().SaveAssetEntries, FText::GetEmpty(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "MainFrame.SaveAll")));
+		// Keep as other systems hook off of this section
+		Menu->AddSection("WorkspaceOperations");
 	}
 }
 
@@ -695,12 +743,12 @@ void FWorkspaceEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabM
 		check(Args.GetTabId() == WorkspaceTabs::WorkspaceView);
 		
 		return SNew(SDockTab)
-			.Label(LOCTEXT("WorkspaceTabLabel", "Workspace"))
+			.Label(LOCTEXT("WorkspaceTabLabel", "Outliner"))
 			[
 				WorkspaceView.ToSharedRef()
 			];
 	}))
-	.SetDisplayName(LOCTEXT("WorkspaceTabLabel", "Workspace"))
+	.SetDisplayName(LOCTEXT("WorkspaceTabLabel", "Outliner"))
 	.SetIcon(FSlateIcon("EditorStyle", "LevelEditor.Tabs.Outliner"))
 	.SetTooltipText(LOCTEXT("WorkspaceTabToolTip", "Shows the workspace outliner tab."));
 
@@ -757,19 +805,27 @@ void FWorkspaceEditor::InitToolMenuContext(FToolMenuContext& InMenuContext)
 
 void FWorkspaceEditor::SaveAsset_Execute()
 {
-	// If asset is a default 'Untitled' workspace, redirect to the 'save as' flow
-	const FString AssetPath = Workspace->GetOutermost()->GetPathName();
-	if(AssetPath.StartsWith(TEXT("/Temp/Untitled")))
+	if (GetSchema()->CanSaveWorkspace())
 	{
-		// Ensure we do not also 'save as' other externally linked assets at this point
+		// If asset is a default 'Untitled' workspace, redirect to the 'save as' flow
+		const FString AssetPath = Workspace->GetOutermost()->GetPathName();
+		if(AssetPath.StartsWith(TEXT("/Temp/Untitled")))
 		{
-			TGuardValue<bool> SavingTransientWorkspace(bSavingTransientWorkspace, true);
-			SaveAssetAs_Execute();
+			// Ensure we do not also 'save as' other externally linked assets at this point
+			{
+				TGuardValue<bool> SavingTransientWorkspace(bSavingTransientWorkspace, true);
+				SaveAssetAs_Execute();
+			}
+		}
+		else
+		{
+			TGuardValue<bool> SavingWorkspace(bSavingWorkspace, true);
+			FBaseAssetToolkit::SaveAsset_Execute();
 		}
 	}
 	else
 	{
-		TGuardValue<bool> SavingWorkspace(bSavingWorkspace, true);
+		// Saves the assets returned by our GetSaveableObjects implementation
 		FBaseAssetToolkit::SaveAsset_Execute();
 	}
 }
@@ -804,38 +860,61 @@ bool FWorkspaceEditor::InEditingMode() const
 
 void FWorkspaceEditor::GetSaveableObjects(TArray<UObject*>& OutObjects) const
 {
-	if (bSavingWorkspace || bSavingTransientWorkspace)
+	if (GetSchema()->CanSaveWorkspace())
 	{
-		FBaseAssetToolkit::GetSaveableObjects(OutObjects);
-	}
-	
-	if(bSavingAssetEntries)
-	{
-		for(const UWorkspaceAssetEntry* Entry : Workspace->AssetEntries)
+		if (bSavingWorkspace || bSavingTransientWorkspace)
 		{
-			if(UObject* Asset = Entry->Asset.Get())
+			FBaseAssetToolkit::GetSaveableObjects(OutObjects);
+		}
+    	
+		if(bSavingAssetEntries)
+		{
+			for(const UWorkspaceAssetEntry* Entry : Workspace->AssetEntries)
 			{
-				// Add object referenced by workspace
-				OutObjects.Add(Asset);
+				if(UObject* Asset = Entry->Asset.Get())
+				{
+					// Add object referenced by workspace
+					OutObjects.Add(Asset);
+				}
 			}
+		}
+	}
+	else
+	{
+		if (UObject* FocusedAsset = GetFocusedAsset())
+		{
+			OutObjects.Add(FocusedAsset);
 		}
 	}
 }
 
 bool FWorkspaceEditor::CanSaveAsset() const
 {
-	bool bDirtyState = false;
-	for (UObject* EditingObject : GetEditingObjects())
+	if (GetSchema()->CanSaveWorkspace())
 	{
-		const UPackage* Package = EditingObject->GetPackage();
-		if (Package->IsDirty() || Package->GetExternalPackages().ContainsByPredicate([](const UPackage* ExternalPackage)  { return ExternalPackage && ExternalPackage->IsDirty(); }))
+		bool bDirtyState = false;
+		for (UObject* EditingObject : GetEditingObjects())
 		{
-			bDirtyState = true;
-			break;
+			const UPackage* Package = EditingObject->GetPackage();
+			if (Package->IsDirty() || Package->GetExternalPackages().ContainsByPredicate([](const UPackage* ExternalPackage)  { return ExternalPackage && ExternalPackage->IsDirty(); }))
+			{
+				bDirtyState = true;
+				break;
+			}
 		}
+    
+		return bDirtyState;
 	}
+	else
+	{
+		if (const UObject* RootAsset = GetFocusedAsset())
+		{
+			const UPackage* RootAssetPackage = RootAsset->GetPackage();
+			return RootAssetPackage->IsDirty();
+		}
 
-	return bDirtyState;
+		return false;
+	}
 }
 
 FText FWorkspaceEditor::GetTabSuffix() const
@@ -845,26 +924,108 @@ FText FWorkspaceEditor::GetTabSuffix() const
 
 FText FWorkspaceEditor::GetToolkitName() const
 {
-	UObject* const* WorkspaceObject = GetEditingObjects().FindByPredicate([](const UObject* Object) { return Object && Object->IsA<UWorkspace>(); });
-	check (WorkspaceObject != nullptr);
+	if (GetSchema()->CanSaveWorkspace())
+	{
+		UObject* const* WorkspaceObject = GetEditingObjects().FindByPredicate([](const UObject* Object) { return Object && Object->IsA<UWorkspace>(); });
+		check (WorkspaceObject != nullptr);
+    	
+		return GetLabelForObject(*WorkspaceObject);
+	}
 	
-	return GetLabelForObject(*WorkspaceObject);
+	if (const UObject* RootAsset = Workspace->GetRootAsset())
+	{
+		return GetLabelForObject(RootAsset);
+	}
+
+	if (const UObject* FocusedAsset = GetFocusedAsset())
+	{
+		return GetLabelForObject(FocusedAsset);
+	}
+
+	return LOCTEXT("Workspace", "Workspace");
 }
 
 FText FWorkspaceEditor::GetToolkitToolTipText() const
 {
-	UObject* const* WorkspaceObject = GetEditingObjects().FindByPredicate([](const UObject* Object) { return Object && Object->IsA<UWorkspace>(); });
-	check (WorkspaceObject != nullptr);
-	
-	FText FocusedAssetText = FText::FromName(NAME_None);
-
-	const FWorkspaceDocument& Document = GetFocusedWorkspaceDocument();
-	if (const UObject* FocusedObject = Document.GetObject())
+	if (GetSchema()->CanSaveWorkspace())
 	{
-		 FocusedAssetText = GetLabelForObject(FocusedObject);
+		UObject* const* WorkspaceObject = GetEditingObjects().FindByPredicate([](const UObject* Object) { return Object && Object->IsA<UWorkspace>(); });
+		check (WorkspaceObject != nullptr);
+		
+		FText FocusedAssetText = FText::FromName(NAME_None);
+	
+		const FWorkspaceDocument& Document = GetFocusedWorkspaceDocument();
+		if (const UObject* FocusedObject = Document.GetObject())
+		{
+			 FocusedAssetText = GetLabelForObject(FocusedObject);
+		}
+		
+		return FText::Format(LOCTEXT("ToolkitTooltipFormat", "{0} ({1})"), GetToolTipTextForObject(*WorkspaceObject), FocusedAssetText);
 	}
 	
-	return FText::Format(LOCTEXT("ToolkitTooltipFormat", "{0} ({1})"), GetToolTipTextForObject(*WorkspaceObject), FocusedAssetText);
+	if (const UObject* RootAsset = Workspace->GetRootAsset())
+	{
+		return GetLabelForObject(RootAsset);
+	}
+	
+	if (const UObject* FocusedAsset = GetFocusedAsset())
+	{
+		return GetLabelForObject(FocusedAsset);
+	}
+
+	return LOCTEXT("Workspace", "Workspace");
+}
+
+const FSlateBrush* FWorkspaceEditor::GetDefaultTabIcon() const
+{
+	if (GetSchema()->CanSaveWorkspace())
+	{
+		return FBaseAssetToolkit::GetDefaultTabIcon();
+	}
+	
+	if (const UObject* RootAsset = Workspace->GetRootAsset())
+    {
+		return FSlateIconFinder::FindIconBrushForClass(RootAsset->GetClass());
+	}
+	
+	if (const UObject* FocusedAsset = GetFocusedAsset())
+	{
+		return FSlateIconFinder::FindIconBrushForClass(FocusedAsset->GetClass());
+	}
+
+	return FAssetEditorToolkit::GetDefaultTabIcon();
+}
+
+FLinearColor FWorkspaceEditor::GetDefaultTabColor() const
+{
+	if (GetSchema()->CanSaveWorkspace())
+	{
+		return FBaseAssetToolkit::GetDefaultTabColor();
+	}
+
+	static const FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+	
+	if (const UObject* RootAsset = Workspace->GetRootAsset())
+	{
+		const UClass* RootAssetClass = RootAsset->GetClass();
+
+		TWeakPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(RootAssetClass);
+		if (AssetTypeActions.IsValid())
+		{
+			return AssetTypeActions.Pin()->GetTypeColor();
+		}
+	}
+
+	if (const UObject* FocusedAsset = GetFocusedAsset())
+	{
+		TWeakPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(FocusedAsset->GetClass());
+		if (AssetTypeActions.IsValid())
+		{
+			return AssetTypeActions.Pin()->GetTypeColor();
+		}
+	}
+	
+    return FLinearColor::White;
 }
 
 void FWorkspaceEditor::RecordDocumentState(const TInstancedStruct<FWorkspaceDocumentState>& InState) const
@@ -920,24 +1081,82 @@ bool FWorkspaceEditor::IsViewportPinned() const
 	return ViewportPinnedAssetPath.IsValid();
 }
 
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+void FWorkspaceEditor::OnProvideAdditionalCrashContext(FCrashContextExtendedWriter& CrashContextExtendedWriter) const
+{
+	thread_local TStringBuilder<1024> Builder;  
+	{
+		// Workspace asset
+		Builder.Append(GetNameSafe(Workspace));
+		Builder << TEXT('\n');
+
+		// Workspace asset
+		if (Workspace)
+		{
+			Builder << TEXT("Root Asset: ");
+			const UObject* RootAsset = Workspace->GetRootAsset();
+			Builder.Append(GetNameSafe(RootAsset));
+			Builder << TEXT("\nLoaded Assets:\n");
+
+			TArray<TObjectPtr<UObject>> LoadedWorkspaceAssets;
+			Workspace->GetAssets(LoadedWorkspaceAssets);
+			for (const TObjectPtr<UObject>& Asset : LoadedWorkspaceAssets)
+			{
+				Builder << TEXT("\t+ ");
+				Builder.Append(GetNameSafe(RootAsset));
+				Builder << TEXT('\n');
+			}
+		}
+
+		const FWorkspaceDocument& CurrentDocument = GetFocusedWorkspaceDocument();
+		if (CurrentDocument.Export.GetIdentifier() != NAME_None)
+		{
+			Builder << TEXT("Focussed Document:\n");
+			Builder << TEXT("\tExport Path: ");
+			Builder.Append(CurrentDocument.Export.GetFullPath());
+			Builder << TEXT("\tObject: ");
+			Builder.Append(CurrentDocument.Object ? CurrentDocument.Object->GetPathName() : TEXT("None"));
+			Builder << TEXT('\n');
+		}
+	}
+	
+	CrashContextExtendedWriter.AddString(*GetEditorName().ToString(), Builder.ToString());
+}
+#endif // WITH_ADDITIONAL_CRASH_CONTEXTS
+
 void FWorkspaceEditor::FindInContentBrowser_Execute()
 {
 	if (IsValid(Workspace))
 	{
-		GEditor->SyncBrowserToObject(Workspace);
+		if (Workspace->GetSchema()->CanSaveWorkspace())
+		{
+			GEditor->SyncBrowserToObject(Workspace);
+		}
+		else
+		{
+			if (UObject* FocusedAsset = GetFocusedAsset())
+			{
+				GEditor->SyncBrowserToObject(FocusedAsset);
+			}
+		}
 	}
 }
 
 bool FWorkspaceEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 {
+	if (!GetSchema()->CanSaveWorkspace())
+	{
+		return true;
+	}
+	
 	TGuardValue<bool> ClosingDown(bClosingDown, true);
 
 	auto RequiresSave = [this]()
-	{
-		const UPackage* Package = Workspace->GetOutermost();
-		// Ask the user to save a transient workspace containing more than 1 asset
-		return Package->GetPathName().StartsWith(TEXT("/Temp/Untitled")) && Workspace->AssetEntries.Num() > 1;
-	};
+		{
+			const UPackage* Package = Workspace->GetOutermost();
+			// Ask the user to save a transient workspace containing more than 1 asset
+			return Package->GetPathName().StartsWith(TEXT("/Temp/Untitled")) && Workspace->AssetEntries.Num() > 1;
+		};
 
 	// Give the user opportunity to save temp workspaces
 	if(RequiresSave() && !bSavingTransientWorkspace)
@@ -967,7 +1186,10 @@ bool FWorkspaceEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 
 void FWorkspaceEditor::OnClose()
 {
-	SaveEditedObjectState();
+	if (GetSchema()->CanSaveWorkspace())
+	{
+		SaveEditedObjectState();
+	}
 	
 	if (DetailsView.IsValid())
 	{
@@ -1051,11 +1273,11 @@ AssetEditorViewportFactoryFunction FWorkspaceEditor::GetViewportDelegate()
 	
 TSharedPtr<FEditorViewportClient> FWorkspaceEditor::CreateEditorViewportClient() const
 {
-	FAdvancedPreviewScene* NewPreviewScene = new FAdvancedPreviewScene(FPreviewScene::ConstructionValues());
+	TSharedPtr<FAdvancedPreviewScene> NewAdvancedPreviewScene = MakeShareable(new FAdvancedPreviewScene(FPreviewScene::ConstructionValues()));
 	
-	StaticCastSharedPtr<FAssetEditorModeManager>(EditorModeManager)->SetPreviewScene(NewPreviewScene);
+	StaticCastSharedPtr<FAssetEditorModeManager>(EditorModeManager)->SetPreviewScene(NewAdvancedPreviewScene.Get());
 
-	TSharedPtr<FEditorViewportClient> EditorViewportClient = MakeShared<FWorkspaceAssetViewportClient>(EditorModeManager.Get(), NewPreviewScene);
+	TSharedPtr<FEditorViewportClient> EditorViewportClient = MakeShared<FWorkspaceAssetViewportClient>(EditorModeManager.Get(), NewAdvancedPreviewScene);
 	EditorViewportClient->ViewportType = LVT_Perspective;
 	EditorViewportClient->bSetListenerPosition = false;
 	EditorViewportClient->SetViewLocation(FVector(0.0f, 400.0f, 200.0f));
@@ -1078,7 +1300,12 @@ UWorkspaceViewportSceneDescription* FWorkspaceEditor::GetSceneDescription() cons
 {
 	return SceneDescription;
 }
-	
+
+UObject* FWorkspaceEditor::GetFocusedAsset() const
+{
+	return GetFocusedWorkspaceDocument().Export.GetFirstAssetOfType<UObject>();
 }
+
+} // namespace UE::Workspace
 
 #undef LOCTEXT_NAMESPACE

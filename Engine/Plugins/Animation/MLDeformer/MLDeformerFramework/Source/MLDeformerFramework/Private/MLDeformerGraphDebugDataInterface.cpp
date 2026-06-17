@@ -2,6 +2,7 @@
 
 #include "MLDeformerGraphDebugDataInterface.h"
 #include "MLDeformerModelInstance.h"
+#include "SkeletalMeshDeformerHelpers.h"
 #include "MLDeformerAsset.h"
 #include "MLDeformerComponent.h"
 #include "MLDeformerVizSettings.h"
@@ -158,7 +159,13 @@ namespace UE::MLDeformer
 			const UMLDeformerVizSettings* VizSettings = Model->GetVizSettings();
 			const UMLDeformerModelInstance* ModelInstance = DeformerComponent->GetModelInstance();
 
-			SkeletalMeshObject = (ModelInstance && ModelInstance->GetSkeletalMeshComponent()) ? ModelInstance->GetSkeletalMeshComponent()->MeshObject : nullptr;
+			USkinnedMeshComponent* SkinnedMeshComp = (ModelInstance) ? ModelInstance->GetSkeletalMeshComponent() : nullptr;
+			if (SkinnedMeshComp && SkinnedMeshComp->IsRegistered())
+			{
+				SceneInterface = SkinnedMeshComp->GetScene();
+				ComponentId = SkinnedMeshComp->GetPrimitiveSceneId();
+			}
+
 			VertexMapBufferSRV = Model->GetVertexMapBuffer().ShaderResourceViewRHI;
 			HeatMapMode = static_cast<int32>(VizSettings->GetHeatMapMode());
 			HeatMapMax = 1.0f / FMath::Max(VizSettings->GetHeatMapMax(), 0.00001f);
@@ -191,7 +198,8 @@ namespace UE::MLDeformer
 			return false;
 		}
 
-		if (SkeletalMeshObject == nullptr || VertexMapBufferSRV == nullptr)
+		FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+		if (!SkeletalMeshObject || VertexMapBufferSRV == nullptr)
 		{
 			return false;
 		}
@@ -215,6 +223,7 @@ namespace UE::MLDeformer
 
 	void FMLDeformerGraphDebugDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 	{
+		FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 		const FSkeletalMeshRenderData& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		const FSkeletalMeshLODRenderData* LodRenderData = SkeletalMeshRenderData.GetPendingFirstLOD(0);
 		const TStridedView<FMLDeformerGraphDebugDataInterfaceParameters> ParameterArray = MakeStridedParameterView<FMLDeformerGraphDebugDataInterfaceParameters>(InDispatchData);

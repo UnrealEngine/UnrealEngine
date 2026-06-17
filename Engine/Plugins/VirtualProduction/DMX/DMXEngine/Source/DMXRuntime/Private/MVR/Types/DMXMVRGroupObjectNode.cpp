@@ -26,7 +26,7 @@ void UDMXMVRGroupObjectNode::InitializeFromGroupObjectXmlNode(const FXmlNode& Gr
 	const FString UUIDString = GroupObjectXmlNode.GetAttribute(AttributeName_UUID);
 	if (!FGuid::Parse(UUIDString, UUID))
 	{
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Found invalid UUID of Group Object when parsing MVR File. Skipping Group Object."))
+		UE_LOGF(LogDMXRuntime, Warning, "Found invalid UUID of Group Object when parsing MVR File. Skipping Group Object.")
 		return;
 	}
 	constexpr TCHAR AttributeName_Name[] = TEXT("Name");

@@ -10,6 +10,8 @@
 #include "Styling/AppStyle.h"
 #include "Engine/TextureStreamingTypes.h"
 
+class FEditorViewportClient;
+class FMenuBuilder;
 class FUICommandList;
 
 UE_DECLARE_TCOMMANDS(class FEditorViewportCommands, UNREALED_API)
@@ -108,10 +110,7 @@ public:
 	/** Changes the viewport to material texture scale accuracy mode */
 	TSharedPtr< FUICommandInfo > TexStreamAccMaterialTextureScaleMode;
 	TSharedPtr< FUICommandInfo > TexStreamAccMaterialTextureScaleAll; // Similar as TexStreamAccMaterialTextureScaleMode, but used in the view mode options menu.
-	TSharedPtr< FUICommandInfo > TexStreamAccMaterialTextureScaleSingle[TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL];
-
 	TSharedPtr< FUICommandInfo > RequiredTextureResolutionMode;
-	TSharedPtr< FUICommandInfo > RequiredTextureResolutionSingle[TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL];
 
 	/** Changes the viewport to stationary light overlap mode */
 	TSharedPtr< FUICommandInfo > StationaryLightOverlapMode;
@@ -128,6 +127,21 @@ public:
 	/** Changes the viewport to HLOD index coloration mode */
 	TSharedPtr< FUICommandInfo > HLODColorationMode;
 
+	/** Shows the group menu item for streaming deficit modes */
+	TSharedPtr< FUICommandInfo > GroupStreamingDeficitMode;
+
+	/** Changes the viewport to streaming texture deficit mode (WantedMips vs ResidentMips) */
+	TSharedPtr< FUICommandInfo > StreamingTextureDeficitMode;
+
+	/** Changes the viewport to streaming texture residency mode (MaxLODs vs ResidentMips) */
+	TSharedPtr< FUICommandInfo > StreamingTextureResidencyMode;
+
+	/** Changes the viewport to streaming mesh LOD deficit mode (WantedMips vs ResidentMips) */
+	TSharedPtr< FUICommandInfo > StreamingMeshLODDeficitMode;
+
+	/** Changes the viewport to streaming mesh LOD residency mode (MaxLODs vs ResidentLODs) */
+	TSharedPtr< FUICommandInfo > StreamingMeshLODResidencyMode;
+
 	/** Changes the viewport to visualize the buffer content */
 	TSharedPtr< FUICommandInfo > VisualizeBufferMode;
 
@@ -136,6 +150,9 @@ public:
 
 	/** Changes the viewport to visualize Lumen debug views */
 	TSharedPtr< FUICommandInfo > VisualizeLumenMode;
+
+	/** Changes the viewport to visualize MegaLights debug views */
+	TSharedPtr< FUICommandInfo > VisualizeMegaLightsMode;
 
 	/** Changes the viewport to visualize Substrate debug views */
 	TSharedPtr< FUICommandInfo > VisualizeSubstrateMode;
@@ -165,6 +182,13 @@ public:
 	TSharedPtr< FUICommandInfo > GeometryInspectionFrontBackFaceMode;
 	TSharedPtr< FUICommandInfo > GeometryInspectionRandomColorMode;
 	TSharedPtr< FUICommandInfo > GeometryInspectionShowWireframe;
+
+	/** Changes the viewport to show only specific color channels */
+	TSharedPtr< FUICommandInfo > AllChannelsMask;
+	TSharedPtr< FUICommandInfo > RedChannelMask;
+	TSharedPtr< FUICommandInfo > GreenChannelMask;
+	TSharedPtr< FUICommandInfo > BlueChannelMask;
+	TSharedPtr< FUICommandInfo > AlphaChannelMask;
 
 	/** Toggles realtime rendering in the viewport */
 	TSharedPtr< FUICommandInfo > ToggleRealTime;
@@ -231,6 +255,10 @@ public:
 
 	TSharedPtr< FUICommandInfo > CycleTransformGizmos;
 	TSharedPtr< FUICommandInfo > CycleTransformGizmoCoordSystem;
+	
+	TSharedPtr<FUICommandInfo> IncreaseGizmoSize;
+	TSharedPtr<FUICommandInfo> DecreaseGizmoSize;
+	TSharedPtr<FUICommandInfo> ResetGizmoSize;
 
 	TSharedPtr< FUICommandInfo > FocusAllViewportsToSelection;
 	TSharedPtr< FUICommandInfo > FocusViewportToSelection;
@@ -258,6 +286,9 @@ public:
 	 * Grid commands
 	 */
 
+	/** Enables or disables all snapping */
+	TSharedPtr< FUICommandInfo > Snapping;
+
 	/** Enables or disables snapping to the grid when dragging objects around */
 	TSharedPtr< FUICommandInfo > LocationGridSnap;
 
@@ -269,6 +300,9 @@ public:
 
 	/** Enables or disables snapping to a scaling grid while scaling objects */
 	TSharedPtr< FUICommandInfo > ScaleGridSnap;
+
+	/** Temporarily toggles snapping for the current transform mode (translate/rotate/scale) while held; quick-press toggles permanently */
+	TSharedPtr< FUICommandInfo > CurrentTRSSnapToggle;
 
 	/** Enables or disables snapping to surfaces when dragging in the viewport */
 	TSharedPtr< FUICommandInfo > SurfaceSnapping;
@@ -303,4 +337,24 @@ UNREALED_API FText GetViewModeOptionsMenuLabel(EViewModeIndex ViewModeIndex);
 
  * @return	The widget containing the viewmode options.
  */
+UE_DEPRECATED(5.8, "Use UE::UnrealEd::BuildViewModeOptionsMenu instead.")
 UNREALED_API TSharedRef<SWidget> BuildViewModeOptionsMenu(TSharedPtr<FUICommandList> CommandList, EViewModeIndex ViewModeIndex, ERHIFeatureLevel::Type FeatureLevel, TMap<int32, FName>& ParamNameMap);
+
+namespace UE::UnrealEd
+{
+	struct FViewModeOptionsArgs
+	{
+		EViewModeIndex ViewModeIndex;
+		ERHIFeatureLevel::Type FeatureLevel;
+		TMap<int32, FName>& ParamNameMap;
+		TSharedPtr<FEditorViewportClient> ViewportClient;
+	};
+
+	/**
+	 * Build the viewmode otions menu.
+	 * 
+	 * @param FMenuBuilder The menu builder to create the menu
+	 * @param FViewModeArgs The parameters to customize the view mode menu
+	 */
+	UNREALED_API void BuildViewModeOptionsMenu(FMenuBuilder& InMenuBuilder, const FViewModeOptionsArgs& InArgs);
+}

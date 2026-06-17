@@ -4,6 +4,7 @@
 
 #include "Core/CameraAsset.h"
 #include "Core/CameraEventHandler.h"
+#include "EditorUndoClient.h"
 #include "Toolkits/AssetEditorModeManagerToolkit.h"
 #include "Tools/BaseAssetToolkit.h"
 #include "UObject/GCObject.h"
@@ -24,12 +25,14 @@ class FBuildButtonToolkit;
 class FCameraBuildLogToolkit;
 class FStandardToolkitLayout;
 class IGameplayCamerasLiveEditManager;
+class SCameraAssetInterfaceParametersPanel;
 
 /**
  * Editor toolkit for a camera asset.
  */
 class FCameraAssetEditorToolkit 
 	: public FAssetEditorModeManagerToolkit
+	, public FEditorUndoClient
 	, public FGCObject
 	, public UE::Cameras::ICameraAssetEventHandler
 {
@@ -37,6 +40,8 @@ public:
 
 	FCameraAssetEditorToolkit(UCameraAssetEditor* InOwningAssetEditor);
 	~FCameraAssetEditorToolkit();
+
+	UCameraAsset* GetCameraAsset() const { return CameraAsset; }
 
 protected:
 
@@ -55,6 +60,10 @@ protected:
 	virtual FString GetWorldCentricTabPrefix() const override;
 	virtual FLinearColor GetWorldCentricTabColorScale() const override;
 
+	// FEditorUndoClient interface
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
+
 	// FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override;
@@ -69,6 +78,7 @@ private:
 
 	TSharedRef<SDockTab> SpawnTab_Search(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Messages(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_InterfaceParameters(const FSpawnTabArgs& Args);
 
 	void FillCameraMenu(FMenuBuilder& MenuBuilder);
 
@@ -78,9 +88,13 @@ private:
 	void OnBuild();
 	void OnFindInCamera();
 
-	void OnGetRootObjectsToSearch(TArray<FFindInObjectTreeGraphSource>& OutSources);
+	void OnGetGraphsToSearch(TArray<FFindInObjectTreeGraphSource>& OutSources);
+	void OnJumpToNode(UEdGraphNode* Node, FName PinName = NAME_None);
+
 	void OnJumpToObject(UObject* Object);
 	void OnJumpToObject(UObject* Object, FName PropertyName);
+
+	void OnInterfaceParameterSelected(UCameraAssetInterfaceParameter* InterfaceParameter);
 
 	void UpgradeLegacyCameraAssets();
 
@@ -88,6 +102,7 @@ private:
 
 	static const FName SearchTabId;
 	static const FName MessagesTabId;
+	static const FName InterfaceParametersTabId;
 
 	/** The asset being edited */
 	TObjectPtr<UCameraAsset> CameraAsset;
@@ -107,6 +122,10 @@ private:
 	/** The search results window */
 	TSharedPtr<SFindInObjectTreeGraph> SearchWidget;
 
+	/** The panel for exposing parameters. */
+	TSharedPtr<SCameraAssetInterfaceParametersPanel> InterfaceParametersPanel;
+
+	/** A cached pointer to the editor settings. */
 	TObjectPtr<UGameplayCamerasEditorSettings> Settings;
 
 	/** Live edit manager for updating the assets in the runtime */

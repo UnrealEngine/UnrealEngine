@@ -74,12 +74,12 @@ namespace UE::Ava::LevelViewportStatusBarButtons::Private
 			}
 			else
 			{
-				UE_LOG(AvaLevelViewportLog, Warning, TEXT("TogglePostProcess: Unable to find post process manager."));
+				UE_LOGF(AvaLevelViewportLog, Warning, "TogglePostProcess: Unable to find post process manager.");
 			}
 		}
 		else
 		{
-			UE_LOG(AvaLevelViewportLog, Warning, TEXT("TogglePostProcess: Invalid viewport frame/client."));
+			UE_LOGF(AvaLevelViewportLog, Warning, "TogglePostProcess: Invalid viewport frame/client.");
 		}
 	}
 }

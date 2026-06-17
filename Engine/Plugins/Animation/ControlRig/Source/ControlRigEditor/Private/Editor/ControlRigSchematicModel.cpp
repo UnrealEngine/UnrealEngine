@@ -12,13 +12,15 @@
 #include "Rigs/RigHierarchyController.h"
 #include "Async/TaskGraphInterfaces.h"
 #include <SchematicGraphPanel/SchematicGraphStyle.h>
-#include "Editor/SModularRigModel.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
-#include "ControlRigDragOps.h"
+#include "Editor/Hierarchy/DragDrop/ModularRigHierarchyElementDragDropOp.h"
+#include "Editor/Hierarchy/DragDrop/RigHierarchyElementDragDropOp.h"
+#include "Editor/Hierarchy/DragDrop/RigHierarchyTagDragDropOp.h"
 #include "SchematicGraphPanel/SSchematicGraphPanel.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ScopedTransaction.h"
 #include "Dialog/SCustomDialog.h"
+#include "Settings/ControlRigSettings.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigSchematicModel"
 
@@ -146,7 +148,7 @@ void FControlRigSchematicModel::Tick(float InDeltaTime)
 
 	if(ControlRigBlueprint.IsValid())
 	{
-		//UE_LOG(LogControlRig, Display, TEXT("Selected nodes %d"), GetSelectedNodes().Num());
+		//UE_LOGF(LogControlRig, Display, "Selected nodes %d", GetSelectedNodes().Num());
 		if (UControlRig* DebuggedRig = ControlRigBlueprint->GetDebuggedControlRig())
 		{
 			const URigHierarchy* Hierarchy = DebuggedRig->GetHierarchy();
@@ -973,31 +975,54 @@ ESchematicGraphVisibility::Type FControlRigSchematicModel::GetVisibilityForNode(
 	{
 		if(const FControlRigSchematicRigElementKeyNode* Node = Cast<FControlRigSchematicRigElementKeyNode>(InNode))
 		{
-			if(Node->GetKey().Type == ERigElementType::Connector)
+			const UModularRig* ModularRig = Cast<UModularRig>(ControlRigBlueprint->GetDebuggedControlRig());
+			const URigHierarchy* Hierarchy = ModularRig ? ModularRig->GetHierarchy() : nullptr;
+
+			if (ModularRig && Hierarchy)
 			{
-				if (const UModularRig* ControlRig = Cast<UModularRig>(ControlRigBlueprint->GetDebuggedControlRig()))
+				const UControlRigEditorSettings* EditorSettings = GetDefault<UControlRigEditorSettings>();
+				if (EditorSettings->bSchematicViewportShowEmptySocketsOnly)
 				{
-					if(const URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+					if (Node->GetKey().Type == ERigElementType::Socket)
 					{
-						if(const FRigConnectorElement* Connector = Hierarchy->Find<FRigConnectorElement>(Node->GetKey()))
+						const FRigSocketElement* Socket = Hierarchy->Find<FRigSocketElement>(Node->GetKey());
+						const FRigTransformElement* SingleParentElement = Socket ? Socket->ParentElement : nullptr;
+						if (Socket &&
+							SingleParentElement)
 						{
-							if(IsConnectorResolved(Connector->GetKey()))
-							{
-								if(Connector->IsPrimary())
-								{
-									if(const FRigModuleInstance* ModuleInstance = ControlRig->FindModule(Connector))
-									{
-										if(ModuleInstance->IsRootModule())
-										{
-											return ESchematicGraphVisibility::Hidden;
-										}
-									}
-								}
-							}
-							else
+							const TArray<FRigElementKey> SocketConnectors = ControlRigBlueprint->GetModularRigModel().Connections.FindConnectorsFromTarget(Socket->GetKey());
+							if (!SocketConnectors.IsEmpty())
 							{
 								return ESchematicGraphVisibility::Hidden;
 							}
+						}
+					}
+					else 
+					{
+						return ESchematicGraphVisibility::Hidden;
+					}
+				}
+
+				if (Node->GetKey().Type == ERigElementType::Connector)
+				{
+					if (const FRigConnectorElement* Connector = Hierarchy->Find<FRigConnectorElement>(Node->GetKey()))
+					{
+						if (IsConnectorResolved(Connector->GetKey()))
+						{
+							if (Connector->IsPrimary())
+							{
+								if (const FRigModuleInstance* ModuleInstance = ModularRig->FindModule(Connector))
+								{
+									if (ModuleInstance->IsRootModule())
+									{
+										return ESchematicGraphVisibility::Hidden;
+									}
+								}
+							}
+						}
+						else
+						{
+							return ESchematicGraphVisibility::Hidden;
 						}
 					}
 				}
@@ -1037,7 +1062,7 @@ FLinearColor FControlRigSchematicModel::GetColorForLink(const FSchematicGraphLin
 				TargetNode->IsA<FControlRigSchematicRigElementKeyNode>())
 			{
 				// semi transparent dark gray
-				return FLinearColor(0.7, 0.7, 0.7, .5);
+				return FLinearColor(0.7f, 0.7f, 0.7f, .5f);
 			}
 		}
 	}
@@ -1202,9 +1227,9 @@ TArray<FRigElementKey> FControlRigSchematicModel::GetElementKeysFromDragDropEven
 {
 	TArray<FRigElementKey> DraggedKeys;
 
-	if(InDragDropOperation.IsOfType<FRigElementHierarchyDragDropOp>())
+	if(InDragDropOperation.IsOfType<FRigHierarchyElementDragDropOp>())
 	{
-		const FRigElementHierarchyDragDropOp* RigDragDropOp = StaticCast<const FRigElementHierarchyDragDropOp*>(&InDragDropOperation);
+		const FRigHierarchyElementDragDropOp* RigDragDropOp = StaticCast<const FRigHierarchyElementDragDropOp*>(&InDragDropOperation);
 		const TArray<FRigHierarchyKey>& HierarchyKeys = RigDragDropOp->GetElements();
 		TArray<FRigElementKey> Elements;
 		Elements.Reserve(HierarchyKeys.Num());
@@ -1226,9 +1251,9 @@ TArray<FRigElementKey> FControlRigSchematicModel::GetElementKeysFromDragDropEven
 		return {DraggedKey};
 	}
 	
-	if(InDragDropOperation.IsOfType<FModularRigModuleDragDropOp>())
+	if(InDragDropOperation.IsOfType<FModularRigHierarchyElementDragDropOp>())
 	{
-		const FModularRigModuleDragDropOp* ModuleDropOp = StaticCast<const FModularRigModuleDragDropOp*>(&InDragDropOperation);
+		const FModularRigHierarchyElementDragDropOp* ModuleDropOp = StaticCast<const FModularRigHierarchyElementDragDropOp*>(&InDragDropOperation);
 		const TArray<FName> ModuleNames = ModuleDropOp->GetModules();
 
 		URigHierarchy* Hierarchy = InControlRig->GetHierarchy();
@@ -1380,19 +1405,27 @@ void FControlRigSchematicModel::HandleSchematicEnterDrag(SSchematicGraphPanel* I
 		for (const FAssetData& AssetData : AssetDragDropOp->GetAssets())
 		{
 			const UClass* AssetClass = AssetData.GetClass();
-			if (!AssetClass->IsChildOf(UControlRigBlueprint::StaticClass()))
+			if (!AssetClass->ImplementsInterface(UControlRigEditorAssetInterface::StaticClass()) &&
+				!AssetClass->ImplementsInterface(UControlRigRuntimeAssetInterface::StaticClass()))
 			{
 				continue;
 			}
 
-			if(const UControlRigBlueprint* AssetBlueprint = Cast<UControlRigBlueprint>(AssetData.GetAsset()))
+			if(FControlRigAssetInterfacePtr AssetBlueprint = AssetData.GetAsset())
 			{
 				if(AssetBlueprint->IsControlRigModule())
 				{
-					if(const FRigModuleConnector* PrimaryConnector = AssetBlueprint->RigModuleSettings.FindPrimaryConnector())
+					if(const FRigModuleConnector* PrimaryConnector = AssetBlueprint->GetRigModuleSettings().FindPrimaryConnector())
 					{
 						OnShowCandidatesForConnector(PrimaryConnector);
 					}
+				}
+			}
+			else if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = AssetData.GetAsset())
+			{
+				if(const FRigModuleConnector* PrimaryConnector = RuntimeAsset->GetRigModuleSettings().FindPrimaryConnector())
+				{
+					OnShowCandidatesForConnector(PrimaryConnector);
 				}
 			}
 		}
@@ -1522,27 +1555,27 @@ void FControlRigSchematicModel::HandleSchematicDrop(SSchematicGraphPanel* InPane
 
 	TSharedPtr<FAssetDragDropOp> AssetDragDropOp = InDragDropEvent.GetOperationAs<FAssetDragDropOp>();
 	TSharedPtr<FSchematicGraphNodeDragDropOp> SchematicDragDropOp = InDragDropEvent.GetOperationAs<FSchematicGraphNodeDragDropOp>();
-	TSharedPtr<FModularRigModuleDragDropOp> ModuleDragDropOperation = InDragDropEvent.GetOperationAs<FModularRigModuleDragDropOp>();
+	TSharedPtr<FModularRigHierarchyElementDragDropOp> ModuleDragDropOperation = InDragDropEvent.GetOperationAs<FModularRigHierarchyElementDragDropOp>();
 	if (AssetDragDropOp.IsValid())
 	{
 		for (const FAssetData& AssetData : AssetDragDropOp->GetAssets())
 		{
-			UClass* ControlRigClass = nullptr;
+			FControlRigAssetStrongReference ControlRigAssetReference = nullptr;
 			FRigModuleSettings ModuleSettings;
-			if (UControlRigBlueprint* AssetBlueprint = Cast<UControlRigBlueprint>(AssetData.GetAsset()))
+			if (FControlRigAssetInterfacePtr AssetBlueprint = AssetData.GetAsset())
 			{
-				ControlRigClass = AssetBlueprint->GetControlRigClass();
-				ModuleSettings = AssetBlueprint->RigModuleSettings;
+				ControlRigAssetReference = AssetBlueprint->GetControlRigAssetReference();
+				ModuleSettings = AssetBlueprint->GetRigModuleSettings();
 			}
-			else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(AssetData.GetAsset()))
+			else if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = AssetData.GetAsset())
 			{
-				ControlRigClass = GeneratedClass;
-				ModuleSettings = GeneratedClass->RigModuleSettings;
+				ControlRigAssetReference = RuntimeAsset.GetObject();
+				ModuleSettings = RuntimeAsset->GetRigModuleSettings();
 			}
 
-			if(ControlRigClass && ModuleSettings.IsValidModule())
+			if(ControlRigAssetReference.IsValid() && ModuleSettings.IsValidModule())
 			{
-				ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, ControlRigClass, ModuleSettings, TargetKeys]()
+				ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, ControlRigAssetReference, ModuleSettings, TargetKeys]()
 				{
 					if (UModularRigController* Controller = ControlRigBlueprint->GetModularRigController())
 					{
@@ -1563,7 +1596,7 @@ void FControlRigSchematicModel::HandleSchematicDrop(SSchematicGraphPanel* InPane
 						for(const FRigElementKey& TargetKey : TargetKeys)
 						{
 							const FName DesiredModuleName = Controller->GetSafeNewName(FRigName(ModuleSettings.Identifier.Name));
-							const FName ModuleName = Controller->AddModule(DesiredModuleName, ControlRigClass, NAME_None);
+							const FName ModuleName = Controller->AddModuleFromAssetReference(DesiredModuleName, ControlRigAssetReference, NAME_None);
 							if(!ModuleName.IsNone())
 							{
 								const FString ModuleNameString = ModuleName.ToString();

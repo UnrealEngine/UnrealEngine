@@ -27,6 +27,9 @@
     <ClInclude Include="PDBReader.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="TypeTable.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">
@@ -36,6 +39,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="PDBReader.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="TypeTable.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>

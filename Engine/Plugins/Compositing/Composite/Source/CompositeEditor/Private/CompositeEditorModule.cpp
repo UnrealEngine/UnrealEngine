@@ -2,39 +2,68 @@
 
 #include "CompositeEditorModule.h"
 
+#include "IConcertClientTransactionBridge.h"
+#include "IConcertSyncClientModule.h"
+#include "ISequencerModule.h"
+#include "Sequencer/CompositeActorObjectSchema.h"
+#include "Util/CompositeSequencerAutoKeySuppression.h"
+
+#include "ColorGradingEditorDataModel.h"
+#include "ColorGradingMixerObjectFilterRegistry.h"
 #include "Editor.h"
 #include "EngineUtils.h"
+#include "Filters/CustomClassFilterData.h"
 #include "HoldoutCompositeComponent.h"
 #include "Framework/Notifications/NotificationManager.h"
-#include "IConcertClientWorkspace.h"
-#include "IConcertSyncClient.h"
-#include "IConcertSyncClientModule.h"
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Components/CompositeDepthMeshComponent.h"
+#include "Components/CompositeViewProjectionComponent.h"
 #include "CompositeActor.h"
+#include "CompositeSkySphereActor.h"
+#include "CompositeDepthMeshActor.h"
+#include "CompositeMeshActor.h"
 #include "CompositeEditorCommands.h"
 #include "CompositeEditorStyle.h"
 #include "PropertyEditorModule.h"
+#include "ColorGradingDrawer/ColorGradingDataModelGenerator_Composite.h"
+#include "ColorGradingDrawer/ColorGradingHierarchyConfig_Composite.h"
+#include "ColorGradingDrawer/ColorGradingSelectionHandler_Composite.h"
 #include "Customizations/CompositeActorCustomization.h"
+#include "Customizations/CompositeViewProjectionComponentCustomization.h"
 #include "Customizations/CompositeLayerPlateCustomization.h"
+#include "Customizations/CompositeLayerSimplePassesCustomization.h"
 #include "Customizations/CompositeLayerSceneCaptureCustomization.h"
+#include "Customizations/CompositeLayerPlanarReflectionCustomization.h"
 #include "Customizations/CompositeLayerShadowReflectionCustomization.h"
 #include "Customizations/CompositeLayerSingleLightShadowCustomization.h"
+#include "Customizations/CompositeDepthMeshComponentCustomization.h"
+#include "Customizations/CompositePassColorKeyerCustomization.h"
+#include "Customizations/CompositePassMaskingCustomization.h"
+#include "Customizations/CompositeSkySphereActorCustomization.h"
+#include "Layers/CompositeLayerMainRender.h"
 #include "Layers/CompositeLayerPlate.h"
+#include "Layers/CompositeLayerProcessing.h"
+#include "Layers/CompositeLayerPlanarReflection.h"
 #include "Layers/CompositeLayerSceneCapture.h"
 #include "Layers/CompositeLayerShadowReflection.h"
 #include "Layers/CompositeLayerSingleLightShadow.h"
-#include "Misc/MessageDialog.h"
+#include "Passes/CompositePassColorGrading.h"
+#include "Passes/CompositePassColorKeyer.h"
+#include "Passes/CompositePassMasking.h"
 #include "UI/SCompositeEditorPanel.h"
 
 #define LOCTEXT_NAMESPACE "CompositeEditorModule"
 
 DEFINE_LOG_CATEGORY(LogCompositeEditor);
 
+FCompositeEditorModule::FCompositeEditorModule() = default;
+FCompositeEditorModule::~FCompositeEditorModule() = default;
+
 void FCompositeEditorModule::StartupModule()
 {
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCompositeEditorModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FCompositeEditorModule::OnPostEngineInit);
 
 	UHoldoutCompositeComponent::OnComponentCreatedDelegate.AddRaw(this, &FCompositeEditorModule::TriggerHoldoutCompositeWarning);
 
@@ -43,20 +72,36 @@ void FCompositeEditorModule::StartupModule()
 	
 	RegisterTabSpawners();
 	RegisterCustomizations();
+
+	FColorGradingEditorDataModel::RegisterColorGradingDataModelGenerator<UCompositePassColorGrading>(
+		FGetDetailsDataModelGenerator::CreateStatic(&FColorGradingDataModelGenerator_Composite::MakeInstance));
+	
+	FColorGradingMixerObjectFilterRegistry::RegisterActorClassToPlace(ACompositeActor::StaticClass());
+
+	FColorGradingMixerObjectFilterRegistry::RegisterObjectClassToFilter(
+		ACompositeActor::StaticClass(),
+		FGetObjectHierarchyConfig::CreateStatic(&FColorGradingHierarchyConfig_Composite::MakeInstance)
+	);
+
+	FColorGradingMixerObjectFilterRegistry::RegisterSelectionHandler(FGetSelectionHandler::CreateStatic(&FColorGradingSelectionHandler_Composite::MakeInstance));
+
+	// Register Sequencer object schema for layer/pass sub-object discovery.
+	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
+	CompositeActorObjectSchema = MakeShared<UE::Sequencer::FCompositeActorObjectSchema>();
+	SequencerModule.RegisterObjectSchema(CompositeActorObjectSchema);
 }
 
 void FCompositeEditorModule::ShutdownModule()
 {
-	if (ConcertSyncClient.IsValid())
+	UnregisterConcertApplyListener();
+
+	if (CompositeActorObjectSchema)
 	{
-		ConcertSyncClient->OnWorkspaceStartup().RemoveAll(this);
-		ConcertSyncClient->OnWorkspaceShutdown().RemoveAll(this);
-		
-		TSharedPtr<IConcertClientWorkspace> WorkspacePtr = Workspace.Pin();
-		if (WorkspacePtr.IsValid())
+		if (ISequencerModule* SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>("Sequencer"))
 		{
-			WorkspacePtr->OnFinalizeWorkspaceSyncCompleted().RemoveAll(this);
+			SequencerModule->UnregisterObjectSchema(CompositeActorObjectSchema);
 		}
+		CompositeActorObjectSchema.Reset();
 	}
 
 	UnregisterCustomizations();
@@ -72,21 +117,36 @@ void FCompositeEditorModule::ShutdownModule()
 
 	UHoldoutCompositeComponent::OnComponentCreatedDelegate.RemoveAll(this);
 	
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 }
 
 void FCompositeEditorModule::OnPostEngineInit()
 {
+	// Subscribe here so ConcertSyncClient is reliably loaded (both modules load at Default phase, undefined order).
+	RegisterConcertApplyListener();
+
 	if (GEditor)
 	{
 		GEditor->OnLevelActorAdded().AddRaw(this, &FCompositeEditorModule::OnLevelActorAdded);
 	}
 
-	ConcertSyncClient = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser"));
-	if (ConcertSyncClient.IsValid())
+	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
 	{
-		ConcertSyncClient->OnWorkspaceStartup().AddRaw(this, &FCompositeEditorModule::HandleWorkspaceStartup);
-		ConcertSyncClient->OnWorkspaceShutdown().AddRaw(this, &FCompositeEditorModule::HandleWorkspaceShutdown);
+		const TSharedRef<FFilterCategory> ComposureFilterCategory = MakeShared<FFilterCategory>(
+			LOCTEXT("ComposureFilterCategory", "Composure"), FText::GetEmpty());
+
+		UClass* const CompositeActorClasses[] = {
+			ACompositeActor::StaticClass(),
+			ACompositeSkySphereActor::StaticClass(),
+			ACompositeMeshActor::StaticClass(),
+			ACompositeDepthMeshActor::StaticClass(),
+		};
+
+		for (UClass* ActorClass : CompositeActorClasses)
+		{
+			LevelEditorModule->AddCustomClassFilterToOutliner(
+				MakeShared<FCustomClassFilterData>(ActorClass, ComposureFilterCategory, FLinearColor::White));
+		}
 	}
 }
 
@@ -113,56 +173,11 @@ void FCompositeEditorModule::OnLevelActorAdded(AActor* InActor)
 			ACompositeActor* CompositeActor = Cast<ACompositeActor>(InActor);
 			if (IsValid(CompositeActor))
 			{
-				CompositeActor->SetActive(false);
+				CompositeActor->SetIsActive(false);
 
-				UE_LOG(LogCompositeEditor, Display, TEXT("No more than one composite actor should be active at the same time."));
+				UE_LOGF(LogCompositeEditor, Display, "No more than one composite actor should be active at the same time.");
 			}
 			break;
-		}
-	}
-}
-
-void FCompositeEditorModule::HandleWorkspaceStartup(const TSharedPtr<IConcertClientWorkspace>& NewWorkspace)
-{
-	Workspace = NewWorkspace;
-
-	if (NewWorkspace.IsValid())
-	{
-		NewWorkspace->OnFinalizeWorkspaceSyncCompleted().AddRaw(this, &FCompositeEditorModule::HandleFinalizeWorkspaceSyncCompleted);
-	}
-}
-
-void FCompositeEditorModule::HandleWorkspaceShutdown(const TSharedPtr<IConcertClientWorkspace>& WorkspaceShuttingDown)
-{
-	if (WorkspaceShuttingDown == Workspace)
-	{
-		TSharedPtr<IConcertClientWorkspace> WorkspacePtr = Workspace.Pin();
-		if (WorkspacePtr.IsValid())
-		{
-			WorkspacePtr->OnFinalizeWorkspaceSyncCompleted().RemoveAll(this);
-		}
-
-		Workspace.Reset();
-	}
-}
-
-void FCompositeEditorModule::HandleFinalizeWorkspaceSyncCompleted()
-{
-	UWorld* World = nullptr;
-	if (GEditor)
-	{
-		World = GEditor->GetEditorWorldContext().World();
-	}
-
-	if (IsValid(World))
-	{
-		for (TActorIterator<ACompositeActor> It(World); It; ++It)
-		{
-			ACompositeActor* CompositeActor = *It;
-			if (IsValid(CompositeActor))
-			{
-				CompositeActor->PostJoinConcertSession();
-			}
 		}
 	}
 }
@@ -248,8 +263,53 @@ void FCompositeEditorModule::RegisterCustomizations()
 		);
 
 	PropertyModule.RegisterCustomClassLayout(
+		UCompositeLayerPlanarReflection::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerPlanarReflectionCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
+		UCompositeLayerMainRender::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerSimplePassesCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
+		UCompositeLayerProcessing::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerSimplePassesCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
 		ACompositeActor::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeActorCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
+		UCompositeViewProjectionComponent::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeViewProjectionComponentCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
+		UCompositeDepthMeshComponent::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeDepthMeshComponentCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
+		UCompositePassColorKeyer::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositePassColorKeyerCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
+		UCompositePassMasking::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositePassMaskingCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
+		UCompositePassUltimatteMasking::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositePassMaskingCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
+		ACompositeSkySphereActor::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeSkySphereActorCustomization::MakeInstance)
 	);
 }
 
@@ -264,7 +324,47 @@ void FCompositeEditorModule::UnregisterCustomizations()
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerShadowReflection::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerSceneCapture::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerSingleLightShadow::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerPlanarReflection::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerMainRender::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerProcessing::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositeViewProjectionComponent::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositeDepthMeshComponent::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositePassColorKeyer::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositePassMasking::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositePassUltimatteMasking::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(ACompositeSkySphereActor::StaticClass()->GetFName());
 		}
+	}
+}
+
+void FCompositeEditorModule::RegisterConcertApplyListener()
+{
+	if (IConcertSyncClientModule::IsAvailable())
+	{
+		IConcertSyncClientModule::Get().GetTransactionBridge().OnApplyTransaction().AddRaw(this, &FCompositeEditorModule::OnConcertApplyTransaction);
+	}
+}
+
+void FCompositeEditorModule::UnregisterConcertApplyListener()
+{
+	if (IConcertSyncClientModule::IsAvailable())
+	{
+		IConcertSyncClientModule::Get().GetTransactionBridge().OnApplyTransaction().RemoveAll(this);
+	}
+	ConcertApplyAutoKeySuppression.Reset();
+}
+
+void FCompositeEditorModule::OnConcertApplyTransaction(ETransactionNotification InNotification, const bool /*bIsSnapshot*/)
+{
+	// Hold the suppression guard across the apply window (both snapshot and final) so Sequencer's auto-key path bails on IsAllowedToChange().
+	if (InNotification == ETransactionNotification::Begin)
+	{
+		ensureMsgf(!ConcertApplyAutoKeySuppression.IsValid(), TEXT("Concert apply Begin received while a suppression guard is already held; the prior End was missed."));
+		ConcertApplyAutoKeySuppression = MakeUnique<FScopedSequencerAutoKeySuppression>();
+	}
+	else if (InNotification == ETransactionNotification::End)
+	{
+		ConcertApplyAutoKeySuppression.Reset();
 	}
 }
 

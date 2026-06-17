@@ -54,6 +54,7 @@ static void CopyValueType(FShaderValueTypeHandle InValueType,  FShaderParamTypeD
 	OutParamDef.ResetTypeDeclaration();
 }
 
+#if WITH_EDITOR
 FOptimus_ComputeKernelResult UOptimusNode_ComputeKernelBase::CreateComputeKernel(
 	UObject *InKernelSourceOuter,
 	const FOptimusPinTraversalContext& InTraversalContext,
@@ -232,28 +233,28 @@ FOptimus_ComputeKernelResult UOptimusNode_ComputeKernelBase::CreateComputeKernel
 	}
 
 #if 0
-	UE_LOG(LogOptimusCore, Log, TEXT("Kernel: %s [%s]"), *GetNodePath(), *GetNodeName().ToString());
-	UE_LOG(LogOptimusCore, Log, TEXT("Cooked Source:\n%s\n"), *CookedSource);
+	UE_LOGF(LogOptimusCore, Log, "Kernel: %ls [%ls]", *GetNodePath(), *GetNodeName().ToString());
+	UE_LOGF(LogOptimusCore, Log, "Cooked Source:\n%ls\n", *CookedSource);
 	if (!OutInputDataBindings.IsEmpty())
 	{
-		UE_LOG(LogOptimusCore, Log, TEXT("Input Bindings:"));
+		UE_LOGF(LogOptimusCore, Log, "Input Bindings:");
 		for (const TPair<int32, FOptimus_InterfaceBinding>& Binding: OutInputDataBindings)
 		{
 			TArray<FShaderFunctionDefinition> Defs;
 			Binding.Value.DataInterface->GetSupportedInputs(Defs);
-			UE_LOG(LogOptimusCore, Log, TEXT("  K[%d] %s -> %s@%d [%s]"), Binding.Key, *Binding.Value.BindingFunctionName,
+			UE_LOGF(LogOptimusCore, Log, "  K[%d] %ls -> %ls@%d [%ls]", Binding.Key, *Binding.Value.BindingFunctionName,
 				*Binding.Value.DataInterface->GetName(), Binding.Value.DataInterfaceBindingIndex,
 				Defs.IsValidIndex(Binding.Value.DataInterfaceBindingIndex) ? *Defs[Binding.Value.DataInterfaceBindingIndex].Name : TEXT("<undefined>"));
 		}
 	}
 	if (!OutOutputDataBindings.IsEmpty())
 	{
-		UE_LOG(LogOptimusCore, Log, TEXT("Output Bindings:"));
+		UE_LOGF(LogOptimusCore, Log, "Output Bindings:");
 		for (const TPair<int32, FOptimus_InterfaceBinding>& Binding: OutOutputDataBindings)
 		{
 			TArray<FShaderFunctionDefinition> Defs;
 			Binding.Value.DataInterface->GetSupportedOutputs(Defs);
-			UE_LOG(LogOptimusCore, Log, TEXT("  K[%d] %s -> %s@%d [%s]"), Binding.Key, *Binding.Value.BindingFunctionName,
+			UE_LOGF(LogOptimusCore, Log, "  K[%d] %ls -> %ls@%d [%ls]", Binding.Key, *Binding.Value.BindingFunctionName,
 				*Binding.Value.DataInterface->GetName(), Binding.Value.DataInterfaceBindingIndex,
 				Defs.IsValidIndex(Binding.Value.DataInterfaceBindingIndex) ? *Defs[Binding.Value.DataInterfaceBindingIndex].Name : TEXT("<undefined>"));
 		}
@@ -262,7 +263,7 @@ FOptimus_ComputeKernelResult UOptimusNode_ComputeKernelBase::CreateComputeKernel
 	
 	return FOptimus_ComputeKernelResult(TInPlaceType<UOptimusKernelSource*>(), KernelSource);
 }
-
+#endif // WITH_EDITOR
 
 TOptional<FText> UOptimusNode_ComputeKernelBase::ValidateForCompile(const FOptimusPinTraversalContext& InContext) const
 {
@@ -391,7 +392,7 @@ const TCHAR* UOptimusNode_ComputeKernelBase::GetNumThreadsReservedName()
 	return NumThreadsReservedName;
 }
 
-
+#if WITH_EDITOR
 TOptional<FText> UOptimusNode_ComputeKernelBase::ProcessInputPinForComputeKernel(
 	bool bSupportUnifiedDispatchOnly,
 	const FOptimusPinTraversalContext& InTraversalContext,
@@ -816,5 +817,6 @@ TOptional<FText> UOptimusNode_ComputeKernelBase::BindKernelDataInterfaceForCompu
 
 	return {};
 }
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

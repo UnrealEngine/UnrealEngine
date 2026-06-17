@@ -13,6 +13,8 @@ AMassDebugVisualizer::AMassDebugVisualizer()
 #if WITH_EDITORONLY_DATA
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("SceneComp"));
 	DebugVisComponent = CreateDefaultSubobject<UMassDebugVisualizationComponent>(TEXT("VisualizerComponent"));
+	bEditable = false;
+	bListedInSceneOutliner = false;
 #endif
 }
 

@@ -7,6 +7,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Class.h"
 #include "UObject/LinkerPlaceholderBase.h"
+#include "Async/UniqueLock.h"
 
 #include "LinkerPlaceholderClass.generated.h"
 

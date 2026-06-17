@@ -127,8 +127,6 @@ protected:
 
 	TSharedPtr<ITraceController> TraceController;
 
-	double AccumulatedTime = 0.0f;
-
 	bool bHasChannelData = false;
 	bool bHasSettings = false;
 

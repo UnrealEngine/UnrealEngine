@@ -162,7 +162,7 @@ namespace UE::AsyncMessageSystem
 			DestroyAllTestActors();
 
 			// Store how many actors we are using
-			ActorCount = ActorCountOverride > 0 ? ActorCountOverride : CVarAsyncMessageSystemTestTickCount.GetValueOnAnyThread();
+			ActorCount = ActorCountOverride > 0 ? ActorCountOverride : CVarAsyncMessageSystemTestActorCount.GetValueOnAnyThread();
 
 			// Create the test actors
 			bSuccess &= CreateTestActors(ActorCount, AASyncMessagePerfTest::StaticClass());
@@ -192,7 +192,15 @@ namespace UE::AsyncMessageSystem
 			}
 
 			// Lastly, begin play in the test world
-			bSuccess &= BeginPlayInTestWorld();			
+			bSuccess &= BeginPlayInTestWorld();
+
+			// and tick the world once without any tests running
+			// Tick the world once before the test ticks to give any underlying systems a chance to finish initaliziating, like the task sync manager.
+			if (true)
+			{
+				TickTestWorld(SimulatedDeltaTime);
+				TickCount++;
+			}
 
 			return bSuccess;
 		}
@@ -566,21 +574,21 @@ bool TMessageSystem_PayloadReferenceTest::RunTest(const FString& Parameters)
 
 					if (Data->ObjPoint)
 					{
-						UE_LOG(LogTemp, Log, TEXT("Test actor is valid!"));
+						UE_LOGF(LogTemp, Log, "Test actor is valid!");
 
 						if (Data->ObjPoint->IsUnreachable())
 						{
-							UE_LOG(LogTemp, Error, TEXT("Test actor is unreachable! ruh roh"));
+							UE_LOGF(LogTemp, Error, "Test actor is unreachable! ruh roh");
 						}
 						// We crash here prior to any work
 						else if (UTestRefCollectionObject* AsyncObj = Cast<UTestRefCollectionObject>(Data->ObjPoint))
 						{
-							UE_LOG(LogTemp, Log, TEXT("Even the type info is there!"));
+							UE_LOGF(LogTemp, Log, "Even the type info is there!");
 						}							
 					}
 					else
 					{
-						UE_LOG(LogTemp, Warning, TEXT("We have no test actor pointer"));
+						UE_LOGF(LogTemp, Warning, "We have no test actor pointer");
 					}
 				}
 			}, BindOptions);

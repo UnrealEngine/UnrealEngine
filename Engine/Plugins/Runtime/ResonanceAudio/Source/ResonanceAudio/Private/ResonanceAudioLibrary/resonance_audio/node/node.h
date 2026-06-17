@@ -46,7 +46,7 @@ namespace vraudio {
 // circular dependencies.
 class Node : public std::enable_shared_from_this<Node> {
  public:
-  virtual ~Node() {}
+  virtual ~Node() = default;
   virtual void Process() = 0;
 
   // Disconnects from input nodes that are marked to be at the end of data

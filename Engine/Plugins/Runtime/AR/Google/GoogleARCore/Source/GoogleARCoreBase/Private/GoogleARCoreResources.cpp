@@ -121,7 +121,7 @@ void FGoogleARCoreTrackedPlaneResource::UpdateGeometryData()
 		}
 		default:
 		{
-			UE_LOG(LogGoogleARCore, Warning, TEXT("Unsupported ArPlaneType: %d."), PlaneType);
+			UE_LOGF(LogGoogleARCore, Warning, "Unsupported ArPlaneType: %d.", PlaneType);
 			PlaneGeometry->SetOrientation(EARPlaneOrientation::Horizontal);
 			//PlaneGeometry->SetObjectClassification(EARObjectClassification::Floor);
 			break;

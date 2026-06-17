@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCOE/Nodes/CONodeMaterialConstant.h"
+
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
@@ -13,19 +15,32 @@ struct FSlateBrush;
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 void UCONodeMaterialConstant::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+{ 
+	MaterialPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Material);
+}
+
+
+void UCONodeMaterialConstant::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
-	const FName Type = UEdGraphSchema_CustomizableObject::PC_Material;
-	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
-	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Type);
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 	
-	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName);
-	ValuePin->PinFriendlyName = PinFriendlyName;
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::StoreMaterialPinReferenceFromConstantMaterialNode)
+	{
+		for (const UEdGraphPin* NodePin : Pins)
+		{
+			if (NodePin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Material)
+			{
+				MaterialPin = NodePin;
+				break;
+			}
+		}
+	}
 }
 
 
 FText UCONodeMaterialConstant::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Material_Constant", "Material Constant");
+	return LOCTEXT("Material_Constant", "Material");
 }
 
 

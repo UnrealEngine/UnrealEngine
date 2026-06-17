@@ -128,19 +128,6 @@ struct FCoreTexts
 	}
 };
 
-#if !defined(DISABLE_LEGACY_CORE_TEXTS) || DISABLE_LEGACY_CORE_TEXTS == 0
-UE_DEPRECATED(4.23, "GTrue has been deprecated in favor of FCoreTexts::Get().True.")
-extern CORE_API const FText GTrue;
-UE_DEPRECATED(4.23, "GFalse has been deprecated in favor of FCoreTexts::Get().False.")
-extern CORE_API const FText GFalse;
-UE_DEPRECATED(4.23, "GYes has been deprecated in favor of FCoreTexts::Get().Yes.")
-extern CORE_API const FText GYes;
-UE_DEPRECATED(4.23, "GNo has been deprecated in favor of FCoreTexts::Get().No.")
-extern CORE_API const FText GNo;
-UE_DEPRECATED(4.23, "GNone has been deprecated in favor of FCoreTexts::Get().None.")
-extern CORE_API const FText GNone;
-#endif
-
 /** If true, this executable is able to run all games (which are loaded as DLL's). */
 extern CORE_API bool GIsGameAgnosticExe;
 
@@ -522,10 +509,6 @@ namespace UE
 	CORE_API void  SetPlayInEditorID(int32 InPlayInEditorID);
 }
 
-/** Whether or not PIE was attempting to play from PlayerStart */
-UE_DEPRECATED(4.25, "This variable is no longer set. Use !GEditor->GetPlayInEditorSessionInfo()->OriginalRequestParams.HasPlayWorldPlacement() instead.")
-extern CORE_API bool GIsPIEUsingPlayerStart;
-
 /** true if the runtime needs textures to be powers of two */
 extern CORE_API bool GPlatformNeedsPowerOfTwoTextures;
 
@@ -539,6 +522,7 @@ extern CORE_API FString GSystemStartTime;
 extern CORE_API bool GIsInitialLoad;
 
 /* Whether we are using the event driven loader */
+UE_DEPRECATED(5.8, "This variable is no longer set and will be removed.")
 extern CORE_API bool GEventDrivenLoaderEnabled;
 
 /** true when we are retrieving VTablePtr from UClass */
@@ -644,7 +628,7 @@ enum class ETaskTag : int32
 	EStaticInit					= 1 << 0,
 	EGameThread					= 1 << 1,
 	ESlateThread				= 1 << 2,
-	EAudioThread UE_DEPRECATED(5.0, "AudioThread was removed and ETaskTag::EAudioThread is not used anymore. Please remove it.") = 1 << 3,
+	// Removed EAudioThread		= 1 << 3,
 	ERenderingThread			= 1 << 4,
 	ERhiThread					= 1 << 5,
 	EAsyncLoadingThread			= 1 << 6,
@@ -707,20 +691,6 @@ public:
 };
 
 /**
- * This class can be used to Tag an execution context but only in case it has not already been tagged
- * It is usually used for the IsInRendering/GamethreadFunctions.
- *
- * @param CtorSignature InTag the Tag to use
- */
-class UE_DEPRECATED(5.6, "Use FTaskTagScope instead which is now always optional by default.") FOptionalTaskTagScope : public FTaskTagScope
-{
-public:
-	FOptionalTaskTagScope(ETaskTag InTag = ETaskTag::ENone) : FTaskTagScope(InTag)
-	{
-	}
-};
-
-/**
  * Ensures that current thread is during retrieval of vtable ptr of some
  * UClass.
  *
@@ -767,10 +737,6 @@ extern CORE_API bool (*IsInAsyncLoadingThread)();
 
 /** @return True only if called from the async loading thread if it's enabled. */
 extern CORE_API bool IsInActualLoadingThread();
-
-/** Thread used for rendering */
-UE_DEPRECATED(4.26, "Please use `GIsThreadedRendering` or `IsInActualRenderingThread()`")
-extern CORE_API FRunnableThread* GRenderingThread;
 
 /** @return True if RHI thread is running */
 extern CORE_API bool IsRHIThreadRunning();
@@ -834,11 +800,15 @@ namespace UE::CoreUObject::Private
 	
 	/** Array to help visualize object handles in the debugger */
 	struct FObjectHandlePackageDebugData;
+
+	/** Used to visualize tag values in FAssetData in the debugger */
+	struct FStoreBase;
 }
 namespace UE::Core { struct FVisualizerDebuggingState; }
 extern CORE_API UE::CoreUObject::Private::FStoredObjectPathDebug* GCoreComplexObjectPathDebug;
 extern CORE_API UE::CoreUObject::Private::FObjectHandlePackageDebugData* GCoreObjectHandlePackageDebug;
 extern CORE_API UE::Core::FVisualizerDebuggingState* GCoreDebuggingState;
+extern CORE_API UE::CoreUObject::Private::FStoreBase* const* GCoreFixedTagStoresForDebugVisualizers;
 
 /** @return True if running cook-on-the-fly. */
 bool CORE_API IsRunningCookOnTheFly();

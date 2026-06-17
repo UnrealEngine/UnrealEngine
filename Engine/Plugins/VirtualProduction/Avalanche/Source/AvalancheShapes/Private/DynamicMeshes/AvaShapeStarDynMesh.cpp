@@ -99,3 +99,8 @@ bool UAvaShapeStarDynamicMesh::IsMeshVisible(int32 MeshIndex)
 			return true;
 	}
 }
+
+bool UAvaShapeStarDynamicMesh::CanUpdateMeshInAnyThread() const
+{
+	return GetClass() == UAvaShapeStarDynamicMesh::StaticClass();
+}

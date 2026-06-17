@@ -31,7 +31,7 @@ class FTableCellValueGetter : public ITableCellValueGetter
 {
 public:
 	FTableCellValueGetter() {}
-	virtual ~FTableCellValueGetter() {}
+	virtual ~FTableCellValueGetter() = default;
 
 	virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override { return TOptional<FTableCellValue>(); }
 	virtual uint64 GetValueId(const FTableColumn& Column, const FBaseTreeNode& Node) const override { return 0; }

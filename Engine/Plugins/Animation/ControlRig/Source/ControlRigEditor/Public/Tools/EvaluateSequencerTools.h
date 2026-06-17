@@ -12,7 +12,7 @@
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Channels/MovieSceneIntegerChannel.h"
 #include "Channels/MovieSceneByteChannel.h"
-
+#include "Channels/MovieSceneChannelTraits.h"
 #define UE_API CONTROLRIGEDITOR_API
 
 class UControlRig;
@@ -104,6 +104,19 @@ struct  FFrameTimeByIndex
 			}
 		}
 		return IndexArray;
+	}
+	TArray<FFrameNumber> GetFullFrameArray() const
+	{
+		TArray<FFrameNumber> FrameArray;
+		if (NumFrames > 0)
+		{
+			FrameArray.SetNum(NumFrames);
+			for (int32 Index = 0; Index < NumFrames; ++Index)
+			{
+				FrameArray[Index] = CalculateFrame(Index);
+			}
+		}
+		return FrameArray;
 	}
 };
 
@@ -216,8 +229,12 @@ struct FSetTransformHelpers
 {
 	//get a copy of a transform and possibly use it to set a constrainted transform on a control, if this happens it returns true
 	static UE_API bool SetConstrainedTransform(FTransform LocalTransform, UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context);
-	//set a control transform, will set a constrainted transform if one is needed, otherwise will just set a normal one.
-	static UE_API void SetControlTransform(const FEulerTransform& EulerTransform, UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context);
+	//set a control transform from a local transform, will set a constrainted transform if one is needed, otherwise will just set a normal one.
+	static UE_API void SetControlTransform(const FEulerTransform& LocalTransform, UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context);
+	//set a control transform from a global transform, will call SetControlTransform but handles doing the converstion to local space
+	static UE_API void SetControlGlobalTransform(const FTransform& GlobalTransform, UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context);
+
+	
 	//set a set of tranfsorms on an scene component, will handle constraints
 	static UE_API bool SetActorTransform(ISequencer* Sequencer, USceneComponent* SceneComponent, UMovieScene3DTransformSection* TransformSection, const TArray<FFrameNumber>& Frames,
 		const TArray<FTransform>& WorldTransformsToSnapTo, const TArray<FTransform>& ParentWorldTransforms);
@@ -296,29 +313,10 @@ struct FControlRigKeys
 };
 
 template<typename ChannelType, typename ValueType>
-void AddKeyToChannel(ChannelType* Channel, EMovieSceneKeyInterpolation DefaultInterpolation, const FFrameNumber& FrameNumber, ValueType Value)
-{
-	switch (DefaultInterpolation)
-	{
-	case EMovieSceneKeyInterpolation::Linear:
-		Channel->AddLinearKey(FrameNumber, Value);
-		break;
-	case EMovieSceneKeyInterpolation::Constant:
-		Channel->AddConstantKey(FrameNumber, Value);
-		break;
-	case  EMovieSceneKeyInterpolation::Auto:
-		Channel->AddCubicKey(FrameNumber, Value, ERichCurveTangentMode::RCTM_Auto);
-		break;
-	case  EMovieSceneKeyInterpolation::SmartAuto:
-	default:
-		Channel->AddCubicKey(FrameNumber, Value, ERichCurveTangentMode::RCTM_SmartAuto);
-		break;
-	}
-}
-
-template<typename ChannelType, typename ValueType>
 void AssigneOrSetValue(ChannelType* Channel, ValueType Value, const FFrameNumber& FrameNumber, EMovieSceneKeyInterpolation DefaultInterpolation)
 {
+	using namespace UE::MovieScene;
+
 	TArray<FKeyHandle> KeysAtCurrentTime;
 	Channel->GetKeys(TRange<FFrameNumber>(FrameNumber), nullptr, &KeysAtCurrentTime);
 	if (KeysAtCurrentTime.Num() > 0)
@@ -348,6 +346,21 @@ void SetCurrentKeys(TArrayView<ChannelType*> Channels, int32 StartIndex, int32 E
 		}
 	}
 }
+
+struct FControlRigWorldTransformProvider
+{
+	FControlRigWorldTransformProvider(AActor* InActor,  USceneComponent* InComponent,  UControlRig* InControlRig, float InDeltaTime);
+
+	bool IsValid() const;
+	FTransform GetTransform(const FName& InControlName, const bool bUpdateAnimation = false) const;
+	FTransform GetComponentTransform(const bool bUpdateAnimation = false) const;
+						
+	TWeakObjectPtr<AActor> Actor = nullptr;	
+	TWeakObjectPtr<USceneComponent> Component = nullptr;
+	TWeakObjectPtr<UControlRig> ControlRig = nullptr;
+	float DeltaTime = 1.f / 30.f;
+};
+	
 } // namespace AIE
 } // namespace UE
 

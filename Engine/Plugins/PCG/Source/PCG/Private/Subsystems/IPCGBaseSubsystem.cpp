@@ -2,10 +2,13 @@
 
 #include "Subsystems/IPCGBaseSubsystem.h"
 
-#include "PCGActorAndComponentMapping.h"
 #include "PCGComponent.h"
+#include "PCGDefaultExecutionSource.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
+#include "PCGProfilingLog.h"
+#include "PCGTrackingManager.h"
+#include "Editor/IPCGEditorModule.h"
 #include "Graph/PCGGraphCache.h"
 #include "Graph/PCGGraphCompiler.h"
 #include "Graph/PCGGraphExecutor.h"
@@ -49,6 +52,11 @@ void IPCGBaseSubsystem::OnScheduleGraph(const FPCGStackContext& StackContext)
 }
 #endif
 
+FPCGPerExecutionCache* IPCGBaseSubsystem::GetCacheInternal() const
+{
+	return GraphExecutor ? &GraphExecutor->PerExecutionCache : nullptr;
+}
+
 FPCGTaskId IPCGBaseSubsystem::ScheduleGraph(const FPCGScheduleGraphParams& InParams)
 {
 	if (InParams.ExecutionSource)
@@ -74,7 +82,13 @@ void IPCGBaseSubsystem::CancelGeneration(IPCGGraphExecutionSource* Source)
 
 double IPCGBaseSubsystem::GetTickEndTime() const
 {
-	return FPlatformTime::Seconds() + FPCGGraphExecutor::GetTickBudgetInSeconds();
+	if (GraphExecutor)
+	{
+		return FPlatformTime::Seconds() + GraphExecutor->GetTickBudgetInSeconds();
+	}
+
+	// No Graph Executor no budget
+	return FPlatformTime::Seconds();
 }
 
 double IPCGBaseSubsystem::Tick()
@@ -170,6 +184,7 @@ FPCGGraphCompiler* IPCGBaseSubsystem::GetGraphCompiler()
 	return GraphExecutor ? GraphExecutor->GetCompiler() : nullptr;
 }
 
+// deprecated (5.8)
 UPCGComputeGraph* IPCGBaseSubsystem::GetComputeGraph(const UPCGGraph* InGraph, uint32 GridSize, uint32 ComputeGraphIndex)
 {
 	if (FPCGGraphCompiler* GraphCompiler = GetGraphCompiler())
@@ -193,6 +208,14 @@ void IPCGBaseSubsystem::ClearOutputData(FPCGTaskId TaskId)
 }
 
 #if WITH_EDITOR
+void IPCGBaseSubsystem::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	for (FGraphExecution& GraphExecution : GraphExecutions)
+	{
+		Collector.AddReferencedObject(GraphExecution.ExecutionSource);
+	}
+}
+
 void IPCGBaseSubsystem::NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType)
 {
 	if (GraphExecutor)
@@ -250,24 +273,63 @@ bool IPCGBaseSubsystem::GetStackContext(UPCGGraph* InGraph, uint32 InGridSize, b
 
 bool IPCGBaseSubsystem::GetStackContext(const IPCGGraphExecutionSource* InSource, FPCGStackContext& OutStackContext)
 {
-	// @todo_pcg: Extend execution state.
-	const UPCGComponent* Component = Cast<UPCGComponent>(InSource);
-	const bool bIsPartitioned = Component && Component->IsPartitioned();
-	const uint32 GridSize = (!Component || bIsPartitioned) ?  PCGHiGenGrid::UnboundedGridSize() : Component->GetGenerationGridSize();
+	const uint32 GridSize = InSource && InSource->GetExecutionState().IsLocalSource() ? InSource->GetExecutionState().GetGenerationGridSize() : PCGHiGenGrid::UnboundedGridSize();
 	
-	return InSource && GetStackContext(InSource->GetExecutionState().GetGraph(),GridSize, bIsPartitioned, OutStackContext);
+	return InSource && GetStackContext(InSource->GetExecutionState().GetGraph(),GridSize, InSource->GetExecutionState().IsPartitioned(), OutStackContext);
 }
 
 uint32 IPCGBaseSubsystem::GetGraphCacheEntryCount(IPCGElement* InElement) const
 {
 	return GraphExecutor ? GraphExecutor->GetGraphCacheEntryCount(InElement) : 0;
 }
+#endif // WITH_EDITOR
 
+#if PCG_PROFILING_ENABLED
 void IPCGBaseSubsystem::OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus)
 {
-	OnPCGSourceGenerationDoneDelegate.Broadcast(this, InExecutionSource, InStatus);
-}
+	if (PCGProfilingLog::IsEnabled())
+	{
+		PCGProfilingLog::LogProfilingData(InExecutionSource, InStatus);
+	}
 
+#if WITH_EDITOR
+	check(IsInGameThread());
+	OnPCGSourceGenerationDoneDelegate.Broadcast(this, InExecutionSource, InStatus);
+
+	UPCGDefaultExecutionSource* ExecutionSource = Cast<UPCGDefaultExecutionSource>(InExecutionSource);
+	if (!ExecutionSource)
+	{
+		return;
+	}
+
+	const int32 Index = GraphExecutions.IndexOfByPredicate([ExecutionSource](const FGraphExecution& GraphExecution) { return ExecutionSource == GraphExecution.ExecutionSource.Get(); });
+
+	if (Index != INDEX_NONE)
+	{
+		FGraphExecution& GraphExecution = GraphExecutions[Index];
+		GraphExecution.GenerationCallback.Broadcast(this, ExecutionSource, InStatus);
+		GraphExecutions.RemoveAtSwap(Index);
+
+		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+		{
+			PCGEditorModule->ClearExecutionMetadata(ExecutionSource);
+		}
+
+		// Since the execution source is setup to be deleted after this execution, we need to forget all the managed resources of this source.
+		FPCGManagedResourceContainerHelper ManagedResourceContainerHelper(ExecutionSource);
+		if (ManagedResourceContainerHelper.IsValid())
+		{
+			ManagedResourceContainerHelper.ForgetAll();
+		}
+
+		// Marks the source in such a way that it will be removed from the PCG editor.
+		ExecutionSource->MarkAsGarbage();
+	}
+#endif // WITH_EDITOR
+}
+#endif // PCG_PROFILING_ENABLED
+
+#if WITH_EDITOR
 void IPCGBaseSubsystem::SetDisableClearResults(bool bInDisableClearResults)
 {
 	if (GraphExecutor)
@@ -293,8 +355,16 @@ void IPCGBaseSubsystem::FlushCache()
 
 #if WITH_EDITOR
 	// Garbage collection is very seldom run in the editor, but we currently can consume a lot of memory in the cache.
+	// When running the GC while it is in a reconstruction script we actually destroy the old components that are being
+	// reconstructed before the on object replaced broadcast is even called. Therefore it is not safe to run the GC while we are running a construction
+	// script.
 	const UWorld* World = GetSubsystemWorld();
-	if (!World || !World->IsGameWorld())
+	const bool bIsRunningConstructionScript = GIsReconstructingBlueprintInstances || (World && World->bIsRunningConstructionScript);
+	if (GEngine && bIsRunningConstructionScript)
+	{
+		GEngine->ForceGarbageCollection(/*bPerformFullPurge=*/true);
+	}
+	else if (!bIsRunningConstructionScript && (!World || !World->IsGameWorld()))
 	{
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, /*bPerformFullPurge=*/true);
 	}

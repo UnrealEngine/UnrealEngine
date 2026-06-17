@@ -279,6 +279,7 @@ private:
 	TSharedPtr<SComboButton> NiagaraParameterButton;
 	class UNiagaraSystem* BaseSystem;
 	FVersionedNiagaraEmitter BaseEmitter;
+	FGuid BaseEmitterHandleId;
 	UNiagaraRendererProperties* RenderProps;
 	//-TODO:stateless:Remove and unify emitter
 	class UNiagaraStatelessEmitter* StatelessEmitter = nullptr;
@@ -404,6 +405,8 @@ public:
 
 protected:
 	TWeakObjectPtr<UNiagaraRendererProperties>	WeakRenderProperties;
+	TSharedPtr<IPropertyHandle>					NamePropertyHandle;
+	TSharedPtr<struct FNiagaraMaterialParameterValueHelper>	ValueHelper;
 };
 
 class FNiagaraRendererMaterialScalarParameterCustomization : public FNiagaraRendererMaterialParameterCustomization
@@ -415,6 +418,7 @@ public:
 	}
 
 	virtual void GetMaterialParameterInfos(UMaterialInterface* Material, TArray<FMaterialParameterInfo>& OutMaterialParameterInfos) const override;
+	virtual bool CustomizeChildProperty(class IDetailChildrenBuilder& ChildBuilder, TSharedPtr<IPropertyHandle> PropertyHandle) override;
 };
 
 class FNiagaraRendererMaterialVectorParameterCustomization : public FNiagaraRendererMaterialParameterCustomization
@@ -426,6 +430,7 @@ public:
 	}
 
 	virtual void GetMaterialParameterInfos(UMaterialInterface* Material, TArray<FMaterialParameterInfo>& OutMaterialParameterInfos) const override;
+	virtual bool CustomizeChildProperty(IDetailChildrenBuilder& ChildBuilder, TSharedPtr<IPropertyHandle> PropertyHandle) override;
 };
 
 class FNiagaraRendererMaterialTextureParameterCustomization : public FNiagaraRendererMaterialParameterCustomization
@@ -437,6 +442,7 @@ public:
 	}
 
 	virtual void GetMaterialParameterInfos(UMaterialInterface* Material, TArray<FMaterialParameterInfo>& OutMaterialParameterInfos) const override;
+	virtual bool CustomizeChildProperty(IDetailChildrenBuilder& ChildBuilder, TSharedPtr<IPropertyHandle> PropertyHandle) override;
 };
 
 class FNiagaraRendererMaterialStaticBoolParameterCustomization : public FNiagaraRendererMaterialParameterCustomization

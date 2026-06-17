@@ -5,11 +5,56 @@
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCO/ICustomizableObjectEditorModule.h"
+#include "MuCO/CustomizableObjectCustomVersion.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectMacroLibrary)
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectMacroLibrary"
 
+
+void UCustomizableObjectMacroLibrary::PostLoad()
+{
+	Super::PostLoad();
+
+	const int32 CustomVersion = FMath::Max(GetLinkerCustomVersion(FCustomizableObjectCustomVersion::GUID), (int32)FCustomizableObjectCustomVersion::EnableMutableMacros);
+
+	for (TObjectPtr<UCustomizableObjectMacro>& Macro : Macros)
+	{
+		if (ensure(Macro))
+		{
+			Macro->ConditionalPostLoad();
+		}
+	}
+
+	if (ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
+	{
+		for (TObjectPtr<UCustomizableObjectMacro>& Macro : Macros)
+		{
+			UEdGraph* MacroGraph = Macro ? Macro->Graph : nullptr;
+			if (ensure(MacroGraph))
+			{
+				MacroGraph->ConditionalPostLoad();
+
+				for (int32 Version = CustomVersion + 1; Version <= FCustomizableObjectCustomVersion::LatestVersion; ++Version)
+				{
+					// Execute backwards compatible code for all nodes. It requires all nodes to be loaded.
+					Module->BackwardsCompatibleFixup(*MacroGraph, Version);
+				}
+
+				Module->PostBackwardsCompatibleFixup(*MacroGraph);
+			}
+		}
+	}
+}
+
+void UCustomizableObjectMacroLibrary::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	Ar.UsingCustomVersion(FCustomizableObjectCustomVersion::GUID);
+}
 
 UCustomizableObjectMacro* UCustomizableObjectMacroLibrary::AddMacro()
 {

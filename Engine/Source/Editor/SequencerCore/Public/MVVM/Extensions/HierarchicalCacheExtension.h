@@ -31,7 +31,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IHierarchicalCache)
 
-	virtual ~IHierarchicalCache(){}
+	virtual ~IHierarchicalCache()= default;
 
 	virtual void BeginUpdate() = 0;
 	virtual void PreVisitChildren(const FViewModelPtr& ViewModel) = 0;
@@ -80,7 +80,7 @@ public:
 
 	using Implements = TImplements<IDynamicExtension, IHierarchicalCache>;
 
-	virtual ~TFlagStateCacheExtension() {}
+	virtual ~TFlagStateCacheExtension() = default;
 
 	FlagsType GetRootFlags() const
 	{

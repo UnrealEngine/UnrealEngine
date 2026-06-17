@@ -9,13 +9,6 @@ class UCustomizableObject;
 
 // ARGUMENT PARSING ----------------------------------------------------------------------------------------------------------------------------------
 
-/**
- * Get the type of compilation the caller wants to run. 
- * @param Params The parameters fed to this commandlet.
- * @return True if the use of the disk cache is wanted for the compilation, false otherwise.
- */
-bool GetDiskCompilationArg(const FString& Params);
-
 
 /**
  * Get the amount of instances we want to generate.
@@ -33,6 +26,13 @@ uint32 GetTargetAmountOfInstances(const FString& Params);
  */
 ITargetPlatform* GetCompilationPlatform(const FString& Params);
 
+/**
+ * Determines, based on the provided commandline, if the non-root COs should be compiled or not.
+ * @param Params The arguments provided to this commandlet.
+ * @return True if only root objects should be compiled, false otherwise.
+ */
+bool GetIfOnlyRootCOsShouldBeUsed(const FString& Params);
+
 
 // SETUP ---------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -48,12 +48,6 @@ void PrepareAssetRegistry();
  */
 void Wait(const double ToWaitSeconds);
 
-
-/**
- * old the thread until the provided variable evaluates to the inverse of the original value while ticking the engine.
- * @param bInWaitCondition Externally updatable variable that will trigger the end of the wait once the value it has differs from the original one.
- */
-void WaitUntilConditionChanges(bool& bInWaitCondition);
 
 /**
  * Logs some configuration data related to how mutable will compile and then generate instances. We do this so we can later
@@ -88,9 +82,8 @@ TArray<FAssetData> FindAllAssetsAtPath(FName SearchPath, const UClass* TargetObj
  * @param InTargetCustomizableObject The Customizable Object to be compiled and used as the base for the generated instances.
  * @param TargetCompilationPlatform The target platform used to compile the Customizable Object against.
  * @param InstancesToGenerate The amount of instances to generate per state.
- * @param bUseDiskCompilation Determines if a disk cache will be used for the compilation of the Customizable Object.
  * @return True if all went well and false if the testing operation did throw errors.
  */
 bool TestCustomizableObject(UCustomizableObject& InTargetCustomizableObject, const ITargetPlatform& TargetCompilationPlatform,
-	const uint32 InstancesToGenerate,const bool bUseDiskCompilation);
+	const uint32 InstancesToGenerate);
 	

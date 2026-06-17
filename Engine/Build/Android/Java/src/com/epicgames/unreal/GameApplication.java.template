@@ -3,6 +3,8 @@ package com.epicgames.unreal;
 import android.app.Application;
 import android.content.Context;
 import android.content.res.Configuration;
+
+import androidx.annotation.NonNull;
 import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleObserver;
 import androidx.lifecycle.OnLifecycleEvent;
@@ -39,7 +41,7 @@ public class GameApplication extends Application implements LifecycleObserver //
 	public void onCreate() {
 		super.onCreate();
 		GameApplication.context = getApplicationContext();
-//$${gameApplicationOnCreateAdditions}$$
+//$${gameApplicationOnCreateAdditionsAlways}$$
 
 		ProcessLifecycleOwner.get().getLifecycle().addObserver(this);
 
@@ -64,6 +66,7 @@ public class GameApplication extends Application implements LifecycleObserver //
 		
 		if (!processName.contains("psoprogramservice"))
 		{
+//$${gameApplicationOnCreateAdditions}$$
 			NetworkChangedManager.getInstance().initNetworkCallback(this);
 		}
 	}

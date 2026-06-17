@@ -15,7 +15,7 @@ class IInputDebuggingInterface : public IModuleInterface, public IModularFeature
 public:
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("InputDebuggingInterface"));
+		static FName FeatureName = FName("InputDebuggingInterface");
 		return FeatureName;
 	}
 

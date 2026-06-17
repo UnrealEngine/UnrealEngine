@@ -9,6 +9,7 @@
 #include "SEditorViewport.h"
 #include "HAL/IConsoleManager.h"
 #include "EditorModeManager.h"
+#include "Elements/Component/ComponentElementData.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 
 
@@ -30,7 +31,7 @@ bool FComponentVisualizerManager::HandleClick(FEditorViewportClient* InViewportC
 			return true;
 		}
 	}
-		
+
 	bool bHandled = HandleProxyForComponentVis(InViewportClient, HitProxy, Click);
 	if (bHandled && Click.GetKey() == EKeys::RightMouseButton)
 	{
@@ -50,6 +51,12 @@ bool FComponentVisualizerManager::HandleClick(FEditorViewportClient* InViewportC
 				return true;
 			}
 		}
+	}
+
+	// Make sure we are not keeping any active component visualizer around when Visualizer Manager is not handling the click
+	if (!bHandled)
+	{
+		ClearActiveComponentVis();
 	}
 
 	return bHandled;
@@ -79,9 +86,36 @@ bool FComponentVisualizerManager::HandleProxyForComponentVis(FEditorViewportClie
 
 					if (bShouldSelectElement && ElementSelectionSet)
 					{
-						if (!ElementSelectionSet->IsElementSelected(SelectedComponentHandle, FTypedElementIsSelectedOptions()))
+						if (ElementSelectionSet->CanSelectElement(SelectedComponentHandle, FTypedElementSelectionOptions())
+							&& !ElementSelectionSet->IsElementSelected(SelectedComponentHandle, FTypedElementIsSelectedOptions()))
 						{
+							// Ideally, we would just perform the selection via a ClearSelection followed by a SelectElement call.
+							// Unfortunately, actors currently get notified of deselection immediately in ClearSelection
+							// instead of in the subsequent NotifyPendingChanges call, which causes some visualizers (spline
+							// visualizer in particular) to lose state, as they see their actor as deselected. So instead,
+							// we select the component and deselect everything except what would normally be added to an
+							// empty selection: the component and its parent actor.
+							// That way the component/actor do not receive a spurious deselection notification.
+
+							// We will remove Component and its Owner handles from this list.
+							TArray<FTypedElementHandle> CachedSelection = ElementSelectionSet->GetSelectedElementHandles();
+
+							// Select the Component
 							ElementSelectionSet->SelectElement(SelectedComponentHandle, FTypedElementSelectionOptions());
+
+							if (const UActorComponent* const Component = ComponentElementDataUtil::GetComponentFromHandle(SelectedComponentHandle))
+							{
+								if (const AActor* const Owner = Component->GetOwner())
+								{
+									FTypedElementHandle OwningActorHandle = UEngineElementsLibrary::AcquireEditorActorElementHandle(Owner);
+									CachedSelection.Remove(OwningActorHandle);
+								}
+
+								CachedSelection.Remove(SelectedComponentHandle);
+
+								// Remove all element handles from list, except from Component and Owner handles.
+								ElementSelectionSet->DeselectElements(CachedSelection, FTypedElementSelectionOptions());
+							}
 						}
 					}
 

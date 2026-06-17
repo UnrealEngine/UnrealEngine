@@ -16,7 +16,7 @@ namespace EpicGames.Horde.Notifications
 	public readonly record struct NotificationTriggerId(BinaryId Id)
 	{
 		/// <inheritdoc cref="BinaryId.Parse(System.String)"/>
-		public static NotificationTriggerId Parse(string text) => new NotificationTriggerId(BinaryId.Parse(text));
+		public static NotificationTriggerId Parse(string text) => new(BinaryId.Parse(text));
 
 		/// <inheritdoc/>
 		public override readonly string ToString() => Id.ToString();
@@ -28,7 +28,7 @@ namespace EpicGames.Horde.Notifications
 	class NotificationTriggerIdConverter : BinaryIdConverter<NotificationTriggerId>
 	{
 		/// <inheritdoc/>
-		public override NotificationTriggerId FromBinaryId(BinaryId id) => new NotificationTriggerId(id);
+		public override NotificationTriggerId FromBinaryId(BinaryId id) => new(id);
 
 		/// <inheritdoc/>
 		public override BinaryId ToBinaryId(NotificationTriggerId value) => value.Id;

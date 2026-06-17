@@ -42,6 +42,8 @@ namespace UE::Audio::Insights
 		UE_API void UpdateAudioMeters() const;
 		UE_API void ReactivateAudioMeters();
 
+		UE_API void SetAudioBusEnvelopeFollowerEnabled(const FAudioBusDashboardEntry& InAudioBusDashboardEntry, const bool bInEnabled);
+
 		UE_API virtual void SortTable() override;
 
 		UE_API void FilterByAudioBusName();

@@ -176,7 +176,7 @@ void FUMGViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(
 		ViewFamily, GlobalResolutionFraction));
 
-	CachedViewProjectionMatrix = View->ViewMatrices.GetViewProjectionMatrix();
+	CachedViewProjectionMatrix = View->ViewMatrices.GetWorldToClip();
 	//SetupViewForRendering(ViewFamily, *View);
 
 	FSlateRect SafeFrame;
@@ -316,14 +316,15 @@ FSceneView* FUMGViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily)
 
 class SAutoRefreshViewport : public SViewport
 {
-	SLATE_BEGIN_ARGS(SAutoRefreshViewport)
+	SLATE_BEGIN_ARGS( SAutoRefreshViewport )
+		: _bIsEditorPreview(false)
 	{
 	}
+	SLATE_ARGUMENT( bool, bIsEditorPreview )
 	SLATE_END_ARGS()
-
-	SAutoRefreshViewport()
-		: PreviewScene(FPreviewScene::ConstructionValues().SetEditor(false))
-	{}
+	
+	SAutoRefreshViewport() = default;
+	
 
 	void Construct(const FArguments& InArgs)
 	{
@@ -332,12 +333,14 @@ class SAutoRefreshViewport : public SViewport
 		ParentArgs.EnableBlending(false);
 		//ParentArgs.RenderDirectlyToWindow(true);
 		SViewport::Construct(ParentArgs);
+		
+		bIsEditorPreview = InArgs._bIsEditorPreview;
+		
+		PreviewScene = MakeUnique<FPreviewScene>(FPreviewScene::ConstructionValues().SetEditor(bIsEditorPreview));
+		
 
-		ViewportClient = MakeShareable(new FUMGViewportClient(&PreviewScene));
-		Viewport = MakeShareable(new FSceneViewport(ViewportClient.Get(), SharedThis(this)));
-
-		// The viewport widget needs an interface so it knows what should render
-		SetViewportInterface(Viewport.ToSharedRef());
+		ViewportClient = MakeShareable(new FUMGViewportClient(PreviewScene.Get()));
+		Viewport = FSceneViewport::Create(ViewportClient, SharedThis(this));
 	}
 
 	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override
@@ -351,11 +354,15 @@ class SAutoRefreshViewport : public SViewport
 
 public:
 	/** preview scene */
-	FPreviewScene PreviewScene;
+	
+	TUniquePtr<FPreviewScene> PreviewScene;
+	
+	bool bIsEditorPreview = false;
 
 	TSharedPtr<FUMGViewportClient> ViewportClient;
 	
 	TSharedPtr<FSceneViewport> Viewport;
+
 };
 
 /////////////////////////////////////////////////////
@@ -396,7 +403,8 @@ TSharedRef<SWidget> UViewport::RebuildWidget()
 	}
 	else
 	{
-		ViewportWidget = SNew(SAutoRefreshViewport);
+		ViewportWidget = SNew(SAutoRefreshViewport)
+			.bIsEditorPreview(bIsEditorPreview);
 
 		if ( GetChildrenCount() > 0 )
 		{
@@ -443,7 +451,7 @@ UWorld* UViewport::GetViewportWorld() const
 {
 	if ( ViewportWidget.IsValid() )
 	{
-		return ViewportWidget->PreviewScene.GetWorld();
+		return ViewportWidget->PreviewScene.Get()->GetWorld();
 	}
 
 	return NULL;
@@ -544,12 +552,12 @@ void UViewport::SetEnableAdvancedFeatures(bool InEnableAdvancedFeatures)
 
 void UViewport::SetLightIntensity(float InLightIntensity)
 {
-	ViewportWidget->PreviewScene.SetLightBrightness(InLightIntensity);
+	ViewportWidget->PreviewScene.Get()->SetLightBrightness(InLightIntensity);
 }
 
 void UViewport::SetSkyIntensity(float InLightIntensity)
 {
-	ViewportWidget->PreviewScene.SetSkyBrightness(InLightIntensity);
+	ViewportWidget->PreviewScene.Get()->SetSkyBrightness(InLightIntensity);
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

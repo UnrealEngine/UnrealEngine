@@ -122,7 +122,6 @@ const FSubobjectDataAdapterBase* USubobjectDataSubsystem::FindDataAdapter(const 
 
 
 FSubobjectDataSubsystemAdapterHandle USubobjectDataSubsystem::RegisterSubsystemAdapter(
-	FSubobjectSubsystemAdapterFilter InFilter,
 	TUniquePtr<FSubobjectDataSubsystemAdapterBase> InAdapter)
 {
 	FSubobjectDataSubsystemAdapterHandle Handle;
@@ -132,8 +131,7 @@ FSubobjectDataSubsystemAdapterHandle USubobjectDataSubsystem::RegisterSubsystemA
 	SubsystemAdapters.Emplace(FSubsystemAdapterEntry
 		{
 			.Adapter = MoveTemp(InAdapter),
-			.Handle = Handle,
-			.Filter = MoveTemp(InFilter)
+			.Handle = Handle
 		});
 	return Handle;
 }
@@ -144,19 +142,6 @@ void USubobjectDataSubsystem::UnregisterSubsystemAdapter(FSubobjectDataSubsystem
 	{
 		return Entry.Handle.Opaque == Handle.Opaque;
 	});
-}
-
-const FSubobjectDataSubsystemAdapterBase* USubobjectDataSubsystem::FindSubsystemAdapter(
-	const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& Struct) const
-{
-	for (const FSubsystemAdapterEntry& Entry : SubsystemAdapters)
-	{
-		if (Entry.Filter(Struct))
-		{
-			return Entry.Adapter.Get();
-		}
-	}
-	return nullptr;
 }
 
 void USubobjectDataSubsystem::K2_GatherSubobjectDataForBlueprint(UBlueprint* Context, TArray<FSubobjectDataHandle>& OutArray)
@@ -286,35 +271,41 @@ FSubobjectDataHandle USubobjectDataSubsystem::FindAttachParentForInheritedCompon
 	return OutHandle;
 }
 
-void USubobjectDataSubsystem::GatherSubobjectData(UObject* Context, TArray<FSubobjectDataHandle>& OutArray)
+void USubobjectDataSubsystem::GatherSubobjectData(UObject* ObjectContext, TArray<FSubobjectDataHandle>& OutArray)
 {
-	OutArray.Reset();
-	
-	FSubobjectDataSubsystemContextData_SingleUObjectContextObject ContextDataAdapter_OnStack(Context);
-	TConstStructView<FSubobjectDataSubsystemContextDataBase> StructView(ContextDataAdapter_OnStack);
-	TInstancedStruct<FSubobjectDataSubsystemContextDataBase> ContextDataAdapter(StructView);
-	
-	if (const FSubobjectDataSubsystemAdapterBase* Adapter = FindSubsystemAdapter(ContextDataAdapter))
+	UE::Editor::FSubobjectEditorContext Context;
+	Context.ObjectContext = ObjectContext;
+	GatherSubobjectData(Context, OutArray);
+}
+
+void USubobjectDataSubsystem::GatherSubobjectData(const UE::Editor::FSubobjectEditorContext& Context, TArray<FSubobjectDataHandle>& OutArray)
+{
+	OutArray.Reset();	
+
+	for (const auto& Entry : SubsystemAdapters)
 	{
-		return Adapter->GatherSubobjectData(
-			ContextDataAdapter,
-			OutArray,
-			[this]() { return this->CreateSubobjectData(); });
+		if (Entry.Adapter->CanIntercept_GatherSubobjectData(Context))
+		{
+			return Entry.Adapter->GatherSubobjectData(
+				Context,
+				OutArray,
+				[this]() { return this->CreateSubobjectData(); });
+		}
 	}
 	
-	if (!Context)
+	if (!Context.ObjectContext)
 	{
-		UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Could not gather subobject data, there was no context given!"));
+		UE_LOGF(LogSubobjectSubsystem, Warning, "Could not gather subobject data, there was no context given!");
 		return;
 	}
 
-	const AActor* ActorContext = Cast<AActor>(Context);
+	const AActor* ActorContext = Cast<AActor>(Context.ObjectContext);
 	if(!ActorContext)
 	{
 		return;
 	}
 
-	FSubobjectDataHandle RootActorHandle = CreateSubobjectData(Context);
+	FSubobjectDataHandle RootActorHandle = CreateSubobjectData(Context.ObjectContext);
 	OutArray.Add(RootActorHandle);
 	const FSubobjectData* RootActorDataPtr = RootActorHandle.GetData();
 	check(RootActorDataPtr);
@@ -708,7 +699,7 @@ UClass* USubobjectDataSubsystem::CreateNewCPPComponent(TSubclassOf<UActorCompone
 		}
 		else
 		{
-			UE_LOG(LogSubobjectSubsystem, Error, TEXT("Failed to create a new CPP component: %s"), *FailReason.ToString())
+			UE_LOGF(LogSubobjectSubsystem, Error, "Failed to create a new CPP component: %ls", *FailReason.ToString())
 		}
 	}
 
@@ -725,15 +716,15 @@ UClass* USubobjectDataSubsystem::CreateNewBPComponent(TSubclassOf<UActorComponen
 		// Add logging to make it easier to debug what is going on if you are calling this function from a Blueprint
 		if(!FKismetEditorUtilities::CanCreateBlueprintOfClass(ComponentClass))
 		{
-			UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Failed to Create new BP Component: '%s' is not a blueprintable class!"), *ComponentClass->GetDisplayNameText().ToString());
+			UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to Create new BP Component: '%ls' is not a blueprintable class!", *ComponentClass->GetDisplayNameText().ToString());
 		}
 		else if (NewClassName.IsEmpty())
 		{
-			UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Failed to Create new BP Component: An NewClassName was given!"));
+			UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to Create new BP Component: An NewClassName was given!");
 		}
 		else if (NewClassPath.IsEmpty())
 		{
-			UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Failed to Create new BP Component: An invalid class path was given!"));
+			UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to Create new BP Component: An invalid class path was given!");
 		}
 		else
 		{
@@ -742,7 +733,7 @@ UClass* USubobjectDataSubsystem::CreateNewBPComponent(TSubclassOf<UActorComponen
 			// Check for an existing object
 			if(UObject* ExistingObject = StaticFindObject(UObject::StaticClass(), nullptr, *PackagePath))
 			{
-				UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Failed to Create new BP Component: A class with a name '%s' already exists!"), *PackagePath);
+				UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to Create new BP Component: A class with a name '%ls' already exists!", *PackagePath);
 				return nullptr;
 			}
 		
@@ -763,7 +754,7 @@ UClass* USubobjectDataSubsystem::CreateNewBPComponent(TSubclassOf<UActorComponen
 	}
 	else
 	{
-		UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Failed to Create new BP Component: ComponentClass is required!"));
+		UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to Create new BP Component: ComponentClass is required!");
 	}
 	
 	return NewClass;
@@ -793,7 +784,15 @@ static void ConformTransformRelativeToParent(USceneComponent* SceneComponentTemp
 	// Store new relative rotation value (if not set to absolute)
 	if (!SceneComponentTemplate->IsUsingAbsoluteRotation())
 	{
-		SceneComponentTemplate->SetRelativeRotation_Direct(RelativeTM.Rotator());
+		FRotator RelativeRotation = RelativeTM.Rotator();
+
+		// Identity quaternion can convert to a zero rotator with a -0.0 Roll value, correct that
+		if (RelativeRotation == FRotator{ 0.0, 0.0, -0.0 })
+		{
+			RelativeRotation = FRotator{ 0.0 };
+		}
+		
+		SceneComponentTemplate->SetRelativeRotation_Direct(RelativeRotation);
 	}
 
 	// Store new relative scale value (if not set to absolute)
@@ -808,6 +807,14 @@ FSubobjectDataHandle USubobjectDataSubsystem::FindSceneRootForSubobject(const FS
 	if(!InHandle.IsValid())
 	{
 		return FSubobjectDataHandle::InvalidHandle;
+	}
+
+	for (const auto& Entry : SubsystemAdapters)
+	{
+		if (Entry.Adapter->CanIntercept_FindSceneRootForSubobject(InHandle))
+		{
+			return Entry.Adapter->FindSceneRootForSubobject(InHandle);
+		}
 	}
 	
 	FSubobjectDataHandle ActorHandle = InHandle;
@@ -985,7 +992,8 @@ FSubobjectDataHandle USubobjectDataSubsystem::AddNewSubobject(const FAddNewSubob
 	// an SCS node will use the SCS template data, which means that we'll find a valid Blueprint context in that case. For editor scripting, we want it
 	// to always modify the Blueprint, but for "normal" editor operations (e.g. drag-and-drop), we need to bypass this if the root is an Actor instance.
 	UBlueprint* Blueprint = Params.BlueprintContext;
-	if (!Blueprint && !GetActorRootHandle(ParentObjHandle).IsValid())
+	const FSubobjectDataHandle& ParentActorRootHandle = GetActorRootHandle(ParentObjHandle);
+	if (!Blueprint)
 	{
 		// maybe the parent handle has a bp for context:
 		Blueprint = ParentObjHandle.GetData()->GetBlueprintBeingEdited();
@@ -1229,16 +1237,17 @@ int32 USubobjectDataSubsystem::DeleteSubobjects(const FSubobjectDataHandle& Cont
 	{
 		return NumDeletedSubobjects;
 	}
-	
-	if (const FSubobjectDataSubsystemAdapterBase* Adapter = FindSubsystemAdapter(SubobjectData->GetContextData()))
-	{
-		NumDeletedSubobjects = Adapter->DeleteSubobjects(
-			ContextHandle,
-			SubobjectsToDelete);
-		
-		return NumDeletedSubobjects;
-	}
 
+	for (const auto& Entry : SubsystemAdapters)
+	{
+		if (Entry.Adapter->CanIntercept_DeleteSubobjects(ContextHandle, SubobjectsToDelete, BPContext, bForce))
+		{
+			NumDeletedSubobjects = Entry.Adapter->DeleteSubobjects(
+				ContextHandle,
+				SubobjectsToDelete);
+			return NumDeletedSubobjects;
+		}
+	}
 	
 	UObject* ContextObj = SubobjectData->GetMutableObject();
 	check(ContextObj);
@@ -1255,7 +1264,7 @@ int32 USubobjectDataSubsystem::DeleteSubobjects(const FSubobjectDataHandle& Cont
 				{
 					if (!Data->CanDelete() && !bForce)
 					{
-						UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Cannot delete subobject '%s' from '%s'!"), *Data->GetDisplayString(), *BPContext->GetFullName());
+						UE_LOGF(LogSubobjectSubsystem, Warning, "Cannot delete subobject '%ls' from '%ls'!", *Data->GetDisplayString(), *BPContext->GetFullName());
 						continue;
 					}
 
@@ -1350,7 +1359,7 @@ int32 USubobjectDataSubsystem::DeleteSubobjects(const FSubobjectDataHandle& Cont
 						}
 						else if(!bForce)
 						{
-							UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Cannot remove subobject '%s' because it is the default scene root!"), *Data->GetDisplayString());
+							UE_LOGF(LogSubobjectSubsystem, Warning, "Cannot remove subobject '%ls' because it is the default scene root!", *Data->GetDisplayString());
 						}
 
 						if (Data->IsDefaultSceneRoot())
@@ -1378,7 +1387,7 @@ int32 USubobjectDataSubsystem::DeleteSubobjects(const FSubobjectDataHandle& Cont
 				{
 					if (!Data->CanDelete())
 					{
-						UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Cannot delete subobject '%s' from '%s'!"), *Data->GetDisplayString(), *ContextObj->GetFullName());
+						UE_LOGF(LogSubobjectSubsystem, Warning, "Cannot delete subobject '%ls' from '%ls'!", *Data->GetDisplayString(), *ContextObj->GetFullName());
 						continue;
 					}
 
@@ -1776,7 +1785,7 @@ bool USubobjectDataSubsystem::MakeNewSceneRoot(const FSubobjectDataHandle& Conte
 {
 	if(!ensure(Context.IsValid()) || !ensure(DroppedNewSceneRootHandle.IsValid()))
 	{
-		UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Failed to make new scene root: Invalid context or scene root handle!"));
+		UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to make new scene root: Invalid context or scene root handle!");
 		return false;
 	}
 
@@ -1949,7 +1958,7 @@ bool USubobjectDataSubsystem::ReparentSubobjects(const FReparentSubobjectParams&
 {
 	if(!Params.NewParentHandle.IsValid())
 	{
-		UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Failed to reparent: Invalid parent handle when reparenting!"));
+		UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to reparent: Invalid parent handle when reparenting!");
 		return false;
 	}
 	
@@ -1964,7 +1973,7 @@ bool USubobjectDataSubsystem::ReparentSubobjects(const FReparentSubobjectParams&
 	{
 		if (!Params.ActorPreviewContext)
 		{
-			UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Failed to reparent: In a blueprint context there must be an actor preview!"));
+			UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to reparent: In a blueprint context there must be an actor preview!");
 			return false;
 		}
 
@@ -2333,6 +2342,14 @@ bool USubobjectDataSubsystem::IsValidRename(const FSubobjectDataHandle& Handle, 
 
 bool USubobjectDataSubsystem::CanCopySubobjects(const TArray<FSubobjectDataHandle>& Handles) const
 {
+	for (const auto& Entry : SubsystemAdapters)
+	{
+		if (Entry.Adapter->CanIntercept_CanCopySubobjects(Handles))
+		{
+			return Entry.Adapter->CanCopySubobjects(Handles);
+		}
+	}
+		
 	TArray<UActorComponent*> ComponentsToCopy;
 	
 	for (const FSubobjectDataHandle& Handle : Handles)
@@ -2356,20 +2373,29 @@ bool USubobjectDataSubsystem::CanCopySubobjects(const TArray<FSubobjectDataHandl
 			{
 				ComponentTemplate = Data->GetMutableComponentTemplate();
 			}
-    		
-    		if (ComponentTemplate)
-    		{
-    			ComponentsToCopy.Add(ComponentTemplate);
-    		}
-    	}
-    }
+			
+			if (ComponentTemplate)
+			{
+				ComponentsToCopy.Add(ComponentTemplate);
+			}
+		}
+	}
 
-    // Verify that the components can be copied
-    return FComponentEditorUtils::CanCopyComponents(ComponentsToCopy);
+	// Verify that the components can be copied
+	return FComponentEditorUtils::CanCopyComponents(ComponentsToCopy);
 }
 
 void USubobjectDataSubsystem::CopySubobjects(const TArray<FSubobjectDataHandle>& Handles, UBlueprint* BpContext)
 {
+	for (const auto& Entry : SubsystemAdapters)
+	{
+		if (Entry.Adapter->CanIntercept_CopySubobjects(Handles, BpContext))
+		{
+			Entry.Adapter->CopySubobjects(Handles, BpContext);
+			return;
+		}
+	}
+	
 	if(!CanCopySubobjects(Handles))
 	{
 		return;
@@ -2403,18 +2429,18 @@ void USubobjectDataSubsystem::CopySubobjects(const TArray<FSubobjectDataHandle>&
 				if(BpContext && ComponentTemplate->CreationMethod != EComponentCreationMethod::UserConstructionScript)
 				{
 					// CopyComponents uses component attachment to maintain hierarchy, but the SCS templates are not
-                    // setup with a relationship to each other. Briefly setup the attachment between the templates being
-                    // copied so that the hierarchy is retained upon pasting
-                    if (USceneComponent* SceneTemplate = Cast<USceneComponent>(ComponentTemplate))
-                    {
-                    	if (FSubobjectData* SelectedParentNodePtr = Data->GetParentHandle().GetData())
-                    	{
-                    		if (USceneComponent* ParentSceneTemplate = Cast<USceneComponent>(SelectedParentNodePtr->GetMutableComponentTemplate()))
-                    		{
-                    			SceneTemplate->SetupAttachment(ParentSceneTemplate);
-                    		}
-                    	}
-                    }
+					// setup with a relationship to each other. Briefly setup the attachment between the templates being
+					// copied so that the hierarchy is retained upon pasting
+					if (USceneComponent* SceneTemplate = Cast<USceneComponent>(ComponentTemplate))
+					{
+						if (FSubobjectData* SelectedParentNodePtr = Data->GetParentHandle().GetData())
+						{
+							if (USceneComponent* ParentSceneTemplate = Cast<USceneComponent>(SelectedParentNodePtr->GetMutableComponentTemplate()))
+							{
+								SceneTemplate->SetupAttachment(ParentSceneTemplate);
+							}
+						}
+					}
 				}
 			}
 		}
@@ -2441,6 +2467,14 @@ void USubobjectDataSubsystem::CopySubobjects(const TArray<FSubobjectDataHandle>&
 
 bool USubobjectDataSubsystem::CanPasteSubobjects(const FSubobjectDataHandle& RootHandle, UBlueprint* BPContext) const
 {
+	for (const auto& Entry : SubsystemAdapters)
+	{
+		if (Entry.Adapter->CanIntercept_CanPasteSubobjects(RootHandle, BPContext))
+		{
+			return Entry.Adapter->CanPasteSubobjects(RootHandle, BPContext);
+		}
+	}
+	
 	const FSubobjectDataHandle& SceneRootHandle = FindSceneRootForSubobject(RootHandle);
 	const FSubobjectData* RootData = SceneRootHandle.GetData();
 	const USceneComponent* SceneComponent = Cast<USceneComponent>(RootData->GetComponentTemplate());
@@ -2459,6 +2493,15 @@ void USubobjectDataSubsystem::PasteSubobjects(const FSubobjectDataHandle& PasteT
 	if(!PasteToContext.IsValid() || NewParentHandles.IsEmpty())
 	{
 		return;
+	}
+
+	for (const auto& Entry : SubsystemAdapters)
+	{
+		if (Entry.Adapter->CanIntercept_PasteSubobjects(PasteToContext, NewParentHandles, Blueprint))
+		{
+			Entry.Adapter->PasteSubobjects(PasteToContext, NewParentHandles, Blueprint, OutPastedHandles);
+			return;
+		}
 	}
 	
 	FSubobjectData* PasteToContextData = PasteToContext.GetSharedDataPtr().Get();	
@@ -2606,11 +2649,33 @@ void USubobjectDataSubsystem::PasteSubobjects(const FSubobjectDataHandle& PasteT
 	}
 }
 
+bool USubobjectDataSubsystem::CanDuplicateSubobjects(const FSubobjectDataHandle& Context, const TArray<FSubobjectDataHandle>& SubobjectsToDup)
+{
+	for (const auto& Entry : SubsystemAdapters)
+	{
+		if (Entry.Adapter->CanIntercept_CanDuplicateSubobjects(Context, SubobjectsToDup))
+		{
+			return Entry.Adapter->CanDuplicateSubobjects(Context, SubobjectsToDup);
+		}
+	}
+
+	// Default behaviour inherited from SSubobjectEditor
+	return CanCopySubobjects(SubobjectsToDup);
+}
+
 void USubobjectDataSubsystem::DuplicateSubobjects(const FSubobjectDataHandle& Context, const TArray<FSubobjectDataHandle>& SubobjectsToDup, UBlueprint* BpContext, TArray<FSubobjectDataHandle>& OutNewSubobjects)
 {
 	if(!Context.IsValid() || SubobjectsToDup.IsEmpty())
 	{
 		return;
+	}
+
+	for (const auto& Entry : SubsystemAdapters)
+	{
+		if (Entry.Adapter->CanIntercept_DuplicateSubobjects(Context, SubobjectsToDup, BpContext))
+		{
+			return Entry.Adapter->DuplicateSubobjects(Context, SubobjectsToDup, BpContext, OutNewSubobjects);
+		}
 	}
 
 	FAddNewSubobjectParams NewSubobjectParams;
@@ -2634,7 +2699,7 @@ void USubobjectDataSubsystem::DuplicateSubobjects(const FSubobjectDataHandle& Co
 	{
 		if(!OriginalHandle.IsValid())
 		{
-			UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Could not duplicate one or more subobjects, an invalid SubobjectToDup was given!"));
+			UE_LOGF(LogSubobjectSubsystem, Warning, "Could not duplicate one or more subobjects, an invalid SubobjectToDup was given!");
 			continue;
 		}
 
@@ -2751,7 +2816,7 @@ FScopedTransaction* USubobjectDataSubsystem::BeginTransaction(const TArray<FSubo
 FSubobjectDataHandle USubobjectDataSubsystem::CreateSubobjectData()
 {
 	TSharedPtr<FSubobjectData> SharedPtr = MakeShared<FSubobjectData>();
-	SharedPtr->Handle.DataPtr = SharedPtr;
+	SharedPtr->Handle = SharedPtr;
 	return SharedPtr->GetHandle();
 }
 
@@ -2762,7 +2827,7 @@ FSubobjectDataHandle USubobjectDataSubsystem::CreateSubobjectData(UObject* Conte
 	
 	check(SharedPtr.IsValid());
 	
-	SharedPtr->Handle.DataPtr = SharedPtr;
+	SharedPtr->Handle = SharedPtr;
 
 	return SharedPtr->GetHandle();
 }

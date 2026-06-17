@@ -53,7 +53,7 @@ public:
 	TArray<ULiveLinkDataPreviewComponent> Visualizers;
 
 	/** The billboard component showing the actor's root position. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Components)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Components)
 	TObjectPtr<UBillboardComponent> BillboardComponent;
 
 protected:

@@ -528,7 +528,8 @@ bool UUsdConversionBlueprintContext::ConvertMaterialOverrides(
 	const TArray<UMaterialInterface*> MaterialOverrides,
 	const FString& PrimPath,
 	int32 LowestLOD,
-	int32 HighestLOD
+	int32 HighestLOD,
+	bool bCheckAssetUserData
 )
 {
 #if USE_USD_SDK
@@ -538,7 +539,7 @@ bool UUsdConversionBlueprintContext::ConvertMaterialOverrides(
 		return false;
 	}
 
-	return UnrealToUsd::ConvertMaterialOverrides(MeshAsset, MaterialOverrides, Prim, LowestLOD, HighestLOD);
+	return UnrealToUsd::ConvertMaterialOverrides(MeshAsset, MaterialOverrides, Prim, LowestLOD, HighestLOD, bCheckAssetUserData);
 #else
 	return false;
 #endif	  // USE_USD_SDK
@@ -568,32 +569,31 @@ void UUsdConversionBlueprintContext::ReplaceUnrealMaterialsWithBaked(
 #endif	  // USE_USD_SDK
 }
 
-bool UUsdConversionBlueprintContext::RemoveUnrealSurfaceOutput(const FString& PrimPath, const FFilePath& LayerToAuthorIn)
+void UUsdConversionBlueprintContext::AuthorUnrealMaterialBinding(
+	const FString& MeshLikePrimPath,
+	const FString& UnrealMaterialPathName,
+	bool bStrongerThanDescendants
+)
 {
 #if USE_USD_SDK
-	if (!Stage)
+	if (!Stage || UnrealMaterialPathName.IsEmpty())
 	{
-		return false;
+		return;
 	}
 
-	UE::FUsdPrim Prim = UnrealToUsdImpl::GetPrim(Stage, PrimPath);
+	UE::FUsdPrim Prim = Stage.GetPrimAtPath(UE::FSdfPath{*MeshLikePrimPath});
 	if (!Prim)
 	{
-		return false;
+		return;
 	}
 
-	UE::FSdfLayer Layer;
-	if (!LayerToAuthorIn.FilePath.IsEmpty())
-	{
-		Layer = UE::FSdfLayer::FindOrOpen(*LayerToAuthorIn.FilePath);
-	}
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return UsdUtils::RemoveUnrealSurfaceOutput(Prim, Layer);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#else
-	return false;
+	UsdUtils::AuthorUnrealMaterialBinding(Prim, UnrealMaterialPathName, bStrongerThanDescendants);
 #endif	  // USE_USD_SDK
+}
+
+bool UUsdConversionBlueprintContext::RemoveUnrealSurfaceOutput(const FString& PrimPath, const FFilePath& LayerToAuthorIn)
+{
+	return false;
 }
 
 int32 UUsdConversionBlueprintContext::GetUsdStageNumFrames()

@@ -69,6 +69,10 @@ class UStateTreeEditorData : public UObject, public IStateTreeEditorPropertyBind
 public:
 	UE_API UStateTreeEditorData();
 
+	/** @return The editor data for a StateTree asset, or nullptr if unavailable. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree")
+	static UStateTreeEditorData* GetEditorData(UStateTree* StateTree);
+
 	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	
@@ -112,6 +116,7 @@ public:
 	 * Handles the name override logic, figures out required data for the GetDescription() call, and handles the fallbacks.
 	 * @return description for the node.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree")
 	UE_API FText GetNodeDescription(const FStateTreeEditorNode& Node, const EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const;
 
 #if WITH_EDITOR
@@ -187,6 +192,12 @@ public:
 	UE_API EStateTreeVisitor VisitStructBoundPropertyFunctions(FGuid StructID, const FString& StatePath, TFunctionRef<EStateTreeVisitor(const FStateTreeEditorNode& EditorNode, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const;
 
 	/**
+	 * Iterates over all bindings whose target path is in a given state.
+	 * @param InFunc function called at each binding, should return Continue if visiting is continued or Break to stop.
+	 */
+	UE_API EStateTreeVisitor VisitStateBindings(TNotNull<const UStateTreeState*> State, TFunctionRef<EStateTreeVisitor(TNotNull<const UStateTreeState*> State, const FStateTreePropertyPathBinding& Binding, const FStateTreeBindableStructDesc& BindingTargetNodeDesc, const FStateTreeDataView BindingTargetNodeValue)> InFunc) const;
+
+	/**
 	 * Returns array of nodes along the execution path, up to the TargetStruct.
 	 * @param Path The states to visit during the check
 	 * @param TargetStructID The ID of the node where to stop.
@@ -214,23 +225,56 @@ public:
 		return CastChecked<ExtensionType>(K2_GetExtension(ExtensionType::StaticClass()), ECastCheckedType::NullAllowed);
 	}
 
+	/** Find the first extension of the requested type or create it on this editor data if it doesn't exist. */
+	template<typename ExtensionType>
+	ExtensionType* GetOrCreateExtension()
+	{
+		static_assert(std::is_base_of_v<UStateTreeEditorDataExtension, ExtensionType>, "Using a non state tree editor data class as extension.");
+
+		if (ExtensionType* FoundExtension = CastChecked<ExtensionType>(K2_GetExtension(ExtensionType::StaticClass()), ECastCheckedType::NullAllowed))
+		{
+			return FoundExtension;
+		}
+
+		UStateTreeEditorDataExtension* Result = NewObject<UStateTreeEditorDataExtension>(this, ExtensionType::StaticClass());
+		Extensions.Add(Result);
+
+		return CastChecked<ExtensionType>(Result);
+	}
+
 	/** Find the first extension of the requested type. */
 	UFUNCTION(BlueprintCallable, Category = "StateTree|Extension", Meta = (DisplayName="Get Extension", DeterminesOutputType = "ExtensionType"))
 	UE_API UStateTreeEditorDataExtension* K2_GetExtension(TSubclassOf<UStateTreeEditorDataExtension> ExtensionType);
 
+	/** Make sure the child and parent states are pointing to each other. */
 	UE_API void ReparentStates();
-	
+	/** Fix any nodes or bindings with duplicated ID. */
+	UE_API void FixDuplicateIDs();
+
+	UE_DEPRECATED(5.8, "Use UpdateEditorBindings instead")
+	void UpdateBindingsInstanceStructs()
+	{
+		UpdateBindings();
+	}
+
+	/** Update the editor binding segments and cache editor bindings dependency. */
+	UE_API void UpdateBindings();
+
+	/** Remove invalid editor property bindings. */
+	UE_API void RemoveInvalidBindings();
+
 	// StateTree Builder API
 
 	/**
 	 * Adds new Subtree with specified name.
 	 * @return Pointer to the new Subtree.
 	 */
-	UStateTreeState& AddSubTree(const FName Name)
+	UStateTreeState& AddSubTree(const FName Name, EStateTreeStateType StateType = EStateTreeStateType::State)
 	{
 		UStateTreeState* SubTreeState = NewObject<UStateTreeState>(this, FName(), RF_Transactional);
 		check(SubTreeState);
 		SubTreeState->Name = Name;
+		SubTreeState->Type = StateType;
 		SubTrees.Add(SubTreeState);
 		return *SubTreeState;
 	}
@@ -252,17 +296,8 @@ public:
 	TStateTreeEditorNode<T>& AddEvaluator(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& EditorNode = Evaluators.AddDefaulted_GetRef();
-		EditorNode.ID = FGuid::NewGuid();
-		EditorNode.Node.InitializeAs<T>(Forward<TArgs>(InArgs)...);
-		T& Eval = EditorNode.Node.GetMutable<T>();
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Eval.GetInstanceDataType()))
-		{
-			EditorNode.Instance.InitializeAs(InstanceType);
-		}
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Eval.GetExecutionRuntimeDataType()))
-		{
-			EditorNode.ExecutionRuntimeData.InitializeAs(InstanceType);
-		}
+		EditorNode.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
+		OnNodeAdded(EditorNode);
 		return static_cast<TStateTreeEditorNode<T>&>(EditorNode);
 	}
 
@@ -274,17 +309,8 @@ public:
 	TStateTreeEditorNode<T>& AddGlobalTask(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& EditorNode = GlobalTasks.AddDefaulted_GetRef();
-		EditorNode.ID = FGuid::NewGuid();
-		EditorNode.Node.InitializeAs<T>(Forward<TArgs>(InArgs)...);
-		const FStateTreeNodeBase& Task = EditorNode.Node.Get<FStateTreeNodeBase>();
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Task.GetInstanceDataType()))
-		{
-			EditorNode.Instance.InitializeAs(InstanceType);
-		}
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Task.GetExecutionRuntimeDataType()))
-		{
-			EditorNode.ExecutionRuntimeData.InitializeAs(InstanceType);
-		}
+		EditorNode.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
+		OnNodeAdded(EditorNode);
 		return static_cast<TStateTreeEditorNode<T>&>(EditorNode);
 	}
 
@@ -304,19 +330,14 @@ public:
 		EditorBindings.AddFunctionBinding(PropertyFunctionNodeStruct, SourcePathSegments, TargetPath);
 	}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPath instead")
-	void AddPropertyBinding(const FStateTreePropertyPath& SourcePath, const FStateTreePropertyPath& TargetPath)
+	/**
+	 * Removes property binding of target path.
+	 */
+	void RemovePropertyBinding(const FPropertyBindingPath& TargetPath)
 	{
-		EditorBindings.AddBinding(SourcePath, TargetPath);
+		constexpr FPropertyBindingBindingCollection::ESearchMode SearchMode = FPropertyBindingBindingCollection::ESearchMode::Includes;
+		EditorBindings.RemoveBindings(TargetPath, SearchMode);
 	}
-
-	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPath instead")
-	void AddPropertyBinding(const UScriptStruct* PropertyFunctionNodeStruct, TConstArrayView<FPropertyBindingPathSegment> SourcePathSegments, const FStateTreePropertyPath& TargetPath)
-	{
-		EditorBindings.AddFunctionBinding(PropertyFunctionNodeStruct, SourcePathSegments, TargetPath);
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Adds property binding between two structs.
@@ -354,15 +375,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Colors.Find(FStateTreeEditorColor(ColorRef));
 	}
 
-	virtual void CreateRootProperties(TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs) { UE::PropertyBinding::CreateUniquelyNamedPropertiesInPropertyBag(InOutCreationDescs, RootParameterPropertyBag); }
+	UE_API virtual void CreateRootProperties(TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs);
 
 private:
-	UE_API void FixObjectInstances(TSet<UObject*>& SeenObjects, UObject& Outer, FStateTreeEditorNode& Node);
 	UE_API void FixObjectNodes();
-	UE_API void FixDuplicateIDs();
 	UE_API void DuplicateIDs();
-	UE_API void UpdateBindingsInstanceStructs();
 	UE_API void CallPostLoadOnNodes();
+	UE_API void OnNodeAdded(FStateTreeEditorNode& EditorNode);
 
 #if WITH_EDITORONLY_DATA
 	FDelegateHandle OnParametersChangedHandle;
@@ -397,10 +416,10 @@ private:
 	FInstancedPropertyBag RootParameterPropertyBag;
 
 public:
-	UPROPERTY(EditDefaultsOnly, Category = "Evaluators", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeEvaluatorBase", BaseClass = "/Script/StateTreeModule.StateTreeEvaluatorBlueprintBase"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Evaluators", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeEvaluatorBase", BaseClass = "/Script/StateTreeModule.StateTreeEvaluatorBlueprintBase"))
 	TArray<FStateTreeEditorNode> Evaluators;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Global Tasks", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTaskBase", BaseClass = "/Script/StateTreeModule.StateTreeTaskBlueprintBase"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Global Tasks", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTaskBase", BaseClass = "/Script/StateTreeModule.StateTreeTaskBlueprintBase"))
 	TArray<FStateTreeEditorNode> GlobalTasks;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Global Tasks")
@@ -414,7 +433,7 @@ public:
 	TSet<FStateTreeEditorColor> Colors;
 
 	/** Top level States. */
-	UPROPERTY(Instanced)
+	UPROPERTY(Instanced, BlueprintReadOnly, Category = "StateTree")
 	TArray<TObjectPtr<UStateTreeState>> SubTrees;
 
 	/**

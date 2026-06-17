@@ -55,6 +55,7 @@ public class Voice : ModuleRules
 		}
 		else if(Target.Platform == UnrealTargetPlatform.Mac)
 		{
+			bRequiresPlatformSDK = true;
 			PublicFrameworks.AddRange(new string[] { "CoreAudio", "AudioUnit", "AudioToolbox" });
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux) && !bDontNeedCapture)

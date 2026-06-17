@@ -33,8 +33,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_LayerName : 1;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_LayerWarmUpFrames : 1;
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (EditCondition = "bOverride_LayerName"))
 	FString LayerName;
+
+	/**
+	 * If overridden, the number of warm-up frames to use for this render layer instead of the global value from the Warm Up Settings node.
+	 * 
+	 * Generally this value should remain untouched unless this layer has specific needs that differ from the other layers. For
+	 * example, if Lumen needs extra time to converge on this particular layer, then increase the value here.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bOverride_LayerWarmUpFrames", UIMin=0, ClampMin=0))
+	int32 LayerWarmUpFrames;
 };
 
 #undef UE_API

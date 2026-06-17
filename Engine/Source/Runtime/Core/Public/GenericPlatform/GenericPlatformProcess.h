@@ -202,6 +202,7 @@ namespace UE::HAL
 		bool bDetached = false;
 		bool bHidden = false;
 		bool bInheritHandles = false;
+		bool bBreakawayFromJob = false;
 		FReadHandle StdIn;
 		FWriteHandle StdOut;
 		FWriteHandle StdErr = StdOut;
@@ -287,7 +288,7 @@ struct FGenericPlatformProcess
 		FSemaphore(const TCHAR* InName);
 
 		/** Virtual destructor. */
-		virtual ~FSemaphore() { };
+		virtual ~FSemaphore() = default;
 
 	protected:
 
@@ -376,6 +377,18 @@ struct FGenericPlatformProcess
 
 	/** Get the active stack size for the currently running thread **/
 	static CORE_API uint32 GetStackSize();
+
+	/** Get Default Thread Stack Size in bytes, 0 means to use the platform OS default size **/
+	static uint32 GetDefaultThreadStackSize()
+	{
+		return 0;
+	}
+
+	/** Get Default Pool Thread Stack Size in bytes **/
+	static uint32 GetDefaultPoolThreadStackSize()
+	{
+		return 128 * 1024;
+	}
 
 	/** Output information about the currently active thread **/
 	static void DumpThreadInfo( const TCHAR* MarkerName ) { }
@@ -758,7 +771,8 @@ struct FGenericPlatformProcess
 	 * @return A new event, or nullptr none could be created.
 	 * @see GetSynchEventFromPool, ReturnSynchEventToPool
 	 */
-	// Message to others in the future, don't try to delete this function as it isn't exactly deprecated, but it should only ever be called from TEventPool::GetEventFromPool()
+	// Message to others in the future, don't try to delete this function as it isn't exactly deprecated,
+	// but it should only ever be called from TEventPool::GetEventFromPool()/FSafeRecyclableEvent::GetRawEvent()
 	UE_DEPRECATED(5.0, "Please use GetSynchEventFromPool to create a new event, and ReturnSynchEventToPool to release the event.")
 	static CORE_API class FEvent* CreateSynchEvent(bool bIsManualReset = false);
 

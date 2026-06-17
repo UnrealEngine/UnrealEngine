@@ -4,10 +4,12 @@
 
 #include "CoreTypes.h"
 #include "ConvexVolume.h"
+#include "LightSceneInfo.h"
 #include "RendererInterface.h"
 #include "ShaderParameterMacros.h"
 #include "SceneTexturesConfig.h"
 #include "HeterogeneousVolumeInterface.h"
+#include "ScenePrivateBase.h"
 
 class FLightSceneInfo;
 class FPrimitiveSceneProxy;
@@ -157,6 +159,10 @@ namespace HeterogeneousVolumes
 	bool SupportsLightType(uint32 LightType);
 	bool SupportsShadowForLightType(uint32 LightType);
 	bool SupportsCascadeShadowsForDirectionalLight();
+
+	// Helper functions to cull lights, used internally
+	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> GatherLights(const FScene* Scene, const FViewInfo& View, const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface);
+	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> GatherShadowLights(const FScene* Scene, uint32 ViewLightingChannelMask);
 	
 	enum class ECascadeShadowMode
 	{
@@ -267,11 +273,67 @@ BEGIN_UNIFORM_BUFFER_STRUCT(FSparseVoxelUniformBufferParameters, )
 	SHADER_PARAMETER(int, bApplyVolumetricFog)
 END_UNIFORM_BUFFER_STRUCT()
 
+BEGIN_UNIFORM_BUFFER_STRUCT(FPreshadingUniformBufferParameters, )
+	// Object data
+	SHADER_PARAMETER(FMatrix44f, LocalToWorld)
+	SHADER_PARAMETER(FMatrix44f, WorldToLocal)
+	SHADER_PARAMETER(FVector3f, LocalBoundsOrigin)
+	SHADER_PARAMETER(FVector3f, LocalBoundsExtent)
+
+	// Volume data
+	SHADER_PARAMETER(FIntVector, VolumeResolution)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, ExtinctionTexture)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, EmissionTexture)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, AlbedoTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler)
+
+	SHADER_PARAMETER(FIntVector, MajorantResolution)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, MajorantTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, PointTextureSampler)
+END_UNIFORM_BUFFER_STRUCT()
+
 BEGIN_SHADER_PARAMETER_STRUCT(FLightingCacheParameters, )
 	SHADER_PARAMETER(FIntVector, LightingCacheResolution)
 	SHADER_PARAMETER(float, LightingCacheVoxelBias)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, LightingCacheTexture)
 END_SHADER_PARAMETER_STRUCT()
+
+// Path tracing structures
+
+struct FHeterogeneousVolumesPrimitiveInstanceKey
+{
+	uint32 PersistentPrimitiveIndex;
+	uint32 InstanceIndex;
+
+	friend FORCEINLINE bool operator == (
+		const FHeterogeneousVolumesPrimitiveInstanceKey& A,
+		const FHeterogeneousVolumesPrimitiveInstanceKey& B
+	)
+	{
+		return A.PersistentPrimitiveIndex == B.PersistentPrimitiveIndex && A.InstanceIndex == B.InstanceIndex;
+	}
+
+	friend FORCEINLINE uint32 GetTypeHash(const FHeterogeneousVolumesPrimitiveInstanceKey& Key)
+	{
+		return HashCombine(GetTypeHash(Key.PersistentPrimitiveIndex), GetTypeHash(Key.InstanceIndex));
+	}
+};
+
+struct FPathTracingHeterogeneousVolumesCallableInfo
+{
+	// Preshading data
+	TRefCountPtr<IPooledRenderTarget> MajorantRT;
+	TRefCountPtr<IPooledRenderTarget> ExtinctionRT;
+	TRefCountPtr<IPooledRenderTarget> EmissionRT;
+	TRefCountPtr<IPooledRenderTarget> AlbedoRT;
+
+	// Callable interface
+	int32 IntersectShaderId;
+	int32 GetDensityBoundsShaderId;
+	int32 GetDensityShaderId;
+	int32 SampleDistanceShaderId;
+	int32 GetTransmittanceShaderId;
+};
 
 // Adaptive Voxel Grid structures
 
@@ -373,7 +435,7 @@ void BuildOrthoVoxelGrid(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
 	/*const*/ TArray<FViewInfo>& Views,
-	const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVoxelGridBuildOptions& BuildOptions,
 	TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters>& OrthoVoxelGridUniformBuffer
 );
@@ -384,6 +446,40 @@ void BuildFrustumVoxelGrid(
 	const FViewInfo& View,
 	const FVoxelGridBuildOptions& BuildOptions,
 	TRDGUniformBufferRef<FFrustumVoxelGridUniformBufferParameters>& FrustumVoxelGridUniformBuffer
+);
+
+void CollectRenderableHeterogeneousVolumes(
+	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
+	const FViewInfo& View,
+	TArray<const IHeterogeneousVolumeInterface*>& HeterogeneousVolumeInterfaces,
+	TArray<const FMaterialRenderProxy*>& MaterialRenderProxies
+);
+
+void BuildPreshadingGrid(
+	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
+	const FViewInfo& View,
+	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
+	const FMaterialRenderProxy* MaterialRenderProxy,
+	TRefCountPtr<IPooledRenderTarget>& PersistentMajorantRT,
+	TRDGUniformBufferRef<FPreshadingUniformBufferParameters>& PreshadingUniformBuffer
+);
+
+void BuildPreshadingGrid(
+	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
+	const FViewInfo& View,
+	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
+	const FMaterialRenderProxy* MaterialRenderProxy,
+	TRefCountPtr<IPooledRenderTarget>& PersistentMajorantRT,
+	FPathTracingHeterogeneousVolumesCallableInfo& CallableInfo,
+	FPreshadingUniformBufferParameters& PreshadingUniformBufferParameters
+);
+
+void BuildEmptyPreshadingUniformBuffer(
+	FRDGBuilder& GraphBuilder,
+	TRDGUniformBufferRef<FPreshadingUniformBufferParameters>& PreshadingUniformBuffer
 );
 
 struct FAdaptiveFrustumGridParameterCache
@@ -623,7 +719,7 @@ void RenderWithLiveShading(
 	const FScene* Scene,
 	const FViewInfo& View, int32 ViewIndex,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
@@ -646,7 +742,7 @@ void RenderWithPreshading(
 	FScene* Scene,
 	FViewInfo& View, int32 ViewIndex,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
@@ -678,7 +774,7 @@ void RenderAdaptiveVolumetricShadowMapWithVoxelGrid(
 	FScene* Scene,
 	FViewInfo& View,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Volume data
 	const TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters>& OrthoGridUniformBuffer,
@@ -692,7 +788,7 @@ void RenderAdaptiveVolumetricShadowMapWithLiveShading(
 	FScene* Scene,
 	FViewInfo& View,
 	// Light data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos
+	const FVisibleLightInfoArray& VisibleLightInfos
 );
 
 bool ShouldRenderVolumetricShadowMaskForLight(
@@ -856,7 +952,7 @@ void RenderSingleScatteringWithVoxelGrid(
 	FScene* Scene,
 	FViewInfo& View,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Volume data
 	const TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters>& OrthoGridUniformBuffer,
@@ -876,12 +972,40 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 	const FMaterialRenderProxy* MaterialRenderProxy,
 	const FPersistentPrimitiveIndex &PersistentPrimitiveIndex,
 	const FBoxSphereBounds LocalBoxSphereBounds,
+	// Sample data
+	bool bJitter,
+	bool bLooseBounds,
+	bool bEvaluateAlbedo,
+	bool bEvaluateEmission,
 	// Volume data
 	FIntVector VolumeResolution,
 	// Output
-	FRDGTextureRef& HeterogeneousVolumeExtinctionTexture,
-	FRDGTextureRef& HeterogeneousVolumeEmissionTexture,
-	FRDGTextureRef& HeterogeneousVolumeAlbedoTexture
+	FRDGTextureRef HeterogeneousVolumeExtinctionTexture,
+	FRDGTextureRef HeterogeneousVolumeEmissionTexture,
+	FRDGTextureRef HeterogeneousVolumeAlbedoTexture
+);
+
+void ComputeHeterogeneousVolumeBakeMaterial(
+	FRDGBuilder& GraphBuilder,
+	// Scene data
+	const FScene* Scene,
+	const FViewInfo& View,
+	// Object data
+	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
+	const FMaterialRenderProxy* MaterialRenderProxy,
+	const FPersistentPrimitiveIndex& PersistentPrimitiveIndex,
+	const FBoxSphereBounds LocalBoxSphereBounds,
+	// Sample data
+	bool bJitter,
+	bool bLooseBounds,
+	bool bEvaluateAlbedo,
+	bool bEvaluateEmission,
+	// Volume data
+	FIntVector VolumeResolution,
+	// Output
+	TRefCountPtr<IPooledRenderTarget>& HeterogeneousVolumeExtinctionTexture,
+	TRefCountPtr<IPooledRenderTarget>& HeterogeneousVolumeEmissionTexture,
+	TRefCountPtr<IPooledRenderTarget>& HeterogeneousVolumeAlbedoTexture
 );
 
 // Sparse Voxel Pipeline

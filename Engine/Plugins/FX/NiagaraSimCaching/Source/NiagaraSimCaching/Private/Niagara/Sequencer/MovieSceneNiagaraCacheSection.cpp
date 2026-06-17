@@ -26,9 +26,13 @@ UMovieSceneNiagaraCacheSection::UMovieSceneNiagaraCacheSection()
 #if WITH_EDITOR
 void UMovieSceneNiagaraCacheSection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if (PropertyChangedEvent.Property &&
-		PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMovieSceneNiagaraCacheSection, Params) &&
-		PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FMovieSceneNiagaraCacheParams, SimCache))
+	// When invoked without a specific changed property (e.g. Python set_editor_properties),
+	// we don't know which member of Params was touched, so conservatively fire both branches.
+	const bool bMatchesParamsMember = !PropertyChangedEvent.MemberProperty
+		|| PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMovieSceneNiagaraCacheSection, Params);
+
+	if (bMatchesParamsMember &&
+		(!PropertyChangedEvent.Property || PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FMovieSceneNiagaraCacheParams, SimCache)))
 	{
 		if (TOptional<TRange<FFrameNumber>> AutoSizeRange = GetAutoSizeRange(); AutoSizeRange.IsSet())
 		{
@@ -37,9 +41,8 @@ void UMovieSceneNiagaraCacheSection::PostEditChangeProperty(FPropertyChangedEven
 		bCacheOutOfDate = false;
 	}
 
-	if (PropertyChangedEvent.Property &&
-		PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMovieSceneNiagaraCacheSection, Params) &&
-		PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FMovieSceneNiagaraCacheParams, CacheParameters))
+	if (bMatchesParamsMember &&
+		(!PropertyChangedEvent.Property || PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FMovieSceneNiagaraCacheParams, CacheParameters)))
 	{
 		bCacheOutOfDate = true;
 	}

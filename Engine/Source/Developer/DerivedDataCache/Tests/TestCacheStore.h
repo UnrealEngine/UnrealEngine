@@ -46,7 +46,7 @@ enum class ETestCacheStoreFlags : uint32
 
 ENUM_CLASS_FLAGS(ETestCacheStoreFlags);
 
-ITestCacheStore* CreateTestCacheStore(ECacheStoreFlags Flags, ETestCacheStoreFlags TestFlags);
+ITestCacheStore* CreateTestCacheStore(const TCHAR* Name, ICacheStoreOwner& Owner, ECacheStoreFlags Flags, ETestCacheStoreFlags TestFlags);
 
 } // UE::DerivedData
 

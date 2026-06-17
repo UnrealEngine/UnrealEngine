@@ -4,7 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "MuR/Operations.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
 #include "MuT/AST.h"
 
@@ -27,7 +27,7 @@ struct FProgram;
 	public:
 
 		EOpType GetOpType() const override { return EOpType::PR_CONSTANT; }
-		uint64 Hash() const override;
+		uint32 Hash() const override;
 		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

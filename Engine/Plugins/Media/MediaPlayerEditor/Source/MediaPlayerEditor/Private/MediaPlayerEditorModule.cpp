@@ -19,6 +19,7 @@
 
 #include "BaseMediaSource.h"
 #include "FileMediaSource.h"
+#include "StreamMediaSource.h"
 #include "IMediaAssetsModule.h"
 #include "MediaPlayer.h"
 #include "MediaSoundComponent.h"
@@ -26,16 +27,11 @@
 #include "MediaTexture.h"
 #include "PlatformMediaSource.h"
 
-#include "AssetTools/FileMediaSourceActions.h"
-#include "AssetTools/MediaPlayerActions.h"
-#include "AssetTools/MediaPlaylistActions.h"
 #include "AssetTools/MediaSourceActions.h"
-#include "AssetTools/MediaTextureActions.h"
-#include "AssetTools/PlatformMediaSourceActions.h"
-#include "AssetTools/StreamMediaSourceActions.h"
 
 #include "Customizations/BaseMediaSourceCustomization.h"
 #include "Customizations/FileMediaSourceCustomization.h"
+#include "Customizations/StreamMediaSourceCustomization.h"
 #include "Customizations/MediaTextureCustomization.h"
 #include "Customizations/PlatformMediaSourceCustomization.h"
 
@@ -106,6 +102,7 @@ public:
 	{
 		BaseMediaSourceName = UBaseMediaSource::StaticClass()->GetFName();
 		FileMediaSourceName = UFileMediaSource::StaticClass()->GetFName();
+		StreamMediaSourceName = UStreamMediaSource::StaticClass()->GetFName();
 		MediaSoundComponentName = UMediaSoundComponent::StaticClass()->GetFName();
 		MediaTextureName = UMediaTexture::StaticClass()->GetFName();
 		PlatformMediaSourceName = UPlatformMediaSource::StaticClass()->GetFName();
@@ -142,13 +139,9 @@ protected:
 	{
 		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 
-		RegisterAssetTypeAction(AssetTools, MakeShareable(new FFileMediaSourceActions()));
-		RegisterAssetTypeAction(AssetTools, MakeShareable(new FMediaPlayerActions(Style.ToSharedRef())));
-		RegisterAssetTypeAction(AssetTools, MakeShareable(new FMediaPlaylistActions(Style.ToSharedRef())));
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		RegisterAssetTypeAction(AssetTools, MakeShareable(new FMediaSourceActions()));
-		RegisterAssetTypeAction(AssetTools, MakeShareable(new FMediaTextureActions));
-		RegisterAssetTypeAction(AssetTools, MakeShareable(new FPlatformMediaSourceActions()));
-		RegisterAssetTypeAction(AssetTools, MakeShareable(new FStreamMediaSourceActions()));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
@@ -187,6 +180,7 @@ protected:
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		{
 			PropertyModule.RegisterCustomClassLayout(FileMediaSourceName, FOnGetDetailCustomizationInstance::CreateStatic(&FFileMediaSourceCustomization::MakeInstance));
+			PropertyModule.RegisterCustomClassLayout(StreamMediaSourceName, FOnGetDetailCustomizationInstance::CreateStatic(&FStreamMediaSourceCustomization::MakeInstance));
 			PropertyModule.RegisterCustomClassLayout(MediaTextureName, FOnGetDetailCustomizationInstance::CreateStatic(&FMediaTextureCustomization::MakeInstance));
 			PropertyModule.RegisterCustomClassLayout(PlatformMediaSourceName, FOnGetDetailCustomizationInstance::CreateStatic(&FPlatformMediaSourceCustomization::MakeInstance));
 			PropertyModule.RegisterCustomClassLayout(BaseMediaSourceName, FOnGetDetailCustomizationInstance::CreateStatic(&FBaseMediaSourceCustomization::MakeInstance));
@@ -200,6 +194,7 @@ protected:
 		{
 			PropertyModule.UnregisterCustomClassLayout(BaseMediaSourceName);
 			PropertyModule.UnregisterCustomClassLayout(FileMediaSourceName);
+			PropertyModule.UnregisterCustomClassLayout(StreamMediaSourceName);
 			PropertyModule.UnregisterCustomClassLayout(MediaTextureName);
 			PropertyModule.UnregisterCustomClassLayout(PlatformMediaSourceName);
 		}
@@ -408,6 +403,7 @@ private:
 	/** Class names. */
 	FName BaseMediaSourceName;
 	FName FileMediaSourceName;
+	FName StreamMediaSourceName;
 	FName MediaSoundComponentName;
 	FName MediaTextureName;
 	FName PlatformMediaSourceName;

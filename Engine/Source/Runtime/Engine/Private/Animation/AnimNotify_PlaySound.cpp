@@ -26,25 +26,19 @@ UAnimNotify_PlaySound::UAnimNotify_PlaySound()
 
 #if WITH_EDITORONLY_DATA
 	NotifyColor = FColor(196, 142, 255, 255);
+	bFollowEditable = true;
 	bPreviewIgnoreAttenuation = false;
 #endif // WITH_EDITORONLY_DATA
 }
 
-void UAnimNotify_PlaySound::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation)
-{
-}
-
 void UAnimNotify_PlaySound::Notify(class USkeletalMeshComponent* MeshComp, class UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-    Notify(MeshComp, Animation);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Don't call super to avoid call back in to blueprints
 	if (Sound && MeshComp)
 	{
 		if (!Sound->IsOneShot())
 		{
-			UE_LOG(LogAudio, Warning, TEXT("PlaySound notify: Anim %s tried to play a sound asset which is not a one-shot: '%s'. Spawning suppressed."), *GetNameSafe(Animation), *GetNameSafe(Sound));
+			UE_LOGF(LogAudio, Warning, "PlaySound notify: Anim %ls tried to play a sound asset which is not a one-shot: '%ls'. Spawning suppressed.", *GetNameSafe(Animation), *GetNameSafe(Sound));
 			return;
 		}
 
@@ -109,5 +103,41 @@ void UAnimNotify_PlaySound::ValidateAssociatedAssets()
 		}
 	}
 }
-#endif
 
+void UAnimNotify_PlaySound::PostLoad()
+{
+	Super::PostLoad();
+	
+	if (!AttachName.IsNone())
+	{
+		// Sound MUST follow its owner if it follows one of its bones (edit condition prevents bFollow to become false in this case).
+		bFollowEditable = false;
+		bFollow = true;
+	}
+	else
+	{
+		// If no bone name is given, the user can choose whether it follows the root bone or not by setting bFollow themselves.
+		bFollowEditable = true;
+	}
+}
+
+void UAnimNotify_PlaySound::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, AttachName))
+	{
+		if (!AttachName.IsNone())
+		{
+			// Sound MUST follow its owner if it follows one of its bones (edit condition prevents bFollow to become false in this case).
+			bFollowEditable = false;
+			bFollow = true;
+		}
+		else
+		{
+			// If no bone name is given, the user can choose whether it follows the root bone or not by setting bFollow themselves.
+			bFollowEditable = true;
+		}
+	}
+}
+#endif

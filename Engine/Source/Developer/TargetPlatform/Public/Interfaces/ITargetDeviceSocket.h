@@ -56,7 +56,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ITargetDeviceSocket() { }
+	virtual ~ITargetDeviceSocket() = default;
 
 };
 

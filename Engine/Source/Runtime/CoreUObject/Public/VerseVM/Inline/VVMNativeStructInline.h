@@ -3,6 +3,8 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM.h"
+#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMNativeStruct.h"
@@ -54,14 +56,21 @@ template <class CppStructType>
 inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct)
 	: VObject(Context, InEmergentType)
 {
+	SetIsStruct();
+
 	using StructType = typename TDecay<CppStructType>::Type;
 	checkSlow(sizeof(StructType) == GetUScriptStruct(InEmergentType)->GetStructureSize());
 
-	SetIsStruct();
 	void* Data = GetData(*InEmergentType.CppClassInfo);
 
-	// TODO: AutoRTFM::Close and propagate any errors.
-	new (Data) StructType(Forward<CppStructType>(InStruct));
+	// If the constructor below is rolled back, the struct must remain legible to the GC.
+	FMemory::Memzero(Data, sizeof(StructType));
+
+	bool const bConstructInClosed = AutoRTFM::IsTransactional() && !CVarUObjectLeniency.GetValueOnAnyThread();
+	FOpResult Result = Context.CloseIf(bConstructInClosed, [&] {
+		new (Data) StructType(Forward<CppStructType>(InStruct));
+	});
+	V_DIE_UNLESS(Result.IsReturn());
 }
 
 inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType)
@@ -70,9 +79,16 @@ inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& I
 	SetIsStruct();
 
 	UScriptStruct* ScriptStruct = GetUScriptStruct(InEmergentType);
+	void* Data = GetData(*InEmergentType.CppClassInfo);
 
-	// TODO: AutoRTFM::Close and propagate any errors.
-	ScriptStruct->InitializeStruct(GetData(*InEmergentType.CppClassInfo));
+	// If the constructor below is rolled back, the struct must remain legible to the GC.
+	FMemory::Memzero(Data, ScriptStruct->GetStructureSize());
+
+	bool const bInitializeInClosed = AutoRTFM::IsTransactional() && !CVarUObjectLeniency.GetValueOnAnyThread();
+	FOpResult Result = Context.CloseIf(bInitializeInClosed, [&] {
+		ScriptStruct->InitializeStruct(Data);
+	});
+	V_DIE_UNLESS(Result.IsReturn());
 }
 
 inline VNativeStruct::VNativeStruct(FAllocationContext Context)
@@ -86,8 +102,10 @@ inline VNativeStruct::~VNativeStruct()
 	VEmergentType* EmergentType = GetEmergentType();
 	UScriptStruct* ScriptStruct = GetUScriptStruct(*EmergentType);
 
-	// TODO: AutoRTFM::Close and propagate any errors.
-	ScriptStruct->DestroyStruct(VObject::GetData(*EmergentType->CppClassInfo));
+	AutoRTFM::ETransactionStatus Status = AutoRTFM::CloseIfTransactional([&] {
+		ScriptStruct->DestroyStruct(VObject::GetData(*EmergentType->CppClassInfo));
+	});
+	V_DIE_IF(Status != AutoRTFM::ETransactionStatus::Executing);
 }
 
 } // namespace Verse

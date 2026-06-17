@@ -9,6 +9,9 @@
 
 #define UE_API GAMEINPUTBASE_API
 
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+class FGameInputHapticEndpointFactory;
+#endif
 
 class FGameInputBaseModule : public IModuleInterface
 {
@@ -36,18 +39,28 @@ public:
 	TMulticastDelegate<void(IGameInput*)> OnGameInputCreation;
 #endif
 
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	/**
+	 * Returns the haptic endpoint factory, or null if haptic support is disabled.
+	 * Created during StartupModule so it is registered before the audio device initializes.
+	 */
+	FGameInputHapticEndpointFactory* GetHapticFactory() const { return HapticAudioFactory.Get(); }
+#endif
+
 protected:
 
 	UE_API void InitializeGameInputKeys();
 
 #if PLATFORM_WINDOWS && GAME_INPUT_SUPPORT
-	// Handle to the game input dll which is set on StartupModule.
-	// If we can't find the DLL then we will early exit and not attempt to initalize GameInput.
-	void* GameInputDLLHandle = nullptr;
-
 	static UE_API FCriticalSection GameInputCreationLock;
-	
 #endif // endif PLATFORM_WINDOWS && GAME_INPUT_SUPPORT
+
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	void InitializeHapticAudioFactory();
+	void ShutdownHapticAudioFactory();
+
+	TUniquePtr<FGameInputHapticEndpointFactory> HapticAudioFactory;
+#endif
 };
 
 #undef UE_API

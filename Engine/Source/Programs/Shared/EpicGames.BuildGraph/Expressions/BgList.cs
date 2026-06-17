@@ -135,7 +135,7 @@ namespace EpicGames.BuildGraph.Expressions
 		/// <returns></returns>
 		public static BgList<T> Concat(params BgList<T>[] others)
 		{
-			BgList<T> result = BgList<T>.Empty;
+			BgList<T> result = Empty;
 			for (int idx = 0; idx < others.Length; idx++)
 			{
 				result = Concat(result, others[idx]);
@@ -235,7 +235,7 @@ namespace EpicGames.BuildGraph.Expressions
 		{
 			IEnumerable<object> elements = (IEnumerable<object>)value;
 
-			List<T> items = new List<T>();
+			List<T> items = [];
 			foreach (object element in elements)
 			{
 				items.Add(BgType.Constant<T>(element));
@@ -271,7 +271,7 @@ namespace EpicGames.BuildGraph.Expressions
 		public BgListConstantExpr(IEnumerable<T> value)
 			: base(BgExprFlags.NotInterned)
 		{
-			Value = value.ToArray();
+			Value = [.. value];
 		}
 
 		public override void Write(BgBytecodeWriter writer)

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Text.Json;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -26,7 +27,7 @@ namespace UnrealBuildTool
 	record WriteMetadataTargetInfo(FileReference? ProjectFile, FileReference? VersionFile, BuildVersion? Version, FileReference? ReceiptFile, TargetReceipt? Receipt, Dictionary<FileReference, ModuleManifest> FileToManifest, Dictionary<FileReference, LoadOrderManifest>? FileToLoadOrderManifest, bool MergeModules)
 	{
 		/// <summary>
-		/// Map of load order manifest filenames to their locations on disk (generally, at most one load oder manifest is expected).
+		/// Map of load order manifest filenames to their locations on disk (generally, at most one load order manifest is expected).
 		/// </summary>
 		public Dictionary<FileReference, LoadOrderManifest> FileToLoadOrderManifest { get; init; } = FileToLoadOrderManifest ?? [];
 	}
@@ -34,9 +35,11 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Writes all metadata files at the end of a build (receipts, version files, etc...). This is implemented as a separate mode to allow it to be done as part of the action graph.
 	/// </summary>
-	[ToolMode("WriteMetadata", ToolModeOptions.None)]
-	class WriteMetadataMode : ToolMode
+	internal sealed class WriteMetadataMode : IToolMode<WriteMetadataMode>
 	{
+		public static string Name => "WriteMetadata";
+		public static ToolModeOptions Options => ToolModeOptions.None;
+
 		/// <summary>
 		/// Version number for output files. This is not used directly, but can be appended to command-line invocations of the tool to ensure that actions to generate metadata are updated if the output format changes. 
 		/// The action graph is regenerated whenever UBT is rebuilt, so this should always match.
@@ -44,19 +47,27 @@ namespace UnrealBuildTool
 		public const int CurrentVersionNumber = 2;
 
 		/// <summary>
+		/// Serializer options for serializing <see cref="WriteMetadataTargetInfo"/> instances.
+		/// </summary>
+		internal static readonly JsonSerializerOptions SerializerOptions = new()
+		{
+			IncludeFields = true,
+		};
+
+		/// <summary>
 		/// Execute the command
 		/// </summary>
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			// Acquire a different mutex to the regular UBT instance, since this mode will be called as part of a build. We need the mutex to ensure that building two modular configurations 
 			// in parallel don't clash over writing shared *.modules files (eg. DebugGame and Development editors).
 			string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_WriteMetadata", Unreal.RootDirectory);
-			using (new GlobalSingleInstanceMutex(MutexName, true))
+			using (await SingleInstanceMutex.AcquireAsync(MutexName))
 			{
-				return ExecuteInternal(Arguments, Logger);
+				return await ExecuteInternal(Arguments, Logger);
 			}
 		}
 
@@ -66,10 +77,17 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <returns>Exit code</returns>
-		private Task<int> ExecuteInternal(CommandLineArguments Arguments, ILogger Logger)
+		private static async Task<int> ExecuteInternal(CommandLineArguments Arguments, ILogger Logger)
 		{
 			// Read the target info
-			WriteMetadataTargetInfo TargetInfo = BinaryFormatterUtils.Load<WriteMetadataTargetInfo>(Arguments.GetFileReference("-Input="));
+			FileReference FilePath = Arguments.GetFileReference("-Input=");
+			WriteMetadataTargetInfo TargetInfo;
+			using (FileStream FileStream = FileReference.Open(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+			{
+				WriteMetadataTargetInfo? MaybeTargetInfo = await JsonSerializer.DeserializeAsync<WriteMetadataTargetInfo>(FileStream, SerializerOptions);
+				TargetInfo = MaybeTargetInfo ?? throw new BuildLogEventException("Target info file '{FilePath}' was invalid", FilePath);
+			}
+
 			bool bNoManifestChanges = Arguments.HasOption("-NoManifestChanges");
 			int VersionNumber = Arguments.GetInteger("-Version=");
 			Arguments.CheckAllArgumentsUsed();
@@ -139,15 +157,19 @@ namespace UnrealBuildTool
 						// Check if the manifest has changed. Note that if a manifest is out of date, we should have generated a new build id causing the contents to differ.
 						if (bNoManifestChanges)
 						{
-							string CurrentText = FileReference.ReadAllText(ManifestFile);
+							string CurrentText = await FileReference.ReadAllTextAsync(ManifestFile);
 							if (CurrentText != OutputText)
 							{
-								Logger.LogError("Build modifies {File}. This is not permitted. Before:\n    {OldFile}\nAfter:\n    {NewFile}", ManifestFile, CurrentText.Replace("\n", "\n    "), OutputText.Replace("\n", "\n    "));
+								Logger.LogError(
+									"Build modifies {File}. This is not permitted. Before:\n    {OldFile}\nAfter:\n    {NewFile}",
+									ManifestFile,
+									CurrentText.Replace("\n", "\n    ", StringComparison.Ordinal),
+									OutputText.Replace("\n", "\n    ", StringComparison.Ordinal));
 							}
 						}
 
 						// Write it to disk
-						FileReference.WriteAllText(ManifestFile, OutputText);
+						await FileReference.WriteAllTextAsync(ManifestFile, OutputText);
 					}
 				}
 			}
@@ -179,15 +201,19 @@ namespace UnrealBuildTool
 						// Check if the manifest has changed. Note that if a manifest is out of date, we should have generated a new build id causing the contents to differ.
 						if (bNoManifestChanges)
 						{
-							string CurrentText = FileReference.ReadAllText(ManifestFile);
+							string CurrentText = await FileReference.ReadAllTextAsync(ManifestFile);
 							if (CurrentText != OutputText)
 							{
-								Logger.LogError("Build modifies {File}. This is not permitted. Before:\n    {OldFile}\nAfter:\n    {NewFile}", ManifestFile, CurrentText.Replace("\n", "\n    "), OutputText.Replace("\n", "\n    "));
+								Logger.LogError(
+									"Build modifies {File}. This is not permitted. Before:\n    {OldFile}\nAfter:\n    {NewFile}",
+									ManifestFile,
+									CurrentText.Replace("\n", "\n    ", StringComparison.Ordinal),
+									OutputText.Replace("\n", "\n    ", StringComparison.Ordinal));
 							}
 						}
 
 						// Write it to disk
-						FileReference.WriteAllText(ManifestFile, OutputText);
+						await FileReference.WriteAllTextAsync(ManifestFile, OutputText);
 					}
 				}
 			}
@@ -208,7 +234,7 @@ namespace UnrealBuildTool
 				TargetInfo.Receipt.Write(TargetInfo.ReceiptFile);
 			}
 
-			return Task.FromResult(0);
+			return 0;
 		}
 
 		/// <summary>
@@ -218,7 +244,7 @@ namespace UnrealBuildTool
 		/// <param name="FileToManifest"></param>
 		/// <param name="Logger"></param>
 		/// <returns></returns>
-		bool CanRecycleBuildId(string? BuildId, Dictionary<FileReference, ModuleManifest> FileToManifest, ILogger Logger)
+		private static bool CanRecycleBuildId(string? BuildId, Dictionary<FileReference, ModuleManifest> FileToManifest, ILogger Logger)
 		{
 			foreach (FileReference ManifestFileName in FileToManifest.Keys)
 			{

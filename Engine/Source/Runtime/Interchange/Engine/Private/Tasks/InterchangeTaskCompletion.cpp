@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "InterchangeAnalyticsHandlerBase.h"
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangeFactoryBase.h"
 #include "InterchangeManager.h"
@@ -19,7 +20,6 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-
 
 namespace UE::Interchange::Private::ObjectDeletionUtils
 {
@@ -84,7 +84,7 @@ void UE::Interchange::FTaskPreCompletion_GameThread::Execute()
 		//First iteration to call SetupObject_GameThread and pipeline ExecutePostFactoryPipeline
 		for (const FImportAsyncHelper::FImportedObjectInfo& ObjectInfo : ImportedObjects)
 		{
-			UObject* ImportedObject = ObjectInfo.ImportedObject.TryLoad();
+			UObject* ImportedObject = ObjectInfo.GetImportedObject();
 			//In case Some factory code cannot run outside of the main thread we offer this callback to finish the work before calling post edit change (building the asset)
 			if (bCallPostImportGameThreadCallback && ObjectInfo.Factory)
 			{
@@ -110,8 +110,7 @@ void UE::Interchange::FTaskPreCompletion_GameThread::Execute()
 			ImportedObject->ClearInternalFlags(AsyncFlags);
 
 			TArray<UObject*> ImportedSubobjects;
-			const bool bIncludeNestedObjects = true;
-			GetObjectsWithOuter(ImportedObject, ImportedSubobjects, bIncludeNestedObjects);
+			GetObjectsWithOuter(ImportedObject, ImportedSubobjects, EGetObjectsFlags::IncludeNestedObjects);
 			for (UObject* ImportedSubobject : ImportedSubobjects)
 			{
 				ImportedSubobject->ClearInternalFlags(AsyncFlags);
@@ -148,7 +147,7 @@ void UE::Interchange::FTaskPreCompletion_GameThread::Execute()
 		//Second iteration to call BuildObject
 		for (const FImportAsyncHelper::FImportedObjectInfo& ObjectInfo : ImportedObjects)
 		{
-			UObject* ImportedObject = ObjectInfo.ImportedObject.TryLoad();
+			UObject* ImportedObject = ObjectInfo.GetImportedObject();
 			if (ImportedObject == nullptr || !IsValid(ImportedObject))
 			{
 				continue;
@@ -166,7 +165,7 @@ void UE::Interchange::FTaskPreCompletion_GameThread::Execute()
 		//Third iteration to register the assets
 		for (const FImportAsyncHelper::FImportedObjectInfo& ObjectInfo : ImportedObjects)
 		{
-			UObject* ImportedObject = ObjectInfo.ImportedObject.TryLoad();
+			UObject* ImportedObject = ObjectInfo.GetImportedObject();
 			if (ImportedObject == nullptr || !IsValid(ImportedObject))
 			{
 				continue;
@@ -206,18 +205,25 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 	TSharedPtr<FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper = WeakAsyncHelper.Pin();
 	check(AsyncHelper.IsValid());
 
-	AsyncHelper->SendAnalyticImportEndData();
+	if (AsyncHelper->AnalyticsHandler.IsValid())
+	{
+		FInterchangeImportResultAnalyticsInfo ImportResultAnalyticsInfo = FImportAsyncHelper::CreateImportResultAnalyticsInfo(*AsyncHelper.Get());
+		AsyncHelper->AnalyticsHandler->Send(ImportResultAnalyticsInfo);
+	}
+	
 	//No need anymore of the translators sources
 	AsyncHelper->ReleaseTranslatorsSource();
+
+	bool bImportedSomething = false;
 
 	if (!AsyncHelper->bCancel)
 	{
 		//Broadcast OnAssetPostImport/OnAssetPostReimport for each imported asset
-		AsyncHelper->IterateImportedAssetsPerSourceIndex([AsyncHelper](int32 SourceIndex, const TArray<FImportAsyncHelper::FImportedObjectInfo>& AssetInfos)
+		AsyncHelper->IterateImportedAssetsPerSourceIndex([AsyncHelper, &bImportedSomething](int32 SourceIndex, const TArray<FImportAsyncHelper::FImportedObjectInfo>& AssetInfos)
 			{
 				for (const FImportAsyncHelper::FImportedObjectInfo& AssetInfo : AssetInfos)
 				{
-					if (UObject* Asset = AssetInfo.ImportedObject.TryLoad())
+					if (UObject* Asset = AssetInfo.GetImportedObject())
 					{
 						if (Asset->HasAnyFlags(RF_MirroredGarbage))
 						{
@@ -229,10 +235,12 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 						{
 							//Notify the asset registry, only when we have created the asset
 							FAssetRegistryModule::AssetCreated(Asset);
+							bImportedSomething = true;
 						}
 						else if (AsyncHelper->TaskData.ReimportObject && AsyncHelper->TaskData.ReimportObject == Asset)
 						{
 							UInterchangeManager::GetInterchangeManager().OnAssetPostReimport.Broadcast(Asset);
+							bImportedSomething = true;
 						}
 						//We broadcast this event for both import and reimport.
 						UInterchangeManager::GetInterchangeManager().OnAssetPostImport.Broadcast(Asset);
@@ -242,7 +250,7 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 				//Do a second pass for the post broadcast pipeline call
 				for (const FImportAsyncHelper::FImportedObjectInfo& AssetInfo : AssetInfos)
 				{
-					if (UObject* Asset = AssetInfo.ImportedObject.TryLoad())
+					if (UObject* Asset = AssetInfo.GetImportedObject())
 					{
 						for (UInterchangePipelineBase* PipelineBase : AsyncHelper->Pipelines)
 						{
@@ -254,16 +262,17 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 					}
 				}
 
-				UE_LOG(LogInterchangeEngine, Display, TEXT("Interchange import completed [%s]"), *AsyncHelper->SourceDatas[SourceIndex]->ToDisplayString());
+				UE_LOGF(LogInterchangeEngine, Display, "Interchange import completed [%ls]", *AsyncHelper->SourceDatas[SourceIndex]->ToDisplayString());
 			});
 
 		//Iterate the Scene Actors
-		AsyncHelper->IterateImportedSceneObjectsPerSourceIndex([AsyncHelper](int32 SourceIndex, const TArray<FImportAsyncHelper::FImportedObjectInfo>& AssetInfos)
+		AsyncHelper->IterateImportedSceneObjectsPerSourceIndex([AsyncHelper, &bImportedSomething](int32 SourceIndex, const TArray<FImportAsyncHelper::FImportedObjectInfo>& AssetInfos)
 			{
 				for (const FImportAsyncHelper::FImportedObjectInfo& SceneObjectInfo : AssetInfos)
 				{
-					if (AActor* Actor = Cast<AActor>(SceneObjectInfo.ImportedObject.TryLoad()))
+					if (AActor* Actor = Cast<AActor>(SceneObjectInfo.GetImportedObject()))
 					{
+						bImportedSomething = true;
 						for (UInterchangePipelineBase* PipelineBase : AsyncHelper->Pipelines)
 						{
 							PipelineBase->ScriptedExecutePostBroadcastPipeline(AsyncHelper->BaseNodeContainers[SourceIndex].Get()
@@ -274,7 +283,7 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 					}
 				}
 
-				UE_LOG(LogInterchangeEngine, Display, TEXT("Interchange import completed [%s]"), *AsyncHelper->SourceDatas[SourceIndex]->ToDisplayString());
+				UE_LOGF(LogInterchangeEngine, Display, "Interchange import completed [%ls]", *AsyncHelper->SourceDatas[SourceIndex]->ToDisplayString());
 			});
 	}
 	else
@@ -282,13 +291,13 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 		//If task is canceled, delete all created assets by this task
 		AsyncHelper->IterateImportedAssetsPerSourceIndex([AsyncHelper](int32 SourceIndex, const TArray<FImportAsyncHelper::FImportedObjectInfo>& AssetInfos)
 			{
-				UE_LOG(LogInterchangeEngine, Display, TEXT("Interchange import cancelled [%s]"), *AsyncHelper->SourceDatas[SourceIndex]->ToDisplayString());
+				UE_LOGF(LogInterchangeEngine, Display, "Interchange import cancelled [%ls]", *AsyncHelper->SourceDatas[SourceIndex]->ToDisplayString());
 				for (const FImportAsyncHelper::FImportedObjectInfo& AssetInfo : AssetInfos)
 				{
 					using namespace UE::Interchange::Private::ObjectDeletionUtils;
 
 					//Make any created asset go away
-					UObject* ObjectToPurge = AssetInfo.ImportedObject.TryLoad();
+					UObject* ObjectToPurge = AssetInfo.GetImportedObject();
 					PurgeObject(ObjectToPurge);
 				}
 			});
@@ -298,7 +307,7 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 			{
 				for (const FImportAsyncHelper::FImportedObjectInfo& SceneObjectInfo : AssetInfos)
 				{
-					if (AActor* Actor = Cast<AActor>(SceneObjectInfo.ImportedObject.TryLoad()))
+					if (AActor* Actor = Cast<AActor>(SceneObjectInfo.GetImportedObject()))
 					{
 						if (UWorld* ActorWorld = Actor->GetWorld())
 						{
@@ -308,8 +317,25 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 					}
 				}
 
-				UE_LOG(LogInterchangeEngine, Display, TEXT("Interchange import cancelled [%s]"), *AsyncHelper->SourceDatas[SourceIndex]->ToDisplayString());
+				UE_LOGF(LogInterchangeEngine, Display, "Interchange import cancelled [%ls]", *AsyncHelper->SourceDatas[SourceIndex]->ToDisplayString());
 			});
+	}
+
+	if (!bImportedSomething && !AsyncHelper->bCancel)
+	{
+		for (TObjectPtr<UInterchangeTranslatorBase> Translator : AsyncHelper->Translators)
+		{
+			// We need a valid translator to add a result message
+			if (!Translator)
+			{
+				continue;
+			}
+
+			UInterchangeResultError_Generic* ErrorResult = NewObject<UInterchangeResultError_Generic>(GetTransientPackage(), UInterchangeResultError_Generic::StaticClass());
+			ErrorResult->Text = NSLOCTEXT("InterchangeTaskCompletion", "NothingImported", "There was nothing to import from the provided source data using the chosen pipeline options.");
+			ErrorResult->SourceAssetName = Translator->GetSourceData()->GetFilename();
+			Translator->AddMessage(ErrorResult);
+		}
 	}
 
 	AsyncHelper->AssetImportResult->SetDone();

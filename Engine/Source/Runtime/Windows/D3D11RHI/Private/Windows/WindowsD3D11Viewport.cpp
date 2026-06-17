@@ -8,6 +8,8 @@
 #include "Misc/CommandLine.h"
 #include "Windows/IDXGISwapchainProvider.h"
 #include "Features/IModularFeatures.h"
+#include "RenderingThread.h"
+#include "RHIUtilities.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <dwmapi.h>
@@ -30,33 +32,19 @@ static FAutoConsoleVariableRef CVarD3DUseAllowTearing(
 
 uint32 FD3D11Viewport::GSwapChainFlags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
 
-FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI,HWND InWindowHandle,uint32 InSizeX,uint32 InSizeY,bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat):
-	D3DRHI(InD3DRHI),
-	LastFlipTime(0),
-	LastFrameComplete(0),
-	LastCompleteTime(0),
-	SyncCounter(0),
-	bSyncedLastFrame(false),
-	WindowHandle(InWindowHandle),
-	MaximumFrameLatency(3),
-	SizeX(InSizeX),
-	SizeY(InSizeY),
-	PresentFailCount(0),
-	ValidState(0),
-	PixelFormat(InPreferredPixelFormat),
-	DisplayColorGamut(EDisplayColorGamut::sRGB_D65),
-	DisplayOutputFormat(EDisplayOutputFormat::SDR_sRGB),
-	bIsFullscreen(bInIsFullscreen),
-	bAllowTearing(false),
-	FrameSyncEvent(InD3DRHI)
+FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat)
+	: D3DRHI       (InD3DRHI)
+	, WindowHandle (InWindowHandle)
+	, PixelFormat  (InD3DRHI->GetDisplayFormat(InPreferredPixelFormat))
+	, SizeX        (InSizeX)
+	, SizeY        (InSizeY)
+	, bIsFullscreen(bInIsFullscreen)
 {
 	check(IsInGameThread());
 	D3DRHI->Viewports.Add(this);
 
 	// Ensure that the D3D device has been created.
 	D3DRHI->InitD3DDevice();
-
-	PixelFormat = InD3DRHI->GetDisplayFormat(InPreferredPixelFormat);
 
 	TArray<IDXGISwapchainProvider*> DXGISwapchainProviderModules = IModularFeatures::Get().GetModularFeatureImplementations<IDXGISwapchainProvider>(IDXGISwapchainProvider::GetModularFeatureName());
 	IDXGISwapchainProvider* DXGISwapchainProvider = nullptr;
@@ -74,7 +62,7 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI,HWND InWindowHandle,ui
 		static bool bCustomSwapchainLogged = false;
 		if (!bCustomSwapchainLogged)
 		{
-			UE_LOG(LogD3D11RHI, Log, TEXT("Found a custom swapchain provider: '%s'."), DXGISwapchainProvider->GetProviderName());
+			UE_LOGF(LogD3D11RHI, Log, "Found a custom swapchain provider: '%ls'.", DXGISwapchainProvider->GetProviderName());
 			bCustomSwapchainLogged = true;
 		}
 	}
@@ -118,7 +106,7 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI,HWND InWindowHandle,ui
 
 		if (S_OK != DXGIAdapter->EnumOutputs(DisplayIndex, ForcedFullscreenOutput.GetInitReference()))
 		{
-			UE_LOG(LogD3D11RHI, Log, TEXT("Failed to find requested output display (%i)."), DisplayIndex);
+			UE_LOGF(LogD3D11RHI, Log, "Failed to find requested output display (%i).", DisplayIndex);
 			ForcedFullscreenOutput = nullptr;
 			bForcedFullscreenDisplay = false;
 		}
@@ -160,17 +148,17 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI,HWND InWindowHandle,ui
 				SwapChainDesc1.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 				SwapChainDesc1.Flags = GSwapChainFlags;
 
-				IDXGISwapChain1* SwapChain1 = nullptr;
+				TRefCountPtr<IDXGISwapChain1> SwapChain1;
 				HRESULT CreateSwapChainForHwndResult = DXGISwapchainProvider ?
-					DXGISwapchainProvider->CreateSwapChainForHwnd(Factory2, D3DRHI->GetDevice(), WindowHandle, &SwapChainDesc1, nullptr, nullptr, &SwapChain1) :
-					Factory2->CreateSwapChainForHwnd(D3DRHI->GetDevice(), WindowHandle, &SwapChainDesc1, nullptr, nullptr, &SwapChain1);
+					DXGISwapchainProvider->CreateSwapChainForHwnd(Factory2, D3DRHI->GetDevice(), WindowHandle, &SwapChainDesc1, nullptr, nullptr, SwapChain1.GetInitReference()) :
+					Factory2->CreateSwapChainForHwnd(D3DRHI->GetDevice(), WindowHandle, &SwapChainDesc1, nullptr, nullptr, SwapChain1.GetInitReference());
 
 				VERIFYD3D11RESULT_EX(CreateSwapChainForHwndResult, D3DRHI->GetDevice());
 				SwapChain = SwapChain1;
 			}
 			else
 			{
-				UE_LOG(LogD3D11RHI, Log, TEXT("FD3D11Viewport::FD3D11Viewport was not able to create stereo SwapChain; Please enable stereo in driver settings."));
+				UE_LOGF(LogD3D11RHI, Log, "FD3D11Viewport::FD3D11Viewport was not able to create stereo SwapChain; Please enable stereo in driver settings.");
 				InD3DRHI->DisableQuadBufferStereo();
 			}
 		}
@@ -198,13 +186,17 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI,HWND InWindowHandle,ui
 			SwapChainDesc.Flags = GSwapChainFlags;
 			SwapChainDesc.Scaling = GSwapScaling;
 
-			IDXGISwapChain1* SwapChain1 = nullptr;
+			TRefCountPtr<IDXGISwapChain1> SwapChain1;
 			HRESULT CreateSwapChainForHwndResult = DXGISwapchainProvider ?
-				DXGISwapchainProvider->CreateSwapChainForHwnd(Factory2, D3DRHI->GetDevice(), WindowHandle, &SwapChainDesc, &FSSwapChainDesc, nullptr, &SwapChain1) :
-				Factory2->CreateSwapChainForHwnd(D3DRHI->GetDevice(), WindowHandle, &SwapChainDesc, &FSSwapChainDesc, nullptr, &SwapChain1);
+				DXGISwapchainProvider->CreateSwapChainForHwnd(Factory2, D3DRHI->GetDevice(), WindowHandle, &SwapChainDesc, &FSSwapChainDesc, nullptr, SwapChain1.GetInitReference()) :
+				Factory2->CreateSwapChainForHwnd(D3DRHI->GetDevice(), WindowHandle, &SwapChainDesc, &FSSwapChainDesc, nullptr, SwapChain1.GetInitReference());
 			if(SUCCEEDED(CreateSwapChainForHwndResult))
 			{
 				SwapChain1->QueryInterface(IID_PPV_ARGS(SwapChain.GetInitReference()));
+
+#if UE_INPUT_LATENCY_TRACKING
+				FRHIFrameFlipStatTrackingRunnable::Create(SwapChain1);
+#endif
 
 				RECT WindowRect = {};
 				GetWindowRect(WindowHandle, &WindowRect);
@@ -225,7 +217,7 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI,HWND InWindowHandle,ui
 			}
 			else
 			{
-				UE_LOG(LogD3D11RHI, Log, TEXT("CreateSwapChainForHwnd failed with result '%s' (0x%08X), falling back to legacy CreateSwapChain."),
+				UE_LOGF(LogD3D11RHI, Log, "CreateSwapChainForHwnd failed with result '%ls' (0x%08X), falling back to legacy CreateSwapChain.",
 					*GetD3D11ErrorString(CreateSwapChainForHwndResult, D3DRHI->GetDevice()),
 					CreateSwapChainForHwndResult);
 			}
@@ -259,10 +251,8 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI,HWND InWindowHandle,ui
 			{
 				const TCHAR* D3DFormatString = UE::DXGIUtilities::GetFormatString(SwapChainDesc.BufferDesc.Format);
 
-				UE_LOG(LogD3D11RHI, Error,
-					TEXT("CreateSwapChain failed with E_INVALIDARG: \n")
-					TEXT(" Size:%ix%i Format:%s(0x%08X) \n")
-					TEXT(" Windowed:%i SwapEffect:%i Flags: 0x%08X"),
+				UE_LOGF(LogD3D11RHI, Error,
+					"CreateSwapChain failed with E_INVALIDARG: \n" " Size:%ix%i Format:%ls(0x%08X) \n" " Windowed:%i SwapEffect:%i Flags: 0x%08X",
 					SwapChainDesc.BufferDesc.Width, SwapChainDesc.BufferDesc.Height, D3DFormatString, SwapChainDesc.BufferDesc.Format,
 					SwapChainDesc.Windowed, SwapChainDesc.SwapEffect, SwapChainDesc.Flags);
 
@@ -271,11 +261,11 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI,HWND InWindowHandle,ui
 					HRESULT FormatSupportResult = D3DRHI->GetDevice()->CheckFormatSupport(SwapChainDesc.BufferDesc.Format, &FormatSupport);
 					if (SUCCEEDED(FormatSupportResult))
 					{
-						UE_LOG(LogD3D11RHI, Error, TEXT("CheckFormatSupport(%s): 0x%08x"), D3DFormatString, FormatSupport);
+						UE_LOGF(LogD3D11RHI, Error, "CheckFormatSupport(%ls): 0x%08x", D3DFormatString, FormatSupport);
 					}
 					else
 					{
-						UE_LOG(LogD3D11RHI, Error, TEXT("CheckFormatSupport(%s) failed: 0x%08x"), D3DFormatString, FormatSupportResult);
+						UE_LOGF(LogD3D11RHI, Error, "CheckFormatSupport(%ls) failed: 0x%08x", D3DFormatString, FormatSupportResult);
 					}
 				}
 			}
@@ -291,13 +281,6 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI,HWND InWindowHandle,ui
 	// Tell the window to redraw when they can.
 	// @todo: For Slate viewports, it doesn't make sense to post WM_PAINT messages (we swallow those.)
 	::PostMessageW( WindowHandle, WM_PAINT, 0, 0 );
-
-	ENQUEUE_RENDER_COMMAND(FD3D11Viewport)(
-		[this](FRHICommandListImmediate& RHICmdList)
-	{
-		// Initialize the query by issuing an initial event.
-		FrameSyncEvent.IssueEvent();
-	});	
 }
 
 static const FString GetDXGIColorSpaceString(DXGI_COLOR_SPACE_TYPE ColorSpace)
@@ -319,7 +302,7 @@ static const FString GetDXGIColorSpaceString(DXGI_COLOR_SPACE_TYPE ColorSpace)
 	return FString::FromInt(ColorSpace);
 };
 
-inline void EnsureColorSpace(IDXGISwapChain* SwapChain, EDisplayColorGamut DisplayGamut, EDisplayOutputFormat OutputDevice, EPixelFormat PixelFormat)
+inline void EnsureColorSpace(IDXGISwapChain* SwapChain, DXGI_COLOR_SPACE_TYPE NewColorSpace)
 {
 	if (SwapChain == nullptr)
 	{
@@ -332,6 +315,24 @@ inline void EnsureColorSpace(IDXGISwapChain* SwapChain, EDisplayColorGamut Displ
 		return;
 	}
 
+	{
+		UINT ColorSpaceSupport = 0;
+		HRESULT hr = swapChain3->CheckColorSpaceSupport(NewColorSpace, &ColorSpaceSupport);
+		FString ColorSpaceName = GetDXGIColorSpaceString(NewColorSpace);
+		if (SUCCEEDED(hr) && (ColorSpaceSupport & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT))
+		{
+			swapChain3->SetColorSpace1(NewColorSpace);
+			UE_LOGF(LogD3D11RHI, Verbose, "Setting color space on swap chain: %ls", *ColorSpaceName);
+		}
+		else
+		{
+			UE_LOGF(LogD3D11RHI, Error, "Warning: unable to set color space %ls to the swapchain: verify EDisplayOutputFormat / swapchain format", *ColorSpaceName);
+		}
+	}
+}
+
+inline void EnsureColorSpace(IDXGISwapChain* SwapChain, EDisplayColorGamut DisplayGamut, EDisplayOutputFormat OutputDevice, EPixelFormat PixelFormat)
+{
 	DXGI_COLOR_SPACE_TYPE NewColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;	// sRGB;
 	const bool bPrimaries2020 = (DisplayGamut == EDisplayColorGamut::Rec2020_D65);
 
@@ -361,20 +362,7 @@ inline void EnsureColorSpace(IDXGISwapChain* SwapChain, EDisplayColorGamut Displ
 		break;
 	}
 
-	{
-		UINT ColorSpaceSupport = 0;
-		HRESULT hr = swapChain3->CheckColorSpaceSupport(NewColorSpace, &ColorSpaceSupport);
-		FString ColorSpaceName = GetDXGIColorSpaceString(NewColorSpace);
-		if (SUCCEEDED(hr) && (ColorSpaceSupport & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT))
-		{
-			swapChain3->SetColorSpace1(NewColorSpace);
-			UE_LOG(LogD3D11RHI, Verbose, TEXT("Setting color space on swap chain: %s"), *ColorSpaceName);
-		}
-		else
-		{
-			UE_LOG(LogD3D11RHI, Error, TEXT("Warning: unable to set color space %s to the swapchain: verify EDisplayOutputFormat / swapchain format"), *ColorSpaceName);
-		}
-	}
+	EnsureColorSpace(SwapChain, NewColorSpace);
 }
 
 // When a window has moved or resized we need to check whether it is on a HDR monitor or not. Set the correct color space of the monitor
@@ -395,6 +383,13 @@ void FD3D11Viewport::ShutdownHDR()
 {
 	// Make sure to set the appropriate color space even if GRHISupportsHDROutput is false because we 
 	// might have toggled HDR on and off in the windows settings
+	if (PixelFormat == PF_FloatRGBA)
+	{
+		// Per DXGI spec, float-valued swapchains must contain linear data.
+		// The swapchain color space must therefore be G10 instead of G22.
+		EnsureColorSpace(SwapChain, DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
+	}
+	else
 	{
 		// Ensure we have the correct color space set.
 		EnsureColorSpace(SwapChain, EDisplayColorGamut::sRGB_D65, EDisplayOutputFormat::SDR_sRGB, PixelFormat);
@@ -441,7 +436,7 @@ void FD3D11Viewport::ResetSwapChainInternal(bool bIgnoreFocus)
 			}
 			else if (Result != DXGI_ERROR_NOT_CURRENTLY_AVAILABLE && Result != DXGI_STATUS_MODE_CHANGE_IN_PROGRESS)
 			{
-				UE_LOG(LogD3D11RHI, Error, TEXT("IDXGISwapChain::SetFullscreenState returned %08x, unknown error status."), Result);
+				UE_LOGF(LogD3D11RHI, Error, "IDXGISwapChain::SetFullscreenState returned %08x, unknown error status.", Result);
 			}
 		}
 	}

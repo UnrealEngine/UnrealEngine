@@ -28,9 +28,16 @@
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "PlatformInfo.h"
+#include "Misc/ConfigCacheIni.h"
 
 
 #define LOCTEXT_NAMESPACE "SCustomLaunchProfilesPanel"
+
+namespace
+{
+	const TCHAR* WasEditorOpenKey = TEXT("WasEditorOpen");
+	bool bIsEditorOpen = false;
+}
 
 
 SCustomLaunchProfilesPanel::SCustomLaunchProfilesPanel()
@@ -110,15 +117,24 @@ void SCustomLaunchProfilesPanel::Construct(const FArguments& InArgs, const TShar
 	];
 
 	// hide profile editor by default
-	SetProfileEditorVisible(false);
+	bIsEditorOpen = GConfig->GetBoolOrDefault(Model->GetConfigSection(), WasEditorOpenKey, false, Model->GetConfigIni());
+	SetProfileEditorVisible(bIsEditorOpen);
 
 
 	Model->OnProfileSelected().AddSP(this, &SCustomLaunchProfilesPanel::OnProfileSelected);
 
-	// wait one tick then select the Basic Launch profile. this should give enough time for the host device proxy to be created
+	// wait one tick then select the last used profile or in case it's missing the Basic Launch Profile. this should give enough time for the host device proxy to be created
 	ExecuteOnGameThread(UE_SOURCE_LOCATION, [this]()
 	{
-		Model->SelectProfile(Model->GetBasicLaunchProfile());
+		ILauncherProfilePtr SelectedProfile = Model->GetSelectedProfile();
+		if (!SelectedProfile.IsValid())
+		{
+			Model->SelectProfile(Model->GetBasicLaunchProfile());
+		}
+		else
+		{
+			PropertyEditor->SetProfile(SelectedProfile);
+		}
 	});
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
@@ -160,16 +176,6 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfilesPanel()
 				.ShowAnyProjectOption(false)
 			]
 
-			// Default Build Target selector label
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(16,0,2,0)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("DefaultBuildTargetSelectLabel", "Target"))
-				.Visibility(ProjectLauncher::bUseFriendlyBuildTargetSelection ? EVisibility::Collapsed : EVisibility::Visible)
-			]
 
 			// Default Build Target selector
 			+SHorizontalBox::Slot()
@@ -179,9 +185,9 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfilesPanel()
 			[
 				SNew(SCustomLaunchBuildTargetCombo, Model.ToSharedRef())
 				.OnSelectionChanged(this, &SCustomLaunchProfilesPanel::SetDefaultBuildTarget)
-				.SelectedBuildTarget(this, &SCustomLaunchProfilesPanel::GetDefaultBuildTarget)
+				.SelectedBuildTargets(this, &SCustomLaunchProfilesPanel::GetDefaultBuildTarget)
 				.SelectedProject(this, &SCustomLaunchProfilesPanel::GetDefaultProjectPath)
-				.Visibility(ProjectLauncher::bUseFriendlyBuildTargetSelection ? EVisibility::Collapsed : EVisibility::Visible)
+				.IsEnabled_Lambda( [this]() { return !Model->GetSelectedProfile().IsValid() || Model->AreProjectSettingsReady(Model->GetSelectedProfile().ToSharedRef() ); } )
 			]
 
 			// Spacing
@@ -199,8 +205,8 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfilesPanel()
 			[
 				SNew(SHyperlink)
 				.OnNavigate_Lambda([]() { FGlobalTabmanager::Get()->TryInvokeTab(FTabId("LegacyProjectLauncher")); } )
-				.Text(LOCTEXT("OpenLegacyProjectLauncher","Open Legacy Project Launcher"))
-				.ToolTipText(LOCTEXT("OpenLegacyProjectLauncherTip", "Opens the legacy Project Launcher tab"))
+				.Text(LOCTEXT("OpenLegacyProjectLauncher","Open Legacy Project Launcher (deprecated)"))
+				.ToolTipText(LOCTEXT("OpenLegacyProjectLauncherTip", "Opens the legacy Project Launcher tab (note: this tool is deprecated)"))
 			]
 		];
 	}
@@ -266,7 +272,7 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfileSelectorWidget()
 			+SHorizontalBox::Slot()
 			.FillWidth(1)
 			.VAlign(VAlign_Center)
-			.Padding(4,2)
+			.Padding(6,2)
 			[
 				SNew(STextBlock)
 				.Text(LOCTEXT("ProfilesLabel", "Launch Profiles"))
@@ -336,6 +342,68 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfileEditorWidget()
 	return SNew(SVerticalBox)
 	.Visibility_Lambda( [this] { return Model->GetSelectedProfile().IsValid() && IsProfileEditorVisible() ? EVisibility::Visible :EVisibility::Collapsed; } )
 
+	// extensions button bar
+	+SVerticalBox::Slot()
+	.AutoHeight()
+	[
+		SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("Brushes.Header"))
+		.Visibility(this, &SCustomLaunchProfilesPanel::GetExtensionsBarVisibility)
+		[
+			SNew(SHorizontalBox)
+
+			// bannel label
+			+SHorizontalBox::Slot()
+			.FillWidth(1)
+			.VAlign(VAlign_Center)
+			.Padding(6,2)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("TasksLabel", "Launch Tasks"))
+			]
+
+			// new task button
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Right)
+			.Padding(4,2)
+			[
+				SNew(SComboButton)
+				.ComboButtonStyle(FAppStyle::Get(), "ComboButton")
+				.ButtonStyle(FAppStyle::Get(), "Button")
+				.ToolTipText(LOCTEXT("CommandsToolTip", "Configure the commands to run."))
+				.OnGetMenuContent(PropertyEditor.ToSharedRef(), &SCustomLaunchCustomProfileEditor::MakeCommandsMenu)
+				.MenuPlacement(MenuPlacement_ComboBoxRight)
+				.HasDownArrow(false)
+				.ButtonContent()
+				[
+					SNew(SHorizontalBox)
+
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(1,3)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.Plus"))
+						.ColorAndOpacity(FStyleColors::AccentGreen)
+					]
+
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(1,3)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("CommandsLabel", "Add Task"))
+					]
+				]
+			]
+		]
+	]
+
+
 	// advanced profile warning banner
 	+SVerticalBox::Slot()
 	.AutoHeight()
@@ -350,57 +418,6 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfileEditorWidget()
 		SNew(SScrollBorder, PropertyEditor.ToSharedRef())
 		[
 			PropertyEditor.ToSharedRef()
-		]
-	]
-
-	// extensions button bar
-	+SVerticalBox::Slot()
-	.AutoHeight()
-	[
-		SNew(SBorder)
-		.BorderImage(FAppStyle::GetBrush("Brushes.Header"))
-		.Visibility(this, &SCustomLaunchProfilesPanel::GetExtensionsBarVisibility)
-		[
-			SNew(SHorizontalBox)
-
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Left)
-			.Padding(4,4)
-			[
-				SNew(SComboButton)
-				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
-				.ToolTipText(LOCTEXT("ExtensionsToolTip", "Select launcher extensions."))
-				.OnGetMenuContent(PropertyEditor.ToSharedRef(), &SCustomLaunchCustomProfileEditor::MakeExtensionsMenu)
-				.MenuPlacement(MenuPlacement_ComboBoxRight)
-				.ButtonContent()
-				[
-					SNew(SHorizontalBox)
-					+SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(2, 0)
-					[
-						SNew(SImage)
-						.Image(FProjectLauncherStyle::Get().GetBrush("Icons.Plugins"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					]
-					+SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(2, 0)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("ExtensionsLabel", "Extensions"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					]
-				]
-			]
-
-			+SHorizontalBox::Slot()
-			.FillWidth(1)
-			[
-				SNew(SSpacer)
-			]
 		]
 	]
 	;
@@ -537,7 +554,7 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateAdvancedProfileWarningWidg
 			[
 				SNew(STextBlock)
 				.ColorAndOpacity(FLinearColor::White)
-				.Text(LOCTEXT("AdvancedProfileWarningDetail", "These settings may be multiple cook platforms or cultures, or distribution packages, DLC or patch builds. Please use Legacy Project Launcher to edit the advanced properties in this profile."))
+				.Text(LOCTEXT("AdvancedProfileWarningDetail", "These settings may be multiple cook platforms or unsupported packaging, deployment or launch modes. Please use Legacy Project Launcher to edit the advanced properties in this profile."))
 				.AutoWrapText(true)
 			]
 		]
@@ -589,7 +606,7 @@ void SCustomLaunchProfilesPanel::OnProfileDelete(const ILauncherProfilePtr& Prof
 	if (Profile.IsValid() && !Model->IsBasicLaunchProfile(Profile))
 	{
 		FText MessageText = LOCTEXT("ProfileDeleteConfirm", "Are you sure you want to delete this profile?");
-		if (FPlatformMisc::MessageBoxExt(EAppMsgType::YesNo, *MessageText.ToString(), *Profile->GetName()) == EAppReturnType::Yes)
+		if (ProjectLauncher::GetUserConfirmation(MessageText, FText::FromString(*Profile->GetName()), false))
 		{
 			Model->GetProfileManager()->RemoveProfile(Profile.ToSharedRef());
 			Model->SelectProfile(Model->GetBasicLaunchProfile());
@@ -681,27 +698,32 @@ const FSlateBrush* SCustomLaunchProfilesPanel::GetLaunchButtonImage() const
 	{
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.TestAutomation");
 	}
-	else if (Profile->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch)
+	else if (Profile->GetBuildCookRunCommands().Num() != 1)
+	{
+		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Launch");
+	}	
+	// @fixme: figure out what the icon is like for multiple BCR steps
+	else if (Profile->GetFirstBuildCookRun()->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch)
 	{
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Launch");
 	}
-	else if (Profile->GetDeploymentMode() != ELauncherProfileDeploymentModes::DoNotDeploy)
+	else if (Profile->GetFirstBuildCookRun()->GetDeploymentMode() != ELauncherProfileDeploymentModes::DoNotDeploy)
 	{
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Deploy");
 	}
-	else if (Profile->GetPackagingMode() != ELauncherProfilePackagingModes::DoNotPackage)
+	else if (Profile->GetFirstBuildCookRun()->GetPackagingMode() != ELauncherProfilePackagingModes::DoNotPackage)
 	{
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Package");
 	}
-	else if (Profile->GetCookMode() != ELauncherProfileCookModes::DoNotCook)
+	else if (Profile->GetFirstBuildCookRun()->GetCookMode() != ELauncherProfileCookModes::DoNotCook)
 	{
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Cook");
 	}
-	else if (Profile->GetBuildMode() != ELauncherProfileBuildModes::DoNotBuild)
+	else if (Profile->GetFirstBuildCookRun()->GetBuildMode() != ELauncherProfileBuildModes::DoNotBuild)
 	{
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Build");
 	}
-	else if (Profile->IsImportingZenSnapshot())
+	else if (Profile->GetFirstBuildCookRun()->IsImportingZenSnapshot())
 	{
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Zen");
 	}
@@ -781,8 +803,8 @@ const FSlateBrush* SCustomLaunchProfilesPanel::GetSelectedProfileImage() const
 	}
 	else
 	{
-		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = Model->GetPlatformInfo(Model->GetSelectedProfile());
-		return FProjectLauncherStyle::GetProfileBrushForPlatform(PlatformInfo, EPlatformIconSize::Large);
+		TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos = Model->GetPlatformInfosForAllCommands(Model->GetSelectedProfile());
+		return FProjectLauncherStyle::GetProfileBrushForPlatforms(PlatformInfos, EPlatformIconSize::Large);
 	}
 }
 
@@ -795,7 +817,7 @@ FText SCustomLaunchProfilesPanel::GetSelectedProfileName() const
 {
 	if (Model->IsBasicLaunchProfile(Model->GetSelectedProfile()))
 	{
-		const TSharedPtr<ITargetDeviceProxy> DeviceProxy = Model->GetDeviceProxy(Model->GetSelectedProfile().ToSharedRef());
+		const TSharedPtr<ITargetDeviceProxy> DeviceProxy = Model->GetDeviceProxy(Model->GetSelectedProfile()->GetFirstBuildCookRun().ToSharedRef());
 		if (DeviceProxy.IsValid())
 		{
 			return FText::FromString(DeviceProxy->GetName());
@@ -819,7 +841,7 @@ FText SCustomLaunchProfilesPanel::GetSelectedProfileDescription() const
 {
 	if (Model->IsBasicLaunchProfile(Model->GetSelectedProfile()))
 	{
-		const TSharedPtr<ITargetDeviceProxy> DeviceProxy = Model->GetDeviceProxy(Model->GetSelectedProfile().ToSharedRef());
+		const TSharedPtr<ITargetDeviceProxy> DeviceProxy = Model->GetDeviceProxy(Model->GetSelectedProfile()->GetFirstBuildCookRun().ToSharedRef());
 		if (DeviceProxy.IsValid())
 		{
 			return DeviceProxy->GetPlatformDisplayName(NAME_None);
@@ -859,6 +881,12 @@ void SCustomLaunchProfilesPanel::SetProfileEditorVisible( bool bVisible )
 	
 		ProfileEditorSplitter->SlotAt(0).SetResizable(bVisible);
 		ProfileEditorSplitter->SlotAt(1).SetResizable(bVisible);
+
+		if (bIsEditorOpen != bVisible)
+		{
+			bIsEditorOpen = bVisible;
+			GConfig->SetBool(Model->GetConfigSection(), WasEditorOpenKey, bIsEditorOpen, Model->GetConfigIni());
+		}
 	}
 }
 
@@ -873,11 +901,6 @@ void SCustomLaunchProfilesPanel::SetDefaultProjectPath(FString ProjectPath)
 {
 	Model->GetProfileManager()->SetProjectPath(ProjectPath);
 	Model->GetProfileManager()->SetBuildTarget(FString());
-
-	if (Model->GetSelectedProfile().IsValid())
-	{
-		Model->UpdateCookedPlatformsFromBuildTarget(Model->GetSelectedProfile().ToSharedRef());
-	}
 }
 
 FString SCustomLaunchProfilesPanel::GetDefaultProjectPath() const
@@ -885,19 +908,24 @@ FString SCustomLaunchProfilesPanel::GetDefaultProjectPath() const
 	return Model->GetProfileManager()->GetProjectPath();
 }
 
-void SCustomLaunchProfilesPanel::SetDefaultBuildTarget(FString BuildTarget)
+void SCustomLaunchProfilesPanel::SetDefaultBuildTarget(TArray<FString> BuildTargets)
 {
+	FString BuildTarget = (BuildTargets.Num() > 0) ? BuildTargets[0] : FString(); 
+
 	Model->GetProfileManager()->SetBuildTarget(BuildTarget);
 
 	if (Model->GetSelectedProfile().IsValid())
 	{
-		Model->UpdateCookedPlatformsFromBuildTarget(Model->GetSelectedProfile().ToSharedRef());
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Model->GetSelectedProfile()->GetBuildCookRunCommands())
+		{
+			Model->UpdateCookedPlatformsFromBuildTarget(Model->GetSelectedProfile().ToSharedRef(), BuildCookRun);
+		}
 	}
 }
 
-FString SCustomLaunchProfilesPanel::GetDefaultBuildTarget() const
+TArray<FString> SCustomLaunchProfilesPanel::GetDefaultBuildTarget() const
 {
-	return Model->GetProfileManager()->GetBuildTarget();
+	return TArray<FString>{Model->GetProfileManager()->GetBuildTarget()};
 }
 
 

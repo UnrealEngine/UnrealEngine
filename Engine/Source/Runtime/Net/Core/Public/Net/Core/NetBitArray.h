@@ -285,7 +285,7 @@ public:
 	template<typename T>
 	void ForAllSetBits(T&& Functor) const;
 
-	/** Iterate over all set bits and invoke functor with signature void(uint32 BitIndex). */
+	/** Iterate over all set bits and invoke functor with signature void(uint32 BitIndex). EndBit is clamped to the the number of bits in the array minus one. */
 	template<typename T>
 	void ForAllSetBitsInRange(const uint32 StartBit, const uint32 EndBit, T&& Functor) const;
 
@@ -521,7 +521,7 @@ public:
 	template <typename T>
 	void ForAllSetBits(T&& Functor) const;
 
-	/** Iterate over all set bits from StartBit to EndBit (inclusive) and invoke functor with signature void(uint32 BitIndex). */
+	/** Iterate over all set bits from StartBit to EndBit (inclusive) and invoke functor with signature void(uint32 BitIndex). EndBit is clamped to the the number of bits in the array minus one. */
 	template <typename T>
 	void ForAllSetBitsInRange(const uint32 StartBit, const uint32 EndBit, T&& Functor) const;
 
@@ -891,25 +891,25 @@ private:
 		{
 			StorageWordType CurrentWord = Storage[WordIt] & ((WordIt == LastWordIt) ? LastWordMask : ~0U);
 
-			// Test All bits in the CurrentWord and invoke functor if they are set
-			uint32 LocalBitIndex = CurrentBitIndex;
+			// Invoke functor for all set bits in the CurrentWord
 			while (CurrentWord)
 			{
-				if (CurrentWord & 0x1)
-				{
-					Functor(LocalBitIndex);
-				}
-				CurrentWord >>= 1;
-				++LocalBitIndex;
+				const uint32 BitIndex = CurrentBitIndex + FPlatformMath::CountTrailingZeros(CurrentWord);
+				Functor(BitIndex);
+				CurrentWord &= CurrentWord - 1;
 			}
 		}
 	}
 
 	//Calls Functor for every set bit from StartBit to EndBit (inclusive)
-	template<typename T> static void ForAllSetBitsInRange(const StorageWordType* Storage, const uint32 TotalWordCount, const uint32 TotalBitCount, const uint32 StartBit, const uint32 EndBit, T&& Functor)
+	template<typename T> static void ForAllSetBitsInRange(const StorageWordType* Storage, const uint32 TotalWordCount, const uint32 TotalBitCount, const uint32 StartBit, const uint32 InEndBit, T&& Functor)
 	{
-		check(StartBit < TotalBitCount);
-		check(EndBit < TotalBitCount);
+		const uint32 EndBit = FPlatformMath::Min(InEndBit, TotalBitCount - 1U);
+		if ((TotalBitCount == 0U) || (StartBit >= TotalBitCount) || (EndBit < StartBit))
+		{
+			return;
+		}
+
 		const uint32 StartWord = StartBit / WordBitCount;
 		const uint32 EndWord = EndBit / WordBitCount;
 		const uint32 StartWordBitIndex = StartWord * WordBitCount;//Beginning bit of the StartWord (may be lower than StartBit)
@@ -923,16 +923,12 @@ private:
 			StorageWordType WordMask = (~StorageWordType(0) & ((WordIt == StartWord) ? StartWordMask : ~0U)) & ((WordIt == EndWord) ? EndWordMask : ~0U);
 			StorageWordType CurrentWord = Storage[WordIt] & WordMask;
 
-			// Test All bits in the CurrentWord and invoke functor if they are set
-			uint32 LocalBitIndex = CurrentBitIndex;
+			// Invoke functor for all set bits in the CurrentWord
 			while (CurrentWord)
 			{
-				if (CurrentWord & 0x1)
-				{
-					Functor(LocalBitIndex);
-				}
-				CurrentWord >>= 1;
-				++LocalBitIndex;
+				const uint32 BitIndex = CurrentBitIndex + FPlatformMath::CountTrailingZeros(CurrentWord);
+				Functor(BitIndex);
+				CurrentWord &= CurrentWord - 1;
 			}
 		}
 	}
@@ -948,17 +944,13 @@ private:
 
 			// Flip bits to test the zero values
 			StorageWordType CurrentWord = ~Storage[WordIt] & WordMask;
-			
-			// Test All bits in the CurrentWord and invoke functor if they are set
-			uint32 LocalBitIndex = CurrentBitIndex;
+
+			// Invoke functor for all set bits in the CurrentWord
 			while (CurrentWord)
 			{
-				if (CurrentWord & 0x1)
-				{
-					Functor(LocalBitIndex);
-				}
-				CurrentWord >>= 1;
-				++LocalBitIndex;
+				const uint32 BitIndex = CurrentBitIndex + FPlatformMath::CountTrailingZeros(CurrentWord);
+				Functor(BitIndex);
+				CurrentWord &= CurrentWord - 1;
 			}
 		}
 	}
@@ -975,16 +967,12 @@ private:
 
 			StorageWordType CurrentWord = WordOpFunctor(CurrentWordA, CurrentWordB) & ((WordIt == LastWordIt) ? LastWordMask : ~0U);
 
-			// Test All bits in the CurrentWord and invoke functor if they are set
-			uint32 LocalBitIndex = CurrentBitIndex;
+			// Invoke functor for all set bits in the CurrentWord
 			while (CurrentWord)
 			{
-				if (CurrentWord & 0x1)
-				{
-					Functor(LocalBitIndex);
-				}
-				CurrentWord >>= 1;
-				++LocalBitIndex;
+				const uint32 BitIndex = CurrentBitIndex + FPlatformMath::CountTrailingZeros(CurrentWord);
+				Functor(BitIndex);
+				CurrentWord &= CurrentWord - 1;
 			}
 		}
 	}
@@ -1002,16 +990,12 @@ private:
 
 			StorageWordType CurrentWord = WordOp1(CurrentWordA, WordOp2(CurrentWordB, CurrentWordC) ) & ((WordIt == LastWordIt) ? LastWordMask : ~0U);
 
-			// Test All bits in the CurrentWord and invoke functor if they are set
-			uint32 LocalBitIndex = CurrentBitIndex;
+			// Invoke functor for all set bits in the CurrentWord
 			while (CurrentWord)
 			{
-				if (CurrentWord & 0x1)
-				{
-					Functor(LocalBitIndex);
-				}
-				CurrentWord >>= 1;
-				++LocalBitIndex;
+				const uint32 BitIndex = CurrentBitIndex + FPlatformMath::CountTrailingZeros(CurrentWord);
+				Functor(BitIndex);
+				CurrentWord &= CurrentWord - 1;
 			}
 		}
 	}

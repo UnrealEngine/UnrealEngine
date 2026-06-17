@@ -8,9 +8,6 @@
 #include "Modules/ModuleInterface.h"
 #include "Templates/Tuple.h"
 #include "UObject/ObjectMacros.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "USDMemory.h"
-#endif	  // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 
 #include "UsdWrappers/ForwardDeclarations.h"
 
@@ -153,13 +150,28 @@ enum class EUsdRootMotionHandling : uint8
 UENUM()
 enum class EUsdCollisionType : uint8
 {
-	None,	 // no approximation so equivalent to CTF_UseComplexAsSimple
+	// No approximation so equivalent to CTF_UseComplexAsSimple
+	None,
+
+	// Breaks up concave meshes into multiple, simple convex collider primitives
 	ConvexDecomposition,
+
+	// Single convex hull primitive around the mesh
 	ConvexHull,
+
+	// Single sphere collider
 	Sphere,
+
+	// Single cube collider
 	Cube,
+
+	// Behaves the same as ConvexDecomposition in Unreal, it's just listed separately as it's a separate value in USD
 	MeshSimplification,
+
+	// Single capsule collider
 	Capsule,
+
+	// Use a separate, dedicated collider mesh
 	CustomMesh
 };
 
@@ -480,6 +492,9 @@ namespace UnrealIdentifiers
 	extern UNREALUSDWRAPPER_API const pxr::TfToken SubdivisionAPI;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken SubdivisionLevel;
 
+	extern UNREALUSDWRAPPER_API const FString StaticMeshBuildSettingsAPI;
+	extern UNREALUSDWRAPPER_API const FString NaniteBuildSettingsAPI;
+
 	/* Attribute name when assigning Unreal materials to UsdGeomMeshes */
 	extern UNREALUSDWRAPPER_API const pxr::TfToken MaterialAssignment;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Unreal;
@@ -511,11 +526,18 @@ namespace UnrealIdentifiers
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Metallic;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Roughness;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Opacity;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken OpacityMode;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken OpacityThreshold;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Normal;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Specular;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken SpecularColor;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken UseSpecularWorkflow;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken ClearCoat;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken ClearCoatRoughness;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Anisotropy;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Tangent;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken SubsurfaceColor;
+	extern UNREALUSDWRAPPER_API const pxr::TfToken Displacement;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Occlusion;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Refraction;
 
@@ -601,6 +623,12 @@ namespace UnrealIdentifiers
 	extern UNREALUSDWRAPPER_API FName HiddenInGamePropertyName;
 	extern UNREALUSDWRAPPER_API FName HiddenPropertyName;
 
+	// UCameraComponent properties
+	extern UNREALUSDWRAPPER_API FName AspectRatioPropertyName;
+	extern UNREALUSDWRAPPER_API FName OrthoWidthPropertyName;
+	extern UNREALUSDWRAPPER_API FName OrthoFarClipPlanePropertyName;
+	extern UNREALUSDWRAPPER_API FName OrthoNearClipPlanePropertyName;
+
 	// UCineCameraComponent properties
 	extern UNREALUSDWRAPPER_API FName CurrentFocalLengthPropertyName;
 	extern UNREALUSDWRAPPER_API FName ManualFocusDistancePropertyName;
@@ -611,9 +639,10 @@ namespace UnrealIdentifiers
 	extern UNREALUSDWRAPPER_API FName SensorVerticalOffsetPropertyName;
 	extern UNREALUSDWRAPPER_API FName ExposureCompensationPropertyName;
 	extern UNREALUSDWRAPPER_API FName ProjectionModePropertyName;
-	extern UNREALUSDWRAPPER_API FName OrthoFarClipPlanePropertyName;
-	extern UNREALUSDWRAPPER_API FName OrthoNearClipPlanePropertyName;
 	extern UNREALUSDWRAPPER_API FName CustomNearClipppingPlanePropertyName;
+	extern UNREALUSDWRAPPER_API FName DepthOfFieldFstopPropertyName;
+	extern UNREALUSDWRAPPER_API FName CameraISOPropertyName;
+	extern UNREALUSDWRAPPER_API FName CameraShutterSpeedPropertyName;
 
 	// LightComponentBase properties
 	extern UNREALUSDWRAPPER_API FName IntensityPropertyName;

@@ -187,7 +187,7 @@ protected:
 				FString ProjectDir = FPaths::GetPath(FPaths::GetProjectFilePath());
 				if (Target != nullptr && FPaths::IsUnderDirectory(Target->Path, ProjectDir))
 				{
-					UE_LOG(LogTurnkeySupport, Log, TEXT("Selected target: %s"), *Target->Name);
+					UE_LOGF(LogTurnkeySupport, Log, "Selected target: %ls", *Target->Name);
 					BaseDir = ProjectDir;
 				}
 				else
@@ -196,12 +196,12 @@ protected:
 
 					if (TargetPlatform->RequiresTempTarget(FTurnkeyEditorSupport::DoesProjectHaveCode(), ConfigurationInfo.Configuration, false, Reason))
 					{
-						UE_LOG(LogTurnkeySupport, Log, TEXT("Project requires temp target (%s)"), *Reason.ToString());
+						UE_LOGF(LogTurnkeySupport, Log, "Project requires temp target (%ls)", *Reason.ToString());
 						BaseDir = ProjectDir;
 					}
 					else
 					{
-						UE_LOG(LogTurnkeySupport, Log, TEXT("Project does not require temp target"));
+						UE_LOGF(LogTurnkeySupport, Log, "Project does not require temp target");
 						BaseDir = FPaths::EngineDir();
 					}
 				}
@@ -218,7 +218,7 @@ protected:
 		}
 		else if (PackagingSettings->Build == EProjectPackagingBuild::IfEditorWasBuiltLocally)
 		{
-			bBuild = !FApp::GetEngineIsPromotedBuild();
+			bBuild = !FApp::GetEngineIsPromotedBuild() && !FApp::IsEngineInstalled();
 		}
 
 		return bBuild;
@@ -235,11 +235,6 @@ public:
 		ReportFilename = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectIntermediateDir(), *FString::Printf(TEXT("TurnkeyReport_%d.log"), ReportIndex++)));
 
 		return FString::Printf(TEXT("-ReportFilename=\"%s\" -log=\"%s\""), *ReportFilename, *LogFilename);
-	}
-
-	static void OpenLegacyProjectLauncher()
-	{
-		FGlobalTabmanager::Get()->TryInvokeTab(FTabId("LegacyProjectLauncher"));
 	}
 
 	static void OpenProjectLauncher()
@@ -397,7 +392,7 @@ public:
 
 		if (PackagingSettings->GetUseZenStoreEffective())
 		{
-#if WITH_EDITOR && UE_WITH_ZEN
+#if WITH_EDITOR
 			static UE::Zen::FScopeZenService TurnkeyStaticZenService;
 #endif
 			BuildCookRunParams += TEXT(" -zenstore");
@@ -444,7 +439,7 @@ public:
 			else
 			{
 				// Added in 5.7.2 to help diagnose UE-316569, a crash at the switch statement above because BuildTargetInfo is null.
-				ensureMsgf(BuildTargetInfo, TEXT("CookOrPackage BuildTargetName='%s' IniPlatformName='%s' Mode='%i' BuildCookRunParams='%s 'where BuildTargetInfo is null and architecture '%s' is specified.  One way to do this is to add c++ code to a project, but not build the project editor, then package. Returning without cook or package instead of asserting."), *BuildTargetName, *IniPlatformName.ToString(), Mode, *BuildCookRunParams, *Architecture);
+				ensureMsgf(BuildTargetInfo, TEXT("CookOrPackage BuildTargetName='%s' IniPlatformName='%s' Mode='%i' BuildCookRunParams='%s 'where BuildTargetInfo is null and architecture '%s' is specified.  One way to do this is to add c++ code to a project, but not build the project editor, then package. Returning without cook or package instead of asserting."), *BuildTargetName, *IniPlatformName.ToString(), EnumToUnderlyingType(Mode), *BuildCookRunParams, *Architecture);
 				return;
 			}
 		}
@@ -453,6 +448,7 @@ public:
 		FText ContentPrepDescription;
 		FText ContentPrepTaskName;
 		const FSlateBrush* ContentPrepIcon = nullptr;
+		FText RoyaltySubText;
 		if (Mode == EPrepareContentMode::Package)
 		{
 			ContentPrepDescription = LOCTEXT("PackagingProjectTaskName", "Packaging project");
@@ -551,6 +547,11 @@ public:
 			if (PackagingSettings->ForDistribution)
 			{
 				BuildConfig = EProjectPackagingBuildConfigurations::PPBC_Shipping;
+
+				constexpr const TCHAR* ReleaseUrl = TEXT("https://www.unrealengine.com/release");
+				RoyaltySubText = FText::Format(
+					LOCTEXT("RoyaltyTrackingSubText", "Please ensure a <a id=\"a\" href=\"{0}\">Notification of Release</> is submitted for tracking any future royalties."),
+					FText::FromString(ReleaseUrl));
 			}
 
 			const UProjectPackagingSettings::FConfigurationInfo& ConfigurationInfo = UProjectPackagingSettings::ConfigurationInfo[(int)BuildConfig];
@@ -634,7 +635,8 @@ public:
 		}
 		CommandLine.Appendf(TEXT("Turnkey %s BuildCookRun %s"), *TurnkeyParams, *BuildCookRunParams);
 
-		FTurnkeyEditorSupport::RunUAT(CommandLine, PlatformInfo->DisplayName, ContentPrepDescription, ContentPrepTaskName, ContentPrepIcon, &AnalyticsParamArray);
+		TFunction<void(FString, double)> ResultCallback;
+		FTurnkeyEditorSupport::RunUAT(CommandLine, PlatformInfo->DisplayName, ContentPrepDescription, ContentPrepTaskName, ContentPrepIcon, &AnalyticsParamArray, ResultCallback, RoyaltySubText);
 	}
 
 	static FName GetPlatformForCustomBuild(ECustomBuildType Type, FString CustomBuildName)
@@ -811,7 +813,7 @@ public:
 				{
 					FString ReportContents;
 					FFileHelper::LoadFileToString(ReportContents, *ReportFilename);
-					UE_LOG(LogTurnkeySupport, Log, TEXT("Custom command '%s' gave commandline: %s"), *BuildName, *ReportContents);
+					UE_LOGF(LogTurnkeySupport, Log, "Custom command '%ls' gave commandline: %ls", *BuildName, *ReportContents);
 					if (ReportContents.Len())
 					{
 						FPlatformApplicationMisc::ClipboardCopy(*ReportContents);
@@ -1191,7 +1193,7 @@ static void TurnkeyInstallSdk(FString IniPlatformName, bool bPreferFull, bool bF
 
 								FPlatformMisc::SetEnvironmentVar(*Key, *Value);
 
-								UE_LOG(LogTurnkeySupport, Log, TEXT("Turnkey setting env var: %s = %s"), *Key, *Value);
+								UE_LOGF(LogTurnkeySupport, Log, "Turnkey setting env var: %ls = %ls", *Key, *Value);
 							}
 						}
 					}
@@ -1282,7 +1284,7 @@ static FSlateIcon MakePlatformSdkIconAttribute(FName IniPlatformName, TSharedPtr
 			}
 			else
 			{
-				UE_LOG(LogTurnkeySupport, Warning, TEXT("Unknown ConnectionType:%s"), *DeviceProxy->GetConnectionType());
+				UE_LOGF(LogTurnkeySupport, Warning, "Unknown ConnectionType:%ls", *DeviceProxy->GetConnectionType());
 				// Default to platform icon
 				Icon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), FDataDrivenPlatformInfoRegistry::GetPlatformInfo(IniPlatformName).GetIconStyleName(EPlatformIconSize::Normal));
 			}
@@ -3206,14 +3208,6 @@ TSharedRef<SWidget> FTurnkeySupportModule::MakeTurnkeyMenuWidget() const
 					FUIAction(FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::OpenProjectLauncher))
 				);
 			}
-
-			ProjectLauncherSection.AddMenuEntry(
-				NAME_None,
-				LOCTEXT("OpenLegacyProjectLauncher", "Project Launcher (Legacy)..."),
-				LOCTEXT("OpenLegacyProjectLauncher_ToolTip", "Open the legacy Project Launcher for advanced packaging, deploying and launching of your projects"),
-				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Launcher.TabIcon"),
-				FUIAction(FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::OpenLegacyProjectLauncher))
-			);
 		}
 
 		FToolMenuSection& ContentManagementSection = Menu->AddSection("ContentManagementSection", LOCTEXT("TurnkeySection_ContentManagement", "Cook or Package"));
@@ -3502,6 +3496,8 @@ static constexpr bool bDeleteTurnkeyProcessOnCompletion = (PLATFORM_WINDOWS);
 
 void FTurnkeySupportModule::UpdateSdkInfo()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTurnkeySupportModule::UpdateSdkInfo);
+
 	// make sure all known platforms are in the map
 	if (PerPlatformSdkInfo.Num() == 0)
 	{
@@ -3523,7 +3519,7 @@ void FTurnkeySupportModule::UpdateSdkInfo()
 	// get status for all platforms
 	FString Commandline = BaseCommandline + TEXT(" -platform=all");
 
-	UE_LOG(LogTurnkeySupport, Log, TEXT("Running Turnkey SDK detection: '%s'"), *Commandline);
+	UE_LOGF(LogTurnkeySupport, Log, "Running Turnkey SDK detection: '%ls'", *Commandline);
 
 	{
 		FScopeLock Lock(&GTurnkeySection);
@@ -3549,7 +3545,7 @@ void FTurnkeySupportModule::UpdateSdkInfo()
 
 	TurnkeyProcess->OnCompleted().BindLambda([this, ReportFilename, TurnkeyProcess, Barrier, OnExitHandle](int32 ExitCode)
 	{
-		UE_LOG(LogTurnkeySupport, Log, TEXT("Completed SDK detection: ExitCode = %d"), ExitCode);
+		UE_LOGF(LogTurnkeySupport, Log, "Completed SDK detection: ExitCode = %d", ExitCode);
 
 		AsyncTask(ENamedThreads::GameThread, [this, ReportFilename, ExitCode, TurnkeyProcess, OnExitHandle]()
 		{
@@ -3567,7 +3563,7 @@ void FTurnkeySupportModule::UpdateSdkInfo()
 				{
 					for (FString& Line : Contents)
 					{
- 						UE_LOG(LogTurnkeySupport, Log, TEXT("Turnkey Platform: %s"), *Line);
+ 						UE_LOGF(LogTurnkeySupport, Log, "Turnkey Platform: %ls", *Line);
 
 						// parse a Turnkey line
 						FName PlatformName;
@@ -3582,7 +3578,7 @@ void FTurnkeySupportModule::UpdateSdkInfo()
 						// but then you are running without that platform synced. skip this platform and move on
 						if (!PerPlatformSdkInfo.Contains(PlatformName))
 						{
-							UE_LOG(LogTurnkeySupport, Log, TEXT("Received platform %s from Turnkey, but the engine doesn't know about it. Skipping..."), *PlatformName.ToString());
+							UE_LOGF(LogTurnkeySupport, Log, "Received platform %ls from Turnkey, but the engine doesn't know about it. Skipping...", *PlatformName.ToString());
 							continue;
 						}
 
@@ -3625,7 +3621,7 @@ void FTurnkeySupportModule::UpdateSdkInfo()
 
 								if (CurrentFlavor == VanillaInfo->Name)
 								{
-									UE_LOG(LogTurnkeySupport, Log, TEXT("Platform %s uses flavors but has no default flavor set. Setting to %s"), *PlatformName.ToString(), *(ValidFlavors[0]->Name.ToString()));
+									UE_LOGF(LogTurnkeySupport, Log, "Platform %ls uses flavors but has no default flavor set. Setting to %ls", *PlatformName.ToString(), *(ValidFlavors[0]->Name.ToString()));
 									FTurnkeySupportCallbacks::SetActiveFlavor(ValidFlavors[0]);
 								}
 							}
@@ -3643,7 +3639,7 @@ void FTurnkeySupportModule::UpdateSdkInfo()
 					It.Value.Status = ETurnkeyPlatformSdkStatus::Error;
 					It.Value.SdkErrorInformation = FText::Format(NSLOCTEXT("Turnkey", "TurnkeyError_ReturnedError", "Turnkey returned an error, code {0} (See log)"), { ExitCode });
 				}
-				UE_LOG(LogTurnkeySupport, Warning, TEXT("Turnkey failed to run properly, full Turnkey output:\n%s"), *TurnkeyProcess->GetFullOutputWithoutDelegate());
+				UE_LOGF(LogTurnkeySupport, Warning, "Turnkey failed to run properly, full Turnkey output:\n%ls", *TurnkeyProcess->GetFullOutputWithoutDelegate());
 			}
 
 
@@ -3704,7 +3700,7 @@ void FTurnkeySupportModule::UpdateSdkInfoForAllDevices()
 				{
 					if (!Device.IsValid())
 					{
-						UE_LOG(LogTurnkeySupport, Log, TEXT("Platform %s returned an invlid device from GetAllDevices, which is not expected"), *PlatformName.ToString());
+						UE_LOGF(LogTurnkeySupport, Log, "Platform %ls returned an invlid device from GetAllDevices, which is not expected", *PlatformName.ToString());
 						continue;
 					}
 					FString DeviceId = Device->GetId().ToString();
@@ -3763,7 +3759,7 @@ void FTurnkeySupportModule::UpdateSdkInfoForDevices(TArray<FString> PlatformDevi
 
 	FString Commandline = BaseCommandline + FString(TEXT(" -Device=")) + FString::JoinBy(PlatformDeviceIds, TEXT("+"), [](FString Id) { return ConvertToUATDeviceId(Id); });
 
-	UE_LOG(LogTurnkeySupport, Log, TEXT("Running Turnkey device detection: '%s'"), *Commandline);
+	UE_LOGF(LogTurnkeySupport, Log, "Running Turnkey device detection: '%ls'", *Commandline);
 
 	{
 		FScopeLock Lock(&GTurnkeySection);
@@ -3780,7 +3776,7 @@ void FTurnkeySupportModule::UpdateSdkInfoForDevices(TArray<FString> PlatformDevi
 	FSerializedUATProcess* TurnkeyProcess = new FSerializedUATProcess(Commandline);
 	TurnkeyProcess->OnCompleted().BindLambda([this, ReportFilename, PlatformDeviceIds, TurnkeyProcess](int32 ExitCode)
 	{
-		UE_LOG(LogTurnkeySupport, Log, TEXT("Completed device detection: Code = %d"), ExitCode);
+		UE_LOGF(LogTurnkeySupport, Log, "Completed device detection: Code = %d", ExitCode);
 
 		AsyncTask(ENamedThreads::GameThread, [this, ReportFilename, PlatformDeviceIds, ExitCode, TurnkeyProcess]()
 		{
@@ -3812,11 +3808,11 @@ void FTurnkeySupportModule::UpdateSdkInfoForDevices(TArray<FString> PlatformDevi
 						// so this is a logic error
 						if (!PerDeviceSdkInfo.Contains(DDPIDeviceId))
 						{
-							UE_LOG(LogTurnkeySupport, Error, TEXT("Received DeviceId %s from Turnkey, but the engine doesn't know about it."), *DDPIDeviceId);
+							UE_LOGF(LogTurnkeySupport, Error, "Received DeviceId %ls from Turnkey, but the engine doesn't know about it.", *DDPIDeviceId);
 							continue;
 						}
 
-						UE_LOG(LogTurnkeySupport, Log, TEXT("Turnkey Device: %s"), *Line);
+						UE_LOGF(LogTurnkeySupport, Log, "Turnkey Device: %ls", *Line);
 
 						PerDeviceSdkInfo[DDPIDeviceId] = SdkInfo;
 					}
@@ -3840,7 +3836,7 @@ void FTurnkeySupportModule::UpdateSdkInfoForDevices(TArray<FString> PlatformDevi
 				    SdkInfo.Status = ETurnkeyPlatformSdkStatus::Error;
 					SdkInfo.SdkErrorInformation = FText::Format(NSLOCTEXT("Turnkey", "TurnkeyError_ReturnedError", "Turnkey returned an error, code {0} (See log)"), { ExitCode });
 				}
-				UE_LOG(LogTurnkeySupport, Warning, TEXT("Turnkey failed to run properly, full Turnkey output:\n%s"), *TurnkeyProcess->GetFullOutputWithoutDelegate());
+				UE_LOGF(LogTurnkeySupport, Warning, "Turnkey failed to run properly, full Turnkey output:\n%ls", *TurnkeyProcess->GetFullOutputWithoutDelegate());
 			}
 
 
@@ -3858,7 +3854,7 @@ void FTurnkeySupportModule::UpdateSdkInfoForDevices(TArray<FString> PlatformDevi
  */
 void FTurnkeySupportModule::RepeatQuickLaunch(FString DeviceId)
 {
-	UE_LOG(LogTurnkeySupport, Display, TEXT("Launching on %s"), *DeviceId);
+	UE_LOGF(LogTurnkeySupport, Display, "Launching on %ls", *DeviceId);
 
 	ITargetDeviceServicesModule* TargetDeviceServicesModule = static_cast<ITargetDeviceServicesModule*>(FModuleManager::Get().LoadModule(TEXT("TargetDeviceServices")));
 	TSharedPtr<ITargetDeviceProxy> Proxy = TargetDeviceServicesModule->GetDeviceProxyManager()->FindProxyDeviceForTargetDevice(DeviceId);

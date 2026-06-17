@@ -1,13 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectCompilerTypes.h"
+
+#if WITH_EDITOR
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataCachePolicy.h"
+#endif
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
 class UCustomizableObject;
-
+class FCustomizableObjectCustomLogList;
 
 struct FCompilationRequest
 {

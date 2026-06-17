@@ -230,11 +230,16 @@ struct FNetDriverDefinition
 	UPROPERTY()
 	int32 MaxChannelsOverride;
 
+	/** Runs the Server Net Connection Tick in parallel */
+	UPROPERTY()
+	bool bRunParallelConnectionTick;
+
 	FNetDriverDefinition() :
 		DefName(NAME_None),
 		DriverClassName(NAME_None),
 		DriverClassNameFallback(NAME_None),
-		MaxChannelsOverride(INDEX_NONE)
+		MaxChannelsOverride(INDEX_NONE),
+		bRunParallelConnectionTick(false)
 	{
 	}
 };
@@ -274,6 +279,19 @@ struct FIrisNetDriverConfig
 	 */
 	UPROPERTY()
 	bool bCanUseIris = false;
+
+	/**
+	 * Sets the preferred replication system for this NetDriver. This is the one that will be used unless it's overridden
+	 * by bCanUseIris, UGameInstance::GetDesiredReplicationSystem, or AGameModeBase::GameNetDriverReplicationSystem.
+	 */
+	UPROPERTY()
+	EReplicationSystem PreferredReplicationSystem = EReplicationSystem::Default;
+
+	/**
+	 * If true, and Iris is used as the replication system then NetConnection::Tick can be run in parallel on the server for this NetDriver
+	 */
+	UPROPERTY()
+	bool bCanUseParallelNetConnectionTick = false;
 };
 
 
@@ -303,7 +321,7 @@ struct FNamedNetDriver
 		NetDriverDef(InNetDriverDef)
 	{}
 
-	~FNamedNetDriver() {}
+	~FNamedNetDriver() = default;
 };
 
 
@@ -815,6 +833,14 @@ public:
 
 	UPROPERTY()
 	TSubclassOf<class UNavigationSystemConfig>  NavigationSystemConfigClass;
+
+	/** Use to specify the navigation system config override class used in UEFN. */
+	UPROPERTY(globalconfig, meta = (MetaClass = "/Script/NavigationSystem.NavSystemConfigOverride", DisplayName = "SceneGraph Navigation System Override Class Name"))
+	FSoftClassPath SceneGraphNavigationSystemOverrideClassName;
+
+	/** Use to specify the navmesh bounds volume class used in UEFN. */
+	UPROPERTY(globalconfig, meta = (MetaClass = "/Script/NavigationSystem.NavMeshBoundsVolume", DisplayName = "SceneGraph NavMesh Bounds Volume Class Name"))
+	FSoftClassPath SceneGraphNavMeshBoundsVolumeClassName;
 	
 	/** Sets the AvoidanceManager class, which can be overridden to change AI crowd behavior. */
 	UPROPERTY(globalconfig, noclear, meta=(MetaClass="/Script/Engine.AvoidanceManager", DisplayName="Avoidance Manager Class"))
@@ -1280,6 +1306,10 @@ public:
 	UPROPERTY(globalconfig)
 	TArray<FLinearColor> StreamingAccuracyColors;
 
+	/** The colors used for streaming deficit debug view modes (green=fully streamed, red=high deficit). */
+	UPROPERTY(globalconfig)
+	TArray<FLinearColor> StreamingDeficitColors;
+
 	/** The visualization color when sk mesh not using skin cache. */
 	UPROPERTY(globalconfig)
 	FLinearColor GPUSkinCacheVisualizationExcludedColor;
@@ -1475,6 +1505,13 @@ public:
 	UPROPERTY(globalconfig)
 	FSoftObjectPath DiffuseEnergyTextureName;
 
+	/** Texture used for maximum/peak value of GGX specular reflection lobe */
+	UPROPERTY()
+	TObjectPtr<class UTexture2D> GGXMaxSpecEnergyTexture;
+	/** Path of the texture used for maximum/peak value of GGX specular reflection lobe */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath GGXMaxSpecEnergyTextureName;
+
 	/** Stable glint BSDF texture */
 	UPROPERTY()
 	TObjectPtr<class UTexture2DArray> GlintTexture;
@@ -1490,6 +1527,30 @@ public:
 	UPROPERTY(globalconfig)
 	FSoftObjectPath GlintTexture2Name;
 	
+	/** Hair DualScattering (3D volume texture) */
+	UPROPERTY()
+	TObjectPtr<class UVolumeTexture> HairDualScatteringTexture;
+
+	/** Path of the hair DualScattering volume texture */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath HairDualScatteringTextureName;
+
+	/** Hair Directional Alebdo (3D volume texture) */
+	UPROPERTY()
+	TObjectPtr<class UVolumeTexture> HairDirectionalAlbedoTexture;
+
+	/** Path of the hair Directional Alebdo volume texture */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath HairDirectionalAlbedoTextureName;
+
+	/** Hair Coverage (2D texture) */
+	UPROPERTY()
+	TObjectPtr<class UTexture2D> HairCoverageTexture;
+
+	/** Path of the hair Coverage texture */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath HairCoverageTextureName;
+
 	/** Simple volume LUT texture */
 	UPROPERTY()
 	TObjectPtr<class UVolumeTexture> SimpleVolumeTexture;
@@ -1808,10 +1869,6 @@ public:
 	UPROPERTY(config)
 	float DisplayGamma;
 
-	/** Minimum desired framerate setting, below this frame rate visual detail may be lowered */
-	UPROPERTY(config, EditAnywhere, Category=Framerate, meta=(UIMin=0, ClampMin=0, EditCondition="!bUseFixedFrameRate"))
-	float MinDesiredFrameRate;
-
 private:
 	/** Default color of selected objects in the level viewport (additive) */
 	UPROPERTY(globalconfig)
@@ -2081,6 +2138,8 @@ public:
 	*/
 	ENGINE_API void LoadGlintTextures();
 
+	/** Delay loading Hair LUT textures until they are needed by the renderer. */
+	ENGINE_API void LoadHairLUTTextures();
 
 	/** Delay loading the SimpleVolume texture until it is needed by the renderer.
 	* This texture is not going to be streamed to be available right away.
@@ -2405,10 +2464,6 @@ public:
 	ENGINE_API bool HandleDumpParticleMemCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 #endif
 
-#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
-	ENGINE_API bool HandleProfileGPUCommand( const TCHAR* Cmd, FOutputDevice& Ar );	
-#endif
-
 #if WITH_DUMPGPU
 	ENGINE_API bool HandleDumpGPUCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 #endif
@@ -2440,8 +2495,6 @@ public:
 #if WITH_EDITOR
 	ENGINE_API bool HandleDumpShaderCompileStatsCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 #endif
-	ENGINE_API bool HandleProfileCommand( const TCHAR* Cmd, FOutputDevice& Ar );
-	ENGINE_API bool HandleProfileGPUHitchesCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleShaderComplexityCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 	ENGINE_API bool HandleFreezeRenderingCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );
 	ENGINE_API bool HandleStartFPSChartCommand( const TCHAR* Cmd, FOutputDevice& Ar );
@@ -3012,6 +3065,28 @@ public:
 		return ServiceLocator.ToSharedRef();
 	}
 
+	/**
+	 * Disables garbage collection until the time limit or free memory threshold are exceeded, or ResumeGarbageCollection is called
+	 * Cvars gc.PauseGCTimeLimitSeconds and gc.PauseGCFreeMemThresholdMB can be used to specify time and memory thresholds for
+	 * auto-resume.
+	 *
+	 */
+	ENGINE_API void PauseGarbageCollection();
+
+	/**
+	 * Re-enables garbage collection following a call to PauseGarbageCollection
+	 *
+	 * @return true if garbage collection was paused or false otherwise
+	 */
+	ENGINE_API bool ResumeGarbageCollection();
+
+	/**
+	 * Checks if GC is paused
+	 *
+	 * @return true if garbage collection is paused or false otherwise
+	 */
+	ENGINE_API bool IsGarbageCollectionPaused();
+
 protected:
 
 	/** Portal RPC client. */
@@ -3104,8 +3179,6 @@ public:
 		bool bSkipCompilerGeneratedDefaults;
 		bool bNotifyObjectReplacement;
 		bool bClearReferences;
-		UE_DEPRECATED(5.4, "This isn't used anymore by the code.")
-		bool bDontClearReferenceIfNewerClassExists;
 		bool bReplaceInternalReferenceUponRead; // While reading back object ptr, immediately replace them if they are in the replacement map.
 
 		// In cases where the SourceObject will no longer be able to look up its correct Archetype, it can be supplied
@@ -3273,6 +3346,9 @@ public:
 
 	/** Returns true if the netdriver will run with Iris enable. */
 	ENGINE_API bool WillNetDriverUseIris(const FWorldContext& Context, FName InNetDriverDefinition, FName InNetDriverName) const;
+
+	/** Returns true if the netdriver will run server NetConnection::Tick in parallel (only when using Iris) */
+	ENGINE_API bool WillNetDriverUseParallelNetConnectionTick(const FWorldContext& Context, const FName InNetDriverDefinition, const FName InNetDriverName) const;
 	
 	/** A configurable list of actors that are automatically spawned upon server startup (just prior to InitGame) */
 	UPROPERTY(config)
@@ -3436,7 +3512,17 @@ public:
 
 	ENGINE_API virtual bool LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetGame* Pending, FString& Error );
 
-	virtual void RedrawViewports( bool bShouldPresent = true ) { }
+	/** Register a viewport to be drawn each frame. */
+	ENGINE_API void RegisterViewport(TSharedRef<FViewport> Viewport);
+
+	/** Unregister a viewport to stop drawing to it. */
+	ENGINE_API void UnregisterViewport(TSharedRef<FViewport> Viewport);
+
+	/**
+	 * Redraws all viewports.
+	 * @param	bShouldPresent	Whether we want this frame to be presented
+	 */
+	ENGINE_API virtual void RedrawViewports(bool bShouldPresent = true);
 
 	virtual void TriggerStreamingDataRebuild() { }
 
@@ -3536,24 +3622,6 @@ public:
 	 * @param InWorldContext The optional world context for which we want to check references to additional "must-destroy" objects.
 	 */
 	ENGINE_API virtual void CheckAndHandleStaleWorldObjectReferences(FWorldContext* InWorldContext = nullptr);
-
-	/**
-	 * Attempts to find what is referencing a world that should have been garbage collected
-	 * @param ObjectToFindReferencesTo World or its package (or any object from the world package that should've been destroyed)
-	 * @param Verbosity Verbosity (can be fatal or non-fatal) with which to print the error message with
-	 */
-	UE_DEPRECATED(5.1, "Please use FReferenceChainSearch::FindAndPrintStaleReferencesToObject")
-	static ENGINE_API void FindAndPrintStaleReferencesToObject(UObject* ObjectToFindReferencesTo, ELogVerbosity::Type Verbosity);
-
-	/**
-	 * Attempts to find a reference chain leading to a world that should have been garbage collected
-	 * @param ObjectToFindReferencesTo World or its package (or any object from the world package that should've been destroyed)
-	 * @param Options Determines how the stale references messages should be logged
-	 */
-	UE_DEPRECATED(5.3, "Please use FReferenceChainSearch::FindAndPrintStaleReferencesToObject")
-	static ENGINE_API FString FindAndPrintStaleReferencesToObject(UObject* ObjectToFindReferencesTo, EPrintStaleReferencesOptions Options);
-	UE_DEPRECATED(5.3, "Please use FReferenceChainSearch::FindAndPrintStaleReferencesToObjects")
-	static ENGINE_API TArray<FString> FindAndPrintStaleReferencesToObjects(TConstArrayView<UObject*> ObjectsToFindReferencesTo, EPrintStaleReferencesOptions Options);
 
 	ENGINE_API FWorldContext& CreateNewWorldContext(EWorldType::Type WorldType);
 
@@ -3975,6 +4043,7 @@ private:
 	ENGINE_API bool ToggleStatNamedEvents(UWorld* World, FCommonViewportClient* ViewportClient, const TCHAR* Stream = nullptr);
 	ENGINE_API bool ToggleStatVerboseNamedEvents(UWorld* World, FCommonViewportClient* ViewportClient, const TCHAR* Stream = nullptr);
 	ENGINE_API bool ToggleStatUnit(UWorld* World, FCommonViewportClient* ViewportClient, const TCHAR* Stream = nullptr);
+	ENGINE_API bool ToggleStatThermals(UWorld* World, FCommonViewportClient* ViewportClient, const TCHAR* Stream = nullptr);
 #if !UE_BUILD_SHIPPING
 	ENGINE_API bool PostStatSoundModulatorHelp(UWorld* World, FCommonViewportClient* ViewportClient, const TCHAR* Stream = nullptr);
 	ENGINE_API bool ToggleStatUnitCriticalPath(UWorld* World, FCommonViewportClient* ViewportClient, const TCHAR* Stream = nullptr);
@@ -4007,6 +4076,7 @@ private:
 	ENGINE_API int32 RenderStatLevels(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation = nullptr, const FRotator* ViewRotation = nullptr);
 	ENGINE_API int32 RenderStatLevelMap(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation = nullptr, const FRotator* ViewRotation = nullptr);
 	ENGINE_API int32 RenderStatUnit(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation = nullptr, const FRotator* ViewRotation = nullptr);
+	ENGINE_API int32 RenderStatThermals(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation = nullptr, const FRotator* ViewRotation = nullptr);
 	ENGINE_API int32 RenderStatDrawCount(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation = nullptr, const FRotator* ViewRotation = nullptr);
 #if !UE_BUILD_SHIPPING
 	ENGINE_API int32 RenderStatSoundReverb(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation = nullptr, const FRotator* ViewRotation = nullptr);
@@ -4030,6 +4100,11 @@ private:
 public:
 	/** Set priority and affinity on game thread either from ini file or from FPlatformAffinity::GetGameThreadPriority()*/
 	ENGINE_API void SetPriorityAndAffinityOnGameThread();
+
+protected:
+	/** Viewports to draw each frame. */
+	TArray<TSharedRef<FViewport>> ActiveViewports;
+	UE::FMutex ActiveViewportsMutex;
 };
 
 /** Global engine pointer. Can be 0 so don't use without checking. */

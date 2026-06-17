@@ -51,7 +51,9 @@ void SSubobjectBlueprintEditor::Construct(const FArguments& InArgs)
 	HideComponentClassCombo = InArgs._HideComponentClassCombo;
 	bAllowTreeUpdates = true;
 	UICustomization = InArgs._SCSEditorUICustomization;
-	
+
+	InitScopeRow(TEXT("Blueprint Subobject Editor"));
+
 	CreateCommandList();
 
 	// Build the tree widget
@@ -144,13 +146,36 @@ void SSubobjectBlueprintEditor::Construct(const FArguments& InArgs)
 
 	+ SVerticalBox::Slot()
 	[
-		SNew(SBorder)
-		.BorderImage(FAppStyle::Get().GetBrush("SCSEditor.Background"))
-		.Padding(4.f)
-		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ComponentsPanel")))
-		.Visibility(this, &SSubobjectBlueprintEditor::GetComponentsTreeVisibility)
+		SNew(SOverlay)
+		+ SOverlay::Slot()
 		[
-			TreeWidget.ToSharedRef()
+			SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("SCSEditor.Background"))
+			.Padding(4.f)
+			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ComponentsPanel")))
+			.Visibility(this, &SSubobjectBlueprintEditor::GetComponentsTreeVisibility)
+			[
+				TreeWidget.ToSharedRef()
+			]
+		]
+		+ SOverlay::Slot()
+		[
+			SAssignNew(TreeViewOverlay, SBox)
+			.Visibility_Lambda([this]()
+			{
+				const bool bTreeIsVisible = GetComponentsTreeVisibility() == EVisibility::Visible;
+				const bool bSupportsOverlay = UICustomization && UICustomization->SupportsTreeViewOverlay(*this);
+
+				if (bTreeIsVisible && bSupportsOverlay)
+				{
+					const bool bIsDragging = FSlateApplication::Get().IsDragDropping();
+					return bIsDragging ? EVisibility::Visible : EVisibility::HitTestInvisible;
+				}
+				return EVisibility::Collapsed;
+			})
+			[
+				UICustomization ? UICustomization->ConstructTreeViewOverlay(SharedThis(this)) : SNullWidget::NullWidget
+			]
 		]
 	];
 
@@ -183,6 +208,18 @@ void SSubobjectBlueprintEditor::Construct(const FArguments& InArgs)
 }
 
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+void SSubobjectBlueprintEditor::UpdateTree(bool bRegenerateTreeNodes)
+{
+	SSubobjectEditor::UpdateTree(bRegenerateTreeNodes);
+	if (TreeViewOverlay.IsValid())
+	{
+		if (UICustomization && UICustomization->SupportsTreeViewOverlay(*this))
+		{
+			TreeViewOverlay->SetContent(UICustomization->ConstructTreeViewOverlay(SharedThis(this)));
+		}
+	}
+}
 
 void SSubobjectBlueprintEditor::OnDeleteNodes()
 {

@@ -28,6 +28,7 @@
 #include "Unix/UnixPlatformRealTimeSignals.h"
 #include "Unix/UnixPlatformRunnableThread.h"
 #include "HAL/ExceptionHandling.h"
+#include "HAL/ThreadManager.h"
 #include "Stats/Stats.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "BuildSettings.h"
@@ -37,6 +38,12 @@
 #include <atomic>
 
 extern CORE_API bool GIsGPUCrashed;
+
+static TAutoConsoleVariable<bool> CVarUnixCaptureAllThreadStacks(
+	TEXT("unix.CaptureAllThreadStacksOnCrash"),
+	true,
+	TEXT("When true, capture callstacks from all threads during crash reporting.\n")
+	TEXT("Set to false to disable if this causes issues such as hangs or recursive crashes."));
 
 FString DescribeSignal(int32 Signal, siginfo_t* Info, ucontext_t *Context)
 {
@@ -168,7 +175,7 @@ void GracefulTerminationHandler(int32 Signal, siginfo_t* Info, void* Context)
 
 void CreateExceptionInfoString(int32 Signal, siginfo_t* Info, ucontext_t *Context)
 {
-	FString ErrorString = TEXT("Unhandled Exception: ");
+	FString ErrorString = "Unhandled Exception: ";
 	ErrorString += DescribeSignal(Signal, Info, Context);
 	FCString::Strncpy(GErrorExceptionDescription, *ErrorString, FMath::Min(ErrorString.Len() + 1, (int32)UE_ARRAY_COUNT(GErrorExceptionDescription)));
 }
@@ -331,6 +338,96 @@ void FUnixCrashContext::CaptureThreadStackTrace(uint32_t ThreadId)
 		//  and this function by definition is just capturing the state of some other specific thread
 		//  (and not some instrumentation point or instruction pointer that generated a signal)
 	}
+}
+
+// Defined in UnixPlatformStackWalk.cpp - prevents deliberate crash on timeout during crash handling
+extern bool GUnixStackWalkNoCrashOnTimeout;
+
+void FUnixCrashContext::CaptureAllThreadContexts()
+{
+#if PLATFORM_SUPPORTS_ALL_THREAD_BACKTRACES
+	if (!CVarUnixCaptureAllThreadStacks.AsVariable()->GetBool())
+	{
+		return;
+	}
+
+	const uint32 CrashThreadId = FPlatformTLS::GetCurrentThreadId();
+
+	// Reserve upfront to minimize allocations during crash handling.
+	// ~1KB per thread XML entry, 128 threads max = ~128KB.
+	AllThreadContextsString.Reserve(128 * 1024);
+
+	// Prevent recursive crash if a thread is unresponsive during stack capture
+	GUnixStackWalkNoCrashOnTimeout = true;
+
+	FThreadManager::Get().ForEachThreadStackBackTrace(
+		[this, CrashThreadId](uint32 ThreadId, const TCHAR* ThreadName, const TConstArrayView<uint64>& StackTrace)
+		{
+			TArray<FCrashStackFrame> PortableStack;
+			if (ThreadId == CrashThreadId && CallStack.Num() > 0)
+			{
+				// For the crashing thread, use the already-captured CallStack which has
+				// better accuracy from the signal context than a re-capture would
+				PortableStack = CallStack;
+			}
+			else
+			{
+				GetPortableCallStack(StackTrace.GetData(), StackTrace.Num(), PortableStack);
+			}
+
+			// Skip threads where we failed to capture a callstack (e.g. thread already
+			// exited, or the RT signal could not be delivered). This matches Windows
+			// behavior where such threads don't appear with empty stacks.
+			if (PortableStack.Num() == 0 && ThreadId != CrashThreadId)
+			{
+				return true;
+			}
+
+			// Format as XML and append
+			int32 MaxModuleNameLen = 0;
+			for (const FCrashStackFrame& StFrame : PortableStack)
+			{
+				MaxModuleNameLen = FMath::Max(MaxModuleNameLen, StFrame.ModuleName.Len());
+			}
+
+			AllThreadContextsString += TEXT("<Thread>");
+			{
+				AllThreadContextsString += TEXT("<CallStack>");
+				FString CallstackStr;
+				for (const FCrashStackFrame& StFrame : PortableStack)
+				{
+					CallstackStr += FString::Printf(TEXT("%-*s 0x%016llx + %-16llx"), MaxModuleNameLen + 1, *StFrame.ModuleName, StFrame.BaseAddress, StFrame.Offset);
+					CallstackStr += LINE_TERMINATOR;
+				}
+				AppendEscapedXMLString(AllThreadContextsString, *CallstackStr);
+				AllThreadContextsString += TEXT("</CallStack>");
+				AllThreadContextsString += LINE_TERMINATOR;
+			}
+			AllThreadContextsString += FString::Printf(TEXT("<IsCrashed>%s</IsCrashed>"), ThreadId == CrashThreadId ? TEXT("true") : TEXT("false"));
+			AllThreadContextsString += LINE_TERMINATOR;
+			AllThreadContextsString += TEXT("<Registers></Registers>");
+			AllThreadContextsString += LINE_TERMINATOR;
+			AllThreadContextsString += FString::Printf(TEXT("<ThreadID>%d</ThreadID>"), ThreadId);
+			AllThreadContextsString += LINE_TERMINATOR;
+			AllThreadContextsString += TEXT("<ThreadName>");
+			AppendEscapedXMLString(AllThreadContextsString, ThreadName);
+			AllThreadContextsString += TEXT("</ThreadName>");
+			AllThreadContextsString += LINE_TERMINATOR;
+			AllThreadContextsString += TEXT("</Thread>");
+			AllThreadContextsString += LINE_TERMINATOR;
+
+			return true;
+		});
+
+	GUnixStackWalkNoCrashOnTimeout = false;
+#endif
+}
+
+bool FUnixCrashContext::GetPlatformAllThreadContextsString(FString& OutStr) const
+{
+	OutStr = AllThreadContextsString;
+	AllThreadContextsString.Empty();
+	return !OutStr.IsEmpty();
 }
 
 void FUnixCrashContext::GetPortableCallStack(const uint64* StackFrames, int32 NumStackFrames, TArray<FCrashStackFrame>& OutCallStack) const
@@ -620,7 +717,11 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 		if (IFileManager::Get().MakeDirectory(*CrashInfoAbsolute, true))
 		{
 			// generate additional files from providers.
-			DumpAdditionalContext(*CrashInfoFolder);
+			FAdditionalCrashContextParams Params =
+			{
+				.CrashedThreadId = GetCrashedThreadId()
+			};
+			DumpAdditionalContext(*CrashInfoFolder, Params);
 
 			// generate "minidump"
 			GenerateReport(FPaths::Combine(*CrashInfoAbsolute, TEXT("Diagnostics.txt")));
@@ -699,13 +800,13 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 					}
 					else
 					{
-						FFileHelper::SaveStringToFile(FString(TEXT("Log not available, too large for submission to crash reporting backend")), *LogDstAbsolute);
+						FFileHelper::SaveStringToFile(FString("Log not available, too large for submission to crash reporting backend"), *LogDstAbsolute);
 					}
 				}
 			}
 			else if (TotalDiskFreeSpace >= MaxFileSizeForCrashLog)
 			{
-				FFileHelper::SaveStringToFile(FString(TEXT("Log not available, server has low available disk space")), *LogDstAbsolute);
+				FFileHelper::SaveStringToFile(FString("Log not available, server has low available disk space"), *LogDstAbsolute);
 			}
 #endif // !NO_LOGGING
 
@@ -724,7 +825,7 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 #endif
 			FString CrashReportLogFilename = LogBaseFilename + TEXT("-CRC") + LogExtension;
 			FString CrashReportLogFilepath = FPaths::Combine(*LogFolder, *CrashReportLogFilename);
-			FString CrashReportClientArguments = TEXT(" -Abslog=");
+			FString CrashReportClientArguments = " -Abslog=";
 			CrashReportClientArguments += TEXT("\"\"") + CrashReportLogFilepath + TEXT("\"\"");
 			CrashReportClientArguments += TEXT(" ");
 
@@ -796,7 +897,7 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 						// If all slots are uploading on a server, skip the report instead of hitching
 						if (IsRunningDedicatedServer())
 						{
-							UE_LOG(LogCore, Warning, TEXT("Too many reports already in progress, skipping upload of this one."));
+							UE_LOGF(LogCore, Warning, "Too many reports already in progress, skipping upload of this one.");
 							bFoundEmptySlot = true;
 						}
 						else
@@ -815,7 +916,7 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 								// Take over this uploading slot and kill it
 								if (UnixCrashReporterTracker::Processes[0].Status.compare_exchange_weak(IsUploading, IsKilling))
 								{
-									UE_LOG(LogCore, Warning, TEXT("Terminated CrashReport process[0]"));
+									UE_LOGF(LogCore, Warning, "Terminated CrashReport process[0]");
 
 									FPlatformProcess::TerminateProc(UnixCrashReporterTracker::Processes[0].Process);
 									UnixCrashReporterTracker::Processes[0].Process = FProcHandle();
@@ -850,7 +951,7 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 		}
 		else
 		{
-			UE_LOG(LogCore, Warning, TEXT("MakeDirectory %s failed"), *CrashInfoAbsolute);
+			UE_LOGF(LogCore, Warning, "MakeDirectory %ls failed", *CrashInfoAbsolute);
 		}
 	}
 
@@ -885,6 +986,7 @@ void DefaultCrashHandler(const FUnixCrashContext & Context)
 
 	// at this point we should already be using malloc crash handler (see PlatformCrashHandler)
 	const_cast<FUnixCrashContext&>(Context).CaptureStackTrace(Context.ErrorFrame);
+	const_cast<FUnixCrashContext&>(Context).CaptureAllThreadContexts();
 	if (GLog)
 	{
 		GLog->Panic();

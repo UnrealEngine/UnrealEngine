@@ -69,7 +69,7 @@ EBTNodeResult::Type UBTTask_RunDynamicStateTree::ExecuteTask(UBehaviorTreeCompon
 
 	FStateTreeExecutionContext Context(*OwnerComp.GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
 	SetContextDataDelegate.ExecuteIfBound(Context, OwnerComp, InjectionTag);
-	const EStateTreeRunStatus StartStatus = Context.Start(&StateTreeRef.GetParameters());
+	const EStateTreeRunStatus StartStatus = Context.Start(StateTreeRef.GetGlobalParameters());
 	return GameplayStateTreeBTUtils::StateTreeRunStatusToBTNodeResult(StartStatus);
 }
 

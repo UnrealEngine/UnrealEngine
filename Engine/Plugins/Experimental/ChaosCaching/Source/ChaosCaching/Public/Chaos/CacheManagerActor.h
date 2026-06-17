@@ -224,10 +224,18 @@ public:
 	UPROPERTY(EditAnywhere, Interp, BlueprintReadWrite, Category = "Caching", meta=(SequencerTrackClass="/Script/MovieSceneTracks.MovieSceneFloatTrack"))
 	float StartTime;
 
-	// if true, cache will start automatically on begin play ( playing or recording )
-	// if false, the function Start must be used to tsrat the cache again ( and can be stopped again using Stop )
+	/**
+	* if true, cache will start automatically on begin play(playing or recording)
+	* if false, the function Start must be used to tsrat the cache again ( and can be stopped again using Stop )
+	*/
 	UPROPERTY(EditAnywhere, Category = "Caching")
 	bool bStartOnBeginPlay;
+
+	/**
+	* When in static pose, replay the breaking and collision events through the Chaos Event Relay
+	*/
+	UPROPERTY(EditAnywhere, Category = "Caching", meta = (EditCondition = "CacheMode == ECacheMode::None"))
+	bool bReplayEventsInStaticPoseMode = true;
 
 	/** AActor interface */
 	CHAOSCACHING_API void TickActor(float DeltaTime, enum ELevelTick TickType, FActorTickFunction& ThisTickFunction) override;
@@ -267,7 +275,7 @@ public:
 	* Note this will be ignored for evaluating in Play mode ( for that case, make sure to use Start(time) instead as this will properly stop the physics thread evalution and restert it after setting the time )
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Caching")
-	void SetCurrentTime(float CurrentTime);
+	CHAOSCACHING_API void SetCurrentTime(float CurrentTime);
 
 	/* 
 	* Start the cache evaluation at a specific time 
@@ -275,13 +283,13 @@ public:
 	* only works when the cache is in Static Pose or Play mode
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Caching")
-	void Start(float InStartTime = 0);
+	CHAOSCACHING_API void Start(float InStartTime = 0);
 
 	/* 
 	* stop the cache from eveluating 
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Caching")
-	void Stop();
+	CHAOSCACHING_API void Stop();
 
 	/** 
 	 * Resets all components back to the world space transform they had when the cache for them was originally recorded
@@ -376,6 +384,7 @@ protected:
 	UFUNCTION(BlueprintCallable, Category = "Caching")
 	CHAOSCACHING_API void SetCacheCollection(UChaosCacheCollection* InCacheCollection);
 
+public:
 	/**
 	 * Triggers a component to play or record.
 	 * If the cache manager has an observed component entry for InComponent and it is a triggered entry
@@ -398,6 +407,7 @@ protected:
 	UFUNCTION(BlueprintCallable, Category = "Caching")
 	CHAOSCACHING_API void TriggerAll();
 
+protected:
 	/** Enable playback for a specific component using its cache name */
 	UFUNCTION(BlueprintCallable, Category = "Caching")
 	CHAOSCACHING_API void EnablePlaybackByCache(FName InCacheName, bool bEnable);
@@ -462,6 +472,9 @@ private:
 
 	// since the object persists
 	float StartTimeAtBeginPlay;
+
+	// previous start time so we can keep track of the elasped time between SetStartTime calls
+	float PreviousStartTime;
 
 	bool bRestartSimulation = false; // if restart for a specified time range
 	float RestartTimeStart = TNumericLimits<float>::Max(); // if bRestartSimulation, use RestartTimeStart as an offset when saving, and clear cache data in [RestartTimeStart, RestartTimeEnd] 

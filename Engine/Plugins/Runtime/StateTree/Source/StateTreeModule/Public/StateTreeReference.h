@@ -43,6 +43,20 @@ struct FStateTreeReference
 		return StateTree;
 	}
 
+	/** @return the parameters for the referenced StateTree asset. */
+	FConstStructView GetGlobalParameters() const
+	{
+		ConditionallySyncParameters();
+		return Parameters.GetValue();
+	}
+
+	/** @return the parameters for the referenced StateTree asset. */
+	FStructView GetMutableGlobalParameters()
+	{
+		ConditionallySyncParameters();
+		return Parameters.GetMutableValue();
+	}
+
 	/** @return reference to the parameters for the referenced StateTree asset. */
 	const FInstancedPropertyBag& GetParameters() const
 	{
@@ -149,7 +163,7 @@ private:
 	FGameplayTag StateTag;
 
 	/** State Tree and parameters to replace the linked state asset with. */
-	UPROPERTY(EditAnywhere, Category = "StateTree", meta=(SchemaCanBeOverriden))
+	UPROPERTY(EditAnywhere, Category = "StateTree", DisplayName = "State Tree", meta=(SchemaCanBeOverriden))
 	FStateTreeReference StateTreeReference;
 	
 	friend class FStateTreeReferenceOverridesDetails;

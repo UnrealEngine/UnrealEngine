@@ -17,6 +17,10 @@ void FMassGameplayEditorModule::StartupModule()
 	RegisterSectionMappings();
 	
 	PropertyModule.NotifyCustomizationModuleChanged();
+
+	// Ensure dependencies are loaded. We rely on subsystems within them.
+	FModuleManager& ModuleManager = FModuleManager::Get();
+	ModuleManager.LoadModuleChecked("MassEntityEditor");
 }
 
 void FMassGameplayEditorModule::ShutdownModule()

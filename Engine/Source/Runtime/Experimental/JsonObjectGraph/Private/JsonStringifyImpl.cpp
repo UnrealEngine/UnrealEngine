@@ -19,6 +19,17 @@
 #include "UObject/PropertyOptional.h"
 #include "UObject/Package.h"
 #include "UObject/TextProperty.h"
+#include "UObject/VerseValueProperty.h"
+
+#if WITH_EDITORONLY_DATA
+#include "UObject/InstanceDataObjectUtils.h"
+#include "UObject/PropertyBagRepository.h"
+#include "UObject/UObjectThreadContext.h"
+#endif// WITH_EDITORONLY_DATA
+
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#include "UObject/LinkerLoad.h"
+#endif
 
 namespace UE::Private
 {
@@ -45,6 +56,15 @@ struct FPackageReferenceFinder : public FArchiveUObject
 		{
 			((UObject*)Obj)->Serialize(*this);
 		}
+		
+#if WITH_EDITORONLY_DATA
+		UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
+		const UObject* InstanceDataObject = Repository.FindInstanceDataObject(Obj);
+		if (InstanceDataObject)
+		{
+			InstanceDataObject->GetClass()->SerializeBin(*this, (UObject*)InstanceDataObject);
+		}
+#endif//WITH_EDITORONLY_DATA
 	}
 
 private:
@@ -102,7 +122,7 @@ static void GatherExports(
 	{
 		// const hacks and GetObjects expressiveness junk
 		TArray<UObject*> DisallowedSubObjects;
-		GetObjectsWithOuter(Obj, DisallowedSubObjects, true, RF_Transient);
+		GetObjectsWithOuter(Obj, DisallowedSubObjects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient);
 		for (UObject* DisallowedObj : DisallowedSubObjects)
 		{
 			DisallowSet.Add(DisallowedObj);
@@ -133,7 +153,7 @@ static void GatherExports(
 			// add all immediate roots of a package, if filter 'editor only' objects
 			// exclude any object that are of an editor only native type:
 			TArray<UObject*> PackageInners;
-			GetObjectsWithOuter(Iter, PackageInners, false, RF_Transient);
+			GetObjectsWithOuter(Iter, PackageInners, EGetObjectsFlags::None, RF_Transient);
 			if (bFilterEditorOnly)
 			{
 				FilterEditorOnlyObjects(PackageInners);
@@ -146,6 +166,9 @@ static void GatherExports(
 
 		OutExports.Add(Iter);
 
+		// The object graph is incomplete when using UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		// and so we won't be able to do full graph analysis:
+#if !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		ScratchRefs.Add(Iter->GetClass());
 		FPackageReferenceFinder ReferencedObjects(Iter, ScratchRefs, bFilterEditorOnly);
 		for (const UObject* Obj : ScratchRefs)
@@ -180,7 +203,24 @@ static void GatherExports(
 			PendingRefs.Add(Obj);
 		}
 		ScratchRefs.Reset();
+#endif
 	}
+	
+	// Instead in UE_INTERNAL_UNIVERSAL_PLACEHOLDERS we treat all
+	// roots as UPackage and gather all children recursively.
+	// In this configuration we cannot reliably categorize objects as
+	// editor only vs. not because that determination is made
+	// by native code and uproject/uplugin structure - neither of 
+	// which are loaded when using placeholders:
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	checkf(!bFilterEditorOnly, TEXT("Cannot reliably filter editor only objects in this configuration"));
+	for(const UObject* Root : OutRoots)
+	{
+		TArray<UObject*> ObjectInners;
+		GetObjectsWithOuter(Root, ObjectInners, EGetObjectsFlags::IncludeNestedObjects, RF_Transient);
+		OutExports.Append(ObjectInners);
+	}
+#endif
 }
 
 static void WriteObjectPath(FUtf8StringBuilderBase& OutPath, const UObject* ForObject, const UObject* OuterLimit)
@@ -243,9 +283,16 @@ FJsonStringifyImpl::FJsonStringifyImpl(TConstArrayView<const UObject*> Roots, co
 	, MemoryWriter(Result)
 	, Writer(FJsonWriter::Create(&MemoryWriter))
 	, CurrentObject(nullptr)
+	, RootPackage(nullptr)
 {
 	const bool bFilterEditorOnly = (Options.Flags & EJsonStringifyFlags::FilterEditorOnlyData) != EJsonStringifyFlags::Default;
 	TArray<const UObject*> Exports;
+	// If the requested graph is simple we can store the root package and 
+	// include said package's metadata in the result:
+	if(Roots.Num() == 1 && Roots[0] && Roots[0]->IsA<UPackage>())
+	{
+		RootPackage = Cast<UPackage>(Roots[0]);
+	}
 	GatherExports(Roots, {}, bFilterEditorOnly, RootObjects, Exports);
 
 	ObjectsToExport = TSet<const UObject*>(Exports);
@@ -320,10 +367,7 @@ void FJsonStringifyImpl::ToJsonBytes()
 	}
 	Writer->WriteArrayEnd();
 	
-	if(ShouldWritePackageSummary())
-	{
-		WritePackageSummary();
-	}
+	WritePackageSummary();
 
 	Writer->WriteObjectEnd();
 	// Result is now populated with Json representation
@@ -340,13 +384,19 @@ void FJsonStringifyImpl::WriteObjectToJson(const UObject* Object)
 	// Write native UObject data - name, type, flags, native user serialize, etc
 	WriteNativeObjectData();
 
-	for (TFieldIterator<FProperty> FieldIt(Object->GetClass()); FieldIt; ++FieldIt)
-	{
-		FProperty* Property = *FieldIt;
-		const UObject* ValidatedArchtype = ArchetypeClass && ArchetypeClass->IsChildOf(Property->GetOwnerClass()) ?
-			Archetype : nullptr;
+#if WITH_EDITORONLY_DATA
+	// attempt to write the IDO instead since it will have more info. if that fails, fallback to the regular object
+	if (!TryWriteInstanceDataObjectProperties(Object))
+#endif // WITH_EDITORONLY_DATA
+	{ 
+		for (TFieldIterator<FProperty> FieldIt(Object->GetClass()); FieldIt; ++FieldIt)
+		{
+			FProperty* Property = *FieldIt;
+			const UObject* ValidatedArchtype = ArchetypeClass && ArchetypeClass->IsChildOf(Property->GetOwnerClass()) ?
+				Archetype : nullptr;
 
-		WriteIdentifierAndValueToJson(Object, ValidatedArchtype, Property);
+			WriteIdentifierAndValueToJson(Object, ValidatedArchtype, Property);
+		}
 	}
 	// We may have inner objects that were not referenced directly by this object, 
 	// but will be referenced by other objects in the graph. We must write them here, or we
@@ -374,26 +424,31 @@ void FJsonStringifyImpl::WriteNativeObjectData()
 	Writer->WriteValue(UE_JSON_OBJECT_FLAGS_KEY_TCHAR, Object->GetFlags() & RF_Load);
 	Writer->WriteObjectEnd();
 
-	// This is tricky, we have no good mechanism for detecting whether an object wants a structured
-	// serialization or a traditional stream serialization. So I've decided to 'try' the structured
-	// serializer and if it writes nothing we fall back to the stream (FArchive) serializer. Hopefully
-	// some day we get rid of FStructuredArchive as it does not spark joy.
+	// Native serializers may produce huge amounts of data that add a size and performance overhead.
+	// They can be optionally disabled in scenarios where this data is less important.
+	if (!(WriteOptions.Flags & EJsonStringifyFlags::DisableNativeSerializers))
+	{
+		// This is tricky, we have no good mechanism for detecting whether an object wants a structured
+		// serialization or a traditional stream serialization. So I've decided to 'try' the structured
+		// serializer and if it writes nothing we fall back to the stream (FArchive) serializer. Hopefully
+		// some day we get rid of FStructuredArchive as it does not spark joy.
 #if WITH_TEXT_ARCHIVE_SUPPORT
-	TArray<uint8> StructuredData = StructuredDataToJson(Object, Writer->GetIndentLevel());
-	if (!StructuredData.IsEmpty())
-	{
-		Writer->WriteIdentifierPrefix(UE_JSON_OBJECT_STRUCTURED_DATA_KEY_TCHAR);
-		Writer->WriteJsonRaw(FAnsiStringView((ANSICHAR*)StructuredData.GetData(), StructuredData.Num()));
-	}
-	else
-#endif
-	{
-		// no useful native structured data, write the native serial data:
-		TArray<uint8> SerialData = SerialDataToJson(Object, Writer->GetIndentLevel());
-		if (!SerialData.IsEmpty())
+		TArray<uint8> StructuredData = StructuredDataToJson(Object, Writer->GetIndentLevel());
+		if (!StructuredData.IsEmpty())
 		{
-			Writer->WriteIdentifierPrefix(UE_JSON_OBJECT_SERIAL_DATA_KEY_TCHAR);
-			Writer->WriteJsonRaw(FAnsiStringView((ANSICHAR*)SerialData.GetData(), SerialData.Num()));
+			Writer->WriteIdentifierPrefix(UE_JSON_OBJECT_STRUCTURED_DATA_KEY_TCHAR);
+			Writer->WriteJsonRaw(FAnsiStringView((ANSICHAR*)StructuredData.GetData(), StructuredData.Num()));
+		}
+		else
+#endif
+		{
+			// no useful native structured data, write the native serial data:
+			TArray<uint8> SerialData = SerialDataToJson(Object, Writer->GetIndentLevel());
+			if (!SerialData.IsEmpty())
+			{
+				Writer->WriteIdentifierPrefix(UE_JSON_OBJECT_SERIAL_DATA_KEY_TCHAR);
+				Writer->WriteJsonRaw(FAnsiStringView((ANSICHAR*)SerialData.GetData(), SerialData.Num()));
+			}
 		}
 	}
 
@@ -412,17 +467,45 @@ void FJsonStringifyImpl::WriteNativeObjectData()
 	}
 }
 
+#if WITH_EDITORONLY_DATA
+bool FJsonStringifyImpl::TryWriteInstanceDataObjectProperties(const UObject* ForObject)
+{
+#if !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	// unless UNIVERSAL_PLACEHOLDERS is enabled, respect the impersonation flag.
+	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+	if (!SerializeContext || !SerializeContext->bImpersonateProperties)
+	{
+		return false;
+	}
+#endif
+
+	UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
+	const UObject* InstanceDataObject = Repository.FindInstanceDataObject(ForObject);
+	if (!InstanceDataObject)
+	{
+		return false;
+	}
+
+	for (TFieldIterator<FProperty> FieldIt(InstanceDataObject->GetClass()); FieldIt; ++FieldIt)
+	{
+		WriteIdentifierAndValueToJson(InstanceDataObject, nullptr, *FieldIt);
+	}
+	return true;
+}
+#endif// WITH_EDITORONLY_DATA
+
 void FJsonStringifyImpl::WriteIndirectlyReferencedContainedObjects(const UObject* ForObject)
 {
 	TArray<const UObject*> UnwrittenInners;
-	// @todo: naive implementation - is looping over every object here too slow?
-	for (const UObject* ObjectToExport : ObjectsToExport)
-	{
-		if (ObjectToExport->GetOuter() == ForObject && !ObjectsExported.Contains(ObjectToExport))
-		{
-			UnwrittenInners.Add(ObjectToExport);
-		}
-	}
+	ForEachObjectWithOuter(ForObject, 
+		[this, &UnwrittenInners](UObject* ObjectToExport)
+		{	
+			if(ObjectsToExport.Contains(ObjectToExport) && !ObjectsExported.Contains(ObjectToExport))
+			{
+				UnwrittenInners.Add(ObjectToExport);
+			}
+		},
+		EGetObjectsFlags::None, RF_Transient);
 
 	if (UnwrittenInners.Num() == 0)
 	{
@@ -458,11 +541,10 @@ FUtf8String FJsonStringifyImpl::WriteObjectReference(const UObject* ForObject) c
 	// Encode objects with the long standing pathname convention, we can
 	// encode a basis in the buffer to give users options when an asset
 	// is moved on the filesystem:
-	FUtf8StringBuilderBase Reference;
+	TUtf8StringBuilder<256> Reference;
 	Reference << UE_JSON_OBJECT_REF_PREFIX;
 	Reference << ForObject->GetPathName();
-
-	return Reference.ToString();
+	return FUtf8String(Reference);
 }
 
 FUtf8String FJsonStringifyImpl::WriteFieldReference(const FField* Value) const
@@ -474,11 +556,10 @@ FUtf8String FJsonStringifyImpl::WriteFieldReference(const FField* Value) const
 
 	// identical convention for FField as above, albeit with a fieldref prefix
 	// instead of a uobject:
-	FUtf8StringBuilderBase Reference;
+	TUtf8StringBuilder<256> Reference;
 	Reference << UE_JSON_FIELD_REF_PREFIX;
 	Reference << Value->GetPathName();
-
-	return Reference.ToString();
+	return FUtf8String(Reference);
 }
 
 void FJsonStringifyImpl::WriteIdentifierAndValueToJson(const void* Container, const void* DefaultContainer, const FProperty* Property)
@@ -487,6 +568,15 @@ void FJsonStringifyImpl::WriteIdentifierAndValueToJson(const void* Container, co
 	{
 		return;
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// FVCellProperty (as opposed to FVRestValueProperty) is only used by UVerseClass/UVerseStruct,
+	// where it just points back to the VClass the UStruct was derived from. It can be safely ignored.
+	if (const FVCellProperty* VerseProperty = CastField<FVCellProperty>(Property))
+	{
+		return;
+	}
+#endif
 
 	// this is inefficient for structs... but it papers over some
 	// problematic identical implementations. We will improve it
@@ -554,9 +644,11 @@ void FJsonStringifyImpl::WriteValueToJson(const void* Value, const void* Default
 		// write any tagged data for the struct - but be sure to delta serialize
 		WriteStructToJson(Value, DefaultValue, StructProperty->Struct, StructProperty->Struct);
 	}
-	else if (CastField<FObjectProperty>(Property) || CastField<FClassProperty>(Property))
+	else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
 	{
-		const UObject* Object = *(UObject**)Value;
+		const TObjectPtr<const UObject>* ObjectPtr = 
+			static_cast<const TObjectPtr<const UObject>*>(Value);
+		const UObject* Object = ObjectPtr->Get();
 		WriteObjectAsJsonToWriter(CurrentObject, Object, Writer);
 	}
 	// containers:
@@ -589,6 +681,12 @@ void FJsonStringifyImpl::WriteValueToJson(const void* Value, const void* Default
 
 void FJsonStringifyImpl::WriteIntrinsicToJson(const void* Value, const FProperty* Property)
 {
+	const FName ReferenceProperty{"ReferenceProperty"}; // this type just crashes if you try to export it
+	if(Property->GetClass()->GetFName() == ReferenceProperty)
+	{
+		return;
+	}
+
 	if (CurrentScope)
 	{
 		CurrentScope->Apply();
@@ -606,7 +704,7 @@ void FJsonStringifyImpl::WriteIntrinsicToJson(const void* Value, const FProperty
 		uint8 ValueAsIntrinsic = *(uint8*)Value;
 		if (const UEnum* EnumDef = ByteProperty->Enum)
 		{
-			FString StringValue = EnumDef->GetAuthoredNameStringByValue(ValueAsIntrinsic);
+			FString StringValue = EnumDef->GetValueOrBitfieldAsAuthoredNameString(ValueAsIntrinsic);
 			Writer->WriteValueInline(StringValue);
 		}
 		else
@@ -618,7 +716,7 @@ void FJsonStringifyImpl::WriteIntrinsicToJson(const void* Value, const FProperty
 	{
 		// export enums as strings
 		const UEnum* EnumDef = EnumProperty->GetEnum();
-		FString StringValue = EnumDef->GetAuthoredNameStringByValue(
+		FString StringValue = EnumDef->GetValueOrBitfieldAsAuthoredNameString(
 			EnumProperty->GetUnderlyingProperty()->GetSignedIntPropertyValue(Value));
 		Writer->WriteValueInline(StringValue);
 	}
@@ -627,6 +725,31 @@ void FJsonStringifyImpl::WriteIntrinsicToJson(const void* Value, const FProperty
 		FText ValueAsText = *(FText*)Value;
 		Writer->WriteValueInline(ValueAsText);
 	}
+	else if( const FFloatProperty* AsFloatProperty = CastField<FFloatProperty>(Property))
+	{
+		float ValueAsIntrinsic = *(float*)Value;
+		if(FMath::IsFinite(ValueAsIntrinsic))
+		{
+			Writer->WriteValueInline(ValueAsIntrinsic);
+		}
+		else
+		{
+			Writer->WriteValueInline(TEXT("inf"));
+		}
+
+	}
+	else if( const FDoubleProperty* AsDoubleProperty = CastField<FDoubleProperty>(Property))
+	{
+		double ValueAsIntrinsic = *(double*)Value;
+		if(FMath::IsFinite(ValueAsIntrinsic))
+		{
+			Writer->WriteValueInline(ValueAsIntrinsic);
+		}
+		else
+		{
+			Writer->WriteValueInline(TEXT("inf"));
+		}
+	}
 #define INTRINSIC_TABLE \
 INTRINSIC_ENTRY(FInt8Property, int8) \
 INTRINSIC_ENTRY(FInt16Property, int16) \
@@ -634,9 +757,7 @@ INTRINSIC_ENTRY(FIntProperty, int32) \
 INTRINSIC_ENTRY(FInt64Property, int64) \
 INTRINSIC_ENTRY(FUInt16Property, uint16) \
 INTRINSIC_ENTRY(FUInt32Property, uint32) \
-INTRINSIC_ENTRY(FUInt64Property, uint64) \
-INTRINSIC_ENTRY(FFloatProperty, float) \
-INTRINSIC_ENTRY(FDoubleProperty, double)
+INTRINSIC_ENTRY(FUInt64Property, uint64)
 
 #define INTRINSIC_ENTRY(FPropertyType, intrinsic_type) \
 	else if (const FPropertyType* As##intrinsic_type = CastField<FPropertyType>(Property)) \
@@ -829,10 +950,21 @@ void FJsonStringifyImpl::WriteMapToJson(const void* MapInstance, const FMapPrope
 		// age old question - how do you want to encode a tuple in json? I've
 		// chosen named tuple:
 		Writer->WriteObjectStartInline();
-		Writer->WriteIdentifierPrefix(UE_JSON_TMAP_KEY_KEY_TCHAR);
-		WriteValueToJson(Key, nullptr, KeyProperty);
-		Writer->WriteIdentifierPrefix(UE_JSON_TMAP_VALUE_KEY_TCHAR);
-		WriteValueToJson(Value, nullptr, ValueProperty);
+		
+		{
+			FPendingScope PropertyIdentifier(this, [Impl = this]()
+				{
+					Impl->Writer->WriteIdentifierPrefix(UE_JSON_TMAP_KEY_KEY_TCHAR);
+				});
+			WriteValueToJson(Key, nullptr, KeyProperty);
+		}
+		{
+			FPendingScope PropertyIdentifier(this, [Impl = this]()
+				{
+					Impl->Writer->WriteIdentifierPrefix(UE_JSON_TMAP_VALUE_KEY_TCHAR);
+				});
+			WriteValueToJson(Value, nullptr, ValueProperty);
+		}
 		Writer->WriteObjectEnd();
 	}
 
@@ -848,7 +980,10 @@ void FJsonStringifyImpl::WriteOptionalToJson(const void* OptionalInstnace, const
 	Writer->WriteObjectStartInline();
 	if (const void* ValueAddress = static_cast<const void*>(OptionalProperty->GetValuePointerForReadOrReplaceIfSet(OptionalInstnace)))
 	{
-		Writer->WriteIdentifierPrefix(UE_JSON_OPTIONAL_VALUE_KEY_TCHAR);
+		FPendingScope PropertyIdentifier(this, [Impl = this]()
+			{
+				Impl->Writer->WriteIdentifierPrefix(UE_JSON_OPTIONAL_VALUE_KEY_TCHAR);
+			});
 		WriteValueToJson(ValueAddress, nullptr, OptionalProperty->GetValueProperty());
 	}
 	Writer->WriteObjectEnd();
@@ -885,52 +1020,222 @@ TArray<uint8> FJsonStringifyImpl::StructuredDataToJson(const UObject* Object, in
 
 void FJsonStringifyImpl::WritePackageSummary()
 {
-	Writer->WriteIdentifierPrefix(UE_JSON_PACKAGE_SUMMARY_KEY_TCHAR);
+	FPendingScope PackageSummary(this, 
+		[this]()
+		{
+			Writer->WriteIdentifierPrefix(UE_JSON_PACKAGE_SUMMARY_KEY_TCHAR);
+			Writer->WriteObjectStartInline();
+		},
+		[this]()
+		{
+			Writer->WriteObjectEnd();
+		}
+	);
+
+	WriteCustomVersions();
+	WritePackageMetadata();
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	WriteLinkerTables();
+#endif
+}
+
+void FJsonStringifyImpl::WriteCustomVersions()
+{
+#if WITH_TEXT_ARCHIVE_SUPPORT
+	if (Versions.Num() == 0)
+	{
+		return;
+	}
+
+	if (CurrentScope)
+	{
+		CurrentScope->Apply();
+	}
+
+	// filter dupes, preserving order of first encounter - we need some stable order:
+	TSet<FGuid> Encountered;
+	Versions.SetNum(Algo::StableRemoveIf(Versions,
+		[&Encountered](const FCustomVersion& V)
+		{
+			if (Encountered.Contains(V.Key))
+			{
+				return true;
+			}
+			else
+			{
+				Encountered.Add(V.Key);
+				return false;
+			}
+		}));
+
+	Writer->WriteIdentifierPrefix(UE_JSON_CUSTOM_VERSIONS_KEY_TCHAR);
+	FJsonStringifyStructuredArchive::WriteCustomVersionValueInline(Versions, Writer->GetIndentLevel(), MemoryWriter);
+	Writer->HACK_SetPreviousTokenWrittenSquareClose(); // the above will write the custom version as an array of tuples, track that write
+#endif // WITH_TEXT_ARCHIVE_SUPPORT
+}
+
+void FJsonStringifyImpl::WritePackageMetadata()
+{
+#if WITH_METADATA
+	if(!RootPackage)
+	{
+		return;
+	}
+	
+	const FPackageFileVersion& Version = RootPackage->GetLinkerPackageVersion();
+	if(!Version.IsCompatible( 
+		FPackageFileVersion(VER_LATEST_ENGINE_UE4, EUnrealEngineObjectUE5Version::METADATA_SERIALIZATION_OFFSET)) )
+	{
+		return;
+	}
+	const FMetaData& MetaData = const_cast<UPackage*>(RootPackage)->GetMetaData();
+	const bool bHasObjectMetaData = MetaData.ObjectMetaDataMap.Num() > 0;
+	const bool bHasRootMetaData = MetaData.RootMetaDataMap.Num() > 0;
+	const bool bHasAnyMetadata = bHasObjectMetaData || bHasRootMetaData;
+	if(!bHasAnyMetadata)
+	{
+		return;
+	}
+	
+	const auto WriteNameStringMap = [this](const TMap<FName, FString>& NameStringMap)
+	{
+		Writer->WriteArrayStartInline();
+		for(const TPair<FName, FString>& Values : NameStringMap)
+		{
+			Writer->WriteObjectStart();
+			Writer->WriteValue(TEXT("Key"), Values.Key.ToString());
+			Writer->WriteValue(TEXT("Value"), Values.Value);
+			Writer->WriteObjectEnd();
+		}
+		Writer->WriteArrayEnd();
+	};
+
+	if (CurrentScope)
+	{
+		CurrentScope->Apply();
+	}
+
+	Writer->WriteIdentifierPrefix(TEXT("PackageMetadata"));
 	Writer->WriteObjectStartInline();
 
-#if WITH_TEXT_ARCHIVE_SUPPORT
-	if (Versions.Num() != 0)
+	if(bHasObjectMetaData)
 	{
-		// filter dupes, preserving order of first encounter - we need some stable order:
-		TSet<FGuid> Encountered;
-		Versions.SetNum(Algo::StableRemoveIf(Versions,
-			[&Encountered](const FCustomVersion& V)
-			{
-				if (Encountered.Contains(V.Key))
-				{
-					return true;
-				}
-				else
-				{
-					Encountered.Add(V.Key);
-					return false;
-				}
-			}));
+		Writer->WriteIdentifierPrefix(TEXT("ObjectMetadata"));
+		Writer->WriteArrayStartInline();
+		for(const TPair<FSoftObjectPath, TMap<FName, FString>>& ObjectMetaData : MetaData.ObjectMetaDataMap)
+		{
+			Writer->WriteObjectStart();
 
-		Writer->WriteIdentifierPrefix(UE_JSON_CUSTOM_VERSIONS_KEY_TCHAR);
-		FJsonStringifyStructuredArchive::WriteCustomVersionValueInline(Versions, Writer->GetIndentLevel(), MemoryWriter);
-		Writer->HACK_SetPreviousTokenWrittenSquareClose(); // the above will write the custom version as an array of tuples, track that write
+			Writer->WriteValue(TEXT("Key"), ObjectMetaData.Key.ToString());
+			
+			Writer->WriteIdentifierPrefix(TEXT("Values"));
+			WriteNameStringMap(ObjectMetaData.Value);
+
+			Writer->WriteObjectEnd();
+		}
+		Writer->WriteArrayEnd();
 	}
-#endif // WITH_TEXT_ARCHIVE_SUPPORT
+	if(bHasRootMetaData)
+	{
+		Writer->WriteIdentifierPrefix(TEXT("RootMetadata"));
+		WriteNameStringMap(MetaData.RootMetaDataMap);
+	}
 
-	// Note that there is no automatic compression here, if you add information to the package summary
-	// you should update ShouldWritePackageSummary
 	Writer->WriteObjectEnd();
+#endif // WITH_METADATA
 }
+
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+void FJsonStringifyImpl::WriteLinkerTables()
+{
+	if(!RootPackage)
+	{
+		return;
+	}
+
+	FLinkerLoad* Linker = FLinkerLoad::FindExistingLinkerForPackage(RootPackage);
+	if(!Linker)
+	{
+		return;
+	}
+
+	if(CurrentScope)
+	{
+		CurrentScope->Apply();
+	}
+
+	// The ordered list of FName strings baked into the package binary. In
+	// placeholder mode, names that only appear in stream-serialised data are invisible 
+	// in the exported object graph; the raw table makes them auditable.
+	if(Linker->NameMap.Num() > 0)
+	{
+		Writer->WriteIdentifierPrefix(UE_JSON_LINKER_NAME_TABLE_KEY_TCHAR);
+		Writer->WriteArrayStartInline();
+		Writer->WriteLineTerminator();
+		for(FNameEntryId EntryId : Linker->NameMap)
+		{
+			// FName::CreateFromDisplayId is the same conversion FLinkerLoad::operator<<(FName&)
+			// uses when deserialising a name reference: pair the entry id with number 0 (the
+			// per-reference number is stored separately in the binary, not in the table itself).
+			Writer->WriteValueInline(FName::CreateFromDisplayId(EntryId, NAME_NO_NUMBER_INTERNAL).ToString());
+		}
+		Writer->WriteArrayEnd();
+	}
+
+	// Every external object this package depends on, encoded as "uobject:" path
+	// strings using the same convention as live object references in the rest of
+	// the JSON. In placeholder mode the object graph is incomplete, so we encode
+	// all imports in the import table here.
+	//
+	// Path resolution: top-level imports (OuterIndex == null) store the full
+	// package path as ObjectName (e.g. "/Script/Engine").  Sub-imports walk the
+	// outer chain and join with '.' between a package and its direct children,
+	// then ':' (SUBOBJECT_DELIMITER_CHAR) between a direct child and its immediate
+	// subobjects, then '.' for all deeper levels — matching the convention of
+	// UObjectBaseUtility::GetPathName
+	// (e.g. "/Script/Engine.StaticMesh:SubObject.DeepSubObject").
+	const TArray<FObjectImport>& ImportMap = Linker->ImportMap;
+	if(ImportMap.Num() > 0)
+	{
+		// Returns the plain path (no prefix) for the import at Idx.
+		// Mirrors UObjectBaseUtility::GetPathName: recurse into the outer first,
+		// then append the separator and this object's name.
+		const auto BuildPath = [&ImportMap](int32 Idx, auto& Self, FUtf8StringBuilderBase& Result) -> void
+		{
+			const FObjectImport& Import = ImportMap[Idx];
+			if (!Import.OuterIndex.IsImport())
+			{
+				Import.ObjectName.AppendString(Result);
+				return;
+			}
+			const int32 OuterIdx = Import.OuterIndex.ToImport();
+			const FObjectImport& Outer = ImportMap[OuterIdx];
+			Self(OuterIdx, Self, Result);
+			// Use ':' when the outer is not a package but the outer's outer is,
+			// matching the SUBOBJECT_DELIMITER_CHAR convention in GetPathName.
+			const UTF8CHAR Sep = (Outer.OuterIndex.IsImport() && ImportMap[Outer.OuterIndex.ToImport()].OuterIndex.IsNull()) ? UTF8CHAR(':') : UTF8CHAR('.');
+			Result << Sep;
+			Import.ObjectName.AppendString(Result);
+		};
+
+		Writer->WriteIdentifierPrefix(UE_JSON_LINKER_IMPORT_TABLE_KEY_TCHAR);
+		Writer->WriteArrayStartInline();
+		Writer->WriteLineTerminator();
+		for(int32 Idx = 0; Idx < ImportMap.Num(); ++Idx)
+		{
+			TUtf8StringBuilder<256> Ref;
+			Ref << UE_JSON_OBJECT_REF_PREFIX;
+			BuildPath(Idx, BuildPath, Ref);
+			Writer->WriteValueInline(Ref.ToView());
+		}
+		Writer->WriteArrayEnd();
+	}
+}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 bool FJsonStringifyImpl::IsDeltaEncoding() const
 {
 	return !EnumHasAnyFlags(WriteOptions.Flags, EJsonStringifyFlags::DisableDeltaEncoding);
-}
-
-bool FJsonStringifyImpl::ShouldWritePackageSummary() const
-{
-	return 
-#if WITH_TEXT_ARCHIVE_SUPPORT
-		Versions.Num() > 0;
-#else
-		false;
-#endif
 }
 
 FJsonStringifyImpl::FPendingScope::FPendingScope(FJsonStringifyImpl* To, const TFunction<void()>& Prefix)

@@ -6,6 +6,8 @@
 #include "AnimationUtils.h"
 #include "AnimationCompression.h"
 #include "Async/ParallelFor.h"
+#include "Async/UniqueLock.h"
+#include "Async/SharedLock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBoneCompressionSettings)
 
@@ -25,6 +27,8 @@ UAnimBoneCompressionSettings::UAnimBoneCompressionSettings(const FObjectInitiali
 
 UAnimBoneCompressionCodec* UAnimBoneCompressionSettings::GetCodec(const FString& DDCHandle)
 {
+	UE::TSharedLock<UE::FSharedMutex> ReadLock(CodecsLock);
+
 	UAnimBoneCompressionCodec* CodecMatch = nullptr;
 	for (UAnimBoneCompressionCodec* Codec : Codecs)
 	{
@@ -40,6 +44,14 @@ UAnimBoneCompressionCodec* UAnimBoneCompressionSettings::GetCodec(const FString&
 	}
 
 	return CodecMatch;
+}
+
+void UAnimBoneCompressionSettings::PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph)
+{
+	// The Codecs array is read by GetCodec() during UAnimSequence::Serialize on async loading threads.
+	// FArrayProperty::InstanceSubobjects memmoves array elements causing a race
+	UE::TUniqueLock<UE::FSharedMutex> WriteLock(CodecsLock);
+	Super::PostLoadSubobjects(OuterInstanceGraph);
 }
 
 #if WITH_EDITORONLY_DATA
@@ -230,13 +242,13 @@ bool UAnimBoneCompressionSettings::Compress(const FCompressibleAnimData& AnimSeq
 
 			const int32 MemorySavingsFromOriginal = RawSize - CurrentSize;
 			const FString CodecLabel = Context->Codec->Description.Len() == 0 ? Context->Codec->GetName() : Context->Codec->Description;
-			UE_LOG(LogAnimationCompression, Verbose, TEXT("- %s - bytes saved(%i) from previous(%i) MaxError(%.2f) bLowersError(%d) %s"),
+			UE_LOGF(LogAnimationCompression, Verbose, "- %ls - bytes saved(%i) from previous(%i) MaxError(%.2f) bLowersError(%d) %ls",
 				*CodecLabel, MemorySavingsFromOriginal, MemorySavingsFromPrevious, ErrorStats.MaxError, bLowersError, bKeepNewCompressionMethod ? TEXT("(**Best so far**)") : TEXT(""));
 
-			UE_LOG(LogAnimationCompression, Verbose, TEXT("    bReducesErrorBelowThreshold(%d) bHasAcceptableErrorAndSavesSpace(%d) bLowersErrorAndSavesSameOrBetter(%d)"),
+			UE_LOGF(LogAnimationCompression, Verbose, "    bReducesErrorBelowThreshold(%d) bHasAcceptableErrorAndSavesSpace(%d) bLowersErrorAndSavesSameOrBetter(%d)",
 				bReducesErrorBelowThreshold, bHasAcceptableErrorAndSavesSpace, bLowersErrorAndSavesSameOrBetter);
 
-			UE_LOG(LogAnimationCompression, Verbose, TEXT("    WinningCompressorError(%f) Settings ErrorThreshold(%f) ErrorThresholdToUse(%f) bForceBelowThreshold(%d) bErrorUnderThreshold(%d)"),
+			UE_LOGF(LogAnimationCompression, Verbose, "    WinningCompressorError(%f) Settings ErrorThreshold(%f) ErrorThresholdToUse(%f) bForceBelowThreshold(%d) bErrorUnderThreshold(%d)",
 				BestErrorStats.MaxError, ErrorThreshold, ErrorThresholdToUse, bForceBelowThreshold, bErrorUnderThreshold);
 		}
 	}
@@ -272,13 +284,13 @@ bool UAnimBoneCompressionSettings::Compress(const FCompressibleAnimData& AnimSeq
 
 	if (Success)
 	{
-		UE_LOG(LogAnimationCompression, Warning, TEXT("Compression took %f seconds (total: %f seconds) (error: %f cm)"), CompressionElapsedTime, TotalCompressionTimeSecs, OutCompressedData.AnimData->BoneCompressionErrorStats.MaxError);
-		UE_LOG(LogAnimationCompression, Warning, TEXT("Compression used codec '%s' (%.2f MB for %d sequences)"), *OutCompressedData.Codec->Description, double(TotalCompressedSize) / (1024.0 * 1024.0), TotalNumSequencesCompressed);
+		UE_LOGF(LogAnimationCompression, Warning, "Compression took %f seconds (total: %f seconds) (error: %f cm)", CompressionElapsedTime, TotalCompressionTimeSecs, OutCompressedData.AnimData->BoneCompressionErrorStats.MaxError);
+		UE_LOGF(LogAnimationCompression, Warning, "Compression used codec '%ls' (%.2f MB for %d sequences)", *OutCompressedData.Codec->Description, double(TotalCompressedSize) / (1024.0 * 1024.0), TotalNumSequencesCompressed);
 	}
 	else
 	{
-		UE_LOG(LogAnimationCompression, Warning, TEXT("Compression took %f seconds (total: %f seconds)"), CompressionElapsedTime, TotalCompressionTimeSecs);
-		UE_LOG(LogAnimationCompression, Warning, TEXT("Compression failed"));
+		UE_LOGF(LogAnimationCompression, Warning, "Compression took %f seconds (total: %f seconds)", CompressionElapsedTime, TotalCompressionTimeSecs);
+		UE_LOGF(LogAnimationCompression, Warning, "Compression failed");
 	}
 #endif
 
@@ -295,92 +307,14 @@ void UAnimBoneCompressionSettings::PopulateDDCKey(const UE::Anim::Compression::F
 	{
 		if (Codec != nullptr)
 		{
-			const int64 ArchiveOffset = Ar.Tell();
 			Codec->PopulateDDCKey(KeyArgs, Ar);
-
-			if (ArchiveOffset == Ar.Tell())
-			{
-				// If nothing was written, perhaps the codec implements the old deprecated API, call it just in case
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				Codec->PopulateDDCKey(KeyArgs.AnimSequence, Ar);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-				// Again, If nothing was written, call the older deprecated API
-				if (ArchiveOffset == Ar.Tell())
-				{
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					Codec->PopulateDDCKey(Ar);
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS
-				}
-			}
-
 			NumValidCodecs++;
 		}
 	}
 
 	if (NumValidCodecs == 0)
 	{
-		static FString NoCodecString(TEXT("<Missing Codec>"));
-		Ar << NoCodecString;
-	}
-}
-
-void UAnimBoneCompressionSettings::PopulateDDCKey(const UAnimSequenceBase& AnimSeq, FArchive& Ar)
-{
-	Ar << ErrorThreshold;
-	Ar << bForceBelowThreshold;
-
-	int32 NumValidCodecs = 0;
-	for (UAnimBoneCompressionCodec* Codec : Codecs)
-	{
-		if (Codec != nullptr)
-		{
-			const int64 archiveOffset = Ar.Tell();
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			Codec->PopulateDDCKey(AnimSeq, Ar);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-			if (archiveOffset == Ar.Tell())
-			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				Codec->PopulateDDCKey(Ar);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			}
-
-			NumValidCodecs++;
-		}
-	}
-
-	if (NumValidCodecs == 0)
-	{
-		static FString NoCodecString(TEXT("<Missing Codec>"));
-		Ar << NoCodecString;
-	}
-}
-
-void UAnimBoneCompressionSettings::PopulateDDCKey(FArchive& Ar)
-{
-	Ar << ErrorThreshold;
-	Ar << bForceBelowThreshold;
-
-	int32 NumValidCodecs = 0;
-	for (UAnimBoneCompressionCodec* Codec : Codecs)
-	{
-		if (Codec != nullptr)
-		{
-			// We have no choice but to call the deprecated version, might not work correctly with newer codecs
-			// that leverage the new argument
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			Codec->PopulateDDCKey(Ar);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-			NumValidCodecs++;
-		}
-	}
-
-	if (NumValidCodecs == 0)
-	{
-		static FString NoCodecString(TEXT("<Missing Codec>"));
+		static FString NoCodecString("<Missing Codec>");
 		Ar << NoCodecString;
 	}
 }

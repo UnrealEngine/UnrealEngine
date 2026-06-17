@@ -70,9 +70,6 @@ public:
 	 */
 	virtual void OnGameplayEffectChanged() {}
 
-	UE_DEPRECATED(5.4, "Use OnGameplayEffectChanged without const -- we often want to cache data on GEComponent when the GE changes")
-	virtual void OnGameplayEffectChanged() const {}
-
 #if WITH_EDITOR
 	/**
 	 * Allow each Gameplay Effect Component to validate its own data.  Any warnings/errors will immediately show up in the Gameplay Effect when in Editor.

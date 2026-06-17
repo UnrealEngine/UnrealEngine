@@ -13,10 +13,7 @@ namespace UE::Net
 	struct FReplicationInstanceProtocol;
 
 	typedef uint32 FReplicationProtocolIdentifier;
-}
 
-namespace UE::Net::Private
-{
 	typedef uint32 FInternalNetRefIndex;
 }
 
@@ -38,13 +35,13 @@ IRISCORE_API bool BreakOnNetRefHandle(FNetRefHandle NetRefHandle);
 IRISCORE_API bool BreakOnRPCName(FName RPCName);
 
 /** Trigger a breakpoint and return true if the index is the current debug index */
-IRISCORE_API bool BreakOnInternalNetRefIndex(UE::Net::Private::FInternalNetRefIndex InternalIndex);
+IRISCORE_API bool BreakOnInternalNetRefIndex(UE::Net::FInternalNetRefIndex InternalIndex);
 
 /** Returns true if the object name contains the current debug name, will return true if no debug name is set */
 IRISCORE_API bool FilterDebuggedObject(UObject* Object);
 
 /** Returns the internal index set via SetIrisDebugInternalIndex */
-IRISCORE_API UE::Net::Private::FInternalNetRefIndex GetDebugNetInternalIndex();
+IRISCORE_API UE::Net::FInternalNetRefIndex GetDebugNetInternalIndex();
 
 /** Returns the NetRefHandle set via SetIrisDebugNetRefHandle */
 IRISCORE_API FNetRefHandle GetDebugNetRefHandle();
@@ -77,7 +74,7 @@ extern "C" IRISCORE_API void DebugOutputNetObjectProtocolReferences(FReplication
 struct FNetReplicatedObjectDebugInfo
 {
 	const FNetRefHandle* RefHandle;
-	UE::Net::Private::FInternalNetRefIndex InternalNetRefIndex;
+	UE::Net::FInternalNetRefIndex InternalNetRefIndex;
 	const UReplicationSystem* ReplicationSystem;
 	const FReplicationProtocol* Protocol;
 	const FReplicationInstanceProtocol* InstanceProtocol;
@@ -97,7 +94,7 @@ extern "C" IRISCORE_API FNetReplicatedObjectDebugInfo DebugNetRefHandle(FNetRefH
 extern "C" IRISCORE_API FNetReplicatedObjectDebugInfo DebugNetRefHandleById(uint64 NetRefHandleId, uint32 ReplicationSystemId);
 
 /** Look up replicated handle specified by an internal index and replicationsystem id and return debug information */
-extern "C" IRISCORE_API FNetReplicatedObjectDebugInfo DebugInternalNetRefIndex(UE::Net::Private::FInternalNetRefIndex InternalIndex, uint32 ReplicationSystemId);
+extern "C" IRISCORE_API FNetReplicatedObjectDebugInfo DebugInternalNetRefIndex(UE::Net::FInternalNetRefIndex InternalIndex, uint32 ReplicationSystemId);
 
 /** Variant of DebugOutputNetObjectProtocolReferences that can be used from breakpoints or in watch window to find all handles references registered for a protocol and output to DebugOutput in debugger
  * NOTE: Use only for debugging as this variant uses a static buffer which is not thread safe	
@@ -111,7 +108,7 @@ extern "C" IRISCORE_API void SetIrisDebugObjectName(const ANSICHAR* NameBuffer);
 extern "C" IRISCORE_API void SetIrisDebugNetRefHandle(uint64 NetHandleId);
 
 /** Set the InternalIndex to break on */
-extern "C" IRISCORE_API void SetIrisDebugInternalNetRefIndex(UE::Net::Private::FInternalNetRefIndex InternalIndex);
+extern "C" IRISCORE_API void SetIrisDebugInternalNetRefIndex(UE::Net::FInternalNetRefIndex InternalIndex);
 
 /** Set the InternalIndex to break on via it's NetHandle */
 extern "C" IRISCORE_API void SetIrisDebugInternalNetRefIndexViaNetHandle(FNetRefHandle RefHandle);

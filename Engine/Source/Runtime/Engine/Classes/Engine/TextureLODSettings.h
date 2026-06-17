@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "VirtualTextureEnum.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "Engine/TextureDefines.h"
@@ -72,6 +73,22 @@ struct FTextureLODGroup
 	UPROPERTY()
 	int32 MaxLODSize_Smallest = -1;
 
+	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used in combination with r.TextureGroup.QualityLevel, r.TextureGroup.MaxQualityLevel and TextureGroupOptionalQualityLevel. Not used for virtual textures. */
+	UPROPERTY()
+	int32 MaxLODSize_Low = -1;
+
+	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used in combination with r.TextureGroup.QualityLevel, r.TextureGroup.MaxQualityLevel and TextureGroupOptionalQualityLevel. Not used for virtual textures. */
+	UPROPERTY()
+	int32 MaxLODSize_Medium = -1;
+
+	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used in combination with r.TextureGroup.QualityLevel, r.TextureGroup.MaxQualityLevel and TextureGroupOptionalQualityLevel. Not used for virtual textures. */
+	UPROPERTY()
+	int32 MaxLODSize_High = -1;
+
+	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used in combination with r.TextureGroup.QualityLevel, r.TextureGroup.MaxQualityLevel and TextureGroupOptionalQualityLevel. Not used for virtual textures. */
+	UPROPERTY()
+	int32 MaxLODSize_Epic = -1;
+
 	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used for virtual textures. */
 	UPROPERTY()
 	int32 MaxLODSize_VT = 0;
@@ -117,7 +134,7 @@ struct FTextureLODGroup
 	int32 VirtualTextureTileSizeBias = 0;
 
 	UPROPERTY()
-	EVTProducerPriority VirtualTextureStreamingPriority;
+	EVTProducerPriority VirtualTextureStreamingPriority = EVTProducerPriority::Normal;
 
 	/** Allows us to override max anisotropy. If unspecified, uses r.MaxAnisotropy */
 	UPROPERTY()
@@ -126,6 +143,8 @@ struct FTextureLODGroup
 	ENGINE_API void SetupGroup();
 
 	ENGINE_API bool operator==(const FTextureLODGroup& Other) const;
+
+	ENGINE_API void ComputeMaxSizesForQualityLevels(int32 OutMaxSizes[4]) const;
 };
 
 /**
@@ -139,9 +158,8 @@ class UTextureLODSettings : public UObject
 
 public:
 
-
 	/**
-	 * Calculates and returns the LOD bias based on texture LOD group, LOD bias and maximum size.
+	 * Calculates and returns the LOD bias based on texture LOD group, LOD bias and minimum/maximum size.
 	 *
 	 * @param	Texture				Texture object to calculate LOD bias for.
 	 * @param	bIncCinematicMips	If true, cinematic mips will also be included in consideration
@@ -154,14 +172,23 @@ public:
 	 *
 	 * @param	Width						Width of the texture
 	 * @param	Height						Height of the texture
+	 * @param	MinSize						Min size to clamp width or height of the texture
+	 * @param	MaxSize						Max size to clamp width or height of the texture
 	 * @param	LODGroup					Which LOD group the texture belongs to
 	 * @param	LODBias						LOD bias to include in the calculation
 	 * @param	NumCinematicMipLevels		The texture cinematic mip levels to include in the calculation
 	 * @param	MipGenSetting				Mip generation setting
 	 * @param	bVirtualTexture				If VT is enabled (in this case group's max LOD is ignored)
+	* @param	bCurrentlyStreamableTexture	If texture is currently streamable (if it's not, then quality levels don't apply to it)
 	 * @return	LOD bias
 	 */
-	ENGINE_API int32 CalculateLODBias( int32 Width, int32 Height, int32 MaxSize, int32 LODGroup, int32 LODBias, int32 NumCinematicMipLevels, TextureMipGenSettings MipGenSetting, bool bVirtualTexture ) const;
+	ENGINE_API int32 CalculateLODBias(int32 Width, int32 Height, int32 MinSize, int32 MaxSize, int32 LODGroup, int32 LODBias, int32 NumCinematicMipLevels, TextureMipGenSettings MipGenSetting, bool bVirtualTexture, bool bCurrentlyStreamableTexture = false) const;
+
+	UE_DEPRECATED(5.8, "Call newer version of function that takes MinSize.")
+	int32 CalculateLODBias(int32 Width, int32 Height, int32 MaxSize, int32 LODGroup, int32 LODBias, int32 NumCinematicMipLevels, TextureMipGenSettings MipGenSetting, bool bVirtualTexture, bool bCurrentlyStreamableTexture = false) const
+	{
+		return CalculateLODBias(Width, Height, 0, MaxSize, LODGroup, LODBias, NumCinematicMipLevels, MipGenSetting, bVirtualTexture, bCurrentlyStreamableTexture);
+	}
 
 	/**
 	 * Calculate num optional mips
@@ -233,20 +260,11 @@ protected:
 
 public:
 
+	/** If set to a valid value, use MaxLODSize for the given quality instead of OptionalMaxLODSize during cook time. */
+	UPROPERTY(EditAnywhere, config, Category="Texture LOD Settings")
+	int32 TextureGroupOptionalQualityLevel = -1;
+
 	/** Array of LOD settings with entries per group. */
 	UPROPERTY(EditAnywhere, config, Category="Texture LOD Settings")
 	TArray<FTextureLODGroup> TextureLODGroups;
-
-#if ALLOW_OTHER_PLATFORM_CONFIG
-public:
-	ENGINE_API void SetPreviewTextureGroupRedirect(UTextureLODSettings* InPreviewTextureGroupRedirect);
-
-	UTextureLODSettings* GetPreviewTextureGroupRedirect() const
-	{
-		return PreviewTextureGroupRedirect;
-	}
-
-private:
-	UTextureLODSettings* PreviewTextureGroupRedirect;
-#endif
 };

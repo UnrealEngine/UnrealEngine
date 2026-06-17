@@ -67,13 +67,17 @@ private:
 	FReply OnCaptureThumbnail();
 	void HandleControlSelected(UControlRig* Subject, FRigControlElement* InControl, bool bSelected);
 	void HandleControlAdded(UControlRig* ControlRig, bool bIsAdded);
-	TArray<UControlRig*> GetControlRigs();
+	TArray<UControlRig*> GetControlRigs(bool bIsSelected = false);
 
 	static bool bIsKey;
 	static bool bIsMirror;
 	static bool bIsAdditive;
 	static float bDynamicMin;
 	static float bDynamicMax;
+	static float SplitterSlotValues[3];
+
+	void OnSplitterFinishedResizing();
+	TSharedPtr<SSplitter> PoseSplitter;
 
 	float PoseBlendValue;
 	bool bIsBlending;

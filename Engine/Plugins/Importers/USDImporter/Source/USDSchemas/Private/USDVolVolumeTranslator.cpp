@@ -598,6 +598,12 @@ void FUsdVolVolumeTranslator::CreateAssets()
 
 	FString VolumePrimHashPrefix = UsdUtils::GetAssetHashPrefix(GetPrim(), Context->bShareAssetsForIdenticalPrims);
 
+	// Bake our stage coordinate system transform into the volume, just like we do for geometry.
+	// We do this here because OpenVDB doesn't really specify a fixed coordinate system, and so we interpret it as just meaning
+	// "units" in general. This means we must go through a metersPerUnit / upAxis conversion to get it into UE's world space
+	const FUsdStageInfo StageInfo{Stage};
+	FTransform StageInfoTransform = UsdUtils::GetUsdToUESpaceTransform(StageInfo);
+
 	// Collect info from requested files
 	const TMap<FString, UsdUtils::FVolumePrimInfo> FilePathHashToVolumeInfo = UsdUtils::GetVolumeInfoByFilePathHash(VolumePrim);
 
@@ -659,7 +665,7 @@ void FUsdVolVolumeTranslator::CreateAssets()
 			SparseVolumeTextureInfo.PrefixedAssetHash,
 			DesiredName,
 			Context->ObjectFlags,
-			[&VDBFilePath, &ImportOptions](UPackage* Outer, FName SanitizedName, EObjectFlags FlagsToUse)
+			[&VDBFilePath, &ImportOptions, &StageInfoTransform](UPackage* Outer, FName SanitizedName, EObjectFlags FlagsToUse)
 			{
 				TStrongObjectPtr<USparseVolumeTextureFactory> SparseVolumeTextureFactory{NewObject<USparseVolumeTextureFactory>()};
 
@@ -677,15 +683,15 @@ void FUsdVolVolumeTranslator::CreateAssets()
 				// the asset cache will do that anyway
 				const TCHAR* Parms = nullptr;
 				bool bOperationCanceled = false;
-				return Cast<USparseVolumeTexture>(SparseVolumeTextureFactory->FactoryCreateFile(
+				return Cast<USparseVolumeTexture>(SparseVolumeTextureFactory->ImportWithTransform(
 					USparseVolumeTexture::StaticClass(),
 					Outer,
 					SanitizedName,
 					FlagsToUse,
 					VDBFilePath,
 					Parms,
-					GWarn,
-					bOperationCanceled
+					bOperationCanceled,
+					StageInfoTransform
 				));
 			},
 			&bCreatedNew

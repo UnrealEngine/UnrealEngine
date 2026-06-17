@@ -14,6 +14,7 @@
 #include "Utilities/URLParser.h"
 #include "StreamTypes.h"
 #include "Player/AdaptiveStreamingPlayerMetrics.h"
+#include "MediaStreamMetadata.h"
 
 
 namespace Electra
@@ -254,7 +255,6 @@ private:
 	void ReportReceivedPlaylists() override;
 	void ReportTracksChanged() override;
 	void ReportPlaylistDownload(const Metrics::FPlaylistDownloadStats& InPlaylistDownloadStats) override;
-	void ReportCleanStart() override;
 	void ReportBufferingStart(Metrics::EBufferingReason InBufferingReason) override;
 	void ReportBufferingEnd(Metrics::EBufferingReason InBufferingReason) override;
 	void ReportBandwidth(int64 InEffectiveBps, int64 InThroughputBps, double InLatencyInSeconds) override;
@@ -274,11 +274,11 @@ private:
 	void ReportJumpInPlayPosition(const FTimeValue& InToNewTime, const FTimeValue& InFromTime, Metrics::ETimeJumpReason InTimejumpReason) override;
 	void ReportPlaybackStopped() override;
 	void ReportSeekCompleted() override;
-	void ReportMediaMetadataChanged(TSharedPtrTS<UtilsMP4::FMetadataParser> InMetadata) override;
+	void ReportMediaMetadataChanged(TSharedPtrTS<FMetadataParser> InMetadata) override;
 	void ReportError(const FString& InErrorReason) override;
 	void ReportLogMessage(IInfoLog::ELevel InLogLevel, const FString& InLogMessage, int64 InPlayerWallclockMilliseconds) override;
-	void ReportDroppedVideoFrame() override;
-	void ReportDroppedAudioFrame() override;
+	void ReportVideoFrameStats(const Metrics::FFrameStats& InFrameStats) override;
+	void ReportAudioFrameStats(const Metrics::FFrameStats& InFrameStats) override;
 
 	enum class EV1Keys : uint8
 	{

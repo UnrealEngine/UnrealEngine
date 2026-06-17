@@ -29,7 +29,7 @@
 // unversioned property loading except non-numeric SerializeItem() calls about 2x faster.
 #ifndef CACHE_UNVERSIONED_PROPERTY_SCHEMA
 // x64 platforms tend to have more memory...
-#	define CACHE_UNVERSIONED_PROPERTY_SCHEMA (PLATFORM_CPU_X86_FAMILY && PLATFORM_64BITS)
+#	define CACHE_UNVERSIONED_PROPERTY_SCHEMA PLATFORM_CPU_X86_FAMILY
 #endif
 
 // Helper to pass around appropriate default value types depending on CACHE_UNVERSIONED_PROPERTY_SCHEMA
@@ -37,9 +37,27 @@ struct FDefaultStruct
 {
 	const uint8* Data;
 #if CACHE_UNVERSIONED_PROPERTY_SCHEMA
-	uint32 StructSize;
+	int32 StructStart;
+	int32 StructEnd;
 
-	FDefaultStruct(const uint8* InData, const UStruct* InStruct) : Data(InData), StructSize(InData ? InStruct->GetPropertiesSize() : 0)  {}
+	FDefaultStruct(const uint8* InData, const UStruct* InStruct)
+		: Data(InData)
+	{
+		StructStart = 0;
+		StructEnd = 0;
+		if (InData)
+		{
+			if (const UClass* StructAsClass = Cast<const UClass>(InStruct))
+			{
+				StructStart = StructAsClass->GetPropertiesStartOffset();
+				StructEnd = InStruct->GetPropertiesSize() + StructStart;
+			}
+			else
+			{
+				StructEnd = InStruct->GetPropertiesSize();
+			}
+		}
+	}
 #else
 	const UStruct* Struct;
 
@@ -97,7 +115,7 @@ public:
 	const void* GetDefaultValue(FDefaultStruct Defaults) const
 	{
 #if CACHE_UNVERSIONED_PROPERTY_SCHEMA
-		return Offset < Defaults.StructSize ? Defaults.Data + Offset : nullptr;
+		return Offset >= Defaults.StructStart && Offset < Defaults.StructEnd ? Defaults.Data + Offset : nullptr;
 #else
 		return Property->ContainerPtrToValuePtrForDefaults<uint8>(Defaults.Struct, Defaults.Data);
 #endif
@@ -323,7 +341,7 @@ private:
 
 	FProperty* Property;
 #if CACHE_UNVERSIONED_PROPERTY_SCHEMA
-	uint32 Offset;
+	int32 Offset;
 	bool bSerializeAsInteger;
 	bool bIsOptional : 1;
 #if WITH_EDITORONLY_DATA
@@ -705,7 +723,7 @@ protected:
 	{
 		check(NumBits > 0);
 
-		uint32 LastWordMask = ~0u >> ((32u - NumBits) % 32u);
+		uint32 LastWordMask = ~0u >> ((32u - NumBits) % 32u); //-V1064
 		if (NumBits <= 8)
 		{
 			uint8 Word = static_cast<uint8>(*Data & LastWordMask);

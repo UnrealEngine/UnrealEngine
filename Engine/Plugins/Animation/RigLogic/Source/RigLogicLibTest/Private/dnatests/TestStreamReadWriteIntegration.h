@@ -30,17 +30,18 @@ struct APICopyParameters {
     static constexpr std::uint16_t currentLOD() {
         return CurrentLOD;
     }
-
 };
 
 template<typename TAPICopyParameters>
 class StreamReadWriteAPICopyIntegrationTest : public ::testing::Test {
-    protected:
-        using Parameters = TAPICopyParameters;
-
+protected:
+    using Parameters = TAPICopyParameters;
 };
 
-template<typename TRawBytes, typename TExpectedBytes, dna::UnknownLayerPolicy Policy, std::uint16_t SaveAsGeneration,
+template<typename TRawBytes,
+         typename TExpectedBytes,
+         dna::UnknownLayerPolicy Policy,
+         std::uint16_t SaveAsGeneration,
          std::uint16_t SaveAsVersion>
 struct RawCopyParameters {
     using RawBytes = TRawBytes;
@@ -57,25 +58,21 @@ struct RawCopyParameters {
     static constexpr std::uint16_t version() {
         return SaveAsVersion;
     }
-
 };
 
 template<typename TRawCopyParameters>
 class StreamReadWriteRawCopyIntegrationTest : public ::testing::Test {
-    protected:
-        using Parameters = TRawCopyParameters;
-
+protected:
+    using Parameters = TRawCopyParameters;
 };
 
 template<typename TRawBytes>
 struct ReadWriteMultipleParameters {
     using RawBytes = TRawBytes;
-
 };
 
 template<typename TReadWriteMultipleParameters>
 class StreamReadWriteMultipleIntegrationTest : public ::testing::Test {
-    protected:
-        using Parameters = TReadWriteMultipleParameters;
-
+protected:
+    using Parameters = TReadWriteMultipleParameters;
 };

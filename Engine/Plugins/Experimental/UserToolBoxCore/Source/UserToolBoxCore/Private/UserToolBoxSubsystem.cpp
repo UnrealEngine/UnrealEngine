@@ -153,18 +153,18 @@ TArray<FAssetData> UUserToolboxSubsystem::GetAvailableTabList()
 	Filter.bRecursiveClasses = true;
 	TArray<FAssetData> AssetDatas;
 	AssetRegistry.GetAssets(Filter,AssetDatas);
-	TArray<FAssetData> AvailableTabList;
+	TArray<FAssetData> TabList;
 	for (FAssetData AssetData:AssetDatas)
 	{
 		UUserToolBoxBaseTab* Tab=Cast<UUserToolBoxBaseTab>(AssetData.GetAsset());
 		if (Tab==nullptr)
 		{
-			UE_LOG(LogTemp,Warning,TEXT("Unable to load %s"),*AssetData.PackageName.ToString())
+			UE_LOGF(LogTemp,Warning,"Unable to load %ls",*AssetData.PackageName.ToString())
 			continue;
 		}
-		AvailableTabList.Add(AssetData);
+		TabList.Add(AssetData);
 	}
-	return AvailableTabList;
+	return TabList;
 }
 
 
@@ -303,7 +303,7 @@ void UUserToolboxSubsystem::RefreshIcons()
 					
 					if (!FPaths::DirectoryExists(DirPath))
 					{
-						UE_LOG(LogUserToolBoxCore,Error,TEXT(" directory doesn't exist: %s"),*DirPath);
+						UE_LOGF(LogUserToolBoxCore,Error," directory doesn't exist: %ls",*DirPath);
 						continue;
 					}
 					
@@ -325,7 +325,7 @@ void UUserToolboxSubsystem::RefreshIcons()
 			}
 		}
 	}
-	FUserToolBoxStyle::ClearExternalImageBrushes();
+
 	FUserToolBoxStyle::AddExternalImageBrushes(IconDatas);
 }
 TSharedPtr<SWidget> UUserToolboxSubsystem::GenerateTabUI(const FAssetData Data, TSubclassOf<UUTBDefaultUITemplate> Ui,const FUITemplateParameters& Parameters)
@@ -369,6 +369,46 @@ void UUserToolboxSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	FUserToolBoxStyle::Initialize();
 	FUTBEditorCommands::Register();
+	
+	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
+	LevelEditorModule.OnTabManagerChanged().AddUObject(this, &UUserToolboxSubsystem::ReinitializeUIs);
+}
+
+TSharedRef<SDockTab> UUserToolboxSubsystem::CreateTab(const FSpawnTabArgs& SpawnTabArgs)
+{
+	const FAssetData* TabAssetData =
+		AvailableTabList.FindByPredicate([SpawnTabArgs](const FAssetData& Tab)
+		{
+			return Tab.GetTagValueRef<FString>("Name") == SpawnTabArgs.GetTabId().ToString();
+		});
+	
+	return SNew(SDockTab)
+			.TabRole(NomadTab)
+			[
+				GEditor->GetEditorSubsystem<UUserToolboxSubsystem>()->GenerateTabUI(*TabAssetData).ToSharedRef()
+			];
+}
+
+void UUserToolboxSubsystem::ReinitializeUIs()
+{
+	AvailableTabList = GetAvailableTabList();
+	for (const FAssetData& TabAssetData : AvailableTabList)
+	{
+		FString TabName=TabAssetData.GetTagValueRef<FString>("Name");
+		if (RegisteredDrawer.Contains(FName(TabName)))
+		{
+			continue;	
+		}
+		
+		if (TabAssetData.GetTagValueRef<bool>("bIsVisibleInDrawer"))
+		{
+			FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
+			if (const TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager())
+			{
+				LevelEditorTabManager->RegisterTabSpawner(FName(TabName), FOnSpawnTab::CreateUObject(this, &UUserToolboxSubsystem::CreateTab));
+			}
+		}
+	}
 }
 
 void UUserToolboxSubsystem::Deinitialize()
@@ -417,7 +457,6 @@ void UUserToolboxSubsystem::Deinitialize()
 
 void UUserToolboxSubsystem::RegisterDrawer()
 {
-	
 	UStatusBarSubsystem* StatusBarSubsystem=GEditor->GetEditorSubsystem<UStatusBarSubsystem>();
 	for (FName TabToUnregister:RegisteredDrawer)
 	{
@@ -447,11 +486,11 @@ void UUserToolboxSubsystem::RegisterDrawer()
 				});
 				WidgetDrawerConfig.OnDrawerDismissedDelegate=FOnStatusBarDrawerDismissed::CreateLambda([]( const TSharedPtr<SWidget>& widget)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("Dismissed"))
+					UE_LOGF(LogTemp, Warning, "Dismissed")
 				});
 				WidgetDrawerConfig.OnDrawerOpenedDelegate=FOnStatusBarDrawerOpened::CreateLambda([](FName StatusBarName)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("openned %s"),*StatusBarName.ToString());
+					UE_LOGF(LogTemp, Warning, "openned %ls",*StatusBarName.ToString());
 				});
 				RegisteredDrawer.Add(FName(TabName));
 				StatusBarSubsystem->RegisterDrawer("LevelEditor.StatusBar",MoveTemp(WidgetDrawerConfig));				

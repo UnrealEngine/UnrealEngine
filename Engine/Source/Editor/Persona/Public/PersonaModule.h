@@ -165,10 +165,10 @@ struct FBlendSpacePreviewArgs
 {
 	TAttribute<const UBlendSpace*> PreviewBlendSpace;
 
-	// Allows the target preview position to be programatically driven
+	// Allows the target preview position to be programmatically driven
 	TAttribute<FVector> PreviewPosition;
 
-	// Allows the current preview position to be programatically driven
+	// Allows the current preview position to be programmatically driven
 	TAttribute<FVector> PreviewFilteredPosition;
 
 	// Called to get the overridden name of a blend sample
@@ -376,12 +376,9 @@ public:
 	/** Create an anim notifies tab factory */
 	virtual TSharedRef<FWorkflowTabFactory> CreateAnimNotifiesTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedRef<class IEditableSkeleton>& InEditableSkeleton, FOnObjectsSelected InOnObjectsSelected) const;
 
-	UE_DEPRECATED(5.0, "Please use the overload that does not take a post-undo delegate")
-	virtual TSharedRef<FWorkflowTabFactory> CreateCurveViewerTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedPtr<class IEditableSkeleton>& InEditableSkeleton, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene, FSimpleMulticastDelegate& InOnPostUndo, FOnObjectsSelected InOnObjectsSelected) const;
-
 	/** Create a skeleton curve viewer tab factory */
-	virtual TSharedRef<FWorkflowTabFactory> CreateCurveViewerTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedPtr<class IEditableSkeleton>& InEditableSkeleton, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene, FOnObjectsSelected InOnObjectsSelected) const;
-
+	virtual TSharedRef<FWorkflowTabFactory> CreateCurveViewerTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedPtr<class IEditableSkeleton>& InEditableSkeleton, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene, FOnObjectsSelected InOnObjectsSelected, bool bInReadOnlyCurveViewer = true) const;
+	
 	/** Create a skeleton curve metadata editor tab factory */
 	virtual TSharedRef<FWorkflowTabFactory> CreateCurveMetadataEditorTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, UObject* InMetadataHost, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene, FOnObjectsSelected InOnObjectsSelected) const;
 
@@ -398,10 +395,10 @@ public:
 	/** Create a tab factory for editing a single object (like an animation asset) */
 	virtual TSharedRef<FWorkflowTabFactory> CreateAssetDetailsTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, FOnGetAsset InOnGetAsset, FOnDetailsCreated InOnDetailsCreated) const;
 
-	/** Create a tab factory for for previewing morph targets */
+	/** Create a tab factory for previewing morph targets */
 	virtual TSharedRef<FWorkflowTabFactory> CreateMorphTargetTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedRef<IPersonaPreviewScene>& InPreviewScene, FSimpleMulticastDelegate& OnPostUndo) const;
 
-	/** Create a tab factory for for previewing morph targets */
+	/** Create a tab factory for previewing morph targets */
 	virtual TSharedRef<FWorkflowTabFactory> CreateMorphTargetTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, TSharedRef<IMorphTargetViewer> InViewerWidget) const;
 
 	/** Create the default morph target viewer widget*/
@@ -416,9 +413,6 @@ public:
 	/** Create a tab factory for editing anim blueprint parent overrides */
 	virtual TSharedRef<FWorkflowTabFactory> CreateAnimBlueprintAssetOverridesTabFactory(const TSharedRef<class FBlueprintEditor>& InBlueprintEditor, UAnimBlueprint* InAnimBlueprint, FSimpleMulticastDelegate& InOnPostUndo) const;
 
-	UE_DEPRECATED(5.0, "Please use the overload that does not take a post-undo delegate")
-	virtual TSharedRef<FWorkflowTabFactory> CreateSkeletonSlotNamesTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedRef<class IEditableSkeleton>& InEditableSkeleton, FSimpleMulticastDelegate& InOnPostUndo, FOnObjectSelected InOnObjectSelected) const;
-
 	/** Create a tab factory for editing slot names and groups */
 	virtual TSharedRef<FWorkflowTabFactory> CreateSkeletonSlotNamesTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedRef<class IEditableSkeleton>& InEditableSkeleton, FOnObjectSelected InOnObjectSelected) const;
 
@@ -427,10 +421,6 @@ public:
 
 	/** Create a attributes viewer tab factory */
 	virtual TSharedRef<FWorkflowTabFactory> CreateAttributeViewerTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene) const;
-
-	/** Deprecated */
-	UE_DEPRECATED(5.0, "Please use the overload that takes a FBlendSpacePreviewArgs struct")
-	virtual TSharedRef<SWidget> CreateBlendSpacePreviewWidget(TAttribute<const UBlendSpace*> InBlendSpace, TAttribute<FVector> InBlendPosition, TAttribute<FVector> InFilteredBlendPosition) const;
 
 	/** Create a widget to preview a blendspace */
 	virtual TSharedRef<SWidget> CreateBlendSpacePreviewWidget(const FBlendSpacePreviewArgs& InArgs) const;
@@ -462,9 +452,6 @@ public:
 
 	/** Import a new asset using the supplied skeleton */
 	virtual void ImportNewAsset(USkeleton* InSkeleton, EFBXImportType DefaultImportType);
-
-	UE_DEPRECATED(5.3, "Please use TestSkeletonCurveMetaDataForUse")
-	virtual void TestSkeletonCurveNamesForUse(const TSharedRef<IEditableSkeleton>& InEditableSkeleton) const { TestSkeletonCurveMetaDataForUse(InEditableSkeleton); }
 
 	/** Check all animations & skeletal meshes for curve metadata usage */
 	virtual void TestSkeletonCurveMetaDataForUse(const TSharedRef<IEditableSkeleton>& InEditableSkeleton) const;
@@ -555,9 +542,6 @@ public:
 	/** Create a widget that can choose a curve name. Derives available names from the asset registry list of assets that use the specified skeleton. */
 	virtual TSharedRef<SWidget> CreateCurvePicker(const USkeleton* InSkeleton, FOnCurvePicked InOnCurvePicked, FIsCurveNameMarkedForExclusion InIsCurveNameMarkedForExclusion = FIsCurveNameMarkedForExclusion());
 
-	UE_DEPRECATED(5.3, "Please use CreateCurvePicker that takes a const USkeleton*")
-	virtual TSharedRef<SWidget> CreateCurvePicker(TSharedRef<IEditableSkeleton> InEditableSkeleton, FOnCurvePicked InOnCurvePicked, FIsCurveNameMarkedForExclusion InIsCurveNameMarkedForExclusion = FIsCurveNameMarkedForExclusion());
-
 	/** Create a widget that can choose an attribute. Derives available attributes from the asset registry list of assets that use the specified skeleton. */
 	virtual TSharedRef<SWidget> CreateAttributePicker(
 		const TObjectPtr<const USkeleton> InSkeleton,
@@ -596,7 +580,7 @@ public:
 	virtual uint32 GetNotifyHostAssetVersion() const;
 
 public:
-	// Register a new blend provider provider in the editor picker for FBlendProfileInterfaceWrapper
+	// Register a new blend provider in the editor picker for FBlendProfileInterfaceWrapper
 	PERSONA_API void RegisterBlendProfilePickerExtender(TSharedPtr<IBlendProfilePickerExtender> Extender);
 
 	PERSONA_API void UnregisterBlendProfilePickerExtender(const FName ExtenderId);

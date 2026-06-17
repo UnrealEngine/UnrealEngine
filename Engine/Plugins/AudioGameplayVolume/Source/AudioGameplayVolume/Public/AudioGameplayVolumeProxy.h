@@ -3,6 +3,8 @@
 #pragma once
 
 #include "AudioGameplayFlags.h"
+#include "UObject/ObjectKey.h"
+
 #include "AudioGameplayVolumeProxy.generated.h"
 
 #define UE_API AUDIOGAMEPLAYVOLUME_API
@@ -14,8 +16,6 @@ class FSceneView;
 class UActorComponent;
 class UAudioGameplayVolumeComponent;
 class UPrimitiveComponent;
-struct FAudioProxyMutatorPriorities;
-struct FAudioProxyMutatorSearchResult;
 struct FBodyInstance;
 
 /**
@@ -28,7 +28,7 @@ struct FBodyInstance;
 UCLASS(MinimalAPI, Abstract, EditInlineNew, HideDropdown)
 class UAudioGameplayVolumeProxy : public UObject
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
 public:
 
@@ -40,8 +40,7 @@ public:
 	UE_API virtual bool ContainsPosition(const FVector& Position) const;
 	UE_API virtual void InitFromComponent(const UAudioGameplayVolumeComponent* Component);
 
-	UE_API void FindMutatorPriority(FAudioProxyMutatorPriorities& Priorities) const;
-	UE_API void GatherMutators(const FAudioProxyMutatorPriorities& Priorities, FAudioProxyMutatorSearchResult& OutResult) const;
+	UE_API void CollectMutators(ProxyMutatorList& OutMutators) const;
 
 	UE_API void AddPayloadType(PayloadFlags InType);
 	UE_API bool HasPayloadType(PayloadFlags InType) const;
@@ -59,6 +58,15 @@ protected:
 	uint32 VolumeID = INDEX_NONE;
 	uint32 WorldID = INDEX_NONE;
 	PayloadFlags PayloadType = PayloadFlags::AGCP_None;
+
+#if !UE_BUILD_SHIPPING
+public:
+	FName GetOwnerName() const;
+	
+private:
+	// Only for profiling use
+	FObjectKey AGVOwnerKey;
+#endif
 };
 
 /**
@@ -71,7 +79,7 @@ protected:
 UCLASS(MinimalAPI, meta = (DisplayName = "Audio Listener in Primitives"))
 class UAGVPrimitiveComponentProxy : public UAudioGameplayVolumeProxy
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
 public:
 
@@ -98,7 +106,7 @@ protected:
 UCLASS(MinimalAPI, meta = (DisplayName = "Arbitrary"))
 class UAGVConditionProxy : public UAudioGameplayVolumeProxy
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
 public:
 

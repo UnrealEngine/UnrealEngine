@@ -27,8 +27,16 @@ class UEnvQueryGenerator_Donut : public UEnvQueryGenerator_ProjectedPoints
 	UPROPERTY(EditDefaultsOnly, Category = Generator)
 	FAIDataProviderIntValue NumberOfRings;
 
-	/** number of items to generate for each ring */
+	/** how we are choosing where the points are in the ring */
 	UPROPERTY(EditDefaultsOnly, Category = Generator)
+	EEnvQueryPointSpacingMethod PointOnRingSpacingMethod;
+
+	/** items will be generated on a ring this much apart */
+	UPROPERTY(EditDefaultsOnly, Category = Generator, meta = (EditCondition = "PointOnRingSpacingMethod == EEnvQueryPointSpacingMethod::BySpaceBetween", EditConditionHides))
+	FAIDataProviderFloatValue SpaceBetweenPoints;
+
+	/** number of items to generate for each ring */
+	UPROPERTY(EditDefaultsOnly, Category = Generator, meta = (EditCondition = "PointOnRingSpacingMethod == EEnvQueryPointSpacingMethod::ByNumberOfPoints", EditConditionHides))
 	FAIDataProviderIntValue PointsPerRing;
 
 	/** If you generate items on a piece of circle you define direction of Arc cut here */

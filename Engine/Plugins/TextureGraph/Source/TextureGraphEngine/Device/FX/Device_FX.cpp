@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Device_FX.h"
+#include "CommonRenderResources.h"
 #include "TextureGraphEngine.h"
 #include "DeviceBuffer_FX.h"
 #include "Device/Mem/Device_Mem.h"
@@ -162,7 +163,7 @@ void Device_FX::GetStatArray(TArray<FString>& ResourceArrayTiled,
 				size_t Size = RT->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal);
 
 				FString Info(FString::Printf(TEXT("[Unused] Name : %s "), *RT->GetName()));
-				FString Tooltip(FString::Printf(TEXT("Ptr : %x , Hash : %llu, Memory Size : %0.2fKB"), RT, Iter->first, (float)Size / (1024.0f)));
+				FString Tooltip(FString::Printf(TEXT("Ptr : %llx , Hash : %llu, Memory Size : %0.2fKB"), RT, Iter->first, (float)Size / (1024.0f)));
 
 				ResourceArrayUnTiled.Add(Info);
 				TooltipListUnTiled.Add(Tooltip);
@@ -179,7 +180,7 @@ void Device_FX::GetStatArray(TArray<FString>& ResourceArrayTiled,
 		auto PixelFormat = TextureHelper::GetPixelFormatFromRenderTargetFormat(RTFormat);
 		size_t Size = RT->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal);
 		FString Info(FString::Printf(TEXT("[Used] Name : %s"), *RT->GetName()));
-		FString Tooltip(FString::Printf(TEXT("Ptr : %x , Memory Size : %0.2fKB"), RT.Get(), (float)Size / (1024.0f)));
+		FString Tooltip(FString::Printf(TEXT("Ptr : %llx , Memory Size : %0.2fKB"), RT.Get(), (float)Size / (1024.0f)));
 
 		ResourceArrayUnTiled.Add(Info);
 		TooltipListUnTiled.Add(Tooltip);
@@ -357,7 +358,7 @@ AsyncDeviceBufferRef Device_FX::DrawTilesToBuffer_Deferred(DeviceBufferRef Buffe
 						DeviceBuffer_FX* TileBuffer = static_cast<DeviceBuffer_FX*>(Tiles(RowId, ColId).get());
 						TexPtr TileTex = TileBuffer->GetTexture();
 
-						UE_LOG(LogDevice, Verbose, TEXT("Combine tiles: %s [%d, %d] => %llu [%s]"), *FXBuffer->GetName(), RowId, ColId, TileBuffer->Hash(false)->Value(), *TileBuffer->GetName());
+						UE_LOGF(LogDevice, Verbose, "Combine tiles: %ls [%d, %d] => %llu [%ls]", *FXBuffer->GetName(), RowId, ColId, TileBuffer->Hash(false)->Value(), *TileBuffer->GetName());
 
 						check(TileTex);
 
@@ -548,12 +549,12 @@ UTextureRenderTarget2D* Device_FX::CreateRenderTarget(const BufferDescriptor& De
 	RT->SizeX = Desc.Width;
 	RT->SizeY = Desc.Height;
 
-	//UE_LOG(LogTexture, Log, TEXT("Mips number: %d"), _rt->GetNumMips());
+	//UE_LOGF(LogTexture, Log, "Mips number: %d", _rt->GetNumMips());
 	RT->LODBias = 0;
 	//_rt->bAutoGenerateMips = false;
 
 	//_rt->InitCustomFormat(_desc.width, _desc.height, _desc.format, forceLinearGamma);
-	//UE_LOG(LogTexture, Log, TEXT("Creating render target: %s"), *_desc.Name);
+	//UE_LOGF(LogTexture, Log, "Creating render target: %ls", *_desc.Name);
 
 	RT->UpdateResource();
 
@@ -564,7 +565,7 @@ void Device_FX::FreeRenderTarget(HashType HashValue, UTextureRenderTarget2D* RT)
 {
 	FScopeLock lock(&GC_RTCache);
 	RTUsed.remove(RT);
-	UE_LOG(LogDevice, VeryVerbose, TEXT("Reclaimed RT: Name : %s : %llu [Ptr: 0x%llu, Size: %dx%d]"), *RT->GetName(), HashValue, RT, RT->SizeX, RT->SizeY);
+	UE_LOGF(LogDevice, VeryVerbose, "Reclaimed RT: Name : %ls : %llu [Ptr: 0x%llu, Size: %dx%d]", *RT->GetName(), HashValue, RT, RT->SizeX, RT->SizeY);
 
 	/// We don't wanna be keeping these around in test mode.
 	auto Iter = RTCache.find(HashValue);
@@ -621,7 +622,7 @@ TexPtr Device_FX::AllocateRenderTarget(const BufferDescriptor& Desc)
 		List->pop_back();
 
 		FString existingName = RT->GetName();
-		//UE_LOG(LogDevice, Verbose, TEXT("Rename: %s => %s"), *existingName, *Desc.Name);
+		//UE_LOGF(LogDevice, Verbose, "Rename: %ls => %ls", *existingName, *Desc.Name);
 		//RT->Rename(*Desc.Name);
 
 		/// The RT resource is gone! then we need to create a new one
@@ -707,10 +708,10 @@ int32 Device_FX::InitRTResource(TexPtr TextureObj, UTextureRenderTarget* RT)
 	FTextureRenderTargetResource* RTRes = RT->GetRenderTargetResource();
 	check(RTRes);
 
-	UE_LOG(LogDevice, Verbose, TEXT("New RT allocation: %s %llu [Ptr: 0x%p, Size: %ux%u]"), *TextureObj->GetDescriptor().Name,
+	UE_LOGF(LogDevice, Verbose, "New RT allocation: %ls %llu [Ptr: 0x%p, Size: %ux%u]", *TextureObj->GetDescriptor().Name,
 		TextureObj->GetDescriptor().Format_HashValue(), RT, RTRes->GetSizeX(), RTRes->GetSizeY());
 	
-	FTextureRHIRef RHITexture = RTRes->GetShaderResourceTexture();
+	FTextureRHIRef RHITexture = RTRes->GetTextureRHI();
 	check(RHITexture);
 	RHICmdList.BindDebugLabelName(RHITexture, *TextureObj->GetDescriptor().Name);
 	
@@ -743,7 +744,7 @@ void Device_FX::MarkForCollection(TexPtr TextureObj)
 	}
 #endif 
 
-	UE_LOG(LogDevice, VeryVerbose, TEXT("[Device_FX] Marking Tex for collection: %s"), *TextureObj->GetDescriptor().Name);
+	UE_LOGF(LogDevice, VeryVerbose, "[Device_FX] Marking Tex for collection: %ls", *TextureObj->GetDescriptor().Name);
 
 	GCTargetTextures.push_back(TextureObj);
 }
@@ -784,7 +785,7 @@ DeviceBufferRef Device_FX::CreateFromTexAndRaw(TexPtr TextureObj, RawBufferPtr R
 		/// We already have something
 		GCTargetTextures.push_back(TextureObj);
 
-		UE_LOG(LogDevice, VeryVerbose, TEXT("[Device_FX] HASH ALREADY FOUND TextureObj: %s Hash:%llu Previously:%s"), *TextureObj->GetDescriptor().Name, Hash->Value(), *RefBuffer->Descriptor().Name);
+		UE_LOGF(LogDevice, VeryVerbose, "[Device_FX] HASH ALREADY FOUND TextureObj: %ls Hash:%llu Previously:%ls", *TextureObj->GetDescriptor().Name, Hash->Value(), *RefBuffer->Descriptor().Name);
 
 		return RefBuffer;
 	}
@@ -794,7 +795,7 @@ DeviceBufferRef Device_FX::CreateFromTexAndRaw(TexPtr TextureObj, RawBufferPtr R
 	/// TODO: Put this in the mem device
 	//DeviceBufferRef memBuffer = Device_Mem::Get()->Create(Raw);
 
-	UE_LOG(LogDevice, VeryVerbose, TEXT("[Device_FX] TextureObj: %s Hash:%llu"), *TextureObj->GetDescriptor().Name, Hash->Value());
+	UE_LOGF(LogDevice, VeryVerbose, "[Device_FX] TextureObj: %ls Hash:%llu", *TextureObj->GetDescriptor().Name, Hash->Value());
 
 	/// Now that we have the in-memory Buffer. We can use re-use the render target 
 	/// for our device buffer
@@ -892,15 +893,15 @@ void Device_FX::PrintStats()
 		RTMemUsed += Size;
 	}
 
-	UE_LOG(LogDevice, Log, TEXT("===== BEGIN Device: FX STATS (Native) ====="));
+	UE_LOGF(LogDevice, Log, "===== BEGIN Device: FX STATS (Native) =====");
 
-	UE_LOG(LogDevice, Log, TEXT("[USED] RT Count   : %llu"), RTUsed.size());
-	UE_LOG(LogDevice, Log, TEXT("[USED] RT Mem     : %0.2f MB"), (float)RTMemUsed / (1024.0f * 1024.0f));
+	UE_LOGF(LogDevice, Log, "[USED] RT Count   : %llu", RTUsed.size());
+	UE_LOGF(LogDevice, Log, "[USED] RT Mem     : %0.2f MB", (float)RTMemUsed / (1024.0f * 1024.0f));
 
-	UE_LOG(LogDevice, Log, TEXT("[Unused] RT Count : %llu"), RTCountUnused);
-	UE_LOG(LogDevice, Log, TEXT("[Unused] RT Mem   : %0.2f MB"), (float)RTMemUnused / (1024.0f * 1024.0f));
+	UE_LOGF(LogDevice, Log, "[Unused] RT Count : %llu", RTCountUnused);
+	UE_LOGF(LogDevice, Log, "[Unused] RT Mem   : %0.2f MB", (float)RTMemUnused / (1024.0f * 1024.0f));
 
-	UE_LOG(LogDevice, Log, TEXT("===== END Device  : FX STATS (Native) ====="));
+	UE_LOGF(LogDevice, Log, "===== END Device  : FX STATS (Native) =====");
 
 	Device::PrintStats();
 }

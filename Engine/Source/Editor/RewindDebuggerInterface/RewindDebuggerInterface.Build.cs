@@ -2,16 +2,23 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class RewindDebuggerInterface : ModuleRules
 {
 	public RewindDebuggerInterface(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.AddRange(
+
+		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
 				"CoreUObject",
 				"SlateCore",
-				"TraceServices"
+			}
+		);
+		PrivateDependencyModuleNames.AddRange(
+			new string[] {
+				"Slate",
+				"ToolWidgets",
 			}
 		);
 	}

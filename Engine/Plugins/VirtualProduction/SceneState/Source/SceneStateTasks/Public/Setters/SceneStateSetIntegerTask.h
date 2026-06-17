@@ -22,7 +22,7 @@ struct FSceneStateSetIntegerTaskInstance : public FSceneStateTaskInstance
 };
 
 /** Sets a integer value to the bound property reference */
-USTRUCT(DisplayName="Set Integer", Category="Setter")
+USTRUCT(DisplayName="Set Integer", Category="Setter", meta=(CoreTask))
 struct FSceneStateSetIntegerTask : public FSceneStateTask
 {
 	GENERATED_BODY()

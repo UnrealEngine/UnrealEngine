@@ -232,7 +232,6 @@ void FMovieSceneDoubleChannel::DeleteKeys(TArrayView<const FKeyHandle> InHandles
 void FMovieSceneDoubleChannel::DeleteKeysFrom(FFrameNumber InTime, bool bDeleteKeysBefore)
 {
 	FMovieSceneDoubleChannelImpl::DeleteKeysFrom(this, InTime, bDeleteKeysBefore);
-	AutoSetTangents();
 }
 
 void FMovieSceneDoubleChannel::RemapTimes(const UE::MovieScene::IRetimingInterface& Retimer)

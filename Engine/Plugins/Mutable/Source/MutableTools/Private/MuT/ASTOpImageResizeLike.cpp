@@ -3,7 +3,7 @@
 #include "MuT/ASTOpImageResizeLike.h"
 
 #include "Containers/Map.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "MuR/ImagePrivate.h"
@@ -50,12 +50,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageResizeLike::Hash() const
+	uint32 ASTOpImageResizeLike::Hash() const
 	{
-		uint64 Res = std::hash<EOpType>()(GetOpType());
-		hash_combine(Res, Source.child().get());
-		hash_combine(Res, SizeSource.child().get());
-		return Res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		Result = HashCombineFast(Result, GetTypeHash(SizeSource));
+		
+		return Result;
 	}
 
 
@@ -78,22 +80,24 @@ namespace UE::Mutable::Private
 	void ASTOpImageResizeLike::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageResizeLikeArgs Args;
+			FOperation::ImageResizeLikeArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Source)
 			{
-				Args.Source = Source->linkedAddress;
-			}
-			if (SizeSource)
-			{
-				Args.SizeSource = SizeSource->linkedAddress;
+				Args.Source = Source->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			if (SizeSource)
+			{
+				Args.SizeSource = SizeSource->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
@@ -153,14 +157,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImageResizeLike::IsImagePlainConstant(FVector4f& OutColour) const
+	bool ASTOpImageResizeLike::IsImagePlainConstant(FVector4f& OutColor) const
 	{
 		bool bResult = true;
-		OutColour = FVector4f(0.0f,0.0f,0.0f,1.0f);
+		OutColor = FVector4f(0.0f,0.0f,0.0f,1.0f);
 
 		if (Source)
 		{
-			bResult = Source->IsImagePlainConstant(OutColour);
+			bResult = Source->IsImagePlainConstant(OutColor);
 		}
 
 		return bResult;
@@ -207,7 +211,7 @@ namespace UE::Mutable::Private
 		{
 			// TODO
 			// Skip intermediate ops until the layout
-//                    if ( program.m_code[sizeSourceAt].type != EOpType::IM_BLANKLAYOUT )
+//                    if ( Program.m_code[sizeSourceAt].type != EOpType::IM_BLANKLAYOUT )
 //                    {
 //                        m_modified = true;
 
@@ -218,9 +222,9 @@ namespace UE::Mutable::Private
 //                        blackLayoutOp.args.ImageBlankLayout.blockSize[1] = sizeSourceSize->factor[1];
 //                        blackLayoutOp.args.ImageBlankLayout.format = L_UByte;
 
-//                        OP opResize = program.m_code[at];
-//                        opResize.args.ImageResizeLike.sizeSource = program.AddOp( blackLayoutOp );
-//                        Result = program.AddOp( opResize );
+//                        OP opResize = Program.m_code[at];
+//                        opResize.args.ImageResizeLike.sizeSource = Program.AddOp( blackLayoutOp );
+//                        Result = Program.AddOp( opResize );
 //                    }
 		}
 

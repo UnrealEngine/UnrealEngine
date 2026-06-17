@@ -73,6 +73,7 @@ namespace UnrealBuildTool.Rules
 				"UnrealUSDWrapper",
 				"USDClasses",
 				"USDUtilities",
+				"ModelingComponents"
 				}
 			);
 

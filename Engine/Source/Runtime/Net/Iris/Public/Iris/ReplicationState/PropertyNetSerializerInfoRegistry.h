@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "HAL/PreprocessorHelpers.h"
 #include "Iris/Serialization/NetSerializer.h"
 #include "Iris/Serialization/NetSerializerDelegates.h"
 #include "Templates/Casts.h"
@@ -69,7 +70,7 @@ protected:
 };
 
 /**
- *  This is a simple static registry used by the ReplicationStateDescriptorBuiider when building descriptors using properties
+ *  This is a simple static registry used by the ReplicationStateDescriptorBuilder when building descriptors using properties
  */
 class FPropertyNetSerializerInfoRegistry
 {
@@ -154,10 +155,21 @@ private:
 	CreateAndRegisterReplicationFragmentFunc CreateAndRegisterReplicationFragmentFunction = nullptr;
 };
 
+/** These are options for the LastResortPropertyNetSerializer that are user controllable by passing an instance to a registration macro, for example UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(MyStruct, {.MaxQuantizedSizeBits = 32767}) */
+struct FLastResortPropertyNetSerializerUserOptions
+{
+	/** If the struct needs a custom fragment due to for example not being able to dequantize to a temporary state. */
+	CreateAndRegisterReplicationFragmentFunc CreateAndRegisterReplicationFragmentFunction = nullptr;
+	/** How large the quantized state may be in bits. Only needed to be set if the requirements are very high. Leave as 0 to use whatever the default is (65535).  */
+	uint32 MaxQuantizedSizeBits = 0;
+	/** Whether to exclude the serialization from being part of a replication state's default state hash. This should be done only if the property may differ on the sending and receiving side. */
+	bool bExcludeFromDefaultStateHash = false;
+};
+
 struct FLastResortPropertyNetSerializerInfo : public FPropertyNetSerializerInfo
 {
-	IRISCORE_API FLastResortPropertyNetSerializerInfo();
-	IRISCORE_API explicit FLastResortPropertyNetSerializerInfo(const uint32 InMaxQuantizedSizeBits);
+	FLastResortPropertyNetSerializerInfo() = default;
+	IRISCORE_API explicit FLastResortPropertyNetSerializerInfo(const FLastResortPropertyNetSerializerUserOptions& UserOptions);
 
 	IRISCORE_API virtual const FFieldClass* GetPropertyTypeClass() const override;
 	IRISCORE_API virtual bool IsSupported(const FProperty* Property) const override;
@@ -165,9 +177,16 @@ struct FLastResortPropertyNetSerializerInfo : public FPropertyNetSerializerInfo
 	IRISCORE_API virtual bool CanUseDefaultConfig(const FProperty* Property) const override final;
 	IRISCORE_API virtual FNetSerializerConfig* BuildNetSerializerConfig(void* NetSerializerConfigBuffer, const FProperty* Property) const override final;
 
+	virtual CreateAndRegisterReplicationFragmentFunc GetCreateAndRegisterReplicationFragmentFunction() const override final
+	{
+		return CreateAndRegisterReplicationFragmentFunction;
+	}
+
 protected:
-	// Maximum size of quantized state in bits
-	uint32 MaxQuantizedSizeBits;
+	CreateAndRegisterReplicationFragmentFunc CreateAndRegisterReplicationFragmentFunction = nullptr;
+
+	// Maximum size of quantized state in bits. 0 means use the default value (65535)
+	uint32 MaxQuantizedSizeBits = 0;
 
 	// If set this class should not be included in the default state hash.
 	bool bExcludeFromDefaultStateHash = false;
@@ -175,14 +194,14 @@ protected:
 
 struct FNamedStructLastResortPropertyNetSerializerInfo final : public FLastResortPropertyNetSerializerInfo
 {
-	FNamedStructLastResortPropertyNetSerializerInfo(const FName InPropertyFName)
+	explicit FNamedStructLastResortPropertyNetSerializerInfo(const FName InPropertyFName)
 	: FLastResortPropertyNetSerializerInfo()
 	{
 		StructName = InPropertyFName;
 	}
 
-	FNamedStructLastResortPropertyNetSerializerInfo(const FName InPropertyFName, const uint32 InMaxBits)
-	: FLastResortPropertyNetSerializerInfo(InMaxBits)
+	FNamedStructLastResortPropertyNetSerializerInfo(const FName InPropertyFName, const FLastResortPropertyNetSerializerUserOptions& UserOptions)
+	: FLastResortPropertyNetSerializerInfo(UserOptions)
 	{
 		StructName = InPropertyFName;
 	}
@@ -232,13 +251,6 @@ const UE::Net::FPropertyNetSerializerInfo& GetPropertyNetSerializerInfo_##Name()
 	return StaticInstance; \
 };
 
-// Implement FPropertyNetSerializerInfo for cases where LastResortPropertyNetSerializer is needed for struct with custom serialization.
-#define UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_INFO(StructName) \
-const UE::Net::FPropertyNetSerializerInfo& GetPropertyNetSerializerInfo_##StructName() { static UE::Net::FNamedStructLastResortPropertyNetSerializerInfo StaticInstance(StructName); return StaticInstance; };
-
-// Implement FPropertyNetSerializerInfo for cases where LastResortPropertyNetSerializer is needed for struct with custom serialization, with quantized state size override.
-#define UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_INFO_WITH_SIZE_OVERRIDE(StructName, MaxBits) \
-const UE::Net::FPropertyNetSerializerInfo& GetPropertyNetSerializerInfo_##StructName() { static UE::Net::FNamedStructLastResortPropertyNetSerializerInfo StaticInstance(StructName, MaxBits); return StaticInstance; };
 
 // Register 
 #define UE_NET_REGISTER_NETSERIALIZER_INFO(Name) \
@@ -263,21 +275,35 @@ static F##Name##NetSerializerRegistryDelegates Name##NetSerializerRegistryDelega
 
 // Utility that can be used to forward serialization of a Struct to a specific NetSerializer
 #define UE_NET_IMPLEMENT_FORWARDING_NETSERIALIZER_AND_REGISTRY_DELEGATES(Name, SerializerName) \
-	static const FName PropertyNetSerializerRegistry_NAME_##Name( PREPROCESSOR_TO_STRING(Name) ); \
+	static const FName PropertyNetSerializerRegistry_NAME_##Name( UE_STRINGIZE(Name) ); \
 	UE_NET_IMPLEMENT_NAMED_STRUCT_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_##Name, SerializerName); \
 	UE_NET_IMPLEMENT_NETSERIALIZER_REGISTRY_DELEGATES(Name)
 
+// Implement FPropertyNetSerializerInfo for cases where LastResortPropertyNetSerializer is needed for struct with custom serialization. You need to pass an FName as StructName. Optionally pass FLastResortPropertyNetSerializerUserOptions.
+#define UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_INFO(StructName, ... /* FLastResortPropertyNetSerializerUserOptions instance */) \
+const UE::Net::FPropertyNetSerializerInfo& GetPropertyNetSerializerInfo_##StructName() \
+{ \
+	static UE::Net::FNamedStructLastResortPropertyNetSerializerInfo StaticInstance(StructName __VA_OPT__(,) __VA_ARGS__); \
+	return StaticInstance; \
+}
 
-// Utility that can be used to forward serialization of a Struct to a last resort net serializer
-#define UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(Name) \
+// Implement FPropertyNetSerializerInfo for cases where LastResortPropertyNetSerializer is needed for struct with custom serialization, with quantized state size override.
+#define UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_INFO_WITH_SIZE_OVERRIDE(StructName, MaxBits) \
+	UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_INFO(StructName, {.MaxQuantizedSizeBits = MaxBits})
+
+/**
+ * Utility that can be used to forward serialization of a Struct to a last resort net serializer. Optionally pass FLastResortPropertyNetSerializerUserOptions.
+ * Example: UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(MyStruct, {.MaxQuantizedSizeBits = 32767, .CreateAndRegisterReplicationFragmentFunction = CreateAndRegisterMyStructReplicationFragment})
+ */
+#define UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(Name, ... /* FLastResortPropertyNetSerializerUserOptions instance */) \
 	UE_NET_IS_DECLARED_TYPE(Name); \
-	static const FName PropertyNetSerializerRegistry_NAME_##Name( PREPROCESSOR_TO_STRING(Name) ); \
-	UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_##Name); \
+	static const FName PropertyNetSerializerRegistry_NAME_##Name( UE_STRINGIZE(Name) ); \
+	UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_##Name __VA_OPT__(,) __VA_ARGS__) \
 	UE_NET_IMPLEMENT_NETSERIALIZER_REGISTRY_DELEGATES(Name)
 
 // Utility that can be used to forward serialization of a Struct to a last resort net serializer with a maximum quantized size
 #define UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES_WITH_SIZE_OVERRIDE(Name, MaxBits) \
 	UE_NET_IS_DECLARED_TYPE(Name); \
-	static const FName PropertyNetSerializerRegistry_NAME_##Name( PREPROCESSOR_TO_STRING(Name) ); \
+	static const FName PropertyNetSerializerRegistry_NAME_##Name( UE_STRINGIZE(Name) ); \
 	UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_INFO_WITH_SIZE_OVERRIDE(PropertyNetSerializerRegistry_NAME_##Name, MaxBits); \
 	UE_NET_IMPLEMENT_NETSERIALIZER_REGISTRY_DELEGATES(Name)

@@ -46,7 +46,7 @@ bool FMultiplayer4PlayerTest::RunTest(const FString& Parameters)
 	START_NETWORK_AUTOMATION_COMMAND(OpenMap)
 	{
 		//Load Map
-		FString MapName = TEXT("AutomationTest");
+		FString MapName = "AutomationTest";
 		GEngine->Exec(GEngine->GetWorldContexts()[0].World(), *FString::Printf(TEXT("Open %s"), *MapName));
 		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(2.0));
 	}

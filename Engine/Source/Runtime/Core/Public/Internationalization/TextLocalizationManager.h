@@ -178,6 +178,12 @@ public:
 	CORE_API TArray<FString> GetLocalizedCultureNames(const ELocalizationLoadFlags InLoadFlags) const;
 
 	/**
+	 * Get the language that we last loaded localization data for.
+	 * eg) If the available languages were [en, fr, de] and the current language was "en-US", this function would return "en".
+	 */
+	CORE_API FString GetLocalizedLanguageName() const;
+
+	/**
 	 * Given a localization target path, get the ID associated with it.
 	 * @note This ID is unstable and should only be used for quick in-process comparison.
 	 */
@@ -359,7 +365,7 @@ private:
 
 	/** Loads localization resources for the specified prioritized cultures, optionally loading localization resources that are editor-specific or game-specific. */
 	void LoadLocalizationResourcesForPrioritizedCultures_Sync(TArrayView<const TSharedPtr<ILocalizedTextSource>> AvailableTextSources, TArrayView<const FString> PrioritizedCultureNames, const ELocalizationLoadFlags LocLoadFlags);
-	void LoadLocalizationResourcesForPrioritizedCultures_Async(TArrayView<const FString> PrioritizedCultureNames, const ELocalizationLoadFlags LocLoadFlags);
+	void LoadLocalizationResourcesForPrioritizedCultures_Async(TArrayView<const FString> PrioritizedCultureNames, const ELocalizationLoadFlags LocLoadFlags, TUniqueFunction<void()>&& Notification);
 
 	/** Loads the specified localization targets for the specified prioritized cultures, optionally loading localization resources that are editor-specific or game-specific. */
 	void LoadLocalizationTargetsForPrioritizedCultures_Sync(TArrayView<const TSharedPtr<ILocalizedTextSource>> AvailableTextSources, TArrayView<const FString> LocalizationTargetPaths, TArrayView<const FString> PrioritizedCultureNames, const ELocalizationLoadFlags LocLoadFlags);
@@ -394,6 +400,9 @@ private:
 	/** Dirties the text revision counter by incrementing it, causing a revision mismatch for any information cached before this happens.  */
 	void DirtyTextRevision();
 
+	/** Cache the language that we last loaded localization data for. */
+	void CacheLocalizedLanguageName(const ELocalizationLoadFlags InLoadFlags);
+
 	/** Array of registered localized text sources, sorted by priority (@see RegisterTextSource) */
 	TArray<TSharedPtr<ILocalizedTextSource>> LocalizedTextSources;
 
@@ -405,4 +414,7 @@ private:
 
 	/** The latest async localization task (if any). Additional requests are chained to this so that they run in sequence */
 	FGraphEventRef AsyncLocalizationTask;
+
+	/** The language that we last loaded localization data for. */
+	FString LocalizedLanguageName;
 };

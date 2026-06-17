@@ -32,7 +32,7 @@ struct FEditorDialogLibraryObjectDetailsViewOptions
 
 	/** The column size proportion, between 0 and 1, used to display the property value. The remaining of the horizontal space will be used to display the property name. */
 	UPROPERTY(BlueprintReadWrite, Category = "Editor Scripting | Object Dialog")
-	float ValueColumnWidthRatio = 0.6;
+	float ValueColumnWidthRatio = 0.6f;
 };
 
 /**

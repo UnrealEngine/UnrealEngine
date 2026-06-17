@@ -165,7 +165,7 @@ void FAvaIsolateActorsOperation::IsolateActors()
 	if (IsolatedActors.IsEmpty())
 	{
 		IsolatedActors.Empty();
-		UE_LOG(AvaViewportLog, Log, TEXT("No isolateable actors selected."));
+		UE_LOGF(AvaViewportLog, Log, "No isolateable actors selected.");
 		return;
 	}
 

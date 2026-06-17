@@ -41,15 +41,8 @@ class UClass;
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_SoundCue::GetAssetCategories() const
 {
-	/*
-	static const auto Categories = {
-		EAssetCategoryPaths::Audio,
-		EAssetCategoryPaths::Audio / LOCTEXT("AssetSoundCueSubMenu", "Source")
-	};
-	*/
-
 	static const auto Pinned_Categories = { EAssetCategoryPaths::Audio };
-	static const auto Categories = { EAssetCategoryPaths::Audio / LOCTEXT("AssetSoundCueSubMenu", "Source") };
+	static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Audio, LOCTEXT("SoundCue_SubMenu", "Sources")) };
 	
 	if (GetDefault<UAudioEditorSettings>()->bPinSoundCueInAssetMenu)
 	{
@@ -162,7 +155,7 @@ namespace MenuExtension_SoundCue
 				{
 					const TAttribute<FText> Label = LOCTEXT("SoundCue_ConsolidateAttenuation", "Consolidate Attenuation");
 					const TAttribute<FText> ToolTip = LOCTEXT("SoundCue_ConsolidateAttenuationTooltip", "Creates shared attenuation packages for sound cues with identical override attenuation settings.");
-					const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.SoundCue");
+					const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "MediaAsset.AssetActions.SoundConsolidation.Small");
 
 					FToolUIAction UIAction;
 					UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteConsolidateAttenuation);

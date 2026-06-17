@@ -110,7 +110,7 @@ bool FGPUSkinCacheVisualizationData::Update(const FName& InViewMode)
 					const FModeType  ModeType = GetModeType(ModeName);
 					if (ModeType == FModeType::Num)
 					{
-						UE_LOG(LogGPUSkinCacheVisualization, Warning, TEXT("Unknown GPU Skin Cache visualization mode '%s'"), *ConsoleVisualizationMode);
+						UE_LOGF(LogGPUSkinCacheVisualization, Warning, "Unknown GPU Skin Cache visualization mode '%ls'", *ConsoleVisualizationMode);
 					}
 					else
 					{

@@ -166,6 +166,7 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	"VerseScope": "InternalAPI",
 	"VerseVersion": 1,
 	"EnableSceneGraph": true,
+	"EnableSceneGraphAnimation": true,
 	"EnableVerseAssetReflection": true,
 	"EnableIAD": true,
 	"CanContainContent": true,
@@ -287,6 +288,7 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	REQUIRE(Descriptor.VerseScope == EVerseScope::InternalAPI);
 	REQUIRE(Descriptor.VerseVersion == 1);
 	REQUIRE(Descriptor.bEnableSceneGraph == true);
+	REQUIRE(Descriptor.bEnableSceneGraphAnimation == true);
 	REQUIRE(Descriptor.bEnableVerseAssetReflection == true);
 	REQUIRE(Descriptor.bEnableIAD == true);
 	REQUIRE(Descriptor.EnabledByDefault == EPluginEnabledByDefault::Disabled);
@@ -355,6 +357,7 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	REQUIRE(Descriptor.Plugins[0].TargetConfigurationDenyList.Num() == 1);
 	REQUIRE(Descriptor.Plugins[0].TargetConfigurationDenyList[0] == EBuildConfiguration::DebugGame);
 
+#if WITH_EDITOR
 	REQUIRE(Descriptor.PreBuildSteps.HostPlatformToCommands.Num() == 1);
 	REQUIRE(Descriptor.PreBuildSteps.HostPlatformToCommands.Contains(TEXT("PreBuildStepA")));
 	const TArray<FString>& PreBuildStepsA = Descriptor.PreBuildSteps.HostPlatformToCommands[TEXT("PreBuildStepA")];
@@ -362,6 +365,7 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	REQUIRE(PreBuildStepsA[0] == TEXT("Step 1a"));
 	REQUIRE(PreBuildStepsA[1] == TEXT("Step 2a"));
 	REQUIRE(Descriptor.PostBuildSteps.HostPlatformToCommands.Num() == 2);
+#endif
 
 	REQUIRE(Descriptor.DisallowedPlugins.Num() == 1);
 	REQUIRE(Descriptor.DisallowedPlugins[0].Name == TEXT("ABC"));
@@ -444,6 +448,41 @@ TEST_CASE_NAMED(FProjectsLoadingProjectDescriptorTests, "System::Engine::Project
 	REQUIRE(Descriptor.PostBuildSteps.HostPlatformToCommands.Num() == 2);
 
 
+}
+
+TEST_CASE_NAMED(FProjectsLoadingRapidJsonPluginLoadingCaseInsensitiveKeys, "System::Engine::Projects::Loading::RapidJsonPluginLoading::CaseInsensitiveKeys", "[ApplicationContextMask][SmokeFilter]")
+{
+	const TCHAR JsonText[] = TEXT(R"json(
+{
+	"aaa": 1,
+	"bBb": 2,
+	"CCC": 3,
+})json");
+
+
+	FProjectDescriptor Descriptor;
+
+	using namespace UE::Json;
+	using namespace UE::Projects::Private;
+
+	TValueOrError<FDocument, FParseError> RapidJsonDocument = UE::Json::Parse(JsonText);
+	FString ParseErrorMessage = RapidJsonDocument.HasError() ? RapidJsonDocument.GetError().CreateMessage(JsonText) : TEXT("No Error");
+	REQUIRE_MESSAGE(ParseErrorMessage, RapidJsonDocument.HasValue());
+
+	TOptional<UE::Json::FConstObject> RapidRoot = UE::Json::GetRootObject(RapidJsonDocument.GetValue());
+	REQUIRE(RapidRoot.IsSet());
+
+	int32 AAA = -1;
+	int32 BBB = -1;
+	int32 CCC = -1;
+
+	REQUIRE(TryGetNumberField(*RapidRoot, TEXT("Aaa"), AAA));
+	REQUIRE(TryGetNumberField(*RapidRoot, TEXT("Bbb"), BBB));
+	REQUIRE(TryGetNumberField(*RapidRoot, TEXT("Ccc"), CCC));
+
+	REQUIRE(AAA == 1);
+	REQUIRE(BBB == 2);
+	REQUIRE(CCC == 3);
 }
 
 #endif // WITH_TESTS

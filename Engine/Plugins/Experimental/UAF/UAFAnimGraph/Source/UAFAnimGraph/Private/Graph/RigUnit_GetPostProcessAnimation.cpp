@@ -7,6 +7,7 @@
 #include "Graph/PostProcessAnimationAssetUserData.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
+#include "UAFLogging.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_GetPostProcessAnimation)
 
@@ -21,7 +22,7 @@ FRigUnit_GetPostProcessAnimation_Execute()
 	{
 		const FAnimNextModuleContextData& ModuleContextData = ExecuteContext.GetContextData<FAnimNextModuleContextData>();
 		FAnimNextModuleInstance& ModuleInstance = ModuleContextData.GetModuleInstance();
-		const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = ModuleInstance.GetComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
+		const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = ModuleInstance.GetOrAddComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
 		UsedSkeletalMeshComponent = ComponentReference.GetComponent();
 	}
 
@@ -39,5 +40,9 @@ FRigUnit_GetPostProcessAnimation_Execute()
 			LODThreshold = SkeletalMesh->GetPostProcessAnimGraphLODThreshold();
 			bShouldEvaluate = SkeletalMesh->ShouldEvaluatePostProcessAnimGraph(LODLevel);
 		}
+	}
+	else
+	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not get post process animation - Skeletal mesh component is not valid."));
 	}
 }

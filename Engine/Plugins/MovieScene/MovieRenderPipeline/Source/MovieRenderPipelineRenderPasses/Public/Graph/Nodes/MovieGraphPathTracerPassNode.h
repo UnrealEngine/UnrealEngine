@@ -52,7 +52,7 @@ public:
 	UE_API virtual TArray<FMoviePipelinePostProcessPass> GetAdditionalPostProcessMaterials() const override;
 	UE_API virtual FString GetPPMFileNameFormatString() const override;
 	UE_API virtual int32 GetNumSpatialSamples() const override;
-	UE_API virtual int32 GetNumSpatialSamplesDuringWarmUp() const override;
+	UE_API virtual int32 GetNumSpatialSamplesDuringWarmUp(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) const override;
 	UE_API virtual int32 GetSeedOffset() const override;
 	UE_API virtual bool GetDisableToneCurve() const override;
 	UE_API virtual bool GetAllowOCIO() const override;
@@ -263,7 +263,7 @@ public:
 	/**
 	 * If specified, overrides the output node's file name format, and uses this file name format for Post Process Material passes instead.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Post Process Materials", DisplayName = "PPM File Name Format", meta=(EditCondition="bOverride_PPMFileNameFormat"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Post Process Materials", DisplayName = "PPM File Name Format", meta=(EditCondition="bOverride_PPMFileNameFormat", MrgTokenAutocomplete))
 	FString PPMFileNameFormat;
 
 	/**

@@ -89,7 +89,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// The data stored for this test
 		/// </summary>
 		[Required]
-		public Dictionary<string, object> Data { get; set; } = new Dictionary<string, object>();
+		public Dictionary<string, object> Data { get; set; } = [];
 	}
 
 	/// <summary>
@@ -202,7 +202,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The data stored for this test
 		/// </summary>
-		public Dictionary<string, object> Data { get; set; } = new Dictionary<string, object>();
+		public Dictionary<string, object> Data { get; set; } = [];
 	}
 
 	/// <summary>
@@ -218,17 +218,17 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The platforms in the environment
 		/// </summary>
-		public List<string> Platforms { get; set; } = new List<string>();
+		public List<string> Platforms { get; set; } = [];
 
 		/// <summary>
 		/// The build configurations being tested
 		/// </summary>
-		public List<string> Configurations { get; set; } = new List<string>();
+		public List<string> Configurations { get; set; } = [];
 
 		/// <summary>
 		/// The build targets being tested
 		/// </summary>
-		public List<string> BuildTargets { get; set; } = new List<string>();
+		public List<string> BuildTargets { get; set; } = [];
 
 		/// <summary>
 		/// The test project name
@@ -274,7 +274,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The meta data the test runs on
 		/// </summary>
-		public List<string> Metadata { get; set; } = new List<string>();
+		public List<string> Metadata { get; set; } = [];
 	}
 
 	/// <summary>
@@ -285,7 +285,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Test ids to get
 		/// </summary>
-		public List<string> TestIds { get; set; } = new List<string>();
+		public List<string> TestIds { get; set; } = [];
 	}
 
 	/// <summary>
@@ -296,7 +296,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Stream ids to get
 		/// </summary>
-		public List<string> StreamIds { get; set; } = new List<string>();
+		public List<string> StreamIds { get; set; } = [];
 	}
 
 	/// <summary>
@@ -332,6 +332,27 @@ namespace EpicGames.Horde.Jobs.TestData
 	}
 
 	/// <summary>
+	/// Get test recipe request
+	/// </summary>
+	public class GetTestRecipesRequest
+	{
+		/// <summary>
+		/// Test recipe ids to get
+		/// </summary>
+		public List<string>? RecipeIds { get; set; }
+
+		/// <summary>
+		/// Test ids to get
+		/// </summary>
+		public List<string>? TestIds { get; set; }
+
+		/// <summary>
+		/// Stream ids to get
+		/// </summary>
+		public List<string>? StreamIds { get; set; }
+	}
+
+	/// <summary>
 	/// Get test phases from test keys and ids request
 	/// </summary>
 	public class GetTestPhasesRequest
@@ -355,7 +376,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Stream ids to get
 		/// </summary>
-		public List<string> StreamIds { get; set; } = new List<string>();
+		public List<string> StreamIds { get; set; } = [];
 
 		/// <summary>
 		/// Test ids to get
@@ -369,6 +390,22 @@ namespace EpicGames.Horde.Jobs.TestData
 	}
 
 	/// <summary>
+	/// Get test health report from streams and tests
+	/// </summary>
+	public class GetTestHealthReportRequest
+	{
+		/// <summary>
+		/// Stream ids to get
+		/// </summary>
+		public List<string> StreamIds { get; set; } = [];
+
+		/// <summary>
+		/// Test ids to get
+		/// </summary>
+		public List<string>? TestIds { get; set; }
+	}
+
+	/// <summary>
 	/// Get phase sessions from stream and phase ids
 	/// </summary>
 	public class GetPhaseSessionsRequest
@@ -376,12 +413,226 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Stream ids to get
 		/// </summary>
-		public List<string> StreamIds { get; set; } = new List<string>();
+		public List<string> StreamIds { get; set; } = [];
 
 		/// <summary>
 		/// Phase ids to get
 		/// </summary>
-		public List<string> PhaseIds { get; set; } = new List<string>();
+		public List<string> PhaseIds { get; set; } = [];
+	}
+
+	/// <summary>
+	/// Add an audit entry for a test
+	/// </summary>
+	public class AddTestAuditRequest
+	{
+		/// <summary>
+		/// The test name reference id
+		/// </summary>
+		public string TestId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Whether or not the test schedules should be enabled
+		/// </summary>
+		public bool? EnableSchedule { get; set; } = true;
+
+		/// <summary>
+		/// The date of the last audit
+		/// </summary>
+		public DateTimeOffset? LastAuditDate { get; set; }
+
+		/// <summary>
+		/// Whether or not the test is under audit
+		/// </summary>
+		public bool? IsUnderAudit { get; set; }
+
+		/// <summary>
+		/// The owner id of the related test
+		/// </summary>
+		public string? Owner { get; set; }
+
+		/// <summary>
+		/// The customer ids of the related test
+		/// </summary>
+		public List<string>? Customers { get; set; }
+
+		/// <summary>
+		/// key/value pairs of stream id mapping to workflow id
+		/// </summary>
+		public Dictionary<string, string>? Notifications { get; set; }
+
+		/// <summary>
+		/// The team for which the test was intended for
+		/// </summary>
+		public string? Team { get; set; }
+
+		/// <summary>
+		/// The test harness
+		/// </summary>
+		public string? Harness { get; set; }
+
+		/// <summary>
+		/// The intent of the test
+		/// </summary>
+		public string? Intent { get; set; }
+
+		/// <summary>
+		/// The test profile
+		/// </summary>
+		public string? Profile { get; set; }
+
+		/// <summary>
+		/// Additional notes attached to the test audit
+		/// </summary>
+		public string? Notes { get; set; }
+	}
+
+	/// <summary>
+	/// Get test audit entries for test ids
+	/// </summary>
+	public class GetTestAuditRequest
+	{
+		/// <summary>
+		/// The test ids
+		/// </summary>
+		public List<string> TestIds { get; set; } = [];
+	}
+
+	/// <summary>
+	/// A test audit entry
+	/// </summary>
+	public class GetTestAuditResponse
+	{
+		/// <summary>
+		/// The test id
+		/// </summary>
+		public string TestId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The user id that send the test audit
+		/// </summary>
+		public string UserId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The date at which this audit entry was done
+		/// </summary>
+		public DateTime UserInputDate { get; set; }
+
+		/// <summary>
+		/// Whether or not the test schedules should be enabled
+		/// </summary>
+		public bool? EnableSchedule { get; set; } = true;
+
+		/// <summary>
+		/// The date of the last audit
+		/// </summary>
+		public DateTime? LastAuditDate { get; set; }
+
+		/// <summary>
+		/// Whether or not the test is under audit
+		/// </summary>
+		public bool? IsUnderAudit { get; set; }
+
+		/// <summary>
+		/// The owner id of the related test
+		/// </summary>
+		public string? Owner { get; set; }
+
+		/// <summary>
+		/// The customer ids of the related test
+		/// </summary>
+		public List<string>? Customers { get; set; }
+
+		/// <summary>
+		/// key/value pairs of stream id mapping to workflow id
+		/// </summary>
+		public Dictionary<string, string>? Notifications { get; set; }
+
+		/// <summary>
+		/// The team for which the test was intended for
+		/// </summary>
+		public string? Team { get; set; }
+
+		/// <summary>
+		/// The test harness
+		/// </summary>
+		public string? Harness { get; set; }
+
+		/// <summary>
+		/// The intent of the test
+		/// </summary>
+		public string? Intent { get; set; }
+
+		/// <summary>
+		/// The test profile
+		/// </summary>
+		public string? Profile { get; set; }
+
+		/// <summary>
+		/// Additional notes attached to the test audit
+		/// </summary>
+		public string? Notes { get; set; }
+	}
+
+	/// <summary>
+	/// A test health report
+	/// </summary>
+	public class GetTestHealthReportResponse
+	{
+		/// <summary>
+		/// The report id
+		/// </summary>
+		public string Id { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The test id associated to the report
+		/// </summary>
+		public string TestId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The stream id associated to the report
+		/// </summary>
+		public string StreamId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The date of the last update
+		/// </summary>
+		public DateTime LastUpdateDate { get; set; }
+
+		/// <summary>
+		/// Whether or not the test healthy
+		/// </summary>
+		public bool IsHealthy { get; set; }
+
+		/// <summary>
+		/// The state associated with the test health
+		/// </summary>
+		public string State { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The success rate of the test health
+		/// </summary>
+		public int SuccessRate { get; set; }
+
+		/// <summary>
+		/// The failure rate of the test health
+		/// </summary>
+		public int FailureRate { get; set; }
+
+		/// <summary>
+		/// The catastrophic rate of the test failure
+		/// </summary>
+		public int CatastrophicFailureRate { get; set; }
+
+		/// <summary>
+		/// The redundant error rate of the test failure
+		/// </summary>
+		public int RedundantErrorRate { get; set; }
+
+		/// <summary>
+		/// The last date of the notification sent
+		/// </summary>
+		public DateTime? NotificationLastDate { get; set; }
 	}
 
 	/// <summary>
@@ -402,7 +653,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The meta data the test suite runs on
 		/// </summary>
-		public List<string> Metadata { get; set; } = new List<string>();
+		public List<string> Metadata { get; set; } = [];
 	}
 
 	/// <summary>
@@ -418,17 +669,17 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Individual tests which run in the stream
 		/// </summary>
-		public List<GetTestResponse> Tests { get; set; } = new List<GetTestResponse>();
+		public List<GetTestResponse> Tests { get; set; } = [];
 
 		/// <summary>
 		/// Test suites that run in the stream
 		/// </summary>
-		public List<GetTestSuiteResponse> TestSuites { get; set; } = new List<GetTestSuiteResponse>();
+		public List<GetTestSuiteResponse> TestSuites { get; set; } = [];
 
 		/// <summary>
 		/// Test suites that run in the stream
 		/// </summary>
-		public List<GetTestMetaResponse> TestMetadata { get; set; } = new List<GetTestMetaResponse>();
+		public List<GetTestMetaResponse> TestMetadata { get; set; } = [];
 	}
 
 	/// <summary>
@@ -454,7 +705,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Test UID for looking up in test details
 		/// </summary>
-		public string UID { get; set; } =String.Empty;
+		public string UID { get; set; } = String.Empty;
 
 		/// <summary>
 		/// The number of test warnings generated
@@ -480,7 +731,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The test documents for this ref
 		/// </summary>
-		public List<string> TestDataIds { get; set; } = new List<string>();
+		public List<string> TestDataIds { get; set; } = [];
 
 		/// <summary>
 		/// Suite test data
@@ -602,6 +853,26 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// The key of the test
 		/// </summary>
 		public string Key { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The team associated with this test
+		/// </summary>
+		public string? Team { get; set; }
+
+		/// <summary>
+		/// The intent associated with this test
+		/// </summary>
+		public string? Intent { get; set; }
+
+		/// <summary>
+		/// The harness associated with this test
+		/// </summary>
+		public string? Harness { get; set; }
+
+		/// <summary>
+		/// The profile associated with this test
+		/// </summary>
+		public string? Profile { get; set; }
 	}
 
 	/// <summary>
@@ -617,7 +888,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The set of key/value pairs this environment represent
 		/// </summary>
-		public Dictionary<string, string> Entries { get; set; } = new Dictionary<string, string>();
+		public Dictionary<string, string> Entries { get; set; } = [];
 	}
 
 	/// <summary>
@@ -634,6 +905,62 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// The name of the tag
 		/// </summary>
 		public string Name { get; set; } = String.Empty;
+	}
+
+	/// <summary>
+	/// A test recipe ref
+	/// </summary>
+	public class GetTestRecipeResponse
+	{
+		/// <summary>
+		/// Recipe unique id
+		/// </summary>
+		public string Id { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The test ref id associated with this recipe
+		/// </summary>
+		public string NameRef { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The stream id associated with this recipe
+		/// </summary>
+		public string StreamId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The job template id associated with this recipe
+		/// </summary>
+		public string JobTemplateId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The job step name associated with this recipe
+		/// </summary>
+		public string JobStep { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The test node class associated with this recipe
+		/// </summary>
+		public string NodeClass { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The test version associated with this recipe
+		/// </summary>
+		public string Version { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The test timeout in minutes associated with this recipe
+		/// </summary>
+		public float TimeoutMinutes { get; set; } = 0;
+
+		/// <summary>
+		/// The workflow id associated with this recipe
+		/// </summary>
+		public string? WorkflowId { get; set; }
+
+		/// <summary>
+		/// The test parameters associated with this recipe
+		/// </summary>
+		public Dictionary<string, object>? Params { get; set; }
 	}
 
 	/// <summary>
@@ -680,7 +1007,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The phases associated with the test
 		/// </summary>
-		public List<GetPhaseResponse> Phases { get; set; } = new List<GetPhaseResponse>();
+		public List<GetPhaseResponse> Phases { get; set; } = [];
 	}
 
 	/// <summary>
@@ -696,17 +1023,17 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Individual tests which run in the stream
 		/// </summary>
-		public List<GetTestNameResponse> Tests { get; set; } = new List<GetTestNameResponse>();
+		public List<GetTestNameResponse> Tests { get; set; } = [];
 
 		/// <summary>
 		/// Known test metadata
 		/// </summary>
-		public List<GetTestMetadataResponse> TestMetadata { get; set; } = new List<GetTestMetadataResponse>();
+		public List<GetTestMetadataResponse> TestMetadata { get; set; } = [];
 
 		/// <summary>
 		/// Known test tags
 		/// </summary>
-		public List<GetTestTagResponse> TestTags { get; set; } = new List<GetTestTagResponse>();
+		public List<GetTestTagResponse> TestTags { get; set; } = [];
 	}
 
 	/// <summary>
@@ -765,6 +1092,11 @@ namespace EpicGames.Horde.Jobs.TestData
 		public string NameRef { get; set; } = String.Empty;
 
 		/// <summary>
+		/// The recipe id associated with the test session
+		/// </summary>
+		public string? RecipeId { get; set; }
+
+		/// <summary>
 		/// The outcome of the test session
 		/// </summary>
 		public TestOutcome Outcome { get; set; }
@@ -798,6 +1130,27 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// The step job id associated with the test session
 		/// </summary>
 		public string StepId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The error fingerprints associated with the test session
+		/// </summary>
+		public List<GetErrorFingerprintResponse>? ErrorFingerprints { get; set; }
+	}
+
+	/// <summary>
+	/// Response object for error fingerprints
+	/// </summary>
+	public class GetErrorFingerprintResponse
+	{
+		/// <summary>
+		/// The error fingerprint key
+		/// </summary>
+		public string Key { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The phase keys associated with the error fingerprint
+		/// </summary>
+		public List<string> Phases { get; set; } = [];
 	}
 
 	/// <summary>

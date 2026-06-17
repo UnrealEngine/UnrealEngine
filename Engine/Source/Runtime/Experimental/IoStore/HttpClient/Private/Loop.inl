@@ -5,6 +5,266 @@
 namespace UE::IoStore::HTTP
 {
 
+////////////////////////////////////////////////////////////////////////////////
+static bool GInflightCancels = true;
+static FAutoConsoleVariableRef CVar_IaxInflightCancels(
+	TEXT("iax.HttpInflightCancels"),
+	GInflightCancels,
+	TEXT("Allows cancelling of in-flight requests if supported by peer")
+);
+
+// {{{1 recv-stats .............................................................
+
+////////////////////////////////////////////////////////////////////////////////
+class FRecvStats
+{
+public:
+							FRecvStats() = default;
+	void					Update(uint32 NowMs, uint32 RecvSizeKiB, uint32 TtfbMs);
+	void					Flush();
+	void					Sample(uint32 NowMs, FLoopPerf& Out) const;
+
+private:
+	enum
+	{
+		BucketMs			= 1000,
+	};
+
+	union FBucket
+	{
+		struct FData
+		{
+			uint32			RecvKiB;
+			uint32			TimeMs;
+		};
+		std::atomic<uint64> Value;
+	};
+
+	void					UpdateRecv(uint32 NowMs, uint32 RecvSizeKiB);
+	void					UpdateTtfb(uint32 TtfbMs);
+	FBucket					Buckets[8] = {};
+	FBucket::FData			Accumulator = {};
+	std::atomic<uint64>		TtfbSamples = 0;
+	std::atomic<uint32>		TotalRecvKiB = 0;
+	uint32					LastMs = 0;
+	uint8					Cursor = 0;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+void FRecvStats::Update(uint32 NowMs, uint32 RecvSizeKiB, uint32 TtfbMs)
+{
+	UpdateRecv(NowMs, RecvSizeKiB);
+	UpdateTtfb(TtfbMs);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FRecvStats::UpdateRecv(uint32 NowMs, uint32 RecvSizeKiB)
+{
+	if (RecvSizeKiB == 0)
+	{
+		return;
+	}
+
+	TotalRecvKiB.fetch_add(RecvSizeKiB, std::memory_order_relaxed);
+
+	// Quantize time for a modicum of stability.
+	uint32 NowQuantMs = NowMs - (NowMs % BucketMs);
+
+	uint32 DeltaMs = NowQuantMs - LastMs;
+	LastMs = NowQuantMs;
+
+	Accumulator.TimeMs += DeltaMs;
+	if (Accumulator.TimeMs < BucketMs)
+	{
+		Accumulator.RecvKiB += RecvSizeKiB;
+		return;
+	}
+
+	uint32 RecvKiB = Accumulator.RecvKiB;
+	uint32 TimeMs = NowQuantMs - DeltaMs;
+	if (Accumulator.TimeMs > BucketMs)
+	{
+		Accumulator = {
+			.RecvKiB = RecvSizeKiB,
+			.TimeMs = 0,
+		};
+	}
+	else
+	{
+		uint32 Partial = ((NowMs - NowQuantMs) * RecvSizeKiB) / BucketMs;
+
+		RecvKiB += RecvSizeKiB - Partial,
+		Accumulator = {
+			.RecvKiB = Partial,
+			.TimeMs = BucketMs - Accumulator.TimeMs,
+		};
+		TimeMs = NowQuantMs - Accumulator.TimeMs;
+	}
+
+	uint64 Value = (uint64(TimeMs) << 32u) + RecvKiB;
+
+	Cursor += 1;
+	uint32 Index = (Cursor - 1) % UE_ARRAY_COUNT(Buckets);
+	Buckets[Index].Value.store(Value, std::memory_order_release);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FRecvStats::UpdateTtfb(uint32 TtfbMs)
+{
+	if (TtfbMs == 0)
+	{
+		return;
+	}
+
+	uint64 Current = TtfbSamples.load(std::memory_order_relaxed);
+	Current = (Current << 8ull) | uint64(TtfbMs & 0xff);
+	TtfbSamples.store(Current, std::memory_order_relaxed);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FRecvStats::Flush()
+{
+	if (Accumulator.RecvKiB == 0)
+	{
+		return;
+	}
+
+	uint64 Value = (uint64(LastMs) << 32u) + Accumulator.RecvKiB;
+	uint32 Index = Cursor % UE_ARRAY_COUNT(Buckets);
+	Buckets[Index].Value.store(Value, std::memory_order_release);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FRecvStats::Sample(uint32 NowMs, FLoopPerf& Out) const
+{
+	static_assert((BucketMs * UE_ARRAY_COUNT(Buckets)) / 1000 == UE_ARRAY_COUNT(Out.RecvKiBps));
+
+	uint32 NowQuantMs = NowMs - (NowMs % BucketMs);
+
+	union FData
+	{
+		FBucket::FData	Data;
+		uint64			Value;
+	};
+
+	// Sample all the buckets
+	FData Datas[UE_ARRAY_COUNT(Buckets)];
+	for (uint32 i = UE_ARRAY_COUNT(Buckets); i--;)
+	{
+		Datas[i].Value = Buckets[i].Value.load(std::memory_order_acquire);
+	}
+
+	// Find the newest bucket
+	int32 Index = -1;
+	for (uint32 i = 0, PrevMs = 0u; const FData& Data : Datas)
+	{
+		if (uint32 TimeMs = Data.Data.TimeMs; TimeMs >= PrevMs)
+		{
+			Index = int32(i);
+			PrevMs = TimeMs;
+		}
+		++i;
+	}
+
+	// Gather samples for the last N seconds.
+	for (uint32 i = 0, n = UE_ARRAY_COUNT(Out.RecvKiBps), TimeMs = NowQuantMs; i < n; ++i)
+	{
+		const FBucket::FData& Data = Datas[Index].Data;
+
+		TimeMs -= BucketMs;
+		if (TimeMs > Data.TimeMs)
+		{
+			Out.RecvKiBps[i] = 0;
+			continue;
+		}
+
+		uint32 Value = Data.RecvKiB;
+		Value = (Value > 0xffff) ? 0xffff : Value;
+		Out.RecvKiBps[i] = uint16(Value);
+
+		Index = (Index - 1) % UE_ARRAY_COUNT(Buckets);
+	}
+
+	Out.RecvKiB = TotalRecvKiB.load(std::memory_order_relaxed);
+
+	// Time to first byte
+	Out.TtfbSamples = TtfbSamples.load(std::memory_order_relaxed);
+}
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FLoopPerf::GetTotalRecvKiB() const
+{
+	return RecvKiB;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FLoopPerf::GetRecvKiBpsCount() const
+{
+	return UE_ARRAY_COUNT(RecvKiBps);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FLoopPerf::GetRecvKiBps(uint32 Index) const
+{
+	check(Index < GetRecvKiBpsCount());
+	return RecvKiBps[Index];
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FLoopPerf::GetRecvKiBps(uint32 (&Out)[RecvBucketCount]) const
+{
+	static_assert(UE_ARRAY_COUNT(Out) == UE_ARRAY_COUNT(RecvKiBps));
+
+	for (uint32 i = 0; uint32& Item : Out)
+	{
+		Item = GetRecvKiBps(i);
+		++i;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FLoopPerf::GetRecvKiBps() const
+{
+	// EMA to bias towards most recent data
+
+	uint32 Denom = 0;
+	uint32 Numer = 0;
+	for (uint32 i = RecvBucketCount; uint32 Sample : RecvKiBps)
+	{
+		Numer += Sample * i;
+		Denom += i;
+		if (i >>= 1; i == 0)
+		{
+			break;
+		}
+	}
+
+	return Numer / Denom;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FLoopPerf::GetTimeToFirstByteMs() const
+{
+	uint64 Samples = TtfbSamples;
+	uint32 Accumulator = 0;
+	uint32 Prev = 0;
+	for (uint32 i = 0, n = 8; i < n; ++i, Samples >>= 8)
+	{
+		uint32 Value = Samples & 0xff;
+		if (Value == 0)
+		{
+			Value = Prev;
+		}
+		Accumulator += Value;
+		Prev = Value;
+	}
+	return Accumulator >> 3;
+}
+
+
+
 // {{{1 work-queue .............................................................
 
 /*
@@ -318,10 +578,12 @@ struct FTickState
 	FActivityList				DoneList;
 	uint64						Cancels;
 	int32&						RecvAllowance;
+	class FWorkQueue*			Work;
 	int32						PollTimeoutMs;
 	int32						FailTimeoutMs;
 	uint32						NowMs;
-	class FWorkQueue*			Work;
+	uint32						RecvSizeKiB = 0;
+	uint32						TtfbMs = 0;
 };
 
 
@@ -346,11 +608,8 @@ private:
 ////////////////////////////////////////////////////////////////////////////////
 void FWorkQueue::AddActivity(FActivityNode* Activity)
 {
-	// This prepends and thus reverses order. It is assumed this this is working
-	// in conjunction with the loop, negating the reversal what happens there.
-
 	check(Activity->Next == nullptr);
-	List.Prepend(Activity);
+	List.Append(Activity);
 
 	ActiveSlots |= (1ull << Activity->Slot);
 }
@@ -385,9 +644,7 @@ void FWorkQueue::TickCancels(FTickState& State)
 	check(!List.IsEmpty());
 	ActiveSlots = 0;
 
-	List.Reverse();
 	FActivityNode* Activity = List.Detach();
-
 	for (FActivityNode* Next; Activity != nullptr; Activity = Next)
 	{
 		Next = Activity->Next;
@@ -414,6 +671,7 @@ class FPeerGroup
 {
 public:
 						FPeerGroup() = default;
+	uint32				CollectRecvSizeKiB();
 	void				SetMaxInflight(uint32 Maximum);
 	void				Unwait()			{ check(bWaiting); bWaiting = false; }
 	FWaiter				GetWaiter() const;
@@ -423,21 +681,38 @@ public:
 
 private:
 	bool				MaybeStartNewWork(FTickState& State);
+	void				TickCancels(FTickState& State);
 	void				Negotiate(FTickState& State);
 	void				RecvInternal(FTickState& State);
 	void				SendInternal(FTickState& State);
 	FActivityList		Send;
 	FActivityList		Recv;
 	FHttpPeer			Peer;
+	uint64				LastRecvSize = 0;
 	uint32				LastUseMs = 0;
 	uint8				IsKeepAlive = 0;
-	uint8				InflightNum = 0;
-	uint8				InflightMax = 1;
+	int8				InflightNum = 0;
+	int8				InflightMax = 1;
 	bool				bNegotiating = false;
 	bool				bWaiting = false;
 
 	UE_NONCOPYABLE(FPeerGroup);
 };
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FPeerGroup::CollectRecvSizeKiB()
+{
+	if (!Peer.IsValid())
+	{
+		return 0;
+	}
+
+	uint64 Size = Peer.GetRecvSize();
+	uint32 Ret = uint32(Size - LastRecvSize) >> 10;
+
+	LastRecvSize = Size & ~1023;
+	return Ret;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 void FPeerGroup::SetMaxInflight(uint32 Maximum)
@@ -488,7 +763,15 @@ bool FPeerGroup::MaybeStartNewWork(FTickState& State)
 {
 	if (InflightNum >= InflightMax)		return false;
 	if (IsKeepAlive == 0)				return false;
-	if (!State.Work->HasWork())			return false;
+
+	if (!State.Work->HasWork())
+	{
+		if (InflightNum == 0)
+		{
+			LastUseMs = State.NowMs;
+		}
+		return false;
+	}
 
 	FActivityNode* Activity = State.Work->PopActivity();
 	do
@@ -531,6 +814,7 @@ void FPeerGroup::Negotiate(FTickState& State)
 		return;
 	}
 
+	LastUseMs = GetNowMs(); // exclude connect/neg. from ttfb timing.
 	bNegotiating = false;
 	return SendInternal(State);
 }
@@ -562,6 +846,17 @@ void FPeerGroup::RecvInternal(FTickState& State)
 
 		if (Activity == nullptr)
 		{
+			// When an activity is cancelled, its sink is called and the activity retired. If
+			// supported then the peer may also be informed about the cancel and it will not
+			// send any further related frames. Some frames however may already be on the wire
+			// and when received, have no corresponding activity. So here we have to skip over
+			// transactions we are unable to match to an activity.
+			if (GInflightCancels)
+			{
+				Peer.SkipPendingTransactId();
+				return RecvInternal(State);
+			}
+
 			Outcome = FOutcome::Error("could not find work for transact id", TransactId);
 			break;
 		}
@@ -580,19 +875,21 @@ void FPeerGroup::RecvInternal(FTickState& State)
 	check(Activity != nullptr);
 
 	IsKeepAlive &= uint8(Activity->GetTransaction()->IsKeepAlive() == true);
-	LastUseMs = State.NowMs;
 	bWaiting |= (Outcome.IsWaiting() && Outcome.IsWaitData());
-
-	// New work may have fell foul of peer issues
-	if (!Peer.IsValid())
-	{
-		return;
-	}
 
 	// If there was no data available this is far as receiving can go
 	if (Outcome.IsWaiting())
 	{
 		return;
+	}
+
+	// If we have a time here we are timing time-to-first-byte
+	if (LastUseMs != 0)
+	{
+		uint32 TtfbMs = GetNowMs() - LastUseMs;
+		TtfbMs = (TtfbMs <= 0xff) ? TtfbMs : 0xff;
+		State.TtfbMs = (State.TtfbMs << 8) | TtfbMs;
+		LastUseMs = 0;
 	}
 
 	// If an okay result is -1, then message recv is done and content is next
@@ -606,6 +903,8 @@ void FPeerGroup::RecvInternal(FTickState& State)
 
 	check(Recv.GetHead() == Activity);
 	Recv.PopPrepend(State.DoneList);
+
+	check(InflightNum > 0);
 	InflightNum--;
 
 	if (MaybeStartNewWork(State))
@@ -671,6 +970,11 @@ bool FPeerGroup::Tick(FTickState& State)
 		RecvInternal(State);
 	}
 
+	if (!bNegotiating)
+	{
+		TickCancels(State);
+	}
+
 	return !!IsKeepAlive | !(Send.IsEmpty() & Recv.IsEmpty());
 }
 
@@ -688,10 +992,13 @@ void FPeerGroup::TickSend(FTickState& State, FHost& Host, FPoller& Poller)
 	check(Pending != nullptr);
 
 	// Close idle sockets
-	if (Peer.IsValid() && LastUseMs + GIdleMs < State.NowMs)
+	if (uint32 TimeoutMs = LastUseMs + GIdleMs; LastUseMs && TimeoutMs < State.NowMs)
 	{
-		LastUseMs = State.NowMs;
-		Peer = FHttpPeer();
+		if (InflightNum == 0)
+		{
+			LastUseMs = 0;
+			Peer = FHttpPeer();
+		}
 	}
 
 	// We don't have a connected socket on first use, or if a keep-alive:close
@@ -726,6 +1033,7 @@ void FPeerGroup::TickSend(FTickState& State, FHost& Host, FPoller& Poller)
 		bNegotiating = true;
 		bWillBlock = Outcome.IsWaiting();
 		InflightNum = 0;
+		LastRecvSize = 0;
 
 		FHttpPeer::FParams Params = {
 			.Socket = MoveTemp(Socket),
@@ -734,6 +1042,12 @@ void FPeerGroup::TickSend(FTickState& State, FHost& Host, FPoller& Poller)
 			.HttpVersion = Host.GetHttpVersion(),
 		};
 		Peer = FHttpPeer(MoveTemp(Params));
+	}
+
+	// If we are idle we can time the time-to-first-byte
+	if (!bNegotiating && (InflightNum == 0) && Recv.IsEmpty())
+	{
+		LastUseMs = GetNowMs();
 	}
 
 	Send.Append(Pending);
@@ -752,6 +1066,50 @@ void FPeerGroup::TickSend(FTickState& State, FHost& Host, FPoller& Poller)
 
 	// Non-blocking connect
 	bWaiting = true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FPeerGroup::TickCancels(FTickState& State)
+{
+	if (State.Cancels == 0 || !GInflightCancels)
+	{
+		return;
+	}
+
+	auto Impl = [this, &State] (FActivityList& List)
+	{
+		if (List.IsEmpty())
+		{
+			return;
+		}
+
+		for (FActivityNode* Next, *Activity = List.Detach(); Activity != nullptr; Activity = Next)
+		{
+			Next = Activity->Next;
+			Activity->Next = nullptr;
+
+			bool bCancelled = false;
+			if (uint64 Slot = (1ull << Activity->Slot); (State.Cancels & Slot) != 0)
+			{
+				bCancelled = Activity->CancelTransaction(Peer);
+			}
+
+			if (!bCancelled)
+			{
+				List.Prepend(Activity);
+				continue;
+			}
+
+			Activity->Cancel();
+			State.DoneList.Prepend(Activity);
+			--InflightNum;
+		}
+		
+		List.Reverse();
+	};
+
+	Impl(Send);
+	Impl(Recv);
 }
 
 
@@ -906,6 +1264,12 @@ void FHostGroup::Tick(FTickState& State)
 	{
 		BusyCount += (Group.Tick(State) == true);
 	}
+
+	// Gather how much each peer has recv'd since the last time
+	for (FPeerGroup& Group : PeerGroups)
+	{
+		State.RecvSizeKiB += Group.CollectRecvSizeKiB();
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -926,6 +1290,7 @@ class FEventLoop::FImpl
 {
 public:
 							~FImpl();
+	void					SamplePerf(FLoopPerf& Perf) const;
 	uint32					Tick(int32 PollTimeoutMs=0);
 	bool					IsIdle() const;
 	void					Throttle(uint32 KiBPerSec);
@@ -936,6 +1301,7 @@ public:
 
 private:
 	void					ReceiveWork();
+	FRecvStats				RecvStats;
 	FCriticalSection		Lock;
 	std::atomic<uint64>		FreeSlots		= ~0ull;
 	std::atomic<uint64>		Cancels			= 0;
@@ -951,6 +1317,13 @@ private:
 FEventLoop::FImpl::~FImpl()
 {
 	check(BusyCount == 0);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FEventLoop::FImpl::SamplePerf(FLoopPerf& Out) const
+{
+	uint32 NowMs = GetNowMs();
+	RecvStats.Sample(NowMs, Out);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1032,7 +1405,7 @@ void FEventLoop::FImpl::Cancel(FTicket Ticket)
 void FEventLoop::FImpl::ReceiveWork()
 {
 	uint64 FreeSlotsLoad = FreeSlots.load(std::memory_order_relaxed);
-	if (FreeSlots == PrevFreeSlots)
+	if (FreeSlotsLoad == PrevFreeSlots)
 	{
 		return;
 	}
@@ -1044,9 +1417,7 @@ void FEventLoop::FImpl::ReceiveWork()
 		FScopeLock _(&Lock);
 		Swap(Collected, Pending);
 	}
-
-	// Pending is in the reverse of the order that requests were made. Adding
-	// activities to their corresponding group will reverse this reversal.
+	Collected.Reverse();
 
 	// Group activities by their host.
 	FActivityNode* Activity = Collected.Detach();
@@ -1100,34 +1471,23 @@ uint32 FEventLoop::FImpl::Tick(int32 PollTimeoutMs)
 
 	uint64 CancelsLoad = Cancels.load(std::memory_order_relaxed);
 
-	uint32 NowMs;
-	{
-		// 4.2MM seconds will give us 50 days of uptime.
-		static uint64 Freq = 0;
-		static uint64 Base = 0;
-		if (Freq == 0)
-		{
-			Freq = uint64(1.0 / FPlatformTime::GetSecondsPerCycle64());
-			Base = FPlatformTime::Cycles64();
-		}
-		uint64 NowBig = ((FPlatformTime::Cycles64() - Base) * 1000) / Freq;
-		NowMs = uint32(NowBig);
-		check(NowMs == NowBig);
-	}
-
-	// Tick groups and then remove ones that are idle
+	// Tick groups
 	FTickState TickState = {
 		.Cancels = CancelsLoad,
 		.RecvAllowance = RecvAllowance,
 		.PollTimeoutMs = PollTimeoutMs,
 		.FailTimeoutMs = FailTimeoutMs,
-		.NowMs = NowMs,
+		.NowMs = GetNowMs(),
 	};
 	for (FHostGroup& Group : Groups)
 	{
 		Group.Tick(TickState);
 	}
 
+	// Track some stats
+	RecvStats.Update(TickState.NowMs, TickState.RecvSizeKiB, TickState.TtfbMs);
+
+	// Remove groups that are idle
 	for (uint32 i = 0, n = Groups.Num(); i < n; ++i)
 	{
 		FHostGroup& Group = Groups[i];
@@ -1162,12 +1522,23 @@ uint32 FEventLoop::FImpl::Tick(int32 PollTimeoutMs)
 		PrevFreeSlots += ReturnedSlots;
 	}
 
+	// To cover the scenario where one of the completed slots gets cancelled
+	// after the earlier load but before now,  we will unset returned slots
+	// from the cancel mask too.
 	if (uint64 Mask = CancelsLoad | ReturnedSlots; Mask)
 	{
 		Cancels.fetch_and(~Mask, std::memory_order_relaxed);
 	}
 
-	return BusyCount + BusyBias;
+	// There is still some accounting in the stats object but there is no reason
+	// to get any further ticks. Make sure the accounting is externally visible.
+	uint32 Result = BusyCount + BusyBias;
+	if (Result == 0)
+	{
+		RecvStats.Flush();
+	}
+
+	return Result;
 }
 
 
@@ -1175,6 +1546,7 @@ uint32 FEventLoop::FImpl::Tick(int32 PollTimeoutMs)
 ////////////////////////////////////////////////////////////////////////////////
 FEventLoop::FEventLoop()						{ Impl = new FEventLoop::FImpl(); Trace(Impl, ETrace::LoopCreate); }
 FEventLoop::~FEventLoop()						{ Trace(Impl, ETrace::LoopDestroy); delete Impl; }
+void FEventLoop::SamplePerf(FLoopPerf& Out) const { return Impl->SamplePerf(Out); }
 uint32 FEventLoop::Tick(int32 PollTimeoutMs)	{ return Impl->Tick(PollTimeoutMs); }
 bool FEventLoop::IsIdle() const					{ return Impl->IsIdle(); }
 void FEventLoop::Cancel(FTicket Ticket)			{ return Impl->Cancel(Ticket); }
@@ -1313,7 +1685,7 @@ FTicket FEventLoop::Send(FRequest&& Request, FTicketSink Sink, UPTRINT SinkParam
 	Swap(Activity, Request.Ptr);
 
 	// Intercept sink calls to catch 30x status codes and follow them
-	if (Activity->bFollow30x)
+	if (Activity->bFollow30x) //-V522
 	{
 		auto RedirectSink = [
 				this,

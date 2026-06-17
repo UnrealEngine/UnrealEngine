@@ -36,7 +36,14 @@ public class ChaosClothAssetEngine : ModuleRules
 
 		if (Target.bBuildEditor || Target.bCompileAgainstEditor)
 		{
-			PrivateDependencyModuleNames.Add("PropertyEditor");  // For adding the Cloth Component "Cloth Sim" section to the Details panel UI
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"PropertyEditor",   // For adding the Cloth Component "Cloth Sim" section to the Details panel UI
+					"Slate",  // For Slate notifications
+					"StructUtilsEditor"
+				}
+			);
 		}
 
 		PrivateIncludePathModuleNames.AddRange(

@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class DetailCustomizations : ModuleRules
 {
 	public DetailCustomizations(ReadOnlyTargetRules Target) : base(Target)
@@ -72,6 +73,7 @@ public class DetailCustomizations : ModuleRules
 				"Json",
 				"JsonUtilities",
 				"SettingsEditor",
+				"ShaderPlatformConfigEditor",
 			}
 		);
 

@@ -2,6 +2,7 @@
 
 #include "FieldNotificationTrack.h"
 
+#include "Common/ProviderLock.h"
 #include "Editor.h"
 #include "FieldNotificationTraceProvider.h"
 #include "IGameplayProvider.h"
@@ -64,8 +65,8 @@ bool FFieldNotifyTrack::UpdateInternal()
 		TRACE_CPUPROFILER_EVENT_SCOPE(FFieldNotifyTrack::UpdateEventPointsInternal);
 		EventUpdateRequested = 0;
 		
-		EventData->Points.SetNum(0,EAllowShrinking::No);
-		EventData->Windows.SetNum(0);
+		EventData->EventPoints.SetNum(0,EAllowShrinking::No);
+		EventData->EventWindows.SetNum(0);
 
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 		
@@ -73,7 +74,7 @@ bool FFieldNotifyTrack::UpdateInternal()
 			{
 				if (EvaluationData.FieldNotifyId == Self->FieldNotifyId)
 				{
-					Self->EventData->Points.Add({ InStartTime, FText(), FText(), FLinearColor::White });
+					Self->EventData->EventPoints.Add({ InStartTime, FText(), FText(), FLinearColor::White });
 				}
 			});
 	}
@@ -110,9 +111,9 @@ bool FFieldNotifyTrack::HandleDoubleClickInternal()
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-
 		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+
 		//const FObjectInfo& AssetInfo = GameplayProvider->GetObjectInfo(GetId());
 
 		// attach the viewmodel to the UMG Preview Window for debugging
@@ -228,8 +229,7 @@ TConstArrayView<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>> FObjectTrack::
 
 FName FTracksCreator::GetTargetTypeNameInternal() const
 {
-	static const FName ObjectName("Object");
-	return ObjectName;
+	return UObject::StaticClass()->GetFName();
 }
 
 FName FTracksCreator::GetNameInternal() const

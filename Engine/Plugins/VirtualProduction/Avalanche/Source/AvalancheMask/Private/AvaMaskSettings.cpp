@@ -15,33 +15,20 @@ UAvaMaskSettings::UAvaMaskSettings()
 {
 	CategoryName = TEXT("Motion Design");
 	SectionName = TEXT("Mask");
+#if WITH_EDITORONLY_DATA
+	MaterialFunction = FSoftObjectPath(TEXT("/Script/Engine.MaterialFunction'/GeometryMask/GeometryMask/MF_ApplyMask2D_Single.MF_ApplyMask2D_Single'"));
+#endif
 }
 
 #if WITH_EDITORONLY_DATA
-UMaterialFunctionInterface* UAvaMaskSettings::GetMaterialFunction()
+UMaterialFunctionInterface* UAvaMaskSettings::GetMaterialFunction() const
 {
-	if (UMaterialFunctionInterface* StrongMaterialFunction = MaterialFunction.Get())
+	if (ResolvedMaterialFunction)
 	{
-		return StrongMaterialFunction;		
+		return ResolvedMaterialFunction;		
 	}
 
-	UMaterialFunctionInterface* DefaultMaterialFunction = GetDefaultMaterialFunction();
-	MaterialFunction = DefaultMaterialFunction;
-	
-	return DefaultMaterialFunction;
-}
-
-UMaterialFunctionInterface* UAvaMaskSettings::GetDefaultMaterialFunction()
-{
-	const FString AssetPath = TEXT("/Script/Engine.MaterialFunction'/GeometryMask/GeometryMask/MF_ApplyMask2D_Single.MF_ApplyMask2D_Single'");
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	if (const FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(AssetPath));
-		!AssetData.IsValid())
-	{
-		UE_LOG(LogAvaMask, Error, TEXT("Default MaterialFunction asset is invalid or not found: '%s'"), *AssetPath);
-		return nullptr;
-	}
-	
-	return Cast<UMaterialFunctionInterface>(StaticLoadObject(UMaterialFunctionInterface::StaticClass(), this, *AssetPath));
+	ResolvedMaterialFunction = MaterialFunction.LoadSynchronous();
+	return ResolvedMaterialFunction;
 }
 #endif

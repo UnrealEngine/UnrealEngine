@@ -16,6 +16,7 @@
 #define UE_API MOVER_API
 
 class UMoverComponent;
+class UKinematicActorSimulation;
 
 
 using KinematicMoverStateTypes = TNetworkPredictionStateTypes<FMoverInputCmdContext, FMoverSyncState, FMoverAuxStateContext>;
@@ -33,6 +34,12 @@ public:
 	// Begin NP Driver interface
 	// Get latest local input prior to simulation step. Called by Network Prediction system on owner's instance (autonomous or authority).
 	UE_API void ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd);
+
+	// Query whether a rollback / resim should occur based on how different the predicted and authority sync states were. Called by Network Prediction system.
+	UE_API bool ShouldReconcile(const FMoverSyncState* PredictedSyncState, const FMoverSyncState* AuthoritySyncState) const;
+
+	// Query whether a rollback / resim should occur based on how different the predicted and authority aux states were. Called by Network Prediction system.
+	UE_API bool ShouldReconcile(const FMoverAuxStateContext* PredictedAuxState, const FMoverAuxStateContext* AuthorityAuxState) const;
 
 	// Restore a previous frame prior to resimulating. Called by Network Prediction system.
 	UE_API void RestoreFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
@@ -65,6 +72,7 @@ public:
 	// End IMoverBackendLiaisonInterface
 
 	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	// UObject interface
 	UE_API void InitializeComponent() override;
@@ -85,6 +93,12 @@ protected:
 	TObjectPtr<UMoverComponent> MoverComp;	// the component that we're in charge of driving
 	FMoverSyncState* StartingOutSync;
 	FMoverAuxStateContext* StartingOutAux;
+
+	// Type of simulation to instantiate as the system spins up
+	TSubclassOf<UKinematicActorSimulation> SimulationClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UKinematicActorSimulation> Simulation;
 };
 
 #undef UE_API

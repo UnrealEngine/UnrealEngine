@@ -21,7 +21,7 @@ namespace EpicGames.Horde.Jobs.Templates
 
 		/// <inheritdoc cref="StringId.Sanitize"/>
 		public static ParameterId Sanitize(string name)
-			=> new ParameterId(StringId.Sanitize(name));
+			=> new(StringId.Sanitize(name));
 
 		/// <inheritdoc/>
 		public override string ToString() => Id.ToString();
@@ -33,7 +33,7 @@ namespace EpicGames.Horde.Jobs.Templates
 	class ParameterIdConverter : StringIdConverter<ParameterId>
 	{
 		/// <inheritdoc/>
-		public override ParameterId FromStringId(StringId id) => new ParameterId(id);
+		public override ParameterId FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(ParameterId value) => value.Id;

@@ -185,6 +185,5 @@ bool FMacMallocCrashHandler::IsOnCrashedThread( void )
 	else
 	{
 		FPlatformProcess::SleepInfinite();
-		return false;
 	}
 }

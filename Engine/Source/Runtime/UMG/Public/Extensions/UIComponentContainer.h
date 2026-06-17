@@ -26,7 +26,7 @@ public:
 	FUIComponentTarget(UUIComponent* Component, FName InChildName);
 
 	/** Resolves the Widget ptr using it's name. */
-	UWidget* Resolve(const class UWidgetTree* WidgetTree);
+	UE_API UWidget* Resolve(const class UWidgetTree* WidgetTree);
 	FName GetTargetName() const { return TargetName; }
 	void SetTargetName(FName NewName);
 	UUIComponent* GetComponent() const { return Component; }

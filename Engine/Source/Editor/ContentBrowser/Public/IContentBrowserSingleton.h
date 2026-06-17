@@ -23,6 +23,7 @@
 #include "Filters/SBasicFilterBar.h"
 
 class FViewport;
+class FFrontendFilter;
 class IPlugin;
 class SWidget;
 class UFactory;
@@ -189,6 +190,12 @@ struct FAssetPickerConfig
 	/** A pointer to an existing delegate that, when executed, will refresh the asset view. */
 	TArray<FRefreshAssetViewDelegate*> RefreshAssetViewDelegates;
 
+	/** A pointer to an existing delegate that, when executed, will save the asset view settings. */
+	TArray<FSaveAssetViewSettingsDelegate*> SaveAssetViewSettingsDelegates;
+
+	/** A pointer to an existing delegate that, when executed, will load/restore the asset view settings. */
+	TArray<FLoadAssetViewSettingsDelegate*> LoadAssetViewSettingsDelegates;
+
 	/** The asset registry filter to use to cull results */
 	FARFilter Filter;
 
@@ -243,6 +250,12 @@ struct FAssetPickerConfig
 	/** The delegate that fires when any number of assets are activated */
 	FOnAssetsActivated OnAssetsActivated;
 
+	/** The delegate that fires when any number of assets are dragged */
+	FOnAssetsDragged OnAssetsDragged;
+
+	/** Fires when the user changes which columns are hidden in the column or list view. Useful for syncing column state. */
+	FOnColumnVisibilityChanged OnColumnVisibilityChanged;
+
 	/** The delegate that fires when an asset is right clicked and a context menu is requested */
 	FOnGetAssetContextMenu OnGetAssetContextMenu;
 
@@ -271,11 +284,20 @@ struct FAssetPickerConfig
 	    determine if it should be displayed or not.  If it returns true or isn't bound, the tag will be displayed normally. */
 	FOnShouldDisplayAssetTag OnAssetTagWantsToBeDisplayed;
 
+	/** Fired when the search box text changes. Allows embedding widgets to observe the search text without replacing the built-in search behavior. */
+	FOnSearchTextChanged OnSearchTextChanged;
+
 	/** The default view mode */
 	EAssetViewType::Type InitialAssetViewType;
 
-	/** The text to show when there are no assets to show */
-	TAttribute< FText > AssetShowWarningText;
+	/** The warning text to show as heading (e.g. when there are no assets to show) */
+	TAttribute<FText> AssetShowWarningText;
+
+	/** The justification to use for the AssetShowWarning text (see AssetShowWarningText) */
+	TAttribute<ETextJustify::Type> AssetShowWarningTextJustification;
+	
+	/** Whether the warning text is selectable or not (see AssetShowWarningText) */
+	TAttribute<bool> AssetShowWarningTextSelectable;
 
 	/** If set, view settings will be saved and loaded for the asset view using this name in ini files */
 	FString SaveSettingsName;
@@ -334,6 +356,16 @@ struct FAssetPickerConfig
 
 	/** Can be used to freely change the Add Filter menu. This is executed on the dynamically instanced menu, not the registered menu. */
 	TDelegate<void(UToolMenu*)> OnExtendAddFilterMenu;
+
+	/**
+	 * Can be used to extend the asset picker top bar via slot manipulation. Current default slots are as follows:
+	 * 
+	 * 0. Add Filter Menu
+	 * 1. SearchBar
+	 * 2. Show Developer Content Checkbox
+	 * 3. Asset View Options
+	 */
+	TDelegate<void(TSharedRef<SHorizontalBox>)> OnExtendAssetPickerTopBar;
 	
 	/** Override the default filter context menu layout */
 	EAssetTypeCategories::Type DefaultFilterMenuExpansion;
@@ -527,8 +559,7 @@ struct FSharedAssetDialogConfig
 		: WindowSizeOverride(ForceInitToZero)
 	{}
 
-	virtual ~FSharedAssetDialogConfig()
-	{}
+	virtual ~FSharedAssetDialogConfig() = default;
 };
 
 /** A struct containing details about how the open asset dialog should behave. */
@@ -580,7 +611,7 @@ public:
 	CONTENTBROWSER_API static IContentBrowserSingleton& Get();
 	
 	/** Virtual destructor */
-	virtual ~IContentBrowserSingleton() {}
+	virtual ~IContentBrowserSingleton() = default;
 
 	/**
 	 * Generates a content browser.  Generally you should not call this function, but instead use CreateAssetPicker().
@@ -683,8 +714,8 @@ public:
 	/** 
 	 * Selects the supplied assets in the primary content browser. 
      *
-	 * @param AssetList                     An array of AssetDataList structs to sync
-	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser
+	 * @param AssetList                     An array of AssetDataList structs to sync.
+	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser.
 	 * @param bFocusContentBrowser          When true, brings the ContentBrowser into the foreground.
 	 * @param InstanceName					When supplied, will only sync the Content Browser with the matching InstanceName.  bAllowLockedBrowsers is ignored.
 	 */ 
@@ -693,8 +724,8 @@ public:
 	/** 
 	 * Selects the supplied assets in the primary content browser. 
      *
-	 * @param AssetList                     An array of UObject pointers to sync
-	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser
+	 * @param AssetList                     An array of UObject pointers to sync.
+	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser.
 	 * @param bFocusContentBrowser          When true, brings the ContentBrowser into the foreground.
 	 * @param InstanceName					When supplied, will only sync the Content Browser with the matching InstanceName.  bAllowLockedBrowsers is ignored.
 	 */ 
@@ -703,8 +734,8 @@ public:
 	/** 
 	 * Selects the supplied assets in the primary content browser. 
      *
-	 * @param AssetList                     An array of strings representing folder asset paths to sync
-	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser
+	 * @param AssetList                     An array of strings representing folder asset paths to sync.
+	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser.
 	 * @param bFocusContentBrowser          When true, brings the ContentBrowser into the foreground.
 	 * @param InstanceName					When supplied, will only sync the Content Browser with the matching InstanceName.  bAllowLockedBrowsers is ignored.
 	 * @param bNewSpawnBrowser				When supplied, will spawn a new Content Browser instead of selecting the assets in an existing one.
@@ -712,10 +743,21 @@ public:
 	virtual void SyncBrowserToFolders(const TArray<FString>& FolderList, bool bAllowLockedBrowsers = false, bool bFocusContentBrowser = true, const FName& InstanceName = FName(), bool bNewSpawnBrowser = false) = 0;
 
 	/**
+	 * Selects the supplied collections in the primary content browser.
+	 *
+	 * @param CollectionsToSync				An array of collections to sync.
+	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser.
+	 * @param bFocusContentBrowser          When true, brings the ContentBrowser into the foreground.
+	 * @param InstanceName					When supplied, will only sync the Content Browser with the matching InstanceName.  bAllowLockedBrowsers is ignored.
+	 * @param bNewSpawnBrowser				When supplied, will spawn a new Content Browser instead of selecting the assets in an existing one.
+	 */
+	virtual void SyncBrowserToCollections(const TArray<FCollectionRef>& CollectionsToSync, bool bAllowLockedBrowsers = false, bool bFocusContentBrowser = true, const FName& InstanceName = FName(), bool bNewSpawnBrowser = false) = 0;
+
+	/**
 	 * Selects the supplied items in the primary content browser.
 	 *
-	 * @param ItemsToSync                   An array of items to sync
-	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser
+	 * @param ItemsToSync                   An array of items to sync.
+	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser.
 	 * @param bFocusContentBrowser          When true, brings the ContentBrowser into the foreground.
 	 * @param InstanceName					When supplied, will only sync the Content Browser with the matching InstanceName.  bAllowLockedBrowsers is ignored.
 	 * @param bNewSpawnBrowser				When supplied, will spawn a new Content Browser instead of selecting the assets in an existing one.
@@ -725,8 +767,8 @@ public:
 	/** 
 	 * Selects the supplied assets in the primary content browser. 
      *
-	 * @param ItemSelection 				A struct containing AssetData and Folders to sync
-	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser
+	 * @param ItemSelection 				A struct containing AssetData and Folders to sync.
+	 * @param bAllowLockedBrowsers 	        When true, even locked browsers may handle the sync. Only set to true if the sync doesn't seem external to the content browser.
 	 * @param bFocusContentBrowser          When true, brings the ContentBrowser into the foreground.
 	 * @param InstanceName					When supplied, will only sync the Content Browser with the matching InstanceName.  bAllowLockedBrowsers is ignored.
 	 * @param bNewSpawnBrowser				When supplied, will spawn a new Content Browser instead of selecting the assets in an existing one.
@@ -735,6 +777,9 @@ public:
 
 	/** Generates a list of assets that are selected in the primary content browser */
 	virtual void GetSelectedAssets(TArray<FAssetData>& SelectedAssets) = 0;
+
+	/** Generates a list of assets that are selected across all open content browsers */
+	virtual void GetAllSelectedAssets(TArray<FAssetData>& SelectedAssets) = 0;
 
 	/** Generates a list of folders that are selected in the primary content browser */
 	virtual void GetSelectedFolders(TArray<FString>& SelectedFolders) = 0;
@@ -826,6 +871,10 @@ public:
 
 	/** Unregister a previously-registered handler for when Favorites changes. */
 	virtual void UnregisterOnFavoritesChangedDelegate(FDelegateHandle Handle) = 0;
+	
+	/** Triggers a refresh of favorite path views in content browser */
+	UE_EXPERIMENTAL(5.8, "Experimental way to refresh the content browser favorites, API may change in the future")
+	virtual void RefreshFavoritesPathView() = 0;
 
 	/**
 	 * Get a list of other paths that the data source may be using to represent a specific path

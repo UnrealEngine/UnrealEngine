@@ -76,7 +76,7 @@ void FOneSkyLocalizationServiceSettings::LoadSettings()
 			FString FileContents;
 			if (!FFileHelper::LoadFileToString(FileContents, *CredentialsFile))
 			{
-				UE_LOG(LogLocalizationService, Log, TEXT("Failed to load OneSky credentials file %s."), *CredentialsFile);
+				UE_LOGF(LogLocalizationService, Log, "Failed to load OneSky credentials file %ls.", *CredentialsFile);
 				continue;
 			}
 
@@ -87,7 +87,7 @@ void FOneSkyLocalizationServiceSettings::LoadSettings()
 
 			if (!FJsonSerializer::Deserialize(Reader, JSONObject) || !JSONObject.IsValid())
 			{
-				UE_LOG(LogLocalizationService, Log, TEXT("Invalid JSON in OneSky credentials file %s."), *CredentialsFile);
+				UE_LOGF(LogLocalizationService, Log, "Invalid JSON in OneSky credentials file %ls.", *CredentialsFile);
 				continue;
 			}
 
@@ -109,7 +109,7 @@ void FOneSkyLocalizationServiceSettings::LoadSettings()
 				}
 				else
 				{
-					UE_LOG(LogLocalizationService, Log, TEXT("Credentials file %s is missing ApiKey for connection name %s"), *CredentialsFile, *ConnectionInfo.Name);
+					UE_LOGF(LogLocalizationService, Log, "Credentials file %ls is missing ApiKey for connection name %ls", *CredentialsFile, *ConnectionInfo.Name);
 				}
 
 				if (CredentialsObject->HasTypedField<EJson::String>(TEXT("ApiSecret")))
@@ -118,7 +118,7 @@ void FOneSkyLocalizationServiceSettings::LoadSettings()
 				}
 				else
 				{
-					UE_LOG(LogLocalizationService, Log, TEXT("Credentials file %s is missing ApiSecret for connection name %s"), *CredentialsFile, *ConnectionInfo.Name);
+					UE_LOGF(LogLocalizationService, Log, "Credentials file %ls is missing ApiSecret for connection name %ls", *CredentialsFile, *ConnectionInfo.Name);
 				}
 
 				if (bFoundCredentials)

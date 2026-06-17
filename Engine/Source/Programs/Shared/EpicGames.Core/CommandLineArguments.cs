@@ -10,6 +10,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 
 #pragma warning disable CA1710 // Identifiers should have correct suffix
@@ -79,6 +81,7 @@ namespace EpicGames.Core
 	/// </summary>
 	[DebuggerDisplay("Count = {Count}")]
 	[DebuggerTypeProxy(typeof(CommandLineArgumentListView))]
+	[JsonConverter(typeof(CommandLineArgumentsJsonConverter))]
 	public class CommandLineArguments : IReadOnlyList<string>, IReadOnlyCollection<string>, IEnumerable<string>, IEnumerable
 	{
 		/// <summary>
@@ -149,7 +152,7 @@ namespace EpicGames.Core
 
 			// Clear the linked list of identical arguments
 			_nextArgumentIndex = new int[arguments.Length];
-			for(int idx = 0; idx < arguments.Length; idx++)
+			for (int idx = 0; idx < arguments.Length; idx++)
 			{
 				_nextArgumentIndex[idx] = -1;
 			}
@@ -159,7 +162,7 @@ namespace EpicGames.Core
 
 			// Parse the argument array and build a lookup
 			_argumentToFirstIndex = new Dictionary<string, int>(arguments.Length, StringComparer.OrdinalIgnoreCase);
-			for(int idx = 0; idx < arguments.Length; idx++)
+			for (int idx = 0; idx < arguments.Length; idx++)
 			{
 				if (arguments[idx].Equals("--", StringComparison.Ordinal))
 				{
@@ -178,13 +181,9 @@ namespace EpicGames.Core
 					if (separatorIdx == -1)
 					{
 						// Ignore duplicate -Option flags; they are harmless.
-						if (_argumentToFirstIndex.ContainsKey(arguments[idx]))
+						if (!_argumentToFirstIndex.TryAdd(arguments[idx], idx))
 						{
 							_usedArguments.Set(idx, true);
-						}
-						else
-						{
-							_argumentToFirstIndex.Add(arguments[idx], idx);
 						}
 
 						// Mark this argument as a flag
@@ -265,7 +264,7 @@ namespace EpicGames.Core
 		public bool HasOption(string option)
 		{
 			int index;
-			if(_argumentToFirstIndex.TryGetValue(option, out index))
+			if (_argumentToFirstIndex.TryGetValue(option, out index))
 			{
 				_usedArguments.Set(index, true);
 				return true;
@@ -358,7 +357,7 @@ namespace EpicGames.Core
 		public string GetString(string prefix)
 		{
 			string? value;
-			if(!TryGetValue(prefix, out value))
+			if (!TryGetValue(prefix, out value))
 			{
 				throw new CommandLineArgumentException(String.Format("Missing '{0}...' argument", prefix));
 			}
@@ -373,7 +372,7 @@ namespace EpicGames.Core
 		public int GetInteger(string prefix)
 		{
 			int value;
-			if(!TryGetValue(prefix, out value))
+			if (!TryGetValue(prefix, out value))
 			{
 				throw new CommandLineArgumentException(String.Format("Missing '{0}...' argument", prefix));
 			}
@@ -388,7 +387,7 @@ namespace EpicGames.Core
 		public FileReference GetFileReference(string prefix)
 		{
 			FileReference? value;
-			if(!TryGetValue(prefix, out value))
+			if (!TryGetValue(prefix, out value))
 			{
 				throw new CommandLineArgumentException(String.Format("Missing '{0}...' argument", prefix));
 			}
@@ -403,7 +402,7 @@ namespace EpicGames.Core
 		public DirectoryReference GetDirectoryReference(string prefix)
 		{
 			DirectoryReference? value;
-			if(!TryGetValue(prefix, out value))
+			if (!TryGetValue(prefix, out value))
 			{
 				throw new CommandLineArgumentException(String.Format("Missing '{0}...' argument", prefix));
 			}
@@ -418,7 +417,7 @@ namespace EpicGames.Core
 		public T GetEnum<T>(string prefix) where T : struct
 		{
 			T value;
-			if(!TryGetValue(prefix, out value))
+			if (!TryGetValue(prefix, out value))
 			{
 				throw new CommandLineArgumentException(String.Format("Missing '{0}...' argument", prefix));
 			}
@@ -435,7 +434,7 @@ namespace EpicGames.Core
 		public string? GetStringOrDefault(string prefix, string? defaultValue)
 		{
 			string? value;
-			if(!TryGetValue(prefix, out value))
+			if (!TryGetValue(prefix, out value))
 			{
 				value = defaultValue;
 			}
@@ -451,7 +450,7 @@ namespace EpicGames.Core
 		public int GetIntegerOrDefault(string prefix, int defaultValue)
 		{
 			int value;
-			if(!TryGetValue(prefix, out value))
+			if (!TryGetValue(prefix, out value))
 			{
 				value = defaultValue;
 			}
@@ -468,7 +467,7 @@ namespace EpicGames.Core
 		public FileReference? GetFileReferenceOrDefault(string prefix, FileReference? defaultValue)
 		{
 			FileReference? value;
-			if(!TryGetValue(prefix, out value))
+			if (!TryGetValue(prefix, out value))
 			{
 				value = defaultValue;
 			}
@@ -485,7 +484,7 @@ namespace EpicGames.Core
 		public DirectoryReference? GetDirectoryReferenceOrDefault(string prefix, DirectoryReference? defaultValue)
 		{
 			DirectoryReference? value;
-			if(!TryGetValue(prefix, out value))
+			if (!TryGetValue(prefix, out value))
 			{
 				value = defaultValue;
 			}
@@ -501,7 +500,7 @@ namespace EpicGames.Core
 		public T GetEnumOrDefault<T>(string prefix, T defaultValue) where T : struct
 		{
 			T value;
-			if(!TryGetValue(prefix, out value))
+			if (!TryGetValue(prefix, out value))
 			{
 				value = defaultValue;
 			}
@@ -519,13 +518,13 @@ namespace EpicGames.Core
 			CheckValidPrefix(prefix);
 
 			int index;
-			if(!_argumentToFirstIndex.TryGetValue(prefix, out index))
+			if (!_argumentToFirstIndex.TryGetValue(prefix, out index))
 			{
 				value = null;
 				return false;
 			}
 
-			if(_nextArgumentIndex[index] != -1)
+			if (_nextArgumentIndex[index] != -1)
 			{
 				throw new CommandLineArgumentException(String.Format("Multiple {0}... arguments are specified", prefix));
 			}
@@ -545,7 +544,7 @@ namespace EpicGames.Core
 		{
 			// Try to get the string value of this argument
 			string? stringValue;
-			if(!TryGetValue(prefix, out stringValue))
+			if (!TryGetValue(prefix, out stringValue))
 			{
 				value = 0;
 				return false;
@@ -557,7 +556,7 @@ namespace EpicGames.Core
 				value = Int32.Parse(stringValue);
 				return true;
 			}
-			catch(Exception ex)
+			catch (Exception ex)
 			{
 				throw new CommandLineArgumentException(String.Format("The argument '{0}{1}' does not specify a valid integer", prefix, stringValue), ex);
 			}
@@ -573,7 +572,7 @@ namespace EpicGames.Core
 		{
 			// Try to get the string value of this argument
 			string? stringValue;
-			if(!TryGetValue(prefix, out stringValue))
+			if (!TryGetValue(prefix, out stringValue))
 			{
 				value = null;
 				return false;
@@ -585,7 +584,7 @@ namespace EpicGames.Core
 				value = new FileReference(stringValue);
 				return true;
 			}
-			catch(Exception ex)
+			catch (Exception ex)
 			{
 				throw new CommandLineArgumentException(String.Format("The argument '{0}{1}' does not specify a valid file name", prefix, stringValue), ex);
 			}
@@ -601,7 +600,7 @@ namespace EpicGames.Core
 		{
 			// Try to get the string value of this argument
 			string? stringValue;
-			if(!TryGetValue(prefix, out stringValue))
+			if (!TryGetValue(prefix, out stringValue))
 			{
 				value = null;
 				return false;
@@ -613,7 +612,7 @@ namespace EpicGames.Core
 				value = new DirectoryReference(stringValue);
 				return true;
 			}
-			catch(Exception ex)
+			catch (Exception ex)
 			{
 				throw new CommandLineArgumentException(String.Format("The argument '{0}{1}' does not specify a valid directory name", prefix, stringValue), ex);
 			}
@@ -629,7 +628,7 @@ namespace EpicGames.Core
 		{
 			// Try to get the string value of this argument
 			string? stringValue;
-			if(!TryGetValue(prefix, out stringValue))
+			if (!TryGetValue(prefix, out stringValue))
 			{
 				value = new T();
 				return false;
@@ -641,7 +640,7 @@ namespace EpicGames.Core
 				value = (T)Enum.Parse(typeof(T), stringValue, true);
 				return true;
 			}
-			catch(Exception ex)
+			catch (Exception ex)
 			{
 				throw new CommandLineArgumentException(String.Format("The argument '{0}{1}' does not specify a valid {2}", prefix, stringValue, typeof(T).Name), ex);
 			}
@@ -657,9 +656,9 @@ namespace EpicGames.Core
 			CheckValidPrefix(prefix);
 
 			int index;
-			if(_argumentToFirstIndex.TryGetValue(prefix, out index))
+			if (_argumentToFirstIndex.TryGetValue(prefix, out index))
 			{
-				for(; index != -1; index = _nextArgumentIndex[index])
+				for (; index != -1; index = _nextArgumentIndex[index])
 				{
 					_usedArguments.Set(index, true);
 					yield return _arguments[index].Substring(prefix.Length);
@@ -675,9 +674,9 @@ namespace EpicGames.Core
 		/// <returns>Sequence of values for the given prefix.</returns>
 		public IEnumerable<string> GetValues(string prefix, char separator)
 		{
-			foreach(string value in GetValues(prefix))
+			foreach (string value in GetValues(prefix))
 			{
-				foreach(string splitValue in value.Split(separator))
+				foreach (string splitValue in value.Split(separator))
 				{
 					yield return splitValue;
 				}
@@ -750,7 +749,7 @@ namespace EpicGames.Core
 				string? assignedArgument = null;
 
 				// Loop through all the attributes for different command line options that can modify it
-				foreach(CommandLineAttribute attribute in target.Attributes)
+				foreach (CommandLineAttribute attribute in target.Attributes)
 				{
 					// Add in any positional arguments
 					if (attribute.Positional)
@@ -771,20 +770,20 @@ namespace EpicGames.Core
 
 					// Get the value with the correct prefix
 					int firstIndex;
-					if(_argumentToFirstIndex.TryGetValue(prefix, out firstIndex))
+					if (_argumentToFirstIndex.TryGetValue(prefix, out firstIndex))
 					{
-						for(int index = firstIndex; index != -1; index = _nextArgumentIndex[index])
+						for (int index = firstIndex; index != -1; index = _nextArgumentIndex[index])
 						{
 							// Get the argument text
 							string argument = _arguments[index];
 
 							// Get the text for this value
 							string valueText;
-							if(attribute.Value != null)
+							if (attribute.Value != null)
 							{
 								valueText = attribute.Value;
 							}
-							else if(_flagArguments.Get(index))
+							else if (_flagArguments.Get(index))
 							{
 								valueText = "true";
 							}
@@ -794,18 +793,18 @@ namespace EpicGames.Core
 							}
 
 							// Apply the value to the field
-							if(attribute.ListSeparator == 0)
+							if (attribute.ListSeparator == 0)
 							{
-								if(ApplyArgument(targetObject, target, argument, valueText, assignedArgument, logger))
+								if (ApplyArgument(targetObject, target, argument, valueText, assignedArgument, logger))
 								{
 									assignedArgument = argument;
 								}
 							}
 							else
 							{
-								foreach(string itemValueText in valueText.Split(attribute.ListSeparator))
+								foreach (string itemValueText in valueText.Split(attribute.ListSeparator))
 								{
-									if(ApplyArgument(targetObject, target, argument, itemValueText, assignedArgument, logger))
+									if (ApplyArgument(targetObject, target, argument, itemValueText, assignedArgument, logger))
 									{
 										assignedArgument = argument;
 									}
@@ -821,23 +820,23 @@ namespace EpicGames.Core
 					}
 
 					// If this attribute is marked as required, keep track of it so we can warn if the field is not assigned to
-					if(attribute.Required && requiredPrefix == null)
+					if (attribute.Required && requiredPrefix == null)
 					{
 						requiredPrefix = prefix;
 					}
 				}
 
 				// Make sure that this field has been assigned to
-				if(assignedArgument == null && requiredPrefix != null)
+				if (assignedArgument == null && requiredPrefix != null)
 				{
 					missingArguments.Add(requiredPrefix);
 				}
 			}
 
 			// If any arguments were missing, print an error about them
-			if(missingArguments.Count > 0)
+			if (missingArguments.Count > 0)
 			{
-				if(missingArguments.Count == 1)
+				if (missingArguments.Count == 1)
 				{
 					throw new CommandLineArgumentException(String.Format("Missing {0} argument", missingArguments[0].Replace("=", "=...", StringComparison.Ordinal)));
 				}
@@ -854,7 +853,7 @@ namespace EpicGames.Core
 		/// <param name="logger">Sink for error/warning messages</param>
 		public T ApplyTo<T>(ILogger logger) where T : new()
 		{
-			T obj = new T();
+			T obj = new();
 			ApplyTo(obj, logger);
 			return obj;
 		}
@@ -875,7 +874,7 @@ namespace EpicGames.Core
 					IEnumerable<CommandLineAttribute> attributes = fieldInfo.GetCustomAttributes<CommandLineAttribute>();
 					if (attributes.Any())
 					{
-						targets.Add(new ArgumentTarget(fieldInfo, fieldInfo.FieldType, fieldInfo.SetValue, fieldInfo.GetValue, attributes.ToArray()));
+						targets.Add(new ArgumentTarget(fieldInfo, fieldInfo.FieldType, fieldInfo.SetValue, fieldInfo.GetValue, [.. attributes]));
 					}
 				}
 				foreach (PropertyInfo propertyInfo in targetType.GetProperties(BindingFlags.Instance | BindingFlags.GetProperty | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
@@ -883,7 +882,7 @@ namespace EpicGames.Core
 					IEnumerable<CommandLineAttribute> attributes = propertyInfo.GetCustomAttributes<CommandLineAttribute>();
 					if (attributes.Any())
 					{
-						targets.Add(new ArgumentTarget(propertyInfo, propertyInfo.PropertyType, propertyInfo.SetValue, propertyInfo.GetValue, attributes.ToArray()));
+						targets.Add(new ArgumentTarget(propertyInfo, propertyInfo.PropertyType, propertyInfo.SetValue, propertyInfo.GetValue, [.. attributes]));
 					}
 				}
 
@@ -915,10 +914,10 @@ namespace EpicGames.Core
 			List<ArgumentTarget> targets = GetArgumentTargetsForType(type);
 			foreach (ArgumentTarget target in targets)
 			{
-				StringBuilder descriptionBuilder = new StringBuilder();
+				StringBuilder descriptionBuilder = new();
 				foreach (DescriptionAttribute attribute in target.Member.GetCustomAttributes<DescriptionAttribute>())
 				{
-					if(descriptionBuilder.Length > 0)
+					if (descriptionBuilder.Length > 0)
 					{
 						descriptionBuilder.Append('\n');
 					}
@@ -942,7 +941,7 @@ namespace EpicGames.Core
 				foreach (CommandLineAttribute attribute in target.Attributes)
 				{
 					string prefix = GetArgumentPrefix(target, attribute);
-					if(prefix.EndsWith('='))
+					if (prefix.EndsWith('='))
 					{
 						prefix += "...";
 					}
@@ -961,7 +960,7 @@ namespace EpicGames.Core
 		{
 			// See if the entire string is quoted correctly
 			bool bInQuotes = false;
-			for (int idx = 0;;idx++)
+			for (int idx = 0; ; idx++)
 			{
 				if (idx == argument.Length)
 				{
@@ -980,7 +979,7 @@ namespace EpicGames.Core
 			// Try to insert a quote after the argument string
 			if (argument[0] == '-')
 			{
-				for(int idx = 1; idx < argument.Length && argument[idx] != ' '; idx++)
+				for (int idx = 1; idx < argument.Length && argument[idx] != ' '; idx++)
 				{
 					if (argument[idx] == '=')
 					{
@@ -1000,10 +999,10 @@ namespace EpicGames.Core
 		/// <returns>Joined command line</returns>
 		public static string Join(IEnumerable<string> arguments)
 		{
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			foreach (string argument in arguments)
 			{
-				if(result.Length > 0)
+				if (result.Length > 0)
 				{
 					result.Append(' ');
 				}
@@ -1019,22 +1018,22 @@ namespace EpicGames.Core
 		/// <returns>Array of arguments</returns>
 		public static string[] Split(string commandLine)
 		{
-			StringBuilder argument = new StringBuilder();
+			StringBuilder argument = new();
 
 			List<string> arguments = [];
 			// First do a pass leaving all quotes in the arguments, they will be removed later
-			for(int idx = 0; idx < commandLine.Length; idx++)
+			for (int idx = 0; idx < commandLine.Length; idx++)
 			{
-				if(!Char.IsWhiteSpace(commandLine[idx]))
+				if (!Char.IsWhiteSpace(commandLine[idx]))
 				{
 					argument.Clear();
-					for(bool bInQuotes = false; idx < commandLine.Length; idx++)
+					for (bool bInQuotes = false; idx < commandLine.Length; idx++)
 					{
 						if (commandLine[idx] == '\"')
 						{
 							bInQuotes ^= true;
 						}
-						else if(!bInQuotes && Char.IsWhiteSpace(commandLine[idx]))
+						else if (!bInQuotes && Char.IsWhiteSpace(commandLine[idx]))
 						{
 							break;
 						}
@@ -1064,10 +1063,10 @@ namespace EpicGames.Core
 		/// <returns>New argument list</returns>
 		public CommandLineArguments Append(IEnumerable<string> appendArguments)
 		{
-			CommandLineArguments newArguments = new CommandLineArguments(Enumerable.Concat(_arguments, appendArguments).ToArray());
-			for(int idx = 0; idx < _arguments.Length; idx++)
+			CommandLineArguments newArguments = new([.. Enumerable.Concat(_arguments, appendArguments)]);
+			for (int idx = 0; idx < _arguments.Length; idx++)
 			{
-				if(HasBeenUsed(idx))
+				if (HasBeenUsed(idx))
 				{
 					newArguments.MarkAsUsed(idx);
 				}
@@ -1087,11 +1086,11 @@ namespace EpicGames.Core
 
 			// Split the arguments into the values array and an array of new arguments
 			int[] newArgumentIndex = new int[_arguments.Length];
-			List<string> newArgumentList = new List<string>(_arguments.Length);
-			for(int idx = 0; idx < _arguments.Length; idx++)
+			List<string> newArgumentList = new(_arguments.Length);
+			for (int idx = 0; idx < _arguments.Length; idx++)
 			{
 				string argument = _arguments[idx];
-				if(argument.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+				if (argument.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
 				{
 					newArgumentIndex[idx] = -1;
 					values.Add(argument.Substring(prefix.Length));
@@ -1104,10 +1103,10 @@ namespace EpicGames.Core
 			}
 
 			// Create the new argument list, and mark the same arguments as used
-			CommandLineArguments newArguments = new CommandLineArguments([.. newArgumentList]);
-			for(int idx = 0; idx < _arguments.Length; idx++)
+			CommandLineArguments newArguments = new([.. newArgumentList]);
+			for (int idx = 0; idx < _arguments.Length; idx++)
 			{
-				if(HasBeenUsed(idx) && newArgumentIndex[idx] != -1)
+				if (HasBeenUsed(idx) && newArgumentIndex[idx] != -1)
 				{
 					newArguments.MarkAsUsed(newArgumentIndex[idx]);
 				}
@@ -1130,18 +1129,18 @@ namespace EpicGames.Core
 		{
 			// Find all the unused arguments
 			List<string> remainingArguments = [];
-			for(int idx = 0; idx < _arguments.Length; idx++)
+			for (int idx = 0; idx < _arguments.Length; idx++)
 			{
-				if(!_usedArguments[idx])
+				if (!_usedArguments[idx])
 				{
 					remainingArguments.Add(_arguments[idx]);
 				}
 			}
 
 			// Output a warning
-			if(remainingArguments.Count > 0)
+			if (remainingArguments.Count > 0)
 			{
-				if(remainingArguments.Count == 1)
+				if (remainingArguments.Count == 1)
 				{
 					logger.LogWarning("Invalid argument: {Argument}", remainingArguments[0]);
 				}
@@ -1167,7 +1166,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public IEnumerable<string> GetUnusedArguments()
 		{
-			for(int idx = 0; idx < _arguments.Length; idx++)
+			for (int idx = 0; idx < _arguments.Length; idx++)
 			{
 				if (!_usedArguments[idx])
 				{
@@ -1191,15 +1190,15 @@ namespace EpicGames.Core
 		/// <param name="prefix">The prefix to check</param>
 		private static void CheckValidPrefix(string prefix)
 		{
-			if(prefix.Length == 0)
+			if (prefix.Length == 0)
 			{
 				throw new ArgumentException("Argument prefix cannot be empty.");
 			}
-			else if(prefix[0] != '-')
+			else if (prefix[0] != '-')
 			{
 				throw new ArgumentException("Argument prefix must begin with a hyphen.");
 			}
-			else if(!s_valueSeparators.Contains(prefix[^1]))
+			else if (!s_valueSeparators.Contains(prefix[^1]))
 			{
 				throw new ArgumentException(String.Format("Argument prefix must end with '{0}'", String.Join("' or '", s_valueSeparators)));
 			}
@@ -1233,7 +1232,7 @@ namespace EpicGames.Core
 
 			// Try to parse the value
 			object? value;
-			if(!TryParseValue(valueType, valueText, out value))
+			if (!TryParseValue(valueType, valueText, out value))
 			{
 				logger.LogWarning("Unable to parse value for argument '{Argument}'.", argumentText);
 				return false;
@@ -1243,10 +1242,10 @@ namespace EpicGames.Core
 			if (collectionType == null)
 			{
 				// Check if this field has already been assigned to. Output a warning if the previous value is in conflict with the new one.
-				if(previousArgumentText != null)
+				if (previousArgumentText != null)
 				{
 					object? previousValue = target.GetValue(targetObject);
-					if(!Object.Equals(previousValue, value))
+					if (!Equals(previousValue, value))
 					{
 						logger.LogWarning("Argument '{Argument}' conflicts with '{PrevArgument}'; ignoring.", argumentText, previousArgumentText);
 					}
@@ -1412,20 +1411,20 @@ namespace EpicGames.Core
 		/// <returns>The command line argument with quotes inserted to escape it if necessary</returns>
 		public static void Append(StringBuilder commandLine, string argument)
 		{
-			if(commandLine.Length > 0)
+			if (commandLine.Length > 0)
 			{
 				commandLine.Append(' ');
 			}
 
 			int spaceIdx = argument.IndexOf(' ', StringComparison.Ordinal);
-			if(spaceIdx == -1)
+			if (spaceIdx == -1)
 			{
 				commandLine.Append(argument);
 			}
 			else
 			{
 				int equalsIdx = argument.IndexOf('=', StringComparison.Ordinal);
-				if(equalsIdx == -1 || equalsIdx > spaceIdx)
+				if (equalsIdx == -1 || equalsIdx > spaceIdx)
 				{
 					commandLine.AppendFormat("\"{0}\"", argument);
 				}
@@ -1442,12 +1441,56 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public override string ToString()
 		{
-			StringBuilder result = new StringBuilder();
-			foreach(string argument in _arguments)
+			StringBuilder result = new();
+			foreach (string argument in _arguments)
 			{
 				Append(result, argument);
 			}
 			return result.ToString();
+		}
+	}
+
+	/// <summary>
+	/// Serializes command-line arguments to and from an array of strings.
+	/// </summary>
+	public class CommandLineArgumentsJsonConverter : JsonConverter<CommandLineArguments>
+	{
+		/// <inheritdoc />
+		public override CommandLineArguments? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			List<string> arguments = [];
+			if (reader.TokenType != JsonTokenType.StartArray)
+			{
+				throw new JsonException();
+			}
+			while (reader.Read())
+			{
+				if (reader.TokenType == JsonTokenType.EndArray)
+				{
+					return new CommandLineArguments([.. arguments]);
+				}
+
+				if (reader.TokenType != JsonTokenType.String)
+				{
+					throw new JsonException();
+				}
+
+				string argument = reader.GetString()!;
+				arguments.Add(argument);
+			}
+
+			throw new JsonException();
+		}
+
+		/// <inheritdoc />
+		public override void Write(Utf8JsonWriter writer, CommandLineArguments value, JsonSerializerOptions options)
+		{
+			writer.WriteStartArray();
+			for (int i = 0; i < value.Count; ++i)
+			{
+				writer.WriteStringValue(value[i]);
+			}
+			writer.WriteEndArray();
 		}
 	}
 }

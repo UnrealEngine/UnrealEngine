@@ -10,6 +10,10 @@
 #include "../Common.ush"
 #include "/Engine/Shared/RayTracingDebugTypes.h"
 
+#if NANITE_RAYTRACING
+#	include "/Engine/Shared/NaniteRayTracingDefinitions.h"
+#endif // NANITE_RAYTRACING
+
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 1
 #endif
@@ -55,6 +59,8 @@ RWStructuredBuffer<uint> RWOutputStats;
 uint OutputStatsOffset;
 #endif
 
+ByteAddressBuffer NaniteBLASData;
+
 #if GPU_CULLING
 
 float CullingRadius;
@@ -63,6 +69,7 @@ float AngleThresholdRatioSq;
 float3 ViewOrigin;
 uint CullingMode;
 uint CullUsingGroups;
+int bUseDistanceToBox;
 
 bool CullInstance(FInstanceSceneData InstanceSceneData, FPrimitiveSceneData PrimitiveData, float4x4 LocalToTranslatedWorld4x4, bool bFarFieldInstance)
 {
@@ -82,14 +89,31 @@ bool CullInstance(FInstanceSceneData InstanceSceneData, FPrimitiveSceneData Prim
 	const float Radius = length(LocalBoxExtent * NonUniformScale);
 
 	const float InstanceDrawDistSq = length2(CenterTranslatedWorld - ViewOrigin);
-	
-	if (bFarFieldInstance)
+
+	float DistanceToInstanceSq;
+	if (bUseDistanceToBox != 0)
 	{
-		bIsVisible = InstanceDrawDistSq <= Square(FarFieldCullingRadius + Radius);
+		float4 Temp = 0.0f;
+		Temp += abs(LocalBoxExtent.xxxx * LocalToTranslatedWorld[0]);
+		Temp += abs(LocalBoxExtent.yyyy * LocalToTranslatedWorld[1]);
+		Temp += abs(LocalBoxExtent.zzzz * LocalToTranslatedWorld[2]);
+
+		float3 WorldAABBExtent = Temp.xyz;
+		DistanceToInstanceSq = ComputeSquaredDistanceFromBoxToPoint(CenterTranslatedWorld, WorldAABBExtent, ViewOrigin);
 	}
 	else
 	{
-		const bool bIsVisibleDistance = InstanceDrawDistSq <= Square(CullingRadius + Radius);
+		DistanceToInstanceSq = max(sqrt(InstanceDrawDistSq) - Radius, 0.0f);
+		DistanceToInstanceSq *= DistanceToInstanceSq;
+	}
+	
+	if (bFarFieldInstance)
+	{
+		bIsVisible = DistanceToInstanceSq <= Square(FarFieldCullingRadius);
+	}
+	else
+	{
+		const bool bIsVisibleDistance = DistanceToInstanceSq <= Square(CullingRadius);
 		const bool bIsVisibleAngle = (Square(Radius) / InstanceDrawDistSq) >= AngleThresholdRatioSq;
 		
 		// Only culling modes 2 & 3 are supported for now
@@ -208,6 +232,14 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 	if (!bCulled)
 	{
 		BlasAddress = AccelerationStructureAddresses.Load2(InputDesc.AccelerationStructureIndex * 8);
+		
+#if NANITE_RAYTRACING
+		if (PrimitiveData.NaniteResourceID != uint(-1))
+		{
+			FNaniteRayTracingASData BLASData = NaniteBLASData.Load<FNaniteRayTracingASData>(PrimitiveData.NaniteResourceID * uint(sizeof(FNaniteRayTracingASData)));
+			BlasAddress = UnpackUlongType(BLASData.Address);
+		}
+#endif // NANITE_RAYTRACING
 	}
 
 	OutPlatformInstanceDescriptors[InputDesc.OutputDescriptorIndex] = BuildPlatformRayTracingInstanceDesc(

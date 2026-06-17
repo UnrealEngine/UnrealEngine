@@ -44,7 +44,7 @@ namespace Audio
 	:	Settings(InSettings)
 	,	PitchDetector(MoveTemp(InDetector))
 	{
-		UE_CLOG(!PitchDetector.IsValid(), LogAudioSynesthesiaCore, Warning, TEXT("Invalid pointer to pitch detector. MaxStrengthPitchDetector will not return valid results."));
+		UE_CLOGF(!PitchDetector.IsValid(), LogAudioSynesthesiaCore, Warning, "Invalid pointer to pitch detector. MaxStrengthPitchDetector will not return valid results.");
 	}
 
 	FMaxStrengthPitchTracker::~FMaxStrengthPitchTracker()

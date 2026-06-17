@@ -14,14 +14,14 @@ DEFINE_LOG_CATEGORY_STATIC(LogMetasoundMusicClockDriver, Log, All)
 
 namespace MetasoundMusicClockDriver
 {
-	float Fudge = 1.00;
-	float kP = 0.18;
-	float HistoricSmoothedAudioRenderLagSeconds = 0.030; // this used to be baked-in/hardcoded into the smoothing of the audio render time. 
+	float Fudge = 1.00f;
+	float kP = 0.18f;
+	float HistoricSmoothedAudioRenderLagSeconds = 0.030f; // this used to be baked-in/hardcoded into the smoothing of the audio render time. 
 	float SmoothedAudioRenderLagSeconds = 0.030f; // 30 ms
 	float MaxErrorSecondsBeforeJump = 0.060f; // 60ms
 	int32 HighWaterNumDataAvailable = 0;
-	double SlowestCorrectionSpeed = 0.98;
-	double FastestCorrectionSpeed = 1.02;
+	double SlowestCorrectionSpeed = 0.98f;
+	double FastestCorrectionSpeed = 1.02f;
 
 
 	FAutoConsoleVariableRef CVarFudge(
@@ -47,6 +47,15 @@ namespace MetasoundMusicClockDriver
 		MaxErrorSecondsBeforeJump,
 		TEXT("MaxErrorSecondsBeforeJump."),
 		ECVF_Default);
+}
+
+TOptional<FVector> FMetasoundMusicClockDriver::TryGetAudioSourceLocation() const
+{
+	if (UAudioComponent* AudioComponent = AudioComponentToWatch.Get())
+	{
+		return AudioComponent->GetComponentLocation();
+	}
+	return {};
 }
 
 bool FMetasoundMusicClockDriver::CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const
@@ -128,7 +137,7 @@ FMidiSongPos FMetasoundMusicClockDriver::CalculateSongPosAtMsForLoopingOrMonoton
 			LoopDetected = (PositionTick - WrappedTick) > (float)(CurrentMapChain->LoopLengthTicks - 240);
 			if (LoopDetected)
 			{
-				UE_LOG(LogMetasoundMusicClockDriver, VeryVerbose, TEXT("Detected loop when calculating song pos (%f -> %f -> %f -> %d )"), PositionTick, WrappedTick, PositionTick - WrappedTick, CurrentMapChain->LoopLengthTicks);
+				UE_LOGF(LogMetasoundMusicClockDriver, VeryVerbose, "Detected loop when calculating song pos (%f -> %f -> %f -> %d )", PositionTick, WrappedTick, PositionTick - WrappedTick, CurrentMapChain->LoopLengthTicks);
 			}
 			OutSongPos.SetByTick(WrappedTick, *CurrentMapChain->SongMaps);
 			OutSongPos.Tempo = CurrentMapChain->SongMaps->GetTempoAtTick(FMath::FloorToInt32(DrivingTick));
@@ -138,7 +147,7 @@ FMidiSongPos FMetasoundMusicClockDriver::CalculateSongPosAtMsForLoopingOrMonoton
 				SeekDetected = CheckForSeek(PositionTick, WrappedTick, OutSongPos.Tempo, CurrentMapChain->SongMaps->GetTicksPerQuarterNote());
 				if (SeekDetected)
 				{
-					UE_LOG(LogMetasoundMusicClockDriver, VeryVerbose, TEXT("Detected seek when calculating song pos (%f -> %f)"), PositionTick, WrappedTick);
+					UE_LOGF(LogMetasoundMusicClockDriver, VeryVerbose, "Detected seek when calculating song pos (%f -> %f)", PositionTick, WrappedTick);
 				}
 			}
 
@@ -156,7 +165,7 @@ FMidiSongPos FMetasoundMusicClockDriver::CalculateSongPosAtMsForLoopingOrMonoton
 	SeekDetected = CheckForSeek(PositionTick, NewPositionTick, OutSongPos.Tempo, CurrentMapChain->SongMaps->GetTicksPerQuarterNote());
 	if (SeekDetected)
 	{
-		UE_LOG(LogMetasoundMusicClockDriver, VeryVerbose, TEXT("Detected seek when calculating song pos (%f -> %f)"), PositionTick, NewPositionTick);
+		UE_LOGF(LogMetasoundMusicClockDriver, VeryVerbose, "Detected seek when calculating song pos (%f -> %f)", PositionTick, NewPositionTick);
 	}
 	PositionTick = NewPositionTick;
 	return OutSongPos;
@@ -188,7 +197,7 @@ FMidiSongPos FMetasoundMusicClockDriver::CalculateSongPosAtMsForOffsetClock(floa
 	SeekDetected = CheckForSeek(PositionTick, NewPositionTick, OutSongPos.Tempo, CurrentMapChain->SongMaps->GetTicksPerQuarterNote());
 	if (SeekDetected)
 	{
-		UE_LOG(LogMetasoundMusicClockDriver, VeryVerbose, TEXT("Detected seek when calculating song pos (%f -> %f)"), PositionTick, NewPositionTick);
+		UE_LOGF(LogMetasoundMusicClockDriver, VeryVerbose, "Detected seek when calculating song pos (%f -> %f)", PositionTick, NewPositionTick);
 	}
 
 	PositionTick = NewPositionTick;
@@ -323,6 +332,22 @@ bool FMetasoundMusicClockDriver::SeekedThisFrame(ECalibratedMusicTimebase Timeba
 	}
 }
 
+#if !UE_BUILD_SHIPPING
+FString FMetasoundMusicClockDriver::GetDisplayName() const
+{
+#if WITH_EDITORONLY_DATA
+	// that method is only good WITH_EDITORONLY_DATA
+	if (UAudioComponent* Component = AudioComponentToWatch.Get())
+	{
+		if (UMetaSoundSource* Source = Cast<UMetaSoundSource>(Component->GetSound()))
+		{
+			return FString::Printf(TEXT("Metasound: %s"), *Source->GetDisplayName().ToString());
+		}
+	}
+#endif
+	return TEXT("Metasound");
+}
+#endif
 
 bool FMetasoundMusicClockDriver::ConnectToAudioComponentsMetasound(
 	UAudioComponent* InAudioComponent,
@@ -330,7 +355,7 @@ bool FMetasoundMusicClockDriver::ConnectToAudioComponentsMetasound(
 	UMetasoundGeneratorHandle::FOnAttached::FDelegate OnGeneratorAttachedCallback,
 	UMetasoundGeneratorHandle::FOnDetached::FDelegate OnGeneratorDetachedCallback)
 {
-	OnAttachedDelegate = OnGeneratorDetachedCallback;
+	OnAttachedDelegate = OnGeneratorAttachedCallback;
 	OnDetachedDelegate = OnGeneratorDetachedCallback;
 	
 	AudioComponentToWatch = InAudioComponent;
@@ -520,7 +545,7 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 		return;
 	}
 
-	if (!CurrentMapChain || !CurrentMapChain->SongMaps || CurrentMapChain->NewSongMaps)
+	if (!CurrentMapChain || !CurrentMapChain->SongMaps || !CurrentMapChain->IsLatest())
 	{
 		CurrentMapChain = ClockHistory->GetLatestMapsForConsumer();
 		if (!CurrentMapChain || !CurrentMapChain->SongMaps)
@@ -561,7 +586,7 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 
 		if (FMath::Abs(ErrorTracker.Min()) > MetasoundMusicClockDriver::MaxErrorSecondsBeforeJump)
 		{
-			UE_LOG(LogMetasoundMusicClockDriver, Verbose, TEXT("======== MASSIVE ERROR (%f) - SEEKING ==========="), (float)Error);
+			UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "======== MASSIVE ERROR (%f) - SEEKING ===========", (float)Error);
 			RenderStartSampleCount = LastRenderPosSampleCount;
 			RenderStartWallClockTimeSeconds = GetWallClockTime() - (double)RenderStartSampleCount / (double)ClockHistory->SampleRate;
 			ExpectedRenderedSeconds = RenderedSeconds;
@@ -579,7 +604,7 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 		SyncSpeed = FMath::Clamp(SyncSpeed, MetasoundMusicClockDriver::SlowestCorrectionSpeed, MetasoundMusicClockDriver::FastestCorrectionSpeed);
 	}
 
-	//UE_LOG(LogMetasoundMusicClockDriver, Log, TEXT("Local Minimum Error: %f Average: %f Speed: %f"), (float)ErrorTracker.Min(), (float)ErrorTracker.Average(), (float)SyncSpeed);
+	//UE_LOGF(LogMetasoundMusicClockDriver, Log, "Local Minimum Error: %f Average: %f Speed: %f", (float)ErrorTracker.Min(), (float)ErrorTracker.Average(), (float)SyncSpeed);
 
 	Metasound::FSampleCount ExpectedRenderPosSampleCount = (Metasound::FSampleCount)(ExpectedRenderedSeconds * (double)ClockHistory->SampleRate);
 
@@ -598,16 +623,16 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 			if (RenderSmoothingLagSeconds < 0.250f)
 			{
 				RenderSmoothingLagSeconds += 0.005f;
-				UE_LOG(LogMetasoundMusicClockDriver, Verbose, TEXT("(%d) Smoothed Render Time too close to actual render time. Bumping up smoothing lag! (%f)"), LastRenderPosSampleCount, RenderSmoothingLagSeconds);
+				UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%lld) Smoothed Render Time too close to actual render time. Bumping up smoothing lag! (%f)", LastRenderPosSampleCount, RenderSmoothingLagSeconds);
 			}
 			else
 			{
-				UE_LOG(LogMetasoundMusicClockDriver, Verbose, TEXT("(%d) Smoothed Render Time too close to actual render time. ALREADY MAX SMOOTHING LAG! (%f)"), LastRenderPosSampleCount, RenderSmoothingLagSeconds);
+				UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%lld) Smoothed Render Time too close to actual render time. ALREADY MAX SMOOTHING LAG! (%f)", LastRenderPosSampleCount, RenderSmoothingLagSeconds);
 			}
 		}
 		else
 		{
-			UE_LOG(LogMetasoundMusicClockDriver, Verbose, TEXT("(%d) Smoothed Render Time too close to actual render time. WAITING!"), LastRenderPosSampleCount);
+			UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%lld) Smoothed Render Time too close to actual render time. WAITING!", LastRenderPosSampleCount);
 		}
 		return;
 	}

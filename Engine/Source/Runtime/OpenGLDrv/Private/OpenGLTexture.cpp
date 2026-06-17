@@ -245,7 +245,7 @@ FOpenGLTextureDesc::FOpenGLTextureDesc(FRHITextureDesc const& InDesc)
 
 	if (GOGLTextureEvictLogging)
 	{
-		UE_CLOG(!bCanCreateAsEvicted, LogRHI, Warning, TEXT("CanDeferTextureCreation:%d, Flags:%llx Mask:%x, Target:%x"),
+		UE_CLOGF(!bCanCreateAsEvicted, LogRHI, Warning, "CanDeferTextureCreation:%d, Flags:%x Mask:%x, Target:%x",
 						bCanCreateAsEvicted, int(InDesc.Flags), CVarDeferTextureCreationExcludeMask.GetValueOnAnyThread(), Target);
 	}
 
@@ -308,7 +308,7 @@ FOpenGLTexture::FOpenGLTexture(FOpenGLTexture& Other, const FString& Name, EAlia
 	, bMultisampleRenderbuffer(Other.bMultisampleRenderbuffer)
 {
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-	RHICmdList.EnqueueLambda([&](FRHICommandListImmediate&)
+	RHICmdList.EnqueueLambda([this, &Other](FRHICommandListImmediate&)
 	{
 		AliasResources(Other);
 	});
@@ -381,7 +381,7 @@ FOpenGLTexture::FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCr
 			EGLClientBuffer NativeClientBuffer = eglGetNativeClientBufferANDROID_p(HardwareBuffer);
 			if (NativeClientBuffer == nullptr)
 			{
-				UE_LOG(LogRHI, Warning, TEXT("eglGetNativeClientBufferANDROID - Could not get native client buffer!"));
+				UE_LOGF(LogRHI, Warning, "eglGetNativeClientBufferANDROID - Could not get native client buffer!");
 				return;
 			}
 
@@ -389,7 +389,7 @@ FOpenGLTexture::FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCr
 			EGLImageKHR EglImage = eglCreateImageKHR_p(eglGetCurrentDisplay(), EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, NativeClientBuffer, nullptr);
 			if (EglImage == nullptr)
 			{
-				UE_LOG(LogRHI, Warning, TEXT("eglCreateImageKHR - Could not create EGLimage from native client buffer! B=0x%x E=0x%x"), NativeClientBuffer, eglGetError());
+				UE_LOGF(LogRHI, Warning, "eglCreateImageKHR - Could not create EGLimage from native client buffer! B=0x%llx E=0x%x", NativeClientBuffer, eglGetError());
 				return;
 			}
 
@@ -586,7 +586,7 @@ void FOpenGLDynamicRHI::InitializeGLTextureInternal(FOpenGLTexture* Texture, voi
 	const FOpenGLTextureFormat& GLFormat = GOpenGLTextureFormats[Desc.Format];
 	if (GLFormat.InternalFormat[bSRGB] == GL_NONE)
 	{
-		UE_LOG(LogRHI, Fatal,TEXT("Texture format '%s' not supported (sRGB=%d)."), GPixelFormats[Desc.Format].Name, bSRGB);
+		UE_LOGF(LogRHI, Fatal,"Texture format '%ls' not supported (sRGB=%d).", GPixelFormats[Desc.Format].Name, bSRGB);
 	}
 	
 	const bool bMultiviewMSAADepthTarget = (Texture->bDepthStencil && Desc.NumSamples > 1 && Desc.Dimension == ETextureDimension::Texture2DArray);
@@ -1026,7 +1026,7 @@ void* FOpenGLTexture::Lock(uint32 InMipIndex,uint32 ArrayIndex,EResourceLockMode
 	if (IsEvicted())
 	{
 		check(ArrayIndex == 0);
-		EvictionParamsPtr->SetMipData(InMipIndex, 0, MipBytes);
+		EvictionParamsPtr->SetMipData(InMipIndex, nullptr, MipBytes);
 		return EvictionParamsPtr->MipImageData[InMipIndex].GetData();
 	}
 	else
@@ -1143,7 +1143,7 @@ void FOpenGLTexture::Unlock(uint32 MipIndex,uint32 ArrayIndex)
 	// check for FloatRGBA to RGBA8 conversion needed
 	if (this->GetFormat() == PF_FloatRGBA && GLFormat.Type == GL_UNSIGNED_BYTE)
 	{
-		UE_LOG(LogRHI, Warning, TEXT("Converting texture from PF_FloatRGBA to RGBA8!  Only supported for limited cases of 0.0 to 1.0 values (clamped)"));
+		UE_LOGF(LogRHI, Warning, "Converting texture from PF_FloatRGBA to RGBA8!  Only supported for limited cases of 0.0 to 1.0 values (clamped)");
 
 		// Code path for non-PBO: and always uncompressed!
 		// Volume/array textures are currently only supported if PixelBufferObjects are also supported.
@@ -1339,11 +1339,11 @@ bool FOpenGLTextureDesc::CanDeferTextureCreation()
 		if (ConfigRulesDeferOpenGLTextureCreationStr)
 		{
 			bConfigRulesCanDeferTextureCreation = ConfigRulesDeferOpenGLTextureCreationStr->Equals("true", ESearchCase::IgnoreCase);
-			UE_LOG(LogRHI, Log, TEXT("OpenGL deferred texture creation, set by config rules: %d"), (int)bConfigRulesCanDeferTextureCreation.GetValue());
+			UE_LOGF(LogRHI, Log, "OpenGL deferred texture creation, set by config rules: %d", (int)bConfigRulesCanDeferTextureCreation.GetValue());
 		}
 		else
 		{
-			UE_LOG(LogRHI, Log, TEXT("OpenGL deferred texture creation, no config rule set: %d"), (int)bCanDeferTextureCreation);
+			UE_LOGF(LogRHI, Log, "OpenGL deferred texture creation, no config rule set: %d", (int)bCanDeferTextureCreation);
 		}
 		bDeferTextureCreationConfigRulesChecked = true;
 	}
@@ -1380,54 +1380,6 @@ void FOpenGLTexture::RemoveEvictionData()
 		EvictionParamsPtr->ReleaseMipData(0);
 		FTextureEvictionLRU::Get().Remove(this);
 	}
-}
-
-void FOpenGLTexture::CloneViaCopyImage(FOpenGLTexture* Src, uint32 InNumMips, int32 SrcOffset, int32 DstOffset)
-{
-	VERIFY_GL_SCOPE();
-
-	check(Src->bCanCreateAsEvicted == bCanCreateAsEvicted);
-	if (bCanCreateAsEvicted)
-	{
-		// Copy all mips that are present.
-		if (!(!Src->IsEvicted() || Src->EvictionParamsPtr->AreAllMipsPresent()))
-		{
-			UE_LOG(LogRHI, Warning, TEXT("IsEvicted %d, MipsPresent %d, InNumMips %d, SrcOffset %d, DstOffset %d"), Src->IsEvicted(), Src->EvictionParamsPtr->AreAllMipsPresent(), InNumMips, SrcOffset, DstOffset);
-			int MessageCount = 0;
-			for (const auto& MipData : Src->EvictionParamsPtr->MipImageData)
-			{
-				UE_LOG(LogRHI, Warning, TEXT("SrcMipData[%d].Num() == %d"), MessageCount++, MipData.Num());
-			}	
-		}
-		check(!Src->IsEvicted() || Src->EvictionParamsPtr->AreAllMipsPresent() );
-		EvictionParamsPtr->CloneMipData(*Src->EvictionParamsPtr, InNumMips, SrcOffset, DstOffset);
-
-		// the dest texture can remain evicted if: the src was also evicted or has all of the resident mips available or the dest texture has all mips already evicted.
-		if(IsEvicted() && (Src->IsEvicted() || Src->EvictionParamsPtr->AreAllMipsPresent() || EvictionParamsPtr->AreAllMipsPresent()))
-		{
-			return;
-		}
-	}
-
-	for (uint32 ArrayIndex = 0; ArrayIndex < this->GetEffectiveSizeZ(); ArrayIndex++)
-	{
-		// use the Copy Image functionality to copy mip level by mip level
-		for(uint32 MipIndex = 0;MipIndex < InNumMips;++MipIndex)
-		{
-			// Calculate the dimensions of the mip-map.
-			const uint32 DstMipIndex = MipIndex + DstOffset;
-			const uint32 SrcMipIndex = MipIndex + SrcOffset;
-			const uint32 MipSizeX = FMath::Max(this->GetSizeX() >> DstMipIndex,uint32(1));
-			const uint32 MipSizeY = FMath::Max(this->GetSizeY() >> DstMipIndex,uint32(1));
-			
-			if(FOpenGL::AmdWorkaround() && ((MipSizeX < 4) || (MipSizeY < 4))) break;
-
-			// copy the texture data
-			FOpenGL::CopyImageSubData(Src->GetResource(), Src->Target, SrcMipIndex, 0, 0, ArrayIndex,
-				GetResource(), Target, DstMipIndex, 0, 0, ArrayIndex, MipSizeX, MipSizeY, 1);
-		}
-	}
-	
 }
 
 /*-----------------------------------------------------------------------------
@@ -1534,9 +1486,6 @@ FTextureRHIRef FOpenGLDynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX, uint32 S
 void FOpenGLDynamicRHI::RHIGenerateMips(FRHITexture* TextureRHI)
 {
 	VERIFY_GL_SCOPE();
-#if (RHI_NEW_GPU_PROFILER == 0)
-	RegisterGPUWork(0);
-#endif
 
 	FOpenGLTexture* Texture = ResourceCast(TextureRHI);
 	// Setup the texture on a disused unit
@@ -1562,55 +1511,6 @@ uint32 FOpenGLDynamicRHI::RHIComputeMemorySize(FRHITexture* TextureRHI)
 
 	FOpenGLTexture* Texture = ResourceCast(TextureRHI);
 	return Texture->MemorySize;
-}
-
-FTextureRHIRef FOpenGLDynamicRHI::AsyncReallocateTexture2D_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture2DRHI, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus)
-{
-	return this->RHIAsyncReallocateTexture2D(Texture2DRHI, NewMipCount, NewSizeX, NewSizeY, RequestStatus);
-}
-
-FTextureRHIRef FOpenGLDynamicRHI::RHIAsyncReallocateTexture2D(FRHITexture* Texture2DRHI, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus)
-{
-	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-
-	FOpenGLTexture* OldTexture = ResourceCast(Texture2DRHI);
-
-	FRHITextureDesc Desc = OldTexture->GetDesc();
-	int32 SourceMipCount = Desc.NumMips;
-
-	Desc.Extent = FIntPoint(NewSizeX, NewSizeY);
-	Desc.NumMips = NewMipCount;
-
-	FRHITextureCreateDesc CreateDesc(
-		Desc,
-		RHIGetDefaultResourceState(Desc.Flags, false),
-		TEXT("RHIAsyncReallocateTexture2D")
-	);
-	CreateDesc.SetOwnerName(OldTexture->GetOwnerName());
-
-	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.OwnerName, ELLMTagSet::Assets);
-	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.GetTraceClassName(), ELLMTagSet::AssetClasses);
-	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, CreateDesc.GetTraceClassName(), CreateDesc.OwnerName);
-
-	FOpenGLTexture* NewTexture = new FOpenGLTexture(CreateDesc);
-
-	RHICmdList.EnqueueLambda([OldTexture, NewTexture, SourceMipCount, NewMipCount, RequestStatus](FRHICommandListImmediate& RHICmdList)
-	{
-		VERIFY_GL_SCOPE();
-
-		NewTexture->Initialize(RHICmdList);
-
-		// Use the GPU to asynchronously copy the old mip-maps into the new texture.
-		const uint32 NumSharedMips = FMath::Min(SourceMipCount, NewMipCount);
-		const uint32 SourceMipOffset = SourceMipCount - NumSharedMips;
-		const uint32 DestMipOffset = NewMipCount - NumSharedMips;
-
-		NewTexture->CloneViaCopyImage(OldTexture, NumSharedMips, SourceMipOffset, DestMipOffset);
-
-		RequestStatus->Decrement();
-	});
-
-	return NewTexture;
 }
 
 void FOpenGLDynamicRHI::RHIUpdateTexture2D(FRHICommandListBase& RHICmdList, FRHITexture* TextureRHI, uint32 MipIndex, const FUpdateTextureRegion2D& UpdateRegion, uint32 SourcePitch, const uint8* SourceData)
@@ -1851,7 +1751,50 @@ void FOpenGLDynamicRHI::RHICopyTexture(FRHITexture* SourceTextureRHI, FRHITextur
 	VERIFY_GL_SCOPE();
 	FOpenGLTexture* SourceTexture = ResourceCast(SourceTextureRHI);
 	FOpenGLTexture* DestTexture = ResourceCast(DestTextureRHI);
-	
+
+	if (DestTexture->IsEvicted()
+		&& SourceTexture->EvictionParamsPtr.IsValid()
+		&& SourceTexture->GetFormat() == DestTexture->GetFormat()
+		&& CopyInfo.SourceSliceIndex == 0
+		&& CopyInfo.DestSliceIndex == 0
+		&& CopyInfo.NumSlices == 1
+		&& CopyInfo.SourcePosition.IsZero()
+		&& CopyInfo.DestPosition.IsZero())
+	{
+		// Both source and destination textures are candidates for eviction.
+		// We might be able to achieve the copy entirely offline by copying the CPU-side mip data, rather than involving the GPU, leaving the destination evicted.
+
+		// Check the dimensions of the copy are compatible
+		FUintVector3 SrcMipExtent = UE::RHITextureUtils::CalculateMipExtents(SourceTexture->GetDesc(), CopyInfo.SourceMipIndex);
+		FUintVector3 DstMipExtent = UE::RHITextureUtils::CalculateMipExtents(DestTexture->GetDesc(), CopyInfo.DestMipIndex);
+
+		if (SrcMipExtent == DstMipExtent && (CopyInfo.Size.IsZero() || CopyInfo.Size == FIntVector3(SrcMipExtent)))
+		{
+			// Check all the required mips from the source are available to copy from
+			bool bRequiredSrcMipsPresent = true;
+			const TArray<TArray<uint8>>& SrcMipData = SourceTexture->EvictionParamsPtr->MipImageData;
+
+			for (uint32 Mip = CopyInfo.SourceMipIndex, Index = 0; Index < CopyInfo.NumMips; ++Mip, ++Index)
+			{
+				if (!SrcMipData.IsValidIndex(Mip) || SrcMipData[Mip].IsEmpty())
+				{
+					bRequiredSrcMipsPresent = false;
+					break;
+				}
+			}
+
+			if (bRequiredSrcMipsPresent)
+			{
+				// We're replacing entire mips in the destination with copies from the source.
+				// Clone the offline mip data directly from the source.
+				DestTexture->EvictionParamsPtr->CloneMipData(*SourceTexture->EvictionParamsPtr, CopyInfo.NumMips, CopyInfo.SourceMipIndex, CopyInfo.DestMipIndex);
+
+				// Leave the destination texture evicted.
+				return;
+			}
+		}
+	}
+
 	//since the texture will be modified we cannot use the eviction data.
 	DestTexture->RemoveEvictionData();
 
@@ -1961,7 +1904,7 @@ FTextureRHIRef FOpenGLDynamicRHI::RHICreateTexture2DFromAndroidHardwareBuffer(FR
 	
 	// OpenGL driver will auto convert the color space for YUV (tested 420 and P010).
 	// But we should test with different video formats to identify what is not supported.
-	// UE_LOG(LogRHI, Log, TEXT("[Media] hardware buffer format: 0x%x"), HardwareBufferDesc.format & 0xff);
+	// UE_LOGF(LogRHI, Log, "[Media] hardware buffer format: 0x%x", HardwareBufferDesc.format & 0xff);
 
 	// Temp for avoiding a checking failure of PF_Unknown in FRHITextureDesc::Validate()
 	EPixelFormat PixelFormat = PF_R8G8B8A8;
@@ -2090,11 +2033,11 @@ void LogTextureEvictionDebugInfo()
 	static int counter = 0;
 	if (GOGLTextureEvictLogging && ++counter == 100)
 	{
-		UE_LOG(LogRHI, Warning, TEXT("txdbg: Texture mipmem %d. GTotalTexStorageSkipped %d, GTotalCompressedTexStorageSkipped %d, Total noncompressed = %d"), GTotalEvictedMipMemStored, GTotalTexStorageSkipped, GTotalCompressedTexStorageSkipped, GTotalTexStorageSkipped - GTotalCompressedTexStorageSkipped);
-		UE_LOG(LogRHI, Warning, TEXT("txdbg: Texture GTotalEvictedMipMemDuplicated %d"), GTotalEvictedMipMemDuplicated);
-		UE_LOG(LogRHI, Warning, TEXT("txdbg: Texture GTotalMipRestores %d, GTotalMipStoredCount %d"), GTotalMipRestores, GTotalMipStoredCount);
-		UE_LOG(LogRHI, Warning, TEXT("txdbg: Texture GAvgRestoreTime %f (%d), GMaxRestoreTime %f, TotalRestoreTime %f"), GAvgRestoreCount ? (float)(GAvgRestoreTime / GAvgRestoreCount) : 0.f, GAvgRestoreCount, (float)GMaxRestoreTime, (float)GAvgRestoreTime);
-		UE_LOG(LogRHI, Warning, TEXT("txdbg: Texture LRU %d"), FTextureEvictionLRU::Get().Num());
+		UE_LOGF(LogRHI, Warning, "txdbg: Texture mipmem %d. GTotalTexStorageSkipped %d, GTotalCompressedTexStorageSkipped %d, Total noncompressed = %d", GTotalEvictedMipMemStored, GTotalTexStorageSkipped, GTotalCompressedTexStorageSkipped, GTotalTexStorageSkipped - GTotalCompressedTexStorageSkipped);
+		UE_LOGF(LogRHI, Warning, "txdbg: Texture GTotalEvictedMipMemDuplicated %d", GTotalEvictedMipMemDuplicated);
+		UE_LOGF(LogRHI, Warning, "txdbg: Texture GTotalMipRestores %d, GTotalMipStoredCount %d", GTotalMipRestores, GTotalMipStoredCount);
+		UE_LOGF(LogRHI, Warning, "txdbg: Texture GAvgRestoreTime %f (%d), GMaxRestoreTime %f, TotalRestoreTime %f", GAvgRestoreCount ? (float)(GAvgRestoreTime / GAvgRestoreCount) : 0.f, GAvgRestoreCount, (float)GMaxRestoreTime, (float)GAvgRestoreTime);
+		UE_LOGF(LogRHI, Warning, "txdbg: Texture LRU %d", FTextureEvictionLRU::Get().Num());
 
 		GAvgRestoreCount = 0;
 		GMaxRestoreTime = 0;

@@ -64,7 +64,7 @@ namespace FEQSHelpers
 		template<EEnvTraceShape::Type TraceType>
 		void DoSingleSourceMultiDestinations(const FVector& Source, TArray<FNavLocation>& Points)
 		{
-			UE_LOG(LogEQS, Error, TEXT("FBatchTrace::DoSingleSourceMultiDestinations called with unhandled trace type: %d"), int32(TraceType));
+			UE_LOGF(LogEQS, Error, "FBatchTrace::DoSingleSourceMultiDestinations called with unhandled trace type: %d", int32(TraceType));
 		}
 
 		/** note that this function works slightly different in terms of discarding items. 
@@ -72,13 +72,13 @@ namespace FEQSHelpers
 		template<EEnvTraceShape::Type TraceType>
 		void DoMultiSourceMultiDestinations2D(const TArray<FRayStartEnd>& Rays, TArray<FNavLocation>& OutPoints)
 		{
-			UE_LOG(LogEQS, Error, TEXT("FBatchTrace::DoMultiSourceMultiDestinations2D called with unhandled trace type: %d"), int32(TraceType));
+			UE_LOGF(LogEQS, Error, "FBatchTrace::DoMultiSourceMultiDestinations2D called with unhandled trace type: %d", int32(TraceType));
 		}
 
 		template<EEnvTraceShape::Type TraceType>
 		void DoProject(TArray<FNavLocation>& Points, float StartOffsetZ, float EndOffsetZ, float HitOffsetZ)
 		{
-			UE_LOG(LogEQS, Error, TEXT("FBatchTrace::DoSingleSourceMultiDestinations called with unhandled trace type: %d"), int32(TraceType));
+			UE_LOGF(LogEQS, Error, "FBatchTrace::DoSingleSourceMultiDestinations called with unhandled trace type: %d", int32(TraceType));
 		}
 	};
 

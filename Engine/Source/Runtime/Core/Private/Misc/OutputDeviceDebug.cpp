@@ -66,6 +66,11 @@ void FOutputDeviceDebug::Serialize(const TCHAR* Data, ELogVerbosity::Type Verbos
 
 void FOutputDeviceDebug::SerializeRecord(const UE::FLogRecord& Record)
 {
+	if (Record.GetVerbosity() == ELogVerbosity::SetColor)
+	{
+		return;
+	}
+
 	ConditionalTickAsync(FPlatformTime::Seconds() - GStartTime);
 
 	if (bSerializeAsJson.load(std::memory_order_relaxed))
@@ -84,10 +89,16 @@ void FOutputDeviceDebug::SerializeRecord(const UE::FLogRecord& Record)
 		Writer.AddString(ANSITEXTVIEW("Category"), WriteToUtf8String<64>(Record.GetCategory()));
 		Writer.AddString(ANSITEXTVIEW("Verbosity"), ToString(Record.GetVerbosity()));
 		Writer.AddString(ANSITEXTVIEW("Message"), Message);
-		if (const TCHAR* Format = Record.GetFormat())
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+		if (const UTF8CHAR* Utf8Format = Record.GetUtf8Format())
+		{
+			Writer.AddString(ANSITEXTVIEW("Format"), Utf8Format);
+		}
+		else if (const TCHAR* Format = Record.GetFormat())
 		{
 			Writer.AddString(ANSITEXTVIEW("Format"), Format);
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 		if (const ANSICHAR* File = Record.GetFile())
 		{
 			Writer.AddString(ANSITEXTVIEW("File"), File);

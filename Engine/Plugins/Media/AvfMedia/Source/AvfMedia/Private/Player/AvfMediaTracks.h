@@ -10,6 +10,10 @@
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#endif
+
 #import <AVFoundation/AVFoundation.h>
 
 #define AUDIO_PLAYBACK_VIA_ENGINE (PLATFORM_MAC)

@@ -5,14 +5,15 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Fonts/FontCache.h"
+#include "Fonts/SlateTextShaper.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Text/RichTextLayoutMarshaller.h"
 #include "Framework/Text/ShapedTextCache.h"
 #include "Framework/Text/SlateTextRun.h"
 #include "Framework/Text/TextLayout.h"
 #include "Internationalization/Text.h"
-#include "Text3DShapedGlyphLine.h"
 #include "Styling/SlateStyle.h"
+#include "Text3DShapedGlyphLine.h"
 
 TSharedPtr<FText3DLayoutShaper> FText3DLayoutShaper::Get()
 {
@@ -81,6 +82,24 @@ void FText3DLayoutShaper::ShapeBidirectionalText(
 				FGlyphEntry& GlyphEntry = ShapedLine.Glyphs.Add_GetRef(ShapedGlyphEntry);
 				GlyphEntry.StyleTag = StyleTag;
 				GlyphEntry.Size = FontInfo.Size;
+
+#if WITH_FREETYPE
+				// Font face data like metrics might change after this.
+				// Metrics that will be used in stages like Layout Pre Renderer update need to be cached ahead of time.
+				// In this case only the ascender and descender from size metrics are used.
+				// For now, deal with storing this data with the glyph as it's only two longs (FT_Pos).
+				// If more data is required later, these metrics could be stored per face, rather than per glyph.
+				if (ShapedGlyphEntry.FontFaceData.IsValid())
+				{
+					const TSharedPtr<FFreeTypeFace> FontFace = ShapedGlyphEntry.FontFaceData->FontFace.Pin();
+					if (FontFace.IsValid() && FontFace->GetFace())
+					{
+						const FT_Size_Metrics& SizeMetrics = FontFace->GetFace()->size->metrics;
+						GlyphEntry.FaceSizeMetricsAscender = SizeMetrics.ascender;
+						GlyphEntry.FaceSizeMetricsDescender = SizeMetrics.descender;
+					}
+				}
+#endif
 			}
 		}
 	}

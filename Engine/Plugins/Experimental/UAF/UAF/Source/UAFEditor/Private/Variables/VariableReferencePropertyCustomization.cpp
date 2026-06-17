@@ -5,14 +5,18 @@
 #include "PropertyHandle.h"
 #include "DetailWidgetRow.h"
 #include "IPropertyUtilities.h"
-#include "SVariablePickerCombo.h"
+#include "Variables/SVariablePickerCombo.h"
 #include "UncookedOnlyUtils.h"
-#include "Param/ParamCompatibility.h"
-#include "Param/ParamUtils.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/VariablePickerArgs.h"
 #include "AnimNextRigVMAsset.h"
+#include "ScopedTransaction.h"
+#include "Component/AnimNextComponent.h"
+#include "Factory/SystemFactory.h"
+#include "Module/UAFSystemAssetData.h"
+#include "UAF/UAFAssetFactory.h"
+#include "Variables/AnimNextSoftVariableReference.h"
 
 #define LOCTEXT_NAMESPACE "VariableReferencePropertyCustomization"
 
@@ -26,21 +30,69 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 	const FString AllowedType = PropertyHandle->GetMetaData("AllowedType");
 	FilterType = FAnimNextParamType::FromString(AllowedType);
 
-	bIsContextSensitive = !PropertyHandle->HasMetaData("ShowAll");
+	bIsContextSensitive = PropertyHandle->GetMetaData("ShowAll") != TEXT("true");
 
-	TArray<UObject*> Objects;
-	InPropertyHandle->GetOuterObjects(Objects);
-	for (UObject* Object : Objects)
+	// Grab the objects from the details view itself as we will often be customizing traits, which have no object associated with their property handle
+	TArray<TWeakObjectPtr<UObject>> Objects = InCustomizationUtils.GetPropertyUtilities()->GetSelectedObjects();
+	for (TWeakObjectPtr<UObject> WeakObject : Objects)
 	{
-		if (UAnimNextRigVMAsset* Asset = Object->GetTypedOuter<UAnimNextRigVMAsset>())
+		if (UObject* Object = WeakObject.Get())
 		{
-			FilterAssets.Add(Asset);
+			UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(Object);
+			if (Asset != nullptr)
+			{
+				FilterAssets.Add(Asset);
+			}
+
+			UUAFRigVMAsset* OuterAsset = Object->GetTypedOuter<UUAFRigVMAsset>();
+			if (OuterAsset != nullptr)
+			{
+				FilterAssets.Add(OuterAsset);
+			}
+			
+			UUAFComponent* Component = Cast<UUAFComponent>(Object);
+			if (Component != nullptr)
+			{
+				const UUAFSystem* System = nullptr;
+				
+				if (Component->GetAssetData().IsValid())
+				{
+					if (Component->GetAssetData().GetScriptStruct()->IsChildOf<FUAFSystemFactoryAsset_System>())
+					{
+						System = Component->GetAssetData().Get<FUAFSystemFactoryAsset_System>().System.Get();
+					}
+					else
+					{
+						FUAFSystemFactoryParams FactoryParams = FSystemFactory::GetDefaultParamsForAsset(Component->GetAssetData());
+						System = FSystemFactory::BuildSystem(FactoryParams.GetBuilder());
+					}
+				}
+				
+				if (System)
+				{
+					FilterAssets.Add(System);
+				}
+			}
 		}
 	}
+	
+	// Add any referenced assets
+	TArray<TWeakObjectPtr<const UUAFRigVMAsset>> ReferencedAssets;
+	for (TWeakObjectPtr<const UUAFRigVMAsset> FilterAsset : FilterAssets)
+	{
+		for (const UUAFRigVMAsset* ReferencedAsset : FilterAsset->GetReferencedVariableAssets())
+		{
+			ReferencedAssets.Add(ReferencedAsset);
+		}
+	}
+	
+	FilterAssets.Append(ReferencedAssets);
 
 	FVariablePickerArgs Args;
 	Args.OnVariablePicked = FOnVariablePicked::CreateLambda([this](const FAnimNextSoftVariableReference& InVariableReference, const FAnimNextParamType& InType)
 	{
+		FScopedTransaction Transaction(LOCTEXT("PickVariableReference", "Pick Variable Reference"));
+
 		PropertyHandle->NotifyPreChange();
 
 		PropertyHandle->EnumerateRawData([this, &InVariableReference](void* RawData, const int32 DataIndex, const int32 NumDatas)
@@ -55,25 +107,21 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 		UpdateCachedData();
 	});
 
-	Args.OnFilterVariableType = FOnFilterVariableType::CreateLambda([this](const FAnimNextParamType& InParamType)-> EFilterVariableResult
+	if (FilterType.IsValid())
 	{
-		if(FilterType.IsValid())
-		{
-			if(!FParamUtils::GetCompatibility(FilterType, InParamType).IsCompatibleWithDataLoss())
-			{
-				return EFilterVariableResult::Exclude;
-			}
-		}
+		Args.CompatibleTypes = { FilterType };
+	}
 
-		if(InParamType.IsValid())
+	Args.OnFilterVariableType = FOnFilterVariableType::CreateLambda([](const FAnimNextParamType& InParamType) -> EFilterVariableResult
+	{
+		if (InParamType.IsValid())
 		{
 			const FRigVMTemplateArgumentType RigVMType = InParamType.ToRigVMTemplateArgument();
-			if(!RigVMType.IsValid() || FRigVMRegistry::Get().GetTypeIndex(RigVMType) == INDEX_NONE)
+			if (!RigVMType.IsValid() || FRigVMRegistry::Get().GetTypeIndex(RigVMType) == INDEX_NONE)
 			{
 				return EFilterVariableResult::Exclude;
 			}
 		}
-
 		return EFilterVariableResult::Include;
 	});
 
@@ -89,6 +137,21 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 		{
 			bIsContextSensitive = bInIsContextSensitive;
 		});
+		
+		Args.OnGetIncludeExcludeFilter = FOnGetIncludeExcludeFilter::CreateLambda([this](EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)
+		{
+			// If we are context-sensitive and we have filter assets, we allow private variable references from those assets
+			if (bIsContextSensitive && FilterAssets.Num() > 0)
+			{
+				OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared;
+				OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
+			}
+			else
+			{
+				OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Public;
+				OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
+			}
+		});
 	}
 
 	Args.OnFilterVariable = FOnFilterVariable::CreateLambda([this](const FAnimNextSoftVariableReference& InVariableReference)
@@ -98,9 +161,9 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 			return EFilterVariableResult::Include;
 		}
 
-		for (TWeakObjectPtr<UAnimNextRigVMAsset> WeakFilterAsset : FilterAssets)
+		for (TWeakObjectPtr<const UUAFRigVMAsset> WeakFilterAsset : FilterAssets)
 		{
-			if (const UAnimNextRigVMAsset* FilterAsset = WeakFilterAsset.Get())
+			if (const UUAFRigVMAsset* FilterAsset = WeakFilterAsset.Get())
 			{
 				FSoftObjectPath FilterAssetPath(FilterAsset);
 				if (InVariableReference.GetSoftObjectPath() == FilterAssetPath)
@@ -171,7 +234,7 @@ void FVariableReferencePropertyCustomization::UpdateCachedData()
 		FAnimNextSoftVariableReference VariableReference = GetValue(RawData);
 		if(!CommonVariableReference.IsSet())
 		{
-			CommonVariableReference = VariableReference;
+			CommonVariableReference = FAnimNextSoftVariableReference(VariableReference);
 		}
 		else if(CommonVariableReference.GetValue() != VariableReference)
 		{
@@ -205,17 +268,6 @@ void FVariableReferencePropertyCustomization::UpdateCachedData()
 	{
 		CachedType = CommonType.GetValue();
 	}
-}
-
-void FSoftVariableReferencePropertyCustomization::SetValue(const FAnimNextSoftVariableReference& InVariableReference, void* InValue) const
-{
-	FAnimNextSoftVariableReference& VariableReference = *static_cast<FAnimNextSoftVariableReference*>(InValue);
-	VariableReference = InVariableReference;
-}
-
-FAnimNextSoftVariableReference FSoftVariableReferencePropertyCustomization::GetValue(const void* InValue) const
-{
-	return *static_cast<const FAnimNextSoftVariableReference*>(InValue);
 }
 
 }

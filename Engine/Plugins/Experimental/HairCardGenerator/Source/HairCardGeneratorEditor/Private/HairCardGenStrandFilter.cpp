@@ -9,8 +9,8 @@
  *****************************************************************************/
 bool FHairStrandAttribsRefProxy::IsValid() const
 {
-    UE_CLOG(!StrandVertCounts.IsValid() || !VertexPositions.IsValid(), LogHairCardGenerator, Error, TEXT("Hair description has no vertex information!"));
-    UE_CLOG(VertexPositions.GetNumElements() == 0, LogHairCardGenerator, Error, TEXT("Hair description has no vertices!"))
+    UE_CLOGF(!StrandVertCounts.IsValid() || !VertexPositions.IsValid(), LogHairCardGenerator, Error, "Hair description has no vertex information!");
+    UE_CLOGF(VertexPositions.GetNumElements() == 0, LogHairCardGenerator, Error, "Hair description has no vertices!")
 
     return StrandVertCounts.IsValid() && VertexPositions.IsValid() && (VertexPositions.GetNumElements() != 0);
 }
@@ -120,6 +120,25 @@ TArrayView<const float> FHairStrandAttribsRefProxy::GetVertexWidths() const
     return TArrayView<const float>(VertexWidths.GetArrayView(StartVertIndex).GetData(), VertCount);
 }
 
+bool FHairStrandAttribsRefProxy::HasVertexAO() const
+{
+	return VertexAOs.IsValid();
+}
+
+const float& FHairStrandAttribsRefProxy::GetVertexAO(int Index) const
+{
+	const FVertexID VertID(StartVertIndex + Index);
+	return VertexAOs[VertID];
+}
+
+TArrayView<const float> FHairStrandAttribsRefProxy::GetVertexAOs() const
+{
+	const FStrandID StrandID(StrandIndex);
+	int VertCount = StrandVertCounts[StrandID];
+
+	return TArrayView<const float>(VertexAOs.GetArrayView(StartVertIndex).GetData(), VertCount);
+}
+
 
 FHairStrandAttribsRefProxy::FHairStrandAttribsRefProxy(const FHairDescription& InHairDescription)
     : StrandIndex(0)
@@ -134,6 +153,7 @@ FHairStrandAttribsRefProxy::FHairStrandAttribsRefProxy(const FHairDescription& I
     , StrandVertCounts(InHairDescription.StrandAttributes().GetAttributesRef<int>(HairAttribute::Strand::VertexCount))
     , VertexPositions(InHairDescription.VertexAttributes().GetAttributesRef<FVector3f>(HairAttribute::Vertex::Position))
     , VertexWidths(InHairDescription.VertexAttributes().GetAttributesRef<float>(HairAttribute::Vertex::Width))
+	, VertexAOs(InHairDescription.VertexAttributes().GetAttributesRef<float>(HairAttribute::Vertex::AO))
 {}
 
 
@@ -195,7 +215,7 @@ FHairStrandAttribsConstIterator& FHairStrandAttribsConstIterator::operator++()
 
 bool FHairStrandAttribsConstIterator::operator!=(const FHairStrandAttribsConstIterator& Iter) const
 {
-    UE_CLOG((&Iter.HairDescription != &HairDescription), LogHairCardGenerator, Error, TEXT("Invalid strand iterator comparison (different hair descriptions)!"));
+    UE_CLOGF((&Iter.HairDescription != &HairDescription), LogHairCardGenerator, Error, "Invalid strand iterator comparison (different hair descriptions)!");
     return (StrandIndex != Iter.StrandIndex);
 }
 

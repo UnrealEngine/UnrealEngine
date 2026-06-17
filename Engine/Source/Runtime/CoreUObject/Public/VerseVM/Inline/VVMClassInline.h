@@ -7,6 +7,7 @@
 #include "UObject/Class.h"
 #include "VerseVM/Inline/VVMNativeStructInline.h"
 #include "VerseVM/VVMClass.h"
+#include "VerseVM/VVMCustomAttributeHandler.h"
 #include "VerseVM/VVMEmergentTypeCreator.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMPackage.h"
@@ -159,13 +160,14 @@ inline VClass& VClass::New(
 	VArray* InClassName,
 	VArray* InAttributeIndices,
 	VArray* InAttributes,
-	UStruct* InImportStruct,
+	VValue InImportStruct,
 	bool bInNativeBound,
 	EKind InKind,
 	EFlags InFlags,
 	const TArray<VClass*>& InInherited,
 	VArchetype& InArchetype,
-	VProcedure& InConstructor)
+	VProcedure& InConstructor,
+	VProcedure* InBlocks)
 {
 	const size_t NumBytes = offsetof(VClass, Inherited) + InInherited.Num() * sizeof(Inherited[0]);
 	return *new (InContext.Allocate(FHeap::DestructorSpace, NumBytes)) VClass(
@@ -181,7 +183,8 @@ inline VClass& VClass::New(
 		InFlags,
 		InInherited,
 		InArchetype,
-		InConstructor);
+		InConstructor,
+		InBlocks);
 }
 } // namespace Verse
 #endif // WITH_VERSE_VM

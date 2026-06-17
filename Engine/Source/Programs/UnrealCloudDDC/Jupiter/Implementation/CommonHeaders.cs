@@ -12,5 +12,6 @@ namespace Jupiter.Implementation
 		public const string InlinePayloadHash = "X-Jupiter-InlinePayloadHash";
 
 		public const string AllowOverwrite = "X-Jupiter-Allow-Overwrite";
+		public const string ForceConsistentRead = "X-Jupiter-Force-Consistent-Read";
 	}
 }

@@ -114,6 +114,14 @@ void FAddContentWidgetViewModel::SetOnSelectedContentSourceChanged(FOnSelectedCo
 
 void FAddContentWidgetViewModel::BuildContentSourceViewModels()
 {
+	// Prevent reentrancy if the model sends a change event while we're getting the content sources
+	if (bBuildingContentSourceViewModels)
+	{
+		return;
+	}
+
+	TGuardValue GuardValue(bBuildingContentSourceViewModels, true);
+
 	Categories.Empty();
 	ContentSourceViewModels.Empty();
 	FilteredContentSourceViewModels.Empty();

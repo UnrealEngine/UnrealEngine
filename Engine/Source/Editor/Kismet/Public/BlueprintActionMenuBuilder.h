@@ -68,9 +68,6 @@ public:
 	 * @param Flags	- Optional configuration flags.
 	 */
 	UE_API FBlueprintActionMenuBuilder(EConfigFlags Flags = EConfigFlags::DefaultConfig);
-
-	UE_DEPRECATED(5.2, "The action filter now stores a reference to the authoritative editor context. Please use the default constructor instead.")
-	UE_API FBlueprintActionMenuBuilder(TWeakPtr<FBlueprintEditor> BlueprintEditorPtr);
 	
 	// FGraphActionListBuilderBase interface
 	UE_API virtual void Empty() override;

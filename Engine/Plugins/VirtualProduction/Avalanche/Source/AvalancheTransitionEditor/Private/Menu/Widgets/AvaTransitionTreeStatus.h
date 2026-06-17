@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "UObject/WeakObjectPtr.h"
+#include "UObject/WeakInterfacePtr.h"
 #include "Widgets/SCompoundWidget.h"
 
-class UAvaTransitionTree;
+class IAvaTransitionBehavior;
 
 class SAvaTransitionTreeStatus : public SCompoundWidget
 {
@@ -20,7 +20,7 @@ public:
 	SLATE_BEGIN_ARGS(SAvaTransitionTreeStatus) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UAvaTransitionTree* InTransitionTree);
+	void Construct(const FArguments& InArgs, IAvaTransitionBehavior* InTransitionBehavior);
 
 private:
 	bool IsStatusButtonEnabled() const;
@@ -35,5 +35,5 @@ private:
 
 	const FSlateBrush* GetStatusIcon() const;
 
-	TWeakObjectPtr<UAvaTransitionTree> TransitionTreeWeak;
+	TWeakInterfacePtr<IAvaTransitionBehavior> TransitionBehaviorWeak;
 };

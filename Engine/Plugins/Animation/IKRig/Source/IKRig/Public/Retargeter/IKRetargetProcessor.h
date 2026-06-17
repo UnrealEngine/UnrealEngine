@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "IKRetargeter.h"
 #include "IKRetargetOps.h"
+#include "IKRetargetOverrideManager.h"
 #include "IKRetargetSettings.h"
 #include "IKRigLogger.h"
 #include "Kismet/KismetMathLibrary.h"
@@ -13,6 +14,8 @@
 #include "IKRetargetProcessor.generated.h"
 
 #define UE_API IKRIG_API
+
+DECLARE_CYCLE_STAT_EXTERN(TEXT("IK Retarget Processor Run"), STAT_Anim_RetargetProcessorRun, STATGROUP_Anim, UE_API);
 
 struct FIKRetargetOpBase;
 enum class ERetargetTranslationMode : uint8;
@@ -347,6 +350,43 @@ enum class ERetargetOpsToSearch : uint8
 	AssetOps
 };
 
+/** * Parameters for initializing the IK Retargeter.
+* Initialization does a lot of validation and can fail for many reasons. 
+* Check IsInitialized() afterwards.
+*/
+struct FRetargetInitParameters
+{
+	/** The skeletal mesh to pose FROM */
+	const USkeletalMesh* SourceSkeletalMesh = nullptr;
+	/** The skeletal mesh to pose TO */
+	const USkeletalMesh* TargetSkeletalMesh = nullptr;
+	/** The source asset to use for retargeting settings */
+	const UIKRetargeter* RetargeterAsset = nullptr;
+	/** The collection of settings used to initialize with */
+	const FRetargetProfile* CustomProfile = nullptr;
+	/** If true, will not output warnings during initialization */
+	bool bSuppressWarnings = false;
+};
+
+/** Parameters for running the retargeter to generate a new pose. */
+struct FRetargetRunParameters
+{
+	/** The source mesh input pose in Component/Global space */
+	TArray<FTransform>* SourceGlobalPose = nullptr;
+	/** The retarget profile to use for this update */
+	const FRetargetProfile* Profile = nullptr;
+	/** An array of override set names stored on the asset to apply */
+	TArrayView<const FName> OverrideSetsToApply;
+	/** A property bag housing variable values that may be bound to overrides */
+	FInstancedPropertyBag* Variables = nullptr;
+	/** A map of curve names to float values for any curves bound to an override */
+	TMap<FName, float>* BoundCurveValues = nullptr;;
+	/** Time since last tick in seconds (passed to ops) */
+	float DeltaTime = 0.0f;
+	/** The current LOD level for the skeletal mesh */
+	int32 LOD = INDEX_NONE;
+};
+
 /** The runtime processor that converts an input pose from a source skeleton into an output pose on a target skeleton.
  * To use:
  * 1. Initialize a processor with a Source/Target skeletal mesh and a UIKRetargeter asset.
@@ -358,36 +398,19 @@ struct FIKRetargetProcessor
 {
 
 public:
-	
+
 	/**
 	* Initialize the retargeter to enable running it.
-	* @param SourceSkeleton - the skeletal mesh to poses FROM
-	* @param TargetSkeleton - the skeletal mesh to poses TO
-	* @param InRetargeterAsset - the source asset to use for retargeting settings
-	* @param InRetargetProfile - the collection of settings used to initialize with
-	* @param bSuppressWarnings - if true, will not output warnings during initialization
-	* @warning - Initialization does a lot of validation and can fail for many reasons. Check bIsLoadedAndValid afterwards.
+	* @param Params - The initialization settings and source/target skeletons.
 	*/
-	UE_API void Initialize(
-		const USkeletalMesh *SourceSkeleton,
-		const USkeletalMesh *TargetSkeleton,
-		const UIKRetargeter* InRetargeterAsset,
-		const FRetargetProfile& InRetargetProfile,
-		const bool bSuppressWarnings=false);
+	UE_API void Initialize(const FRetargetInitParameters& Params);
 
 	/**
 	* Run the retarget to generate a new pose.
-	* @param InSourceGlobalPose -  is the source mesh input pose in Component/Global space
-	* @param InProfile -  the retarget profile to use for this update
-	* @param InDeltaTime -  time since last tick in seconds (passed to ops)
-	* @param InLOD - the current LOD level for the skeletal mesh
+	* @param Params - The input pose and runtime configuration.
 	* @return The retargeted Component/Global space pose for the target skeleton
 	*/
-	UE_API TArray<FTransform>& RunRetargeter(
-		TArray<FTransform>& InSourceGlobalPose,
-		const FRetargetProfile& InProfile,
-		const float InDeltaTime,
-		const int32 InLOD = INDEX_NONE);
+	UE_API TArray<FTransform>& RunRetargeter(const FRetargetRunParameters& Params);
 
 	/** Get whether this processor is ready to call RunRetargeter() and generate new poses. */
 	UE_API bool IsInitialized() const;
@@ -505,20 +528,24 @@ private:
 	FOnRetargeterInitialized RetargeterInitialized;
 public:
 	/** Returns true if the bone is part of a retarget chain or root bone, false otherwise. */
-	UE_API bool IsBoneInAMappedChain(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const;
+	UE_API bool IsBoneMapped(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const;
 	/** Returns index of the bone with the given name in either Source or Target skeleton. */
 	UE_API int32 GetBoneIndexFromName(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const;
 	/** Get access to all the fully resolved bone chain data */
 	UE_API const FRetargeterBoneChains& GetBoneChains();
 	/** Returns name of the chain associated with this bone. Returns NAME_None if bone is not in a chain. */
-	UE_API FName GetChainNameForBone(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const;
+	UE_API FName GetFirstChainForBone(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const;
+	/** Returns names of all the chains associated with this bone. Returns empty set if bone is not in a chain. */
+	UE_API TSet<FName> GetAllChainNamesForBone(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const;
+	// get the first mapping that contains the given bone, returns false if no mapping exists
+	UE_API bool GetFirstChainMappingForBone(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget, FName& OutChainContainingBone, FName& OutMappedChain) const;
 	/** Get a transform at a given param in a chain */
 	UE_API FTransform GetGlobalRetargetPoseAtParam(const FName InChainName, const float Param, const ERetargetSourceOrTarget SourceOrTarget) const;
 	/** Get a transform of a bone in the retarget pose */
 	UE_API FTransform GetRetargetPoseBoneTransform(const FName InBoneName, const ERetargetSourceOrTarget SourceOrTarget, ERetargetBoneSpace BoneSpace) const;
 	
 	/** Get the param of the bone in it's retarget chain. Ranges from 0 to NumBonesInChain. */
-	UE_API float GetParamOfBoneInChain(const FName InBoneName, const ERetargetSourceOrTarget SourceOrTarget) const;
+	UE_API float GetParamOfBoneInChain(const FName InBoneName, const ERetargetSourceOrTarget SourceOrTarget, const FName InChain = NAME_None) const;
 	/** Get the bone in the chain at the given param. */
 	UE_API FName GetClosestBoneToParam(const FName InChainName, const float InParam, const ERetargetSourceOrTarget SourceOrTarget) const;
 	/** Get the chain mapped to this one. */
@@ -528,8 +555,27 @@ public:
 	/** Run debug drawing on all ops in the stack */
 	UE_API void DebugDrawAllOps(FPrimitiveDrawInterface* InPDI, const FIKRetargetDebugDrawState& EditorState) const;
 	
+	/** Run UpdateFromAnimSequence on all ops */
+	UE_API void UpdateOpsFromAnimSequence(UAnimSequence* Sequence, float FrameTime);
+	
 #endif
 
+	// BEGIN DEPRECATED API
+	UE_DEPRECATED(5.8, "Please use the Initialize overload that takes FRetargetInitParameters.")
+	UE_API void Initialize(
+		const USkeletalMesh* SourceSkeleton,
+		const USkeletalMesh* TargetSkeleton,
+		const UIKRetargeter* InRetargeterAsset,
+		const FRetargetProfile& InCustomProfile,
+		const bool bSuppressWarnings = false);
+	UE_DEPRECATED(5.8, "Please use the RunRetargeter overload that takes FRetargetRunParameters.")
+	UE_API TArray<FTransform>& RunRetargeter(
+		TArray<FTransform>& InSourceGlobalPose,
+		const FRetargetProfile& InProfile,
+		const float InDeltaTime,
+		const int32 InLOD = -1);
+	// END DEPRECATED API
+	
 private:
 
 	/** If true, all IK operations are skipped
@@ -558,17 +604,26 @@ private:
 	/** The collection of operations to run to transfer animation from source to target. */
 	TArray<FInstancedStruct> OpStack;
 
+	/** Manages the application of stored property overrides at runtime. */
+	FIKRetargetRuntimeOverrideManager OverrideManager;
+
 	/** cached source scaling */
 	mutable FRetargetPoseScaleWithPivot CurrentSourceScale;
 
-	/** Apply the settings stored in a retarget profile. Called inside RunRetargeter(). */
-	void ApplyProfileAtRuntime(const FRetargetProfile& Profile);
+	/** Apply the settings stored in a retarget profile. As well as any stored property overrides. */
+	void UpdateSettingsAtRuntime(
+		const FRetargetProfile* InProfile,
+		const TArrayView<const FName> InOverrideSetsToApply,
+		FInstancedPropertyBag* InVariables,
+		TMap<FName, float>* InBoundCurveValues);
 
 	/** Internal retarget phase that does simple bone-to-bone copying from source*/
 	void GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose);
 
 	/** Initial setup of the retarget op stack (copies op stack from asset into processor) */
-	void InitialOpStackSetup(const TArray<FInstancedStruct>& OpsFromAsset, const FRetargetProfile& InRetargetProfile);
+	void InitialOpStackSetup(
+		const TArray<FInstancedStruct>& OpsFromAsset,
+		const FRetargetProfile* InRetargetProfile);
 
 	/** Run Initialize() on all ops then collects retargeted bones and call PostInitialize() on each Op */
 	void InitializeRetargetOps();
@@ -579,6 +634,51 @@ private:
 		TArray<FTransform>& OutTargetGlobalPose,
 		const double InDeltaTime,
 		const int32 InLOD);
+
+	/** Helper function to determine if an op should run this frame */
+	static bool ShouldExecuteOp(const FIKRetargetOpBase& InOp, int32 InLOD);
+
+	struct FOpEntry
+	{
+		FIKRetargetOpBase* Op = nullptr;
+		FOpEntry* Parent = nullptr;
+		TArray<FOpEntry*> Children;
+
+		int32 StackIndex = INDEX_NONE;
+		bool bExecute = false;
+	};
+	
+	enum class ERetargetOpPhase : uint8
+	{
+		// initialization
+		InitializeBeforeChildren,
+		Initialize,
+		PostInitializeProcessor,
+		PostInitializeOp,
+		
+		// runtime
+		RunBeforeChildren,
+		Run,
+		RunAfterParent
+	};
+
+	struct FRetargetOpCall
+	{
+		FRetargetOpCall(const ERetargetOpPhase InPhase, FOpEntry* InOpEntry) : Phase(InPhase), OpEntry(InOpEntry) {}
+		FIKRetargetOpBase* GetOp();
+		FIKRetargetOpBase* GetParentOp();
+		
+		ERetargetOpPhase Phase;
+	private:
+		FOpEntry* OpEntry;
+	};
+
+	void BuildExecutionStack(int32 InLOD, TArray<FRetargetOpCall>& OutStack);
+
+	void BuildInitializationStack(TArray<FRetargetOpCall>& OutStack);
+
+	void InitializeOpEntries();
+	TArray<FOpEntry> OpEntries;
 };
 
 //
@@ -664,7 +764,7 @@ public:
 #if WITH_EDITOR
 	bool IsBoneRetargeted(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const
 	{
-		return Processor.IsBoneInAMappedChain(BoneName, SourceOrTarget);
+		return Processor.IsBoneMapped(BoneName, SourceOrTarget);
 	}
 	int32 GetBoneIndexFromName(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const
 	{
@@ -672,7 +772,7 @@ public:
 	}
 	FName GetChainNameForBone(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const
 	{
-		return Processor.GetChainNameForBone(BoneName, SourceOrTarget);
+		return Processor.GetFirstChainForBone(BoneName, SourceOrTarget);
 	}
 	FTransform GetGlobalRetargetPoseAtParam(const FName InChainName, const float Param, const ERetargetSourceOrTarget SourceOrTarget) const
 	{

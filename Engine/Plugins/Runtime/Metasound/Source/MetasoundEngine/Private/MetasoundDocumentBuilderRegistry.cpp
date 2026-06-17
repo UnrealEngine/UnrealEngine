@@ -3,7 +3,10 @@
 #include "MetasoundDocumentBuilderRegistry.h"
 
 #include "HAL/PlatformProperties.h"
+#include "Logging/StructuredLog.h"
 #include "MetasoundAssetManager.h"
+#include "MetasoundEngineAsset.h"
+#include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundGlobals.h"
 #include "MetasoundSettings.h"
 #include "MetasoundTrace.h"
@@ -21,14 +24,14 @@ namespace Metasound::Engine
 			Builders.Reset();
 		}
 
-		UE_CLOG(!BuildersToFinish.IsEmpty(), LogMetaSound, Display, TEXT("BuilderRegistry is shutting down with the following %i active builder entries. Forcefully shutting down:"), BuildersToFinish.Num());
+		UE_CLOGF(!BuildersToFinish.IsEmpty(), LogMetaSound, Display, "BuilderRegistry is shutting down with the following %i active builder entries. Forcefully shutting down:", BuildersToFinish.Num());
 		int32 NumStale = 0;
 		for (const TPair<FMetasoundFrontendClassName, TWeakObjectPtr<UMetaSoundBuilderBase>>& Pair : BuildersToFinish)
 		{
 			const bool bIsValid = Pair.Value.IsValid();
 			if (bIsValid)
 			{
-				UE_CLOG(bIsValid, LogMetaSound, Display, TEXT("- %s"), *Pair.Value->GetFullName());
+				UE_CLOGF(bIsValid, LogMetaSound, Display, "- %ls", *Pair.Value->GetFullName());
 				constexpr bool bForceUnregister = true;
 				FinishBuildingInternal(*Pair.Value.Get(), bForceUnregister);
 			}
@@ -37,8 +40,16 @@ namespace Metasound::Engine
 				++NumStale;
 			}
 		}
-		UE_CLOG(NumStale > 0, LogMetaSound, Display, TEXT("BuilderRegistry is shutting down with %i stale entries"), NumStale);
+		UE_CLOGF(NumStale > 0, LogMetaSound, Display, "BuilderRegistry is shutting down with %i stale entries", NumStale);
 	}
+
+#if WITH_EDITORONLY_DATA
+	void FDocumentBuilderRegistry::WaitUntilVersioningComplete(UObject& InMetaSoundObject) const
+	{
+		using namespace Frontend;
+		FVersioningManager::Get().WaitUntilVersioningComplete(InMetaSoundObject);
+	}
+#endif // WITH_EDITORONLY_DATA
 
 	void FDocumentBuilderRegistry::AddBuilderInternal(const FMetasoundFrontendClassName& InClassName, UMetaSoundBuilderBase* NewBuilder) const
 	{
@@ -74,7 +85,7 @@ namespace Metasound::Engine
 // 					*InClassName.ToString());
 // 				for (const TWeakObjectPtr<UMetaSoundBuilderBase>& BuilderPtr : Entries)
 // 				{
-// 					UE_LOG(LogMetaSound, Error, TEXT("- %s"), *BuilderPtr->GetConstBuilder().CastDocumentObjectChecked<UObject>().GetPathName());
+// 					UE_LOGF(LogMetaSound, Error, "- %ls", *BuilderPtr->GetConstBuilder().CastDocumentObjectChecked<UObject>().GetPathName());
 // 				}
 // 			}
 // 		}
@@ -134,7 +145,7 @@ namespace Metasound::Engine
 				const bool bRemovedPageItem = RemovePageItem(PageID);
 				if (bRemovedPageItem)
 				{
-					UE_LOG(LogMetaSound, Display, TEXT("%s: Removed %s %s w/PageID '%s'"),
+					UE_LOGF(LogMetaSound, Display, "%ls: Removed %ls %ls w/PageID '%ls'",
 						*DebugName,
 						ItemName.IsNone() ? TEXT("paged") : *ItemName.ToString(),
 						*ItemType,
@@ -162,15 +173,15 @@ namespace Metasound::Engine
 
 			const int32 NumRemainingGraphs = Document.RootGraph.GetConstGraphPages().Num();
 
-			checkf(NumRemainingGraphs > 0,
-				TEXT("Document in MetaSound asset '%s' had all default values "
+			UE_CLOGFMT(NumRemainingGraphs <= 0, LogMetaSound, Warning,
+				"Document in MetaSound asset '{AssetPath}' had all default values "
 					"cooked away leaving it in an invalid state. "
-					"Graph must always have at least one implementation."),
-				*Builder.GetDebugName());
+					"Graph must always have at least one implementation.",
+				Builder.GetDebugName());
 
 			if (NumInitGraphs > NumRemainingGraphs)
 			{
-				UE_LOG(LogMetaSound, Display, TEXT("Cook removed %i graph page(s) from '%s'"), NumInitGraphs - NumRemainingGraphs, *Builder.GetDebugName());
+				UE_LOGF(LogMetaSound, Display, "Cook removed %i graph page(s) from '%ls'", NumInitGraphs - NumRemainingGraphs, *Builder.GetDebugName());
 			}
 		}
 
@@ -183,8 +194,7 @@ namespace Metasound::Engine
 
 				auto RemoveDefault = [&Builder, &GraphInput](const FGuid& InPageID)
 				{
-					const bool bClearInheritsDefault = false;
-					return Builder.RemoveGraphInputDefault(GraphInput.Name, InPageID, bClearInheritsDefault);
+					return Builder.StripGraphInputDefault(GraphInput.Name, InPageID);
 				};
 
 				const int32 NumInitDefaults = GraphInput.GetDefaults().Num();
@@ -199,7 +209,7 @@ namespace Metasound::Engine
 
 				if (NumInitDefaults > NumRemainingDefaults)
 				{
-					UE_LOG(LogMetaSound, Display, TEXT("Cook removed %i default input page value(s) from input '%s'"), NumInitDefaults - NumRemainingDefaults, *GraphInput.Name.ToString());
+					UE_LOGF(LogMetaSound, Display, "Cook removed %i default input page value(s) from input '%ls'", NumInitDefaults - NumRemainingDefaults, *GraphInput.Name.ToString());
 				}
 			}
 		}
@@ -234,6 +244,29 @@ namespace Metasound::Engine
 		}
 
 		return nullptr;
+	}
+
+	TArray<FMetaSoundFrontendDocumentBuilder*> FDocumentBuilderRegistry::FindBuilders(const FMetasoundFrontendClassName& ClassName) const
+	{
+		TArray<TWeakObjectPtr<UMetaSoundBuilderBase>> Entries;
+
+		{
+			FScopeLock Lock(&BuildersCriticalSection);
+			Builders.MultiFind(ClassName, Entries);
+		}
+
+		TArray<FMetaSoundFrontendDocumentBuilder*> ToReturn;
+		Algo::TransformIf(Entries, ToReturn,
+			[](const TWeakObjectPtr<UMetaSoundBuilderBase>& WeakBuilder)
+			{
+				return WeakBuilder.IsValid();
+			},
+			[](const TWeakObjectPtr<UMetaSoundBuilderBase>& WeakBuilder)
+			{
+				return &WeakBuilder.Get()->GetBuilder();
+			});
+
+		return ToReturn;
 	}
 
 	UMetaSoundBuilderBase* FDocumentBuilderRegistry::FindBuilderObject(TScriptInterface<const IMetaSoundDocumentInterface> MetaSound) const
@@ -631,8 +664,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				return InPageID.ToString();
 			};
-			UE_LOG(LogMetaSound, Error,
-				TEXT("Failed to resolve PageID for Target '%s': Setting to arbitrary Page '%s' (Target likely overridden by page not set as 'CanTarget/Targetable' for the current platform)"),
+			UE_LOGF(LogMetaSound, Error,
+				"Failed to resolve PageID for Target '%ls': Setting to arbitrary Page '%ls' (Target likely overridden by page not set as 'CanTarget/Targetable' for the current platform)",
 				*GetDisplayPageString(TargetPageID),
 				*GetDisplayPageString(AnyPageID));
 #endif // !NO_LOGGING

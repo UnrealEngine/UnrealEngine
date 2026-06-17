@@ -48,47 +48,66 @@ protected:
 	VSuspension(FAllocationContext Context, VEmergentType* EmergentType, VFailureContext* FailureContext, VTask* Task);
 };
 
+// Base struct for all bytecode suspension capture structs.
+struct FBytecodeSuspensionCaptures
+{
+	FBytecodeSuspensionCaptures() = default;
+
+	// Copy constructor / assignment operator deleted as attempting to copy a
+	// FBytecodeSuspensionCaptures is dangerous and likely a bug. This is
+	// because FBytecodeSuspensionCaptures are allocated at the tail end of a
+	// VBytecodeSuspension, and are obtained by calling
+	// VBytecodeSuspension::FromCaptures(). It is not expected to have these
+	// constructed in any other way.
+	FBytecodeSuspensionCaptures(const FBytecodeSuspensionCaptures&) = delete;
+	FBytecodeSuspensionCaptures& operator=(const FBytecodeSuspensionCaptures&) = delete;
+};
+
 struct VBytecodeSuspension : public VSuspension
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VSuspension);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	template <typename Captures>
-	static VBytecodeSuspension& New(FAllocationContext Context, VFailureContext& FailureContext, VTask& Task, FOp* AwaitPC, VProcedure& Procedure, FOp* PC, const Captures& TheCaptures)
+	static VBytecodeSuspension& New(FAllocationContext Context, VFailureContext& FailureContext, VTask& Task, VProcedure& Procedure, FOp* PC, const Captures& TheCaptures)
 	{
 		static_assert(std::is_same_v<Captures, std::decay_t<Captures>>);
 		std::byte* Allocation = std::is_trivially_destructible_v<Captures>
 								  ? Context.AllocateFastCell(CapturesOffset<Captures>() + sizeof(Captures))
 								  : Context.Allocate(FHeap::DestructorSpace, CapturesOffset<Captures>() + sizeof(Captures));
-		return *new (Allocation) VBytecodeSuspension(Context, FailureContext, Task, AwaitPC, Procedure, PC, TheCaptures);
+		return *new (Allocation) VBytecodeSuspension(Context, FailureContext, Task, Procedure, PC, TheCaptures);
 	}
 
-	FOp* AwaitPC;
 	TWriteBarrier<VProcedure> Procedure;
 	const EOpcode Opcode;
 	const uint32 BytecodeOffset;
 
-	template <typename Captures>
+	template <typename Captures UE_REQUIRES(std::is_base_of_v<FBytecodeSuspensionCaptures, Captures>)>
 	Captures& GetCaptures()
 	{
 		static_assert(std::is_same_v<Captures, std::decay_t<Captures>>);
-		return *BitCast<Captures*>(BitCast<char*>(this) + CapturesOffset<Captures>());
+		return *std::launder(reinterpret_cast<Captures*>(reinterpret_cast<char*>(this) + CapturesOffset<Captures>()));
+	}
+
+	template <typename Captures UE_REQUIRES(std::is_base_of_v<FBytecodeSuspensionCaptures, Captures>)>
+	static VBytecodeSuspension& FromCaptures(Captures& TheCaptures)
+	{
+		return *std::launder(reinterpret_cast<VBytecodeSuspension*>(reinterpret_cast<char*>(&TheCaptures) - CapturesOffset<Captures>()));
 	}
 
 	template <typename TFunc>
 	void CaptureSwitch(const TFunc& Func);
 
 private:
-	template <typename Captures>
+	template <typename Captures UE_REQUIRES(std::is_base_of_v<FBytecodeSuspensionCaptures, Captures>)>
 	static size_t CapturesOffset()
 	{
 		return Align(sizeof(VBytecodeSuspension), alignof(Captures));
 	}
 
 	template <typename Captures>
-	VBytecodeSuspension(FAllocationContext Context, VFailureContext& FailureContext, VTask& Task, FOp* AwaitPC, VProcedure& Procedure, FOp* PC, const Captures& TheCaptures)
+	VBytecodeSuspension(FAllocationContext Context, VFailureContext& FailureContext, VTask& Task, VProcedure& Procedure, FOp* PC, const Captures& TheCaptures)
 		: VSuspension(Context, &GlobalTrivialEmergentType.Get(Context), &FailureContext, &Task)
-		, AwaitPC(AwaitPC)
 		, Procedure(Context, &Procedure)
 		, Opcode(PC->Opcode)
 		, BytecodeOffset(Procedure.BytecodeOffset(*PC))

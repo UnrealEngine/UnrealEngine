@@ -15,9 +15,25 @@ namespace AutomatedPerfTest
 	public class AutomatedPerfTestConfigBase : EpicGameTestConfig
 	{
 		/// <summary>
+		/// Used to override the project name portion of the data source name
+		/// Will be inserted into Automation.{dataSourceProjectName}.{dataSourceType} to construct the full data source name for the test. 
+		/// This is useful when the actual project differs from the name displayed downstream in dashboards.
+		/// 
+		/// Values must follow rules similar to standard ProjectNames: 
+		///  1. Must start with a letter.
+		///  2. Can only use alpha numeric characters and _.
+		///  3. Must be 20 characters or less.
+		///  
+		/// The full string can be overridden with AutomatedPerfTest.DataSourceNameOverride 
+		/// </summary>
+		[AutoParamWithNames("AutomatedPerfTest.DataSourceProjectNameOverride")]
+		public string DataSourceProjectNameOverride = "";
+		
+		/// <summary>
 		/// Used to override the test controller portion of the data source name
 		/// Will be appended to Automation.ProjectName to construct the full data source name for the test
-		/// can be overridden with AutomatedPerfTest.DataSourceNameOverride 
+		/// 
+		/// The full string can be overridden with AutomatedPerfTest.DataSourceNameOverride 
 		/// </summary>
 		[AutoParamWithNames("AutomatedPerfTest.DataSourceTypeOverride")]
 		public string DataSourceTypeOverride = "";
@@ -33,12 +49,6 @@ namespace AutomatedPerfTest
 		/// </summary>
 		[AutoParamWithNames("AutomatedPerfTest.TestID")]
 		public string TestID = "";
-		
-		/// <summary>
-		/// If set, will prepend platform name and use this device profile instead of the default
-		/// </summary>
-		[AutoParamWithNames("AutomatedPerfTest.DeviceProfileOverride")]
-		public string DeviceProfileOverride = "";
 		
 		/// <summary>
 		/// If data from the test should be gathered with Unreal Insights
@@ -99,6 +109,48 @@ namespace AutomatedPerfTest
 		/// </summary>
 		[AutoParamWithNames("BasicWorkspace", "AutomatedPerfTest.GPUReshapeWorkspace")]
 		public string GPUReshapeWorkspace;
+
+		/// <summary>
+		/// Whether to run Zen Streaming Import tests with -DoBuildZenStreaming
+		/// </summary>
+		[AutoParamWithNames(false, "AutomatedPerfTest.DoBuildZenStreaming")]
+		public bool DoBuildZenStreaming;
+
+		/// <summary>
+		/// If enabled, runs with -deterministic 
+		/// </summary>
+		[AutoParamWithNames(true, "AutomatedPerfTest.Deterministic")]
+		public bool Deterministic;
+
+		/// <summary>
+		/// The IP/Web Address of the Zen Server
+		/// </summary>
+		[AutoParamWithNames("", "AutomatedPerfTest.ZenStoreHost")]
+		public string ZenStoreHost;
+
+		/// <summary>
+		/// The port of the Zen Server
+		/// </summary>
+		[AutoParamWithNames("", "AutomatedPerfTest.ZenStorePort")]
+		public string ZenStorePort;
+
+		/// <summary>
+		/// The project identifier for the Zen Server
+		/// </summary>
+		[AutoParamWithNames("", "AutomatedPerfTest.ZenStoreProject")]
+		public string ZenStoreProject;
+
+		/// <summary>
+		/// The platform identifier for the Zen Server
+		/// </summary>
+		[AutoParamWithNames("", "AutomatedPerfTest.ZenStorePlatform")]
+		public string ZenStorePlatform;
+
+		/// <summary>
+		/// Whether or not to run a test against a local Zen Server
+		/// </summary>
+		[AutoParamWithNames(false, "AutomatedPerfTest.DoLocalZenTest")]
+		public bool DoLocalZenTest;
 
 		/// <summary>
 		/// Whether to lock dynamic resolution. This is applied automatically when GPUPerf test is run.
@@ -171,7 +223,7 @@ namespace AutomatedPerfTest
 		/// builds and we do not want to fail the test if no logs are 
 		/// found. 
 		/// </summary>
-		[AutoParamWithNames(false, "AutomatedPerfTest.IgnoreTestBuildLogging")]
+		[AutoParamWithNames(true, "AutomatedPerfTest.IgnoreTestBuildLogging")]
 		public bool IgnoreTestBuildLogging;
 
 		/// <summary>
@@ -205,6 +257,12 @@ namespace AutomatedPerfTest
 		public string ManagedAcountPool;
 
 		/// <summary>
+		/// Optional CVars to be passed to client, comma separated. 
+		/// </summary>
+		[AutoParamWithNames("", "AutomatedPerfTest.CVars")]
+		public string CVars;
+
+		/// <summary>
 		/// Overrides default artifact output path by passing the artifact path to the client instance. 
 		/// This is useful if the project has set the artifact to output to a non-standard default output 
 		/// path causing report generation to fail because of missing CSV artifacts.
@@ -235,10 +293,22 @@ namespace AutomatedPerfTest
 				Log.Logger.LogError("No DataSourceType or DataSourceTypeOverride has been provided.");
 				return null;
 			}
+
+			// If DataSourceProjectNameOverride is set, ensure it is sufficiently similar to a ProjectName.
+			if (!string.IsNullOrWhiteSpace(DataSourceProjectNameOverride))
+			{
+				string reason;
+				if (!IsProjectNameLike(DataSourceProjectNameOverride, out reason))
+				{
+					Log.Logger.LogError($"Invalid DataSourceProjectNameOverride: {reason}");
+					return null;
+				}
+			}
 			
+			string dataSourceProjectName = string.IsNullOrWhiteSpace(DataSourceProjectNameOverride) ? ProjectName : DataSourceProjectNameOverride;
 			string dataSourceType = string.IsNullOrEmpty(DataSourceTypeOverride) ? DataSourceType : DataSourceTypeOverride;
 			
-			return $"Automation.{ProjectName}.{dataSourceType}";
+			return $"Automation.{dataSourceProjectName}.{dataSourceType}";
 		}
 
 		public override void ApplyToConfig(UnrealAppConfig AppConfig, UnrealSessionRole ConfigRole, IEnumerable<UnrealSessionRole> OtherRoles)
@@ -253,91 +323,56 @@ namespace AutomatedPerfTest
 			// instantiate it. 
 			AppConfig.UsePlatformExtraDebugMemory = UsePlatformExtraDebugMemory;
 		}
-	}
 
-	public class AutomatedSequencePerfTestConfig : AutomatedPerfTestConfigBase
-	{
+
 		/// <summary>
-		/// Which map to run the test on
+		///  Validation function to ensure a project name override is valid. This mirrors relevant validation in 
+		///  GameProjectUtils::IsValidProjectFileForCreation valid overrides should follow the same set of constraints.
 		/// </summary>
-		[AutoParamWithNames("", "AutomatedPerfTest.SequencePerfTest.MapSequenceName")]
-		public string MapSequenceComboName;
-	}
+		/// <returns></returns>
+		private bool IsProjectNameLike(string ProjectName, out string OutFailReason)
+		{
+			// Mirroring MAX_PROJECT_NAME_LENGTH
+			const int maxProjectNameLength = 20;
 
-	public class AutomatedReplayPerfTestConfig : AutomatedPerfTestConfigBase
-	{
-		/// <summary>
-		/// Which replay to run the test on
-		/// </summary>
-		[AutoParamWithNames("", "AutomatedPerfTest.ReplayPerfTest.ReplayName")]
-		public string ReplayName;
-	}
+			if ( string.IsNullOrEmpty(ProjectName) )
+			{
+				OutFailReason = "You must specify a project name.";
+				return false;
+			}
 
-	public class AutomatedStaticCameraPerfTestConfig : AutomatedPerfTestConfigBase
-	{
-		/// <summary>
-		/// Which map to run the test on
-		/// </summary>
-		[AutoParamWithNames("", "AutomatedPerfTest.StaticCameraPerfTest.MapName")]
-		public string MapName;
-	}
-	
-	public class AutomatedMaterialPerfTestConfig : AutomatedPerfTestConfigBase
-	{
-	}
-	/// <summary>
-	/// ProfileGo Test config
-	/// </summary>
-	public class ProfileGoConfig 
-	{
-		[AutoParamWithNames("", "ProfileGoCmd")]
-		public string ProfileGoCommand;
+			if ( ProjectName.Length > maxProjectNameLength )
+			{
+				OutFailReason = $"Project names must not be longer than {maxProjectNameLength} characters.";
+				return false;
+			}
 
-		[AutoParamWithNames("", "ProfileGo.Config")]
-		public string ConfigFile;
+			if ( !char.IsLetter(ProjectName[0]) )
+			{
+				OutFailReason = "Project names must begin with an alphabetic character.";
+				return false;
+			}
 
-		[AutoParamWithNames("Default", "ProfileGo")]
-		public string Scenario;
+			// Constrain allowed characters to alpha numeric and '_' to match NameContainsOnlyLegalCharacters.
+			HashSet<char> illegalNameCharacters = new HashSet<char>();
+			foreach (char c in ProjectName)
+			{
+				if ( char.IsLetterOrDigit(c) || c == '_')
+				{
+					continue;
+				}
 
-		[AutoParamWithNames("", "ProfileGo.Precmds")]
-		public string PreCmds;
+				illegalNameCharacters.Add(c);
+			}
+			if ( illegalNameCharacters.Count > 0)
+			{
+				string uniqueCharacters = string.Join("", illegalNameCharacters.OrderBy( c => c));
+				OutFailReason = $"Project names may not contain the following characters: '{uniqueCharacters}'";
+				return false;
+			}
 
-		[AutoParamWithNames("", "ProfileGo.Run")]
-		public string RunCommands;
-
-		[AutoParamWithNames("", "ProfileGo.RunFirst")]
-		public string RunFirstCommands;
-
-		[AutoParamWithNames("", "ProfileGo.RunLast")]
-		public string RunLastCommands;
-
-		[AutoParamWithNames("", "ProfileGo.ExtraArgs")]
-		public string ExtraArgs;
-
-		[AutoParamWithNames(false, "ProfileGo.Uncapped")]
-		public bool bUncapped;
-
-		[AutoParamWithNames(true, "ProfileGo.Exit")]
-		public bool bExit;
-
-		[AutoParamWithNames(-1.0f, "ProfileGo.Settle")]
-		public float Settle;
-
-		[AutoParamWithNames(false, "ProfileGo.SkipSettle")]
-		public bool bSkipSettle;
-
-		[AutoParamWithNames(false, "ProfileGo.RetraceZ")]
-		public bool bRetraceZ;
-
-		[AutoParamWithNames(false, "ProfileGo.DisablePlayerInput")]
-		public bool bDisablePlayerInput;
-	}
-
-	/// <summary>
-	/// ProfileGo Test config
-	/// </summary>
-	public class AutomatedProfileGoTestConfig : AutomatedPerfTestConfigBase
-	{
-		public ProfileGoConfig ProfileGoConfig;
+			OutFailReason = "";
+			return true;
+		}
 	}
 }

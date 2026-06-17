@@ -30,7 +30,7 @@ namespace QuicCertificateUtils
 	 *
 	 * @param PrivateKey The private key struct
 	 */
-	bool GeneratePrivateKey(EVP_PKEY* PrivateKey)
+	inline bool GeneratePrivateKey(EVP_PKEY* PrivateKey)
 	{
 		if (!PrivateKey)
 		{
@@ -62,7 +62,7 @@ namespace QuicCertificateUtils
 	 *
 	 * @param PrivateKey The private key struct
 	 */
-	char* PrivateKeyToString(EVP_PKEY* PrivateKey)
+	inline char* PrivateKeyToString(EVP_PKEY* PrivateKey)
 	{
 		BIO* Bio = BIO_new(BIO_s_mem());
 
@@ -93,7 +93,7 @@ namespace QuicCertificateUtils
 	 * @param PrivateKey The private key struct
 	 * @param x509 The certificate struct
 	 */
-	bool GenerateCertificate(EVP_PKEY* PrivateKey, X509* x509)
+	inline bool GenerateCertificate(EVP_PKEY* PrivateKey, X509* x509)
 	{
 		if (!x509)
 		{
@@ -138,7 +138,7 @@ namespace QuicCertificateUtils
 	 *
 	 * @param x509 The certificate struct
 	 */
-	char* X509ToString(X509* x509)
+	inline char* X509ToString(X509* x509)
 	{
 		BIO* Bio = BIO_new(BIO_s_mem());
 		int Ret = PEM_write_bio_X509(Bio, x509);
@@ -157,7 +157,7 @@ namespace QuicCertificateUtils
 	/**
 	 * Get the paths for self-signed certificate and key.
 	 */
-	TTuple<FString, FString> GetSelfSignedPaths()
+	inline TTuple<FString, FString> GetSelfSignedPaths()
 	{
 		IPlatformFile& FileManager = FPlatformFileManager::Get().GetPlatformFile();
 
@@ -176,7 +176,7 @@ namespace QuicCertificateUtils
 	/**
 	 * Generates a self-signed certificate and returns paths to (certificate, private key).
 	 */
-	bool CreateSelfSigned()
+	inline bool CreateSelfSigned()
 	{
 		/* Allocate memory for the EVP_PKEY structure. */
 		EVP_PKEY* PrivateKey = EVP_PKEY_new();

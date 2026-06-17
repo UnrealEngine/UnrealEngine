@@ -4,18 +4,16 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "EdGraphSchema_K2.h"
-#include "Editor/EditorPerProjectUserSettings.h"
 #include "Styling/AppStyle.h"
 #include "IDocumentation.h"
 #include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorGraphSchema.h"
 #include "MetasoundEditorModule.h"
 #include "MetasoundEditorSettings.h"
+#include "MetaSoundGraphPanelPinFactory.h"
 #include "MetasoundFrontendDocument.h"
-#include "MetasoundFrontendRegistries.h"
 #include "SGraphActionMenu.h"
 #include "SMetasoundPalette.h"
-#include "SSubobjectEditor.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -33,6 +31,106 @@ namespace Metasound
 {
 	namespace Editor
 	{
+		class SMetasoundActionFavoriteToggle : public SCompoundWidget
+		{
+			SLATE_BEGIN_ARGS(SMetasoundActionFavoriteToggle) {}
+			SLATE_END_ARGS()
+
+		public:
+			void Construct(const FArguments& InArgs, const FCustomExpanderData& CustomExpanderData)
+			{
+				Container = CustomExpanderData.WidgetContainer;
+				
+				if (CustomExpanderData.RowAction.IsValid() && CustomExpanderData.RowAction->GetTypeId() == SchemaUtils::MetasoundGraphSchemaActionType)
+				{
+					ActionPtr = StaticCastSharedPtr<FMetasoundGraphSchemaAction>(CustomExpanderData.RowAction);
+				}
+
+				ChildSlot
+				[
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+						.VAlign(VAlign_Fill)
+						.HAlign(HAlign_Center)
+						.FillWidth(1.0)
+					[
+						SNew(SCheckBox)
+							.Visibility(this, &SMetasoundActionFavoriteToggle::IsVisible)
+							.ToolTipText(this, &SMetasoundActionFavoriteToggle::GetToolTipText)
+							.IsChecked(this, &SMetasoundActionFavoriteToggle::GetFavoritedState)
+							.OnCheckStateChanged(this, &SMetasoundActionFavoriteToggle::OnFavoriteToggled)
+							.Style(FAppStyle::Get(), "Kismet.Palette.FavoriteToggleStyle")
+					]
+				];
+			}
+
+		private:
+			/** The action that the owning palette entry represents */
+			TWeakPtr<FMetasoundGraphSchemaAction> ActionPtr;
+
+			/** The widget that this widget is nested inside */
+			TSharedPtr<SPanel> Container;
+			
+			EVisibility IsVisible() const
+			{
+				EVisibility CurrentVisibility = EVisibility::Hidden;
+				if (TSharedPtr<FMetasoundGraphSchemaAction> Action = ActionPtr.Pin())
+				{
+					if (Action->Grouping != static_cast<int32>(EPrimaryContextGroup::Common))
+					{
+						if (Container->IsHovered() || GetDefault<UMetasoundEditorSettings>()->IsFavoriteMetaSoundsGraphAction(Action->GetUniqueStableFavoriteKey()))
+						{
+							CurrentVisibility = EVisibility::Visible;
+						}
+					}
+				}
+
+				return CurrentVisibility;
+			}
+
+			/**
+			 * Retrieves tooltip that describes the current favorited state of the 
+			 * associated action.
+			 * 
+			 * @return Text describing what this toggle will do when you click on it.
+			 */
+			FText GetToolTipText() const
+			{
+				if (GetFavoritedState() == ECheckBoxState::Checked)
+				{
+					return LOCTEXT("Unfavorite", "Click to remove this item from your favorites.");
+				}
+				return LOCTEXT("Favorite", "Click to add this item to your favorites.");
+			}
+
+			ECheckBoxState GetFavoritedState() const
+			{
+				ECheckBoxState FavoriteState = ECheckBoxState::Unchecked;
+				
+				if (TSharedPtr<FMetasoundGraphSchemaAction> Action = ActionPtr.Pin())
+				{
+					FavoriteState = GetDefault<UMetasoundEditorSettings>()->IsFavoriteMetaSoundsGraphAction(Action->GetUniqueStableFavoriteKey()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				}
+				
+				return FavoriteState;
+			}
+
+			void OnFavoriteToggled(ECheckBoxState InNewState)
+			{
+				if (TSharedPtr<FMetasoundGraphSchemaAction> Action = ActionPtr.Pin())
+				{
+					if (InNewState == ECheckBoxState::Checked)
+					{
+						GetMutableDefault<UMetasoundEditorSettings>()->AddFavoriteMetaSoundsGraphAction(Action->GetUniqueStableFavoriteKey());
+					}
+					else
+					{
+						GetMutableDefault<UMetasoundEditorSettings>()->RemoveFavoriteMetaSoundsGraphAction(Action->GetUniqueStableFavoriteKey());
+					}
+				}
+			}
+		};
+		
 		void SMetasoundActionMenuExpanderArrow::Construct(const FArguments& InArgs, const FCustomExpanderData& ActionMenuData)
 		{
 			OwnerRowPtr = ActionMenuData.TableRow;
@@ -44,9 +142,7 @@ namespace Metasound
 				ChildSlot
 				.Padding(TAttribute<FMargin>(this, &SMetasoundActionMenuExpanderArrow::GetCustomIndentPadding))
 				[
-					SNullWidget::NullWidget
-					// TODO: Add favorites support
-					// SNew(SMetasoundActionFavoriteToggle, ActionMenuData)
+					SNew(SMetasoundActionFavoriteToggle, ActionMenuData)
 				];
 			}
 			else
@@ -89,7 +185,6 @@ namespace Metasound
 				{
 					FDataTypeRegistryInfo RegistryInfo;
 
-					const IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
 					if (Pin->Direction == EGPD_Input)
 					{
 						FConstInputHandle InputHandle = FGraphBuilder::GetConstInputHandleFromPin(Pin);
@@ -101,13 +196,13 @@ namespace Metasound
 						IDataTypeRegistry::Get().GetDataTypeInfo(OutputHandle->GetDataType(), RegistryInfo);
 					}
 
-					TypeColor = FGraphBuilder::GetPinCategoryColor(Pin->PinType);
+					TypeColor = FMetaSoundGraphPanelPinFactory::GetChecked()->GetPinColor(Pin->PinType);
 
 					if (RegistryInfo.bIsArrayType)
 					{
 						PinBrush = FAppStyle::GetBrush("Graph.ArrayPin.Connected");
 					}
-					else if (Pin->PinType.PinCategory == FGraphBuilder::PinCategoryTrigger)
+					else if (Pin->PinType.PinCategory == FMetaSoundGraphPanelPinFactory::PinCategoryTrigger)
 					{
 						if (const ISlateStyle* MetasoundStyle = FSlateStyleRegistry::FindSlateStyle("MetaSoundStyle"))
 						{
@@ -120,6 +215,22 @@ namespace Metasound
 						PinBrush = FAppStyle::GetBrush("Graph.Pin.Connected");
 					}
 				}
+			}
+
+			FText MenuTitle;
+			if (DraggedFromPins.IsEmpty())
+			{
+				MenuTitle = LOCTEXT("ContextText", "All MetaSound Node Classes");
+			}
+			else if (DraggedFromPins[0]->Direction == EGPD_Input)
+			{
+				FConstInputHandle InputHandle = FGraphBuilder::GetConstInputHandleFromPin(DraggedFromPins[0]);
+				MenuTitle = FText::Format(LOCTEXT("ContextTypeFilteredText_Output", "Classes with output of type '{0}'"), FText::FromName(InputHandle->GetDataType()));
+			}
+			else
+			{
+				FConstOutputHandle OutputHandle = FGraphBuilder::GetConstOutputHandleFromPin(DraggedFromPins[0]);
+				MenuTitle = FText::Format(LOCTEXT("ContextTypeFilteredText_Input", "Classes with input of type '{0}'"), FText::FromName(OutputHandle->GetDataType()));
 			}
 
 			SBorder::Construct(SBorder::FArguments()
@@ -143,10 +254,7 @@ namespace Metasound
 							[
 								SNew(SImage)
 								.ColorAndOpacity(TypeColor)
-								.Visibility_Lambda([this]()
-								{
-									return DraggedFromPins.IsEmpty() ? EVisibility::Hidden : EVisibility::Visible;
-								})
+								.Visibility(DraggedFromPins.IsEmpty() ? EVisibility::Hidden : EVisibility::Visible)
 								.Image(PinBrush)
 							]
 							+SHorizontalBox::Slot()
@@ -154,26 +262,7 @@ namespace Metasound
 							.VAlign(VAlign_Center)
 							[
 								SNew(STextBlock)
-								.Text_Lambda([this]()
-								{
-									if (DraggedFromPins.IsEmpty())
-									{
-										return LOCTEXT("ContextText", "All MetaSound Node Classes");
-									}
-
-									UEdGraphPin* Pin = DraggedFromPins[0];
-
-									if (DraggedFromPins[0]->Direction == EGPD_Input)
-									{
-										FConstInputHandle InputHandle = FGraphBuilder::GetConstInputHandleFromPin(Pin);
-										return FText::Format(LOCTEXT("ContextTypeFilteredText_Output", "Classes with output of type '{0}'"), FText::FromName(InputHandle->GetDataType()));
-									}
-									else
-									{
-										FConstOutputHandle OutputHandle = FGraphBuilder::GetConstOutputHandleFromPin(Pin);
-										return FText::Format(LOCTEXT("ContextTypeFilteredText_Input", "Classes with input of type '{0}'"), FText::FromName(OutputHandle->GetDataType()));
-									}
-								})
+								.Text(MenuTitle)
 								// TODO: Move to Metasound Style
 								.Font(FAppStyle::GetFontStyle("BlueprintEditor.ActionMenu.ContextDescriptionFont"))
 								.ToolTip(IDocumentation::Get()->CreateToolTip(
@@ -218,7 +307,7 @@ namespace Metasound
 			}
 
 			// Cannot call GetGraphContextActions() during serialization and GC due to its use of FindObject()
-			if(!GIsSavingPackage && !IsGarbageCollecting())
+			if(!UE::IsSavingPackage() && !IsGarbageCollecting())
 			{
 				if (const UMetasoundEditorGraphSchema* Schema = GetDefault<UMetasoundEditorGraphSchema>())
 				{
@@ -262,6 +351,7 @@ namespace Metasound
 						SNew(SImage)
 						.ColorAndOpacity(IconColor)
 						.Image(IconBrush)
+						.DesiredSizeOverride(FVector2D(16.f, 16.f))
 					];
 			}
 
@@ -288,6 +378,7 @@ namespace Metasound
 				return;
 			}
 
+			UMetasoundEditorSettings* Settings = GetMutableDefault<UMetasoundEditorSettings>();
 			for (const TSharedPtr<FEdGraphSchemaAction>& Action : SelectedAction)
 			{
 				if (Action.IsValid() && Graph)
@@ -296,11 +387,12 @@ namespace Metasound
 					{
 						FSlateApplication::Get().DismissAllMenus();
 						bActionExecuted = true;
+						Settings->AddRecentlyUsedMetaSoundsGraphAction(StaticCastSharedPtr<FMetasoundGraphSchemaAction>(Action)->GetUniqueStableFavoriteKey());
 					}
 
-					if (UEdGraphNode* ResultNode = Action->PerformAction(Graph, DraggedFromPins, NewNodePosition))
+					if (Action->PerformAction(Graph, DraggedFromPins, NewNodePosition) != nullptr)
 					{
-						NewNodePosition += Metasound::Frontend::DisplayStyle::NodeLayout::DefaultOffsetX;
+						NewNodePosition += Frontend::DisplayStyle::NodeLayout::DefaultOffsetX;
 					}
 				}
 			}

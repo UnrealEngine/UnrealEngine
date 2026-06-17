@@ -13,6 +13,10 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterCustomVersion
 		CharcterBase = 0,
 		// High res body textures serialized to character
 		BodyTexturesSerialized,
+		// Body target pose states serialized to character
+		BodyTargetPoseStatesSerialized,
+		// Face model coefficients at target pose serialized to character
+		FaceModelCoefficientsAtTargetPoseSerialized,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

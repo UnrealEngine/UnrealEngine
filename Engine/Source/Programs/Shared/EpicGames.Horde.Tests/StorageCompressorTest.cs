@@ -44,7 +44,7 @@ namespace EpicGames.Horde.Tests
 		public async Task CompressAndDecompressAsync()
 		{
 			FakeStorageCompressor compressor = new();
-			byte[] uncompressedData = { 0x41, 0x42, 0x43 };
+			byte[] uncompressedData = [0x41, 0x42, 0x43];
 			using MemoryStream input = new(uncompressedData);
 			using MemoryStream output = new();
 			await compressor.CompressAsync(input, output);

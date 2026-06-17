@@ -7,6 +7,8 @@
 
 #define UE_API UAFANIMGRAPHUNCOOKEDONLY_API 
 
+struct FAnimNextParamType;
+
 namespace UE::UAF::AnimGraph::UncookedOnly
 {
 	class FAnimNextAnimGraphUncookedOnlyModule;
@@ -22,6 +24,7 @@ struct FGraphNodeTemplateInfo
 	FText Tooltip;
 	FText Category;
 	TArray<FTopLevelAssetPath> DragDropAssetTypes;
+	TArray<FAnimNextParamType> DragDropVariableTypes;
 };
 
 class FGraphNodeTemplateRegistry
@@ -32,6 +35,9 @@ public:
 
 	// Get all drag drop handlers registered to an asset type
 	UE_API static TConstArrayView<FGraphNodeTemplateInfo> GetDragDropHandlersForAsset(const FAssetData& InAssetData);
+
+	// Get all drag drop handlers registered to a variable type
+	UE_API static TConstArrayView<FGraphNodeTemplateInfo> GetDragDropHandlersForVariable(const FAnimNextParamType& InVariableType);
 
 private:
 	friend UE::UAF::AnimGraph::UncookedOnly::FAnimNextAnimGraphUncookedOnlyModule;

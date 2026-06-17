@@ -47,13 +47,13 @@ void FRemoteControlWebInterfaceModule::StartupModule()
 
 	if (!RCWebInterface::IsWebInterfaceEnabled())
 	{
-		UE_LOG(LogRemoteControlWebInterface, Display, TEXT("Remote Control Web Interface is disabled by default when running outside the editor. Use the -RCWebInterfaceEnable flag when launching in order to use it."));
+		UE_LOGF(LogRemoteControlWebInterface, Display, "Remote Control Web Interface is disabled by default when running outside the editor. Use the -RCWebInterfaceEnable flag when launching in order to use it.");
 		return;
 	}
 
 	if (CVarRCWebInterfaceAutoStart.GetValueOnGameThread() == 0)
 	{
-		UE_LOG(LogRemoteControlWebInterface, Display, TEXT("Remote Control Web Interface did not launch WebApp because CVar RCWebInterface.AutoStart is set to 0"));
+		UE_LOGF(LogRemoteControlWebInterface, Display, "Remote Control Web Interface did not launch WebApp because CVar RCWebInterface.AutoStart is set to 0");
 		return;
 	}
 
@@ -78,7 +78,7 @@ void FRemoteControlWebInterfaceModule::StartupModule()
 #if WITH_EDITOR
 	GetMutableDefault<URemoteControlSettings>()->OnSettingChanged().AddRaw(this, &FRemoteControlWebInterfaceModule::OnSettingsModified);
 
-	FCoreDelegates::OnPostEngineInit.AddLambda([this]()
+	FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
 		{
 			Customizations = MakePimpl<FRCWebInterfaceCustomizations>(WebApp);
 		});
@@ -98,7 +98,7 @@ void FRemoteControlWebInterfaceModule::ShutdownModule()
 	FCoreDelegates::OnFEngineLoopInitComplete.RemoveAll(this);
 
 #if WITH_EDITOR
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 #endif
 	
 	if (IWebRemoteControlModule* WebRemoteControlModule = FModuleManager::GetModulePtr<IWebRemoteControlModule>("WebRemoteControl"))

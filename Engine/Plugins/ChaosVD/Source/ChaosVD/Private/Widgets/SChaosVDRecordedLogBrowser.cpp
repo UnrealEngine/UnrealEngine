@@ -3,14 +3,15 @@
 #include "SChaosVDRecordedLogBrowser.h"
 
 #include "ChaosVDEngine.h"
+#include "ChaosVDModule.h"
 #include "ChaosVDPlaybackController.h"
 #include "ChaosVDScene.h"
-#include "SChaosVDLogBrowserToolbar.h"
-#include "SChaosVDRecordedLogView.h"
-#include "SlateOptMacros.h"
-#include "ToolMenus.h"
 #include "Components/VerticalBox.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
+#include "SChaosVDLogBrowserToolbar.h"
+#include "SChaosVDRecordedLogView.h"
+#include "ToolMenus.h"
+#include "TraceSessionsManager.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "TraceServices/Model/Log.h"
 
@@ -156,7 +157,7 @@ void SChaosVDRecordedLogBrowser::UpdateBrowserContents()
 
 	if (!CurrentSessionName.IsEmpty())
 	{
-		Session = FChaosVDModule::Get().GetTraceManager()->GetSession(CurrentSessionName);
+		Session = FChaosVDModule::Get().GetTraceSessionsManager()->GetSession(CurrentSessionName);
 	}
 	
 	if (!Session)
@@ -459,7 +460,7 @@ void SChaosVDRecordedLogBrowser::HandleItemFocused(const TSharedPtr<FChaosVDLogV
 
 	TSharedPtr<FChaosVDEngine> CVDEngineInstance = EngineInstanceWeakPtr.Pin();
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = CVDEngineInstance && !CurrentSessionName.IsEmpty() ?
-																FChaosVDModule::Get().GetTraceManager()->GetSession(CurrentSessionName) :
+																FChaosVDModule::Get().GetTraceSessionsManager()->GetSession(CurrentSessionName) :
 																nullptr;
 
 	if (!Session)
@@ -610,7 +611,7 @@ void SChaosVDRecordedLogBrowser::ProcessPendingTrackUpdates()
 	}
 
 	TSharedPtr<FChaosVDEngine> CVDEngineInstance = EngineInstanceWeakPtr.Pin();
-	TSharedPtr<FChaosVDTraceManager> TraceManager = FChaosVDModule::Get().GetTraceManager();
+	TSharedPtr<UE::TraceBasedDebuggers::FTraceSessionsManager> TraceManager = FChaosVDModule::Get().GetTraceSessionsManager();
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = CVDEngineInstance && TraceManager && !CurrentSessionName.IsEmpty() ?
 																TraceManager->GetSession(CurrentSessionName) :
 																nullptr;

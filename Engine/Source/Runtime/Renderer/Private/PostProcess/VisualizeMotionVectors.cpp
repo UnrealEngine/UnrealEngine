@@ -2,10 +2,9 @@
 
 #include "PostProcess/VisualizeMotionVectors.h"
 #include "PostProcess/PostProcessing.h"
-#include "ScenePrivate.h"
 #include "ScreenPass.h"
 #include "PixelShaderUtils.h"
-
+#include "SceneViewState.h"
 
 class FVisualizeMotionVectorsPS : public FGlobalShader
 {

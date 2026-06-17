@@ -13,6 +13,7 @@
 #include "VT/VirtualTexture.h"
 #include "VT/VirtualTextureBuilder.h"
 #include "VT/VirtualTextureScalability.h"
+#include "RenderingThread.h"
 
 #define LOCTEXT_NAMESPACE "VirtualTexture"
 

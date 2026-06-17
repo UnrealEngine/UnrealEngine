@@ -53,10 +53,8 @@ struct VReturnSlot
 
 	void SetTransactionally(FAllocationContext Context, VRestValue* InRestValue)
 	{
-		AutoRTFM::RecordOpenWrite(&RestValue);
-		RestValue = InRestValue;
-		AutoRTFM::RecordOpenWrite(&Kind);
-		Kind = EReturnKind::RestValue;
+		AutoRTFM::Assign(RestValue, InRestValue);
+		AutoRTFM::Assign(Kind, EReturnKind::RestValue);
 	}
 
 	void Set(FAllocationContext Context, VValue InValue)
@@ -68,8 +66,7 @@ struct VReturnSlot
 	void SetTransactionally(FAllocationContext Context, VValue InValue)
 	{
 		Value.SetTransactionally(Context, InValue);
-		AutoRTFM::RecordOpenWrite(&Kind);
-		Kind = EReturnKind::Value;
+		AutoRTFM::Assign(Kind, EReturnKind::Value);
 	}
 
 	void Reset()

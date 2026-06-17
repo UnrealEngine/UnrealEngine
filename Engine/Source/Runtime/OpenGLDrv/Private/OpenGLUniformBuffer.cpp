@@ -119,7 +119,7 @@ static void RemapBuckets()
 				UniformBufferSizeBuckets.Push(AlignedSize);
 			}
 		}
-		UE_LOG(LogRHI,Log,TEXT("Configured UBO bucket pool to %d buckets based on alignment of %d bytes"), UniformBufferSizeBuckets.Num(), Alignment);
+		UE_LOGF(LogRHI,Log,"Configured UBO bucket pool to %d buckets based on alignment of %d bytes", UniformBufferSizeBuckets.Num(), Alignment);
 	}
 }
 
@@ -393,7 +393,7 @@ static void SuballocateUBO( uint32 Size, GLuint& Resource, uint32& Offset, uint8
 	
 	UBOPool.Push(Pool);
 
-	UE_LOG(LogRHI,Log,TEXT("Allocated new buffer for uniform Pool %d buffers with %d bytes"),UBOPool.Num(), UBOPool.Num()*GetUBOPoolSize());
+	UE_LOGF(LogRHI,Log,"Allocated new buffer for uniform Pool %d buffers with %d bytes",UBOPool.Num(), UBOPool.Num()*GetUBOPoolSize());
 }
 
 static uint32 UniqueUniformBufferID()
@@ -792,7 +792,7 @@ void UpdateUniformBufferContents(FOpenGLUniformBuffer* UniformBuffer, const void
 		}
 		else if (PersistentlyMappedBuffer)
 		{
-			UE_LOG(LogRHI, Fatal, TEXT("RHIUpdateUniformBuffer doesn't support PersistentlyMappedBuffer yet!"));
+			UE_LOGF(LogRHI, Fatal, "RHIUpdateUniformBuffer doesn't support PersistentlyMappedBuffer yet!");
 		}
 		else
 		{

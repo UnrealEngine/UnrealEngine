@@ -74,6 +74,7 @@ VertexToPixelInterpolants Main(
 	#if HAS_MATERIAL_TEXCOORDS
 
 	#if ENABLE_NEW_HLSL_GENERATOR
+		// This needs to be called after MakeMaterialLWCData, so that GetWorldPosition can be used :
 		EvaluateVertexMaterialAttributes(VertexParameters);
 		bCalledEvaluateVertexMaterialAttributes = true;
 	#endif

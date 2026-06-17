@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/UnrealNames.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/NameBatchSerialization.h"
 #include "Async/Async.h"
 #include "Misc/AssertionMacros.h"
@@ -17,12 +18,14 @@
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Containers/UnrealString.h"
 #include "Containers/Utf8String.h"
+#include "Containers/SharedString.h"
 #include "UObject/NameTypes.h"
 #include "Logging/LogMacros.h"
 #include "Misc/ByteSwap.h"
 #include "UObject/ObjectVersion.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "Misc/ScopeRWLock.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/StringsTrace.h"
 #include "ProfilingDebugging/MetadataTrace.h"
 #include "Containers/Set.h"
@@ -42,6 +45,10 @@
 #include "Templates/Greater.h"
 #include "Misc/AsciiSet.h"
 #include "AutoRTFM.h"
+
+#if WITH_TESTS
+#include "Tests/TestHarnessAdapter.h"
+#endif
 
 #ifndef USE_FNAME_MMAP
 #define USE_FNAME_MMAP 0
@@ -121,7 +128,7 @@ const TCHAR* LexToString(EName Ename)
 {
 	switch (Ename)
 	{
-#define REGISTER_NAME(num,name) case EName::name: return TEXT(PREPROCESSOR_TO_STRING(name));
+#define REGISTER_NAME(num,name) case EName::name: return TEXT(UE_STRINGIZE(name));
 #include "UObject/UnrealNames.inl"
 #undef REGISTER_NAME
 		default:
@@ -342,18 +349,6 @@ struct FNameEntryHandle
 
 	explicit operator bool() const { return Block | Offset; }
 };
-
-static uint32 GetTypeHash(FNameEntryHandle Handle)
-{
-	return (Handle.Block << (32 - FNameMaxBlockBits)) + Handle.Block // Let block index impact most hash bits
-		+ (Handle.Offset << FNameBlockOffsetBits) + Handle.Offset // Let offset impact most hash bits
-		+ (Handle.Offset >> 4); // Reduce impact of non-uniformly distributed entry name lengths 
-}
-
-uint32 GetTypeHash(FNameEntryId Id)
-{
-	return GetTypeHash(FNameEntryHandle(Id));
-}
 
 FArchive& operator<<(FArchive& Ar, FNameEntryId& Id)
 {
@@ -637,6 +632,7 @@ public:
 	template<class ScopeLock>
 	FNameEntryHandle Create(FNameStringView Name, TOptional<FNameEntryId> ComparisonId, FNameEntryHeader Header)
 	{
+		LLM_SCOPE(ELLMTag::FName);
 		FPlatformMisc::Prefetch(Blocks[CurrentBlock]);
 
 		FNameEntryHandle Handle = AllocateRegular<ScopeLock>(Name);
@@ -660,6 +656,7 @@ public:
 	template<class ScopeLock>
 	FNameEntryHandle CreateWithNumber(const FNameEntryId& StringPart, uint32 NumberPart, TOptional<FNameEntryId> ComparisonId, FNameEntryHeader Header)
 	{
+		LLM_SCOPE(ELLMTag::FName);
 		FPlatformMisc::Prefetch(Blocks[CurrentBlock]);
 		FNameEntryHandle Handle = AllocateNumbered<ScopeLock>();
 		FNameEntry& Entry = Resolve(Handle);
@@ -900,17 +897,22 @@ private:
 // Contention exists in some tool scenarios, for instance between main thread
 // and asset data gatherer thread during editor startup.
 // At runtime the async loading thread contends with game thread during asset loading.
-#if WITH_CASE_PRESERVING_NAME
-constexpr uint32 FNamePoolShardBits = 10;
+#if defined(UE_FNAME_POOL_SHARD_COUNT_OVERRIDE)
+static constexpr uint32 FNamePoolShards = UE_FNAME_POOL_SHARD_COUNT_OVERRIDE;
+static constexpr uint32 FNamePoolShardBits = FPlatformMath::ConstExprCeilLogTwo(FNamePoolShards);
 #else
-constexpr uint32 FNamePoolShardBits = 8;
+#if WITH_CASE_PRESERVING_NAME
+static constexpr uint32 FNamePoolShardBits = 10;
+#else
+static constexpr uint32 FNamePoolShardBits = 8;
+#endif
+static constexpr uint32 FNamePoolShards = 1U << FNamePoolShardBits;
 #endif
 
 #if !defined(UE_FNAME_POOL_INITIAL_SLOT_BITS)
 #define UE_FNAME_POOL_INITIAL_SLOT_BITS 8
 #endif
 
-constexpr uint32 FNamePoolShards = 1 << FNamePoolShardBits;
 constexpr uint32 FNamePoolInitialSlotBits = UE_FNAME_POOL_INITIAL_SLOT_BITS;
 constexpr uint32 FNamePoolInitialSlotsPerShard = 1 << FNamePoolInitialSlotBits;
 
@@ -933,11 +935,17 @@ struct FNameHash
 	FNameEntryHeader EntryProbeHeader; // Helps cull equality checks when probing inspects entries
 
 	static constexpr uint64 AlgorithmId = 0xC1640000;
-	static constexpr uint32 ShardMask = FNamePoolShards - 1;
+	static constexpr uint32 ShardMask = (1U << FNamePoolShardBits) - 1U;
+	static_assert((ShardMask & FNameSlot::ProbeHashMask) == 0, "Probe hash mask overlaps with bits used to calculate shard index");
+
+	static uint32 GetShardIndexFromHiBits(uint32 HiBits)
+	{
+		return HiBits % FNamePoolShards;
+	}
 
 	static uint32 GetShardIndex(uint64 Hash)
 	{
-		return static_cast<uint32>(Hash >> 32) & ShardMask;
+		return GetShardIndexFromHiBits(static_cast<uint32>(Hash >> 32));
 	}
 
 	template<class CharType>
@@ -982,9 +990,7 @@ struct FNameHash
 		// @see FNameSlot::Used()
 		uint32 IsNoneBit = IsNone << FNameSlot::ProbeHashShift;
 
-		static_assert((ShardMask & FNameSlot::ProbeHashMask) == 0, "Masks overlap");
-
-		ShardIndex = Hi & ShardMask;
+		ShardIndex = GetShardIndexFromHiBits(Hi);
 		UnmaskedSlotIndex = Lo;
 		SlotProbeHash = (Hi & FNameSlot::ProbeHashMask) | IsNoneBit;
 		EntryProbeHeader.Len = Len;
@@ -1061,8 +1067,8 @@ template<class CharType>
 FORCENOINLINE FNameHash HashLowerCase(const CharType* Str, uint32 Len)
 {
 	CharType LowerStr[NAME_SIZE];
-	UE_CLOG(Len > NAME_SIZE, LogCore, Fatal,
-		TEXT("FName length is too long; HashLowerCase value is undefined. Length = %d, MaxLength = %d, Name=%.*s..."),
+	UE_CLOGF(Len > NAME_SIZE, LogCore, Fatal,
+		"FName length is too long; HashLowerCase value is undefined. Length = %d, MaxLength = %d, Name=%.*ls...",
 		Len, NAME_SIZE, NAME_SIZE, StringCast<TCHAR>(Str, NAME_SIZE).Get());
 	for (uint32 I = 0; I < Len; ++I)
 	{
@@ -2486,6 +2492,13 @@ static const TCHAR* EntryToCString(const FNameEntry& Entry, FNameBuffer& Temp)
 	}
 }
 
+UE::FSharedString FNameEntry::GetPlainNameSharedString() const
+{
+	checkName(Header.Len != 0);
+	FNameBuffer Temp;
+	return UE::FSharedString(TStringView<TCHAR>(EntryToCString(*this, Temp), Header.Len));
+}
+
 FString FNameEntry::GetPlainNameString() const
 {
 	checkName(Header.Len != 0);
@@ -2901,6 +2914,14 @@ bool FName::IsWithinBounds(FNameEntryId Id)
 	return GetNamePoolPostInit().IsValid(Id);
 }
 
+#if DO_CHECK
+void FName::ReportInvalidInternalNumber(FNameEntryId ComparisonId, int32 InternalNumber)
+{
+	UE_LOGF(LogCore, Fatal, "Trying to construct an invalid FName '%ls' with internal number: %d", *GetNamePool().Resolve(ComparisonId).GetPlainNameString(), InternalNumber);
+	for (;;);
+}
+#endif
+
 /*-----------------------------------------------------------------------------
 	FName implementation.
 -----------------------------------------------------------------------------*/
@@ -3009,10 +3030,10 @@ struct FNameHelper
 		}
 		
 		uint32 InternalNumber = UE::Core::Private::ParseNumberFromName(View.Str, /* may be shortened */ View.Len);
-		return MakeWithNumber(View, FindType, InternalNumber);
+		return MakeWithInternalNumber(View, FindType, InternalNumber);
 	}
 
-	static FName MakeWithNumber(FNameAnsiStringView	 View, EFindName FindType, int32 InternalNumber)
+	static FName MakeWithInternalNumber(FNameAnsiStringView	 View, EFindName FindType, int32 InternalNumber)
 	{
 		// Ignore the supplied number if the name string is empty
 		// to keep the semantics of the old FName implementation
@@ -3024,7 +3045,7 @@ struct FNameHelper
 		return MakeInternal(FNameStringView(View.Str, View.Len), FindType, InternalNumber);
 	}
 
-	static FName MakeWithNumber(FNameUtf8StringViewWithWidth View, EFindName FindType, int32 InternalNumber)
+	static FName MakeWithInternalNumber(FNameUtf8StringViewWithWidth View, EFindName FindType, int32 InternalNumber)
 	{
 		// Ignore the supplied number if the name string is empty
 		// to keep the semantics of the old FName implementation
@@ -3044,7 +3065,7 @@ struct FNameHelper
 		}
 	}
 
-	static FName MakeWithNumber(const FWideStringViewWithWidth View, EFindName FindType, int32 InternalNumber)
+	static FName MakeWithInternalNumber(const FWideStringViewWithWidth View, EFindName FindType, int32 InternalNumber)
 	{
 		// Ignore the supplied number if the name string is empty
 		// to keep the semantics of the old FName implementation
@@ -3079,7 +3100,7 @@ struct FNameHelper
 		return MakeInternal(View, FNAME_Add, NAME_NO_NUMBER_INTERNAL);
 	}
 
-	static FName MakeWithNumber(FNameEntryIds BaseIds, EFindName FindType, int32 InternalNumber)
+	static FName MakeWithInternalNumber(FNameEntryIds BaseIds, EFindName FindType, int32 InternalNumber)
 	{
 #if UE_FNAME_OUTLINE_NUMBER
 #if WITH_CASE_PRESERVING_NAME
@@ -3186,7 +3207,7 @@ private:
 			// We need to disambiguate here between "we found 'None'" and "we didn't find what we were looking for"
 			if (View.IsNoneString())
 			{
-				return MakeWithNumber(Ids, FindType, InternalNumber); // 'None' with suffix
+				return MakeWithInternalNumber(Ids, FindType, InternalNumber); // 'None' with suffix
 			}
 			else
 			{
@@ -3194,7 +3215,15 @@ private:
 			}
 		}
 #endif
-		return MakeWithNumber(Ids, FindType, InternalNumber);
+
+#if DO_CHECK
+		if (!FName::IsValidInternalNumber(InternalNumber))
+		{
+			FName::ReportInvalidInternalNumber(Ids.ComparisonId, InternalNumber);
+		}
+#endif
+
+		return MakeWithInternalNumber(Ids, FindType, InternalNumber);
 	}
 
 	// Indices have already been numbered if necessary
@@ -3333,9 +3362,9 @@ FNameEntryId FName::GetDisplayIndex() const
 #endif
 }
 
-FName FName::FindNumberedName(FNameEntryId DisplayId, int32 Number)
+FName FName::FindNumberedName(FNameEntryId DisplayId, int32 InInternalNumber)
 {
-	return FNameHelper::MakeWithNumber(FNameEntryIds{FName::GetComparisonIdFromDisplayId(DisplayId),DisplayId}, FNAME_Find , Number);
+	return FNameHelper::MakeWithInternalNumber(FNameEntryIds{FName::GetComparisonIdFromDisplayId(DisplayId), DisplayId}, FNAME_Find, InInternalNumber);
 }
 
 int32 FName::GetNumber() const 
@@ -3352,9 +3381,9 @@ int32 FName::GetNumber() const
 		return NAME_NO_NUMBER_INTERNAL;
 	}
 }
-void FName::SetNumber(int32 InNumber) 
+void FName::SetNumber(int32 InInternalNumber) 
 {
-	FName NewName = FNameHelper::MakeWithNumber(FNameEntryIds{GetComparisonIndex(), GetDisplayIndex()}, FNAME_Add, InNumber);
+	FName NewName = FNameHelper::MakeWithInternalNumber(FNameEntryIds{GetComparisonIndex(), GetDisplayIndex()}, FNAME_Add, InInternalNumber);
 	*this = NewName;
 }
 #endif // UE_FNAME_OUTLINE_NUMBER
@@ -3418,37 +3447,37 @@ FName::FName(int32 Len, const UTF8CHAR* Name, EFindName FindType)
 	: FName(FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name, Len), FindType))
 {}
 
-FName::FName(const WIDECHAR* Name, int32 InNumber)
-	: FName(FNameHelper::MakeWithNumber(MakeUnconvertedView(Name), FNAME_Add, InNumber))
+FName::FName(const WIDECHAR* Name, int32 InInternalNumber)
+	: FName(FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name), FNAME_Add, InInternalNumber))
 {}
 
-FName::FName(const ANSICHAR* Name, int32 InNumber)
-	: FName(FNameHelper::MakeWithNumber(MakeUnconvertedView(Name), FNAME_Add, InNumber))
+FName::FName(const ANSICHAR* Name, int32 InInternalNumber)
+	: FName(FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name), FNAME_Add, InInternalNumber))
 {}
 
-FName::FName(const UTF8CHAR* Name, int32 InNumber)
-	: FName(FNameHelper::MakeWithNumber(MakeUnconvertedView(Name), FNAME_Add, InNumber))
+FName::FName(const UTF8CHAR* Name, int32 InInternalNumber)
+	: FName(FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name), FNAME_Add, InInternalNumber))
 {}
 
-FName::FName(int32 Len, const WIDECHAR* Name, int32 InNumber)
-	: FName(InNumber != NAME_NO_NUMBER_INTERNAL ? FNameHelper::MakeWithNumber(MakeUnconvertedView(Name, Len), FNAME_Add, InNumber)
+FName::FName(int32 Len, const WIDECHAR* Name, int32 InInternalNumber)
+	: FName(InInternalNumber != NAME_NO_NUMBER_INTERNAL ? FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name, Len), FNAME_Add, InInternalNumber)
 		: FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name, Len), FNAME_Add))
 {}
 
-FName::FName(int32 Len, const ANSICHAR* Name, int32 InNumber)
-	: FName(InNumber != NAME_NO_NUMBER_INTERNAL ? FNameHelper::MakeWithNumber(MakeUnconvertedView(Name, Len), FNAME_Add, InNumber)
+FName::FName(int32 Len, const ANSICHAR* Name, int32 InInternalNumber)
+	: FName(InInternalNumber != NAME_NO_NUMBER_INTERNAL ? FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name, Len), FNAME_Add, InInternalNumber)
 		: FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name, Len), FNAME_Add))
 {}
 
-FName::FName(int32 Len, const UTF8CHAR* Name, int32 InNumber)
-	: FName(InNumber != NAME_NO_NUMBER_INTERNAL ? FNameHelper::MakeWithNumber(MakeUnconvertedView(Name, Len), FNAME_Add, InNumber)
+FName::FName(int32 Len, const UTF8CHAR* Name, int32 InInternalNumber)
+	: FName(InInternalNumber != NAME_NO_NUMBER_INTERNAL ? FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name, Len), FNAME_Add, InInternalNumber)
 		: FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name, Len), FNAME_Add))
 {}
 
-FName::FName(const TCHAR* Name, int32 InNumber, bool bSplitName)
-	: FName(InNumber == NAME_NO_NUMBER_INTERNAL && bSplitName
+FName::FName(const TCHAR* Name, int32 InInternalNumber, bool bSplitName)
+	: FName(InInternalNumber == NAME_NO_NUMBER_INTERNAL && bSplitName
 		? FNameHelper::MakeDetectNumber(MakeUnconvertedView(Name), FNAME_Add)
-		: FNameHelper::MakeWithNumber(MakeUnconvertedView(Name), FNAME_Add, InNumber))
+		: FNameHelper::MakeWithInternalNumber(MakeUnconvertedView(Name), FNAME_Add, InInternalNumber))
 {}
 
 FName::FName(const FNameEntrySerialized& LoadedEntry)
@@ -3475,31 +3504,56 @@ bool FName::Equals(FName Name, const WIDECHAR* Str)
 	return Equals(Name, FWideStringView(Str));
 }
 
-int32 FName::Compare( const FName& Other ) const
+template <ESearchCase::Type SearchCase>
+int32 FName::CompareInternal( const FName& Other ) const
 {
 #if UE_FNAME_OUTLINE_NUMBER
-	if (GetComparisonIndexInternal() == Other.GetComparisonIndexInternal())
+	if constexpr (SearchCase == ESearchCase::IgnoreCase)
 	{
-		return 0; // Identical
+		if (GetComparisonIndexInternal() == Other.GetComparisonIndexInternal())
+		{
+			return 0; // Identical
+		}
 	}
-	else if (GetComparisonIndex() == Other.GetComparisonIndex())
+	else
 	{
-		// Same string, number may be different 
-		return GetNumber() - Other.GetNumber();
+		if (GetDisplayIndexInternal() == Other.GetDisplayIndexInternal())
+		{
+			return 0; // Identical
+		}
 	}
-
-	// Names don't match. This means we don't even need to check numbers.
-	return CompareDifferentIdsAlphabetically<ESearchCase::IgnoreCase>(GetComparisonIndex(), Other.GetComparisonIndex());
-#else	// UE_FNAME_OUTLINE_NUMBER
-	// Names match, check whether numbers match.
-	if (GetComparisonIndex() == Other.GetComparisonIndex())
-	{
-		return GetNumber() - Other.GetNumber();
-	}
-
-	// Names don't match. This means we don't even need to check numbers.
-	return CompareDifferentIdsAlphabetically<ESearchCase::IgnoreCase>(GetComparisonIndex(), Other.GetComparisonIndex());
 #endif // UE_FNAME_OUTLINE_NUMBER
+
+	FNameEntryId A, B;
+	if constexpr (SearchCase == ESearchCase::IgnoreCase)
+	{
+		A = GetComparisonIndex();
+		B = Other.GetComparisonIndex();
+	}
+	else
+	{
+		A = GetDisplayIndexFast();
+		B = Other.GetDisplayIndexFast();
+	}
+
+	// Names match, check whether numbers match.
+	if (A == B)
+	{
+		return GetNumber() - Other.GetNumber();
+	}
+
+	// Names don't match. This means we don't even need to check numbers.
+	return CompareDifferentIdsAlphabetically<SearchCase>(A, B);
+}
+
+int32 FName::Compare( const FName& Other ) const
+{
+	return CompareInternal<ESearchCase::IgnoreCase>(Other);
+}
+
+int32 FName::CompareSensitive( const FName& Other ) const
+{
+	return CompareInternal<ESearchCase::CaseSensitive>(Other);
 }
 
 uint32 FName::GetPlainNameString(TCHAR(&OutName)[NAME_SIZE]) const
@@ -3512,6 +3566,11 @@ uint32 FName::GetPlainNameString(TCHAR(&OutName)[NAME_SIZE]) const
 FString FName::GetPlainNameString() const
 {
 	return GetDisplayNameEntry()->GetPlainNameString();
+}
+
+UE::FSharedString FName::GetPlainNameSharedString() const
+{
+	return GetDisplayNameEntry()->GetPlainNameSharedString();
 }
 
 void FName::GetPlainANSIString(ANSICHAR(&AnsiName)[NAME_SIZE]) const
@@ -3995,17 +4054,25 @@ FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Builder, FNameEntryId
 	return Builder;
 }
 
+#if WITH_TESTS
+
+#if WITH_LOW_LEVEL_TESTS
+#define NAME_CHECK CHECK
+#else
+#define NAME_CHECK check
+#endif
+
 template <typename CharType, int N>
 void CheckLazyName(const CharType(&Literal)[N])
 {
-	check(FName(Literal) == FLazyName(Literal));
-	check(FLazyName(Literal) == FName(Literal));
-	check(FLazyName(Literal) == FLazyName(Literal));
-	check(FName(Literal) == FLazyName(Literal).Resolve());
+	NAME_CHECK(FName(Literal) == FLazyName(Literal));
+	NAME_CHECK(FLazyName(Literal) == FName(Literal));
+	NAME_CHECK(FLazyName(Literal) == FLazyName(Literal));
+	NAME_CHECK(FName(Literal) == FLazyName(Literal).Resolve());
 
 	CharType Literal2[N];
 	FMemory::Memcpy(Literal2, Literal);
-	check(FLazyName(Literal) == FLazyName(Literal2));
+	NAME_CHECK(FLazyName(Literal) == FLazyName(Literal2));
 
 	constexpr ESearchCase::Type ComparisonMode =
 #if WITH_CASE_PRESERVING_NAME
@@ -4014,12 +4081,11 @@ void CheckLazyName(const CharType(&Literal)[N])
 		ESearchCase::IgnoreCase;
 #endif
 
-	check(WriteToString<64>(FLazyName(Literal).Resolve()).ToView().Equals(WriteToString<64>(Literal).ToView(), ComparisonMode));
+	NAME_CHECK(WriteToString<64>(FLazyName(Literal).Resolve()).ToView().Equals(WriteToString<64>(Literal).ToView(), ComparisonMode));
 }
 
 static void TestNameBatch();
 
-#if DO_CHECK
 struct FNameAutoTestTruncateHelper
 {
 	static constexpr const TCHAR TestStr[] = TEXT("ABC_2147483646");
@@ -4040,31 +4106,31 @@ struct FNameAutoTestTruncateHelper
 		if constexpr (RequiredLen >= TestStrLen)
 		{
 			// Whole string should be returned
-			check(Len == TestStrLen);
+			NAME_CHECK(Len == TestStrLen);
 		}
 		else
 		{
 			// String should be truncated
-			check(Len == RequiredLen);
+			NAME_CHECK(Len == RequiredLen);
 		}
 
 		for (uint32 Index = 0; Index <= RequiredLen; ++Index)
 		{
 			if (Index < Len)
 			{
-				check(Buffer.Data[Index] == TestStr[Index]);
+				NAME_CHECK(Buffer.Data[Index] == TestStr[Index]);
 			}
 			else if (Index == Len)
 			{
-				check(Buffer.Data[Index] == 0); // null terminator
+				NAME_CHECK(Buffer.Data[Index] == 0); // null terminator
 			}
 			else
 			{
-				check(Buffer.Data[Index] == CanaryValue); // should not have been written
+				NAME_CHECK(Buffer.Data[Index] == CanaryValue); // should not have been written
 			}
 		}
 
-		check(Buffer.Canary == CanaryValue);
+		NAME_CHECK(Buffer.Canary == CanaryValue);
 	}
 
 	template <std::size_t... Ints>
@@ -4078,19 +4144,17 @@ struct FNameAutoTestTruncateHelper
 		TestOuter(std::make_index_sequence<TestStrLen + 4>());
 	}
 };
-#endif
 
-void FName::AutoTest()
+TEST_CASE_NAMED(FNameTest, "System::Core::Name", "[ApplicationContextMask][SmokeFilter]")
 {
-#if DO_CHECK
-	check(FNameHash::IsAnsiNone("None", 4) == 1);
-	check(FNameHash::IsAnsiNone("none", 4) == 1);
-	check(FNameHash::IsAnsiNone("NONE", 4) == 1);
-	check(FNameHash::IsAnsiNone("nOnE", 4) == 1);
-	check(FNameHash::IsAnsiNone("None", 5) == 0);
-	check(FNameHash::IsAnsiNone(TEXT("None"), 4) == 0);
-	check(FNameHash::IsAnsiNone("nono", 4) == 0);
-	check(FNameHash::IsAnsiNone("enon", 4) == 0);
+	NAME_CHECK(FNameHash::IsAnsiNone("None", 4) == 1);
+	NAME_CHECK(FNameHash::IsAnsiNone("none", 4) == 1);
+	NAME_CHECK(FNameHash::IsAnsiNone("NONE", 4) == 1);
+	NAME_CHECK(FNameHash::IsAnsiNone("nOnE", 4) == 1);
+	NAME_CHECK(FNameHash::IsAnsiNone("None", 5) == 0);
+	NAME_CHECK(FNameHash::IsAnsiNone(TEXT("None"), 4) == 0);
+	NAME_CHECK(FNameHash::IsAnsiNone("nono", 4) == 0);
+	NAME_CHECK(FNameHash::IsAnsiNone("enon", 4) == 0);
 
 	const FName AutoTest_1("AutoTest_1");
 	const FName autoTest_1("autoTest_1");
@@ -4098,135 +4162,141 @@ void FName::AutoTest()
 	const FName AutoTest_2(TEXT("AutoTest_2"));
 	const FName AutoTestB_2(TEXT("AutoTestB_2"));
 
-	check(AutoTest_1.GetNumber() == NAME_EXTERNAL_TO_INTERNAL(1));
-	check(autoTest_1.GetNumber() == NAME_EXTERNAL_TO_INTERNAL(1));
-	check(autoTeSt_1.GetNumber() == NAME_EXTERNAL_TO_INTERNAL(1));
-	check(AutoTest_2.GetNumber() == NAME_EXTERNAL_TO_INTERNAL(2));
-	check(AutoTestB_2.GetNumber() == NAME_EXTERNAL_TO_INTERNAL(2));
+	NAME_CHECK(AutoTest_1.GetNumber() == NAME_EXTERNAL_TO_INTERNAL(1));
+	NAME_CHECK(autoTest_1.GetNumber() == NAME_EXTERNAL_TO_INTERNAL(1));
+	NAME_CHECK(autoTeSt_1.GetNumber() == NAME_EXTERNAL_TO_INTERNAL(1));
+	NAME_CHECK(AutoTest_2.GetNumber() == NAME_EXTERNAL_TO_INTERNAL(2));
+	NAME_CHECK(AutoTestB_2.GetNumber() == NAME_EXTERNAL_TO_INTERNAL(2));
 
-	check(AutoTest_1 != AutoTest_2);
-	check(AutoTest_1 == autoTest_1);
-	check(AutoTest_1 == autoTeSt_1);
+	NAME_CHECK(AutoTest_1 != AutoTest_2);
+	NAME_CHECK(AutoTest_1 == autoTest_1);
+	NAME_CHECK(AutoTest_1 == autoTeSt_1);
 
-	check(AutoTest_1.ToUnstableInt() == autoTest_1.ToUnstableInt());
-	check(AutoTest_1.ToUnstableInt() != AutoTest_2.ToUnstableInt());
+	NAME_CHECK(AutoTest_1.ToUnstableInt() == autoTest_1.ToUnstableInt());
+	NAME_CHECK(AutoTest_1.ToUnstableInt() != AutoTest_2.ToUnstableInt());
 
 	TCHAR Buffer[FName::StringBufferSize];
 
 #if WITH_CASE_PRESERVING_NAME
-	check(!FCString::Strcmp(*AutoTest_1.ToString(), TEXT("AutoTest_1")));
-	check(!FCString::Strcmp(*autoTest_1.ToString(), TEXT("autoTest_1")));
-	check(!FCString::Strcmp(*autoTeSt_1.ToString(), TEXT("autoTeSt_1")));
-	check(!FCString::Strcmp(*AutoTestB_2.ToString(), TEXT("AutoTestB_2")));
+	NAME_CHECK(!FCString::Strcmp(*AutoTest_1.ToString(), TEXT("AutoTest_1")));
+	NAME_CHECK(!FCString::Strcmp(*autoTest_1.ToString(), TEXT("autoTest_1")));
+	NAME_CHECK(!FCString::Strcmp(*autoTeSt_1.ToString(), TEXT("autoTeSt_1")));
+	NAME_CHECK(!FCString::Strcmp(*AutoTestB_2.ToString(), TEXT("AutoTestB_2")));
 	
-	check(FName("ABC").ToString(Buffer) == 3 &&			!FCString::Strcmp(Buffer, TEXT("ABC")));
-	check(FName("abc").ToString(Buffer) == 3 &&			!FCString::Strcmp(Buffer, TEXT("abc")));
-	check(FName(TEXT("abc")).ToString(Buffer) == 3 &&	!FCString::Strcmp(Buffer, TEXT("abc")));
-	check(FName("ABC_0").ToString(Buffer) == 5 &&		!FCString::Strcmp(Buffer, TEXT("ABC_0")));
-	check(FName("ABC_10").ToString(Buffer) == 6 &&		!FCString::Strcmp(Buffer, TEXT("ABC_10")));	
+	NAME_CHECK(FName("ABC").ToString(Buffer) == 3);
+	NAME_CHECK(!FCString::Strcmp(Buffer, TEXT("ABC")));
+	NAME_CHECK(FName("abc").ToString(Buffer) == 3);
+	NAME_CHECK(!FCString::Strcmp(Buffer, TEXT("abc")));
+	NAME_CHECK(FName(TEXT("abc")).ToString(Buffer) == 3);
+	NAME_CHECK(!FCString::Strcmp(Buffer, TEXT("abc")));
+	NAME_CHECK(FName("ABC_0").ToString(Buffer) == 5);
+	NAME_CHECK(!FCString::Strcmp(Buffer, TEXT("ABC_0")));
+	NAME_CHECK(FName("ABC_10").ToString(Buffer) == 6);
+	NAME_CHECK(!FCString::Strcmp(Buffer, TEXT("ABC_10")));	
 #endif
 
-	check(autoTest_1.GetComparisonIndex() == AutoTest_2.GetComparisonIndex());
-	check(autoTest_1.GetPlainNameString() == AutoTest_1.GetPlainNameString());
-	check(autoTest_1.GetPlainNameString() == AutoTest_2.GetPlainNameString());
-	check(*AutoTestB_2.GetPlainNameString() != *AutoTest_2.GetPlainNameString());
-	check(AutoTestB_2.GetNumber() == AutoTest_2.GetNumber());
-	check(autoTest_1.GetNumber() != AutoTest_2.GetNumber());
-	check(AutoTest_1.GetNumber() == autoTest_1.GetNumber());
+	NAME_CHECK(autoTest_1.GetComparisonIndex() == AutoTest_2.GetComparisonIndex());
+	NAME_CHECK(autoTest_1.GetPlainNameString() == AutoTest_1.GetPlainNameString());
+	NAME_CHECK(autoTest_1.GetPlainNameString() == AutoTest_2.GetPlainNameString());
+	NAME_CHECK(*AutoTestB_2.GetPlainNameString() != *AutoTest_2.GetPlainNameString());
+	NAME_CHECK(AutoTestB_2.GetNumber() == AutoTest_2.GetNumber());
+	NAME_CHECK(autoTest_1.GetNumber() != AutoTest_2.GetNumber());
+	NAME_CHECK(AutoTest_1.GetNumber() == autoTest_1.GetNumber());
 
-	check(FCStringAnsi::Strlen("None") == FName().GetStringLength());
-	check(FCStringAnsi::Strlen("ABC") == FName("ABC").GetStringLength());
-	check(FCStringAnsi::Strlen("ABC_0") == FName("ABC_0").GetStringLength());
-	check(FCStringAnsi::Strlen("ABC_9") == FName("ABC_9").GetStringLength());
-	check(FCStringAnsi::Strlen("ABC_10") == FName("ABC_10").GetStringLength());
-	check(FCStringAnsi::Strlen("ABC_2000000000") == FName("ABC_2000000000").GetStringLength());
-	check(FCStringAnsi::Strlen("ABC_4000000000") == FName("ABC_4000000000").GetStringLength());
+	NAME_CHECK(FCStringAnsi::Strlen("None") == FName().GetStringLength());
+	NAME_CHECK(FCStringAnsi::Strlen("ABC") == FName("ABC").GetStringLength());
+	NAME_CHECK(FCStringAnsi::Strlen("ABC_0") == FName("ABC_0").GetStringLength());
+	NAME_CHECK(FCStringAnsi::Strlen("ABC_9") == FName("ABC_9").GetStringLength());
+	NAME_CHECK(FCStringAnsi::Strlen("ABC_10") == FName("ABC_10").GetStringLength());
+	NAME_CHECK(FCStringAnsi::Strlen("ABC_2000000000") == FName("ABC_2000000000").GetStringLength());
+	NAME_CHECK(FCStringAnsi::Strlen("ABC_4000000000") == FName("ABC_4000000000").GetStringLength());
 
 	const FName NullName(static_cast<ANSICHAR*>(nullptr));
-	check(NullName.IsNone());
-	check(NullName == FName(static_cast<WIDECHAR*>(nullptr)));
-	check(NullName == FName(NAME_None));
-	check(NullName == FName());
-	check(NullName == FName(""));
-	check(NullName == FName(TEXT("")));
-	check(NullName == FName("None"));
-	check(NullName == FName("none"));
-	check(NullName == FName("NONE"));
-	check(NullName == FName(TEXT("None")));
-	check(FName().ToEName());
-	check(*FName().ToEName() == NAME_None);
-	check(NullName.GetComparisonIndex().ToUnstableInt() == 0);
+	NAME_CHECK(NullName.IsNone());
+	NAME_CHECK(NullName == FName(static_cast<WIDECHAR*>(nullptr)));
+	NAME_CHECK(NullName == FName(NAME_None));
+	NAME_CHECK(NullName == FName());
+	NAME_CHECK(NullName == FName(""));
+	NAME_CHECK(NullName == FName(TEXT("")));
+	NAME_CHECK(NullName == FName("None"));
+	NAME_CHECK(NullName == FName("none"));
+	NAME_CHECK(NullName == FName("NONE"));
+	NAME_CHECK(NullName == FName(TEXT("None")));
+	NAME_CHECK(FName().ToEName());
+	NAME_CHECK(*FName().ToEName() == NAME_None);
+	NAME_CHECK(NullName.GetComparisonIndex().ToUnstableInt() == 0);
 
 	// Numbered nones
 	FName None_7 = FName("None_7");
-	check(None_7.ToString() == "None_7");
-	check(None_7.GetComparisonIndex() == FNameEntryId::FromEName(EName::None));
-	check(None_7.GetNumber() == NAME_EXTERNAL_TO_INTERNAL(7));
-	check(FName(EName::None, NAME_EXTERNAL_TO_INTERNAL(7)) == None_7);
-	check(FName(FName(), NAME_EXTERNAL_TO_INTERNAL(7)) == None_7);
-	check(FName("None", NAME_EXTERNAL_TO_INTERNAL(7)) == None_7);
-	check(FName(FNameEntryId::FromEName(EName::None), FNameEntryId::FromEName(EName::None), NAME_EXTERNAL_TO_INTERNAL(7)) == None_7);
-	check(!None_7.IsNone());
+	NAME_CHECK(None_7.ToString() == "None_7");
+	NAME_CHECK(None_7.GetComparisonIndex() == FNameEntryId::FromEName(EName::None));
+	NAME_CHECK(None_7.GetNumber() == NAME_EXTERNAL_TO_INTERNAL(7));
+	NAME_CHECK(FName(EName::None, NAME_EXTERNAL_TO_INTERNAL(7)) == None_7);
+	NAME_CHECK(FName(FName(), NAME_EXTERNAL_TO_INTERNAL(7)) == None_7);
+	NAME_CHECK(FName("None", NAME_EXTERNAL_TO_INTERNAL(7)) == None_7);
+	NAME_CHECK(FName(FNameEntryId::FromEName(EName::None), FNameEntryId::FromEName(EName::None), NAME_EXTERNAL_TO_INTERNAL(7)) == None_7);
+	NAME_CHECK(!None_7.IsNone());
 
 	// "_[num]" is considered None to keep semantics of old implementation, unlike "None_[num]"
-	check(FName("_7").IsNone()); 
-	check(FName("_0").IsNone());
-	check(FName("_2147483646").IsNone());
-	check(!FName("_2147483647").IsNone()); // invalid number
+	NAME_CHECK(FName("_7").IsNone()); 
+	NAME_CHECK(FName("_0").IsNone());
+	NAME_CHECK(FName("_2147483646").IsNone());
+	NAME_CHECK(!FName("_2147483647").IsNone()); // invalid number
 
 	const FName Cylinder(NAME_Cylinder);
-	check(Cylinder == FName("Cylinder"));
-	check(Cylinder.ToEName());
-	check(*Cylinder.ToEName() == NAME_Cylinder);
-	check(Cylinder.GetPlainNameString() == TEXT("Cylinder"));
+	NAME_CHECK(Cylinder == FName("Cylinder"));
+	NAME_CHECK(Cylinder.ToEName());
+	NAME_CHECK(*Cylinder.ToEName() == NAME_Cylinder);
+	NAME_CHECK(Cylinder.GetPlainNameString() == TEXT("Cylinder"));
 
 	// Test numbers
-	check(FName("Text_0") == FName("Text", NAME_EXTERNAL_TO_INTERNAL(0)));
-	check(FName("Text_1") == FName("Text", NAME_EXTERNAL_TO_INTERNAL(1)));
-	check(FName("Text_1_0") == FName("Text_1", NAME_EXTERNAL_TO_INTERNAL(0)));
-	check(FName("Text_0_1") == FName("Text_0", NAME_EXTERNAL_TO_INTERNAL(1)));
-	check(FName("Text_00") == FName("Text_00", NAME_NO_NUMBER_INTERNAL));
-	check(FName("Text_01") == FName("Text_01", NAME_NO_NUMBER_INTERNAL));
+	NAME_CHECK(FName("Text_0") == FName("Text", NAME_EXTERNAL_TO_INTERNAL(0)));
+	NAME_CHECK(FName("Text_1") == FName("Text", NAME_EXTERNAL_TO_INTERNAL(1)));
+	NAME_CHECK(FName("Text_1_0") == FName("Text_1", NAME_EXTERNAL_TO_INTERNAL(0)));
+	NAME_CHECK(FName("Text_0_1") == FName("Text_0", NAME_EXTERNAL_TO_INTERNAL(1)));
+	NAME_CHECK(FName("Text_00") == FName("Text_00", NAME_NO_NUMBER_INTERNAL));
+	NAME_CHECK(FName("Text_01") == FName("Text_01", NAME_NO_NUMBER_INTERNAL));
 
 	// Test unterminated strings
-	check(FName("") == FName(0, "Unused"));
-	check(FName("Used") == FName(4, "UsedUnused"));
-	check(FName("Used") == FName(4, "Used"));
-	check(FName("Used_0") == FName(6, "Used_01"));
-	check(FName("Used_01") == FName(7, "Used_012"));
-	check(FName("Used_123") == FName(8, "Used_123456"));
-	check(FName("Used_123") == FName(8, "Used_123_456"));
-	check(FName("Used_123") == FName(8, TEXT("Used_123456")));
-	check(FName("Used_123") == FName(8, TEXT("Used_123_456")));
-	check(FName("Used_2147483646") == FName(15, TEXT("Used_2147483646123")));
-	check(FName("Used_2147483647") == FName(15, TEXT("Used_2147483647123")));
-	check(FName("Used_2147483648") == FName(15, TEXT("Used_2147483648123")));
+	NAME_CHECK(FName("") == FName(0, "Unused"));
+	NAME_CHECK(FName("Used") == FName(4, "UsedUnused"));
+	NAME_CHECK(FName("Used") == FName(4, "Used"));
+	NAME_CHECK(FName("Used_0") == FName(6, "Used_01"));
+	NAME_CHECK(FName("Used_01") == FName(7, "Used_012"));
+	NAME_CHECK(FName("Used_123") == FName(8, "Used_123456"));
+	NAME_CHECK(FName("Used_123") == FName(8, "Used_123_456"));
+	NAME_CHECK(FName("Used_123") == FName(8, TEXT("Used_123456")));
+	NAME_CHECK(FName("Used_123") == FName(8, TEXT("Used_123_456")));
+	NAME_CHECK(FName("Used_2147483646") == FName(15, TEXT("Used_2147483646123")));
+	NAME_CHECK(FName("Used_2147483647") == FName(15, TEXT("Used_2147483647123")));
+	NAME_CHECK(FName("Used_2147483648") == FName(15, TEXT("Used_2147483648123")));
 
 	// Test wide strings
 	FString Wide("Wide ");
 	Wide[4] = 60000;
 	FName WideName(*Wide);
-	check(WideName.GetPlainNameString() == Wide);
-	check(FName(*Wide).GetPlainNameString() == Wide);
-	check(FName(*Wide).ToString(Buffer) == 5 && !FCString::Strcmp(Buffer, *Wide));
-	check(Wide.Len() == WideName.GetStringLength());
+	NAME_CHECK(WideName.GetPlainNameString() == Wide);
+	NAME_CHECK(FName(*Wide).GetPlainNameString() == Wide);
+	NAME_CHECK(FName(*Wide).ToString(Buffer) == 5);
+	NAME_CHECK(!FCString::Strcmp(Buffer, *Wide));
+	NAME_CHECK(Wide.Len() == WideName.GetStringLength());
 	FString WideLong = FString::ChrN(1000, 60000);
-	check(FName(*WideLong).GetPlainNameString() == WideLong);
+	NAME_CHECK(FName(*WideLong).GetPlainNameString() == WideLong);
 
 
 	// Check that FNAME_Find doesn't add entries
 	static bool Once = true;
 	if (Once)
 	{
-		check(FName("UniqueUnicorn!!", FNAME_Find) == FName());
+		NAME_CHECK(FName("UniqueUnicorn!!", FNAME_Find) == FName());
 
 		// Check that FNAME_Find can find entries
 		const FName UniqueName("UniqueUnicorn!!", FNAME_Add);
-		check(FName("UniqueUnicorn!!", FNAME_Find) == UniqueName);
-		check(FName(TEXT("UniqueUnicorn!!"), FNAME_Find) == UniqueName);
-		check(FName("UNIQUEUNICORN!!", FNAME_Find) == UniqueName);
-		check(FName(TEXT("UNIQUEUNICORN!!"), FNAME_Find) == UniqueName);
-		check(FName("uniqueunicorn!!", FNAME_Find) == UniqueName);
+		NAME_CHECK(FName("UniqueUnicorn!!", FNAME_Find) == UniqueName);
+		NAME_CHECK(FName(TEXT("UniqueUnicorn!!"), FNAME_Find) == UniqueName);
+		NAME_CHECK(FName("UNIQUEUNICORN!!", FNAME_Find) == UniqueName);
+		NAME_CHECK(FName(TEXT("UNIQUEUNICORN!!"), FNAME_Find) == UniqueName);
+		NAME_CHECK(FName("uniqueunicorn!!", FNAME_Find) == UniqueName);
 
 		Once = false;
 	}
@@ -4242,43 +4312,43 @@ void FName::AutoTest()
 	Names.Add(FooWide);
 	Algo::Sort(Names, FNameLexicalLess()); 
 
-	check(Names[0] == "FooA");
-	check(Names[1] == "FooAB");
-	check(Names[2] == "FooABC");
-	check(Names[3] == "FooABCD");
-	check(Names[4] == "FooB");
-	check(Names[5] == "FooC");
-	check(Names[6] == FooWide);
+	NAME_CHECK(Names[0] == "FooA");
+	NAME_CHECK(Names[1] == "FooAB");
+	NAME_CHECK(Names[2] == "FooABC");
+	NAME_CHECK(Names[3] == "FooABCD");
+	NAME_CHECK(Names[4] == "FooB");
+	NAME_CHECK(Names[5] == "FooC");
+	NAME_CHECK(Names[6] == FooWide);
 		
-	check(FName() == TEXTVIEW("None"));
-	check(FName() == TEXTVIEW("none"));
-	check(FName() == TEXTVIEW(""));
-	check(FName() == FStringView());
-	check(FName("a") == TEXTVIEW("a"));
-	check(FName("a") == TEXTVIEW("A"));
-	check(FName("A") == TEXTVIEW("a"));
-	check(FName("aa") != TEXTVIEW("a"));
-	check(FName("a") != TEXTVIEW("aa"));
-	check(FName("a") == TEXTVIEW("aa").Left(1)); // Unterminated
-	check(FName("aa") != TEXTVIEW("ab"));
-	check(FName("a_0") == TEXTVIEW("a_0"));
-	check(FName("a_1") != TEXTVIEW("a_0"));
-	check(FName("a_10") == TEXTVIEW("a_10"));
-	check(FName("a")    == TEXTVIEW("a_10").Left(1)); // Unterminated number
-	check(FName("a_")   == TEXTVIEW("a_10").Left(2)); // Unterminated number
-	check(FName("a_1")  == TEXTVIEW("a_10").Left(3)); // Unterminated number
-	check(FName("a_2147483646") == TEXTVIEW("a_2147483646")); // Largest valid number
-	check(FName("a_2147483647") == TEXTVIEW("a_2147483647")); // Smallest invalid number
-	check(FName("a_") == TEXTVIEW("a_"));
-	check(FName("_") == TEXTVIEW("_"));
-	check(FName("_3") == TEXTVIEW("_3")); // Special none
-	check(FName() == TEXTVIEW("_123")); // Special none
-	check(FName("_3") == TEXTVIEW("None")); // Special none
-	check(FName("none_1") == TEXTVIEW("none_1")); // Numbered none
-	check(WideName == FStringView(Wide));
-	check(FName("a") == ANSITEXTVIEW("a"));
-	check(FName("a") == ANSITEXTVIEW("A"));
-	check(FName("A") != ANSITEXTVIEW("b"));
+	NAME_CHECK(FName() == TEXTVIEW("None"));
+	NAME_CHECK(FName() == TEXTVIEW("none"));
+	NAME_CHECK(FName() == TEXTVIEW(""));
+	NAME_CHECK(FName() == FStringView());
+	NAME_CHECK(FName("a") == TEXTVIEW("a"));
+	NAME_CHECK(FName("a") == TEXTVIEW("A"));
+	NAME_CHECK(FName("A") == TEXTVIEW("a"));
+	NAME_CHECK(FName("aa") != TEXTVIEW("a"));
+	NAME_CHECK(FName("a") != TEXTVIEW("aa"));
+	NAME_CHECK(FName("a") == TEXTVIEW("aa").Left(1)); // Unterminated
+	NAME_CHECK(FName("aa") != TEXTVIEW("ab"));
+	NAME_CHECK(FName("a_0") == TEXTVIEW("a_0"));
+	NAME_CHECK(FName("a_1") != TEXTVIEW("a_0"));
+	NAME_CHECK(FName("a_10") == TEXTVIEW("a_10"));
+	NAME_CHECK(FName("a")    == TEXTVIEW("a_10").Left(1)); // Unterminated number
+	NAME_CHECK(FName("a_")   == TEXTVIEW("a_10").Left(2)); // Unterminated number
+	NAME_CHECK(FName("a_1")  == TEXTVIEW("a_10").Left(3)); // Unterminated number
+	NAME_CHECK(FName("a_2147483646") == TEXTVIEW("a_2147483646")); // Largest valid number
+	NAME_CHECK(FName("a_2147483647") == TEXTVIEW("a_2147483647")); // Smallest invalid number
+	NAME_CHECK(FName("a_") == TEXTVIEW("a_"));
+	NAME_CHECK(FName("_") == TEXTVIEW("_"));
+	NAME_CHECK(FName("_3") == TEXTVIEW("_3")); // Special none
+	NAME_CHECK(FName() == TEXTVIEW("_123")); // Special none
+	NAME_CHECK(FName("_3") == TEXTVIEW("None")); // Special none
+	NAME_CHECK(FName("none_1") == TEXTVIEW("none_1")); // Numbered none
+	NAME_CHECK(WideName == FStringView(Wide));
+	NAME_CHECK(FName("a") == ANSITEXTVIEW("a"));
+	NAME_CHECK(FName("a") == ANSITEXTVIEW("A"));
+	NAME_CHECK(FName("A") != ANSITEXTVIEW("b"));
 
 	// Check truncating ToString functions
 	FNameAutoTestTruncateHelper::Run();
@@ -4302,12 +4372,12 @@ void FName::AutoTest()
 	CheckLazyName("None_0");
 	CheckLazyName("None_1");
 
-	check(FLazyName("Hej") == FLazyName(UTF8TEXT("Hej")));
-	check(FLazyName("Hej") == FLazyName(WIDETEXT("Hej")));
-	check(FLazyName(UTF8TEXT("Hej")) == FLazyName("Hej"));
-	check(FLazyName(UTF8TEXT("Hej")) == FLazyName(WIDETEXT("Hej")));
-	check(FLazyName(WIDETEXT("Hej")) == FLazyName("Hej"));
-	check(FLazyName(WIDETEXT("Hej")) == FLazyName(UTF8TEXT("Hej")));
+	NAME_CHECK(FLazyName("Hej") == FLazyName(UTF8TEXT("Hej")));
+	NAME_CHECK(FLazyName("Hej") == FLazyName(WIDETEXT("Hej")));
+	NAME_CHECK(FLazyName(UTF8TEXT("Hej")) == FLazyName("Hej"));
+	NAME_CHECK(FLazyName(UTF8TEXT("Hej")) == FLazyName(WIDETEXT("Hej")));
+	NAME_CHECK(FLazyName(WIDETEXT("Hej")) == FLazyName("Hej"));
+	NAME_CHECK(FLazyName(WIDETEXT("Hej")) == FLazyName(UTF8TEXT("Hej")));
 
 	TestNameBatch();
 
@@ -4330,7 +4400,7 @@ void FName::AutoTest()
 		{
 			Id = FName(*FString::Printf(TEXT("%d"), I)).GetComparisonIndex();
 		}
-		check(Id == OldId);
+		NAME_CHECK(Id == OldId);
 	}
 #endif
 
@@ -4340,29 +4410,32 @@ void FName::AutoTest()
 		for (uint32 Index : SetBits)
 		{
 			const bool bWasSet = TestSet.SetBitAtomic(Index);
-			check(bWasSet == false);
+			NAME_CHECK(bWasSet == false);
 		}
 
 		const bool b32WasSet = TestSet.SetBitAtomic(34);
-		check(b32WasSet);
+		NAME_CHECK(b32WasSet);
 
 		uint32 Expected = 0;
 		TestSet.ForEachSetBit([&](uint32 Index)
 		{
-			check(Index == SetBits[Expected]);
+			NAME_CHECK(Index == SetBits[Expected]);
 			++Expected;
 		});
-		check(Expected == UE_ARRAY_COUNT(SetBits));
+		NAME_CHECK(Expected == UE_ARRAY_COUNT(SetBits));
 
 		const bool b1023WasSet = TestSet.ClearBitAtomic(1023);
-		check(b1023WasSet == true);
+		NAME_CHECK(b1023WasSet == true);
 		TestSet.ForEachSetBit([&](uint32 Index)
 		{
-			check(Index != 1023);
+			NAME_CHECK(Index != 1023);
 		});
 	}
-#endif // DO_CHECK
 }
+
+#undef NAME_CHECK
+
+#endif // WITH_TESTS
 
 
 /*-----------------------------------------------------------------------------
@@ -4396,7 +4469,7 @@ FArchive& operator<<(FArchive& Ar, FNameEntrySerialized& E)
 		if ((StringLen < -MaxSize) | (StringLen > MaxSize))
 		{
 			Ar.SetCriticalError();
-			UE_LOG(LogUnrealNames, Error, TEXT("String is too long"));
+			UE_LOGF(LogUnrealNames, Error, "String is too long");
 			return Ar;
 		}
 		
@@ -4413,11 +4486,6 @@ FArchive& operator<<(FArchive& Ar, FNameEntrySerialized& E)
 			auto Sink = StringMemoryPassthru<UCS2CHAR>(WideName, StringLen, StringLen);
 			Ar.Serialize(Sink.Get(), StringLen * sizeof(UCS2CHAR));
 			Sink.Apply();
-
-#if PLATFORM_TCHAR_IS_4_BYTES
-			// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-			StringLen = StringConv::InlineCombineSurrogates_Buffer(WideName, StringLen);
-#endif	// PLATFORM_TCHAR_IS_4_BYTES
 		}
 		else
 		{
@@ -4468,7 +4536,7 @@ FNameEntryId FNameEntryId::FromValidEName(EName Ename)
 }
 
 #if UE_FNAME_OUTLINE_NUMBER
-FName FName::CreateNumberedName(FNameEntryId ComparisonId, FNameEntryId DisplayId, int32 Number)
+FName FName::CreateNumberedName(FNameEntryId ComparisonId, FNameEntryId DisplayId, int32 InInternalNumber)
 {
 	// Users must only pass in base/plain ids, not numbered ones.
 #if WITH_CASE_PRESERVING_NAME
@@ -4476,7 +4544,7 @@ FName FName::CreateNumberedName(FNameEntryId ComparisonId, FNameEntryId DisplayI
 #endif
 	checkName(ResolveEntry(ComparisonId)->IsNumbered() == false);
 
-	return FNameHelper::MakeWithNumber(FNameEntryIds{ ComparisonId, DisplayId }, FNAME_Add, Number);
+	return FNameHelper::MakeWithInternalNumber(FNameEntryIds{ ComparisonId, DisplayId }, FNAME_Add, InInternalNumber);
 }
 #endif // UE_FNAME_OUTLINE_NUMBER
 
@@ -4506,7 +4574,7 @@ FName FLazyName::Resolve() const
 		FNameEntryId ComparisonId = Copy.GetComparisonId();
 		FNameEntryId DisplayId = Copy.GetDisplayId();
 #if UE_FNAME_OUTLINE_NUMBER
-		return FNameHelper::MakeWithNumber(FNameEntryIds{ ComparisonId, DisplayId }, FNAME_Add, Number);
+		return FNameHelper::MakeWithInternalNumber(FNameEntryIds{ ComparisonId, DisplayId }, FNAME_Add, Number);
 #else // UE_FNAME_OUTLINE_NUMBER
 		return FName(ComparisonId, DisplayId, Number);
 #endif // UE_FNAME_OUTLINE_NUMBER
@@ -4535,7 +4603,7 @@ FName FLazyName::Resolve() const
 	Either.PackedName = FLiteralOrName::PackName(ComparisonId, DisplayId);
 
 #if UE_FNAME_OUTLINE_NUMBER
-	return FNameHelper::MakeWithNumber(FNameEntryIds{ ComparisonId, DisplayId}, FNAME_Add, Number);
+	return FNameHelper::MakeWithInternalNumber(FNameEntryIds{ ComparisonId, DisplayId}, FNAME_Add, Number);
 #else // UE_FNAME_OUTLINE_NUMBER
 	return FName(ComparisonId, DisplayId, Number);
 #endif // UE_FNAME_OUTLINE_NUMBER
@@ -4876,11 +4944,6 @@ static FDisplayNameEntryId BatchLoadNameWithoutHash(const UTF16CHAR* Str, uint32
 	{
 		Temp[Idx] = INTEL_ORDER16(Str[Idx]);
 	}
-	
-#if PLATFORM_TCHAR_IS_4_BYTES
-	// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-	Len = StringConv::InlineCombineSurrogates_Buffer(Temp, Len);
-#endif
 
 	FNameStringView Name(Temp, Len);
 	FNameHash Hash = HashName<ENameCase::IgnoreCase>(Name);
@@ -5267,6 +5330,7 @@ struct FNameBatchLoader
 	// @return true if there's anything to load
 	bool Read(FArchive& Ar)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("FNameBatchLoader::Read");
 		uint32 Num = 0;
 		Ar << Num;
 
@@ -5298,6 +5362,7 @@ struct FNameBatchLoader
 
 	TArray<FDisplayNameEntryId> Load()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("FNameBatchLoader::Load");
 		check(Headers.Num());
 
 		TArray<FDisplayNameEntryId> Out;
@@ -5357,6 +5422,7 @@ struct FNameBatchAsyncLoader : FNameBatchLoader
 
 	void DoWork()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("FNameBatchAsyncLoader::DoWork");
 		if (EnumHasAnyFlags(Flags, ENameBatchLoadingFlags::RespectOrder))
 		{
 			LoadSeparatedNameBatchInInputOrder(Out, Hashes.GetData(), Headers, Strings);
@@ -5370,6 +5436,7 @@ struct FNameBatchAsyncLoader : FNameBatchLoader
 
 	TArray<FDisplayNameEntryId> GetResult()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("FNameBatchAsyncLoader::GetResult");
 		check(DoneEvent);
 
 		DoneEvent->Wait();
@@ -5501,6 +5568,7 @@ int LoadNameBatchTestFiles(bool bArchivePath)
 
 #endif
 
+#if WITH_TESTS
 static void TestNameBatch()
 {
 #if ALLOW_NAME_BATCH_SAVING
@@ -5622,6 +5690,7 @@ static void TestNameBatch()
 
 #endif // ALLOW_NAME_BATCH_SAVING
 }
+#endif // WITH_TESTS
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 

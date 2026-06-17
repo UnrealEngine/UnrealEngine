@@ -6,7 +6,7 @@
 #include "Containers/Map.h"
 #include "HAL/PlatformMath.h"
 #include "MuR/Layout.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/MutableMath.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/ImagePrivate.h"
@@ -58,15 +58,17 @@ bool ASTOpImageCompose::IsEqual(const ASTOp& otherUntyped) const
 
 
 //-------------------------------------------------------------------------------------------------
-uint64 ASTOpImageCompose::Hash() const
+uint32 ASTOpImageCompose::Hash() const
 {
-	uint64 res = std::hash<EOpType>()(EOpType::IM_COMPOSE);
-    hash_combine( res, Layout.child().get() );
-	hash_combine(res, Base.child().get());
-	hash_combine(res, BlockImage.child().get());
-	hash_combine(res, Mask.child().get());
-	hash_combine(res, BlockId);
-	return res;
+	uint32 Result = GetTypeHash(GetOpType());
+	
+    Result = HashCombineFast(Result, GetTypeHash(Layout));
+	Result = HashCombineFast(Result, GetTypeHash(Base));
+	Result = HashCombineFast(Result, GetTypeHash(BlockImage));
+	Result = HashCombineFast(Result, GetTypeHash(Mask));
+	Result = HashCombineFast(Result, BlockId);
+	
+	return Result;
 }
 
 
@@ -94,43 +96,60 @@ void ASTOpImageCompose::ForEachChild(const TFunctionRef<void(ASTChild&)> f )
 
 
 //-------------------------------------------------------------------------------------------------
-void ASTOpImageCompose::Link( FProgram& program, FLinkerOptions*)
+void ASTOpImageCompose::Link( FProgram& Program, FLinkerOptions*)
 {
     // Already linked?
-    if (!linkedAddress)
+    if (!LinkedAddress)
     {
-        OP::ImageComposeArgs Args;
+        FOperation::ImageComposeArgs Args;
 		FMemory::Memzero(Args);
 
-		if (Layout) Args.layout = Layout->linkedAddress;
-		if (Base) Args.base = Base->linkedAddress;
-		if (BlockImage) Args.blockImage = BlockImage->linkedAddress;
-		if (Mask) Args.mask = Mask->linkedAddress;
+		if (Layout) 
+		{
+			Args.layout = Layout->LinkedAddress;
+		}
+
+		if (Base) 
+		{
+			Args.base = Base->LinkedAddress;
+		}
+
+		if (BlockImage) 
+		{
+			Args.blockImage = BlockImage->LinkedAddress;
+		}
+
+		if (Mask) 
+		{
+			Args.mask = Mask->LinkedAddress;
+		}
+
         Args.BlockId = BlockId;
 
-        linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-        program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-        AppendCode(program.ByteCode,EOpType::IM_COMPOSE);
-        AppendCode(program.ByteCode,Args);
+        ++Program.NumOps;
+        LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+        
+        AppendCode(Program.ByteCode, GetOpType());
+        AppendCode(Program.ByteCode,Args);
     }
 
 }
 
 
-FImageDesc ASTOpImageCompose::GetImageDesc( bool returnBestOption, FGetImageDescContext* context ) const
+FImageDesc ASTOpImageCompose::GetImageDesc( bool returnBestOption, FGetImageDescContext* Context) const
 {
-    FImageDesc res;
+    FImageDesc Result;
 
     // Local context in case it is necessary
-    FGetImageDescContext localContext;
-    if (!context)
+    FGetImageDescContext LocalContext;
+    if (!Context)
     {
-      context = &localContext;
+		Context = &LocalContext;
     }
     else
     {
         // Cached result?
-		FImageDesc* PtrValue = context->m_results.Find(this);
+		FImageDesc* PtrValue = Context->m_results.Find(this);
 		if (PtrValue)
 		{
 			return *PtrValue;
@@ -140,22 +159,23 @@ FImageDesc ASTOpImageCompose::GetImageDesc( bool returnBestOption, FGetImageDesc
     // Actual work
     if (Base)
     {
-        res = Base->GetImageDesc( returnBestOption, context );
+		Result = Base->GetImageDesc( returnBestOption, Context);
     }
 
 	if (BlockImage)
 	{
-		FImageDesc BlockDesc = BlockImage->GetImageDesc(returnBestOption, context);
-		res.m_format = GetMostGenericFormat(res.m_format,BlockDesc.m_format);
+		FImageDesc BlockDesc = BlockImage->GetImageDesc(returnBestOption, Context);
+		Result.m_format = GetMostGenericFormat(Result.m_format,BlockDesc.m_format);
+		Result.FormatIfAlpha = GetMostGenericFormat(Result.FormatIfAlpha,BlockDesc.FormatIfAlpha);
 	}
+
+	// Format overriden by current op.
+	Context->bIsFormatFromImageParameter = false;
 
     // Cache th result
-    if (context)
-    {
-		context->m_results.Add(this, res);
-	}
+	Context->m_results.Add(this, Result);
 
-    return res;
+    return Result;
 }
 
 
@@ -170,20 +190,20 @@ UE::Mutable::Private::Ptr<ImageSizeExpression> ASTOpImageCompose::GetImageSizeEx
 }
 
 
-bool ASTOpImageCompose::IsImagePlainConstant(FVector4f& colour) const
+bool ASTOpImageCompose::IsImagePlainConstant(FVector4f& color) const
 {
 	bool res = false;
 
 	if (BlockImage.child())
 	{
-		BlockImage->IsImagePlainConstant(colour);
+		BlockImage->IsImagePlainConstant(color);
 	}
 
 	if (res && Base.child())
 	{
-		FVector4f baseColour;
-		res = Base->IsImagePlainConstant(baseColour);
-		res &= (colour == baseColour);
+		FVector4f baseColor;
+		res = Base->IsImagePlainConstant(baseColor);
+		res &= (color == baseColor);
 	}
 
 	return res;
@@ -269,7 +289,7 @@ UE::Mutable::Private::Ptr<ASTOp> ASTOpImageCompose::OptimiseSemantic(const FMode
 			{
 				UE::Mutable::Private::Ptr<ASTOpImagePixelFormat> Reformat = new ASTOpImagePixelFormat;
 				Reformat->Format = BaseDesc.m_format;
-				Reformat->FormatIfAlpha = EImageFormat::None;
+				Reformat->FormatIfAlpha = BaseDesc.FormatIfAlpha;
 				Reformat->Source = at;
 				at = Reformat;
 			}

@@ -91,6 +91,8 @@ struct dtObstacleAvoidanceParams
 	dtReal weightSide;
 	dtReal weightToi;
 	dtReal horizTime;
+	dtReal sideBiasThreshold;	///< Threshold for side selection in prepare(), widens the dead zone for head-on encounters //@UE
+	dtReal weightRightBias;		///< Weight for preferring right-side passing (reduces head-on oscillation) //@UE
 	unsigned char patternIdx;	///< [UE] index of custom sampling pattern or 0xff for adaptive
 	unsigned char adaptiveDivs;	///< adaptive
 	unsigned char adaptiveRings;	///< adaptive

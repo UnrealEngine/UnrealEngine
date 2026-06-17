@@ -18,7 +18,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(SEQUENCER_API, ITimeDomainExtension)
 
-	virtual ~ITimeDomainExtension(){}
+	virtual ~ITimeDomainExtension()= default;
 
 	virtual ETimeDomain GetDomain() const = 0;
 };

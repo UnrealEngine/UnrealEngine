@@ -97,7 +97,7 @@ void RayTracingDynamicGeometryConverterCS(uint3 GroupId : SV_GroupID, int GroupT
 			}
 
 			float3 LocalPosition;
-	#if USE_INSTANCING || USE_INSTANCE_CULLING
+	#if USE_INSTANCING
 			//Reverse transform to neutral space
 			float3 WorldPosition = TranslatedWorldPosition.xyz - DFHackToFloat(ResolvedView.PreViewTranslation);
 			LocalPosition = mul(float4(WorldPosition, 1), WorldToInstance).xyz;

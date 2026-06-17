@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
 #include "Templates/Function.h"
 
@@ -40,7 +41,7 @@ namespace
 
 TEST_CASE("FunctionPointer.CStyle")
 {
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			CStyleType CStyle = GetTestCFunction();
 			REQUIRE(42 == CStyle());
@@ -51,7 +52,7 @@ TEST_CASE("FunctionPointer.StandardLibrary")
 {
 	SECTION("Created inside transaction")
 	{
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				CosfType fn = GetCosfFunction();
 				REQUIRE(1.0f == fn(0.0f));
@@ -62,7 +63,7 @@ TEST_CASE("FunctionPointer.StandardLibrary")
 	{
 		CosfType fn = GetCosfFunction();
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				REQUIRE(1.0f == fn(0.0f));
 			});
@@ -74,9 +75,9 @@ TEST_CASE("FunctionPointer.TFunction")
 	SECTION("Created inside transaction")
 	{
 		int Result = 0;
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
-				TFunction<void()> MyFunc = [&Result]() -> void
+				TFunction<void()> MyFunc = [&Result]
 					{
 						Result = 42;
 					};
@@ -97,12 +98,12 @@ TEST_CASE("FunctionPointer.TFunction")
 	SECTION("Created outside transaction")
 	{
 		int Result = 0;
-		TFunction<void()> MyFunc = [&Result]() -> void
+		TFunction<void()> MyFunc = [&Result] AUTORTFM_ENABLE
 			{
 				Result = 42;
 			};
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				if (MyFunc)
 				{
@@ -123,9 +124,9 @@ TEST_CASE("FunctionPointer.TUniqueFunction")
 	SECTION("Created inside transaction")
 	{
 		int Result = 0;
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
-				TUniqueFunction<void()> MyFunc = [&Result]() -> void
+				TUniqueFunction<void()> MyFunc = [&Result]
 					{
 						Result = 42;
 					};
@@ -146,12 +147,12 @@ TEST_CASE("FunctionPointer.TUniqueFunction")
 	SECTION("Created outside transaction")
 	{
 		int Result = 0;
-		TUniqueFunction<void()> MyFunc = [&Result]() -> void
+		TUniqueFunction<void()> MyFunc = [&Result] AUTORTFM_ENABLE
 			{
 				Result = 42;
 			};
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				if (MyFunc)
 				{

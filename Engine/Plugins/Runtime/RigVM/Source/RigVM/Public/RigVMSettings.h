@@ -15,6 +15,17 @@
 class UStaticMesh;
 
 /**
+ * Determines when to save RigVM assets after compilation.
+ */
+UENUM()
+enum class ERigVMSaveOnCompile : uint8
+{
+	Never UMETA(DisplayName="Never"),
+	SuccessOnly UMETA(DisplayName="On Success Only"),
+	Always UMETA(DisplayName = "Always"),
+};
+
+/**
  * Customize RigVM Rig Editor.
  */
 UCLASS(config = EditorPerProjectUserSettings, meta=(DisplayName="RigVM Editor"), MinimalAPI)
@@ -27,6 +38,11 @@ public:
 	virtual FName GetCategoryName() const override { return TEXT("ContentEditors"); }
 	
 #if WITH_EDITORONLY_DATA
+
+	// Determines when the asset should be saved after compilation.
+	// This applies to RigVM assets that are not blueprint-based (e.g., Control Rig Runtime Assets).
+	UPROPERTY(EditAnywhere, config, Category = Compiler)
+	ERigVMSaveOnCompile SaveOnCompile = ERigVMSaveOnCompile::Never;
 
 	// with this checked similar nodes in the graph will be highlighted.
 	// this highlighting can then also be used to functionize items
@@ -46,9 +62,32 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Interaction)
 	bool bAutoLinkMutableNodes;
 
+	/** 
+	 * When enabled:
+	 * - Left Mouse Button drag drags nodes
+	 * - Ctrl Left Mouse Button drag creates connections
+	 * - Double-clicking near a spline in the Graph creates a reroute node
+	 */
+	UPROPERTY(EditAnywhere, config, Category = Interaction)
+	bool bDirectRerouteNodeEditing = false;
+
 	/** When the Blueprint graph context menu is invoked (e.g. by right-clicking in the graph or dragging off a pin), do not block the UI while populating the available actions list. */
 	UPROPERTY(EditAnywhere, config, Category = Workflow, meta = (DisplayName = "Enable Non-Blocking Context Menu"))
 	bool bEnableContextMenuTimeSlicing;
+
+	/**
+	 * When right-clicking in a RigVM based graph (for example Control Rig)
+	 * enabling this option will apply a fuzzy string search to find items
+	 */
+	UPROPERTY(EditAnywhere, config, Category = Workflow, meta = (DisplayName = "Enable fuzzy search in action menu"))
+	bool bEnableFuzzySearchInActionMenu;
+
+	/**
+	 * Fuzzy searches will return a weight between 0.0 and 100.0. 
+	 * By specifying the minimum weight you can remove unlikely matches.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = Workflow, meta = (DisplayName = "Minimum Fuzzy Score", UIMin = "0.0", UIMax = "100.0"))
+	float MinimumFuzzyScore;
 #endif
 };
 

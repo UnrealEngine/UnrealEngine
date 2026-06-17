@@ -114,6 +114,10 @@ public:
 
 	UE_API virtual void PreDialogCleanup(const FName PipelineStackName) override;
 
+	UE_API virtual void Serialize(FArchive& Ar) override;
+
+	UE_API virtual void PostLoad() override;
+
 	UE_API virtual bool IsSettingsAreValid(TOptional<FText>& OutInvalidReason) const override;
 
 
@@ -150,10 +154,6 @@ public:
 		TSharedPtr<FSkeletonJoint> Parent;
 		TArray<TSharedPtr<FSkeletonJoint>> Children;
 	};
-
-	//We need to store the adjusted content path existing skeleton to restore it in PreDialogCleanup
-	UPROPERTY(meta = (AlwaysResetToDefault = "True"))
-	FSoftObjectPath ContentPathExistingSkeleton;
 
 	//We need to store the adjusted import only animation boolean to restore it in PreDialogCleanup
 	UPROPERTY(meta = (AlwaysResetToDefault = "True"))
@@ -294,6 +294,8 @@ enum class EInterchangeSkeletonCompareSection : uint8
 
 class SInterchangeGenericAssetSkeletonConflictWidget : public SInterchangeBaseConflictWidget
 {
+	using FExpansionPredicate = TDelegate<bool(TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint>)>;
+
 public:
 
 	SLATE_BEGIN_ARGS(SInterchangeGenericAssetSkeletonConflictWidget)
@@ -338,6 +340,11 @@ private:
 	TArray<TSharedPtr<FString>> AssetReferencingSkeleton;
 	TArray<TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint>> Joints;
 	UObject* ReimportObject;
+
+	//////////////////////////////////////////////////////////////////////////
+	// Recursive Expansion
+	void OnSetExpansionRecursive(TSharedPtr<UInterchangeGenericAssetsPipeline::FSkeletonJoint> SkeletonJoint, bool bShouldBeExpanded, const FExpansionPredicate Predicate = FExpansionPredicate());
+	//////////////////////////////////////////////////////////////////////////
 
 	//////////////////////////////////////////////////////////////////////////
 	//Collapse generic

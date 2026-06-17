@@ -13,7 +13,7 @@
 #include "ShaderCompilerCore.h"
 #include "ShaderParameterStruct.h"
 #include "GlobalShader.h"
-//#include "ShaderPrint.h"
+#include "ShaderPrintParameters.h"
 #include "CommonRenderResources.h"
 #include "HairStrandsMeshProjection.h"
 #include "Engine/StaticMesh.h"
@@ -55,6 +55,10 @@ void FGroomTextureBuilder::AllocateFollicleTextureResources(UTexture2D* Out, con
 	{
 		return;
 	}
+	
+#if WITH_EDITOR
+	Out->PreEditChange(nullptr);
+#endif
 
 	FTextureFormatSettings FormatSettings;
 	FormatSettings.CompressionNone = true;
@@ -397,7 +401,7 @@ void FGroomTextureBuilder::BuildFollicleTexture(const TArray<FFollicleInfo>& InC
 {
 	if (!OutTexture || InCPUInfos.Num() == 0)
 	{
-		UE_LOG(LogGroomTextureBuilder, Warning, TEXT("[Groom] Error - Follicle texture can't be created/rebuilt."));
+		UE_LOGF(LogGroomTextureBuilder, Warning, "[Groom] Error - Follicle texture can't be created/rebuilt.");
 		return;
 	}
 
@@ -413,7 +417,7 @@ void FGroomTextureBuilder::BuildFollicleTexture(const TArray<FFollicleInfo>& InC
 			{
 				if (!CPUInfo.GroomAsset || CPUInfo.GroomAsset->GetNumHairGroups() == 0)
 				{
-					UE_LOG(LogHairStrands, Warning, TEXT("[Groom] Error - Groom follicle texture can be entirely created/rebuilt as some groom assets seems invalid."));
+					UE_LOGF(LogHairStrands, Warning, "[Groom] Error - Groom follicle texture can be entirely created/rebuilt as some groom assets seems invalid.");
 					continue;
 				}
 
@@ -478,11 +482,6 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		// Work around issues with HLSLcc by switching to DXC
-		if (IsHlslccShaderPlatform(Parameters.Platform))
-		{
-			OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
-		}
 		OutEnvironment.SetDefine(TEXT("SHADER_TEXTURE_CLEAR"), 1);
 	}
 };
@@ -636,6 +635,10 @@ static void AddTextureDilationPass(
 
 static void InternalAllocateStrandsTexture(UTexture2D* Out, const FIntPoint& Resolution, uint32 MipCount, EPixelFormat Format, ETextureSourceFormat SourceFormat)
 {
+#if WITH_EDITOR
+	Out->PreEditChange(nullptr);
+#endif
+
 	FTextureFormatSettings FormatSettings;
 	FormatSettings.SRGB = false;
 	FormatSettings.CompressionNone = true;
@@ -783,11 +786,6 @@ class FHairStrandsTextureCS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		// Work around issues with HLSLcc by switching to DXC
-		if (IsHlslccShaderPlatform(Parameters.Platform))
-		{
-			OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
-		}
 		OutEnvironment.SetDefine(TEXT("SHADER_COMPUTE"), 1);
 	}
 };
@@ -1276,7 +1274,7 @@ static void CopyTextures(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap,
 	const uint32 TextureCount = GetHairTextureLayoutTextureCount(InLayout);
 	for (uint32 TextureIt=0; TextureIt<TextureCount;++TextureIt)
 	{
-		// Split texture array into seperate texture
+		// Split texture array into separate texture
 		FRDGTextureRef Texture = AddTextureCopyPass(GraphBuilder, ShaderMap, TextureIt, In.Texture);
 
 		// Enqueue copy to readback texture
@@ -1287,8 +1285,6 @@ static void CopyTextures(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap,
 static void CopyReadbackToTexture(TUniquePtr<FRHIGPUTextureReadback>& In, UTexture2D* Out)
 {
 #if WITH_EDITORONLY_DATA
-	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-
 	uint32 BytePerPixels = 0;
 	uint32 Width = Out->Source.GetSizeX();
 	uint32 Height = Out->Source.GetSizeY();

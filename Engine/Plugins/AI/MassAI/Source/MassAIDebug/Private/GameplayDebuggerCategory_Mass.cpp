@@ -318,8 +318,8 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 	{
 		ClearCachedEntity();
 		CachedDebugActor = nullptr;
-	}
-	else if (CachedEntity.IsValid() == true && EntityManager.IsEntityValid(CachedEntity) == false)
+	}	
+	if (CachedEntity.IsValid() == true && EntityManager.IsEntityValid(CachedEntity) == false)
 	{
 		ClearCachedEntity();
 	}
@@ -406,31 +406,32 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 	//@todo could shave off some perf cost if UMassDebuggerSubsystem used FGameplayDebuggerShape directly
 	if (bShowShapes && Debugger)
 	{
-		const TArray<UMassDebuggerSubsystem::FShapeDesc>* Shapes = Debugger->GetShapes();
-		check(Shapes);
 		// EMassEntityDebugShape::Box
-		for (const UMassDebuggerSubsystem::FShapeDesc& Desc : Shapes[uint8(EMassEntityDebugShape::Box)])
-		{
-			AddShape(FGameplayDebuggerShape::MakeBox(Desc.Location, FVector(Desc.Size), FColor::Blue));
-		}
+		Debugger->ForEachShape(EMassEntityDebugShape::Box, [this](const UMassDebuggerSubsystem::FShapeDesc& Desc)
+			{
+				AddShape(FGameplayDebuggerShape::MakeBox(Desc.Location, FVector(Desc.Size), FColor::Blue));
+			});
+
 		// EMassEntityDebugShape::Cone
 		// note that we're modifying the Size here because MakeCone is using the third param as Cone's "height", while all mass debugger shapes are created with agent radius
 		// FGameplayDebuggerShape::Draw is using 0.25 rad for cone angle, so that's what we'll use here
 		static const float Tan025Rad = FMath::Tan(0.25f);
-		for (const UMassDebuggerSubsystem::FShapeDesc& Desc : Shapes[uint8(EMassEntityDebugShape::Cone)])
-		{
-			AddShape(FGameplayDebuggerShape::MakeCone(Desc.Location, FVector::UpVector, Desc.Size / Tan025Rad, FColor::Orange));
-		}
+		Debugger->ForEachShape(EMassEntityDebugShape::Cone, [this](const UMassDebuggerSubsystem::FShapeDesc& Desc)
+			{
+				AddShape(FGameplayDebuggerShape::MakeCone(Desc.Location, FVector::UpVector, Desc.Size / Tan025Rad, FColor::Orange));
+			});
+
 		// EMassEntityDebugShape::Cylinder
-		for (const UMassDebuggerSubsystem::FShapeDesc& Desc : Shapes[uint8(EMassEntityDebugShape::Cylinder)])
-		{
-			AddShape(FGameplayDebuggerShape::MakeCylinder(Desc.Location, Desc.Size, Desc.Size * 2, FColor::Yellow));
-		}
+		Debugger->ForEachShape(EMassEntityDebugShape::Cylinder, [this](const UMassDebuggerSubsystem::FShapeDesc& Desc)
+			{
+				AddShape(FGameplayDebuggerShape::MakeCylinder(Desc.Location, Desc.Size, Desc.Size * 2, FColor::Yellow));
+			});
+
 		// EMassEntityDebugShape::Capsule
-		for (const UMassDebuggerSubsystem::FShapeDesc& Desc : Shapes[uint8(EMassEntityDebugShape::Capsule)])
-		{
-			AddShape(FGameplayDebuggerShape::MakeCapsule(Desc.Location, Desc.Size, Desc.Size * 2, FColor::Green));
-		}
+		Debugger->ForEachShape(EMassEntityDebugShape::Capsule, [this](const UMassDebuggerSubsystem::FShapeDesc& Desc)
+			{
+				AddShape(FGameplayDebuggerShape::MakeCapsule(Desc.Location, Desc.Size, Desc.Size * 2, FColor::Green));
+			});
 	}
 
 	if (bShowAgentFragments)
@@ -459,11 +460,12 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 					auto DescriptionBuilder = [](const TArray<FName>& ItemNames) -> FString {
 						constexpr int ColumnsCount = 2;
 						FString Description;
-						int i = 0;
+						int ColumnIndex = 0;
 						for (const FName Name : ItemNames)
 						{
-							if ((i++ % ColumnsCount) == 0)
+							if (++ColumnIndex >= ColumnsCount)
 							{
+								ColumnIndex = 0;
 								Description += TEXT("\n");
 							}
 							Description += FString::Printf(TEXT("%s,\t"), *Name.ToString());
@@ -472,23 +474,23 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 					};
 
 					TArray<FName> ItemNames;
-					Composition.GetTags().DebugGetIndividualNames(ItemNames);
+					Composition.Get<FMassTagBitSet>().DebugGetIndividualNames(ItemNames);
 					AddTextLine(FString::Printf(TEXT("{Green}Tags:{White}%s"), *DescriptionBuilder(ItemNames)));
 					
 					ItemNames.Reset();
-					Composition.GetFragments().DebugGetIndividualNames(ItemNames);
+					Composition.Get<FMassFragmentBitSet>().DebugGetIndividualNames(ItemNames);
 					AddTextLine(FString::Printf(TEXT("{Green}Fragments:{White}%s"), *DescriptionBuilder(ItemNames)));
 					
 					ItemNames.Reset();
-					Composition.GetChunkFragments().DebugGetIndividualNames(ItemNames);
+					Composition.Get<FMassChunkFragmentBitSet>().DebugGetIndividualNames(ItemNames);
 					AddTextLine(FString::Printf(TEXT("{Green}Chunk Fragments:{White}%s"), *DescriptionBuilder(ItemNames)));
 
 					ItemNames.Reset();
-					Composition.GetSharedFragments().DebugGetIndividualNames(ItemNames);
+					Composition.Get<FMassSharedFragmentBitSet>().DebugGetIndividualNames(ItemNames);
 					AddTextLine(FString::Printf(TEXT("{Green}Shared Fragments:{White}%s"), *DescriptionBuilder(ItemNames)));
 
 					ItemNames.Reset();
-					Composition.GetConstSharedFragments().DebugGetIndividualNames(ItemNames);
+					Composition.Get<FMassConstSharedFragmentBitSet>().DebugGetIndividualNames(ItemNames);
 					AddTextLine(FString::Printf(TEXT("{Green}Const Shared Fragments:{White}%s"), *DescriptionBuilder(ItemNames)));
 				}
 
@@ -913,7 +915,7 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 		if (bShowNearEntityAvoidance)
 		{
 			FMassEntityQuery EntityColliderQuery(EntityManager.AsShared());
-			EntityColliderQuery.AddRequirement<FMassAvoidanceColliderFragment>(EMassFragmentAccess::ReadOnly);
+			EntityColliderQuery.AddRequirement<FMassAvoidanceColliderFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 			EntityColliderQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 			EntityColliderQuery.AddRequirement<FAgentRadiusFragment>(EMassFragmentAccess::ReadOnly);
 			FMassExecutionContext Context(EntityManager, 0.f);
@@ -924,6 +926,8 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 				const TConstArrayView<FMassAvoidanceColliderFragment> CollidersList = Context.GetFragmentView<FMassAvoidanceColliderFragment>();
 				const TConstArrayView<FAgentRadiusFragment> RadiiList = Context.GetFragmentView<FAgentRadiusFragment>();
 
+				const bool bHasCollider = (CollidersList.Num() > 0);
+					
 				for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
 				{
 					const FTransformFragment& Transform = TransformList[EntityIndex];
@@ -939,16 +943,19 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 					}
 					
 					// Display colliders
-					const FMassAvoidanceColliderFragment& Collider = CollidersList[EntityIndex];
-					if (Collider.Type == EMassColliderType::Circle)
+					if (bHasCollider)
 					{
-						AddShape(FGameplayDebuggerShape::MakeCircle(BasePos, FVector::UpVector, Collider.GetCircleCollider().Radius, FColor::Blue));
-					}
-					else if (Collider.Type == EMassColliderType::Pill)
-					{
-						const FMassPillCollider& Pill = Collider.GetPillCollider();
-						AddShape(FGameplayDebuggerShape::MakeCircle(BasePos + Pill.HalfLength * EntityForward, FVector::UpVector, Pill.Radius, FColor::Blue));
-						AddShape(FGameplayDebuggerShape::MakeCircle(BasePos - Pill.HalfLength * EntityForward, FVector::UpVector, Pill.Radius, FColor::Blue));
+						const FMassAvoidanceColliderFragment& Collider = CollidersList[EntityIndex];
+						if (Collider.Type == EMassColliderType::Circle)
+						{
+							AddShape(FGameplayDebuggerShape::MakeCircle(BasePos, FVector::UpVector, Collider.GetCircleCollider().Radius, FColor::Blue));
+						}
+						else if (Collider.Type == EMassColliderType::Pill)
+						{
+							const FMassPillCollider& Pill = Collider.GetPillCollider();
+							AddShape(FGameplayDebuggerShape::MakeCircle(BasePos + Pill.HalfLength * EntityForward, FVector::UpVector, Pill.Radius, FColor::Blue));
+							AddShape(FGameplayDebuggerShape::MakeCircle(BasePos - Pill.HalfLength * EntityForward, FVector::UpVector, Pill.Radius, FColor::Blue));
+						}
 					}
 					else
 					{

@@ -2,7 +2,9 @@
 
 #include "OpenColorIOConfigurationFactoryNew.h"
 
+#include "AssetToolsModule.h"
 #include "AssetTypeCategories.h"
+#include "IAssetTools.h"
 #include "OpenColorIOConfiguration.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OpenColorIOConfigurationFactoryNew)
@@ -31,7 +33,8 @@ UObject* UOpenColorIOConfigurationFactoryNew::FactoryCreateNew(UClass* InClass, 
 
 uint32 UOpenColorIOConfigurationFactoryNew::GetMenuCategories() const
 {
-	return EAssetTypeCategories::Misc;
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	return AssetTools.FindAdvancedAssetCategory("VirtualProduction");
 }
 
 

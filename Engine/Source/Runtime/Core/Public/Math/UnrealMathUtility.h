@@ -712,6 +712,13 @@ public:
 			: (Dividend - Divisor / 2 + 1) / Divisor;
 	}
 
+	/** Performs a safe division, which returns the largest possible value when divisor is nearly zero */
+	template <class T, class U> 
+	[[nodiscard]] static constexpr auto SafeDivide(T Dividend, U Divisor) -> decltype(Dividend / Divisor)
+	{
+		return FMath::IsNearlyZero(Divisor) ? TNumericLimits<decltype(Dividend / Divisor)>::Max() : (Dividend / Divisor);
+	};
+
 	/**
 	 * Computes the base 2 logarithm of the specified value
 	 *
@@ -894,7 +901,7 @@ public:
 		typename T2
 		UE_REQUIRES(std::is_floating_point_v<T> || std::is_floating_point_v<T2>)
 	>
-	[[nodiscard]] static constexpr auto FindDeltaAngleDegrees(T A1, T2 A2) -> decltype(A1 - A2)
+	[[nodiscard]] static constexpr auto FindDeltaAngleDegrees(T A1, T2 A2) -> decltype(A2 - A1)
 	{
 		// Find the difference
 		auto Delta = A2 - A1;
@@ -911,7 +918,7 @@ public:
 		typename T2
 		UE_REQUIRES(std::is_floating_point_v<T> || std::is_floating_point_v<T2>)
 	>
-	[[nodiscard]] static constexpr auto FindDeltaAngleRadians(T A1, T2 A2) -> decltype(A1 - A2)
+	[[nodiscard]] static constexpr auto FindDeltaAngleRadians(T A1, T2 A2) -> decltype(A2 - A1)
 	{
 		// Find the difference
 		auto Delta = A2 - A1;
@@ -1010,7 +1017,7 @@ public:
 	 * - positive azimuth means enemy is on the right of crosshair. (negative means left).
 	 * - positive elevation means enemy is on top of crosshair, negative means below.
 	 *
-	 * @Note: 'Azimuth' (.X) sign is changed to represent left/right and not front/behind. front/behind is the funtion's return value.
+	 * @Note: 'Azimuth' (.X) sign is changed to represent left/right and not front/behind. front/behind is the function's return value.
 	 *
 	 * @param	OutDotDist	.X = 'Direction' dot AxisX relative to plane (AxisX,AxisZ). (== Cos(Azimuth))
 	 *						.Y = 'Direction' dot AxisX relative to plane (AxisX,AxisY). (== Sin(Elevation))
@@ -1620,7 +1627,7 @@ public:
 			//
 			// We're damping towards a target, so convert - i.e. x = value - target
 			//
-			// Target velocity turns into an offset to the position
+			// The target velocity turns into an offset to the position
 			T AdjustedTarget = InTargetValue + InTargetValueRate * InSmoothingTime;
 
 			const float W = 2.0f / InSmoothingTime;
@@ -1628,8 +1635,6 @@ public:
 			// Approximation requires A < 1, so DeltaTime < SmoothingTime / 2
 			const float Exp = InvExpApprox(A);
 			T X0 = InOutValue - AdjustedTarget;
-			// Target velocity turns into an offset to the position
-			X0 -= InTargetValueRate * InSmoothingTime;		
 			const T B = (InOutValueRate + X0 * W) * InDeltaTime;
 			InOutValue = AdjustedTarget + (X0 + B) * Exp;
 			InOutValueRate = (InOutValueRate - B * W) * Exp;

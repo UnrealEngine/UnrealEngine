@@ -52,21 +52,21 @@ class UGameFeatureAction_DataRegistrySource : public UGameFeatureAction
 	GENERATED_BODY()
 
 public:
-	virtual void OnGameFeatureRegistering() override;
-	virtual void OnGameFeatureUnregistering() override;
-	virtual void OnGameFeatureActivating() override;
-	virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context) override;
+	GAMEFEATURES_API virtual void OnGameFeatureRegistering() override;
+	GAMEFEATURES_API virtual void OnGameFeatureUnregistering() override;
+	GAMEFEATURES_API virtual void OnGameFeatureActivating(FGameFeatureActivatingContext& Context) override;
+	GAMEFEATURES_API virtual void OnGameFeatureDeactivating(FGameFeatureDeactivatingContext& Context) override;
 
 	/** If true, we should load the sources at registration time instead of activation time */
-	virtual bool ShouldPreloadAtRegistration();
+	GAMEFEATURES_API virtual bool ShouldPreloadAtRegistration();
 
 #if WITH_EDITORONLY_DATA
-	virtual void AddAdditionalAssetBundleData(FAssetBundleData& AssetBundleData) override;
+	GAMEFEATURES_API virtual void AddAdditionalAssetBundleData(FAssetBundleData& AssetBundleData) override;
 #endif
 
 	//~UObject interface
 #if WITH_EDITOR
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	GAMEFEATURES_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 	//~End of UObject interface
 
@@ -75,7 +75,13 @@ public:
 	GAMEFEATURES_API void AddSource(const FDataRegistrySourceToAdd& NewSource);
 #endif
 
+protected:
+	GAMEFEATURES_API void RegisterRuntimeSources();
+	
+	GAMEFEATURES_API void UnregisterSources();
+	
 private:
+	
 	/** List of sources to add when this feature is activated */
 	UPROPERTY(EditAnywhere, Category = "Registry Data", meta=(TitleProperty="RegistryToAddTo"))
 	TArray<FDataRegistrySourceToAdd> SourcesToAdd;

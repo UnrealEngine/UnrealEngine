@@ -52,10 +52,13 @@ public:
 	virtual EReimportResult::Type Reimport(UObject* Obj) override;
 	//~ End FReimportHandler Interface
 
+	SPARSEVOLUMETEXTURE_API UObject* ImportWithTransform(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, const FString& Filename,
+		const TCHAR* Parms, bool& bOutOperationCanceled, const FTransform& AdditionalFrameTransform);
+
 protected:
 
 private:
-	UObject* ImportInternal(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Parms, bool& bOutOperationCanceled, bool bIsReimport);
+	UObject* ImportInternal(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Parms, bool& bOutOperationCanceled, bool bIsReimport, const FTransform& AdditionalFrameTransform = FTransform::Identity);
 };
 
 bool SPARSEVOLUMETEXTURE_API LoadOpenVDBPreviewData(const FString& Filename, FOpenVDBPreviewData* OutPreviewData);

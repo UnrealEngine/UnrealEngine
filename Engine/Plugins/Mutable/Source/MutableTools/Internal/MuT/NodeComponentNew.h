@@ -2,14 +2,16 @@
 
 #pragma once
 
-#include "HAL/Platform.h"
-#include "MuR/Ptr.h"
-#include "MuR/RefCounted.h"
-#include "MuT/Node.h"
 #include "MuT/NodeComponent.h"
+
+#include "MuR/ComponentId.h"
+#include "MuR/Ptr.h"
+#include "MuT/NodeSkeletalMeshObject.h"
+#include "MuT/Node.h"
 #include "MuT/NodeMaterial.h"
 
 #define UE_API MUTABLETOOLS_API
+
 
 namespace UE::Mutable::Private
 {
@@ -19,12 +21,18 @@ namespace UE::Mutable::Private
 	public:
 
 		/** Externally managed id assigned to this component. */
-		uint16 Id = 0;
+		FComponentId Id = INDEX_NONE;
 
 		Ptr<NodeMaterial> OverlayMaterial;
+		
+		Ptr<NodeSkeletalMeshObject> SkeletalMeshObject;
 
-	public:
-
+		/** Map where the key is the target Material slot and the value the replacement material to be used in the target material slot*/
+		TMap<const FName, Ptr<NodeMaterial>> OverrideMaterials;
+		
+		/** Map where the key is the target Material slot and the value the material to be rendered on top in the target material slot*/
+		TMap<const FName, Ptr<NodeMaterial>> OverlayMaterials;
+		
 		//-----------------------------------------------------------------------------------------
         // Node interface
 		//-----------------------------------------------------------------------------------------		
@@ -44,7 +52,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeComponentNew() {}
+		~NodeComponentNew() = default;
 
 	private:
 

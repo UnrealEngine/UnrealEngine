@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenScreenProbeGather.h"
-#include "RendererPrivate.h"
-#include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
 #include "PixelShaderUtils.h"
 #include "LumenShortRangeAO.h"
+#include "ShaderPrint.h"
+#include "HairStrands/HairStrandsData.h"
+#include "SceneRendering.h"
 
 static TAutoConsoleVariable<int32> CVarLumenShortRangeAODownsampleFactor(
 	TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.DownsampleFactor"),
@@ -394,13 +395,13 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 	FRDGTextureRef LightingChannelsTexture,
 	const FBlueNoise& BlueNoise,
 	FVector2f MaxScreenTraceFraction,
+	uint32 DownsampleFactor,
 	float ScreenTraceNoFallbackThicknessScale,
 	ERDGPassFlags ComputePassFlags)
 {
 	const FSceneTextureParameters& SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures);
 
 	// When Substrate is enabled, increase the resolution for multi-layer tile overflowing (tile containing multi-BSDF data)
-	const int32 DownsampleFactor = LumenShortRangeAO::GetDownsampleFactor();
 	FIntPoint ShortRangeAOBufferSize = Substrate::GetSubstrateTextureResolution(View, FIntPoint::DivideAndRoundUp(View.GetSceneTexturesConfig().Extent, DownsampleFactor));
 	FIntPoint ShortRangeAOViewMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, DownsampleFactor);
 	FIntPoint ShortRangeAOViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), DownsampleFactor);
@@ -456,8 +457,8 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 			FScreenSpaceShortRangeAOCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenSpaceShortRangeAOCS::FParameters>();
 			PassParameters->RWShortRangeAO = GraphBuilder.CreateUAV(ShortRangeAO);
 			PassParameters->RWShortRangeGI = GraphBuilder.CreateUAV(ShortRangeGI);
-			PassParameters->DownsampledSceneDepth = FrameTemporaries.DownsampledSceneDepth2x2.GetRenderTarget();
-			PassParameters->DownsampledWorldNormal = FrameTemporaries.DownsampledWorldNormal2x2.GetRenderTarget();
+			PassParameters->DownsampledSceneDepth = FrameTemporaries.StochasticLighting.DownsampledSceneDepth2x2.GetRenderTarget();
+			PassParameters->DownsampledWorldNormal = FrameTemporaries.StochasticLighting.DownsampledWorldNormal2x2.GetRenderTarget();
 			PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 			PassParameters->HZBScreenTraceParameters = SetupHZBScreenTraceParameters(GraphBuilder, View, SceneTextures);
 			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
@@ -550,5 +551,6 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 	OutParameters.ShortRangeAOTexture = ShortRangeAO;
 	OutParameters.ShortRangeGITexture = bShortRangeGI ? ShortRangeGI : nullptr;
 	OutParameters.ShortRangeAOMode = LumenShortRangeAO::UseBentNormal() ? 2 : 1;
+	OutParameters.ShortRangeAODownsampleFactor = DownsampleFactor;
 	return OutParameters;
 }

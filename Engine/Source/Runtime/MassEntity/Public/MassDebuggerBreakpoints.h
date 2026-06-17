@@ -3,7 +3,7 @@
 #pragma once
 
 #include "HAL/Platform.h"
-#include "MassEntityMacros.h"
+#include "Mass/EntityMacros.h"
 
 #if WITH_MASSENTITY_DEBUG
 #define MASS_BREAKPOINT(bShouldBreak)					\
@@ -14,7 +14,7 @@
 		}												\
 	} while (0)
 
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "Misc/TVariant.h"
 #include "UObject/ObjectKey.h"
 #include "MassRequirements.h"
@@ -389,7 +389,7 @@ namespace UE::Mass::Debug
 		{
 		};
 	};
-}
+} // namespace UE::Mass::Debug
 
 #define MASS_BREAKPOINT(...)	\
 		do { } while (0)

@@ -55,40 +55,48 @@ static const FName StepFwdSubstepName = "StepFwd";
 static const FName StepDownSubstepName = "StepDown";
 static const FName SlideSubstepName = "SlideFromStep";
 
-bool UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, float MaxWalkSlopeCosine, bool bUseFlatBaseForFloorChecks, float FloorSweepDistance, const FVector& MoveDelta, const FHitResult& MoveHitResult, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutFloorTestResult, FMovementRecord& MoveRecord)
+float UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, const FFloorCheckSettings& FloorCheckSettings, const FVector& MoveDelta, const FHitResult& MoveHitResult, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutFloorTestResult, FMovementRecord& MoveRecord)
 {
-	UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(MovingComps.UpdatedPrimitive.Get());
-
-	if (CapsuleComponent == nullptr || !CanStepUpOnHitSurface(MoveHitResult) || MaxStepHeight <= 0.f)
+	float PercentMovementUsed = 0;
+	if (!CanStepUpOnHitSurface(MoveHitResult) || MaxStepHeight <= 0.f)
 	{
-		return false;
+		return 0;
 	}
+
+	float PawnRadius(0.0f), PawnHalfHeight(0.0f);
+	if (const UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(MovingComps.UpdatedPrimitive.Get()))
+	{
+		CapsuleComponent->GetScaledCapsuleSize(PawnRadius, PawnHalfHeight);
+	}
+	else if (MovingComps.UpdatedPrimitive.IsValid())
+	{
+		MovingComps.UpdatedPrimitive->CalcBoundingCylinder(PawnRadius, PawnHalfHeight);
+	}
+
+	USceneComponent* RootComponent = MovingComps.UpdatedComponent.Get();
+
+	const FVector OldLocation = RootComponent->GetComponentLocation();
 
 	TArray<FMovementSubstep> QueuedSubsteps;	// keeping track of substeps before committing, because some moves can be backed out
 
 	FVector UpDirection = MovingComps.MoverComponent->GetUpDirection();
 
-	const FVector OldLocation = CapsuleComponent->GetComponentLocation();
 	FVector LastComponentLocation = OldLocation;
 
-	float PawnRadius, PawnHalfHeight;
-
-	CapsuleComponent->GetScaledCapsuleSize(PawnRadius, PawnHalfHeight);
-
-	// Don't bother stepping up if top of capsule is hitting something.
+	// Don't bother stepping up if top of shape is hitting something.
 	const float InitialImpactDot = MoveHitResult.ImpactPoint.Dot(UpDirection);
 	const float OldLocationDot = OldLocation.Dot(UpDirection);
 	if (InitialImpactDot > OldLocationDot + (PawnHalfHeight - PawnRadius))
 	{
-		UE_LOG(LogMover, VeryVerbose, TEXT("Not stepping up due to top of capsule hitting something"));
-		return false;
+		UE_LOGF(LogMover, VeryVerbose, "Not stepping up due to top of shape hitting something");
+		return 0;
 	}
 
 	// TODO: We should rely on movement plane normal, rather than gravity direction
 	if (GravDir.IsZero())
 	{
-		UE_LOG(LogMover, VeryVerbose, TEXT("Not stepping up because there's no gravity"));
-		return false;
+		UE_LOGF(LogMover, VeryVerbose, "Not stepping up because there's no gravity");
+		return 0;
 	}
 
 	// Gravity should be a normalized direction
@@ -116,7 +124,7 @@ bool UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComp
 		}
 		else
 		{
-			// Base floor point is the base of the capsule moved down by how far we are hovering over the surface we are hitting.
+			// Base floor point is the base of the shape moved down by how far we are hovering over the surface we are hitting.
 			PawnFloorPointDot -= CurrentFloor.FloorDist;
 		}
 	}
@@ -124,51 +132,53 @@ bool UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComp
 	// Don't step up if the impact is below us, accounting for distance from floor.
 	if (InitialImpactDot <= PawnInitialFloorBaseDot)
 	{
-		UE_LOG(LogMover, VeryVerbose, TEXT("Not stepping up because the impact is below us"));
-		return false;
+		UE_LOGF(LogMover, VeryVerbose, "Not stepping up because the impact is below us");
+		return 0;
 	}
 
 	// Scope our movement updates, and do not apply them until all intermediate moves are completed.
-	FScopedMovementUpdate ScopedStepUpMovement(CapsuleComponent, EScopedUpdate::DeferredUpdates);
+	FScopedMovementUpdate ScopedStepUpMovement(RootComponent, EScopedUpdate::DeferredUpdates);
 
 	// step up - treat as vertical wall
 	FHitResult SweepUpHit(1.f);
-	const FQuat PawnRotation = CapsuleComponent->GetComponentQuat();
+	const FQuat PawnRotation = RootComponent->GetComponentQuat();
 
 	const FVector UpAdjustment = -GravDir * StepTravelUpHeight;
 	const bool bDidStepUp = UMovementUtils::TryMoveUpdatedComponent_Internal(MovingComps, UpAdjustment, PawnRotation, true, MOVECOMP_NoFlags, &SweepUpHit, ETeleportType::None);
 
-	UE_LOG(LogMover, VeryVerbose, TEXT("TryMoveToStepUp Up: %s (role %i) UpAdjustment=%s DidMove=%i"),
-		*GetNameSafe(CapsuleComponent->GetOwner()), CapsuleComponent->GetOwnerRole(), *UpAdjustment.ToCompactString(), bDidStepUp);
+	UE_LOGF(LogMover, VeryVerbose, "TryMoveToStepUp Up: %ls (role %i) UpAdjustment=%ls DidMove=%i",
+		*GetNameSafe(RootComponent->GetOwner()), RootComponent->GetOwnerRole(), *UpAdjustment.ToCompactString(), bDidStepUp);
 
 	if (SweepUpHit.bStartPenetrating)
 	{
 		// Undo movement
-		UE_LOG(LogMover, VeryVerbose, TEXT("Reverting step-up attempt because we started in a penetrating state"));
+		UE_LOGF(LogMover, VeryVerbose, "Reverting step-up attempt because we started in a penetrating state");
 		ScopedStepUpMovement.RevertMove();
-		return false;
+		return 0;
 	}
 
 	// Cache upwards substep
-	QueuedSubsteps.Add(FMovementSubstep(StepUpSubstepName, CapsuleComponent->GetComponentLocation()-LastComponentLocation, false));
-	LastComponentLocation = CapsuleComponent->GetComponentLocation();
+	QueuedSubsteps.Add(FMovementSubstep(StepUpSubstepName, RootComponent->GetComponentLocation()-LastComponentLocation, false));
+	LastComponentLocation = RootComponent->GetComponentLocation();
 
 	// step fwd
 	FHitResult StepFwdHit(1.f);
 	const bool bDidStepFwd = UMovementUtils::TryMoveUpdatedComponent_Internal(MovingComps, MoveDelta, PawnRotation, true, MOVECOMP_NoFlags, &StepFwdHit, ETeleportType::None);
 
-	UE_LOG(LogMover, VeryVerbose, TEXT("TryMoveToStepUp Fwd: %s (role %i) MoveDelta=%s DidMove=%i"),
-		*GetNameSafe(CapsuleComponent->GetOwner()), CapsuleComponent->GetOwnerRole(), *MoveDelta.ToCompactString(), bDidStepFwd);
+	UE_LOGF(LogMover, VeryVerbose, "TryMoveToStepUp Fwd: %ls (role %i) MoveDelta=%ls DidMove=%i",
+		*GetNameSafe(RootComponent->GetOwner()), RootComponent->GetOwnerRole(), *MoveDelta.ToCompactString(), bDidStepFwd);
 
+	PercentMovementUsed += StepFwdHit.Time;
+	
 	// Check result of forward movement
 	if (StepFwdHit.bBlockingHit)
 	{
 		if (StepFwdHit.bStartPenetrating)
 		{
 			// Undo movement
-			UE_LOG(LogMover, VeryVerbose, TEXT("Reverting step-fwd attempt during step-up, because we started in a penetrating state"));
+			UE_LOGF(LogMover, VeryVerbose, "Reverting step-fwd attempt during step-up, because we started in a penetrating state");
 			ScopedStepUpMovement.RevertMove();
-			return false;
+			return 0;
 		}
 
 		UMoverComponent* MoverComp = MovingComps.MoverComponent.Get();
@@ -190,7 +200,7 @@ bool UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComp
 		
 		if (bIsFalling)
 		{
-			QueuedSubsteps.Add( FMovementSubstep(StepFwdSubstepName, CapsuleComponent->GetComponentLocation()-LastComponentLocation, true) );
+			QueuedSubsteps.Add( FMovementSubstep(StepFwdSubstepName, RootComponent->GetComponentLocation() - LastComponentLocation, true) );
 
 			// Commit queued substeps to movement record
 			for (FMovementSubstep Substep : QueuedSubsteps)
@@ -198,130 +208,127 @@ bool UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComp
 				MoveRecord.Append(Substep);
 			}
 
-			return true;
+			return PercentMovementUsed;
 		}
 
 		// Cache forwards substep before the slide attempt
-		QueuedSubsteps.Add(FMovementSubstep(StepFwdSubstepName, CapsuleComponent->GetComponentLocation() - LastComponentLocation, true));
-		LastComponentLocation = CapsuleComponent->GetComponentLocation();
+		QueuedSubsteps.Add(FMovementSubstep(StepFwdSubstepName, RootComponent->GetComponentLocation() - LastComponentLocation, true));
+		LastComponentLocation = RootComponent->GetComponentLocation();
 
 		// adjust and try again
 		const float ForwardHitTime = StepFwdHit.Time;
 
 		// locking relevancy so velocity isn't added until it is needed to (adding it to the QueuedSubsteps so it can get added later)
 		MoveRecord.LockRelevancy(false);
-		const float ForwardSlideAmount = TryWalkToSlideAlongSurface(MovingComps, MoveDelta, 1.f - StepFwdHit.Time, PawnRotation, StepFwdHit.Normal, StepFwdHit, true, MoveRecord, MaxWalkSlopeCosine, MaxStepHeight);
-		QueuedSubsteps.Add( FMovementSubstep(SlideSubstepName, CapsuleComponent->GetComponentLocation()-LastComponentLocation, true) );
-		LastComponentLocation = CapsuleComponent->GetComponentLocation();
+		const float ForwardSlideAmount = TryWalkToSlideAlongSurface(MovingComps, MoveDelta, 1.f - StepFwdHit.Time, PawnRotation, StepFwdHit.Normal, StepFwdHit, true, MoveRecord, FloorCheckSettings.MaxWalkSlopeCosine, MaxStepHeight);
+		QueuedSubsteps.Add( FMovementSubstep(SlideSubstepName, RootComponent->GetComponentLocation() - LastComponentLocation, true) );
+		LastComponentLocation = RootComponent->GetComponentLocation();
 		MoveRecord.UnlockRelevancy();
 
-		if (bIsFalling)
-		{
-			UE_LOG(LogMover, VeryVerbose, TEXT("Reverting step-fwd attempt during step-up, because we could not adjust without falling"));
-			ScopedStepUpMovement.RevertMove();
-			return false;
-		}
-
+		PercentMovementUsed += ForwardSlideAmount * (1 - PercentMovementUsed);
+		
 		// If both the forward hit and the deflection got us nowhere, there is no point in this step up.
 		if (ForwardHitTime == 0.f && ForwardSlideAmount == 0.f)
 		{
-			UE_LOG(LogMover, VeryVerbose, TEXT("Reverting step-fwd attempt during step-up, because no movement differences occurred"));
+			UE_LOGF(LogMover, VeryVerbose, "Reverting step-fwd attempt during step-up, because no movement differences occurred");
 			ScopedStepUpMovement.RevertMove();
-			return false;
+			return 0;
 		}
 	}
 	else
 	{
 		// Our forward move attempt was unobstructed - cache it
-		QueuedSubsteps.Add(FMovementSubstep(StepFwdSubstepName, CapsuleComponent->GetComponentLocation() - LastComponentLocation, true));
-		LastComponentLocation = CapsuleComponent->GetComponentLocation();
+		QueuedSubsteps.Add(FMovementSubstep(StepFwdSubstepName, RootComponent->GetComponentLocation() - LastComponentLocation, true));
+		LastComponentLocation = RootComponent->GetComponentLocation();
+		PercentMovementUsed = 1.f;
 	}
 
 
 	// Step down
+	FHitResult StepDownHit(1.f);
 	const FVector StepDownAdjustment = GravDir * StepTravelDownHeight;
-	const bool bDidStepDown = UMovementUtils::TryMoveUpdatedComponent_Internal(MovingComps, StepDownAdjustment, CapsuleComponent->GetComponentQuat(), true, MOVECOMP_NoFlags, &StepFwdHit, ETeleportType::None);
+	const bool bDidStepDown = UMovementUtils::TryMoveUpdatedComponent_Internal(MovingComps, StepDownAdjustment, RootComponent->GetComponentQuat(), true, MOVECOMP_NoFlags, &StepDownHit, ETeleportType::None);
 
-	UE_LOG(LogMover, VeryVerbose, TEXT("TryMoveToStepUp Down: %s (role %i) StepDownAdjustment=%s DidMove=%i"),
-		*GetNameSafe(CapsuleComponent->GetOwner()), CapsuleComponent->GetOwnerRole(), *StepDownAdjustment.ToCompactString(), bDidStepDown);
+	UE_LOGF(LogMover, VeryVerbose, "TryMoveToStepUp Down: %ls (role %i) StepDownAdjustment=%ls DidMove=%i",
+		*GetNameSafe(RootComponent->GetOwner()), RootComponent->GetOwnerRole(), *StepDownAdjustment.ToCompactString(), bDidStepDown);
 
 
 	// If step down was initially penetrating abort the step up
-	if (StepFwdHit.bStartPenetrating)
+	if (StepDownHit.bStartPenetrating)
 	{
-		UE_LOG(LogMover, VeryVerbose, TEXT("Reverting step-down attempt during step-up/step-fwd, because we started in a penetrating state"));
+		UE_LOGF(LogMover, VeryVerbose, "Reverting step-down attempt during step-up/step-fwd, because we started in a penetrating state");
 		ScopedStepUpMovement.RevertMove();
-		return false;
+		return 0;
 	}
 
 	FOptionalFloorCheckResult StepDownResult;
-	if (StepFwdHit.IsValidBlockingHit())
+	if (StepDownHit.IsValidBlockingHit())
 	{
 		// See if this step sequence would have allowed us to travel higher than our max step height allows.
-		const float DeltaDot = (StepFwdHit.ImpactPoint.Dot(UpDirection)) - PawnFloorPointDot;
+		const float DeltaDot = (StepDownHit.ImpactPoint.Dot(UpDirection)) - PawnFloorPointDot;
 		if (DeltaDot > MaxStepHeight)
 		{
-			UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, because it made us travel too high (too high Height %.3f) up from floor base %f to %f"), DeltaDot, PawnInitialFloorBaseDot, StepFwdHit.ImpactPoint.Z);
+			UE_LOGF(LogMover, VeryVerbose, "Reject step-down attempt during step-up/step-fwd, because it made us travel too high (too high Height %.3f) up from floor base %f to %f", DeltaDot, PawnInitialFloorBaseDot, StepDownHit.ImpactPoint.Z);
 			ScopedStepUpMovement.RevertMove();
-			return false;
+			return 0;
 		}
 
 		// Reject unwalkable surface normals here.
-		if (!UFloorQueryUtils::IsHitSurfaceWalkable(StepFwdHit, UpDirection, MaxWalkSlopeCosine))
+		if (!UFloorQueryUtils::IsHitSurfaceWalkable(StepDownHit, UpDirection, FloorCheckSettings.MaxWalkSlopeCosine))
 		{
 			// Reject if normal opposes movement direction
-			const bool bNormalTowardsMe = (MoveDelta | StepFwdHit.ImpactNormal) < 0.f;
+			const bool bNormalTowardsMe = (MoveDelta | StepDownHit.ImpactNormal) < 0.f;
 			if (bNormalTowardsMe)
 			{
-				UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, due to unwalkable normal %s opposed to movement"), *StepFwdHit.ImpactNormal.ToString());
+				UE_LOGF(LogMover, VeryVerbose, "Reject step-down attempt during step-up/step-fwd, due to unwalkable normal %ls opposed to movement", *StepDownHit.ImpactNormal.ToString());
 				ScopedStepUpMovement.RevertMove();
-				return false;
+				return 0;
 			}
 
 			// Also reject if we would end up being higher than our starting location by stepping down.
 			// It's fine to step down onto an unwalkable normal below us, we will just slide off. Rejecting those moves would prevent us from being able to walk off the edge.
-			if (StepFwdHit.Location.Dot(UpDirection) > OldLocationDot)
+			if (StepDownHit.Location.Dot(UpDirection) > OldLocationDot)
 			{
-				UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, due to unwalkable normal %s above old position)"), *StepFwdHit.ImpactNormal.ToString());
+				UE_LOGF(LogMover, VeryVerbose, "Reject step-down attempt during step-up/step-fwd, due to unwalkable normal %ls above old position)", *StepDownHit.ImpactNormal.ToString());
 				ScopedStepUpMovement.RevertMove();
-				return false;
+				return 0;
 			}
 		}
 
-		// Reject moves where the downward sweep hit something very close to the edge of the capsule. This maintains consistency with FindFloor as well.
-		if (!UFloorQueryUtils::IsWithinEdgeTolerance(StepFwdHit.Location, StepFwdHit.ImpactPoint, PawnRadius, UpDirection))
+		// Reject moves where the downward sweep hit something very close to the edge of the shape. This maintains consistency with FindFloor as well.
+		if (!UFloorQueryUtils::IsWithinEdgeTolerance(StepDownHit.Location, StepDownHit.ImpactPoint, PawnRadius, UpDirection))
 		{
-			UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, due to being outside edge tolerance"));
+			UE_LOGF(LogMover, VeryVerbose, "Reject step-down attempt during step-up/step-fwd, due to being outside edge tolerance");
 			ScopedStepUpMovement.RevertMove();
-			return false;
+			return 0;
 		}
 
 		// Don't step up onto invalid surfaces if traveling higher.
-		if (DeltaDot > 0.f && !CanStepUpOnHitSurface(StepFwdHit))
+		if (DeltaDot > 0.f && !CanStepUpOnHitSurface(StepDownHit))
 		{
-			UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, due to being up onto surface with !CanStepUpOnHitSurface")); 
+			UE_LOGF(LogMover, VeryVerbose, "Reject step-down attempt during step-up/step-fwd, due to being up onto surface with !CanStepUpOnHitSurface"); 
 			ScopedStepUpMovement.RevertMove();
-			return false;
+			return 0;
 		}
 
 		// See if we can validate the floor as a result of this step down. In almost all cases this should succeed, and we can avoid computing the floor outside this method.
 		if (OutFloorTestResult != NULL)
 		{
 
-			UFloorQueryUtils::FindFloor(MovingComps, FloorSweepDistance, MaxWalkSlopeCosine, bUseFlatBaseForFloorChecks, CapsuleComponent->GetComponentLocation(), StepDownResult.FloorTestResult);
+			UFloorQueryUtils::FindFloor(MovingComps, FloorCheckSettings, RootComponent->GetComponentLocation(), StepDownResult.FloorTestResult);
 
 			// Reject unwalkable normals if we end up higher than our initial height.
 			// It's fine to walk down onto an unwalkable surface, don't reject those moves.
-			if (StepFwdHit.Location.Dot(UpDirection) > OldLocationDot)
+			if (StepDownHit.Location.Dot(UpDirection) > OldLocationDot)
 			{
 				// We should reject the floor result if we are trying to step up an actual step where we are not able to perch (this is rare).
 				// In those cases we should instead abort the step up and try to slide along the stair.
 				const float MAX_STEP_SIDE_DOT = 0.08f; // TODO: Move magic numbers elsewhere
 				if (!StepDownResult.FloorTestResult.bBlockingHit && StepSideDot < MAX_STEP_SIDE_DOT)
 				{
-					UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, due to it being an unperchable step")); 
+					UE_LOGF(LogMover, VeryVerbose, "Reject step-down attempt during step-up/step-fwd, due to it being an unperchable step"); 
 					ScopedStepUpMovement.RevertMove();
-					return false;
+					return 0;
 				}
 			}
 
@@ -330,8 +337,8 @@ bool UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComp
 	}
 
 	// Cache downwards substep
-	QueuedSubsteps.Add(FMovementSubstep(StepDownSubstepName, CapsuleComponent->GetComponentLocation() - LastComponentLocation, false));
-	LastComponentLocation = CapsuleComponent->GetComponentLocation();
+	QueuedSubsteps.Add(FMovementSubstep(StepDownSubstepName, RootComponent->GetComponentLocation() - LastComponentLocation, false));
+	LastComponentLocation = RootComponent->GetComponentLocation();
 
 	// Copy step down result.
 	if (OutFloorTestResult != NULL)
@@ -348,9 +355,21 @@ bool UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComp
 		MoveRecord.Append(Substep);
 	}
 
-	return true;
+	return PercentMovementUsed;
 
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+float UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, float MaxWalkSlopeCosine, bool bUseFlatBaseForFloorChecks, float FloorSweepDistance, const FVector& MoveDelta, const FHitResult& MoveHitResult, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutFloorTestResult, FMovementRecord& MoveRecord, float PerchRadiusThreshold)
+{
+	FFloorCheckSettings Settings;
+	Settings.FloorSweepDistance = FloorSweepDistance;
+	Settings.MaxWalkSlopeCosine = MaxWalkSlopeCosine;
+	Settings.bUseFlatBaseForFloorChecks = bUseFlatBaseForFloorChecks;
+	Settings.PerchRadiusThreshold = PerchRadiusThreshold;
+	return TryMoveToStepUp(MovingComps, GravDir, MaxStepHeight, Settings, MoveDelta, MoveHitResult, CurrentFloor, bIsFalling, OutFloorTestResult, MoveRecord);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 static bool TryMoveToAdjustHeightAboveFloorInternal(const FMovingComponentSet& MovingComps, FFloorCheckResult& CurrentFloor, float MaxWalkSlopeCosine, bool bPushAwayOnly, FMovementRecord& MoveRecord)
 {
@@ -759,15 +778,15 @@ FVector UGroundMovementUtils::TestMoveToKeepMinHeightAboveFloor(const FMovingCom
 
 
 /* static */
-bool UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, float MaxWalkSlopeCosine, bool bUseFlatBaseForFloorChecks, float FloorSweepDistance, const FVector& MoveDelta, const FQuat& Rotation, const FHitResult& MoveHitResult, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutFloorTestResult, FVector& OutFinalLocation, FMovementRecord& InOutMoveRecord)
+float UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, const FFloorCheckSettings& FloorCheckSettings, const FVector& MoveDelta, const FQuat& Rotation, const FHitResult& MoveHitResult, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutFloorTestResult, FVector& OutFinalLocation, FMovementRecord& InOutMoveRecord)
 {
-	UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(MovingComps.UpdatedPrimitive.Get());
-
 	if (!UGroundMovementUtils::CanStepUpOnHitSurface(MoveHitResult) || MaxStepHeight <= 0.f)
 	{
-		return false;
+		return 0;
 	}
 
+	float PercentMovementUsed = 0;
+	
 	TArray<FMovementSubstep> QueuedSubsteps;	// keeping track of substeps before committing, because some moves can be backed out
 
 	FVector UpDirection = MovingComps.MoverComponent->GetUpDirection();
@@ -775,24 +794,32 @@ bool UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingC
 	const FVector OldLocation = MoveHitResult.TraceStart + ((MoveHitResult.TraceEnd - MoveHitResult.TraceStart) * MoveHitResult.Time);
 	FVector LocationInProgress = OldLocation;
 
-	float PawnRadius, PawnHalfHeight;
+	float PawnRadius(0.0f), PawnHalfHeight(0.0f);
+	if (const UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(MovingComps.UpdatedPrimitive.Get()))
+	{
+		CapsuleComponent->GetScaledCapsuleSize(PawnRadius, PawnHalfHeight);
+	}
+	else if (MovingComps.UpdatedPrimitive.IsValid())
+	{
+		MovingComps.UpdatedPrimitive->CalcBoundingCylinder(PawnRadius, PawnHalfHeight);
+	}
 
-	CapsuleComponent->GetScaledCapsuleSize(PawnRadius, PawnHalfHeight);
+	USceneComponent* RootComponent = MovingComps.UpdatedComponent.Get();
 
-	// Don't bother stepping up if top of capsule is hitting something.
+	// Don't bother stepping up if top of shape is hitting something.
 	const float InitialImpactDot = MoveHitResult.ImpactPoint.Dot(UpDirection);
 	const float OldLocationDot = OldLocation.Dot(UpDirection);
 	if (InitialImpactDot > OldLocationDot + (PawnHalfHeight - PawnRadius))
 	{
-		UE_LOG(LogMover, VeryVerbose, TEXT("Not stepping up due to top of capsule hitting something"));
-		return false;
+		UE_LOGF(LogMover, VeryVerbose, "Not stepping up due to top of shape hitting something");
+		return 0;
 	}
 
 	// TODO: We should rely on movement plane normal, rather than gravity direction
 	if (GravDir.IsZero())
 	{
-		UE_LOG(LogMover, VeryVerbose, TEXT("Not stepping up because there's no gravity"));
-		return false;
+		UE_LOGF(LogMover, VeryVerbose, "Not stepping up because there's no gravity");
+		return 0;
 	}
 
 	// Gravity should be a normalized direction
@@ -819,7 +846,7 @@ bool UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingC
 		}
 		else
 		{
-			// Base floor point is the base of the capsule moved down by how far we are hovering over the surface we are hitting.
+			// Base floor point is the base of the shape moved down by how far we are hovering over the surface we are hitting.
 			PawnFloorPointDot -= CurrentFloor.FloorDist;
 		}
 	}
@@ -827,8 +854,8 @@ bool UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingC
 	// Don't step up if the impact is below us, accounting for distance from floor.
 	if (InitialImpactDot <= PawnInitialFloorBaseDot)
 	{
-		UE_LOG(LogMover, VeryVerbose, TEXT("Not stepping up because the impact is below us"));
-		return false;
+		UE_LOGF(LogMover, VeryVerbose, "Not stepping up because the impact is below us");
+		return 0;
 	}
 
 	FMoverCollisionParams CollisionParams(MovingComps.UpdatedComponent.Get());
@@ -839,14 +866,14 @@ bool UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingC
 
 	const bool bDidStepUp = UAsyncMovementUtils::TestMoveComponent_Internal(MovingComps, LocationInProgress, LocationInProgress + UpAdjustment, Rotation, Rotation, /*bShouldSweep=*/ true, CollisionParams, SweepUpHit);
 
-	UE_LOG(LogMover, VeryVerbose, TEXT("TestMoveToStepOver Up: %s (role %i) UpAdjustment=%s DidMove=%i"),
-		*GetNameSafe(CapsuleComponent->GetOwner()), CapsuleComponent->GetOwnerRole(), *UpAdjustment.ToCompactString(), bDidStepUp);
+	UE_LOGF(LogMover, VeryVerbose, "TestMoveToStepOver Up: %ls (role %i) UpAdjustment=%ls DidMove=%i",
+		*GetNameSafe(RootComponent->GetOwner()), RootComponent->GetOwnerRole(), *UpAdjustment.ToCompactString(), bDidStepUp);
 
 	if (SweepUpHit.bStartPenetrating)
 	{
 		// Undo movement
-		UE_LOG(LogMover, VeryVerbose, TEXT("Reverting step-up attempt because we started in a penetrating state"));
-		return false;
+		UE_LOGF(LogMover, VeryVerbose, "Reverting step-up attempt because we started in a penetrating state");
+		return 0;
 	}
 
 	FVector UpStepDelta = (SweepUpHit.TraceStart + ((SweepUpHit.TraceEnd - SweepUpHit.TraceStart) * SweepUpHit.Time)) - LocationInProgress;
@@ -861,8 +888,8 @@ bool UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingC
 
 	FVector FwdStepDelta = (StepFwdHit.TraceStart + ((StepFwdHit.TraceEnd - StepFwdHit.TraceStart) * StepFwdHit.Time)) - LocationInProgress;
 
-	UE_LOG(LogMover, VeryVerbose, TEXT("TestMoveToStepOver Fwd: %s (role %i) MoveDelta=%s DidMove=%i"),
-		*GetNameSafe(CapsuleComponent->GetOwner()), CapsuleComponent->GetOwnerRole(), *MoveDelta.ToCompactString(), bDidStepFwd);
+	UE_LOGF(LogMover, VeryVerbose, "TestMoveToStepOver Fwd: %ls (role %i) MoveDelta=%ls DidMove=%i",
+		*GetNameSafe(RootComponent->GetOwner()), RootComponent->GetOwnerRole(), *MoveDelta.ToCompactString(), bDidStepFwd);
 
 	// Check result of forward movement
 	if (StepFwdHit.bBlockingHit)
@@ -870,8 +897,8 @@ bool UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingC
 		if (StepFwdHit.bStartPenetrating)
 		{
 			// Undo movement
-			UE_LOG(LogMover, VeryVerbose, TEXT("Reverting step-fwd attempt during step-up, because we started in a penetrating state"));
-			return false;
+			UE_LOGF(LogMover, VeryVerbose, "Reverting step-fwd attempt during step-up, because we started in a penetrating state");
+			return 0;
 		}
 
 		UMoverComponent* MoverComp = MovingComps.MoverComponent.Get();
@@ -895,6 +922,7 @@ bool UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingC
 		QueuedSubsteps.Add(FMovementSubstep(StepFwdSubstepName, FwdStepDelta, true));
 		LocationInProgress += FwdStepDelta;
 
+		PercentMovementUsed = StepFwdHit.Time;
 
 		// If falling, we only need to try to reach up and fwd. We do not need to continue searching downward.
 		if (bIsFalling)
@@ -906,7 +934,7 @@ bool UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingC
 			}
 
 			OutFinalLocation = LocationInProgress;
-			return true;
+			return PercentMovementUsed;
 		}
 
 
@@ -916,26 +944,28 @@ bool UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingC
 		// locking relevancy so velocity isn't added until it is needed to (adding it to the QueuedSubsteps so it can get added later)
 		InOutMoveRecord.LockRelevancy(false);
 
-		const float ForwardSlideAmount = TestGroundedMoveAlongHitSurface(MovingComps, MoveDelta, LocationInProgress, Rotation, /*bHandleImpact=*/true, MaxStepHeight, MaxWalkSlopeCosine, StepFwdHit, IN OUT InOutMoveRecord);
+		const float ForwardSlideAmount = TestGroundedMoveAlongHitSurface(MovingComps, MoveDelta, LocationInProgress, Rotation, /*bHandleImpact=*/true, MaxStepHeight, FloorCheckSettings.MaxWalkSlopeCosine, StepFwdHit, IN OUT InOutMoveRecord);
 
 		const FVector FwdSlideDelta = (StepFwdHit.TraceStart + ((StepFwdHit.TraceEnd - StepFwdHit.TraceStart) * StepFwdHit.Time)) - LocationInProgress;
 
 		QueuedSubsteps.Add(FMovementSubstep(SlideSubstepName, FwdSlideDelta, true));
 		LocationInProgress += FwdSlideDelta;
 
+		PercentMovementUsed += ForwardSlideAmount * (1 - PercentMovementUsed);
+		
 		InOutMoveRecord.UnlockRelevancy();
 
 		if (bIsFalling)
 		{
-			UE_LOG(LogMover, VeryVerbose, TEXT("Reverting step-fwd attempt during step-up, because we could not adjust without falling"));
-			return false;
+			UE_LOGF(LogMover, VeryVerbose, "Reverting step-fwd attempt during step-up, because we could not adjust without falling");
+			return 0;
 		}
 
 		// If both the forward hit and the deflection got us nowhere, there is no point in this step up.
 		if (ForwardHitTime == 0.f && ForwardSlideAmount == 0.f)
 		{
-			UE_LOG(LogMover, VeryVerbose, TEXT("Reverting step-fwd attempt during step-up, because no movement differences occurred"));
-			return false;
+			UE_LOGF(LogMover, VeryVerbose, "Reverting step-fwd attempt during step-up, because no movement differences occurred");
+			return 0;
 		}
 	}
 	else
@@ -943,6 +973,7 @@ bool UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingC
 		// Our forward move attempt was unobstructed - cache it
 		QueuedSubsteps.Add(FMovementSubstep(StepFwdSubstepName, FwdStepDelta, true));
 		LocationInProgress += FwdStepDelta;
+		PercentMovementUsed = 1.f;
 	}
 
 
@@ -952,15 +983,15 @@ bool UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingC
 	const bool bDidStepDown = UAsyncMovementUtils::TestMoveComponent_Internal(MovingComps, LocationInProgress, LocationInProgress + StepDownAdjustment, Rotation, Rotation, /*bShouldSweep=*/ true, CollisionParams, StepFwdHit);
 
 
-	UE_LOG(LogMover, VeryVerbose, TEXT("TestMoveToStepOver Down: %s (role %i) StepDownAdjustment=%s DidMove=%i"),
-		*GetNameSafe(CapsuleComponent->GetOwner()), CapsuleComponent->GetOwnerRole(), *StepDownAdjustment.ToCompactString(), bDidStepDown);
+	UE_LOGF(LogMover, VeryVerbose, "TestMoveToStepOver Down: %ls (role %i) StepDownAdjustment=%ls DidMove=%i",
+		*GetNameSafe(RootComponent->GetOwner()), RootComponent->GetOwnerRole(), *StepDownAdjustment.ToCompactString(), bDidStepDown);
 
 
 	// If step down was initially penetrating abort the step up
 	if (StepFwdHit.bStartPenetrating)
 	{
-		UE_LOG(LogMover, VeryVerbose, TEXT("Reverting step-down attempt during step-up/step-fwd, because we started in a penetrating state"));
-		return false;
+		UE_LOGF(LogMover, VeryVerbose, "Reverting step-down attempt during step-up/step-fwd, because we started in a penetrating state");
+		return 0;
 	}
 
 	FOptionalFloorCheckResult StepDownResult;
@@ -970,49 +1001,49 @@ bool UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingC
 		const float DeltaDot = (StepFwdHit.ImpactPoint.Dot(UpDirection)) - PawnFloorPointDot;
 		if (DeltaDot > MaxStepHeight)
 		{
-			UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, because it made us travel too high (too high Height %.3f) up from floor base %f to %f"), DeltaDot, PawnInitialFloorBaseDot, StepFwdHit.ImpactPoint.Z);
-			return false;
+			UE_LOGF(LogMover, VeryVerbose, "Reject step-down attempt during step-up/step-fwd, because it made us travel too high (too high Height %.3f) up from floor base %f to %f", DeltaDot, PawnInitialFloorBaseDot, StepFwdHit.ImpactPoint.Z);
+			return 0;
 		}
 
 		// Reject unwalkable surface normals here.
-		if (!UFloorQueryUtils::IsHitSurfaceWalkable(StepFwdHit, UpDirection, MaxWalkSlopeCosine))
+		if (!UFloorQueryUtils::IsHitSurfaceWalkable(StepFwdHit, UpDirection, FloorCheckSettings.MaxWalkSlopeCosine))
 		{
 			// Reject if normal opposes movement direction
 			const bool bNormalTowardsMe = (MoveDelta | StepFwdHit.ImpactNormal) < 0.f;
 			if (bNormalTowardsMe)
 			{
-				UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, due to unwalkable normal %s opposed to movement"), *StepFwdHit.ImpactNormal.ToString());
-				return false;
+				UE_LOGF(LogMover, VeryVerbose, "Reject step-down attempt during step-up/step-fwd, due to unwalkable normal %ls opposed to movement", *StepFwdHit.ImpactNormal.ToString());
+				return 0;
 			}
 
 			// Also reject if we would end up being higher than our starting location by stepping down.
 			// It's fine to step down onto an unwalkable normal below us, we will just slide off. Rejecting those moves would prevent us from being able to walk off the edge.
 			if (StepFwdHit.Location.Dot(UpDirection) > OldLocationDot)
 			{
-				UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, due to unwalkable normal %s above old position)"), *StepFwdHit.ImpactNormal.ToString());
-				return false;
+				UE_LOGF(LogMover, VeryVerbose, "Reject step-down attempt during step-up/step-fwd, due to unwalkable normal %ls above old position)", *StepFwdHit.ImpactNormal.ToString());
+				return 0;
 			}
 		}
 
-		// Reject moves where the downward sweep hit something very close to the edge of the capsule. This maintains consistency with FindFloor as well.
+		// Reject moves where the downward sweep hit something very close to the edge of the shape. This maintains consistency with FindFloor as well.
 		if (!UFloorQueryUtils::IsWithinEdgeTolerance(StepFwdHit.Location, StepFwdHit.ImpactPoint, PawnRadius, UpDirection))
 		{
-			UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, due to being outside edge tolerance"));
-			return false;
+			UE_LOGF(LogMover, VeryVerbose, "Reject step-down attempt during step-up/step-fwd, due to being outside edge tolerance");
+			return 0;
 		}
 
 		// Don't step up onto invalid surfaces if traveling higher.
 		if (DeltaDot > 0.f && !UGroundMovementUtils::CanStepUpOnHitSurface(StepFwdHit))
 		{
-			UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, due to being up onto surface with !CanStepUpOnHitSurface"));
-			return false;
+			UE_LOGF(LogMover, VeryVerbose, "Reject step-down attempt during step-up/step-fwd, due to being up onto surface with !CanStepUpOnHitSurface");
+			return 0;
 		}
 
 		// See if we can validate the floor as a result of this step down. In almost all cases this should succeed, and we can avoid computing the floor outside this method.
 		if (OutFloorTestResult != NULL)
 		{
 
-			UFloorQueryUtils::FindFloor(MovingComps, FloorSweepDistance, MaxWalkSlopeCosine, bUseFlatBaseForFloorChecks, LocationInProgress, StepDownResult.FloorTestResult);
+			UFloorQueryUtils::FindFloor(MovingComps, FloorCheckSettings, LocationInProgress, StepDownResult.FloorTestResult);
 
 			// Reject unwalkable normals if we end up higher than our initial height.
 			// It's fine to walk down onto an unwalkable surface, don't reject those moves.
@@ -1023,8 +1054,8 @@ bool UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingC
 				const float MAX_STEP_SIDE_DOT = 0.08f; // TODO: Move magic numbers elsewhere
 				if (!StepDownResult.FloorTestResult.bBlockingHit && StepSideDot < MAX_STEP_SIDE_DOT)
 				{
-					UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, due to it being an unperchable step"));
-					return false;
+					UE_LOGF(LogMover, VeryVerbose, "Reject step-down attempt during step-up/step-fwd, due to it being an unperchable step");
+					return 0;
 				}
 			}
 
@@ -1052,5 +1083,17 @@ bool UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingC
 	}
 
 	OutFinalLocation = LocationInProgress;
-	return true;
+	return PercentMovementUsed;
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+float UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, float MaxWalkSlopeCosine, bool bUseFlatBaseForFloorChecks, float FloorSweepDistance, const FVector& MoveDelta, const FQuat& Rotation, const FHitResult& MoveHitResult, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutFloorTestResult, FVector& OutFinalLocation, FMovementRecord& InOutMoveRecord, float PerchRadiusThreshold)
+{
+	FFloorCheckSettings Settings;
+	Settings.FloorSweepDistance = FloorSweepDistance;
+	Settings.MaxWalkSlopeCosine = MaxWalkSlopeCosine;
+	Settings.bUseFlatBaseForFloorChecks = bUseFlatBaseForFloorChecks;
+	Settings.PerchRadiusThreshold = PerchRadiusThreshold;
+	return TestMoveToStepOver(MovingComps, GravDir, MaxStepHeight, Settings, MoveDelta, Rotation, MoveHitResult, CurrentFloor, bIsFalling, OutFloorTestResult, OutFinalLocation, InOutMoveRecord);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

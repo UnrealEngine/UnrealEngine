@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
-#include "MuT/NodeModifier.h"
+#include "MuT/NodeSurfaceModifier.h"
 #include "MuR/Types.h"
 
 #include "CustomizableObjectNodeModifierClipMorph.generated.h"

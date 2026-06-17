@@ -6,6 +6,8 @@ public class CrashDebugHelper : ModuleRules
 {
 	public CrashDebugHelper(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		PrivateIncludePaths.AddRange(
 			new string[] {
 				"Developer/CrashDebugHelper/Private/",

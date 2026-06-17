@@ -35,6 +35,10 @@
 #include "/Engine/Private/RayTracing/TraceRayInlineD3D12.ush"
 #endif // COMPILER_VULKAN
 
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+#	include "/Engine/Public/NvidiaExtensionsCommon.ush"
+#endif
+
 #ifndef PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_NORMALS
 #	define PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_NORMALS 0
 #endif // PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_NORMALS
@@ -108,6 +112,9 @@ FTraceRayInlineResult TraceRayInlineWithCallback(RaytracingAccelerationStructure
 			CandidateTraceRayResult.InstanceIndex = RayQ.CandidateInstanceIndex();
 			CandidateTraceRayResult.PrimitiveIndex = RayQ.CandidatePrimitiveIndex();
 			CandidateTraceRayResult.GeometryIndex = RayQ.CandidateGeometryIndex();
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+			CandidateTraceRayResult.ClusterID = TraceRayInlineContext.bOutputClusterID ? NvRtGetCandidateClusterID(RayQ) : 0;
+#endif
 			CandidateTraceRayResult.Barycentrics = RayQ.CandidateTriangleBarycentrics();
 			CandidateTraceRayResult.bIsFrontFace = RayQ.CandidateTriangleFrontFace();
 			CandidateTraceRayResult.InstanceContributionToHitGroupIndex = RayQ.CandidateInstanceContributionToHitGroupIndex();
@@ -137,6 +144,9 @@ FTraceRayInlineResult TraceRayInlineWithCallback(RaytracingAccelerationStructure
 		TraceRayResult.InstanceIndex = RayQ.CommittedInstanceIndex();
 		TraceRayResult.PrimitiveIndex = RayQ.CommittedPrimitiveIndex();
 		TraceRayResult.GeometryIndex = RayQ.CommittedGeometryIndex();
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+		TraceRayResult.ClusterID = TraceRayInlineContext.bOutputClusterID ? NvRtGetCommittedClusterID(RayQ) : 0;
+#endif
 		TraceRayResult.Barycentrics = RayQ.CommittedTriangleBarycentrics();
 		TraceRayResult.bIsFrontFace = RayQ.CommittedTriangleFrontFace();
 		TraceRayResult.InstanceContributionToHitGroupIndex = RayQ.CommittedInstanceContributionToHitGroupIndex();
@@ -164,6 +174,9 @@ FTraceRayInlineResult TraceRayInlineWithCallback(RaytracingAccelerationStructure
 		TraceRayResult.InstanceIndex = RayQ.CommittedInstanceIndex();
 		TraceRayResult.PrimitiveIndex = RayQ.CommittedPrimitiveIndex();
 		TraceRayResult.GeometryIndex = RayQ.CommittedGeometryIndex();
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+		TraceRayResult.ClusterID = TraceRayInlineContext.bOutputClusterID ? NvRtGetCommittedClusterID(RayQ) : 0;
+#endif
 		TraceRayResult.Barycentrics = float2(0.0f, 0.0f); // ignored for procedural
 		TraceRayResult.bIsFrontFace = true; // ignored for procedural
 		TraceRayResult.InstanceContributionToHitGroupIndex = RayQ.CommittedInstanceContributionToHitGroupIndex();

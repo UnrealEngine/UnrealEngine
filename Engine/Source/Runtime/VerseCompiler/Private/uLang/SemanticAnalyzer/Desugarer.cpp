@@ -17,28 +17,27 @@
 namespace
 {
 namespace Vst = Verse::Vst;
-using namespace uLang;
 
 class CDesugarerImpl
 {
 public:
 
-    CDesugarerImpl(CSymbolTable& Symbols, CDiagnostics& Diagnostics): _Symbols(Symbols), _Diagnostics(Diagnostics) {}
+    CDesugarerImpl(uLang::CSymbolTable& Symbols, uLang::CDiagnostics& Diagnostics): _Symbols(Symbols), _Diagnostics(Diagnostics) {}
 
-    TSRef<CAstProject> DesugarProject(const Vst::Project& VstProject)
+    uLang::TSRef<uLang::CAstProject> DesugarProject(const Vst::Project& VstProject)
     {
         // Desugar all the project's packages (and build vertex array for Tarjan's algorithm).
         struct SPackageVertex
         {
-            TSRef<CAstPackage> Package;
-            TArray<int32_t> Dependencies; // Indices of vertices this package depends on
-            int32_t DepthIndex = IndexNone;
-            int32_t LowLink = IndexNone;
+            uLang::TSRef<uLang::CAstPackage> Package;
+            uLang::TArray<int32_t> Dependencies; // Indices of vertices this package depends on
+            int32_t DepthIndex = uLang::IndexNone;
+            int32_t LowLink = uLang::IndexNone;
             bool bOnStack = false;            
         };
-        TArray<SPackageVertex> Vertices;
+        uLang::TArray<SPackageVertex> Vertices;
         Vertices.Reserve(VstProject.GetChildCount());
-        for (const TSRef<Vst::Node>& VstPackage : VstProject.GetChildren())
+        for (const Vst::TNodeRef<Vst::Node>& VstPackage : VstProject.GetChildren())
         {
             ULANG_ASSERTF(VstPackage->GetElementType() == Vst::NodeType::Package, "Toolchain must ensure that a project only ever contains packages.");
             Vertices.Add({ DesugarPackage(static_cast<const Vst::Package&>(*VstPackage)), {} });
@@ -53,29 +52,29 @@ public:
                 Vertex.Dependencies.Reserve(VstPackage->_DependencyPackages.Num());
                 Vertex.Package->_Dependencies.Reserve(VstPackage->_DependencyPackages.Num());
 
-                for (const CUTF8String& DependencyName : VstPackage->_DependencyPackages)
+                for (const uLang::CUTF8String& DependencyName : VstPackage->_DependencyPackages)
                 {
                     int32_t DependencyIndex = Vertices.IndexOfByPredicate([&DependencyName](const SPackageVertex& DependencyVertex) { return DependencyVertex.Package->_Name == DependencyName; });
-                    if (DependencyIndex != IndexNone)
+                    if (DependencyIndex != uLang::IndexNone)
                     {
                         Vertex.Dependencies.Add(DependencyIndex);
                         Vertex.Package->_Dependencies.Add(Vertices[DependencyIndex].Package);
                     }
-                    else if (Vertex.Package->_Role != ConstraintPackageRole)
+                    else if (Vertex.Package->_Role != uLang::ConstraintPackageRole)
                     {
-                        AppendGlitch(VstPackage, EDiagnostic::ErrSemantic_UnknownPackageDependency,
-                            CUTF8String("Package `%s` specifies dependency `%s` which does not exist.", *Vertex.Package->_Name, *DependencyName));
+                        AppendGlitch(VstPackage, uLang::EDiagnostic::ErrSemantic_UnknownPackageDependency,
+                            uLang::CUTF8String("Package `%s` specifies dependency `%s` which does not exist.", *Vertex.Package->_Name, *DependencyName));
                     }
                 }
             }
         }
 
         // Prepare new AST project
-        TSRef<CAstProject> AstProject = TSRef<CAstProject>::New(VstProject._Name);
+        uLang::TSRef<uLang::CAstProject> AstProject = uLang::TSRef<uLang::CAstProject>::New(VstProject._Name);
         AstProject->ReserveCompilationUnits(VstProject.GetChildCount());
 
         // Run Tarjan's algorithm to generate the compilation units (SCCs)
-        TArray<int32_t> Stack;
+        uLang::TArray<int32_t> Stack;
         Stack.Reserve(Vertices.Num());
         int32_t CurrentDepthIndex = 0;
         auto StrongConnect = [&AstProject, &Vertices, &Stack, &CurrentDepthIndex](int32_t V, const auto& StrongConnectRef) -> void
@@ -90,11 +89,11 @@ public:
                 for (int32_t W : Vertex.Dependencies)
                 {
                     SPackageVertex& DependencyVertex = Vertices[W];
-                    if (DependencyVertex.DepthIndex == IndexNone)
+                    if (DependencyVertex.DepthIndex == uLang::IndexNone)
                     {
                         // Dependency W has not yet been visited - recurse on it
                         StrongConnectRef(W, StrongConnectRef);
-                        Vertex.LowLink = CMath::Min(Vertex.LowLink, DependencyVertex.LowLink);
+                        Vertex.LowLink = uLang::CMath::Min(Vertex.LowLink, DependencyVertex.LowLink);
                     }
                     else if (DependencyVertex.bOnStack)
                     {
@@ -102,7 +101,7 @@ public:
                         // If W is not on stack, then (V, W) is an edge pointing to an SCC already found and must be ignored
                         // The next line may look odd - but is correct.
                         // It says DependencyVertex.DepthIndex not DependencyVertex.LowLink - that is deliberate and from the original paper
-                        Vertex.LowLink = CMath::Min(Vertex.LowLink, DependencyVertex.DepthIndex);
+                        Vertex.LowLink = uLang::CMath::Min(Vertex.LowLink, DependencyVertex.DepthIndex);
                     }
                 }
 
@@ -112,7 +111,7 @@ public:
                     // Since Tarjan's algorithm does a depth-first search, compilation units
                     // will be generated in depth-first order which is the order we desire
                     // therefore no explicit sorting of compilation units is required after this algorithm is done
-                    TSRef<CAstCompilationUnit> CompilationUnit = TSRef<CAstCompilationUnit>::New();
+                    uLang::TSRef<uLang::CAstCompilationUnit> CompilationUnit = uLang::TSRef<uLang::CAstCompilationUnit>::New();
                     int32_t W;
                     do
                     {
@@ -120,26 +119,26 @@ public:
                         SPackageVertex& SCCVertex = Vertices[W];
                         SCCVertex.bOnStack = false;
                         SCCVertex.Package->_CompilationUnit = CompilationUnit;
-                        CompilationUnit->AppendPackage(Move(SCCVertex.Package));
+                        CompilationUnit->AppendPackage(uLang::Move(SCCVertex.Package));
                     } while (W != V);
-                    AstProject->AppendCompilationUnit(Move(CompilationUnit));
+                    AstProject->AppendCompilationUnit(uLang::Move(CompilationUnit));
                 }
             };
         for (int32_t Index = 0; Index < Vertices.Num(); ++Index)
         {
-            if (Vertices[Index].DepthIndex == IndexNone)
+            if (Vertices[Index].DepthIndex == uLang::IndexNone)
             {
                 StrongConnect(Index, StrongConnect);
             }
         }
 
         VstProject.AddMapping(&*AstProject);
-        return Move(AstProject);
+        return uLang::Move(AstProject);
     }
 
 private:
 
-    TSRef<CAstPackage> DesugarPackage(const Vst::Package& VstPackage)
+    uLang::TSRef<uLang::CAstPackage> DesugarPackage(const Vst::Package& VstPackage)
     {
         // Turn the language version override into an effective version.
         uint32_t EffectiveVerseVersion = VstPackage._VerseVersion.Get(Verse::Version::Default);
@@ -148,11 +147,11 @@ private:
         {
             AppendGlitch(
                 &VstPackage,
-                EDiagnostic::ErrSystem_InvalidVerseVersion,
-                CUTF8String("Invalid Verse version for package %s: %u", VstPackage._Name.AsCString(), EffectiveVerseVersion));
+                uLang::EDiagnostic::ErrSystem_InvalidVerseVersion,
+                uLang::CUTF8String("Invalid Verse version for package %s: %u", VstPackage._Name.AsCString(), EffectiveVerseVersion));
         }
 
-        TSRef<CAstPackage> AstPackage = TSRef<CAstPackage>::New(
+        uLang::TSRef<uLang::CAstPackage> AstPackage = uLang::TSRef<uLang::CAstPackage>::New(
             VstPackage._Name,
             VstPackage._VersePath,
             VstPackage._VerseScope,
@@ -163,10 +162,10 @@ private:
             VstPackage._bTreatModulesAsImplicit,
             VstPackage._bAllowExperimental);
 
-        TGuardValue<CAstPackage*> CurrentPackageGuard(_Package, AstPackage.Get());
+        uLang::TGuardValue<uLang::CAstPackage*> CurrentPackageGuard(_Package, AstPackage.Get());
 
         // Desugar all the package's modules or snippets.
-        for (const TSRef<Vst::Node>& VstNode : VstPackage.GetChildren())
+        for (const Vst::TNodeRef<Vst::Node>& VstNode : VstPackage.GetChildren())
         {
             if (VstNode->GetElementType() == Vst::NodeType::Module)
             {
@@ -183,12 +182,12 @@ private:
         }
         
         VstPackage.AddMapping(&*AstPackage);
-        return Move(AstPackage);
+        return uLang::Move(AstPackage);
     }
     
-    TSRef<CExprModuleDefinition> DesugarModule(const Vst::Module& VstModule)
+    uLang::TSRef<uLang::CExprModuleDefinition> DesugarModule(const Vst::Module& VstModule)
     {
-        TSRef<CExprModuleDefinition> AstModule = TSRef<CExprModuleDefinition>::New(VstModule._Name);
+        uLang::TSRef<uLang::CExprModuleDefinition> AstModule = uLang::TSRef<uLang::CExprModuleDefinition>::New(VstModule._Name);
 
         // Is a vmodule file present?
         if (VstModule._FilePath.ToStringView().EndsWith(".vmodule"))
@@ -198,7 +197,7 @@ private:
         }
 
         // Desugar the module's children, which may be either submodules or snippets.
-        for (const TSRef<Vst::Node>& VstNode : VstModule.GetChildren())
+        for (const Vst::TNodeRef<Vst::Node>& VstNode : VstModule.GetChildren())
         {
             if (VstNode->GetElementType() == Vst::NodeType::Module)
             {
@@ -215,15 +214,15 @@ private:
         }
         
         VstModule.AddMapping(&*AstModule);
-        return Move(AstModule);
+        return uLang::Move(AstModule);
     }
     
-    TSRef<CExprSnippet> DesugarSnippet(const Vst::Snippet& VstSnippet)
+    uLang::TSRef<uLang::CExprSnippet> DesugarSnippet(const Vst::Snippet& VstSnippet)
     {
-        TSRef<CExprSnippet> AstSnippet = TSRef<CExprSnippet>::New(VstSnippet._Path);
+        uLang::TSRef<uLang::CExprSnippet> AstSnippet = uLang::TSRef<uLang::CExprSnippet>::New(VstSnippet._Path);
 
         // Desugar all the snippet's top-level expressions.
-        for (const TSRef<Vst::Node>& VstNode : VstSnippet.GetChildren())
+        for (const Vst::TNodeRef<Vst::Node>& VstNode : VstSnippet.GetChildren())
         {
             if (!VstNode->IsA<Vst::Comment>())
             {
@@ -232,10 +231,10 @@ private:
         }
         
         VstSnippet.AddMapping(&*AstSnippet);
-        return Move(AstSnippet);
+        return uLang::Move(AstSnippet);
     }
     
-    TSRef<CExpressionBase> DesugarClauseAsExpression(const Vst::Node& MaybeClauseVst)
+    uLang::TSRef<uLang::CExpressionBase> DesugarClauseAsExpression(const Vst::Node& MaybeClauseVst)
     {
         if (MaybeClauseVst.GetElementType() != Verse::Vst::NodeType::Clause)
         {
@@ -277,29 +276,29 @@ private:
         }
     }
 
-    TSRef<CExpressionBase> DesugarWhere(const Vst::Where& WhereVst)
+    uLang::TSRef<uLang::CExpressionBase> DesugarWhere(const Vst::Where& WhereVst)
     {
-        TSRef<CExpressionBase> LhsAst = DesugarExpressionVst(*WhereVst.GetLhs());
+        uLang::TSRef<uLang::CExpressionBase> LhsAst = DesugarExpressionVst(*WhereVst.GetLhs());
         Vst::Where::RhsView RhsVstView = WhereVst.GetRhs();
-        TSPtrArray<CExpressionBase> RhsAst;
+        uLang::TSPtrArray<uLang::CExpressionBase> RhsAst;
         RhsAst.Reserve(RhsVstView.Num());
-        for (const TSRef<Vst::Node>& RhsVst : RhsVstView)
+        for (const Vst::TNodeRef<Vst::Node>& RhsVst : RhsVstView)
         {
             RhsAst.Add(DesugarExpressionVst(*RhsVst));
         }
-        return AddMapping(WhereVst, TSRef<CExprWhere>::New(Move(LhsAst), Move(RhsAst)));
+        return AddMapping(WhereVst, uLang::TSRef<uLang::CExprWhere>::New(uLang::Move(LhsAst), uLang::Move(RhsAst)));
     }
 
-    TSRef<CExpressionBase> DesugarMutation(const Vst::Mutation& MutationVst)
+    uLang::TSRef<uLang::CExpressionBase> DesugarMutation(const Vst::Mutation& MutationVst)
     {
         switch (MutationVst._Keyword)
         {
         case Vst::Mutation::EKeyword::Var:
-            return AddMapping(MutationVst, TSRef<CExprVar>::New(MutationVst._bLive, DesugarExpressionVst(*MutationVst.Child())));
+            return AddMapping(MutationVst, uLang::TSRef<uLang::CExprVar>::New(MutationVst._bLive, DesugarExpressionVst(*MutationVst.Child())));
         case Vst::Mutation::EKeyword::Set:
-            return AddMapping(MutationVst, TSRef<CExprSet>::New(MutationVst._bLive, DesugarExpressionVst(*MutationVst.Child())));
+            return AddMapping(MutationVst, uLang::TSRef<uLang::CExprSet>::New(MutationVst._bLive, DesugarExpressionVst(*MutationVst.Child())));
         case Vst::Mutation::EKeyword::Live:
-            return AddMapping(MutationVst, TSRef<CExprLive>::New(DesugarExpressionVst(*MutationVst.Child())));
+            return AddMapping(MutationVst, uLang::TSRef<uLang::CExprLive>::New(DesugarExpressionVst(*MutationVst.Child())));
         default:
             ULANG_UNREACHABLE();
         }
@@ -314,21 +313,21 @@ private:
         const Vst::Identifier* Type;
     };
 
-    TSRef<CExpressionBase> DesugarLocalizableOld(
+    uLang::TSRef<uLang::CExpressionBase> DesugarLocalizableOld(
         const Vst::Definition& DefinitionVst,
         const Vst::Identifier& MessageKeyVst,
-        const CUTF8String& MessageDefaultText,
-        const TSRef<Vst::Node>& MessageTypeVst,
-        const TArray<SNameTypeIdentifierPair>& NameTypePairs,
+        const uLang::CUTF8String& MessageDefaultText,
+        const Vst::TNodeRef<Vst::Node>& MessageTypeVst,
+        const uLang::TArray<SNameTypeIdentifierPair>& NameTypePairs,
         bool bIsFunction)
     {
-        const CSymbol MessageKeySymbol = VerifyAddSymbol(&MessageKeyVst, MessageKeyVst._OriginalCode);
+        const uLang::CSymbol MessageKeySymbol = VerifyAddSymbol(&MessageKeyVst, MessageKeyVst._OriginalCode);
 
-        TArray<TSRef<CExpressionBase>> MapClauseExprs;
+        uLang::TArray<uLang::TSRef<uLang::CExpressionBase>> MapClauseExprs;
 
-        const CSymbol MakeLocalizableSymbol = _Symbols.AddChecked("MakeLocalizableValue");
+        const uLang::CSymbol MakeLocalizableSymbol = _Symbols.AddChecked("MakeLocalizableValue");
 
-        TSRef<CExprIdentifierUnresolved> MakeLocalizableIdentifier = TSRef<CExprIdentifierUnresolved>::New(MakeLocalizableSymbol);
+        uLang::TSRef<uLang::CExprIdentifierUnresolved> MakeLocalizableIdentifier = uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(MakeLocalizableSymbol);
         MakeLocalizableIdentifier->SetNonReciprocalMappedVstNode(&DefinitionVst);
 
         // ** special exception here to allow looking up this identifier which is <epic_internal> to 
@@ -336,17 +335,17 @@ private:
         // code that depends on internal details of the message type
         MakeLocalizableIdentifier->GrantUnrestrictedAccess();
 
-        auto CreateArgDefinition = [this, &MapClauseExprs, &DefinitionVst, &MakeLocalizableIdentifier](const SNameTypeIdentifierPair& NameTypePair) -> TSRef<CExprDefinition>
+        auto CreateArgDefinition = [this, &MapClauseExprs, &DefinitionVst, &MakeLocalizableIdentifier](const SNameTypeIdentifierPair& NameTypePair) -> uLang::TSRef<uLang::CExprDefinition>
         {
-            const CSymbol NameSymbol = VerifyAddSymbol(NameTypePair.Name, NameTypePair.Name->_OriginalCode);
-            const CSymbol TypeSymbol = VerifyAddSymbol(NameTypePair.Type, NameTypePair.Type->_OriginalCode);
+            const uLang::CSymbol NameSymbol = VerifyAddSymbol(NameTypePair.Name, NameTypePair.Name->_OriginalCode);
+            const uLang::CSymbol TypeSymbol = VerifyAddSymbol(NameTypePair.Type, NameTypePair.Type->_OriginalCode);
 
-            TSRef<CExpressionBase> NameIdentifier = AddMapping(*NameTypePair.Name, TSRef<CExprIdentifierUnresolved>::New(NameSymbol));
-            TSRef<CExpressionBase> TypeIdentifier = AddMapping(*NameTypePair.Type, TSRef<CExprIdentifierUnresolved>::New(TypeSymbol));
+            uLang::TSRef<uLang::CExpressionBase> NameIdentifier = AddMapping(*NameTypePair.Name, uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(NameSymbol));
+            uLang::TSRef<uLang::CExpressionBase> TypeIdentifier = AddMapping(*NameTypePair.Type, uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(TypeSymbol));
 
             // create the function parameter definition
-            TSRef<CExprDefinition> ArgDefinition =
-                TSRef<CExprDefinition>::New(
+            uLang::TSRef<uLang::CExprDefinition> ArgDefinition =
+                uLang::TSRef<uLang::CExprDefinition>::New(
                     NameIdentifier,
                     TypeIdentifier,
                     nullptr);
@@ -354,22 +353,22 @@ private:
 
             // create an invocation passing the argument to MakeLocalizableValue
             // so it can be added to the Substitutions map
-            TSRef<CExprInvocation> MakeLocalizableValueInvocation =
-                TSRef<CExprInvocation>::New(
-                    CExprInvocation::EBracketingStyle::Parentheses,
+            uLang::TSRef<uLang::CExprInvocation> MakeLocalizableValueInvocation =
+                uLang::TSRef<uLang::CExprInvocation>::New(
+                    uLang::CExprInvocation::EBracketingStyle::Parentheses,
                     MakeLocalizableIdentifier,
                     NameIdentifier);
             MakeLocalizableValueInvocation->SetNonReciprocalMappedVstNode(&DefinitionVst);
 
-            TSRef<CExprString> ArgNameString = TSRef<CExprString>::New(NameTypePair.Name->_OriginalCode);
+            uLang::TSRef<uLang::CExprString> ArgNameString = uLang::TSRef<uLang::CExprString>::New(NameTypePair.Name->_OriginalCode);
             ArgNameString->SetNonReciprocalMappedVstNode(NameTypePair.Name);
 
-            TSRef<CExprFunctionLiteral> MapClauseExpr =
-                TSRef<CExprFunctionLiteral>::New(
-                    Move(ArgNameString),
+            uLang::TSRef<uLang::CExprFunctionLiteral> MapClauseExpr =
+                uLang::TSRef<uLang::CExprFunctionLiteral>::New(
+                    uLang::Move(ArgNameString),
                     MakeLocalizableValueInvocation);
             MapClauseExpr->SetNonReciprocalMappedVstNode(&DefinitionVst);
-            MapClauseExprs.Add(Move(MapClauseExpr));
+            MapClauseExprs.Add(uLang::Move(MapClauseExpr));
 
             return ArgDefinition;
         };
@@ -377,9 +376,9 @@ private:
         // in the function case, we have to differentiate between a single
         // parameter function and a multi-parameter function where for
         // multi-parameter functions the AST is expected to have the
-        // list of definitions wrapped by a CExprMakeTuple node, but
+        // list of definitions wrapped by a uLang::CExprMakeTuple node, but
         // single parameter functions should not be wrapped
-        TSPtr<CExpressionBase> ElementArguments;
+        uLang::TSPtr<uLang::CExpressionBase> ElementArguments;
 
         if (NameTypePairs.Num() == 1)
         {
@@ -388,8 +387,8 @@ private:
         else
         {
             // multi-parameter functions need to wrap the 
-            // definitions in a CExprMakeTuple node
-            TSRef<CExprMakeTuple> ElementArgumentsTuple = TSRef<CExprMakeTuple>::New();
+            // definitions in a uLang::CExprMakeTuple node
+            uLang::TSRef<uLang::CExprMakeTuple> ElementArgumentsTuple = uLang::TSRef<uLang::CExprMakeTuple>::New();
             ElementArgumentsTuple->SetNonReciprocalMappedVstNode(&DefinitionVst);
 
             for (const SNameTypeIdentifierPair& NameTypePair : NameTypePairs)
@@ -397,44 +396,44 @@ private:
                 ElementArgumentsTuple->AppendSubExpr(CreateArgDefinition(NameTypePair));
             }
 
-            ElementArguments = Move(ElementArgumentsTuple);
+            ElementArguments = uLang::Move(ElementArgumentsTuple);
         }
 
-        TSRefArray<CExpressionBase> ArgumentExprs;
+        uLang::TArray<uLang::TSRef<uLang::CExpressionBase>> ArgumentExprs;
 
         {
             // Key argument
 
             // for the function case, the current scope will include the function name, so we pass the null symbol here
-            TSRef<CExprPathPlusSymbol> KeyPath = TSRef<CExprPathPlusSymbol>::New(bIsFunction ? CSymbol() : MessageKeySymbol);
+            uLang::TSRef<uLang::CExprPathPlusSymbol> KeyPath = uLang::TSRef<uLang::CExprPathPlusSymbol>::New(bIsFunction ? uLang::CSymbol() : MessageKeySymbol);
             KeyPath->SetNonReciprocalMappedVstNode(&MessageKeyVst);
 
-            ArgumentExprs.Add(Move(KeyPath));
+            ArgumentExprs.Add(uLang::Move(KeyPath));
         }
 
         {
             // DefaultText argument
-            TSRef<CExpressionBase> DefaultTextString = TSRef<CExprString>::New(MessageDefaultText);
+            uLang::TSRef<uLang::CExpressionBase> DefaultTextString = uLang::TSRef<uLang::CExprString>::New(MessageDefaultText);
 
-            ArgumentExprs.Add(Move(DefaultTextString));
+            ArgumentExprs.Add(uLang::Move(DefaultTextString));
         }
 
         {
             // Substitutions argument
-            const CSymbol MapSymbol = _Symbols.AddChecked("map");
-            TSRef<CExprIdentifierUnresolved> MapIdentifier = TSRef<CExprIdentifierUnresolved>::New(MapSymbol);
+            const uLang::CSymbol MapSymbol = _Symbols.AddChecked("map");
+            uLang::TSRef<uLang::CExprIdentifierUnresolved> MapIdentifier = uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(MapSymbol);
             MapIdentifier->SetNonReciprocalMappedVstNode(&DefinitionVst);
-            TSRef<CExprMacroCall> MapMacroExpr = TSRef<CExprMacroCall>::New(MapIdentifier);
+            uLang::TSRef<uLang::CExprMacroCall> MapMacroExpr = uLang::TSRef<uLang::CExprMacroCall>::New(MapIdentifier);
             MapMacroExpr->SetNonReciprocalMappedVstNode(&DefinitionVst);
-            MapMacroExpr->AppendClause(CExprMacroCall::CClause(EMacroClauseTag::None, Verse::Vst::Clause::EForm::Synthetic, Move(MapClauseExprs)));
+            MapMacroExpr->AppendClause(uLang::CExprMacroCall::CClause(uLang::EMacroClauseTag::None, Verse::Vst::Clause::EForm::Synthetic, uLang::Move(MapClauseExprs)));
 
-            ArgumentExprs.Add(Move(MapMacroExpr));
+            ArgumentExprs.Add(uLang::Move(MapMacroExpr));
         }
 
-        TSRef<CExprMakeTuple> ArgTuple = WrapExpressionListInTuple(Move(ArgumentExprs), DefinitionVst, false);
+        uLang::TSRef<uLang::CExprMakeTuple> ArgTuple = WrapExpressionListInTuple(uLang::Move(ArgumentExprs), DefinitionVst, false);
 
-        const CSymbol MakeMessageSymbol = _Symbols.AddChecked("MakeMessageInternal");
-        TSRef<CExprIdentifierUnresolved> MakeMessageIdentifier = TSRef<CExprIdentifierUnresolved>::New(MakeMessageSymbol);
+        const uLang::CSymbol MakeMessageSymbol = _Symbols.AddChecked("MakeMessageInternal");
+        uLang::TSRef<uLang::CExprIdentifierUnresolved> MakeMessageIdentifier = uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(MakeMessageSymbol);
 
         // ** special exception here to allow looking up this identifier which is <epic_internal> to 
         // another module, we're doing this as a short term protection against users writing 
@@ -443,31 +442,31 @@ private:
 
         MakeMessageIdentifier->SetNonReciprocalMappedVstNode(&DefinitionVst);
 
-        TSRef<CExprInvocation> MakeMessageInvocation =
-            TSRef<CExprInvocation>::New(
-                CExprInvocation::EBracketingStyle::Parentheses,
-                Move(MakeMessageIdentifier),
-                Move(ArgTuple));
+        uLang::TSRef<uLang::CExprInvocation> MakeMessageInvocation =
+            uLang::TSRef<uLang::CExprInvocation>::New(
+                uLang::CExprInvocation::EBracketingStyle::Parentheses,
+                uLang::Move(MakeMessageIdentifier),
+                uLang::Move(ArgTuple));
         MakeMessageInvocation->SetNonReciprocalMappedVstNode(&DefinitionVst);
 
         // We explicitly desugar the identifier because the localizable definition may have an explicit qualifer.
         // i.e. `(super_class:)MyMessage<localizes><override>:message="B"`
-        TSRef<CExpressionBase> MessageKeyIdentifier = DesugarIdentifier(MessageKeyVst);
+        uLang::TSRef<uLang::CExpressionBase> MessageKeyIdentifier = DesugarIdentifier(MessageKeyVst);
 
         if (MessageKeyVst.HasAttributes())
         {
             MessageKeyIdentifier->_Attributes = DesugarAttributes(MessageKeyVst.GetAux()->GetChildren());
         }
 
-        TSPtr<CExpressionBase> DefinitionElement;
+        uLang::TSPtr<uLang::CExpressionBase> DefinitionElement;
 
         if (bIsFunction)
         {
-            TSRef<CExprInvocation> ElementInvocation =
-                TSRef<CExprInvocation>::New(
-                    CExprInvocation::EBracketingStyle::Parentheses,
-                    Move(MessageKeyIdentifier),
-                    Move(ElementArguments.AsRef()));
+            uLang::TSRef<uLang::CExprInvocation> ElementInvocation =
+                uLang::TSRef<uLang::CExprInvocation>::New(
+                    uLang::CExprInvocation::EBracketingStyle::Parentheses,
+                    uLang::Move(MessageKeyIdentifier),
+                    uLang::Move(ElementArguments.AsRef()));
             ElementInvocation->SetNonReciprocalMappedVstNode(&DefinitionVst);
             DefinitionElement = ElementInvocation;
         }
@@ -476,7 +475,7 @@ private:
             DefinitionElement = MessageKeyIdentifier;
         }
 
-        TSRef<CExprDefinition> Definition = TSRef<CExprDefinition>::New(DefinitionElement.AsRef(), DesugarExpressionVst(*MessageTypeVst), Move(MakeMessageInvocation));
+        uLang::TSRef<uLang::CExprDefinition> Definition = uLang::TSRef<uLang::CExprDefinition>::New(DefinitionElement.AsRef(), DesugarExpressionVst(*MessageTypeVst), uLang::Move(MakeMessageInvocation));
         return Definition;
     }
 
@@ -484,11 +483,11 @@ private:
 
     void FillinClauseExprs(
         const Vst::Definition& DefinitionVst,
-        TArray<TSRef<CExpressionBase>>& MapClauseExprs,
-        const TSPtrArray<CExpressionBase>& Parameters)
+        uLang::TArray<uLang::TSRef<uLang::CExpressionBase>>& MapClauseExprs,
+        const uLang::TArray<uLang::TSRef<uLang::CExpressionBase>>& Parameters)
     {
-        const CSymbol MakeLocalizableSymbol = _Symbols.AddChecked("MakeLocalizableValue");
-        TSRef<CExprIdentifierUnresolved> MakeLocalizableIdentifier = TSRef<CExprIdentifierUnresolved>::New(MakeLocalizableSymbol);
+        const uLang::CSymbol MakeLocalizableSymbol = _Symbols.AddChecked("MakeLocalizableValue");
+        uLang::TSRef<uLang::CExprIdentifierUnresolved> MakeLocalizableIdentifier = uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(MakeLocalizableSymbol);
         MakeLocalizableIdentifier->SetNonReciprocalMappedVstNode(&DefinitionVst);
 
         // ** special exception here to allow looking up this identifier which is <epic_internal> to 
@@ -496,65 +495,65 @@ private:
         // code that depends on internal details of the message type
         MakeLocalizableIdentifier->GrantUnrestrictedAccess();
 
-        for (const TSPtr<CExpressionBase>& Parameter : Parameters)
+        for (const uLang::TSRef<uLang::CExpressionBase>& Parameter : Parameters)
         {
-            if (Parameter->GetNodeType() == EAstNodeType::Definition)
+            if (Parameter->GetNodeType() == uLang::EAstNodeType::Definition)
             {
-                TSPtr<CExprDefinition> ParamDefinition = Parameter.As<CExprDefinition>();
-                TSPtr<CExpressionBase> Element = ParamDefinition->Element();
-                if (!Element || Element->GetNodeType() != EAstNodeType::Identifier_Unresolved)
+                uLang::TSPtr<uLang::CExprDefinition> ParamDefinition = Parameter.As<uLang::CExprDefinition>();
+                uLang::TSPtr<uLang::CExpressionBase> Element = ParamDefinition->Element();
+                if (!Element || Element->GetNodeType() != uLang::EAstNodeType::Identifier_Unresolved)
                 {
                     continue;
                 }
 
-                TSPtr<CExprIdentifierUnresolved> ParamUnresolved = Element.As<CExprIdentifierUnresolved>();
-                CSymbol NameSymbol = ParamUnresolved->_Symbol;
+                uLang::TSPtr<uLang::CExprIdentifierUnresolved> ParamUnresolved = Element.As<uLang::CExprIdentifierUnresolved>();
+                uLang::CSymbol NameSymbol = ParamUnresolved->_Symbol;
                 const Vst::Node* NameVstNode = ParamUnresolved->GetMappedVstNode();
 
-                TSRef<CExprIdentifierUnresolved> NameIdentifier = TSRef<CExprIdentifierUnresolved>::New(NameSymbol);
+                uLang::TSRef<uLang::CExprIdentifierUnresolved> NameIdentifier = uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(NameSymbol);
                 NameIdentifier->SetNonReciprocalMappedVstNode(ParamUnresolved->GetMappedVstNode());
 
                 // create an invocation passing the argument to MakeLocalizableValue
                 // so it can be added to the Substitutions map
-                TSRef<CExprInvocation> MakeLocalizableValueInvocation =
-                    TSRef<CExprInvocation>::New(
-                        CExprInvocation::EBracketingStyle::Parentheses,
+                uLang::TSRef<uLang::CExprInvocation> MakeLocalizableValueInvocation =
+                    uLang::TSRef<uLang::CExprInvocation>::New(
+                        uLang::CExprInvocation::EBracketingStyle::Parentheses,
                         MakeLocalizableIdentifier,
                         NameIdentifier);
                 MakeLocalizableValueInvocation->SetNonReciprocalMappedVstNode(NameVstNode);
 
-                TSRef<CExprString> ArgNameString = TSRef<CExprString>::New(NameSymbol.AsString());
+                uLang::TSRef<uLang::CExprString> ArgNameString = uLang::TSRef<uLang::CExprString>::New(NameSymbol.AsString());
                 ArgNameString->SetNonReciprocalMappedVstNode(NameVstNode);
 
-                TSRef<CExprFunctionLiteral> MapClauseExpr =
-                    TSRef<CExprFunctionLiteral>::New(
-                        Move(ArgNameString),
+                uLang::TSRef<uLang::CExprFunctionLiteral> MapClauseExpr =
+                    uLang::TSRef<uLang::CExprFunctionLiteral>::New(
+                        uLang::Move(ArgNameString),
                         MakeLocalizableValueInvocation);
                 MapClauseExpr->SetNonReciprocalMappedVstNode(&DefinitionVst);
-                MapClauseExprs.Add(Move(MapClauseExpr));
+                MapClauseExprs.Add(uLang::Move(MapClauseExpr));
             }
-            else if (Parameter->GetNodeType() == EAstNodeType::Invoke_MakeTuple)
+            else if (Parameter->GetNodeType() == uLang::EAstNodeType::Invoke_MakeTuple)
             {
-                TSPtr<CExprMakeTuple> ParamTuple = Parameter.As<CExprMakeTuple>();
+                uLang::TSPtr<uLang::CExprMakeTuple> ParamTuple = Parameter.As<uLang::CExprMakeTuple>();
                 FillinClauseExprs(DefinitionVst, MapClauseExprs, ParamTuple->GetSubExprs());
             }
         }
     }
 
-    TSRef<CExpressionBase> DesugarLocalizable(
+    uLang::TSRef<uLang::CExpressionBase> DesugarLocalizable(
         const Vst::Definition& DefinitionVst,
         const Vst::Identifier& MessageKeyVst,
-        const CUTF8String& MessageDefaultText,
-        const TSRef<Vst::Node>& MessageTypeVst,
-        TSPtrArray<CExpressionBase>& Parameters,
+        const uLang::CUTF8String& MessageDefaultText,
+        const Vst::TNodeRef<Vst::Node>& MessageTypeVst,
+        uLang::TArray<uLang::TSRef<uLang::CExpressionBase>>& Parameters,
         bool bIsFunction)
     {
-        const CSymbol MessageKeySymbol = VerifyAddSymbol(&MessageKeyVst, MessageKeyVst._OriginalCode);
+        const uLang::CSymbol MessageKeySymbol = VerifyAddSymbol(&MessageKeyVst, MessageKeyVst._OriginalCode);
 
-        TArray<TSRef<CExpressionBase>> MapClauseExprs;
+        uLang::TArray<uLang::TSRef<uLang::CExpressionBase>> MapClauseExprs;
         FillinClauseExprs(DefinitionVst, MapClauseExprs, Parameters);
 
-        TSPtr<CExpressionBase> ElementParameters;
+        uLang::TSPtr<uLang::CExpressionBase> ElementParameters;
 
         if (Parameters.Num() == 1)
         {
@@ -563,53 +562,53 @@ private:
         else
         {
             // multi-parameter functions need to wrap the 
-            // definitions in a CExprMakeTuple node
-            TSRef<CExprMakeTuple> ElementParametersTuple = TSRef<CExprMakeTuple>::New();
+            // definitions in a uLang::CExprMakeTuple node
+            uLang::TSRef<uLang::CExprMakeTuple> ElementParametersTuple = uLang::TSRef<uLang::CExprMakeTuple>::New();
             ElementParametersTuple->SetNonReciprocalMappedVstNode(&DefinitionVst);
 
-            for (const TSPtr<CExpressionBase>& Parameter : Parameters)
+            for (const uLang::TSRef<uLang::CExpressionBase>& Parameter : Parameters)
             {
                 ElementParametersTuple->AppendSubExpr(Parameter);
             }
 
-            ElementParameters = Move(ElementParametersTuple);
+            ElementParameters = uLang::Move(ElementParametersTuple);
         }
 
-        TSRefArray<CExpressionBase> ArgumentExprs;
+        uLang::TArray<uLang::TSRef<uLang::CExpressionBase>> ArgumentExprs;
 
         {
             // Key argument
 
             // for the function case, the current scope will include the function name, so we pass the null symbol here
-            TSRef<CExprPathPlusSymbol> KeyPath = TSRef<CExprPathPlusSymbol>::New(bIsFunction ? CSymbol() : MessageKeySymbol);
+            uLang::TSRef<uLang::CExprPathPlusSymbol> KeyPath = uLang::TSRef<uLang::CExprPathPlusSymbol>::New(bIsFunction ? uLang::CSymbol() : MessageKeySymbol);
             KeyPath->SetNonReciprocalMappedVstNode(&MessageKeyVst);
 
-            ArgumentExprs.Add(Move(KeyPath));
+            ArgumentExprs.Add(uLang::Move(KeyPath));
         }
 
         {
             // DefaultText argument
-            TSRef<CExpressionBase> DefaultTextString = TSRef<CExprString>::New(MessageDefaultText);
+            uLang::TSRef<uLang::CExpressionBase> DefaultTextString = uLang::TSRef<uLang::CExprString>::New(MessageDefaultText);
             DefaultTextString->SetNonReciprocalMappedVstNode(&DefinitionVst);
-            ArgumentExprs.Add(Move(DefaultTextString));
+            ArgumentExprs.Add(uLang::Move(DefaultTextString));
         }
 
         {
             // Substitutions argument
-            const CSymbol MapSymbol = _Symbols.AddChecked("map");
-            TSRef<CExprIdentifierUnresolved> MapIdentifier = TSRef<CExprIdentifierUnresolved>::New(MapSymbol);
+            const uLang::CSymbol MapSymbol = _Symbols.AddChecked("map");
+            uLang::TSRef<uLang::CExprIdentifierUnresolved> MapIdentifier = uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(MapSymbol);
             MapIdentifier->SetNonReciprocalMappedVstNode(&DefinitionVst);
-            TSRef<CExprMacroCall> MapMacroExpr = TSRef<CExprMacroCall>::New(MapIdentifier);
+            uLang::TSRef<uLang::CExprMacroCall> MapMacroExpr = uLang::TSRef<uLang::CExprMacroCall>::New(MapIdentifier);
             MapMacroExpr->SetNonReciprocalMappedVstNode(&DefinitionVst);
-            MapMacroExpr->AppendClause(CExprMacroCall::CClause(EMacroClauseTag::None, Verse::Vst::Clause::EForm::Synthetic, Move(MapClauseExprs)));
+            MapMacroExpr->AppendClause(uLang::CExprMacroCall::CClause(uLang::EMacroClauseTag::None, Verse::Vst::Clause::EForm::Synthetic, uLang::Move(MapClauseExprs)));
 
-            ArgumentExprs.Add(Move(MapMacroExpr));
+            ArgumentExprs.Add(uLang::Move(MapMacroExpr));
         }
 
-        TSRef<CExprMakeTuple> ArgTuple = WrapExpressionListInTuple(Move(ArgumentExprs), DefinitionVst, false);
+        uLang::TSRef<uLang::CExprMakeTuple> ArgTuple = WrapExpressionListInTuple(uLang::Move(ArgumentExprs), DefinitionVst, false);
 
-        const CSymbol MakeMessageSymbol = _Symbols.AddChecked("MakeMessageInternal");
-        TSRef<CExprIdentifierUnresolved> MakeMessageIdentifier = TSRef<CExprIdentifierUnresolved>::New(MakeMessageSymbol);
+        const uLang::CSymbol MakeMessageSymbol = _Symbols.AddChecked("MakeMessageInternal");
+        uLang::TSRef<uLang::CExprIdentifierUnresolved> MakeMessageIdentifier = uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(MakeMessageSymbol);
         
         // ** special exception here to allow looking up this identifier which is <epic_internal> to 
         // another module, we're doing this as a short term protection against users writing 
@@ -618,31 +617,31 @@ private:
 
         MakeMessageIdentifier->SetNonReciprocalMappedVstNode(&DefinitionVst);
 
-        TSRef<CExprInvocation> MakeMessageInvocation = 
-            TSRef<CExprInvocation>::New(
-                CExprInvocation::EBracketingStyle::Parentheses,
-                Move(MakeMessageIdentifier),
-                Move(ArgTuple));
+        uLang::TSRef<uLang::CExprInvocation> MakeMessageInvocation = 
+            uLang::TSRef<uLang::CExprInvocation>::New(
+                uLang::CExprInvocation::EBracketingStyle::Parentheses,
+                uLang::Move(MakeMessageIdentifier),
+                uLang::Move(ArgTuple));
         MakeMessageInvocation->SetNonReciprocalMappedVstNode(&DefinitionVst);
 
         // We explicitly desugar the identifier because the localizable definition may have an explicit qualifer.
         // i.e. `(super_class:)MyMessage<localizes><override>:message="B"`
-        TSRef<CExpressionBase> MessageKeyIdentifier = DesugarIdentifier(MessageKeyVst);
+        uLang::TSRef<uLang::CExpressionBase> MessageKeyIdentifier = DesugarIdentifier(MessageKeyVst);
 
         if (MessageKeyVst.HasAttributes())
         {
             MessageKeyIdentifier->_Attributes = DesugarAttributes(MessageKeyVst.GetAux()->GetChildren());
         }
 
-        TSPtr<CExpressionBase> DefinitionElement;
+        uLang::TSPtr<uLang::CExpressionBase> DefinitionElement;
 
         if (bIsFunction)
         {
-            TSRef<CExprInvocation> ElementInvocation =
-                TSRef<CExprInvocation>::New(
-                    CExprInvocation::EBracketingStyle::Parentheses,
-                    Move(MessageKeyIdentifier),
-                    Move(ElementParameters.AsRef()));
+            uLang::TSRef<uLang::CExprInvocation> ElementInvocation =
+                uLang::TSRef<uLang::CExprInvocation>::New(
+                    uLang::CExprInvocation::EBracketingStyle::Parentheses,
+                    uLang::Move(MessageKeyIdentifier),
+                    uLang::Move(ElementParameters.AsRef()));
             ElementInvocation->SetNonReciprocalMappedVstNode(&DefinitionVst);
             DefinitionElement = ElementInvocation;
         }
@@ -651,16 +650,16 @@ private:
             DefinitionElement = MessageKeyIdentifier;
         }
 
-        TSRef<CExprDefinition> Definition = TSRef<CExprDefinition>::New(DefinitionElement.AsRef(), DesugarExpressionVst(*MessageTypeVst), Move(MakeMessageInvocation));
+        uLang::TSRef<uLang::CExprDefinition> Definition = uLang::TSRef<uLang::CExprDefinition>::New(DefinitionElement.AsRef(), DesugarExpressionVst(*MessageTypeVst), uLang::Move(MakeMessageInvocation));
         return Definition;
     }
 
     // Common code for new and old code for localize.
     // Selects new or old behaviour depending on UploadedAtFNVesrsion.
 
-    TSPtr<CExpressionBase> TryDesugarLocalizable(const Vst::Definition& DefinitionVst)
+    uLang::TSPtr<uLang::CExpressionBase> TryDesugarLocalizable(const Vst::Definition& DefinitionVst)
     {
-        TSRef<Vst::Node> LhsVst = DefinitionVst.GetOperandLeft();
+        Vst::TNodeRef<Vst::Node> LhsVst = DefinitionVst.GetOperandLeft();
 
         bool bEnableNamedParametersForLocalize = VerseFN::UploadedAtFNVersion::EnableNamedParametersForLocalize(_Package->_UploadedAtFNVersion);
 
@@ -680,7 +679,7 @@ private:
         //
 
         const Vst::Identifier* MaybeLocalizedIdentifier = nullptr;
-        TSPtr<Vst::Node> MaybeLocalizedType;
+        Vst::TNodePtr<Vst::Node> MaybeLocalizedType;
         const Vst::Clause* MaybeLocalizedArgs = nullptr;
 
         if (const Vst::Identifier* LhsIdentifier = LhsVst->AsNullable<Vst::Identifier>())
@@ -705,8 +704,8 @@ private:
 
                     if (PrePostCallNode && (PrePostCallNode->GetChildCount() >= 2))
                     {
-                        TSRef<Vst::Node> PrePostCallFirstChild = PrePostCallNode->GetChildren()[0];
-                        TSRef<Vst::Node> PrePostCallSecondChild = PrePostCallNode->GetChildren()[1];
+                        Vst::TNodeRef<Vst::Node> PrePostCallFirstChild = PrePostCallNode->GetChildren()[0];
+                        Vst::TNodeRef<Vst::Node> PrePostCallSecondChild = PrePostCallNode->GetChildren()[1];
 
                         // this is case 4 and 6
                         MaybeLocalizedIdentifier = PrePostCallFirstChild->AsNullable<Vst::Identifier>();
@@ -722,8 +721,8 @@ private:
             // this is hit for case 3 and 5
             if (PrePostCallNode->GetChildCount() >= 2)
             {
-                TSRef<Vst::Node> PrePostCallFirstChild = PrePostCallNode->GetChildren()[0];
-                TSRef<Vst::Node> PrePostCallSecondChild = PrePostCallNode->GetChildren()[1];
+                Vst::TNodeRef<Vst::Node> PrePostCallFirstChild = PrePostCallNode->GetChildren()[0];
+                Vst::TNodeRef<Vst::Node> PrePostCallSecondChild = PrePostCallNode->GetChildren()[1];
 
                 // this is case 3 and 5
                 MaybeLocalizedIdentifier = PrePostCallFirstChild->AsNullable<Vst::Identifier>();
@@ -733,13 +732,13 @@ private:
 
         if (MaybeLocalizedIdentifier != nullptr)
         {
-            TArray<SNameTypeIdentifierPair> LocalizedArgumentNameTypePairs;
+            uLang::TArray<SNameTypeIdentifierPair> LocalizedArgumentNameTypePairs;
             if (!bEnableNamedParametersForLocalize)
             {
                 if (MaybeLocalizedArgs)
                 {
                     // this collects the pairs of function parameter name and type, (Subject,string) and (Rank,int) in the above example
-                    for (const TSRef<Vst::Node>& ArgNode : MaybeLocalizedArgs->GetChildren())
+                    for (const Vst::TNodeRef<Vst::Node>& ArgNode : MaybeLocalizedArgs->GetChildren())
                     {
                         if (ArgNode->GetElementType() == Vst::NodeType::TypeSpec)
                         {
@@ -766,16 +765,16 @@ private:
                 // first ensure that they've specified a type (we don't currently support omitting the type)
                 if (MaybeLocalizedType == nullptr)
                 {
-                    AppendGlitch(&DefinitionVst, EDiagnostic::ErrSemantic_LocalizesMustSpecifyType);
-                    return AddMapping(DefinitionVst, TSRef<CExprError>::New());
+                    AppendGlitch(&DefinitionVst, uLang::EDiagnostic::ErrSemantic_LocalizesMustSpecifyType);
+                    return AddMapping(DefinitionVst, uLang::TSRef<uLang::CExprError>::New());
                 }
 
-                TSPtrArray<CExpressionBase> Arguments;
+                uLang::TArray<uLang::TSRef<uLang::CExpressionBase>> Arguments;
                 if (bEnableNamedParametersForLocalize)
                 {
                     if (MaybeLocalizedArgs)
                     {
-                        for (const TSRef<Vst::Node>& ParamVst : MaybeLocalizedArgs->GetChildren())
+                        for (const Vst::TNodeRef<Vst::Node>& ParamVst : MaybeLocalizedArgs->GetChildren())
                         {
                             Arguments.Add(DesugarExpressionVst(*ParamVst));
                         }
@@ -783,8 +782,8 @@ private:
                 }
 
                 // Now get the RHS value
-                TSRef<Vst::Node> RhsVst    = DefinitionVst.GetOperandRight();
-                TSPtr<Vst::Node> ValueNode = RhsVst;
+                Vst::TNodeRef<Vst::Node> RhsVst    = DefinitionVst.GetOperandRight();
+                Vst::TNodePtr<Vst::Node> ValueNode = RhsVst;
 
                 // Unwrap if wrapped in a clause
                 if (RhsVst->GetElementType() == Vst::NodeType::Clause)
@@ -802,7 +801,7 @@ private:
 
                 // Only support the Rhs being a string literal or an interpolated string expression
                 const Vst::Identifier* MessageKeyVst = nullptr;
-                CUTF8String MessageDefaultText;
+                uLang::CUTF8String MessageDefaultText;
                 bool bIsExternal = false;
 
                 if (ValueNode)
@@ -815,13 +814,13 @@ private:
                     else if (const Vst::InterpolatedString* RhsInterpolatedString = ValueNode->AsNullable<Vst::InterpolatedString>())
                     {
                         bool bHasNonLiteralInterpolants = false;
-                        CUTF8StringBuilder DecodedString;
+                        uLang::CUTF8StringBuilder DecodedString;
 
-                        for (const TSRef<Vst::Node>& RhsChildNode : RhsInterpolatedString->GetChildren())
+                        for (const Vst::TNodeRef<Vst::Node>& RhsChildNode : RhsInterpolatedString->GetChildren())
                         {
                             auto AppendInvalidInterpolantError = [&]()
                             {
-                                AppendGlitch(RhsChildNode, EDiagnostic::ErrSemantic_LocalizesEscape, "Localized message strings may only contain string and character literals, and interpolated arguments.");
+                                AppendGlitch(RhsChildNode, uLang::EDiagnostic::ErrSemantic_LocalizesEscape, "Localized message strings may only contain string and character literals, and interpolated arguments.");
                             };
 
                             if (Vst::StringLiteral* StringLiteral = RhsChildNode->AsNullable<Vst::StringLiteral>())
@@ -831,7 +830,7 @@ private:
                             else if (Vst::Interpolant* Interpolant = RhsChildNode->AsNullable<Vst::Interpolant>())
                             {
                                 const Vst::Clause& InterpolantArgClause = Interpolant->GetChildren()[0]->As<Vst::Clause>();
-                                TSRefArray<CExpressionBase> DesugaredInterpolantArgs = DesugarExpressionList(InterpolantArgClause.GetChildren());
+                                uLang::TArray<uLang::TSRef<uLang::CExpressionBase>> DesugaredInterpolantArgs = DesugarExpressionList(InterpolantArgClause.GetChildren());
 
                                 if (DesugaredInterpolantArgs.Num() == 0)
                                 {
@@ -839,17 +838,17 @@ private:
                                 }
                                 else if (DesugaredInterpolantArgs.Num() == 1)
                                 {
-                                    TSRef<CExpressionBase> InterpolantArg = DesugaredInterpolantArgs[0];
-                                    if (CExprChar* Char = AsNullable<CExprChar>(InterpolantArg))
+                                    uLang::TSRef<uLang::CExpressionBase> InterpolantArg = DesugaredInterpolantArgs[0];
+                                    if (uLang::CExprChar* Char = AsNullable<uLang::CExprChar>(InterpolantArg))
                                     {
                                         DecodedString.Append(Char->AsString());
                                     }
-                                    else if (CExprIdentifierUnresolved* Identifier = AsNullable<CExprIdentifierUnresolved>(InterpolantArg))
+                                    else if (uLang::CExprIdentifierUnresolved* Identifier = AsNullable<uLang::CExprIdentifierUnresolved>(InterpolantArg))
                                     {
                                         DecodedString.Append('{');
                                         if (Identifier->Qualifier() || Identifier->Context())
                                         {
-                                            AppendGlitch(InterpolantArg->GetMappedVstNode(), EDiagnostic::ErrSemantic_LocalizesEscape, "Localized message string interpolated arguments must not be qualified.");
+                                            AppendGlitch(InterpolantArg->GetMappedVstNode(), uLang::EDiagnostic::ErrSemantic_LocalizesEscape, "Localized message string interpolated arguments must not be qualified.");
                                         }
                                         // Note: this does not verify that the identifier is an argument to the <localizes> function.
                                         DecodedString.Append(Identifier->_Symbol.AsStringView());
@@ -914,8 +913,8 @@ private:
                 }
                 else
                 {
-                    AppendGlitch(&DefinitionVst, EDiagnostic::ErrSemantic_LocalizesRhsMustBeString);
-                    return AddMapping(DefinitionVst, TSRef<CExprError>::New());
+                    AppendGlitch(&DefinitionVst, uLang::EDiagnostic::ErrSemantic_LocalizesRhsMustBeString);
+                    return AddMapping(DefinitionVst, uLang::TSRef<uLang::CExprError>::New());
                 }
             }
         }
@@ -923,15 +922,15 @@ private:
         return nullptr;
     }
 
-    TSRef<CExpressionBase> DesugarDefinition(const Vst::Definition& DefinitionVst)
+    uLang::TSRef<uLang::CExpressionBase> DesugarDefinition(const Vst::Definition& DefinitionVst)
     {
-        TSRef<Vst::Node> LhsVst = DefinitionVst.GetOperandLeft();
-        TSRef<Vst::Node> RhsVst = DefinitionVst.GetOperandRight();
-        TSPtr<CExpressionBase> Element;
-        TSPtr<CExpressionBase> ValueDomain;
-        CSymbol                Name;
+        Vst::TNodeRef<Vst::Node> LhsVst = DefinitionVst.GetOperandLeft();
+        Vst::TNodeRef<Vst::Node> RhsVst = DefinitionVst.GetOperandRight();
+        uLang::TSPtr<uLang::CExpressionBase> Element;
+        uLang::TSPtr<uLang::CExpressionBase> ValueDomain;
+        uLang::CSymbol               Name;
 
-        TSPtr<CExpressionBase> LocalizableDefinition = TryDesugarLocalizable(DefinitionVst);
+        uLang::TSPtr<uLang::CExpressionBase> LocalizableDefinition = TryDesugarLocalizable(DefinitionVst);
 
         if (LocalizableDefinition != nullptr)
         {
@@ -952,33 +951,33 @@ private:
             // Definition is `x := y`
             Element = DesugarMaybeNamed(*LhsVst, Name);
         }
-        TSRef<CExpressionBase> Value = DesugarClauseAsExpression(*RhsVst);
+        uLang::TSRef<uLang::CExpressionBase> Value = DesugarClauseAsExpression(*RhsVst);
         if (!Name.IsNull() && !ValueDomain)
         {
             // Looks like a named argument - matched `_Parameter` will be set later in semantic analysis
-            return AddMapping(DefinitionVst, TSRef<CExprMakeNamed>::New(Name, Move(Element), Move(Value)));
+            return AddMapping(DefinitionVst, uLang::TSRef<uLang::CExprMakeNamed>::New(Name, uLang::Move(Element), uLang::Move(Value)));
         }
-        TSRef<CExprDefinition> DefinitionAst = TSRef<CExprDefinition>::New(Move(Element), Move(ValueDomain), Move(Value));
+        uLang::TSRef<uLang::CExprDefinition> DefinitionAst = uLang::TSRef<uLang::CExprDefinition>::New(uLang::Move(Element), uLang::Move(ValueDomain), uLang::Move(Value));
         if (!Name.IsNull())
         {
             // Looks like a named parameter
             DefinitionAst->SetName(Name);
         }
-        return AddMapping(DefinitionVst, Move(DefinitionAst));
+        return AddMapping(DefinitionVst, uLang::Move(DefinitionAst));
     }
 
-    TSRef<CExpressionBase> DesugarAssignment(const Vst::Assignment& AssignmentVst)
+    uLang::TSRef<uLang::CExpressionBase> DesugarAssignment(const Vst::Assignment& AssignmentVst)
     {
-        TSRef<Vst::Node> LhsVst = AssignmentVst.GetOperandLeft();
-        TSRef<Vst::Node> RhsVst = AssignmentVst.GetOperandRight();
+        Vst::TNodeRef<Vst::Node> LhsVst = AssignmentVst.GetOperandLeft();
+        Vst::TNodeRef<Vst::Node> RhsVst = AssignmentVst.GetOperandRight();
         Vst::Assignment::EOp Op = RhsVst->GetTag<Vst::Assignment::EOp>();
         // Desugar the LHS and RHS subexpressions.
-        TSRef<CExpressionBase> LhsAst = DesugarExpressionVst(*LhsVst);
-        TSRef<CExpressionBase> RhsAst = DesugarClauseAsExpression(*RhsVst);
-        return AddMapping(AssignmentVst, TSRef<CExprAssignment>::New(Op, Move(LhsAst), Move(RhsAst)));
+        uLang::TSRef<uLang::CExpressionBase> LhsAst = DesugarExpressionVst(*LhsVst);
+        uLang::TSRef<uLang::CExpressionBase> RhsAst = DesugarClauseAsExpression(*RhsVst);
+        return AddMapping(AssignmentVst, uLang::TSRef<uLang::CExprAssignment>::New(Op, uLang::Move(LhsAst), uLang::Move(RhsAst)));
     }
     
-    TSRef<CExpressionBase> DesugarBinaryOpLogicalAndOr(const Vst::Node& VstNode)
+    uLang::TSRef<uLang::CExpressionBase> DesugarBinaryOpLogicalAndOr(const Vst::Node& VstNode)
     {
         const Vst::NodeType ThisNodeType = VstNode.GetElementType();
         const bool bIsLogicalOr = ThisNodeType == Vst::NodeType::BinaryOpLogicalOr;
@@ -986,31 +985,31 @@ private:
         const int32_t NumChildren = VstNode.GetChildCount();
         if (NumChildren == 0)
         {
-            AppendGlitch(&VstNode, EDiagnostic::ErrSemantic_BinaryOpNoOperands);
-            return AddMapping(VstNode, TSRef<CExprError>::New(nullptr, /*bCanFail=*/true));
+            AppendGlitch(&VstNode, uLang::EDiagnostic::ErrSemantic_BinaryOpNoOperands);
+            return AddMapping(VstNode, uLang::TSRef<uLang::CExprError>::New(nullptr, /*bCanFail=*/true));
         }
 
         // Convert the flat operand list into a right-recursive binary tree: (0 (1 (2 3)))
 
         // Start with the rightmost child
         const Vst::Node* RHSNode = VstNode.GetChildren().Last().Get();
-        TSRef<CExpressionBase> Result = DesugarExpressionVst(*RHSNode);
+        uLang::TSRef<uLang::CExpressionBase> Result = DesugarExpressionVst(*RHSNode);
 
         // Then loop back and build expression tree
         for (int i = NumChildren - 2; i >= 0; --i)
         {
             // Evaluate LHS expression
             const Vst::Node* LHSNode = VstNode.GetChildren()[i].Get();
-            TSRef<CExpressionBase> LHS = DesugarExpressionVst(*LHSNode);
+            uLang::TSRef<uLang::CExpressionBase> LHS = DesugarExpressionVst(*LHSNode);
 
             // Build expression node
             if (bIsLogicalAnd)
             {
-                Result = TSRef<CExprShortCircuitAnd>::New(Move(LHS), Move(Result));
+                Result = uLang::TSRef<uLang::CExprShortCircuitAnd>::New(uLang::Move(LHS), uLang::Move(Result));
             }
             else if (bIsLogicalOr)
             {
-                Result = TSRef<CExprShortCircuitOr>::New(Move(LHS), Move(Result));
+                Result = uLang::TSRef<uLang::CExprShortCircuitOr>::New(uLang::Move(LHS), uLang::Move(Result));
             }
             else
             {
@@ -1019,64 +1018,64 @@ private:
         }
 
         // RHS contains the final expression tree for this node
-        return AddMapping(VstNode, Move(Result));
+        return AddMapping(VstNode, uLang::Move(Result));
     }
     
-    TSRef<CExpressionBase> DesugarPrefixOpLogicalNot(const Vst::PrefixOpLogicalNot& PrefixOpLogicalNotNode)
+    uLang::TSRef<uLang::CExpressionBase> DesugarPrefixOpLogicalNot(const Vst::PrefixOpLogicalNot& PrefixOpLogicalNotNode)
     {
         if (PrefixOpLogicalNotNode.GetChildCount() == 0)
         {
-            AppendGlitch(&PrefixOpLogicalNotNode, EDiagnostic::ErrSemantic_PrefixOpNoOperand);
-            return AddMapping(PrefixOpLogicalNotNode, TSRef<CExprError>::New(nullptr, /*bCanFail=*/true));
+            AppendGlitch(&PrefixOpLogicalNotNode, uLang::EDiagnostic::ErrSemantic_PrefixOpNoOperand);
+            return AddMapping(PrefixOpLogicalNotNode, uLang::TSRef<uLang::CExprError>::New(nullptr, /*bCanFail=*/true));
         }
         else
         {
             const Vst::Node* OperandVst = PrefixOpLogicalNotNode.GetChildren()[0];
-            TSRef<CExpressionBase> OperandAst = DesugarExpressionVst(*OperandVst);
-            return AddMapping(PrefixOpLogicalNotNode, TSRef<CExprLogicalNot>::New(Move(OperandAst)));
+            uLang::TSRef<uLang::CExpressionBase> OperandAst = DesugarExpressionVst(*OperandVst);
+            return AddMapping(PrefixOpLogicalNotNode, uLang::TSRef<uLang::CExprLogicalNot>::New(uLang::Move(OperandAst)));
         }
     }
     
-    TSRef<CExpressionBase> DesugarBinaryOpCompare(const Vst::BinaryOpCompare& BinaryOpCompareNode)
+    uLang::TSRef<uLang::CExpressionBase> DesugarBinaryOpCompare(const Vst::BinaryOpCompare& BinaryOpCompareNode)
     {
         const int32_t NumChildren = BinaryOpCompareNode.GetChildCount();
         if (NumChildren != 2)
         {
-            AppendGlitch(&BinaryOpCompareNode, EDiagnostic::ErrSemantic_BinaryOpExpectedTwoOperands);
-            return AddMapping(BinaryOpCompareNode, TSRef<CExprError>::New(nullptr, /*bCanFail=*/true));
+            AppendGlitch(&BinaryOpCompareNode, uLang::EDiagnostic::ErrSemantic_BinaryOpExpectedTwoOperands);
+            return AddMapping(BinaryOpCompareNode, uLang::TSRef<uLang::CExprError>::New(nullptr, /*bCanFail=*/true));
         }
         else
         {
             const Vst::Node* LhsNode = BinaryOpCompareNode.GetChildren()[0].Get();
-            TSRef<CExpressionBase> Lhs = DesugarExpressionVst(*LhsNode);
+            uLang::TSRef<uLang::CExpressionBase> Lhs = DesugarExpressionVst(*LhsNode);
             
             // Get RHS operand
             const Vst::Node* RhsNode = BinaryOpCompareNode.GetChildren()[1].Get();
-            TSRef<CExpressionBase> Rhs = DesugarExpressionVst(*RhsNode);
+            uLang::TSRef<uLang::CExpressionBase> Rhs = DesugarExpressionVst(*RhsNode);
 
-            TSRef<CExprMakeTuple> Argument = TSRef<CExprMakeTuple>::New(Move(Lhs), Move(Rhs));
+            uLang::TSRef<uLang::CExprMakeTuple> Argument = uLang::TSRef<uLang::CExprMakeTuple>::New(uLang::Move(Lhs), uLang::Move(Rhs));
             Argument->SetNonReciprocalMappedVstNode(&BinaryOpCompareNode);
-            TSRef<CExpressionBase> Result = AddMapping(BinaryOpCompareNode, TSRef<CExprComparison>::New(
+            uLang::TSRef<uLang::CExpressionBase> Result = AddMapping(BinaryOpCompareNode, uLang::TSRef<uLang::CExprComparison>::New(
                 RhsNode->GetTag<Vst::BinaryOpCompare::op>(),
                 Argument));
             return Result;
         }
     }
 
-    TSRef<CExpressionBase> DesugarBinaryOp(const Vst::BinaryOp& BinaryOpNode)
+    uLang::TSRef<uLang::CExpressionBase> DesugarBinaryOp(const Vst::BinaryOp& BinaryOpNode)
     {
         using EOp = Vst::BinaryOp::op;
 
         const int32_t NumChildren = BinaryOpNode.GetChildCount();
         if (NumChildren == 0)
         {
-            AppendGlitch(&BinaryOpNode, EDiagnostic::ErrSemantic_BinaryOpNoOperands);
-            return AddMapping(BinaryOpNode, TSRef<CExprError>::New());
+            AppendGlitch(&BinaryOpNode, uLang::EDiagnostic::ErrSemantic_BinaryOpNoOperands);
+            return AddMapping(BinaryOpNode, uLang::TSRef<uLang::CExprError>::New());
         }
 
         // Get our first LHS operand
         const Vst::Node* LHSNode = BinaryOpNode.GetChildren()[0].Get();
-        TSPtr<CExpressionBase> LhsPtr;
+        uLang::TSPtr<uLang::CExpressionBase> LhsPtr;
         
 
         bool bHasLeadingOperator = false; 
@@ -1087,16 +1086,16 @@ private:
             const Vst::Node* OperatorNode = BinaryOpNode.GetChildren()[0].Get();
             const Vst::Node* OprandNode = BinaryOpNode.GetChildren()[1].Get();
 
-            const CUTF8String& OpString = OperatorNode->As<Vst::Operator>().GetSourceText();
-            TSRef<CExpressionBase> Result = DesugarExpressionVst(*OprandNode);
+            const uLang::CUTF8String& OpString = OperatorNode->As<Vst::Operator>().GetSourceText();
+            uLang::TSRef<uLang::CExpressionBase> Result = DesugarExpressionVst(*OprandNode);
             if (OpString[0] == u'-')
             {
-                Result = TSRef<CExprUnaryArithmetic>::New(CExprUnaryArithmetic::EOp::Negate, Move(Result));
-                LhsPtr = AddMapping(BinaryOpNode, Move(Result));
+                Result = uLang::TSRef<uLang::CExprUnaryArithmetic>::New(uLang::CExprUnaryArithmetic::EOp::Negate, uLang::Move(Result));
+                LhsPtr = AddMapping(BinaryOpNode, uLang::Move(Result));
             }
             else
             {
-                LhsPtr = Move(Result);
+                LhsPtr = uLang::Move(Result);
             }
         }
         else
@@ -1106,14 +1105,14 @@ private:
         }
 
 
-        TSRef<CExpressionBase> Lhs = LhsPtr.AsRef();
+        uLang::TSRef<uLang::CExpressionBase> Lhs = LhsPtr.AsRef();
 
-        auto HandleMalformedVst = [&Lhs](TSRef<CExpressionBase>&& Rhs)
+        auto HandleMalformedVst = [&Lhs](uLang::TSRef<uLang::CExpressionBase>&& Rhs)
         {
-            TSRef<CExprError> ErrorExpr = TSRef<CExprError>::New();
-            ErrorExpr->AppendChild(Move(Lhs));
-            ErrorExpr->AppendChild(Move(Rhs));
-            Lhs = Move(ErrorExpr);
+            uLang::TSRef<uLang::CExprError> ErrorExpr = uLang::TSRef<uLang::CExprError>::New();
+            ErrorExpr->AppendChild(uLang::Move(Lhs));
+            ErrorExpr->AppendChild(uLang::Move(Rhs));
+            Lhs = uLang::Move(ErrorExpr);
         };
 
         // Then loop and build expression tree
@@ -1126,74 +1125,74 @@ private:
             {
                 const Vst::Node* RhsOperandNode = BinaryOpNode.GetChildren()[i + 1].Get();
                 ULANG_ENSUREF(RhsOperandNode->GetTag<EOp>() == EOp::Operand, "Malformed binary op node, expecting an operand.");
-                TSRef<CExpressionBase> Rhs = DesugarExpressionVst(*RhsOperandNode);
+                uLang::TSRef<uLang::CExpressionBase> Rhs = DesugarExpressionVst(*RhsOperandNode);
 
                 if (OperatorNode->GetElementType() == Vst::NodeType::Operator)
                 {
-                    const CUTF8String& OpString = OperatorNode->As<Vst::Operator>().GetSourceText();
+                    const uLang::CUTF8String& OpString = OperatorNode->As<Vst::Operator>().GetSourceText();
                     if (OpString.ByteLen() == 1)
                     {
-                        CExprBinaryArithmetic::EOp ArithmeticOp;
+                        uLang::CExprBinaryArithmetic::EOp ArithmeticOp;
                         if(BinaryOpNode.GetElementType() == Vst::NodeType::BinaryOpAddSub)
                             ArithmeticOp = (OpString[0] == u'+')
-                            ? CExprBinaryArithmetic::EOp::Add
-                            : CExprBinaryArithmetic::EOp::Sub;
+                            ? uLang::CExprBinaryArithmetic::EOp::Add
+                            : uLang::CExprBinaryArithmetic::EOp::Sub;
                         else if(BinaryOpNode.GetElementType() == Vst::NodeType::BinaryOpMulDivInfix)
                             ArithmeticOp = (OpString[0] == u'*')
-                            ? CExprBinaryArithmetic::EOp::Mul
-                            : CExprBinaryArithmetic::EOp::Div;
+                            ? uLang::CExprBinaryArithmetic::EOp::Mul
+                            : uLang::CExprBinaryArithmetic::EOp::Div;
                         else 
                             ULANG_UNREACHABLE();
-                        TSRef<CExprMakeTuple> Argument = TSRef<CExprMakeTuple>::New(Move(Lhs), Move(Rhs));
+                        uLang::TSRef<uLang::CExprMakeTuple> Argument = uLang::TSRef<uLang::CExprMakeTuple>::New(uLang::Move(Lhs), uLang::Move(Rhs));
                         Argument->SetNonReciprocalMappedVstNode(OperatorNode);
-                        Lhs = AddMapping(*OperatorNode, TSRef<CExprBinaryArithmetic>::New(
+                        Lhs = AddMapping(*OperatorNode, uLang::TSRef<uLang::CExprBinaryArithmetic>::New(
                             ArithmeticOp,
                             Argument));
                     }
                     else
                     {
-                        HandleMalformedVst(Move(Rhs));
+                        HandleMalformedVst(uLang::Move(Rhs));
                     }
                 }
                 else if (OperatorNode->GetElementType() == Vst::NodeType::Identifier)
                 {
-                    TSRef<CExprMakeTuple> Argument = TSRef<CExprMakeTuple>::New(Move(Lhs), Move(Rhs));
+                    uLang::TSRef<uLang::CExprMakeTuple> Argument = uLang::TSRef<uLang::CExprMakeTuple>::New(uLang::Move(Lhs), uLang::Move(Rhs));
                     Argument->SetNonReciprocalMappedVstNode(OperatorNode);
-                    TSRef<CExprInvocation> Invocation = TSRef<CExprInvocation>::New(Argument);
-                    const CSymbol OperatorSymbol = VerifyAddSymbol(OperatorNode, CUTF8String("operator'%s'", OperatorNode->As<Vst::Identifier>().GetSourceCStr()));
-                    Invocation->SetCallee(TSRef<CExprIdentifierUnresolved>::New(OperatorSymbol));
-                    Lhs = AddMapping(*OperatorNode, Move(Invocation));
+                    uLang::TSRef<uLang::CExprInvocation> Invocation = uLang::TSRef<uLang::CExprInvocation>::New(Argument);
+                    const uLang::CSymbol OperatorSymbol = VerifyAddSymbol(OperatorNode, uLang::CUTF8String("operator'%s'", OperatorNode->As<Vst::Identifier>().GetSourceCStr()));
+                    Invocation->SetCallee(uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(OperatorSymbol));
+                    Lhs = AddMapping(*OperatorNode, uLang::Move(Invocation));
                 }
                 else
                 {
-                    HandleMalformedVst(Move(Rhs));
+                    HandleMalformedVst(uLang::Move(Rhs));
                 }
             }
         }
 
         // LHS contains the final expression tree for this node
-        return Move(Lhs);
+        return uLang::Move(Lhs);
     }
 
-    TSRef<CExpressionBase> DesugarBinaryOpRange(const Vst::BinaryOpRange& BinaryOpRange)
+    uLang::TSRef<uLang::CExpressionBase> DesugarBinaryOpRange(const Vst::BinaryOpRange& BinaryOpRange)
     {
-        TSRef<CExpressionBase> Lhs = DesugarExpressionVst(*BinaryOpRange.GetChildren()[0]);
-        TSRef<CExpressionBase> Rhs = DesugarExpressionVst(*BinaryOpRange.GetChildren()[1]);
-        return AddMapping(BinaryOpRange, TSRef<CExprMakeRange>::New(Move(Lhs), Move(Rhs)));
+        uLang::TSRef<uLang::CExpressionBase> Lhs = DesugarExpressionVst(*BinaryOpRange.GetChildren()[0]);
+        uLang::TSRef<uLang::CExpressionBase> Rhs = DesugarExpressionVst(*BinaryOpRange.GetChildren()[1]);
+        return AddMapping(BinaryOpRange, uLang::TSRef<uLang::CExprMakeRange>::New(uLang::Move(Lhs), uLang::Move(Rhs)));
     }
 
-    TSRef<CExpressionBase> DesugarBinaryOpArrow(const Vst::BinaryOpArrow& BinaryOpArrow)
+    uLang::TSRef<uLang::CExpressionBase> DesugarBinaryOpArrow(const Vst::BinaryOpArrow& BinaryOpArrow)
     {
-        TSRef<CExpressionBase> Lhs = DesugarExpressionVst(*BinaryOpArrow.GetChildren()[0]);
-        TSRef<CExpressionBase> Rhs = DesugarExpressionVst(*BinaryOpArrow.GetChildren()[1]);
-        return AddMapping(BinaryOpArrow, TSRef<CExprArrow>::New(Move(Lhs), Move(Rhs)));
+        uLang::TSRef<uLang::CExpressionBase> Lhs = DesugarExpressionVst(*BinaryOpArrow.GetChildren()[0]);
+        uLang::TSRef<uLang::CExpressionBase> Rhs = DesugarExpressionVst(*BinaryOpArrow.GetChildren()[1]);
+        return AddMapping(BinaryOpArrow, uLang::TSRef<uLang::CExprArrow>::New(uLang::Move(Lhs), uLang::Move(Rhs)));
     }
 
-    TSRef<CExpressionBase> DesugarMaybeNamed(Vst::Node& VstNode, CSymbol& Name)
+    uLang::TSRef<uLang::CExpressionBase> DesugarMaybeNamed(Vst::Node& VstNode, uLang::CSymbol& Name)
     {
         if ((VstNode.GetElementType() == Vst::NodeType::PrePostCall) && (VstNode.GetChildCount() >= 2))
         {
-            TSRef<Vst::Node> VarChild0 = VstNode.GetChildren()[0];
+            Vst::TNodeRef<Vst::Node> VarChild0 = VstNode.GetChildren()[0];
             Vst::Node* VarChild1 = VstNode.GetChildren()[1];
 
             // No qualified named parameters yet
@@ -1207,7 +1206,7 @@ private:
                 {
                     AppendGlitch(
                         Identifier.GetQualification(),
-                        EDiagnostic::ErrSemantic_Unsupported,
+                        uLang::EDiagnostic::ErrSemantic_Unsupported,
                         "Qualifiers are not yet supported on named parameters.");
                 }
 
@@ -1215,7 +1214,7 @@ private:
                 // Temporarily remove option clause so option not created and track as explicitly ?named parameter or argument
                 VstNode.AccessChildren().RemoveAt(0);
                 // Continue processing
-                TSRef<CExpressionBase> NamedExpr = DesugarExpressionVst(VstNode);
+                uLang::TSRef<uLang::CExpressionBase> NamedExpr = DesugarExpressionVst(VstNode);
                 // Replace temporarily removed option clause so VST remains as it was originally
                 VstNode.AccessChildren().Insert(VarChild0, 0);
                 return NamedExpr;
@@ -1224,21 +1223,21 @@ private:
         return DesugarExpressionVst(VstNode);
     }
 
-    TSRef<CExpressionBase> DesugarTypeSpec(const Vst::TypeSpec& TypeSpecVst)
+    uLang::TSRef<uLang::CExpressionBase> DesugarTypeSpec(const Vst::TypeSpec& TypeSpecVst)
     {
-        TSPtr<CExpressionBase> Lhs = nullptr;
-        CSymbol Name;
+        uLang::TSPtr<uLang::CExpressionBase> Lhs = nullptr;
+        uLang::CSymbol Name;
 
         if (TypeSpecVst.HasLhs())
         {
             Lhs = DesugarMaybeNamed(*TypeSpecVst.GetLhs(), Name);
         }
-        TSRef<CExpressionBase> Rhs = DesugarExpressionVst(*TypeSpecVst.GetRhs());
+        uLang::TSRef<uLang::CExpressionBase> Rhs = DesugarExpressionVst(*TypeSpecVst.GetRhs());
 
-        TSPtr<CExpressionBase> NoDefaultValue = nullptr;
+        uLang::TSPtr<uLang::CExpressionBase> NoDefaultValue = nullptr;
 
-        // Create a CExprDefinition AST node.
-        TSRef<CExprDefinition> DefinitionAst = TSRef<CExprDefinition>::New(Move(Lhs), Move(Rhs), Move(NoDefaultValue));
+        // Create a uLang::CExprDefinition AST node.
+        uLang::TSRef<uLang::CExprDefinition> DefinitionAst = uLang::TSRef<uLang::CExprDefinition>::New(uLang::Move(Lhs), uLang::Move(Rhs), uLang::Move(NoDefaultValue));
 
         if (!Name.IsNull())
         {
@@ -1251,21 +1250,21 @@ private:
             DefinitionAst->_Attributes = DesugarAttributes(TypeSpecVst.GetAux()->GetChildren());
         }
 
-        return AddMapping(TypeSpecVst, Move(DefinitionAst));
+        return AddMapping(TypeSpecVst, uLang::Move(DefinitionAst));
     }
     
-    TSRef<CExpressionBase> DesugarCall(bool bCalledWithBrackets, const Vst::Clause& CallArgs, TSRef<CExpressionBase>&& Callee)
+    uLang::TSRef<uLang::CExpressionBase> DesugarCall(bool bCalledWithBrackets, const Vst::Clause& CallArgs, uLang::TSRef<uLang::CExpressionBase>&& Callee)
     {
         // Create an invocation AST node.
-        return AddMapping(CallArgs, TSRef<CExprInvocation>::New(
+        return AddMapping(CallArgs, uLang::TSRef<uLang::CExprInvocation>::New(
             bCalledWithBrackets 
-            ? CExprInvocation::EBracketingStyle::SquareBrackets 
-            : CExprInvocation::EBracketingStyle::Parentheses,
-            Move(Callee),
+            ? uLang::CExprInvocation::EBracketingStyle::SquareBrackets 
+            : uLang::CExprInvocation::EBracketingStyle::Parentheses,
+            uLang::Move(Callee),
             DesugarExpressionListAsExpression(CallArgs, CallArgs.GetForm(), false)));
     }
 
-    TSRef<CExpressionBase> DesugarPrePostCall(const Vst::PrePostCall& Ppc)
+    uLang::TSRef<uLang::CExpressionBase> DesugarPrePostCall(const Vst::PrePostCall& Ppc)
     {
         using PpcOp = Vst::PrePostCall::Op;
 
@@ -1287,7 +1286,7 @@ private:
         }();
 
         //~~~~ HANDLE POSTFIXES ~~~~~~~~~~~~~~~~
-        TSPtr<CExpressionBase> Lhs;
+        uLang::TSPtr<uLang::CExpressionBase> Lhs;
         for (int32_t i = ExpressionIndex; i < NumPpcNodes; i += 1)
         {
             const Vst::Node& PpcChildNode     = *Ppc.GetChildren()[i];
@@ -1302,20 +1301,20 @@ private:
             case PpcOp::Option:
             {
                 ULANG_ASSERTF(Lhs, "Expected expr on LHS of QMark");
-                Lhs = AddMapping(PpcChildNode, TSRef<CExprQueryValue>::New(Move(Lhs.AsRef())));
+                Lhs = AddMapping(PpcChildNode, uLang::TSRef<uLang::CExprQueryValue>::New(uLang::Move(Lhs.AsRef())));
             }
             break;
             case PpcOp::Pointer:
             {
                 ULANG_ASSERTF(Lhs, "Expected expr on LHS of Hat");
-                Lhs = AddMapping(PpcChildNode, TSRef<CExprPointerToReference>::New(Move(Lhs.AsRef())));
+                Lhs = AddMapping(PpcChildNode, uLang::TSRef<uLang::CExprPointerToReference>::New(uLang::Move(Lhs.AsRef())));
             }
             break;
             case PpcOp::DotIdentifier:
             {
                 ULANG_ASSERTF(Lhs, "Expected expr on LHS of DotIdentifier");
                 const Vst::Identifier& IdentifierNode = PpcChildNode.As<Vst::Identifier>();
-                Lhs = DesugarIdentifier(IdentifierNode, Move(Lhs));
+                Lhs = DesugarIdentifier(IdentifierNode, uLang::Move(Lhs));
                 if (IdentifierNode.HasAttributes())
                 {
                     Lhs->_Attributes = DesugarAttributes(IdentifierNode.GetAux()->GetChildren());
@@ -1329,7 +1328,7 @@ private:
                 Lhs = DesugarCall(
                     PpcChildNode.GetTag<PpcOp>() == PpcOp::FailCall,
                     PpcChildNode.As<Vst::Clause>(),   // Arguments
-                    Move(Lhs.AsRef())                 // Receiver expression
+                    uLang::Move(Lhs.AsRef())                 // Receiver expression
                 );
             }
             break;
@@ -1338,7 +1337,7 @@ private:
         }
         
 
-        TSRef<CExpressionBase> Rhs = Move(Lhs.AsRef());
+        uLang::TSRef<uLang::CExpressionBase> Rhs = uLang::Move(Lhs.AsRef());
 
         //~~~~ HANDLE PREFIXES ~~~~~~~~~~~~~~~~~
         // If ExpressionIndex > 0, this expression has prefix subexpressions.
@@ -1355,7 +1354,7 @@ private:
             //@jira SOL-998 : This use-case needs to be updated
             for (int32_t i = ExpressionIndex-1; i >= 0; i -= 1)
             {
-                const TSRef<Vst::Node>& PpcChildNode = Ppc.GetChildren()[i];
+                const Vst::TNodeRef<Vst::Node>& PpcChildNode = Ppc.GetChildren()[i];
                 switch (PpcChildNode->GetTag<PpcOp>())
                 {
                 case PpcOp::Expression: { ULANG_ERRORF("Expression should have been processed by the 'HANDLE POSTFIXES' above."); } break;
@@ -1364,15 +1363,15 @@ private:
                 {
                     AppendGlitch(
                         PpcChildNode.Get(),
-                        EDiagnostic::ErrSemantic_Unsupported,
-                        CUTF8String("Non-unique pointers are not supported yet"));
+                        uLang::EDiagnostic::ErrSemantic_Unsupported,
+                        uLang::CUTF8String("Non-unique pointers are not supported yet"));
                     
-                    Rhs = AddMapping(*PpcChildNode, TSRef<CExprError>::New());
+                    Rhs = AddMapping(*PpcChildNode, uLang::TSRef<uLang::CExprError>::New());
                 }
                 break;
                 case PpcOp::Option:
                 {
-                    Rhs = AddMapping(*PpcChildNode, TSRef<CExprOptionTypeFormer>::New(Move(Rhs)));
+                    Rhs = AddMapping(*PpcChildNode, uLang::TSRef<uLang::CExprOptionTypeFormer>::New(uLang::Move(Rhs)));
                 }
                 break;
                 case PpcOp::FailCall:
@@ -1382,17 +1381,17 @@ private:
                         // Desugar the key expressions.
                         ULANG_ASSERTF(PpcChildNode->IsA<Vst::Clause>(), "Expected prefix [] operand to be a clause");
                         Vst::Clause& LhsClause = PpcChildNode->As<Vst::Clause>();
-                        TArray<TSRef<CExpressionBase>> LhsAsts;
-                        for (const TSRef<Vst::Node>& LhsVst : LhsClause.GetChildren())
+                        uLang::TArray<uLang::TSRef<uLang::CExpressionBase>> LhsAsts;
+                        for (const Vst::TNodeRef<Vst::Node>& LhsVst : LhsClause.GetChildren())
                         {
                             LhsAsts.Add(DesugarExpressionVst(*LhsVst));
                         }
 
-                        Rhs = AddMapping(*PpcChildNode, TSRef<CExprMapTypeFormer>::New(Move(LhsAsts), Move(Rhs)));
+                        Rhs = AddMapping(*PpcChildNode, uLang::TSRef<uLang::CExprMapTypeFormer>::New(uLang::Move(LhsAsts), uLang::Move(Rhs)));
                     }
                     else
                     {
-                        Rhs = AddMapping(*PpcChildNode, TSRef<CExprArrayTypeFormer>::New(Move(Rhs)));
+                        Rhs = AddMapping(*PpcChildNode, uLang::TSRef<uLang::CExprArrayTypeFormer>::New(uLang::Move(Rhs)));
                     }
                 }
                 break;
@@ -1400,10 +1399,10 @@ private:
                 {
                     AppendGlitch(
                         PpcChildNode.Get(),
-                        EDiagnostic::ErrSemantic_Unsupported,
-                        CUTF8String("Unsupported: prefix'()' not supported yet"));
+                        uLang::EDiagnostic::ErrSemantic_Unsupported,
+                        uLang::CUTF8String("Unsupported: prefix'()' not supported yet"));
                     
-                    Rhs = AddMapping(*PpcChildNode, TSRef<CExprError>::New());
+                    Rhs = AddMapping(*PpcChildNode, uLang::TSRef<uLang::CExprError>::New());
                 }
                 break;
                 default: ULANG_UNREACHABLE();
@@ -1411,31 +1410,31 @@ private:
             }
         }
 
-        return Move(Rhs);
+        return uLang::Move(Rhs);
     }
     
-    TSRef<CExpressionBase> DesugarIdentifier(const Vst::Identifier& IdentifierNode, TSPtr<CExpressionBase>&& Context = nullptr)
+    uLang::TSRef<uLang::CExpressionBase> DesugarIdentifier(const Vst::Identifier& IdentifierNode, uLang::TSPtr<uLang::CExpressionBase>&& Context = nullptr)
     {
         if (IdentifierNode.IsQualified())
         {
             if (IdentifierNode.GetChildCount() > 1)
             {
-                AppendGlitch(IdentifierNode.GetChildren()[0], EDiagnostic::ErrSemantic_ExpectedSingleExpression, "Only one qualifying expression is allowed.");
-                return AddMapping(*IdentifierNode.GetChildren()[0], TSRef<CExprError>::New());
+                AppendGlitch(IdentifierNode.GetChildren()[0], uLang::EDiagnostic::ErrSemantic_ExpectedSingleExpression, "Only one qualifying expression is allowed.");
+                return AddMapping(*IdentifierNode.GetChildren()[0], uLang::TSRef<uLang::CExprError>::New());
             }
 
-            const CSymbol Symbol = VerifyAddSymbol(&IdentifierNode, IdentifierNode.GetSourceText());
-            TSRef<CExpressionBase> QualifierAst = DesugarExpressionVst(*IdentifierNode.GetQualification());
-            return AddMapping(IdentifierNode, TSRef<CExprIdentifierUnresolved>::New(Symbol, Move(Context), Move(QualifierAst)));
+            const uLang::CSymbol Symbol = VerifyAddSymbol(&IdentifierNode, IdentifierNode.GetSourceText());
+            uLang::TSRef<uLang::CExpressionBase> QualifierAst = DesugarExpressionVst(*IdentifierNode.GetQualification());
+            return AddMapping(IdentifierNode, uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(Symbol, uLang::Move(Context), uLang::Move(QualifierAst)));
         }
         else
         {
-            const CSymbol Symbol = VerifyAddSymbol(&IdentifierNode, IdentifierNode.GetSourceText());
-            return AddMapping(IdentifierNode, TSRef<CExprIdentifierUnresolved>::New(Symbol, Move(Context)));
+            const uLang::CSymbol Symbol = VerifyAddSymbol(&IdentifierNode, IdentifierNode.GetSourceText());
+            return AddMapping(IdentifierNode, uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(Symbol, uLang::Move(Context)));
         }
     }
     
-    TSRef<CExpressionBase> DesugarFlowIf(const Vst::FlowIf& IfNode)
+    uLang::TSRef<uLang::CExpressionBase> DesugarFlowIf(const Vst::FlowIf& IfNode)
     {
         // All `if` nodes will have clause block children though they may be empty
         // The simplest forms that can get past the parser (though will have semantic issues) is `if:` and `if ():`
@@ -1443,7 +1442,7 @@ private:
         const Vst::NodeArray& Clauses     = IfNode.GetChildren();
 
         // First, desugar the optional final else clause.
-        TSPtr<CExpressionBase> Result;
+        uLang::TSPtr<uLang::CExpressionBase> Result;
         int32_t Index = NumChildren - 1;
         if (Clauses[Index]->GetTag<Vst::FlowIf::ClauseTag>() == Vst::FlowIf::ClauseTag::else_body)
         {
@@ -1451,13 +1450,13 @@ private:
             --Index;
         }
         
-        // Desugar pairs of clauses into nested CExprIf nodes.
+        // Desugar pairs of clauses into nested uLang::CExprIf nodes.
         // Must be in this order:
         //   - if identifier   ]
         //   - condition block  |- Repeating
         //   - [then block]    ]
         //   - [else block]    -- Optional last node
-        // Loop in reverse order, with the first corresponding to the outermost CExprIf.
+        // Loop in reverse order, with the first corresponding to the outermost uLang::CExprIf.
         while(Index >= 0)
         {
             switch(Clauses[Index]->GetTag<Vst::FlowIf::ClauseTag>())
@@ -1472,21 +1471,21 @@ private:
                 ULANG_ASSERTF(Index > 1, "Clause of FlowIf node is unexpectedly a then clause");
                 if (Clauses[Index-1]->GetTag<Vst::FlowIf::ClauseTag>() != Vst::FlowIf::ClauseTag::condition)
                 {
-                    AppendGlitch(Clauses[Index-1], EDiagnostic::ErrSemantic_MalformedConditional, "Expected condition.");
-                    TSRef<CExprError> ErrorNode = TSRef<CExprError>::New();
-                    ErrorNode->AppendChild(Move(Result));
-                    Result = Move(ErrorNode);
+                    AppendGlitch(Clauses[Index-1], uLang::EDiagnostic::ErrSemantic_MalformedConditional, "Expected condition.");
+                    uLang::TSRef<uLang::CExprError> ErrorNode = uLang::TSRef<uLang::CExprError>::New();
+                    ErrorNode->AppendChild(uLang::Move(Result));
+                    Result = uLang::Move(ErrorNode);
                     --Index;
                 }
                 else
                 {
                     const Vst::Clause& Condition = Clauses[Index-1]->As<Vst::Clause>();
-                    TSRef<CExprCodeBlock> ConditionCodeBlock = DesugarClauseAsCodeBlock(Condition);
+                    uLang::TSRef<uLang::CExprCodeBlock> ConditionCodeBlock = DesugarClauseAsCodeBlock(Condition);
 
                     const Vst::Clause& ThenClause = Clauses[Index]->As<Vst::Clause>();
-                    TSRef<CExprCodeBlock> ThenCodeBlock = DesugarClauseAsCodeBlock(ThenClause);
+                    uLang::TSRef<uLang::CExprCodeBlock> ThenCodeBlock = DesugarClauseAsCodeBlock(ThenClause);
             
-                    Result = TSRef<CExprIf>::New(Move(ConditionCodeBlock), Move(ThenCodeBlock), Move(Result));
+                    Result = uLang::TSRef<uLang::CExprIf>::New(uLang::Move(ConditionCodeBlock), uLang::Move(ThenCodeBlock), uLang::Move(Result));
                     Index -= 2;
                 }
 
@@ -1497,10 +1496,10 @@ private:
                 ULANG_ASSERTF(Index > 0, "Clause of FlowIf node is unexpectedly a condition clause");
                 ULANG_ASSERTF(Clauses[Index-1]->GetTag<Vst::FlowIf::ClauseTag>() == Vst::FlowIf::ClauseTag::if_identifier, "if_identifier clause of FlowIf should precede the condition clause");
                 const Vst::Clause& Condition = Clauses[Index]->As<Vst::Clause>();
-                TSRef<CExprCodeBlock> ConditionCodeBlock = DesugarClauseAsCodeBlock(Condition);
+                uLang::TSRef<uLang::CExprCodeBlock> ConditionCodeBlock = DesugarClauseAsCodeBlock(Condition);
                 --Index;
 
-                Result = TSRef<CExprIf>::New(Move(ConditionCodeBlock), nullptr, Move(Result));
+                Result = uLang::TSRef<uLang::CExprIf>::New(uLang::Move(ConditionCodeBlock), nullptr, uLang::Move(Result));
 
                 break;
             }
@@ -1508,11 +1507,11 @@ private:
             {
                 AppendGlitch(
                     Clauses[Index],
-                    EDiagnostic::ErrSemantic_MalformedConditional,
+                    uLang::EDiagnostic::ErrSemantic_MalformedConditional,
                     "Expected then clause or condition while parsing `if`.");
-                TSRef<CExprError> ErrorNode = TSRef<CExprError>::New();
-                ErrorNode->AppendChild(Move(Result));
-                Result = Move(ErrorNode);
+                uLang::TSRef<uLang::CExprError> ErrorNode = uLang::TSRef<uLang::CExprError>::New();
+                ErrorNode->AppendChild(uLang::Move(Result));
+                Result = uLang::Move(ErrorNode);
                 Index -= 2;
                 break;
             }
@@ -1521,71 +1520,59 @@ private:
             };
         };
         
-        return AddMapping(IfNode, Move(Result.AsRef()));
+        return AddMapping(IfNode, uLang::Move(Result.AsRef()));
     }
     
-    TSRef<CExpressionBase> DesugarIntLiteral(const Vst::IntLiteral& IntLiteralNode)
+    uLang::TSRef<uLang::CExpressionBase> DesugarIntLiteral(const Vst::IntLiteral& IntLiteralNode)
     {
         // We look back at the mapped Vst node during analysis
-        return AddMapping(IntLiteralNode, TSRef<CExprNumber>::New());
+        return AddMapping(IntLiteralNode, uLang::TSRef<uLang::CExprNumber>::New());
     }
 
-    TSRef<CExpressionBase> DesugarFloatLiteral(const Vst::FloatLiteral& FloatLiteralNode)
+    uLang::TSRef<uLang::CExpressionBase> DesugarFloatLiteral(const Vst::FloatLiteral& FloatLiteralNode)
     {
-        return AddMapping(FloatLiteralNode, TSRef<CExprNumber>::New());
+        return AddMapping(FloatLiteralNode, uLang::TSRef<uLang::CExprNumber>::New());
     }
 
-    TSRef<CExpressionBase> DesugarCharLiteral(const Vst::CharLiteral& CharLiteralNode)
+    uLang::TSRef<uLang::CExpressionBase> DesugarCharLiteral(const Vst::CharLiteral& CharLiteralNode)
     {
-        const CUTF8String& String = CharLiteralNode.GetSourceText();
-        if (String.ByteLen() == 0)
+        uLang::CExprChar::EType Type;
+        switch (CharLiteralNode._Format)
         {
-            AppendGlitch(&CharLiteralNode, EDiagnostic::ErrSemantic_CharLiteralDoesNotContainOneChar);
-            return AddMapping(CharLiteralNode, TSRef<CExprError>::New());
-        }
-
-        if (CharLiteralNode._Format == Vst::CharLiteral::EFormat::UTF8CodeUnit)
-        {
-            // interpret the single byte literally as a code unit
-            return AddMapping(CharLiteralNode, TSRef<CExprChar>::New(String[0], CExprChar::EType::UTF8CodeUnit));
-        }
-        else if (CharLiteralNode._Format == Vst::CharLiteral::EFormat::UnicodeCodePoint)
-        {
-            // decode utf8 to unicode code point
-            SUniCodePointLength CodePointAndLength;
-            CodePointAndLength = CUnicode::DecodeUTF8((UTF8Char*)String.AsCString(), String.ByteLen());
-
-            if (CodePointAndLength._ByteLengthUTF8 != uint32_t(String.ByteLen()))
-            {
-                AppendGlitch(&CharLiteralNode, EDiagnostic::ErrSemantic_CharLiteralDoesNotContainOneChar);
-            }
-
-            return AddMapping(CharLiteralNode, TSRef<CExprChar>::New(CodePointAndLength._CodePoint, CExprChar::EType::UnicodeCodePoint));
-        }
-        else
-        {
+        case Vst::CharLiteral::EFormat::ASCII:
+        case Vst::CharLiteral::EFormat::UTF8CodeUnit:
+        case Vst::CharLiteral::EFormat::EscapedCode:
+            Type = uLang::CExprChar::EType::UTF8CodeUnit;
+            break;
+        case Vst::CharLiteral::EFormat::UnicodeScalar:
+        case Vst::CharLiteral::EFormat::UnicodeScalarCode:
+            Type = uLang::CExprChar::EType::UnicodeCodePoint;
+            break;
+        default:
             ULANG_UNREACHABLE();
         }
+
+        return AddMapping(CharLiteralNode, uLang::TSRef<uLang::CExprChar>::New(CharLiteralNode._Value, Type));
     }
 
     // The extra optional VstNode parameter is used when the string literal is created from a temporary StringLiteralNode. 
-    TSRef<CExprString> DesugarStringLiteral(const Vst::StringLiteral& StringLiteralNode)
+    uLang::TSRef<uLang::CExprString> DesugarStringLiteral(const Vst::StringLiteral& StringLiteralNode)
     {
-        return AddMapping(StringLiteralNode, TSRef<CExprString>::New(StringLiteralNode.GetSourceText()));
+        return AddMapping(StringLiteralNode, uLang::TSRef<uLang::CExprString>::New(StringLiteralNode.GetSourceText()));
     }
 
-    TSRef<CExpressionBase> DesugarPathLiteral(const Vst::PathLiteral& PathLiteralNode)
+    uLang::TSRef<uLang::CExpressionBase> DesugarPathLiteral(const Vst::PathLiteral& PathLiteralNode)
     {
-        return AddMapping(PathLiteralNode, TSRef<CExprPath>::New(PathLiteralNode.GetSourceText()));
+        return AddMapping(PathLiteralNode, uLang::TSRef<uLang::CExprPath>::New(PathLiteralNode.GetSourceText()));
     }
 
-    TSRef<CExpressionBase> DesugarInterpolatedString(const Vst::InterpolatedString& InterpolatedStringNode)
+    uLang::TSRef<uLang::CExpressionBase> DesugarInterpolatedString(const Vst::InterpolatedString& InterpolatedStringNode)
     {
-        const CSymbol ToStringSymbol = _Symbols.AddChecked("ToString");
+        const uLang::CSymbol ToStringSymbol = _Symbols.AddChecked("ToString");
 
-        TSRefArray<CExpressionBase> DesugaredChildren;
-        TSPtr<CExprString> TailString;
-        for (const TSRef<Vst::Node>& ChildNode : InterpolatedStringNode.GetChildren())
+        uLang::TArray<uLang::TSRef<uLang::CExpressionBase>> DesugaredChildren;
+        uLang::TSPtr<uLang::CExprString> TailString;
+        for (const Vst::TNodeRef<Vst::Node>& ChildNode : InterpolatedStringNode.GetChildren())
         {
             if (Vst::StringLiteral* StringLiteral = ChildNode->AsNullable<Vst::StringLiteral>())
             {
@@ -1595,48 +1582,48 @@ private:
                 }
                 else
                 {
-                    TSRef<CExprString> StringLiteralAst = DesugarStringLiteral(*StringLiteral);
+                    uLang::TSRef<uLang::CExprString> StringLiteralAst = DesugarStringLiteral(*StringLiteral);
                     TailString = StringLiteralAst;
-                    DesugaredChildren.Add(Move(StringLiteralAst));
+                    DesugaredChildren.Add(uLang::Move(StringLiteralAst));
                 }
             }
             else if (Vst::Interpolant* Interpolant = ChildNode->AsNullable<Vst::Interpolant>())
             {
                 const Vst::Clause& InterpolantArgClause = Interpolant->GetChildren()[0]->As<Vst::Clause>();
-                TSRefArray<CExpressionBase> DesugaredInterpolantArgs = DesugarExpressionList(InterpolantArgClause.GetChildren());
+                uLang::TArray<uLang::TSRef<uLang::CExpressionBase>> DesugaredInterpolantArgs = DesugarExpressionList(InterpolantArgClause.GetChildren());
 
                 // Ignore interpolants that only contained whitespace and comments.
                 if (DesugaredInterpolantArgs.Num())
                 {
-                    if (DesugaredInterpolantArgs.Num() == 1 && DesugaredInterpolantArgs[0]->GetNodeType() == EAstNodeType::Literal_Char)
+                    if (DesugaredInterpolantArgs.Num() == 1 && DesugaredInterpolantArgs[0]->GetNodeType() == uLang::EAstNodeType::Literal_Char)
                     {
-                        const CExprChar& Char = static_cast<const CExprChar&>(*DesugaredInterpolantArgs[0]);
+                        const uLang::CExprChar& Char = static_cast<const uLang::CExprChar&>(*DesugaredInterpolantArgs[0]);
                         if (TailString)
                         {
                             TailString->_String += Char.AsString();
                         }
                         else
                         {
-                            TSRef<CExprString> StringLiteralAst = TSRef<CExprString>::New(Char.AsString());
+                            uLang::TSRef<uLang::CExprString> StringLiteralAst = uLang::TSRef<uLang::CExprString>::New(Char.AsString());
                             TailString = StringLiteralAst;
-                            DesugaredChildren.Add(Move(StringLiteralAst));
+                            DesugaredChildren.Add(uLang::Move(StringLiteralAst));
                         }
                     }
                     else
                     {
-                        TSRef<CExpressionBase> ToStringArg = MakeExpressionFromExpressionList(Move(DesugaredInterpolantArgs), InterpolantArgClause.GetForm(), InterpolantArgClause, false);
-                        TSRef<CExprInvocation> ToStringInvocation = TSRef<CExprInvocation>::New(
-                            CExprInvocation::EBracketingStyle::Parentheses,
-                            TSRef<CExprIdentifierUnresolved>::New(ToStringSymbol),
+                        uLang::TSRef<uLang::CExpressionBase> ToStringArg = MakeExpressionFromExpressionList(uLang::Move(DesugaredInterpolantArgs), InterpolantArgClause.GetForm(), InterpolantArgClause, false);
+                        uLang::TSRef<uLang::CExprInvocation> ToStringInvocation = uLang::TSRef<uLang::CExprInvocation>::New(
+                            uLang::CExprInvocation::EBracketingStyle::Parentheses,
+                            uLang::TSRef<uLang::CExprIdentifierUnresolved>::New(ToStringSymbol),
                             ToStringArg);
-                        DesugaredChildren.Add(AddMapping(*Interpolant, Move(ToStringInvocation)));
+                        DesugaredChildren.Add(AddMapping(*Interpolant, uLang::Move(ToStringInvocation)));
                         TailString.Reset();
                     }
                 }
             }
             else
             {
-                AppendGlitch(ChildNode, EDiagnostic::ErrSemantic_Internal, CUTF8String("Unexpected InterpolatedString child node %s", Vst::GetNodeTypeName(ChildNode->GetElementType())));
+                AppendGlitch(ChildNode, uLang::EDiagnostic::ErrSemantic_Internal, uLang::CUTF8String("Unexpected InterpolatedString child node %s", Vst::GetNodeTypeName(ChildNode->GetElementType())));
             }
         }
 
@@ -1646,38 +1633,35 @@ private:
         }
         else if (DesugaredChildren.Num())
         {
-            // We are using "Join" instead of "Concatenation" because it is over 40 times faster at this time.
-            const CSymbol JoinSymbol = _Symbols.AddChecked("Join");
-            TSRef<CExpressionBase> DesugaredChildrenTuple = WrapExpressionListInTuple(Move(DesugaredChildren), InterpolatedStringNode, false);
-            TSRef<CExprString> BlankStringLiteral = TSRef<CExprString>::New("");
-            TSRef<CExpressionBase> JoinArgs = TSRef<CExprMakeTuple>::New(DesugaredChildrenTuple, BlankStringLiteral);
-
-            TSRef<CExprInvocation> JoinInvocation = TSRef<CExprInvocation>::New(
-                CExprInvocation::EBracketingStyle::Parentheses,
-                TSRef<CExprIdentifierUnresolved>::New(JoinSymbol),
-                JoinArgs);
-            return AddMapping(InterpolatedStringNode, Move(JoinInvocation));
+            // Build a left-associated chain of `+` operations across the desugared children.
+            uLang::TSRef<uLang::CExpressionBase> Result = uLang::Move(DesugaredChildren[0]);
+            for (int32_t I = 1; I < DesugaredChildren.Num(); ++I)
+            {
+                uLang::TSRef<uLang::CExprMakeTuple> Argument = uLang::TSRef<uLang::CExprMakeTuple>::New(uLang::Move(Result), uLang::Move(DesugaredChildren[I]));
+                Result = uLang::TSRef<uLang::CExprBinaryArithmetic>::New(uLang::CExprBinaryArithmetic::EOp::Add, uLang::Move(Argument));
+            }
+            return AddMapping(InterpolatedStringNode, uLang::Move(Result));
         }
         else
         {
-            return AddMapping(InterpolatedStringNode, TSRef<CExprString>::New(""));
+            return AddMapping(InterpolatedStringNode, uLang::TSRef<uLang::CExprString>::New(""));
         }
     }
 
-    TSRef<CExpressionBase> DesugarLambda(const Vst::Lambda& LambdaVst)
+    uLang::TSRef<uLang::CExpressionBase> DesugarLambda(const Vst::Lambda& LambdaVst)
     {
-        TSRef<CExpressionBase> DomainAst = DesugarExpressionVst(*LambdaVst.GetChildren()[0]);
-        TSRef<CExpressionBase> RangeAst = DesugarClauseAsExpression(*LambdaVst.GetChildren()[1]);
-        return AddMapping(LambdaVst, TSRef<CExprFunctionLiteral>::New(Move(DomainAst), Move(RangeAst)));
+        uLang::TSRef<uLang::CExpressionBase> DomainAst = DesugarExpressionVst(*LambdaVst.GetChildren()[0]);
+        uLang::TSRef<uLang::CExpressionBase> RangeAst = DesugarClauseAsExpression(*LambdaVst.GetChildren()[1]);
+        return AddMapping(LambdaVst, uLang::TSRef<uLang::CExprFunctionLiteral>::New(uLang::Move(DomainAst), uLang::Move(RangeAst)));
     }
     
-    TSRef<CExpressionBase> DesugarControl(const Vst::Control& ControlNode)
+    uLang::TSRef<uLang::CExpressionBase> DesugarControl(const Vst::Control& ControlNode)
     {
         switch (ControlNode._Keyword)
         {
         case Vst::Control::EKeyword::Return:
             {
-                TSPtr<CExpressionBase> ResultAst;
+                uLang::TSPtr<uLang::CExpressionBase> ResultAst;
                 if (ControlNode.GetChildCount() == 1)
                 {
                     ResultAst = DesugarExpressionVst(*ControlNode.GetReturnExpression());
@@ -1686,12 +1670,12 @@ private:
                 {
                     AppendGlitch(
                         &ControlNode,
-                        EDiagnostic::ErrSemantic_UnexpectedNumberOfArguments,
+                        uLang::EDiagnostic::ErrSemantic_UnexpectedNumberOfArguments,
                         "`return` may only have a single sub-expression when returning a result.");
-                    return AddMapping(ControlNode, TSRef<CExprError>::New());
+                    return AddMapping(ControlNode, uLang::TSRef<uLang::CExprError>::New());
                 }
 
-                return AddMapping(ControlNode, TSRef<CExprReturn>::New(Move(ResultAst)));
+                return AddMapping(ControlNode, uLang::TSRef<uLang::CExprReturn>::New(uLang::Move(ResultAst)));
             }
         case Vst::Control::EKeyword::Break:
             {
@@ -1699,29 +1683,29 @@ private:
                 {
                     AppendGlitch(
                         &ControlNode,
-                        EDiagnostic::ErrSemantic_UnexpectedNumberOfArguments,
+                        uLang::EDiagnostic::ErrSemantic_UnexpectedNumberOfArguments,
                         "`break` may not have any sub-expressions - it does not return a result.");
-                    return AddMapping(ControlNode, TSRef<CExprError>::New());
+                    return AddMapping(ControlNode, uLang::TSRef<uLang::CExprError>::New());
                 }
-                return AddMapping(ControlNode, TSRef<CExprBreak>::New());
+                return AddMapping(ControlNode, uLang::TSRef<uLang::CExprBreak>::New());
             }
         case Vst::Control::EKeyword::Yield:
-            AppendGlitch(&ControlNode, EDiagnostic::ErrSemantic_Unimplemented);
-            return AddMapping(ControlNode, TSRef<CExprError>::New());
+            AppendGlitch(&ControlNode, uLang::EDiagnostic::ErrSemantic_Unimplemented);
+            return AddMapping(ControlNode, uLang::TSRef<uLang::CExprError>::New());
         case Vst::Control::EKeyword::Continue:
-            AppendGlitch(&ControlNode, EDiagnostic::ErrSemantic_Unimplemented);
-            return AddMapping(ControlNode, TSRef<CExprError>::New());
+            AppendGlitch(&ControlNode, uLang::EDiagnostic::ErrSemantic_Unimplemented);
+            return AddMapping(ControlNode, uLang::TSRef<uLang::CExprError>::New());
         default: 
-            return AddMapping(ControlNode, TSRef<CExprError>::New());
+            return AddMapping(ControlNode, uLang::TSRef<uLang::CExprError>::New());
         }  
     }
     
-    TSRef<CExpressionBase> DesugarMacro(const Vst::Macro& MacroVst)
+    uLang::TSRef<uLang::CExpressionBase> DesugarMacro(const Vst::Macro& MacroVst)
     {
         const int32_t NumMacroChildren = MacroVst.GetChildCount();
 
         const Vst::Node& MacroNameVst = *MacroVst.GetName();
-        TSRef<CExprMacroCall> MacroCallAst = TSRef<CExprMacroCall>::New(DesugarExpressionVst(MacroNameVst), NumMacroChildren);
+        uLang::TSRef<uLang::CExprMacroCall> MacroCallAst = uLang::TSRef<uLang::CExprMacroCall>::New(DesugarExpressionVst(MacroNameVst), NumMacroChildren);
 
         // Populate the clauses in the macro
         for (int32_t i = 1; i < NumMacroChildren; i += 1)
@@ -1729,7 +1713,7 @@ private:
             Vst::Node& ThisMacroChild = *MacroVst.GetChildren()[i];
             if (!ThisMacroChild.IsA<Vst::Clause>())
             {
-                AppendGlitch(MacroVst.GetChildren()[i].Get(), EDiagnostic::ErrSemantic_MalformedMacro,
+                AppendGlitch(MacroVst.GetChildren()[i].Get(), uLang::EDiagnostic::ErrSemantic_MalformedMacro,
                     "Malformed macro: expected a macro clause");
             }
             else
@@ -1737,21 +1721,20 @@ private:
                 // Add clause and its children to the macro
 
                 Vst::Clause& ThisClause = ThisMacroChild.As<Vst::Clause>();
-                const int32_t NumClauseChildren = ThisClause.GetChildCount();
 
                 // Don't allow attributes on macro clauses, since they'll otherwise be thrown away at this point.
                 if (ThisClause.HasAttributes())
                 {
-                    AppendGlitch(ThisClause.GetAux()->GetChildren()[0].Get(), EDiagnostic::ErrSemantic_AttributeNotAllowed);
+                    AppendGlitch(ThisClause.GetAux()->GetChildren()[0].Get(), uLang::EDiagnostic::ErrSemantic_AttributeNotAllowed);
                 }
 
-                const EMacroClauseTag ClauseTag = [&ThisClause, this]() {
+                const uLang::EMacroClauseTag ClauseTag = [&ThisClause, this]() {
                     using res_t = vsyntax::res_t;
                     switch (ThisClause.GetTag<res_t>())
                     {
-                    case res_t::res_none: return EMacroClauseTag::None;
-                    case res_t::res_of: return EMacroClauseTag::Of;
-                    case res_t::res_do: return EMacroClauseTag::Do;
+                    case res_t::res_none: return uLang::EMacroClauseTag::None;
+                    case res_t::res_of: return uLang::EMacroClauseTag::Of;
+                    case res_t::res_do: return uLang::EMacroClauseTag::Do;
 
                     case res_t::res_if:
                     case res_t::res_else:
@@ -1770,29 +1753,20 @@ private:
                     case res_t::res_and:
                     case res_t::res_or:
                     case res_t::res_not:
-                        AppendGlitch(&ThisClause, EDiagnostic::ErrSemantic_MalformedMacro,
+                        AppendGlitch(&ThisClause, uLang::EDiagnostic::ErrSemantic_MalformedMacro,
                             "Malformed macro: reserved word invalid in macro clause");
-                        return EMacroClauseTag::None;
+                        return uLang::EMacroClauseTag::None;
                     case res_t::res_max:
                     default:
-                        AppendGlitch(&ThisClause, EDiagnostic::ErrSemantic_MalformedMacro,
+                        AppendGlitch(&ThisClause, uLang::EDiagnostic::ErrSemantic_MalformedMacro,
                             "Malformed macro: Unknown keyword");
-                        return EMacroClauseTag::None;
+                        return uLang::EMacroClauseTag::None;
                     }
                 }();
 
-                TArray<TSRef<CExpressionBase>> ClauseExprs;
-                ClauseExprs.Reserve(NumClauseChildren);
+                uLang::TArray<uLang::TSRef<uLang::CExpressionBase>> ClauseExprs = DesugarExpressionList(ThisClause.GetChildren());
 
-                for (const TSRef<Vst::Node>& ClauseChildVst : ThisClause.GetChildren())
-                {
-                    if(!ClauseChildVst->IsA<Vst::Comment>())
-                    {
-                        ClauseExprs.Add(DesugarExpressionVst(*ClauseChildVst));
-                    }
-                }
-
-                MacroCallAst->AppendClause(CExprMacroCall::CClause(ClauseTag, ThisClause.GetForm(), Move(ClauseExprs)));
+                MacroCallAst->AppendClause(uLang::CExprMacroCall::CClause(ClauseTag, ThisClause.GetForm(), uLang::Move(ClauseExprs)));
 
                 if (ThisClause.HasAttributes())
                 {
@@ -1801,12 +1775,12 @@ private:
             }
         }
 
-        return AddMapping(MacroVst, Move(MacroCallAst));
+        return AddMapping(MacroVst, uLang::Move(MacroCallAst));
     }
 
-    TSRefArray<CExpressionBase> DesugarExpressionList(const Vst::NodeArray& Expressions)
+    uLang::TArray<uLang::TSRef<uLang::CExpressionBase>> DesugarExpressionList(const Vst::NodeArray& Expressions)
     {
-        TSRefArray<CExpressionBase> DesugaredExpressions;
+        uLang::TArray<uLang::TSRef<uLang::CExpressionBase>> DesugaredExpressions;
         for (const Vst::Node* Child : Expressions)
         {
             // Ignore comments in the subexpression list.
@@ -1818,10 +1792,10 @@ private:
         return DesugaredExpressions;
     }
 
-    TSRef<CExprMakeTuple> WrapExpressionListInTuple(TSRefArray<CExpressionBase>&& Expressions, const Vst::Node& OriginNode, bool bReciprocalVstMapping)
+    uLang::TSRef<uLang::CExprMakeTuple> WrapExpressionListInTuple(uLang::TArray<uLang::TSRef<uLang::CExpressionBase>>&& Expressions, const Vst::Node& OriginNode, bool bReciprocalVstMapping)
     {
-        TSRef<CExprMakeTuple> Tuple = TSRef<CExprMakeTuple>::New(Expressions.Num());
-        Tuple->SetSubExprs(Move(Expressions));
+        uLang::TSRef<uLang::CExprMakeTuple> Tuple = uLang::TSRef<uLang::CExprMakeTuple>::New(Expressions.Num());
+        Tuple->SetSubExprs(uLang::Move(Expressions));
         if (bReciprocalVstMapping)
         {
             OriginNode.AddMapping(Tuple.Get());
@@ -1833,10 +1807,10 @@ private:
         return Tuple;
     }
 
-    TSRef<CExprCodeBlock> WrapExpressionListInCodeBlock(TSRefArray<CExpressionBase>&& Expressions, const Vst::Node& OriginNode, bool bReciprocalVstMapping)
+    uLang::TSRef<uLang::CExprCodeBlock> WrapExpressionListInCodeBlock(uLang::TArray<uLang::TSRef<uLang::CExpressionBase>>&& Expressions, const Vst::Node& OriginNode, bool bReciprocalVstMapping)
     {
-        TSRef<CExprCodeBlock> Block = TSRef<CExprCodeBlock>::New(Expressions.Num());
-        Block->SetSubExprs(Move(Expressions));
+        uLang::TSRef<uLang::CExprCodeBlock> Block = uLang::TSRef<uLang::CExprCodeBlock>::New(Expressions.Num());
+        Block->SetSubExprs(uLang::Move(Expressions));
         if (bReciprocalVstMapping)
         {
             OriginNode.AddMapping(Block.Get());
@@ -1848,7 +1822,7 @@ private:
         return Block;
     }
 
-    TSRef<CExpressionBase> MakeExpressionFromExpressionList(TSRefArray<CExpressionBase>&& DesugaredExpressions, Vst::Clause::EForm Form, const Vst::Node& OriginNode, bool bReciprocalVstMapping = true)
+    uLang::TSRef<uLang::CExpressionBase> MakeExpressionFromExpressionList(uLang::TArray<uLang::TSRef<uLang::CExpressionBase>>&& DesugaredExpressions, Vst::Clause::EForm Form, const Vst::Node& OriginNode, bool bReciprocalVstMapping = true)
     {
         if (DesugaredExpressions.Num() == 1)
         {
@@ -1858,45 +1832,45 @@ private:
         else if (Form == Vst::Clause::EForm::NoSemicolonOrNewline)
         {
             // If this is an empty or comma separated list, create a tuple for the subexpressions.
-            return WrapExpressionListInTuple(Move(DesugaredExpressions), OriginNode, bReciprocalVstMapping);
+            return WrapExpressionListInTuple(uLang::Move(DesugaredExpressions), OriginNode, bReciprocalVstMapping);
         }
         else
         {
             // Otherwise, create a code block for the subexpressions.
-            return WrapExpressionListInCodeBlock(Move(DesugaredExpressions), OriginNode, bReciprocalVstMapping);
+            return WrapExpressionListInCodeBlock(uLang::Move(DesugaredExpressions), OriginNode, bReciprocalVstMapping);
         }
     }
 
-    TSRef<CExpressionBase> DesugarExpressionListAsExpression(const Vst::Node& Node, Vst::Clause::EForm Form, bool bReciprocalVstMapping = true)
+    uLang::TSRef<uLang::CExpressionBase> DesugarExpressionListAsExpression(const Vst::Node& Node, Vst::Clause::EForm Form, bool bReciprocalVstMapping = true)
     {
         return MakeExpressionFromExpressionList(DesugarExpressionList(Node.GetChildren()), Form, Node, bReciprocalVstMapping);
     }
 
-    TSRef<CExprCodeBlock> DesugarClauseAsCodeBlock(const Vst::Clause& Clause)
+    uLang::TSRef<uLang::CExprCodeBlock> DesugarClauseAsCodeBlock(const Vst::Clause& Clause)
     {
-        TSRefArray<CExpressionBase> DesugaredChildren = DesugarExpressionList(Clause.GetChildren());
+        uLang::TArray<uLang::TSRef<uLang::CExpressionBase>> DesugaredChildren = DesugarExpressionList(Clause.GetChildren());
         if (DesugaredChildren.Num() > 1 && Clause.GetForm() == Vst::Clause::EForm::NoSemicolonOrNewline)
         {
-            // If there are multiple comma separated subexpressions, wrap them in a CExprMakeTuple that is
+            // If there are multiple comma separated subexpressions, wrap them in a uLang::CExprMakeTuple that is
             // the sole subexpression of the resulting code block.
-            TSRef<CExprMakeTuple> Tuple = WrapExpressionListInTuple(Move(DesugaredChildren), Clause, false);
+            uLang::TSRef<uLang::CExprMakeTuple> Tuple = WrapExpressionListInTuple(uLang::Move(DesugaredChildren), Clause, false);
             DesugaredChildren = {Tuple};
         }
 
-        return WrapExpressionListInCodeBlock(Move(DesugaredChildren), Clause, true);
+        return WrapExpressionListInCodeBlock(uLang::Move(DesugaredChildren), Clause, true);
     }
 
-    TSRef<CExpressionBase> DesugarParens(const Vst::Parens& Parens)
+    uLang::TSRef<uLang::CExpressionBase> DesugarParens(const Vst::Parens& Parens)
     {
         return DesugarExpressionListAsExpression(Parens, Parens.GetForm());
     }
 
-    TSRef<CExpressionBase> DesugarCommas(const Vst::Commas& Commas)
+    uLang::TSRef<uLang::CExpressionBase> DesugarCommas(const Vst::Commas& Commas)
     {
-        TSRefArray<CExpressionBase> DesugaredChildren = DesugarExpressionList(Commas.GetChildren());
+        uLang::TArray<uLang::TSRef<uLang::CExpressionBase>> DesugaredChildren = DesugarExpressionList(Commas.GetChildren());
         ULANG_ASSERT(DesugaredChildren.Num() > 1);
 
-        TSRef<CExprMakeTuple> Tuple = WrapExpressionListInTuple(Move(DesugaredChildren), Commas, true);
+        uLang::TSRef<uLang::CExprMakeTuple> Tuple = WrapExpressionListInTuple(uLang::Move(DesugaredChildren), Commas, true);
 
         // NOTE: (yiliang.siew) This preserves the mistake we shipped in `28.20` where mixed use of separators in
         // archetype instantiations wrapped the sub-expressions into an implicit `block`, but in other places, it
@@ -1913,7 +1887,7 @@ private:
             // code block/tuple/returning a single expression directly.
             // This has implications on scoping (since blocks create their own scope and tuples do not) and how
             // definitions that might previously not have conflicted would conflict if we were not to do this.
-            AppendGlitch(&Commas, EDiagnostic::WarnSemantic_StricterErrorCheck,
+            AppendGlitch(&Commas, uLang::EDiagnostic::WarnSemantic_StricterErrorCheck,
                 "Mixing commas with semicolons/newlines in a clause wraps the comma-separated subexpressions in a 'block{...}' "
                 "in the version of Verse you are targeting, but this behavior will change in a future version of Verse. You "
                 "can preserve the current behavior in future versions of Verse by wrapping the comma-separated subexpressions "
@@ -1927,28 +1901,28 @@ private:
                 "    block:\n"
                 "        B,\n"
                 "        C");
-            return WrapExpressionListInCodeBlock({ Move(Tuple) }, Commas, false);
+            return WrapExpressionListInCodeBlock({ uLang::Move(Tuple) }, Commas, false);
         }
     }
 
-    TSRef<CExpressionBase> DesugarPlaceholder(const Vst::Placeholder& PlaceholderNode)
+    uLang::TSRef<uLang::CExpressionBase> DesugarPlaceholder(const Vst::Placeholder& PlaceholderNode)
     {
-        return AddMapping(PlaceholderNode, TSRef<CExprPlaceholder>::New());
+        return AddMapping(PlaceholderNode, uLang::TSRef<uLang::CExprPlaceholder>::New());
     }
 
-    TSRef<CExpressionBase> DesugarEscape(const Vst::Escape& EscapeNode)
+    uLang::TSRef<uLang::CExpressionBase> DesugarEscape(const Vst::Escape& EscapeNode)
     {
-        AppendGlitch(&EscapeNode, EDiagnostic::ErrSemantic_Unsupported, "Escaped syntax is not yet supported.");
-        return AddMapping(EscapeNode, TSRef<CExprError>::New());
+        AppendGlitch(&EscapeNode, uLang::EDiagnostic::ErrSemantic_Unsupported, "Escaped syntax is not yet supported.");
+        return AddMapping(EscapeNode, uLang::TSRef<uLang::CExprError>::New());
     }
 
-    CSymbol VerifyAddSymbol(const Vst::Node* VstNode, const CUTF8StringView& Text)
+    uLang::CSymbol VerifyAddSymbol(const Vst::Node* VstNode, const uLang::CUTF8StringView& Text)
     {
-        TOptional<CSymbol> OptionalSymbol = _Symbols.Add(Text);
+        uLang::TOptional<uLang::CSymbol> OptionalSymbol = _Symbols.Add(Text);
         if (!OptionalSymbol.IsSet())
         {
-            AppendGlitch(VstNode, EDiagnostic::ErrSemantic_TooLongIdentifier);
-            OptionalSymbol = _Symbols.Add(Text.SubViewBegin(CSymbolTable::MaxSymbolLength-1));
+            AppendGlitch(VstNode, uLang::EDiagnostic::ErrSemantic_TooLongIdentifier);
+            OptionalSymbol = _Symbols.Add(Text.SubViewBegin(uLang::CSymbolTable::MaxSymbolLength-1));
             ULANG_ASSERTF(OptionalSymbol.IsSet(), "Truncated name is to long");
         }
         return OptionalSymbol.GetValue();
@@ -1957,17 +1931,17 @@ private:
     template<typename... ResultArgsType>
     void AppendGlitch(const Vst::Node* VstNode, ResultArgsType&&... ResultArgs)
     {
-        _Diagnostics.AppendGlitch(SGlitchResult(uLang::ForwardArg<ResultArgsType>(ResultArgs)...), SGlitchLocus(VstNode));
+        _Diagnostics.AppendGlitch(uLang::SGlitchResult(uLang::ForwardArg<ResultArgsType>(ResultArgs)...), uLang::SGlitchLocus(VstNode));
     }
     
     template<typename ExpressionType>
-    TSRef<ExpressionType> AddMapping(const Vst::Node& VstNode, TSRef<ExpressionType>&& AstNode)
+    uLang::TSRef<ExpressionType> AddMapping(const Vst::Node& VstNode, uLang::TSRef<ExpressionType>&& AstNode)
     {
         VstNode.AddMapping(AstNode.Get());
-        return Move(AstNode);
+        return uLang::Move(AstNode);
     }
     
-    TArray<SAttribute> DesugarAttributes(const TArray<TSRef<Vst::Node>>& AttributeVsts)
+    uLang::TArray<uLang::SAttribute> DesugarAttributes(const uLang::TArray<Vst::TNodeRef<Vst::Node>>& AttributeVsts)
     {
         auto FilterAcceptAll = [](const Vst::Node&)->bool { return true; };
 
@@ -1975,10 +1949,10 @@ private:
     }
 
     template<typename TPredicate>
-    TArray<SAttribute> DesugarAttributesFiltered(const TArray<TSRef<Vst::Node>>& AttributeVsts, TPredicate FilterPredicate)
+    uLang::TArray<uLang::SAttribute> DesugarAttributesFiltered(const uLang::TArray<Vst::TNodeRef<Vst::Node>>& AttributeVsts, TPredicate FilterPredicate)
     {
-        TArray<SAttribute> AttributeAsts;
-        for (const TSRef<Vst::Node>& AttributeWrapperVst : AttributeVsts)
+        uLang::TArray<uLang::SAttribute> AttributeAsts;
+        for (const Vst::TNodeRef<Vst::Node>& AttributeWrapperVst : AttributeVsts)
         {
             // the actual attribute node is wrapped in a dummy Clause (used to preserve comments
             // in the VST and tell us whether it's a prepend attribute or append specifier)
@@ -1987,14 +1961,14 @@ private:
 
             const Vst::Clause& AttributeClauseVst = AttributeWrapperVst->As<Vst::Clause>();
 
-            SAttribute::EType AttributeType = SAttribute::EType::Attribute;
+            uLang::SAttribute::EType AttributeType = uLang::SAttribute::EType::Attribute;
             switch(AttributeClauseVst.GetForm())
             {
             case Vst::Clause::EForm::IsPrependAttributeHolder:
-                AttributeType = SAttribute::EType::Attribute;
+                AttributeType = uLang::SAttribute::EType::Attribute;
                 break;
             case Vst::Clause::EForm::IsAppendAttributeHolder:
-                AttributeType = SAttribute::EType::Specifier;
+                AttributeType = uLang::SAttribute::EType::Specifier;
                 break;
 
             case Vst::Clause::EForm::Synthetic:
@@ -2009,16 +1983,16 @@ private:
 
             if (FilterPredicate(AttributeExprVst))
             {
-                TSRef<CExpressionBase> AttributeExprAst = DesugarExpressionVst(AttributeExprVst);
+                uLang::TSRef<uLang::CExpressionBase> AttributeExprAst = DesugarExpressionVst(AttributeExprVst);
 
-                SAttribute AttributeAst{ AttributeExprAst, AttributeType };
-                AttributeAsts.Add(Move(AttributeAst));
+                uLang::SAttribute AttributeAst{ AttributeExprAst, AttributeType };
+                AttributeAsts.Add(uLang::Move(AttributeAst));
             }
         }
         return AttributeAsts;
     }
 
-    TSRef<CAstNode> DesugarVst(const Vst::Node& VstNode)
+    uLang::TSRef<uLang::CAstNode> DesugarVst(const Vst::Node& VstNode)
     {
         const Vst::NodeType NodeType = VstNode.GetElementType();
         switch (NodeType)
@@ -2064,40 +2038,40 @@ private:
         default:
         unexpected_node_type:
             ULANG_ENSUREF(false, "Did not expect this node type (%s) in an expression context.", VstNode.GetElementName());
-            return AddMapping(VstNode, TSRef<CExprError>::New()); // Return something so semantic analysis can continue
+            return AddMapping(VstNode, uLang::TSRef<uLang::CExprError>::New()); // Return something so semantic analysis can continue
         }
     }
 
-    TSRef<CExpressionBase> DesugarExpressionVst(const Vst::Node& VstNode)
+    uLang::TSRef<uLang::CExpressionBase> DesugarExpressionVst(const Vst::Node& VstNode)
     {
-        TSRef<CAstNode> AstNode = DesugarVst(VstNode);
+        uLang::TSRef<uLang::CAstNode> AstNode = DesugarVst(VstNode);
         if (AstNode->AsExpression())
         {
-            TSRef<CExpressionBase> Expression = Move(AstNode.As<CExpressionBase>());
+            uLang::TSRef<uLang::CExpressionBase> Expression = uLang::Move(AstNode.As<uLang::CExpressionBase>());
             if (VstNode.HasAttributes())
             {
                 Expression->_Attributes = DesugarAttributes(VstNode.GetAux()->GetChildren());
             }
-            return Move(Expression);
+            return uLang::Move(Expression);
         }
         else
         {
-            AppendGlitch(&VstNode, EDiagnostic::ErrSyntax_ExpectedExpression);
-            TSRef<CExprError> ErrorExpr = TSRef<CExprError>::New();
-            ErrorExpr->AppendChild(Move(AstNode));
-            return AddMapping(VstNode, Move(ErrorExpr));
+            AppendGlitch(&VstNode, uLang::EDiagnostic::ErrSyntax_ExpectedExpression);
+            uLang::TSRef<uLang::CExprError> ErrorExpr = uLang::TSRef<uLang::CExprError>::New();
+            ErrorExpr->AppendChild(uLang::Move(AstNode));
+            return AddMapping(VstNode, uLang::Move(ErrorExpr));
         }
     }
 
-    CSymbolTable& _Symbols;
-    CDiagnostics& _Diagnostics;
-    CAstPackage* _Package = nullptr;
+    uLang::CSymbolTable& _Symbols;
+    uLang::CDiagnostics& _Diagnostics;
+    uLang::CAstPackage* _Package = nullptr;
 };
 }
 
 namespace uLang
 {
-TSRef<CAstProject> DesugarVstToAst(const Verse::Vst::Project& VstProject, CSymbolTable& Symbols, CDiagnostics& Diagnostics)
+uLang::TSRef<uLang::CAstProject> DesugarVstToAst(const Verse::Vst::Project& VstProject, uLang::CSymbolTable& Symbols, uLang::CDiagnostics& Diagnostics)
 {
     CDesugarerImpl DesugarerImpl(Symbols, Diagnostics);
     return DesugarerImpl.DesugarProject(VstProject);

@@ -3,7 +3,7 @@
 #include "MuT/ASTOpConstantInt.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
@@ -33,10 +33,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpConstantInt::Hash() const
+	uint32 ASTOpConstantInt::Hash() const
 	{
-		uint64 Result = std::hash<uint64>()(uint64(GetOpType()));
-		hash_combine(Result, Value);
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Value));
+		
 		return Result;
 	}
 
@@ -51,14 +53,15 @@ namespace UE::Mutable::Private
 
 	void ASTOpConstantInt::Link(FProgram& Program, FLinkerOptions*)
 	{
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::IntConstantArgs Args;
+			FOperation::IntConstantArgs Args;
 			FMemory::Memzero(Args);
 			Args.Value = Value;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

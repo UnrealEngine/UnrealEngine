@@ -263,7 +263,7 @@ void FBlueprintSupport::RepairDeferredDependenciesInObject(UObject* Object)
 
 		if (Placeholder)
 		{
-			UE_LOG(LogBlueprintSupport, Warning, TEXT("Object %s still has a %s '%s' in property %s. This indicates a failure to resolve every deferred/circular dependency in blueprints."), *Object->GetName(), *PropertyValueAsObj->GetClass()->GetName(), *PropertyValueAsObj->GetName(), *Property->GetName());
+			UE_LOGF(LogBlueprintSupport, Warning, "Object %ls still has a %ls '%ls' in property %ls. This indicates a failure to resolve every deferred/circular dependency in blueprints.", *Object->GetName(), *PropertyValueAsObj->GetClass()->GetName(), *PropertyValueAsObj->GetName(), *Property->GetName());
 
 			bool bDidRepairStalePlaceholder = false;
 
@@ -280,7 +280,7 @@ void FBlueprintSupport::RepairDeferredDependenciesInObject(UObject* Object)
 							Property->SetObjectPropertyValue(PropertyValue, Import.XObject);
 							bDidRepairStalePlaceholder = true;
 
-							UE_LOG(LogBlueprintSupport, Display, TEXT("Repaired deferred dependency on object %s: replaced '%s' with '%s'"), *Object->GetName(), *PropertyValueAsObj->GetName(), *Import.XObject->GetName());
+							UE_LOGF(LogBlueprintSupport, Display, "Repaired deferred dependency on object %ls: replaced '%ls' with '%ls'", *Object->GetName(), *PropertyValueAsObj->GetName(), *Import.XObject->GetName());
 						}
 					}
 				}
@@ -288,7 +288,7 @@ void FBlueprintSupport::RepairDeferredDependenciesInObject(UObject* Object)
 
 			if (!bDidRepairStalePlaceholder)
 			{
-				UE_LOG(LogBlueprintSupport, Error, TEXT("Failed to repair deferred dependency on object %s (%s). This may lead to blueprint execution problems."), *Object->GetName(), *PropertyValueAsObj->GetName());
+				UE_LOGF(LogBlueprintSupport, Error, "Failed to repair deferred dependency on object %ls (%ls). This may lead to blueprint execution problems.", *Object->GetName(), *PropertyValueAsObj->GetName());
 			}
 		}
 	}
@@ -312,7 +312,7 @@ bool FBlueprintSupport::IsInBlueprintPackage(UObject* LoadedObj)
 			}
 
 			return true;
-		}, /*bIncludeNestedObjects =*/false);
+		}, EGetObjectsFlags::None);
 		
 	}
 	return bHasBlueprintClass;
@@ -469,8 +469,9 @@ void FBlueprintSupport::ValidateNoExternalRefsToSkeletons()
  ******************************************************************************/
 
 #if WITH_EDITOR
-UClass* FScopedClassDependencyGather::BatchAuthorityClass = nullptr;
-TArray<UClass*> FScopedClassDependencyGather::BatchClassDependencies;
+thread_local UClass* FScopedClassDependencyGather::BatchAuthorityClass = nullptr;
+thread_local TArray<UClass*> FScopedClassDependencyGather::BatchClassDependencies;
+thread_local FScopedClassDependencyGather* FScopedClassDependencyGather::AuthoritativeScope = nullptr;
 
 FScopedClassDependencyGather::FScopedClassDependencyGather(UClass* ClassToGather, FUObjectSerializeContext* InLoadContext)
 	: bAuthoritativeClass(false)
@@ -485,6 +486,8 @@ FScopedClassDependencyGather::FScopedClassDependencyGather(UClass* ClassToGather
 			BatchAuthorityClass = ClassToGather;
 			BatchClassDependencies.Empty();
 			bAuthoritativeClass = true;
+
+			AuthoritativeScope = this;
 		}
 		else
 		{
@@ -504,6 +507,18 @@ FScopedClassDependencyGather::~FScopedClassDependencyGather()
 
 		BatchAuthorityClass = nullptr;
 	}
+
+	if (AuthoritativeScope == this)
+	{
+		AuthoritativeScope = nullptr;
+
+		OnScopeExitDelegate.Broadcast();
+	}
+}
+
+FScopedClassDependencyGather* FScopedClassDependencyGather::GetAuthoritativeScope()
+{
+	return AuthoritativeScope;
 }
 
 TArray<UClass*> const& FScopedClassDependencyGather::GetCachedDependencies()
@@ -541,7 +556,6 @@ struct FPreloadMembersHelper
 			UObject* CurrentObject = *it;
 			if (!CurrentObject->HasAnyFlags(RF_LoadCompleted))
 			{
-				check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
 				if (FLinkerLoad* Linker = CurrentObject->GetLinker())
 				{
 					UE::TUniqueLock LinkerLock(Linker->Mutex);
@@ -584,7 +598,6 @@ struct FPreloadMembersHelper
 	{
 		if (InObject && !InObject->HasAnyFlags(RF_LoadCompleted))
 		{
-			check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
 			if (FLinkerLoad* Linker = InObject->GetLinker())
 			{
 				UE::TUniqueLock LinkerLock(Linker->Mutex);
@@ -785,6 +798,7 @@ bool FLinkerLoad::RegenerateBlueprintClass(UClass* LoadClass, UObject* ClassDefa
 		FPreloadMembersHelper::PreloadExternalNativeDependencies(ClassDefaultObject);
 
 		{
+#if WITH_EDITOR
 			// RegenerateClass largely performs redundant work since we already preloaded the remaining exports.
 			// However, in some circumstances, a re-preload might occur on an export that doesn't have RF_LoadCompleted set due to a cycle.
 			// This is largely dependent on how the derived Blueprint (eg: Widget BPs, Animation BPs, etc.) decides to handle this.
@@ -794,6 +808,7 @@ bool FLinkerLoad::RegenerateBlueprintClass(UClass* LoadClass, UObject* ClassDefa
 
 			// A regenerated class won't be post-loaded, so we can clear these flags.
 			LoadClass->ClearFlags(RF_NeedPostLoad | RF_NeedPostLoadSubobjects);
+#endif
 		}
 
 		// After regeneration, we can now notify placeholders that it's safe to create instances of our class.
@@ -873,6 +888,7 @@ bool FLinkerLoad::RegenerateBlueprintClass(UClass* LoadClass, UObject* ClassDefa
 		}
 
 		{
+#if WITH_EDITOR
 			ClassSourceObject = GetClassSourceObjectLambda(LoadClass);
 
 			// Preload the blueprint to make sure it has all the data the class needs for regeneration
@@ -886,7 +902,6 @@ bool FLinkerLoad::RegenerateBlueprintClass(UClass* LoadClass, UObject* ClassDefa
 				LoadClass->ClearFlags(RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects);
 			}
 
-#if WITH_EDITOR
 			// Ensure that the class source object is marked standalone so it doesn't get GC'd in the editor.
 			// In particular, this is needed for a BPGC asset in a cooked package.
 			if (LoadClass->bCooked)
@@ -1487,6 +1502,24 @@ int32 FLinkerLoad::FindCDOExportIndex(UClass* LoadClass)
 
 UPackage* LoadPackageInternal(UPackage* InOuter, const FPackagePath& PackagePath, uint32 LoadFlags, FLinkerLoad* ImportLinker, FArchive* InReaderOverride, const FLinkerInstancingContext* InstancingContext, const FPackagePath* DiffPackagePath);
 
+bool ShouldSkipResolveDeferredDependencies(UStruct* LoadStruct)
+{
+	if (IsInActualLoadingThread() || IsInParallelLoadingThread())
+	{
+		if (!LoadStruct->HasAnyInternalFlags(EInternalObjectFlags::AsyncLoadingPhase1))
+		{
+			// If we're in the loader, it would be a race hazard to try to recurse into
+			// packages and linkers that have finished loading, so we skip unless the
+			// package we target is also owned by the loader.
+			// We know that a struct can't contain deferred dependencies anymore once it
+			// leaves its phase 1 and is ready for postload.
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void FLinkerLoad::ResolveDeferredDependencies(UStruct* LoadStruct)
 {
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
@@ -1634,7 +1667,7 @@ void FLinkerLoad::ResolveDeferredDependencies(UStruct* LoadStruct)
 			{
 				// in case this is a user defined struct, we have to resolve any 
 				// deferred dependencies in the struct 
-				if (SourceLinker != nullptr)
+				if (SourceLinker != nullptr && !ShouldSkipResolveDeferredDependencies(StructObj))
 				{
 					SourceLinker->ResolveDeferredDependencies(StructObj);
 				}
@@ -1657,20 +1690,23 @@ void FLinkerLoad::ResolveDeferredDependencies(UStruct* LoadStruct)
 
 		if (UStruct* SuperStruct = LoadStruct->GetSuperStruct())
 		{
-			FLinkerLoad* SuperLinker = SuperStruct->GetLinker();
-			// NOTE: there is no harm in calling this when the super is not 
-			//       "actively resolving deferred dependencies"... this condition  
-			//       just saves on wasted ops, looping over the super's ImportMap
-			if ((SuperLinker != nullptr) && SuperLinker->HasUnresolvedDependencies())
+			if (!ShouldSkipResolveDeferredDependencies(SuperStruct))
 			{
-				// a resolve could have already been started up the stack, and in turn  
-				// started loading a different package that resulted in another (this) 
-				// resolve beginning... in that scenario, the original resolve could be 
-				// for this class's super and we want to make sure that finishes before
-				// we regenerate this class (else the generated script code could end up 
-				// with unwanted placeholder references; ones that would have been
-				// resolved by the super's linker)
-				SuperLinker->ResolveDeferredDependencies(SuperStruct);
+				FLinkerLoad* SuperLinker = SuperStruct->GetLinker();
+				// NOTE: there is no harm in calling this when the super is not 
+				//       "actively resolving deferred dependencies"... this condition  
+				//       just saves on wasted ops, looping over the super's ImportMap
+				if ((SuperLinker != nullptr) && SuperLinker->HasUnresolvedDependencies())
+				{
+					// a resolve could have already been started up the stack, and in turn  
+					// started loading a different package that resulted in another (this) 
+					// resolve beginning... in that scenario, the original resolve could be 
+					// for this class's super and we want to make sure that finishes before
+					// we regenerate this class (else the generated script code could end up 
+					// with unwanted placeholder references; ones that would have been
+					// resolved by the super's linker)
+					SuperLinker->ResolveDeferredDependencies(SuperStruct);
+				}
 			}
 		}
 
@@ -1976,7 +2012,6 @@ void FLinkerLoad::FinalizeBlueprint(UClass* LoadClass)
 			// to re-run the serialization)
 			if ((SuperCDO != nullptr) && !SuperCDO->HasAnyFlags(RF_NeedLoad|RF_LoadCompleted) && !FBlueprintSupport::IsDeferredDependencyPlaceholder(SuperCDO))
 			{
-				check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
 				SuperCDO->SetFlags(RF_NeedLoad);
 			}
 			SuperLinker->FinalizeBlueprint(SuperClass);
@@ -2587,7 +2622,7 @@ UObject* FLinkerLoad::RequestPlaceholderValue(const FProperty* Property, const U
 				}
 				else
 				{
-					UE_LOG(LogBlueprintSupport, Error, TEXT("'%s' was not found in the import table for package '%s'."), ObjectPathStr.GetData(), *LinkerRoot->GetFullName());
+					UE_LOGF(LogBlueprintSupport, Error, "'%ls' was not found in the import table for package '%ls'.", ObjectPathStr.GetData(), *LinkerRoot->GetFullName());
 				}
 			}
 		}

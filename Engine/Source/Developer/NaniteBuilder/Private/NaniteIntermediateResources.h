@@ -20,7 +20,8 @@ struct FIntermediateResources
 	
 	float	SurfaceArea				= 0.0f;	// Only used for computing relative error for fallback and trim.
 
-	uint32	NumInputTriangles		= 0;
+	uint32	NumInputTriangles		= 0; // Mesh-based input
+	uint32	NumInputCurves			= 0; // Curve-based input
 	uint32	NumInputVertices		= 0;
 	uint32	ResourceFlags			= 0;
 };

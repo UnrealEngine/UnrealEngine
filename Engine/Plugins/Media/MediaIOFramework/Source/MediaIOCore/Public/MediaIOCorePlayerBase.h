@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 
+#include "BaseMediaSourceColorSettings.h"
 #include "Engine/TextureDefines.h"
 #include "IMediaCache.h"
 #include "IMediaControls.h"
@@ -31,6 +32,10 @@ class FMediaIOCoreSubtitleSampleBase;
 class FMediaIOCoreTextureSampleBase;
 class FMediaIOCoreTextureSampleConverter;
 class IMediaEventSink;
+
+#if WITH_EDITOR
+struct FAnalyticsEventAttribute;
+#endif
 
 enum class EMediaTextureSampleFormat;
 
@@ -112,6 +117,11 @@ public:
 	UE_API virtual void TickTimeManagement();
 	UE_API virtual void TickFetch(FTimespan DeltaTime, FTimespan Timecode) override;
 
+#if WITH_EDITOR
+	UE_API virtual void RecordSourceOpenedEvent() const override;
+	virtual bool ShouldAutoRecordSourceOpenedEvent() const override { return true; }
+#endif
+
 public:
 	//~ IMediaCache interface
 	
@@ -163,6 +173,7 @@ public:
 	UE_API virtual void AddChannel(ITimedDataInputChannel* Channel) override;
 	UE_API virtual void RemoveChannel(ITimedDataInputChannel * Channel) override;
 	UE_API virtual bool SupportsSubFrames() const override;
+	UE_API virtual UObject* GetSettingsObject() const override;
 
 public:
 	/** Class used to pass information about current frame for sample picking.*/
@@ -174,10 +185,6 @@ public:
 		double EvaluationOffset = 0.;
 		uint32 FrameNumber = 0.;
 	};
-
-	/** Deprecated in UE5.5. */
-	UE_DEPRECATED("5.5", "Use the overloaded method that takes FFrameInfo instead of proxy sample.")
-	bool JustInTimeSampleRender_RenderThread(FRHICommandListImmediate& RHICmdList, TSharedPtr<FMediaIOCoreTextureSampleBase>& JITRProxySample) { return false; };
 	
 	/**
 	 * Just in time sample rendering. This method is responsible for late sample picking,
@@ -281,6 +288,14 @@ protected:
 	 */
 	UE_API void TransferTexture_RenderThread(FRHICommandListImmediate& RHICmdList, const TSharedPtr<FMediaIOCoreTextureSampleBase>& Sample, const TSharedPtr<FMediaIOCoreTextureSampleBase>& JITRProxySample);
 
+#if WITH_EDITOR
+	/** Gets the prefix to append to named analytics events recorded by the media player */
+	UE_API virtual FString GetAnalyticsEventPrefix() const;
+	
+	/** Allows media players to add additional analytics event attributes to an analytics event being recorded */
+	UE_API virtual void GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const;
+#endif
+
 protected:
 	/** Url used to open the media player. */
 	FString OpenUrl;
@@ -333,23 +348,31 @@ protected:
 	/** Open color IO conversion data. */
 	TSharedPtr<struct FOpenColorIOColorConversionSettings> OCIOSettings;
 
+	/** The media source that opened this player, for settings persistence. */
+	TWeakObjectPtr<UObject> MediaSourceObject;
+
 	/** Whether media playback should be framelocked to the engine's timecode */
 	bool bFramelock = false;
 
 	/** Used to ensure that JIT rendering is executed only once per frame */
 	uint64 LastEngineRTFrameThatUpdatedJustInTime = TNumericLimits<uint64>::Max();
+	
+	/** Container for media source color settings. */
+	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> SourceColorSettings;
 
-	/** Whether to override the source encoding or to use the metadata embedded in the ancillary data of the signal. */
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "This property is deprecated. Please use SourceColorSettings instead.")
 	bool bOverrideSourceEncoding = true;
 
-	/** Encoding of the source texture. */
+	UE_DEPRECATED(5.8, "This property is deprecated. Please use SourceColorSettings instead.")
 	ETextureSourceEncoding OverrideSourceEncoding = ETextureSourceEncoding::TSE_Linear;
 
-	/** Whether to override the source color space or to use the metadata embedded in the ancillary data of the signal. */
+	UE_DEPRECATED(5.8, "This property is deprecated. Please use SourceColorSettings instead.")
 	bool bOverrideSourceColorSpace = true;
 
-	/** Color space of the source texture. */
+	UE_DEPRECATED(5.8, "This property is deprecated. Please use SourceColorSettings instead.")
 	ETextureColorSpace OverrideSourceColorSpace = ETextureColorSpace::TCS_None;
+#endif
 
 private:
 	UE_API void OnSampleDestroyed(TRefCountPtr<FRHITexture> InTexture);

@@ -38,19 +38,19 @@ public:
 	}
 
 	/** @return the number of elements. */
-	[[nodiscard]] UE_FORCEINLINE_HINT int32 Num() const
+	[[nodiscard]] UE_FORCEINLINE_HINT SizeType Num() const
 	{
 		return NumElements;
 	}
 
 	/** @return The number of elements the set can hold before reallocation. */
-	[[nodiscard]] UE_FORCEINLINE_HINT int32 Max() const
+	[[nodiscard]] UE_FORCEINLINE_HINT SizeType Max() const
 	{
 		return MaxElements;
 	}
 
 	/** Deprecated - unnecessary, keeping this here so TCompactSet can be swapped with TSet without changing code */
-	[[nodiscard]] UE_FORCEINLINE_HINT int32 GetMaxIndex() const
+	[[nodiscard]] UE_FORCEINLINE_HINT SizeType GetMaxIndex() const
 	{
 		return NumElements;
 	}
@@ -73,12 +73,14 @@ public:
 protected:
 	using HashCountType = uint32;
 	static constexpr size_t HashCountSize = sizeof(HashCountType);
+	static constexpr uint8 KeyStorageMultiplier = UE::Core::Private::CompactSetAllocatorHelpers::KeyStorageMultiplier;
+
 	using ElementAllocatorType = typename AllocatorType::template ForElementType<uint8>;
 
 	static_assert(std::is_same_v<SizeType, int32>, "TCompactSet currently only supports 32-bit allocators");
 	static_assert(sizeof(HashCountType) == UE::Core::CompactHashTable::GetMemoryAlignment(), "Hashtable alignment changed, need to make sure HashCountType is stored correctly");
 
-	[[nodiscard]] UE_FORCEINLINE_HINT TCompactSetBase() = default;
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr TCompactSetBase() = default;
 
 	[[nodiscard]] explicit consteval TCompactSetBase(EConstEval)
 	: Elements(ConstEval)
@@ -114,7 +116,7 @@ protected:
 	}
 
 	/* Calculate the size of the hash table from the number of elements in the set */
-	[[nodiscard]] UE_FORCEINLINE_HINT static constexpr SizeType GetHashCount(uint32 NumElements)
+	[[nodiscard]] UE_FORCEINLINE_HINT static constexpr HashCountType GetHashCount(uint32 NumElements)
 	{
 		return UE::Core::CompactHashTable::GetHashCount(NumElements);
 	}
@@ -126,7 +128,7 @@ protected:
 	}
 
 	/* Get the total memory required for the compact set for the given number of elements and size of the number of hash elements */
-	[[nodiscard]] UE_FORCEINLINE_HINT static constexpr size_t GetTotalMemoryRequiredInBytes(uint32 NumElements, uint32 HashCount, const FCompactSetLayout Layout)
+	[[nodiscard]] UE_FORCEINLINE_HINT static constexpr size_t GetTotalMemoryRequiredInBytes(uint32 NumElements, HashCountType HashCount, const FCompactSetLayout Layout)
 	{
 		return NumElements ? GetElementsSizeInBytes(NumElements, Layout) + UE::Core::CompactHashTable::GetMemoryRequiredInBytes(NumElements, HashCount) + HashCountSize : 0;
 	}
@@ -138,33 +140,35 @@ protected:
 	}
 
 	/* The total amount of memory required by the has set to store N elements with a hash table size of Y */
-	[[nodiscard]] static constexpr SizeType GetMaxElementsForAvailableSpace(size_t TotalBytes, uint32 HashCount, uint32 MinElementCount, const FCompactSetLayout Layout)
+	[[nodiscard]] static constexpr SizeType GetMaxElementsForAvailableSpace(size_t TotalBytes, HashCountType HashCount, uint32 MinElementCount, const FCompactSetLayout Layout)
 	{
 		// Given some space in memory and a requested size for hash table, figure out how many elements we can fit in the remaining space
 		const uint32 TypeSize = UE::Core::CompactHashTable::GetTypeSize(MinElementCount);
 		const uint32 TypeShift = UE::Core::CompactHashTable::GetTypeShift(MinElementCount);
 		const size_t AvailableBytes = TotalBytes - sizeof(HashCountType) - ((size_t)HashCount << TypeShift); // Remove hashtable and HashCount data
-		const size_t MaxElements = AvailableBytes / (Layout.Size + TypeSize); // Calculate the max available ignoring the fact that the hash data has to be aligned
-		const size_t RealAvailableBytes = AlignDown(AvailableBytes - (MaxElements << TypeShift), UE::Core::CompactHashTable::GetMemoryAlignment()); // Remove the max required indexes and align down
-		return FMath::Min<SizeType>(MaxElements, RealAvailableBytes / Layout.Size); // Now we can get the true number of elements we could potentially use within the aligned space
+		const size_t MaxElements = AvailableBytes / (Layout.Size + TypeSize * KeyStorageMultiplier); // Calculate the max available ignoring the fact that the hash data has to be aligned
+		const size_t RealAvailableBytes = AlignDown(AvailableBytes - (MaxElements << TypeShift) * KeyStorageMultiplier, UE::Core::CompactHashTable::GetMemoryAlignment()); // Remove the max required indexes and align down
+		return (SizeType)FMath::Min<size_t>(MaxElements, RealAvailableBytes / Layout.Size); // Now we can get the true number of elements we could potentially use within the aligned space
 	}
 
-	[[nodiscard]] int32 AllocatorCalculateSlackGrow(int32 NewMaxElements, const FCompactSetLayout& Layout) const
+	[[nodiscard]] SizeType AllocatorCalculateSlackGrow(SizeType NewMaxElements, const FCompactSetLayout& Layout) const
 	{
-		const size_t OldHashCount = MaxElements > 0 ? *(uint32*)(Elements.GetAllocation() + GetElementsSizeInBytes(MaxElements, Layout)) : 0;
-		const size_t OldSize = MaxElements > 0 ? GetTotalMemoryRequiredInBytes(MaxElements, OldHashCount, Layout) : 0;
+		const HashCountType OldHashCount = MaxElements > 0 ? *(HashCountType*)(Elements.GetAllocation() + GetElementsSizeInBytes(MaxElements, Layout)) : 0;
+		const size_t OldSize = GetTotalMemoryRequiredInBytes(MaxElements, OldHashCount, Layout);
 
-		const size_t NewHashCount = NewMaxElements > 0 ? GetHashCount(NewMaxElements) : 0;
-		const size_t NewSize = NewMaxElements > 0 ? GetTotalMemoryRequiredInBytes(NewMaxElements, NewHashCount, Layout) : 0;
+		const HashCountType NewHashCount = GetHashCount(NewMaxElements);
+		const size_t NewSize = GetTotalMemoryRequiredInBytes(NewMaxElements, NewHashCount, Layout);
 		size_t NewSlackSize = 0;
+
+		checkf(NewSize > 0 && NewSize <= MAX_int32, TEXT("Invalid size for TSet[%zd]: NewMaxElements[%d] ElementSize[%d] HashCount[%d]"), NewSize, NewMaxElements, Layout.Size, NewHashCount);
 
 		if constexpr (TAllocatorTraits<AllocatorType>::SupportsElementAlignment)
 		{
-			NewSlackSize = Elements.CalculateSlackGrow(NewSize, OldSize, 1, Layout.Alignment);
+			NewSlackSize = Elements.CalculateSlackGrow((SizeType)NewSize, (SizeType)OldSize, 1, Layout.Alignment);
 		}
 		else
 		{
-			NewSlackSize = Elements.CalculateSlackGrow(NewSize, OldSize, 1);
+			NewSlackSize = Elements.CalculateSlackGrow((SizeType)NewSize, (SizeType)OldSize, 1);
 		}
 
 		if (NewSlackSize == NewSize)
@@ -182,7 +186,7 @@ protected:
 			return NewMaxElements;
 		}
 
-		size_t SlackHashCount = GetHashCount(SlackNumElements);
+		HashCountType SlackHashCount = GetHashCount(SlackNumElements);
 		if (SlackHashCount > NewHashCount)
 		{
 			// New Size required to much space. Cut the new hash count in half and restrict the elements to the max for that hash count
@@ -196,36 +200,36 @@ protected:
 		return SlackNumElements;
 	}
 
-	void ResizeAllocation(const int32 NewMaxElements, const FCompactSetLayout& Layout)
+	void ResizeAllocation(const SizeType NewMaxElements, const FCompactSetLayout& Layout)
 	{
 		(void)ResizeAllocationPreserveData(NewMaxElements, Layout, false);
 	}
 
 	// Use this is you'll be keeping the element data
-	[[nodiscard]] bool ResizeAllocationPreserveData(const int32 NewMaxElements, const FCompactSetLayout& Layout, bool bPreserve = true)
+	[[nodiscard]] bool ResizeAllocationPreserveData(const SizeType NewMaxElements, const FCompactSetLayout& Layout, bool bPreserve = true)
 	{
 		bool bRequiresRehash = false;
 
 		if (NewMaxElements != MaxElements)
 		{
-			const size_t OldHashCount = MaxElements > 0 ? *(uint32*)(Elements.GetAllocation() + GetElementsSizeInBytes(MaxElements, Layout)) : 0;
+			const HashCountType OldHashCount = MaxElements > 0 ? *(HashCountType*)(Elements.GetAllocation() + GetElementsSizeInBytes(MaxElements, Layout)) : 0;
 			const size_t OldSize = MaxElements > 0 ? GetTotalMemoryRequiredInBytes(MaxElements, OldHashCount, Layout) : 0;
 
-			const size_t NewHashCount = NewMaxElements > 0 ? UE::Core::CompactHashTable::GetHashCount(NewMaxElements) : 0;
+			const HashCountType NewHashCount = NewMaxElements > 0 ? UE::Core::CompactHashTable::GetHashCount(NewMaxElements) : 0;
 			const size_t NewSize = NewMaxElements > 0 ? GetTotalMemoryRequiredInBytes(NewMaxElements, NewHashCount, Layout) : 0;
+
+			checkf(NewSize >= 0 && NewSize <= MAX_int32, TEXT("Invalid size for TSet[%lld]: NewMaxElements[%d] ElementSize[%d] HashCount[%d]"), NewSize, NewMaxElements, Layout.Size, NewHashCount);
 
 			if (bPreserve && NewMaxElements > MaxElements && OldHashCount == NewHashCount)
 			{
-				checkf(NewSize >= 0 && NewSize <= MAX_int32, TEXT("Invalid size for TSet[%d]: NewMaxElements[%d] ElementSize[%d] HashCount[%d]"), NewSize, NewMaxElements, Layout.Size, NewHashCount);
-
 				// If preserving then we copy over all the data
 				if constexpr (TAllocatorTraits<AllocatorType>::SupportsElementAlignment)
 				{
-					Elements.ResizeAllocation(OldSize, NewSize, 1, Layout.Alignment);
+					Elements.ResizeAllocation((SizeType)OldSize, (SizeType)NewSize, 1, Layout.Alignment);
 				}
 				else
 				{
-					Elements.ResizeAllocation(OldSize, NewSize, 1);
+					Elements.ResizeAllocation((SizeType)OldSize, (SizeType)NewSize, 1);
 				}
 
 				const uint32 NewTypeShift = UE::Core::CompactHashTable::GetTypeShift(NewMaxElements);
@@ -236,11 +240,21 @@ protected:
 				const uint8* OldHashTable = Elements.GetAllocation() + GetElementsSizeInBytes(MaxElements, Layout);
 				uint8* NewHashTable = Elements.GetAllocation() + GetElementsSizeInBytes(NewMaxElements, Layout);
 
-				const uint8* OldHashLocation = OldHashTable + ((size_t)MaxElements << NewTypeShift) + HashCountSize;
-				uint8* NewHashLocation = NewHashTable + ((size_t)NewMaxElements << NewTypeShift) + HashCountSize;
+				const uint8* OldHashLocation = OldHashTable + ((size_t)MaxElements << NewTypeShift) * KeyStorageMultiplier + HashCountSize;
+				uint8* NewHashLocation = NewHashTable + ((size_t)NewMaxElements << NewTypeShift) * KeyStorageMultiplier + HashCountSize;
+
+				// WARNING: Order matters here since we're moving data around in the same buffer. Make sure we're moving the tail data first
+				// since we're expanding in size. So HashTable, then (optional) key storage, then hashcount and next indexes
 
 				// Copy hash lookup table (first so to free up the space for the other data to move)
-				FMemory::Memmove(NewHashLocation, OldHashLocation, (NewHashCount << NewTypeShift));
+				FMemory::Memmove(NewHashLocation, OldHashLocation, ((size_t)NewHashCount << NewTypeShift));
+
+#if UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE
+				// Copy key storage if enabled
+				const uint8* OldKeyStorage = OldHashTable + ((size_t)MaxElements << NewTypeShift) + HashCountSize;
+				uint8* NewKeyStorage = NewHashTable + ((size_t)NewMaxElements << NewTypeShift) + HashCountSize;
+				FMemory::Memmove(NewKeyStorage, OldKeyStorage, ((size_t)NumElements << NewTypeShift));
+#endif
 
 				// Copy hash size + next index table
 				FMemory::Memmove(NewHashTable, OldHashTable, ((size_t)NumElements << NewTypeShift) + HashCountSize);
@@ -250,17 +264,17 @@ protected:
 				// If not preserving (or shrinking) then we only need to copy the array data
 				if constexpr (TAllocatorTraits<AllocatorType>::SupportsElementAlignment)
 				{
-					Elements.ResizeAllocation(NumElements * Layout.Size, NewSize, 1, Layout.Alignment);
+					Elements.ResizeAllocation(NumElements * Layout.Size, (SizeType)NewSize, 1, Layout.Alignment);
 				}
 				else
 				{
-					Elements.ResizeAllocation(NumElements * Layout.Size, NewSize, 1);
+					Elements.ResizeAllocation(NumElements * Layout.Size, (SizeType)NewSize, 1);
 				}
 
 				// Update hash size
 				if (NewMaxElements > 0)
 				{
-					uint32* NewHashTable = (uint32*)(Elements.GetAllocation() + GetElementsSizeInBytes(NewMaxElements, Layout));
+					HashCountType* NewHashTable = (HashCountType*)(Elements.GetAllocation() + GetElementsSizeInBytes(NewMaxElements, Layout));
 
 					*NewHashTable = NewHashCount;
 					bRequiresRehash = true;

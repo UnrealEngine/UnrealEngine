@@ -203,8 +203,8 @@ uint8 GetClobberStencil()
 	return 123;
 }
 
-bool GRDGAllowRHIAccess = false;
-bool GRDGAllowRHIAccessAsync = false;
+std::atomic<bool> GRDGAllowRHIAccess{false};
+std::atomic<bool> GRDGAllowRHIAccessAsync{false};
 
 #endif
 
@@ -446,7 +446,7 @@ int32 GRDGStatTransientTextureCount = 0;
 int32 GRDGStatTransientBufferCount = 0;
 int32 GRDGStatTransitionCount = 0;
 int32 GRDGStatAliasingCount = 0;
-int32 GRDGStatTransitionBatchCount = 0;
+std::atomic_int32_t GRDGStatTransitionBatchCount{ 0 };
 int32 GRDGStatMemoryWatermark = 0;
 #endif
 
@@ -659,12 +659,7 @@ FRDGScopeState::FState::FState(bool bInImmediate, bool bInParallelExecute)
 		bool bRDGChannelEnabled = false;
 		IF_RDG_ENABLE_TRACE(bRDGChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(RDGChannel));
 
-		if (FRDGBuilder::IsDumpingFrame()
-			|| GTriggerGPUProfile
-		#if RHI_NEW_GPU_PROFILER
-			|| UE::RHI::GPUProfiler::IsProfiling()
-		#endif
-			)
+		if (FRDGBuilder::IsDumpingFrame() || UE::RHI::GPUProfiler::IsProfiling())
 		{
 			// We want all possible scope and pass names in a DumpGPU/profilegpu trace.
 			return ERDGScopeMode::AllEventsAndPassNames;

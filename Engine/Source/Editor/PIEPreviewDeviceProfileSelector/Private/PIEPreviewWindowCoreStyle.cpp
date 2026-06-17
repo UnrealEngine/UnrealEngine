@@ -15,6 +15,8 @@
 
 #if WITH_EDITOR
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 TSharedPtr< ISlateStyle > FPIEPreviewWindowCoreStyle::Instance = nullptr;
 
 #define RootToContentDir Style->RootToContentDir
@@ -57,5 +59,7 @@ void FPIEPreviewWindowCoreStyle::InitializePIECoreStyle()
 }
 
 #undef RootToContentDir
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #endif

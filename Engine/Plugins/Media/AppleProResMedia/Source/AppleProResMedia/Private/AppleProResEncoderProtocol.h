@@ -18,6 +18,8 @@
 
 #include "AppleProResEncoderProtocol.generated.h"
 
+#define UE_API APPLEPRORESMEDIA_API
+
 UENUM()
 enum class EAppleProResEncoderFormats : uint8
 {
@@ -45,20 +47,20 @@ enum class EAppleProResEncoderScanType : uint8
 	IM_INTERLATED_BOTTOM_FIRST_FIRST UMETA(DisplayName = "Interlaced mode; second (bottom) image line belongs to first temporal field"),
 };
 
-UCLASS(meta = (DisplayName = "Apple ProRes Encoder (mov)", CommandLineID = "AppleProRes") )
-class APPLEPRORESMEDIA_API UAppleProResEncoderProtocol : public UFrameGrabberProtocol
+UCLASS(MinimalAPI, meta = (DisplayName = "Apple ProRes Encoder (mov)", CommandLineID = "AppleProRes") )
+class UAppleProResEncoderProtocol : public UFrameGrabberProtocol
 {
 public:
 	GENERATED_BODY()
 
-	UAppleProResEncoderProtocol(const FObjectInitializer& InObjInit);
+	UE_API UAppleProResEncoderProtocol(const FObjectInitializer& InObjInit);
 
 public:
-	virtual bool SetupImpl() override;
-	virtual void FinalizeImpl() override;
-	virtual FFramePayloadPtr GetFramePayload(const FFrameMetrics& InFrameMetrics) override;
-	virtual void ProcessFrame(FCapturedFrameData InFrame) override;
-	virtual bool CanWriteToFileImpl(const TCHAR* InFilename, bool bInOverwriteExisting) const override;
+	UE_API virtual bool SetupImpl() override;
+	UE_API virtual void FinalizeImpl() override;
+	UE_API virtual FFramePayloadPtr GetFramePayload(const FFrameMetrics& InFrameMetrics) override;
+	UE_API virtual void ProcessFrame(FCapturedFrameData InFrame) override;
+	UE_API virtual bool CanWriteToFileImpl(const TCHAR* InFilename, bool bInOverwriteExisting) const override;
 
 public:
 
@@ -83,28 +85,28 @@ public:
 
 private:
 
-	void ParseCommandLine();
-	bool CreateProResFile(const FString& InFilename);
-	void ConvertFColorToRGBA4444(const TArray<FColor>& InColorbuffer);
+	UE_API void ParseCommandLine();
+	UE_API bool CreateProResFile(const FString& InFilename);
+	UE_API void ConvertFColorToRGBA4444(const TArray<FColor>& InColorbuffer);
 
-	PRCodecType GetSelectedCodecType() const;
-	PRVideoCodecType GetSelectedVideoCodecType() const;
-	ProResFormatDescriptionColorPrimaries GetColorPrimaries() const;
-	ProResFormatDescriptionTransferFunction GetTransferFunction() const;
-	ProResFormatDescriptionYCbCrMatrix GetYCbCrMatrix() const;
-	int32_t GetFrameHeaderColorPrimaries() const;
-	int32_t GetFrameHeaderTransferCharacteristic() const;
-	int32_t GetFrameHeaderMatrixCoefficients() const;
-	PRInterlaceMode GetInterlaceMode() const;
-	PRPixelFormat GetPixelFormat() const;
-	uint32 GetPixelAspectRatioHorizontalSpacing() const;
-	uint32 GetPixelAspectRatioVerticalSpacing() const;
-	uint32 GetStride() const;
-	uint32_t GetBitDepth() const;
-	uint32_t GetFieldCount() const;
-	ProResFormatDescriptionFieldDetail GetFieldDetail() const;
-	bool HasAlpha() const;
-	void ReleaseAndClearResources();
+	UE_API PRCodecType GetSelectedCodecType() const;
+	UE_API PRVideoCodecType GetSelectedVideoCodecType() const;
+	UE_API ProResFormatDescriptionColorPrimaries GetColorPrimaries() const;
+	UE_API ProResFormatDescriptionTransferFunction GetTransferFunction() const;
+	UE_API ProResFormatDescriptionYCbCrMatrix GetYCbCrMatrix() const;
+	UE_API int32_t GetFrameHeaderColorPrimaries() const;
+	UE_API int32_t GetFrameHeaderTransferCharacteristic() const;
+	UE_API int32_t GetFrameHeaderMatrixCoefficients() const;
+	UE_API PRInterlaceMode GetInterlaceMode() const;
+	UE_API PRPixelFormat GetPixelFormat() const;
+	UE_API uint32 GetPixelAspectRatioHorizontalSpacing() const;
+	UE_API uint32 GetPixelAspectRatioVerticalSpacing() const;
+	UE_API uint32 GetStride() const;
+	UE_API uint32_t GetBitDepth() const;
+	UE_API uint32_t GetFieldCount() const;
+	UE_API ProResFormatDescriptionFieldDetail GetFieldDetail() const;
+	UE_API bool HasAlpha() const;
+	UE_API void ReleaseAndClearResources();
 
 private:
 
@@ -123,3 +125,5 @@ private:
 	TArray<uint8> IntermediateFrameBuffer;
 	TArray<uint8> OutputFrameBuffer;
 };
+
+#undef UE_API

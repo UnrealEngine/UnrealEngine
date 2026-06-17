@@ -17,6 +17,9 @@ namespace UE
 
 		struct FSkeletalMeshNodeLodDataStaticData : public FBaseNodeStaticData
 		{
+			static UE_API const FAttributeKey& GetLODMeshDataArrayBaseKey();
+
+			UE_DEPRECATED(5.8, "Deprecated. Use GetLODMeshDataArrayBaseKey instead.")
 			static UE_API const FAttributeKey& GetMeshUidsBaseKey();
 		};
 
@@ -51,25 +54,35 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMeshLodData")
 	UE_API bool SetCustomSkeletonUid(const FString& AttributeValue);
 
-	/* Return the number of mesh geometries this LOD will be made from. A mesh UID can represent either a scene node or a mesh node. If it is a scene node, the mesh factory bakes the geometry payload with the global transform of the scene node. */
+	/* Return the number of mesh geometries this LOD will be made from. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMeshLodData")
 	UE_API int32 GetMeshUidsCount() const;
 
-	/* Query all mesh geometry this LOD will be made from. A mesh UID can represent either a scene node or a mesh node. If it is a scene node, the mesh factory bakes the geometry payload with the global transform of the scene node. */
+	/* Query all mesh geometry this LOD will be made from. */
+	UE_DEPRECATED(5.8, "Deprecated. Use GetLODMeshDataArray instead.")
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMeshLodData")
-	UE_API void GetMeshUids(TArray<FString>& OutMeshNames) const;
+	UE_API void GetMeshUids(TArray<FString>& OutMeshUids) const;
 
-	/* Add a mesh geometry used to create this LOD geometry. A mesh UID can represent either a scene node or a mesh node. If it is a scene node, the mesh factory bakes the geometry payload with the global transform of the scene node. */
+	/* Add a mesh geometry used to create this LOD geometry. */
+	UE_DEPRECATED(5.8, "Deprecated. Use AddLODMeshData instead.")
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMeshLodData")
-	UE_API bool AddMeshUid(const FString& MeshName);
+	UE_API bool AddMeshUid(const FString& MeshUid);
 
-	/* Remove a mesh geometry used to create this LOD geometry. A mesh UID can represent either a scene node or a mesh node. If it is a scene node, the mesh factory bakes the geometry payload with the global transform of the scene node. */
+	/* Gets all MeshUid+Transform pairs. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMeshLodData")
-	UE_API bool RemoveMeshUid(const FString& MeshName);
+	UE_API void GetLODMeshDataArray(TArray<FInterchangeLODMeshData>& OutLODMeshDataArray) const;
 
-	/* Remove all mesh geometry used to create this LOD geometry. A mesh UID can represent either a scene node or a mesh node. If it is a scene node, the mesh factory bakes the geometry payload with the global transform of the scene node. */
+	/* Adds a MeshUid + Transform pair to the node. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMeshLodData")
+	UE_API bool AddLODMeshData(const FInterchangeLODMeshData& LODMeshData);
+
+	/* Remove all mesh geometry used to create this LOD geometry.  */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMeshLodData")
 	UE_API bool RemoveAllMeshes();
+
+	/* Removes all occurances of a specific MeshUid from the entries. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMeshLodData")
+	UE_API void RemoveMeshUid(const FString& MeshUid);
 
 	/** Return if the import of the class is allowed at runtime.*/
 	virtual bool IsRuntimeImportAllowed() const override
@@ -83,7 +96,7 @@ private:
 
 	const UE::Interchange::FAttributeKey Macro_CustomSkeletonUidKey = UE::Interchange::FAttributeKey(TEXT("__SkeletonUid__Key"));
 
-	UE::Interchange::TArrayAttributeHelper<FString> MeshUids;
+	UE::Interchange::TArrayAttributeHelper<FInterchangeLODMeshData> LODMeshDataArray;
 protected:
 };
 

@@ -2,6 +2,7 @@
 
 #include "Playable/AvaPlayable.h"
 
+#include "AvaPlayableUtils.h"
 #include "AvaSequence.h"
 #include "AvaSequencePlayer.h"
 #include "Broadcast/AvaBroadcast.h"
@@ -51,34 +52,18 @@ static TAutoConsoleVariable<bool> CVarExecuteNonOverlappingRCControllerBehavior(
 	TEXT("Execute all non-overlapping controller behaviors."),
 	ECVF_Default);
 
+#if WITH_EDITOR
+// UActorComponent::PreEditChange calls FlushRenderingCommands() if GFlushRenderingCommandsOnPreEditChange is true (which it is by default)
+// Allow Playables to turn it off to reduce FlushRenderingCommands() calls in play time.
+static TAutoConsoleVariable<bool> CVarPlayableAllowFlushRenderingCommandsOnPreEditChange(
+	TEXT("MotionDesignPlayable.AllowFlushRenderingCommandsOnPreEditChange"),
+	false,
+	TEXT("Editor only! Determines whether FlushRenderingCommands() is allowed to be called by an Actor Component's PreEditChange when updating RC values in the playable"),
+	ECVF_Default);
+#endif
+
 namespace UE::AvaPlayable::Private
 {
-	bool ShouldCreateLocalPlayable(const FName& InChannelName, const UAvaBroadcast& InBroadcast)
-	{
-		const FAvaBroadcastOutputChannel& Channel = InBroadcast.GetCurrentProfile().GetChannel(InChannelName);
-
-		// If there is no broadcast channel defined, like for preview (by default), then this is a local playable.
-		if (!Channel.IsValidChannel())
-		{
-			return true;
-		}
-
-		// For non-preview, the commands will be executed locally if the channel has at least one local outputs or no outputs.
-		// The "no outputs" condition is considered valid. Empty channels run locally.
-		if (Channel.HasAnyLocalMediaOutputs() || Channel.GetMediaOutputs().IsEmpty())
-		{
-			return true;
-		}
-		
-		return false;
-	}
-
-	bool HasRemoteOutputs(const FName& InChannelName, const UAvaBroadcast& InBroadcast)
-	{
-		const FAvaBroadcastOutputChannel& Channel = InBroadcast.GetCurrentProfile().GetChannel(InChannelName);
-		return Channel.IsValidChannel() && Channel.HasAnyRemoteMediaOutputs();
-	}
-
 	FString GetPrettyPlayableInfo(const UAvaPlayable* InPlayable)
 	{
 		if (InPlayable)
@@ -131,12 +116,12 @@ UAvaPlayable* UAvaPlayable::Create(UObject* InOuter, const FPlayableCreationInfo
 	// - The case of forked local and remote channels will lead to a local playable and a remote proxy playable.
 	//   It would require wrapping the playables in a composite (or facade?) proxy. TODO
 	
-	if (ShouldCreateLocalPlayable(InPlayableInfo.ChannelName, Broadcast))
+	if (UE::AvaMedia::PlayableUtils::HasLocalPlay(Broadcast, InPlayableInfo.ChannelName))
 	{
 		// For the moment, remote outputs will be ignored.
-		if (HasRemoteOutputs(InPlayableInfo.ChannelName, Broadcast))
+		if (UE::AvaMedia::PlayableUtils::HasRemotePlay(Broadcast, InPlayableInfo.ChannelName))
 		{
-			UE_LOG(LogAvaPlayable, Error, TEXT("Forked Channels with both local and remote outputs are not supported in this version. Only local instance will be created."));
+			UE_LOGF(LogAvaPlayable, Error, "Forked Channels with both local and remote outputs are not supported in this version. Only local instance will be created.");
 		}
 		
 		NewPlayable = CreateLocalPlayable(InOuter, InPlayableInfo);
@@ -173,8 +158,8 @@ EAvaPlayableCommandResult UAvaPlayable::ExecuteAnimationCommand(EAvaPlaybackAnim
 		|| PlayableStatus == EAvaPlayableStatus::Error
 		|| PlayableStatus == EAvaPlayableStatus::Unloaded)
 	{
-		UE_LOG(LogAvaPlayable, Verbose,
-			TEXT("%s Playable {%s} -> Discarding Sequence Command: {%s}."),
+		UE_LOGF(LogAvaPlayable, Verbose,
+			"%ls Playable {%ls} -> Discarding Sequence Command: {%ls}.",
 			*GetBriefFrameInfo(), *GetPrettyPlayableInfo(this), *GetPrettySequenceCommandInfo(InAnimAction, InAnimPlaySettings));
 	
 		// Discard the command
@@ -185,8 +170,8 @@ EAvaPlayableCommandResult UAvaPlayable::ExecuteAnimationCommand(EAvaPlaybackAnim
 	// If not visible, the components are not yet added to the world and animations won't execute.
 	if (PlayableStatus != EAvaPlayableStatus::Visible)
 	{
-		UE_LOG(LogAvaPlayable, Verbose,
-			TEXT("%s Playable {%s} -> ReQueueing Sequence Command: {%s}."),
+		UE_LOGF(LogAvaPlayable, Verbose,
+			"%ls Playable {%ls} -> ReQueueing Sequence Command: {%ls}.",
 			*GetBriefFrameInfo(), *GetPrettyPlayableInfo(this), *GetPrettySequenceCommandInfo(InAnimAction, InAnimPlaySettings));
 		
 		// Keep the command in the queue for next tick.
@@ -213,8 +198,8 @@ EAvaPlayableCommandResult UAvaPlayable::ExecuteAnimationCommand(EAvaPlaybackAnim
 		return EAvaPlayableCommandResult::ErrorDiscard;
 	}
 
-	UE_LOG(LogAvaPlayable, Verbose,
-		TEXT("%s Playable {%s} -> Executing Sequence Command: {%s}."),
+	UE_LOGF(LogAvaPlayable, Verbose,
+		"%ls Playable {%ls} -> Executing Sequence Command: {%ls}.",
 		*GetBriefFrameInfo(), *GetPrettyPlayableInfo(this), *GetPrettySequenceCommandInfo(InAnimAction, InAnimPlaySettings));
 
 	bool bFoundPreviewMark = false;
@@ -257,7 +242,7 @@ EAvaPlayableCommandResult UAvaPlayable::ExecuteAnimationCommand(EAvaPlaybackAnim
 		{
 			return FString::Printf(TEXT("%s' ('%s')"), *InSequence->GetLabel().ToString(), *InSequence->GetName());
 		});		
-		UE_LOG(LogAvaPlayable, Warning , TEXT("Failed to Preview Sequence. Preview Mark was not found in any sequences: %s.") , *SequenceList);
+		UE_LOGF(LogAvaPlayable, Warning , "Failed to Preview Sequence. Preview Mark was not found in any sequences: %ls." , *SequenceList);
 	}
 	
 	return EAvaPlayableCommandResult::Executed;
@@ -272,7 +257,7 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 		|| PlayableStatus == EAvaPlayableStatus::Unloaded)
 	{
 		using namespace UE::AvaPlayable::Private;
-		UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s} -> Discarding RC Update."), *GetBriefFrameInfo(), *GetPrettyPlayableInfo(this));
+		UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable {%ls} -> Discarding RC Update.", *GetBriefFrameInfo(), *GetPrettyPlayableInfo(this));
 
 		// Discard the command
 		return EAvaPlayableCommandResult::ErrorDiscard;
@@ -283,7 +268,7 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 	if (PlayableStatus != EAvaPlayableStatus::Visible)
 	{
 		using namespace UE::AvaPlayable::Private;
-		UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s} -> ReQueueing RC Update."), *GetBriefFrameInfo(), *GetPrettyPlayableInfo(this));
+		UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable {%ls} -> ReQueueing RC Update.", *GetBriefFrameInfo(), *GetPrettyPlayableInfo(this));
 
 		// Keep the command in the queue for next tick.
 		return EAvaPlayableCommandResult::KeepPending;
@@ -294,19 +279,37 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 	{
 		return EAvaPlayableCommandResult::ErrorDiscard;
 	}
-	
-	URemoteControlPreset* RemoteControlPreset = Scene->GetRemoteControlPreset();
-	
-	if (!IsValid(RemoteControlPreset))
+
+	URemoteControlPreset* const RemoteControlPreset = Scene->GetRemoteControlPreset();
+	if (!RemoteControlPreset)
 	{
-		UE_LOG(LogAvaPlayable, Error,
-			TEXT("Remote Control command for asset \"%s\": Remote Control Preset is null."),
+		const bool bIsRemoteControlPresetExpectedToBePresent = Scene->IsRemoteControlPresetExpectedToBePresent();
+
+		UE_CLOGF(bIsRemoteControlPresetExpectedToBePresent, LogAvaPlayable, Error,
+			"Remote Control command for asset \"%ls\": Remote Control Preset is null.",
 			*GetSourceAssetPath().ToString());
-		return EAvaPlayableCommandResult::ErrorDiscard;
+
+		return bIsRemoteControlPresetExpectedToBePresent
+			? EAvaPlayableCommandResult::ErrorDiscard
+			: EAvaPlayableCommandResult::Executed;
 	}
 
 	using namespace UE::AvaPlayable::Private;
-	UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s} -> Executing RC Update."), *GetBriefFrameInfo(), *GetPrettyPlayableInfo(this));
+	UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable {%ls} -> Executing RC Update.", *GetBriefFrameInfo(), *GetPrettyPlayableInfo(this));
+
+#if WITH_EDITOR
+	extern ENGINE_API bool GFlushRenderingCommandsOnPreEditChange;
+	bool bFlushRenderingCommandsOnPreEditChange = GFlushRenderingCommandsOnPreEditChange;
+
+	// If not allowing flush rendering commands on pre edit change, this will force the global to be set to false in this function scope.
+	// NOTE: If allowing the flush, this won't force the global to be true in case callers have set the global to false.
+	if (!CVarPlayableAllowFlushRenderingCommandsOnPreEditChange.GetValueOnGameThread())
+	{
+		bFlushRenderingCommandsOnPreEditChange = false;
+	}
+
+	TGuardValue<bool> ShouldFlushRenderingCommands(GFlushRenderingCommandsOnPreEditChange, bFlushRenderingCommandsOnPreEditChange);
+#endif
 
 	TSet<FGuid> AppliedOrIgnoredEntities;
 	
@@ -396,7 +399,7 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 				if (bBehaviorsEnabled)
 				{
 					GetEntitiesControlledByController(RemoteControlPreset, Controller, AppliedOrIgnoredEntities);
-					UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s} -> Updating Controller %s (with behaviors)."),
+					UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable {%ls} -> Updating Controller %ls (with behaviors).",
 						*GetBriefFrameInfo(), *GetPrettyPlayableInfo(this), *Controller->DisplayName.ToString());
 				}
 			}
@@ -495,7 +498,7 @@ bool UAvaPlayable::InitPlayable(const FPlayableCreationInfo& InPlayableInfo)
 	}
 	
 	// Currently, playables must have a playable group otherwise they are unplayable.
-	UE_LOG(LogAvaPlayable, Error, TEXT("Failed to create or acquire a playable group for \"%s\". Playable will be discarded."), *InPlayableInfo.SourceAsset.ToSoftObjectPath().ToString());
+	UE_LOGF(LogAvaPlayable, Error, "Failed to create or acquire a playable group for \"%ls\". Playable will be discarded.", *InPlayableInfo.SourceAsset.ToSoftObjectPath().ToString());
 	return false;
 }
 
@@ -504,7 +507,7 @@ void UAvaPlayable::HandleOnSequenceStarted(UAvaSequencePlayer* InSequencePlayer,
 	if (HasSequence(InSequence))
 	{
 		using namespace UE::AvaPlayable::Private;
-		UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s}: Sequence {%s} started."),
+		UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable {%ls}: Sequence {%ls} started.",
 			*GetBriefFrameInfo(), *GetPrettyPlayableInfo(this),  *GetPrettySequenceInfo(InSequence));
 		OnSequenceEventDelegate.Broadcast(this, InSequence->GetLabel(), EAvaPlayableSequenceEventType::Started);
 	}
@@ -515,7 +518,7 @@ void UAvaPlayable::HandleOnSequencePaused(UAvaSequencePlayer* InSequencePlayer, 
 	if (HasSequence(InSequence))
 	{
 		using namespace UE::AvaPlayable::Private;
-		UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s}: Sequence {%s} paused."),
+		UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable {%ls}: Sequence {%ls} paused.",
 			*GetBriefFrameInfo(), *GetPrettyPlayableInfo(this),  *GetPrettySequenceInfo(InSequence));
 		OnSequenceEventDelegate.Broadcast(this, InSequence->GetLabel(), EAvaPlayableSequenceEventType::Paused);
 	}
@@ -526,7 +529,7 @@ void UAvaPlayable::HandleOnSequenceFinished(UAvaSequencePlayer* InSequencePlayer
 	if (HasSequence(InSequence))
 	{
 		using namespace UE::AvaPlayable::Private;
-		UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s}: Sequence {%s} finished."),
+		UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable {%ls}: Sequence {%ls} finished.",
 			*GetBriefFrameInfo(), *GetPrettyPlayableInfo(this),  *GetPrettySequenceInfo(InSequence));
 		OnSequenceEventDelegate.Broadcast(this, InSequence->GetLabel(), EAvaPlayableSequenceEventType::Finished);
 	}
@@ -539,7 +542,7 @@ UAvaPlayable* UAvaPlayable::CreateLocalPlayable(UObject* InOuter, const FPlayabl
 	case EMotionDesignAssetType::World:
 		return NewObject<UAvaPlayableLevelStreaming>(InOuter ? InOuter : GEngine);
 	default:
-		UE_LOG(LogAvaPlayable, Error, TEXT("Asset \"%s\" is an unsupported type."), *InPlayableInfo.SourceAsset.ToSoftObjectPath().ToString());
+		UE_LOGF(LogAvaPlayable, Error, "Asset \"%ls\" is an unsupported type.", *InPlayableInfo.SourceAsset.ToSoftObjectPath().ToString());
 		return nullptr;
 	}
 }

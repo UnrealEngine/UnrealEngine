@@ -22,5 +22,13 @@ public class MetaHumanCharacterPalette : ModuleRules
 		{
 
 		});
+
+		if (Target.bCompileAgainstEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[]
+			{
+				"UnrealEd"
+			});
+		}
 	}
 }

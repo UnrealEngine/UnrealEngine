@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using EpicGames.Core;
 
 namespace EpicGames.UBA.Impl
 {
@@ -75,7 +76,7 @@ namespace EpicGames.UBA.Impl
 			{
 				if (_connectingTasks != null)
 				{
-					Task.WaitAll(_connectingTasks.ToArray());
+					Task.WaitAll([.. _connectingTasks]);
 				}
 				CacheClient_Destroy(_handle);
 				_handle = IntPtr.Zero;
@@ -86,7 +87,7 @@ namespace EpicGames.UBA.Impl
 		public CacheClientImpl(ISessionServer server, bool reportMissReason, string crypto, string hint)
 		{
 			_sessionServer = server;
-			_handle = CacheClient_Create(_sessionServer.GetHandle(), (byte)(reportMissReason?1:0), crypto, hint);
+			_handle = CacheClient_Create(_sessionServer.GetHandle(), (byte)(reportMissReason ? 1 : 0), crypto, hint);
 		}
 
 		public bool Connect(string host, int port, int desiredConnectionCount)
@@ -96,14 +97,9 @@ namespace EpicGames.UBA.Impl
 				return false;
 			}
 
-			foreach (KeyValuePair<string, string> item in Utils.PathHashes)
-			{
-				CacheClient_RegisterPathHash(_handle, item.Key, item.Value);
-			}
-
 			if (desiredConnectionCount > 1)
 			{
-				_connectingTasks = new();
+				_connectingTasks = [];
 				for (int i = 1; i < desiredConnectionCount; ++i)
 				{
 					_connectingTasks.Add(Task.Run(() =>
@@ -120,15 +116,18 @@ namespace EpicGames.UBA.Impl
 		{
 			if (_connectingTasks != null)
 			{
-				Task.WaitAll(_connectingTasks.ToArray());
+				Task.WaitAll([.. _connectingTasks]);
 			}
 
 			CacheClient_Disconnect(_handle);
 		}
 
-		public bool RegisterPathHash(string path, string hash)
+		public void PopulatePathHashes()
 		{
-			return CacheClient_RegisterPathHash(_handle, path, hash) != 0;
+			foreach (KeyValuePair<DirectoryReference, string> item in Utils.PathHashes)
+			{
+				CacheClient_RegisterPathHash(_handle, item.Key.FullName, item.Value);
+			}
 		}
 
 		public bool WriteToCache(uint bucket, nint processHandle, byte[] inputs, uint inputsSize, byte[] outputs, uint outputsSize)
@@ -138,7 +137,7 @@ namespace EpicGames.UBA.Impl
 
 		public FetchFromCacheResult FetchFromCache(ulong rootsHandle, uint bucket, ProcessStartInfo info)
 		{
-			nint si = ProcessStartInfo_Create2(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, rootsHandle, (byte)(info.TrackInputs?1:0), info.LogFile ?? String.Empty, null);
+			nint si = ProcessStartInfo_Create2(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, rootsHandle, (byte)(info.TrackInputs ? 1 : 0), info.LogFile ?? String.Empty, null);
 			nint result = CacheClient_FetchFromCache3(_handle, rootsHandle, bucket, si);
 			ProcessStartInfo_Destroy(si);
 

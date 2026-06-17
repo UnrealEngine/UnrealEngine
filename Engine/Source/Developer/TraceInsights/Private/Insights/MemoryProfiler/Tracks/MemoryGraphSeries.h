@@ -19,9 +19,7 @@ public:
 	FMemoryGraphSeries()
 	{
 	}
-	virtual ~FMemoryGraphSeries()
-	{
-	}
+	virtual ~FMemoryGraphSeries() = default;
 
 	virtual FString FormatValue(double Value) const override;
 	virtual void PreUpdate(FGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport) = 0;

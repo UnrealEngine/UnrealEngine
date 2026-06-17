@@ -1,19 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualLogger/VisualLogger.h"
-#include "EngineStats.h"
+#include "AI/NavDataGenerator.h" // IWYU pragma: keep
+#include "AI/NavigationSystemBase.h"
 #include "Containers/StringFwd.h"
+#include "EngineStats.h"
+#include "Framework/Docking/TabManager.h"
+#include "Logging/LogCategory.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeRWLock.h"
 #include "Modules/ModuleManager.h"
-#include "AI/NavDataGenerator.h" // IWYU pragma: keep
-#include "AI/NavigationSystemBase.h"
-#include "Framework/Docking/TabManager.h"
+#include "UnrealEngine.h"
 #include "VisualLogger/VisualLoggerBinaryFileDevice.h"
 #include "VisualLogger/VisualLoggerCustomVersion.h"
-#include "VisualLogger/VisualLoggerTraceDevice.h"
 #include "VisualLogger/VisualLoggerDebugSnapshotInterface.h"
-#include "UnrealEngine.h"
+#include "VisualLogger/VisualLoggerSettings.h"
+#include "VisualLogger/VisualLoggerTraceDevice.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -25,7 +27,37 @@
 #endif
 
 DEFINE_LOG_CATEGORY(LogVisual);
-#if ENABLE_VISUAL_LOG
+
+#if UE_DEBUG_RECORDING_ENABLED
+
+bool FVisualLogger::bUseVerbosityFilterWhenRecording = false;
+
+namespace UE::VisualLogger
+{
+FAutoConsoleCommandWithOutputDevice CmdActivateVerbosityFilterWhenRecording(
+	TEXT("vislog.ActivateVerbosityFilterWhenRecording"),
+	TEXT("Active log category verbosity will be used to filter out entries to record.\n"),
+	FConsoleCommandWithOutputDeviceDelegate::CreateLambda([](FOutputDevice& OutputDevice)
+		{
+			GetMutableDefault<UVisualLoggerSettings>()->SetUseVerbosityFilterWhenRecording(true);
+			check(FVisualLogger::bUseVerbosityFilterWhenRecording);
+
+			OutputDevice.Log(ELogVerbosity::Log, TEXT("LogCategory verbosity based filtering is now 'ACTIVE'"));
+		}),
+	ECVF_Default);
+
+FAutoConsoleCommandWithOutputDevice CmdDeactivateVerbosityFilterWhenRecording(
+	TEXT("vislog.DeactivateVerbosityFilterWhenRecording"),
+	TEXT("Log category verbosity is deactivated and everything is recorded.\n"),
+	FConsoleCommandWithOutputDeviceDelegate::CreateLambda([](FOutputDevice& OutputDevice)
+		{
+			GetMutableDefault<UVisualLoggerSettings>()->SetUseVerbosityFilterWhenRecording(false);
+			check(!FVisualLogger::bUseVerbosityFilterWhenRecording);
+
+			OutputDevice.Log(ELogVerbosity::Log, TEXT("LogCategory verbosity based filtering is now 'INACTIVE'"));
+		}),
+	ECVF_Default);
+}
 
 namespace UE::VisLog::Private
 {
@@ -41,11 +73,12 @@ namespace UE::VisLog::Private
 		/** When in Editor, use this TimeStamp as a Base time so our values don't grow too large (and are canonically around 0.0). */
 		static std::atomic<double> EditorBaseTimeStamp = 0.0;
 	}
-#endif
+#endif // WITH_EDITOR
 }
 
 DEFINE_STAT(STAT_VisualLog);
 
+#if UE_DEBUG_RECORDING_USING_VLOG
 template <typename SerializeFuncType>
 static void CollapsedLogfV(const SerializeFuncType& SerializeFunc, const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args)
 {
@@ -57,13 +90,29 @@ static void CollapsedLogfV(const SerializeFuncType& SerializeFunc, const UObject
 		SerializeFunc(CurrentEntry, TStringBuilder<512>().AppendV(Fmt, Args).ToString());
 	}
 }
+#else
+template <typename SerializeFuncType>
+static void CollapsedLogfV(const SerializeFuncType& SerializeFunc, const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args)
+{
+	SCOPE_CYCLE_COUNTER(STAT_VisualLog);
+
+	FVisualLogEntry NewEntry;
+	FVisualLogger::FObjectNames Names;
+	if (FVisualLogger::CreateEntryInternal(Object, NewEntry, Names))
+	{
+		SerializeFunc(&NewEntry, TStringBuilder<512>().AppendV(Fmt, Args).ToString());
+
+		FVisualLoggerTraceDevice::Get().Serialize(Object, Names.Name, Names.DisplayName, Names.ClassName, NewEntry);
+	}
+}
+#endif // UE_DEBUG_RECORDING_USING_VLOG
 
 #define COLLAPSED_LOGF(SerializeSnippet) \
 	va_list Args; \
 	va_start(Args, Fmt); \
 	auto SerializeFunc = [&](FVisualLogEntry* CurrentEntry, const TCHAR* Buffer) { SerializeSnippet; }; \
 	CollapsedLogfV(SerializeFunc, Object, CategoryName, Verbosity, Fmt, Args); \
-	va_end(Args); 
+	va_end(Args);
 
 void FVisualLogger::CategorizedLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...)
 {
@@ -79,26 +128,10 @@ void FVisualLogger::SegmentLogfImpl(const UObject* Object, const FName& Category
 	);
 }
 
-// Deprecated
-void FVisualLogger::ArrowLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, const TCHAR* Fmt, ...)
-{
-	COLLAPSED_LOGF(
-		CurrentEntry->AddArrow(Start, End, CategoryName, Verbosity, Color, Buffer, 8);
-	);
-}
-
 void FVisualLogger::ArrowLineLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, const uint16 Mag, const TCHAR* Fmt, ...)
 {
 	COLLAPSED_LOGF(
 		CurrentEntry->AddArrow(Start, End, CategoryName, Verbosity, Color, Buffer, Mag);
-	);
-}
-
-// Deprecated
-void FVisualLogger::CircleLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Center, const FVector& UpAxis, const float Radius, const FColor& Color, const uint16 Thickness, const TCHAR* Fmt, ...)
-{
-	COLLAPSED_LOGF(
-		CurrentEntry->AddCircle(Center, UpAxis, Radius, CategoryName, Verbosity, Color, Buffer, Thickness);
 	);
 }
 
@@ -207,7 +240,7 @@ namespace
 #endif
 		if (!GIsEditor && World == nullptr && GEngine)
 		{
-			World =  GEngine->GetWorld();
+			World = GEngine->GetWorld();
 		}
 
 		// In last resort we fall back on the global world (i.e., logs produced while world gets GCed)
@@ -220,9 +253,11 @@ namespace
 	}
 }
 
-TMap<const UWorld*, FVisualLogger::FOwnerToChildrenRedirectionMap> FVisualLogger::WorldToRedirectionMap;
 int32 FVisualLogger::bIsRecording = false;
 FVisualLogger::FNavigationDataDump FVisualLogger::NavigationDataDumpDelegate;
+
+#if UE_DEBUG_RECORDING_USING_VLOG
+TMap<const UWorld*, FVisualLogger::FOwnerToChildrenRedirectionMap> FVisualLogger::WorldToRedirectionMap;
 
 bool FVisualLogger::CheckVisualLogInputInternal(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type, UWorld** OutWorld, FVisualLogEntry** OutCurrentEntry)
 {
@@ -231,7 +266,7 @@ bool FVisualLogger::CheckVisualLogInputInternal(const UObject* Object, const FNa
 		return false;
 	}
 
-	FVisualLogger& VisualLogger = FVisualLogger::Get();
+	FVisualLogger& VisualLogger = Get();
 	if (VisualLogger.IsBlockedForAllCategories() && VisualLogger.IsCategoryAllowed(CategoryName) == false)
 	{
 		return false;
@@ -258,16 +293,44 @@ bool FVisualLogger::CheckVisualLogInputInternal(const UObject* Object, const FNa
 	return true;
 }
 
-FVisualLogEntry* FVisualLogger::GetEntryToWrite(const UObject* LogOwner, const FLogCategoryBase& LogCategory)
+#else // ^^^ UE_DEBUG_RECORDING_USING_VLOG ^^^ / vvv TRACE ONLY vvv
+
+bool FVisualLogger::CreateEntryInternal(const UObject* Object, FVisualLogEntry& OutEntry, FVisualLogger::FObjectNames& OutNames)
 {
-	FVisualLogEntry* LogEntry;
-	if (CheckVisualLogInputInternal(LogOwner, LogCategory.GetCategoryName(), ELogVerbosity::Log, /*OutWorld*/ nullptr, &LogEntry))
+	if (IsRecording() == false || !Object || !GEngine || GEngine->bDisableAILogging || Object->HasAnyFlags(RF_ClassDefaultObject))
 	{
-		return LogEntry;
+		return false;
 	}
 
-	return nullptr;
+	FVisualLogger& VisualLogger = Get();
+
+	using namespace UE::VisLog::Private;
+	FVisualLogEntry NewEntry;
+	NewEntry.InitializeEntry(VisualLogger.GetTimeStampForObject(Object));
+
+	FObjectNames* Names;
+	{
+		UE::TReadScopeLock Lock(VisualLogger.RedirectRWLock);
+		Names = VisualLogger.ObjectToNamesMap.Find(Object);
+	}
+
+	if (Names == nullptr)
+	{
+		UE::TWriteScopeLock Lock(VisualLogger.RedirectRWLock);
+		Names = VisualLogger.ObjectToNamesMap.Find(Object);
+		if (Names == nullptr)
+		{
+			Names = &VisualLogger.ObjectToNamesMap.Add(Object, VisualLogger.CreateObjectNames(Object));
+		}
+	}
+
+	OutEntry = MoveTemp(NewEntry);
+	OutNames = *Names;
+
+	return true;
 }
+
+#endif // UE_DEBUG_RECORDING_USING_VLOG
 
 double FVisualLogger::GetTimeStampForObject(const UObject* Object) const
 {
@@ -292,7 +355,7 @@ double FVisualLogger::GetTimeStampForObject(const UObject* Object) const
 			return FApp::GetCurrentTime() - EditorOnly::EditorBaseTimeStamp;
 		}
 	}
-#endif
+#endif // WITH_EDITOR
 
 	// This will be the fallback mode in standalone.  We do not have a synchronized clock.
 	const UWorld* WorldForTimeStamp = GetWorldForVisualLogger(Object);
@@ -303,6 +366,18 @@ double FVisualLogger::GetTimeStampForObject(const UObject* Object) const
 void FVisualLogger::SetGetTimeStampFunc(const TFunction<double(const UObject*)> Function)
 {
 	GetTimeStampFunc = Function;
+}
+
+#if UE_DEBUG_RECORDING_USING_VLOG
+FVisualLogEntry* FVisualLogger::GetEntryToWrite(const UObject* LogOwner, const FLogCategoryBase& LogCategory)
+{
+	FVisualLogEntry* LogEntry;
+	if (CheckVisualLogInputInternal(LogOwner, LogCategory.GetCategoryName(), ELogVerbosity::Log, /*OutWorld*/ nullptr, &LogEntry))
+	{
+		return LogEntry;
+	}
+
+	return nullptr;
 }
 
 void FVisualLogger::AddClassToAllowList(UClass& InClass)
@@ -530,30 +605,8 @@ FVisualLogEntry* FVisualLogger::GetEntryToWriteInternal(const UObject* Object, c
 		// It's first and only one usage of LogOwner as regular object to get names. We assume once that LogOwner is correct here and only here.
 		CurrentEntry = &CurrentEntryPerObject.Add(LogOwner);
 
-		if (bForceUniqueLogNames && UniqueLogPrefix.IsEmpty())
-		{
-			UniqueLogPrefix = FString::Printf(TEXT("[%d] "), UniqueRunNumber);
-		}
-
-		const UWorld* World = GetWorldForVisualLogger(LogOwner);
-		const bool bIsStandalone = (World == nullptr || World->GetNetMode() == NM_Standalone);
-
-		// We use the fully qualified name in order to minimize the chance of name conflict. Otherwise, we end up losing or merging several log entries
-		//  because they share the same object name (e.g. if the LogOwner is a given primitive component, then its name will likely be "PrimitiveComponent", which 
-		//  means that if 2 log entries are added at the same frame for 2 different primitive components, only one will remain, because the OwnerName is the stored key, not the object...)
-		const FName LogName(*FString::Printf(TEXT("%s%s%s"),
-			*UniqueLogPrefix,
-			bIsStandalone ? TEXT("") : *FString::Printf(TEXT("(%s) "), *GetDebugStringForWorld(World)),
-			*LogOwner->GetFullName()));
-
-		const FName LogDisplayName(*FString::Printf(TEXT("%s%s%s%s"),
-			*UniqueLogPrefix,
-			bIsStandalone ? TEXT("") : *FString::Printf(TEXT("(%s) "), *GetDebugStringForWorld(World)),
-			*LogOwner->GetName(),
-			bForceUniqueLogNames ? *FString::Printf(TEXT(" [%d]"), LogOwner->GetUniqueID()) : TEXT("")));
-
-		ObjectToNamesMap.Add(LogOwner, FObjectNames { .Name = LogName, .DisplayName = LogDisplayName, .ClassName = LogOwner->GetClass()->GetFName() });
-		ObjectToWorldMap.Add(LogOwner, World);
+		ObjectToNamesMap.Add(LogOwner, CreateObjectNames(LogOwner));
+		ObjectToWorldMap.Add(LogOwner, GetWorldForVisualLogger(LogOwner));
 
 		CalculateEntryAllowLogging(CurrentEntry, LogOwner, Object);
 
@@ -634,21 +687,6 @@ void FVisualLogger::CalculateEntryAllowLogging(FVisualLogEntry* CurrentEntry, co
 	CurrentEntry->UpdateAllowedToLog();
 }
 
-void FVisualLogger::Tick(float DeltaTime)
-{
-	if (bIsFlushRequired)
-	{
-		Flush();
-		bIsFlushRequired = false;
-	}
-
-	if (bContainsInvalidRedirects)
-	{
-		CleanupRedirects();
-		bContainsInvalidRedirects = false;
-	}
-}
-
 void FVisualLogger::FlushThreadsEntries()
 {
 	UE_MT_SCOPED_READ_ACCESS(ThreadLocalMapListAccessDetector);
@@ -695,7 +733,8 @@ void FVisualLogger::FlushEntry(FVisualLogEntry& Entry, const FObjectKey& ObjectK
 	const UObject* OwnerObject = ObjectKey.ResolveObjectPtrEvenIfGarbage();
 	for (FVisualLogDevice* Device : OutputDevices)
 	{
-		Device->Serialize(OwnerObject, ObjectToNamesMap[ObjectKey].Name, ObjectToNamesMap[ObjectKey].DisplayName, ObjectToNamesMap[ObjectKey].ClassName, Entry);
+		const FObjectNames& Names = ObjectToNamesMap[ObjectKey];
+		Device->Serialize(OwnerObject, Names.Name, Names.DisplayName, Names.ClassName, Entry);
 	}
 	Entry.Reset();
 }
@@ -804,6 +843,7 @@ void FVisualLogger::NavigationDataDump(const UObject* Object, const FName& Categ
 
 	NavigationDataDumpDelegate.Broadcast(Object, CategoryName, Verbosity, Box, *World, *CurrentEntry);
 }
+#endif // UE_DEBUG_RECORDING_USING_VLOG
 
 FVisualLogger& FVisualLogger::Get()
 {
@@ -814,8 +854,18 @@ FVisualLogger& FVisualLogger::Get()
 FVisualLogger::FVisualLogger()
 {
 	bForceUniqueLogNames = true;
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("EnableVisualLoggerTrace")))
+	{
+		SetIsRecordingToTrace(true);
+	}
+	else
+	{
+		bIsRecordingToTrace = false;
+	}
+
+#if UE_DEBUG_RECORDING_USING_VLOG
 	bIsRecordingToFile = false;
-	bIsRecordingToTrace = false;
 	bIsFlushRequired = false;
 
 	BlockAllCategories(false);
@@ -859,8 +909,227 @@ FVisualLogger::FVisualLogger()
 				UE::VisLog::Private::UniqueRunNumber = OldUniqueNumber + 1;
 			}
 		});
-#endif
+#endif // WITH_EDITOR
+#endif // UE_DEBUG_RECORDING_USING_VLOG
 }
+
+void FVisualLogger::SetIsRecording(const bool InIsRecording)
+{
+#if UE_DEBUG_RECORDING_USING_VLOG
+	if (InIsRecording == false && InIsRecording != !!bIsRecording && FParse::Param(FCommandLine::Get(), TEXT("LogNavOctree")))
+	{
+		NavigationDataDump(GetWorldForVisualLogger(nullptr), LogNavigation, ELogVerbosity::Log, FBox());
+	}
+
+	if (IsRecordingToFile())
+	{
+		SetIsRecordingToFile(false);
+	}
+#endif // UE_DEBUG_RECORDING_USING_VLOG
+
+	bIsRecording = InIsRecording;
+};
+
+void FVisualLogger::SetIsRecordingToTrace(const bool InIsRecording)
+{
+	if (!bIsRecording && InIsRecording)
+	{
+		SetIsRecording(true);
+	}
+
+	FVisualLoggerTraceDevice& Device = FVisualLoggerTraceDevice::Get();
+	if (bIsRecordingToTrace && !InIsRecording)
+	{
+		Device.StopRecordingToFile(0.0);
+#if UE_DEBUG_RECORDING_USING_VLOG
+		RemoveDevice(&Device);
+#endif
+	}
+	else if (!bIsRecordingToTrace && InIsRecording)
+	{
+		Device.StartRecordingToFile(0.0);
+#if UE_DEBUG_RECORDING_USING_VLOG
+		AddDevice(&Device);
+#endif
+	}
+
+	bIsRecordingToTrace = InIsRecording;
+}
+
+void FVisualLogger::SetUseUniqueNames(const bool bEnable)
+{
+	bForceUniqueLogNames = bEnable;
+	UE::VisLog::Private::UniqueLogPrefix.Empty();
+}
+
+void FVisualLogger::Redirect(const UObject* FromObject, const UObject* ToObject)
+{
+	FVisualLogger& Logger = Get();
+	UObject* NewRedirection = nullptr;
+	{
+		UE::TWriteScopeLock Lock(Logger.RedirectRWLock);
+		NewRedirection = Logger.RedirectInternal(FromObject, ToObject);
+	}
+	UE_CVLOG(FromObject != nullptr && NewRedirection != nullptr, FromObject, LogVisual, Log, TEXT("Redirected '%s' to '%s'"), *FromObject->GetName(), *NewRedirection->GetName());
+}
+
+UObject* FVisualLogger::RedirectInternal(const UObject* FromObject, const UObject* ToObject)
+{
+	if (FromObject == ToObject || FromObject == nullptr || ToObject == nullptr)
+	{
+		return nullptr;
+	}
+
+	const TWeakObjectPtr<const UObject> FromWeakPtr(FromObject);
+
+	TWeakObjectPtr<const UObject>& WeakOwnerEntry = ChildToOwnerMap.FindOrAdd(FromObject);
+
+#if UE_DEBUG_RECORDING_USING_VLOG
+	const UObject* DirectOwner = WeakOwnerEntry.Get();
+	const UObject* NewDirectOwner = ToObject;
+	if (DirectOwner != ToObject)
+	{
+		FOwnerToChildrenRedirectionMap& OwnerToChildrenMap = GetRedirectionMap(FromObject);
+		const TArray<TWeakObjectPtr<const UObject>>* ObjectChildren = OwnerToChildrenMap.Find(FromObject);
+
+		// A valid direct owner indicates that FromObject was in one or many list(s)
+		// of children so remove it and its children from the owner hierarchy
+		if (DirectOwner != nullptr)
+		{
+			const UObject* Owner = DirectOwner;
+			while (Owner != nullptr)
+			{
+				if (TArray<TWeakObjectPtr<const UObject>>* DirectOwnerChildren = OwnerToChildrenMap.Find(Owner))
+				{
+					DirectOwnerChildren->RemoveSingleSwap(FromWeakPtr);
+					if (ObjectChildren != nullptr)
+					{
+						for (const TWeakObjectPtr<const UObject>& Child : *ObjectChildren)
+						{
+							DirectOwnerChildren->RemoveSingleSwap(Child);
+						}
+					}
+				}
+
+				const TWeakObjectPtr<const UObject>* WeakOwner = ChildToOwnerMap.Find(Owner);
+				Owner = WeakOwner ? WeakOwner->Get() : nullptr;
+			}
+		}
+
+		// Add this child with its children (if any) to the owner hierarchy
+		const UObject* Owner = NewDirectOwner;
+		while (Owner != nullptr)
+		{
+			TArray<TWeakObjectPtr<const UObject>>* OwnerChildren = OwnerToChildrenMap.Find(Owner);
+			if (OwnerChildren == nullptr)
+			{
+				// Entry not found, add it and refresh current object children since it might have been reallocated
+				OwnerChildren = &OwnerToChildrenMap.Emplace(Owner);
+				ObjectChildren = ObjectChildren ? OwnerToChildrenMap.Find(FromObject) : nullptr;
+			}
+
+			check(OwnerChildren);
+			OwnerChildren->Add(FromWeakPtr);
+			if (ObjectChildren != nullptr)
+			{
+				OwnerChildren->Append(*ObjectChildren);
+			}
+
+			const TWeakObjectPtr<const UObject>* WeakOwner = ChildToOwnerMap.Find(Owner);
+			Owner = WeakOwner ? WeakOwner->Get() : nullptr;
+		}
+	}
+#endif // UE_DEBUG_RECORDING_USING_VLOG
+
+	WeakOwnerEntry = ToObject;
+
+	UObject* NewRedirection = FindRedirectionInternal(ToObject);
+	return NewRedirection;
+}
+
+UObject* FVisualLogger::FindRedirectionInternal(const UObject* Object) const
+{
+	TWeakObjectPtr TargetWeakPtr(Object);
+	const TWeakObjectPtr<const UObject>* Parent = &TargetWeakPtr;
+
+	while (Parent)
+	{
+		Parent = ChildToOwnerMap.Find(TargetWeakPtr.Get(/*bEvenIfPendingKill*/true));
+		if (Parent)
+		{
+			if (Parent->IsValid())
+			{
+				TargetWeakPtr = *Parent;
+			}
+			else
+			{
+				Parent = nullptr;
+				bContainsInvalidRedirects = true;
+			}
+		}
+	}
+
+	const UObject* const Target = TargetWeakPtr.Get(/*bEvenIfPendingKill*/true);
+	return const_cast<UObject*>(Target);
+}
+
+FVisualLogger::FObjectNames FVisualLogger::CreateObjectNames(TNotNull<const UObject*> LogOwner)
+{
+	if (bForceUniqueLogNames && UE::VisLog::Private::UniqueLogPrefix.IsEmpty())
+	{
+		UE::VisLog::Private::UniqueLogPrefix = FString::Printf(TEXT("[%d] "), UE::VisLog::Private::UniqueRunNumber);
+	}
+
+	const UWorld* World = GetWorldForVisualLogger(LogOwner);
+	const bool bIsStandalone = (World == nullptr || World->GetNetMode() == NM_Standalone);
+
+	// We use the fully qualified name in order to minimize the chance of name conflict. Otherwise, we end up losing or merging several log entries
+	//  because they share the same object name (e.g. if the LogOwner is a given primitive component, then its name will likely be "PrimitiveComponent", which 
+	//  means that if 2 log entries are added at the same frame for 2 different primitive components, only one will remain, because the OwnerName is the stored key, not the object...)
+	const FName LogName(*FString::Printf(TEXT("%s%s%s"),
+		*UE::VisLog::Private::UniqueLogPrefix,
+		bIsStandalone ? TEXT("") : *FString::Printf(TEXT("(%s) "), *GetDebugStringForWorld(World)),
+		*LogOwner->GetFullName()));
+
+	const FName LogDisplayName(*FString::Printf(TEXT("%s%s%s%s"),
+		*UE::VisLog::Private::UniqueLogPrefix,
+		bIsStandalone ? TEXT("") : *FString::Printf(TEXT("(%s) "), *GetDebugStringForWorld(World)),
+		*LogOwner->GetName(),
+		bForceUniqueLogNames ? *FString::Printf(TEXT(" [%d]"), LogOwner->GetUniqueID()) : TEXT("")));
+
+	return {.Name = LogName, .DisplayName = LogDisplayName, .ClassName = LogOwner->GetClass()->GetFName()};
+}
+
+void FVisualLogger::Tick(float DeltaTime)
+{
+#if UE_DEBUG_RECORDING_USING_VLOG
+	if (bIsFlushRequired)
+	{
+		Flush();
+		bIsFlushRequired = false;
+	}
+#endif //UE_DEBUG_RECORDING_USING_VLOG
+
+	if (bContainsInvalidRedirects)
+	{
+		CleanupRedirects();
+		bContainsInvalidRedirects = false;
+	}
+}
+
+void FVisualLogger::CleanupRedirects()
+{
+	UE::TWriteScopeLock Lock(RedirectRWLock);
+	for (auto It = ChildToOwnerMap.CreateIterator(); It; ++It)
+	{
+		if (!It.Value().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+#if UE_DEBUG_RECORDING_USING_VLOG
 
 void FVisualLogger::TearDown()
 {
@@ -895,6 +1164,13 @@ void FVisualLogger::OnDataReset()
 #endif
 }
 
+UObject* FVisualLogger::FindRedirection(const UObject* Object)
+{
+	FVisualLogger& Logger = Get();
+	UE::TReadScopeLock Lock(Logger.RedirectRWLock);
+	return Logger.FindRedirectionInternal(Object);
+}
+
 void FVisualLogger::Cleanup(UWorld* OldWorld, const bool bReleaseMemory)
 {
 	const bool WasRecordingToFile = IsRecordingToFile();
@@ -904,7 +1180,7 @@ void FVisualLogger::Cleanup(UWorld* OldWorld, const bool bReleaseMemory)
 	}
 
 	Flush();
-	for (FVisualLogDevice* Device : FVisualLogger::Get().OutputDevices)
+	for (FVisualLogDevice* Device : Get().OutputDevices)
 	{
 		Device->Cleanup(bReleaseMemory);
 	}
@@ -939,7 +1215,7 @@ void FVisualLogger::Cleanup(UWorld* OldWorld, const bool bReleaseMemory)
 					if (It.Value() == OldWorld)
 					{
 						FObjectKey Obj = It.Key();
-						ObjectToWorldMap.Remove(Obj);
+						It.RemoveCurrent();
 						CurrentEntryPerObject.Remove(Obj);
 
 						for (FVisualLoggerObjectEntryMap* ThreadCurrentEntryMap : ThreadCurrentEntryMaps)
@@ -997,7 +1273,7 @@ int32 FVisualLogger::GetUniqueId(const double Timestamp)
 FVisualLogger::FOwnerToChildrenRedirectionMap& FVisualLogger::GetRedirectionMap(const UObject* InObject)
 {
 	const UWorld* World = nullptr;
-	if (const TWeakObjectPtr<const UWorld>* Entry = FVisualLogger::Get().ObjectToWorldMap.Find(InObject))
+	if (const TWeakObjectPtr<const UWorld>* Entry = Get().ObjectToWorldMap.Find(InObject))
 	{
 		World = Entry->Get();
 	}
@@ -1009,130 +1285,6 @@ FVisualLogger::FOwnerToChildrenRedirectionMap& FVisualLogger::GetRedirectionMap(
 
 	return WorldToRedirectionMap.FindOrAdd(World);
 }
-
-UObject* FVisualLogger::RedirectInternal(const UObject* FromObject, const UObject* ToObject)
-{
-	if (FromObject == ToObject || FromObject == nullptr || ToObject == nullptr)
-	{
-		return nullptr;
-	}
-
-	const TWeakObjectPtr<const UObject> FromWeakPtr(FromObject);
-
-	TWeakObjectPtr<const UObject>& WeakOwnerEntry = ChildToOwnerMap.FindOrAdd(FromObject);
-	const UObject* DirectOwner = WeakOwnerEntry.Get();
-	const UObject* NewDirectOwner = ToObject;
-
-	if (DirectOwner != ToObject)
-	{
-		FOwnerToChildrenRedirectionMap& OwnerToChildrenMap = GetRedirectionMap(FromObject);
-		const TArray<TWeakObjectPtr<const UObject>>* ObjectChildren = OwnerToChildrenMap.Find(FromObject);
-
-		// A valid direct owner indicates that FromObject was in one or many list(s)
-		// of children so remove it and its children from the owner hierarchy
-		if (DirectOwner != nullptr)
-		{
-			const UObject* Owner = DirectOwner;
-			while (Owner != nullptr)
-			{
-				if (TArray<TWeakObjectPtr<const UObject>>* DirectOwnerChildren = OwnerToChildrenMap.Find(Owner))
-				{
-					DirectOwnerChildren->RemoveSingleSwap(FromWeakPtr);
-					if (ObjectChildren != nullptr)
-					{
-						for (const TWeakObjectPtr<const UObject>& Child : *ObjectChildren)
-						{
-							DirectOwnerChildren->RemoveSingleSwap(Child);
-						}
-					}
-				}
-
-				const TWeakObjectPtr<const UObject>* WeakOwner = ChildToOwnerMap.Find(Owner);
-				Owner = WeakOwner ? WeakOwner->Get() : nullptr;
-			}
-		}
-
-		// Add this child with its children (if any) to the owner hierarchy
-		const UObject* Owner = NewDirectOwner;
-		while (Owner != nullptr)
-		{
-			TArray<TWeakObjectPtr<const UObject>>* OwnerChildren = OwnerToChildrenMap.Find(Owner);
-			if (OwnerChildren == nullptr)
-			{
-				// Entry not found, add it and refresh current object children since it might have been reallocated
-				OwnerChildren = &OwnerToChildrenMap.Emplace(Owner);
-				ObjectChildren = ObjectChildren ? OwnerToChildrenMap.Find(FromObject) : nullptr;
-			}
-
-			check(OwnerChildren);
-			OwnerChildren->Add(FromWeakPtr);
-			if (ObjectChildren != nullptr)
-			{
-				OwnerChildren->Append(*ObjectChildren);
-			}
-
-			const TWeakObjectPtr<const UObject>* WeakOwner = ChildToOwnerMap.Find(Owner);
-			Owner = WeakOwner ? WeakOwner->Get() : nullptr;
-		}
-	}
-
-	WeakOwnerEntry = ToObject;
-
-	UObject* NewRedirection = FindRedirectionInternal(ToObject);
-	return NewRedirection;
-}
-
-UObject* FVisualLogger::FindRedirectionInternal(const UObject* Object) const
-{
-	TWeakObjectPtr<const UObject> TargetWeakPtr(Object);
-	const TWeakObjectPtr<const UObject>* Parent = &TargetWeakPtr;
-
-	while (Parent)
-	{
-		Parent = ChildToOwnerMap.Find(TargetWeakPtr.Get(/*bEvenIfPendingKill*/true));
-		if (Parent)
-		{
-			if (Parent->IsValid())
-			{
-				TargetWeakPtr = *Parent;
-			}
-			else
-			{
-				Parent = nullptr;
-				bContainsInvalidRedirects = true;
-			}
-		}
-	}
-
-	const UObject* const Target = TargetWeakPtr.Get(/*bEvenIfPendingKill*/true);
-	return const_cast<UObject*>(Target);
-}
-
-void FVisualLogger::CleanupRedirects()
-{
-	UE::TWriteScopeLock Lock(RedirectRWLock);
-	for (auto It = ChildToOwnerMap.CreateIterator(); It; ++It)
-	{
-		if(!It.Value().IsValid())
-		{
-			FObjectKey Obj = It.Key();
-			ChildToOwnerMap.Remove(Obj);
-		}
-	}
-}
-
-void FVisualLogger::SetIsRecording(const bool InIsRecording)
-{
-	if (InIsRecording == false && InIsRecording != !!bIsRecording && FParse::Param(FCommandLine::Get(), TEXT("LogNavOctree")))
-	{
-		FVisualLogger::NavigationDataDump(GetWorldForVisualLogger(nullptr), LogNavigation, ELogVerbosity::Log, FBox());
-	}
-	if (IsRecordingToFile())
-	{
-		SetIsRecordingToFile(false);
-	}
-	bIsRecording = InIsRecording;
-};
 
 void FVisualLogger::SetIsRecordingToFile(const bool InIsRecording)
 {
@@ -1174,34 +1326,6 @@ void FVisualLogger::SetIsRecordingToFile(const bool InIsRecording)
 	bIsRecordingToFile = InIsRecording;
 }
 
-void FVisualLogger::SetIsRecordingToTrace(const bool InIsRecording)
-{
-	if (!bIsRecording && InIsRecording)
-	{
-		SetIsRecording(true);
-	}
-
-	FVisualLoggerTraceDevice& Device = FVisualLoggerTraceDevice::Get();
-	if (bIsRecordingToTrace && !InIsRecording)
-	{
-		Device.StopRecordingToFile(0.0);
-		RemoveDevice(&Device);
-	}
-	else if (!bIsRecordingToTrace && InIsRecording)
-	{
-		Device.StartRecordingToFile(0.0);
-		AddDevice(&Device);
-	}
-
-	bIsRecordingToTrace = InIsRecording;
-}
-
-void FVisualLogger::SetUseUniqueNames(const bool bEnable)
-{
-	bForceUniqueLogNames = bEnable;
-	UE::VisLog::Private::UniqueLogPrefix.Empty();
-}
-
 void FVisualLogger::DiscardRecordingToFile()
 {
 	if (bIsRecordingToFile)
@@ -1234,12 +1358,12 @@ bool FVisualLogger::IsCategoryLogged(const FLogCategoryBase& Category) const
 	return true;
 }
 
-#endif //ENABLE_VISUAL_LOG
+#endif // UE_DEBUG_RECORDING_USING_VLOG
 
 const FGuid EVisualLoggerVersion::GUID = FGuid(0xA4237A36, 0xCAEA41C9, 0x8FA218F8, 0x58681BF3);
 FCustomVersionRegistration GVisualLoggerVersion(EVisualLoggerVersion::GUID, EVisualLoggerVersion::LatestVersion, TEXT("VisualLogger"));
 
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_USING_VLOG
 
 class FLogVisualizerExec : private FSelfRegisteringExec
 {
@@ -1283,7 +1407,7 @@ protected:
 			}
 			else if (Command.IsEmpty() && FModuleManager::Get().LoadModulePtr<IModuleInterface>("LogVisualizer"))
 			{
-				FGlobalTabmanager::Get()->TryInvokeTab(FName(TEXT("VisualLogger")));
+				FGlobalTabmanager::Get()->TryInvokeTab(FName("VisualLogger"));
 				return true;
 			}
 		}
@@ -1296,4 +1420,6 @@ protected:
 	}
 } LogVisualizerExec;
 
-#endif // ENABLE_VISUAL_LOG
+#endif // UE_DEBUG_RECORDING_USING_VLOG
+
+#endif // UE_DEBUG_RECORDING_ENABLED

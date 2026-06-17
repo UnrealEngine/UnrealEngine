@@ -52,7 +52,7 @@ class IScreenShotManager
 {
 public:
 		
-	virtual ~IScreenShotManager(){ }
+	virtual ~IScreenShotManager()= default;
 
 	/**
 	 * Takes the file at the provided path and uses the metadata to find and compare it with a ground truth version. 

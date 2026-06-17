@@ -25,8 +25,10 @@ enum class EEdgeRefineFlags
 	NoSplit = 2,
 	/** Edge cannot be collapsed */
 	NoCollapse = 4,
-	/** Edge cannot be flipped, split, or collapsed */
-	FullyConstrained = NoFlip | NoSplit | NoCollapse,
+	/** Topology of constraints should not be changed, i.e. disconnected constraint edges should not be connected via an adjacent edge collapse */
+	NoTopologyMerge = 8,
+	/** Edge cannot be flipped, split, collapsed, or topologically-merged */
+	FullyConstrained = NoFlip | NoSplit | NoCollapse | NoTopologyMerge,
 	/** Edge can only be split */
 	SplitsOnly = NoFlip | NoCollapse,
 	/** Edge can only flip*/
@@ -50,11 +52,15 @@ public:
 	/** This ID is not a constraint, but can be used to find descendants of a constrained input edge after splits */
 	int TrackingSetID;
 
+	/** Squared tolerance distance: if positive, edge should not move farther than this distance from Target (if set, and feature is enabled; see TMeshSimplification::bLimitConstrainedSeamMovement) */
+	float DistanceToleranceSq = -1.f;
+
 	FEdgeConstraint()
 	{
 		RefineFlags = EEdgeRefineFlags::NoConstraint;
 		Target = nullptr;
 		TrackingSetID = -1;
+		DistanceToleranceSq = -1.f;
 	}
 
 	explicit FEdgeConstraint(EEdgeRefineFlags ConstraintFlags)
@@ -87,6 +93,11 @@ public:
 	bool CanCollapse() const
 	{
 		return CanCollapse(RefineFlags);
+	}
+
+	bool CanMergeTopology() const
+	{
+		return CanMergeTopology(RefineFlags);
 	}
 
 	/** @return true if edge cannot be modified at all */
@@ -129,6 +140,11 @@ public:
 	static inline bool CanCollapse(const EEdgeRefineFlags Flags)
 	{
 		return ((int)Flags & (int)EEdgeRefineFlags::NoCollapse) == 0;
+	}
+
+	static inline bool CanMergeTopology(const EEdgeRefineFlags Flags)
+	{
+		return ((int)Flags & (int)EEdgeRefineFlags::NoTopologyMerge) == 0;
 	}
 
 	/** @return true if flags permit no edge modification */
@@ -216,10 +232,18 @@ public:
 
 	virtual FVector3d Project(const FVector3d& Point, int /*Identifier*/) override
 	{
-		int32 NearestSegmentIdx;
-		double NearestSegmentParam;
-		double DistSqr = DistanceSquared(Point, NearestSegmentIdx, NearestSegmentParam);
-		return GetSegmentPoint(NearestSegmentIdx, NearestSegmentParam);
+		int32 NearestSegmentIdx_Unused;
+		double DistSq_Unused, UnitParam_Unused;
+		FVector3d ClosestPoint;
+		if (CurveUtil::ProjectToCurve<double, FVector3d>(Vertices, false, Point, DistSq_Unused, NearestSegmentIdx_Unused, ClosestPoint, UnitParam_Unused, nullptr))
+		{
+			return ClosestPoint;
+		}
+		else
+		{
+			// Just return the input if the projection fails (i.e., if the constraint curve is empty)
+			return Point;
+		}
 	}
 };
 

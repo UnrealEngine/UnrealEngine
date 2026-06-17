@@ -87,7 +87,7 @@ namespace UE
 			else
 			{
 				// failed, store the uncompressed version.
-				UE_LOG(LogRHI, Log, TEXT("Storing binary program uncompressed (%d, %d, %d)"), UncompressedProgramBinary.Num(), ProgramBinaryOUT.Num(), CompressedSize);
+				UE_LOGF(LogRHI, Log, "Storing binary program uncompressed (%d, %d, %d)", UncompressedProgramBinary.Num(), ProgramBinaryOUT.Num(), CompressedSize);
 				ProgramBinaryOUT.SetNumUninitialized(UncompressedProgramBinary.Num() + CompressedHeaderSize);
 				FCompressedProgramBinaryHeader* Header = (FCompressedProgramBinaryHeader*)ProgramBinaryOUT.GetData();
 				Header->UncompressedSize = FCompressedProgramBinaryHeader::NotCompressed;

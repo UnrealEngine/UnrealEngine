@@ -2,10 +2,12 @@
 
 #pragma once
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
 #include "Misc/ReverseIterate.h"
+#include "Misc/UEOps.h"
 #include "HAL/UnrealMemory.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Templates/UnrealTemplate.h"
@@ -43,7 +45,7 @@
 template <typename T>
 struct TCanBulkSerialize
 {
-	enum { Value = std::is_arithmetic_v<T> };
+	static constexpr bool Value = std::is_arithmetic_v<T>;
 };
 
 // Forward declarations
@@ -62,6 +64,8 @@ template <typename T, typename AllocatorType> inline void* operator new(size_t S
 template <typename ContainerType, typename ElementType, typename SizeType>
 class TIndexedContainerIterator
 {
+	using ContainerAllocatorType = typename ContainerType::AllocatorType;
+
 public:
 	UE_NODEBUG [[nodiscard]] TIndexedContainerIterator(ContainerType& InContainer, SizeType StartIndex = 0)
 		: Container(InContainer)
@@ -154,9 +158,9 @@ public:
 	}
 
 	/** Removes current element in array. This invalidates the current iterator value and it must be incremented */
-	UE_NODEBUG void RemoveCurrent()
+	UE_NODEBUG void RemoveCurrent(EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<ContainerAllocatorType>())
 	{
-		Container.RemoveAt(Index);
+		Container.RemoveAt(Index, AllowShrinking);
 		Index--;
 	}
 
@@ -165,9 +169,9 @@ public:
 	 * This invalidates the current iterator value and it must be incremented.
 	 * Note this modifies the order of the remaining elements in the array.
 	 */
-	UE_NODEBUG void RemoveCurrentSwap()
+	UE_NODEBUG void RemoveCurrentSwap(EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<ContainerAllocatorType>())
 	{
-		Container.RemoveAtSwap(Index);
+		Container.RemoveAtSwap(Index, AllowShrinking);
 		Index--;
 	}
 
@@ -206,12 +210,12 @@ UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TIndexedContainerIterator<Container
 	{
 		// This iterator type only supports the minimal functionality needed to support
 		// C++ ranged-for syntax.  For example, it does not provide post-increment ++ or any operation you wouldn't expect from a raw pointer.
-		//
-		// We do add an operator-- to help FString implementation
+
+		TCheckedPointerIterator() = default;
 
 		UE_NODEBUG [[nodiscard]] explicit TCheckedPointerIterator(const SizeType& InNum, ElementType* InPtr)
 			: Ptr       (InPtr)
-			, CurrentNum(InNum)
+			, CurrentNum(&InNum)
 			, InitialNum(InNum)
 		{
 		}
@@ -253,6 +257,13 @@ UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TIndexedContainerIterator<Container
 			return *this;
 		}
 
+		UE_NODEBUG UE_FORCEINLINE_HINT TCheckedPointerIterator operator++(int)
+		{
+			TCheckedPointerIterator Result = *this;
+			++*this;
+			return Result;
+		}
+
 		UE_NODEBUG UE_FORCEINLINE_HINT TCheckedPointerIterator& operator--()
 		{
 			if constexpr (bReverse)
@@ -266,27 +277,123 @@ UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TIndexedContainerIterator<Container
 			return *this;
 		}
 
-		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TCheckedPointerIterator& Rhs) const
+		UE_NODEBUG UE_FORCEINLINE_HINT TCheckedPointerIterator operator--(int)
 		{
-			// We only need to do the check in this operator, because no other operator will be
-			// called until after this one returns.
+			TCheckedPointerIterator Result = *this;
+			--*this;
+			return Result;
+		}
+
+		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TCheckedPointerIterator operator+(ptrdiff_t N) const
+		{
+			TCheckedPointerIterator Result = *this;
+			if constexpr (bReverse)
+			{
+				Result.Ptr -= N;
+			}
+			else
+			{
+				Result.Ptr += N;
+			}
+			return Result;
+		}
+
+		UE_NODEBUG UE_FORCEINLINE_HINT TCheckedPointerIterator& operator+=(ptrdiff_t N)
+		{
+			if constexpr (bReverse)
+			{
+				this->Ptr -= N;
+			}
+			else
+			{
+				this->Ptr += N;
+			}
+			return *this;
+		}
+
+		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT TCheckedPointerIterator operator-(ptrdiff_t N) const
+		{
+			TCheckedPointerIterator Result = *this;
+			if constexpr (bReverse)
+			{
+				Result.Ptr += N;
+			}
+			else
+			{
+				Result.Ptr -= N;
+			}
+			return Result;
+		}
+
+		UE_NODEBUG UE_FORCEINLINE_HINT TCheckedPointerIterator operator-=(ptrdiff_t N)
+		{
+			if constexpr (bReverse)
+			{
+				this->Ptr += N;
+			}
+			else
+			{
+				this->Ptr -= N;
+			}
+			return *this;
+		}
+
+		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT ptrdiff_t operator-(const TCheckedPointerIterator& Rhs) const
+		{
+			if constexpr (bReverse)
+			{
+				return Rhs.Ptr - Ptr;
+			}
+			else
+			{
+				return Ptr - Rhs.Ptr;
+			}
+		}
+
+		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT ElementType& operator[](ptrdiff_t N) const
+		{
+			if constexpr (bReverse)
+			{
+				return *(Ptr - (N + 1));
+			}
+			else
+			{
+				return Ptr[N];
+			}
+		}
+
+		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT bool UEOpEquals(const TCheckedPointerIterator& Rhs) const
+		{
+			// We only need to do the check in comparison operators, because no other operator will be
+			// called until after they return.
 			//
-			// Also, we should only need to check one side of this comparison - if the other iterator isn't
-			// even from the same array then the compiler has generated bad code.
-			ensureMsgf(CurrentNum == InitialNum, TEXT("Array has changed during ranged-for iteration!"));
-			return Ptr != Rhs.Ptr;
+			// Also, we should only need to check one side of this comparison - comparing iterators from
+			// different containers is undefined.
+
+			// This should use *CurrentNum rather than CurrentNum[0], but it works around the following compiler issue:
+			// https://developercommunity.visualstudio.com/t/False-C6269-during-static-analysis/10989722
+			ensureMsgf(!CurrentNum || CurrentNum[0] == InitialNum, TEXT("Array has changed during ranged-for iteration!"));
+			return Ptr == Rhs.Ptr;
 		}
 
-		UE_NODEBUG [[nodiscard]] FORCEINLINE bool operator==(const TCheckedPointerIterator& Rhs) const
+		UE_NODEBUG  [[nodiscard]] UE_FORCEINLINE_HINT bool UEOpLessThan(const TCheckedPointerIterator& Rhs) const
 		{
-			return !(*this != Rhs);
-		}
+			// We only need to do the check in comparison operators, because no other operator will be
+			// called until after they return.
+			//
+			// Also, we should only need to check one side of this comparison - comparing iterators from
+			// different containers is undefined.
 
+			// This should use *CurrentNum rather than CurrentNum[0], but it works around the following compiler issue:
+			// https://developercommunity.visualstudio.com/t/False-C6269-during-static-analysis/10989722
+			ensureMsgf(!CurrentNum || CurrentNum[0] == InitialNum, TEXT("Array has changed during ranged-for iteration!"));
+			return Ptr < Rhs.Ptr;
+		}
 
 	private:
-		ElementType*    Ptr;
-		const SizeType& CurrentNum;
-		SizeType        InitialNum;
+		ElementType*    Ptr        = nullptr;
+		const SizeType* CurrentNum = nullptr;
+		SizeType        InitialNum = 0;
 	};
 #endif
 
@@ -321,14 +428,6 @@ private:
 
 namespace UE::Core::Private
 {
-	// Simply forwards to an unqualified GetData(), but can be called from within a container or view
-	// where GetData() is already a member and so hides any others.
-	template <typename T>
-	[[nodiscard]] UE_FORCEINLINE_HINT decltype(auto) GetDataHelper(T&& Arg)
-	{
-		return GetData(Forward<T>(Arg));
-	}
-
 	template <typename FromArrayType, typename ToArrayType>
 	UE_NODEBUG [[nodiscard]] constexpr bool CanMoveTArrayPointersBetweenArrayTypes()
 	{
@@ -345,8 +444,8 @@ namespace UE::Core::Private
 			return
 				!TLosesQualifiersFromTo_V<FromElementType, ToElementType> &&
 				(
-					std::is_same_v         <const ToElementType, const FromElementType> ||               // The element type of the container must be the same, or...
-					TIsBitwiseConstructible<UnqualifiedToElementType, UnqualifiedFromElementType>::Value // ... the element type of the source container must be bitwise constructible from the element type in the destination container
+					std::is_same_v           <const ToElementType, const FromElementType> ||               // The element type of the container must be the same, or...
+					::TIsBitwiseConstructible<UnqualifiedToElementType, UnqualifiedFromElementType>::Value // ... the element type of the source container must be bitwise constructible from the element type in the destination container
 				);
 		}
 		else
@@ -391,20 +490,19 @@ namespace UE::Core::Private
 	UE_NODEBUG [[nodiscard]] constexpr uint32 GetAllocatorFlags()
 	{
 		uint32 Result = 0;
-		if constexpr (TAllocatorTraits<AllocatorType>::SupportsElementAlignment)
+		if constexpr (::TAllocatorTraits<AllocatorType>::SupportsElementAlignment)
 		{
 			Result |= 1;
 		}
-		if constexpr (TAllocatorTraits<AllocatorType>::SupportsSlackTracking)
+		if constexpr (::TAllocatorTraits<AllocatorType>::SupportsSlackTracking)
 		{
 			Result |= 2;
 		}
 		return Result;
 	}
 
-
 	// Called only when we KNOW we are going to do a realloc increasing by 1.
-	// In this case, we know that max == num and can simplify things in a very
+	// In this case, we know that max == num and can simplify things in a very 
 	// hot location in the code.
 	// This returns the old ArrayMax in order to save a register clobber/reload.
 	template <uint32 Flags, typename AllocatorInstanceType>
@@ -414,7 +512,7 @@ namespace UE::Core::Private
 		AllocatorInstanceType&                       AllocatorInstance,
 		TAllocatorSizeType_T<AllocatorInstanceType>& ArrayMax
 	)
-	{
+	{		
 		using SizeType  = TAllocatorSizeType_T<AllocatorInstanceType>;
 		using USizeType = std::make_unsigned_t<SizeType>;
 
@@ -422,7 +520,7 @@ namespace UE::Core::Private
 		const USizeType UNewNum = UOldMax + 1U;
 		const SizeType  OldMax  = (SizeType)UOldMax;
 		const SizeType  NewNum  = (SizeType)UNewNum;
-
+		
 		// This should only happen when we've underflowed or overflowed SizeType
 		if (NewNum < OldMax)
 		{
@@ -460,7 +558,7 @@ namespace UE::Core::Private
 		TAllocatorSizeType_T<AllocatorInstanceType>& ArrayMax
 	)
 	{
-		return ReallocGrow1_DoAlloc_Impl<Flags, AllocatorInstanceType>(ElementSizeAndAlignment & 0xff, ElementSizeAndAlignment >> 8, AllocatorInstance, ArrayMax);
+		return ReallocGrow1_DoAlloc_Impl<Flags, AllocatorInstanceType>(ElementSizeAndAlignment & 0xff, ElementSizeAndAlignment >> 8, AllocatorInstance, ArrayMax);		
 	}
 
 	template <uint32 Flags, typename AllocatorInstanceType>
@@ -471,7 +569,7 @@ namespace UE::Core::Private
 		TAllocatorSizeType_T<AllocatorInstanceType>& ArrayMax
 	)
 	{
-		return ReallocGrow1_DoAlloc_Impl<Flags, AllocatorInstanceType>(ElementSize, ElementAlignment, AllocatorInstance, ArrayMax);
+		return ReallocGrow1_DoAlloc_Impl<Flags, AllocatorInstanceType>(ElementSize, ElementAlignment, AllocatorInstance, ArrayMax);		
 	}
 
 	// This should be used for repeated growing operations when reallocations are to be amortized over multiple inserts.
@@ -651,15 +749,15 @@ namespace UE::Core::Private
 		}
 		ArrayMax = NewMax;
 	}
-}
+} // namespace UE::Core::Private
 
 
 /**
  * Templated dynamic array
  *
- * A dynamically sized array of typed elements.  Makes the assumption that your elements are relocate-able;
- * i.e. that they can be transparently moved to new memory without a copy constructor.  The main implication
- * is that pointers to elements in the TArray may be invalidated by adding or removing other elements to the array.
+ * A dynamically sized array of typed elements.  Makes the assumption that your elements are trivially relocatable; 
+ * i.e. that they can be transparently moved to new memory without a copy constructor.  The main implication 
+ * is that pointers to elements in the TArray may be invalidated by adding or removing other elements to the array. 
  * Removal of elements is O(N) and invalidates the indices of subsequent elements.
  *
  * Caution: as noted below some methods are not safe for element types that require constructors.
@@ -688,6 +786,14 @@ public:
 
 	static_assert(std::is_signed_v<SizeType>, "TArray only supports signed index types");
 
+#if UE_AUTORTFM
+	// TArray can be returned from AutoRTFM::Open() via a copy-construction in the closed,
+	// so long as the element type also supports copy-construction in the closed.
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode =
+		(AutoRTFM::ReturnFromOpenModeFor<ElementType> == AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed) ?
+		AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed : AutoRTFM::EReturnFromOpenMode::Unsupported;
+#endif
+
 	/**
 	 * Constructor, initializes element number counters.
 	 */
@@ -695,6 +801,24 @@ public:
 		: ArrayNum(0)
 		, ArrayMax(AllocatorInstance.GetInitialCapacity())
 	{
+	}
+
+	/**
+	 * Constructor to create an empty array, that also initializes the ElementAllocatorType from a moved-in parameter.
+	 * The input InAllocatorInstance must be empty; it is only meant to pass parameters to the AllocatorInstance.
+	 * 
+	 * This constructor and the others that take ElementAllocatorType&& are intended to allow AllocatorTypes that need
+	 * to be parameterized, such as one that allocates from a specified FMalloc*.
+	 * The input AllocatorInstance must be empty because we currently do not have a way to store the correct ArrayMax
+	 * for the Allocator's current allocation; that would require adding an additional InArrayMax argument or extending
+	 * the API of AllocatorInstance to be able to report it.
+	 */
+	[[nodiscard]] UE_NODEBUG UE_FORCEINLINE_HINT explicit TArray(ElementAllocatorType&& InAllocatorInstance)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+		, ArrayNum(0)
+		, ArrayMax(AllocatorInstance.GetInitialCapacity())
+	{
+		check(!AllocatorInstance.HasAllocation());
 	}
 
 	/** Explicit consteval constructor for allocators that require zero-initialization of members for constant initialization */
@@ -714,6 +838,23 @@ public:
 	 */
 	[[nodiscard]] UE_FORCEINLINE_HINT TArray(const ElementType* Ptr, SizeType Count)
 	{
+		Construct(Ptr, Count);
+	}
+
+	/**
+	 * Constructor from a raw array of elements, that also initializes the ElementAllocatorType from a moved-in parameter.
+	 * The input InAllocatorInstance must be empty; it is only meant to pass parameters to the AllocatorInstance.
+	 * @see TArray(ElementAllocatorType&&) for further comments on the InAllocatorInstance.
+	 */
+	[[nodiscard]] UE_NODEBUG UE_FORCEINLINE_HINT explicit TArray(ElementAllocatorType&& InAllocatorInstance, const ElementType* Ptr, SizeType Count)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+	{
+		check(!AllocatorInstance.HasAllocation());
+		Construct(Ptr, Count);
+	}
+private:
+	UE_FORCEINLINE_HINT void Construct(const ElementType* Ptr, SizeType Count)
+	{
 		if (Count < 0)
 		{
 			// Cast to USizeType first to prevent sign extension on negative sizes, producing unusually large values.
@@ -724,23 +865,36 @@ public:
 
 		CopyToEmpty(Ptr, Count, 0);
 	}
+public:
 
 	template <typename OtherElementType, typename OtherSizeType>
 	[[nodiscard]] explicit TArray(const TArrayView<OtherElementType, OtherSizeType>& Other);
+
+	template <typename OtherElementType, typename OtherSizeType>
+	[[nodiscard]] UE_NODEBUG explicit TArray(ElementAllocatorType&& InAllocatorInstance, const TArrayView<OtherElementType, OtherSizeType>& Other);
 
 	/**
 	 * Initializer list constructor
 	 */
 	[[nodiscard]] TArray(std::initializer_list<InElementType> InitList)
 	{
-		// This is not strictly legal, as std::initializer_list's iterators are not guaranteed to be pointers, but
-		// this appears to be the case on all of our implementations.  Also, if it's not true on a new implementation,
-		// it will fail to compile rather than behave badly.
 		CopyToEmpty(InitList.begin(), (SizeType)InitList.size(), 0);
 	}
 
 	/**
-	 * Copy constructor with changed allocator. Use the common routine to perform the copy.
+	 * Constructor from an initializer list, that also initializes the ElementAllocatorType from a moved-in parameter.
+	 * The input InAllocatorInstance must be empty; it is only meant to pass parameters to the AllocatorInstance.
+	 * @see TArray(ElementAllocatorType&&) for further comments on the InAllocatorInstance.
+	 */
+	[[nodiscard]] UE_NODEBUG explicit TArray(ElementAllocatorType&& InAllocatorInstance, std::initializer_list<InElementType> InitList)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+	{
+		check(!AllocatorInstance.HasAllocation());
+		CopyToEmpty(InitList.begin(), (SizeType)InitList.size(), 0);
+	}
+
+	/**
+	 * Copy constructor from a TArray with a different AllocatorType. Use the common routine to perform the copy.
 	 *
 	 * @param Other The source array to copy.
 	 */
@@ -755,7 +909,25 @@ public:
 	}
 
 	/**
-	 * Copy constructor. Use the common routine to perform the copy.
+	 * Copy Constructor from a TArray with a different AllocatorType, that also initializes this TArray's
+	 * ElementAllocatorType from a moved-in parameter before doing the copy.
+	 * The input InAllocatorInstance must be empty; it is only meant to pass parameters to the AllocatorInstance.
+	 * @see TArray(ElementAllocatorType&&) for further comments on the InAllocatorInstance.
+	 */
+	template <
+		typename OtherElementType,
+		typename OtherAllocator
+		UE_REQUIRES(UE::Core::Private::TArrayElementsAreCompatible_V<ElementType, const OtherElementType&>)
+	>
+	[[nodiscard]] UE_NODEBUG UE_FORCEINLINE_HINT explicit TArray(ElementAllocatorType&& InAllocatorInstance, const TArray<OtherElementType, OtherAllocator>& Other)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+	{
+		check(!AllocatorInstance.HasAllocation());
+		CopyToEmpty(Other.GetData(), Other.Num(), 0);
+	}
+
+	/**
+	 * Copy constructor from a TArray with the same AllocatorType. Use the common routine to perform the copy.
 	 *
 	 * @param Other The source array to copy.
 	 */
@@ -765,7 +937,20 @@ public:
 	}
 
 	/**
-	 * Copy constructor. Use the common routine to perform the copy.
+	 * Copy Constructor from a TArray with the same AllocatorType, that also initializes this TArray's
+	 * ElementAllocatorType from a moved-in parameter before doing the copy.
+	 * The input InAllocatorInstance must be empty; this function is only meant to pass parameters to the AllocatorInstance.
+	 * @see TArray(ElementAllocatorType&&) for further comments on the InAllocatorInstance.
+	 */
+	[[nodiscard]] UE_NODEBUG UE_FORCEINLINE_HINT explicit TArray(ElementAllocatorType&& InAllocatorInstance, const TArray& Other)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+	{
+		check(!AllocatorInstance.HasAllocation());
+		CopyToEmpty(Other.GetData(), Other.Num(), 0);
+	}
+
+	/**
+	 * Copy constructor from TArray with same AllocatorType, with ExtraSlack. Use the common routine to perform the copy.
 	 *
 	 * @param Other The source array to copy.
 	 * @param ExtraSlack Tells how much extra memory should be preallocated
@@ -773,6 +958,19 @@ public:
 	 */
 	[[nodiscard]] UE_FORCEINLINE_HINT TArray(const TArray& Other, SizeType ExtraSlack)
 	{
+		CopyToEmptyWithSlack(Other.GetData(), Other.Num(), 0, ExtraSlack);
+	}
+
+	/**
+	 * Copy constructor from TArray with same AllocatorType, with ExtraSlack, that also initializes this TArray's
+	 * ElementAllocatorType from a moved-in parameter before doing the copy.
+	 * The input InAllocatorInstance must be empty; this function is only meant to pass parameters to the AllocatorInstance.
+	 * @see TArray(ElementAllocatorType&&) for further comments on the InAllocatorInstance.
+	 */
+	[[nodiscard]] UE_NODEBUG UE_FORCEINLINE_HINT explicit TArray(ElementAllocatorType&& InAllocatorInstance, const TArray& Other, SizeType ExtraSlack)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+	{
+		check(!AllocatorInstance.HasAllocation());
 		CopyToEmptyWithSlack(Other.GetData(), Other.Num(), 0, ExtraSlack);
 	}
 
@@ -785,9 +983,6 @@ public:
 	TArray& operator=(std::initializer_list<InElementType> InitList)
 	{
 		DestructItems(GetData(), ArrayNum);
-		// This is not strictly legal, as std::initializer_list's iterators are not guaranteed to be pointers, but
-		// this appears to be the case on all of our implementations.  Also, if it's not true on a new implementation,
-		// it will fail to compile rather than behave badly.
 		CopyToEmpty(InitList.begin(), (SizeType)InitList.size(), ArrayMax);
 		return *this;
 	}
@@ -832,7 +1027,7 @@ private:
 	UE_FORCEINLINE_HINT void SlackTrackerNumChanged()
 	{
 #if UE_ENABLE_ARRAY_SLACK_TRACKING
-		if constexpr (TAllocatorTraits<InAllocatorType>::SupportsSlackTracking)
+		if constexpr (::TAllocatorTraits<InAllocatorType>::SupportsSlackTracking)
 		{
 			AllocatorInstance.SlackTrackerLogNum(ArrayNum);
 		}
@@ -933,7 +1128,7 @@ private:
 
 public:
 	/**
-	 * Move constructor.
+	 * Move constructor from a TArray with the same AllocatorInstance type.
 	 *
 	 * @param Other Array to move from.
 	 */
@@ -943,7 +1138,20 @@ public:
 	}
 
 	/**
-	 * Move constructor.
+	 * Move constructor from same AllocatorInstance type that also initializes this TArray's ElementAllocatorType from
+	 * a moved-in parameter before moving the elements (or entire data pointer) from the other TArray's AllocatorInstance.
+	 * The input InAllocatorInstance must be empty; this function is only meant to pass parameters to the AllocatorInstance.
+	 * @see TArray(ElementAllocatorType&&) for further comments on the InAllocatorInstance.
+	 */
+	[[nodiscard]] UE_NODEBUG UE_FORCEINLINE_HINT explicit TArray(ElementAllocatorType&& InAllocatorInstance, TArray&& Other)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+	{
+		check(!AllocatorInstance.HasAllocation());
+		MoveOrCopy(*this, Other, 0);
+	}
+
+	/**
+	 * Move constructor from a TArray with a different AllocatorInstance type.
 	 *
 	 * @param Other Array to move from.
 	 */
@@ -958,7 +1166,25 @@ public:
 	}
 
 	/**
-	 * Move constructor.
+	 * Move constructor from different AllocatorInstance type that also initializes this TArray's ElementAllocatorType from
+	 * a moved-in parameter before moving the elements from the other TArray's AllocatorInstance.
+	 * The input InAllocatorInstance must be empty; this function is only meant to pass parameters to the AllocatorInstance.
+	 * @see TArray(ElementAllocatorType&&) for further comments on the InAllocatorInstance.
+	 */
+	template <
+		typename OtherElementType,
+		typename OtherAllocator
+		UE_REQUIRES(UE::Core::Private::TArrayElementsAreCompatible_V<ElementType, OtherElementType&&>)
+	>
+	[[nodiscard]] UE_NODEBUG UE_FORCEINLINE_HINT explicit TArray(ElementAllocatorType&& InAllocatorInstance, TArray<OtherElementType, OtherAllocator>&& Other)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+	{
+		check(!AllocatorInstance.HasAllocation());
+		MoveOrCopy(*this, Other, 0);
+	}
+
+	/**
+	 * Move constructor from a TArray with the same or different AllocatorInstance type, with ExtraSlack.
 	 *
 	 * @param Other Array to move from.
 	 * @param ExtraSlack Tells how much extra memory should be preallocated
@@ -970,6 +1196,24 @@ public:
 	>
 	[[nodiscard]] TArray(TArray<OtherElementType, AllocatorType>&& Other, SizeType ExtraSlack)
 	{
+		MoveOrCopyWithSlack(*this, Other, 0, ExtraSlack);
+	}
+
+	/**
+	 * Move constructor from same or different AllocatorInstance type, with ExtraSlack, that also initializes this
+	 * TArray's ElementAllocatorType from a moved-in parameter before moving the elements (or entire data pointer) from the other
+	 * TArray's AllocatorInstance. The input InAllocatorInstance must be empty; this function is only meant to pass parameters
+	 * to the AllocatorInstance.
+	 * @see TArray(ElementAllocatorType&&) for further comments on the InAllocatorInstance.
+	 */
+	template <
+		typename OtherElementType
+		UE_REQUIRES(UE::Core::Private::TArrayElementsAreCompatible_V<ElementType, OtherElementType&&>)
+	>
+	[[nodiscard]] UE_NODEBUG explicit TArray(ElementAllocatorType&& InAllocatorInstance, TArray<OtherElementType, AllocatorType>&& Other, SizeType ExtraSlack)
+		: AllocatorInstance(MoveTemp(InAllocatorInstance))
+	{
+		check(!AllocatorInstance.HasAllocation());
 		MoveOrCopyWithSlack(*this, Other, 0, ExtraSlack);
 	}
 
@@ -1039,7 +1283,7 @@ public:
 		return const_cast<TArray*>(this)->GetData();
 	}
 
-	/**
+	/** 
 	 * Helper function returning the size of the inner type.
 	 *
 	 * @returns Size in bytes of array type.
@@ -1049,7 +1293,7 @@ public:
 		return sizeof(ElementType);
 	}
 
-	/**
+	/** 
 	 * Helper function to return the amount of memory allocated by this
 	 * container.
 	 * Only returns the size of allocations made directly by the container, not the elements themselves.
@@ -1125,7 +1369,7 @@ public:
 	}
 
 	/**
-	 * Returns true if the array is empty and contains no elements.
+	 * Returns true if the array is empty and contains no elements. 
 	 *
 	 * @returns True if the array is empty.
 	 * @see Num
@@ -1153,9 +1397,9 @@ public:
 	}
 
 	/**
-	 * Returns maximum number of elements in array.
+	 * Returns maximum number of elements in array before reallocation.
 	 *
-	 * @returns Maximum number of elements in array.
+	 * @returns Maximum number of elements in array before reallocation.
 	 * @see GetSlack
 	 */
 	[[nodiscard]] UE_REWRITE SizeType Max() const
@@ -1209,11 +1453,6 @@ public:
 			);
 		}
 		return Result;
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("Pop")
-	UE_NODEBUG UE_FORCEINLINE_HINT ElementType Pop(bool bAllowShrinking)
-	{
-		return Pop(bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/**
@@ -1569,7 +1808,7 @@ public:
 	/**
 	 * Bulk serialize array as a single memory blob when loading. Uses regular serialization code for saving
 	 * and doesn't serialize at all otherwise (e.g. transient, garbage collection, ...).
-	 *
+	 * 
 	 * Requirements:
 	 *   - T's << operator needs to serialize ALL member variables in the SAME order they are layed out in memory.
 	 *   - T's << operator can NOT perform any fixup operations. This limitation can be lifted by manually copying
@@ -1596,11 +1835,11 @@ public:
 		// Serialize element size to detect mismatch across platforms.
 		int32 SerializedElementSize = ElementSize;
 		Ar << SerializedElementSize;
-
+	
 		if (bForcePerElementSerialization
 			|| (Ar.IsSaving()			// if we are saving, we always do the ordinary serialize as a way to make sure it matches up with bulk serialization
 			&& !Ar.IsCooking()			// but cooking and transacting is performance critical, so we skip that
-			&& !Ar.IsTransacting())
+			&& !Ar.IsTransacting())		
 			|| Ar.IsByteSwapping()		// if we are byteswapping, we need to do that per-element
 			)
 		{
@@ -1668,7 +1907,7 @@ public:
 		// here until we get in to the NOINLINE functions that actually handle the growth.
 
 		// Modulo some register allocation and pointer offsets, inlined sites on x64 for the "Tiny" path should look roughly like:
-		//
+		// 
 		// mov eax, dword ptr [array + 8h] // load arraynum
 		// cmp eax, dword ptr [array + 0Ch] // load arraymax
 		// jne [to ArrayNum++]
@@ -1684,14 +1923,14 @@ public:
 		if (ArrayNum == ArrayMax)
 		{
 			// Both branches here write the return in to ArrayNum. This is because the function call clobbers the registers
-			// and if we assign as part of the return into something we need, the compiler doesn't have to reload the data
+			// and if we assign as part of the return into something we need, the compiler doesn't have to reload the data 
 			// into the clobbered register.
 
 			// When we can pack size and alignment into a single 16 bit load, we save a parameter setup instruction
 			// for the function call. The 16 bit part is load-bearing for arm codegen.
 			// PVS believes this is overwrought because technically sizeof() <= 255 implies alignof <= 255. I think this is far more
 			// clear and costs nothing.
-			if constexpr (sizeof(ElementType) <= 255 && alignof(ElementType) <= 255) // -V590
+			if constexpr (sizeof(ElementType) <= 255 && alignof(ElementType) <= 255) // -V590 
 			{
 				// Note that the realloc functions are templated ONLY on allocator instance so they are not duplicated
 				// in the code for every type!
@@ -1706,7 +1945,7 @@ public:
 
 		SizeType OldArrayNum = ArrayNum;
 		ArrayNum++;
-		return OldArrayNum;
+		return OldArrayNum;	
 	}
 	UE_FORCEINLINE_HINT SizeType AddUninitialized(SizeType Count)
 	{
@@ -1727,7 +1966,7 @@ private:
 		// Begin sensitive code! See comments in AddUninitialized() before touching!
 		if (ArrayNum == ArrayMax)
 		{
-			if constexpr (sizeof(ElementType) <= 255 && alignof(ElementType) <= 255) // -V590
+			if constexpr (sizeof(ElementType) <= 255 && alignof(ElementType) <= 255) // -V590 
 			{
 				ArrayNum = UE::Core::Private::ReallocGrow1_DoAlloc_Tiny<UE::Core::Private::GetAllocatorFlags<AllocatorType>()>(sizeof(ElementType) | (alignof(ElementType) << 8), AllocatorInstance, ArrayMax);
 			}
@@ -1738,7 +1977,7 @@ private:
 		}
 		// End sensitive code!
 		SizeType OldNum = ArrayNum;
-		ArrayNum++;
+		ArrayNum++;		
 		ElementType* Data = GetData() + Index;
 		RelocateConstructItems<ElementType>((void*)(Data + 1), Data, OldNum - Index);
 	}
@@ -1970,7 +2209,7 @@ public:
 	{
 		CheckAddress(&Item);
 
-		// construct a copy in place at Index (this new operator will insert at
+		// construct a copy in place at Index (this new operator will insert at 
 		// Index, then construct that memory with Item)
 		InsertUninitializedImpl(Index);
 		::new((void*)(GetData() + Index)) ElementType(MoveTempIfPossible(Item));
@@ -1989,7 +2228,7 @@ public:
 	{
 		CheckAddress(&Item);
 
-		// construct a copy in place at Index (this new operator will insert at
+		// construct a copy in place at Index (this new operator will insert at 
 		// Index, then construct that memory with Item)
 		InsertUninitializedImpl(Index);
 		::new((void*)(GetData() + Index)) ElementType(Item);
@@ -2009,7 +2248,7 @@ public:
 	{
 		CheckAddress(&Item);
 
-		// construct a copy in place at Index (this new operator will insert at
+		// construct a copy in place at Index (this new operator will insert at 
 		// Index, then construct that memory with Item)
 		InsertUninitializedImpl(Index);
 		ElementType* Ptr = GetData() + Index;
@@ -2029,7 +2268,7 @@ public:
 	{
 		CheckAddress(&Item);
 
-		// construct a copy in place at Index (this new operator will insert at
+		// construct a copy in place at Index (this new operator will insert at 
 		// Index, then construct that memory with Item)
 		InsertUninitializedImpl(Index);
 		ElementType* Ptr = GetData() + Index;
@@ -2101,14 +2340,12 @@ public:
 	 * the array.
 	 *
 	 * @param Index Location in array of the element to remove.
-	 * @param Count (Optional) Number of elements to remove. Default is 1.
+	 * @param Count Number of elements to remove.
 	 * @param AllowShrinking (Optional) By default, arrays with large amounts of slack will automatically shrink.
 	 *                       Use FNonshrinkingAllocator or pass EAllowShrinking::No to prevent this.
 	 */
-	template <UE::CIntegral CountType>
-	UE_FORCEINLINE_HINT void RemoveAt(SizeType Index, CountType Count, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
+	UE_FORCEINLINE_HINT void RemoveAt(SizeType Index, SizeType Count, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
 	{
-		static_assert(!std::is_same_v<CountType, bool>, "TArray::RemoveAt: unexpected bool passed as the Count argument");
 		RangeCheck(Index, Count);
 		if (Count)
 		{
@@ -2124,12 +2361,6 @@ public:
 				);
 			}
 		}
-	}
-	template <typename CountType>
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAt")
-	UE_FORCEINLINE_HINT void RemoveAt(SizeType Index, CountType Count, bool bAllowShrinking)
-	{
-		RemoveAt(Index, Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 private:
@@ -2206,14 +2437,12 @@ public:
 	 * O(ArrayNum)), but does not preserve the order.
 	 *
 	 * @param Index Location in array of the element to remove.
-	 * @param Count (Optional) Number of elements to remove. Default is 1.
+	 * @param Count Number of elements to remove.
 	 * @param AllowShrinking (Optional) By default, arrays with large amounts of slack will automatically shrink.
 	 *                       Use FNonshrinkingAllocator or pass EAllowShrinking::No to prevent this.
 	 */
-	template <UE::CIntegral CountType>
-	UE_FORCEINLINE_HINT void RemoveAtSwap(SizeType Index, CountType Count, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
+	UE_FORCEINLINE_HINT void RemoveAtSwap(SizeType Index, SizeType Count, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
 	{
-		static_assert(!std::is_same_v<CountType, bool>, "TArray::RemoveAtSwap: unexpected bool passed as the Count argument");
 		RangeCheck(Index, Count);
 		if (Count)
 		{
@@ -2229,12 +2458,6 @@ public:
 				);
 			}
 		}
-	}
-	template <typename CountType>
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAtSwap")
-	UE_NODEBUG UE_FORCEINLINE_HINT void RemoveAtSwap(SizeType Index, CountType Count, bool bAllowShrinking)
-	{
-		RemoveAtSwap(Index, Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/**
@@ -2323,11 +2546,6 @@ public:
 			RemoveAt(NewNum, Num() - NewNum, AllowShrinking);
 		}
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("SetNum")
-	UE_NODEBUG UE_FORCEINLINE_HINT void SetNum(SizeType NewNum, bool bAllowShrinking)
-	{
-		SetNum(NewNum, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/**
 	 * Resizes array to given number of elements, optionally shrinking it.
@@ -2353,11 +2571,6 @@ public:
 			RemoveAt(NewNum, Num() - NewNum, AllowShrinking);
 		}
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("SetNumZeroed")
-	UE_NODEBUG UE_FORCEINLINE_HINT void SetNumZeroed(SizeType NewNum, bool bAllowShrinking)
-	{
-		SetNumZeroed(NewNum, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/**
 	 * Resizes array to given number of elements. New elements will be uninitialized.
@@ -2382,11 +2595,6 @@ public:
 			RemoveAt(NewNum, Num() - NewNum, AllowShrinking);
 		}
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("SetNumUninitialized")
-	UE_NODEBUG UE_FORCEINLINE_HINT void SetNumUninitialized(SizeType NewNum, bool bAllowShrinking)
-	{
-		SetNumUninitialized(NewNum, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/**
 	 * Does nothing except setting the new number of elements in the array. Does not destruct items, does not de-allocate memory.
@@ -2398,6 +2606,50 @@ public:
 		ArrayNum = NewNum;
 
 		SlackTrackerNumChanged();
+	}
+
+	/**
+	 * Pad the array with default values to ensure that it is at least the specified length. Does nothing if Num() >= DesiredNum.
+	 *
+	 * @param DesiredNum The desired number of elements that should exist in the array.
+	 * @return The number of elements that were added to the array, or 0 if Num() >= DesiredNum.
+	 */
+	SizeType PadToNumDefaulted(SizeType DesiredNum)
+	{
+		SizeType Diff = DesiredNum - Num();
+		if (Diff <= 0)
+		{
+			return 0;
+		}
+
+		AddDefaulted(Diff);
+
+		return Diff;
+	}
+
+	/**
+	 * Pad the array with the specified value to ensure that it is at least the specified length. Does nothing if Num() >= DesiredNum.
+	 *
+	 * @param DesiredNum The desired number of elements that should exist in the array.
+	 * @param PadValue  The value to pad with
+	 * @return The number of elements that were added to the array, or 0 if Num() >= DesiredNum.
+	 */
+	SizeType PadToNum(SizeType DesiredNum, const ElementType& PadValue)
+	{
+		SizeType Diff = DesiredNum - Num();
+		if (Diff <= 0)
+		{
+			return 0;
+		}
+
+		SizeType Pos = AddUninitialized(Diff);
+		ElementType* Data = GetData() + Pos;
+		for (SizeType Index = 0; Index != Diff; ++Index, ++Data)
+		{
+			(void)new ((void*)Data) ElementType(PadValue);
+		}
+
+		return Diff;
 	}
 
 	/**
@@ -2462,7 +2714,7 @@ public:
 	template <
 		typename RangeType
 		UE_REQUIRES(
-			TIsContiguousContainer<RangeType>::Value &&
+			::TIsContiguousContainer<RangeType>::Value &&
 			!UE::Core::Private::TIsTArrayOrDerivedFromTArray_V<std::remove_reference_t<RangeType>> &&
 			UE::Core::Private::TArrayElementsAreCompatible_V<ElementType, TElementType_T<RangeType>>
 		)
@@ -2482,7 +2734,7 @@ public:
 
 		// Allocate memory for the new elements.
 		SizeType Pos = AddUninitialized(SourceCount);
-		ConstructItems<ElementType>((void*)(GetData() + Pos), UE::Core::Private::GetDataHelper(Source), SourceCount);
+		ConstructItems<ElementType>((void*)(GetData() + Pos), GetDataHelper(Source), SourceCount);
 	}
 
 	/**
@@ -2586,7 +2838,7 @@ public:
 		// Begin sensitive code! See comments in AddUninitialized() before touching!
 		if (ArrayNum == ArrayMax)
 		{
-			if constexpr (sizeof(ElementType) <= 255 && alignof(ElementType) <= 255) // -V590
+			if constexpr (sizeof(ElementType) <= 255 && alignof(ElementType) <= 255) // -V590 
 			{
 				ArrayNum = UE::Core::Private::ReallocGrow1_DoAlloc_Tiny<UE::Core::Private::GetAllocatorFlags<AllocatorType>()>(sizeof(ElementType) | (alignof(ElementType) << 8), AllocatorInstance, ArrayMax);
 			}
@@ -2597,7 +2849,7 @@ public:
 		}
 		// End sensitive code!
 		SizeType OldArrayNum = ArrayNum;
-		ArrayNum++;
+		ArrayNum++;		
 		void* Ptr = (char*)AllocatorInstance.GetAllocation() + sizeof(ElementType) * OldArrayNum;
 		(void)new (Ptr) ElementType(Forward<ArgsType>(Args)...);
 		return OldArrayNum;
@@ -2637,7 +2889,7 @@ public:
 		// Begin sensitive code! See comments in AddUninitialized() before touching!
 		if (ArrayNum == ArrayMax)
 		{
-			if constexpr (sizeof(ElementType) <= 255 && alignof(ElementType) <= 255) // -V590
+			if constexpr (sizeof(ElementType) <= 255 && alignof(ElementType) <= 255) // -V590 
 			{
 				// Looks weird but saves the register reload
 				ArrayNum = UE::Core::Private::ReallocGrow1_DoAlloc_Tiny<UE::Core::Private::GetAllocatorFlags<AllocatorType>()>(sizeof(ElementType) | (alignof(ElementType) << 8), AllocatorInstance, ArrayMax);
@@ -2833,7 +3085,7 @@ public:
 		return *reinterpret_cast<TArray<typename ElementCompat::ReinterpretType>*>(this);
 	}
 #endif
-
+  
 	/** Immutable implicit conversion operator to constant container of compatible element type. */
 	template <
 		typename AliasElementType = ElementType
@@ -3190,12 +3442,6 @@ public:
 
 		return OriginalNum - ArrayNum;
 	}
-	template <class PREDICATE_CLASS>
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAllSwap")
-	UE_NODEBUG UE_FORCEINLINE_HINT SizeType RemoveAllSwap(const PREDICATE_CLASS& Predicate, bool bAllowShrinking)
-	{
-		return RemoveAllSwap(Predicate, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/**
 	 * Removes the first occurrence of the specified item in the array. This version is much more efficient
@@ -3220,11 +3466,6 @@ public:
 
 		// Removed one item
 		return 1;
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveSingleSwap")
-	UE_NODEBUG UE_FORCEINLINE_HINT SizeType RemoveSingleSwap(const ElementType& Item, bool bAllowShrinking)
-	{
-		return RemoveSingleSwap(Item, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/**
@@ -3268,11 +3509,6 @@ public:
 		}
 
 		return OriginalNum - ArrayNum;
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveSwap")
-	UE_NODEBUG UE_FORCEINLINE_HINT SizeType RemoveSwap(const ElementType& Item, bool bAllowShrinking)
-	{
-		return RemoveSwap(Item, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/**
@@ -3474,7 +3710,7 @@ public:
 #if defined(_MSC_VER) && !defined(__clang__)	// Relies on MSVC-specific lazy template instantiation to support arrays of incomplete types
 private:
 	/**
-	 * Helper function that can be used inside the debuggers watch window to debug TArrays. E.g. "*Class->Defaults.DebugGet(5)".
+	 * Helper function that can be used inside the debuggers watch window to debug TArrays. E.g. "*Class->Defaults.DebugGet(5)". 
 	 *
 	 * @param Index Position to get.
 	 * @returns Reference to the element at given position.
@@ -3578,7 +3814,7 @@ protected:
 public:
 	void WriteMemoryImage(FMemoryImageWriter& Writer) const
 	{
-		if constexpr (TAllocatorTraits<AllocatorType>::SupportsFreezeMemoryImage && THasTypeLayout<ElementType>::Value)
+		if constexpr (::TAllocatorTraits<AllocatorType>::SupportsFreezeMemoryImage && THasTypeLayout<ElementType>::Value)
 		{
 			this->AllocatorInstance.WriteMemoryImage(Writer, StaticGetTypeLayoutDesc<ElementType>(), this->ArrayNum);
 			Writer.WriteBytes(this->ArrayNum);
@@ -3595,7 +3831,7 @@ public:
 
 	void CopyUnfrozen(const FMemoryUnfreezeContent& Context, void* Dst) const
 	{
-		if constexpr (TAllocatorTraits<AllocatorType>::SupportsFreezeMemoryImage && THasTypeLayout<ElementType>::Value)
+		if constexpr (::TAllocatorTraits<AllocatorType>::SupportsFreezeMemoryImage && THasTypeLayout<ElementType>::Value)
 		{
 			TArray* DstArray = ::new(Dst) TArray();
 			DstArray->SetNumZeroed(this->ArrayNum);
@@ -3609,7 +3845,7 @@ public:
 
 	static void AppendHash(const FPlatformTypeLayoutParameters& LayoutParams, FSHA1& Hasher)
 	{
-		if constexpr (TAllocatorTraits<AllocatorType>::SupportsFreezeMemoryImage && THasTypeLayout<ElementType>::Value)
+		if constexpr (::TAllocatorTraits<AllocatorType>::SupportsFreezeMemoryImage && THasTypeLayout<ElementType>::Value)
 		{
 			Freeze::AppendHash(StaticGetTypeLayoutDesc<ElementType>(), LayoutParams, Hasher);
 		}
@@ -3617,7 +3853,7 @@ public:
 
 	void ToString(const FPlatformTypeLayoutParameters& LayoutParams, FMemoryToStringContext& OutContext) const
 	{
-		if constexpr (TAllocatorTraits<AllocatorType>::SupportsFreezeMemoryImage && THasTypeLayout<ElementType>::Value)
+		if constexpr (::TAllocatorTraits<AllocatorType>::SupportsFreezeMemoryImage && THasTypeLayout<ElementType>::Value)
 		{
 			this->AllocatorInstance.ToString(StaticGetTypeLayoutDesc<ElementType>(), this->ArrayNum, this->ArrayMax, LayoutParams, OutContext);
 		}
@@ -3627,7 +3863,7 @@ public:
 	* Implicit heaps
 	*/
 public:
-	/**
+	/** 
 	 * Builds an implicit heap from the array.
 	 *
 	 * @param Predicate Predicate class instance.
@@ -3653,10 +3889,10 @@ public:
 	 */
 	UE_NODEBUG void Heapify()
 	{
-		Heapify(TLess<ElementType>());
+		Heapify(TLess<>());
 	}
 
-	/**
+	/** 
 	 * Adds a new element to the heap.
 	 *
 	 * @param InItem Item to be added.
@@ -3678,7 +3914,7 @@ public:
 		return Result;
 	}
 
-	/**
+	/** 
 	 * Adds a new element to the heap.
 	 *
 	 * @param InItem Item to be added.
@@ -3700,7 +3936,7 @@ public:
 		return Result;
 	}
 
-	/**
+	/** 
 	 * Adds a new element to the heap. Assumes < operator is defined for the
 	 * template type.
 	 *
@@ -3713,10 +3949,10 @@ public:
 	 */
 	UE_NODEBUG SizeType HeapPush(ElementType&& InItem)
 	{
-		return HeapPush(MoveTempIfPossible(InItem), TLess<ElementType>());
+		return HeapPush(MoveTempIfPossible(InItem), TLess<>());
 	}
 
-	/**
+	/** 
 	 * Adds a new element to the heap. Assumes < operator is defined for the
 	 * template type.
 	 *
@@ -3729,10 +3965,10 @@ public:
 	 */
 	UE_NODEBUG SizeType HeapPush(const ElementType& InItem)
 	{
-		return HeapPush(InItem, TLess<ElementType>());
+		return HeapPush(InItem, TLess<>());
 	}
 
-	/**
+	/** 
 	 * Removes the top element from the heap.
 	 *
 	 * @param OutItem The removed item.
@@ -3753,14 +3989,8 @@ public:
 		TDereferenceWrapper< ElementType, PREDICATE_CLASS> PredicateWrapper(Predicate);
 		AlgoImpl::HeapSiftDown(GetData(), (SizeType)0, Num(), FIdentityFunctor(), PredicateWrapper);
 	}
-	template <class PREDICATE_CLASS>
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("HeapPop")
-	UE_NODEBUG UE_FORCEINLINE_HINT void HeapPop(ElementType& OutItem, const PREDICATE_CLASS& Predicate, bool bAllowShrinking)
-	{
-		HeapPop(OutItem, Predicate, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
-	/**
+	/** 
 	 * Removes the top element from the heap. Assumes < operator is defined for
 	 * the template type.
 	 *
@@ -3774,12 +4004,7 @@ public:
 	 */
 	UE_NODEBUG void HeapPop(ElementType& OutItem, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
 	{
-		HeapPop(OutItem, TLess<ElementType>(), AllowShrinking);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("HeapPop")
-	UE_NODEBUG UE_FORCEINLINE_HINT void HeapPop(ElementType& OutItem, bool bAllowShrinking)
-	{
-		HeapPop(OutItem, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
+		HeapPop(OutItem, TLess<>(), AllowShrinking);
 	}
 
 	/**
@@ -3793,7 +4018,7 @@ public:
 		check(Algo::IsHeap(*this, Predicate));
 	}
 
-	/**
+	/** 
 	 * Removes the top element from the heap.
 	 *
 	 * @param Predicate Predicate class instance.
@@ -3811,14 +4036,8 @@ public:
 		TDereferenceWrapper< ElementType, PREDICATE_CLASS> PredicateWrapper(Predicate);
 		AlgoImpl::HeapSiftDown(GetData(), (SizeType)0, Num(), FIdentityFunctor(), PredicateWrapper);
 	}
-	template <class PREDICATE_CLASS>
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("HeapPopDiscard")
-	UE_NODEBUG UE_FORCEINLINE_HINT void HeapPopDiscard(const PREDICATE_CLASS& Predicate, bool bAllowShrinking)
-	{
-		HeapPopDiscard(Predicate, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
-	/**
+	/** 
 	 * Removes the top element from the heap. Assumes < operator is defined for the template type.
 	 *
 	 * @param AllowShrinking (Optional) By default, arrays with large amounts of slack will automatically shrink.
@@ -3830,15 +4049,10 @@ public:
 	 */
 	UE_NODEBUG void HeapPopDiscard(EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
 	{
-		HeapPopDiscard(TLess<ElementType>(), AllowShrinking);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("HeapPopDiscard")
-	UE_NODEBUG UE_FORCEINLINE_HINT void HeapPopDiscard(bool bAllowShrinking)
-	{
-		HeapPopDiscard(TLess<ElementType>(), bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
+		HeapPopDiscard(TLess<>(), AllowShrinking);
 	}
 
-	/**
+	/** 
 	 * Returns the top element from the heap (does not remove the element).
 	 *
 	 * Const version.
@@ -3850,7 +4064,7 @@ public:
 		return (*this)[0];
 	}
 
-	/**
+	/** 
 	 * Returns the top element from the heap (does not remove the element).
 	 *
 	 * @returns The reference to the top element from the heap.
@@ -3881,12 +4095,6 @@ public:
 		AlgoImpl::HeapSiftDown(GetData(), Index, Num(), FIdentityFunctor(), PredicateWrapper);
 		AlgoImpl::HeapSiftUp(GetData(), (SizeType)0, FPlatformMath::Min(Index, Num() - 1), FIdentityFunctor(), PredicateWrapper);
 	}
-	template <class PREDICATE_CLASS>
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("HeapRemoveAt")
-	UE_NODEBUG void HeapRemoveAt(SizeType Index, const PREDICATE_CLASS& Predicate, bool bAllowShrinking)
-	{
-		HeapRemoveAt(Index, Predicate, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/**
 	 * Removes an element from the heap. Assumes < operator is defined for the template type.
@@ -3901,12 +4109,7 @@ public:
 	 */
 	UE_NODEBUG void HeapRemoveAt(SizeType Index, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
 	{
-		HeapRemoveAt(Index, TLess< ElementType >(), AllowShrinking);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("HeapRemoveAt")
-	UE_NODEBUG UE_FORCEINLINE_HINT void HeapRemoveAt(SizeType Index, bool bAllowShrinking)
-	{
-		HeapRemoveAt(Index, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
+		HeapRemoveAt(Index, TLess<>(), AllowShrinking);
 	}
 
 	/**
@@ -3935,7 +4138,7 @@ public:
 	 */
 	UE_NODEBUG void HeapSort()
 	{
-		HeapSort(TLess<ElementType>());
+		HeapSort(TLess<>());
 	}
 
 	UE_NODEBUG [[nodiscard]] const ElementAllocatorType& GetAllocatorInstance() const
@@ -3991,13 +4194,13 @@ DECLARE_TEMPLATE_INTRINSIC_TYPE_LAYOUT((template <typename T, typename Allocator
 template <typename InElementType, typename AllocatorType>
 struct TIsZeroConstructType<TArray<InElementType, AllocatorType>>
 {
-	enum { Value = TAllocatorTraits<AllocatorType>::IsZeroConstruct };
+	static constexpr bool Value = ::TAllocatorTraits<AllocatorType>::IsZeroConstruct;
 };
 
 template <typename T, typename AllocatorType>
 struct TIsContiguousContainer<TArray<T, AllocatorType>>
 {
-	enum { Value = true };
+	static constexpr bool Value = true;
 };
 
 /**
@@ -4013,7 +4216,7 @@ template <typename InElementType, typename InAllocatorType> constexpr bool TIsTA
 template <typename T>
 struct TIsTArray
 {
-	enum { Value = TIsTArray_V<T> };
+	static constexpr bool Value = TIsTArray_V<T>;
 };
 
 
@@ -4075,7 +4278,10 @@ struct TArrayPrivateFriend
 		// if we don't need to perform per-item serialization, just read it in bulk
 		if constexpr (sizeof(ElementType) == 1 || TCanBulkSerialize<ElementType>::Value)
 		{
-			A.ArrayNum = SerializeNum;
+			if (Ar.IsLoading())
+			{
+				A.ArrayNum = SerializeNum;
+			}
 
 			// Serialize simple bytes which require no construction or destruction.
 			if ((A.ArrayNum || A.ArrayMax) && Ar.IsLoading())
@@ -4125,8 +4331,6 @@ struct TArrayPrivateFriend
 		}
 		else
 		{
-			A.ArrayNum = SerializeNum;
-
 			for (SizeType i=0; i<A.ArrayNum; i++)
 			{
 				Ar << A[i];
@@ -4157,10 +4361,3 @@ template<typename InElementType, typename InAllocatorType>
 	}
 	return Hash;
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Templates/IsSigned.h"
-#include "Templates/AndOrNot.h"
-#include "Templates/IsConstructible.h"
-#include "Templates/MakeUnsigned.h"
-#endif

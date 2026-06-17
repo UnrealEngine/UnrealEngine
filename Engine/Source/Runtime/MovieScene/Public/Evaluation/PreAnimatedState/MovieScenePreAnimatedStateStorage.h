@@ -149,7 +149,7 @@ struct TPreAnimatedStateStorage : IPreAnimatedStorage
 	/** Interface used for restoring pre-animated state that allows an external system to control whether state should be restored or not */
 	struct IRestoreMask
 	{
-		virtual ~IRestoreMask(){}
+		virtual ~IRestoreMask()= default;
 
 		virtual bool CanRestore(const KeyType& InKey) const = 0;
 	};
@@ -279,6 +279,10 @@ public:
 
 		if (TargetRequirement == EPreAnimatedStorageRequirement::Persistent)
 		{
+			ensureMsgf(
+					this->ParentExtension->IsCapturingGlobalState(),
+					TEXT("We shouldn't move cached values to the persistent storage if we are not capturing global state!"));
+
 			// Restore the value but keep the value cached
 			FCachedData& PersistentData = PreAnimatedStorage[StorageIndex];
 

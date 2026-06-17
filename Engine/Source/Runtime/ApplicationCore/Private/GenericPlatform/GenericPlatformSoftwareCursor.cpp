@@ -2,6 +2,11 @@
 
 #include "GenericPlatform/GenericPlatformSoftwareCursor.h"
 #include "GenericPlatform/GenericApplication.h"
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
 
 // Windows has special needs with RECT, and we don't need this class on Windows anyway, so just skip it
 #if !PLATFORM_MICROSOFT

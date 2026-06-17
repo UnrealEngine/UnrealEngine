@@ -38,8 +38,17 @@ public:
 	 * 
 	 *  @todo might want this function on the MassProcessor level. TBD
 	 * 
-	 *  @param OutTagTypes tag types will be appended to this array. No uniqueness checks are performed. */
-	void AppendRequiredTags(FMassTagBitSet& InOutTags) const { InOutTags += RequiredTags; }
+	 *  @param InOutTags - this translator's expected tags will be added to this parameter */
+	UE_DEPRECATED(5.8, "This function is deprecated, please fetch the tags directly with GetRequiredTags and append then wherever you want.")
+	void AppendRequiredTags(FMassTagBitSet& InOutTags) const 
+	{
+		InOutTags += RequiredTags; 
+	}
+
+	FMassTagBitSet GetRequiredTags() const 
+	{
+		return RequiredTags; 
+	}
 
 protected:
 	UE_API void AddRequiredTagsToQuery(FMassEntityQuery& EntityQuery);

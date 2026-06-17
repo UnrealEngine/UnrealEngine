@@ -92,6 +92,12 @@ public:
 	
 	/** Called by the TimeStepInstance when it's time to set up for another shot. Don't call this unless you know what you're doing. */
 	UE_API void SetupShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
+
+	/** Prepares shot hierarchy and per-shot settings before the shot's first data source evaluation. */
+	UE_API void BeginShotSetup(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
+
+	/** Initializes render resources that require the shot's data source to have evaluated at least once. */
+	UE_API void FinishShotSetup(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
 	
 	/** Called by the TimeStepInstance when it's time to tear down the current shot. Don't call this unless you know what you're doing. */
 	UE_API void TeardownShot(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
@@ -306,6 +312,9 @@ protected:
 
 	int32 CurrentShotIndex;
 
+	/** Output frame number at the start of the current shot. */
+	int32 CurrentShotStartOutputFrameNumber = 0;
+
 	/** True if we're in a TransitionToState call. Used to prevent reentrancy. */
 	bool bIsTransitioningState;
 
@@ -360,6 +369,9 @@ protected:
 	
 	/** Whether an insights capture was started when the pipeline was initialized. */
 	bool bDidStartInsightsCapture;
+
+	/** Whether the original job used Basic config before it was converted to a graph. */
+	bool bWasInitializedWithBasicConfig = false;
 	
 public:
 	static UE_API FString DefaultPreviewWidgetAsset;

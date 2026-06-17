@@ -29,14 +29,28 @@ void UUserDefinedEnum::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FEditorObjectVersion::GUID);
 
 #if WITH_EDITOR
-	if (Ar.IsLoading() && Ar.IsPersistent())
+	if (Ar.IsLoading())
 	{
-		Names.MakeValuesSequentialFromZero();
-
-		if (Ar.CustomVer(FEditorObjectVersion::GUID) < FEditorObjectVersion::StableUserDefinedEnumDisplayNames)
+		if (Ar.IsPersistent())
 		{
-			// Make sure DisplayNameMap is empty so we perform the meta-data upgrade in PostLoad
-			DisplayNameMap.Reset();
+			Names.MakeValuesSequentialFromZero();
+
+			if (Ar.CustomVer(FEditorObjectVersion::GUID) < FEditorObjectVersion::StableUserDefinedEnumDisplayNames)
+			{
+				// Make sure DisplayNameMap is empty so we perform the meta-data upgrade in PostLoad
+				DisplayNameMap.Reset();
+			}
+		}
+
+		// Apply any transformations right away so that the enum is consistent at the end of its serialization during loading.
+		if (!Ar.IsObjectReferenceCollector() && !Ar.IsCountingMemory() && !Ar.IsTransacting())
+		{
+			FEnumEditorUtils::UpdateAfterPathChanged(this);
+			if (NumEnums() > 1 && DisplayNameMap.Num() == 0) // >1 because User Defined Enums always have a "MAX" entry
+			{
+				FEnumEditorUtils::UpgradeDisplayNamesFromMetaData(this);
+			}
+			FEnumEditorUtils::EnsureAllDisplayNamesExist(this);
 		}
 	}
 #endif // WITH_EDITOR
@@ -55,7 +69,7 @@ bool UUserDefinedEnum::Rename(const TCHAR* NewName, UObject* NewOuter, ERenameFl
 {
 	if (!FEnumEditorUtils::IsNameAvailebleForUserDefinedEnum(FName(NewName)))
 	{
-		UE_LOG(LogClass, Warning, TEXT("UEnum::Rename: Name '%s' is already used."), NewName);
+		UE_LOGF(LogClass, Warning, "UEnum::Rename: Name '%ls' is already used.", NewName);
 		return false;
 	}
 	
@@ -87,13 +101,6 @@ void UUserDefinedEnum::PostLoad()
 {
 	Super::PostLoad();
 
-	FEnumEditorUtils::UpdateAfterPathChanged(this);
-	if (NumEnums() > 1 && DisplayNameMap.Num() == 0) // >1 because User Defined Enums always have a "MAX" entry
-	{
-		FEnumEditorUtils::UpgradeDisplayNamesFromMetaData(this);
-	}
-	FEnumEditorUtils::EnsureAllDisplayNamesExist(this);
-
 	// Apply the transactional flag to user defined enums that were not created with it
 	SetFlags(RF_Transactional);
 }
@@ -109,7 +116,7 @@ void UUserDefinedEnum::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	// Add the description to the tooltip
- 	static const FName NAME_Tooltip(TEXT("Tooltip"));
+ 	static const FName NAME_Tooltip("Tooltip");
 
 	UPackage* Package = GetOutermost();
 	check(Package);
@@ -123,13 +130,6 @@ void UUserDefinedEnum::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 	{
 		PackageMetaData.RemoveValue(this, NAME_Tooltip);
 	}
-}
-
-void UUserDefinedEnum::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 }
 
 void UUserDefinedEnum::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
@@ -220,13 +220,15 @@ FString UUserDefinedEnum::GetAuthoredNameStringByIndex(int32 InIndex) const
 	return Super::GetAuthoredNameStringByIndex(InIndex);
 }
 
-bool UUserDefinedEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, ECppForm InCppForm, EEnumFlags InFlags, bool bAddMaxKeyIfMissing)
+bool UUserDefinedEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, ECppForm InCppForm, EUnderlyingType InUnderlyingType, EEnumFlags InFlags, EAddMaxKeyIfMissing AddMaxKeyIfMissing)
 {
-	ensure(bAddMaxKeyIfMissing);
+	ensure(AddMaxKeyIfMissing == UEnum::EAddMaxKeyIfMissing::Yes);
 	if (Names.Num() > 0)
 	{
 		RemoveNamesFromPrimaryList();
 	}
+
+	ensureMsgf(InCppForm == ECppForm::EnumClass || InNames.Num() < std::numeric_limits<uint8>::max(), TEXT("The number of name exceed what can fit in a FByteProperty."));
 
 	const int64 MaxEnumValue = (InNames.Num() == 0) ? 0 : GetMaxEnumValue(InNames, InFlags) + 1;
 
@@ -234,6 +236,7 @@ bool UUserDefinedEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, ECppForm I
 	Names.Empty();
 	Names.InitializeWithPlaceholder(InNames, MaxEnumValue);
 	CppForm = InCppForm;
+	UnderlyingType = InUnderlyingType;
 	EnumFlags = InFlags;
 
 	const FString BaseEnumPrefix = GenerateEnumPrefix();
@@ -256,7 +259,7 @@ bool UUserDefinedEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, ECppForm I
 
 	Names.DiscardPlaceholder();
 	check(Names.Num() == InNames.Num());
-	UE_LOG(LogClass, Error, TEXT("Unable to generate enum MAX entry due to name collision. Enum: %s"), *GetPathName());
+	UE_LOGF(LogClass, Error, "Unable to generate enum MAX entry due to name collision. Enum: %ls", *GetPathName());
 
 	return false;
 }

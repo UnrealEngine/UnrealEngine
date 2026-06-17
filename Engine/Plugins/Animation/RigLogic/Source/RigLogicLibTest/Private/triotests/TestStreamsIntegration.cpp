@@ -20,8 +20,8 @@ TYPED_TEST(StreamTest, PersistenceIntegrationTest) {
 
     // Test written data
     char buffer1[dataSize] = {};
-    auto inOutStream = StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(),
-                                                                            trio::AccessMode::ReadWrite);
+    auto inOutStream =
+        StreamFactory<typename TestFixture::TStream>::create(TestFixture::GetTestFileName(), trio::AccessMode::ReadWrite);
     ASSERT_STATUS_OK();
     ASSERT_EQ(inOutStream->size(), dataSize);
     inOutStream->open();
@@ -145,7 +145,8 @@ TYPED_TEST(StreamTest, LFSIntegrationTest) {
         #pragma GCC diagnostic push
         #pragma GCC diagnostic ignored "-Wuseless-cast"
     #endif
-    const std::uint64_t expectedSize = (5ull * static_cast<std::uint64_t>(largeBuffer.size())) + (6ull * static_cast<std::uint64_t>(smallBuffer.size()));
+    const std::uint64_t expectedSize =
+        (5ull * static_cast<std::uint64_t>(largeBuffer.size())) + (6ull * static_cast<std::uint64_t>(smallBuffer.size()));
     #if !defined(__clang__) && defined(__GNUC__)
         #pragma GCC diagnostic pop
     #endif

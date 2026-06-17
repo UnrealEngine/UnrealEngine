@@ -8,6 +8,15 @@
 
 class ULevelSequence;
 
+UENUM(BlueprintType)
+enum class ETakeRecorderAttachRecordBehaviour : uint8
+{
+	None UMETA(Tooltip = "Do not record attachments and instead record in world space."),
+	Attachments UMETA(Tooltip = "Do not re-record parents, instead record only an attach track to the parent if it is controlled by a sequence or being recorded."),
+	Hierarchy UMETA(Tooltip = "Record the full parent hierarchy including attachments."),
+	ProjectDefault UMETA(Tooltip = "Use the project settings default value.")
+};
+
 USTRUCT()
 struct FTakeRecorderPropertyTrackSettings
 {
@@ -48,6 +57,7 @@ struct FTrackRecorderSettings
 	bool bRemoveRedundantTracks;
 	bool bReduceKeys;
 	bool bSaveRecordedAssets;
+	ETakeRecorderAttachRecordBehaviour AttachRecordBehaviour;
 
 	float ReduceKeysTolerance;
 
@@ -146,7 +156,7 @@ struct FTrackRecorderSettings
 class IMovieSceneTrackRecorderHost
 {
 public:
-	virtual ~IMovieSceneTrackRecorderHost() {};
+	virtual ~IMovieSceneTrackRecorderHost() = default;
 	/** 
 	* Is the specified actor part of the current recording? This allows us to do some discovery for attachments and hierarchies.
 	*
@@ -165,6 +175,9 @@ public:
 	*/
 	virtual FGuid GetRecordedActorGuid(class AActor* OtherActor) const = 0;
 
+	/** Get the level sequence the other actor is coming from. */
+	virtual ULevelSequence* GetLevelSequence(const AActor* OtherActor) { return nullptr; }
+	
 	/**
 	* Get the sequence id of the level sequence the other actor is coming from.
 	* Used for setting cross sequence bindings.

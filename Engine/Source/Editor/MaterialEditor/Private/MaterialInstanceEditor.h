@@ -125,6 +125,9 @@ public:
 
 	void RefreshPreviewViewport();
 
+	/**	Refresh the viewport and property window */
+	void Refresh();
+
 	bool IsDestructing() const { return bDestructing; }
 
 protected:
@@ -190,26 +193,11 @@ private:
 	/**	Spawns the properties tab */
 	TSharedRef<SDockTab> SpawnTab_LayerProperties(const FSpawnTabArgs& Args);
 
-	/**	Spawns the parents tab */
-	TSharedRef<SDockTab> SpawnTab_Parents( const FSpawnTabArgs& Args );
-
 	/** Spawns the advanced preview settings tab */
 	TSharedRef<SDockTab> SpawnTab_PreviewSettings(const FSpawnTabArgs& Args);
 	
-	/** Spawns the asset browser tab */
-	TSharedRef<SDockTab> SpawnTab_AssetBrowser(const FSpawnTabArgs& Args);
-
-	/** Spawns the substrate details tab */
-	TSharedRef<SDockTab> SpawnTab_Substrate(const FSpawnTabArgs& Args);
-	
-	void OnAssetDoubleClicked(const FAssetData& AssetData);
-	TSharedPtr<SWidget> OnGetAssetContextMenu(const TArray<FAssetData>& SelectedAssets) const;
-	
 	/**	Caches the specified tab for later retrieval */
 	void AddToSpawnedToolPanels( const FName& TabIdentifier, const TSharedRef<SDockTab>& SpawnedTab );
-
-	/**	Refresh the viewport and property window */
-	void Refresh();
 
 	/** Refreshes the preview asset */
 	void RefreshPreviewAsset();
@@ -282,7 +270,6 @@ private:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
 
-	/** */
 	UMaterialFunctionInstance*	MaterialFunctionOriginal;
 	UMaterialFunctionInstance*	MaterialFunctionInstance;
 	UMaterial*					FunctionMaterialProxy; 
@@ -290,4 +277,7 @@ private:
 
 	/** Object used as material statistics manager */
 	TSharedPtr<class FMaterialStats> MaterialStatsManager;
+
+	/** The text for the number of shaders in the material. */
+	TSharedPtr<STextBlock> NumShadersPillText;
 };

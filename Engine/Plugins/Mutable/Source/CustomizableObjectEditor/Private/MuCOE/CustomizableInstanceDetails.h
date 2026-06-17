@@ -6,10 +6,10 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "GameplayTagContainer.h"
+#include "Templates/SharedPointer.h"
 
 class FDetailWidgetRow;
 class FReply;
-class FScopedTransaction;
 class FTransactionObjectEvent;
 class ICustomizableObjectInstanceEditor;
 class IDetailCategoryBuilder;
@@ -18,6 +18,7 @@ class IDetailLayoutBuilder;
 class SWidget;
 class UCustomizableObject;
 class UCustomizableObjectInstance;
+class FStructOnScope;
 
 enum class ECheckBoxState : uint8;
 namespace ESelectInfo { enum Type : int; }
@@ -60,12 +61,6 @@ private:
 	// Generates The StateSelector Widget
 	TSharedRef<SWidget> GenerateStateSelector();
 	void OnStateComboBoxSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo);
-
-	// Instance Profiles Functions
-	TSharedRef<SWidget> GenerateInstanceProfileSelector();
-	FReply CreateParameterProfileWindow();
-	FReply RemoveParameterProfile();
-	void OnProfileSelectedChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo);
 
 	// Function to change the parameters view
 	void OnShowOnlyRuntimeSelectionChanged(ECheckBoxState InCheckboxState);
@@ -111,9 +106,8 @@ private:
 	TSharedRef<SWidget> GenerateFloatWidget(const UCustomizableObject& CustomizableObject, const FString& ParamName);
 	float GetFloatParameterValue(const FString ParamName, int32 RangeIndex) const;
 	void OnFloatParameterChanged(float Value, const FString ParamName, int32 RangeIndex);
-	void OnFloatParameterSliderBegin();
-	void OnFloatParameterSpinBoxEnd(float Value, const FString ParamName, int32 RangeIndex);
-	void OnFloatParameterSliderEnd();
+	void OnFloatParameterSliderBegin(const FString ParamName, int32 RangeIndex);
+	void OnFloatParameterSliderEnd(const FString ParamName, int32 RangeIndex);
 	void OnFloatParameterCommited(float Value, ETextCommit::Type Type, const FString ParamName, int32 RangeIndex);	// Needed to have undo/redo
 
 	// Texture FParameters Functions
@@ -137,7 +131,6 @@ private:
 	void OnTransformParameterChanged(FTransform NewTransform, const FString ParamName);
 	void OnTransformParameterCommitted(FTransform NewTransform, ETextCommit::Type Type, const FString ParamName);
 
-
 	// Bool FParameters Functions
 	TSharedRef<SWidget> GenerateBoolWidget(const FString& ParamName);
 	ECheckBoxState GetBoolParameterValue(const FString ParamName) const;
@@ -157,6 +150,9 @@ private:
 	TSharedRef<SWidget> MakeTextureComboEntryWidget(TSharedPtr<FString> InItem) const;
 	TSharedRef<SWidget> OnGenerateWidgetProjectorParameter(TSharedPtr<FString> InItem) const;
 
+	// External Type FParmeter Functions
+	void OnExternalTypeParameterChanged(const FPropertyChangedEvent& PropertyChangedEvent, TSharedPtr<FStructOnScope> StructOnScope, FString ParamName, const int32 RangeIndex);
+	
 	// Parameter Functions
 	FReply OnCopyAllParameters();
 	FReply OnPasteAllParameters();
@@ -164,8 +160,6 @@ private:
 	void OnResetParameterButtonClicked(int32 ParameterIndex);
 
 	// Transaction System
-	void BeginTransaction(const FText& TransactionDesc, bool bModifyCustomizableObject = false);
-	void EndTransaction();
 	void OnInstanceTransacted(const FTransactionObjectEvent& TransactionEvent);
 
 private:
@@ -181,9 +175,6 @@ private:
 
 	/** Used to insert child params to a parent's expandable area */
 	TMap<FString, IDetailGroup*> ParentsGroups;
-
-	/*Stores all the possible profiles for the current COI*/
-	TArray<TSharedPtr<FString>> ParameterProfileNames;
 
 	/** Array with all the possible states for the states combo box */
 	TArray< TSharedPtr<FString> > StateNames;
@@ -206,14 +197,14 @@ private:
 	/** Map from ParamIndexInObject to the projector param pose options  */
 	TMap<int32, TSharedPtr<TArray<TSharedPtr<FString>>>> ProjectorParameterPoseOptions;
 
-	/** True when a slider is being edited*/
+	/** True when a slider is being edited */
 	bool bUpdatingSlider = false;
+
+	/** Float parameter value at the moment a slider drag started. Used to record the pre-drag state for undo. */
+	float SliderStartValue = 0.0f;
 
 	/** Array to store dynamic brushes. Needed because an image widget only stores a pointer to a Brush. */
 	TArray< TSharedPtr<class FDeferredCleanupSlateBrush> > DynamicBrushes;
-
-	// Unique transaction pointer to allow transactions that start and finish in different function scopes.
-	TUniquePtr<FScopedTransaction> Transaction;
 
 	//** Editor gameplay tags filter and filter type. Used to filter int parameter options. */
 	FGameplayTagContainer Filter;

@@ -2,7 +2,6 @@
 
 #include "WorldPartition/DataLayer/DataLayerSubsystem.h"
 #include "WorldPartition/ActorDescContainer.h"
-#include "WorldPartition/DataLayer/DataLayer.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/DataLayer/DataLayerEditorContext.h"
 #include "WorldPartition/DataLayer/WorldDataLayersActorDesc.h"
@@ -151,17 +150,6 @@ UDataLayerInstance* UDataLayerSubsystem::GetDataLayer(const FActorDataLayer& InD
 	return GetDataLayerFromName(InDataLayer.Name);
 }
 
-UDataLayerInstance* UDataLayerSubsystem::GetDataLayerFromLabel(FName InDataLayerLabel) const
-{
-	if (AWorldDataLayers* WorldDataLayers = GetWorld()->GetWorldDataLayers())
-	{
-		const UDataLayerInstance* DataLayerInstance = WorldDataLayers->GetDataLayerFromLabel(InDataLayerLabel);
-		return const_cast<UDataLayerInstance*>(DataLayerInstance);
-	}
-
-	return nullptr;
-}
-
 EDataLayerRuntimeState UDataLayerSubsystem::GetDataLayerRuntimeStateByLabel(const FName& InDataLayerLabel) const
 {
 	return GetDataLayerRuntimeState(GetDataLayerFromLabel(InDataLayerLabel));
@@ -182,7 +170,7 @@ void UDataLayerSubsystem::SetDataLayerRuntimeState(const FActorDataLayer& InData
 		}
 		else
 		{
-			UE_LOG(LogWorldPartition, Warning, TEXT("UDataLayerSubsystem::SetDataLayerRuntimeState unknown Data Layer: '%s'"), *InDataLayer.Name.ToString());
+			UE_LOGF(LogWorldPartition, Warning, "UDataLayerSubsystem::SetDataLayerRuntimeState unknown Data Layer: '%ls'", *InDataLayer.Name.ToString());
 		}
 	}
 }
@@ -195,7 +183,7 @@ void UDataLayerSubsystem::SetDataLayerRuntimeStateByLabel(const FName& InDataLay
 	}
 	else
 	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("UDataLayerSubsystem::SetDataLayerRuntimeStateByLabel unknown Data Layer: '%s'"), *InDataLayerLabel.ToString());
+		UE_LOGF(LogWorldPartition, Warning, "UDataLayerSubsystem::SetDataLayerRuntimeStateByLabel unknown Data Layer: '%ls'", *InDataLayerLabel.ToString());
 	}
 }
 

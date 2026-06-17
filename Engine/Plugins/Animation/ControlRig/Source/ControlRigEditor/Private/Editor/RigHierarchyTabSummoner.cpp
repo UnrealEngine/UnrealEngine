@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Editor/RigHierarchyTabSummoner.h"
-#include "Editor/SRigHierarchy.h"
+
 #include "ControlRigEditorStyle.h"
 #include "Editor/ControlRigEditor.h"
-#include "Editor/SRigHierarchy.h"
+#include "Editor/Hierarchy/Views/SRigHierarchy.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "RigHierarchyTabSummoner"
@@ -37,8 +37,10 @@ FTabSpawnerEntry& FRigHierarchyTabSummoner::RegisterTabSpawner(TSharedRef<FTabMa
 
 TSharedRef<SWidget> FRigHierarchyTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
+	constexpr const TCHAR* ViewName = TEXT("RigHierarchy");
+
 	ControlRigEditor.Pin()->IncreaseRigHierarchyTabCount();
-	return SNew(SRigHierarchy, ControlRigEditor.Pin().ToSharedRef());
+	return SNew(SRigHierarchy, ControlRigEditor.Pin().ToSharedRef(), ViewName);
 }
 
 TSharedRef<SDockTab> FRigHierarchyTabSummoner::SpawnTab(const FWorkflowTabSpawnInfo& Info) const

@@ -122,7 +122,7 @@ void FStateTreeReferenceDetails::CustomizeHeader(const TSharedRef<IPropertyHandl
 	InHeaderRow
 	.NameContent()
 	[
-		StateTreeProperty->CreatePropertyNameWidget()
+		StateTreeProperty->CreatePropertyNameWidget(StructPropertyHandle->GetPropertyDisplayName())
 	]
 	.ValueContent()
 	[
@@ -137,7 +137,7 @@ void FStateTreeReferenceDetails::CustomizeHeader(const TSharedRef<IPropertyHandl
 	]
 	.ShouldAutoExpand(true);
 	
-	StateTreeProperty->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([this]()
+	StateTreeProperty->SetOnPropertyValueChanged(FSimpleDelegate::CreateSPLambda(AsShared(), [this]()
 		{
 			SyncParameters();
 		}));

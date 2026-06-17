@@ -197,7 +197,7 @@ class UK2Node_EditablePinBase : public UK2Node
 	* @param	PinName name of pin check existence of
 	* @return	True if a user defined pin with this name exists
 	*/
-	bool UserDefinedPinExists(const FName PinName) const;
+	BLUEPRINTGRAPH_API bool UserDefinedPinExists(const FName PinName) const;
 
 	/**
 	 * Creates a new pin on the node from the specified user pin info.

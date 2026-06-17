@@ -18,7 +18,7 @@ namespace HordeServer.Jobs
 	public interface IJobStepRefCollection
 	{
 		/// <summary>
-		/// Constructor
+		/// Inserts or replaces a JobStepRef.
 		/// </summary>
 		/// <param name="id">Unique id for the step being referenced</param>
 		/// <param name="jobName">Name of the job</param>
@@ -38,9 +38,10 @@ namespace HordeServer.Jobs
 		/// <param name="initTime">Time taken for the batch containing this step to initializer</param>
 		/// <param name="jobStartTimeUtc">Start time of the job</param>
 		/// <param name="startTimeUtc">Start time</param>
-		/// <param name="finishTimeUtc">Finish time for the step, if known</param>		
-		/// <param name="stepMetadata">Step meta data</param>		
-		Task<IJobStepRef> InsertOrReplaceAsync(JobStepRefId id, string jobName, string stepName, StreamId streamId, TemplateId templateId, CommitIdWithOrder commitId, LogId? logId, PoolId? poolId, AgentId? agentId, JobStepState? state, JobStepOutcome? outcome, bool updateIssues, CommitIdWithOrder? lastSuccess, CommitIdWithOrder? lastWarning, float waitTime, float initTime, DateTime jobStartTimeUtc, DateTime startTimeUtc, DateTime? finishTimeUtc, List<string>? stepMetadata = null);
+		/// <param name="finishTimeUtc">Finish time for the step, if known</param>
+		/// <param name="stepMetadata">Step meta data</param>
+		/// <param name="logger">Logger to use throughout.</param>
+		Task<IJobStepRef> InsertOrReplaceAsync(JobStepRefId id, string jobName, string stepName, StreamId streamId, TemplateId templateId, CommitIdWithOrder commitId, LogId? logId, PoolId? poolId, AgentId? agentId, JobStepState? state, JobStepOutcome? outcome, bool updateIssues, CommitIdWithOrder? lastSuccess, CommitIdWithOrder? lastWarning, float waitTime, float initTime, DateTime jobStartTimeUtc, DateTime startTimeUtc, DateTime? finishTimeUtc, List<string>? stepMetadata = null, ILogger? logger = null);
 
 		/// <summary>
 		/// Updates a job step ref 
@@ -78,9 +79,10 @@ namespace HordeServer.Jobs
 		/// <param name="commitId">The current change</param>
 		/// <param name="includeFailed">Whether to include failed nodes</param>
 		/// <param name="maxCount">Number of results to return</param>
+		/// <param name="includePreStartAndSkippedStates">Whether to include pre-run and skipped states.</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>List of step references</returns>
-		Task<List<IJobStepRef>> GetStepsForNodeAsync(StreamId streamId, TemplateId templateId, string nodeName, CommitIdWithOrder? commitId, bool includeFailed, int maxCount, CancellationToken cancellationToken = default);
+		Task<List<IJobStepRef>> GetStepsForNodeAsync(StreamId streamId, TemplateId templateId, string nodeName, CommitIdWithOrder? commitId, bool includeFailed, int maxCount, bool includePreStartAndSkippedStates, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Gets the previous job that ran a given step
@@ -111,6 +113,16 @@ namespace HordeServer.Jobs
 
 	static class JobStepRefCollectionExtensions
 	{
+		/// <summary>
+		/// Updates a job step ref.
+		/// </summary>
+		/// <param name="jobStepRefs">The job step ref collection.</param>
+		/// <param name="job">The job which the job step belongs to..</param>
+		/// <param name="batch">The batch which the job step belongs to.</param>
+		/// <param name="step">The step.</param>
+		/// <param name="graph">The graph.</param>
+		/// <param name="logger">The logger.</param>
+		/// <returns>Task object associated with the operation.</returns>
 		public static async Task UpdateAsync(this IJobStepRefCollection jobStepRefs, IJob job, IJobStepBatch batch, IJobStep step, IGraph graph, ILogger? logger = null)
 		{
 			if (job.PreflightCommitId == null)
@@ -151,7 +163,7 @@ namespace HordeServer.Jobs
 					logger.LogInformation("Updating step reference {StepId} for job {JobId}, batch {BatchId}, with outcome {JobStepOutcome}", step.Id, job.Id, batch.Id, outcome);
 				}
 
-				await jobStepRefs.InsertOrReplaceAsync(new JobStepRefId(job.Id, batch.Id, step.Id), job.Name, nodeName, job.StreamId, job.TemplateId, job.CommitId, step.LogId, batch.PoolId, batch.AgentId, step.State, outcome, job.UpdateIssues, lastSuccess, lastWarning, waitTime, initTime, job.CreateTimeUtc, step.StartTimeUtc ?? DateTime.UtcNow, step.FinishTimeUtc, step.Metadata.ToList());
+				await jobStepRefs.InsertOrReplaceAsync(new JobStepRefId(job.Id, batch.Id, step.Id), job.Name, nodeName, job.StreamId, job.TemplateId, job.CommitId, step.LogId, batch.PoolId, batch.AgentId, step.State, outcome, job.UpdateIssues, lastSuccess, lastWarning, waitTime, initTime, job.CreateTimeUtc, step.StartTimeUtc ?? DateTime.UtcNow, step.FinishTimeUtc, step.Metadata?.ToList(), logger);
 			}
 		}
 	}

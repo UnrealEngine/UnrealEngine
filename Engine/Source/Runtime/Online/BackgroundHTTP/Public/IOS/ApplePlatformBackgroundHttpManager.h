@@ -22,9 +22,13 @@ public:
 	FApplePlatformBackgroundHttpManager();
 	virtual ~FApplePlatformBackgroundHttpManager();
 
+	virtual void Initialize(bool bClearPreExistingRequestsAtStartup) override;
 	virtual void AddRequest(const FBackgroundHttpRequestPtr Request) override;
 	virtual void RemoveRequest(const FBackgroundHttpRequestPtr Request) override;
+	virtual void RequeueRequest(const FBackgroundHttpRequestPtr Request) override;
+	virtual void GetActiveDownloadRequestIDs(TSet<FString>& OutActiveIDs) const override;
 	virtual void SetCellularPreference(int32 Value) override;
+	virtual void SetLimitedDataPreference(int32 Value) override;
 	virtual bool IsGenericImplementation() const override { return false; }
 	virtual bool Tick(float DeltaTime) override;
 
@@ -33,6 +37,6 @@ private:
 	FRWLock PendingRemoveRequestLock;
 	FDelegateHandle OnDownloadCompletedHandle;
 	FDelegateHandle OnDownloadMetricsExtendedHandle;
-	void OnDownloadCompleted(const uint64 DownloadId, const bool bSuccess);
+	void OnDownloadCompletedExtended(const uint64 DownloadId, EBackgroundHttpRequestCompletionResult Result);
 	void OnDownloadMetricsExtended(const uint64 DownloadId, const FBackgroundHttpRequestMetricsExtended MetricsExtended);
 };

@@ -8,7 +8,10 @@
 
 #define UE_API CONTROLRIG_API
 
-USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "DynamicHierarchy"))
+/*
+ * The base class for all pure dynamic hierarchy nodes
+ */
+USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "DynamicHierarchy", DocumentationPolicy = "Strict"))
 struct FRigUnit_DynamicHierarchyBase : public FRigUnit
 {
 	GENERATED_BODY()
@@ -19,7 +22,10 @@ struct FRigUnit_DynamicHierarchyBase : public FRigUnit
 		FString* OutErrorMessage = nullptr);
 };
 
-USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "DynamicHierarchy"))
+/*
+ * The base class for all mutable dynamic hierarchy nodes
+ */
+USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "DynamicHierarchy", DocumentationPolicy = "Strict"))
 struct FRigUnit_DynamicHierarchyBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -343,18 +349,23 @@ struct FRigUnit_HierarchyImportFromSkeleton : public FRigUnit_DynamicHierarchyBa
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
+	// The namespace to use when importing bones and curves
 	UPROPERTY(meta = (Input))
 	FName NameSpace;
 
+	// If True the curves will be imported
 	UPROPERTY(meta = (Input))
 	bool bIncludeCurves;
 
+	// If true the mesh sockets will be imported
 	UPROPERTY(meta = (Input))
 	bool bIncludeMeshSockets;
 
+	// If true virtual bones will be imported
 	UPROPERTY(meta = (Input))
 	bool bIncludeVirtualBones;
 
+	// The resulting imported items
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Items;
 };
@@ -384,12 +395,15 @@ struct FRigUnit_HierarchyRemoveElement : public FRigUnit_DynamicHierarchyBaseMut
 	FRigElementKey Item;
 
 	/*
-	 * True if the element has been removed successfuly 
+	 * True if the element has been removed successfully 
 	 */
 	UPROPERTY(meta = (Output, ExpandByDefault))
 	bool bSuccess;
 };
 
+/*
+ * The base class for all spawning nodes for the dynamic hierarchy set of nodes
+ */
 USTRUCT(meta=(Abstract))
 struct FRigUnit_HierarchyAddElement : public FRigUnit_DynamicHierarchyBaseMutable
 {
@@ -498,7 +512,7 @@ struct FRigUnit_HierarchyAddControl_Settings
 	FRigUnit_HierarchyAddControl_Settings()
 		: DisplayName(NAME_None), bSelectable(true)
 	{}
-	virtual ~FRigUnit_HierarchyAddControl_Settings(){}
+	virtual ~FRigUnit_HierarchyAddControl_Settings()= default;
 
 	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
 	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
@@ -599,7 +613,7 @@ struct FRigUnit_HierarchyAddControlFloat_Settings : public FRigUnit_HierarchyAdd
 		, PrimaryAxis(ERigControlAxis::X)
 		, bIsScale(false)
 	{}
-	virtual ~FRigUnit_HierarchyAddControlFloat_Settings() override {}
+	virtual ~FRigUnit_HierarchyAddControlFloat_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
 	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
@@ -725,7 +739,7 @@ struct FRigUnit_HierarchyAddControlInteger_Settings : public FRigUnit_HierarchyA
 		: FRigUnit_HierarchyAddControl_Settings()
 		, PrimaryAxis(ERigControlAxis::X)
 	{}
-	virtual ~FRigUnit_HierarchyAddControlInteger_Settings() override {}
+	virtual ~FRigUnit_HierarchyAddControlInteger_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
 	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
@@ -821,7 +835,7 @@ struct FRigUnit_HierarchyAddControlVector2D_Settings : public FRigUnit_Hierarchy
 	{
 		FilteredChannels.Reset();
 	}
-	virtual ~FRigUnit_HierarchyAddControlVector2D_Settings() override {}
+	virtual ~FRigUnit_HierarchyAddControlVector2D_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
 	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
@@ -922,7 +936,7 @@ struct FRigUnit_HierarchyAddControlVector_Settings : public FRigUnit_HierarchyAd
 	{
 		FilteredChannels.Reset();
 	}
-	virtual ~FRigUnit_HierarchyAddControlVector_Settings() override {}
+	virtual ~FRigUnit_HierarchyAddControlVector_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
 	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
@@ -1030,7 +1044,7 @@ struct FRigUnit_HierarchyAddControlRotator_Settings : public FRigUnit_HierarchyA
 	{
 		FilteredChannels.Reset();
 	}
-	virtual ~FRigUnit_HierarchyAddControlRotator_Settings() override {}
+	virtual ~FRigUnit_HierarchyAddControlRotator_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
 	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
@@ -1163,7 +1177,7 @@ struct FRigUnit_HierarchyAddControlTransform_Settings : public FRigUnit_Hierarch
 	{
 		FilteredChannels.Reset();
 	}
-	virtual ~FRigUnit_HierarchyAddControlTransform_Settings() override {}
+	virtual ~FRigUnit_HierarchyAddControlTransform_Settings() override = default;
 
 	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
 	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
@@ -1256,7 +1270,7 @@ struct FRigUnit_HierarchyAddAnimationChannelBool : public FRigUnit_HierarchyAddE
 	bool InitialValue;
 
 	/*
-	 * The initial value of the new animation channel
+	 * The minimum value of the new animation channel
 	 */
 	UPROPERTY(meta = (Input))
 	bool MinimumValue;
@@ -1314,7 +1328,7 @@ struct FRigUnit_HierarchyAddAnimationChannelFloat : public FRigUnit_HierarchyAdd
 	float InitialValue;
 
 	/*
-	 * The initial value of the new animation channel
+	 * The minimum value of the new animation channel
 	 */
 	UPROPERTY(meta = (Input))
 	float MinimumValue;
@@ -1359,7 +1373,7 @@ struct FRigUnit_HierarchyAddAnimationChannelScaleFloat : public FRigUnit_Hierarc
 	float InitialValue;
 
 	/*
-	 * The initial value of the new animation channel
+	 * The minimum value of the new animation channel
 	 */
 	UPROPERTY(meta = (Input))
 	float MinimumValue;
@@ -1404,7 +1418,7 @@ struct FRigUnit_HierarchyAddAnimationChannelInteger : public FRigUnit_HierarchyA
 	int32 InitialValue;
 
 	/*
-	 * The initial value of the new animation channel
+	 * The minimum value of the new animation channel
 	 */
 	UPROPERTY(meta = (Input))
 	int32 MinimumValue;
@@ -1472,7 +1486,7 @@ struct FRigUnit_HierarchyAddAnimationChannelVector2D : public FRigUnit_Hierarchy
 	FVector2D InitialValue;
 
 	/*
-	 * The initial value of the new animation channel
+	 * The minimum value of the new animation channel
 	 */
 	UPROPERTY(meta = (Input))
 	FVector2D MinimumValue;
@@ -1538,7 +1552,7 @@ struct FRigUnit_HierarchyAddAnimationChannelVector : public FRigUnit_HierarchyAd
 	FVector InitialValue;
 
 	/*
-	 * The initial value of the new animation channel
+	 * The minimum value of the new animation channel
 	 */
 	UPROPERTY(meta = (Input))
 	FVector MinimumValue;
@@ -1563,7 +1577,7 @@ struct FRigUnit_HierarchyAddAnimationChannelVector : public FRigUnit_HierarchyAd
  * Adds a new animation channel to the hierarchy
  * Note: This node only runs as part of the construction event.
  */
-USTRUCT(meta=(DisplayName="Spawn Vector Animation Channel", TemplateName="SpawnScaleAnimationChannel", Keywords="Construction,Create,New,AddAnimationChannel,NewAnimationChannel,CreateAnimationChannel,AddChannel,NewChannel,CreateChannel,SpawnChannel", Varying))
+USTRUCT(meta=(DisplayName="Spawn Scale Animation Channel", TemplateName="SpawnScaleAnimationChannel", Keywords="Construction,Create,New,AddAnimationChannel,NewAnimationChannel,CreateAnimationChannel,AddChannel,NewChannel,CreateChannel,SpawnChannel", Varying))
 struct FRigUnit_HierarchyAddAnimationChannelScaleVector : public FRigUnit_HierarchyAddElement
 {
 	GENERATED_BODY()
@@ -1583,7 +1597,7 @@ struct FRigUnit_HierarchyAddAnimationChannelScaleVector : public FRigUnit_Hierar
 	FVector InitialValue;
 
 	/*
-	 * The initial value of the new animation channel
+	 * The minimum value of the new animation channel
 	 */
 	UPROPERTY(meta = (Input))
 	FVector MinimumValue;
@@ -1650,7 +1664,7 @@ struct FRigUnit_HierarchyAddAnimationChannelRotator : public FRigUnit_HierarchyA
 	FRotator InitialValue;
 
 	/*
-	 * The initial value of the new animation channel
+	 * The minimum value of the new animation channel
 	 */
 	UPROPERTY(meta = (Input))
 	FRotator MinimumValue;

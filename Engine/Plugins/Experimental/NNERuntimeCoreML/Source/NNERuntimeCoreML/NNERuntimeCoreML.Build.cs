@@ -6,6 +6,8 @@ public class NNERuntimeCoreML : ModuleRules
 {
 	public NNERuntimeCoreML( ReadOnlyTargetRules Target ) : base( Target )
 	{
+		bRequiresPlatformSDK = true;
+		
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PrivateDependencyModuleNames.AddRange(new string[]
@@ -13,6 +15,7 @@ public class NNERuntimeCoreML : ModuleRules
 			"Core",
 			"CoreUObject",
 			"NNE",
+			"NNERuntimeCoreMLUtils",
 			"Projects"
 		});
 

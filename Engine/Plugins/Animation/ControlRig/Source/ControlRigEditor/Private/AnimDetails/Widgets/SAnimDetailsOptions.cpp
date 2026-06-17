@@ -85,6 +85,32 @@ namespace UE::ControlRigEditor
 			constexpr bool bSearchable = false;
 			constexpr bool bNoPadding = true;
 
+			// Expand transform properties option
+			{
+				const TSharedRef<SWidget> ExpandTransformPropertiesOptionWidget =
+					SNew(SBox)
+					.MinDesiredWidth(40.f)
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SCheckBox)
+						.HAlign(HAlign_Right)
+						.IsChecked(This, &SAnimDetailsOptions::GetExpandTransformPropertiesCheckState)
+						.OnCheckStateChanged(This, &SAnimDetailsOptions::OnExpandTransformPropertiesCheckStateChanged)
+					];
+
+				OptionsSection.AddEntry(
+					FToolMenuEntry::InitWidget(
+						"ExpandTransformPropertiesOptionWidget",
+						ExpandTransformPropertiesOptionWidget,
+						LOCTEXT("ExpandTransformPropertiesLabel", "Expand Transform Properties"),
+						bIndent,
+						bSearchable,
+						bNoPadding,
+						LOCTEXT("ExpandTransformPropertiesTooltip", "When checked, expands Location, Rotation, and Scale properties in anim details"))
+					);
+			}
+
 			// Num fractional digits option
 			{
 				const TSharedRef<SWidget> NumFractionalDigitsOptionWidget =
@@ -134,6 +160,21 @@ namespace UE::ControlRigEditor
 					);
 			}
 		}
+	}
+
+	ECheckBoxState SAnimDetailsOptions::GetExpandTransformPropertiesCheckState() const
+	{
+		return GetDefault<UAnimDetailsSettings>()->bExpandTransformProperties ?
+			ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	}
+
+	void SAnimDetailsOptions::OnExpandTransformPropertiesCheckStateChanged(const ECheckBoxState InCheckBoxState)
+	{
+		UAnimDetailsSettings* const Settings = GetMutableDefault<UAnimDetailsSettings>();
+		Settings->bExpandTransformProperties = InCheckBoxState == ECheckBoxState::Checked;
+		Settings->SaveConfig();
+
+		OnOptionsChangedDelegate.ExecuteIfBound();
 	}
 
 	FText SAnimDetailsOptions::GetNumFractionalDigitsText() const

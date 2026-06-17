@@ -15,6 +15,7 @@
 #include "Styling/AppStyle.h"
 #include "UnrealWidgetFwd.h"
 #include "Editor.h"
+#include "Selection.h"
 #include "EditorViewportClient.h"
 #include "EditorViewportCommands.h"
 #include "LevelEditorActions.h"
@@ -62,6 +63,13 @@ namespace SplineComponentVisualizerLocals
 		TEXT("SplineComponentVisualizer.RebuildPDICacheEveryFrame"),
 		GRebuildPDICacheEveryFrame,
 		TEXT("When true, the spline is fully resampled for rendering every frame. Otherwise, the cache is invalidated only when necessary.")
+	);
+
+	bool GIgnoreSpuriousDeselect = true;
+	FAutoConsoleVariableRef CVarIgnoreSpuriousDeselect(
+		TEXT("SplineComponentVisualizer.IgnoreSpuriousDeselect"),
+		GIgnoreSpuriousDeselect,
+		TEXT("When true, OnDeselectedInEditor ignores deselect broadcasts whose component we are no longer editing or that is still in the editor's selection set. Set false to restore the prior unconditional EndEditing.")
 	);
 	
 	bool IsEnabledForSpline(const USplineComponent* InSplineComponent)
@@ -233,12 +241,16 @@ public:
 		UI_COMMAND(ToggleSnapTangentAdjustments, "Allow Tangents Updates On Snap", "Allow tangents to update when performing snap operations on points.", EUserInterfaceActionType::ToggleButton, FInputChord());
 
 #define AXIS_UI_COMMAND(CommandName, Axis, LabelText, TooltipText, ButtonType) \
-	CommandName = FUICommandInfoDecl(this->AsShared(), \
+	FUICommandInfo::MakeCommandInfo( \
+		AsShared(), \
+		CommandName, \
 		TEXT(#CommandName), \
 		FText::Format(LOCTEXT(#CommandName, LabelText), AxisDisplayInfo::GetAxisDisplayName(Axis)), \
-		FText::Format(LOCTEXT(#CommandName TEXT("_ToolTip"), TooltipText), AxisDisplayInfo::GetAxisDisplayName(Axis))) \
-		.UserInterfaceType(ButtonType) \
-		.DefaultChord(FInputChord());
+		FText::Format(LOCTEXT(#CommandName TEXT("_ToolTip"), TooltipText), AxisDisplayInfo::GetAxisDisplayName(Axis)), \
+		FSlateIcon(), \
+		ButtonType, \
+		FInputChord() \
+		); \
 
 		AXIS_UI_COMMAND(SnapAllToSelectedY, EAxisList::Left, "Snap All To Selected {0}", "Snap all spline points to selected spline point world {0} position.", EUserInterfaceActionType::Button)
 		AXIS_UI_COMMAND(SnapAllToSelectedZ, EAxisList::Up, "Snap All To Selected {0}", "Snap all spline points to selected spline point world {0} position.", EUserInterfaceActionType::Button)
@@ -414,6 +426,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	SelectionState = NewObject<USplineComponentVisualizerSelectionState>(GetTransientPackage(), TEXT("SelectionState"), RF_Transactional);
 
 	IModularFeatures::Get().RegisterModularFeature(ISplineDetailsProvider::GetModularFeatureName(), this);
+
+	OnObjectTransactedHandle = FCoreUObjectDelegates::OnObjectTransacted.AddLambda([this](UObject* Object, const class FTransactionObjectEvent& Transaction)
+	{
+		if (Object == SelectionState && Transaction.GetEventType() == ETransactionObjectEventType::UndoRedo)
+		{
+			// Because the set of elements to draw is a function of a spline and a selection,
+			// changing the selection invalidates all caches, not just the cached elements for any particular spline.
+			PDICache.Empty();
+		}
+	});
 }
 
 void FSplineComponentVisualizer::OnRegister()
@@ -659,6 +681,9 @@ bool FSplineComponentVisualizer::ShouldShowForSelectedSubcomponents(const UActor
 
 FSplineComponentVisualizer::~FSplineComponentVisualizer()
 {
+	FCoreUObjectDelegates::OnObjectTransacted.Remove(OnObjectTransactedHandle);
+	OnObjectTransactedHandle.Reset();
+
 	IModularFeatures::Get().UnregisterModularFeature(ISplineDetailsProvider::GetModularFeatureName(), this);
 	FSplineComponentVisualizerCommands::Unregister();
 }
@@ -983,6 +1008,12 @@ void FSplineComponentVisualizer::DrawVisualization(const UActorComponent* Compon
 			// are owned by the component itself (and therefore cannot be broadcast if the component is not valid).
 			auto InvalidateCacheFunc = [this, MutableSplineComponent]() { DirtyPDICache(MutableSplineComponent); };
 			
+			// We don't retain the handles so lets just make sure we don't double register if our cache got cleared.
+			MutableSplineComponent->TransformUpdated.RemoveAll(this);
+			MutableSplineComponent->GetOnSplineChanged().RemoveAll(this);
+			MutableSplineComponent->GetOnSplineUpdated().RemoveAll(this);
+			MutableSplineComponent->GetOnSplineDisplayChanged().RemoveAll(this);
+
 			MutableSplineComponent->TransformUpdated.AddSPLambda(this, [InvalidateCacheFunc](USceneComponent*, EUpdateTransformFlags, ETeleportType) { InvalidateCacheFunc(); });
 			MutableSplineComponent->GetOnSplineChanged().AddSPLambda(this, InvalidateCacheFunc);
 			MutableSplineComponent->GetOnSplineUpdated().AddSPLambda(this, InvalidateCacheFunc);
@@ -1528,7 +1559,7 @@ bool FSplineComponentVisualizer::HandleInputDelta(FEditorViewportClient* Viewpor
 
 	// It's tough to port the actor "surface snapping" toggle behavior here because the original code only works on actors
 	// and involves things like keeping track of last transform, snapping to surface even if moving in a different plane, etc
-	// (see FLevelEditorViewportClient::ProjectActorsIntoWorld). However we can at least support the limited but useful case
+	// (see FLevelEditorViewportClient::ProjectSelectedElementsIntoWorld). However we can at least support the limited but useful case
 	// of trying to drag points around by the ball of the widget.
 	const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
 	const float SnapOffsetExtent = (ViewportSettings->SnapToSurface.bEnabled) ? (ViewportSettings->SnapToSurface.SnapOffsetExtent) : (0.0f);
@@ -1598,8 +1629,19 @@ bool FSplineComponentVisualizer::HandleInputDelta(FEditorViewportClient* Viewpor
 	}
 	else
 	{
-		// Transform the spline keys using an EPropertyChangeType::Interactive change. Later on, at the end of mouse tracking, a non-interactive change will be notified via void TrackingStopped :
-		bInputHandled = TransformSelectedKeys(EPropertyChangeType::Interactive, DeltaTranslate, DeltaRotate, DeltaScale);
+		const bool bHasLastKey = SelectionState->GetLastKeyIndexSelected() != INDEX_NONE;
+		const bool bHasSelectedKeys = SelectionState->GetSelectedKeys().Num() > 0;
+		if (bHasLastKey && bHasSelectedKeys)
+		{
+			// Transform the spline keys using an EPropertyChangeType::Interactive change. Later on, at the end of mouse tracking, a non-interactive change will be notified via void TrackingStopped :
+			bInputHandled = TransformSelectedKeys(EPropertyChangeType::Interactive, DeltaTranslate, DeltaRotate, DeltaScale);
+		}
+		else if (bHasLastKey != bHasSelectedKeys)
+		{
+			// One half of the selection is set, the other isn't. Reconcile -- TransformSelectedKeys would assert.
+			UE_LOG(LogSplineComponentVisualizer, Log, TEXT("Stale selection drift at TransformSelectedKeys gate -- clearing"));
+			ChangeSelectionState(INDEX_NONE, false);
+		}
 	}
 	
 	if (bInputHandled)
@@ -2288,7 +2330,7 @@ void FSplineComponentVisualizer::OnSnapKeyToNearestSplinePoint(ESplineComponentS
 
 	if (!NearestSplineComp || NearestKeyIndex == INDEX_NONE)
 	{
-		UE_LOG(LogSplineComponentVisualizer, Warning, TEXT("No nearest spline point found."));
+		UE_LOGF(LogSplineComponentVisualizer, Warning, "No nearest spline point found.");
 		return;
 	}
 
@@ -3224,8 +3266,9 @@ void FSplineComponentVisualizer::OnDeleteKey()
 		SplineComp->RemoveSplinePoint(SelectedKeyIndex, false);
 	}
 
-	// Select first key
-	ChangeSelectionState(0, false);
+	// Select the first valid key before the deleted range
+	const int32 LastKeyIndex = SelectedKeysSorted.Last();
+	ChangeSelectionState(LastKeyIndex > 1 ? LastKeyIndex - 1 : 0, false);
 	SelectionState->Modify();
 	SelectionState->ClearSelectedSegmentIndex();
 	SelectionState->ClearSelectedTangentHandle();
@@ -3572,13 +3615,16 @@ void FSplineComponentVisualizer::OnAddAttributeKey()
 	
 	const float NearestParam = SplineComp->FindInputKeyClosestToWorldLocation(SelectionState->GetSelectedSplinePosition());
 	const float CurrentValue = SplineComp->GetFloatPropertyAtSplineInputKey(NearestParam, SelectionState->GetSelectedAttributeName());
-	const int32 NewAttributeIndex = SplineComp->SetFloatPropertyAtSplineInputKey(NearestParam, CurrentValue, SelectionState->GetSelectedAttributeName());
+	const int32 NewAttributeIndex = SplineComp->AddFloatPropertyAtSplineInputKey(NearestParam, CurrentValue, SelectionState->GetSelectedAttributeName());
 
 	// Update selection
-	SelectionState->SetSelectedSegmentIndex(INDEX_NONE);
-	SelectionState->SetSelectedAttribute(NewAttributeIndex, SelectionState->GetSelectedAttributeName());
-	SelectionState->SetSelectedSplinePosition(FVector::ZeroVector);
-	SelectionState->SetCachedRotation(SplineComp->GetQuaternionAtSplineInputKey(NearestParam, ESplineCoordinateSpace::World));
+	if (NewAttributeIndex != INDEX_NONE)
+	{
+		SelectionState->SetSelectedSegmentIndex(INDEX_NONE);
+		SelectionState->SetSelectedAttribute(NewAttributeIndex, SelectionState->GetSelectedAttributeName());
+		SelectionState->SetSelectedSplinePosition(FVector::ZeroVector);
+		SelectionState->SetCachedRotation(SplineComp->GetQuaternionAtSplineInputKey(NearestParam, ESplineCoordinateSpace::World));
+	}
 
 	SplineComp->bSplineHasBeenEdited = true;
 	NotifyPropertiesModified(SplineComp, SplineProperties, EPropertyChangeType::ArrayAdd);
@@ -4407,6 +4453,22 @@ void FSplineComponentVisualizer::CreateSplineGeneratorPanel()
 
 void FSplineComponentVisualizer::OnDeselectedInEditor(TObjectPtr<USplineComponent> SplineComponent)
 {
+	if (SplineComponentVisualizerLocals::GIgnoreSpuriousDeselect && SplineComponent)
+	{
+		// Broadcast is for a component we've already moved past. HandleProxyForComponentVis updates our
+		// path before queued deselect notifications fire for the previously-edited spline.
+		if (SplineComponent != GetEditedSplineComponent())
+		{
+			return;
+		}
+
+		// Component is still in the editor's selection set -- transient deselect-then-reselect cycle.
+		if (GEditor && GEditor->GetSelectedComponents()->IsSelected(SplineComponent))
+		{
+			return;
+		}
+	}
+
 	if (DeselectedInEditorDelegateHandle.IsValid() && SplineComponent)
 	{
 		SplineComponent->OnDeselectedInEditor.Remove(DeselectedInEditorDelegateHandle);

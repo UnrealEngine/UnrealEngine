@@ -4,6 +4,7 @@
 #include "Features/IModularFeatures.h"
 #include "ILiveLinkClient.h"
 #include "ILiveLinkSource.h"
+#include "LiveLinkTypes.h"
 
 FMovieSceneLiveLinkSource::FMovieSceneLiveLinkSource()
 	: Client(nullptr)
@@ -99,7 +100,9 @@ FText FMovieSceneLiveLinkSource::GetSourceStatus() const
 
 FText FMovieSceneLiveLinkSource::GetSourceType() const
 {
-	return FText::Format(NSLOCTEXT("FMovieSceneLiveLinkSource", "MovieSceneLiveLinkSourceType", "Sequencer Live Link ({0})"),FText::FromName(SubjectPreset.Key.SubjectName));
+	return FText::Format(NSLOCTEXT("FMovieSceneLiveLinkSource", "MovieSceneLiveLinkSourceType", "{0} ({1})"),
+		FText::FromString(UE::LiveLink::SourceTypes::SequencerSourcePrefix),
+		FText::FromName(SubjectPreset.Key.SubjectName));
 }
 
 void FMovieSceneLiveLinkSource::PublishLiveLinkStaticData(FLiveLinkStaticDataStruct& StaticData)

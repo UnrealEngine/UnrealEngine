@@ -142,6 +142,32 @@ type ColumnItem = {
    columnDef: IColumn | undefined;
 }
 
+type StorageColumnConfig = {
+   key: string;
+   displayText: string;
+   freeCapability: string;
+   totalCapability: string;
+   searchStateKey: string;
+}
+
+const STORAGE_COLUMNS: Record<string, StorageColumnConfig> = {
+   workingStorage: {
+      key: 'workingStorage',
+      displayText: 'Working Storage',
+      freeCapability: 'WorkingDiskFreeSpace',
+      totalCapability: 'WorkingDiskTotalSize',
+      searchStateKey: 'workingStorage'
+   },
+   systemStorage: {
+      key: 'systemStorage',
+      displayText: 'System Storage',
+      freeCapability: 'SystemDiskFreeSpace',
+      totalCapability: 'SystemDiskTotalSize',
+      searchStateKey: 'systemStorage'
+   }
+};
+
+const BYTES_PER_GIB = 1024 * 1024 * 1024; // 1024^3
 
 function getAgentCapability(agent: AgentData, inProp: string) {
    if (agent.capabilities?.devices) {
@@ -471,7 +497,8 @@ class LocalState {
          // True when colState is for a column type that can be selected for the last column
          const bIsSwapColumn: boolean = (
             colState.key === "software"
-         || colState.key === "storage"
+         || colState.key === "workingStorage"
+         || colState.key === "systemStorage"
          || colState.key.indexOf("systemInfo") !== -1
          || colState.key === "taskTime"
          || colState.key === "comment"
@@ -545,10 +572,17 @@ class LocalState {
          },
          {
             canCheck: true,
-            key: 'storage',
-            checked: this.columnsState.find(c => c.key === 'storage')!.isChecked,
-            text: this.columnsState.find(c => c.key === 'storage')!.displayText,
-            onClick: () => this.setColumnItemChecked('storage')
+            key: 'workingStorage',
+            checked: this.columnsState.find(c => c.key === 'workingStorage')!.isChecked,
+            text: this.columnsState.find(c => c.key === 'workingStorage')!.displayText,
+            onClick: () => this.setColumnItemChecked('workingStorage')
+         },
+         {
+            canCheck: true,
+            key: 'systemStorage',
+            checked: this.columnsState.find(c => c.key === 'systemStorage')!.isChecked,
+            text: this.columnsState.find(c => c.key === 'systemStorage')!.displayText,
+            onClick: () => this.setColumnItemChecked('systemStorage')
          },
          {
             canCheck: true,
@@ -753,10 +787,20 @@ class LocalState {
             columnDef: undefined
          },
          {
-            key: 'storage',
-            displayText: 'Storage',
+            key: 'workingStorage',
+            displayText: 'Working Storage',
             colSize: 220,
             isChecked: true,
+            isCheckable: true,
+            isSorted: false,
+            isSortedDescending: false,
+            columnDef: undefined
+         },
+         {
+            key: 'systemStorage',
+            displayText: 'System Storage',
+            colSize: 220,
+            isChecked: false,
             isCheckable: true,
             isSorted: false,
             isSortedDescending: false,
@@ -816,7 +860,8 @@ class LocalState {
       this.columnSearchState = {
          'pools': {},
          'status': {},
-         'storage': {},
+         'workingStorage': {},
+         'systemStorage': {},
          'comment': {},
          'taskTime': {},
          'taskTimeDescription': {}
@@ -837,6 +882,7 @@ type PoolEditorItem = {
    deleted: boolean;
    sortKey: string;
    numAgentsAssigned: number;
+   configManaged?: boolean;
 }
 
 // state class for the edit pools modal
@@ -885,7 +931,8 @@ class EditPoolsModalState {
             workspaces: pool.workspaces
          },
          selected: false,
-         numAgentsAssigned: this.numAgentsAssigned[pool.id] ?? 0
+         numAgentsAssigned: this.numAgentsAssigned[pool.id] ?? 0,
+         configManaged: pool.configManaged
       };
    }
 
@@ -898,7 +945,7 @@ class EditPoolsModalState {
    @action
    setOpen(isEditorOpen?: boolean, selectedItem?: PoolData) {
       this._getNumAgentsAssigned();
-      this.modifiedPools = [...agentStore.pools.map(pool => { return this._poolToPoolItemCopy(pool); })];
+      this.modifiedPools = [...agentStore.filterValidPools().map(pool => { return this._poolToPoolItemCopy(pool); })];
       this.newIdSuffix = 0;
       this.isOpen = true;
       this.isDirectEdit = isEditorOpen ?? false;
@@ -999,6 +1046,10 @@ class EditPoolsModalState {
       const value = { deletedPools: [] as string[], newPools: [] as string[], modifiedPools: [] as string[] };
 
       this.modifiedPools.forEach(item => {
+         // Skip config-managed pools — they cannot be modified
+         if (item.configManaged === true) {
+            return;
+         }
          if (item.deleted) {
             value.deletedPools.push(item.pool.name);
          }
@@ -1031,6 +1082,10 @@ class EditPoolsModalState {
       this._syncLastSelectedToModified();
 
       this.modifiedPools.forEach(item => {
+         // Skip config-managed pools — they cannot be modified through the API
+         if (item.configManaged === true) {
+            return;
+         }
          if (item.deleted) {
             allUpdates.push(backend.deletePool(item.pool.id));
          }
@@ -1120,7 +1175,7 @@ class SelectPoolsModalState {
       // if we're closing don't reset
       if (isOpen) {
          // first get all nondeleted pools
-         this.availablePools = agentStore.pools.map(pool => { return { key: pool.id, name: pool.name, pool: pool, agentsAssigned: [] }; });
+         this.availablePools = agentStore.filterValidPools().map(pool => { return { key: pool.id, name: pool.name, pool: pool, agentsAssigned: [] }; });
          this.agentChangeState = [];
          this.selectedPools = [];
          this.agentsSelectedTooltip = "";
@@ -1633,6 +1688,18 @@ const PoolEditorModal: React.FC = observer(() => {
          case 'name':
             const color = item.pool.colorValue;
             const textColor = "white";
+            if (item.configManaged === true) {
+               return (
+                  <Stack styles={{ root: { height: '100%', } }} horizontal verticalAlign="center" tokens={{ childrenGap: 4 }}>
+                     <Stack.Item align={"center"}>
+                        <Text styles={{ root: { padding: '4px 8px', backgroundColor: color, color: textColor, borderRadius: 2, fontSize: '8pt', fontFamily: 'Horde Open Sans SemiBold' } }}>{item.pool.name}</Text>
+                     </Stack.Item>
+                     <TooltipHost content="Managed via config files">
+                        <Icon iconName="Lock" styles={{ root: { fontSize: 10 }}} />
+                     </TooltipHost>
+                  </Stack>
+               );
+            }
             return (
                <Stack styles={{ root: { height: '100%', } }} horizontal>
                   <Stack.Item align={"center"}>
@@ -1653,6 +1720,9 @@ const PoolEditorModal: React.FC = observer(() => {
          case 'numMachines':
             return <Stack styles={{ root: { height: '100%', } }} horizontal horizontalAlign={'center'}><Stack.Item align={"center"}>{item.numAgentsAssigned}</Stack.Item></Stack>;
          case 'del':
+            if (item.configManaged === true) {
+               return null;
+            }
             return <Stack styles={{ root: { height: '100%', } }} horizontal horizontalAlign={"center"}>
                <Stack.Item grow={0} align={"center"}>
                   <IconButton iconProps={{ iconName: 'Cancel' }} onClick={(event: any) => { editPoolsModalState.setPoolDeleted(item); }} />
@@ -1986,18 +2056,21 @@ const SearchUpdate: React.FC = observer(() => {
    return null;
 });
 
-const AgentViewInner: React.FC<{ agentId?: string, poolId?: string, searchParams?: URLSearchParams, agentView?: boolean }> = observer(({ agentId, poolId, searchParams, agentView }) => {
+const AgentViewInner: React.FC<{ agentId?: string, poolId?: string, searchParams?: URLSearchParams, agentView?: boolean, agents?: AgentData[] }> = observer(({ agentId, poolId, searchParams, agentView, agents: externalAgents }) => {
 
    poolId = poolId?.toLowerCase();
+
+   const hasExternalAgents = !!externalAgents;
 
    const [initAgentUpdater, setInitAgentUpdater] = useState(false);
 
    useEffect(() => {
+      if (hasExternalAgents) return;
       const interval = setInterval(() => {
          agentStore.update(true)
       }, 15000);
       return () => clearInterval(interval);
-   }, []);
+   }, [hasExternalAgents]);
 
    // subscribe
    if (localState.searchUpdated) { }
@@ -2005,7 +2078,8 @@ const AgentViewInner: React.FC<{ agentId?: string, poolId?: string, searchParams
    const agentStyles = getAgentStyles();
 
    if (!initAgentUpdater) {
-      agentStore.update().then(() => {
+      const initPromise = hasExternalAgents ? agentStore.updatePools() : agentStore.update();
+      initPromise.then(() => {
          localState.resetState();
          if (searchParams) {
             localState.stateFromSearch(searchParams);
@@ -2022,9 +2096,11 @@ const AgentViewInner: React.FC<{ agentId?: string, poolId?: string, searchParams
       </Stack>
    }
 
+   const effectiveAgents = externalAgents ?? agentStore.agents;
+
    let activeAgent: AgentData | undefined = undefined;
    if (agentId) {
-      activeAgent = agentStore.agents.find(agent => agent.id === agentId);
+      activeAgent = effectiveAgents.find(agent => agent.id === agentId);
    }
 
    // if(activeAgent) {
@@ -2188,20 +2264,17 @@ const AgentViewInner: React.FC<{ agentId?: string, poolId?: string, searchParams
                   toCheck = "Unknown";
                }
                break;
-            case 'storage':
-               if (localState.columnSearchState['storage'][agent.id]) {
-                  toCheck = localState.columnSearchState['storage'][agent.id];
-               }
-               else {
-                  let diskFree: string | number | null = getAgentCapability(agent, "DiskFreeSpace");
-                  let diskCapacity: string | number | null = getAgentCapability(agent, "DiskTotalSize");
-                  toCheck = "Unknown";
-                  if (diskFree !== null && diskCapacity !== null) {
-                     diskFree = Number(diskFree) / 1073741824;
-                     diskCapacity = Number(diskCapacity) / 1073741824;
-                     const percentage = (diskCapacity - diskFree) / diskCapacity;
-                     toCheck = (diskCapacity - (percentage * diskCapacity)).toFixed(0);
-                  }
+            case 'workingStorage':
+            case 'systemStorage':
+               const filterConfig = STORAGE_COLUMNS[localState.searchState?.columnMode ?? 'workingStorage'];
+               if (localState.columnSearchState[filterConfig.searchStateKey][agent.id]) {
+                  toCheck = String(localState.columnSearchState[filterConfig.searchStateKey][agent.id]);
+               } else {
+                  const diskFree = getAgentCapability(agent, filterConfig.freeCapability);
+                  const diskTotal = getAgentCapability(agent, filterConfig.totalCapability);
+                  toCheck = (diskFree !== null && diskTotal !== null)
+                     ? String(getFreeDiskSpaceInGB(Number(diskFree), Number(diskTotal)))
+                     : 'Unknown';
                }
                break;
             case 'comment':
@@ -2243,6 +2316,74 @@ const AgentViewInner: React.FC<{ agentId?: string, poolId?: string, searchParams
       }
    }
 
+   function getStorageMetrics(agent: AgentData, config: StorageColumnConfig): {
+      freeGiB: number;
+      percentUsed: number;
+      displayText: string;
+   } {
+      const diskFree = getAgentCapability(agent, config.freeCapability);
+      const diskTotal = getAgentCapability(agent, config.totalCapability);
+
+      if (diskFree === null || diskTotal === null) {
+         return { freeGiB: 0, percentUsed: 0, displayText: 'Unknown' };
+      }
+
+      const freeGiB = Number(diskFree) / BYTES_PER_GIB;
+      const totalGiB = Number(diskTotal) / BYTES_PER_GIB;
+      const percentUsed = (totalGiB - freeGiB) / totalGiB;
+
+      return {
+         freeGiB,
+         percentUsed,
+         displayText: freeGiB.toLocaleString(undefined, { maximumFractionDigits: 0 }) + ' GiB Free'
+      };
+   }
+
+   function renderStorageCell(agent: AgentData, columnKey: string): JSX.Element {
+      const config = STORAGE_COLUMNS[columnKey];
+      const metrics = getStorageMetrics(agent, config);
+
+      // Update search state for sorting/filtering
+      localState.columnSearchState[config.searchStateKey][agent.id] = metrics.freeGiB;
+
+      // Nudge percentage slightly for progress bar visual
+      const nudgedPercent = metrics.percentUsed * 0.965;
+
+      return (
+         <Stack horizontal horizontalAlign={"center"}>
+            <Stack horizontal horizontalAlign="end" styles={{ root: { minWidth: 80, maxWidth: 80 } }}>
+               <Text styles={{ root: { marginRight: 10, marginTop: 7 } }}>
+                  {metrics.displayText}
+               </Text>
+            </Stack>
+            <Stack horizontal styles={{ root: { minWidth: 110, maxWidth: 110 } }}>
+               <ProgressIndicator
+                  barHeight={15}
+                  styles={{
+                     progressBar: {
+                        height: dashboard.darktheme ? 13 : 16,
+                        marginLeft: dashboard.darktheme ? 1 : 0,
+                        marginTop: dashboard.darktheme ? 2 : 0
+                     },
+                     progressTrack: { width: '98%', border: '1px solid !important' },
+                     root: { width: 110 }
+                  }}
+                  percentComplete={nudgedPercent}
+               />
+            </Stack>
+         </Stack>
+      );
+   }
+
+   function getFreeDiskSpaceInGB(diskFree: number, diskCapacity: number): string | undefined {
+      if (diskFree === null || diskCapacity === null) {
+         return undefined;
+      }
+
+      const freeGB = diskFree / BYTES_PER_GIB;
+      return freeGB.toFixed(0);
+   }
+
    function sortAgents(a: AgentData, b: AgentData) {
       // sort differently depending on which column this is
       const sortedCol = localState.columnsState.find(c => c.isSorted === true)!;
@@ -2273,11 +2414,15 @@ const AgentViewInner: React.FC<{ agentId?: string, poolId?: string, searchParams
             return (left.version ?? "").toLocaleLowerCase().localeCompare(right.version ?? "");
          case 'taskTime':
             return getTaskTime(left) - getTaskTime(right);
-         case 'storage':
-            if (localState.columnSearchState['storage'][left.id] && localState.columnSearchState['storage'][right.id]) {
-               return localState.columnSearchState['storage'][left.id] - localState.columnSearchState['storage'][right.id];
+         case 'workingStorage':
+         case 'systemStorage':
+            const sortConfig = STORAGE_COLUMNS[sortedCol.key];
+            const leftVal = localState.columnSearchState[sortConfig.searchStateKey][left.id];
+            const rightVal = localState.columnSearchState[sortConfig.searchStateKey][right.id];
+            if (leftVal !== undefined && rightVal !== undefined) {
+               return leftVal - rightVal;
             }
-            return Number(getAgentCapability(left, "DiskFreeSpace")) - Number(getAgentCapability(right, "DiskFreeSpace"));
+            return Number(getAgentCapability(left, sortConfig.freeCapability) ?? 0) - Number(getAgentCapability(right, sortConfig.freeCapability) ?? 0);
          case 'comment':
             if (localState.columnSearchState['comment'][left.id] && localState.columnSearchState['comment'][right.id]) {
                return localState.columnSearchState['comment'][left.id].localeCompare(localState.columnSearchState['comment'][right.id]);
@@ -2360,14 +2505,14 @@ const AgentViewInner: React.FC<{ agentId?: string, poolId?: string, searchParams
       localState.setAgentId(undefined);
    }
 
-   const totalPoolSize = agentStore.agents.filter((a) => {
+   const totalPoolSize = effectiveAgents.filter((a) => {
       if (!a.pools) {
          return false;
       }
       return !poolId || a.pools.indexOf(poolId) !== -1
    }).length;
 
-   let agentItems = agentStore.agents.filter(filterAgents, localState.agentFilter).sort(sortAgents);
+   let agentItems = effectiveAgents.filter(filterAgents, localState.agentFilter).sort(sortAgents);
 
    if (poolId) {
       agentItems = agentItems.filter((item => {
@@ -2875,40 +3020,9 @@ const AgentViewInner: React.FC<{ agentId?: string, poolId?: string, searchParams
                   </Text>
                </Stack.Item>
             </Stack>);
-         case 'storage':
-            let diskFree: string | number | null = getAgentCapability(agent, "DiskFreeSpace");
-            let diskCapacity: string | number | null = getAgentCapability(agent, "DiskTotalSize");
-
-            let realPercentage = 0;
-            let nudgedPercentage = 0;
-            let descVal = "Unknown";
-            let descNumber = 0;
-            if (diskFree !== null && diskCapacity !== null) {
-               diskFree = Number(diskFree) / 1073741824;
-               diskCapacity = Number(diskCapacity) / 1073741824;
-               realPercentage = (diskCapacity - diskFree) / diskCapacity;
-               // nudge percentage for the progress bar length
-               nudgedPercentage = realPercentage * .965;
-               descNumber = (diskCapacity - (realPercentage * diskCapacity));
-               descVal = descNumber.toLocaleString(undefined, { maximumFractionDigits: 0 }) + " GiB Free";
-            }
-            localState.columnSearchState['storage'][agent.id] = descNumber;
-            return <Stack horizontal horizontalAlign={"center"}>
-               <Stack horizontal horizontalAlign={"end"} styles={{ root: { minWidth: 80, maxWidth: 80 } }}>
-                  <Text styles={{ root: { marginRight: 10, marginTop: 7 } }}>{descVal}</Text>
-               </Stack>
-               <Stack horizontal styles={{ root: { minWidth: 110, maxWidth: 110 } }}>
-                  <ProgressIndicator
-                     barHeight={15}
-                     styles={{
-                        progressBar: { height: dashboard.darktheme ? 13 : 16, marginLeft: dashboard.darktheme ? 1 : 0, marginTop: dashboard.darktheme ? 2 : 0 },
-                        progressTrack: { width: '98%', border: '1px solid !important' },
-                        root: { width: 110 }
-                     }}
-                     percentComplete={nudgedPercentage}
-                  />
-               </Stack>
-            </Stack>;
+         case 'workingStorage':
+         case 'systemStorage':
+            return renderStorageCell(agent, column!.key);
          case 'comment':
             localState.columnSearchState['comment'][agent.id] = agent.comment ?? "";
             return (<Stack styles={{ root: { height: '100%', } }} horizontal horizontalAlign={"center"}>
@@ -2929,7 +3043,7 @@ const AgentViewInner: React.FC<{ agentId?: string, poolId?: string, searchParams
    }
 });
 
-export const AgentPanel: React.FC<{ agentId?: string, poolId?: string, agentView?: boolean }> = observer(({ agentId, agentView, poolId }) => {
+export const AgentPanel: React.FC<{ agentId?: string, poolId?: string, agentView?: boolean, agents?: AgentData[] }> = observer(({ agentId, agentView, poolId, agents }) => {
 
    // adjust automatically to viewport changes
    useWindowSize();
@@ -2941,7 +3055,7 @@ export const AgentPanel: React.FC<{ agentId?: string, poolId?: string, agentView
    localState.updateColumns();
 
    return <Stack>
-      <AgentViewInner agentId={localState.searchState?.agentId} agentView={agentView} poolId={poolId} />
+      <AgentViewInner agentId={localState.searchState?.agentId} agentView={agentView} poolId={poolId} agents={agents} />
    </Stack>
 
 })

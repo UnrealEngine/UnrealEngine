@@ -30,10 +30,8 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<FAudioEventLogDashboardEntry> CreateNewEntry(const FAudioEventLogMessage& Msg);
 
-#if WITH_EDITOR
 		void OnCacheChunkOverwritten(const double NewCacheStartTimestamp);
 		double GetAboutToBeDeletedFromCacheTimeThreshold() const;
-#endif // WITH_EDITOR
 
 		FAudioEventLogMessages TraceMessages;
 
@@ -41,6 +39,7 @@ namespace UE::Audio::Insights
 		{
 			const FString ActorLabel;
 			const FName ActorIconName;
+			const FString AudioComponentName;
 			const ::Audio::FDeviceId AudioDeviceId = 0;
 		};
 

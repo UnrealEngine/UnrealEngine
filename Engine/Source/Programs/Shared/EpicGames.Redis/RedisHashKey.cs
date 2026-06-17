@@ -20,7 +20,7 @@ namespace EpicGames.Redis
 		/// Implicit conversion to typed redis key.
 		/// </summary>
 		/// <param name="key">Key to convert</param>
-		public static implicit operator RedisHashKey<T>(string key) => new RedisHashKey<T>(new RedisKey(key));
+		public static implicit operator RedisHashKey<T>(string key) => new(new RedisKey(key));
 	}
 
 	/// <summary>
@@ -34,7 +34,7 @@ namespace EpicGames.Redis
 		/// Implicit conversion to typed redis key.
 		/// </summary>
 		/// <param name="key">Key to convert</param>
-		public static implicit operator RedisHashKey<TName, TValue>(string key) => new RedisHashKey<TName, TValue>(new RedisKey(key));
+		public static implicit operator RedisHashKey<TName, TValue>(string key) => new(new RedisKey(key));
 	}
 
 	/// <inheritdoc cref="HashEntry"/>
@@ -247,7 +247,7 @@ namespace EpicGames.Redis
 
 			HashRecordInfo<TRecord> recordInfo = HashRecordInfo<TRecord>.Instance;
 
-			TRecord record = new TRecord();
+			TRecord record = new();
 			for (int idx = 0; idx < selectors.Length; idx++)
 			{
 				recordInfo.SetProperty(record, names[idx], values[idx]);
@@ -291,7 +291,7 @@ namespace EpicGames.Redis
 		{
 			HashRecordInfo<TRecord> recordInfo = HashRecordInfo<TRecord>.Instance;
 
-			TRecord value = new TRecord();
+			TRecord value = new();
 
 			HashEntry[] entries = await target.HashGetAllAsync(key.Inner, flags);
 			foreach (HashEntry entry in entries)
@@ -379,7 +379,7 @@ namespace EpicGames.Redis
 
 			public HashRecordInfo()
 			{
-				List<HashPropertyInfo<T>> properties = new List<HashPropertyInfo<T>>();
+				List<HashPropertyInfo<T>> properties = [];
 				foreach (PropertyInfo propertyInfo in typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance))
 				{
 					properties.Add(new HashPropertyInfo<T>(propertyInfo));
@@ -446,7 +446,7 @@ namespace EpicGames.Redis
 		/// <inheritdoc cref="IDatabaseAsync.HashSetAsync(RedisKey, HashEntry[], CommandFlags)"/>
 		public static Task HashSetAsync<TName, TValue>(this IDatabaseAsync target, RedisHashKey<TName, TValue> key, IEnumerable<HashEntry<TName, TValue>> entries, CommandFlags flags = CommandFlags.None)
 		{
-			return target.HashSetAsync(key.Inner, entries.Select(x => (HashEntry)x).ToArray(), flags);
+			return target.HashSetAsync(key.Inner, [.. entries.Select(x => (HashEntry)x)], flags);
 		}
 
 		#endregion

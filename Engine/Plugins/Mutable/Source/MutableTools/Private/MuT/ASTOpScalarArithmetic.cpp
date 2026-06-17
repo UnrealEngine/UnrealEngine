@@ -3,7 +3,7 @@
 #include "MuT/ASTOpScalarArithmetic.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
@@ -37,11 +37,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpScalarArithmetic::Hash() const
+	uint32 ASTOpScalarArithmetic::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(A.child().get());
-		hash_combine(Result, B.child().get());
-		hash_combine(Result, Operation);
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(A));
+		Result = HashCombineFast(Result, GetTypeHash(B));
+		Result = HashCombineFast(Result, GetTypeHash(Operation));
+		
 		return Result;
 	}
 
@@ -66,17 +69,26 @@ namespace UE::Mutable::Private
 	void ASTOpScalarArithmetic::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ArithmeticArgs Args;
+			FOperation::ArithmeticArgs Args;
 			FMemory::Memzero(Args);
 
-			if (A) Args.A = A->linkedAddress;
-			if (B) Args.B = B->linkedAddress;
+			if (A) 
+			{
+				Args.A = A->LinkedAddress;
+			}
+
+			if (B) 
+			{
+				Args.B = B->LinkedAddress;
+			}
+
 			Args.Operation = Operation;
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

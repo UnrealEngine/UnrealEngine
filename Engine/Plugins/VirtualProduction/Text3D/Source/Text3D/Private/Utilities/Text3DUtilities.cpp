@@ -2,10 +2,12 @@
 
 #include "Utilities/Text3DUtilities.h"
 
+#include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Engine/FontFace.h"
 #include "Fonts/CompositeFont.h"
 #include "Misc/Paths.h"
+#include "Subsystems/Text3DBuildSystem.h"
 #include "Text3DComponent.h"
 #include "Text3DModule.h"
 
@@ -32,6 +34,19 @@ THIRD_PARTY_INCLUDES_END
 #endif
 
 #define LOCTEXT_NAMESPACE "Text3DUtilities"
+
+IText3DBuildSystemInterface* UE::Text3D::Utilities::FindBuildSystem(const UObject* InWorldContextObject)
+{
+	if (!GEngine)
+	{
+		return nullptr;
+	}
+	if (const UWorld* const World = GEngine->GetWorldFromContextObject(InWorldContextObject, EGetWorldErrorMode::LogAndReturnNull))
+	{
+		return World->GetSubsystem<UText3DBuildSystem>();
+	}
+	return nullptr;
+}
 
 bool UE::Text3D::Utilities::Font::GetSanitizeFontName(const UFont* InFont, FString& OutFontName)
 {
@@ -123,8 +138,14 @@ bool UE::Text3D::Utilities::Font::GetFontStyle(const UFont* InFont, EText3DFontS
 		{
 			const TArray<uint8> Data = FaceData->GetData();
 
-			FT_Face FreeTypeFace;
-			FT_New_Memory_Face(FText3DModule::GetFreeTypeLibrary(), Data.GetData(), Data.Num(), 0, &FreeTypeFace);
+			FT_Face FreeTypeFace = nullptr;
+			const FT_Error Error = FT_New_Memory_Face(FText3DModule::GetFreeTypeLibrary(), Data.GetData(), Data.Num(), 0, &FreeTypeFace);
+			if (Error)
+			{
+				// We assume the face is null if the function errored
+				ensureAlwaysMsgf(FreeTypeFace == nullptr, TEXT("FT_New_Memory_Face failed but also returned a non-null FT_Face. This is unexpected and may leak memory!"));
+				FreeTypeFace = nullptr;
+			}
 
 			if (FreeTypeFace)
 			{
@@ -168,7 +189,7 @@ bool UE::Text3D::Utilities::Font::GetFontStyle(const UFont* InFont, EText3DFontS
 
 	return true;
 #else
-	UE_LOG(LogText3D, Warning, TEXT("FreeType is not available, cannot proceed without it"))
+	UE_LOGF(LogText3D, Warning, "FreeType is not available, cannot proceed without it")
 	return false;
 #endif
 }
@@ -214,7 +235,7 @@ bool UE::Text3D::Utilities::Font::GetFontStyle(const FText3DFontFamily& InFontFa
 
 	return true;
 #else
-	UE_LOG(LogText3D, Warning, TEXT("FreeType is not available, cannot proceed without it"))
+	UE_LOGF(LogText3D, Warning, "FreeType is not available, cannot proceed without it")
 	return false;
 #endif
 }

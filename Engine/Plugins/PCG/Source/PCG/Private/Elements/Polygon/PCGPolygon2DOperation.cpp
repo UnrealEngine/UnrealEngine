@@ -24,6 +24,11 @@ FText UPCGPolygon2DOperationSettings::GetNodeTooltipText() const
 	return LOCTEXT("NodeTooltip", "Performs polygon operations between the inputs.");
 }
 
+TArray<FPCGPreConfiguredSettingsInfo> UPCGPolygon2DOperationSettings::GetPreconfiguredInfo() const
+{
+	return FPCGPreConfiguredSettingsInfo::PopulateFromEnum<EPCGPolygonOperation>({}, FTextFormat(LOCTEXT("PreconfigureInfo", "Polygon {0}")), FTextFormat(LOCTEXT("TooltipTextFormat", "{0}")));
+}
+
 EPCGChangeType UPCGPolygon2DOperationSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
 {
 	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(PropertyChangedEvent);
@@ -47,6 +52,17 @@ void UPCGPolygon2DOperationSettings::ApplyDeprecationBeforeUpdatePins(UPCGNode* 
 	}
 }
 #endif // WITH_EDITOR
+
+void UPCGPolygon2DOperationSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo)
+{
+	if (const UEnum* EnumPtr = StaticEnum<EPCGPolygonOperation>())
+	{
+		if (EnumPtr->IsValidEnumValue(PreconfiguredInfo.PreconfiguredIndex))
+		{
+			Operation = EPCGPolygonOperation(PreconfiguredInfo.PreconfiguredIndex);
+		}
+	}
+}
 
 FString UPCGPolygon2DOperationSettings::GetAdditionalTitleInformation() const
 {

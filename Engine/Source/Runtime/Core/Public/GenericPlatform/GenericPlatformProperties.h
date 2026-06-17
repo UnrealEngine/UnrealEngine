@@ -83,6 +83,14 @@ struct FGenericPlatformProperties
 	}
 
 	/**
+	 *	Gets whether this was a merged modules build or not
+	 */
+	static constexpr UE_FORCEINLINE_HINT bool IsMergedModulesBuild()
+	{
+		return UE_MERGED_MODULES;
+	}
+
+	/**
 	 *	Gets whether this was a program or not
 	 */
 	static constexpr UE_FORCEINLINE_HINT bool IsProgram()
@@ -322,6 +330,12 @@ struct FGenericPlatformProperties
 	 
 	// Whether the platform requires an original release version to make a patch
 	static constexpr UE_FORCEINLINE_HINT bool RequiresOriginalReleaseVersionForPatch()
+	{
+		return false;
+	}
+
+	// Whether the platform has non-trivial patching requirements, where regular workflows may result in invalid patches
+	static constexpr UE_FORCEINLINE_HINT bool HasNonTrivialPatchGeneration()
 	{
 		return false;
 	}

@@ -26,7 +26,7 @@ class FConfigPropertyConfigFileStateCellPresenter : public TSharedFromThis< FCon
 public:
 
 	FConfigPropertyConfigFileStateCellPresenter(const TSharedPtr< IPropertyHandle > PropertyHandle);
-	virtual ~FConfigPropertyConfigFileStateCellPresenter() {}
+	virtual ~FConfigPropertyConfigFileStateCellPresenter() = default;
 
 
 	/** Begin IPropertyTableCellPresenter interface */

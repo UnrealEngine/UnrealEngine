@@ -36,6 +36,8 @@ namespace ESplitScreenType
 		ThreePlayer_Vertical,
 		//3 Player horizontal split
 		ThreePlayer_Horizontal,
+		//3 Player grid split
+		ThreePlayer_Grid,
 		// 4 Player grid split
 		FourPlayer_Grid,
 		// 4 Player vertical split

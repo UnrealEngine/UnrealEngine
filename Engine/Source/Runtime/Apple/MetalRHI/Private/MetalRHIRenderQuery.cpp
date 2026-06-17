@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "MetalRHIRenderQuery.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalDevice.h"
 #include "MetalRHIPrivate.h"
 #include "MetalDynamicRHI.h"
@@ -20,16 +21,22 @@
 #pragma mark - Metal RHI Private Query Buffer Resource Class -
 
 static int32 GMetalMaxQueryBufferSize = 1024 * 256;
-
 static FAutoConsoleVariableRef CVarMetalMaxQueryBufferSize(
 	TEXT("rhi.Metal.MaxQueryBufferSize"),
 	GMetalMaxQueryBufferSize,
 	TEXT("Maximum size of the the query buffer in a single context. Default = 512kb on Mac and 256k on iOS"),
 	ECVF_ReadOnly);
 
+static int32 GQueryUseControlPrecisionBit = 1;
+FAutoConsoleVariableRef CVarQueryUseControlPrecisionBit(
+	TEXT("rhi.Metal.QueryUseControlPrecisionBit"),
+	GQueryUseControlPrecisionBit,
+	TEXT("Whether to use VisibilityResultModeCounting (if supported) when doing a render query. (Default : 1 (on), 0 (off))\n"),
+	ECVF_ReadOnly
+);
+
 FMetalQueryBuffer::FMetalQueryBuffer(FMetalQueryBufferPool* InPool, FMetalBufferPtr InBuffer)
-	: FRHIResource(RRT_TimestampCalibrationQuery)
-	, Pool(InPool)
+	: Pool(InPool)
 	, Buffer(InBuffer)
 	, WriteOffset(0)
 {
@@ -38,15 +45,9 @@ FMetalQueryBuffer::FMetalQueryBuffer(FMetalQueryBufferPool* InPool, FMetalBuffer
 
 FMetalQueryBuffer::~FMetalQueryBuffer()
 {
-	if (GIsMetalInitialized)
+	if (GIsMetalInitialized && Buffer && Pool)
 	{
-		if (Buffer)
-		{
-			if (Pool)
-			{
-				Pool->ReleaseQueryBuffer(Buffer);
-			}
-		}
+		Pool->ReleaseQueryBuffer(Buffer);
 	}
 }
 
@@ -143,9 +144,7 @@ FMetalQueryBufferRef FMetalQueryBufferPool::AcquireQueryBuffer(uint32_t NumOcclu
 		Buffer = Buffers.Pop();
 	}
 	else
-	{
-		METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("AllocBuffer: %llu, %llu"), BufferSize, MTL::ResourceStorageModeShared)));
-		
+	{		
 		MTL::ResourceOptions HazardTrackingMode = MTL::ResourceHazardTrackingModeUntracked;
 		static bool bSupportsHeaps = Device.SupportsFeature(EMetalFeaturesHeaps);
 		if(bSupportsHeaps)
@@ -345,7 +344,7 @@ void FMetalRHIRenderQuery::Begin(FMetalRHICommandContext* Context)
 
 			Buffer.bCompleted = false;
 
-			if ((GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5) && Device.SupportsFeature(EMetalFeaturesCountingQueries))
+			if (Device.SupportsFeature(EMetalFeaturesCountingQueries) && (GQueryUseControlPrecisionBit > 0))
 			{
 				Context->GetStateCache().SetVisibilityResultMode(MTL::VisibilityResultModeCounting, Buffer.Offset);
 			}

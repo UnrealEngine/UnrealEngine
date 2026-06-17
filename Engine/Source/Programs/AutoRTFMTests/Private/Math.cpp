@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
 
 #include <math.h>
@@ -11,11 +12,11 @@ namespace
 
 // Check calls Function outside a transaction, in an aborted transaction and
 // committed transaction. The value returned when called in the committed
-// transation is expected to match the value returned when called outside the
+// transaction is expected to match the value returned when called outside the
 // transaction.
 // Function must be the deterministic function with the signature 'T()'.
 template<typename FUNC>
-void Check(FUNC&& Function)
+void Check(AUTORTFM_IMPLICIT_ENABLE FUNC&& Function)
 {
 	using T = decltype(Function());
 	const T Expected = Function();
@@ -38,7 +39,7 @@ void Check(FUNC&& Function)
 	{
 		T Got = Zero;
 
-		AutoRTFM::Commit([&] { Got = Function(); });
+		AutoRTFM::Testing::Commit([&] { Got = Function(); });
 
 		REQUIRE(Expected == Got);
 	}
@@ -318,6 +319,6 @@ TEST_CASE("Math.rand")
 
 	SECTION("With Commit")
 	{
-		AutoRTFM::Commit([&] { rand(); });
+		AutoRTFM::Testing::Commit([&] { rand(); });
 	}
 }

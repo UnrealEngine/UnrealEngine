@@ -516,7 +516,7 @@ void FOnlineUserCloudInterfaceIOS::InitCloudSave(bool InIOSAlwaysSyncCloudFiles)
     }
     else
     {
-		FCoreDelegates::OnPostEngineInit.AddLambda(RegisterItems, this);
+		FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems, this);
     }
 }
 

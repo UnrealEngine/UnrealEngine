@@ -5,8 +5,8 @@
 #include "CoreMinimal.h"
 
 #include "Models/SwarmReview.h"
-#include "Services/Interfaces/ISubmitToolService.h"
-#include "Services/Interfaces/ISTSourceControlService.h"
+#include "Logic/Services/Interfaces/ISubmitToolService.h"
+#include "Logic/Services/Interfaces/ISTSourceControlService.h"
 
 #include "HttpModule.h"
 
@@ -59,21 +59,19 @@ public:
 	const TArray<FString> GetUsersInSwarmTag() const;
 
 private:
-	const FString& GetSwarmURL();
-	FString ReviewsURL() const;
-
+	FString ReviewsURL();
 
 private:
 	TSharedPtr<IHttpRequest> CreateSwarmRequest;
 	TSharedPtr<IHttpRequest> UpdateSwarmRequest;
 
 	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
+	UE::Tasks::TTask<TSharedRef<FSCCommand>> GetSwarmURLTask;
 	FString SwarmURL;
 	TUniquePtr<FSwarmReview> Review = nullptr;
 
-	bool bCanConnect;
-	TArray<TSharedPtr<FUserData>>* Users;
-	TArray<TSharedPtr<FString>>* Groups;
+	TArray<TSharedPtr<FUserData>>* Users = nullptr;
+	TArray<TSharedPtr<FString>>* Groups = nullptr;
 };
 
 Expose_TNameOf(FSwarmService);

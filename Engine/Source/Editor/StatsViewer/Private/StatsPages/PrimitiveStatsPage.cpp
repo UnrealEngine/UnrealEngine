@@ -198,15 +198,14 @@ struct PrimitiveStatsGenerator
 			// Don't list pending kill components.
 			&&	IsValid(InPrimitiveComponent) )
 		{
-			// Retrieve relevant lights.
-			TArray<const ULightComponent*> RelevantLights;
-			World->Scene->GetRelevantLights( InPrimitiveComponent, &RelevantLights );
+			// Retrieve number of relevant lights.
+			const int32 RelevantLightCount = World->Scene->GetRelevantLightCount(InPrimitiveComponent);
 
 			// Only look for relevant lights if we aren't unlit.
 			if( !bUsesOnlyUnlitMaterials )
 			{
 				// Lightmap and shadow map lights are calculated above, per component type, infer the "other" light count here
-				LightsOtherCount = RelevantLights.Num() >= LightsLMCount ? RelevantLights.Num() - LightsLMCount : 0;
+				LightsOtherCount = RelevantLightCount >= LightsLMCount ? RelevantLightCount - LightsLMCount : 0;
 			}
 
 			// Figure out memory used by light and shadow maps and light/ shadow map resolution.

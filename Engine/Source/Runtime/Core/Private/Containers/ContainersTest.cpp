@@ -16,6 +16,7 @@
 #include "Stats/StatsMisc.h"
 #include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
+#include "Containers/HashTable.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -295,6 +296,90 @@ namespace
 			    TestKeyGenerator<Tj>::GetKey(Input + 100));
 		}
 	};
+
+	template <typename ArrayType>
+	void RunPadToNumTests(const typename ArrayType::ElementType& PaddingValue1, const typename ArrayType::ElementType& PaddingValue2)
+	{
+		using ElementType = typename ArrayType::ElementType;
+
+		ArrayType Array;
+
+		// Check padding an empty array
+		{
+			auto Result = Array.PadToNumDefaulted(0);
+			check(Result == 0);
+			check(Array.IsEmpty());
+		}
+		{
+			auto Result = Array.PadToNum(0, PaddingValue1);
+			check(Result == 0);
+			check(Array.IsEmpty());
+		}
+
+		// Check padding with a value
+		{
+			auto Result = Array.PadToNumDefaulted(5);
+			check(Result == 5);
+			check(Array.Num() == 5);
+			check(Array == (ArrayType{ ElementType{}, ElementType{}, ElementType{}, ElementType{}, ElementType{} }));
+		}
+
+		// Check underpadding
+		{
+			auto Result = Array.PadToNumDefaulted(4);
+			check(Result == 0);
+			check(Array.Num() == 5);
+			check(Array == (ArrayType{ ElementType{}, ElementType{}, ElementType{}, ElementType{}, ElementType{} }));
+		}
+		{
+			auto Result = Array.PadToNum(4, PaddingValue1);
+			check(Result == 0);
+			check(Array.Num() == 5);
+			check(Array == (ArrayType{ ElementType{}, ElementType{}, ElementType{}, ElementType{}, ElementType{} }));
+		}
+
+		// Check adding exact padding
+		{
+			auto Result = Array.PadToNumDefaulted(5);
+			check(Result == 0);
+			check(Array.Num() == 5);
+			check(Array == (ArrayType{ ElementType{}, ElementType{}, ElementType{}, ElementType{}, ElementType{} }));
+		}
+		{
+			auto Result = Array.PadToNum(5, PaddingValue1);
+			check(Result == 0);
+			check(Array.Num() == 5);
+			check(Array == (ArrayType{ ElementType{}, ElementType{}, ElementType{}, ElementType{}, ElementType{} }));
+		}
+
+		// Check adding 1 more padding value to non-empty arrays
+		{
+			auto Result = Array.PadToNumDefaulted(6);
+			check(Result == 1);
+			check(Array.Num() == 6);
+			check(Array == (ArrayType{ ElementType{}, ElementType{}, ElementType{}, ElementType{}, ElementType{}, ElementType{} }));
+		}
+		{
+			auto Result = Array.PadToNum(7, PaddingValue1);
+			check(Result == 1);
+			check(Array.Num() == 7);
+			check(Array == (ArrayType{ ElementType{}, ElementType{}, ElementType{}, ElementType{}, ElementType{}, ElementType{}, PaddingValue1 }));
+		}
+
+		// Check adding multiple padding to non-empty arrays
+		{
+			auto Result = Array.PadToNumDefaulted(10);
+			check(Result == 3);
+			check(Array.Num() == 10);
+			check(Array == (ArrayType{ ElementType{}, ElementType{}, ElementType{}, ElementType{}, ElementType{}, ElementType{}, PaddingValue1, ElementType{}, ElementType{}, ElementType{} }));
+		}
+		{
+			auto Result = Array.PadToNum(14, PaddingValue2);
+			check(Result == 4);
+			check(Array.Num() == 14);
+			check(Array == (ArrayType{ ElementType{}, ElementType{}, ElementType{}, ElementType{}, ElementType{}, ElementType{}, PaddingValue1, ElementType{}, ElementType{}, ElementType{}, PaddingValue2, PaddingValue2, PaddingValue2, PaddingValue2 }));
+		}
+	}
 
 	template <typename MapType, typename KeyType>
 	void RunMapTests()
@@ -729,21 +814,24 @@ namespace
 			check(Map.Remove(Key1) == 1);
 			check(Map.Remove(Key2) == 1);
 
-			// Re-add the 2 elements in the same order. Without the call to SortFreeList()
-			// the elements would end up in a different locations/order compared to the
-			// original insertions. SortFreeList() should ensure that re-adding the elements
-			// gives use the same container layout as long as we perform the same operations
-			// in the same order as before.
-			Map.SortFreeList();
-			Map.Add(Key1, Value);
-			Map.Add(Key2, Value);
-			const FContainerTestValueType* NewValuePtr0 = Map.Find(Key0);
-			const FContainerTestValueType* NewValuePtr1 = Map.Find(Key1);
-			const FContainerTestValueType* NewValuePtr2 = Map.Find(Key2);
+			if constexpr (requires { Map.SortFreeList(); })
+			{
+				// Re-add the 2 elements in the same order. Without the call to SortFreeList()
+				// the elements would end up in a different locations/order compared to the
+				// original insertions. SortFreeList() should ensure that re-adding the elements
+				// gives use the same container layout as long as we perform the same operations
+				// in the same order as before.
+				Map.SortFreeList();
+				Map.Add(Key1, Value);
+				Map.Add(Key2, Value);
+				const FContainerTestValueType* NewValuePtr0 = Map.Find(Key0);
+				const FContainerTestValueType* NewValuePtr1 = Map.Find(Key1);
+				const FContainerTestValueType* NewValuePtr2 = Map.Find(Key2);
 
-			check(ValuePtr0 == NewValuePtr0);
-			check(ValuePtr1 == NewValuePtr1);
-			check(ValuePtr2 == NewValuePtr2);
+				check(ValuePtr0 == NewValuePtr0);
+				check(ValuePtr1 == NewValuePtr1);
+				check(ValuePtr2 == NewValuePtr2);
+			}
 		}
 	}
 
@@ -785,7 +873,7 @@ namespace
 		// Add elements in stably randomized order
 		for (int32 i = 0; i < NumObjects; i++)
 		{
-			Map.Add(KeyArray[i], FString(TEXT("New Value")));
+			Map.Add(KeyArray[i], FString("New Value"));
 		}
 
 		// Now do searches
@@ -1080,6 +1168,9 @@ bool FContainersSmokeTest::RunTest( const FString& Parameters )
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContainersFullTest, "System.Core.Containers.Full", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 bool FContainersFullTest::RunTest(const FString& Parameters)
 {
+	RunPadToNumTests<TArray<int32>>(5, 7);
+	RunPadToNumTests<TArray<FString>>("Hello", "World");
+
 	RunMapTests<TMap<int32, FContainerTestValueType>, int32>();
 	RunMapTests<TMap<FName, FContainerTestValueType>, FName>();
 	RunMapTests<TMap<FString, FContainerTestValueType>, FString>();
@@ -1183,7 +1274,7 @@ bool FContainerPerformanceTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-namespace
+namespace ContainersTSetTest
 {
 	struct FRecorder
 	{
@@ -1227,13 +1318,15 @@ namespace
 
 	uint32 GetTypeHash(const FRecorder& Recorder)
 	{
-		return Recorder.Payload;
+		return Recorder.Key;
 	}
 
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContainersTSetTest, "System.Core.Containers.TSet", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 bool FContainersTSetTest::RunTest(const FString& Parameters)
 {
+	using namespace ContainersTSetTest;
+
 	enum class EArgType
 	{
 		Copy,
@@ -1485,6 +1578,109 @@ bool FContainersTSortedMapTest::RunTest(const FString& Parameters)
 			TPair<int32, FString>* Found2 = Map.FindArbitraryElement();
 			TestNull(TEXT("FindArbitraryElement returns null on an emptied map"), Found2);
 		}
+	}
+
+	return !HasAnyErrors();
+}
+
+namespace UE::Private
+{
+	struct FHashTableHelper
+	{
+		// Given a hash table, a key and a list of values - test that the linked list of values for this key matches the passed in values
+		// Also tests that the list is correctly terminated to ~0u
+		// e.g.: 
+		//		FHashTable Table;
+		//		Table.Add(1, 1);
+		//		Table.Add(1, 2);
+		//		UE::Private::FHashTableHelper::TestHashList(TEXT("Description"), TestPtr, Table, 1, 1, 2);
+		template<typename... Values>
+		static void TestHashList(const TCHAR* TestString, FAutomationTestBase* Test, const FHashTable& InTable, uint32 First, uint32 Second, Values&&... Rest)
+		{
+			Test->TestEqual(TestString, InTable.First(First), Second);
+
+			if constexpr(sizeof...(Rest) > 0)
+			{
+				TestHashListInner(TestString, Test, InTable, Second, Rest...);
+			}
+			else
+			{
+				// Test end of list is correctly terminated
+				Test->TestEqual(TestString, InTable.Next(Second), ~0u);
+			}
+		}
+
+		// Secondary test as the first value requires a call to FHashTable::First and all subsequents require FHashTable::Next
+		template<typename... Values>
+		static void TestHashListInner(const TCHAR* TestString, FAutomationTestBase* Test, const FHashTable& InTable, uint32 First, uint32 Second, Values&&... Rest)
+		{
+			Test->TestEqual(TestString, InTable.Next(First), Second);
+
+			if constexpr(sizeof...(Rest) > 0)
+			{
+				TestHashListInner(TestString, Test, InTable, Second, Rest...);
+			}
+			else
+			{
+				// Test end of list is correctly terminated
+				Test->TestEqual(TestString, InTable.Next(Second), ~0u);
+			}
+		}
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContainersFHashTableTest, "System.Core.Containers.FHashTable", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+bool FContainersFHashTableTest::RunTest(const FString& Parameters)
+{
+	FHashTable HashTable(1024, 16);
+
+	// Resizing < size
+	{
+		// Key list for key == 1 -> [3, 10, 13, 2, 1]
+		HashTable.Add(1, 1);
+		HashTable.Add(1, 2);
+		HashTable.Add(1, 13);
+		HashTable.Add(1, 10);
+		HashTable.Add(1, 3);
+
+		UE::Private::FHashTableHelper::TestHashList(TEXT("Middle gap initial list is correct"), this, HashTable, 1, 3, 10, 13, 2, 1);
+		
+		// Key list for key == 1 -> [3, 2, 1]
+		HashTable.Resize(8);
+
+		UE::Private::FHashTableHelper::TestHashList(TEXT("Middle gap resized list is correct"), this, HashTable, 1, 3, 2, 1);
+
+		HashTable.Clear(1024, 16);
+
+		// Key list for key == 1 -> [1, 13, 12, 11, 10]
+		HashTable.Add(1, 10);
+		HashTable.Add(1, 11);
+		HashTable.Add(1, 12);
+		HashTable.Add(1, 13);
+		HashTable.Add(1, 1);
+
+		UE::Private::FHashTableHelper::TestHashList(TEXT("Open end list is correct"), this, HashTable, 1, 1, 13, 12, 11, 10);
+
+		// Key list for key == 1 -> [1]
+		HashTable.Resize(8);
+
+		UE::Private::FHashTableHelper::TestHashList(TEXT("Open end list is correct after resize"), this, HashTable, 1, 1);
+
+		HashTable.Clear(1024, 16);
+
+		// Key list for key == 1 -> [13, 12, 11, 10, 1]
+		HashTable.Add(1, 1);
+		HashTable.Add(1, 10);
+		HashTable.Add(1, 11);
+		HashTable.Add(1, 12);
+		HashTable.Add(1, 13);
+
+		UE::Private::FHashTableHelper::TestHashList(TEXT("Open begin list is correct"), this, HashTable, 1, 13, 12, 11, 10, 1);
+
+		// Key list for key == 1 -> [1]
+		HashTable.Resize(8);
+
+		UE::Private::FHashTableHelper::TestHashList(TEXT("Open begin list is correct after resize"), this, HashTable, 1, 1);
 	}
 
 	return !HasAnyErrors();
@@ -1756,98 +1952,97 @@ struct TSetNatvisTest
 	template <typename Type>
 	using SetType = typename Resolver::template TSetType<Type>;
 
+	// Name       | Value | Type
+	// -----------+-------+------------------------------------------------------
+	// > EmptySet | Empty | TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>
+	SetType<int32> EmptySet;
+
+	// Name       | Value         | Type
+	// -----------+---------------+------------------------------------------------------
+	// > SlackSet | Empty, Max=16 | TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>
+	SetType<int32> SlackSet;
+
+	// Name      | Value        | Type
+	// ----------+--------------+------------------------------------------------------
+	// > SetVals | Num=5, Max=5 | TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>
+	//     [0]   | 4            | int
+	//     [1]   | 1            | int
+	//     [2]   | 2            | int
+	//     [3]   | 5            | int
+	//     [4]   | 3            | int
+	SetType<int32> SetVals = { 4, 1, 2, 5, 3 };
+
+	// Name           | Value         | Type
+	// ---------------+---------------+------------------------------------------------------
+	// > SlackSetVals | Num=5, Max=16 | TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>
+	//     [0]        | 4             | int
+	//     [1]        | 1             | int
+	//     [2]        | 2             | int
+	//     [3]        | 5             | int
+	//     [4]        | 3             | int
+	SetType<int32> SlackSetVals = { 4, 1, 2, 5, 3 };
+
+	// Name            | Value        | Type
+	// ----------------+--------------+------------------------------------------------------
+	// > SparseSetVals | Num=3, Max=5 | TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>
+	//     [0]         | 4            | int
+	//     [1]         | 2            | int
+	//     [2]         | 3            | int
+	// Note: Order different for compact set
+	SetType<int32> SparseSetVals = { 4, 1, 2, 5, 3 };
+
+	// Name      | Value        | Type
+	// ----------+--------------+--------------------------------------------------------------
+	// > SetStrs | Num=5, Max=5 | TSet<FString,DefaultKeyFuncs<FString,0>,FDefaultSetAllocator>
+	//   > [0]   | L"d1"        | FString
+	//       [0] | 100 'd'      | wchar_t
+	//       [1] | 49 '1'       | wchar_t
+	//   > [1]   | L"a2"        | FString
+	//       [0] | 97 'a'       | wchar_t
+	//       [1] | 50 '2'       | wchar_t
+	//   > [2]   | L"b3"        | FString
+	//       [0] | 98 'b'       | wchar_t
+	//       [1] | 51 '3'       | wchar_t
+	//   > [3]   | L"e4"        | FString
+	//       [0] | 101 'e'      | wchar_t
+	//       [1] | 52 '4'       | wchar_t
+	//   > [4]   | L"c5"        | FString
+	//       [0] | 99 'c'       | wchar_t
+	//       [1] | 53 '5'       | wchar_t
+	SetType<FString> SetStrs = { "d1", "a2", "b3", "e4", "c5" };
+
+	// Name            | Value                | Type
+	// ----------------+----------------------+--------------------------------------------------------------------------------------------------------------------------------------
+	// > SetUniqueStrs | Num=5, Max=5         | TSet<TUniquePtr<FString,TDefaultDelete<FString>>,DefaultKeyFuncs<TUniquePtr<FString,TDefaultDelete<FString>>,0>,FDefaultSetAllocator>
+	//   > [0]         | Ptr=0x01234567 L"d1" | TUniquePtr<FString,TDefaultDelete<FString>>
+	//       [0]       | 100 'd'              | wchar_t
+	//       [1]       | 49 '1'               | wchar_t
+	//   > [1]         | Ptr=0x01234567 L"a2" | TUniquePtr<FString,TDefaultDelete<FString>>
+	//       [0]       | 97 'a'               | wchar_t
+	//       [1]       | 50 '2'               | wchar_t
+	//   > [2]         | Ptr=0x01234567 L"b3" | TUniquePtr<FString,TDefaultDelete<FString>>
+	//       [0]       | 98 'b'               | wchar_t
+	//       [1]       | 51 '3'               | wchar_t
+	//   > [3]         | Ptr=0x01234567 L"e4" | TUniquePtr<FString,TDefaultDelete<FString>>
+	//       [0]       | 101 'e'              | wchar_t
+	//       [1]       | 52 '4'               | wchar_t
+	//   > [4]         | Ptr=0x01234567 L"c5" | TUniquePtr<FString,TDefaultDelete<FString>>
+	//       [0]       | 99 'c'               | wchar_t
+	//       [1]       | 53 '5'               | wchar_t
+	SetType<TUniquePtr<FString>> SetUniqueStrs;
+
 	TSetNatvisTest()
 	{
-		// Name       | Value | Type
-		// -----------+-------+------------------------------------------------------
-		// > EmptySet | Empty | TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>
-		SetType<int32> EmptySet;
-
-		// Name       | Value         | Type
-		// -----------+---------------+------------------------------------------------------
-		// > SlackSet | Empty, Max=16 | TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>
-		SetType<int32> SlackSet;
 		SlackSet.Reserve(16);
-
-		// Name      | Value        | Type
-		// ----------+--------------+------------------------------------------------------
-		// > SetVals | Num=5, Max=5 | TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>
-		//     [0]   | 4            | int
-		//     [1]   | 1            | int
-		//     [2]   | 2            | int
-		//     [3]   | 5            | int
-		//     [4]   | 3            | int
-		SetType<int32> SetVals = { 4, 1, 2, 5, 3 };
-
-		// Name           | Value         | Type
-		// ---------------+---------------+------------------------------------------------------
-		// > SlackSetVals | Num=5, Max=16 | TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>
-		//     [0]        | 4             | int
-		//     [1]        | 1             | int
-		//     [2]        | 2             | int
-		//     [3]        | 5             | int
-		//     [4]        | 3             | int
-		SetType<int32> SlackSetVals = { 4, 1, 2, 5, 3 };
 		SlackSetVals.Reserve(16);
-
-		// Name            | Value        | Type
-		// ----------------+--------------+------------------------------------------------------
-		// > SparseSetVals | Num=3, Max=5 | TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>
-		//     [0]         | 4            | int
-		//     [1]         | 2            | int
-		//     [2]         | 3            | int
-		// Note: Order different for compact set
-		SetType<int32> SparseSetVals = { 4, 1, 2, 5, 3 };
 		SparseSetVals.Remove(1);
 		SparseSetVals.Remove(5);
-
-		// Name      | Value        | Type
-		// ----------+--------------+--------------------------------------------------------------
-		// > SetStrs | Num=5, Max=5 | TSet<FString,DefaultKeyFuncs<FString,0>,FDefaultSetAllocator>
-		//   > [0]   | L"d1"        | FString
-		//       [0] | 100 'd'      | wchar_t
-		//       [1] | 49 '1'       | wchar_t
-		//   > [1]   | L"a2"        | FString
-		//       [0] | 97 'a'       | wchar_t
-		//       [1] | 50 '2'       | wchar_t
-		//   > [2]   | L"b3"        | FString
-		//       [0] | 98 'b'       | wchar_t
-		//       [1] | 51 '3'       | wchar_t
-		//   > [3]   | L"e4"        | FString
-		//       [0] | 101 'e'      | wchar_t
-		//       [1] | 52 '4'       | wchar_t
-		//   > [4]   | L"c5"        | FString
-		//       [0] | 99 'c'       | wchar_t
-		//       [1] | 53 '5'       | wchar_t
-		SetType<FString> SetStrs = { "d1", "a2", "b3", "e4", "c5" };
-
-		// Name            | Value                | Type
-		// ----------------+----------------------+--------------------------------------------------------------------------------------------------------------------------------------
-		// > SetUniqueStrs | Num=5, Max=5         | TSet<TUniquePtr<FString,TDefaultDelete<FString>>,DefaultKeyFuncs<TUniquePtr<FString,TDefaultDelete<FString>>,0>,FDefaultSetAllocator>
-		//   > [0]         | Ptr=0x01234567 L"d1" | TUniquePtr<FString,TDefaultDelete<FString>>
-		//       [0]       | 100 'd'              | wchar_t
-		//       [1]       | 49 '1'               | wchar_t
-		//   > [1]         | Ptr=0x01234567 L"a2" | TUniquePtr<FString,TDefaultDelete<FString>>
-		//       [0]       | 97 'a'               | wchar_t
-		//       [1]       | 50 '2'               | wchar_t
-		//   > [2]         | Ptr=0x01234567 L"b3" | TUniquePtr<FString,TDefaultDelete<FString>>
-		//       [0]       | 98 'b'               | wchar_t
-		//       [1]       | 51 '3'               | wchar_t
-		//   > [3]         | Ptr=0x01234567 L"e4" | TUniquePtr<FString,TDefaultDelete<FString>>
-		//       [0]       | 101 'e'              | wchar_t
-		//       [1]       | 52 '4'               | wchar_t
-		//   > [4]         | Ptr=0x01234567 L"c5" | TUniquePtr<FString,TDefaultDelete<FString>>
-		//       [0]       | 99 'c'               | wchar_t
-		//       [1]       | 53 '5'               | wchar_t
-		SetType < TUniquePtr<FString> > SetUniqueStrs;
 		SetUniqueStrs.Reserve(5);
 		SetUniqueStrs.Add(MakeUnique<FString>("d1"));
 		SetUniqueStrs.Add(MakeUnique<FString>("a2"));
 		SetUniqueStrs.Add(MakeUnique<FString>("b3"));
 		SetUniqueStrs.Add(MakeUnique<FString>("e4"));
 		SetUniqueStrs.Add(MakeUnique<FString>("c5"));
-
-		PlaceBreakpointHere();
 	}
 };
 
@@ -1856,69 +2051,68 @@ struct TMapNatvisTest
 {
 	template <typename Key, typename Value>
 	using MapType = typename Resolver::template TMapType<Key, Value>;
+	
+	// Name       | Value | Type
+	// -----------+-------+----------------------------------------------------------------------------------
+	// > EmptyMap | Empty | TMap<FString,int,FDefaultSetAllocator,TDefaultMapHashableKeyFuncs<FString,int,0>>
+	MapType<FString, int32> EmptyMap;
 
-	void Run()
+	// Name       | Value         | Type
+	// -----------+---------------+------------------------------------------------------
+	// > SlackMap | Empty, Max=16 | TMap<FString,int,FDefaultSetAllocator,TDefaultMapHashableKeyFuncs<FString,int,0>>
+	MapType<FString, int32> SlackMap;
+
+	// Name       | Value        | Type
+	// -----------+--------------+------------------------------------------------------
+	// > MapVals  | Num=5, Max=5 | TMap<FString,int,FDefaultSetAllocator,TDefaultMapHashableKeyFuncs<FString,int,0>>
+	//     [L"d"] | 1            | int
+	//     [L"a"] | 2            | int
+	//     [L"b"] | 3            | int
+	//     [L"e"] | 4            | int
+	//     [L"c"] | 5            | int
+	MapType<FString, int32> MapVals = { { "d", 1 }, { "a", 2 }, { "b", 3 }, { "e", 4 }, { "c", 5 } };
+
+	// Name           | Value         | Type
+	// ---------------+---------------+------------------------------------------------------
+	// > SlackMapVals | Num=5, Max=16 | TMap<FString,int,FDefaultSetAllocator,TDefaultMapHashableKeyFuncs<FString,int,0>>
+	//     [L"d"]     | 1             | int
+	//     [L"a"]     | 2             | int
+	//     [L"b"]     | 3             | int
+	//     [L"e"]     | 4             | int
+	//     [L"c"]     | 5             | int
+	MapType<FString, int32> SlackMapVals = { { "d", 1 }, { "a", 2 }, { "b", 3 }, { "e", 4 }, { "c", 5 } };
+
+	// Name            | Value        | Type
+	// ----------------+--------------+------------------------------------------------------
+	// > SparseMapVals | Num=3, Max=5 | TMap<FString,int,FDefaultSetAllocator,TDefaultMapHashableKeyFuncs<FString,int,0>>
+	//     [L"d"]      | 1            | int
+	//     [L"b"]      | 3            | int
+	//     [L"c"]      | 5            | int
+	// Note: Order different for compact map
+	MapType<FString, int32> SparseMapVals = { { "d", 1 }, { "a", 2 }, { "b", 3 }, { "e", 4 }, { "c", 5 } };
+
+	// Name                      | Value        | Type
+	// --------------------------+--------------+----------------------------------------------------------------------------------------------------------------------------------------------------------
+	// > MapUniqueVals           | Num=5, Max=5 | TMap<TUniquePtr<FString,TDefaultDelete<FString>>,int,FDefaultSetAllocator,TDefaultMapHashableKeyFuncs<TUniquePtr<FString,TDefaultDelete<FString>>,int,0>>
+	//     [Ptr=0x12345678 L"d"] | 1            | int
+	//     [Ptr=0x12345678 L"a"] | 2            | int
+	//     [Ptr=0x12345678 L"b"] | 3            | int
+	//     [Ptr=0x12345678 L"e"] | 4            | int
+	//     [Ptr=0x12345678 L"c"] | 5            | int
+	MapType<TUniquePtr<FString>, int32> MapUniqueVals;
+
+	TMapNatvisTest()
 	{
-		// Name       | Value | Type
-		// -----------+-------+----------------------------------------------------------------------------------
-		// > EmptyMap | Empty | TMap<FString,int,FDefaultSetAllocator,TDefaultMapHashableKeyFuncs<FString,int,0>>
-		MapType<FString, int32> EmptyMap;
-
-		// Name       | Value         | Type
-		// -----------+---------------+------------------------------------------------------
-		// > SlackMap | Empty, Max=16 | TMap<FString,int,FDefaultSetAllocator,TDefaultMapHashableKeyFuncs<FString,int,0>>
-		MapType<FString, int32> SlackMap;
 		SlackMap.Reserve(16);
-
-		// Name       | Value        | Type
-		// -----------+--------------+------------------------------------------------------
-		// > MapVals  | Num=5, Max=5 | TMap<FString,int,FDefaultSetAllocator,TDefaultMapHashableKeyFuncs<FString,int,0>>
-		//     [L"d"] | 1            | int
-		//     [L"a"] | 2            | int
-		//     [L"b"] | 3            | int
-		//     [L"e"] | 4            | int
-		//     [L"c"] | 5            | int
-		MapType<FString, int32> MapVals = { { "d", 1 }, { "a", 2 }, { "b", 3 }, { "e", 4 }, { "c", 5 } };
-
-		// Name           | Value         | Type
-		// ---------------+---------------+------------------------------------------------------
-		// > SlackMapVals | Num=5, Max=16 | TMap<FString,int,FDefaultSetAllocator,TDefaultMapHashableKeyFuncs<FString,int,0>>
-		//     [L"d"]     | 1             | int
-		//     [L"a"]     | 2             | int
-		//     [L"b"]     | 3             | int
-		//     [L"e"]     | 4             | int
-		//     [L"c"]     | 5             | int
-		MapType<FString, int32> SlackMapVals = { { "d", 1 }, { "a", 2 }, { "b", 3 }, { "e", 4 }, { "c", 5 } };
 		SlackMapVals.Reserve(16);
-
-		// Name            | Value        | Type
-		// ----------------+--------------+------------------------------------------------------
-		// > SparseMapVals | Num=3, Max=5 | TMap<FString,int,FDefaultSetAllocator,TDefaultMapHashableKeyFuncs<FString,int,0>>
-		//     [L"d"]      | 1            | int
-		//     [L"b"]      | 3            | int
-		//     [L"c"]      | 5            | int
-		// Note: Order different for compact map
-		MapType<FString, int32> SparseMapVals = { { "d", 1 }, { "a", 2 }, { "b", 3 }, { "e", 4 }, { "c", 5 } };
 		SparseMapVals.Remove("a");
 		SparseMapVals.Remove("e");
-
-		// Name                      | Value        | Type
-		// --------------------------+--------------+----------------------------------------------------------------------------------------------------------------------------------------------------------
-		// > MapUniqueVals           | Num=5, Max=5 | TMap<TUniquePtr<FString,TDefaultDelete<FString>>,int,FDefaultSetAllocator,TDefaultMapHashableKeyFuncs<TUniquePtr<FString,TDefaultDelete<FString>>,int,0>>
-		//     [Ptr=0x12345678 L"d"] | 1            | int
-		//     [Ptr=0x12345678 L"a"] | 2            | int
-		//     [Ptr=0x12345678 L"b"] | 3            | int
-		//     [Ptr=0x12345678 L"e"] | 4            | int
-		//     [Ptr=0x12345678 L"c"] | 5            | int
-		MapType<TUniquePtr<FString>, int32> MapUniqueVals;
 		MapUniqueVals.Reserve(5);
 		MapUniqueVals.Emplace(MakeUnique<FString>("d"), 1);
 		MapUniqueVals.Emplace(MakeUnique<FString>("a"), 2);
 		MapUniqueVals.Emplace(MakeUnique<FString>("b"), 3);
 		MapUniqueVals.Emplace(MakeUnique<FString>("e"), 4);
 		MapUniqueVals.Emplace(MakeUnique<FString>("c"), 5);
-
-		PlaceBreakpointHere();
 	}
 };
 
@@ -2011,10 +2205,19 @@ bool FContainersNatvisTest::RunTest(const FString& Parameters)
 		PlaceBreakpointHere();
 	}
 
-	// TSet
-	TSetNatvisTest<FSetResolver>();
-	TSetNatvisTest<FSparseSetResolver>();
-	TSetNatvisTest<FCompactSetResolver>();
+	{
+		// TSet
+		TSetNatvisTest<FSetResolver> SetNatvisTest;
+		TSetNatvisTest<FSparseSetResolver> SparseSetNatvisTest;
+		TSetNatvisTest<FCompactSetResolver> CompactNatvisTest;
+
+		// TMap
+		TMapNatvisTest<FSetResolver> MapNatvisTest;
+		TMapNatvisTest<FSparseSetResolver> SparseMapNatvisTest;
+		TMapNatvisTest<FCompactSetResolver> CompactMapNatvisTest;
+
+		PlaceBreakpointHere();
+	}
 
 	// TSortedSet
 	{
@@ -2108,11 +2311,6 @@ bool FContainersNatvisTest::RunTest(const FString& Parameters)
 
 		PlaceBreakpointHere();
 	}
-
-	// TMap
-	TMapNatvisTest<FSetResolver>().Run();
-	TMapNatvisTest<FSparseSetResolver>().Run();
-	TMapNatvisTest<FCompactSetResolver>().Run();
 
 	// TSortedMap
 	{

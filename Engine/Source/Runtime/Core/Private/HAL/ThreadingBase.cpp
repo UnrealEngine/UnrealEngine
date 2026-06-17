@@ -9,6 +9,7 @@
 #include "Misc/EventPool.h"
 #include "Misc/LazySingleton.h"
 #include "Misc/Fork.h"
+#include "Misc/Optional.h"
 #include "Templates/Atomic.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformStackWalk.h"
@@ -89,6 +90,10 @@ FTaskTagScope::FTaskTagScope(ETaskTag InTag) : Tag(InTag)
 	TagOnlyIfNone = true; // Now defaults to always optional
 	if (ActiveTaskTag == ETaskTag::EStaticInit)
 	{
+		// The static thread ID must be initialized from the first call to this constructor.
+		// Otherwise, there is a possibility that it will be initialized on a different thread.
+		GetStaticThreadId();
+
 		// Allow overwrite only from EStaticInit -> EGameThread
 		TagOnlyIfNone = Tag != ETaskTag::EGameThread;
 
@@ -122,7 +127,7 @@ FTaskTagScope::FTaskTagScope(ETaskTag InTag) : Tag(InTag)
 			//Try to catch other Threads that already opened a non parallel scope
 			ActiveNamedThreads.store(int32(ETaskTag::ENone));
 		}
-		checkf(IsOK || IsEngineExitRequested(), TEXT("Only Scopes tagged with ETaskTag::EParallelThread can be tagged multiple times. ActiveNamedThreads(%x) cannot be tagged multiple times in the same callstack with the current Tag(%x)"), OldTag, Tag);
+		checkf(IsOK || IsEngineExitRequested(), TEXT("Only Scopes tagged with ETaskTag::EParallelThread can be tagged multiple times. ActiveNamedThreads(%x) cannot be tagged multiple times in the same callstack with the current Tag(%x)"), int32{EnumToUnderlyingType(OldTag)}, int32{EnumToUnderlyingType(Tag)});
 	}
 	
 	ParentTag = ActiveTaskTag;
@@ -134,19 +139,19 @@ FTaskTagScope::FTaskTagScope(ETaskTag InTag) : Tag(InTag)
 	{
 		if (EnumHasAllFlags(Tag, ETaskTag::EParallelRenderingThread))
 		{
-			checkf(IsInRenderingThread(), TEXT("ETaskTag::EParallelRenderingThread can only be retagged if they are in a parallel for on the RenderingThread or not tagged check the ActiveNamedThreads(%x)"), FTaskTagScope::GetCurrentTag());
+			checkf(IsInRenderingThread(), TEXT("ETaskTag::EParallelRenderingThread can only be retagged if they are in a parallel for on the RenderingThread or not tagged check the ActiveNamedThreads(%x)"), int32{EnumToUnderlyingType(FTaskTagScope::GetCurrentTag())});
 		}
 
 		if (EnumHasAllFlags(Tag, ETaskTag::EParallelGameThread))
 		{
-			checkf(IsInGameThread(), TEXT("ETaskTag::EParallelGameThread can only be retagged if they are in a parallel for on the GameThread or not tagged check the ActiveNamedThreads(%x)"), FTaskTagScope::GetCurrentTag());
+			checkf(IsInGameThread(), TEXT("ETaskTag::EParallelGameThread can only be retagged if they are in a parallel for on the GameThread or not tagged check the ActiveNamedThreads(%x)"), int32{EnumToUnderlyingType(FTaskTagScope::GetCurrentTag())});
 		}
 	}
 }
 
 FTaskTagScope::~FTaskTagScope()
 {
-	checkf(TagOnlyIfNone || ActiveTaskTag == Tag, TEXT("ActiveTaskTag(%x) corrupted needs to be Tag(%x)"), FTaskTagScope::GetCurrentTag(), Tag);
+	checkf(TagOnlyIfNone || ActiveTaskTag == Tag, TEXT("ActiveTaskTag(%x) corrupted needs to be Tag(%x)"), int32{EnumToUnderlyingType(FTaskTagScope::GetCurrentTag())}, int32{EnumToUnderlyingType(Tag)});
 	if (!TagOnlyIfNone || ParentTag == ETaskTag::ENone || ParentTag == ETaskTag::EWorkerThread)
 	{
 		ActiveTaskTag = ParentTag;
@@ -157,7 +162,7 @@ FTaskTagScope::~FTaskTagScope()
 		ETaskTag NamedThreadBits = (Tag & ETaskTag::ENamedThreadBits);
 		static_assert(sizeof(ETaskTag) == sizeof(int32), "EnumSize must match interlockedAnd");
 		ETaskTag OldTag = ETaskTag(ActiveNamedThreads.fetch_and(int32(~NamedThreadBits)));
-		checkf((OldTag & NamedThreadBits) == (NamedThreadBits) || IsEngineExitRequested(), TEXT("Currently active Threads(%x) got corrupted check the ActiveNamedThreads(%x)"), OldTag, FTaskTagScope::GetCurrentTag());
+		checkf((OldTag & NamedThreadBits) == (NamedThreadBits) || IsEngineExitRequested(), TEXT("Currently active Threads(%x) got corrupted check the ActiveNamedThreads(%x)"), int32{EnumToUnderlyingType(OldTag)}, int32{EnumToUnderlyingType(FTaskTagScope::GetCurrentTag())});
 	}
 
 	//prolong the scope of the GT for static variable destructors
@@ -188,12 +193,12 @@ CORE_API bool IsInGameThread()
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bool newValue = FTaskTagScope::IsCurrentTag(ETaskTag::EGameThread) || FTaskTagScope::IsRunningDuringStaticInit();
-#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST && !USING_INSTRUMENTATION
 		if (!UE::Tasks::Private::IsThreadRetractingTask())
 		{
 			const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
 			bool oldValue = CurrentThreadId == GGameThreadId;
-			ensureMsgf(oldValue == newValue, TEXT("oldValue(%i) newValue(%i) If this check fails make sure that there is a FTaskTagScope(ETaskTag::EGameThread) as deep as possible on the current callstack, you can see the current value in ActiveNamedThreads(%x)"), oldValue, newValue, FTaskTagScope::GetCurrentTag());
+			ensureMsgf(oldValue == newValue, TEXT("oldValue(%i) newValue(%i) If this check fails make sure that there is a FTaskTagScope(ETaskTag::EGameThread) as deep as possible on the current callstack, you can see the current value in ActiveNamedThreads(%x)"), oldValue, newValue, int32{EnumToUnderlyingType(FTaskTagScope::GetCurrentTag())});
 			newValue = oldValue;
 		}
 #endif
@@ -224,11 +229,11 @@ CORE_API bool IsInSlateThread()
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// If this explicitly is a slate thread, not just the main thread running slate
 	bool newValue = FTaskTagScope::IsCurrentTag(ETaskTag::ESlateThread);
-#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST && !USING_INSTRUMENTATION
 	if (!UE::Tasks::Private::IsThreadRetractingTask())
 	{
 		bool oldValue = GSlateLoadingThreadId != 0 && FPlatformTLS::GetCurrentThreadId() == GSlateLoadingThreadId;
-		ensureMsgf(oldValue == newValue, TEXT("oldValue(%i) newValue(%i) If this check fails make sure that there is a FTaskTagScope(ETaskTag::ESlateThread) as as deep as possible on the current callstack, you can see the current value in ActiveNamedThreads(%x)"), oldValue, newValue, FTaskTagScope::GetCurrentTag());
+		ensureMsgf(oldValue == newValue, TEXT("oldValue(%i) newValue(%i) If this check fails make sure that there is a FTaskTagScope(ETaskTag::ESlateThread) as as deep as possible on the current callstack, you can see the current value in ActiveNamedThreads(%x)"), oldValue, newValue, int32{EnumToUnderlyingType(FTaskTagScope::GetCurrentTag())});
 		newValue = oldValue;
 	}
 #endif
@@ -253,8 +258,6 @@ CORE_API bool IsInAudioThread()
 	return (GIsAudioThreadRunning.load(std::memory_order_acquire) && !GIsAudioThreadSuspended.load(std::memory_order_acquire)) ? GAudioPipe.IsInContext() : IsInGameThread();
 }
 
-CORE_API FRunnableThread* GRenderingThread = nullptr;
-
 CORE_API bool IsInActualRenderingThread()
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -262,7 +265,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	{
 		bool oldValue = FPlatformTLS::GetCurrentThreadId() == GRenderThreadId;
-		ensureMsgf(oldValue == newValue, TEXT("oldValue(%i) newValue(%i) If this check fails make sure that there is a FTaskTagScope(ETaskTag::ERenderingThread) as deep as possible on the current callstack, you can see the current value in ActiveNamedThreads(%x)"), oldValue, newValue, FTaskTagScope::GetCurrentTag());
+		ensureMsgf(oldValue == newValue, TEXT("oldValue(%i) newValue(%i) If this check fails make sure that there is a FTaskTagScope(ETaskTag::ERenderingThread) as deep as possible on the current callstack, you can see the current value in ActiveNamedThreads(%x)"), oldValue, newValue, int32{EnumToUnderlyingType(FTaskTagScope::GetCurrentTag())});
 		newValue = oldValue;
 	}
 #endif
@@ -277,12 +280,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		? FTaskTagScope::IsCurrentTag(ETaskTag::EGameThread) || FTaskTagScope::IsCurrentTag(ETaskTag::ERenderingThread) || FTaskTagScope::IsRunningDuringStaticInit()
 		: FTaskTagScope::IsCurrentTag(ETaskTag::ERenderingThread);
 
-#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST && !USING_INSTRUMENTATION
 	if (!UE::Tasks::Private::IsThreadRetractingTask())
 	{
 		const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
 		bool oldValue = (GRenderThreadId == 0) ? (CurrentThreadId == GGameThreadId) || FTaskTagScope::IsRunningDuringStaticInit() : (CurrentThreadId == GRenderThreadId);
-		ensureMsgf(oldValue == newValue, TEXT("oldValue(%i) newValue(%i) If this check fails make sure that there is a FTaskTagScope(ETaskTag::ERenderingThread) as deep as possible on the current callstack, you can see the current value in ActiveNamedThreads(%x), GRenderingThread(%p)"), oldValue, newValue, FTaskTagScope::GetCurrentTag(), GRenderingThread);
+		ensureMsgf(oldValue == newValue, TEXT("oldValue(%i) newValue(%i) If this check fails make sure that there is a FTaskTagScope(ETaskTag::ERenderingThread) as deep as possible on the current callstack, you can see the current value in ActiveNamedThreads(%x)"), oldValue, newValue, int32{EnumToUnderlyingType(FTaskTagScope::GetCurrentTag())});
 		newValue = oldValue;
 	}
 #endif
@@ -314,12 +317,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			|| FTaskTagScope::IsCurrentTag(ETaskTag::ERhiThread); //TODO lots of RHI functions rely on our broken IsInParallelRenderingThread;
 	}
 
-#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST && !USING_INSTRUMENTATION
 	if (!UE::Tasks::Private::IsThreadRetractingTask())
 	{
 		const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
 		bool oldValue = (GRenderThreadId == 0) ?  true : CurrentThreadId != GGameThreadId;
-		ensureMsgf(oldValue == newValue, TEXT("oldValue(%i) newValue(%i) If this check fails make sure that there is a FTaskTagScope(ETaskTag::EParallelRenderingThread) as deep as possible on the current callstack, you can see the current value in ActiveNamedThreads(%x), GRenderingThread(%p)"), oldValue, newValue, FTaskTagScope::GetCurrentTag(), GRenderingThread);
+		ensureMsgf(oldValue == newValue, TEXT("oldValue(%i) newValue(%i) If this check fails make sure that there is a FTaskTagScope(ETaskTag::EParallelRenderingThread) as deep as possible on the current callstack, you can see the current value in ActiveNamedThreads(%x)"), oldValue, newValue, int32{EnumToUnderlyingType(FTaskTagScope::GetCurrentTag())});
 		newValue = oldValue;
 	}
 #endif
@@ -474,7 +477,7 @@ bool FThreadManager::CheckThreadListSafeToContinueIteration()
 {
 	if (bIsThreadListDirty)
 	{
-		UE_LOG(LogCore, Error, TEXT("FThreadManager::Threads was modified during unsafe iteration. Iteration will be aborted."));
+		UE_LOGF(LogCore, Error, "FThreadManager::Threads was modified during unsafe iteration. Iteration will be aborted.");
 		return false;
 	}
 
@@ -522,25 +525,48 @@ void FThreadManager::AddThread(uint32 ThreadId, FRunnableThread* Thread)
 		checkf((ThreadId & FFakeThread::FakeIdReservedBit) == 0, TEXT("The thread ID  assigned by the kernel clashes with the bit reserved for identifying fake threads. Need to revisit the fake ID assignment algo."));
 	}
 
-	FScopeLock ThreadsLock(&ThreadsCritical);	
-
-	// Some platforms do not support TLS
-	if (!Threads.Contains(ThreadId))
+	bool bAlreadyInThreadPool = false;
 	{
-		Threads.Add(ThreadId, Thread);
-		OnThreadListModified();
+		const FScopeLock ThreadsLock(&ThreadsCritical);
+		// Some platforms do not support TLS
+		bAlreadyInThreadPool = Threads.Contains(ThreadId);
+		if (!bAlreadyInThreadPool)
+		{
+			Threads.Add(ThreadId, Thread);
+			OnThreadListModified();
+		}
+	}
+	// notify observers only about new threads
+	if (!bAlreadyInThreadPool)
+	{
+		ThreadEvent.Broadcast(ThreadId, Thread, EThreadEventType::Added);
 	}
 }
 
 void FThreadManager::RemoveThread(FRunnableThread* Thread)
 {
-	FScopeLock ThreadsLock(&ThreadsCritical);
-	const uint32* ThreadId = Threads.FindKey(Thread);
-	if (ThreadId)
+	TOptional<uint32> RemovedThreadId;
 	{
-		Threads.Remove(*ThreadId);
-		OnThreadListModified();
+		FScopeLock ThreadsLock(&ThreadsCritical);
+		const uint32* ThreadId = Threads.FindKey(Thread);
+		if (ThreadId)
+		{
+			RemovedThreadId.Emplace(*ThreadId);
+			// `ThreadId` can be invalidated after it
+			Threads.Remove(*ThreadId);
+			OnThreadListModified();
+		}
 	}
+	// notify observers only about existing threads
+	if (RemovedThreadId)
+	{
+		ThreadEvent.Broadcast(RemovedThreadId.GetValue(), Thread, EThreadEventType::Removed);
+	}
+}
+
+FThreadManager::FThreadEvent& FThreadManager::OnThreadEvent()
+{
+	return ThreadEvent;
 }
 
 void FThreadManager::Tick()
@@ -823,8 +849,20 @@ FEventRef::~FEventRef()
 -----------------------------------------------------------------------------*/
 
 FSharedEventRef::FSharedEventRef(EEventMode Mode  /* = EEventMode::AutoReset */)
-	: Ptr(TLazySingleton<TEventPool<EEventMode::AutoReset>>::Get().GetRawEvent(),
-		[](FEvent* Event) { TLazySingleton<TEventPool<EEventMode::AutoReset>>::Get().ReturnRawEvent(Event); })
+	: Ptr(Mode == EEventMode::ManualReset
+			? TLazySingleton<TEventPool<EEventMode::ManualReset>>::Get().GetRawEvent()
+			: TLazySingleton<TEventPool<EEventMode::AutoReset>>::Get().GetRawEvent(),
+		[](FEvent* Event)
+		{
+			if (Event->IsManualReset())
+			{
+				TLazySingleton<TEventPool<EEventMode::ManualReset>>::Get().ReturnRawEvent(Event);
+			}
+			else
+			{
+				TLazySingleton<TEventPool<EEventMode::AutoReset>>::Get().ReturnRawEvent(Event);
+			}
+		})
 {
 }
 
@@ -1482,7 +1520,13 @@ FTlsAutoCleanup* FThreadSingletonInitializer::Get( TFunctionRef<FTlsAutoCleanup*
 {
 	uint32 TlsSlot;
 	FTlsAutoCleanup* ThreadSingleton = nullptr;
-	UE_AUTORTFM_OPEN
+
+	// This open block is a) hit frequently and b) constrained in the scope of
+	// open code that is touched.
+	// When running with the AutoRTFM sanitizer on this becomes a performance
+	// bottleneck even though there is no additional safety achieved. Thus we
+	// run this open with the AutoRTFM sanitizer disabled.
+	UE_AUTORTFM_OPEN_NO_SANITIZE
 	{
 		TlsSlot = (uint32)FPlatformAtomics::AtomicRead_Relaxed((int32*)&InOutTlsSlot);
 		if (TlsSlot == FPlatformTLS::InvalidTlsSlot)
@@ -1543,7 +1587,19 @@ FTlsAutoCleanup* FThreadSingletonInitializer::Inject(FTlsAutoCleanup* Instance, 
 
 void FTlsAutoCleanup::Register()
 {
-	static thread_local TArray<TUniquePtr<FTlsAutoCleanup>> TlsInstances;
+	// Destruction of TLS values need to occur in the reverse order of initialization, as thread_local does.
+	struct FTlsContainer : public TArray<TUniquePtr<FTlsAutoCleanup>>
+	{
+		~FTlsContainer()
+		{
+			for (int32 Index = Num() - 1; Index >= 0; Index--)
+			{
+				(*this)[Index].Reset();
+			}
+		}
+	};
+
+	static thread_local FTlsContainer TlsInstances;
 	TlsInstances.Add(TUniquePtr<FTlsAutoCleanup>(this));
 }
 

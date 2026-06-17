@@ -12,6 +12,10 @@
 
 #include "Misc/AutomationTest.h"
 
+#define TEST_IDENTIFIER_0 "StaticMesh"
+#define TEST_IDENTIFIER_1 "Animation"
+#define TEST_IDENTIFIER_2 "AudioClip"
+
 namespace UE::Editor::DataStorage::Tests
 {
 	BEGIN_DEFINE_SPEC(DynamicColumnTestFixture, "Editor.DataStorage.DynamicColumns", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -63,7 +67,7 @@ namespace UE::Editor::DataStorage::Tests
 		{
 			TedsInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 			TestTable = RegisterTestTable();
-			Identifiers = {TEXT("StaticMesh"), TEXT("Animation"), TEXT("AudioClip")};
+			Identifiers = { TEXT( TEST_IDENTIFIER_0 ), TEXT( TEST_IDENTIFIER_1 ), TEXT( TEST_IDENTIFIER_2 ) };
 			TestTrue("", TedsInterface != nullptr);
 		});
 			
@@ -89,16 +93,9 @@ namespace UE::Editor::DataStorage::Tests
 					// Note: There is no HasColumn function for syntactic sugar to get a dynamic column type
 					TArray<const UScriptStruct*> DynamicTagTypes;
 					
-					DynamicTagTypes.Emplace(TedsInterface->FindDynamicColumn(FDynamicColumnDescription
-						{
-							.TemplateType = FTestDynamicTag::StaticStruct(),
-							.Identifier = Identifiers[0]
-						}));
-					DynamicTagTypes.Emplace(TedsInterface->FindDynamicColumn(FDynamicColumnDescription
-						{
-							.TemplateType = FTestDynamicTag::StaticStruct(),
-							.Identifier = Identifiers[1]
-						}));
+					DynamicTagTypes.Emplace(TedsInterface->FindDynamicColumnType<FTestDynamicTag>(Identifiers[0]));
+					DynamicTagTypes.Emplace(TedsInterface->FindDynamicColumnType<FTestDynamicTag>(Identifiers[1]));
+					
 					TestTrue("Expected columns not found", TedsInterface->HasColumns(Rows[0], MakeConstArrayView({DynamicTagTypes[0], DynamicTagTypes[1]})));
 					
 					TestTrue("Expected columns not found", TedsInterface->HasColumns(Rows[1], MakeConstArrayView({DynamicTagTypes[0]})));
@@ -108,6 +105,16 @@ namespace UE::Editor::DataStorage::Tests
 					TestTrue("Expected columns not found", TedsInterface->HasColumns(Rows[2], MakeConstArrayView({DynamicTagTypes[1]})));
 				}
 				
+				// Check if two dynamic columns with the same string length are unique
+				{
+					using namespace UE::Editor::DataStorage::Queries;
+					{
+						FName FirstName = TColumn<FTestDynamicTag, "Truck">().Identifier;
+						FName SecondName = TColumn<FTestDynamicTag, "Hello">().Identifier;
+						TestNotEqual(TEXT("Different id with the same length should produce two different ids."), FirstName, SecondName);
+					}
+				}
+
 				// Direct Query
 				{
 					{
@@ -141,14 +148,25 @@ namespace UE::Editor::DataStorage::Tests
 							}
 						});					
 
-						// Should match Rows[0]
 						{
+							// Should match Rows[0]
 							QueryHandle Query = RegisterQuery(
 								Select().
 								Where(TColumn<FTestDynamicTag>(Identifiers[0]) && TColumn<FTestDynamicTag>(Identifiers[1])).
 								Compile());
 						
 							SetExpectedMatches({Rows[0]});
+							FQueryResult Result = TedsInterface->RunQuery(Query, Callback);
+							TestEqual("Match Row[0]", Result.Count, GetMatchCount());
+						}
+						{
+							// Should match Rows[0] (using compile time dynamic columns)
+							QueryHandle Query = RegisterQuery(
+								Select().
+								Where(TColumn<FTestDynamicTag, TEST_IDENTIFIER_0>() && TColumn<FTestDynamicTag, TEST_IDENTIFIER_1>()).
+								Compile());
+
+							SetExpectedMatches({ Rows[0] });
 							FQueryResult Result = TedsInterface->RunQuery(Query, Callback);
 							TestEqual("Match Row[0]", Result.Count, GetMatchCount());
 						}
@@ -163,6 +181,16 @@ namespace UE::Editor::DataStorage::Tests
 							TestEqual("Match Row[0] and Row[1]", Result.Count, GetMatchCount());
 						}
 						{
+							// Should match Rows 0 and 1 (using compile time dynamic columns)
+							QueryHandle Query = RegisterQuery(
+								Select().
+								Where(TColumn<FTestDynamicTag, TEST_IDENTIFIER_0>()).
+								Compile());
+							SetExpectedMatches({ Rows[0], Rows[1] });
+							FQueryResult Result = TedsInterface->RunQuery(Query, Callback);
+							TestEqual("Match Row[0] and Row[1]", Result.Count, GetMatchCount());
+						}
+						{
 							// Should match Rows 0 and 2
 							QueryHandle Query = RegisterQuery(
 								Select().
@@ -173,12 +201,32 @@ namespace UE::Editor::DataStorage::Tests
 							TestEqual("Match Row[0] and Row[2]", Result.Count, GetMatchCount());
 						}
 						{
+							// Should match Rows 0 and 2 (using compile time dynamic columns)
+							QueryHandle Query = RegisterQuery(
+								Select().
+								Where(TColumn<FTestDynamicTag, TEST_IDENTIFIER_1>()).
+								Compile());
+							SetExpectedMatches({ Rows[0], Rows[2] });
+							FQueryResult Result = TedsInterface->RunQuery(Query, Callback);
+							TestEqual("Match Row[0] and Row[2]", Result.Count, GetMatchCount());
+						}
+						{
 							// Should match Rows 0, 1 and 2
 							QueryHandle Query = RegisterQuery(
 								Select().
 								Where(TColumn<FTestDynamicTag>(Identifiers[0]) || TColumn<FTestDynamicTag>(Identifiers[1])).
 								Compile());
 							SetExpectedMatches({Rows[0], Rows[1], Rows[2]});
+							FQueryResult Result = TedsInterface->RunQuery(Query, Callback);
+							TestEqual("Match All Rows", Result.Count, GetMatchCount());
+						}
+						{
+							// Should match Rows 0, 1 and 2 (using compile time dynamic columns)
+							QueryHandle Query = RegisterQuery(
+								Select().
+								Where(TColumn<FTestDynamicTag, TEST_IDENTIFIER_0>() || TColumn<FTestDynamicTag, TEST_IDENTIFIER_1>()).
+								Compile());
+							SetExpectedMatches({ Rows[0], Rows[1], Rows[2] });
 							FQueryResult Result = TedsInterface->RunQuery(Query, Callback);
 							TestEqual("Match All Rows", Result.Count, GetMatchCount());
 						}
@@ -198,6 +246,8 @@ namespace UE::Editor::DataStorage::Tests
 
 			It(TEXT("Columns"), EAsyncExecution::TaskGraphMainThread, [this]()
 			{
+				using namespace UE::Editor::DataStorage::Queries;
+				
 				// Add dynamic columns that have data
 				{
 					for (int32 Index = 0; Index <= 2; ++Index)
@@ -225,27 +275,18 @@ namespace UE::Editor::DataStorage::Tests
 						.IntArray = {11, 22, 33, 43},
 					});
 
-					// Check they were added
-					// Note: There is no HasColumn function for syntactic sugar to get a dynamic column type
-					TArray<const UScriptStruct*> DynamicTagTypes;
-								
-					DynamicTagTypes.Emplace(TedsInterface->FindDynamicColumn(FDynamicColumnDescription
-						{
-							.TemplateType = FTestDynamicColumn::StaticStruct(),
-							.Identifier = Identifiers[0]
-						}));
-					DynamicTagTypes.Emplace(TedsInterface->FindDynamicColumn(FDynamicColumnDescription
-						{
-							.TemplateType = FTestDynamicColumn::StaticStruct(),
-							.Identifier = Identifiers[1]
-						}));
-					TestTrue("Expected columns not found", TedsInterface->HasColumns(Rows[0], MakeConstArrayView({DynamicTagTypes[0], DynamicTagTypes[1]})));
-								
-					TestTrue("Expected columns not found", TedsInterface->HasColumns(Rows[1], MakeConstArrayView({DynamicTagTypes[0]})));
-					TestFalse("Unexpected columns found", TedsInterface->HasColumns(Rows[1], MakeConstArrayView({DynamicTagTypes[1]})));
+					TestTrue("Expected columns not found", TedsInterface->HasColumns(Rows[0], TColumn<FTestDynamicColumn>(Identifiers[0]), TColumn<FTestDynamicColumn>(Identifiers[1])));
+					TestTrue("Expected columns not found", TedsInterface->HasColumns(Rows[0], TColumn<FTestDynamicColumn, TEST_IDENTIFIER_0>(), TColumn<FTestDynamicColumn, TEST_IDENTIFIER_1>()));
 
-					TestFalse("Unexpected columns found", TedsInterface->HasColumns(Rows[2], MakeConstArrayView({DynamicTagTypes[0]})));
-					TestTrue("Expected columns not found", TedsInterface->HasColumns(Rows[2], MakeConstArrayView({DynamicTagTypes[1]})));
+					TestTrue("Expected columns not found", TedsInterface->HasColumns(Rows[1], TColumn<FTestDynamicColumn>(Identifiers[0])));
+					TestTrue("Expected columns not found", TedsInterface->HasColumns(Rows[1], TColumn<FTestDynamicColumn, TEST_IDENTIFIER_0>()));
+					TestFalse("Unexpected columns found", TedsInterface->HasColumns(Rows[1], TColumn<FTestDynamicColumn>(Identifiers[1])));
+					TestFalse("Unexpected columns found", TedsInterface->HasColumns(Rows[1], TColumn<FTestDynamicColumn, TEST_IDENTIFIER_1>()));
+
+					TestFalse("Unexpected columns found", TedsInterface->HasColumns(Rows[2], TColumn<FTestDynamicColumn>(Identifiers[0])));
+					TestFalse("Unexpected columns found", TedsInterface->HasColumns(Rows[2], TColumn<FTestDynamicColumn, TEST_IDENTIFIER_0>()));
+					TestTrue("Expected columns not found", TedsInterface->HasColumns(Rows[2], TColumn<FTestDynamicColumn>(Identifiers[1])));
+					TestTrue("Expected columns not found", TedsInterface->HasColumns(Rows[2], TColumn<FTestDynamicColumn, TEST_IDENTIFIER_1>()));
 					
 					using namespace UE::Editor::DataStorage::Queries;
 
@@ -281,5 +322,9 @@ namespace UE::Editor::DataStorage::Tests
 		});
 	}
 } // namespace UE::Editor::DataStorage::Tests
+
+#undef TEST_IDENTIFIER_2
+#undef TEST_IDENTIFIER_1
+#undef TEST_IDENTIFIER_0
 
 #endif // WITH_TESTS

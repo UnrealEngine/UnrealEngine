@@ -43,7 +43,7 @@ enum EBlendInputRelevance : int
 	Bottom
 };
 
-UCLASS(hidecategories=object, MinimalAPI)
+UCLASS(hidecategories=object, MinimalAPI, meta=(MIR_OnDemandInputRequest))
 class UMaterialExpressionFunctionInput : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
@@ -87,10 +87,6 @@ class UMaterialExpressionFunctionInput : public UMaterialExpression
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionFunctionInput)
 	TEnumAsByte<enum EBlendInputRelevance> BlendInputRelevance = EBlendInputRelevance::General;
 
-	UE_DEPRECATED(5.6, "bCompilingFunctionPreview has been deprecated.")
-	UPROPERTY(transient, meta = (DeprecatedProperty, DeprecationMessage = "bCompilingFunctionPreview has been removed from function inputs and has no functional usage, it has been replaced by automatic state tracking between function calls."))
-	uint32 bCompilingFunctionPreview_DEPRECATED : 1;
-
 #if WITH_EDITOR
 	/** 
 	* These create and delete new FExpression objects on the heap, but are public to allow creation and removal from external systems. 
@@ -121,7 +117,7 @@ class UMaterialExpressionFunctionInput : public UMaterialExpression
 
 	virtual bool IsResultSubstrateMaterial(int32 OutputIndex) override;
 	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
-	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex) override;
+	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex) override;
 	virtual bool IsResultMaterialAttributes(int32 OutputIndex) override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;

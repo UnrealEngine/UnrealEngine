@@ -47,7 +47,7 @@ namespace UE::Interchange
 			return AssetImportData;
 		}
 
-		void RecursivelyDuplicateFactoryNodeDependencies(UInterchangeBaseNodeContainer* SourceContainer, UInterchangeBaseNodeContainer* DestinationContainer, TArray<FString>& FactoryDependencies)
+		void RecursivelyDuplicateFactoryNodeDependencies(UInterchangeBaseNodeContainer* SourceContainer, UInterchangeBaseNodeContainer* DestinationContainer, TSet<FString>& FactoryDependencies)
 		{
 			if (!DestinationContainer)
 			{
@@ -61,8 +61,7 @@ namespace UE::Interchange
 					FObjectDuplicationParameters DupParam(FactoryNode, DestinationContainer);
 					DestinationContainer->AddNode(CastChecked<UInterchangeBaseNode>(StaticDuplicateObjectEx(DupParam)));
 
-					TArray<FString> ChildFactoryDependencies;
-					FactoryNode->GetFactoryDependencies(ChildFactoryDependencies);
+					TSet<FString> ChildFactoryDependencies = FactoryNode->GetFactoryDependencies();
 					RecursivelyDuplicateFactoryNodeDependencies(SourceContainer, DestinationContainer, ChildFactoryDependencies);
 				}
 			}
@@ -77,7 +76,7 @@ namespace UE::Interchange
 			{
 				//Set the interchange node graph data
 				AssetImportData->NodeUniqueID = Parameters.NodeUniqueID;
-				TArray<FString> FactoryDependencies;
+				TSet<FString> FactoryDependencies;
 				FactoryDependencies.Add(AssetImportData->NodeUniqueID);
 				RecursivelyDuplicateFactoryNodeDependencies(Parameters.NodeContainer, FactoryNodeContainer, FactoryDependencies);
 			}
@@ -374,7 +373,7 @@ namespace UE::Interchange
 			{
 				if (!PreviousAssetNode)
 				{
-					UE_LOG(LogInterchangeEngine, Error, TEXT("Cannot apply the reimport strategy for asset [%s], because there is no previous asset node in the import data."), *Asset->GetName());
+					UE_LOGF(LogInterchangeEngine, Error, "Cannot apply the reimport strategy for asset [%ls], because there is no previous asset node in the import data.", *Asset->GetName());
 					return;
 				}
 				TArray<FAttributeKey> RemovedAttributes;
@@ -425,7 +424,7 @@ namespace UE::Interchange
 #if WITH_EDITORONLY_DATA
 		if (UInterchangeSceneImportAsset* SceneImportAsset = Cast<UInterchangeSceneImportAsset>(ObjectToReimport))
 		{
-			return SceneImportAsset->GetFactoryNode(PackageName, AssetName, SubPathString);
+			return SceneImportAsset->GetFactoryNodeFromPath(PackageName, AssetName, SubPathString);
 		}
 #endif
 
@@ -478,7 +477,7 @@ namespace UE::Interchange
 		const UClass* AssetClass = FactoryNode->GetObjectClass();
 		if (!AssetClass || !AssetClass->IsChildOf(FactoryClass))
 		{
-			UE_LOG(LogInterchangeEngine, Error, TEXT("The asset class %s is not compatible with the factory class %s. Cannot import asset %s .")
+			UE_LOGF(LogInterchangeEngine, Error, "The asset class %ls is not compatible with the factory class %ls. Cannot import asset %ls ."
 				, AssetClass ? *AssetClass->GetName() : TEXT("unknown")
 				, FactoryClass ? *FactoryClass->GetName() : TEXT("unknown")
 				, *AssetName);
@@ -495,13 +494,13 @@ namespace UE::Interchange
 		// create a new static mesh or overwrite existing asset, if possible
 		if (!ExistingAsset)
 		{
-			UE_LOG(LogInterchangeEngine, Error, TEXT("Cannot import the %s asset [%s] because it was not created on the game thread."), *AssetClass->GetName(), *AssetName);
+			UE_LOGF(LogInterchangeEngine, Error, "Cannot import the %ls asset [%ls] because it was not created on the game thread.", *AssetClass->GetName(), *AssetName);
 			return nullptr;
 		}
 
 		if (!ExistingAsset->GetClass()->IsChildOf(AssetClass))
 		{
-			UE_LOG(LogInterchangeEngine, Error, TEXT("Cannot import the %s asset [%s] because it will override an asset of a different class (%s)."), *AssetClass->GetName(), *AssetName, *ExistingAsset->GetClass()->GetName());
+			UE_LOGF(LogInterchangeEngine, Error, "Cannot import the %ls asset [%ls] because it will override an asset of a different class (%ls).", *AssetClass->GetName(), *AssetName, *ExistingAsset->GetClass()->GetName());
 			return nullptr;
 		}
 		return ExistingAsset;

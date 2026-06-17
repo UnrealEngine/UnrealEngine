@@ -64,7 +64,7 @@ void FSVGImporterEditorModule::StartupModule()
 
 	UThumbnailManager::Get().RegisterCustomRenderer(USVGData::StaticClass(), USVGThumbnailRenderer::StaticClass());
 
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FSVGImporterEditorModule::PostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FSVGImporterEditorModule::PostEngineInit);
 
 	RegisterContextMenuExtender();
 

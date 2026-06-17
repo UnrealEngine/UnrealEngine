@@ -25,10 +25,10 @@
 #include "Misc/MessageDialog.h"
 #include "Misc/ScopedSlowTask.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
-#include "Bookmarks/BookmarkScoped.h"
 #include "Styling/StyleColors.h"
 #include "HAL/IConsoleManager.h"
 #include "SSourceControlControls.h"
+#include "LevelEditor.h"
 
 #define LOCTEXT_NAMESPACE "SourceControlCommands"
 
@@ -53,7 +53,8 @@ void FSourceControlCommands::RegisterCommands()
 	UI_COMMAND(ChangeSourceControlSettings, "Change Revision Control Settings...", "Opens a dialog to change revision control settings.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ViewChangelists, "View Changes", "Opens a dialog displaying current changes.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(SubmitContent, "Submit Content", "Opens a dialog with check in options for content and levels.", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(ViewSnapshotHistory, "Open Snapshot History", "See all the changes that have been made to this project over time.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(ViewSnapshotHistory, "Open Branch History", "See all the changes that have been made to this branch over time.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(ViewBranchExplorer, "Open Branch Explorer (Beta)", "See all the branches which this project uses.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Alt, EKeys::B));
 	UI_COMMAND(CheckOutModifiedFiles, "Check Out Modified Files", "Opens a dialog to check out any assets which have been modified.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(RevertAll, "Revert All Files", "Opens a dialog to revert any assets which have been modified.", EUserInterfaceActionType::Button, FInputChord());
 
@@ -91,6 +92,26 @@ void FSourceControlCommands::RegisterCommands()
 		FIsActionChecked::CreateLambda([]() { return false; }),
 		FIsActionButtonVisible::CreateStatic(&FSourceControlCommands::ViewSnapshotHistory_IsVisible)
 	);
+
+	ActionList->MapAction(
+		ViewBranchExplorer,
+		FExecuteAction::CreateStatic(&FSourceControlCommands::ViewBranchExplorer_Clicked),
+		FCanExecuteAction::CreateStatic(&FSourceControlCommands::ViewBranchExplorer_CanExecute),
+		FIsActionChecked::CreateLambda([]() { return false; }),
+		FIsActionButtonVisible::CreateStatic(&FSourceControlCommands::ViewBranchExplorer_IsVisible)
+	);
+
+	// Add to global command list to allow key shortcut anywhere in Editor.
+	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
+	TSharedPtr<FUICommandList> CommandList = LevelEditorModule.GetGlobalLevelEditorActions();
+	if (CommandList.IsValid())
+	{
+		CommandList->MapAction(
+			ViewBranchExplorer,
+			FExecuteAction::CreateStatic(&FSourceControlCommands::ViewBranchExplorer_Clicked),
+			FCanExecuteAction::CreateStatic(&FSourceControlCommands::ViewBranchExplorer_CanExecute)
+		);
+	}
 
 	ActionList->MapAction(
 		CheckOutModifiedFiles,
@@ -156,6 +177,21 @@ bool FSourceControlCommands::ViewSnapshotHistory_IsVisible()
 	return ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName();
 }
 
+bool FSourceControlCommands::ViewBranchExplorer_CanExecute()
+{
+	return ISourceControlWindowsModule::Get().CanShowBranchExplorerTab();
+}
+
+bool FSourceControlCommands::ViewBranchExplorer_IsVisible()
+{
+	if (IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusBranchExplorer")) == nullptr)
+	{
+		return false;
+	}
+
+	return ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName();
+}
+
 void FSourceControlCommands::ViewChangelists_Clicked()
 {
 	ISourceControlWindowsModule::Get().ShowChangelistsTab();
@@ -171,17 +207,18 @@ void FSourceControlCommands::ViewSnapshotHistory_Clicked()
 	ISourceControlWindowsModule::Get().ShowSnapshotHistoryTab();
 }
 
+void FSourceControlCommands::ViewBranchExplorer_Clicked()
+{
+	ISourceControlWindowsModule::Get().ShowBranchExplorerTab();
+}
+
 bool FSourceControlCommands::CheckOutModifiedFiles_CanExecute()
 {
 	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 	if (ISourceControlModule::Get().IsEnabled() &&
 		ISourceControlModule::Get().GetProvider().IsAvailable())
 	{
-		TArray<UPackage*> PackagesToSave;
-		FEditorFileUtils::GetDirtyWorldPackages(PackagesToSave);
-		FEditorFileUtils::GetDirtyContentPackages(PackagesToSave);
-
-		return PackagesToSave.Num() > 0;
+		return FEditorFileUtils::HasDirtyPackages();
 	}
 
 	return false;
@@ -195,8 +232,7 @@ bool FSourceControlCommands::CheckOutModifiedFiles_IsVisible()
 void FSourceControlCommands::CheckOutModifiedFiles_Clicked()
 {
 	TArray<UPackage*> PackagesToSave;
-	FEditorFileUtils::GetDirtyWorldPackages(PackagesToSave);
-	FEditorFileUtils::GetDirtyContentPackages(PackagesToSave);
+	FEditorFileUtils::GetDirtyPackages(PackagesToSave);
 
 	FEditorFileUtils::FPromptForCheckoutAndSaveParams SaveParams;
 	SaveParams.bCheckDirty = true;
@@ -208,7 +244,7 @@ void FSourceControlCommands::CheckOutModifiedFiles_Clicked()
 
 bool FSourceControlCommands::RevertAllModifiedFiles_CanExecute()
 {
-	// If CHECK-IN CHANGES button is active, the REVERT ALL option should be active.
+	// If CHECK IN CHANGES button is active, the REVERT ALL option should be active.
 
 	if (FUnsavedAssetsTrackerModule::Get().GetUnsavedAssetNum() > 0)
 	{
@@ -225,7 +261,7 @@ bool FSourceControlCommands::RevertAllModifiedFiles_CanExecute()
 
 void FSourceControlCommands::RevertAllModifiedFiles_Clicked()
 {
-	FText Message = LOCTEXT("RevertAllModifiedFiles", "Are you sure you want to revert all local changes? By proceeding, your local changes will be discarded, and the state of your last synced snapshot will be restored.");
+	FText Message = LOCTEXT("RevertAllModifiedFiles", "Are you sure you want to revert all local changes? By proceeding, your local changes will be discarded, and the state of your last synced revision will be restored.");
 	FText Title = LOCTEXT("RevertAllModifiedFiles_Title", "Revert all local changes");
 	if (FMessageDialog::Open(EAppMsgType::YesNo, EAppReturnType::No, Message, Title) == EAppReturnType::Yes)
 	{
@@ -236,11 +272,6 @@ void FSourceControlCommands::RevertAllModifiedFiles_Clicked()
 		const bool bNotifyNoPackagesSaved = false;
 		const bool bCanBeDeclined = false;
 		FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages, bFastSave, bNotifyNoPackagesSaved, bCanBeDeclined);
-
-		FBookmarkScoped BookmarkScoped;
-		FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "RevertAll", "Reverting change(s)..."));
-		SlowTaskScoped.MakeDialog();
-		SlowTaskScoped.EnterProgressFrame(1.f);
 
 		FSourceControlWindows::RevertAllChangesAndReloadWorld();
 	}
@@ -297,6 +328,13 @@ TSharedRef<SWidget> FSourceControlMenuHelpers::GenerateSourceControlMenuContent(
 		TAttribute<FText>(),
 		TAttribute<FText>(),
 		FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Actions.Rewind")
+	);
+
+	Section.AddMenuEntry(
+		FSourceControlCommands::Get().ViewBranchExplorer,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.BranchExplorerTab")
 	);
 
 	Section.AddMenuEntry(

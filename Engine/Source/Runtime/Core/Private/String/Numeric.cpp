@@ -34,7 +34,7 @@ static bool IsNumeric(TStringView<CharType> View)
 
 			bHasDot = true;
 		}
-		else if (!FChar::IsDigit(*CurPtr))
+		else if (!TChar<CharType>::IsDigit(*CurPtr))
 		{
 			return false;
 		}
@@ -58,7 +58,7 @@ static bool IsNumericOnlyDigits(TStringView<CharType> View)
 
 	while (CurPtr < EndPtr)
 	{
-		if (!FChar::IsDigit(*CurPtr))
+		if (!TChar<CharType>::IsDigit(*CurPtr))
 		{
 			return false;
 		}

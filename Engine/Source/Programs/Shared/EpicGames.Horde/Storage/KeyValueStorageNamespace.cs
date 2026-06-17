@@ -72,7 +72,7 @@ namespace EpicGames.Horde.Storage.Clients
 		{
 			readonly KeyValueStorageNamespace _outer;
 			readonly string _basePath;
-			byte[] _data = Array.Empty<byte>();
+			byte[] _data = [];
 			int _offset;
 
 			/// <summary>
@@ -84,14 +84,14 @@ namespace EpicGames.Horde.Storage.Clients
 				_outer = outer;
 				_basePath = basePath ?? String.Empty;
 
-				if (!_basePath.EndsWith("/", StringComparison.Ordinal))
+				if (!_basePath.EndsWith('/'))
 				{
 					_basePath += "/";
 				}
 			}
 
 			/// <inheritdoc/>
-			public override ValueTask DisposeAsync() => new ValueTask();
+			public override ValueTask DisposeAsync() => new();
 
 			/// <inheritdoc/>
 			public override Task FlushAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
@@ -118,7 +118,7 @@ namespace EpicGames.Horde.Storage.Clients
 				ReadOnlyMemory<byte> data = _data.AsMemory(_offset, size);
 				_offset += size;
 
-				using ReadOnlyMemoryStream stream = new ReadOnlyMemoryStream(data);
+				using ReadOnlyMemoryStream stream = new(data);
 
 				IHashedBlobRef handle = await _outer.WriteBlobAsync(type, stream, imports, _basePath, cancellationToken);
 				foreach (AliasInfo aliasInfo in aliases)
@@ -145,7 +145,7 @@ namespace EpicGames.Horde.Storage.Clients
 		/// <summary>
 		/// Create an in-memory storage namespace
 		/// </summary>
-		public static KeyValueStorageNamespace CreateInMemory() => new KeyValueStorageNamespace(new MemoryStorageBackend());
+		public static KeyValueStorageNamespace CreateInMemory() => new(new MemoryStorageBackend());
 
 		/// <inheritdoc/>
 		public IStorageWriter CreateWriter(CancellationToken cancellationToken)
@@ -158,26 +158,26 @@ namespace EpicGames.Horde.Storage.Clients
 			=> new Handle(this, locator);
 
 		/// <inheritdoc/>
-		public IBlobWriter CreateBlobWriter(string? basePath = null, BlobSerializerOptions? options = null, CancellationToken cancellationToken = default) 
+		public IBlobWriter CreateBlobWriter(string? basePath = null, BlobSerializerOptions? options = null, CancellationToken cancellationToken = default)
 			=> new BlobWriterImpl(this, basePath, options);
 
 		/// <inheritdoc/>
 		public async ValueTask<BlobData> ReadBlobAsync(BlobLocator locator, CancellationToken cancellationToken = default)
 		{
 			IReadOnlyMemoryOwner<byte> owner = await _backend.ReadBlobAsync(locator, cancellationToken);
-			EncodedBlobData encodedData = new EncodedBlobData(owner.Memory.ToArray());
+			EncodedBlobData encodedData = new(owner.Memory.ToArray());
 
-			return new BlobDataWithOwner(encodedData.Type, encodedData.Payload, encodedData.Imports.Select(x => CreateBlobRef(x)).ToArray(), owner);
+			return new BlobDataWithOwner(encodedData.Type, encodedData.Payload, [.. encodedData.Imports.Select(x => CreateBlobRef(x))], owner);
 		}
 
 		/// <inheritdoc/>
 		public async ValueTask<IHashedBlobRef> WriteBlobAsync(BlobType type, Stream stream, IReadOnlyList<IBlobRef> imports, string? basePath = null, CancellationToken cancellationToken = default)
 		{
-			BlobLocator[] locators = imports.ConvertAll(x => x.GetLocator()).ToArray();
+			BlobLocator[] locators = [.. imports.ConvertAll(x => x.GetLocator())];
 			byte[] payload = await stream.ReadAllBytesAsync(cancellationToken);
 			byte[] encodedData = EncodedBlobData.Create(type, locators, payload);
 
-			using ReadOnlyMemoryStream encodedStream = new ReadOnlyMemoryStream(encodedData);
+			using ReadOnlyMemoryStream encodedStream = new(encodedData);
 			BlobLocator locator = await _backend.WriteBlobAsync(encodedStream, locators, basePath, cancellationToken);
 
 			IoHash hash = IoHash.Compute(payload);
@@ -192,7 +192,7 @@ namespace EpicGames.Horde.Storage.Clients
 		public async Task<BlobAlias[]> FindAliasesAsync(string name, int? maxResults = null, CancellationToken cancellationToken = default)
 		{
 			BlobAliasLocator[] locators = await _backend.FindAliasesAsync(name, maxResults, cancellationToken);
-			return locators.Select(x => new BlobAlias(CreateBlobRef(x.Target), x.Rank, x.Data)).ToArray();
+			return [.. locators.Select(x => new BlobAlias(CreateBlobRef(x.Target), x.Rank, x.Data))];
 		}
 
 		#endregion

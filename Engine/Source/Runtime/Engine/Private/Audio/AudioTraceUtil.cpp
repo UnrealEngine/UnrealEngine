@@ -17,17 +17,18 @@ UE_TRACE_EVENT_BEGIN(Audio, EventLog)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorIconName)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AudioComponentName)
 UE_TRACE_EVENT_END()
 
 namespace Audio::Trace
 {
 	namespace Private
 	{
-		const FString MetaSoundSource = TEXT("MetaSoundSource");
-		const FString SoundWaveProcedural = TEXT("SoundWaveProcedural");
-		const FString SoundCue = TEXT("SoundCue");
-		const FString SoundWave = TEXT("SoundWave");
-		const FString SoundCueTemplate = TEXT("SoundCueTemplate");
+		const FString MetaSoundSource = "MetaSoundSource";
+		const FString SoundWaveProcedural = "SoundWaveProcedural";
+		const FString SoundCue = "SoundCue";
+		const FString SoundWave = "SoundWave";
+		const FString SoundCueTemplate = "SoundCueTemplate";
 
 		bool NameMatchesBaseAudioAsset(const FString& SoundClassName)
 		{
@@ -41,6 +42,16 @@ namespace Audio::Trace
 
 	namespace Util
 	{
+		FString GetAudioComponentName(const FActiveSound& InActiveSound)
+		{
+			if (const TObjectPtr<UAudioComponent> AudioComponent = UAudioComponent::GetAudioComponentFromID(InActiveSound.GetAudioComponentID()))
+			{
+				return AudioComponent->GetName();
+			}
+
+			return FString();
+		}
+
 		FString GetSoundBaseAssetName(const TObjectPtr<UClass> SoundClass)
 		{
 			if (SoundClass == nullptr)
@@ -102,7 +113,7 @@ namespace Audio::Trace
 	{
 		void SendActiveSoundEvent(const FActiveSound& InActiveSound, const FString& Event)
 		{
-			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 
 			if (bChannelEnabled && InActiveSound.AudioDevice)
 			{
@@ -118,17 +129,18 @@ namespace Audio::Trace
 						, SoundObjectPtr->GetPathName()
 						, Util::GetOwnerActorLabel(InActiveSound)
 						, Util::GetOwnerActorIconName(InActiveSound).ToString()
-						, Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass()));
+						, Util::GetSoundBaseAssetName(SoundObjectPtr->GetClass())
+						, Util::GetAudioComponentName(InActiveSound));
 			}
 		}
 
-		void SendEvent(const Audio::FDeviceId AudioDeviceID, const FString& Event, const uint32 AudioObjectID, const FString& AssetPath, const FString& ActorLabel, const FString& ActorIconName, const FString& SoundClassName)
+		void SendEvent(const Audio::FDeviceId AudioDeviceID, const FString& Event, const uint32 AudioObjectID, const FString& AssetPath, const FString& ActorLabel, const FString& ActorIconName, const FString& SoundClassName, const FString& AudioComponentName)
 		{
-			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 
 			if (bChannelEnabled)
 			{
-				UE_TRACE_LOG(Audio, EventLog, AudioMixerChannel)
+				UE_TRACE_LOG(Audio, EventLog, AudioChannel)
 					<< EventLog.DeviceId(AudioDeviceID)
 					<< EventLog.Timestamp(FPlatformTime::Cycles64())
 					<< EventLog.PlayOrder(AudioObjectID)
@@ -136,7 +148,8 @@ namespace Audio::Trace
 					<< EventLog.EventLogName(*Event)
 					<< EventLog.ActorLabel(*ActorLabel)
 					<< EventLog.ActorIconName(*ActorIconName)
-					<< EventLog.SoundClassName(*SoundClassName);
+					<< EventLog.SoundClassName(*SoundClassName)
+					<< EventLog.AudioComponentName(*AudioComponentName);
 			}
 		}
 	} // namespace EventLog

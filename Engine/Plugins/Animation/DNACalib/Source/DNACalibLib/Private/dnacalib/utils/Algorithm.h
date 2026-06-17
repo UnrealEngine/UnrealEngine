@@ -6,10 +6,6 @@
 
 namespace dnac {
 
-inline fmat4 getTransformationMatrix(const fvec3& translation, const frad3& rotation, const fvec3& scale = {1.0f, 1.0f, 1.0f}) {
-    return tdm::scale(scale) * tdm::rotate(rotation) * tdm::translate(translation);
-}
-
 inline fmat4 extractTranslationMatrix(const fmat4& transformationMatrix) {
     auto t = fmat4::identity();
     t(3, 0) = transformationMatrix(3, 0);

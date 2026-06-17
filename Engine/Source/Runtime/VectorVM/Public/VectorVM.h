@@ -84,7 +84,7 @@ enum class EVectorVMOperandLocation : uint8
 	VVM_OP_XM( sign                         , Op        , 1    , 1   , f        , 0             , 0               , VVM_INS_PARAM_FFFFFF) /* 33 */           \
 	VVM_OP_XM( step                         , Op        , 2    , 1   , f        , 0             , 0               , VVM_INS_PARAM_FFFFFF) /* 34 */           \
 	VVM_OP_XM( random                       , Op        , 1    , 1   , null     , 28            , 2               , VVM_INS_PARAM_FFFFFF) /* 35 */           \
-	VVM_OP_XM( noise                        , Op        , 0    , 0   , null     , 0             , 0               , VVM_INS_PARAM_FFFFFF) /* 36 */           \
+	VVM_OP_XM( noise                        , Op        , 1    , 1   , f        , 0             , 0               , VVM_INS_PARAM_FFFFFF) /* 36 */           \
 	VVM_OP_XM( cmplt                        , Op        , 2    , 1   , f        , 30            , 3               , VVM_INS_PARAM_FFFIFF) /* 37 */           \
 	VVM_OP_XM( cmple                        , Op        , 2    , 1   , f        , 33            , 3               , VVM_INS_PARAM_FFFIFF) /* 38 */           \
 	VVM_OP_XM( cmpgt                        , Op        , 2    , 1   , f        , 36            , 2               , VVM_INS_PARAM_FFFIFF) /* 39 */           \
@@ -137,8 +137,8 @@ enum class EVectorVMOperandLocation : uint8
 	VVM_OP_XM( acquireindex                 , IndexGen  , 1    , 0   , null     , 0             , 0               , VVM_INS_PARAM_FFFFII) /* 86 */           \
 	VVM_OP_XM( external_func_call           , ExtFnCall , 0    , 0   , null     , 0             , 0               , VVM_INS_PARAM_FFFFFF) /* 87 */           \
 	VVM_OP_XM( exec_index                   , Op        , 1    , 1   , null     , 78            , 2               , VVM_INS_PARAM_FFFFFI) /* 88 */           \
-	VVM_OP_XM( noise2D                      , Other     , 0    , 0   , null     , 0             , 0               , VVM_INS_PARAM_FFFFFF) /* 89 */           \
-	VVM_OP_XM( noise3D                      , Other     , 0    , 0   , null     , 0             , 0               , VVM_INS_PARAM_FFFFFF) /* 90 */           \
+	VVM_OP_XM( noise2D                      , Op		, 2    , 1   , f        , 0             , 0               , VVM_INS_PARAM_FFFFFF) /* 89 */           \
+	VVM_OP_XM( noise3D                      , Op		, 3    , 1   , f        , 0             , 0               , VVM_INS_PARAM_FFFFFF) /* 90 */           \
 	VVM_OP_XM( enter_stat_scope             , Stat      , 1    , 0   , null     , 0             , 0               , VVM_INS_PARAM_FFFFFF) /* 91 */           \
 	VVM_OP_XM( exit_stat_scope              , Stat      , 0    , 0   , null     , 0             , 0               , VVM_INS_PARAM_FFFFFF) /* 92 */           \
 	VVM_OP_XM( update_id                    , RWBuffer  , 0    , 0   , null     , 0             , 0               , VVM_INS_PARAM_FFFFFF) /* 93 */           \

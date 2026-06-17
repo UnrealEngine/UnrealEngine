@@ -262,7 +262,6 @@ protected:
 	using ItemSharedPtr = TSharedPtr<FEditableConstraintItem>;
 	using ConstraintItemListView = SListView< ItemSharedPtr >;
 
-
 	void RegisterNotifications();
 	void UnregisterNotifications();
 
@@ -382,7 +381,7 @@ public:
 	SLATE_END_ARGS()
 
 	UE_API void Construct(const FArguments& InArgs);
-	virtual ~SConstraintBakeWidget() override {}
+	virtual ~SConstraintBakeWidget() override = default;
 
 	UE_API FReply OpenDialog(bool bModal = true);
 	UE_API void CloseDialog();

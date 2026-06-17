@@ -54,7 +54,7 @@ void FSslCertificateManager::AddCertificatesToSslContext(SSL_CTX* SslContextPtr)
 	{
 		if (X509_STORE_add_cert(CertStore, RootCertificateArray[i]) == 0)
 		{
-			UE_LOG(LogSsl, Log, TEXT("Unable to add certificate: %s"), *GetSslErrorString());
+			UE_LOGF(LogSsl, Log, "Unable to add certificate: %ls", *GetSslErrorString());
 		}
 	}
 }
@@ -294,17 +294,17 @@ bool FSslCertificateManager::VerifySslCertificates(TArray<TArray<uint8, TFixedAl
 	if (!PinnedKeys)
 	{
 		// No keys pinned for this domain
-		UE_LOG(LogSsl, Verbose, TEXT("no pinned key digests found for domain '%s'"), *Domain);
+		UE_LOGF(LogSsl, Verbose, "no pinned key digests found for domain '%ls'", *Domain);
 		return true;
 	}
 	bool bFoundMatch = false;
 	for (const TArray<uint8, TFixedAllocator<PUBLIC_KEY_DIGEST_SIZE>>& CurrentDigest: Digests)
 	{
-		UE_LOG(LogSsl, VeryVerbose, TEXT("checking digest. Base64: '%s'"), *FBase64::Encode(CurrentDigest.GetData(), CurrentDigest.Num()));
+		UE_LOGF(LogSsl, VeryVerbose, "checking digest. Base64: '%ls'", *FBase64::Encode(CurrentDigest.GetData(), CurrentDigest.Num()));
 		
 		if (PinnedKeys->Contains(CurrentDigest))
 		{
-			UE_LOG(LogSsl, Verbose, TEXT("found public key digest in request that matches a pinned key for '%s'"), *Domain);
+			UE_LOGF(LogSsl, Verbose, "found public key digest in request that matches a pinned key for '%ls'", *Domain);
 			bFoundMatch = true;
 			break;
 		}
@@ -370,7 +370,7 @@ void FSslCertificateManager::BuildRootCertificateArray()
 			}
 			else
 			{
-				UE_LOG(LogSsl, Warning, TEXT("Error loading debugging certificate: %s"), *GetSslErrorString());
+				UE_LOGF(LogSsl, Warning, "Error loading debugging certificate: %ls", *GetSslErrorString());
 			}
 			BIO_free(CertificateBio);
 			delete[] CertificateBuffer;
@@ -421,7 +421,7 @@ void FSslCertificateManager::AddPEMFileToRootCertificateArray(const FString& Pat
 				}
 				else
 				{
-					UE_LOG(LogSsl, Log, TEXT("Error loading certificate from bundle: %s"), *GetSslErrorString());
+					UE_LOGF(LogSsl, Log, "Error loading certificate from bundle: %ls", *GetSslErrorString());
 				}
 				BIO_free(CertificateBio);
 			}
@@ -440,13 +440,13 @@ void FSslCertificateManager::AddCertificateToRootCertificateArray(X509* Certific
 		ASN1_TIME* NotAfter = X509_get_notAfter(Certificate);
 		if (X509_cmp_current_time(NotAfter) < 0)
 		{
-			UE_LOG(LogSsl, Log, TEXT("Ignoring expired certificate: %s"), *GetCertificateName(Certificate));
+			UE_LOGF(LogSsl, Log, "Ignoring expired certificate: %ls", *GetCertificateName(Certificate));
 			X509_free(Certificate);
 			return;
 		}
 		if (X509_cmp_current_time(NotBefore) > 0)
 		{
-			UE_LOG(LogSsl, Log, TEXT("Ignoring not yet valid certificate: %s"), *GetCertificateName(Certificate));
+			UE_LOGF(LogSsl, Log, "Ignoring not yet valid certificate: %ls", *GetCertificateName(Certificate));
 			X509_free(Certificate);
 			return;
 		}
@@ -460,12 +460,12 @@ void FSslCertificateManager::AddCertificateToRootCertificateArray(X509* Certific
 
 	if (bFound)
 	{
-		UE_LOG(LogSsl, VeryVerbose, TEXT("Ignoring duplicate certificate: %s"), *GetCertificateName(Certificate));
+		UE_LOGF(LogSsl, VeryVerbose, "Ignoring duplicate certificate: %ls", *GetCertificateName(Certificate));
 		X509_free(Certificate);
 	}
 	else
 	{
-		UE_LOG(LogSsl, Verbose, TEXT("Adding certificate: %s"), *GetCertificateName(Certificate));
+		UE_LOGF(LogSsl, Verbose, "Adding certificate: %ls", *GetCertificateName(Certificate));
 		RootCertificateArray.Add(Certificate);
 	}
 }

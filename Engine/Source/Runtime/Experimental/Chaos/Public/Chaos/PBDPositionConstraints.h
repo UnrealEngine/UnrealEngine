@@ -62,7 +62,7 @@ namespace Chaos
 			}
 		}
 
-		virtual ~FPBDPositionConstraints() {}
+		virtual ~FPBDPositionConstraints() = default;
 
 
 		//

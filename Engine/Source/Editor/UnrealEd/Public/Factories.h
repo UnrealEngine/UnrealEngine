@@ -29,7 +29,7 @@ protected:
 public:
 	/** Constructor for the factory; takes a context for emitting warnings such as GWarn */
 	UNREALED_API FCustomizableTextObjectFactory(FFeedbackContext* InWarningContext);
-	virtual ~FCustomizableTextObjectFactory() {}
+	virtual ~FCustomizableTextObjectFactory() = default;
 
 	/**
 	 *	Parse a text buffer and factories objects from it, subject to the restrictions imposed by CanCreateClass()
@@ -113,7 +113,7 @@ public:
 
 	FMorphTargetBinaryImport( USkeletalMesh* InSrcMesh, int32 LODIndex=0, FFeedbackContext* InWarn=GWarn );
 	FMorphTargetBinaryImport( UStaticMesh* InSrcMesh, int32 LODIndex=0, FFeedbackContext* InWarn=GWarn );
-	virtual ~FMorphTargetBinaryImport() {}
+	virtual ~FMorphTargetBinaryImport() = default;
 
     virtual USkeletalMesh* CreateSkeletalMesh(const TCHAR* SrcFilename, EMorphImportError* Error ) = 0;
 };

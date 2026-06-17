@@ -8,10 +8,6 @@
 #include "Mesh/Meshers/IsoTriangulator/IntersectionSegmentTool.h"
 #include "Mesh/Meshers/IsoTriangulator/IntersectionIsoSegmentTool.h"
 
-#ifdef CADKERNEL_DEV
-#include "UI/DefineForDebug.h"
-#endif
-
 namespace UE::CADKernel
 {
 class FGrid;

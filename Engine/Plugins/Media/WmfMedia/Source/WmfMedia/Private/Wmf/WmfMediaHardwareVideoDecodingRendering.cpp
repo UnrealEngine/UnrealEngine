@@ -119,7 +119,6 @@ bool FWmfMediaHardwareVideoDecodingParameters::ConvertTextureFormat_RenderThread
 
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MediaTextureConversion, "FWmfMediaHardwareVideoDecodingParameters_Convert");
-		SCOPED_GPU_STAT(RHICmdList, MediaTextureConversion);
 
 		RHICmdList.Transition(FRHITransitionInfo(InDstTexture, ERHIAccess::SRVMask, ERHIAccess::RTV));
 

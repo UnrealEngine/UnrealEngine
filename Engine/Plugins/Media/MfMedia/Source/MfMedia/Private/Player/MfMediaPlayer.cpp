@@ -181,13 +181,13 @@ bool FMfMediaPlayer::Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& Archi
 
 	if (Archive->TotalSize() == 0)
 	{
-		UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: Cannot open media from archive (archive is empty)."), this);
+		UE_LOGF(LogMfMedia, Verbose, "Player %p: Cannot open media from archive (archive is empty).", this);
 		return false;
 	}
 
 	if (OriginalUrl.IsEmpty())
 	{
-		UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: Cannot open media from archive (no original URL provided)."), this);
+		UE_LOGF(LogMfMedia, Verbose, "Player %p: Cannot open media from archive (no original URL provided).", this);
 		return false;
 	}
 
@@ -356,7 +356,7 @@ bool FMfMediaPlayer::CommitTime(FTimespan Time)
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: Failed to set source reader position to %s: %s"), this, *Time.ToString(), *MfMedia::ResultToString(Result));
+		UE_LOGF(LogMfMedia, Verbose, "Player %p: Failed to set source reader position to %ls: %ls", this, *Time.ToString(), *MfMedia::ResultToString(Result));
 		return false;
 	}
 
@@ -369,7 +369,7 @@ bool FMfMediaPlayer::CommitTime(FTimespan Time)
 
 bool FMfMediaPlayer::InitializePlayer(const TSharedPtr<FArchive, ESPMode::ThreadSafe>& Archive, const FString& Url, bool Precache, const FMediaPlayerOptions* PlayerOptions)
 {
-	UE_LOG(LogMfMedia, VeryVerbose, TEXT("Player %p: Initializing %s (archive = %s, precache = %s)"), this, *Url, Archive.IsValid() ? TEXT("yes") : TEXT("no"), Precache ? TEXT("yes") : TEXT("no"));
+	UE_LOGF(LogMfMedia, VeryVerbose, "Player %p: Initializing %ls (archive = %ls, precache = %ls)", this, *Url, Archive.IsValid() ? TEXT("yes") : TEXT("no"), Precache ? TEXT("yes") : TEXT("no"));
 
 	CurrentState = EMediaState::Preparing;
 
@@ -426,7 +426,7 @@ void FMfMediaPlayer::UpdateCharacteristics()
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: Failed to get media source characteristics: %s"), this, *MfMedia::ResultToString(Result));
+		UE_LOGF(LogMfMedia, Verbose, "Player %p: Failed to get media source characteristics: %ls", this, *MfMedia::ResultToString(Result));
 	}
 
 	// get service interface
@@ -436,7 +436,7 @@ void FMfMediaPlayer::UpdateCharacteristics()
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: Failed to query service interface: %s"), this, *MfMedia::ResultToString(Result));
+		UE_LOGF(LogMfMedia, Verbose, "Player %p: Failed to query service interface: %ls", this, *MfMedia::ResultToString(Result));
 		return;
 	}
 
@@ -445,22 +445,22 @@ void FMfMediaPlayer::UpdateCharacteristics()
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMfMedia, Log, TEXT("Rate control service unavailable: %s"), *MfMedia::ResultToString(Result));
+		UE_LOGF(LogMfMedia, Log, "Rate control service unavailable: %ls", *MfMedia::ResultToString(Result));
 	}
 	else
 	{
-		UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: Rate control ready"), this);
+		UE_LOGF(LogMfMedia, Verbose, "Player %p: Rate control ready", this);
 	}
 
 	Result = GetService->GetService(MF_RATE_CONTROL_SERVICE, IID_PPV_ARGS(&RateSupport));
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMfMedia, Log, TEXT("Rate support service unavailable: %s"), *MfMedia::ResultToString(Result));
+		UE_LOGF(LogMfMedia, Log, "Rate support service unavailable: %ls", *MfMedia::ResultToString(Result));
 	}
 	else
 	{
-		UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: Rate support ready"), this);
+		UE_LOGF(LogMfMedia, Verbose, "Player %p: Rate support ready", this);
 	}
 
 	// cache rate control properties
@@ -573,17 +573,17 @@ bool FMfMediaPlayer::Seek(const FTimespan& Time)
 	// validate seek
 	if ((CurrentState == EMediaState::Closed) || (CurrentState == EMediaState::Error))
 	{
-		UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: Cannot seek while closed or in error state"), this);
+		UE_LOGF(LogMfMedia, Verbose, "Player %p: Cannot seek while closed or in error state", this);
 		return false;
 	}
 
 	if ((Time < FTimespan::Zero()) || (Time > CurrentDuration))
 	{
-		UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: Invalid seek time %s (media duration is %s)"), this, *Time.ToString(), *CurrentDuration.ToString());
+		UE_LOGF(LogMfMedia, Verbose, "Player %p: Invalid seek time %ls (media duration is %ls)", this, *Time.ToString(), *CurrentDuration.ToString());
 		return false;
 	}
 
-	UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: Seeking to %s"), this, *Time.ToString());
+	UE_LOGF(LogMfMedia, Verbose, "Player %p: Seeking to %ls", this, *Time.ToString());
 
 	if (!CommitTime(Time))
 	{
@@ -626,17 +626,17 @@ bool FMfMediaPlayer::SetRate(float Rate)
 	// check whether rate is supported
 	if (UnthinnedRates.Contains(Rate))
 	{
-		UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: Setting rate from to %f to %f (unthinned)"), this, CurrentRate, Rate);
+		UE_LOGF(LogMfMedia, Verbose, "Player %p: Setting rate from to %f to %f (unthinned)", this, CurrentRate, Rate);
 		Thin = FALSE;
 	}
 	else if (ThinnedRates.Contains(Rate))
 	{
-		UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: Setting rate from to %f to %f (thinned)"), this, CurrentRate, Rate);
+		UE_LOGF(LogMfMedia, Verbose, "Player %p: Setting rate from to %f to %f (thinned)", this, CurrentRate, Rate);
 		Thin = TRUE;
 	}
 	else
 	{
-		UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: The rate %f is not supported"), this, Rate);
+		UE_LOGF(LogMfMedia, Verbose, "Player %p: The rate %f is not supported", this, Rate);
 		return false;
 	}
 
@@ -652,7 +652,7 @@ bool FMfMediaPlayer::SetRate(float Rate)
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: Failed to commit rate change from %f to zero: %s"), this, CurrentRate, *MfMedia::ResultToString(Result));
+				UE_LOGF(LogMfMedia, Verbose, "Player %p: Failed to commit rate change from %f to zero: %ls", this, CurrentRate, *MfMedia::ResultToString(Result));
 				return false;
 			}
 		}
@@ -666,7 +666,7 @@ bool FMfMediaPlayer::SetRate(float Rate)
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogMfMedia, Verbose, TEXT("Player %p: Failed to commit rate change from %f to %f [%s]: %s"), this, CurrentRate, Rate, ThinnedString, *MfMedia::ResultToString(Result));
+				UE_LOGF(LogMfMedia, Verbose, "Player %p: Failed to commit rate change from %f to %f [%ls]: %ls", this, CurrentRate, Rate, ThinnedString, *MfMedia::ResultToString(Result));
 				return false;
 			}
 		}

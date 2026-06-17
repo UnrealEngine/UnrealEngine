@@ -164,23 +164,23 @@ namespace UE::CoreUObject::Private
 				UnloadedPackages.Sort(FNameLexicalLess());
 				for (FName PackageName : UnloadedPackages)
 				{
-					UE_LOG(LogUObjectGlobals, Log, TEXT("Unloaded %s"), *PackageName.ToString());
+					UE_LOGF(LogUObjectGlobals, Log, "Unloaded %ls", *PackageName.ToString());
 				}
 
 				LoadedPackages.Sort(FNameLexicalLess());
 				for (FName PackageName : LoadedPackages)
 				{
-					UE_LOG(LogUObjectGlobals, Log, TEXT("Loaded %s"), *PackageName.ToString());
+					UE_LOGF(LogUObjectGlobals, Log, "Loaded %ls", *PackageName.ToString());
 				}
 
-				UE_LOG(LogUObjectGlobals, Log, TEXT("Unloaded Packages (%d out of %d)"), UnloadedPackages.Num(), LoadedPackages.Num() + UnloadedPackages.Num());
+				UE_LOGF(LogUObjectGlobals, Log, "Unloaded Packages (%d out of %d)", UnloadedPackages.Num(), LoadedPackages.Num() + UnloadedPackages.Num());
 			})
 	);
 
 	static inline FPackedObjectRef Pack(FPackageId PackageId, FObjectId ObjectId, bool bHasPlaceholderType = false)
 	{
 		checkf(PackageId.ToIndex() <= PackageIdMask, TEXT("Package count exceeded the space permitted within packed object references.  This implies over %d packages are in use."), PackageIdMask);
-		return { static_cast<UPTRINT>(PackageId.ToIndex()) << PackageIdShift |
+		return FPackedObjectRef{ static_cast<UPTRINT>(PackageId.ToIndex()) << PackageIdShift |
 				static_cast<UPTRINT>(ObjectId.ToPackedIndex() << ObjectIdShift) |
 				static_cast<UPTRINT>(bHasPlaceholderType << TypeIdShift) | 1 };
 	}
@@ -254,23 +254,26 @@ namespace UE::CoreUObject::Private
 			return;
 		}
 
-		FRWScopeLock LocalLockScope(PackageData->Lock, SLT_ReadOnly);
-		int32 PathIndex = PackageData->ObjectDescriptors.IndexOfByPredicate([&ObjectPath](const FObjectDescriptor& Desc)
+		int32 PathIndex;
+		{
+			TReadScopeLock LocalLockScope(PackageData->Lock);
+			PathIndex = PackageData->ObjectDescriptors.IndexOfByPredicate([&ObjectPath](const FObjectDescriptor& Desc)
 			{
 				return Desc.ObjectPath == ObjectPath;
 
 			}); //linear search is fine as typically there is only one.
+		}
 
 		if (PathIndex == INDEX_NONE)
 		{
 			//ObjectPaths could have been modified when the read lock was released and the write
 			//lock was acquired, so we must check and see if the ObjectPath was added in that window.
-			LocalLockScope.ReleaseReadOnlyLockAndAcquireWriteLock_USE_WITH_CAUTION();
+			TWriteScopeLock LocalLockScope(PackageData->Lock);
 			PathIndex = PackageData->ObjectDescriptors.IndexOfByPredicate([&ObjectPath](const FObjectDescriptor& Desc)
-				{
-					return Desc.ObjectPath == ObjectPath;
+			{
+				return Desc.ObjectPath == ObjectPath;
 
-				}); //linear search is fine as typically there is only one.
+			}); //linear search is fine as typically there is only one.
 
 			if (PathIndex == INDEX_NONE)
 			{
@@ -282,15 +285,11 @@ namespace UE::CoreUObject::Private
 				}
 
 				FObjectDescriptor ObjDesc = { ObjectPath, DataClassDesc };
-				PathIndex = PackageData->ObjectDescriptors.Add(ObjDesc) + 1;
-				OutObjectId = FObjectId::FromIndex(PathIndex);
+				PathIndex = PackageData->ObjectDescriptors.Add(ObjDesc);
 			}
 		}
-		else
-		{
-			OutObjectId = FObjectId::FromIndex(PathIndex + 1);
-		}
-		return;
+
+		OutObjectId = FObjectId::FromIndex(PathIndex + 1);
 	}
 
 	static inline FPackedObjectRef MakePackedObjectRef(FName PackageName, FName ClassPackageName, FName ClassName, FObjectPathId ObjectPath, bool bHasPlaceholderType = false)
@@ -360,7 +359,7 @@ namespace UE::CoreUObject::Private
 
 		if (PathId.IsNone())
 		{
-			return { 0 }; //return null for packages as they have no outer
+			return FPackedObjectRef{ 0 }; //return null for packages as they have no outer
 		}
 		else if (PathId.IsSimple())
 		{
@@ -523,7 +522,7 @@ namespace UE::CoreUObject::Private
 	{
 		if (ObjectRef.IsNull())
 		{
-			return { 0 };
+			return FPackedObjectRef{ 0 };
 		}
 
 		return MakePackedObjectRef(ObjectRef.PackageName, ObjectRef.ClassPackageName, ObjectRef.ClassName, ObjectRef.GetObjectPath());
@@ -561,13 +560,13 @@ namespace UE::CoreUObject::Private
 	{
 		if (!Object)
 		{
-			return { 0 };
+			return FPackedObjectRef{ 0 };
 		}
 
 		const bool bHasPlaceholderType = UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object);
 		if (!bHasPlaceholderType && UE::LinkerLoad::FindLoadBehavior(*Object->GetClass()) == UE::LinkerLoad::EImportBehavior::Eager)
 		{
-			return { 0 };
+			return FPackedObjectRef{ 0 };
 		}
 
 		int32 ObjectIndex = GUObjectArray.ObjectToIndex(Object);

@@ -129,7 +129,7 @@ public:
 
 		if (CompressErrorStr != nullptr)
 		{
-			UE_LOG(LogAudioFormatBink, Warning, TEXT("Failed to encode bink audio: %s"), CompressErrorStr);
+			UE_LOGF(LogAudioFormatBink, Warning, "Failed to encode bink audio: %ls", CompressErrorStr);
 			return false;
 		}
 

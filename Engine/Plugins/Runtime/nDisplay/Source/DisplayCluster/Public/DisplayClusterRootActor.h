@@ -309,7 +309,7 @@ private:
 
 	UPROPERTY(EditInstanceOnly, Transient, Category = Viewports, meta = (DisplayName = "Viewport Overscan", PropertyPath = "CurrentConfigData.Cluster.Nodes.Viewports.RenderSettings.Overscan", ToolTip = "Render a larger frame than specified in the configuration to achieve continuity across displays when using post-processing effects."))
 	FDisplayClusterEditorPropertyReference ViewportOverscanRef;
-	
+
 	UPROPERTY(EditAnywhere, Transient, Category = Viewports, meta = (PropertyPath = "CurrentConfigData.StageSettings.bFreezeRenderOuterViewports"))
 	FDisplayClusterEditorPropertyReference FreezeRenderOuterViewportsRef;
 
@@ -348,6 +348,15 @@ private:
 
 	UPROPERTY(EditAnywhere, Transient, Category = OCIO, meta = (PropertyPath = "CurrentConfigData.StageSettings.ViewportOCIO.PerViewportOCIOProfiles", DisplayName = "Per-Viewport OCIO Overrides"))
 	FDisplayClusterEditorPropertyReference PerViewportOCIOProfilesRef;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Exposure", meta = (PropertyPath = "CurrentConfigData.StageSettings.AutoExposureSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference AutoExposureEnabledRef;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Exposure", meta = (PropertyPath = "CurrentConfigData.StageSettings.AutoExposureSettings.MeteringSettings"))
+	FDisplayClusterEditorPropertyReference AutoExposureMeteringSettingsRef;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Exposure", meta = (PropertyPath = "CurrentConfigData.StageSettings.AutoExposureSettings.ExcludeSettings"))
+	FDisplayClusterEditorPropertyReference AutoExposureExcludeSettingsRef;
 
 	UPROPERTY(EditAnywhere, Transient, Category = Chromakey, meta = (PropertyPath = "CurrentConfigData.StageSettings.GlobalChromakey.ChromakeyColor"))
 	FDisplayClusterEditorPropertyReference GlobalChromakeyColorRef;
@@ -548,10 +557,6 @@ public:
 	bool bPreviewInGameRenderFrustum = true;
 
 #if WITH_EDITORONLY_DATA
-	/** When the MRQ is rendered, this flag is raised. */
-	UPROPERTY(Transient, NonTransactional)
-	bool bMoviePipelineRenderPass = false;
-
 	/** Selectively preview a specific viewport or show all/none. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Preview", meta = (DisplayName = "Preview Node"))
 	FString PreviewNodeId = DisplayClusterConfigurationStrings::gui::preview::PreviewNodeNone;
@@ -758,4 +763,49 @@ private:
 	// UE_DEPRECATED 5.4
 	FOnPreviewUpdated DeprecatedPreviewDelegate;
 #endif
+
+private:
+	// The exclusive lock is a symmetric relationship:
+	//   - This DCRA tracks its holders in RootActorExclusiveLockOwners (Add/RemoveRootActorExclusiveLockOwner).
+	//   - Each holder can be queried from the other side via IDisplayClusterViewportConfiguration::IsRootActorLockedByThis().
+	friend class FDisplayClusterViewportConfiguration;
+
+	/**
+	 * Adds InOwner to the exclusive lock holder set.
+	 * The DCRA remains locked while at least one live holder is registered.
+	 *
+	 * @param InOwner  The viewport manager acquiring the lock.
+	 */
+	void AddRootActorExclusiveLockOwner(const TSharedRef<IDisplayClusterViewportManager, ESPMode::ThreadSafe> InOwner);
+
+	/**
+	 * Removes InOwner from the exclusive lock holder set.
+	 *
+	 * @param InOwner  The viewport manager releasing the lock.
+	 */
+	void RemoveRootActorExclusiveLockOwner(const TSharedRef<IDisplayClusterViewportManager, ESPMode::ThreadSafe> InOwner);
+
+	/**
+	 * Purges stale entries from RootActorExclusiveLockOwners:
+	 *  - Expired weak pointers (holder was destroyed).
+	 *  - Holders that no longer claim the lock (IsRootActorLockedByThis() returns false).
+	 */
+	void RemoveRootActorExpiredLockOwners();
+
+	/**
+	 * Returns true while at least one live exclusive lock holder is registered.
+	 * While locked:
+	 *  - Proxy actors (ICVFX panel, StageApp, etc.) may not use this DCRA.
+	 *  - Default scene preview rendering is disabled.
+	 *  - PIE rendering is disabled.
+	 */
+	bool IsRootActorExclusivelyLocked() const;
+
+private:
+	/** Viewport managers currently holding an exclusive lock on this DCRA.
+	 *  Counterpart query: IDisplayClusterViewportConfiguration::IsRootActorLockedByThis(). */
+	TSet<TWeakPtr<IDisplayClusterViewportManager, ESPMode::ThreadSafe>> RootActorExclusiveLockOwners;
+
+	/** Mutex for RootActorExclusiveLockOwners. */
+	mutable FCriticalSection RootActorExclusiveLockOwnersMutex;
 };

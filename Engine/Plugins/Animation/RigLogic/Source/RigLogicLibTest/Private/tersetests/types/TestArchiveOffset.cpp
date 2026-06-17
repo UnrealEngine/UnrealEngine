@@ -4,14 +4,16 @@
 
 #include "terse/types/ArchiveOffset.h"
 
-
 struct ArchiveOffsetMoveTest {
     terse::ArchiveOffset<std::uint32_t> offset1;
     terse::ArchiveOffset<std::uint32_t> offset2;
 
     terse::ArchiveOffset<std::uint32_t>::Proxy proxy1;
 
-    ArchiveOffsetMoveTest() : offset1{}, offset2{}, proxy1{offset1} {
+    ArchiveOffsetMoveTest() :
+        offset1{},
+        offset2{},
+        proxy1{offset1} {
     }
 
     ~ArchiveOffsetMoveTest() = default;
@@ -19,7 +21,10 @@ struct ArchiveOffsetMoveTest {
     ArchiveOffsetMoveTest(const ArchiveOffsetMoveTest&) = delete;
     ArchiveOffsetMoveTest& operator=(const ArchiveOffsetMoveTest&) = delete;
 
-    ArchiveOffsetMoveTest(ArchiveOffsetMoveTest&& rhs) : offset1{}, offset2{}, proxy1{offset1} {
+    ArchiveOffsetMoveTest(ArchiveOffsetMoveTest&& rhs) :
+        offset1{},
+        offset2{},
+        proxy1{offset1} {
         std::swap(offset1, rhs.offset1);
         std::swap(offset2, rhs.offset2);
         std::swap(proxy1, rhs.proxy1);
@@ -36,7 +41,6 @@ struct ArchiveOffsetMoveTest {
         // Create temporary proxy, which is destroyed after serialization
         terse::proxy(offset2);
     }
-
 };
 
 TEST(ArchiveOffsetTest, SwapInstances) {

@@ -24,7 +24,7 @@ public:
 	using FGeometrySelectionEditor = UE::Geometry::FGeometrySelectionEditor;
 	using FGeometrySelectionDelta = UE::Geometry::FGeometrySelectionDelta;
 
-	virtual ~IGeometrySelectionChange() {}
+	virtual ~IGeometrySelectionChange() = default;
 
 	virtual FGeometryIdentifier GetIdentifier() const = 0;
 

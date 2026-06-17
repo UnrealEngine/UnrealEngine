@@ -36,42 +36,55 @@ struct FRigVMFunction_AlphaInterp : public FRigVMFunction_SimBase
 
 	RIGVM_API virtual FString ProcessPinLabelForInjection(const FString& InLabel) const override;
 
+	// The input value to interpolate
 	UPROPERTY(meta=(Input))
 	float Value;
 
+	// The scale to apply to the interpolation
 	UPROPERTY(meta = (Input))
 	float Scale;
 
+	// The bias to use for the interpolation  
 	UPROPERTY(meta = (Input))
 	float Bias;
 
+	// If True the input value will be mapped using the min and max range 
 	UPROPERTY(meta=(Input, Constant))
 	bool bMapRange;
 
+	// The minimum and maximum for the input range
 	UPROPERTY(meta=(Input, EditCondition = "bMapRange"))
 	FInputRange InRange;
 
+	// The minimum and maximum for the output range
 	UPROPERTY(meta=(Input, EditCondition = "bMapRange"))
 	FInputRange OutRange;
 
+	// If True the output value will be clamped by the min and max 
 	UPROPERTY(meta = (Input, Constant))
 	bool bClampResult;
 
+	// The minimum for the output's clamp range 
 	UPROPERTY(meta=(Input, EditCondition = "bClampResult"))
 	float ClampMin;
 
+	// The maximum for the output's clamp range 
 	UPROPERTY(meta=(Input, EditCondition = "bClampResult"))
 	float ClampMax;
 
+	// If True to the output result will be further intepolated
 	UPROPERTY(meta = (Input, Constant))
 	bool bInterpResult;
 
+	// The output interpolation increasing speed
 	UPROPERTY(meta=(Input, EditCondition = "bInterpResult"))
 	float InterpSpeedIncreasing;
 
+	// The output interpolation decreasing speed
 	UPROPERTY(meta=(Input, EditCondition = "bInterpResult"))
 	float InterpSpeedDecreasing;
 
+	// The resulting interpolated value
 	UPROPERTY(meta=(Output))
 	float Result;
 
@@ -109,42 +122,55 @@ struct FRigVMFunction_AlphaInterpVector : public FRigVMFunction_SimBase
 
 	RIGVM_API virtual FString ProcessPinLabelForInjection(const FString& InLabel) const override;
 
+	// The input value to interpolate
 	UPROPERTY(meta=(Input))
 	FVector Value;
 
+	// The scale to apply to the interpolation
 	UPROPERTY(meta = (Input))
 	float Scale;
 
+	// The bias to use for the interpolation  
 	UPROPERTY(meta = (Input))
 	float Bias;
 
+	// If True the input value will be mapped using the min and max range 
 	UPROPERTY(meta = (Input, Constant))
 	bool bMapRange;
 
+	// The minimum and maximum for the input range
 	UPROPERTY(meta = (Input, EditCondition = "bMapRange"))
 	FInputRange InRange;
 
+	// The minimum and maximum for the output range
 	UPROPERTY(meta = (Input, EditCondition = "bMapRange"))
 	FInputRange OutRange;
 
+	// If True the output value will be clamped by the min and max 
 	UPROPERTY(meta = (Input, Constant))
 	bool bClampResult;
 
+	// The minimum for the output's clamp range 
 	UPROPERTY(meta = (Input, EditCondition = "bClampResult"))
 	float ClampMin;
 
+	// The maximum for the output's clamp range 
 	UPROPERTY(meta = (Input, EditCondition = "bClampResult"))
 	float ClampMax;
 
+	// If True to the output result will be further intepolated
 	UPROPERTY(meta = (Input, Constant))
 	bool bInterpResult;
 
+	// The output interpolation increasing speed
 	UPROPERTY(meta = (Input, EditCondition = "bInterpResult"))
 	float InterpSpeedIncreasing;
 
+	// The output interpolation decreasing speed
 	UPROPERTY(meta = (Input, EditCondition = "bInterpResult"))
 	float InterpSpeedDecreasing;
 
+	// The resulting interpolated value
 	UPROPERTY(meta=(Output))
 	FVector Result;
 
@@ -153,7 +179,7 @@ struct FRigVMFunction_AlphaInterpVector : public FRigVMFunction_SimBase
 };
 
 /**
- * Takes in a vector value and outputs an accumulated value with a customized scale and clamp
+ * Takes in a quaternion value and outputs an accumulated value with a customized scale and clamp
  */
 USTRUCT(meta=(DisplayName="Alpha Interpolate", Keywords="Alpha,Lerp,LinearInterpolate", Category = "Simulation|Time", TemplateName="AlphaInterp", MenuDescSuffix = "(Quat)"))
 struct FRigVMFunction_AlphaInterpQuat : public FRigVMFunction_SimBase
@@ -182,42 +208,55 @@ struct FRigVMFunction_AlphaInterpQuat : public FRigVMFunction_SimBase
 
 	RIGVM_API virtual FString ProcessPinLabelForInjection(const FString& InLabel) const override;
 
+	// The input value to interpolate
 	UPROPERTY(meta=(Input))
 	FQuat Value;
 
+	// The scale to apply to the interpolation
 	UPROPERTY(meta = (Input))
 	float Scale;
 
+	// The bias to use for the interpolation  
 	UPROPERTY(meta = (Input))
 	float Bias;
 
+	// If True the input value will be mapped using the min and max range 
 	UPROPERTY(meta = (Input, Constant))
 	bool bMapRange;
 
+	// The minimum and maximum for the input range
 	UPROPERTY(meta = (Input, EditCondition = "bMapRange"))
 	FInputRange InRange;
 
+	// The minimum and maximum for the output range
 	UPROPERTY(meta = (Input, EditCondition = "bMapRange"))
 	FInputRange OutRange;
 
+	// If True the output value will be clamped by the min and max 
 	UPROPERTY(meta = (Input, Constant))
 	bool bClampResult;
 
+	// The minimum for the output's clamp range 
 	UPROPERTY(meta = (Input, EditCondition = "bClampResult"))
 	float ClampMin;
 
+	// The maximum for the output's clamp range 
 	UPROPERTY(meta = (Input, EditCondition = "bClampResult"))
 	float ClampMax;
 
+	// If True to the output result will be further intepolated
 	UPROPERTY(meta = (Input, Constant))
 	bool bInterpResult;
 
+	// The output interpolation increasing speed
 	UPROPERTY(meta = (Input, EditCondition = "bInterpResult"))
 	float InterpSpeedIncreasing;
 
+	// The output interpolation decreasing speed
 	UPROPERTY(meta = (Input, EditCondition = "bInterpResult"))
 	float InterpSpeedDecreasing;
 
+	// The resulting interpolated value
 	UPROPERTY(meta=(Output))
 	FQuat Result;
 

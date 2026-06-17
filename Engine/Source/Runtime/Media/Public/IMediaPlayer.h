@@ -351,7 +351,7 @@ public:
 	class IAsyncResourceReleaseNotification
 	{
 	public:
-		virtual ~IAsyncResourceReleaseNotification() {}
+		virtual ~IAsyncResourceReleaseNotification() = default;
 		virtual void Signal(uint32 ResourceFlags) = 0;
 	};
 	typedef TSharedRef<IAsyncResourceReleaseNotification, ESPMode::ThreadSafe> IAsyncResourceReleaseNotificationRef;
@@ -375,8 +375,19 @@ public:
 		return 0;
 	}
 
+#if WITH_EDITOR
+	/** Records a source opened event to engine analytics, called when a player has successfully opened a media source */
+	virtual void RecordSourceOpenedEvent() const { } 
+	
+	/**
+	 * Gets whether a source opened event should be automatically recorded after Open is called and returns true on a media player.
+	 * Media players that operate asynchronously should set this to false and call RecordSourceOpenedEvent manually when appropriate.
+	 */
+	virtual bool ShouldAutoRecordSourceOpenedEvent() const { return true; }
+#endif
+
 public:
 
 	/** Virtual destructor. */
-	virtual ~IMediaPlayer() { }
+	virtual ~IMediaPlayer() = default;
 };

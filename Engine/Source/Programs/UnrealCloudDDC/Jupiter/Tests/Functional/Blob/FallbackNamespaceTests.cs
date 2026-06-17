@@ -5,13 +5,14 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
-using EpicGames.Horde.Storage;
+using Jupiter.Common;
 using Jupiter.Implementation;
 using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Serilog;
 using Logger = Serilog.Core.Logger;
@@ -46,16 +47,21 @@ namespace Jupiter.FunctionalTests.Storage
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			TestServer server = new TestServer(new WebHostBuilder()
-				.UseConfiguration(configuration)
-				.UseEnvironment("Testing")
-				.ConfigureServices(collection => collection.AddSerilog(logger))
-				.UseStartup<JupiterStartup>()
-			);
-			_server = server;
-			_httpClient = server.CreateClient();
+			IHost host = new HostBuilder()
+				.ConfigureWebHost(webHostBuilder =>
+				{
+					webHostBuilder.UseTestServer()
+						.UseConfiguration(configuration)
+						.UseEnvironment("Testing")
+						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.UseStartup<JupiterStartup>();
+				}).Build();
+			
+			await host.StartAsync();
+			_server = host.GetTestServer();
+			_httpClient = _server.CreateClient();
 
-			await SeedDbAsync(server.Services);
+			await SeedDbAsync(_server.Services);
 		}
 
 		public void Dispose()

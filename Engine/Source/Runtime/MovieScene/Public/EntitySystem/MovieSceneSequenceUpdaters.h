@@ -54,7 +54,7 @@ struct ISequenceUpdater
 public:
 
 	/** Virtual destructor */
-	virtual ~ISequenceUpdater() {}
+	virtual ~ISequenceUpdater() = default;
 
 	/**
 	 * Called to initialize the flag structure that denotes what functions need to be called on this updater

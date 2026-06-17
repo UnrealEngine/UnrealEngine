@@ -21,6 +21,38 @@ static TAutoConsoleVariable<bool> CVarNFORFeatureDepth(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarNFORMemoryMode(
+	TEXT("r.NFOR.Memory.Mode"),
+	1,
+	TEXT("The memory mode to use when caching textures.\n")
+	TEXT("0: Low memory mode. All 32bit radiance will be cached in 16bit.\n")
+	TEXT("1: High memory mode. Use the default texture format used in path tracing."),
+	ECVF_RenderThreadSafe
+);
+
+bool UseLowMemoryMode()
+{
+	return CVarNFORMemoryMode.GetValueOnRenderThread() == 0;
+}
+
+FRDGTextureDesc ApplyMemoryMode(const FRDGTextureDesc& Desc)
+{
+
+	if (!UseLowMemoryMode())
+	{
+		return Desc;
+	}
+
+	FRDGTextureDesc TmpDesc = Desc;
+
+	if (Desc.Format == PF_A32B32G32R32F)
+	{
+		TmpDesc.Format = PF_FloatRGBA;
+	}
+
+	return TmpDesc;
+}
+
 bool IsFeatureDepthEnabled()
 {
 	return CVarNFORFeatureDepth.GetValueOnRenderThread();
@@ -131,25 +163,54 @@ public:
 			RDG_EVENT_SCOPE(GraphBuilder, "AddFrame");
 
 			FRDGFrameCache RDGFrameCache;
-			RDGFrameCache.Radiance = GraphBuilder.CreateTexture(Inputs.ColorTex->Desc,TEXT("NFOR.Radiance"), ERDGTextureFlags::MultiFrame);
-			RDGFrameCache.RadianceVariance = GraphBuilder.CreateTexture(Inputs.VarianceTex->Desc, TEXT("NFOR.RadianceVariance"), ERDGTextureFlags::MultiFrame);
-			RDGFrameCache.Albedo = GraphBuilder.CreateTexture(Inputs.AlbedoTex->Desc, TEXT("NFOR.Albedo"), ERDGTextureFlags::MultiFrame);
-			RDGFrameCache.Normal = GraphBuilder.CreateTexture(Inputs.NormalTex->Desc, TEXT("NFOR.Normal"), ERDGTextureFlags::MultiFrame);
-			RDGFrameCache.Depth = GraphBuilder.CreateTexture(Inputs.DepthTex->Desc, TEXT("NFOR.Depth"), ERDGTextureFlags::MultiFrame);
+			
+			if (FrameCaches.Num() < NumFrames)
+			{
+				RDGFrameCache.Radiance = GraphBuilder.CreateTexture(
+					ApplyMemoryMode(Inputs.ColorTex->Desc), TEXT("NFOR.Radiance"), ERDGTextureFlags::MultiFrame);
+				RDGFrameCache.RadianceVariance = GraphBuilder.CreateTexture(
+					ApplyMemoryMode(Inputs.VarianceTex->Desc), TEXT("NFOR.RadianceVariance"), ERDGTextureFlags::MultiFrame);
 
-			AddCopyTexturePass(GraphBuilder, Inputs.ColorTex, RDGFrameCache.Radiance);
-			AddCopyTexturePass(GraphBuilder, Inputs.VarianceTex, RDGFrameCache.RadianceVariance);
+				RDGFrameCache.Albedo = GraphBuilder.CreateTexture(Inputs.AlbedoTex->Desc, TEXT("NFOR.Albedo"), ERDGTextureFlags::MultiFrame);
+				RDGFrameCache.Normal = GraphBuilder.CreateTexture(Inputs.NormalTex->Desc, TEXT("NFOR.Normal"), ERDGTextureFlags::MultiFrame);
+				RDGFrameCache.Depth = GraphBuilder.CreateTexture(Inputs.DepthTex->Desc, TEXT("NFOR.Depth"), ERDGTextureFlags::MultiFrame);
+			}
+			else
+			{
+				// Remove unreachable caches if Frame count is changed between each denoising cycle.
+				while (FrameCaches.Num() > NumFrames)
+				{
+					FrameCaches.RemoveAt(0);
+				}
+
+				// Avoid potential reallocation.
+				auto First = MoveTemp(FrameCaches[0]);
+				FrameCaches.RemoveAt(0, 1, EAllowShrinking::No);
+				FrameCaches.Add(MoveTemp(First));
+				RDGFrameCache = FrameCaches[NumFrames - 1].ToRGDResource(GraphBuilder, View);
+			}
+
+			if (UseLowMemoryMode())
+			{
+				// Radiance and radiance variance source and target can have different 4 channel format. Use customized function.
+				NFORDenoise::AddCopyMirroredTexturePass(GraphBuilder, Inputs.ColorTex, RDGFrameCache.Radiance);
+				NFORDenoise::AddCopyMirroredTexturePass(GraphBuilder, Inputs.VarianceTex, RDGFrameCache.RadianceVariance);
+			}
+			else
+			{
+				AddCopyTexturePass(GraphBuilder, Inputs.ColorTex, RDGFrameCache.Radiance);
+				AddCopyTexturePass(GraphBuilder, Inputs.VarianceTex, RDGFrameCache.RadianceVariance);
+			}
+
 			AddCopyTexturePass(GraphBuilder, Inputs.AlbedoTex, RDGFrameCache.Albedo);
 			AddCopyTexturePass(GraphBuilder, Inputs.NormalTex, RDGFrameCache.Normal);
 			AddCopyTexturePass(GraphBuilder, Inputs.DepthTex, RDGFrameCache.Depth);
 			
-			FExternalFrameCache FrameCache = RDGFrameCache.ToExternalResource(GraphBuilder, View);
-
-			while (FrameCaches.Num() >= NumFrames)
+			if (FrameCaches.Num() < NumFrames)
 			{
-				FrameCaches.RemoveAt(0);
+				FExternalFrameCache FrameCache = RDGFrameCache.ToExternalResource(GraphBuilder, View);
+				FrameCaches.Add(MoveTemp(FrameCache));
 			}
-			FrameCaches.Add(MoveTemp(FrameCache));
 		}
 
 		void FetchFrames(FRDGBuilder& GraphBuilder, const FSceneView& View, 
@@ -221,7 +282,7 @@ public:
 				Features, 
 				Inputs.OutputTex);
 
-		UE_LOG(LogNFORDenoise, Log, TEXT("Frame %d: %s NumOfHistory = %d"), Inputs.DenoisingFrameId, bDenoised ? TEXT("Denoised") : TEXT("Accumulating history"), CurHistory ? CurHistory->Num() : 0);
+		UE_LOGF(LogNFORDenoise, Log, "Frame %d: %ls NumOfHistory = %d", Inputs.DenoisingFrameId, bDenoised ? TEXT("Denoised") : TEXT("Accumulating history"), CurHistory ? CurHistory->Num() : 0);
 
 		int32 NumberOfHistory = CurHistory->Num();
 
@@ -256,7 +317,7 @@ private:
 
 void FNFORDenoiseModule::StartupModule()
 {
-	UE_LOG(LogNFORDenoise, Log, TEXT("NFORDenoise function starting up"));
+	UE_LOGF(LogNFORDenoise, Log, "NFORDenoise function starting up");
 
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("NFORDenoise"));
 	if (Plugin.IsValid())
@@ -268,13 +329,13 @@ void FNFORDenoiseModule::StartupModule()
 	}
 	else
 	{
-		UE_LOG(LogNFORDenoise, Error, TEXT("Shaders directory not added. Failed to find NFORDenoise plugin"));
+		UE_LOGF(LogNFORDenoise, Error, "Shaders directory not added. Failed to find NFORDenoise plugin");
 	}
 }
 
 void FNFORDenoiseModule::ShutdownModule()
 {
-	UE_LOG(LogNFORDenoise, Log, TEXT("NFORDenoise function shutting down"));
+	UE_LOGF(LogNFORDenoise, Log, "NFORDenoise function shutting down");
 	UnregisterDenoiser(TEXT("NFOR"));
 }
 

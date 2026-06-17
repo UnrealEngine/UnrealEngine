@@ -463,7 +463,7 @@ void FParameterizeMeshOp::CalculateResult(FProgressCancel* Progress)
 	constexpr bool bUseXAtlas = true;
 	auto LogUVAtlasWarning = []
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("AutoUV method UVAtlas not available; falling back to XAtlas instead."));
+		UE_LOGF(LogGeometry, Warning, "AutoUV method UVAtlas not available; falling back to XAtlas instead.");
 	};
 	UE_CALL_ONCE(LogUVAtlasWarning);
 #else	// NO_UVATLAS

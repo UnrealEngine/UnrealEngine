@@ -5,10 +5,6 @@
 #include "Containers/Map.h"
 #include "GameFramework/Actor.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "CoreMinimal.h"
-#endif 
-
 #include "DMXMVRSceneActor.generated.h"
 
 class FDMXMVRFixtureActorLibrary;

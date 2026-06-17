@@ -27,10 +27,9 @@ public:
 	{
 		VideoDiscoveryExpression = TEXT("<Auto>");
 		AudioDiscoveryExpression = TEXT("<Auto>");
-	}
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stereo Video Ingest")
-	FString DisplayName = TEXT("Stereo Video Ingest");
+		DisplayName = TEXT("Stereo Video Ingest");
+	}
 
 	/* Path to a directory containing the take(s) data */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stereo Video Ingest")
@@ -101,7 +100,6 @@ public:
 
 	//~ Begin ULiveLinkDevice interface
 	virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const override;
-	virtual FText GetDisplayName() const override;
 	virtual EDeviceHealth GetDeviceHealth() const override;
 	virtual FText GetHealthText() const override;
 
@@ -143,7 +141,7 @@ private:
 	//~ Begin ULiveLinkDeviceCapability_Ingest interface
 	virtual void RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle,
 										 const UIngestCapability_Options* InIngestOptions) override;
-	virtual void UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback) override;
+	virtual void RunUpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback) override;
 	//~ End ULiveLinkDeviceCapability_Ingest interface
 
 	//~ Begin ILiveLinkDeviceCapability_Connection interface

@@ -14,7 +14,9 @@ public class ChaosCloth : ModuleRules
                 "ClothingSystemRuntimeInterface",
                 "Engine",
                 "Chaos",
-                "ChaosCaching"
+                "ChaosCaching",
+				"Buoyancy",
+				"Water"
             }
 		);
 

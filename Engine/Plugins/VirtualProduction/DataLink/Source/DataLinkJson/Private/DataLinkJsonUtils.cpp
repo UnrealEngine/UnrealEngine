@@ -46,14 +46,14 @@ namespace UE::DataLinkJson::Private
 		{
 			if (!InOutValue.IsValid())
 			{
-				UE_LOG(LogDataLinkJson, Log, TEXT("%s '%s' Json Value is null."), ErrorPrefix, *InFieldName);
+				UE_LOGF(LogDataLinkJson, Log, "%ls '%ls' Json Value is null.", ErrorPrefix, *InFieldName);
 				return false;
 			}
 
 			TArray<TSharedPtr<FJsonValue>>* ValueArray;
 			if (!InOutValue->TryGetArray(ValueArray))
 			{
-				UE_LOG(LogDataLinkJson, Log, TEXT("%s '%s' is not an array!"), ErrorPrefix, *InFieldName);
+				UE_LOGF(LogDataLinkJson, Log, "%ls '%ls' is not an array!", ErrorPrefix, *InFieldName);
 				return false;
 			}
 
@@ -63,13 +63,13 @@ namespace UE::DataLinkJson::Private
 
 			if (End != ArraySubscript.end())
 			{
-				UE_LOG(LogDataLinkJson, Log, TEXT("%s Array '%s' with non-numeric subscript '%s'."), ErrorPrefix, *InFieldName, *FString(ArraySubscript));
+				UE_LOGF(LogDataLinkJson, Log, "%ls Array '%ls' with non-numeric subscript '%ls'.", ErrorPrefix, *InFieldName, *FString(ArraySubscript));
 				return false;
 			}
 
 			if (!ValueArray->IsValidIndex(ArrayIndex))
 			{
-				UE_LOG(LogDataLinkJson, Log, TEXT("%s Array '%s' does not have a valid index %d."), ErrorPrefix, *InFieldName, ArrayIndex);
+				UE_LOGF(LogDataLinkJson, Log, "%ls Array '%ls' does not have a valid index %d.", ErrorPrefix, *InFieldName, ArrayIndex);
 				return false;
 			}
 
@@ -107,7 +107,7 @@ TSharedPtr<FJsonValue> UE::DataLinkJson::FindJsonValue(const TSharedRef<FJsonObj
 		TSharedPtr<FJsonValue> Value = CurrentObject->TryGetField(FieldNameView);
 		if (!Value.IsValid())
 		{
-			UE_LOG(LogDataLinkJson, Log, TEXT("Failed to find Json Value %s."), *FieldName);
+			UE_LOGF(LogDataLinkJson, Log, "Failed to find Json Value %ls.", *FieldName);
 			return nullptr;
 		}
 

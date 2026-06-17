@@ -147,8 +147,11 @@ FTickableGameObject::FTickableGameObject(ETickableTickType StartingTickType)
 FTickableGameObject::~FTickableGameObject()
 {
 	// This won't do anything if it was already set to never tick
-	// Depending on destruction order this could create a new statics object during shutdown, but the removal request will be ignored
-	SetTickableTickType(ETickableTickType::Never);
+	// Ignore on engine exit as the singleton may be in the middle of destruction
+	if (!IsEngineExitRequested())
+	{
+		SetTickableTickType(ETickableTickType::Never);
+	}
 }
 
 void FTickableGameObject::SetTickableTickType(ETickableTickType NewTickType)
@@ -173,6 +176,8 @@ void FTickableGameObject::TickObjects(UWorld* World, const ELevelTick LevelTickT
 
 	check(IsInGameThread());
 
+	// Don't tick game objects after exit because too many things could be destroyed
+	if (!IsEngineExitRequested())
 	{
 		// It's a long lock but it's ok, the only thing we can block here is the GC worker thread that destroys UObjects
 		UE::TScopeLock LockTickableObjects(Statics.TickableObjectsCritical);
@@ -196,12 +201,24 @@ void FTickableGameObject::TickObjects(UWorld* World, const ELevelTick LevelTickT
 					if ((GIsEditor && TickableObject->IsTickableInEditor()) ||
 						(bIsGameWorld && ((!bIsPaused && LevelTickType != LEVELTICK_TimeOnly) || (bIsPaused && TickableObject->IsTickableWhenPaused()))))
 					{
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+						UE::RemoteExecutor::EnqueueWork(TickableObject->GetStatId().GetName(), true, [TickableObject, DeltaSeconds]() {
+#endif
+						
 						SCOPE_CYCLE_COUNTER_STATID(TickableObject->GetStatId());
 						TickableObject->Tick(DeltaSeconds);
+						
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+						});
+#endif
 					}
 				}
 			}
 		}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+		UE::RemoteExecutor::ExecutePendingWork();
+#endif
 
 		Statics.FinishTicking();
 	}

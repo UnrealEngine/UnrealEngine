@@ -85,7 +85,7 @@ struct FPerQualityLevelProperty
 	FPerQualityLevelProperty() 
 	{
 	}
-	~FPerQualityLevelProperty() {}
+	~FPerQualityLevelProperty() = default;
 
 	_ValueType GetValueForQualityLevel(int32 QualityLevel) const
 	{

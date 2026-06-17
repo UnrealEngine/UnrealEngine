@@ -69,6 +69,12 @@ namespace UnrealGameSync
 		public bool MouseDown { get; set; }
 		public Rectangle Bounds { get; set; }
 
+		public string? ToolTip
+		{
+			get;
+			set;
+		}
+
 		public Point Layout(Graphics graphics, Point location, StatusElementResources resources)
 		{
 			Size size = Measure(graphics, resources);
@@ -109,17 +115,21 @@ namespace UnrealGameSync
 		readonly Image _strip;
 		readonly Size _iconSize;
 		readonly int _index;
+		readonly bool _applyDpiScaling;
 
-		public IconStripStatusElement(Image strip, Size iconSize, int index)
+		public IconStripStatusElement(Image strip, Size iconSize, int index, bool applyDpiScaling = true)
 		{
 			_strip = strip;
 			_iconSize = iconSize;
 			_index = index;
+			_applyDpiScaling = applyDpiScaling;
 		}
 
 		public override Size Measure(Graphics graphics, StatusElementResources resources)
 		{
-			return new Size((int)(_iconSize.Width * graphics.DpiX / 96.0f), (int)(_iconSize.Height * graphics.DpiY / 96.0f));
+			float dpiScaling = _applyDpiScaling ? (graphics.DpiX / 96.0f) : 1.0f;
+
+			return new Size((int)(_iconSize.Width * dpiScaling), (int)(_iconSize.Height * dpiScaling));
 		}
 
 		public override void Draw(Graphics graphics, StatusElementResources resources)
@@ -333,52 +343,56 @@ namespace UnrealGameSync
 			_modified = true;
 		}
 
-		public void Add(StatusElement element)
+		public string? ToolTip
+		{ 
+			get;
+			set;
+		}
+
+		public void Add(StatusElement element, string? toolTip = null)
 		{
+			element.ToolTip = toolTip;
 			_elements.Add(element);
 			_modified = true;
 		}
 
-		public void AddIcon(Image inIcon)
+		public void AddIcon(Image inIcon, string? toolTip = null)
 		{
-			_elements.Add(new IconStatusElement(inIcon));
-			_modified = true;
+			Add(new IconStatusElement(inIcon), toolTip);
 		}
 
-		public void AddIcon(Image inStrip, Size inIconSize, int inIndex)
+		public void AddIcon(Image inStrip, Size inIconSize, int inIndex, bool applyDpiScaling = true, string? toolTip = null)
 		{
-			_elements.Add(new IconStripStatusElement(inStrip, inIconSize, inIndex));
-			_modified = true;
+			Add(new IconStripStatusElement(inStrip, inIconSize, inIndex, applyDpiScaling), toolTip);
 		}
 
-		public void AddText(string inText, FontStyle inStyle = FontStyle.Regular)
+		public void AddText(string inText, FontStyle inStyle = FontStyle.Regular, string? toolTip = null)
 		{
 			Color textColor = ProgramApplicationContext.GetTheme().TextColor;
-			_elements.Add(new TextStatusElement(inText, textColor, inStyle));
-			_modified = true;
+			Add(new TextStatusElement(inText, textColor, inStyle), toolTip);
 		}
 
-		public void AddText(string inText, Color inColor, FontStyle inStyle = FontStyle.Regular)
+		public void AddText(string inText, Color inColor, FontStyle inStyle = FontStyle.Regular, string? toolTip = null)
 		{
-			_elements.Add(new TextStatusElement(inText, inColor, inStyle));
-			_modified = true;
+			Add(new TextStatusElement(inText, inColor, inStyle), toolTip);
 		}
 
-		public void AddLink(string inText, FontStyle inStyle, Action inLinkAction)
+		public void AddLink(string inText, FontStyle inStyle, Action inLinkAction, string? toolTip = null)
 		{
-			_elements.Add(new LinkStatusElement(inText, inStyle, (p, r) => { inLinkAction(); }));
-			_modified = true;
+			Add(new LinkStatusElement(inText, inStyle, (p, r) => { inLinkAction(); }), toolTip);
 		}
 
-		public void AddLink(string inText, FontStyle inStyle, Action<Point, Rectangle> inLinkAction)
+		public void AddLink(string inText, FontStyle inStyle, Action<Point, Rectangle> inLinkAction, string? toolTip = null)
 		{
-			_elements.Add(new LinkStatusElement(inText, inStyle, inLinkAction));
-			_modified = true;
+			Add(new LinkStatusElement(inText, inStyle, inLinkAction), toolTip);
 		}
 
-		public void AddBadge(string inText, Color inBackgroundColor, Action<Point, Rectangle>? inClickAction)
+		public void AddBadge(string inText, Color inBackgroundColor, Action<Point, Rectangle>? inClickAction, string? toolTip = null)
 		{
-			_elements.Add(new BadgeStatusElement(inText, inBackgroundColor, inClickAction));
+			BadgeStatusElement element = new BadgeStatusElement(inText, inBackgroundColor, inClickAction);
+			element.ToolTip = toolTip;
+
+			_elements.Add(element);
 			if (_elements.Count >= 2)
 			{
 				BadgeStatusElement? prevBadge = _elements[^2] as BadgeStatusElement;
@@ -392,10 +406,9 @@ namespace UnrealGameSync
 			_modified = true;
 		}
 
-		public void AddProgressBar(float progress)
+		public void AddProgressBar(float progress, string? toolTip = null)
 		{
-			_elements.Add(new ProgressBarStatusElement(progress));
-			_modified = true;
+			Add(new ProgressBarStatusElement(progress), toolTip);
 		}
 
 		public bool HitTest(Point location, [NotNullWhen(true)] out StatusElement? outElement)
@@ -441,11 +454,14 @@ namespace UnrealGameSync
 	class StatusPanel : Panel, ICustomThemeHandler
 	{
 		const float LineSpacing = 1.35f;
+		const int InfoMargin = 15;
+		const int TopMargin = 10;
 
 		InvertibleImage _projectLogo = new InvertibleImage(Properties.Resources.DefaultProjectLogo, false);
 		Rectangle _projectLogoBounds;
 		StatusElementResources? _resources;
 		readonly List<StatusLine> _lines = new List<StatusLine>();
+		readonly List<StatusLine> _infoLines = new List<StatusLine>();
 		StatusLine? _caption;
 		Pen? _alertDividerPen;
 		int _alertDividerY;
@@ -457,10 +473,18 @@ namespace UnrealGameSync
 		StatusElement? _mouseDownElement;
 		int _contentWidth = 400;
 		int _suspendDisplayCount;
+		readonly System.Windows.Forms.ToolTip _toolTip = new System.Windows.Forms.ToolTip();
+		string? _currentToolTip = null;
 
+		private bool _showInfoLines = true;
+		
 		public StatusPanel()
 		{
 			DoubleBuffered = true;
+
+			_toolTip.ShowAlways = true;
+			_toolTip.InitialDelay = 1000;
+			_toolTip.ReshowDelay = 500;
 
 			_alertDividerPen = new Pen(Color.Black);
 			_alertDividerPen.DashPattern = new float[] { 2, 2 };
@@ -497,6 +521,8 @@ namespace UnrealGameSync
 					_alertDividerPen.Dispose();
 					_alertDividerPen = null;
 				}
+
+				_toolTip.Dispose();
 				
 				_projectLogo.Dispose();
 				
@@ -526,10 +552,11 @@ namespace UnrealGameSync
 		{
 			InvalidateElements();
 			_lines.Clear();
+			_infoLines.Clear();
 			_caption = null;
 		}
 
-		public void Set(IEnumerable<StatusLine> newLines, StatusLine? newCaption, StatusLine? newAlert, Color? newTintColor)
+		public void Set(IEnumerable<StatusLine> newLines, IEnumerable<StatusLine> newInfoLines, StatusLine? newCaption, StatusLine? newAlert, Color? newTintColor)
 		{
 			_resources ??= new StatusElementResources(Font);
 			
@@ -542,6 +569,8 @@ namespace UnrealGameSync
 			InvalidateElements();
 			_lines.Clear();
 			_lines.AddRange(newLines);
+			_infoLines.Clear();
+			_infoLines.AddRange(newInfoLines);
 			_caption = newCaption;
 			_alert = newAlert;
 			LayoutElements();
@@ -561,6 +590,10 @@ namespace UnrealGameSync
 			{
 				Invalidate(line.Bounds);
 			}
+			foreach(StatusLine line in _infoLines)
+			{
+				Invalidate(line.Bounds);
+			}
 			if (_caption != null)
 			{
 				Invalidate(_caption.Bounds);
@@ -571,13 +604,26 @@ namespace UnrealGameSync
 			}
 		}
 
-		protected bool HitTest(Point location, [NotNullWhen(true)] out StatusElement? outElement)
+		protected bool HitTest(Point location, [NotNullWhen(true)] out StatusElement? outElement, out StatusLine? outLine)
 		{
 			outElement = null;
+			outLine = null;
+
 			foreach (StatusLine line in _lines)
 			{
 				if (line.HitTest(location, out outElement))
 				{
+					outLine = line;
+
+					return true;
+				}
+			}
+			foreach (StatusLine line in _infoLines)
+			{
+				if (line.HitTest(location, out outElement))
+				{
+					outLine = line;
+
 					return true;
 				}
 			}
@@ -585,6 +631,8 @@ namespace UnrealGameSync
 			{
 				if (_caption.HitTest(location, out outElement))
 				{
+					outLine = _caption;
+
 					return true;
 				}
 			}
@@ -592,9 +640,12 @@ namespace UnrealGameSync
 			{
 				if (_alert.HitTest(location, out outElement))
 				{
+					outLine = _alert;
+
 					return true;
 				}
 			}
+
 			return false;
 		}
 
@@ -635,6 +686,32 @@ namespace UnrealGameSync
 			// Figure out where the split between content and the logo is going to be
 			int dividerX = ((Width - logoWidth - _contentWidth) / 2) + logoWidth;
 
+			if (_infoLines.Any())
+			{
+				int maxWidth = 0;
+
+				float tempTotalInfoLineHeight = _infoLines.Sum(x => x.LineHeight);
+				float tempInfoLineY = (bodyHeight - InfoMargin - tempTotalInfoLineHeight * (int)(Font.Height * LineSpacing));
+				foreach (StatusLine line in _infoLines)
+				{
+					line.Layout(graphics, new Point(InfoMargin, (int)tempInfoLineY), _resources!);
+					maxWidth = Math.Max(maxWidth, line.Bounds.Right);
+				}
+
+				// init to logo position
+				int minContentX = dividerX - logoWidth;
+
+				if ( minContentX <= maxWidth)
+				{
+					_showInfoLines = false;
+				}
+				else
+				{
+					_showInfoLines = true;
+					dividerX = Math.Max(dividerX, maxWidth);
+				}
+			}
+
 			// Get the logo position
 			int logoX = dividerX - logoWidth;
 			int logoY = (bodyHeight - logoHeight) / 2;
@@ -655,12 +732,24 @@ namespace UnrealGameSync
 			float totalLineHeight = _lines.Sum(x => x.LineHeight);
 
 			// Space out all the lines
-			float lineY = (bodyHeight - totalLineHeight * (int)(Font.Height * LineSpacing)) / 2;
+			float lineY = ((bodyHeight - totalLineHeight * (int)(Font.Height * LineSpacing)) / 2) + TopMargin;
 			foreach (StatusLine line in _lines)
 			{
 				lineY += (int)(Font.Height * LineSpacing * line.LineHeight * 0.5f);
 				line.Layout(graphics, new Point(dividerX + 5, (int)lineY), _resources!);
 				lineY += (int)(Font.Height * LineSpacing * line.LineHeight * 0.5f);
+			}
+
+			// Measure up all the info line height
+			float totalInfoLineHeight = _infoLines.Sum(x => x.LineHeight);
+
+			// Space out all the info lines
+			float infoLineY = (bodyHeight - InfoMargin - totalInfoLineHeight * (int)(Font.Height * LineSpacing));
+			foreach (StatusLine line in _infoLines)
+			{
+				infoLineY += (int)(Font.Height * LineSpacing * line.LineHeight * 0.5f);
+				line.Layout(graphics, new Point(InfoMargin, (int)infoLineY), _resources!);
+				infoLineY += (int)(Font.Height * LineSpacing * line.LineHeight * 0.5f);
 			}
 		}
 
@@ -747,6 +836,14 @@ namespace UnrealGameSync
 					line.Draw(e.Graphics, _resources!);
 				}
 
+				if (_showInfoLines)
+				{
+					foreach (StatusLine line in _infoLines)
+					{
+						line.Draw(e.Graphics, _resources!);
+					}
+				}
+				
 				_caption?.Draw(e.Graphics, _resources!);
 
 				if (_alert != null)
@@ -762,9 +859,11 @@ namespace UnrealGameSync
 			_mouseOverLocation = newMouseOverLocation;
 
 			StatusElement? newMouseOverElement = null;
+			StatusLine? newMouseOverLine = null;
+
 			if (_mouseOverLocation.HasValue)
 			{
-				HitTest(_mouseOverLocation.Value, out newMouseOverElement);
+				HitTest(_mouseOverLocation.Value, out newMouseOverElement, out newMouseOverLine);
 			}
 
 			if (newMouseOverElement != _mouseOverElement)
@@ -773,6 +872,16 @@ namespace UnrealGameSync
 				{
 					_mouseOverElement.MouseOver = false;
 					Cursor = Cursors.Arrow;
+
+					if (newMouseOverElement == null)
+					{
+						if (_currentToolTip != null)
+						{
+							_currentToolTip = null;
+							_toolTip.Hide(this);
+						}
+					}
+
 					Invalidate(_mouseOverElement.Bounds);
 				}
 
@@ -782,6 +891,34 @@ namespace UnrealGameSync
 				{
 					_mouseOverElement.MouseOver = true;
 					Cursor = _mouseOverElement.Cursor;
+					string? newToolTip = null;
+
+					if (String.IsNullOrEmpty(_mouseOverElement.ToolTip) == false)
+					{
+						newToolTip = _mouseOverElement.ToolTip;
+					}
+					else if (String.IsNullOrEmpty(newMouseOverLine?.ToolTip) == false)
+					{
+						newToolTip = newMouseOverLine.ToolTip;
+					}
+
+					if (String.IsNullOrEmpty(newToolTip) == false)
+					{
+						if (newToolTip != _currentToolTip)
+						{
+							_currentToolTip = newToolTip;
+							_toolTip.Show(newToolTip, this, _mouseOverLocation!.Value.X, _mouseOverElement.Bounds.Bottom + 5);
+						}
+					}
+					else
+					{
+						if (_currentToolTip != null)
+						{
+							_currentToolTip = null;
+							_toolTip.Hide(this);
+						}
+					}
+
 					Invalidate(_mouseOverElement.Bounds);
 				}
 			}
@@ -792,9 +929,10 @@ namespace UnrealGameSync
 			_mouseDownLocation = newMouseDownLocation;
 
 			StatusElement? newMouseDownElement = null;
+
 			if (_mouseDownLocation.HasValue)
 			{
-				HitTest(_mouseDownLocation.Value, out newMouseDownElement);
+				HitTest(_mouseDownLocation.Value, out newMouseDownElement, out _);
 			}
 
 			if (newMouseDownElement != _mouseDownElement)

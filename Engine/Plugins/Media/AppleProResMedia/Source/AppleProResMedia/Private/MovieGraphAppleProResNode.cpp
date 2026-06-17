@@ -49,10 +49,15 @@ FLinearColor UMovieGraphAppleProResNode::GetNodeTitleColor() const
 
 FSlateIcon UMovieGraphAppleProResNode::GetIconAndTint(FLinearColor& OutColor) const
 {
-	static const FSlateIcon AppleProResIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Cinematics");
+	static const FSlateIcon AppleProResIcon = FSlateIcon(FName("MovieRenderPipelineStyle"), "MovieRenderPipeline.Graph.Icon.RenderMovieFile");
 
 	OutColor = FLinearColor::White;
 	return AppleProResIcon;
+}
+
+FText UMovieGraphAppleProResNode::GetBasicConfigShortDisplayName() const
+{
+	return NSLOCTEXT("MovieGraphNodes", "BasicConfigShortName_PRORES", "PRORES");
 }
 #endif // WITH_EDITOR
 
@@ -99,7 +104,7 @@ bool UMovieGraphAppleProResNode::Initialize_EncodeThread(MovieRenderGraph::IVide
 	const FProResWriter* CodecWriter = static_cast<FProResWriter*>(InWriter);
 	if(!CodecWriter->Writer->Initialize())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to initialize Apple ProRes writer."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to initialize Apple ProRes writer.");
 		return false;
 	}
 	
@@ -218,33 +223,14 @@ void UMovieGraphAppleProResNode::BeginFinalize_EncodeThread(MovieRenderGraph::IV
 		return;
 	}
 
-	for (const TPair<int32, MovieRenderGraph::IVideoCodecWriter::FLightweightSourceData>& SourceData : CodecWriter->LightweightSourceData)
-	{
-		if (!AudioData.FinishedSegments.IsValidIndex(SourceData.Key))
+	MovieRenderGraph::Audio::WriteShotAudioSamples(
+		AudioData,
+		CodecWriter->LightweightSourceData,
+		CodecWriter->Writer->GetOptions().FrameRate,
+		[&](TArrayView<int16> InSamples)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Invalid shot index was requested for audio data, skipping audio writes."));
-			continue;
-		}
-
-		// Look up the audio segment for this shot
-		const MoviePipeline::FAudioState::FAudioSegment& AudioSegment = AudioData.FinishedSegments[SourceData.Key];
-
-		// Audio data isn't very sample accurate at this point, so we may have generated slightly more (or less) audio than we expect for
-		// the number of frames, so we're actually going to trim down the view of data we provide to match the number of frames rendered,
-		// to avoid any excess audio after the end of the video.
-		const int32 NumFrames = SourceData.Value.SubmittedFrameCount;
-
-		// ToDo: This is possibly dropping fractions of a sample (ie: 1/48,000th) if the audio sample rate can't be evenly divisible by
-		// the frame rate.
-		const int32 SamplesPerFrame = AudioSegment.SampleRate * CodecWriter->Writer->GetOptions().FrameRate.AsInterval();
-		int32 ExpectedSampleCount = NumFrames * SamplesPerFrame * AudioSegment.NumChannels;
-
-		ExpectedSampleCount = FMath::Min(ExpectedSampleCount, AudioSegment.SegmentData.Num());
-		Audio::TSampleBuffer<int16> SampleBuffer = Audio::TSampleBuffer<int16>(AudioSegment.SegmentData.GetData(), ExpectedSampleCount, AudioSegment.NumChannels, AudioSegment.SampleRate);
-
-		const TArrayView<int16> SampleData = SampleBuffer.GetArrayView();
-		CodecWriter->Writer->WriteAudioSample(SampleData);
-	}
+			CodecWriter->Writer->WriteAudioSample(InSamples);
+		});
 }
 
 
@@ -262,13 +248,13 @@ const TCHAR* UMovieGraphAppleProResNode::GetFilenameExtension() const
 
 bool UMovieGraphAppleProResNode::IsAudioSupported() const
 {
-	// The current ProRes SDK does not support audio so we don't write audio.
-	return false;
+	return true;
 }
 
 void UMovieGraphAppleProResNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
 	InTelemetry->bUsesProRes = true;
+	InTelemetry->bMovieEncodesAudio |= bIncludeAudio;
 }
 
 void UMovieGraphAppleProResNode::InjectNodesPostEvaluation(const FName& InBranchName, UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<UMovieGraphSettingNode*>& OutInjectedNodes)

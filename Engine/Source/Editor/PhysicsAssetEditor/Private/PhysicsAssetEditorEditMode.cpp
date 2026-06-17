@@ -27,6 +27,9 @@
 
 #include "SceneView.h"
 #include "SnappingUtils.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
+#include "ViewportInteractions/PhysicsAssetSimInteraction.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 #define LOCTEXT_NAMESPACE "PhysicsAssetEditorEditMode"
 
@@ -48,6 +51,30 @@ FPhysicsAssetEditorEditMode::FPhysicsAssetEditorEditMode()
 
 	PhysicsAssetEditorFont = GEngine->GetSmallFont();
 	check(PhysicsAssetEditorFont);
+}
+
+void FPhysicsAssetEditorEditMode::Enter()
+{
+	IPersonaEditMode::Enter();
+
+	if (UModeManagerInteractiveToolsContext* Context = GetModeManager()->GetInteractiveToolsContext())
+	{
+		Context->OnBuildViewportInteractions().AddSPLambda(this, [this](UViewportInteractionsBehaviorSource* Source)
+		{
+			UPhysicsAssetSimInteraction* NewSimInteraction = Source->AddInteraction<UPhysicsAssetSimInteraction>(true);
+			NewSimInteraction->SetEditMode(this);
+		});
+	}
+}
+
+void FPhysicsAssetEditorEditMode::Exit()
+{
+	if (UModeManagerInteractiveToolsContext* Context = GetModeManager()->GetInteractiveToolsContext())
+	{
+		Context->OnBuildViewportInteractions().RemoveAll(this);
+	}
+
+	IPersonaEditMode::Exit();
 }
 
 bool FPhysicsAssetEditorEditMode::GetCameraTarget(FSphere& OutTarget) const
@@ -317,17 +344,22 @@ bool FPhysicsAssetEditorEditMode::InputAxis(FEditorViewportClient* InViewportCli
 	// If we are 'manipulating' don't move the camera but do something else with mouse input.
 	if (SharedData->IsManipulating())
 	{
-		bool bCtrlDown = InViewport->KeyState(EKeys::LeftControl) || InViewport->KeyState(EKeys::RightControl);
-
+		// Simulation mouse movement is handled by UPhysicsAssetSimInteraction::OnDragDelta
+		// when viewport interactions are active (Gizmos.Version > 0). Fall back to the
+		// legacy path when ITF is not available.
 		if (SharedData->bRunningSimulation)
 		{
-			if (Key == EKeys::MouseX)
+			const UModeManagerInteractiveToolsContext* Context = GetModeManager()->GetInteractiveToolsContext();
+			if (!Context || !Context->UsesViewportInteractions())
 			{
-				SimMouseMove(InViewportClient, Delta, 0.0f);
-			}
-			else if (Key == EKeys::MouseY)
-			{
-				SimMouseMove(InViewportClient, 0.0f, Delta);
+				if (Key == EKeys::MouseX)
+				{
+					SimMouseMove(InViewportClient, Delta, 0.0f);
+				}
+				else if (Key == EKeys::MouseY)
+				{
+					SimMouseMove(InViewportClient, 0.0f, Delta);
+				}
 			}
 			bHandled = true;
 		}
@@ -1061,7 +1093,7 @@ bool FPhysicsAssetEditorEditMode::SimMousePress(FEditorViewportClient* InViewpor
 		check(Result.Item != INDEX_NONE);
 		FName BoneName = SharedData->PhysicsAsset->SkeletalBodySetups[Result.Item]->BoneName;
 
-		UE_LOG(LogPhysics, Log, TEXT("Physics Asset Editor Click Hit Bone (%s)"), *BoneName.ToString());
+		UE_LOGF(LogPhysics, Log, "Physics Asset Editor Click Hit Bone (%ls)", *BoneName.ToString());
 
 		if(bCtrlDown || bShiftDown)
 		{
@@ -1083,7 +1115,7 @@ bool FPhysicsAssetEditorEditMode::SimMousePress(FEditorViewportClient* InViewpor
 				// Create handle to object.
 				SharedData->MouseHandle->GrabComponentAtLocationWithRotation(SharedData->EditorSkelComp, BoneName, Result.Location, FRotator::ZeroRotator);
 
-				FMatrix	InvViewMatrix = View->ViewMatrices.GetInvViewMatrix();
+				FMatrix	InvViewMatrix = View->ViewMatrices.GetViewToWorld();
 
 				SimGrabMinPush = SimMinHoldDistance - (Result.Time * SharedData->EditorOptions->InteractionDistance);
 
@@ -1125,7 +1157,7 @@ void FPhysicsAssetEditorEditMode::SimMouseMove(FEditorViewportClient* InViewport
 	FVector4 WorldDelta;
 
 	//Now we project new ScreenPos to xy-plane of SimGrabLocation
-	FVector LocalOffset = View->ViewMatrices.GetViewMatrix().TransformPosition(SimGrabLocation + SimGrabZ * SimGrabPush);
+	FVector LocalOffset = View->ViewMatrices.GetWorldToView().TransformPosition(SimGrabLocation + SimGrabZ * SimGrabPush);
 	float ZDistance = InViewportClient->GetViewportType() == ELevelViewportType::LVT_Perspective ? FMath::Abs(LocalOffset.Z) : 1.f;	//in the ortho case we don't need to do any fixup because there is no perspective
 	WorldDelta = ProjectedDelta * ZDistance;
 
@@ -1135,7 +1167,7 @@ void FPhysicsAssetEditorEditMode::SimMouseMove(FEditorViewportClient* InViewport
 	float QuickRadius = 5 - SimGrabPush / SimHoldDistanceChangeDelta;
 	QuickRadius = QuickRadius < 2 ? 2 : QuickRadius;
 
-	DrawDebugPoint(GetWorld(), NewLocation, QuickRadius, FColorList::Red, false, 0.3);
+	DrawDebugPoint(GetWorld(), NewLocation, QuickRadius, FColorList::Red, false, 0.3f);
 
 	SharedData->MouseHandle->SetTargetLocation(NewLocation);
 	SharedData->MouseHandle->GrabbedComponent->WakeRigidBody(SharedData->MouseHandle->GrabbedBoneName);
@@ -1244,7 +1276,7 @@ void FPhysicsAssetEditorEditMode::HitNothing(FEditorViewportClient* InViewportCl
 	}
 
 	InViewportClient->Invalidate();
-	PhysicsAssetEditorPtr.Pin()->RefreshHierachyTree();
+	PhysicsAssetEditorPtr.Pin()->RefreshHierarchyTree();
 }
 
 #undef LOCTEXT_NAMESPACE

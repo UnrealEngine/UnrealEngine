@@ -75,7 +75,7 @@ namespace EpicGames.Horde.Storage.ObjectStores
 		{
 			FileReference finalLocation = GetBlobFile(key);
 			DirectoryReference.CreateDirectory(finalLocation.Directory);
-			FileReference tempLocation = new FileReference($"{finalLocation}.tmp");
+			FileReference tempLocation = new($"{finalLocation}.tmp");
 
 			using (Stream outputStream = FileReference.Open(tempLocation, FileMode.Create, FileAccess.Write, FileShare.Read))
 			{
@@ -171,6 +171,6 @@ namespace EpicGames.Horde.Storage.ObjectStores
 		/// Create a new store instance with the given base directory
 		/// </summary>
 		public FileObjectStore CreateStore(DirectoryReference baseDir)
-			=> new FileObjectStore(baseDir, _mappedFileCache);
+			=> new(baseDir, _mappedFileCache);
 	}
 }

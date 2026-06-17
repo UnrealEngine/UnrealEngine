@@ -2,6 +2,19 @@
 
 #include "MetaHumanPipelineSlotSelection.h"
 
+FMetaHumanPipelineSlotSelection::FMetaHumanPipelineSlotSelection(FName InSlotName, const FMetaHumanPaletteItemKey& InSelectedItem)
+	: SlotName(InSlotName)
+	, SelectedItem(InSelectedItem)
+{
+}
+
+FMetaHumanPipelineSlotSelection::FMetaHumanPipelineSlotSelection(const FMetaHumanPaletteItemPath& InParentItemPath, FName InSlotName, const FMetaHumanPaletteItemKey& InSelectedItem)
+	: ParentItemPath(InParentItemPath)
+	, SlotName(InSlotName)
+	, SelectedItem(InSelectedItem)
+{
+}
+
 bool operator<(const FMetaHumanPipelineSlotSelection& A, const FMetaHumanPipelineSlotSelection& B)
 {
 	const int32 ParentPathComparison = A.ParentItemPath.Compare(B.ParentItemPath);

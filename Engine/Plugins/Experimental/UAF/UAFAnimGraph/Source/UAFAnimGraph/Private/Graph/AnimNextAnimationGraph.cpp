@@ -19,32 +19,35 @@
 #include "DataRegistryTypes.h"
 #include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
 #include "RigVMBlueprintGeneratedClass.h"
+#include "UAFAnimGraphInitializerComponent.h"
+#include "Factory/AnimNextFactoryParams.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Engine/ExternalAssetDependencyGatherer.h"
-REGISTER_ASSETDEPENDENCY_GATHERER(FExternalAssetDependencyGatherer, UAnimNextAnimationGraph);
+REGISTER_ASSETDEPENDENCY_GATHERER(FExternalAssetDependencyGatherer, UUAFAnimGraph);
 #endif // WITH_EDITOR
 
 DEFINE_STAT(STAT_AnimNext_Graph_AllocateInstance);
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimationGraph)
 
-UAnimNextAnimationGraph::UAnimNextAnimationGraph(const FObjectInitializer& ObjectInitializer)
+UUAFAnimGraph::UUAFAnimGraph(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	ExtendedExecuteContext.SetContextPublicDataStruct(FAnimNextExecuteContext::StaticStruct());
 
 #if WITH_EDITOR
-	if (!IsTemplate())
+	if (!IsTemplate() && !HasAnyFlags(RF_Transient))
 	{
-		FEditorDelegates::OnPreForceDeleteObjects.AddUObject(this, &UAnimNextAnimationGraph::OnPreForceDeleteObjects);
+		FEditorDelegates::OnPreForceDeleteObjects.AddUObject(this, &UUAFAnimGraph::OnPreForceDeleteObjects);
 	}
 #endif
 }
 
-TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(const UE::UAF::FGraphAllocationParams& InParams) const
+TSharedPtr<FAnimNextGraphInstance> UUAFAnimGraph::PreAllocateInstance(const UE::UAF::FGraphAllocationParams& InParams, FAnimNextFactoryParams&& InFactoryParams) const
 {
+	LLM_SCOPE_BYNAME(TEXT("UAF/AnimGraph"))
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Graph_AllocateInstance);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -53,46 +56,48 @@ TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(con
 	const FAnimNextTraitHandle ResolvedRootTraitHandle = ResolvedRootTraitHandles.FindRef(EntryPoint);
 	if (!ResolvedRootTraitHandle.IsValid())
 	{
+		UE_LOGF(LogAnimation, Error, "UUAFAnimGraph::AllocateInstance: Could not allocate graph instance - Root trait handle has not been resolved successfully.");
 		return nullptr;
 	}
 
+#if WITH_EDITOR
+	if (CompilationState == EAnimNextRigVMAssetState::CompiledWithErrors)
+	{
+		return nullptr;
+	}
+#endif
+
 	TSharedPtr<FAnimNextGraphInstance> InstanceImpl = MakeShared<FAnimNextGraphInstance>();
 	InstanceImpl->Asset = this;
-	InstanceImpl->ModuleInstance = InParams.ModuleInstance;
-	InstanceImpl->HostInstance = InParams.ParentGraphInstance != nullptr ? static_cast<FUAFAssetInstance*>(InParams.ParentGraphInstance) : static_cast<FUAFAssetInstance*>(InParams.ModuleInstance);
+	InstanceImpl->ModuleInstance = InParams.SystemReference.WeakPtr;
 	InstanceImpl->EntryPoint = EntryPoint;
-
-	// If we have a parent graph, use its root since we share the same root, otherwise if we have no parent, we are the root
-	InstanceImpl->RootGraphInstance = InParams.ParentGraphInstance != nullptr ? InParams.ParentGraphInstance->GetRootGraphInstance() : InstanceImpl.Get();
-
-	// Set up variable's data
-	InstanceImpl->InitializeVariables(InParams.Overrides);
-
+	if (InFactoryParams.IsValid())
 	{
-		UE::UAF::FExecutionContext Context(*InstanceImpl.Get());
-
-		if (InParams.ParentContext != nullptr)
-		{
-			Context.SetBindingObject(InParams.ParentContext->GetBindingObject());
-		}
-		else if (InParams.ModuleInstance != nullptr)
-		{
-			const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = InParams.ModuleInstance->GetComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
-
-			if (USkeletalMeshComponent* Component = ComponentReference.GetComponent())
-			{
-				UE::UAF::FDataHandle RefPoseHandle = UE::UAF::FDataRegistry::Get()->GetOrGenerateReferencePose(Component);
-				const UE::UAF::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::UAF::FReferencePose>();
-				Context.SetBindingObject(RefPose.SkeletalMeshComponent);
-			}
-		}
-		InstanceImpl->GraphInstancePtr = Context.AllocateNodeInstance(*InstanceImpl, ResolvedRootTraitHandle);
+		InstanceImpl->Components.Add(TInstancedStruct<FUAFAnimGraphInitializerComponent>::Make(MoveTemp(InFactoryParams)));
 	}
+	InstanceImpl->AllocationState = FAnimNextGraphInstance::EAllocationState::PreAllocated;
+	return InstanceImpl;
+}
+
+TSharedPtr<FAnimNextGraphInstance> UUAFAnimGraph::AllocateInstance(const UE::UAF::FGraphAllocationParams& InParams, FAnimNextFactoryParams&& InFactoryParams) const
+{
+	LLM_SCOPE_BYNAME(TEXT("UAF/AnimGraph"))
+	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Graph_AllocateInstance);
+
+	TSharedPtr<FAnimNextGraphInstance> InstanceImpl = PreAllocateInstance(InParams, MoveTemp(InFactoryParams));
+	if (!InstanceImpl.IsValid())
+	{
+		return InstanceImpl;
+	}
+
+	InstanceImpl->AllocateVariablesInternal(InParams.Overrides, InParams.ParentGraphInstance);
+	InstanceImpl->AllocateGraphInternal();
 
 	if (!InstanceImpl->IsValid())
 	{
 		// We failed to allocate our instance, reset the ptr
 		InstanceImpl.Reset();
+		UE_LOGF(LogAnimation, Error, "UUAFAnimGraph::AllocateInstance: Failed to allocate graph instance.");
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -108,18 +113,18 @@ TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(con
 }
 
 #if WITH_EDITOR
-void UAnimNextAnimationGraph::BeginDestroy()
+void UUAFAnimGraph::BeginDestroy()
 {
 	Super::BeginDestroy();
 
-	if (!IsTemplate())
+	if (!IsTemplate() && !HasAnyFlags(RF_Transient))
 	{
 		FEditorDelegates::OnPreForceDeleteObjects.RemoveAll(this);
 	}
 }
 #endif
 
-void UAnimNextAnimationGraph::Serialize(FArchive& Ar)
+void UUAFAnimGraph::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
@@ -180,7 +185,7 @@ void UAnimNextAnimationGraph::Serialize(FArchive& Ar)
 }
 
 #if WITH_EDITORONLY_DATA
-void UAnimNextAnimationGraph::GetPreloadDependencies(TArray<UObject*>& OutDeps)
+void UUAFAnimGraph::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
 	Super::GetPreloadDependencies(OutDeps);
 
@@ -196,7 +201,7 @@ void UAnimNextAnimationGraph::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 }
 #endif
 
-bool UAnimNextAnimationGraph::LoadFromArchiveBuffer(const TArray<uint8>& InSharedDataArchiveBuffer)
+bool UUAFAnimGraph::LoadFromArchiveBuffer(const TArray<uint8>& InSharedDataArchiveBuffer)
 {
 	using namespace UE::UAF;
 
@@ -227,7 +232,7 @@ bool UAnimNextAnimationGraph::LoadFromArchiveBuffer(const TArray<uint8>& InShare
 }
 
 #if WITH_EDITOR
-void UAnimNextAnimationGraph::OnPreForceDeleteObjects(const TArray<UObject*>& ObjectsToDelete)
+void UUAFAnimGraph::OnPreForceDeleteObjects(const TArray<UObject*>& ObjectsToDelete)
 {
 	if (!ObjectsToDelete.Contains(this))
 	{
@@ -246,7 +251,7 @@ void UAnimNextAnimationGraph::OnPreForceDeleteObjects(const TArray<UObject*>& Ob
 #endif
 
 #if WITH_EDITORONLY_DATA
-void UAnimNextAnimationGraph::FreezeGraphInstances()
+void UUAFAnimGraph::FreezeGraphInstances()
 {
 	FScopeLock Lock(&GraphInstancesLock);
 
@@ -257,7 +262,7 @@ void UAnimNextAnimationGraph::FreezeGraphInstances()
 	}
 }
 
-void UAnimNextAnimationGraph::ThawGraphInstances()
+void UUAFAnimGraph::ThawGraphInstances()
 {
 	FScopeLock Lock(&GraphInstancesLock);
 

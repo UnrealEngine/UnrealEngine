@@ -16,7 +16,7 @@ bool FSubversionSourceControlRevision::Get(FString& InOutFilename, EConcurrency:
 {
 	if (InConcurrency != EConcurrency::Synchronous)
 	{
-		UE_LOG(LogSourceControl, Warning, TEXT("Only EConcurrency::Synchronous is tested/supported for this operation."));
+		UE_LOGF(LogSourceControl, Warning, "Only EConcurrency::Synchronous is tested/supported for this operation.");
 	}
 
 	SubversionSourceControlUtils::CheckFilename(Filename);

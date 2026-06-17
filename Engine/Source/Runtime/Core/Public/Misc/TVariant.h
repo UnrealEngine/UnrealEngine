@@ -39,18 +39,9 @@ struct FEmptyVariantState
  * Attempting to use the value of a Get() when the underlying type is different leads to undefined behavior.
  */
 template <typename T, typename... Ts>
-class TVariant final
-#if PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
-	: private UE::Core::Private::TVariantStorage<T, Ts...>
-#else
-	: private std::conditional_t<!std::is_trivially_destructible_v<T> || (!std::is_trivially_destructible_v<Ts> || ...), UE::Core::Private::TDestructibleVariantStorage<T, Ts...> , UE::Core::Private::TVariantStorage<T, Ts...>>
-#endif
+class TVariant final : private UE::Core::Private::TVariantStorage<T, Ts...>
 {
-#if PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
 	using Super = UE::Core::Private::TVariantStorage<T, Ts...>;
-#else
-	using Super = std::conditional_t<!std::is_trivially_destructible_v<T> || (!std::is_trivially_destructible_v<Ts> || ...), UE::Core::Private::TDestructibleVariantStorage<T, Ts...> , UE::Core::Private::TVariantStorage<T, Ts...>>;
-#endif
 
 	static_assert(!UE::Core::Private::TTypePackContainsDuplicates<T, Ts...>::Value, "All the types used in TVariant should be unique");
 	static_assert(!UE::Core::Private::TContainsReferenceType<T, Ts...>::Value, "TVariant cannot hold reference types");
@@ -118,7 +109,6 @@ public:
 		return *this;
 	}
 
-#if PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
 	/** Destruct the underlying type (if appropriate) */
 	~TVariant()
 		requires(!std::is_trivially_destructible_v<T> || (!std::is_trivially_destructible_v<Ts> || ...))
@@ -128,10 +118,6 @@ public:
 	~TVariant()
 		requires(std::is_trivially_destructible_v<T> && (std::is_trivially_destructible_v<Ts> && ...))
 	= default;
-#else
-	// Defer to the storage as to how to destruct the elements
-	~TVariant() = default;
-#endif
 
 	/** Determine if the variant holds the specific type */
 	template <typename U>
@@ -254,12 +240,8 @@ public:
 	}
 
 private:
-#if PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS
 	/** Index into the template parameter pack for the type held. */
 	uint8 TypeIndex;
-#else
-	using Super::TypeIndex;
-#endif
 };
 
 /** Apply a visitor function to the list of variants */

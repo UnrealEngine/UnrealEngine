@@ -31,7 +31,7 @@ public:
 			MDists[Index] = singledists;
 		});
 	}
-	virtual ~FPBDChainConstraints() {}
+	virtual ~FPBDChainConstraints() = default;
 
 	void Apply(FPBDParticles& InParticles, const FReal Dt, const int32 InConstraintIndex) const
 	{

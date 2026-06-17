@@ -44,6 +44,14 @@
 			"TargetAllowList": [
 				"Editor"
 			]
+		},
+		{
+			"Name": "MotionWarping",
+			"Enabled": true
+		},
+		{
+			"Name": "RigVM",
+			"Enabled": true
 		}
 	]
 }

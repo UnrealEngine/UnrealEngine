@@ -38,7 +38,7 @@ TArray<FMovieGraphPinProperties> UMovieGraphSelectNode::GetInputPinProperties() 
 	TValueOrError<FPropertyBagArrayRef, EPropertyBagResult> SelectOptionsArrayResult = SelectOptions->GetArrayRef();
 	if (!SelectOptionsArrayResult.HasValue() || SelectOptionsArrayResult.HasError())
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("When generating pins on the Select node, found an invalid options array. Select node will not work as intended."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "When generating pins on the Select node, found an invalid options array. Select node will not work as intended.");
 		return Properties;
 	}
 	
@@ -149,7 +149,7 @@ TArray<FMovieGraphPinProperties> UMovieGraphSelectNode::GetInputPinProperties() 
 			
 		default:
 			const UEnum* EnumType = StaticEnum<EMovieGraphValueType>();
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Encountered an unexpected type in the Select node when generating pins: %s"), *EnumType->GetNameStringByValue(static_cast<uint8>(ValueType)));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Encountered an unexpected type in the Select node when generating pins: %ls", *EnumType->GetNameStringByValue(static_cast<uint8>(ValueType)));
 			break;
 		}
 	}
@@ -214,7 +214,7 @@ TArray<UMovieGraphPin*> UMovieGraphSelectNode::EvaluatePinsToFollow(FMovieGraphE
 	TValueOrError<FPropertyBagArrayRef, EPropertyBagResult> SelectOptionsArrayResult = SelectOptions->GetArrayRef();
 	if (!SelectOptionsArrayResult.HasValue() || SelectOptionsArrayResult.HasError())
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("When evaluating pins on the Select node, found an invalid options array. Select node will not work as intended."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "When evaluating pins on the Select node, found an invalid options array. Select node will not work as intended.");
 		return PinsToFollow;
 	}
 	
@@ -332,7 +332,7 @@ TArray<UMovieGraphPin*> UMovieGraphSelectNode::EvaluatePinsToFollow(FMovieGraphE
 
 		default:
 			const UEnum* EnumType = StaticEnum<EMovieGraphValueType>();
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Encountered an unexpected type in the Select node when following pins: %s"), *EnumType->GetNameStringByValue(static_cast<uint8>(SelectOptions->GetValueType())));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Encountered an unexpected type in the Select node when following pins: %ls", *EnumType->GetNameStringByValue(static_cast<uint8>(SelectOptions->GetValueType())));
 			break;
 		}
 	}

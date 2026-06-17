@@ -648,9 +648,32 @@ void SStatusBar::Construct(const FArguments& InArgs, FName InStatusBarName, cons
 	}
 }
 
+FStatusBarMessage::FStatusBarMessage(const TAttribute<FText>& InMessageText, const TAttribute<FText>& InHintText, FStatusBarMessageHandle InHandle)
+	: MessageText(InMessageText)
+	, HintText(InHintText)
+	, IconBrush(FAppStyle::Get().GetBrush("StatusBar.HelpIcon"))
+	, IconColor(FSlateColor::UseForeground())
+	, Handle(InHandle)
+{}
+
+FStatusBarMessage::FStatusBarMessage(const TAttribute<FText>& InMessageText, const TAttribute<FText>& InHintText, FStatusBarMessageHandle InHandle,
+	const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor)
+	: MessageText(InMessageText)
+	, HintText(InHintText)
+	, IconBrush(InIconBrush)
+	, IconColor(InIconColor)
+	, Handle(InHandle)
+{}
+
 void SStatusBar::PushMessage(FStatusBarMessageHandle InHandle, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText)
 {
 	MessageStack.Emplace(InMessage, InHintText, InHandle);
+}
+
+void SStatusBar::PushMessage(FStatusBarMessageHandle InHandle, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText,
+	const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor)
+{
+	MessageStack.Emplace(InMessage, InHintText, InHandle, InIconBrush, InIconColor);
 }
 
 void SStatusBar::PopMessage(FStatusBarMessageHandle InHandle)
@@ -717,7 +740,7 @@ bool SStatusBar::CancelProgressNotification(FProgressNotificationHandle InHandle
 	return false;
 }
 
-EVisibility SStatusBar::GetHelpIconVisibility() const
+EVisibility SStatusBar::GetIconVisibility() const
 {
 	if (MessageStack.Num() > 0)
 	{
@@ -782,9 +805,9 @@ TSharedRef<SWidget> SStatusBar::MakeStatusMessageWidget()
 		.HAlign(HAlign_Center)
 		[
 			SNew(SImage)
-			.ColorAndOpacity(FSlateColor::UseForeground())
-			.Image(FAppStyle::Get().GetBrush("StatusBar.HelpIcon"))
-			.Visibility(this, &SStatusBar::GetHelpIconVisibility)
+			.ColorAndOpacity(this, &SStatusBar::GetIconColorAndOpacity)
+			.Image(this, &SStatusBar::GetIconBrush)
+			.Visibility(this, &SStatusBar::GetIconVisibility)
 		]
 		+ SHorizontalBox::Slot()
 		.VAlign(VAlign_Center)
@@ -965,6 +988,16 @@ bool SStatusBar::IsAnyOtherDrawerOpened(const FName DrawerId) const
 FName SStatusBar::GetStatusBarName() const
 {
 	return WidgetDrawer->GetDrawerName();
+}
+
+FSlateColor SStatusBar::GetIconColorAndOpacity() const
+{
+	return MessageStack.Num() > 0 ? MessageStack.Top().IconColor.Get() : FSlateColor::UseForeground();
+}
+
+const FSlateBrush* SStatusBar::GetIconBrush() const
+{
+	return MessageStack.Num() > 0 ? MessageStack.Top().IconBrush.Get() : FAppStyle::Get().GetBrush("StatusBar.HelpIcon");
 }
 
 FReply SStatusBar::OnDrawerButtonClicked(const FName DrawerId)

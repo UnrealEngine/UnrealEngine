@@ -10,7 +10,15 @@
 
 Texture2D<float4> DepthTexture;
 Texture2D<ENCODED_VELOCITY_TYPE> VelocityTexture;
+#if SLW_RESOLVE
+Texture2D<ENCODED_VELOCITY_TYPE> MotionVectorWorldOffset;
+RWTexture2D<ENCODED_VELOCITY_TYPE> RWOutputVelocity;
+#else
+// Note: Despite the name, this is actually the output velocity texture (containing the offset).
+// The caller swaps the velocity and offset bindings so that the resolve CS can write the merged
+// result directly into the velocity texture without an additional copy. See RenderVelocities().
 RWTexture2D<ENCODED_VELOCITY_TYPE> RWMotionVectorWorldOffset;
+#endif
 
 bool PointInView(float2 Position)
 {
@@ -52,7 +60,11 @@ void MainCS(in uint3 ThreadID : SV_DispatchThreadID)
 	}
 	int2 TexelPosition = Position + ResolvedView.ViewRectMin.xy;
  	
+#if SLW_RESOLVE
+	ENCODED_VELOCITY_TYPE EncodedVectorOffset = MotionVectorWorldOffset[TexelPosition];
+#else
 	ENCODED_VELOCITY_TYPE EncodedVectorOffset = RWMotionVectorWorldOffset[TexelPosition];
+#endif
 	uint TemporalResponsivenessMask = 0;
 	#if (VELOCITY_ENCODE_HAS_PIXEL_ANIMATION | VELOCITY_ENCODE_TEMPORAL_RESPONSIVENESS)	
 		TemporalResponsivenessMask |= (uint(round(EncodedVectorOffset.w * 65535.0f)) & TEMPORAL_RESPONSIVENESS_MASK);
@@ -61,6 +73,14 @@ void MainCS(in uint3 ThreadID : SV_DispatchThreadID)
 	bool bHasVelocity = EncodedVectorOffset.x > 0;
 	float2 OffsetTexelPosition = TexelPosition - (ScreenPosToViewportUV(DecodedVectorOffset.xy) - 0.5f/*remove bias*/) * ResolvedView.ViewSizeAndInvSize.xy;// non-integer velocity;
 	bHasVelocity &= any(OffsetTexelPosition != float2(TexelPosition));
+
+#if SLW_RESOLVE
+	// Preserve existing opaque velocity for non-SLW pixels.
+	if (!bHasVelocity)
+	{
+		return;
+	}
+#endif
 
 	ENCODED_VELOCITY_TYPE EncodedMergedVelocity;
 	if (bHasVelocity)
@@ -83,6 +103,10 @@ void MainCS(in uint3 ThreadID : SV_DispatchThreadID)
 		EncodedMergedVelocity = VelocityTexture[TexelPosition];
 	}
 
+#if SLW_RESOLVE
+	RWOutputVelocity[TexelPosition] = EncodedMergedVelocity;
+#else
 	RWMotionVectorWorldOffset[TexelPosition] = EncodedMergedVelocity;
+#endif
 }
 

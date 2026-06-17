@@ -7,6 +7,7 @@
 #include "Misc/StringBuilder.h"
 #include "PlainPropsBind.h"
 #include "PlainPropsBuild.h"
+#include "PlainPropsSpecify.h"
 #include "PlainPropsBuildSchema.h"
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalParse.h"
@@ -137,20 +138,30 @@ TOptional<ELeafWidth> Parse(FUtf8StringView String)
 template<Arithmetic T> 
 TOptional<T> Parse(FUtf8StringView String) requires (std::is_integral_v<T>)
 {
-	const char* first = reinterpret_cast<const char*>(String.GetData());
-	const char* last = first + String.Len();
+	const char* First = reinterpret_cast<const char*>(String.GetData());
+	const char* Last = First + String.Len();
 	T Out;
-	std::from_chars_result Result = std::from_chars(first, last, Out, 10);
+	std::from_chars_result Result = std::from_chars(First, Last, Out, 10);
+	return Result.ec == std::errc{} ? Out : TOptional<T>{ NullOpt };
+}
+
+template<UnsignedIntegral T> 
+TOptional<T> ParseHex(FUtf8StringView String)
+{
+	const char* First = reinterpret_cast<const char*>(String.GetData());
+	const char* Last = First + String.Len();
+	T Out;
+	std::from_chars_result Result = std::from_chars(First, Last, Out, 16);
 	return Result.ec == std::errc{} ? Out : TOptional<T>{ NullOpt };
 }
 
 template<Arithmetic T> 
 TOptional<T> Parse(FUtf8StringView String) requires (std::is_floating_point_v<T>)
 {
-	const char* first = reinterpret_cast<const char*>(String.GetData());
-	const char* last = first + String.Len();
+	const char* First = reinterpret_cast<const char*>(String.GetData());
+	const char* Last = First + String.Len();
 	T Out;
-	std::from_chars_result Result = std::from_chars(first, last, Out, std::chars_format::general);
+	std::from_chars_result Result = std::from_chars(First, Last, Out, std::chars_format::general);
 	return Result.ec == std::errc{} ? Out : TOptional<T>{ NullOpt };
 }
 
@@ -445,6 +456,50 @@ FType MakeType(const FTypeTokens& TypeTokens, FTextIndexer& Names)
 
 ////////////////////////////////////////////////////////////////////////////////
 
+template <UnsignedIntegral T>
+static void ParseEnumValue(
+	FUtf8StringView String,
+	T& OutValue,
+	const FParsedEnumSchema& Schema,
+	const FTextIndexer& Names)
+{
+	OutValue = 0;
+
+	if (String == GLiterals.UnsetFlagEnum)
+	{
+		return;
+	}
+
+	while (!String.IsEmpty())
+	{
+		static constexpr FAsciiSet Separators(" |");
+
+		String = FAsciiSet::TrimPrefixWith(String, Separators);
+		FUtf8StringView Element = FAsciiSet::FindPrefixWithout(String, Separators);
+		check(!Element.IsEmpty());
+
+		String = String.Mid(Element.Len());
+
+		bool bEnumeratorFound = false;
+		for (const auto& [Name, Constant] : Schema.Enumerators)
+		{
+			FUtf8StringView NameView = Names.ResolveName(Name);
+			if (NameView != Element)
+			{
+				continue;
+			}
+
+			OutValue |= Constant;
+			bEnumeratorFound = true;
+			break;
+		}
+
+		checkf(bEnumeratorFound, TEXT("Unable to match enumerator '%.*hs'"), String.Len(), String.GetData());
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
 struct FLineInfo
 {
 	FUtf8StringView			View;
@@ -455,17 +510,85 @@ struct FLineInfo
 	bool					EndOfFile		= false;
 };
 
+class FMarkupTokenizer
+{
+public:
+	virtual						~FMarkupTokenizer() = default;
+	virtual bool				HasMore() const = 0;
+	virtual TOptional<FToken>	GrabToken() = 0;
+
+	// PP-TEXT: GetLastError is a very temporary API while errors are unexpected
+	FUtf8StringView GetLastError() const;
+
+protected:
+							FMarkupTokenizer(FUtf8StringView InStringView);
+	FLineInfo				ReadOneLine();
+	void					SetLastError(FUtf8StringView Message, FUtf8StringView Context);
+
+private:
+	FUtf8StringView			ReadView;
+	TUtf8StringBuilder<256>	LastError;
+	uint32					LineNumber = 0;
+};
+
+FMarkupTokenizer::FMarkupTokenizer(FUtf8StringView InStringView)
+: ReadView(InStringView)
+{
+}
+
+FUtf8StringView FMarkupTokenizer::GetLastError() const
+{
+	return LastError;
+}
+
+FLineInfo FMarkupTokenizer::ReadOneLine()
+{
+	if (ReadView.IsEmpty())
+	{
+		return {
+			.View = ReadView,
+			.FullView = ReadView,
+			.LineNumber = LineNumber,
+			.EndOfFile = true
+		};
+	}
+
+	const FUtf8StringView LeadingSpaces = FAsciiSet::FindPrefixWith(ReadView, WhitespaceSet);
+	ReadView.RightChopInline(LeadingSpaces.Len());
+
+	const FUtf8StringView Line = FAsciiSet::FindPrefixWithout(ReadView, LinebreakSet);
+	ReadView.RightChopInline(Line.Len());
+
+	const FUtf8StringView TrailingLineBreaks = FAsciiSet::FindPrefixWith(ReadView, LinebreakSet);
+	ReadView.RightChopInline(TrailingLineBreaks.Len());
+
+	return { Line, Line, ++LineNumber, LeadingSpaces.Len() };
+}
+
+void FMarkupTokenizer::SetLastError(FUtf8StringView Message, FUtf8StringView Context)
+{
+	LastError.Reset();
+	if (Message.Len())
+	{
+		LastError.Appendf("'%.*s' in line %u: '%.*s'",
+			Message.Len(), Message.GetData(),
+			LineNumber,
+			Context.Len(),
+			Context.GetData());
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
 class FYamlTokenizer
+	: public FMarkupTokenizer
 {
 public:
 	FYamlTokenizer(FUtf8StringView InStringView);
 	~FYamlTokenizer();
 
-	bool HasMore() const { return ReadLine.EndOfFile == false || ScopeStack.Num() > 0; }
-	TOptional<FToken> GrabToken();
-
-	// PP-TEXT: GetLastError is a very temporary API while errors are unexpected
-	FUtf8StringView GetLastError() const;
+	virtual bool HasMore() const override { return ReadLine.EndOfFile == false || ScopeStack.Num() > 0; }
+	virtual TOptional<FToken> GrabToken() override;
 
 private:
 	enum class EScope : uint8
@@ -494,19 +617,12 @@ private:
 	void						PushScopeStack(EScope Scope);
 	FToken						PopScopeStack();
 
-	FLineInfo					ReadOneLine();
 	void						AdvanceReadLines();
 
-	void						SetLastError(FUtf8StringView Message);
-
-	FUtf8StringView								Text;
-	FUtf8StringView								ReadView;
-	TUtf8StringBuilder<256>						LastError;
 	TArray<FScopeInfo, TInlineAllocator<32>>	ScopeStack;
 	TOptional<FToken>							CachedToken;
 	FLineInfo									ReadLine;
 	FLineInfo									NextLine;
-	uint32										LineNumber = 1;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -670,8 +786,7 @@ private:
 ///////////////////////////////////////////////////////////////////////////////
 
 FYamlTokenizer::FYamlTokenizer(FUtf8StringView InStringView)
-: Text(InStringView)
-, ReadView(InStringView)
+: FMarkupTokenizer(InStringView)
 {
 	AdvanceReadLines();
 	AdvanceReadLines();
@@ -712,11 +827,6 @@ TOptional<FToken> FYamlTokenizer::GrabToken()
 	AdvanceReadLines();
 
 	return Result;
-}
-
-FUtf8StringView FYamlTokenizer::GetLastError() const
-{
-	return LastError;
 }
 
 TOptional<FToken> FYamlTokenizer::GrabBeginDocument()
@@ -889,7 +999,7 @@ TOptional<FToken> FYamlTokenizer::GrabTokenInternal()
 
 	check(ParsedToken.IsSet() == Error.IsEmpty());
 
-	SetLastError(Error);
+	SetLastError(Error, ReadLine.View);
 	return ParsedToken;
 }
 
@@ -902,25 +1012,6 @@ FToken FYamlTokenizer::PopScopeStack()
 {
 	FScopeInfo Last = ScopeStack.Pop(EAllowShrinking::No);
 	return { ScopeEndTokens[static_cast<uint8>(Last.Scope)], IntCastChecked<uint16>(ScopeStack.Num()) };
-}
-
-FLineInfo FYamlTokenizer::ReadOneLine()
-{
-	if (ReadView.IsEmpty())
-	{
-		return { .View = ReadView, .FullView = ReadView, .LineNumber = LineNumber, .EndOfFile = true };
-	}
-
-	const FUtf8StringView LeadingSpaces = FAsciiSet::FindPrefixWith(ReadView, WhitespaceSet);
-	ReadView.RightChopInline(LeadingSpaces.Len());
-
-	const FUtf8StringView Line = FAsciiSet::FindPrefixWithout(ReadView, LinebreakSet);
-	ReadView.RightChopInline(Line.Len());
-
-	const FUtf8StringView TrailingLineBreaks = FAsciiSet::FindPrefixWith(ReadView, LinebreakSet);
-	ReadView.RightChopInline(TrailingLineBreaks.Len());
-
-	return { Line, Line, LineNumber++, LeadingSpaces.Len() };
 }
 
 void FYamlTokenizer::AdvanceReadLines()
@@ -942,14 +1033,356 @@ void FYamlTokenizer::AdvanceReadLines()
 	}
 }
 
-void FYamlTokenizer::SetLastError(FUtf8StringView Message)
+
+
+////////////////////////////////////////////////////////////////////////////////
+
+class FJsonTokenizer
+	: public FMarkupTokenizer
 {
-	LastError.Reset();
-	if (Message.Len())
+public:
+								FJsonTokenizer(FUtf8StringView InData);
+								~FJsonTokenizer();
+	virtual bool				HasMore() const override;
+	virtual TOptional<FToken>	GrabToken() override;
+
+private:
+	enum class EScope : uint8 { Document, Struct, Range, };
+
+	enum : uint16
 	{
-		LastError.Appendf("'%s' in line %u: '%s'", *Print(Message), ReadLine.LineNumber, *Print(ReadLine.FullView));
+		Flag_AllowStruct	= 1 << 0,
+		Flag_AllowRange		= 1 << 1,
+		Flag_AllowOpen		= Flag_AllowStruct | Flag_AllowRange,
+		Flag_AllowClose		= 1 << 2,
+		Flag_ExpectKey		= 1 << 3,
+		Flag_ExpectColon	= 1 << 4,
+		Flag_ExpectValue	= 1 << 5 | Flag_AllowOpen,
+		Flag_ExpectComma	= 1 << 6,
+		Flag_HasComma		= 1 << 7,
+	};
+
+	struct FScopeInfo
+	{
+		EScope			Scope;
+		uint8			Flags;
+	};
+
+	TOptional<FToken>	GrabTokenInternal();
+	FToken				SetLastError(FUtf8StringView Msg);
+	void				AdvanceData(uint32 ChopLength);
+	TOptional<FToken>	ParseOpen();
+	TOptional<FToken>	ParseClose();
+	TOptional<FToken>	ParseKey();
+	TOptional<FToken>	ParseColon();
+	TOptional<FToken>	ParseValue();
+	TOptional<FToken>	ParseComma();
+	FUtf8StringView		Data;
+	TArray<FScopeInfo>	Scopes;
+	TOptional<FToken>	PendingToken;
+
+};
+
+FJsonTokenizer::FJsonTokenizer(FUtf8StringView InData)
+: FMarkupTokenizer(InData)
+{
+	Scopes.Emplace(FScopeInfo{
+		.Flags = Flag_AllowStruct,
+	});
+
+	AdvanceData(0);
+}
+
+FJsonTokenizer::~FJsonTokenizer()
+{
+	check(!PendingToken.IsSet());
+	check(Scopes.IsEmpty());
+}
+
+bool FJsonTokenizer::HasMore() const
+{
+	return !Scopes.IsEmpty();
+}
+
+void FJsonTokenizer::AdvanceData(uint32 ChopLength)
+{
+	Data.RightChopInline(ChopLength);
+	FUtf8StringView Trim = FAsciiSet::FindPrefixWith(Data, WhitespaceSet);
+	Data.RightChopInline(Trim.Len());
+
+	if (!Data.IsEmpty())
+	{
+		return;
+	}
+
+	FLineInfo Line;
+	do
+	{
+		Line = ReadOneLine();
+		if (Line.EndOfFile)
+		{
+			return;
+		}
+	}
+	while (Line.View.IsEmpty());
+
+	Data = Line.View;
+}
+
+FToken FJsonTokenizer::SetLastError(FUtf8StringView Msg)
+{
+	FMarkupTokenizer::SetLastError(Msg, Data);
+	Scopes.Reset();
+	return FToken{ EToken::Invalid, 0 };
+}
+
+TOptional<FToken> FJsonTokenizer::ParseOpen()
+{
+	FScopeInfo& Last = Scopes.Last();
+
+	int32 Char = Data[0];
+	if (Char == '[')
+	{
+		AdvanceData(1);
+
+		if ((Last.Flags & Flag_AllowRange) == 0)
+		{
+			return SetLastError("Range not allowed here");
+		}
+
+		Last.Flags = Flag_ExpectComma | Flag_AllowClose;
+
+		Scopes.Emplace(FScopeInfo{
+			.Scope = EScope::Range,
+			.Flags = Flag_ExpectValue | Flag_AllowClose,
+		});
+		uint16 Depth = uint16(Scopes.Num() - 1);
+
+		return FToken{ EToken::BeginRange, Depth };
+	}
+
+	if (Char == '{')
+	{
+		check(Last.Flags & Flag_AllowStruct);
+
+		AdvanceData(1);
+
+		if (Last.Flags == Flag_AllowStruct)
+		{
+			check(Scopes.Num() == 1);
+			Last.Flags = Flag_ExpectKey | Flag_AllowClose;
+			return FToken{ EToken::BeginDocument, 0 };
+		}
+
+		Last.Flags = Flag_ExpectComma | Flag_AllowClose;
+
+		Scopes.Emplace(FScopeInfo{
+			.Scope = EScope::Struct,
+			.Flags = Flag_ExpectKey | Flag_AllowClose,
+		});
+		uint16 Depth = uint16(Scopes.Num() - 1);
+
+		return FToken{ EToken::BeginStruct, Depth };
+	}
+
+	return {};
+}
+
+TOptional<FToken> FJsonTokenizer::ParseClose()
+{
+	int32 Char = Data[0];
+	if ((Char != ']') && (Char != '}'))
+	{
+		return {};
+	}
+
+	const FScopeInfo& Last = Scopes.Last();
+
+	if (Last.Flags & Flag_HasComma)
+	{
+		return SetLastError("Trailing seperator");
+	}
+
+	bool bValid = (Char == '}') & (Last.Scope != EScope::Range);
+	bValid |= (Char == ']') & (Last.Scope == EScope::Range);
+	if (!bValid)
+	{
+		return SetLastError("Mismatched scope");
+	}
+
+	AdvanceData(1);
+
+	Scopes.Pop(EAllowShrinking::No);
+
+	EToken Token = EToken::EndRange;
+	if (Char == '}')
+	{
+		Token = (Scopes.IsEmpty()) ? EToken::EndDocument : EToken::EndStruct;
+	}
+
+	return FToken{ Token, uint16(Scopes.Num()) };
+}
+
+TOptional<FToken> FJsonTokenizer::ParseKey()
+{
+	int32 Char = Data[0];
+	if (Char != '\"')
+	{
+		return SetLastError("Key string expected");
+	}
+
+	FLineInfo LineInfo = { .View = Data, };
+	FUtf8StringView Key = GrabTokenFromLine(LineInfo);
+	if (Key.IsEmpty())
+	{
+		return SetLastError("Empty key");
+	}
+
+	AdvanceData(Key.Len() + 2);
+
+	Scopes.Last().Flags = Flag_ExpectColon;
+	return FToken{ EToken::LeafId, uint16(Scopes.Num()), Key };
+}
+
+TOptional<FToken> FJsonTokenizer::ParseColon()
+{
+	int32 Char = Data[0];
+	if (Char != ':')
+	{
+		return SetLastError("Key should be followed by a colon");
+	}
+
+	AdvanceData(1);
+
+	Scopes.Last().Flags = Flag_ExpectValue;
+	return {};
+}
+
+TOptional<FToken> FJsonTokenizer::ParseValue()
+{
+	int32 Char = Data[0];
+
+	if (TOptional<FToken> Token = ParseOpen(); Token.IsSet())
+	{
+		return Token;
+	}
+
+	if (Char != '\"')
+	{
+		return SetLastError("Only string-type values are supported");
+	}
+
+	FLineInfo LineInfo = { .View = Data, };
+	FUtf8StringView Value = GrabTokenFromLine(LineInfo);
+	AdvanceData(Value.Len() + 2);
+
+	Scopes.Last().Flags = Flag_ExpectComma | Flag_AllowClose;
+
+	EToken Token = (Scopes.Last().Scope == EScope::Range) ? EToken::Leaf : EToken::LeafValue;
+	return FToken{ Token, uint16(Scopes.Num()), Value };
+}
+
+TOptional<FToken> FJsonTokenizer::ParseComma()
+{
+	int32 Char = Data[0];
+	if (Char != ',')
+	{
+		return SetLastError("Comma separator expected");
+	}
+
+	AdvanceData(1);
+
+	FScopeInfo& Last = Scopes.Last();
+	Last.Flags = (Last.Scope == EScope::Range) ? Flag_ExpectValue : Flag_ExpectKey;
+	Last.Flags |= Flag_HasComma;
+	return {};
+}
+
+TOptional<FToken> FJsonTokenizer::GrabTokenInternal()
+{
+	if (Data.IsEmpty())
+	{
+		return SetLastError("Encountered EOF");
+	}
+
+	if (Scopes.IsEmpty())
+	{
+		return SetLastError("Unexpected token");
+	}
+
+	static constexpr struct {
+		uint32					Flag;
+		TOptional<FToken>		(FJsonTokenizer::*Method)(void);
+	} Rota[] = {
+		{ Flag_AllowOpen,		&FJsonTokenizer::ParseOpen },
+		{ Flag_AllowClose,		&FJsonTokenizer::ParseClose },
+		{ Flag_ExpectComma, 	&FJsonTokenizer::ParseComma },
+		{ Flag_ExpectKey,		&FJsonTokenizer::ParseKey },
+		{ Flag_ExpectColon,		&FJsonTokenizer::ParseColon },
+		{ Flag_ExpectValue,		&FJsonTokenizer::ParseValue },
+	};
+
+	for (const FScopeInfo& Last = Scopes.Last();;)
+	{
+		for (const auto& [RotaFlag, Method] : Rota)
+		{
+			if (Last.Flags & RotaFlag)
+			{
+				if (TOptional<FToken> Token = (this->*Method)(); Token.IsSet())
+				{
+					return Token;
+				}
+			}
+		}
+
+		if (Last.Flags & (Flag_ExpectKey | Flag_ExpectValue))
+		{
+			continue;
+		}
+
+		SetLastError("Parsing reached the unreachable");
+		return {};
 	}
 }
+
+TOptional<FToken> FJsonTokenizer::GrabToken()
+{
+	TOptional<FToken> Token;
+	if (PendingToken.IsSet())
+	{
+		Token = PendingToken.GetValue();
+		PendingToken.Reset();
+	}
+	else
+	{
+		Token = GrabTokenInternal();
+	}
+
+	if (!Token.IsSet())						return {};
+	if (Token->Token == EToken::Invalid)	return {};
+	if (Token->Token != EToken::LeafId)		return Token;
+
+	TOptional<FToken> NextToken = GrabTokenInternal();
+	if (NextToken.IsSet())
+	{
+		if (NextToken->Token == EToken::Invalid)
+		{
+			return {};
+		}
+
+		if (NextToken->Token == EToken::BeginStruct || NextToken->Token == EToken::BeginRange)
+		{
+			NextToken->Str = Token->Str;
+			NextToken->Len = Token->Len;
+			return NextToken;
+		}
+	}
+
+	PendingToken = NextToken;
+	return Token;
+}
+
+
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -1017,7 +1450,7 @@ bool FEnumSchemaParser::ParseEnumSchema(FParsedEnumSchema& Out)
 				(void)ScopedReader.GrabToken();
 			}
 		}
-		else if (Token.Token == EToken::BeginRange)
+		else if (Token.Token == EToken::BeginStruct)
 		{
 			checkf(Token.Value() == GLiterals.Constants,
 				TEXT("Invalid range '%s' for enum"), *Print(Token));
@@ -1026,7 +1459,7 @@ bool FEnumSchemaParser::ParseEnumSchema(FParsedEnumSchema& Out)
 		}
 		else
 		{
-			checkf(false, TEXT("Invalid token %d '%s' for enum"), Token.Token, *Print(Token));
+			checkf(false, TEXT("Invalid token %d '%s' for enum"), EnumToUnderlyingType(Token.Token), *Print(Token));
 		}
 	}
 
@@ -1053,7 +1486,7 @@ bool FEnumSchemaParser::ParseEnumSchema(FParsedEnumSchema& Out)
 		}
 		else
 		{
-			checkf(false, TEXT("Invalid token %d '%s' in enum constants"), Token.Token, *Print(Token));
+			checkf(false, TEXT("Invalid token %d '%s' in enum constants"), EnumToUnderlyingType(Token.Token), *Print(Token));
 		}
 	}
 
@@ -1078,7 +1511,7 @@ FParsedEnumSchema FEnumSchemaParser::DeclareEnumSchema(
 		Enumerators.Emplace(Names.MakeName(ConstantNames[I]), ConstantValues[I]);
 	}
 
-	const FEnumDeclaration& Decl = Declarations.Declare(Id, Type, Mode, Enumerators, EEnumAliases::Strip);
+	const FEnumDeclaration& Decl = Declarations.Declare(Id, Type, Mode, Width, Enumerators, EEnumAliases::Strip);
 
 	return { Id, Width, Decl.GetEnumerators() };
 }
@@ -1127,7 +1560,7 @@ bool FStructSchemaParser::ParseStructSchema(FParsedStructSchema& Out)
 				(void)ScopedReader.GrabToken();
 			}
 		}
-		else if (Token.Token == EToken::BeginRange)
+		else if (Token.Token == EToken::BeginStruct)
 		{
 			checkf(Token.Value() == GLiterals.Members,
 				TEXT("Invalid range '%s' for struct"), *Print(Token));
@@ -1136,7 +1569,7 @@ bool FStructSchemaParser::ParseStructSchema(FParsedStructSchema& Out)
 		}
 		else
 		{
-			checkf(false, TEXT("Invalid token %d '%s' for struct"), Token.Token, *Print(Token));
+			checkf(false, TEXT("Invalid token %d '%s' for struct"), EnumToUnderlyingType(Token.Token), *Print(Token));
 		}
 	}
 
@@ -1154,7 +1587,7 @@ bool FStructSchemaParser::ParseStructSchema(FParsedStructSchema& Out)
 		}
 		else
 		{
-			checkf(false, TEXT("Invalid token %d '%s' in struct members"), Token.Token, *Print(Token));
+			checkf(false, TEXT("Invalid token %d '%s' in struct members"), EnumToUnderlyingType(Token.Token), *Print(Token));
 		}
 	}
 
@@ -1367,13 +1800,13 @@ bool FMemberParser::ParseAll()
 		else
 		{
 			FToken Token = MemberTokens.GrabToken();
-			checkf(false, TEXT("Invalid member token %d '%s'"), Token.Token, *Print(Token))
+			checkf(false, TEXT("Invalid member token %d '%s'"), EnumToUnderlyingType(Token.Token), *Print(Token))
 		}
 	}
 	return true;
 }
 
-template<typename T>
+template<Arithmetic T>
 void AddMember(FMemberBuilder& Members, FMemberId Id, FUtf8StringView String)
 {
 	if (TOptional<T> Value = Parse<T>(String))
@@ -1382,12 +1815,20 @@ void AddMember(FMemberBuilder& Members, FMemberId Id, FUtf8StringView String)
 	}
 }
 
-template<typename T>
-void AddEnum(FMemberBuilder& Members, FMemberId Id, FEnumId Enum, FUtf8StringView String)
+template<UnsignedIntegral T>
+void AddEnum(FMemberBuilder& Members, FMemberId Id, const FParsedEnumSchema& Schema, const FTextIndexer& Names, FUtf8StringView String)
 {
-	if (TOptional<T> Value = Parse<T>(String))
+	T Value;
+	ParseEnumValue(String, Value, Schema, Names);
+	Members.AddEnum(Id, Schema.Id, Value);
+}
+
+template<UnsignedIntegral T>
+void AddHex(FMemberBuilder& Members, FMemberId Id, FUtf8StringView String)
+{
+	if (TOptional<T> Value = ParseHex<T>(String))
 	{
-		Members.AddEnum(Id, Enum, Value.GetValue());
+		Members.AddHex(Id, Value.GetValue());
 	}
 }
 
@@ -1456,15 +1897,21 @@ bool FMemberParser::ParseLeaf()
 			}
 			break;
 		case ELeafType::Hex:
-			check(Leaf.Type != ELeafType::Hex);
+			switch (Leaf.Width)
+			{
+				case ELeafWidth::B8:	AddHex<uint8 >(MemberBuilder, MemberId, String);	break;
+				case ELeafWidth::B16:	AddHex<uint16>(MemberBuilder, MemberId, String);	break;
+				case ELeafWidth::B32:	AddHex<uint32>(MemberBuilder, MemberId, String);	break;
+				case ELeafWidth::B64:	AddHex<uint64>(MemberBuilder, MemberId, String);	break;
+			}
 			break;
 		case ELeafType::Enum:
 			switch (Leaf.Width)
 			{
-				case ELeafWidth::B8:	AddEnum<uint8 >(MemberBuilder, MemberId, Enum.Get(), String); break;
-				case ELeafWidth::B16:	AddEnum<uint16>(MemberBuilder, MemberId, Enum.Get(), String); break;
-				case ELeafWidth::B32:	AddEnum<uint32>(MemberBuilder, MemberId, Enum.Get(), String); break;
-				case ELeafWidth::B64:	AddEnum<uint64>(MemberBuilder, MemberId, Enum.Get(), String); break;
+				case ELeafWidth::B8:	AddEnum<uint8 >(MemberBuilder, MemberId, ResolveEnumSchema(Schemas, Enum.Get()), Names, String); break;
+				case ELeafWidth::B16:	AddEnum<uint16>(MemberBuilder, MemberId, ResolveEnumSchema(Schemas, Enum.Get()), Names, String); break;
+				case ELeafWidth::B32:	AddEnum<uint32>(MemberBuilder, MemberId, ResolveEnumSchema(Schemas, Enum.Get()), Names, String); break;
+				case ELeafWidth::B64:	AddEnum<uint64>(MemberBuilder, MemberId, ResolveEnumSchema(Schemas, Enum.Get()), Names, String); break;
 			}
 			break;
 		case ELeafType::Unicode:
@@ -1619,10 +2066,11 @@ template<Arithmetic T>
 	return BuildLeafRange(Scratch, MaxSize, TConstArrayView<T>(Values));
 }
 
-template<Arithmetic T>
+template<UnsignedIntegral T>
 [[nodiscard]] static FTypedRange ParseEnumRange(
 	FScratchAllocator& Scratch,
-	FEnumId Enum,
+	const FParsedEnumSchema& Schema,
+	const FTextIndexer& Names,
 	ESizeType MaxSize,
 	FScopedTokenReader& RangeTokens)
 {
@@ -1630,12 +2078,30 @@ template<Arithmetic T>
 	while (RangeTokens.HasMore())
 	{
 		FToken Token = RangeTokens.GrabToken();
-		if (TOptional<T> Value = Parse<T>(Token.Value()))
+		FUtf8StringView String = Token.Value();
+		T Value;
+		ParseEnumValue(String, Value, Schema, Names);
+		Values.Add(Value);
+	}
+	return BuildEnumRange(Scratch, Schema.Id, MaxSize, TConstArrayView<T>(Values));
+}
+
+template<UnsignedIntegral T>
+[[nodiscard]] static FTypedRange ParseHexRange(
+	FScratchAllocator& Scratch,
+	ESizeType MaxSize,
+	FScopedTokenReader& RangeTokens)
+{
+	TArray<T, TInlineAllocator64<64>> Values;
+	while (RangeTokens.HasMore())
+	{
+		FToken Token = RangeTokens.GrabToken();
+		if (TOptional<T> Value = ParseHex<T>(Token.Value()))
 		{
 			Values.Add(Value.GetValue());
 		}
 	}
-	return BuildEnumRange(Scratch, Enum, MaxSize, TConstArrayView<T>(Values));
+	return BuildHexRange(Scratch, MaxSize, TConstArrayView<T>(Values));
 }
 
 FTypedRange FMemberParser::ParseLeaves(const FMemberSchema& RangeSchema, FScopedTokenReader RangeTokens)
@@ -1681,19 +2147,21 @@ FTypedRange FMemberParser::ParseLeaves(const FMemberSchema& RangeSchema, FScoped
 			}
 			break;
 		case ELeafType::Hex:
-			// PP-TEXT: Implement ParseHexRange()
-			check(Leaf.Type != ELeafType::Hex);
+			switch (Leaf.Width)
+			{
+				case ELeafWidth::B8:	TypedRange = ParseHexRange<uint8 >(Scratch, NumType, RangeTokens); break;
+				case ELeafWidth::B16:	TypedRange = ParseHexRange<uint16>(Scratch, NumType, RangeTokens); break;
+				case ELeafWidth::B32:	TypedRange = ParseHexRange<uint32>(Scratch, NumType, RangeTokens); break;
+				case ELeafWidth::B64:	TypedRange = ParseHexRange<uint64>(Scratch, NumType, RangeTokens); break;
+			}
 			break;
 		case ELeafType::Enum:
 			switch (Leaf.Width)
 			{
-				case ELeafWidth::B8:	TypedRange = ParseEnumRange<uint8 >(Scratch, Enum.Get(), NumType, RangeTokens); break;
-				case ELeafWidth::B16:	TypedRange = ParseEnumRange<uint16>(Scratch, Enum.Get(), NumType, RangeTokens); break;
-				case ELeafWidth::B32:	TypedRange = ParseEnumRange<uint32>(Scratch, Enum.Get(), NumType, RangeTokens); break;
-				case ELeafWidth::B64:	TypedRange = ParseEnumRange<uint64>(Scratch, Enum.Get(), NumType, RangeTokens); break;
-			}
-			{
-				FTypedRange Range = BuildEnumRange(Scratch, Enum.Get(), NumType, TConstArrayView<unsigned char>({'a', 'b'}));
+				case ELeafWidth::B8:	TypedRange = ParseEnumRange<uint8 >(Scratch, ResolveEnumSchema(Schemas, Enum.Get()), Names, NumType, RangeTokens); break;
+				case ELeafWidth::B16:	TypedRange = ParseEnumRange<uint16>(Scratch, ResolveEnumSchema(Schemas, Enum.Get()), Names, NumType, RangeTokens); break;
+				case ELeafWidth::B32:	TypedRange = ParseEnumRange<uint32>(Scratch, ResolveEnumSchema(Schemas, Enum.Get()), Names, NumType, RangeTokens); break;
+				case ELeafWidth::B64:	TypedRange = ParseEnumRange<uint64>(Scratch, ResolveEnumSchema(Schemas, Enum.Get()), Names, NumType, RangeTokens); break;
 			}
 			break;
 		case ELeafType::Unicode:
@@ -1928,7 +2396,7 @@ void FBatchParser::Tokenize()
 			continue;
 		}
 
-		if (Token->Depth == 1 && Token->Token == EToken::BeginRange)
+		if (Token->Depth == 1 && Token->Token == EToken::BeginStruct)
 		{
 			if (Token->Value() == GLiterals.Structs)
 			{
@@ -1938,7 +2406,11 @@ void FBatchParser::Tokenize()
 			{
 				EnumsIdx = Tokens.Num();
 			}
-			else if (Token->Value() == GLiterals.Objects)
+		}
+
+		else if (Token->Depth == 1 && Token->Token == EToken::BeginRange)
+		{
+			if (Token->Value() == GLiterals.Objects)
 			{
 				ObjectsIdx = Tokens.Num();
 			}
@@ -2002,8 +2474,21 @@ void FBatchParser::ParseObjects(TConstArrayView64<FToken> TokensView)
 	FScopedTokenReader ScopedReader(TokenIt);
 	while (ScopedReader.HasMore())
 	{
+		// Each item in the "Objects" range is a struct with one leaf, where the
+		// leaf's key is the object type and it's value a struct of the object;
+		//
+		//   [ {"<type>": { ... }}, {"<type>": ...etc
+		//
+		// So we've two structs and depths to fetch.
+
 		FToken Token;
 		if (!GrabToNextBeginStruct(Token, ScopedReader))
+		{
+			break;
+		}
+
+		FScopedTokenReader StructReader(TokenIt);
+		if (!GrabToNextBeginStruct(Token, StructReader))
 		{
 			break;
 		}
@@ -2080,6 +2565,14 @@ void FBatchParser::Write(TArray64<uint8>& Out)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+
+void ParseJsonBatch(TArray64<uint8>& OutBinary, FUtf8StringView Json)
+{
+	FScratchAllocator Scratch;
+	FJsonTokenizer JsonScanner(Json);
+	FBatchParser BatchParser(JsonScanner, Scratch);
+	BatchParser.Parse(OutBinary);
+}
 
 void ParseYamlBatch(TArray64<uint8>& OutBinary, FUtf8StringView Yaml)
 {

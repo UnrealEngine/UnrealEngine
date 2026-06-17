@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "MetalComputeShader.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalCommandBuffer.h"
 #include "MetalDevice.h"
 #include "MetalProfiler.h"
@@ -16,7 +17,7 @@
 extern int32 GMetalShaderValidationType;
 extern FString GMetalShaderValidationShaderName;
 
-FMetalComputeShader::FMetalComputeShader(FMetalDevice& Device, TArrayView<const uint8> InCode, MTLLibraryPtr InLibrary)
+FMetalComputeShader::FMetalComputeShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary)
 	: TMetalBaseShader<FRHIComputeShader, SF_Compute>(Device)
 	, NumThreadsX(0)
 	, NumThreadsY(0)
@@ -24,7 +25,7 @@ FMetalComputeShader::FMetalComputeShader(FMetalDevice& Device, TArrayView<const 
 {
 	Pipeline = nullptr;
 	FMetalCodeHeader Header;
-	Init(InCode, Header, InLibrary);
+	Init(CreateShaderDesc, Header, InLibrary);
 
 #if METAL_RHI_RAYTRACING
 	RayTracingBindings = Header.RayTracing;
@@ -41,6 +42,12 @@ FMetalComputeShader::~FMetalComputeShader()
     {
         Pipeline = nullptr;
     }
+}
+
+void FMetalComputeShader::ReleaseMetalObjects()
+{
+	Pipeline.Reset();
+	TMetalBaseShader::ReleaseMetalObjects();
 }
 
 FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
@@ -117,7 +124,6 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
         MTLComputePipelineStatePtr Kernel;
 		MTL::ComputePipelineReflection* Reflection = nullptr;
 
-		METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("NewComputePipeline: %d_%d"), SourceLen, SourceCRC)));
 #if METAL_DEBUG_OPTIONS
 		if (Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelFastValidation)
 		{
@@ -139,8 +145,8 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
 
 		if (Kernel.get() == nullptr)
 		{
-			UE_LOG(LogRHI, Error, TEXT("*********** Error\n%s"), *NSStringToFString(GetSourceCode()));
-			UE_LOG(LogRHI, Fatal, TEXT("Failed to create compute kernel: %s"), *NSStringToFString(Error->description()));
+			UE_LOGF(LogRHI, Error, "*********** Error\n%ls", *NSStringToFString(GetSourceCode()));
+			UE_LOGF(LogRHI, Fatal, "Failed to create compute kernel: %ls", *NSStringToFString(Error->description()));
 		}
 
 		Pipeline = FMetalShaderPipelinePtr(new FMetalShaderPipeline(Device));

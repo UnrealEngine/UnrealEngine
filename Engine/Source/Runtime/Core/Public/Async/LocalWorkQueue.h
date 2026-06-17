@@ -46,7 +46,7 @@ class TLocalWorkQueue
 {
 	UE_NONCOPYABLE(TLocalWorkQueue);
 
-	struct FInternalData : public TConcurrentLinearObject<FInternalData, FTaskGraphBlockAllocationTag>, public FThreadSafeRefCountedObject
+	struct FInternalData : public TConcurrentLinearObject<FInternalData, FTaskGraphBlockAllocationTag>, public FRefCountedObject
 	{
 		FAAArrayQueue<TaskType> TaskQueue;
 		std::atomic_int         ActiveWorkers {0};

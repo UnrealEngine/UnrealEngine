@@ -51,7 +51,15 @@ bool VerifyAttributeValue(FPCGTestBaseClass* TestInstance, PCGTestsCommon::FTest
 
 	Settings->PropertyName = PropertyName;
 	Settings->OutputAttributeName.SetAttributeName(AttributeNames[0]);
-	Settings->bForceObjectAndStructExtraction = AttributeNames.Num() > 1;
+	// Deprecated field bForceObjectAndStructExtraction was testing object extraction only.
+	if (AttributeNames.Num() > 1)
+	{
+		Settings->ObjectExtractorBehavior = EPCGObjectExtractorBehavior::Extract;
+	}
+	else
+	{
+		Settings->ObjectExtractorBehavior = EPCGObjectExtractorBehavior::NoExtract;
+	}
 
 	// Add 2 nodes, PropertyToParamDataNode and a Trivial node (just there for the connection)
 	UPCGNode* TestNode = TestData.TestPCGComponent->GetGraph()->AddNode(Settings);

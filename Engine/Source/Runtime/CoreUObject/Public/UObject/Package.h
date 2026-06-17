@@ -20,6 +20,7 @@
 #include "Misc/SecureHash.h"
 #include "Misc/WorldCompositionUtility.h"
 #include "Serialization/CustomVersion.h"
+#include "Tasks/Task.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
@@ -134,9 +135,6 @@ struct FSavePackageResultStruct
 	/** Total size of all files written out, including bulk data */
 	int64 TotalFileSize;
 
-	UE_DEPRECATED(5.1, "CookedHash is now available through PackageWriter->CommitPackage instead. For waiting on completion in the non-cook case, use UPackage::WaitForAsyncFileWrites.")
-	TFuture<FMD5Hash> CookedHash;
-
 	/** Serialized package flags */
 	uint32 SerializedPackageFlags;
 
@@ -206,6 +204,8 @@ enum class EAssetAccessSpecifier : uint8
 	Public,
 	EpicInternal,
 };
+
+COREUOBJECT_API FText AssetAccessSpecifierAsText(EAssetAccessSpecifier);
 
 /**
 * A package.
@@ -280,12 +280,8 @@ public:
 	DECLARE_MULTICAST_DELEGATE_FourParams(FOnMetaDataTransferRequestedDelegate, const FMetaData& OldMetaData, FMetaData& NewMetaData, const UPackage* OldPackage, UPackage* NewPackage);
 #endif
 	
-	UE_DEPRECATED(5.0, "Use PreSavePackageWithContextEvent instead.")
-	COREUOBJECT_API static FPreSavePackage PreSavePackageEvent;
 	/** Delegate to notify subscribers when a package is about to be saved. */
 	COREUOBJECT_API static FPreSavePackageWithContext PreSavePackageWithContextEvent;
-	UE_DEPRECATED(5.0, "Use PackageSavedWithContextEvent instead.")
-	COREUOBJECT_API static FOnPackageSaved PackageSavedEvent;
 	/** Delegate to notify subscribers when a package has been saved. This is triggered when the package saving
 	*  has completed and was successful. */
 	COREUOBJECT_API static FOnPackageSavedWithContext PackageSavedWithContextEvent;
@@ -437,12 +433,6 @@ public:
 	COREUOBJECT_API virtual bool Rename(const TCHAR* NewName = nullptr, UObject* NewOuter = nullptr, ERenameFlags Flags = REN_None) override;
 
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.5, "No longer used; skiponlyeditoronly is used instead and tracks editoronly references via savepackage results.")
-	void SetLoadedByEditorPropertiesOnly(bool bIsEditorOnly, bool bRecursive = false) {}
-	/** returns true when the package is only referenced by editor-only flag */
-	UE_DEPRECATED(5.5, "No longer used; skiponlyeditoronly is used instead and tracks editoronly references via savepackage results.")
-	bool IsLoadedByEditorPropertiesOnly() const { return false; }
-
 	/** Sets the bIsDynamicPIEPackagePending flag */
 	void SetDynamicPIEPackagePending(bool bInIsDynamicPIEPackagePending)
 	{
@@ -467,6 +457,12 @@ public:
 	/** Packages are never assets */
 	virtual bool IsAsset() const override { return false; }
 
+	bool IsInstanced() const
+	{
+		const FName LoadedPathName = LoadedPath.GetPackageFName();
+		return !LoadedPathName.IsNone() && (LoadedPathName != GetFName());
+	}
+
 #if WITH_EDITOR
 	/**
 	 *  Functionality to support SoftGC in the cooker. When activated by the cooker, objects in
@@ -483,7 +479,6 @@ public:
 
 private:
 	friend class FLinkerLoad;
-	friend class FUnsafeLinkerLoad;
 	friend class FSaveContext;
 	friend struct FAsyncPackage2;
 
@@ -1155,6 +1150,23 @@ public:
 #endif
 
 	/**
+	* Save one specific object asynchronously (along with any objects it references contained within the same Outer) into an Unreal package.
+	*
+	* @param	InPackage		the package to save the asset into
+	* @param	InAsset			the asset that should be saved into the package
+	* @param	Filename		the name to use for the new package file
+	* @param	SaveArgs		Extended arguments to control the save
+	* @see		FSavePackageContext
+	*
+	* @return	A task containing a FSavePackageResultStruct enum value with the result of saving a package as well as extra data
+	*
+	* @note         Some tasks might need to execute on the gamethread. If the engine isn't ticking, it might be required
+        *               to pump the gamethread task queue manually. (i.e. FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread) or similar).
+	*/
+	COREUOBJECT_API static UE::Tasks::TTask<FSavePackageResultStruct> SaveAsync(UPackage* InPackage, UObject* InAsset, const TCHAR* InFilename,
+		const FSavePackageArgs& SaveArgs);
+
+	/**
 	* Save one specific object (along with any objects it references contained within the same Outer) into an Unreal package.
 	* 
 	* @param	InOuter			the outer to use for the new package
@@ -1169,7 +1181,7 @@ public:
 		const FSavePackageArgs& SaveArgs);
 
 	/**
-	 * Save a list of packages concurrently using Save2 mechanism
+	 * Save a list of packages concurrently.
 	 * SaveConcurrent is currently experimental and shouldn't be used until it can safely replace Save.
 	 */
 	COREUOBJECT_API static ESavePackageResult SaveConcurrent(TArrayView<FPackageSaveInfo> InPackages,
@@ -1203,8 +1215,5 @@ public:
 	* @return true if Package contains no more assets.
 	*/
 	COREUOBJECT_API static bool IsEmptyPackage(UPackage* Package, const UObject* LastReferencer = NULL);
-
-private:
-	static FSavePackageResultStruct Save2(UPackage* InPackage, UObject* InAsset, const TCHAR* InFilename, const FSavePackageArgs& SaveArgs);
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

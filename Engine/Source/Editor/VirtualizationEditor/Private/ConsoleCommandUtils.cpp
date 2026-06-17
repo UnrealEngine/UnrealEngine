@@ -11,11 +11,11 @@
 namespace UE::Virtualization
 {
 
-void LogPackageError(FArchive* Ar, const TCHAR* DebugName)
+void LogPackageTrailerLoadingError(FArchive* Ar, const TCHAR* DebugName)
 {
 	if (Ar == nullptr)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Could not find the package file: '%s'"), DebugName);
+		UE_LOGF(LogVirtualization, Error, "Could not find the package file: '%ls'", DebugName);
 		return;
 	}
 
@@ -24,39 +24,39 @@ void LogPackageError(FArchive* Ar, const TCHAR* DebugName)
 
 	if (Ar->IsError())
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Could not find load the package summary from disk: '%s'"), DebugName);
+		UE_LOGF(LogVirtualization, Error, "Could not find load the package summary from disk: '%ls'", DebugName);
 		return;
 	}
 
 	if (Summary.Tag != PACKAGE_FILE_TAG)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Package summary seems to be corrupted: '%s'"), DebugName);
+		UE_LOGF(LogVirtualization, Error, "Package summary seems to be corrupted: '%ls'", DebugName);
 		return;
 	}
 
 	int32 PackageVersion = Summary.GetFileVersionUE().ToValue();
 	if (PackageVersion >= (int32)EUnrealEngineObjectUE5Version::PAYLOAD_TOC)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Package trailer is missing from the package file: '%s'"), DebugName);
+		UE_LOGF(LogVirtualization, Error, "Package trailer is missing from the package file: '%ls'", DebugName);
 		return;
 	}
 
-	UE_LOG(LogVirtualization, Error, TEXT("Package is tool old (version %d) to have a package trailer (version %d): '%s'"), PackageVersion, int(EUnrealEngineObjectUE5Version::PAYLOAD_TOC), DebugName);
+	UE_LOGF(LogVirtualization, Error, "Package is tool old (version %d) to have a package trailer (version %d): '%ls'", PackageVersion, int(EUnrealEngineObjectUE5Version::PAYLOAD_TOC), DebugName);
 }
 
-void LogPackageError(const FPackagePath& Path)
+void LogPackageTrailerLoadingError(const FPackagePath& Path)
 {
 	const FString DebugName = Path.GetPackageName();
 	TUniquePtr<FArchive> PackageAr = IPackageResourceManager::Get().OpenReadExternalResource(EPackageExternalResource::WorkspaceDomainFile, DebugName);
 
-	LogPackageError(PackageAr.Get(), *DebugName);
+	LogPackageTrailerLoadingError(PackageAr.Get(), *DebugName);
 }
 
-void LogPackageError(const FString& Path)
+void LogPackageTrailerLoadingError(const FString& Path)
 {
 	TUniquePtr<FArchive> PackageAr(IFileManager::Get().CreateFileReader(*Path));
 
-	LogPackageError(PackageAr.Get(), *Path);
+	LogPackageTrailerLoadingError(PackageAr.Get(), *Path);
 }
 
 TArray<TPair<FString, UE::FPackageTrailer>> LoadPackageTrailerFromArgs(const TArray<FString>& Args)
@@ -84,7 +84,7 @@ TArray<TPair<FString, UE::FPackageTrailer>> LoadPackageTrailerFromArgs(const TAr
 		{
 			if (!FPackageTrailer::TryLoadFromPackage(Path, Trailer))
 			{
-				LogPackageError(Path);
+				LogPackageTrailerLoadingError(Path);
 				continue;
 			}
 		}
@@ -95,13 +95,13 @@ TArray<TPair<FString, UE::FPackageTrailer>> LoadPackageTrailerFromArgs(const TAr
 
 			if (!FPackageTrailer::TryLoadFromFile(PathString, Trailer))
 			{
-				LogPackageError(PathString);
+				LogPackageTrailerLoadingError(PathString);
 				continue;
 			}
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("Arg '%s' could not be converted to a valid package path"), *Arg);
+			UE_LOGF(LogVirtualization, Error, "Arg '%ls' could not be converted to a valid package path", *Arg);
 			continue;
 		}
 

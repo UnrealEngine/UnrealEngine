@@ -77,14 +77,34 @@ namespace UE::Tasks
 
 			if (!IsAwaitable())
 			{
-				UE_LOG(LogTemp, Fatal, TEXT("Deadlock detected! A task can't be waited here, e.g. because it's being executed by the current thread"));
+				UE_LOGF(LogTemp, Fatal, "Deadlock detected! A task can't be waited here, e.g. because it's being executed by the current thread");
 				return false;
 			}
 
-			// task retraction is not supported for named thread tasks
 			if (IsNamedThreadTask())
 			{
-				return false;
+				if (ExtendedPriority >= EExtendedTaskPriority::GameThreadNormalPri &&
+					ExtendedPriority <= EExtendedTaskPriority::GameThreadHiPriLocalQueue &&
+					IsInGameThread())
+				{
+					// Allow task retraction of game thread tasks on the game thread
+				}
+				else if (ExtendedPriority >= EExtendedTaskPriority::RenderThreadNormalPri &&
+					ExtendedPriority <= EExtendedTaskPriority::RenderThreadHiPriLocalQueue &&
+					IsInRenderingThread())
+				{
+					// Allow task retraction of rendering tasks on the rendering thread
+				}
+				else if (ExtendedPriority >= EExtendedTaskPriority::RHIThreadNormalPri &&
+					ExtendedPriority <= EExtendedTaskPriority::RHIThreadHiPriLocalQueue &&
+					IsInRHIThread())
+				{
+					// Allow task retraction of RHI tasks on the RHI thread
+				}
+				else
+				{
+					return false;
+				}
 			}
 
 			// avoid stack overflow. is not expected in a real-life cases but happens in stress tests
@@ -281,6 +301,93 @@ namespace UE::Tasks
 		void FTaskBase::ClearPipe()
 		{
 			GetPipe()->ClearTask(*this);
+		}
+	
+		// Stack overflow prevention for deep Close -> TryUnlock -> Close chains.
+		// Track recursion depth per-thread; beyond MaxCloseRecursionDepth, defer
+		// subsequent unlocks into a worklist drained iteratively at the outermost level.
+		static constexpr int32 MaxCloseRecursionDepth = 128;
+
+		struct FCloseOverflowState
+		{
+			int32 Depth = 0;
+			TArray<FTaskBase*> Pending;
+		};
+		static thread_local FCloseOverflowState CloseOverflow;
+
+		void FTaskBase::Close()
+		{
+			TASKGRAPH_VERBOSE_EVENT_SCOPE(FTaskBase::Close);
+			checkSlow(!IsCompleted());
+
+			++CloseOverflow.Depth;
+
+			// Push the first subsequent to the local queue so we pick it up directly as our next task.
+			// This saves us the cost of going to the global queue and performing a wake-up.
+			// But if we're a task event, always wake up new workers because the current task could continue executing for a long time after the trigger.
+			bool bWakeUpWorker = ExtendedPriority == EExtendedTaskPriority::TaskEvent;
+
+			auto LocalSubsequents = Subsequents.Close();
+
+			if (LIKELY(CloseOverflow.Depth <= MaxCloseRecursionDepth))
+			{
+				for (FTaskBase* Subsequent : LocalSubsequents)
+				{
+					// bWakeUpWorker is passed by reference and is automatically set to true if we successfully schedule a task on the local queue.
+					// so all the remaining ones are sent to the global queue.
+					Subsequent->TryUnlock(bWakeUpWorker);
+				}
+			}
+			else
+			{
+				for (FTaskBase* Subsequent : LocalSubsequents)
+				{
+					// Defer unlock to avoid stack overflow from deep recursion
+					CloseOverflow.Pending.Add(Subsequent);
+				}
+			}
+
+			// Clear the pipe after the task is completed (subsequents closed) so that any tasks part of the
+			// pipe are not seen still being executed after FPipe::WaitUntilEmpty has returned.
+			if (GetPipe() != nullptr)
+			{
+				ClearPipe();
+			}
+
+			// release nested tasks
+			ReleasePrerequisites();
+
+			TaskTrace::Completed(GetTraceId());
+
+			// In case a thread is waiting on us to perform retraction, now is the time to try retraction again.
+			StateChangeEvent.NotifyWeak();
+
+			// The outermost Close on this thread drains any deferred unlocks iteratively.
+			if (--CloseOverflow.Depth == 0 && CloseOverflow.Pending.Num() > 0)
+			{
+				// Always wake up workers, at this point we're long past the first element anyway
+				bWakeUpWorker = true;
+
+				TArray<FTaskBase*> Pending;
+
+				// Bump Depth back to 1 during drain so recursive Close calls don't also try to drain.
+				++CloseOverflow.Depth;
+				while (CloseOverflow.Pending.Num())
+				{
+					// Backbuffer to maintain ordering without having to allocate for each iteration
+					Swap(Pending, CloseOverflow.Pending);
+
+					for (FTaskBase* Task : Pending)
+					{
+						// TryUnlock may recurse into Close, appending more items
+						Task->TryUnlock(bWakeUpWorker);
+					}
+
+					Pending.Reset(); 
+				}
+				CloseOverflow.Pending.Empty(); // Don't leave an allocation when done
+				--CloseOverflow.Depth;
+			}
 		}
 
 		static thread_local FTaskBase* CurrentTask = nullptr;
@@ -532,7 +639,7 @@ namespace UE::Tasks
 				return (ENamedThreads::Type)(ENamedThreads::RHIThread | ENamedThreads::HighTaskPriority | ENamedThreads::LocalQueue);
 
 			default:
-				checkf(Priority >= EExtendedTaskPriority::GameThreadNormalPri && Priority < EExtendedTaskPriority::Count, TEXT("only named threads can call this method: %d"), Priority);
+				checkf(Priority >= EExtendedTaskPriority::GameThreadNormalPri && Priority < EExtendedTaskPriority::Count, TEXT("only named threads can call this method: %d"), int32{EnumToUnderlyingType(Priority)});
 				return ENamedThreads::AnyThread;
 			}
 		}

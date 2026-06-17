@@ -116,6 +116,12 @@ void UMaterialInstanceConstant::SetVectorParameterValueEditorOnly(const FMateria
 	SetVectorParameterValueInternal(ParameterInfo,Value);
 }
 
+void UMaterialInstanceConstant::SetDoubleVectorParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FVector4d Value)
+{
+	check(GIsEditor || IsRunningCommandlet());
+	SetDoubleVectorParameterValueInternal(ParameterInfo, Value);
+}
+
 void UMaterialInstanceConstant::SetScalarParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, float Value)
 {
 	check(GIsEditor || IsRunningCommandlet());
@@ -131,13 +137,19 @@ void UMaterialInstanceConstant::SetScalarParameterAtlasEditorOnly(const FMateria
 void UMaterialInstanceConstant::SetTextureParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, UTexture* Value)
 {
 	check(GIsEditor || IsRunningCommandlet());
-	SetTextureParameterValueInternal(ParameterInfo,Value);
+	SetTextureParameterValueInternal(ParameterInfo, Value);
 }
 
 void UMaterialInstanceConstant::SetTextureCollectionParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, UTextureCollection* Value)
 {
 	check(GIsEditor || IsRunningCommandlet());
 	SetTextureCollectionParameterValueInternal(ParameterInfo,Value);
+}
+
+void UMaterialInstanceConstant::SetParameterCollectionParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, UMaterialParameterCollection* Value)
+{
+	check(GIsEditor || IsRunningCommandlet());
+	SetParameterCollectionParameterValueInternal(ParameterInfo, Value);
 }
 
 void UMaterialInstanceConstant::SetRuntimeVirtualTextureParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, URuntimeVirtualTexture* Value)
@@ -191,6 +203,9 @@ void FMaterialInstanceCachedData::InitializeForConstant(const FMaterialLayersFun
 
 void UMaterialInstanceConstant::UpdateCachedData()
 {
+	// Always use base material textures in Editor, unless we have Layers
+	ReferencedDefaultTextures.Empty();
+
 	// Don't need to rebuild cached data if it was serialized
 	if (!bLoadedCachedData)
 	{
@@ -205,9 +220,9 @@ void UMaterialInstanceConstant::UpdateCachedData()
 		FMaterialLayersFunctions ParentLayers;
 		const bool bParentHasLayers = Parent && Parent->GetMaterialLayers(ParentLayers);
 		CachedData->InitializeForConstant(bHasLayers ? &Layers : nullptr, bParentHasLayers ? &ParentLayers : nullptr);
-		if (Resource)
+		if (RenderProxy)
 		{
-			Resource->GameThread_UpdateCachedData(*CachedData);
+			RenderProxy->GameThread_UpdateCachedData(*CachedData);
 		}
 	}
 
@@ -225,11 +240,11 @@ void UMaterialInstanceConstant::UpdateCachedData()
 
 			FMaterialLayersFunctions MaterialLayers;
 			LocalStaticParameters.GetMaterialLayers(MaterialLayers);
-			
-			FMaterialCachedExpressionContext Context;
-			Context.LayerOverrides = &MaterialLayers;
+
 			LocalCachedExpressionData.Reset(new FMaterialCachedExpressionData());
-			LocalCachedExpressionData->UpdateForExpressions(Context, BaseMaterial->GetExpressions(), GlobalParameter, INDEX_NONE);
+			LocalCachedExpressionData->AnalyzeMaterial(*BaseMaterial, &MaterialLayers);
+
+			ReferencedDefaultTextures = LocalCachedExpressionData->EditorOnlyData->EditorReferencedDefaultTextures;
 		}
 
 		CachedExpressionData = MoveTemp(LocalCachedExpressionData);
@@ -238,8 +253,12 @@ void UMaterialInstanceConstant::UpdateCachedData()
 			EditorOnlyData->CachedExpressionData = CachedExpressionData->EditorOnlyData;
 		}
 
+#if WITH_EDITOR
 		FObjectCacheEventSink::NotifyReferencedTextureChanged_Concurrent(this);
+#endif
 	}
+
+	CacheTexturesSamplingInfo();
 }
 
 void UMaterialInstanceConstant::SetNaniteOverrideMaterial(bool bInEnableOverride, UMaterialInterface* InOverrideMaterial)

@@ -70,8 +70,16 @@ set C_FLAGS="-DLZ4_PREFIX=BLOSC_"
 set ADDITIONAL_FLAGS=
 if %2==ARM64 set ADDITIONAL_FLAGS=-DDEACTIVATE_SSE2=ON -DDEACTIVATE_AVX2=ON
 
+rem For maximum compatibility, we build the binaries for Windows using the
+rem engine's minimum supported version of msvc. This is done by specifying
+rem the toolchain version using cmake's -T option. Ensure this version has
+rem been installed using Visual Studio Installer.
+rem Check "MinimumVisualCppVersion" in the config file here for updates:
+rem     Engine/Config/Windows/Windows_SDK.json
+
 echo Configuring build for %LIBRARY_NAME% version %LIBRARY_VERSION%...
 cmake -G "Visual Studio 17 2022" %BUILD_SOURCE_LOCATION%^
+    -T "version=14.38"^
     -A %ARCH_NAME%^
     -DCMAKE_INSTALL_PREFIX="%INSTALL_LOCATION%"^
     -DPREFER_EXTERNAL_ZLIB=ON^

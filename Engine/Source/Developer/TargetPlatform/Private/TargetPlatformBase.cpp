@@ -122,10 +122,7 @@ static FAutoConsoleVariableRef CVarAllowASTCHDRProfile(
 
 bool FTargetPlatformBase::UsesASTCHDR() const
 {
-	static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cook.ASTCTextureCompressor"));
-	const bool bUsesARMCompressor = (CVar ? (CVar->GetInt() != 0) : false);
-	
-	return (bUsesARMCompressor && GASTCHDRProfile != 0);
+	return (GASTCHDRProfile != 0);
 }
 
 FName FTargetPlatformBase::GetFallbackASTCHDR() const

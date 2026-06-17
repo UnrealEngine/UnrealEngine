@@ -17,6 +17,7 @@
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/Stack/NiagaraStackItemPropertyHeaderValueShared.h"
 #include "ViewModels/Stack/NiagaraStackObject.h"
+#include "ViewModels/Stack/NiagaraStackStatelessCommon.h"
 #include "NiagaraClipboard.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackStatelessEmitterSpawnGroup)
@@ -391,16 +392,17 @@ const UNiagaraStackEntry::FCollectedUsageData& UNiagaraStackStatelessEmitterSpaw
 
 		INiagaraParameterPanelViewModel* ParamVM = GetSystemViewModel()->GetParameterPanelViewModel();
 		FNiagaraStatelessSpawnInfo* SpawnInfo = GetSpawnInfo();
-		if (SpawnInfo && ParamVM)
+		UNiagaraStatelessEmitter* StatelessEmitter = GetStatelessEmitter();
+		if (StatelessEmitter && SpawnInfo && ParamVM)
 		{
-			FNiagaraDistributionBase::ForEachParameterBinding(
-				FNiagaraStatelessSpawnInfo::StaticStruct(),
-				SpawnInfo,
-				[this, &ParamVM](const FNiagaraVariableBase& Variable)
+			StatelessEmitter->GatherSimulationAttributeReferences(
+				*SpawnInfo,
+				[this, &ParamVM](FName WhereForm, const FNiagaraVariableBase& Variable, bool bRead, bool bWrite)
 				{
 					if (ParamVM->IsVariableSelected(Variable))
 					{
-						CachedCollectedUsageData.GetValue().bHasReferencedParameterRead = true;
+						CachedCollectedUsageData.GetValue().bHasReferencedParameterRead |= bRead;
+						CachedCollectedUsageData.GetValue().bHasReferencedParameterWrite |= bWrite;
 					}
 				}
 			);
@@ -427,8 +429,9 @@ void UNiagaraStackStatelessEmitterSpawnItem::RefreshChildrenInternal(const TArra
 		if (SpawnInfoObject == nullptr || SpawnInfoObject->GetObject() != StatelessEmitterObject ||
 			SpawnInfoObject->GetDisplayedStruct().IsValid() == false || SpawnInfoObject->GetDisplayedStruct()->GetStructMemory() != SpawnInfoPtr)
 		{
-			bool bIsInTopLevelStruct = true;
-			bool bHideTopLevelCategories = true;
+			const bool bIsInTopLevelStruct = true;
+			const bool bHideTopLevelCategories = FNiagaraStackStatelessCommon::ShouldHideTopLevelCategories(FNiagaraStatelessSpawnInfo::StaticStruct());
+
 			SpawnInfoObject = NewObject<UNiagaraStackObject>(this);
 			SpawnInfoObject->Initialize(CreateDefaultChildRequiredData(), StatelessEmitterObject, SpawnInfoStructOnScope.ToSharedRef(), TEXT("SpawnInfo"), bIsInTopLevelStruct, bHideTopLevelCategories, GetStackEditorDataKey());
 			SpawnInfoObject->SetOnFilterDetailNodes(

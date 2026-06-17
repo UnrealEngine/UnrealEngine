@@ -25,7 +25,7 @@ RWStructuredBuffer<uint> PrimitiveFilterBuffer;
 
 uint GetNaniteFilterFlags(const FPrimitiveSceneData PrimitiveData)
 {
-	return (PrimitiveData.PackedNaniteFlags >> NANITE_IMPOSTER_INDEX_NUM_BITS);
+	return PrimitiveData.PackedNaniteFlags;
 }
 
 [numthreads(64, 1, 1)]

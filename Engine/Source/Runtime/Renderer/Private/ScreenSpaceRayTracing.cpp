@@ -1,15 +1,45 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ScreenSpaceRayTracing.h"
+#include "CoreMinimal.h"
+#include "CommonRenderResources.h"
+#include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "RenderGraph.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/Scene.h"
+#include "GlobalShader.h"
+#include "HAL/IConsoleManager.h"
+#include "HZB.h"
+#include "IndirectLightRendering.h"
+#include "Logging/LogMacros.h"
+#include "Math/Color.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "PipelineStateCache.h"
 #include "PixelShaderUtils.h"
-#include "ScreenPass.h"
-#include "ScenePrivate.h"
+#include "RayTracing/RaytracingOptions.h"
+#include "RendererInterface.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "SceneRendering.h"
 #include "SceneTextureParameters.h"
+#include "SceneTexturesConfig.h"
+#include "SceneUtils.h"
+#include "SceneView.h"
+#include "ScreenSpaceDenoise.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShowFlags.h"
+#include "Stats/Stats.h"
 #include "Substrate/Substrate.h"
 #include "SystemTextures.h"
 #include "VariableRateShadingImageManager.h"
+#include "SceneViewState.h"
 
 static TAutoConsoleVariable<int32> CVarSSRQuality(
 	TEXT("r.SSR.Quality"),
@@ -53,33 +83,38 @@ static TAutoConsoleVariable<int32> CVarSSRCompute(
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarSSGILeakFreeReprojection(
+	FCVarDeprecationArgs{ TEXT("5.8") },
 	TEXT("r.SSGI.LeakFreeReprojection"), 1,
-	TEXT("Whether use a more expensive but leak free reprojection of previous frame's scene color.\n"),
+	TEXT("[DEPRECATED] Whether use a more expensive but leak free reprojection of previous frame's scene color.\n"),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarSSGIQuality(
 	TEXT("r.SSGI.Quality"), 4,
-	TEXT("Quality setting to control number of ray shot with SSGI, between 1 and 4 (defaults to 4).\n"),
+	TEXT("[DEPRECATED] Quality setting to control number of ray shot with SSGI, between 1 and 4 (defaults to 4).\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarSSGIMinimumLuminance(
+	FCVarDeprecationArgs{ TEXT("5.8") },
 	TEXT("r.SSGI.MinimumLuminance"), 0.5f,
-	TEXT(""),
+	TEXT("[DEPRECATED] "),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarSSGIRejectUncertainRays(
+	FCVarDeprecationArgs{ TEXT("5.8") },
 	TEXT("r.SSGI.RejectUncertainRays"), 1,
-	TEXT("Rejects the screen space ray if it was uncertain due to going behind screen geometry."),
+	TEXT("[DEPRECATED] Rejects the screen space ray if it was uncertain due to going behind screen geometry."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarSSGITerminateCertainRay(
+	FCVarDeprecationArgs{ TEXT("5.8") },
 	TEXT("r.SSGI.TerminateCertainRay"), 1,
-	TEXT("Optimisations that if the screen space ray is certain and didn't find any geometry, don't fallback on otehr tracing technic."),
+	TEXT("[DEPRECATED] Optimisations that if the screen space ray is certain and didn't find any geometry, don't fallback on otehr tracing technic."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarSSGISkyDistance(
+	FCVarDeprecationArgs{ TEXT("5.8") },
 	TEXT("r.SSGI.SkyDistance"), 10000000,
-	TEXT("Distance of the sky in KM."),
+	TEXT("[DEPRECATED] Distance of the sky in KM."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 
@@ -1085,7 +1120,6 @@ void RenderScreenSpaceReflections(
 		ClearUnusedGraphResources(PixelShader, PassParameters);
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ScreenSpaceReflections, "ScreenSpaceReflections");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, ScreenSpaceReflections);
 
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("SSR StencilSetup %dx%d", View.ViewRect.Width(), View.ViewRect.Height()),
@@ -1190,7 +1224,6 @@ void RenderScreenSpaceReflections(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, ScreenSpaceReflections, "ScreenSpaceReflections");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, ScreenSpaceReflections);
 
 	static const auto CVarSSRTiledCompositeVisualize = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.SSR.TiledComposite.Visualize"));
 	const bool bVisualizeTiledScreenSpaceReflection = CVarSSRTiledCompositeVisualize ? CVarSSRTiledCompositeVisualize->GetValueOnRenderThread() : false;
@@ -1232,7 +1265,7 @@ void RenderScreenSpaceReflections(
 				if (SSRStencilPrePass)
 				{
 					// Clobers the stencil to pixel that should not compute SSR
-					GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep>::GetRHI();
+					GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always, true, CF_NotEqual, SO_Keep, SO_Keep, SO_Keep>::GetRHI();
 				}
 
 				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0x80);
@@ -1271,7 +1304,7 @@ void RenderScreenSpaceReflections(
 			if (SSRStencilPrePass)
 			{
 				// Clobers the stencil to pixel that should not compute SSR
-				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep>::GetRHI();
+				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always, true, CF_NotEqual, SO_Keep, SO_Keep, SO_Keep>::GetRHI();
 			}
 			GraphicsPSOInit.PrimitiveType = GRHISupportsRectTopology ? PT_RectList : PT_TriangleList;
 			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
@@ -1323,7 +1356,7 @@ void RenderScreenSpaceReflections(
 				if (SSRStencilPrePass)
 				{
 					// Clobers the stencil to pixel that should not compute SSR
-					GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep>::GetRHI();
+					GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always, true, CF_NotEqual, SO_Keep, SO_Keep, SO_Keep>::GetRHI();
 				}
 				GraphicsPSOInit.PrimitiveType = GRHISupportsRectTopology ? PT_RectList : PT_TriangleList;
 				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;

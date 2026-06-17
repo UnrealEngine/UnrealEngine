@@ -68,7 +68,7 @@ namespace UE::PixelStreaming2
 					}
 					else
 					{
-						UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Expected custom message definition to be in the received protocol."));
+						UE_LOGF(LogPixelStreaming2RTC, Error, "Expected custom message definition to be in the received protocol.");
 					}
 				}
 			}

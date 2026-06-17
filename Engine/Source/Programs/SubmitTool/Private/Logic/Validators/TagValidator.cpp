@@ -4,10 +4,13 @@
 #include "Models/Tag.h"
 #include "Logging/SubmitToolLog.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
-#include "Logic/ChangelistService.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Internationalization/Regex.h"
 
-bool FTagValidator::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::TagValidator, FTagValidator)
+
+bool FTagValidator::Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
 	bResult = true;
 	bHasFinished = false;
@@ -70,7 +73,7 @@ bool FTagValidator::ValidateTag(const FTag* InTag, const TArray<TSharedPtr<FUser
 {
 	bool bIsTagValid = true;
 
-	FTagValidationConfig ValidationConfig = InTag->GetCurrentValidationConfig(ServiceProvider.Pin()->GetService<FChangelistService>()->GetFilesDepotPaths());
+	FTagValidationConfig ValidationConfig = InTag->GetCurrentValidationConfig(ServiceProvider.Pin()->GetService<IChangelistService>()->GetFilesInCL());
 
 	if(ValidationConfig.bIsMandatory && !InTag->IsEnabled())
 	{
@@ -158,7 +161,7 @@ bool FTagValidator::ValidateTag(const FTag* InTag, const TArray<TSharedPtr<FUser
 
 		if(bIsTagValid)
 		{
-			UE_LOG(LogValidators, Log, TEXT("[%s] Tag %s is valid"), *GetValidatorName(), *InTag->Definition.GetTagId());
+			UE_LOGF(LogValidators, Log, "[%ls] Tag %ls is valid", *GetValidatorName(), *InTag->Definition.GetTagId());
 		}
 	}
 

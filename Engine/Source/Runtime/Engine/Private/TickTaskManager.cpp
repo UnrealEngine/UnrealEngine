@@ -324,7 +324,7 @@ public:
 #endif
 			LIGHTWEIGHT_TIME_GUARD_BEGIN(FTickFunctionTask, GTimeguardThresholdMS);
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
 			auto ExecuteTickWork = [this, CurrentThread, &MyCompletionGraphEvent]()
 			{
 				// !IsCompletionHandleValid is an indication we had previously been ticked this frame and then migrated back
@@ -332,13 +332,15 @@ public:
 				{
 #endif
 				Target->ExecuteTick(Target->CalculateDeltaTime(Context.DeltaSeconds, Context.World), Context.TickType, CurrentThread, MyCompletionGraphEvent);
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
 				}
 			};
 
 			if (Target->bRunTransactionally)
 			{
+				UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(UEnum::GetValueAsName(Context.TickGroup));
 				UE::RemoteExecutor::ExecuteTransactional(Target->CachedDiagnosticContext, ExecuteTickWork);
+				UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(Target->CachedDiagnosticMessage);
 			}
 			else
 			{
@@ -444,7 +446,9 @@ public:
 		}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+		UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(UEnum::GetValueAsName(Context.TickGroup));
 		UE::RemoteExecutor::ExecutePendingWork();
+		UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("BatchTick"));
 #endif
 	}
 };
@@ -627,6 +631,7 @@ public:
 		checkSlow(TickFunction->InternalData->ActualStartTickGroup >=0 && TickFunction->InternalData->ActualStartTickGroup < TG_MAX);
 
 		FTickContext UseContext = TickContext;
+		UseContext.TickGroup = TickFunction->GetActualTickGroup();
 		UseContext.bLogTick = bLogTicks;
 		UseContext.bLogTicksShowPrerequistes = bLogTicksShowPrerequistes;
 
@@ -934,7 +939,7 @@ public:
 	{
 		if (bLogTicks)
 		{
-			UE_LOG(LogTick, Log, TEXT("tick %6llu ---------------------------------------- Release tick group %d"),(uint64)GFrameCounter, (int32)WorldTickGroup);
+			UE_LOGF(LogTick, Log, "tick %6llu ---------------------------------------- Release tick group %d",(uint64)GFrameCounter, (int32)WorldTickGroup);
 		}
 		checkSlow(WorldTickGroup >= 0 && WorldTickGroup < TG_MAX);
 
@@ -972,12 +977,12 @@ public:
 					if (GIdleTaskWorkMS >= 0.0)
 					{
 						bool bDoIdleWork = (GIdleTaskWorkMS > 0.0);
-						bool bDoDeadlockCheck = ManualDispatchTicks[WorldTickGroup].Num() > 0;
+						bool bDoDeadlockCheck = ManualDispatchTicks[Block].Num() > 0;
 						uint64 EndIdleWork = 0;
 						int32 PreviousTasksRemaining = TickCompletionEvents[Block].Num();
 						int32 IdleCount = 0;
 
-						auto IdleWorkUpdate = [this, &bDoIdleWork, &bDoDeadlockCheck, &EndIdleWork, &PreviousTasksRemaining, &IdleCount, WorldTickGroup]
+						auto IdleWorkUpdate = [this, &bDoIdleWork, &bDoDeadlockCheck, &EndIdleWork, &PreviousTasksRemaining, &IdleCount, Block]
 							(int32 TasksRemaining) -> FTaskGraphInterface::EProcessTasksOperation
 						{
 							if (bDoIdleWork)
@@ -1003,7 +1008,7 @@ public:
 									if (++IdleCount > IdleCountToBeDeadlocked)
 									{
 										// Nothing is changing so this could be deadlocked, make sure our manual dispatches have happened
-										this->VerifyManualDispatch(WorldTickGroup);
+										this->VerifyManualDispatch(Block);
 
 										bDoDeadlockCheck = false;
 									}
@@ -1074,7 +1079,7 @@ public:
 
 		if (bLogTicks)
 		{
-			UE_LOG(LogTick, Log, TEXT("tick %6llu ---------------------------------------- Start Frame"),(uint64)GFrameCounter);
+			UE_LOGF(LogTick, Log, "tick %6llu ---------------------------------------- Start Frame",(uint64)GFrameCounter);
 		}
 
 		if (bSingleThreadMode)
@@ -1113,7 +1118,7 @@ public:
 	{
 		if (bLogTicks)
 		{
-			UE_LOG(LogTick, Log, TEXT("tick %6llu ---------------------------------------- End Frame"),(uint64)GFrameCounter);
+			UE_LOGF(LogTick, Log, "tick %6llu ---------------------------------------- End Frame",(uint64)GFrameCounter);
 		}
 
 		// Clear out batched tick data but leave allocated for next frame
@@ -1550,7 +1555,7 @@ public:
 		for (TSet<FTickFunction*>::TIterator It(NewlySpawnedTickFunctions); It; ++It)
 		{
 			FTickFunction* TickFunction = *It;
-			UE_LOG(LogTick, Error, TEXT("Could not tick newly spawned in 100 iterations; runaway recursive spawing. Tick is %s."), *TickFunction->DiagnosticMessage());
+			UE_LOGF(LogTick, Error, "Could not tick newly spawned in 100 iterations; runaway recursive spawing. Tick is %ls.", *TickFunction->DiagnosticMessage());
 
 			if (TickFunction->TickInterval > 0.f)
 			{
@@ -1656,7 +1661,7 @@ public:
 			for (TSet<FTickFunction*>::TIterator It(NewlySpawnedTickFunctions); It; ++It)
 			{
 				FTickFunction* TickFunction = *It;
-				UE_LOG(LogTick, Error, TEXT("Newly spawned tick function was added after tick groups have been run. Tick is %s."), *TickFunction->DiagnosticMessage());
+				UE_LOGF(LogTick, Error, "Newly spawned tick function was added after tick groups have been run. Tick is %ls.", *TickFunction->DiagnosticMessage());
 			}
 
 			ensureMsgf(false, TEXT("Newly spawned tick functions were added after tick groups have been run. See log for details."));
@@ -1786,7 +1791,7 @@ public:
 		while (TickFunction)
 		{
 			// Note: Timestamp check assumes TickFunction->TickGroup has been evaluated this frame
-			if (bFilterCoolingDown && TickFunction->GetLastTickGameTime() != (TickFunction->bTickEvenWhenPaused ? CurrentUnpausedTime : CurrentTime))
+			if (bFilterCoolingDown && TickFunction->GetLastIntervalTickGameTime() != (TickFunction->bTickEvenWhenPaused ? CurrentUnpausedTime : CurrentTime))
 			{				
 				TickFunction = TickFunction->InternalData->Next;
 				continue;
@@ -2321,7 +2326,7 @@ private:
 
 		if (bFilterCoolingDown && InWorld->TickGroup >= 0 && InWorld->TickGroup < TG_NewlySpawned)
 		{
-			UE_LOG(LogTick, Warning, TEXT("GetEnabledTickFunctionCounts is filtering results before TickGroups have finished. TickFunctions with a cooldown interval may be missing."));
+			UE_LOGF(LogTick, Warning, "GetEnabledTickFunctionCounts is filtering results before TickGroups have finished. TickFunctions with a cooldown interval may be missing.");
 		}
 
 		const float WorldTimeSeconds = InWorld->GetTimeSeconds();
@@ -2382,7 +2387,7 @@ FTickFunction::FInternalData::FInternalData()
 	, TaskPointer(nullptr)
 	, Next(nullptr)
 	, RelativeTickCooldown(0.f)
-	, LastTickGameTimeSeconds(-1.f)
+	, LastIntervalTickSeconds(-1.0)
 	, TickTaskLevel(nullptr)
 {
 }
@@ -2446,7 +2451,7 @@ void FTickFunction::SetTickFunctionEnable(bool bInEnabled)
 
 		if (TickState == ETickState::Disabled)
 		{
-			InternalData->LastTickGameTimeSeconds = -1.f;
+			InternalData->LastIntervalTickSeconds = -1.0;
 		}
 	}
 	else
@@ -2506,7 +2511,7 @@ void FTickFunction::SetPriorityIncludingPrerequisites(bool bInHighPriority)
 
 void FTickFunction::LogTickFunction(ENamedThreads::Type CurrentThread, bool bLogPrerequisites, int32 Indent)
 {
-	UE_LOG(LogTick, Log, TEXT("%stick %s [%1d, %1d] %6llu %2d %s"), FCString::Spc(Indent * 2), bHighPriority ? TEXT("*") : TEXT(" "), (int32)GetActualTickGroup(), (int32)GetActualEndTickGroup(), (uint64)GFrameCounter, (int32)CurrentThread, *DiagnosticMessage());
+	UE_LOGF(LogTick, Log, "%lstick %ls [%1d, %1d] %6llu %2d %ls", FCString::Spc(Indent * 2), bHighPriority ? TEXT("*") : TEXT(" "), (int32)GetActualTickGroup(), (int32)GetActualEndTickGroup(), (uint64)GFrameCounter, (int32)CurrentThread, *DiagnosticMessage());
 	if (bLogPrerequisites)
 	{
 		ShowPrerequistes();
@@ -2525,7 +2530,7 @@ void FTickFunction::ShowPrerequistes(int32 Indent)
 	{
 		if (Prereq.PrerequisiteTickFunction)
 		{
-			UE_LOG(LogTick, Log, TEXT("%s prereq %s"), FCString::Spc(Indent * 2), *Prereq.PrerequisiteTickFunction->DiagnosticMessage());
+			UE_LOGF(LogTick, Log, "%ls prereq %ls", FCString::Spc(Indent * 2), *Prereq.PrerequisiteTickFunction->DiagnosticMessage());
 			Prereq.PrerequisiteTickFunction->ShowPrerequistes(Indent + 1);
 		}
 	}
@@ -2650,7 +2655,7 @@ void FTickFunction::QueueTickFunction(FTickTaskSequencer& TTS, const struct FTic
 				if (Prereq->InternalData->TickQueuedGFrameCounter.load(std::memory_order_relaxed) != CurrentFrameCounter)
 				{
 					// This can only happen if the prerequisite is is partially queued in the current stack
-					UE_LOG(LogTick, Warning, TEXT("While processing prerequisites for %s, could not use %s because it would form a cycle."), *DiagnosticMessage(), *Prereq->DiagnosticMessage());
+					UE_LOGF(LogTick, Warning, "While processing prerequisites for %ls, could not use %ls because it would form a cycle.", *DiagnosticMessage(), *Prereq->DiagnosticMessage());
 				}
 				else if (Prereq->InternalData->TaskState == ETickTaskState::NotQueued)
 				{
@@ -2739,7 +2744,7 @@ void FTickFunction::QueueTickFunctionParallel(const struct FTickContext& TickCon
 					}
                     else if (StackForCycleDetection.Contains(Prereq))
                     {
-                        UE_LOG(LogTick, Warning, TEXT("While processing prerequisites for %s, could use %s because it would form a cycle."), *DiagnosticMessage(), *Prereq->DiagnosticMessage());
+                        UE_LOGF(LogTick, Warning, "While processing prerequisites for %ls, could use %ls because it would form a cycle.", *DiagnosticMessage(), *Prereq->DiagnosticMessage());
                     }
 					else if (Prereq->IsTickFunctionRegistered())
 					{
@@ -2747,7 +2752,7 @@ void FTickFunction::QueueTickFunctionParallel(const struct FTickContext& TickCon
 						Prereq->QueueTickFunctionParallel(TickContext, StackForCycleDetection);
 						if (!Prereq->IsCompletionHandleValid())
 						{
-							//ok UE_LOG(LogTick, Warning, TEXT("While processing prerequisites for %s, could use %s because it is disabled."),*DiagnosticMessage(), *Prereq->DiagnosticMessage());
+							//ok UE_LOGF(LogTick, Warning, "While processing prerequisites for %ls, could use %ls because it is disabled.",*DiagnosticMessage(), *Prereq->DiagnosticMessage());
 						}
 						else
 						{
@@ -2823,18 +2828,18 @@ float FTickFunction::CalculateDeltaTime(float DeltaTime, const UWorld* TickingWo
 	{
 		// No tick interval. Return the world delta seconds, and make sure to mark that
 		// we're not tracking last-tick-time for this object.
-		InternalData->LastTickGameTimeSeconds = -1.f;
+		InternalData->LastIntervalTickSeconds = -1.0;
 	}
 	else
 	{
 		// We've got a tick interval. Mark last-tick-time. If we already had last-tick-time, return
 		// the time since then; otherwise, return the world delta seconds.
-		const float CurrentWorldTime = (bTickEvenWhenPaused ? TickingWorld->GetUnpausedTimeSeconds() : TickingWorld->GetTimeSeconds());
-		if (InternalData->LastTickGameTimeSeconds >= 0.f)
+		const double CurrentWorldTime = (bTickEvenWhenPaused ? TickingWorld->GetUnpausedTimeSeconds() : TickingWorld->GetTimeSeconds());
+		if (InternalData->LastIntervalTickSeconds >= 0.0)
 		{
-			DeltaTime = CurrentWorldTime - InternalData->LastTickGameTimeSeconds;
+			DeltaTime = CurrentWorldTime - InternalData->LastIntervalTickSeconds;
 		}
-		InternalData->LastTickGameTimeSeconds = CurrentWorldTime;
+		InternalData->LastIntervalTickSeconds = CurrentWorldTime;
 	}
 
 	return DeltaTime;
@@ -2865,13 +2870,13 @@ struct FTestTickFunction : public FTickFunction
 	/** Abstract function to describe this tick. Used to print messages about illegal cycles in the dependency graph **/
 	virtual FString DiagnosticMessage() override
 	{
-		return FString(TEXT("test"));
+		return FString("test");
 	}
 
 	/** Function used to describe this tick for active tick reporting. **/
 	virtual FName DiagnosticContext(bool bDetailed) override
 	{
-		return FName(TEXT("test"));
+		return FName("test");
 	}
 };
 
@@ -2892,7 +2897,7 @@ static void RemoveTestTickFunctions(const TArray<FString>& Args)
 {
 	if (TestTickFunctions.Num() || IndirectTestTickFunctions.Num())
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Removing Test Tick Functions."));
+		UE_LOGF(LogConsoleResponse, Display, "Removing Test Tick Functions.");
 		TestTickFunctions.Empty(NumTestTickFunctions);
 		for (int32 Index = 0; Index < IndirectTestTickFunctions.Num(); Index++)
 		{
@@ -2906,7 +2911,7 @@ static void AddTestTickFunctions(const TArray<FString>& Args, UWorld* InWorld)
 {
 	RemoveTestTickFunctions(Args);
 	ULevel* Level = InWorld->GetCurrentLevel();
-	UE_LOG(LogConsoleResponse, Display, TEXT("Adding 1000 ticks in a cache coherent fashion."));
+	UE_LOGF(LogConsoleResponse, Display, "Adding 1000 ticks in a cache coherent fashion.");
 
 
 	TestTickFunctions.Reserve(NumTestTickFunctions);
@@ -2920,7 +2925,7 @@ static void AddIndirectTestTickFunctions(const TArray<FString>& Args, UWorld* In
 {
 	RemoveTestTickFunctions(Args);
 	ULevel* Level = InWorld->GetCurrentLevel();
-	UE_LOG(LogConsoleResponse, Display, TEXT("Adding 1000 ticks in a cache coherent fashion."));
+	UE_LOGF(LogConsoleResponse, Display, "Adding 1000 ticks in a cache coherent fashion.");
 	TArray<FTestTickFunction*> Junk;
 	for (int32 Index = 0; Index < NumTestTickFunctions; Index++)
 	{

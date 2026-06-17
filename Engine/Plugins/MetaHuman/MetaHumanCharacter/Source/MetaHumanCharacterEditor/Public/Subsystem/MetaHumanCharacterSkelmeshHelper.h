@@ -7,6 +7,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "GeometryScript/CreateNewAssetUtilityFunctions.h"
 
+#define UE_API METAHUMANCHARACTEREDITOR_API
+
 namespace UE::MetaHuman::Build
 {
 	/** 
@@ -15,10 +17,12 @@ namespace UE::MetaHuman::Build
 	 * 
 	 * code is a stripped version of UGeometryScriptLibrary_CreateNewAssetFunctions::CreateNewSkeletalMeshAssetFromMeshLODs()
 	 */
-	METAHUMANCHARACTEREDITOR_API USkeletalMesh* CreateNewIncompleteSkeletalIncludingMeshDescriptions(
+	UE_API USkeletalMesh* CreateNewIncompleteSkeletalIncludingMeshDescriptions(
 		UObject* InOuter,
 		TArray<UDynamicMesh*> FromDynamicMeshLODs,
 		USkeleton* InSkeleton,
 		FGeometryScriptCreateNewSkeletalMeshAssetOptions Options,
 		EGeometryScriptOutcomePins& Outcome);
 }
+
+#undef UE_API

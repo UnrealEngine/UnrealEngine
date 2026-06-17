@@ -27,6 +27,11 @@ public:
 	 */
 	COREUOBJECT_API void StopTimer();
 
+	/**
+	 * Adds a time duration to the accumulated overhead time, so it can be excluded from the total script execution time.
+	 */
+	COREUOBJECT_API void AddOverheadTime(double Duration);
+
 	/** 
 	 * Returns true if the timer has been running longer than the Verse computation limit.
 	 * False is always returned if the timer is not running.
@@ -45,6 +50,9 @@ private:
 
 	// This tracks the starting time (in FPlatformTime::Seconds) of the outermost StartTimer.
 	double StartingTime = 0.0;
+
+	// This tracks accumulated overhead time within the active timer scope.
+	double TotalOverheadTime = 0.0;
 };
 
 }

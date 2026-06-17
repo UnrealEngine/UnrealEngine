@@ -10,11 +10,6 @@
 #include "Mesh/Structure/FaceMesh.h"
 #include "Topo/TopologicalFace.h"
 
-#ifdef CADKERNEL_DEV
-#include "UI/DefineForDebug.h"
-#include "Mesh/Meshers/MesherReport.h"
-#endif
-
 namespace UE::CADKernel
 {
 
@@ -44,9 +39,6 @@ bool FCycleTriangulator::MeshCycle()
 	// Check if the cycle is in self intersecting and fix it. 
 	if (!CanCycleBeMeshed())
 	{
-#ifdef CADKERNEL_DEV
-		FMesherReport::Get().Logs.AddCycleMeshingFailure();
-#endif
 		return false;
 	}
 
@@ -1340,16 +1332,6 @@ bool  FCycleTriangulator::BuildTriangle(TArray<FIsoNode*>& CandidatNodes)
 
 	Mesh.AddTriangle(CandidatNodes[0]->GetGlobalIndex(), CandidatNodes[1]->GetGlobalIndex(), CandidatNodes[2]->GetGlobalIndex());
 
-#ifdef ADD_TRIANGLE_2D
-	if (Grid.bDisplay)
-	{
-		{
-			F3DDebugSession _(FString::Printf(TEXT("Triangle")));
-			Grid.DisplayTriangle(EGridSpace::UniformScaled, *CandidatNodes[0], *CandidatNodes[1], *CandidatNodes[2]);
-		}
-	}
-#endif 
-
 	SortCycleIntersectionToolIfNeeded();
 	return true;
 }
@@ -1385,13 +1367,6 @@ namespace Polygon
 
 void MeshTriangle(const FGrid& Grid, FIsoNode** Nodes, FFaceMesh& Mesh)
 {
-#ifdef ADD_TRIANGLE_2D
-	if (Grid.bDisplay)
-	{
-		F3DDebugSession G(TEXT("Mesh Triangle"));
-		Grid.DisplayTriangle(EGridSpace::UniformScaled, *Nodes[0], *Nodes[1], *Nodes[2]);
-	}
-#endif 
 	Mesh.AddTriangle(Nodes[0]->GetGlobalIndex(), Nodes[1]->GetGlobalIndex(), Nodes[2]->GetGlobalIndex());
 }
 
@@ -1430,16 +1405,6 @@ void MeshQuadrilateral(const FGrid& Grid, FIsoNode** Nodes, FFaceMesh& Mesh)
 	{
 		NodeIndices[IndexN] = NodeIndices[IndexN - 1] == 3 ? 0 : NodeIndices[IndexN - 1] + 1;
 	}
-
-#ifdef ADD_TRIANGLE_2D
-	if (Grid.bDisplay)
-	{
-		F3DDebugSession G(TEXT("Mesh Quadrilateral"));
-		Grid.DisplayTriangle(EGridSpace::UniformScaled, *Nodes[NodeIndices[1]], *Nodes[NodeIndices[3]], *Nodes[NodeIndices[0]]);
-		Grid.DisplayTriangle(EGridSpace::UniformScaled, *Nodes[NodeIndices[1]], *Nodes[NodeIndices[2]], *Nodes[NodeIndices[3]]);
-		Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *Nodes[NodeIndices[1]], *Nodes[NodeIndices[3]], 0, EVisuProperty::RedCurve);
-	}
-#endif 
 
 	Mesh.AddTriangle(Nodes[NodeIndices[1]]->GetGlobalIndex(), Nodes[NodeIndices[3]]->GetGlobalIndex(), Nodes[NodeIndices[0]]->GetGlobalIndex());
 	Mesh.AddTriangle(Nodes[NodeIndices[1]]->GetGlobalIndex(), Nodes[NodeIndices[2]]->GetGlobalIndex(), Nodes[NodeIndices[3]]->GetGlobalIndex());
@@ -1612,22 +1577,6 @@ void MeshPentagon(const FGrid& Grid, FIsoNode** Nodes, FFaceMesh& Mesh)
 		break;
 	}
 
-#ifdef ADD_TRIANGLE_2D
-	if (Grid.bDisplay)
-	{
-		F3DDebugSession G(TEXT("Mesh Pentagon"));
-		for (int32 Index = 0; Index < 3; ++Index)
-		{
-			//F3DDebugSession G(TEXT("Triangle"));
-			Grid.DisplayTriangle(EGridSpace::UniformScaled, *Nodes[TrianglesOfPentagon[SelectedTriangles[Index]][0]], *Nodes[TrianglesOfPentagon[SelectedTriangles[Index]][1]], *Nodes[TrianglesOfPentagon[SelectedTriangles[Index]][2]]);
-			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *Nodes[TrianglesOfPentagon[SelectedTriangles[Index]][0]], *Nodes[TrianglesOfPentagon[SelectedTriangles[Index]][1]], 0, EVisuProperty::BlueCurve);
-			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *Nodes[TrianglesOfPentagon[SelectedTriangles[Index]][1]], *Nodes[TrianglesOfPentagon[SelectedTriangles[Index]][2]], 0, EVisuProperty::BlueCurve);
-			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *Nodes[TrianglesOfPentagon[SelectedTriangles[Index]][2]], *Nodes[TrianglesOfPentagon[SelectedTriangles[Index]][0]], 0, EVisuProperty::BlueCurve);
-		}
-		Wait(false);
-	}
-#endif 
-
 	// Add the selected triangles to the mesh
 	for (int32 Index = 0; Index < 3; ++Index)
 	{
@@ -1645,7 +1594,7 @@ bool FCycleTriangulator::CanCycleBeMeshed()
 	{
 		if (CycleIntersectionTool.DoesIntersect(*Segment))
 		{
-			FMessage::Printf(Log, TEXT("A cycle of the surface %d is in self intersecting. The mesh of this sector is canceled.\n"), Grid.GetFace().GetId());
+			UE_LOGF(LogCADKernelBase, Warning, "A cycle of the surface %d is in self intersecting. The mesh of this sector is canceled.\n", Grid.GetFace().GetId());
 
 #ifdef DEBUG_CAN_CYCLE_BE_FIXED_AND_MESHED
 			if (bDisplay)
@@ -1854,9 +1803,6 @@ bool FCycleTriangulator::BuildSegmentIfNeeded(TArray<FIsoNode*>& CandidatNodes)
 
 		if (!BuildSegmentIfNeeded(StartNode, EndNode))
 		{
-#ifdef CADKERNEL_DEV
-			FMesherReport::GetLogs().AddCycleMeshingFailure();
-#endif
 			return false;
 		}
 		StartNode = EndNode;
@@ -1878,11 +1824,6 @@ bool FCycleTriangulator::BuildSegmentIfNeeded(FIsoNode* NodeA, FIsoNode* NodeB, 
 		{
 			if (ABSegment->HasTriangleOnLeft())
 			{
-#ifdef DEBUG_BUILD_SEGMENT_IF_NEEDED
-				F3DDebugSession _(FString::Printf(TEXT("ERROR Segment")));
-				Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *NodeA, *NodeB, 0, EVisuProperty::YellowCurve);
-				Wait();
-#endif
 				return false;
 			}
 			ABSegment->SetHasTriangleOnLeft();
@@ -1891,11 +1832,6 @@ bool FCycleTriangulator::BuildSegmentIfNeeded(FIsoNode* NodeA, FIsoNode* NodeB, 
 		{
 			if (ABSegment->HasTriangleOnRight())
 			{
-#ifdef DEBUG_BUILD_SEGMENT_IF_NEEDED
-				F3DDebugSession _(FString::Printf(TEXT("ERROR Segment")));
-				Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *NodeA, *NodeB, 0, EVisuProperty::YellowCurve);
-				Wait();
-#endif
 				return false;
 			}
 			ABSegment->SetHasTriangleOnRight();
@@ -1903,24 +1839,10 @@ bool FCycleTriangulator::BuildSegmentIfNeeded(FIsoNode* NodeA, FIsoNode* NodeB, 
 	}
 	else
 	{
-#ifdef ADD_TRIANGLE_2D_
-		if (Grid.bDisplay)
-		{
-			F3DDebugSession _(FString::Printf(TEXT("New Segment")));
-			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *NodeA, *NodeB, 0, EVisuProperty::YellowCurve);
-			Grid.DisplayIsoNode(EGridSpace::UniformScaled, *NodeB, 0, EVisuProperty::RedPoint);
-		}
-#endif
-
 		FIsoSegment& NewSegment = IsoSegmentFactory.New();
 		NewSegment.Init(*NodeA, *NodeB, ESegmentType::Unknown);
 		if (!NewSegment.ConnectToNode())
 		{
-#ifdef DEBUG_BUILD_SEGMENT_IF_NEEDED
-			F3DDebugSession _(FString::Printf(TEXT("ERROR Segment")));
-			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *NodeA, *NodeB, 0, EVisuProperty::RedCurve);
-			Wait();
-#endif
 			IsoSegmentFactory.DeleteEntity(&NewSegment);
 			return false;
 		}

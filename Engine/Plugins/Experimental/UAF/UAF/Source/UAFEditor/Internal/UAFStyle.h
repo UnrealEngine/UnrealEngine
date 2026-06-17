@@ -25,6 +25,10 @@ private:
 	UE_API void SetTraitStyles();
 	
 	UE_API void SetAssetWizardStyles();
+
+	UE_API void SetSetBindingStyles();
+	
+	UE_API void SetBlendProfileStyles();
 };
 
 #undef UE_API

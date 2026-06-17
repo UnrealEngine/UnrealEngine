@@ -149,13 +149,14 @@ static FIoStatus ValidateContainerSignature(
 	return FIoStatus::Ok;
 }
 
-class FIoStoreTocReader
+class FIoStoreTocReader : public IIoStoreTocReader
 {
 public:
 	FIoStoreTocReader()
 	{
 		FMemory::Memzero(&Toc.Header, sizeof(FIoStoreTocHeader));
 	}
+	virtual ~FIoStoreTocReader() = default;
 
 	[[nodiscard]] FIoStatus Read(const TCHAR* TocFilePath, const TMap<FGuid, FAES::FAESKey>& DecryptionKeys)
 	{
@@ -265,6 +266,19 @@ private:
 	TMap<int32, FString> IndexToFileName;
 };
 
+IIoStoreTocReader::~IIoStoreTocReader() = default;
+
+/* static */ TIoStatusOr<TUniquePtr<IIoStoreTocReader>> IIoStoreTocReader::ReadFromDisk(const TCHAR* TocFilePath, const TMap<FGuid, FAES::FAESKey>& DecryptionKeys)
+{
+	TUniquePtr<IIoStoreTocReader> TocReader = MakeUnique<FIoStoreTocReader>();
+	FIoStatus Result = ((FIoStoreTocReader*)TocReader.Get())->Read(TocFilePath, DecryptionKeys);
+	if (Result != FIoStatus::Ok)
+	{
+		return Result;
+	}
+	return TocReader;
+}
+
 template<typename T>
 static FIoStoreTocChunkInfo GetTocChunkInfoInternal(const T& Toc, int32 TocEntryIndex)
 {
@@ -276,9 +290,6 @@ static FIoStoreTocChunkInfo GetTocChunkInfoInternal(const T& Toc, int32 TocEntry
 	FIoStoreTocChunkInfo ChunkInfo;
 	ChunkInfo.Id = Toc.ChunkIds[TocEntryIndex];
 	ChunkInfo.ChunkType = ChunkInfo.Id.GetChunkType();
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ChunkInfo.Hash = FIoChunkHash::CreateFromIoHash(Meta.ChunkHash);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ChunkInfo.ChunkHash = Meta.ChunkHash;
 	ChunkInfo.bHasValidFileName = false;
 	ChunkInfo.bIsCompressed = EnumHasAnyFlags(Meta.Flags, FIoStoreTocEntryMetaFlags::Compressed);
@@ -295,10 +306,12 @@ static FIoStoreTocChunkInfo GetTocChunkInfoInternal(const T& Toc, int32 TocEntry
 	ChunkInfo.OffsetOnDisk = Toc.CompressionBlocks[FirstBlockIndex].GetOffset();
 	ChunkInfo.CompressedSize = 0;
 	ChunkInfo.PartitionIndex = -1;
+	ChunkInfo.SizeOnDisk = 0;
 	for (int32 BlockIndex = FirstBlockIndex; BlockIndex <= LastBlockIndex; ++BlockIndex)
 	{
 		const FIoStoreTocCompressedBlockEntry& CompressionBlock = Toc.CompressionBlocks[BlockIndex];
 		ChunkInfo.CompressedSize += CompressionBlock.GetCompressedSize();
+		ChunkInfo.SizeOnDisk += Align(CompressionBlock.GetCompressedSize(), FAES::AESBlockSize);
 		if (ChunkInfo.PartitionIndex < 0)
 		{
 			ChunkInfo.PartitionIndex = int32(CompressionBlock.GetOffset() / Toc.Header.PartitionSize);
@@ -409,30 +422,36 @@ public:
 		TocFilePath.Append(InContainerPath);
 		TocFilePath.Append(TEXT(".utoc"));
 
-		FIoStatus TocStatus = TocReader.Read(*TocFilePath, InDecryptionKeys);
-		if (!TocStatus.IsOk())
 		{
-			return TocStatus;
+			TRACE_CPUPROFILER_EVENT_SCOPE(FIoStoreReader::ReadToc);
+			FIoStatus TocStatus = TocReader.Read(*TocFilePath, InDecryptionKeys);
+			if (!TocStatus.IsOk())
+			{
+				return TocStatus;
+			}
 		}
 
-		const FIoStoreTocResourceView& TocResource = TocReader.GetTocResource();
-
-		IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
-		ContainerFileAccessors.Reserve(TocResource.Header.PartitionCount);
-		for (uint32 PartitionIndex = 0; PartitionIndex < TocResource.Header.PartitionCount; ++PartitionIndex)
 		{
-			TStringBuilder<256> ContainerFilePath;
-			ContainerFilePath.Append(InContainerPath);
-			if (PartitionIndex > 0)
-			{
-				ContainerFilePath.Append(FString::Printf(TEXT("_s%d"), PartitionIndex));
-			}
-			ContainerFilePath.Append(TEXT(".ucas"));
+			TRACE_CPUPROFILER_EVENT_SCOPE(FIoStoreReader::GenerateContainerFileAccessors);
+			const FIoStoreTocResourceView& TocResource = TocReader.GetTocResource();
 
-			ContainerFileAccessors.Emplace(new FContainerFileAccess(Ipf, *ContainerFilePath));
-			if (ContainerFileAccessors.Last().IsValid() == false)
+			IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
+			ContainerFileAccessors.Reserve(TocResource.Header.PartitionCount);
+			for (uint32 PartitionIndex = 0; PartitionIndex < TocResource.Header.PartitionCount; ++PartitionIndex)
 			{
-				return FIoStatusBuilder(EIoErrorCode::FileOpenFailed) << TEXT("Failed to open IoStore container file '") << *TocFilePath << TEXT("'");
+				TStringBuilder<256> ContainerFilePath;
+				ContainerFilePath.Append(InContainerPath);
+				if (PartitionIndex > 0)
+				{
+					ContainerFilePath.Append(FString::Printf(TEXT("_s%d"), PartitionIndex));
+				}
+				ContainerFilePath.Append(TEXT(".ucas"));
+
+				ContainerFileAccessors.Emplace(new FContainerFileAccess(Ipf, *ContainerFilePath));
+				if (ContainerFileAccessors.Last().IsValid() == false)
+				{
+					return FIoStatusBuilder(EIoErrorCode::FileOpenFailed) << TEXT("Failed to open IoStore container file '") << *TocFilePath << TEXT("'");
+				}
 			}
 		}
 
@@ -914,6 +933,11 @@ public:
 		return BlockIndex >= FirstBlockIndex && BlockIndex <= LastBlockIndex;
 	}
 
+	uint64 GetPartitionSize() const
+	{
+		return TocReader.GetTocResource().Header.PartitionSize;
+	}
+
 	uint32 GetCompressionBlockSize() const
 	{
 		return TocReader.GetTocResource().Header.CompressionBlockSize;
@@ -1080,6 +1104,11 @@ UE::Tasks::TTask<TIoStatusOr<FIoBuffer>> FIoStoreReader::ReadAsync(const FIoChun
 const FIoDirectoryIndexReader& FIoStoreReader::GetDirectoryIndexReader() const
 {
 	return Impl->GetDirectoryIndexReader();
+}
+
+uint64 FIoStoreReader::GetPartitionSize() const
+{
+	return Impl->GetPartitionSize();
 }
 
 uint32 FIoStoreReader::GetCompressionBlockSize() const
@@ -1644,6 +1673,24 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 	TocFileHandle->Flush(true);
 
 	return TocFileHandle->Tell();
+}
+
+FIoStoreTocResourceView FIoStoreTocResource::AsView() const
+{
+	FIoStoreTocResourceView Result = {};
+	Result.Header = Header;
+	Result.ChunkIds = ChunkIds;
+	Result.ChunkOffsetLengths = ChunkOffsetLengths;
+	Result.ChunkPerfectHashSeeds = ChunkPerfectHashSeeds;
+	Result.ChunkIndicesWithoutPerfectHash = ChunkIndicesWithoutPerfectHash;
+	Result.CompressionBlocks = CompressionBlocks;
+	Result.CompressionMethods = CompressionMethods;
+	Result.SignatureHash = SignatureHash;
+	Result.ChunkBlockSignatures = ChunkBlockSignatures;
+	Result.DirectoryIndexBuffer = DirectoryIndexBuffer;
+	Result.ChunkMetas = ChunkMetas;
+	Result.LegacyChunkMetas = {};
+	return Result;
 }
 
 uint64 FIoStoreTocResource::HashChunkIdWithSeed(int32 Seed, const FIoChunkId& ChunkId)

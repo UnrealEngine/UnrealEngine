@@ -138,7 +138,7 @@ void FDoubleChannelCurveModel::GetValueRange(double InMinTime, double InMaxTime,
 
 		// DP 5.7: This exists to debug issue UE-326363. We think that the Times array may be out of order (broken invariant). Remove once the issue is fixed.
 		using namespace UE::MovieSceneTools;
-		UE_CLOG(StartTime > EndTime, LogMovieScene, Warning, TEXT("StartTime > EndTime: InMinTime: %f, InMaxTime: %f, TickResolution: %s, StartTime (%s), EndTime (%s): Array is %s"),
+		UE_CLOGF(StartTime > EndTime, LogMovieScene, Warning, "StartTime > EndTime: InMinTime: %f, InMaxTime: %f, TickResolution: %ls, StartTime (%ls), EndTime (%ls): Array is %ls",
 			InMinTime, InMaxTime, *TickResolution.ToPrettyText().ToString(), *LexToString(StartTime), *LexToString(EndTime), *LexToString(Times)
 			);
 		

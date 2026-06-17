@@ -409,7 +409,7 @@ void FGoogleARCoreFrame::GetUpdatedTrackables(TArray<T*>& OutARCoreTrackableList
 	ArTrackableType TrackableType = GetTrackableType(T::StaticClass());
 	if (TrackableType == ArTrackableType::AR_TRACKABLE_NOT_VALID)
 	{
-		UE_LOG(LogGoogleARCoreAPI, Error, TEXT("Invalid Trackable type: %s"), *T::StaticClass()->GetName());
+		UE_LOGF(LogGoogleARCoreAPI, Error, "Invalid Trackable type: %ls", *T::StaticClass()->GetName());
 		return;
 	}
 
@@ -442,7 +442,7 @@ void FGoogleARCoreSession::GetAllTrackables(TArray<T*>& OutARCoreTrackableList)
 	ArTrackableType TrackableType = GetTrackableType(T::StaticClass());
 	if (TrackableType == ArTrackableType::AR_TRACKABLE_NOT_VALID)
 	{
-		UE_LOG(LogGoogleARCoreAPI, Error, TEXT("Invalid Trackable type: %s"), *T::StaticClass()->GetName());
+		UE_LOGF(LogGoogleARCoreAPI, Error, "Invalid Trackable type: %ls", *T::StaticClass()->GetName());
 		return;
 	}
 

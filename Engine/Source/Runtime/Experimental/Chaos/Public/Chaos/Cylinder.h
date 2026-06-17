@@ -46,7 +46,7 @@ namespace Chaos
 		    , MLocalBoundingBox(MoveTemp(Other.MLocalBoundingBox))
 		{
 		}
-		~FCylinder() {}
+		~FCylinder() = default;
 
 		static constexpr EImplicitObjectType StaticType() { return ImplicitObjectType::Cylinder; }
 

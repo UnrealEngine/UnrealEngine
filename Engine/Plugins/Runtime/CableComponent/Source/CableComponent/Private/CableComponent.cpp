@@ -122,11 +122,9 @@ public:
 			IndexBuffer.InitResource(RHICmdList);
 
 #if RHI_RAYTRACING
-
 			if (bSupportRayTracing)
 			{
-				FRayTracingGeometry& RayTracingGeometry = StaticRayTracingGeometry;
-				CreateRayTracingGeometry_RenderingThread(RayTracingGeometry, RHICmdList);
+				CreateStaticRayTracingGeometry(RHICmdList);
 				bNeedsToUpdateRayTracingCache = true;
 
 				if (bDynamicRayTracingGeometry)
@@ -134,7 +132,7 @@ public:
 					CreateDynamicRayTracingGeometries(RHICmdList);
 				}
 			}
-#endif
+#endif // RHI_RAYTRACING
 		});
 	}
 
@@ -284,7 +282,16 @@ public:
 #if RHI_RAYTRACING
 			if (StaticRayTracingGeometry.IsInitialized())
 			{
-				StaticRayTracingGeometry.SetRequiresBuild(true);
+				if (StaticRayTracingGeometry.IsEvicted())
+				{
+					StaticRayTracingGeometry.CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Normal);
+				}
+				else if(!StaticRayTracingGeometry.HasPendingBuildRequest())
+				{
+					StaticRayTracingGeometry.SetRequiresBuild(true);
+					StaticRayTracingGeometry.RequestBuildIfNeeded(RHICmdList, ERTAccelerationStructureBuildPriority::Normal);
+				}
+
 				bNeedsToUpdateRayTracingCache = true;
 			}
 #endif
@@ -491,20 +498,16 @@ public:
 				return;
 			}
 
-			// TODO: Move this call to SetDynamicData_RenderThread(...) once race condition with FRayTracingGeometryManager::Tick() is addressed.
 			if (StaticRayTracingGeometry.IsEvicted())
 			{
-				StaticRayTracingGeometry.CreateRayTracingGeometry(Collector.GetRHICommandList(), ERTAccelerationStructureBuildPriority::Normal);
-			}
-			else
-			{
-				StaticRayTracingGeometry.RequestBuildIfNeeded(Collector.GetRHICommandList(), ERTAccelerationStructureBuildPriority::Normal);
+				Collector.AddReferencedGeometry(StaticRayTracingGeometry.GetGeometryHandle());
+				return;
 			}
 		}
 
 		FRayTracingGeometry& Geometry = bEvaluateWPO ? DynamicRayTracingGeometry : StaticRayTracingGeometry;
 
-		if (Geometry.Initializer.TotalPrimitiveCount <= 0)
+		if (Geometry.GetInitializer().TotalPrimitiveCount <= 0)
 		{
 			return;
 		}
@@ -568,25 +571,22 @@ public:
 
 			const uint32 VertexCount = VertexBuffers.PositionVertexBuffer.GetNumVertices() + 1;
 
-			Collector.AddRayTracingGeometryUpdate(
-				FirstActiveViewIndex,
-				FRayTracingDynamicGeometryUpdateParams
-				{
-					CachedRayTracingMaterials, // TODO: this copy can be avoided if FRayTracingDynamicGeometryUpdateParams supported array views
-					false,
-					(uint32)VertexCount,
-					uint32((SIZE_T)VertexCount * sizeof(FVector3f)),
-					Geometry.Initializer.TotalPrimitiveCount,
-					&Geometry,
-					VertexBuffer,
-					true
-				}
-			);
+			{
+				FRayTracingDynamicGeometryUpdateParams UpdateParams;
+				UpdateParams.MeshBatchesView = CachedRayTracingMaterials;
+				UpdateParams.NumVertices = (uint32)VertexCount;
+				UpdateParams.VertexBufferSize = uint32((SIZE_T)VertexCount * sizeof(FVector3f));
+				UpdateParams.NumTriangles = Geometry.GetInitializer().TotalPrimitiveCount;
+				UpdateParams.Geometry = &Geometry;
+				UpdateParams.Buffer = VertexBuffer;
+
+				Collector.AddRayTracingGeometryUpdate(FirstActiveViewIndex, MoveTemp(UpdateParams));
+			}
 		}
 
 		check(CachedRayTracingMaterials.Num() == RayTracingInstance.GetMaterials().Num());
-		checkf(RayTracingInstance.Geometry->Initializer.Segments.Num() == CachedRayTracingMaterials.Num(), TEXT("Segments/Materials mismatch. Number of segments: %d. Number of Materials: %d."),
-			RayTracingInstance.Geometry->Initializer.Segments.Num(),
+		checkf(RayTracingInstance.Geometry->GetInitializer().Segments.Num() == CachedRayTracingMaterials.Num(), TEXT("Segments/Materials mismatch. Number of segments: %d. Number of Materials: %d."),
+			RayTracingInstance.Geometry->GetInitializer().Segments.Num(),
 			CachedRayTracingMaterials.Num());
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
@@ -604,7 +604,7 @@ public:
 	virtual bool IsRayTracingRelevant() const override { return true; }
 	virtual bool IsRayTracingStaticRelevant() const override { return false; }
 
-	void CreateRayTracingGeometry_RenderingThread(FRayTracingGeometry& RayTracingGeometry, FRHICommandListBase& RHICmdList)
+	void CreateStaticRayTracingGeometry(FRHICommandListBase& RHICmdList)
 	{
 		FRayTracingGeometryInitializer Initializer;
 		static const FName DebugName("FCableSceneProxy");
@@ -622,8 +622,8 @@ public:
 		Segment.MaxVertices = VertexBuffers.PositionVertexBuffer.GetNumVertices();
 		Initializer.Segments.Add(Segment);
 
-		RayTracingGeometry.SetInitializer(Initializer);
-		RayTracingGeometry.InitResource(RHICmdList);
+		StaticRayTracingGeometry.SetInitializer(Initializer);
+		StaticRayTracingGeometry.InitResource(RHICmdList);
 	}
 #endif
 
@@ -647,7 +647,7 @@ private:
 #if RHI_RAYTRACING
 	void CreateDynamicRayTracingGeometries(FRHICommandListBase& RHICmdList)
 	{
-		FRayTracingGeometryInitializer Initializer = StaticRayTracingGeometry.Initializer;
+		FRayTracingGeometryInitializer Initializer = StaticRayTracingGeometry.GetInitializer();
 		for (FRayTracingGeometrySegment& Segment : Initializer.Segments)
 		{
 			Segment.VertexBuffer = nullptr;
@@ -706,7 +706,34 @@ UCableComponent::UCableComponent( const FObjectInitializer& ObjectInitializer )
 
 FPrimitiveSceneProxy* UCableComponent::CreateSceneProxy()
 {
+	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
+	{
+		return nullptr;
+	}
+
 	return new FCableSceneProxy(this);
+}
+
+void UCableComponent::PostLoad()
+{
+	Super::PostLoad();
+
+	PrecachePSOs();
+}
+
+void UCableComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
+{
+	FMaterialInterfacePSOPrecacheParams Params;
+	Params.PSOPrecacheParams = BasePrecachePSOParams;
+	Params.PSOPrecacheParams.bReverseCulling |= GetRenderMatrix().Determinant() < 0.f;
+	//Matches the logic in FCableSceneProxy
+	Params.VertexFactoryDataList.Add(&FLocalVertexFactory::StaticType);
+	Params.MaterialInterface = GetMaterial(0);
+	if (!Params.MaterialInterface)
+	{
+		Params.MaterialInterface = UMaterial::GetDefaultMaterial(MD_Surface);
+	}
+	OutParams.Add(Params);
 }
 
 int32 UCableComponent::GetNumMaterials() const
@@ -760,6 +787,8 @@ void UCableComponent::OnRegister()
 	}
 	bLastStartAttached = bAttachStart;
 	bLastEndAttached = bAttachEnd;
+
+	PrecachePSOs();
 }
 
 void UCableComponent::VerletIntegrate(float InSubstepTime, const FVector& Gravity)

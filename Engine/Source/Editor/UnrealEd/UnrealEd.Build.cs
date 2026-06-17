@@ -7,6 +7,8 @@ public class UnrealEd : ModuleRules
 {
 	public UnrealEd(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		if(!Target.bCompileAgainstEditor)
 		{
 			throw new BuildException("Unable to instantiate UnrealEd module for non-editor targets.");
@@ -165,7 +167,6 @@ public class UnrealEd : ModuleRules
 				"ClothingSystemEditor",
 				"ClothingSystemRuntimeInterface",
 				"ClothingSystemRuntimeCommon",
-				"PIEPreviewDeviceProfileSelector",
 				"PakFileUtilities",
 				"TimeManagement",
 				"ScriptDisassembler",
@@ -209,6 +210,7 @@ public class UnrealEd : ModuleRules
 				"CurveTableEditor",
 				"DataTableEditor",
 				"EditorSettingsViewer",
+				"InputBindingSettingsViewer",
 				"LandscapeEditor",
 				"KismetCompiler",
 				"DetailCustomizations",
@@ -389,5 +391,9 @@ public class UnrealEd : ModuleRules
 		{
 			PrivateIncludePathModuleNames.Add("LiveCoding");
 		}
+
+		// Unreal editor adds delegates that are triggered in `UObject` construction and thus
+		// requires transactional support.
+		bDisableAutoRTFMInstrumentation = false;
 	}
 }

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SerializedRecorder.h"
-#include "Editor.h"
 #include "TakeRecorderSources.h"
 #include "Serializers/MovieSceneSectionSerialization.h"
 #include "Serializers/MovieSceneActorSerialization.h"
@@ -25,14 +24,13 @@
 #include "GameFramework/MovementComponent.h"
 #include "GameFramework/Character.h"
 
-#include "IAssetTools.h"
 #include "AssetRegistry/AssetData.h"
-#include "AssetToolsModule.h"
-#include "Factories/Factory.h"
 #include "UObject/UObjectIterator.h"
 #include "LevelSequenceActor.h"
-#include "LevelEditorViewport.h"
+
+#if WITH_EDITOR
 #include "SequencerUtilities.h"
+#endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "SerializedRecorder"
 
@@ -276,7 +274,9 @@ bool FSerializedRecorder::LoadSubSequenceFile(UMovieSceneSequence* InMovieSceneS
 				}
 
 				// We create a new sub track for every Source so that we can name the Subtrack after the Source instead of just the sections within it.
+			#if WITH_EDITOR
 				SubsceneTrack->SetDisplayName(FText::FromString(SubSequenceName));
+			#endif // WITH_EDITOR
 
 				// When we create the Subscene Track we'll make sure a folder is created for it to sort into and add the new Subscene Track as a child of it.
 				/*
@@ -418,15 +418,23 @@ AActor* FSerializedRecorder::SetActorPossesableOrSpawnable(UMovieSceneSequence* 
 		}
 		//end of MakeSpawnableTemplateFromInstance hack
 
+	#if WITH_EDITOR
 		Actor->SetActorLabel(ActorHeader.Label); //spawnable has samen Name used for matching.
-		PossessableGuid = MovieScene->AddPossessable(ActorHeader.Label, SpawnableClass);
+	#endif // WITH_EDITOR
 
+
+	#if WITH_EDITOR
+		PossessableGuid = MovieScene->AddPossessable(ActorHeader.Label, SpawnableClass);
 		UE::Sequencer::FCreateBindingParams CreateBindingParams;
 		CreateBindingParams.bAllowCustomBinding = true;
 		CreateBindingParams.bSpawnable = true;
 		CreateBindingParams.BindingNameOverride = ActorHeader.Label;
 		CreateBindingParams.ReplacementGuid = PossessableGuid;
 		FSequencerUtilities::CreateOrReplaceBinding(nullptr, InMovieSceneSequence, Actor, CreateBindingParams);
+	#else // WITH_EDITOR
+		// Review the Guid here and how the binding is created at runtime.
+		PossessableGuid = MovieSceneHelpers::TryCreateCustomSpawnableBinding(InMovieSceneSequence, Actor);
+	#endif // WITH_EDITOR
 
 		if (PossessableGuid.IsValid())
 		{
@@ -478,6 +486,8 @@ AActor* FSerializedRecorder::SetActorPossesableOrSpawnable(UMovieSceneSequence* 
 	if (ActorHeader.FolderName.IsValid())
 	{
 		UMovieSceneFolder* FolderToUse = nullptr;
+
+	#if WITH_EDITOR
 		for (UMovieSceneFolder* Folder : MovieScene->GetRootFolders())
 		{
 			if (Folder->GetFolderName() == ActorHeader.FolderName)
@@ -486,11 +496,15 @@ AActor* FSerializedRecorder::SetActorPossesableOrSpawnable(UMovieSceneSequence* 
 				break;
 			}
 		}
+	#endif // WITH_EDITOR
+
 		if (FolderToUse == nullptr)
 		{
 			FolderToUse = NewObject<UMovieSceneFolder>(MovieScene, NAME_None, RF_Transactional);
 			FolderToUse->SetFolderName(ActorHeader.FolderName);
+		#if WITH_EDITOR
 			MovieScene->AddRootFolder(FolderToUse);
+		#endif // WITH_EDITOR
 		}
 
 		FolderToUse->AddChildObjectBinding(PossessableGuid);

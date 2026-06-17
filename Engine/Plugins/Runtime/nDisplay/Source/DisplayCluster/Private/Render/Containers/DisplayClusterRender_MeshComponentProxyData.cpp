@@ -50,13 +50,13 @@ FDisplayClusterRender_MeshComponentProxyData::FDisplayClusterRender_MeshComponen
 	if (InUVs[FDisplayClusterMeshUVs::ERemapTarget::Base] > 3)
 	{
 		// Show warning for values >3
-		UE_LOG(LogDisplayClusterRender, Warning, TEXT("MeshComponentProxyData('%s'): Base UVIndex value '%d' is invalid - ProceduralMesh support range 0..3"), *SourceGeometryName, InUVs[FDisplayClusterMeshUVs::ERemapTarget::Base]);
+		UE_LOGF(LogDisplayClusterRender, Warning, "MeshComponentProxyData('%ls'): Base UVIndex value '%d' is invalid - ProceduralMesh support range 0..3", *SourceGeometryName, InUVs[FDisplayClusterMeshUVs::ERemapTarget::Base]);
 	}
 
 	if (InUVs[FDisplayClusterMeshUVs::ERemapTarget::Chromakey] > 3)
 	{
 		// Show warning for values >3
-		UE_LOG(LogDisplayClusterRender, Warning, TEXT("MeshComponentProxyData('%s'): Chromakey UVIndex value '%d' is invalid - ProceduralMesh support range 0..3"), *SourceGeometryName, InUVs[FDisplayClusterMeshUVs::ERemapTarget::Chromakey]);
+		UE_LOGF(LogDisplayClusterRender, Warning, "MeshComponentProxyData('%ls'): Chromakey UVIndex value '%d' is invalid - ProceduralMesh support range 0..3", *SourceGeometryName, InUVs[FDisplayClusterMeshUVs::ERemapTarget::Chromakey]);
 	}
 
 	// Remap BaseUVs
@@ -179,7 +179,7 @@ void FDisplayClusterRender_MeshComponentProxyData::UpdateData(const EDisplayClus
 
 	if (!IsValid())
 	{
-		UE_LOG(LogDisplayClusterRender, Error, TEXT("MeshComponentProxyData::UpdateData('%s') Invalid mesh - ignored"), *SourceGeometryName);
+		UE_LOGF(LogDisplayClusterRender, Error, "MeshComponentProxyData::UpdateData('%ls') Invalid mesh - ignored", *SourceGeometryName);
 	}
 }
 
@@ -212,13 +212,13 @@ void FDisplayClusterRender_MeshComponentProxyData::ImplNormalizeToScreenSpace()
 	// Support axis rules: Z=UP(screen Y), Y=RIGHT(screen X), X=NotUsed
 	if (FMath::Abs(Size.Y) <= KINDA_SMALL_NUMBER)
 	{
-		UE_LOG(LogDisplayClusterRender, Error, TEXT("MeshComponentProxyData::NormalizeToScreenSpace('%s'): The Y axis is used in screen space as 'x' and the distance cannot be zero."), *SourceGeometryName);
+		UE_LOGF(LogDisplayClusterRender, Error, "MeshComponentProxyData::NormalizeToScreenSpace('%ls'): The Y axis is used in screen space as 'x' and the distance cannot be zero.", *SourceGeometryName);
 		bIsValidMeshAxis = false;
 	}
 
 	if (FMath::Abs(Size.Z) <= KINDA_SMALL_NUMBER)
 	{
-		UE_LOG(LogDisplayClusterRender, Error, TEXT("MeshComponentProxyData::NormalizeToScreenSpace('%s'): The Z axis is used in screen space as 'y' and the distance cannot be zero."), *SourceGeometryName);
+		UE_LOGF(LogDisplayClusterRender, Error, "MeshComponentProxyData::NormalizeToScreenSpace('%ls'): The Z axis is used in screen space as 'y' and the distance cannot be zero.", *SourceGeometryName);
 		bIsValidMeshAxis = false;
 	}
 
@@ -230,7 +230,7 @@ void FDisplayClusterRender_MeshComponentProxyData::ImplNormalizeToScreenSpace()
 		if (AspectRatio > 10)
 		{
 			// just warning, experimental
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("MeshComponentProxyData::NormalizeToScreenSpace('%s'): Aspect ratio is to big '%f'- <%f,%f>"), *SourceGeometryName, AspectRatio, ScreenSize.X, ScreenSize.Y);
+			UE_LOGF(LogDisplayClusterRender, Warning, "MeshComponentProxyData::NormalizeToScreenSpace('%ls'): Aspect ratio is to big '%f'- <%f,%f>", *SourceGeometryName, AspectRatio, ScreenSize.X, ScreenSize.Y);
 		}
 	}
 
@@ -242,7 +242,7 @@ void FDisplayClusterRender_MeshComponentProxyData::ImplNormalizeToScreenSpace()
 		NumTriangles = 0;
 		NumVertices = 0;
 
-		UE_LOG(LogDisplayClusterRender, Error, TEXT("MeshComponentProxyData::NormalizeToScreenSpace('%s') Invalid mesh. Expected mesh axis: Z=UP(screen Y), Y=RIGHT(screen X), X=NotUsed"), *SourceGeometryName);
+		UE_LOGF(LogDisplayClusterRender, Error, "MeshComponentProxyData::NormalizeToScreenSpace('%ls') Invalid mesh. Expected mesh axis: Z=UP(screen Y), Y=RIGHT(screen X), X=NotUsed", *SourceGeometryName);
 		return;
 	}
 
@@ -295,7 +295,7 @@ void FDisplayClusterRender_MeshComponentProxyData::ImplRemoveInvisibleFaces()
 
 	if (RemovedFacesNum)
 	{
-		UE_LOG(LogDisplayClusterRender, Error, TEXT("MeshComponentProxyData::RemoveInvisibleFaces('%s') Removed %d/%d faces"), *SourceGeometryName, RemovedFacesNum, FacesNum);
+		UE_LOGF(LogDisplayClusterRender, Error, "MeshComponentProxyData::RemoveInvisibleFaces('%ls') Removed %d/%d faces", *SourceGeometryName, RemovedFacesNum, FacesNum);
 	}
 }
 

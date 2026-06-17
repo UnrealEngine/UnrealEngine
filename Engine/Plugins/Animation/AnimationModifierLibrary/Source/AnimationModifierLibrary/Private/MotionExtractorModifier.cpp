@@ -32,14 +32,14 @@ void UMotionExtractorModifier::OnApply_Implementation(UAnimSequence* Animation)
 {
 	if (Animation == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("MotionExtractorModifier failed. Reason: Invalid Animation"));
+		UE_LOGF(LogAnimation, Error, "MotionExtractorModifier failed. Reason: Invalid Animation");
 		return;
 	}
 
 	USkeleton* Skeleton = Animation->GetSkeleton();
 	if (Skeleton == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("MotionExtractorModifier failed. Reason: Animation with invalid Skeleton. Animation: %s"),
+		UE_LOGF(LogAnimation, Error, "MotionExtractorModifier failed. Reason: Animation with invalid Skeleton. Animation: %ls",
 			*GetNameSafe(Animation));
 		return;
 	}
@@ -47,7 +47,7 @@ void UMotionExtractorModifier::OnApply_Implementation(UAnimSequence* Animation)
 	const int32 BoneIndex = Skeleton->GetReferenceSkeleton().FindBoneIndex(BoneName);
 	if (BoneIndex == INDEX_NONE)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("MotionExtractorModifier failed. Reason: Invalid Bone Index. BoneName: %s Animation: %s Skeleton: %s"),
+		UE_LOGF(LogAnimation, Error, "MotionExtractorModifier failed. Reason: Invalid Bone Index. BoneName: %ls Animation: %ls Skeleton: %ls",
 			*BoneName.ToString(), *GetNameSafe(Animation), *GetNameSafe(Skeleton));
 		return;
 	}
@@ -59,7 +59,7 @@ void UMotionExtractorModifier::OnApply_Implementation(UAnimSequence* Animation)
 		RelativeToBoneIndex = Skeleton->GetReferenceSkeleton().FindBoneIndex(RelativeToBoneName);
 		if (RelativeToBoneIndex == INDEX_NONE)
 		{
-			UE_LOG(LogAnimation, Error, TEXT("MotionExtractorModifier failed. Reason: Invalid Bone Index for RelativeToBoneName. BoneName: %s Animation: %s Skeleton: %s"),
+			UE_LOGF(LogAnimation, Error, "MotionExtractorModifier failed. Reason: Invalid Bone Index for RelativeToBoneName. BoneName: %ls Animation: %ls Skeleton: %ls",
 				*BoneName.ToString(), *GetNameSafe(Animation), *GetNameSafe(Skeleton));
 			return;
 		}
@@ -71,7 +71,7 @@ void UMotionExtractorModifier::OnApply_Implementation(UAnimSequence* Animation)
 	// Ideally we would disable these options when any of those motion types are selected but AnimModifier doesn't support Details Customization atm.
 	if((MotionType == EMotionExtractor_MotionType::Translation || MotionType == EMotionExtractor_MotionType::Rotation || MotionType == EMotionExtractor_MotionType::Scale) && Axis > EMotionExtractor_Axis::Z)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("MotionExtractorModifier failed. Reason: Only X, Y or Z axes are valid options for the selected motion type"));
+		UE_LOGF(LogAnimation, Error, "MotionExtractorModifier failed. Reason: Only X, Y or Z axes are valid options for the selected motion type");
 		return;
 	}
 

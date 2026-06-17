@@ -25,6 +25,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Retargeter/RetargetOps/SpeedPlantingOp.h"
 #include "CurveUtils.h"
+#include "Animation/AnimData/IAnimationDataModel.h"
+#include "Animation/AnimCurveTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetBatchOperation)
 
@@ -38,6 +40,10 @@ int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperat
 
 	for (TWeakObjectPtr<UObject> AssetPtr : Context.AssetsToRetarget)
 	{
+		if (!AssetPtr.IsValid())
+		{
+			continue;
+		}
 		UObject* Asset = AssetPtr.Get();
 		if (UAnimationAsset* AnimAsset = Cast<UAnimationAsset>(Asset))
 		{
@@ -69,11 +75,15 @@ int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperat
 		else if (UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(Asset))
 		{
 			// Add parents blueprint. 
-			UAnimBlueprint* ParentBP = Cast<UAnimBlueprint>(AnimBlueprint->ParentClass->ClassGeneratedBy);
+			UAnimBlueprint* ParentBP = (AnimBlueprint->ParentClass && AnimBlueprint->ParentClass->ClassGeneratedBy)
+				? Cast<UAnimBlueprint>(AnimBlueprint->ParentClass->ClassGeneratedBy)
+				: nullptr;
 			while (ParentBP)
 			{
 				AnimBlueprintsToRetarget.AddUnique(ParentBP);
-				ParentBP = Cast<UAnimBlueprint>(ParentBP->ParentClass->ClassGeneratedBy);
+				ParentBP = (ParentBP->ParentClass && ParentBP->ParentClass->ClassGeneratedBy)
+					? Cast<UAnimBlueprint>(ParentBP->ParentClass->ClassGeneratedBy)
+					: nullptr;
 			}
 				
 			AnimBlueprintsToRetarget.AddUnique(AnimBlueprint);				
@@ -86,14 +96,20 @@ int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperat
 		// Do this first as it can add complex assets to the retarget array which will need to be processed next.
 		for (UAnimBlueprint* AnimBlueprint : AnimBlueprintsToRetarget)
 		{
-			GetAllAnimationSequencesReferredInBlueprint(AnimBlueprint, AnimationAssetsToRetarget);
+			if (IsValid(AnimBlueprint) && AnimBlueprint->GetAnimBlueprintGeneratedClass() != nullptr)
+			{
+				GetAllAnimationSequencesReferredInBlueprint(AnimBlueprint, AnimationAssetsToRetarget);
+			}
 		}
 
 		int32 AssetIndex = 0;
 		while (AssetIndex < AnimationAssetsToRetarget.Num())
 		{
 			UAnimationAsset* AnimAsset = AnimationAssetsToRetarget[AssetIndex++];
-			AnimAsset->HandleAnimReferenceCollection(AnimationAssetsToRetarget, true);
+			if (IsValid(AnimAsset))
+			{
+				AnimAsset->HandleAnimReferenceCollection(AnimationAssetsToRetarget, true);
+			}
 		}
 	}
 
@@ -276,14 +292,20 @@ void UIKRetargetBatchOperation::RetargetAssets(
 	}
 
 	// convert the animation using the IK retargeter	
-	// initialize the retarget processor
 	FIKRetargetProcessor Processor;
 	FRetargetProfile RetargetProfile;
 	RetargetProfile.FillProfileWithAssetSettings(Context.IKRetargetAsset);
-	Processor.Initialize(Context.SourceMesh, Context.TargetMesh, Context.IKRetargetAsset, RetargetProfile);
+	// initialize the retarget processor
+	FRetargetInitParameters Params;
+	Params.SourceSkeletalMesh = Context.SourceMesh;
+	Params.TargetSkeletalMesh = Context.TargetMesh;
+	Params.RetargeterAsset = Context.IKRetargetAsset;
+	Params.CustomProfile = &RetargetProfile;
+	Params.bSuppressWarnings = false;
+	Processor.Initialize(Params);
 	if (!Processor.IsInitialized())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Unable to initialize the IK Retargeter. Newly created animations were not retargeted!"));
+		UE_LOGF(LogTemp, Warning, "Unable to initialize the IK Retargeter. Newly created animations were not retargeted!");
 		return;
 	}
 
@@ -313,7 +335,9 @@ void UIKRetargetBatchOperation::RetargetAssets(
 		AnimBlueprint->SetPreviewMesh(Context.TargetMesh);
 
 		// if they have parent blueprint, make sure to re-link to the new one also
-		UAnimBlueprint* CurrentParentBP = Cast<UAnimBlueprint>(AnimBlueprint->ParentClass->ClassGeneratedBy);
+		UAnimBlueprint* CurrentParentBP = AnimBlueprint->ParentClass
+			? Cast<UAnimBlueprint>(AnimBlueprint->ParentClass->ClassGeneratedBy)
+			: nullptr;
 		if (CurrentParentBP)
 		{
 			UAnimBlueprint* const * ParentBP = DuplicatedBlueprints.Find(CurrentParentBP);
@@ -367,7 +391,25 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 	{
 		SpeedCurveNames.Append(SpeedPlantingOp->GetRequiredSpeedCurves());
 	}
-	
+
+	// build a map of all curve names that are bound to override set properties
+	// this mirrors FAnimNode_RetargetPoseFromMesh::CopyBoundCurveValues() for the offline batch path
+	TMap<FName, float> BoundCurveValues;
+	for (const TTuple<FName, FRetargetOverrideSet>& OverrideSet : Context.IKRetargetAsset->GetOverrideSets())
+	{
+		for (const FRetargetOpOverrides& OpOverrides : OverrideSet.Value.OpOverrides)
+		{
+			for (const FRetargetOpPropertyOverride& PropertyOverride : OpOverrides.PropertyOverrides)
+			{
+				const FName BoundCurveName = PropertyOverride.GetBoundCurveName();
+				if (!BoundCurveName.IsNone())
+				{
+					BoundCurveValues.Emplace(BoundCurveName, 0.0f);
+				}
+			}
+		}
+	}
+
 	// while retargeting, record a map of (sequence name, curve name) for any curve missing in a sequence
 	TMap<FString, TSet<FName>> MissingSpeedCurves;
 	
@@ -478,9 +520,26 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 			
 			// let the retargeter scale the input pose
 			OutProcessor.ApplySourceScaleToPose(SourceComponentPose);
+			
+			// Let ops sample data directly from anim sequence
+			OutProcessor.UpdateOpsFromAnimSequence(SourceSequence, TimeAtCurrentFrame);
+
+			// sample curve-bound override values from the source sequence at the current frame time
+			for (TTuple<FName, float>& BoundCurve : BoundCurveValues)
+			{
+				BoundCurve.Value = SourceSequence->HasCurveData(BoundCurve.Key, bForceUseRawData)
+					? SourceSequence->EvaluateCurveData(BoundCurve.Key, FAnimExtractContext(static_cast<double>(TimeAtCurrentFrame)))
+					: 0.0f;
+			}
 
 			// run the retargeter
-			const TArray<FTransform>& TargetComponentPose = OutProcessor.RunRetargeter(SourceComponentPose, SettingsProfile, DeltaTime);
+			FRetargetRunParameters Params;
+			Params.SourceGlobalPose = &SourceComponentPose;
+			Params.Profile = &SettingsProfile;
+			Params.OverrideSetsToApply = Context.OverrideSetNames;
+			Params.BoundCurveValues = BoundCurveValues.IsEmpty() ? nullptr : &BoundCurveValues;
+			Params.DeltaTime = DeltaTime;
+			const TArray<FTransform>& TargetComponentPose = OutProcessor.RunRetargeter(Params);
 
 			// convert to a local-space pose
 			TArray<FTransform> TargetLocalPose = TargetComponentPose;
@@ -518,7 +577,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 	{
 		for (const FName& MissingCurve : Pair.Value)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("IK Retarget Batch Operation: Missing speed curve, %s on sequence %s."), *MissingCurve.ToString(), *Pair.Key);	
+			UE_LOGF(LogTemp, Warning, "IK Retarget Batch Operation: Missing speed curve, %ls on sequence %ls.", *MissingCurve.ToString(), *Pair.Key);	
 		}
 	}
 }
@@ -536,8 +595,8 @@ void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationCon
 			for (const FInstancedStruct& OpStruct : InOpStack)
 			{
 				const UStruct* StructType = OpStruct.GetScriptStruct();
-				if (StructType && StructType->IsChildOf(FIKRetargetOpBase::StaticStruct()) &&
-					OpStruct.Get<FIKRetargetOpBase>().HasCurveProcessing())
+				if (StructType && StructType->IsChildOf(FIKRetargetCurvesOpBase::StaticStruct()) &&
+					OpStruct.Get<FIKRetargetCurvesOpBase>().HasCurveProcessing())
 				{
 					return false;
 				}
@@ -574,22 +633,27 @@ void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationCon
 		constexpr bool bShouldTransact = false;
 		TargetSeqController.OpenBracket(FText::FromString("Applying Curve Operations"), bShouldTransact);
 
-		FIKRetargetOpBase::FFrameValues InputCurveFrameValues;
-		FIKRetargetOpBase::FCurveData InputCurveMetaData;
+		FIKRetargetCurvesOpBase::FFrameValues InputCurveFrameValues;
+		FIKRetargetCurvesOpBase::FCurveData InputCurveMetaData;
 
 		TArray<FFrameTime> InputFrameTimes;
 		bool bLoadedData = FCurveUtils::LoadCurveValuesFromAnimSequence(SourceSequence, SourceSkeleton, InputCurveMetaData.Names, InputFrameTimes, InputCurveFrameValues, InputCurveMetaData.Flags, InputCurveMetaData.Colors);
 		if (bLoadedData)
 		{
-			FIKRetargetOpBase::FFrameValues OutputCurveFrameValues;
-			FIKRetargetOpBase::FCurveData OutputCurveMetaData;
+			// Save a copy of the original (pre-op) per-frame values so we can detect which
+			// curves were actually modified by a curve op. Unmodified curves will be copied
+			// directly from source to preserve tangents and exact key times.
+			const FIKRetargetCurvesOpBase::FFrameValues OriginalCurveFrameValues = InputCurveFrameValues;
+
+			FIKRetargetCurvesOpBase::FFrameValues OutputCurveFrameValues;
+			FIKRetargetCurvesOpBase::FCurveData OutputCurveMetaData;
 
 			for (const FInstancedStruct& OpStruct : InProcessor.GetRetargetOps())
 			{
 				const UStruct* StructType = OpStruct.GetScriptStruct();
-				if (StructType)
+				if (StructType && StructType->IsChildOf(FIKRetargetCurvesOpBase::StaticStruct()))
 				{
-					const FIKRetargetOpBase& Op = OpStruct.Get<FIKRetargetOpBase>();
+					const FIKRetargetCurvesOpBase& Op = OpStruct.Get<FIKRetargetCurvesOpBase>();
 					if (Op.IsEnabled())
 					{
 						Op.ProcessAnimSequenceCurves(InputCurveMetaData, InputCurveFrameValues, OutputCurveMetaData, OutputCurveFrameValues);
@@ -604,12 +668,12 @@ void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationCon
 			// set the output values and metadata into the anim sequence
 			// note that outputs are contained in the Input data variables since they are moved there after each operation
 			const FFrameRate InputFrameRate = FCurveUtils::GetAnimSequenceRate(SourceSequence);
-			AddCurveValuesToAnimSequence(SourceSkeleton, InputCurveMetaData, InputCurveFrameValues, InputFrameRate, InputFrameTimes, bShouldTransact, TargetSeqController);
+			AddCurveValuesToAnimSequence(SourceSequence, SourceSkeleton, TargetSkeleton, InputCurveMetaData, InputCurveFrameValues, OriginalCurveFrameValues, InputFrameRate, InputFrameTimes, bShouldTransact, TargetSeqController);
 		}
 			
 		if(!bLoadedData)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("No animation curves found for retargeting in Anim Sequence: %s"), *SourceSequence->GetName());
+			UE_LOGF(LogTemp, Warning, "No animation curves found for retargeting in Anim Sequence: %ls", *SourceSequence->GetName());
 		}
 
 		TargetSeqController.CloseBracket(bShouldTransact);
@@ -617,32 +681,73 @@ void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationCon
 }
 
 
-void UIKRetargetBatchOperation::AddCurveValuesToAnimSequence(USkeleton* InTargetSkeleton, const FIKRetargetOpBase::FCurveData& InCurveMetaData, const FIKRetargetOpBase::FFrameValues& InCurveValuesPerFrame, 
-	const FFrameRate& InFrameRate, const TArray<FFrameTime> & InFrameTimes, bool bInShouldTransact, IAnimationDataController& OutTargetSeqController) const
+void UIKRetargetBatchOperation::AddCurveValuesToAnimSequence(
+	const UAnimSequence* InSourceSequence,
+	USkeleton* InSourceSkeleton,
+	USkeleton* InTargetSkeleton,
+	const FIKRetargetCurvesOpBase::FCurveData& InCurveMetaData,
+	const FIKRetargetCurvesOpBase::FFrameValues& InCurveValuesPerFrame,
+	const FIKRetargetCurvesOpBase::FFrameValues& InOriginalCurveValuesPerFrame,
+	const FFrameRate& InFrameRate,
+	const TArray<FFrameTime>& InFrameTimes,
+	bool bInShouldTransact,
+	IAnimationDataController& OutTargetSeqController) const
 {
 	// remove existing float curves, as we will replace them all
 	OutTargetSeqController.RemoveAllCurvesOfType(ERawCurveTrackTypes::RCT_Float, bInShouldTransact);
 
-	// AnimSequence should start on frame 0
-	double TimeOffset = 0;
-	if (InFrameTimes.Num() != 0)
-	{
-		TimeOffset = InFrameRate.AsSeconds(InFrameTimes[0]);
-	}
+	const IAnimationDataModel* SourceDataModel = InSourceSequence->GetDataModel();
 
 	for (int32 CurveIndex = 0; CurveIndex < InCurveMetaData.Names.Num(); CurveIndex++)
 	{
-		FAnimationCurveIdentifier CurveId = UAnimationCurveIdentifierExtensions::GetCurveIdentifier(InTargetSkeleton, InCurveMetaData.Names[CurveIndex], ERawCurveTrackTypes::RCT_Float);
+		const FName& CurveName = InCurveMetaData.Names[CurveIndex];
+		FAnimationCurveIdentifier CurveId = UAnimationCurveIdentifierExtensions::GetCurveIdentifier(InTargetSkeleton, CurveName, ERawCurveTrackTypes::RCT_Float);
 
-		if (CurveId.IsValid())
+		if (!CurveId.IsValid())
 		{
-			OutTargetSeqController.AddCurve(CurveId, InCurveMetaData.Flags[CurveIndex], bInShouldTransact);
+			continue;
+		}
 
+		OutTargetSeqController.AddCurve(CurveId, InCurveMetaData.Flags[CurveIndex], bInShouldTransact);
+
+		// Detect whether this curve was modified by any curve op by comparing the final
+		// per-frame values against the original values loaded from source.
+		bool bCurveWasModified = InCurveValuesPerFrame.Num() != InOriginalCurveValuesPerFrame.Num();
+		if (!bCurveWasModified)
+		{
+			for (int32 FrameIndex = 0; FrameIndex < InCurveValuesPerFrame.Num() && !bCurveWasModified; FrameIndex++)
+			{
+				const TOptional<float> Original = InOriginalCurveValuesPerFrame[FrameIndex].IsValidIndex(CurveIndex) ? InOriginalCurveValuesPerFrame[FrameIndex][CurveIndex] : TOptional<float>();
+				const TOptional<float> Modified = InCurveValuesPerFrame[FrameIndex].IsValidIndex(CurveIndex) ? InCurveValuesPerFrame[FrameIndex][CurveIndex] : TOptional<float>();
+				if (Original.IsSet() != Modified.IsSet() || (Original.IsSet() && !FMath::IsNearlyEqual(Original.GetValue(), Modified.GetValue())))
+				{
+					bCurveWasModified = true;
+				}
+			}
+		}
+
+		if (!bCurveWasModified)
+		{
+			// Curve was not modified by any op — copy keys directly from source to preserve
+			// tangents and exact key times (including negative-frame keys).
+			const FAnimationCurveIdentifier SourceCurveId = UAnimationCurveIdentifierExtensions::FindCurveIdentifier(InSourceSkeleton, CurveName, ERawCurveTrackTypes::RCT_Float);
+			if (const FFloatCurve* SourceCurve = SourceDataModel->FindFloatCurve(SourceCurveId))
+			{
+				for (const FRichCurveKey& Key : SourceCurve->FloatCurve.Keys)
+				{
+					OutTargetSeqController.SetCurveKey(CurveId, Key, bInShouldTransact);
+				}
+			}
+		}
+		else
+		{
+			// Curve was modified by a curve op — write baked per-frame values.
+			// Tangent data is not preserved in this path as the op pipeline works on
+			// sampled values rather than spline keys.
 			for (int32 FrameIndex = 0; FrameIndex < InFrameTimes.Num(); FrameIndex++)
 			{
-				const double Time = InFrameRate.AsSeconds(InFrameTimes[FrameIndex]) - TimeOffset;
+				const double Time = InFrameRate.AsSeconds(InFrameTimes[FrameIndex]);
 				const TOptional<float> Value = InCurveValuesPerFrame[FrameIndex][CurveIndex];
-
 				if (Value.IsSet())
 				{
 					OutTargetSeqController.SetCurveKey(CurveId, FRichCurveKey(static_cast<float>(Time), Value.GetValue()), bInShouldTransact);
@@ -710,6 +815,12 @@ void UIKRetargetBatchOperation::NotifyUserOfResults(
 	const FIKRetargetBatchOperationContext& Context,
 	FScopedSlowTask& Progress) const
 {
+	// skip UI interaction if batch retargeter is ran in headless mode
+	if (IsRunningCommandlet() || FApp::IsUnattended() )
+	{
+		return;
+	}
+	
 	// gather newly created objects
 	TArray<UObject*> NewAssets;
 	GetNewAssets(NewAssets);
@@ -718,7 +829,10 @@ void UIKRetargetBatchOperation::NotifyUserOfResults(
 	TArray<FAssetData> CurrentSelection;
 	for(UObject* NewObject : NewAssets)
 	{
-		CurrentSelection.Add(FAssetData(NewObject));
+		if (NewObject)
+		{
+			CurrentSelection.Add(FAssetData(NewObject));
+		}
 	}
 	const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 	ContentBrowserModule.Get().SyncBrowserToAssets(CurrentSelection);
@@ -742,7 +856,7 @@ void UIKRetargetBatchOperation::NotifyUserOfResults(
 		// log details of what assets were created
 		for (const UObject* NewAsset : NewAssets)
 		{
-			UE_LOG(LogTemp, Display, TEXT("Duplicate and Retarget - New Asset Created: %s"), *NewAsset->GetName());
+			UE_LOGF(LogTemp, Display, "Duplicate and Retarget - New Asset Created: %ls", *NewAsset->GetName());
 		}
 	
 		// notify user that retarget completed
@@ -825,36 +939,37 @@ void FAdditiveRetargetSettings::RestoreOnAsset() const
 	SequenceAsset->RefPoseSeq = RefPoseSeq;
 }
 
-TArray<FAssetData> UIKRetargetBatchOperation::DuplicateAndRetarget(
-	const TArray<FAssetData>& AssetsToRetarget,
-	USkeletalMesh* SourceMesh,
-	USkeletalMesh* TargetMesh,
-	UIKRetargeter* IKRetargetAsset,
-	const FString& Search,
-	const FString& Replace,
-	const FString& Prefix,
-	const FString& Suffix,
-	const bool bIncludeReferencedAssets,
-	const bool bOverwriteExistingFiles)
+TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetarget(const FIKRetargetBatchOperationInputs& Inputs)
 {
 	// fill the context with all the data needed to run a batch retarget
 	FIKRetargetBatchOperationContext Context;
-	for (const FAssetData& Asset : AssetsToRetarget)
+	for (const FAssetData& Asset : Inputs.AssetsToRetarget)
 	{
-		if (UObject* Object = Cast<UObject>(Asset.GetAsset()))
+		if (UObject* Object = Asset.GetAsset())
 		{
-			Context.AssetsToRetarget.Add(Object); // convert asset data to soft refs
+			Context.AssetsToRetarget.Add(Object);
 		}
 	}
-	Context.SourceMesh = SourceMesh;
-	Context.TargetMesh = TargetMesh;
-	Context.IKRetargetAsset = IKRetargetAsset;
-	Context.NameRule.Prefix = Prefix;
-	Context.NameRule.Suffix = Suffix;
-	Context.NameRule.ReplaceFrom = Search;
-	Context.NameRule.ReplaceTo = Replace;
-	Context.bIncludeReferencedAssets = bIncludeReferencedAssets;
-	Context.bOverwriteExistingFiles = bOverwriteExistingFiles;
+
+	Context.SourceMesh = Inputs.SourceMesh;
+	Context.TargetMesh = Inputs.TargetMesh;
+	Context.IKRetargetAsset = Inputs.IKRetargetAsset;
+	
+	Context.NameRule.Prefix = Inputs.Prefix;
+	Context.NameRule.Suffix = Inputs.Suffix;
+	Context.NameRule.ReplaceFrom = Inputs.Search;
+	Context.NameRule.ReplaceTo = Inputs.Replace;
+	
+	if (!Inputs.TargetPath.IsEmpty())
+	{
+		Context.NameRule.FolderPath = Inputs.TargetPath;
+	}
+
+	Context.bUseSourcePath = Inputs.bUseSourcePath;
+	Context.bIncludeReferencedAssets = Inputs.bIncludeReferencedAssets;
+	Context.bOverwriteExistingFiles = Inputs.bOverwriteExistingFiles;
+	Context.bRetainAdditiveFlags = Inputs.bRetainAdditiveFlags;
+	Context.OverrideSetNames = Inputs.InOverrideSetNames;
 
 	// actually run the batch operation
 	UIKRetargetBatchOperation* BatchOperation = NewObject<UIKRetargetBatchOperation>();
@@ -872,6 +987,39 @@ TArray<FAssetData> UIKRetargetBatchOperation::DuplicateAndRetarget(
 	return Results;
 }
 
+TArray<FAssetData> UIKRetargetBatchOperation::DuplicateAndRetarget(
+	const TArray<FAssetData>& AssetsToRetarget,
+	USkeletalMesh* SourceMesh,
+	USkeletalMesh* TargetMesh,
+	UIKRetargeter* IKRetargetAsset,
+	const FString& Search,
+	const FString& Replace,
+	const FString& Prefix,
+	const FString& Suffix,
+	const FString& TargetPath,
+	const bool bUseSourcePath,
+	const bool bIncludeReferencedAssets,
+	const bool bOverwriteExistingFiles)
+{
+	// pack parameters into the new struct
+	FIKRetargetBatchOperationInputs Inputs;
+	Inputs.AssetsToRetarget = AssetsToRetarget;
+	Inputs.SourceMesh = SourceMesh;
+	Inputs.TargetMesh = TargetMesh;
+	Inputs.IKRetargetAsset = IKRetargetAsset;
+	Inputs.Search = Search;
+	Inputs.Replace = Replace;
+	Inputs.Prefix = Prefix;
+	Inputs.Suffix = Suffix;
+	Inputs.TargetPath = TargetPath;
+	Inputs.bUseSourcePath = bUseSourcePath;
+	Inputs.bIncludeReferencedAssets = bIncludeReferencedAssets;
+	Inputs.bOverwriteExistingFiles = bOverwriteExistingFiles;
+
+	// route the call to the new consolidated function
+	return RunBatchRetarget(Inputs);
+}
+
 void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Context)
 {
 	Reset();
@@ -880,41 +1028,31 @@ void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Co
 	const int32 NumAssets = GenerateAssetLists(Context);
 	if (NumAssets == 0)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Batch retarget aborted. No animation assets were specified."));
+		UE_LOGF(LogTemp, Warning, "Batch retarget aborted. No animation assets were specified.");
 		return;
 	}
 
 	// validate a retarget asset was provided
 	if (!Context.IKRetargetAsset)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Batch retarget aborted. No IK Retargeter asset was specified."));
+		UE_LOGF(LogTemp, Warning, "Batch retarget aborted. No IK Retargeter asset was specified.");
 		return;
 	}
 
-	// validate a source IK rig was provided
-	const UIKRigDefinition* SrcIKRig = Context.IKRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Source);
-	if (!SrcIKRig)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("Batch retarget aborted. Specified IK Retargeter does not reference a source IK Rig."));
-		return;
-	}
-
-	// validate a target IK rig was provided
-	const UIKRigDefinition* TgtIKRig = Context.IKRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target);
-	if (!TgtIKRig)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("Batch retarget aborted. Specified IK Retargeter does not reference a target IK Rig."));
-		return;
-	}
-
+	
 	// validate a source mesh was provided
 	if (!Context.SourceMesh)
 	{
 		// fallback to mesh provided by IK Rig
-		Context.SourceMesh = SrcIKRig->GetPreviewMesh();
+		const UIKRigDefinition* SrcIKRig = Context.IKRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Source);
+		if (SrcIKRig)
+		{
+			Context.SourceMesh = SrcIKRig->GetPreviewMesh();
+		}
+		
 		if (!Context.SourceMesh)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Batch retarget aborted. No source mesh was specified and the source IK Rig did not have one. "));
+			UE_LOGF(LogTemp, Warning, "Batch retarget aborted. No source mesh was specified and the source IK Rig did not have one. ");
 			return;	
 		}
 	}
@@ -923,10 +1061,15 @@ void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Co
 	if (!Context.TargetMesh)
 	{
 		// fallback to mesh provided by IK Rig
-		Context.TargetMesh = TgtIKRig->GetPreviewMesh();
+		const UIKRigDefinition* TgtIKRig = Context.IKRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target);
+		if (TgtIKRig)
+		{
+			Context.TargetMesh = TgtIKRig->GetPreviewMesh();
+		}
+		
 		if (!Context.TargetMesh)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Batch retarget aborted. No target mesh was specified and the target IK Rig did not have one. "));
+			UE_LOGF(LogTemp, Warning, "Batch retarget aborted. No target mesh was specified and the target IK Rig did not have one. ");
 			return;
 		}
 	}

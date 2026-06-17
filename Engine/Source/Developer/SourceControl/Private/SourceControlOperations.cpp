@@ -67,7 +67,7 @@ FDownloadFile::FDownloadFile(FStringView InTargetDirectory)
 	FText Reason;
 	if (!FPaths::ValidatePath(TargetDirectory, &Reason))
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Path '%s' passed to FDownloadFile is invalid due to: %s"), 
+		UE_LOGF(LogSourceControl, Error, "Path '%ls' passed to FDownloadFile is invalid due to: %ls", 
 			*TargetDirectory, *Reason.ToString());
 	}
 }

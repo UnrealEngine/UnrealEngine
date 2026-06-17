@@ -184,6 +184,11 @@ struct FDeviceButtonState
 		bReleased = bReleasedIn;
 		bDoubleClicked = bDoubleClickedIn;
 	}
+	
+	bool IsValid() const
+	{
+		return Button.IsValid();
+	}
 };
 
 
@@ -240,6 +245,18 @@ struct FMouseInputDeviceState
 	UPROPERTY(transient, BlueprintReadWrite, Category = MouseInputDeviceState)
 	FRay WorldRay;
 
+	/** The 2D position of the mouse, unconstrained by screen real-estate. Computed by summing unbound deltas. */
+	UPROPERTY(transient, BlueprintReadWrite, Category = MouseInputDeviceState)
+	FVector2D UnboundedPosition2D;
+
+	/** Change in 2D mouse position, valid also for movements outside the display bounds */
+	UPROPERTY(transient, BlueprintReadWrite, Category = MouseInputDeviceState)
+	FVector2D UnboundedMouseDelta2D;
+
+	/** Ray into current 3D scene at current unbounded 2D mouse position */
+	UPROPERTY(transient, BlueprintReadWrite, Category = MouseInputDeviceState)
+	FRay UnboundedWorldRay;
+
 	FMouseInputDeviceState()
 	{
 		Left = FDeviceButtonState(EKeys::LeftMouseButton);
@@ -249,6 +266,9 @@ struct FMouseInputDeviceState
 		Position2D = FVector2D::ZeroVector;
 		Delta2D = FVector2D::ZeroVector;
 		WorldRay = FRay();
+		UnboundedPosition2D = FVector2D::ZeroVector;
+		UnboundedMouseDelta2D = FVector2D::ZeroVector;
+		UnboundedWorldRay = FRay();
 	}
 };
 
@@ -259,10 +279,13 @@ struct FMouseInputDeviceState
  * Assumption is that the state refers to a single physical input device,
  * ie InputDevice field is a single value of EInputDevices and not a combination.
  */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FInputDeviceState
 {
 	GENERATED_BODY()
+
+	UE_EXPERIMENTAL(5.8, "Experimental extension that allows for generic access to state via FKey.")
+	DECLARE_DELEGATE_RetVal_OneParam(FDeviceButtonState, FGetDeviceButtonState, const FKey&);
 
 	/** Which InputDevice member is valid in this state */
 	UPROPERTY(transient, BlueprintReadWrite, Category = MouseInputDeviceState)
@@ -321,9 +344,15 @@ struct FInputDeviceState
 	{
 		return ((InputDevice & DeviceType) != EInputDevices::None);
 	}
+	
+	/** @return The state for the current button. */
+	UE_EXPERIMENTAL(5.8, "Experimental extension that allows for generic access to state via FKey.")
+	INTERACTIVETOOLSFRAMEWORK_API FDeviceButtonState GetButtonState(const FKey& Key) const;
 
-
-
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.8, "Experimental extension that allows for generic access to state via FKey.")
+	FGetDeviceButtonState OnGetButtonStateFallback;
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	//
 	// utility functions to pass as lambdas

@@ -3,6 +3,7 @@
 #include "ZenFileSystemManifest.h"
 
 #include "Algo/Sort.h"
+#include "Cooker/ICookSandbox.h"
 #include "HAL/PlatformFileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/IPluginManager.h"
@@ -169,6 +170,13 @@ public:
 	/** Return the subfolder used for localization assets based on the project's Internationalization settings. */
 	FString GetInternationalizationPresetPath();
 
+	/**
+	 * Find the cooked path for the given source-domain path from the CookSandbox, and if found, return the
+	 * cookedpath and the (Client,LocalRoot) pair the cookedpath is under.
+	 */
+	bool TryGetCookedPathOfSourceDomainPath(const FString& SourceDomainPath, FString& OutCookedPath,
+		FString& OutClientRoot, FString& OutLocalRoot);
+
 	/** Return bSSLCertificatesWillStage from network settings for the cook's targetplatform, false by default. */
 	bool IsSSLCertificatesWillStage();
 
@@ -177,6 +185,9 @@ public:
 
 	/** Return true if the manifest should gather files from the Project. This can be false during DLC cooks. */
 	bool IsIncludeProject();
+
+	/** Return the relative path from LocalRoot to LocalFilePath joined onto ClientRoot. */
+	static FString ConvertLocalPathToClientPath(const FString& ClientRoot, const FString& LocalRoot, FStringView LocalFilePath);
 
 private:
 	void PopulatePlatformDirectoryNames();
@@ -212,10 +223,24 @@ FZenFileSystemManifest::FZenFileSystemManifest(const ITargetPlatform& InTargetPl
 
 	ServerRoot = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*FPaths::RootDir());
 	FPaths::NormalizeDirectoryName(ServerRoot);
-#if WITH_EDITOR
-	ReferencedSetClientPath = FString::Printf(TEXT("/{project}/Metadata/%s"), UE::Cook::GetReferencedSetFilename());
-#endif
 }
+
+#if WITH_EDITOR
+void FZenFileSystemManifest::ConstructReferencedSetClientPath(const FString& MetadataDirectoryPath)
+{
+	using namespace UE::ZenFileSystemManifest;
+	FString ReferencedSetLocalPath = FPaths::Combine(MetadataDirectoryPath, UE::Cook::GetReferencedSetFilename());
+	FString ProjectClientRoot = TEXT("/{project}");
+	FString ProjectLocalRoot = FPaths::Combine(CookDirectory, FApp::GetProjectName());
+	ReferencedSetClientPath = FManifestGenerator::ConvertLocalPathToClientPath(ProjectClientRoot,
+		ProjectLocalRoot, ReferencedSetLocalPath);
+	ReferencedSetClientPath.ReplaceInline(TEXT("\\"), TEXT("/"));
+}
+void FZenFileSystemManifest::SetCookSandbox(UE::Cook::ICookSandbox* InCookSandbox)
+{
+	CookSandbox = InCookSandbox;
+}
+#endif
 
 int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
 	const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& ReferencedPlugins)
@@ -277,14 +302,21 @@ int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
 		FString ContentDir = Plugin->GetContentDir();
 		FString LocalizationDir = ContentDir / TEXT("Localization");
 		FString ConfigDir = BaseDir / TEXT("Config");
-		UE_LOG(LogZenFileSystemManifest, Verbose, TEXT("Plugin '%s': BaseDir: '%s'"), *PluginName, *BaseDir);
+		UE_LOGF(LogZenFileSystemManifest, Verbose, "Plugin '%ls': BaseDir: '%ls'", *PluginName, *BaseDir);
 
 		FString ClientRoot;
 		FString LocalRoot;
+		FString CookedDir;
+		FString CookedClientRoot;
+		FString CookedLocalRoot;
 		Generator.GetPluginClientAndLocalRoots(Plugin, ClientRoot, LocalRoot);
 
 		Generator.AddSingleFile(ClientRoot, LocalRoot, UPluginFile);
 		Generator.AddFilesFromDirectory(ClientRoot, LocalRoot, LocalizationDir, true, &LocalizationFilter);
+		if (Generator.TryGetCookedPathOfSourceDomainPath(LocalizationDir, CookedDir, CookedClientRoot, CookedLocalRoot))
+		{
+			Generator.AddFilesFromDirectory(CookedClientRoot, CookedLocalRoot, CookedDir, true, &LocalizationFilter);
+		}
 		Generator.AddFilesFromDirectory(ClientRoot, LocalRoot, ConfigDir, true, &ConfigFilter);
 
 		// Next add any valid plugin extension directories of this plugin.
@@ -292,10 +324,14 @@ int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
 		{
 			FString ExtensionLocalizationDir = ExtensionBaseDir / TEXT("Content") / TEXT("Localization");
 			FString ExtensionConfigDir = ExtensionBaseDir / TEXT("Config");
-			UE_LOG(LogZenFileSystemManifest, Verbose, TEXT("Plugin '%s': ExtensionBaseDir: '%s'"), *PluginName, *ExtensionBaseDir);
+			UE_LOGF(LogZenFileSystemManifest, Verbose, "Plugin '%ls': ExtensionBaseDir: '%ls'", *PluginName, *ExtensionBaseDir);
 
 			Generator.AddFilesFromDirectory(ClientRoot, LocalRoot, ExtensionBaseDir, false, &PluginFilter);
 			Generator.AddFilesFromDirectory(ClientRoot, LocalRoot, ExtensionLocalizationDir, true, &LocalizationFilter);
+			if (Generator.TryGetCookedPathOfSourceDomainPath(ExtensionLocalizationDir, CookedDir, CookedClientRoot, CookedLocalRoot))
+			{
+				Generator.AddFilesFromDirectory(CookedClientRoot, CookedLocalRoot, CookedDir, true, &LocalizationFilter);
+			}
 			Generator.AddFilesFromDirectory(ClientRoot, LocalRoot, ExtensionConfigDir, true, &ConfigFilter);
 		}
 	}
@@ -303,7 +339,11 @@ int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
 	if (Generator.IsIncludeEngine())
 	{
 		FString InternationalizationPresetPath = Generator.GetInternationalizationPresetPath();
-		const TCHAR* ICUDataVersion = TEXT("icudt64l"); // TODO: Could this go into datadriven platform info? But it's basically always this.
+		// Source the ICU data folder name from the cook target's DataDrivenPlatformInfo.ini 
+		const FDataDrivenPlatformInfo& TargetDDPI = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(TargetPlatform.IniPlatformName());
+		const FString ICUDataVersion = !TargetDDPI.ICUDataVersion.IsEmpty()
+			? TargetDDPI.ICUDataVersion
+			: FString(TEXT("icudt64l")); // Fallback during the migration period for platforms that have not yet declared ICUDataVersion.
 		Generator.AddFilesFromDirectory(
 			FPaths::Combine(TEXT("/{engine}"),
 				TEXT("Content"), TEXT("Internationalization"), ICUDataVersion),
@@ -468,7 +508,7 @@ const FZenFileSystemManifestEntry& FZenFileSystemManifest::AddManifestEntry(cons
 	Entry.FileChunkId = FileChunkId;
 
 #if WITH_EDITOR
-	if (Entry.ClientPath == ReferencedSetClientPath)
+	if (!ReferencedSetClientPath.IsEmpty() && Entry.ClientPath == ReferencedSetClientPath)
 	{
 		ReferencedSet.Emplace(MoveTemp(Entry));
 		return *ReferencedSet;
@@ -573,9 +613,8 @@ FFileFilter& FManifestGenerator::GetBaseFilter()
 	return BaseFilter;
 }
 
-void FManifestGenerator::AddSingleFile(const FString& ClientRoot, const FString& LocalRoot, FStringView LocalFilePath)
+FString FManifestGenerator::ConvertLocalPathToClientPath(const FString& ClientRoot, const FString& LocalRoot, FStringView LocalFilePath)
 {
-	//TRACE_CPUPROFILER_EVENT_SCOPE(AddManifestEntry);
 	FString ClientPath(LocalFilePath);
 	// MakePathRelative calls GetPath (aka the parent path) on InRelativeTo argument before using it to look for the
 	// common prefix. Since we want our root paths to be used directly, rather than their parent path, add a
@@ -583,10 +622,25 @@ void FManifestGenerator::AddSingleFile(const FString& ClientRoot, const FString&
 	// to return the path before the terminating slash.
 	FPaths::MakePathRelativeTo(ClientPath, *(LocalRoot / TEXT("")));
 	ClientPath = FPaths::Combine(ClientRoot, ClientPath);
+	return ClientPath;
+}
+
+void FManifestGenerator::AddSingleFile(const FString& ClientRoot, const FString& LocalRoot, FStringView LocalFilePath)
+{
+	//TRACE_CPUPROFILER_EVENT_SCOPE(AddManifestEntry);
+	FString ClientPath(ConvertLocalPathToClientPath(ClientRoot, LocalRoot, LocalFilePath));
 
 	FString ServerRelativePath(LocalFilePath);
-	FPaths::MakePathRelativeTo(ServerRelativePath, *(UnrealEngineRootDir / TEXT("")));
-	ServerRelativePath = FString(TEXT("/")) + ServerRelativePath;
+
+	// MakePathRelative returns false if Target and Source are on different drives. If that's the case 
+	// we use the full path. Otherwise, we make the path relative to the root dir. 
+	// TODO: Absolute paths are not valid for use in paths on the zenserver , because they are supposed to be 
+	// transferable. We will need to add an ExternalProjectRoot token to ZenServer paths, which will require 
+	// some changes in zenserver to support.
+	if (FPaths::MakePathRelativeTo(ServerRelativePath, *(UnrealEngineRootDir / TEXT(""))))
+	{
+		ServerRelativePath = FString(TEXT("/")) + ServerRelativePath;
+	}
 
 	const FIoChunkId FileChunkId = CreateExternalFileChunkId(ClientPath);
 	Manifest.AddManifestEntry(
@@ -653,8 +707,8 @@ bool FManifestGenerator::TryAddFilesFromFlexDirectory(const FString& FullOrProje
 	}
 	else
 	{
-		UE_LOG(LogZenFileSystemManifest, Warning,
-			TEXT("Ignoring additional folder to stage that is not relative to the engine or project directory: %s"),
+		UE_LOGF(LogZenFileSystemManifest, Warning,
+			"Ignoring additional folder to stage that is not relative to the engine or project directory: %ls",
 			*FullOrProjectRelativePath);
 		return false;
 	}
@@ -670,8 +724,8 @@ void FManifestGenerator::AddFilesFromExtensionDirectories(const TCHAR* Extension
 		{
 			if (!LocalDir.StartsWith(EngineDir))
 			{
-				UE_LOG(LogZenFileSystemManifest, Warning,
-					TEXT("GetExtensionDirs on root directory '%s' unexpectedly returned folder '%s' that is not a subdirectory of the root directory."),
+				UE_LOGF(LogZenFileSystemManifest, Warning,
+					"GetExtensionDirs on root directory '%ls' unexpectedly returned folder '%ls' that is not a subdirectory of the root directory.",
 					*EngineDir, *LocalDir);
 				continue;
 			}
@@ -687,8 +741,8 @@ void FManifestGenerator::AddFilesFromExtensionDirectories(const TCHAR* Extension
 		{
 			if (!LocalDir.StartsWith(ProjectDir))
 			{
-				UE_LOG(LogZenFileSystemManifest, Warning,
-					TEXT("GetExtensionDirs on root directory '%s' unexpectedly returned folder '%s' that is not a subdirectory of the root directory."),
+				UE_LOGF(LogZenFileSystemManifest, Warning,
+					"GetExtensionDirs on root directory '%ls' unexpectedly returned folder '%ls' that is not a subdirectory of the root directory.",
 					*ProjectDir, *LocalDir);
 				continue;
 			}
@@ -742,17 +796,17 @@ TArray<TSharedRef<IPlugin>> FManifestGenerator::GetApplicablePlugins()
 			const FString& PluginName = Plugin->GetName();
 			if (bSkipDisabledPlugins && !Plugin->IsEnabled())
 			{
-				UE_LOG(LogZenFileSystemManifest, Verbose, TEXT("Skipping plugin '%s' because it is disabled."), *PluginName);
+				UE_LOGF(LogZenFileSystemManifest, Verbose, "Skipping plugin '%ls' because it is disabled.", *PluginName);
 				return true;
 			}
 			const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
 			if (!Descriptor.SupportsTargetPlatform(UBTPlatformString))
 			{
-				UE_LOG(LogZenFileSystemManifest, Verbose, TEXT("Skipping plugin '%s' because it is not supported on platform '%s'."),
+				UE_LOGF(LogZenFileSystemManifest, Verbose, "Skipping plugin '%ls' because it is not supported on platform '%ls'.",
 					*PluginName, *Manifest.TargetPlatform.PlatformName());
 				for (const FString& SupportedTargetPlatform : Descriptor.SupportedTargetPlatforms)
 				{
-					UE_LOG(LogZenFileSystemManifest, Verbose, TEXT("       '%s' supports platform '%s'"),
+					UE_LOGF(LogZenFileSystemManifest, Verbose, "       '%ls' supports platform '%ls'",
 						*PluginName, *SupportedTargetPlatform);
 				}
 				return true;
@@ -769,15 +823,15 @@ TArray<TSharedRef<IPlugin>> FManifestGenerator::GetApplicablePlugins()
 					// are enabled on the target, but only if we are cooking game or engine.
 					if (Plugin->GetLoadedFrom() == EPluginLoadedFrom::Engine && !ReferencedPlugins->bReferencesEngine)
 					{
-						UE_LOG(LogZenFileSystemManifest, Verbose,
-							TEXT("Skipping plugin '%s' because it is a code-only Engine plugin, and we did not cook /Engine."),
+						UE_LOGF(LogZenFileSystemManifest, Verbose,
+							"Skipping plugin '%ls' because it is a code-only Engine plugin, and we did not cook /Engine.",
 							*PluginName);
 						return true;
 					}
 					if (Plugin->GetLoadedFrom() == EPluginLoadedFrom::Project && !ReferencedPlugins->bReferencesGame)
 					{
-						UE_LOG(LogZenFileSystemManifest, Verbose,
-							TEXT("Skipping plugin '%s' because it is a code-only Project plugin, and we did not cook /Game."),
+						UE_LOGF(LogZenFileSystemManifest, Verbose,
+							"Skipping plugin '%ls' because it is a code-only Project plugin, and we did not cook /Game.",
 							*PluginName);
 						return true;
 					}
@@ -786,8 +840,8 @@ TArray<TSharedRef<IPlugin>> FManifestGenerator::GetApplicablePlugins()
 				{
 					if (!ReferencedPlugins->ReferencedPlugins.Contains(Plugin->GetName()))
 					{
-						UE_LOG(LogZenFileSystemManifest, Verbose,
-							TEXT("Skipping plugin '%s' because we did not cook any content from it."),
+						UE_LOGF(LogZenFileSystemManifest, Verbose,
+							"Skipping plugin '%ls' because we did not cook any content from it.",
 							*PluginName);
 						return true;
 					}
@@ -816,6 +870,47 @@ void FManifestGenerator::GetPluginClientAndLocalRoots(TSharedRef<IPlugin>& Plugi
 		checkNoEntry();
 		break;
 	}
+}
+
+bool FManifestGenerator::TryGetCookedPathOfSourceDomainPath(const FString& SourceDomainPath, FString& OutCookedPath, 
+	FString& OutClientRoot, FString& OutLocalRoot)
+{
+#if !WITH_EDITOR
+	return false;
+#else
+	UE::Cook::ICookSandbox* CookSandbox = Manifest.CookSandbox;
+	if (!CookSandbox)
+	{
+		return false;
+	}
+	const ITargetPlatform& TargetPlatform = Manifest.TargetPlatform;
+	
+	FString FullPath = FPaths::ConvertRelativePathToFull(SourceDomainPath);
+	FString CookedPath = CookSandbox->ConvertToFullPlatformSandboxPath(FullPath, true /* bForWrite */, TargetPlatform.PlatformName());
+	if (FullPath.Equals(CookedPath, ESearchCase::IgnoreCase))
+	{
+		return false;
+	}
+
+	FString CookedEngineRoot = GetCookedEngineDir();
+	if (FPathViews::IsParentPathOf(CookedEngineRoot, CookedPath))
+	{
+		OutCookedPath = MoveTemp(CookedPath);
+		OutClientRoot = TEXT("/{engine}");
+		OutLocalRoot = MoveTemp(CookedEngineRoot);
+		return true;
+	}
+	FString CookedProjectRoot = GetCookedProjectDir();
+	if (FPathViews::IsParentPathOf(CookedProjectRoot, CookedPath))
+	{
+		OutCookedPath = MoveTemp(CookedPath);
+		OutClientRoot = TEXT("/{project}");
+		OutLocalRoot = MoveTemp(CookedProjectRoot);
+		return true;
+	}
+
+	return false;
+#endif
 }
 
 TArray<FString> FManifestGenerator::GetApplicablePluginExtensionBaseDirs(TSharedRef<IPlugin>& Plugin)
@@ -868,7 +963,7 @@ FString FManifestGenerator::GetInternationalizationPresetPath()
 	}
 	else
 	{
-		UE_LOG(LogZenFileSystemManifest, Warning, TEXT("Failed reading internationalization preset setting, defaulting to English"));
+		UE_LOGF(LogZenFileSystemManifest, Warning, "Failed reading internationalization preset setting, defaulting to English");
 		InternationalizationPresetPath = TEXT("English");
 	}
 	return FString(InternationalizationPresetPath);

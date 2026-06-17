@@ -25,12 +25,12 @@ FInternetAddrEOS::FInternetAddrEOS(const FString& InProductUserId, const FString
 FInternetAddrEOS::FInternetAddrEOS(const FString& InProductUserId)
 	: ProductUserId(nullptr)
 {
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	ProductUserId = EOS_ProductUserId_FromString(TCHAR_TO_UTF8(*InProductUserId));
 #endif
 }
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 FInternetAddrEOS::FInternetAddrEOS(const EOS_ProductUserId InProductUserId, const FString& InSocketName, const int32 InChannel)
 	: FInternetAddrEOS(InProductUserId)
 {
@@ -40,13 +40,17 @@ FInternetAddrEOS::FInternetAddrEOS(const EOS_ProductUserId InProductUserId, cons
 FInternetAddrEOS::FInternetAddrEOS(const EOS_ProductUserId InProductUserId)
 	: ProductUserId(InProductUserId)
 {
-
+}
+#else
+FInternetAddrEOS::FInternetAddrEOS(void* const InProductUserId)
+	: ProductUserId(InProductUserId)
+{
 }
 #endif
 
 void FInternetAddrEOS::SetIp(uint32)
 {
-	UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Calls to FInternetAddrEOS::SetIp are not valid"));
+	UE_LOGF(LogSocketSubsystemEOS, Warning, "Calls to FInternetAddrEOS::SetIp are not valid");
 }
 
 void FInternetAddrEOS::SetIp(const TCHAR* InAddr, bool& bIsValid)
@@ -70,13 +74,13 @@ void FInternetAddrEOS::SetIp(const TCHAR* InAddr, bool& bIsValid)
 	{
 		return;
 	}
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	ProductUserId = EOS_ProductUserId_FromString(TCHAR_TO_UTF8(*UrlParts[1]));
 	if (EOS_ProductUserId_IsValid(ProductUserId) == EOS_FALSE)
-#endif
 	{
 		return;
 	}
+#endif
 
 	bIsValid = true;
 }
@@ -85,17 +89,23 @@ void FInternetAddrEOS::GetIp(uint32& OutAddr) const
 {
 	OutAddr = 0u;
 
-	UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Calls to FInternetAddrEOS::GetIp are not valid"));
+	UE_LOGF(LogSocketSubsystemEOS, Warning, "Calls to FInternetAddrEOS::GetIp are not valid");
+}
+
+bool FInternetAddrEOS::IsPortValid(int32 InPort) const
+{
+	// There are no ports in EOS connection strings
+	return false;
 }
 
 void FInternetAddrEOS::SetPort(int32 InPort)
 {
-	UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Calls to FInternetAddrEOS::SetPort are not valid"));
+	UE_LOGF(LogSocketSubsystemEOS, Warning, "Calls to FInternetAddrEOS::SetPort are not valid");
 }
 
 int32 FInternetAddrEOS::GetPort() const
 {
-	UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Calls to FInternetAddrEOS::GetPort are not valid"));
+	UE_LOGF(LogSocketSubsystemEOS, Warning, "Calls to FInternetAddrEOS::GetPort are not valid");
 
 	return -1;
 }
@@ -143,7 +153,7 @@ FString FInternetAddrEOS::ToString(bool bAppendPort) const
 {
 	char PuidBuffer[64];
 	int32 BufferLen = 64;
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	if (EOS_ProductUserId_ToString(ProductUserId, PuidBuffer, &BufferLen) != EOS_EResult::EOS_Success)
 #endif
 	{
@@ -160,7 +170,7 @@ uint32 FInternetAddrEOS::GetTypeHash() const
 
 bool FInternetAddrEOS::IsValid() const
 {
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	return (EOS_ProductUserId_IsValid(ProductUserId) == EOS_TRUE);
 #else
 	return false;
@@ -170,4 +180,10 @@ bool FInternetAddrEOS::IsValid() const
 TSharedRef<FInternetAddr> FInternetAddrEOS::Clone() const
 {
 	return MakeShared<FInternetAddrEOS>(*this);
+}
+
+SOCKETSUBSYSTEMEOS_API FName FInternetAddrEOS::GetProtocolType() const
+{
+	static FName TypeName = FName(TEXT("EOS"));
+	return TypeName;
 }

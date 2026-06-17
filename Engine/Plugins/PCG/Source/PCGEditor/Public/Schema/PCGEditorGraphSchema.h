@@ -10,12 +10,29 @@
 #include "ConnectionDrawingPolicy.h"
 #include "StructUtils/PropertyBag.h"
 
+#include "Data/Registry/PCGDataTypeCommon.h"
+
 #include "PCGEditorGraphSchema.generated.h"
 
+class UPCGBaseSubgraphSettings;
 enum class EPCGElementType : uint8;
 
 class IAssetReferenceFilter;
 class UPCGEditorGraph;
+
+namespace PCGActionsHelpers
+{
+	enum class ECompatibilityMask
+	{
+		NoMask = 0,
+		Compatible = 1 << std::underlying_type_t<EPCGDataTypeCompatibilityResult>(EPCGDataTypeCompatibilityResult::Compatible),
+		Filter = 1 << std::underlying_type_t<EPCGDataTypeCompatibilityResult>(EPCGDataTypeCompatibilityResult::RequireFilter),
+		Conversion = 1 << std::underlying_type_t<EPCGDataTypeCompatibilityResult>(EPCGDataTypeCompatibilityResult::RequireConversion),
+		// note: SubtypeNotCompatible isn't used yet, but we'll keep it here for completeness
+		SubtypeNotCompatible = 1 << std::underlying_type_t<EPCGDataTypeCompatibilityResult>(EPCGDataTypeCompatibilityResult::TypeCompatibleSubtypeNotCompatible)
+	};
+	ENUM_CLASS_FLAGS(ECompatibilityMask);
+}
 
 struct FPCGActionsFilter
 {
@@ -37,8 +54,11 @@ public:
 	PCGEDITOR_API void GetPaletteActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const;
 
 	// Return the element type filtering for the current editor. By default it is all.
-	virtual EPCGElementType GetElementTypeFiltering() const { return EPCGElementType::All; };
+	virtual EPCGElementType GetElementTypeFiltering() const { return EPCGElementType::All; }
 
+	// Returns the settings class to use when creating a subgraph node. Override in derived schemas to provide a custom subgraph settings class.
+	PCGEDITOR_API virtual TSubclassOf<UPCGBaseSubgraphSettings> GetSubgraphSettingsClass() const;
+	
 	// Return the graph customization for this editor. By default it is the one provided by the graph.
 	PCGEDITOR_API virtual const FPCGGraphEditorCustomization& GetGraphEditorCustomization(const UEdGraph* InEdGraph) const;
 
@@ -51,8 +71,11 @@ public:
 	PCGEDITOR_API virtual void BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* TargetPin) const override;
 	PCGEDITOR_API virtual FConnectionDrawingPolicy* CreateConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, class FSlateWindowElementList& InDrawElements, class UEdGraph* InGraphObj) const override;
 	PCGEDITOR_API virtual void DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph) const override;
+	PCGEDITOR_API virtual void DroppedAssetsOnNode(const TArray<struct FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraphNode* Node) const override;
 	PCGEDITOR_API virtual void GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const override;
+	PCGEDITOR_API virtual void GetAssetsNodeHoverMessage(const TArray<struct FAssetData>& Assets, const UEdGraphNode* HoverNode, FString& OutTooltipText, bool& OutOkIcon) const override;
 	PCGEDITOR_API virtual void OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGraphPin* PinB, const FVector2f& GraphPosition) const override;
+	PCGEDITOR_API virtual void GetGraphDisplayInformation(const UEdGraph& Graph, /*out*/ FGraphDisplayInfo& DisplayInfo) const override;
 	//~ End EdGraphSchema Interface
 
 	PCGEDITOR_API virtual const FSlateBrush* GetMetadataTypeSlateBrush(EPCGContainerType ContainerType) const;
@@ -64,6 +87,7 @@ public:
 	// To customize if we want to have special brushes for Inspect and Debug on the nodes.
 	virtual bool ShouldAddInspectBrushOnNode() const { return true; }
 	virtual bool ShouldAddDebugBrushOnNode() const { return true; }
+	virtual bool ShouldAddViewportEditBrushOnNode() const { return true; }
 
 protected:
 	PCGEDITOR_API virtual void GetGraphActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter, bool bIsContextual) const;
@@ -76,6 +100,8 @@ protected:
 	PCGEDITOR_API virtual void GetDataAssetActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const;
 
 	PCGEDITOR_API virtual bool TryCreateConnectionInternal(UEdGraphPin* A, UEdGraphPin* B, bool bAddConversionNodeIfNeeded) const;
+
+	PCGEDITOR_API virtual bool DroppedAssetsOnNodeInternal(const TArray<struct FAssetData>& Assets, const FVector2f& GraphPosition, const UEdGraphNode* Node, bool bValidate, FString& OutTooltipText) const;
 
 private:
 	static TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter(const UEdGraph* Graph);

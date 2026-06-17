@@ -2,7 +2,7 @@
 
 #include "MVVM/ViewModels/TrackRowModel.h"
 
-#include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/Extensions/ITrackRowExtension.h"
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/SequenceModel.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
@@ -12,6 +12,7 @@
 #include "MVVM/Views/SOutlinerTrackView.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/Selection/Selection.h"
+#include "MVVM/SectionModelStorageExtension.h"
 
 #include "SequencerNodeTree.h"
 #include "ISequencer.h"
@@ -58,13 +59,17 @@ FTrackRowModel::~FTrackRowModel()
 
 void FTrackRowModel::Initialize()
 {
-	UMovieSceneTrack* Track = GetTrack();
+	UMovieSceneTrack* Track = GetParentTrack();
 	TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
 	if (Track && SequenceModel)
 	{
-		TrackEditor = SequenceModel->GetSequencer()->GetTrackEditor(Track);
-		ensure(TrackEditor);
-		SetExpansion(TrackEditor->GetDefaultExpansionState(Track));
+		TSharedPtr<ISequencer> Sequencer = SequenceModel->GetSequencer();
+		if (Sequencer)
+		{
+			TrackEditor = Sequencer->GetTrackEditor(Track);
+			ensure(TrackEditor);
+			SetExpansion(TrackEditor->GetDefaultExpansionState(Track));
+		}
 	}
 }
 
@@ -73,7 +78,7 @@ FViewModelChildren FTrackRowModel::GetTopLevelChannels()
 	return GetChildrenForList(&TopLevelChannelList);
 }
 
-UMovieSceneTrack* FTrackRowModel::GetTrack() const
+UMovieSceneTrack* FTrackRowModel::GetParentTrack() const
 {
 	return WeakTrack.Get();
 }
@@ -93,10 +98,10 @@ FOutlinerSizing FTrackRowModel::GetOutlinerSizing() const
 	FViewDensityInfo Density = GetEditor()->GetViewDensity();
 
 	float Height = Density.UniformHeight.Get(SequencerLayoutConstants::SectionAreaDefaultHeight);
-	for (TSharedPtr<FSectionModel> Section : SectionList.Iterate<FSectionModel>())
+	if (auto It = SectionList.Iterate<FSectionModel>(); It)
 	{
+		TSharedPtr<FSectionModel> Section = *It;
 		Height = Section->GetSectionInterface()->GetSectionHeight(Density);
-		break;
 	}
 	return FOutlinerSizing(Height);
 }
@@ -130,7 +135,7 @@ void FTrackRowModel::CreateCurveModels(TArray<TUniquePtr<FCurveModel>>& OutCurve
 
 bool FTrackRowModel::IsDimmed() const
 {
-	UMovieSceneTrack* Track = GetTrack();
+	UMovieSceneTrack* Track = GetParentTrack();
 
 	if (Track)
 	{
@@ -215,7 +220,7 @@ void FTrackRowModel::SetIsLocked(bool bInIsLocked)
 
 const UMovieSceneCondition* FTrackRowModel::GetCondition() const
 {
-	UMovieSceneTrack* Track = GetTrack();
+	UMovieSceneTrack* Track = GetParentTrack();
 
 	if (Track)
 	{
@@ -231,7 +236,7 @@ const UMovieSceneCondition* FTrackRowModel::GetCondition() const
 
 EConditionableConditionState FTrackRowModel::GetConditionState() const
 {
-	UMovieSceneTrack* Track = GetTrack();
+	UMovieSceneTrack* Track = GetParentTrack();
 
 	if (Track)
 	{
@@ -274,7 +279,7 @@ EConditionableConditionState FTrackRowModel::GetConditionState() const
 
 void FTrackRowModel::SetConditionEditorForceTrue(bool bEditorForceTrue)
 {
-	UMovieSceneTrack* Track = GetTrack();
+	UMovieSceneTrack* Track = GetParentTrack();
 
 	if (Track)
 	{
@@ -323,13 +328,13 @@ const FSlateBrush* FTrackRowModel::GetIconBrush() const
 
 FText FTrackRowModel::GetLabel() const
 {
-	UMovieSceneTrack* Track = GetTrack();
+	UMovieSceneTrack* Track = GetParentTrack();
 	return Track ? Track->GetTrackRowDisplayName(RowIndex) : FText::GetEmpty();
 }
 
 FSlateColor FTrackRowModel::GetLabelColor() const
 {
-	UMovieSceneTrack* Track = GetTrack();
+	UMovieSceneTrack* Track = GetParentTrack();
 	TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
 	if (!Track || !SequenceModel)
 	{
@@ -368,13 +373,13 @@ TSharedPtr<SWidget> FTrackRowModel::CreateOutlinerViewForColumn(const FCreateOut
 
 bool FTrackRowModel::CanRename() const
 {
-	UMovieSceneNameableTrack* NameableTrack = Cast<UMovieSceneNameableTrack>(GetTrack());
+	UMovieSceneNameableTrack* NameableTrack = Cast<UMovieSceneNameableTrack>(GetParentTrack());
 	return NameableTrack && NameableTrack->CanRename();
 }
 
 void FTrackRowModel::Rename(const FText& NewName)
 {
-	UMovieSceneNameableTrack* NameableTrack = ::Cast<UMovieSceneNameableTrack>(GetTrack());
+	UMovieSceneNameableTrack* NameableTrack = ::Cast<UMovieSceneNameableTrack>(GetParentTrack());
 
 	if (NameableTrack && !NameableTrack->GetTrackRowDisplayName(GetRowIndex()).EqualTo(NewName))
 	{
@@ -393,7 +398,7 @@ void FTrackRowModel::Rename(const FText& NewName)
 
 bool FTrackRowModel::IsRenameValidImpl(const FText& NewName, FText& OutErrorMessage) const
 {
-	UMovieSceneNameableTrack* NameableTrack = ::Cast<UMovieSceneNameableTrack>(GetTrack());
+	UMovieSceneNameableTrack* NameableTrack = ::Cast<UMovieSceneNameableTrack>(GetParentTrack());
 	if (NameableTrack)
 	{
 		return NameableTrack->ValidateDisplayName(NewName, OutErrorMessage);
@@ -403,18 +408,83 @@ bool FTrackRowModel::IsRenameValidImpl(const FText& NewName, FText& OutErrorMess
 
 bool FTrackRowModel::IsResizable() const
 {
-	UMovieSceneTrack* Track = GetTrack();
+	UMovieSceneTrack* Track = GetParentTrack();
 	TSharedPtr<ISequencerTrackEditor> TrackEditorPtr = GetTrackEditor();
 	return Track && TrackEditorPtr && TrackEditorPtr->IsResizable(Track);
 }
 
 void FTrackRowModel::Resize(float NewSize)
 {
-	UMovieSceneTrack* Track = GetTrack();
+	UMovieSceneTrack* Track = GetParentTrack();
 	TSharedPtr<ISequencerTrackEditor> TrackEditorPtr = GetTrackEditor();
 	if (Track && TrackEditorPtr && TrackEditorPtr->IsResizable(Track))
 	{
 		TrackEditorPtr->Resize(NewSize, Track);
+	}
+}
+
+void FTrackRowModel::RefreshLayout(bool bChildrenNeedLayout)
+{
+	TSharedPtr<FViewModel> SectionsTail;
+	TUniquePtr<FScopedViewModelListHead> RecycledModels;
+
+	TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
+	if (!SequenceModel)
+	{
+		// Not part of a full sequence hierarchy yet - wait for OnSetSharedData()
+		return;
+	}
+	FGuid ObjectBinding;
+	if (TSharedPtr<IObjectBindingExtension> ObjectBindingExtension = FindAncestorOfType<IObjectBindingExtension>())
+	{
+		ObjectBinding = ObjectBindingExtension->GetObjectGuid();
+	}
+
+	FSectionModelStorageExtension* SectionModelStorage = SequenceModel->CastDynamic<FSectionModelStorageExtension>();
+	// Recycle sections, outliner children, and more, while keeping them alive.
+	RecycledModels = MakeUnique<FScopedViewModelListHead>(SharedThis(this), EViewModelListType::Recycled);
+	FViewModelChildren RecycledRowModels = RecycledModels->GetChildren();
+
+	GetSectionModels().MoveChildrenTo<IRecyclableExtension>(RecycledRowModels, IRecyclableExtension::CallOnRecycle);
+
+	if (UMovieSceneTrack* Track = WeakTrack.Get())
+	{
+		for (UMovieSceneSection* Section : Track->GetAllSections())
+		{
+			if (Section && Section->GetRowIndex() == RowIndex)
+			{
+				TSharedPtr<FSectionModel> SectionModel = SectionModelStorage->FindModelForSection(Section);
+				if (!SectionModel && TrackEditor)
+				{
+					TSharedRef<ISequencerSection> SectionInterface = TrackEditor->MakeSectionInterface(*Section, *Track, ObjectBinding);
+					SectionModel = SectionModelStorage->CreateModelForSection(Section, SectionInterface);
+					bChildrenNeedLayout = true;
+				}
+				else if (SectionModel)
+				{
+					bChildrenNeedLayout |= SectionModel->NeedsLayout();
+				}
+
+				if (SectionModel)
+				{
+					GetSectionModels().InsertChild(SectionModel, SectionsTail);
+					SectionsTail = SectionModel;
+				}
+			}
+		}
+	}
+	
+	const bool bStillHasRecycledChildren = RecycledModels && !RecycledModels->GetChildren().IsEmpty();
+	if (bChildrenNeedLayout || bStillHasRecycledChildren)
+	{
+		GetChildList(EViewModelListType::Outliner).MoveChildrenTo<IRecyclableExtension>(RecycledRowModels, IRecyclableExtension::CallOnRecycle);
+		GetTopLevelChannels().MoveChildrenTo<IRecyclableExtension>(RecycledRowModels, IRecyclableExtension::CallOnRecycle);
+
+		FTrackModelLayoutBuilder LayoutBuilder(AsShared());
+		for (TSharedPtr<FSectionModel> Section : GetChildrenOfType<FSectionModel>(EViewModelListType::TrackArea))
+		{
+			LayoutBuilder.RefreshLayout(Section);
+		}
 	}
 }
 
@@ -432,7 +502,7 @@ void FTrackRowModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 		return;
 	}
 
-	UMovieSceneTrack* const Track = GetTrack();
+	UMovieSceneTrack* const Track = GetParentTrack();
 	if (!IsValid(Track))
 	{
 		return;
@@ -445,7 +515,7 @@ void FTrackRowModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 
 	if (Track->GetSupportedBlendTypes().Num() > 0)
 	{
-		SequencerHelpers::BuildNewSectionMenu(Sequencer, GetRowIndex() + 1, GetTrack(), MenuBuilder);
+		SequencerHelpers::BuildNewSectionMenu(Sequencer, GetRowIndex() + 1, GetParentTrack(), MenuBuilder);
 	}
 
 	SequencerHelpers::BuildBlendingMenu(Sequencer, Track, MenuBuilder);
@@ -479,7 +549,7 @@ void FTrackRowModel::BuildSidebarMenu(FMenuBuilder& MenuBuilder)
 		return;
 	}
 
-	UMovieSceneTrack* const Track = GetTrack();
+	UMovieSceneTrack* const Track = GetParentTrack();
 	if (!IsValid(Track))
 	{
 		return;
@@ -496,7 +566,7 @@ void FTrackRowModel::BuildSidebarMenu(FMenuBuilder& MenuBuilder)
 
 	if (Track->GetSupportedBlendTypes().Num() > 0)
 	{
-		SequencerHelpers::BuildNewSectionMenu(Sequencer, GetRowIndex() + 1, GetTrack(), MenuBuilder);
+		SequencerHelpers::BuildNewSectionMenu(Sequencer, GetRowIndex() + 1, GetParentTrack(), MenuBuilder);
 	}
 
 	SequencerHelpers::BuildBlendingMenu(Sequencer, Track, MenuBuilder);
@@ -519,7 +589,7 @@ bool FTrackRowModel::CanDelete(FText* OutErrorMessage) const
 
 void FTrackRowModel::Delete()
 {
-	UMovieSceneTrack* Track = GetTrack();
+	UMovieSceneTrack* Track = GetParentTrack();
 	if (!Track)
 	{
 		return;
@@ -550,7 +620,7 @@ void FTrackRowModel::Delete()
 }
 bool FTrackRowModel::IsMuted() const
 {
-	UMovieSceneTrack* Track = GetTrack();
+	UMovieSceneTrack* Track = GetParentTrack();
 	if (!Track)
 	{
 		return false;
@@ -566,7 +636,7 @@ bool FTrackRowModel::IsMuted() const
 
 void FTrackRowModel::SetIsMuted(bool bIsMuted)
 {
-	UMovieSceneTrack* Track = GetTrack();
+	UMovieSceneTrack* Track = GetParentTrack();
 	if (!Track)
 	{
 		return;
@@ -583,7 +653,7 @@ void FTrackRowModel::SetIsMuted(bool bIsMuted)
 
 bool FTrackRowModel::IsSolo() const
 {
-	UMovieSceneTrack* Track = GetTrack();
+	UMovieSceneTrack* Track = GetParentTrack();
 	if (!Track)
 	{
 		return false;
@@ -599,7 +669,7 @@ bool FTrackRowModel::IsSolo() const
 
 void FTrackRowModel::SetIsSoloed(bool bIsSoloed)
 {
-	UMovieSceneTrack* Track = GetTrack();
+	UMovieSceneTrack* Track = GetParentTrack();
 	if (!Track)
 	{
 		return;
@@ -612,6 +682,50 @@ void FTrackRowModel::SetIsSoloed(bool bIsSoloed)
 	{
 		TrackRowDecoration->SetSoloed(GetRowIndex(), bIsSoloed);
 	}
+}
+
+bool FTrackRowModel::SetRowIndex(int32 NewRowIndex)
+{
+	if (RowIndex == NewRowIndex)
+	{
+		return false;
+	}
+
+	UMovieSceneTrack* Track = GetParentTrack();
+	if (!Track)
+	{
+		return false;
+	}
+
+	Track->Modify();
+
+	// Update all sections on this row to the new row index
+	bool bAnyChanged = false;
+	for (TSharedPtr<FSectionModel> SectionModel : SectionList.Iterate<FSectionModel>())
+	{
+		if (UMovieSceneSection* Section = SectionModel->GetSection())
+		{
+			if (Section->GetRowIndex() == RowIndex)
+			{
+				Section->SetRowIndex(NewRowIndex);
+				bAnyChanged = true;
+			}
+		}
+	}
+
+	if (bAnyChanged)
+	{
+		// Update our cached row index
+		RowIndex = NewRowIndex;
+	}
+
+	return bAnyChanged;
+}
+
+bool FTrackRowModel::CanDrag() const
+{
+	// For now, regular track rows cannot be dragged in the outliner
+	return false;
 }
 
 } // namespace UE::Sequencer

@@ -104,6 +104,8 @@ FCulture::FCulture(TUniquePtr<FCultureImplementation>&& InImplementation)
 	, CachedVariant(Implementation->GetVariant())
 	, CachedIsRightToLeft(Implementation->IsRightToLeft())
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCulture::FCulture);
+
 	RefreshCultureDisplayNames(TArray<FString>()); // The display name for the current language will be updated by a post-construct call to RefreshCultureDisplayNames with the correct language data
 }
 
@@ -370,7 +372,7 @@ void FCulture::RefreshCultureDisplayNames(const TArray<FString>& InPrioritizedDi
 	if (bFullRefresh)
 	{
 		{
-			static const FString EnglishCultureName = TEXT("en");
+			static const FString EnglishCultureName = "en";
 			CachedEnglishName = Implementation->GetEnglishName();
 			ApplyCultureDisplayNameSubstitutes(MakeArrayView(&EnglishCultureName, 1), CachedEnglishName);
 		}

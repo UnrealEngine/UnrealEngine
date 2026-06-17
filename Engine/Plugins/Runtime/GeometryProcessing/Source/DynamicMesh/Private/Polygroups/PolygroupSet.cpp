@@ -29,6 +29,29 @@ bool FPolygroupLayer::CheckExists(const FDynamicMesh3* Mesh) const
 }
 
 
+void FPolygroupLayer::EnableOnMesh(FDynamicMesh3& Mesh) const
+{
+	if (bIsDefaultLayer)
+	{
+		if (!Mesh.HasTriangleGroups())
+		{
+			Mesh.EnableTriangleGroups();
+		}
+	}
+	else
+	{
+		if (!Mesh.HasAttributes())
+		{
+			Mesh.EnableAttributes();
+		}
+		if (Mesh.Attributes()->NumPolygroupLayers() <= LayerIndex)
+		{
+			Mesh.Attributes()->SetNumPolygroupLayers(LayerIndex + 1);
+		}
+	}
+}
+
+
 FPolygroupSet::FPolygroupSet(const FPolygroupSet* CopyIn)
 {
 	Mesh = CopyIn->Mesh;

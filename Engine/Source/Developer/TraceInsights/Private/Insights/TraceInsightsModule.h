@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -9,6 +9,9 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/MiscUtils.h"
+
+// TraceInsights
+#include "Insights/TimingProfiler/UserAnnotationsTimingViewExtender.h"
 
 namespace Insights
 {
@@ -38,9 +41,7 @@ public:
 		: VersionWidgetVM(MakeShared<FVersionWidget>())
 	{
 	}
-	virtual ~FTraceInsightsModule()
-	{
-	}
+	virtual ~FTraceInsightsModule() = default;
 
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
@@ -67,6 +68,7 @@ public:
 	virtual void StartAnalysisForLastLiveSession(float InRetryTime = 1.0f) override;
 	virtual void StartAnalysisForTraceFile(const TCHAR* InTraceFile) override;
 	virtual uint16 StartAnalysisWithDirectTrace(const TCHAR* InStreamName = nullptr, uint16 InPort = 0) override;
+	virtual void StartAnalysisWithSecureTrace(FStringView Host, uint16 Port, TConstArrayView<uint8> AuthorizationToken, FStringView CertificateFile = FStringView(), TConstArrayView<uint8> CertificateAuthority = TConstArrayView<uint8>(), FAnsiStringView Identity = FAnsiStringView()) override;
 	virtual void StartAnalysisWithStream(TUniquePtr<UE::Trace::IInDataStream>&& InStream, const TCHAR* InStreamName = nullptr) override;
 
 	virtual void ShutdownUserInterface() override;
@@ -92,6 +94,14 @@ public:
 	virtual void InitializeTesting(bool InInitAutomationModules, bool InAutoQuit) override;
 	virtual void ScheduleCommand(const FString& InCmd) override;
 	virtual bool Exec(const TCHAR* Cmd, FOutputDevice& Ar) override;
+
+	virtual void SetAssetInfoProvider(TSharedPtr<UE::Insights::ObjectProfiler::IAssetInfoProvider> InProvider) override;
+	virtual TSharedPtr<UE::Insights::ObjectProfiler::IAssetInfoProvider> GetAssetInfoProvider() const override;
+
+	virtual void OpenMemoryAllocationsView(double InTimeA, const FText& InTabDisplayName, const TSet<FString>& InPackageFilter) override;
+
+	/** Returns the user annotations extender (for accessing annotation stores). */
+	UE::Insights::TimingProfiler::FUserAnnotationsTimingViewExtender& GetUserAnnotationsExtender() { return UserAnnotationsExtender; }
 
 private:
 	void RegisterTabSpawners();
@@ -123,7 +133,12 @@ private:
 
 	TArray<TSharedRef<IInsightsComponent>> Components;
 
+	TSharedPtr<UE::Insights::ObjectProfiler::IAssetInfoProvider> AssetInfoProvider;
+
 	TSharedRef<FVersionWidget> VersionWidgetVM;
+
+	/** User Annotations extender registered as a modular feature. */
+	UE::Insights::TimingProfiler::FUserAnnotationsTimingViewExtender UserAnnotationsExtender;
 };
 
 } // namespace UE::Insights

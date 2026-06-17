@@ -74,6 +74,15 @@ UE_INTERNAL void PrintStructProperties(UStruct* Struct, void* StructData, EPrint
 UE_INTERNAL void PrintObjectProperties(UObject* Object, EPrintObjectFlag Flags = EPrintObjectFlag::None, FOutputDevice* OutputDevice = nullptr);
 
 /**
+ * Lists any overridable serialization overrides for a given object.
+ *
+ * @param Object The object to use.
+ * @param Flags For specifying optional behaviors.
+ * @param OutputDevice The output device to print to (can be NULL).
+ */
+UE_INTERNAL void PrintObjectOverrides(UObject* Object, EPrintObjectFlag Flags = EPrintObjectFlag::None, FOutputDevice* OutputDevice = nullptr);
+
+/**
  * Outputs an object's archetype.
  *
  * @param Object The object to use.

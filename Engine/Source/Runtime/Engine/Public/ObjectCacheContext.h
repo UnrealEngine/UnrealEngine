@@ -11,7 +11,6 @@
 class UObject;
 class UPrimitiveComponent;
 class UStaticMeshComponent;
-class USkinnedMeshComponent;
 class UMaterialInterface;
 class UStaticMesh;
 class UTexture;
@@ -20,6 +19,7 @@ class USkeletalMesh;
 class USkinnedAsset;
 class IPrimitiveComponent;
 class IStaticMeshComponent;
+class ISkinnedMeshComponent;
 class UInstancedSkinnedMeshComponent;
 class UTransformProviderData;
 
@@ -73,8 +73,8 @@ class FObjectCacheContext
 public:
 	ENGINE_API TObjectCacheIterator<IPrimitiveComponent>   GetPrimitiveComponents();
 	ENGINE_API TObjectCacheIterator<IStaticMeshComponent>  GetStaticMeshComponents();
-	ENGINE_API TObjectCacheIterator<USkinnedMeshComponent> GetSkinnedMeshComponents();
-	ENGINE_API TObjectCacheIterator<USkinnedMeshComponent> GetSkinnedMeshComponents(USkinnedAsset* InSkinnedAsset);
+	ENGINE_API TObjectCacheIterator<ISkinnedMeshComponent> GetSkinnedMeshComponents();
+	ENGINE_API TObjectCacheIterator<ISkinnedMeshComponent> GetSkinnedMeshComponents(USkinnedAsset* InSkinnedAsset);
 	ENGINE_API TObjectCacheIterator<UInstancedSkinnedMeshComponent> GetInstancedSkinnedMeshComponents();
 	ENGINE_API TObjectCacheIterator<UInstancedSkinnedMeshComponent> GetInstancedSkinnedMeshComponents(UTransformProviderData* InTransformProvider);
 	ENGINE_API TObjectCacheIterator<IStaticMeshComponent>  GetStaticMeshComponents(UStaticMesh* InStaticMesh);
@@ -119,7 +119,7 @@ private:
 		const TSet<UComponentType* >& GetSet(UAssetType* AssetType, GetNumFuncType GetNumFunc, GetFuncType GetFunc);
 	};
 
-	TComponentTypeCache<USkinnedMeshComponent, USkinnedAsset> SkinnedMeshCache;
+	TComponentTypeCache<ISkinnedMeshComponent, USkinnedAsset> SkinnedMeshCache;
 	TComponentTypeCache<UInstancedSkinnedMeshComponent, UTransformProviderData> InstancedSkinnedMeshCache;
 	TOptional<TArray<IPrimitiveComponent*>> PrimitiveComponents;
 	TComponentTypeCache<IStaticMeshComponent, UStaticMesh> StaticMeshCache;

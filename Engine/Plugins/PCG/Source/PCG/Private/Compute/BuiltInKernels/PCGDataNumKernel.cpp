@@ -4,7 +4,6 @@
 
 #include "PCGContext.h"
 #include "Compute/DataInterfaces/BuiltInKernels/PCGDataNumDataInterface.h"
-#include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Elements/PCGDataNum.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 

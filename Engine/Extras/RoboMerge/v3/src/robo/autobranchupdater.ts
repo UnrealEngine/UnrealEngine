@@ -4,10 +4,13 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { _setTimeout } from '../common/helper';
 import { ContextualLogger } from '../common/logger';
-import { P4_FORCE, PerforceContext, Workspace } from '../common/perforce';
+import { Change, P4_FORCE, PerforceContext, Workspace } from '../common/perforce';
 import { Bot } from './bot-interfaces';
 import { BranchDefs } from './branchdefs';
 import { GraphBot } from './graphbot';
+import { postToRobomergeAlerts } from './notifications';
+import { RoboArgs } from './roboargs';
+import { SlackFile } from './slack';
 import * as p4util from '../common/p4util';
 
 const DISABLE = false
@@ -36,6 +39,7 @@ export class AutoBranchUpdater implements Bot {
 
 	private readonly abuLogger: ContextualLogger
 	
+	prevLastCl: number
 	lastCl: number
 	lastModifiedTime: number // Only used in devmode
 
@@ -55,6 +59,7 @@ export class AutoBranchUpdater implements Bot {
 		this.filePath = `${config.rootPath}/${graphBot.filename}`
 		this.workspace = config.workspace
 
+		this.prevLastCl = AutoBranchUpdater.initialCl
 		this.lastCl = AutoBranchUpdater.initialCl
 		this.abuLogger = parentLogger.createChild('ABU')
 	}
@@ -124,9 +129,10 @@ export class AutoBranchUpdater implements Bot {
 			const change = await this.p4.latestChange(this.filePath);
 			if (change !== null && change.change > this.lastCl) {
 				await this.p4.sync(this.workspace, `${this.filePath}@${change.change}`);
-	
+
 				// set this to be the last changelist regardless of success - if it failed due to a broken
 				// .json file, the file will have to be recommitted anyway
+				this.prevLastCl = this.lastCl;
 				this.lastCl = change.change;
 				reloadBranchDefs = true;
 			}
@@ -160,23 +166,58 @@ export class AutoBranchUpdater implements Bot {
 			branchGraphText = require('fs').readFileSync(`${this.workspace.directory}/${this.graphBot.filename}`, 'utf8')
 		}
 		catch (err) {
-			// @todo email author of changes!
 			this.abuLogger.printException(err, 'ERROR: failed to reload branch specs file')
-			return
-		}
-
-		const result = await BranchDefs.parseAndValidate(this.abuLogger, branchGraphText)
-		if (!result.branchGraphDef) {
-			// @todo email author of changes!
-			let errText = 'failed to parse/validate branch specs file\n'
-			for (const error of result.validationErrors) {
-				errText += `${error}\n`
-			}
-			this.abuLogger.error(errText.trim())
+			postToRobomergeAlerts(`ERROR: failed to reload branch specs file ${this.graphBot.filename}`)
 			return
 		}
 
 		const botname = this.graphBot.branchGraph.botname
+
+		const result = await BranchDefs.parseAndValidate(this.abuLogger, branchGraphText)
+		if (!result.branchGraphDef) {
+			const slackMessages = this.graphBot.getSlackMessages()
+			let changes: Change[] = []
+			if (slackMessages && this.prevLastCl != this.lastCl) {
+				changes = await this.p4.changes(this.filePath, {since: this.prevLastCl+1, until: this.lastCl})
+			}
+			let errText = `Failed to parse/validate branch specs file for ${botname}`
+			if (changes.length > 0) {
+				const uniqueUsers = changes.reduce((map, change) => {
+					if (!map.has(change.user)) {
+						map.set(change.user, {
+							changes: [],
+							emailPromise: this.p4.getEmail(change.user)
+						})
+					}
+					map.get(change.user)!.changes.push(change)
+					return map
+				}, new Map<string, { changes: Change[], emailPromise: Promise<any> }>())
+
+				await Promise.all(
+					Array.from(uniqueUsers.values())
+						 .map(userInfo => userInfo.emailPromise
+						 .then(email => email ? slackMessages!.addUserToChannel(email, RoboArgs.slackAlertChannel) : undefined)))
+
+				const userMessages = await Promise.all(
+					Array.from(uniqueUsers.entries()).map(async ([username, userInfo]) => {
+						const pingTarget = await slackMessages!.getPingTarget(userInfo.emailPromise, username)
+						const changeList = userInfo.changes.map(change => `<${this.p4.swarmURL}/changes/${change.change}|CL ${change.change}>`).join(', ')
+						return `${pingTarget} (${changeList})`
+					})
+				)
+				errText += '\nPossibly ' + userMessages.join(', ')
+			}
+			const validationErrorText = result.validationErrors.join('\n')
+			const file: SlackFile = {
+				content: validationErrorText,
+				channels: RoboArgs.slackAlertChannel,
+				filename: "branchspecerrors.txt"
+			}
+			postToRobomergeAlerts(errText, [file])
+			this.abuLogger.error(`${errText}\n${validationErrorText}`.trim())
+			return
+		}
+
 		if (this.graphBot.ensureStopping()) {
 			this.abuLogger.info(`Ignoring changes to ${botname} branch specs, since bot already stopping`)
 			return

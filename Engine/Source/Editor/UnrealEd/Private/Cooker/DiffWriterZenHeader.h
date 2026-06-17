@@ -4,6 +4,7 @@
 
 #include "DiffWriterArchive.h"
 #include "Serialization/ZenPackageHeader.h"
+#include "Templates/SharedPointer.h"
 
 namespace UE::DiffWriter
 {
@@ -43,7 +44,7 @@ class FDiffWriterZenHeader
 {
 public:
 	// Constructor and simple data readers
-	FDiffWriterZenHeader(FAccumulatorGlobals& InGlobals, const FDiffOutputRecorder& InDiffOutputRecorder,
+	FDiffWriterZenHeader(FAccumulatorGlobals& InGlobals, TSharedRef<FDiffOutputRecorder> InDiffOutputRecorder,
 		bool bInUseZenStoreForImports, const FPackageData& Package, const FString& AssetFilename,
 		const TCHAR* WhichComparisonPackage);
 	bool IsValid() const;
@@ -53,8 +54,8 @@ public:
 	FStringView GetObjectIndexPathName(FPackageObjectIndex PackageObjectIndex);
 
 	// API for DumpTableDifferences
-	bool IsNameMapIdentical(FDiffWriterZenHeader& DestContext,
-		const TArray<FString>& SourceNames, const TArray<FString>& DestNames);
+	bool IsNameMapIdentical(const TArray<FName>& SourceNames, const TArray<FName>& DestNames,
+		TArray<FString>& OutSourceStrings, TArray<FString>& OutDestStrings);
 	FString GetTableKey(const FString& Id);
 	bool CompareTableItem(FDiffWriterZenHeader& DestContext, const FString& SourceText, const FString& DestText);
 	FString ConvertItemToText(const FString& Id);
@@ -81,12 +82,17 @@ public:
 
 	void LogMessage(ELogVerbosity::Type Verbosity, FStringView Message);
 
+	const TSharedRef<FDiffOutputRecorder>& GetDiffOutputRecorder() const
+	{
+		return DiffOutputRecorder;
+	}
+
 private:
 	FZenPackageHeader PackageHeader;
 	TMap<FName, FZenPackageExportsForDiff> ImportedPackageExports;
 	TMap<FPackageObjectIndex, FString> ObjectIndexPathNames;
 	FAccumulatorGlobals& Globals;
-	const FDiffOutputRecorder& DiffOutputRecorder;
+	TSharedRef<FDiffOutputRecorder> DiffOutputRecorder;
 	bool bUseZenStoreForImports = false;
 	bool bValid = true;
 };

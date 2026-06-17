@@ -13,7 +13,9 @@ public class MultiServerReplication : ModuleRules
                 "CoreOnline",
                 "Engine",
 				"NetCore",
-				"MultiServerConfiguration"
+				"MultiServerConfiguration",
+				"IrisCore",
+				"Sockets"
             }
         );
 
@@ -22,5 +24,7 @@ public class MultiServerReplication : ModuleRules
 				"OnlineSubsystemUtils"
 			}
 		);
+
+        bAllowUETypesInNamespaces = true;
     }
 }

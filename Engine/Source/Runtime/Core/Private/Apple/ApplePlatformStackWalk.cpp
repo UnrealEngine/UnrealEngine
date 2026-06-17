@@ -16,9 +16,11 @@
 #include "Apple/PostAppleSystemHeaders.h"
 #include "CoreGlobals.h"
 #include "Misc/ScopeLock.h"
+#include "Templates/UnrealTemplate.h"
 #include "HAL/IConsoleManager.h"
 
 #if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
 #include "PLCrashReporter.h"
 #endif
 
@@ -33,24 +35,36 @@ static TAutoConsoleVariable<float> CVarApplePlatformThreadCallStackMaxWait(
 	TEXT("The number of seconds allowed to spin before killing the process, with the assumption the signal handler has hung."));
 #endif
 
+// Set while a stack walk is in progress on the current thread. Without this guard,
+// a failure inside the stack walker can recurse until the stack is exhausted.
+static thread_local bool GStackWalkInProgress = false;
+
+// Returns true if it is safe to start a stack walk on the current thread. Returns false
+// if one is already in progress (the caller should bail out); in that case, an optional
+// caller-supplied buffer is populated with a short marker so its output path is not
+// left with stale data.
+static bool CanProcessStackWalk(ANSICHAR* HumanReadableString = nullptr, SIZE_T HumanReadableStringSize = 0)
+{
+	if (GStackWalkInProgress)
+	{
+		if (HumanReadableString && HumanReadableStringSize > 0)
+		{
+			FCStringAnsi::Strncpy(HumanReadableString, "[stack walker re-entered; skipping]\n", HumanReadableStringSize);
+		}
+		return false;
+	}
+	return true;
+}
+
 // Internal helper functions not exposed to public
 int32 GetModuleImageSize( const struct mach_header* Header )
 {
-#if PLATFORM_64BITS
 	struct load_command *CurrentCommand = (struct load_command *)( (char *)Header + sizeof(struct mach_header_64) );
 	int32 ModuleSize = 0;
 	
 	// Check header
 	if( Header->magic != MH_MAGIC_64 )
 		return 0;
-#else
-	struct load_command *CurrentCommand = (struct load_command *)( (char *)Header + sizeof(struct mach_header) );
-	int32 ModuleSize = 0;
-	
-	// Check header
-	if( Header->magic != MH_MAGIC )
-		return 0;
-#endif
 	
 	for( int32 i = 0; i < Header->ncmds; i++ )
 	{
@@ -73,21 +87,12 @@ int32 GetModuleImageSize( const struct mach_header* Header )
 
 int32 GetModuleTimeStamp( const struct mach_header* Header )
 {
-#if PLATFORM_64BITS
 	struct load_command *CurrentCommand = (struct load_command *)( (char *)Header + sizeof(struct mach_header_64) );
 	int32 ModuleSize = 0;
 	
 	// Check header
 	if( Header->magic != MH_MAGIC_64 )
 		return 0;
-#else
-	struct load_command *CurrentCommand = (struct load_command *)( (char *)Header + sizeof(struct mach_header) );
-	int32 ModuleSize = 0;
-	
-	// Check header
-	if( Header->magic != MH_MAGIC )
-		return 0;
-#endif
 	
 	for( int32 i = 0; i < Header->ncmds; i++ )
 	{
@@ -398,6 +403,12 @@ static void RaiseSIGUSR2ForThreadAndWait(uint32 ThreadId)
 
 void FApplePlatformStackWalk::ThreadStackWalkAndDump(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, uint32 ThreadId)
 {
+	if (!CanProcessStackWalk(HumanReadableString, HumanReadableStringSize))
+	{
+		return;
+	}
+	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
+
 // Consider this for iOS
 #if PLATFORM_MAC
 	if (CVarApplePlatformThreadCallStackEnabled.AsVariable()->GetInt())
@@ -444,7 +455,7 @@ uint32 FApplePlatformStackWalk::CaptureThreadStackBackTrace(uint64 ThreadId, uin
 
 void CreateExceptionInfoString(int32 Signal, struct __siginfo* Info)
 {
-	FString ErrorString = TEXT("Unhandled Exception: ");
+	FString ErrorString = "Unhandled Exception: ";
 	
 #define HANDLE_CASE(a,b) case a: ErrorString += TEXT(#a #b); break;
 	

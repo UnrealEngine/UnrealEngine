@@ -3,7 +3,7 @@
 #include "MuT/ASTOpImageBinarize.h"
 
 #include "Containers/Map.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "MuR/ImagePrivate.h"
@@ -50,12 +50,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageBinarize::Hash() const
+	uint32 ASTOpImageBinarize::Hash() const
 	{
-		uint64 Res = std::hash<EOpType>()(GetOpType());
-		hash_combine(Res, Base.child().get());
-		hash_combine(Res, Threshold.child().get());
-		return Res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Base));
+		Result = HashCombineFast(Result, GetTypeHash(Threshold));
+		
+		return Result;
 	}
 
 
@@ -78,22 +80,23 @@ namespace UE::Mutable::Private
 	void ASTOpImageBinarize::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageBinariseArgs Args;
+			FOperation::ImageBinariseArgs Args;
 			FMemory::Memzero(Args);
 
 			if (Base)
 			{
-				Args.Base = Base->linkedAddress;
+				Args.Base = Base->LinkedAddress;
 			}
 			if (Threshold)
 			{
-				Args.Threshold = Threshold->linkedAddress;
+				Args.Threshold = Threshold->LinkedAddress;
 			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}

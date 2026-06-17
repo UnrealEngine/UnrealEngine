@@ -26,7 +26,18 @@ UAsyncWalkingMode::UAsyncWalkingMode(const FObjectInitializer& ObjectInitializer
 	GameplayTags.AddTag(Mover_IsOnGround);
 }
 
-void UAsyncWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UAsyncWalkingMode::Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState)
+{
+	Super::Activate(Context, PrevModeName, SimContext, StartState, OutSyncState, OutAuxState);
+
+	// Make sure we test the floor ourselves upon activation
+	if (UMoverBlackboard* SimBlackboard = GetMoverComponent()->GetSimBlackboard_Mutable())
+	{
+		SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
+	}
+}
+
+void UAsyncWalkingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	const UMoverComponent* MoverComp = GetMoverComponent();
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
@@ -148,11 +159,17 @@ void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 	UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable();
 
 	FVector UpDirection = MoverComp->GetUpDirection();
+
+	FFloorCheckSettings FloorCheckSettings;
+	FloorCheckSettings.FloorSweepDistance = CommonLegacySettings->FloorSweepDistance;
+	FloorCheckSettings.MaxWalkSlopeCosine = CommonLegacySettings->MaxWalkSlopeCosine;
+	FloorCheckSettings.bUseFlatBaseForFloorChecks = CommonLegacySettings->bUseFlatBaseForFloorChecks;
+	FloorCheckSettings.PerchRadiusThreshold = CommonLegacySettings->PerchRadiusThreshold;
 	
 	// If we don't have cached floor information, we need to search for it again
 	if (!SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, CurrentFloor))
 	{
-		UFloorQueryUtils::FindFloor(Params.MovingComps, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, StartLocation, CurrentFloor);
+		UFloorQueryUtils::FindFloor(Params.MovingComps, FloorCheckSettings, StartLocation, CurrentFloor);
 	}
 
 	OutputSyncState.MoveDirectionIntent = (ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector);
@@ -236,7 +253,9 @@ void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 					FOptionalFloorCheckResult StepUpFloorResult;	// passed to sub-operations, so we can use their final floor results if they did a test
 					FVector PostStepUpLocation; // Valid if step-up succeeded
 
-					if (UGroundMovementUtils::TestMoveToStepOver(Params.MovingComps, DownwardDir, CommonLegacySettings->MaxStepHeight, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, CommonLegacySettings->FloorSweepDistance, OrigMoveDelta * (1.f - PercentTimeAppliedSoFar), RotationInProgress, MoveHitResult, CurrentFloor, false, &StepUpFloorResult, PostStepUpLocation, MoveRecord))
+					float StepUpMovePercentage = UGroundMovementUtils::TestMoveToStepOver(Params.MovingComps, DownwardDir, CommonLegacySettings->MaxStepHeight, FloorCheckSettings, OrigMoveDelta * (1.f - PercentTimeAppliedSoFar), RotationInProgress, MoveHitResult, CurrentFloor, false, &StepUpFloorResult, PostStepUpLocation, MoveRecord);
+					PercentTimeAppliedSoFar = FMath::Clamp(PercentTimeAppliedSoFar + (StepUpMovePercentage * (1.f - PercentTimeAppliedSoFar)), 0.f, 1.f);
+					if (StepUpMovePercentage > 0)
 					{
 						LocationInProgress = PostStepUpLocation;
 						RotationInProgress = TargetRotation;
@@ -273,7 +292,7 @@ void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 		}
 
 		// Search for the floor we've ended up on
-		UFloorQueryUtils::FindFloor(Params.MovingComps, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, LocationInProgress, CurrentFloor);
+		UFloorQueryUtils::FindFloor(Params.MovingComps, FloorCheckSettings, LocationInProgress, CurrentFloor);
 
 		if (CurrentFloor.IsWalkableFloor())
 		{
@@ -286,7 +305,7 @@ void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 			OutputState.MovementEndState.NextModeName = CommonLegacySettings->AirMovementModeName;
 			OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs - (Params.TimeStep.StepMs * PercentTimeAppliedSoFar);
 			MoveRecord.SetDeltaSeconds((Params.TimeStep.StepMs - OutputState.MovementEndState.RemainingMs) * 0.001f);
-			CaptureFinalState(LocationInProgress, RotationInProgress.Rotator(), bDidAttemptMovement, CurrentFloor, MoveRecord, ProposedMove.AngularVelocityDegrees, OutputSyncState);
+			CaptureFinalState(StartingSyncState, LocationInProgress, RotationInProgress.Rotator(), bDidAttemptMovement, CurrentFloor, MoveRecord, ProposedMove.AngularVelocityDegrees, OutputSyncState);
 			return;
 		}
 	}
@@ -297,7 +316,7 @@ void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 		if ((FloorCheckPolicy == EStaticFloorCheckPolicy::Always) || 
 		    (FloorCheckPolicy == EStaticFloorCheckPolicy::OnDynamicBaseOnly && StartingSyncState->GetMovementBase()))
 		{
-			UFloorQueryUtils::FindFloor(Params.MovingComps, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, LocationInProgress, CurrentFloor);
+			UFloorQueryUtils::FindFloor(Params.MovingComps, FloorCheckSettings, LocationInProgress, CurrentFloor);
 		
 			FHitResult Hit(CurrentFloor.HitResult);
 			if (Hit.bStartPenetrating)
@@ -321,14 +340,14 @@ void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 				OutputState.MovementEndState.NextModeName = CommonLegacySettings->AirMovementModeName;
 				OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs;
 				MoveRecord.SetDeltaSeconds((Params.TimeStep.StepMs - OutputState.MovementEndState.RemainingMs) * 0.001f);
-				CaptureFinalState(LocationInProgress, RotationInProgress.Rotator(), bDidAttemptMovement, CurrentFloor, MoveRecord, OutputSyncState);
+				CaptureFinalState(StartingSyncState, LocationInProgress, RotationInProgress.Rotator(), bDidAttemptMovement, CurrentFloor, MoveRecord, OutputSyncState);
 				return;
 			}
 		}
 		*/
 	}
 
-	CaptureFinalState(LocationInProgress, RotationInProgress.Rotator(), bDidAttemptMovement, CurrentFloor, MoveRecord, ProposedMove.AngularVelocityDegrees, OutputSyncState);
+	CaptureFinalState(StartingSyncState, LocationInProgress, RotationInProgress.Rotator(), bDidAttemptMovement, CurrentFloor, MoveRecord, ProposedMove.AngularVelocityDegrees, OutputSyncState);
 
 }
 
@@ -350,22 +369,22 @@ void UAsyncWalkingMode::SetTurnGeneratorClass(TSubclassOf<UObject> TurnGenerator
 }
 
 
-void UAsyncWalkingMode::OnRegistered(const FName ModeName)
+void UAsyncWalkingMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
-	Super::OnRegistered(ModeName);
+	Super::OnRegistered(ModeName, SimContext);
 
 	CommonLegacySettings = GetMoverComponent()->FindSharedSettings<UCommonLegacyMovementSettings>();
 	ensureMsgf(CommonLegacySettings.IsValid(), TEXT("Failed to find instance of CommonLegacyMovementSettings on %s. Movement may not function properly."), *GetPathNameSafe(this));
 }
 
-void UAsyncWalkingMode::OnUnregistered()
+void UAsyncWalkingMode::OnUnregistered(const FMoverSimContext& SimContext)
 {
 	CommonLegacySettings = nullptr;
 
-	Super::OnUnregistered();
+	Super::OnUnregistered(SimContext);
 }
 
-void UAsyncWalkingMode::CaptureFinalState(const FVector FinalLocation, const FRotator FinalRotation, bool bDidAttemptMovement, const FFloorCheckResult& FloorResult, const FMovementRecord& Record, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState) const
+void UAsyncWalkingMode::CaptureFinalState(const FMoverDefaultSyncState* StartingState, const FVector FinalLocation, const FRotator FinalRotation, bool bDidAttemptMovement, const FFloorCheckResult& FloorResult, const FMovementRecord& Record, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState) const
 {
 	FRelativeBaseInfo PriorBaseInfo;
 
@@ -374,7 +393,7 @@ void UAsyncWalkingMode::CaptureFinalState(const FVector FinalLocation, const FRo
 
 	const bool bHasPriorBaseInfo = SimBlackboard->TryGet(CommonBlackboard::LastFoundDynamicMovementBase, PriorBaseInfo);
 
-	FRelativeBaseInfo CurrentBaseInfo = UpdateFloorAndBaseInfo(FloorResult);
+	FRelativeBaseInfo CurrentBaseInfo = UpdateFloorAndBaseInfo(FloorResult, FinalLocation);
 
 	// If we're on a dynamic base and we're not trying to move, keep using the same relative actor location. This prevents slow relative 
 	//  drifting that can occur from repeated floor sampling as the base moves through the world.
@@ -383,6 +402,7 @@ void UAsyncWalkingMode::CaptureFinalState(const FVector FinalLocation, const FRo
 		&& PriorBaseInfo.UsesSameBase(CurrentBaseInfo))
 	{
 		CurrentBaseInfo.ContactLocalPosition = PriorBaseInfo.ContactLocalPosition;
+		CurrentBaseInfo.WorldspaceOffsetFromContactPos = PriorBaseInfo.WorldspaceOffsetFromContactPos;
 	}
 	
 	if (CurrentBaseInfo.HasRelativeInfo())
@@ -399,16 +419,28 @@ void UAsyncWalkingMode::CaptureFinalState(const FVector FinalLocation, const FRo
 	{
 		SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
 
+		FVector NewWorldVelocity = Record.GetRelevantVelocity();
+
+		// If we're walking off a movement base, keep the base's velocity so we carry momentum
+		if (const UPrimitiveComponent* BaseComp = StartingState->GetMovementBase())
+		{
+			FVector DepartingBaseVelocity;
+			if (UBasedMovementUtils::GetMovementBaseVelocityAtPoint(BaseComp, FinalLocation, OUT DepartingBaseVelocity))
+			{
+				NewWorldVelocity += DepartingBaseVelocity;
+			}
+		}
+
 		OutputSyncState.SetTransforms_WorldSpace( FinalLocation,
                                                   FinalRotation,
-                                                  Record.GetRelevantVelocity(),
+												  NewWorldVelocity,
                                                   AngularVelocityDegrees,
                                                   nullptr);  // no movement base
 	}
 }
 
 
-FRelativeBaseInfo UAsyncWalkingMode::UpdateFloorAndBaseInfo(const FFloorCheckResult& FloorResult) const
+FRelativeBaseInfo UAsyncWalkingMode::UpdateFloorAndBaseInfo(const FFloorCheckResult& FloorResult, FVector CurrentLocation) const
 {
 	FRelativeBaseInfo ReturnBaseInfo;
 
@@ -419,7 +451,7 @@ FRelativeBaseInfo UAsyncWalkingMode::UpdateFloorAndBaseInfo(const FFloorCheckRes
 
 	if (FloorResult.IsWalkableFloor() && UBasedMovementUtils::IsADynamicBase(FloorResult.HitResult.GetComponent()))
 	{
-		ReturnBaseInfo.SetFromFloorResult(FloorResult);
+		ReturnBaseInfo.SetFromFloorResult(FloorResult, CurrentLocation, MoverComp->GetUpDirection());
 	}
 
 	return ReturnBaseInfo;

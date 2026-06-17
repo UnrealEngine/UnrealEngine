@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ControlJsonUtilities.h"
+#include "Control/Capabilities/Capability.h"
 
 #define UE_API CAPTUREPROTOCOLSTACK_API
 
@@ -18,6 +19,7 @@ public:
 
 	UE_API virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody);
 
+	UE_API void SetAddressPath(const FString& InAddressPath);
 	UE_API const FString& GetAddressPath() const;
 
 private:
@@ -258,10 +260,66 @@ public:
 class FStopStreamingResponse final : public FControlResponse
 {
 public:
-
 	UE_API FStopStreamingResponse();
 };
 
-}
+class FListAllCapabilitiesResponse final : public FControlResponse
+{
+public:
+	UE_API FListAllCapabilitiesResponse();
 
+	UE_API TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+
+	UE_API TArray<FCapability> GetCapabilities();
+
+private:
+	TArray<FCapability> Capabilities;
+
+	TProtocolResult<FCapability> ParseCapability(const TSharedPtr<FJsonObject>& InJsonObject);
+};
+
+class FSetCapabilityPropertyResponse final : public FControlResponse
+{
+public:
+	UE_API FSetCapabilityPropertyResponse();
+};
+
+class FGetCapabilityPropertyResponse final : public FControlResponse
+{
+public:
+	UE_API FGetCapabilityPropertyResponse();
+
+	UE_API TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+
+	UE_API TProtocolResult<FCapabilityValue> GetValue(ECapabilityValue::Type InExpectedType) const;
+
+private:
+	TSharedPtr<FJsonObject> Body;
+};
+
+class FExecuteCapabilityCommandResponse final : public FControlResponse
+{
+public:
+	UE_API FExecuteCapabilityCommandResponse();
+
+	UE_API TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+
+	UE_API TProtocolResult<FCapabilityValue> GetReturnValue(ECapabilityValue::Type InExpectedType) const;
+
+private:
+	TSharedPtr<FJsonObject> Body;
+};
+
+class FCapabilitySubscribeResponse final : public FControlResponse
+{
+public:
+	UE_API FCapabilitySubscribeResponse();
+};
+
+class FCapabilityUnsubscribeResponse final : public FControlResponse
+{
+public:
+	UE_API FCapabilityUnsubscribeResponse();
+};
+} // namespace UE::CaptureManager
 #undef UE_API

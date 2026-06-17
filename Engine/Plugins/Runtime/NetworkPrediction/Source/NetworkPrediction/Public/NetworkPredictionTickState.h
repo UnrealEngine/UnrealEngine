@@ -38,15 +38,7 @@ struct FServiceTimeStep
 // (Global) Tick state for fixed tick services
 //
 // Notes about Fix Ticking in NetworkPrediction:
-//	1, This is the only mode that supports physics rewind/resim.
-//	2. For now, this requires the engine to run in a fixed step mode on both server and clients
-//		a. GEngine->bUseFixedFrameRate / GEngine->FixedFrameRate
-//	3. If you aren't using Physics, FixedTick mode will accumulate real time and run 0-N Sim frames per engine frame.
-//	4. If you are using Physics, FixedTick will always run 1 sim frame per engine frame to stay in sync with physics.
-//		a. Since NP uses int32 ms and the engine will use float DeltaTimeSeconds, NP will slowly lose time compared to the rest of the engine/physics
-//
-//	The long term goal is supporting fixed physics steps without engine fix ticking. There is no guarantee or timeline
-//	this will happen though.
+//	1. FixedTick mode will accumulate real time and run 0-N Sim frames per engine frame.
 //
 // ---------------------------------------------------------------------------
 struct FFixedTickState
@@ -56,8 +48,10 @@ struct FFixedTickState
 
 	// Realtime steps. That is, one of these = one FixedStepMS in simulation time.
 	// This means sim time ticks slightly slower than real time.
-	// This is seemingly the best choice while fixed tick physics has to be 1:1.
-	float FixedStepRealTimeMS = 1/30.f;
+	float FixedStepRealTimeMS = 1.0f /30.0f;
+
+	// If time dilation is enabled, one of these = one FixedStepMS in simulation time. This will shrink or grow slightly as network latency changes.
+	float FixedStepDilatedRealTimeMS = 1.0f / 30.0f;
 
 	// Next frame to be ticked (used as input to generated PendingFrame+1)
 	int32 PendingFrame=0;
@@ -70,13 +64,14 @@ struct FFixedTickState
 	// "LocalFrame" = "ServerFrame" - Offset. 
 	int32 Offset=0;
 
-	// Accumulates raw delta time into our fixed steps, Note this not used when physics recording is enabled since NP must stay in sync with physics tick.
+	// Accumulates raw delta time into our fixed steps
 	float UnspentTimeMS = 0.f;
 
-	// Maps PendingFrame to PhysicsRewindData()->CurrentFrame().
-	// Local PendingFrame = PhysicsFrame - Offset
-	int32 PhysicsOffset = 0;
-	Chaos::FRewindData* PhysicsRewindData = nullptr;
+	// Signals whether any time dilation is active. If so, use @SuggestedTimeDilation
+	bool bHasTimeDilation = false;
+	
+	// Only valid when bHasTimeDilation is true. Represents a percentage of time speed up/down.  1.0 = no dilation.
+	float SuggestedTimeDilation = 1.f;
 
 	struct FInterpolationState
 	{

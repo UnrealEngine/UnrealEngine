@@ -390,7 +390,7 @@ FText STweenSlider::GetToolTipText() const
 		// However, the mouse is missing a couple pixels on the left and right to fully reach -1 and 1 (it reaches e.g. ~0.978).
 		// Since we display the value in the tooltip, we want the value to be rounded: It'd be weird if you fully move the slider all the way,
 		// and it does not say 1; effectively, we lie to the user, but they won't be able to tell the difference.
-		constexpr float RoundThreshold = 0.03;
+		constexpr float RoundThreshold = 0.03f;
 		const bool bRoundLower = Value < RoundThreshold;
 		const bool bRoundUpper = 1 - Value < RoundThreshold;
 		const float AdjustedValue = bRoundLower ? 0.0 : bRoundUpper ? 1.0 : Value;

@@ -102,7 +102,7 @@ protected:
 	//~ End UObject
 
 	//~ Begin UCEClonerExtensionBase
-	virtual void OnClonerMeshesUpdated() override;
+	virtual bool OnUpdateClonerMeshes(TArray<FNiagaraMeshRendererMeshPropertiesBase>& InOutMeshes) override;
 	virtual void OnExtensionParametersChanged(UCEClonerComponent* InComponent) override;
 	//~ End UCEClonerExtensionBase
 

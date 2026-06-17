@@ -67,9 +67,9 @@ bool FAnalyticsSessionSummarySender::SendSessionSummary(const FString& UserId, c
 	// For debugging.
 	//for (const FAnalyticsEventAttribute& Att : AnalyticsAttributes)
 	//{
-	//	UE_LOG(LogAnalyticsSessionSummarySender, Display, TEXT("Attr %s = %s"), *Att.GetName(), *Att.GetValue());
+	//	UE_LOGF(LogAnalyticsSessionSummarySender, Display, "Attr %ls = %ls", *Att.GetName(), *Att.GetValue());
 	//}
 
-	UE_LOG(LogAnalyticsSessionSummarySender, Log, TEXT("Sent summary session report for: AppId=%s SessionId=%s"), *AppId, *SessionId);
+	UE_LOGF(LogAnalyticsSessionSummarySender, Log, "Sent summary session report for: AppId=%ls SessionId=%ls", *AppId, *SessionId);
 	return true;
 }

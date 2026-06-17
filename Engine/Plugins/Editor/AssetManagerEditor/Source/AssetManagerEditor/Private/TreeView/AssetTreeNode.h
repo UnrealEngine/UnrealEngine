@@ -37,7 +37,7 @@ public:
 	{
 	}
 
-	virtual ~FAssetTreeNode() {}
+	virtual ~FAssetTreeNode() = default;
 
 	TWeakPtr<FAssetTable> GetAssetTableWeak() const { return StaticCastWeakPtr<FAssetTable>(GetParentTable()); }
 
@@ -102,7 +102,7 @@ public:
 		SetExpansion(false);
 	}
 
-	virtual ~FAssetDependenciesGroupTreeNode() {}
+	virtual ~FAssetDependenciesGroupTreeNode() = default;
 
 	virtual EStyle GetStyle() const override;
 
@@ -135,7 +135,7 @@ public:
 	{
 	}
 
-	virtual ~FPluginSimpleGroupNode() {}
+	virtual ~FPluginSimpleGroupNode() = default;
 
 	virtual EStyle GetStyle() const override;
 
@@ -164,7 +164,7 @@ public:
 	{
 	}
 
-	virtual ~FPluginAndDependenciesGroupNode() {}
+	virtual ~FPluginAndDependenciesGroupNode() = default;
 
 	virtual EStyle GetStyle() const override;
 
@@ -185,7 +185,7 @@ public:
 	{
 	}
 
-	virtual ~FPluginDependenciesGroupNode() {}
+	virtual ~FPluginDependenciesGroupNode() = default;
 
 	virtual EStyle GetStyle() const override;
 

@@ -121,7 +121,7 @@ namespace UE
 
 							if ( ! bDoOnComplexAlphaNotJustBinaryTransparency )
 							{
-								UE_LOG(LogCore, Log,  TEXT("PNG has complex alpha channel, will not fill RGB in transparent background, due to setting PNGInfill == OnlyOnBinaryTransparency"));
+								UE_LOGF(LogCore, Log,  "PNG has complex alpha channel, will not fill RGB in transparent background, due to setting PNGInfill == OnlyOnBinaryTransparency");
 								// do not modify png's with full alpha channels :
 								return;
 							}
@@ -137,11 +137,11 @@ namespace UE
 
 				if ( HasComplexAlpha )
 				{
-					UE_LOG(LogCore, Log,  TEXT("PNG has alpha channel, doing fill of RGB in transparent background, due to setting PNGInfill == Always"));
+					UE_LOGF(LogCore, Log,  "PNG has alpha channel, doing fill of RGB in transparent background, due to setting PNGInfill == Always");
 				}
 				else
 				{
-					UE_LOG(LogCore, Log,  TEXT("PNG has binary transparency, doing fill of RGB in transparent background, due to setting PNGInfill != Never"));
+					UE_LOGF(LogCore, Log,  "PNG has binary transparency, doing fill of RGB in transparent background, due to setting PNGInfill != Never");
 				}
 
 				// first do good fill with limited distance :

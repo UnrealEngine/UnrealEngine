@@ -16,9 +16,9 @@ namespace UE::ConcertSyncCore
 	void FObjectReplicationProcessor::ProcessObjects(const FProcessObjectsParams& Params)
 	{
 		// TODO UE-190714: Respect time budget and prioritize objects
-		DataSource.ForEachPendingObject([this](const FPendingObjectReplicationInfo& ObjectInfo)
+		DataSource.ConsumePendingObjects([this](const FPendingObjectReplicationInfo& ObjectInfo, IReplicationDataItem& Item)
 		{
-			ProcessObject({ ObjectInfo });
+			ProcessObject(FObjectProcessArgs(ObjectInfo, Item));
 		});
 	}
 }

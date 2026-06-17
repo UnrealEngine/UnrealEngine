@@ -35,12 +35,12 @@ wchar_t* Detoured__wfullpath(wchar_t* absPath, const wchar_t* relPath, size_t ma
 			res = (wchar_t*)malloc(maxLength * sizeof(WCHAR)); // Same as wine implementation
 		else
 			res = (wchar_t*)_malloc_base(maxLength * sizeof(WCHAR));
-		FixPath2(relPath, g_virtualWorkingDir.data, g_virtualWorkingDir.count, res, maxLength, nullptr);
+		FixPath2(relPath, ~0u, g_virtualWorkingDir.data, g_virtualWorkingDir.count, res, maxLength, nullptr);
 		UBA_ASSERT(res && wcslen(res) < maxLength - 1);
 	}
 	else if ((relPath && relPath[1] == ':' && relLen < maxLength) || (relLen + g_virtualWorkingDir.count <= maxLength))
 	{
-		FixPath2(relPath, g_virtualWorkingDir.data, g_virtualWorkingDir.count, absPath, maxLength, nullptr);
+		FixPath2(relPath, ~0u, g_virtualWorkingDir.data, g_virtualWorkingDir.count, absPath, maxLength, nullptr);
 		UBA_ASSERT(wcslen(absPath) < maxLength);
 		res = absPath;
 	}
@@ -118,6 +118,27 @@ errno_t Detoured__get_wpgmptr(wchar_t** pValue)
 	return 0;
 }
 
+static WCHAR* g_fake_wpgmptr = g_virtualApplication.data;
+
+WCHAR** Detoured___p__wpgmptr()
+{
+	DETOURED_CALL(__p__wpgmptr);
+	DEBUG_LOG_DETOURED(L"__p__wpgmptr", L"(%ls)", g_virtualApplication.data);
+	return &g_fake_wpgmptr;
+}
+
+__time64_t Detoured__time64(__time64_t* destTime)
+{
+	DETOURED_CALL(_time64);
+	if (g_rules->Time64AlwaysReturnZero())
+	{
+		if (destTime)
+			*destTime = 0;
+		return 0;
+	}
+	return True__time64(destTime);
+}
+
 #if UBA_DEBUG_LOG_ENABLED
 const wchar_t* WaccessResultToString(errno_t res)
 {
@@ -155,9 +176,9 @@ errno_t Detoured__waccess_s(const wchar_t* path, int mode)
 	}
 
 
-	if (!CanDetour(path))
+	if (!CanDetour(fixedPath))
 	{
-		auto res = True__waccess_s(path, mode);
+		auto res = True__waccess_s(fixedPath.data, mode);
 		DEBUG_LOG_TRUE(L"_waccess_s", L"(NODETOUR) %ls %i -> %ls", originalPath, mode, WaccessResultToString(res));
 		return res;
 	}
@@ -165,14 +186,7 @@ errno_t Detoured__waccess_s(const wchar_t* path, int mode)
 	DevirtualizePath(fixedPath);
 
 	FileAttributes attr;
-	const wchar_t* realName = Shared_GetFileAttributes(attr, fixedPath);
-
-	if (!attr.useCache)
-	{
-		auto res = True__waccess_s(realName, mode);
-		DEBUG_LOG_TRUE(L"_waccess_s", L"(NOCACHE) %ls %i -> %ls", originalPath, mode, WaccessResultToString(res));
-		return res;
-	}
+	Shared_GetFileAttributes(attr, fixedPath);
 
 	SetLastError(attr.lastError);
 
@@ -216,7 +230,7 @@ intptr_t Detoured__get_osfhandle(int fd)
 	}
 
 	auto res = True__get_osfhandle(fd);
-	DEBUG_LOG_TRUE(L"_get_osfhandle", L"(%i) -> %llu", fd, u64(res));
+	//DEBUG_LOG_TRUE(L"_get_osfhandle", L"(%i) -> %llu", fd, u64(res)); // Spam
 	return res;
 }
 
@@ -258,24 +272,6 @@ int Detoured__write(int fd, const void* buffer, unsigned int count)
 	int res = True__write(fd, buffer, count);
 	// DEBUG_LOG_TRUE(L"_write", L"(%i) -> %i", fd, res); // Spam
 	return res;
-}
-
-int Detoured_fputs(const char* str, FILE* stream)
-{
-	// This code is not working properly on wine helpers.
-	// When using iwyu on remote wine helper we get a fno that matches stderr but it is not a stderr.. it is supposed to write to a file
-	// Unfortunately I can't remember the initial reason this code was added so I can't change it and know if I broke something or not
-	if (!g_runningRemote || !g_isRunningWine)
-	{
-		int fno = _fileno(stream); (void)fno;
-		int errfno = _fileno(stderr);
-		if (fno == errfno || fno == _fileno(stdout))
-		{
-			Shared_WriteConsole(str, u32(strlen(str)), fno == errfno);
-			return 1;
-		}
-	}
-	return True_fputs(str, stream);
 }
 
 int Detoured__wspawnl(int mode, const wchar_t* cmdname, const wchar_t* arg0, const wchar_t* arg1, ...)
@@ -353,7 +349,7 @@ errno_t Detoured__wsplitpath_s(const wchar_t* path, wchar_t* drive, size_t drive
 }
 #endif
 
-#if defined(DETOURED_INCLUDE_DEBUG)
+#if DETOURED_INCLUDE_DEBUG
 int Detoured__wcsnicoll_l(const wchar_t* string1, const wchar_t* string2, size_t count, _locale_t locale)
 {
 	DETOURED_CALL(_wcsnicoll_l);
@@ -424,4 +420,27 @@ char* Detoured__getcwd(char* buffer, int maxlen)
 	return res;
 }
 
-#endif // defined(DETOURED_INCLUDE_DEBUG)
+int Detoured_fputs(const char* str, FILE* stream)
+{
+	// This code is not working properly on wine helpers.
+	// When using iwyu on remote wine helper we get a fno that matches stderr but it is not a stderr.. it is supposed to write to a file
+	// Unfortunately I can't remember the initial reason this code was added so I can't change it and know if I broke something or not
+	// - Decided to remove this function because I think it was written before the refactoring where detoured processes spawned their own children
+	// and pipes became a huge mess
+	/*
+	if (!g_runningRemote || !g_isRunningWine)
+	{
+	int fno = _fileno(stream); (void)fno;
+	int errfno = _fileno(stderr);
+	if (fno == errfno || fno == _fileno(stdout))
+	{
+	//Shared_WriteConsole(str, u32(strlen(str)), fno == errfno);
+	//return 1;
+	}
+	}
+	*/
+	return True_fputs(str, stream);
+}
+
+
+#endif // DETOURED_INCLUDE_DEBUG

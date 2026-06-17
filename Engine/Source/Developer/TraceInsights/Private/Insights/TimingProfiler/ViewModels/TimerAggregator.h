@@ -4,8 +4,6 @@
 
 #include "CoreTypes.h"
 
-#include "ProfilingDebugging/MiscTrace.h" // for ETraceFrameType
-
 // TraceServices
 #include "TraceServices/Containers/Tables.h"
 #include "TraceServices/Model/TimingProfiler.h"
@@ -20,23 +18,34 @@ namespace UE::Insights::TimingProfiler
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+enum class ETimerAggregationMode
+{
+	Instance,
+	GameFrame,
+	RenderingFrame,
+
+	Count
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 class FTimerAggregator : public FStatsAggregator
 {
 public:
 	FTimerAggregator() : FStatsAggregator(TEXT("Timers")) {}
-	virtual ~FTimerAggregator() {}
+	virtual ~FTimerAggregator() = default;
 
 	TraceServices::ITable<TraceServices::FTimingProfilerAggregatedStats>* GetResultTable() const;
 	void ResetResults();
 
-	ETraceFrameType GetFrameType() { return FrameType; }
-	void SetFrameType(ETraceFrameType InFrameType) { FrameType = InFrameType; }
+	ETimerAggregationMode GetAggregationMode() const { return AggregationMode; }
+	void SetAggregationMode(ETimerAggregationMode InMode) { AggregationMode = InMode; }
 
 protected:
 	virtual IStatsAggregationWorker* CreateWorker(TSharedPtr<const TraceServices::IAnalysisSession> InSession) override;
 
 private:
-	ETraceFrameType FrameType = ETraceFrameType::TraceFrameType_Count;
+	ETimerAggregationMode AggregationMode = ETimerAggregationMode::Instance;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

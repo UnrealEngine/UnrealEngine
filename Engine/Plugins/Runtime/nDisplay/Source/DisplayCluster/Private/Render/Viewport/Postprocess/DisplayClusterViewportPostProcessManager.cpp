@@ -170,7 +170,7 @@ bool FDisplayClusterViewportPostProcessManager::CreatePostprocess(const FString&
 	const TSharedPtr<IDisplayClusterPostProcess, ESPMode::ThreadSafe> DesiredPP = ImplFindPostProcess(InPostprocessId);
 	if (DesiredPP.IsValid())
 	{
-		UE_LOG(LogDisplayClusterRender, Error, TEXT("PostProcess '%s', type '%s' : Already exist"), *InConfigurationPostprocess->Type, *InPostprocessId);
+		UE_LOGF(LogDisplayClusterRender, Error, "PostProcess '%ls', type '%ls' : Already exist", *InConfigurationPostprocess->Type, *InPostprocessId);
 		return false;
 	}
 
@@ -183,7 +183,7 @@ bool FDisplayClusterViewportPostProcessManager::CreatePostprocess(const FString&
 		TSharedPtr<IDisplayClusterPostProcess, ESPMode::ThreadSafe> PostProcessInstance = PostProcessFactory->Create(InPostprocessId, InConfigurationPostprocess);
 		if (PostProcessInstance.IsValid())
 		{
-			UE_LOG(LogDisplayClusterRender, Log, TEXT("PostProcess '%s', type '%s' : Created"), *InConfigurationPostprocess->Type, *InPostprocessId);
+			UE_LOGF(LogDisplayClusterRender, Log, "PostProcess '%ls', type '%ls' : Created", *InConfigurationPostprocess->Type, *InPostprocessId);
 
 			IDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManager();
 			if (ViewportManager && Configuration->IsSceneOpened())
@@ -209,12 +209,12 @@ bool FDisplayClusterViewportPostProcessManager::CreatePostprocess(const FString&
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("Invalid PostProcess '%s', type '%s' : Can't create postprocess"), *InConfigurationPostprocess->Type, *InPostprocessId);
+			UE_LOGF(LogDisplayClusterRender, Warning, "Invalid PostProcess '%ls', type '%ls' : Can't create postprocess", *InConfigurationPostprocess->Type, *InPostprocessId);
 		}
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterRender, Warning, TEXT("No postprocess found for type '%s' in '%s'"), *InConfigurationPostprocess->Type, *InPostprocessId);
+		UE_LOGF(LogDisplayClusterRender, Warning, "No postprocess found for type '%ls' in '%ls'", *InConfigurationPostprocess->Type, *InPostprocessId);
 	}
 
 	return false;
@@ -227,7 +227,7 @@ bool FDisplayClusterViewportPostProcessManager::RemovePostprocess(const FString&
 	TSharedPtr<IDisplayClusterPostProcess, ESPMode::ThreadSafe> DesiredPP = ImplFindPostProcess(InPostprocessId);
 	if (DesiredPP.IsValid())
 	{
-		UE_LOG(LogDisplayClusterRender, Log, TEXT("PostProcess '%s', type '%s' : Removed"), *DesiredPP->GetType(), *DesiredPP->GetId());
+		UE_LOGF(LogDisplayClusterRender, Log, "PostProcess '%ls', type '%ls' : Removed", *DesiredPP->GetType(), *DesiredPP->GetId());
 
 		Postprocess.Remove(DesiredPP);
 
@@ -484,7 +484,7 @@ void FDisplayClusterViewportPostProcessManager::PerformPostProcessFrameAfterWarp
 void FDisplayClusterViewportPostProcessManager::ImplPerformPostProcessViewBeforeWarpBlend_RenderThread(FRHICommandListImmediate& RHICmdList, const FDisplayClusterViewportManagerProxy* InViewportManagerProxy) const
 {
 	const bool bEnabled = (CVarPostprocessViewBeforeWarpBlend.GetValueOnRenderThread() != 0);
-	UE_LOG(LogDisplayClusterRender, VeryVerbose, TEXT("Postprocess VIEW before WarpBlend: %d"), bEnabled ? 1 : 0);
+	UE_LOGF(LogDisplayClusterRender, VeryVerbose, "Postprocess VIEW before WarpBlend: %d", bEnabled ? 1 : 0);
 
 	if (bEnabled && InViewportManagerProxy)
 	{
@@ -499,7 +499,7 @@ void FDisplayClusterViewportPostProcessManager::ImplPerformPostProcessViewBefore
 				{
 					if (ViewportProxyIt.IsValid())
 					{
-						UE_LOG(LogDisplayClusterRender, VeryVerbose, TEXT("Postprocess VIEW before WarpBlend - Viewport '%s'"), *ViewportProxyIt->GetId());
+						UE_LOGF(LogDisplayClusterRender, VeryVerbose, "Postprocess VIEW before WarpBlend - Viewport '%ls'", *ViewportProxyIt->GetId());
 						It->PerformPostProcessViewBeforeWarpBlend_RenderThread(RHICmdList, ViewportProxyIt.Get());
 					}
 				}
@@ -514,7 +514,7 @@ void FDisplayClusterViewportPostProcessManager::ImplPerformPostProcessViewBefore
 void FDisplayClusterViewportPostProcessManager::ImplPerformPostProcessViewAfterWarpBlend_RenderThread(FRHICommandListImmediate& RHICmdList, const FDisplayClusterViewportManagerProxy* InViewportManagerProxy) const
 {
 	const bool bEnabled = (CVarPostprocessViewAfterWarpBlend.GetValueOnRenderThread() != 0);
-	UE_LOG(LogDisplayClusterRender, VeryVerbose, TEXT("Postprocess VIEW after WarpBlend: %d"), bEnabled ? 1 : 0);
+	UE_LOGF(LogDisplayClusterRender, VeryVerbose, "Postprocess VIEW after WarpBlend: %d", bEnabled ? 1 : 0);
 
 	if (bEnabled != 0 && InViewportManagerProxy)
 	{
@@ -529,7 +529,7 @@ void FDisplayClusterViewportPostProcessManager::ImplPerformPostProcessViewAfterW
 				{
 					if (ViewportProxyIt.IsValid())
 					{
-						UE_LOG(LogDisplayClusterRender, VeryVerbose, TEXT("Postprocess VIEW after WarpBlend - Viewport '%s'"), *ViewportProxyIt->GetId());
+						UE_LOGF(LogDisplayClusterRender, VeryVerbose, "Postprocess VIEW after WarpBlend - Viewport '%ls'", *ViewportProxyIt->GetId());
 						It->PerformPostProcessViewAfterWarpBlend_RenderThread(RHICmdList, ViewportProxyIt.Get());
 					}
 				}
@@ -561,7 +561,7 @@ void FDisplayClusterViewportPostProcessManager::ImplPerformPostProcessFrameAfter
 				{
 					TArray<FRHITexture*>* TempFrameResourcesPtr = (!TempFrameResources.IsEmpty() && PostProcessProxyIt->ShouldUseAdditionalFrameTargetableResource()) ? &TempFrameResources : nullptr;
 
-					UE_LOG(LogDisplayClusterRender, VeryVerbose, TEXT("Perform PostProcessFrameAfterWarpBlend '%s'"), *PostProcessProxyIt->GetId());
+					UE_LOGF(LogDisplayClusterRender, VeryVerbose, "Perform PostProcessFrameAfterWarpBlend '%ls'", *PostProcessProxyIt->GetId());
 
 					if (GDisplayClusterPostProcessFrameAfterWarpBlendAlwaysClearRTT && TempFrameResourcesPtr)
 					{

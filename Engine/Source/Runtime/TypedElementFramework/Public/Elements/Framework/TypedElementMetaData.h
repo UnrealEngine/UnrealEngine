@@ -17,8 +17,8 @@ namespace UE::Editor::DataStorage
 {
 	struct FQueryDescription;
 
-	inline static const FName IsEditableName(TEXT("IsEditable"));
-	inline static const FName IsConstName(TEXT("IsConst"));
+	inline static const FName IsEditableName("IsEditable");
+	inline static const FName IsConstName("IsConst");
 
 	using MetaDataType = TVariant<bool, uint64, int64, double, FString>;
 	using MetaDataTypeView = TVariant<FEmptyVariantState, bool, uint64, int64, double, const FString*>;
@@ -95,6 +95,8 @@ namespace UE::Editor::DataStorage
 		TYPEDELEMENTFRAMEWORK_API FColumnMetaData(const UScriptStruct* InColumnType, EFlags InFlags);
 
 		TYPEDELEMENTFRAMEWORK_API FMetaDataEntryView Find(FName Name) const override;
+
+		TYPEDELEMENTFRAMEWORK_API const UScriptStruct* GetColumnType() const;
 		
 		TYPEDELEMENTFRAMEWORK_API bool IsEmpty() const override;
 
@@ -118,6 +120,17 @@ namespace UE::Editor::DataStorage
 			TWeakObjectPtr<const UScriptStruct> Column, FName AttributeName) const;
 		template<typename Column>
 		FMetaDataEntryView FindForColumn(FName AttributeName) const;
+
+		/** First tries FindForColumn and if unsuccessful, calls FindGeneric. */
+		TYPEDELEMENTFRAMEWORK_API FMetaDataEntryView FindForColumnOrGeneric(
+			TWeakObjectPtr<const UScriptStruct> Column, FName AttributeName) const;
+		template<typename Column>
+		FMetaDataEntryView FindForColumnOrGeneric(FName AttributeName) const;
+		/** Tries FindForColumn for each given column in order until successful, otherwise calls FindGeneric. */
+		TYPEDELEMENTFRAMEWORK_API FMetaDataEntryView FindForColumnsOrGeneric(
+			const TConstArrayView<TWeakObjectPtr<const UScriptStruct>> Columns, FName AttributeName) const;
+		template<typename... Columns>
+		FMetaDataEntryView FindForColumnsOrGeneric(FName AttributeName) const;
 	};
 
 	/**
@@ -147,11 +160,13 @@ namespace UE::Editor::DataStorage
 		~FColumnsMetaDataView() override = default;
 
 		TYPEDELEMENTFRAMEWORK_API explicit FColumnsMetaDataView(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> InColumns);
+		TYPEDELEMENTFRAMEWORK_API explicit FColumnsMetaDataView(TConstArrayView<TSharedPtr<FColumnMetaData>> InColumnsMetaData);
 		TYPEDELEMENTFRAMEWORK_API FMetaDataEntryView FindForColumn(
 			TWeakObjectPtr<const UScriptStruct> Column, FName AttributeName) const override;
 
 	private:
 		TConstArrayView<TWeakObjectPtr<const UScriptStruct>> Columns;
+		TConstArrayView<TSharedPtr<FColumnMetaData>> ColumnsMetaData;
 	};
 
 	/**

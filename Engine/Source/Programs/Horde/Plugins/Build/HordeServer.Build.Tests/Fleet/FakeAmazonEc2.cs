@@ -43,6 +43,12 @@ public class FakeAmazonEc2
 		{AzUsEast1B, new () }
 	};
 
+	private readonly Dictionary<string, HashSet<string>> _unsupported = new()
+	{
+		{AzUsEast1A, new HashSet<string>()},
+		{AzUsEast1B, new HashSet<string>()}
+	};
+
 	public FakeAmazonEc2()
 	{
 		_mock = new Mock<IAmazonEC2>(MockBehavior.Strict);
@@ -73,6 +79,13 @@ public class FakeAmazonEc2
 		Dictionary<string, int> temp = _availabilityZoneCapacity.GetValueOrDefault(availabilityZone, new());
 		temp[instanceType] = capacity;
 		_availabilityZoneCapacity[availabilityZone] = temp;
+	}
+
+	public void SetUnsupported(string availabilityZone, string instanceType)
+	{
+		HashSet<string> unsupported = _unsupported.GetValueOrDefault(availabilityZone, new HashSet<string>());
+		unsupported.Add(instanceType);
+		_unsupported[availabilityZone] = unsupported;
 	}
 
 	public Instance AddInstance(
@@ -175,11 +188,21 @@ public class FakeAmazonEc2
 
 			string az = _instances[instanceId].Placement.AvailabilityZone;
 			string instanceType = _instances[instanceId].InstanceType;
+
+			// Check for unsupported first
+			if (_unsupported.GetValueOrDefault(az, new HashSet<string>()).Contains(instanceType))
+			{
+				throw new AmazonEC2Exception("The requested configuration is currently not supported.")
+				{
+					ErrorCode = "Unsupported"
+				};
+			}
+
 			int capacity = azInstanceTypeCapacities[az].GetValueOrDefault(instanceType, 0);
 
 			if (capacity <= 0)
 			{
-				throw new AmazonEC2Exception("Insufficient capacity.");
+				throw new AmazonEC2Exception("Insufficient capacity.") { ErrorCode = "InsufficientInstanceCapacity" };
 			}
 
 			OnStartInstances(request, cancellationToken);

@@ -12,15 +12,11 @@ namespace UE::Mass::Private
 	
 	FAutoConsoleVariableRef CVarTrackRequirementsAccess(TEXT("mass.debug.TrackRequirementsAccess"), bTrackRequirementsAccess
 		, TEXT("Enables Mass processing debugging mode where we monitor thread-safety of query requirements access."));
-}
+} // namespace UE::Mass::Private
 
 void FMassRequirementAccessDetector::Initialize()
 {
 	check(IsInGameThread());
-	AddDetectors(FMassFragmentBitSet::FStructTrackerWrapper::StructTracker);
-	AddDetectors(FMassChunkFragmentBitSet::FStructTrackerWrapper::StructTracker);
-	AddDetectors(FMassSharedFragmentBitSet::FStructTrackerWrapper::StructTracker);
-	AddDetectors(FMassConstSharedFragmentBitSet::FStructTrackerWrapper::StructTracker);
 	AddDetectors(FMassExternalSubsystemBitSet::FStructTrackerWrapper::StructTracker);
 }
 
@@ -29,8 +25,10 @@ void FMassRequirementAccessDetector::AddDetectors(const FStructTracker& StructTr
 	TConstArrayView<TWeakObjectPtr<const UStruct>> Types = StructTracker.DebugGetAllStructTypes<UStruct>();
 	for (TWeakObjectPtr<const UStruct> Type : Types)
 	{
-		check(Type.Get());
-		Detectors.Add(Type.Get(), MakeShareable(new FRWAccessDetector()));
+		if (Type.Get())
+		{
+			Detectors.Add(Type.Get(), MakeShareable(new FRWAccessDetector()));
+		}
 	}
 }
 
@@ -41,10 +39,10 @@ void FMassRequirementAccessDetector::RequireAccess(const FMassEntityQuery& Query
 		Operation(Query.RequiredConstSubsystems, &FRWAccessDetector::AcquireReadAccess);
 		Operation(Query.RequiredMutableSubsystems, &FRWAccessDetector::AcquireWriteAccess);
 		
-		Aquire(Query.FragmentRequirements);
-		Aquire(Query.ChunkFragmentRequirements);
-		Aquire(Query.ConstSharedFragmentRequirements);
-		Aquire(Query.SharedFragmentRequirements);
+		Acquire(Query.FragmentRequirements);
+		Acquire(Query.ChunkFragmentRequirements);
+		Acquire(Query.ConstSharedFragmentRequirements);
+		Acquire(Query.SharedFragmentRequirements);
 	}
 }
 
@@ -78,6 +76,6 @@ namespace UE::Mass::Debug
 	{
 		EntityManager->GetRequirementAccessDetector().ReleaseAccess(Query);
 	}
-}
+} // namespace UE::Mass::Debug
 
 #endif // WITH_MASSENTITY_DEBUG

@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Set.h"
+#include "EditorUndoClient.h"
 #include "HAL/Platform.h"
 #include "Rendering/RenderingCommon.h"
 #include "Templates/SharedPointer.h"
@@ -21,7 +23,7 @@ struct FGeometry;
 /**
  * A Normalized curve view supporting one or more curves with their own screen transform that normalizes the vertical curve range to [-1,1]
  */
-class SCurveEditorViewNormalized : public SInteractiveCurveEditorView
+class SCurveEditorViewNormalized : public SInteractiveCurveEditorView, public FSelfRegisteringEditorUndoClient
 {
 public:
 
@@ -34,7 +36,13 @@ public:
 
 	UE_API void FrameVertical(double InOutputMin, double InOutputMax, FCurveEditorViewAxisID AxisID = FCurveEditorViewAxisID()) override;
 
+	virtual void OnCurveListChanged() override;
+
 protected:
+	//~ Begin FSelfRegisteringEditorUndoClient interface
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
+	//~ End FSelfRegisteringEditorUndoClient interface
 
 	// SWidget Interface
 	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
@@ -53,6 +61,13 @@ protected:
 	 * This corresponds green, left and red, right horizontal lines on the frame ruler.
 	 */
 	UE_API void ClampToTimeController(double& OutMin, double& OutMax) const;
+
+private:
+	/** Recomputes a single curve's ViewToCurveTransform from its current value range. */
+	void RecomputeViewToCurveTransform(const TSharedRef<FCurveEditor>& CurveEditor, FCurveModelID CurveID, FCurveInfo& CurveInfo);
+
+	/** Curve IDs whose ViewToCurveTransform has been computed at least once. */
+	TSet<FCurveModelID> InitializedCurves;
 };
 
 #undef UE_API

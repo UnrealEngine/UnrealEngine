@@ -41,6 +41,7 @@
 #include "TextureResource.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/ObjectSaveContext.h"
 #if WITH_EDITOR
 #include "Logging/TokenizedMessage.h"
 #include "Logging/MessageLog.h"
@@ -129,7 +130,7 @@ struct FLandscapeFixSplines
 			}
 		}
 
-		UE_LOG(LogLandscape, Display, TEXT("Landscape.FixSplines: %s"), bFixed ? TEXT("Splines fixed") : TEXT("Nothing to fix"));
+		UE_LOGF(LogLandscape, Display, "Landscape.FixSplines: %ls", bFixed ? TEXT("Splines fixed") : TEXT("Nothing to fix"));
 	}
 };
 
@@ -188,25 +189,31 @@ public:
 		Segments.Reserve(Component->Segments.Num());
 		for (ULandscapeSplineSegment* Segment : Component->Segments)
 		{
-			FSegmentProxy SegmentProxy;
-			SegmentProxy.Owner = Segment;
-			SegmentProxy.HitProxy = nullptr;
-			SegmentProxy.Points = Segment->GetPoints();
-			SegmentProxy.bSelected = Segment->IsSplineSelected();
-			Segments.Add(SegmentProxy);
+			if (Segment)
+			{
+				FSegmentProxy SegmentProxy;
+				SegmentProxy.Owner = Segment;
+				SegmentProxy.HitProxy = nullptr;
+				SegmentProxy.Points = Segment->GetPoints();
+				SegmentProxy.bSelected = Segment->IsSplineSelected();
+				Segments.Add(SegmentProxy);
+			}
 		}
 
 		ControlPoints.Reserve(Component->ControlPoints.Num());
 		for (ULandscapeSplineControlPoint* ControlPoint : Component->ControlPoints)
 		{
-			FControlPointProxy ControlPointProxy;
-			ControlPointProxy.Owner = ControlPoint;
-			ControlPointProxy.HitProxy = nullptr;
-			ControlPointProxy.Location = ControlPoint->Location;
-			ControlPointProxy.Points = ControlPoint->GetPoints();
-			ControlPointProxy.SpriteScale = FMath::Clamp<float>(ControlPoint->Width != 0 ? ControlPoint->Width / 8 : ControlPoint->SideFalloff / 4, 10, 1000);
-			ControlPointProxy.bSelected = ControlPoint->IsSplineSelected();
-			ControlPoints.Add(ControlPointProxy);
+			if (ControlPoint)
+			{
+				FControlPointProxy ControlPointProxy;
+				ControlPointProxy.Owner = ControlPoint;
+				ControlPointProxy.HitProxy = nullptr;
+				ControlPointProxy.Location = ControlPoint->Location;
+				ControlPointProxy.Points = ControlPoint->GetPoints();
+				ControlPointProxy.SpriteScale = FMath::Clamp<float>(ControlPoint->Width != 0 ? ControlPoint->Width / 8 : ControlPoint->SideFalloff / 4, 10, 1000);
+				ControlPointProxy.bSelected = ControlPoint->IsSplineSelected();
+				ControlPoints.Add(ControlPointProxy);
+			}
 		}
 	}
 
@@ -230,7 +237,7 @@ public:
 	{
 		// Slight Depth Bias so that the splines show up when they exactly match the target surface
 		// e.g. someone playing with splines on a newly-created perfectly-flat landscape
-		static const float DepthBias = 0.0001;
+		static const float DepthBias = 0.0001f;
 
 		const FMatrix& MyLocalToWorld = GetLocalToWorld();
 
@@ -308,7 +315,7 @@ public:
 						if (bEnableFixedSpriteIcons)
 						{
 							ControlPointSpriteScale *= MyLocalToWorld.GetScaleVector().X;
-							const FMatrix& ProjectionMatrix = View->ViewMatrices.GetProjectionMatrix();
+							const FMatrix& ProjectionMatrix = View->ViewMatrices.GetViewToClip();
 							const double ZoomFactor = FMath::Min<double>(ProjectionMatrix.M[0][0], ProjectionMatrix.M[1][1]);
 							const double Scale = View->WorldToScreen(ControlPointLocation).W * (4.0f / View->UnscaledViewRect.Width() / ZoomFactor);
 							ControlPointSpriteScale *= Scale;
@@ -530,38 +537,44 @@ ILandscapeSplineInterface* ULandscapeSplinesComponent::GetSplineOwner()
 
 void ULandscapeSplinesComponent::CheckSplinesValid()
 {
-#if DO_CHECK
-	// Remove all null control points/segments
-	// This shouldn't happen, but it has somehow (TTP #334549) so we have to fix it
-	ensure(!ControlPoints.Remove(nullptr));
-	ensure(!Segments.Remove(nullptr));
+	// Remove all null control points/segments.  Do this even if checks are disabled to protect against saved bad data.
+	// Likely, some error occurred in a previous session and the package is saved with dud references.
+	ensureMsgf(!ControlPoints.Remove(nullptr), TEXT("Error found and resolved in ULandscapeSplinesComponent in %s, actor: %s"), *GetPathName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"));
+	ensureMsgf(!Segments.Remove(nullptr), TEXT("Error found and resolved in ULandscapeSplinesComponent in %s, actor: %s"), *GetPathName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"));
 
-	// Check for cross-spline connections, as this is a potential source of nulls
-	// this may be allowed in future, but is not currently
+	// Check for cross-spline connections, as this is a potential source of nulls.  This can also happen if something went wrong
+	// with a segment/point connectivity edit (while merging splines, undo/redo of deletions, etc).  These errors show up some times,
+	// but the trigger conditions are not known.
 	for (ULandscapeSplineControlPoint* ControlPoint : ControlPoints)
 	{
-		ensure(ControlPoint->GetOuterULandscapeSplinesComponent() == this);
-		for (const FLandscapeSplineConnection& Connection : ControlPoint->ConnectedSegments)
+		ensureMsgf(ControlPoint->GetOuterULandscapeSplinesComponent() == this, TEXT("Error in ULandscapeSplinesComponent in %s, actor: %s"), *GetPathName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"));
+
+		for (auto ConnectionIt = ControlPoint->ConnectedSegments.CreateIterator(); ConnectionIt; ++ConnectionIt)
 		{
-			if (Connection.Segment)
+			// HACK [jonathan.bard] : comment out this ensure temporarily while we fix the data : if (ensureMsgf((ConnectionIt->Segment != nullptr),
+			//	TEXT("Error in ULandscapeSplinesComponent in %s, actor: %s : null segment : removing connection"), *GetPathName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null")))
+			if (ConnectionIt->Segment != nullptr)
 			{
-				ensure(Connection.Segment->GetOuterULandscapeSplinesComponent() == this);
+				ensureMsgf(ConnectionIt->Segment->GetOuterULandscapeSplinesComponent() == this, TEXT("Error in ULandscapeSplinesComponent in %s, actor: %s"), *GetPathName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"));
+			}
+			else
+			{
+				ConnectionIt.RemoveCurrent();
 			}
 		}
 	}
 
 	for (ULandscapeSplineSegment* Segment : Segments)
 	{
-		ensure(Segment->GetOuterULandscapeSplinesComponent() == this);
+		ensureMsgf(Segment->GetOuterULandscapeSplinesComponent() == this, TEXT("Error in ULandscapeSplinesComponent in %s, actor: %s"), *GetPathName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"));
 		for (const FLandscapeSplineSegmentConnection& Connection : Segment->Connections)
 		{
 			if (Connection.ControlPoint)
 			{
-				ensure(Connection.ControlPoint->GetOuterULandscapeSplinesComponent() == this);
+				ensureMsgf(Connection.ControlPoint->GetOuterULandscapeSplinesComponent() == this, TEXT("Error in ULandscapeSplinesComponent in %s, actor: %s"), *GetPathName(), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"));
 			}
 		}
 	}
-#endif
 }
 
 void ULandscapeSplinesComponent::OnRegister()
@@ -827,19 +840,19 @@ void ULandscapeSplinesComponent::CopyToSplineComponent(USplineComponent* SplineC
 	{
 		if (!ensure(NumIterations < MAX_ITERATIONS))
 		{
-			UE_LOG(LogLandscape, Error, TEXT("%s Reached Max Iterations. Exiting."), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogLandscape, Error, "%ls Reached Max Iterations. Exiting.", ANSI_TO_TCHAR(__FUNCTION__));
 			break;
 		}
 		
 		if (!ensure(CurrentSegment != nullptr))
 		{
-			UE_LOG(LogLandscape, Error, TEXT("%s Current Segment is nullptr. Exiting."), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogLandscape, Error, "%ls Current Segment is nullptr. Exiting.", ANSI_TO_TCHAR(__FUNCTION__));
 			break;
 		}
 
 		if (!ensure(!VisitedSegments.Contains(CurrentSegment)))
 		{
-			UE_LOG(LogLandscape, Error, TEXT("%s Current Segment was already visited. Exiting."), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogLandscape, Error, "%ls Current Segment was already visited. Exiting.", ANSI_TO_TCHAR(__FUNCTION__));
 			break;
 		}
 
@@ -929,7 +942,7 @@ void ULandscapeSplinesComponent::CopyToSplineComponent(USplineComponent* SplineC
 				}
 			}
 			
-			UE_LOG(LogLandscape, Verbose, TEXT("%s Could not find next segment or all segments have been traversed."), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogLandscape, Verbose, "%ls Could not find next segment or all segments have been traversed.", ANSI_TO_TCHAR(__FUNCTION__));
 			break;
 		}
 
@@ -971,6 +984,9 @@ void ULandscapeSplinesComponent::CheckForErrors()
 
 	TSet<UWorld*> OutdatedWorlds;
 	TMap<UWorld*, FForeignWorldSplineData*> ForeignWorldSplineDataMapCache;
+
+	// Check for internally-inconsistent data in ControlPoints and Segments, likely due to a code error.
+	CheckSplinesValid();
 
 	// Check control point meshes
 	for (ULandscapeSplineControlPoint* ControlPoint : ControlPoints)
@@ -1139,6 +1155,13 @@ void ULandscapeSplinesComponent::PostLoad()
 	CheckSplinesValid();
 }
 
+void ULandscapeSplinesComponent::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+
+	CheckSplinesValid();
+}
+
 #if WITH_EDITOR
 static bool bHackIsUndoingSplines = false;
 void ULandscapeSplinesComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -1159,6 +1182,8 @@ void ULandscapeSplinesComponent::PostEditUndo()
 	bHackIsUndoingSplines = true;
 	Super::PostEditUndo();
 	bHackIsUndoingSplines = false;
+
+	CheckSplinesValid();
 
 	MarkRenderStateDirty();
 }
@@ -1766,6 +1791,21 @@ bool UControlPointMeshComponent::IsRelevantForSplinePartitioning() const
 	}
 
 	return true;
+}
+
+UHLODLayer* UControlPointMeshComponent::GetHLODLayerForSplinePartitioning() const
+{
+	if (HLODLayerOverrideForSplinePartitioning)
+	{
+		return HLODLayerOverrideForSplinePartitioning;
+	}
+
+	if (GetOwner())
+	{
+		return GetOwner()->GetHLODLayer();
+	}
+
+	return nullptr;
 }
 
 bool UControlPointMeshComponent::IsEditorOnly() const
@@ -2434,6 +2474,12 @@ void ULandscapeSplineControlPoint::UpdateSplinePoints(bool bUpdateCollision, boo
 			MeshComponent->MarkRenderStateDirty();
 		}
 
+		if (MeshComponent->HLODLayerOverrideForSplinePartitioning != HLODLayerOverrideForSplinePartitioning)
+		{
+			MeshComponent->Modify();
+			MeshComponent->HLODLayerOverrideForSplinePartitioning = HLODLayerOverrideForSplinePartitioning;
+		}
+
 		if (bComponentNeedsRegistering)
 		{
 			MeshComponent->RegisterComponent();
@@ -2578,6 +2624,7 @@ void ULandscapeSplineControlPoint::DeleteSplinePoints()
 	Modify();
 
 	ULandscapeSplinesComponent* OuterSplines = GetOuterChecked();
+	UE_LOGF(LogLandscape, Verbose, "ULandscapeSplineControlPoint::DeleteSplinePoints removing %ls from spline actor %ls", *GetName(), *OuterSplines->GetOwner()->GetActorNameOrLabel());
 
 	Points.Reset();
 	Bounds = FBox(ForceInit);
@@ -3319,6 +3366,8 @@ void ULandscapeSplineSegment::UpdateSplinePoints(bool bUpdateCollision, bool bUp
 			MeshComponent->SetHiddenInGame(bUsingEditorMesh || bHiddenInGame);
 			MeshComponent->SetVisibility(!bUsingEditorMesh || OuterSplines->bShowSplineEditorMesh);
 
+			MeshComponent->HLODLayerOverrideForSplinePartitioning = HLODLayerOverrideForSplinePartitioning;
+
 			MeshSettings.Add(FMeshSettings(T, MeshEntry));
 			iMesh++;
 			T += MeshT;
@@ -3623,6 +3672,7 @@ void ULandscapeSplineSegment::DeleteSplinePoints()
 	Modify();
 
 	ULandscapeSplinesComponent* OuterSplines = GetOuterChecked();
+	UE_LOGF(LogLandscape, Verbose, "ULandscapeSplineSegment::DeleteSplinePoints removing %ls from spline actor %ls", *GetName(), *OuterSplines->GetOwner()->GetActorNameOrLabel());
 
 	SplineInfo.Reset();
 	Points.Reset();
@@ -3843,6 +3893,9 @@ void ULandscapeInfo::MoveControlPoint(ULandscapeSplineControlPoint* InControlPoi
 	}
 	check(InControlPoint->GetOuterULandscapeSplinesComponent() == FromSplineComponent);
 
+	UE_LOGF(LogLandscape, Display, "ULandscapeInfo::MoveControlPoint:  move %ls, from %ls, to %ls.",
+		*InControlPoint->GetName(), *FromSplineComponent->GetOwner()->GetActorNameOrLabel(), *ToSplineComponent->GetOwner()->GetActorNameOrLabel());
+
 	ToSplineComponent->Modify();
 	InControlPoint->Modify();
 
@@ -3914,6 +3967,9 @@ void ULandscapeInfo::MoveSegment(ULandscapeSplineSegment* InSegment, TScriptInte
 		return;
 	}
 	check(InSegment->GetOuterULandscapeSplinesComponent() == FromSplineComponent);
+
+	UE_LOGF(LogLandscape, Display, "ULandscapeInfo::MoveSegment:  move %ls, from %ls, to %ls.",
+		*InSegment->GetName(), *FromSplineComponent->GetOwner()->GetActorNameOrLabel(), *ToSplineComponent->GetOwner()->GetActorNameOrLabel());
 
 	ToSplineComponent->Modify();
 	InSegment->Modify();
@@ -3987,6 +4043,10 @@ void ULandscapeInfo::MoveSpline(ULandscapeSplineControlPoint* InControlPoint, TS
 	{
 		return;
 	}
+
+	UE_LOGF(LogLandscape, Display, "ULandscapeInfo::MoveSpline - ControlPoint %ls. Deleting actor %ls. Merging spline data to %ls.",
+		*InControlPoint->GetName(), *FromSplineComponent->GetOwner()->GetActorNameOrLabel(), *Cast<AActor>(InNewOwner.GetObject())->GetActorNameOrLabel());
+
 	bUpdateBounds = true;
 	From.GetObject()->Modify();
 	FromSplineComponent->Modify();

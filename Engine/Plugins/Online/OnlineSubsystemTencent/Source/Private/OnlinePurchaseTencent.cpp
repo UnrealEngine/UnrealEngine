@@ -21,6 +21,12 @@ bool FOnlinePurchaseTencent::IsAllowedToPurchase(const FUniqueNetId& UserId)
 	return bResult;
 }
 
+bool FOnlinePurchaseTencent::IsAllowedToPurchase(const FUniqueNetId& UserId, FOnlineError& Error)
+{
+	Error = FOnlineError(EOnlineErrorResult::Success);
+	return true;
+}
+
 void FOnlinePurchaseTencent::Checkout(const FUniqueNetId& UserId, const FPurchaseCheckoutRequest& CheckoutRequest, const FOnPurchaseCheckoutComplete& Delegate)
 {
 	FOnlineError Result(true);

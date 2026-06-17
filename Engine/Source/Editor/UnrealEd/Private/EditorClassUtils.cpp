@@ -10,9 +10,11 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
+#include "Containers/VersePath.h"
 #include "IDocumentationPage.h"
 #include "IDocumentation.h"
 #include "SourceCodeNavigation.h"
+#include "VerseVM/VVMVerseClass.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "BlueprintEditorSettings.h"
 
@@ -28,7 +30,30 @@ FString FEditorClassUtils::GetDocumentationExcerpt(const UClass* Class)
 
 TSharedRef<SToolTip> FEditorClassUtils::GetTooltip(const UClass* Class)
 {
-	return (Class ? GetTooltip(Class, Class->GetToolTipText(GetDefault<UBlueprintEditorSettings>()->bShowShortTooltips)) : SNew(SToolTip));
+	FText ToolTipText;
+	if (Class)
+	{
+		const bool bShowShortTooltips = GetDefault<UBlueprintEditorSettings>()->bShowShortTooltips;
+		if (const UVerseClass* VerseClass = Cast<const UVerseClass>(Class))
+		{
+			static const FName NAME_Tooltip("Tooltip");
+			static const FName NAME_ShortTooltip("ShortTooltip");
+			if ((bShowShortTooltips && !VerseClass->GetMetaData(NAME_ShortTooltip).IsEmpty()) || !VerseClass->GetMetaData(NAME_Tooltip).IsEmpty())
+			{
+				ToolTipText = Class->GetToolTipText(bShowShortTooltips);
+			}
+			else
+			{
+				// If the tooltip is empty, GetToolTipText will use the class FName, but that is the mangled package relative path, so instead use the full Verse path for Verse classes.
+				ToolTipText = VerseClass->GetVersePath().AsText();
+			}
+		}
+		else
+		{
+			ToolTipText = Class->GetToolTipText(bShowShortTooltips);
+		}
+	}
+	return GetTooltip(Class, ToolTipText);
 }
 
 TSharedRef<SToolTip> FEditorClassUtils::GetTooltip(const UClass* Class, const TAttribute<FText>& OverrideText)
@@ -233,21 +258,22 @@ TSharedRef<SWidget> FEditorClassUtils::GetSourceLink(const UClass* Class, const 
 			return false;
 		};
 
-		FText ClassNameText = FText::FromName(Class->GetFName());
+		const FText ClassDisplayNameText = Class->GetDisplayNameText();
+		const FText ClassNameText = FText::FromName(Class->GetFName());
 
 		FText FormattedText;
 		if (Params.CodeFormat)
 		{
-			FormattedText = FText::Format(*Params.CodeFormat, ClassNameText);
+			FormattedText = FText::Format(*Params.CodeFormat, ClassDisplayNameText);
 		}
 		else if (Params.bUseDefaultFormat)
 		{
 			const FText DefaultCodeFormat = NSLOCTEXT("SourceHyperlink", "GoToCode", "Open {0}");
-			FormattedText = FText::Format(DefaultCodeFormat, ClassNameText);
+			FormattedText = FText::Format(DefaultCodeFormat, ClassDisplayNameText);
 		}
 		else
 		{
-			FormattedText = ClassNameText;
+			FormattedText = ClassDisplayNameText;
 		}
 
 		TSharedRef<SWidget> NoLinkWidget = SNullWidget::NullWidget;
@@ -259,7 +285,7 @@ TSharedRef<SWidget> FEditorClassUtils::GetSourceLink(const UClass* Class, const 
 		else
 		{
 			NoLinkWidget = SNew(STextBlock)
-				.Text(Params.bUseFormatIfNoLink ? FormattedText : ClassNameText)
+				.Text(Params.bUseFormatIfNoLink ? FormattedText : ClassDisplayNameText)
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				.Visibility_Lambda([CanNavigateToClassCode]() { return CanNavigateToClassCode() ? EVisibility::Collapsed : EVisibility::Visible; });
 		}
@@ -273,7 +299,8 @@ TSharedRef<SWidget> FEditorClassUtils::GetSourceLink(const UClass* Class, const 
 				.Style(FAppStyle::Get(), "Common.GotoNativeCodeHyperlink")
 				.OnNavigate_Lambda(OnNavigateToClassCode)
 				.Text(FormattedText)
-				.ToolTipText(FText::Format(NSLOCTEXT("SourceHyperlink", "GoToCode_ToolTip", "Click to open this source file in {0}"), FSourceCodeNavigation::GetSelectedSourceCodeIDE()))
+				.ToolTipText(FText::Format(NSLOCTEXT("SourceHyperlink", "GoToCode_ToolTip", "Click to open the source file for the underlying class ({0}) in {1}"), 
+					ClassNameText, FSourceCodeNavigation::GetSelectedSourceCodeIDE()))
 				.Visibility_Lambda([CanNavigateToClassCode]() { return CanNavigateToClassCode() ? EVisibility::Visible : EVisibility::Collapsed; })
 			]
 			+ SHorizontalBox::Slot()
@@ -360,23 +387,10 @@ bool FEditorClassUtils::IsBlueprintAsset(const FAssetData& InAssetData, bool* bO
 	return bIsBP || bIsBPGC;
 }
 
-FName FEditorClassUtils::GetClassPathFromAssetTag(const FAssetData& InAssetData)
-{
-	const FString GeneratedClassPath = InAssetData.GetTagValueRef<FString>(FBlueprintTags::GeneratedClassPath);
-	return FName(FPackageName::ExportTextPathToObjectPath(FStringView(GeneratedClassPath)));
-}
-
 FTopLevelAssetPath FEditorClassUtils::GetClassPathNameFromAssetTag(const FAssetData& InAssetData)
 {
 	const FString GeneratedClassPath = InAssetData.GetTagValueRef<FString>(FBlueprintTags::GeneratedClassPath);
 	return FTopLevelAssetPath(FPackageName::ExportTextPathToObjectPath(FStringView(GeneratedClassPath)));
-}
-
-FName FEditorClassUtils::GetClassPathFromAsset(const FAssetData& InAssetData, bool bGenerateClassPathIfMissing /*= false*/)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return GetClassPathNameFromAsset(InAssetData, bGenerateClassPathIfMissing).ToFName();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FTopLevelAssetPath FEditorClassUtils::GetClassPathNameFromAsset(const FAssetData& InAssetData, bool bGenerateClassPathIfMissing /*= false*/)

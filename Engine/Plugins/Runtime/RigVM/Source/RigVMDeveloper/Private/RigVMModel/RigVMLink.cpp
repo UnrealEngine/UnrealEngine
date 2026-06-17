@@ -220,8 +220,11 @@ void URigVMLink::UpdatePinPaths()
 
 void URigVMLink::UpdatePinPointers() const
 {
-	SourcePin = GetGraph()->FindPin(SourcePinPath);
-	TargetPin = GetGraph()->FindPin(TargetPinPath);
+	if (URigVMGraph* Graph = GetGraph())
+	{
+		SourcePin = Graph->FindPin(SourcePinPath);
+		TargetPin = Graph->FindPin(TargetPinPath);
+	}
 }
 
 URigVMPin* URigVMLink::GetOppositePin(const URigVMPin* InPin) const

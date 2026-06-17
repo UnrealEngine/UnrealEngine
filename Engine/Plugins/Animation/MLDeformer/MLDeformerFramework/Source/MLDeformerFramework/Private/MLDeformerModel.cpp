@@ -184,13 +184,6 @@ bool UMLDeformerModel::IsReadyForFinishDestroy()
 	return Super::IsReadyForFinishDestroy() && RenderResourceDestroyFence.IsFenceComplete();
 }
 
-void UMLDeformerModel::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UMLDeformerModel::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
@@ -313,7 +306,7 @@ void UMLDeformerModel::SetTrainingDevice(const FString& DeviceName)
 {
 	if (!TrainingDeviceList.Contains(DeviceName))
 	{
-		UE_LOG(LogMLDeformer, Warning, TEXT("Training device '%s' not found, falling back to CPU."), *DeviceName);
+		UE_LOGF(LogMLDeformer, Warning, "Training device '%ls' not found, falling back to CPU.", *DeviceName);
 		TrainingDevice.Empty();
 		return;
 	}

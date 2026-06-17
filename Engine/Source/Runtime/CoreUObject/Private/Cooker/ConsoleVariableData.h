@@ -4,7 +4,7 @@
 
 #if WITH_EDITOR
 
-#include "Containers/StringFwd.h"
+#include "Containers/UnrealString.h"
 #include "Serialization/CompactBinary.h"
 
 class FCbWriter;

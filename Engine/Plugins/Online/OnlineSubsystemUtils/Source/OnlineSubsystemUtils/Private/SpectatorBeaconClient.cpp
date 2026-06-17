@@ -67,7 +67,7 @@ void ASpectatorBeaconClient::ClearTimers(bool bCallFailSafeIfNeeded)
 	if (bCallFailSafeIfNeeded &&
 		CancelRPCFailsafe.IsValid())
 	{
-		UE_LOG(LogBeacon, Verbose, TEXT("Clearing timers with cancel reservation in flight.  Calling Failsafe."));
+		UE_LOGF(LogBeacon, Verbose, "Clearing timers with cancel reservation in flight.  Calling Failsafe.");
 
 		UWorld* World = GetWorld();
 		if (World)
@@ -83,27 +83,27 @@ void ASpectatorBeaconClient::ClearTimers(bool bCallFailSafeIfNeeded)
 	{
 		if (PendingResponseTimerHandle.IsValid())
 		{
-			UE_LOG(LogSpectatorBeacon, Verbose, TEXT("ClearTimers: Pending reservation response cleared."));
+			UE_LOGF(LogSpectatorBeacon, Verbose, "ClearTimers: Pending reservation response cleared.");
 		}
 
 		if (PendingCancelResponseTimerHandle.IsValid())
 		{
-			UE_LOG(LogSpectatorBeacon, Verbose, TEXT("ClearTimers: Pending cancel response cleared."));
+			UE_LOGF(LogSpectatorBeacon, Verbose, "ClearTimers: Pending cancel response cleared.");
 		}
 
 		if (PendingReservationUpdateTimerHandle.IsValid())
 		{
-			UE_LOG(LogSpectatorBeacon, Verbose, TEXT("ClearTimers: Pending reservation update cleared."));
+			UE_LOGF(LogSpectatorBeacon, Verbose, "ClearTimers: Pending reservation update cleared.");
 		}
 
 		if (PendingReservationFullTimerHandle.IsValid())
 		{
-			UE_LOG(LogSpectatorBeacon, Verbose, TEXT("ClearTimers: Pending reservation full cleared."));
+			UE_LOGF(LogSpectatorBeacon, Verbose, "ClearTimers: Pending reservation full cleared.");
 		}
 
 		if (CancelRPCFailsafe.IsValid())
 		{
-			UE_LOG(LogSpectatorBeacon, Verbose, TEXT("ClearTimers: Cancel failsafe cleared."));
+			UE_LOGF(LogSpectatorBeacon, Verbose, "ClearTimers: Cancel failsafe cleared.");
 		}
 
 		FTimerManager& TM = World->GetTimerManager();
@@ -126,7 +126,7 @@ bool ASpectatorBeaconClient::RequestReservation(const FString& ConnectInfoStr, c
 	bool bSuccess = false;
 
 	FURL ConnectURL(NULL, *ConnectInfoStr, TRAVEL_Absolute);
-	UE_LOG(LogSpectatorBeacon, Verbose, TEXT("SpectatorBeaconClient RequestReservation() connectURL: %s"), *ConnectURL.ToString());
+	UE_LOGF(LogSpectatorBeacon, Verbose, "SpectatorBeaconClient RequestReservation() connectURL: %ls", *ConnectURL.ToString());
 	if (InitClient(ConnectURL))
 	{
 		DestSessionId = InSessionId;
@@ -138,13 +138,13 @@ bool ASpectatorBeaconClient::RequestReservation(const FString& ConnectInfoStr, c
 	}
 	else
 	{
-		UE_LOG(LogSpectatorBeacon, Warning, TEXT("RequestReservation: Failure to init client beacon with %s."), *ConnectURL.ToString());
+		UE_LOGF(LogSpectatorBeacon, Warning, "RequestReservation: Failure to init client beacon with %ls.", *ConnectURL.ToString());
 		RequestType = ESpectatorClientRequestType::NonePending;
 	}
 
 	if (!bSuccess)
 	{
-		OnFailure();
+		AOnlineBeacon::OnFailure(EBeaconFailureReason::InitFailure, TEXTVIEW("beacon_spectator_init_failure"));
 	}
 
 	return bSuccess;
@@ -152,7 +152,6 @@ bool ASpectatorBeaconClient::RequestReservation(const FString& ConnectInfoStr, c
 
 bool ASpectatorBeaconClient::RequestReservation(const FOnlineSessionSearchResult& DesiredHost, const FUniqueNetIdRepl& RequestingSpectator, const FPlayerReservation& Spectator)
 {
-	bool bSuccess = false;
 
 	if (DesiredHost.IsValid())
 	{
@@ -174,12 +173,9 @@ bool ASpectatorBeaconClient::RequestReservation(const FOnlineSessionSearchResult
 		}
 	}
 
-	if (!bSuccess)
-	{
-		OnFailure();
-	}
-
-	return bSuccess;
+	AOnlineBeacon::OnFailure(EBeaconFailureReason::ApplicationError, TEXTVIEW("beacon_spectator_request_reservation_failure"));
+	
+	return false;
 }
 
 void ASpectatorBeaconClient::CancelReservation()
@@ -193,7 +189,7 @@ void ASpectatorBeaconClient::CancelReservation()
 
 		if (bPendingReservationSent)
 		{
-			UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Sending cancel reservation request."));
+			UE_LOGF(LogSpectatorBeacon, Verbose, "Sending cancel reservation request.");
 			ServerCancelReservationRequest(PendingReservation.SpectatorId);
 
 			// In case the server is loading or unresponsive (ie no host beacon)
@@ -206,13 +202,13 @@ void ASpectatorBeaconClient::CancelReservation()
 		}
 		else
 		{
-			UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Reservation request never sent, no need to send cancelation request."));
+			UE_LOGF(LogSpectatorBeacon, Verbose, "Reservation request never sent, no need to send cancelation request.");
 			OnCancelledComplete();
 		}
 	}
 	else
 	{
-		UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Unable to cancel reservation request with invalid spectator."));
+		UE_LOGF(LogSpectatorBeacon, Verbose, "Unable to cancel reservation request with invalid spectator.");
 		OnCancelledComplete();
 	}
 }
@@ -223,19 +219,19 @@ void ASpectatorBeaconClient::OnConnected()
 	{
 		if (RequestType == ESpectatorClientRequestType::ExistingSessionReservation)
 		{
-			UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Spectator beacon connection established, sending join reservation request."));
+			UE_LOGF(LogSpectatorBeacon, Verbose, "Spectator beacon connection established, sending join reservation request.");
 			ServerReservationRequest(DestSessionId, PendingReservation);
 			bPendingReservationSent = true;
 		}
 		else
 		{
-			UE_LOG(LogSpectatorBeacon, Warning, TEXT("Failed to handle reservation request type %s"), ToString(RequestType));
-			OnFailure();
+			UE_LOGF(LogSpectatorBeacon, Warning, "Failed to handle reservation request type %ls", ToString(RequestType));
+			AOnlineBeacon::OnFailure(EBeaconFailureReason::TransportError, TEXTVIEW("beacon_spectator_reservation_failure"));
 		}
 	}
 	else
 	{
-		UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Reservation request previously canceled, nothing sent."));
+		UE_LOGF(LogSpectatorBeacon, Verbose, "Reservation request previously canceled, nothing sent.");
 		OnCancelledComplete();
 	}
 }
@@ -303,7 +299,7 @@ void ASpectatorBeaconClient::ClientReservationResponse_Implementation(ESpectator
 #endif
 		if (Rate > 0.0f)
 		{
-			UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Spectator beacon response received %s, waiting %fs to notify"), ESpectatorReservationResult::ToString(ReservationResponse), Rate);
+			UE_LOGF(LogSpectatorBeacon, Verbose, "Spectator beacon response received %ls, waiting %fs to notify", ESpectatorReservationResult::ToString(ReservationResponse), Rate);
 
 			FTimerDelegate TimerDelegate;
 			TimerDelegate.BindLambda([this, ReservationResponse]()
@@ -320,7 +316,7 @@ void ASpectatorBeaconClient::ClientReservationResponse_Implementation(ESpectator
 	}
 	else
 	{
-		UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Spectator beacon response received %s, ignored due to cancel in progress"), ESpectatorReservationResult::ToString(ReservationResponse));
+		UE_LOGF(LogSpectatorBeacon, Verbose, "Spectator beacon response received %ls, ignored due to cancel in progress", ESpectatorReservationResult::ToString(ReservationResponse));
 		// Cancel RPC or failsafe timer will trigger the cancel
 	}
 }
@@ -331,13 +327,13 @@ void ASpectatorBeaconClient::ProcessReservationResponse(ESpectatorReservationRes
 {
 	if (!bCancelReservation)
 	{
-		UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Spectator beacon response received %s"), ESpectatorReservationResult::ToString(ReservationResponse));
+		UE_LOGF(LogSpectatorBeacon, Verbose, "Spectator beacon response received %ls", ESpectatorReservationResult::ToString(ReservationResponse));
 		ReservationRequestComplete.ExecuteIfBound(ReservationResponse);
 		RequestType = ESpectatorClientRequestType::NonePending;
 	}
 	else
 	{
-		UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Spectator beacon response received %s, ignored due to cancel in progress"), ESpectatorReservationResult::ToString(ReservationResponse));
+		UE_LOGF(LogSpectatorBeacon, Verbose, "Spectator beacon response received %ls, ignored due to cancel in progress", ESpectatorReservationResult::ToString(ReservationResponse));
 		// Cancel RPC or failsafe timer will trigger the cancel
 	}
 }
@@ -357,7 +353,7 @@ void ASpectatorBeaconClient::ClientCancelReservationResponse_Implementation(ESpe
 #endif
 	if (Rate > 0.0f)
 	{
-		UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Spectator beacon cancellation response received %s, waiting %fs to notify"), ESpectatorReservationResult::ToString(ReservationResponse), Rate);
+		UE_LOGF(LogSpectatorBeacon, Verbose, "Spectator beacon cancellation response received %ls, waiting %fs to notify", ESpectatorReservationResult::ToString(ReservationResponse), Rate);
 
 		FTimerDelegate TimerDelegate;
 		TimerDelegate.BindLambda([this, ReservationResponse]()
@@ -396,7 +392,7 @@ void ASpectatorBeaconClient::ClientSendReservationUpdates_Implementation(int32 N
 #endif
 		if (Rate > 0.0f)
 		{
-			UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Spectator beacon reservations remaining %d, waiting %fs to notify"), NumRemainingReservations, Rate);
+			UE_LOGF(LogSpectatorBeacon, Verbose, "Spectator beacon reservations remaining %d, waiting %fs to notify", NumRemainingReservations, Rate);
 
 			FTimerDelegate TimerDelegate;
 			TimerDelegate.BindLambda([this, NumRemainingReservations]()
@@ -417,7 +413,7 @@ void ASpectatorBeaconClient::ClientSendReservationUpdates_Implementation(int32 N
 
 void ASpectatorBeaconClient::ProcessReservationUpdate(int32 NumRemainingReservations)
 {
-	UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Spectator beacon reservations remaining %d"), NumRemainingReservations);
+	UE_LOGF(LogSpectatorBeacon, Verbose, "Spectator beacon reservations remaining %d", NumRemainingReservations);
 	ReservationCountUpdate.ExecuteIfBound(NumRemainingReservations);
 }
 
@@ -434,7 +430,7 @@ void ASpectatorBeaconClient::ClientSendReservationFull_Implementation()
 #endif
 		if (Rate > 0.0f)
 		{
-			UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Spectator beacon reservations full, waiting %fs to notify"), Rate);
+			UE_LOGF(LogSpectatorBeacon, Verbose, "Spectator beacon reservations full, waiting %fs to notify", Rate);
 
 			FTimerDelegate TimerDelegate;
 			TimerDelegate.BindLambda([this]()
@@ -455,7 +451,7 @@ void ASpectatorBeaconClient::ClientSendReservationFull_Implementation()
 
 void ASpectatorBeaconClient::ProcessReservationFull()
 {
-	UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Spectator beacon reservations full"));
+	UE_LOGF(LogSpectatorBeacon, Verbose, "Spectator beacon reservations full");
 	ReservationFull.ExecuteIfBound();
 }
 

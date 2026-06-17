@@ -55,7 +55,7 @@ namespace UE::Tasks
 	using LowLevelTasks::ToString;
 	using LowLevelTasks::ToTaskPriority;
 
-	// special task priorities for tasks that are never sent to the scheduler
+	/** Options used to override general scheduler priority and integrate with other systems */
 	enum class EExtendedTaskPriority : int8
 	{
 		None,
@@ -91,17 +91,23 @@ namespace UE::Tasks
 		DoNotRunInsideBusyWait // do not pick this task for busy-waiting
 	};
 
-	namespace Private
-	{
-		CORE_API void TranslatePriority(ENamedThreads::Type ThreadType, ETaskPriority& OutPriority, EExtendedTaskPriority& OutExtendedPriority);
-		CORE_API ENamedThreads::Type TranslatePriority(ETaskPriority Priority, EExtendedTaskPriority ExtendedPriority);
-	}
-
 	class FPipe;
 
+	template<typename ResultType>
+	class TTask;
+
+	template<typename TaskCollectionType>
+	bool Wait(const TaskCollectionType& Tasks, FTimespan InTimeout = FTimespan::MaxValue());
+
+	template<typename TaskType> void AddNested(const TaskType& Nested);
+
+	/** Namespace for internals of task system, do not use these from general engine code */
 	namespace Private
 	{
 		class FTaskBase;
+
+		CORE_API void TranslatePriority(ENamedThreads::Type ThreadType, ETaskPriority& OutPriority, EExtendedTaskPriority& OutExtendedPriority);
+		CORE_API ENamedThreads::Type TranslatePriority(ETaskPriority Priority, EExtendedTaskPriority ExtendedPriority);
 
 		// returns the task (if any) that is being executed by the current thread
 		CORE_API FTaskBase* GetCurrentTask();
@@ -540,38 +546,7 @@ public:
 			}
 
 			// closes task by unlocking its subsequents and flagging it as completed
-			void Close()
-			{
-				TASKGRAPH_VERBOSE_EVENT_SCOPE(FTaskBase::Close);
-				checkSlow(!IsCompleted());
-				
-				// Push the first subsequent to the local queue so we pick it up directly as our next task.
-				// This saves us the cost of going to the global queue and performing a wake-up.
-				// But if we're a task event, always wake up new workers because the current task could continue executing for a long time after the trigger.
-				bool bWakeUpWorker = ExtendedPriority == EExtendedTaskPriority::TaskEvent;
-
-				for (FTaskBase* Subsequent : Subsequents.Close())
-				{
-					// bWakeUpWorker is passed by reference and is automatically set to true if we successfully schedule a task on the local queue.
-					// so all the remaining ones are sent to the global queue.
-					Subsequent->TryUnlock(bWakeUpWorker);
-				}
-
-				// Clear the pipe after the task is completed (subsequents closed) so that any tasks part of the
-				// pipe are not seen still being executed after FPipe::WaitUntilEmpty has returned.
-				if (GetPipe() != nullptr)
-				{
-					ClearPipe();
-				}
-
-				// release nested tasks
-				ReleasePrerequisites();
-
-				TaskTrace::Completed(GetTraceId());
-
-				// In case a thread is waiting on us to perform retraction, now is the time to try retraction again.
-				StateChangeEvent.NotifyWeak();
-			}
+			CORE_API void Close();
 
 			CORE_API void ClearPipe();
 
@@ -1022,6 +997,27 @@ protected:
 			}
 
 			return bResult;
+		}
+		
+		template<typename TaskCollectionType>
+		TArray<TaskTrace::FId> GetTraceIds(const TaskCollectionType& Tasks)
+		{
+#if UE_TASK_TRACE_ENABLED
+			TArray<TaskTrace::FId> TasksIds;
+			TasksIds.Reserve(Tasks.Num());
+
+			for (auto& Task : Tasks)
+			{
+				if (Task.IsValid())
+				{
+					TasksIds.Add(Task.Pimpl->GetTraceId());
+				}
+			}
+
+			return TasksIds;
+#else
+			return {};
+#endif
 		}
 	}
 }

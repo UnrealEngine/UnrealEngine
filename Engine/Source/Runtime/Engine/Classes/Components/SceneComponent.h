@@ -105,11 +105,11 @@ private:
 	TWeakObjectPtr<class APhysicsVolume> PhysicsVolume;
 
 	/** What we are currently attached to. If valid, RelativeLocation etc. are used relative to this object */
-	UPROPERTY(ReplicatedUsing = OnRep_AttachParent)
+	UPROPERTY(ReplicatedUsing = OnRep_AttachParent, meta=(DisableLevelInstancePropertyOverride))
 	TObjectPtr<USceneComponent> AttachParent;
 
 	/** Optional socket name on AttachParent that we are attached to. */
-	UPROPERTY(ReplicatedUsing = OnRep_AttachSocketName)
+	UPROPERTY(ReplicatedUsing = OnRep_AttachSocketName, meta = (DisableLevelInstancePropertyOverride))
 	FName AttachSocketName;
 
 	FName NetOldAttachSocketName;
@@ -127,6 +127,11 @@ private:
 public:
 	/** Current bounds of the component */
 	FBoxSphereBounds Bounds;
+
+	const FBoxSphereBounds& GetBounds() const
+	{
+		return Bounds;
+	}
 
 private:
 	/** Location of the component relative to its parent */
@@ -981,6 +986,10 @@ public:
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	ENGINE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	ENGINE_API virtual bool CanEditChange(const FProperty* Property) const override;
+#endif
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ENGINE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
 #endif
 	//~ End UObject Interface
 

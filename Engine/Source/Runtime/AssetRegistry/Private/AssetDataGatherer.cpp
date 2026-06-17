@@ -2,9 +2,10 @@
 
 #include "AssetDataGatherer.h"
 #include "AssetDataGathererPrivate.h"
-#include "AssetRegistryImpl.h"
 #include "AssetRegistry.h"
+#include "AssetRegistry/AssetDataTagMapSerializationDetails.h"
 #include "AssetRegistry/AssetRegistryTelemetry.h"
+#include "AssetRegistryImpl.h"
 
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
@@ -13,11 +14,11 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistryArchive.h"
 #include "AssetRegistryPrivate.h"
-#include "Async/MappedFileHandle.h"
 #include "Async/ParallelFor.h"
 #include "Containers/BinaryHeap.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformMutex.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/RunnableThread.h"
 #include "Hash/xxhash.h"
@@ -27,6 +28,7 @@
 #include "Misc/Char.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/Parse.h"
@@ -45,6 +47,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
+#include "Serialization/MemoryHasher.h"
 
 namespace UE::AssetDataGather::Private
 {
@@ -60,6 +63,12 @@ static FAutoConsoleVariableRef CVarIgnoreEmptyDirectories(
 	TEXT("AssetRegistry.IgnoreEmptyDirectories"),
 	bIgnoreEmptyDirectories,
 	TEXT("If true, completely empty leaf directories are ignored by the asset registry while scanning"));
+
+bool bMemoryMappedCacheFiles = true;
+static FAutoConsoleVariableRef CVarMemoryMappedCacheFiles(
+	TEXT("AssetRegistry.MemoryMappedCacheFiles"),
+	bMemoryMappedCacheFiles,
+	TEXT("If true, asset registry cache file will be memory mapped, reducing memory usage"));
 
 void LexFromString(EFeatureEnabledReadWrite& OutValue, FStringView Text)
 {
@@ -144,7 +153,7 @@ void LexFromString(EFeatureEnabledReadWrite& OutValue, FStringView Text)
 EEditorGameScanMode GetEditorGameScanModeFromConfig()
 {
 #if WITH_EDITOR
-	FString EditorGameScansAR = TEXT("Sync");
+	FString EditorGameScansAR = "Sync";
 	EEditorGameScanMode Result = EEditorGameScanMode::Sync;
 
 	GConfig->GetString(TEXT("AssetRegistry"), TEXT("EditorGameScansAR"), EditorGameScansAR, GEngineIni);
@@ -214,15 +223,15 @@ void FGatherSettings::Initialize()
 
 	bool bSkipInvalidate = FParse::Param(FCommandLine::Get(), TEXT("AssetRegistryCacheSkipInvalidate"));
 	EFeatureEnabledReadWrite DiscoverySetting = EFeatureEnabledReadWrite::Invalid;
-	FString AssetRegistryDiscoveryCacheStr = TEXT("Default");
+	FString AssetRegistryDiscoveryCacheStr = "Default";
 	GConfig->GetString(TEXT("AssetRegistry"), TEXT("AssetRegistryDiscoveryCache"),
 		AssetRegistryDiscoveryCacheStr, GEngineIni);
 	FParse::Value(FCommandLine::Get(), TEXT("AssetRegistryDiscoveryCache="), AssetRegistryDiscoveryCacheStr);
 	LexFromString(DiscoverySetting, AssetRegistryDiscoveryCacheStr);
 	if (DiscoverySetting == EFeatureEnabledReadWrite::Invalid)
 	{
-		UE_LOG(LogAssetRegistry, Error,
-			TEXT("Invalid text \"%s\" for Engine.ini:[AssetRegistry]:AssetRegistryDiscoveryCache. Expected \"Never\", \"Default\", or \"AlwaysWrite\"."),
+		UE_LOGF(LogAssetRegistry, Error,
+			"Invalid text \"%ls\" for Engine.ini:[AssetRegistry]:AssetRegistryDiscoveryCache. Expected \"Never\", \"Default\", or \"AlwaysWrite\".",
 			*AssetRegistryDiscoveryCacheStr);
 		DiscoverySetting = EFeatureEnabledReadWrite::DefaultWriteDefaultRead;
 	}
@@ -300,10 +309,12 @@ void FGatherSettings::Initialize()
 	if (bAsyncEnabled && (!FPlatformProcess::SupportsMultithreading() || !FTaskGraphInterface::IsRunning()))
 	{
 		bAsyncEnabled = false;
-		UE_LOG(LogAssetRegistry, Warning, TEXT("Requested asynchronous asset data gather, but threading support is disabled. Performing a synchronous gather instead!"));
+		UE_LOGF(LogAssetRegistry, Warning, "Requested asynchronous asset data gather, but threading support is disabled. Performing a synchronous gather instead!");
 	}
 
-	CacheBaseFilename = AssetRegistryCacheRootFolder / (bGatherDependsData ? TEXT("CachedAssetRegistry") : TEXT("CachedAssetRegistryNoDeps"));
+	const TCHAR* CacheBaseName = bGatherDependsData ? TEXT("CachedAssetRegistry") : TEXT("CachedAssetRegistryNoDeps");
+	LegacyCacheBaseFilename = AssetRegistryCacheRootFolder / CacheBaseName;
+	CacheBaseFilename = GetCacheDirectory() / CacheBaseName;
 #if UE_EDITOR // See note on FPreloader for why we only allow preloading if UE_EDITOR
 	bPreloadGatherCache = bAsyncEnabled && UE::AssetRegistry::ShouldSearchAllAssetsAtStart();
 #else
@@ -320,13 +331,290 @@ void FGatherSettings::Initialize()
 	FGatherSettings::GARGatherCacheParallelism = FMath::Max(1, FGatherSettings::GARGatherCacheParallelism);
 }
 
+// Returns true if the filename's base (no extension) is an old-style sharded cache binary:
+// CachedAssetRegistry_N (exactly one underscore, followed by a pure-digit shard number).
+// New-style names have multiple underscores: CachedAssetRegistry_N_YYYYMMDDTHHMMSS_XXXX.
+static bool IsOldStyleShardBinaryName(FStringView BaseName)
+{
+	// Old-style names have exactly one underscore (the separator before the shard number).
+	// New-style names have at least three underscores (shard, timestamp, hex suffix).
+	int32 FirstUnderscore = INDEX_NONE;
+	if (!BaseName.FindChar(TEXT('_'), FirstUnderscore))
+	{
+		return false;
+	}
+	// If there's a second underscore after the first, it's new-style.
+	FStringView AfterFirst = BaseName.Mid(FirstUnderscore + 1);
+	int32 SecondUnderscore = INDEX_NONE;
+	if (AfterFirst.FindChar(TEXT('_'), SecondUnderscore))
+	{
+		return false; // Multiple underscores -> new-style
+	}
+	// Single underscore: the suffix must be a non-empty sequence of digits (the shard number).
+	if (AfterFirst.IsEmpty())
+	{
+		return false;
+	}
+	for (TCHAR C : AfterFirst)
+	{
+		if (!FChar::IsDigit(C))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// Reads the binary filename stored in a .ref file. Returns empty string on any failure.
+static FString ReadCacheRefFile(const FString& RefPath)
+{
+	FString Content;
+	if (!FFileHelper::LoadFileToString(Content, *RefPath, FFileHelper::EHashOptions::None, FILEREAD_Silent))
+	{
+		return FString();
+	}
+	Content.TrimStartAndEndInline();
+	return Content;
+}
+
+// Atomically writes a binary filename (relative) to a .ref file via a temp file + rename.
+static bool WriteCacheRefFile(const FString& RefPath, const FString& BinaryRelName)
+{
+	const FString TempPath = RefPath + TEXT(".tmp");
+	if (!FFileHelper::SaveStringToFile(BinaryRelName, *TempPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		UE_LOGF(LogAssetRegistry, Warning, "Failed to write cache ref file %ls", *TempPath);
+		return false;
+	}
+	if (!IFileManager::Get().Move(*RefPath, *TempPath))
+	{
+		UE_LOGF(LogAssetRegistry, Warning, "Failed to rename cache ref file %ls -> %ls", *TempPath, *RefPath);
+		IFileManager::Get().Delete(*TempPath, false, false, true);
+		return false;
+	}
+	return true;
+}
+
+// Returns a unique binary filename for a given shard.
+// Format: CacheBase_N_GUID.bin
+static FString MakeShardBinaryFilename(const FString& CacheBaseFilename, int32 Shard)
+{
+	return FString::Printf(TEXT("%s_%d_%s.bin"),
+		*CacheBaseFilename, Shard,
+		*FGuid::NewGuid().ToString(EGuidFormats::Digits));
+}
+
+// Returns the .ref filename for a given shard: CacheBase_N.ref
+static FString GetShardRefFilename(const FString& CacheBaseFilename, int32 Shard)
+{
+	return FString::Printf(TEXT("%s_%d.ref"), *CacheBaseFilename, Shard);
+}
+
+// Attempts to delete cache binary files that are not referenced by any .ref file.
+// Delete failures are silently skipped (e.g. file still in use).
+void CleanupOrphanedCacheFiles(const FString& CacheBaseFilename, ECacheCleanupContext Context)
+{
+	const FString Directory = FPaths::GetPath(CacheBaseFilename);
+
+	// Collect all binary filenames (lowercase) currently referenced by .ref files
+	TArray<FString> RefFilenames;
+	IFileManager::Get().FindFiles(RefFilenames, *(CacheBaseFilename + TEXT("_*.ref")), true, false);
+
+	TSet<FString> ReferencedBinaryNames;
+	for (const FString& RefFilename : RefFilenames)
+	{
+		FString BinaryRelName = ReadCacheRefFile(Directory / RefFilename);
+		if (!BinaryRelName.IsEmpty())
+		{
+			ReferencedBinaryNames.Add(BinaryRelName.ToLower());
+		}
+	}
+
+	UE_LOGF(LogAssetRegistry, Display, "CleanupOrphanedCacheFiles (%ls): %d .ref files found, %d referenced binaries",
+		Context == ECacheCleanupContext::PreLoad ? TEXT("PreLoad") : TEXT("PostWrite"),
+		RefFilenames.Num(), ReferencedBinaryNames.Num());
+
+	// Delete any leftover .tmp files from interrupted writes (always safe to remove)
+	TArray<FString> TmpFiles;
+	IFileManager::Get().FindFiles(TmpFiles, *(CacheBaseFilename + TEXT("_*.tmp")), true, false);
+	for (const FString& TmpFilename : TmpFiles)
+	{
+		IFileManager::Get().Delete(*(Directory / TmpFilename), false, false, true);
+	}
+
+	// Try to delete binary files that are not referenced by any .ref
+	TArray<FString> AllBinaries;
+	IFileManager::Get().FindFiles(AllBinaries, *(CacheBaseFilename + TEXT("_*.bin")), true, false);
+
+	int32 DeletedCount = 0;
+	int32 SkippedReferencedCount = 0;
+	int32 SkippedOldStyleCount = 0;
+	int32 FailedDeleteCount = 0;
+
+	for (const FString& BinaryFilename : AllBinaries)
+	{
+		// Skip if still referenced
+		if (ReferencedBinaryNames.Contains(BinaryFilename.ToLower()))
+		{
+			UE_LOGF(LogAssetRegistry, Verbose, "  %ls: kept (referenced by .ref)", *BinaryFilename);
+			++SkippedReferencedCount;
+			continue;
+		}
+
+		FStringView BaseName = FPathViews::GetBaseFilename(FStringView(BinaryFilename));
+		if (IsOldStyleShardBinaryName(BaseName))
+		{
+			if (Context == ECacheCleanupContext::PreLoad)
+			{
+				// PreLoad: keep old-style bins - FindShardedCacheFiles needs them for migration fallback.
+				UE_LOGF(LogAssetRegistry, Verbose, "  %ls: kept (old-style, needed for migration fallback)", *BinaryFilename);
+				++SkippedOldStyleCount;
+				continue;
+			}
+			// PostWrite: all shards have .ref files now, old-style bins are fully superseded.
+		}
+
+		// Deletion may fail if the file is still in use; that is expected and fine.
+		if (IFileManager::Get().Delete(*(Directory / BinaryFilename), false, false, true))
+		{
+			UE_LOGF(LogAssetRegistry, Display, "  %ls: deleted (orphaned, unreferenced by any .ref)", *BinaryFilename);
+			++DeletedCount;
+		}
+		else
+		{
+			++FailedDeleteCount;
+			UE_LOGF(LogAssetRegistry, Display,
+				"  %ls: delete failed (orphaned but still in use)",
+				*BinaryFilename);
+		}
+	}
+
+	UE_LOGF(LogAssetRegistry, Display,
+		"CleanupOrphanedCacheFiles: %d total binaries, %d referenced (kept), %d old-style pre-migration (kept), %d orphans deleted, %d orphans locked (kept)",
+		AllBinaries.Num(), SkippedReferencedCount, SkippedOldStyleCount, DeletedCount, FailedDeleteCount);
+
+	// Also clean up legacy cache files in the old location (Intermediate/CachedAssetRegistry_N.bin).
+	// In PostWrite context all shards have .ref files, so legacy files are fully superseded.
+	// In PreLoad context keep them if there are no .ref files (migration fallback may still need them).
+	const FString& LegacyBase = GGatherSettings.GetLegacyCacheBaseFilename();
+	if (!LegacyBase.IsEmpty() && LegacyBase != CacheBaseFilename)
+	{
+		const FString LegacyDir = FPaths::GetPath(LegacyBase);
+		TArray<FString> LegacyBinaries;
+		IFileManager::Get().FindFiles(LegacyBinaries, *(LegacyBase + TEXT("_*.bin")), true, false);
+
+		if (LegacyBinaries.Num() > 0)
+		{
+			bool bShouldDeleteLegacy = (Context == ECacheCleanupContext::PostWrite) || (RefFilenames.Num() > 0);
+			if (bShouldDeleteLegacy)
+			{
+				int32 LegacyDeletedCount = 0;
+				int32 LegacyFailedCount = 0;
+				for (const FString& LegacyBin : LegacyBinaries)
+				{
+					if (IFileManager::Get().Delete(*(LegacyDir / LegacyBin), false, false, true))
+					{
+						++LegacyDeletedCount;
+					}
+					else
+					{
+						++LegacyFailedCount;
+					}
+				}
+				UE_LOGF(LogAssetRegistry, Display,
+					"CleanupOrphanedCacheFiles: legacy location %ls: %d deleted, %d locked (kept)",
+					*LegacyDir, LegacyDeletedCount, LegacyFailedCount);
+			}
+			else
+			{
+				UE_LOGF(LogAssetRegistry, Display,
+					"CleanupOrphanedCacheFiles: legacy location %ls: %d files kept (no .ref files yet, needed for migration fallback)",
+					*LegacyDir, LegacyBinaries.Num());
+			}
+		}
+
+		// Also delete legacy monolithic cache file (CachedAssetRegistry.bin) if it exists
+		IFileManager::Get().Delete(*(LegacyBase + TEXT(".bin")), false, false, true);
+	}
+}
+
 TArray<FString> FGatherSettings::FindShardedCacheFiles() const
 {
+	const FString Directory = FPaths::GetPath(GetCacheBaseFilename());
+	TArray<FString> Result;
+
+	// Primary path: find all .ref files and resolve them to binary paths
+	TArray<FString> RefFilenames;
+	IFileManager::Get().FindFiles(RefFilenames, *(GetCacheBaseFilename() + TEXT("_*.ref")), true, false);
+
+	TSet<int32> HandledShards;
+	for (const FString& RefFilename : RefFilenames)
+	{
+		const FString RefPath = Directory / RefFilename;
+		const FString BinaryRelName = ReadCacheRefFile(RefPath);
+		if (BinaryRelName.IsEmpty())
+		{
+			UE_LOGF(LogAssetRegistry, Warning, "Cache ref file is empty or unreadable: %ls", *RefPath);
+			continue;
+		}
+		const FString BinaryPath = Directory / BinaryRelName;
+		if (!IFileManager::Get().FileExists(*BinaryPath))
+		{
+			UE_LOGF(LogAssetRegistry, Warning,
+				"Cache ref file %ls points to missing binary %ls, shard will be regenerated",
+				*RefPath, *BinaryPath);
+			continue;
+		}
+		Result.Add(BinaryPath);
+
+		// Track which shard number this .ref covers (for migration fallback below)
+		FStringView RefBase = FPathViews::GetBaseFilename(FStringView(RefFilename));
+		int32 LastUnderscore = INDEX_NONE;
+		RefBase.FindLastChar(TEXT('_'), LastUnderscore);
+		if (LastUnderscore != INDEX_NONE)
+		{
+			int32 ShardNum = 0;
+			LexFromString(ShardNum, RefBase.Mid(LastUnderscore + 1));
+			HandledShards.Add(ShardNum);
+		}
+	}
+
+	// Migration fallback: include old-style _N.bin files for shards not yet covered by a .ref
+	int32 MigrationCount = 0;
+	TArray<FString> OldStyleBinaries;
+	IFileManager::Get().FindFiles(OldStyleBinaries, *(GetCacheBaseFilename() + TEXT("_*.bin")), true, false);
+	for (const FString& BinaryFilename : OldStyleBinaries)
+	{
+		FStringView BaseName = FPathViews::GetBaseFilename(FStringView(BinaryFilename));
+		if (!IsOldStyleShardBinaryName(BaseName))
+		{
+			continue; // new-style binary; covered by the .ref lookup above
+		}
+		int32 LastUnderscore = INDEX_NONE;
+		BaseName.FindLastChar(TEXT('_'), LastUnderscore);
+		int32 ShardNum = 0;
+		LexFromString(ShardNum, BaseName.Mid(LastUnderscore + 1));
+		if (!HandledShards.Contains(ShardNum))
+		{
+			UE_LOGF(LogAssetRegistry, Display, "FindShardedCacheFiles: migration fallback for shard %d -> %ls", ShardNum, *BinaryFilename);
+			Result.Add(Directory / BinaryFilename);
+			++MigrationCount;
+		}
+	}
+
+	UE_LOGF(LogAssetRegistry, Display, "FindShardedCacheFiles: %d via .ref, %d via migration fallback, %d total",
+		Result.Num() - MigrationCount, MigrationCount, Result.Num());
+
+	return Result;
+}
+
+TArray<FString> FGatherSettings::FindLegacyShardedCacheFiles() const
+{
 	TArray<FString> CachePaths;
-	IFileManager::Get().FindFiles(CachePaths, *(GetCacheBaseFilename() + TEXT("_*.bin")), /* Files */ true, /* Directories */ false);
+	IFileManager::Get().FindFiles(CachePaths, *(GetLegacyCacheBaseFilename() + TEXT("_*.bin")), /* Files */ true, /* Directories */ false);
 	if (CachePaths.Num())
 	{
-		FString Directory = FPaths::GetPath(GetCacheBaseFilename());
+		FString Directory = FPaths::GetPath(GetLegacyCacheBaseFilename());
 		for (FString& Path : CachePaths)
 		{
 			Path = Directory / Path;
@@ -336,6 +624,20 @@ TArray<FString> FGatherSettings::FindShardedCacheFiles() const
 }
 
 FGatherSettings GGatherSettings;
+
+#define CACHEFILE_SYSTEMWIDE_WRITELOCK WITH_EDITOR
+
+#if CACHEFILE_SYSTEMWIDE_WRITELOCK
+// Attempts to lock a system-wide mutex guarding the writing of AssetRegistry cache files. If already locked, no waiting occurs.
+// Users should verify the lock state after calling this function.
+[[nodiscard]] UE::FPlatformSystemWideMutex TryLockSystemWideCacheFilesWrites()
+{
+	check(GGatherSettings.IsInitialized());
+	TStringBuilder<256> Builder;
+	Builder.Append(*FPaths::Combine(*GGatherSettings.GetAssetRegistryCacheRootFolder(), TEXT("AssetRegistryCacheLock")));
+	return UE::FPlatformSystemWideMutex(Builder.ToString());
+}
+#endif
 
 /** A structure to hold serialized cache data from async loads before adding it to the Gatherer's main cache. */
 struct FCachePayload
@@ -355,8 +657,8 @@ struct FCachePayload
 
 void SerializeCacheSave(FAssetRegistryWriter& Ar, const TArray<TPair<FName, FDiskCachedAssetData*>>& AssetsToSave);
 FCachePayload SerializeCacheLoad(FAssetRegistryReader& Ar);
-TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> CacheFilenames);
-
+TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> CacheFilenames, bool bCacheWriteEnabled);
+void DeleteCacheFilesWithinLock();
 
 /** InOutResult = Value, but without shrinking the string to fit. */
 void AssignStringWithoutShrinking(FString& InOutResult, FStringView Value)
@@ -682,7 +984,7 @@ FScanDir* FScanDir::GetControllingDir(FStringView InRelPath, bool bIsDirectory, 
 	{
 		if (!bIsDirectory)
 		{
-			UE_LOG(LogAssetRegistry, Warning, TEXT("GetControllingDir called on %s with !bIsDirectory, but we have it recorded as a directory. Returning null."), *GetLocalAbsPath());
+			UE_LOGF(LogAssetRegistry, Warning, "GetControllingDir called on %ls with !bIsDirectory, but we have it recorded as a directory. Returning null.", *GetLocalAbsPath());
 			OutData = FInherited();
 			OutRelPath.Reset();
 			return nullptr;
@@ -1492,8 +1794,9 @@ void FMountDir::AddChildMount(FMountDir* ChildMount)
 	AddChildMountPath(RelPath);
 	if (bHasStartedScanning)
 	{
-		UE_LOG(LogAssetRegistry, Warning, TEXT("AssetDataGatherer directory %.*s has already started scanning when a new mountpoint was added under it at %.*s. ")
-			TEXT("Assets in the new mount point may exist twice in the AssetRegistry under two different package names."),
+		UE_LOGF(LogAssetRegistry, Warning,
+			"AssetDataGatherer directory %.*ls has already started scanning when a new mountpoint was added under it at %.*ls. "
+			"Assets in the new mount point may exist twice in the AssetRegistry under two different package names.",
 			LocalAbsPath.Len(), *LocalAbsPath, ChildMount->LocalAbsPath.Len(), *ChildMount->LocalAbsPath);
 	}
 	UpdateDenyList();
@@ -1517,8 +1820,9 @@ void FMountDir::RemoveChildMount(FMountDir* ChildMount)
 	}
 	if (ChildMount->bHasStartedScanning)
 	{
-		UE_LOG(LogAssetRegistry, Warning, TEXT("AssetDataGatherer directory %.*s has already started scanning when it was removed and merged into its parent mount at %.*s. ")
-			TEXT("Assets in the new mount point may exist twice in the AssetRegistry under two different package names."),
+		UE_LOGF(LogAssetRegistry, Warning,
+			"AssetDataGatherer directory %.*ls has already started scanning when it was removed and merged into its parent mount at %.*ls. "
+			"Assets in the new mount point may exist twice in the AssetRegistry under two different package names.",
 			ChildMount->LocalAbsPath.Len(), *ChildMount->LocalAbsPath, LocalAbsPath.Len(), *LocalAbsPath);
 	}
 	UpdateDenyList();
@@ -1806,7 +2110,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 							// Some setting has been applied to the ScanDir that requires a new scan
 							// Consume the invalidated flag and ignore the results of our scan
 							Data.ScanDir->SetScanInFlightInvalidated(false);
-							UE_LOG(LogAssetRegistry, Display, TEXT("ScanDir %s has been invalidated (Current State: %s). Will not scan."), *Data.ScanDir->GetLocalAbsPath(), (Data.ScanDir->IsValid() ? TEXT("valid") : TEXT("invalid")));
+							UE_LOGF(LogAssetRegistry, Display, "ScanDir %ls has been invalidated (Current State: %ls). Will not scan.", *Data.ScanDir->GetLocalAbsPath(), (Data.ScanDir->IsValid() ? TEXT("valid") : TEXT("invalid")));
 						}
 						else
 						{
@@ -1963,8 +2267,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 							break;
 						}
 					}
-					UE_LOG(LogAssetRegistry, Warning, TEXT("FAssetDataDiscovery::SetIsIdle(true) called when NumDirectoriesToScan == %d.\n")
-						TEXT("First incomplete scandir: %s"), LocalNumDirectoriesToScan, Incomplete ? *Incomplete->GetLocalAbsPath() : TEXT("<NoneFound>"));
+					UE_LOGF(LogAssetRegistry, Warning, "FAssetDataDiscovery::SetIsIdle(true) called when NumDirectoriesToScan == %d.\n" "First incomplete scandir: %ls", LocalNumDirectoriesToScan, Incomplete ? *Incomplete->GetLocalAbsPath() : TEXT("<NoneFound>"));
 				}
 				SetIsIdle(true, TickStartTime);
 				return;
@@ -2102,16 +2405,16 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 					LocalAbsPath = Buffer;
 					if (!FPathViews::TryMakeChildPathRelativeTo(Buffer, Data.DirLocalAbsPath, RelPath))
 					{
-						UE_LOG(LogAssetRegistry, Warning,
-							TEXT("IterateDirectory returned unexpected result %s which is not a child of the requested path %s."),
+						UE_LOGF(LogAssetRegistry, Warning,
+							"IterateDirectory returned unexpected result %ls which is not a child of the requested path %ls.",
 							IterFilename, Data.DirLocalAbsPath.ToString());
 						return true;
 					}
 				}
 				if (FPathViews::GetPathLeaf(RelPath).Len() != RelPath.Len())
 				{
-					UE_LOG(LogAssetRegistry, Warning,
-						TEXT("IterateDirectory returned unexpected result %s which is not a direct child of the requested path %s."),
+					UE_LOGF(LogAssetRegistry, Warning,
+						"IterateDirectory returned unexpected result %ls which is not a direct child of the requested path %ls.",
 						IterFilename, Data.DirLocalAbsPath.ToString());
 					return true;
 				}
@@ -2205,7 +2508,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 						{
 							bRunOnce = true;
 
-							UE_LOG(LogAssetRegistry, Warning, TEXT("Failed to FileJournalIterateDirectory, failing to cache this directory due to:\n  %s"), *OutError);
+							UE_LOGF(LogAssetRegistry, Warning, "Failed to FileJournalIterateDirectory, failing to cache this directory due to:\n  %ls", *OutError);
 
 							UE::Telemetry::AssetRegistry::FFileJournalErrorTelemetry Telemetry;
 							Telemetry.Directory = Data.DirLocalAbsPath.ToString();
@@ -2281,8 +2584,8 @@ void FAssetDataDiscovery::SetIsIdle(bool bInIsIdle, double& TickStartTime)
 
 			CumulativeDiscoveryTime += static_cast<float>(CurrentDiscoveryTime);
 			CumulativeDiscoveredFiles += NumDiscoveredFiles;
-			UE_LOG(LogAssetRegistry, Verbose,
-				TEXT("Discovery took %0.4f seconds to add %d files, Cumulative=%0.4f seconds to add %d."),
+			UE_LOGF(LogAssetRegistry, Verbose,
+				"Discovery took %0.4f seconds to add %d files, Cumulative=%0.4f seconds to add %d.",
 				CurrentDiscoveryTime, NumDiscoveredFiles, CumulativeDiscoveryTime, CumulativeDiscoveredFiles);
 			CurrentDiscoveryTime = 0.;
 		}
@@ -2323,7 +2626,7 @@ void FAssetDataDiscovery::GetAndTrimSearchResults(bool& bOutIsComplete, TArray<F
 	bOutIsComplete = bIsIdle;
 	if (bIsIdle && OutNumPathsToSearch != 0)
 	{
-		UE_LOG(LogAssetRegistry, Warning, TEXT("FAssetDataDiscovery::GetAndTrimSearchResults is returning bIsIdle=true while OutNumPathsToSearch=%d."),
+		UE_LOGF(LogAssetRegistry, Warning, "FAssetDataDiscovery::GetAndTrimSearchResults is returning bIsIdle=true while OutNumPathsToSearch=%d.",
 			OutNumPathsToSearch);
 	}
 }
@@ -2429,6 +2732,44 @@ bool FPathExistence::IsReadOnly()
 	return bIsReadOnly;
 }
 
+bool TryFixSymlinkCapitalization(FString& LocalAbsPath, FString& CorrectedCapitalization)
+{
+	// try to find the last junction / symlink 
+	FString Path = FString(FPathViews::GetPath(LocalAbsPath));
+	while (!Path.IsEmpty() && !IFileManager::Get().IsSymlink(*Path))
+	{
+		Path = FString(FPathViews::GetPath(Path));
+	}
+
+	// We couldn't find a symlink on the path, we don't know why the capitalization is wrong.
+	if (Path.IsEmpty())
+	{
+		return false;
+	}
+
+	FStringView LocalAbsPathAfterJunction(LocalAbsPath);
+	LocalAbsPathAfterJunction = LocalAbsPathAfterJunction.RightChop(Path.Len());
+
+	FStringView CorrectedCapitalizationAfterJunction(CorrectedCapitalization);
+	CorrectedCapitalizationAfterJunction = CorrectedCapitalizationAfterJunction.RightChop(CorrectedCapitalizationAfterJunction.Len() - LocalAbsPathAfterJunction.Len());
+
+	// we expect something like: [junction]/foo/bar.uasset <-> [fullpath]/Foo/BAR.uasset
+	if (!LocalAbsPathAfterJunction.Equals(CorrectedCapitalizationAfterJunction, ESearchCase::IgnoreCase))
+	{
+		//unexpected but no need for a separate error
+		return false;
+	}
+
+	int LocalAbsPathIt = LocalAbsPath.Len() - 1;
+	int CorrectedCapitalizationIt = CorrectedCapitalization.Len() - 1;
+	for (int i = 0; i < LocalAbsPathAfterJunction.Len(); ++i)
+	{
+		LocalAbsPath[LocalAbsPathIt--] = CorrectedCapitalization[CorrectedCapitalizationIt--];
+	}
+
+	return true;
+}
+
 void FPathExistence::LoadExistenceData()
 {
 	if (bHasExistenceData)
@@ -2443,11 +2784,14 @@ void FPathExistence::LoadExistenceData()
 		{
 			LocalAbsPath = MoveTemp(CorrectedCapitalization);
 		}
-		else
+		else // if the case insensitive comparison above failed, there might be junction / symlink in the path
 		{
-			UE_LOG(LogAssetRegistry, Warning,
-				TEXT("FPathExistence failed to gather correct capitalization from disk for %s, because GetFilenameOnDisk returned non-matching filename '%s'."),
-				*LocalAbsPath, *CorrectedCapitalization);
+			if (!TryFixSymlinkCapitalization(LocalAbsPath, CorrectedCapitalization))
+			{
+				UE_LOGF(LogAssetRegistry, Warning,
+					"FPathExistence failed to gather correct capitalization from disk for %ls, because GetFilenameOnDisk returned non-matching filename '%ls'.",
+					*LocalAbsPath, *CorrectedCapitalization);
+			}
 		}
 
 		ModificationTime = StatData.ModificationTime;
@@ -2468,11 +2812,14 @@ void FPathExistence::LoadExistenceData()
 			{
 				LocalAbsPath = MoveTemp(CorrectedCapitalization);
 			}
-			else
+			else // if the case insensitive comparison above failed, there might be junction / symlink in the path
 			{
-				UE_LOG(LogAssetRegistry, Warning,
-					TEXT("FPathExistence failed to gather correct capitalization from disk for %s, because GetFilenameOnDisk returned non-matching filename '%s'."),
-					*LocalAbsPath, *CorrectedCapitalization);
+				if (!TryFixSymlinkCapitalization(LocalAbsPath, CorrectedCapitalization))
+				{
+					UE_LOGF(LogAssetRegistry, Warning,
+						"FPathExistence failed to gather correct capitalization from disk for %ls, because GetFilenameOnDisk returned non-matching filename '%ls'.",
+						*LocalAbsPath, *CorrectedCapitalization);
+				}
 			}
 			PathType = EType::MissingButDirExists;
 		}
@@ -2519,7 +2866,7 @@ void FAssetDataDiscovery::SetPropertiesAndWait(TArrayView<FPathExistence> QueryP
 			FMountDir* MountDir = FindContainingMountPoint(QueryPath.GetLocalAbsPath());
 			if (!MountDir)
 			{
-				UE_LOG(LogAssetRegistry, Log, TEXT("SetPropertiesAndWait called on %s which is not in a mounted directory. Call will be ignored."),
+				UE_LOGF(LogAssetRegistry, Log, "SetPropertiesAndWait called on %ls which is not in a mounted directory. Call will be ignored.",
 					*QueryPath.GetLocalAbsPath());
 				continue;
 			}
@@ -2560,7 +2907,7 @@ void FAssetDataDiscovery::SetPropertiesAndWait(TArrayView<FPathExistence> QueryP
 			}
 			if (!ScanDir || !bIsMonitoredInThisCall)
 			{
-				UE_LOG(LogAssetRegistry, Verbose, TEXT("SetPropertiesAndWait called on %s which is not monitored. Call will be ignored."),
+				UE_LOGF(LogAssetRegistry, Verbose, "SetPropertiesAndWait called on %ls which is not monitored. Call will be ignored.",
 					*QueryPath.GetLocalAbsPath());
 				continue;
 			}
@@ -2607,7 +2954,7 @@ void FAssetDataDiscovery::SetPropertiesAndWait(TArrayView<FPathExistence> QueryP
 			{
 				// SetPropertiesAndWait is called for every ScanPathsSynchronous, and this is the first spot that checks for existence. 
 				// Some systems call ScanPathsSynchronous speculatively to scan whatever is present, so this log is verbose-only.
-				UE_LOG(LogAssetRegistry, Verbose, TEXT("SetPropertiesAndWait called on non-existent path %s. Call will be ignored."),
+				UE_LOGF(LogAssetRegistry, Verbose, "SetPropertiesAndWait called on non-existent path %ls. Call will be ignored.",
 					*QueryPath.GetLocalAbsPath());
 				continue;
 			}
@@ -2766,7 +3113,7 @@ void FAssetDataDiscovery::PrioritizeSearchPath(const FString& LocalAbsPath, EPri
 	FMountDir* MountDir = FindContainingMountPoint(LocalAbsPath);
 	if (!MountDir)
 	{
-		UE_LOG(LogAssetRegistry, Warning, TEXT("FAssetDataGatherer::PrioritizeSearchPath called on unmounted path %.*s. Call will be ignored."),
+		UE_LOGF(LogAssetRegistry, Warning, "FAssetDataGatherer::PrioritizeSearchPath called on unmounted path %.*ls. Call will be ignored.",
 			LocalAbsPath.Len(), *LocalAbsPath);
 		return;
 	}
@@ -2814,8 +3161,8 @@ void FAssetDataDiscovery::TrySetDirectoryPropertiesInternal(FPathExistence& Quer
 	FMountDir* MountDir = FindContainingMountPoint(QueryPath.GetLocalAbsPath());
 	if (!MountDir)
 	{
-		UE_LOG(LogAssetRegistry, Warning,
-			TEXT("FAssetDataGatherer::SetDirectoryProperties called on unmounted path %s. Call will be ignored."),
+		UE_LOGF(LogAssetRegistry, Warning,
+			"FAssetDataGatherer::SetDirectoryProperties called on unmounted path %ls. Call will be ignored.",
 			*QueryPath.GetLocalAbsPath());
 		return;
 	}
@@ -2965,9 +3312,8 @@ void FAssetDataDiscovery::AddMountPoint(const FString& LocalAbsPath, FStringView
 {
 	CHECK_IS_NOT_LOCKED_CURRENT_THREAD(ResultsLock);
 	FGathererScopeLock TreeScopeLock(&TreeLock);
-	bool bAlreadyExisted = false;
-	AddMountPointInternal(LocalAbsPath, LongPackageName, bAlreadyExisted);
-	if (!bAlreadyExisted)
+	AddMountPointInternal(LocalAbsPath, LongPackageName, bOutAlreadyExisted);
+	if (!bOutAlreadyExisted)
 	{
 		SetIsIdle(false);
 	}
@@ -3287,6 +3633,10 @@ FAssetDataDiscovery::FDirectoryResult::FDirectoryResult(FStringView InDirAbsPath
 
 }
 
+// this namespace contains deprecated code
+namespace AssetRegistryBackwardCompat
+{
+
 // Reads an FMemoryView once
 class FMemoryViewReader
 {
@@ -3357,7 +3707,7 @@ TOptional<FBlockHeader> LoadBlockHeader(FMemoryView Data)
 
 	if (Header.Magic != BlockMagic)
 	{
-		UE_LOG(LogAssetRegistry, Warning, TEXT("Wrong block magic (0x%x)"), Header.Magic);
+		UE_LOGF(LogAssetRegistry, Warning, "Wrong block magic (0x%x)", Header.Magic);
 		return {};
 	}
 
@@ -3445,7 +3795,7 @@ class FChecksumArchiveBase : public FArchiveProxy
 		InnerArchive.Serialize(HeaderData, sizeof(HeaderData));
 		if (InnerArchive.IsError())
 		{
-			UE_LOG(LogAssetRegistry, Warning, TEXT("Couldn't read block header"));
+			UE_LOGF(LogAssetRegistry, Warning, "Couldn't read block header");
 			return false;
 		}
 
@@ -3457,12 +3807,12 @@ class FChecksumArchiveBase : public FArchiveProxy
 
 			if (InnerArchive.IsError())
 			{
-				UE_LOG(LogAssetRegistry, Warning, TEXT("Couldn't read block data"));
+				UE_LOGF(LogAssetRegistry, Warning, "Couldn't read block data");
 				return false;
 			}
 			else if (CalculateBlockChecksum(Block.GetRemaining()) != Header->Checksum)
 			{
-				UE_LOG(LogAssetRegistry, Warning, TEXT("Wrong block checksum"));
+				UE_LOGF(LogAssetRegistry, Warning, "Wrong block checksum");
 				return false;
 			}
 
@@ -3517,7 +3867,7 @@ protected:
 
 			if (!LoadBlock())
 			{
-				UE_LOG(LogAssetRegistry, Warning, TEXT("Integrity check failed, '%s' cache will be discarded"), *InnerArchive.GetArchiveName());
+				UE_LOGF(LogAssetRegistry, Warning, "Integrity check failed, '%ls' cache will be discarded", *InnerArchive.GetArchiveName());
 				SetError();
 				return;
 			}
@@ -3547,14 +3897,6 @@ private:
 	virtual FArchive& operator<<(FField*& Value) override				{ unimplemented(); return *this; }
 
 	virtual void Seek(int64 InPos) override								{ unimplemented(); }
-};
-
-class FChecksumArchiveWriter : public FChecksumArchiveBase
-{
-public:
-	using FChecksumArchiveBase::FChecksumArchiveBase;
-	virtual void Serialize(void* V, int64 Len) override { Save(FMemoryView(V, Len)); }
-	virtual int64 Tell() override { return InnerArchive.Tell() + GetCurrentBlock().GetUsedSize(); }
 };
 
 class FChecksumArchiveReader : public FChecksumArchiveBase
@@ -3604,7 +3946,7 @@ private:
 			TOptional<FMemoryView> NextBlock = LoadNextBlock(RemainingBlocks);
 			if (!NextBlock)
 			{
-				UE_LOG(LogAssetRegistry, Warning, TEXT("Integrity check failed, '%s' cache will be discarded"), *FileName);
+				UE_LOGF(LogAssetRegistry, Warning, "Integrity check failed, '%ls' cache will be discarded", *FileName);
 				SetError();
 				return;
 			}
@@ -3618,7 +3960,7 @@ private:
 	{
 		if (In.GetRemainingSize() < sizeof(FBlockHeader))
 		{
-			UE_LOG(LogAssetRegistry, Warning, TEXT("Couldn't read block header"));
+			UE_LOGF(LogAssetRegistry, Warning, "Couldn't read block header");
 			return {};
 		}
 
@@ -3626,14 +3968,14 @@ private:
 		{
 			if (Header->Size > In.GetRemainingSize())
 			{
-				UE_LOG(LogAssetRegistry, Warning, TEXT("Incomplete block"));
+				UE_LOGF(LogAssetRegistry, Warning, "Incomplete block");
 				return {};
 			}
 
 			FMemoryView Block = In.Load(Header->Size);
 			if (CalculateBlockChecksum(Block) != Header->Checksum)
 			{
-				UE_LOG(LogAssetRegistry, Warning, TEXT("Wrong block checksum"));
+				UE_LOGF(LogAssetRegistry, Warning, "Wrong block checksum");
 				return {};
 			}
 
@@ -3644,37 +3986,7 @@ private:
 	}
 };
 
-// Util that maps an entire file
-class FMemoryMappedFile
-{
-public:
-	explicit FMemoryMappedFile(const TCHAR* Path)
-	{
-		FOpenMappedResult Result = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(Path);
-		if (!Result.HasError())
-		{
-			Handle = Result.StealValue();
-			Region.Reset(Handle->MapRegion());
-		}
-	}
-
-	void Preload(int64 Size = MAX_int64) const
-	{
-		if (Region)
-		{
-			Region->PreloadHint(0, Size);
-		}
-	}
-	
-	FMemoryView View() const
-	{
-		return Region ? FMemoryView(Region->GetMappedPtr(), Region->GetMappedSize()) : FMemoryView();
-	}
-
-private:
-	TUniquePtr<IMappedFileHandle> Handle;
-	TUniquePtr<IMappedFileRegion> Region;
-};
+}
 
 #if UE_EDITOR
 /** A class to preload the AssetData cache and start the AssetDataDiscovery thread (which does its own cache loading)
@@ -3734,6 +4046,8 @@ private:
 	{
 		GGatherSettings.Initialize();
 
+		bCacheWriteEnabled = GGatherSettings.IsGatherCacheWriteEnabled();
+
 		if (GGatherSettings.IsPreloadDiscoveryCache())
 		{
 			Discovery = MakeUnique<FAssetDataDiscovery>();
@@ -3742,6 +4056,14 @@ private:
 		if (GGatherSettings.IsPreloadGatherCache())
 		{
 			TArray<FString> CachePaths = GGatherSettings.FindShardedCacheFiles();
+			if (CachePaths.IsEmpty())
+			{
+				CachePaths = GGatherSettings.FindLegacyShardedCacheFiles();
+				if (CachePaths.Num())
+				{
+					UE_LOGF(LogAssetRegistry, Display, "Preload: found %d legacy cache files for migration", CachePaths.Num());
+				}
+			}
 			if (CachePaths.Num())
 			{
 				PreloadReady = Async(EAsyncExecution::TaskGraph, [this, CachePaths=MoveTemp(CachePaths)]() { LoadAsync(CachePaths); });
@@ -3753,7 +4075,8 @@ private:
 	void LoadAsync(const TArray<FString>& Paths)
 	{
 		LLM_SCOPE(ELLMTag::AssetRegistry);
-		GatherCachePayloads = LoadCacheFiles(Paths);
+		CleanupOrphanedCacheFiles(GGatherSettings.GetCacheBaseFilename(), ECacheCleanupContext::PreLoad);
+		GatherCachePayloads = LoadCacheFiles(Paths, bCacheWriteEnabled);
 	}
 
 	TFuture<void> PreloadReady;
@@ -3762,6 +4085,7 @@ private:
 	bool bInitialized = false;
 	bool bConsumedGatherCache = false;
 	bool bConsumedDiscoveryCache = false;
+	bool bCacheWriteEnabled = false;
 };
 FPreloader GPreloader;
 #endif
@@ -3792,13 +4116,12 @@ FAssetDataGatherer::FAssetDataGatherer(UAssetRegistryImpl& InRegistryImpl)
 	, IsStopped(0)
 	, IsGatheringPaused(0)
 	, IsProcessingPaused(0)
-	, bSaveAsyncCacheTriggered(false)
+	, DelayedSaveAsyncCacheStartTime(0.0)
 	, CurrentSearchTime(0.)
 	, LastCacheWriteTime(0.0)
 	, bHasLoadedCache(false)
 	, bDiscoveryIsComplete(false)
 	, bIsComplete(false)
-	, bRequestAssetRegistryTick(false)
 	, bIsIdle(false)
 	, bFirstTickAfterIdle(true)
 	, bFinishedInitialDiscovery(false)
@@ -3806,7 +4129,6 @@ FAssetDataGatherer::FAssetDataGatherer(UAssetRegistryImpl& InRegistryImpl)
 	, bIsAdditionalMountSearchInProgress(false)
 	, bGatherOnGameThreadOnly(false)
 	, LastCacheSaveNumUncachedAssetFiles(0)
-	, CacheInUseCount(0)
 	, bIsSavingAsyncCache(false)
 	, bFlushedRetryFiles(false)
 {
@@ -3857,6 +4179,12 @@ FAssetDataGatherer::~FAssetDataGatherer()
 		delete[] BlockData.Get<1>();
 	}
 	DiskCachedAssetBlocks.Empty();
+
+	// Best-effort cleanup of orphaned binaries. Files still memory-mapped by this
+	// or another process will fail to delete and be cleaned up on next startup.
+	UE::AssetDataGather::Private::CleanupOrphanedCacheFiles(
+		UE::AssetDataGather::Private::GGatherSettings.GetCacheBaseFilename(),
+		UE::AssetDataGather::Private::ECacheCleanupContext::PostWrite);
 }
 
 void FAssetDataGatherer::UpdateCacheForSaving()
@@ -3915,8 +4243,11 @@ void FAssetDataGatherer::OnAdditionalMountSearchCompleted()
 	{
 		Discovery->OnAdditionalMountSearchCompleted();
 	}
-
-	RequestAsyncCacheSave();
+	// If we haven't done so already, request a delayed save of the cache.
+	// Since additional mounts may be added in quick succession we want to save the cache but only
+	// after a brief period of time (i.e. FGatherSettings::MinSecondsToElapseBeforeCacheWrite) 
+	// to avoid saving the entire cache multiples times in a row.
+	RequestDelayedAsyncCacheSave();
 	bIsAdditionalMountSearchInProgress.store(false, std::memory_order_relaxed);
 	FileReadScheduler->FreeReadTaskLoaders();
 }
@@ -3943,14 +4274,14 @@ uint32 FAssetDataGatherer::Run()
 	constexpr float PausedSleepTime = 0.005f;
 	LLM_SCOPE(ELLMTag::AssetRegistry);
 
-	while (!IsStopped)
+	while (!IsStopped || IsCacheSaveReady())
 	{
+		bool bShouldRequestAssetRegistryTick = false;
 		ETickResult TickResult = InnerTickLoop(false /* bInSynchronousTick */, true /* bContributeToCacheSave */,
-			-1. /* EndTimeSeconds */);
+			-1. /* EndTimeSeconds */, &bShouldRequestAssetRegistryTick);
 
-		if (bRequestAssetRegistryTick)
+		if (bShouldRequestAssetRegistryTick)
 		{
-			bRequestAssetRegistryTick = false;
 			TryTickOnBackgroundThread();
 		}
 
@@ -3989,7 +4320,7 @@ uint32 FAssetDataGatherer::Run()
 }
 
 FAssetDataGatherer::ETickResult FAssetDataGatherer::InnerTickLoop(bool bInSynchronousTick,
-	bool bContributeToCacheSave, double EndTimeSeconds)
+	bool bContributeToCacheSave, double EndTimeSeconds, bool* bShouldRequestAssetRegistryTick)
 {
 	using namespace UE::AssetDataGather::Private;
 	ETickResult Result = ETickResult::KeepTicking;
@@ -4011,7 +4342,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::InnerTickLoop(bool bInSynchr
 
 		for (;;)
 		{
-			ETickResult TickResult = TickInternal(TickStartTime, bPollDiscovery);
+			ETickResult TickResult = TickInternal(TickStartTime, bPollDiscovery, bShouldRequestAssetRegistryTick);
 			if (EndTimeSeconds > 0. && FPlatformTime::Seconds() > EndTimeSeconds)
 			{
 				Result = ETickResult::Interrupt;
@@ -4064,15 +4395,11 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::InnerTickLoop(bool bInSynchr
 		if (bContributeToCacheSave)
 		{
 			TryReserveSaveCache(bShouldSaveCache, AssetsToSave);
-			if (bShouldSaveCache)
-			{
-				CacheInUseCount++;
-			}
 		}
 	}
 	if (bShouldSaveCache)
 	{
-		SaveCacheFile(AssetsToSave);
+		TrySaveCacheFile(AssetsToSave, true /*bRequestSaveOnFailure*/);
 	}
 	return Result;
 }
@@ -4081,11 +4408,16 @@ bool FAssetDataGatherer::ShouldBackgroundGatherThreadPauseGathering(bool& bOutGa
 {
 	FGathererScopeLock ResultsScopeLock(&ResultsLock); // bIsIdle requires the lock
 	bOutGathererIsIdle = bIsIdle;
-	return !IsStopped && !bSaveAsyncCacheTriggered && (IsGatheringPaused || bIsIdle);
+	return !IsStopped && !IsCacheSaveReady() && (IsGatheringPaused || bIsIdle);
 }
 
 UE::AssetRegistry::Impl::EGatherStatus FAssetDataGatherer::TryTickOnBackgroundThread()
 {
+	// TickOnBackgroundThread calls this->GetAndTrimSearchResults, which enters ResultsLock and might enter TickLock,
+	// so assert that we are not already holding them.
+	CHECK_IS_NOT_LOCKED_CURRENT_THREAD(TickLock);
+	CHECK_IS_NOT_LOCKED_CURRENT_THREAD(ResultsLock);
+
 	UE::AssetRegistry::Impl::EGatherStatus Status = UE::AssetRegistry::Impl::EGatherStatus::Complete;
 	if (!IsGatherOnGameThreadOnly() && (IsProcessingPaused.load(std::memory_order_relaxed) == 0))
 	{
@@ -4096,7 +4428,7 @@ UE::AssetRegistry::Impl::EGatherStatus FAssetDataGatherer::TryTickOnBackgroundTh
 	return Status;
 }
 
-void FAssetDataGatherer::SaveCacheFile(const TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave)
+bool FAssetDataGatherer::TrySaveCacheFile(const TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave, bool bRequestSaveOnFailure)
 {
 	using namespace UE::AssetDataGather::Private;
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("Save Cache")
@@ -4106,6 +4438,9 @@ void FAssetDataGatherer::SaveCacheFile(const TArray<TPair<FName,FDiskCachedAsset
 	const int32 CacheShards = FMath::RoundUpToPowerOfTwo(FMath::Min((AssetsToSave.Num() + CacheShardAssetCount-1) / CacheShardAssetCount, MaxShards));
 	const int32 ShardMask = CacheShards - 1;
 	std::atomic<int64> TotalCacheSize{0};
+	bool bSuccess = true;
+	FString CorruptTagText;
+	bool bCorruptTagDetected = false;
 
 	TArray<TArray<TPair<FName, FDiskCachedAssetData*>>> DataPerShard;
 	{
@@ -4123,13 +4458,39 @@ void FAssetDataGatherer::SaveCacheFile(const TArray<TPair<FName,FDiskCachedAsset
 			Buffer << Entry.Key;
 			// Force to lower case to maintain ordering across runs where fname casing changes because of load order
 			// Hash doesn't need to be persistent across utf-8 transition so no need to re-encode strings
-			for (int32 i=0; i < Buffer.Len(); ++i)
+			for (int32 i = 0; i < Buffer.Len(); ++i)
 			{
 				Buffer.GetData()[i] = FChar::ToLower(Buffer.GetData()[i]);
 			}
 			uint64 Hash = CityHash64((const char*)Buffer.GetData(), Buffer.Len() * sizeof(TCHAR));
 			int32 Index = (Hash & ShardMask);
 			DataPerShard[Index].Add(Entry);
+			// UE-372209: Work-around a not-yet-diagnosed AssetRegistry corruption bug that is allowing empty strings
+			// to be present in some AssetRegistry tag values. Delete the old cache and skip saving the cache if that
+			// has occurred; we don't know the extent of the corruption.
+			for (const FAssetData& AssetData : Entry.Value->AssetDataList)
+			{
+				if (bCorruptTagDetected)
+				{
+					break;
+				}
+
+				for (const TPair<FName, FAssetTagValueRef>& TagAndValue : AssetData.TagsAndValues)
+				{
+					if (TagAndValue.Value.GetStorageString().IsEmpty())
+					{
+						bCorruptTagDetected = true;
+						CorruptTagText = FString::Printf(
+							TEXT("AssetRegistry corruption detected: the TagValue on an AssetData is empty string, which is invalid. ")
+							TEXT("The existing cache will be deleted and the new cache save will be skipped.")
+							TEXT("\n\tAsset: '%s'")
+							TEXT("\n\tKey: '%s', Value: '%s', IsSet: %s, IsFixed: %s"),
+							*AssetData.ToSoftObjectPath().ToString(), *TagAndValue.Key.ToString(), *TagAndValue.Value.GetStorageString(),
+							*LexToString(TagAndValue.Value.IsSet()), *LexToString(TagAndValue.Value.IsFixed()));
+						break;
+					}
+				}
+			}
 		}
 	}
 
@@ -4142,51 +4503,102 @@ void FAssetDataGatherer::SaveCacheFile(const TArray<TPair<FName,FDiskCachedAsset
 	}
 	double CurrentTime = FPlatformTime::Seconds();
 	constexpr float WaitTimeBeforeReopen = 0.5f;
-	if (CurrentTime < LastCacheWriteTime + WaitTimeBeforeReopen)
+	if (CurrentTime < LocalLastCacheWriteTime + WaitTimeBeforeReopen)
 	{
-		FPlatformProcess::Sleep(static_cast<float>(LastCacheWriteTime + WaitTimeBeforeReopen - CurrentTime));
+		FPlatformProcess::Sleep(static_cast<float>(LocalLastCacheWriteTime + WaitTimeBeforeReopen - CurrentTime));
 	}
 
-	ParallelFor(CacheShards, [this, &AssetsToSave, &TotalCacheSize, &DataPerShard, ShardMask](int32 Shard) 
+#if CACHEFILE_SYSTEMWIDE_WRITELOCK
+	// Attempt to get exclusive write access to the cache files. If we cannot, skip writing
+	// and try again next tick. Failing to get the lock here means another process 
+	// is currently writing so we avoid the possibility of never writing cache files 
+	UE::FPlatformSystemWideMutex CacheFilesLock = TryLockSystemWideCacheFilesWrites();
+	if (!CacheFilesLock.IsValid())
 	{
-		TArray<TPair<FName, FDiskCachedAssetData*>>& ShardData = DataPerShard[Shard];
-		FString Filename = FString::Printf(TEXT("%s_%d.bin"), *GGatherSettings.GetCacheBaseFilename(), Shard);
-		int64 CacheSize = SaveCacheFileInternal(Filename, ShardData);
-		TotalCacheSize += CacheSize;
-	}, EParallelForFlags::BackgroundPriority);
-
-	UE_LOG(LogAssetRegistry, Display, TEXT("Asset registry cache written as %.1f MiB to %s_*.bin"), 
-		static_cast<float>(TotalCacheSize)/1024.f/1024.f, *GGatherSettings.GetCacheBaseFilename());
-	// Delete old name of monolithic cache file and old non-monolithic cache directory if they exist
-	IFileManager::Get().Delete(*GGatherSettings.GetLegacyCacheFilename(), false /* bRequireExists */,
-		true /* EvenReadOnly */, true /* Quiet */);
-	IFileManager::Get().DeleteDirectory(*GGatherSettings.GetLegacyNonMonolithicCacheDirectory(),
-		false /* bRequireExists */, true /* Tree */);
-
-	// Delete any other shards if number of shards was reduced
-	TArray<FString> CacheFiles = GGatherSettings.FindShardedCacheFiles();
-	for (const FString& CacheFile : CacheFiles)
-	{
-		FStringView BaseName = FPathViews::GetBaseFilename(CacheFile);
-		if (int32 Index; BaseName.FindLastChar('_', Index))
+		bSuccess = false;
+		if (bRequestSaveOnFailure && !IsStopped.load(std::memory_order_relaxed))
 		{
-			BaseName.MidInline(Index+1);
-			int32 Suffix = 0;
-			LexFromString(Suffix, BaseName);
-			if (Suffix >= CacheShards)
+			RequestAsyncCacheSave();
+		}
+		// Intentionally fall-through to perform necessary cleanup
+	}
+	else
+#endif
+	{
+		if (ensureMsgf(!bCorruptTagDetected, TEXT("%s"), *CorruptTagText))
+		{
+			IFileManager::Get().MakeDirectory(*GGatherSettings.GetCacheDirectory(), true);
+
+			// Write each shard to a new uniquely-named binary file, then update its .ref.
+			ParallelFor(CacheShards, [this, &TotalCacheSize, &DataPerShard](int32 Shard)
 			{
-				IFileManager::Get().Delete(*CacheFile);
+				TArray<TPair<FName, FDiskCachedAssetData*>>& ShardData = DataPerShard[Shard];
+				FString BinaryFilename = MakeShardBinaryFilename(GGatherSettings.GetCacheBaseFilename(), Shard);
+				int64 CacheSize = SaveCacheFileInternal(BinaryFilename, ShardData);
+				if (CacheSize > 0)
+				{
+					FString RefFilename = GetShardRefFilename(GGatherSettings.GetCacheBaseFilename(), Shard);
+					if (WriteCacheRefFile(RefFilename, FPaths::GetCleanFilename(BinaryFilename)))
+					{
+						TotalCacheSize += CacheSize;
+					}
+					else
+					{
+						// .ref update failed; delete the orphaned binary so it doesn't accumulate.
+						// The previous .ref still points to a valid (older) binary for this shard.
+						IFileManager::Get().Delete(*BinaryFilename, false, false, true);
+					}
+				}
+			}, EParallelForFlags::BackgroundPriority);
+
+			UE_LOGF(LogAssetRegistry, Display, "Asset registry cache written as %.1f MiB to %ls_*.ref",
+				static_cast<float>(TotalCacheSize) / 1024.f / 1024.f, *GGatherSettings.GetCacheBaseFilename());
+
+			// Delete any excess .ref files if the number of shards was reduced
+			{
+				const FString CacheDirectory = FPaths::GetPath(GGatherSettings.GetCacheBaseFilename());
+				TArray<FString> ExistingRefFiles;
+				IFileManager::Get().FindFiles(ExistingRefFiles, *(GGatherSettings.GetCacheBaseFilename() + TEXT("_*.ref")), true, false);
+				for (const FString& RefFilename : ExistingRefFiles)
+				{
+					FStringView BaseName = FPathViews::GetBaseFilename(FStringView(RefFilename));
+					if (int32 Index; BaseName.FindLastChar('_', Index))
+					{
+						int32 ShardNum = 0;
+						LexFromString(ShardNum, BaseName.Mid(Index + 1));
+						if (ShardNum >= CacheShards)
+						{
+							IFileManager::Get().Delete(*(CacheDirectory / RefFilename), false, false, true);
+						}
+					}
+				}
+				// Old-style _N.bin files (including excess shards) are cleaned up by
+				// CleanupOrphanedCacheFiles(PostWrite) which runs after the write lock is released.
 			}
+		}
+		else
+		{
+			// Corruption detected, delete the cache files
+			UE::AssetDataGather::Private::DeleteCacheFilesWithinLock();
+			// Report this as a "successful" write, so that we stop attempting to write the cache files.
+			bSuccess = true;
+		}
+
+		{
+			FGathererScopeLock ResultsScopeLock(&ResultsLock);
+			LastCacheWriteTime = FPlatformTime::Seconds();
 		}
 	}
 
+	// Best-effort cleanup of orphaned binary files outside the write lock.
+	CleanupOrphanedCacheFiles(GGatherSettings.GetCacheBaseFilename(), ECacheCleanupContext::PostWrite);
+
 	FScopedGatheringPause ScopedPause(*this);
 	FGathererScopeLock TickScopeLock(&TickLock);
+	check(bIsSavingAsyncCache);
 	bIsSavingAsyncCache = false;
-	check(CacheInUseCount > 0);
-	CacheInUseCount--;
-	FGathererScopeLock ResultsScopeLock(&ResultsLock);
-	LastCacheWriteTime = FPlatformTime::Seconds();
+
+	return bSuccess;
 }
 
 FAssetDataGatherer::FScopedGatheringPause::FScopedGatheringPause(const FAssetDataGatherer& InOwner)
@@ -4241,7 +4653,7 @@ void FAssetDataGatherer::EnsureCompletion()
 	}
 }
 
-FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickStartTime, bool bPollDiscovery)
+FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickStartTime, bool bPollDiscovery, bool* bShouldRequestAssetRegistryTick)
 {
 	using namespace UE::AssetDataGather::Private;
 	using namespace UE::Tasks;
@@ -4263,6 +4675,10 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 	bool bLocalIsCacheWriteEnabled = false;
 	double LocalLastCacheWriteTime = 0.0;
 	ETickResult TickResult = ETickResult::KeepTicking;
+	if (bShouldRequestAssetRegistryTick)
+	{
+		*bShouldRequestAssetRegistryTick = false;
+	}
 
 	{
 		FGathererScopeLock ResultsScopeLock(&ResultsLock);
@@ -4339,7 +4755,9 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 	{
 		double CacheLoadStartTime = FPlatformTime::Seconds();
 		TArray<FCachePayload> Payloads;
+		bool bGatherCacheWriteEnabled = false;
 #if UE_EDITOR
+		bGatherCacheWriteEnabled = GGatherSettings.IsGatherCacheWriteEnabled();
 		if (GGatherSettings.IsPreloadGatherCache())
 		{
 			Payloads = GPreloader.Consume();
@@ -4347,12 +4765,22 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 		else
 #endif
 		{
+			CleanupOrphanedCacheFiles(GGatherSettings.GetCacheBaseFilename(), ECacheCleanupContext::PreLoad);
 			TArray<FString> CachePaths = GGatherSettings.FindShardedCacheFiles();
-			Payloads = UE::AssetDataGather::Private::LoadCacheFiles(CachePaths);
+			if (CachePaths.IsEmpty())
+			{
+				CachePaths = GGatherSettings.FindLegacyShardedCacheFiles();
+				if (CachePaths.Num())
+				{
+					UE_LOGF(LogAssetRegistry, Display, "Found %d legacy cache files for migration from %ls",
+						CachePaths.Num(), *GGatherSettings.GetLegacyCacheBaseFilename());
+				}
+			}
+			Payloads = LoadCacheFiles(CachePaths, bGatherCacheWriteEnabled);
 		}
 		ConsumeCacheFiles(MoveTemp(Payloads));
-		UE_LOG(LogAssetRegistry, Display, TEXT("AssetDataGatherer spent %.3fs loading caches %s_*.bin."),
-			FPlatformTime::Seconds() - CacheLoadStartTime, *GGatherSettings.GetCacheBaseFilename());
+		UE_LOGF(LogAssetRegistry, Display, "AssetDataGatherer spent %.3fs loading caches from %ls.",
+			FPlatformTime::Seconds() - CacheLoadStartTime, *GGatherSettings.GetCacheDirectory());
 
 		FGathererScopeLock ResultsScopeLock(&ResultsLock);
 		bHasLoadedCache = true;
@@ -4401,7 +4829,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 			else if ((!DiskCachedAssetData->DependencyData.PackageName.IsEqual(PackageName, ENameCase::CaseSensitive) && DiskCachedAssetData->DependencyData.PackageName != NAME_None) ||
 				DiskCachedAssetData->Extension != FName(FPathViews::GetExtension(AssetFileData.LocalAbsPath)))
 			{
-				UE_LOG(LogAssetRegistry, Display, TEXT("Cached dependency data for package '%s' is invalid. Discarding cached data."), *PackageName.ToString());
+				UE_LOGF(LogAssetRegistry, Display, "Cached dependency data for package '%ls' is invalid. Discarding cached data.", *PackageName.ToString());
 				DiskCachedAssetData = nullptr;
 			}
 		}
@@ -4494,7 +4922,10 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 
 	// If we have finished any async reads outside of a wait batch, signal that we want to 
 	// kick the gatherer to help avoid gather work from running on the game thread
-	bRequestAssetRegistryTick = !bInWaitBatch && !CompletedReadContexts.IsEmpty();
+	if (bShouldRequestAssetRegistryTick)
+	{
+		*bShouldRequestAssetRegistryTick = !bInWaitBatch && !CompletedReadContexts.IsEmpty();
+	}
 
 	// Accumulate the results
 	for (TUniquePtr<FReadContext>& ReadContext : CompletedReadContexts)
@@ -4678,7 +5109,7 @@ bool FAssetDataGatherer::ReadAssetFile(const FString& AssetLongPackageName, cons
 			OutCanRetry = bAllowRetry;
 			if (!bAllowRetry)
 			{
-				UE_LOG(LogAssetRegistry, Display, TEXT("Package %s uses an unknown custom version and cannot be loaded for the AssetRegistry"), *AssetFilename);
+				UE_LOGF(LogAssetRegistry, Display, "Package %ls uses an unknown custom version and cannot be loaded for the AssetRegistry", *AssetFilename);
 			}
 		}
 		else
@@ -4751,8 +5182,7 @@ void FAssetDataGatherer::AddToCache(FName PackageName, FDiskCachedAssetData* Dis
 			// This is invalid - some systems in the engine (Cooker's FPackageNameCache) assume that package : filename is 1 : 1 - so issue a warning
 			// Because it is invalid, we don't fully support it here (our map is keyed only by packagename), and will remove from cache all but the last filename we find with the same packagename
 			// TODO: Turn this into a warning once all sample projects have fixed it
-			UE_LOG(LogAssetRegistry, Display, TEXT("Multiple files exist with the same package name %s but different extensions (%s and %s). ")
-				TEXT("This is invalid and will cause errors; merge or rename or delete one of the files."),
+			UE_LOGF(LogAssetRegistry, Display, "Multiple files exist with the same package name %ls but different extensions (%ls and %ls). " "This is invalid and will cause errors; merge or rename or delete one of the files.",
 				*PackageName.ToString(), *ValueInMap->Extension.ToString(), *DiskCachedAssetData->Extension.ToString());
 		}
 		ValueInMap = DiskCachedAssetData;
@@ -4771,6 +5201,7 @@ void FAssetDataGatherer::GetAndTrimSearchResults(UE::AssetDataGather::FResults& 
 	// GetPackageResults takes its own lock.
 	GetPackageResults(InOutResults);
 
+	bool bNeedsShrink = false;
 	{
 		FGathererScopeLock ResultsScopeLock(&ResultsLock);
 
@@ -4795,10 +5226,20 @@ void FAssetDataGatherer::GetAndTrimSearchResults(UE::AssetDataGather::FResults& 
 		if (bLocalIsComplete && !bIsComplete)
 		{
 			bIsComplete = true;
-			Shrink();
+			bNeedsShrink = true;
 		}
 		OutContext.bIsSearching = !bLocalIsComplete;
 		OutContext.bAbleToProgress = !bIsIdle;
+	}
+
+	if (bNeedsShrink)
+	{
+		CHECK_IS_NOT_LOCKED_CURRENT_THREAD(TickLock);
+		CHECK_IS_NOT_LOCKED_CURRENT_THREAD(ResultsLock);
+		FScopedGatheringPause ScopedPause(*this);
+		FGathererScopeLock RunScopeLock(&TickLock);
+		FGathererScopeLock ResultsScopeLock(&ResultsLock);
+		Shrink();
 	}
 
 	if (GatheredResultsEvent.IsBound())
@@ -4865,14 +5306,19 @@ void FAssetDataGatherer::WaitOnPath(FStringView InPath)
 
 void FAssetDataGatherer::ClearCache()
 {
-	bool bCacheIsInUseOnOtherThread = false;
+	bool bOtherThreadIsSavingAsyncCache = false;
 	bool bWasCacheEnabled = false;
+	bool bShouldSaveCache = false;
+	TArray<TPair<FName, FDiskCachedAssetData*>> AssetsToSave;
 	{
 		FGathererScopeLock TickScopeLock(&TickLock);
+		// Must be done before we disable writing
+		TryReserveSaveCache(bShouldSaveCache, AssetsToSave);
+
 		bWasCacheEnabled = bCacheWriteEnabled || bCacheReadEnabled;
 		bCacheWriteEnabled = false;
 		bCacheReadEnabled = false;
-		bCacheIsInUseOnOtherThread = CacheInUseCount > 0;
+		bOtherThreadIsSavingAsyncCache = bIsSavingAsyncCache && !bShouldSaveCache;
 	}
 
 	if (!bWasCacheEnabled)
@@ -4881,18 +5327,28 @@ void FAssetDataGatherer::ClearCache()
 	}
 
 	// Wait for any cache saves to complete because saves read the cache data we are about to delete.
-	// Saves are executed outside of the lock, but they indicate they are in progress by incrementing CacheInUseCount.
-	// CacheInUseCount is no longer incremented after bCacheEnabled=false which we set above, so starvation should not be possible.
-	while (bCacheIsInUseOnOtherThread)
+	// Saves are executed outside of the lock, but they indicate they are in progress by setting bIsSavingAsyncCache=true.
+	// bIsSavingAsyncCache cannot be set to true after bCacheWriteEnabled=false which we set above, so starvation should not be possible.
+	while (bOtherThreadIsSavingAsyncCache)
 	{
 		constexpr float WaitForSaveCompleteTime = .001f;
 		FPlatformProcess::Sleep(WaitForSaveCompleteTime);
 		FGathererScopeLock TickScopeLock(&TickLock);
-		bCacheIsInUseOnOtherThread = CacheInUseCount > 0;
+		bOtherThreadIsSavingAsyncCache = bIsSavingAsyncCache;
+	}
+
+	if (bShouldSaveCache)
+	{
+		// If this save fails, we don't re-attempt it and accept we couldn't write out the latest state
+		TrySaveCacheFile(AssetsToSave);
 	}
 
 	{
 		FGathererScopeLock TickScopeLock(&TickLock);
+		// bIsSavingAsyncCache should now be false. We finished and set it to false if we were asked to save the cache,
+		// and no other thread should be able to set it to true because we set bCacheWriteEnabled=false in the same critical
+		// section that we used to test for bShouldSaveCache.,
+		check(!bIsSavingAsyncCache);
 		NewCachedAssetDataMap.Empty();
 		DiskCachedAssetDataMap.Empty();
 
@@ -4907,6 +5363,12 @@ void FAssetDataGatherer::ClearCache()
 		}
 		DiskCachedAssetBlocks.Empty();
 	}
+
+	// Best-effort cleanup of orphaned binaries. Files still memory-mapped by this
+	// or another process will fail to delete and be cleaned up on next startup.
+	UE::AssetDataGather::Private::CleanupOrphanedCacheFiles(
+		UE::AssetDataGather::Private::GGatherSettings.GetCacheBaseFilename(),
+		UE::AssetDataGather::Private::ECacheCleanupContext::PostWrite);
 }
 
 void FAssetDataGatherer::ScanPathsSynchronous(const TArray<FString>& InLocalPaths, bool bForceRescan,
@@ -5104,14 +5566,29 @@ void FAssetDataGatherer::ConsumeCacheFiles(TArray<UE::AssetDataGather::Private::
 	AssetResults.Reserve(DiskCachedAssetDataMap.Num());
 }
 
+bool FAssetDataGatherer::IsCacheSaveReady() const
+{
+	using namespace UE::AssetDataGather::Private;
+
+	double SaveAsyncCacheStartTime = 0.0;
+	if (bIsSavingAsyncCache || !IsCacheSaveRequested(&SaveAsyncCacheStartTime))
+	{
+		return false;
+	}
+
+	if (!IsStopped.load(std::memory_order_relaxed) && (FPlatformTime::Seconds() - SaveAsyncCacheStartTime) < FGatherSettings::MinSecondsToElapseBeforeCacheWrite)
+	{
+		// A delayed save request was made but we haven't waited long enough to start the save yet so we aren't ready.
+		// However if we are stopped, ignore the timer and handle the save request immediately
+		return false;
+	}
+	return true;
+}
+
 void FAssetDataGatherer::TryReserveSaveCache(bool& bOutShouldSave, TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave)
 {
 	bOutShouldSave = false;
-	if (IsStopped)
-	{
-		return;
-	}
-	if (!bSaveAsyncCacheTriggered || bIsSavingAsyncCache)
+	if (!IsCacheSaveReady())
 	{
 		return;
 	}
@@ -5128,37 +5605,8 @@ void FAssetDataGatherer::TryReserveSaveCache(bool& bOutShouldSave, TArray<TPair<
 		bIsSavingAsyncCache = true;
 		LastCacheSaveNumUncachedAssetFiles = LocalNumUncachedAssetFiles;
 	}
-	bSaveAsyncCacheTriggered = false;
-}
 
-void FAssetDataGatherer::GetAssetsToSave(TArrayView<const FString> SaveCacheLongPackageNameDirs, TArray<TPair<FName,FDiskCachedAssetData*>>& OutAssetsToSave)
-{
-	CHECK_IS_LOCKED_CURRENT_THREAD(TickLock);
-
-	OutAssetsToSave.Reset();
-	if (SaveCacheLongPackageNameDirs.IsEmpty())
-	{
-		OutAssetsToSave.Reserve(NewCachedAssetDataMap.Num());
-		for (const TPair<FName, FDiskCachedAssetData*>& Pair : NewCachedAssetDataMap)
-		{
-			OutAssetsToSave.Add(Pair);
-		}
-	}
-	else
-	{
-		for (const TPair<FName, FDiskCachedAssetData*>& Pair : NewCachedAssetDataMap)
-		{
-			TStringBuilder<128> PackageNameStr;
-			Pair.Key.ToString(PackageNameStr);
-			if (Algo::AnyOf(SaveCacheLongPackageNameDirs, [PackageNameSV = FStringView(PackageNameStr)](const FString& SaveCacheLongPackageNameDir)
-			{
-				return FPathViews::IsParentPathOf(SaveCacheLongPackageNameDir, PackageNameSV);
-			}))
-			{
-				OutAssetsToSave.Add(Pair);
-			}
-		}
-	}
+	ClearRequestAsyncCacheSave();
 }
 
 void FAssetDataGatherer::GetCacheAssetsToSave(TArray<TPair<FName,FDiskCachedAssetData*>>& OutAssetsToSave)
@@ -5196,7 +5644,7 @@ UE_TRACE_EVENT_END()
 
 int64 FAssetDataGatherer::SaveCacheFileInternal(const FString& CacheFilename, const TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave)
 {
-	if (CacheFilename.IsEmpty() || !bCacheWriteEnabled)
+	if (CacheFilename.IsEmpty())
 	{
 		return 0;
 	}
@@ -5214,21 +5662,28 @@ int64 FAssetDataGatherer::SaveCacheFileInternal(const FString& CacheFilename, co
 	TUniquePtr<FArchive> FileAr(IFileManager::Get().CreateFileWriter(*TempFilename, 0));
 	if (FileAr)
 	{
-		using namespace UE::AssetDataGather::Private;
-		uint64 CurrentVersion = FGatherSettings::CurrentVersion;
-		*FileAr << CurrentVersion;
-
-#if ALLOW_NAME_BATCH_SAVING
 		{
-			// We might be able to reduce load time by using AssetRegistry::SerializationOptions
-			// to save certain common tags as FName.
-			UE::AssetDataGather::Private::FChecksumArchiveWriter ChecksummingWriter(*FileAr);
-			FAssetRegistryWriter Ar(FAssetRegistryWriterOptions(), ChecksummingWriter);
-			UE::AssetDataGather::Private::SerializeCacheSave(Ar, AssetsToSave);
+			UE::THashingArchiveProxy<FBlake3> FileArHash(*FileAr);
+
+			using namespace UE::AssetDataGather::Private;
+			uint64 CurrentVersion = FGatherSettings::CurrentVersion;
+			FileArHash << CurrentVersion;
+
+	#if ALLOW_NAME_BATCH_SAVING
+			{
+				// We might be able to reduce load time by using AssetRegistry::SerializationOptions
+				// to save certain common tags as FName.
+				FAssetRegistryWriter Ar(FAssetRegistryWriterOptions(), FileArHash);
+				UE::AssetDataGather::Private::SerializeCacheSave(Ar, AssetsToSave);
+			}
+	#else		
+			static_assert(false, "Cannot save asset registry cache in this configuration");
+	#endif
+			// write the integrity checksum
+			FBlake3Hash Hash = FileArHash.GetHash();
+			FileAr->Serialize(&Hash, sizeof(Hash));
 		}
-#else		
-		checkf(false, TEXT("Cannot save asset registry cache in this configuration"));
-#endif
+
 		int64 CacheSize = FileAr->TotalSize();
 		// Close file handle before moving temp file to target 
 		FileAr.Reset();
@@ -5237,7 +5692,7 @@ int64 FAssetDataGatherer::SaveCacheFileInternal(const FString& CacheFilename, co
 	}
 	else
 	{
-		UE_LOG(LogAssetRegistry, Error, TEXT("Failed to open file for write %s"), *TempFilename);
+		UE_LOGF(LogAssetRegistry, Error, "Failed to open file for write %ls", *TempFilename);
 		return 0;
 	}
 }
@@ -5263,7 +5718,7 @@ void SerializeCacheSave(FAssetRegistryWriter& Ar, const TArray<TPair<FName,FDisk
 		CachedData->SerializeForCache(Ar);
 	}
 
-	UE_LOG(LogAssetRegistry, Verbose, TEXT("Asset data gatherer serialized in %0.6f seconds"), FPlatformTime::Seconds() - SerializeStartTime);
+	UE_LOGF(LogAssetRegistry, Verbose, "Asset data gatherer serialized in %0.6f seconds", FPlatformTime::Seconds() - SerializeStartTime);
 #endif
 }
 
@@ -5272,7 +5727,7 @@ FCachePayload SerializeCacheLoad(FAssetRegistryReader& Ar)
 	double SerializeStartTime = FPlatformTime::Seconds();
 	ON_SCOPE_EXIT
 	{
-		UE_LOG(LogAssetRegistry, Verbose, TEXT("Asset data gatherer serialized in %0.6f seconds"), FPlatformTime::Seconds() - SerializeStartTime);
+		UE_LOGF(LogAssetRegistry, Verbose, "Asset data gatherer serialized in %0.6f seconds", FPlatformTime::Seconds() - SerializeStartTime);
 	};
 
 	// serialize number of objects
@@ -5324,13 +5779,29 @@ FCachePayload SerializeCacheLoad(FAssetRegistryReader& Ar)
 	return Result;
 }
 
-TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames)
+TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames, bool bCacheWriteEnabled)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LoadCacheFiles);
 	TArray<FCachePayload> Results;
+	if (UNLIKELY(InCacheFilenames.IsEmpty()))
+	{
+		return MoveTemp(Results);
+	}
 	Results.AddDefaulted(InCacheFilenames.Num());
 
-	auto DoLoad = [](FArchive& ChecksummingReader)
+	// Binary cache files are never overwritten (write-once, named with timestamp+suffix), so memory-mapping
+	// them is safe even on builder machines. Only the escape hatch flag can disable it.
+	static bool bNoAssetRegistryMemoryMapping = FParse::Param(FCommandLine::Get(), TEXT("NoAssetRegistryMemoryMapping"));
+	if (bNoAssetRegistryMemoryMapping)
+	{
+		UE::AssetDataGather::Private::bMemoryMappedCacheFiles = false;
+	}
+
+	UE_LOGF(LogAssetRegistry, Display, "LoadCacheFiles: loading %d cache files, memory-mapping=%ls",
+		InCacheFilenames.Num(),
+		UE::AssetDataGather::Private::bMemoryMappedCacheFiles ? TEXT("enabled") : TEXT("disabled"));
+
+	auto DoLoad = [](FArchive& FilemappedReader, TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> BackingFile, FAssetRegistryVersion::Type VersionToRead = FAssetRegistryVersion::LatestVersion)
 		{
 			// We are already using AsyncTasks for our own ParallelFor, passing non-zero NumAsyncWorkers into
 			// FAssetRegistryReader will cause our current task to block waiting for another task to run
@@ -5338,187 +5809,187 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames)
 			// if we don't have a large number of threads, so disable the parallelism.
 			constexpr int32 NumAsyncWorkers = 0;
 
-			// The discovery cache is always serialized with a fixed format.
-			// We discard it before this point if it's not the latest version, and it always includes editor-only data.
+			// The discovery cache always includes editor-only data.
 			FAssetRegistryHeader Header;
-			Header.Version = FAssetRegistryVersion::LatestVersion;
+			Header.Version = VersionToRead;
 			Header.bFilterEditorOnlyData = false;
-			FAssetRegistryReader RegistryReader(ChecksummingReader, NumAsyncWorkers, Header);
+
+			FAssetRegistryReader RegistryReader(FilemappedReader,
+				UE::AssetDataGather::Private::bMemoryMappedCacheFiles ? BackingFile : nullptr,
+				FixedTagPrivate::FWeakStorePtr(), NumAsyncWorkers, Header);
 			return RegistryReader.IsError() ? FCachePayload() : SerializeCacheLoad(RegistryReader);
+		};
+
+	auto VerifyIntegrity = [](FArchive* Ar)
+		{
+			// same size as in FMD5Hash::HashFileFromArchive
+			constexpr int32 kLocalScratchSize = 64 * 1024;
+			TArray<uint8> LocalScratch;
+			LocalScratch.SetNumUninitialized(kLocalScratchSize);
+
+			// we're going to hash all the file except the last N bytes which hold the hash we need to compare
+			constexpr int32 kHashSize = sizeof(FBlake3Hash);
+			const int64 SizeToHash = Ar->TotalSize() - kHashSize;
+
+			if (SizeToHash > 0)
+			{
+				int64 Position = 0;
+				FBlake3Hash ComputedHash = [&]()
+					{
+						THashingArchiveProxy<FBlake3> HashingAr(*Ar);
+						// Read in BufferSize chunks
+						while (Position < SizeToHash)
+						{
+							const auto ReadNum = FMath::Min(SizeToHash - Position, (int64)LocalScratch.Num());
+							HashingAr.Serialize(LocalScratch.GetData(), ReadNum);
+
+							Position += ReadNum;
+						};
+
+						return HashingAr.GetHash();
+					}();
+
+				int64 HashToRead = Ar->TotalSize() - Position;
+				if (HashToRead == sizeof(ComputedHash))
+				{
+					FBlake3Hash ReadHash;
+					Ar->Serialize(&ReadHash, sizeof(ReadHash));
+					Ar->Seek(0);	// return to the beginning so if verification succeeds, we can proceed to read the file as usual
+					return (ReadHash == ComputedHash);
+				}
+			}
+
+			return false;
 		};
 
 	if (FPlatformProperties::SupportsMemoryMappedFiles())
 	{
-		FCriticalSection ParallelForLock;
-		struct FSharedFileData
-		{
-			void ConditionalConstruct(const TCHAR* FilePath)
-			{
-				if (!File)
-				{
-					File.Emplace(FilePath);
-				}
-			}
-			void ConditionalQueueDestruction(TArray<FSharedFileData*>& Queue)
-			{
-				if (bLoadComplete && bAsyncCacheComplete)
-				{
-					Queue.Add(this);
-				}
-			}
-			TOptional<FMemoryMappedFile> File;
-			bool bLoadComplete = false;
-			bool bAsyncCacheComplete = false;
-		};
-
-		// Allocate multiple ParallelFor body invocations for each cache file.
-		// Each group of ParallelFor body invocations will work on the same cache file together in parallel,
-		// or in series if we run out of threads.
-		enum class ETaskType : uint8
-		{
-			// Load byts from the MemoryMapped file and parse its data into Results
-			DoLoad = 0,
-			// Call Preload on the MemoryMapped file to swap its bytes into memory.
-			// This starts at the same time or later than DoLoad, but it will outpace DoLoad
-			// because DoLoad is doing a lot of cpuwork, and so the AsyncCache thread will 
-			// be the one that incurs IO costs rather than the DoLoad thread.
-			AsyncCache,
-			Count,
-		};
-		constexpr int32 TasksPerResult = (int32)ETaskType::Count;
-		TArray<FSharedFileData> CacheFiles;
-		TArray<FSharedFileData*> DestructQueue;
-		CacheFiles.SetNum(InCacheFilenames.Num());
-		DestructQueue.Reserve(InCacheFilenames.Num());
-		const int32 NumTasks = InCacheFilenames.Num() * TasksPerResult;
-		int32 NextTaskIndex = 0;
-
-		// We want to restrict the number of threads to reduce maximum memory use due to having multiple intermediate cache files
-		// in parallel. But ParallelFor only provides an API for restricting MinBatchSize.
-		const int32 MaxNumThreads = FGatherSettings::GARGatherCacheParallelism * TasksPerResult;
+		const int32 NumTasks = InCacheFilenames.Num();
+		const int32 MaxNumThreads = FGatherSettings::GARGatherCacheParallelism;
 		const int32 MinBatchSize = FMath::DivideAndRoundUp(NumTasks, MaxNumThreads);
 
 		ParallelFor(TEXT("AssetDataGatherer::LoadCacheFiles"), NumTasks, MinBatchSize,
-			[&DoLoad, &ParallelForLock, &InCacheFilenames, &Results, &CacheFiles, &DestructQueue, &NextTaskIndex]
-			(int32 /* Unused ParallelFor Index */)
+			[&DoLoad, &InCacheFilenames, &Results, &VerifyIntegrity](int32 Index)
 		{
-			FSharedFileData* FileData = nullptr;
-			const FString* CacheFilename = nullptr;
-			bool bShouldAsyncCache = false;
+			const FString& CacheFilename = InCacheFilenames[Index];
 
-			int32 ResultIndex = -1;
-			ETaskType TaskType = ETaskType::DoLoad;
-			FSharedFileData* DestructData = nullptr;
+			FCachePayload Payload;
+			bool bVerifiedOk = false;
 
-			do
+			// First, verify the file and refuse to read if hashes do not agree
+			// We do it before memory mapping the file to avoid bringing into the process memory areas of the file
+			// that we do not expect to touch, and would have to explicitly evict later.
+			TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileReader(*CacheFilename));
+			if (Ar)
 			{
-				// Pick up the next TaskIndex, but before doing that, destruct any previously completed CacheFiles,
-				// to reduce the maximum amount of memory we have allocated at once across the multiple threads.
-				DestructData = nullptr;
+				bVerifiedOk = VerifyIntegrity(Ar.Get());
+			}
+
+			// now read the file if it is valid
+			if (bVerifiedOk)
+			{
+				TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> File = MakeShared<UE::AssetRegistry::FMemoryMappedFile>(*CacheFilename);
+
+				// we already know (from the verification) that Ar is non-empty
+				uint64 Version;
+				*Ar << Version;
+
+				if (Version == FGatherSettings::CurrentVersion)
 				{
-					FScopeLock ParallelForScopeLock(&ParallelForLock);
+					Payload = DoLoad(*Ar, File);
+					UE_CLOGF(Payload.bSucceeded, LogAssetRegistry, Display,
+						"Asset registry cache read as %.1f MiB from %ls (memory-mapped=%ls)",
+						static_cast<float>(Ar->TotalSize()) / 1024.f / 1024.f, *CacheFilename,
+						UE::AssetDataGather::Private::bMemoryMappedCacheFiles ? TEXT("yes") : TEXT("no"));
+					UE_CLOGF(!Payload.bSucceeded, LogAssetRegistry, Warning,
+						"There was an error loading the asset registry cache from %ls.",
+						*CacheFilename);
+				}
+				else
+				{
+					// We do not support backwards compatibility after FAssetRegistryVersion::MemoryMappedTagDataStore
+					UE_LOGF(LogAssetRegistry, Display,
+						"Asset registry older version (%" UINT64_FMT ") cache is too old to read; discarding %ls and regathering its data.",
+						Version, *CacheFilename);
+				}
+			}
+			else // check if it was a past version
+			{
+				Ar.Reset();
 
-					// Peek at what our task would be but don't claim it yet.
-					int32 TaskIndex = NextTaskIndex;
-					ResultIndex = TaskIndex / TasksPerResult;
-					TaskType = (ETaskType)(TaskIndex - ResultIndex * TasksPerResult);
-					check(0 <= (int32)TaskType && TaskType < ETaskType::Count);
-
-					if (!DestructQueue.IsEmpty()
-						// Don't do destruct work on the last AsyncCache thread, save it for after the parallelfor
-						&& (TaskType == ETaskType::DoLoad || ResultIndex + 1 < InCacheFilenames.Num()))
+				TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> File = MakeShared<UE::AssetRegistry::FMemoryMappedFile>(*CacheFilename);
+				if (File)
+				{
+					AssetRegistryBackwardCompat::FMemoryViewReader FileReader(File->GetWholeFileView());
+					TOptional<uint64> VersionOpt = FileReader.TryLoad<uint64>();
+					// all later versions should have a valid integrity hash, so if we're here with a later version archive, it is genuinely corrupted and this is not a compat issue.
+					if (VersionOpt.IsSet() && static_cast<FAssetRegistryVersion::Type>(VersionOpt.GetValue()) < FAssetRegistryVersion::MemoryMappedTagDataStore)
 					{
-						DestructData = DestructQueue.Pop(EAllowShrinking::No);
-						check(DestructData != nullptr);
+						FAssetRegistryVersion::Type Version = static_cast<FAssetRegistryVersion::Type>(VersionOpt.GetValue());
+						// For a cooked editor, we don't support any older caches
+						#if UE_EDITOR && !UE_IS_COOKED_EDITOR
+						// For uncooked editor, we only support backwards compatibility for a single version
+						if (Version >= FAssetRegistryVersion::ManageDependenciesCookRule)
+						{
+							AssetRegistryBackwardCompat::FChecksumViewReader ChecksummingReader(MoveTemp(FileReader), *CacheFilename);
+							Payload = DoLoad(ChecksummingReader, nullptr, Version);	// cannot pass the mmaped file, as we cannot map the data in old format
+							UE_CLOGF(Payload.bSucceeded, LogAssetRegistry, Display,
+								"Asset registry older version (%d) cache read as %.1f MiB from %ls (memory-mapped=no, old format).",
+								Version,
+								static_cast<float>(FileReader.GetTotalSize()) / 1024.f / 1024.f, *CacheFilename);
+							UE_CLOGF(!Payload.bSucceeded, LogAssetRegistry, Warning,
+								"There was an error loading the asset registry cache in old format (version %d) from %ls.",
+								Version,
+								*CacheFilename);
+						}
+						else
+						#endif // UE_EDITOR && !UE_IS_COOKED_EDITOR
+						{
+							UE_LOGF(LogAssetRegistry, Display,
+								"Asset registry older version (%d) cache is too old to read; discarding %ls and regathering its data.",
+								Version, *CacheFilename);
+						}
 					}
 					else
 					{
-						// Claim the task.
-						NextTaskIndex++;
-
-						CacheFilename = &InCacheFilenames[ResultIndex];
-						FileData = &CacheFiles[ResultIndex];
-						FileData->ConditionalConstruct(**CacheFilename);
-						bShouldAsyncCache = TaskType == ETaskType::AsyncCache && !FileData->bLoadComplete;
+						UE_LOGF(LogAssetRegistry, Warning, "Corrupted AssetRegistry cache file %ls",
+							*CacheFilename
+						);
 					}
 				}
-
-				if (DestructData)
-				{
-					DestructData->File.Reset();
-				}
-			} while (DestructData != nullptr);
-			check(FileData != nullptr && CacheFilename != nullptr); // Required to inform static analysis.
-
-			if (TaskType == ETaskType::AsyncCache)
-			{
-				if (bShouldAsyncCache)
-				{
-					FileData->File->Preload();
-				}
-				FScopeLock ParallelForScopeLock(&ParallelForLock);
-				FileData->bAsyncCacheComplete = true;
-				FileData->ConditionalQueueDestruction(DestructQueue);
-				// Don't do any destruction work on our current loop: we are possibly the last iteration
-				// and should allow the ParallelFor to complete, and destruct in a non-blocking task afterwards.
 			}
-			else // ETaskType::DoLoad
-			{
-				FCachePayload Payload;
-				FMemoryViewReader FileReader(FileData->File->View());
-				TOptional<uint64> Version = FileReader.TryLoad<uint64>();
-				if (Version == FGatherSettings::CurrentVersion)
-				{
-					FChecksumViewReader ChecksummingReader(MoveTemp(FileReader), *CacheFilename);
-					Payload = DoLoad(ChecksummingReader);
-					UE_CLOG(Payload.bSucceeded, LogAssetRegistry, Display,
-						TEXT("Asset registry cache read as %.1f MiB from %s."),
-						static_cast<float>(FileReader.GetTotalSize()) / 1024.f / 1024.f, **CacheFilename);
-					UE_CLOG(!Payload.bSucceeded, LogAssetRegistry, Warning,
-						TEXT("There was an error loading the asset registry cache using memory mapping from %s."),
-						**CacheFilename);
-				}
-				Results[ResultIndex] = MoveTemp(Payload);
+			Results[Index] = MoveTemp(Payload);
 
-				FScopeLock ParallelForScopeLock(&ParallelForLock);
-				FileData->bLoadComplete = true;
-				FileData->ConditionalQueueDestruction(DestructQueue);
-				// Don't do any destruction work on our current loop: we are possibly the last iteration
-				// and should allow the ParallelFor to complete, and destruct in a non-blocking task afterwards.
-			}
 		}, EParallelForFlags::BackgroundPriority);
-		for (FSharedFileData& FileData : CacheFiles)
-		{
-			check(FileData.bLoadComplete && FileData.bAsyncCacheComplete);
-		}
-
-		// Ignore the remaining elements of the DestructQueue, and instead pass the entire set of CacheFiles to another
-		// thread to finish the destruction of any that still need it.
-		DestructQueue.Empty();
-		UE::Tasks::Launch(UE_SOURCE_LOCATION, [KillAsync = MoveTemp(CacheFiles)]() {});
 	}
 	else
 	{
-		ParallelFor(InCacheFilenames.Num(), [&DoLoad, &InCacheFilenames, &Results](int32 Index)
+		ParallelFor(InCacheFilenames.Num(), [&DoLoad, &InCacheFilenames, &Results, &VerifyIntegrity](int32 Index)
 		{
 			const FString& CacheFilename = InCacheFilenames[Index];
 
 			FCachePayload Payload;
 			TUniquePtr<FArchive> FileAr(IFileManager::Get().CreateFileReader(*CacheFilename, FILEREAD_Silent));
-			if (FileAr && !FileAr->IsError() && FileAr->TotalSize() > sizeof(uint64))
+			// old archive versions (predating the hash) may fail verification, but this path only supports current version anyway
+			if (FileAr && !FileAr->IsError() && FileAr->TotalSize() > sizeof(uint64) && VerifyIntegrity(FileAr.Get()))
 			{
 				uint64 Version = 0;
 				*FileAr << Version;
 				if (Version == FGatherSettings::CurrentVersion)
 				{
-					FChecksumArchiveReader ChecksummingReader(*FileAr);
-					Payload = DoLoad(ChecksummingReader);
-					UE_CLOG(Payload.bSucceeded, LogAssetRegistry, Display,
-						TEXT("Asset registry cache read as %.1f MiB from %s"),
+					Payload = DoLoad(*FileAr, nullptr);
+					UE_CLOGF(Payload.bSucceeded, LogAssetRegistry, Display,
+						"Asset registry cache read as %.1f MiB from %ls (memory-mapped=no, platform unsupported)",
 						static_cast<float>(FileAr->TotalSize()) / 1024.f / 1024.f, *CacheFilename);
-					UE_CLOG(!Payload.bSucceeded, LogAssetRegistry, Warning,
-						TEXT("There was an error loading the asset registry cache from %s."),
+					UE_CLOGF(!Payload.bSucceeded, LogAssetRegistry, Warning,
+						"There was an error loading the asset registry cache from %ls.",
 						*CacheFilename);
+				}
+				else
+				{
+					UE_LOGF(LogAssetRegistry, Display,
+						"Asset registry older version (%" UINT64_FMT ") cache is too old to read; discarding %ls and regathering its data.",
+						Version, *CacheFilename);
 				}
 			}
 
@@ -5527,6 +5998,41 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames)
 	}
 
 	return MoveTemp(Results);
+}
+
+void DeleteCacheFilesWithinLock()
+{
+	// Delete binary files discovered via .ref indirection and old-style migration fallback
+	TArray<FString> CacheFiles = GGatherSettings.FindShardedCacheFiles();
+	for (const FString& CacheFile : CacheFiles)
+	{
+		IFileManager::Get().Delete(*CacheFile);
+	}
+
+	// Also delete all .ref files and any orphaned binaries not reachable via FindShardedCacheFiles
+	const FString CacheBase = GGatherSettings.GetCacheBaseFilename();
+	const FString Directory = FPaths::GetPath(CacheBase);
+
+	TArray<FString> RefFiles;
+	IFileManager::Get().FindFiles(RefFiles, *(CacheBase + TEXT("_*.ref")), true, false);
+	for (const FString& RefFile : RefFiles)
+	{
+		IFileManager::Get().Delete(*(Directory / RefFile));
+	}
+
+	TArray<FString> AllBinaries;
+	IFileManager::Get().FindFiles(AllBinaries, *(CacheBase + TEXT("_*.bin")), true, false);
+	for (const FString& BinaryFile : AllBinaries)
+	{
+		IFileManager::Get().Delete(*(Directory / BinaryFile));
+	}
+
+	// Also delete legacy location files (Intermediate/CachedAssetRegistry_N.bin)
+	TArray<FString> LegacyCacheFiles = GGatherSettings.FindLegacyShardedCacheFiles();
+	for (const FString& LegacyCacheFile : LegacyCacheFiles)
+	{
+		IFileManager::Get().Delete(*LegacyCacheFile);
+	}
 }
 
 } // namespace UE::AssetDataGather::Private
@@ -5597,6 +6103,7 @@ SIZE_T FAssetDataGatherer::GetAllocatedSize() const
 
 void FAssetDataGatherer::Shrink()
 {
+	CHECK_IS_LOCKED_CURRENT_THREAD(TickLock);
 	CHECK_IS_LOCKED_CURRENT_THREAD(ResultsLock);
 	FilesToSearch->Shrink();
 	AssetResults.Shrink();
@@ -5803,7 +6310,7 @@ void FAssetDataGatherer::SetIsIdle(bool bInIsIdle, double& TickStartTime)
 		{
 			bFinishedInitialDiscovery = true;
 
-			UE_LOG(LogAssetRegistry, Verbose, TEXT("Initial scan took %0.6f seconds (found %d cached assets, and loaded %d)"),
+			UE_LOGF(LogAssetRegistry, Verbose, "Initial scan took %0.6f seconds (found %d cached assets, and loaded %d)",
 				(float)CurrentSearchTime, NumCachedAssetFiles, NumUncachedAssetFiles);
 		}
 		SearchTimes.Add(CurrentSearchTime);
@@ -5927,7 +6434,7 @@ void FFileReadScheduler::ProcessReadContexts(TArray<TUniquePtr<UE::AssetDataGath
 						ReadContext->bCanAttemptAssetRetry = bAllowRetry;
 						if (!bAllowRetry)
 						{
-							UE_LOG(LogAssetRegistry, Display, TEXT("Package %s uses an unknown custom version and cannot be loaded for the AssetRegistry"), *ReadContext->AssetFileData.LocalAbsPath);
+							UE_LOGF(LogAssetRegistry, Display, "Package %ls uses an unknown custom version and cannot be loaded for the AssetRegistry", *ReadContext->AssetFileData.LocalAbsPath);
 						}
 					}
 					else
@@ -5965,7 +6472,7 @@ void FFileReadScheduler::ProcessReadContexts(TArray<TUniquePtr<UE::AssetDataGath
 		}
 		else
 		{
-			UE_LOG(LogAssetRegistry, Warning, TEXT("Package %s could not be opened during gathering. Package will be ignored."),
+			UE_LOGF(LogAssetRegistry, Warning, "Package %ls could not be opened during gathering. Package will be ignored.",
 				*ReadContext->AssetFileData.LocalAbsPath);
 			ReadContext->bResult = false;
 		}
@@ -6132,16 +6639,13 @@ void FFileReadScheduler::Schedule(const TArray<FString>& PriorityDirectories)
 	}
 
 	// If there are any remaining directories, schedule them for background processing
-	for (TMap<FString, TArray<TUniquePtr<FReadContext>>>::TIterator It = DirectoryReadsToSchedule.CreateIterator(); It; ++It)
+	for (TPair<FString, TArray<TUniquePtr<FReadContext>>>& Pair : DirectoryReadsToSchedule)
 	{
-		const FString& Directory = It->Key;
-		TArray<TUniquePtr<FReadContext>> ReadContexts = MoveTemp(It->Value);
+		const FString& Directory = Pair.Key;
+		TArray<TUniquePtr<FReadContext>> ReadContexts = MoveTemp(Pair.Value);
 		ScheduleDirectory(ReadConcurrencyLimiter, Directory, MoveTemp(ReadContexts), false /*bUnblockImmediately*/);
-		It.RemoveCurrent();
 	}
-
-	// Because of single ownership of FReadContexts, we must be certain we scheduled all directories with ReadContexts by this point
-	check(DirectoryReadsToSchedule.IsEmpty());
+	DirectoryReadsToSchedule.Empty();
 }
 
 void FFileReadScheduler::CollectCompletedReads(TArray<TUniquePtr<FReadContext>>& OutCompletedReadContexts)
@@ -6161,6 +6665,7 @@ void FFileReadScheduler::RemoveScheduledDirectory(const FString& Directory)
 void FFileReadScheduler::Shrink()
 {
 	ScheduledDirectories->Shrink();
+	DirectoryReadsToSchedule.Shrink();
 }
 
 void FFilesToSearch::AddPriorityFile(FGatheredPathData&& FilePath)
@@ -6372,3 +6877,127 @@ bool DoesPathContainInvalidCharacters(const EGatherableFileType FileType, FStrin
 	}
 }
 } // namespace UE::AssetDataGather::Private
+
+// ============================================================================
+// Tests for cache ref-file indirection (write-once binaries + .ref pointers)
+// ============================================================================
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCacheRefFileLifecycleTest,
+	"System.AssetRegistry.CacheRefFile.Lifecycle",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter);
+
+bool FCacheRefFileLifecycleTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AssetDataGather::Private;
+
+	// --- Setup: create an isolated temp directory ---
+	const FString TempDir = FPaths::ProjectIntermediateDir() / FString::Printf(TEXT("CacheRefLifecycleTest_%s"), *FGuid::NewGuid().ToString());
+	IFileManager::Get().MakeDirectory(*TempDir, true);
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*TempDir, false, true);
+	};
+
+	const FString CacheBase = TempDir / TEXT("TestCache");
+
+	// Helper: write a valid cache binary file identical to SaveCacheFileInternal's format.
+	auto WriteCacheBinary = [this](const FString& TargetPath, const TArray<TPair<FName, FDiskCachedAssetData*>>& Assets) -> bool
+	{
+		const FString TempPath = TargetPath + TEXT(".tmp");
+		{
+			TUniquePtr<FArchive> FileAr(IFileManager::Get().CreateFileWriter(*TempPath, 0));
+			if (!FileAr)
+			{
+				AddError(FString::Printf(TEXT("Failed to create file writer for %s"), *TempPath));
+				return false;
+			}
+			UE::THashingArchiveProxy<FBlake3> HashAr(*FileAr);
+			uint64 Version = FGatherSettings::CurrentVersion;
+			HashAr << Version;
+			{
+				FAssetRegistryWriter Writer(FAssetRegistryWriterOptions(), HashAr);
+				UE::AssetDataGather::Private::SerializeCacheSave(Writer, Assets);
+			}
+			FBlake3Hash Hash = HashAr.GetHash();
+			FileAr->Serialize(&Hash, sizeof(Hash));
+		}
+		return IFileManager::Get().Move(*TargetPath, *TempPath);
+	};
+
+	// Helper: count .bin files matching the cache base pattern
+	auto CountBinFiles = [&CacheBase]() -> int32
+	{
+		TArray<FString> Files;
+		IFileManager::Get().FindFiles(Files, *(CacheBase + TEXT("_*.bin")), true, false);
+		return Files.Num();
+	};
+
+	// Helper: count .ref files
+	auto CountRefFiles = [&CacheBase]() -> int32
+	{
+		TArray<FString> Files;
+		IFileManager::Get().FindFiles(Files, *(CacheBase + TEXT("_*.ref")), true, false);
+		return Files.Num();
+	};
+
+	// --- Step 1: Build test asset data ---
+	FDiskCachedAssetData AssetA(FDateTime::Now(), FDateTime::Now(), FName(TEXT("uasset")));
+	FDiskCachedAssetData AssetB(FDateTime::Now(), FDateTime::Now(), FName(TEXT("uasset")));
+
+	TArray<TPair<FName, FDiskCachedAssetData*>> TestAssets;
+	TestAssets.Emplace(FName(TEXT("/Test/PackageA")), &AssetA);
+	TestAssets.Emplace(FName(TEXT("/Test/PackageB")), &AssetB);
+
+	// --- Step 2: Write binary A + .ref ---
+	const FString BinaryPathA = MakeShardBinaryFilename(CacheBase, 0);
+	TestTrue(TEXT("Write binary A"), WriteCacheBinary(BinaryPathA, TestAssets));
+
+	const FString RefPath = GetShardRefFilename(CacheBase, 0);
+	WriteCacheRefFile(RefPath, FPaths::GetCleanFilename(BinaryPathA));
+
+	TestEqual(TEXT("Step 2: 1 .bin file"), CountBinFiles(), 1);
+	TestEqual(TEXT("Step 2: 1 .ref file"), CountRefFiles(), 1);
+	TestEqual(TEXT("Step 2: .ref points to A"), ReadCacheRefFile(RefPath), FPaths::GetCleanFilename(BinaryPathA));
+
+	// --- Step 3: Load and verify round-trip ---
+	{
+		TArray<FCachePayload> Payloads = LoadCacheFiles({BinaryPathA}, false);
+		TestEqual(TEXT("Step 3: LoadCacheFiles returned 1 payload"), Payloads.Num(), 1);
+		TestTrue(TEXT("Step 3: Load succeeded"), Payloads[0].bSucceeded);
+		TestEqual(TEXT("Step 3: 2 assets loaded"), Payloads[0].NumAssets, 2);
+	}
+
+	// --- Step 4: Write binary B, update .ref ---
+	const FString BinaryPathB = MakeShardBinaryFilename(CacheBase, 0);
+	TestTrue(TEXT("Write binary B"), WriteCacheBinary(BinaryPathB, TestAssets));
+	WriteCacheRefFile(RefPath, FPaths::GetCleanFilename(BinaryPathB));
+
+	// --- Step 5: Assert two .bin files, .ref points to B ---
+	TestEqual(TEXT("Step 5: 2 .bin files"), CountBinFiles(), 2);
+	TestEqual(TEXT("Step 5: 1 .ref file"), CountRefFiles(), 1);
+	TestEqual(TEXT("Step 5: .ref points to B"), ReadCacheRefFile(RefPath), FPaths::GetCleanFilename(BinaryPathB));
+
+	// --- Step 6: Write binary C, update .ref ---
+	const FString BinaryPathC = MakeShardBinaryFilename(CacheBase, 0);
+	TestTrue(TEXT("Write binary C"), WriteCacheBinary(BinaryPathC, TestAssets));
+	WriteCacheRefFile(RefPath, FPaths::GetCleanFilename(BinaryPathC));
+
+	TestEqual(TEXT("Step 6: 3 .bin files"), CountBinFiles(), 3);
+
+	// --- Step 7: Run cleanup; A and B are orphaned, C is referenced ---
+	CleanupOrphanedCacheFiles(CacheBase, ECacheCleanupContext::PostWrite);
+
+	TestEqual(TEXT("Step 7: 1 .bin file remains"), CountBinFiles(), 1);
+	TestEqual(TEXT("Step 7: 1 .ref file remains"), CountRefFiles(), 1);
+	TestTrue(TEXT("Step 7: Binary C still exists"), IFileManager::Get().FileExists(*BinaryPathC));
+	TestFalse(TEXT("Step 7: Binary A deleted (orphan)"), IFileManager::Get().FileExists(*BinaryPathA));
+	TestFalse(TEXT("Step 7: Binary B deleted (orphan)"), IFileManager::Get().FileExists(*BinaryPathB));
+	TestEqual(TEXT("Step 7: .ref points to C"), ReadCacheRefFile(RefPath), FPaths::GetCleanFilename(BinaryPathC));
+
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

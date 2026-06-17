@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "AutoRTFM/ReportHazard.h"
 #include "Misc/AssertionMacros.h"
 #include <atomic>
 
@@ -28,11 +29,13 @@ public:
 
 	[[nodiscard]] inline bool IsLocked() const
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(SharedMutex);
 		return !!(State.load(std::memory_order_relaxed) & IsLockedFlag);
 	}
 
 	[[nodiscard]] inline bool TryLock()
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(SharedMutex);
 		uint32 Expected = State.load(std::memory_order_relaxed);
 		return !(Expected & (IsLockedFlag | SharedLockCountMask)) &&
 			State.compare_exchange_strong(Expected, Expected | IsLockedFlag,
@@ -41,6 +44,7 @@ public:
 
 	inline void Lock()
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(SharedMutex);
 		uint32 Expected = 0;
 		if (LIKELY(State.compare_exchange_weak(Expected, IsLockedFlag, std::memory_order_acquire, std::memory_order_relaxed)))
 		{
@@ -51,6 +55,7 @@ public:
 
 	inline void Unlock()
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(SharedMutex);
 		// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
 		uint32 LastState = State.fetch_sub(IsLockedFlag, std::memory_order_release);
 		checkSlow(LastState & IsLockedFlag);
@@ -63,11 +68,13 @@ public:
 
 	[[nodiscard]] inline bool IsLockShared() const
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(SharedMutex);
 		return !!(State.load(std::memory_order_relaxed) & SharedLockCountMask);
 	}
 
 	[[nodiscard]] inline bool TryLockShared()
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(SharedMutex);
 		uint32 Expected = State.load(std::memory_order_relaxed);
 		while (LIKELY(!(Expected & (IsLockedFlag | MayHaveWaitingLockFlag))))
 		{
@@ -82,6 +89,7 @@ public:
 
 	inline void LockShared()
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(SharedMutex);
 		uint32 Expected = State.load(std::memory_order_relaxed);
 		if (LIKELY(!(Expected & (IsLockedFlag | MayHaveWaitingLockFlag)) &&
 			State.compare_exchange_weak(Expected, Expected + (1 << SharedLockCountShift),
@@ -94,7 +102,10 @@ public:
 
 	inline void UnlockShared()
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(SharedMutex);
 		// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
+		// C++ SharedMutex requires that UnlockShared() synchronizes-with subsequent Lock() operations.
+		// This requirement necessitates the use of release memory order or stronger.
 		const uint32 LastState = State.fetch_sub(1 << SharedLockCountShift, std::memory_order_release);
 		checkSlow(LastState & SharedLockCountMask);
 		constexpr uint32 WakeState = MayHaveWaitingLockFlag | (1 << SharedLockCountShift);

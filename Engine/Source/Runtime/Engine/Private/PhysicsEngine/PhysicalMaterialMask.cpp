@@ -52,17 +52,17 @@ static void OnDumpPhysicalMaterialMaskData(const TArray< FString >& Arguments)
 			}
 			else
 			{
-				UE_LOG(LogPhysicalMaterialMask, Warning, TEXT("Could not load PhysicalMaterialMask asset for argument: %s"), *Arguments[0]);
+				UE_LOGF(LogPhysicalMaterialMask, Warning, "Could not load PhysicalMaterialMask asset for argument: %ls", *Arguments[0]);
 			}
 		}
 		else
 		{
-			UE_LOG(LogPhysicalMaterialMask, Warning, TEXT("Could not find PhysicalMaterialMask asset for argument: %s"), *Arguments[0]);
+			UE_LOGF(LogPhysicalMaterialMask, Warning, "Could not find PhysicalMaterialMask asset for argument: %ls", *Arguments[0]);
 		}
 	}
 	else
 	{
-		UE_LOG(LogPhysicalMaterialMask, Warning, TEXT("Command requires a PhysicalMaterialMask asset reference to be specified."));
+		UE_LOGF(LogPhysicalMaterialMask, Warning, "Command requires a PhysicalMaterialMask asset reference to be specified.");
 	}
 }
 
@@ -176,7 +176,7 @@ void UPhysicalMaterialMask::DumpMaskData()
 
 	if (MaskData.Num() == 0)
 	{
-		UE_LOG(LogPhysicalMaterialMask, Display, TEXT("PhysicalMaterialMask data is empty."));
+		UE_LOGF(LogPhysicalMaterialMask, Display, "PhysicalMaterialMask data is empty.");
 	}
 
 	auto GetColorString = [](uint32 ColorIdx) -> FString
@@ -184,39 +184,39 @@ void UPhysicalMaterialMask::DumpMaskData()
 		switch (ColorIdx)
 		{
 		case EPhysicalMaterialMaskColor::White:
-			return FString(TEXT("White"));
+			return FString("White");
 		case EPhysicalMaterialMaskColor::Black:
-			return FString(TEXT("Black"));
+			return FString("Black");
 		case EPhysicalMaterialMaskColor::Red:
-			return FString(TEXT("Red"));
+			return FString("Red");
 		case EPhysicalMaterialMaskColor::Green:
-			return FString(TEXT("Green"));
+			return FString("Green");
 		case EPhysicalMaterialMaskColor::Blue:
-			return FString(TEXT("Blue"));
+			return FString("Blue");
 		case EPhysicalMaterialMaskColor::Yellow:
-			return FString(TEXT("Yellow"));
+			return FString("Yellow");
 		case EPhysicalMaterialMaskColor::Cyan:
-			return FString(TEXT("Cyan"));
+			return FString("Cyan");
 		case EPhysicalMaterialMaskColor::Magenta:
-			return FString(TEXT("Magenta"));
+			return FString("Magenta");
 		}
-		return FString(TEXT("INVALID_MASK_INDEX"));
+		return FString("INVALID_MASK_INDEX");
 	};
 
 	for (int32 Y = 0, ArrayIdx = 0; Y < SizeY; Y++)
 	{
-		UE_LOG(LogPhysicalMaterialMask, Display, TEXT("Mask ROW %d:"), Y);
+		UE_LOGF(LogPhysicalMaterialMask, Display, "Mask ROW %d:", Y);
 
 		for (int32 X = 0; X < SizeX; ArrayIdx++)
 		{
 			// Unpack 8 color ids from one uint32.
 			uint32 MaskEntry = MaskData[ArrayIdx];
-			UE_LOG(LogPhysicalMaterialMask, Display, TEXT("  Mask PackedEntry[%d][%d] = 0x%x"), Y, X / 8, MaskEntry);
+			UE_LOGF(LogPhysicalMaterialMask, Display, "  Mask PackedEntry[%d][%d] = 0x%x", Y, X / 8, MaskEntry);
 
 			for (int32 Idx = 0; Idx < 8 && X < SizeX; X++, Idx++)
 			{
 				uint32 ColorIdx = (MaskEntry >> (Idx * 4)) & 0xf;
-				UE_LOG(LogPhysicalMaterialMask, Display, TEXT("    Mask[%d][%d] = %s (%d)"), Y, X, *GetColorString(ColorIdx), ColorIdx);
+				UE_LOGF(LogPhysicalMaterialMask, Display, "    Mask[%d][%d] = %ls (%d)", Y, X, *GetColorString(ColorIdx), ColorIdx);
 			}
 		}
 	}
@@ -405,7 +405,7 @@ uint32 UPhysicalMaterialMask::GetPhysMatIndex(const TArray<uint32>& MaskData, in
 	};
 
 	AdjustCoord(U, static_cast<TextureAddress>(AddressX));
-	AdjustCoord(V, static_cast<TextureAddress>(AddressX));
+	AdjustCoord(V, static_cast<TextureAddress>(AddressY));
 
 	uint32 X = FMath::FloorToInt((float)SizeX * U);
 	uint32 Y = FMath::FloorToInt((float)SizeY * V);

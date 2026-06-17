@@ -7,11 +7,16 @@
 #include "RigVMCore/RigVM.h"
 #include "RigVMCore/RigVMExecuteContext.h"
 #include "RigVMCore/RigVMGraphFunctionHost.h"
+#include "RigVMTrace.h"
 #include "Engine/AssetUserData.h"
 #include "Interfaces/Interface_AssetUserData.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
+#include "RigVMCore/RigVMMemoryStorageStruct.h"
 #if WITH_EDITOR
 #include "RigVMCore/RigVMDebugInfo.h"
+#endif
+#if RIGVM_TRACE_ENABLED
+#include "RigVMCore/RigVMObjectArchive.h"
 #endif
 #include "RigVMHost.generated.h"
 
@@ -21,6 +26,8 @@
 #ifndef UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
 #define UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM 0
 #endif
+
+class IRigVMRuntimeAssetInterface;
 
 USTRUCT()
 struct FRigVMUserDefinedTypesInfo
@@ -53,6 +60,10 @@ public:
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+#if WITH_EDITOR
+	UE_API virtual void PostEditImport() override;
+#endif
 
 	/** Gets the current absolute time */
 	UFUNCTION(BlueprintPure, Category = "RigVM")
@@ -104,12 +115,49 @@ public:
 	/** Lock for editing the event queue to run once */
 	FTransactionallySafeCriticalSection& GetEventQueueToRunOnceMutex() const { return EventQueueToRunOnceMutex; };
 
+	/** 
+	 * Returns true if this host is read only - so if it's not support to be mutated / changed
+	 */
+	UE_API virtual bool IsReadOnly() const;
+	
+#if RIGVM_TRACE_ENABLED
+	/**
+	 * Returns true if this host is currently playing back a rewind debugger trace
+	 */
+	UE_API virtual bool IsPlayingRewindDebugTrace() const;
+
+	/**
+	 * Starts a potentially connected rewind debug trace for playback
+	 */
+	UE_API virtual void StartPlayingRewindDebugTrace();
+
+	/**
+	 * Stops a potentially connected rewind debug trace from playing back
+	 */
+	UE_API virtual void StopPlayingRewindDebugTrace();
+
+#endif
+
+	/**
+	 * Returns the bound outer this host is nested under.
+	 */
+	UE_API virtual UObject* GetBoundOuterForTrace() const;
+	
 	/** Returns the member properties as an external variable array */
 	UE_API TArray<FRigVMExternalVariable> GetExternalVariables() const;
 
 	/** Returns the public member properties as an external variable array */
 	UE_API TArray<FRigVMExternalVariable> GetPublicVariables() const;
+	
+	/** The struct where the variable properties are defined (for the BP-based host, this would be GetClass, for the BP-independent, it would be the property bag struct) */
+	UE_API UStruct* GetVariablesStruct() const;
+	
+	/** The memory where the variables are stored (for the BP-based host, the memory is this, for the BP-independent, it would be the raw ptr of the property bag) */
+	UE_API uint8* GetVariablesMemory();
 
+	/** Returns a variable given its name */
+	UE_API FRigVMExternalVariable GetVariableByName(const FName& InVariableName) const;
+	
 	/** Returns a public variable given its name */
 	UE_API FRigVMExternalVariable GetPublicVariableByName(const FName& InVariableName) const;
 
@@ -194,6 +242,16 @@ protected:
 
 	static UE_API bool DisableExecution();
 
+#if RIGVM_TRACE_ENABLED
+	UE_API virtual void TraceConstantData(FRigVMTraceArchiveWriter& InArchive) const;
+public:
+	UE_API virtual bool MatchesTracedConstantData(FRigVMTraceArchiveReader& InArchive) const;
+protected:
+	UE_API virtual void LoadTracedConstantData(FRigVMTraceArchiveReader& InArchive);
+	UE_API virtual void TraceExecuteData(FRigVMTraceArchiveWriter& InArchive) const;
+	UE_API virtual void LoadTracedExecuteData(FRigVMTraceArchiveReader& InArchive);
+#endif
+
 public:
 
 	template<class T>
@@ -251,6 +309,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "RigVM")
 	UE_API URigVM* GetVM();
+	
 
 #if WITH_EDITOR
 	const FRigVMLog* GetLog() const { return RigVMLog; }
@@ -274,13 +333,21 @@ public:
 	const FRigVMMemoryStorageStruct* GetLiteralMemory() const { return GetMemoryByType(ERigVMMemoryType::Literal); }
 
 	// The instanced debug watch memory
-	FRigVMMemoryStorageStruct* GetDebugMemory() { return GetMemoryByType(ERigVMMemoryType::Debug); }
+	UE_API FRigVMMemoryStorageStruct* GetDebugMemory(bool bCreateIfRequired = false);
 	const FRigVMMemoryStorageStruct* GetDebugMemory() const { return GetMemoryByType(ERigVMMemoryType::Debug); }
 
 	DECLARE_EVENT_TwoParams(URigVM, FRigVMExecutedEvent, class URigVMHost*, const FName&);
 	FRigVMExecutedEvent& OnInitialized_AnyThread() { return InitializedEvent; }
 	FRigVMExecutedEvent& OnExecuted_AnyThread() { return ExecutedEvent; }
 	FRigVMExecutedEvent& OnPreExecuted_AnyThread() { return PreExecutedEvent; }
+
+	enum EEarlyExitReason
+	{
+		EEarlyExitReason_NoEvaluationsLeft
+	};
+
+	DECLARE_EVENT_TwoParams(URigVMHost, FRigVMHostEarlyExitEvent, class URigVMHost*, EEarlyExitReason);
+	FRigVMHostEarlyExitEvent& OnEarlyExit_AnyThread() { return EarlyExitEvent; }
 
 	const FRigVMDrawInterface& GetDrawInterface() const { return DrawInterface; };
 	FRigVMDrawInterface& GetDrawInterface() { return DrawInterface; };
@@ -289,12 +356,14 @@ public:
 	FRigVMDrawContainer& GetDrawContainer() { return DrawContainer; };
 
 	UE_API void DrawIntoPDI(FPrimitiveDrawInterface* PDI, const FTransform& InTransform);
+	UE_API void DrawIntoCanvas(class FCanvas* Canvas, const class FSceneView* View, const FTransform& InTransform);
 
 	UE_API virtual USceneComponent* GetOwningSceneComponent(); 
 
-	virtual void PostInitInstanceIfRequired() {};
+	UE_API virtual void PostInitInstanceIfRequired();
 	UE_API void SwapVMToNativizedIfRequired(UClass* InNativizedClass = nullptr);
-	static UE_API bool AreNativizedVMsDisabled() ;
+	UE_API bool AreNativizedVMsEnabled() const;
+	UE_API bool CanSwapVMToNativized() const;
 
 #if WITH_EDITORONLY_DATA
 	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
@@ -314,18 +383,7 @@ public:
 		return DummyContext;
 	};
 
-	/** Provide access to the ExtendedExecuteContext */
-	UE_DEPRECATED(5.4, "Please, use GetRigVMExtendedExecuteContext")
-	virtual const FRigVMExtendedExecuteContext& GetExtendedExecuteContext() const
-	{
-		static FRigVMExtendedExecuteContext DummyContext;
-		return DummyContext;
-	};
-
-	inline void SetRigVMExtendedExecuteContext(FRigVMExtendedExecuteContext* InRigVMExtendedExecuteContext)
-	{
-		RigVMExtendedExecuteContext = InRigVMExtendedExecuteContext;
-	}
+	UE_API void SetRigVMExtendedExecuteContext(FRigVMExtendedExecuteContext* InRigVMExtendedExecuteContext);
 
 	inline FRigVMExtendedExecuteContext& GetRigVMExtendedExecuteContext()
 	{
@@ -340,9 +398,20 @@ public:
 
 	UE_API UObject* ResolveUserDefinedTypeById(const FString& InTypeName) const;
 
+	UE_API const TArray<FString>& GetRequiredPlugins() const;
+	
+	TScriptInterface<IRigVMRuntimeAssetInterface> GetGeneratedByAsset() const { return GeneratedBy; }
+
+#if WITH_EDITOR
+	UE_API void EnableNativizedVM(bool bEnable = true);
+#endif
+	
 protected:
 
 	UE_API virtual void PostInitInstance(URigVMHost* InCDO);
+	UE_API virtual void PostInitProperties() override;
+	
+	UE_API URigVM* GetSourceVM() const;
 
 	/** Current delta time */
 	float DeltaTime;
@@ -359,10 +428,27 @@ protected:
 #if WITH_EDITOR
 	/** true if the instance is being debugged in an asset editor */
 	bool bIsBeingDebugged;
+
+	/** true if this instance is allowed to use nativized VMs */
+	bool bEnableNativizedVMs;
+#endif
+
+	mutable TOptional<uint32> LastNativizedVMHash;
+	mutable TOptional<TWeakObjectPtr<UClass>> WeakNativizedVMClass;
+
+#if RIGVM_TRACE_ENABLED
+	/** true if this instance is playing back a rewind debug trace */
+	bool bIsPlayingRewindDebugTrace;
 #endif
 
 	UPROPERTY(Transient)
 	TObjectPtr<URigVM> VM;
+
+	UPROPERTY()
+	FRigVMPropertyBag Variables;
+
+	UPROPERTY()
+	TScriptInterface<IRigVMRuntimeAssetInterface> GeneratedBy;
 
 #if WITH_EDITOR
 	FRigVMLog* RigVMLog;
@@ -371,11 +457,14 @@ protected:
 
 	UE_API void GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContext& Context);
 	UE_API TArray<const UObject*> GetUserDefinedDependencies(const TArray<const FRigVMMemoryStorageStruct*> InMemory);
+	UE_API virtual void GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context);
 
 	UPROPERTY()
 	TMap<FString, FSoftObjectPath> UserDefinedStructGuidToPathName;
 	UPROPERTY()
 	TMap<FString, FSoftObjectPath> UserDefinedEnumToPathName;
+	UPROPERTY()
+	TArray<FString> RequiredPlugins;
 
 private:
 	UPROPERTY(transient)
@@ -393,10 +482,25 @@ protected:
 	UE_API void HandleExecutionReachedExit(const FName& InEventName);
 	
 	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariablesImpl(bool bFallbackToBlueprint) const;
+	
+	FProperty* GetVariableProperty(const FName& InVariableName) const
+	{
+		FProperty* Property = nullptr;
+		if (GeneratedBy)
+		{
+			Property = Variables.FindPropertyByName(InVariableName);
+		}
+		else
+		{
+			Property = GetClass()->FindPropertyByName(InVariableName);
+		}
+		return Property;
+	}
 
 	FProperty* GetPublicVariableProperty(const FName& InVariableName) const
 	{
-		if (FProperty* Property = GetClass()->FindPropertyByName(InVariableName))
+		FProperty* Property = GetVariableProperty(InVariableName);
+		if (Property != nullptr)
 		{
 			if (!Property->IsNative())
 			{
@@ -409,12 +513,27 @@ protected:
 		return nullptr;
 	}
 	
+	FGuid GetVariableGuid(const FName& InVariableName) const
+	{
+		const TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariables();
+		const FRigVMExternalVariable* Found = ExternalVariables.FindByPredicate([InVariableName](const FRigVMExternalVariable& Variable)
+			{
+				return InVariableName == Variable.GetName();
+			});
+		if (Found)
+		{
+			return Found->GetGuid();
+		}
+		return FGuid();
+	}
+	
 public:
 
 	UPROPERTY()
 	FRigVMDrawContainer DrawContainer;
 
 	/** The draw interface for the units to use */
+	UPROPERTY(transient)
 	FRigVMDrawInterface DrawInterface;
 
 	/** The event name used during an update */
@@ -425,6 +544,33 @@ public:
 
 	/** Returns true if Evaluate_AnyThread is currently executing */
 	bool IsEvaluating() const { return !EventQueueToRun.IsEmpty(); }
+
+	/** Returns true if this host can run at least once */
+	bool HasEvaluationsLeft() const
+	{
+		return EvaluationsLeft == INDEX_NONE || EvaluationsLeft > 0;
+	}
+
+	/**
+	 * Returns the number of evaluations left for this host
+	 * or INDEX_NONE if the host can run indefinitely.
+	 */
+	int32 GetEvaluationsLeft() const
+	{
+		return EvaluationsLeft;
+	}
+
+	/** Request to limit this hosts number of evaluations */
+	void SetEvaluationsLeft(int32 InEvaluationsLeft)
+	{
+		EvaluationsLeft = FMath::Max<int32>(INDEX_NONE, InEvaluationsLeft);
+	}
+
+	/** Reset the number of evaluations left and allow this host to run indefinitely */
+	void ResetEvaluationsLeft()
+	{
+		SetEvaluationsLeft(INDEX_NONE);
+	}
 
 	/** Copy the VM from the default object */
 	UE_API void InstantiateVMFromCDO();
@@ -440,6 +586,9 @@ public:
 
 	/** Broadcasts a notification before the RigVMHost is executed / updated. */
 	FRigVMExecutedEvent PreExecutedEvent;
+
+	/** Broadcasts when the host cannot execute and needs to early exit during an evaluation */
+	FRigVMHostEarlyExitEvent EarlyExitEvent;
 
 protected: 
 
@@ -466,9 +615,11 @@ protected:
 	TArray<TObjectPtr<UAssetUserData>> AssetUserDataEditorOnly;
 #endif
 
-
-
 protected:
+
+	// the number of evaluations left. INDEX_NONE represents unlimited
+	int32 EvaluationsLeft;
+
 	bool bRequiresInitExecution;
 
 	int32 InitBracket;
@@ -501,7 +652,7 @@ private:
 protected:
 	
 	FRigVMInstructionVisitInfo InstructionVisitInfo;
-	FRigVMDebugInfo DebugInfo;
+	TSharedRef<FRigVMDebugInfo> DebugInfo;
 	FRigVMProfilingInfo ProfilingInfo;
 	TMap<FString, bool> LoggedMessages;
 	UE_API void LogOnce(EMessageSeverity::Type InSeverity, int32 InInstructionIndex, const FString& InMessage);
@@ -514,9 +665,14 @@ public:
 	{
 		return IsInDebugMode() || VMRuntimeSettings.bEnableProfiling;
 	}
+
+	const FRigVMOperand* GetDebugOperandForOperand(const FRigVMOperand& InOperand) const
+	{
+		return GetRigVMExtendedExecuteContext().GetDebugOperandForOperand(InOperand);
+	}
 	
-	FRigVMDebugInfo& GetDebugInfo() { return DebugInfo; }
-	const FRigVMDebugInfo& GetDebugInfo() const { return DebugInfo; }
+	FRigVMDebugInfo& GetDebugInfo() { return DebugInfo.Get(); }
+	const FRigVMDebugInfo& GetDebugInfo() const { return DebugInfo.Get(); }
 
 	FRigVMProfilingInfo& GetProfilingInfo() { return ProfilingInfo; }
 	const FRigVMProfilingInfo& GetProfilingInfo() const { return ProfilingInfo; }
@@ -536,9 +692,16 @@ protected:
 #endif
 
 	friend class URigVMBlueprint;
-	friend class IRigVMAssetInterface;
+	friend class IRigVMEditorAssetInterface;
 	friend class URigVMBlueprintGeneratedClass;
 	friend class FRigVMCompileSettingsDetails;
+	friend class FRigVMTrace;
+	friend class URigVM;
+	friend class URigVMRuntimeAsset;
+	friend class UControlRigRuntimeAsset;
+	friend class URigVMEditorAsset;
+	friend class FRigVMExampleAssetActions;
+	friend class FControlRigAssetActions;
 };
 
 class FRigVMBracketScope

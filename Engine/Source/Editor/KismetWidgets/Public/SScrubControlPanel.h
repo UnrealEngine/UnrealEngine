@@ -108,7 +108,7 @@ public:
 	 */
 	UE_API void Construct( const FArguments& InArgs );
 
-	virtual ~SScrubControlPanel() {}
+	virtual ~SScrubControlPanel() = default;
 
 protected:
 	UE_API EVisibility GetRealtimeControlVisibility(bool bIsControlForRealtimeStreamingMode) const;

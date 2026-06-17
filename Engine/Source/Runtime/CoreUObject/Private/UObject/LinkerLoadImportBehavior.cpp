@@ -26,7 +26,7 @@ EImportBehavior FindLoadBehavior(const UClass& Class)
 		return EImportBehavior::LazyOnDemand;
 	}
 
-	static const FName Name_LoadBehavior(TEXT("LoadBehavior"));
+	static const FName Name_LoadBehavior("LoadBehavior");
 	if (const FString* LoadBehaviorMeta = Class.FindMetaData(Name_LoadBehavior))
 	{
 		if (*LoadBehaviorMeta == TEXT("LazyOnDemand"))
@@ -49,7 +49,7 @@ EImportBehavior FindLoadBehavior(const UClass& Class)
 
 EImportBehavior GetPropertyImportLoadBehavior(const FObjectImport& Import, const FLinkerLoad& LinkerLoad)
 {
-	if (Import.bImportSearchedFor || Import.XObject)
+	if (Import.XObject)
 	{
 		// If it was something that's been searched for, we've already attempted a resolve, might as well use it
 		return EImportBehavior::Eager;

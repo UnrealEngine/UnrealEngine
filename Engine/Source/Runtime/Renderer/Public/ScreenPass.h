@@ -9,10 +9,15 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RHIStaticStates.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "SceneView.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 struct FScreenPassTexture;
 struct FScreenPassTextureSlice;
+
+class FSceneView;
 
 // Returns whether a HMD hidden area mask is being used for VR.
 RENDERER_API bool IsHMDHiddenAreaMaskActive();
@@ -47,7 +52,8 @@ struct FScreenPassTexture
 	FScreenPassTexture(FRDGTextureRef InTexture, FIntRect InViewRect);
 
 	// Returns a 2D texture from the input slice. A copy is used if the input is a slice of a 2D texture array, or the override output is active.
-	RENDERER_API static FScreenPassTexture CopyFromSlice(FRDGBuilder& GraphBuilder, const FScreenPassTextureSlice& ScreenTextureSlice, FScreenPassTexture OverrideOutput = FScreenPassTexture());
+	// If a MultiViewCount is set, that number of slices will be copied. This mode of use is incompatible with TSR, which outputs a Texture2DArray to represent SceneColor history rather than multi-view slices.
+	RENDERER_API static FScreenPassTexture CopyFromSlice(FRDGBuilder& GraphBuilder, const FScreenPassTextureSlice& ScreenTextureSlice, FScreenPassTexture OverrideOutput = FScreenPassTexture(), uint32 MultiViewCount = 0);
 
 	bool IsValid() const;
 
@@ -445,21 +451,9 @@ struct FScreenPassViewInfo
 	{
 	}
 
-	FScreenPassViewInfo(const FSceneView& View)
-		: FeatureLevel(View.FeatureLevel)
-		, StereoViewIndex(View.StereoViewIndex)
-		, InstanceCount(View.GetStereoPassInstanceFactor())
-		, bHMDHiddenAreaMaskActive(View.bHMDHiddenAreaMaskActive)
-	{
-	}
+	RENDERER_API FScreenPassViewInfo(const FSceneView& View);
 
-	FScreenPassViewInfo(const FSceneView& View, const uint32 OverrideInstanceCount)
-		: FeatureLevel(View.FeatureLevel)
-		, StereoViewIndex(View.StereoViewIndex)
-		, InstanceCount(OverrideInstanceCount)
-		, bHMDHiddenAreaMaskActive(View.bHMDHiddenAreaMaskActive)
-	{
-	}
+	RENDERER_API FScreenPassViewInfo(const FSceneView& View, const uint32 OverrideInstanceCount);
 };
 
 RENDERER_API void DrawScreenPass_PostSetup(
@@ -659,7 +653,8 @@ void RENDERER_API AddDrawTexturePass(
 	FRDGTextureRef OutputTexture,
 	FIntPoint InputPosition = FIntPoint::ZeroValue,
 	FIntPoint OutputPosition = FIntPoint::ZeroValue,
-	FIntPoint Size = FIntPoint::ZeroValue);
+	FIntPoint Size = FIntPoint::ZeroValue,
+	FRHISamplerState* Sampler = nullptr);
 
 void RENDERER_API AddDrawTexturePass(
 	FRDGBuilder& GraphBuilder,
@@ -669,7 +664,8 @@ void RENDERER_API AddDrawTexturePass(
 	FIntPoint InputPosition,
 	FIntPoint InputSize,
 	FIntPoint OutputPosition,
-	FIntPoint OutputSize);
+	FIntPoint OutputSize,
+	FRHISamplerState* Sampler = nullptr);
 
 /** Helper variant which takes a shared viewport instead of unique input / output positions. */
 inline void AddDrawTexturePass(
@@ -722,6 +718,8 @@ inline void AddRenderTargetPass(
 	GraphBuilder.AddPass(MoveTemp(PassName), PassParameters, ERDGPassFlags::Raster, MoveTemp(Function));
 }
 
+RENDERER_API FCanvas& CreateCanvasForRenderTarget(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& RenderTarget);
+
 template <typename TFunction>
 inline void AddDrawCanvasPass(
 	FRDGBuilder& GraphBuilder,
@@ -732,9 +730,7 @@ inline void AddDrawCanvasPass(
 {
 	check(Output.IsValid());
 
-	const FSceneViewFamily& ViewFamily = *View.Family;
-	FCanvas& Canvas = *FCanvas::Create(GraphBuilder, Output.Texture, nullptr, ViewFamily.Time, View.GetFeatureLevel(), ViewFamily.DebugDPIScale);
-	Canvas.SetRenderTargetRect(Output.ViewRect);
+	FCanvas& Canvas = CreateCanvasForRenderTarget(GraphBuilder, View, Output);
 
 	Function(Canvas);
 

@@ -5,11 +5,9 @@
 #include "Widgets/SCompoundWidget.h"
 
 #include "CineAssemblySchema.h"
-#include "Input/DragAndDrop.h"
+#include "ISequencer.h"
+#include "SCineAssemblyAssetTreeView.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
-#include "Widgets/Text/SInlineEditableTextBlock.h"
-#include "Widgets/Views/SListView.h"
-#include "Widgets/Views/STreeView.h"
 
 struct FPropertyAndParent;
 
@@ -18,88 +16,6 @@ enum class ESchemaConfigMode : uint8
 {
 	CreateNew,
 	Edit
-};
-
-/** Schema asset parameters describing a configured asset for the schema. */
-struct FSchemaAssetParameters
-{
-	/** Name of the asset. */
-	FString Name;
-
-	/** Template object to use to create the asset. */
-	FSoftObjectPath Template;
-};
-
-/** Row widget for the asset list view */
-class SSchemaAssetTableRow : public STableRow<TSharedPtr<FSchemaAssetParameters>>
-{
-public:
-	/** Editable text widget stored in this row to easily trigger edit mode */
-	TSharedPtr<SInlineEditableTextBlock> TextBlock;
-};
-
-/** An entry in the content folder tree view with knowledge of its path, children, and parent */
-struct FSchemaTreeItem
-{
-	/** The types of items that can be represented in this tree view */
-	enum class EItemType : uint8
-	{
-		Asset,
-		Folder
-	};
-
-	/** The type of this tree item */
-	EItemType Type;
-
-	/** The relative path of this tree item */
-	FString Path;
-
-	/** The parent of this item in the tree */
-	TSharedPtr<FSchemaTreeItem> Parent;
-
-	/** The children of this item in the tree that are Asset types */
-	TArray<TSharedPtr<FSchemaTreeItem>> ChildAssets;
-
-	/** The children of this item in the tree that are Folder types */
-	TArray<TSharedPtr<FSchemaTreeItem>> ChildFolders;
-
-	/** Asset Template soft path when this item represents an asset. */
-	FSoftObjectPath AssetTemplate;
-
-	/** The text widget that displays this item's name and supports renaming */
-	TSharedPtr<SInlineEditableTextBlock> NameWidget;
-};
-
-/** Drag and Drop operation to handle dragging schema assets and folders  */
-class FSchemaAssetDragDrop : public FDragDropOperation
-{
-public:
-
-	DRAG_DROP_OPERATOR_TYPE(FSchemaAssetDragDrop, FDragDropOperation)
-
-	DECLARE_DELEGATE_OneParam(FOnDropNotHanlded, const FString&);
-
-	FSchemaAssetDragDrop() = default;
-
-	static TSharedRef<FSchemaAssetDragDrop> New(const FSchemaAssetParameters& InParameters);
-
-	// Begin FDragDropOperation overrides
-	virtual void OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent) override;
-	virtual void OnDragged(const class FDragDropEvent& DragDropEvent) override;
-	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
-	// End FDragDropOperation overrides
-
-	/** The source item being dragged. This could be null if the thing being dragged is from the Asset List (not the tree) */
-	TSharedPtr<FSchemaTreeItem> SourceTreeItem;
-
-	/** The name of the item being displayed, used by the decorator and to name the new tree item that will get made when dropped */
-	FString ItemName;
-
-	/** Template object path. */
-	FSoftObjectPath Template;
-
-	/** Callback to handle the case where an item is dropped somewhere not on the tree view */
-	FOnDropNotHanlded OnDropNotHandled;
 };
 
 /**
@@ -133,6 +49,9 @@ public:
 	/** Searches the asset registry for a Cine Assembly Schema matching the input ID and updates the UI */
 	void FindSchema(FGuid SchemaID);
 
+	/** Callback to cleanup this widget when the containing window is closed */
+	void OnWindowClosed(const TSharedRef<SWindow>& InWindow);
+
 private:
 	/** Constructs the main UI for the widget */
 	TSharedRef<SWidget> BuildUI();
@@ -158,6 +77,9 @@ private:
 	/** Creates the content for the Details and Data tabs (metadata properties are only shown in the Data tab) */
 	TSharedRef<SWidget> MakeDetailsWidget(bool bShowMetadata);
 
+	/** Creates the Sequencer for editing the TemplateSequence */
+	void InitializeSequencer();
+
 	/** Returns true if a schema already exists with the input name */
 	bool DoesSchemaExistWithName(const FString& SchemaName) const;
 
@@ -173,104 +95,62 @@ private:
 	/** Closes the window and indicates that no assets should be created by the asset factory */
 	FReply OnCancelClicked();
 
-	/** Adds a new entry to the asset list view */
-	FReply OnAddAssetClicked();
+	/** Callback used to tear-down the Sequencer and other object references in this window before the Schema asset it is editing is deleted */
+	void OnAssetsPreDelete(const TArray<UObject*>& AssetsToDelete);
+
+	/** Returns the menu content for the Add Asset button */
+	TSharedRef<SWidget> OnGetAddAssetMenuContent();
+
+	/** Adds a menu entry to the Add Asset menu for the input asset class */
+	void AddAssetMenuRow(FMenuBuilder& MenuBuilder, const UClass* AssetClass, FExecuteAction OnClickAction = FExecuteAction());
+
+	/** Builds the icon-and-label row widget used by Add Asset entries (and shared with the Level sub-menu's top-level entry) */
+	TSharedRef<SWidget> MakeAssetMenuRowWidget(const UClass* AssetClass);
+
+	/** Populates the Add Asset > Level sub-menu: quick-pick template entries (Basic, Open World) above a UWorld asset picker */
+	void PopulateAddLevelSubMenu(FMenuBuilder& MenuBuilder);
+
+	/** Builds the embedded UWorld asset picker shown inside the Add Asset > Level sub-menu */
+	TSharedRef<SWidget> BuildLevelTemplateAssetPicker();
+
+	/** Adds a new associated asset definition to the template sequence, with an optional template asset */
+	void AddAssociatedAsset(const UClass* AssetClass, TSoftObjectPtr<UObject> InTemplateAsset = nullptr);
 
 	/** Adds a new folder item to the content tree view */
 	FReply OnAddFolderClicked();
 
-	/** Generates a row in the asset list view */
-	TSharedRef<ITableRow> OnGenerateAssetRow(TSharedPtr<FSchemaAssetParameters> InItem, const TSharedRef<STableViewBase>& OwnerTable);
-
-	/** Callback when the asset list view rebuilds itself, used to make the textbox in the most recently added row editable */
-	void OnAssetListRebuilt();
-
-	/** Create the context menu when the asset list view is right-clicked */
-	TSharedPtr<SWidget> MakeAssetListContextMenu();
-
-	/** Handles key presses on the asset list */
-	FReply OnAssetListKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
-
-	/** Generates the row widget for an entry in the tree view */
-	TSharedRef<ITableRow> OnGenerateTreeRow(TSharedPtr<FSchemaTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable);
-
-	/** Gets the children of the input tree view item to build additional tree rows */
-	void OnGetChildren(TSharedPtr<FSchemaTreeItem> TreeItem, TArray<TSharedPtr<FSchemaTreeItem>>& OutNodes);
-
-	/** Callback when the content tree view rebuilds itself, used to make the textbox in the most recently added row editable */
-	void OnTreeItemsRebuilt();
-
-	/** Create the context menu when the content tree view is right-clicked */
-	TSharedPtr<SWidget> MakeContentTreeContextMenu();
-
-	/** Handles double clicks on the tree view to rename the item */
-	void OnTreeViewDoubleClick(TSharedPtr<FSchemaTreeItem> TreeItem);
-
-	/** Handles key presses on the tree view */
-	FReply OnTreeViewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
-
-	/** Build the content tree from the list of folders and assets saved in the schema properties */
-	void InitializeContentTree();
-
-	/** Recursively expands every item in the tree view */
-	void ExpandTreeRecursive(TSharedPtr<FSchemaTreeItem> TreeItem) const;
-
-	/** Recursively get the path of every folder item in the tree view */
-	void GetFolderListRecursive(TSharedPtr<FSchemaTreeItem> TreeItem, TArray<FString>& FolderList) const;
-
-	/** Recursively get the path of every asset item in the tree view */
-	void GetAssetListRecursive(TSharedPtr<FSchemaTreeItem> TreeItem, TArray<FString>& AssetPathList, TMap<FString, FSoftObjectPath>& Templates) const;
-
-	/** Returns the tree item whose path matches the input path */
-	TSharedPtr<FSchemaTreeItem> FindItemAtPathRecursive(TSharedPtr<FSchemaTreeItem> TreeItem, const FString& Path) const;
-
-	/** Modifies the path of the input tree item and all of its children (recursively) with the input new path */
-	void SetChildrenPathRecursive(TSharedPtr<FSchemaTreeItem> TreeItem, const FString& NewPath);
-
-	/** Finds the row for the input item and puts its textblock into edit mode */
-	void EnterEditMode(TSharedPtr<FSchemaAssetParameters> ItemToRename);
-
-	/** Renames the tree item, and updates the paths of all of its children */
-	void OnTreeItemTextCommitted(const FText& InText, ETextCommit::Type InCommitType, TSharedPtr<FSchemaTreeItem> TreeItem);
-
-	/** Updates the Template object of the given tree item. */
-	void OnTreeItemTemplateChanged(const FAssetData& InAssetData, TSharedPtr<FSchemaTreeItem> TreeItem);
-
 	/** Callback when one of the properties of the schema being configured changes */
 	void OnSchemaPropertiesChanged(const FPropertyChangedEvent& PropertyChangedEvent);
 
-	/** Validate the text entered by the user to ensure it will be a valid asset name */
-	bool ValidateAssetName(const FText& InText, FText& OutErrorMessage) const;
+	/** Callback when an actor is added to the template sequence, used to remove the actor(s) from the binding */
+	void OnActorAddedToSequencer(AActor* InActor, const FGuid InBinding);
 
-	/** Validate the text entered by the user to ensure it will be a valid folder name */
-	bool ValidateFolderName(const FText& InText, FText& OutErrorMessage, TSharedPtr<FSchemaTreeItem> TreeItem) const;
+	/** Callback whenever MovieScene data in the template sequence is changed */
+	void OnMovieSceneDataChanged(EMovieSceneDataChangeType InChangeType);
 
-	/** Remove the input item from the asset list */
-	void DeleteAssetItem(TSharedPtr<FSchemaAssetParameters> InItem);
+	/** Validates all CineAssembly metadata links */
+	void ValidateSubAssemblyLinks();
 
-	/** Remove the input item and its children from the tree view */
-	void DeleteTreeItem(TSharedPtr<FSchemaTreeItem> TreeItem);
+	/** Extends the sequencer widget's toolbar */
+	void AddSequencerToolbarExtension(FToolBarBuilder& Builder);
 
-	/** Begins a drag and drop event to drag an item out of the asset list view */
-	FReply OnAssetRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	/** Opens an asset picker to import a LevelSequence or CineAssembly to initialize the TemplateSequence */
+	void OnImportSequenceClicked();
 
-	/** Begins a drag and drop event to drag an item out of the content tree view */
-	FReply OnTreeRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	/** Initializes the TemplateSequence with the input Sequence */
+	void ImportSequence(ULevelSequence* SourceSequence);
 
-	/** Callback when an item is dropped onto a folder in the content tree view to add it to the children of that row */
-	FReply OnTreeRowAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedPtr<FSchemaTreeItem> InItem);
+	/** Validates the schema's TemplateSequence and fixes / removes incorrect bindings and tracks */
+	void ValidateTemplateSequence();
 
-	/** Generates a unique folder path name, assuming the input item will be the parent */
-	FString MakeUniqueFolderPath(TSharedPtr<FSchemaTreeItem> InItem);
+	/** Extends the Sequencer Toolbar with custom entries for this specific Sequencer */
+	void ExtendSequencerToolbarBaseCommands(FToolBarBuilder& Builder);
 
-	/** Returns true if the input parent, or any of its child folders, contains in the input item */
-	bool ContainsRecursive(TSharedPtr<FSchemaTreeItem> InParent, TSharedPtr<FSchemaTreeItem> InItem);
+	/** Returns the visibility of the display rate warning toolbar widget */
+	EVisibility GetDisplayRateWarningVisibility() const;
 
-	/** Update the list of folders to create from the current set in the tree view */
-	void UpdateFolderList();
-
-	/** Update the list of assets to create from the current set in the tree view */
-	void UpdateAssetList();
+	/** Mutes all tracks in the template sequence that we do not want to evaluate locally in this Sequencer widget */
+	void MuteTracks();
 
 	/** Cached content browser settings, used to restore defaults when closing the window */
 	bool bShowEngineContentCached = false;
@@ -280,11 +160,11 @@ private:
 	/** Switcher that controls which menu tab is currently visible */
 	TSharedPtr<SWidgetSwitcher> MenuTabSwitcher;
 
-	/** Switcher that controls which tab widget in the Asset Tab is currently visible */
-	TSharedPtr<SWidgetSwitcher> AssetTabSwitcher;
+	/** Strong reference to a new, transient Schema object, held so that it cannot be GC'd while the user is still configuring it. Not used when editing existing schemas. */
+	TStrongObjectPtr<UCineAssemblySchema> NewSchemaObject;
 
-	/** Transient object used only by this UI to configure the properties of the new asset that will get created by the factory */
-	TStrongObjectPtr<UCineAssemblySchema> SchemaToConfigure = nullptr;
+	/** Schema object being configured by this window. */
+	UCineAssemblySchema* SchemaToConfigure = nullptr;
 
 	/** Mode that configures the UI based on the intended user interactions with the Cine Assembly schema asset */
 	ESchemaConfigMode Mode = ESchemaConfigMode::CreateNew;
@@ -292,24 +172,12 @@ private:
 	/** The root path where the configured schema will be created */
 	FString CreateAssetPath;
 
-	/** List items sources for the asset list view */
-	TArray<TSharedPtr<FSchemaAssetParameters>> AssetListItems;
+	/** The sequencer used to display / edit the template sequence */
+	TSharedPtr<ISequencer> Sequencer;
 
-	/** List view of assets that will be associate with the schema */
-	TSharedPtr<SListView<TSharedPtr<FSchemaAssetParameters>>> AssetListView;
+	/** A TreeView to display the list of other assets and folders that Assembly's made from this Schema will create */
+	TSharedPtr<SCineAssemblyAssetTreeView> TreeView;
 
-	/** Items source for the tree view */
-	TArray<TSharedPtr<FSchemaTreeItem>> TreeItems;
-
-	/** The root item in the tree view */
-	TSharedPtr<FSchemaTreeItem> RootItem;
-
-	/** An item representing where the top-level assembly should be created */
-	TSharedPtr<FSchemaTreeItem> TopLevelAssemblyItem;
-
-	/** The tree view of content folders and assets for this schema */
-	TSharedPtr<STreeView<TSharedPtr<FSchemaTreeItem>>> TreeView;
-
-	/** The mostly recently added tree item, used to allow the user to immediately rename the item after the tree view updates to show it */
-	TSharedPtr<FSchemaTreeItem> MostRecentlyAddedItem;
+	/** Handle for OnAssetsPreDelete */
+	FDelegateHandle OnAssetsPreDeleteHandle;
 };

@@ -6,6 +6,7 @@
 #include "Commandlets/ShaderPipelineCacheToolsCommandlet.h"
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookOnTheFlyServerInterface.h"
+#include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/CookWorkerClient.h"
@@ -149,7 +150,7 @@ void UCookOnTheFlyServer::SaveGlobalShaderMapFiles(const TArrayView<const ITarge
 	for (const ITargetPlatform* TargetPlatform : Platforms)
 	{
 		const FString& PlatformName = TargetPlatform->PlatformName();
-		UE_LOG(LogCook, Display, TEXT("Compiling global%s shaders for platform '%s'"),
+		UE_LOGF(LogCook, Display, "Compiling global%ls shaders for platform '%ls'",
 			RecompileCommand == ODSCRecompileCommand::Changed ? TEXT(" changed") : TEXT(""), *PlatformName);
 
 		TArray<uint8> GlobalShaderMap;
@@ -192,7 +193,7 @@ void FShaderLibraryCollector::ClientTick(FMPCollectorClientTickContext& Context)
 		}
 		if (NumMessages > 0 && NumMessages % NumLoopsPerWarning == 0)
 		{
-			UE_LOG(LogCook, Warning, TEXT("FShaderLibraryCollector::ClientTick has an unexpectedly high number of loops. Infinite loop?"))
+			UE_LOGF(LogCook, Warning, "FShaderLibraryCollector::ClientTick has an unexpectedly high number of loops. Infinite loop?")
 		}
 	}
 }
@@ -200,8 +201,8 @@ void FShaderLibraryCollector::ClientTick(FMPCollectorClientTickContext& Context)
 void FShaderLibraryCollector::ServerReceiveMessage(FMPCollectorServerMessageContext& Context, FCbObjectView Message)
 {
 	bool bSuccessful = FShaderLibraryCooker::AppendFromCompactBinary(Message[RootObjectID]);
-	UE_CLOG(!bSuccessful, LogCook, Error,
-		TEXT("Corrupt message received from CookWorker when replicating ShaderLibrary. Shaders will be missing from the cook."));
+	UE_CLOGF(!bSuccessful, LogCook, Error,
+		"Corrupt message received from CookWorker when replicating ShaderLibrary. Shaders will be missing from the cook.");
 }
 
 const TCHAR* TEXT_ShaderLibrary(TEXT("ShaderLibrary"));
@@ -231,10 +232,16 @@ void FShaderLibraryCookArtifact::CleanIntermediateFiles(const ITargetPlatform* T
 	}
 }
 
+void FShaderLibraryCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context)
+{
+	FShaderLibraryCooker::UpdateOplogPackages(Context);
+}
+
 } // namespace UE::Cook
 
 void UCookOnTheFlyServer::RegisterShaderLibraryIncrementalCookArtifact(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(RegisterShaderLibraryIncrementalCookArtifact);
 	if (IsCookWorkerMode() || !IsUsingShaderCodeLibrary())
 	{
 		return;
@@ -244,6 +251,7 @@ void UCookOnTheFlyServer::RegisterShaderLibraryIncrementalCookArtifact(FBeginCoo
 
 void UCookOnTheFlyServer::BeginCookStartShaderCodeLibrary(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(BeginCookStartShaderCodeLibrary);
 	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
 	if (IsUsingShaderCodeLibrary())
 	{
@@ -254,9 +262,11 @@ void UCookOnTheFlyServer::BeginCookStartShaderCodeLibrary(FBeginCookContext& Beg
 		GConfig->GetBool(TEXT("DevOptions.Shaders"), TEXT("NeedsShaderStableKeys"), bAllPlatformsNeedStableKeys, GEngineIni);
 		GConfig->GetBool(TEXT("DevOptions.Shaders"), TEXT("bNeedsShaderStableKeys"), bAllPlatformsNeedStableKeys, GEngineIni);
 
-		// PSO manual cache in DLC is not currently supported. Although stable keys can have other uses, disable this for DLC as it will
-		// also make it cook faster.
-		bAllPlatformsNeedStableKeys &= !IsCookingDLC();
+		// See if we desire stable keys in DLC, PSO manual cache in DLC is not supported, so they are disabled by default
+		// They have other uses so allow them to be optionally enabled
+		bool bAllowShaderStableKeysInDLC = false;
+		GConfig->GetBool(TEXT("DevOptions.Shaders"), TEXT("bAllowShaderStableKeysInDLC"), bAllowShaderStableKeysInDLC, GEngineIni);
+		bAllPlatformsNeedStableKeys = bAllPlatformsNeedStableKeys && (!IsCookingDLC() || bAllowShaderStableKeysInDLC);
 
 		for (const ITargetPlatform* TargetPlatform : BeginContext.TargetPlatforms)
 		{
@@ -313,6 +323,7 @@ void UCookOnTheFlyServer::BeginCookStartShaderCodeLibrary(FBeginCookContext& Beg
 
 void UCookOnTheFlyServer::BeginCookFinishShaderCodeLibrary(FBeginCookContext& BeginContext)
 {
+	UE_SCOPED_COOKTIMER(BeginCookFinishShaderCodeLibrary);
 	check(IsDirectorCookByTheBook()); // CookByTheBook only for now
 
 	// Generate the AutogenShaderHeaders.usd files for every shader platforms we are about to cook. Those files can be hashed and used
@@ -450,18 +461,18 @@ void UCookOnTheFlyServer::CreatePipelineCache(const ITargetPlatform* TargetPlatf
 			const bool bIncludeComputePSOsDuringCook = CVarIncludeComputePSOsDuringCook && CVarIncludeComputePSOsDuringCook->GetInt() >= 1;
 			if (!bBinaryStablePipelineCacheFilesFound && !bTextualStablePipelineCacheFilesFound && !bIncludeComputePSOsDuringCook)
 			{
-				UE_LOG(LogCook, Display, TEXT("---- NOT Running UShaderPipelineCacheToolsCommandlet for platform %s  shader format %s, no files found at %s, and either no stable keys or not including compute PSOs during the cook"), *TargetPlatformName, *ShaderFormat.ToString(), *StablePCDir);
+				UE_LOGF(LogCook, Display, "---- NOT Running UShaderPipelineCacheToolsCommandlet for platform %ls  shader format %ls, no files found at %ls, and either no stable keys or not including compute PSOs during the cook", *TargetPlatformName, *ShaderFormat.ToString(), *StablePCDir);
 			}
 			else
 			{
-				UE_LOG(LogCook, Display, TEXT("---- Running UShaderPipelineCacheToolsCommandlet for platform %s  shader format %s"), *TargetPlatformName, *ShaderFormat.ToString());
+				UE_LOGF(LogCook, Display, "---- Running UShaderPipelineCacheToolsCommandlet for platform %ls  shader format %ls", *TargetPlatformName, *ShaderFormat.ToString());
 
 				const FString OutFilename = FString::Printf(TEXT("%s_%s.stable.upipelinecache"), *LibraryName, *ShaderFormat.ToString());
 				const FString PCUncookedPath = FPaths::ProjectDir() / TEXT("Content") / TEXT("PipelineCaches") / TargetPlatform->IniPlatformName() / OutFilename;
 
 				if (IFileManager::Get().FileExists(*PCUncookedPath))
 				{
-					UE_LOG(LogCook, Warning, TEXT("Deleting %s, cooked data doesn't belong here."), *PCUncookedPath);
+					UE_LOGF(LogCook, Warning, "Deleting %ls, cooked data doesn't belong here.", *PCUncookedPath);
 					IFileManager::Get().Delete(*PCUncookedPath, false, true);
 				}
 
@@ -498,10 +509,10 @@ void UCookOnTheFlyServer::CreatePipelineCache(const ITargetPlatform* TargetPlatf
 				}
 				if (!NumMatched)
 				{
-					UE_LOG(LogCook, Warning, TEXT("Shader format %s for platform %s had stable pipeline cache files, but no stable keys files."), *ShaderFormat.ToString(), *TargetPlatformName);
+					UE_LOGF(LogCook, Warning, "Shader format %ls for platform %ls had stable pipeline cache files, but no stable keys files.", *ShaderFormat.ToString(), *TargetPlatformName);
 					for (int32 Index = 0; Index < SCLCSVPaths->Num(); Index++)
 					{
-						UE_LOG(LogCook, Warning, TEXT("    stable keys file: %s"), *((*SCLCSVPaths)[Index]));
+						UE_LOGF(LogCook, Warning, "    stable keys file: %ls", *((*SCLCSVPaths)[Index]));
 					}
 					continue;
 				}
@@ -518,7 +529,7 @@ void UCookOnTheFlyServer::CreatePipelineCache(const ITargetPlatform* TargetPlatf
 				Args += TEXT("\"");
 				Args += PCPath;
 				Args += TEXT("\"");
-				UE_LOG(LogCook, Display, TEXT("  With Args: %s"), *Args);
+				UE_LOGF(LogCook, Display, "  With Args: %ls", *Args);
 
 				int32 Result = UShaderPipelineCacheToolsCommandlet::StaticMain(Args);
 
@@ -528,7 +539,7 @@ void UCookOnTheFlyServer::CreatePipelineCache(const ITargetPlatform* TargetPlatf
 				}
 				else
 				{
-					UE_LOG(LogCook, Display, TEXT("---- Done running UShaderPipelineCacheToolsCommandlet for platform %s"), *TargetPlatformName);
+					UE_LOGF(LogCook, Display, "---- Done running UShaderPipelineCacheToolsCommandlet for platform %ls", *TargetPlatformName);
 
 					// copy the resulting file to metadata for easier examination later
 					if (IFileManager::Get().FileExists(*PCPath))
@@ -538,10 +549,10 @@ void UCookOnTheFlyServer::CreatePipelineCache(const ITargetPlatform* TargetPlatf
 						const FString PipelineCacheMetadataPath = PipelineCacheMetadataPathSB.Replace(TEXT("[Platform]"), *TargetPlatform->PlatformName());
 						const FString PipelineCacheMetadataFileName = PipelineCacheMetadataPath / OutFilename;
 
-						UE_LOG(LogCook, Display, TEXT("Copying the binary PSO cache file %s to %s."), *PCPath, *PipelineCacheMetadataFileName);
+						UE_LOGF(LogCook, Display, "Copying the binary PSO cache file %ls to %ls.", *PCPath, *PipelineCacheMetadataFileName);
 						if (IFileManager::Get().Copy(*PipelineCacheMetadataFileName, *PCPath) != COPY_OK)
 						{
-							UE_LOG(LogCook, Warning, TEXT("Failed to copy the binary PSO cache file %s to %s."), *PCPath, *PipelineCacheMetadataFileName);
+							UE_LOGF(LogCook, Warning, "Failed to copy the binary PSO cache file %ls to %ls.", *PCPath, *PipelineCacheMetadataFileName);
 						}
 					}
 				}
@@ -561,7 +572,7 @@ void UCookOnTheFlyServer::SaveAndCloseGlobalShaderLibrary()
 		// Save shader code map - cleaning directories is deliberately a separate loop here as we open the cache once per shader platform and we don't assume that they can't be shared across target platforms.
 		for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
 		{
-			FinishPopulateShaderLibrary(TargetPlatform, GlobalShaderLibName);
+			FinishPopulateShaderLibrary(TargetPlatform, GlobalShaderLibName, false /* bInitializeReferenceTracking */);
 			SaveShaderLibrary(TargetPlatform, GlobalShaderLibName);
 		}
 
@@ -580,13 +591,18 @@ void UCookOnTheFlyServer::GetShaderLibraryPaths(const ITargetPlatform* TargetPla
 	OutMetaDataPath = ConvertToFullSandboxPath(*RootMetaDataPath, true, *TargetPlatform->PlatformName());
 }
 
-void UCookOnTheFlyServer::FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name)
+void UCookOnTheFlyServer::FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name, bool bInitializeReferenceTracking)
 {
 	FString ShaderCodeDir;
 	FString MetaDataPath;
 	GetShaderLibraryPaths(TargetPlatform, ShaderCodeDir, MetaDataPath);
 
-	FShaderLibraryCooker::FinishPopulateShaderLibrary(TargetPlatform, Name, ShaderCodeDir, MetaDataPath);
+	FShaderLibraryCooker::FinishPopulateShaderLibrary(TargetPlatform, Name, ShaderCodeDir, MetaDataPath, bInitializeReferenceTracking);
+}
+
+void UCookOnTheFlyServer::PruneShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name)
+{
+	FShaderLibraryCooker::PruneShaderLibrary(TargetPlatform, Name);
 }
 
 void UCookOnTheFlyServer::SaveShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name)
@@ -598,8 +614,10 @@ void UCookOnTheFlyServer::SaveShaderLibrary(const ITargetPlatform* TargetPlatfor
 	TArray<FString>& PlatformSCLCSVPaths = OutSCLCSVPaths.FindOrAdd(FName(TargetPlatform->PlatformName()));
 	FString ErrorString;
 	bool bHasData;
+	UE::Cook::EPackagingSystem PackagingSystem = IsUsingIoStore() ? UE::Cook::EPackagingSystem::IoStore
+		: UE::Cook::EPackagingSystem::Loose;
 	if (!FShaderLibraryCooker::SaveShaderLibraryWithoutChunking(TargetPlatform, Name, ShaderCodeDir, MetaDataPath,
-		PlatformSCLCSVPaths, ErrorString, bHasData))
+		PlatformSCLCSVPaths, PackagingSystem, ErrorString, bHasData))
 	{
 		// This is fatal - In this case we should cancel any launch on device operation or package write but we don't want to assert and crash the editor
 		LogCookerMessage(FString::Printf(TEXT("%s"), *ErrorString), EMessageSeverity::Error);
@@ -608,7 +626,7 @@ void UCookOnTheFlyServer::SaveShaderLibrary(const ITargetPlatform* TargetPlatfor
 	{
 		for (const FString& Item : PlatformSCLCSVPaths)
 		{
-			UE_LOG(LogCook, Display, TEXT("Saved scl.csv %s for platform %s, %d bytes"), *Item, *TargetPlatform->PlatformName(),
+			UE_LOGF(LogCook, Display, "Saved scl.csv %ls for platform %ls, %lld bytes", *Item, *TargetPlatform->PlatformName(),
 				IFileManager::Get().FileSize(*Item));
 		}
 	}
@@ -623,11 +641,30 @@ void UCookOnTheFlyServer::ShutdownShaderLibraryCookerAndCompilers(const FString&
 	ShutdownShaderCompilers(PlatformManager->GetSessionPlatforms());
 }
 
-void UCookOnTheFlyServer::DumpShaderTypeStats(const FString& PlatformNameString)
+void UCookOnTheFlyServer::DumpShaderTypeStats(const ITargetPlatform* TargetPlatform, const FString& PlatformNameString)
 {
+	using namespace UE::Cook;
+
+	auto GetCookStatus = [this, TargetPlatform]
+	(FName AssetName, bool& bOutImplemented, bool& bOutReferenced, bool& bOutRecooked)
+		{
+			bOutImplemented = true;
+			bOutReferenced = false;
+			bOutRecooked = false;
+
+			FPackageData* PackageData = PackageDatas->FindPackageDataByPackageName(AssetName);
+			if (!PackageData)
+			{
+				return;
+			}
+			FPackagePlatformData& PlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
+			bOutReferenced = PlatformData.IsCookSucceeded();
+			bOutRecooked = !PlatformData.IsIncrementallySkipped();
+		};
 	FShaderLibraryCooker::DumpShaderTypeStats(
 		GShaderCompilingManager->GetAbsoluteShaderDebugInfoDirectory(),
-		ConvertToFullSandboxPath(GetMetadataDirectory(), true, PlatformNameString));
+		ConvertToFullSandboxPath(GetMetadataDirectory(), true, PlatformNameString),
+		GetCookStatus);
 }
 
 bool UCookOnTheFlyServer::RecompileChangedShaders(const TArray<const ITargetPlatform*>& TargetPlatforms)

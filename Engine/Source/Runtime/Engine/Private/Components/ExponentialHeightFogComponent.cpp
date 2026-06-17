@@ -15,6 +15,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Components/BillboardComponent.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
+#include "RenderUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ExponentialHeightFogComponent)
 
@@ -37,6 +38,13 @@ constexpr bool UseExponentialHeightFogStateStream = true;
 	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, RenderInMainPass) \
 	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, VisibleInReflectionCaptures) \
 	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, VisibleInRealTimeSkyCaptures) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , SkyLightCaptureAffectsHeightFogStrength) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , SkyLightCaptureAffectsHeightFogRoughness) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, EnableFSSS) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , FSSSSceneColorScatteringAmountScale) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , FSSSSceneColorScatteringAmountPower) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , FSSSSpreadScale) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , FSSSBlurControl) \
 	UEXPONENTIALHEIGHTFOG_VARIABLES_WITH_SETFUNCTION
 
 #define UEXPONENTIALHEIGHTFOG_VARIABLES_WITH_SETFUNCTION \
@@ -78,6 +86,9 @@ UExponentialHeightFogComponent::UExponentialHeightFogComponent(const FObjectInit
 	FullyDirectionalInscatteringColorDistance = 100000.0f;
 	NonDirectionalInscatteringColorDistance = 1000.0f;
 
+	SkyLightCaptureAffectsHeightFogRoughness = 0.15f;
+	SkyLightCaptureAffectsHeightFogStrength = 0.0f;
+
 	FogDensity = 0.02f;
 	FogHeightFalloff = 0.2f;
 	// No influence from the second fog as default
@@ -100,6 +111,12 @@ UExponentialHeightFogComponent::UExponentialHeightFogComponent(const FObjectInit
 	VolumetricFogExtinctionScale = 1.0f;
 	VolumetricFogDistance = 6000.0f;
 	VolumetricFogStaticLightingScatteringIntensity = 1;
+
+	bEnableFSSS = false;
+	FSSSSceneColorScatteringAmountScale = 1.0f;
+	FSSSSceneColorScatteringAmountPower = 1.0f;
+	FSSSSpreadScale = 0.1f;
+	FSSSBlurControl = 0.5f;
 }
 
 void UExponentialHeightFogComponent::AddFogIfNeeded()
@@ -150,6 +167,14 @@ void UExponentialHeightFogComponent::DestroyRenderState_Concurrent()
 	GetWorld()->Scene->RemoveExponentialHeightFog(uint64(this));
 }
 
+void UExponentialHeightFogComponent::OnUnregister()
+{
+	Super::OnUnregister();
+	#if WITH_STATE_STREAM_ACTOR
+	Handle = {};
+	#endif
+}
+
 #if WITH_EDITOR
 
 bool UExponentialHeightFogComponent::CanEditChange(const FProperty* InProperty) const
@@ -171,6 +196,22 @@ bool UExponentialHeightFogComponent::CanEditChange(const FProperty* InProperty) 
 			}
 		}
 
+		const bool bSupportsSkyLightCaptureAffectsHeightFogInScattering = SupportsSkyLightCaptureAffectsHeightFogInScattering(GMaxRHIShaderPlatform);
+		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, SkyLightCaptureAffectsHeightFogStrength))
+		{
+			return bSupportsSkyLightCaptureAffectsHeightFogInScattering;
+		}
+		const bool UsesSkyLightCaptureAffectsHeightFogInScattering = bSupportsSkyLightCaptureAffectsHeightFogInScattering && SkyLightCaptureAffectsHeightFogStrength > 0.0f;
+		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, SkyLightCaptureAffectsHeightFogRoughness))
+		{
+			return UsesSkyLightCaptureAffectsHeightFogInScattering;
+		}
+
+		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, InscatteringColorCubemap))
+		{
+			return !UsesSkyLightCaptureAffectsHeightFogInScattering;
+		}
+
 		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, DirectionalInscatteringExponent) ||
 			PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, DirectionalInscatteringStartDistance) ||
 			PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, DirectionalInscatteringLuminance) ||
@@ -184,7 +225,7 @@ bool UExponentialHeightFogComponent::CanEditChange(const FProperty* InProperty) 
 			PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, InscatteringTextureTint) ||
 			PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, InscatteringColorCubemapAngle))
 		{
-			return InscatteringColorCubemap != NULL;
+			return InscatteringColorCubemap != NULL && !UsesSkyLightCaptureAffectsHeightFogInScattering;
 		}
 
 		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UExponentialHeightFogComponent, FogInscatteringLuminance))

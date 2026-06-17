@@ -7,7 +7,7 @@ set LIBRARY_NAME=Boost
 set REPOSITORY_NAME=boost
 
 rem Informational, for the usage message.
-set CURRENT_LIBRARY_VERSION=1.85.0
+set CURRENT_LIBRARY_VERSION=1.88.0
 
 set BUILD_SCRIPT_NAME=%~n0%~x0
 set BUILD_SCRIPT_DIR=%~dp0

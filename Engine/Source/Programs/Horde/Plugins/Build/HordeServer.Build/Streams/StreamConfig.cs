@@ -119,6 +119,22 @@ namespace HordeServer.Streams
 		public StreamId Id { get; set; }
 
 		/// <summary>
+		/// Version control service for stream commits
+		/// </summary>
+		public string VCS { get; set; } = "Perforce";
+
+		/// <summary>
+		/// Repository name for version control systems that support multiple repositories
+		/// </summary>
+		public string? RepositoryName { get; set; }
+
+		/// <summary>
+		/// Default branch name for version control systems that use branches (e.g., "main").
+		/// If not set, defaults to "main".
+		/// </summary>
+		public string? DefaultBranchName { get; set; }
+
+		/// <summary>
 		/// Direct include path for the stream config. For backwards compatibility with old config files when including from a ProjectConfig object.
 		/// </summary>
 		[ConfigInclude, ConfigRelativePath]
@@ -149,6 +165,14 @@ namespace HordeServer.Streams
 		/// Path to the engine directory within the workspace. Used for launching UAT.
 		/// </summary>
 		public string EnginePath { get; set; } = "Engine";
+
+		/// <summary>
+		/// Additional file paths (relative to workspace root) containing ignore patterns for the log parser.
+		/// Each file should contain one regex per line, with lines starting with '#' treated as comments.
+		/// Inherits from ProjectConfig and appends stream-level entries.
+		/// </summary>
+		[ConfigMergeStrategy(ConfigMergeStrategy.Append)]
+		public List<string>? IgnorePatternFiles { get; set; }
 
 		/// <summary>
 		/// The perforce cluster containing the stream
@@ -184,6 +208,11 @@ namespace HordeServer.Streams
 		/// Default settings for executing jobs
 		/// </summary>
 		public JobOptions JobOptions { get; set; } = new JobOptions();
+
+		/// <summary>
+		/// Storage retention options for this stream
+		/// </summary>
+		public RetentionOptions RetentionOptions { get; set; } = new RetentionOptions();
 
 		/// <summary>
 		/// Telemetry store for Horde data for this stream
@@ -239,6 +268,12 @@ namespace HordeServer.Streams
 		/// List of templates to create
 		/// </summary>
 		public List<TemplateRefConfig> Templates { get; set; } = new List<TemplateRefConfig>();
+
+		/// <summary>
+		/// Stream aliases configured for this stream.
+		/// Each alias provides a named subset of the stream's templates.
+		/// </summary>
+		public List<StreamAliasConfig> Aliases { get; set; } = new List<StreamAliasConfig>();
 
 		/// <summary>
 		/// Custom permissions for this object
@@ -310,6 +345,7 @@ namespace HordeServer.Streams
 			Acl.LegacyScopeNames = projectConfig.Acl.LegacyScopeNames?.Select(x => x.Append($"s:{Id}")).ToArray();
 
 			JobOptions.MergeDefaults(projectConfig.JobOptions);
+			RetentionOptions.MergeDefaults(projectConfig.RetentionOptions);
 
 			if (TelemetryStoreId.IsEmpty)
 			{
@@ -326,9 +362,21 @@ namespace HordeServer.Streams
 				WorkspaceTypes.TryAdd(wid, wc);
 			}
 
-			ConfigObject.MergeDefaults(AgentTypes.Select(x => (x.Key, x.Value.Base, x.Value)));
-			ConfigObject.MergeDefaults(WorkspaceTypes.Select(x => (x.Key, x.Value.Base, x.Value)));
-			ConfigObject.MergeDefaults(Templates.Select(x => (x.Id, x.Base, x)));
+			if (projectConfig.IgnorePatternFiles != null && projectConfig.IgnorePatternFiles.Count > 0)
+			{
+				if (IgnorePatternFiles == null)
+				{
+					IgnorePatternFiles = new List<string>(projectConfig.IgnorePatternFiles);
+				}
+				else
+				{
+					IgnorePatternFiles.InsertRange(0, projectConfig.IgnorePatternFiles);
+				}
+			}
+
+			ConfigObject.MergeDefaults(AgentTypes.Select(x => (x.Key, x.Value.Base, x.Value)), logger);
+			ConfigObject.MergeDefaults(WorkspaceTypes.Select(x => (x.Key, x.Value.Base, x.Value)), logger);
+			ConfigObject.MergeDefaults(Templates.Select(x => (x.Id, x.Base, x)), logger);
 
 			foreach (TemplateRefConfig template in Templates)
 			{
@@ -937,12 +985,14 @@ namespace HordeServer.Streams
 		/// Client id to use to request a new token
 		/// </summary>
 		[Required]
+		[ResolveSecret]
 		public string ClientId { get; set; } = String.Empty;
 
 		/// <summary>
 		/// Client secret to request a new access token
 		/// </summary>
 		[Required]
+		[ResolveSecret]
 		public string ClientSecret { get; set; } = String.Empty;
 
 		/// <summary>
@@ -950,6 +1000,21 @@ namespace HordeServer.Streams
 		/// </summary>
 		[Required]
 		public string EnvVar { get; set; } = String.Empty;
+	}
+
+	/// <summary>
+	/// Configuration for a stream alias, which represents a named subset of templates
+	/// </summary>
+	public class StreamAliasConfig : IStreamAlias
+	{
+		/// <inheritdoc/>
+		[Required]
+		public string Name { get; set; } = String.Empty;
+
+		/// <inheritdoc cref="IStreamAlias.Templates"/>
+		[Required]
+		public List<TemplateId> Templates { get; set; } = new List<TemplateId>();
+		IReadOnlyList<TemplateId> IStreamAlias.Templates => Templates;
 	}
 
 	/// <summary>

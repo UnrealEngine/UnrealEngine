@@ -26,8 +26,8 @@ struct TLess
 		else
 		{
 			static_assert(sizeof(T) == 0, "Trying to use TLess<T> where T doesn't have an appropriate operator< overload. Please add bool operator<(T, T), do not specialize TLess.");
-		}
-	}
+		} 
+	} //-V591
 };
 
 template <>
@@ -43,6 +43,6 @@ struct TLess<void>
 		else
 		{
 			static_assert(sizeof(T) == 0, "Trying to use TLess<void> with types without an appropriate operator< overload. Please add bool operator<(T, U), do not specialize TLess.");
-		}
-	}
+		} 
+	} //-V591
 };

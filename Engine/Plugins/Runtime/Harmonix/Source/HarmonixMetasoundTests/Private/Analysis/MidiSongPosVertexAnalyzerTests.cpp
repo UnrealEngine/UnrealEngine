@@ -155,13 +155,13 @@ namespace HarmonixMetasoundTests::MidiSongPosVertexAnalyzer
 		auto LogSongPos = [](const FMidiSongPos& Pos)
 			{
 			#if 0
-				UE_LOG(LogMIDI, Log, TEXT("\tSeconds From Bar One: %f"), Pos.SecondsFromBarOne);
-				UE_LOG(LogMIDI, Log, TEXT("\tSeconds Including Count In: %f"), Pos.SecondsIncludingCountIn);
-				UE_LOG(LogMIDI, Log, TEXT("\tTime Signatre: %d/%d"), Pos.TimeSigNumerator, Pos.TimeSigDenominator);
-				UE_LOG(LogMIDI, Log, TEXT("\tTempo: %f"), Pos.Tempo);
-				UE_LOG(LogMIDI, Log, TEXT("\tIncluding Count In: Bars = %f, Beats = %f"), Pos.BarsIncludingCountIn, Pos.BeatsIncludingCountIn);
-				UE_LOG(LogMIDI, Log, TEXT("\tBeatType: %s"), *MusicalBeatTypeToString(Pos.BeatType));
-				UE_LOG(LogMIDI, Log, TEXT("\tTimestamp: %d : %f"), Pos.Timestamp.Bar, Pos.Timestamp.Beat);
+				UE_LOGF(LogMIDI, Log, "\tSeconds From Bar One: %f", Pos.SecondsFromBarOne);
+				UE_LOGF(LogMIDI, Log, "\tSeconds Including Count In: %f", Pos.SecondsIncludingCountIn);
+				UE_LOGF(LogMIDI, Log, "\tTime Signatre: %d/%d", Pos.TimeSigNumerator, Pos.TimeSigDenominator);
+				UE_LOGF(LogMIDI, Log, "\tTempo: %f", Pos.Tempo);
+				UE_LOGF(LogMIDI, Log, "\tIncluding Count In: Bars = %f, Beats = %f", Pos.BarsIncludingCountIn, Pos.BeatsIncludingCountIn);
+				UE_LOGF(LogMIDI, Log, "\tBeatType: %ls", *MusicalBeatTypeToString(Pos.BeatType));
+				UE_LOGF(LogMIDI, Log, "\tTimestamp: %d : %f", Pos.Timestamp.Bar, Pos.Timestamp.Beat);
 			#endif
 			};
 
@@ -186,7 +186,7 @@ namespace HarmonixMetasoundTests::MidiSongPosVertexAnalyzer
 
 				if (Pos.UpToTick < LastTick)
 				{
-					UE_LOG(LogMIDI, VeryVerbose, TEXT("----------------- LOOPED----------------- "));
+					UE_LOGF(LogMIDI, VeryVerbose, "----------------- LOOPED----------------- ");
 				}
 				LastTick = Pos.UpToTick;
 
@@ -196,10 +196,10 @@ namespace HarmonixMetasoundTests::MidiSongPosVertexAnalyzer
 
 				LogSongPos(NewSongPos);
 
-				UE_LOG(LogMIDI, VeryVerbose, TEXT("LERP POSITION:"));
+				UE_LOGF(LogMIDI, VeryVerbose, "LERP POSITION:");
 				if (PreviousMarkerType == HarmonixMetasound::Analysis::FMidiClockSongPosition::EMarkerType::LastPositionBeforeSeekLoop)
 				{
-					UE_LOG(LogMIDI, VeryVerbose, TEXT("\t<none>"));
+					UE_LOGF(LogMIDI, VeryVerbose, "\t<none>");
 				}
 				else
 				{

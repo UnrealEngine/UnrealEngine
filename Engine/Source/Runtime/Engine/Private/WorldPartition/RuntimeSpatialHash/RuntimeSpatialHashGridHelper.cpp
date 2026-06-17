@@ -35,10 +35,6 @@ static FAutoConsoleVariableRef CVarRuntimeSpatialHashPlacePartitionActorsUsingLo
 
 #endif
 
-FSquare2DGridHelper::FSquare2DGridHelper(const FBox& InWorldBounds, const FVector& InOrigin, int64 InCellSize)
-	: FSquare2DGridHelper(InWorldBounds, InOrigin, InCellSize, true)
-{}
-
 FSquare2DGridHelper::FSquare2DGridHelper(const FBox& InWorldBounds, const FVector& InOrigin, int64 InCellSize, bool bUseAlignedGridLevels)
 	: WorldBounds(InWorldBounds)
 	, Origin(InOrigin)
@@ -48,7 +44,7 @@ FSquare2DGridHelper::FSquare2DGridHelper(const FBox& InWorldBounds, const FVecto
 	int64 GridSize = 1;
 	int32 GridLevelCount = 1;
 
-	if (WorldBounds.IsValid)
+	if (WorldBounds.IsValid && CellSize)
 	{
 		const FVector2D DistMin = FVector2D(WorldBounds.Min - Origin).GetAbs();
 		const FVector2D DistMax = FVector2D(WorldBounds.Max - Origin).GetAbs();
@@ -66,8 +62,11 @@ FSquare2DGridHelper::FSquare2DGridHelper(const FBox& InWorldBounds, const FVecto
 		}
 	}
 
-	check(GridSize);
-	check(FMath::IsPowerOfTwo(GridSize));
+	if (!GridSize || !FMath::IsPowerOfTwo(GridSize))
+	{
+		GridSize = 1;
+		GridLevelCount = 1;
+	}
 
 	Levels.Reserve(GridLevelCount);
 	int64 CurrentCellSize = CellSize;
@@ -143,23 +142,11 @@ int32 FSquare2DGridHelper::ForEachIntersectingCells(const FSphericalSector& InSh
 }
 
 #if WITH_EDITOR
-// Deprecated
-FSquare2DGridHelper GetGridHelper(const FBox& WorldBounds, const FVector& GridOrigin, int64 GridCellSize)
-{
-	return GetGridHelper(WorldBounds, GridOrigin, GridCellSize, true);
-}
 
 FSquare2DGridHelper GetGridHelper(const FBox& WorldBounds, const FVector& GridOrigin, int64 GridCellSize, bool bUseAlignedGridLevels)
 {
 	// Default grid to a minimum of 1 level and 1 cell, for always loaded actors
 	return FSquare2DGridHelper(WorldBounds, GridOrigin, GridCellSize, bUseAlignedGridLevels);
-}
-
-// Deprecated
-FSquare2DGridHelper GetPartitionedActors(const FBox& WorldBounds, const FSpatialHashRuntimeGrid& Grid, const TArray<const IStreamingGenerationContext::FActorSetInstance*>& ActorSetInstances)
-{
-	FSpatialHashSettings Settings;
-	return GetPartitionedActors(WorldBounds, Grid, ActorSetInstances, Settings);
 }
 
 FSquare2DGridHelper GetPartitionedActors(const FBox& WorldBounds, const FSpatialHashRuntimeGrid& Grid, const TArray<const IStreamingGenerationContext::FActorSetInstance*>& ActorSetInstances, const FSpatialHashSettings& Settings)
@@ -178,7 +165,7 @@ FSquare2DGridHelper GetPartitionedActors(const FBox& WorldBounds, const FSpatial
 		LastGridLevel.ForEachIntersectingCells(WorldBounds, [&IntersectingCellCount](const FGridCellCoord2& Coords) { ++IntersectingCellCount; });
 		if (!ensure(IntersectingCellCount == 1))
 		{
-			UE_LOG(LogWorldPartition, Warning, TEXT("Can't find grid cell that encompasses world bounds."));
+			UE_LOGF(LogWorldPartition, Warning, "Can't find grid cell that encompasses world bounds.");
 		}
 	}
 

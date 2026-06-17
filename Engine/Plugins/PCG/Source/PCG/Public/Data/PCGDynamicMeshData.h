@@ -64,7 +64,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="DynamicMesh")
 	PCG_API void SetMaterials(const TArray<UMaterialInterface*>& InMaterials);
-	
+
+	PCG_API void SetMaterials(TArray<UMaterialInterface*>&& InMaterials);
+
 	TArray<TObjectPtr<UMaterialInterface>>& GetMutableMaterials() { return Materials; }
 	const TArray<TObjectPtr<UMaterialInterface>>& GetMaterials() const { return Materials; }
 
@@ -97,11 +99,11 @@ protected:
 
 	mutable UE::Geometry::FDynamicMeshOctree3 DynamicMeshOctree;
 	mutable bool bDynamicMeshOctreeIsDirty = true;
-	mutable FCriticalSection DynamicMeshOctreeLock;
+	mutable PCG::FLock DynamicMeshOctreeLock;
 	
 	mutable FBox CachedBounds = FBox(EForceInit::ForceInit);
 	mutable bool bDynamicMeshBoundsAreDirty = true;
-	mutable UE::FSpinLock DynamicMeshBoundsLock;
+	mutable PCG::FLock DynamicMeshBoundsLock;
 };
 
 #undef UE_API

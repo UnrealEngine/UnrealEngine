@@ -2,10 +2,18 @@
 
 #pragma once
 
+#include "Containers/ContainersFwd.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Math/MathFwd.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "RenderResource.h"
 #include "MeshBatch.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 class FRayTracingGeometry;
+struct FMeshBatch;
 
 enum class ERayTracingInstanceLayer : uint8
 {
@@ -16,7 +24,7 @@ enum class ERayTracingInstanceLayer : uint8
 struct FRayTracingInstance
 {
 	/** The underlying geometry of this instance specification. */
-	const FRayTracingGeometry* Geometry;
+	const FRayTracingGeometry* Geometry = nullptr;
 
 	/**
 	 * Materials for each segment, in the form of mesh batches. We will check whether every segment of the geometry has been assigned a material.
@@ -32,12 +40,12 @@ struct FRayTracingInstance
 		return Materials.Num() != 0;
 	}
 
-	TArrayView<const FMeshBatch> GetMaterials() const
+	TConstArrayView<FMeshBatch> GetMaterials() const
 	{
 		if (OwnsMaterials())
 		{
 			check(MaterialsView.Num() == 0);
-			return TArrayView<const FMeshBatch>(Materials);
+			return TConstArrayView<FMeshBatch>(Materials);
 		}
 		else
 		{
@@ -52,9 +60,6 @@ struct FRayTracingInstance
 	/** Whether the instance is thin geometry (e.g., Hair strands)*/
 	bool bThinGeometry = false;
 
-	UE_DEPRECATED(5.6, "Near/far field assignment is done based on ERayTracingPrimitiveFlags::FarField.")
-	ERayTracingInstanceLayer InstanceLayer = ERayTracingInstanceLayer::NearField;
-
 	/** Mark InstanceMaskAndFlags dirty to be automatically updated in the renderer module (dirty by default).
 	* If caching is used, clean the dirty state by setting it to false so no duplicate update will be performed in the renderer module.
 	*/
@@ -63,7 +68,7 @@ struct FRayTracingInstance
 	/** 
 	* Transforms count. When NumTransforms == 1 we create a single instance. 
 	* When it's more than one we create multiple identical instances with different transforms. 
-	* When GPU transforms are used it is a conservative count. NumTransforms should be less or equal to `InstanceTransforms.Num() 
+	* NumTransforms should be less or equal to the number of GPUScene instances or InstanceTransforms.Num() 
 	*/
 	uint32 NumTransforms = 0;
 
@@ -126,4 +131,14 @@ struct FRayTracingInstance
 	FRayTracingInstance& operator=(FRayTracingInstance&&) = default;
 	~FRayTracingInstance() = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+};
+
+struct FStaticRayTracingInstancesLOD
+{
+	TArray<FRayTracingInstance, TInlineAllocator<1>> Instances;
+};
+
+struct FStaticRayTracingInstances
+{
+	TArray<FStaticRayTracingInstancesLOD, TInlineAllocator<1>> LODs;
 };

@@ -26,7 +26,7 @@ namespace OidcToken
 	{
 	}
 
-	public class TokenResultFile
+	internal class TokenResultFile
 	{
 		public string Token { get; set; }
 		public DateTimeOffset ExpiresAt { get; set; }
@@ -40,7 +40,7 @@ namespace OidcToken
 		}
 	}
 
-	public class TokenStatusFile
+	internal class TokenStatusFile
 	{
 		public string Service { get; set; }
 
@@ -54,13 +54,13 @@ namespace OidcToken
 	}
 
 
-	public class ZenAddOidcTokenRequest
+	internal class ZenAddOidcTokenRequest
 	{
 		public string? ProviderName { get; set; }
 		public string? RefreshToken { get; set; }
 	}
 
-	public class TokenService : IHostedService
+	internal class TokenService : IHostedService
 	{
 		private readonly ILogger<TokenService> Logger;
 		private readonly IHostApplicationLifetime AppLifetime;
@@ -119,15 +119,15 @@ namespace OidcToken
 			{
 				case TokenServiceOptions.TokenServiceMode.Query:
 				{
-					await OutputStatus(providerName, TokenManager.GetStatusForProvider(providerName));
+					await OutputStatus(providerName, await TokenManager.GetStatusForProvider(providerName));
 					break;
 				}
 				case TokenServiceOptions.TokenServiceMode.GetToken:
 				{
-					OidcStatus status = TokenManager.GetStatusForProvider(providerName);
+					OidcStatus status = await TokenManager.GetStatusForProvider(providerName);
 					Logger.LogInformation("Determined status of provider {ProviderName} was {Status}", providerName, status);
 
-					OidcTokenInfo? tokenInfo;
+					IOidcTokenInfo? tokenInfo;
 					if (status == OidcStatus.NotLoggedIn && !Settings.CurrentValue.Unattended)
 					{
 						Logger.LogInformation("Logging in to provider {ProviderName}", providerName);
@@ -183,7 +183,7 @@ namespace OidcToken
 							client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
 							string zenUrl = $"{Settings.CurrentValue.ZenUrl}/auth/oidc/refreshtoken";
-							var request = new ZenAddOidcTokenRequest { ProviderName = providerName, RefreshToken = tokenInfo.RefreshToken };
+							ZenAddOidcTokenRequest request = new ZenAddOidcTokenRequest { ProviderName = providerName, RefreshToken = tokenInfo.RefreshToken };
 							HttpContent content = new StringContent(JsonSerializer.Serialize<ZenAddOidcTokenRequest>(request, TokenServiceStateContext.Default.ZenAddOidcTokenRequest), Encoding.UTF8, "application/json");
 							HttpResponseMessage result = await client.PostAsync(zenUrl, content);
 								
@@ -240,7 +240,7 @@ namespace OidcToken
 			{
 				// verify that the refresh token is valid and actually able to generate a access token
 				await TokenManager.GetAccessToken(service);
-				OidcStatus refreshedStatus = TokenManager.GetStatusForProvider(service);
+				OidcStatus refreshedStatus = await TokenManager.GetStatusForProvider(service);
 				Logger.LogInformation("Determined status of provider {ProviderName} was {Status}", service, refreshedStatus);
 			}
 
@@ -261,11 +261,11 @@ namespace OidcToken
 		}
 	}
 
-	public class UnableToAllocateTokenException : Exception
+	internal class UnableToAllocateTokenException : Exception
 	{
 	}
 
-	public class TokenServiceOptions: IValidatableObject
+	internal class TokenServiceOptions: IValidatableObject
 	{
 		public enum TokenServiceMode
 		{

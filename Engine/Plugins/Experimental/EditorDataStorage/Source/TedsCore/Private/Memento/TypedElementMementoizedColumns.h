@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Memento/TypedElementMementoTranslators.h"
 #include "TypedElementMementoizedColumns.generated.h"
@@ -16,3 +17,17 @@ class UTedsSelectionColumnMementoTranslator final : public UTedsDefaultMementoTr
 public:
 	virtual const UScriptStruct* GetColumnType() const override { return FTypedElementSelectionColumn::StaticStruct(); }
 };
+
+/**
+ * Enable Visibility to be mementoized
+ */
+UCLASS()
+class UTedsVisibilityColumnMementoTranslator final : public UTedsDefaultMementoTranslator
+{
+	GENERATED_BODY()
+public:
+
+	UTedsVisibilityColumnMementoTranslator();
+	virtual const UScriptStruct* GetColumnType() const override;
+};
+

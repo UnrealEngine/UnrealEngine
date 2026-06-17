@@ -4,11 +4,6 @@
 
 #include "Modules/ModuleManager.h"
 
-class FAssetTypeActions_InterchangeBlueprintPipelineBase;
-class FAssetTypeActions_InterchangeEditorBlueprintPipelineBase;
-class FAssetTypeActions_InterchangePipelineBase;
-class FAssetTypeActions_InterchangePythonPipelineBase;
-
 /**
  * The public interface to this module
  */
@@ -37,11 +32,4 @@ public:
 	{
 		return FModuleManager::Get().IsModuleLoaded( "InterchangeEditorPipelines" );
 	}
-
-	TArray<FName> ClassesToUnregisterOnShutdown;
-
-	TSharedPtr<FAssetTypeActions_InterchangeBlueprintPipelineBase> BlueprintPipelineBase_TypeActions;
-	TSharedPtr<FAssetTypeActions_InterchangeEditorBlueprintPipelineBase> BlueprintEditorPipelineBase_TypeActions;
-	TSharedPtr<FAssetTypeActions_InterchangePipelineBase> PipelineBase_TypeActions;
-	TSharedPtr<FAssetTypeActions_InterchangePythonPipelineBase> PythonPipelineBase_TypeActions;
 };

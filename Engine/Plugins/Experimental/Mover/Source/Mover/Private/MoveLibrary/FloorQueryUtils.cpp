@@ -2,10 +2,11 @@
 
 #include "MoveLibrary/FloorQueryUtils.h"
 
-#include "MoverComponent.h"
-#include "Components/CapsuleComponent.h"
-#include "MoveLibrary/MovementUtils.h"
 #include "Engine/World.h"
+#include "Components/CapsuleComponent.h"
+#include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
+#include "MoveLibrary/MovementUtils.h"
+#include "MoverComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FloorQueryUtils)
 
@@ -18,7 +19,7 @@ namespace UE::FloorQueryUtility
 	const float SWEEP_EDGE_REJECT_DISTANCE = 0.15f;
 }
 
-void UFloorQueryUtils::FindFloor(const FMovingComponentSet& MovingComps, float FloorSweepDistance, float MaxWalkSlopeCosine, bool bUseFlatBaseForFloorChecks, const FVector& Location, FFloorCheckResult& OutFloorResult)
+void UFloorQueryUtils::FindFloor(const FMovingComponentSet& MovingComps, const FFloorCheckSettings& FloorCheckSettings, const FVector& Location, FFloorCheckResult& OutFloorResult)
 {
 	if (!MovingComps.UpdatedComponent->IsQueryCollisionEnabled())
 	{
@@ -28,10 +29,78 @@ void UFloorQueryUtils::FindFloor(const FMovingComponentSet& MovingComps, float F
 
 	// Sweep for the floor
 	// TODO: Might need to plug in a different value for LineTraceDistance - using the same value as FloorSweepDistance for now - function takes both so we can plug in different values if needed
-	ComputeFloorDist(MovingComps,FloorSweepDistance, FloorSweepDistance, MaxWalkSlopeCosine, Location, bUseFlatBaseForFloorChecks, OutFloorResult);
+	ComputeFloorDist(MovingComps, FloorCheckSettings, FloorCheckSettings.FloorSweepDistance, Location, OutFloorResult);
+
+	// Perch validation: when using a capsule sweep (not flat base), the sweep uses the full capsule radius
+	// and doesn't account for PerchRadiusThreshold. We need to do a second sweep with a reduced radius
+	// to verify the character can actually stand at this location. This approximates CMC's ComputePerchResult approach.
+	// When using flat base checks, the box shape is already shrunk by PerchRadiusThreshold in FloorSweepTest,
+	// so no additional validation is needed.
+	if (FloorCheckSettings.PerchRadiusThreshold > 0.f
+		&& !FloorCheckSettings.bUseFlatBaseForFloorChecks
+		&& OutFloorResult.bBlockingHit
+		&& !OutFloorResult.bLineTrace)
+	{
+		float PawnRadius = 0.0f;
+		float PawnHalfHeight = 0.0f;
+		if (const UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(MovingComps.UpdatedComponent))
+		{
+			CapsuleComponent->GetScaledCapsuleSize(PawnRadius, PawnHalfHeight);
+		}
+		else if (MovingComps.UpdatedPrimitive.IsValid())
+		{
+			MovingComps.UpdatedPrimitive->CalcBoundingCylinder(PawnRadius, PawnHalfHeight);
+		}
+
+		const float ValidPerchRadius = FMath::Clamp(PawnRadius - FloorCheckSettings.PerchRadiusThreshold, 0.1f, PawnRadius);
+		const FVector UpDirection = MovingComps.MoverComponent->GetUpDirection();
+
+		// Check if the impact point is outside the valid perch radius (i.e., near the capsule edge).
+		// Use HitResult.Location (capsule position at hit time) for the distance calculation.
+		const float DistFromCenterSq = FVector::VectorPlaneProject((OutFloorResult.HitResult.ImpactPoint - OutFloorResult.HitResult.Location), -UpDirection).SizeSquared();
+
+		if (DistFromCenterSq > FMath::Square(ValidPerchRadius))
+		{
+			// The main sweep hit something near the capsule edge. Do a second sweep with the reduced
+			// perch radius to see if there's actually walkable floor under the character's footprint.
+			const float MaxPerchFloorDist = FMath::Max(UE::FloorQueryUtility::MAX_FLOOR_DIST, FloorCheckSettings.FloorSweepDistance);
+			const float PerchSweepDist = MaxPerchFloorDist + PawnRadius;
+
+			FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(ComputePerchResult), false, MovingComps.UpdatedPrimitive->GetOwner());
+			FCollisionResponseParams ResponseParam;
+			UMovementUtils::InitCollisionParams(MovingComps.UpdatedPrimitive.Get(), QueryParams, ResponseParam);
+			const ECollisionChannel CollisionChannel = MovingComps.UpdatedComponent->GetCollisionObjectType();
+
+			const float ShrinkHeight = FMath::Max(0.f, PawnHalfHeight - ValidPerchRadius);
+			const FCollisionShape PerchCapsuleShape = FCollisionShape::MakeCapsule(ValidPerchRadius, PawnHalfHeight - ShrinkHeight);
+			const FVector SweepStart = OutFloorResult.HitResult.Location;
+			const FVector SweepEnd = SweepStart + UpDirection * -(PerchSweepDist + ShrinkHeight);
+
+			FHitResult PerchHit(1.f);
+			const bool bPerchHit = MovingComps.UpdatedComponent->GetWorld()->SweepSingleByChannel(
+				PerchHit, SweepStart, SweepEnd,
+				FRotationMatrix::MakeFromZX(UpDirection, FVector::ForwardVector).ToQuat(),
+				CollisionChannel, PerchCapsuleShape, QueryParams, ResponseParam);
+
+			if (!bPerchHit || !PerchHit.IsValidBlockingHit() || !IsHitSurfaceWalkable(PerchHit, UpDirection, FloorCheckSettings.MaxWalkSlopeCosine))
+			{
+				OutFloorResult.bWalkableFloor = false;
+			}
+		}
+	}
 }
 
-void UFloorQueryUtils::ComputeFloorDist(const FMovingComponentSet& MovingComps, float LineTraceDistance, float FloorSweepDistance, float MaxWalkSlopeCosine, const FVector& Location, bool bUseFlatBaseForFloorChecks, FFloorCheckResult& OutFloorResult)
+void UFloorQueryUtils::FindFloor(const FMovingComponentSet& MovingComps, float FloorSweepDistance, float MaxWalkSlopeCosine, bool bUseFlatBaseForFloorChecks, const FVector& Location, FFloorCheckResult& OutFloorResult, float PerchRadiusThreshold)
+{
+	FFloorCheckSettings Settings;
+	Settings.FloorSweepDistance = FloorSweepDistance;
+	Settings.MaxWalkSlopeCosine = MaxWalkSlopeCosine;
+	Settings.bUseFlatBaseForFloorChecks = bUseFlatBaseForFloorChecks;
+	Settings.PerchRadiusThreshold = PerchRadiusThreshold;
+	FindFloor(MovingComps, Settings, Location, OutFloorResult);
+}
+
+void UFloorQueryUtils::ComputeFloorDist(const FMovingComponentSet& MovingComps, const FFloorCheckSettings& FloorCheckSettings, float LineTraceDistance, const FVector& Location, FFloorCheckResult& OutFloorResult)
 {
 	OutFloorResult.Clear();
 
@@ -43,27 +112,33 @@ void UFloorQueryUtils::ComputeFloorDist(const FMovingComponentSet& MovingComps, 
 	// TODO: pluggable shapes
 	float PawnRadius = 0.0f;
 	float PawnHalfHeight = 0.0f;
-	UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(MovingComps.UpdatedComponent);
-	CapsuleComponent->GetScaledCapsuleSize(PawnRadius, PawnHalfHeight);
-	//MovingComps.UpdatedPrimitive->CalcBoundingCylinder(PawnRadius, PawnHalfHeight);
+	if (UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(MovingComps.UpdatedComponent))
+	{
+		CapsuleComponent->GetScaledCapsuleSize(PawnRadius, PawnHalfHeight);
+	}
+	else if (MovingComps.UpdatedPrimitive.IsValid())
+	{
+		MovingComps.UpdatedPrimitive->CalcBoundingCylinder(PawnRadius, PawnHalfHeight);
+	}
+
 	FVector UpDirection = MovingComps.MoverComponent->GetUpDirection();
 
 	bool bBlockingHit = false;
 	
 	// Sweep test
-	if (FloorSweepDistance > 0.f)
+	if (FloorCheckSettings.FloorSweepDistance > 0.f)
 	{
 		// Use a shorter height to avoid sweeps giving weird results if we start on a surface.
 		// This also allows us to adjust out of penetrations.
 		const float ShrinkScale = 0.9f;
 		const float ShrinkScaleOverlap = 0.1f;
 		float ShrinkHeight = (PawnHalfHeight - PawnRadius) * (1.f - ShrinkScale);
-		float TraceDist = FloorSweepDistance + ShrinkHeight;
+		float TraceDist = FloorCheckSettings.FloorSweepDistance + ShrinkHeight;
 		FCollisionShape CapsuleShape = FCollisionShape::MakeCapsule(PawnRadius, PawnHalfHeight - ShrinkHeight);
 
 		FHitResult Hit(1.f);
 		FVector SweepDirection = UpDirection * -TraceDist;
-		bBlockingHit = FloorSweepTest(MovingComps, Hit, Location, Location + SweepDirection, CollisionChannel, CapsuleShape, QueryParams, ResponseParam, bUseFlatBaseForFloorChecks);
+		bBlockingHit = FloorSweepTest(MovingComps, Hit, Location, Location + SweepDirection, CollisionChannel, CapsuleShape, QueryParams, ResponseParam, FloorCheckSettings.bUseFlatBaseForFloorChecks, FloorCheckSettings.PerchRadiusThreshold);
 
 		if (bBlockingHit)
 		{
@@ -77,12 +152,12 @@ void UFloorQueryUtils::ComputeFloorDist(const FMovingComponentSet& MovingComps, 
 				if (!CapsuleShape.IsNearlyZero())
 				{
 					ShrinkHeight = (PawnHalfHeight - PawnRadius) * (1.f - ShrinkScaleOverlap);
-					TraceDist = FloorSweepDistance + ShrinkHeight;
+					TraceDist = FloorCheckSettings.FloorSweepDistance + ShrinkHeight;
 					SweepDirection = UpDirection * -TraceDist;
 					CapsuleShape.Capsule.HalfHeight = FMath::Max(PawnHalfHeight - ShrinkHeight, CapsuleShape.Capsule.Radius);
 					Hit.Reset(1.f, false);
 
-					bBlockingHit = FloorSweepTest(MovingComps, Hit, Location, Location + SweepDirection, CollisionChannel, CapsuleShape, QueryParams, ResponseParam, bUseFlatBaseForFloorChecks);
+					bBlockingHit = FloorSweepTest(MovingComps, Hit, Location, Location + SweepDirection, CollisionChannel, CapsuleShape, QueryParams, ResponseParam, FloorCheckSettings.bUseFlatBaseForFloorChecks, FloorCheckSettings.PerchRadiusThreshold);
 				}
 			}
 
@@ -93,9 +168,9 @@ void UFloorQueryUtils::ComputeFloorDist(const FMovingComponentSet& MovingComps, 
 			const float SweepResult = FMath::Max(-MaxPenetrationAdjust, Hit.Time * TraceDist - ShrinkHeight);
 
 			OutFloorResult.SetFromSweep(Hit, SweepResult, false);
-			if (Hit.IsValidBlockingHit() && IsHitSurfaceWalkable(Hit, UpDirection, MaxWalkSlopeCosine))
+			if (Hit.IsValidBlockingHit() && IsHitSurfaceWalkable(Hit, UpDirection, FloorCheckSettings.MaxWalkSlopeCosine))
 			{
-				if (SweepResult <= FloorSweepDistance)
+				if (SweepResult <= FloorCheckSettings.FloorSweepDistance)
 				{
 					// Hit within test distance.
 					OutFloorResult.bWalkableFloor = true;
@@ -109,7 +184,7 @@ void UFloorQueryUtils::ComputeFloorDist(const FMovingComponentSet& MovingComps, 
 	// We do however want to try a line trace if the sweep was stuck in penetration.
 	if (!OutFloorResult.bBlockingHit && !OutFloorResult.HitResult.bStartPenetrating)
 	{
-		OutFloorResult.FloorDist = FloorSweepDistance;
+		OutFloorResult.FloorDist = FloorCheckSettings.FloorSweepDistance;
 		return;
 	}
 
@@ -133,7 +208,7 @@ void UFloorQueryUtils::ComputeFloorDist(const FMovingComponentSet& MovingComps, 
 			const float LineResult = FMath::Max(-MaxPenetrationAdjust, Hit.Time * TraceDist - ShrinkHeight);
 			
 			OutFloorResult.bBlockingHit = true;
-			if (LineResult <= LineTraceDistance && IsHitSurfaceWalkable(Hit, UpDirection, MaxWalkSlopeCosine))
+			if (LineResult <= LineTraceDistance && IsHitSurfaceWalkable(Hit, UpDirection, FloorCheckSettings.MaxWalkSlopeCosine))
 			{
 				OutFloorResult.SetFromLineTrace(Hit, OutFloorResult.FloorDist, LineResult, true);
 				return;
@@ -145,7 +220,19 @@ void UFloorQueryUtils::ComputeFloorDist(const FMovingComponentSet& MovingComps, 
 	OutFloorResult.bWalkableFloor = false;
 }
 
-bool UFloorQueryUtils::FloorSweepTest(const FMovingComponentSet& MovingComps, FHitResult& OutHit, const FVector& Start, const FVector& End, ECollisionChannel TraceChannel, const struct FCollisionShape& CollisionShape, const struct FCollisionQueryParams& Params, const struct FCollisionResponseParams& ResponseParam, bool bUseFlatBaseForFloorChecks)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void UFloorQueryUtils::ComputeFloorDist(const FMovingComponentSet& MovingComps, float LineTraceDistance, float FloorSweepDistance, float MaxWalkSlopeCosine, const FVector& Location, bool bUseFlatBaseForFloorChecks, FFloorCheckResult& OutFloorResult, float PerchRadiusThreshold)
+{
+	FFloorCheckSettings Settings;
+	Settings.FloorSweepDistance = FloorSweepDistance;
+	Settings.MaxWalkSlopeCosine = MaxWalkSlopeCosine;
+	Settings.bUseFlatBaseForFloorChecks = bUseFlatBaseForFloorChecks;
+	Settings.PerchRadiusThreshold = PerchRadiusThreshold;
+	ComputeFloorDist(MovingComps, Settings, LineTraceDistance, Location, OutFloorResult);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool UFloorQueryUtils::FloorSweepTest(const FMovingComponentSet& MovingComps, FHitResult& OutHit, const FVector& Start, const FVector& End, ECollisionChannel TraceChannel, const struct FCollisionShape& CollisionShape, const struct FCollisionQueryParams& Params, const struct FCollisionResponseParams& ResponseParam, bool bUseFlatBaseForFloorChecks, float PerchRadiusThreshold)
 {
 	const FVector DirAwayFromFloor = (Start - End).GetSafeNormal();
 	if (!MovingComps.UpdatedPrimitive.IsValid() || !DirAwayFromFloor.IsNormalized())
@@ -164,7 +251,8 @@ bool UFloorQueryUtils::FloorSweepTest(const FMovingComponentSet& MovingComps, FH
 		// Test with a box that is enclosed by the capsule: 2 checks at different rotations to get a good approximation of a circular flat bottom.
 		const float CapsuleRadius = CollisionShape.GetCapsuleRadius();
 		const float CapsuleHeight = CollisionShape.GetCapsuleHalfHeight();
-		const FCollisionShape BoxShape = FCollisionShape::MakeBox(FVector(CapsuleRadius * 0.707f, CapsuleRadius * 0.707f, CapsuleHeight));
+		const float EffectiveRadius = FMath::Max(0.1f, CapsuleRadius - PerchRadiusThreshold);
+		const FCollisionShape BoxShape = FCollisionShape::MakeBox(FVector(EffectiveRadius * 0.707f, EffectiveRadius * 0.707f, CapsuleHeight));
 
 		// First test with the box rotated so the corners are along the major axes (ie rotated 45 degrees).
 		const FQuat Rotate45LocalYaw = FQuat::MakeFromEuler(FVector(0.0f, 0.0f, 45.0f));
@@ -225,6 +313,32 @@ bool UFloorQueryUtils::IsWithinEdgeTolerance(const FVector& CapsuleLocation, con
 	const float ReducedRadiusSq = FMath::Square(FMath::Max(UE::FloorQueryUtility::SWEEP_EDGE_REJECT_DISTANCE + UE_KINDA_SMALL_NUMBER, CapsuleRadius - UE::FloorQueryUtility::SWEEP_EDGE_REJECT_DISTANCE));
 	return DistFromCenterSq < ReducedRadiusSq;
 }
+
+
+void UFloorQueryUtils::TryFindFloor(UMoverComponent* MoverComp, OUT bool& DidFindWalkableFloor, OUT FFloorCheckResult& OutFloorResult)
+{
+	DidFindWalkableFloor = false;
+
+	if (MoverComp && MoverComp->GetUpdatedComponent())
+	{
+		if (const UCommonLegacyMovementSettings* CommonLegacySettings = MoverComp->FindSharedSettings<UCommonLegacyMovementSettings>())
+		{
+			const FVector Location = MoverComp->GetUpdatedComponent()->GetComponentLocation();
+			const FMovingComponentSet MovingComps(MoverComp);
+
+			FFloorCheckSettings FloorCheckSettings;
+			FloorCheckSettings.FloorSweepDistance = CommonLegacySettings->FloorSweepDistance;
+			FloorCheckSettings.MaxWalkSlopeCosine = CommonLegacySettings->MaxWalkSlopeCosine;
+			FloorCheckSettings.bUseFlatBaseForFloorChecks = CommonLegacySettings->bUseFlatBaseForFloorChecks;
+			FloorCheckSettings.PerchRadiusThreshold = CommonLegacySettings->PerchRadiusThreshold;
+
+			UFloorQueryUtils::FindFloor(MovingComps, FloorCheckSettings, Location, OutFloorResult);
+
+			DidFindWalkableFloor = OutFloorResult.IsWalkableFloor();
+		}
+	}
+}
+
 
 void FFloorCheckResult::SetFromSweep(const FHitResult& InHit, const float InSweepFloorDist, const bool bIsWalkableFloor)
 {

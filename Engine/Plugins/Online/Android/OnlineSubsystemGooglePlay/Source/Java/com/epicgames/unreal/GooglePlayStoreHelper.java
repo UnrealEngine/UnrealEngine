@@ -9,12 +9,17 @@ import androidx.annotation.Nullable;
 
 import com.android.billingclient.api.BillingClient;
 import com.android.billingclient.api.BillingClientStateListener;
+import com.android.billingclient.api.BillingConfig;
+import com.android.billingclient.api.BillingConfigResponseListener;
 import com.android.billingclient.api.BillingFlowParams;
 import com.android.billingclient.api.BillingResult;
 import com.android.billingclient.api.AcknowledgePurchaseParams;
 import com.android.billingclient.api.AcknowledgePurchaseResponseListener;
+import com.android.billingclient.api.AlternativeBillingOnlyAvailabilityListener;
+import com.android.billingclient.api.AlternativeBillingOnlyInformationDialogListener;
 import com.android.billingclient.api.ConsumeParams;
 import com.android.billingclient.api.ConsumeResponseListener;
+import com.android.billingclient.api.GetBillingConfigParams;
 import com.android.billingclient.api.PendingPurchasesParams;
 import com.android.billingclient.api.ProductDetails;
 import com.android.billingclient.api.ProductDetailsResponseListener;
@@ -22,6 +27,7 @@ import com.android.billingclient.api.Purchase;
 import com.android.billingclient.api.PurchasesResponseListener;
 import com.android.billingclient.api.PurchasesUpdatedListener;
 import com.android.billingclient.api.QueryProductDetailsParams;
+import com.android.billingclient.api.QueryProductDetailsResult;
 import com.android.billingclient.api.QueryPurchasesParams;
 import com.android.vending.billing.util.Base64; //WMM should use different base64 here.
 
@@ -35,11 +41,30 @@ import java.util.stream.Collectors;
 
 public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListener
 {
+	// FORT-1067735 discount-offer wire-format constants.
+	// Mirror EOnlineStoreOfferDiscountType in
+	// Engine/Plugins/Online/OnlineSubsystem/Source/Public/Interfaces/OnlineStoreInterfaceV2.h.
+	// Java enums don't cross JNI cleanly, so we transmit raw int ordinals across the boundary.
+	private static final int DISCOUNT_TYPE_NOT_ON_SALE = 0;
+	private static final int DISCOUNT_TYPE_PAY_AMOUNT = 3;
+	// Number of leading offer-token characters logged in [FORT-1067735] traces. The full token is
+	// long and opaque; the prefix is sufficient to correlate query and purchase log lines.
+	private static final int OFFER_TOKEN_LOG_PREVIEW_LEN = 8;
+
 	// Our IAB helper interface provided by google.
 	private final BillingClient Client;
+	
+	// The IAP Billing config.
+	private BillingConfig ClientBillingConfig;
 
 	// Flag that determines whether the store is ready to use.
 	private boolean bIsIapSetup = false;
+
+	// Flag of if alternative billing only was set up
+	private boolean bIsAlternativeBillingOnlyActive = false;
+
+	// Cached result of isAlternativeBillingOnlyAvailableAsync
+	private boolean bIsAlternativeBillingOnlyAvailable = false;
 
 	// Output device for log messages.
 	private final Logger Log;
@@ -47,7 +72,7 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 	// Cache access to the games activity.
 	private final GameActivity MainActivity;
 
-	public GooglePlayStoreHelper(GameActivity InGameActivity, Logger InLog)
+	public GooglePlayStoreHelper(GameActivity InGameActivity, Logger InLog, boolean InEnableAlternativeBillingOnly)
 	{
 		Log = InLog;
 		Log.debug("[GooglePlayStoreHelper] - GooglePlayStoreHelper");
@@ -55,12 +80,21 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 		MainActivity = InGameActivity;
 
 		PendingPurchasesParams PendingPurchases = PendingPurchasesParams.newBuilder()
-				.enableOneTimeProducts()
-				.build();
+			.enableOneTimeProducts()
+			.build();
 
-		Client = BillingClient.newBuilder(MainActivity)
+		BillingClient.Builder BillingClientBuilder = BillingClient.newBuilder(MainActivity)
 			.setListener(this)
 			.enablePendingPurchases(PendingPurchases)
+			.enableAutoServiceReconnection();
+		
+		if (InEnableAlternativeBillingOnly)
+		{
+			bIsAlternativeBillingOnlyActive = true;
+			BillingClientBuilder.enableAlternativeBillingOnly();
+		}
+		
+		Client = BillingClientBuilder
 			.build();
 
 		Client.startConnection(new BillingClientStateListener() {
@@ -71,6 +105,32 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 				{
 					bIsIapSetup = true;
 					Log.debug("[GooglePlayStoreHelper] - In-app billing supported for " + MainActivity.getPackageName());
+
+					Client.getBillingConfigAsync(GetBillingConfigParams.newBuilder().build(), new BillingConfigResponseListener()
+					{
+						@Override
+						public void onBillingConfigResponse(BillingResult billingResult, BillingConfig billingConfig)
+						{
+							if (billingResult.getResponseCode() == BillingClient.BillingResponseCode.OK && billingConfig != null)
+							{
+								Log.debug("[GooglePlayStoreHelper] - Billing Config is now valid");
+								ClientBillingConfig = billingConfig;
+							}
+						}
+					});
+
+					if (bIsAlternativeBillingOnlyActive)
+					{
+						Client.isAlternativeBillingOnlyAvailableAsync(new AlternativeBillingOnlyAvailabilityListener() {
+							@Override
+							public void onAlternativeBillingOnlyAvailabilityResponse(
+								BillingResult billingResult) 
+								{
+									bIsAlternativeBillingOnlyAvailable = billingResult.getResponseCode() == BillingClient.BillingResponseCode.OK;
+									Log.debug("[GooglePlayStoreHelper] - bIsAlternativeBillingOnlyAvailable: " + bIsAlternativeBillingOnlyAvailable + " error " + TranslateBillingResult(billingResult));
+								}
+						});
+					}
 				}
 				else
 				{
@@ -85,6 +145,53 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 				bIsIapSetup = false;
 			}
 		});
+	}
+	
+	@Override
+	public String GetBillingCountryCode()
+	{
+		Log.debug("[GooglePlayStoreHelper] - GetBillingCountryCode");
+		if (ClientBillingConfig != null)
+		{
+			return ClientBillingConfig.getCountryCode();
+		}
+		Log.debug("[GooglePlayStoreHelper] - ClientBillingConfig is invalid. Can't get the country code.");
+		return "";
+	}
+
+	@Override
+	public boolean GetIsAlternativeBillingOnlyAvailable()
+	{
+		Log.debug("[GooglePlayStoreHelper] - GetIsAlternativeBillingOnlyAvailable");
+		
+		return bIsAlternativeBillingOnlyAvailable;
+	}
+
+	@Override
+	public boolean ShowAlternativeBillingOnlyInformationDialog()
+	{
+		if (!bIsAlternativeBillingOnlyActive)
+		{
+			return true;
+		}
+
+		AlternativeBillingOnlyInformationDialogListener listener =
+			new AlternativeBillingOnlyInformationDialogListener() {
+				@Override
+				public void onAlternativeBillingOnlyInformationDialogResponse(
+					BillingResult billingResult) {
+						Log.debug("[GooglePlayStoreHelper] - NativeAlternativeBillingOnlyInformationDialogComplete");
+						NativeAlternativeBillingOnlyInformationDialogComplete(billingResult.getResponseCode());
+					}
+			};
+
+		Log.debug("[GooglePlayStoreHelper] - showAlternativeBillingOnlyInformationDialog");
+		BillingResult billingResult =
+			Client.showAlternativeBillingOnlyInformationDialog(MainActivity,
+				listener);
+
+		Log.debug("[GooglePlayStoreHelper] - showAlternativeBillingOnlyInformationDialog return " + TranslateBillingResult(billingResult));
+		return billingResult.getResponseCode() == BillingClient.BillingResponseCode.OK;
 	}
 
 	///////////////////////////////////////////////////////
@@ -136,7 +243,7 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 				// called from any thread and all the asynchronous callbacks will be returned on the same thread" those callbacks may be called on different 
 				// threads if invoked from JNI.
 				@Override
-				public synchronized void onProductDetailsResponse(@NonNull BillingResult Result, @NonNull List<ProductDetails> ProductDetailsList)
+				public synchronized void onProductDetailsResponse(@NonNull BillingResult Result, @NonNull QueryProductDetailsResult ProductDetailsList)
 				{
 					if(AwaitingResponseCount <= 0)
 					{
@@ -145,23 +252,23 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 					int ResponseCode = Result.getResponseCode();
 					if(ResponseCode == BillingClient.BillingResponseCode.OK)
 					{
-						AllProductDetails.addAll(ProductDetailsList);
+						AllProductDetails.addAll(ProductDetailsList.getProductDetailsList());
 						AwaitingResponseCount -= 1;
-						Log.debug("[GooglePlayStoreHelper] - QueryInAppPurchases - Received new " + ProductDetailsList.size() + " products. Waiting for additional responses: " + (AwaitingResponseCount > 0));
+						Log.debug("[GooglePlayStoreHelper] - QueryInAppPurchases - Received new " + ProductDetailsList.getProductDetailsList().size() + " products. Waiting for additional responses: " + (AwaitingResponseCount > 0));
 						if (AwaitingResponseCount == 0)
 						{
 							Log.debug("[GooglePlayStoreHelper] - QueryInAppPurchases - ProductDetails:" + AllProductDetails.toString());
 							Log.debug("[GooglePlayStoreHelper] - QueryInAppPurchases " + AllProductDetails.size() + " items - Success!");
 
 							ListOfProductDetailsAsArrays DetailArrays = new ListOfProductDetailsAsArrays(AllProductDetails);
-							NativeQueryComplete(BillingClient.BillingResponseCode.OK, DetailArrays.ProductIds, DetailArrays.Titles, DetailArrays.Descriptions, DetailArrays.Prices, DetailArrays.PricesRaw, DetailArrays.CurrencyCodes);
+							NativeQueryComplete(BillingClient.BillingResponseCode.OK, DetailArrays.ProductIds, DetailArrays.Titles, DetailArrays.Descriptions, DetailArrays.Prices, DetailArrays.PricesRaw, DetailArrays.CurrencyCodes, DetailArrays.RegularPrices, DetailArrays.RegularPricesRaw, DetailArrays.DiscountTypes);
 						}
 					}
 					else
 					{
 						AwaitingResponseCount = 0;
 						Log.debug("[GooglePlayStoreHelper] - QueryInAppPurchases - Failed with: " + TranslateBillingResult(Result));
-						NativeQueryComplete(ResponseCode, null, null, null, null, null, null);
+						NativeQueryComplete(ResponseCode, null, null, null, null, null, null, null, null, null);
 					}
 
 					if (AwaitingResponseCount == 0)
@@ -218,12 +325,12 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 		QueryProductDetailsParams Params = CreateQueryProductDetailsParams(ProductIds, CommonProductType);
 		Client.queryProductDetailsAsync(Params, new ProductDetailsResponseListener() {
 			@Override
-			public void onProductDetailsResponse(@NonNull BillingResult Result, @NonNull List<ProductDetails> ProductDetailsList)
+			public void onProductDetailsResponse(@NonNull BillingResult Result, @NonNull QueryProductDetailsResult ProductDetailsList)
 			{
 				if(Result.getResponseCode() == BillingClient.BillingResponseCode.OK)
 				{
-					Log.debug("[GooglePlayStoreHelper] - BeginPurchase - CreateBillingFlowParams with " + ProductDetailsList.stream().map(ProductDetails::getName).collect(Collectors.joining(",")));
-					final BillingFlowParams Params = CreateBillingFlowParams(ProductIds, ProductDetailsList, ObfuscatedAccountId);
+					Log.debug("[GooglePlayStoreHelper] - BeginPurchase - CreateBillingFlowParams with " + ProductDetailsList.getProductDetailsList().stream().map(ProductDetails::getName).collect(Collectors.joining(",")));
+					final BillingFlowParams Params = CreateBillingFlowParams(ProductIds, ProductDetailsList.getProductDetailsList(), ObfuscatedAccountId);
 					if(Params == null)
 					{
 						Log.debug("[GooglePlayStoreHelper] - BeginPurchase - Failed! Matching products may not exist in the store");
@@ -235,7 +342,7 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 					{
 						@Override
 						public void run() {
-							Log.debug("[GooglePlayStoreHelper] - BeginPurchase - launchBillingFlow " + ProductDetailsList.stream().map(ProductDetails::getName).collect(Collectors.joining(",")));
+							Log.debug("[GooglePlayStoreHelper] - BeginPurchase - launchBillingFlow " + ProductDetailsList.getProductDetailsList().stream().map(ProductDetails::getName).collect(Collectors.joining(",")));
 							BillingResult Result = Client.launchBillingFlow(MainActivity, Params);
 							int ResponseCode = Result.getResponseCode();
 							if (ResponseCode != BillingClient.BillingResponseCode.OK)
@@ -303,12 +410,12 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 							QueryProductDetailsParams QuerySubs = CreateQueryProductDetailsParams(StoreProductIds, BillingClient.ProductType.SUBS);
 							Client.queryProductDetailsAsync(QuerySubs, new ProductDetailsResponseListener() {
 								@Override
-								public void onProductDetailsResponse(@NonNull BillingResult Result, @NonNull List<ProductDetails> ProductDetailsList)
+								public void onProductDetailsResponse(@NonNull BillingResult Result, @NonNull QueryProductDetailsResult ProductDetailsList)
 								{
 									int ResponseCode = Result.getResponseCode();
 									if (ResponseCode == BillingClient.BillingResponseCode.OK)
 									{
-										Set<String> SubscriptionProductIds = GetSubscriptionStoreProductIds(ProductDetailsList);
+										Set<String> SubscriptionProductIds = GetSubscriptionStoreProductIds(ProductDetailsList.getProductDetailsList());
 										ListOfPurchasesAsArrays PurchasesArrays = new ListOfPurchasesAsArrays(AllProducts, SubscriptionProductIds);
 										NativeQueryExistingPurchasesComplete(ResponseCode, PurchasesArrays.OwnedProducts, PurchasesArrays.PurchaseStates, PurchasesArrays.ProductTokens, PurchasesArrays.Receipts, PurchasesArrays.Signatures);
 									}
@@ -396,12 +503,12 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 			QueryProductDetailsParams QuerySubs = CreateQueryProductDetailsParams(StoreProductIds, BillingClient.ProductType.SUBS);
 			Client.queryProductDetailsAsync(QuerySubs, new ProductDetailsResponseListener() {
 				@Override
-				public void onProductDetailsResponse(@NonNull BillingResult Result, @NonNull List<ProductDetails> ProductDetailsList)
+				public void onProductDetailsResponse(@NonNull BillingResult Result, @NonNull QueryProductDetailsResult ProductDetailsList)
 				{
 					int responseCode = Result.getResponseCode();
 					if (responseCode == BillingClient.BillingResponseCode.OK)
 					{
-						Set<String> SubscriptionProductIds = GetSubscriptionStoreProductIds(ProductDetailsList);
+						Set<String> SubscriptionProductIds = GetSubscriptionStoreProductIds(ProductDetailsList.getProductDetailsList());
 
 						for (Purchase UpdatedPurchase : UpdatedPurchases)
 						{
@@ -434,6 +541,62 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 	// Some helpers
 
 	/**
+	 * Result of selecting the relevant entries from ProductDetails.getOneTimePurchaseOfferDetailsList()
+	 * for a multi-offer one-time product. Either or both fields may be null:
+	 *   DefaultOffer == null  &&  DiscountOffer == null  -> the product had no list (legacy single-offer config)
+	 *   DefaultOffer != null  &&  DiscountOffer == null  -> multi-offer product with no active discount
+	 *   DefaultOffer != null  &&  DiscountOffer != null  -> multi-offer product with discount (FORT-1067735 case)
+	 *   DefaultOffer == null  &&  DiscountOffer != null  -> defensive: list contained only discount entries, no default
+	 */
+	static class OneTimeOfferSelection
+	{
+		ProductDetails.OneTimePurchaseOfferDetails DefaultOffer;   // first entry where getOfferId() == null
+		ProductDetails.OneTimePurchaseOfferDetails DiscountOffer;  // first entry where getOfferId() != null
+	}
+
+	/**
+	 * Select the default and (optionally) discount one-time-purchase offers for a product.
+	 *
+	 * Per Google Play Billing Library v6+ conventions:
+	 *   - The entry with offerId == null is the default/full-priced offer.
+	 *   - Entries with non-null offerId are discount/preorder/rental offers.
+	 *
+	 * This helper is the single source of truth for "which offer represents the regular price"
+	 * vs "which offer we charge for". Used by both ListOfProductDetailsAsArrays (query path)
+	 * and EncodedProductId.CreateProductDetailsParams (purchase path) so the advertised price
+	 * and the charged price cannot drift.
+	 *
+	 * Returns a selection whose fields are both null when getOneTimePurchaseOfferDetailsList()
+	 * returns null (legacy single-offer product). Callers should fall back to the deprecated
+	 * singular getOneTimePurchaseOfferDetails() in that case.
+	 */
+	static OneTimeOfferSelection SelectOneTimeOffers(ProductDetails Product)
+	{
+		OneTimeOfferSelection Result = new OneTimeOfferSelection();
+		List<ProductDetails.OneTimePurchaseOfferDetails> OfferList = Product.getOneTimePurchaseOfferDetailsList();
+		if (OfferList == null || OfferList.isEmpty())
+		{
+			return Result;
+		}
+		for (ProductDetails.OneTimePurchaseOfferDetails Offer : OfferList)
+		{
+			if (Offer.getOfferId() == null && Result.DefaultOffer == null)
+			{
+				Result.DefaultOffer = Offer;
+			}
+			else if (Offer.getOfferId() != null && Result.DiscountOffer == null)
+			{
+				Result.DiscountOffer = Offer;
+			}
+			if (Result.DefaultOffer != null && Result.DiscountOffer != null)
+			{
+				break;
+			}
+		}
+		return Result;
+	}
+
+	/**
 	 * Helper to convert Google Billing library received data to be passed to native calls
 	 */
 	class ListOfProductDetailsAsArrays
@@ -444,6 +607,11 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 		public String[] Prices;
 		public long[] PricesRaw;
 		public String[] CurrencyCodes;
+		// FORT-1067735 discount-offer fields. RegularPrices[i] is "" / RegularPricesRaw[i] is -1 /
+		// DiscountTypes[i] is 0 (NotOnSale) when product[i] is not on sale.
+		public String[] RegularPrices;
+		public long[] RegularPricesRaw;
+		public int[] DiscountTypes;
 
 		private int ComputeTotalEntryCount(List<ProductDetails> InProductDetailsList)
 		{
@@ -488,6 +656,9 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 			Prices = new String[TotalEntryCount];
 			PricesRaw = new long[TotalEntryCount];
 			CurrencyCodes = new String[TotalEntryCount];
+			RegularPrices = new String[TotalEntryCount];
+			RegularPricesRaw = new long[TotalEntryCount];
+			DiscountTypes = new int[TotalEntryCount];
 
 			int Index = 0;
 			for (ProductDetails ThisProduct : InProductDetailsList)
@@ -501,18 +672,62 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 				switch(ThisProduct.getProductType())
 				{
 					case BillingClient.ProductType.INAPP:
-						ProductDetails.OneTimePurchaseOfferDetails PriceDetails = ThisProduct.getOneTimePurchaseOfferDetails();
-						Log.debug("[GooglePlayStoreHelper] - price: " + PriceDetails.getFormattedPrice());
-						Log.debug("[GooglePlayStoreHelper] - price_amount_micros: " + PriceDetails.getPriceAmountMicros());
-						Log.debug("[GooglePlayStoreHelper] - price_currency_code: " + PriceDetails.getPriceCurrencyCode());
+					{
+						// FORT-1067735: prefer the multi-offer list (getOneTimePurchaseOfferDetailsList) when present
+						// so we can apply Play Console discount offers and surface strikethrough pricing to the engine.
+						// Fall back to the singular getOneTimePurchaseOfferDetails() for legacy single-offer products.
+						OneTimeOfferSelection Selection = SelectOneTimeOffers(ThisProduct);
 
 						ProductIds[Index] = ThisProduct.getProductId();
-						Prices[Index] = PriceDetails.getFormattedPrice();
-						PricesRaw[Index] = PriceDetails.getPriceAmountMicros();
-						CurrencyCodes[Index] = PriceDetails.getPriceCurrencyCode();
+						// Default discount sentinels — overwritten below in the default+discount case.
+						RegularPrices[Index] = "";
+						RegularPricesRaw[Index] = -1;
+						DiscountTypes[Index] = DISCOUNT_TYPE_NOT_ON_SALE;
+
+						if (Selection.DefaultOffer != null && Selection.DiscountOffer != null)
+						{
+							// Multi-offer product with active discount: advertise discount as current, default as regular.
+							Prices[Index] = Selection.DiscountOffer.getFormattedPrice();
+							PricesRaw[Index] = Selection.DiscountOffer.getPriceAmountMicros();
+							CurrencyCodes[Index] = Selection.DiscountOffer.getPriceCurrencyCode();
+							RegularPrices[Index] = Selection.DefaultOffer.getFormattedPrice();
+							RegularPricesRaw[Index] = Selection.DefaultOffer.getPriceAmountMicros();
+							DiscountTypes[Index] = DISCOUNT_TYPE_PAY_AMOUNT;
+							String OfferTokenPreview = Selection.DiscountOffer.getOfferToken();
+							OfferTokenPreview = (OfferTokenPreview != null && OfferTokenPreview.length() > OFFER_TOKEN_LOG_PREVIEW_LEN) ? OfferTokenPreview.substring(0, OFFER_TOKEN_LOG_PREVIEW_LEN) + "..." : OfferTokenPreview;
+							Log.debug("[GooglePlayStoreHelper] - multi-offer with discount for " + ThisProduct.getProductId() + ": default=" + Selection.DefaultOffer.getFormattedPrice() + " discount=" + Selection.DiscountOffer.getFormattedPrice() + " offerToken=" + OfferTokenPreview);
+						}
+						else if (Selection.DefaultOffer != null)
+						{
+							// Multi-offer product, no active discount.
+							Prices[Index] = Selection.DefaultOffer.getFormattedPrice();
+							PricesRaw[Index] = Selection.DefaultOffer.getPriceAmountMicros();
+							CurrencyCodes[Index] = Selection.DefaultOffer.getPriceCurrencyCode();
+							Log.debug("[GooglePlayStoreHelper] - multi-offer default-only for " + ThisProduct.getProductId() + ": price=" + Selection.DefaultOffer.getFormattedPrice());
+						}
+						else if (Selection.DiscountOffer != null)
+						{
+							// Defensive: list contained only non-null-offerId entries with no default. No strikethrough baseline.
+							Prices[Index] = Selection.DiscountOffer.getFormattedPrice();
+							PricesRaw[Index] = Selection.DiscountOffer.getPriceAmountMicros();
+							CurrencyCodes[Index] = Selection.DiscountOffer.getPriceCurrencyCode();
+							Log.debug("[GooglePlayStoreHelper] - multi-offer discount-only (no default present) for " + ThisProduct.getProductId() + ": price=" + Selection.DiscountOffer.getFormattedPrice());
+						}
+						else
+						{
+							// Legacy product: getOneTimePurchaseOfferDetailsList() returned null. Use the singular getter.
+							ProductDetails.OneTimePurchaseOfferDetails PriceDetails = ThisProduct.getOneTimePurchaseOfferDetails();
+							Log.debug("[GooglePlayStoreHelper] - legacy single-offer for " + ThisProduct.getProductId() + " price: " + PriceDetails.getFormattedPrice());
+							Log.debug("[GooglePlayStoreHelper] - price_amount_micros: " + PriceDetails.getPriceAmountMicros());
+							Log.debug("[GooglePlayStoreHelper] - price_currency_code: " + PriceDetails.getPriceCurrencyCode());
+							Prices[Index] = PriceDetails.getFormattedPrice();
+							PricesRaw[Index] = PriceDetails.getPriceAmountMicros();
+							CurrencyCodes[Index] = PriceDetails.getPriceCurrencyCode();
+						}
 
 						Index ++;
 						break;
+					}
 					case BillingClient.ProductType.SUBS:
 						for (ProductDetails.SubscriptionOfferDetails SubsOfferDetails: ThisProduct.getSubscriptionOfferDetails())
 						{
@@ -535,6 +750,10 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 								Prices[Index] = PricingPhase.getFormattedPrice();
 								PricesRaw[Index] = PricingPhase.getPriceAmountMicros();
 								CurrencyCodes[Index] = PricingPhase.getPriceCurrencyCode();
+								// FORT-1067735 sentinels: subscriptions are out of scope for discount-offer handling.
+								RegularPrices[Index] = "";
+								RegularPricesRaw[Index] = -1;
+								DiscountTypes[Index] = DISCOUNT_TYPE_NOT_ON_SALE;
 
 								Index++;
 								PricingPhaseIndex++;
@@ -546,6 +765,10 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 									Prices[Index] = PricingPhase.getFormattedPrice();
 									PricesRaw[Index] = PricingPhase.getPriceAmountMicros();
 									CurrencyCodes[Index] = PricingPhase.getPriceCurrencyCode();
+									// FORT-1067735 sentinels: subscriptions are out of scope for discount-offer handling.
+									RegularPrices[Index] = "";
+									RegularPricesRaw[Index] = -1;
+									DiscountTypes[Index] = DISCOUNT_TYPE_NOT_ON_SALE;
 									Index++;
 								}
 							}
@@ -718,11 +941,28 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 			}
 			else
 			{
-				// If a ProductDetails matches the StoreProductId then build ProductDetailsParams from it
+				// FORT-1067735: For multi-offer one-time products, select the discount offer (or fall back to the default)
+				// and pass its OfferToken to BillingFlowParams. Without setOfferToken, Google Play defaults to the full-priced
+				// offer regardless of what the UI advertised. For legacy single-offer products (list is null/empty),
+				// SelectOneTimeOffers returns both fields null and we build the params without setOfferToken — today's behavior.
 				return InProductDetails.stream()
 					.filter(Details -> Details.getProductId().equals(StoreProductId) && Details.getProductType().equals(BillingClient.ProductType.INAPP))
 					.findFirst()
-					.map(Details -> BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(Details).build())
+					.map(Details -> {
+						OneTimeOfferSelection Sel = SelectOneTimeOffers(Details);
+						ProductDetails.OneTimePurchaseOfferDetails Chosen = (Sel.DiscountOffer != null) ? Sel.DiscountOffer : Sel.DefaultOffer;
+						BillingFlowParams.ProductDetailsParams.Builder Builder =
+							BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(Details);
+						if (Chosen != null)
+						{
+							String OfferTokenPreview = Chosen.getOfferToken();
+							OfferTokenPreview = (OfferTokenPreview != null && OfferTokenPreview.length() > OFFER_TOKEN_LOG_PREVIEW_LEN) ? OfferTokenPreview.substring(0, OFFER_TOKEN_LOG_PREVIEW_LEN) + "..." : OfferTokenPreview;
+							// Log.debug not available on the static EncodedProductId class — caller's BeginPurchase already logs the product id.
+							android.util.Log.d("GooglePlayStoreHelper", "[FORT-1067735] applying offer token for " + StoreProductId + " token=" + OfferTokenPreview);
+							Builder.setOfferToken(Chosen.getOfferToken());
+						}
+						return Builder.build();
+					})
 					.orElse(null);
 			}
 		}
@@ -865,9 +1105,10 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 	}
 
 	// Callback that notify the C++ implementation that a task has completed
-	public native void NativeQueryComplete(int ResponseCode, String[] ProductIds, String[] Titles, String[] Descriptions, String[] Prices, long[] PricesRaw, String[] CurrencyCodes);
+	public native void NativeQueryComplete(int ResponseCode, String[] ProductIds, String[] Titles, String[] Descriptions, String[] Prices, long[] PricesRaw, String[] CurrencyCodes, String[] RegularPrices, long[] RegularPricesRaw, int[] DiscountTypes);
 	public native void NativePurchaseComplete(int ResponseCode, String[] ProductIds, int PurchaseState, String ProductToken, String ReceiptData, String Signature);
 	public native void NativeQueryExistingPurchasesComplete(int ResponseCode, String[][] ProductIds, int[] PurchaseState, String[] ProductTokens, String[] ReceiptsData, String[] Signatures);
 	public native void NativeConsumeComplete(int ResponseCode, String PurchaseToken);
 	public native void NativeAcknowledgeComplete(int ResponseCode, String PurchaseToken);
+	public native void NativeAlternativeBillingOnlyInformationDialogComplete(int ResponseCode);
 }

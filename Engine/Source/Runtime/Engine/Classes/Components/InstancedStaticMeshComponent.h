@@ -34,6 +34,7 @@ class FInstancedShadowMap2D;
 class FStaticMeshInstanceData;
 class FISMInstanceUpdateChangeSet;
 struct FInstanceUpdateComponentDesc;
+class FInstancedMeshComponentBodies;
 
 USTRUCT()
 struct FInstancedStaticMeshInstanceData
@@ -245,6 +246,15 @@ private:
 	/** Internally used to know when CalcBounds is called by UpdateBounds. */
 	uint8 bIsUpdatingBounds : 1;
 
+#if WITH_EDITORONLY_DATA
+	/** Set in OnAsyncCreatePhysicsStateBegin_GameThread to signal that BodyInstance.WalkableSlopeOverride
+	 *  was pre-cached from BodySetup on GT, so the worker-side FInstancedMeshComponentBodies::CreateAll
+	 *  must skip its own (potentially racy) read of BodySetup->WalkableSlopeOverride during PIE.
+	 *  Cleared in OnAsyncCreatePhysicsStateEnd_GameThread. In cooked, BodySetup is immutable
+	 *  post-PostLoad and the worker read is uncontested, so this flag is unneeded. */
+	uint8 bWalkableSlopeOverrideCachedGT : 1;
+#endif
+
 public:
 	/** Mapping from PerInstanceSMData order to instance render buffer order. If empty, the PerInstanceSMData order is used. */
 	UPROPERTY()
@@ -449,11 +459,15 @@ public:
 	ENGINE_API virtual void PostLoad() override;
 	ENGINE_API virtual void OnRegister() override;
 	ENGINE_API virtual void OnUnregister() override;
+	ENGINE_API virtual void OnActorEnableCollisionChanged() override;
 	
 	/** Sets to use RemoveAtSwap on instance removal. This is an optimization, but will change the resultant instance reordering. */
 	void SetRemoveSwap() { bSupportRemoveAtSwap = true; }
 	/** Returns true if RemoveAtSwap is enabled. Derived classes may always return true regardless of whether SetRemoveSwapEnabled() was called. */
 	ENGINE_API virtual bool SupportsRemoveSwap() const;
+
+	/** Iterates on instance transform (FMatrix) */
+	void ForEachInstanceMatrix(TFunctionRef<void(const FMatrix&)> Func) const;
 
 	/** 
 	 * Sets whether to use conservative bounds. 
@@ -481,8 +495,6 @@ private:
 	/** Current cached conservativ bounds. */
 	FBox CachedConservativeInstanceBounds;
 
-	/** Payload used by asynchronous destruction of physics state (see OnAsyncDestroyPhysicsState). */
-	TArray<FBodyInstance*> AsyncDestroyPhysicsStatePayload;
 public:
 
 #if WITH_EDITOR
@@ -505,7 +517,11 @@ public:
 	 *  for deselecting instances. */
 	EInstanceDeletionReason DeletionState = EInstanceDeletionReason::NotDeleting;
 #endif
-	/** Physics representation of the instance bodies. */
+
+	/** Returns the per-instance physics bodies array. */
+	ENGINE_API const TArray<FBodyInstance*>& GetInstanceBodies() const;
+
+	UE_DEPRECATED(5.8, "This member is no longer used. Use GetInstanceBodies() instead.")
 	TArray<FBodyInstance*> InstanceBodies;
 
 	//~ Begin UActorComponent Interface
@@ -523,8 +539,12 @@ public:
 protected:
 	ENGINE_API virtual void OnCreatePhysicsState() override;
 	ENGINE_API virtual void OnDestroyPhysicsState() override;
+#if WITH_EDITOR
+	ENGINE_API virtual void OnAsyncCreatePhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects) override;
+#endif
+	ENGINE_API virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
 	ENGINE_API virtual bool OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout) override;
-	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects) override;
 
 public:
 	ENGINE_API virtual bool CanEditSimulatePhysics() override;
@@ -625,11 +645,12 @@ public:
 
 	UE_DEPRECATED(5.4, "This function has been added only for the purposes of moving LWI code outside of the engine. Don't use it, it will be removed soon.")
 	void OnPostPopulatePerInstanceData() { OnPostLoadPerInstanceData(); }
+
 	/** Request to navigation system to update only part of navmesh occupied by specified instance. */
-	ENGINE_API virtual void PartialNavigationUpdate(int32 InstanceIdx);
+	ENGINE_API virtual void PartialNavigationUpdate(int32 InstanceIdx) final;
 
 	/** Request to navigation system to update only part of navmesh occupied specified instances transforms. */
-	ENGINE_API virtual void PartialNavigationUpdates(TConstArrayView<FTransform> InstanceTransforms);
+	ENGINE_API virtual void PartialNavigationUpdates(TConstArrayView<FTransform> InstanceTransforms) final;
 
 	ENGINE_API TSharedPtr<FISMCInstanceDataSceneProxy, ESPMode::ThreadSafe> GetOrCreateInstanceDataSceneProxy();
 	ENGINE_API const TSharedPtr<FISMCInstanceDataSceneProxy, ESPMode::ThreadSafe>& GetInstanceDataSceneProxy() const;
@@ -687,9 +708,13 @@ protected:
 	int32 NumPendingLightmaps;
 
 	FPrimitiveInstanceDataManager PrimitiveInstanceDataManager;
+	
+	/** Per-instance physics bodies manager. */
+	TUniquePtr<FInstancedMeshComponentBodies> InstancePhysicsBodies;
 
 	void InvalidateCachedBounds();
 
+	UE_DEPRECATED(5.8, "Navigation bounds are now lazily updated and no longer require explicit calls to update them.")
 	ENGINE_API void CalcAndCacheNavigationBounds();
 
 	/** Creates body instances for all instances owned by this component. */
@@ -743,8 +768,9 @@ protected:
 	ENGINE_API virtual void GetNavigationPerInstanceTransforms(const FBox& AreaBox, TArray<FTransform>& InstanceData) const;
 
 	/** Initializes the body instance for the specified instance of the static mesh. */
+	UE_DEPRECATED(5.8, "Use InstancePhysicsBodies instead.")
 	ENGINE_API void InitInstanceBody(int32 InstanceIdx, FBodyInstance* InBodyInstance);
-
+	UE_DEPRECATED(5.8, "Use InstancePhysicsBodies instead.")
 	ENGINE_API void InitInstanceBody(int32 InstanceIdx, FBodyInstance* InstanceBodyInstance, FBodyInstance* ReferenceBodyInstance, bool bRuntimeBodyInstance, UBodySetup* BodySetup);
 
 	/** The mappings for all the instances of this component. */
@@ -799,10 +825,6 @@ private:
 
 	UPROPERTY()
 	mutable FBoundsCacheElement CachedBounds[(int)EBoundsCacheType::Count];
-
-	/** Temporary flag used to skip Navigation CachedBounds invalidation.
-	 * This member was added to avoid deprecating the virtual PartialNavigationUpdates() (which can't be deprecated nicely). */ 
-	bool bNavigationCachedBoundsUpdated = false;
 };
 
 /** InstancedStaticMeshInstance hit proxy */

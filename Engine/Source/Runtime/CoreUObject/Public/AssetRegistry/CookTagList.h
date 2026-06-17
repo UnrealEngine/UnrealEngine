@@ -25,7 +25,7 @@
 *	if (Ar.CookContext() && Ar.CookContext()->CookTagList())
 *	{
 *		FCookTagList* CookTags = Ar.CookContext()->CookTagList();
-*		CookTags->Add(Object, "TagName", FString(TEXT("TagValue")));
+*		CookTags->Add(Object, "TagName", FString("TagValue"));
 *	}
 */
 struct FCookTagList
@@ -46,7 +46,7 @@ struct FCookTagList
 	*/
 	void Add(UObject* InObject, FName InTagName, FString&& InTagValue)
 	{
-		if (!Package || !ensure(InObject->GetOutermost() == Package))
+		if (!Package || !InObject || !ensure(InObject->GetOutermost() == Package))
 		{
 			return;
 		}

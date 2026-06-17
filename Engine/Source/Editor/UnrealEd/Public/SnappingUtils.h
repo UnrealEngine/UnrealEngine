@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 class FEditorViewportSnapping;
+class FEditorViewportClient;
 class FLevelEditorViewportClient;
 class FPrimitiveDrawInterface;
 class FSceneView;
@@ -13,19 +14,39 @@ class FSnappingUtils
 {
 public:
 	/**
+	 * @return true if any snapping is active and should be applied
+	 */
+	static UNREALED_API bool IsSnappingActive();
+
+	/**
 	 * @return true if snapping (translation) to the grid is enabled
 	 */
 	static UNREALED_API bool IsSnapToGridEnabled();
 
 	/**
-	 * @return true if orientation snapping is enabled
+	 * @return true if *any* snapping that affects translation is enabled
+	 */
+	static UNREALED_API bool IsTranslationSnappingEnabled(const bool bInRequireSnappingActive = true);
+
+	/**
+	 * @return true if orientation snapping to angular grid is enabled
 	 */
 	static UNREALED_API bool IsRotationSnapEnabled();
 
 	/**
-	 * @return true if orientation snapping is enabled
+	 * @return true if *any* snapping that affects orientation is enabled
+	 */
+	static UNREALED_API bool IsRotationSnappingEnabled(const bool bInRequireSnappingActive = true);
+
+	/**
+	 * @return true if scale snapping to grid is enabled
 	 */
 	static UNREALED_API bool IsScaleSnapEnabled();
+
+	/**
+	 * @return true if *any* snapping that affects scale is enabled
+	 */
+	static UNREALED_API bool IsScaleSnappingEnabled(const bool bInRequireSnappingActive = true);
 
 	/**
 	 * @return true if snapping actors to other actors is enabled
@@ -65,7 +86,7 @@ public:
 	 * @param ViewportClient	The viewport client the user is dragging in
 	 * @return true if anything was snapped
 	 */
-	static UNREALED_API bool SnapDraggedActorsToNearestVertex( FVector& DragDelta, FLevelEditorViewportClient* ViewportClient );
+	static UNREALED_API bool SnapDraggedActorsToNearestVertex( FVector& DragDelta, FEditorViewportClient* ViewportClient );
 
 	/**
 	 * Snaps a delta drag movement to the nearest vertex
@@ -75,7 +96,7 @@ public:
 	 * @param ViewportClient	The viewport client being dragged in.
 	 * @return true if anything was snapped
 	 */
-	static UNREALED_API bool SnapDragLocationToNearestVertex( const FVector& BaseLocation, FVector& DragDelta, FLevelEditorViewportClient* ViewportClient, bool bIsPivot = false );
+	static UNREALED_API bool SnapDragLocationToNearestVertex( const FVector& BaseLocation, FVector& DragDelta, FEditorViewportClient* ViewportClient, bool bIsPivot = false );
 
 	/**
 	 * Snaps a location to the nearest vertex
@@ -86,6 +107,8 @@ public:
 	 * @param OutVertexNormal	The normal at the closest vertex
 	 * @return true if anything was snapped
 	 */
+	static UNREALED_API bool SnapLocationToNearestVertex( FVector& Location, const FVector2D& MouseLocation, FEditorViewportClient* ViewportClient,
+		FVector& OutVertexNormal, bool bDrawVertHelpers, const TSet<TWeakObjectPtr<class AActor>>& ActorsToIgnore );
 	static UNREALED_API bool SnapLocationToNearestVertex( FVector& Location, const FVector2D& MouseLocation, FLevelEditorViewportClient* ViewportClient, FVector& OutVertexNormal, bool bDrawVertHelpers );
 
 	/**

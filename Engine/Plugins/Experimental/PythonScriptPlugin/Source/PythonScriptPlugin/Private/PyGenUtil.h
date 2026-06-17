@@ -13,6 +13,7 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "UObject/WeakFieldPtr.h"
+#include "Async/Mutex.h"
 
 #if WITH_PYTHON
 

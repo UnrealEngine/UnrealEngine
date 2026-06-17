@@ -17,6 +17,7 @@
 	#error "UnrealStringIncludes.h.inl should not be included after defining UE_STRING_CHARTYPE_IS_TCHAR"
 #endif
 
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "CoreTypes.h"
 #include "Misc/VarArgs.h"
 #include "Misc/AssertionMacros.h"

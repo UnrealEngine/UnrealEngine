@@ -13,8 +13,8 @@ struct TAnd;
 template <bool LHSValue, typename... RHS>
 struct TAndValue
 {
-	static constexpr bool Value = TAnd<RHS...>::value;
-	static constexpr bool value = TAnd<RHS...>::value;
+	static constexpr bool Value = ::TAnd<RHS...>::value;
+	static constexpr bool value = ::TAnd<RHS...>::value;
 };
 
 template <typename... RHS>
@@ -25,7 +25,7 @@ struct TAndValue<false, RHS...>
 };
 
 template <typename LHS, typename... RHS>
-struct TAnd<LHS, RHS...> : TAndValue<LHS::Value, RHS...>
+struct TAnd<LHS, RHS...> : ::TAndValue<LHS::Value, RHS...>
 {
 };
 
@@ -45,8 +45,8 @@ struct TOr;
 template <bool LHSValue, typename... RHS>
 struct TOrValue
 {
-	static constexpr bool Value = TOr<RHS...>::value;
-	static constexpr bool value = TOr<RHS...>::value;
+	static constexpr bool Value = ::TOr<RHS...>::value;
+	static constexpr bool value = ::TOr<RHS...>::value;
 };
 
 template <typename... RHS>
@@ -57,7 +57,7 @@ struct TOrValue<true, RHS...>
 };
 
 template <typename LHS, typename... RHS>
-struct TOr<LHS, RHS...> : TOrValue<LHS::Value, RHS...>
+struct TOr<LHS, RHS...> : ::TOrValue<LHS::Value, RHS...>
 {
 };
 

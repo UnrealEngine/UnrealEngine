@@ -41,7 +41,7 @@ namespace EpicGames.Horde.Issues
 	class WorkflowIdConverter : StringIdConverter<WorkflowId>
 	{
 		/// <inheritdoc/>
-		public override WorkflowId FromStringId(StringId id) => new WorkflowId(id);
+		public override WorkflowId FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(WorkflowId value) => value.Id;

@@ -17,7 +17,7 @@ bool FUnixPlatformSurvey::GetSurveyResults(FHardwareSurveyResults& OutResults, b
 	FPlatformMisc::GetOSVersions(OSVersionLabel, OSSubVersionLabel);
 	WriteFStringToResults(OutResults.OSVersion, OSVersionLabel);
 	WriteFStringToResults(OutResults.OSSubVersion, OSSubVersionLabel);
-	OutResults.OSBits = FPlatformMisc::Is64bitOperatingSystem() ? 64 : 32;
+	OutResults.OSBits = 64;
 
 	// CPU
 	OutResults.CPUCount = FPlatformMisc::NumberOfCores();  // TODO [RCL] 2015-07-15: parse /proc/cpuinfo for GHz/brand

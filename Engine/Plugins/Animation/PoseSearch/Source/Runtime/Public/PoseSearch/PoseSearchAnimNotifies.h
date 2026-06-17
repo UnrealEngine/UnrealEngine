@@ -20,9 +20,17 @@ class UAnimNotifyState_PoseSearchBase : public UAnimNotifyState
 };
 
 // Use this notify state to remove animation segments from the database completely, they will never play or return from
-// a search result
+// a search result. PSD indexing will report errors in case the sampled animation asset contains conflicting UAnimNotifyState_PoseSearchSamplingRange(s)
 UCLASS(MinimalAPI, Blueprintable, meta = (DisplayName = "Pose Search: Exclude From Database"))
 class UAnimNotifyState_PoseSearchExcludeFromDatabase : public UAnimNotifyState_PoseSearchBase
+{
+	GENERATED_BODY()
+};
+
+// Use this notify state to include animation segments into the database, whatever excluded will never play or return from
+// a search result. PSD indexing will report errors in case the sampled animation asset contains conflicting UAnimNotifyState_PoseSearchExcludeFromDatabase(s)
+UCLASS(MinimalAPI, Experimental, Blueprintable, meta = (DisplayName = "Pose Search: Sampling Range"))
+class UAnimNotifyState_PoseSearchSamplingRange : public UAnimNotifyState_PoseSearchBase
 {
 	GENERATED_BODY()
 };
@@ -62,6 +70,35 @@ public:
 
 	// A negative value reduces the cost and makes the segment more likely to continuing playing. A positive value, conversely,
 	// makes the segment less likely to continuing playing
+	UPROPERTY(EditAnywhere, Category = Config, meta = (DisplayName = "Modifier"))
+	float CostAddend = -1.0f;
+};
+
+// Pose search cost for the continuing interaction (same anim contexts with the same assigned roles), making the animation segment more or less 
+// likely to be continuing playing based on the notify parameters
+UCLASS(MinimalAPI, Experimental, Blueprintable, meta = (DisplayName = "Pose Search: Override Continuing Interaction Cost Bias"))
+class UAnimNotifyState_PoseSearchOverrideContinuingInteractionPoseCostBias : public UAnimNotifyState_PoseSearchBase
+{
+	GENERATED_BODY()
+
+public:
+
+	// A negative value reduces the cost and makes the segment more likely to continuing playing. A positive value, conversely,
+	// makes the segment less likely to continuing playing
+	UPROPERTY(EditAnywhere, Category = Config, meta = (DisplayName = "Modifier"))
+	float CostAddend = -1.0f;
+};
+
+// Pose search cost for the continuing context interaction (same anim contexts, assigned roles may differ), making the animation segment more or less 
+// likely to be continuing playing based on the notify parameters
+UCLASS(MinimalAPI, Experimental, Blueprintable, meta = (DisplayName = "Pose Search: Override Continuing Context Interaction Cost Bias"))
+class UAnimNotifyState_PoseSearchOverrideContinuingContextInteractionCostBias : public UAnimNotifyState_PoseSearchBase
+{
+	GENERATED_BODY()
+
+public:
+
+	// A negative value reduces the cost and makes selecting a new interaction less likely
 	UPROPERTY(EditAnywhere, Category = Config, meta = (DisplayName = "Modifier"))
 	float CostAddend = -1.0f;
 };
@@ -122,45 +159,43 @@ public:
 	UE_API uint32 GetBranchInId() const;
 };
 
-// multi character interaction notifies
-USTRUCT(Experimental, Blueprintable)
-struct FPoseSearchIKWindowConstraint
-{
-	GENERATED_BODY()
-	
-	UPROPERTY(EditAnywhere, Category = Config)
-	FName FromGoalName;
-
-	UPROPERTY(EditAnywhere, Category = Config)
-	FName FromGoalRole;
-	
-	UPROPERTY(EditAnywhere, Category = Config)
-	FName ToGoalName;
-	
-	UPROPERTY(EditAnywhere, Category = Config)
-	FName ToGoalRole;
-
-	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
-	float TranslationWeight = 0.f;
-	
-	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
-	float RotationWeight = 0.f;
-	
-	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", UIMin = "0"))
-	float ActivationTime = 0.f;
-	
-	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", UIMin = "0"))
-	float DeactivationTime = 0.f;
-};
-
-UCLASS(MinimalAPI, Experimental, Blueprintable, meta = (DisplayName = "Pose Search: IKWindow"))
-class UAnimNotifyState_PoseSearchIKWindow : public UAnimNotifyState_PoseSearchBase
+// multi character interaction constraint notify state: used to calculate relative bone positions in UPoseSearchInteractionAsset items
+UCLASS(MinimalAPI, Experimental, Blueprintable, meta = (DisplayName = "Pose Search: Constraint"))
+class UAnimNotifyState_PoseSearchConstraint : public UAnimNotifyState_PoseSearchBase
 {
 	GENERATED_BODY()
 
 public:
 	UPROPERTY(EditAnywhere, Category = Config)
-	TArray<FPoseSearchIKWindowConstraint> Constraints;
+	FName FromSocketName;
+
+	UPROPERTY(EditAnywhere, Category = Config)
+	FName FromSocketRole;
+	
+	UPROPERTY(EditAnywhere, Category = Config)
+	FName ToSocketName;
+	
+	UPROPERTY(EditAnywhere, Category = Config)
+	FName ToSocketRole;
+
+	// who should translate to reach full alignment? FromSocket or ToSocket? If TranslationWeight is 0 FromSocket will move 100% and ToSocket 0%, if TranslationWeight is 1 FromSocket will move 0% and ToSocket 100%,
+	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
+	float TranslationWeight = 0.f;
+	
+	// who should rotate to reach full alignment? FromSocket or ToSocket? If RotationWeight is 0 FromSocket will move 100% and ToSocket 0%, if RotationWeight is 1 FromSocket will move 0% and ToSocket 100%,
+	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
+	float RotationWeight = 0.f;
+
+	// ramp up time used to calculate the desired reach for this constraint 
+	// (it doesn't start at the beginning of this notify state, BUT when this notify state is first seen, since MM can jump into a random frame of the animation containing the notify state)
+	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", UIMin = "0"))
+	float RampUpTime = 0.2f;
+
+	// cool down time used to calculate the desired reach for this constraint
+	// (it doesn't start at the end of this notify state, BUT when this notify state gets out of scope
+	// (ultimately getting out of scope when reaching the notify state end time minus CoolDownTime, since MM can jump into a random frame of the animation containing the notify state)
+	UPROPERTY(EditAnywhere, Category = Config, meta = (ClampMin = "0", UIMin = "0"))
+	float CoolDownTime = 0.2f;
 };
 
 // Base class for ALL pose search anim notifies

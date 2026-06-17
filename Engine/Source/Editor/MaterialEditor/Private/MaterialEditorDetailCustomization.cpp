@@ -50,12 +50,20 @@
 #include "RenderUtils.h"
 #include "MaterialShared.h"
 #include "SColorGradientEditor.h"
+#include "SWarningOrErrorBox.h"
+#include "IDetailChildrenBuilder.h"
+
+static TAutoConsoleVariable<bool> CVarMaterialEdUseGroupCustomUI(
+	TEXT("r.MaterialEditor.UseGroupsCustomUI"),
+	true,
+	TEXT("Whether Custom UI should be used for Groups Priorities."),
+	ECVF_Default);
 
 
 #define LOCTEXT_NAMESPACE "MaterialEditor"
 
 // Update the blend mode names based on what is supported in legacy mode or Substrate mode
-UEnum* GetBlendModeEnum()
+void UpdateBlendModeEnum()
 {
 	UEnum* BlendModeEnum = StaticEnum<EBlendMode>();
 	if (Substrate::IsSubstrateEnabled())
@@ -68,13 +76,26 @@ UEnum* GetBlendModeEnum()
 
 		// BLEND_TranslucentColoredTransmittance is only supported in Substrate mode
 		BlendModeEnum->SetMetaData(TEXT("DisplayName"), TEXT("TranslucentColoredTransmittance"), BLEND_TranslucentColoredTransmittance);
+
+		static const FString ToolTipName = TEXT("ToolTip");
+		static const FString TranslucentToolTip = TEXT("Translucent surface accounting for coverage. Colored transmittance over the background is not possible and will be converted to grey scale transmittance.\nThis is the same as the legacy \"Translucent\" blend mode.");
+		static const FString ModulateToolTip = TEXT("Surface where only transmittance is applied over the background.\nThis is similar to the legacy \"Modulate\" blend mode.");
+		BlendModeEnum->SetMetaData(*ToolTipName, TEXT("Opaque surface"), BLEND_Opaque);
+		BlendModeEnum->SetMetaData(*ToolTipName, TEXT("Masked opaque surface, visible only when opacity is greater than the OpacityMaskClipValue from the material."), BLEND_Masked);
+		BlendModeEnum->SetMetaData(*ToolTipName, *TranslucentToolTip, BLEND_Translucent);
+		BlendModeEnum->SetMetaData(*ToolTipName, TEXT("Surface where only emissive and coverage are accounted for."), BLEND_Additive);
+		BlendModeEnum->SetMetaData(*ToolTipName, *ModulateToolTip, BLEND_Modulate);
+		BlendModeEnum->SetMetaData(*ToolTipName, TEXT("Translucent surface for which the throughput over the background can be overriden independently from the material itself."), BLEND_AlphaComposite);
+		BlendModeEnum->SetMetaData(*ToolTipName, TEXT("Alpha hold out blend mode use to punch holes in translucent surfaces."), BLEND_AlphaHoldout);
+		BlendModeEnum->SetMetaData(*ToolTipName, TEXT("Translucent surface accounting for coverage as well as colored transmittance over the background.\nThis is similar to the legacy \"ThinTranslucent\" shading model."), BLEND_TranslucentColoredTransmittance);
+		BlendModeEnum->SetMetaData(*ToolTipName, *TranslucentToolTip, BLEND_TranslucentGreyTransmittance);
+		BlendModeEnum->SetMetaData(*ToolTipName, *ModulateToolTip, BLEND_ColoredTransmittanceOnly);
 	}
 	else
 	{
 		// BLEND_TranslucentColoredTransmittance is not supported in legacy mode
 		BlendModeEnum->SetMetaData(TEXT("Hidden"), TEXT("True"), BLEND_TranslucentColoredTransmittance);
 	}
-	return BlendModeEnum;
 }
 
 TSharedRef<IDetailCustomization> FMaterialExpressionParameterDetails::MakeInstance(FOnCollectParameterGroups InCollectGroupsDelegate)
@@ -757,7 +778,7 @@ void FMaterialExpressionCollectionParameterDetails::PopulateParameters(const FSt
 		UObject* CollectionObject = nullptr;
 		FPropertyAccess::Result Result = CollectionPropertyHandle->GetValue(CollectionObject);
 
-		// Return an empty set of parameters if multiple paramter collection nodes are selected.
+		// Return an empty set of parameters if multiple parameter collection nodes are selected.
 		if (Result == FPropertyAccess::MultipleValues)
 		{
 			return;
@@ -828,10 +849,149 @@ TSharedRef<class IDetailCustomization> FMaterialDetailCustomization::MakeInstanc
 	return MakeShareable( new FMaterialDetailCustomization );
 }
 
-void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
+static void HandleNewMaterialTranslatorToggleProperty(IDetailLayoutBuilder& DetailLayout, IDetailCategoryBuilder& MaterialCategory, TSharedRef<IPropertyHandle>& PropertyHandle)
 {
 	static const auto CVarMaterialTranslatorEnableNew = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.Translator.EnableNew"));
+	
+	// If cvar isn't enabled, hide the property instead.
+	if (!CVarMaterialTranslatorEnableNew->GetValueOnAnyThread())
+	{
+		DetailLayout.HideProperty(PropertyHandle);
+		return;
+	}
+	
+	const FText WarningText = LOCTEXT(
+		"NewMaterialTranslatorWarning",
+		"The new material translator is enabled for this material. This path is still experimental and incomplete. Please do not use it for production."
+	);
 
+	MaterialCategory.AddCustomRow(WarningText)
+		.WholeRowContent()
+		[
+			SNew(SBox)
+				.Padding(FMargin(0.f, 4.f))
+				.Visibility_Lambda([PropertyHandle]()
+					{
+						bool bEnabled = false;
+						PropertyHandle->GetValue(bEnabled);
+						return bEnabled ? EVisibility::Visible : EVisibility::Collapsed;
+					})
+				[
+					SNew(SWarningOrErrorBox)
+						.MessageStyle(EMessageStyle::Warning)
+						.Message(WarningText)
+				]
+		];
+}
+
+class FDetailGroupsPrioritiesBuilder : public FDetailArrayBuilder, public TSharedFromThis<FDetailGroupsPrioritiesBuilder>
+{
+public:
+
+	FDetailGroupsPrioritiesBuilder(TSharedRef<IPropertyHandle> InBaseProperty, bool InGenerateHeader = true)
+		: FDetailArrayBuilder(InBaseProperty, InGenerateHeader, false /* InDisplayResetToDefault */, false /* InDisplayElementNum */)
+	{}
+
+	virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override
+	{
+		if (GetShouldGenerateHeader())
+		{
+			TSharedPtr<SHorizontalBox> ContentHorizontalBox;
+			SAssignNew(ContentHorizontalBox, SHorizontalBox);
+
+			ContentHorizontalBox->AddSlot()
+			[
+				SNew(SSearchBox)
+				.OnTextChanged(this, &FDetailGroupsPrioritiesBuilder::OnFilterTextChanged)
+			];
+
+			NodeRow
+			.FilterString(LOCTEXT("ParameterGroupsName", "Parameter Groups Priorities"))
+			.NameContent()
+			[
+				GetPropertyHandle()->CreatePropertyNameWidget(LOCTEXT("ParameterGroupsName", "Parameter Groups Priorities"), FText::GetEmpty())
+			]
+			.ValueContent()
+			[
+				ContentHorizontalBox.ToSharedRef()
+			];
+		}
+	}
+
+	void OnFilterTextChanged(const FText& InFilterText)
+	{
+		CurrentFilterText = InFilterText.ToString();
+		RefreshChildren();
+	}
+
+	virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override
+	{
+		TSharedPtr<IPropertyHandleArray> LocalArrayProperty = GetPropertyHandle()->AsArray();
+
+		uint32 NumChildren = 0;
+		LocalArrayProperty->GetNumElements(NumChildren);
+
+		for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
+		{
+			TSharedRef<IPropertyHandle> ElementHandle = LocalArrayProperty->GetElement(ChildIndex);
+
+			GenerateSortingGroupsWidget(ElementHandle, ChildIndex, ChildrenBuilder);
+		}
+	}
+
+	void GenerateSortingGroupsWidget(TSharedRef<IPropertyHandle> PropertyHandle, int32 ArrayIndex, IDetailChildrenBuilder& ChildrenBuilder)
+	{
+		const TSharedPtr<IPropertyHandle> GroupNameProp = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FParameterGroupData, GroupName));
+
+		FString PropDisplayValue;
+		GroupNameProp->GetValueAsDisplayString(PropDisplayValue);
+
+		if (!CurrentFilterText.IsEmpty())
+		{
+			if (!PropDisplayValue.Contains(CurrentFilterText))
+			{
+				return;
+			}
+		}
+
+		IDetailPropertyRow& PropertyRow = ChildrenBuilder.AddProperty(PropertyHandle);
+
+		const TSharedPtr<IPropertyHandle> GroupPrioProp = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FParameterGroupData, GroupSortPriority));
+
+		FUIAction CopyAction;
+		FUIAction PasteAction;
+		GroupPrioProp->CreateDefaultPropertyCopyPasteActions(CopyAction, PasteAction);
+
+		PropertyRow.CustomWidget(false)
+			.OverrideResetToDefault(FResetToDefaultOverride::Create(
+			true,
+			FSimpleDelegate::CreateLambda([GroupPrioProp]()
+			{
+				if (GroupPrioProp)
+				{
+					GroupPrioProp->ResetToDefault();
+				}
+			})))
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(FText::FromString(PropDisplayValue))
+			]
+			.ValueContent()
+			[
+				GroupPrioProp->CreatePropertyValueWidget()
+			]
+			.CopyAction(CopyAction)
+			.PasteAction(PasteAction);
+	}
+
+	private:
+	FString CurrentFilterText;
+	TSharedPtr<SSearchBox> GroupSearchBox;
+};
+
+void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
+{	
 	TArray<TWeakObjectPtr<UObject> > Objects;
 	DetailLayout.GetObjectsBeingCustomized( Objects );
 
@@ -892,8 +1052,8 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 			// Patch blend mode displayed names
 			if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterial, BlendMode))
 			{
-				FByteProperty* BlendModeProperty = (FByteProperty*)Property;
-				BlendModeProperty->Enum = GetBlendModeEnum();
+				// Override blend mode appearance based on Substrate being enabled or not.
+				UpdateBlendModeEnum();
 
 				PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([&DetailLayout]()
 					{
@@ -902,9 +1062,9 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 					}));
 			}
 
-			if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGenerator) && !CVarMaterialTranslatorEnableNew->GetValueOnAnyThread())
+			if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGenerator))
 			{
-				DetailLayout.HideProperty(PropertyHandle);
+				HandleNewMaterialTranslatorToggleProperty(DetailLayout, MaterialCategory, PropertyHandle);
 			}
 
 #if WITH_EDITORONLY_DATA
@@ -933,7 +1093,7 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 			{
 				if (bIsAlphaHoldout)
 				{
-					static FText RestrictReason = NSLOCTEXT("PropertyEditor", "TranslucencyPassRestriction", "Seperate translucency pass should not be used with Alpha Holdout blend mode.");
+					static FText RestrictReason = NSLOCTEXT("PropertyEditor", "TranslucencyPassRestriction", "Separate translucency pass should not be used with Alpha Holdout blend mode.");
 					TSharedPtr<FPropertyRestriction> EnumRestriction = MakeShared<FPropertyRestriction>(RestrictReason);
 
 					FByteProperty* TranslucencyPassProperty = (FByteProperty*)Property;
@@ -971,10 +1131,12 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 				FProperty* Property = PropertyHandle->GetProperty();
 				FName PropertyName = Property->GetFName();
 
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, bUsedWithStaticMesh))
 				{
 					DetailLayout.HideProperty(PropertyHandle);
 				}
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
@@ -997,6 +1159,17 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 			}
 		}
 	}
+
+	if (CVarMaterialEdUseGroupCustomUI.GetValueOnGameThread())
+	{
+		IDetailCategoryBuilder& GroupSortingCategory = DetailLayout.EditCategory("Group Sorting");
+
+		TSharedPtr<IPropertyHandle> SortingGroupDataProperty = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialEditorOnlyData, ParameterGroupData), UMaterialEditorOnlyData::StaticClass());
+		check(SortingGroupDataProperty);
+
+		TSharedRef<FDetailGroupsPrioritiesBuilder> SortingGroupDataBuilder = MakeShared<FDetailGroupsPrioritiesBuilder>(SortingGroupDataProperty.ToSharedRef());
+		GroupSortingCategory.AddCustomBuilder(SortingGroupDataBuilder);
+	}
 }
 
 TSharedRef<class IDetailCustomization> FMaterialFunctionDetailCustomization::MakeInstance()
@@ -1006,8 +1179,6 @@ TSharedRef<class IDetailCustomization> FMaterialFunctionDetailCustomization::Mak
 
 void FMaterialFunctionDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 {
-	static const auto CVarMaterialTranslatorEnableNew = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.Translator.EnableNew"));
-
 	// MaterialFunction category
 	{
 		IDetailCategoryBuilder& MaterialCategory = DetailLayout.EditCategory(TEXT("MaterialFunction"));
@@ -1020,9 +1191,10 @@ void FMaterialFunctionDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 			FProperty* Property = PropertyHandle->GetProperty();
 			FName PropertyName = Property->GetFName();
 
-			if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bEnableNewHLSLGenerator) && !CVarMaterialTranslatorEnableNew->GetValueOnAnyThread())
+			if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGenerator))
 			{
-				DetailLayout.HideProperty(PropertyHandle);
+				HandleNewMaterialTranslatorToggleProperty(DetailLayout, MaterialCategory, PropertyHandle);
+				break;
 			}
 		}
 	}

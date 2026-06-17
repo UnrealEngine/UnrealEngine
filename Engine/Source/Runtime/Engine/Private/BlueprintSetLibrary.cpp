@@ -222,7 +222,7 @@ void UBlueprintSetLibrary::GenericSet_GetItemByIndex(void* TargetSet, const FSet
 				SetHelper.Num(),
 				*SetProperty->GetOwnerVariant().GetPathName()),
 				ELogVerbosity::Warning,
-				FName(TEXT("GetOutOfBoundsWarning")));
+				FName("GetOutOfBoundsWarning"));
 		}
 	}
 }

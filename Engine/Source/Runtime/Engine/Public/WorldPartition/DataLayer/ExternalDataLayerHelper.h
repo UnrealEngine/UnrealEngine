@@ -12,6 +12,11 @@ class UExternalDataLayerInstance;
 struct FExternalDataLayerUID;
 struct FAssetData;
 
+namespace UE::MeshPartition
+{
+	struct FWPActorPropertiesTransformer;
+}
+
 struct FMoveToExternalDataLayerParams
 {
 	FMoveToExternalDataLayerParams()
@@ -105,6 +110,7 @@ private:
 	friend class UExternalDataLayerEngineSubsystem;
 	friend class UContentBundleEditingSubmodule;
 	friend class UGameFeatureActionConvertContentBundleWorldPartitionBuilder;
+	friend struct UE::MeshPartition::FWPActorPropertiesTransformer;
 #endif
 	static constexpr FStringView GetExternalDataLayerFolder() { return ExternalDataLayerFolder; }
 	static constexpr FStringView ExternalDataLayerFolder = TEXTVIEW("/EDL/");

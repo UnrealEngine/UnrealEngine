@@ -555,7 +555,7 @@ void FAssetDeleteModel::PrepareToDelete(UObject* InObject)
 		UPackage* RedirectorPackage = RedirectorObj->GetOutermost();
 		TArray<UObject*> AssetsInRedirectorPackage;
 		
-		GetObjectsWithOuter(RedirectorPackage, AssetsInRedirectorPackage, /*bIncludeNestedObjects=*/false);
+		GetObjectsWithOuter(RedirectorPackage, AssetsInRedirectorPackage, EGetObjectsFlags::None);
 		bool bContainsAtLeastOneOtherAsset = false;
 
 		for ( auto ObjIt = AssetsInRedirectorPackage.CreateConstIterator(); ObjIt; ++ObjIt )

@@ -67,6 +67,26 @@ public:
 		  ZoomOutInImpulse( 0.0f )
 	{
 	}
+	
+	bool HasMovement() const
+	{
+		return RotateYawVelocityModifier != 0.0f ||
+			RotatePitchVelocityModifier != 0.0f ||
+			RotateRollVelocityModifier != 0.0f ||
+			MoveForwardBackwardImpulse != 0.0f ||
+			MoveRightLeftImpulse != 0.0f ||
+			MoveWorldUpDownImpulse != 0.0f ||
+			MoveLocalUpDownImpulse != 0.0f ||
+			ZoomOutInImpulse != 0.0f ||
+			HasRotationalImpulse();
+	}
+	
+	bool HasRotationalImpulse() const
+	{
+		return RotateYawImpulse != 0.0f ||
+			RotatePitchImpulse != 0.0f ||
+			RotateRollImpulse != 0.0f;
+	}
 };
 
 
@@ -225,7 +245,7 @@ public:
 	/** Constructor */
 	UNREALED_API FEditorCameraController();
 
-	virtual ~FEditorCameraController() {}
+	virtual ~FEditorCameraController() = default;
 
 	/** Sets the configuration for this camera controller */
 	void SetConfig( const FCameraControllerConfig& InConfig )

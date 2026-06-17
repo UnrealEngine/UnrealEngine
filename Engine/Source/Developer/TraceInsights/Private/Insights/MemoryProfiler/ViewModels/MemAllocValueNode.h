@@ -30,9 +30,7 @@ public:
 	{
 	}
 
-	virtual ~FMemAllocValueNode()
-	{
-	}
+	virtual ~FMemAllocValueNode() = default;
 
 	virtual int64 GetValueI64() const = 0;
 };

@@ -29,8 +29,8 @@ ULensDistortionModelHandlerBase::ULensDistortionModelHandlerBase()
 
 EDistortionRenderingMode ULensDistortionModelHandlerBase::GetPreferredRenderingMode() const
 {
-	// By default, reverse distorting models prefer PPM for accuracy, forward distorting models prefer SVE
-	return IsForwardDistorting() ? EDistortionRenderingMode::SceneViewExtension : EDistortionRenderingMode::PostProcessMaterial;
+	// By default, reverse distorting models prefer the plugin pass for accuracy, forward distorting models prefer TSR
+	return IsForwardDistorting() ? EDistortionRenderingMode::TemporalSuperResolution : EDistortionRenderingMode::PassAfterTonemap;
 }
 
 bool ULensDistortionModelHandlerBase::IsModelSupported(const TSubclassOf<ULensModel>& ModelToSupport) const

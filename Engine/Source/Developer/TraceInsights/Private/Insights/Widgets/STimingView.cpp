@@ -2,6 +2,7 @@
 
 #include "STimingView.h"
 
+#include "DesktopPlatformModule.h"
 #include "Containers/ArrayBuilder.h"
 #include "Containers/MapBuilder.h"
 #include "Features/IModularFeatures.h"
@@ -17,6 +18,7 @@
 #include "Layout/WidgetPath.h"
 #include "Logging/MessageLog.h"
 #include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "Rendering/DrawElements.h"
 #include "SlateOptMacros.h"
 #include "Styling/AppStyle.h"
@@ -29,15 +31,22 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SScrollBar.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
+// TraceAnalysis
+#include "Trace/DataStream.h"
+#include "Trace/OutDataStream.h"
+#include "Trace/StoreClient.h"
+
 // TraceServices
 #include "Common/ProviderLock.h"
 #include "TraceServices/Model/LoadTimeProfiler.h"
 #include "TraceServices/Model/Regions.h"
+#include "TraceServices/TraceTrimmer.h"
 
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
@@ -67,15 +76,21 @@
 #include "Insights/TimingProfiler/Tracks/RegionsTimingTrack.h"
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
 #include "Insights/TimingProfiler/Tracks/TimeRulerTrack.h"
+#include "Insights/TimingProfiler/UserAnnotationsTimingViewExtender.h"
+#include "Insights/TraceInsightsModule.h"
 #include "Insights/TimingProfiler/ViewModels/FileActivitySharedState.h"
 #include "Insights/TimingProfiler/ViewModels/FrameTimingTrack.h"
 #include "Insights/TimingProfiler/ViewModels/ThreadTimingSharedState.h"
 #include "Insights/TimingProfiler/ViewModels/TimeMarker.h"
 #include "Insights/TimingProfiler/ViewModels/TimerFilters.h"
 #include "Insights/TimingProfiler/ViewModels/TimingRegionsSharedState.h"
+#include "Insights/TimingProfiler/Widgets/SGoToFrameDialog.h"
+#include "Insights/TimingProfiler/Widgets/SGoToTimeDialog.h"
 #include "Insights/TimingProfiler/Widgets/SStatsView.h"
 #include "Insights/TimingProfiler/Widgets/STimersView.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
+#include "Insights/TimingProfiler/Models/UserAnnotation.h"
+#include "Insights/TimingProfiler/Models/UserAnnotationStore.h"
 #include "Insights/TimingProfilerCommon.h"
 #include "Insights/ViewModels/BaseTimingTrack.h"
 #include "Insights/ViewModels/DrawHelpers.h"
@@ -95,8 +110,37 @@
 
 #define INSIGHTS_ACTIVATE_BENCHMARK 0
 
-const TCHAR* GetFileActivityTypeName(TraceServices::EFileActivityType Type);
-uint32 GetFileActivityTypeColor(TraceServices::EFileActivityType Type);
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FScopedLog
+{
+public:
+	FScopedLog(const TCHAR* InName, double InMinDuration = 0.001)
+		: Name(InName), MinDuration(InMinDuration)
+	{
+		Stopwatch.Start();
+	}
+
+	~FScopedLog()
+	{
+		Stopwatch.Stop();
+		const double Duration = Stopwatch.GetAccumulatedTime();
+		if (Duration > MinDuration)
+		{
+			UE_LOGF(LogTimingProfiler, Log, "%ls took %.3f seconds.", Name, Duration);
+		}
+	}
+
+private:
+	UE::Insights::FStopwatch Stopwatch;
+	const TCHAR* Name;
+	double MinDuration = 0.0;
+};
+
+#define INSIGHTS_SCOPED_LOG(Name) \
+	FScopedLog ScopedLog(TEXT(#Name));
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 namespace UE::Insights::Timing
 {
@@ -138,7 +182,7 @@ STimingView::STimingView()
 	, EdgeFrameCountY(0)
 	, WhiteBrush(FInsightsStyle::Get().GetBrush("WhiteBrush"))
 	, MainFont(FAppStyle::Get().GetFontStyle("SmallFont"))
-	, QuickFindTabId(TEXT("QuickFind"), TimingViewId++)
+	, QuickFindTabId(TEXT("InsightsQuickFind"), TimingViewId++)
 {
 	DefaultTimeMarker->SetName(TEXT(""));
 	DefaultTimeMarker->SetColor(FLinearColor(0.85f, 0.5f, 0.03f, 0.5f));
@@ -280,7 +324,7 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 
 		+ SOverlay::Slot()
 		.VAlign(VAlign_Bottom)
-		.Padding(FMargin(0.0f, 0.0f, 8.0f, 0.0f))
+		.Padding(FMargin(0.0f, 0.0f, 10.0f, 0.0f))
 		[
 			SAssignNew(HorizontalScrollBar, SScrollBar)
 			.Orientation(Orient_Horizontal)
@@ -376,17 +420,17 @@ TSharedPtr<FFilterConfigurator> STimingView::MakeCustomFilterConfigurator(uint32
 		nullptr,
 		FFilterService::Get()->GetIntegerOperators()));
 
-	FFilterConfiguratorNodePtr StartTimeNode = MakeShared<FFilterConfiguratorNode>(TEXT(""), false);
+	FFilterConfiguratorNodePtr StartTimeNode = MakeShared<FFilterConfiguratorNode>(false);
 	StartTimeNode->SetSelectedFilter(CustomFilterConfigurator->GetRootNode()->GetAvailableFilters()->GetData()[0]);
 	StartTimeNode->SetTextBoxValue(FString::SanitizeFloat(IntervalStart));
 	StartTimeNode->SetSelectedFilterOperator(MakeShared<FFilterOperator<double>>(EFilterOperator::Gte, TEXT(""), std::greater_equal<>()));
 
-	FFilterConfiguratorNodePtr EndTimeNode = MakeShared<FFilterConfiguratorNode>(TEXT(""), false);
+	FFilterConfiguratorNodePtr EndTimeNode = MakeShared<FFilterConfiguratorNode>(false);
 	EndTimeNode->SetSelectedFilter(CustomFilterConfigurator->GetRootNode()->GetAvailableFilters()->GetData()[1]);
 	EndTimeNode->SetTextBoxValue(FString::SanitizeFloat(IntervalEnd));
 
 	EndTimeNode->SetSelectedFilterOperator(MakeShared<FFilterOperator<double>>(EFilterOperator::Lte, TEXT(""), std::less_equal<>()));
-	FFilterConfiguratorNodePtr TimerIdNode = MakeShared<FFilterConfiguratorNode>(TEXT(""), false);
+	FFilterConfiguratorNodePtr TimerIdNode = MakeShared<FFilterConfiguratorNode>(false);
 	TimerIdNode->SetSelectedFilter(CustomFilterConfigurator->GetRootNode()->GetAvailableFilters()->GetData()[2]);
 	TimerIdNode->SetTextBoxValue(FString::FromInt(TimerId));
 
@@ -699,8 +743,11 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Update viewport.
 
-	Viewport.SetPosY(32.0f); // height of toolbar
-	Viewport.UpdateSize(FMath::RoundToFloat(ViewWidth), FMath::RoundToFloat(ViewHeight) - Viewport.GetPosY());
+	constexpr float ToolbarHeight = 32.0f;
+	constexpr float HorizontalScrollBarHeight = 12.0f;
+
+	Viewport.SetPosY(ToolbarHeight);
+	Viewport.UpdateSize(FMath::RoundToFloat(ViewWidth), FMath::RoundToFloat(ViewHeight) - Viewport.GetPosY() - HorizontalScrollBarHeight);
 
 	if (!bIsPanning && !bAutoScroll)
 	{
@@ -735,7 +782,7 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 				Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HClippedSessionTimeChanged);
 			}
 
-			//UE_LOG(LogTimingProfiler, Log, TEXT("Session Duration: %g"), DT);
+			//UE_LOGF(LogTimingProfiler, Log, "Session Duration: %g", DT);
 			Viewport.SetMaxValidTime(SessionTime);
 			UpdateHorizontalScrollBar();
 		}
@@ -757,7 +804,7 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 			const double ViewportDuration = Viewport.GetEndTime() - Viewport.GetStartTime(); // width of the viewport in [seconds]
 			const double AutoScrollViewportOffsetTime = ViewportDuration * AutoScrollViewportOffsetPercent;
 
-			// By default, align the current session time with the offseted right side of the viewport.
+			// By default, align the current session time with the right side of the viewport + offset.
 			double MinStartTime = Viewport.GetMaxValidTime() - ViewportDuration + AutoScrollViewportOffsetTime;
 
 			if (AutoScrollFrameAlignment >= 0)
@@ -1008,43 +1055,89 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// Set the VerticalScrollBar padding so it is limited to the scrollable area.
-	VerticalScrollBar->SetPadding(FMargin(0.0f, Viewport.GetPosY() + TopOffset + 2.0f, 0.0f, FMath::Max(BottomOffset + 2.0f, 10.0f)));
+	VerticalScrollBar->SetPadding(FMargin(0.0f, Viewport.GetPosY() + TopOffset + 2.0f, 0.0f, BottomOffset + HorizontalScrollBarHeight));
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	const float InitialScrollPosY = Viewport.GetScrollPosY();
-
-	TSharedPtr<FBaseTimingTrack> SelectedScrollableTrack;
-	if (SelectedTrack.IsValid() && SelectedTrack->IsVisible())
+	TSharedPtr<FBaseTimingTrack> PinnedTrack;
+	float InitialPinnedTrackPosY = 0.0f;
+	if (SelectedTrack.IsValid() && SelectedTrack->IsVisible() && DelayedVisibleTrackCounter <= 0)
 	{
 		if (ScrollableTracks.Contains(SelectedTrack))
 		{
-			SelectedScrollableTrack = SelectedTrack;
+			PinnedTrack = SelectedTrack;
+			InitialPinnedTrackPosY = PinnedTrack->GetPosY();
 		}
 	}
-
-	const float InitialPinnedTrackPosY = SelectedScrollableTrack.IsValid() ? SelectedScrollableTrack->GetPosY() : 0.0f;
 
 	// Update the Y position for visible scrollable tracks.
 	UpdatePositionForScrollableTracks();
 
 	// The selected track will be pinned (keeps Y pos fixed unless user scrolls vertically).
-	if (SelectedScrollableTrack.IsValid())
+	if (PinnedTrack.IsValid())
 	{
-		const float ScrollingDY = LastScrollPosY - InitialScrollPosY;
-		const float PinnedTrackPosY = SelectedScrollableTrack->GetPosY();
-		const float AdjustmentDY = InitialPinnedTrackPosY - PinnedTrackPosY + ScrollingDY;
-
+		const float InitialScrollPosY = Viewport.GetScrollPosY();
+		const float AdjustmentDY = LastScrollPosY - InitialScrollPosY + InitialPinnedTrackPosY - PinnedTrack->GetPosY();
+		const float NewScrollPosY = InitialScrollPosY - AdjustmentDY;
 		if (!FMath::IsNearlyZero(AdjustmentDY, 0.5f))
 		{
 			ViewportScrollPosYOnButtonDown -= AdjustmentDY;
-			ScrollAtPosY(InitialScrollPosY - AdjustmentDY);
+			ScrollAtPosY(NewScrollPosY);
 			UpdatePositionForScrollableTracks();
 		}
 	}
 
+	// Force the DelayedVisibleTrack to be visible.
+	if (DelayedVisibleTrackCounter > 0)
+	{
+		if (DelayedVisibleTrack.IsValid() &&
+			DelayedVisibleTrack->IsVisible() &&
+			DelayedVisibleTrack->GetLocation() == ETimingTrackLocation::Scrollable)
+		{
+			float PreviousScrollPosY = Viewport.GetScrollPosY();
+
+			// Try to bring into view the entire track (with 10% top/bottom margins).
+			const float TrackHeight = DelayedVisibleTrack->GetHeight();
+			const float TopScrollY = DelayedVisibleTrack->GetPosY() + Viewport.GetScrollPosY() - Viewport.GetTopOffset() - Viewport.GetPosY();
+			const float ScrollableAreaHeight = Viewport.GetScrollableAreaHeight();
+			BringIntoViewY(TopScrollY - ScrollableAreaHeight * 0.1f, TopScrollY + TrackHeight + ScrollableAreaHeight * 0.2f);
+
+			// Try to bring into view the entire track.
+			BringIntoViewY(TopScrollY, TopScrollY + TrackHeight);
+
+			if (DelayedVisibleTrackLaneDepth >= 0)
+			{
+				// Try to bring into view only the lane at specified depth (with 10% top/bottom margins).
+				const float LaneHeight = Viewport.GetLayout().EventH + Viewport.GetLayout().EventDY;
+				const float ScrollY = TopScrollY + float(DelayedVisibleTrackLaneDepth) * LaneHeight;
+				BringIntoViewY(ScrollY - ScrollableAreaHeight * 0.1f, ScrollY + LaneHeight + ScrollableAreaHeight * 0.2f);
+			}
+
+			UpdatePositionForScrollableTracks();
+
+			if (FMath::IsNearlyZero(Viewport.GetScrollPosY() - PreviousScrollPosY, 0.5f) &&
+				FMath::IsNearlyZero(Viewport.GetScrollHeight() - DelayedVisibleTrackLastScrollHeight, 0.5f))
+			{
+				if (--DelayedVisibleTrackCounter == 0)
+				{
+					DelayedVisibleTrack.Reset();
+				}
+			}
+			else
+			{
+				DelayedVisibleTrackCounter = 3;
+				DelayedVisibleTrackLastScrollHeight = Viewport.GetScrollHeight();
+			}
+		}
+		else
+		{
+			DelayedVisibleTrack.Reset();
+			DelayedVisibleTrackCounter = 0;
+		}
+	}
+
 	// Elastic snap to vertical scroll limits.
-	if (!bIsPanning)
+	if (!bIsPanning && DelayedVisibleTrackCounter <= 0)
 	{
 		const float DY = Viewport.GetScrollHeight() - Viewport.GetScrollableAreaHeight();
 		const float MinY = FMath::Min(DY, 0.0f);
@@ -1640,15 +1733,29 @@ int32 STimingView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 	// Draw tooltip with info about hovered event.
 	Tooltip.Draw(DrawContext);
 
+	const FLinearColor BackgroundColor = FSlateColor(EStyleColor::Panel).GetSpecifiedColor();
+
 	// Fill the background of the toolbar.
-	DrawContext.DrawBox(0.0f, 0.0f, ViewWidth, Viewport.GetPosY(), WhiteBrush, FSlateColor(EStyleColor::Panel).GetSpecifiedColor());
+	DrawContext.DrawBox(0.0f, 0.0f, ViewWidth, Viewport.GetPosY(), WhiteBrush, BackgroundColor);
 
 	// Fill the background of the vertical scrollbar.
-	const float ScrollBarHeight = Viewport.GetScrollableAreaHeight();
-	if (ScrollBarHeight > 0)
 	{
-		constexpr float ScrollBarWidth = 12.0f;
-		DrawContext.DrawBox(ViewWidth - ScrollBarWidth, Viewport.GetPosY() + Viewport.GetTopOffset(), ScrollBarWidth, ScrollBarHeight, WhiteBrush, FSlateColor(EStyleColor::Panel).GetSpecifiedColor());
+		const float ScrollBarHeight = Viewport.GetScrollableAreaHeight();
+		if (ScrollBarHeight > 0)
+		{
+			constexpr float ScrollBarWidth = 12.0f;
+			const     float ScrollBarPosX = ViewWidth - ScrollBarWidth;
+			const     float ScrollBarPosY = Viewport.GetPosY() + Viewport.GetTopOffset();
+			DrawContext.DrawBox(ScrollBarPosX, ScrollBarPosY, ScrollBarWidth, ScrollBarHeight, WhiteBrush, BackgroundColor);
+		}
+	}
+	// Fill the background of the horizontal scrollbar.
+	{
+		const     float ScrollBarWidth = ViewWidth;
+		constexpr float ScrollBarHeight = 12.0f;
+		constexpr float ScrollBarPosX = 0.0f;
+		const     float ScrollBarPosY = ViewHeight - ScrollBarHeight;
+		DrawContext.DrawBox(ScrollBarPosX, ScrollBarPosY, ScrollBarWidth, ScrollBarHeight, WhiteBrush, BackgroundColor);
 	}
 
 	//////////////////////////////////////////////////
@@ -1914,7 +2021,7 @@ void STimingView::AddTrack(TSharedPtr<FBaseTimingTrack> Track, ETimingTrackLocat
 	if (TrackList.Num() >= MaxNumTracks)
 	{
 		using namespace UE::Insights::TimingProfiler;
-		UE_LOG(LogTimingProfiler, Warning, TEXT("Too many tracks already created (%d tracks)! Ignoring %s track : %s (\"%s\")"),
+		UE_LOGF(LogTimingProfiler, Warning, "Too many tracks already created (%d tracks)! Ignoring %ls track : %ls (\"%ls\")",
 			TrackList.Num(),
 			LocationName,
 			*Track->GetTypeName().ToString(),
@@ -1923,7 +2030,7 @@ void STimingView::AddTrack(TSharedPtr<FBaseTimingTrack> Track, ETimingTrackLocat
 	}
 
 #if 0
-	UE_LOG(LogTimingProfiler, Log, TEXT("New %s Track (%d) : %s (\"%s\")"),
+	UE_LOGF(LogTimingProfiler, Log, "New %ls Track (%d) : %ls (\"%ls\")",
 		LocationName,
 		TrackList.Num() + 1,
 		*Track->GetTypeName().ToString(),
@@ -1976,7 +2083,7 @@ bool STimingView::RemoveTrack(TSharedPtr<FBaseTimingTrack> Track)
 		OnTrackRemovedDelegate.Broadcast(Track);
 
 #if 0
-		UE_LOG(LogTimingProfiler, Log, TEXT("Removed %s Track (%d) : %s (\"%s\")"),
+		UE_LOGF(LogTimingProfiler, Log, "Removed %ls Track (%d) : %ls (\"%ls\")",
 			LocationName,
 			TrackList.Num(),
 			*Track->GetTypeName().ToString(),
@@ -2603,6 +2710,16 @@ FReply STimingView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 					Time = MarkersTrack->Snap(Time, SnapTolerance);
 				}
 
+				// Snap to user annotations.
+				{
+					FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+					if (AnnotationExt)
+					{
+						const double SnapTolerance = 5.0 / Viewport.GetScaleX();
+						Time = AnnotationExt->Snap(*this, Time, SnapTolerance);
+					}
+				}
+
 				TSharedRef<FTimeMarker> ScrubbingTimeMarker = TimeRulerTrack->GetScrubbingTimeMarker();
 				ScrubbingTimeMarker->SetTime(Time);
 				RaiseTimeMarkerChanging(ScrubbingTimeMarker);
@@ -3020,7 +3137,7 @@ FReply STimingView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKe
 	}
 	else if (InKeyEvent.GetKey() == EKeys::X)
 	{
-		ChooseNextEventDepthLimit();
+		ChooseNextEventDepthLimitMax();
 		return FReply::Handled();
 	}
 #if INSIGHTS_ACTIVATE_BENCHMARK
@@ -3085,6 +3202,18 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 			TAttribute<FText>(),
 			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Find"));
 
+		MenuBuilder.AddMenuEntry(Commands.GoToFrame,
+			FName("GoToFrame"),
+			TAttribute<FText>(),
+			TAttribute<FText>(),
+			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.FramesTrack"));
+
+		MenuBuilder.AddMenuEntry(Commands.GoToTime,
+			FName("GoToTime"),
+			TAttribute<FText>(),
+			TAttribute<FText>(),
+			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimersView"));
+
 		TSharedPtr<SLogView> LogView = GetLogView();
 		const double MousePosTime = Viewport.SlateUnitsToTime(static_cast<float>(MousePosition.X));
 		const FText MousePosTimeText = FText::FromString(FormatTimeAuto(MousePosTime, 2));
@@ -3138,6 +3267,12 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 				EUserInterfaceActionType::Button
 			);
 		}
+
+		MenuBuilder.AddMenuEntry(Commands.TrimAndSaveAs,
+			FName("TrimAndSaveAs"),
+			TAttribute<FText>(),
+			TAttribute<FText>(),
+			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Save"));
 
 		bHasAnyActions = true;
 	}
@@ -3383,6 +3518,78 @@ void STimingView::BindCommands()
 		FExecuteAction::CreateSP(this, &STimingView::QuickFind_Execute),
 		FCanExecuteAction::CreateSP(this, &STimingView::QuickFind_CanExecute));
 
+	CommandList->MapAction(
+		Commands.GoToFrame,
+		FExecuteAction::CreateSP(this, &STimingView::GoToFrame_Execute),
+		FCanExecuteAction::CreateSP(this, &STimingView::GoToFrame_CanExecute));
+
+	CommandList->MapAction(
+		Commands.GoToTime,
+		FExecuteAction::CreateSP(this, &STimingView::GoToTime_Execute),
+		FCanExecuteAction::CreateSP(this, &STimingView::GoToTime_CanExecute));
+
+	CommandList->MapAction(
+		Commands.TrimAndSaveAs,
+		FExecuteAction::CreateSP(this, &STimingView::TrimAndSaveAs_Execute),
+		FCanExecuteAction::CreateSP(this, &STimingView::TrimAndSaveAs_CanExecute));
+
+	// User Annotation shortcuts
+	CommandList->MapAction(
+		Commands.AddPointAnnotation,
+		FExecuteAction::CreateSP(this, &STimingView::AddPointAnnotation_Execute),
+		FCanExecuteAction::CreateSP(this, &STimingView::AddPointAnnotation_CanExecute));
+
+	CommandList->MapAction(
+		Commands.AddRangeAnnotation,
+		FExecuteAction::CreateSP(this, &STimingView::AddRangeAnnotation_Execute),
+		FCanExecuteAction::CreateSP(this, &STimingView::AddRangeAnnotation_CanExecute));
+
+	CommandList->MapAction(
+		Commands.AddEventAnnotation,
+		FExecuteAction::CreateSP(this, &STimingView::AddEventAnnotation_Execute),
+		FCanExecuteAction::CreateSP(this, &STimingView::AddEventAnnotation_CanExecute));
+
+	CommandList->MapAction(
+		Commands.ToggleAllAnnotationVisibility,
+		FExecuteAction::CreateSP(this, &STimingView::ToggleAllAnnotationVisibility_Execute),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &STimingView::ToggleAllAnnotationVisibility_IsChecked));
+
+	CommandList->MapAction(
+		Commands.NextAnnotation,
+		FExecuteAction::CreateSP(this, &STimingView::NextAnnotation_Execute),
+		FCanExecuteAction::CreateSP(this, &STimingView::HasAnyAnnotations));
+
+	CommandList->MapAction(
+		Commands.PrevAnnotation,
+		FExecuteAction::CreateSP(this, &STimingView::PrevAnnotation_Execute),
+		FCanExecuteAction::CreateSP(this, &STimingView::HasAnyAnnotations));
+
+	CommandList->MapAction(
+		Commands.ToggleFloatingAnnotations,
+		FExecuteAction::CreateSP(this, &STimingView::ToggleFloatingAnnotations_Execute),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &STimingView::ToggleFloatingAnnotations_IsChecked));
+
+	CommandList->MapAction(Commands.FindPreviousInstance,
+		FExecuteAction::CreateSP(this, &STimingView::FindEventInstance_Execute, ESelectEventType::Previous),
+		FCanExecuteAction::CreateSP(this, &STimingView::FindEventInstance_CanExecute));
+	CommandList->MapAction(Commands.FindNextInstance,
+		FExecuteAction::CreateSP(this, &STimingView::FindEventInstance_Execute, ESelectEventType::Next),
+		FCanExecuteAction::CreateSP(this, &STimingView::FindEventInstance_CanExecute));
+	CommandList->MapAction(Commands.FindMaxInstance,
+		FExecuteAction::CreateSP(this, &STimingView::FindEventInstance_Execute, ESelectEventType::Max),
+		FCanExecuteAction::CreateSP(this, &STimingView::FindEventInstance_CanExecute));
+	CommandList->MapAction(Commands.FindPreviousInstanceInSelection,
+		FExecuteAction::CreateSP(this, &STimingView::FindEventInstanceInSelection_Execute, ESelectEventType::Previous),
+		FCanExecuteAction::CreateSP(this, &STimingView::FindEventInstanceInSelection_CanExecute));
+	CommandList->MapAction(Commands.FindNextInstanceInSelection,
+		FExecuteAction::CreateSP(this, &STimingView::FindEventInstanceInSelection_Execute, ESelectEventType::Next),
+		FCanExecuteAction::CreateSP(this, &STimingView::FindEventInstanceInSelection_CanExecute));
+	CommandList->MapAction(Commands.FindMaxInstanceInSelection,
+		FExecuteAction::CreateSP(this, &STimingView::FindEventInstanceInSelection_Execute, ESelectEventType::Max),
+		FCanExecuteAction::CreateSP(this, &STimingView::FindEventInstanceInSelection_CanExecute));
+
 	FrameSharedState->BindCommands();
 	ThreadTimingSharedState->BindCommands();
 	LoadingSharedState->BindCommands();
@@ -3586,6 +3793,16 @@ void STimingView::BringScrollableTrackIntoView(const FBaseTimingTrack& InTrack)
 		const float TopScrollY = InTrack.GetPosY() + Viewport.GetScrollPosY() - Viewport.GetTopOffset() - Viewport.GetPosY();
 		BringIntoViewY(TopScrollY, TopScrollY + InTrack.GetHeight());
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::BringScrollableTrackIntoViewDelayed(TSharedPtr<FBaseTimingTrack> Track, int32 LaneDepth)
+{
+	DelayedVisibleTrack = Track;
+	DelayedVisibleTrackLaneDepth = LaneDepth;
+	DelayedVisibleTrackCounter = 3;
+	DelayedVisibleTrackLastScrollHeight = 0.0f;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3833,7 +4050,7 @@ void STimingView::SetTimeMarkersVisible(bool bIsMarkersTrackVisible)
 		{
 			if (Viewport.GetScrollPosY() != 0.0f)
 			{
-				UE_LOG(LogTimingProfiler, Log, TEXT("SetTimeMarkersVisible!!!"));
+				UE_LOGF(LogTimingProfiler, Log, "SetTimeMarkersVisible!!!");
 				Viewport.SetScrollPosY(Viewport.GetScrollPosY() + MarkersTrack->GetHeight());
 			}
 
@@ -3841,7 +4058,7 @@ void STimingView::SetTimeMarkersVisible(bool bIsMarkersTrackVisible)
 		}
 		else
 		{
-			UE_LOG(LogTimingProfiler, Log, TEXT("SetTimeMarkersVisible!!!"));
+			UE_LOGF(LogTimingProfiler, Log, "SetTimeMarkersVisible!!!");
 			Viewport.SetScrollPosY(Viewport.GetScrollPosY() - MarkersTrack->GetHeight());
 		}
 	}
@@ -3860,7 +4077,7 @@ void STimingView::SetDrawOnlyBookmarks(bool bIsBookmarksTrack)
 		{
 			if (Viewport.GetScrollPosY() != 0.0f)
 			{
-				UE_LOG(LogTimingProfiler, Log, TEXT("SetDrawOnlyBookmarks!!!"));
+				UE_LOGF(LogTimingProfiler, Log, "SetDrawOnlyBookmarks!!!");
 				Viewport.SetScrollPosY(Viewport.GetScrollPosY() + MarkersTrack->GetHeight() - PrevHeight);
 			}
 
@@ -3978,7 +4195,7 @@ void STimingView::UpdateHoveredTimingEvent(float InMousePosX, float InMousePosY)
 		const double DT = Stopwatch.GetAccumulatedTime();
 		if (DT > 0.001)
 		{
-			UE_LOG(LogTimingProfiler, Log, TEXT("HoveredTrack [%g, %g] GetEvent: %.1f ms"), InMousePosX, InMousePosY, DT * 1000.0);
+			UE_LOGF(LogTimingProfiler, Log, "HoveredTrack [%g, %g] GetEvent: %.1f ms", InMousePosX, InMousePosY, DT * 1000.0);
 		}
 	}
 
@@ -4007,7 +4224,7 @@ void STimingView::UpdateHoveredTimingEvent(float InMousePosX, float InMousePosY)
 			const double T3 = Stopwatch.GetAccumulatedTime();
 			if (T3 > 0.001)
 			{
-				UE_LOG(LogTimingProfiler, Log, TEXT("HoveredTrack [%g, %g] Tooltip: %.1f ms (%.1f + %.1f + %.1f)"),
+				UE_LOGF(LogTimingProfiler, Log, "HoveredTrack [%g, %g] Tooltip: %.1f ms (%.1f + %.1f + %.1f)",
 					InMousePosX, InMousePosY, T3 * 1000.0, T1 * 1000.0, (T2 - T1) * 1000.0, (T3 - T2) * 1000.0);
 			}
 		}
@@ -4048,7 +4265,7 @@ void STimingView::SelectHoveredTimingTrack()
 
 void STimingView::SelectHoveredTimingEvent()
 {
-	SelectTimingEvent(HoveredEvent, true, false);
+	SelectTimingEvent(HoveredEvent, false, false);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4411,10 +4628,10 @@ TSharedRef<SWidget> STimingView::MakeCompactAutoScrollOptionsMenu()
 			.ToolTip(LOCTEXT("AutoScrollNoFrameAlignment_Tooltip", "Disables the frame alignment (when auto-scrolling)."))
 			+ SSegmentedControl<int32>::Slot((int32)TraceFrameType_Game)
 			.Text(LOCTEXT("Game", "Game"))
-			.ToolTip(LOCTEXT("AutoScrollNoFrameAlignment_Tooltip", "Disables the frame alignment (when auto-scrolling)."))
+			.ToolTip(LOCTEXT("AutoScrollAlignWithGameFrames_Tooltip", "Aligns the viewport's center position with the start time of a Game frame (when auto-scrolling)."))
 			+ SSegmentedControl<int32>::Slot((int32)TraceFrameType_Rendering)
 			.Text(LOCTEXT("Rendering", "Rendering"))
-			.ToolTip(LOCTEXT("AutoScrollAlignWithGameFrames_Tooltip", "Aligns the viewport's center position with the start time of a Game frame (when auto-scrolling)."))
+			.ToolTip(LOCTEXT("AutoScrollAlignWithRenderingFrames_Tooltip", "Aligns the viewport's center position with the start time of a Rendering frame (when auto-scrolling)."))
 		);
 
 		CreateCompactMenuLine(MenuBuilder,
@@ -4998,97 +5215,213 @@ void STimingView::TogglePanningOnScreenEdges()
 
 void STimingView::CreateDepthLimitMenu(FMenuBuilder& MenuBuilder)
 {
-	MenuBuilder.BeginSection("DepthLimit", LOCTEXT("ContextMenu_Section_DepthLimit", "Depth Limit"));
+	MenuBuilder.BeginSection("TrackDepthLimits", LOCTEXT("ContextMenu_Section_TrackDepthLimits", "Track Depth Limits"));
 	{
-		// Note: We use the custom FInsightsMenuBuilder::AddMenuEntry in order to set the same key binding text for multiple menu items.
+#if 0 // TODO
+		MenuBuilder.AddMenuEntry(
+			FUIAction(),
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(FMargin(-32.0f, 0.0f, 0.0f, 0.0f))
+			[
+				SNew(STextBlock)
+				.MinDesiredWidth(34.0f)
+				.Text(LOCTEXT("TrackDepthLimitMin_Text", "Min"))
+			]
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.AutoWidth()
+			.Padding(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
+			[
+				SNew(SSegmentedControl<uint32>)
+				.Value_Lambda([this]
+				{
+					return FTimingProfilerManager::Get()->GetEventDepthLimitMin();
+				})
+				.OnValueChanged_Lambda([this](uint32 InValue)
+				{
+					SetEventDepthLimitMin(InValue);
+				})
+				+ SSegmentedControl<uint32>::Slot(0u)
+				.Text(FText::FromString("0"))
+				+ SSegmentedControl<uint32>::Slot(1u)
+				.Text(FText::FromString("1"))
+				+ SSegmentedControl<uint32>::Slot(2u)
+				.Text(FText::FromString("2"))
+				+ SSegmentedControl<uint32>::Slot(4u)
+				.Text(FText::FromString("4"))
+				+ SSegmentedControl<uint32>::Slot(8u)
+				.Text(FText::FromString("8"))
+				+ SSegmentedControl<uint32>::Slot(16u)
+				.Text(FText::FromString("16"))
+			]
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.AutoWidth()
+			.Padding(FMargin(0.0f, 0.0f, 8.0f, 0.0f))
+			[
+				SNew(SSpinBox<uint32>)
+				.MinValue(TOptional<uint32>(0))
+				.MaxValue(TOptional<uint32>(100))
+				.MinSliderValue(TOptional<uint32>(0))
+				.MaxSliderValue(TOptional<uint32>(16))
+				.Delta(1)
+				.MinDesiredWidth(60.0f)
+				.Value_Lambda([this]() -> uint32
+				{
+					return FTimingProfilerManager::Get()->GetEventDepthLimitMin();
+				})
+				.OnValueChanged_Lambda([this](uint32 InValue)
+				{
+					SetEventDepthLimitMin(InValue);
+				})
+			],
+			NAME_None,
+			LOCTEXT("TrackDepthLimitMin_Tooltip", "The minimum depth (number of lanes) for a Timing Events track (like a CPU Thread track).\nValid values: [0 .. 100]\nThis option is persistent to the UnrealInsightsSettings.ini file."),
+			EUserInterfaceActionType::None
+		);
+#endif
 
-		FInsightsMenuBuilder::AddMenuEntry(MenuBuilder,
-			FUIAction(
-				FExecuteAction::CreateSP(this, &STimingView::SetEventDepthLimit, FTimingProfilerManager::UnlimitedEventDepth),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateSP(this, &STimingView::CheckEventDepthLimit, FTimingProfilerManager::UnlimitedEventDepth)),
-			LOCTEXT("UnlimitedDepth", "Unlimited"),
-			LOCTEXT("UnlimitedDepth_Desc", "Timing Events tracks (like the CPU Thread tracks) can have unlimited depth (lanes)."),
-			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &STimingView::GetEventDepthLimitKeybindingText, FTimingProfilerManager::UnlimitedEventDepth)),
-			EUserInterfaceActionType::RadioButton);
-
-		FInsightsMenuBuilder::AddMenuEntry(MenuBuilder,
-			FUIAction(
-				FExecuteAction::CreateSP(this, &STimingView::SetEventDepthLimit, (uint32)4),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateSP(this, &STimingView::CheckEventDepthLimit, (uint32)4)),
-			LOCTEXT("DepthLimit4", "4 Lanes"),
-			LOCTEXT("DepthLimit4_Desc", "Timing Events tracks (like the CPU Thread tracks) can have maximum 4 lanes."),
-			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &STimingView::GetEventDepthLimitKeybindingText, (uint32)4)),
-			EUserInterfaceActionType::RadioButton);
-
-		FInsightsMenuBuilder::AddMenuEntry(MenuBuilder,
-			FUIAction(
-				FExecuteAction::CreateSP(this, &STimingView::SetEventDepthLimit, (uint32)1),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateSP(this, &STimingView::CheckEventDepthLimit, (uint32)1)),
-			LOCTEXT("DepthLimit1", "Single Lane"),
-			LOCTEXT("DepthLimit1_Desc", "Timing Events tracks (like the CPU Thread tracks) can have a single lane."),
-			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &STimingView::GetEventDepthLimitKeybindingText, (uint32)1)),
-			EUserInterfaceActionType::RadioButton);
+		MenuBuilder.AddMenuEntry(
+			FUIAction(),
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(FMargin(-32.0f, 0.0f, 0.0f, 0.0f))
+			[
+				SNew(STextBlock)
+				.MinDesiredWidth(34.0f)
+				.Text(LOCTEXT("TrackDepthLimitMax_Text", "Max"))
+			]
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.AutoWidth()
+			.Padding(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
+			[
+				SNew(SSegmentedControl<uint32>)
+				.Value_Lambda([this]
+				{
+					return FTimingProfilerManager::Get()->GetEventDepthLimitMax();
+				})
+				.OnValueChanged_Lambda([this](uint32 InValue)
+				{
+					SetEventDepthLimitMax(InValue);
+				})
+				+ SSegmentedControl<uint32>::Slot(1000u)
+				[
+					SNew(STextBlock)
+					.Margin(FMargin(0.0f, -1.0f, 0.0f, 0.0f))
+					.Text(LOCTEXT("DepthLimitMax_Unlimited", "\u221E"))
+				]
+				+ SSegmentedControl<uint32>::Slot(1u)
+				.Text(FText::FromString("1"))
+				+ SSegmentedControl<uint32>::Slot(2u)
+				.Text(FText::FromString("2"))
+				+ SSegmentedControl<uint32>::Slot(4u)
+				.Text(FText::FromString("4"))
+				+ SSegmentedControl<uint32>::Slot(8u)
+				.Text(FText::FromString("8"))
+				+ SSegmentedControl<uint32>::Slot(16u)
+				.Text(FText::FromString("16"))
+			]
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.AutoWidth()
+			.Padding(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
+			[
+				SNew(SSpinBox<uint32>)
+				.MinValue(TOptional<uint32>(1))
+				.MaxValue(TOptional<uint32>(1000))
+				.MinSliderValue(TOptional<uint32>(1))
+				.MaxSliderValue(TOptional<uint32>(16))
+				.Delta(1)
+				.MinDesiredWidth(60.0f)
+				.Value_Lambda([this]() -> uint32
+				{
+					return FTimingProfilerManager::Get()->GetEventDepthLimitMax();
+				})
+				.OnValueChanged_Lambda([this](uint32 InValue)
+				{
+					SetEventDepthLimitMax(InValue);
+				})
+			]
+			+ SHorizontalBox::Slot()
+			.Padding(FMargin(4.0f, 0.0f))
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.FillWidth(1.0f)
+			[
+				SNew(STextBlock)
+				.TextStyle(FAppStyle::Get(), "Menu.Keybinding")
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Text(LOCTEXT("TrackDepthLimitMax_Keybinding", "X"))
+			],
+			NAME_None,
+			LOCTEXT("TrackDepthLimitMax_Tooltip", "The maximum depth (number of lanes) for a Timing Events track (like a CPU Thread track).\nValid values: [1 .. 1000]\nThis option is persistent to the UnrealInsightsSettings.ini file."),
+			EUserInterfaceActionType::None
+		);
 	}
 	MenuBuilder.EndSection();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FText STimingView::GetEventDepthLimitKeybindingText(uint32 DepthLimit) const
+FText STimingView::GetEventDepthLimitKeybindingText(uint32 InDepthLimitMax) const
 {
-	uint32 CurrentDepthLimit = FTimingProfilerManager::Get()->GetEventDepthLimit();
-	uint32 NextDepthLimit = GetNextEventDepthLimit(CurrentDepthLimit);
-	if (DepthLimit == NextDepthLimit)
-	{
-		return FInputChord(EKeys::X).GetInputText().ToUpper();
-	}
-	return FText::GetEmpty();
+	uint32 CurrentDepthLimit = FTimingProfilerManager::Get()->GetEventDepthLimitMax();
+	uint32 NextDepthLimit = GetNextEventDepthLimitMax(CurrentDepthLimit);
+	return InDepthLimitMax == NextDepthLimit ? LOCTEXT("DepthLimitKeybinding", "X") : FText::GetEmpty();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-uint32 STimingView::GetNextEventDepthLimit(uint32 DepthLimit) const
+bool STimingView::CheckEventDepthLimitMax(uint32 InDepthLimitMax) const
 {
-	if (DepthLimit == 1)
-	{
-		return 4;
-	}
-	else if (DepthLimit == 4)
-	{
-		return FTimingProfilerManager::UnlimitedEventDepth;
-	}
-	else // Unlimited
+	return InDepthLimitMax == FTimingProfilerManager::Get()->GetEventDepthLimitMax();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+uint32 STimingView::GetNextEventDepthLimitMax(uint32 DepthLimit) const
+{
+	// Cycles between: 1, 2, 4, 8, 16, Unlimited
+	if (DepthLimit == FTimingProfilerManager::UnlimitedEventDepth)
 	{
 		return 1;
 	}
+	DepthLimit = FMath::RoundUpToPowerOfTwo(DepthLimit * 2);
+	return (DepthLimit <= 16) ? DepthLimit : FTimingProfilerManager::UnlimitedEventDepth;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimingView::ChooseNextEventDepthLimit()
+void STimingView::ChooseNextEventDepthLimitMax()
 {
-	const uint32 CurrentDepthLimit = FTimingProfilerManager::Get()->GetEventDepthLimit();
-	const uint32 NextDepthLimit = GetNextEventDepthLimit(CurrentDepthLimit);
-	FTimingProfilerManager::Get()->SetEventDepthLimit(NextDepthLimit);
+	const uint32 CurrentDepthLimit = FTimingProfilerManager::Get()->GetEventDepthLimitMax();
+	const uint32 NextDepthLimit = GetNextEventDepthLimitMax(CurrentDepthLimit);
+	FTimingProfilerManager::Get()->SetEventDepthLimitMax(NextDepthLimit);
 	Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HInvalidated);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimingView::SetEventDepthLimit(uint32 DepthLimit)
+void STimingView::SetEventDepthLimitMax(uint32 InDepthLimitMax)
 {
-	FTimingProfilerManager::Get()->SetEventDepthLimit(DepthLimit);
+	FTimingProfilerManager::Get()->SetEventDepthLimitMax(InDepthLimitMax);
 	Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HInvalidated);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool STimingView::CheckEventDepthLimit(uint32 DepthLimit) const
+void STimingView::SetEventDepthLimitMin(uint32 InDepthLimitMin)
 {
-	return DepthLimit == FTimingProfilerManager::Get()->GetEventDepthLimit();
+	FTimingProfilerManager::Get()->SetEventDepthLimitMin(InDepthLimitMin);
+	Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HInvalidated);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -5105,6 +5438,17 @@ void STimingView::CreateCpuThreadTrackColoringModeMenu(FMenuBuilder& MenuBuilder
 				FExecuteAction::CreateSP(this, &STimingView::SetCpuThreadTrackColoringMode, ETimingEventsColoringMode::ByTimerName),
 				FCanExecuteAction(),
 				FIsActionChecked::CreateSP(this, &STimingView::CheckCpuThreadTrackColoringMode, ETimingEventsColoringMode::ByTimerName)),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton
+		);
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("CpuThreadTrackColoringMode_ByTimerNameAndMetadata", "By Timer Name And Metadata"),
+			LOCTEXT("CpuThreadTrackColoringMode_ByTimerNameAndMetadata_Desc", "Assign a color to CPU/GPU timing events based on their combined timer name and metadata values."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &STimingView::SetCpuThreadTrackColoringMode, ETimingEventsColoringMode::ByTimerNameAndMetadata),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &STimingView::CheckCpuThreadTrackColoringMode, ETimingEventsColoringMode::ByTimerNameAndMetadata)),
 			NAME_None,
 			EUserInterfaceActionType::RadioButton
 		);
@@ -5322,6 +5666,144 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+bool STimingView::GoToFrame_CanExecute() const
+{
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::GoToFrame_Execute()
+{
+	using namespace UE::Insights::TimingProfiler;
+
+	// Spawn container window
+	TSharedRef<SWindow> Window = SNew(SWindow)
+		.Title(LOCTEXT("GoToFrameTitle", "Go to Frame"))
+		.SizingRule(ESizingRule::Autosized)
+		.SupportsMaximize(false)
+		.SupportsMinimize(false);
+
+	// Retrieve saved preferences
+	const FInsightsSettings& Settings = FInsightsManager::GetSettings();
+
+	// Spawn window contents
+	TSharedRef<SGoToFrameDialog> Dialog = SNew(SGoToFrameDialog)
+		.ParentWindow(Window)
+		.InitialFrameType(Settings.GetGoToFrameType())
+		.InitialFrameNumber(Settings.GetGoToFrameFrameNumber())
+		.InitialSelectTimeRange(Settings.IsGoToFrameSelectTimeRangeEnabled())
+		.InitialZoomTimingView(Settings.IsGoToFrameZoomTimingViewEnabled())
+		.OnNavigate_Lambda([this](double StartTime, double EndTime, uint64 FrameNumber, bool bSelectTimeRange, bool bZoomTimingView, ETraceFrameType FrameType)
+		{
+			// Whenever navigate is called with valid parameters, save the values to disk
+			FInsightsSettings& MutableSettings = FInsightsManager::GetSettings();
+			MutableSettings.SetGoToFrameType(FrameType);
+			MutableSettings.SetGoToFrameFrameNumber((int64)FrameNumber);
+			MutableSettings.SetGoToFrameSelectTimeRange(bSelectTimeRange);
+			MutableSettings.SetGoToFrameZoomTimingView(bZoomTimingView);
+			MutableSettings.SaveToConfig();
+
+			// When navigating to a Game Frame, ensure Game Frames track is visible. Same for Render Frames.
+			if (TSharedPtr<FFrameSharedState> FrameState = GetFrameSharedState())
+			{
+				if (TSharedPtr<FFrameTimingTrack> Track = FrameState->GetFrameTrack((uint32)FrameType))
+				{
+					if (!Track->IsVisible())
+					{
+						Track->Show();
+						HandleTrackVisibilityChanged();
+					}
+				}
+			}
+
+			// Zoom or center based on navigate parameters
+			const double Duration = EndTime - StartTime;
+			if (bZoomTimingView)
+			{
+				ZoomOnTimeInterval(StartTime - Duration * 0.1, Duration * 1.2);
+			}
+			else
+			{
+				CenterOnTimeInterval(StartTime, Duration);
+			}
+
+			if (bSelectTimeRange)
+			{
+				SelectTimeInterval(StartTime, Duration);
+			}
+		});
+
+	// Spawn the modal and focus the frame number input field. The modal will keep focus while opened.
+	Window->SetContent(Dialog);
+	Window->SetWidgetToFocusOnActivate(Dialog->GetFrameNumberBox());
+	FSlateApplication::Get().AddModalWindow(Window, SharedThis(this));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::GoToTime_CanExecute() const
+{
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::GoToTime_Execute()
+{
+	using namespace UE::Insights::TimingProfiler;
+
+	// Spawn container window
+	TSharedRef<SWindow> Window = SNew(SWindow)
+		.Title(LOCTEXT("GoToTimeTitle", "Go to Time"))
+		.SizingRule(ESizingRule::Autosized)
+		.SupportsMaximize(false)
+		.SupportsMinimize(false);
+
+	// Retrieve saved preferences
+	const FInsightsSettings& Settings = FInsightsManager::GetSettings();
+
+	// Spawn window contents
+	TSharedRef<SGoToTimeDialog> Dialog = SNew(SGoToTimeDialog)
+		.ParentWindow(Window)
+		.InitialTime(Settings.GetGoToTimeTime())
+		.InitialSelectTimeRange(Settings.IsGoToTimeSelectTimeRangeEnabled())
+		.InitialZoomTimingView(Settings.IsGoToTimeZoomTimingViewEnabled())
+		.InitialTimeRangeDuration(Settings.GetGoToTimeTimeRangeDuration())
+		.OnNavigate_Lambda([this](double TargetTime, bool bSelectTimeRange, bool bZoomTimingView, double TimeRangeDuration)
+		{
+			// Whenever navigate is called with valid parameters, save the values to disk
+			FInsightsSettings& MutableSettings = FInsightsManager::GetSettings();
+			MutableSettings.SetGoToTimeTime(TargetTime);
+			MutableSettings.SetGoToTimeSelectTimeRange(bSelectTimeRange);
+			MutableSettings.SetGoToTimeZoomTimingView(bZoomTimingView);
+			MutableSettings.SetGoToTimeTimeRangeDuration(TimeRangeDuration);
+			MutableSettings.SaveToConfig();
+
+			// TargetTime is the start of the interval
+			if (bSelectTimeRange)
+			{
+				SelectTimeInterval(TargetTime, TimeRangeDuration);
+			}
+
+			if (bZoomTimingView)
+			{
+				ZoomOnTimeInterval(TargetTime - TimeRangeDuration * 0.1, TimeRangeDuration * 1.2);
+			}
+			else
+			{
+				CenterOnTimeInterval(TargetTime, 0.0);
+			}
+		});
+
+	// Spawn the modal and focus the timestamp input field. The modal will keep focus while opened.
+	Window->SetContent(Dialog);
+	Window->SetWidgetToFocusOnActivate(Dialog->GetTimeBox());
+	FSlateApplication::Get().AddModalWindow(Window, SharedThis(this));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 TSharedRef<SDockTab> STimingView::SpawnQuickFindTab(const FSpawnTabArgs& Args)
 {
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
@@ -5363,6 +5845,155 @@ void STimingView::CloseQuickFindTab()
 		{
 			QuickFindTab->RequestCloseTab();
 		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::TrimAndSaveAs_CanExecute() const
+{
+	if (SelectionStartTime >= SelectionEndTime)
+	{
+		return false;
+	}
+
+	TSharedPtr<FInsightsManager> InsightsManager = FInsightsManager::Get();
+
+	ETraceStreamType TraceStreamType = InsightsManager->GetTraceStreamType();
+	if (TraceStreamType != ETraceStreamType::TraceFile &&
+		TraceStreamType != ETraceStreamType::TraceStore)
+	{
+		return false;
+	}
+
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = InsightsManager->GetSession();
+	if (!Session)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::TrimAndSaveAs_Execute()
+{
+	if (SelectionStartTime >= SelectionEndTime)
+	{
+		return;
+	}
+
+	TraceServices::FTrimParameters TrimParams;
+	TrimParams.StartTime = SelectionStartTime;
+	TrimParams.EndTime = SelectionEndTime;
+
+	//////////////////////////////////////////////////
+
+	TSharedPtr<FInsightsManager> InsightsManager = FInsightsManager::Get();
+
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = InsightsManager->GetSession();
+	if (!Session)
+	{
+		UE_LOGF(LogTimingProfiler, Error, "[TraceTrimmer] Invalid session!");
+		return;
+	}
+
+	//////////////////////////////////////////////////
+	// InputDataStream
+
+	TUniquePtr<UE::Trace::IInDataStream> InputDataStream;
+	FString InputTraceName;
+
+	ETraceStreamType TraceStreamType = InsightsManager->GetTraceStreamType();
+	if (TraceStreamType == ETraceStreamType::TraceFile)
+	{
+		InputTraceName = Session->GetName();
+		FPaths::NormalizeFilename(InputTraceName);
+
+		InputDataStream = MakeUnique<UE::Trace::FFileDataStream>();
+		UE::Trace::FFileDataStream* FileDataStream = (UE::Trace::FFileDataStream*)InputDataStream.Get();
+		if (!FileDataStream->Open(*InputTraceName))
+		{
+			UE_LOGF(LogTimingProfiler, Error, "[TraceTrimmer] Cannot open the input trace file ('%ls')!", *InputTraceName);
+			return;
+		}
+	}
+	else if (TraceStreamType == ETraceStreamType::TraceStore)
+	{
+		InputTraceName = Session->GetName();
+		FPaths::NormalizeFilename(InputTraceName);
+
+		const uint32 TraceId = Session->GetTraceId();
+
+		UE::Trace::FStoreClient* StoreClient = InsightsManager->GetStoreClient();
+		if (StoreClient)
+		{
+			InputDataStream = StoreClient->ReadTrace(TraceId);
+		}
+
+		if (!InputDataStream)
+		{
+			UE_LOGF(LogTimingProfiler, Error, "[TraceTrimmer] Cannot open the input trace stream ('%ls')!", *InputTraceName);
+			return;
+		}
+	}
+	else
+	{
+		UE_LOGF(LogTimingProfiler, Error, "[TraceTrimmer] Unsupported input trace stream ('%ls')!", *InsightsManager->GetTraceName());
+		return;
+	}
+
+	//////////////////////////////////////////////////
+	// Choose the output trace file
+
+	TArray<FString> SaveFilenames;
+	bool bDialogResult = false;
+
+	if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
+	{
+		const FString DefaultPath = FPaths::ProjectSavedDir();
+		const FString DefaultFile = FPaths::GetBaseFilename(InputTraceName) + TEXT("_trim.utrace");
+
+		bDialogResult = DesktopPlatform->SaveFileDialog(
+			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+			LOCTEXT("SaveTrimmedTraceAs", "Save Trimmed Trace As").ToString(),
+			DefaultPath,
+			DefaultFile,
+			TEXT("Trace Files (*.utrace)|*.utrace|All Files (*.*)|*.*"),
+			EFileDialogFlags::None,
+			SaveFilenames
+		);
+	}
+
+	if (!bDialogResult || SaveFilenames.Num() == 0)
+	{
+		return;
+	}
+
+	const FString& OutputTraceFile = SaveFilenames[0];
+
+	//////////////////////////////////////////////////
+	// OutputDataStream
+
+	TUniquePtr<UE::Trace::FFileOutDataStream> OutputDataStream = MakeUnique<UE::Trace::FFileOutDataStream>();
+	if (!OutputDataStream->Open(*OutputTraceFile))
+	{
+		UE_LOGF(LogTimingProfiler, Error, "[TraceTrimmer] Cannot write the output trace file ('%ls')!", *OutputTraceFile);
+		return;
+	}
+
+	//////////////////////////////////////////////////
+	// Trim
+
+	int32 Result = TraceServices::Trim(TrimParams, *InputDataStream, *OutputDataStream);
+	if (Result == 0)
+	{
+		UE_LOGF(LogTimingProfiler, Log, "[TraceTrimmer] Success!");
+	}
+	else
+	{
+		UE_LOGF(LogTimingProfiler, Error, "[TraceTrimmer] Failed!");
 	}
 }
 
@@ -5450,6 +6081,8 @@ void STimingView::ClearRelations()
 
 void STimingView::FindFirstEvent(bool bUseCustomFilter)
 {
+	INSIGHTS_SCOPED_LOG(FindFirstEvent);
+
 	if (SelectedEvent.IsValid())
 	{
 		SelectedEvent.Reset();
@@ -5462,6 +6095,8 @@ void STimingView::FindFirstEvent(bool bUseCustomFilter)
 
 void STimingView::FindPrevEvent(bool bUseCustomFilter)
 {
+	INSIGHTS_SCOPED_LOG(FindPrevEvent);
+
 	TSharedPtr<const ITimingEvent> BestMatchEvent;
 	double StartTime = SelectedEvent.IsValid() ? SelectedEvent->GetStartTime() : std::numeric_limits<double>::max();
 
@@ -5505,6 +6140,8 @@ void STimingView::FindPrevEvent(bool bUseCustomFilter)
 
 void STimingView::FindNextEvent(bool bUseCustomFilter)
 {
+	INSIGHTS_SCOPED_LOG(FindNextEvent);
+
 	TSharedPtr<const ITimingEvent> BestMatchEvent;
 	double StartTime = SelectedEvent.IsValid() ? SelectedEvent->GetStartTime() : std::numeric_limits<double>::lowest();
 
@@ -5548,6 +6185,8 @@ void STimingView::FindNextEvent(bool bUseCustomFilter)
 
 void STimingView::FindLastEvent(bool bUseCustomFilter)
 {
+	INSIGHTS_SCOPED_LOG(FindLastEvent);
+
 	if (SelectedEvent.IsValid())
 	{
 		SelectedEvent.Reset();
@@ -5560,26 +6199,31 @@ void STimingView::FindLastEvent(bool bUseCustomFilter)
 
 void STimingView::FindMaxEvent()
 {
+	INSIGHTS_SCOPED_LOG(FindMaxEvent);
+
 	if (SelectedEvent.IsValid())
 	{
 		SelectedEvent.Reset();
 		OnSelectedEventChangedDelegate.Broadcast(SelectedEvent);
 	}
 
+	const double MaxValidTime = Viewport.GetMaxValidTime();
 	TSharedPtr<const ITimingEvent> BestMatchEvent;
 	double CurrentDuration = -1.0;
 
 	TSharedPtr<FFilterConfigurator> Filter = QuickFindVm->GetFilterConfigurator();
 
-	auto EventFilter = [&CurrentDuration](double EventStartTime, double EventEndTime, uint32 EventDepth)
+	auto EventFilter = [&CurrentDuration, MaxValidTime](double EventStartTime, double EventEndTime, uint32 EventDepth)
 	{
-		const double Duration = EventEndTime - EventStartTime;
+		const double Duration = EventEndTime == std::numeric_limits<double>::infinity() ?
+			MaxValidTime - EventStartTime : EventEndTime - EventStartTime;
 		return Duration > CurrentDuration;
 	};
 
-	auto EventMatched = [&CurrentDuration](double EventStartTime, double EventEndTime, uint32 EventDepth)
+	auto EventMatched = [&CurrentDuration, MaxValidTime](double EventStartTime, double EventEndTime, uint32 EventDepth)
 	{
-		const double Duration = EventEndTime - EventStartTime;
+		const double Duration = EventEndTime == std::numeric_limits<double>::infinity() ?
+			MaxValidTime - EventStartTime : EventEndTime - EventStartTime;
 		CurrentDuration = Duration;
 	};
 
@@ -5613,26 +6257,31 @@ void STimingView::FindMaxEvent()
 
 void STimingView::FindMinEvent()
 {
+	INSIGHTS_SCOPED_LOG(FindMinEvent);
+
 	if (SelectedEvent.IsValid())
 	{
 		SelectedEvent.Reset();
 		OnSelectedEventChangedDelegate.Broadcast(SelectedEvent);
 	}
 
+	const double MaxValidTime = Viewport.GetMaxValidTime();
 	TSharedPtr<const ITimingEvent> BestMatchEvent;
 	double CurrentDuration = std::numeric_limits<double>::max();
 
 	TSharedPtr<FFilterConfigurator> Filter = QuickFindVm->GetFilterConfigurator();
 
-	auto EventFilter = [&CurrentDuration](double EventStartTime, double EventEndTime, uint32 EventDepth)
+	auto EventFilter = [&CurrentDuration, MaxValidTime](double EventStartTime, double EventEndTime, uint32 EventDepth)
 	{
-		const double Duration = EventEndTime - EventStartTime;
+		const double Duration = EventEndTime == std::numeric_limits<double>::infinity() ?
+			MaxValidTime - EventStartTime : EventEndTime - EventStartTime;
 		return Duration < CurrentDuration;
 	};
 
-	auto EventMatched = [&CurrentDuration](double EventStartTime, double EventEndTime, uint32 EventDepth)
+	auto EventMatched = [&CurrentDuration, MaxValidTime](double EventStartTime, double EventEndTime, uint32 EventDepth)
 	{
-		const double Duration = EventEndTime - EventStartTime;
+		const double Duration = EventEndTime == std::numeric_limits<double>::infinity() ?
+			MaxValidTime - EventStartTime : EventEndTime - EventStartTime;
 		CurrentDuration = Duration;
 	};
 
@@ -5669,12 +6318,19 @@ void STimingView::PostFindEvent(TSharedPtr<const ITimingEvent> BestMatchEvent)
 	if (BestMatchEvent)
 	{
 		SelectedEvent = BestMatchEvent;
-		BringIntoView(SelectedEvent->GetStartTime(), SelectedEvent->GetEndTime());
-		if (SelectedEvent->GetTrack()->GetLocation() == ETimingTrackLocation::Scrollable)
+		bool bZoomOnFoundEvent = true;
+		if (bZoomOnFoundEvent)
 		{
-			BringScrollableTrackIntoView(*SelectedEvent->GetTrack());
+			const double Duration = Viewport.RestrictDuration(SelectedEvent->GetStartTime(), SelectedEvent->GetEndTime());
+			if (Duration > 0.0)
+			{
+				ZoomOnTimeInterval(SelectedEvent->GetStartTime() - Duration * 0.1, Duration * 1.2);
+			}
 		}
-
+		BringIntoView(SelectedEvent->GetStartTime(), SelectedEvent->GetEndTime());
+		TSharedPtr<FBaseTimingTrack> Track = ConstCastSharedPtr<FBaseTimingTrack>(SelectedEvent->GetTrack().ToSharedPtr());
+		BringScrollableTrackIntoViewDelayed(Track, int32(SelectedEvent->GetDepth()));
+		SelectTimingTrack(Track, true);
 		OnSelectedTimingEventChanged();
 	}
 	else
@@ -5766,19 +6422,22 @@ void STimingView::PopulateTrackSuggestionList(const FString& Text, TArray<FStrin
 void STimingView::PopulateTimerNameSuggestionList(const FString& Text, TArray<FString>& OutSuggestions)
 {
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
+	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+	if (TimingProfilerProvider)
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
 
-		const TraceServices::ITimingProfilerTimerReader* TimerReader;
-		TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
-
-		uint32 TimerCount = TimerReader->GetTimerCount();
+		uint32 TimerCount = TimerReader.GetTimerCount();
 		for (uint32 TimerIndex = 0; TimerIndex < TimerCount; ++TimerIndex)
 		{
-			const TraceServices::FTimingProfilerTimer* Timer = TimerReader->GetTimer(TimerIndex);
+			const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerIndex);
 			if (Timer && Timer->Name)
 			{
 				if (Text.IsEmpty())
@@ -5844,11 +6503,57 @@ void STimingView::PopulateRegionCategorySuggestionList(const FString& Text, TArr
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+class FBaseTimingTrackFilterContext : public FBaseFilterContext
+{
+public:
+	static constexpr int32 TrackNameKey = static_cast<int32>(UE::Insights::EFilterField::TrackName);
+
+public:
+	FBaseTimingTrackFilterContext() = default;
+	virtual ~FBaseTimingTrackFilterContext() = default;
+
+	virtual bool GetDefaultReturnValue() const override
+	{
+		return true;
+	}
+
+	virtual bool HasData(int32 Key) const override
+	{
+		return Key == TrackNameKey;
+	}
+
+	virtual EFilterDataType GetDataType(int32 Key) const override
+	{
+		return Key == TrackNameKey ? EFilterDataType::String : EFilterDataType::Void;
+	}
+
+	virtual FStringView GetDataAsStringView(int32 Key) const override
+	{
+		return Track && Key == TrackNameKey ? Track->GetName() : FStringView();
+	}
+	virtual const TCHAR* GetDataAsCString(int32 Key) const override
+	{
+		return Track && Key == TrackNameKey ? *Track->GetName() : nullptr;
+	}
+	virtual const FString& GetDataAsString(int32 Key) const override
+	{
+		return Track && Key == TrackNameKey ? Track->GetName() : EmptyString;
+	}
+
+	void SetTrack(const FBaseTimingTrack* InTrack)
+	{
+		Track = InTrack;
+	}
+
+private:
+	const FBaseTimingTrack* Track = nullptr;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void STimingView::EnumerateFilteredTracks(TSharedPtr<UE::Insights::FFilterConfigurator> InFilterConfigurator, TSharedPtr<const FBaseTimingTrack> PriorityTrack, EnumerateFilteredTracksCallback Callback)
 {
-	using EFilterField = UE::Insights::EFilterField;
-	UE::Insights::FFilterContext FilterContext;
-	FilterContext.AddFilterData(static_cast<int32>(EFilterField::TrackName), FString());
+	FBaseTimingTrackFilterContext FilterContext;
 
 	// Call the callback for the PriorityTrack first if it passes the filters.
 	// This is an optimization because in many cases, the next/prev event will be on the same track
@@ -5859,7 +6564,7 @@ void STimingView::EnumerateFilteredTracks(TSharedPtr<UE::Insights::FFilterConfig
 		SkipId = PriorityTrack->GetId();
 		if (PriorityTrack->IsVisible())
 		{
-			FilterContext.SetFilterData(static_cast<int32>(EFilterField::TrackName), PriorityTrack->GetName());
+			FilterContext.SetTrack(PriorityTrack.Get());
 			if (InFilterConfigurator->ApplyFilters(FilterContext))
 			{
 				Callback(PriorityTrack);
@@ -5871,7 +6576,7 @@ void STimingView::EnumerateFilteredTracks(TSharedPtr<UE::Insights::FFilterConfig
 	{
 		if (Entry.Value->GetId() != SkipId && Entry.Value->IsVisible())
 		{
-			FilterContext.SetFilterData(static_cast<int32>(EFilterField::TrackName), Entry.Value->GetName());
+			FilterContext.SetTrack(Entry.Value.Get());
 			if (InFilterConfigurator->ApplyFilters(FilterContext))
 			{
 				Callback(Entry.Value);
@@ -5887,18 +6592,65 @@ ETraceFrameType STimingView::GetFrameTypeToSnapTo()
 	TSharedPtr<STimersView> TimersView = GetTimersView();
 	if (TimersView.IsValid())
 	{
-		return TimersView->GetFrameTypeMode();
+		ETimerAggregationMode AggregationMode = TimersView->GetAggregationMode();
+		switch (AggregationMode)
+		{
+		case ETimerAggregationMode::GameFrame:
+			return ETraceFrameType::TraceFrameType_Game;
+		case ETimerAggregationMode::RenderingFrame:
+			return ETraceFrameType::TraceFrameType_Rendering;
+		}
 	}
 
-	// TraceFrameType_Count is the Instance mode.
-	return ETraceFrameType::TraceFrameType_Count;
+	return ETraceFrameType::TraceFrameType_Count; // no frame snap
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::FindEventInstance_CanExecute() const
+{
+	return SelectedEvent.IsValid() && SelectedEvent->Is<FThreadTrackEvent>();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::FindEventInstance_Execute(ESelectEventType EventType)
+{
+	if (!FindEventInstance_CanExecute())
+	{
+		return;
+	}
+	const FThreadTrackEvent ThreadTrackEvent = SelectedEvent->As<FThreadTrackEvent>();
+	SelectEventInstance(ThreadTrackEvent.GetTimerId(), EventType, false);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::FindEventInstanceInSelection_CanExecute() const
+{
+	return FindEventInstance_CanExecute() && SelectionEndTime > SelectionStartTime;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::FindEventInstanceInSelection_Execute(ESelectEventType EventType)
+{
+	if (!FindEventInstanceInSelection_CanExecute())
+	{
+		return;
+	}
+
+	const FThreadTrackEvent ThreadTrackEvent = SelectedEvent->As<FThreadTrackEvent>();
+	SelectEventInstance(ThreadTrackEvent.GetTimerId(), EventType, true);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void STimingView::SelectEventInstance(uint32 TimerId, ESelectEventType Type, bool bUseSelection)
 {
-	double IntervalStart = 0.0f;
+	INSIGHTS_SCOPED_LOG(FindEvent);
+
+	double IntervalStart = 0.0;
 	double IntervalEnd = std::numeric_limits<double>::max();
 
 	if (bUseSelection && SelectionEndTime > SelectionStartTime)
@@ -5907,7 +6659,10 @@ void STimingView::SelectEventInstance(uint32 TimerId, ESelectEventType Type, boo
 		IntervalEnd = SelectionEndTime;
 	}
 
+	const double MaxValidTime = Viewport.GetMaxValidTime();
+
 	TSharedPtr<const ITimingEvent> TimingEvent;
+
 	// Create a temporary filter object using the TimerId and search range as filter criteria
 	MakeCustomFilterConfigurator(TimerId, IntervalStart, IntervalEnd);
 
@@ -5931,11 +6686,11 @@ void STimingView::SelectEventInstance(uint32 TimerId, ESelectEventType Type, boo
 		break;
 	case ESelectEventType::Min:
 		SelectTimingEvent(nullptr, false, false);
-		TimingEvent = ThreadTimingSharedState->FindMinEventInstance(TimerId, IntervalStart, IntervalEnd);
+		TimingEvent = ThreadTimingSharedState->FindMinEventInstance(TimerId, IntervalStart, IntervalEnd, MaxValidTime);
 		break;
 	case ESelectEventType::Max:
 		SelectTimingEvent(nullptr, false, false);
-		TimingEvent = ThreadTimingSharedState->FindMaxEventInstance(TimerId, IntervalStart, IntervalEnd);
+		TimingEvent = ThreadTimingSharedState->FindMaxEventInstance(TimerId, IntervalStart, IntervalEnd, MaxValidTime);
 		break;
 	}
 
@@ -6001,8 +6756,222 @@ TSharedPtr<SLogView> STimingView::GetLogView() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// User Annotation shortcut handlers
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FUserAnnotationsTimingViewExtender* STimingView::FindAnnotationExtender() const
+{
+	// Cache the result — module is process-lifetime and the extender lives as a member of the
+	// module, so the pointer is stable. Hot path (CanExecute predicates fire many times per frame).
+	if (CachedAnnotationExtender)
+	{
+		return CachedAnnotationExtender;
+	}
+	FTraceInsightsModule* Module = static_cast<FTraceInsightsModule*>(
+		FModuleManager::GetModulePtr<IUnrealInsightsModule>("TraceInsights"));
+	if (Module)
+	{
+		CachedAnnotationExtender = &Module->GetUserAnnotationsExtender();
+	}
+	return CachedAnnotationExtender;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::AddPointAnnotation_Execute()
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (!AnnotationExt)
+	{
+		return;
+	}
+
+	TSharedPtr<FUserAnnotationStore> Store = AnnotationExt->GetAnnotationStoreForCurrentSession();
+	if (!Store.IsValid())
+	{
+		return;
+	}
+
+	const double Time = Viewport.SlateUnitsToTime(static_cast<float>(MousePosition.X));
+	FUserAnnotationsTimingViewExtender::FAnnotationContext Ctx =
+		FUserAnnotationsTimingViewExtender::BuildPointContext(*this, Time);
+	AnnotationExt->ShowAnnotationDialog(Store, Ctx);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::AddPointAnnotation_CanExecute() const
+{
+	if (SelectionEndTime > SelectionStartTime) // Only when no range selection active
+	{
+		return false;
+	}
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	return AnnotationExt
+		&& AnnotationExt->IsAnnotationsTrackVisible(*this)
+		&& AnnotationExt->CanPersistAnnotations(*this);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::AddRangeAnnotation_Execute()
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (!AnnotationExt)
+	{
+		return;
+	}
+
+	TSharedPtr<FUserAnnotationStore> Store = AnnotationExt->GetAnnotationStoreForCurrentSession();
+	if (!Store.IsValid())
+	{
+		return;
+	}
+
+	FUserAnnotationsTimingViewExtender::FAnnotationContext Ctx =
+		FUserAnnotationsTimingViewExtender::BuildRangeContext(*this, SelectionStartTime, SelectionEndTime);
+	AnnotationExt->ShowAnnotationDialog(Store, Ctx);
+}
+
+bool STimingView::AddRangeAnnotation_CanExecute() const
+{
+	if (SelectionEndTime <= SelectionStartTime)
+	{
+		return false;
+	}
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	return AnnotationExt
+		&& AnnotationExt->IsAnnotationsTrackVisible(*this)
+		&& AnnotationExt->CanPersistAnnotations(*this);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::AddEventAnnotation_Execute()
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (!AnnotationExt)
+	{
+		return;
+	}
+
+	TSharedPtr<FUserAnnotationStore> Store = AnnotationExt->GetAnnotationStoreForCurrentSession();
+	if (!Store.IsValid())
+	{
+		return;
+	}
+
+	if (!HoveredEvent.IsValid() || !HoveredEvent->Is<FThreadTrackEvent>())
+	{
+		return;
+	}
+
+	FUserAnnotationsTimingViewExtender::FAnnotationContext Ctx =
+		FUserAnnotationsTimingViewExtender::BuildEventContext(*this, *HoveredEvent);
+	AnnotationExt->ShowAnnotationDialog(Store, Ctx);
+}
+
+bool STimingView::AddEventAnnotation_CanExecute() const
+{
+	if (!HoveredEvent.IsValid() || !HoveredEvent->Is<FThreadTrackEvent>())
+	{
+		return false;
+	}
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	return AnnotationExt
+		&& AnnotationExt->IsAnnotationsTrackVisible(*this)
+		&& AnnotationExt->CanPersistAnnotations(*this);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::ToggleAllAnnotationVisibility_Execute()
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (AnnotationExt)
+	{
+		AnnotationExt->ToggleAllAnnotationVisibility();
+	}
+}
+
+bool STimingView::ToggleAllAnnotationVisibility_IsChecked() const
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (!AnnotationExt)
+	{
+		return false;
+	}
+
+	TSharedPtr<FUserAnnotationStore> Store = AnnotationExt->GetAnnotationStoreForCurrentSession();
+	if (!Store.IsValid())
+	{
+		return false;
+	}
+
+	// Returns true if any annotations are currently visible
+	for (const FUserAnnotation& Annotation : Store->GetAllAnnotations())
+	{
+		if (Annotation.bVisible)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::NextAnnotation_Execute()
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (AnnotationExt)
+	{
+		AnnotationExt->NavigateToNextAnnotation(*this, /*bForward=*/true);
+	}
+}
+
+void STimingView::PrevAnnotation_Execute()
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (AnnotationExt)
+	{
+		AnnotationExt->NavigateToNextAnnotation(*this, /*bForward=*/false);
+	}
+}
+
+bool STimingView::HasAnyAnnotations() const
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (!AnnotationExt)
+	{
+		return false;
+	}
+
+	TSharedPtr<FUserAnnotationStore> Store = AnnotationExt->GetAnnotationStoreForCurrentSession();
+	return Store.IsValid() && Store->GetAllAnnotations().Num() > 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::ToggleFloatingAnnotations_Execute()
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	if (AnnotationExt)
+	{
+		AnnotationExt->ToggleFloatingAnnotations();
+	}
+}
+
+bool STimingView::ToggleFloatingAnnotations_IsChecked() const
+{
+	FUserAnnotationsTimingViewExtender* AnnotationExt = FindAnnotationExtender();
+	return AnnotationExt ? AnnotationExt->GetShowFloatingAnnotations() : true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights::TimingProfiler
 
 #undef INSIGHTS_ACTIVATE_BENCHMARK
+#undef INSIGHTS_SCOPED_LOG
 #undef LOCTEXT_NAMESPACE

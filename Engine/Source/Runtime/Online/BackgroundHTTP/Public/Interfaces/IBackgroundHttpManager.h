@@ -15,7 +15,7 @@ public:
 	/**
 	 * Initialize
 	 */
-	virtual void Initialize() = 0;
+	virtual void Initialize(bool bClearPreExistingRequestsAtStartup) = 0;
 
 	/**
 	 * Shutdown
@@ -37,6 +37,15 @@ public:
 	 * @param Request - the request object to remove
 	 */
 	virtual void RemoveRequest(const FBackgroundHttpRequestPtr Request) = 0;
+
+	/**
+	 * Re-queues an active request by canceling the current platform download and creating a fresh one.
+	 * Unlike CancelRequest+ProcessRequest, this is safe on all platforms as it avoids deferred removal races.
+	 * The URL list is rotated so the retry hits a different CDN.
+	 *
+	 * @param Request - the request object to re-queue
+	 */
+	virtual void RequeueRequest(const FBackgroundHttpRequestPtr Request) {}
 
 	/**
 	* Function to remove all temporary files used by the system to store completed downloads.
@@ -65,10 +74,12 @@ public:
 	virtual void SetMaxActiveDownloads(int MaxActiveDownloads) = 0;
 
 	/**
-	 * Function that returns an FString fullpath where we would expect the given URL's temp file to be located
+	 * Function that returns an FString fullpath where we would expect the given URL's temp part of the given RequestID to be located
 	 *
 	 */
-	virtual FString GetTempFileLocationForURL(const FString& URL) = 0;
+	virtual FString GetTempFileLocationForURL(const FString& URL, const FString& RequestID) = 0;
+	UE_DEPRECATED(5.8, "Please use GetTempFileLocationForURL with added RequestID argument instead")
+	FString GetTempFileLocationForURL(const FString& URL) { return GetTempFileLocationForURL(URL, {}); }
 	
 	/**
 	 * Function that cleans up any persistent data after we have completed a reqeust.
@@ -77,10 +88,22 @@ public:
 	virtual void CleanUpDataAfterCompletingRequest(const FBackgroundHttpRequestPtr Request) = 0;
 
 	/**
-		* Setting cellular preference
-		*/
+	 * Setting cellular network preference
+	 */
 	virtual void SetCellularPreference(int32 Value) = 0;
-	
+
+	/**
+	 * Setting limited data network preference
+	 */
+	virtual void SetLimitedDataPreference(int32 Value) = 0;
+
+	/**
+	 * Returns the set of RequestIDs that are actively being downloaded by the platform.
+	 * Requests queued by the platform (waiting for a concurrency slot) are excluded.
+	 * Default implementation returns empty set (treats no requests as confirmed active).
+	 */
+	virtual void GetActiveDownloadRequestIDs(TSet<FString>& OutActiveIDs) const {}
+
 protected:
 	/**
 	* Designed to be called internally by AddRequest to associate our incoming request with any 

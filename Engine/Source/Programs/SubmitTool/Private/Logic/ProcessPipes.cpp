@@ -24,6 +24,20 @@ bool FProcessPipes::Create()
 		return false;
 	}
 
+	if (!FPlatformProcess::CreatePipe(StdErrReadPipe, StdErrWritePipe, false))
+	{
+		// Cleanup StdOut & StdIn pipes before returning
+		FPlatformProcess::ClosePipe(StdOutReadPipe, StdOutWritePipe);
+		FPlatformProcess::ClosePipe(StdInReadPipe, StdInWritePipe);
+
+		StdInReadPipe = nullptr;
+		StdInWritePipe = nullptr;
+		StdOutReadPipe = nullptr;
+		StdOutWritePipe = nullptr;
+
+		return false;
+	}
+
 	return true;
 }
 
@@ -40,6 +54,12 @@ void FProcessPipes::Reset()
 
 		StdInReadPipe = nullptr;
 		StdInWritePipe = nullptr;
+
+
+		FPlatformProcess::ClosePipe(StdErrReadPipe, StdErrWritePipe);
+
+		StdErrReadPipe = nullptr;
+		StdErrWritePipe = nullptr;
 	}
 }
 
@@ -50,5 +70,7 @@ bool FProcessPipes::IsValid() const
 	return	StdInReadPipe != nullptr &&
 			StdInWritePipe != nullptr &&
 			StdOutWritePipe != nullptr &&
-			StdOutReadPipe != nullptr;
+			StdOutReadPipe != nullptr&&
+			StdErrWritePipe != nullptr &&
+			StdErrReadPipe != nullptr;
 }

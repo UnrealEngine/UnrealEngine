@@ -650,7 +650,7 @@ namespace IncludeTool
 			"/Engine/Source/Runtime/Navmesh/Public/Recast/",
 
 			"/Engine/Plugins/Compression/OodleNetwork/",
-			"/Engine/Plugins/Developer/TextureFormatOodle/",
+			"/Engine/Source/Developer/TextureFormatOodle/",
 			"/Engine/Plugins/Media/BinkMedia/Source/",
 			"/Engine/Source/Runtime/OodleDataCompression/Sdks/",
 

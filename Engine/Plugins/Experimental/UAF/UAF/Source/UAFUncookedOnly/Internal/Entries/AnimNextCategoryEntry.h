@@ -14,16 +14,16 @@ class FVariablesOutlinerHierarchy;
 }
 
 UCLASS(MinimalAPI, DisplayName = "Category")
-class UAnimNextCategoryEntry : public UAnimNextRigVMAssetEntry
+class UAnimNextCategoryEntry : public UUAFRigVMAssetEntry
 {
 	GENERATED_BODY()
 
-	friend class UAnimNextRigVMAssetEditorData;
+	friend class UUAFRigVMAssetEditorData;
 	friend UE::UAF::Editor::FVariablesOutlinerCategoryItem;
 	friend UE::UAF::Editor::FVariablesOutlinerHierarchy;
 
-	// UAnimNextRigVMAssetEntry interface
-	virtual void Initialize(UAnimNextRigVMAssetEditorData* InEditorData) override;	
+	// UUAFRigVMAssetEntry interface
+	virtual void Initialize(UUAFRigVMAssetEditorData* InEditorData) override;	
 	virtual FName GetEntryName() const override { return CategoryName; }
 	virtual void SetEntryName(FName InName, bool bSetupUndoRedo = true) override;
 

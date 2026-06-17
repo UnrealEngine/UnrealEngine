@@ -24,8 +24,8 @@ uint8* URigVMBlueprintGeneratedClass::GetPersistentUberGraphFrame(UObject* Obj, 
 
 void URigVMBlueprintGeneratedClass::PostInitInstance(UObject* InObj, FObjectInstancingGraph* InstanceGraph)
 {
-	// Skip SKEL classes.
-	if (InObj->GetName().StartsWith(TEXT("SKEL_")) || InObj->GetName().StartsWith(TEXT("Default__SKEL_")))
+	// Skip internal classes, such as skeleton and reinstancing.
+	if (IsInternalClass())
 	{
 		return;
 	}
@@ -55,29 +55,17 @@ void URigVMBlueprintGeneratedClass::Serialize(FArchive& Ar)
 		return;
 	}
 
-	// If we're the blueprint skeleton class, we don't need the VM. We should be an empty vessel. Ideally there should
-	// be a class flag to check for this, but there isn't, so we're left with name matching. 
-	auto IsSkeletonClass = [](const UClass* InClass)
-	{
-#if WITH_EDITOR 
-		return InClass->ClassGeneratedBy &&
-			(InClass->GetName().StartsWith(TEXT("SKEL_")) || InClass->GetName().StartsWith(TEXT("REINST_SKEL_")));
-#else
-		// For non-editor targets, this is all irrelevant, since the skeleton class will never exist for them.
-		return false;
-#endif
-	};
-
 	URigVM* VM = NewObject<URigVM>(GetTransientPackage());
 
-	if (!IsSkeletonClass(this))
+	if (!IsInternalClass())
 	{
-		if (const URigVMHost* CDO = Cast<URigVMHost>(GetDefaultObject(true)))
+		if (URigVMHost* CDO = Cast<URigVMHost>(GetDefaultObject(true)))
 		{
-			if (Ar.IsSaving() && Ar.IsPersistent() && CDO->VM)
+			const bool bIsSerializingToDisk = URigVM::IsSerializingToDisk(Ar);
+			if (Ar.IsSaving() && bIsSerializingToDisk && CDO->VM)
 			{
-				VM->CreateLocalizedRegistryIfRequired();
 				VM->CopyDataForSerialization(CDO->VM);
+				VM->CreateLocalizedRegistryIfRequired();
 			}
 		}
 	}
@@ -85,7 +73,7 @@ void URigVMBlueprintGeneratedClass::Serialize(FArchive& Ar)
 	VM->Serialize(Ar);
 	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("VM"));
 
-	if (!IsSkeletonClass(this))
+	if (!IsInternalClass())
 	{
 		if (URigVMHost* CDO = Cast<URigVMHost>(GetDefaultObject(false)))
 		{
@@ -107,13 +95,6 @@ void URigVMBlueprintGeneratedClass::PostLoad()
 	GraphFunctionStore.PostLoad();
 }
 
-void URigVMBlueprintGeneratedClass::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void URigVMBlueprintGeneratedClass::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
@@ -133,4 +114,46 @@ void URigVMBlueprintGeneratedClass::GetAssetRegistryTags(FAssetRegistryTagsConte
 	HeadersProperty->ExportText_Direct(HeadersString, &(HeaderArray.Headers), &(HeaderArray.Headers), nullptr, PPF_None, nullptr);
 
 	Context.AddTag(UObject::FAssetRegistryTag(TEXT("PublicGraphFunctions"), HeadersString, UObject::FAssetRegistryTag::TT_Hidden));
+}
+
+UClass* URigVMBlueprintGeneratedClass::GetRigVMHostClass() const
+{
+	if (URigVMHost* CDO = Cast<URigVMHost>(GetDefaultObject(false)))
+	{
+		return CDO->GetClass();
+	}
+	return URigVMHost::StaticClass();
+}
+
+void URigVMBlueprintGeneratedClass::UpdateSupportedEventNames()
+{
+	SupportedEventNames.Reset();
+	SupportedEventNames = GetDefaultObject<URigVMHost>()->GetSupportedEvents();
+}
+
+TArray<UObject*> URigVMBlueprintGeneratedClass::GetArchetypeInstances(bool bIncludeDerivedClass) const
+{
+	TArray<UObject*> Instances;
+	GetDefaultObject()->GetArchetypeInstances(Instances);
+	return Instances;
+}
+
+bool URigVMBlueprintGeneratedClass::InitializeVariables(URigVMHost* InInstance)
+{
+	URigVMHost* CDO = GetDefaultObject<URigVMHost>();
+	TArray<FRigVMExternalVariable> CDOVariables = CDO->GetExternalVariablesImpl(false);
+	
+	TArray<FRigVMExternalVariable> CurrentVariables = InInstance->GetExternalVariablesImpl(false);
+	if (ensure(CurrentVariables.Num() == CDOVariables.Num()))
+	{
+		for (int32 i=0; i<CurrentVariables.Num(); ++i)
+		{
+			FRigVMExternalVariable& Variable = CurrentVariables[i];
+			FRigVMExternalVariable& CDOVariable = CDOVariables[i];
+			Variable.GetProperty()->CopyCompleteValue(Variable.GetMemory(), CDOVariable.GetMemory());
+		}
+		return true;
+	}
+	
+	return false;
 }

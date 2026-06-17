@@ -48,6 +48,26 @@ namespace EpicGames.UHT.Types
 			PropertyCaps &= ~(UhtPropertyCaps.IsParameterSupportedByBlueprint);
 		}
 
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		protected UhtMulticastDelegateProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
+		{
+			Function = (reader.ReadType() as UhtFunction)!;
+		}
+
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
+		{
+			base.Write(writer);
+			writer.WriteType(Function);
+		}
+
 		/// <inheritdoc/>
 		protected override bool ResolveSelf(UhtResolvePhase phase)
 		{
@@ -71,7 +91,7 @@ namespace EpicGames.UHT.Types
 		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
 			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
-			collector.AddCrossModuleReference(Function, UhtSingletonType.Registered);
+			collector.AddObjectReference(Function, UhtSingletonType.Registered);
 		}
 
 		/// <inheritdoc/>

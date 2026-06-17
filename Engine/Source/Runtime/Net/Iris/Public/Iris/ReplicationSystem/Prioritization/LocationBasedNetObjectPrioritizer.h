@@ -22,9 +22,9 @@ protected:
 	// UNetObjectPrioritizer interface
 	IRISCORE_API virtual void Init(FNetObjectPrioritizerInitParams& Params) override;
 	IRISCORE_API virtual void Deinit() override;
-	IRISCORE_API virtual void OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex) override;
-	IRISCORE_API virtual bool AddObject(uint32 ObjectIndex, FNetObjectPrioritizerAddObjectParams& Params) override;
-	IRISCORE_API virtual void RemoveObject(uint32 ObjectIndex, const FNetObjectPrioritizationInfo& Info) override;
+	IRISCORE_API virtual void OnMaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex NewMaxInternalIndex) override;
+	IRISCORE_API virtual bool AddObject(UE::Net::FInternalNetRefIndex ObjectIndex, FNetObjectPrioritizerAddObjectParams& Params) override;
+	IRISCORE_API virtual void RemoveObject(UE::Net::FInternalNetRefIndex ObjectIndex, const FNetObjectPrioritizationInfo& Info) override;
 	IRISCORE_API virtual void UpdateObjects(FNetObjectPrioritizerUpdateParams&) override;
 
 protected:
@@ -47,7 +47,7 @@ protected:
 
 	IRISCORE_API VectorRegister GetLocation(const FObjectLocationInfo& Info) const;
 	IRISCORE_API void SetLocation(const FObjectLocationInfo& Info, VectorRegister Location);
-	IRISCORE_API void UpdateLocation(const uint32 ObjectIndex, const FObjectLocationInfo& Info, const UE::Net::FReplicationInstanceProtocol* InstanceProtocol);
+	IRISCORE_API void UpdateLocation(const UE::Net::FInternalNetRefIndex ObjectIndex, const FObjectLocationInfo& Info, const UE::Net::FReplicationInstanceProtocol* InstanceProtocol);
 
 private:
 	enum : unsigned

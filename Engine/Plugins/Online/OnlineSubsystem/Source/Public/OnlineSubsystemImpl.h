@@ -139,6 +139,9 @@ public:
 	// FTSTickerObjectBase
 	UE_API virtual bool Tick(float DeltaTime) override;
 
+	/* Performs cleanup tasks for editor teardown */
+	UE_API void PIEEndCleanup();
+
 	/**
 	 * Modify a response string so that it can be logged cleanly
 	 *

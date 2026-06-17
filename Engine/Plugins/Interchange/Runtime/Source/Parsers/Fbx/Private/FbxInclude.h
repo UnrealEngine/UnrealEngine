@@ -20,6 +20,10 @@
 #undef _O_WRONLY
 #endif
 
+#if PLATFORM_MAC
+#include <mach/vm_types.h> // This needs to be included outside of #pragma pack
+#endif
+
 //Robert G. : Packing was only set for the 64bits platform, but we also need it for 32bits.
 //This was found while trying to trace a loop that iterate through all character links.
 //The memory didn't match what the debugger displayed, obviously since the packing was not right.

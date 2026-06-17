@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "EditorGizmos/TransformGizmoInterfaces.h"
 #include "UObject/Interface.h"
 
 #include "GizmoEdModeInterface.generated.h"
@@ -12,6 +13,7 @@
 
 struct FGizmoState
 {
+	EGizmoTransformMode TransformMode = EGizmoTransformMode::None;
 };
 
 /**
@@ -30,6 +32,14 @@ class IGizmoEdModeInterface
 
 public:
 	
+	/** Called when a transform operation begins. */
 	virtual bool BeginTransform(const FGizmoState& InState) = 0;
+	
+	/** Called when a transform operation ends. */
 	virtual bool EndTransform(const FGizmoState& InState) = 0;
+
+	/**
+	 * Called after a transform operation is canceled.
+	 */
+	virtual bool OnTransformCanceled(const FGizmoState& InState) { return false; }
 };

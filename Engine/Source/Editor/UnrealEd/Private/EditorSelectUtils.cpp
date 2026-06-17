@@ -33,6 +33,7 @@
 #include "Elements/Framework/TypedElementList.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
+#include "Elements/Interfaces/TypedElementEditorVisualizerInterface.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Elements/Interfaces/TypedElementObjectInterface.h"
 
@@ -81,13 +82,6 @@ void UUnrealEdEngine::NoteActorMovement()
 
 				SelectedActor = Actor;
 			}
-		}
-
-		if( SelectedActor == NULL )
-		{
-			USelection* SelectedActors = GetSelectedActors();
-			SelectedActors->Modify();
-			SelectActor( GWorld->GetDefaultBrush(), true, true );
 		}
 
 		// Look for an actor that requires snapping.
@@ -378,6 +372,31 @@ void UUnrealEdEngine::OnEditorElementSelectionChanged(const UTypedElementSelecti
 			});
 	}
 
+	// Try getting visualizers to use from typed elements. This could be used as the sole path instead
+	//  of doing the above if we choose to implement the visualization interface for actors and components. 
+	//  For now, however, it is used for non-actors that implement their visualizations via bridge/hack actors.
+	LevelEditorSelectionSet->ForEachSelectedElement<ITypedElementEditorVisualizerInterface>(
+		[this, SelectionSet](const TTypedElement<ITypedElementEditorVisualizerInterface>& Element)
+	{
+		TArray<ITypedElementEditorVisualizerInterface::FComponentVisualizerForSelection> Visualizers;
+		if (Element.GetComponentVisualizersToUse(SelectionSet, Visualizers))
+		{
+			for (ITypedElementEditorVisualizerInterface::FComponentVisualizerForSelection& Visualizer : Visualizers)
+			{
+				// We'll avoid adding visualizers that target the same component since we don't currently remove
+				//  any conflicting ones from regular component/actor selection
+				bool bComponentAlreadyTargeted = VisualizersForSelection.ContainsByPredicate([&Visualizer](const FComponentVisualizerForSelection& Existing)
+					{ return Existing.ComponentVisualizer.ComponentPropertyPath == Visualizer.ComponentVisualizer.ComponentPropertyPath; });
+
+				if (!bComponentAlreadyTargeted)
+				{
+					VisualizersForSelection.Add({ Visualizer.ComponentVisualizer, Visualizer.IsEnabledDelegate });
+				}
+			}//end for each returned visualizer
+		}
+		return true; // continue iterating
+	});
+	
 	// Restore the active component visualizer, since an undo/redo may have changed the selection
 	bool bDidSetVizThisTick = false;
 	if (VisualizersForSelection.Num() > 0)
@@ -415,7 +434,7 @@ void UUnrealEdEngine::OnEditorElementSelectionChanged(const UTypedElementSelecti
 void UUnrealEdEngine::PostActorSelectionChanged()
 {
 	// Whenever selection changes, recompute whether the selection contains a locked actor
-	bCheckForLockActors = true;
+	bCheckForMovementLockedItems = true;
 
 	// Whenever selection changes, recompute whether the selection contains a world info actor
 	bCheckForWorldSettingsActors = true;

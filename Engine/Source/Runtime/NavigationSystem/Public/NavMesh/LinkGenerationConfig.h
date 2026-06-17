@@ -48,7 +48,7 @@ struct FNavLinkGenerationJumpConfig
 	
 	/** Horizontal length of the jump.
 	 * How far from the starting point we will look for ground. */ 
-	UPROPERTY(EditAnywhere, Config, Category = Settings, meta=(UIMin=0, ClampMin=0))
+	UPROPERTY(EditAnywhere, Config, Category = Settings, meta=(UIMin=0, ClampMin=0, UIMax=10000))
 	float JumpLength = 150.f; 
 
 	/** How far from the navmesh edge is the jump started. */
@@ -125,12 +125,12 @@ struct FNavLinkGenerationJumpConfig
 	/** Current proxy. The proxy instance is build from the LinkProxyClass (provided it's not null).
 	 * A proxy will be created if a @see LinkProxyClass is used.
 	 */
-	UPROPERTY(Transient)
+	UPROPERTY(SkipSerialization)
 	TObjectPtr<UBaseGeneratedNavLinksProxy> LinkProxy = nullptr;
 
 	/** Is the link proxy registered to the navigation system CustomNavLinksMap.
 	 * Registration occurs on PostRegisterAllComponents or on PostLoadPreRebuild if a new proxy was created. */
-	UPROPERTY(Transient)
+	UPROPERTY(SkipSerialization)
 	bool bLinkProxyRegistered = false;
 
 	/** Implemented for deprecated property cleanup purposes. */

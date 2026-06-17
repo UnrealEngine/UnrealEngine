@@ -8,7 +8,9 @@ using EpicGames.Serialization;
 using IdentityModel.OidcClient;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -122,7 +124,7 @@ namespace AutomationUtils
 				using(FileStream Stream = File.Open(LockFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
 				{
 					CbObjectData = new byte[Stream.Length];
-					Stream.Read(CbObjectData);
+					Stream.ReadExactly(CbObjectData);
 				}
 			}
 			catch(IOException)
@@ -204,11 +206,11 @@ namespace AutomationUtils
 		/// <returns>A new HttpClient, with SocketsHttpHandler set.</returns>
 		public static HttpClient CreateUnixSocketHttpClient(string UnixSocketPath)
 		{
-			var SocketsHandler = new SocketsHttpHandler
+			SocketsHttpHandler SocketsHandler = new SocketsHttpHandler
 			{
 				ConnectCallback = async (Context, Token) => {
-					var Socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.IP);
-					var EndPoint = new UnixDomainSocketEndPoint(UnixSocketPath);
+					Socket Socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.IP);
+					UnixDomainSocketEndPoint EndPoint = new UnixDomainSocketEndPoint(UnixSocketPath);
 					await Socket.ConnectAsync(EndPoint);
 					return new NetworkStream(Socket, ownsSocket: true);
 				}
@@ -305,7 +307,7 @@ namespace AutomationUtils
 			}
 
 			string Uri = string.Format("http://{0}/health/ready", GetHttpHostNameAndPortString());
-			using var Request = new HttpRequestMessage(HttpMethod.Get, Uri);
+			using HttpRequestMessage Request = new HttpRequestMessage(HttpMethod.Get, Uri);
 
 			HttpResponseMessage HttpGetResult = null;
 			HttpClient Client = CreateHttpClientInternal();
@@ -445,7 +447,7 @@ namespace AutomationUtils
 			HttpResponseMessage HttpGetResult = null;
 			HttpClient Client = CreateHttpClientInternal();
 			string Uri = string.Format("http://{0}/ws", GetHttpHostNameAndPortString());
-			using var Request = new HttpRequestMessage(HttpMethod.Get, Uri);
+			using HttpRequestMessage Request = new HttpRequestMessage(HttpMethod.Get, Uri);
 			Request.Headers.Add("Accept", "application/json");
 
 			try
@@ -483,7 +485,7 @@ namespace AutomationUtils
 		/// <returns>ZenWorkspace on success. null if there's no workspace for in this directory tree</returns>
 		public ZenWorkspace FindWorkspaceForDir(DirectoryReference BaseDir)
 		{
-			var Workspaces = GetWorkspaceList();
+			List<ZenWorkspace> Workspaces = GetWorkspaceList();
 			if (Workspaces == null)
 			{
 				return null;
@@ -706,6 +708,38 @@ namespace AutomationUtils
 			EngineConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bEnablePakStreaming", out bool EnablePakStreaming);
 
 			return UseZenStore && EnablePakStreaming;
+		}
+	}
+
+	public static class ZenUATProcessUtil
+	{
+		private static readonly ConcurrentDictionary<ManagedProcess, ZenUatProcessStub> ProcessStubs = new ConcurrentDictionary<ManagedProcess, ZenUatProcessStub>();
+		public static IProcess GetUATProcessStub(ManagedProcess process)
+		{
+			return ProcessStubs.GetOrAdd(process, p => new ZenUatProcessStub(p));
+		}
+	}
+
+	public class ZenUatProcessStub(ManagedProcess process) : IProcess
+	{
+		public void StopProcess(bool killDescendants = true)
+		{
+			process.Kill(killDescendants: killDescendants);
+		}
+
+		public bool HasExited => process.HasExited;
+
+		public string GetProcessName()
+		{
+			try
+			{
+				return Process.GetProcessById(process.Id).ProcessName;
+			}
+			catch (ArgumentException)
+			{
+				// process is not running anymore
+				return null;
+			}
 		}
 	}
 }

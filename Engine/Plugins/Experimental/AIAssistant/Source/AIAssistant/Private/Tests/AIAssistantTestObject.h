@@ -24,6 +24,9 @@ public:
 		return Name;
 	}
 
+	UPROPERTY()
+	int32 TestValue = 0;
+
 private:
 	FString Name;
 };

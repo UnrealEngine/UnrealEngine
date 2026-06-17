@@ -12,9 +12,9 @@ class UPVWindSettings : public UDataAsset
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category="Wind Settings")
+	UPROPERTY(EditAnywhere, Category="Wind Settings", meta=(Tooltip="Overwrite existing wind data on the target mesh.\n\nWhen on, replaces any wind data already attached to the exported skeletal mesh. Off = leave existing wind setup intact."))
 	bool bOverwriteExisting = false;
-	
-	UPROPERTY(EditAnywhere, Category="Wind Settings")
+
+	UPROPERTY(EditAnywhere, Category="Wind Settings", meta=(Tooltip="List of wind simulation groups (provided by the Dynamic Wind plugin).\n\nEach entry configures one wind simulation group's stiffness, damping, and influence parameters. See the Dynamic Wind plugin docs for per-field details."))
 	TArray<FDynamicWindSimulationGroupData> SimulationGroupData;
 };

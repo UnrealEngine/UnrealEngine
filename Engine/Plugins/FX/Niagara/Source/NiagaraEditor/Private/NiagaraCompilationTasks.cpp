@@ -6,6 +6,7 @@
 #include "AssetCompilingManager.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/PathViews.h"
 #include "NiagaraCompilationTypes.h"
 #include "NiagaraDigestDatabase.h"
@@ -33,12 +34,20 @@
 #include "NiagaraNodeOutput.h"
 #include "NiagaraNodeFunctionCall.h"
 
+static int GNiagaraCompilationForceOneThread = 0;
+static FAutoConsoleVariableRef CVarNiagaraCompilationForceOneThread(
+	TEXT("fx.Niagara.Compilation.ForceOneThread"),
+	GNiagaraCompilationForceOneThread,
+	TEXT("Forces the compile tasks to run inline on one thread."),
+	ECVF_Default
+);
+
 #if ENABLE_COOK_STATS
 namespace NiagaraSystemCookStats
 {
 	extern FCookStats::FDDCResourceUsageStats UsageStats;
 
-	static int32 ScriptTranslationCount = 0;
+	static std::atomic<int32> ScriptTranslationCount(0);
 	static int32 CpuScriptCompileCount = 0;
 	static int32 CpuScriptDdcCacheHitCount = 0;
 	static int32 CpuScriptDdcCacheMissCount = 0;
@@ -48,7 +57,7 @@ namespace NiagaraSystemCookStats
 
 	static FCookStatsManager::FAutoRegisterCallback RegisterNiagaraCompilationCookStats([](FCookStatsManager::AddStatFuncRef AddStat)
 	{
-		AddStat(TEXT("Niagara"), FCookStatsManager::CreateKeyValueArray(TEXT("NiagaraScriptTranslationCount"), ScriptTranslationCount));
+		AddStat(TEXT("Niagara"), FCookStatsManager::CreateKeyValueArray(TEXT("NiagaraScriptTranslationCount"), ScriptTranslationCount.load(std::memory_order_relaxed)));
 		AddStat(TEXT("Niagara"), FCookStatsManager::CreateKeyValueArray(TEXT("NiagaraCpuScriptCompileCount"), CpuScriptCompileCount));
 		AddStat(TEXT("Niagara"), FCookStatsManager::CreateKeyValueArray(TEXT("NiagaraCpuScriptDdcCacheHitCount"), CpuScriptDdcCacheHitCount));
 		AddStat(TEXT("Niagara"), FCookStatsManager::CreateKeyValueArray(TEXT("NiagaraCpuScriptDdcCacheMissCount"), CpuScriptDdcCacheMissCount));
@@ -233,7 +242,7 @@ namespace NiagaraCompilationTasksImpl
 
 		if (!ArchiveVersion.IsCompatible(GOldestLoadablePackageFileUEVersion))
 		{
-			UE_LOG(LogNiagaraEditor, Display, TEXT("Failed to validate FNiagaraVMExecutableData received from DDC, rejecting!  Reasons:\nDeprecated object version"));
+			UE_LOGF(LogNiagaraEditor, Display, "Failed to validate FNiagaraVMExecutableData received from DDC, rejecting!  Reasons:\nDeprecated object version");
 			return false;
 		}
 
@@ -244,7 +253,7 @@ namespace NiagaraCompilationTasksImpl
 		FString ValidationErrors;
 		if (!ValidateExecData(Script, OutExecData, ValidationErrors))
 		{
-			UE_LOG(LogNiagaraEditor, Display, TEXT("Failed to validate FNiagaraVMExecutableData received from DDC, rejecting!  Reasons:\n%s"), *ValidationErrors);
+			UE_LOGF(LogNiagaraEditor, Display, "Failed to validate FNiagaraVMExecutableData received from DDC, rejecting!  Reasons:\n%ls", *ValidationErrors);
 			return false;
 		}
 
@@ -261,7 +270,7 @@ namespace NiagaraCompilationTasksImpl
 		FString ValidationErrors;
 		if (!ValidateExecData(Script, InExecData, ValidationErrors))
 		{
-			UE_LOG(LogNiagaraEditor, Error, TEXT("Failed to validate FNiagaraVMExecutableData being pushed to DDC, rejecting!  Errors:\n%s"), *ValidationErrors);
+			UE_LOGF(LogNiagaraEditor, Error, "Failed to validate FNiagaraVMExecutableData being pushed to DDC, rejecting!  Errors:\n%ls", *ValidationErrors);
 			return FSharedBuffer();
 		}
 
@@ -910,7 +919,7 @@ void FNiagaraSystemCompilationTask::FCompileTaskInfo::Translate(FNiagaraSystemCo
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(NiagaraAsyncTask_Translate);
 
-	COOK_STAT(NiagaraSystemCookStats::ScriptTranslationCount++);
+	COOK_STAT(NiagaraSystemCookStats::ScriptTranslationCount.fetch_add(1, std::memory_order_relaxed));
 
 	const FNiagaraPrecompileData* PrecompileData = nullptr;
 	const FNiagaraCompilationCopyData* CompilationCopyData = nullptr;
@@ -1114,7 +1123,7 @@ void FNiagaraSystemCompilationTask::FCompileTaskInfo::RetrieveTranslateResult()
 	for (const FNiagaraCompileEvent& Message : TranslateResults.CompileEvents)
 	{
 #if defined(NIAGARA_SCRIPT_COMPILE_LOGGING_MEDIUM)
-		UE_LOG(LogNiagaraEditor, Log, TEXT("%s"), *Message.Message);
+		UE_LOGF(LogNiagaraEditor, Log, "%ls", *Message.Message);
 #endif
 		if (Message.Severity == FNiagaraCompileEventSeverity::Error)
 		{
@@ -1795,6 +1804,7 @@ void FNiagaraSystemCompilationTask::AddScript(int32 SourceEmitterIndex, UNiagara
 
 void FNiagaraSystemCompilationTask::Tick()
 {
+	UE_LOG_CONTEXT("NiagaraSystem", SystemInfo.GetSystemPath());
 	switch (CompilationState)
 	{
 		case EState::WaitingForProcessing:
@@ -2022,6 +2032,7 @@ void FNiagaraSystemCompilationTask::Precompile()
 	for (int32 EmitterIt = 0; EmitterIt < EmitterCount; ++EmitterIt)
 	{
 		const FEmitterInfo& EmitterInfo = SystemInfo.EmitterInfo[EmitterIt];
+		UE_LOG_CONTEXT("NiagaraEmitter", EmitterInfo.UniqueEmitterName);
 
 		if (EmitterInfo.Enabled) // Don't pull in the emitter if it isn't going to be used.
 		{
@@ -2646,14 +2657,20 @@ void FNiagaraSystemCompilationTask::IssueCompilationTasks()
 	TArray<FTask> IssuedCompilationTasks;
 	TArray<FTaskEvent> CompilationTasks;
 
+	ETaskPriority TaskPriority = ETaskPriority::Normal;
+	EExtendedTaskPriority TaskExtendedPriority = (GNiagaraCompilationForceOneThread > 0 || FApp::ShouldUseThreadingForPerformance() == false)
+		? EExtendedTaskPriority::Inline 
+		: EExtendedTaskPriority::None;
+
 	if (HasOutstandingCompileTasks())
 	{
 		FTask PrecompileTask = Launch(UE_SOURCE_LOCATION, [Self = AsShared()]
 		{
 			COOK_STAT(auto Timer = NiagaraSystemCookStats::UsageStats.TimeSyncWork(); Timer.TrackCyclesOnly(););
+			UE_LOG_CONTEXT("NiagaraSystem", Self->SystemInfo.GetSystemPath());
 
 			Self->Precompile();
-		});
+		}, TaskPriority, TaskExtendedPriority);
 
 		// async compilation copy tasks
 		for (FCompileGroupInfo& GroupInfo : CompileGroups)
@@ -2663,9 +2680,10 @@ void FNiagaraSystemCompilationTask::IssueCompilationTasks()
 				FTask InstantiateGraphTask = Launch(UE_SOURCE_LOCATION, [Self = AsShared(), &GroupInfo]
 				{
 					COOK_STAT(auto Timer = NiagaraSystemCookStats::UsageStats.TimeSyncWork(); Timer.TrackCyclesOnly(););
+					UE_LOG_CONTEXT("NiagaraSystem", Self->SystemInfo.GetSystemPath());
 
 					GroupInfo.InstantiateCompileGraph(*Self);
-				}, PrecompileTask);
+				}, PrecompileTask, TaskPriority, TaskExtendedPriority);
 
 				for (int32 CompileTaskIndex : GroupInfo.CompileTaskIndices)
 				{
@@ -2680,6 +2698,7 @@ void FNiagaraSystemCompilationTask::IssueCompilationTasks()
 							COOK_STAT(auto Timer = NiagaraSystemCookStats::UsageStats.TimeSyncWork(); Timer.TrackCyclesOnly(););
 
 							FNiagaraSystemCompilationTask* TaskPtr = &Self.Get();
+							UE_LOG_CONTEXT("NiagaraSystem", TaskPtr->SystemInfo.GetSystemPath());
 
 							CompileTask.CollectNamedDataInterfaces(TaskPtr, GroupInfo);
 							switch (CompileTask.ScriptCompileType)
@@ -2709,14 +2728,15 @@ void FNiagaraSystemCompilationTask::IssueCompilationTasks()
 									CompileTask.Translate(TaskPtr, GroupInfo);
 								break;
 							}
-						}, InstantiateGraphTask));
+						}, InstantiateGraphTask, TaskPriority, TaskExtendedPriority));
 
 						Launch(UE_SOURCE_LOCATION, [Self = AsShared(), &GroupInfo, &CompileTask]
 						{
 							COOK_STAT(auto Timer = NiagaraSystemCookStats::UsageStats.TimeSyncWork(); Timer.TrackCyclesOnly(););
+							UE_LOG_CONTEXT("NiagaraSystem", Self->SystemInfo.GetSystemPath());
 
 							CompileTask.ProcessCompilation(&Self.Get(), GroupInfo);
-						}, *CompileTask.CompileResultsReadyEvent);
+						}, *CompileTask.CompileResultsReadyEvent, TaskPriority, TaskExtendedPriority);
 
 						CompilationTasks.Add(*CompileTask.CompileResultsProcessedEvent);
 					}
@@ -2728,12 +2748,13 @@ void FNiagaraSystemCompilationTask::IssueCompilationTasks()
 	Launch(UE_SOURCE_LOCATION, [Self = AsShared()]
 	{
 		Self->CompilationState = EState::WaitingForProcessing;
-	}, IssuedCompilationTasks);
+	}, IssuedCompilationTasks, TaskPriority, TaskExtendedPriority);
 
 	Launch(UE_SOURCE_LOCATION, [Self = AsShared()]
 	{
+		UE_LOG_CONTEXT("NiagaraSystem", Self->SystemInfo.GetSystemPath());
 		Self->IssuePostResultsProcessedTasks();
-	}, CompilationTasks);
+	}, CompilationTasks, TaskPriority, TaskExtendedPriority);
 }
 
 bool FNiagaraSystemCompilationTask::HasOutstandingCompileTasks() const

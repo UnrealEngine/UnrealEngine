@@ -9,9 +9,12 @@
 
 #include "PCGComputeDataInterface.generated.h"
 
+class FShaderParametersMetadata;
 class UPCGComputeKernel;
 class UPCGDataBinding;
 struct FPCGDataCollectionDesc;
+struct FPCGKernelOverridableParam;
+struct FPCGKernelParams;
 
 UCLASS(MinimalAPI, Abstract, ClassGroup = (Procedural))
 class UPCGComputeDataInterface : public UComputeDataInterface
@@ -107,8 +110,6 @@ public:
 	const TArray<FName>& GetDownstreamInputPinLabelAliases() const { return DownstreamInputPinLabelAliases; }
 	int64 GetGenerationCounter() const { return GenerationCounter; }
 
-	PCG_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
-
 protected:
 #if WITH_EDITOR
 	PCG_API void NotifyProducerUploadedData(UPCGDataBinding* InBinding);
@@ -121,14 +122,12 @@ private:
 	TArray<FName> DownstreamInputPinLabelAliases;
 	bool bProducedByCPU = false;
 
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<const UPCGComputeKernel> ProducerKernel;
 
 	/** Settings of node that produces this data, normally the upstream node. */
-	UPROPERTY()
-	TSoftObjectPtr<const UPCGSettings> ProducerSettings;
-
-	mutable TObjectPtr<const UPCGSettings> ResolvedProducerSettings = nullptr;
+	UPROPERTY(Transient)
+	TObjectPtr<const UPCGSettings> ProducerSettings;
 
 	/** Bumped each time the data provider is initialized or reset, so that async callbacks can detect if they originated from a previous usage of the data provider and no-op. */
 	std::atomic<uint64> GenerationCounter = 0;
@@ -183,23 +182,109 @@ private:
 	TSharedPtr<const FPCGDataCollectionDesc> PinDataDescription = nullptr;
 };
 
-/** Interface for marshalling settings/params to the GPU. */
-UCLASS(MinimalAPI, Abstract, ClassGroup = (Procedural))
+/** Byte-level layout of override params in a shader parameter buffer. */
+struct FPCGKernelParamLayout
+{
+	TArray<uint32> ParamOffsets;
+	uint32 BufferSize = 0;
+
+	bool IsValid() const { return BufferSize > 0; }
+
+	/** Compute the layout from a kernel's overridable params. */
+	PCG_API static FPCGKernelParamLayout Build(const TArray<FPCGKernelOverridableParam>& InParams);
+};
+
+/**
+ * Marshals kernel overridable params to the GPU.
+ *
+ * Usage:
+ *  - Automatic: If a kernel sets bRequiresOverridableParams during creation, an instance of this
+ *    class is automatically created during graph compilation.
+ *
+ *  - Extra (non-overridable) params: If a kernel also needs to marshal additional data to the GPU
+ *    (e.g. resolved attribute IDs, RDG buffers), create a separate UPCGComputeDataInterface
+ *    subclass for those and add it in CreateAdditionalInputDataInterfaces. The auto-created
+ *    kernel params DI handles override params independently.
+ *
+ *  - Full override: If a kernel needs complete control over how override params are marshalled,
+ *    create a UPCGKernelParamsDataInterface subclass and add it in CreateAdditionalInputDataInterfaces.
+ *    This suppresses auto-creation.
+ */
+UCLASS(MinimalAPI, ClassGroup = (Procedural))
 class UPCGKernelParamsDataInterface : public UPCGComputeDataInterface
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UComputeDataInterface Interface
+	TCHAR const* GetClassName() const override { return TEXT("PCGKernelParamsDataInterface"); }
+	PCG_API UComputeDataProvider* CreateDataProvider() const override;
 	PCG_API void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	PCG_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
 	PCG_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	//~ End UComputeDataInterface Interface
+
+	/** Returns the cached param layout. Built once on first access. */
+	PCG_API const FPCGKernelParamLayout& GetKernelParamLayout() const;
+
+protected:
+	/** Add override param members to a shader parameter builder. Name strings are stored in InOutAllocations to outlive the metadata. */
+	PCG_API void AddKernelShaderParams(FShaderParametersMetadataBuilder& InOutBuilder, TArray<FShaderParametersMetadata*>& InOutNestedStructs, FShaderParametersMetadataAllocations& InOutAllocations) const;
+
+private:
+	/** Byte-level layout of override params, cached once and reused by the data provider. */
+	mutable FPCGKernelParamLayout CachedKernelParamLayout;
 };
 
-UCLASS(MinimalAPI, Abstract, ClassGroup (Procedural))
+/**
+ * Provides kernel overridable param values to the GPU at dispatch time.
+ *
+ * This class automatically created alongside UPCGKernelParamsDataInterface.
+ * It reads override param values from FPCGKernelParams and writes them into a byte
+ * buffer for the shader. Subclass only if you need custom marshalling logic.
+ */
+UCLASS(MinimalAPI, ClassGroup (Procedural))
 class UPCGKernelParamsDataProvider : public UPCGComputeDataProvider
 {
 	GENERATED_BODY()
 
-	// Nothing implemented, but provided to avoid breaking changes in the future in case it becomes necessary.
+public:
+	//~ Begin UComputeDataProvider Interface
+	PCG_API virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
+	PCG_API virtual FComputeDataProviderRenderProxy* GetRenderProxy() override;
+	PCG_API virtual void Reset() override;
+	//~ End UComputeDataProvider Interface
+
+	//~ Begin UPCGComputeDataProvider Interface
+	PCG_API virtual bool PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding) override;
+	//~ End UPCGComputeDataProvider Interface
+
+protected:
+	/** Write override param values into a byte buffer at offsets from the given layout. Writes one entry per CachedOverridableParam. */
+	PCG_API void WriteKernelParamValues(uint8* OutBuffer, const FPCGKernelParamLayout& InLayout) const;
+
+	/** Cached kernel param values (owned by FPCGKernelParamsCache, not this provider). */
+	const FPCGKernelParams* CachedKernelParams = nullptr;
+
+	/** Byte-level layout of override params. */
+	FPCGKernelParamLayout CachedKernelParamLayout;
+};
+
+/** Generic proxy that writes pre-built kernel param bytes into the shader parameter buffer. */
+class FPCGKernelParamsDataProviderProxy : public FComputeDataProviderRenderProxy
+{
+public:
+	FPCGKernelParamsDataProviderProxy(TArray<uint8>&& InParameterData, uint32 InParameterStructSize)
+		: ParameterData(MoveTemp(InParameterData))
+		, ParameterStructSize(InParameterStructSize)
+	{}
+
+	//~ Begin FComputeDataProviderRenderProxy Interface
+	bool IsValid(FValidationData const& InValidationData) const override;
+	void GatherDispatchData(FDispatchData const& InDispatchData) override;
+	//~ End FComputeDataProviderRenderProxy Interface
+
+protected:
+	TArray<uint8> ParameterData;
+	uint32 ParameterStructSize = 0;
 };

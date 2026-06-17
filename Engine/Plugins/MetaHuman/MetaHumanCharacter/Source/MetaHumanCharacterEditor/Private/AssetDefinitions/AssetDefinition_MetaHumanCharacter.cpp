@@ -6,10 +6,10 @@
 #include "MetaHumanCharacterAssetEditor.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanSDKEditor.h"
 #include "MetaHumanCharacterAnalytics.h"
 #include "MetaHumanCollection.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
@@ -22,6 +22,15 @@
 #include "Dialogs/Dialogs.h"
 
 #define LOCTEXT_NAMESPACE "AssetDefinition_MetaHumanCharacter"
+
+namespace UE::MetaHuman
+{
+	static TAutoConsoleVariable<bool> CVarUseDefaultEditor(
+		TEXT("mh.Character.UseDefaultEditor"),
+		false,
+		TEXT("When true, opens MetaHuman Characters in the default details panel editor instead of the custom asset editor."),
+		ECVF_Default);
+}
 
 namespace MenuExtension_MetaHumanCharacter
 {
@@ -120,7 +129,7 @@ namespace MenuExtension_MetaHumanCharacter
 							continue;
 						}
 
-						TNotNull<const UMetaHumanCharacterInstance*> Instance = Collection->GetDefaultInstance();
+						TNotNull<const UMetaHumanInstance*> Instance = Collection->GetDefaultInstance();
 						const FMetaHumanPaletteItemKey PaletteItemKey = Item.GetItemKey();
 
 						const FMetaHumanPipelineSlotSelection SlotSelection{ Item.SlotName, PaletteItemKey };
@@ -134,27 +143,62 @@ namespace MenuExtension_MetaHumanCharacter
 					{
 						const FMetaHumanPaletteItemKey ItemKeyToRemove = Item.GetItemKey();
 
-						if (Collection->TryRemoveItem(ItemKeyToRemove))
-						{
-							// Remove any external wardrobe items from WardrobeIndividualAssets since they are not being referenced
-							TSoftObjectPtr<UMetaHumanWardrobeItem> ExternalWardrobeItem;
-							if (ItemKeyToRemove.TryGetExternalWardrobeItem(ExternalWardrobeItem))
-							{
-								if (FMetaHumanCharacterWardrobeIndividualAssets* IndividualAssets = Character->WardrobeIndividualAssets.Find(Item.SlotName))
-								{
-									IndividualAssets->Items.Remove(ExternalWardrobeItem);
-								}
-							}
-						}
-						else
+						if (!Collection->TryRemoveItem(ItemKeyToRemove))
 						{
 							UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error removing {ItemKey} from {CharacterName}", ItemKeyToRemove.ToDebugString(), Character->GetName());
+						}
+					}
+
+					// Build the set of wardrobe-item soft paths still referenced by surviving palette items, per slot.
+					TMap<FName, TSet<FSoftObjectPath>> KeptPathsPerSlot;
+					for (const FMetaHumanCharacterPaletteItem& Item : Collection->GetItems())
+					{
+						FEditorOnlyAssetReference ExternalWardrobeItem;
+						if (Item.GetItemKey().TryGetExternalWardrobeItem(ExternalWardrobeItem))
+						{
+							KeptPathsPerSlot.FindOrAdd(Item.SlotName).Add(ExternalWardrobeItem.ToSoftObjectPath());
+						}
+					}
+
+					// Prune WardrobeIndividualAssets: drop entries no longer referenced by any surviving palette item,
+					// then drop slot entries left empty.
+					for (auto SlotIt = Character->WardrobeIndividualAssets.CreateIterator(); SlotIt; ++SlotIt)
+					{
+						const TSet<FSoftObjectPath>* KeptPaths = KeptPathsPerSlot.Find(SlotIt.Key());
+
+						const int32 RemovedCount = SlotIt.Value().Items.RemoveAll(
+							[KeptPaths](const TSoftObjectPtr<UMetaHumanWardrobeItem>& WardrobeItem)
+							{
+								return !KeptPaths || !KeptPaths->Contains(WardrobeItem.ToSoftObjectPath());
+							});
+
+						if (RemovedCount > 0)
+						{
+							Character->Modify();
+						}
+
+						if (SlotIt.Value().Items.IsEmpty())
+						{
+							SlotIt.RemoveCurrent();
 						}
 					}
 				}
 
 				Character->MarkPackageDirty();
 			}
+		}
+	}
+
+	static void ExecuteSpawnActor(const UContentBrowserAssetContextMenuContext* InCBContext)
+	{
+		const TArray<UMetaHumanCharacter*> Characters = InCBContext->LoadSelectedObjects<UMetaHumanCharacter>();
+
+		for (UMetaHumanCharacter* Character : Characters)
+		{
+			UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+			AssetEditorSubsystem->OpenEditorForAsset(Character);
+
+			UMetaHumanCharacterEditorSubsystem::Get()->SpawnMetaHumanActor(Character);
 		}
 	}
 
@@ -184,13 +228,21 @@ namespace MenuExtension_MetaHumanCharacter
 									}
 									{
 										const FText Label = LOCTEXT("MetaHumanCharacter_RemoveUnusedWardrobeItems", "Remove Unused Wardrobe Items");
-										const FText Tooltip = LOCTEXT("MetaHumanCharacter_RemoveUnusedWardrobeItemsTooltip", "Removes referecens to unused wardrobe items from this character."
+										const FText Tooltip = LOCTEXT("MetaHumanCharacter_RemoveUnusedWardrobeItemsTooltip", "Removes references to unused wardrobe items from this character."
 																														 "Useful to prevent invalid references when packaging the character for Fab");
 										const FSlateIcon Icon{ FAppStyle::GetAppStyleSetName(), "ClassIcon.MetaHumanCharacter" };
 										const FUIAction UIAction = FUIAction(
 											FExecuteAction::CreateStatic(&ExecuteRemoveUnusedWardrobeItems, Context)
 										);
 										Section.AddMenuEntry(TEXT("MetaHumanCharacter_RemoveUnusedWardrobeItems"), Label, Tooltip, Icon, UIAction);
+									}
+									{
+										const FText Label = LOCTEXT("MetaHumanCharacter_SpawnActor", "Spawn Preview Actor");
+										const FSlateIcon Icon{ FAppStyle::GetAppStyleSetName(), "ClassIcon.MetaHumanCharacter" };
+										const FUIAction UIAction = FUIAction(
+											FExecuteAction::CreateStatic(&ExecuteSpawnActor, Context)
+										);
+										Section.AddMenuEntry(TEXT("MetaHumanCharacter_SpawnActor"), Label, FText::GetEmpty(), Icon, UIAction);
 									}
 								}
 							}
@@ -237,6 +289,11 @@ UThumbnailInfo* UAssetDefinition_MetaHumanCharacter::LoadThumbnailInfo(const FAs
 
 EAssetCommandResult UAssetDefinition_MetaHumanCharacter::OpenAssets(const FAssetOpenArgs& InOpenArgs) const
 {
+	if (UE::MetaHuman::CVarUseDefaultEditor.GetValueOnGameThread())
+	{
+		return Super::OpenAssets(InOpenArgs);
+	}
+
 	const TArray<UMetaHumanCharacter*> LoadedCharacters = InOpenArgs.LoadObjects<UMetaHumanCharacter>();
 
 	const FText FailedToOpenCharacterBaseMessage = LOCTEXT("FailedToOpenCharacter", "Failed to open");
@@ -267,7 +324,7 @@ EAssetCommandResult UAssetDefinition_MetaHumanCharacter::OpenAssets(const FAsset
 																										   "If you proceed the editor might crash. Would you like to continue?"),
 																   FText::AsMemory(MemoryStats.AvailableVirtual));
 
-				FSuppressableWarningDialog::FSetupInfo SetupInfo(NotEnoughMemoryMessage, NotEnoughMemoryTitle, TEXT("MetaHumanCharacterSupressNotEnoughMemory"));
+				FSuppressableWarningDialog::FSetupInfo SetupInfo(NotEnoughMemoryMessage, NotEnoughMemoryTitle, TEXT("MetaHumanCharacterSuppressNotEnoughMemory"));
 				SetupInfo.ConfirmText = LOCTEXT("NotEnoughMemoryDialogConfirmText", "Yes");
 				SetupInfo.CancelText = LOCTEXT("NotEnoughMemoryDialogCancelText", "Cancel");
 
@@ -285,6 +342,39 @@ EAssetCommandResult UAssetDefinition_MetaHumanCharacter::OpenAssets(const FAsset
 
 					continue;
 				}
+			}
+		}
+
+		if (const TObjectPtr<UMetaHumanCollection> Collection = MetaHumanCharacter->GetInternalCollection())
+		{
+			if (!IsValid(Collection->GetPipeline()))
+			{
+				const FText NoPipelineTitle = LOCTEXT("NoPipelineDialogTitle", "No Pipeline set on MetaHuman Character");
+				const FText NoPipelineMessage = LOCTEXT("NoPipelineDialogMessage", "This MetaHuman Character does not have a Pipeline set on its Collection "
+																				   "which means it can't be loaded. \n"
+																				   "Would you like to reset it to the default Pipeline?");
+
+				FSuppressableWarningDialog::FSetupInfo SetupInfo(NoPipelineMessage, NoPipelineTitle, TEXT("MetaHumanCharacterSuppressNoPipeline"));
+				SetupInfo.ConfirmText = LOCTEXT("NoPipelineDialogConfirmText", "Yes");
+				SetupInfo.CancelText = LOCTEXT("NoPipelineDialogCancelText", "Cancel");
+
+				FSuppressableWarningDialog NoPipelineDialog{ SetupInfo };
+
+				const FSuppressableWarningDialog::EResult Result = NoPipelineDialog.ShowModal();
+				if (Result == FSuppressableWarningDialog::EResult::Cancel)
+				{
+					FMessageLog(UE::MetaHuman::MessageLogName)
+						.Error(FailedToOpenCharacterBaseMessage)
+						->AddToken(FUObjectToken::Create(MetaHumanCharacter))
+						->AddText(NoPipelineTitle);
+
+					bHasErrors = true;
+
+					continue;
+				}
+
+				MetaHumanCharacter->GetMutableInternalCollection()->SetDefaultPipeline();
+				MetaHumanCharacter->MarkPackageDirty();
 			}
 		}
 

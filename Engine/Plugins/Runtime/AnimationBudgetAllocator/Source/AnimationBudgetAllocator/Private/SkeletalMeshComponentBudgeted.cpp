@@ -84,7 +84,7 @@ void USkeletalMeshComponentBudgeted::SetComponentSignificance(float Significance
 	}
 	else if (HasBegunPlay())
 	{
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("SetComponentSignificance called on [%s] before registering with budget allocator"), *GetName());
+		UE_LOGF(LogSkeletalMesh, Warning, "SetComponentSignificance called on [%ls] before registering with budget allocator", *GetName());
 	}
 }
 

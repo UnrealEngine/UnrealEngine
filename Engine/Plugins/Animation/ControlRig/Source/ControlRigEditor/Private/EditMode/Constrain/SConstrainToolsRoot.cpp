@@ -5,7 +5,7 @@
 #include "ControlRigEditorStyle.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "EditMode/SControlRigSnapper.h"
-#include "EditMode/SControlRigSpacePicker.h"
+#include "SpacePicker/Views/SRigLevelEditorSpacePicker.h"
 #include "EditMode/Settings/ConstraintsTabRestoreState.h"
 #include "Editor/Constraints/SConstraintsWidget.h"
 #include "Misc/RigEditModeUtils.h"
@@ -60,19 +60,13 @@ void SConstrainToolsRoot::OpenTab(EControlRigConstrainTab InTab) const
 	InlineTabs->SwitchToTab(static_cast<int32>(InTab));
 }
 
-TSharedRef<SWidget> SConstrainToolsRoot::CreateSpacesContent(
-	FControlRigEditMode& InOwningEditMode, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel
-	)
+TSharedRef<SWidget> SConstrainToolsRoot::CreateSpacesContent(FControlRigEditMode& InOwningEditMode, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel)
 {
 	using namespace UE::ControlRigEditor;
-    const FInitialSpacePickerSelection InitialSelection = DetermineInitialSpacePickerSelection(InOwningEditMode);
-	
-	return SNew(SControlRigSpacePicker, InOwningEditMode, InSelectionViewModel)
-		.InitiallyCollapsed(false)
-		
-		// If this widget is constructed when there is already a control rig selected, show that in the spaces initially.
-		.Hierarchy(InitialSelection.Hierarchy)
-		.Controls(InitialSelection.SelectedControls);
+	const FInitialSpacePickerSelection InitialSelection = DetermineInitialSpacePickerSelection(InOwningEditMode);
+
+	return SNew(SRigLevelEditorSpacePicker, InOwningEditMode, InSelectionViewModel)
+		.InitialSelection(InitialSelection.WeakHierarchyToControlsMap);
 }
 
 TSharedRef<SWidget> SConstrainToolsRoot::CreateConstraintsContent(

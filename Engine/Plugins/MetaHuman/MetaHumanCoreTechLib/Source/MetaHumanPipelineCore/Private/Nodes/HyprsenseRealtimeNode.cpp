@@ -4,6 +4,7 @@
 
 #include "Pipeline/Log.h"
 #include "CoreUtils.h"
+#include "Interfaces/IPluginManager.h"
 
 #include "UObject/Package.h"
 #include "Math/TransformCalculus2D.h"
@@ -13,6 +14,7 @@
 #include "NNEModelData.h"
 #include "NNERuntimeGPU.h"
 #include "NNERuntimeCPU.h"
+#include "NNERuntimeNPU.h"
 
 #include "GuiToRawControlsUtils.h"
 #include "OpenCVHelperLocal.h"
@@ -28,8 +30,282 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HyprsenseRealtimeNode)
 
+TAutoConsoleVariable<FString> CVarMetaHumanRealtimeVideoBackend
+{
+	TEXT("mh.RealtimeVideo.Backend"),
+#if PLATFORM_WINDOWS
+	"NNERuntimeORTDml",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTDml\" or \"NNERuntimeORTCpu\""),
+#elif PLATFORM_LINUX
+	"NNERuntimeORTCpu",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTCpu\""),
+#elif PLATFORM_APPLE
+	"NNERuntimeCoreML",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeCoreML\" or \"NNERuntimeORTCpu\""),
+#else // Console
+	"NNERuntimeORTCpu",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTCpu\""),
+#endif
+	ECVF_Default
+};
+
+
+
+FMonocularAnimationPipelineModels::FMonocularAnimationPipelineModels()
+{
+	NNEBackend = CVarMetaHumanRealtimeVideoBackend.GetValueOnAnyThread();
+	SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::Default);
+}
+
+bool FMonocularAnimationPipelineModels::IsValid() const
+{
+	return FaceDetector.IsValid() && FaceHeadPoseTracker.IsValid() && FaceSolver.IsValid();
+}
+
+void FMonocularAnimationPipelineModels::SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration InModelConfiguration)
+{
+	ModelConfiguration = InModelConfiguration;
+
+	const FString ContentRoot = (NNEBackend == TEXT("NNERuntimeCoreML")) ? TEXT("/MetaHumanCoreML") : TEXT("/MetaHumanCoreTech");
+	const FString RealtimeMonoRoot = ContentRoot + TEXT("/RealtimeMono");
+
+	FaceHeadPoseTracker = RealtimeMonoRoot + TEXT("/HeadPoseTracker.HeadPoseTracker");
+
+	bool bFoundBodyTrackerPlugin = false;
+	const FString MetaHumanBodyPluginContentDir = TEXT("/MetaHumanBodyTracker");;
+	if (TSharedPtr<IPlugin> BodyPlugin = IPluginManager::Get().FindPlugin(TEXT("MetaHumanBodyTracker")))
+	{
+		bFoundBodyTrackerPlugin = true;
+	}
+
+	switch (ModelConfiguration)
+	{
+	case EHyprsenseRealtimeNodeModelConfiguration::Default:
+		FaceDetector = ContentRoot + TEXT("/GenericTracker/FaceDetector.FaceDetector");
+		FaceSolver = RealtimeMonoRoot + TEXT("/GenericRigSolver.GenericRigSolver");
+		break;
+
+	case EHyprsenseRealtimeNodeModelConfiguration::StereoHMC:
+		FaceDetector = ContentRoot + TEXT("/GenericTracker/FaceDetector.FaceDetector");
+		FaceSolver = RealtimeMonoRoot + TEXT("/StereoHMCRigSolver.StereoHMCRigSolver");
+		break;
+
+	case EHyprsenseRealtimeNodeModelConfiguration::SmallFace:
+		if (bFoundBodyTrackerPlugin)
+		{
+			FaceDetector = MetaHumanBodyPluginContentDir + TEXT("/FaceModels/SmallFaceDetector.SmallFaceDetector");
+			FaceSolver = MetaHumanBodyPluginContentDir + TEXT("/FaceModels/SmallFaceSolver.SmallFaceSolver");
+		}
+		else
+		{
+			UE_LOGF(LogMetaHumanPipeline, Warning, "MetaHumanBodyTracker plugin not found; using default face model configuration");
+			FaceDetector = ContentRoot + TEXT("/GenericTracker/FaceDetector.FaceDetector");
+			FaceSolver = RealtimeMonoRoot + TEXT("/GenericRigSolver.GenericRigSolver");
+		}
+		break;
+
+	default:
+		UE_LOGF(LogMetaHumanPipeline, Error, "Unknown realtime model configuration");
+		break;
+	}
+}
+
+
 namespace UE::MetaHuman::Pipeline
 {
+
+// Logical output role names — constant across backends. Used as keys in FModelVariant maps
+// and for looking up resolved tensor descriptions in Process().
+namespace OutputRole
+{
+	static const FString Scores    = TEXT("Scores");
+	static const FString Boxes     = TEXT("Boxes");
+	static const FString Landmarks = TEXT("Landmarks");
+	static const FString Score     = TEXT("Score");
+	static const FString HeadPose  = TEXT("HeadPose");
+	static const FString Joints    = TEXT("Joints");
+	static const FString Controls  = TEXT("Controls");
+}
+
+// Active control flags for CoreML solver variants. Each array has 174 entries matching
+// SolverControlNames. true = control present in compact output, false = zeroed on expansion.
+// ONNX solvers output all 174 controls directly and do not need expansion flags.
+namespace CoreMLActiveControlFlags
+{
+	// GenericRigSolver — 105 active controls
+	static const bool GenericRigSolver[174] = {
+		true,  true,  true,  true,  true,  true,  true,  true,  false, false, // brow
+		true,  true,  false, false, true,  true,  true,  true,  true,  true,  // eye blink..faceScrunch
+		false, false, false, false, true,  true,  true,  true,  false, false, // eyelid..eye
+		false, false, false, false, false, true,  true,  true,  true,  false, // eyelashes..nose
+		false, true,  true,  true,  true,  false, false, false, true,  true,  // nasolabial..mouth
+		true,  true,  true,  true,  true,  true,  true,  false, false, true,  // upperLip..dimple
+		true,  true,  true,  false, false, false, false, true,  true,  true,  // cornerDepress..purse
+		true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  // towards..lipsTogether
+		true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  // lipBite..tighten
+		true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  // lipsPress..stickyOuter
+		true,  true,  true,  true,  true,  false, false, true,  true,  true,  // stickyD..pushPull
+		true,  true,  true,  true,  true,  false, false, false, false, true,  // thickness..cornerSharpness
+		true,  true,  true,  false, false, false, false, true,  true,  true,  // lipsTowardsTeeth..lipsRoll
+		true,  true,  true,  true,  false, true,  false, false, false, false, // corner..tongue
+		false, false, false, false, false, false, false, false, true,  true,  // tongue..jaw
+		true,  false, false, false, false, true,  true,  false, false, true,  // jaw..jawOpen
+		false, false, false, false, false, false, false, false, false, false, // neck
+		false, false, false, false,                                           // teeth
+	};
+	static_assert(UE_ARRAY_COUNT(GenericRigSolver) == 174);
+
+	// StereoHMCRigSolver — 115 active controls
+	static const bool StereoHMCRigSolver[174] = {
+		true,  true,  true,  true,  true,  true,  true,  true,  false, false, // brow
+		true,  true,  false, false, true,  true,  true,  true,  true,  true,  // eye blink..faceScrunch
+		false, false, false, false, true,  true,  true,  true,  false, false, // eyelid..eye
+		false, false, false, false, false, true,  true,  true,  true,  true,  // eyelashes..nose
+		true,  true,  true,  true,  true,  true,  true,  false, true,  true,  // nasolabial..mouth
+		true,  true,  true,  true,  true,  true,  true,  false, false, true,  // upperLip..dimple
+		true,  true,  true,  false, false, false, false, true,  true,  true,  // cornerDepress..purse
+		true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  // towards..lipsTogether
+		true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  // lipBite..tighten
+		true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  // lipsPress..stickyOuter
+		true,  true,  true,  true,  true,  false, false, true,  true,  true,  // stickyD..pushPull
+		true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  // thickness..thicknessInward
+		true,  true,  true,  false, false, false, false, true,  true,  true,  // cornerSharpness..lipsRoll
+		true,  true,  true,  true,  false, true,  false, false, false, false, // corner..tongue
+		false, false, false, false, false, false, false, false, true,  true,  // tongue..jaw
+		true,  false, false, false, false, true,  true,  true,  true,  true,  // jaw..jawOpen
+		false, false, false, false, false, false, false, false, false, false, // neck
+		false, false, false, false,                                           // teeth
+	};
+	static_assert(UE_ARRAY_COUNT(StereoHMCRigSolver) == 174);
+}
+
+// Known model variants per model type. Each variant maps output roles to the actual
+// tensor names and shapes used by that backend. First match wins.
+namespace ModelVariants
+{
+	static const TArray<FModelVariant> Detector =
+	{
+		// CoreML variant
+		{
+			{ OutputRole::Scores, { TEXT("scores"), UE::NNE::FTensorShape::Make({1, 4212, 2}) } },
+			{ OutputRole::Boxes,  { TEXT("boxes"),  UE::NNE::FTensorShape::Make({1, 4212, 4}) } },
+		},
+		// ONNX variant
+		{
+			{ OutputRole::Scores, { TEXT("output"), UE::NNE::FTensorShape::Make({1, 4212, 2}) } },
+			{ OutputRole::Boxes,  { TEXT("865"),    UE::NNE::FTensorShape::Make({1, 4212, 4}) } },
+		},
+		// Small faces ONNX variant (46,104 detections)
+		{
+			{ OutputRole::Scores, { TEXT("output"), UE::NNE::FTensorShape::Make({1, 46104, 2}) } },
+			{ OutputRole::Boxes,  { TEXT("873"),    UE::NNE::FTensorShape::Make({1, 46104, 4}) } },
+		},
+	};
+
+	static const TArray<FModelVariant> Headpose =
+	{
+		// ONNX variant
+		{
+			{ OutputRole::Landmarks, { TEXT("landmarks"), UE::NNE::FTensorShape::Make({1, 1573, 2}) } },
+			{ OutputRole::Score,     { TEXT("score"),     UE::NNE::FTensorShape::Make({1, 1}) } },
+			{ OutputRole::HeadPose,  { TEXT("head_pose"), UE::NNE::FTensorShape::Make({1, 3, 3}) } },
+			{ OutputRole::Joints,    { TEXT("joints"),    UE::NNE::FTensorShape::Make({1, 268, 2}) } },
+		},
+		// CoreML variant (head_pose is 1x6 compact representation)
+		{
+			{ OutputRole::Landmarks, { TEXT("landmarks"), UE::NNE::FTensorShape::Make({1, 1573, 2}) } },
+			{ OutputRole::Score,     { TEXT("score"),     UE::NNE::FTensorShape::Make({1, 1}) } },
+			{ OutputRole::HeadPose,  { TEXT("head_pose"), UE::NNE::FTensorShape::Make({1, 6}) } },
+			{ OutputRole::Joints,    { TEXT("joints"),    UE::NNE::FTensorShape::Make({1, 268, 2}) } },
+		},
+	};
+
+	static const TArray<FModelVariant> Solver =
+	{
+		// ONNX variant (174 controls, no expansion needed)
+		{
+			{ OutputRole::Controls, { TEXT("controls"), UE::NNE::FTensorShape::Make({1, 174}) } },
+		},
+		// GenericRigSolver CoreML (105 active controls)
+		{
+			{ OutputRole::Controls, { TEXT("controls"), UE::NNE::FTensorShape::Make({1, 105}), CoreMLActiveControlFlags::GenericRigSolver } },
+		},
+		// StereoHMCRigSolver CoreML (115 active controls)
+		{
+			{ OutputRole::Controls, { TEXT("controls"), UE::NNE::FTensorShape::Make({1, 115}), CoreMLActiveControlFlags::StereoHMCRigSolver } },
+		},
+	};
+}
+
+/**
+ * Helper: build a name-to-shape map from a model's output tensor descriptors.
+ */
+static TMap<FString, UE::NNE::FSymbolicTensorShape> GetOutputShapeMap(const TSharedPtr<UE::NNE::IModelInstanceRunSync>& Model)
+{
+	TMap<FString, UE::NNE::FSymbolicTensorShape> Map;
+	for (const UE::NNE::FTensorDesc& Desc : Model->GetOutputTensorDescs())
+	{
+		Map.Add(Desc.GetName(), Desc.GetShape());
+	}
+	return Map;
+}
+
+static bool ShapeMatches(const UE::NNE::FSymbolicTensorShape& Actual, const UE::NNE::FTensorShape& Expected)
+{
+	TConstArrayView<int32> ActualData = Actual.GetData();
+	TConstArrayView<uint32> ExpectedData = Expected.GetData();
+	if (ActualData.Num() != ExpectedData.Num()) return false;
+	for (int32 Index = 0; Index < ActualData.Num(); ++Index)
+	{
+		if (ActualData[Index] != static_cast<int32>(ExpectedData[Index])) return false;
+	}
+	return true;
+}
+
+/**
+ * Find which variant in the given array matches the model's actual output tensors.
+ * Returns the index of the first variant where every entry matches by name AND shape,
+ * or INDEX_NONE if no variant matches.
+ */
+static int32 FindMatchingVariant(
+	const TSharedPtr<UE::NNE::IModelInstanceRunSync>& Model,
+	const TArray<FModelVariant>& Variants)
+{
+	TMap<FString, UE::NNE::FSymbolicTensorShape> Outputs = GetOutputShapeMap(Model);
+	for (int32 VariantIndex = 0; VariantIndex < Variants.Num(); ++VariantIndex)
+	{
+		bool bAllMatch = true;
+		for (const TPair<FString, FModelOutputDesc>& Entry : Variants[VariantIndex])
+		{
+			const UE::NNE::FSymbolicTensorShape* ActualShape = Outputs.Find(Entry.Value.Name);
+			if (!ActualShape || !ShapeMatches(*ActualShape, Entry.Value.Shape))
+			{
+				bAllMatch = false;
+				break;
+			}
+		}
+		if (bAllMatch)
+		{
+			return VariantIndex;
+		}
+	}
+	return INDEX_NONE;
+}
+
+/**
+ * Build a name→position index map for a model's output tensors.
+ * Resolved once at load time, then used every frame to place output buffers at the correct index.
+ */
+static TMap<FString, int32> BuildOutputIndexMap(const TSharedPtr<UE::NNE::IModelInstanceRunSync>& Model)
+{
+	TMap<FString, int32> IndexMap;
+	TConstArrayView<UE::NNE::FTensorDesc> OutputDescs = Model->GetOutputTensorDescs();
+	for (int32 i = 0; i < OutputDescs.Num(); ++i)
+	{
+		IndexMap.Add(OutputDescs[i].GetName(), i);
+	}
+	return IndexMap;
+}
 
 static const TArray<FString> SolverControlNames = { "CTRL_L_brow_down.ty", "CTRL_R_brow_down.ty", "CTRL_L_brow_lateral.ty", "CTRL_R_brow_lateral.ty", "CTRL_L_brow_raiseIn.ty", "CTRL_R_brow_raiseIn.ty", "CTRL_L_brow_raiseOut.ty", "CTRL_R_brow_raiseOut.ty", "CTRL_L_ear_up.ty", "CTRL_R_ear_up.ty", "CTRL_L_eye_blink.ty", "CTRL_R_eye_blink.ty", "CTRL_L_eye_lidPress.ty", "CTRL_R_eye_lidPress.ty", "CTRL_L_eye_squintInner.ty", "CTRL_R_eye_squintInner.ty", "CTRL_L_eye_cheekRaise.ty", "CTRL_R_eye_cheekRaise.ty", "CTRL_L_eye_faceScrunch.ty", "CTRL_R_eye_faceScrunch.ty", "CTRL_L_eye_eyelidU.ty", "CTRL_R_eye_eyelidU.ty", "CTRL_L_eye_eyelidD.ty", "CTRL_R_eye_eyelidD.ty", "CTRL_L_eye.ty", "CTRL_R_eye.ty", "CTRL_L_eye.tx", "CTRL_R_eye.tx", "CTRL_L_eye_pupil.ty", "CTRL_R_eye_pupil.ty", "CTRL_C_eye_parallelLook.ty", "CTRL_L_eyelashes_tweakerIn.ty", "CTRL_R_eyelashes_tweakerIn.ty", "CTRL_L_eyelashes_tweakerOut.ty", "CTRL_R_eyelashes_tweakerOut.ty", "CTRL_L_nose.ty", "CTRL_R_nose.ty", "CTRL_L_nose.tx", "CTRL_R_nose.tx", "CTRL_L_nose_wrinkleUpper.ty", "CTRL_R_nose_wrinkleUpper.ty", "CTRL_L_nose_nasolabialDeepen.ty", "CTRL_R_nose_nasolabialDeepen.ty", "CTRL_L_mouth_suckBlow.ty", "CTRL_R_mouth_suckBlow.ty", "CTRL_L_mouth_lipsBlow.ty", "CTRL_R_mouth_lipsBlow.ty", "CTRL_C_mouth.ty", "CTRL_C_mouth.tx", "CTRL_L_mouth_upperLipRaise.ty", "CTRL_R_mouth_upperLipRaise.ty", "CTRL_L_mouth_lowerLipDepress.ty", "CTRL_R_mouth_lowerLipDepress.ty", "CTRL_L_mouth_cornerPull.ty", "CTRL_R_mouth_cornerPull.ty", "CTRL_L_mouth_stretch.ty", "CTRL_R_mouth_stretch.ty", "CTRL_L_mouth_stretchLipsClose.ty", "CTRL_R_mouth_stretchLipsClose.ty", "CTRL_L_mouth_dimple.ty", "CTRL_R_mouth_dimple.ty", "CTRL_L_mouth_cornerDepress.ty", "CTRL_R_mouth_cornerDepress.ty", "CTRL_L_mouth_pressU.ty", "CTRL_R_mouth_pressU.ty", "CTRL_L_mouth_pressD.ty", "CTRL_R_mouth_pressD.ty", "CTRL_L_mouth_purseU.ty", "CTRL_R_mouth_purseU.ty", "CTRL_L_mouth_purseD.ty", "CTRL_R_mouth_purseD.ty", "CTRL_L_mouth_towardsU.ty", "CTRL_R_mouth_towardsU.ty", "CTRL_L_mouth_towardsD.ty", "CTRL_R_mouth_towardsD.ty", "CTRL_L_mouth_funnelU.ty", "CTRL_R_mouth_funnelU.ty", "CTRL_L_mouth_funnelD.ty", "CTRL_R_mouth_funnelD.ty", "CTRL_L_mouth_lipsTogetherU.ty", "CTRL_R_mouth_lipsTogetherU.ty", "CTRL_L_mouth_lipsTogetherD.ty", "CTRL_R_mouth_lipsTogetherD.ty", "CTRL_L_mouth_lipBiteU.ty", "CTRL_R_mouth_lipBiteU.ty", "CTRL_L_mouth_lipBiteD.ty", "CTRL_R_mouth_lipBiteD.ty", "CTRL_L_mouth_tightenU.ty", "CTRL_R_mouth_tightenU.ty", "CTRL_L_mouth_tightenD.ty", "CTRL_R_mouth_tightenD.ty", "CTRL_L_mouth_lipsPressU.ty", "CTRL_R_mouth_lipsPressU.ty", "CTRL_L_mouth_sharpCornerPull.ty", "CTRL_R_mouth_sharpCornerPull.ty", "CTRL_C_mouth_stickyU.ty", "CTRL_L_mouth_stickyInnerU.ty", "CTRL_R_mouth_stickyInnerU.ty", "CTRL_L_mouth_stickyOuterU.ty", "CTRL_R_mouth_stickyOuterU.ty", "CTRL_C_mouth_stickyD.ty", "CTRL_L_mouth_stickyInnerD.ty", "CTRL_R_mouth_stickyInnerD.ty", "CTRL_L_mouth_stickyOuterD.ty", "CTRL_R_mouth_stickyOuterD.ty", "CTRL_L_mouth_lipSticky.ty", "CTRL_R_mouth_lipSticky.ty", "CTRL_L_mouth_pushPullU.ty", "CTRL_R_mouth_pushPullU.ty", "CTRL_L_mouth_pushPullD.ty", "CTRL_R_mouth_pushPullD.ty", "CTRL_L_mouth_thicknessU.ty", "CTRL_R_mouth_thicknessU.ty", "CTRL_L_mouth_thicknessD.ty", "CTRL_R_mouth_thicknessD.ty", "CTRL_L_mouth_thicknessInwardU.ty", "CTRL_R_mouth_thicknessInwardU.ty", "CTRL_L_mouth_thicknessInwardD.ty", "CTRL_R_mouth_thicknessInwardD.ty", "CTRL_L_mouth_cornerSharpnessU.ty", "CTRL_R_mouth_cornerSharpnessU.ty", "CTRL_L_mouth_cornerSharpnessD.ty", "CTRL_R_mouth_cornerSharpnessD.ty", "CTRL_L_mouth_lipsTowardsTeethU.ty", "CTRL_R_mouth_lipsTowardsTeethU.ty", "CTRL_L_mouth_lipsTowardsTeethD.ty", "CTRL_R_mouth_lipsTowardsTeethD.ty", "CTRL_C_mouth_lipShiftU.ty", "CTRL_C_mouth_lipShiftD.ty", "CTRL_L_mouth_lipsRollU.ty", "CTRL_R_mouth_lipsRollU.ty", "CTRL_L_mouth_lipsRollD.ty", "CTRL_R_mouth_lipsRollD.ty", "CTRL_L_mouth_corner.ty", "CTRL_L_mouth_corner.tx", "CTRL_R_mouth_corner.ty", "CTRL_R_mouth_corner.tx", "CTRL_C_tongue_inOut.ty", "CTRL_C_tongue_move.ty", "CTRL_C_tongue_move.tx", "CTRL_C_tongue_press.ty", "CTRL_C_tongue_wideNarrow.ty", "CTRL_C_tongue_bendTwist.ty", "CTRL_C_tongue_bendTwist.tx", "CTRL_C_tongue_roll.ty", "CTRL_C_tongue_tipMove.ty", "CTRL_C_tongue_tipMove.tx", "CTRL_C_tongue_thickThin.ty", "CTRL_C_jaw.ty", "CTRL_C_jaw.tx", "CTRL_C_jaw_fwdBack.ty", "CTRL_L_jaw_clench.ty", "CTRL_R_jaw_clench.ty", "CTRL_L_jaw_ChinRaiseU.ty", "CTRL_R_jaw_ChinRaiseU.ty", "CTRL_L_jaw_ChinRaiseD.ty", "CTRL_R_jaw_ChinRaiseD.ty", "CTRL_L_jaw_chinCompress.ty", "CTRL_R_jaw_chinCompress.ty", "CTRL_C_jaw_openExtreme.ty", "CTRL_L_neck_stretch.ty", "CTRL_R_neck_stretch.ty", "CTRL_C_neck_swallow.ty", "CTRL_L_neck_mastoidContract.ty", "CTRL_R_neck_mastoidContract.ty", "CTRL_neck_throatUpDown.ty", "CTRL_neck_digastricUpDown.ty", "CTRL_neck_throatExhaleInhale.ty", "CTRL_C_teethU.ty", "CTRL_C_teethU.tx", "CTRL_C_teeth_fwdBackU.ty", "CTRL_C_teethD.ty", "CTRL_C_teethD.tx", "CTRL_C_teeth_fwdBackD.ty" };
 
@@ -71,7 +347,7 @@ static TArray<float> UEImageToHSImage(int32 InWidth, int32 InHeight, const uint8
 	return Output;
 }
 
-static TArray<uint8> HSImageToUEImage(int32 InWidth, int32 InHeight, const TArray<float>& InData, bool bInNorm)
+static TArray<uint8> HSImageToUEImage(int32 InWidth, int32 InHeight, const TArray<float, TAlignedHeapAllocator<64>>& InData, bool bInNorm)
 {
 	TArray<uint8> Output;
 	Output.SetNumUninitialized(InWidth * InHeight * 4);
@@ -138,271 +414,271 @@ const Eigen::Matrix3f coordinate_shifter{ { 1.0f, 0.0f, 0.0f }, { 0.0f, -1.0f, 0
 
 //  Average skull landmarks
 const float skull_mean_shape_in_cm[265][3] = {
-	{ 0.0, 0.0, 0.0 },
-	{ 0.0, 9.064771, 10.714114 },
-	{ -0.35572574, 9.080679, 10.711132 },
-	{ -0.7047408, 9.118496, 10.695984 },
-	{ -1.0408206, 9.162449, 10.663597 },
-	{ -1.3883348, 9.212189, 10.604985 },
-	{ -1.7732228, 9.268808, 10.508484 },
-	{ -2.1940017, 9.320387, 10.375083 },
-	{ -2.6446958, 9.350742, 10.209621 },
-	{ -3.1249084, 9.347136, 10.009478 },
-	{ -3.629829, 9.3028755, 9.7717705 },
-	{ -4.129295, 9.224873, 9.500156 },
-	{ -4.5853233, 9.11475, 9.202723 },
-	{ -4.9580355, 8.953342, 8.901176 },
-	{ -5.220229, 8.727922, 8.622347 },
-	{ -5.392555, 8.456596, 8.378587 },
-	{ -5.5086617, 8.160261, 8.170922 },
-	{ -5.6075563, 7.8437386, 7.988229 },
-	{ -5.676009, 7.501348, 7.8198385 },
-	{ -5.701, 7.1431437, 7.683574 },
-	{ -5.7117567, 6.7793913, 7.6047297 },
-	{ -5.7293377, 6.411813, 7.5676765 },
-	{ -5.770344, 6.042312, 7.540431 },
-	{ -5.808794, 5.6755276, 7.5106544 },
-	{ -5.8818693, 5.3314953, 7.442479 },
-	{ -5.8900604, 5.0997906, 7.540354 },
-	{ -5.850459, 4.851129, 7.687504 },
-	{ -5.7870994, 4.560954, 7.8344274 },
-	{ -5.7324915, 4.2184925, 7.9301834 },
-	{ -5.6815443, 3.870152, 7.9868712 },
-	{ -5.6333046, 3.549659, 8.015254 },
-	{ -5.5926313, 3.2649684, 8.019542 },
-	{ -5.557212, 3.0152194, 8.00358 },
-	{ -5.5168014, 2.8029242, 7.9714527 },
-	{ -5.2935505, 2.6744585, 8.127856 },
-	{ -5.0189786, 2.6061401, 8.257733 },
-	{ -4.6955824, 2.5821397, 8.341583 },
-	{ -4.372637, 2.5599995, 8.3238945 },
-	{ -4.0780163, 2.6005778, 8.351778 },
-	{ -3.88686, 2.5945566, 8.353683 },
-	{ -3.6997824, 2.560552, 8.3556385 },
-	{ -3.507236, 2.4456468, 8.290636 },
-	{ -3.3274715, 2.2612472, 8.162617 },
-	{ -3.1821842, 2.0699625, 8.058613 },
-	{ -3.0623298, 1.8707128, 7.982608 },
-	{ -2.9588294, 1.6626211, 7.9338894 },
-	{ -2.878439, 1.4493685, 7.9030886 },
-	{ -2.8294172, 1.2333735, 7.87984 },
-	{ -2.7857738, 1.0165255, 7.844682 },
-	{ -2.7170043, 0.81728494, 7.786527 },
-	{ -2.6226134, 0.65815085, 7.7157774 },
-	{ -2.5723257, 0.6221302, 7.963957 },
-	{ -2.509824, 0.5852673, 8.236382 },
-	{ -2.416068, 0.54535383, 8.547819 },
-	{ -2.2740936, 0.49588245, 8.895996 },
-	{ -2.0807695, 0.44075966, 9.254065 },
-	{ -1.8551157, 0.3948689, 9.576664 },
-	{ -1.6178403, 0.35759974, 9.844225 },
-	{ -1.3822787, 0.32201475, 10.057026 },
-	{ -1.1463567, 0.28440598, 10.218607 },
-	{ -0.89775455, 0.24438202, 10.340034 },
-	{ -0.6360675, 0.20680138, 10.427404 },
-	{ -0.3779509, 0.18347979, 10.486902 },
-	{ -0.12577611, 0.17622426, 10.518052 },
-	{ 0.12577611, 0.17622426, 10.518052 },
-	{ 0.3779509, 0.18347979, 10.486902 },
-	{ 0.6360675, 0.20680138, 10.427404 },
-	{ 0.89775455, 0.24438202, 10.340034 },
-	{ 1.1463567, 0.28440598, 10.218607 },
-	{ 1.3822787, 0.32201475, 10.057026 },
-	{ 1.6178403, 0.35759974, 9.844225 },
-	{ 1.8551157, 0.3948689, 9.576664 },
-	{ 2.0807695, 0.44075966, 9.254065 },
-	{ 2.2740936, 0.49588245, 8.895996 },
-	{ 2.416068, 0.54535383, 8.547819 },
-	{ 2.509824, 0.5852673, 8.236382 },
-	{ 2.5723257, 0.6221302, 7.963957 },
-	{ 2.6226134, 0.65815085, 7.7157774 },
-	{ 2.7170043, 0.81728494, 7.786527 },
-	{ 2.7857738, 1.0165255, 7.844682 },
-	{ 2.8294172, 1.2333735, 7.87984 },
-	{ 2.878439, 1.4493685, 7.9030886 },
-	{ 2.9588294, 1.6626211, 7.9338894 },
-	{ 3.0623298, 1.8707128, 7.982608 },
-	{ 3.1821842, 2.0699625, 8.058613 },
-	{ 3.3274715, 2.2612472, 8.162617 },
-	{ 3.507236, 2.4456468, 8.290636 },
-	{ 3.6997824, 2.560552, 8.3556385 },
-	{ 3.88686, 2.5945566, 8.353683 },
-	{ 4.0780163, 2.6005778, 8.351778 },
-	{ 4.372637, 2.5599995, 8.3238945 },
-	{ 4.6955824, 2.5821397, 8.341583 },
-	{ 5.0189786, 2.6061401, 8.257733 },
-	{ 5.2935505, 2.6744585, 8.127856 },
-	{ 5.5168014, 2.8029242, 7.9714527 },
-	{ 5.557212, 3.0152194, 8.00358 },
-	{ 5.5926313, 3.2649684, 8.019542 },
-	{ 5.6333046, 3.549659, 8.015254 },
-	{ 5.6815443, 3.870152, 7.9868712 },
-	{ 5.7324915, 4.2184925, 7.9301834 },
-	{ 5.7870994, 4.560954, 7.8344274 },
-	{ 5.850459, 4.851129, 7.687504 },
-	{ 5.8900604, 5.0997906, 7.540354 },
-	{ 5.8818693, 5.3314953, 7.442479 },
-	{ 5.808794, 5.6755276, 7.5106544 },
-	{ 5.770344, 6.042312, 7.540431 },
-	{ 5.7293377, 6.411813, 7.5676765 },
-	{ 5.7117567, 6.7793913, 7.6047297 },
-	{ 5.701, 7.1431437, 7.683574 },
-	{ 5.676009, 7.501348, 7.8198385 },
-	{ 5.6075563, 7.8437386, 7.988229 },
-	{ 5.5086617, 8.160261, 8.170922 },
-	{ 5.392555, 8.456596, 8.378587 },
-	{ 5.220229, 8.727922, 8.622347 },
-	{ 4.9580355, 8.953342, 8.901176 },
-	{ 4.5853233, 9.11475, 9.202723 },
-	{ 4.129295, 9.224873, 9.500156 },
-	{ 3.629829, 9.3028755, 9.7717705 },
-	{ 3.1249084, 9.347136, 10.009478 },
-	{ 2.6446958, 9.350742, 10.209621 },
-	{ 2.1940017, 9.320387, 10.375083 },
-	{ 1.7732228, 9.268808, 10.508484 },
-	{ 1.3883348, 9.212189, 10.604985 },
-	{ 1.0408206, 9.162449, 10.663597 },
-	{ 0.7047408, 9.118496, 10.695984 },
-	{ 0.35572574, 9.080679, 10.711132 },
-	{ 0.0, 8.656193, 10.753616 },
-	{ 0.0, 8.286388, 10.707211 },
-	{ 0.0, 7.974279, 10.603137 },
-	{ 0.0, 7.7060194, 10.492035 },
-	{ 0.0, 7.465375, 10.414276 },
-	{ 0.0, 7.2579193, 10.383489 },
-	{ 0.0, 7.0787296, 10.409057 },
-	{ 0.0, 6.8568115, 10.502897 },
-	{ 0.0, 6.535432, 10.665105 },
-	{ 0.0, 6.194317, 10.847094 },
-	{ 0.0, 5.927672, 11.005412 },
-	{ 0.0, 5.4399314, 11.316417 },
-	{ -0.10788158, 5.4006495, 11.294765 },
-	{ -0.23085795, 5.290925, 11.231158 },
-	{ -0.36310542, 5.12276, 11.131464 },
-	{ -0.4975595, 4.9097185, 11.007837 },
-	{ -0.62657154, 4.6727533, 10.874516 },
-	{ -0.7626407, 4.430338, 10.755653 },
-	{ -0.8835659, 4.2053957, 10.662713 },
-	{ -0.9774412, 4.0077066, 10.586503 },
-	{ -1.0508511, 3.8341677, 10.52065 },
-	{ -1.1167439, 3.6729665, 10.458325 },
-	{ -1.1830264, 3.5105667, 10.393387 },
-	{ -1.2421821, 3.327695, 10.328738 },
-	{ -1.2816288, 3.1129715, 10.2699585 },
-	{ -1.2914957, 2.891846, 10.224287 },
-	{ -1.2845047, 2.6779797, 10.174585 },
-	{ -1.184876, 2.4228315, 10.117454 },
-	{ -0.8812735, 2.2135143, 10.191338 },
-	{ -0.5612408, 2.134215, 10.306191 },
-	{ -0.27084506, 2.0974174, 10.397005 },
-	{ 0.0, 2.0887902, 10.434594 },
-	{ 0.27084506, 2.0974174, 10.397005 },
-	{ 0.5612408, 2.134215, 10.306191 },
-	{ 0.8812735, 2.2135143, 10.191338 },
-	{ 1.184876, 2.4228315, 10.117454 },
-	{ 1.2845047, 2.6779797, 10.174585 },
-	{ 1.2914957, 2.891846, 10.224287 },
-	{ 1.2816288, 3.1129715, 10.2699585 },
-	{ 1.2421821, 3.327695, 10.328738 },
-	{ 1.1830264, 3.5105667, 10.393387 },
-	{ 1.1167439, 3.6729665, 10.458325 },
-	{ 1.0508511, 3.8341677, 10.52065 },
-	{ 0.9774412, 4.0077066, 10.586503 },
-	{ 0.8835659, 4.2053957, 10.662713 },
-	{ 0.7626407, 4.430338, 10.755653 },
-	{ 0.62657154, 4.6727533, 10.874516 },
-	{ 0.4975595, 4.9097185, 11.007837 },
-	{ 0.36310542, 5.12276, 11.131464 },
-	{ 0.23085795, 5.290925, 11.231158 },
-	{ 0.10788158, 5.4006495, 11.294765 },
-	{ -5.001498, 7.7343926, 8.755064 },
-	{ -4.8664846, 7.88568, 8.959026 },
-	{ -4.673849, 8.028105, 9.15465 },
-	{ -4.4140997, 8.160458, 9.340817 },
-	{ -4.0832024, 8.277138, 9.516504 },
-	{ -3.7156425, 8.369957, 9.67105 },
-	{ -3.349185, 8.429964, 9.799297 },
-	{ -2.9753819, 8.453596, 9.915215 },
-	{ -2.5792737, 8.433409, 10.029807 },
-	{ -2.1735454, 8.346458, 10.141714 },
-	{ -1.7763654, 8.185146, 10.241987 },
-	{ -1.4181951, 8.007441, 10.315553 },
-	{ -1.1735082, 7.8066883, 10.277129 },
-	{ -0.9743082, 7.6422005, 10.2764225 },
-	{ -0.83730644, 7.408587, 10.238022 },
-	{ -0.7437445, 7.1518135, 10.205219 },
-	{ -0.678272, 6.907565, 10.2002125 },
-	{ -0.6530571, 6.6508846, 10.200544 },
-	{ -0.68997055, 6.3666496, 10.165792 },
-	{ -0.7841004, 6.092394, 10.104666 },
-	{ -0.9407326, 5.851326, 10.027961 },
-	{ -1.1434646, 5.6361647, 9.955016 },
-	{ -1.3559535, 5.4395056, 9.892996 },
-	{ -1.5756254, 5.2666883, 9.837721 },
-	{ -1.8114226, 5.118995, 9.780801 },
-	{ -2.0749743, 4.993431, 9.709002 },
-	{ -2.3753853, 4.887937, 9.615028 },
-	{ -2.7019386, 4.7963057, 9.510266 },
-	{ -3.0426493, 4.714306, 9.417286 },
-	{ -3.390891, 4.6404657, 9.344476 },
-	{ -3.7366953, 4.5790286, 9.286493 },
-	{ -4.064962, 4.5603933, 9.206291 },
-	{ -4.380662, 4.54904, 9.078661 },
-	{ -4.660027, 4.6751533, 8.897423 },
-	{ -4.89849, 4.854555, 8.6982765 },
-	{ -5.077415, 5.08823, 8.513255 },
-	{ -5.186071, 5.3796444, 8.369019 },
-	{ -5.2440014, 5.718604, 8.258554 },
-	{ -5.2729993, 6.085272, 8.179075 },
-	{ -5.267421, 6.4395447, 8.156724 },
-	{ -5.237665, 6.765045, 8.195181 },
-	{ -5.1980534, 7.062338, 8.280062 },
-	{ -5.15299, 7.329048, 8.402868 },
-	{ -5.0920963, 7.555195, 8.562624 },
-	{ 5.001498, 7.7343926, 8.755064 },
-	{ 4.8664846, 7.88568, 8.959026 },
-	{ 4.673849, 8.028105, 9.15465 },
-	{ 4.4140997, 8.160458, 9.340817 },
-	{ 4.0832024, 8.277138, 9.516504 },
-	{ 3.7156425, 8.369957, 9.67105 },
-	{ 3.349185, 8.429964, 9.799297 },
-	{ 2.9753819, 8.453596, 9.915215 },
-	{ 2.5792737, 8.433409, 10.029807 },
-	{ 2.1735454, 8.346458, 10.141714 },
-	{ 1.7763654, 8.185146, 10.241987 },
-	{ 1.4181951, 8.007441, 10.315553 },
-	{ 1.1735082, 7.8066883, 10.277129 },
-	{ 0.9743082, 7.6422005, 10.2764225 },
-	{ 0.83730644, 7.408587, 10.238022 },
-	{ 0.7437445, 7.1518135, 10.205219 },
-	{ 0.678272, 6.907565, 10.2002125 },
-	{ 0.6530571, 6.6508846, 10.200544 },
-	{ 0.68997055, 6.3666496, 10.165792 },
-	{ 0.7841004, 6.092394, 10.104666 },
-	{ 0.9407326, 5.851326, 10.027961 },
-	{ 1.1434646, 5.6361647, 9.955016 },
-	{ 1.3559535, 5.4395056, 9.892996 },
-	{ 1.5756254, 5.2666883, 9.837721 },
-	{ 1.8114226, 5.118995, 9.780801 },
-	{ 2.0749743, 4.993431, 9.709002 },
-	{ 2.3753853, 4.887937, 9.615028 },
-	{ 2.7019386, 4.7963057, 9.510266 },
-	{ 3.0426493, 4.714306, 9.417286 },
-	{ 3.390891, 4.6404657, 9.344476 },
-	{ 3.7366953, 4.5790286, 9.286493 },
-	{ 4.064962, 4.5603933, 9.206291 },
-	{ 4.380662, 4.54904, 9.078661 },
-	{ 4.660027, 4.6751533, 8.897423 },
-	{ 4.89849, 4.854555, 8.6982765 },
-	{ 5.077415, 5.08823, 8.513255 },
-	{ 5.186071, 5.3796444, 8.369019 },
-	{ 5.2440014, 5.718604, 8.258554 },
-	{ 5.2729993, 6.085272, 8.179075 },
-	{ 5.267421, 6.4395447, 8.156724 },
-	{ 5.237665, 6.765045, 8.195181 },
-	{ 5.1980534, 7.062338, 8.280062 },
-	{ 5.15299, 7.329048, 8.402868 },
-	{ 5.0920963, 7.555195, 8.562624 },
+	{ 0.0f, 0.0f, 0.0f },
+	{ 0.0f, 9.064771f, 10.714114f },
+	{ -0.35572574f, 9.080679f, 10.711132f },
+	{ -0.7047408f, 9.118496f, 10.695984f },
+	{ -1.0408206f, 9.162449f, 10.663597f },
+	{ -1.3883348f, 9.212189f, 10.604985f },
+	{ -1.7732228f, 9.268808f, 10.508484f },
+	{ -2.1940017f, 9.320387f, 10.375083f },
+	{ -2.6446958f, 9.350742f, 10.209621f },
+	{ -3.1249084f, 9.347136f, 10.009478f },
+	{ -3.629829f, 9.3028755f, 9.7717705f },
+	{ -4.129295f, 9.224873f, 9.500156f },
+	{ -4.5853233f, 9.11475f, 9.202723f },
+	{ -4.9580355f, 8.953342f, 8.901176f },
+	{ -5.220229f, 8.727922f, 8.622347f },
+	{ -5.392555f, 8.456596f, 8.378587f },
+	{ -5.5086617f, 8.160261f, 8.170922f },
+	{ -5.6075563f, 7.8437386f, 7.988229f },
+	{ -5.676009f, 7.501348f, 7.8198385f },
+	{ -5.701f, 7.1431437f, 7.683574f },
+	{ -5.7117567f, 6.7793913f, 7.6047297f },
+	{ -5.7293377f, 6.411813f, 7.5676765f },
+	{ -5.770344f, 6.042312f, 7.540431f },
+	{ -5.808794f, 5.6755276f, 7.5106544f },
+	{ -5.8818693f, 5.3314953f, 7.442479f },
+	{ -5.8900604f, 5.0997906f, 7.540354f },
+	{ -5.850459f, 4.851129f, 7.687504f },
+	{ -5.7870994f, 4.560954f, 7.8344274f },
+	{ -5.7324915f, 4.2184925f, 7.9301834f },
+	{ -5.6815443f, 3.870152f, 7.9868712f },
+	{ -5.6333046f, 3.549659f, 8.015254f },
+	{ -5.5926313f, 3.2649684f, 8.019542f },
+	{ -5.557212f, 3.0152194f, 8.00358f },
+	{ -5.5168014f, 2.8029242f, 7.9714527f },
+	{ -5.2935505f, 2.6744585f, 8.127856f },
+	{ -5.0189786f, 2.6061401f, 8.257733f },
+	{ -4.6955824f, 2.5821397f, 8.341583f },
+	{ -4.372637f, 2.5599995f, 8.3238945f },
+	{ -4.0780163f, 2.6005778f, 8.351778f },
+	{ -3.88686f, 2.5945566f, 8.353683f },
+	{ -3.6997824f, 2.560552f, 8.3556385f },
+	{ -3.507236f, 2.4456468f, 8.290636f },
+	{ -3.3274715f, 2.2612472f, 8.162617f },
+	{ -3.1821842f, 2.0699625f, 8.058613f },
+	{ -3.0623298f, 1.8707128f, 7.982608f },
+	{ -2.9588294f, 1.6626211f, 7.9338894f },
+	{ -2.878439f, 1.4493685f, 7.9030886f },
+	{ -2.8294172f, 1.2333735f, 7.87984f },
+	{ -2.7857738f, 1.0165255f, 7.844682f },
+	{ -2.7170043f, 0.81728494f, 7.786527f },
+	{ -2.6226134f, 0.65815085f, 7.7157774f },
+	{ -2.5723257f, 0.6221302f, 7.963957f },
+	{ -2.509824f, 0.5852673f, 8.236382f },
+	{ -2.416068f, 0.54535383f, 8.547819f },
+	{ -2.2740936f, 0.49588245f, 8.895996f },
+	{ -2.0807695f, 0.44075966f, 9.254065f },
+	{ -1.8551157f, 0.3948689f, 9.576664f },
+	{ -1.6178403f, 0.35759974f, 9.844225f },
+	{ -1.3822787f, 0.32201475f, 10.057026f },
+	{ -1.1463567f, 0.28440598f, 10.218607f },
+	{ -0.89775455f, 0.24438202f, 10.340034f },
+	{ -0.6360675f, 0.20680138f, 10.427404f },
+	{ -0.3779509f, 0.18347979f, 10.486902f },
+	{ -0.12577611f, 0.17622426f, 10.518052f },
+	{ 0.12577611f, 0.17622426f, 10.518052f },
+	{ 0.3779509f, 0.18347979f, 10.486902f },
+	{ 0.6360675f, 0.20680138f, 10.427404f },
+	{ 0.89775455f, 0.24438202f, 10.340034f },
+	{ 1.1463567f, 0.28440598f, 10.218607f },
+	{ 1.3822787f, 0.32201475f, 10.057026f },
+	{ 1.6178403f, 0.35759974f, 9.844225f },
+	{ 1.8551157f, 0.3948689f, 9.576664f },
+	{ 2.0807695f, 0.44075966f, 9.254065f },
+	{ 2.2740936f, 0.49588245f, 8.895996f },
+	{ 2.416068f, 0.54535383f, 8.547819f },
+	{ 2.509824f, 0.5852673f, 8.236382f },
+	{ 2.5723257f, 0.6221302f, 7.963957f },
+	{ 2.6226134f, 0.65815085f, 7.7157774f },
+	{ 2.7170043f, 0.81728494f, 7.786527f },
+	{ 2.7857738f, 1.0165255f, 7.844682f },
+	{ 2.8294172f, 1.2333735f, 7.87984f },
+	{ 2.878439f, 1.4493685f, 7.9030886f },
+	{ 2.9588294f, 1.6626211f, 7.9338894f },
+	{ 3.0623298f, 1.8707128f, 7.982608f },
+	{ 3.1821842f, 2.0699625f, 8.058613f },
+	{ 3.3274715f, 2.2612472f, 8.162617f },
+	{ 3.507236f, 2.4456468f, 8.290636f },
+	{ 3.6997824f, 2.560552f, 8.3556385f },
+	{ 3.88686f, 2.5945566f, 8.353683f },
+	{ 4.0780163f, 2.6005778f, 8.351778f },
+	{ 4.372637f, 2.5599995f, 8.3238945f },
+	{ 4.6955824f, 2.5821397f, 8.341583f },
+	{ 5.0189786f, 2.6061401f, 8.257733f },
+	{ 5.2935505f, 2.6744585f, 8.127856f },
+	{ 5.5168014f, 2.8029242f, 7.9714527f },
+	{ 5.557212f, 3.0152194f, 8.00358f },
+	{ 5.5926313f, 3.2649684f, 8.019542f },
+	{ 5.6333046f, 3.549659f, 8.015254f },
+	{ 5.6815443f, 3.870152f, 7.9868712f },
+	{ 5.7324915f, 4.2184925f, 7.9301834f },
+	{ 5.7870994f, 4.560954f, 7.8344274f },
+	{ 5.850459f, 4.851129f, 7.687504f },
+	{ 5.8900604f, 5.0997906f, 7.540354f },
+	{ 5.8818693f, 5.3314953f, 7.442479f },
+	{ 5.808794f, 5.6755276f, 7.5106544f },
+	{ 5.770344f, 6.042312f, 7.540431f },
+	{ 5.7293377f, 6.411813f, 7.5676765f },
+	{ 5.7117567f, 6.7793913f, 7.6047297f },
+	{ 5.701f, 7.1431437f, 7.683574f },
+	{ 5.676009f, 7.501348f, 7.8198385f },
+	{ 5.6075563f, 7.8437386f, 7.988229f },
+	{ 5.5086617f, 8.160261f, 8.170922f },
+	{ 5.392555f, 8.456596f, 8.378587f },
+	{ 5.220229f, 8.727922f, 8.622347f },
+	{ 4.9580355f, 8.953342f, 8.901176f },
+	{ 4.5853233f, 9.11475f, 9.202723f },
+	{ 4.129295f, 9.224873f, 9.500156f },
+	{ 3.629829f, 9.3028755f, 9.7717705f },
+	{ 3.1249084f, 9.347136f, 10.009478f },
+	{ 2.6446958f, 9.350742f, 10.209621f },
+	{ 2.1940017f, 9.320387f, 10.375083f },
+	{ 1.7732228f, 9.268808f, 10.508484f },
+	{ 1.3883348f, 9.212189f, 10.604985f },
+	{ 1.0408206f, 9.162449f, 10.663597f },
+	{ 0.7047408f, 9.118496f, 10.695984f },
+	{ 0.35572574f, 9.080679f, 10.711132f },
+	{ 0.0f, 8.656193f, 10.753616f },
+	{ 0.0f, 8.286388f, 10.707211f },
+	{ 0.0f, 7.974279f, 10.603137f },
+	{ 0.0f, 7.7060194f, 10.492035f },
+	{ 0.0f, 7.465375f, 10.414276f },
+	{ 0.0f, 7.2579193f, 10.383489f },
+	{ 0.0f, 7.0787296f, 10.409057f },
+	{ 0.0f, 6.8568115f, 10.502897f },
+	{ 0.0f, 6.535432f, 10.665105f },
+	{ 0.0f, 6.194317f, 10.847094f },
+	{ 0.0f, 5.927672f, 11.005412f },
+	{ 0.0f, 5.4399314f, 11.316417f },
+	{ -0.10788158f, 5.4006495f, 11.294765f },
+	{ -0.23085795f, 5.290925f, 11.231158f },
+	{ -0.36310542f, 5.12276f, 11.131464f },
+	{ -0.4975595f, 4.9097185f, 11.007837f },
+	{ -0.62657154f, 4.6727533f, 10.874516f },
+	{ -0.7626407f, 4.430338f, 10.755653f },
+	{ -0.8835659f, 4.2053957f, 10.662713f },
+	{ -0.9774412f, 4.0077066f, 10.586503f },
+	{ -1.0508511f, 3.8341677f, 10.52065f },
+	{ -1.1167439f, 3.6729665f, 10.458325f },
+	{ -1.1830264f, 3.5105667f, 10.393387f },
+	{ -1.2421821f, 3.327695f, 10.328738f },
+	{ -1.2816288f, 3.1129715f, 10.2699585f },
+	{ -1.2914957f, 2.891846f, 10.224287f },
+	{ -1.2845047f, 2.6779797f, 10.174585f },
+	{ -1.184876f, 2.4228315f, 10.117454f },
+	{ -0.8812735f, 2.2135143f, 10.191338f },
+	{ -0.5612408f, 2.134215f, 10.306191f },
+	{ -0.27084506f, 2.0974174f, 10.397005f },
+	{ 0.0f, 2.0887902f, 10.434594f },
+	{ 0.27084506f, 2.0974174f, 10.397005f },
+	{ 0.5612408f, 2.134215f, 10.306191f },
+	{ 0.8812735f, 2.2135143f, 10.191338f },
+	{ 1.184876f, 2.4228315f, 10.117454f },
+	{ 1.2845047f, 2.6779797f, 10.174585f },
+	{ 1.2914957f, 2.891846f, 10.224287f },
+	{ 1.2816288f, 3.1129715f, 10.2699585f },
+	{ 1.2421821f, 3.327695f, 10.328738f },
+	{ 1.1830264f, 3.5105667f, 10.393387f },
+	{ 1.1167439f, 3.6729665f, 10.458325f },
+	{ 1.0508511f, 3.8341677f, 10.52065f },
+	{ 0.9774412f, 4.0077066f, 10.586503f },
+	{ 0.8835659f, 4.2053957f, 10.662713f },
+	{ 0.7626407f, 4.430338f, 10.755653f },
+	{ 0.62657154f, 4.6727533f, 10.874516f },
+	{ 0.4975595f, 4.9097185f, 11.007837f },
+	{ 0.36310542f, 5.12276f, 11.131464f },
+	{ 0.23085795f, 5.290925f, 11.231158f },
+	{ 0.10788158f, 5.4006495f, 11.294765f },
+	{ -5.001498f, 7.7343926f, 8.755064f },
+	{ -4.8664846f, 7.88568f, 8.959026f },
+	{ -4.673849f, 8.028105f, 9.15465f },
+	{ -4.4140997f, 8.160458f, 9.340817f },
+	{ -4.0832024f, 8.277138f, 9.516504f },
+	{ -3.7156425f, 8.369957f, 9.67105f },
+	{ -3.349185f, 8.429964f, 9.799297f },
+	{ -2.9753819f, 8.453596f, 9.915215f },
+	{ -2.5792737f, 8.433409f, 10.029807f },
+	{ -2.1735454f, 8.346458f, 10.141714f },
+	{ -1.7763654f, 8.185146f, 10.241987f },
+	{ -1.4181951f, 8.007441f, 10.315553f },
+	{ -1.1735082f, 7.8066883f, 10.277129f },
+	{ -0.9743082f, 7.6422005f, 10.2764225f },
+	{ -0.83730644f, 7.408587f, 10.238022f },
+	{ -0.7437445f, 7.1518135f, 10.205219f },
+	{ -0.678272f, 6.907565f, 10.2002125f },
+	{ -0.6530571f, 6.6508846f, 10.200544f },
+	{ -0.68997055f, 6.3666496f, 10.165792f },
+	{ -0.7841004f, 6.092394f, 10.104666f },
+	{ -0.9407326f, 5.851326f, 10.027961f },
+	{ -1.1434646f, 5.6361647f, 9.955016f },
+	{ -1.3559535f, 5.4395056f, 9.892996f },
+	{ -1.5756254f, 5.2666883f, 9.837721f },
+	{ -1.8114226f, 5.118995f, 9.780801f },
+	{ -2.0749743f, 4.993431f, 9.709002f },
+	{ -2.3753853f, 4.887937f, 9.615028f },
+	{ -2.7019386f, 4.7963057f, 9.510266f },
+	{ -3.0426493f, 4.714306f, 9.417286f },
+	{ -3.390891f, 4.6404657f, 9.344476f },
+	{ -3.7366953f, 4.5790286f, 9.286493f },
+	{ -4.064962f, 4.5603933f, 9.206291f },
+	{ -4.380662f, 4.54904f, 9.078661f },
+	{ -4.660027f, 4.6751533f, 8.897423f },
+	{ -4.89849f, 4.854555f, 8.6982765f },
+	{ -5.077415f, 5.08823f, 8.513255f },
+	{ -5.186071f, 5.3796444f, 8.369019f },
+	{ -5.2440014f, 5.718604f, 8.258554f },
+	{ -5.2729993f, 6.085272f, 8.179075f },
+	{ -5.267421f, 6.4395447f, 8.156724f },
+	{ -5.237665f, 6.765045f, 8.195181f },
+	{ -5.1980534f, 7.062338f, 8.280062f },
+	{ -5.15299f, 7.329048f, 8.402868f },
+	{ -5.0920963f, 7.555195f, 8.562624f },
+	{ 5.001498f, 7.7343926f, 8.755064f },
+	{ 4.8664846f, 7.88568f, 8.959026f },
+	{ 4.673849f, 8.028105f, 9.15465f },
+	{ 4.4140997f, 8.160458f, 9.340817f },
+	{ 4.0832024f, 8.277138f, 9.516504f },
+	{ 3.7156425f, 8.369957f, 9.67105f },
+	{ 3.349185f, 8.429964f, 9.799297f },
+	{ 2.9753819f, 8.453596f, 9.915215f },
+	{ 2.5792737f, 8.433409f, 10.029807f },
+	{ 2.1735454f, 8.346458f, 10.141714f },
+	{ 1.7763654f, 8.185146f, 10.241987f },
+	{ 1.4181951f, 8.007441f, 10.315553f },
+	{ 1.1735082f, 7.8066883f, 10.277129f },
+	{ 0.9743082f, 7.6422005f, 10.2764225f },
+	{ 0.83730644f, 7.408587f, 10.238022f },
+	{ 0.7437445f, 7.1518135f, 10.205219f },
+	{ 0.678272f, 6.907565f, 10.2002125f },
+	{ 0.6530571f, 6.6508846f, 10.200544f },
+	{ 0.68997055f, 6.3666496f, 10.165792f },
+	{ 0.7841004f, 6.092394f, 10.104666f },
+	{ 0.9407326f, 5.851326f, 10.027961f },
+	{ 1.1434646f, 5.6361647f, 9.955016f },
+	{ 1.3559535f, 5.4395056f, 9.892996f },
+	{ 1.5756254f, 5.2666883f, 9.837721f },
+	{ 1.8114226f, 5.118995f, 9.780801f },
+	{ 2.0749743f, 4.993431f, 9.709002f },
+	{ 2.3753853f, 4.887937f, 9.615028f },
+	{ 2.7019386f, 4.7963057f, 9.510266f },
+	{ 3.0426493f, 4.714306f, 9.417286f },
+	{ 3.390891f, 4.6404657f, 9.344476f },
+	{ 3.7366953f, 4.5790286f, 9.286493f },
+	{ 4.064962f, 4.5603933f, 9.206291f },
+	{ 4.380662f, 4.54904f, 9.078661f },
+	{ 4.660027f, 4.6751533f, 8.897423f },
+	{ 4.89849f, 4.854555f, 8.6982765f },
+	{ 5.077415f, 5.08823f, 8.513255f },
+	{ 5.186071f, 5.3796444f, 8.369019f },
+	{ 5.2440014f, 5.718604f, 8.258554f },
+	{ 5.2729993f, 6.085272f, 8.179075f },
+	{ 5.267421f, 6.4395447f, 8.156724f },
+	{ 5.237665f, 6.765045f, 8.195181f },
+	{ 5.1980534f, 7.062338f, 8.280062f },
+	{ 5.15299f, 7.329048f, 8.402868f },
+	{ 5.0920963f, 7.555195f, 8.562624f },
 };
 
 const Eigen::Matrix3Xf mat_skull_mean_shape_in_cm = Eigen::Map<const Eigen::Matrix<float, num_skull_points, 3, Eigen::RowMajor>>(skull_mean_shape_in_cm[0]).transpose();
@@ -552,7 +828,7 @@ static void estimate_head_pose(
 static float _find_focal_length_worker(
 	int in_image_width, int in_image_height,
 	float in_focal,
-	const std::vector<Eigen::Matrix2Xf>& in_joint_landmarks,
+	const TArray<Eigen::Matrix2Xf>& in_joint_landmarks,
 	const Eigen::Matrix3f& in_head_rotation)
 {
 	float result = 0.0f;
@@ -598,7 +874,7 @@ static float _find_focal_length_worker(
  *  @return estimated focal value
  */
 static float find_focal_length(int in_image_width, int in_image_height,
-	const std::vector<Eigen::Matrix2Xf>& in_joint_landmarks,
+	const TArray<Eigen::Matrix2Xf>& in_joint_landmarks,
 	const Eigen::Matrix3f& in_head_rotation)
 {
 	float diagonal = sqrtf(in_image_width * in_image_width + in_image_height * in_image_height);
@@ -647,6 +923,11 @@ FHyprsenseRealtimeNode::FHyprsenseRealtimeNode(const FString& InName) : FNode("H
 	Pins.Add(FPin("Focal Length Out", EPinDirection::Output, EPinType::Float, 1));
 }
 
+void FHyprsenseRealtimeNode::SetModels(const FMonocularAnimationPipelineModels& InModels)
+{
+	MonocularAnimationPipelineModels = InModels;
+}
+
 void FHyprsenseRealtimeNode::SetDebugImage(EHyprsenseRealtimeNodeDebugImage InDebugImage)
 {
 	FScopeLock Lock(&DebugImageMutex);
@@ -685,101 +966,227 @@ bool FHyprsenseRealtimeNode::GetHeadStabilization() const
 	return bHeadStabilization;
 }
 
+void FHyprsenseRealtimeNode::SetHeadAllowedRotation(bool bInEnabled, float InLeftRight, float InUpDown)
+{
+	bApplyAngleLimits = bInEnabled;
+	LeftRightHeadRotationThreshold = InLeftRight;
+	UpDownHeadRotationThreshold = InUpDown;
+}
+
+void FHyprsenseRealtimeNode::SetHeadRotationErrorHandler(EFaceUnsolvedFrameBehavior InHandler)
+{
+	HeadRotationErrorHandler = InHandler;
+}
+
+void FHyprsenseRealtimeNode::SetNNEBackend(const FString& InNNEBackend)
+{
+	MonocularAnimationPipelineModels.NNEBackend = InNNEBackend;
+}
+
+FString FHyprsenseRealtimeNode::GetNNEBackend() const
+{
+	return MonocularAnimationPipelineModels.NNEBackend;
+}
+
+bool FHyprsenseRealtimeNode::CheckModels(
+	TSharedPtr<UE::NNE::IModelInstanceRunSync> InDetector,
+	TSharedPtr<UE::NNE::IModelInstanceRunSync> InHeadpose,
+	TSharedPtr<UE::NNE::IModelInstanceRunSync> InSolver,
+	FModelValidationResult& OutValidationResult) const
+{
+	OutValidationResult = {};
+
+	// Bind input shapes first. ONNX Runtime backends report symbolic output dimensions (-1)
+	// until SetInputTensorShapes() is called, so this must happen before variant matching.
+	if (InDetector->SetInputTensorShapes({ UE::NNE::FTensorShape::Make({1, 3, DetectorInputSizeY, DetectorInputSizeX}) }) != UE::NNE::EResultStatus::Ok)
+	{
+		UE_LOGF(LogMetaHumanPipeline, Error, "Failed to set inputs for FaceDetector");
+		return false;
+	}
+	if (InHeadpose->SetInputTensorShapes({ UE::NNE::FTensorShape::Make({1, 3, HeadposeInputSizeY, HeadposeInputSizeX}) }) != UE::NNE::EResultStatus::Ok)
+	{
+		UE_LOGF(LogMetaHumanPipeline, Error, "Failed to set inputs for FaceHeadPoseTracker");
+		return false;
+	}
+	// Solver input size can vary (standard 512x256 or small-faces 256x128).
+	// Try each allowed size — whichever the model accepts determines the actual solver input dimensions.
+	struct FAllowedSolverInput { uint32 SizeY; uint32 SizeX; };
+	static const TArray<FAllowedSolverInput> AllowedSolverInputs = { {512, 256}, {256, 128} };
+	bool bSolverInputSet = false;
+	for (const FAllowedSolverInput& AllowedInput : AllowedSolverInputs)
+	{
+		if (InSolver->SetInputTensorShapes({ UE::NNE::FTensorShape::Make({1, 3, AllowedInput.SizeY, AllowedInput.SizeX}) }) == UE::NNE::EResultStatus::Ok)
+		{
+			OutValidationResult.SolverInputSizeY = AllowedInput.SizeY;
+			OutValidationResult.SolverInputSizeX = AllowedInput.SizeX;
+			bSolverInputSet = true;
+			break;
+		}
+	}
+	if (!bSolverInputSet)
+	{
+		UE_LOGF(LogMetaHumanPipeline, Error, "Failed to set inputs for FaceSolver");
+		return false;
+	}
+
+	// Resolve which output tensor variant each model uses (ONNX vs CoreML names may differ).
+	// This must happen after SetInputTensorShapes() so that output shapes are concrete, not symbolic.
+	OutValidationResult.DetectorVariantIndex = FindMatchingVariant(InDetector, ModelVariants::Detector);
+	if (OutValidationResult.DetectorVariantIndex == INDEX_NONE)
+	{
+		UE_LOGF(LogMetaHumanPipeline, Error, "FaceDetector: output tensor names/shapes don't match any known variant");
+		return false;
+	}
+
+	OutValidationResult.HeadposeVariantIndex = FindMatchingVariant(InHeadpose, ModelVariants::Headpose);
+	if (OutValidationResult.HeadposeVariantIndex == INDEX_NONE)
+	{
+		UE_LOGF(LogMetaHumanPipeline, Error, "FaceHeadPoseTracker: output tensor names/shapes don't match any known variant");
+		return false;
+	}
+
+	OutValidationResult.SolverVariantIndex = FindMatchingVariant(InSolver, ModelVariants::Solver);
+	if (OutValidationResult.SolverVariantIndex == INDEX_NONE)
+	{
+		UE_LOGF(LogMetaHumanPipeline, Error, "FaceSolver: output tensor names/shapes don't match any known variant");
+		return false;
+	}
+
+	UE_LOGF(LogMetaHumanPipeline, Log, "Model variants resolved - Detector:%d, Headpose:%d, Solver:%d",
+		OutValidationResult.DetectorVariantIndex, OutValidationResult.HeadposeVariantIndex, OutValidationResult.SolverVariantIndex);
+
+	return true;
+}
+
 bool FHyprsenseRealtimeNode::LoadModels()
 {
 	using namespace UE::NNE;
 
-	// Where should the NNE model live! For now search in a number of plugins to find it.
-	UNNEModelData* FaceDetectorModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/GenericTracker/FaceDetector.FaceDetector"));
-	if (!FaceDetectorModelData)
+	const FString Backend = GetNNEBackend();
+	if (Backend.IsEmpty())
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load face detector model"));
+		UE_LOGF(LogMetaHumanPipeline, Warning, "No NNE backend specified");
 		return false;
 	}
 	
-	UNNEModelData* HeadposeModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/RealtimeMono/landmark_tracker_v0_6.landmark_tracker_v0_6"));
+	if (!GetRuntime(Backend).IsValid())
+	{
+		const FString Registered = FString::Join(GetAllRuntimeNames(), TEXT("', '"));
+		UE_LOGF(LogMetaHumanPipeline, Warning, "NNE backend '%ls' is not available. Registered backends: '%ls'", *Backend, *Registered);
+		return false;
+	}
+
+	const FSoftObjectPtr FaceDetectorModelAsset(MonocularAnimationPipelineModels.FaceDetector);
+	UNNEModelData* FaceDetectorModelData = Cast<UNNEModelData>(FaceDetectorModelAsset.LoadSynchronous());
+	if (!FaceDetectorModelData)
+	{
+		UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to load face detector model");
+		return false;
+	}
+	
+	const FSoftObjectPtr HeadposeModelAsset(MonocularAnimationPipelineModels.FaceHeadPoseTracker);
+	UNNEModelData* HeadposeModelData = Cast<UNNEModelData>(HeadposeModelAsset.LoadSynchronous());
 	if (!HeadposeModelData)
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load headpose model"));
+		UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to load headpose model");
 		return false;
 	}
 
-	UNNEModelData* SolverModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/RealtimeMono/generic_rig_solver_v0_5_pt_onnx_fp16.generic_rig_solver_v0_5_pt_onnx_fp16"));
+	const FSoftObjectPtr SolverAsset(MonocularAnimationPipelineModels.FaceSolver);
+	UNNEModelData* SolverModelData = Cast<UNNEModelData>(SolverAsset.LoadSynchronous());
 	if (!SolverModelData)
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load solver model"));
+		UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to load solver model");
+		return false;
+	}
+	
+	// Try creating each model instance using the best available NNE compute tier.
+	// The cascade tries NPU → GPU → CPU in priority order. GetRuntime<T>() returns
+	// an invalid pointer if the backend doesn't implement that tier, so this naturally
+	// does the right thing for any backend:
+	//   CoreML:  NPU succeeds (or falls to GPU, then CPU)
+	//   ORTDml:  NPU invalid → GPU succeeds
+	//   ORTCpu:  NPU and GPU invalid → CPU succeeds
+	auto TryCreateModelInstance = [&Backend](UNNEModelData* ModelData, const TCHAR* ModelName) -> TSharedPtr<IModelInstanceRunSync>
+	{
+		// NPU (e.g. Apple Neural Engine via CoreML)
+		TWeakInterfacePtr<INNERuntimeNPU> NPURuntime = GetRuntime<INNERuntimeNPU>(Backend);
+		if (NPURuntime.IsValid() && NPURuntime->CanCreateModelNPU(ModelData) == INNERuntimeNPU::ECanCreateModelNPUStatus::Ok)
+		{
+			if (TSharedPtr<IModelNPU> Model = NPURuntime->CreateModelNPU(ModelData))
+			{
+				if (TSharedPtr<IModelInstanceRunSync> Instance = Model->CreateModelInstanceNPU())
+				{
+					UE_LOGF(LogMetaHumanPipeline, Log, "%ls: using NPU runtime (%ls)", ModelName, *Backend);
+					return Instance;
+				}
+			}
+		}
+
+		// GPU (e.g. DirectML, CoreML GPU, Metal)
+		TWeakInterfacePtr<INNERuntimeGPU> GPURuntime = GetRuntime<INNERuntimeGPU>(Backend);
+		if (GPURuntime.IsValid() && GPURuntime->CanCreateModelGPU(ModelData) == INNERuntimeGPU::ECanCreateModelGPUStatus::Ok)
+		{
+			if (TSharedPtr<IModelGPU> Model = GPURuntime->CreateModelGPU(ModelData))
+			{
+				if (TSharedPtr<IModelInstanceRunSync> Instance = Model->CreateModelInstanceGPU())
+				{
+					UE_LOGF(LogMetaHumanPipeline, Log, "%ls: using GPU runtime (%ls)", ModelName, *Backend);
+					return Instance;
+				}
+			}
+		}
+
+		// CPU (e.g. ONNX Runtime CPU, CoreML CPU-only)
+		TWeakInterfacePtr<INNERuntimeCPU> CPURuntime = GetRuntime<INNERuntimeCPU>(Backend);
+		if (CPURuntime.IsValid() && CPURuntime->CanCreateModelCPU(ModelData) == INNERuntimeCPU::ECanCreateModelCPUStatus::Ok)
+		{
+			if (TSharedPtr<IModelCPU> Model = CPURuntime->CreateModelCPU(ModelData))
+			{
+				if (TSharedPtr<IModelInstanceRunSync> Instance = Model->CreateModelInstanceCPU())
+				{
+					UE_LOGF(LogMetaHumanPipeline, Log, "%ls: using CPU runtime (%ls)", ModelName, *Backend);
+					return Instance;
+				}
+			}
+		}
+
+		UE_LOGF(LogMetaHumanPipeline, Warning, "%ls: failed to create model instance (backend '%ls')", ModelName, *Backend);
+		return nullptr;
+	};
+
+	FaceDetector = TryCreateModelInstance(FaceDetectorModelData, TEXT("FaceDetector"));
+	Headpose = TryCreateModelInstance(HeadposeModelData, TEXT("Headpose"));
+	Solver = TryCreateModelInstance(SolverModelData, TEXT("Solver"));
+
+	if (!FaceDetector || !Headpose || !Solver)
+	{
+		UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to create one or more NNE model instances");
 		return false;
 	}
 
-	TWeakInterfacePtr<INNERuntimeGPU> Runtime = GetRuntime<INNERuntimeGPU>("NNERuntimeORTDml");
-	if (!Runtime.IsValid())
+	FModelValidationResult ValidationResult;
+	const bool bModelsOK = CheckModels(FaceDetector, Headpose, Solver, ValidationResult);
+	if (!bModelsOK)
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to get runtime"));
+		FaceDetector.Reset();
+		Headpose.Reset();
+		Solver.Reset();
 		return false;
 	}
 
-	TSharedPtr<IModelGPU> FaceDetectorModelGPU = Runtime->CreateModelGPU(FaceDetectorModelData);
-	if (!FaceDetectorModelGPU)
-	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create face detector model"));
-		return false;
-	}
+	// Apply validated results to member state
+	DetectorModelVariant = ModelVariants::Detector[ValidationResult.DetectorVariantIndex];
+	HeadposeModelVariant = ModelVariants::Headpose[ValidationResult.HeadposeVariantIndex];
+	SolverModelVariant = ModelVariants::Solver[ValidationResult.SolverVariantIndex];
 
-	TSharedPtr<IModelGPU> HeadposeModelGPU = Runtime->CreateModelGPU(HeadposeModelData);
-	if (!HeadposeModelGPU)
-	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create head pose model"));
-		return false;
-	}
+	DetectorOutputIndices = BuildOutputIndexMap(FaceDetector);
+	HeadposeOutputIndices = BuildOutputIndexMap(Headpose);
+	SolverOutputIndices = BuildOutputIndexMap(Solver);
 
-	TSharedPtr<IModelGPU> SolverModelGPU = Runtime->CreateModelGPU(SolverModelData);
-	if (!SolverModelGPU)
-	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create solver model"));
-		return false;
-	}
-
-	FaceDetector = FaceDetectorModelGPU->CreateModelInstanceGPU();
-	if (!FaceDetector)
-	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create face detector"));
-		return false;
-	}
-
-	Headpose = HeadposeModelGPU->CreateModelInstanceGPU();
-	if (!Headpose)
-	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create head pose"));
-		return false;
-	}
-
-	Solver = SolverModelGPU->CreateModelInstanceGPU();
-	if (!Solver)
-	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create solver"));
-		return false;
-	}
-
-	FTensorShape TensorShape = FTensorShape::Make({ 1, 3, DetectorInputSizeY, DetectorInputSizeX });
-	if (FaceDetector->SetInputTensorShapes({ TensorShape }) != UE::NNE::EResultStatus::Ok)
-	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to set face detector input"));
-		return false;
-	}
-
-	TensorShape = FTensorShape::Make({ 1, 3, HeadposeInputSizeY, HeadposeInputSizeX });
-	if (Headpose->SetInputTensorShapes({ TensorShape }) != UE::NNE::EResultStatus::Ok)
-	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to set headpose input"));
-		return false;
-	}
-
-	TensorShape = FTensorShape::Make({ 1, 3, SolverInputSizeY, SolverInputSizeX });
-	if (Solver->SetInputTensorShapes({ TensorShape }) != UE::NNE::EResultStatus::Ok)
-	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to set solver input"));
-		return false;
-	}
+	SolverInputSizeX = ValidationResult.SolverInputSizeX;
+	SolverInputSizeY = ValidationResult.SolverInputSizeY;
+	DetectorOutputCount = DetectorModelVariant.FindChecked(OutputRole::Scores).Shape.GetData()[1];
 
 	return true;
 }
@@ -817,7 +1224,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 	EHyprsenseRealtimeNodeState State = EHyprsenseRealtimeNodeState::Unknown;
 	TArray<UE::NNE::FTensorBindingCPU> Inputs, Outputs;
 	bool bHaveFace = false;
-	float FaceScore = 0;
+	alignas(64) float FaceScore = 0;
 	Matrix23f HeadposeTransform;
 #ifdef USE_OPENCV
 	cv::Mat HeadposeTransformCV, HeadposeTransformInvCV;
@@ -853,7 +1260,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		// Prepare image for face detector
 		const Bbox DetectorBox = { 0, 0, 1.f, 1.f };
 		const Matrix23f DetectorTransform = GetTransformFromBbox(DetectorBox, Input.Width, Input.Height, DetectorInputSizeX, 0.0f, false, PartType::FaceDetector);
-		TArray<float> DetectorInputArray = WarpAffineBilinear(Input.Data.GetData(), Input.Width, Input.Height, DetectorTransform, DetectorInputSizeX, DetectorInputSizeY, true);
+		TArray<float, TAlignedHeapAllocator<64>> DetectorInputArray = WarpAffineBilinear(Input.Data.GetData(), Input.Width, Input.Height, DetectorTransform, DetectorInputSizeX, DetectorInputSizeY, true);
 
 #ifdef USE_OPENCV
 		const cv::Mat InputCV(Input.Height, Input.Width, CV_8UC4, (uchar*)Input.Data.GetData());
@@ -870,16 +1277,17 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		}
 
 		// Prepare output of face detector
-		const int32 DetectorOutSize = 4212;
-		TArray<float> Scores, Boxes;
-		Scores.SetNumUninitialized(1 * DetectorOutSize * 2);
-		Boxes.SetNumUninitialized(1 * DetectorOutSize * 4);
+		TArray<float, TAlignedHeapAllocator<64>> Scores, Boxes;
+		Scores.SetNumUninitialized(1 * DetectorOutputCount * 2);
+		Boxes.SetNumUninitialized(1 * DetectorOutputCount * 4);
 
 		// Run face detector
 		Inputs = { {(void*)DetectorInputArray.GetData(), DetectorInputArray.Num() * sizeof(float)} };
-		Outputs = { {(void*)Scores.GetData(), Scores.Num() * sizeof(float)}, {(void*)Boxes.GetData(), Boxes.Num() * sizeof(float)} };
+		Outputs.SetNum(DetectorOutputIndices.Num());
+		Outputs[DetectorOutputIndices[DetectorModelVariant.FindChecked(OutputRole::Scores).Name]] = {(void*)Scores.GetData(), Scores.Num() * sizeof(float)};
+		Outputs[DetectorOutputIndices[DetectorModelVariant.FindChecked(OutputRole::Boxes).Name]]   = {(void*)Boxes.GetData(), Boxes.Num() * sizeof(float)};
 
-		if (FaceDetector->RunSync(Inputs, Outputs) != UE::NNE::IModelInstanceGPU::ERunSyncStatus::Ok)
+		if (FaceDetector->RunSync(Inputs, Outputs) != UE::NNE::EResultStatus::Ok)
 		{
 			InPipelineData->SetErrorNodeCode(ErrorCode::FailedToDetect);
 			InPipelineData->SetErrorNodeMessage(TEXT("Failed to face detect"));
@@ -891,10 +1299,10 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		const int32 TopK = 10;
 
 		// Calculate the most accurate face by score
-		const TArray<Bbox> ResultBoxes = HardNMS(Scores, Boxes, IouThreshold, ProbThreshold, DetectorOutSize, TopK);
+		const TArray<Bbox> ResultBoxes = HardNMS(Scores, Boxes, IouThreshold, ProbThreshold, DetectorOutputCount, TopK);
 		if (ResultBoxes.IsEmpty())
 		{
-			UE_LOG(LogMetaHumanPipeline, Verbose, TEXT("No face detected"));
+			UE_LOGF(LogMetaHumanPipeline, Verbose, "No face detected");
 			State = EHyprsenseRealtimeNodeState::NoFace;
 		}
 		else
@@ -904,7 +1312,8 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			bFaceDetected = true;
 			bHaveFace = true;
 
-			Face.Y1 -= 0.33;
+			const float BoxHeight = Face.Y2 - Face.Y1;
+			Face.Y1 -= 0.33f * BoxHeight; // adjustment to take account of the forehead landmarks in order to be consistent with the bbox calculation based on the dense landmarks
 
 			// Calculate image transform for headpose stage
 			HeadposeTransform = GetTransformFromBbox(Face, Input.Width, Input.Height, HeadposeInputSizeX, 0.0f, false, PartType::SparseTracker);
@@ -915,10 +1324,10 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			Face.Y2 *= Input.Height;
 
 #ifdef PRINT_RESULTS
-			UE_LOG(LogTemp, Warning, TEXT("JGC FACE1 %f"), Face.X1);
-			UE_LOG(LogTemp, Warning, TEXT("JGC FACE2 %f"), Face.Y1);
-			UE_LOG(LogTemp, Warning, TEXT("JGC FACE3 %f"), Face.X2 - Face.X1);
-			UE_LOG(LogTemp, Warning, TEXT("JGC FACE4 %f"), Face.Y2 - Face.Y1);
+			UE_LOGF(LogTemp, Warning, "JGC FACE1 %f", Face.X1);
+			UE_LOGF(LogTemp, Warning, "JGC FACE2 %f", Face.Y1);
+			UE_LOGF(LogTemp, Warning, "JGC FACE3 %f", Face.X2 - Face.X1);
+			UE_LOGF(LogTemp, Warning, "JGC FACE4 %f", Face.Y2 - Face.Y1);
 #endif
 
 #ifdef USE_OPENCV
@@ -945,7 +1354,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 	if (bHaveFace)
 	{
 		// Prepare image for headpose
-		TArray<float> HeadposeInputArray = WarpAffineBilinear(Input.Data.GetData(), Input.Width, Input.Height, HeadposeTransform, HeadposeInputSizeX, HeadposeInputSizeY, false);
+		TArray<float, TAlignedHeapAllocator<64>> HeadposeInputArray = WarpAffineBilinear(Input.Data.GetData(), Input.Width, Input.Height, HeadposeTransform, HeadposeInputSizeX, HeadposeInputSizeY, false);
 
 #ifdef USE_OPENCV
 		const cv::Mat InputCV(Input.Height, Input.Width, CV_8UC4, (uchar*)Input.Data.GetData());
@@ -956,21 +1365,43 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		HeadposeInputArray = UEImageToHSImage(HeadposeInputSizeX, HeadposeInputSizeY, HeadposeInputCV.data, true);
 #endif
 
-		// Prepare output of headpose
-		TArray<float> Points, Pose, Rigid;
-		Points.SetNumUninitialized(1573 * 2);
-		Pose.SetNumUninitialized(9);
-		Rigid.SetNumUninitialized(268 * 2);
+		// Prepare output of headpose — buffer sizes come from the resolved variant shapes
+		TArray<float, TAlignedHeapAllocator<64>> Points, Pose, Rigid;
+		Points.SetNumUninitialized(HeadposeModelVariant.FindChecked(OutputRole::Landmarks).Shape.Volume());
+		Pose.SetNumUninitialized(HeadposeModelVariant.FindChecked(OutputRole::HeadPose).Shape.Volume());
+		Rigid.SetNumUninitialized(HeadposeModelVariant.FindChecked(OutputRole::Joints).Shape.Volume());
 
 		Inputs = { {(void*)HeadposeInputArray.GetData(), HeadposeInputArray.Num() * sizeof(float)} };
-		Outputs = { {(void*)Points.GetData(), Points.Num() * sizeof(float)}, {(void*)&FaceScore, sizeof(float)}, {(void*)Pose.GetData(), Pose.Num() * sizeof(float)}, {(void*)Rigid.GetData(), Rigid.Num() * sizeof(float)} };
-
+		Outputs.SetNum(HeadposeOutputIndices.Num());
+		Outputs[HeadposeOutputIndices[HeadposeModelVariant.FindChecked(OutputRole::Landmarks).Name]] = {(void*)Points.GetData(), Points.Num() * sizeof(float)};
+		Outputs[HeadposeOutputIndices[HeadposeModelVariant.FindChecked(OutputRole::Score).Name]]     = {(void*)&FaceScore, sizeof(float)};
+		Outputs[HeadposeOutputIndices[HeadposeModelVariant.FindChecked(OutputRole::HeadPose).Name]]  = {(void*)Pose.GetData(), Pose.Num() * sizeof(float)};
+		Outputs[HeadposeOutputIndices[HeadposeModelVariant.FindChecked(OutputRole::Joints).Name]]    = {(void*)Rigid.GetData(), Rigid.Num() * sizeof(float)};
+		
 		// Run head pose
 		if (Headpose->RunSync(Inputs, Outputs) != UE::NNE::EResultStatus::Ok)
 		{
 			InPipelineData->SetErrorNodeCode(ErrorCode::FailedToTrack);
 			InPipelineData->SetErrorNodeMessage(TEXT("Failed to track"));
 			return false;
+		}
+
+		// If the model output a compact 6-element rotation (two axis vectors) instead of
+		// a full 3x3 matrix, reconstruct the 9-element row-major rotation matrix.
+		// Layout: [Xx, Xy, Xz, Yx, Yy, Yz] → normalize X, derive Z = cross(X,Y), re-orthogonalize Y = cross(Z,X)
+		if (Pose.Num() == 6)
+		{
+			Eigen::Vector3f X(Pose[0], Pose[1], Pose[2]);
+			Eigen::Vector3f Y(Pose[3], Pose[4], Pose[5]);
+			X.normalize();
+			Y.normalize();
+			const Eigen::Vector3f Z = X.cross(Y).normalized();
+			Y = Z.cross(X);
+
+			Pose.SetNumUninitialized(9);
+			Pose[0] = X.x(); Pose[1] = X.y(); Pose[2] = X.z();
+			Pose[3] = Y.x(); Pose[4] = Y.y(); Pose[5] = Y.z();
+			Pose[6] = Z.x(); Pose[7] = Z.y(); Pose[8] = Z.z();
 		}
 
 		for (int32 PointIndex = 0; PointIndex < 268; ++PointIndex)
@@ -1028,17 +1459,33 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			HeadTranslation.Z = NewTranslation(2);
 		}
 
+		const Eigen::Vector3f HeadDown = HeadPose.row(1);
+		const Eigen::Vector3f HeadForward = HeadPose.row(2);
+		
+		const float PitchRad = FMath::Atan2(HeadDown.z(), -HeadDown.y());
+		const float YawRad = FMath::Atan2(HeadForward.x(), -HeadForward.z());
+
+		bool bFaceNotDetectedDueRotation = false;
+
+		const float PitchAngle = FMath::Abs(FMath::RadiansToDegrees(PitchRad));
+		const float YawAngle = FMath::Abs(FMath::RadiansToDegrees(YawRad));
+
+		if (bApplyAngleLimits && (YawAngle > LeftRightHeadRotationThreshold || PitchAngle > UpDownHeadRotationThreshold))
+		{
+			bFaceNotDetectedDueRotation = true;
+		}
+
 		if (FaceScore <= FaceScoreThreshold)
 		{
 			bFaceDetected = false;
-			UE_LOG(LogMetaHumanPipeline, Verbose, TEXT("No face detected"));
+			UE_LOGF(LogMetaHumanPipeline, Verbose, "No face detected");
 			State = EHyprsenseRealtimeNodeState::NoFace;
 		}
 		else
 		{
 #ifdef PRINT_RESULTS
-			UE_LOG(LogTemp, Warning, TEXT("JGC LANDMARKS1 %f"), Points[0]);
-			UE_LOG(LogTemp, Warning, TEXT("JGC LANDMARKS2 %f"), Points[1]);
+			UE_LOGF(LogTemp, Warning, "JGC LANDMARKS1 %f", Points[0]);
+			UE_LOGF(LogTemp, Warning, "JGC LANDMARKS2 %f", Points[1]);
 #endif
 
 			// Tracking points in headpose image coords
@@ -1049,8 +1496,8 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			}
 
 #ifdef PRINT_RESULTS
-			UE_LOG(LogTemp, Warning, TEXT("JGC LANDMARKS3 %f"), TrackingPoints[0].X);
-			UE_LOG(LogTemp, Warning, TEXT("JGC LANDMARKS4 %f"), TrackingPoints[0].Y);
+			UE_LOGF(LogTemp, Warning, "JGC LANDMARKS3 %f", TrackingPoints[0].X);
+			UE_LOGF(LogTemp, Warning, "JGC LANDMARKS4 %f", TrackingPoints[0].Y);
 #endif
 
 			if (DebugImageCopy == EHyprsenseRealtimeNodeDebugImage::Headpose)
@@ -1086,8 +1533,8 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			}
 
 #ifdef PRINT_RESULTS
-			UE_LOG(LogTemp, Warning, TEXT("JGC LANDMARKS8 %f"), TrackingPoints[0].X);
-			UE_LOG(LogTemp, Warning, TEXT("JGC LANDMARKS9 %f"), TrackingPoints[0].Y);
+			UE_LOGF(LogTemp, Warning, "JGC LANDMARKS8 %f", TrackingPoints[0].X);
+			UE_LOGF(LogTemp, Warning, "JGC LANDMARKS9 %f", TrackingPoints[0].Y);
 #endif
 
 			if (DebugImageCopy == EHyprsenseRealtimeNodeDebugImage::Trackers)
@@ -1099,56 +1546,124 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 				epic::core::BurnPointsIntoImage(TrackingPoints, DebugImageOut.Width, DebugImageOut.Height, DebugImageOut.Data, 0, 0, 255, 2);
 			}
 
-			// Prepare image for solver
-			Matrix23f SolverTransformInv;
-			const Matrix23f SolverTransform = GetTransformFromPoints(TrackingPoints, FVector2D(SolverInputSizeX, SolverInputSizeY), true, SolverTransformInv);
+			// Warn if the source-image face region is smaller than half the solver
+			// input. The solver input is the warp of the source image guided by
+			// TrackingPoints, so the points' axis-aligned bbox (in source-image coords
+			// here) is the area being sampled. SmallFaceSolver expects 128x256,
+			// GenericRigSolver expects 256x512; sampling from a smaller source region
+			// forces an upscale and can degrade animation quality.
+			if (TrackingPoints.Num() > 0)
+			{
+				double MinX = TrackingPoints[0].X;
+				double MaxX = TrackingPoints[0].X;
+				double MinY = TrackingPoints[0].Y;
+				double MaxY = TrackingPoints[0].Y;
+				for (const FVector2D& TrackingPoint : TrackingPoints)
+				{
+					MinX = FMath::Min(MinX, TrackingPoint.X);
+					MaxX = FMath::Max(MaxX, TrackingPoint.X);
+					MinY = FMath::Min(MinY, TrackingPoint.Y);
+					MaxY = FMath::Max(MaxY, TrackingPoint.Y);
+				}
+				const double FaceRegionWidth = MaxX - MinX;
+				const double FaceRegionHeight = MaxY - MinY;
+				// anecdotally, the image-based solver works surprisingly well at 25% of model input size
+				// but not well at 12.5% of model input size, so setting threshold somewhere between the two
+				// to avoid log spam
+				const float FaceSizeThreshold = 0.15f;
+				if (FaceRegionWidth < FaceSizeThreshold * SolverInputSizeX || FaceRegionHeight < FaceSizeThreshold * SolverInputSizeY)
+				{
+					UE_LOGF(LogMetaHumanPipeline, Warning,
+						"Tracked face region (%.0fx%.0f px) is less than %.0f%% of the solver input size (%ux%u px). "
+						"The face may be too small in the image, which can degrade animation quality.",
+						FaceRegionWidth, FaceRegionHeight, FaceSizeThreshold*100, SolverInputSizeX, SolverInputSizeY);
+				}
+			}
 
-			TArray<float> SolverInputArray = WarpAffineBilinear(Input.Data.GetData(), Input.Width, Input.Height, SolverTransform, SolverInputSizeX, SolverInputSizeY, false);
+			TMap<FString, float> SolverControlMap;
+			if (!bFaceNotDetectedDueRotation)
+			{
+				// Prepare image for solver
+				Matrix23f SolverTransformInv;
+				const Matrix23f SolverTransform = GetTransformFromPoints(TrackingPoints, FVector2D(SolverInputSizeX, SolverInputSizeY), true, SolverTransformInv);
+
+				TArray<float, TAlignedHeapAllocator<64>> SolverInputArray = WarpAffineBilinear(Input.Data.GetData(), Input.Width, Input.Height, SolverTransform, SolverInputSizeX, SolverInputSizeY, false);
 
 #ifdef USE_OPENCV
-			cv::Mat SolverInputCV;
-			const cv::Mat SolverTransformInvCV = EigenToCV(SolverTransformInv);
+				cv::Mat SolverInputCV;
+				const cv::Mat SolverTransformInvCV = EigenToCV(SolverTransformInv);
 
-			cv::warpAffine(InputCV, SolverInputCV, SolverTransformInvCV, cv::Size(SolverInputSizeX, SolverInputSizeY), cv::INTER_LANCZOS4);
+				cv::warpAffine(InputCV, SolverInputCV, SolverTransformInvCV, cv::Size(SolverInputSizeX, SolverInputSizeY), cv::INTER_LANCZOS4);
 
-			SolverInputArray = UEImageToHSImage(SolverInputSizeX, SolverInputSizeY, SolverInputCV.data, true);
+				SolverInputArray = UEImageToHSImage(SolverInputSizeX, SolverInputSizeY, SolverInputCV.data, true);
 #endif
 
-			if (DebugImageCopy == EHyprsenseRealtimeNodeDebugImage::Solver)
-			{
-				DebugImageOut.Width = SolverInputSizeX;
-				DebugImageOut.Height = SolverInputSizeY;
-				DebugImageOut.Data = HSImageToUEImage(DebugImageOut.Width, DebugImageOut.Height, SolverInputArray, true);
-			}
+				if (DebugImageCopy == EHyprsenseRealtimeNodeDebugImage::Solver)
+				{
+					DebugImageOut.Width = SolverInputSizeX;
+					DebugImageOut.Height = SolverInputSizeY;
+					DebugImageOut.Data = HSImageToUEImage(DebugImageOut.Width, DebugImageOut.Height, SolverInputArray, true);
+				}
 
-			// Prepare output of solver
-			TArray<float> Controls;
-			Controls.SetNumUninitialized(174);
+				// Prepare output of solver — buffer size comes from the resolved variant shape
+				TArray<float, TAlignedHeapAllocator<64>> Controls;
+				Controls.SetNumUninitialized(SolverModelVariant.FindChecked(OutputRole::Controls).Shape.Volume());
 
-			Inputs = { {(void*)SolverInputArray.GetData(), SolverInputArray.Num() * sizeof(float)} };
-			Outputs = { {(void*)Controls.GetData(), Controls.Num() * sizeof(float)} };
+				Inputs = { {(void*) SolverInputArray.GetData(), SolverInputArray.Num() * sizeof(float)} };
+				Outputs.SetNum(SolverOutputIndices.Num());
+				Outputs[SolverOutputIndices[SolverModelVariant.FindChecked(OutputRole::Controls).Name]] = { (void*) Controls.GetData(), Controls.Num() * sizeof(float) };
 
-			// Run solver
-			if (Solver->RunSync(Inputs, Outputs) != UE::NNE::EResultStatus::Ok)
-			{
-				InPipelineData->SetErrorNodeCode(ErrorCode::FailedToSolve);
-				InPipelineData->SetErrorNodeMessage(TEXT("Failed to solve"));
-				return false;
-			}
+				// Run solver
+				if (Solver->RunSync(Inputs, Outputs) != UE::NNE::EResultStatus::Ok)
+				{
+					InPipelineData->SetErrorNodeCode(ErrorCode::FailedToSolve);
+					InPipelineData->SetErrorNodeMessage(TEXT("Failed to solve"));
+					return false;
+				}
+
+				// If the solver variant carries active-control flags (CoreML compact outputs),
+				// expand back to the full 174-slot array.
+				const TConstArrayView<const bool> ActiveControlFlags = SolverModelVariant.FindChecked(OutputRole::Controls).ActiveControlFlags;
+				if (!ActiveControlFlags.IsEmpty())
+				{
+					check(ActiveControlFlags.Num() == SolverControlNames.Num());
+
+					TArray<float, TAlignedHeapAllocator<64>> ExpandedControls;
+					ExpandedControls.SetNumZeroed(SolverControlNames.Num());
+					int32 ActiveIndex = 0;
+					for (int32 i = 0; i < SolverControlNames.Num(); ++i)
+					{
+						if (ActiveControlFlags[i])
+						{
+							ExpandedControls[i] = Controls[ActiveIndex++];
+						}
+					}
+					check(ActiveIndex == Controls.Num());
+					Controls = MoveTemp(ExpandedControls);
+				}
 
 #ifdef PRINT_RESULTS
-			UE_LOG(LogTemp, Warning, TEXT("JGC CONTROL1 %f"), Controls[0]);
-			UE_LOG(LogTemp, Warning, TEXT("JGC CONTROL2 %f"), Controls[10]);
-			UE_LOG(LogTemp, Warning, TEXT("JGC CONTROL3 %f"), Controls[30]);
+				UE_LOGF(LogTemp, Warning, "JGC CONTROL1 %f", Controls[0]);
+				UE_LOGF(LogTemp, Warning, "JGC CONTROL2 %f", Controls[10]);
+				UE_LOGF(LogTemp, Warning, "JGC CONTROL3 %f", Controls[30]);
 #endif
 
-			// Convert solver controls to raw controls
-			TMap<FString, float> SolverControlMap;
-			for (int32 Index = 0; Index < SolverControlNames.Num(); ++Index)
-			{
-				SolverControlMap.Add(SolverControlNames[Index], Controls[Index]);
+				// Convert solver controls to raw controls
+				for (int32 Index = 0; Index < SolverControlNames.Num(); ++Index)
+				{
+					SolverControlMap.Add(SolverControlNames[Index], Controls[Index]);
+				}
 			}
-
+			else
+			{
+				if (HeadRotationErrorHandler == EFaceUnsolvedFrameBehavior::NeutralPose)
+				{
+					for (const FString& ControlName : SolverControlNames)
+					{
+						SolverControlMap.Add(ControlName, 0.0f);
+					}
+				}
+			}
 			// Fill in pipeline animation structure
 
 			// The code below is largely a copy of that in FMetaHumanFaceTracker::GetTrackingState
@@ -1192,14 +1707,18 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 
 			// End of code above copied from FMetaHumanFaceTracker::GetTrackingState
 
-			AnimOut.AnimationData = GuiToRawControlsUtils::ConvertGuiToRawControls(SolverControlMap);
+			if (!bFaceNotDetectedDueRotation || 
+				(bFaceNotDetectedDueRotation && HeadRotationErrorHandler == EFaceUnsolvedFrameBehavior::NeutralPose))
+			{
+				AnimOut.AnimationData = GuiToRawControlsUtils::ConvertGuiToRawControls(SolverControlMap);
 
-			// noseWrinkle is not output by the model, but it should be one.
-			AnimOut.AnimationData["CTRL_expressions_noseWrinkleUpperL"] = 1;
-			AnimOut.AnimationData["CTRL_expressions_noseWrinkleUpperR"] = 1;
+				// noseWrinkle is not output by the model, but it should be one.
+				AnimOut.AnimationData["CTRL_expressions_noseWrinkleUpperL"] = 1;
+				AnimOut.AnimationData["CTRL_expressions_noseWrinkleUpperR"] = 1;
 
-			AnimOut.AnimationQuality = EFrameAnimationQuality::PostFiltered;
-			check(AnimOut.AnimationData.Num() == 251);
+				AnimOut.AnimationQuality = EFrameAnimationQuality::PostFiltered;
+				check(AnimOut.AnimationData.Num() == 251);
+			}
 
 			// An arbitrary indicator of subject being too far away is if head occupies <10% of image
 			const FVector2d AnchorPt1 = TrackingPoints[838 + 56];
@@ -1299,8 +1818,8 @@ FHyprsenseRealtimeNode::Matrix23f FHyprsenseRealtimeNode::GetTransformFromPoints
 	if (bInIsStableBox)
 	{
 #ifdef PRINT_RESULTS
-		UE_LOG(LogTemp, Warning, TEXT("JGC ROT1 %f"), RotatedPoints[0].X);
-		UE_LOG(LogTemp, Warning, TEXT("JGC ROT2 %f"), RotatedPoints[0].Y);
+		UE_LOGF(LogTemp, Warning, "JGC ROT1 %f", RotatedPoints[0].X);
+		UE_LOGF(LogTemp, Warning, "JGC ROT2 %f", RotatedPoints[0].Y);
 #endif
 
 		const int32 AnchorIndex1 = 835;
@@ -1331,7 +1850,7 @@ FHyprsenseRealtimeNode::Matrix23f FHyprsenseRealtimeNode::GetTransformFromPoints
 		Scale = InSize.X / Width;
 
 #ifdef PRINT_RESULTS
-		UE_LOG(LogTemp, Warning, TEXT("JGC SCALE %f"), Scale);
+		UE_LOGF(LogTemp, Warning, "JGC SCALE %f", Scale);
 #endif
 	}
 	else

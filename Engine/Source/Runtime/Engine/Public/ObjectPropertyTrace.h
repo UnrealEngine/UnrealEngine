@@ -9,11 +9,7 @@
 
 #include "ObjectTraceDefines.h"
 
-#if WITH_ENGINE
-#define OBJECT_PROPERTY_TRACE_ENABLED OBJECT_TRACE_ENABLED
-#else
-#define OBJECT_PROPERTY_TRACE_ENABLED 0
-#endif
+#define OBJECT_PROPERTY_TRACE_ENABLED (WITH_ENGINE && OBJECT_TRACE_ENABLED && !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
 
 #if OBJECT_PROPERTY_TRACE_ENABLED
 
@@ -47,9 +43,9 @@ struct FObjectPropertyTrace
 #define TRACE_OBJECT_PROPERTIES_BEGIN(Object) FObjectPropertyTrace::RegisterObject(Object);
 #define TRACE_OBJECT_PROPERTIES_END(Object) FObjectPropertyTrace::UnregisterObject(Object);
 
-#else
+#else // OBJECT_PROPERTY_TRACE_ENABLED
 
 #define TRACE_OBJECT_PROPERTIES_BEGIN(Object)
 #define TRACE_OBJECT_PROPERTIES_END(Object)
 
-#endif
+#endif // OBJECT_PROPERTY_TRACE_ENABLED

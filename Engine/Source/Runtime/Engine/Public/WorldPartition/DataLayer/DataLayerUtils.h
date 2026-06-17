@@ -43,6 +43,17 @@ public:
 
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	/**
+	 * Calls Callback for each data layer instance that an actor belongs to.
+	 *
+	 * @param InDataLayerManager If provided, we'll try to fetch the data layer instances for the current world
+	 * @param InActorDesc The actor for which we check the assigned instances
+	 * @param InWorldDataLayersActorDescs List of Data Layers to consider when Data Layer Manager is not available
+	 * @param Callback The function to call for each instance; only one of the two pointers will be valid
+	 * @return false if we failed to resolve data layer instances
+	 */
+	static ENGINE_API bool ForEachDataLayerInstance(const UDataLayerManager* InDataLayerManager, const FWorldPartitionActorDesc* InActorDesc, const TArray<const FWorldDataLayersActorDesc*>& InWorldDataLayersActorDescs, TFunctionRef<void(const UDataLayerInstance*, const FDataLayerInstanceDesc*, bool /** bExternal */)> Callback);
+
 	static ENGINE_API FDataLayerInstanceNames ResolveDataLayerInstanceNames(const UDataLayerManager* InDataLayerManager, const FWorldPartitionActorDesc* InActorDesc, const TArray<const FWorldDataLayersActorDesc*>& InWorldDataLayersActorDescs = TArray<const FWorldDataLayersActorDesc*>());
 
 	static ENGINE_API bool ResolveRuntimeDataLayerInstanceNames(const UDataLayerManager* InDataLayerManager, const IWorldPartitionActorDescInstanceView& InActorDescView, const TArray<const FWorldDataLayersActorDesc*>& InWorldDataLayersActorDescs, FDataLayerInstanceNames& OutRuntimeDataLayerInstanceNames);
@@ -60,6 +71,16 @@ public:
 	static ENGINE_API bool FindDataLayerByShortName(const UDataLayerManager* InDataLayerManager, const FString& InShortName, TSet<UDataLayerInstance*>& OutDataLayerInstances);
 
 	static ENGINE_API bool AreDataLayerTypesCompatible(EDataLayerType ParentDataLayerType, EDataLayerType ChildDataLayerType, bool bIsParentExternalDataLayer, FText* OutReason = nullptr);
+
+	/**
+	 * Returns true if a cell should be considered client-only based on its data layer instances.
+	 * When the list contains a mix of External Data Layer (EDL) and regular data layers,
+	 * the EDL is skipped as long as it is not server-only (i.e. its load filter is None or ClientOnly).
+	 * Only the regular data layers are tested via IsClientOnly().
+	 * When the list contains a single entry (EDL or regular), its IsClientOnly() value is used directly.
+	 * At most one EDL is expected in the list.
+	 */
+	static ENGINE_API bool IsClientOnlyFromDataLayers(const TArray<const UDataLayerInstance*>& InCellDataLayerInstances);
 #endif
 
 	static FString GetSanitizedDataLayerShortName(FString InShortName)

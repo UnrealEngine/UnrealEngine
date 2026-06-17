@@ -156,8 +156,8 @@ class _Zsh(_Base):
 def _get_complete_zsh():
     return r"""
 _flow_prompt() {
+    FLOW_CWD=$(pwd)
     eval $(\$prompt --format=sh)
-    FLOW_CWD=$(dirs)
 }
 setopt promptsubst
 if [[ $FLOW_PROMPT ]]; then

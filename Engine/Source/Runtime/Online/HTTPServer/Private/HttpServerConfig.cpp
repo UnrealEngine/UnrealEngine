@@ -3,53 +3,103 @@
 #include "HttpServerConfig.h"
 #include "CoreMinimal.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
+#include "HAL/IConsoleManager.h"
 
 DEFINE_LOG_CATEGORY(LogHttpServerConfig)
 
+TAutoConsoleVariable<bool> CVarHttpServerDefaultReuseAddressAndPortEnabled(
+	TEXT("HTTPServer.DefaultReuseAddressAndPortEnabled"),
+	false,
+	TEXT("When enabled, http server will reuse address and port without raising error")
+);
+
+// TODO: static FString will cause mem leaks warnings in Insights, try to use macro or member ptr in http server module instead
+namespace FHttpServerConfigCache
+{
+	static FDelegateHandle ConfigSectionChangedHandle;
+	static bool bConnectionsCacheDirty = true;
+	static bool bListenersCacheDirty = true;
+	static FHttpServerConnectionConfig CacheConnectionConfig;
+	static FHttpServerListenerConfig CacheListenerConfig;
+	static TArray<FString> CacheListenerConfigs;
+	static const FString IniSectionNameHTTPServerConnections("HTTPServer.Connections");
+	static const FString IniSectionNameHTTPServerListeners("HTTPServer.Listeners");
+}
+
+void FHttpServerConfig::OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames)
+{
+	using namespace FHttpServerConfigCache;
+
+	if (IniFilename == GEngineIni)
+	{
+		if (SectionNames.Contains(IniSectionNameHTTPServerConnections))
+		{
+			bConnectionsCacheDirty = true;
+		}
+		if (SectionNames.Contains(IniSectionNameHTTPServerListeners))
+		{
+			bListenersCacheDirty = true;
+		}
+	}
+}
+
 const FHttpServerListenerConfig FHttpServerConfig::GetListenerConfig(uint32 Port) 
 {
-	static const FString IniSectionName(TEXT("HTTPServer.Listeners"));
+	using namespace FHttpServerConfigCache;
 
-	// Code default values
-	FHttpServerListenerConfig Config;
+	if (!ConfigSectionChangedHandle.IsValid())
+	{
+		ConfigSectionChangedHandle = FCoreDelegates::TSOnConfigSectionsChanged().AddStatic(FHttpServerConfig::OnConfigSectionsChanged);
+	}
 
-	// Apply default ini configuration
-	GConfig->GetString(*IniSectionName, TEXT("DefaultBindAddress"), Config.BindAddress, GEngineIni);
-	GConfig->GetInt(*IniSectionName, TEXT("DefaultBufferSize"), Config.BufferSize, GEngineIni);
-	GConfig->GetInt(*IniSectionName, TEXT("DefaultConnectionsBacklogSize"), Config.ConnectionsBacklogSize, GEngineIni);
-	GConfig->GetInt(*IniSectionName, TEXT("DefaultMaxConnectionsAcceptPerFrame"), Config.MaxConnectionsAcceptPerFrame, GEngineIni);
-	GConfig->GetBool(*IniSectionName, TEXT("DefaultReuseAddressAndPort"), Config.bReuseAddressAndPort, GEngineIni);
+	// Update values from Config if necessary
+	if (bListenersCacheDirty)
+	{
+		// Apply default ini configuration
+		GConfig->GetString(*IniSectionNameHTTPServerListeners, TEXT("DefaultBindAddress"), CacheListenerConfig.BindAddress, GEngineIni);
+		GConfig->GetInt(*IniSectionNameHTTPServerListeners, TEXT("DefaultBufferSize"), CacheListenerConfig.BufferSize, GEngineIni);
+		GConfig->GetInt(*IniSectionNameHTTPServerListeners, TEXT("DefaultConnectionsBacklogSize"), CacheListenerConfig.ConnectionsBacklogSize, GEngineIni);
+		GConfig->GetInt(*IniSectionNameHTTPServerListeners, TEXT("DefaultMaxConnectionsAcceptPerFrame"), CacheListenerConfig.MaxConnectionsAcceptPerFrame, GEngineIni);
+		if (!GConfig->GetBool(*IniSectionNameHTTPServerListeners, TEXT("DefaultReuseAddressAndPort"), CacheListenerConfig.bReuseAddressAndPort, GEngineIni))
+		{
+			CacheListenerConfig.bReuseAddressAndPort = CVarHttpServerDefaultReuseAddressAndPortEnabled.GetValueOnAnyThread();
+		}
+
+		GConfig->GetArray(*IniSectionNameHTTPServerListeners, TEXT("ListenerOverrides"), CacheListenerConfigs, GEngineIni);
+
+		bListenersCacheDirty = false;
+	}
+	
+	// Setup default values
+	FHttpServerListenerConfig Config(CacheListenerConfig);
 
 	// Apply per-port ini overrides
-	TArray<FString> ListenerConfigs;
-	if (GConfig->GetArray(*IniSectionName, TEXT("ListenerOverrides"), ListenerConfigs, GEngineIni))
+	for(FString ListenerConfigStr : CacheListenerConfigs)
 	{
-		for (FString ListenerConfigStr : ListenerConfigs)
+		ListenerConfigStr.TrimStartAndEndInline();
+		ListenerConfigStr.ReplaceInline(TEXT("("), TEXT(""));
+		ListenerConfigStr.ReplaceInline(TEXT(")"), TEXT(""));
+
+		// Listener config overrides must specify a port
+		uint32 ConfiguredPort = 0;
+		if (!FParse::Value(*ListenerConfigStr, TEXT("Port="), ConfiguredPort))
 		{
-			ListenerConfigStr.TrimStartAndEndInline();
-			ListenerConfigStr.ReplaceInline(TEXT("("), TEXT(""));
-			ListenerConfigStr.ReplaceInline(TEXT(")"), TEXT(""));
+			UE_LOGF(LogHttpServerConfig, Error,
+				"ListenerOverride: %ls does not specify required Port parameter",
+				*ListenerConfigStr);
+			continue;
+		}
 
-			// Listener config overrides must specify a port
-			uint32 ConfiguredPort = 0;
-			if (!FParse::Value(*ListenerConfigStr, TEXT("Port="), ConfiguredPort))
-			{
-				UE_LOG(LogHttpServerConfig, Error,
-					TEXT("ListenerOverride: %s does not specify required Port parameter"),
-					*ListenerConfigStr);
-				continue;
-			}
-
-			if (Port == ConfiguredPort)
-			{
-				// override defaults with config values
-				FParse::Value(*ListenerConfigStr, TEXT("BindAddress="), Config.BindAddress);
-				FParse::Value(*ListenerConfigStr, TEXT("BufferSize="), Config.BufferSize);
-				FParse::Value(*ListenerConfigStr, TEXT("ConnectionsBacklogSize="), Config.ConnectionsBacklogSize);
-				FParse::Value(*ListenerConfigStr, TEXT("MaxConnectionsAcceptPerFrame="), Config.MaxConnectionsAcceptPerFrame);
-				FParse::Bool(*ListenerConfigStr, TEXT("ReuseAddressAndPort="), Config.bReuseAddressAndPort);
-				break;
-			}
+		if (Port == ConfiguredPort)
+		{
+			// override defaults with config values
+			FParse::Value(*ListenerConfigStr, TEXT("BindAddress="), Config.BindAddress);
+			FParse::Value(*ListenerConfigStr, TEXT("BufferSize="), Config.BufferSize);
+			FParse::Value(*ListenerConfigStr, TEXT("ConnectionsBacklogSize="), Config.ConnectionsBacklogSize);
+			FParse::Value(*ListenerConfigStr, TEXT("MaxConnectionsAcceptPerFrame="), Config.MaxConnectionsAcceptPerFrame);
+			FParse::Bool(*ListenerConfigStr, TEXT("ReuseAddressAndPort="), Config.bReuseAddressAndPort);
+			break;
 		}
 	}
 	return Config;
@@ -57,13 +107,19 @@ const FHttpServerListenerConfig FHttpServerConfig::GetListenerConfig(uint32 Port
 
 const FHttpServerConnectionConfig FHttpServerConfig::GetConnectionConfig()
 {
-	static const FString IniSectionName(TEXT("HTTPServer.Connections"));
+	using namespace FHttpServerConfigCache;
 
-	// Code default values
-	FHttpServerConnectionConfig Config;
+	if (!ConfigSectionChangedHandle.IsValid())
+	{
+		ConfigSectionChangedHandle = FCoreDelegates::TSOnConfigSectionsChanged().AddStatic(FHttpServerConfig::OnConfigSectionsChanged);
+	}
 
-	// Apply default ini configuration
-	GConfig->GetFloat(*IniSectionName, TEXT("BeginReadWaitTimeMS"), Config.BeginReadWaitTimeMS, GEngineIni);
+	if (bConnectionsCacheDirty)
+	{
+		// Apply default ini configuration
+		GConfig->GetFloat(*IniSectionNameHTTPServerConnections, TEXT("BeginReadWaitTimeMS"), CacheConnectionConfig.BeginReadWaitTimeMS, GEngineIni);
+		bConnectionsCacheDirty = false;
+	}
 
-	return Config;
+	return CacheConnectionConfig;
 }

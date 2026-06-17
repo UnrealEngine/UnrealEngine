@@ -248,7 +248,7 @@ FD3D12WorkGraphPipelineState::FD3D12WorkGraphPipelineState(FD3D12Device* Device,
 	RootArgStrideInBytes = ((RootArgStrideInBytes + 15) & ~15);
 	MaxRootArgOffset = RootArgOffsets.Last();
 
-#if D3D12_SDK_VERSION < 616
+#if UE_D3D12_SDK_VERSION < 616
 	WorkGraphSubobject->Finalize();
 #endif
 
@@ -472,9 +472,19 @@ struct FWorkGraphShaderBundleBinder
 		FD3D12ShaderResourceView* SRV = D3D12ResourceCollection ? D3D12ResourceCollection->GetShaderResourceView() : nullptr;
 
 		check(bBindlessResources);
-		if (bBindlessResources)
+		if (SRV && bBindlessResources)
 		{
 			Context.StateCache.QueueBindlessSRV(Frequency, SRV);
+			Context.StateCache.QueueBindlessSRVs(Frequency, D3D12ResourceCollection->AllSrvs);
+
+			// Resolve texture references to their current textures and ensure residency.
+			for (FD3D12RHITextureReference* TextureReference : D3D12ResourceCollection->AllTextureReferences)
+			{
+				if (FD3D12Texture* Texture = GetD3D12TextureFromRHITexture(TextureReference))
+				{
+					Context.StateCache.QueueBindlessSRV(Frequency, Texture->GetShaderResourceView());
+				}
+			}
 		}
 	}
 };

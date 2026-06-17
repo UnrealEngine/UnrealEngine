@@ -37,11 +37,8 @@ namespace EpicGames.Core
 			public void Dispose()
 			{
 				_memory = null;
-				if (_owner != null)
-				{
-					_owner.Dispose();
-					_owner = null;
-				}
+				_owner?.Dispose();
+				_owner = null;
 			}
 		}
 

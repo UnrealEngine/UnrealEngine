@@ -64,11 +64,11 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_API void PostSerialize(const FArchive& Ar);
 
 private:
-	UE_DEPRECATED(5.6, "Use FPropertyBindingBinding::SourcePropertyPath instead.")
+	UE_DEPRECATED(all, "Use FPropertyBindingBinding::SourcePropertyPath instead.")
 	UPROPERTY()
 	FPropertyBindingPath SourcePath_DEPRECATED;
 
-	UE_DEPRECATED(5.6, "Use FPropertyBindingBinding::TargetPropertyPath instead.")
+	UE_DEPRECATED(all, "Use FPropertyBindingBinding::TargetPropertyPath instead.")
 	UPROPERTY()
 	FPropertyBindingPath TargetPath_DEPRECATED;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

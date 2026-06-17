@@ -4,6 +4,7 @@
 
 #include "ISlateIMRoot.h"
 
+class SDockTab;
 class SImWrapper;
 class SWindow;
 
@@ -18,6 +19,7 @@ public:
 	virtual void UpdateChild(TSharedRef<SWidget> Child, const FSlateIMSlotData& AlignmentData) override;
 	virtual bool IsVisible() const override;
 	virtual FSlateIMInputState& GetInputState() override;
+	virtual TSharedRef<SDockTab> GetRootTab() const override;
 
 	void UpdateWindow(const FStringView& Title);
 
@@ -26,5 +28,5 @@ public:
 private:
 	TWeakPtr<SWindow> RootWindow;
 	TSharedPtr<SImWrapper> WindowRootWidget;
-
+	TSharedRef<SDockTab> RootTab;
 };

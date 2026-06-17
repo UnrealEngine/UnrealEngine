@@ -10,7 +10,7 @@ class FAbcTransform : public IAbcObject
 {
 public:
 	UE_API FAbcTransform(const Alembic::AbcGeom::IXform& InTransform, const FAbcFile* InFile, IAbcObject* InParent = nullptr);
-	virtual ~FAbcTransform() {}
+	virtual ~FAbcTransform() = default;
 
 	/** Begin IAbcObject overrides */
 	UE_API virtual bool ReadFirstFrame(const float InTime, const int32 FrameIndex) final;

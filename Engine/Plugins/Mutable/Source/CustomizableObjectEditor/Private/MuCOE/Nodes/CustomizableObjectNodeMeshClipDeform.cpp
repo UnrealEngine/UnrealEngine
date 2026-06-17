@@ -14,11 +14,9 @@ void UCustomizableObjectNodeModifierClipDeform::AllocateDefaultPins(UCustomizabl
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 	
-	UEdGraphPin* ClipMeshPin = CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName("Clip Shape"));
-	ClipMeshPin->bDefaultValueIsIgnored = true;
-	
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Modifier, FName("Modifier"));
-	OutputPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Input, Schema->PC_Mesh, TEXT("Clip Shape"), LOCTEXT("ClipShape", "Clip Shape"));
+
+	CustomCreatePin(EGPD_Output, Schema->PC_Modifier, TEXT("Modifier"), LOCTEXT("Modifier", "Modifier"));
 
 	//Create Node Modifier Common Pins
 	Super::AllocateDefaultPins(RemapPins);

@@ -29,8 +29,8 @@ float4 CopyRectPS(
 {
 	float2 UV = UVAndScreenPos.xy;
 #if MOBILE_MULTI_VIEW
-	return Texture2DArraySample(InputTexture, InputSampler, float3(UV, GetEyeIndex(StereoInput)));
+	return InputTexture.SampleLevel(InputSampler, float3(UV, GetEyeIndex(StereoInput)), 0);
 #else
-	return Texture2DSample(InputTexture, InputSampler, UV);
+	return InputTexture.SampleLevel(InputSampler, UV, 0);
 #endif
 }

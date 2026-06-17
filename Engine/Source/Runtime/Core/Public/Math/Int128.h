@@ -279,4 +279,13 @@ public:
 	{
 		return Ar << Value.Hi << Value.Lo;
 	}
+
+	/**
+	 * Casting
+	 */
+	inline operator uint64() const
+	{
+		check(Hi == 0);
+		return Lo;
+	}
 };

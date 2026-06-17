@@ -32,7 +32,7 @@ int32 FRemoteControlMIDIDevice::ResolveDeviceId(const TArray<FFoundMIDIDevice>& 
 	if(InFoundDevices.Num() == 0)
 	{
 		// This is only displayed because it's valid and a common use case that bindings would be setup but unused by this particular project participant 
-		UE_LOG(LogRemoteControlProtocolMIDI, Display, TEXT("RemoteControlProtocolMIDI bindings specified, but no devices are available."))
+		UE_LOGF(LogRemoteControlProtocolMIDI, Display, "RemoteControlProtocolMIDI bindings specified, but no devices are available.")
 		return ResolvedDeviceId = INDEX_NONE;
 	}
 	
@@ -85,7 +85,7 @@ int32 FRemoteControlMIDIDevice::ResolveDeviceId(const TArray<FFoundMIDIDevice>& 
 
 	if(!bDeviceIsAvailable)
 	{
-		UE_LOG(LogRemoteControlProtocolMIDI, Warning, TEXT("MIDI Device with Id %i was found, but already in use and unavailable."), FoundDeviceId);
+		UE_LOGF(LogRemoteControlProtocolMIDI, Warning, "MIDI Device with Id %i was found, but already in use and unavailable.", FoundDeviceId);
 		bDeviceIsAvailable = false;
 		// Set the correct device id (so it's valid), but it won't be used.
 		return ResolvedDeviceId = FoundDeviceId;
@@ -94,13 +94,13 @@ int32 FRemoteControlMIDIDevice::ResolveDeviceId(const TArray<FFoundMIDIDevice>& 
 	// If we're here, no matching device was found
 	if(DeviceSelector == ERemoteControlMIDIDeviceSelector::DeviceId)
 	{
-		UE_LOG(LogRemoteControlProtocolMIDI, Warning, TEXT("MIDI Device with user specified Id %i was not found, using Device 1."), DeviceId);
+		UE_LOGF(LogRemoteControlProtocolMIDI, Warning, "MIDI Device with user specified Id %i was not found, using Device 1.", DeviceId);
 		// We've already checked if theres one or more devices
 		return ResolvedDeviceId = InFoundDevices[0].DeviceID;
 	}
 	else
 	{
-		UE_LOG(LogRemoteControlProtocolMIDI, Warning, TEXT("MIDI Device with specified name %s was not found, using Device 1."), *DeviceName.ToString());
+		UE_LOGF(LogRemoteControlProtocolMIDI, Warning, "MIDI Device with specified name %ls was not found, using Device 1.", *DeviceName.ToString());
 		// We've already checked if theres one or more devices
 		return ResolvedDeviceId = InFoundDevices[0].DeviceID;
 	}

@@ -61,12 +61,13 @@ namespace Studio.App
         // Setup command signatures
         static readonly RootCommand Command = new RootCommand("GPU Reshape")
         {
-            AttachCommand.Create()
+            AttachCommand.Create(),
+            ApplySettingCommand.Create()
         };
 
-        public static void Build(string[] args)
+        public static int Build(string[] args)
         {
-            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+            return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
         
         public static AppBuilder BuildAvaloniaApp()
@@ -112,6 +113,9 @@ namespace Studio.App
         
         public override async void OnFrameworkInitializationCompleted()
         {
+            // Install all user plugins
+            _serviceProvider.InstallPlugins();
+            
             // Create view model
             var vm = new MainWindowViewModel();
 
@@ -153,14 +157,14 @@ namespace Studio.App
                     break;
                 }
             }
-            
-            // Install all user plugins
-            _serviceProvider.InstallPlugins();
 
             // Invoke command line if requested
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { Args: { Length: > 0 } args })
             {
-                await Command.InvokeAsync(args);
+                foreach (string[] command in CommandLineUtils.SplitCommands(args))
+                {
+                    await Command.InvokeAsync(command);
+                }
             }
             
             base.OnFrameworkInitializationCompleted();

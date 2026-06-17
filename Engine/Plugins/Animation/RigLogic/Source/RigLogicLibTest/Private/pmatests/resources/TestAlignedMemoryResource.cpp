@@ -8,8 +8,7 @@
 
 namespace {
 
-class AlignedMemoryResourceTest : public ::testing::TestWithParam<std::size_t> {
-};
+class AlignedMemoryResourceTest : public ::testing::TestWithParam<std::size_t> {};
 
 }  // namespace
 

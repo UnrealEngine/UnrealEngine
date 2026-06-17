@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Framework/Docking/SDockingTabStack.h"
+#include "Algo/AllOf.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Widgets/Text/STextBlock.h"
@@ -15,6 +16,7 @@
 #include "Framework/Docking/SDockingCross.h"
 #include "Framework/Docking/FDockingDragOperation.h"
 #include "Framework/Docking/TabCommands.h"
+#include "Framework/Docking/STabDrawer.h"
 #include "Brushes/SlateColorBrush.h"
 
 #define LOCTEXT_NAMESPACE "DockTabStack"
@@ -51,6 +53,7 @@ void SDockingTabStack::Construct( const FArguments& InArgs, const TSharedRef<FTa
 
 	Tabs = PersistentNode->Tabs;
 	this->SetSizeCoefficient(PersistentNode->GetSizeCoefficient());
+	NodeMinSize = PersistentNode->GetMinSize();
 
 	// the value of this is determined every time a tab is added
 	bShowingTitleBarArea = false;
@@ -63,7 +66,7 @@ void SDockingTabStack::Construct( const FArguments& InArgs, const TSharedRef<FTa
 
 	// Animation that toggles the tabs
 	{
-		ShowHideTabWell = FCurveSequence(0,0.15);
+		ShowHideTabWell = FCurveSequence(0,0.15f);
 		if (PersistentNode->bHideTabWell)
 		{
 			ShowHideTabWell.JumpToStart();
@@ -504,6 +507,19 @@ FReply SDockingTabStack::OnDrop( const FGeometry& MyGeometry, const FDragDropEve
 
 void SDockingTabStack::OnFocusChanging( const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent)
 {
+	// If the new widget is a drawer within the tab, the tab does not need to be activated.
+	// This prevents the focus being reset back to the containing tab and instantly closing the drawer.
+	if (NewWidgetPath.IsValid())
+	{
+		if (TSharedPtr<SWidget> LastWidget = NewWidgetPath.GetLastWidget())
+		{
+			if (LastWidget->GetType() == STabDrawer::StaticWidgetClass().GetWidgetType())
+			{
+				return;
+			}
+		}
+	}
+
 	const TSharedPtr<SDockTab> ForegroundTab = TabWell->GetForegroundTab();
 	if ( ForegroundTab.IsValid() )
 	{
@@ -554,6 +570,19 @@ FReply SDockingTabStack::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent&
 	return SDockingNode::OnKeyDown(MyGeometry, InKeyEvent);
 }
 
+void SDockingTabStack::ShowContextMenu(const TSharedRef<SDockTab>& InContextTab, const FWidgetPath& InWidgetPath)
+{
+	FSlateApplication::Get().PushMenu(
+		AsShared(), 
+		InWidgetPath, 
+		MakeContextMenu(InContextTab), 
+		FSlateApplication::Get().GetCursorPos(), 
+		FPopupTransitionEffect::ContextMenu
+	);
+	
+	InContextTab->FlashTab();
+}
+
 FReply SDockingTabStack::OnUserAttemptingDock( SDockingNode::RelativeDirection Direction, const FDragDropEvent& DragDropEvent )
 {
 	TSharedPtr<FDockingDragOperation> DragDropOperation = DragDropEvent.GetOperationAs<FDockingDragOperation>();
@@ -579,76 +608,98 @@ TArray< TSharedRef<SDockTab> > SDockingTabStack::GetAllChildTabs() const
 
 void SDockingTabStack::CloseForegroundTab()
 {
-	TSharedPtr<SDockTab> ForegroundTab = TabWell->GetForegroundTab();
-	if (ForegroundTab.IsValid())
+	CloseTab(TabWell->GetForegroundTab());
+}
+
+void SDockingTabStack::CloseTab(TSharedPtr<SDockTab> InTab)
+{
+	if (InTab.IsValid())
 	{
-		ForegroundTab->RequestCloseTab();
+		InTab->RequestCloseTab();
 	}
 }
 
 void SDockingTabStack::CloseTabsInDirectionFromForegroundTab(ETabsToClose TabsToClose, ECloseTabsDirection Direction)
 {
-	TSharedPtr<SDockTab> ForegroundTab = TabWell->GetForegroundTab();
-	if (ForegroundTab.IsValid())
+	CloseTabsInDirectionFromTab(TabWell->GetForegroundTab(), TabsToClose, Direction);
+}
+
+void SDockingTabStack::CloseTabsInDirectionFromTab(TSharedPtr<SDockTab> InTab, ETabsToClose InTabsToClose, ECloseTabsDirection InDirection)
+{
+	if (!InTab.IsValid())
 	{
-		const int32 ForegroundTabIndex = TabWell->GetForegroundTabIndex();
-		const int32 Increment = GetIncrementFromCloseTabsDirection(Direction);
+		return;
+	}
 
-		int32 DestroyIndex = ForegroundTabIndex + Increment;
-		while (DestroyIndex >= 0 && DestroyIndex < TabWell->GetNumTabs())
+	const int32 IndexOfTab = TabWell->GetTabIndex(InTab);
+	if (IndexOfTab == INDEX_NONE)
+	{
+		return;
+	}
+
+	const int32 Increment = GetIncrementFromCloseTabsDirection(InDirection);
+
+	int32 DestroyIndex = IndexOfTab + Increment;
+	while (DestroyIndex >= 0 && DestroyIndex < TabWell->GetNumTabs())
+	{
+		const TSharedRef<SDockTab>& Tab = TabWell->GetTabs()[DestroyIndex];
+		const ETabRole VisualTabRole = Tab->GetVisualTabRole();
+		const bool bCanClose =
+			(InTabsToClose == ETabsToClose::CloseAllTabs) ||
+			(InTabsToClose == ETabsToClose::CloseDocumentTabs && VisualTabRole == ETabRole::DocumentTab) ||
+			(InTabsToClose == ETabsToClose::CloseDocumentAndMajorTabs && (VisualTabRole == ETabRole::DocumentTab || VisualTabRole == ETabRole::MajorTab));
+
+		// Need to increment index if we failed to close a tab to the right or if we're closing tabs to the left regardless of if we succeeded
+		if (!bCanClose || !Tab->RequestCloseTab() || InDirection == ECloseTabsDirection::Left)
 		{
-			const TSharedRef<SDockTab>& Tab = TabWell->GetTabs()[DestroyIndex];
-			const ETabRole VisualTabRole = Tab->GetVisualTabRole();
-			const bool bCanClose =
-				(TabsToClose == ETabsToClose::CloseAllTabs) ||
-				(TabsToClose == ETabsToClose::CloseDocumentTabs && VisualTabRole == ETabRole::DocumentTab) ||
-				(TabsToClose == ETabsToClose::CloseDocumentAndMajorTabs && (VisualTabRole == ETabRole::DocumentTab || VisualTabRole == ETabRole::MajorTab));
-
-			// Need to increment index if we failed to close a tab to the right or if we're closing tabs to the left regardless of if we succeeded
-			if (!bCanClose || !Tab->RequestCloseTab() || Direction == ECloseTabsDirection::Left)
-			{
-				DestroyIndex += Increment;
-			}
+			DestroyIndex += Increment;
 		}
 	}
 }
 
 void SDockingTabStack::CloseAllButForegroundTab(ETabsToClose TabsToClose)
 {
-	TSharedPtr<SDockTab> ForegroundTab = TabWell->GetForegroundTab();
-	if (ForegroundTab.IsValid())
+	CloseAllButTab(TabWell->GetForegroundTab(), TabsToClose);
+}
+
+void SDockingTabStack::CloseAllButTab(TSharedPtr<SDockTab> InTab, ETabsToClose InTabsToClose)
+{
+	if (!InTab.IsValid())
 	{
-		int32 DestroyIndex = 0;
-		while ((TabWell->GetNumTabs() > 1) && (DestroyIndex < TabWell->GetNumTabs()))
+		return;
+	}
+	
+	int32 DestroyIndex = 0;
+	while ((TabWell->GetNumTabs() > 1) && (DestroyIndex < TabWell->GetNumTabs()))
+	{
+		const TSharedRef<SDockTab>& Tab = TabWell->GetTabs()[DestroyIndex];
+
+		const ETabRole VisualTabRole = Tab->GetVisualTabRole();
+		const bool bCanClose = 
+			(InTabsToClose == ETabsToClose::CloseAllTabs) ||
+			(InTabsToClose == ETabsToClose::CloseDocumentTabs && VisualTabRole == ETabRole::DocumentTab) ||
+			(InTabsToClose == ETabsToClose::CloseDocumentAndMajorTabs && (VisualTabRole == ETabRole::DocumentTab || VisualTabRole == ETabRole::MajorTab));
+
+		if ((Tab == InTab) || !bCanClose || !Tab->RequestCloseTab())
 		{
-			const TSharedRef<SDockTab>& Tab = TabWell->GetTabs()[DestroyIndex];
-
-			const ETabRole VisualTabRole = Tab->GetVisualTabRole();
-			const bool bCanClose = 
-				(TabsToClose == ETabsToClose::CloseAllTabs) ||
-				(TabsToClose == ETabsToClose::CloseDocumentTabs && VisualTabRole == ETabRole::DocumentTab) ||
-				(TabsToClose == ETabsToClose::CloseDocumentAndMajorTabs && (VisualTabRole == ETabRole::DocumentTab || VisualTabRole == ETabRole::MajorTab));
-
-			if ((Tab == ForegroundTab) || !bCanClose || !Tab->RequestCloseTab())
-			{
-				++DestroyIndex;
-			}
+			++DestroyIndex;
 		}
 	}
 }
 
 FReply SDockingTabStack::TabWellRightClicked( const FGeometry& TabWellGeometry, const FPointerEvent& MouseEvent )
 {
-	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+	if (TabWell.IsValid() && MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
-		FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
-		FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MakeContextMenu(), FSlateApplication::Get().GetCursorPos(), FPopupTransitionEffect::ContextMenu);
-		return FReply::Handled();
+		if (const TSharedPtr<SDockTab> ForegroundTab = TabWell->GetForegroundTab())
+		{
+			const FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
+			ShowContextMenu(ForegroundTab.ToSharedRef(), WidgetPath);
+			return FReply::Handled();
+		}
 	}
-	else
-	{
-		return FReply::Unhandled();
-	}
+
+	return FReply::Unhandled();
 }
 
 SDockingNode::ECleanupRetVal SDockingTabStack::CleanUpNodes()
@@ -668,14 +719,19 @@ SDockingNode::ECleanupRetVal SDockingTabStack::CleanUpNodes()
 	}
 }
 
-TSharedRef<SWidget> SDockingTabStack::MakeContextMenu()
+TSharedRef<SWidget> SDockingTabStack::MakeContextMenu(const TSharedPtr<SDockTab>& InTab)
 {
+	if (!InTab.IsValid())
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	// Show a menu that allows users to toggle whether
 	// a specific tab should hide if it is the sole tab
 	// in its tab well.
-	const bool bCloseAfterSelection = true;
-	const bool bCloseSelfOnly = false;
-	FMenuBuilder MenuBuilder( bCloseAfterSelection, NULL, TSharedPtr<FExtender>(), bCloseSelfOnly, &FCoreStyle::Get() );
+	constexpr bool bCloseAfterSelection = true;
+	constexpr bool bCloseSelfOnly = false;
+	FMenuBuilder MenuBuilder( bCloseAfterSelection, nullptr, TSharedPtr<FExtender>(), bCloseSelfOnly, &FCoreStyle::Get() );
 	{
 		MenuBuilder.BeginSection("DockingTabStackOptions", LOCTEXT("TabOptionsHeading", "Options") );
 		{
@@ -689,15 +745,15 @@ TSharedRef<SWidget> SDockingTabStack::MakeContextMenu()
 				) 
 			);
 
-			if(IsTabAllowedInSidebar(TabWell->GetForegroundTab()))
+			if (IsTabAllowedInSidebar(InTab))
 			{
 				MenuBuilder.AddMenuEntry(
 					LOCTEXT("MoveToSidebar", "Dock to Sidebar"),
 					LOCTEXT("MoveToSidebarTooltip", "Moves this tab to a sidebar drawer on the side of the window closest to the tab.\nThe tab can be opened from the drawer and will automatically close again when clicking off it."),
 					FSlateIcon(),
 					FUIAction(
-						FExecuteAction::CreateSP(this, &SDockingTabStack::MoveForegroundTabToSidebar),
-						FCanExecuteAction::CreateSP(this, &SDockingTabStack::CanMoveForegroundTabToSidebar)
+						FExecuteAction::CreateSP(this, &SDockingTabStack::MoveTabToSidebar, InTab),
+						FCanExecuteAction::CreateSP(this, &SDockingTabStack::CanMoveTabToSidebar, InTab)
 					)
 				);
 			}
@@ -708,11 +764,11 @@ TSharedRef<SWidget> SDockingTabStack::MakeContextMenu()
 		{
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("CloseTab", "Close"),
-				LOCTEXT("CloseTabTooltil", "Close this tab."),
+				LOCTEXT("CloseTabTooltip", "Close this tab."),
 				FSlateIcon(),
 				FUIAction(
-					FExecuteAction::CreateSP( this, &SDockingTabStack::CloseForegroundTab ),
-					FCanExecuteAction::CreateSP(this, &SDockingTabStack::CanCloseForegroundTab)
+					FExecuteAction::CreateSP(this, &SDockingTabStack::CloseTab, InTab),
+					FCanExecuteAction::CreateSP(this, &SDockingTabStack::CanCloseTab, InTab)
 				)
 			);
 
@@ -723,8 +779,8 @@ TSharedRef<SWidget> SDockingTabStack::MakeContextMenu()
 				LOCTEXT("CloseTabsToTheLeftTooltip", "Closes all tabs to the left of the active tab."),
 				FSlateIcon(),
 				FUIAction(
-					FExecuteAction::CreateSP( this, &SDockingTabStack::CloseTabsInDirectionFromForegroundTab, TabsToClose, ECloseTabsDirection::Left),
-					FCanExecuteAction::CreateSP( this, &SDockingTabStack::CanCloseTabsInDirectionOfForegroundTab, ECloseTabsDirection::Left)
+					FExecuteAction::CreateSP( this, &SDockingTabStack::CloseTabsInDirectionFromTab, InTab, TabsToClose, ECloseTabsDirection::Left),
+					FCanExecuteAction::CreateSP( this, &SDockingTabStack::CanCloseTabsInDirectionOfTab, InTab, ECloseTabsDirection::Left)
 				)
 			);
 
@@ -733,28 +789,25 @@ TSharedRef<SWidget> SDockingTabStack::MakeContextMenu()
 				LOCTEXT("CloseTabsToTheRightTooltip", "Closes all tabs to the right of the active tab."),
 				FSlateIcon(),
 				FUIAction(
-					FExecuteAction::CreateSP( this, &SDockingTabStack::CloseTabsInDirectionFromForegroundTab, TabsToClose, ECloseTabsDirection::Right),
-					FCanExecuteAction::CreateSP( this, &SDockingTabStack::CanCloseTabsInDirectionOfForegroundTab, ECloseTabsDirection::Right)
+					FExecuteAction::CreateSP( this, &SDockingTabStack::CloseTabsInDirectionFromTab, InTab, TabsToClose, ECloseTabsDirection::Right),
+					FCanExecuteAction::CreateSP( this, &SDockingTabStack::CanCloseTabsInDirectionOfTab, InTab, ECloseTabsDirection::Right)
 				)
 			);
 
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("CloseOtherTabs", "Close Other Tabs"),
-				LOCTEXT("CloseOtherTabsTooltil", "Closes all tabs except for the active tab."),
+				LOCTEXT("CloseOtherTabsTooltip", "Closes all tabs except for the active tab."),
 				FSlateIcon(),
 				FUIAction(
-					FExecuteAction::CreateSP( this, &SDockingTabStack::CloseAllButForegroundTab, TabsToClose ),
-					FCanExecuteAction::CreateSP(this, &SDockingTabStack::CanCloseAllButForegroundTab)
+					FExecuteAction::CreateSP( this, &SDockingTabStack::CloseAllButTab, InTab, TabsToClose ),
+					FCanExecuteAction::CreateSP(this, &SDockingTabStack::CanCloseAllButTab, InTab)
 				)
 			);
 		}
 		MenuBuilder.EndSection();
 
-		TSharedPtr<SDockTab> ForegroundTab = TabWell->GetForegroundTab();
-		if (ForegroundTab.IsValid())
-		{
-			ForegroundTab->ExtendContextMenu(MenuBuilder);
-		}
+		// Let the tab extend its own context menu
+		InTab->ExtendContextMenu(MenuBuilder);
 	}
 
 	return MenuBuilder.MakeWidget();
@@ -872,7 +925,8 @@ TSharedPtr<FTabManager::FLayoutNode> SDockingTabStack::GatherPersistentLayout() 
 		TSharedRef<FTabManager::FStack> PersistentStack =
 			FTabManager::NewStack()
 			->SetSizeCoefficient( this->GetSizeCoefficient() )
-			->SetHideTabWell( this->IsTabWellHidden() );
+			->SetHideTabWell( this->IsTabWellHidden() )
+			->SetMinSize( NodeMinSize );
 
 		TSharedPtr<SDockTab> ForegroundTab = TabWell->GetForegroundTab();
 		if(ForegroundTab.IsValid())
@@ -1062,6 +1116,14 @@ void SDockingTabStack::MoveForegroundTabToSidebar()
 	}
 }
 
+void SDockingTabStack::MoveTabToSidebar(TSharedPtr<SDockTab> InTab)
+{
+	if (InTab.IsValid())
+	{
+		MoveTabToSidebar(InTab.ToSharedRef());
+	}
+}
+
 void SDockingTabStack::MoveTabToSidebar(TSharedRef<SDockTab> Tab)
 {
 	const int32 TabIndex = Tabs.IndexOfByPredicate(FTabMatcher(Tab->GetLayoutIdentifier(), ETabState::OpenedTab));
@@ -1122,8 +1184,12 @@ bool SDockingTabStack::CanHideTabWell() const
 
 bool SDockingTabStack::CanCloseForegroundTab() const
 {
-	TSharedPtr<SDockTab> ForegroundTabPtr = TabWell->GetForegroundTab();
-	return ForegroundTabPtr.IsValid() && ForegroundTabPtr->CanCloseTab();
+	return CanCloseTab(TabWell->GetForegroundTab());
+}
+
+bool SDockingTabStack::CanCloseTab(TSharedPtr<SDockTab> InTab) const
+{
+	return InTab.IsValid() && InTab->CanCloseTab();
 }
 
 int32 SDockingTabStack::GetIncrementFromCloseTabsDirection(ECloseTabsDirection Direction)
@@ -1138,20 +1204,30 @@ int32 SDockingTabStack::GetIncrementFromCloseTabsDirection(ECloseTabsDirection D
 
 bool SDockingTabStack::CanCloseTabsInDirectionOfForegroundTab(ECloseTabsDirection Direction) const
 {
-	TSharedPtr<SDockTab> ForegroundTabPtr = TabWell->GetForegroundTab();
-	if (!ForegroundTabPtr.IsValid())
+	return CanCloseTabsInDirectionOfTab(TabWell->GetForegroundTab(), Direction);
+}
+
+bool SDockingTabStack::CanCloseTabsInDirectionOfTab(TSharedPtr<SDockTab> InTab, ECloseTabsDirection InDirection) const
+{
+	if (!InTab.IsValid())
 	{
 		return false;
 	}
 
-	const ETabRole VisualTabRole = ForegroundTabPtr->GetVisualTabRole();
+	const int32 TabIndex = TabWell->GetTabIndex(InTab);
+	if (TabIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	const ETabRole VisualTabRole = InTab->GetVisualTabRole();
 	if (VisualTabRole == ETabRole::DocumentTab || VisualTabRole == ETabRole::MajorTab)
 	{
 		const TArray< TSharedRef<SDockTab> > MyTabs = this->GetTabs().AsArrayCopy();
-		const int32 Increment = GetIncrementFromCloseTabsDirection(Direction);
-		for (int32 TabIndex = TabWell->GetForegroundTabIndex() + Increment; TabIndex >= 0 && TabIndex < MyTabs.Num(); TabIndex += Increment)
+		const int32 Increment = GetIncrementFromCloseTabsDirection(InDirection);
+		for (int32 Index = TabIndex + Increment; Index >= 0 && Index < MyTabs.Num(); Index += Increment)
 		{
-			TSharedRef<SDockTab> Tab = MyTabs[TabIndex];
+			TSharedRef<SDockTab> Tab = MyTabs[Index];
 			if (Tab->CanCloseTab())
 			{
 				return true;
@@ -1164,25 +1240,30 @@ bool SDockingTabStack::CanCloseTabsInDirectionOfForegroundTab(ECloseTabsDirectio
 bool SDockingTabStack::CanCloseAllButForegroundTab() const
 {
 	// If the active tab is a document tab or major tab and there is at least 1 other closeable tab, offer to close the others
-	TSharedPtr<SDockTab> ForegroundTabPtr = TabWell->GetForegroundTab();
-	if (!ForegroundTabPtr.IsValid())
+	return CanCloseAllButTab(TabWell->GetForegroundTab());
+}
+
+bool SDockingTabStack::CanCloseAllButTab(TSharedPtr<SDockTab> InTab) const
+{
+	if (!InTab.IsValid())
 	{
 		return false;
 	}
-
-	const ETabRole VisualTabRole = ForegroundTabPtr->GetVisualTabRole();
+	
+	const ETabRole VisualTabRole = InTab->GetVisualTabRole();
 	if ((VisualTabRole == ETabRole::DocumentTab || VisualTabRole == ETabRole::MajorTab) && (TabWell->GetNumTabs() > 1))
 	{
 		const TArray< TSharedRef<SDockTab> > MyTabs = this->GetTabs().AsArrayCopy();
 		for (int32 TabIndex = 0; TabIndex < MyTabs.Num(); ++TabIndex)
 		{
 			TSharedRef<SDockTab> Tab = MyTabs[TabIndex];
-			if (Tab != ForegroundTabPtr && Tab->CanCloseTab())
+			if (Tab != InTab && Tab->CanCloseTab())
 			{
 				return true;
 			}
 		}
 	}
+
 	return false;
 }
 
@@ -1191,6 +1272,16 @@ bool SDockingTabStack::CanMoveForegroundTabToSidebar() const
 	if(TSharedPtr<SDockTab> ForegroundTabPtr = TabWell->GetForegroundTab())
 	{
 		return CanMoveTabToSideBar(ForegroundTabPtr.ToSharedRef());
+	}
+
+	return false;
+}
+
+bool SDockingTabStack::CanMoveTabToSidebar(TSharedPtr<SDockTab> InTab) const
+{
+	if (InTab.IsValid())
+	{
+		return CanMoveTabToSideBar(InTab.ToSharedRef());
 	}
 
 	return false;
@@ -1216,25 +1307,59 @@ bool SDockingTabStack::IsTabAllowedInSidebar(TSharedPtr<SDockTab> Tab) const
 	return false;
 }
 
-SSplitter::ESizeRule SDockingTabStack::GetSizeRule() const
+TSharedPtr<SDockTab> SDockingTabStack::GetSelectedTabFromWell()
 {
-	int32 NumTabs = this->GetNumTabs();
-	if (NumTabs > 0)
+	if (TabWell.IsValid())
 	{
-		for (int32 Index = 0; Index < NumTabs; ++Index)
-		{
-			if (!this->GetTabs()[Index]->ShouldAutosize())
-			{
-				return SSplitter::FractionOfParent;
-			}
-		}
-		// If all tabs in this stack are sized to content, then the stack's cell should size to Content.
-		return SSplitter::SizeToContent;
+		return TabWell->GetForegroundTab();
 	}
 	else
 	{
+		return nullptr;
+	}
+}
+
+SSplitter::ESizeRule SDockingTabStack::GetSizeRule() const
+{
+	const TSlotlessChildren<SDockTab> ChildTabs = GetTabs();
+
+	const int32 NumTabs = ChildTabs.Num();
+	if (NumTabs <= 0)
+	{
 		return SSplitter::FractionOfParent;
 	}
+
+	const TSharedPtr<SDockingSplitter> ParentSplitter = ParentNodePtr.Pin();
+	const TArrayView<const TSharedRef<SDockTab>> ChildTabsArray = MakeArrayView(&ChildTabs[0], ChildTabs.Num());
+
+	const bool bAllTabsAllowAutosize = Algo::AllOf(ChildTabsArray
+		,[&ParentSplitter](const TSharedRef<SDockTab>& InTab)
+	{
+		const EDockTabAutosizePolicy Policy = InTab->GetAutosizePolicy();
+
+		// No parent splitter: treat like generic autosize check
+		if (!ParentSplitter.IsValid())
+		{
+			return Policy != EDockTabAutosizePolicy::None;
+		}
+
+		const EOrientation ParentOrientation = ParentSplitter->GetOrientation();
+
+		switch (Policy)
+		{
+		default:
+		case EDockTabAutosizePolicy::None:
+			return false;
+		case EDockTabAutosizePolicy::LayoutAxis:
+			return true;
+		case EDockTabAutosizePolicy::HorizontalOnly:
+			return ParentOrientation == Orient_Horizontal;
+		case EDockTabAutosizePolicy::VerticalOnly:
+			return ParentOrientation == Orient_Vertical;
+		}
+	});
+
+	return bAllTabsAllowAutosize ? SSplitter::SizeToContent : SSplitter::FractionOfParent;
 }
 
 void SDockingTabStack::SetTabWellHidden( bool bShouldHideTabWell )

@@ -38,14 +38,19 @@ namespace PCGDataVisualizationHelpers
 				ColumnInfo.Tooltip = Overrides.TooltipOverride;
 			}
 
-			if (Overrides.bIsConstantValueCompressed)
-			{
-				ColumnInfo.Tooltip = FText::Format(INVTEXT("{0} {1}"), ColumnInfo.Tooltip, PCGDataVisualizationConstants::TEXT_ConstantValueCompressedAttribute);
-			}
-
 			if (Overrides.bAddTypeToTooltip)
 			{
-				const FText TypeNameText = PCG::Private::GetTypeNameText(Type);
+				FText TypeNameText;
+				if (Overrides.TypeOverride != EPCGMetadataTypes::Unknown)
+				{
+					FPCGMetadataAttributeDesc Desc{};
+					Desc.ValueType = Overrides.TypeOverride;
+					TypeNameText = Desc.GetTypeText();
+				}
+				else
+				{
+					TypeNameText = ColumnInfo.Accessor->GetUnderlyingDesc().GetTypeText();
+				}
 
 				if (!ColumnInfo.Tooltip.IsEmpty())
 				{
@@ -55,6 +60,11 @@ namespace PCGDataVisualizationHelpers
 				{
 					ColumnInfo.Tooltip = TypeNameText;
 				}
+			}
+
+			if (Overrides.bIsConstantValueCompressed)
+			{
+				ColumnInfo.Tooltip = FText::Format(INVTEXT("{0}\n\n{1}"), ColumnInfo.Tooltip, PCGDataVisualizationConstants::TEXT_ConstantValueCompressedAttribute);
 			}
 
 			if (PCG::Private::IsOfTypes<FString>(Type))
@@ -158,15 +168,31 @@ namespace PCGDataVisualizationHelpers
 		FPCGAttributePropertySelector Selector{};
 		Data->SetDomainFromDomainID(DomainID, Selector);
 		
-		auto AddInfo = [Data, &OutInfo, &Selector]<typename T>(T, const FName AttributeName)
+		auto AddInfo = [Data, &OutInfo, &Selector]<typename T>(T, const FName AttributeName) -> bool
 		{
 			Selector.SetAttributeName(AttributeName);
 			AddTypedColumnInfo<T>(OutInfo, Data, Selector);
+			return true;
 		};
 
 		for (int32 I = 0; I < AttributeNames.Num(); I++)
 		{
-			PCGMetadataAttribute::CallbackWithRightType(static_cast<uint16>(AttributeTypes[I]), AddInfo, AttributeNames[I]);
+			const FPCGMetadataAttributeBase* Attribute = MetadataDomain->GetConstAttribute(AttributeNames[I]);
+
+			const bool bColumnAdded = PCGMetadataAttribute::CallbackWithRightType(static_cast<uint16>(AttributeTypes[I]), AddInfo, AttributeNames[I]);
+
+			// If it failed (there was no column added), and we have an attribute, then configure the column to get the attribute with the generic viewer.
+			if (!bColumnAdded && Attribute)
+			{
+				FPCGTableVisualizerColumnInfo& ColumnInfo = OutInfo.ColumnInfos.Emplace_GetRef();
+				ColumnInfo.Label = FText::FromName(AttributeNames[I]);
+				ColumnInfo.Id = AttributeNames[I] == NAME_None ? TEXT("AttrNone") : AttributeNames[I];
+				ColumnInfo.UnderlyingAttribute = Attribute;
+				Selector.SetAttributeName(AttributeNames[I]);
+				ColumnInfo.Accessor = TSharedPtr<const IPCGAttributeAccessor>(PCGAttributeAccessorHelpers::CreateConstAccessor(Data, Selector).Release());
+				ColumnInfo.AccessorKeys = TSharedPtr<const IPCGAttributeAccessorKeys>(PCGAttributeAccessorHelpers::CreateConstKeys(Data, Selector).Release());
+				ColumnInfo.Tooltip = ColumnInfo.Accessor ? ColumnInfo.Accessor->GetUnderlyingDesc().GetTypeText() : FText{};
+			}
 		}
 	}
 

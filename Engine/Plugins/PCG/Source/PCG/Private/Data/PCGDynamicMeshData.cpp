@@ -30,7 +30,7 @@ void UPCGDynamicMeshData::Initialize(UDynamicMesh* InMesh, bool bCanTakeOwnershi
 
 	if (!InMesh)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Dynamic Mesh initialization failed because InMesh is null."));
+		UE_LOGF(LogPCG, Error, "Dynamic Mesh initialization failed because InMesh is null.");
 		return;
 	}
 
@@ -67,12 +67,11 @@ FBox UPCGDynamicMeshData::GetBounds() const
 {
 	if (bDynamicMeshBoundsAreDirty)
 	{
-		DynamicMeshBoundsLock.Lock();
+		PCG::TScopeLock Lock(DynamicMeshBoundsLock);
 		if (bDynamicMeshBoundsAreDirty)
 		{
 			ResetBounds();
 		}
-		DynamicMeshBoundsLock.Unlock();
 	}
 
 	return CachedBounds;
@@ -145,7 +144,7 @@ const UE::Geometry::FDynamicMeshOctree3& UPCGDynamicMeshData::GetDynamicMeshOctr
 {
 	if (DynamicMesh && bDynamicMeshOctreeIsDirty)
 	{
-		FScopeLock Lock(&DynamicMeshOctreeLock);
+		PCG::TScopeLock Lock(DynamicMeshOctreeLock);
 
 		if (bDynamicMeshOctreeIsDirty)
 		{
@@ -192,6 +191,7 @@ const UPCGBasePointData* UPCGDynamicMeshData::ToBasePointData(FPCGContext* Conte
 	UPCGBasePointData* Data = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
 	Data->SetNumPoints(Vertices.Num());
 	Data->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed);
+	Data->MutableMetadata()->Initialize(ConstMetadata());
 
 	int32 NumWritten = 0;
 	FPCGPointValueRanges OutRanges(Data, /*bAllocate=*/false);
@@ -211,7 +211,7 @@ const UPCGBasePointData* UPCGDynamicMeshData::ToBasePointData(FPCGContext* Conte
 
 	Data->SetNumPoints(NumWritten);
 
-	UE_LOG(LogPCG, Verbose, TEXT("Dynamic Mesh extracted %d points"), NumWritten);
+	UE_LOGF(LogPCG, Verbose, "Dynamic Mesh extracted %d points", NumWritten);
 
 	return Data;
 }
@@ -228,8 +228,12 @@ const UPCGPointData* UPCGDynamicMeshData::ToPointData(FPCGContext* Context, cons
 
 void UPCGDynamicMeshData::SetMaterials(const TArray<UMaterialInterface*>& InMaterials)
 {
-	Materials.Reset(InMaterials.Num());
-	Materials.Append(InMaterials);
+	Materials = InMaterials;
+}
+
+void UPCGDynamicMeshData::SetMaterials(TArray<UMaterialInterface*>&& InMaterials)
+{
+	Materials = MoveTemp(InMaterials);
 }
 
 void UPCGDynamicMeshData::InitializeDynamicMeshComponentFromData(UDynamicMeshComponent* InComponent) const

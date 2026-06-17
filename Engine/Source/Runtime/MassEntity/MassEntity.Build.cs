@@ -16,6 +16,7 @@ public class MassEntity : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"DeveloperSettings",
+				"MassCore",
 				"TraceLog",
 			}
 		);
@@ -24,13 +25,6 @@ public class MassEntity : ModuleRules
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd");
 			PrivateDependencyModuleNames.Add("EditorSubsystem");
-		}
-
-		if (Target.Configuration != UnrealTargetConfiguration.Shipping
-			&& Target.Configuration != UnrealTargetConfiguration.Test)
-		{
-			// pulling this one in for the testableEnsureMsgf
-			PrivateDependencyModuleNames.Add("AITestSuite");
 		}
 
 		if (Target.bBuildDeveloperTools)

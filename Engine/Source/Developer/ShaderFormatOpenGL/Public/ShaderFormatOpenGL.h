@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Misc/CoreMiscDefines.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
@@ -9,17 +12,17 @@
 #include "HAL/Platform.h"
 #include "RHIDefinitions.h"
 #include "Templates/SharedPointer.h"
-#include "hlslcc.h"
-
-class FArchive;
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
 #endif
 
+class FArchive;
 class FShaderCompilerFlags;
 struct FShaderCompilerInput;
 struct FShaderCompilerOutput;
+
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 enum GLSLVersion 
 {
@@ -33,8 +36,6 @@ enum GLSLVersion
 	GLSL_ES2_IOS_REMOVED,
 	GLSL_310_ES_EXT_REMOVED,
 	GLSL_ES3_1_ANDROID,
-	GLSL_SWITCH UE_DEPRECATED(5.5, "no longer supported in this shader backend"),
-	GLSL_SWITCH_FORWARD UE_DEPRECATED(5.5, "no longer supported in this shader backend"),
 
 	GLSL_MAX
 };

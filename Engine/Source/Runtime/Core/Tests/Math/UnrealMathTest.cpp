@@ -882,8 +882,8 @@ void LogRotatorTest(bool bExpected, const TCHAR* TestName, const FRotator3f& A, 
 	const bool bHasPassed = (bComparison == bExpected);
 	if (bHasPassed == false)
 	{
-		UE_LOG(LogUnrealMathTest, Log, TEXT("%s: %s"), bHasPassed ? TEXT("PASSED") : TEXT("FAILED"), TestName);
-		UE_LOG(LogUnrealMathTest, Log, TEXT("(%s).Equals(%s) = %d"), *A.ToString(), *B.ToString(), bComparison);
+		UE_LOGF(LogUnrealMathTest, Log, "%ls: %ls", bHasPassed ? TEXT("PASSED") : TEXT("FAILED"), TestName);
+		UE_LOGF(LogUnrealMathTest, Log, "(%ls).Equals(%ls) = %d", *A.ToString(), *B.ToString(), bComparison);
 		CheckPassing(false);
 	}
 }
@@ -893,8 +893,8 @@ void LogRotatorTest(const TCHAR* TestName, const FRotator3f& A, const FRotator3f
 {
 	if (bComparison == false)
 	{
-		UE_LOG(LogUnrealMathTest, Log, TEXT("%s: %s"), bComparison ? TEXT("PASSED") : TEXT("FAILED"), TestName);
-		UE_LOG(LogUnrealMathTest, Log, TEXT("(%s).Equals(%s) = %d"), *A.ToString(), *B.ToString(), bComparison);
+		UE_LOGF(LogUnrealMathTest, Log, "%ls: %ls", bComparison ? TEXT("PASSED") : TEXT("FAILED"), TestName);
+		UE_LOGF(LogUnrealMathTest, Log, "(%ls).Equals(%ls) = %d", *A.ToString(), *B.ToString(), bComparison);
 		CheckPassing(false);
 	}
 }
@@ -903,8 +903,8 @@ void LogQuaternionTest(const TCHAR* TestName, const FQuat4f& A, const FQuat4f& B
 {
 	if (bComparison == false)
 	{
-		UE_LOG(LogUnrealMathTest, Log, TEXT("%s: %s"), bComparison ? TEXT("PASSED") : TEXT("FAILED"), TestName);
-		UE_LOG(LogUnrealMathTest, Log, TEXT("(%s).Equals(%s) = %d"), *A.ToString(), *B.ToString(), bComparison);
+		UE_LOGF(LogUnrealMathTest, Log, "%ls: %ls", bComparison ? TEXT("PASSED") : TEXT("FAILED"), TestName);
+		UE_LOGF(LogUnrealMathTest, Log, "(%ls).Equals(%ls) = %d", *A.ToString(), *B.ToString(), bComparison);
 		CheckPassing(false);
 	}
 }
@@ -1064,7 +1064,7 @@ FORCENOINLINE void LogTest(const TCHAR* TestName, bool bHasPassed)
 {
 	if (bHasPassed == false)
 	{
-		UE_LOG(LogUnrealMathTest, Error, TEXT("Unimplemented type for LogTest()"));
+		UE_LOGF(LogUnrealMathTest, Error, "Unimplemented type for LogTest()");
 		CheckPassing(false);
 	}
 }
@@ -1077,8 +1077,8 @@ FORCENOINLINE void LogTest<int32>(const TCHAR* TestName, bool bHasPassed)
 	{
 		int32* GScratchI = static_cast<int32*>(static_cast<void*>(GScratch));
 		int32& GSumI = *static_cast<int32*>(static_cast<void*>(&GSum));
-		UE_LOG(LogUnrealMathTest, Warning, TEXT("%s <int32>: %s"), bHasPassed ? TEXT("PASSED") : TEXT("FAILED"), TestName);
-		UE_LOG(LogUnrealMathTest, Warning, TEXT("Bad(%d): (%d %d %d %d) (%d %d %d %d)"), GSumI, GScratchI[0], GScratchI[1], GScratchI[2], GScratchI[3], GScratchI[4], GScratchI[5], GScratchI[6], GScratchI[7]);
+		UE_LOGF(LogUnrealMathTest, Warning, "%ls <int32>: %ls", bHasPassed ? TEXT("PASSED") : TEXT("FAILED"), TestName);
+		UE_LOGF(LogUnrealMathTest, Warning, "Bad(%d): (%d %d %d %d) (%d %d %d %d)", GSumI, GScratchI[0], GScratchI[1], GScratchI[2], GScratchI[3], GScratchI[4], GScratchI[5], GScratchI[6], GScratchI[7]);
 		CheckPassing(false);
 	}
 }
@@ -1089,8 +1089,8 @@ FORCENOINLINE void LogTest<float>(const TCHAR* TestName, bool bHasPassed)
 {
 	if (bHasPassed == false)
 	{
-		UE_LOG(LogUnrealMathTest, Warning, TEXT("%s <float>: %s"), bHasPassed ? TEXT("PASSED") : TEXT("FAILED"), TestName);
-		UE_LOG(LogUnrealMathTest, Warning, TEXT("Bad(%.8f): (%.8f %.8f %.8f %.8f) (%.8f %.8f %.8f %.8f)"), GSum, GScratch[0], GScratch[1], GScratch[2], GScratch[3], GScratch[4], GScratch[5], GScratch[6], GScratch[7]);
+		UE_LOGF(LogUnrealMathTest, Warning, "%ls <float>: %ls", bHasPassed ? TEXT("PASSED") : TEXT("FAILED"), TestName);
+		UE_LOGF(LogUnrealMathTest, Warning, "Bad(%.8f): (%.8f %.8f %.8f %.8f) (%.8f %.8f %.8f %.8f)", GSum, GScratch[0], GScratch[1], GScratch[2], GScratch[3], GScratch[4], GScratch[5], GScratch[6], GScratch[7]);
 		CheckPassing(false);
 	}
 }
@@ -1101,8 +1101,8 @@ FORCENOINLINE void LogTest<double>(const TCHAR* TestName, bool bHasPassed)
 {
 	if (bHasPassed == false)
 	{
-		UE_LOG(LogUnrealMathTest, Warning, TEXT("%s <double>: %s"), bHasPassed ? TEXT("PASSED") : TEXT("FAILED"), TestName);
-		UE_LOG(LogUnrealMathTest, Warning, TEXT("Bad(%.8f): (%.8f %.8f %.8f %.8f) (%.8f %.8f %.8f %.8f)"), GSumDouble, GScratchDouble[0], GScratchDouble[1], GScratchDouble[2], GScratchDouble[3], GScratchDouble[4], GScratchDouble[5], GScratchDouble[6], GScratchDouble[7]);
+		UE_LOGF(LogUnrealMathTest, Warning, "%ls <double>: %ls", bHasPassed ? TEXT("PASSED") : TEXT("FAILED"), TestName);
+		UE_LOGF(LogUnrealMathTest, Warning, "Bad(%.8f): (%.8f %.8f %.8f %.8f) (%.8f %.8f %.8f %.8f)", GSumDouble, GScratchDouble[0], GScratchDouble[1], GScratchDouble[2], GScratchDouble[3], GScratchDouble[4], GScratchDouble[5], GScratchDouble[6], GScratchDouble[7]);
 		CheckPassing(false);
 	}
 }
@@ -1113,8 +1113,8 @@ FORCENOINLINE void LogBoundsTest(bool bExpected, const TCHAR* TestName, const FB
 	const bool bHasPassed = (bComparison == bExpected);
 	if (bHasPassed == false)
 	{
-		UE_LOG(LogUnrealMathTest, Log, TEXT("%s: %s"), bHasPassed ? TEXT("PASSED") : TEXT("FAILED"), TestName);
-		UE_LOG(LogUnrealMathTest, Log, TEXT("A=(Min:%s, Max:%s) B=(Min:%s, Max:%s)"), *A.Min.ToString(), *A.Max.ToString(), *B.Min.ToString(), *B.Max.ToString());
+		UE_LOGF(LogUnrealMathTest, Log, "%ls: %ls", bHasPassed ? TEXT("PASSED") : TEXT("FAILED"), TestName);
+		UE_LOGF(LogUnrealMathTest, Log, "A=(Min:%ls, Max:%ls) B=(Min:%ls, Max:%ls)", *A.Min.ToString(), *A.Max.ToString(), *B.Min.ToString(), *B.Max.ToString());
 		CheckPassing(false);
 	}
 }
@@ -3182,18 +3182,18 @@ TEST_CASE_NAMED(FVectorRegisterAbstractionTest, "System::Core::Math::Vector Regi
 			const float Theirs = fmodf(X, Y);
 			const float Delta = FMath::Abs(Ours - Theirs);
 
-			//UE_LOG(LogUnrealMathTest, Warning, TEXT("fmodf(%.12f, %.12f) Ref: %.12f Ours: %.12f (delta %.12f)"), X, Y, Theirs, Ours, Delta);
+			//UE_LOGF(LogUnrealMathTest, Warning, "fmodf(%.12f, %.12f) Ref: %.12f Ours: %.12f (delta %.12f)", X, Y, Theirs, Ours, Delta);
 
 			// A compiler bug causes stock fmodf() to rarely return NaN for valid input, we don't want to report this as a fatal error.
 			if (Y != 0.0f && FMath::IsNaN(Theirs))
 			{
-				UE_LOG(LogUnrealMathTest, Warning, TEXT("fmodf(%f, %f) with valid input resulted in NaN!"), X, Y);
+				UE_LOGF(LogUnrealMathTest, Warning, "fmodf(%f, %f) with valid input resulted in NaN!", X, Y);
 				continue;
 			}
 
 			if (Delta > 1e-8f)
 			{
-				UE_LOG(LogUnrealMathTest, Log, TEXT("FMath::Fmod(%f, %f)=%f <-> fmodf(%f, %f)=%f: FAILED"), X, Y, Ours, X, Y, Theirs);
+				UE_LOGF(LogUnrealMathTest, Log, "FMath::Fmod(%f, %f)=%f <-> fmodf(%f, %f)=%f: FAILED", X, Y, Ours, X, Y, Theirs);
 				CheckPassing(false);
 			}
 		}
@@ -3264,12 +3264,12 @@ TEST_CASE_NAMED(FVectorRegisterAbstractionTest, "System::Core::Math::Vector Regi
 			const double Theirs = fmod(X, Y);
 			const double Delta = FMath::Abs(Ours - Theirs);
 
-			//UE_LOG(LogUnrealMathTest, Warning, TEXT("fmod(%.12f, %.12f) Ref: %.12f Ours: %.12f (delta %.12f)"), X, Y, Theirs, Ours, Delta);
+			//UE_LOGF(LogUnrealMathTest, Warning, "fmod(%.12f, %.12f) Ref: %.12f Ours: %.12f (delta %.12f)", X, Y, Theirs, Ours, Delta);
 
 			// A compiler bug causes stock fmodf() to rarely return NaN for valid input, we don't want to report this as a fatal error.
 			if (Y != 0.0 && FMath::IsNaN(Theirs))
 			{
-				UE_LOG(LogUnrealMathTest, Warning, TEXT("fmod(%f, %f) with valid input resulted in NaN!"), X, Y);
+				UE_LOGF(LogUnrealMathTest, Warning, "fmod(%f, %f) with valid input resulted in NaN!", X, Y);
 				continue;
 			}
 
@@ -3279,7 +3279,7 @@ TEST_CASE_NAMED(FVectorRegisterAbstractionTest, "System::Core::Math::Vector Regi
 				const double FractionalDelta = FMath::Abs(Delta - FMath::Abs(Y));
 				if (FractionalDelta > 1e-8)
 				{
-					UE_LOG(LogUnrealMathTest, Log, TEXT("FMath::Fmod(%.12f, %.12f)=%.12f <-> fmod(%.12f, %.12f)=%.12f: FAILED"), X, Y, Ours, X, Y, Theirs);
+					UE_LOGF(LogUnrealMathTest, Log, "FMath::Fmod(%.12f, %.12f)=%.12f <-> fmod(%.12f, %.12f)=%.12f: FAILED", X, Y, Ours, X, Y, Theirs);
 					CheckPassing(false);
 				}
 			}
@@ -3571,7 +3571,7 @@ TEST_CASE_NAMED(FVectorRegisterAbstractionTest, "System::Core::Math::Vector Regi
 			{
 				for (auto const& B : RotArray)
 				{
-					//UE_LOG(LogUnrealMathTest, Log, TEXT("A ?= B : %s ?= %s"), *A.ToString(), *B.ToString());
+					//UE_LOGF(LogUnrealMathTest, Log, "A ?= B : %ls ?= %ls", *A.ToString(), *B.ToString());
 					const bool bExpected = TestRotatorEqual0(A, B, RotTolerance);
 					LogRotatorTest(bExpected, TEXT("TestRotatorEqual1"), A, B, TestRotatorEqual1(A, B, RotTolerance));
 					LogRotatorTest(bExpected, TEXT("TestRotatorEqual2"), A, B, TestRotatorEqual2(A, B, RotTolerance));
@@ -3945,12 +3945,12 @@ TEST_CASE_NAMED(FVectorRegisterAbstractionTest, "System::Core::Math::Vector Regi
 
 	if (!GPassing)
 	{
-		UE_LOG(LogUnrealMathTest, Fatal, TEXT("VectorIntrinsics <float> Failed."));
+		UE_LOGF(LogUnrealMathTest, Fatal, "VectorIntrinsics <float> Failed.");
 	}
 
 	if (!RunDoubleVectorTest())
 	{
-		UE_LOG(LogUnrealMathTest, Fatal, TEXT("VectorIntrinsics <double> Failed."));
+		UE_LOGF(LogUnrealMathTest, Fatal, "VectorIntrinsics <double> Failed.");
 	}
 }
 
@@ -4579,7 +4579,7 @@ TEST_CASE_NAMED(FMathTruncationTests, "System::Core::Math::TruncationFunctions",
 		EndTime = FPlatformTime::Seconds();
 		double GenericDuration = EndTime - StartTime;
 
-		UE_LOG(LogInit, Log, TEXT("%s: FMath time: %lfus, Generic: %lfus"), SubFunctionName, FMathDuration * MicroSecondsPerSecond / NumTrials, GenericDuration * MicroSecondsPerSecond / NumTrials);
+		UE_LOGF(LogInit, Log, "%ls: FMath time: %lfus, Generic: %lfus", SubFunctionName, FMathDuration * MicroSecondsPerSecond / NumTrials, GenericDuration * MicroSecondsPerSecond / NumTrials);
 	};
 
 	TimeIt(TEXT("TruncToInt"), [](float Input) { return (float)FMath::TruncToInt(Input); }, [](float Input) { return (float)FGenericPlatformMath::TruncToInt(Input); });
@@ -5154,7 +5154,7 @@ TEST_CASE_NAMED(FColorConversionHeavyTest, "System::Core::Math::ColorConversionH
 	if (Failed)
 		return;
 
-	UE_LOG(LogUnrealMathTest, Log, TEXT("Conversion heavy sRGB %d/%d buckets completed (%.2f%%)"), Completed, BucketCount, double(Completed) * 100.0 / double(BucketCount));
+	UE_LOGF(LogUnrealMathTest, Log, "Conversion heavy sRGB %d/%d buckets completed (%.2f%%)", Completed, BucketCount, double(Completed) * 100.0 / double(BucketCount));
 		}
 	);
 

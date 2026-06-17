@@ -87,29 +87,14 @@ namespace ELandscapeEditRenderMode
 
 LANDSCAPE_API extern bool GLandscapeEditModeActive;
 LANDSCAPE_API extern int32 GLandscapeEditRenderMode;
-
-UE_DEPRECATED(5.6, "This global has been deprecated. Please use ULandscapeEditResourcesSubsystem->GetLayerDebugColorMaterial")
-LANDSCAPE_API extern TObjectPtr<UMaterialInterface> GLayerDebugColorMaterial;
-UE_DEPRECATED(5.6, "This global has been deprecated. Please use ULandscapeEditResourcesSubsystem->GetSelectionColorMaterial")
-LANDSCAPE_API extern TObjectPtr<UMaterialInterface> GSelectionColorMaterial;
-UE_DEPRECATED(5.6, "This global has been deprecated. Please use ULandscapeEditResourcesSubsystem->GetSelectionRegionMaterial")
-LANDSCAPE_API extern TObjectPtr<UMaterialInterface> GSelectionRegionMaterial;
-UE_DEPRECATED(5.6, "This global has been deprecated. Please use ULandscapeEditResourcesSubsystem->GetMaskRegionMaterial")
-LANDSCAPE_API extern TObjectPtr<UMaterialInterface> GMaskRegionMaterial;
-UE_DEPRECATED(5.6, "This global has been deprecated. Please use ULandscapeEditResourcesSubsystem->GetColorMaskRegionMaterial")
-LANDSCAPE_API extern TObjectPtr<UMaterialInterface> GColorMaskRegionMaterial;
-UE_DEPRECATED(5.6, "This global has been deprecated. Please use ULandscapeEditResourcesSubsystem->GetLandscapeBlackTexture")
-LANDSCAPE_API extern TObjectPtr<UTexture2D> GLandscapeBlackTexture;
-UE_DEPRECATED(5.6, "This global has been deprecated. Please use ULandscapeEditResourcesSubsystem->GetLandscapeLayerUsageMaterial")
-LANDSCAPE_API extern TObjectPtr<UMaterialInterface> GLandscapeLayerUsageMaterial;
-UE_DEPRECATED(5.6, "This global has been deprecated. Please use ULandscapeEditResourcesSubsystem->GetLandscapeDirtyMaterial")
-LANDSCAPE_API extern TObjectPtr<UMaterialInterface> GLandscapeDirtyMaterial;
 #endif
 
 namespace UE::Landscape
 {
 	bool NeedsFixedGridVertexFactory(EShaderPlatform InShaderPlatform);
 	bool ShouldBuildGrassMapRenderingResources();
+	bool UseLandscapeVertexMask();
+	EPSOPrecacheProxyCreationStrategy GetLandscapePSOPrecacheProxyCreationStrategy();
 } // namespace UE::Landscape
 
 /** The uniform shader parameters for a landscape draw call. */
@@ -397,9 +382,6 @@ public:
 	TArray<FIndexBuffer*> ZeroOffsetIndexBuffers;
 #endif
 	
-	UE_DEPRECATED(5.6, "This constructor has been deprecated. Please use constructor which also provides the number of raytracing sections.")
-	LANDSCAPE_API FLandscapeSharedBuffers(FRHICommandListBase& RHICmdList, int32 SharedBuffersKey, int32 SubsectionSizeQuads, int32 NumSubsections, ERHIFeatureLevel::Type FeatureLevel, const FName& OwnerName = NAME_None);
-
 	LANDSCAPE_API FLandscapeSharedBuffers(FRHICommandListBase& RHICmdList, int32 SharedBuffersKey, int32 SubsectionSizeQuads, int32 NumSubsections, int32 NumRayTracingSections, ERHIFeatureLevel::Type FeatureLevel, const FName& OwnerName = NAME_None);
 
 	template <typename INDEX_TYPE>
@@ -993,34 +975,34 @@ public:
 		switch (Type)
 		{
 		case EMaterialParameterType::Vector:
-			if (ParameterInfo.Name == FName(TEXT("Landscape_RedMask")))
+			if (ParameterInfo.Name == FName("Landscape_RedMask"))
 			{
 				OutValue = R;
 				return true;
 			}
-			else if (ParameterInfo.Name == FName(TEXT("Landscape_GreenMask")))
+			else if (ParameterInfo.Name == FName("Landscape_GreenMask"))
 			{
 				OutValue = G;
 				return true;
 			}
-			else if (ParameterInfo.Name == FName(TEXT("Landscape_BlueMask")))
+			else if (ParameterInfo.Name == FName("Landscape_BlueMask"))
 			{
 				OutValue = B;
 				return true;
 			}
 			break;
 		case EMaterialParameterType::Texture:
-			if (ParameterInfo.Name == FName(TEXT("Landscape_RedTexture")))
+			if (ParameterInfo.Name == FName("Landscape_RedTexture"))
 			{
 				OutValue = RedTexture;
 				return true;
 			}
-			else if (ParameterInfo.Name == FName(TEXT("Landscape_GreenTexture")))
+			else if (ParameterInfo.Name == FName("Landscape_GreenTexture"))
 			{
 				OutValue = GreenTexture;
 				return true;
 			}
-			else if (ParameterInfo.Name == FName(TEXT("Landscape_BlueTexture")))
+			else if (ParameterInfo.Name == FName("Landscape_BlueTexture"))
 			{
 				OutValue = BlueTexture;
 				return true;
@@ -1061,14 +1043,14 @@ public:
 		switch (Type)
 		{
 		case EMaterialParameterType::Vector:
-			if (ParameterInfo.Name == FName(TEXT("HighlightColor")))
+			if (ParameterInfo.Name == FName("HighlightColor"))
 			{
 				OutValue = FLinearColor(1.f, 0.5f, 0.5f);
 				return true;
 			}
 			break;
 		case EMaterialParameterType::Texture:
-			if (ParameterInfo.Name == FName(TEXT("SelectedData")))
+			if (ParameterInfo.Name == FName("SelectedData"))
 			{
 				OutValue = SelectTexture;
 				return true;
@@ -1111,14 +1093,14 @@ public:
 		switch (Type)
 		{
 		case EMaterialParameterType::Scalar:
-			if (ParameterInfo.Name == FName(TEXT("bInverted")))
+			if (ParameterInfo.Name == FName("bInverted"))
 			{
 				OutValue = (float)bInverted;
 				return true;
 			}
 			break;
 		case EMaterialParameterType::Texture:
-			if (ParameterInfo.Name == FName(TEXT("SelectedData")))
+			if (ParameterInfo.Name == FName("SelectedData"))
 			{
 				OutValue = SelectTexture;
 				return true;
@@ -1161,22 +1143,22 @@ public:
 	{
 		static FName ColorNames[] =
 		{
-			FName(TEXT("Color0")),
-			FName(TEXT("Color1")),
-			FName(TEXT("Color2")),
-			FName(TEXT("Color3")),
-			FName(TEXT("Color4")),
-			FName(TEXT("Color5")),
-			FName(TEXT("Color6")),
-			FName(TEXT("Color7")),
-			FName(TEXT("Color8")),
-			FName(TEXT("Color9")),
-			FName(TEXT("Color10")),
-			FName(TEXT("Color11")),
-			FName(TEXT("Color12")),
-			FName(TEXT("Color13")),
-			FName(TEXT("Color14")),
-			FName(TEXT("Color15"))
+			FName("Color0"),
+			FName("Color1"),
+			FName("Color2"),
+			FName("Color3"),
+			FName("Color4"),
+			FName("Color5"),
+			FName("Color6"),
+			FName("Color7"),
+			FName("Color8"),
+			FName("Color9"),
+			FName("Color10"),
+			FName("Color11"),
+			FName("Color12"),
+			FName("Color13"),
+			FName("Color14"),
+			FName("Color15")
 		};
 
 		switch (Type)
@@ -1192,17 +1174,17 @@ public:
 			}
 			break;
 		case EMaterialParameterType::Scalar:
-			if (ParameterInfo.Name == FName(TEXT("Rotation")))
+			if (ParameterInfo.Name == FName("Rotation"))
 			{
 				OutValue = Rotation;
 				return true;
 			}
-			else if (ParameterInfo.Name == FName(TEXT("NumStripes")))
+			else if (ParameterInfo.Name == FName("NumStripes"))
 			{
 				OutValue = (float)LayerColors.Num();
 				return true;
 			}
-			else if (ParameterInfo.Name == FName(TEXT("ComponentSizeVerts")))
+			else if (ParameterInfo.Name == FName("ComponentSizeVerts"))
 			{
 				OutValue = (float)ComponentSizeVerts;
 				return true;

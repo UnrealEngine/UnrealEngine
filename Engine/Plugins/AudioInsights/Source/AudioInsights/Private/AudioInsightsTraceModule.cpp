@@ -15,6 +15,7 @@
 #include "Trace/Trace.h"
 #include "TraceServices/Model/Channel.h"
 #include "TraceServices/Model/Diagnostics.h"
+#include "TraceWriter/AudioInsightsCacheTraceWriter.h"
 
 namespace UE::Audio::Insights
 {
@@ -23,6 +24,47 @@ namespace UE::Audio::Insights
 		static const TCHAR* AudioChannelName = TEXT("Audio");
 		static const TCHAR* AudioMixerChannelName = TEXT("AudioMixer");
 		static const TCHAR* BookmarkChannelName = TEXT("Bookmark");
+
+		FString GetTraceStoreFilePath(const FString& FileName)
+		{
+			auto GetTraceHostAddress = []() -> FString
+			{
+				TSharedPtr<FInternetAddr> RecorderAddress;
+
+				if (ISocketSubsystem* const Sockets = ISocketSubsystem::Get())
+				{
+					bool bCanBindAll = false;
+					RecorderAddress = Sockets->GetLocalHostAddr(*GLog, bCanBindAll);
+				}
+
+				if (RecorderAddress.IsValid())
+				{
+					constexpr bool bAppendPort = false;
+					return RecorderAddress->ToString(bAppendPort);
+				}
+
+				return "127.0.0.1";
+			};
+
+			const TUniquePtr<UE::Trace::FStoreClient> StoreClient = UE::Trace::FStoreClient::Create(*GetTraceHostAddress());
+
+			if (StoreClient.IsValid())
+			{
+				if (const UE::Trace::FStoreClient::FStatus* StoreClientStatus = StoreClient->GetStatus())
+				{
+					const FString TraceStorePath = FString(StoreClientStatus->GetStoreDir());
+
+					FString FilePath = FPaths::Combine(TraceStorePath, FileName);
+					FPaths::NormalizeFilename(FilePath);
+
+					return FilePath;
+				}
+			}
+
+			UE_LOGF(LogAudioInsights, Warning, "Failed to connect to the Trace Store Client, returning an empty path.");
+
+			return FString();
+		}
 	}
 
 	void FRewindDebuggerAudioInsightsRuntime::RecordingStarted()
@@ -305,10 +347,8 @@ namespace UE::Audio::Insights
 			InSession.AddAnalyzer(Provider->ConstructAnalyzer(InSession));
 		}
 
-#if WITH_EDITOR
 		FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
 		CacheManager.ClearCache();
-#endif // WITH_EDITOR
 
 		OnAnalysisStarting.Broadcast(FPlatformTime::Seconds());
 	}
@@ -321,9 +361,14 @@ namespace UE::Audio::Insights
 		}
 
 #if WITH_EDITOR
+		// A trace already being connected means we are latching onto one started elsewhere
+		// (e.g. the regular Insights record button). In that case the user picked their own
+		// channels and we must not override them - just additively enable the audio channels.
+		const bool bIsExternalTrace = FTraceAuxiliary::IsConnected();
+
 		CacheCurrentlyEnabledTraceChannels();
 
-		if (bInOnlyTraceAudioChannels)
+		if ((bInOnlyTraceAudioChannels) && (!bIsExternalTrace))
 		{
 			DisableAllTraceChannels();
 		}
@@ -333,7 +378,7 @@ namespace UE::Audio::Insights
 
 		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 
-		if (FTraceAuxiliary::IsConnected())
+		if (bIsExternalTrace)
 		{
 			// Start analysis with already connected live session
 			const FString& TraceDestination = FTraceAuxiliary::GetTraceDestinationString();
@@ -347,15 +392,20 @@ namespace UE::Audio::Insights
 		{
 			bIsAudioInsightsTrace = true;
 
+			bool bTraceStarted = false;
+
 			// Clear all buffered data and prevent data from previous recordings from leaking into the new recording
 			FTraceAuxiliary::FOptions Options;
 			Options.bExcludeTail = true;
 
 			if (CurrentTraceMode == ETraceMode::Recording)
 			{
-				FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, TEXT("localhost"), TEXT(""), &Options);
+				bTraceStarted = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, TEXT("localhost"), TEXT(""), &Options);
 
-				UnrealInsightsModule.StartAnalysisForLastLiveSession();
+				if (bTraceStarted)
+				{
+					UnrealInsightsModule.StartAnalysisForLastLiveSession();
+				}
 			}
 			else if (CurrentTraceMode == ETraceMode::Monitoring)
 			{
@@ -363,7 +413,13 @@ namespace UE::Audio::Insights
 
 				const FString DirectTraceHost = FString::Printf(TEXT("127.0.0.1:%u"), DirectTracePort);
 
-				FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *DirectTraceHost, TEXT(""), &Options);
+				bTraceStarted = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *DirectTraceHost, TEXT(""), &Options);
+			}
+
+			if (!bTraceStarted)
+			{
+				OnTraceStopped(FTraceAuxiliary::EConnectionType::Network, FString());
+				return;
 			}
 		}
 #else
@@ -414,7 +470,14 @@ namespace UE::Audio::Insights
 		{
 			// Re-cache the current settings for enabled channels. This may have changed since Audio Insights began.
 			CacheCurrentlyEnabledTraceChannels();
-			DisableAllTraceChannels();
+
+			// Don't disable other channels when we're piggybacking on an externally-started trace -
+			// the user picked those channels for their own profiling and we'd silently break it.
+			if (bIsAudioInsightsTrace)
+			{
+				DisableAllTraceChannels();
+			}
+
 			EnableAudioInsightsTraceChannels();
 		}
 		else
@@ -543,79 +606,31 @@ namespace UE::Audio::Insights
 		}
 	}
 	
-	void FTraceModule::SaveTraceSnapshot()
+	void FTraceModule::SaveCacheSnapshot()
 	{
-		auto GetSnapshotFilePath = []()
+		using namespace FTraceModulePrivate;
+
+		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
+
+		if (CacheManager.GetNumUsedChunks() == 0)
 		{
-			auto GetTraceHostAddress = []() -> FString
-			{
-				TSharedPtr<FInternetAddr> RecorderAddress;
-				
-				if (ISocketSubsystem* Sockets = ISocketSubsystem::Get())
-				{
-					bool bCanBindAll = false;
-					RecorderAddress = Sockets->GetLocalHostAddr(*GLog, bCanBindAll);
-				}
-				
-				if (RecorderAddress.IsValid())
-				{
-					constexpr bool bAppendPort = false;
-					return RecorderAddress->ToString(bAppendPort);
-				}
-				
-				return "127.0.0.1";
-			};
-			
-			
-			const TUniquePtr<UE::Trace::FStoreClient> StoreClient(UE::Trace::FStoreClient::Connect(*GetTraceHostAddress()));
-			if (StoreClient.IsValid())
-			{
-				if (const UE::Trace::FStoreClient::FStatus* StoreClientStatus = StoreClient->GetStatus())
-				{
-					const FString TraceStorePath = FString(StoreClientStatus->GetStoreDir());
-					FString SnapshotFileName = FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S_AudioInsights.utrace"));
-					
-					FString SnapshotFilePath = FPaths::Combine(TraceStorePath, SnapshotFileName);
-					FPaths::NormalizeFilename(SnapshotFilePath);
-					
-					return SnapshotFilePath;
-				}
-			}
-
-			UE_LOG(LogAudioInsights, Warning, TEXT("Failed to connect to the Trace Store Client when trying to save a snapshot, returning an empty snapshot path."));
-
-			return FString();
-		};
-
-		const FString SnapshotFilePath = GetSnapshotFilePath();
-		if (SnapshotFilePath.IsEmpty())
-		{
-			UE_LOG(LogAudioInsights, Warning, TEXT("Failed to save Audio Insights snapshot. Snapshot path is empty."));
+			UE_LOGF(LogAudioInsights, Warning, "Cache is empty, nothing to export.");
 			return;
 		}
 
-#if WITH_EDITOR
-		const bool bWriteSnapshotSuccess = FTraceAuxiliary::WriteSnapshot(*SnapshotFilePath);
-		if (!bWriteSnapshotSuccess)
+		const FString FileName = FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S_AudioInsightsCache.utrace"));
+		const FString FilePath = GetTraceStoreFilePath(FileName);
+
+		if (FilePath.IsEmpty())
 		{
-			UE_LOG(LogAudioInsights, Warning, TEXT("Failed to save Audio Insights snapshot in %s"), *SnapshotFilePath);
+			UE_LOGF(LogAudioInsights, Warning, "Failed to determine trace store path for cache snapshot.");
+			return;
 		}
-#else
-		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
-			
-		TSharedPtr<ITraceController> TraceController = SessionServicesModule.GetTraceController();
-		if (TraceController.IsValid())
+
+		if (!FAudioInsightsCacheTraceWriter::WriteCacheToFile(CacheManager, FilePath))
 		{
-			TraceController->WithInstance(InstanceID, [SnapshotFilePath](const FTraceStatus& Status, ITraceControllerCommands& Commands)
-			{
-				Commands.SnapshotFile(SnapshotFilePath);
-			});
+			UE_LOGF(LogAudioInsights, Warning, "Failed to write cache snapshot to %ls", *FilePath);
 		}
-		else
-		{
-			UE_LOG(LogAudioInsights, Warning, TEXT("Failed to save Audio Insights snapshot. TraceController is invalid."));
-		}
-#endif // WITH_EDITOR
 	}
 
 	ETraceMode FTraceModule::GetTraceMode() const

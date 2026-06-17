@@ -21,6 +21,8 @@ public:
 		, _Padding(16.0f)
 		, _IconSize(24,24)
 		, _AutoWrapText(true)
+		, _ContentHAlign(EHorizontalAlignment::HAlign_Right)
+		, _ContentVAlign(EVerticalAlignment::VAlign_Center)
 		, _Content()
 	{}
 		SLATE_ATTRIBUTE(FText, Message)
@@ -28,6 +30,12 @@ public:
 		SLATE_ARGUMENT(FMargin, Padding)
 		SLATE_ARGUMENT(FVector2D, IconSize)
 		SLATE_ARGUMENT(bool, AutoWrapText)
+
+		/** The Content horizontal alignment. */
+		SLATE_ARGUMENT(EHorizontalAlignment, ContentHAlign)
+
+		/** The Content vertical alignment. */
+		SLATE_ARGUMENT(EVerticalAlignment, ContentVAlign)
 
 		SLATE_DEFAULT_SLOT( FArguments, Content )
 

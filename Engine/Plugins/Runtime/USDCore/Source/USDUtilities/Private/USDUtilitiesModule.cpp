@@ -4,12 +4,16 @@
 
 #include "USDErrorUtils.h"
 #include "USDMemory.h"
+#include "USDTypesConversion.h"
 
+#include "Materials/MaterialInterface.h"
 #include "Modules/ModuleManager.h"
 
 #if WITH_EDITOR
 #include "MessageLogModule.h"
 #endif	  // WITH_EDITOR
+
+#define LOCTEXT_NAMESPACE "UsdUtilitiesModule"
 
 class FUsdUtilitiesModule : public IUsdUtilitiesModule
 {
@@ -26,6 +30,21 @@ public:
 
 #if WITH_EDITOR
 		LLM_SCOPE_BYTAG(Usd);
+
+		// These strings are used for the CHECK_MATERIAL macro, but aren't inline because the localization system
+		// doesn't know what to do with the LOCTEXT inside the other macro
+		const static FText TranslucentMismatchMessage = LOCTEXT(
+			"TranslucentMaterialMismatch",
+			"Material '{0}' {1} but the property {2}! Make sure to assign translucent materials only to the translucent reference material properties!"
+		);
+		const static FText TwoSidedMistmachMessage = LOCTEXT(
+			"TwoSidedMaterialMismatch",
+			"Material '{0}' {1} but the property {2}! Make sure to assign two-sided materials only to the two-sided reference material properties!"
+		);
+		const static FText IsTwoSidedText = LOCTEXT("IsTwoSidedText", "is two-sided");
+		const static FText IsOneSidedText = LOCTEXT("IsOneSidedText", "is one-sided");
+		const static FText IsTranslucentText = LOCTEXT("IsTranslucentText", "is translucent");
+		const static FText IsNotTranslucentText = LOCTEXT("IsNotTranslucentText", "is not translucent");
 
 		OnProjectSettingsChangedHandle = ProjectSettings->OnSettingChanged().AddLambda(
 			[](UObject* SettingsObject, struct FPropertyChangedEvent& PropertyChangedEvent)
@@ -47,6 +66,62 @@ public:
 						FUsdLogManager::UnregisterDiagnosticDelegate();
 					}
 				}
+
+			// Produce some immediate warning in case the user adds a an invalid material for one of the reference material properties
+#define CHECK_MATERIAL(ReferenceType, bShouldBeTwoSided, bShouldBeTranslucent)                                      	   \
+				if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UUsdProjectSettings, ReferenceType)) \
+				{                                                                                                          \
+					if (UMaterialInterface* Material = Cast<UMaterialInterface>(UsdSettings->ReferenceType.TryLoad()))     \
+					{                                                                                                      \
+						FScopedUsdMessageLog ScopedMessageLog;                                                             \
+																														   \
+						bool bRevertMaterial = false;                                                                      \
+																														   \
+						const bool bIsTranslucent = Material->GetBlendMode() == EBlendMode::BLEND_Translucent              \
+													|| Material->GetBlendMode() == EBlendMode::BLEND_Additive              \
+													|| Material->GetBlendMode() == EBlendMode::BLEND_Modulate;             \
+						if (bIsTranslucent != bShouldBeTranslucent)                                                        \
+						{                                                                                                  \
+							USD_LOG_USERWARNING(FText::Format(                                                             \
+								TranslucentMismatchMessage,                                                                \
+								FText::FromString(Material->GetPathName()),                                                \
+								bIsTranslucent ? IsTranslucentText : IsNotTranslucentText,                                 \
+								bShouldBeTranslucent ? IsTranslucentText : IsNotTranslucentText                            \
+							));                                                                                            \
+							bRevertMaterial = true;                                                                        \
+						}                                                                                                  \
+																														   \
+						if (Material->IsTwoSided() != bShouldBeTwoSided)                                                   \
+						{                                                                                                  \
+							USD_LOG_USERWARNING(FText::Format(                                                             \
+								TwoSidedMistmachMessage,                                                                   \
+								FText::FromString(Material->GetPathName()),                                                \
+								Material->IsTwoSided() ? IsTwoSidedText : IsOneSidedText,                                  \
+								bShouldBeTwoSided ? IsTwoSidedText : IsOneSidedText                                        \
+							));                                                                                            \
+							bRevertMaterial = true;                                                                        \
+						}                                                                                                  \
+																														   \
+						if (bRevertMaterial)                                                                               \
+						{                                                                                                  \
+							UsdSettings->ReferenceType = UsdDefaultReferenceMaterialPaths::ReferenceType;                  \
+							UsdSettings->SaveConfig();                                                                     \
+						}                                                                                                  \
+					}                                                                                                      \
+				}
+				CHECK_MATERIAL(ReferencePreviewSurfaceMaterial, false, false);
+				CHECK_MATERIAL(ReferencePreviewSurfaceTranslucentMaterial, false, true);
+				CHECK_MATERIAL(ReferencePreviewSurfaceTwoSidedMaterial, true, false);
+				CHECK_MATERIAL(ReferencePreviewSurfaceTranslucentTwoSidedMaterial, true, true);
+				CHECK_MATERIAL(ReferencePreviewSurfaceVTMaterial, false, false);
+				CHECK_MATERIAL(ReferencePreviewSurfaceTranslucentVTMaterial, false, true);
+				CHECK_MATERIAL(ReferencePreviewSurfaceTwoSidedVTMaterial, true, false);
+				CHECK_MATERIAL(ReferencePreviewSurfaceTranslucentTwoSidedVTMaterial, true, true);
+				CHECK_MATERIAL(ReferenceDisplayColorMaterial, false, false);
+				CHECK_MATERIAL(ReferenceDisplayColorAndOpacityMaterial, false, true);
+				CHECK_MATERIAL(ReferenceDisplayColorTwoSidedMaterial, true, false);
+				CHECK_MATERIAL(ReferenceDisplayColorAndOpacityTwoSidedMaterial, true, true);
+#undef CHECK_MATERIAL
 			}
 		);
 
@@ -78,3 +153,5 @@ public:
 };
 
 IMPLEMENT_MODULE_USD(FUsdUtilitiesModule, USDUtilities);
+
+#undef LOCTEXT_NAMESPACE

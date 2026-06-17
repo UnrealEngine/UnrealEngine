@@ -3,34 +3,34 @@
 #pragma once
 
 #include "Render/Viewport/IDisplayClusterViewport.h"
+
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration.h"
 
-#include "Render/Viewport/Containers/ImplDisplayClusterViewport_CameraMotionBlur.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_CameraDepthOfField.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_CustomFrustumRuntimeSettings.h"
+#include "Render/Viewport/Containers/DisplayClusterViewport_Enums.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_OverscanRuntimeSettings.h"
 #include "Render/Viewport/Containers/DisplayClusterViewportRemap.h"
-#include "Render/Viewport/Containers/DisplayClusterViewport_Enums.h"
-#include "Render/Viewport/Containers/DisplayClusterViewport_InternalEnums.h"
+#include "Render/Viewport/Containers/ImplDisplayClusterViewport_CameraMotionBlur.h"
 
 #include "Render/Viewport/DisplayClusterViewport_CustomPostProcessSettings.h"
-#include "Render/Viewport/DisplayClusterViewport_VisibilitySettings.h"
 #include "Render/Viewport/DisplayClusterViewport_OpenColorIO.h"
+#include "Render/Viewport/DisplayClusterViewport_VisibilitySettings.h"
 #include "Render/Viewport/DisplayClusterViewportResources.h"
 
 #include "SceneViewExtension.h"
 #include "SceneViewExtensionContext.h"
-
 #include "Templates/SharedPointer.h"
 
 class UDisplayClusterConfigurationViewport;
 
 class FDisplayClusterViewportManager;
 class FDisplayClusterViewportManagerProxy;
-class FDisplayClusterViewportProxy;
 class FDisplayClusterViewportPreview;
+class FDisplayClusterViewportProxy;
 
 struct FDisplayClusterRenderFrameSettings;
+
 
 /**
  * Rendering viewport (sub-region of the main viewport)
@@ -40,7 +40,23 @@ class FDisplayClusterViewport
 	, public TSharedFromThis<FDisplayClusterViewport, ESPMode::ThreadSafe>
 {
 public:
-	FDisplayClusterViewport(const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration, const FString& ViewportId, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy);
+	/**
+	* Constructs a new nDisplay viewport.
+	*
+	* @param InConfiguration      Viewport configuration object (thread-safe).
+	* @param InViewportBaseId     The base viewport identifier (before ICVFX unique naming).
+	* @param InViewportFlags      Usage type of the viewport (e.g. InCamera, Chromakey, LightCard).
+	* @param InProjectionPolicy   Projection policy assigned to the viewport
+	*                             (defines how the scene is projected/rendered).
+	* @param InOptTilePos         Optional parameter for tile viewport position
+	*/
+	FDisplayClusterViewport(
+		const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration,
+		const FString& InViewportBaseId,
+		const EDisplayClusterViewportFlags InViewportFlags,
+		const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy,
+		const FIntPoint* InOptTilePos = nullptr);
+
 	virtual ~FDisplayClusterViewport();
 
 public:
@@ -88,6 +104,17 @@ public:
 
 	/** Get viewport preview API */
 	virtual IDisplayClusterViewportPreview& GetViewportPreview() const override;
+	virtual TSharedRef<IDisplayClusterViewportProxy, ESPMode::ThreadSafe> GetViewportProxy() const override;
+
+	virtual EDisplayClusterViewportFlags GetViewportFlags() const override
+	{
+		return ViewportFlags;
+	}
+
+	virtual FString GetBaseId() const override
+	{
+		return ViewportBaseId;
+	}
 
 	virtual FString GetId() const override
 	{ 
@@ -160,6 +187,26 @@ public:
 		return Contexts;
 	}
 
+	virtual const TArray<FDisplayClusterViewport_Context>& GetPrevFrameContexts() const override
+	{
+		check(IsInGameThread());
+		return PreviousFrameData.Contexts;
+	}
+
+	virtual const FDisplayClusterViewportFrameData& GetFrameData() const override
+	{
+		check(IsInGameThread());
+		return CurrentFrameData;
+	}
+
+	virtual const FDisplayClusterViewportFrameData& GetPrevFrameData() const override
+	{
+		check(IsInGameThread());
+		return PreviousFrameData;
+	}
+
+	virtual TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> GetOrCreateViewState(uint32 InContextNum) override;
+
 	virtual const IDisplayClusterViewport_CustomPostProcessSettings& GetViewport_CustomPostProcessSettings() const override
 	{
 		check(IsInGameThread());
@@ -182,7 +229,9 @@ public:
 	//////////////////////////////////////////////////////
 
 	void Initialize();
-	void ReleaseTextures();
+
+	/** Release all viewport resources: textures and ViewState. */
+	void ReleaseAllResources();
 
 
 	// Get from logic request for additional targetable resource
@@ -209,6 +258,9 @@ public:
 
 		return false;
 	}
+	
+	/** Returns the raw ViewInfo from the camera, before stereo or warp-blend modification. */
+	bool GetCameraViewPoint(FMinimalViewInfo& InOutViewInfo);
 
 	void OnHandleStartScene();
 	void OnHandleEndScene();
@@ -418,9 +470,6 @@ public:
 	/** Sets viewport configuration data. */
 	void SetViewportConfigurationData(const UDisplayClusterConfigurationViewport* InConfigurationData);
 
-	/** Support view states for preview. */
-	class FSceneViewStateInterface* GetViewState(uint32 ViewIndex);
-
 	/** Cleanup view states. */
 	void CleanupViewState();
 
@@ -480,17 +529,25 @@ public:
 	// Configuration of the current cluster node
 	const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe> Configuration;
 
-	// Viewport preview
-	const TSharedRef<FDisplayClusterViewportPreview, ESPMode::ThreadSafe> ViewportPreview;
+	// Base viewport identifier. 
+	// May not be unique across ICVFX viewports (multiple viewports can share the same base ID).
+	const FString ViewportBaseId;
 
-	// viewport proxy (render thread data)
-	const TSharedRef<FDisplayClusterViewportProxy, ESPMode::ThreadSafe> ViewportProxy;
+	// Usage flags of the viewport (e.g. InCamera, Chromakey, LightCard, Tile).
+	const EDisplayClusterViewportFlags ViewportFlags;
 
-	// Unique viewport name
+	// Final unique viewport identifier. 
+	// Guaranteed to be unique across the entire cluster (includes node ID and usage type if needed).
 	const FString ViewportId;
 
 	// Owner cluster node name
 	const FString ClusterNodeId;
+
+	// viewport proxy (render thread data)
+	const TSharedRef<FDisplayClusterViewportProxy, ESPMode::ThreadSafe> ViewportProxy;
+
+	// Viewport preview
+	const TSharedRef<FDisplayClusterViewportPreview, ESPMode::ThreadSafe> ViewportPreview;
 
 private:
 	// Unified repository of viewport resources
@@ -529,8 +586,14 @@ private:
 	FDisplayClusterViewport_RenderSettingsICVFX  RenderSettingsICVFX;
 	FDisplayClusterViewport_PostRenderSettings   PostRenderSettings;
 
-	// Viewport contexts (left/center/right eyes)
-	TArray<FDisplayClusterViewport_Context> Contexts;
+	/** Frame data snapshot for the current frame (contexts, cached view info). */
+	FDisplayClusterViewportFrameData CurrentFrameData;
+
+	/** Legacy reference alias to the current frame's viewport contexts stored in CurrentFrameData.Contexts. */
+	TArray<FDisplayClusterViewport_Context>& Contexts;
+
+	/** Frame data snapshot from the previous frame; used for motion blur and temporal effects. */
+	FDisplayClusterViewportFrameData PreviousFrameData;
 
 	// View states (preview only)
 	TArray<TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>> ViewStates;

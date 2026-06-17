@@ -8,12 +8,8 @@
 
 #define UE_API USDCLASSES_API
 
-class UE_DEPRECATED(5.2, "Use the UUsdAssetCache2 class instead, which is an actual asset you can create on the Content Browser") UUsdAssetCache;
-
-/** Owns the assets generated and reused by the USD stage, allowing thread-safe retrieval/storage */
 UCLASS(meta = (ScriptName = "UsdAssetCache_Deprecated"))
-
-class UUsdAssetCache : public UObject
+class UE_DEPRECATED(all, "Use the UUsdAssetCache2 class instead, which is an actual asset you can create on the Content Browser") UUsdAssetCache : public UObject
 {
 	GENERATED_BODY()
 

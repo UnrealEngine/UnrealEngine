@@ -389,11 +389,20 @@ public:
 	GEOMETRYCORE_API void InitializeFromIndexMesh(TArrayView<const FVector3f> Vertices, TArrayView<const FIntVector> Faces, const FPreprocessMeshOptions& Options, int32 FaceVertexOffset = 0);
 
 	/**
-	 * Find negative space that should be protected. Uses the mesh passed on construction or to InitializeFromMesh or InitializeFromIndexMesh
+	 * Find and set a new negative space that should be protected (clearing any existing). Uses the mesh passed on construction or to InitializeFromMesh or InitializeFromIndexMesh.
 	 * @param Settings	Settings to use to find the negative space
+	 * @param RequestedSamples Optional points where we should sample the negative space, in addition to spheres automatically added via the Settings. Settings still apply to filter (bAllowSamplesInsideMesh) and to determine sphere radii.
 	 * @return			False on failure -- e.g., if there was no mesh available
 	 */
 	GEOMETRYCORE_API bool InitializeNegativeSpace(const FNegativeSpaceSampleSettings& Settings, TArrayView<const FVector3d> RequestedSamples = TArrayView<const FVector3d>());
+
+	/**
+	 * Add a sphere covering to existing negative space. Light-weight compared to InitializeNegativeSpace: Does not filter spheres that overlap or are inside the mesh geometry.
+	 * @param Covering The spheres to add.
+	 * @param CoveringToLocalSpace Matrix transform from input covering space to the local space of input convex decomposition geometry
+	 * @param RadiusToLocalScale Scale to transform sphere radii to the local space of the convex decomposition. Note spheres cannot be non-uniformly scaled in the local space.
+	 */
+	GEOMETRYCORE_API bool AddCoveringToInitialNegativeSpace(const FSphereCovering& Covering, FMatrix CoveringToLocalSpace = FMatrix::Identity, double RadiusToLocalScale = 1.);
 
 	//
 	// Settings
@@ -823,7 +832,7 @@ public:
 private:
 	
 	// Initialize mappings from Decomposition parts to NegativeSpace indices (FConvexPart::OverlapsNegativeSpace)
-	void InitNegativeSpaceConvexPartMapping();
+	void InitNegativeSpaceConvexPartMapping(int32 StartSphereIndex = 0);
 
 	// Negative space to attempt to protect; can be referenced by the Decomposition parts
 	FSphereCovering NegativeSpace;

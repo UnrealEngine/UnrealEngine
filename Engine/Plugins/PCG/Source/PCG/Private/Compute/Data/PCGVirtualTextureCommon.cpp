@@ -35,7 +35,7 @@ namespace PCGVirtualTextureCommon
 		return TextureSRV.IsValid();
 	}
 	
-	void FVirtualTexturePageTable::Initialize(const URuntimeVirtualTexture* VirtualTexture, uint32 PageTableIndex, bool bIncludeWorldToUV, bool bIncludeHeightUnpack)
+	void FVirtualTexturePageTable::Initialize(const URuntimeVirtualTexture* VirtualTexture)
 	{
 		Reset();
 	
@@ -43,25 +43,22 @@ namespace PCGVirtualTextureCommon
 		{
 			if (IAllocatedVirtualTexture* AllocatedTexture = VirtualTexture->GetAllocatedVirtualTexture())
 			{
-				PageTableRef = PageTableIndex < AllocatedTexture->GetNumPageTableTextures() ? AllocatedTexture->GetPageTableTexture(PageTableIndex) : nullptr;
+				// RVT should always have a single PageTable texture.
+				check(AllocatedTexture->GetNumPageTableTextures() == 1);
+				PageTableRef = AllocatedTexture->GetPageTableTexture(0);
 				PageTableIndirectionRef = AllocatedTexture->GetPageTableIndirectionTexture();
+
 				bIsAdaptive = VirtualTexture->GetAdaptivePageTable();
+				bSinglePhysicalSpace = VirtualTexture->GetSinglePhysicalSpace();
 	
 				if (PageTableRef.IsValid())
 				{
 					AllocatedTexture->GetPackedPageTableUniform(PageTableUniforms);
 	
-					if (bIncludeWorldToUV)
-					{
-						WorldToUVParameters[0] = VirtualTexture->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0);
-						WorldToUVParameters[1] = VirtualTexture->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1);
-						WorldToUVParameters[2] = VirtualTexture->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2);
-					}
-	
-					if (bIncludeHeightUnpack)
-					{
-						WorldToUVParameters[3] = VirtualTexture->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldHeightUnpack);
-					}
+					WorldToUVParameters[0] = VirtualTexture->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0);
+					WorldToUVParameters[1] = VirtualTexture->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1);
+					WorldToUVParameters[2] = VirtualTexture->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2);
+					WorldToUVParameters[3] = VirtualTexture->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldHeightUnpack);
 				}
 			}
 		}
@@ -72,6 +69,7 @@ namespace PCGVirtualTextureCommon
 		PageTableRef = nullptr;
 		PageTableIndirectionRef = nullptr;
 		bIsAdaptive = false;
+		bSinglePhysicalSpace = false;
 		PageTableUniforms[0] = FUintVector4::ZeroValue;
 		PageTableUniforms[1] = FUintVector4::ZeroValue;
 		WorldToUVParameters[0] = FVector4::Zero();

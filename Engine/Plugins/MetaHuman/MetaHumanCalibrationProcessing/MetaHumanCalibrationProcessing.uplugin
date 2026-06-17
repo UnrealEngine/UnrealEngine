@@ -16,7 +16,8 @@
 	"Installed": false,
 	"SupportedTargetPlatforms": [
 		"Win64",
-		"Linux"
+		"Linux",
+		"Mac"
 	],
 	"Modules": [
 		{
@@ -24,7 +25,9 @@
 			"Type": "Editor",
 			"LoadingPhase": "Default",
 			"PlatformAllowList": [
-				"Win64"
+				"Win64",
+				"Linux",
+				"Mac"
 			]
 		},
 		{
@@ -32,7 +35,9 @@
 			"Type": "Editor",
 			"LoadingPhase": "Default",
 			"PlatformAllowList": [
-				"Win64"
+				"Win64",
+				"Linux",
+				"Mac"
 			]
 		},
 		{
@@ -40,7 +45,9 @@
 			"Type": "Editor",
 			"LoadingPhase": "Default",
 			"PlatformAllowList": [
-				"Win64"
+				"Win64",
+				"Linux",
+				"Mac"
 			]
 		}
 	],
@@ -76,23 +83,6 @@
 		{
 			"Name": "MetaHumanCoreTech",
 			"Enabled": true
-		}
-	],
-	"LocalizationTargets": [
-		{
-			"Name": "MetaHumanCalibrationProcessing",
-			"LoadingPolicy": "Editor",
-			"ConfigGenerationPolicy": "Auto"
-		},
-		{
-			"Name": "MetaHumanCalibrationProcessing_Properties",
-			"LoadingPolicy": "PropertyNames",
-			"ConfigGenerationPolicy": "Auto"
-		},
-		{
-			"Name": "MetaHumanCalibrationProcessing_Tooltips",
-			"LoadingPolicy": "ToolTips",
-			"ConfigGenerationPolicy": "Auto"
 		}
 	]
 }

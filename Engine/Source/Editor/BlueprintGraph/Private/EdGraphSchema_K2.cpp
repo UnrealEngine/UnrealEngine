@@ -24,6 +24,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Engine/LevelScriptActor.h"
 #include "Components/ChildActorComponent.h"
+#include "Editor/EditorEngine.h"
+#include "Engine/Font.h"
 #include "Engine/Selection.h"
 #include "Engine/UserDefinedEnum.h"
 #include "StructUtils/UserDefinedStruct.h"
@@ -156,7 +158,7 @@ namespace UE::EdGraphSchemaK2::Private
 
 		if (PropertyClass && FKismetEditorUtilities::IsClassABlueprintSkeleton(PropertyClass))
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("'%s' is a skeleton class. SubCategoryObject will serialize to a null value."), *PropertyClass->GetFullName());
+			UE_LOGF(LogBlueprint, Warning, "'%ls' is a skeleton class. SubCategoryObject will serialize to a null value.", *PropertyClass->GetFullName());
 		}
 
 		return PropertyClass;
@@ -569,15 +571,18 @@ const FText& UEdGraphSchema_K2::FPinTypeTreeInfo::GetDescription() const
 
 FText UEdGraphSchema_K2::FPinTypeTreeInfo::GenerateDescription()
 {
-	check(PinType.PinSubCategoryObject.IsValid());
 	FText DisplayName;
-	if (UField* SubCategoryField = Cast<UField>(PinType.PinSubCategoryObject.Get()))
+
+	if (UObject* SubCategoryObject = PinType.PinSubCategoryObject.Get(); ensure(SubCategoryObject))
 	{
-		DisplayName = SubCategoryField->GetDisplayNameText();
-	}
-	else
-	{
-		DisplayName = FText::FromString(FName::NameToDisplayString(PinType.PinSubCategoryObject->GetName(), PinType.PinCategory == PC_Boolean));
+		if (UField* SubCategoryField = Cast<UField>(SubCategoryObject))
+		{
+			DisplayName = SubCategoryField->GetDisplayNameText();
+		}
+		else
+		{
+			DisplayName = FText::FromString(FName::NameToDisplayString(SubCategoryObject->GetName(), PinType.PinCategory == PC_Boolean));
+		}
 	}
 
 	return DisplayName;
@@ -643,6 +648,7 @@ const int32 UEdGraphSchema_K2::AG_LevelReference = 100;
 
 const UScriptStruct* UEdGraphSchema_K2::VectorStruct = nullptr;
 const UScriptStruct* UEdGraphSchema_K2::Vector3fStruct = nullptr;
+const UScriptStruct* UEdGraphSchema_K2::Vector2DStruct = nullptr;
 const UScriptStruct* UEdGraphSchema_K2::RotatorStruct = nullptr;
 const UScriptStruct* UEdGraphSchema_K2::TransformStruct = nullptr;
 const UScriptStruct* UEdGraphSchema_K2::LinearColorStruct = nullptr;
@@ -669,6 +675,7 @@ UEdGraphSchema_K2::UEdGraphSchema_K2(const FObjectInitializer& ObjectInitializer
 	{
 		VectorStruct = TBaseStructure<FVector>::Get();
 		Vector3fStruct = TVariantStructure<FVector3f>::Get();
+		Vector2DStruct = TBaseStructure<FVector2D>::Get();
 		RotatorStruct = TBaseStructure<FRotator>::Get();
 		TransformStruct = TBaseStructure<FTransform>::Get();
 		LinearColorStruct = TBaseStructure<FLinearColor>::Get();
@@ -1300,8 +1307,8 @@ bool UEdGraphSchema_K2::IsPropertyExposedOnSpawn(const FProperty* Property)
 		{
 			const FCoreTexts& CoreTexts = FCoreTexts::Get();
 
-			UE_LOG(LogBlueprint, Warning
-				, TEXT("ExposeOnSpawn ambiguity. Property '%s', MetaData '%s', Flag '%s'")
+			UE_LOGF(LogBlueprint, Warning
+				, "ExposeOnSpawn ambiguity. Property '%ls', MetaData '%ls', Flag '%ls'"
 				, *Property->GetFullName()
 				, bMeta ? *CoreTexts.True.ToString() : *CoreTexts.False.ToString()
 				, bFlag ? *CoreTexts.True.ToString() : *CoreTexts.False.ToString());
@@ -1419,6 +1426,7 @@ bool UEdGraphSchema_K2::PinDefaultValueIsEditable(const UEdGraphPin& InGraphPin)
 		UObject const& SubCategoryObject = *InGraphPin.PinType.PinSubCategoryObject;
 		return &SubCategoryObject == VectorStruct 
 			|| &SubCategoryObject == Vector3fStruct
+			|| &SubCategoryObject == Vector2DStruct
 			|| &SubCategoryObject == RotatorStruct
 			|| &SubCategoryObject == TransformStruct
 			|| &SubCategoryObject == LinearColorStruct
@@ -2415,7 +2423,7 @@ public:
 
 #if SCHEMA_K2_AUTOCASTFUNCTIONMAP_LOG_TIME
 		const double EndTime = FPlatformTime::Seconds();
-		UE_LOG(LogBlueprint, Warning, TEXT("FAutocastFunctionMap::Refresh took %fs"), EndTime - StartTime);
+		UE_LOGF(LogBlueprint, Warning, "FAutocastFunctionMap::Refresh took %fs", EndTime - StartTime);
 #endif //SCHEMA_K2_AUTOCASTFUNCTIONMAP_LOG_TIME
 #undef SCHEMA_K2_AUTOCASTFUNCTIONMAP_LOG_TIME
 	}
@@ -2440,7 +2448,7 @@ public:
 					}
 
 					return true;
-				}, false);
+				}, EGetObjectsFlags::None);
 
 			AddLibraries(Libraries);
 		}
@@ -2559,20 +2567,6 @@ void UEdGraphSchema_K2::Shutdown()
 	FAutocastFunctionMap::Shutdown();
 }
 
-
-bool UEdGraphSchema_K2::SearchForAutocastFunction(const FEdGraphPinType& OutputPinType, const FEdGraphPinType& InputPinType, /*out*/ FName& TargetFunction, /*out*/ UClass*& FunctionOwner) const
-{
-	TOptional<FSearchForAutocastFunctionResults> Result = SearchForAutocastFunction(OutputPinType, InputPinType);
-	if (Result)
-	{
-		TargetFunction = Result->TargetFunction;
-		FunctionOwner = Result->FunctionOwner;
-		return true;
-	}
-
-	return false;
-}
-
 TOptional<UEdGraphSchema_K2::FSearchForAutocastFunctionResults> UEdGraphSchema_K2::SearchForAutocastFunction(const FEdGraphPinType& OutputPinType, const FEdGraphPinType& InputPinType) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(WILD_UEdGraphSchema_K2::SearchForAutocastFunction);
@@ -2684,31 +2678,6 @@ TOptional<UEdGraphSchema_K2::FSearchForAutocastFunctionResults> UEdGraphSchema_K
 	}
 
 	return Result;
-}
-
-
-bool UEdGraphSchema_K2::FindSpecializedConversionNode(const UEdGraphPin* OutputPin, const UEdGraphPin* InputPin, bool bCreateNode, /*out*/ UK2Node*& TargetNode) const
-{
-	TOptional<FFindSpecializedConversionNodeResults> Result = FindSpecializedConversionNode(OutputPin->PinType, *InputPin, bCreateNode);
-	if (Result)
-	{
-		TargetNode = Result->TargetNode;
-		return true;
-	}
-
-	return false;
-}
-
-bool UEdGraphSchema_K2::FindSpecializedConversionNode(const FEdGraphPinType& OutputPinType, const UEdGraphPin* InputPin, bool bCreateNode, UK2Node*& TargetNode) const
-{
-	TOptional<FFindSpecializedConversionNodeResults> Result = FindSpecializedConversionNode(OutputPinType, *InputPin, bCreateNode);
-	if (Result)
-	{
-		TargetNode = Result->TargetNode;
-		return true;
-	}
-
-	return false;
 }
 
 TOptional<UEdGraphSchema_K2::FFindSpecializedConversionNodeResults> UEdGraphSchema_K2::FindSpecializedConversionNode(const FEdGraphPinType& OutputPinType, const UEdGraphPin& InputPin, bool bCreateNode) const
@@ -3396,10 +3365,10 @@ void UEdGraphSchema_K2::CreateFunctionGraphTerminators(UEdGraph& Graph, UClass* 
 			{
 				NextExec->MakeLinkTo(ParentNodeExec);
 				NextExec = FindExecutionPin(*ParentNode, EGPD_Output);
-
-				// Link any params from the function entry node to the parent node inputs
-				LinkDataPinFromOutputToInput(EntryNode, ParentNode);
 			}
+
+			// Link any params from the function entry node to the parent node inputs
+			LinkDataPinFromOutputToInput(EntryNode, ParentNode);
 
 			NextNode = ParentNode;
 			bHasParentNode = true;
@@ -4548,8 +4517,8 @@ bool UEdGraphSchema_K2::ArePinTypesCompatible(const FEdGraphPinType& Output, con
 				|| !OutputClass->IsChildOf(UInterface::StaticClass())
 				|| !InputClass->IsChildOf(UInterface::StaticClass()))
 			{
-				UE_LOG(LogBlueprint, Error,
-					TEXT("UEdGraphSchema_K2::ArePinTypesCompatible invalid interface types - OutputClass: %s, InputClass: %s, CallingContext: %s"),
+				UE_LOGF(LogBlueprint, Error,
+					"UEdGraphSchema_K2::ArePinTypesCompatible invalid interface types - OutputClass: %ls, InputClass: %ls, CallingContext: %ls",
 					*GetPathNameSafe(OutputClass), *GetPathNameSafe(InputClass), *GetPathNameSafe(CallingContext));
 				return false;
 			}
@@ -5159,7 +5128,7 @@ bool UEdGraphSchema_K2::ShouldShowAssetPickerForPin(UEdGraphPin* Pin) const
 							PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							if (!HideAssetPickerMetaData.IsEmpty())
 							{
-								UE_LOG(LogBlueprint, Warning, TEXT("Use of deprecated meta 'HideAssetPicker' for function %s. Change to HidePinAssetPicker."), *FunctionRef->GetPathName());
+								UE_LOGF(LogBlueprint, Warning, "Use of deprecated meta 'HideAssetPicker' for function %ls. Change to HidePinAssetPicker.", *FunctionRef->GetPathName());
 							}
 						}
 
@@ -5210,7 +5179,7 @@ bool UEdGraphSchema_K2::FindFunctionParameterDefaultValue(const UFunction* Funct
 		// If the parameter is a class then try and get the full name as the metadata might just be the short name
 		if (Param->IsA<FClassProperty>() && !FPackageName::IsValidObjectPath(OutString))
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Short class name \"%s\" in meta data \"%s\" for function %s"), *OutString, *Param->GetName(), *Function->GetPathName());
+			UE_LOGF(LogBlueprint, Warning, "Short class name \"%ls\" in meta data \"%ls\" for function %ls", *OutString, *Param->GetName(), *Function->GetPathName());
 			if (UClass* DefaultClass = FindFirstObject<UClass>(*OutString, EFindFirstObjectOptions::None, ELogVerbosity::Warning, TEXT("UEdGraphSchema_K2::FindFunctionParameterDefaultValue")))
 			{
 				OutString = DefaultClass->GetPathName();
@@ -5306,6 +5275,7 @@ static void ConformAutogeneratedDefaultValuePackage(
 		// Attempt to find the correct package namespace to use for text within this pin
 		// Favor using the node if we have it, as that will be most up-to-date
 		FString PackageNamespace;
+#if USE_STABLE_LOCALIZATION_KEYS
 		if (OwningNode)
 		{
 			PackageNamespace = TextNamespaceUtil::GetPackageNamespace(OwningNode);
@@ -5314,6 +5284,7 @@ static void ConformAutogeneratedDefaultValuePackage(
 		{
 			PackageNamespace = TextNamespaceUtil::ExtractPackageNamespace(FTextInspector::GetNamespace(DefaultTextValue).Get(FString()));
 		}
+#endif // USE_STABLE_LOCALIZATION_KEYS
 
 		if (!PackageNamespace.IsEmpty())
 		{
@@ -5321,15 +5292,18 @@ static void ConformAutogeneratedDefaultValuePackage(
 			const TCHAR* Success = FTextStringHelper::ReadFromBuffer(*AutogeneratedDefaultValue, AutogeneratedDefaultTextValue);
 			check(Success);
 
-			// Conform the auto-generated default against this package ID, preserving its key to avoid determinism issues
-			const FText ConformedAutogeneratedDefaultTextValue = TextNamespaceUtil::CopyTextToPackage(AutogeneratedDefaultTextValue, PackageNamespace, TextNamespaceUtil::ETextCopyMethod::PreserveKey);
-
-			// IdenticalTo is a quick test for whether CopyTextToPackage returned the same text it was given (meaning there's nothing to update)
-			if (!ConformedAutogeneratedDefaultTextValue.IdenticalTo(AutogeneratedDefaultTextValue))
+			// Does auto-generated default text have a mismatched package ID?
+			if (!AutogeneratedDefaultTextValue.IsEmpty() && !AutogeneratedDefaultTextValue.IsCultureInvariant() && !AutogeneratedDefaultTextValue.IsFromStringTable())
 			{
-				// Fix-up the auto-generated default from the conformed value
-				AutogeneratedDefaultValue.Reset();
-				FTextStringHelper::WriteToBuffer(AutogeneratedDefaultValue, ConformedAutogeneratedDefaultTextValue);
+				if (const FString CurrentPackageNamespace = TextNamespaceUtil::ExtractPackageNamespace(FTextInspector::GetNamespace(AutogeneratedDefaultTextValue).Get(FString()));
+					!CurrentPackageNamespace.IsEmpty() && !CurrentPackageNamespace.Equals(PackageNamespace, ESearchCase::CaseSensitive))
+				{
+					// Conform the auto-generated default against this package ID, preserving its key to avoid determinism issues
+					AutogeneratedDefaultTextValue = TextNamespaceUtil::CopyTextToPackage(AutogeneratedDefaultTextValue, PackageNamespace, TextNamespaceUtil::ETextCopyMethod::PreserveKey);
+					// Fix-up the auto-generated default from the conformed value
+					AutogeneratedDefaultValue.Reset();
+					FTextStringHelper::WriteToBuffer(AutogeneratedDefaultValue, AutogeneratedDefaultTextValue);
+				}
 			}
 		}
 	}
@@ -5904,7 +5878,7 @@ void UEdGraphSchema_K2::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, c
 			UObject* Asset = Assets[AssetIdx].GetAsset();
 			if (!Asset)
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("Failed to load Asset '%s'."), *Assets[AssetIdx].GetFullName());
+				UE_LOGF(LogBlueprint, Warning, "Failed to load Asset '%ls'.", *Assets[AssetIdx].GetFullName());
 				continue;
 			}
 
@@ -5949,7 +5923,7 @@ void UEdGraphSchema_K2::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, c
 				}
 				else
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("Component Node could not be created for dropped Asset '%s'."), *Asset->GetName());
+					UE_LOGF(LogBlueprint, Warning, "Component Node could not be created for dropped Asset '%ls'.", *Asset->GetName());
 				}
 			}
 		}
@@ -5976,7 +5950,7 @@ void UEdGraphSchema_K2::DroppedAssetsOnPin(const TArray<FAssetData>& Assets, con
 				TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(FBlueprintEditorUtils::FindBlueprintForNode(Pin->GetOwningNode()));
 				if (!AssetReferenceFilter || AssetReferenceFilter->PassesFilter(AssetData))
 				{
-					UObject* Asset = AssetData.GetAsset(); //-V758
+					UObject* Asset = AssetData.GetAsset();
 					if (Asset != nullptr)
 					{
 						TrySetDefaultObject(*Pin, Asset);
@@ -6250,17 +6224,16 @@ struct FBackwardCompatibilityConversionHelper
 		UEdGraph* Graph = OldNode->GetGraph();
 		if (!Graph)
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error bp: '%s' node: '%s'. No graph containing the node."),
+			UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error bp: '%ls' node: '%ls'. No graph containing the node.",
 				Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
-				*OldNode->GetName(),
-				*BlueprintPinName);
+				*OldNode->GetName());
 			return false;
 		}
 
 		UEdGraphPin* OldBlueprintPin = OldNode->FindPin(BlueprintPinName);
 		if (!OldBlueprintPin)
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error bp: '%s' node: '%s'. No bp pin found '%s'"),
+			UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error bp: '%ls' node: '%ls'. No bp pin found '%ls'",
 				Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 				*OldNode->GetName(),
 				*BlueprintPinName);
@@ -6283,7 +6256,7 @@ struct FBackwardCompatibilityConversionHelper
 			UEdGraphPin* ClassPin = NewNode->FindPin(ClassPinName);
 			if (!ClassPin)
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error bp: '%s' node: '%s'. No class pin found '%s'"),
+				UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error bp: '%ls' node: '%ls'. No class pin found '%ls'",
 					Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 					*NewNode->GetName(),
 					*ClassPinName);
@@ -6292,7 +6265,7 @@ struct FBackwardCompatibilityConversionHelper
 			UClass* TargetClass = Cast<UClass>(ClassPin->PinType.PinSubCategoryObject.Get());
 			if (!TargetClass)
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error bp: '%s' node: '%s'. No class found '%s'"),
+				UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error bp: '%ls' node: '%ls'. No class found '%ls'",
 					Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 					*NewNode->GetName(),
 					*ClassPinName);
@@ -6311,7 +6284,7 @@ struct FBackwardCompatibilityConversionHelper
 				if (ClassPin->DefaultObject != UsedClass)
 				{
 					FString ErrorStr = Schema.IsPinDefaultValid(ClassPin, FString(), UsedClass, FText());
-					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot set class' in blueprint: %s node: '%s' actor bp: %s, reason: %s"),
+					UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot set class' in blueprint: %ls node: '%ls' actor bp: %ls, reason: %ls",
 						Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 						*OldNode->GetName(),
 						UsedBlueprint ? *UsedBlueprint->GetName() : TEXT("Unknown"),
@@ -6338,7 +6311,7 @@ struct FBackwardCompatibilityConversionHelper
 				check(ExecCastPin);
 				if (!ExecPin || !Schema.MovePinLinks(*ExecPin, *ExecCastPin, false, true).CanSafeConnect())
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %s, pin: %s"),
+					UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %ls, pin: %ls",
 						Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 						*ExecCastPin->PinName.ToString());
 					return false;
@@ -6348,7 +6321,7 @@ struct FBackwardCompatibilityConversionHelper
 				check(ValidCastPin);
 				if (!Schema.TryCreateConnection(ValidCastPin, ExecPin))
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %s, pin: %s"),
+					UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %ls, pin: %ls",
 						Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 						*ValidCastPin->PinName.ToString());
 					return false;
@@ -6358,7 +6331,7 @@ struct FBackwardCompatibilityConversionHelper
 				check(InValidCastPin);
 				if (!Schema.TryCreateConnection(InValidCastPin, ExecPin))
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %s, pin: %s"),
+					UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %ls, pin: %ls",
 						Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 						*InValidCastPin->PinName.ToString());
 					return false;
@@ -6368,7 +6341,7 @@ struct FBackwardCompatibilityConversionHelper
 				check(CastSourcePin);
 				if (!Schema.MovePinLinks(*OldBlueprintPin, *CastSourcePin, false, true).CanSafeConnect())
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %s, pin: %s"),
+					UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %ls, pin: %ls",
 						Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 						*CastSourcePin->PinName.ToString());
 					return false;
@@ -6378,7 +6351,7 @@ struct FBackwardCompatibilityConversionHelper
 				check(CastResultPin);
 				if (!Schema.TryCreateConnection(CastResultPin, ClassPin))
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %s, pin: %s"),
+					UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %ls, pin: %ls",
 						Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 						*CastResultPin->PinName.ToString());
 					return false;
@@ -6401,7 +6374,7 @@ struct FBackwardCompatibilityConversionHelper
 
 						if (!Schema.MovePinLinks(*OldPin, *Pin, false, true).CanSafeConnect())
 						{
-							UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %s, pin: %s"),
+							UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %ls, pin: %ls",
 								Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 								*Pin->PinName.ToString());
 						}
@@ -6410,7 +6383,7 @@ struct FBackwardCompatibilityConversionHelper
 					}
 					else
 					{
-						UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'missing old pin' in blueprint: %s, pin: %s"),
+						UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'missing old pin' in blueprint: %ls, pin: %ls",
 							Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 							Pin ? *Pin->PinName.ToString() : TEXT("Unknown"));
 					}
@@ -6421,7 +6394,7 @@ struct FBackwardCompatibilityConversionHelper
 			{
 				if (!OldPins.Contains(Pin))
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'missing new pin' in blueprint: %s, pin: %s"),
+					UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'missing new pin' in blueprint: %ls, pin: %ls",
 						Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 						Pin ? *Pin->PinName.ToString() : TEXT("Unknown"));
 				}
@@ -6562,7 +6535,7 @@ bool UEdGraphSchema_K2::ReplaceOldNodeWithNew(UEdGraphNode* OldNode, UEdGraphNod
 		{
 			bFailedToFindPin = true;
 
-			UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot find pin %s in node %s' in: %s"),
+			UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot find pin %ls in node %ls' in: %ls",
 				*OldPin->PinName.ToString(),
 				*NewNode->GetNodeTitle(ENodeTitleType::FullTitle).ToString(),
 				NodeOuter ? *NodeOuter->GetName() : TEXT("Unknown"));
@@ -6590,7 +6563,7 @@ bool UEdGraphSchema_K2::ReplaceOldNodeWithNew(UEdGraphNode* OldNode, UEdGraphNod
 			}
 			else if (!Schema->MovePinLinks(*OldPin, *NewPin, false, true).CanSafeConnect())
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot safely move pin %s to %s' in: %s"),
+				UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot safely move pin %ls to %ls' in: %ls",
 					*OldPin->PinName.ToString(),
 					*NewPin->PinName.ToString(),
 					NodeOuter ? *NodeOuter->GetName() : TEXT("Unknown"));
@@ -6666,7 +6639,7 @@ void UEdGraphSchema_K2::BackwardCompatibilityNodeConversion(UEdGraph* Graph, boo
 			}
 			else
 			{
-				UE_LOG(LogBlueprint, Log, TEXT("BackwardCompatibilityNodeConversion: Blueprint '%s' cannot be fully converted. It has no skeleton class!"),
+				UE_LOGF(LogBlueprint, Log, "BackwardCompatibilityNodeConversion: Blueprint '%ls' cannot be fully converted. It has no skeleton class!",
 					Blueprint ? *Blueprint->GetName() : TEXT("Unknown"));
 			}
 		}
@@ -6709,12 +6682,14 @@ UEdGraphNode* UEdGraphSchema_K2::CreateSubstituteNode(UEdGraphNode* Node, const 
 			FBlueprintEditorUtils::GetFunctionNameList(Blueprint, ExistingNamesInUse);
 			FBlueprintEditorUtils::GetClassVariableList(Blueprint, ExistingNamesInUse);
 
+			const ERenameFlags RenameFlags = (Blueprint->bIsRegeneratingOnLoad ? REN_AllowPackageLinkerMismatch : 0);
+
 			// Allow the old object name to be used in the graph
 			FName ObjName = EventNode->GetFName();
 			UObject* Found = FindObject<UObject>(EventNode->GetOuter(), *ObjName.ToString());
 			if(Found)
 			{
-				Found->Rename(NULL, NULL, REN_DontCreateRedirectors);
+				Found->Rename(NULL, NULL, REN_DontCreateRedirectors | RenameFlags);
 			}
 
 			// Create a custom event node to replace the original event node imported from text
@@ -7066,6 +7041,37 @@ float UEdGraphSchema_K2::EstimateNodeHeight( UEdGraphNode* Node )
 	return HeightEstimate;
 }
 
+/**
+ * Attempts to best-guess the width of the node. This is necessary because we don't know the actual
+ * size of the node until the next Slate tick
+ *
+ * @param Node The node to guess the width of
+ * @return The estimated width of the specified node
+ */
+float UEdGraphSchema_K2::EstimateNodeWidth( const UEdGraphNode* Node )
+{
+	float WidthEstimate = 0.0f;
+
+	if ( Node != NULL )
+	{
+		const float BaseNodeWidth = Node->IsA( UK2Node_CallFunction::StaticClass() ) ? 250.0f : 200.0f;
+
+		FString NodeTitle = Node->GetNodeTitle( ENodeTitleType::FullTitle ).ToString();
+
+		if ( const UFont* Font = GetDefault<UEditorEngine>()->EditorFont )
+		{
+			WidthEstimate = FMath::Max( BaseNodeWidth, (float)Font->GetStringSize( *NodeTitle ) );
+		}
+		else
+		{
+			static const float EstimatedCharWidth = 6.0f;
+			WidthEstimate = FMath::Max( BaseNodeWidth, NodeTitle.Len() * EstimatedCharWidth );
+		}
+	}
+
+	return WidthEstimate;
+}
+
 
 bool UEdGraphSchema_K2::CollapseGatewayNode(UK2Node* InNode, UEdGraphNode* InEntryNode, UEdGraphNode* InResultNode, FKismetCompilerContext* CompilerContext, TSet<UEdGraphNode*>* OutExpandedNodes) const
 {
@@ -7164,10 +7170,10 @@ bool UEdGraphSchema_K2::CollapseGatewayNode(UK2Node* InNode, UEdGraphNode* InEnt
 				}
 				else
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogBlueprint,
 						Warning,
-						TEXT("%s"),
+						"%ls",
 						*FText::Format(
 							NSLOCTEXT("K2Node", "PinOnBoundryNode_WarningFmt", "Warning: Pin '{0}' on boundary node '{1}' could not be found in the composite node '{2}'"),
 							FText::FromString(BoundaryPin->PinName.ToString()),
@@ -7712,6 +7718,15 @@ UEdGraphPin* UEdGraphSchema_K2::DropPinOnNode(UEdGraphNode* InTargetNode, const 
 		TArray<UK2Node_EditablePinBase*> EditablePinNodes;
 		EditablePinNode->Modify();
 
+		FEdGraphPinType SourcePinType = InSourcePinType;
+
+		// When a user creates a new float pin, we need to ensure that it's a double.
+		// Otherwise, we're unintentionally creating a loophole where users can create single-precision floats.
+		if (SourcePinType.PinCategory == PC_Real)
+		{
+			SourcePinType.PinSubCategory = PC_Double;
+		}
+
 		if (InSourcePinDirection == EGPD_Output && Cast<UK2Node_FunctionEntry>(InTargetNode))
 		{
 			if (UK2Node_FunctionResult* ResultNode = FBlueprintEditorUtils::FindOrCreateFunctionResultNode(EditablePinNode))
@@ -7754,7 +7769,7 @@ UEdGraphPin* UEdGraphSchema_K2::DropPinOnNode(UEdGraphNode* InTargetNode, const 
 		for (UK2Node_EditablePinBase* CurrentEditablePinNode : EditablePinNodes)
 		{
 			CurrentEditablePinNode->Modify();
-			UEdGraphPin* CreatedPin = CurrentEditablePinNode->CreateUserDefinedPin(InSourcePinName, InSourcePinType, (InSourcePinDirection == EGPD_Input) ? EGPD_Output : EGPD_Input);
+			UEdGraphPin* CreatedPin = CurrentEditablePinNode->CreateUserDefinedPin(InSourcePinName, SourcePinType, (InSourcePinDirection == EGPD_Input) ? EGPD_Output : EGPD_Input);
 
 			// The final ResultPin is from the node the user dragged and dropped to
 			if (EditablePinNode == CurrentEditablePinNode)
@@ -7773,7 +7788,7 @@ void UEdGraphSchema_K2::HandleParameterDefaultValueChanged(UK2Node* InTargetNode
 	if (UK2Node_EditablePinBase* EditablePinNode = Cast<UK2Node_EditablePinBase>(InTargetNode))
 	{
 		// If this is happening during a save, it's not safe to trigger a compilation
-		if (GIsSavingPackage)
+		if (UE::IsSavingPackage())
 		{
 			return;
 		}
@@ -8139,7 +8154,7 @@ float UEdGraphSchema_K2::GetActionFilteredWeight(const FEdGraphSchemaAction& InC
 	const FString* EachTerm = nullptr;
 	const FString* EachTermSanitized = nullptr;
 
-	// For every filter item the user has typed in (the text in the search bar, seperated by spaces)
+	// For every filter item the user has typed in (the text in the search bar, separated by spaces)
 	for (int32 FilterIndex = 0; FilterIndex < InFilterTerms.Num(); ++FilterIndex)
 	{
 		EachTerm = &InFilterTerms[FilterIndex];

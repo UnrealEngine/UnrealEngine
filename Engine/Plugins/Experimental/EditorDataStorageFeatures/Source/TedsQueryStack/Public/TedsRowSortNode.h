@@ -42,10 +42,13 @@ namespace UE::Editor::DataStorage::QueryStack
 		TEDSQUERYSTACK_API bool IsSorting() const;
 
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
-		TEDSQUERYSTACK_API virtual void Update() override;
+		TEDSQUERYSTACK_API virtual void VisitParents(ParentListCallback Callback) override;
 		TEDSQUERYSTACK_API virtual FRowHandleArrayView GetRows() const override;
 		TEDSQUERYSTACK_API virtual FRowHandleArray& GetMutableRows() override;
 
+	protected:
+		TEDSQUERYSTACK_API virtual void Update(FTimespan AllottedTime) override;
+	
 	private:
 		void SetupFixedSize64();
 		void SetupFixedSizeOnly();
@@ -59,7 +62,7 @@ namespace UE::Editor::DataStorage::QueryStack
 
 		FTimespan MaxFrameDuration;
 		RevisionId LastUpdatedRevision = TNumericLimits<RevisionId>::Max();
-		RevisionId Revision = 0;
+		RevisionId Revision = UninitializedRevisionId;
 		
 		ICoreProvider& Storage;
 		

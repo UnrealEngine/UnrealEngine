@@ -2,15 +2,19 @@
 
 #pragma once
 
+#include "Physics/PCGPhysicsRegistry.h"
+
 #include "Containers/ArrayView.h"
 #include "Engine/HitResult.h"
 #include "Misc/Optional.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/SoftObjectPtr.h"
+#include "UObject/WeakInterfacePtr.h"
 
 #include "PCGWorldQueryHelpers.generated.h"
 
 class AActor;
+class IPCGGraphExecutionSource;
 class FPCGMetadataDomain;
 class UPCGComponent;
 class UPCGMetadata;
@@ -52,26 +56,36 @@ namespace PCGWorldQueryHelpers
 {
 	FTransform GetOrthonormalImpactTransform(const FHitResult& Hit);
 
+	
+	/** Returns true if hit was handled, in this case bOutPassesFilter will be set. */
+	bool FilterRayHitResult(const FPCGFilterHitResultParams& InParams, bool& bOutPassesFilter);
+	
+	/** Returns true if overlap was handled, in this case bOutPassesFilter will be set. */
+	bool FilterOverlapResult(const FPCGFilterOverlapResultParams& InParams, bool& bOutPassesFilter);
+	
+	/** Returns true if hit was handled, in this case bOutSuccess will be set. */
+	bool ApplyHitResultAttributes(const FPCGApplyHitResultAttributesParams& InParams, bool& bOutSuccess);
+
 	/** Returns false if a physics query doesn't meet the requirements of common query parameters. */
 	bool FilterCommonQueryResults(
-		const FPCGWorldCommonQueryParams* QueryParams,
+		const FPCGWorldCommonQueryParams& QueryParams,
 		const UPrimitiveComponent* TriggeredComponent,
-		const TWeakObjectPtr<UPCGComponent> OriginatingComponent,
-		const TSet<TObjectKey<AActor>>& FilteredActorReferences);
+		TWeakInterfacePtr<IPCGGraphExecutionSource> OriginatingExecutionSource,
+		const TSet<FObjectKey>& FilteredObjectReferences);
 
 	/** Filters through an array of hit results, testing them against raycast query parameters. Optional extra filter predicate. */
 	TOptional<FHitResult> FilterRayHitResults(
-		const FPCGWorldRaycastQueryParams* QueryParams,
-		TWeakObjectPtr<UPCGComponent> OriginatingComponent,
+		const FPCGWorldRaycastQueryParams& QueryParams,
+		TWeakInterfacePtr<IPCGGraphExecutionSource> OriginatingExecutionSource,
 		const TArray<FHitResult>& HitResults,
-		const TSet<TObjectKey<AActor>>& FilteredActorReferences);
+		const TSet<FObjectKey>& FilteredObjectReferences);
 
 	/** Filters through an array of overlap results, testing them against raycast query parameters. Optional extra filter predicate. */
 	TOptional<FOverlapResult> FilterOverlapResults(
-		const FPCGWorldVolumetricQueryParams* QueryParams,
-		TWeakObjectPtr<UPCGComponent> OriginatingComponent,
+		const FPCGWorldVolumetricQueryParams& QueryParams,
+		TWeakInterfacePtr<IPCGGraphExecutionSource> OriginatingExecutionSource,
 		const TArray<FOverlapResult>& OverlapResults,
-		const TSet<TObjectKey<AActor>>& FilteredActorReferences);
+		const TSet<FObjectKey>& FilteredObjectReferences);
 
 	/** Creates hit result attributes based off query params. Can be called before ApplyRayHitMetadata. */
 	bool CreateRayHitAttributes(const FPCGWorldRaycastQueryParams& QueryParams, UPCGMetadata* OutMetadata);

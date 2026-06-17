@@ -17,26 +17,15 @@ class UMetaHumanCharacterTestEditorPipeline : public UMetaHumanCollectionEditorP
 	GENERATED_BODY()
 
 public:
+	void SetSpecification(UMetaHumanCharacterEditorPipelineSpecification* InSpecification);
+
 	// Begin UMetaHumanCharacterEditorPipeline interface
-	virtual void BuildCollection(
-		TNotNull<const UMetaHumanCollection*> Collection,
-		TNotNull<UObject*> OuterForGeneratedAssets,
-		const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
-		const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
-		const FInstancedStruct& BuildInput,
-		EMetaHumanCharacterPaletteBuildQuality Quality,
-		ITargetPlatform* TargetPlatform,
-		const FOnBuildComplete& OnComplete) const override;
+	virtual void BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const override;
 
 	virtual bool CanBuild() const override;
 
-	virtual void UnpackCollectionAssets(
-		TNotNull<UMetaHumanCollection*> CharacterPalette,
-		FMetaHumanCollectionBuiltData& CollectionBuiltData,
-		const FOnUnpackComplete& OnComplete) const override;
-
 	virtual bool TryUnpackInstanceAssets(
-		TNotNull<UMetaHumanCharacterInstance*> Instance,
+		TNotNull<UMetaHumanInstance*> Instance,
 		FInstancedStruct& AssemblyOutput,
 		TArray<FMetaHumanGeneratedAssetMetadata>& AssemblyAssetMetadata,
 		const FString& TargetFolder) const override;
@@ -44,13 +33,9 @@ public:
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 
 	virtual TSubclassOf<AActor> GetEditorActorClass() const override;
-
-	virtual bool ShouldGenerateCollectionAndInstanceAssets() const override;
-
-	virtual UBlueprint* WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const override;
-	
-	virtual bool UpdateActorBlueprint(
-		const UMetaHumanCharacterInstance* InCharacterInstance,
-		UBlueprint* InBlueprint) const override;
 	// End UMetaHumanCharacterEditorPipeline interface
+
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
 };

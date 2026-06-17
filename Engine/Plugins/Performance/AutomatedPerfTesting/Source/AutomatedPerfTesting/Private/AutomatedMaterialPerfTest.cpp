@@ -10,6 +10,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Player.h"
 #include "GameFramework/Pawn.h"
+#include "Logging/StructuredLog.h"
 #include "Materials/MaterialInterface.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
@@ -25,7 +26,6 @@ UAutomatedMaterialPerfTestProjectSettings::UAutomatedMaterialPerfTestProjectSett
 	, CameraProjectionMode(ECameraProjectionMode::Type::Orthographic)
 	, PlateDistanceFromCamera(512.0)
 	, MaterialPlate(FSoftObjectPath("/AutomatedPerfTesting/Tests/Materials/SM_AutomatedMaterialPerfTestDefaultPlate.SM_AutomatedMaterialPerfTestDefaultPlate"))
-	, CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Granular)
 {
 }
 
@@ -36,16 +36,23 @@ void UAutomatedMaterialPerfTest::SetupTest()
 	{
 		Super::SetupTest();
 
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedMaterialPerfTest::SetupTest"))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedMaterialPerfTest::SetupTest");
 		// make sure the world exists, then create a sequence player
 		if(UWorld* const World = GetWorld())
 		{
 			SetupProfiling();
 
 			// Also load and verify the material plate mesh
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Loading material plate mesh: %s"), *Settings->MaterialPlate.ToString())
+			UE_LOGF(LogAutomatedPerfTest, Log, "Loading material plate mesh: %ls", *Settings->MaterialPlate.ToString())
 			UStaticMesh* LoadedMaterialPlateMesh = LoadObject<UStaticMesh>(NULL, *Settings->MaterialPlate.ToString(), NULL, LOAD_None, NULL);
-			check(LoadedMaterialPlateMesh);
+			if (LoadedMaterialPlateMesh == nullptr)
+			{
+				UE_LOGF(LogAutomatedPerfTest, Error, "Failed to load the setting specified MaterialPlate '%ls'. Exiting...", 
+					*Settings->MaterialPlate.ToString());
+
+				EndTestFailure();
+				return;
+			}
 
 			// reset the material index;
 			CurrentMaterialIndex = -1;
@@ -55,6 +62,14 @@ void UAutomatedMaterialPerfTest::SetupTest()
 			
 			// then spawn the camera into the world and set it up 
 			Camera = GetWorld()->SpawnActor<ACameraActor>();
+			if (Camera == nullptr)
+			{
+				UE_LOGFMT(LogAutomatedPerfTest, Error, "Failed to spawn ACameraActor. Exiting...");
+
+				EndTestFailure();
+				return;
+			}
+
 			Camera->GetCameraComponent()->SetProjectionMode(Settings->CameraProjectionMode);
 			Camera->GetCameraComponent()->SetOrthoWidth(Settings->PlateDistanceFromCamera);
 
@@ -63,9 +78,20 @@ void UAutomatedMaterialPerfTest::SetupTest()
 			MaterialPlate->SetMobility(EComponentMobility::Type::Movable);
 			MaterialPlate->GetStaticMeshComponent()->SetStaticMesh(LoadedMaterialPlateMesh);
 			MaterialPlate->SetActorLocation(FVector(Settings->PlateDistanceFromCamera, 0.0, 0.0));
-			float Scale = Settings->PlateDistanceFromCamera / (LoadedMaterialPlateMesh->GetBounds().BoxExtent.Y);
 
-			UE_LOG(LogAutomatedPerfTest, Verbose, TEXT("SizeY = %f, Scale = %f"), LoadedMaterialPlateMesh->GetBounds().BoxExtent.Y, Scale);
+			// Ensure the loaded plate width is a viable value for the division.
+			float PlateHalfWidth = LoadedMaterialPlateMesh->GetBounds().BoxExtent.Y;
+			constexpr float MinPlateHalfExtentsCm = 1.0f;
+			if (PlateHalfWidth < MinPlateHalfExtentsCm)
+			{
+				UE_LOGF(LogAutomatedPerfTest, Warning, "Setting specified MaterialPlate '%ls' extent '%f' are less than the minimum '%f'. Using '%f'.", 
+					*Settings->MaterialPlate.ToString(), PlateHalfWidth, MinPlateHalfExtentsCm, MinPlateHalfExtentsCm);
+				PlateHalfWidth = MinPlateHalfExtentsCm;
+			}
+
+			float Scale = Settings->PlateDistanceFromCamera / PlateHalfWidth;
+
+			UE_LOGF(LogAutomatedPerfTest, Verbose, "SizeY = %f, Scale = %f", LoadedMaterialPlateMesh->GetBounds().BoxExtent.Y, Scale);
 			
 			MaterialPlate->SetActorScale3D(FVector(1.0, Scale, Scale));
 			
@@ -78,13 +104,13 @@ void UAutomatedMaterialPerfTest::SetupTest()
 		// if we have an invalid world, we can't run the test, so we should bail out
 		else
 		{
-			UE_LOG(LogAutomatedPerfTest, Error, TEXT("Invalid World when starting UAutomatedMaterialPerfTest, exiting..."));
-			EndAutomatedPerfTest(1);
+			UE_LOGFMT(LogAutomatedPerfTest, Error, "Invalid World when starting UAutomatedMaterialPerfTest, exiting...");
+			EndTestFailure();
 		}
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Current Map Name %s is not the expected %s, loading the material performance test map"), *GetCurrentMap(), *Settings->MaterialPerformanceTestMap.GetAssetName())
+		UE_LOGF(LogAutomatedPerfTest, Log, "Current Map Name %ls is not the expected %ls, loading the material performance test map", *GetCurrentMap(), *Settings->MaterialPerformanceTestMap.GetAssetName())
 		OpenMaterialPerformanceTestMap();
 	}
 }
@@ -96,31 +122,22 @@ void UAutomatedMaterialPerfTest::RunTest()
 	// The overall profiling region starts here, but each material gets its own sub region for easy delineation. 
 	MarkProfilingStart(); 
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedMaterialPerfTest::RunTest"))
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedMaterialPerfTest::RunTest");
 	
 	FTimerHandle UnusedHandle;
 	GetWorld()->GetTimerManager().SetTimer(UnusedHandle, this, &UAutomatedMaterialPerfTest::SetUpNextMaterial, 1.0, false, Settings->WarmUpTime);
 }
 
-FString UAutomatedMaterialPerfTest::GetTestID()
+FString UAutomatedMaterialPerfTest::GetPerfTestTypeID() const
 {
-	return Super::GetTestID() + "_Materials";
+	return TEXT("Materials");
 }
 
-bool UAutomatedMaterialPerfTest::TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder, int32 Frames)
+void UAutomatedMaterialPerfTest::GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const
 {
-#if CSV_PROFILER
-	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
-	{
-		if (GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-		{
-			CsvProfiler->SetMetadata(TEXT("Material"), *GetCurrentMaterialRegionName());
-		}
-		return Super::TryStartCSVProfiler(CSVFileName, DestinationFolder, Frames);
-	}
-#endif
-	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Start requested, but not available."))
-	return false;
+	Super::GatherTestMetadata(OutMetadata);
+
+	OutMetadata.Emplace(TEXT("Material"), GetCurrentMaterialRegionName());
 }
 
 void UAutomatedMaterialPerfTest::SetUpNextMaterial()
@@ -129,7 +146,7 @@ void UAutomatedMaterialPerfTest::SetUpNextMaterial()
 	
 	if(CurrentMaterialIndex >= Settings->MaterialsToTest.Num())
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("No more materials left to test, moving to teardown."))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "No more materials left to test, moving to teardown.");
 		TeardownTest();
 		return;
 	}
@@ -137,11 +154,11 @@ void UAutomatedMaterialPerfTest::SetUpNextMaterial()
 	// load the next material
 	FSoftObjectPath MaterialSoftObjectPath = Settings->MaterialsToTest[CurrentMaterialIndex];
 	
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Loading material: %s"), *MaterialSoftObjectPath.ToString())
+	UE_LOGF(LogAutomatedPerfTest, Log, "Loading material: %ls", *MaterialSoftObjectPath.ToString())
 	CurrentMaterial = LoadObject<UMaterialInterface>(NULL, *MaterialSoftObjectPath.ToString(), NULL, LOAD_None, NULL);
 	check(CurrentMaterial);
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Applying material: %s"), *CurrentMaterial->GetName());
+	UE_LOGF(LogAutomatedPerfTest, Log, "Applying material: %ls", *CurrentMaterial->GetName());
 	
 	MaterialPlate->GetStaticMeshComponent()->SetMaterial(0, CurrentMaterial);
 	
@@ -179,22 +196,12 @@ void UAutomatedMaterialPerfTest::ScreenshotMaterial()
 
 	// start a timer to trigger the disk screenshot, since trace screenshots and disk screenshots can't happen in the same frame
 	FTimerHandle UnusedHandle;
-	GetWorld()->GetTimerManager().SetTimer(UnusedHandle, this, &UAutomatedMaterialPerfTest::SetUpNextMaterial, 1.0, false, .1);
+	GetWorld()->GetTimerManager().SetTimer(UnusedHandle, this, &UAutomatedMaterialPerfTest::SetUpNextMaterial, 1.0, false, .1f);
 }
 
-UMaterialInterface* UAutomatedMaterialPerfTest::GetCurrentMaterial() const
+FString UAutomatedMaterialPerfTest::GetCurrentMaterialRegionName() const
 {
-	return CurrentMaterial;
-}
-
-FString UAutomatedMaterialPerfTest::GetCurrentMaterialRegionName()
-{
-	return GetCurrentMaterial()->GetName();
-}
-
-FString UAutomatedMaterialPerfTest::GetCurrentMaterialRegionFullName()
-{
-	return GetTestID() + "_" + GetCurrentMaterialRegionName();
+	return CurrentMaterial->GetName();
 }
 
 void UAutomatedMaterialPerfTest::MarkMaterialStart()
@@ -209,11 +216,8 @@ void UAutomatedMaterialPerfTest::MarkMaterialStart()
 #if CSV_PROFILER
 		if(RequestsCSVProfiler())
 		{
-			if(GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-			{
-				TryStartCSVProfiler(GetCurrentMaterialRegionFullName());
-			}
-			CSV_EVENT(AutomatedPerfTest, TEXT("START_%s"), *GetCurrentMaterialRegionName())
+			FString CSVFilename = GetTestID() + "_" + GetCurrentMaterialRegionName();
+			TryStartCSVProfiler(CSVFilename);
 		}
 #endif
 	}
@@ -231,11 +235,7 @@ void UAutomatedMaterialPerfTest::MarkMaterialEnd()
 #if CSV_PROFILER
 		if(RequestsCSVProfiler())
 		{
-			CSV_EVENT(AutomatedPerfTest, TEXT("END_%s"), *GetCurrentMaterialRegionName())
-			if(GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-			{
-				TryStopCSVProfiler();
-			}
+			TryStopCSVProfiler();
 		}
 #endif
 	}
@@ -245,17 +245,15 @@ void UAutomatedMaterialPerfTest::OnInit()
 {
 	Super::OnInit();
 	
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedMaterialPerfTest::OnInit"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedMaterialPerfTest::OnInit");
 
 	Settings = GetDefault<UAutomatedMaterialPerfTestProjectSettings>();
 
-	SetCSVOutputMode(Settings->CSVOutputMode);
-	
 	// early out if there aren't actually any materials
-	if(Settings->MaterialsToTest.Num() < 0)
+	if (Settings->MaterialsToTest.IsEmpty())
 	{
-		UE_LOG(LogAutomatedPerfTest, Error, TEXT("No materials defined in the project's Automated Perf Test | Materials settings. Exiting test early."));
-		EndAutomatedPerfTest(1);
+		UE_LOGFMT(LogAutomatedPerfTest, Error, "No materials defined in the project's Automated Perf Test | Materials settings. Exiting test early.");
+		EndTestFailure();
 	}
 }
 
@@ -271,7 +269,7 @@ void UAutomatedMaterialPerfTest::UnbindAllDelegates()
 
 void UAutomatedMaterialPerfTest::TeardownTest(bool bExitAfterTeardown)
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedMaterialPerfTest::TeardownTest"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "AutomatedMaterialPerfTest::TeardownTest");
 	MarkProfilingEnd();
 	TeardownProfiling();
 	Super::TeardownTest(bExitAfterTeardown);
@@ -283,10 +281,10 @@ void UAutomatedMaterialPerfTest::OpenMaterialPerformanceTestMap() const
 	FString OptionsString;
 	if(!Settings->GameModeOverride.IsEmpty())
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Game Mode overridden to %s"), *Settings->GameModeOverride)
+		UE_LOGF(LogAutomatedPerfTest, Log, "Game Mode overridden to %ls", *Settings->GameModeOverride)
 		OptionsString += "game=" + Settings->GameModeOverride;
 	}
 	
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Opening map %s%s"), *Settings->MaterialPerformanceTestMap.GetAssetName(), *OptionsString);
+	UE_LOGF(LogAutomatedPerfTest, Log, "Opening map %ls%ls", *Settings->MaterialPerformanceTestMap.GetAssetName(), *OptionsString);
 	UGameplayStatics::OpenLevel(AutomatedPerfTest::FindCurrentWorld(), *Settings->MaterialPerformanceTestMap.GetAssetName(), true, OptionsString);
 }

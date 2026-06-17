@@ -176,7 +176,8 @@ public:
 	 * Set this for more consistent results across UE versions, at the risk of worse performance or quality.
 	 * Valid versions are:
 	 * Method 0: UE 5.5 and earlier sampling method. Slower initial (dense) point sampling, less robust to degenerate triangles.
-	 * Method 1: Currently the default method.
+	 * Method 1: Point downsampling is performed in a fixed order regardless of seed, which gives overly-similar sample patterns across multiple runs
+	 * Method 2: Currently the default method.
 	 */
 	int32 SamplingMethodVersion = INDEX_NONE;
 

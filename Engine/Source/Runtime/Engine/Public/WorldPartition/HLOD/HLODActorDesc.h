@@ -31,6 +31,9 @@ public:
 	inline const FStats& GetStats() const { return HLODStats; }
 	ENGINE_API int64 GetStat(FName InStatName) const;
 
+	// Test if HLOD actor descriptors are equals, but without considering properties that may change after the HLOD actor is built.
+	ENGINE_API bool EqualsUnbuilt(const FHLODActorDesc& Other) const;
+
 protected:
 	ENGINE_API FHLODActorDesc();
 

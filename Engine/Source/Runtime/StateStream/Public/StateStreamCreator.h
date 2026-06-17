@@ -6,7 +6,6 @@
 
 #define UE_API STATESTREAM_API
 
-class FSceneInterface;
 class FStateStreamManagerImpl;
 class IStateStream;
 
@@ -15,7 +14,6 @@ class IStateStream;
 struct FStateStreamRegisterContext
 {
 	FStateStreamManagerImpl& Manager;
-	FSceneInterface* Scene;
 
 	UE_API void Register(IStateStream& StateStream, bool TakeOwnership) const;
 	UE_API void RegisterDependency(uint32 FromId, uint32 ToId) const;
@@ -61,19 +59,19 @@ private:
 #define STATESTREAM_CREATOR_INSTANCE(ImplName) \
 	FStateStreamCreator ImplName##Creator(ImplName::Id, \
 		[](const FStateStreamRegisterContext& Context) \
-			{ ImplName& Impl = *new ImplName(*Context.Scene); Context.Register(Impl, true); }, \
+			{ ImplName& Impl = *new ImplName(); Context.Register(Impl, true); }, \
 		[](const FStateStreamUnregisterContext& Context) {});
 
 #define STATESTREAM_CREATOR_INSTANCE_WITH_DEPENDENCY(ImplName, ToId) \
 	FStateStreamCreator ImplName##Creator(ImplName::Id, \
 		[](const FStateStreamRegisterContext& Context) \
-			{ ImplName& Impl = *new ImplName(*Context.Scene); Context.Register(Impl, true); Context.RegisterDependency(ImplName::Id, ToId); }, \
+			{ ImplName& Impl = *new ImplName(); Context.Register(Impl, true); Context.RegisterDependency(ImplName::Id, ToId); }, \
 		[](const FStateStreamUnregisterContext& Context) {});
 
 #define STATESTREAM_CREATOR_INSTANCE_WITH_FUNC(ImplName, ...) \
 	FStateStreamCreator ImplName##Creator(ImplName::Id, \
 		[](const FStateStreamRegisterContext& Context) \
-			{ ImplName& Impl = *new ImplName(*Context.Scene); Context.Register(Impl, true); __VA_ARGS__(Context, Impl); }, \
+			{ ImplName& Impl = *new ImplName(); Context.Register(Impl, true); __VA_ARGS__(Context, Impl); }, \
 		[](const FStateStreamUnregisterContext& Context) {});
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -8,8 +8,11 @@
 
 #define UE_API COMPOSITE_API
 
-/** FXAA holdout composite pass, mostly useful for applying on the composite render pass for CG/Motion Graphics. */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="FXAA Pass"))
+/**
+ * Applies FXAA anti-aliasing to the layer input.
+ * Primarily intended for CG or motion-graphics layers rendered through a custom render pass.
+ */
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="FXAA"))
 class UCompositePassFXAA : public UCompositePassBase
 {
 	GENERATED_BODY()
@@ -21,13 +24,17 @@ public:
 	/** Destructor */
 	UE_API ~UCompositePassFXAA();
 
-	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
+	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 public:
 
 	/** FXAA quality control, matching the "r.fxaa.quality" console variable values. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta=(ClampMin="0", ClampMax="5", UIMin = "0", UIMax = "5"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta=(ClampMin="0", ClampMax="5", UIMin = "0", UIMax = "5"))
 	int32 Quality;
+
+	/** Apply a display transform (tonemap + gamma encode) before AA and invert it after. Improves perceptual edge detection on linear content but may darken edges at alpha boundaries. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay)
+	bool bDisplayTransform = false;
 };
 
 #undef UE_API

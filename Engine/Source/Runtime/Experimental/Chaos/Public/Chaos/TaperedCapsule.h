@@ -59,7 +59,7 @@ namespace Chaos
 		{
 			this->bIsConvex = true;
 		}
-		~FTaperedCapsule() {}
+		~FTaperedCapsule() = default;
 
 		static constexpr EImplicitObjectType StaticType() { return ImplicitObjectType::TaperedCapsule; }
 

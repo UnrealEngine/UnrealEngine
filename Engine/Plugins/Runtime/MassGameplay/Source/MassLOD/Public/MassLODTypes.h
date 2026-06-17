@@ -27,8 +27,9 @@ namespace UE::MassLOD
 
 namespace UE::Mass::ProcessorGroupNames
 {
-	const FName LODCollector = FName(TEXT("LODCollector"));
-	const FName LOD = FName(TEXT("LOD"));
+	// Defined in MassLODSubsystem.cpp
+	extern MASSLOD_API const FName LODCollector;
+	extern MASSLOD_API const FName LOD;
 }
 
 // We are not using enum class here because we are doing so many arithmetic operation and comparison on them 

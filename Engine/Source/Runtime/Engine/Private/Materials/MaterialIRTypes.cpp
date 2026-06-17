@@ -10,25 +10,34 @@ namespace MIR
 
 const TCHAR* TypeKindToString(ETypeKind Kind)
 {
+    #define CASE(Name) case ETypeKind::Name: return TEXT(#Name); 
+    
 	switch (Kind)
 	{
-		case ETypeKind::Poison: return TEXT("Poison");
-		case ETypeKind::Void: return TEXT("Void");
-		case ETypeKind::Primitive: return TEXT("Primitive");
-		case ETypeKind::Aggregate: return TEXT("Aggregate");
-		case ETypeKind::ShadingModel: return TEXT("ShadingModel");
-		case ETypeKind::Texture: return TEXT("Texture");
-		case ETypeKind::RuntimeVirtualTexture: return TEXT("RuntimeVirtualTexture");
-		case ETypeKind::ParameterCollection: return TEXT("ParameterCollection");
-		case ETypeKind::SubstrateData: return TEXT("SubstrateData");
-		case ETypeKind::VTPageTableResult: return TEXT("VTPageTableResult");
+		CASE(Poison)
+		CASE(Void)
+		CASE(Primitive)
+		CASE(Aggregate)
+		CASE(Texture2D)
+		CASE(TextureCube)
+		CASE(Texture2DArray)
+		CASE(TextureCubeArray)
+		CASE(Texture3D)
+		CASE(TextureExternal)
+		CASE(VirtualTexture)
+		CASE(RuntimeVirtualTexture)
+		CASE(ParameterCollection)
+		CASE(SubstrateData)
+		CASE(VTPageTableResult)
 		default: UE_MIR_UNREACHABLE();
 	}
+	
+	#undef CASE
 }
 
 bool ScalarKindIsArithmetic(EScalarKind Kind)
 {
-	return Kind != EScalarKind::Bool;
+	return Kind != EScalarKind::Boolean;
 }
 
 bool ScalarKindIsAnyFloat(EScalarKind Kind)
@@ -40,8 +49,8 @@ const TCHAR* ScalarKindToString(EScalarKind Kind)
 {
 	switch (Kind)
 	{
-		case EScalarKind::Bool: return TEXT("bool");
-		case EScalarKind::Int: return TEXT("int");
+		case EScalarKind::Boolean: return TEXT("bool");
+		case EScalarKind::Integer: return TEXT("int");
 		case EScalarKind::Float: return TEXT("MaterialFloat");
 		case EScalarKind::Double: return TEXT("FLWCScalar");
 		default: UE_MIR_UNREACHABLE();
@@ -97,11 +106,15 @@ FType FType::FromMaterialValueType(EMaterialValueType Type)
 		case MCT_Float2: return FType::MakeFloatVector(2);
 		case MCT_Float3: return FType::MakeFloatVector(3);
 		case MCT_Float4: return FType::MakeFloatVector(4);
-		case MCT_Texture2D: return FType::MakeTexture();
-		case MCT_TextureCube: return FType::MakeTexture();
-		case MCT_Texture2DArray: return FType::MakeTexture();
-		case MCT_TextureCubeArray: return FType::MakeTexture();
-		case MCT_VolumeTexture: return FType::MakeTexture();
+		case MCT_TextureVirtual: return FType::MakeVirtualTexture();
+		case MCT_Texture2D: return FType::MakeTexture2D();
+		case MCT_TextureCube: return FType::MakeTextureCube();
+		case MCT_Texture2DArray: return FType::MakeTexture2DArray();
+		case MCT_TextureCubeArray: return FType::MakeTextureCubeArray();
+		case MCT_VolumeTexture: return FType::MakeTexture3D();
+		case MCT_TextureExternal: return FType::MakeTextureExternal();
+		case MCT_TextureMeshPaint: return FType::MakeVirtualTexture();
+		case MCT_ShadingModel: return FType::MakeIntScalar();
 		case MCT_StaticBool: return FType::MakeBoolScalar();
 		case MCT_UInt1: return FType::MakeIntScalar();
 		case MCT_UInt2: return FType::MakeIntVector(2);
@@ -115,7 +128,8 @@ FType FType::FromMaterialValueType(EMaterialValueType Type)
 		case MCT_Float3x3: return FType::MakeFloat(3, 3);
 		case MCT_Float4x4: return FType::MakeFloat(4, 4);
 		case MCT_LWCMatrix: return FType::MakeDouble(4, 4);
-		case MCT_MaterialAttributes: return FType::MakeAggregate(UMaterialAggregate::GetMaterialAttributes());
+		case MCT_MaterialAttributes: return FType::MakeAggregate(MaterialAttributesAggregate::Get());
+		case MCT_Substrate: return FType::MakeSubstrateData();
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -127,7 +141,7 @@ FType FType::FromMaterialParameterType(EMaterialParameterType Type)
 		case EMaterialParameterType::Scalar: return FType::MakeFloatScalar();
 		case EMaterialParameterType::Vector: return FType::MakeFloatVector(4);
 		case EMaterialParameterType::DoubleVector: return FType::MakeDoubleVector(4);
-		case EMaterialParameterType::Texture: return FType::MakeTexture();
+		case EMaterialParameterType::Texture: return FType::MakeTexture2D();
 		case EMaterialParameterType::TextureCollection: UE_MIR_TODO();
 		case EMaterialParameterType::ParameterCollection: UE_MIR_TODO();
 		case EMaterialParameterType::Font: UE_MIR_TODO();
@@ -181,17 +195,52 @@ FType FType::MakeParameterCollection()
 	return Type;
 }
 
-FType FType::MakeShadingModel()
+FType FType::MakeTexture2D()
 {
 	FType Type{};
-	Type.Kind = ETypeKind::ShadingModel;
+	Type.Kind = ETypeKind::Texture2D;
 	return Type;
 }
 
-FType FType::MakeTexture()
+FType FType::MakeTextureCube()
 {
 	FType Type{};
-	Type.Kind = ETypeKind::Texture;
+	Type.Kind = ETypeKind::TextureCube;
+	return Type;
+}
+
+FType FType::MakeTexture2DArray()
+{
+	FType Type{};
+	Type.Kind = ETypeKind::Texture2DArray;
+	return Type;
+}
+
+FType FType::MakeTextureCubeArray()
+{
+	FType Type{};
+	Type.Kind = ETypeKind::TextureCubeArray;
+	return Type;
+}
+
+FType FType::MakeTexture3D()
+{
+	FType Type{};
+	Type.Kind = ETypeKind::Texture3D;
+	return Type;
+}
+
+FType FType::MakeTextureExternal()
+{
+	FType Type{};
+	Type.Kind = ETypeKind::TextureExternal;
+	return Type;
+}
+
+FType FType::MakeVirtualTexture()
+{
+	FType Type{};
+	Type.Kind = ETypeKind::VirtualTexture;
 	return Type;
 }
 
@@ -223,8 +272,8 @@ FString FType::GetSpelling() const
 		FString Spelling;
 		switch (Primitive.ScalarKind)
 		{
-			case EScalarKind::Bool:Spelling.Append(TEXT("bool")); break;
-			case EScalarKind::Int: Spelling.Append(TEXT("int")); break;
+			case EScalarKind::Boolean:Spelling.Append(TEXT("bool")); break;
+			case EScalarKind::Integer: Spelling.Append(TEXT("int")); break;
 			case EScalarKind::Float: Spelling.Append(TEXT("float")); break;
 			case EScalarKind::Double:
 				if (Primitive.IsScalar())
@@ -287,47 +336,46 @@ UE::Shader::EValueType FType::ToValueType() const
 {
 	using namespace UE::Shader;
 
-	if (AsPrimitive())
+	switch (Kind)
 	{
-		if (Primitive.IsMatrix())
-		{
-			if (Primitive.NumRows == 4 && Primitive.NumColumns == 4)
+		case ETypeKind::Primitive:
+			if (Primitive.IsMatrix())
 			{
-				if (Primitive.ScalarKind == EScalarKind::Float)
+				if (Primitive.NumRows == 4 && Primitive.NumColumns == 4)
 				{
-					return EValueType::Float4x4;
+					if (Primitive.ScalarKind == EScalarKind::Float)
+					{
+						return EValueType::Float4x4;
+					}
+					else if (Primitive.ScalarKind == EScalarKind::Double)
+					{
+						return Primitive.bIsLWCInverseMatrix ? EValueType::DoubleInverse4x4 : EValueType::Double4x4;
+					}
+					else
+					{
+						return EValueType::Numeric4x4;
+					}
 				}
-				else if (Primitive.ScalarKind == EScalarKind::Double)
-				{
-					return Primitive.bIsLWCInverseMatrix ? EValueType::DoubleInverse4x4 : EValueType::Double4x4;
-				}
-				else
-				{
-					return EValueType::Numeric4x4;
-				}
+
+				return EValueType::Any;
 			}
 
-			return EValueType::Any;
-		}
+			check(Primitive.NumRows < 4 && Primitive.NumColumns <= 4);
 
-		check(Primitive.NumRows < 4 && Primitive.NumColumns <= 4);
+			switch (Primitive.ScalarKind)
+			{
+				case EScalarKind::Boolean: return (EValueType)((int)EValueType::Bool1 + Primitive.NumColumns - 1);
+				case EScalarKind::Integer: 	return (EValueType)((int)EValueType::Int1 + Primitive.NumColumns - 1);
+				case EScalarKind::Float: return (EValueType)((int)EValueType::Float1 + Primitive.NumColumns - 1);
+				case EScalarKind::Double:	return (EValueType)((int)EValueType::Double1 + Primitive.NumColumns - 1);
+				default: UE_MIR_UNREACHABLE();
+			}
 
-		switch (Primitive.ScalarKind)
-		{
-			case EScalarKind::Bool: return (EValueType)((int)EValueType::Bool1 + Primitive.NumColumns - 1);
-			case EScalarKind::Int: 	return (EValueType)((int)EValueType::Int1 + Primitive.NumColumns - 1);
-			case EScalarKind::Float: return (EValueType)((int)EValueType::Float1 + Primitive.NumColumns - 1);
-			case EScalarKind::Double:	return (EValueType)((int)EValueType::Double1 + Primitive.NumColumns - 1);
-			default: UE_MIR_UNREACHABLE();
-		}
-	}
-	else if (Is(ETypeKind::Aggregate))
-	{
-		return EValueType::Struct;
-	}
-	else
-	{
-		return EValueType::Object;
+		case ETypeKind::Aggregate:
+			return EValueType::Struct;
+
+		default:
+			return EValueType::Object;
 	}
 }
 
@@ -343,6 +391,27 @@ bool FType::operator==(FType Other) const
 		case ETypeKind::Aggregate: return Aggregate == Other.Aggregate;
 		default: return true;
 	}
+}
+
+uint32 GetTypeHash(const FType& T)
+{
+	uint32 Hash = ::GetTypeHash((uint32)T.Kind);
+	if (T.Kind == ETypeKind::Primitive)
+	{
+		static_assert(sizeof(FPrimitive) == sizeof(uint32));
+		union
+		{
+			FPrimitive Primitive;
+			uint32     Uint;
+		} Test;
+		Test.Primitive = T.Primitive;
+		Hash = HashCombine(Hash,::GetTypeHash(Test.Uint));
+	}
+	else if (T.Kind == ETypeKind::Aggregate)
+	{
+		Hash = HashCombine(Hash, ::GetTypeHash(T.Aggregate));
+	}
+	return Hash;
 }
 
 } // namespace MIR

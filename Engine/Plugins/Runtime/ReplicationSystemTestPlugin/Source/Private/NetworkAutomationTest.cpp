@@ -50,7 +50,7 @@ void FNetworkAutomationTestSuiteFixture::PreSetUp()
 {
 	if (FNetworkAutomationTestConfig::GetVerboseLogging())
 	{
-		UE_LOG(LogNetworkAutomationTest, Display, TEXT("Running TestCase %ls"), GetName());
+		UE_LOGF(LogNetworkAutomationTest, Display, "Running TestCase %ls", GetName());
 	}
 
 	Stats = FNetworkAutomationTestStats();
@@ -149,7 +149,7 @@ void FNetworkAutomationTestStatsSummary::AddTestResult(const TCHAR* TestName, co
 
 void PrintNetworkAutomationTestSummary()
 {
-	UE_LOG(LogNetworkAutomationTest, Display, TEXT("\n-----------------------------\nNetworkAutomationTest Summary\n-----------------------------\nTests executed: %zu\nTests succeeded: %zu\nTests failed: %zu\nTests with warnings: %zu\n-----------------------------"), NetworkAutomationTestStatsSummary.TestCount, NetworkAutomationTestStatsSummary.SuccessCount, SIZE_T(NetworkAutomationTestStatsSummary.TestsWithFailures.Num()), SIZE_T(NetworkAutomationTestStatsSummary.TestsWithWarnings.Num()));
+	UE_LOGF(LogNetworkAutomationTest, Display, "\n-----------------------------\nNetworkAutomationTest Summary\n-----------------------------\nTests executed: %zu\nTests succeeded: %zu\nTests failed: %zu\nTests with warnings: %zu\n-----------------------------", NetworkAutomationTestStatsSummary.TestCount, NetworkAutomationTestStatsSummary.SuccessCount, SIZE_T(NetworkAutomationTestStatsSummary.TestsWithFailures.Num()), SIZE_T(NetworkAutomationTestStatsSummary.TestsWithWarnings.Num()));
 
 	if (NetworkAutomationTestStatsSummary.TestsWithFailures.Num())
 	{
@@ -157,7 +157,7 @@ void PrintNetworkAutomationTestSummary()
 		{
 			const TCHAR* Name = It.Key();
 			const FNetworkAutomationTestStats& Stats = It.Value();
-			UE_LOG(LogNetworkAutomationTest, Display, TEXT("Test %ls failed with %zu errors and %zu warnings"), Name, Stats.FailureCount, Stats.WarningCount);
+			UE_LOGF(LogNetworkAutomationTest, Display, "Test %ls failed with %zu errors and %zu warnings", Name, Stats.FailureCount, Stats.WarningCount);
 		}
 	}
 
@@ -167,7 +167,7 @@ void PrintNetworkAutomationTestSummary()
 		{
 			const TCHAR* Name = It.Key();
 			const FNetworkAutomationTestStats& Stats = It.Value();
-			UE_LOG(LogNetworkAutomationTest, Display, TEXT("Test %ls had %zu warnings"), Name, Stats.WarningCount);
+			UE_LOGF(LogNetworkAutomationTest, Display, "Test %ls had %zu warnings", Name, Stats.WarningCount);
 		}
 	}
 }

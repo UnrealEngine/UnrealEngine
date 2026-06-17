@@ -10,7 +10,7 @@
 
 #include "InputPoseTrait.generated.h"
 
-USTRUCT(meta = (DisplayName = "Input Pose", ShowTooltip=true))
+USTRUCT(meta = (Deprecated = "5.8", DisplayName = "Input Pose (Outdated)", ShowTooltip=true))
 struct FAnimNextInputPoseTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
@@ -36,5 +36,8 @@ namespace UE::UAF
 
 		// IEvaluate impl
 		virtual void PreEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const override;
+
+		// FTrait interface
+		virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 	};
 }

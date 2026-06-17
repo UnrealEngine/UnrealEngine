@@ -10,6 +10,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
+#include "ProfilingDebugging/BootProfiling.h"
 #include "Misc/CommandLine.h"
 #include "Modules/ModuleManager.h"
 #include "GenericPlatform/GenericPlatformDriver.h"
@@ -19,13 +20,10 @@
 #include "RHIFwd.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHICommandList.h"
-#include "RHIImmutableSamplerState.h"
 #include "RHIStrings.h"
 #include "RHITextureReference.h"
 #include "RHIAllocators.h"
-
-static_assert(sizeof(FRayTracingGeometryInstance) <= 104,
-	"Ray tracing instance descriptor is expected to be no more than 104 bytes, as there may be a very large number of them.");
+#include "RenderTracing.h"
 
 #ifndef PLATFORM_ALLOW_NULL_RHI
 	#define PLATFORM_ALLOW_NULL_RHI		0
@@ -35,6 +33,8 @@ static_assert(sizeof(FRayTracingGeometryInstance) <= 104,
 FDynamicRHI* GDynamicRHI = NULL;
 RHIGetGPUUsageType RHIGetGPUUsage = nullptr;
 bool bDriverDenylistMessageShown = false;
+bool GDynamicRHIIgnoredSM5Preference = false;
+FString GDynamicRHIIgnoredPreferredRHI;
 
 static int32 GWarnOfBadDrivers = true;
 static FAutoConsoleVariableRef CVarWarnOfBadDrivers(
@@ -89,12 +89,15 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 
 	if (GRHIVendorId == 0)
 	{
-		UE_LOG(LogRHI, Log, TEXT("Skipping Driver Check, no vendor ID set."));
+		UE_LOGF(LogRHI, Log, "Skipping driver check, no vendor ID set.");
 		return;
 	}
 
+	UE_LOGF(LogRHI, Log, "Performing driver check for denylisted drivers.");
+
 	FGPUDriverInfo DriverInfo;
 	DriverInfo.VendorId = GRHIVendorId;
+	DriverInfo.AdapterGeneration = GRHIGlobals.GpuInfo.AdapterGeneration;
 	DriverInfo.DeviceDescription = GRHIAdapterName;
 	DriverInfo.ProviderName = TEXT("Unknown");
 	DriverInfo.InternalDriverVersion = GRHIAdapterInternalDriverVersion;
@@ -102,28 +105,11 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 	DriverInfo.DriverDate = GRHIAdapterDriverDate;
 	DriverInfo.RHIName = GDynamicRHI ? GDynamicRHI->GetName() : FString();
 
-	FGPUDriverHelper DetectedGPUHardware(DriverInfo);
-
 	// Pre-GCN GPUs usually don't support updating to latest driver
 	// But it is unclear what is the latest version supported as it varies from card to card
 	// So just don't complain if pre-gcn
 	if (DriverInfo.IsValid() && !GRHIDeviceIsAMDPreGCNArchitecture)
 	{
-		TOptional<FDriverDenyListEntry> DenyListEntry = DetectedGPUHardware.FindDriverDenyListEntry();
-
-		GRHIAdapterDriverOnDenyList = DenyListEntry.IsSet() && DenyListEntry->IsValid();
-		FGenericCrashContext::SetEngineData(TEXT("RHI.DriverDenylisted"), GRHIAdapterDriverOnDenyList ? TEXT("true") : TEXT("false"));
-
-		if(!GRHIAdapterDriverOnDenyList)
-		{
-			return;
-		}
-
-		TOptional<FSuggestedDriverEntry> SuggestedDriver = DetectedGPUHardware.FindSuggestedDriverVersion();
-		const FString SuggestedDriverString = SuggestedDriver ? SuggestedDriver->SuggestedDriverVersion : FString(TEXT("Unknown"));
-
-		UE_LOG(LogRHI, Warning, TEXT("Out of date driver found. Using: '%s' Suggested: '%s'"), *DriverInfo.UserDriverVersion, (SuggestedDriver ? *SuggestedDriver->SuggestedDriverVersion : TEXT("Unknown")));
-
 		TArray<FString> DeviceCanUpdateDriverList;
 		GConfig->GetArray(TEXT("Devices"), TEXT("DeviceCanUpdateDriverList"), DeviceCanUpdateDriverList, GHardwareIni);
 
@@ -146,10 +132,33 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 			if (DriverInfo.VendorId && GRHIDeviceId &&
 				DriverInfo.VendorId == VendorIdInt && GRHIDeviceId == DeviceIdInt)
 			{
+				int32 DriverGeneration = 0;
+				if (FParse::Value(Line + 1, TEXT("DriverGeneration="), DriverGeneration) && (DriverGeneration > 0))
+				{
+					// Allow config to override vendor API queries.
+					DriverInfo.AdapterGeneration = DriverGeneration;
+					UE_LOGF(LogRHI, Log, "Overriding AdapterGeneration %u with DriverGeneration %d", GRHIGlobals.GpuInfo.AdapterGeneration, DriverGeneration);
+					GRHIGlobals.GpuInfo.AdapterGeneration = DriverGeneration;
+				}
+
 				bDeviceCanUpdateDriver = true;
 				break;
 			}
 		}
+
+		FGPUDriverHelper DetectedGPUHardware(DriverInfo);
+		TOptional<FDriverDenyListEntry> DenyListEntry = DetectedGPUHardware.FindDriverDenyListEntry();
+
+		GRHIAdapterDriverOnDenyList = DenyListEntry.IsSet() && DenyListEntry->IsValid();
+		FGenericCrashContext::SetEngineData(TEXT("RHI.DriverDenylisted"), GRHIAdapterDriverOnDenyList ? TEXT("true") : TEXT("false"));
+
+		if(!GRHIAdapterDriverOnDenyList)
+		{
+			return;
+		}
+
+		const FString SuggestedDriverString = DetectedGPUHardware.FindSuggestedDriverVersion();
+		UE_LOGF(LogRHI, Warning, "Out of date driver found. Using: '%ls' Suggested: '%ls'", *DriverInfo.UserDriverVersion, (SuggestedDriverString.IsEmpty() ? TEXT("Unknown") : *SuggestedDriverString));
 
 		// Only alert users who are capable of updating their driver. Assume vendors with an empty list can always update.
 		// The warning message can also be suppressed with r.WarnOfBadDrivers=0.
@@ -158,6 +167,8 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 
 		if (bShowPrompt)
 		{
+			UE_LOGF(LogRHI, Log, "Current driver is denylisted.");
+
 			// Note: we don't localize the vendor's name.
 			FString VendorString = DriverInfo.ProviderName;
 			FText HyperlinkText;
@@ -189,16 +200,16 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 			Args.Add(TEXT("InstalledVer"), FText::FromString(DriverInfo.UserDriverVersion));
 
 			// Find the best driver version to recommend.
-			if (SuggestedDriver)
+			if (!SuggestedDriverString.IsEmpty())
 			{
 				// Suggest the latest too, if not denylisted.
 				if (!DenyListEntry->AppliesToLatestDrivers())
 				{
-					Args.Add(TEXT("RecommendedVer"), FText::Format(NSLOCTEXT("MessageDialog", "SuggestedDriverOrLatest", "{0} or latest driver available"), FText::FromString(SuggestedDriver->SuggestedDriverVersion)));
+					Args.Add(TEXT("RecommendedVer"), FText::Format(NSLOCTEXT("MessageDialog", "SuggestedDriverOrLatest", "{0} or latest driver available"), FText::FromString(SuggestedDriverString)));
 				}
 				else
 				{
-					Args.Add(TEXT("RecommendedVer"), FText::FromString(SuggestedDriver->SuggestedDriverVersion));
+					Args.Add(TEXT("RecommendedVer"), FText::FromString(SuggestedDriverString));
 				}
 			}
 			else
@@ -220,7 +231,9 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 
 
 			FText Title = NSLOCTEXT("MessageDialog", "TitleVideoCardDriverIssue", "WARNING: Known issues with graphics driver");
+			const double DialogStartTime = FPlatformTime::Seconds();
 			EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::YesNo, LocalizedMsg, Title);
+			FBootProfiling::AddBlockingDialogDuration(FPlatformTime::Seconds() - DialogStartTime);
 			if (Response == EAppReturnType::Yes)
 			{
 				FPlatformProcess::LaunchURL(*HyperlinkText.ToString(), nullptr, nullptr);
@@ -229,15 +242,15 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 			if (GBadDriverWarningIsFatal)
 			{
 				// Force a fatal error depending on CVar.
-				UE_LOG(LogRHI, Fatal, TEXT("Fatal crash requested when graphics drivers are out of date.\n")
-					TEXT("To prevent this crash, please update drivers."));
+				UE_LOGF(LogRHI, Fatal, "Fatal crash requested when graphics drivers are out of date.\n"
+					"To prevent this crash, please update drivers.");
 			}
 #endif
 			bDriverDenylistMessageShown = true;
 		}
 		else
 		{
-			UE_LOG(LogRHI, Warning, TEXT("Running with bad GPU drivers but warning dialog will not be shown: bDeviceCanUpdateDriver=%d, VendorHasEntries=%d, IsUnattended=%d, r.WarnOfBadDrivers=%d"), bDeviceCanUpdateDriver, bVendorHasEntries, FApp::IsUnattended(), GWarnOfBadDrivers);
+			UE_LOGF(LogRHI, Warning, "Running with bad GPU drivers but warning dialog will not be shown: bDeviceCanUpdateDriver=%d, VendorHasEntries=%d, IsUnattended=%d, r.WarnOfBadDrivers=%d", bDeviceCanUpdateDriver, bVendorHasEntries, FApp::IsUnattended(), GWarnOfBadDrivers);
 		}
 	}
 }
@@ -266,8 +279,8 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 		if (GBadDriverWarningIsFatal)
 		{
 			// Force a fatal error depending on CVar
-		UE_LOG(LogRHI, Fatal, TEXT("Fatal crash requested when graphics drivers are out of date.\n")
-			TEXT("To prevent this crash, please update macOS."));
+		UE_LOGF(LogRHI, Fatal, "Fatal crash requested when graphics drivers are out of date.\n"
+			"To prevent this crash, please update macOS.");
 		}
 #endif
 		bDriverDenylistMessageShown = true;
@@ -300,7 +313,6 @@ void RHIInit(bool bHasEditorToken)
 			if (GDynamicRHI)
 			{
 #if PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_UNIX
-
 				// Get driver version. Creating GDynamicRHI is expected to set GRHIAdapterName.
 				FGPUDriverInfo GPUDriverInfo = FPlatformMisc::GetGPUDriverInfo(GRHIAdapterName);
 				if (GPUDriverInfo.IsValid())
@@ -312,10 +324,10 @@ void RHIInit(bool bHasEditorToken)
 					GRHIAdapterDriverDate = GPUDriverInfo.DriverDate;
 				}
 
-				UE_LOG(LogRHI, Log, TEXT("RHI Adapter Info:"));
-				UE_LOG(LogRHI, Log, TEXT("            Name: %s"), *GRHIAdapterName);
-				UE_LOG(LogRHI, Log, TEXT("  Driver Version: %s (internal:%s, unified:%s)"), *GRHIAdapterUserDriverVersion, *GRHIAdapterInternalDriverVersion, *GPUDriverInfo.GetUnifiedDriverVersion());
-				UE_LOG(LogRHI, Log, TEXT("     Driver Date: %s"), *GRHIAdapterDriverDate);
+				UE_LOGF(LogRHI, Log, "RHI Adapter Info:");
+				UE_LOGF(LogRHI, Log, "            Name: %ls", *GRHIAdapterName);
+				UE_LOGF(LogRHI, Log, "  Driver Version: %ls (internal:%ls, unified:%ls)", *GRHIAdapterUserDriverVersion, *GRHIAdapterInternalDriverVersion, *GPUDriverInfo.GetUnifiedDriverVersion());
+				UE_LOGF(LogRHI, Log, "     Driver Date: %ls", *GRHIAdapterDriverDate);
 
 				RHIDetectAndWarnOfBadDrivers(bHasEditorToken);
 #endif
@@ -323,13 +335,13 @@ void RHIInit(bool bHasEditorToken)
 				GDynamicRHI->Init();
 
 				// Validation of contexts.
-				GRHICommandList.GetImmediateCommandList().GetContext();
+				FRHICommandListImmediate::Get().GetContext();
 				check(GIsRHIInitialized);
 
 				// Set default GPU mask to all GPUs. This is necessary to ensure that any commands
 				// that create and initialize resources are executed on all GPUs. Scene rendering
 				// will restrict itself to a subset of GPUs as needed.
-				GRHICommandList.GetImmediateCommandList().SetGPUMask(FRHIGPUMask::All());
+				FRHICommandListImmediate::Get().SetGPUMask(FRHIGPUMask::All());
 
 				FString FeatureLevelString;
 				GetFeatureLevelName(GMaxRHIFeatureLevel, FeatureLevelString);
@@ -349,6 +361,8 @@ void RHIInit(bool bHasEditorToken)
 				FGenericCrashContext::SetEngineData(TEXT("RHI.InternalDriverVersion"), GRHIAdapterInternalDriverVersion);
 				FGenericCrashContext::SetEngineData(TEXT("RHI.DriverDate"), GRHIAdapterDriverDate);
 				FGenericCrashContext::SetEngineData(TEXT("RHI.FeatureLevel"), FeatureLevelString);
+				FGenericCrashContext::SetEngineData(TEXT("RHI.IgnoredSM5Preference"), GDynamicRHIIgnoredSM5Preference ? TEXT("True") : TEXT("False"));
+				FGenericCrashContext::SetEngineData(TEXT("RHI.IgnoredPreferredRHI"), GDynamicRHIIgnoredPreferredRHI);
 				FGenericCrashContext::SetEngineData(TEXT("RHI.GPUVendor"), RHIVendorIdToString());
 				FGenericCrashContext::SetEngineData(TEXT("RHI.DeviceId"), FString::Printf(TEXT("%04X"), GRHIDeviceId));
 			}
@@ -362,6 +376,7 @@ void RHIInit(bool bHasEditorToken)
 		}
 
 		check(GDynamicRHI);
+		IF_RENDER_TRACING_ENABLED(RenderTracing::Initialize());
 	}
 
 #if WITH_EDITOR
@@ -379,7 +394,7 @@ void RHIInit(bool bHasEditorToken)
 			{
 				if (GetMaxSupportedFeatureLevel(OverrideShaderPlatform) == GMaxRHIFeatureLevel)
 				{
-					UE_LOG(LogRHI, Log, TEXT("Overriding shader platform to use from %s to %s"),
+					UE_LOGF(LogRHI, Log, "Overriding shader platform to use from %ls to %ls",
 						*LexToString(GMaxRHIShaderPlatform, false),
 						*LexToString(OverrideShaderPlatform, false));
 
@@ -388,7 +403,7 @@ void RHIInit(bool bHasEditorToken)
 				}
 				else
 				{
-					UE_LOG(LogRHI, Log, TEXT("Cannot override to use shaderplatform %s, its max feature level %s does not match current max feature level %s"),
+					UE_LOGF(LogRHI, Log, "Cannot override to use shaderplatform %ls, its max feature level %ls does not match current max feature level %ls",
 						*LexToString(OverrideShaderPlatform, false),
 						*LexToString(GetMaxSupportedFeatureLevel(OverrideShaderPlatform)),
 						*LexToString(GMaxRHIFeatureLevel)
@@ -397,12 +412,12 @@ void RHIInit(bool bHasEditorToken)
 			}
 			else
 			{
-				UE_LOG(LogRHI, Log, TEXT("Cannot override to use shader platform %s, it is not a preview platform"), *LexToString(OverrideShaderPlatform, false));
+				UE_LOGF(LogRHI, Log, "Cannot override to use shader platform %ls, it is not a preview platform", *LexToString(OverrideShaderPlatform, false));
 			}
 		}
 		else
 		{
-			UE_LOG(LogRHI, Log, TEXT("Shader platform %s is not a valid platform, cannot use it."), *LexToString(OverrideShaderPlatform, false));
+			UE_LOGF(LogRHI, Log, "Shader platform %ls is not a valid platform, cannot use it.", *LexToString(OverrideShaderPlatform, false));
 		}
 	}
 #endif
@@ -414,6 +429,8 @@ void RHIInit(bool bHasEditorToken)
 	CSV_METADATA(TEXT("RHIName"), GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1 ? *(FString(GDynamicRHI->GetName()) + TEXT("_ES31")) : GDynamicRHI->GetName());
 	CSV_METADATA(TEXT("RHIFeatureLevel"), *LexToString(GMaxRHIFeatureLevel));
 	CSV_METADATA(TEXT("ShaderPlatform"), *LexToString(GetFeatureLevelShaderPlatform(GMaxRHIFeatureLevel)));
+	CSV_METADATA(TEXT("GPU"), *GRHIGlobals.GpuInfo.AdapterName.TrimStartAndEnd());
+	CSV_METADATA(TEXT("GPUDriver"), *GRHIGlobals.GpuInfo.AdapterUserDriverVersion.TrimStartAndEnd());
 }
 
 void RHIPostInit(const TArray<uint32>& InPixelFormatByteWidth)
@@ -437,7 +454,7 @@ void RHIExit()
 		PipelineStateCache::Shutdown();
 
 		// Flush any potential commands queued before we shut things down.
-		FRHICommandListExecutor::GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+		FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 
 		// Destruct the dynamic RHI.
 		GDynamicRHI->Shutdown();
@@ -451,8 +468,8 @@ void RHIExit()
 	else if (GUsingNullRHI)
 	{
 		// If we are using NullRHI flush the command list here in case somethings has been added to the command list during exit calls
-		FRHICommandListExecutor::GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
-		FRHICommandListExecutor::GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+		FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+		FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 	}
 
 	GRHICommandList.CleanupGraphEvents();
@@ -462,7 +479,14 @@ FDynamicRHI::~FDynamicRHI() = default;
 
 void FDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmdList)
 {
-	RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread, ERHISubmitFlags::EndFrame);
+	ERHISubmitFlags Flags = ERHISubmitFlags::EndFrame;
+
+	if (UE::RHI::GPUProfiler::ShouldProfileNextFrame())
+	{
+		EnumAddFlags(Flags, ERHISubmitFlags::ProfileNextFrame);
+	}
+
+	RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread, Flags);
 }
 
 // Default fallback; will not work for non-8-bit surfaces and it's extremely slow.
@@ -507,12 +531,12 @@ void FDynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* Texture, FIntRect Rect,
 
 void FDynamicRHI::EnableIdealGPUCaptureOptions(bool bEnabled)
 {
-	UE_LOG(LogRHI, Display, TEXT("Setting GPU Capture Options: %i"), bEnabled ? 1 : 0);
+	UE_LOGF(LogRHI, Display, "Setting GPU Capture Options: %i", bEnabled ? 1 : 0);
 
 	// Draw Events
 	if (bEnabled != (GetEmitDrawEvents() != 0))
 	{
-		UE_LOG(LogRHI, Display, TEXT("Toggling draw events: %i"), bEnabled ? 1 : 0);
+		UE_LOGF(LogRHI, Display, "Toggling draw events: %i", bEnabled ? 1 : 0);
 		SetEmitDrawEvents(bEnabled);
 	}
 
@@ -522,7 +546,7 @@ void FDynamicRHI::EnableIdealGPUCaptureOptions(bool bEnabled)
 	{
 		if (bEnabled != (ShowMaterialDrawEventVar->GetInt() != 0))
 		{
-			UE_LOG(LogRHI, Display, TEXT("Toggling showmaterialdrawevents: %i"), bEnabled ? 1 : 0);
+			UE_LOGF(LogRHI, Display, "Toggling showmaterialdrawevents: %i", bEnabled ? 1 : 0);
 			ShowMaterialDrawEventVar->Set(bEnabled ? -1 : 0);
 		}
 	}
@@ -533,12 +557,12 @@ void FDynamicRHI::EnableIdealGPUCaptureOptions(bool bEnabled)
 	{
 		if (bEnabled)
 		{
-			UE_LOG(LogRHI, Display, TEXT("Enabling full RDG events (r.RDG.Events 3)"));
+			UE_LOGF(LogRHI, Display, "Enabling full RDG events (r.RDG.Events 3)");
 			RDGEvents->Set(3, ECVF_SetByCode);
 		}
 		else
 		{
-			UE_LOG(LogRHI, Display, TEXT("Resetting RDG events to default (r.RDG.Events)"));
+			UE_LOGF(LogRHI, Display, "Resetting RDG events to default (r.RDG.Events)");
 			RDGEvents->Unset(ECVF_SetByCode);
 		}
 	}
@@ -568,12 +592,12 @@ void FDynamicRHI::RHIUpdateTextureReference(FRHICommandListBase& RHICmdList, FRH
 
 void FDynamicRHI::RHIVirtualTextureSetFirstMipInMemory(FRHICommandListImmediate& RHICmdList, FRHITexture* TextureRHI, uint32 FirstMip)
 {
-	UE_LOG(LogRHI, Fatal, TEXT("The current RHI does not implement support for virtually allocated textures."));
+	UE_LOGF(LogRHI, Fatal, "The current RHI does not implement support for virtually allocated textures.");
 }
 
 void FDynamicRHI::RHIVirtualTextureSetFirstMipVisible(FRHICommandListImmediate& RHICmdList, FRHITexture* TextureRHI, uint32 FirstMip)
 {
-	UE_LOG(LogRHI, Fatal, TEXT("The current RHI does not implement support for virtually allocated textures."));
+	UE_LOGF(LogRHI, Fatal, "The current RHI does not implement support for virtually allocated textures.");
 }
 
 uint64 FDynamicRHI::RHIGetMinimumAlignmentForBufferBackedSRV(EPixelFormat Format)
@@ -587,34 +611,41 @@ uint64 FDynamicRHI::RHIComputeStatePrecachePSOHash(const FGraphicsPipelineStateI
 	{
 		uint32 VertexDeclaration;
 		uint32 VertexShader;
+		uint32 VertexShaderSpecConsts;
 		uint32 PixelShader;
+		uint32 PixelShaderSpecConsts;
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 		uint32 GeometryShader;
+		uint32 GeometryShaderSpecConsts;
 #endif // PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 		uint32 MeshShader;
+		uint32 MeshShaderSpecConsts;
 #endif // PLATFORM_SUPPORTS_MESH_SHADERS
 		uint32 BlendState;
 		uint32 RasterizerState;
 		uint32 DepthStencilState;
-		uint32 ImmutableSamplerState;
 
 		uint32 DrawShadingRate : 8;
 		uint32 PrimitiveType : 8;
 		uint32 bDepthBounds : 1;
 		uint32 Unused : 15;
 	} HashKey;
-
+	 
 	FMemory::Memzero(&HashKey, sizeof(FHashKey));
 
 	HashKey.VertexDeclaration = Initializer.BoundShaderState.VertexDeclarationRHI ? Initializer.BoundShaderState.VertexDeclarationRHI->GetPrecachePSOHash() : 0;
 	HashKey.VertexShader = Initializer.BoundShaderState.GetVertexShader() ? GetTypeHash(Initializer.BoundShaderState.GetVertexShader()->GetHash()) : 0;
+	HashKey.VertexShaderSpecConsts = Initializer.BoundShaderState.VertexShaderSpecializationConstants.Num() ? GetArrayHash(Initializer.BoundShaderState.VertexShaderSpecializationConstants.GetData(), Initializer.BoundShaderState.VertexShaderSpecializationConstants.NumBytes()) : 0;
 	HashKey.PixelShader = Initializer.BoundShaderState.GetPixelShader() ? GetTypeHash(Initializer.BoundShaderState.GetPixelShader()->GetHash()) : 0;
+	HashKey.PixelShaderSpecConsts = Initializer.BoundShaderState.PixelShaderSpecializationConstants.Num() ? GetArrayHash(Initializer.BoundShaderState.PixelShaderSpecializationConstants.GetData(), Initializer.BoundShaderState.PixelShaderSpecializationConstants.NumBytes()) : 0;
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 	HashKey.GeometryShader = Initializer.BoundShaderState.GetGeometryShader() ? GetTypeHash(Initializer.BoundShaderState.GetGeometryShader()->GetHash()) : 0;
+	HashKey.GeometryShaderSpecConsts = Initializer.BoundShaderState.GeometryShaderSpecializationConstants.Num() ? GetArrayHash(Initializer.BoundShaderState.GeometryShaderSpecializationConstants.GetData(), Initializer.BoundShaderState.GeometryShaderSpecializationConstants.NumBytes()) : 0;
 #endif
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 	HashKey.MeshShader = Initializer.BoundShaderState.GetMeshShader() ? GetTypeHash(Initializer.BoundShaderState.GetMeshShader()->GetHash()) : 0;
+	HashKey.MeshShaderSpecConsts = Initializer.BoundShaderState.MeshShaderSpecializationConstants.Num() ? GetArrayHash(Initializer.BoundShaderState.MeshShaderSpecializationConstants.GetData(), Initializer.BoundShaderState.MeshShaderSpecializationConstants.NumBytes()) : 0;
 #endif
 
 	FBlendStateInitializerRHI BlendStateInitializerRHI;
@@ -632,9 +663,6 @@ uint64 FDynamicRHI::RHIComputeStatePrecachePSOHash(const FGraphicsPipelineStateI
 	{
 		HashKey.DepthStencilState = GetTypeHash(DepthStencilStateInitializerRHI);
 	}
-
-	// Ignore immutable samplers for now
-	//HashKey.ImmutableSamplerState = GetTypeHash(ImmutableSamplerState);
 
 	HashKey.DrawShadingRate = Initializer.ShadingRate;
 	HashKey.PrimitiveType = Initializer.PrimitiveType;
@@ -716,8 +744,7 @@ uint64 FDynamicRHI::RHIComputePrecachePSOHash(const FGraphicsPipelineStateInitia
 bool FDynamicRHI::RHIMatchPrecachePSOInitializers(const FGraphicsPipelineStateInitializer& LHS, const FGraphicsPipelineStateInitializer& RHS)
 {
 	// first check non pointer objects
-	if (LHS.ImmutableSamplerState != RHS.ImmutableSamplerState ||
-		LHS.PrimitiveType != RHS.PrimitiveType ||
+	if (LHS.PrimitiveType != RHS.PrimitiveType ||
 		LHS.bDepthBounds != RHS.bDepthBounds ||
 		LHS.MultiViewCount != RHS.MultiViewCount ||
 		LHS.ShadingRate != RHS.ShadingRate ||
@@ -746,6 +773,21 @@ bool FDynamicRHI::RHIMatchPrecachePSOInitializers(const FGraphicsPipelineStateIn
 		LHS.BoundShaderState.GetMeshShader() != RHS.BoundShaderState.GetMeshShader() ||
 		LHS.BoundShaderState.GetAmplificationShader() != RHS.BoundShaderState.GetAmplificationShader() ||
 		LHS.BoundShaderState.GetGeometryShader() != RHS.BoundShaderState.GetGeometryShader())
+	{
+		return false;
+	}
+
+	// check the spec consts
+	if (LHS.BoundShaderState.VertexShaderSpecializationConstants != RHS.BoundShaderState.VertexShaderSpecializationConstants
+		|| LHS.BoundShaderState.PixelShaderSpecializationConstants != RHS.BoundShaderState.PixelShaderSpecializationConstants
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+		|| LHS.BoundShaderState.MeshShaderSpecializationConstants != RHS.BoundShaderState.MeshShaderSpecializationConstants
+		|| LHS.BoundShaderState.AmplificationShaderSpecializationConstants != RHS.BoundShaderState.AmplificationShaderSpecializationConstants
+#endif
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+		|| LHS.BoundShaderState.GeometryShaderSpecializationConstants != RHS.BoundShaderState.GeometryShaderSpecializationConstants
+#endif
+		)
 	{
 		return false;
 	}
@@ -814,10 +856,6 @@ FRHITransition* RHICreateTransition(const FRHITransitionCreateInfo& CreateInfo)
 	FRHITransition* Transition = new (FRHICmdListBaseLinearAllocator::Malloc(FRHITransition::GetTotalAllocationSize(), (uint32)FRHITransition::GetAlignment())) FRHITransition(CreateInfo.SrcPipelines, CreateInfo.DstPipelines, CreateInfo.Flags);
 	GDynamicRHI->RHICreateTransition(Transition, CreateInfo);
 	return Transition;
-}
-
-void FDynamicRHI::RHICheckViewportHDRStatus(FRHIViewport* Viewport)
-{
 }
 
 void* FDynamicRHI::RHILockBufferMGPU(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer, uint32 GPUIndex, uint32 Offset, uint32 Size, EResourceLockMode LockMode)

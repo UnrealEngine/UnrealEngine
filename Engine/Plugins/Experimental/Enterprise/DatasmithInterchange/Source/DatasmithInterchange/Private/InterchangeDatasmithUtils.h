@@ -52,13 +52,7 @@ namespace UE::DatasmithInterchange::NodeUtils
 	{
 		TArray<T*> TypedNodes;
 
-		BaseNodeContainer->IterateNodes([&TypedNodes, &BaseNodeContainer](const FString& NodeUid, UInterchangeBaseNode* Node)
-		{
-			if (T* TypedNode = Cast<T>(Node))
-			{
-				TypedNodes.Add(TypedNode);
-			}
-		});
+		BaseNodeContainer->GetNodesOfType<T>(TypedNodes);
 
 		return TypedNodes;
 	}

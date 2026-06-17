@@ -26,7 +26,7 @@ void UCommonVisibilitySwitcher::SetActiveWidgetIndex(int32 Index)
 {
 	if (ActiveWidgetIndex == Index)
 	{
-		UE_LOG(LogCommonUI, Verbose, TEXT("%s [%s] - [%d] is already the active index, doing nothing"), ANSI_TO_TCHAR(__FUNCTION__), *GetName(), ActiveWidgetIndex);
+		UE_LOGF(LogCommonUI, Verbose, "%ls [%ls] - [%d] is already the active index, doing nothing", ANSI_TO_TCHAR(__FUNCTION__), *GetName(), ActiveWidgetIndex);
 		return;
 	}
 
@@ -44,7 +44,7 @@ void UCommonVisibilitySwitcher::SetActiveWidget(const UWidget* Widget)
 
 	if (ChildIndex == INDEX_NONE && Widget)
 	{
-		UE_LOG(LogCommonUI, Verbose, TEXT("%s [%s] - [%s] is not a child of the switcher, doing nothing"), ANSI_TO_TCHAR(__FUNCTION__), *GetName(), *Widget->GetName());
+		UE_LOGF(LogCommonUI, Verbose, "%ls [%ls] - [%ls] is not a child of the switcher, doing nothing", ANSI_TO_TCHAR(__FUNCTION__), *GetName(), *Widget->GetName());
 		return;
 	}
 
@@ -93,7 +93,7 @@ void UCommonVisibilitySwitcher::ActivateVisibleSlot()
 {
 	if (UCommonActivatableWidget* ActivatableWidget = Cast<UCommonActivatableWidget>(GetActiveWidget()))
 	{
-		UE_LOG(LogCommonUI, Verbose, TEXT("%s [%s] - Activating [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GetName(), *ActivatableWidget->GetName());
+		UE_LOGF(LogCommonUI, Verbose, "%ls [%ls] - Activating [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *GetName(), *ActivatableWidget->GetName());
 		ActivatableWidget->ActivateWidget();
 	}
 }
@@ -102,7 +102,7 @@ void UCommonVisibilitySwitcher::DeactivateVisibleSlot()
 {
 	if (UCommonActivatableWidget* ActivatableWidget = Cast<UCommonActivatableWidget>(GetActiveWidget()))
 	{
-		UE_LOG(LogCommonUI, Verbose, TEXT("%s [%s] - Deactivating [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GetName(), *ActivatableWidget->GetName());
+		UE_LOGF(LogCommonUI, Verbose, "%ls [%ls] - Deactivating [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *GetName(), *ActivatableWidget->GetName());
 		ActivatableWidget->DeactivateWidget();
 	}
 }
@@ -122,11 +122,11 @@ void UCommonVisibilitySwitcher::SetActiveWidgetIndex_Internal(int32 Index, bool 
 		{
 			if (UCommonActivatableWidget* ActivatableWidget = Cast<UCommonActivatableWidget>(OldActiveSlot->Content))
 			{
-				UE_LOG(LogCommonUI, Verbose, TEXT("%s [%s] - Deactivating [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GetName(), *ActivatableWidget->GetName());
+				UE_LOGF(LogCommonUI, Verbose, "%ls [%ls] - Deactivating [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *GetName(), *ActivatableWidget->GetName());
 				ActivatableWidget->DeactivateWidget();
 			}
 
-			UE_LOG(LogCommonUI, Verbose, TEXT("%s [%s] - Setting visibility of slot containing [%s] to Collapsed"), ANSI_TO_TCHAR(__FUNCTION__), *GetName(), *OldActiveSlot->GetName());
+			UE_LOGF(LogCommonUI, Verbose, "%ls [%ls] - Setting visibility of slot containing [%ls] to Collapsed", ANSI_TO_TCHAR(__FUNCTION__), *GetName(), *OldActiveSlot->GetName());
 			OldActiveSlot->SetSlotVisibility(ESlateVisibility::Collapsed);
 		}
 	}
@@ -141,12 +141,12 @@ void UCommonVisibilitySwitcher::SetActiveWidgetIndex_Internal(int32 Index, bool 
 			{
 				if (UCommonActivatableWidget* ActivatableWidget = Cast<UCommonActivatableWidget>(NewActiveSlot->Content))
 				{
-					UE_LOG(LogCommonUI, Verbose, TEXT("%s [%s] - Activating [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GetName(), *ActivatableWidget->GetName());
+					UE_LOGF(LogCommonUI, Verbose, "%ls [%ls] - Activating [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *GetName(), *ActivatableWidget->GetName());
 					ActivatableWidget->ActivateWidget();
 				}
 			}
 
-			UE_LOG(LogCommonUI, Verbose, TEXT("%s [%s] - Setting visibility of slot containing [%s] to [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GetName(), *NewActiveSlot->GetName(), *StaticEnum<ESlateVisibility>()->GetDisplayValueAsText(ShownVisibility).ToString());
+			UE_LOGF(LogCommonUI, Verbose, "%ls [%ls] - Setting visibility of slot containing [%ls] to [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *GetName(), *NewActiveSlot->GetName(), *StaticEnum<ESlateVisibility>()->GetDisplayValueAsText(ShownVisibility).ToString());
 			NewActiveSlot->SetSlotVisibility(ShownVisibility);
 		}
 	}

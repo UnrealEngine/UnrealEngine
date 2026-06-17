@@ -18,6 +18,7 @@
 
 #include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
 #include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/ViewModels/ViewModelIterators.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraSystemTrackEditor"
 
@@ -111,7 +112,7 @@ void FNiagaraSystemTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBu
 
 		FNiagaraEditorModule& NiagaraEditorModule = FModuleManager::GetModuleChecked<FNiagaraEditorModule>("NiagaraEditor");
 
-		UNiagaraComponent* NiagaraComponent = BoundObjects.Num() == 1 ? Cast<UNiagaraComponent>(BoundObjects[0]) : nullptr;
+		UNiagaraComponent* NiagaraComponent = BoundObjects.Num() == 1 ? Cast<UNiagaraComponent>(BoundObjects[0].Get()) : nullptr;
 		for (const FNiagaraVariable& ParameterVariable : ParameterVariables)
 		{
 			if (ParameterVariable.GetType().IsDataInterface() == false &&
@@ -144,7 +145,13 @@ TSharedPtr<SWidget> FNiagaraSystemTrackEditor::BuildOutlinerColumnWidget(const F
 {
 	using namespace UE::Sequencer;
 
-	UMovieSceneNiagaraSystemTrack* NiagaraSystemTrack = Cast<UMovieSceneNiagaraSystemTrack>(Params.TrackModel->GetTrack());
+	UMovieSceneTrack* Track = nullptr;
+	if (TViewModelPtr<ITrackExtension> TrackModel = Params.ViewModel->FindAncestorOfType<ITrackExtension>(true))
+	{
+		Track = TrackModel->GetTrack();
+	}
+
+	UMovieSceneNiagaraSystemTrack* NiagaraSystemTrack = Cast<UMovieSceneNiagaraSystemTrack>(Track);
 	if (!NiagaraSystemTrack)
 	{
 		return nullptr;

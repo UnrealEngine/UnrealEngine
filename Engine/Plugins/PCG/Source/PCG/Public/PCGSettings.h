@@ -8,10 +8,12 @@
 #include "PCGPin.h"
 #include "Data/Registry/PCGDataType.h"
 #include "Elements/PCGActorSelector.h"
+#include "Helpers/PCGAssetHelpers.h"
 #include "Utils/PCGPreconfiguration.h"
 #include "Tests/Determinism/PCGDeterminismSettings.h"
 
 #include "Algo/AllOf.h"
+#include "Misc/TVariant.h"
 
 #include "PCGSettings.generated.h"
 
@@ -24,6 +26,7 @@ class UPCGGraph;
 class UPCGNode;
 class UPCGSettings;
 class UPropertyBag;
+class UTexture;
 struct FPCGGPUCompilationContext;
 struct FPCGKernelEdge;
 struct FPCGPinProperties;
@@ -78,6 +81,16 @@ enum class EPCGSettingsType : uint8
 };
 
 #if WITH_EDITOR
+struct FPCGNodeThumbnailProxy
+{
+	using FTextureType = TVariant<const UTexture*, FSoftObjectPath>;
+
+	PCG_API static FPCGNodeThumbnailProxy FromAssetPath(const FSoftObjectPath& InAssetPath);
+	PCG_API static FPCGNodeThumbnailProxy FromTexture(const UTexture* InTexture);
+
+	FTextureType TextureSource;
+};
+
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPCGSettingsChanged, UPCGSettings*, EPCGChangeType);
 #endif
 
@@ -128,6 +141,10 @@ struct FPCGSettingsOverridableParam
 	EPCGMetadataTypes UnderlyingType = EPCGMetadataTypes::Unknown;
 #endif // WITH_EDITORONLY_DATA
 
+	/** Indicates the number of containers in the property chain. */
+	UPROPERTY()
+	int32 NumContainers = 0;
+
 	bool HasAliases() const { return !MapOfAliases.IsEmpty(); }
 
 	// Transient
@@ -175,7 +192,28 @@ public:
 	/** Dedicated method to change enable state because some nodes have more complex behavior on enable/disable (such as subgraphs) */
 	UE_API void SetEnabled(bool bInEnabled);
 
+	/**
+	 * Dedicated method to change debug state because some nodes have more complex behavior on enable/disable (such as reroutes).
+	 * Returns true if the flag actually changed.
+	 */
+	UE_API bool SetDebugged(bool bInDebugged);
+
+#if WITH_EDITOR
+	/** Whether this node has manual edit access in the viewport. */
+	bool IsTemporaryManualEditingEnabled() const { return bTemporaryManualEditingEnabled; }
+
+	/** Whether this node is persistently marked for manual editing. */
+	bool IsMarkedForManualEditing() const { return bMarkedForManualEditing; }
+
+	/** Marks the node for a one-shot pass of manual edit in the viewport. */
+	UE_API void SetTemporaryManualEditingEnabled(bool bInEnabled);
+
+	/** Marks the node for permanent access to manual edit in the viewport. */
+	UE_API void SetMarkedForManualEditing(bool bInMarked);
+#endif // WITH_EDITOR
+
 	/** Whether this element can be disabled. */
+	UFUNCTION()
 	virtual bool CanBeDisabled() const { return true; }
 
 	/** Whether this element supports Debug and Inspect features. */
@@ -186,15 +224,29 @@ public:
 
 	/** Whether the Inspect feature is active on the node corresponding to this settings. */
 	bool bIsInspecting = false;
+	
+	/** Whether the respective viewport tool (if any) is actively running in the viewport. */
+	bool bNodeToolActive = false;
 #endif
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (EditCondition = bDisplayDebuggingProperties, EditConditionHides, HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (EditCondition = "bDisplayDebuggingProperties && CanBeDisabled()", EditConditionHides, HideEditConditionToggle))
 	bool bEnabled = true;
 
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (EditCondition = bDisplayDebuggingProperties, EditConditionHides, HideEditConditionToggle))
 	bool bDebug = false;
 
 #if WITH_EDITORONLY_DATA
+
+private:
+	/** Set while the user is actively viewport-editing this node. */
+	UPROPERTY(Transient, DuplicateTransient, meta = (PCGNoHash))
+	bool bTemporaryManualEditingEnabled = false;
+
+	/** Saved to the graph asset so viewport editing markers survive across sessions. */
+	UPROPERTY(meta = (PCGNoHash))
+	bool bMarkedForManualEditing = false;
+
+public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (ShowOnlyInnerProperties, PCGNoHash))
 	FPCGDebugVisualizationSettings DebugSettings;
 
@@ -220,6 +272,10 @@ class UPCGSettings : public UPCGSettingsInterface
 	friend class UPCGSettingsInterface;
 	friend struct FPCGContext;
 
+#if WITH_EDITOR
+	friend class FPCGAssetHelpers;
+#endif
+
 public:
 	// ~Begin UPCGData interface
 	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
@@ -237,6 +293,7 @@ public:
 	UE_API virtual void PostInitProperties() override;
 #if WITH_EDITOR
 	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 #endif // WITH_EDITOR
 	//~End UObject interface
 
@@ -246,13 +303,21 @@ public:
 	UE_API /*virtual*/ FPCGElementPtr GetElement() const;
 	UE_API virtual UPCGNode* CreateNode() const;
 	
+#if WITH_EDITOR
+	bool IsNodeToolActive() const { return bNodeToolActive; }
+	void SetNodeToolActive(bool InActive) { bNodeToolActive = InActive; }
+
+	virtual EPCGNodeToolStartBehavior GetNodeToolStartBehaviour() const { return EPCGNodeToolStartBehavior::OnToolStartButton; }
+#endif // WITH_EDITOR
+	
 	/** Return the concatenation of InputPinProperties, ExecutionDependencyPin, and FillOverridableParamsPins */
 	UE_API TArray<FPCGPinProperties> AllInputPinProperties() const;
 
 	/** For symmetry reason, do the same with output pins. For now forward just the call to OutputPinProperties */
 	UE_API TArray<FPCGPinProperties> AllOutputPinProperties() const;
 
-	/** If the node has any dynamic pins that can change based on input or settings */
+	/** If the node has any dynamic pins that can change type based on input types or settings. If true the default behavior 
+	* for the output pin types will be to take the union of types incident on primary input pin. */
 	virtual bool HasDynamicPins() const { return false; }
 
 	/** Whether this node can deactivate its output pins during execution, which can dynamically cull downstream nodes. */
@@ -292,10 +357,12 @@ public:
 #if WITH_EDITOR
 	/** Puts node title on node body, reducing overall node size */
 	virtual bool ShouldDrawNodeCompact() const { return false; }
+	/** Whether to show/hide the title text/icon on the compact node. */
+	virtual bool ShouldShowCompactNodeTitle() const { return true; }
 	/** Returns the icon to use instead of text in compact node form */
 	virtual bool GetCompactNodeIcon(FName& OutCompactNodeIcon) const { return false; }
 	/** Returns whether the user can directly interact with the node name */
-	virtual bool CanUserEditTitle() const { return true; }
+	UE_API virtual bool CanUserEditTitle() const;
 
 	/** UpdatePins will kick off invalid edges, so this is useful for moving edges around in case of pin changes. */
 	UE_API virtual void ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins);
@@ -313,6 +380,7 @@ public:
 
 	virtual FText GetNodeTooltipText() const { return FText::GetEmpty(); }
 	virtual FLinearColor GetNodeTitleColor() const { return FLinearColor::White; }
+	virtual TOptional<FPCGNodeThumbnailProxy> GetNodeThumbnail() const { return {}; }
 	virtual EPCGSettingsType GetType() const { return EPCGSettingsType::Generic; }
 
 	/** Can override the label style for a pin. Return false if no override is available. */
@@ -510,7 +578,7 @@ public:
 
 private:
 	mutable FPCGElementPtr CachedElement;
-	mutable FCriticalSection CacheLock;
+	mutable PCG::FLock CacheLock;
 
 	// Overridable param section
 public:
@@ -574,15 +642,24 @@ public:
 public:
 
 	/** Whether this node should be executed on the GPU. */
-	virtual bool ShouldExecuteOnGPU() const { return bExecuteOnGPU; }
+	UE_API virtual bool ShouldExecuteOnGPU() const;
 
 #if WITH_EDITOR
+	/** Set whether this node should be executed on the GPU. */
+	void SetExecuteOnGPU(bool bValue) { bExecuteOnGPU = bValue; }
+
 	/** Create the GPU kernels and kernel edges that should execute for this node. */
-	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const {};
+	UE_DEPRECATED(5.8, "Override the overload that takes a UPCGNode.")
+	UE_API virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const;
+
+	/** Create the GPU kernels and kernel edges that should execute for this node. */
+	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const {}
 
 	/** Whether to display GPU execution option in node settings UI. */
-	UFUNCTION()
 	virtual bool DisplayExecuteOnGPUSetting() const { return false; }
+
+	/** Whether this node is GPU-friendly: either it has a GPU execution backend, or it runs on CPU but does not force GPU data readbacks or uploads. */
+	UE_API virtual bool IsGPUFriendly(const FPCGPreConfiguredSettingsInfo* PreconfiguredInfo = nullptr) const;
 #endif
 
 // Execution Dependency section
@@ -591,12 +668,17 @@ protected:
 	virtual bool HasExecutionDependencyPin() const { return true; }
 
 private:
+#if WITH_EDITOR
+	UFUNCTION()
+	UE_API bool DisplayExecuteOnGPUSettingCondition() const;
+#endif
+
 	/** Adds the universal Execution Dependency pin to the node's pin properties. */
 	UE_API void AddExecutionDependencyPin(TArray<FPCGPinProperties>& OutPins) const;
 
 protected:
 	/** Whether this node should be executed on the GPU. */
-	UPROPERTY(EditAnywhere, Category = "GPU", meta = (EditCondition = "DisplayExecuteOnGPUSetting()", EditConditionHides, HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "GPU", meta = (EditCondition = "DisplayExecuteOnGPUSettingCondition()", EditConditionHides, HideEditConditionToggle))
 	bool bExecuteOnGPU = false;
 
 public:
@@ -630,9 +712,21 @@ private:
 	/** Calculate Crc for these settings and save it. */
 	UE_API void CacheCrc();
 
+#if WITH_EDITOR
+	/** Self-subscribing handler that invalidates CachedCrc whenever OnSettingsChangedDelegate fires. */
+	void OnSettingsChanged(UPCGSettings* InSettings, EPCGChangeType ChangeType);
+#endif
+
 #if WITH_EDITORONLY_DATA
 	/** The cached Crc for these settings. */
 	FPCGCrc CachedCrc;
+
+	/** Cached pins when settings are used as assets. Will never be used otherwise. */
+	UPROPERTY(AssetRegistrySearchable)
+	FPCGAssetCachedPins CachedPins;
+
+	/** Builds and returns list of pins as visible for graph creation purposes. */
+	FPCGAssetCachedPins BuildCachedPins() const;
 #endif
 
 public:
@@ -700,7 +794,7 @@ protected:
 #endif
 
 public:
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Instance, meta = (EditInline))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Instance, AssetRegistrySearchable, meta = (EditInline))
 	TObjectPtr<UPCGSettings> Settings = nullptr;
 };
 

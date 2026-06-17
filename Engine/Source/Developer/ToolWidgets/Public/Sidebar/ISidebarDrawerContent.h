@@ -12,7 +12,7 @@ class SWidget;
 class ISidebarDrawerContent : public TSharedFromThis<ISidebarDrawerContent>
 {
 public:
-	virtual ~ISidebarDrawerContent() {}
+	virtual ~ISidebarDrawerContent() = default;
 
 	/** Gets the unique Id used to identify the sidebar drawer. */
 	virtual FName GetUniqueId() const = 0;
@@ -34,4 +34,7 @@ public:
 
 	/** Constructs the content widget for a sidebar drawer. */
 	virtual TSharedRef<SWidget> CreateContentWidget() = 0;
+
+	/** Event that fires when the drawer is opened or closed. */
+	virtual void OnDrawerOpenClose(const bool bOpen) {}
 };

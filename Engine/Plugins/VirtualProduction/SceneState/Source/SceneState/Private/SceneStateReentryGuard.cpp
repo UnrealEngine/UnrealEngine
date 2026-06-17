@@ -15,7 +15,7 @@ FReentryGuard::FReentryGuard(const FReentryHandle& InCurrent, const FSceneStateE
 #if !NO_LOGGING
 	if (IsReentry())
 	{
-		UE_LOG(LogSceneState, Error, TEXT("[%s] Re-entry detected!"), *InContext.GetExecutionContextName());
+		UE_LOGF(LogSceneState, Error, "[%ls] Re-entry detected!", *InContext.GetExecutionContextName());
 		FDebug::DumpStackTraceToLog(TEXT("=== FSceneStateReentryGuard::DumpStackTrace(): ==="), ELogVerbosity::Error);
 	}
 #endif

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Callout, DetailsList, DetailsListLayoutMode, DirectionalHint, FontIcon, IColumn, IContextualMenuProps, IconButton, Modal, NavBase, PrimaryButton, ScrollablePane, Selection, SelectionMode, SelectionZone, Spinner, SpinnerSize, Stack, Text, mergeStyleSets } from "@fluentui/react";
+import { Callout, DetailsList, DetailsListLayoutMode, DirectionalHint, FontIcon, IColumn, IContextualMenuProps, IconButton, Modal, NavBase, PrimaryButton, ScrollablePane, Selection, SelectionMode, SelectionZone, Spinner, SpinnerSize, Stack, Text, TooltipHost, mergeStyleSets } from "@fluentui/react";
 import { action, makeObservable, observable } from "mobx";
 import { observer } from "mobx-react-lite";
 import { useEffect, useState } from "react";
@@ -566,6 +566,7 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
       if (column.name === "Name") {
 
          const path = (item.text as string).split("/");
+         const fullName = item.text as string;
 
          const pathElements = path.map((t, index) => {
             const last = index === (path.length - 1);
@@ -575,7 +576,17 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
             return <Text styles={{ root: { fontFamily: font } }} style={{ color: color }}>{t}{sep}</Text>
          })
 
-         return <Stack verticalFill verticalAlign="center" style={{ cursor: "pointer" }} onClick={(ev) => {
+         // Wrap in tooltip if the name is long
+         const needsTooltip = fullName.length > 100;
+
+         const wrapWithTooltip = (content: JSX.Element) => {
+            if (needsTooltip) {
+               return <TooltipHost content={fullName} calloutProps={{ styles: { root: { maxWidth: 700 } } }}>{content}</TooltipHost>;
+            }
+            return content;
+         };
+
+         return wrapWithTooltip(<Stack verticalFill verticalAlign="center" style={{ cursor: "pointer" }} onClick={(ev) => {
 
             if (item.type === ArtifactBrowserType.Directory) {
                const nbrowse = handler.path ? `${handler.path}/${item.text}` : item.text;
@@ -592,9 +603,9 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
                <Stack>
                   <FontIcon style={{ paddingTop: 1, fontSize: 16 }} iconName={item.icon} />
                </Stack>
-               <Stack horizontal>
-                  {pathElements}
-               </Stack>
+               <Text style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "block" }}>
+                  {fullName}
+               </Text>
             </Stack>}
             {item.type === ArtifactBrowserType.NavigateUp && <Stack data-selection-disabled verticalFill horizontal verticalAlign="center" tokens={{ childrenGap: 9 }}>
                <Stack>
@@ -605,7 +616,7 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
                </Stack>
             </Stack>
             }
-         </Stack>
+         </Stack>);
 
       }
 

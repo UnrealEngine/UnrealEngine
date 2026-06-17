@@ -19,7 +19,6 @@
 #include "ShaderCodeLibrary.h"
 
 class FName;
-class FSHAHash;
 class ITargetPlatform;
 struct FPipelineCacheFileFormatPSO;
 struct FStableShaderKeyAndValue;
@@ -69,6 +68,15 @@ namespace PipelineCacheUtilities
 	RENDERCORE_API bool LoadStableKeysFile(const FStringView& Filename, TArray<FStableShaderKeyAndValue>& InOutArray);
 
 #if WITH_EDITOR	// limit what's compiled for the cooked games
+
+	/** 
+	* Load Multiple stable shader keys file (using a proprietary format). Stable key is a way to identify a shader independently of its output hash
+	* 
+	* @param FileNames array of filenames (with path if needed)
+	* @param Values destination for merged file values
+	* @return Count of files read in and merged
+	*/
+	RENDERCORE_API uint32 LoadMultipleStableKeysFiles(TArrayView<const FStringView> FileNames, FStableShaderSet& Values);
 
 	/** 
 	 * Saves stable shader keys file (using a proprietary format). Stable key is a way to identify a shader independently of its output hash

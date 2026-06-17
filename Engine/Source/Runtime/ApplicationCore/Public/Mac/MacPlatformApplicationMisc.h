@@ -4,6 +4,10 @@
 
 #include "GenericPlatform/GenericPlatformApplicationMisc.h"
 
+#ifdef __OBJC__
+@protocol NSObject;
+#endif
+
 typedef void (*MacApplicationExternalCb)(void);
 typedef void (*MacApplicationExternalCbOneBool)(bool);
 
@@ -32,9 +36,12 @@ struct APPLICATIONCORE_API FMacPlatformApplicationMisc : public FGenericPlatform
 	static void PumpMessages(bool bFromMainLoop);
 	static void ClipboardCopy(const TCHAR* Str);
 	static void ClipboardPaste(class FString& Dest);
-	static CGDisplayModeRef GetSupportedDisplayMode(CGDirectDisplayID DisplayID, uint32 Width, uint32 Height);
+	
+	static void* GetActiveWindowPtr();
 	
 	// MAC ONLY
+	static void ProcessAsyncTasks();
+	static bool IsMainThread();
 
 	static MacApplicationExternalCb UpdateCachedMacMenuStateCb;
 	static MacApplicationExternalCb PostInitMacMenuStartupCb;

@@ -11,8 +11,9 @@
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "WorldPartition/HLOD/HLODActorDesc.h"
-#include "WorldPartition/HLOD/CustomHLODPlaceholderActor.h"
-#include "WorldPartition/HLOD/CustomHLODPlaceholderActorDesc.h"
+#include "WorldPartition/HLOD/HLODSourceCellPlaceholderActor.h"
+#include "WorldPartition/HLOD/HLODSourceCellPlaceholderActorDesc.h"
+#include "WorldPartition/HLOD/StandaloneHLODSubsystem.h"
 
 #if WITH_EDITOR
 bool UWorldPartitionRuntimeHashSet::GenerateRuntimePartitionsStreamingDescs(const IStreamingGenerationContext* StreamingGenerationContext, TMap<URuntimePartition*, TArray<URuntimePartition::FCellDescInstance>>& OutRuntimeCellDescs) const
@@ -133,7 +134,7 @@ bool UWorldPartitionRuntimeHashSet::GenerateStreaming(UWorldPartitionStreamingPo
 	}
 
 	//
-	// Generate runtime partitions streaming cell desccriptors
+	// Generate runtime partitions streaming cell descriptors
 	//
 	TMap<URuntimePartition*, TArray<URuntimePartition::FCellDescInstance>> RuntimePartitionsStreamingDescs;
 	GenerateRuntimePartitionsStreamingDescs(StreamingGenerationContext, RuntimePartitionsStreamingDescs);
@@ -172,6 +173,7 @@ bool UWorldPartitionRuntimeHashSet::GenerateStreaming(UWorldPartitionStreamingPo
 	};
 
 	CustomHLODActorToSourceCellsMap.Empty();
+	StandaloneHLODActorToSourceCellsMap.Empty();
 
 	TMap<FGuid, FGuid> StandaloneHLODActorToCell;
 	TArray<UWorldPartitionRuntimeCell*> RuntimeCells;
@@ -189,32 +191,52 @@ bool UWorldPartitionRuntimeHashSet::GenerateStreaming(UWorldPartitionStreamingPo
 				RuntimeCell->SetIsAlwaysLoaded(bIsCellAlwaysLoaded);
 				RuntimeCell->SetIsSpatiallyLoaded(CellDescInstance.bIsSpatiallyLoaded);
 
-				// Handle Custom HLOD Placeholder actors.
-				// Save information about mapping from Custom HLOD actor GUID to Source cell and remove placeholder actor from the list of actors to be placed in this cell.
+				// Handle HLOD source cell placeholder actors.
+				// Save information about mapping from HLOD actor GUID to source cell and remove placeholder actor from the list of actors to be placed in this cell.
 				// For more information see FWorldPartitionStreamingGenerator::CreateActorDescViewMap
-				bool bRemovedAnyCustomHLODPlaceholderActors = false;
+				bool bRemovedAnyHLODPlaceholderActors = false;
 				for (TArray<IStreamingGenerationContext::FActorInstance>::TIterator ActorInstanceIterator = CellActorInstances.CreateIterator(); ActorInstanceIterator; ++ActorInstanceIterator)
 				{
-					if (ActorInstanceIterator->GetActorDescView().GetActorNativeClass()->IsChildOf<AWorldPartitionCustomHLODPlaceholder>())
+					if (ActorInstanceIterator->GetActorDescView().GetActorNativeClass()->IsChildOf<AWorldPartitionHLODSourceCellPlaceholder>())
 					{
-						const FCustomHLODPlaceholderActorDesc* CustomHLODPlaceholderActorDesc = static_cast<const FCustomHLODPlaceholderActorDesc*>(ActorInstanceIterator->GetActorDescView().GetActorDesc());
-						CustomHLODActorToSourceCellsMap.Add(CustomHLODPlaceholderActorDesc->GetCustomHLODActorGuid(), RuntimeCell->GetGuid());
+						const FHLODSourceCellPlaceholderActorDesc* PlaceholderDesc = static_cast<const FHLODSourceCellPlaceholderActorDesc*>(ActorInstanceIterator->GetActorDescView().GetActorDesc());
+						const EHLODSourceCellPlaceholderType PlaceholderType = PlaceholderDesc->GetPlaceholderType();
+						check(PlaceholderType != EHLODSourceCellPlaceholderType::None);
+
+						if (PlaceholderType == EHLODSourceCellPlaceholderType::StandaloneHLOD)
+						{
+							StandaloneHLODActorToSourceCellsMap.Add(PlaceholderDesc->GetHLODActorGuid(), RuntimeCell->GetGuid());
+						}
+						else if (PlaceholderType == EHLODSourceCellPlaceholderType::CustomHLOD)
+						{
+							CustomHLODActorToSourceCellsMap.Add(PlaceholderDesc->GetHLODActorGuid(), RuntimeCell->GetGuid());
+						}
+
 						ActorInstanceIterator.RemoveCurrent();
-						bRemovedAnyCustomHLODPlaceholderActors = true;
+						bRemovedAnyHLODPlaceholderActors = true;
 					}
 				}
-				// If, after removing all placeholder actors, there are no actors left in this cell, mark the cell as Custom HLOD Placeholder cell, so that we can still use it at runtime to control Custom HLOD actor's visibility.
-				RuntimeCell->SetIsCustomHLODPlaceholderCell(bRemovedAnyCustomHLODPlaceholderActors && CellActorInstances.IsEmpty());
+				// If, after removing all placeholder actors, there are no actors left in this cell, mark the cell as HLOD Placeholder cell, so that we can still use it at runtime to control HLOD actor's visibility.
+				RuntimeCell->SetIsCustomHLODPlaceholderCell(bRemovedAnyHLODPlaceholderActors && CellActorInstances.IsEmpty());
+
+				if (WorldPartition->ShouldStripRuntimeCellByTransformerStack(RuntimeCell))
+				{
+					RuntimeCells.Pop(EAllowShrinking::No);
+					continue;
+				}
 
 				PopulateRuntimeCell(RuntimeCell, CellActorInstances, OutPackagesToGenerate);
 
-				// Save HLOD actor GUID -> Cell GUID mapping to use it for Standalone HLOD source cell override
+				WorldPartition->ApplyRuntimeCellsTransformerStack(RuntimeCell);
+
+				// Save HLOD actor instance GUID -> Cell GUID mapping to use it for Standalone HLOD source cell override
 				for (const IStreamingGenerationContext::FActorInstance& ActorInstance : CellActorInstances)
 				{
 					const FStreamingGenerationActorDescView& ActorDescView = ActorInstance.GetActorDescView();
 					if (ActorDescView.GetActorNativeClass()->IsChildOf<AWorldPartitionHLOD>())
 					{
-						StandaloneHLODActorToCell.Add(ActorDescView.GetGuid(), RuntimeCell->GetGuid());
+						FGuid ActorInstanceGuid = ActorDescView.GetContainerInstance()->GetContainerID().GetActorGuid(ActorDescView.GetGuid());
+						StandaloneHLODActorToCell.Add(ActorInstanceGuid, RuntimeCell->GetGuid());
 					}
 				}
 
@@ -273,31 +295,45 @@ bool UWorldPartitionRuntimeHashSet::GenerateStreaming(UWorldPartitionStreamingPo
 
 	// Standalone HLOD actors are embedded in the main world streaming cells, so for Standalone HLOD actors that are using other Standalone HLOD actors as source actors,
 	// source cell GUID won't be correct. Save the actual source cell GUID, so that we can use that override at runtime.
-	StandaloneHLODActorToSourceCellsMap.Empty();
-	StreamingGenerationContext->ForEachActorSetContainerInstance([this, &StandaloneHLODActorToCell](const IStreamingGenerationContext::FActorSetContainerInstance& ActorSetContainerInstance)
+	StreamingGenerationContext->ForEachActorSetContainerInstance([this, &StandaloneHLODActorToCell, World](const IStreamingGenerationContext::FActorSetContainerInstance& ActorSetContainerInstance)
 	{
 		const FStreamingGenerationActorDescViewMap* ActorDescViewMap = ActorSetContainerInstance.ActorDescViewMap;
-		ActorDescViewMap->ForEachActorDescView([this, &StandaloneHLODActorToCell](const FStreamingGenerationActorDescView& ActorDescView)
+		ActorDescViewMap->ForEachActorDescView([this, &StandaloneHLODActorToCell, World](const FStreamingGenerationActorDescView& ActorDescView)
 		{
 			if (ActorDescView.GetActorNativeClass()->IsChildOf<AWorldPartitionHLOD>())
 			{
 				const FHLODActorDesc* ActorDesc = static_cast<const FHLODActorDesc*>(ActorDescView.GetActorDesc());
 				for (const FGuid& ExternalChildHLODActorGuid : ActorDesc->GetExternalChildHLODActors())
 				{
-					if (FGuid* CellGuidPtr = StandaloneHLODActorToCell.Find(ExternalChildHLODActorGuid))
+					// Find External Child HLOD Actor Instance Guid, as there can be multiple instances of the same level used as SubWP
+					FGuid ExternalChildHLODActorInstanceGuid = ExternalChildHLODActorGuid;
+					if (World)
+					{
+						if (UWorldPartitionStandaloneHLODSubsystem* StandaloneHLODSubsystem = UWorld::GetSubsystem<UWorldPartitionStandaloneHLODSubsystem>(World))
+						{
+							FActorContainerID ExternalChildHLODActorContainerID;
+							if (StandaloneHLODSubsystem->GetChildHLODActorsContainer(ActorDescView.GetContainerInstance()->GetContainerID(), ExternalChildHLODActorContainerID))
+							{
+								ExternalChildHLODActorInstanceGuid = ExternalChildHLODActorContainerID.GetActorGuid(ExternalChildHLODActorGuid);
+							}
+						}
+					}
+
+					if (FGuid* CellGuidPtr = StandaloneHLODActorToCell.Find(ExternalChildHLODActorInstanceGuid))
 					{
 						FGuid CellGuid = *CellGuidPtr;
+						FGuid ActorInstanceGuid = ActorDescView.GetContainerInstance()->GetContainerID().GetActorGuid(ActorDescView.GetGuid());
 
-						if (FGuid* SourceCellGuidPtr = StandaloneHLODActorToSourceCellsMap.Find(ActorDescView.GetGuid()))
+						if (FGuid* SourceCellGuidPtr = StandaloneHLODActorToSourceCellsMap.Find(ActorInstanceGuid))
 						{
 							if (CellGuid != *SourceCellGuidPtr)
 							{
-								UE_LOG(LogWorldPartition, Log, TEXT("External child HLOD actors of %s are not in the same cell. Fix clustering settings!"), *ActorDesc->GetActorNameString())
+								UE_LOGF(LogWorldPartition, Log, "External child HLOD actors of %ls are not in the same cell. Fix clustering settings!", *ActorDesc->GetActorNameString())
 							}
 						}
 						else
 						{
-							StandaloneHLODActorToSourceCellsMap.Add(ActorDescView.GetGuid(), CellGuid);
+							StandaloneHLODActorToSourceCellsMap.Add(ActorInstanceGuid, CellGuid);
 						}
 					}
 				}

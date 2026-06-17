@@ -2,6 +2,7 @@
 using Microsoft.Extensions.Http;
 using Polly;
 using Polly.Extensions.Http;
+using Polly.Retry;
 using System;
 using System.Net.Http;
 
@@ -14,7 +15,7 @@ namespace AutomationUtils
 		private static readonly Lazy<HttpClient> internalInstance =
 			new Lazy<HttpClient>(() =>
 			{
-				var retryPolicy = HttpPolicyExtensions
+				AsyncRetryPolicy<HttpResponseMessage> retryPolicy = HttpPolicyExtensions
 				// 408, 5XX responses 
 				.HandleTransientHttpError()
 				// 404, 504 should have been covered by HandleTransientHttpError but adding here to be safe
@@ -23,8 +24,8 @@ namespace AutomationUtils
 				.WaitAndRetryAsync(3, retryAttempt => TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)));
 
 				// per MS documentation, with a lifetime specified we shouldn't have socket exhaustion issues
-				var socketHandler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(15) };
-				var pollyHandler = new PolicyHttpMessageHandler(retryPolicy)
+				SocketsHttpHandler socketHandler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(15) };
+				PolicyHttpMessageHandler pollyHandler = new PolicyHttpMessageHandler(retryPolicy)
 				{
 					InnerHandler = socketHandler,
 				};

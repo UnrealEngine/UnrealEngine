@@ -37,7 +37,7 @@ namespace Harmonix::Dsp::Effects
 			check(0 <= Index && Index < 4);
 			if (FMath::Abs(InA2) > 0.9999995f || FMath::Abs(InA1) > 1.9999995f)
 			{
-				UE_LOG(LogHarmonixFourBiquads, Log, TEXT("SetFilter: filter may become unstable!"));
+				UE_LOGF(LogHarmonixFourBiquads, Log, "SetFilter: filter may become unstable!");
 			}
 
 			SetComponent(B0, Index, InB0);

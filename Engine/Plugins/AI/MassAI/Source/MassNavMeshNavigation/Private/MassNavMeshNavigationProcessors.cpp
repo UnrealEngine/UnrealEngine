@@ -40,6 +40,42 @@ void UMassNavMeshPathFollowProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 	EntityQuery_Conditional.AddRequirement<FMassSimulationVariableTickFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 }
 
+void UMassNavMeshPathFollowProcessor::CheckEndOfPathReached(FMassNavMeshShortPathFragment& ShortPath, 
+	const FVector& EntityLocation, const uint8 EndPointIndex, const FMassEntityHandle& Entity, bool bDisplayDebug)
+{
+	ensure(!ShortPath.bPartialResult);
+
+	// EndReachedDistance is expected to be a small value.
+	// The goal is to trigger the path as done once we cross the finish line even if the entity is far from the path segment.
+	// For big values this would mean backtracking on multiple segments. We don't want to waste time doing that, and we would be
+	// limited by the size short path anyway, so we just do a rough check for big EndReachedDistance values.
+	const float DistanceToEndSquared = (EntityLocation - ShortPath.Points[EndPointIndex].Position).SquaredLength();
+	if (DistanceToEndSquared < FMath::Square(ShortPath.EndReachedDistance))
+	{
+		UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
+			TEXT("Entity [%s]   Finished path follow on short path, end of path."), *Entity.DebugGetDescription());
+		ShortPath.bDone = true;
+		return;
+	}
+
+	// Normal case: compute distance along final segment to detect if entity reached the end.
+	if (ShortPath.MoveTargetProgressDistance > ShortPath.Points[EndPointIndex-1].Distance.Get())
+	{
+		const float SegmentSize = ShortPath.Points[EndPointIndex].Distance.Get() - ShortPath.Points[EndPointIndex-1].Distance.Get();
+		const FVector PreviousPointLocation = ShortPath.Points[EndPointIndex-1].Position;
+		const FVector PathDir = (ShortPath.Points[EndPointIndex].Position - PreviousPointLocation).GetSafeNormal();
+
+		const FVector RelativeLocation = EntityLocation - PreviousPointLocation;
+		const float ProjectionOnSegment = RelativeLocation.Dot(PathDir);
+		if (ProjectionOnSegment > (SegmentSize - ShortPath.EndReachedDistance))
+		{
+			UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
+				TEXT("Entity [%s]   Finished path follow on short path, end of path. Segment %i-%i"), *Entity.DebugGetDescription(), EndPointIndex-1, EndPointIndex);
+			ShortPath.bDone = true;
+		}
+	}
+}
+
 void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
 	if (!SignalSubsystem)
@@ -76,7 +112,8 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 			// Must have at least two points to interpolate.
 			if (MoveTarget.GetCurrentAction() == EMassMovementAction::Move && ShortPath.NumPoints >= 2)
 			{
-				UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Verbose, TEXT("Entity [%s] Updating navmesh path following"), *Entity.DebugGetDescription());
+				UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Verbose,
+					TEXT("Entity [%s] Updating navmesh path following"), *Entity.DebugGetDescription());
 				
 				const bool bWasDone = ShortPath.IsDone();
 
@@ -123,8 +160,8 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 					MoveTarget.EntityDistanceToGoal = FMath::Max(0.f, ShortPath.Points[UpdatePointIndex].Distance.Get() - EntityProgress);
 					
 #if WITH_MASSGAMEPLAY_DEBUG
-					UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Verbose, TEXT("Entity [%s]   ProgressDistance: %.2f, UpdatePointIndex: %i, EntityDistanceToGoal: %.2f"),
-						*Entity.DebugGetDescription(), ShortPath.MoveTargetProgressDistance, UpdatePointIndex, MoveTarget.EntityDistanceToGoal);
+					UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Verbose, TEXT("Entity [%s]   ProgressDistance: %.2f, UpdatePointIndex: %i, EntityDistanceToGoal: %.2f, bPartialResult: %i"),
+						*Entity.DebugGetDescription(), ShortPath.MoveTargetProgressDistance, UpdatePointIndex, MoveTarget.EntityDistanceToGoal, ShortPath.bPartialResult);
 
 					if (bDisplayDebug)
 					{
@@ -134,7 +171,8 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 							FVector(0,0,1), /*Radius*/10.f, FColor::Green, TEXT("%i"), UpdatePointIndex);
 
 						// Display entity progress
-						const float T = (EntityProgress - ShortPath.Points[ClosestSegmentIndex].Distance.Get()) / (PointB.Distance.Get() - PointA.Distance.Get());
+						const float DistanceAB = FMath::Max(PointB.Distance.Get() - PointA.Distance.Get(), KINDA_SMALL_NUMBER);
+						const float T = (EntityProgress - ShortPath.Points[ClosestSegmentIndex].Distance.Get()) / DistanceAB;
 						const FVector ProjectedEntityPosition = FMath::Lerp(PointA.Position, PointB.Position, T);
 						UE_VLOG_SEGMENT(this, LogMassNavMeshNavigation, Display, EntityLocation + ZOffset, ProjectedEntityPosition + ZOffset, FColor::Silver, TEXT(""));
 						UE_VLOG_CIRCLE(this, LogMassNavMeshNavigation, Display, ProjectedEntityPosition + ZOffset,
@@ -149,7 +187,8 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 						MoveTarget.Forward = ShortPath.Points[0].Tangent.GetVector();
 						MoveTarget.DistanceToGoal = ShortPath.Points[UpdatePointIndex].Distance.Get();
 
-						UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log, TEXT("Entity [%s]   before start of path. EntityDistanceToGoal: %.1f, DistanceToGoal: %.1f."),
+						UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
+							TEXT("Entity [%s]   before start of path. EntityDistanceToGoal: %.1f, DistanceToGoal: %.1f."),
 							*Entity.DebugGetDescription(),
 							MoveTarget.EntityDistanceToGoal,
 							MoveTarget.DistanceToGoal);
@@ -169,8 +208,9 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 						}
 						const FMassNavMeshPathPoint& CurrPoint = ShortPath.Points[PointIndex];
 						const FMassNavMeshPathPoint& NextPoint = ShortPath.Points[PointIndex + 1];
-						
-						const float T = (ShortPath.MoveTargetProgressDistance - CurrPoint.Distance.Get()) / (NextPoint.Distance.Get() - CurrPoint.Distance.Get());
+
+						const float SegmentDistanceDelta = FMath::Max(NextPoint.Distance.Get() - CurrPoint.Distance.Get(), KINDA_SMALL_NUMBER);
+						const float T = (ShortPath.MoveTargetProgressDistance - CurrPoint.Distance.Get()) / SegmentDistanceDelta;
 
 						// Set move target location using the new progress distance.
 						MoveTarget.Center = FMath::Lerp(CurrPoint.Position, NextPoint.Position, T);
@@ -178,8 +218,16 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 						MoveTarget.DistanceToGoal = ShortPath.Points[UpdatePointIndex].Distance.Get() - FMath::Lerp(CurrPoint.Distance.Get(), NextPoint.Distance.Get(), T);
 
 						UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Verbose, TEXT("Entity [%s]   Distance to goal on short path: %.1f."),
-							*Entity.DebugGetDescription(),
-							MoveTarget.DistanceToGoal);
+							*Entity.DebugGetDescription(), MoveTarget.DistanceToGoal);
+
+						if (!ShortPath.bPartialResult)
+						{
+							// Last section of the path, wait for the steering to complete the movement.
+							UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
+								TEXT("Entity [%s]   Waiting to reach the end of path."), *Entity.DebugGetDescription());
+
+							CheckEndOfPathReached(ShortPath, EntityLocation, UpdatePointIndex, Entity, bDisplayDebug);
+						}
 					}
 					else
 					{
@@ -190,25 +238,18 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 
 						if (ShortPath.bPartialResult)
 						{
-							UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log, TEXT("Entity [%s]   Finished path follow on short path."), *Entity.DebugGetDescription());
+							UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
+								TEXT("Entity [%s]   Finished path follow on short path."), *Entity.DebugGetDescription());
+
 							ShortPath.bDone = true;
 						}
 						else
 						{
 							// Last section of the path, wait for the steering to complete the movement.
-							UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log, TEXT("Entity [%s]   Waiting to reach the end of path."), *Entity.DebugGetDescription());
+							UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log,
+								TEXT("Entity [%s]   Waiting to reach the end of path."), *Entity.DebugGetDescription());
 							
-							const float SegmentSize = ShortPath.Points[UpdatePointIndex].Distance.Get() - ShortPath.Points[UpdatePointIndex-1].Distance.Get();
-							const FVector PreviousPointLocation = ShortPath.Points[UpdatePointIndex-1].Position;
-							const FVector PathDir = (ShortPath.Points[UpdatePointIndex].Position - PreviousPointLocation).GetSafeNormal();
-
-							const FVector RelativeLocation = EntityLocation - PreviousPointLocation;
-							const float ProjectionOnSegment = RelativeLocation.Dot(PathDir);
-							if (ProjectionOnSegment > (SegmentSize - ShortPath.EndReachedDistance))
-							{
-								UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log, TEXT("Entity [%s]   Finished path follow on short path, end of path."), *Entity.DebugGetDescription());
-								ShortPath.bDone = true;
-							}
+							CheckEndOfPathReached(ShortPath, EntityLocation, UpdatePointIndex, Entity, bDisplayDebug);
 						}
 					}
 				}

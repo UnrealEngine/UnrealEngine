@@ -188,8 +188,3 @@ FHairTransmittanceData EvaluateDualScattering(inout FGBufferData GBuffer, float3
 	checkSlow(GBuffer.ShadingModelID == SHADINGMODELID_HAIR);
 	return EvaluateDualScattering(GBuffer.BaseColor, GBuffer.WorldNormal, GBuffer.Roughness, V, L);
 }
-
-bool ShouldUseHairComplexTransmittance(FGBufferData GBuffer)
-{
-	return GBuffer.CustomData.a > 0;
-}

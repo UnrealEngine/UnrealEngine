@@ -14,6 +14,44 @@ using namespace UE::Geometry;
 namespace UELocal
 {
 
+// Generate a semi-random point ordering (via shuffling) 
+// Note this does create some bias in favor of more-densely
+// triangulated regions, which can have more points in the
+// initial dense sampling.
+// Version 1 and earlier also ignore the RandomSeed, so will tend to draw
+// samples from the same triangles across differently-seeded runs.
+void GetShuffledPointOrdering(TArray<int32>& PointOrdering, int32 NumDensePoints, int32 RandomSeed, int32 Version)
+{
+	bool bUseSeed = Version > 1 || Version == INDEX_NONE;
+
+	// as of Version 2, we use the random stream to generate a shuffled order
+	if (bUseSeed)
+	{
+		PointOrdering.SetNumUninitialized(NumDensePoints);
+		FRandomStream Stream(RandomSeed);
+		for (int32 Index = 0; Index < NumDensePoints; ++Index)
+		{
+			// Insert Index at a random position via swap
+			const int32 SwapIndex = Stream.RandRange(0, Index);
+			if (SwapIndex < Index)
+			{
+				PointOrdering[Index] = PointOrdering[SwapIndex];
+			}
+			PointOrdering[SwapIndex] = Index;
+		}
+	}
+	else // older version; use modulo iteration w/out random seed
+	{
+		PointOrdering.Reserve(NumDensePoints);
+		FModuloIteration Iter(NumDensePoints);
+		uint32 NextIndex;
+		while (Iter.GetNextIndex(NextIndex))
+		{
+			PointOrdering.Add(NextIndex);
+		}
+	}
+}
+	
 
 // cache of per-triangle information for a triangle mesh
 struct FTriangleInfoCache
@@ -262,7 +300,7 @@ void ConstructDenseUniformMeshPointSampling(
 	DensePerTriangleSampling.InitializeForTriangleSet<MeshType>(SampleMesh, TriInfoCache, DenseSampleArea, RandomSeed, 
 		NonUniformConfig, DensePointSetOut, SamplingMethodVersion);
 
-	//UE_LOG(LogTemp, Warning, TEXT("TotalArea %f  SampleArea %f EstSamples %d  DenseSamples %d   DenseArea %f  NumDensePoints %d"),
+	//UE_LOGF(LogTemp, Warning, "TotalArea %f  SampleArea %f EstSamples %d  DenseSamples %d   DenseArea %f  NumDensePoints %d",
 	//	TriInfo.TotalArea, DiscArea, (int)ApproxNumUniformSamples, (int)EstNumDenseSamples, DenseSampleArea, NumDensePoints);
 
 	// make sure we have bounds initialized
@@ -309,21 +347,15 @@ void UniformMeshPointSampling(
 	// Generate a random point ordering for sampling 
 	//
 
-	// currently only generating a semi-random point ordering (via shuffling) 
-	// if a subset of points is requested.  This likely does create some bias, 
 	TArray<int32> PointOrdering;
-	PointOrdering.Reserve(NumDensePoints);
+
 	if (bShuffle)
 	{
-		FModuloIteration Iter(NumDensePoints);
-		uint32 NextIndex;
-		while (Iter.GetNextIndex(NextIndex))
-		{
-			PointOrdering.Add(NextIndex);
-		}
+		GetShuffledPointOrdering(PointOrdering, NumDensePoints, RandomSeed, SamplingMethodVersion);
 	}
 	else
 	{
+		PointOrdering.Reserve(NumDensePoints);
 		for (int32 k = 0; k < NumDensePoints; ++k)
 		{
 			PointOrdering.Add(k);
@@ -472,15 +504,7 @@ void NonUniformMeshPointSampling(
 	// currently only generating a semi-random point ordering (via shuffling) 
 	// if a subset of points is requested.  This likely does create some bias, 
 	TArray<int32> PointOrdering;
-	PointOrdering.Reserve(NumDensePoints);
-	FModuloIteration Iter(NumDensePoints);
-	{
-		uint32 NextIndex;
-		while (Iter.GetNextIndex(NextIndex))
-		{
-			PointOrdering.Add(NextIndex);
-		}
-	}
+	GetShuffledPointOrdering(PointOrdering, NumDensePoints, RandomSeed, SamplingMethodVersion);
 	int32 CurOrderingIndex = 0;
 
 	// if the bounds are small enough that we'd have at most a single point (i.e., min radius sphere from any point in bounds will cover bounds), early out here

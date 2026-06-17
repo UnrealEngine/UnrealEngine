@@ -72,6 +72,39 @@ private:
 	bool bResult;
 };
 
+/**
+ * Arguments for FOnPreDestructiveAssetActionWithArgs delegate
+ */
+struct FOnPreDestructiveAssetActionArgs
+{
+public:
+	FOnPreDestructiveAssetActionArgs(const TArray<UObject*>& InObjects, const EDestructiveAssetActions InAction) :
+		Objects(InObjects),
+		Action(InAction)
+	{
+		Result.bSuccess = true;
+	}
+
+	FOnPreDestructiveAssetActionArgs(const TArray<UObject*>& InObjects, const EDestructiveAssetActions InAction, TArrayView<const FTopLevelAssetPath> InDestinations) :
+		Objects(InObjects),
+		Action(InAction),
+		Destinations(InDestinations)
+	{
+		Result.bSuccess = true;
+	}
+
+	FOnPreDestructiveAssetActionArgs(const FOnPreDestructiveAssetActionArgs&) = delete;
+	FOnPreDestructiveAssetActionArgs(FOnPreDestructiveAssetActionArgs&&) = delete;
+
+	const TArray<UObject*>& Objects;
+	const EDestructiveAssetActions Action;
+
+	/* Destinations must equal the number of objects when Action set to AssetMove */
+	const TArrayView<const FTopLevelAssetPath> Destinations;
+
+	FResultMessage Result;
+};
+
 /** 
  * FEditorDelegates
  * Delegates used by the editor.
@@ -102,6 +135,8 @@ struct FEditorDelegates
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnNewAssetCreation, UFactory*);
 	/** delegate for when assets are about to undergo a destructive action caused by the Editor UI (Delete, Rename, Move, Privatize, etc.) */
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnPreDestructiveAssetAction, const TArray<UObject*>&, EDestructiveAssetActions, FResultMessage&);
+	/** delegate for when assets are about to undergo a destructive action caused by the Editor UI (Delete, Rename, Move, Privatize, etc.) */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreDestructiveAssetActionWithArgs, FOnPreDestructiveAssetActionArgs&);
 	/** delegate type fired when new assets are being (re-)imported. Params: UFactory* InFactory, UClass* InClass, UObject* InParent, const FName& Name, const TCHAR* Type */
 	DECLARE_MULTICAST_DELEGATE_FiveParams(FOnAssetPreImport, UFactory*, UClass*, UObject*, const FName&, const TCHAR*);
 	/** delegate type fired when new assets have been (re-)imported. Note: InCreatedObject can be NULL if import failed. Params: UFactory* InFactory, UObject* InCreatedObject */
@@ -284,7 +319,10 @@ struct FEditorDelegates
 	/** Called when beginning configuration of a new asset */
 	static UNREALED_API FOnNewAssetCreation OnConfigureNewAssetProperties;
 	/** Called when an asset is about to undergo a destructive action caused by the Editor UI (Delete, Move, Rename, Privatize, etc.) */
+	UE_DEPRECATED(5.8, "Use FOnPreDestructiveAssetActionWithArgs instead.")
 	static UNREALED_API FOnPreDestructiveAssetAction OnPreDestructiveAssetAction;
+	/** Called when an asset is about to undergo a destructive action caused by the Editor UI (Delete, Move, Rename, Privatize, etc.) */
+	static UNREALED_API FOnPreDestructiveAssetActionWithArgs OnPreDestructiveAssetActionWithArgs;
 	/** Called when finishing configuration of a new asset */
 	static UNREALED_API FOnNewAssetCreation OnNewAssetCreated;
 	/** Called when new assets are being (re-)imported. */
@@ -795,7 +833,10 @@ namespace EditorUtilities
 	struct FCopyOptions
 	{
 		/** Implicit construction for an options enumeration */
-		FCopyOptions(const ECopyOptions::Type InFlags) : Flags(InFlags) {}
+		FCopyOptions(const ECopyOptions::Type InFlags, TFunction<bool(FProperty&, UObject&)> InPropertyFilter = TFunction<bool(FProperty&, UObject&)>()) 
+			: Flags(InFlags)
+			, PropertyFilter(InPropertyFilter)
+		{}
 
 		/** Check whether we can copy the specified property */
 		bool CanCopyProperty(FProperty& Property, UObject& Object) const

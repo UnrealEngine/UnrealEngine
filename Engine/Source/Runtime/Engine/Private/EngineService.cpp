@@ -126,7 +126,7 @@ void FEngineService::HandleAuthGrantMessage( const FEngineServiceAuthGrant& Mess
 	{
 		FApp::AuthorizeUser(Message.UserToGrant);
 
-		UE_LOG(LogEngineService, Log, TEXT("%s granted remote access to user %s."), *Message.UserName, *Message.UserToGrant);
+		UE_LOGF(LogEngineService, Log, "%ls granted remote access to user %ls.", *Message.UserName, *Message.UserToGrant);
 	}
 	else
 	{
@@ -141,7 +141,7 @@ void FEngineService::HandleAuthDenyMessage( const FEngineServiceAuthDeny& Messag
 	{
 		FApp::DenyUser(Message.UserToDeny);
 
-		UE_LOG(LogEngineService, Log, TEXT("%s removed remote access from user %s."), *Message.UserName, *Message.UserToDeny);
+		UE_LOGF(LogEngineService, Log, "%ls removed remote access from user %ls.", *Message.UserName, *Message.UserToDeny);
 	}
 	else
 	{
@@ -158,7 +158,7 @@ void FEngineService::HandleExecuteCommandMessage( const FEngineServiceExecuteCom
 		{
 			GEngine->DeferredCommands.Add(Message.Command);
 
-			UE_LOG(LogEngineService, Log, TEXT("%s executed the remote command: %s"), *Message.UserName, *Message.Command);
+			UE_LOGF(LogEngineService, Log, "%ls executed the remote command: %ls", *Message.UserName, *Message.Command);
 		}
 		else
 		{
@@ -184,7 +184,7 @@ void FEngineService::HandleTerminateMessage( const FEngineServiceTerminate& Mess
 	{
 		if (GEngine != nullptr)
 		{
-			UE_LOG(LogEngineService, Log, TEXT("%s terminated this instance remotely."), *Message.UserName);
+			UE_LOGF(LogEngineService, Log, "%ls terminated this instance remotely.", *Message.UserName);
 
 			if (GEngine->IsEditor())
 			{

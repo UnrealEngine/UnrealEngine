@@ -157,7 +157,7 @@ void FMediaIOAudioCapture::OnNewSubmixBuffer(const USoundSubmix* InOwningSubmix,
 			if (InNumSamples != NumPushed && NumPushed != -1)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(FMediaIOAudioCapture::OnNewSubmixBuffer::BufferOverrun);
-				UE_LOG(LogMediaIOAudioOutput, Verbose, TEXT("Pushed samples mismatch, Incoming samples: %d, Pushed samples: %d"), InNumSamples, NumPushed);
+				UE_LOGF(LogMediaIOAudioOutput, Verbose, "Pushed samples mismatch, Incoming samples: %d, Pushed samples: %d", InNumSamples, NumPushed);
 			}
 		}
 	}
@@ -167,7 +167,7 @@ TSharedPtr<FMediaIOAudioOutput> FMediaIOAudioCapture::CreateAudioOutput(int32 In
 {
 	if (NumChannels > InNumOutputChannels)
 	{
-		UE_LOG(LogMediaIOAudioOutput, Error, TEXT("Audio capture initialization error, please change the audio output channel count to a number greater or equal to %d."), NumChannels);
+		UE_LOGF(LogMediaIOAudioOutput, Error, "Audio capture initialization error, please change the audio output channel count to a number greater or equal to %d.", NumChannels);
 
 #if WITH_EDITOR
 		const FText WarningText = FText::Format(LOCTEXT("AudioCaptureError", "Audio capture initialization error, please change the audio output channel count to a number greather or equal to %d."), NumChannels);

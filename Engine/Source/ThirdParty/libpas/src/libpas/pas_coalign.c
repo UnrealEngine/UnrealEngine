@@ -63,10 +63,18 @@ pas_coalign_result pas_coalign_one_sided(uintptr_t begin_left, uintptr_t left_si
     uintptr_t step;
     uintptr_t boundary;
     
-    PAS_ASSERT((intptr_t)begin_left >= 0);
     PAS_ASSERT((intptr_t)left_size >= 0);
     PAS_ASSERT((intptr_t)right_size >= 0);
     
+    if (left_size == 1)
+    {
+        result.has_result = true;
+        result.result = ceiling_div(begin_left, right_size) * right_size;
+        return result;
+    }
+
+    PAS_ASSERT((intptr_t)begin_left >= 0);
+
     offset = begin_left % left_size;
     gcd_result = pas_extended_gcd((int64_t)left_size, (int64_t)right_size);
     

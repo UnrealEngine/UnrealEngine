@@ -93,7 +93,7 @@ void LogAndToastWarning(const FText& Error)
 	Info.ExpireDuration = 5.0f;
 	FSlateNotificationManager::Get().AddNotification(Info);
 
-	UE_LOG(LogClothingAssetFactory, Warning, TEXT("%s"), *Error.ToString());
+	UE_LOGF(LogClothingAssetFactory, Warning, "%ls", *Error.ToString());
 }
 
 UClothingAssetFactory::UClothingAssetFactory(const FObjectInitializer& ObjectInitializer)
@@ -167,8 +167,10 @@ UClothingAssetBase* UClothingAssetFactory::CreateFromSkeletalMesh(USkeletalMesh*
 		return nullptr;
 	}
 
-	FString SanitizedName = ObjectTools::SanitizeObjectName(Params.AssetName);
-	FName ObjectName = MakeUniqueObjectName(TargetMesh, UClothingAssetCommon::StaticClass(), FName(*SanitizedName));
+	const FString SanitizedName = ObjectTools::SanitizeObjectName(Params.AssetName);
+	const FName ObjectName = StaticFindObject(UClothingAssetBase::StaticClass(), TargetMesh, *SanitizedName) ?
+		MakeUniqueObjectName(TargetMesh, UClothingAssetBase::StaticClass(), FName(SanitizedName)) :
+		FName(SanitizedName);
 
 	UClothingAssetCommon* NewAsset = NewObject<UClothingAssetCommon>(TargetMesh, ObjectName);
 	NewAsset->SetFlags(RF_Transactional);
@@ -214,7 +216,10 @@ UClothingAssetBase* UClothingAssetFactory::CreateFromExistingCloth(USkeletalMesh
 	}
 
 	//Duplicating the clothing asset using the existing asset as a template
-	const FName NewAssetName = MakeUniqueObjectName(TargetMesh, UClothingAssetCommon::StaticClass(), SourceClothingAsset->GetFName());
+	const FName NewAssetName = StaticFindObject(UClothingAssetBase::StaticClass(), TargetMesh, *SourceClothingAsset->GetName()) ?
+		MakeUniqueObjectName(TargetMesh, UClothingAssetBase::StaticClass(), SourceClothingAsset->GetFName()) :
+		SourceClothingAsset->GetFName();
+
 	UClothingAssetCommon* const NewAsset = DuplicateObject<UClothingAssetCommon>(SourceClothingAsset, TargetMesh, NewAssetName);
 
 	NewAsset->AssetGuid = FGuid::NewGuid();

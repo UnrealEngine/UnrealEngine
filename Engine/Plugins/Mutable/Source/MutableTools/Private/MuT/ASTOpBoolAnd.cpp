@@ -4,7 +4,7 @@
 #include "MuT/ASTOpConstantBool.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
@@ -30,17 +30,19 @@ namespace UE::Mutable::Private
 		if (OtherUntyped.GetOpType()==GetOpType())
 		{
 			const ASTOpBoolAnd* Other = static_cast<const ASTOpBoolAnd*>(&OtherUntyped);
-			return A == Other->A &&
-				B == Other->B;
+			return A == Other->A && B == Other->B;
 		}
 		return false;
 	}
 
 
-	uint64 ASTOpBoolAnd::Hash() const
+	uint32 ASTOpBoolAnd::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(A.child().get());
-		hash_combine(Result, B.child().get());
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(A));
+		Result = HashCombineFast(Result, GetTypeHash(B));
+		
 		return Result;
 	}
 
@@ -64,16 +66,24 @@ namespace UE::Mutable::Private
 	void ASTOpBoolAnd::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::BoolBinaryArgs Args;
+			FOperation::BoolBinaryArgs Args;
 			FMemory::Memzero(Args);
 
-			if (A) Args.A = A->linkedAddress;
-			if (B) Args.B = B->linkedAddress;
+			if (A) 
+			{
+				Args.A = A->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add(Program.ByteCode.Num());
+			if (B)
+			{
+				Args.B = B->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
 			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
@@ -199,9 +209,9 @@ namespace UE::Mutable::Private
 		else if (B->GetOpType() == EOpType::BO_AND)
 		{
 			const ASTOpBoolAnd* TypedB = static_cast<const ASTOpBoolAnd*>(B.child().get());
-			if (TypedB->B.child() == A.child()
+			if (TypedB->A.child() == A.child()
 				||
-				TypedB->B.child() == B.child())
+				TypedB->B.child() == A.child())
 			{
 				Result = B.child();
 				bChanged = true;

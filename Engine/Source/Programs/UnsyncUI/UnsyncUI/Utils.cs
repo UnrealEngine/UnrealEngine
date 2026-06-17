@@ -69,20 +69,32 @@ namespace UnsyncUI
         { }
     }
 
+	public struct DirectoryEntry
+	{
+		public string Path;
+		public DateTime MTime;
+
+		public static IEnumerable<string> ToPaths(IEnumerable<DirectoryEntry> dirEntries)
+		{
+			return dirEntries.Select(entry => entry.Path);
+		}
+	}
+
 	public interface IDirectoryEnumerator
 	{
-		public Task<IEnumerable<string>> EnumerateDirectories(string path, CancellationToken token);
-		public Task<IEnumerable<string>> EnumerateFiles(string path, CancellationToken token);
+		public Task<IEnumerable<DirectoryEntry>> EnumerateDirectories(string path, CancellationToken token);
+		public Task<IEnumerable<DirectoryEntry>> EnumerateFiles(string path, CancellationToken token);
 		public string FormatArtifactPath(string virtualPath) { return virtualPath; }
 	}
 
+
 	public class NativeDirectoryEnumerator : IDirectoryEnumerator
 	{
-		public Task<IEnumerable<string>> EnumerateDirectories(string path, CancellationToken token)
+		public Task<IEnumerable<DirectoryEntry>> EnumerateDirectories(string path, CancellationToken token)
 		{
 			return AsyncIO.EnumerateDirectoriesAsync(path, token);
 		}
-		public Task<IEnumerable<string>> EnumerateFiles(string path, CancellationToken token)
+		public Task<IEnumerable<DirectoryEntry>> EnumerateFiles(string path, CancellationToken token)
 		{
 			return AsyncIO.EnumerateFilesAsync(path, token);
 		}
@@ -92,13 +104,15 @@ namespace UnsyncUI
     {
 		private static SemaphoreSlim mutex = new SemaphoreSlim(4);
 
-        public static Task<IEnumerable<string>> EnumerateDirectoriesAsync(string path, CancellationToken token)
+        public static Task<IEnumerable<DirectoryEntry>> EnumerateDirectoriesAsync(string path, CancellationToken token)
         {
 			App.Current?.LogMessage($"Enumerating: {path}");
 
-			var tcs = new TaskCompletionSource<IEnumerable<string>>();
+			var tcs = new TaskCompletionSource<IEnumerable<DirectoryEntry>>();
             Task.Run(() =>
 			{
+				var dirInfo = new DirectoryInfo(path);
+
 				var enumOptions = new EnumerationOptions();
 				enumOptions.IgnoreInaccessible = true;
 				enumOptions.AttributesToSkip = 0; // include all files (hidden and system files are skipped by default)
@@ -109,8 +123,9 @@ namespace UnsyncUI
 					mutex.Wait(token);
 					try
 					{
-						var dirs = Directory.EnumerateDirectories(path, "*", enumOptions).ToList();
-						tcs.TrySetResult(dirs);
+						var dirs = dirInfo.EnumerateDirectories("*", enumOptions);
+						var dirEntries = dirs.Select(d => new DirectoryEntry { Path = d.FullName, MTime = d.LastWriteTime});
+						tcs.TrySetResult(dirEntries);
 					}
 					catch (Exception ex)
 					{
@@ -128,9 +143,9 @@ namespace UnsyncUI
 
             return tcs.Task;
 		}
-        public static Task<IEnumerable<string>> EnumerateFilesAsync(string path, CancellationToken token)
+        public static Task<IEnumerable<DirectoryEntry>> EnumerateFilesAsync(string path, CancellationToken token)
         {
-			var tcs = new TaskCompletionSource<IEnumerable<string>>();
+			var tcs = new TaskCompletionSource<IEnumerable<DirectoryEntry>>();
             Task.Run(() =>
 			{
 				using var cancel = token.Register(() => tcs.TrySetCanceled());
@@ -142,12 +157,19 @@ namespace UnsyncUI
 						var timer = new Stopwatch();
 						timer.Start();
 
-						var dirs = Directory.EnumerateFiles(path).ToList();
+						var dirInfo = new DirectoryInfo(path);
+
+						var enumOptions = new EnumerationOptions();
+						enumOptions.IgnoreInaccessible = true;
+						enumOptions.AttributesToSkip = 0; // include all files (hidden and system files are skipped by default)
+
+						var dirs = dirInfo.EnumerateFiles("*", enumOptions);
+						var dirEntries = dirs.Select(d => new DirectoryEntry { Path = d.FullName, MTime = d.LastWriteTime });
 
 						timer.Stop();
 						App.Current?.LogMessage($"Time: {timer.Elapsed.TotalSeconds:0.000} s - {path}");
 
-						tcs.TrySetResult(dirs);
+						tcs.TrySetResult(dirEntries);
 					}
 					catch (Exception ex)
 					{
@@ -372,7 +394,7 @@ namespace UnsyncUI
 		{
 			var result = "";
 			var cancellationToken = new CancellationToken();
-			await foreach (var str in RunAsync(cancellationToken, false /*ReadStdErr*/))
+			await foreach (var str in RunAsync(cancellationToken, ReadStdErr))
 			{
 				result += str;
 			}

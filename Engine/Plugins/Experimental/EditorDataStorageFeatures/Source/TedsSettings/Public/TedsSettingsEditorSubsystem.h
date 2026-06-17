@@ -25,8 +25,27 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnEnabledChanged)
 	UE_API FOnEnabledChanged& OnEnabledChanged();
 
+	/**
+	 * Finds an existing container row.
+	 *
+	 * @param	ContainerName	The ContainerName to search for.
+	 *
+	 * @return	The found row or InvalidRowHandle if no existing row is found.
+	 */
+	UE_API UE::Editor::DataStorage::RowHandle FindSettingsContainer(const FName& ContainerName) const;
+
+	/**
+	 * Finds an existing category row.
+	 *
+	 * @param	ContainerName	The ContainerName to search for.
+	 * @param	CategoryName	The CategoryName to search for.
+	 *
+	 * @return	The found row or InvalidRowHandle if no existing row is found.
+	 */
+	UE_API UE::Editor::DataStorage::RowHandle FindSettingsCategory(const FName& ContainerName, const FName& CategoryName) const;
+
 	/** 
-	 * Finds an existing row (may be active or inactive).
+	 * Finds an existing section row.
 	 * 
 	 * @param	ContainerName	The ContainerName to search for.
 	 * @param	CategoryName	The CategoryName to search for.
@@ -34,30 +53,30 @@ public:
 	 * 
 	 * @return	The found row or InvalidRowHandle if no existing row is found.
 	 */
-	UE_API UE::Editor::DataStorage::RowHandle FindSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName);
+	UE_API UE::Editor::DataStorage::RowHandle FindSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName) const;
 
 	/**
-	 * Finds an existing row (may be active or inactive) or adds a new inactive settings section row if no existing row is found.
+	 * Gets the settings section details for the given section row.
 	 *
-	 * @param	ContainerName	The ContainerName to search for.
-	 * @param	CategoryName	The CategoryName to search for.
-	 * @param	SectionName		The SectionName to search for.
-	 *
-	 * @return	The row that was either found or added, or InvalidRowHandle if data storage is not available.
-	 */
-	UE_API UE::Editor::DataStorage::RowHandle FindOrAddSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName);
-
-	/**
-	 * Gets the settings section details for the given row.
-	 *
-	 * @param	Row					The row from which to read settings details.
+	 * @param	SectionRow			The section row from which to read settings details.
 	 * @param	OutContainerName	Reference to the ContainerName for the given row, only set if this method returns true.
 	 * @param	OutCategoryName		Reference to the CategoryName for the given row, only set if this method returns true.
 	 * @param	OutSectionName		Reference to the SectionName for the given row, only set if this method returns true.
 	 *
 	 * @return	True if the settings section details are successfully returned in the out parameters.
 	 */
-	UE_API bool GetSettingsSectionFromRow(UE::Editor::DataStorage::RowHandle Row, FName& OutContainerName, FName& OutCategoryName, FName& OutSectionName);
+	UE_API bool GetSettingsSectionFromRow(UE::Editor::DataStorage::RowHandle SectionRow, FName& OutContainerName, FName& OutCategoryName, FName& OutSectionName);
+
+	/**
+	 * Gets the settings category details for the given category row.
+	 *
+	 * @param	CategoryRow			The category row from which to read settings details.
+	 * @param	OutContainerName	Reference to the ContainerName for the given row, only set if this method returns true.
+	 * @param	OutCategoryName		Reference to the CategoryName for the given row, only set if this method returns true.
+	 *
+	 * @return	True if the settings category details are successfully returned in the out parameters.
+	 */
+	UE_API bool GetSettingsCategoryFromRow(UE::Editor::DataStorage::RowHandle CategoryRow, FName& OutContainerName, FName& OutCategoryName);
 
 protected: // USubsystem
 

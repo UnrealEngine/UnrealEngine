@@ -280,13 +280,13 @@ bool FFileInfoDatabase::Open(const FString& InSessionPath, const ESQLiteDatabase
 
 	if (!Database->Open(*(InSessionPath / DatabaseFileName), ESQLiteDatabaseOpenMode::ReadWriteCreate))
 	{
-		UE_LOG(LogFileInfo, Error, TEXT("Failed to open database for '%s': %s"), *InSessionPath, *GetLastError());
+		UE_LOGF(LogFileInfo, Error, "Failed to open database for '%ls': %ls", *InSessionPath, *GetLastError());
 		return false;
 	}
 
 	if (!Database->PerformQuickIntegrityCheck())
 	{
-		UE_LOG(LogFileInfo, Error, TEXT("Database failed integrity check, deleting."));
+		UE_LOGF(LogFileInfo, Error, "Database failed integrity check, deleting.");
 
 		const bool bDeleteTheDatabase = true;
 		Close(bDeleteTheDatabase);
@@ -309,13 +309,13 @@ bool FFileInfoDatabase::Open(const FString& InSessionPath, const ESQLiteDatabase
 		if (LoadedDatabaseVersion > (int32)EFileInfoDatabaseVersion::LatestVersion)
 		{
 			Close();
-			UE_LOG(LogFileInfo, Error, TEXT("Failed to open database for '%s': Database is too new (version %d, expected = %d)"), *InSessionPath, LoadedDatabaseVersion, (int32)EFileInfoDatabaseVersion::LatestVersion);
+			UE_LOGF(LogFileInfo, Error, "Failed to open database for '%ls': Database is too new (version %d, expected = %d)", *InSessionPath, LoadedDatabaseVersion, (int32)EFileInfoDatabaseVersion::LatestVersion);
 			return false;
 		}
 		else if (LoadedDatabaseVersion < (int32)EFileInfoDatabaseVersion::LatestVersion)
 		{
 			Close(true);
-			UE_LOG(LogFileInfo, Log, TEXT("Opened database '%s': Database is too old (version %d, expected = %d), creating new database"), *InSessionPath, LoadedDatabaseVersion, (int32)EFileInfoDatabaseVersion::LatestVersion);
+			UE_LOGF(LogFileInfo, Log, "Opened database '%ls': Database is too old (version %d, expected = %d), creating new database", *InSessionPath, LoadedDatabaseVersion, (int32)EFileInfoDatabaseVersion::LatestVersion);
 			return Open(InSessionPath, InOpenMode);
 		}
 	}
@@ -355,7 +355,7 @@ bool FFileInfoDatabase::Open(const FString& InSessionPath, const ESQLiteDatabase
 
 	if (!Database->PerformQuickIntegrityCheck())
 	{
-		UE_LOG(LogFileInfo, Error, TEXT("Database failed integrity check, deleting."));
+		UE_LOGF(LogFileInfo, Error, "Database failed integrity check, deleting.");
 
 		const bool bDeleteTheDatabase = true;
 		Close(bDeleteTheDatabase);
@@ -378,7 +378,7 @@ bool FFileInfoDatabase::Close(const bool InDeleteDatabase)
 
 	if (!Database->Close())
 	{
-		UE_LOG(LogFileInfo, Error, TEXT("Failed to close database for '%s': %s"), *SessionPath, *GetLastError());
+		UE_LOGF(LogFileInfo, Error, "Failed to close database for '%ls': %ls", *SessionPath, *GetLastError());
 		return false;
 	}
 
@@ -404,7 +404,7 @@ FString FFileInfoDatabase::GetLastError() const
 
 void FFileInfoDatabase::LogLastError() const
 {
-	UE_LOG(LogFileInfo, Error, TEXT("Database '%s' Error: %s"), *SessionPath, *GetLastError());
+	UE_LOGF(LogFileInfo, Error, "Database '%ls' Error: %ls", *SessionPath, *GetLastError());
 }
 
 bool FFileInfoDatabase::AddOrUpdateFileInfo(const FAssetData& InAssetData, FAssetFileInfo& OutFileInfo)

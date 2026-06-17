@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "AutoRTFM.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Array.h"
 #include "Containers/List.h"
@@ -18,10 +19,10 @@
 #include "Misc/TVariant.h"
 #include "MultiGPU.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "RenderCommandTag.h"
 #include "RHI.h"
 #include "RHICommandList.h"
 #include "Serialization/MemoryLayout.h"
-#include "Stats/Stats.h"
 #include "Templates/Atomic.h"
 #include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
@@ -109,11 +110,6 @@ extern RENDERCORE_API void AdvanceRenderingThreadStatsGT( bool bDiscardCallstack
  */
 extern RENDERCORE_API void FlushRenderingCommands();
 
-UE_DEPRECATED(5.6, "FlushPendingDeleteRHIResources_GameThread is deprecated. Enqueue a render command that calls ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources) on the immediate RHI command list instead.")
-extern RENDERCORE_API void FlushPendingDeleteRHIResources_GameThread();
-UE_DEPRECATED(5.6, "FlushPendingDeleteRHIResources_RenderThread is deprecated. Call ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources) on the immediate RHI command list instead.")
-extern RENDERCORE_API void FlushPendingDeleteRHIResources_RenderThread();
-
 extern RENDERCORE_API void StartRenderCommandFenceBundler();
 extern RENDERCORE_API void StopRenderCommandFenceBundler();
 
@@ -139,11 +135,9 @@ UE_TRACE_CHANNEL_EXTERN(RenderCommandsChannel, RENDERCORE_API);
 // ideally this would be inline, however that changes the module dependency situation
 extern RENDERCORE_API class FRHICommandListImmediate& GetImmediateCommandList_ForRenderCommand();
 
-DECLARE_STATS_GROUP(TEXT("Render Thread Commands"), STATGROUP_RenderThreadCommands, STATCAT_Advanced);
-
 // Log render commands on server for debugging
 #if 0 // UE_SERVER && UE_BUILD_DEBUG
-	#define LogRenderCommand(TypeName)				UE_LOG(LogRHI, Warning, TEXT("Render command '%s' is being executed on a dedicated server."), TEXT(#TypeName))
+	#define LogRenderCommand(TypeName)				UE_LOGF(LogRHI, Warning, "Render command '%ls' is being executed on a dedicated server.", TEXT(#TypeName))
 #else
 	#define LogRenderCommand(TypeName)
 #endif 
@@ -154,96 +148,6 @@ DECLARE_STATS_GROUP(TEXT("Render Thread Commands"), STATGROUP_RenderThreadComman
 #else
 	#define	ShouldExecuteOnRenderThread()			(LIKELY(GIsThreadedRendering || !IsInGameThread()))
 #endif // UE_SERVER
-
-class FRenderCommandTag
-{
-public:
-	const TCHAR* GetName() const
-	{
-		return Name;
-	}
-
-	TStatId GetStatId() const
-	{
-		return StatId;
-	}
-
-	uint32& GetSpecId() const
-	{
-		return SpecId;
-	}
-
-protected:
-	FRenderCommandTag(const TCHAR* InName, TStatId InStatId)
-		: Name(InName)
-		, StatId(InStatId)
-	{}
-
-private:
-	const TCHAR* Name;
-	TStatId StatId;
-	mutable uint32 SpecId;
-};
-
-/** Type that contains profiler data necessary to mark up render commands for various profilers. */
-template <typename TSTR>
-class TRenderCommandTag : public FRenderCommandTag
-{
-public:
-	static const TRenderCommandTag& Get()
-	{
-#if STATS
-		struct FStatData
-		{
-			typedef FStatGroup_STATGROUP_RenderThreadCommands TGroup;
-			static inline const char* GetStatName()
-			{
-				return TSTR::CStr();
-			}
-			static inline const TCHAR* GetDescription()
-			{
-				return TSTR::TStr();
-			}
-			static inline EStatDataType::Type GetStatType()
-			{
-				return EStatDataType::ST_int64;
-			}
-			static inline bool IsClearEveryFrame()
-			{
-				return true;
-			}
-			static inline bool IsCycleStat()
-			{
-				return true;
-			}
-			static inline FPlatformMemory::EMemoryCounterRegion GetMemoryRegion()
-			{
-				return FPlatformMemory::MCR_Invalid;
-			}
-		};
-		static FThreadSafeStaticStat<FStatData> Stat;
-		static TRenderCommandTag Tag(TSTR::TStr(), Stat.GetStatId());
-#else
-		static TRenderCommandTag Tag(TSTR::TStr(), TStatId());
-#endif
-
-		return Tag;
-	}
-
-private:
-	TRenderCommandTag(const TCHAR* InName, TStatId InStatId)
-		: FRenderCommandTag(InName, InStatId)
-	{}
-};
-
-/** Declares a new render command tag type from a name. */
-#define DECLARE_RENDER_COMMAND_TAG(Type, Name) \
-	struct PREPROCESSOR_JOIN(TSTR_, PREPROCESSOR_JOIN(Name, __LINE__)) \
-	{  \
-		static const char* CStr() { return #Name; } \
-		static const TCHAR* TStr() { return TEXT(#Name); } \
-	}; \
-	using Type = TRenderCommandTag<PREPROCESSOR_JOIN(TSTR_, PREPROCESSOR_JOIN(Name, __LINE__))>;
 
 /** Describes which pipes are configured to use the render command pipe system. */
 enum class ERenderCommandPipeMode : uint8
@@ -426,8 +330,10 @@ namespace UE::RenderCommandPipe
 				if (Command->Type == ECommandType::ExecuteFunction)
 				{
 					FExecuteFunctionCommand* FunctionCommand = static_cast<FExecuteFunctionCommand*>(Command);
-					UE::FInheritedContextScope InheritedContextScope = FunctionCommand->RestoreInheritedContext();
-					Lambda(MoveTemp(FunctionCommand->Function), FunctionCommand->Tag);
+					{
+						UE::FInheritedContextScope InheritedContextScope = FunctionCommand->RestoreInheritedContext();
+						Lambda(MoveTemp(FunctionCommand->Function), FunctionCommand->Tag);
+					}
 					FunctionCommand->~FExecuteFunctionCommand();
 				}
 				else
@@ -594,7 +500,6 @@ public:
 	static void Enqueue(LambdaType&& Lambda)
 	{
 		const FRenderCommandTag& Tag = RenderCommandTag::Get();
-		TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(Tag.GetSpecId(), Tag.GetName(), EventScope, RenderCommandsChannel, true);
 
 		if (!IsInRenderingThread() && ShouldExecuteOnRenderThread())
 		{
@@ -609,9 +514,14 @@ public:
 				TGraphTask<TRenderCommandTask<LambdaType>>::CreateTask().ConstructAndDispatchWhenReady(MoveTemp(Lambda), Tag);
 			}
 		}
+		else if (Tag.GetStatId().IsValidStat())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(Tag.GetSpecId(), Tag.GetName(), EventScope, RenderCommandsChannel, !GCycleStatsShouldEmitNamedEvents);
+			FScopeCycleCounter CycleScope(Tag.GetStatId());
+			Lambda(GetImmediateCommandList_ForRenderCommand());
+		}
 		else
 		{
-			FScopeCycleCounter CycleScope(Tag.GetStatId());
 			Lambda(GetImmediateCommandList_ForRenderCommand());
 		}
 	}
@@ -832,7 +742,7 @@ class FRenderCommandList final : public TConcurrentLinearObject<FRenderCommandLi
 	friend class FRenderCommandPipe;
 	friend class FRenderThreadCommandPipe;
 	friend class FRenderCommandDispatcher;
-
+	
 	static thread_local FRenderCommandList* InstanceTLS;
 	static RENDERCORE_API FRenderCommandList* GetInstanceTLS();
 	static RENDERCORE_API FRenderCommandList* SetInstanceTLS(FRenderCommandList* CommandList);
@@ -971,20 +881,22 @@ private:
 		return DispatchTaskEvent.GetPtrOrNull();
 	}
 
-	int32 ReleasePipeRefs(int32 InNumRefs)
+	void ReleasePipeRefs(int32 InNumRefs)
 	{
-		int32 NumRefs = NumPipeRefs.fetch_sub(InNumRefs, std::memory_order_acq_rel) - InNumRefs;
-		check(NumRefs >= 0);
-		if (!NumRefs)
+		if (InNumRefs > 0)
 		{
-			delete this;
+			int32 NumRefs = NumPipeRefs.fetch_sub(InNumRefs, std::memory_order_acq_rel) - InNumRefs;
+			check(NumRefs >= 0);
+			if (!NumRefs)
+			{
+				delete this;
+			}
 		}
-		return NumRefs;
 	}
 
-	int32 ReleasePipeRef()
+	void ReleasePipeRef()
 	{
-		return ReleasePipeRefs(1);
+		ReleasePipeRefs(1);
 	}
 
 	bool HasDispatchTask()
@@ -1080,13 +992,25 @@ public:
 	template <typename RenderCommandTag>
 	static void Enqueue(TUniqueFunction<void(FRHICommandListImmediate&)>&& Function)
 	{
-#if !WITH_STATE_STREAM
+		if (AutoRTFM::IsClosed())
+		{
+			// We cannot move the `TUniqueFunction` into the `OnCommit` handler, so as a workaround we need to shove
+			// it into a shared pointer and fire that in instead. Not ideal, but only affects the code when used under
+			// transactions.
+			AutoRTFM::OnCommit([SharedFunction = MakeShared<TUniqueFunction<void(FRHICommandListImmediate&)>>(MoveTemp(Function))]
+			{
+				TUniqueFunction<void(FRHICommandListImmediate&)> Function = MoveTemp(*SharedFunction);
+				Enqueue<RenderCommandTag>(MoveTemp(Function));
+			});
+
+			return;
+		}
+
 		if (FRenderCommandList* CommandList = FRenderCommandList::GetInstanceTLS())
 		{
 			CommandList->Enqueue<RenderCommandTag>(MoveTemp(Function));
 			return;
 		}
-#endif
 
 		FRenderThreadCommandPipe::Enqueue<RenderCommandTag>(MoveTemp(Function));
 	}
@@ -1094,7 +1018,6 @@ public:
 	template <typename RenderCommandTag>
 	static void Enqueue(FRenderCommandPipe* Pipe, FRenderCommandPipe::FCommandListFunction&& Function)
 	{
-#if !WITH_STATE_STREAM
 		if (FRenderCommandList* CommandList = FRenderCommandList::GetInstanceTLS())
 		{
 			CommandList->Enqueue<RenderCommandTag>(Pipe, MoveTemp(Function));
@@ -1105,7 +1028,6 @@ public:
 		{
 			return;
 		}
-#endif
 
 		FRenderThreadCommandPipe::Enqueue<RenderCommandTag>([Function = MoveTemp(Function)](FRHICommandListImmediate& RHICmdList) { Function(RHICmdList); });
 	}
@@ -1119,7 +1041,6 @@ public:
 	template <typename RenderCommandTag>
 	static void Enqueue(FRenderCommandPipe* Pipe, FRenderCommandPipe::FEmptyFunction&& Function)
 	{
-#if !WITH_STATE_STREAM
 		if (FRenderCommandList* CommandListSet = FRenderCommandList::GetInstanceTLS())
 		{
 			CommandListSet->Enqueue<RenderCommandTag>(Pipe, MoveTemp(Function));
@@ -1130,7 +1051,6 @@ public:
 		{
 			return;
 		}
-#endif
 
 		FRenderThreadCommandPipe::Enqueue<RenderCommandTag>([Function = MoveTemp(Function)](FRHICommandListImmediate&) { Function(); });
 	}
@@ -1164,9 +1084,13 @@ public:
  *  Alternative implementations accept either a reference or pointer to an FRenderCommandPipe instance to schedule on an async
  *  pipe, if enabled.
  */
-#define ENQUEUE_RENDER_COMMAND(Type) \
-	DECLARE_RENDER_COMMAND_TAG(PREPROCESSOR_JOIN(FRenderCommandTag_, PREPROCESSOR_JOIN(Type, __LINE__)), Type) \
-	FRenderCommandDispatcher::Enqueue<PREPROCESSOR_JOIN(FRenderCommandTag_, PREPROCESSOR_JOIN(Type, __LINE__))>
+#define ENQUEUE_RENDER_COMMAND(Type, ...) \
+	DECLARE_RENDER_COMMAND_TAG(UE_JOIN(FRenderCommandTag_, Type, __LINE__), Type, __VA_ARGS__) \
+	FRenderCommandDispatcher::Enqueue<UE_JOIN(FRenderCommandTag_, Type, __LINE__)>
+
+#define ENQUEUE_RENDER_COMMAND_NOMARKER(Type, ...) \
+	DECLARE_RENDER_COMMAND_TAG_NOMARKER(UE_JOIN(FRenderCommandTag_, Type, __LINE__), Type, __VA_ARGS__) \
+	FRenderCommandDispatcher::Enqueue<UE_JOIN(FRenderCommandTag_, Type, __LINE__)>
 
 ////////////////////////////////////
 // RenderThread scoped work
@@ -1305,78 +1229,6 @@ extern RENDERCORE_API void UnregisterStopRenderingThreadDelegate(FDelegateHandle
 
 ///////////////////////////////////////////////////////////////////////////////
 // Deprecated Types
-
-class UE_DEPRECATED(5.6, "FRenderThreadScope is no longer used.") FRenderThreadScope
-{
-	typedef TFunction<void(FRHICommandListImmediate&)> RenderCommandFunction;
-	typedef TArray<RenderCommandFunction> RenderCommandFunctionArray;
-public:
-	FRenderThreadScope()
-	{
-		RenderCommands = new RenderCommandFunctionArray;
-	}
-
-	~FRenderThreadScope()
-	{
-		RenderCommandFunctionArray* RenderCommandArray = RenderCommands;
-
-		ENQUEUE_RENDER_COMMAND(DispatchScopeCommands)(
-			[RenderCommandArray](FRHICommandListImmediate& RHICmdList)
-		{
-			for(int32 Index = 0; Index < RenderCommandArray->Num(); Index++)
-			{
-				(*RenderCommandArray)[Index](RHICmdList);
-			}
-
-			delete RenderCommandArray;
-		});
-	}
-
-	void EnqueueRenderCommand(RenderCommandFunction&& Lambda)
-	{
-		RenderCommands->Add(MoveTemp(Lambda));
-	}
-
-private:
-	RenderCommandFunctionArray* RenderCommands;
-};
-
-class UE_DEPRECATED(5.6, "FRenderCommand is no longer used") FRenderCommand
-{
-public:
-	static ENamedThreads::Type GetDesiredThread()
-	{
-		check(!GIsThreadedRendering || ENamedThreads::GetRenderThread() != ENamedThreads::GameThread);
-		return ENamedThreads::GetRenderThread();
-	}
-
-	static ESubsequentsMode::Type GetSubsequentsMode()
-	{
-		return ESubsequentsMode::FireAndForget;
-	}
-};
-
-template <typename TagType, typename LambdaType>
-class UE_DEPRECATED(5.6, "TEnqueueUniqueRenderCommandType is no longer used.") TEnqueueUniqueRenderCommandType : public FRenderCommand
-{
-public:
-	TEnqueueUniqueRenderCommandType(LambdaType&& InLambda) : Lambda(Forward<LambdaType>(InLambda)) {}
-
-	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR(TagType::GetName(), RenderCommandsChannel);
-		FRHICommandListImmediate& RHICmdList = GetImmediateCommandList_ForRenderCommand();
-		Lambda(RHICmdList);
-	}
-
-	inline TStatId GetStatId() const
-	{
-		return TagType::GetStatId();
-	}
-
-private:
-	LambdaType Lambda;
-};
 
 ///////////////////////////////////////////////////////////////////////////////
 

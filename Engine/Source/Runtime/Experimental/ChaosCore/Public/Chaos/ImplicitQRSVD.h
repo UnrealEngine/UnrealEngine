@@ -44,7 +44,7 @@ namespace Chaos {
 			Compute(a, b);
 		}
 
-		~GivensRotation() {}
+		~GivensRotation() = default;
 
 		inline void TransposeInPlace() {
 			s = -s;

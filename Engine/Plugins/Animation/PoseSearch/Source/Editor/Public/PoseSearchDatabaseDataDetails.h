@@ -21,7 +21,7 @@ namespace UE::PoseSearch
 		SLATE_END_ARGS()
 
 		void Construct(const FArguments& Args, TSharedRef<FDatabaseViewModel> InEditorViewModel);
-		void Reconstruct(int32 MaxPreviewActors = 15);
+		void Reconstruct();
 
 	private:
 		static void RebuildChannelItemsTreeRecursively(TArray<FChannelItemPtr>& ChannelItems, TConstArrayView<TObjectPtr<UPoseSearchFeatureChannel>> Channels, const FSearchIndex& SearchIndex);

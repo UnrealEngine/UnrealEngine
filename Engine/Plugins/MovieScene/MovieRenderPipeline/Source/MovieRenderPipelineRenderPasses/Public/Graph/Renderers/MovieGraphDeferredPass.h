@@ -25,14 +25,75 @@ namespace UE::MovieGraph::Rendering
 		UE_API virtual void GatherOutputPasses(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const override;
 		UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 		UE_API virtual FName GetBranchName() const override;
+		UE_API virtual FString GetCameraName() const override;
 		UE_API virtual UMovieGraphImagePassBaseNode* GetParentNode(UMovieGraphEvaluatedConfig* InConfig) const override;
 		UE_API virtual bool ShouldDiscardOutput(const TSharedRef<FSceneViewFamilyContext>& InFamily, const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo) const override;
+		UE_API virtual int32 GetRenderCameraIndex() const override;
 		// End FMovieGraphImagePassBase
-			
+
 	protected:
+		/** Data about the resolution and camera that can be used in the next render. */
+		struct FResolutionAndCameraInfo
+		{
+			float OverscanFraction = 0.f;
+			float CameraAspectRatio = 0.f;
+			bool bRenderAllCameras = false;
+			DefaultRenderer::FCameraInfo CameraInfo;
+			FIntPoint BackbufferResolution;
+			FIntPoint AccumulatorResolution;
+			FIntRect AccumulatorResolutionCropRect;
+			FIntPoint TileSize;
+		};
+
+		/** Result of CreateConfiguredView() — contains the fully configured ViewFamily, View, FViewFamilyInitData, and FSceneViewInitOptions. */
+		struct FCreateViewResult
+		{
+			explicit FCreateViewResult(const TSharedRef<FSceneViewFamilyContext> InViewFamily);
+
+			TSharedRef<FSceneViewFamilyContext> ViewFamily;
+			FSceneView* View = nullptr;
+			FViewFamilyInitData ViewFamilyInitData;
+			FSceneViewInitOptions SceneViewInitOptions;
+		};
+
 		UE_API bool HasRenderResourceParametersChanged(const FIntPoint& AccumulatorResolution, const FIntPoint& BackbufferResolution) const;
 		UE_API virtual void PostRendererSubmission(const UE::MovieGraph::FMovieGraphSampleState& InSampleState, const UE::MovieGraph::DefaultRenderer::FRenderTargetInitParams& InRenderTargetInitParams, FCanvas& InCanvas, const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo) const override;
 		UE_API virtual FSceneViewStateInterface* GetSceneViewState(UMovieGraphImagePassBaseNode* ParentNodeThisFrame, int32_t TileX, int32_t TileY);
+
+		/** Provides the resolution and camera information that should be used for the next render. */
+		UE_API FResolutionAndCameraInfo GetResolutionAndCameraInfo(UMovieGraphEvaluatedConfig* InEvaluatedConfig) const;
+
+		/**
+		 * Encapsulates the shared view creation pipeline: GetSceneViewState -> CreateSceneViewFamily ->
+		 * CreateViewInitOptions -> CalculateProjectionMatrix -> ModifyProjectionMatrixForTiling ->
+		 * CreateSceneView -> ApplyMovieGraphOverrides. Used by both the base Render() and derived passes.
+		 * Respects the bAutoRestoreViewStateMirror flag: when false, the per-call SystemMemoryMirrorRestore()
+		 * is skipped so derived passes can manage restore/backup at their own granularity.
+		 */
+		UE_API FCreateViewResult CreateConfiguredView(
+			UE::MovieGraph::DefaultRenderer::FCameraInfo& InOutCameraInfo,
+			const FViewFamilyInitData& InViewFamilyInitData,
+			const FIntPoint& InBackbufferResolution,
+			const FIntPoint& InAccumulatorResolution,
+			UMovieGraphImagePassBaseNode* InParentNode,
+			const int32 TileX,
+			const int32 TileY);
+
+		/** Computes the projection matrix jitter amount for the current sample. Override to provide a custom jitter. */
+		UE_API virtual FVector2D ComputeProjectionMatrixJitter(const FVector2D& InDefaultJitter, const FIntPoint& InBackbufferResolution) const;
+
+		/**
+		 * Populates the standard per-layer/per-view metadata (camera matrices, location/rotation,
+		 * cine-camera attributes, blended PP settings) shared by all deferred-style passes. Derived passes
+		 * that build their own SampleState should call this so their layers carry the same camera/view
+		 * metadata as stock deferred passes.
+		 */
+		static UE_API void WritePerViewMetadata(
+			TMap<FString, FString>& InOutMetadata,
+			const FSceneView& InView,
+			const FSceneViewInitOptions& InViewInitOptions,
+			const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo,
+			const FMovieGraphRenderDataIdentifier& InIdentifier);
 
 	protected:
 		FMovieGraphRenderPassLayerData LayerData;
@@ -48,6 +109,14 @@ namespace UE::MovieGraph::Rendering
 
 		// Used when using Page to System Memory
 		TPimplPtr<FSceneViewStateSystemMemoryMirror> SystemMemoryMirror;
+
+		/**
+		 * When true (default), CreateConfiguredView() calls SystemMemoryMirrorRestore() on the view state
+		 * returned by GetSceneViewState (gated on GetEnableHistoryPerTile() && GetEnablePageToSystemMemory()).
+		 * Derived passes that reuse the same view state across multiple renders within a single logical
+		 * iteration should clear this flag in Setup() and backup/restore view state as needed.
+		 */
+		bool bAutoRestoreViewStateMirror = true;
 
 		// The number of frames to delay to send frames from SubmissionQueue to post-render submission.
 		int32 FramesToDelayPostSubmission;
@@ -66,6 +135,7 @@ namespace UE::MovieGraph::Rendering
 
 		// Track the last Accumulator resolution we used, so that we can detect when it is changed and log that information.
 		FIntPoint PrevAccumulatorResolution;
+
 		// Track the last backbuffer resolution we used, so that we can detect when it is changed and log that information.
 		FIntPoint PrevBackbufferResolution;
 	}; 

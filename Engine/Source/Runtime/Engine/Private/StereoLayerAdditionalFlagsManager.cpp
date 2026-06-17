@@ -65,6 +65,6 @@ uint32 FStereoLayerAdditionalFlagsManager::GetFlagValue(const FName Flag) const
 	{
 		return *Value;
 	}
-	UE_LOG(LogStereoLayerFlags, Log, TEXT("Flag %s was not found."), *(Flag.ToString()));
+	UE_LOGF(LogStereoLayerFlags, Log, "Flag %ls was not found.", *(Flag.ToString()));
 	return 0;
 }

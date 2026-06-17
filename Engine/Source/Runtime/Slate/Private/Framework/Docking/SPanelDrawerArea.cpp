@@ -3,7 +3,6 @@
 #include "Framework/Docking/SPanelDrawerArea.h"
 
 #include "Containers/Array.h"
-#include "Framework/Docking/DockingUtilsPrivate.h"
 #include "Framework/Docking/STabPanelDrawer.h"
 #include "Layout/Geometry.h"
 #include "Layout/WidgetPath.h"
@@ -20,6 +19,14 @@ namespace UE::Slate::Private
 {
 constexpr float SSplitterHandleWith = 5.f;
 constexpr float AnimationLength = 0.15f;
+
+// Workaround for the web browser issues on some platform
+TAutoConsoleVariable<bool> CVarNoAnimationOnTabForegroundedEvent(
+	TEXT("Slate.NoAnimationOnTabForegroundedEvent"),
+	false,
+	TEXT("Tell the docking system to broadcast the event in a way that doesn't account for the animations")
+);
+
 
 void SPanelDrawerArea::Construct(const FArguments& InArgs, const TSharedRef<SWidget>& InContent)
 {
@@ -241,6 +248,7 @@ void SPanelDrawerArea::SetupOpenedLayout()
 	[
 		SNew(SSplitter)
 		.Orientation(Orient_Horizontal)
+		.UpdateAttributes(ESlateAttributeInitialization::AfterConstruct)
 		+ SSplitter::Slot()
 		.OnSlotResized(this, &SPanelDrawerArea::OnMainContentSlotResized)
 		.Value(this, &SPanelDrawerArea::GetMainContentCoefficient)
@@ -301,12 +309,12 @@ void SPanelDrawerArea::OnPanelDrawerSlotResized(float InPanelDrawerCoefficient)
 
 float SPanelDrawerArea::GetMainContentCoefficient() const
 {
-	return PanelDrawerData->Size.MainContentCoefficient;
+	return PanelDrawerData ? PanelDrawerData->Size.MainContentCoefficient : 1.f;
 }
 
 float SPanelDrawerArea::GetPanelDrawerCoefficient() const
 {
-	return PanelDrawerData->Size.PanelDrawerCoefficient;
+	return PanelDrawerData ? PanelDrawerData->Size.PanelDrawerCoefficient : 0.f;
 }
 
 void SPanelDrawerArea::PlayAnimation(bool bIsOpening)

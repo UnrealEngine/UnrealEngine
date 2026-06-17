@@ -15,7 +15,7 @@ DECLARE_DELEGATE_OneParam(FOnToggleNodeExpansion, bool)
 class IDetailCustomNodeBuilder
 {
 public:
-	virtual ~IDetailCustomNodeBuilder(){};
+	virtual ~IDetailCustomNodeBuilder()= default;
 
 	/**
 	 * Sets a delegate that should be used when the custom node needs to rebuild children

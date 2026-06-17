@@ -22,6 +22,9 @@ public:
 	/** Returns true if preview rendering mode is used. */
 	virtual bool IsPreviewRendering_RenderThread() const = 0;
 
+	/** Returns true if ICVFX rendering can be used. */
+	virtual bool IsICVFXEnabled_RenderThread() const = 0;
+
 	/** Return current render mode. */
 	virtual EDisplayClusterRenderFrameMode GetRenderMode_RenderThread() const = 0;
 

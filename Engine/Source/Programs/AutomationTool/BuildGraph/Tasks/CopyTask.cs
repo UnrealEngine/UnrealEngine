@@ -57,6 +57,12 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool ErrorIfNotFound { get; set; } = false;
+
+		/// <summary>
+		/// Whether copied files should be tagged in the default set.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool TagInDefaultSet { get; set; } = true;
 	}
 
 	/// <summary>
@@ -145,8 +151,11 @@ namespace AutomationTool.Tasks
 				Logger.LogInformation("Copying {Arg0} file{Arg1} from {Arg2} to {Arg3}...", targetFileToSourceFile.Count, (targetFileToSourceFile.Count == 1) ? "" : "s", sourcePattern.BaseDirectory, targetPattern.BaseDirectory);
 				await ExecuteAsync(targetFileToSourceFile, _parameters.Overwrite);
 
-				// Update the list of build products
-				buildProducts.UnionWith(targetFileToSourceFile.Keys);
+				// Eventually this should be removed once we confirm all our copies do not require the implicit tagging.
+				if (_parameters.TagInDefaultSet)
+				{
+					buildProducts.UnionWith(targetFileToSourceFile.Keys);
+				}
 
 				// Apply the optional output tag to them
 				foreach (string tagName in FindTagNamesFromList(_parameters.Tag))

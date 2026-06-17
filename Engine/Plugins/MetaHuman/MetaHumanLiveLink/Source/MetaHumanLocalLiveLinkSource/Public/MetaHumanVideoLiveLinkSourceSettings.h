@@ -4,11 +4,11 @@
 
 #include "MetaHumanLocalLiveLinkSourceSettings.h"
 
+#include "Nodes/HyprsenseRealtimeNode.h"
+
 #include "MetaHumanVideoLiveLinkSourceSettings.generated.h"
 
 
-
-// Empty class, but it allows for setting specific customization
 
 UCLASS()
 class METAHUMANLOCALLIVELINKSOURCE_API UMetaHumanVideoLiveLinkSourceSettings : public UMetaHumanLocalLiveLinkSourceSettings
@@ -16,4 +16,8 @@ class METAHUMANLOCALLIVELINKSOURCE_API UMetaHumanVideoLiveLinkSourceSettings : p
 public:
 
 	GENERATED_BODY()
+
+	/* The models to be used by the realtime pipeline */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Create", meta = (DisplayName = "Models"))
+	FMonocularAnimationPipelineModels MonocularAnimationPipelineModels;
 };

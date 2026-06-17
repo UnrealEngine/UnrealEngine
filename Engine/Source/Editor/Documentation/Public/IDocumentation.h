@@ -152,7 +152,7 @@ public:
 	}
 
 public:
-	~FParserConfiguration() {}
+	~FParserConfiguration() = default;
 
 	FOnNavigate OnNavigate;
 

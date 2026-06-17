@@ -71,6 +71,11 @@ void FIMFSampleWrapper::SetDuration(FTimespan Duration)
 	verify(SUCCEEDED(Sample->SetSampleDuration(Duration.GetTicks())));
 }
 
+void FIMFSampleWrapper::SetIsKeyFrame()
+{
+	verify(SUCCEEDED(Sample->SetUINT32(MFSampleExtension_CleanPoint, 1)));
+}
+
 bool FIMFSampleWrapper::IsVideoKeyFrame() const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

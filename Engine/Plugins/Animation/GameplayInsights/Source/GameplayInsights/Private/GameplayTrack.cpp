@@ -3,6 +3,7 @@
 #include "GameplayTrack.h"
 
 #include "Algo/Sort.h"
+#include "Common/ProviderLock.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -146,7 +147,7 @@ FText FGameplayTrack::GetWorldName(const TraceServices::IAnalysisSession& InAnal
 	const FGameplayProvider* GameplayProvider = InAnalysisSession.ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
 	if (GameplayProvider)
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(InAnalysisSession);
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 
 		if(const FWorldInfo* WorldInfo = GameplayProvider->FindWorldInfoFromObject(ObjectId))
 		{

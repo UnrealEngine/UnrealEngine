@@ -100,6 +100,11 @@ void FRootCameraNodeEvaluator::RunSingleCameraRig(const FSingleCameraRigEvaluati
 	OnRunSingleCameraRig(Params, OutResult);
 }
 
+TSharedPtr<FCameraActionScope> FRootCameraNodeEvaluator::GetActiveCameraRigActionScope(bool bCreateIfNeeded)
+{
+	return OnGetActiveCameraRigActionScope(bCreateIfNeeded);
+}
+
 const FCameraNodeEvaluationResult& FRootCameraNodeEvaluator::GetPreVisualLayerResult() const
 {
 	return PreVisualResult;
@@ -112,11 +117,6 @@ void FRootCameraNodeEvaluator::SetPreVisualLayerResult(const FCameraNodeEvaluati
 
 void FRootCameraNodeEvaluator::BroadcastCameraRigEvent(const FRootCameraNodeCameraRigEvent& InEvent) const
 {
-	if (ensure(OwningEvaluator))
-	{
-		OwningEvaluator->NotifyRootCameraNodeEvent(InEvent);
-	}
-
 	OnCameraRigEventDelegate.Broadcast(InEvent);
 }
 

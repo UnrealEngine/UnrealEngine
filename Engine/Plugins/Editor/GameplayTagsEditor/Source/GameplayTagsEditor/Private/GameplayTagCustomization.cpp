@@ -23,12 +23,6 @@ TSharedRef<IPropertyTypeCustomization> FGameplayTagCustomizationPublic::MakeInst
 	return MakeShareable(new FGameplayTagCustomization());
 }
 
-// Deprecated version.
-TSharedRef<IPropertyTypeCustomization> FGameplayTagCustomizationPublic::MakeInstanceWithOptions(const FGameplayTagCustomizationOptions& Options)
-{
-	return MakeShareable(new FGameplayTagCustomization());
-}
-
 //---------------------------------------------------------
 // FGameplayTagCustomization
 //---------------------------------------------------------
@@ -44,10 +38,10 @@ void FGameplayTagCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InSt
 	FString CurrentValue;
 	StructPropertyHandle->GetValueAsFormattedString(CurrentValue);
 
-	if (StructPropertyHandle->HasMetaData("Categories"))
+	const FString CategoriesString = UGameplayTagsManager::Get().GetCategoriesMetaFromPropertyHandle(StructPropertyHandle);
+	if (!CategoriesString.IsEmpty())
 	{
 		TArray<FString> CategoriesStringList;
-		const FString CategoriesString = UGameplayTagsManager::Get().GetCategoriesMetaFromPropertyHandle(StructPropertyHandle);
 
 		if (CategoriesString.ParseIntoArray(CategoriesStringList, TEXT(","), true) > 0)
 		{
@@ -60,6 +54,7 @@ void FGameplayTagCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InSt
 	bool bHasValidCategories = CurrentTag == FGameplayTag::EmptyTag || MetaDataCategories.IsEmpty() || CurrentTag.MatchesAny(MetaDataCategories);
 
 	HeaderRow
+	.FilterString(FText::AsCultureInvariant(CurrentTag.ToString()))
 	.NameContent()
 	[
 		SNew(SHorizontalBox)
@@ -105,10 +100,10 @@ void FGameplayTagCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> In
 		}
 	}
 
-	if (StructPropertyHandle->HasMetaData("Categories"))
+	const FString CategoriesString = UGameplayTagsManager::Get().GetCategoriesMetaFromPropertyHandle(StructPropertyHandle);
+	if (!CategoriesString.IsEmpty())
 	{
 		TArray<FString> CategoriesStringList;
-		const FString CategoriesString = UGameplayTagsManager::Get().GetCategoriesMetaFromPropertyHandle(StructPropertyHandle);
 
 		if (CategoriesString.ParseIntoArray(CategoriesStringList, TEXT(","), true) > 0)
 		{

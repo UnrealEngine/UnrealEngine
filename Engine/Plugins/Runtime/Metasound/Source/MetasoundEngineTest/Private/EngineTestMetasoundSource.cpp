@@ -73,11 +73,14 @@ namespace EngineTestMetaSoundSourcePrivate
 	{
 		Metasound::Frontend::FNodeHandle Node = Metasound::Frontend::INodeController::GetInvalidHandle();
 		FMetasoundFrontendClass NodeClass;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (ensure(Metasound::Frontend::ISearchEngine::Get().FindClassWithHighestMinorVersion(InClassName, InMajorVersion, NodeClass)))
 		{
 			Node = InGraph.AddNode(NodeClass.Metadata);
 			check(Node->IsValid());
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Node;
 	}
 
@@ -340,7 +343,7 @@ bool FMetaSoundSourceBuilderAuditionLatentCommand::Update()
 			return true;
 		}
 
-		UE_LOG(LogMetaSound, Error, TEXT("Latent test audition call resulted in generation of a new MetaSound class instead of re-using the existing class name"));
+		UE_LOGF(LogMetaSound, Error, "Latent test audition call resulted in generation of a new MetaSound class instead of re-using the existing class name");
 	}
 	return false;
 }
@@ -387,6 +390,7 @@ bool FMetaSoundSourceBuilderConnectNodesLatentCommand::Update()
 
 // This test creates a MetaSound from the legacy controller document editing system and attempts to play it directly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioMetasoundSourceTest, "Audio.Metasound.PlayMetasoundSource", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FAudioMetasoundSourceTest, "Audio.Metasound.PlayMetasoundSource", "[MustPass]")
 bool FAudioMetasoundSourceTest::RunTest(const FString& Parameters)
 {
 	using namespace EngineTestMetaSoundSourcePrivate;
@@ -414,6 +418,7 @@ bool FAudioMetasoundSourceTest::RunTest(const FString& Parameters)
 
 // This test creates a MetaSound source from a SourceBuilder, adds a simple sine tone generator with a connected graph input frequency, and attempts to audition it.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioMetasoundSourceBuilderTest, "Audio.Metasound.Builder.AuditionMetasoundSource", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FAudioMetasoundSourceBuilderTest, "Audio.Metasound.Builder.AuditionMetasoundSource", "[MustPass]")
 bool FAudioMetasoundSourceBuilderTest::RunTest(const FString& Parameters)
 {
 	using namespace EngineTestMetaSoundPatchBuilderPrivate;
@@ -561,6 +566,7 @@ bool FAudioMetasoundSourceBuilderLiveUpdateNode::RunTest(const FString& Paramete
 // disconnects frequency input, sets the sinosc frequency literal value to a new value, and finally removes the literal value default to have it return to the
 // class default.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioMetasoundSourceBuilderLiveUpdateLiteral, "Audio.Metasound.Builder.LiveUpdateLiteralMetaSoundSource", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FAudioMetasoundSourceBuilderLiveUpdateLiteral, "Audio.Metasound.Builder.LiveUpdateLiteralMetaSoundSource", "[MustPass]")
 bool FAudioMetasoundSourceBuilderLiveUpdateLiteral::RunTest(const FString& Parameters)
 {
 	using namespace EngineTestMetaSoundPatchBuilderPrivate;
@@ -741,7 +747,7 @@ bool FAudioMetasoundSourceBuilderAddRemovePagedVariableNodes::RunTest(const FStr
 #if WITH_EDITORONLY_DATA
 		if (PageSettings.IsEmpty())
 		{
-			UE_LOG(LogMetaSound, Display, TEXT("Skipping MetaSound Page Variable Tests: Project has no project-specific page settings implemented"));
+			UE_LOGF(LogMetaSound, Display, "Skipping MetaSound Page Variable Tests: Project has no project-specific page settings implemented");
 		}
 		else
 		{
@@ -817,7 +823,7 @@ bool FAudioMetasoundSourceBuilderAddRemovePagedVariableNodes::RunTest(const FStr
 		}
 
 #else // !WITH_EDITORONLY_DATA
-		UE_LOG(LogMetaSound, Display, TEXT("Skipping MetaSound Page Variable Tests: Test is running with editor data not loaded"));
+		UE_LOGF(LogMetaSound, Display, "Skipping MetaSound Page Variable Tests: Test is running with editor data not loaded");
 #endif // !WITH_EDITORONLY_DATA
 	}
 
@@ -840,6 +846,7 @@ bool FAudioMetasoundSourceBuilderAddRemovePagedVariableNodes::RunTest(const FStr
 
 // This test creates a MetaSound source from a SourceBuilder, then adds, removes and connects a variable and its respective nodes (get/get delayed/set) to multiple pages. Does not playback or live-audition.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioMetasoundSourceBuilderAddRemoveNodes, "Audio.Metasound.Builder.AddRemoveNodes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FAudioMetasoundSourceBuilderAddRemoveNodes, "Audio.Metasound.Builder.AddRemoveNodes", "[MustPass]")
 bool FAudioMetasoundSourceBuilderAddRemoveNodes::RunTest(const FString& Parameters)
 {
 	using namespace Audio;
@@ -863,14 +870,14 @@ bool FAudioMetasoundSourceBuilderAddRemoveNodes::RunTest(const FString& Paramete
 		const FName OscType = "Sine";
 		const TArray<float> ChromaticFreqs
 		{
-			293.66,
-			311.13,
-			329.63,
-			349.23,
-			369.99,
-			392.00,
-			415.30,
-			440.00
+			293.66f,
+			311.13f,
+			329.63f,
+			349.23f,
+			369.99f,
+			392.00f,
+			415.30f,
+			440.00f
 		};
 
 		TArray<FMetaSoundNodeHandle> GenNodes;
@@ -921,6 +928,7 @@ bool FAudioMetasoundSourceBuilderAddRemoveNodes::RunTest(const FString& Paramete
 
 // This test attempts to load class info from asset tag data set on a MetaSound source and check its validity via the MetaSound Asset Subsystem.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioMetaSoundFindAssetClassInfo, "Audio.Metasound.Asset.FindAssetClassInfo", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FAudioMetaSoundFindAssetClassInfo, "Audio.Metasound.Asset.FindAssetClassInfo", "[MustPass]")
 bool FAudioMetaSoundFindAssetClassInfo::RunTest(const FString& Parameters)
 {
 #if WITH_EDITOR

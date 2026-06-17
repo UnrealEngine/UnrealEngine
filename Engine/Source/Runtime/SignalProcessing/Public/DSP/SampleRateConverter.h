@@ -9,7 +9,7 @@ namespace Audio
 	class ISampleRateConverter
 	{
 	public:
-		virtual ~ISampleRateConverter() {}
+		virtual ~ISampleRateConverter() = default;
 
 		virtual void Init(const float InSampleRateRatio, const int32 InNumChannels) = 0;
 

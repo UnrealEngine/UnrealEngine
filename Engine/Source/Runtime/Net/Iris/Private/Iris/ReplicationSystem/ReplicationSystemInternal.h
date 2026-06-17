@@ -20,6 +20,7 @@
 #include "Iris/ReplicationSystem/ReplicationProtocolManager.h"
 #include "Iris/ReplicationSystem/NetBlob/NetBlobManager.h"
 #include "Net/Core/NetToken/NetToken.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/StringTokenStore.h"
 #include "Iris/ReplicationSystem/NameTokenStore.h"
 #include "Iris/ReplicationSystem/WorldLocations.h"
@@ -40,6 +41,7 @@ struct FReplicationSystemInternalInitParams
 	bool bUseRemoteObjectReferences;
 	bool bAllowParallelTasks;
 	bool bAllowMinimalUpdateIfNoConnections;
+	bool bUseSharedObjectReferenceCache;
 };
 
 class FReplicationSystemInternal
@@ -53,7 +55,17 @@ public:
 	, IrisObjectReferencePackageMap(nullptr)
 	, Id(Params.ReplicationSystemId)
 	, bAllowParallelTasks(Params.bAllowParallelTasks)
-	{}
+	{
+		if (Params.bUseSharedObjectReferenceCache)
+		{
+			ObjectReferenceCache = FReplicationSystemFactory::GetSharedObjectReferenceCache();
+		}
+		
+		if (!ObjectReferenceCache)
+		{
+			ObjectReferenceCache = MakeShared<FObjectReferenceCache>();
+		}
+	}
 
 	FReplicationProtocolManager& GetReplicationProtocolManager() { return ReplicationProtocolManager; }
 
@@ -68,7 +80,7 @@ public:
 
 	FReplicationStateStorage& GetReplicationStateStorage() { return ReplicationStateStorage; }
 
-	FObjectReferenceCache& GetObjectReferenceCache() { return ObjectReferenceCache; }
+	FObjectReferenceCache& GetObjectReferenceCache() { return *ObjectReferenceCache; }
 
 	void SetReplicationBridge(UObjectReplicationBridge* InReplicationBridge) { ReplicationBridge = InReplicationBridge; }
 	UObjectReplicationBridge* GetReplicationBridge() const { return ReplicationBridge; }
@@ -80,6 +92,7 @@ public:
 	FChangeMaskCache& GetChangeMaskCache() { return ChangeMaskCache; }
 
 	FReplicationConnections& GetConnections() { return Connections; }
+	const FReplicationConnections& GetConnections() const { return Connections; }
 
 	FReplicationFiltering& GetFiltering() { return Filtering; }
 	const FReplicationFiltering& GetFiltering() const { return Filtering; }
@@ -101,7 +114,7 @@ public:
 
 	FNetTypeStats& GetNetTypeStats() { return TypeStats; }
 
-	FReplicationSystemInternalInitParams& GetInitParams() { return InternalInitParams; }
+	const FReplicationSystemInternalInitParams& GetInitParams() const { return InternalInitParams; }
 
 	FNetSendStats& GetSendStats()
 	{ 
@@ -157,7 +170,7 @@ public:
 		TypeStats.SetIsInParallelPhase(false); 
 	}
 
-	bool GetIsInParallelPhase() const
+	bool IsInParallelPhase() const
 	{
 		return bIsInParallelPhase;
 	}
@@ -171,6 +184,29 @@ public:
 	{
 		GetReplicationBridge()->PostSeamlessTravelGarbageCollect();
 	}
+	#if UE_SUPPORT_PARALLEL_IRIS
+	void AcquireTickReplicationStatsWriteLock()
+	{
+		TickReplicationStatsMutex.WriteLock();
+	}
+		
+	void AcquireTickReplicationStatsReadLock()
+	{
+		TickReplicationStatsMutex.ReadLock();
+	}
+
+	void ReleaseTickReplicationStatsWriteLock()
+	{
+		TickReplicationStatsMutex.WriteUnlock();
+	}
+
+	void ReleaseTickReplicationStatsReadLock()
+	{
+		TickReplicationStatsMutex.ReadUnlock();
+	}
+#endif // UE_SUPPORT_PARALLEL_IRIS
+
+void RemoveFromAllGroups(UE::Net::FInternalNetRefIndex ObjectInternalIndex);
 
 private:
 	FReplicationProtocolManager ReplicationProtocolManager;
@@ -187,7 +223,7 @@ private:
 	FNetObjectGroups Groups;
 	FReplicationConditionals Conditionals;
 	FReplicationPrioritization Prioritization;
-	FObjectReferenceCache ObjectReferenceCache;
+	TSharedPtr<FObjectReferenceCache> ObjectReferenceCache;
 	FNetBlobManager NetBlobManager;
 	FWorldLocations WorldLocations;
 	FDeltaCompressionBaselineManager DeltaCompressionBaselineManager;
@@ -198,6 +234,11 @@ private:
 	FReplicationStats AccumulatedReplicationStats = {};
 	FForwardNetRPCCallMulticastDelegate ForwardNetRPCCallMulticastDelegate;
 	uint32 Id;
+
+#if UE_SUPPORT_PARALLEL_IRIS
+	/** Mutex which protects access to TickReplicationStats during parallel phases*/
+	FTransactionallySafeRWLock TickReplicationStatsMutex;
+#endif // UE_SUPPORT_PARALLEL_IRIS
 
 	/** When true this prevents any changes to the filter system. Enabled during times where adding filter options is unsupported. */
 	bool bBlockFilterChanges = false;

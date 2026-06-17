@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,6 +6,7 @@
 #include "TraitCore/Trait.h"
 #include "Animation/BlendSpace.h"
 #include "TraitCore/TraitBinding.h"
+#include "Factory/AnimAssetParams.h"
 
 #include "BlendSpacePlayerTraitData.generated.h"
 
@@ -35,9 +36,9 @@ struct FAnimNextBlendSpacePlayerTraitSharedData : public FAnimNextTraitSharedDat
 	UPROPERTY(EditAnywhere, Category = "Blend Space Player")
 	float StartPosition = 0.0f;
 
-	/** Whether to loop the animation */
+	/** Whether to use the asset's default looping behavior or force an override. */
 	UPROPERTY(EditAnywhere, Category = "Blend Space Player")
-	bool bLoop = false;
+	UE::UAF::EAnimAssetLoopMode LoopMode = UE::UAF::EAnimAssetLoopMode::Auto;
 
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
@@ -46,7 +47,7 @@ struct FAnimNextBlendSpacePlayerTraitSharedData : public FAnimNextTraitSharedDat
 		GeneratorMacro(YAxisSamplePoint) \
 		GeneratorMacro(PlayRate) \
 		GeneratorMacro(StartPosition) \
-		GeneratorMacro(bLoop) \
+		GeneratorMacro(LoopMode) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextBlendSpacePlayerTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR

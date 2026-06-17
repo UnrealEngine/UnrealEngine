@@ -98,7 +98,7 @@ void UDMXSubsystem::SendDMXToOutputPort(FDMXOutputPortReference OutputPortRefere
 	}
 	else
 	{
-		UE_LOG(DMXSubsystemLog, Error, TEXT("Unexpected: Cannot find DMX Port, failed sending DMX with node Send DMX To Outputport."));
+		UE_LOGF(DMXSubsystemLog, Error, "Unexpected: Cannot find DMX Port, failed sending DMX with node Send DMX To Outputport.");
 	}
 }
 
@@ -162,7 +162,7 @@ void UDMXSubsystem::GetDMXDataFromInputPort(FDMXInputPortReference InputPortRefe
 	}
 	else
 	{
-		UE_LOG(DMXSubsystemLog, Error, TEXT("Unexpected: Cannot find DMX Port, failed reading DMX in node 'Get DMX Data from Input Port'."));
+		UE_LOGF(DMXSubsystemLog, Error, "Unexpected: Cannot find DMX Port, failed reading DMX in node 'Get DMX Data from Input Port'.");
 	}
 }
 
@@ -186,7 +186,7 @@ void UDMXSubsystem::GetDMXDataFromOutputPort(FDMXOutputPortReference OutputPortR
 	}
 	else
 	{
-		UE_LOG(DMXSubsystemLog, Error, TEXT("Unexpected: Cannot find DMX Port, failed reading DMX in node 'Get DMX Data from Input Port'."));
+		UE_LOGF(DMXSubsystemLog, Error, "Unexpected: Cannot find DMX Port, failed reading DMX in node 'Get DMX Data from Input Port'.");
 	}
 }
 
@@ -356,7 +356,7 @@ void UDMXSubsystem::GetFixtureAttributes(const UDMXEntityFixturePatch* InFixture
 			}
 			else
 			{
-				UE_LOG(DMXSubsystemLog, Error, TEXT("Tried to use Fixture Patch %s, but its Fixture Type has no Modes set up."), *InFixturePatch->Name);
+				UE_LOGF(DMXSubsystemLog, Error, "Tried to use Fixture Patch %ls, but its Fixture Type has no Modes set up.", *InFixturePatch->Name);
 				return;
 			}
 		}
@@ -606,7 +606,7 @@ EDMXFixtureSignalFormat SignalFormatFromBytesNum(uint32 InBytesNum)
 	switch (InBytesNum)
 	{
 	case 0:
-		UE_LOG(DMXSubsystemLog, Error, TEXT("%S called with InBytesNum = 0"), __FUNCTION__);
+		UE_LOGF(DMXSubsystemLog, Error, "%s called with InBytesNum = 0", __FUNCTION__);
 		return EDMXFixtureSignalFormat::E8Bit;
 	case 1:
 		return EDMXFixtureSignalFormat::E8Bit;
@@ -617,7 +617,7 @@ EDMXFixtureSignalFormat SignalFormatFromBytesNum(uint32 InBytesNum)
 	case 4:
 		return EDMXFixtureSignalFormat::E32Bit;
 	default: // InBytesNum is 4 or higher
-		UE_LOG(DMXSubsystemLog, Warning, TEXT("%S called with InBytesNum > 4. Only 4 bytes will be used."), __FUNCTION__);
+		UE_LOGF(DMXSubsystemLog, Warning, "%s called with InBytesNum > 4. Only 4 bytes will be used.", __FUNCTION__);
 		return EDMXFixtureSignalFormat::E32Bit;
 	}
 }
@@ -687,12 +687,12 @@ float UDMXSubsystem::GetNormalizedAttributeValue(UDMXEntityFixturePatch* InFixtu
 		}
 		else
 		{
-			UE_LOG(DMXSubsystemLog, Error, TEXT("%S: Cannot access the Mode of Fixture Patch %s. Either it is of fixture type none, or the fixture type has no mode."), __FUNCTION__, *InFixturePatch->Name);
+			UE_LOGF(DMXSubsystemLog, Error, "%s: Cannot access the Mode of Fixture Patch %ls. Either it is of fixture type none, or the fixture type has no mode.", __FUNCTION__, *InFixturePatch->Name);
 		}
 	}
 	else
 	{
-		UE_LOG(DMXSubsystemLog, Error, TEXT("%S: InFixturePatch is invalid."), __FUNCTION__);
+		UE_LOGF(DMXSubsystemLog, Error, "%s: InFixturePatch is invalid.", __FUNCTION__);
 	}
 
 	return -1.0f;

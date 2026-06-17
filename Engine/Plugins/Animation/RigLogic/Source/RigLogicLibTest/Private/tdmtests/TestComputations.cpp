@@ -141,44 +141,55 @@ TEST(ComputationsTest, TransposeSquare) {
 }
 
 TEST(ComputationsTest, TransposeNonSquare) {
-    tdm::mat<4, 2, int> m{tdm::vec2<int>{1, 1},
-                          tdm::vec2<int>{2, 2},
-                          tdm::vec2<int>{3, 3},
-                          tdm::vec2<int>{4, 4}};
+    tdm::mat<4, 2, int> m{
+        tdm::vec2<int>{1, 1},
+        tdm::vec2<int>{2, 2},
+        tdm::vec2<int>{3, 3},
+        tdm::vec2<int>{4, 4}
+    };
     tdm::mat<2, 4, int> transposed = tdm::transpose(m);
     ASSERT_EQ(transposed[0], tdm::vec4<int>(1, 2, 3, 4));
     ASSERT_EQ(transposed[1], tdm::vec4<int>(1, 2, 3, 4));
 }
 
 TEST(ComputationsTest, DeterminantMat2) {
-    tdm::mat2<int> m{tdm::vec2<int>{1, 2}, tdm::vec2<int>{3, 4}};
+    tdm::mat2<int> m{
+        tdm::vec2<int>{1, 2},
+        tdm::vec2<int>{3, 4}
+    };
     auto res = tdm::determinant(m);
     ASSERT_EQ(res, -2);
 }
 
 TEST(ComputationsTest, DeterminantMat3) {
-    tdm::mat3<int> m{tdm::vec3<int>{2, -3, 1},
-                     tdm::vec3<int>{2, 0, -1},
-                     tdm::vec3<int>{1, 4, 5}};
+    tdm::mat3<int> m{
+        tdm::vec3<int>{2, -3, 1 },
+        tdm::vec3<int>{2, 0,  -1},
+        tdm::vec3<int>{1, 4,  5 }
+    };
     auto res = tdm::determinant(m);
     ASSERT_EQ(res, 49);
 }
 
 TEST(ComputationsTest, DeterminantMat4) {
-    tdm::mat4<int> m{tdm::vec4<int>{4, 3, 2, 2},
-                     tdm::vec4<int>{0, 1, -3, 3},
-                     tdm::vec4<int>{0, -1, 3, 3},
-                     tdm::vec4<int>{0, 3, 1, 1}};
+    tdm::mat4<int> m{
+        tdm::vec4<int>{4, 3,  2,  2},
+        tdm::vec4<int>{0, 1,  -3, 3},
+        tdm::vec4<int>{0, -1, 3,  3},
+        tdm::vec4<int>{0, 3,  1,  1}
+    };
     auto res = tdm::determinant(m);
     ASSERT_EQ(res, -240);
 }
 
 TEST(ComputationsTest, DeterminantMat5) {
-    tdm::mat<5, 5, int> m{tdm::vec<5, int>{1, 2, 3, 3, 5},
-                          tdm::vec<5, int>{3, 2, 1, 2, 2},
-                          tdm::vec<5, int>{1, 2, 3, 4, 5},
-                          tdm::vec<5, int>{-1, 0, -8, 1, 2},
-                          tdm::vec<5, int>{7, 2, 1, 3, 2}};
+    tdm::mat<5, 5, int> m{
+        tdm::vec<5, int>{1,  2, 3,  3, 5},
+        tdm::vec<5, int>{3,  2, 1,  2, 2},
+        tdm::vec<5, int>{1,  2, 3,  4, 5},
+        tdm::vec<5, int>{-1, 0, -8, 1, 2},
+        tdm::vec<5, int>{7,  2, 1,  3, 2}
+    };
     auto res = tdm::determinant(m);
     ASSERT_EQ(res, -224);
 }
@@ -206,9 +217,11 @@ TEST(ComputationsTest, InverseLUMat1) {
 }
 
 TEST(ComputationsTest, InverseMat3) {
-    tdm::mat3<int> m{tdm::vec3<int>{1, 2, 3},
-                     tdm::vec3<int>{0, 1, 4},
-                     tdm::vec3<int>{5, 6, 0}};
+    tdm::mat3<int> m{
+        tdm::vec3<int>{1, 2, 3},
+        tdm::vec3<int>{0, 1, 4},
+        tdm::vec3<int>{5, 6, 0}
+    };
     auto mi = tdm::inverse(m);
     ASSERT_EQ(mi[0], tdm::vec3<int>(-24, 18, 5));
     ASSERT_EQ(mi[1], tdm::vec3<int>(20, -15, -4));
@@ -216,16 +229,18 @@ TEST(ComputationsTest, InverseMat3) {
 }
 
 TEST(ComputationsTest, InverseMat4) {
-    tdm::mat4<float> m{tdm::vec4<float>{0.6f, 0.2f, 0.3f, 0.4f},
-                       tdm::vec4<float>{0.2f, 0.7f, 0.5f, 0.3f},
-                       tdm::vec4<float>{0.3f, 0.5f, 0.7f, 0.2f},
-                       tdm::vec4<float>{0.4f, 0.3f, 0.2f, 0.6f}};
+    tdm::mat4<float> m{
+        tdm::vec4<float>{0.6f, 0.2f, 0.3f, 0.4f},
+        tdm::vec4<float>{0.2f, 0.7f, 0.5f, 0.3f},
+        tdm::vec4<float>{0.3f, 0.5f, 0.7f, 0.2f},
+        tdm::vec4<float>{0.4f, 0.3f, 0.2f, 0.6f}
+    };
     auto mi = tdm::inverse(m);
     tdm::mat4<float> expected{
-        tdm::vec4<float>{3.9649f, 1.4035f, -1.9298f, -2.7017f},
-        tdm::vec4<float>{1.4035f, 3.8596f, -2.8070f, -1.9298f},
-        tdm::vec4<float>{-1.9298f, -2.8070f, 3.8596f, 1.4035f},
-        tdm::vec4<float>{-2.7017f, -1.9298f, 1.4035f, 3.9649f}
+        tdm::vec4<float>{3.9649f,  1.4035f,  -1.9298f, -2.7017f},
+        tdm::vec4<float>{1.4035f,  3.8596f,  -2.8070f, -1.9298f},
+        tdm::vec4<float>{-1.9298f, -2.8070f, 3.8596f,  1.4035f },
+        tdm::vec4<float>{-2.7017f, -1.9298f, 1.4035f,  3.9649f }
     };
     for (tdm::dim_t y = 0u; y < m.rows(); ++y) {
         for (tdm::dim_t x = 0u; x < m.columns(); ++x) {
@@ -235,16 +250,18 @@ TEST(ComputationsTest, InverseMat4) {
 }
 
 TEST(ComputationsTest, InverseLUMat4) {
-    tdm::mat4<float> m{tdm::vec4<float>{0.6f, 0.2f, 0.3f, 0.4f},
-                       tdm::vec4<float>{0.2f, 0.7f, 0.5f, 0.3f},
-                       tdm::vec4<float>{0.3f, 0.5f, 0.7f, 0.2f},
-                       tdm::vec4<float>{0.4f, 0.3f, 0.2f, 0.6f}};
+    tdm::mat4<float> m{
+        tdm::vec4<float>{0.6f, 0.2f, 0.3f, 0.4f},
+        tdm::vec4<float>{0.2f, 0.7f, 0.5f, 0.3f},
+        tdm::vec4<float>{0.3f, 0.5f, 0.7f, 0.2f},
+        tdm::vec4<float>{0.4f, 0.3f, 0.2f, 0.6f}
+    };
     auto mi = tdm::lu::inverse(m);
     tdm::mat4<float> expected{
-        tdm::vec4<float>{3.9649f, 1.4035f, -1.9298f, -2.7017f},
-        tdm::vec4<float>{1.4035f, 3.8596f, -2.8070f, -1.9298f},
-        tdm::vec4<float>{-1.9298f, -2.8070f, 3.8596f, 1.4035f},
-        tdm::vec4<float>{-2.7017f, -1.9298f, 1.4035f, 3.9649f}
+        tdm::vec4<float>{3.9649f,  1.4035f,  -1.9298f, -2.7017f},
+        tdm::vec4<float>{1.4035f,  3.8596f,  -2.8070f, -1.9298f},
+        tdm::vec4<float>{-1.9298f, -2.8070f, 3.8596f,  1.4035f },
+        tdm::vec4<float>{-2.7017f, -1.9298f, 1.4035f,  3.9649f }
     };
     for (tdm::dim_t y = 0u; y < m.rows(); ++y) {
         for (tdm::dim_t x = 0u; x < m.columns(); ++x) {
@@ -254,14 +271,15 @@ TEST(ComputationsTest, InverseLUMat4) {
 }
 
 TEST(ComputationsTest, InverseMat7) {
-    tdm::mat<7, 7, float>
-    m{tdm::vec<7, float>{0.6f, 0.2f, 0.3f, 0.4f, 0.5f, 0.7f, 0.8f},
-      tdm::vec<7, float>{0.2f, 0.7f, 0.5f, 0.3f, 0.4f, 0.1f, 0.6f},
-      tdm::vec<7, float>{0.3f, 0.5f, 0.7f, 0.2f, 0.6f, 0.4f, 0.1f},
-      tdm::vec<7, float>{0.4f, 0.3f, 0.2f, 0.6f, 0.1f, 0.5f, 0.7f},
-      tdm::vec<7, float>{0.5f, 0.4f, 0.6f, 0.1f, 0.2f, 0.8f, 0.3f},
-      tdm::vec<7, float>{0.7f, 0.1f, 0.4f, 0.5f, 0.8f, 0.3f, 0.2f},
-      tdm::vec<7, float>{0.8f, 0.6f, 0.1f, 0.7f, 0.3f, 0.2f, 0.4f}};
+    tdm::mat<7, 7, float> m{
+        tdm::vec<7, float>{0.6f, 0.2f, 0.3f, 0.4f, 0.5f, 0.7f, 0.8f},
+        tdm::vec<7, float>{0.2f, 0.7f, 0.5f, 0.3f, 0.4f, 0.1f, 0.6f},
+        tdm::vec<7, float>{0.3f, 0.5f, 0.7f, 0.2f, 0.6f, 0.4f, 0.1f},
+        tdm::vec<7, float>{0.4f, 0.3f, 0.2f, 0.6f, 0.1f, 0.5f, 0.7f},
+        tdm::vec<7, float>{0.5f, 0.4f, 0.6f, 0.1f, 0.2f, 0.8f, 0.3f},
+        tdm::vec<7, float>{0.7f, 0.1f, 0.4f, 0.5f, 0.8f, 0.3f, 0.2f},
+        tdm::vec<7, float>{0.8f, 0.6f, 0.1f, 0.7f, 0.3f, 0.2f, 0.4f}
+    };
     auto identity = m * tdm::inverse(m);
     auto expected = decltype(m)::identity();
     for (tdm::dim_t y = 0u; y < m.rows(); ++y) {
@@ -272,14 +290,15 @@ TEST(ComputationsTest, InverseMat7) {
 }
 
 TEST(ComputationsTest, InverseLUMat7) {
-    tdm::mat<7, 7, float>
-    m{tdm::vec<7, float>{0.6f, 0.2f, 0.3f, 0.4f, 0.5f, 0.7f, 0.8f},
-      tdm::vec<7, float>{0.2f, 0.7f, 0.5f, 0.3f, 0.4f, 0.1f, 0.6f},
-      tdm::vec<7, float>{0.3f, 0.5f, 0.7f, 0.2f, 0.6f, 0.4f, 0.1f},
-      tdm::vec<7, float>{0.4f, 0.3f, 0.2f, 0.6f, 0.1f, 0.5f, 0.7f},
-      tdm::vec<7, float>{0.5f, 0.4f, 0.6f, 0.1f, 0.2f, 0.8f, 0.3f},
-      tdm::vec<7, float>{0.7f, 0.1f, 0.4f, 0.5f, 0.8f, 0.3f, 0.2f},
-      tdm::vec<7, float>{0.8f, 0.6f, 0.1f, 0.7f, 0.3f, 0.2f, 0.4f}};
+    tdm::mat<7, 7, float> m{
+        tdm::vec<7, float>{0.6f, 0.2f, 0.3f, 0.4f, 0.5f, 0.7f, 0.8f},
+        tdm::vec<7, float>{0.2f, 0.7f, 0.5f, 0.3f, 0.4f, 0.1f, 0.6f},
+        tdm::vec<7, float>{0.3f, 0.5f, 0.7f, 0.2f, 0.6f, 0.4f, 0.1f},
+        tdm::vec<7, float>{0.4f, 0.3f, 0.2f, 0.6f, 0.1f, 0.5f, 0.7f},
+        tdm::vec<7, float>{0.5f, 0.4f, 0.6f, 0.1f, 0.2f, 0.8f, 0.3f},
+        tdm::vec<7, float>{0.7f, 0.1f, 0.4f, 0.5f, 0.8f, 0.3f, 0.2f},
+        tdm::vec<7, float>{0.8f, 0.6f, 0.1f, 0.7f, 0.3f, 0.2f, 0.4f}
+    };
     auto identity = m * tdm::lu::inverse(m);
     auto expected = decltype(m)::identity();
     for (tdm::dim_t y = 0u; y < m.rows(); ++y) {
@@ -290,9 +309,11 @@ TEST(ComputationsTest, InverseLUMat7) {
 }
 
 TEST(ComputationsTest, TraceMat) {
-    tdm::fmat4 m{tdm::fvec4{1.0f, 2.0f, 3.0f, 4.0f},
-                 tdm::fvec4{5.0f, 6.0f, 7.0f, 8.0f},
-                 tdm::fvec4{9.0f, 10.0f, 11.0f, 12.0f},
-                 tdm::fvec4{13.0f, 14.0f, 15.0f, 16.0f}};
+    tdm::fmat4 m{
+        tdm::fvec4{1.0f,  2.0f,  3.0f,  4.0f },
+        tdm::fvec4{5.0f,  6.0f,  7.0f,  8.0f },
+        tdm::fvec4{9.0f,  10.0f, 11.0f, 12.0f},
+        tdm::fvec4{13.0f, 14.0f, 15.0f, 16.0f}
+    };
     ASSERT_EQ(trace(m), 34.0f);
 }

@@ -626,7 +626,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			if (!OutState.SamplerData.Initialize(Settings, Context, EffectiveGridBounds, GeneratingShape->GetTransform()))
 			{
-				if (!GeneratingShape->IsBounded())
+				if (!GeneratingShape->IsBounded() && !ExecState.BoundingShapeBounds.IsValid)
 				{
 					// Some inputs are unable to provide bounds, like the WorldRayHit, in which case the user must provide bounds.
 					PCGE_LOG_C(Warning, GraphAndLog, Context, LOCTEXT("CouldNotObtainInputBounds", "Input data is not bounded, so bounds must be provided for sampling. Consider providing a Bounding Shape input."));
@@ -779,7 +779,7 @@ void UPCGSurfaceSamplerSettings::ApplyDeprecation(UPCGNode* InOutNode)
 {
 	if (DataVersion < FPCGCustomVersion::SplitSamplerNodesInputs && ensure(InOutNode && InOutNode->GetInputPins().Num() >= 2))
 	{
-		UE_LOG(LogPCG, Log, TEXT("Surface Sampler node migrated from an older version. Review edges on the input pins and then save this graph to upgrade the data."));
+		UE_LOGF(LogPCG, Log, "Surface Sampler node migrated from an older version. Review edges on the input pins and then save this graph to upgrade the data.");
 
 		UPCGPin* SurfacePin = InOutNode->GetInputPin(FName(TEXT("Surface")));
 		UPCGPin* BoundingShapePin = InOutNode->GetInputPin(FName(TEXT("Bounding Shape")));

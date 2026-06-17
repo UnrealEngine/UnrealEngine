@@ -57,8 +57,6 @@ private:
 	int32 ActorMouseX = 0;
 	int32 ActorMouseY = 0;
 
-	/* The time at which the actor became relevant */
-	double ActorTime = 0;
 	/* The time since the actor became relevant */
 	float DelayTime = 0;
 

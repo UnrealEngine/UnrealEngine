@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
 using EpicGames.Core;
-using EpicGames.Horde.Storage;
+using Jupiter.Common;
 using Jupiter.Common.Implementation;
 using Microsoft.Extensions.DependencyInjection;
 using OpenTelemetry.Trace;
@@ -64,17 +64,14 @@ public interface IBlobService
 	bool ShouldFetchBlobOnDemand(NamespaceId ns);
 
 	bool IsMultipartUploadSupported(NamespaceId ns);
-	Task<(string?, string?)> StartMultipartUploadAsync(NamespaceId ns);
-	Task CompleteMultipartUploadAsync(NamespaceId ns, string blobName, string uploadId, List<string> partIds);
-	Task PutMultipartUploadAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier, byte[] blobData);
-	Task<Uri?> MaybePutMultipartUploadWithRedirectAsync(NamespaceId ns, string blobName, string uploadId, string partId);
+	Task<(string?, string?)> StartMultipartUploadAsync(NamespaceId ns, CancellationToken cancellationToken = default);
+	Task CompleteMultipartUploadAsync(NamespaceId ns, string blobName, string uploadId, List<string> partIds, CancellationToken cancellationToken = default);
+	Task PutMultipartUploadAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier, byte[] blobData, CancellationToken cancellationToken = default);
+	Task<Uri?> MaybePutMultipartUploadWithRedirectAsync(NamespaceId ns, string blobName, string uploadId, string partId, CancellationToken cancellationToken = default);
 	Task<(ContentId, BlobId)> VerifyMultipartUpload(NamespaceId ns, BlobId blobId, string blobName, bool isCompressed, CancellationToken cancellationToken = default);
-	List<MultipartByteRange> GetMultipartRanges(NamespaceId ns, string blobName, string uploadId, ulong blobLength);
+	List<MultipartByteRange> GetMultipartRanges(NamespaceId ns, string blobName, string uploadId, ulong blobLength, CancellationToken cancellationToken = default);
 	MultipartLimits? GetMultipartLimits(NamespaceId ns);
-	Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, BucketId? bucketHint = null);
-
-	bool IsRegional();
-	Task ImportRegionalBlobAsync(NamespaceId ns, string sourceRegion, BlobId blobId, BucketId? bucketHint = null);
+	Task CopyBlobAsync(NamespaceId ns, NamespaceId targetNamespace, BlobId blobId, BucketId? bucketHint = null, CancellationToken cancellationToken = default);
 }
 
 public class BlobMetadata
@@ -104,6 +101,7 @@ public static class BlobServiceExtensions
 		IoHash rawHash = decompressResult.Item2;
 		await using Stream decompressedStream = bufferedPayload.GetStream();
 
+		ulong decompressedSize = (ulong)decompressedStream.Length;
 		ContentId identifierDecompressedPayload;
 		if (id != null)
 		{
@@ -134,8 +132,8 @@ public static class BlobServiceExtensions
 
 		// commit the mapping from the decompressed hash to the compressed hash, we run this in parallel with the blob store submit
 		// TODO: let users specify weight of the blob compared to previously submitted content ids
-		int contentIdWeight = (int)payload.Length;
-		await contentIdStore.PutAsync(ns, identifierDecompressedPayload, new BlobId[] {identifierCompressedPayload}, contentIdWeight, cancellationToken);
+		ulong compressedSize = (ulong)payload.Length;
+		await contentIdStore.PutAsync(ns, identifierDecompressedPayload, new BlobId[] {identifierCompressedPayload}, compressedSize, decompressedSize, cancellationToken);
 
 		return (identifierDecompressedPayload, identifierCompressedPayload);
 	}

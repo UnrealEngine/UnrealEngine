@@ -23,6 +23,7 @@
 #include "Session/LiveLinkHubSession.h"
 #include "Session/LiveLinkHubSessionManager.h"
 #include "Settings/LiveLinkHubSettings.h"
+#include "Settings/LiveLinkHubTimingUtils.h"
 #include "TimerManager.h"
 
 
@@ -91,7 +92,7 @@ FLiveLinkHubProvider::FLiveLinkHubProvider(const TSharedRef<ILiveLinkHubSessionM
 
 	CreateMessageEndpoint(EndpointBuilder);
 
-	FCoreDelegates::OnPostEngineInit.AddLambda([this]()
+	FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
 	{
 		const double ValidateConnectionsRate = GetDefault<ULiveLinkSettings>()->MessageBusPingRequestFrequency;
 		if (GEditor)
@@ -152,6 +153,11 @@ void FLiveLinkHubProvider::UpdateCustomTimeStepSettings(const FLiveLinkHubCustom
 	SendCustomTimeStepSettings(InSettings, ClientId);
 }
 
+void FLiveLinkHubProvider::UpdateSourceEvaluationMode(ELiveLinkSourceMode Mode, const FLiveLinkHubClientId& ClientId)
+{
+	SendSourceEvaluationMode(Mode, ClientId);
+}
+
 void FLiveLinkHubProvider::ResetCustomTimeStepSettings(const FLiveLinkHubClientId& ClientId)
 {
 	// Setting the bResetCustomTimeStep flag will reset the CustomTimeStep on the client.
@@ -163,7 +169,7 @@ void FLiveLinkHubProvider::ResetCustomTimeStepSettings(const FLiveLinkHubClientI
 
 void FLiveLinkHubProvider::DisconnectAll()
 {
-	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider (%s): Sending a disconnect message to all DiscoveryV1 clients"), *GetEndpointAddress().ToString());
+	UE_LOGF(LogLiveLinkHub, Verbose, "Provider (%ls): Sending a disconnect message to all DiscoveryV1 clients", *GetEndpointAddress().ToString());
 
 	TArray<FLiveLinkHubAddressBookEntry> ClientsToDisconnect;
 	{
@@ -238,7 +244,7 @@ void FLiveLinkHubProvider::DisconnectClient(const FLiveLinkHubAddressBookEntry& 
 	if (AddressBookEntry && AddressBookEntry->DiscoveryProtocolVersion > 1)
 	{
 		// Send connection close message
-		UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Sending Disconnect message from %s to %s"), *GetEndpointAddress().ToString(), *EntryToDisconnect.ControlEndpoint.ToString());
+		UE_LOGF(LogLiveLinkHub, Verbose, "Provider: Sending Disconnect message from %ls to %ls", *GetEndpointAddress().ToString(), *EntryToDisconnect.ControlEndpoint.ToString());
 		SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkHubDisconnectMessage>(MoveTemp(DisconnectMessage)), EntryToDisconnect.ControlEndpoint, EMessageFlags::Reliable);
 		CloseConnection(EntryToDisconnect.DataEndpoint);
 	}
@@ -268,7 +274,7 @@ void FLiveLinkHubProvider::SendTimecodeSettings(const FLiveLinkHubTimecodeSettin
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not find address for client %s."), *ClientId.ToString());
+			UE_LOGF(LogLiveLinkHub, Warning, "Could not find address for client %ls.", *ClientId.ToString());
 		}
 	}
 	else
@@ -301,13 +307,53 @@ void FLiveLinkHubProvider::SendCustomTimeStepSettings(const FLiveLinkHubCustomTi
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not find address for client %s."), *ClientId.ToString());
+			UE_LOGF(LogLiveLinkHub, Warning, "Could not find address for client %ls.", *ClientId.ToString());
 		}
 	}
 	else
 	{
 		// Invalid ID means we're broadcasting to all clients.
 		SendControlMessageToEnabledClients(FMessageEndpoint::MakeMessage<FLiveLinkHubCustomTimeStepSettings>(InSettings), EMessageFlags::Reliable);
+	}
+}
+
+void FLiveLinkHubProvider::SendSourceEvaluationMode(ELiveLinkSourceMode Mode, const FLiveLinkHubClientId& ClientId)
+{
+	if (ClientId.IsValid())
+	{
+		FMessageAddress RelevantControlEndpoint;
+		FGuid RelevantSourceGuid;
+
+		{
+			UE::TReadScopeLock Lock(AddressBookLock);
+			if (const FLiveLinkHubAddressBookEntry* Entry = Algo::FindBy(AddressBook, ClientId, &FLiveLinkHubAddressBookEntry::ClientId))
+			{
+				if (Entry->bConnected)
+				{
+					RelevantControlEndpoint = Entry->ControlEndpoint;
+					RelevantSourceGuid = Entry->SourceGuid;
+				}
+			}
+		}
+
+		if (RelevantControlEndpoint.IsValid())
+		{
+			FLiveLinkHubSourceEvaluationModeMessage* Payload = FMessageEndpoint::MakeMessage<FLiveLinkHubSourceEvaluationModeMessage>();
+			Payload->Mode = Mode;
+			Payload->SourceGuid = RelevantSourceGuid;
+			SendMessage(Payload, RelevantControlEndpoint, EMessageFlags::Reliable);
+		}
+		else
+		{
+			UE_LOGF(LogLiveLinkHub, Warning, "Could not find address for client %ls.", *ClientId.ToString());
+		}
+	}
+	else
+	{
+		// Broadcast — leave SourceGuid invalid so the client applies the mode to all hub sources it owns.
+		FLiveLinkHubSourceEvaluationModeMessage* Payload = FMessageEndpoint::MakeMessage<FLiveLinkHubSourceEvaluationModeMessage>();
+		Payload->Mode = Mode;
+		SendControlMessageToEnabledClients(Payload, EMessageFlags::Reliable);
 	}
 }
 
@@ -341,8 +387,8 @@ void FLiveLinkHubProvider::AddRestoredClient(FLiveLinkHubUEClientInfo& RestoredC
 				UE::TWriteScopeLock Locker(ClientsMapLock);
 				ClientsMap.FindOrAdd(RestoredClientInfo.Id) = RestoredClientInfo;
 
-				SendMessage(MakeLiveLinkHubDiscoveryMessage(), FoundClient->ControlEndpoint, EMessageFlags::Reliable);
-				UE_LOG(LogLiveLinkHub, Log, TEXT("Restoring connection to client %s (%s %s)"), *FoundClient->ClientId.ToString(), *FoundClient->Hostname, *FoundClient->IP);
+				SendMessage(MakeLiveLinkHubDiscoveryMessage(), FoundClient->ControlEndpoint, EMessageFlags::Reliable, GetAnnotations());
+				UE_LOGF(LogLiveLinkHub, Log, "Restoring connection to client %ls (%ls %ls)", *FoundClient->ClientId.ToString(), *FoundClient->Hostname, *FoundClient->IP);
 			}
 			else
 			{
@@ -389,12 +435,12 @@ TOptional<FLiveLinkHubUEClientInfo> FLiveLinkHubProvider::GetClientInfo(FLiveLin
 
 void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Received connect message from %s"), *Context->GetSender().ToString());
+	UE_LOGF(LogLiveLinkHub, Verbose, "Provider: Received connect message from %ls", *Context->GetSender().ToString());
 
 	const ELiveLinkTopologyMode Mode = FLiveLinkHub::Get()->GetTopologyMode();
 	if (!GetDefault<ULiveLinkHubMessagingSettings>()->CanTransmitTo(Mode, Message.ClientInfo.TopologyMode))
 	{
-		UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Denying connection from %s since its mode is incompatible with this provider's."), *Context->GetSender().ToString());
+		UE_LOGF(LogLiveLinkHub, Verbose, "Provider: Denying connection from %ls since its mode is incompatible with this provider's.", *Context->GetSender().ToString());
 		FLiveLinkHubDisconnectMessage DisconnectMessage{ GetProviderName(), GetMachineName() };
 		SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkHubDisconnectMessage>(MoveTemp(DisconnectMessage)), Context->GetSender(), EMessageFlags::Reliable);
 		CloseConnection(Context->GetSender());
@@ -502,7 +548,7 @@ void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMess
 
 			if (DiscoveryProtocolVersion > 1)
 			{
-				UE_LOG(LogLiveLinkHub, Warning, TEXT("Connecting to client %s with DiscoveryProtocolV2 that wasn't previously discovered."), *ControlEndpoint.ToString());
+				UE_LOGF(LogLiveLinkHub, Warning, "Connecting to client %ls with DiscoveryProtocolV2 that wasn't previously discovered.", *ControlEndpoint.ToString());
 			}
 		}
 
@@ -543,18 +589,21 @@ void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMess
 	// Update the timecode provider when a client establishes connection.
 	if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsTimecodeSource)
 	{
-		SendTimecodeSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings, *UpdatedClient);
+		SendTimecodeSettings(UE::LiveLinkHubTimingUtils::Private::GetTimecodeSettingsFromActiveProfile(), *UpdatedClient);
 	}
 
 	if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsCustomTimeStepSource)
 	{
-		SendCustomTimeStepSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->CustomTimeStepSettings, *UpdatedClient);
+		SendCustomTimeStepSettings(UE::LiveLinkHubTimingUtils::Private::GetCustomTimeStepSettingsFromActiveProfile(), *UpdatedClient);
 	}
+
+	// Push the hub's preferred evaluation mode so newly-connected clients adopt it immediately.
+	SendSourceEvaluationMode(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->PreferredClientEvaluationMode, *UpdatedClient);
 }
-	
+
 void FLiveLinkHubProvider::HandleClientInfoMessage(const FLiveLinkClientInfoMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Received ClientInfo message from %s"), *Context->GetSender().ToString());
+	UE_LOGF(LogLiveLinkHub, Verbose, "Provider: Received ClientInfo message from %ls", *Context->GetSender().ToString());
 
 	FMessageAddress Address = Context->GetSender();
 
@@ -580,13 +629,15 @@ void FLiveLinkHubProvider::HandleClientInfoMessage(const FLiveLinkClientInfoMess
 	{
 		if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsTimecodeSource)
 		{
-			SendTimecodeSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings, ClientId);
+			SendTimecodeSettings(UE::LiveLinkHubTimingUtils::Private::GetTimecodeSettingsFromActiveProfile(), ClientId);
 		}
 
 		if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsCustomTimeStepSource)
 		{
-			SendCustomTimeStepSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->CustomTimeStepSettings, ClientId);
+			SendCustomTimeStepSettings(UE::LiveLinkHubTimingUtils::Private::GetCustomTimeStepSettingsFromActiveProfile(), ClientId);
 		}
+
+		SendSourceEvaluationMode(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->PreferredClientEvaluationMode, ClientId);
 
 		OnClientEventDelegate.Broadcast(ClientId, EClientEventType::Modified);
 	}
@@ -594,7 +645,7 @@ void FLiveLinkHubProvider::HandleClientInfoMessage(const FLiveLinkClientInfoMess
 
 void FLiveLinkHubProvider::HandleHubDisconnectMessage(const FLiveLinkHubDisconnectMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Received disconnect message from %s"), *Context->GetSender().ToString());
+	UE_LOGF(LogLiveLinkHub, Verbose, "Provider: Received disconnect message from %ls", *Context->GetSender().ToString());
 
 	// Received a disconnect message from the livelinkhub source (it was probably deleted), so let's remove this client from the session
 	const FMessageAddress Address = Context->GetSender();
@@ -615,7 +666,7 @@ void FLiveLinkHubProvider::HandleHubDisconnectMessage(const FLiveLinkHubDisconne
 
 	if (!ClientId.IsValid())
 	{
-		UE_LOG(LogLiveLinkHub, Warning, TEXT("Attempting to disconnect client %s with empty client id."), *Address.ToString());
+		UE_LOGF(LogLiveLinkHub, Warning, "Attempting to disconnect client %ls with empty client id.", *Address.ToString());
 		return;
 	}
 
@@ -668,9 +719,9 @@ void FLiveLinkHubProvider::ConnectToAllDiscoveredClients()
 	}
 
 	// For Discovery Protocol V1
-	Publish(MakeLiveLinkHubDiscoveryMessage());
+	Publish(MakeLiveLinkHubDiscoveryMessage(), GetAnnotations());
 
-	SendMessage(MakeLiveLinkHubDiscoveryMessage(), CompatibleClients, EMessageFlags::Reliable);
+	SendMessage(MakeLiveLinkHubDiscoveryMessage(), CompatibleClients, EMessageFlags::Reliable, GetAnnotations());
 }
 
 void FLiveLinkHubProvider::OnConnectionsClosed(const TArray<FMessageAddress>& ClosedAddresses)
@@ -764,8 +815,8 @@ void FLiveLinkHubProvider::ValidateHubConnections()
 						{
 							It->bSentDiscoveryRequest = true;
 
-							UE_LOG(LogLiveLinkHub, Verbose, TEXT("Sending Hub Connection request to %s"), *It->Hostname);
-							SendMessage(MakeLiveLinkHubDiscoveryMessage(), It->ControlEndpoint, EMessageFlags::Reliable);
+							UE_LOGF(LogLiveLinkHub, Verbose, "Sending Hub Connection request to %ls", *It->Hostname);
+							SendMessage(MakeLiveLinkHubDiscoveryMessage(), It->ControlEndpoint, EMessageFlags::Reliable, GetAnnotations());
 						}
 					}
 				}
@@ -783,7 +834,7 @@ FLiveLinkHubClientId FLiveLinkHubProvider::AddressToClientId(const FMessageAddre
 	}
 	else
 	{
-		UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not find a client for address %s."), *Address.ToString());
+		UE_LOGF(LogLiveLinkHub, Warning, "Could not find a client for address %ls.", *Address.ToString());
 	}
 	
 	return ClientId;
@@ -980,7 +1031,10 @@ void FLiveLinkHubProvider::ConnectTo(FLiveLinkHubClientId Client)
 	}
 	else
 	{
-		SendMessage(MakeLiveLinkHubDiscoveryMessage(), Entry.ControlEndpoint);
+		// Tag this discovery message as user-driven so the receiver bypasses its AutoConnect filter (which would otherwise refuse the connection when AutoConnect is Disabled).
+		TMap<FName, FString> ExplicitAnnotations = GetAnnotations();
+		ExplicitAnnotations.Add(FLiveLinkHubMessageAnnotation::ExplicitConnectAnnotation, TEXT("true"));
+		SendMessage(MakeLiveLinkHubDiscoveryMessage(), Entry.ControlEndpoint, EMessageFlags::Reliable, MoveTemp(ExplicitAnnotations));
 	}
 }
 
@@ -1001,7 +1055,7 @@ void FLiveLinkHubProvider::SetClientEnabled(FLiveLinkHubClientId Client, bool bI
 			if (bInEnable)
 			{
 				// Enabling client, send it up to date timecode and custom time step settings.
-				SendTimecodeSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings, Client);
+				SendTimecodeSettings(UE::LiveLinkHubTimingUtils::Private::GetTimecodeSettingsFromActiveProfile(), Client);
 			}
 			else
 			{
@@ -1014,12 +1068,17 @@ void FLiveLinkHubProvider::SetClientEnabled(FLiveLinkHubClientId Client, bool bI
 		{
 			if (bInEnable)
 			{
-				SendCustomTimeStepSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->CustomTimeStepSettings, Client);
+				SendCustomTimeStepSettings(UE::LiveLinkHubTimingUtils::Private::GetCustomTimeStepSettingsFromActiveProfile(), Client);
 			}
 			else
 			{
 				ResetCustomTimeStepSettings(Client);
 			}
+		}
+
+		if (bInEnable)
+		{
+			SendSourceEvaluationMode(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->PreferredClientEvaluationMode, Client);
 		}
 	}
 }
@@ -1315,8 +1374,8 @@ void FLiveLinkHubProvider::OnFiltersModified()
 				EntryIt->bSentDiscoveryRequest = true;
 				EntryIt->bDisableAutoconnect = false;
 
-				UE_LOG(LogLiveLinkHub, Verbose, TEXT("Sending Hub Connection request to %s"), *EntryIt->Hostname);
-				SendMessage(MakeLiveLinkHubDiscoveryMessage(), EntryIt->ControlEndpoint, EMessageFlags::Reliable);
+				UE_LOGF(LogLiveLinkHub, Verbose, "Sending Hub Connection request to %ls", *EntryIt->Hostname);
+				SendMessage(MakeLiveLinkHubDiscoveryMessage(), EntryIt->ControlEndpoint, EMessageFlags::Reliable, GetAnnotations());
 			}
 		}
 	}

@@ -38,7 +38,7 @@ struct FDMXInputPortReference
 					return InputPortConfig.GetPortGuid() == InPortGuid;
 				});
 
-			UE_CLOG(!ExistingInputPortConfigPtr, LogDMXProtocol, Warning, TEXT("Trying to construct input port refrence, but the referenced Port Guid doesn't exist."));
+			UE_CLOGF(!ExistingInputPortConfigPtr, LogDMXProtocol, Warning, "Trying to construct input port refrence, but the referenced Port Guid doesn't exist.");
 		}
 	}
 
@@ -54,7 +54,7 @@ struct FDMXInputPortReference
 					return InputPortConfig.GetPortGuid() == InInputPortReference.GetPortGuid();
 				});
 
-			UE_CLOG(!ExistingInputPortConfigPtr, LogDMXProtocol, Warning, TEXT("Trying to construct input port refrence, but the referenced Port Guid doesn't exist."));
+			UE_CLOGF(!ExistingInputPortConfigPtr, LogDMXProtocol, Warning, "Trying to construct input port refrence, but the referenced Port Guid doesn't exist.");
 		}
 	}
 

@@ -308,7 +308,7 @@ FVector2D UGeometryScriptLibrary_PolygonListFunctions::GetPolygonVertex(FGeometr
 		}
 	}
 	bIsValidVertex = false;
-	UE_LOG(LogGeometry, Warning, TEXT("GetPolygonVertex: No vertex found in Polygon List at Polygon Index: %d, Hole Index: %d, Vertex Index: %d"), PolygonIndex, HoleIndex, VertexIndex);
+	UE_LOGF(LogGeometry, Warning, "GetPolygonVertex: No vertex found in Polygon List at Polygon Index: %d, Hole Index: %d, Vertex Index: %d", PolygonIndex, HoleIndex, VertexIndex);
 	return FVector2D(0, 0);
 }
 
@@ -560,7 +560,7 @@ FGeometryScriptGeneralPolygonList UGeometryScriptLibrary_PolygonListFunctions::P
 {
 	if (OffsetOptions.bOffsetBothSides)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("The polygons Morphology Open operation was called with 'Offset Both Sides' enabled; this is likely not intended."));
+		UE_LOGF(LogGeometry, Warning, "The polygons Morphology Open operation was called with 'Offset Both Sides' enabled; this is likely not intended.");
 	}
 	return PolygonsOffsets(PolygonList, OffsetOptions, -Offset, +Offset, bOperationSuccess, bCopyInputOnFailure);
 }
@@ -570,7 +570,7 @@ FGeometryScriptGeneralPolygonList UGeometryScriptLibrary_PolygonListFunctions::P
 {
 	if (OffsetOptions.bOffsetBothSides)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("The polygons Morphology Close operation was called with 'Offset Both Sides' enabled; this is likely not intended."));
+		UE_LOGF(LogGeometry, Warning, "The polygons Morphology Close operation was called with 'Offset Both Sides' enabled; this is likely not intended.");
 	}
 	return PolygonsOffsets(PolygonList, OffsetOptions, +Offset, -Offset, bOperationSuccess, bCopyInputOnFailure);
 }

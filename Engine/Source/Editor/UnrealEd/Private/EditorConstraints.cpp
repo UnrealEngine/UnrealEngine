@@ -75,6 +75,17 @@ bool UEditorEngine::GetAllowConstrainedAspectRatioInPreview()
 	return bAllowConstrainedAspectRatioInPreview;
 }
 
+void UEditorEngine::ToggleFlipConstrainedAspectRatioInPreview()
+{
+	bFlipConstrainedAspectRatioInPreview ^= true;
+	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
+}
+
+bool UEditorEngine::GetFlipConstrainedAspectRatioInPreview()
+{
+	return bFlipConstrainedAspectRatioInPreview;
+}
+
 const TArray<float>& UEditorEngine::GetCurrentPositionGridArray() const
 {
 	const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();

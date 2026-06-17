@@ -12,11 +12,18 @@
 #include "Engine/Brush.h"
 #include "Editor/GroupActor.h"
 #include "ActorGroupingUtils.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "LevelEditorViewport.h"
+#include "Misc/ScopeExit.h"
 
 void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationStarted(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode)
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InElementWorldHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElementWorldHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogTemp, Warning, "FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationStarted: Failed to resolve actor from element handle");
+		return;
+	}
 
 	// Notify that this actor is beginning to move
 	GEditor->BroadcastBeginObjectMovement(*Actor);
@@ -32,7 +39,12 @@ void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulation
 
 void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, const EAxisList::Type InDragAxis, const FInputDeviceState& InInputState, const FTransform& InDeltaTransform, const FVector& InPivotLocation)
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InElementWorldHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElementWorldHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogTemp, Warning, "FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationDeltaUpdate: Failed to resolve actor from element handle");
+		return;
+	}
 
 	GEditor->NoteActorMovement();
 
@@ -49,7 +61,20 @@ void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulation
 		}
 		else if (!GEditor->UsePercentageBasedScaling())
 		{
-			ModifyScale(Actor, InDragAxis, AdjustedScale, Actor->IsA<ABrush>());
+			bool bNeedsModifyScale = true;
+			if(const FLevelEditorViewportClient* EditorViewportClient = GetLevelEditorViewportClient())
+			{
+				if (UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(EditorViewportClient->GetModeTools()))
+				{
+					// The new gizmo system handles snapping and other scale adjustments
+					bNeedsModifyScale = false;
+				}
+			}
+
+			if (bNeedsModifyScale)
+			{
+				ModifyScale(Actor, InDragAxis, AdjustedScale, Actor->IsA<ABrush>());
+			}
 		}
 
 		ModifiedDeltaTransform.SetScale3D(AdjustedScale);
@@ -63,11 +88,18 @@ void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulation
 
 void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationStopped(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, const ETypedElementViewportInteractionGizmoManipulationType InManipulationType)
 {
-	AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InElementWorldHandle);
+	AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElementWorldHandle);
+	if (!Actor)
+	{
+		UE_LOGF(LogTemp, Warning, "FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationStopped: Failed to resolve actor from element handle");
+		return;
+	}
+
+	// Balance the unconditional Begin from GizmoManipulationStarted, even for click-only interactions.
+	ON_SCOPE_EXIT { GEditor->BroadcastEndObjectMovement(*Actor); };
 
 	if (InManipulationType != ETypedElementViewportInteractionGizmoManipulationType::Drag)
 	{
-		// Don't trigger an update if nothing actually moved, to preserve the old gizmo behavior
 		return;
 	}
 
@@ -78,13 +110,20 @@ void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulation
 		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(Actor, PropertyChangedEvent);
 	}
 
+	if (const ABrush* AsBrush = Cast<ABrush>(Actor))
+	{
+		if (AsBrush->CanEverAffectBSP())
+		{
+			GEditor->RebuildAlteredBSP();
+		}
+	}
+
 	Actor->PostEditMove(true);
-	GEditor->BroadcastEndObjectMovement(*Actor);
 }
 
 void FActorElementLevelEditorViewportInteractionCustomization::PostGizmoManipulationStopped(TArrayView<const FTypedElementHandle> InElementHandles, const UE::Widget::EWidgetMode InWidgetMode)
 {
-	TArray<AActor*> MovedActors = ActorElementDataUtil::GetActorsFromHandlesChecked(InElementHandles);
+	TArray<AActor*> MovedActors = ActorElementDataUtil::GetActorsFromHandles(InElementHandles);
 	GEditor->BroadcastActorsMoved(MovedActors);
 }
 
@@ -96,7 +135,7 @@ void FActorElementLevelEditorViewportInteractionCustomization::ModifyScale(AActo
 
 		const FBox LocalBox = InActor->GetComponentsBoundingBox(true);
 		const FVector ScaledExtents = LocalBox.GetExtent() * CurrentScale;
-		const FTransform PreDragTransform = GetMutableLevelEditorViewportClient()->CachePreDragActorTransform(InActor);
+		const FTransform PreDragTransform = GetMutableLevelEditorViewportClient()->GetPreDragActorTransform(InActor);
 
 		FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale(PreDragTransform.GetScale3D(), InDragAxis, CurrentScale, ScaledExtents, ScaleDelta, bCheckSmallExtent);
 

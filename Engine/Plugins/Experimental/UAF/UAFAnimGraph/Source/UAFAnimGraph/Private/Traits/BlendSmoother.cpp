@@ -145,6 +145,12 @@ namespace UE::UAF
 				ChildBlendData.Weight *= ReciprocalSum;
 			}
 		}
+		
+		// Do not attempt to terminate blends in case of being ticked with zero delta-time
+		if (DeltaTime == 0.f)
+		{
+			return;
+		}
 
 		TTraitBinding<IDiscreteBlend> DiscreteBlendTrait;
 		Binding.GetStackInterface(DiscreteBlendTrait);

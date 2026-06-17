@@ -64,13 +64,13 @@ public:
 	bool bDisableTemporalAntiAliasingWhenEnteringTool = false;
 
 	UPROPERTY(EditAnywhere, Category = "Tools|Output", meta = (EditCondition = "bEnableEditorMode", EditConditionHides))
-	FName DefaultNewActorName = "PCG Tool Actor";
+	FName DefaultNewActorName = "PCGToolActor";
 
 	UPROPERTY(EditAnywhere, Category = "Tools|Output", meta = (EditCondition = "bEnableEditorMode", EditConditionHides))
-	FName DefaultNewPCGComponentName = "PCG Tool Component";
+	FName DefaultNewPCGComponentName = "PCGToolComponent";
 
 	UPROPERTY(EditAnywhere, Category = "Tools|Output|Spline", meta = (EditCondition = "bEnableEditorMode", EditConditionHides))
-	FName DefaultNewSplineComponentName = "PCG Tool Spline Component";
+	FName DefaultNewSplineComponentName = "PCGToolSplineComponent";
 
 	UPROPERTY(EditAnywhere, Config, Category = "Tools")
 	TArray<FPCGPerInteractiveToolSettingSettings> InteractiveToolSettings;

@@ -7,6 +7,7 @@
 #include "RigVMEditorModule.h"
 #include "SBlueprintEditorSelectedDebugObjectWidget.h"
 #include "RigVMEditorCommands.h"
+#include "SScribbleGraph.h"
 
 struct FRigVMEditorZoomLevelsContainer;
 
@@ -37,10 +38,10 @@ void FRigVMLegacyEditor::CreateEditorToolbar()
 	}
 }
 
-void FRigVMLegacyEditor::CommonInitialization(const TArray<FRigVMAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode)
+void FRigVMLegacyEditor::CommonInitialization(const TArray<FRigVMEditorAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode)
 {
 	TArray<UBlueprint*> Blueprints;
-	Algo::Transform(InitBlueprints, Blueprints, [](FRigVMAssetInterfacePtr In)
+	Algo::Transform(InitBlueprints, Blueprints, [](FRigVMEditorAssetInterfacePtr In)
 	{
 		return Cast<UBlueprint>(In->GetObject());
 	});
@@ -149,7 +150,7 @@ void FRigVMLegacyEditor::PostUndo(bool bSuccess)
 void FRigVMLegacyEditor::PostRedo(bool bSuccess)
 {
 	FBlueprintEditor::PostRedo(bSuccess);
-	FRigVMEditorBase::PostUndoImpl(bSuccess);
+	FRigVMEditorBase::PostRedoImpl(bSuccess);
 }
 
 void FRigVMLegacyEditor::CreateDefaultCommands()
@@ -165,11 +166,42 @@ void FRigVMLegacyEditor::CreateDefaultCommands()
 TSharedRef<SGraphEditor> FRigVMLegacyEditor::CreateGraphEditorWidget(TSharedRef<FTabInfo> InTabInfo, UEdGraph* InGraph)
 {
 	TSharedRef<SGraphEditor> GraphEditor = FBlueprintEditor::CreateGraphEditorWidget(InTabInfo, InGraph);
-	GraphEditor->GetGraphPanel()->SetZoomLevelsContainer<FRigVMEditorZoomLevelsContainer>();
+		GraphEditor->GetGraphPanel()->SetZoomLevelsContainer<FRigVMEditorZoomLevelsContainer>();
 
 	TWeakObjectPtr<URigVMEdGraph> WeakGraph(Cast<URigVMEdGraph>(InGraph));
 	if (WeakGraph.IsValid())
 	{
+		if (URigVMGraph* Model = WeakGraph->GetModel())
+		{
+			if (CVarScribbleEnabled.GetValueOnAnyThread())
+			{
+				TSharedRef<SWidget> GraphPanelWidget = GraphEditor->GetGraphPanel()->AsShared();
+				if (TSharedPtr<SWidget> ParentWidget = GraphPanelWidget->GetParentWidget())
+				{
+					if (ParentWidget->GetWidgetClass().GetWidgetType() == SOverlay::StaticWidgetClass().GetWidgetType())
+					{
+						TSharedPtr<SOverlay> Overlay = StaticCastSharedPtr<SOverlay>(ParentWidget);
+						if (Overlay)
+						{
+							Overlay->AddSlot()
+							.Padding(0.f)
+							.VAlign(VAlign_Fill)
+							.HAlign(HAlign_Fill)
+							[
+								SNew(SScribbleGraph)
+								.GraphData(Model->SetupScribbleGraph(true))
+								.AllowNavigation(true)
+								.ShouldDrawBackground(false)
+								.ShouldDrawSurroundingShadow(false)
+								.ToolbarPadding(FMargin(8,44,0,0))
+								.PanelToSync(StaticCastWeakPtr<SGraphPanel,SWidget>(GraphPanelWidget.ToWeakPtr()))
+							];
+						}
+					}
+				}
+			}
+		}
+		
 		TWeakPtr<FRigVMEditorBase> WeakThisEditor = SharedThis(this).ToWeakPtr();
 		TWeakPtr<SGraphEditor> WeakGraphEditor = GraphEditor.ToWeakPtr();
 		

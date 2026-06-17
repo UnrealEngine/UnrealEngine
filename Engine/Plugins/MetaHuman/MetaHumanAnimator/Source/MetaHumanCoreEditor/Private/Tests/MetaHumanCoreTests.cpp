@@ -6,9 +6,10 @@
 #include "UObject/LinkerLoad.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "EditorFramework/AssetImportData.h"
-#include "DNAAsset.h"
 #include "Engine/SkeletalMesh.h"
 #include "Editor/AssetGuideline.h"
+#include "DNA.h"
+#include "SkelMeshDNAUtils.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -48,15 +49,15 @@ bool FMetaHumanCoreTest::RunTest(const FString& InTestCommand)
 		// Test that fails if any dependency of the MetaHuman plugin is not a plugin or engine dependency, or were created with incompatible engine version
 		// This can be used to make sure we don't depend on assets that will not be available with the Marketplace build of the plugin
 
-		// This is the latest 5.7.0 release CL
-		FEngineVersionBase EngineVersionPluginTargets = FEngineVersionBase(5, 7, 0, 44444137); // TODO this is not a product version of UE 5.7.0 yet as still in development
+		// This is the latest 5.8.0 release CL
+		FEngineVersionBase EngineVersionPluginTargets = FEngineVersionBase(5, 8, 0, 52308457); // TODO this is not a product version of UE 5.8.0 yet as still in development
 
 		for (const FAssetData& AssetData : AssetDataList)
 		{
 			UObject* Object = AssetData.GetAsset();
 			if (!Object)
 			{
-				UE_LOG(LogMetaHumanCoreTest, Error, TEXT("Failed to load asset '%s'"), *AssetData.PackageName.ToString());
+				UE_LOGF(LogMetaHumanCoreTest, Error, "Failed to load asset '%ls'", *AssetData.PackageName.ToString());
 				continue;
 			}
 
@@ -70,7 +71,7 @@ bool FMetaHumanCoreTest::RunTest(const FString& InTestCommand)
 				const bool bIsEngineVersionOfAssetOK = (EngineVersionOfAsset.GetMajor() == EngineVersionPluginTargets.GetMajor() && EngineVersionOfAsset.GetMinor() <= EngineVersionPluginTargets.GetMinor() && EngineVersionOfAsset.GetPatch() == EngineVersionPluginTargets.GetPatch() && EngineVersionOfAsset.GetChangelist() <= EngineVersionPluginTargets.GetChangelist());
 				if (!bIsEngineVersionOfAssetOK)
 				{
-					UE_LOG(LogMetaHumanCoreTest, Error, TEXT("Asset '%s' was serialized by engine %i.%i.%i (CL=%i). This stream of the plugin is currently set to target %i.%i.%i (CL=%i) and so Marketplace releases will be broken."), *AssetData.PackageName.ToString(), EngineVersionOfAsset.GetMajor(), EngineVersionOfAsset.GetMinor(), EngineVersionOfAsset.GetPatch(), EngineVersionOfAsset.GetChangelist(), EngineVersionPluginTargets.GetMajor(), EngineVersionPluginTargets.GetMinor(), EngineVersionPluginTargets.GetPatch(), EngineVersionPluginTargets.GetChangelist());
+					UE_LOGF(LogMetaHumanCoreTest, Error, "Asset '%ls' was serialized by engine %i.%i.%i (CL=%i). This stream of the plugin is currently set to target %i.%i.%i (CL=%i) and so Marketplace releases will be broken.", *AssetData.PackageName.ToString(), EngineVersionOfAsset.GetMajor(), EngineVersionOfAsset.GetMinor(), EngineVersionOfAsset.GetPatch(), EngineVersionOfAsset.GetChangelist(), EngineVersionPluginTargets.GetMajor(), EngineVersionPluginTargets.GetMinor(), EngineVersionPluginTargets.GetPatch(), EngineVersionPluginTargets.GetChangelist());
 					continue;
 				}
 			}
@@ -85,14 +86,14 @@ bool FMetaHumanCoreTest::RunTest(const FString& InTestCommand)
 
 				if (!bIsPluginOrEngineDependency)
 				{
-					UE_LOG(LogMetaHumanCoreTest, Error, TEXT("'%s' depends on '%s' which is not a plugin or engine dependency"), *AssetData.PackageName.ToString(), *DependencyPackageName);
+					UE_LOGF(LogMetaHumanCoreTest, Error, "'%ls' depends on '%ls' which is not a plugin or engine dependency", *AssetData.PackageName.ToString(), *DependencyPackageName);
 				}
 			}
 
 			FAssetTagValueRef AssetImportTagValue = AssetData.TagsAndValues.FindTag(TEXT("AssetImportData"));
 			if (AssetImportTagValue.IsSet() && AssetImportTagValue.AsString() != TEXT("[]"))
 			{
-				UE_LOG(LogMetaHumanCoreTest, Error, TEXT("Asset '%s' has AssetImportData tag set with value '%s'. This needs to be removed"), *AssetData.PackageName.ToString(), *AssetImportTagValue.AsString());
+				UE_LOGF(LogMetaHumanCoreTest, Error, "Asset '%ls' has AssetImportData tag set with value '%ls'. This needs to be removed", *AssetData.PackageName.ToString(), *AssetImportTagValue.AsString());
 				continue;
 			}
 
@@ -105,25 +106,20 @@ bool FMetaHumanCoreTest::RunTest(const FString& InTestCommand)
 					{
 						if (!LODInfo->SourceImportFilename.IsEmpty())
 						{
-							UE_LOG(LogMetaHumanCoreTest, Error, TEXT("Skeletal Mesh '%s' has SourceImportFilename set for LOD %d with value '%s'. This needs to be removed"), *AssetData.PackageName.ToString(), LODIndex, *LODInfo->SourceImportFilename);
+							UE_LOGF(LogMetaHumanCoreTest, Error, "Skeletal Mesh '%ls' has SourceImportFilename set for LOD %d with value '%ls'. This needs to be removed", *AssetData.PackageName.ToString(), LODIndex, *LODInfo->SourceImportFilename);
 						}
 					}
 				}
 
-				if (UDNAAsset* DNAAsset = SkeletalMesh->GetAssetUserData<UDNAAsset>())
+				if (UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(SkeletalMesh))
 				{
 					if (UAssetImportData* AssetImportData = DNAAsset->AssetImportData)
 					{
 						const int32 SourceFileCount = AssetImportData->GetSourceFileCount();
 						if (SourceFileCount != 0)
 						{
-							UE_LOG(LogMetaHumanCoreTest, Error, TEXT("Asset '%s' has %d source files in its DNAAsset user data. This needs to be removed"), *AssetData.PackageName.ToString(), SourceFileCount);
+							UE_LOGF(LogMetaHumanCoreTest, Error, "Asset '%ls' has %d source files in its DNAAsset user data. This needs to be removed", *AssetData.PackageName.ToString(), SourceFileCount);
 						}
-					}
-
-					if (!DNAAsset->DnaFileName.IsEmpty())
-					{
-						UE_LOG(LogMetaHumanCoreTest, Error, TEXT("Asset '%s' has DNAAsset user data set with DNA File Name '%s'. This needs to be removed"), *AssetData.PackageName.ToString(), *DNAAsset->DnaFileName);
 					}
 				}
 			}
@@ -141,19 +137,19 @@ bool FMetaHumanCoreTest::RunTest(const FString& InTestCommand)
 			{
 				UPackage* AssetPackage = AssetData.GetPackage();				
 				double PackageSizeMegabytes = AssetPackage->GetFileSize() / (1024 * 1024);
-				UE_LOG(LogMetaHumanCoreTest, Display, TEXT("Asset '%s' has package file size %.2f MB"), *AssetData.PackageName.ToString(), PackageSizeMegabytes);
+				UE_LOGF(LogMetaHumanCoreTest, Display, "Asset '%ls' has package file size %.2f MB", *AssetData.PackageName.ToString(), PackageSizeMegabytes);
 				TotalAssetSizeMegabytes += PackageSizeMegabytes;
 			}
 		}
 
 		if (TotalAssetSizeMegabytes > AllowedTotalAssetSizeMegabytes)
 		{
-			UE_LOG(LogMetaHumanCoreTest, Error, TEXT("Asset packages have a total file size of %.2f MB. This is higher than the current allowed total of %.2f MB. A review will be needed to keep plugin size acceptable."), TotalAssetSizeMegabytes, AllowedTotalAssetSizeMegabytes);
+			UE_LOGF(LogMetaHumanCoreTest, Error, "Asset packages have a total file size of %.2f MB. This is higher than the current allowed total of %.2f MB. A review will be needed to keep plugin size acceptable.", TotalAssetSizeMegabytes, AllowedTotalAssetSizeMegabytes);
 			bIsOK = false;
 		}
 		else 
 		{
-			UE_LOG(LogMetaHumanCoreTest, Display, TEXT("Asset packages have a total file size of %.2f MB. This is below the current allowed total of %.2f MB."), TotalAssetSizeMegabytes, AllowedTotalAssetSizeMegabytes);
+			UE_LOGF(LogMetaHumanCoreTest, Display, "Asset packages have a total file size of %.2f MB. This is below the current allowed total of %.2f MB.", TotalAssetSizeMegabytes, AllowedTotalAssetSizeMegabytes);
 		}
 	}
 	else if (InTestCommand == TEXT("AssetGuidelines"))
@@ -163,7 +159,7 @@ bool FMetaHumanCoreTest::RunTest(const FString& InTestCommand)
 			UObject* Object = AssetData.GetAsset();
 			if (!Object)
 			{
-				UE_LOG(LogMetaHumanCoreTest, Error, TEXT("Failed to load asset '%s'"), *AssetData.PackageName.ToString());
+				UE_LOGF(LogMetaHumanCoreTest, Error, "Failed to load asset '%ls'", *AssetData.PackageName.ToString());
 				continue;
 			}
 

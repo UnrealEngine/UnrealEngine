@@ -16,6 +16,7 @@
 class FCurveOwnerInterface;
 class FPaintArgs;
 class FSlateWindowElementList;
+struct FColorGradientEditorGeometrySolver;
 
 struct FGradientStopMark
 {
@@ -51,15 +52,21 @@ public:
 		, _ViewMaxInput(0.0f)
 		, _IsEditingEnabled( true )
 		, _ClampStopsToViewRange( false )
+		, _WithAlphaChannel( true )
 		, _DrawColorAndAlphaSeparate( true )
 	{}
 		SLATE_ATTRIBUTE( float, ViewMinInput )
 		SLATE_ATTRIBUTE( float, ViewMaxInput )
 		SLATE_ATTRIBUTE( bool, IsEditingEnabled )
+		SLATE_ATTRIBUTE(bool, HideStops)
 		SLATE_ARGUMENT( bool, ClampStopsToViewRange )
+		SLATE_ARGUMENT( bool, WithAlphaChannel )
 		SLATE_ARGUMENT(bool, DrawColorAndAlphaSeparate )
+		SLATE_ATTRIBUTE(TOptional<FVector2D>, DesiredSizeOverride)
 	SLATE_END_ARGS()
 
+	UNREALED_API SColorGradientEditor();
+	inline virtual ~SColorGradientEditor() = default;
 
 	UNREALED_API void Construct( const FArguments& InArgs );
 
@@ -199,6 +206,8 @@ private:
 	 */
 	UNREALED_API void MoveStop( FGradientStopMark& Mark, float NewTime );
 
+	bool ShouldHideStops() const;
+
 private:
 	/** The currently selected stop */
 	FGradientStopMark SelectedStop;
@@ -226,4 +235,11 @@ private:
 	bool bDraggingStop;
 	/** Do we draw a gradient for color and alpha separate or combined? */
 	bool bDrawColorAndAlphaSeparate;
+	/** True to request hide stops (will only be fullfilled when IsEditingEnabled = false) */
+	TAttribute<bool> bRequestHideStops;
+	/** desired size override */
+	TSlateAttribute<TOptional<FVector2D>, EInvalidateWidgetReason::Layout> DesiredSizeOverride;
+
+	/** Solver for the geometry in this widget */
+	TPimplPtr<FColorGradientEditorGeometrySolver> GeometrySolver;
 };

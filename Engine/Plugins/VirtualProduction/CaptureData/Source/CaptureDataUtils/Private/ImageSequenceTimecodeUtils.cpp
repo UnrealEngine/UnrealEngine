@@ -74,5 +74,5 @@ bool UImageSequenceTimecodeUtils::IsValidTimecode(const FTimecode& InTimecode)
 
 bool UImageSequenceTimecodeUtils::IsValidFrameRate(const FFrameRate& InTimecodeRate)
 {
-	return InTimecodeRate.IsValid() && InTimecodeRate != FFrameRate();
+	return InTimecodeRate.IsValid() && InTimecodeRate != FFrameRate() && InTimecodeRate.Numerator > 0;
 }

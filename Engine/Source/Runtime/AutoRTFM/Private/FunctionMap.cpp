@@ -5,8 +5,11 @@
 #include "FunctionMap.h"
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/ReportHazard.h"
 #include "BuildMacros.h"
+#include "ContextInlines.h"
 #include "FunctionMapInlines.h"
+#include "TransactionInlines.h"
 #include "Utils.h"
 
 #include <cinttypes>
@@ -16,6 +19,12 @@
 #include <mutex>
 #include <stdlib.h>
 #include <string.h>
+
+#if AUTORTFM_PLATFORM_WINDOWS
+#include "WindowsHeader.h"
+#elif AUTORTFM_PLATFORM_LINUX
+#include <pthread.h>
+#endif
 
 namespace AutoRTFM
 {
@@ -62,7 +71,7 @@ class FFunctionMap
 	{
 		return NumBitsInSizeT - __builtin_clzll(Value);
 	}
-	
+
 public:
 	// Obtains the FFunctionMap instance.
 	static FFunctionMap Get()
@@ -98,13 +107,14 @@ public:
 		}
 
 		FHashMap* NewMap = FHashMap::Allocate(NewCapacity2n);
-		for (autortfm_open_to_closed_mapping* OldEntry = Map->Entries, *FinalEntry = Map->Entries + Map->IndexMask; OldEntry <= FinalEntry; ++OldEntry)
+		for (autortfm_open_to_closed_mapping *OldEntry = Map->Entries, *FinalEntry = Map->Entries + Map->IndexMask;
+			 OldEntry <= FinalEntry; ++OldEntry)
 		{
 			if (!OldEntry->Open)
 			{
 				continue;
 			}
-	
+
 			// TODO: If hash collisions are slow, we could have a secondary stronger hash here that
 			// is used on the second iteration followed by +1 for the subsequent iterations.
 			for (size_t Index = FunctionPtrHash(OldEntry->Open, NewCapacity2n);; Index = (Index + 1) & NewMap->IndexMask)
@@ -132,7 +142,7 @@ public:
 		{
 			autortfm_open_to_closed_mapping* Mapping = Map->Entries + Index;
 
-			if (!Mapping->Open) 
+			if (!Mapping->Open)
 			{
 				Mapping->Open = Open;
 				Mapping->Closed = Closed;
@@ -140,19 +150,19 @@ public:
 				return;
 			}
 
-			if (Mapping->Open == Open) 
+			if (Mapping->Open == Open)
 			{
 				Mapping->Closed = Closed;
 				return;
 			}
 		}
 	}
-	
+
 	// Looks up the closed function from the open function pointer.
 	// Returns nullptr if the mapping is not found.
 	void* Lookup(void* OpenFn)
 	{
-		for (size_t Index = FunctionPtrHash(OpenFn, Map->Capacity2n);; Index = (Index + 1) & Map->IndexMask) 
+		for (size_t Index = FunctionPtrHash(OpenFn, Map->Capacity2n);; Index = (Index + 1) & Map->IndexMask)
 		{
 			autortfm_open_to_closed_mapping* Entry = Map->Entries + Index;
 
@@ -173,44 +183,41 @@ public:
 		size_t MapSlots = 1llu << Map->Capacity2n;
 		AUTORTFM_LOG("Function Map Stats");
 		AUTORTFM_LOG("==================");
-		AUTORTFM_LOG("Occupancy: %zu entries in %zu slots (load factor %g%%)", 
-					 Map->EntryCount, 
-					 MapSlots,
-					 static_cast<double>(Map->EntryCount * 1000llu / MapSlots) / 10.0);
-	
-		std::map<uintptr_t, size_t> CollisionMap; // <probes required to find the function, number of functions>
-		for (const autortfm_open_to_closed_mapping* Entry = Map->Entries, *FinalEntry = Map->Entries + Map->IndexMask; Entry <= FinalEntry; ++Entry)
+		AUTORTFM_LOG("Occupancy: %zu entries in %zu slots (load factor %g%%)", Map->EntryCount, MapSlots,
+			static_cast<double>(Map->EntryCount * 1000llu / MapSlots) / 10.0);
+
+		std::map<uintptr_t, size_t> CollisionMap;  // <probes required to find the function, number of functions>
+		for (const autortfm_open_to_closed_mapping *Entry = Map->Entries, *FinalEntry = Map->Entries + Map->IndexMask;
+			 Entry <= FinalEntry; ++Entry)
 		{
 			if (Entry->Open)
 			{
 				uintptr_t ActualIndex = std::distance<const autortfm_open_to_closed_mapping*>(Map->Entries, Entry);
 				uintptr_t IdealIndex = FunctionPtrHash(Entry->Open, Map->Capacity2n) & Map->IndexMask;
 				// We need to account for wraparound in this calculation.
-				uintptr_t Delta = (IdealIndex <= ActualIndex) 
-					? ActualIndex - IdealIndex
-					: ActualIndex + MapSlots - IdealIndex;
-															   
+				uintptr_t Delta = (IdealIndex <= ActualIndex) ? ActualIndex - IdealIndex : ActualIndex + MapSlots - IdealIndex;
+
 				CollisionMap[Delta] += 1;
 			}
 		}
-	
+
 		for (uintptr_t NumProbes = 0, HighestProbes = CollisionMap.rbegin()->first; NumProbes <= HighestProbes; ++NumProbes)
 		{
-			AUTORTFM_LOG("%2" PRIuPTR " probes: %zu functions", NumProbes, CollisionMap[NumProbes]); 
+			AUTORTFM_LOG("%2" PRIuPTR " probes: %zu functions", NumProbes, CollisionMap[NumProbes]);
 		}
 	}
 
 private:
 	FFunctionMap(const FFunctionMap&) = delete;
-	FFunctionMap& operator = (const FFunctionMap&) = delete;
+	FFunctionMap& operator=(const FFunctionMap&) = delete;
 	FFunctionMap(FFunctionMap&&) = delete;
-	FFunctionMap& operator = (FFunctionMap&&) = delete;
+	FFunctionMap& operator=(FFunctionMap&&) = delete;
 
 	FFunctionMap(FHashMap*& Map, std::mutex& Mutex) : Map{Map}, Mutex{Mutex}
 	{
 		Mutex.lock();
 	}
-	
+
 	inline static uintptr_t FunctionPtrHash(void* FunctionPtr, size_t HashTableSize2n)
 	{
 		// Use a Fibonacci hash to fold our size_t value into a hash-appropriate value.
@@ -225,7 +232,7 @@ private:
 };
 
 // Attempts to lookup the "true" function from a dynamically linked import function thunk.
-// Returns the pointer to the true function, or nullptr if the function cannot 
+// Returns the pointer to the true function, or nullptr if the function cannot
 // be resolved (or is not an import thunk).
 inline void* FollowRelocation(void* Function)
 {
@@ -238,12 +245,12 @@ inline void* FollowRelocation(void* Function)
 	std::byte* Ptr = reinterpret_cast<std::byte*>(Function);
 	uint16_t U16;
 	memcpy(&U16, Ptr, 2);
-	if (U16 == 0x25ff) // jmp qword ptr [rip+<relative-address>]
+	if (U16 == 0x25ff)  // jmp qword ptr [rip+<relative-address>]
 	{
 		uint32_t RelativeAddress;
-		memcpy(&RelativeAddress, Ptr+2, 4);
-		Ptr += RelativeAddress + 6; // apply relative offset
-		memcpy(&Ptr, Ptr, 8);	   // load pointer
+		memcpy(&RelativeAddress, Ptr + 2, 4);
+		Ptr += RelativeAddress + 6;  // apply relative offset
+		memcpy(&Ptr, Ptr, 8);        // load pointer
 		return Ptr;
 	}
 #endif  // is-x64
@@ -251,21 +258,61 @@ inline void* FollowRelocation(void* Function)
 	return nullptr;
 }
 
-AUTORTFM_DISABLE static void* FunctionMapReportError(void* Open, const char* Where)
+AUTORTFM_INTERNAL static void* FunctionMapReportError(void* Open, const char* Where)
 {
-	std::string FunctionDescription = GetFunctionDescription(Open);
+#if AUTORTFM_PLATFORM_WINDOWS
+	if (Open == &InitializeCriticalSection || Open == &InitializeCriticalSectionAndSpinCount || Open == &SetCriticalSectionSpinCount
+		|| Open == &TryEnterCriticalSection || Open == &EnterCriticalSection || Open == &LeaveCriticalSection
+		|| Open == &DeleteCriticalSection)
+	{
+		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::CriticalSection);
+		return nullptr;
+	}
+	else if (Open == &TryAcquireSRWLockExclusive || Open == &AcquireSRWLockExclusive || Open == &ReleaseSRWLockExclusive
+			 || Open == &TryAcquireSRWLockShared || Open == &AcquireSRWLockShared || Open == &ReleaseSRWLockShared
+			 || Open == &TryAcquireSRWLockExclusive)
+	{
+		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::RWLock);
+		return nullptr;
+	}
+#elif AUTORTFM_PLATFORM_LINUX
+	if (Open == &pthread_mutexattr_init || Open == &pthread_mutexattr_settype || Open == &pthread_mutex_init
+		|| Open == &pthread_mutexattr_destroy || Open == &pthread_mutex_destroy || Open == &pthread_mutex_trylock
+		|| Open == &pthread_mutex_lock || Open == &pthread_mutex_unlock)
+	{
+		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::CriticalSection);
+		return nullptr;
+	}
+	else if (Open == &pthread_rwlock_init || Open == &pthread_rwlock_destroy || Open == &pthread_rwlock_trywrlock
+			 || Open == &pthread_rwlock_wrlock || Open == &pthread_rwlock_unlock || Open == &pthread_rwlock_tryrdlock
+			 || Open == &pthread_rwlock_rdlock)
+	{
+		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::RWLock);
+		return nullptr;
+	}
+#endif
+
+	// This is gross - but if we are allowed to recover from missing functions (the eventual mode
+	// we intend to ship AutoRTFM in to users), then we will do an abort in the report error calls
+	// below. Which would mean we wouldn't free the allocation backing the string below! Get around
+	// it by putting it in an explicit heap allocation, and (ab)use our existing on-abort handling
+	// system to free the memory.
+	std::string* const FunctionDescription = new std::string(GetFunctionDescription(Open));
+
+	FContext::Get()->GetCurrentTransaction()->DeferUntilAbort([FunctionDescription] { delete FunctionDescription; });
+
 	if (Where)
 	{
-		AUTORTFM_REPORT_ERROR("Could not find function %p '%s' where '%s'.", Open, FunctionDescription.c_str(), Where);
+		AUTORTFM_REPORT_ERROR("Could not find function %p '%s' where '%s'.", Open, FunctionDescription->c_str(), Where);
 	}
 	else
 	{
-		AUTORTFM_REPORT_ERROR("Could not find function %p '%s'.", Open, FunctionDescription.c_str());
+		AUTORTFM_REPORT_ERROR("Could not find function %p '%s'.", Open, FunctionDescription->c_str());
 	}
 	return nullptr;
 }
 
-} // anonymous namespace
+}  // anonymous namespace
 
 void FunctionMapDumpStats()
 {
@@ -332,6 +379,6 @@ void* FunctionMapLookupExhaustive(void* OpenFn, const char* Where)
 	AUTORTFM_MUST_TAIL return FunctionMapReportError(OpenFn, Where);
 }
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // defined(__AUTORTFM) && __AUTORTFM
+#endif  // defined(__AUTORTFM) && __AUTORTFM

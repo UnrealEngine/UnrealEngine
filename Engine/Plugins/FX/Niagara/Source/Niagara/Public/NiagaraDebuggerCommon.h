@@ -54,11 +54,10 @@ struct FNiagaraOutlinerEmitterInstanceData
 	int32 NumParticles = 0;
 
 	UPROPERTY(VisibleAnywhere, Category = "Emitter")
-	uint32 bRequiresPersistentIDs : 1;
+	uint32 bRequiresPersistentIDs : 1 = false;
 
-	FNiagaraOutlinerEmitterInstanceData()
-		: bRequiresPersistentIDs(false)
-	{}
+	UPROPERTY(VisibleAnywhere, Category = "Emitter")
+	uint32 bIsLightweight : 1 = false;
 
 	//Mem Usage?
 	//Scalability info?
@@ -154,11 +153,12 @@ struct FNiagaraOutlinerSystemData
 
 	//TODO: Cache off any shared representation of the system and emitters here for the instances to reference. 
 
+	UPROPERTY(VisibleAnywhere, Category = "System")
+	FSoftObjectPath AssetPath;
+
 	/** Map of System Instance data indexed by the UNiagaraSystem name. */
 	UPROPERTY(VisibleAnywhere, Category = "System")
 	TArray<FNiagaraOutlinerSystemInstanceData> SystemInstances;
-
-	
 	
 	UPROPERTY(VisibleAnywhere, Category = "Performance")
 	FNiagaraOutlinerTimingData AveragePerFrameTime;
@@ -484,9 +484,13 @@ struct FNiagaraDebugHUDSettingsData
 	UPROPERTY(EditAnywhere, Category = "Debug Overview", meta = (DisplayName = "Debug Overview Sort Mode"))
 	ENiagaraDebugHUDDOverviewSort OverviewSortMode = ENiagaraDebugHUDDOverviewSort::Name;
 
-	/** When enabled the overview display will include cascade FX. */
+	/** When enabled the overview display will include Cascade FX. */
 	UPROPERTY(EditAnywhere, Category = "Debug Overview", AdvancedDisplay)
 	bool bIncludeCascade = true;
+
+	/** When enabled the overview display will include Niagara FX. */
+	UPROPERTY(EditAnywhere, Category = "Debug Overview", AdvancedDisplay)
+	bool bIncludeNiagara = true;
 
 	UPROPERTY(EditAnywhere, Category = "Debug Overview")
 	bool bShowRegisteredComponents = false;
@@ -497,11 +501,15 @@ struct FNiagaraDebugHUDSettingsData
 
 	UPROPERTY(EditAnywhere, Category = "Debug Overview", AdvancedDisplay)
 	bool bShowGlobalBudgetInfo = false;
-	
+
+	/** Master control for enabling and disabling filtering by asset / actor / component */
+	UPROPERTY(EditAnywhere, Category = "Debug Filter")
+	bool bFiltersEnabled = false;
+
 	/**
 	If enabled, then only systems matching the filters will be considered by the debug hud
 	*/
-	UPROPERTY(EditAnywhere, Category = "Debug Filter", meta = (DisplayName = "Filter Displayed Systems"))
+	UPROPERTY(EditAnywhere, Category = "Debug Filter", meta = (InlineEditConditionToggle))
 	bool bSystemFilterEnabled = false;
 
 	/**

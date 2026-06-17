@@ -3,6 +3,7 @@
 #include "Graph/MovieGraphQuickRender.h"
 
 #include "Camera/CameraActor.h"
+#include "CineCameraActor.h"
 #include "Editor.h"
 #include "Engine/LevelStreaming.h"
 #include "EngineUtils.h"
@@ -71,7 +72,7 @@ namespace
 	{
 		if (!IsValid(InTargetLevelSequence))
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("[%hs]: Need a valid, non-null level sequence to save/open."), __FUNCTION__);
+			UE_LOGF(LogMovieRenderPipeline, Error, "[%s]: Need a valid, non-null level sequence to save/open.", __FUNCTION__);
 			return;
 		}
 
@@ -81,7 +82,7 @@ namespace
 		UPackage* NewPackage = CreatePackage(*InAssetPath);
 		if (!NewPackage)
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("[%hs]: Could not create new package."), __FUNCTION__);
+			UE_LOGF(LogMovieRenderPipeline, Error, "[%s]: Could not create new package.", __FUNCTION__);
 			return;
 		}
 
@@ -89,7 +90,7 @@ namespace
 		ULevelSequence* NewLevelSequence = CastChecked<ULevelSequence>(StaticDuplicateObject(InTargetLevelSequence, NewPackage));
 		if (!NewLevelSequence)
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("[%hs]: Unable to duplicate target sequence."), __FUNCTION__);
+			UE_LOGF(LogMovieRenderPipeline, Error, "[%s]: Unable to duplicate target sequence.", __FUNCTION__);
 			return;
 		}
 
@@ -138,7 +139,7 @@ namespace
 	{
 		if (!InActor)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Invalid camera detected in Quick Render. The render may not appear correct."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Invalid camera detected in Quick Render. The render may not appear correct.");
 			return FTransform();
 		}
 
@@ -180,14 +181,14 @@ namespace
 		UMovieScene3DTransformTrack* TransformTrack = InMovieScene->AddTrack<UMovieScene3DTransformTrack>(InCameraBindingGuid);
 		if (!TransformTrack)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to add Transform track for one or more cameras being used in Quick Render. The render may not appear correct."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Unable to add Transform track for one or more cameras being used in Quick Render. The render may not appear correct.");
 			return;
 		}
 
 		UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(TransformTrack->CreateNewSection());
 		if (!TransformSection)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to add transforms for one or more cameras being used in Quick Render. The render may not appear correct."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Unable to add transforms for one or more cameras being used in Quick Render. The render may not appear correct.");
 			return;
 		}
 
@@ -246,7 +247,7 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 
 	if (Subsystem->IsRendering())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to Quick Render: Rendering already in progress."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Unable to Quick Render: Rendering already in progress.");
 		return;
 	}
 
@@ -259,7 +260,7 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 	UWorld* EditorWorld = GetWorldOfType(EWorldType::Editor);
 	if (!EditorWorld)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to Quick Render: Could not find a currently active editor world."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Unable to Quick Render: Could not find a currently active editor world.");
 		return;
 	}
 	
@@ -298,7 +299,7 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 	TemporaryEvaluatedGraph = TemporaryGraph->CreateFlattenedGraph(Context, OutError);
 	if (!TemporaryEvaluatedGraph)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to Quick Render: Could not create an evaluated graph. Reason: %s"), *OutError);
+		UE_LOGF(LogMovieRenderPipeline, Error, "Unable to Quick Render: Could not create an evaluated graph. Reason: %ls", *OutError);
 		return;
 	}
 
@@ -311,6 +312,7 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 	// Always use the PIE executor for Quick Render, rather than the executor specified in the project settings for normal MRG.
 	TemporaryExecutor = NewObject<UMoviePipelinePIEExecutor>(GetTransientPackage());
 	TemporaryExecutor->SetAllowUsingUnsavedLevels(true);
+	TemporaryExecutor->SetPostRenderAction(QuickRenderModeSettings->PostRenderBehavior);
 
 	// Do any needed setup in the PIE world before rendering starts
 	TemporaryExecutor->OnIndividualJobStarted().AddLambda([this, EditorWorld](UMoviePipelineExecutorJob* InJob)
@@ -319,12 +321,6 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 
 		// DEBUG: If the rendering level sequence needs to be inspected in Sequencer for debugging, uncomment this line.
 		// DEBUG_SaveAndOpenSequence(RenderingLevelSequence.Get(), TEXT("/Game/Temp/TempRenderingLevelSequence"));
-	});
-
-	// View the job's rendered frame(s)/video(s) if requested
-	TemporaryExecutor->OnIndividualJobWorkFinished().AddLambda([this](FMoviePipelineOutputData OutputData)
-	{
-		HandleJobFinished(QuickRenderModeSettings, OutputData);
 	});
 
 	// Clean up
@@ -386,20 +382,20 @@ UMovieGraphConfig* UMovieGraphQuickRenderSubsystem::GetQuickRenderGraph(UMovieGr
 			QuickRenderGraph = MoviePipelineProjectSettings->DefaultQuickRenderGraph.LoadSynchronous();
 			if (!QuickRenderGraph)
 			{
-				UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to Quick Render: The default graph specified in project settings could not be loaded."));
+				UE_LOGF(LogMovieRenderPipeline, Error, "Unable to Quick Render: The default graph specified in project settings could not be loaded.");
 				return nullptr;
 			}
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to Quick Render: Could not get the movie pipeline project settings."));
+			UE_LOGF(LogMovieRenderPipeline, Error, "Unable to Quick Render: Could not get the movie pipeline project settings.");
 			return nullptr;
 		}
 	}
 
 	if (!QuickRenderGraph)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to Quick Render: No valid graph could be loaded."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Unable to Quick Render: No valid graph could be loaded.");
 		return nullptr;
 	}
 
@@ -414,14 +410,14 @@ bool UMovieGraphQuickRenderSubsystem::GenerateAndPopulateQueue(TObjectPtr<UMovie
 {
 	if (!InQuickRenderSettings)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Quick Render: Invalid mode settings provided."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Quick Render: Invalid mode settings provided.");
 		return false;
 	}
 	
 	UWorld* EditorWorld = GetWorldOfType(EWorldType::Editor);
 	if (!EditorWorld)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Quick Render: Could not find an editor world."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Quick Render: Could not find an editor world.");
 		return false;
 	}
 	
@@ -451,7 +447,7 @@ bool UMovieGraphQuickRenderSubsystem::GenerateAndPopulateQueue(TObjectPtr<UMovie
 		const TObjectPtr<UMovieGraphConfig>* DuplicateGraph = OriginalGraphToDupeMap.Find(AssignmentGraph);
 		if (!DuplicateGraph)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Quick Render: Unable to properly set variable overrides for graph [%s]."), *AssignmentGraph->GetName());
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Quick Render: Unable to properly set variable overrides for graph [%ls].", *AssignmentGraph->GetName());
 			continue;
 		}
 
@@ -515,7 +511,7 @@ void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph(co
 			SetStartFrame(StartFrame);
 			SetEndFrame(EndFrame);
 			
-			UE_LOG(LogMovieRenderPipeline, Display, TEXT("Quick Render Start Frame: %d, End Frame: %d"), StartFrame, EndFrame);
+			UE_LOGF(LogMovieRenderPipeline, Display, "Quick Render Start Frame: %d, End Frame: %d", StartFrame, EndFrame);
 		}
 	}
 
@@ -741,7 +737,7 @@ void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph_Ap
 			AllowOcioProp->GetValue_InContainer(ImagePassNode, &AllowOcioValue);
 			if (!AllowOcioValue)
 			{
-				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Quick Render was set to apply viewport OCIO, but the renderer node [%s] has Allow OCIO turned off. OCIO will not be applied in this node's render."), *ImagePassNode->GetName());
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Quick Render was set to apply viewport OCIO, but the renderer node [%ls] has Allow OCIO turned off. OCIO will not be applied in this node's render.", *ImagePassNode->GetName());
 				continue;
 			}
 
@@ -797,14 +793,14 @@ void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph_Sc
 		}
 		else if (MinQualityLevel != -1)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Scalability settings are not all set to the same level, which is not supported by Quick Render. Using the minimum from all settings, which is [%s]."),
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Scalability settings are not all set to the same level, which is not supported by Quick Render. Using the minimum from all settings, which is [%ls].",
 				*Scalability::GetScalabilityNameFromQualityLevel(MinQualityLevel).ToString());
 
 			QualityLevelToUse = MinQualityLevel;
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("One or more scalability settings are set to custom, which is not supported by Quick Render. Defaulting to High scalability"));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "One or more scalability settings are set to custom, which is not supported by Quick Render. Defaulting to High scalability");
 
 			QualityLevelToUse = 2;	// High
 		}
@@ -847,33 +843,16 @@ UMovieGraphNode* UMovieGraphQuickRenderSubsystem::InjectNodeIntoBranch(const TSu
 {
 	check(IsValid(TemporaryGraph));
 
-	UMovieGraphNode* NewNode = TemporaryGraph->CreateNodeByClass(NodeType);
 	UMovieGraphNode* OutputNode = TemporaryGraph->GetOutputNode();
-
-	const UMovieGraphPin* BranchPin = OutputNode->GetInputPin(InBranchName);
-	if (!BranchPin)
+	if (!OutputNode->GetInputPin(InBranchName))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Quick Render: Could not find branch [%s] to inject a node override into. The render may look different than expected."), *InBranchName.ToString());
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Quick Render: Could not find branch [%ls] to inject a node override into. The render may look different than expected.", *InBranchName.ToString());
 		return nullptr;
 	}
 
-	// Get the node on the branch that is most downstream (if any)
-	UMovieGraphNode* MostDownstreamNode = nullptr;
-	if (const UMovieGraphPin* ConnectedPin = BranchPin->GetFirstConnectedPin())
-	{
-		MostDownstreamNode = ConnectedPin->Node;
-	}
-
-	// Add in the new node to the branch, downstream from the existing node that was previously furthest downstream
-	TemporaryGraph->AddLabeledEdge(NewNode, FName(), OutputNode, InBranchName);
-
-	// Re-connect the previously connected node upstream of the new node, if there was one
-	if (MostDownstreamNode)
-	{
-		TemporaryGraph->AddLabeledEdge(MostDownstreamNode, FName(), NewNode, FName());
-	}
-
-	return NewNode;
+	// InsertBefore handles both cases: if a node is already connected to the branch pin it is reconnected
+	// upstream of the new node, and if the branch is empty the new node is simply connected to the pin.
+	return TemporaryGraph->InsertBefore(OutputNode, NodeType, InBranchName);
 }
 
 bool UMovieGraphQuickRenderSubsystem::AreModePrerequisitesMet() const
@@ -921,10 +900,48 @@ void UMovieGraphQuickRenderSubsystem::CachePrePieData(UWorld* InEditorWorld)
 		const FLevelViewportActorLock& ActorLock = ViewportClient->IsLockedToCinematic() ? ViewportClient->GetCinematicActorLock() : ViewportClient->GetActorLock();
 		if (ActorLock.HasValidLockedActor())
 		{
-			CachedPrePieData.ViewportActorLock = ActorLock.LockedActor;
+			// Duplicate the pilot cam because it may be spawned by Sequencer. If that's the case, it'll be null by the time PIE starts up again.
+			CachedPrePieData.ViewportActorLock.Reset(DuplicateObject<AActor>(ActorLock.LockedActor.Get(), this));
+
+			// Cache the pilot cam's current world position. Needs to be cached out now because Sequencer will potentially change it
+			// once PIE starts up.
+			CachedPrePieData.bUseViewportActorLockWorldTransform = true;
+			CachedPrePieData.ViewportActorLockWorldTransform = GetWorldSpaceCameraTransform(ActorLock.LockedActor.Get());
 		}
-		
-		CachedPrePieData.ViewportActorLockCameraComponent = ViewportClient->GetCameraComponentForView();
+
+		// Duplicate the pilot cam component if there is one. As soon as PIE starts, the component's values will change to reflect the PIE world, so
+		// we duplicate it in order to be able to reference the pre-PIE property values.
+		if (const UCameraComponent* PilotCamComponent = ViewportClient->GetCameraComponentForView())
+		{
+			CachedPrePieData.ViewportActorLockCameraComponent.Reset(DuplicateObject<UCameraComponent>(PilotCamComponent, this));
+		}
+
+		// Cache the viewport camera properties now so we don't rely on the viewport being active when PIE starts later on.
+		CachedPrePieData.ViewportCamera.bIsValid = true;
+		CachedPrePieData.ViewportCamera.Location = ViewportClient->GetViewLocation();
+		CachedPrePieData.ViewportCamera.Rotation = ViewportClient->GetViewRotation();
+		CachedPrePieData.ViewportCamera.bIsPerspective = ViewportClient->IsPerspective();
+		CachedPrePieData.ViewportCamera.FOV = ViewportClient->ViewFOV;
+		CachedPrePieData.ViewportCamera.AspectRatio = ViewportClient->AspectRatio;
+		CachedPrePieData.ViewportCamera.OrthoWidth = ViewportClient->Viewport
+			? ViewportClient->Viewport->GetSizeXY().X * ViewportClient->GetOrthoUnitsPerPixel(ViewportClient->Viewport)
+			: 0.f;
+
+		// For axis-aligned ortho viewports, the rotation obtained from GetViewRotation() does not produce the correct
+		// result. Pre-compute the correct rotation here so the cached data is ready to use directly.
+		if (!CachedPrePieData.ViewportCamera.bIsPerspective)
+		{
+			switch (ViewportClient->ViewportType)
+			{
+			case LVT_OrthoTop:    CachedPrePieData.ViewportCamera.Rotation = FRotator(-90.f, -180.f, 0.f); break;
+			case LVT_OrthoBottom: CachedPrePieData.ViewportCamera.Rotation = FRotator(90.f, 0.f, 0.f); break;
+			case LVT_OrthoLeft:   CachedPrePieData.ViewportCamera.Rotation = FRotator(0.f, -90.f, 0.f); break;
+			case LVT_OrthoRight:  CachedPrePieData.ViewportCamera.Rotation = FRotator(0.f, 90.f, 0.f); break;
+			case LVT_OrthoBack:   CachedPrePieData.ViewportCamera.Rotation = FRotator(0.f, 0.f, 0.f); break;
+			case LVT_OrthoFront:  CachedPrePieData.ViewportCamera.Rotation = FRotator(0.f, 180.f, 0.f); break;
+			default:              CachedPrePieData.ViewportCamera.Rotation = FRotator(0.f, 0.f, 0.f); break;
+			}
+		}
 	}
 }
 
@@ -980,7 +997,9 @@ void UMovieGraphQuickRenderSubsystem::RestorePreRenderState()
 	CachedPrePieData.TemporarilyNonTransientComponents.Empty();
 	CachedPrePieData.TemporarilyNonTransientActors.Empty();
 	CachedPrePieData.ViewportActorLock.Reset();
-	CachedPrePieData.ViewportActorLockCameraComponent = nullptr;
+	CachedPrePieData.ViewportActorLockCameraComponent.Reset();
+	CachedPrePieData.bUseViewportActorLockWorldTransform = false;
+	CachedPrePieData.ViewportCamera.bIsValid = false;
 }
 
 ULevelSequence* UMovieGraphQuickRenderSubsystem::SetUpRenderingLevelSequence() const
@@ -1183,7 +1202,7 @@ FFrameNumber UMovieGraphQuickRenderSubsystem::ConvertSubSequenceFrameToRootFrame
 		if (!SubSection)
 		{
 			// GetSubSequenceHierarchy() can return nullptr for sections in some cases
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Quick Render: Found an invalid subsequence; rendered frame ranges may be incorrect."));
+			UE_LOGF(LogMovieRenderPipeline, Error, "Quick Render: Found an invalid subsequence; rendered frame ranges may be incorrect.");
 			continue;
 		}
 
@@ -1266,19 +1285,42 @@ void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(UWorld* InEditorWorl
 		// If the viewport is piloting a camera (and not another type of non-camera actor), we should just duplicate it. We can't just copy over
 		// the basic transform + FOV, etc because this may be a cine camera with many properties set on it (like auto-exposure).
 		// Note that this supports "cinematic locks" (like cameras piloted via Sequencer) and normal piloted cameras.
-		if (CachedPrePieData.ViewportActorLock.IsValid() && IsValid(CachedPrePieData.ViewportActorLockCameraComponent))
+		if (CachedPrePieData.ViewportActorLock.IsValid() && CachedPrePieData.ViewportActorLockCameraComponent.IsValid())
 		{
-			AActor* ViewportPilotActor = CachedPrePieData.ViewportActorLock.Get();
-			if (ViewportPilotActor->IsA<ACameraActor>())
+			if (ACameraActor* ViewportPilotActor = Cast<ACameraActor>(CachedPrePieData.ViewportActorLock.Get()))
 			{
 				// Use the current pilot cam as the template
 				CameraSpawnParams.Template = ViewportPilotActor;
 
-				ACameraActor* SpawnedCamera =
-					Cast<ACameraActor>(PieWorld->SpawnActor(ViewportPilotActor->GetClass(), nullptr, CameraSpawnParams));
+				ACameraActor* SpawnedCamera = Cast<ACameraActor>(PieWorld->SpawnActor(ViewportPilotActor->GetClass(), nullptr, CameraSpawnParams));
 				if (SpawnedCamera)
 				{
-					SpawnedCamera->SetActorTransform(GetWorldSpaceCameraTransform(ViewportPilotActor));
+					// Copy over cine camera components to the spawned camera if the viewport was piloted by a cine cam
+					if (ACineCameraActor* SpawnedCineCam = Cast<ACineCameraActor>(SpawnedCamera))
+					{
+						UCineCameraComponent* CachedCineCamComponent = Cast<UCineCameraComponent>(CachedPrePieData.ViewportActorLockCameraComponent.Get());
+						UCineCameraComponent* DestCineCamComponent = SpawnedCineCam->GetCineCameraComponent();
+
+						// Copy over the cine cam properties to the destination component. Unfortunately UEngine::CopyPropertiesForUnrelatedObjects()
+						// does not appear to work here for some reason, but luckily the component has its settings grouped together for easy copying.
+						if (CachedCineCamComponent && DestCineCamComponent)
+						{
+							DestCineCamComponent->SetFilmback(CachedCineCamComponent->Filmback);
+							DestCineCamComponent->SetLensSettings(CachedCineCamComponent->LensSettings);
+							DestCineCamComponent->SetFocusSettings(CachedCineCamComponent->FocusSettings);
+							DestCineCamComponent->SetCropSettings(CachedCineCamComponent->CropSettings);
+							DestCineCamComponent->SetCurrentFocalLength(CachedCineCamComponent->CurrentFocalLength);
+							DestCineCamComponent->SetCurrentAperture(CachedCineCamComponent->CurrentAperture);
+							DestCineCamComponent->CurrentFocusDistance = CachedCineCamComponent->CurrentFocusDistance;
+							DestCineCamComponent->ExposureMethod = CachedCineCamComponent->ExposureMethod;
+						}
+					}
+
+					// Ensure the spawned camera has the correct world-space transform
+					const FTransform CameraTransform = CachedPrePieData.bUseViewportActorLockWorldTransform
+						? CachedPrePieData.ViewportActorLockWorldTransform
+						: GetWorldSpaceCameraTransform(ViewportPilotActor);
+					SpawnedCamera->SetActorTransform(CameraTransform);
 				}
 
 				return SpawnedCamera;
@@ -1289,59 +1331,22 @@ void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(UWorld* InEditorWorl
 		// a cine camera massively complicates things and creates a situation where it's difficult to match what the viewport looks like (eg, exposure).
 		ACameraActor* NewCamera = Cast<ACameraActor>(PieWorld->SpawnActor<ACameraActor>(CameraSpawnParams));
 
-		// Update the camera to look like the viewport's camera
-		if (const FLevelEditorViewportClient* ViewportClient = UMovieGraphApplyViewportLookNode::GetViewportClient())
+		// Update the camera to look like the viewport's camera. Use the viewport camera properties that were cached in
+		// CachePrePieData() rather than querying the viewport client now — by the time this lambda runs (after PIE
+		// starts), the viewport tab may no longer be active/visible, which would cause GetViewportClient() to return
+		// null and produce a render from the wrong camera.
+		if (CachedPrePieData.ViewportCamera.bIsValid)
 		{
-			// Initialize the camera properties to reflect the (non-pilot) view shown in the viewport 
-			FVector CameraPosition = ViewportClient->GetViewLocation();
-			FRotator CameraRotation = ViewportClient->GetViewRotation();
-			bool bIsPerspective = ViewportClient->IsPerspective();
-			float CameraFov = ViewportClient->ViewFOV;
-			float CameraAspectRatio = ViewportClient->AspectRatio;
-			float CameraOrthoWidth = ViewportClient->Viewport->GetSizeXY().X * ViewportClient->GetOrthoUnitsPerPixel(ViewportClient->Viewport);
-			
+			// Start from the cached viewport camera position/rotation (ortho rotation is already corrected at cache time)
+			FVector CameraPosition = CachedPrePieData.ViewportCamera.Location;
+			FRotator CameraRotation = CachedPrePieData.ViewportCamera.Rotation;
+
 			// If the viewport is being piloted, then we should use the properties of that to render from instead of the viewport's
 			// non-piloted camera properties. Note that this only covers non-camera pilot actors; camera pilot actors are covered above.
-			if (CachedPrePieData.ViewportActorLock.IsValid())
+			if (CachedPrePieData.bUseViewportActorLockWorldTransform)
 			{
-				const TStrongObjectPtr<AActor> LockedActorPin = CachedPrePieData.ViewportActorLock.Pin();
-
-				const FTransform WorldTransform = GetWorldSpaceCameraTransform(LockedActorPin.Get());
-				CameraPosition = WorldTransform.GetTranslation();
-				CameraRotation = WorldTransform.GetRotation().Rotator();
-			}
-			else
-			{
-				// The camera properties were initialized from the viewport camera properties, so all we need to do here is take into account the
-				// special case of the viewport showing an axis-aligned ortho cam. Getting the actor rotation from the viewport client for these
-				// ortho cams does not work properly, so their rotation is manually specified here. Sharing this logic with the viewport would involve
-				// some fairly significant changes, so for now MRG calculates this separately.
-				if (!bIsPerspective)
-				{
-					switch (ViewportClient->ViewportType)
-					{
-					case LVT_OrthoTop:
-						CameraRotation = FRotator(-90.0f, -180.0f, 0.0f);
-						break;
-					case LVT_OrthoBottom:
-						CameraRotation = FRotator(90.0f, 0.0f, 0.0f);
-						break;
-					case LVT_OrthoLeft:
-						CameraRotation = FRotator(0.0f, -90.0f, 0.0f);
-						break;
-					case LVT_OrthoRight:
-						CameraRotation = FRotator(0.0f, 90.0f, 0.0f);
-						break;
-					case LVT_OrthoBack:
-						CameraRotation = FRotator(0.0f, 0.0f, 0.0f);
-						break;
-					case LVT_OrthoFront:
-						CameraRotation = FRotator(0.0f, 180.0f, 0.0f);
-						break;
-					default:
-						CameraRotation = FRotator(0.0f, 0.0f, 0.0f);
-					}
-				}
+				CameraPosition = CachedPrePieData.ViewportActorLockWorldTransform.GetTranslation();
+				CameraRotation = CachedPrePieData.ViewportActorLockWorldTransform.GetRotation().Rotator();
 			}
 
 			NewCamera->SetActorLocation(CameraPosition);
@@ -1349,16 +1354,15 @@ void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(UWorld* InEditorWorl
 
 			// Note: At extreme zoom levels, the ortho clipping planes don't match up exactly with the viewport. This is something to improve in the future.
 			UCameraComponent* CameraComponent = NewCamera->GetCameraComponent();
-			CameraComponent->SetProjectionMode(bIsPerspective ? ECameraProjectionMode::Perspective : ECameraProjectionMode::Orthographic);
-			CameraComponent->SetAspectRatio(CameraAspectRatio);
-			CameraComponent->SetFieldOfView(CameraFov);
-			CameraComponent->SetOrthoWidth(CameraOrthoWidth);
+			CameraComponent->SetProjectionMode(CachedPrePieData.ViewportCamera.bIsPerspective ? ECameraProjectionMode::Perspective : ECameraProjectionMode::Orthographic);
+			CameraComponent->SetAspectRatio(CachedPrePieData.ViewportCamera.AspectRatio);
+			CameraComponent->SetFieldOfView(CachedPrePieData.ViewportCamera.FOV);
+			CameraComponent->SetOrthoWidth(CachedPrePieData.ViewportCamera.OrthoWidth);
 			CameraComponent->SetAutoCalculateOrthoPlanes(true);
 		}
 		else
 		{
-			// This case should be exceedingly rare, but log about it anyway
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Quick Render: Could not determine the active viewport to render from, so the camera used will be incorrect."));
+			UE_LOGF(LogMovieRenderPipeline, Error, "Quick Render: Could not determine the active viewport to render from, so the camera used will be incorrect.");
 		}
 
 		return NewCamera;
@@ -1462,25 +1466,6 @@ void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(UWorld* InEditorWorl
 	if (IsViewportLookFlagActive(EMovieGraphQuickRenderViewportLookFlags::Visibility))
 	{
 		AddLevelVisibilityTracks();
-	}
-}
-
-void UMovieGraphQuickRenderSubsystem::OpenPostRenderFileDisplayProcessor(const FMoviePipelineOutputData& InOutputData) const
-{
-	FMoviePipelinePostRenderFileDisplayProcessor PostRenderFileDisplayProcessor(GetDefault<UMovieRenderGraphEditorSettings>()->PostRenderSettings);
-	PostRenderFileDisplayProcessor.AddFiles(InOutputData);
-	PostRenderFileDisplayProcessor.OpenFiles();
-}
-
-void UMovieGraphQuickRenderSubsystem::HandleJobFinished(const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings, const FMoviePipelineOutputData& InGeneratedOutputData)
-{
-	if (InQuickRenderSettings->PostRenderBehavior == EMovieGraphQuickRenderPostRenderActionType::PlayRenderOutput)
-	{
-		OpenPostRenderFileDisplayProcessor(InGeneratedOutputData);
-	}
-	else if (InQuickRenderSettings->PostRenderBehavior == EMovieGraphQuickRenderPostRenderActionType::OpenOutputDirectory)
-	{
-		OpenOutputDirectory(InQuickRenderSettings);
 	}
 }
 

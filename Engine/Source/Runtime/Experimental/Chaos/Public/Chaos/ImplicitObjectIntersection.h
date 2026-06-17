@@ -41,7 +41,7 @@ class TImplicitObjectIntersection : public FImplicitObject
 	    , MLocalBoundingBox(MoveTemp(Other.MLocalBoundingBox))
 	{
 	}
-	virtual ~TImplicitObjectIntersection() {}
+	virtual ~TImplicitObjectIntersection() = default;
 
 	virtual T PhiWithNormal(const TVector<T, d>& x, TVector<T, d>& Normal) const override
 	{

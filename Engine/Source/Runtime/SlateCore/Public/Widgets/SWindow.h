@@ -1438,7 +1438,7 @@ struct FScopedSwitchWorldHack
 {
 	inline FScopedSwitchWorldHack(const FWidgetPath& WidgetPath) { }
 	inline FScopedSwitchWorldHack(TSharedPtr<SWindow> InWindow) { }
-	inline ~FScopedSwitchWorldHack() { }
+	inline ~FScopedSwitchWorldHack() = default;
 };
 
 #endif

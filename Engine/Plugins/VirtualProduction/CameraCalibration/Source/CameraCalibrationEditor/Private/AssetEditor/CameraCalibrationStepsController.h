@@ -264,6 +264,9 @@ private:
 	/** Raised when the active media profile is changed */
 	void OnActiveMediaProfileChanged(UMediaProfile* PreviousMediaProfile, UMediaProfile* NewMediaProfile);
 
+	/** Calculate the crop region for center-fit sampling of camera feed from media texture */
+	bool CalculateCameraFeedCropRegion(FIntRect& OutCropRegion, FIntPoint& OutCropSize) const;
+
 private:
 
 	/** Pointer to the camera calibration toolkit */

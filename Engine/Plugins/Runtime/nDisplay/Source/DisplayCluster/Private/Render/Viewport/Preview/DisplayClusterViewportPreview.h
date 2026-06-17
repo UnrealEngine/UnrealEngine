@@ -55,7 +55,8 @@ public:
 		return ClusterNodeId;
 	}
 
-	virtual IDisplayClusterViewport* GetViewport() const override;
+	virtual TSharedPtr<IDisplayClusterViewport, ESPMode::ThreadSafe> GetOwningViewport() const override;
+
 	virtual UTextureRenderTarget2D* GetPreviewTextureRenderTarget2D() const override;
 
 	virtual UMeshComponent* GetPreviewMeshComponent() const override
@@ -85,14 +86,18 @@ public:
 	void Initialize(FDisplayClusterViewport& InViewport);
 
 	/**
-	* Create FSceneView for the viewport. This function is based on a similar function from LocalPlayer.
-	* 
-	* @param InOutViewFamily - Viewfamily that will render this viewport
-	* @param ContextNum - context index for rendering
-	* 
-	* @return - an instance of FSceneView or nullptr in case of failure.
-	*/
-	FSceneView* CalcSceneView(class FSceneViewFamilyContext& InOutViewFamily, uint32 ContextNum);
+	 * Creates an FSceneView for the viewport.
+	 * This function is based on similar LocalPlayer logic.
+	 *
+	 * @param InOutViewFamily View family used to render this viewport.
+	 * @param ContextNum      Rendering context index.
+	 * @param OutViewState    Receives the ViewState used by the SceneView.
+	 *                        This must be passed to the render thread to ensure it is not destroyed before rendering is complete.
+	 *
+	 * @return A pointer to the created FSceneView, or nullptr if creation fails.
+	 */	
+	FSceneView* CalcSceneView(class FSceneViewFamilyContext& InOutViewFamily, uint32 ContextNum,
+		TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>& OutViewState);
 
 	/** Returns true once if this type of log message can be displayed for the first time.*/
 	bool CanShowLogMsgOnce(const EDisplayClusterViewportPreviewShowLogMsgOnce& InLogState)
@@ -114,15 +119,12 @@ public:
 	}
 
 protected:
-	/** Get private viewport API. */
-	FDisplayClusterViewport* GetViewportImpl() const;
-
 	/** Return output preview resource. */
 	TSharedPtr<FDisplayClusterViewportResource, ESPMode::ThreadSafe> GetOutputPreviewTargetableResources() const;
 
 	/** Calculating stereoviewer offset for preview. */
 	bool CalculateStereoViewOffset(
-		FDisplayClusterViewport& InViewport,
+		const TSharedRef<FDisplayClusterViewport, ESPMode::ThreadSafe>& InViewport,
 		const uint32 InContextNum,
 		FRotator& ViewRotation,
 		FVector& ViewLocation,
@@ -142,8 +144,8 @@ public:
 	const FString ClusterNodeId;
 
 private:
-	// Pointer to the DC Viewport from the DCRA that is currently being used for rendering.
-	TWeakPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> ViewportWeakPtr;
+	// Weak pointer to the owning DC viewport currently used for rendering.
+	TWeakPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> OwningViewportWeakPtr;
 
 	// Preview RTT
 	TSharedPtr<FDisplayClusterViewportResource, ESPMode::ThreadSafe> PreviewRTT;

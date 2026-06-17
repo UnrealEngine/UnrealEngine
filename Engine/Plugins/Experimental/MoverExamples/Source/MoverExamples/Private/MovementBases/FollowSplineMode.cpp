@@ -30,7 +30,7 @@ namespace FollowSplineMode::Utils::Private
 		}
 		default:
 		{
-			UE_LOG(LogMover, Warning, TEXT("Unknown Spline Offset Unit"));
+			UE_LOGF(LogMover, Warning, "Unknown Spline Offset Unit");
 			break;
 		}
 		}
@@ -48,7 +48,7 @@ UFollowSplineMode::UFollowSplineMode(const FObjectInitializer& ObjectInitializer
 {
 }
 
-void UFollowSplineMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UFollowSplineMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	// TODO: Rework to maintain the split between generating and executing moves
 }
@@ -150,22 +150,25 @@ void UFollowSplineMode::SimulationTick_Implementation(const FSimulationTickParam
 
 void UFollowSplineMode::SetControlSpline(const AActor* SplineProviderActor, FSplineOffsetRangeInput Offset)
 {
-	if (USplineComponent* SplineComponent = SplineProviderActor->GetComponentByClass<USplineComponent>())
+	if (SplineProviderActor)
 	{
-		using namespace FollowSplineMode::Utils::Private;
-		ControlSpline = SplineComponent;
+		if (USplineComponent* SplineComponent = SplineProviderActor->GetComponentByClass<USplineComponent>())
+		{
+			using namespace FollowSplineMode::Utils::Private;
+			ControlSpline = SplineComponent;
 		
-		const float StartOffsetTime = ComputeRangeInputValue(ControlSpline, StartOffset);
-		const float EndOffsetTime = ComputeRangeInputValue(ControlSpline, EndOffset);
-		const float InitialOffsetTime = ComputeRangeInputValue(ControlSpline, Offset);
+			const float StartOffsetTime = ComputeRangeInputValue(ControlSpline, StartOffset);
+			const float EndOffsetTime = ComputeRangeInputValue(ControlSpline, EndOffset);
+			const float InitialOffsetTime = ComputeRangeInputValue(ControlSpline, Offset);
 
-		CurrentSplineTime = FMath::Clamp(InitialOffsetTime, StartOffsetTime, EndOffsetTime) - StartOffsetTime;
+			CurrentSplineTime = FMath::Clamp(InitialOffsetTime, StartOffsetTime, EndOffsetTime) - StartOffsetTime;
+		}
 	}
 }
 
-void UFollowSplineMode::OnRegistered(const FName ModeName)
+void UFollowSplineMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
-	Super::OnRegistered(ModeName);
+	Super::OnRegistered(ModeName, SimContext);
 
 	ConfigureSplineData();
 }

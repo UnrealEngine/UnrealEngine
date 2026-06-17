@@ -28,3 +28,6 @@ FScreenPassTexture AddMobileDistortionMergePass(FRDGBuilder& GraphBuilder, const
 
 // Returns whether distortion is enabled and there primitives to draw
 bool IsMobileDistortionActive(const FViewInfo& View);
+
+// Returns if the distortion is render before the translucent pass
+bool IsMobileDistortionBeforeTranslucency();

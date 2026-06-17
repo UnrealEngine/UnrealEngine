@@ -15,6 +15,7 @@
 #include "HAL/PlatformMath.h"
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
+#include "Misc/NotNull.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/NameTypes.h"
@@ -146,7 +147,7 @@ struct FOptionalPinFromProperty
 struct FOptionalPinManager
 {
 public:
-	virtual ~FOptionalPinManager() { }
+	virtual ~FOptionalPinManager() = default;
 
 	/** Should the specified property be displayed by default */
 	UE_API virtual void GetRecordDefaults(FProperty* TestProperty, FOptionalPinFromProperty& Record) const;
@@ -268,9 +269,6 @@ public:
 	 */
 	virtual bool IsActionFilteredOut(class FBlueprintActionFilter const& Filter) { return false; }
 
-	UE_DEPRECATED(5.4, "ShouldDrawAsBead is deprecated")
-	virtual bool ShouldDrawAsBead() const { return false; }
-
 	/** Return whether the node's properties display in the blueprint details panel */
 	virtual bool ShouldShowNodeProperties() const { return false; }
 
@@ -322,11 +320,18 @@ public:
 	/** Return true if adding/removing this node requires calling MarkBlueprintAsStructurallyModified on the Blueprint */
 	virtual bool NodeCausesStructuralBlueprintChange() const { return false; }
 
-	/** Return true if this node has a valid blueprint outer, or false otherwise.  Useful for checking validity of the node for UI list refreshes, which may operate on stale nodes for a frame until the list is refreshed */
+	/** 
+	 * Return true if this node has a valid blueprint outer, or false otherwise.
+	 * This is useful for checking validity of the node for UI list refreshes, 
+	 * which may operate on stale nodes for a frame until the list is refreshed.
+	 */
 	BLUEPRINTGRAPH_API bool HasValidBlueprint() const;
 
-	/** Get the Blueprint object to which this node belongs */
+	/** Get the Blueprint object to which this node belongs. This will return null if HasValidBlueprint is false */
 	BLUEPRINTGRAPH_API UBlueprint* GetBlueprint() const;
+
+	/** Get the Blueprint object to which this node belongs. This will assert if HasValidBlueprint is false */
+	BLUEPRINTGRAPH_API TNotNull<UBlueprint*> GetBlueprintChecked() const;
 
 	/** Get the input execution pin of this node (if one exists)*/
 	BLUEPRINTGRAPH_API UEdGraphPin* GetExecPin() const;
@@ -513,7 +518,7 @@ protected:
 		}
 		else
 		{
-			UE_LOG(LogBlueprint, Log, TEXT("%s"), *Message);
+			UE_LOGF(LogBlueprint, Log, "%ls", *Message);
 		}
 	}
 
@@ -527,7 +532,7 @@ protected:
 		}
 		else
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("%s"), *Message);
+			UE_LOGF(LogBlueprint, Warning, "%ls", *Message);
 		}
 	}
 
@@ -541,7 +546,7 @@ protected:
 		}
 		else
 		{
-			UE_LOG(LogBlueprint, Error, TEXT("%s"), *Message);
+			UE_LOGF(LogBlueprint, Error, "%ls", *Message);
 		}
 	}
 
@@ -590,6 +595,8 @@ private:
 	 */
 	bool TryInsertDefaultValueConversionNode(const UEdGraphPin& OldPin, UEdGraphPin& NewPin) const;
 
+	/** A fast pin rewiring function that does not handle split pins or orphaned pins, but safely aborts if any are found */
+	bool TryRewireOldPinsToNewPinsFast(TArray<UEdGraphPin*>& InOldPins, TArray<UEdGraphPin*>& InNewPins, TMap<UEdGraphPin*, UEdGraphPin*>* NewPinToOldPin);
 public:
 
 	/** Util to get the generated class from a node. */

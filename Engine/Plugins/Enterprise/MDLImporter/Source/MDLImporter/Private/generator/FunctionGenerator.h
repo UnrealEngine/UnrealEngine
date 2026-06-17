@@ -1669,7 +1669,7 @@ namespace Generator
 			UMaterialExpressionFunctionInput* SellmeierC =
 			    NewMaterialExpressionFunctionInput(Function, TEXT("sellmeier_C"), EFunctionInputType::FunctionInput_Vector3, {0.006f, 0.2f, 103.56f});
 
-			float                          L2    = 0.5892 * 0.5892;  // simplified to fixed wavelength of 589.2 nm
+			float                          L2    = 0.5892f * 0.5892f;  // simplified to fixed wavelength of 589.2 nm
 			UMaterialExpressionSquareRoot* Color = NewMaterialExpressionSquareRoot(
 			    Function,
 			    NewMaterialExpressionAdd(

@@ -60,7 +60,7 @@ void SActionMenu::Construct(const FArguments& InArgs, UEdGraph* InGraph, const F
 	check(ContextData.RigVMController);
 	ContextData.RigVMSchema = ContextData.RigVMController->GetGraph()->GetSchema();
 	check(ContextData.RigVMSchema);
-	ContextData.EditorData = ContextData.Graph->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+	ContextData.EditorData = ContextData.Graph->GetTypedOuter<UUAFRigVMAssetEditorData>();
 	check(ContextData.EditorData);
 
 	ContextData.Export = InExport;
@@ -109,7 +109,7 @@ void SActionMenu::CollectAllActions(FGraphActionListBuilderBase& OutAllActions)
 	}
 
 	// Cannot call GetGraphContextActions() during serialization and GC due to its use of FindObject()
-	if(!GIsSavingPackage && !IsGarbageCollecting())
+	if(!UE::IsSavingPackage() && !IsGarbageCollecting())
 	{
 		CollectAllAnimNextGraphActions(MenuBuilder);
 	}

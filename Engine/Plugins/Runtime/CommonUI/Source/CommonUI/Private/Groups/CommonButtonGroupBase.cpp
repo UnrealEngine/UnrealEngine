@@ -54,7 +54,7 @@ void UCommonButtonGroupBase::DeselectAll()
 	}
 }
 
-void UCommonButtonGroupBase::SelectNextButton(bool bAllowWrap /*= true*/)
+void UCommonButtonGroupBase::SelectNextButton(bool bAllowWrap /*= true*/, const bool bAllowSound /*= true*/)
 {
 	const int32 NumButtons = Buttons.Num();
 	int32 NumRecursiveSelections = 0;
@@ -86,7 +86,7 @@ void UCommonButtonGroupBase::SelectNextButton(bool bAllowWrap /*= true*/)
 			UCommonButtonBase* NextButton = GetButtonBaseAtIndex(SelectionIndex);
 			if (NextButton && NextButton->IsInteractionEnabled())
 			{
-				SelectButtonAtIndex(SelectionIndex);
+				SelectButtonAtIndex(SelectionIndex, bAllowSound);
 			}
 			else
 			{
@@ -99,7 +99,7 @@ void UCommonButtonGroupBase::SelectNextButton(bool bAllowWrap /*= true*/)
 	SelectNextButtonRecursive(SelectedButtonIndex, bAllowWrap);
 }
 
-void UCommonButtonGroupBase::SelectPreviousButton(bool bAllowWrap /*= true*/)
+void UCommonButtonGroupBase::SelectPreviousButton(bool bAllowWrap /*= true*/, const bool bAllowSound /*= true*/)
 {
 	const int32 NumButtons = Buttons.Num();
 	int32 NumRecursiveSelections = 0;
@@ -131,7 +131,7 @@ void UCommonButtonGroupBase::SelectPreviousButton(bool bAllowWrap /*= true*/)
 			UCommonButtonBase* PrevButton = GetButtonBaseAtIndex(SelectionIndex);
 			if (PrevButton && PrevButton->IsInteractionEnabled())
 			{
-				SelectButtonAtIndex(SelectionIndex);
+				SelectButtonAtIndex(SelectionIndex, bAllowSound);
 			}
 			else
 			{
@@ -294,9 +294,15 @@ void UCommonButtonGroupBase::OnRemoveAll()
 
 void UCommonButtonGroupBase::OnSelectionStateChangedBase( UCommonButtonBase* BaseButton, bool bIsSelected )
 {
+	UCommonButtonBase* PreviouslySelectedButton = GetButtonBaseAtIndex(SelectedButtonIndex);
+
 	if (bIsSelected)
 	{
+		// Reset index to avoid stale leakage
 		SelectedButtonIndex = INDEX_NONE;
+
+		bool bFoundButton = false;
+
 		for (int32 ButtonIndex = 0; ButtonIndex < Buttons.Num(); ButtonIndex++)
 		{
 			UCommonButtonBase* Button = GetButtonBaseAtIndex(ButtonIndex);
@@ -305,6 +311,7 @@ void UCommonButtonGroupBase::OnSelectionStateChangedBase( UCommonButtonBase* Bas
 				if (Button == BaseButton)
 				{
 					SelectedButtonIndex = ButtonIndex;
+					bFoundButton = true;
 				}
 				else if (Button->GetSelected())
 				{
@@ -314,8 +321,15 @@ void UCommonButtonGroupBase::OnSelectionStateChangedBase( UCommonButtonBase* Bas
 			}
 		}
 
+		// If the button isn't in the group, do not broadcast a stale state
+		if (!bFoundButton)
+		{
+			return;
+		}
+
 		NativeOnSelectedButtonBaseChanged.Broadcast(BaseButton, SelectedButtonIndex);
-		OnSelectedButtonBaseChanged.Broadcast(BaseButton, SelectedButtonIndex);
+		OnSelectedButtonBaseChanged.Broadcast(BaseButton, SelectedButtonIndex);		
+		OnSelectedButtonLostSelection.Broadcast(PreviouslySelectedButton);
 	}
 	else
 	{
@@ -326,6 +340,9 @@ void UCommonButtonGroupBase::OnSelectionStateChangedBase( UCommonButtonBase* Bas
 				return; // early out here and prevent the delegate below from being triggered
 			}
 		}
+
+		PreviouslySelectedButton = GetButtonBaseAtIndex(SelectedButtonIndex);
+		OnSelectedButtonLostSelection.Broadcast(PreviouslySelectedButton);
 
 		SelectedButtonIndex = INDEX_NONE;
 

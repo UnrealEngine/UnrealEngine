@@ -349,7 +349,7 @@ void FProjectDescriptor::Write(TJsonWriter<>& Writer, const FString& PathToProje
 
 FString FProjectDescriptor::GetExtension()
 {
-	static const FString ProjectExtension(TEXT("uproject"));
+	static const FString ProjectExtension("uproject");
 	return ProjectExtension;
 }
 

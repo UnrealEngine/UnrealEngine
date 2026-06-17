@@ -36,10 +36,12 @@ struct FResolveTextureInfo
 RHICORE_API void ResolveRenderPassTargets(const FRHIRenderPassInfo& Info, TFunction<void(FResolveTextureInfo)> Function);
 RHICORE_API FRHIViewDesc::EDimension AdjustViewInfoDimensionForNarrowing(const FRHIViewDesc::FTexture::FViewInfo& ViewInfo, const FRHITextureDesc& TextureDesc);
 
+RHICORE_API bool AreRayTracingShadersEnabled();
+
 RHICORE_API bool AllowVendorDevice();
 
+// Utility for RHIs to load the bindless configuration before ShaderPlatformConfig is initialized.
+RHICORE_API ERHIBindlessConfiguration GetBindlessConfigurationOnStartup(EShaderPlatform Platform);
+
 } //! UE::RHICore
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "RHI.h"
-#include "RHIContext.h"
-#endif
+

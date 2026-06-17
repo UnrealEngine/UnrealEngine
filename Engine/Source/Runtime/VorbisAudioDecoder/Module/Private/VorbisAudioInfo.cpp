@@ -198,19 +198,19 @@ size_t FVorbisAudioInfo::ReadStreaming(void *Ptr, uint32 Size )
 
 			check(CurrentStreamingChunkIndex >= 0);
 
-			if (static_cast<uint32>(CurrentStreamingChunkIndex) >= StreamingSoundWave->GetNumChunks())
+			if (static_cast<uint32>(CurrentStreamingChunkIndex) >= StreamingSoundWaveData->GetNumChunks())
 			{
 				CurrentStreamingChunkData = nullptr;
 				CurrentStreamingChunksSize = 0;
 			}
 			else
 			{
-				CurrentStreamingChunkData = GetLoadedChunk(StreamingSoundWave, CurrentStreamingChunkIndex, CurrentStreamingChunksSize);
+				CurrentStreamingChunkData = GetLoadedChunk(StreamingSoundWaveData.ToSharedRef(), CurrentStreamingChunkIndex, CurrentStreamingChunksSize);
 			}
 
 			if (CurrentStreamingChunkData)
 			{
-				check(CurrentStreamingChunkIndex < (int32)StreamingSoundWave->GetNumChunks());
+				check(CurrentStreamingChunkIndex < (int32)StreamingSoundWaveData->GetNumChunks());
 				CurrentBufferChunkOffset = 0;
 			}
 		}
@@ -264,7 +264,7 @@ static size_t OggReadStreaming( void *ptr, size_t size, size_t nmemb, void *data
 	{
 		return OggInfo->ReadStreaming(ptr, size * nmemb);
 	}
-	UE_LOG(LogAudio, Error, TEXT("OggReadStreaming had null audio info datasource."));
+	UE_LOGF(LogAudio, Error, "OggReadStreaming had null audio info datasource.");
 	return 0;
 }
 
@@ -312,7 +312,7 @@ bool FVorbisAudioInfo::GetCompressedInfoCommon(void* Callbacks, FSoundQualityInf
 {
 	if (!bDllLoaded)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::GetCompressedInfoCommon failed due to vorbis DLL not being loaded."));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::GetCompressedInfoCommon failed due to vorbis DLL not being loaded.");
 		bHasError = true;
 		return false;
 	}
@@ -321,7 +321,7 @@ bool FVorbisAudioInfo::GetCompressedInfoCommon(void* Callbacks, FSoundQualityInf
 	int Result = ov_open_callbacks(this, &VFWrapper->vf, NULL, 0, (*(ov_callbacks*)Callbacks));
 	if (Result < 0)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("FVorbisAudioInfo::ReadCompressedInfo, ov_open_callbacks error code: %d : %s"), Result,GetVorbisError(Result));
+		UE_LOGF(LogAudio, Warning, "FVorbisAudioInfo::ReadCompressedInfo, ov_open_callbacks error code: %d : %ls", Result,GetVorbisError(Result));
 		bHasError = true;
 		LastErrorCode = Result;
 		return false;
@@ -359,19 +359,19 @@ bool FVorbisAudioInfo::ReadCompressedInfo( const uint8* InSrcBufferData, uint32 
 {
 	if (!bDllLoaded)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::ReadCompressedInfo failed due to vorbis DLL not being loaded."));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::ReadCompressedInfo failed due to vorbis DLL not being loaded.");
 		return false;
 	}
 	
 	if (bHeaderParsed)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::ReadCompressedInfo failed due to the header being parsed already."));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::ReadCompressedInfo failed due to the header being parsed already.");
 		return false;
 	}
 
 	if (!VFWrapper)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::ReadCompressedInfo failed due to not having vorbis wrapper."));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::ReadCompressedInfo failed due to not having vorbis wrapper.");
 		return false;
 	}
 	
@@ -393,7 +393,7 @@ bool FVorbisAudioInfo::ReadCompressedInfo( const uint8* InSrcBufferData, uint32 
 
 	if (!bHeaderParsed)
 	{	
-		UE_LOG(LogAudio, Error, TEXT("Failed to parse header for compressed vorbis file."));
+		UE_LOGF(LogAudio, Error, "Failed to parse header for compressed vorbis file.");
 	}
 
 
@@ -408,7 +408,7 @@ void FVorbisAudioInfo::ExpandFile( uint8* DstBuffer, FSoundQualityInfo* QualityI
 {
 	if (!bDllLoaded)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::ExpandFile failed due to vorbis DLL not being loaded."));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::ExpandFile failed due to vorbis DLL not being loaded.");
 		return;
 	}
 
@@ -422,7 +422,7 @@ void FVorbisAudioInfo::ExpandFile( uint8* DstBuffer, FSoundQualityInfo* QualityI
 
 	if (!bHeaderParsed)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Failed to expand vorbis file to not parsing header first."));
+		UE_LOGF(LogAudio, Error, "Failed to expand vorbis file to not parsing header first.");
 		return;
 	}
 
@@ -463,7 +463,7 @@ bool FVorbisAudioInfo::ReadCompressedData( uint8* InDestination, bool bLooping, 
 {
 	if (!bDllLoaded)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::ReadCompressedData failed due to vorbis DLL not being loaded."));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::ReadCompressedData failed due to vorbis DLL not being loaded.");
 		return true;
 	}
 
@@ -476,7 +476,7 @@ bool FVorbisAudioInfo::ReadCompressedData( uint8* InDestination, bool bLooping, 
 
 	if (!bHeaderParsed)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::ReadCompressedData failed due to not parsing header first."));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::ReadCompressedData failed due to not parsing header first.");
 		return true;
 	}
 
@@ -531,7 +531,7 @@ void FVorbisAudioInfo::SeekToTime( const float SeekTime )
 {
 	if (!bDllLoaded)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::SeekToTime failed due to vorbis DLL not being loaded."));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::SeekToTime failed due to vorbis DLL not being loaded.");
 		return;
 	}
 
@@ -539,13 +539,13 @@ void FVorbisAudioInfo::SeekToTime( const float SeekTime )
 
 	if (!bHeaderParsed)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::SeekToTime failed due to not parsing header first."));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::SeekToTime failed due to not parsing header first.");
 		return;
 	}
 	
 	if (!VFWrapper->vf.seekable)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::SeekToTime failed due to vorbis file not being seekable"));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::SeekToTime failed due to vorbis file not being seekable");
 		return;
 	}
 
@@ -557,7 +557,7 @@ void FVorbisAudioInfo::SeekToFrame(const uint32 SeekFrames)
 {
 	if (!bDllLoaded)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::SeekToTime failed due to vorbis DLL not being loaded."));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::SeekToTime failed due to vorbis DLL not being loaded.");
 		return;
 	}
 
@@ -565,13 +565,13 @@ void FVorbisAudioInfo::SeekToFrame(const uint32 SeekFrames)
 
 	if (!bHeaderParsed)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::SeekToTime failed due to not parsing header first."));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::SeekToTime failed due to not parsing header first.");
 		return;
 	}
 
 	if (!VFWrapper->vf.seekable)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::SeekToTime failed due to vorbis file not being seekable"));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::SeekToTime failed due to vorbis file not being seekable");
 		return;
 	}
 
@@ -585,7 +585,7 @@ void FVorbisAudioInfo::EnableHalfRate( bool HalfRate )
 {
 	if (!bDllLoaded)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::EnableHalfRate failed due to vorbis DLL not being loaded."));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::EnableHalfRate failed due to vorbis DLL not being loaded.");
 		return;
 	}
 
@@ -593,56 +593,48 @@ void FVorbisAudioInfo::EnableHalfRate( bool HalfRate )
 
 	if (!bHeaderParsed)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::EnableHalfRate failed due to not parsing header first."));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::EnableHalfRate failed due to not parsing header first.");
 		return;
 	}
 
 	ov_halfrate(&VFWrapper->vf, int32(HalfRate));
 }
 
-bool FVorbisAudioInfo::StreamCompressedInfoInternal(const FSoundWaveProxyPtr& InWaveProxy, struct FSoundQualityInfo* QualityInfo)
+bool FVorbisAudioInfo::StreamCompressedInfoInternal(const TSharedRef<const FSoundWaveData>& InWaveData, struct FSoundQualityInfo* QualityInfo)
 {
-	if (ensure(InWaveProxy.IsValid()))
+	if (!bDllLoaded)
 	{
-		if (!bDllLoaded)
-		{
-			UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::StreamCompressedInfoInternal failed to parse header due to vorbis DLL not being loaded for sound '%s'."), *InWaveProxy->GetFName().ToString());
-			return false;
-		}
-
-	
-
-		FScopeLock ScopeLock(&VorbisCriticalSection);
-
-		if (!VFWrapper)
-		{
-			UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::StreamCompressedInfoInternal failed due to no vorbis wrapper for sound '%s'."), *InWaveProxy->GetFName().ToString());
-			return false;
-		}
-
-		ov_callbacks Callbacks;
-
-		SrcBufferData = NULL;
-		SrcBufferDataSize = 0;
-		BufferOffset = 0;
-
-		Callbacks.read_func = OggReadStreaming;
-		Callbacks.close_func = OggCloseStreaming;
-		Callbacks.seek_func = NULL;	// Force streaming
-		Callbacks.tell_func = NULL;	// Force streaming
-
-		bHeaderParsed = GetCompressedInfoCommon(&Callbacks, QualityInfo);
-		if (!bHeaderParsed)
-		{
-			UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::StreamCompressedInfoInternal failed to parse header for '%s'. LastError=%s"), 
-				*InWaveProxy->GetFName().ToString(), GetVorbisError(LastErrorCode));
-		}
-	
-
-		return bHeaderParsed;
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::StreamCompressedInfoInternal failed to parse header due to vorbis DLL not being loaded for sound '%ls'.", *InWaveData->GetFName().ToString());
+		return false;
 	}
 
-	return false;
+	FScopeLock ScopeLock(&VorbisCriticalSection);
+
+	if (!VFWrapper)
+	{
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::StreamCompressedInfoInternal failed due to no vorbis wrapper for sound '%ls'.", *InWaveData->GetFName().ToString());
+		return false;
+	}
+
+	ov_callbacks Callbacks;
+
+	SrcBufferData = NULL;
+	SrcBufferDataSize = 0;
+	BufferOffset = 0;
+
+	Callbacks.read_func = OggReadStreaming;
+	Callbacks.close_func = OggCloseStreaming;
+	Callbacks.seek_func = NULL;	// Force streaming
+	Callbacks.tell_func = NULL;	// Force streaming
+
+	bHeaderParsed = GetCompressedInfoCommon(&Callbacks, QualityInfo);
+	if (!bHeaderParsed)
+	{
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::StreamCompressedInfoInternal failed to parse header for '%ls'. LastError=%ls",
+			*InWaveData->GetFName().ToString(), GetVorbisError(LastErrorCode));
+	}
+
+	return bHeaderParsed;
 }
 
 int32 FVorbisAudioInfo::GetAudioDataStartOffset() const
@@ -657,30 +649,25 @@ int32 FVorbisAudioInfo::GetAudioDataStartOffset() const
 }
 
 
-const uint8* FVorbisAudioInfo::GetLoadedChunk(FSoundWaveProxyPtr InSoundWave, uint32 ChunkIndex, uint32& OutChunkSize)
+const uint8* FVorbisAudioInfo::GetLoadedChunk(const TSharedRef<const FSoundWaveData>& InSoundWaveData, uint32 ChunkIndex, uint32& OutChunkSize)
 {
-	if (ensure(InSoundWave.IsValid()))
+	if (ChunkIndex >= InSoundWaveData->GetNumChunks())
 	{
-		if (ChunkIndex >= InSoundWave->GetNumChunks())
-		{
-			OutChunkSize = 0;
-			return nullptr;
-		}
-		else if (ChunkIndex == 0)
-		{
-			TArrayView<const uint8> ZerothChunk = FSoundWaveProxy::GetZerothChunk(InSoundWave, true);
-			OutChunkSize = ZerothChunk.Num();
-			return ZerothChunk.GetData();
-		}
-		else
-		{
-			CurCompressedChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(InSoundWave, ChunkIndex, /* bBlockForLoad */ true, true);
-			OutChunkSize = CurCompressedChunkHandle.Num();
-			return CurCompressedChunkHandle.GetData();
-		}
+		OutChunkSize = 0;
+		return nullptr;
 	}
-
-	return nullptr;
+	else if (ChunkIndex == 0)
+	{
+		TArrayView<const uint8> ZerothChunk = InSoundWaveData->GetZerothChunk(true);
+		OutChunkSize = ZerothChunk.Num();
+		return ZerothChunk.GetData();
+	}
+	else
+	{
+		CurCompressedChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(InSoundWaveData, ChunkIndex, /* bBlockForLoad */ true, true);
+		OutChunkSize = CurCompressedChunkHandle.Num();
+		return CurCompressedChunkHandle.GetData();
+	}
 }
 
 bool FVorbisAudioInfo::StreamCompressedData(uint8* InDestination, bool bLooping, uint32 BufferSize, int32& OutNumBytesStreamed)
@@ -690,7 +677,7 @@ bool FVorbisAudioInfo::StreamCompressedData(uint8* InDestination, bool bLooping,
 
 	if (!bDllLoaded)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::StreamCompressedData failed due to vorbis DLL not being loaded."));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::StreamCompressedData failed due to vorbis DLL not being loaded.");
 		return true;
 	}
 
@@ -701,7 +688,7 @@ bool FVorbisAudioInfo::StreamCompressedData(uint8* InDestination, bool bLooping,
 
 	if (!bHeaderParsed)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::StreamCompressedData failed due to not parsing header first."));
+		UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::StreamCompressedData failed due to not parsing header first.");
 		return true;
 	}
 
@@ -716,9 +703,9 @@ bool FVorbisAudioInfo::StreamCompressedData(uint8* InDestination, bool bLooping,
 			// if we read 0 bytes or there was an error, instead of assuming we looped, lets write out zero's.
 			// this means that the chunk wasn't loaded in time.
 
-			check(StreamingSoundWave->GetNumChunks() < ((uint32)TNumericLimits<int32>::Max()));
+			check(StreamingSoundWaveData->GetNumChunks() < ((uint32)TNumericLimits<int32>::Max()));
 
-			if (NextStreamingChunkIndex < static_cast<int32>(StreamingSoundWave->GetNumChunks()))
+			if (NextStreamingChunkIndex < static_cast<int32>(StreamingSoundWaveData->GetNumChunks()))
 			{
 				// zero out the rest of the buffer
 				FMemory::Memzero(InDestination, BufferSize);
@@ -737,7 +724,7 @@ bool FVorbisAudioInfo::StreamCompressedData(uint8* InDestination, bool bLooping,
 			constexpr int32 NumReadFailiuresUntilTimeout = 64;
 			const bool bDidTimeoutOnDecompressionFailiures = (VorbisReadFailiureTimeoutCVar > 0) && (TimesLoopedWithoutDecompressedAudio >= NumReadFailiuresUntilTimeout);
 
-			UE_CLOG(bDidTimeoutOnDecompressionFailiures, LogAudio, Error, TEXT("Timed out trying to decompress a looping sound after %d attempts; aborting."), VorbisReadFailiureTimeoutCVar);
+			UE_CLOGF(bDidTimeoutOnDecompressionFailiures, LogAudio, Error, "Timed out trying to decompress a looping sound after %d attempts; aborting.", VorbisReadFailiureTimeoutCVar);
 
 			// If we're looping, then we need to make sure we wrap the stream chunks back to 0
 			if (bLooping && !bDidTimeoutOnDecompressionFailiures)
@@ -762,7 +749,7 @@ bool FVorbisAudioInfo::StreamCompressedData(uint8* InDestination, bool bLooping,
 			{
 				LastErrorCode = Result;
 				bHasError = true;
-				UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::StreamCompressedData, ov_open_callbacks error code: %d : %s"), Result, GetVorbisError(Result));
+				UE_LOGF(LogAudio, Error, "FVorbisAudioInfo::StreamCompressedData, ov_open_callbacks error code: %d : %ls", Result, GetVorbisError(Result));
 				break;
 			}
 
@@ -789,24 +776,18 @@ bool FVorbisAudioInfo::HasError() const
 
 void LoadVorbisLibraries()
 {
-	static bool bIsInitialized = false;
-	if (!bIsInitialized)
+	static const bool bDone = []() -> bool
 	{
-		bIsInitialized = true;
 #if WITH_OGGVORBIS_DLL && WITH_OGGVORBIS
 		//@todo if ogg is every ported to another platform, then use the platform abstraction to load these DLLs
 		// Load the Ogg dlls
 #  if _MSC_VER >= 1900
-		FString VSVersion = TEXT("VS2015/");
+		FString VSVersion = "VS2015/";
 #  else
 #    error "Unsupported Visual Studio version."
 #  endif
-		FString PlatformString = TEXT("Win32");
-		FString DLLNameStub = TEXT(".dll");
-#if PLATFORM_64BITS
-		PlatformString = TEXT("Win64");
-		DLLNameStub = TEXT("_64.dll");
-#endif
+		FString PlatformString = "Win64";
+		FString DLLNameStub = "_64.dll";
 
 		// vorbis winarm64 libs are static for now, so no need to load anything
 #if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
@@ -841,16 +822,18 @@ void LoadVorbisLibraries()
 
 		if (!bDllLoaded)
 		{
-			UE_LOG(LogAudio, Error, TEXT("Failed to load lib vorbis libraries."));
+			UE_LOGF(LogAudio, Error, "Failed to load lib vorbis libraries.");
 		}
 		else
 		{
-			UE_LOG(LogAudioDebug, Display, TEXT("Lib vorbis DLL was dynamically loaded."));
+			UE_LOGF(LogAudioDebug, Display, "Lib vorbis DLL was dynamically loaded.");
 		}
 #elif WITH_OGGVORBIS
 		bDllLoaded = true;
 #endif	//WITH_OGGVORBIS_DLL
-	}
+		return true;
+	}();
+	(void)bDone;
 }
 
 #endif		// WITH_OGGVORBIS

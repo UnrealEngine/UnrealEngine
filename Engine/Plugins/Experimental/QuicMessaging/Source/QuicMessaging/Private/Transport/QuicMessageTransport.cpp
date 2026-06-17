@@ -195,7 +195,7 @@ void FQuicMessageTransport::SetConnectionCooldown(
 
 bool FQuicMessageTransport::RestartTransport()
 {
-	UE_LOG(LogQuicMessaging, Verbose, TEXT("[MessageTransport] Restarting transport ..."));
+	UE_LOGF(LogQuicMessaging, Verbose, "[MessageTransport] Restarting transport ...");
 
 	IMessageTransportHandler* Handler = TransportHandler;
 	StopTransport();
@@ -249,7 +249,7 @@ bool FQuicMessageTransport::StartTransport(IMessageTransportHandler& Handler)
         AddStaticEndpoint(StaticEndpoint);
     }
 
-    UE_LOG(LogQuicMessaging, Verbose, TEXT("[MessageTransport] Started transport."));
+    UE_LOGF(LogQuicMessaging, Verbose, "[MessageTransport] Started transport.");
 
     return true;
 }
@@ -257,7 +257,7 @@ bool FQuicMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 
 void FQuicMessageTransport::StopTransport()
 {
-	UE_LOG(LogQuicMessaging, Verbose, TEXT("[MessageTransport] Stopping transport ..."));
+	UE_LOGF(LogQuicMessaging, Verbose, "[MessageTransport] Stopping transport ...");
 
 	if (EndpointManager.IsValid())
 	{
@@ -278,7 +278,7 @@ void FQuicMessageTransport::StopTransport()
 		ErrorFuture.Reset();
 	}
 
-    UE_LOG(LogQuicMessaging, Verbose, TEXT("[MessageTransport] Stopped transport."));
+    UE_LOGF(LogQuicMessaging, Verbose, "[MessageTransport] Stopped transport.");
 }
 
 
@@ -348,8 +348,8 @@ void FQuicMessageTransport::HandleProcessorMessageDeserialized(
 {
 	if (!DeserializedMessage.IsValid())
 	{
-		UE_LOG(LogQuicMessaging, Error,
-			TEXT("[MessageTransport] Deserialized message pointer invalid."));
+		UE_LOGF(LogQuicMessaging, Error,
+			"[MessageTransport] Deserialized message pointer invalid.");
 
 		return;
 	}
@@ -444,8 +444,8 @@ FMessageHeader FQuicMessageTransport::HandleManagerDeserializeHeader(FQuicPayloa
 
 void FQuicMessageTransport::HandleManagerNodeDiscovered(const FGuid& DiscoveredNodeId)
 {
-	UE_LOG(LogQuicMessaging, Display,
-		TEXT("[MessageProcessor] Discovered node %s."), *DiscoveredNodeId.ToString());
+	UE_LOGF(LogQuicMessaging, Display,
+		"[MessageProcessor] Discovered node %ls.", *DiscoveredNodeId.ToString());
 
 	TransportHandler->DiscoverTransportNode(DiscoveredNodeId);
 }
@@ -453,8 +453,8 @@ void FQuicMessageTransport::HandleManagerNodeDiscovered(const FGuid& DiscoveredN
 
 void FQuicMessageTransport::HandleManagerNodeLost(const FGuid& LostNodeId)
 {
-	UE_LOG(LogQuicMessaging, Display,
-		TEXT("[MessageProcessor] Lost node %s."), *LostNodeId.ToString());
+	UE_LOGF(LogQuicMessaging, Display,
+		"[MessageProcessor] Lost node %ls.", *LostNodeId.ToString());
 
 	TransportHandler->ForgetTransportNode(LostNodeId);
 }

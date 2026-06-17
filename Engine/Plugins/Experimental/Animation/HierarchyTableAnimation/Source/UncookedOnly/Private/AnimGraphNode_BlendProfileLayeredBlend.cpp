@@ -13,6 +13,7 @@
 #include "HierarchyTable.h"
 #include "MaskProfile/HierarchyTableTypeMask.h"
 #include "BlendProfileStandalone.h"
+#include "UObject/UE5ReleaseStreamObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_BlendProfileLayeredBlend)
 
@@ -21,6 +22,28 @@
 UAnimGraphNode_BlendProfileLayeredBlend::UAnimGraphNode_BlendProfileLayeredBlend(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+}
+
+void UAnimGraphNode_BlendProfileLayeredBlend::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
+
+	if (Ar.IsLoading())
+	{
+		if (Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::BlendProfileLayeredBlendRotationSpace)
+		{
+			// Migrate deprecated bMeshSpaceRotationBlend to the new RotationBlendSpace enum
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			if (Node.bMeshSpaceRotationBlend_DEPRECATED)
+			{
+				Node.RotationBlendSpace = EBlendProfileRotationBlendSpace::MeshSpace;
+				Node.bMeshSpaceRotationBlend_DEPRECATED = false;
+			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+	}
 }
 
 FLinearColor UAnimGraphNode_BlendProfileLayeredBlend::GetNodeTitleColor() const

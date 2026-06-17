@@ -32,6 +32,7 @@
 #include "UnrealEdMisc.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SToolTip.h"
+#include "Misc/App.h"
 
 class IDocumentationPage;
 class SVerticalBox;
@@ -48,26 +49,29 @@ TSharedRef< IDocumentation > FDocumentation::Create()
 
 FDocumentation::FDocumentation() 
 {
-	IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
-	MainFrameModule.OnMainFrameSDKNotInstalled().AddRaw(this, &FDocumentation::HandleSDKNotInstalled);
-
-	if (const UDocumentationSettings* DocSettings = GetDefault<UDocumentationSettings>())
+	if (FApp::CanEverRender() && !IsRunningCommandlet())
 	{
-		for (const FDocumentationBaseUrl& BaseUrl : DocSettings->DocumentationBaseUrls)
+		IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
+		MainFrameModule.OnMainFrameSDKNotInstalled().AddRaw(this, &FDocumentation::HandleSDKNotInstalled);
+
+		if (const UDocumentationSettings* DocSettings = GetDefault<UDocumentationSettings>())
 		{
-			if (!RegisterBaseUrl(BaseUrl.Id, BaseUrl.Url))
+			for (const FDocumentationBaseUrl& BaseUrl : DocSettings->DocumentationBaseUrls)
 			{
-				UE_LOG(LogDocumentation, Warning, TEXT("Could not register documentation base URL: %s"), *BaseUrl.Id);
+				if (!RegisterBaseUrl(BaseUrl.Id, BaseUrl.Url))
+				{
+					UE_LOGF(LogDocumentation, Warning, "Could not register documentation base URL: %ls", *BaseUrl.Id);
+				}
 			}
 		}
-	}
 
-	AddSourcePath(FPaths::Combine(FPaths::ProjectDir(), TEXT("Documentation"), TEXT("Source")));
-	for (TSharedRef<IPlugin> Plugin : IPluginManager::Get().GetEnabledPlugins())
-	{
-		AddSourcePath(FPaths::Combine(Plugin->GetBaseDir(), TEXT("Documentation"), TEXT("Source")));
+		AddSourcePath(FPaths::Combine(FPaths::ProjectDir(), TEXT("Documentation"), TEXT("Source")));
+		for (TSharedRef<IPlugin> Plugin : IPluginManager::Get().GetEnabledPlugins())
+		{
+			AddSourcePath(FPaths::Combine(Plugin->GetBaseDir(), TEXT("Documentation"), TEXT("Source")));
+		}
+		AddSourcePath(FPaths::Combine(FPaths::EngineDir(), TEXT("Documentation"), TEXT("Source")));
 	}
-	AddSourcePath(FPaths::Combine(FPaths::EngineDir(), TEXT("Documentation"), TEXT("Source")));
 
 	RegisterConfigRedirects();
 }
@@ -282,7 +286,7 @@ bool FDocumentation::RegisterBaseUrl(const FString& Id, const FString& Url)
 			RegisteredBaseUrls.Add(Id, Url);
 			return true;
 		}
-		UE_LOG(LogDocumentation, Warning, TEXT("Could not register documentation base URL with ID: %s. This ID is already in use."), *Id);
+		UE_LOGF(LogDocumentation, Warning, "Could not register documentation base URL with ID: %ls. This ID is already in use.", *Id);
 		return false;
 	}
 	return false;
@@ -297,7 +301,7 @@ FString FDocumentation::GetBaseUrl(const FString& Id) const
 		{
 			return *BaseUrl;
 		}
-		UE_LOG(LogDocumentation, Warning, TEXT("Could not resolve base URL with ID: %s. It may not have been registered."), *Id);
+		UE_LOGF(LogDocumentation, Warning, "Could not resolve base URL with ID: %ls. It may not have been registered.", *Id);
 	}
 
 	FString DefaultUrl;
@@ -405,7 +409,7 @@ FDocumentationUrl FDocumentation::RedirectUrl(const FDocumentationUrl& OriginalU
 	}
 	else
 	{
-		UE_LOG(LogDocumentation, Log, TEXT("Documentation link \"%s\" was redirected to \"%s\""), *OriginalUrl.ToString(), *Redirect.ToUrl.ToString());
+		UE_LOGF(LogDocumentation, Log, "Documentation link \"%ls\" was redirected to \"%ls\"", *OriginalUrl.ToString(), *Redirect.ToUrl.ToString());
 		return Redirect.ToUrl;
 	}
 }

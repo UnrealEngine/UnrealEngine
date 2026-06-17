@@ -327,7 +327,7 @@ void UMovieScene::AddSpawnable(const FMovieSceneSpawnable& InNewSpawnable, const
 		if (!Track->IsIn(this))
 		{
 			FName NewName = MakeUniqueObjectName(this, Track->GetClass(), *Track->GetName());
-			Track->Rename(*NewName.ToString(), this, REN_DontCreateRedirectors);
+			Track->Rename(*NewName.ToString(), this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}
 	}
 	int32 NewBindingIndex = InsertSorted(ObjectBindings, MoveTemp(NewBinding));
@@ -432,7 +432,7 @@ void UMovieScene::AddPossessable(const FMovieScenePossessable& InNewPossessable,
 		if (!Track->IsIn(this))
 		{
 			FName NewName = MakeUniqueObjectName(this, Track->GetClass(), *Track->GetName());
-			Track->Rename(*NewName.ToString(), this, REN_DontCreateRedirectors);
+			Track->Rename(*NewName.ToString(), this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}
 	}
 	int32 NewBindingIndex = InsertSorted(ObjectBindings, MoveTemp(NewBinding));
@@ -1126,6 +1126,11 @@ UMovieSceneTrack* UMovieScene::FindTrack(TSubclassOf<UMovieSceneTrack> TrackClas
 	{
 		for (const auto& Track : Binding->GetTracks())
 		{
+			if (!IsValid(Track))
+			{
+				continue;
+			}
+
 			if (TrackClass.GetDefaultObject() == nullptr || Track->GetClass()->IsChildOf(TrackClass))
 			{
 				if (TrackName == NAME_None || Track->GetTrackName() == TrackName)
@@ -1147,6 +1152,11 @@ TArray<UMovieSceneTrack*> UMovieScene::FindTracks(TSubclassOf<UMovieSceneTrack> 
 	{
 		for (const auto& Track : Binding->GetTracks())
 		{
+			if (!IsValid(Track))
+			{
+				continue;
+			}
+
 			if (TrackClass.GetDefaultObject() == nullptr || Track->GetClass()->IsChildOf(TrackClass))
 			{
 				if (TrackName == NAME_None || Track->GetTrackName() == TrackName)
@@ -1200,7 +1210,7 @@ bool UMovieScene::AddGivenTrack(UMovieSceneTrack* InTrack, const FGuid& ObjectGu
 	Modify();
 	if (FMovieSceneBinding* Binding = FindBinding(ObjectGuid))
 	{
-		InTrack->Rename(nullptr, this, REN_DontCreateRedirectors);
+		InTrack->Rename(nullptr, this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		Binding->AddTrack(*InTrack, this);
 		return true;
 	}
@@ -1269,6 +1279,11 @@ UMovieSceneTrack* UMovieScene::FindTrack( TSubclassOf<UMovieSceneTrack> TrackCla
 
 	for (const TObjectPtr<UMovieSceneTrack>& Track : Tracks)
 	{
+		if (!IsValid(Track))
+		{
+			continue;
+		}
+
 		if (Track->GetClass()->IsChildOf(TrackClass))
 		{
 			FoundTrack = Track;
@@ -1314,7 +1329,7 @@ bool UMovieScene::AddGivenTrack(UMovieSceneTrack* InTrack)
 	{
 		Modify();
 		Tracks.Add(InTrack);
-		InTrack->Rename(nullptr, this, REN_DontCreateRedirectors);
+		InTrack->Rename(nullptr, this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 		InTrack->OnAddedToMovieScene(this);
 		EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnTrackAdded, InTrack);
@@ -1387,7 +1402,7 @@ void UMovieScene::SetCameraCutTrack(UMovieSceneTrack* InTrack)
 	}
 
 	Modify();
-	InTrack->Rename(nullptr, this, REN_DontCreateRedirectors);
+	InTrack->Rename(nullptr, this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 	UMovieSceneTrack* OldCameraCutTrack = CameraCutTrack;
 	CameraCutTrack = InTrack;
 
@@ -1516,15 +1531,15 @@ void UMovieScene::UpgradeTimeRanges()
 #endif
 }
 
-#if WITH_EDITOR
-
-void UMovieScene::RemoveNullTracks()
+bool UMovieScene::RemoveNullTracks()
 {
 	// Remove any null tracks
+	bool bNullTracksFound = false;
 	for( int32 TrackIndex = 0; TrackIndex < Tracks.Num(); )
 	{
 		if (Tracks[TrackIndex] == nullptr)
 		{
+			bNullTracksFound = true;
 			Tracks.RemoveAt(TrackIndex);
 		}
 		else
@@ -1535,8 +1550,8 @@ void UMovieScene::RemoveNullTracks()
 
 	for (FMovieSceneBinding& Binding : ObjectBindings)
 	{
-		Binding.RemoveNullTracks();
-		Binding.RemoveNulls();
+		bNullTracksFound |= Binding.RemoveNullTracks();
+		bNullTracksFound |= Binding.RemoveNulls();
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -1544,6 +1559,7 @@ void UMovieScene::RemoveNullTracks()
 	{
 		if (RootFolders[RootFolderIndex] == nullptr)
 		{
+			bNullTracksFound |= true;
 			RootFolders.RemoveAt(RootFolderIndex);
 		}
 		else 
@@ -1564,9 +1580,9 @@ void UMovieScene::RemoveNullTracks()
 	// Clean any section groups which might refer to sections which were not serialized
 	CleanSectionGroups();
 #endif
-}
 
-#endif // WITH_EDITOR
+	return bNullTracksFound;
+}
 
 /* UObject interface
  *****************************************************************************/
@@ -1633,9 +1649,14 @@ void UMovieScene::RemoveBinding(const FGuid& Guid)
 	int32 Index = IndexOfBinding(Guid);
 	if (Index != INDEX_NONE)
 	{
-		for (UMovieSceneTrack* Track : ObjectBindings[Index].GetTracks())
+		// Copy because OnRemovedFromMovieScene may cascade and mutate this binding's tracks.
+		TArray<UMovieSceneTrack*> TracksToRemove(ObjectBindings[Index].GetTracks());
+		for (UMovieSceneTrack* Track : TracksToRemove)
 		{
-			Track->OnRemovedFromMovieScene();
+			if (Track && ObjectBindings[Index].GetTracks().Contains(Track))
+			{
+				Track->OnRemovedFromMovieScene();
+			}
 		}
 		ObjectBindings.RemoveAt(Index);
 	}
@@ -1693,7 +1714,7 @@ void UMovieScene::ReplaceBinding(const FGuid& BindingToReplaceGuid, const FMovie
 			if (!Track->IsIn(this))
 			{
 				FName NewName = MakeUniqueObjectName(this, Track->GetClass(), *Track->GetName());
-				Track->Rename(*NewName.ToString(), this, REN_DontCreateRedirectors);
+				Track->Rename(*NewName.ToString(), this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 			}
 		}
 

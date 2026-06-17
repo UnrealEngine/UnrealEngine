@@ -30,7 +30,7 @@ void UDatasmithAssetUserData::PostLoad()
 		if (!It->Value)
 		{
 			It.RemoveCurrent();
-			UE_LOG(LogDatasmithContent, Warning, TEXT("Serialization issue: null value found in templates"))
+			UE_LOGF(LogDatasmithContent, Warning, "Serialization issue: null value found in templates")
 		}
 	}
 }

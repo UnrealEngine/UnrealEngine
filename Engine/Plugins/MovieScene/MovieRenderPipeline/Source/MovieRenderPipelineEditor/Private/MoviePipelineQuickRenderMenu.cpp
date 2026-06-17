@@ -289,7 +289,8 @@ TSharedRef<SWidget> FMoviePipelineQuickRenderMenu::GenerateQuickRenderSettingsWi
 			if (const TSharedPtr<IDetailsView> DetailsPanel = WeakDetailsPanel.Pin())
 			{
 				InitQuickRenderModeSettingsFromMode(NewRenderMode);
-				
+				UpdateVariableAssignmentsForCurrentGraph();
+
 				DetailsPanel->SetObject(QuickRenderModeSettings.Get());
 			}
 		})
@@ -428,7 +429,7 @@ void FMoviePipelineQuickRenderMenu::GenerateQuickRenderConfigurationMenuSection(
 					: LOCTEXT("QuickRenderConfigMenu_InvalidGraph", "Invalid");
 				
 				// Generate "After Render" text
-				const FText AfterRender = (QuickRenderModeSettings->PostRenderBehavior == EMovieGraphQuickRenderPostRenderActionType::PlayRenderOutput)
+				const FText AfterRender = (QuickRenderModeSettings->PostRenderBehavior == EMoviePipelinePostRenderActionType::PlayRenderOutput)
 					? LOCTEXT("QuickRenderConfigMenu_PlayRenderOutput", "Play Render Output")
 					: LOCTEXT("QuickRenderConfigMenu_DoNothing", "Do Nothing");
 				
@@ -579,7 +580,6 @@ FSlateIcon FMoviePipelineQuickRenderMenu::GetIconForQuickRenderMode(const EMovie
 void FMoviePipelineQuickRenderMenu::InitQuickRenderModeSettingsFromMode(const EMovieGraphQuickRenderMode QuickRenderMode)
 {
 	QuickRenderModeSettings = TStrongObjectPtr(UMovieGraphQuickRenderSettings::GetSavedQuickRenderModeSettings(QuickRenderMode));
-	UpdateVariableAssignmentsForCurrentGraph();
 }
 
 void FMoviePipelineQuickRenderMenu::UpdateVariableAssignmentsForCurrentGraph()

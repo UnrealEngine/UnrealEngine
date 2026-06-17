@@ -3,8 +3,10 @@
 #pragma once
 
 #include "Misc/NotifyHook.h"
-#include "Widgets/SCompoundWidget.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SSplitter.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 class FUICommandList;
 class SScrollBar;
@@ -19,7 +21,6 @@ template <typename ItemType> class STableRow;
 class FExtender;
 class FTransactionObjectEvent;
 class FVariantManager;
-class FVariantManagerDisplayNode;
 class FVariantManagerDisplayNode;
 class FVariantManagerPropertyNameNode;
 class FVariantManagerPropertyNode;
@@ -128,6 +129,7 @@ public:
 
 	void SwitchOnSelectedVariant();
 	void CreateThumbnail();
+	void SelectThumbnailAsset();
 	void LoadThumbnail();
 	void ClearThumbnail();
 
@@ -169,14 +171,17 @@ public:
 	void SortDisplayNodes(TArray<TSharedRef<FVariantManagerDisplayNode>>& DisplayNodes);
 
 	TSharedRef<SWidget> MakeAddButton();
+	TSharedRef<SWidget> GetMenuContextForLevelVariantSets();
+	TSharedRef<SWidget> MakeLevelVariantSetsComboButton();
 
 	FVariantManagerPropertiesColumnSizeData& GetPropertiesColumnSizeData()
 	{
 		return PropertiesColumnSizeData;
 	}
 
-	TSharedRef<ITableRow> MakeCapturedPropertyRow(TSharedPtr<FVariantManagerPropertyNode> Item, const TSharedRef<STableViewBase>& OwnerTable);
-	TSharedPtr<SWidget> OnPropertyListContextMenuOpening();
+	static TSharedRef<ITableRow> MakeCapturedPropertyRow(TSharedPtr<FVariantManagerPropertyNode> Item, const TSharedRef<STableViewBase>& OwnerTable);
+	static TSharedRef<ITableRow> MakeCapturedPropertyRowWithColumns(TSharedPtr<FVariantManagerPropertyNode> Item, const TSharedRef<STableViewBase>& OwnerTable);
+	TSharedPtr<SWidget> OnPropertyListContextMenuOpening() const;
 
 	void OnOutlinerNodeSelectionChanged();
 	void OnActorNodeSelectionChanged();
@@ -245,6 +250,17 @@ private:
 	// variant thumbnail
 	void UpdateVariantSetThumbnail(UVariantSet* InVariantSet);
 
+	void OnAssetDroppedForVariantManager(const FDragDropEvent& DragDropEvent, TArrayView<FAssetData> AssetDatas);
+	static bool OnAreAssetsAcceptableForVariantManager(TArrayView<FAssetData> Assets, FText& OutReason);
+
+	static FReply OnUseSelectedAssetFromContentBrowserForCurrentLevelVariantSet();
+	FReply OnBrowseToCurrentLevelVariantSet() const;
+
+	EColumnSortMode::Type GetSortMode(const FName ColumnName) const;
+	EColumnSortPriority::Type GetSortPriority(const FName ColumnName) const;
+	void HandleSort(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type NewSortMode);
+	void SortItems();
+
 private:
 	TWeakPtr<FVariantManager> VariantManagerPtr;
 
@@ -275,8 +291,8 @@ private:
 	bool bAutoCaptureProperties = false;
 
 	FVariantManagerPropertiesColumnSizeData PropertiesColumnSizeData;
-	float PropertiesNameColumnWidth;
-	float PropertiesValueColumnWidth;
+	float PropertiesNameColumnWidth = 0;
+	float PropertiesValueColumnWidth = 0;
 
 	FSplitterValues SplitterValues;
 
@@ -316,4 +332,8 @@ private:
 
 	const FTableColumnHeaderStyle* HeaderStyle = nullptr;
 	const FSplitterStyle* SplitterStyle = nullptr;
+
+	EColumnSortMode::Type SortMode = EColumnSortMode::Ascending;
+	EColumnSortPriority::Type SortPriority = EColumnSortPriority::Primary;
+	FName SortColumn;
 };

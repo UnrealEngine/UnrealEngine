@@ -123,10 +123,7 @@ public:
 	};
 	LANDSCAPE_API void SetBlendMethod(ELandscapeTargetLayerBlendMethod InBlendMethod, bool bInModify);
 
-	inline FName GetBlendGroup() const 
-	{	
-		return BlendGroup; 
-	}
+	LANDSCAPE_API FName GetBlendGroup() const; 
 	static FName GetBlendGroupMemberName()
 	{
 		return GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, BlendGroup);

@@ -17,8 +17,8 @@ void FStateTreeLinker::LinkExternalData(FStateTreeExternalDataHandle& Handle, co
 {
 	if (Schema != nullptr && !Schema->IsExternalItemAllowed(*Struct))
 	{
-		UE_LOG(LogStateTree, Error,
-			TEXT("External data of type '%s' used by current node is not allowed by schema '%s' (i.e. rejected by IsExternalItemAllowed)"),
+		UE_LOGF(LogStateTree, Error,
+			"External data of type '%ls' used by current node is not allowed by schema '%ls' (i.e. rejected by IsExternalItemAllowed)",
 			*Struct->GetName(),
 			*Schema->GetClass()->GetName());
 

@@ -10,7 +10,10 @@
 #define UE_API POSESEARCH_API
 
 class UAnimInstance;
+class UMotionWarpingComponent;
 class IPoseSearchTrajectoryPredictorInterface;
+
+struct FAnimMontageInstance;
 struct FTransformTrajectory;
 struct FTransformTrajectorySample;
 
@@ -36,7 +39,7 @@ public:
 
 		FVector Velocity = FVector::ZeroVector;
 		FVector Acceleration = FVector::ZeroVector;
-		
+
 		FVector Position = FVector::ZeroVector;
 		FQuat Facing = FQuat::Identity;
 		FQuat MeshCompRelativeRotation = FQuat::Identity;
@@ -100,7 +103,7 @@ struct FPoseSearchTrajectory_WorldCollisionResults
 };
 
 /**
- * Set of functions to help populate a FPoseSearchQueryTrajectory for motion matching.
+ * Set of functions to help populate a FTransformTrajectory for motion matching.
  */
 UCLASS(MinimalAPI)
 class UPoseSearchTrajectoryLibrary : public UBlueprintFunctionLibrary
@@ -109,164 +112,6 @@ class UPoseSearchTrajectoryLibrary : public UBlueprintFunctionLibrary
 
 public:
 
-	///////////////////////////////////////////////////////////////////////////
-	// DEPRECATED /////////////////////////////////////////////////////////////
-	///////////////////////////////////////////////////////////////////////////
-	
-	// Initialize history and predicted samples based on sampling settings and a default state
-	UE_DEPRECATED(5.6, "Use the InitTrajectorySamples function that doesn't take FPoseSearchTrajectoryData")
-	static UE_API void InitTrajectorySamples(
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS FPoseSearchQueryTrajectory & Trajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		const FPoseSearchTrajectoryData& TrajectoryData,
-		FVector DefaultPosition, FQuat DefaultFacing,
-		const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-		float DeltaTime);
-
-	// Initialize history and predicted samples based on sampling settings and a default state
-	UE_DEPRECATED(5.6, "Use the IniTrajctorySamples function that takes in FTransformTrajectory instead of FPoseSearchQueryTrajectory.")
-	static UE_API void InitTrajectorySamples(
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS FPoseSearchQueryTrajectory & Trajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		FVector DefaultPosition,
-		FQuat DefaultFacing,
-		const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-		float DeltaTime);
-
-	UE_DEPRECATED(5.6, "Use the UpdateHistory_TransformHistory function that doesn't take FPoseSearchTrajectoryData")
-	static UE_API void UpdateHistory_TransformHistory(
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS FPoseSearchQueryTrajectory & Trajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		const FPoseSearchTrajectoryData& TrajectoryData,
-		FVector CurrentPosition,
-		FVector CurrentVelocity,
-		const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-		float DeltaTime);
-	
-	UE_DEPRECATED(5.6, "Use the UpdateHistory_TransformHistory function thats in FTransformTrajectory instead of FPoseSearchQueryTrajectory.")
-	static UE_API void UpdateHistory_TransformHistory(
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS FPoseSearchQueryTrajectory & Trajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		FVector CurrentPosition,
-		FVector CurrentVelocity,
-		const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-		float DeltaTime);
-
-	UE_DEPRECATED(5.6, "Use the UpdatePrediction_SimulateCharacterMovement function thats in FTransformTrajectory instead of FPoseSearchQueryTrajectory.")
-	static UE_API void UpdatePrediction_SimulateCharacterMovement(
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS FPoseSearchQueryTrajectory & Trajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		const FPoseSearchTrajectoryData& TrajectoryData,
-		const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived,
-		const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-		float DeltaTime);
-
-	// Generates a prediction trajectory based of the current character intent. For use with Character actors.
-	UE_DEPRECATED(5.6, "Use PoseSearchGenerateTrajectory function that takes in FTransformTrajectory.")
-	static UE_API void PoseSearchGenerateTrajectory(
-		const UObject* InAnimInstance, 
-		UPARAM(ref) const FPoseSearchTrajectoryData& InTrajectoryData,
-		float InDeltaTime,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS UPARAM(ref) FPoseSearchQueryTrajectory& InOutTrajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		UPARAM(ref) float& InOutDesiredControllerYawLastUpdate,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS FPoseSearchQueryTrajectory& OutTrajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		float InHistorySamplingInterval = 0.04f,
-		int32 InTrajectoryHistoryCount = 10,
-		float InPredictionSamplingInterval = 0.2f,
-		int32 InTrajectoryPredictionCount = 8);
-
-	// Generates a prediction trajectory based of the current movement intent. For use with predictors. InPredictor must implement IPoseSearchTrajectoryPredictorInterface
-	UE_DEPRECATED(5.6, "Use PoseSearchGenerateTrajectoryWithPredictor function that doesn't take FPoseSearchTrajectoryData and also takes in FTransformTrajectory")
-	static UE_API void PoseSearchGeneratePredictorTrajectory(
-		UObject* InPredictor,
-		UPARAM(ref) const FPoseSearchTrajectoryData& InTrajectoryData,
-		float InDeltaTime,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS UPARAM(ref) FPoseSearchQueryTrajectory& InOutTrajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		UPARAM(ref) float& InOutDesiredControllerYawLastUpdate,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS FPoseSearchQueryTrajectory& OutTrajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		float InHistorySamplingInterval = 0.04f,
-		int32 InTrajectoryHistoryCount = 10,
-		float InPredictionSamplingInterval = 0.2f,
-		int32 InTrajectoryPredictionCount = 8);
-
-	// Generates a prediction trajectory based of the current movement intent. For use with predictors. InPredictor must implement IPoseSearchTrajectoryPredictorInterface
-	UE_DEPRECATED(5.6, "Use PoseSearchGenerateTrajectoryWithPredictor function that takes in FTransformTrajectory")
-	static UE_API void PoseSearchGenerateTrajectoryWithPredictor(TScriptInterface<IPoseSearchTrajectoryPredictorInterface> InPredictor,
-		float InDeltaTime,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS UPARAM(ref) FPoseSearchQueryTrajectory& InOutTrajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		UPARAM(ref) float& InOutDesiredControllerYawLastUpdate,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS FPoseSearchQueryTrajectory& OutTrajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		float InHistorySamplingInterval = 0.04f,
-		int32 InTrajectoryHistoryCount = 10,
-		float InPredictionSamplingInterval = 0.2f,
-		int32 InTrajectoryPredictionCount = 8);
-
-	UE_DEPRECATED(5.6, "Use HandleTrajectoryWorldCollisions function that takes in FTransformTrajectory")
-	static UE_API void HandleTrajectoryWorldCollisions(
-		const UObject* WorldContextObject,
-		const UAnimInstance* AnimInstance,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS UPARAM(ref) const FPoseSearchQueryTrajectory& InTrajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		bool bApplyGravity,
-		float FloorCollisionsOffset,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS FPoseSearchQueryTrajectory& OutTrajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		FPoseSearchTrajectory_WorldCollisionResults& CollisionResult,
-		ETraceTypeQuery TraceChannel,
-		bool bTraceComplex,
-		const TArray<AActor*>& ActorsToIgnore,
-		EDrawDebugTrace::Type DrawDebugType,
-		bool bIgnoreSelf = true,
-		float MaxObstacleHeight = 10000.f,
-		FLinearColor TraceColor = FLinearColor::Red,
-		FLinearColor TraceHitColor = FLinearColor::Green,
-		float DrawTime = 5.0f);
-
-	UE_DEPRECATED(5.6, "Use HandleTrajectoryWorldCollisionsWithGravity that takes in FTransformTrajectory.")
-	static UE_API void HandleTrajectoryWorldCollisionsWithGravity(const UObject* WorldContextObject, 
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS UPARAM(ref) const FPoseSearchQueryTrajectory& InTrajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		FVector StartingVelocity,
-		bool bApplyGravity,
-		FVector GravityAccel,
-		float FloorCollisionsOffset,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS FPoseSearchQueryTrajectory& OutTrajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		FPoseSearchTrajectory_WorldCollisionResults& CollisionResult,
-		ETraceTypeQuery TraceChannel,
-		bool bTraceComplex,
-		const TArray<AActor*>& ActorsToIgnore,
-		EDrawDebugTrace::Type DrawDebugType,
-		bool bIgnoreSelf = true,
-		float MaxObstacleHeight = 10000.f,
-		FLinearColor TraceColor = FLinearColor::Red,
-		FLinearColor TraceHitColor = FLinearColor::Green,
-		float DrawTime = 5.0f);
-
-	UE_DEPRECATED(5.6, "Use GetTrajectorySampleAtTime that takes in FTransformTrajectory and FTransformTrajectorySample.")
-	static UE_API void GetTrajectorySampleAtTime(
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS UPARAM(ref) const FPoseSearchQueryTrajectory& InTrajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS float Time, FPoseSearchQueryTrajectorySample& OutTrajectorySample PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		bool bExtrapolate = false);
-
-	UE_DEPRECATED(5.6, "Use GetTrajectorySampleAtTime that takes in FTransformTrajectory.")
-	static UE_API void GetTrajectoryVelocity(
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS UPARAM(ref) const FPoseSearchQueryTrajectory& InTrajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		float Time1,
-		float Time2,
-		FVector& OutVelocity,
-		bool bExtrapolate = false);
-
-	UE_DEPRECATED(5.6, "Use GetTrajectorySampleAtTime that takes in FTransformTrajectory.")
-	static UE_API void GetTrajectoryAngularVelocity(
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS UPARAM(ref) const FPoseSearchQueryTrajectory& InTrajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		float Time1,
-		float Time2,
-		FVector& OutAngularVelocity,
-		bool bExtrapolate = false);
-
-	UE_DEPRECATED(5.6, "Use GetTrajectorySampleAtTime that takes in FTransformTrajectorySample.")
-	static UE_API FTransform GetTransform(
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS UPARAM(ref) const FPoseSearchQueryTrajectorySample& InTrajectorySample PRAGMA_ENABLE_DEPRECATION_WARNINGS);
-
-	UE_DEPRECATED(5.6, "Use DrawTrajectory that takes in FTransformTrajectory.")
-	static UE_API void DrawTrajectory(
-		const UObject* WorldContextObject,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS UPARAM(ref) const FPoseSearchQueryTrajectory& InTrajectory PRAGMA_ENABLE_DEPRECATION_WARNINGS,
-		const float DebugThickness,
-		float HeightOffset);
-
 	UE_DEPRECATED(5.7, "CurrentTime is no longer needed or used. Use UpdateHistory_TransformHistory with no CurrentTime")
 	static UE_API void UpdateHistory_TransformHistory(FTransformTrajectory& Trajectory,
 										   FVector CurrentPosition,
@@ -274,17 +119,14 @@ public:
 										   const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
 										   float DeltaTime,
 										   float CurrentTime);
-	
-	///////////////////////////////////////////////////////////////////////////
-	// NON- DEPRECATED ////////////////////////////////////////////////////////
-	///////////////////////////////////////////////////////////////////////////
-	
+
 	// Initialize history and predicted samples based on sampling settings and a default state
 	static UE_API void InitTrajectorySamples(FTransformTrajectory& Trajectory, FVector DefaultPosition, FQuat DefaultFacing, const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling, float DeltaTime);
 	
 	// Update history by tracking offsets that result from character intent (e.g. movement component velocity) and applying
-	// that to the current world transform. This works well on moving platforms as it only stores a history of movement
-	// that results from character intent, not movement from platforms.
+	// that to the current world transform. This works well on linearly-translating platforms as it only stores a history
+	// of movement that results from character intent, not movement from platforms. For rotating platforms use
+	// UpdateHistory_TransformHistoryWithRotation instead.
 	// Important: CurrentVelocity should be the velocity relative to the ground as reported by the character movement component or character mover etc
 	static UE_API void UpdateHistory_TransformHistory(FTransformTrajectory& Trajectory,
 													  FVector CurrentPosition,
@@ -292,8 +134,36 @@ public:
 													  const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
 													  float DeltaTime);
 
+	// Like UpdateHistory_TransformHistory, but also applies the angular analogue of the ground-translation correction so that
+	// history stays anchored to rotating platforms. The inferred ground rotation (actual rotation delta with the character's
+	// angular intent removed) is applied to every history sample, rotating around CurrentPosition.
+	// CurrentFacing is the character's current world-space facing. CurrentAngularVelocityDegrees is the character's angular
+	// velocity in world-space degrees per second (from the same source as CurrentVelocity - i.e. excluding the movement base
+	// contribution, e.g. FMoverDefaultSyncState::GetAngularVelocityDegrees_WorldSpace).
+	UE_EXPERIMENTAL(5.8, "Experimental pose search function, API may change in the future")
+	static UE_API void UpdateHistory_TransformHistoryWithRotation(FTransformTrajectory& Trajectory,
+													  FVector CurrentPosition,
+													  FVector CurrentVelocity,
+													  FQuat CurrentFacing,
+													  FVector CurrentAngularVelocityDegrees,
+													  const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
+													  float DeltaTime);
+
 	// Update prediction by simulating the movement math for ground locomotion from UCharacterMovementComponent.
 	static UE_API void UpdatePrediction_SimulateCharacterMovement(FTransformTrajectory& Trajectory, const FPoseSearchTrajectoryData& TrajectoryData, const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived, const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling, float DeltaTime);
+
+	// Update prediction by simulating an active montage's root motion.
+	UE_EXPERIMENTAL(5.8, "Experimental pose search function, API may change in the future")
+	static UE_API void UpdatePrediction_SimulateMontage(const UObject* InContext,
+															  const FAnimMontageInstance* MontageInstance,
+															  FTransformTrajectory& Trajectory,
+															  const FPoseSearchTrajectoryData& TrajectoryData,
+															  const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived,
+															  const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
+															  float DeltaTime,
+															  bool bSimulateWarping = true,
+															  bool bSimulateCharacterMovement = true,
+															  UMotionWarpingComponent* InWarpingComponent = nullptr);
 
 	// Experimental: Update the history purely based on current position, without taking into account ground velocities
 	UE_EXPERIMENTAL(5.7, "Experimental pose search function, API may change in the future")
@@ -307,6 +177,14 @@ public:
 		UPARAM(ref) const FPoseSearchTrajectoryData& InTrajectoryData, float InDeltaTime,
 		UPARAM(ref) FTransformTrajectory& InOutTrajectory, UPARAM(ref) float& InOutDesiredControllerYawLastUpdate, FTransformTrajectory& OutTrajectory,
 		float InHistorySamplingInterval = 0.04f, int32 InTrajectoryHistoryCount = 10, float InPredictionSamplingInterval = 0.2f, int32 InTrajectoryPredictionCount = 8);
+
+	UE_EXPERIMENTAL(5.8, "Experimental pose search function, API may change in the future")
+	UFUNCTION(BlueprintCallable, Category = "Animation|PoseSearch|Experimental", meta = (BlueprintThreadSafe, DisplayName = "Pose Search Generate Warped Trajectory (Experimental)"))
+	static UE_API void PoseSearchGenerateWarpedTransformTrajectory(const UObject* InAnimInstance,
+		UPARAM(ref) const FPoseSearchTrajectoryData& InTrajectoryData, float InDeltaTime,
+		UPARAM(ref) FTransformTrajectory& InOutTrajectory, UPARAM(ref) float& InOutDesiredControllerYawLastUpdate, FTransformTrajectory& OutTrajectory,
+		float InHistorySamplingInterval = 0.04f, int32 InTrajectoryHistoryCount = 10, float InPredictionSamplingInterval = 0.2f, int32 InTrajectoryPredictionCount = 8,
+		bool bSimulateMontages = false, bool bSimulateWarping = false);
 
 	// Generates a prediction trajectory based of the current movement intent. For use with predictors. InPredictor must implement IPoseSearchTrajectoryPredictorInterface
 	UFUNCTION(BlueprintCallable, Category = "Animation|PoseSearch|Experimental", meta = (BlueprintThreadSafe, DisplayName = "Pose Search Generate Trajectory (using Predictor)", DeprecatedFunction, DeprecationMessage="Use PoseSearchGeneratePredictorTrajectory that does not take FPoseSearchTrajectoryData."))
@@ -355,8 +233,35 @@ public:
 	static UE_API void DrawTransformTrajectory(const UObject* WorldContextObject, UPARAM(ref) const FTransformTrajectory& InTrajectory, const float DebugThickness, float HeightOffset);
 	
 private:
-	
+
+	static UE_API void UpdateHistory_TransformHistoryInternal(FTransformTrajectory& Trajectory,
+														  FVector CurrentPosition,
+														  FVector CurrentVelocity,
+														  FQuat CurrentFacing,
+														  FVector CurrentAngularVelocityDegrees,
+														  bool bApplyAngularCorrection,
+														  const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
+														  float DeltaTime);
+
 	static UE_API FVector RemapVectorMagnitudeWithCurve(const FVector& Vector, bool bUseCurve, const FRuntimeFloatCurve& Curve);
+
+	static UE_API void UpdatePrediction_SimulateCharacterMovementInit(FTransformTrajectory& Trajectory, 
+																	  FVector& OutCurrentPositionWS,
+																	  FVector& OutCurrentVelocityWS,
+																	  FVector& OutCurrentAccelerationWS,
+																	  FQuat& OutCurrentFacingWS,
+																	  const FPoseSearchTrajectoryData& TrajectoryData, 
+																	  const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived);
+
+	static UE_API void UpdatePrediction_SimulateCharacterMovementStep(FTransformTrajectory& Trajectory, 
+																	  FVector& InOutCurrentPositionWS,
+																	  FVector& InOutCurrentVelocityWS,
+																	  FVector& InOutCurrentAccelerationWS,
+																	  FQuat& InOutCurrentFacingWS,
+																	  const FPoseSearchTrajectoryData& TrajectoryData, 
+																	  const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived, 
+																	  const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling, 
+																	  float& InOutAccumulatedSeconds);
 };
 
 #undef UE_API

@@ -5,8 +5,12 @@
 #include "Engine/Texture.h"
 #include "Passes/CompositeCorePassProxy.h"
 #include "PixelShaderUtils.h"
+#include "RenderGraphUtils.h"
+#include "ScreenPass.h"
 #include "SystemTextures.h"
 #include "TextureResource.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
+#include "SceneView.h"
 
 #if WITH_EDITOR
 #include "Application/ThrottleManager.h"
@@ -21,9 +25,8 @@ class FCompositePassDenoiseShader : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FCompositePassDenoiseShader, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWOutputTexture)
-		SHADER_PARAMETER(FIntPoint, Dimensions)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -42,173 +45,149 @@ class FCompositePassColorKeyerShader : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FCompositePassColorKeyerShader, FGlobalShader);
 
 	class FUseCleanPlate : SHADER_PERMUTATION_BOOL("USE_CLEAN_PLATE");
-	using FPermutationDomain = TShaderPermutationDomain<FUseCleanPlate>;
+	class FDespillOnly : SHADER_PERMUTATION_BOOL("USE_DESPILL_ONLY");
+	class FUseChromaShift : SHADER_PERMUTATION_BOOL("USE_CHROMA_SHIFT");
+	using FPermutationDomain = TShaderPermutationDomain<FUseCleanPlate, FDespillOnly, FUseChromaShift>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CleanPlateTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, CleanPlateSampler)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWOutputTexture)
-		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Input)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, CleanPlate)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
 		SHADER_PARAMETER(FVector3f, KeyColor)
 		SHADER_PARAMETER(FVector4f, Params0)
 		SHADER_PARAMETER(FVector4f, Params1)
+		SHADER_PARAMETER(uint32, KeyerMode)
+		SHADER_PARAMETER(uint32, bDisplaySpaceLuminance)
 		SHADER_PARAMETER(uint32, ScreenType)
 		SHADER_PARAMETER(uint32, Visualization)
 		SHADER_PARAMETER(uint32, bPreserveVignetteAfterKey)
 		SHADER_PARAMETER(uint32, bInvertAlpha)
+		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
-
-	static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		OutEnvironment.SetDefine(TEXT("TILE_SIZE"), ThreadGroupSize);
-
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-	}
-
-	static const uint32 ThreadGroupSize = 16;
 };
 
 IMPLEMENT_GLOBAL_SHADER(FCompositePassDenoiseShader, "/Plugin/Composite/Private/CompositeDenoise.usf", "MainCS", SF_Compute);
-IMPLEMENT_GLOBAL_SHADER(FCompositePassColorKeyerShader, "/Plugin/Composite/Private/CompositeColorKeyer.usf", "MainCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FCompositePassColorKeyerShader, "/Plugin/Composite/Private/CompositeColorKeyer.usf", "MainPS", SF_Pixel);
 
-namespace UE
+static FScreenPassTexture AddColorKeyerDenoisePass(FRDGBuilder& GraphBuilder, const FScreenPassTexture& Input, ERHIFeatureLevel::Type FeatureLevel)
 {
-	namespace CompositeCore
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeDenoise, "Composite.Denoise");
+
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+	const FIntPoint TextureSize = Input.ViewRect.Size();
+
+	const FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(TextureSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource);
+	FScreenPassRenderTarget Output = FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("CompositeTextureDenoised")), FIntRect(FIntPoint::ZeroValue, TextureSize), ERenderTargetLoadAction::ENoAction);
+
+	FCompositePassDenoiseShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePassDenoiseShader::FParameters>();
+	// Always use point sampling: denoising needs exact texel values for its spatial filter.
+	PassParameters->Input = GetScreenPassTextureInput(Input, TStaticSamplerState<SF_Point>::GetRHI());
+	PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(Output.Texture);
+
+	TShaderMapRef<FCompositePassDenoiseShader> ComputeShader(GlobalShaderMap);
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("Composite.Denoise (%dx%d)", TextureSize.X, TextureSize.Y),
+		ERDGPassFlags::Compute,
+		ComputeShader,
+		PassParameters,
+		FComputeShaderUtils::GetGroupCount(TextureSize, FCompositePassDenoiseShader::ThreadGroupSize)
+	);
+
+	return Output;
+}
+
+namespace UE::Composite::Private
+{
+	using namespace CompositeCore;
+
+	FPassTexture FCompositePassColorKeyerProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const
 	{
-		class FCompositePassColorKeyerProxy : public FCompositeCorePassProxy
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeColorKeyer, "Composite.ColorKeyer");
+
+		check(ValidateInputs(Inputs));
+
+		const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
+		FScreenPassTexture Input = Inputs[0].Texture;
+		FScreenPassRenderTarget Output = Inputs.OverrideOutput;
+
+		if (DenoiseMethod != ECompositeDenoiseMethod::None)
 		{
-		public:
-			IMPLEMENT_COMPOSITE_PASS(FCompositePassColorKeyerProxy);
+			Input = AddColorKeyerDenoisePass(GraphBuilder, Input, InView.GetFeatureLevel());
+		}
 
-			using FCompositeCorePassProxy::FCompositeCorePassProxy;
+		// If the override output is provided, it means that this is the last pass in post processing.
+		if (!Output.IsValid())
+		{
+			Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("ColorKeyerCompositePass"));
+		}
 
-			FScreenPassTexture AddDenoisePass(FRDGBuilder& GraphBuilder, const FScreenPassTexture& Input, ERHIFeatureLevel::Type FeatureLevel) const
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+		const FIntPoint OutputSize = Output.ViewRect.Size();
+
+		FRHISamplerState* InputSampler = Metadata.GetSamplerState();
+
+		FCompositePassColorKeyerShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePassColorKeyerShader::FParameters>();
+		PassParameters->Input = GetScreenPassTextureInput(Input, InputSampler);
+		PassParameters->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
+		PassParameters->SvPositionToInputTextureUV = (
+			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Input), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
+		PassParameters->KeyColor = FVector3f(KeyColor);
+		PassParameters->Params0 = Params0;
+		PassParameters->Params1 = Params1;
+		PassParameters->KeyerMode = static_cast<uint32>(KeyerMode);
+		PassParameters->bDisplaySpaceLuminance = static_cast<uint32>(bDisplaySpaceLuminance);
+		PassParameters->ScreenType = static_cast<uint32>(ScreenType);
+		PassParameters->Visualization = static_cast<uint32>(Visualization);
+		PassParameters->bPreserveVignetteAfterKey = static_cast<uint32>(bPreserveVignetteAfterKey);
+		PassParameters->bInvertAlpha = static_cast<uint32>(bInvertAlpha);
+		PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
+
+		FRDGTextureRef CleanPlateResource = nullptr;
+		PassParameters->CleanPlate.Texture = GSystemTextures.GetBlackDummy(GraphBuilder);
+		// Clean plate is a separate reference texture not driven by the input metadata; bilinear is always appropriate.
+		PassParameters->CleanPlate.Sampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+
+		TStrongObjectPtr<UTexture> CleanPlateTexturePtr = CleanPlateWeakPtr.Pin();
+		if (CleanPlateTexturePtr.IsValid())
+		{
+			const FTextureResource* TextureResource = CleanPlateTexturePtr->GetResource();
+			if (TextureResource != nullptr)
 			{
-				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeDenoise, "Composite.Denoise");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeDenoise);
+				FRHITexture* TextureRHI = TextureResource->GetTexture2DRHI();
+				if (TextureRHI != nullptr)
+				{
+					CleanPlateResource = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(TextureRHI, TEXT("CompositeCleanPlateTexture")));
+					GraphBuilder.UseInternalAccessMode(CleanPlateResource);
 
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
-				const FIntPoint TextureSize = Input.Texture->Desc.Extent;
-
-				const FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(TextureSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource | TexCreate_RenderTargetable);
-				FScreenPassRenderTarget Output = FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("CompositeTextureDenoised")), ERenderTargetLoadAction::ENoAction);
-
-				FCompositePassDenoiseShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePassDenoiseShader::FParameters>();
-				PassParameters->InputTexture = Input.Texture;
-				PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(Output.Texture);
-				PassParameters->Dimensions = TextureSize;
-
-				TShaderMapRef<FCompositePassDenoiseShader> ComputeShader(GlobalShaderMap);
-				FComputeShaderUtils::AddPass(
-					GraphBuilder,
-					RDG_EVENT_NAME("CompositeCore.Denoise (%dx%d)", TextureSize.X, TextureSize.Y),
-					ERDGPassFlags::Compute,
-					ComputeShader,
-					PassParameters,
-					FComputeShaderUtils::GetGroupCount(TextureSize, FCompositePassDenoiseShader::ThreadGroupSize)
-				);
-
-				return Output;
+					PassParameters->CleanPlate.Texture = CleanPlateResource;
+				}
 			}
+		}
 
-			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
-			{
-				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeColorKeyer, "Composite.ColorKeyer");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeColorKeyer);
+		FCompositePassColorKeyerShader::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FCompositePassColorKeyerShader::FUseCleanPlate>(CleanPlateResource != nullptr);
+		PermutationVector.Set<FCompositePassColorKeyerShader::FDespillOnly>(bDespillOnly);
+		PermutationVector.Set<FCompositePassColorKeyerShader::FUseChromaShift>(!FMath::IsNearlyZero(Params1.W));
 
-				check(ValidateInputs(Inputs));
+		TShaderMapRef<FCompositePassColorKeyerShader> PixelShader(GlobalShaderMap, PermutationVector);
+		FPixelShaderUtils::AddFullscreenPass(
+			GraphBuilder,
+			GlobalShaderMap,
+			RDG_EVENT_NAME("Composite.ColorKeyer (%dx%d)", OutputSize.X, OutputSize.Y),
+			PixelShader,
+			PassParameters,
+			Output.ViewRect
+		);
 
-				const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
-				FScreenPassTexture Input = Inputs[0].Texture;
-				FScreenPassRenderTarget Output = Inputs.OverrideOutput;
+		if (CleanPlateResource != nullptr)
+		{
+			GraphBuilder.UseExternalAccessMode(CleanPlateResource, ERHIAccess::SRVMask);
+		}
 
-				if (DenoiseMethod != ECompositeDenoiseMethod::None)
-				{
-					Input = AddDenoisePass(GraphBuilder, Input, InView.GetFeatureLevel());
-				}
-
-				// If the override output is provided, it means that this is the last pass in post processing.
-				if (!Output.IsValid())
-				{
-					Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("ColorKeyerCompositePass"));
-				}
-
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
-
-				const bool bSameSize = Output.ViewRect.Size() == Input.ViewRect.Size();
-				const FScreenPassTextureViewportParameters InputParameters = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Input));
-				const FScreenPassTextureViewportParameters OutputParameters = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
-
-				FCompositePassColorKeyerShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePassColorKeyerShader::FParameters>();
-				PassParameters->InputTexture = Input.Texture;
-				PassParameters->InputSampler = bSameSize ? TStaticSamplerState<SF_Point>::GetRHI() : TStaticSamplerState<SF_Bilinear>::GetRHI();
-				PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(Output.Texture);
-				PassParameters->Input = InputParameters;
-				PassParameters->Output = OutputParameters;
-				PassParameters->KeyColor = FVector3f(KeyColor);
-				PassParameters->Params0 = Params0;
-				PassParameters->Params1 = Params1;
-				PassParameters->ScreenType = static_cast<uint32>(ScreenType);
-				PassParameters->Visualization = static_cast<uint32>(Visualization);
-				PassParameters->bPreserveVignetteAfterKey = static_cast<uint32>(bPreserveVignetteAfterKey);
-				PassParameters->bInvertAlpha = static_cast<uint32>(bInvertAlpha);
-	
-				FRDGTextureRef CleanPlateResource = nullptr;
-				PassParameters->CleanPlateTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
-				PassParameters->CleanPlateSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
-
-				TStrongObjectPtr<UTexture> CleanPlateTexturePtr = CleanPlateWeakPtr.Pin();
-				if (CleanPlateTexturePtr.IsValid())
-				{
-					const FTextureResource* TextureResource = CleanPlateTexturePtr->GetResource();
-					if (TextureResource != nullptr)
-					{
-						FRHITexture* TextureRHI = TextureResource->GetTexture2DRHI();
-						if (TextureRHI != nullptr)
-						{
-							CleanPlateResource = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(TextureRHI, TEXT("CompositeCleanPlateTexture")));
-							GraphBuilder.UseInternalAccessMode(CleanPlateResource);
-
-							PassParameters->CleanPlateTexture = CleanPlateResource;
-						}
-					}
-				}
-
-				FCompositePassColorKeyerShader::FPermutationDomain PermutationVector;
-				PermutationVector.Set<FCompositePassColorKeyerShader::FUseCleanPlate>(CleanPlateResource != nullptr);
-
-				const FIntPoint OutputSize = Output.ViewRect.Size();
-				TShaderMapRef<FCompositePassColorKeyerShader> ComputeShader(GlobalShaderMap, PermutationVector);
-				FComputeShaderUtils::AddPass(
-					GraphBuilder,
-					RDG_EVENT_NAME("Composite.ColorKeyer (%dx%d)", OutputSize.X, OutputSize.Y),
-					ERDGPassFlags::Compute,
-					ComputeShader,
-					PassParameters,
-					FComputeShaderUtils::GetGroupCount(OutputSize, FCompositePassColorKeyerShader::ThreadGroupSize)
-				);
-
-				if (CleanPlateResource != nullptr)
-				{
-					GraphBuilder.UseExternalAccessMode(CleanPlateResource, ERHIAccess::SRVMask);
-				}
-
-				return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
-			}
-
-			ECompositeColorKeyerScreenType ScreenType;
-			FLinearColor KeyColor;
-			FVector4f Params0;
-			FVector4f Params1;
-			ECompositeColorKeyerVisualization Visualization;
-			bool bPreserveVignetteAfterKey;
-			ECompositeDenoiseMethod DenoiseMethod;
-			bool bInvertAlpha;
-			TWeakObjectPtr<UTexture> CleanPlateWeakPtr;
-		};
+		return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
 	}
 }
 
@@ -225,30 +204,52 @@ UCompositePassColorKeyer::UCompositePassColorKeyer(const FObjectInitializer& Obj
 	, DevignetteStrength(0.0f)
 	, bPreserveVignetteAfterKey(true)
 	, DenoiseMethod(ECompositeDenoiseMethod::None)
+	, ChromaShift(0.0f)
 	, Visualization(ECompositeColorKeyerVisualization::Key)
+	, bDespillOnly(false)
 	, bInvertAlpha(false)
 { 
 }
 
 UCompositePassColorKeyer::~UCompositePassColorKeyer() = default;
 
-bool UCompositePassColorKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+FCompositeCorePassProxy* UCompositePassColorKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
-	using namespace UE::CompositeCore;
+	using namespace UE::Composite::Private;
 
 	FCompositePassColorKeyerProxy* Proxy = InFrameAllocator.Create<FCompositePassColorKeyerProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 	Proxy->KeyColor = KeyColor;
 	Proxy->Params0 = FVector4f(RedWeight, GreenWeight, BlueWeight, DespillStrength);
-	Proxy->Params1 = FVector4f(AlphaThreshold.X, AlphaThreshold.Y, DevignetteStrength, 0.0f);
+	Proxy->Params1 = FVector4f(AlphaThreshold.X, AlphaThreshold.Y, DevignetteStrength, ChromaShift);
 	Proxy->ScreenType = ScreenType;
 	Proxy->bPreserveVignetteAfterKey = bPreserveVignetteAfterKey;
 	Proxy->DenoiseMethod = DenoiseMethod;
+	Proxy->bDespillOnly = bDespillOnly;
 	Proxy->bInvertAlpha = bInvertAlpha;
 	Proxy->Visualization = Visualization;
-	Proxy->CleanPlateWeakPtr = CleanPlate;
 
-	OutProxy = Proxy;
-	return true;
+	if (KeyerSource == ECompositeKeyerSource::CleanPlate)
+	{
+		Proxy->CleanPlateWeakPtr = CleanPlate;
+	}
+
+	return Proxy;
+}
+
+void UCompositePassColorKeyer::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	// Set the initial value of KeyerSource to old behavior that assumed clean plate texture should be used if set
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::CompositePassKeyerSource)
+	{
+		if (CleanPlate != nullptr)
+		{
+			KeyerSource = ECompositeKeyerSource::CleanPlate;
+		}
+	}
+#endif
 }
 
 #if WITH_EDITOR
@@ -295,6 +296,54 @@ void UCompositePassColorKeyer::PostEditChangeProperty(FPropertyChangedEvent& Pro
 		FSlateThrottleManager::Get().DisableThrottle(false);
 		bEditorThrottleDisabled = false;
 	}
+
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, ScreenType))
+	{
+		switch (ScreenType)
+		{
+		case ECompositeColorKeyerScreenType::Red:
+			KeyColor = FLinearColor::Red;
+			break;
+		case ECompositeColorKeyerScreenType::Green:
+			KeyColor = FLinearColor::Green;
+			break;
+		case ECompositeColorKeyerScreenType::Blue:
+			KeyColor = FLinearColor::Blue;
+			break;
+
+		default:
+			checkNoEntry();
+			break;
+		}
+	}
 }
 #endif
+
+UCompositePassLumaKeyer::UCompositePassLumaKeyer(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+	, LumaRange(0.0f, 1.0f)
+	, Visualization(ECompositeColorKeyerVisualization::Key)
+	, bInvertAlpha(false)
+	, bDisplaySpaceLuminance(true)
+	, DenoiseMethod(ECompositeDenoiseMethod::None)
+{
+}
+
+UCompositePassLumaKeyer::~UCompositePassLumaKeyer() = default;
+
+FCompositeCorePassProxy* UCompositePassLumaKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
+{
+	using namespace UE::Composite::Private;
+
+	FCompositePassColorKeyerProxy* Proxy = InFrameAllocator.Create<FCompositePassColorKeyerProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
+	Proxy->KeyerMode = ECompositeColorKeyerMode::Luma;
+	Proxy->DenoiseMethod = DenoiseMethod;
+	Proxy->bInvertAlpha = bInvertAlpha;
+	Proxy->Visualization = Visualization;
+	// Pack LumaRange into Params1.xy (the same slots chroma uses for AlphaThreshold).
+	Proxy->Params1 = FVector4f(LumaRange.X, LumaRange.Y, 0.0f, 0.0f);
+	Proxy->bDisplaySpaceLuminance = bDisplaySpaceLuminance;
+
+	return Proxy;
+}
 

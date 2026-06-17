@@ -9,27 +9,23 @@
 namespace {
 
 class SetVertexPositionsCommandTest : public ::testing::Test {
-    protected:
-        void SetUp() override {
-            sc::StatusProvider provider{};
-            provider.reset();
-            ASSERT_TRUE(dnac::Status::isOk());
-            meshIndex = 0u;
-            output = dnac::makeScoped<dnac::DNACalibDNAReader>();
-            positions = {
-                {0.0f, 0.0f, 0.0f},
-                {1.0f, 1.0f, 1.0f},
-                {2.0f, 2.0f, 2.0f}
-            };
-        }
+protected:
+    void SetUp() override {
+        sc::StatusProvider provider{};
+        provider.reset();
+        ASSERT_TRUE(dnac::Status::isOk());
+        meshIndex = 0u;
+        output = dnac::makeScoped<dnac::DNACalibDNAReader>();
+        positions = {{0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {2.0f, 2.0f, 2.0f}};
+    }
 
-        void TearDown() override {
-        }
+    void TearDown() override {
+    }
 
-    protected:
-        std::uint16_t meshIndex;
-        dnac::ScopedPtr<dnac::DNACalibDNAReader, dnac::FactoryDestroy<dnac::DNACalibDNAReader> > output;
-        dnac::Vector<dnac::Vector3> positions;
+protected:
+    std::uint16_t meshIndex;
+    dnac::ScopedPtr<dnac::DNACalibDNAReader, dnac::FactoryDestroy<dnac::DNACalibDNAReader>> output;
+    dnac::Vector<dnac::Vector3> positions;
 };
 
 }  // namespace
@@ -46,11 +42,7 @@ TEST_F(SetVertexPositionsCommandTest, InterpolatePositions) {
     ASSERT_ELEMENTS_EQ(output->getVertexPositionYs(meshIndex), expectedOnEmpty, positions.size());
     ASSERT_ELEMENTS_EQ(output->getVertexPositionZs(meshIndex), expectedOnEmpty, positions.size());
 
-    dnac::Vector<dnac::Vector3> positionsOther{
-        {1.0f, 1.0f, 1.0f},
-        {2.0f, 2.0f, 2.0f},
-        {3.0f, 3.0f, 3.0f}
-    };
+    dnac::Vector<dnac::Vector3> positionsOther{{1.0f, 1.0f, 1.0f}, {2.0f, 2.0f, 2.0f}, {3.0f, 3.0f, 3.0f}};
     dnac::Vector<float> masks{0.5f, 0.5f, 0.5f};
     // Interpolate vertices on non-empty output
     dnac::SetVertexPositionsCommand interpolateCmd(meshIndex,
@@ -86,10 +78,10 @@ TEST_F(SetVertexPositionsCommandTest, AddPositions) {
     ASSERT_TRUE(dnac::Status::isOk());
 }
 
-TEST_F(SetVertexPositionsCommandTest,
-       SubtractPositions) {
+TEST_F(SetVertexPositionsCommandTest, SubtractPositions) {
     // Subtract vertices on empty output
-    dnac::SetVertexPositionsCommand cmd(meshIndex, dnac::ConstArrayView<dnac::Vector3>{positions},
+    dnac::SetVertexPositionsCommand cmd(meshIndex,
+                                        dnac::ConstArrayView<dnac::Vector3>{positions},
                                         dnac::VectorOperation::Subtract);
     cmd.run(output.get());
 
@@ -120,13 +112,10 @@ TEST_F(SetVertexPositionsCommandTest, MultiplyPositions) {
     ASSERT_ELEMENTS_EQ(output->getVertexPositionYs(meshIndex), expectedOnEmpty, positions.size());
     ASSERT_ELEMENTS_EQ(output->getVertexPositionZs(meshIndex), expectedOnEmpty, positions.size());
 
-    dnac::Vector<dnac::Vector3> positionsOther{
-        {2.0f, 2.0f, 2.0f},
-        {4.0f, 4.0f, 4.0f},
-        {6.0f, 6.0f, 6.0f}
-    };
+    dnac::Vector<dnac::Vector3> positionsOther{{2.0f, 2.0f, 2.0f}, {4.0f, 4.0f, 4.0f}, {6.0f, 6.0f, 6.0f}};
     // Multiply vertices on non-empty output
-    dnac::SetVertexPositionsCommand mulCmd(meshIndex, dnac::ConstArrayView<dnac::Vector3>{positionsOther},
+    dnac::SetVertexPositionsCommand mulCmd(meshIndex,
+                                           dnac::ConstArrayView<dnac::Vector3>{positionsOther},
                                            dnac::VectorOperation::Multiply);
     mulCmd.run(output.get());
     const float expectedOnNonEmpty[] = {0.0f, 4.0f, 12.0f};
@@ -148,13 +137,10 @@ TEST_F(SetVertexPositionsCommandTest, OverwritePositions) {
     ASSERT_ELEMENTS_EQ(output->getVertexPositionYs(meshIndex), expected, positions.size());
     ASSERT_ELEMENTS_EQ(output->getVertexPositionZs(meshIndex), expected, positions.size());
 
-    dnac::Vector<dnac::Vector3> positionsOther{
-        {1.0f, 1.0f, 1.0f},
-        {2.0f, 2.0f, 2.0f},
-        {3.0f, 3.0f, 3.0f}
-    };
+    dnac::Vector<dnac::Vector3> positionsOther{{1.0f, 1.0f, 1.0f}, {2.0f, 2.0f, 2.0f}, {3.0f, 3.0f, 3.0f}};
     // Overwrite vertices on non-empty output
-    dnac::SetVertexPositionsCommand overwriteCmd(meshIndex, dnac::ConstArrayView<dnac::Vector3>{positionsOther},
+    dnac::SetVertexPositionsCommand overwriteCmd(meshIndex,
+                                                 dnac::ConstArrayView<dnac::Vector3>{positionsOther},
                                                  dnac::VectorOperation::Interpolate);
     overwriteCmd.run(output.get());
 
@@ -169,8 +155,10 @@ TEST_F(SetVertexPositionsCommandTest, PositionsMasksCountMismatch) {
     // Set vertices on empty output
     dnac::Vector<float> masks{0.5f, 0.5f};
     // Interpolate vertices on non-empty output
-    dnac::SetVertexPositionsCommand cmd(meshIndex, dnac::ConstArrayView<dnac::Vector3>{positions},
-                                        dnac::ConstArrayView<float>{masks}, dnac::VectorOperation::Interpolate);
+    dnac::SetVertexPositionsCommand cmd(meshIndex,
+                                        dnac::ConstArrayView<dnac::Vector3>{positions},
+                                        dnac::ConstArrayView<float>{masks},
+                                        dnac::VectorOperation::Interpolate);
     cmd.run(output.get());
     const auto error = dnac::Status::get();
     ASSERT_EQ(error, dnac::SetVertexPositionsCommand::PositionsMasksCountMismatch);

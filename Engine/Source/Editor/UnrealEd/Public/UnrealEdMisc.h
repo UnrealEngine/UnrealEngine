@@ -213,6 +213,7 @@ public:
 	UNREALED_API void OnEditorChangeMode(FEditorModeID NewEditorMode);
 	UNREALED_API void OnEditorPreModal();
 	UNREALED_API void OnEditorPostModal();
+	UNREALED_API void OnEnsureFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, const TCHAR* Msg, const TCHAR* CombinedErrorMsg);
 
 	/** BP nativization settings */
 	UE_DEPRECATED(5.0, "Blueprint Nativization has been removed as a supported feature. This delegate method will eventually be removed.")

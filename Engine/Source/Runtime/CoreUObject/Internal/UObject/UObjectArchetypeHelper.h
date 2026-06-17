@@ -18,12 +18,17 @@ public:
 #endif
 	};
 
-#if WITH_EDITOR
-private:
-	// Restrict usage to FPropertyNode
-	friend class FPropertyNode;
-#endif
+	/** Returns archetype for an object, possibly using a runtime cache */
 	COREUOBJECT_API static UObject* GetArchetype(const UObject* InObject, const IObjectArchetypePolicy* InPolicy);
+
+	/** Fills in archetype cache for specific object if enabled */
+	COREUOBJECT_API static void CacheArchetypeForObject(UObject* Object, UObject* Archetype);
+
+	/** Removes all cached archetypes to avoid doing it in static exit where it may cause crashes */
+	COREUOBJECT_API static void CleanupCachedArchetypes();
+
+	/** Invalidate archetype cache for specific object after a rename */
+	COREUOBJECT_API static void InvalidateArchetypeCache(const UObject* Object);
 };
 
 #if WITH_EDITOR

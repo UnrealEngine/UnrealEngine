@@ -91,6 +91,10 @@ public:
 	/** The size of the checkered background tiles. */
 	UPROPERTY(config, EditAnywhere, Category=Background, meta=(ClampMin="2", ClampMax="4096"))
 	int32 CheckerSize;
+	
+	/** The draw scale of the text on the viewport for infos, warnings, errors... */
+	UPROPERTY(config, EditAnywhere, Category=Foreground, meta=(ClampMin="0.1"))
+	float ViewportTextScale = 1.f;
 
 public:
 

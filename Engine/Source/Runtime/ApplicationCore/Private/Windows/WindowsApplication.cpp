@@ -2,6 +2,7 @@
 
 #include "Windows/WindowsApplication.h"
 #include "Null/NullApplication.h"
+#include "Containers/Queue.h"
 #include "Containers/StringConv.h"
 #include "CoreGlobals.h"
 #include "Internationalization/Text.h"
@@ -24,6 +25,7 @@
 #include "Tasks/Pipe.h"
 #include "Containers/LockFreeList.h"
 #include "HAL/RunnableThread.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
 
 #if WITH_EDITOR
 #include "Modules/ModuleManager.h"
@@ -179,18 +181,18 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			}
 			if (SetMaxTouchpadSensitivityProcCached)
 			{
-				UE_LOG(LogWindowsTouchpad, Log, TEXT("TryCacheSetMaxTouchpadSensitivityProc calling SetMaxTouchpadSensitivityProcCached."));
+				UE_LOGF(LogWindowsTouchpad, Log, "TryCacheSetMaxTouchpadSensitivityProc calling SetMaxTouchpadSensitivityProcCached.");
 				BOOL bSuccess = SetMaxTouchpadSensitivityProcCached(false);
 				if (!bSuccess)
 				{
 					DWORD LastError = GetLastError();
 					if (LastError == ERROR_INVALID_STATE)
 					{
-						UE_LOG(LogWindowsTouchpad, Display, TEXT("TryCacheSetMaxTouchpadSensitivityProc: SetMaxTouchpadSensitivity failed with Code %d ERROR_INVALID_STATE, which means it is not available in this version of windows.  We will try to use the fallback path for touchpad sensitivity, if available."), LastError);
+						UE_LOGF(LogWindowsTouchpad, Display, "TryCacheSetMaxTouchpadSensitivityProc: SetMaxTouchpadSensitivity failed with Code %d ERROR_INVALID_STATE, which means it is not available in this version of windows.  We will try to use the fallback path for touchpad sensitivity, if available.", LastError);
 					}
 					else
 					{
-						UE_LOG(LogWindowsTouchpad, Warning, TEXT("TryCacheSetMaxTouchpadSensitivityProc: SetMaxTouchpadSensitivity failed with Code %d, which is unexpected.  We will try to use the fallback path for touchpad sensitivity, if available."), LastError);
+						UE_LOGF(LogWindowsTouchpad, Warning, "TryCacheSetMaxTouchpadSensitivityProc: SetMaxTouchpadSensitivity failed with Code %d, which is unexpected.  We will try to use the fallback path for touchpad sensitivity, if available.", LastError);
 					}
 
 					SetMaxTouchpadSensitivityProcCached = nullptr;
@@ -221,7 +223,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			if (TryCacheSetMaxTouchpadSensitivityProc())
 			{
 				CachedForceMaxTouchpadSensitivityMode = EForceMaxTouchpadSensitivityMode::SetMaxTouchpadSensitivity;
-				UE_LOG(LogWindowsTouchpad, Display, TEXT("CacheForceMaxTouchpadSensitivityMode SetMaxTouchpadSensitivity"));
+				UE_LOGF(LogWindowsTouchpad, Display, "CacheForceMaxTouchpadSensitivityMode SetMaxTouchpadSensitivity");
 				return;
 			}
 		}
@@ -229,12 +231,12 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 		if (!bDisableForceMaxTouchpadSensitivity_SetTouchpadParameters && FPlatformMisc::VerifyWindowsVersion(10, 0, 19045)) // WINDOWS 10 22H2+
 		{
 			CachedForceMaxTouchpadSensitivityMode = EForceMaxTouchpadSensitivityMode::SetTouchpadParameters;
-			UE_LOG(LogWindowsTouchpad, Display, TEXT("CacheForceMaxTouchpadSensitivityMode SetTouchpadParameters"));
+			UE_LOGF(LogWindowsTouchpad, Display, "CacheForceMaxTouchpadSensitivityMode SetTouchpadParameters");
 		}
 		else
 		{
 			CachedForceMaxTouchpadSensitivityMode = EForceMaxTouchpadSensitivityMode::DoNothing;
-			UE_LOG(LogWindowsTouchpad, Display, TEXT("CacheForceMaxTouchpadSensitivityMode DoNothing"));
+			UE_LOGF(LogWindowsTouchpad, Display, "CacheForceMaxTouchpadSensitivityMode DoNothing");
 		}
 	}
 
@@ -242,7 +244,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 	{
 		check(CachedForceMaxTouchpadSensitivityMode != EForceMaxTouchpadSensitivityMode::NotCached);
 
-		UE_LOG(LogWindowsTouchpad, VeryVerbose, TEXT("GetForceMaxTouchpadSensitivityMode %i"), CachedForceMaxTouchpadSensitivityMode);
+		UE_LOGF(LogWindowsTouchpad, VeryVerbose, "GetForceMaxTouchpadSensitivityMode %i", int32{EnumToUnderlyingType(CachedForceMaxTouchpadSensitivityMode)});
 		return CachedForceMaxTouchpadSensitivityMode;
 	}
 
@@ -438,7 +440,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			TOUCHPAD_SENSITIVITY_LEVEL LocalSavedSensitivity = ForceMaxTouchpadSensitivity_SavedSensitivity.load();
 			if (LocalSavedSensitivity != TOUCHPAD_SENSITIVITY_LEVEL_NOT_SET)
 			{
-				UE_LOG(LogWindowsTouchpad, Verbose, TEXT("GetForceMaxTouchpadSensitivityRestorationValue returning SavedSensitivity %i"), LocalSavedSensitivity);
+				UE_LOGF(LogWindowsTouchpad, Verbose, "GetForceMaxTouchpadSensitivityRestorationValue returning SavedSensitivity %i", LocalSavedSensitivity);
 				return static_cast<FWindowsApplication::EForceMaxTouchpadSensitivityRestorationValues>(LocalSavedSensitivity);
 			}
 			else
@@ -450,25 +452,25 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 				BOOL bSuccess = ::SystemParametersInfo(SPI_GETTOUCHPADPARAMETERS, sizeof(params), &params, 0 /*fWinIni*/);
 				if (!bSuccess)
 				{
-					UE_LOG(LogWindowsTouchpad, Warning, TEXT("GetForceMaxTouchpadSensitivityRestorationValue SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed"));
+					UE_LOGF(LogWindowsTouchpad, Warning, "GetForceMaxTouchpadSensitivityRestorationValue SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed");
 					return FWindowsApplication::EForceMaxTouchpadSensitivityRestorationValues::SystemCallFailed;
 				}
 
 				if (params.sensitivityLevel == TOUCHPAD_SENSITIVITY_LEVEL_MOST_SENSITIVE)
 				{
-					UE_LOG(LogWindowsTouchpad, Verbose, TEXT("GetForceMaxTouchpadSensitivityRestorationValue returning RestorationNotNeeded because the system setting was already MostSensitive."));
+					UE_LOGF(LogWindowsTouchpad, Verbose, "GetForceMaxTouchpadSensitivityRestorationValue returning RestorationNotNeeded because the system setting was already MostSensitive.");
 					return FWindowsApplication::EForceMaxTouchpadSensitivityRestorationValues::RestorationNotNeeded;
 				}
 				else
 				{
-					UE_LOG(LogWindowsTouchpad, Verbose, TEXT("GetPreExistingTouchpadSensitivity returning Current System Sensitivity %i"), params.sensitivityLevel);
+					UE_LOGF(LogWindowsTouchpad, Verbose, "GetPreExistingTouchpadSensitivity returning Current System Sensitivity %i", params.sensitivityLevel);
 					return static_cast<FWindowsApplication::EForceMaxTouchpadSensitivityRestorationValues>(params.sensitivityLevel);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("GetForceMaxTouchpadSensitivityRestorationValue returning RestorationNotNeeded"));
+			UE_LOGF(LogWindowsTouchpad, Verbose, "GetForceMaxTouchpadSensitivityRestorationValue returning RestorationNotNeeded");
 			return FWindowsApplication::EForceMaxTouchpadSensitivityRestorationValues::RestorationNotNeeded;
 		}
 	}
@@ -482,7 +484,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			// We don't know which settings have changed, but we can go ahead and use whatever the value is right now
 			// as our new restore value, and also ensure that our registry saved value matches.
 			// This relies on the fact that we never send the settings change message, so we are not talking to ourselves here.
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("OnWMSettingChangeSetTouchpadParameters touchpad parameters have changed."));
+			UE_LOGF(LogWindowsTouchpad, Verbose, "OnWMSettingChangeSetTouchpadParameters touchpad parameters have changed.");
 
 			// Get the user's touchpad settings.
 			TOUCHPAD_PARAMETERS_V0 params = {};
@@ -490,11 +492,11 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			BOOL bSuccess = ::SystemParametersInfo(SPI_GETTOUCHPADPARAMETERS, sizeof(params), &params, 0);
 			if (!bSuccess)
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("OnWMSettingChangeSetTouchpadParameters SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "OnWMSettingChangeSetTouchpadParameters SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed");
 				return;
 			}
 
-			UE_LOG(LogWindowsTouchpad, Log, TEXT("OnWMSettingChangeSetTouchpadParameters changing saved senstivity to %i"), params.sensitivityLevel);
+			UE_LOGF(LogWindowsTouchpad, Log, "OnWMSettingChangeSetTouchpadParameters changing saved senstivity to %i", params.sensitivityLevel);
 			ForceMaxTouchpadSensitivity_SavedSensitivity.store(params.sensitivityLevel);
 			if (params.sensitivityLevel == TOUCHPAD_SENSITIVITY_LEVEL_MOST_SENSITIVE)
 			{
@@ -509,22 +511,22 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 
 	void ApplyForceMaxTouchpadSensitivity()
 	{
-		UE_LOG(LogWindowsTouchpad, Verbose, TEXT("ApplyForceMaxTouchpadSensitivity Starting."));
+		UE_LOGF(LogWindowsTouchpad, Verbose, "ApplyForceMaxTouchpadSensitivity Starting.");
 		check(IsInGameThread());
 
 		switch (GetForceMaxTouchpadSensitivityMode())
 		{
 		case EForceMaxTouchpadSensitivityMode::NotCached:
-			UE_LOG(LogWindowsTouchpad, Warning, TEXT("ApplyForceMaxTouchpadSensitivity NotCached, this is a bug"));
+			UE_LOGF(LogWindowsTouchpad, Warning, "ApplyForceMaxTouchpadSensitivity NotCached, this is a bug");
 			check(false);
 			break;
 		case EForceMaxTouchpadSensitivityMode::DoNothing:
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("ApplyForceMaxTouchpadSensitivity DoNothing"));
+			UE_LOGF(LogWindowsTouchpad, Verbose, "ApplyForceMaxTouchpadSensitivity DoNothing");
 			break;
 		case EForceMaxTouchpadSensitivityMode::SetTouchpadParameters:
 		{
 			// Note: we will get the params, change just the one, then write them back so that the reserved param block is preserved.
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("ApplyForceMaxTouchpadSensitivity setting sensitivity to MOST_SENSITIVE"));
+			UE_LOGF(LogWindowsTouchpad, Verbose, "ApplyForceMaxTouchpadSensitivity setting sensitivity to MOST_SENSITIVE");
 
 			// Get the user's touchpad settings.
 			TOUCHPAD_PARAMETERS_V0 params = {};
@@ -532,7 +534,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			BOOL bSuccess = ::SystemParametersInfo(SPI_GETTOUCHPADPARAMETERS, sizeof(params), &params, 0);
 			if (!bSuccess)
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("ApplyForceMaxTouchpadSensitivity SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "ApplyForceMaxTouchpadSensitivity SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed");
 				return;
 			}
 
@@ -553,7 +555,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 					ReadSavedSensitivityFromRegistry(RegistrySensitivity, bReadSuccess);
 					if (bReadSuccess && RegistrySensitivity != TOUCHPAD_SENSITIVITY_LEVEL_MOST_SENSITIVE)
 					{
-						UE_LOG(LogWindowsTouchpad, Log, TEXT("ApplyForceMaxTouchpadSensitivity restoring saved sensitivity %i from registry, we are already in MostSensitive and do not need to change the setting now."), (int32)RegistrySensitivity);
+						UE_LOGF(LogWindowsTouchpad, Log, "ApplyForceMaxTouchpadSensitivity restoring saved sensitivity %i from registry, we are already in MostSensitive and do not need to change the setting now.", (int32)RegistrySensitivity);
 						ForceMaxTouchpadSensitivity_SavedSensitivity.store(RegistrySensitivity);
 						// The sensitivity setting is already MOST, so we are done now.
 						return;
@@ -568,14 +570,14 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 
 			if (params.sensitivityLevel == TOUCHPAD_SENSITIVITY_LEVEL_MOST_SENSITIVE)
 			{
-				UE_LOG(LogWindowsTouchpad, Log, TEXT("ApplyForceMaxTouchpadSensitivity found that sensitivity is already MOST_SENSITIVE. Doing nothing."));
+				UE_LOGF(LogWindowsTouchpad, Log, "ApplyForceMaxTouchpadSensitivity found that sensitivity is already MOST_SENSITIVE. Doing nothing.");
 				return;
 			}
 
 			// When we first try to change the sensitivity we will store the value we want to restore to.
 			if (ForceMaxTouchpadSensitivity_SavedSensitivity.load() == TOUCHPAD_SENSITIVITY_LEVEL_NOT_SET)
 			{
-				UE_LOG(LogWindowsTouchpad, Verbose, TEXT("ApplyForceMaxTouchpadSensitivity setting ForceMaxTouchpadSensitivity_SavedSensitivity to %i"), params.sensitivityLevel);
+				UE_LOGF(LogWindowsTouchpad, Verbose, "ApplyForceMaxTouchpadSensitivity setting ForceMaxTouchpadSensitivity_SavedSensitivity to %i", params.sensitivityLevel);
 				ForceMaxTouchpadSensitivity_SavedSensitivity.store(params.sensitivityLevel);
 				WriteSavedSensitivityToRegistry(params.sensitivityLevel);
 			}
@@ -592,25 +594,25 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			bSuccess = ::SystemParametersInfo(SPI_SETTOUCHPADPARAMETERS, sizeof(params), &params, 0);
 			if (!bSuccess)
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("ApplyForceMaxTouchpadSensitivity SystemParametersInfo SPI_SETTOUCHPADPARAMETERS failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "ApplyForceMaxTouchpadSensitivity SystemParametersInfo SPI_SETTOUCHPADPARAMETERS failed");
 				return;
 			}
 
 			// If we want to send the WM_SETTINGCHANGE message without blocking this should do it:
 			//SendNotifyMessage(HWND_BROADCAST, WM_SETTINGCHANGE, SPI_SETTOUCHPADPARAMETERS, 0);
 
-			UE_LOG(LogWindowsTouchpad, Log, TEXT("ApplyForceMaxTouchpadSensitivity sucessfully set sensitivity to MOST_SENSITIVE"));
+			UE_LOGF(LogWindowsTouchpad, Log, "ApplyForceMaxTouchpadSensitivity sucessfully set sensitivity to MOST_SENSITIVE");
 		}
 		break;
 		case EForceMaxTouchpadSensitivityMode::SetMaxTouchpadSensitivity:
 		{
 			if (!SetMaxTouchpadSensitivity(true))
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("ApplyForceMaxTouchpadSensitivity SetMaxTouchpadSensitivity Failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "ApplyForceMaxTouchpadSensitivity SetMaxTouchpadSensitivity Failed");
 			}
 			else
 			{
-				UE_LOG(LogWindowsTouchpad, Log, TEXT("ApplyForceMaxTouchpadSensitivity SetMaxTouchpadSensitivity set to true"));
+				UE_LOGF(LogWindowsTouchpad, Log, "ApplyForceMaxTouchpadSensitivity SetMaxTouchpadSensitivity set to true");
 			}
 		}
 		break;
@@ -618,12 +620,12 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			check(false);
 			break;
 		}
-		UE_LOG(LogWindowsTouchpad, Verbose, TEXT("ApplyForceMaxTouchpadSensitivity Completed."));
+		UE_LOGF(LogWindowsTouchpad, Verbose, "ApplyForceMaxTouchpadSensitivity Completed.");
 	}
 
 	void RemoveForceMaxTouchpadSensitivity()
 	{
-		UE_LOG(LogWindowsTouchpad, Verbose, TEXT("RemoveForceMaxTouchpadSensitivity Starting."));
+		UE_LOGF(LogWindowsTouchpad, Verbose, "RemoveForceMaxTouchpadSensitivity Starting.");
 		check(IsInGameThread());
 
 		switch (GetForceMaxTouchpadSensitivityMode())
@@ -632,7 +634,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			check(false);
 			break;
 		case EForceMaxTouchpadSensitivityMode::DoNothing:
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("RemoveForceMaxTouchpadSensitivity DoNothing"));
+			UE_LOGF(LogWindowsTouchpad, Verbose, "RemoveForceMaxTouchpadSensitivity DoNothing");
 			break;
 		case EForceMaxTouchpadSensitivityMode::SetTouchpadParameters:
 		{
@@ -645,7 +647,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			}
 
 			// Note: we will get the params, change just the one, then write them back so that the reserved param block is preserved.
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("RemoveForceMaxTouchpadSensitivity reverting to SavedSensitivity %i"), LocalSavedSensitivity);
+			UE_LOGF(LogWindowsTouchpad, Verbose, "RemoveForceMaxTouchpadSensitivity reverting to SavedSensitivity %i", LocalSavedSensitivity);
 
 			// Get the user's touchpad settings.
 			TOUCHPAD_PARAMETERS_V0 params = {};
@@ -653,7 +655,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			BOOL bSuccess = ::SystemParametersInfo(SPI_GETTOUCHPADPARAMETERS, sizeof(params), &params, 0);
 			if (!bSuccess)
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("RemoveForceMaxTouchpadSensitivity SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "RemoveForceMaxTouchpadSensitivity SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed");
 				return;
 			}
 
@@ -669,7 +671,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			bSuccess = ::SystemParametersInfo(SPI_SETTOUCHPADPARAMETERS, sizeof(params), &params, 0);
 			if (!bSuccess)
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("RemoveForceMaxTouchpadSensitivity SystemParametersInfo SPI_SETTOUCHPADPARAMETERS failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "RemoveForceMaxTouchpadSensitivity SystemParametersInfo SPI_SETTOUCHPADPARAMETERS failed");
 				return;
 			}
 
@@ -679,7 +681,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			// We have removed our sensitivity change, so we can clear the registry saved value.
 			ClearSavedSensitivityFromRegistry();
 
-			UE_LOG(LogWindowsTouchpad, Log, TEXT("RemoveForceMaxTouchpadSensitivity sucessfully reverted to SavedSensitivity %i"), LocalSavedSensitivity);
+			UE_LOGF(LogWindowsTouchpad, Log, "RemoveForceMaxTouchpadSensitivity sucessfully reverted to SavedSensitivity %i", LocalSavedSensitivity);
 
 		}
 		break;
@@ -687,11 +689,11 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 		{
 			if (!SetMaxTouchpadSensitivity(false))
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("RemoveForceMaxTouchpadSensitivity SetMaxTouchpadSensitivity Failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "RemoveForceMaxTouchpadSensitivity SetMaxTouchpadSensitivity Failed");
 			}
 			else
 			{
-				UE_LOG(LogWindowsTouchpad, Log, TEXT("ApplyForceMaxTouchpadSensitivity SetMaxTouchpadSensitivity set to false"));
+				UE_LOGF(LogWindowsTouchpad, Log, "ApplyForceMaxTouchpadSensitivity SetMaxTouchpadSensitivity set to false");
 			}		
 		}
 		break;
@@ -699,7 +701,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			check(false);
 			break;
 		}
-		UE_LOG(LogWindowsTouchpad, Verbose, TEXT("RemoveForceMaxTouchpadSensitivity Completed."));
+		UE_LOGF(LogWindowsTouchpad, Verbose, "RemoveForceMaxTouchpadSensitivity Completed.");
 	}
 
 	// Note: this function could be called from threads other than the main game thread.
@@ -709,7 +711,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 	{
 		if (bForceMaxTouchpadSensitivity)
 		{
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("RemoveForceMaxTouchpadSensitivityOnErrorShutdown Starting."));
+			UE_LOGF(LogWindowsTouchpad, Verbose, "RemoveForceMaxTouchpadSensitivityOnErrorShutdown Starting.");
 
 			TOUCHPAD_SENSITIVITY_LEVEL LocalSavedSensitivity = ForceMaxTouchpadSensitivity_SavedSensitivity.load();
 
@@ -722,7 +724,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			// At this point we have a saved sensitivity value that it makes sense to restore.
 
 			// Note: we will get the params, change just the one, then write them back so that the reserved param block is preserved.
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("RemoveForceMaxTouchpadSensitivityOnErrorShutdown reverting to SavedSensitivity %i"), LocalSavedSensitivity);
+			UE_LOGF(LogWindowsTouchpad, Verbose, "RemoveForceMaxTouchpadSensitivityOnErrorShutdown reverting to SavedSensitivity %i", LocalSavedSensitivity);
 
 			// Get the user's touchpad settings.
 			TOUCHPAD_PARAMETERS_V0 params = {};
@@ -730,7 +732,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			BOOL bSuccess = ::SystemParametersInfo(SPI_GETTOUCHPADPARAMETERS, sizeof(params), &params, 0 /*fWinIni*/);
 			if (!bSuccess)
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("RemoveForceMaxTouchpadSensitivityOnErrorShutdown SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "RemoveForceMaxTouchpadSensitivityOnErrorShutdown SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed");
 				return;
 			}
 
@@ -744,18 +746,18 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			bSuccess = ::SystemParametersInfo(SPI_SETTOUCHPADPARAMETERS, sizeof(params), &params, 0);
 			if (!bSuccess)
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("RemoveForceMaxTouchpadSensitivityOnErrorShutdown SystemParametersInfo SPI_SETTOUCHPADPARAMETERS failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "RemoveForceMaxTouchpadSensitivityOnErrorShutdown SystemParametersInfo SPI_SETTOUCHPADPARAMETERS failed");
 				return;
 			}
-			UE_LOG(LogWindowsTouchpad, Log, TEXT("RemoveForceMaxTouchpadSensitivityOnErrorShutdown sucessfully reverted to SavedSensitivity %i"), LocalSavedSensitivity);
+			UE_LOGF(LogWindowsTouchpad, Log, "RemoveForceMaxTouchpadSensitivityOnErrorShutdown sucessfully reverted to SavedSensitivity %i", LocalSavedSensitivity);
 		}
-		UE_LOG(LogWindowsTouchpad, Verbose, TEXT("RemoveForceMaxTouchpadSensitivityOnErrorShutdown Completed."));
+		UE_LOGF(LogWindowsTouchpad, Verbose, "RemoveForceMaxTouchpadSensitivityOnErrorShutdown Completed.");
 	}
 
 	// Note that the other thee app event hooks only need to do anything in EForceMaxTouchpadSensitivityMode::SetTouchpadParameters
 	void HandleStartupApp()
 	{
-		UE_LOG(LogWindowsTouchpad, Verbose, TEXT("HandleStartupApp"));
+		UE_LOGF(LogWindowsTouchpad, Verbose, "HandleStartupApp");
 		CacheForceMaxTouchpadSensitivityMode();
 		if (bForceMaxTouchpadSensitivity)
 		{
@@ -767,7 +769,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 	{
 		if (bForceMaxTouchpadSensitivity && (GetForceMaxTouchpadSensitivityMode() == EForceMaxTouchpadSensitivityMode::SetTouchpadParameters))
 		{
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("HandleActivateApp %i"), bActivate);
+			UE_LOGF(LogWindowsTouchpad, Verbose, "HandleActivateApp %i", bActivate);
 			if (bActivate)
 			{
 				ApplyForceMaxTouchpadSensitivity();
@@ -783,7 +785,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 	{
 		if (bForceMaxTouchpadSensitivity && (GetForceMaxTouchpadSensitivityMode() == EForceMaxTouchpadSensitivityMode::SetTouchpadParameters))
 		{
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("HandleDestroyApplication"));
+			UE_LOGF(LogWindowsTouchpad, Verbose, "HandleDestroyApplication");
 			RemoveForceMaxTouchpadSensitivity();
 		}
 	}
@@ -792,7 +794,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 	{
 		if (bForceMaxTouchpadSensitivity && (GetForceMaxTouchpadSensitivityMode() == EForceMaxTouchpadSensitivityMode::SetTouchpadParameters))
 		{
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("HandleShutDownAfterError"));
+			UE_LOGF(LogWindowsTouchpad, Verbose, "HandleShutDownAfterError");
 			RemoveForceMaxTouchpadSensitivityOnErrorShutdown();
 		}
 	}
@@ -811,13 +813,13 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			// If the cvar value has been changed we need to put it into effect.
 			if (bForceMaxTouchpadSensitivity)
 			{
-				UE_LOG(LogWindowsTouchpad, Verbose, TEXT("WindowsApplication.ForceMaxTouchpadSensitivity CVarSinkHandler calling ApplyForceMaxTouchpadSensitivity"));
+				UE_LOGF(LogWindowsTouchpad, Verbose, "WindowsApplication.ForceMaxTouchpadSensitivity CVarSinkHandler calling ApplyForceMaxTouchpadSensitivity");
 				CacheForceMaxTouchpadSensitivityMode();
 				ApplyForceMaxTouchpadSensitivity();
 			}
 			else
 			{
-				UE_LOG(LogWindowsTouchpad, Verbose, TEXT("WindowsApplication.ForceMaxTouchpadSensitivity CVarSinkHandler calling RemoveForceMaxTouchpadSensitivity"));
+				UE_LOGF(LogWindowsTouchpad, Verbose, "WindowsApplication.ForceMaxTouchpadSensitivity CVarSinkHandler calling RemoveForceMaxTouchpadSensitivity");
 				RemoveForceMaxTouchpadSensitivity();
 			}
 		}
@@ -976,14 +978,14 @@ namespace UE::WindowsApplication::RawInputThread
 			}
 			else
 			{
-				UE_LOG(LogWindowsDesktop, Error, TEXT("Could not CreateWindowW for the raw input thread. Error code: %u"), GetLastError());
+				UE_LOGF(LogWindowsDesktop, Error, "Could not CreateWindowW for the raw input thread. Error code: %u", GetLastError());
 			}
 
 			UnregisterClassW(wc.lpszClassName, InstanceHandle);
 		}
 		else
 		{
-			UE_LOG(LogWindowsDesktop, Error, TEXT("Could not RegisterClassW for the raw input thread. Error code: %u"), GetLastError());
+			UE_LOGF(LogWindowsDesktop, Error, "Could not RegisterClassW for the raw input thread. Error code: %u", GetLastError());
 		}
 
 		// Unblocks game thread on failure, redundant on success
@@ -1036,7 +1038,7 @@ namespace UE::WindowsApplication::RawInputThread
 			RawInputDevice.dwFlags = RIDEV_NOLEGACY;
 			RawInputDevice.hwndTarget = WindowHandle;
 			bRegistered = ::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE)) == TRUE;
-			UE_LOG(LogWindowsRawInputThread, Verbose, TEXT("WindowsApplication.UseWorkerThreadForRawInput CVarSinkHandler registering worker thread for input: bRegistered=%d"), (int)bRegistered);
+			UE_LOGF(LogWindowsRawInputThread, Verbose, "WindowsApplication.UseWorkerThreadForRawInput CVarSinkHandler registering worker thread for input: bRegistered=%d", (int)bRegistered);
 		}
 	}
 
@@ -1050,7 +1052,7 @@ namespace UE::WindowsApplication::RawInputThread
 			RawInputDevice.dwFlags = RIDEV_REMOVE;
 			RawInputDevice.hwndTarget = NULL;
 			bRegistered = ::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE)) != TRUE;
-			UE_LOG(LogWindowsRawInputThread, Verbose, TEXT("WindowsApplication.UseWorkerThreadForRawInput CVarSinkHandler unregistering worker thread for input: bRegistered=%d"), (int)bRegistered);
+			UE_LOGF(LogWindowsRawInputThread, Verbose, "WindowsApplication.UseWorkerThreadForRawInput CVarSinkHandler unregistering worker thread for input: bRegistered=%d", (int)bRegistered);
 		}
 
 		SetEvent(UnregisterEvent);
@@ -1107,7 +1109,7 @@ namespace UE::WindowsApplication::RawInputThread
 			}
 			else
 			{
-				UE_LOG(LogWindowsDesktop, Error, TEXT("Could not events for the raw input thread. Error code: %u"), GetLastError());
+				UE_LOGF(LogWindowsDesktop, Error, "Could not events for the raw input thread. Error code: %u", GetLastError());
 
 				if (UnregisterEvent)
 				{
@@ -1175,9 +1177,9 @@ namespace UE::WindowsApplication::RawInputThread
 
 namespace UE::WindowsInput
 {
-	static const FName InputClassName = TEXT("WindowsApplication");
-	static const FString KBMInputHardwareName = TEXT("KBM");
-	static const FString TouchInputHardwareName = TEXT("MobileTouch");
+	static const FName InputClassName = "WindowsApplication";
+	static const FString KBMInputHardwareName = "KBM";
+	static const FString TouchInputHardwareName = "MobileTouch";
 };
 
 static bool ShouldSimulateRawInput()
@@ -1209,7 +1211,6 @@ FWindowsApplication::FWindowsApplication( const HINSTANCE HInstance, const HICON
 		TEXT( "Slate.DeferWindowsMessageProcessing" ),
 		bAllowedToDeferMessageProcessing,
 		TEXT( "Whether windows message processing is deferred until tick or if they are processed immediately" ) )
-	, bInModalSizeLoop( false )
 #if WITH_ACCESSIBILITY && UE_WINDOWS_USING_UIA
 	, UIAManager(new FWindowsUIAManager(*this))
 #endif
@@ -1220,6 +1221,8 @@ FWindowsApplication::FWindowsApplication( const HINSTANCE HInstance, const HICON
 	, ClipCursorRect()
 	, RepeatTime{}
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FWindowsApplication::FWindowsApplication);
+
 	FMemory::Memzero(ModifierKeyState, EModifierKey::Count);
 
 	// Disable the process from being showing "ghosted" not responding messages during slow tasks
@@ -1233,16 +1236,6 @@ FWindowsApplication::FWindowsApplication( const HINSTANCE HInstance, const HICON
 	// Initialize OLE for Drag and Drop support.
 	CA_SUPPRESS(6031);
 	OleInitialize( NULL );
-
-#if !USING_ADDRESS_SANITISER
-	// Disabled under AddressSanitizer as otherwise AddresSanitizer catches an issue in the cleanup code
-	// of one of the input method Microsoft DLLs during shutdown
-	TextInputMethodSystem = MakeShareable( new FWindowsTextInputMethodSystem );
-	if(!TextInputMethodSystem->Initialize())
-	{
-		TextInputMethodSystem.Reset();
-	}
-#endif
 
 	TaskbarList = FTaskbarList::Create();
 
@@ -1323,6 +1316,17 @@ FWindowsApplication::FWindowsApplication( const HINSTANCE HInstance, const HICON
 	if (FPlatformProcess::SupportsMultithreading())
 	{
 		UE::WindowsApplication::RawInputThread::FWindowsRawInputRunnable::Initialize(HInstance);
+	}
+
+	// Register the keyboard and mouse device immediately so callers can look up
+	// hardware metadata from FInputDeviceRegistry before the first tick.
+	{
+		const FInputDeviceId KBMDeviceId = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+		FInputDeviceDescriptor Desc;
+		Desc.InputDeviceName          = UE::WindowsInput::InputClassName;
+		Desc.HardwareDeviceHandle     = KBMDeviceId;
+		Desc.HardwareDeviceIdentifier = FName(*UE::WindowsInput::KBMInputHardwareName);
+		FInputDeviceRegistry::RegisterDevice(Desc);
 	}
 }
 
@@ -1484,24 +1488,13 @@ FWindowsApplication::~FWindowsApplication()
 		TextInputMethodSystem->Terminate();
 	}
 
-	if (bAsyncCursorTaskActive)
-	{
-		const UE::FEventCountToken Token = AsyncCursorEventCount.PrepareWait();
-		if (bAsyncCursorTaskActive)
-		{
-			AsyncCursorEventCount.Wait(Token);
-		}
-	}
-
-	AsyncCursorTask.Wait();
-
 	::CoUninitialize();
 	OleUninitialize();
 }
 
 TSharedRef< FGenericWindow > FWindowsApplication::MakeWindow() 
 { 
-	return FWindowsWindow::Make(); 
+	return FWindowsWindow::Make();
 }
 
 void FWindowsApplication::InitializeWindow( const TSharedRef< FGenericWindow >& InWindow, const TSharedRef< FGenericWindowDefinition >& InDefinition, const TSharedPtr< FGenericWindow >& InParent, const bool bShowImmediately )
@@ -1511,6 +1504,19 @@ void FWindowsApplication::InitializeWindow( const TSharedRef< FGenericWindow >& 
 
 	Windows.Add( Window );
 	Window->Initialize( this, InDefinition, InstanceHandle, ParentWindow, bShowImmediately );
+
+#if !USING_ADDRESS_SANITISER
+	// Disabled under AddressSanitizer as otherwise AddresSanitizer catches an issue in the cleanup code
+	// of one of the input method Microsoft DLLs during shutdown
+	static const bool InitInputMethodSystem = [this] {
+		TextInputMethodSystem = MakeShareable(new FWindowsTextInputMethodSystem);
+		if (!TextInputMethodSystem->Initialize())
+		{
+			TextInputMethodSystem.Reset();
+		}
+		return true;
+	}();
+#endif
 }
 
 void FWindowsApplication::SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler )
@@ -1594,52 +1600,15 @@ bool FWindowsApplication::IsCursorDirectlyOverSlateWindow() const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_IsCursorDirectlyOverSlateWindow);
 
-	FRWScopeLock Lock(AsyncCursorRWLock, SLT_ReadOnly);
-	if (bAsyncCursorPosValid)
+	POINT CursorPos;
+	if (::GetCursorPos(&CursorPos))
 	{
-		TSharedPtr< FWindowsWindow > SlateWindowUnderCursor = FindWindowByHWND(Windows, AsyncCursorWindowHandle);
+		const HWND hWnd = ::WindowFromPoint(CursorPos);
+		const TSharedPtr<FWindowsWindow> SlateWindowUnderCursor = FindWindowByHWND(Windows, hWnd);
 		return SlateWindowUnderCursor.IsValid();
 	}
 
 	return false;
-}
-
-bool FWindowsApplication::StaticGetCursorPosition(POINT& OutCursorPos)
-{
-	return WindowsApplication ? WindowsApplication->GetCursorPosition(OutCursorPos) : false;
-}
-
-bool FWindowsApplication::GetCursorPosition(POINT& OutCursorPos)
-{
-	FRWScopeLock Lock(AsyncCursorRWLock, SLT_ReadOnly);
-	OutCursorPos = AsyncCursorPos;
-	return bAsyncCursorPosValid;
-}
-
-void FWindowsApplication::StaticForceUpdateAsyncCursor()
-{
-	if (WindowsApplication)
-	{
-		WindowsApplication->ForceUpdateAsyncCursor();
-	}
-}
-
-void FWindowsApplication::ForceUpdateAsyncCursor()
-{
-	// Querying outside of the lock can cause reordering:
-	// - Query for cursor info here
-	// - Async task queries for cursor info and updates members under lock
-	// - Members are updated here under lock with stale info
-	// The reason we don't query under lock here is that Win32 calls from the game thread can enter our WndProc and access AsyncCursorRWLock recursively and hang.
-	// We could add lock tracking to avoid grabbing the recursive lock if allowing a little reordering turns out to be fatal.
-	POINT CursorPos;
-	const BOOL bCursorPosValid = ::GetCursorPos(&CursorPos);
-	const HWND CursorWindowHandle = bCursorPosValid ? ::WindowFromPoint(CursorPos) : NULL;
-
-	FRWScopeLock Lock(AsyncCursorRWLock, SLT_Write);
-	bAsyncCursorPosValid = bCursorPosValid;
-	AsyncCursorPos = CursorPos;
-	AsyncCursorWindowHandle = CursorWindowHandle;
 }
 
 void FWindowsApplication::SetCapture( const TSharedPtr< FGenericWindow >& InWindow )
@@ -1679,7 +1648,7 @@ void FWindowsApplication::SetHighPrecisionMouseMode( const bool Enable, const TS
 
 			::GetClipCursor(&ClipCursorRect);
 
-			//UE_LOG(LogWindowsDesktop, Log, TEXT("Entering High Precision to Top: %d Bottom: %d Left: %d Right: %d ---- Starting x: %d y: %d"), ClipCursorRect.top, ClipCursorRect.bottom, ClipCursorRect.left, ClipCursorRect.right, CursorPos.x, CursorPos.y);
+			//UE_LOGF(LogWindowsDesktop, Log, "Entering High Precision to Top: %d Bottom: %d Left: %d Right: %d ---- Starting x: %d y: %d", ClipCursorRect.top, ClipCursorRect.bottom, ClipCursorRect.left, ClipCursorRect.right, CursorPos.x, CursorPos.y);
 
 			LastCursorPoint = FIntPoint(CursorPos.x, CursorPos.y);
 
@@ -1721,7 +1690,7 @@ void FWindowsApplication::RegisterHighPrecisionMouseMode()
 		RawInputDevice.dwFlags = 0;
 		RawInputDevice.hwndTarget = HighPrecisionMouseInputWindowHandle;
 		const BOOL bRegistered = ::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
-		UE_LOG(LogWindowsDesktop, Verbose, TEXT("Registering game thread for raw input: %d"), bRegistered);
+		UE_LOGF(LogWindowsDesktop, Verbose, "Registering game thread for raw input: %d", bRegistered);
 	}
 
 	bCachedUseWorkerThreadForRawInput = bUseWorkerThreadForRawInputLocal;
@@ -1744,7 +1713,7 @@ void FWindowsApplication::UnregisterHighPrecisionMouseMode()
 		RawInputDevice.dwFlags = RIDEV_REMOVE;
 		RawInputDevice.hwndTarget = NULL;
 		const BOOL bUnregistered = ::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
-		UE_LOG(LogWindowsDesktop, Verbose, TEXT("Unregistering game thread for raw input: %d"), bUnregistered);
+		UE_LOGF(LogWindowsDesktop, Verbose, "Unregistering game thread for raw input: %d", bUnregistered);
 
 		// Flush inputs on window thread (and other Windows messages)
 		MSG Message;
@@ -1805,19 +1774,19 @@ FPlatformRect FWindowsApplication::GetWorkAreaFromOS( const FPlatformRect& Curre
  * @param OutHeight - Reference to output variable for monitor native height
  * @returns 'true' if data was extracted successfully, 'false' otherwise
  **/
-static bool GetMonitorSizeFromEDID(const HKEY hDevRegKey, int32& OutWidth, int32& OutHeight, int32& OutDPI)
+static bool GetMonitorSizeFromEDID(const HKEY hDevRegKey, int32& OutWidth, int32& OutHeight)
 {	
 	static const uint32 NameSize = 512;
 	static TCHAR ValueName[NameSize];
 
 	DWORD Type;
-	DWORD ActualValueNameLength = NameSize;
 
 	BYTE EDIDData[1024];
-	DWORD EDIDSize = sizeof(EDIDData);
 
 	for (LONG i = 0, RetValue = ERROR_SUCCESS; RetValue != ERROR_NO_MORE_ITEMS; ++i)
 	{
+		DWORD ActualValueNameLength = NameSize;
+		DWORD EDIDSize = sizeof(EDIDData);
 		RetValue = RegEnumValue ( hDevRegKey, 
 			i, 
 			&ValueName[0],
@@ -1825,7 +1794,7 @@ static bool GetMonitorSizeFromEDID(const HKEY hDevRegKey, int32& OutWidth, int32
 			EDIDData,
 			&EDIDSize);
 
-		if (RetValue != ERROR_SUCCESS || (FCString::Strcmp(ValueName, TEXT("EDID")) != 0))
+		if (RetValue != ERROR_SUCCESS || (FCString::Strcmp(ValueName, TEXT("EDID")) != 0) || (EDIDSize < 62))
 		{
 			continue;
 		}
@@ -1837,41 +1806,19 @@ static bool GetMonitorSizeFromEDID(const HKEY hDevRegKey, int32& OutWidth, int32
 		OutWidth = ((EDIDData[DetailTimingDescriptorStartIndex+4] >> 4) << 8) | EDIDData[DetailTimingDescriptorStartIndex+2];
 		OutHeight = ((EDIDData[DetailTimingDescriptorStartIndex+7] >> 4) << 8) | EDIDData[DetailTimingDescriptorStartIndex+5];
 
-		const int32 HorizontalSizeOffset = 21;
-		const int32 VerticalSizeOffset = 22;
-		const float CmToInch = 0.393701f;
-
-		if (EDIDData[HorizontalSizeOffset] > 0 && EDIDData[VerticalSizeOffset] > 0)
-		{
-			float PhysicalWidth = CmToInch * (float)EDIDData[HorizontalSizeOffset];
-			float PhysicalHeight = CmToInch * (float)EDIDData[VerticalSizeOffset];
-
-			int32 HDpi = FMath::TruncToInt((float)OutWidth / PhysicalWidth);
-			int32 VDpi = FMath::TruncToInt((float)OutHeight / PhysicalHeight);
-
-			OutDPI = (HDpi + VDpi) / 2;
-		}
-		else
-		{
-			OutDPI = 0;
-		}
-
 		return true; // valid EDID found
 	}
 
 	return false; // EDID not found
 }
 
-/**
- * Locate registry record for the given display device ID and extract native size information
- * @param TargetDevID - Name of taret device
- * @praam OutWidth - Reference to output variable for monitor native width
- * @praam OutHeight - Reference to output variable for monitor native height
- * @returns TRUE if data was extracted successfully, FALSE otherwise
- **/
-inline bool GetSizeForDevID(const FString& TargetDevID, int32& Width, int32& Height, int32& DPI)
+static void GetMonitorInfoSetupAPI(const FString& HardwareID, TOptional<FIntPoint>& NativeResolution, FString& FriendlyName)
 {
-	static const GUID ClassMonitorGuid = {0x4d36e96e, 0xe325, 0x11ce, {0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18}};
+	static constexpr GUID ClassMonitorGuid = {0x4d36e96e, 0xe325, 0x11ce, {0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18}};
+
+	// Could include <Devpkey.h> instead of copying here, but INITGUID behavior seems to diverge between editor and client, and would need a solve.
+	static constexpr DEVPROPKEY DEVPKEY_Device_HardwareIds = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 3};
+	static constexpr DEVPROPKEY DEVPKEY_Device_FriendlyName = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
 
 	HDEVINFO DevInfo = SetupDiGetClassDevsEx(
 		&ClassMonitorGuid, //class GUID
@@ -1882,69 +1829,197 @@ inline bool GetSizeForDevID(const FString& TargetDevID, int32& Width, int32& Hei
 		NULL,
 		NULL);
 
-	if (NULL == DevInfo)
+	if (DevInfo != INVALID_HANDLE_VALUE)
 	{
-		return false;
-	}
-
-	bool bRes = false;
-
-	for (ULONG MonitorIndex = 0; ERROR_NO_MORE_ITEMS != GetLastError(); ++MonitorIndex)
-	{ 
-		SP_DEVINFO_DATA DevInfoData;
-		ZeroMemory(&DevInfoData, sizeof(DevInfoData));
+		bool bFound = false;
+		SP_DEVINFO_DATA DevInfoData{};
 		DevInfoData.cbSize = sizeof(DevInfoData);
-
-		if (SetupDiEnumDeviceInfo(DevInfo, MonitorIndex, &DevInfoData) == TRUE)
+		for (ULONG MonitorIndex = 0; SetupDiEnumDeviceInfo(DevInfo, MonitorIndex, &DevInfoData); ++MonitorIndex)
 		{
-			TCHAR Buffer[MAX_DEVICE_ID_LEN];
-			if (CM_Get_Device_ID(DevInfoData.DevInst, Buffer, MAX_DEVICE_ID_LEN, 0) == CR_SUCCESS)
+			DEVPROPTYPE PropertyType;
+			DWORD RequiredSize;
+			if (!SetupDiGetDeviceProperty(DevInfo, &DevInfoData, &DEVPKEY_Device_HardwareIds, &PropertyType, nullptr, 0, &RequiredSize, 0) && (GetLastError() == ERROR_INSUFFICIENT_BUFFER))
 			{
-				FString DevID(Buffer);
-				DevID.MidInline(8, DevID.Find(TEXT("\\"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 9) - 8, EAllowShrinking::No);
-				if (DevID == TargetDevID)
+				TArray<WCHAR> HardwareIDsBuffer;
+				HardwareIDsBuffer.SetNum((RequiredSize + 1) / 2);
+				if (SetupDiGetDeviceProperty(DevInfo, &DevInfoData, &DEVPKEY_Device_HardwareIds, &PropertyType, (PBYTE)HardwareIDsBuffer.GetData(), RequiredSize, nullptr, 0))
 				{
-					HKEY hDevRegKey = SetupDiOpenDevRegKey(DevInfo, &DevInfoData, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_READ);
-
-					if (hDevRegKey && hDevRegKey != INVALID_HANDLE_VALUE)
+					int32 Cursor = 0;
+					while ((Cursor < HardwareIDsBuffer.Num()) && HardwareIDsBuffer[Cursor])
 					{
-						bRes = GetMonitorSizeFromEDID(hDevRegKey, Width, Height, DPI);
-						RegCloseKey(hDevRegKey);
+						if (HardwareID == &HardwareIDsBuffer[Cursor])
+						{
+							bFound = true;
+							break;
+						}
+
+						// Move cursor to null terminator
+						do
+						{
+							++Cursor;
+						}
+						while ((Cursor < HardwareIDsBuffer.Num()) && HardwareIDsBuffer[Cursor]);
+
+						// Move cursor to next string
+						++Cursor;
+					}
+
+					if (bFound)
+					{
+						HKEY hDevRegKey = SetupDiOpenDevRegKey(DevInfo, &DevInfoData, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_READ);
+						if (hDevRegKey && hDevRegKey != INVALID_HANDLE_VALUE)
+						{
+							int32 NativeWidth, NativeHeight;
+							if (GetMonitorSizeFromEDID(hDevRegKey, NativeWidth, NativeHeight))
+							{
+								NativeResolution = FIntPoint(NativeWidth, NativeHeight);
+							}
+
+							if (!SetupDiGetDeviceProperty(DevInfo, &DevInfoData, &DEVPKEY_Device_FriendlyName, &PropertyType, nullptr, 0, &RequiredSize, 0) && (GetLastError() == ERROR_INSUFFICIENT_BUFFER))
+							{
+								TArray<WCHAR> FriendlyNameBuffer;
+								FriendlyNameBuffer.SetNum((RequiredSize + 1) / 2);
+								if (SetupDiGetDeviceProperty(DevInfo, &DevInfoData, &DEVPKEY_Device_FriendlyName, &PropertyType, (PBYTE)FriendlyNameBuffer.GetData(), RequiredSize, nullptr, 0))
+								{
+									FriendlyName = FriendlyNameBuffer.GetData();
+								}
+							}
+
+							RegCloseKey(hDevRegKey);
+						}
+
+						break;
+					}
+				}
+			}
+
+			// Just in case SetupDiEnumDeviceInfo could modify this value.
+			DevInfoData.cbSize = sizeof(DevInfoData);
+		}
+		ensure(bFound || (GetLastError() == ERROR_NO_MORE_ITEMS));
+
+		SetupDiDestroyDeviceInfoList(DevInfo);
+	}
+}
+
+static void GetFriendlyNameDisplayDevices(const WCHAR DeviceName[CCHDEVICENAME], FString& FriendlyName)
+{
+	UINT32 PathCount;
+	TArray<DISPLAYCONFIG_PATH_INFO> Paths;
+	LONG Result;
+
+	do
+	{
+		constexpr UINT32 Flags = QDC_ONLY_ACTIVE_PATHS | QDC_VIRTUAL_MODE_AWARE;
+		UINT32 ModeCount;
+		Result = GetDisplayConfigBufferSizes(Flags, &PathCount, &ModeCount);
+		if (Result != ERROR_SUCCESS)
+		{
+			return;
+		}
+
+		TArray<DISPLAYCONFIG_MODE_INFO> Modes;
+		Paths.SetNum(PathCount);
+		Modes.SetNum(ModeCount);
+		Result = QueryDisplayConfig(Flags, &PathCount, Paths.GetData(), &ModeCount, Modes.GetData(), NULL);
+	} while (Result == ERROR_INSUFFICIENT_BUFFER);
+
+	if (Result == ERROR_SUCCESS)
+	{
+		for (size_t PathIndex = 0; PathIndex < PathCount; ++PathIndex)
+		{
+			const DISPLAYCONFIG_PATH_INFO& Path = Paths[PathIndex];
+			DISPLAYCONFIG_SOURCE_DEVICE_NAME SourceName;
+			SourceName.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+			SourceName.header.size = sizeof(SourceName);
+			SourceName.header.adapterId = Path.sourceInfo.adapterId;
+			SourceName.header.id = Path.sourceInfo.id;
+			if ((DisplayConfigGetDeviceInfo(&SourceName.header) == ERROR_SUCCESS) &&
+				(FCString::Strcmp(DeviceName, SourceName.viewGdiDeviceName) == 0)) //-V614
+			{
+				DISPLAYCONFIG_TARGET_DEVICE_NAME TargetName;
+				TargetName.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+				TargetName.header.size = sizeof(TargetName);
+				TargetName.header.adapterId = Path.targetInfo.adapterId;
+				TargetName.header.id = Path.targetInfo.id;
+				if (DisplayConfigGetDeviceInfo(&TargetName.header) == ERROR_SUCCESS)
+				{
+					if (TargetName.flags.friendlyNameFromEdid)
+					{
+						FriendlyName = TargetName.monitorFriendlyDeviceName;
 						break;
 					}
 				}
 			}
 		}
 	}
-
-	if (SetupDiDestroyDeviceInfoList(DevInfo) == FALSE)
-	{
-		bRes = false;
-	}
-
-	return bRes;
 }
 
+static bool GetMonitorDetails(HMONITOR Monitor, const FString& DeviceID, FString& FriendlyName, int32& NativeWidth, int32& NativeHeight, int32& DPI)
+{
+	MONITORINFOEX MonitorInfoEx;
+	MonitorInfoEx.cbSize = sizeof(MonitorInfoEx);
+	if (GetMonitorInfo(Monitor, &MonitorInfoEx))
+	{
+		TOptional<FIntPoint> NativeResolution;
+		FString FriendlyNameFallback;
+		const int32 BackslashIndex = DeviceID.Find(TEXT("\\"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 9);
+		GetMonitorInfoSetupAPI((BackslashIndex != INDEX_NONE) ? DeviceID.Left(BackslashIndex) : DeviceID, NativeResolution, FriendlyNameFallback);
+
+		if (NativeResolution.IsSet())
+		{
+			NativeWidth = NativeResolution->X;
+			NativeHeight = NativeResolution->Y;
+		}
+		else
+		{
+			NativeWidth = MonitorInfoEx.rcMonitor.right - MonitorInfoEx.rcMonitor.left;
+			NativeHeight = MonitorInfoEx.rcMonitor.bottom - MonitorInfoEx.rcMonitor.top;
+		}
+
+		GetFriendlyNameDisplayDevices(MonitorInfoEx.szDevice, FriendlyName);
+		if (FriendlyName.IsEmpty())
+		{
+			FriendlyName = FriendlyNameFallback;
+		}
+
+		DPI = FWindowsPlatformApplicationMisc::GetMonitorDPI(Monitor);
+
+		return true;
+	}
+
+	return false;
+}
+
+struct MonitorUserData
+{
+	FMonitorInfo* Info = nullptr;
+	HMONITOR NativeHandle = NULL;
+};
 static BOOL CALLBACK MonitorEnumProc(HMONITOR Monitor, HDC MonitorDC, LPRECT Rect, LPARAM UserData)
 {
 	MONITORINFOEX MonitorInfoEx;
 	MonitorInfoEx.cbSize = sizeof(MonitorInfoEx);	
-	GetMonitorInfo(Monitor, &MonitorInfoEx);
-
-	FMonitorInfo* Info = (FMonitorInfo*)UserData;
-	if (Info->Name == MonitorInfoEx.szDevice)
+	if (GetMonitorInfo(Monitor, &MonitorInfoEx))
+	{
+		MonitorUserData* Data = (MonitorUserData*)UserData;
+		FMonitorInfo* Info = Data->Info;
+		if (Info->Name == MonitorInfoEx.szDevice)
 		{
-		Info->DisplayRect.Bottom = MonitorInfoEx.rcMonitor.bottom;
-		Info->DisplayRect.Left = MonitorInfoEx.rcMonitor.left;
-		Info->DisplayRect.Right = MonitorInfoEx.rcMonitor.right;
-		Info->DisplayRect.Top = MonitorInfoEx.rcMonitor.top;
+			Info->DisplayRect.Bottom = MonitorInfoEx.rcMonitor.bottom;
+			Info->DisplayRect.Left = MonitorInfoEx.rcMonitor.left;
+			Info->DisplayRect.Right = MonitorInfoEx.rcMonitor.right;
+			Info->DisplayRect.Top = MonitorInfoEx.rcMonitor.top;
 
-		Info->WorkArea.Bottom = MonitorInfoEx.rcWork.bottom;
-		Info->WorkArea.Left = MonitorInfoEx.rcWork.left;
-		Info->WorkArea.Right = MonitorInfoEx.rcWork.right;
-		Info->WorkArea.Top = MonitorInfoEx.rcWork.top;
+			Info->WorkArea.Bottom = MonitorInfoEx.rcWork.bottom;
+			Info->WorkArea.Left = MonitorInfoEx.rcWork.left;
+			Info->WorkArea.Right = MonitorInfoEx.rcWork.right;
+			Info->WorkArea.Top = MonitorInfoEx.rcWork.top;
 
-		return FALSE;
+			Data->NativeHandle = Monitor;
+
+			return FALSE;
+		}
 	}
 
 	return TRUE;
@@ -2001,14 +2076,17 @@ static void GetMonitorsInfo(TArray<FMonitorInfo>& OutMonitorInfo)
 					!(Monitor.StateFlags & DISPLAY_DEVICE_MIRRORING_DRIVER))
 				{
 					FMonitorInfo Info;
-
 					Info.Name = DisplayDevice.DeviceName;
-					EnumDisplayMonitors(nullptr, nullptr, MonitorEnumProc, (LPARAM)&Info);
 
-					Info.ID = FString::Printf(TEXT("%s"), Monitor.DeviceID);
-					Info.Name = Info.ID.Mid (8, Info.ID.Find (TEXT("\\"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 9) - 8);
+					MonitorUserData Data{};
+					Data.Info = &Info;
+					EnumDisplayMonitors(nullptr, nullptr, MonitorEnumProc, (LPARAM)&Data);
 
-					if (GetSizeForDevID(Info.Name, Info.NativeWidth, Info.NativeHeight, Info.DPI))
+					Info.ID = Monitor.DeviceID;
+					const int32 BackslashIndex = Info.ID.Find(TEXT("\\"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 9);
+					Info.Name = (BackslashIndex != INDEX_NONE) ? Info.ID.Mid(8, BackslashIndex - 8) : Monitor.DeviceID;
+
+					if (GetMonitorDetails(Data.NativeHandle, Info.ID, Info.FriendlyName, Info.NativeWidth, Info.NativeHeight, Info.DPI))
 					{
 						// usually expected: 4:3=1.333, 16:9=1.777, 16:10=1.6, multi-monitor-wide: >2
 						bool bIsPortrait = Info.NativeWidth < Info.NativeHeight;
@@ -2018,29 +2096,15 @@ static void GetMonitorsInfo(TArray<FMonitorInfo>& OutMonitorInfo)
 							Swap(Info.NativeWidth, Info.NativeHeight);
 						}
 
-						Info.ID = Monitor.DeviceID;
 						Info.bIsPrimary = (DisplayDevice.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) > 0;
-
-						// sanity check for DPI values
-						if (Info.DPI < 96 || Info.DPI > 300)
-						{
-							// switch to default winapi value
-							Info.DPI = FWindowsPlatformApplicationMisc::GetMonitorDPI(Info);
-						}
-						else
-						{
-							// we also need to include the OS scaling value
-							const float CenterX = 0.5f * float(Info.WorkArea.Right + Info.WorkArea.Left);
-							const float CenterY = 0.5f * float(Info.WorkArea.Top + Info.WorkArea.Bottom);
-							const float DPIScaleFactor = FWindowsPlatformApplicationMisc::GetDPIScaleFactorAtPoint(CenterX, CenterY);
-							Info.DPI = (int32)((float)Info.DPI * DPIScaleFactor);
-						}
 
 						// The editor shouldn't care about lower level display resolutions. This is only necessary for fullscreen exclusive situations.
 						if (!GIsEditor)
 						{
 							Info.MaxResolution = GetMaxResolutionForDisplay(DisplayDevice, Info.NativeWidth, Info.NativeHeight);
 						}
+
+						Info.NativeHandle = Data.NativeHandle;
 
 						OutMonitorInfo.Add(Info);
 					}
@@ -2250,15 +2314,15 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 		case WM_IME_COMPOSITION:
 		case WM_IME_ENDCOMPOSITION:
 		case WM_IME_CHAR:
-			UE_LOG(LogWindowsDesktop, Verbose, TEXT("%s"), *(WindowsMessageStrings[msg]));
+			UE_LOGF(LogWindowsDesktop, Verbose, "%ls", *(WindowsMessageStrings[msg]));
 			DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam );
 			return 0;
 		case WM_IME_NOTIFY:
-			UE_LOG(LogWindowsDesktop, Verbose, TEXT("WM_IME_NOTIFY - %s"), IMNStrings.Find(IntCastChecked<uint32>(wParam)) ? *(IMNStrings[(uint32)wParam]) : nullptr);
+			UE_LOGF(LogWindowsDesktop, Verbose, "WM_IME_NOTIFY - %ls", IMNStrings.Find(IntCastChecked<uint32>(wParam)) ? *(IMNStrings[(uint32)wParam]) : nullptr);
 			DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam );
 			return 0;
 		case WM_IME_REQUEST:
-			UE_LOG(LogWindowsDesktop, Verbose, TEXT("WM_IME_REQUEST - %s"), IMRStrings.Find(IntCastChecked<uint32>(wParam)) ? *(IMRStrings[(uint32)wParam]) : nullptr);
+			UE_LOGF(LogWindowsDesktop, Verbose, "WM_IME_REQUEST - %ls", IMRStrings.Find(IntCastChecked<uint32>(wParam)) ? *(IMRStrings[(uint32)wParam]) : nullptr);
 			DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam );
 			return 0;
 			// Character
@@ -2270,7 +2334,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				if (!bConsumeAltSpace && (HIWORD(lParam) & 0x2000) != 0 && wParam == VK_SPACE)
 				{
 					// Do not handle Alt+Space so that it passes through and opens the window system menu
-					break;
 				}
 				else
 				{
@@ -2286,7 +2349,7 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				if (wParam == VK_F4)
 				{
 					// Allow alt+f4 to close the window, but write a log warning
-					UE_LOG(LogWindowsDesktop, Log, TEXT("Alt-F4 pressed!"));
+					UE_LOGF(LogWindowsDesktop, Log, "Alt-F4 pressed!");
 				}
 				// If we're consuming alt+space, pass it along
 				else if (bConsumeAltSpace || wParam != VK_SPACE)
@@ -2326,7 +2389,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				// Handled
 				return 0;
 			}
-			break;
 
 		case WM_POINTERDOWN:
 		case WM_POINTERUPDATE:
@@ -2430,12 +2492,12 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				// Let windows absorb this message if using the standard border
 				if ( wParam && !CurrentNativeEventWindow->GetDefinition().HasOSWindowBorder )
 				{
-					// Borderless game windows are not actually borderless, they have a thick border that we simply draw game content over (client
-					// rect contains the window border). When maximized Windows will bleed our border over the edges of the monitor. So that we
-					// don't draw content we are going to later discard, we change a maximized window's size and position so that the entire
-					// window rect (including the border) sits inside the monitor. The size adjustments here will be sent to WM_MOVE and
-					// WM_SIZE and the window will still be considered maximized.
-					if (CurrentNativeEventWindow->GetDefinition().Type == EWindowType::GameWindow && CurrentNativeEventWindow->IsMaximized())
+					// Borderless windows are not actually borderless: they have a thick border that we simply draw content over by making the client
+					// rect contain that border. When maximized, however, Windows forces the border to bleed over the edges of the monitor. To avoid
+					// drawing content outside of the viewable area, we counter this behavior by adjusting the size back inwards by the bleed amount,
+					// making the window and client rects again align exactly with the viewable area. The size adjustments here will be sent to
+					// WM_MOVE and WM_SIZE, but the window will still be considered maximized.
+					if (CurrentNativeEventWindow->IsMaximized())
 					{
 						// Ask the system for the window border size as this is the amount that Windows will bleed our window over the edge
 						// of our desired space. The value returned by CurrentNativeEventWindow will be incorrect for our usage here as it
@@ -2447,8 +2509,9 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 
 						// A pointer to the window size data that Windows will use is passed to us in lParam
 						LPNCCALCSIZE_PARAMS ResizingRects = (LPNCCALCSIZE_PARAMS)lParam;
-						// The first rectangle contains the client rectangle of the resized window. Decrease window size on all sides by
-						// the border size.
+
+						// The first rectangle initially contains the new window size; we are expected to overwrite this with the desired client size.
+						// Make the client inset on all sides by the bleed amount.
 						ResizingRects->rgrc[0].left += WindowInfo.cxWindowBorders;
 						ResizingRects->rgrc[0].top += WindowInfo.cxWindowBorders;
 						ResizingRects->rgrc[0].right -= WindowInfo.cxWindowBorders;
@@ -2463,17 +2526,10 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 						// A third rectangle is passed in that contains the source rectangle (client area from window pre-maximize).
 						// It's value should not be changed.
 
-						// The new window position. Pull in the window on all sides by the width of the window border so that the
-						// window fits entirely on screen. We'll draw over these borders with game content.
-						ResizingRects->lppos->x += WindowInfo.cxWindowBorders;
-						ResizingRects->lppos->y += WindowInfo.cxWindowBorders;
-						ResizingRects->lppos->cx -= 2 * WindowInfo.cxWindowBorders;
-						ResizingRects->lppos->cy -= 2 * WindowInfo.cxWindowBorders;
-
 						// Informs Windows to use the values as we altered them.
 						return WVR_VALIDRECTS;
 					}
-					else if (wParam)
+					else
 					{
 						//////////////////////////////////////////////////////
 						// Find out the schedule of when composition takes place 
@@ -2560,7 +2616,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 
 						return 0;
 					}
-					return 0;
 				}
 			}
 			break;
@@ -2582,10 +2637,13 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				{
 					MessageHandler->OnWindowAction(CurrentNativeEventWindow, bWasMaximized ? EWindowAction::Maximize : EWindowAction::Restore);
 				}
+				if (CurrentNativeEventWindowPtr->IsInModalSizeLoop())
+				{
+					MessageHandler->OnRegularWindowMovedOrResized(CurrentNativeEventWindowPtr.ToSharedRef());
+				}
 
 				return 0;
 			}
-			break;
 
 		case WM_SIZING:
 			{
@@ -2732,13 +2790,13 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 			break;
 		case WM_ENTERSIZEMOVE:
 			{
-				bInModalSizeLoop = true;
+				CurrentNativeEventWindowPtr->EnterModalSizeLoop();
 				DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam, 0, 0 );
 			}
 			break;
 		case WM_EXITSIZEMOVE:
 			{
-				bInModalSizeLoop = false;
+				CurrentNativeEventWindowPtr->ExitModalSizeLoop();
 				DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam, 0, 0 );
 			}
 			break;
@@ -2755,22 +2813,31 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				if ( FWindowsApplication::MinimizedWindowPosition != NewPosition )
 				{
 					MessageHandler->OnMovedWindow( CurrentNativeEventWindow, NewX, NewY );
-
-					return 0;
 				}
+				if (CurrentNativeEventWindowPtr->IsInModalSizeLoop())
+				{
+					MessageHandler->OnRegularWindowMovedOrResized(CurrentNativeEventWindow);
+				}
+
+				return 0;
 			}
-			break;
 
 		case WM_NCHITTEST:
 			{
 				// Only needed if not using the os window border as this is determined automatically
 				if( !CurrentNativeEventWindow->GetDefinition().HasOSWindowBorder )
 				{
-					RECT rcWindow;
-					GetWindowRect(hwnd, &rcWindow);
+					// Use the client area origin rather than the window rect origin so that
+					// LocalMouseX/Y aligns with the coordinate system Slate uses for ScreenPosition
+					// (set from WM_MOVE, which reports the client area top-left).
+					// For non-maximized borderless windows the two are identical, but when maximized
+					// WM_NCCALCSIZE inserts the client rect inward by the resize-border bleed amount,
+					// so GetWindowRect().top != client origin, causing an 8-px hit-test offset.
+					POINT ClientOrigin = { 0, 0 };
+					::ClientToScreen(hwnd, &ClientOrigin);
 
-					const int32 LocalMouseX = (int)(short)(LOWORD(lParam)) - rcWindow.left;
-					const int32 LocalMouseY = (int)(short)(HIWORD(lParam)) - rcWindow.top;
+					const int32 LocalMouseX = (int)(short)(LOWORD(lParam)) - ClientOrigin.x;
+					const int32 LocalMouseY = (int)(short)(HIWORD(lParam)) - ClientOrigin.y;
 					if ( CurrentNativeEventWindow->IsRegularWindow() )
 					{
 						EWindowZone::Type Zone;
@@ -2787,7 +2854,7 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 							Zone = EWindowZone::ClientArea;
 						}
 
-						static const LRESULT Results[] = {HTNOWHERE, HTTOPLEFT, HTTOP, HTTOPRIGHT, HTLEFT, HTCLIENT,
+						static const LRESULT Results[] = {HTNOWHERE, HTCLIENT, HTTOPLEFT, HTTOP, HTTOPRIGHT, HTLEFT,
 							HTRIGHT, HTBOTTOMLEFT, HTBOTTOM, HTBOTTOMRIGHT,
 							HTCAPTION, HTMINBUTTON, HTMAXBUTTON, HTCLOSE, HTSYSMENU};
 
@@ -2820,10 +2887,12 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 		case WM_ACTIVATEAPP:
 			{
 				// When window activation changes we are not in a modal size loop
-				bInModalSizeLoop = false;
+				// NOTE: WM_EXITSIZEMOVE might be reliable these days, but keep this around for now.
+				CurrentNativeEventWindowPtr->ExitModalSizeLoop();
+
 				DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam );
+				return 0;
 			}
-			break;
 
 		case WM_SETTINGCHANGE:
 			{
@@ -2841,9 +2910,10 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 
 		case WM_PAINT:
 			{
-				if( bInModalSizeLoop && IsInGameThread() )
+				check(IsInGameThread());
+				if (CurrentNativeEventWindowPtr->IsInModalSizeLoop())
 				{
-					MessageHandler->OnOSPaint(CurrentNativeEventWindowPtr.ToSharedRef() );
+					MessageHandler->OnOSPaint(CurrentNativeEventWindowPtr.ToSharedRef());
 				}
 			}
 			break;
@@ -2854,7 +2924,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				// Return non-zero to indicate that we'll handle the erasing ourselves
 				return 1;
 			}
-			break;
 
 		case WM_NCACTIVATE:
 			{
@@ -2889,14 +2958,12 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 #endif
 				return 0;
 			}
-			break;
 
 		case WM_CLOSE:
 			{
 				DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam );
 				return 0;
 			}
-			break;
 
 		case WM_ENDSESSION:
 			{
@@ -2908,7 +2975,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				}
 				return IntCastChecked<int32>(DefWindowProc(hwnd, msg, wParam, lParam));
 			}
-			break;
 
 		case WM_SYSCOMMAND:
 			{
@@ -2947,7 +3013,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 						}
 						return 1;
 					}
-					break;
 				default:
 					if( !( MessageHandler->ShouldProcessUserInputMessages( CurrentNativeEventWindow ) && IsInputMessage( msg ) ) )
 					{
@@ -2988,7 +3053,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				MinMaxInfo->ptMaxTrackSize.y = FMath::RoundToInt( SizeLimits.GetMaxHeight().Get((float)MinMaxInfo->ptMaxTrackSize.y) * DPIScaleFactor ) + BorderHeight;
 				return 0;
 			}
-			break;
 			
 		case WM_NCLBUTTONDOWN:
 		case WM_NCRBUTTONDOWN:
@@ -3050,7 +3114,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				// Slate wants all keys and messages.
 				return DLGC_WANTALLKEYS;
 			}
-			break;
 		
 		case WM_CREATE:
 			return 0;
@@ -3111,7 +3174,9 @@ void FWindowsApplication::CheckForShiftUpEvents(const int32 KeyCode)
 	{
 		ModifierKeyState[ModifierKeyIndex] = false;
 		
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		MessageHandler->OnKeyUp( KeyCode, 0, false );
 	}
 }
@@ -3161,7 +3226,6 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 				}
 				return 0;
 			}
-			break;
 			// Character
 		case WM_CHAR:
 			{
@@ -3170,13 +3234,14 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 
 				// LPARAM bit 30 will be ZERO for new presses, or ONE if this is a repeat
 				const bool bIsRepeat = ( lParam & 0x40000000 ) != 0;
-				FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName); 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				MessageHandler->OnKeyChar( Character, bIsRepeat );
 
 				// Note: always return 0 to handle the message.  Win32 beeps if WM_CHAR is not handled...
 				return 0;
 			}
-			break;
 
 
 			// Key down
@@ -3250,7 +3315,9 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 
 				// Get the character code from the virtual key pressed.  If 0, no translation from virtual key to character exists
 				uint32 CharCode = ::MapVirtualKey( Win32Key, MAPVK_VK_TO_CHAR );
-				FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName); 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const bool Result = MessageHandler->OnKeyDown( ActualKey, CharCode, bIsRepeat );
 
 				// Always return 0 to handle the message or else windows will beep
@@ -3329,7 +3396,9 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 
 				// Key up events are never repeats
 				const bool bIsRepeat = false;
-				FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName); 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const bool Result = MessageHandler->OnKeyUp( ActualKey, CharCode, bIsRepeat );
 
 				// Note that we allow system keys to pass through to DefWndProc here, so that core features
@@ -3417,7 +3486,9 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 					check(0);
 				}
 
-				FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName); 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if (bMouseUp)
 				{
 					return MessageHandler->OnMouseUp( MouseButton, CursorPos ) ? 0 : 1;
@@ -3432,12 +3503,13 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 				}
 				return 0;
 			}
-			break;
 
 		// Mouse Movement
 		case WM_INPUT:
 			{
-				FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName); 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if( DeferredMessage.RawInputFlags == MOUSE_MOVE_RELATIVE )
 				{
 					MessageHandler->OnRawMouseMove(DeferredMessage.X, DeferredMessage.Y);
@@ -3450,7 +3522,6 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 
 				return 0;
 			}
-			break;
 
 		// Mouse Movement
 		case WM_NCMOUSEMOVE:
@@ -3459,13 +3530,14 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 				BOOL Result = false;
 				if (!bUsingHighPrecisionMouseInput)
 				{
-					FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName); 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					Result = MessageHandler->OnMouseMove();
 				}
 
 				return Result ? 0 : 1;
 			}
-			break;
 			// Mouse Wheel
 		case WM_MOUSEWHEEL:
 			{
@@ -3478,11 +3550,12 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 
 				const FVector2D CursorPos(CursorPoint.x, CursorPoint.y);
 
-				FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName); 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const BOOL Result = MessageHandler->OnMouseWheel( static_cast<float>( WheelDelta ) * SpinFactor, CursorPos );
 				return Result ? 0 : 1;
 			}
-			break;
 
 			// Mouse Cursor
 		case WM_SETCURSOR:
@@ -3502,7 +3575,6 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 				}
 				return  MessageHandler->OnCursorSet() ? 1 : 0;
 			}
-			break;
 
 		case WM_TOUCH:
 			{
@@ -3512,7 +3584,9 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 					TUniquePtr<TOUCHINPUT[]> Inputs = MakeUnique<TOUCHINPUT[]>( InputCount );
 					if ( GetTouchInputInfo( (HTOUCHINPUT)lParam, InputCount, Inputs.Get(), sizeof(TOUCHINPUT) ) )
 					{
-						FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::TouchInputHardwareName);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::TouchInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 						for ( uint32 i = 0; i < InputCount; i++ )
 						{
@@ -3530,7 +3604,7 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 									TouchInfoArray[TouchIndex].HasMoved = false;
 									TouchInfoArray[TouchIndex].PreviousLocation = Location;
 
-									UE_LOG(LogWindowsDesktop, Verbose, TEXT("OnTouchStarted at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, Input.dwID);
+									UE_LOGF(LogWindowsDesktop, Verbose, "OnTouchStarted at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, Input.dwID);
 									MessageHandler->OnTouchStarted(CurrentNativeEventWindowPtr, Location, 1.0f, TouchIndex, 0);
 								}
 								else
@@ -3543,7 +3617,7 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 								int32 TouchIndex = GetTouchIndexForID( Input.dwID );
 								if ( TouchIndex >= 0 )
 								{
-									UE_LOG(LogWindowsDesktop, Verbose, TEXT("OnTouchMoved at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, Input.dwID);
+									UE_LOGF(LogWindowsDesktop, Verbose, "OnTouchMoved at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, Input.dwID);
 
 									if (bEnableFirstTouchEvent)
 									{
@@ -3568,7 +3642,7 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 								if ( TouchIndex >= 0 )
 								{
 									TouchInfoArray[TouchIndex].TouchID = TOptional<int32>();
-									UE_LOG(LogWindowsDesktop, Verbose, TEXT("OnTouchEnded at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, Input.dwID);
+									UE_LOGF(LogWindowsDesktop, Verbose, "OnTouchEnded at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, Input.dwID);
 									MessageHandler->OnTouchEnded(Location, TouchIndex, 0);
 								}
 								else
@@ -3586,7 +3660,9 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 
 		case WM_POINTERDOWN:
 			{
-				FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::TouchInputHardwareName);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::TouchInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				int32 PointerId = GET_POINTERID_WPARAM(wParam);
 
@@ -3631,18 +3707,19 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 					TouchInfoArray[TouchIndex].HasMoved = false;
 					TouchInfoArray[TouchIndex].PreviousLocation = Location;
 
-					UE_LOG(LogWindowsDesktop, Verbose, TEXT("OnTouchStarted at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, PointerId);
+					UE_LOGF(LogWindowsDesktop, Verbose, "OnTouchStarted at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, PointerId);
 					MessageHandler->OnTouchStarted(CurrentNativeEventWindowPtr, Location, 1.0f, TouchIndex, 0);
 				}
 			
 				return 0;
 			}
-			break;
 
 
 		case WM_POINTERUPDATE:
 			{
-				FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::TouchInputHardwareName);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::TouchInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				int32 PointerId = GET_POINTERID_WPARAM(wParam);
 		
@@ -3680,7 +3757,7 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 				int32 TouchIndex = GetTouchIndexForID(PointerId);
 				if (TouchIndex >= 0)
 				{
-					UE_LOG(LogWindowsDesktop, Verbose, TEXT("OnTouchMoved at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, PointerId);
+					UE_LOGF(LogWindowsDesktop, Verbose, "OnTouchMoved at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, PointerId);
 
 					if (bEnableFirstTouchEvent)
 					{
@@ -3701,11 +3778,12 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 
 				return 0;
 			}
-			break;
 
 		case WM_POINTERUP:
 			{
-				FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::TouchInputHardwareName);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::TouchInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				int32 PointerId = GET_POINTERID_WPARAM(wParam);
 
@@ -3744,13 +3822,12 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 				if (TouchIndex >= 0)
 				{
 					TouchInfoArray[TouchIndex].TouchID = TOptional<int32>();
-					UE_LOG(LogWindowsDesktop, Verbose, TEXT("OnTouchEnded at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, PointerId);
+					UE_LOGF(LogWindowsDesktop, Verbose, "OnTouchEnded at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, PointerId);
 					MessageHandler->OnTouchEnded(Location, TouchIndex, 0);
 				}
 
 				return 0;
 			}
-			break;
 
 			// Window focus and activation
 		case WM_MOUSEACTIVATE:
@@ -3761,7 +3838,6 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 				bForceActivateByMouse = !(LOWORD(lParam) & HTCLIENT);
 				return 0;
 			}
-			break;
 
 			// Window focus and activation
 		case WM_ACTIVATE:
@@ -3793,7 +3869,6 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 
 				return 1;
 			}
-			break;
 
 		case WM_ACTIVATEAPP:
 			UpdateAllModifierKeyStates();
@@ -3843,7 +3918,6 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 				}
 				return 0;
 			}
-			break;
 
 		case WM_SHOWWINDOW:
 			{
@@ -3934,8 +4008,11 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 					{
 						CurrentNativeEventWindowPtr->SetDPIScaleFactor(LOWORD(wParam) / static_cast<float>(USER_DEFAULT_SCREEN_DPI));
 
-						LPRECT NewRect = (LPRECT)lParam;
-						SetWindowPos(hwnd, nullptr, NewRect->left, NewRect->top, NewRect->right - NewRect->left, NewRect->bottom - NewRect->top, SWP_NOZORDER | SWP_NOACTIVATE);
+						if (CurrentNativeEventWindowPtr->IsInModalSizeLoop())
+						{
+							LPRECT NewRect = (LPRECT)lParam;
+							SetWindowPos(hwnd, nullptr, NewRect->left, NewRect->top, NewRect->right - NewRect->left, NewRect->bottom - NewRect->top, SWP_NOZORDER | SWP_NOACTIVATE);
+						}
 
 						MessageHandler->HandleDPIScaleChanged(CurrentNativeEventWindowPtr.ToSharedRef());
 					}
@@ -4103,7 +4180,7 @@ void FWindowsApplication::OnInputDeviceModuleRegistered(const FName& Type, IModu
 	{
 		IInputDeviceModule* Module = static_cast<IInputDeviceModule*>(ModularFeature);
 
-		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
+		TSharedPtr<IInputDevice> Device = Module->CreateInputDeviceIfPreferred(MessageHandler);
 		AddExternalInputDevice(MoveTemp(Device));
 	}
 }
@@ -4180,7 +4257,7 @@ void FWindowsApplication::PollGameDeviceState( const float TimeDelta )
 		TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>( IInputDeviceModule::GetModularFeatureName() );
 		for( auto InputPluginIt = PluginImplementations.CreateIterator(); InputPluginIt; ++InputPluginIt )
 		{
-			TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDevice(MessageHandler);
+			TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDeviceIfPreferred(MessageHandler);
 			AddExternalInputDevice(MoveTemp(Device));			
 		}
 
@@ -4251,6 +4328,20 @@ void FWindowsApplication::SetHapticFeedbackValues(int32 ControllerId, int32 Hand
 			HapticDevice->SetHapticFeedbackValues(ControllerId, Hand, Values);
 		}
 	}
+}
+
+void FWindowsApplication::SetLightColor(int32 ControllerId, FColor Color)
+{
+	const FInputDeviceLightColorProperty Property(true, Color);
+
+	SetDeviceProperty(ControllerId, &Property);
+}
+
+void FWindowsApplication::ResetLightColor(int32 ControllerId)
+{
+	const FInputDeviceLightColorProperty Property(false, FColor::Black);
+
+	SetDeviceProperty(ControllerId, &Property);
 }
 
 void FWindowsApplication::SetDeviceProperty(int32 ControllerId, const FInputDeviceProperty* Property)
@@ -4438,7 +4529,7 @@ void FWindowsApplication::QueryConnectedMice()
 		WName.ReplaceInline(TEXT("#"), TEXT("\\"), ESearchCase::CaseSensitive);
 
 		/*
-		 * Name XP starts with \??\, vista+ starts \\?\ 
+		 * Name XP starts with \??\, vista+ starts \\?\
 		 * In the device list exists a fake Mouse device with the device name of RDP_MOU
 		 * This is used for Remote Desktop so ignore it.
 		 */
@@ -4560,7 +4651,6 @@ void FWindowsApplication::PostPumpMessages()
 {
 	WindowsApplication->UpdateHighPrecisionMouseMode();
 	WindowsApplication->ProcessWorkerInputs();
-	WindowsApplication->CacheCursorInfo();
 }
 
 void FWindowsApplication::ProcessRawMouseInput(const RAWMOUSE& Mouse, RawMouseInputResult& OutResult)
@@ -4618,7 +4708,7 @@ void FWindowsApplication::ProcessRawMouseInput(const RAWMOUSE& Mouse, RawMouseIn
 					LastCursorPointPreWrap.X = CursorPoint.x;
 					LastCursorPointPreWrap.Y = CursorPoint.y;
 
-					//UE_LOG(LogWindowsDesktop, Log, TEXT("Accept PreWrap Delta X: %d Y: %d  ---- Last X: %d Y: %d ---- Cur X: %d Y: %d ---- Width: %d Height: %d"), DeltaX, DeltaY, LastCursorPointPreWrap.X, LastCursorPointPreWrap.Y, CursorPoint.x, CursorPoint.y, (int32)Width, (int32)Height);
+					//UE_LOGF(LogWindowsDesktop, Log, "Accept PreWrap Delta X: %d Y: %d  ---- Last X: %d Y: %d ---- Cur X: %d Y: %d ---- Width: %d Height: %d", DeltaX, DeltaY, LastCursorPointPreWrap.X, LastCursorPointPreWrap.Y, CursorPoint.x, CursorPoint.y, (int32)Width, (int32)Height);
 				}
 			}
 
@@ -4640,7 +4730,7 @@ void FWindowsApplication::ProcessRawMouseInput(const RAWMOUSE& Mouse, RawMouseIn
 
 				if (bSet)
 				{
-					//UE_LOG(LogWindowsDesktop, Log, TEXT("Wrapping Cursor to X: %d Y: %d ---- TopEdge: %d BottomEdge: %d LeftEdge: %d RightEdge: %d "), CursorPoint.x, CursorPoint.y, TopEdge, BottomEdge, LeftEdge, RightEdge);
+					//UE_LOGF(LogWindowsDesktop, Log, "Wrapping Cursor to X: %d Y: %d ---- TopEdge: %d BottomEdge: %d LeftEdge: %d RightEdge: %d ", CursorPoint.x, CursorPoint.y, TopEdge, BottomEdge, LeftEdge, RightEdge);
 
 					MessageHandler->SetCursorPos(FVector2D(CursorPoint.x, CursorPoint.y));
 					LastCursorPoint.X = CursorPoint.x;
@@ -4656,11 +4746,11 @@ void FWindowsApplication::ProcessRawMouseInput(const RAWMOUSE& Mouse, RawMouseIn
 				{
 					if (FMath::Abs(DeltaX) < DeltaWidthMax && FMath::Abs(DeltaY) < DeltaHeightMax)
 					{
-						UE_LOG(LogWindowsDesktop, Log, TEXT("Accept Delta X: %d Y: %d  ---- Last X: %d Y: %d ---- Cur X: %d Y: %d ---- Width: %d Height: %d"), DeltaX, DeltaY, LastCursorPoint.X, LastCursorPoint.Y, CursorPoint.x, CursorPoint.y, (int32)Width, (int32)Height);
+						UE_LOGF(LogWindowsDesktop, Log, "Accept Delta X: %d Y: %d  ---- Last X: %d Y: %d ---- Cur X: %d Y: %d ---- Width: %d Height: %d", DeltaX, DeltaY, LastCursorPoint.X, LastCursorPoint.Y, CursorPoint.x, CursorPoint.y, (int32)Width, (int32)Height);
 					}
 					else
 					{
-						UE_LOG(LogWindowsDesktop, Log, TEXT("IGNORE Delta X: %d Y: %d  ---- Last X: %d Y: %d ---- Cur X: %d Y: %d ---- Width: %d Height: %d"), DeltaX, DeltaY, LastCursorPoint.X, LastCursorPoint.Y, CursorPoint.x, CursorPoint.y, (int32)Width, (int32)Height);
+						UE_LOGF(LogWindowsDesktop, Log, "IGNORE Delta X: %d Y: %d  ---- Last X: %d Y: %d ---- Cur X: %d Y: %d ---- Width: %d Height: %d", DeltaX, DeltaY, LastCursorPoint.X, LastCursorPoint.Y, CursorPoint.x, CursorPoint.y, (int32)Width, (int32)Height);
 					}
 				}*/
 
@@ -4685,7 +4775,9 @@ void FWindowsApplication::ProcessRawMouseInput(const RAWMOUSE& Mouse, RawMouseIn
 void FWindowsApplication::ProcessWorkerInputs()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ProcessWorkerInputs);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	int32 xPosRelative = 0;
 	int32 yPosRelative = 0;
@@ -4749,22 +4841,19 @@ void FWindowsApplication::ProcessWorkerInputs()
 			TSharedPtr< FWindowsWindow > Window;
 
 			POINT ButtonCursorPoint;
-
+			if (::GetCursorPos(&ButtonCursorPoint))
 			{
-				FRWScopeLock Lock(AsyncCursorRWLock, SLT_ReadOnly);
-				if (bAsyncCursorPosValid)
+				const HWND hWnd = ::WindowFromPoint(ButtonCursorPoint);
+				if (hWnd)
 				{
-					ButtonCursorPoint = AsyncCursorPos;
-					if (AsyncCursorWindowHandle)
-					{
-						Window = FindWindowByHWND(Windows, AsyncCursorWindowHandle);
-					}
+					Window = FindWindowByHWND(Windows, hWnd);
 				}
-				else
-				{
-					ButtonCursorPoint.x = 0;
-					ButtonCursorPoint.y = 0;
-				}
+			}
+			else
+			{
+				UE_LOGF(LogWindowsDesktop, Error, "Could not GetCursorPos for raw input. Error code: %u", GetLastError());
+				ButtonCursorPoint.x = 0;
+				ButtonCursorPoint.y = 0;
 			}
 
 			const FVector2D ButtonCursorPos = FVector2D(ButtonCursorPoint.x, ButtonCursorPoint.y);
@@ -4810,43 +4899,6 @@ void FWindowsApplication::ProcessMouseButton(double CurrentTime, const TSharedPt
 	{
 		MessageHandler->OnMouseUp(MouseButton);
 	}
-}
-
-void FWindowsApplication::CacheCursorInfo()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(CacheCursorInfo);
-
-	if (bAsyncCursorTaskActive)
-	{
-		const UE::FEventCountToken Token = AsyncCursorEventCount.PrepareWait();
-		if (bAsyncCursorTaskActive)
-		{
-			AsyncCursorEventCount.Wait(Token);
-		}
-	}
-
-	bAsyncCursorTaskActive = true;
-
-	AsyncCursorTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
-		[&CursorRWLock = AsyncCursorRWLock,
-		&bCursorPosValid = bAsyncCursorPosValid,
-		&CursorPos = AsyncCursorPos,
-		&CursorWindowHandle = AsyncCursorWindowHandle,
-		&bCursorTaskActive = bAsyncCursorTaskActive,
-		&CursorEventCount = AsyncCursorEventCount]
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(AsyncCursorTask);
-
-			{
-				FRWScopeLock Lock(CursorRWLock, SLT_Write);
-				bCursorPosValid = ::GetCursorPos(&CursorPos);
-				CursorWindowHandle = bCursorPosValid ? ::WindowFromPoint(CursorPos) : NULL;
-			}
-
-			bCursorTaskActive = false;
-			CursorEventCount.Notify();
-		}
-	);
 }
 
 // Restore the windowsx.h macro for IsMaximized

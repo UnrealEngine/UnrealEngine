@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "Templates/NoDestroy.h"
 #include "UObject/RegisterCompiledInObjects.h"
 #include "UObject/Object.h"
@@ -21,3 +23,5 @@
 #include "UObject/ScriptMacros.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/PropertyWithSetterAndGetter.h"
+
+// IWYU pragma: end_exports

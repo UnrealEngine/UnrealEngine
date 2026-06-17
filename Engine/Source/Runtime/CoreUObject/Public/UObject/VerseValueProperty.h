@@ -72,18 +72,13 @@ public:
 	{
 	}
 
-	TFVersePropertyBase(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-		: Super(InOwner, InName, InObjectFlags)
+	TFVersePropertyBase(FFieldVariant InOwner, const FName& InName)
+		: Super(InOwner, InName)
 	{
 	}
 
-	TFVersePropertyBase(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop)
-		: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FPropertyParamsBaseWithOffset&>(Prop))
-	{
-	}
-
-	TFVersePropertyBase(FFieldVariant InOwner, const UECodeGen_Private::FClassPropertyParams& Prop)
-		: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FPropertyParamsBaseWithOffset&>(Prop))
+	TFVersePropertyBase(FFieldVariant InOwner, const UECodeGen_Private::FPropertyParamsBaseWithOffset& Prop)
+		: Super(InOwner, Prop)
 	{
 	}
 
@@ -106,10 +101,10 @@ public:
 	// End of UHT interface
 
 	// FProperty interface
-	COREUOBJECT_API virtual bool Identical(const void* A, const void* B, uint32 PortFlags) const override;
-	COREUOBJECT_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
-	COREUOBJECT_API virtual void ExportText_Internal(FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
-	COREUOBJECT_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
+	COREUOBJECT_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
+	COREUOBJECT_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
+	COREUOBJECT_API virtual void ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
+	COREUOBJECT_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 	COREUOBJECT_API virtual bool ContainsObjectReference(TArray<const FStructProperty*>& EncounteredStructProps, EPropertyObjectReferenceType InReferenceType = EPropertyObjectReferenceType::Strong) const override;
 	COREUOBJECT_API virtual void EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath) override;
 
@@ -125,14 +120,14 @@ class FVCellProperty : public TFVersePropertyBase<Verse::TWriteBarrier<Verse::VC
 	DECLARE_FIELD_API(FVCellProperty, TFVersePropertyBase<Verse::TWriteBarrier<Verse::VCell>>, CASTCLASS_FVCellProperty, COREUOBJECT_API)
 
 public:
-	COREUOBJECT_API FVCellProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	COREUOBJECT_API FVCellProperty(FFieldVariant InOwner, const FName& InName);
 
 	/**
 	 * Constructor used for constructing compiled in properties
 	 * @param InOwner Owner of the property
 	 * @param Prop Pointer to the compiled in structure describing the property
 	 **/
-	COREUOBJECT_API FVCellProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop);
+	COREUOBJECT_API FVCellProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseCellValuePropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
 	explicit consteval FVCellProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
@@ -150,7 +145,7 @@ class FVValueProperty : public TFVersePropertyBase<Verse::TWriteBarrier<Verse::V
 	DECLARE_FIELD_API(FVValueProperty, TFVersePropertyBase<Verse::TWriteBarrier<Verse::VValue>>, CASTCLASS_FVValueProperty, COREUOBJECT_API)
 
 public:
-	COREUOBJECT_API FVValueProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	COREUOBJECT_API FVValueProperty(FFieldVariant InOwner, const FName& InName);
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -183,7 +178,7 @@ public:
 	bool bNativeRepresentation = true;
 #endif
 
-	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const FName& InName);
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -191,18 +186,39 @@ public:
 	 * @param Prop Pointer to the compiled in structure describing the property
 	 **/
 	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop);
-	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseClassPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
 	explicit consteval FVRestValueProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams)
 		: Super(InBaseParams)
 	{
 	}
+
+	explicit consteval FVRestValueProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, FProperty* InLegacyProperty)
+		: Super(InBaseParams)
+		, LegacyProperty(InLegacyProperty)
+#if WITH_EDITORONLY_DATA
+		, bNativeRepresentation(false)
+#endif
+	{
+	}
 #endif
 
 	COREUOBJECT_API virtual ~FVRestValueProperty();
 	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	COREUOBJECT_API virtual void AddCppProperty(FProperty* Property) override;
+	COREUOBJECT_API virtual FField* GetInnerFieldByName(const FName& InName) override;
+	COREUOBJECT_API virtual void GetInnerFields(TArray<FField*>& OutFields) override;
+
+	// Defined in VVMNativeConverter.h
+	// TODO(SOL-9134): Consider moving this to FVerseValue so consumers don't need to care about FVRestValueProperty.
+	template <typename NativeType>
+	NativeType GetVersePropertyValue_InContainer(const void* Container) const;
+
 	COREUOBJECT_API FProperty* GetOrCreateLegacyProperty(Verse::FAllocationContext Context);
+	AUTORTFM_DISABLE void* AllocateAndInitializeLegacyValue(Verse::FAllocationContext Context);
+
+	// Like FProperty::Visit, but not an override because this can easily cause stack overflows on cycles in unsuspecting callers.
+	COREUOBJECT_API void VisitProperties(const FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext&)> InFunc) const;
 
 	COREUOBJECT_API virtual void PostDuplicate(const FField& InField) override;
 
@@ -222,6 +238,6 @@ inline bool IsVerseProperty(const FProperty* Property)
 	return Property->IsA<FVRestValueProperty>() || Property->IsA<FVValueProperty>() || Property->IsA<FVCellProperty>();
 }
 
-COREUOBJECT_API TSharedPtr<FJsonValue> VersePropertyToJSON(Verse::FRunningContext Context, const FProperty* Property, const void* InValue, TMap<const void*, Verse::EVisitState>& VisitedObjects, const Verse::VerseVMToJsonCallback& Callback, const uint32 RecursionDepth = 0);
+AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> VersePropertyToJSON(Verse::FRunningContext, const FProperty*, const void* Value, TMap<const void*, Verse::EVisitState>& VisitedObjects, Verse::FToJsonCallback, const uint32 RecursionDepth = 0);
 
 #endif // WITH_VERSE_VM

@@ -55,6 +55,7 @@ public:
 	SLATE_BEGIN_ARGS(SPropertyEditorAsset)
 		: _DisplayThumbnail(true)
 		, _DisplayUseSelected(true)
+		, _DisplayTransient(true)
 		, _DisplayBrowse(true)
 		, _EnableContentPicker(true)
 		, _DisplayCompactSize(true)
@@ -63,13 +64,17 @@ public:
 		, _ObjectPath()
 		, _Class(nullptr)
 		, _CustomContentSlot()
+		, _CustomButtonSlot()
 	{}
 		SLATE_ARGUMENT(TOptional<bool>, AllowClear)
 		SLATE_ARGUMENT(TOptional<bool>, AllowCreate)
 		SLATE_ARGUMENT(bool, DisplayThumbnail)
 		SLATE_ARGUMENT(bool, DisplayUseSelected)
+		SLATE_ARGUMENT(bool, DisplayTransient)
 		SLATE_ARGUMENT(bool, DisplayBrowse)
 		SLATE_EVENT(FSimpleDelegate, OnBrowseOverride)
+		SLATE_ATTRIBUTE(FText, OnBrowseToolTipOverride)
+		SLATE_ATTRIBUTE(const FSlateBrush*, OnBrowseIconOverride)
 		SLATE_ARGUMENT(bool, EnableContentPicker)
 		SLATE_ARGUMENT(bool, DisplayCompactSize)
 		SLATE_ARGUMENT(TSharedPtr<FAssetThumbnailPool>, ThumbnailPool)
@@ -80,6 +85,7 @@ public:
 		SLATE_EVENT(FOnSetObject, OnSetObject)
 		SLATE_EVENT(FOnShouldFilterAsset, OnShouldFilterAsset)
 		SLATE_NAMED_SLOT(FArguments, CustomContentSlot)
+		SLATE_NAMED_SLOT(FArguments, CustomButtonSlot)
 		SLATE_ARGUMENT(TSharedPtr<IPropertyHandle>, PropertyHandle)
 		SLATE_ARGUMENT(TArray<FAssetData>, OwnerAssetDataArray)
 		SLATE_EVENT(FOnShouldFilterActor, OnShouldFilterActor)
@@ -471,4 +477,7 @@ private:
 
 	/*Whether to show the 'Use Selected' item*/
 	bool bDisplayUseSelected;
+
+	/*Whether to show transient objects in the picker. */
+	bool bDisplayTransient;
 };

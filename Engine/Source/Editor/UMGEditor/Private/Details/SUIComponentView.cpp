@@ -12,6 +12,7 @@
 #include "Kismet2/SClassPickerDialog.h"
 #include "SPositiveActionButton.h"
 #include "UIComponentUtils.h"
+#include "UMGEditorModule.h"
 #include "WidgetBlueprintEditor.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
@@ -158,18 +159,24 @@ private:
 		{
 			
 			TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = BlueprintEditor.Pin();
-			if (UWidgetBlueprint* Blueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj())
+			if (UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor ? WidgetBlueprintEditor->GetWidgetBlueprintObj() : nullptr)
 			{
 				// When we drop on another item, we expect to replace it, so we move it before that Item.
 				// So we move it after only if it's Below
 				const bool bMoveAfter = InItemDropZone == EItemDropZone::BelowItem;
 				
-				FUIComponentUtils::MoveComponent(WidgetBlueprintEditor.ToSharedRef(),
+				FText MoveErrorMessage;
+				if (!FUIComponentUtils::MoveComponent(WidgetBlueprintEditor.Get(),
+					WidgetBlueprint,
 					DragDropOp->ListItem->Component.Get()->GetClass(),
 					InListItem->Component.Get()->GetClass(),
 					InListItem->Widget.Get()->GetFName(),
-					bMoveAfter
-					);
+					bMoveAfter,
+					MoveErrorMessage
+					))
+				{
+					UE_LOGF(LogUMGEditor, Error, "%ls", *MoveErrorMessage.ToString());
+				}
 								
 				return FReply::Handled();
 			}
@@ -285,9 +292,28 @@ FReply SUIComponentView::OnAddComponentButtonClicked()
 {
 	if (const TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = BlueprintEditor.Pin())
 	{
+		// Gather classes already present on the selected widget so the class picker can hide related classes.
+		TSet<const UClass*> ExistingComponentClasses;
+		if (const UUserWidget* PreviewUserWidget = WidgetBlueprintEditor->GetPreview())
+		{
+			if (const UUIComponentUserWidgetExtension* Extension = PreviewUserWidget->GetExtension<UUIComponentUserWidgetExtension>())
+			{
+				if (UWidget* SelectedWidget = GetSelectedWidget())
+				{
+					for (const UUIComponent* Component : Extension->GetComponentsFor(SelectedWidget))
+					{
+						if (Component)
+						{
+							ExistingComponentClasses.Add(Component->GetClass());
+						}
+					}
+				}
+			}
+		}
+
 		UClass* ChosenClass = nullptr;
 		const FText TitleText = LOCTEXT("AddComponentClassPickerTitle", "Pick a component to add to the widget.");
-		const bool bPressedOk = SClassPickerDialog::PickClass(TitleText, FUIComponentUtils::CreateClassViewerInitializationOptions(), ChosenClass, UUIComponent::StaticClass());
+		const bool bPressedOk = SClassPickerDialog::PickClass(TitleText, FUIComponentUtils::CreateClassViewerInitializationOptions(ExistingComponentClasses), ChosenClass, UUIComponent::StaticClass());
 		if (ChosenClass)
 		{
 			const TSet<FWidgetReference>& SelectedWidgets = WidgetBlueprintEditor->GetSelectedWidgets();
@@ -295,7 +321,12 @@ FReply SUIComponentView::OnAddComponentButtonClicked()
 			{
 				if (const UWidget* SelectedWidget = Cast<UWidget>(SelectedObject.GetPreview()))
 				{
-					FUIComponentUtils::AddComponent(WidgetBlueprintEditor.ToSharedRef(), ChosenClass, SelectedWidget->GetFName());
+					UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj();
+					FText AddErrorMessage;
+					if (!FUIComponentUtils::AddComponent(WidgetBlueprintEditor.Get(), WidgetBlueprint, ChosenClass, SelectedWidget->GetFName(), AddErrorMessage))
+					{
+						UE_LOGF(LogUMGEditor, Error, "%ls", *AddErrorMessage.ToString());
+					}
 				}
 			}
 		}
@@ -342,7 +373,12 @@ void SUIComponentView::OnDeleteSelectedComponent()
 			{
 				if (Item && Item->Component != nullptr)
 				{
-					FUIComponentUtils::RemoveComponent(WidgetBlueprintEditor.ToSharedRef(), Item->Component->GetClass(), SelectedWidget->GetFName());
+					UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj();
+					FText RemoveErrorMessage;
+					if (!FUIComponentUtils::RemoveComponent(WidgetBlueprintEditor.Get(), WidgetBlueprint, Item->Component->GetClass(), SelectedWidget->GetFName(), RemoveErrorMessage))
+					{
+						UE_LOGF(LogUMGEditor, Error, "%ls", *RemoveErrorMessage.ToString());
+					}
 				}
 			}
 		}		 

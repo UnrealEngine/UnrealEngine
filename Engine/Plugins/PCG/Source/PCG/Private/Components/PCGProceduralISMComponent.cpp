@@ -17,11 +17,12 @@
 #include "PrimitiveSceneProxyDesc.h"
 #include "SceneInterface.h"
 #include "StaticMeshSceneProxyDesc.h"
+#include "Algo/Compare.h"
 #include "Engine/StaticMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGProceduralISMComponent)
 
-UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 InSettingsUID, const FPCGProceduralISMCBuilderParameters& InParams, FPCGContext* OptionalContext)
+UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 InSettingsUID, FPCGProceduralISMCBuilderParameters&& InParams, FPCGContext* OptionalContext)
 {
 	check(InTargetActor && InSourceComponent);
 
@@ -33,7 +34,7 @@ UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreate
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::GetOrCreateManagedISMC);
 
-	FPCGProceduralISMComponentDescriptor Descriptor = InParams.Descriptor;
+	FPCGProceduralISMComponentDescriptor& Descriptor = InParams.Descriptor;
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::GetOrCreateManagedISMC::FindMatchingMISMC);
@@ -58,7 +59,8 @@ UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreate
 				{
 					if (IsValid(ISMC) &&
 						ISMC->GetOwner() == InTargetActor &&
-						Resource->GetDescriptor() == Descriptor)
+						Resource->GetDescriptor() == Descriptor &&
+						Algo::Compare(ISMC->GetDefaultCustomPrimitiveData().Data, InParams.CustomPrimitiveData, [](const float LHS, const float RHS) { return FMath::IsNearlyEqual(LHS, RHS); }))
 					{
 						MatchingResource = Resource;
 					}
@@ -88,6 +90,7 @@ UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreate
 	const EObjectFlags ObjectFlags = RF_Transient;
 	UPCGProceduralISMComponent* ISMC = NewObject<UPCGProceduralISMComponent>(InTargetActor, UPCGProceduralISMComponent::StaticClass(), MakeUniqueObjectName(InTargetActor, UPCGProceduralISMComponent::StaticClass(), FName(ComponentName)), ObjectFlags);
 	ISMC->InitFromDescriptor(Descriptor);
+	ISMC->PrecachePSOs();
 
 	ISMC->RegisterComponent();
 	InTargetActor->AddInstanceComponent(ISMC);
@@ -97,10 +100,12 @@ UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreate
 		PCGLog::Component::LogComponentAttachmentFailedWarning(OptionalContext);
 	}
 
+	ISMC->SetCustomPrimitiveDataFloatArray(0, InParams.CustomPrimitiveData);
+
 	// Create managed resource on source component
 	UPCGManagedProceduralISMComponent* Resource = NewObject<UPCGManagedProceduralISMComponent>(InSourceComponent);
 	Resource->SetComponent(ISMC);
-	Resource->SetDescriptor(Descriptor);
+	Resource->SetDescriptor(MoveTemp(Descriptor));
 	if (InTargetActor->GetRootComponent())
 	{
 		Resource->SetRootLocation(InTargetActor->GetRootComponent()->GetComponentLocation());
@@ -210,6 +215,7 @@ void UPCGProceduralISMComponent::InitFromDescriptor(const FPCGProceduralISMCompo
 	ShadowCacheInvalidationBehavior = InDescriptor.ShadowCacheInvalidationBehavior;
 	DetailMode = InDescriptor.DetailMode;
 	bVisibleInRayTracing = InDescriptor.bVisibleInRayTracing;
+	bVisibleInReflections = InDescriptor.bVisibleInReflections;
 	RayTracingGroupId = InDescriptor.RayTracingGroupId;
 	RayTracingGroupCullingPriority = InDescriptor.RayTracingGroupCullingPriority;
 }
@@ -223,15 +229,15 @@ FPrimitiveSceneProxy* UPCGProceduralISMComponent::CreateStaticMeshSceneProxy(Nan
 		return nullptr;
 	}
 	
-	if (!UseGPUScene(GetWorld()->Scene->GetShaderPlatform(), GetWorld()->Scene->GetFeatureLevel()))
+	if (!UseGPUScene(GetWorld()->Scene->GetShaderPlatform()))
 	{
-		UE_LOG(LogPCG, Warning, TEXT("PCGProceduralISMComponent depends on GPUScene functionality which is not available on this platform, component will not render."));
+		UE_LOGF(LogPCG, Warning, "PCGProceduralISMComponent depends on GPUScene functionality which is not available on this platform, component will not render.");
 		return nullptr;
 	}
 
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("Skipping CreateSceneProxy for PCGProceduralISMComponent %s (PCGProceduralISMComponent PSOs are still compiling)"), *GetFullName());
+		UE_LOGF(LogPCG, Verbose, "Skipping CreateSceneProxy for PCGProceduralISMComponent %ls (PCGProceduralISMComponent PSOs are still compiling)", *GetFullName());
 		return nullptr;
 	}
 
@@ -337,6 +343,19 @@ void UPCGProceduralISMComponent::SetMinDrawDistance(int32 InMinDrawDistance)
 	}
 }
 
+void UPCGProceduralISMComponent::SetSpatialHashes(TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>&& InSpatialHashes)
+{
+	// A simple ordered compare of the hashes used as this will be set infrequently, and hash order impacts what cell merging in the renderer.
+	if (SpatialHashes != InSpatialHashes)
+	{
+		SpatialHashes = MoveTemp(InSpatialHashes);
+#if WITH_EDITOR
+		TGuardValue<bool> SelfDirtyScope(bIsSelfDirtying, true);
+#endif
+		MarkRenderStateDirty();
+	}
+}
+
 void UPCGProceduralISMComponent::GetSceneProxyDesc(FInstancedStaticMeshSceneProxyDesc& OutSceneProxyDesc) const
 {
 	const UWorld* World = GetWorld();
@@ -357,6 +376,11 @@ void UPCGProceduralISMComponent::GetSceneProxyDesc(FInstancedStaticMeshSceneProx
 		ProxyData.Flags.bHasPerInstanceCustomData = ProxyData.NumCustomDataFloats > 0;
 		ProxyData.Flags.bHasPerInstanceRandom = bHasPerInstanceRandom;
 
+		if (!SpatialHashes.IsEmpty())
+		{
+			InstanceSceneDataBuffers.SetImmutable(FInstanceSceneDataImmutable(SpatialHashes), AccessTag);
+		}
+
 		InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
 		InstanceSceneDataBuffers.ValidateData();
 	}
@@ -373,13 +397,13 @@ void UPCGProceduralISMComponent::ValidateComponentSetup()
 {
 	if (bAffectDynamicIndirectLighting)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Affecting indirect lighting is not currently supported by PCGProceduralISMComponent, disabling."));
+		UE_LOGF(LogPCG, Warning, "Affecting indirect lighting is not currently supported by PCGProceduralISMComponent, disabling.");
 		bAffectDynamicIndirectLighting = false;
 	}
 
 	if (bAffectDistanceFieldLighting)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Affecting distance field lighting is not currently supported by PCGProceduralISMComponent, disabling."));
+		UE_LOGF(LogPCG, Warning, "Affecting distance field lighting is not currently supported by PCGProceduralISMComponent, disabling.");
 		bAffectDistanceFieldLighting = false;
 	}
 }
@@ -388,14 +412,20 @@ void UPCGProceduralISMComponent::ValidateComponentSetup()
 void UPCGProceduralISMComponent::OnRenderStateDirty(UActorComponent& InComponent)
 {
 	// Currently, there is no explicit persistence of instance data in the GPU scene. When this component is dirtied, the instance data is cleared.
-	// TODO: This function is a stop gap that requests a refresh of the PCG Component managing this component, and should be removed later.
 
 	if (&InComponent != this)
 	{
 		return;
 	}
 
+	// Skip when we triggered this dirty ourselves, otherwise refreshing the graph would loop forever.
+	if (bIsSelfDirtying)
+	{
+		return;
+	}
+
 	UPCGSubsystem* Subsystem = GetOwner() ? UPCGSubsystem::GetInstance(GetOwner()->GetWorld()) : nullptr;
+
 	if (!Subsystem)
 	{
 		return;
@@ -406,7 +436,7 @@ void UPCGProceduralISMComponent::OnRenderStateDirty(UActorComponent& InComponent
 	{
 		bool bManagesThis = false;
 
-		if (InComponent->bGenerated && InComponent->AreProceduralInstancesInUse() && InComponent->AreManagedResourcesAccessible())
+		if (InComponent->AreProceduralInstancesInUse() && InComponent->AreManagedResourcesAccessible())
 		{
 			InComponent->ForEachManagedResource([this, InComponent, &bManagesThis](UPCGManagedResource* InResource)
 			{
@@ -460,6 +490,9 @@ void UPCGProceduralISMComponent::SetNumInstances(int32 InNumInstances)
 	if (NumInstances != InNumInstances)
 	{
 		NumInstances = InNumInstances;
+#if WITH_EDITOR
+		TGuardValue<bool> SelfDirtyScope(bIsSelfDirtying, true);
+#endif
 		MarkRenderStateDirty();
 	}
 }
@@ -469,6 +502,9 @@ void UPCGProceduralISMComponent::SetNumCustomDataFloats(int32 InNumCustomDataFlo
 	if (FMath::Max(InNumCustomDataFloats, 0) != NumCustomDataFloats)
 	{
 		NumCustomDataFloats = FMath::Max(InNumCustomDataFloats, 0);
+#if WITH_EDITOR
+		TGuardValue<bool> SelfDirtyScope(bIsSelfDirtying, true);
+#endif
 		MarkRenderStateDirty();
 	}
 }
@@ -488,6 +524,9 @@ void UPCGProceduralISMComponent::SetBounds(const FBox& InWorldBounds)
 	if (InWorldBounds != WorldBounds)
 	{
 		WorldBounds = InWorldBounds;
+#if WITH_EDITOR
+		TGuardValue<bool> SelfDirtyScope(bIsSelfDirtying, true);
+#endif
 		MarkRenderStateDirty();
 	}
 }
@@ -512,6 +551,11 @@ void UPCGManagedProceduralISMComponent::PostLoad()
 void UPCGManagedProceduralISMComponent::SetDescriptor(const FPCGProceduralISMComponentDescriptor& InDescriptor)
 {
 	Descriptor = InDescriptor;
+}
+
+void UPCGManagedProceduralISMComponent::SetDescriptor(FPCGProceduralISMComponentDescriptor&& InDescriptor)
+{
+	Descriptor = MoveTemp(InDescriptor);
 }
 
 bool UPCGManagedProceduralISMComponent::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete)

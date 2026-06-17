@@ -37,17 +37,17 @@ FRoleToIndex MakeRoleToIndex(const UMultiAnimAsset* MultiAnimAsset)
 	return RoleToIndex;
 }
 
-void CalculateFullAlignedTransformsAtTime(const FPoseSearchBlueprintResult& CurrentResult, float Time, bool bWarpUsingRootBone, TArrayView<FTransform> OutFullAlignedTransforms)
+void CalculateFullAlignedTransforms(const FPoseSearchBlueprintResult& Result, float Time, float TimeOffset, bool bWarpUsingRootBone, TArrayView<FTransform> OutFullAlignedTransforms)
 {
-	const UMultiAnimAsset* MultiAnimAsset = CastChecked<UMultiAnimAsset>(CurrentResult.SelectedAnim);
+	const UMultiAnimAsset* MultiAnimAsset = CastChecked<UMultiAnimAsset>(Result.SelectedAnim);
 	const int32 NumRoles = MultiAnimAsset->GetNumRoles();
 	
 	check(OutFullAlignedTransforms.Num() == NumRoles);
-	check(CurrentResult.ActorRootTransforms.Num() == CurrentResult.ActorRootBoneTransforms.Num());
-	check(CurrentResult.ActorRootTransforms.Num() == CurrentResult.AnimContexts.Num());
-	check(CurrentResult.SelectedDatabase != nullptr && CurrentResult.SelectedDatabase->Schema != nullptr);
+	check(Result.ActorRootTransforms.Num() == Result.ActorRootBoneTransforms.Num());
+	check(Result.ActorRootTransforms.Num() == Result.AnimContexts.Num());
+	check(Result.SelectedDatabase != nullptr && Result.SelectedDatabase->Schema != nullptr);
 
-	TConstArrayView<FTransform> ActorTransforms = CurrentResult.ActorRootTransforms;
+	TConstArrayView<FTransform> ActorTransforms = Result.ActorRootTransforms;
 	
 	// if bWarpUsingRootBone we set ActorTransforms as the actors root bone world transforms instead of the root transforms
 	TArray<FTransform, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> WorldActorRootBoneTransforms;
@@ -56,37 +56,26 @@ void CalculateFullAlignedTransformsAtTime(const FPoseSearchBlueprintResult& Curr
 		WorldActorRootBoneTransforms.SetNum(NumRoles);
 		for (int32 Index = 0; Index < NumRoles; ++Index)
 		{
-			WorldActorRootBoneTransforms[Index] = CurrentResult.ActorRootBoneTransforms[Index] * CurrentResult.ActorRootTransforms[Index];
+			WorldActorRootBoneTransforms[Index] = Result.ActorRootBoneTransforms[Index] * Result.ActorRootTransforms[Index];
 		}
 
 		ActorTransforms = WorldActorRootBoneTransforms;
 	}
 
 	TArray<const UMirrorDataTable*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> MirrorDataTables;
-	if (CurrentResult.bIsMirrored)
+	if (Result.bIsMirrored)
 	{
 		MirrorDataTables.SetNum(NumRoles);
 		for (int32 MultiAnimAssetRoleIndex = 0; MultiAnimAssetRoleIndex < NumRoles; ++MultiAnimAssetRoleIndex)
 		{
 			const FRole Role = MultiAnimAsset->GetRole(MultiAnimAssetRoleIndex);
-			const FPoseSearchRoledSkeleton* RoledSkeleton = CurrentResult.SelectedDatabase->Schema->GetRoledSkeleton(Role);
+			const FPoseSearchRoledSkeleton* RoledSkeleton = Result.SelectedDatabase->Schema->GetRoledSkeleton(Role);
 			check(RoledSkeleton);
 			MirrorDataTables[MultiAnimAssetRoleIndex] = RoledSkeleton->MirrorDataTable;
 		}
 	}
 
-	TArray<bool, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> RelevantRoleIndexes;
-	RelevantRoleIndexes.SetNum(NumRoles);
-	for (int32 Index = 0; Index < NumRoles; ++Index)
-	{
-		RelevantRoleIndexes[Index] = CurrentResult.AnimContexts[Index] != nullptr;
-	}
-	MultiAnimAsset->CalculateWarpTransforms(Time, ActorTransforms, OutFullAlignedTransforms, MirrorDataTables, RelevantRoleIndexes);
-}
-
-void CalculateFullAlignedTransforms(const FPoseSearchBlueprintResult& CurrentResult, bool bWarpUsingRootBone, TArrayView<FTransform> OutFullAlignedTransforms)
-{
-	CalculateFullAlignedTransformsAtTime(CurrentResult, CurrentResult.SelectedTime, bWarpUsingRootBone, OutFullAlignedTransforms);
+	MultiAnimAsset->CalculateWarpTransforms(Time, TimeOffset, ActorTransforms, OutFullAlignedTransforms, MirrorDataTables);
 }
 
 FTransform CalculateDeltaAlignment(const FTransform& MeshWithoutOffset, const FTransform& MeshWithOffset, const FTransform& FullAlignedTransform, float WarpingRotationRatio, float WarpingTranslationRatio)
@@ -97,7 +86,7 @@ FTransform CalculateDeltaAlignment(const FTransform& MeshWithoutOffset, const FT
 	// calculating the FullDeltaAlignment as the delta transform that brings the actor to its full aligned transform.
 	const FTransform FullDeltaAlignment = FullAlignedTransform.GetRelativeTransform(MeshWithOffset);
 
-	// calculating the DeltaAlignment as blend between the NoDeltaAlignment and the FullDeltaAlignment: how much the character need to move to get to the desired aligment
+	// calculating the DeltaAlignment as blend between the NoDeltaAlignment and the FullDeltaAlignment: how much the character need to move to get to the desired alignment
 	const FTransform DeltaAlignment(FMath::Lerp(NoDeltaAlignment.GetRotation(), FullDeltaAlignment.GetRotation(), FMath::Clamp(WarpingRotationRatio, 0.f, 1.f)),
 		FMath::Lerp(NoDeltaAlignment.GetTranslation(), FullDeltaAlignment.GetTranslation(), FMath::Clamp(WarpingTranslationRatio, 0.f, 1.f)), FVector::OneVector);
 

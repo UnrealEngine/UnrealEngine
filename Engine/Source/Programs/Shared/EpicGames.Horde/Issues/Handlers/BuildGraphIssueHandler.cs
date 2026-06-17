@@ -12,7 +12,7 @@ namespace EpicGames.Horde.Issues.Handlers
 	[IssueHandler]
 	public class BuildGraphIssueHandler : IssueHandler
 	{
-		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
+		readonly List<IssueEventGroup> _issues = [];
 
 		/// <inheritdoc/>
 		public override int Priority => 10;
@@ -37,11 +37,11 @@ namespace EpicGames.Horde.Issues.Handlers
 				EventId eventId = issueEvent.EventId.Value;
 				if (IsMatchingEventId(eventId))
 				{
-					IssueEventGroup issue = new IssueEventGroup("BuildGraph", "BuildGraph {Severity} in {Files}", IssueChangeFilter.All);
+					IssueEventGroup issue = new("BuildGraph", "BuildGraph {Severity} in {Files}", IssueChangeFilter.All);
 					issue.Events.Add(issueEvent);
 					issue.Keys.AddSourceFiles(issueEvent);
 					_issues.Add(issue);
-					issueEvent.AuditLogger?.LogDebug("BuildGraph issue added by event: '{Event}'", issueEvent.Render());
+					issueEvent.AuditLogger?.LogDebug("BuildGraph issue added for event: '{Event}'", issueEvent.Render());
 
 					return true;
 				}

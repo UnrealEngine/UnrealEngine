@@ -13,10 +13,10 @@
 
 #define LOCTEXT_NAMESPACE "OutlinerStateTreeView"
 
-namespace UE::StateTree
+namespace UE::StateTree::Editor
 {
 
-FSlateColor UE::StateTree::CompactTreeView::FStateItemLinkData::GetBorderColor() const
+FSlateColor CompactTreeView::FStateItemLinkData::GetBorderColor() const
 {
 	if (LinkState == LinkState_None)
 	{
@@ -94,7 +94,7 @@ void SCompactTreeEditorView::CacheState(TSharedPtr<FStateItem> ParentNode, const
 	if (bShouldAdd)
 	{
 		const TSharedRef<FStateItem> StateItem = CreateStateItemInternal();
-		UE::StateTree::CompactTreeView::FStateItemLinkData& CustomData = StateItem->CustomData.GetMutable<UE::StateTree::CompactTreeView::FStateItemLinkData>();
+		CompactTreeView::FStateItemLinkData& CustomData = StateItem->CustomData.GetMutable<CompactTreeView::FStateItemLinkData>();
 		StateItem->Desc = FText::FromName(State->Name);
 		StateItem->TooltipText = FText::FromString(State->Description);
 		StateItem->StateID = State->ID;
@@ -134,7 +134,7 @@ void SCompactTreeEditorView::CacheState(TSharedPtr<FStateItem> ParentNode, const
 TSharedRef<SCompactTreeView::FStateItem> SCompactTreeEditorView::CreateStateItemInternal() const
 {
 	const TSharedRef<FStateItem> StateItem = MakeShared<FStateItem>();
-	StateItem->CustomData = TInstancedStruct<UE::StateTree::CompactTreeView::FStateItemLinkData>::Make({});
+	StateItem->CustomData = TInstancedStruct<CompactTreeView::FStateItemLinkData>::Make({});
 	return StateItem;
 }
 
@@ -143,7 +143,7 @@ TSharedRef<STableRow<TSharedPtr<SCompactTreeView::FStateItem>>> SCompactTreeEdit
 	, const TSharedRef<STableViewBase>& OwnerTable
 	, TSharedRef<SHorizontalBox> Container)
 {
-	using namespace UE::StateTree::CompactTreeView;
+	using namespace CompactTreeView;
 	const FStateItemLinkData& LinkData = Item->CustomData.Get<FStateItemLinkData>();
 
 	// Link
@@ -197,7 +197,7 @@ TSharedRef<STableRow<TSharedPtr<SCompactTreeView::FStateItem>>> SCompactTreeEdit
 
 void SCompactTreeEditorView::OnSelectionChangedInternal(TConstArrayView<TSharedPtr<FStateItem>> SelectedStates)
 {
-	using namespace UE::StateTree::CompactTreeView;
+	using namespace CompactTreeView;
 
 	if (bShowLinkedStates && StateTreeViewModel)
 	{
@@ -254,7 +254,7 @@ void SCompactTreeEditorView::Refresh(const UStateTreeEditorData* NewStateTreeEdi
 
 void SCompactTreeEditorView::ResetLinkedStates()
 {
-	using namespace UE::StateTree::CompactTreeView;
+	using namespace CompactTreeView;
 
 	for (TWeakPtr<FStateItem>& PreviousLinkedState : PreviousLinkedStates)
 	{
@@ -333,6 +333,6 @@ FReply SCompactTreeEditorView::HandleAcceptDrop(const FDragDropEvent& DragDropEv
 	return FReply::Unhandled();
 }
 
-} // UE::StateTree
+} // UE::StateTree::Editor
 
 #undef LOCTEXT_NAMESPACE

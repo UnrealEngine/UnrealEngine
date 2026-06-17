@@ -158,14 +158,14 @@ FConsoleSlateDebugger::~FConsoleSlateDebugger()
 
 void FConsoleSlateDebugger::StartDebugging()
 {
-	UE_LOG(LogSlateDebugger, Log, TEXT("Start Slate Debugger"));
+	UE_LOGF(LogSlateDebugger, Log, "Start Slate Debugger");
 	bEnabled = true;
 	UpdateListeners();
 }
 
 void FConsoleSlateDebugger::StopDebugging()
 {
-	UE_LOG(LogSlateDebugger, Log, TEXT("Stop Slate Debugger"));
+	UE_LOGF(LogSlateDebugger, Log, "Stop Slate Debugger");
 	bEnabled = false;
 	RemoveListeners();
 }
@@ -189,7 +189,7 @@ namespace SlateDebuggerUtils
 				if (Bitfield.IsValidIndex(EnumValue))
 				{
 					const TCHAR* FilterValue = Bitfield[uint8(EnumValue)] ? TEXT("True") : TEXT("False");
-					UE_LOG(LogSlateDebugger, Log, TEXT("  %s  %s"), *EventEnum->GetNameStringByIndex(Index), FilterValue);
+					UE_LOGF(LogSlateDebugger, Log, "  %ls  %ls", *EventEnum->GetNameStringByIndex(Index), FilterValue);
 				}
 			}
 			return;
@@ -329,7 +329,7 @@ void FConsoleSlateDebugger::OnProcessInput(ESlateDebuggingInputEvent InputEventT
 		Message.Append(StaticEnum<ESlateDebuggingInputEvent>()->GetDisplayNameTextByValue((int64)InputEventType).ToString());
 		Message.Append(TEXT(" - "));
 		Message.Append(Event.ToText().ToString());
-		UE_LOG(LogSlateDebugger, Log, TEXT("%s"), *Message);
+		UE_LOGF(LogSlateDebugger, Log, "%ls", *Message);
 
 		OptionallyDumpCallStack();
 	}
@@ -350,7 +350,7 @@ void FConsoleSlateDebugger::OnPreProcessInput(ESlateDebuggingInputEvent InputEve
 			Message.Append(TEXT(" (Handled) - "));
 		}
 		Message.Append(InputPrecessor);
-		UE_LOG(LogSlateDebugger, Log, TEXT("%s"), *Message);
+		UE_LOGF(LogSlateDebugger, Log, "%ls", *Message);
 	}
 }
 	
@@ -366,7 +366,7 @@ void FConsoleSlateDebugger::OnRouteInput(ESlateDebuggingInputEvent InputEventTyp
 		Message.Append(TEXT(" ("));
 		Message.Append(RoutedType.ToString());
 		Message.AppendChar(TEXT(')'));
-		UE_LOG(LogSlateDebugger, Log, TEXT("%s"), *Message);
+		UE_LOGF(LogSlateDebugger, Log, "%ls", *Message);
 	}
 	
 	++RouteInputCounter;
@@ -387,7 +387,7 @@ void FConsoleSlateDebugger::OnInputEvent(ESlateDebuggingInputEvent InputEventTyp
 		Message.Append(StaticEnum<ESlateDebuggingInputEvent>()->GetDisplayNameTextByValue((int64)InputEventType).ToString());
 		Message.Append(TEXT(" - "));
 		Message.Append(FReflectionMetaData::GetWidgetDebugInfo(HandlerWidget.Get()));
-		UE_LOG(LogSlateDebugger, Log, TEXT("%s"), *Message);
+		UE_LOGF(LogSlateDebugger, Log, "%ls", *Message);
 	}
 }
 	
@@ -405,7 +405,7 @@ void FConsoleSlateDebugger::OnInputProcessed(ESlateDebuggingInputEvent InputEven
 
 void FConsoleSlateDebugger::OnWarning(const FSlateDebuggingWarningEventArgs& EventArgs)
 {
-	UE_LOG(LogSlateDebugger, Warning, TEXT("%s"), *EventArgs.ToText().ToString());
+	UE_LOGF(LogSlateDebugger, Warning, "%ls", *EventArgs.ToText().ToString());
 
 	OptionallyDumpCallStack();
 }
@@ -418,7 +418,7 @@ void FConsoleSlateDebugger::OnInputEvent(const FSlateDebuggingInputEventArgs& Ev
 		return;
 	}
 
-	UE_LOG(LogSlateDebugger, Log, TEXT("%s"), *EventArgs.ToText().ToString());
+	UE_LOGF(LogSlateDebugger, Log, "%ls", *EventArgs.ToText().ToString());
 
 	OptionallyDumpCallStack();
 }
@@ -430,14 +430,14 @@ void FConsoleSlateDebugger::OnFocusEvent(const FSlateDebuggingFocusEventArgs& Ev
 		return;
 	}
 
-	UE_LOG(LogSlateDebugger, Log, TEXT("%s"), *EventArgs.ToText().ToString());
+	UE_LOGF(LogSlateDebugger, Log, "%ls", *EventArgs.ToText().ToString());
 
 	OptionallyDumpCallStack();
 }
 
 void FConsoleSlateDebugger::OnAttemptNavigationEvent(const FSlateDebuggingNavigationEventArgs& EventArgs)
 {
-	UE_LOG(LogSlateDebugger, Log, TEXT("%s"), *EventArgs.ToText().ToString());
+	UE_LOGF(LogSlateDebugger, Log, "%ls", *EventArgs.ToText().ToString());
 
 	OptionallyDumpCallStack();
 }
@@ -449,14 +449,14 @@ void FConsoleSlateDebugger::OnExecuteNavigationEvent(const FSlateDebuggingExecut
 
 void FConsoleSlateDebugger::OnCaptureStateChangeEvent(const FSlateDebuggingMouseCaptureEventArgs& EventArgs)
 {
-	UE_LOG(LogSlateDebugger, Log, TEXT("%s"), *EventArgs.ToText().ToString());
+	UE_LOGF(LogSlateDebugger, Log, "%ls", *EventArgs.ToText().ToString());
 
 	OptionallyDumpCallStack();
 }
 
 void FConsoleSlateDebugger::OnCursorChangeEvent(const FSlateDebuggingCursorQueryEventArgs& EventArgs)
 {
-	UE_LOG(LogSlateDebugger, Log, TEXT("%s"), *EventArgs.ToText().ToString());
+	UE_LOGF(LogSlateDebugger, Log, "%ls", *EventArgs.ToText().ToString());
 
 	OptionallyDumpCallStack();
 }
@@ -474,12 +474,12 @@ void FConsoleSlateDebugger::OptionallyDumpCallStack()
 
 	for (int i = 0; i < Stack.Num(); i++)
 	{
-		UE_LOG(LogSlateDebugger, Log, TEXT("%s"), ANSI_TO_TCHAR(Stack[i].FunctionName));
+		UE_LOGF(LogSlateDebugger, Log, "%ls", ANSI_TO_TCHAR(Stack[i].FunctionName));
 
 		//ANSICHAR HumanReadableString[1024];
 		//if (FPlatformStackWalk::SymbolInfoToHumanReadableString(Stack[i], HumanReadableString, 1024))
 		//{
-		//	UE_LOG(LogSlateDebugger, Log, TEXT("%s"), ANSI_TO_TCHAR((const ANSICHAR*)&HumanReadableString[0]));
+		//	UE_LOGF(LogSlateDebugger, Log, "%ls", ANSI_TO_TCHAR((const ANSICHAR*)&HumanReadableString[0]));
 		//}
 	}
 }

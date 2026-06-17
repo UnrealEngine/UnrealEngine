@@ -1,3 +1,28 @@
+1.87.0.0
+* Fixed command line combo box not updating after switching entries in VS2026.
+
+1.86.0.0
+* Added Cycle Related File command. This command will cycle through files related to the current file. For example, if you are in a .cpp file, it will open the corresponding .h file, and vice versa.
+
+1.85.0.0
+* Added option to not close the File Browser window after a file is select.
+* Added the module and file path to File Browser.
+* Added a context menu to File Browser.
+
+1.84.9.6
+* Usability improvements for startup project selector
+
+1.84.9.5
+* Adding "Copy Unreal #include Statement" to the document tab context menu.
+
+1.84.9.4
+* Adding UnrealVS.UBT options to build Modules from Solution Explorer folders.
+
+1.84.9.3
+* Addressing situations where "Compile and Profile Single File" didn't work correctly with Compile Score.
+* Disabling "Compile and Profile Single File" when Compile Score is not installed.
+* Adding "UnrealVS.UBT->Build and Profile" project context menu option that uses Compile Score.
+
 1.84.9.2
 * Fix issue where UbaVisualizer will not work on projects outside of Engine hierarchy.
 

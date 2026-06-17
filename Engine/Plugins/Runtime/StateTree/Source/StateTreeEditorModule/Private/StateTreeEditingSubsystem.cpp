@@ -3,6 +3,7 @@
 #include "StateTreeEditingSubsystem.h"
 
 #include "SStateTreeView.h"
+#include "StateTree.h"
 #include "StateTreeCompiler.h"
 #include "StateTreeCompilerLog.h"
 #include "StateTreeCompilerManager.h"
@@ -10,12 +11,22 @@
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorModule.h"
 #include "StateTreeEditorSchema.h"
+#include "StateTreeEditorDataExtension.h"
 #include "StateTreeObjectHash.h"
 #include "StateTreeTaskBase.h"
 #include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeEditingSubsystem)
 
+namespace UE::StateTree::Editor
+{
+	bool bUseHashToDetermineIfAssetNeedsCompile = true;
+	FAutoConsoleVariableRef CVarUseHashToDetermineIfAssetNeedsCompile(
+		TEXT("StateTree.Compiler.UseHashToDetermineIfAssetNeedsCompile"),
+		bUseHashToDetermineIfAssetNeedsCompile,
+		TEXT("Use the hash to determine if the asset is dirty and requires compilation.\n")
+	);
+}
 
 UStateTreeEditingSubsystem::UStateTreeEditingSubsystem()
 {
@@ -33,6 +44,29 @@ void UStateTreeEditingSubsystem::BeginDestroy()
 bool UStateTreeEditingSubsystem::CompileStateTree(TNotNull<UStateTree*> InStateTree, FStateTreeCompilerLog& InOutLog)
 {
 	return UE::StateTree::Compiler::FCompilerManager::CompileSynchronously(InStateTree, InOutLog);
+}
+
+bool UStateTreeEditingSubsystem::NeedsRecompile(TNotNull<const UStateTree*> InStateTree)
+{
+	bool bIsDirty = InStateTree->IsEditorDataDirty();
+	if (!bIsDirty && UE::StateTree::Editor::bUseHashToDetermineIfAssetNeedsCompile)
+	{
+		const uint32 CurrentHash = CalculateStateTreeHash(InStateTree);
+		bIsDirty = InStateTree->LastCompiledEditorDataHash != CurrentHash;
+	}
+	return bIsDirty;
+}
+
+void UStateTreeEditingSubsystem::MarkAsPubliclyModified(TNotNull<UStateTree*> InStateTree)
+{
+	constexpr bool bPubliclyModified = true;
+	InStateTree->MarkAsModified(bPubliclyModified);
+}
+
+void UStateTreeEditingSubsystem::MarkAsModified(TNotNull<UStateTree*> InStateTree)
+{
+	constexpr bool bPubliclyModified = false;
+	InStateTree->MarkAsModified(bPubliclyModified);
 }
 
 TSharedPtr<FStateTreeViewModel> UStateTreeEditingSubsystem::FindViewModel(TNotNull<const UStateTree*> InStateTree) const
@@ -86,7 +120,23 @@ TSharedRef<SWidget> UStateTreeEditingSubsystem::GetStateTreeView(TSharedRef<FSta
 
 void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InStateTree)
 {
-	auto FixChangedStateLinkName = [](FStateTreeStateLink& StateLink, const TMap<FGuid, FName>& IDToName) -> bool
+	TRACE_CPUPROFILER_EVENT_SCOPE(UStateTreeEditingSubsystem::ValidateStateTree)
+
+	auto ModifyStateTree = [InStateTree](const bool bPubliclyModified)
+		{
+			constexpr bool bMarkDirty = false;
+			InStateTree->Modify(bMarkDirty);
+		};
+	auto ModifyState = [&ModifyStateTree](TNotNull<UStateTreeState*> State)
+		{
+			constexpr bool bMarkDirty = false;
+			State->Modify(bMarkDirty);
+
+			constexpr bool bPubliclyModified = false;
+			ModifyStateTree(bPubliclyModified);
+		};
+
+	auto FixChangedStateLinkName = [&ModifyState](TNotNull<UStateTreeState*> State, FStateTreeStateLink& StateLink, const TMap<FGuid, FName>& IDToName) -> bool
 		{
 			if (StateLink.ID.IsValid())
 			{
@@ -99,6 +149,7 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 				if (StateLink.Name != *Name)
 				{
 					// Name changed, fix!
+					ModifyState(State);
 					StateLink.Name = *Name;
 					return true;
 				}
@@ -126,19 +177,19 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 				State.Modify(bMarkDirty);
 				if (State.Type == EStateTreeStateType::Linked)
 				{
-					FixChangedStateLinkName(State.LinkedSubtree, IDToName);
+					FixChangedStateLinkName(&State, State.LinkedSubtree, IDToName);
 				}
 					
 				for (FStateTreeTransition& Transition : State.Transitions)
 				{
-					FixChangedStateLinkName(Transition.State, IDToName);
+					FixChangedStateLinkName(&State, Transition.State, IDToName);
 				}
 
 				return EStateTreeVisitor::Continue;
 			});
 		};
 
-	auto FixEditorData = [](TNotNull<UStateTree*> StateTree)
+	auto FixEditorData = [&ModifyStateTree](TNotNull<UStateTree*> StateTree)
 	{
 		UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(StateTree->EditorData);
 		// The schema is defined in the EditorData. If we can't find the editor data (probably because the class doesn't exist anymore), then try the compiled schema in the state tree asset.
@@ -154,7 +205,7 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 
 		if (SchemaClass.Get() == nullptr)
 		{
-			UE_LOG(LogStateTreeEditor, Error, TEXT("The state tree '%s' does not have a schema."), *StateTree->GetPathName());
+			UE_LOGF(LogStateTreeEditor, Error, "The state tree '%ls' does not have a schema.", *StateTree->GetPathName());
 			return;
 		}
 
@@ -166,8 +217,8 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 			EditorData->Schema = NewObject<UStateTreeSchema>(EditorData, SchemaClass.Get());
 			EditorData->EditorBindings.SetBindingsOwner(EditorData);
 
-			constexpr bool bMarkDirty = false;
-			StateTree->Modify(bMarkDirty);
+			constexpr bool bPubliclyModified = true;
+			ModifyStateTree(bPubliclyModified);
 			StateTree->EditorData = EditorData;
 		}
 		else if (!EditorData->IsA(EditorDataClass.Get()))
@@ -185,21 +236,17 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 			}
 			EditorData->EditorBindings.SetBindingsOwner(EditorData);
 
-			constexpr bool bMarkDirty = false;
-			StateTree->Modify(bMarkDirty);
+			constexpr bool bPubliclyModified = true;
+			ModifyStateTree(bPubliclyModified);
 			StateTree->EditorData = EditorData;
 
 			// Trash the previous EditorData
-			const FName TrashStateTreeName = MakeUniqueObjectName(GetTransientPackage(), UStateTree::StaticClass(), *FString::Printf(TEXT("TRASH_%s"), *UStateTree::StaticClass()->GetName()));
-			UStateTree* TransientOuter = NewObject<UStateTree>(GetTransientPackage(), TrashStateTreeName, RF_Transient);
-			const FName TrashSchemaName = *FString::Printf(TEXT("TRASH_%s"), *PreviousEditorData->GetName());
-			constexpr ERenameFlags RenameFlags = REN_DoNotDirty | REN_DontCreateRedirectors;
-			PreviousEditorData->Rename(*TrashSchemaName.ToString(), TransientOuter, RenameFlags);
-			PreviousEditorData->SetFlags(RF_Transient);
+			const FString TrashEditorDataName = FString::Printf(TEXT("TRASH_%s"), *PreviousEditorData->GetName());
+			UE::StateTree::Compiler::RenameObjectToTransientPackage(PreviousEditorData, TrashEditorDataName);
 		}
 	};
 
-	auto FixEditorSchema = [](TNotNull<UStateTreeEditorData*> EditorData)
+	auto FixEditorSchema = [&ModifyStateTree](TNotNull<UStateTreeEditorData*> EditorData)
 		{
 			TSubclassOf<const UStateTreeSchema> SchemaClass = EditorData->Schema ? EditorData->Schema->GetClass() : nullptr;
 			if (SchemaClass.Get() == nullptr)
@@ -210,27 +257,27 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 			TNonNullSubclassOf<UStateTreeEditorSchema> EditorSchemaClass = FStateTreeEditorModule::GetModule().GetEditorSchemaClass(SchemaClass.Get());
 			if (EditorData->EditorSchema == nullptr)
 			{
+				constexpr bool bPubliclyModified = false;
+				ModifyStateTree(bPubliclyModified);
 				EditorData->EditorSchema = NewObject<UStateTreeEditorSchema>(EditorData, EditorSchemaClass.Get(), FName(), RF_Transactional);
 			}
 			else if (!EditorData->EditorSchema->IsA(EditorSchemaClass.Get()))
 			{
 				// The current EditorSchema is not of the correct type. The data needs to be patched by the schema desired editor data subclass.
 				UStateTreeEditorSchema* PreviousEditorSchema = EditorData->EditorSchema;
+				constexpr bool bPubliclyModified = false;
+				ModifyStateTree(bPubliclyModified);
 				EditorData->EditorSchema = CastChecked<UStateTreeEditorSchema>(StaticDuplicateObject(PreviousEditorSchema, EditorData, FName(), RF_Transactional, EditorSchemaClass.Get()));
-
-				// Trash the previous EditorData
-				const FName TrashName = MakeUniqueObjectName(GetTransientPackage(), UStateTreeEditorSchema::StaticClass(), *FString::Printf(TEXT("TRASH_%s"), *PreviousEditorSchema->GetName()));
-				constexpr ERenameFlags RenameFlags = REN_DoNotDirty | REN_DontCreateRedirectors;
-				PreviousEditorSchema->Rename(*TrashName.ToString(), PreviousEditorSchema, RenameFlags);
-				PreviousEditorSchema->SetFlags(RF_Transient);
+				
+				// Trash the previous EditorDataSchema
+				const FString TrashEditorSchemaName = FString::Printf(TEXT("TRASH_%s"), *PreviousEditorSchema->GetName());
+				UE::StateTree::Compiler::RenameObjectToTransientPackage(PreviousEditorSchema, TrashEditorSchemaName );
 			}
 		};
 
 	auto RemoveUnusedBindings = [](TNotNull<UStateTreeEditorData*> EditorData)
 		{
-			TMap<FGuid, const FPropertyBindingDataView> AllStructValues;
-			EditorData->GetAllStructValues(AllStructValues);
-			EditorData->GetPropertyEditorBindings()->RemoveInvalidBindings(AllStructValues);
+			EditorData->RemoveInvalidBindings();
 		};
 
 	auto UpdateLinkedStateParameters = [](TNotNull<UStateTreeEditorData*> TreeData)
@@ -242,6 +289,7 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 				{
 					constexpr bool bMarkDirty = false;
 					State.Modify(bMarkDirty);
+					//@todo detect if the tree is dirty and call ModifyStateTree if modified
 					State.UpdateParametersFromLinkedSubtree();
 				}
 				return EStateTreeVisitor::Continue;
@@ -270,6 +318,11 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 			}
 		};
 
+	auto RemoveEmptyExtension = [](TNotNull<UStateTreeEditorData*> EditorData)
+		{
+			EditorData->Extensions.Remove(TObjectPtr<UStateTreeEditorDataExtension>());
+		};
+
 	FixEditorData(InStateTree);
 	if (InStateTree->EditorData)
 	{
@@ -279,16 +332,54 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 		UStateTreeEditorData* EditorData = CastChecked<UStateTreeEditorData>(InStateTree->EditorData);
 		FixEditorSchema(EditorData);
 
-		EditorData->ReparentStates();
-		if (EditorData->EditorSchema)
+		// Notify the module, schema, and extension. Use that order to go from the less specific to the more specific.
 		{
-			EditorData->EditorSchema->Validate(InStateTree);
+			FStateTreeEditorModule::GetModule().OnPreValidateStateTree().Broadcast(InStateTree);
+
+			if (EditorData->EditorSchema)
+			{
+				EditorData->EditorSchema->PreValidate(InStateTree);
+			}
+
+			TArray<UStateTreeEditorDataExtension*> LocalExtensions = EditorData->Extensions;
+			for (UStateTreeEditorDataExtension* Extension : LocalExtensions)
+			{
+				if (Extension)
+				{
+					Extension->PreValidate();
+				}
+			}
 		}
 
+		EditorData->ReparentStates();
+		EditorData->FixDuplicateIDs();
+
 		RemoveUnusedBindings(EditorData);
+		EditorData->UpdateBindings();
 		ValidateLinkedStates(EditorData);
 		UpdateLinkedStateParameters(EditorData);
 		UpdateTransactionalFlags(EditorData);
+		RemoveEmptyExtension(EditorData);
+
+		// Notify the module, schema, and extension.
+		{
+			FStateTreeEditorModule::GetModule().OnValidateStateTree().Broadcast(InStateTree);
+
+			if (EditorData->EditorSchema)
+			{
+				EditorData->EditorSchema->Validate(InStateTree);
+			}
+
+			TArray<UStateTreeEditorDataExtension*> LocalExtensions = EditorData->Extensions;
+			for (UStateTreeEditorDataExtension* Extension : LocalExtensions)
+			{
+				if (Extension)
+				{
+					Extension->Validate();
+				}
+			}
+		}
+		RemoveEmptyExtension(EditorData);
 	}
 }
 

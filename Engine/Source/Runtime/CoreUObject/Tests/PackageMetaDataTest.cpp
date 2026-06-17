@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Misc/CoreMiscDefines.h" //for WITH_METADATA
+
 #if WITH_LOW_LEVEL_TESTS && WITH_METADATA
 
 #include "TestHarness.h"

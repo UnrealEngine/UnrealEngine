@@ -13,10 +13,10 @@
 
 namespace raf {
 
-using trio::BoundedIOStream;
-using trio::FileStream;
 using sc::Status;
 using sc::StatusCode;
+using trio::BoundedIOStream;
+using trio::FileStream;
 
 using namespace av;
 using namespace pma;

@@ -165,7 +165,7 @@ void UGameFeatureAction_AddComponents::AddToWorld(const FWorldContext& WorldCont
 			const bool bIsServer = NetMode != NM_Client;
 			const bool bIsClient = NetMode != NM_DedicatedServer;
 
-			UE_LOG(LogGameFeatures, Verbose, TEXT("Adding components for %s to world %s (client: %d, server: %d)"), *GetPathNameSafe(this), *World->GetDebugDisplayName(), bIsClient ? 1 : 0, bIsServer ? 1 : 0);
+			UE_LOGF(LogGameFeatures, Verbose, "Adding components for %ls to world %ls (client: %d, server: %d)", *GetPathNameSafe(this), *World->GetDebugDisplayName(), bIsClient ? 1 : 0, bIsServer ? 1 : 0);
 			
 			for (const FGameFeatureComponentEntry& Entry : ComponentList)
 			{
@@ -174,7 +174,7 @@ void UGameFeatureAction_AddComponents::AddToWorld(const FWorldContext& WorldCont
 				{
 					if (!Entry.ActorClass.IsNull())
 					{
-						UE_LOG(LogGameFeatures, VeryVerbose, TEXT("Adding component to world %s (%s)"), *World->GetDebugDisplayName(), *Entry.ComponentClass.ToString());
+						UE_LOGF(LogGameFeatures, VeryVerbose, "Adding component to world %ls (%ls)", *World->GetDebugDisplayName(), *Entry.ComponentClass.ToString());
 						UE_SCOPED_ENGINE_ACTIVITY(TEXT("Adding component to world %s (%s)"), *World->GetDebugDisplayName(), *Entry.ComponentClass.ToString());
 						TSubclassOf<UActorComponent> ComponentClass = Entry.ComponentClass.LoadSynchronous();
 						if (ComponentClass)
@@ -183,7 +183,7 @@ void UGameFeatureAction_AddComponents::AddToWorld(const FWorldContext& WorldCont
 						}
 						else if (!Entry.ComponentClass.IsNull())
 						{
-							UE_LOG(LogGameFeatures, Error, TEXT("[GameFeatureData %s]: Failed to load component class %s. Not applying component."), *GetPathNameSafe(this), *Entry.ComponentClass.ToString());
+							UE_LOGF(LogGameFeatures, Error, "[GameFeatureData %ls]: Failed to load component class %ls. Not applying component.", *GetPathNameSafe(this), *Entry.ComponentClass.ToString());
 						}
 					}
 				}
@@ -288,11 +288,11 @@ void UGameFeatureAction_AddComponents::UpdateComponentsOnManager(TNotNull<UWorld
 		// Fill our handle array with null entries to start
 		GameInstanceData.ComponentRequestHandles.AddDefaulted(ComponentList.Num());
 
-		UE_LOG(LogGameFeatures, Verbose, TEXT("Adding components for %s to world %s (client: %d, server: %d)"), *GetPathNameSafe(this), *World->GetDebugDisplayName(), bIsClient ? 1 : 0, bIsServer ? 1 : 0);
+		UE_LOGF(LogGameFeatures, Verbose, "Adding components for %ls to world %ls (client: %d, server: %d)", *GetPathNameSafe(this), *World->GetDebugDisplayName(), bIsClient ? 1 : 0, bIsServer ? 1 : 0);
 	}
 	else
 	{
-		UE_LOG(LogGameFeatures, Verbose, TEXT("Updating components for %s to world %s (client: %d->%d, server: %d->%d)"), *GetPathNameSafe(this), *World->GetDebugDisplayName(),
+		UE_LOGF(LogGameFeatures, Verbose, "Updating components for %ls to world %ls (client: %d->%d, server: %d->%d)", *GetPathNameSafe(this), *World->GetDebugDisplayName(),
 			bWasClient ? 1 : 0, bIsClient ? 1 : 0, bWasServer ? 1 : 0, bIsServer ? 1 : 0);
 	}
 
@@ -314,7 +314,7 @@ void UGameFeatureAction_AddComponents::UpdateComponentsOnManager(TNotNull<UWorld
 		}
 		else if (!bShouldAddRequest && RequestHandle.IsValid())
 		{
-			UE_LOG(LogGameFeatures, VeryVerbose, TEXT("Removing component to world %s (%s)"), *World->GetDebugDisplayName(), *Entry.ComponentClass.ToString());
+			UE_LOGF(LogGameFeatures, VeryVerbose, "Removing component to world %ls (%ls)", *World->GetDebugDisplayName(), *Entry.ComponentClass.ToString());
 			UE_SCOPED_ENGINE_ACTIVITY(TEXT("Removing component from world %s (%s)"), *World->GetDebugDisplayName(), *Entry.ComponentClass.ToString());
 			RequestHandle.Reset();
 		}
@@ -325,7 +325,7 @@ TSharedPtr<FComponentRequestHandle> UGameFeatureAction_AddComponents::AddCompone
 {
 	if (!Entry.ActorClass.IsNull())
 	{
-		UE_LOG(LogGameFeatures, VeryVerbose, TEXT("Adding component to world %s (%s)"), *World->GetDebugDisplayName(), *Entry.ComponentClass.ToString());
+		UE_LOGF(LogGameFeatures, VeryVerbose, "Adding component to world %ls (%ls)", *World->GetDebugDisplayName(), *Entry.ComponentClass.ToString());
 		UE_SCOPED_ENGINE_ACTIVITY(TEXT("Adding component to world %s (%s)"), *World->GetDebugDisplayName(), *Entry.ComponentClass.ToString());
 		TSubclassOf<UActorComponent> ComponentClass = Entry.ComponentClass.LoadSynchronous();
 		if (ComponentClass)
@@ -334,7 +334,7 @@ TSharedPtr<FComponentRequestHandle> UGameFeatureAction_AddComponents::AddCompone
 		}
 		else if (!Entry.ComponentClass.IsNull())
 		{
-			UE_LOG(LogGameFeatures, Error, TEXT("[GameFeatureData %s]: Failed to load component class %s. Not applying component."), *GetPathNameSafe(this), *Entry.ComponentClass.ToString());
+			UE_LOGF(LogGameFeatures, Error, "[GameFeatureData %ls]: Failed to load component class %ls. Not applying component.", *GetPathNameSafe(this), *Entry.ComponentClass.ToString());
 		}
 	}
 

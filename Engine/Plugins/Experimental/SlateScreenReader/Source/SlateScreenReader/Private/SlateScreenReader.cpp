@@ -48,13 +48,13 @@ if (IsActive())
 
 void FSlateScreenReader::OnActivate()
 {
-	UE_LOG(LogSlateScreenReader, Verbose, TEXT("On activation of Slate screen reader."));
+	UE_LOGF(LogSlateScreenReader, Verbose, "On activation of Slate screen reader.");
 	// @TODOAccessibility: Provide feedback in the form of a tone or something
 }
 
 void FSlateScreenReader::OnDeactivate()
 {
-	UE_LOG(LogSlateScreenReader, Verbose, TEXT("Deactivation of Slate screen reader."));
+	UE_LOGF(LogSlateScreenReader, Verbose, "Deactivation of Slate screen reader.");
 	// @TODOAccessibility: Provide feedback in the form of a tone or something
 } 
 

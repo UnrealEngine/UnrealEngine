@@ -6,7 +6,7 @@
 #include "Misc/AssertionMacros.h"
 #include "MuR/Mesh.h"
 #include "MuR/MeshBufferSet.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/RefCounted.h"
 #include "MuR/System.h"
@@ -43,56 +43,62 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpLayoutFromMesh::IsEqual(const ASTOp& otherUntyped) const
+	bool ASTOpLayoutFromMesh::IsEqual(const ASTOp& OtherUntyped) const
 	{
-		if (otherUntyped.GetOpType()==GetOpType())
+		if (OtherUntyped.GetOpType() == GetOpType())
 		{
-			const ASTOpLayoutFromMesh* other = static_cast<const ASTOpLayoutFromMesh*>(&otherUntyped);
-			return Mesh == other->Mesh && LayoutIndex == other->LayoutIndex;
+			const ASTOpLayoutFromMesh* Other = static_cast<const ASTOpLayoutFromMesh*>(&OtherUntyped);
+			return Mesh == Other->Mesh && LayoutIndex == Other->LayoutIndex;
 		}
 		return false;
 	}
 
 
-	uint64 ASTOpLayoutFromMesh::Hash() const
+	uint32 ASTOpLayoutFromMesh::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Mesh.child().get());
-		hash_combine(res, LayoutIndex);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Mesh));
+		Result = HashCombineFast(Result, GetTypeHash(LayoutIndex));
+		
+		return Result;
 	}
 
 
-	UE::Mutable::Private::Ptr<ASTOp> ASTOpLayoutFromMesh::Clone(MapChildFuncRef mapChild) const
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpLayoutFromMesh::Clone(MapChildFuncRef MapChild) const
 	{
-		UE::Mutable::Private::Ptr<ASTOpLayoutFromMesh> n = new ASTOpLayoutFromMesh();
-		n->Mesh = mapChild(Mesh.child());
-		n->LayoutIndex = LayoutIndex;
-		return n;
+		UE::Mutable::Private::Ptr<ASTOpLayoutFromMesh> New = new ASTOpLayoutFromMesh();
+		New->Mesh = MapChild(Mesh.child());
+		New->LayoutIndex = LayoutIndex;
+		return New;
 	}
 
 
-	void ASTOpLayoutFromMesh::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
+	void ASTOpLayoutFromMesh::ForEachChild(const TFunctionRef<void(ASTChild&)> Func)
 	{
-		f(Mesh);
+		Func(Mesh);
 	}
 
 
-	void ASTOpLayoutFromMesh::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpLayoutFromMesh::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::LayoutFromMeshArgs Args;
+			FOperation::LayoutFromMeshArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.LayoutIndex = LayoutIndex;
-			if (Mesh) Args.Mesh = Mesh->linkedAddress;
+			if (Mesh) 
+			{
+				Args.Mesh = Mesh->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			//program.m_code.push_back(op);
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 
 	}

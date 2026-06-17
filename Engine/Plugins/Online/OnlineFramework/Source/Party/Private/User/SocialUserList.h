@@ -37,6 +37,7 @@ public:
 
 protected:
 	const FSocialUserListConfig& GetListConfig() const { return ListConfig; }
+	virtual void MarkUserAsDirty(USocialUser& User) override;
 
 private:
 	void HandleOwnerToolkitReset();
@@ -62,8 +63,6 @@ private:
 
 	void HandleRequestToJoinReceived(USocialUser& SocialUser, IOnlinePartyRequestToJoinInfoConstRef Request);
 	void HandleRequestToJoinRemoved(USocialUser& SocialUser, IOnlinePartyRequestToJoinInfoConstRef Request, EPartyRequestToJoinRemovedReason Reason);
-
-	void MarkUserAsDirty(USocialUser& User);
 
 	void TryAddUser(USocialUser& User);
 	void TryAddUserFast(USocialUser& User);

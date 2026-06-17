@@ -52,6 +52,7 @@
 #include "UObject/LinkerLoad.h"
 #include "Algo/Sort.h"
 #include "Config/NiagaraFavoriteActionsConfig.h"
+#include "NiagaraVariant.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphSchema_Niagara)
 
@@ -1671,7 +1672,7 @@ FNiagaraVariable UEdGraphSchema_Niagara::PinToNiagaraVariable(const UEdGraphPin*
 			if (bHasValue == false)
 			{
 				FString OwningNodePath = Pin->GetOwningNode() != nullptr ? Pin->GetOwningNode()->GetPathName() : TEXT("Unknown");
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("PinToNiagaraVariable: Failed to convert default value '%s' to type %s. Owning node path: %s"), *Pin->DefaultValue, *Var.GetType().GetName(), *OwningNodePath);
+				UE_LOGF(LogNiagaraEditor, Warning, "PinToNiagaraVariable: Failed to convert default value '%ls' to type %ls. Owning node path: %ls", *Pin->DefaultValue, *Var.GetType().GetName(), *OwningNodePath);
 			}
 		}
 		else
@@ -1679,7 +1680,7 @@ FNiagaraVariable UEdGraphSchema_Niagara::PinToNiagaraVariable(const UEdGraphPin*
 			if (Pin->GetOwningNode() != nullptr && nullptr == Cast<UNiagaraNodeOp>(Pin->GetOwningNode()))
 			{
 				FString OwningNodePath = Pin->GetOwningNode() != nullptr ? Pin->GetOwningNode()->GetPathName() : TEXT("Unknown");
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("Pin had default value string, but default values aren't supported for variables of type {%s}. Owning node path: %s"), *Var.GetType().GetName(), *OwningNodePath);
+				UE_LOGF(LogNiagaraEditor, Warning, "Pin had default value string, but default values aren't supported for variables of type {%ls}. Owning node path: %ls", *Var.GetType().GetName(), *OwningNodePath);
 			}
 		}
 	}
@@ -1689,7 +1690,7 @@ FNiagaraVariable UEdGraphSchema_Niagara::PinToNiagaraVariable(const UEdGraphPin*
 		FNiagaraEditorUtilities::ResetVariableToDefaultValue(Var);
 		if (Var.GetData() == nullptr)
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("ResetVariableToDefaultValue called, but failed on var %s type %s. "), *Var.GetName().ToString(), *Var.GetType().GetName());
+			UE_LOGF(LogNiagaraEditor, Warning, "ResetVariableToDefaultValue called, but failed on var %ls type %ls. ", *Var.GetName().ToString(), *Var.GetType().GetName());
 		}
 	}
 
@@ -1713,6 +1714,51 @@ bool UEdGraphSchema_Niagara::TryGetPinDefaultValueFromNiagaraVariable(const FNia
 		return true;
 	}
 	
+	OutPinDefaultValue = FString();
+	return false;
+}
+
+bool UEdGraphSchema_Niagara::TryGetPinDefaultValueFromNiagaraVariant(const FNiagaraVariableBase& Variable, const FNiagaraVariant& Value, FString& OutPinDefaultValue) const
+{
+	bool bValid = Value.IsValid(Variable.GetType());
+	OutPinDefaultValue.Reset();
+	if (Variable.IsDataInterface())
+	{
+		if (bValid)
+		{
+			OutPinDefaultValue = FSoftObjectPath(Value.GetDataInterface()).ToString();
+			return true;
+		}
+	}
+	else if (Variable.IsUObject())
+	{
+		if (bValid)
+		{
+			OutPinDefaultValue = FSoftObjectPath(Value.GetUObject()).ToString();
+			return true;
+		}
+	}
+	else
+	{
+		FNiagaraVariable PinDefaultVariable = Variable;//Just deal with data in the variable since that's what other code deals with
+		if (bValid)
+		{
+			PinDefaultVariable.AllocateData();
+			FMemory::Memcpy(PinDefaultVariable.GetData(), Value.GetBytes(), PinDefaultVariable.GetType().GetSize());
+		}
+		else
+		{
+			FNiagaraEditorUtilities::ResetVariableToDefaultValue(PinDefaultVariable);
+		}
+
+		FNiagaraEditorModule& NiagaraEditorModule = FModuleManager::GetModuleChecked<FNiagaraEditorModule>("NiagaraEditor");
+		TSharedPtr<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe> TypeEditorUtilities = NiagaraEditorModule.GetTypeUtilities(Variable.GetType());
+		if (TypeEditorUtilities.IsValid() && TypeEditorUtilities->CanHandlePinDefaults())
+		{
+			OutPinDefaultValue = TypeEditorUtilities->GetPinDefaultStringFromValue(PinDefaultVariable);
+			return true;
+		}
+	}
 	OutPinDefaultValue = FString();
 	return false;
 }
@@ -1745,7 +1791,7 @@ FNiagaraTypeDefinition UEdGraphSchema_Niagara::PinToTypeDefinition(const UEdGrap
 		UScriptStruct* Struct = Cast<UScriptStruct>(Pin->PinType.PinSubCategoryObject.Get());
 		if (Struct == nullptr)
 		{
-			UE_LOG(LogNiagaraEditor, Error, TEXT("Pin states that it is of struct type, but is missing its struct object. This is usually the result of a registered type going away. Pin Name '%s' Owning Node '%s'."),
+			UE_LOGF(LogNiagaraEditor, Error, "Pin states that it is of struct type, but is missing its struct object. This is usually the result of a registered type going away. Pin Name '%ls' Owning Node '%ls'.",
 				*Pin->PinName.ToString(), OwningNode ? *OwningNode->GetName() : TEXT("Invalid"));
 			return FNiagaraTypeDefinition();
 		}
@@ -1754,12 +1800,12 @@ FNiagaraTypeDefinition UEdGraphSchema_Niagara::PinToTypeDefinition(const UEdGrap
 		{
 			if (OwningNode && OwningNode->HasAnyFlags(EObjectFlags::RF_NeedPostLoad))
 			{
-				UE_LOG(LogNiagaraEditor, Verbose, TEXT("Pin states that it is not a niagara friendly struct, but didn't get converted by PostLoad yet, it still has RF_NeedPostLoad . Pin Name '%s' Owning Node '%s'."),
+				UE_LOGF(LogNiagaraEditor, Verbose, "Pin states that it is not a niagara friendly struct, but didn't get converted by PostLoad yet, it still has RF_NeedPostLoad . Pin Name '%ls' Owning Node '%ls'.",
 					*Pin->PinName.ToString(), OwningNode ? *OwningNode->GetPathName() : TEXT("Invalid"));
 			}
 			else 
 			{
-				UE_LOG(LogNiagaraEditor, Verbose, TEXT("Pin states that it is not a niagara friendly struct, but didn't get converted by PostLoad yet, it does not have RF_NeedPostLoad though. Pin Name '%s' Owning Node '%s'."),
+				UE_LOGF(LogNiagaraEditor, Verbose, "Pin states that it is not a niagara friendly struct, but didn't get converted by PostLoad yet, it does not have RF_NeedPostLoad though. Pin Name '%ls' Owning Node '%ls'.",
 					*Pin->PinName.ToString(), OwningNode ? *OwningNode->GetPathName() : TEXT("Invalid"));
 			}
 			return FNiagaraTypeDefinition(FNiagaraTypeHelper::FindNiagaraFriendlyTopLevelStruct(Struct, StructConversion));
@@ -1775,7 +1821,7 @@ FNiagaraTypeDefinition UEdGraphSchema_Niagara::PinToTypeDefinition(const UEdGrap
 		UClass* Class = Cast<UClass>(Pin->PinType.PinSubCategoryObject.Get());
 		if (Class == nullptr)
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("Pin states that it is of class type, but is missing its class object. This is usually the result of a registered type going away. Pin Name '%s' Owning Node '%s'."),
+			UE_LOGF(LogNiagaraEditor, Warning, "Pin states that it is of class type, but is missing its class object. This is usually the result of a registered type going away. Pin Name '%ls' Owning Node '%ls'.",
 				*Pin->PinName.ToString(), OwningNode ? *OwningNode->GetFullName() : TEXT("Invalid"));
 			return FNiagaraTypeDefinition();
 		}
@@ -1790,7 +1836,7 @@ FNiagaraTypeDefinition UEdGraphSchema_Niagara::PinToTypeDefinition(const UEdGrap
 		UEnum* Enum = Cast<UEnum>(Pin->PinType.PinSubCategoryObject.Get());
 		if (Enum == nullptr)
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("Pin states that it is of Enum type, but is missing its Enum! Pin Name '%s' Owning Node '%s'. Turning into standard int definition!"), *Pin->PinName.ToString(),
+			UE_LOGF(LogNiagaraEditor, Warning, "Pin states that it is of Enum type, but is missing its Enum! Pin Name '%ls' Owning Node '%ls'. Turning into standard int definition!", *Pin->PinName.ToString(),
 				OwningNode ? *OwningNode->GetFullName() : TEXT("Invalid"));
 			return FNiagaraTypeDefinition(FNiagaraTypeDefinition::GetIntDef());
 		}
@@ -1810,7 +1856,7 @@ FNiagaraTypeDefinition UEdGraphSchema_Niagara::PinTypeToTypeDefinition(const FEd
 		UScriptStruct* Struct = Cast<UScriptStruct>(PinType.PinSubCategoryObject.Get());
 		if (Struct == nullptr)
 		{
-			UE_LOG(LogNiagaraEditor, Error, TEXT("Pin states that it is of struct type, but is missing its struct object. This is usually the result of a registered type going away."));
+			UE_LOGF(LogNiagaraEditor, Error, "Pin states that it is of struct type, but is missing its struct object. This is usually the result of a registered type going away.");
 			return FNiagaraTypeDefinition();
 		}
 
@@ -1824,7 +1870,7 @@ FNiagaraTypeDefinition UEdGraphSchema_Niagara::PinTypeToTypeDefinition(const FEd
 		UClass* Class = Cast<UClass>(PinType.PinSubCategoryObject.Get());
 		if (Class == nullptr)
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("Pin states that it is of class type, but is missing its class object. This is usually the result of a registered type going away."));
+			UE_LOGF(LogNiagaraEditor, Warning, "Pin states that it is of class type, but is missing its class object. This is usually the result of a registered type going away.");
 			return FNiagaraTypeDefinition();
 		}
 
@@ -1838,7 +1884,7 @@ FNiagaraTypeDefinition UEdGraphSchema_Niagara::PinTypeToTypeDefinition(const FEd
 		UEnum* Enum = Cast<UEnum>(PinType.PinSubCategoryObject.Get());
 		if (Enum == nullptr)
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("Pin states that it is of Enum type, but is missing its Enum! Turning into standard int definition!"));
+			UE_LOGF(LogNiagaraEditor, Warning, "Pin states that it is of Enum type, but is missing its Enum! Turning into standard int definition!");
 			return FNiagaraTypeDefinition(FNiagaraTypeDefinition::GetIntDef());
 		}
 
@@ -2311,7 +2357,7 @@ void UEdGraphSchema_Niagara::GenerateDataInterfacePinMenu(UToolMenu* ToolMenu, c
 					NAME_None,
 					LOCTEXT("CopyAllToClipboard", "Copy All To Clipboard"),
 					LOCTEXT("CopyAllToClipboardTooltip", "Copies all functions into the clipboard"),
-						FSlateIcon(),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
 						FUIAction(FExecuteAction::CreateLambda([ClipboardText=MoveTemp(AllPrototypes)]() { FPlatformApplicationMisc::ClipboardCopy(*ClipboardText); }))
 				);
 				Section.AddSeparator(NAME_None);
@@ -2323,7 +2369,7 @@ void UEdGraphSchema_Niagara::GenerateDataInterfacePinMenu(UToolMenu* ToolMenu, c
 						NAME_None,
 						FText::FromString(Prototype.Get<0>()),
 						Prototype.Get<2>(),
-						FSlateIcon(),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
 						FUIAction(FExecuteAction::CreateLambda([ClipboardText=SaveClipboardText]() { FPlatformApplicationMisc::ClipboardCopy(*ClipboardText); }))
 					);
 				}
@@ -2492,7 +2538,7 @@ void UEdGraphSchema_Niagara::GetContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 		FToolMenuSection& Section = Menu->AddSection("EdGraphSchema_NiagaraNodeActions", LOCTEXT("NodeActionsMenuHeader", "Niagara Node Actions"));
 		Section.AddMenuEntry("ToggleEnabledState", LOCTEXT("ToggleEnabledState", "Toggle Enabled State"), LOCTEXT("ToggleEnabledStateTooltip", "Toggle this node between Enbled (default) and Disabled (skipped from compilation)."), FSlateIcon(),
 			FUIAction(FExecuteAction::CreateUObject((UEdGraphSchema_Niagara*const)this, &UEdGraphSchema_Niagara::ToggleNodeEnabledState, const_cast<UNiagaraNode*>(Node))));
-		Section.AddMenuEntry("RefreshNode", LOCTEXT("RefreshNode", "Refresh Node"), LOCTEXT("RefreshNodeTooltip", "Refresh this node."), FSlateIcon(),
+		Section.AddMenuEntry("RefreshNode", LOCTEXT("RefreshNode", "Refresh Node"), LOCTEXT("RefreshNodeTooltip", "Refresh this node."), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Refresh"),
 			FUIAction(FExecuteAction::CreateUObject((UEdGraphSchema_Niagara*const)this, &UEdGraphSchema_Niagara::RefreshNode, const_cast<UNiagaraNode*>(Node))));
 	}
 

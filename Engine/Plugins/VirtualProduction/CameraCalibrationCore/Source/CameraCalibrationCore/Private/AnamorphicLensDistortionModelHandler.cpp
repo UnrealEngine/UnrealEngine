@@ -250,8 +250,8 @@ void UAnamorphicLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuilder&
 	// Early out if the distortion map has invalid dimensions.
 	if (DistortionMapResolution.X <= 0 || DistortionMapResolution.Y <= 0)
 	{
-		UE_LOG(LogCameraCalibrationCore, Warning, 
-			TEXT("AnamorphicLensDistortionModelHandler: Skipping distortion shader execution due to invalid distortion map dimensions (%dx%d)"), 
+		UE_LOGF(LogCameraCalibrationCore, Warning, 
+			"AnamorphicLensDistortionModelHandler: Skipping distortion shader execution due to invalid distortion map dimensions (%dx%d)", 
 			DistortionMapResolution.X, DistortionMapResolution.Y);
 		return;
 	}
@@ -285,8 +285,8 @@ void UAnamorphicLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuilder&
 	}
 	else
 	{
-		UE_LOG(LogCameraCalibrationCore, Warning, 
-			TEXT("AnamorphicLensDistortionModelHandler: Invalid parameter count (%d), expected exactly 14. Using default values."), 
+		UE_LOGF(LogCameraCalibrationCore, Warning, 
+			"AnamorphicLensDistortionModelHandler: Invalid parameter count (%d), expected exactly 14. Using default values.", 
 			InCurrentState.DistortionInfo.Parameters.Num()
 		);
 

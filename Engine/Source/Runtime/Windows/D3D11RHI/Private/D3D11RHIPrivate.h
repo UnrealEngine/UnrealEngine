@@ -102,209 +102,6 @@ struct FD3D11GlobalStats
 	static int64 GTotalGraphicsMemory;
 };
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-
-// This class has multiple inheritance but really FGPUTiming is a static class
-class FD3D11BufferedGPUTiming : public FRenderResource, public FGPUTiming
-{
-public:
-	/**
-	 * Constructor.
-	 *
-	 * @param InD3DRHI			RHI interface
-	 * @param InBufferSize		Number of buffered measurements
-	 */
-	FD3D11BufferedGPUTiming(class FD3D11DynamicRHI* InD3DRHI, int32 BufferSize);
-
-	/**
-	 * Start a GPU timing measurement.
-	 */
-	void	StartTiming();
-
-	/**
-	 * End a GPU timing measurement.
-	 * The timing for this particular measurement will be resolved at a later time by the GPU.
-	 */
-	void	EndTiming();
-
-	/**
-	 * Retrieves the most recently resolved timing measurement.
-	 * The unit is the same as for FPlatformTime::Cycles(). Returns 0 if there are no resolved measurements.
-	 *
-	 * @return	Value of the most recently resolved timing, or 0 if no measurements have been resolved by the GPU yet.
-	 */
-	uint64	GetTiming(bool bGetCurrentResultsAndBlock = false);
-
-	/**
-	 * Initializes all D3D resources.
-	 */
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-
-	/**
-	 * Releases all D3D resources.
-	 */
-	virtual void ReleaseRHI() override;
-
-	static void CalibrateTimers(FD3D11DynamicRHI* InD3DRHI);
-
-private:
-	/**
-	 * Initializes the static variables, if necessary.
-	 */
-	static void PlatformStaticInitialize(void* UserData);
-
-	/** RHI interface */
-	FD3D11DynamicRHI*			D3DRHI;
-	/** Number of timestamps created in 'StartTimestamps' and 'EndTimestamps'. */
-	int32						BufferSize;
-	/** Current timing being measured on the CPU. */
-	int32						CurrentTimestamp;
-	/** Number of measurements in the buffers (0 - BufferSize). */
-	int32						NumIssuedTimestamps;
-	/** Timestamps for all StartTimings. */
-	TRefCountPtr<ID3D11Query>*	StartTimestamps;
-	/** Timestamps for all EndTimings. */
-	TRefCountPtr<ID3D11Query>*	EndTimestamps;
-	/** Whether we are currently timing the GPU: between StartTiming() and EndTiming(). */
-	bool						bIsTiming;
-};
-
-/** Used to track whether a period was disjoint on the GPU, which means GPU timings are invalid. */
-class FD3D11DisjointTimeStampQuery : public FRenderResource
-{
-public:
-	FD3D11DisjointTimeStampQuery(class FD3D11DynamicRHI* InD3DRHI);
-
-	void StartTracking();
-	void EndTracking();
-	bool IsResultValid();
-	D3D11_QUERY_DATA_TIMESTAMP_DISJOINT GetResult();
-
-	/**
-	 * Initializes all D3D resources.
-	 */
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-
-	/**
-	 * Releases all D3D resources.
-	 */
-	virtual void ReleaseRHI() override;
-
-
-private:
-
-	TRefCountPtr<ID3D11Query> DisjointQuery;
-
-	FD3D11DynamicRHI* D3DRHI;
-};
-
-/** A single perf event node, which tracks information about a appBeginDrawEvent/appEndDrawEvent range. */
-class FD3D11EventNode : public FGPUProfilerEventNode
-{
-public:
-	FD3D11EventNode(const TCHAR* InName, FGPUProfilerEventNode* InParent, class FD3D11DynamicRHI* InRHI) :
-		FGPUProfilerEventNode(InName, InParent),
-		Timing(InRHI, 1)
-	{
-		// Initialize Buffered timestamp queries 
-		Timing.InitRHI(FRHICommandListExecutor::GetImmediateCommandList()); // can't do this from the RHI thread
-	}
-
-	virtual ~FD3D11EventNode()
-	{
-		Timing.ReleaseRHI();  // can't do this from the RHI thread
-	}
-
-	/** 
-	 * Returns the time in ms that the GPU spent in this draw event.  
-	 * This blocks the CPU if necessary, so can cause hitching.
-	 */
-	virtual float GetTiming() override;
-
-
-	virtual void StartTiming() override
-	{
-		Timing.StartTiming();
-	}
-
-	virtual void StopTiming() override
-	{
-		Timing.EndTiming();
-	}
-
-	FD3D11BufferedGPUTiming Timing;
-};
-
-/** An entire frame of perf event nodes, including ancillary timers. */
-class FD3D11EventNodeFrame : public FGPUProfilerEventNodeFrame
-{
-public:
-
-	FD3D11EventNodeFrame(class FD3D11DynamicRHI* InRHI) :
-		FGPUProfilerEventNodeFrame(),
-		RootEventTiming(InRHI, 1),
-		DisjointQuery(InRHI)
-	{
-		FRHICommandListBase& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-		RootEventTiming.InitRHI(RHICmdList);
-		DisjointQuery.InitRHI(RHICmdList);
-	}
-
-	~FD3D11EventNodeFrame()
-	{
-		RootEventTiming.ReleaseRHI();
-		DisjointQuery.ReleaseRHI();
-	}
-
-	/** Start this frame of per tracking */
-	virtual void StartFrame() override;
-
-	/** End this frame of per tracking, but do not block yet */
-	virtual void EndFrame() override;
-
-	/** Calculates root timing base frequency (if needed by this RHI) */
-	virtual float GetRootTimingResults() override;
-
-	virtual void LogDisjointQuery() override;
-
-	/** Timer tracking inclusive time spent in the root nodes. */
-	FD3D11BufferedGPUTiming RootEventTiming;
-
-	/** Disjoint query tracking whether the times reported by DumpEventTree are reliable. */
-	FD3D11DisjointTimeStampQuery DisjointQuery;
-};
-
-/** 
- * Encapsulates GPU profiling logic and data. 
- * There's only one global instance of this struct so it should only contain global data, nothing specific to a frame.
- */
-struct FD3DGPUProfiler : public FGPUProfiler
-{
-	/** Used to measure GPU time per frame. */
-	FD3D11BufferedGPUTiming FrameTiming;
-
-	class FD3D11DynamicRHI* D3D11RHI;
-
-	/** GPU hitch profile histories */
-	TIndirectArray<FD3D11EventNodeFrame> GPUHitchEventNodeFrames;
-
-	FD3DGPUProfiler(class FD3D11DynamicRHI* InD3DRHI);
-
-	virtual FGPUProfilerEventNode* CreateEventNode(const TCHAR* InName, FGPUProfilerEventNode* InParent) override
-	{
-		FD3D11EventNode* EventNode = new FD3D11EventNode(InName, InParent, D3D11RHI);
-		return EventNode;
-	}
-
-	virtual void PushEvent(const TCHAR* Name, FColor Color) override;
-	virtual void PopEvent() override;
-
-	void BeginFrame(class FD3D11DynamicRHI* InRHI);
-	void EndFrame();
-};
-
-#endif // (RHI_NEW_GPU_PROFILER == 0)
-
 struct FD3D11TransitionData
 {
 	bool bUAVBarrier;
@@ -424,20 +221,19 @@ public:
 	 * @param DataSize - The size of the buffer.
 	 * @param QueryType e.g. RQT_Occlusion or RQT_AbsoluteTime
 	 * @param bWait - If true, it will wait for the query to finish.
-	 * @param bStallRHIThread - if true, stall RHIT before accessing immediate context
 	 * @return true if the query finished.
 	 */
-	D3D11RHI_API bool GetQueryData(ID3D11Query* Query, void* Data, SIZE_T DataSize, bool bTimestamp, bool bWait, bool bStallRHIThread);
+	D3D11RHI_API bool GetQueryData(ID3D11Query* Query, void* Data, SIZE_T DataSize, bool bTimestamp, bool bWait);
 
 	D3D11RHI_API virtual FSamplerStateRHIRef RHICreateSamplerState(const FSamplerStateInitializerRHI& Initializer) final override;
 	D3D11RHI_API virtual FRasterizerStateRHIRef RHICreateRasterizerState(const FRasterizerStateInitializerRHI& Initializer) final override;
 	D3D11RHI_API virtual FDepthStencilStateRHIRef RHICreateDepthStencilState(const FDepthStencilStateInitializerRHI& Initializer) final override;
 	D3D11RHI_API virtual FBlendStateRHIRef RHICreateBlendState(const FBlendStateInitializerRHI& Initializer) final override;
 	D3D11RHI_API virtual FVertexDeclarationRHIRef RHICreateVertexDeclaration(const FVertexDeclarationElementList& Elements) final override;
-	D3D11RHI_API virtual FPixelShaderRHIRef RHICreatePixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash) final override;
-	D3D11RHI_API virtual FVertexShaderRHIRef RHICreateVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash) final override;
-	D3D11RHI_API virtual FGeometryShaderRHIRef RHICreateGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash) final override;
-	D3D11RHI_API virtual FComputeShaderRHIRef RHICreateComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash) final override;
+	D3D11RHI_API virtual FPixelShaderRHIRef RHICreatePixelShader(const FRHICreateShaderDesc& CreateShaderDesc) final override;
+	D3D11RHI_API virtual FVertexShaderRHIRef RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc) final override;
+	D3D11RHI_API virtual FGeometryShaderRHIRef RHICreateGeometryShader(const FRHICreateShaderDesc& CreateShaderDesc) final override;
+	D3D11RHI_API virtual FComputeShaderRHIRef RHICreateComputeShader(const FRHICreateShaderDesc& CreateShaderDesc) final override;
 	D3D11RHI_API virtual FStagingBufferRHIRef RHICreateStagingBuffer() final override;
 	D3D11RHI_API virtual void RHICopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRHIStagingBuffer* DestinationStagingBuffer, uint32 Offset, uint32 NumBytes) final override;
 	D3D11RHI_API virtual FGPUFenceRHIRef RHICreateGPUFence(const FName& Name) final override;
@@ -474,8 +270,7 @@ public:
 	[[nodiscard]] D3D11RHI_API virtual FRHITextureInitializer RHICreateTextureInitializer(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc) final override;
 	D3D11RHI_API virtual FTextureRHIRef RHIAsyncCreateTexture2D(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, ERHIAccess InResourceState, void** InitialMipData, uint32 NumInitialMips, const TCHAR* DebugName, FGraphEventRef& OutCompletionEvent) final override;
 	D3D11RHI_API virtual uint32 RHIComputeMemorySize(FRHITexture* TextureRHI) final override;
-	D3D11RHI_API virtual void RHIAsyncCopyTexture2DCopy(FRHITexture* NewTexture2DRHI, FRHITexture* Texture2DRHI, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus);
-	D3D11RHI_API virtual FTextureRHIRef RHIAsyncReallocateTexture2D(FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus) final override;
+	D3D11RHI_API virtual void RHIGetMemoryStats(FRHIMemoryStats& OutStats) final override;
 
 	D3D11RHI_API virtual FRHILockTextureResult RHILockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) final override;
 	D3D11RHI_API virtual void                  RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) final override;
@@ -496,22 +291,19 @@ public:
 	D3D11RHI_API virtual FTextureRHIRef RHIGetViewportBackBuffer(FRHIViewport* Viewport) final override;
 	D3D11RHI_API virtual void RHIAliasTextureResources(FTextureRHIRef& DestTexture, FTextureRHIRef& SrcTexture) final override;
 	D3D11RHI_API virtual FTextureRHIRef RHICreateAliasedTexture(FTextureRHIRef& SourceTexture) final override;
-	D3D11RHI_API virtual void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport, bool bPresent) final override;
-	D3D11RHI_API virtual void RHIFlushResources() final override;
-	D3D11RHI_API virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat) override;
-	D3D11RHI_API virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen) final override;
-	D3D11RHI_API virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat) final override;
+	D3D11RHI_API virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) override;
+	D3D11RHI_API virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) final override;
 	D3D11RHI_API virtual void RHIHandleDisplayChange() final override;
 	D3D11RHI_API virtual void RHITick(float DeltaTime) final override;
 	D3D11RHI_API virtual void RHIBlockUntilGPUIdle() final override;
 	D3D11RHI_API virtual bool RHIGetAvailableResolutions(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate) final override;
+	D3D11RHI_API virtual bool RHIGetAvailableResolutionsForDisplay(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate, void* NativeMonitorHandle) final override;
 	D3D11RHI_API virtual void RHIGetSupportedResolution(uint32& Width, uint32& Height) final override;
 	D3D11RHI_API virtual void* RHIGetNativeDevice() final override;
-	D3D11RHI_API virtual void* RHIGetNativeInstance() final override;
 	D3D11RHI_API virtual void* RHIGetNativeCommandBuffer() final override;
 	D3D11RHI_API virtual class IRHICommandContext* RHIGetDefaultContext() final override;
-	D3D11RHI_API virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask) final override;
-	D3D11RHI_API virtual void RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output) final override;
+	D3D11RHI_API virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline) final override;
+	D3D11RHI_API virtual FRHIFinalizeContextsResult RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args) final override;
 	D3D11RHI_API virtual void RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args) final override;
 
 	// SRV / UAV creation functions
@@ -521,8 +313,6 @@ public:
 	D3D11RHI_API virtual void RHISetComputeShader(FRHIComputeShader* ComputeShader) final override;
 	D3D11RHI_API virtual void RHIDispatchComputeShader(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ) final override;
 	D3D11RHI_API virtual void RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) final override;
-	D3D11RHI_API virtual void RHIBeginUAVOverlap() final override;
-	D3D11RHI_API virtual void RHIEndUAVOverlap() final override;
 	D3D11RHI_API virtual void RHISetMultipleViewports(uint32 Count, const FViewportBounds* Data) final override;
 	D3D11RHI_API virtual void RHIClearUAVFloat(FRHIUnorderedAccessView* UnorderedAccessViewRHI, const FVector4f& Values) final override;
 	D3D11RHI_API virtual void RHIClearUAVUint(FRHIUnorderedAccessView* UnorderedAccessViewRHI, const FUintVector4& Values) final override;
@@ -537,7 +327,7 @@ public:
 	D3D11RHI_API virtual void RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 	D3D11RHI_API virtual void RHIEndRenderQuery  (FRHIRenderQuery* RenderQuery) final override;
 
-	D3D11RHI_API virtual void RHIEndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync) final override;
+	D3D11RHI_API virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, const FRHIPresentArgs& PresentArgs) final override;
 	D3D11RHI_API virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) final override;
 	D3D11RHI_API virtual void RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* VertexBuffer, uint32 Offset) final override;
 	D3D11RHI_API virtual void RHISetRasterizerState(FRHIRasterizerState* NewState) final override;
@@ -562,7 +352,6 @@ public:
 	D3D11RHI_API void SetRenderTargetsAndClear(const FRHISetRenderTargetsInfo& RenderTargetsInfo);
 	D3D11RHI_API virtual void RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumPrimitives, uint32 NumInstances) final override;
 	D3D11RHI_API virtual void RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) final override;
-	D3D11RHI_API virtual void RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentsBufferRHI, int32 DrawArgumentsIndex, uint32 NumInstances) final override;
 	D3D11RHI_API virtual void RHIDrawIndexedPrimitive(FRHIBuffer* IndexBuffer, int32 BaseVertexIndex, uint32 FirstInstance, uint32 NumVertices, uint32 StartIndex, uint32 NumPrimitives, uint32 NumInstances) final override;
 	D3D11RHI_API virtual void RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBuffer, FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) final override;
 	virtual void RHIEnableDepthBoundsTest(bool bEnable) final override
@@ -587,10 +376,6 @@ public:
 	D3D11RHI_API void PollQueryResults();
 	D3D11RHI_API bool PollQueryResultsForEndFrame(FD3D11RenderQuery* Query);
 
-	// *_RenderThread functions. Command lists call these functions on RT. You can implement your own behavior inside these functions.
-	// For example, deferring the actual creation to RHI thread by sending an RHI command.
-	// For D3D11, these functions mainly just remove RHIT stalls because ID3D11Device is thread safe.
-	D3D11RHI_API virtual FTextureRHIRef AsyncReallocateTexture2D_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus) final override;
 	D3D11RHI_API virtual void RHIEndUpdateTexture3D(FRHICommandListBase& RHICmdList, FUpdateTexture3DData& UpdateData) final override;
 
 	D3D11RHI_API virtual void RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName) final override;
@@ -603,6 +388,7 @@ public:
 	D3D11RHI_API virtual ID3D11DeviceContext*  RHIGetDeviceContext() const final override;
 	D3D11RHI_API virtual IDXGIAdapter*         RHIGetAdapter() const final override;
 	D3D11RHI_API virtual IDXGISwapChain*       RHIGetSwapChain(FRHIViewport* InViewport) const final override;
+	D3D11RHI_API virtual FRHIViewport*         RHIGetSingletonViewport() const final override;
 	D3D11RHI_API virtual DXGI_FORMAT           RHIGetSwapChainFormat(EPixelFormat InFormat) const final override;
 	D3D11RHI_API virtual FTextureRHIRef        RHICreateTexture2DFromResource(EPixelFormat Format, ETextureCreateFlags TexCreateFlags, const FClearValueBinding& ClearValueBinding, ID3D11Texture2D* Resource) final override;
 	D3D11RHI_API virtual FTextureRHIRef        RHICreateTexture2DArrayFromResource(EPixelFormat Format, ETextureCreateFlags TexCreateFlags, const FClearValueBinding&, ID3D11Texture2D* Resource) final override;
@@ -612,7 +398,6 @@ public:
 	D3D11RHI_API virtual int64                 RHIGetResourceMemorySize(FRHITexture* InTexture) const final override;
 	D3D11RHI_API virtual ID3D11RenderTargetView* RHIGetRenderTargetView(FRHITexture* InTexture, int32 InMipIndex = 0, int32 InArraySliceIndex = -1) const final override;
 	D3D11RHI_API virtual ID3D11ShaderResourceView* RHIGetShaderResourceView(FRHITexture* InTexture) const final override;
-	D3D11RHI_API virtual void                  RHIRegisterWork(uint32 NumPrimitives) final override;
 	D3D11RHI_API virtual void                  RHIVerifyResult(ID3D11Device* Device, HRESULT Result, const ANSICHAR* Code, const ANSICHAR* Filename, uint32 Line) const final override;
 
 	D3D11RHI_API virtual void				  RHIGetDisplaysInformation(FDisplayInformationArray& OutDisplayInformation) final override;
@@ -653,6 +438,10 @@ public:
 	}
 
 private:
+#if PLATFORM_WINDOWS
+	void InitializeDeviceAgnosticVendorAPI();
+#endif
+
 	D3D11RHI_API void EnableDepthBoundsTest(bool bEnable, float MinDepth, float MaxDepth);
 
 	static D3D11RHI_API void ClearUAV(TRHICommandList_RecursiveHazardous<FD3D11DynamicRHI>& RHICmdList, FD3D11UnorderedAccessView* UAV, const void* ClearValues, bool bFloat);
@@ -708,6 +497,7 @@ protected:
 	TRefCountPtr<IDXGIFactory1> DXGIFactory1;
 #if PLATFORM_WINDOWS
 	TRefCountPtr<IDXGIFactory1> DXGIFactoryForDisplayList;
+	TRefCountPtr<IDXGIFactory1> DXGIFactoryForResolutions;
 #endif
 
 	// Whether HDR is available from the particular DXGI factories available
@@ -745,6 +535,8 @@ protected:
 	 * Just use a bare pointer.
 	 */
 	AGSContext* AmdAgsContext;
+
+	bool bNvAPIInitialized = false;
 
 #if INTEL_EXTENSIONS
 	// Context and functions for Intel extension framework utility library
@@ -785,9 +577,6 @@ protected:
 	uint32 NumSimultaneousRenderTargets;
 	uint32 NumUAVs;
 
-	/** Internal frame counter that just counts calls to Present */
-	uint32 PresentCounter;
-
 	// Render queries that should be polled by the RHI thread.
 	struct
 	{
@@ -813,18 +602,14 @@ protected:
 
 			} EndFrameQuery;
 
-		#if RHI_NEW_GPU_PROFILER
 			UE::RHI::GPUProfiler::FEventStream EventStream;
-		#endif
 
 		#if WITH_RHI_BREADCRUMBS
 			FRHIBreadcrumbAllocatorArray BreadcrumbAllocators{};
 		#endif
 
 			FFrame()
-		#if RHI_NEW_GPU_PROFILER
 				: EventStream(UE::RHI::GPUProfiler::FQueue(UE::RHI::GPUProfiler::FQueue::EType::Graphics, 0, 0))
-		#endif
 			{}
 		};
 
@@ -836,7 +621,6 @@ protected:
 
 	} Profiler;
 
-#if RHI_NEW_GPU_PROFILER
 	template <typename TEventType, typename... TArgs>
 	TEventType& EmplaceProfilerEvent(TArgs&&... Args)
 	{
@@ -854,7 +638,6 @@ protected:
 			StatEvent = {};
 		}
 	}
-#endif // RHI_NEW_GPU_PROFILER
 
 public:
 	struct FTimestampCalibration
@@ -905,19 +688,11 @@ protected:
 	bool bRenderDoc = false;
 
 public:
-#if (RHI_NEW_GPU_PROFILER == 0)
-	void RegisterGPUWork(uint32 NumPrimitives = 0, uint32 NumVertices = 0)	{ GPUProfilingData.RegisterGPUWork(NumPrimitives, NumVertices); }
-	void RegisterGPUDispatch(FIntVector GroupCount)	                        { GPUProfilingData.RegisterGPUDispatch(GroupCount); }
-#endif
-
 	inline const FD3D11Adapter& GetAdapter() const { return Adapter; }
 
 protected:
-#if (RHI_NEW_GPU_PROFILER == 0)
-	FD3DGPUProfiler GPUProfilingData;
-#endif
-
 	FD3D11Adapter Adapter;
+	FRHIMemoryStats MemoryStats;
 
 	D3D11RHI_API FD3D11Texture* CreateTextureFromResource(bool bTextureArray, bool bCubeTexture, EPixelFormat Format, ETextureCreateFlags TexCreateFlags, const FClearValueBinding& ClearValueBinding, ID3D11Texture2D* TextureResource);
 
@@ -1008,9 +783,6 @@ protected:
 	D3D11RHI_API bool SetupDisplayHDRMetaData();
 
 	D3D11RHI_API void UpdateMemoryStats();
-
-	friend struct FD3DGPUProfiler;
-
 };
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -1024,6 +796,7 @@ public:
 
 	// IDynamicRHIModule
 	virtual bool IsSupported() override;
+	virtual bool IsSupported(ERHIFeatureLevel::Type RequestedFeatureLevel) override;
 	virtual FDynamicRHI* CreateRHI(ERHIFeatureLevel::Type RequestedFeatureLevel = ERHIFeatureLevel::Num) override;
 
 private:

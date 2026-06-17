@@ -13,6 +13,8 @@
 #include "Slate/SlateTextures.h"
 #include "Tiles/WorldTileModel.h"
 
+#include "Misc/ObjectThumbnail.inl"
+
 static const double TileThumbnailUpdateCooldown = 0.005f;
 static const FSlateColorBrush ThumbnailDefaultBrush(FLinearColor::White);
 
@@ -221,7 +223,7 @@ void FTileAtlasPage::UpdateSlotImageData(int32 SlotIdx, FSlateTextureDataPtr Ima
 			[Context](FRHICommandList& RHICmdList)
 			{
 				FRHITexture* RHITexture2D = (FRHITexture*)Context.TextureRHI.GetReference();
-				RHIUpdateTexture2D(RHITexture2D, 0, Context.Region, Context.SourcePitch, Context.ImageData->GetRawBytesPtr());
+				RHICmdList.UpdateTexture2D(RHITexture2D, 0, Context.Region, Context.SourcePitch, Context.ImageData->GetRawBytesPtr());
 			});
 	}
 }

@@ -203,9 +203,10 @@ namespace UE::Runtime::Engine::Private
 			const UClass* OwnerClass = Property.GetOwnerClass();
 			const bool bIsConfigProperty = Property.HasAnyPropertyFlags(CPF_Config) && !(OwnerClass && OwnerClass->HasAnyClassFlags(CLASS_PerObjectConfig));
 			const bool bIsTransientProperty = Property.HasAnyPropertyFlags(CPF_Transient | CPF_DuplicateTransient | CPF_NonPIEDuplicateTransient);
+			const bool bIsForcePostConstructLink = Property.HasAnyPropertyFlags(CPF_ForcePostConstructLink);
 
-			// Skip config properties as they're already in the PostConstructLink chain. Also skip transient properties if they contain a reference to an instanced subobjects (as those should not be initialized from defaults).
-			if (!bIsConfigProperty && (!bIsTransientProperty || !Property.ContainsInstancedObjectProperty()))
+			// Skip config and forced post construct link properties as they're already in the PostConstructLink chain. Also skip transient properties if they contain a reference to an instanced subobjects (as those should not be initialized from defaults).
+			if (!bIsConfigProperty && !bIsForcePostConstructLink &&(!bIsTransientProperty || !Property.ContainsInstancedObjectProperty()))
 			{
 				return true;
 			}
@@ -237,7 +238,7 @@ namespace UE::Runtime::Engine::Private
 						// instanced at construction time as a default subobject. Only fix up the value here if the instance also has that flag.
 						if (CurrentValue->HasAllFlags(RF_DefaultSubObject))
 						{
-							UE_LOG(LogBlueprint, Warning, TEXT("%s: Detected a NULL reference value for the class member named (%s). Changes to this property may not be restored on load. Check to see if any changes need to be re-applied, then re-save the asset to fix this warning."), *InOuter->GetPathName(), *InProperty->GetName());
+							UE_LOGF(LogBlueprint, Warning, "%ls: Detected a NULL reference value for the class member named (%ls). Changes to this property may not be restored on load. Check to see if any changes need to be re-applied, then re-save the asset to fix this warning.", *InOuter->GetPathName(), *InProperty->GetName());
 
 							// If the default reference is a non-NULL DSO, then the current container's reference should also be non-NULL. However,
 							// we want a reference to a matching subobject that exists within the current container. For DSOs, this should have
@@ -258,7 +259,7 @@ namespace UE::Runtime::Engine::Private
 						// instanced for the container object at construction time, which would occur for example if we started allowing users
 						// to mark inherited components as optional at the Blueprint editor level. So we'd want to determine why that occurred.
 						// @todo - If Blueprints ever add support to mark DSOs as optional at the editor level, we'll then need to revisit this.
-						UE_LOG(LogBlueprint, Warning, TEXT("%s: Missing a default subobject instance named \'%s\'. This should have been instanced at construction time for \'%s\'."), *InOuter->GetPathName(), *ObjValue->GetName(), *InProperty->GetOwnerStruct()->GetName());
+						UE_LOGF(LogBlueprint, Warning, "%ls: Missing a default subobject instance named \'%ls\'. This should have been instanced at construction time for \'%ls\'.", *InOuter->GetPathName(), *ObjValue->GetName(), *InProperty->GetOwnerStruct()->GetName());
 					}
 				}
 			}
@@ -405,6 +406,7 @@ UBlueprintGeneratedClass::UBlueprintGeneratedClass(const FObjectInitializer& Obj
 	bSupportsDynamicInstancedReference = false;
 	bCustomPropertyListForPostConstructionInitialized = false;
 #if WITH_EDITORONLY_DATA
+	bIsInternalClass = false;
 	bIsSparseClassDataSerializable = false;
 #endif
 }
@@ -529,13 +531,6 @@ void UBlueprintGeneratedClass::InitializeFieldNotifies()
 	}
 }
 
-void UBlueprintGeneratedClass::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UBlueprintGeneratedClass::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
@@ -600,7 +595,7 @@ void UBlueprintGeneratedClass::GetAssetRegistryTags(FAssetRegistryTagsContext Co
 	 *
 	 * See UBlueprint::GetExtendedAssetRegistryTagsForSave.
 	 */
-	if (GIsSavingPackage && !IsRunningCookCommandlet())
+	if (UE::IsSavingPackage() && !IsRunningCookCommandlet())
 	{
 		if (AActor* BlueprintCDO = Cast<AActor>(GetDefaultObject(false)))
 		{
@@ -688,7 +683,7 @@ UClass* UBlueprintGeneratedClass::GetAuthoritativeClass()
 		}
 		else
 		{
-			UE_LOG(LogBlueprint, Fatal, TEXT("UBlueprintGeneratedClass::GetAuthoritativeClass: ClassGeneratedBy is null. class '%s'"), *GetPathName());
+			UE_LOGF(LogBlueprint, Fatal, "UBlueprintGeneratedClass::GetAuthoritativeClass: ClassGeneratedBy is null. class '%ls'", *GetPathName());
 		}
  	}
 
@@ -724,7 +719,7 @@ UObject* UBlueprintGeneratedClass::GetArchetypeForCDO() const
 
 void UBlueprintGeneratedClass::SerializeDefaultObject(UObject* Object, FStructuredArchive::FSlot Slot)
 {
-	FScopeLock SerializeAndPostLoadLock(&SerializeAndPostLoadCritical);
+	UE::TScopeLock SerializeAndPostLoadLock(SerializeAndPostLoadCritical);
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 
 #if WITH_EDITOR
@@ -767,7 +762,7 @@ void UBlueprintGeneratedClass::SerializeDefaultObject(UObject* Object, FStructur
 				else
 				{
 					// This situation is unexpected; templates that are filtered out by context should not be generating fast path data at cook time. Emit a warning about this.
-					UE_LOG(LogBlueprint, Warning, TEXT("BPComp fast path (%s.%s) : Invalid source template. Will use slow path for dynamic instancing."), *BPGCName, *CompVarName);
+					UE_LOGF(LogBlueprint, Warning, "BPComp fast path (%ls.%ls) : Invalid source template. Will use slow path for dynamic instancing.", *BPGCName, *CompVarName);
 
 					// Invalidate the cooked data so that we fall back to using the slow path when dynamically instancing this node.
 					CookedData.bHasValidCookedData = false;
@@ -906,7 +901,7 @@ void UBlueprintGeneratedClass::SerializeDefaultObject(UObject* Object, FStructur
 
 void UBlueprintGeneratedClass::PostLoadDefaultObject(UObject* Object)
 {
-	FScopeLock SerializeAndPostLoadLock(&SerializeAndPostLoadCritical);
+	UE::TScopeLock SerializeAndPostLoadLock(SerializeAndPostLoadCritical);
 
 	Super::PostLoadDefaultObject(Object);
 
@@ -1242,15 +1237,19 @@ void UBlueprintGeneratedClass::SetupObjectInitializer(FObjectInitializer& Object
 	GetSuperClass()->SetupObjectInitializer(ObjectInitializer);
 }
 
+void UBlueprintGeneratedClass::PostInitInstance(UObject* InObj, FObjectInstancingGraph* InstanceGraph)
+{
+	GetSuperClass()->PostInitInstance(InObj, InstanceGraph);
+}
+
+void UBlueprintGeneratedClass::PostLoadInstance(UObject* InObj)
+{
+	GetSuperClass()->PostLoadInstance(InObj);
+}
+
 void UBlueprintGeneratedClass::InitPropertiesFromCustomList(uint8* DataPtr, const uint8* DefaultDataPtr)
 {
-	// autortfm: we've introduced a conditional lock here because while running under autortfm, we
-	// only want to take this lock if necessary (if FAsyncLoadingThreadSettings says we're multithreaded)
-	// if not running under autortfm, IsClosed is false and we will always lock without querying whether
-	// we are running multithreaded.
-	UE::TConditionalScopeLock SerializeAndPostLoadLock(
-		SerializeAndPostLoadCritical, 
-		(!AutoRTFM::IsClosed()) || FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled);
+	UE::TScopeLock SerializeAndPostLoadLock(SerializeAndPostLoadCritical);
 
 	if (GBlueprintNativePropertyInitFastPathDisabled
 		|| !ensureMsgf(bCustomPropertyListForPostConstructionInitialized, TEXT("Custom Property List Not Initialized for %s"), *GetPathNameSafe(this))) // Something went wrong, probably a race condition
@@ -1416,7 +1415,7 @@ UInheritableComponentHandler* UBlueprintGeneratedClass::GetInheritableComponentH
 
 	if (!InheritableComponentHandler && bCreateIfNecessary)
 	{
-		InheritableComponentHandler = NewObject<UInheritableComponentHandler>(this, FName(TEXT("InheritableComponentHandler")));
+		InheritableComponentHandler = NewObject<UInheritableComponentHandler>(this, FName("InheritableComponentHandler"));
 	}
 
 	return InheritableComponentHandler;
@@ -1511,16 +1510,8 @@ UObject* UBlueprintGeneratedClass::FindArchetype(const UClass* ArchetypeClass, c
 			{
 				if (ICH->HasAnyFlags(RF_NeedLoad))
 				{
-					if (GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
-					{
-						UE_LOG(LogClass, Fatal, TEXT("%s had RF_NeedLoad when searching for an archetype of %s named %s"), *GetFullNameSafe(ICH), *GetFullNameSafe(ArchetypeClass), *ArchetypeName.ToString());
-					}
-					else
-					{
-						// EDL will ensure we have preloaded all subobjects for our class before loading other exports use this archetype however that isn't guaranteed with
-						// the other loader paths so we must preload here to avoid creating exports with an uninitialized archetype.
-						ICH->PreloadAll();
-					}
+					// We must preload here to avoid creating exports with an uninitialized archetype
+					ICH->PreloadAll();
 				}
 
 				// This would find either an SCS component template override (for which the archetype
@@ -1553,14 +1544,6 @@ UObject* UBlueprintGeneratedClass::FindArchetype(const UClass* ArchetypeClass, c
 					{
 						Archetype = nullptr;
 					}
-
-					if (GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
-					{
-						if (Archetype && Archetype->HasAnyFlags(RF_NeedLoad))
-						{
-							UE_LOG(LogClass, Fatal, TEXT("%s had RF_NeedLoad when searching for an archetype of %s named %s"), *GetFullNameSafe(Archetype), *GetFullNameSafe(ArchetypeClass), *ArchetypeName.ToString());
-						}
-					}
 				}
 			}
 
@@ -1581,6 +1564,37 @@ UObject* UBlueprintGeneratedClass::FindArchetype(const UClass* ArchetypeClass, c
 			else
 			{
 				Class = nullptr;
+			}
+		}
+		
+		if(Archetype == nullptr)
+		{
+			// We failed to find an archetype by name - but the ICH mangles
+			// the DefaultSceneRoot name *and* tries to cull unused templates
+			// so do a relaxed compare to find the real default scene root:
+			static const FName DefaultSceneRootSCS("DefaultSceneRoot_GEN_VARIABLE");
+			static const FName ICHDefaultSceneRoot("ICH-DefaultSceneRoot_GEN_VARIABLE");
+			if(ArchetypeName == DefaultSceneRootSCS || ArchetypeName == ICHDefaultSceneRoot)
+			{
+				Class = const_cast<UBlueprintGeneratedClass*>(this);
+				while (Class && !Archetype)
+				{
+					// look for an SCS template:
+					if(const USimpleConstructionScript* SCS = Class->SimpleConstructionScript)
+					{
+						if(const USCS_Node* Node = SCS->GetDefaultSceneRootNode())
+						{
+							// Assets may have orphaned default scene root nodes - only honor
+							// them if they still have a spot in the root nodes list:
+							if(SCS->GetRootNodes().Contains(Node))
+							{
+								Archetype = Node->ComponentTemplate;
+							}
+						}
+					}
+
+					Class = Cast<UBlueprintGeneratedClass>(Class->GetSuperClass());
+				}
 			}
 		}
 	}
@@ -1612,7 +1626,7 @@ void UBlueprintGeneratedClass::BindDynamicDelegates(const UClass* ThisClass, UOb
 	check(ThisClass && InInstance);
 	if (!InInstance->IsA(ThisClass))
 	{
-		UE_LOG(LogBlueprint, Warning, TEXT("BindComponentDelegates: '%s' is not an instance of '%s'."), *InInstance->GetName(), *ThisClass->GetName());
+		UE_LOGF(LogBlueprint, Warning, "BindComponentDelegates: '%ls' is not an instance of '%ls'.", *InInstance->GetName(), *ThisClass->GetName());
 		return;
 	}
 
@@ -1639,7 +1653,7 @@ void UBlueprintGeneratedClass::UnbindDynamicDelegates(const UClass* ThisClass, U
 	check(ThisClass && InInstance);
 	if (!InInstance->IsA(ThisClass))
 	{
-		UE_LOG(LogBlueprint, Warning, TEXT("UnbindDynamicDelegates: '%s' is not an instance of '%s'."), *InInstance->GetName(), *ThisClass->GetName());
+		UE_LOGF(LogBlueprint, Warning, "UnbindDynamicDelegates: '%ls' is not an instance of '%ls'.", *InInstance->GetName(), *ThisClass->GetName());
 		return;
 	}
 
@@ -1926,7 +1940,7 @@ void UBlueprintGeneratedClass::CreatePersistentUberGraphFrame(UObject* Obj, bool
 			}
 			else
 			{
-				UE_LOG(LogBlueprint, Verbose, TEXT("Function '%s' is not ready to create frame for '%s'"),
+				UE_LOGF(LogBlueprint, Verbose, "Function '%ls' is not ready to create frame for '%ls'",
 					*GetPathNameSafe(UberGraphFunction), *GetPathNameSafe(Obj));
 			}
 			PointerToUberGraphFrame->RawPointer = FrameMemory;
@@ -1964,7 +1978,7 @@ void UBlueprintGeneratedClass::DestroyPersistentUberGraphFrame(UObject* Obj, boo
 		}
 		else
 		{
-			UE_LOG(LogBlueprint, Log, TEXT("Object '%s' had no Uber Graph Persistent Frame"), *GetPathNameSafe(Obj));
+			UE_LOGF(LogBlueprint, Log, "Object '%ls' had no Uber Graph Persistent Frame", *GetPathNameSafe(Obj));
 		}
 	}
 
@@ -2202,7 +2216,7 @@ UClass* UBlueprintGeneratedClass::RegenerateClass(UClass* ClassToRegenerate, UOb
 			{
 				if (!ParentBPGC->bCooked)
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("%s: found an uncooked class (%s) as an ancestor of a cooked class (%s) in the hierarchy."),
+					UE_LOGF(LogBlueprint, Warning, "%ls: found an uncooked class (%ls) as an ancestor of a cooked class (%ls) in the hierarchy.",
 						*this->GetPathName(),
 						*ParentBPGC->GetPathName(),
 						*CurrentBPGC->GetPathName());
@@ -2279,6 +2293,11 @@ void UBlueprintGeneratedClass::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveC
 	{
 		PurgeCookedMetaData();
 	}
+	
+	if (UBlueprint* BP = Cast<UBlueprint>(ClassGeneratedBy))
+	{
+		BP->GeneratedClassPreSaveRoot(ObjectSaveContext);
+	}
 }
 
 void UBlueprintGeneratedClass::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
@@ -2288,6 +2307,11 @@ void UBlueprintGeneratedClass::PostSaveRoot(FObjectPostSaveRootContext ObjectSav
 	CookedPropertyGuids.Reset();
 
 	PurgeCookedMetaData();
+
+	if (UBlueprint* BP = Cast<UBlueprint>(ClassGeneratedBy))
+	{
+		BP->GeneratedClassPostSaveRoot(ObjectSaveContext);
+	}	
 }
 #endif
 
@@ -2334,6 +2358,9 @@ void UBlueprintGeneratedClass::Link(FArchive& Ar, bool bRelinkExistingProperties
 
 	// If our parent class needs dynamic instancing, this class should also inherit that trait.
 	bNeedsDynamicSubobjectInstancing = bSupportsDynamicInstancedReference || GetSuperClass()->ShouldUseDynamicSubobjectInstancing();
+
+	// If our parent class needs to be instanced on load, this class should also inherit that trait.
+	bNeedsPostLoadSubobjectInstancing = GetSuperClass()->RequiresPostLoadSubobjectInstancing();
 }
 
 void UBlueprintGeneratedClass::PurgeClass(bool bRecompilingOnLoad)
@@ -2410,7 +2437,7 @@ public:
 					PersistentFrameDataText += FString::Printf(TEXT("%02x "), PersistentFrameDataAddr[PersistentFrameDataIdx]);
 				}
 
-				UE_LOG(LogUObjectGlobals, Log, TEXT("PersistentFrame: Addr=0x%016llx, Size=%d%s"),
+				UE_LOGF(LogUObjectGlobals, Log, "PersistentFrame: Addr=0x%016llx, Size=%d%ls",
 					(int64)(PTRINT)PersistentFrameDataAddr,
 					PersistentFrameDataSize,
 					*PersistentFrameDataText);
@@ -2554,7 +2581,7 @@ void UBlueprintGeneratedClass::AddReferencedObjectsInUbergraphFrame(UObject* InT
 
 FName UBlueprintGeneratedClass::GetUberGraphFrameName()
 {
-	static const FName UberGraphFrameName(TEXT("UberGraphFrame"));
+	static const FName UberGraphFrameName("UberGraphFrame");
 	return UberGraphFrameName;
 }
 

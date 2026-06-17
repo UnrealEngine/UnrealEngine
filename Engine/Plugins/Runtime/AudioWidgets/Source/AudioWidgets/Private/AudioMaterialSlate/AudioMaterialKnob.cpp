@@ -6,6 +6,7 @@
 #include "AudioMaterialSlate/SAudioMaterialKnob.h"
 #include "AudioWidgetsStyle.h"
 
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMaterialKnob)
 
 #define LOCTEXT_NAMESPACE "AudioWidgets"
@@ -149,9 +150,21 @@ TSharedRef<SWidget> UAudioMaterialKnob::RebuildWidget()
 		.FineTuneSpeed(FineTuneSpeed)
 		.MouseUsesStep(bMouseUsesStep)
 		.StepSize(StepSize)
-		.OnFloatValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnKnobValueChanged));
-		
+		.OnFloatValueChanged(BIND_UOBJECT_DELEGATE(FOnFloatValueChanged, HandleOnKnobValueChanged))
+		.OnMouseCaptureBegin(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnKnobCaptureBegin))
+		.OnMouseCaptureEnd(BIND_UOBJECT_DELEGATE(FSimpleDelegate, HandleOnKnobCaptureEnd));
+
 	return Knob.ToSharedRef();
+}
+
+void UAudioMaterialKnob::HandleOnKnobCaptureBegin()
+{
+	OnMouseCaptureBegin.Broadcast();
+}
+
+void UAudioMaterialKnob::HandleOnKnobCaptureEnd()
+{
+	OnMouseCaptureEnd.Broadcast();
 }
 
 void UAudioMaterialKnob::HandleOnKnobValueChanged(float InValue)
@@ -159,7 +172,7 @@ void UAudioMaterialKnob::HandleOnKnobValueChanged(float InValue)
 	if (Value != InValue)
 	{
 		Value = InValue;
-		OnKnobValueChanged.Broadcast(InValue);	
+		OnKnobValueChanged.Broadcast(InValue);
 	}
 }
 

@@ -69,6 +69,10 @@ public:
 	UPROPERTY()
 	bool bFilterRecursively = true;
 
+	/** Whether filters are sorted and displayed alphabetically or in the order they were added */
+	UPROPERTY()
+	bool bSortFiltersAlphabetically = true;
+
 	void Empty()
 	{
 		CustomFilters.Empty();

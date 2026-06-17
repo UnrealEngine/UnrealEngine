@@ -12,24 +12,6 @@ namespace UE::Cook { class ICookInfo; }
 */
 struct FArchiveCookContext
 {
-public:
-	UE_DEPRECATED(5.4, "Use UE::Cook::ECookType")
-	typedef UE::Cook::ECookType ECookType;
-	UE_DEPRECATED(5.4, "Use UE::Cook::ECookingDLC")
-	typedef UE::Cook::ECookingDLC ECookingDLC;
-	UE_DEPRECATED(5.4, "Use UE::Cook::ECookType::Unknown")
-	static const UE::Cook::ECookType ECookTypeUnknown = UE::Cook::ECookType::Unknown;
-	UE_DEPRECATED(5.4, "Use UE::Cook::ECookType::OnTheFly")
-	static const UE::Cook::ECookType ECookOnTheFly = UE::Cook::ECookType::OnTheFly;
-	UE_DEPRECATED(5.4, "Use UE::Cook::ECookType::ByTheBook")
-	static const UE::Cook::ECookType ECookByTheBook = UE::Cook::ECookType::ByTheBook;
-	UE_DEPRECATED(5.4, "Use UE::Cook::ECookingDLC::Unknown")
-	static const UE::Cook::ECookingDLC ECookingDLCUnknown = UE::Cook::ECookingDLC::Unknown;
-	UE_DEPRECATED(5.4, "Use UE::Cook::ECookingDLC::Yes")
-	static const UE::Cook::ECookingDLC ECookingDLCYes = UE::Cook::ECookingDLC::Yes;
-	UE_DEPRECATED(5.4, "Use UE::Cook::ECookingDLC::No")
-	static const UE::Cook::ECookingDLC ECookingDLCNo = UE::Cook::ECookingDLC::No;
-
 private:
 
 	/** CookTagList is only valid for cook by the book; it is not publically accessible otherwise. */
@@ -41,12 +23,6 @@ private:
 	UE::Cook::ICookInfo* CookInfo = nullptr;
 
 public:
-
-	UE_DEPRECATED(5.4, "Call version that takes TargetPlatform and CookInfo")
-	FArchiveCookContext(UPackage* InPackage, UE::Cook::ECookType InCookType, UE::Cook::ECookingDLC InCookingDLC);
-	UE_DEPRECATED(5.6, "Call version that takes CookInfo")
-	FArchiveCookContext(UPackage* InPackage, UE::Cook::ECookType InCookType, UE::Cook::ECookingDLC InCookingDLC,
-		const ITargetPlatform* InTargetPlatform);
 
 	FArchiveCookContext(UPackage* InPackage, UE::Cook::ECookType InCookType, UE::Cook::ECookingDLC InCookingDLC,
 		const ITargetPlatform* InTargetPlatform, UE::Cook::ICookInfo* InCookInfo);
@@ -69,18 +45,6 @@ public:
 // Inline implementations
 ///////////////////////////////////////////////////////
 
-
-inline FArchiveCookContext::FArchiveCookContext(UPackage* InPackage, UE::Cook::ECookType InCookType, 
-	UE::Cook::ECookingDLC InCookingDLC)
-	: FArchiveCookContext(InPackage, InCookType, InCookingDLC, nullptr, nullptr)
-{
-}
-
-inline FArchiveCookContext::FArchiveCookContext(UPackage* InPackage, UE::Cook::ECookType InCookType,
-	UE::Cook::ECookingDLC InCookingDLC, const ITargetPlatform* InTargetPlatform)
-	: FArchiveCookContext(InPackage, InCookType, InCookingDLC, InTargetPlatform, nullptr)
-{
-}
 
 inline FArchiveCookContext::FArchiveCookContext(UPackage* InPackage, UE::Cook::ECookType InCookType,
 	UE::Cook::ECookingDLC InCookingDLC, const ITargetPlatform* InTargetPlatform, UE::Cook::ICookInfo* InCookInfo)

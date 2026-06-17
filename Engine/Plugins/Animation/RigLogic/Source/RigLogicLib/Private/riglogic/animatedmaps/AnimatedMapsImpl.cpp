@@ -30,7 +30,8 @@ ConstArrayView<std::uint16_t> AnimatedMapsImpl::getAnimatedMapIndicesForLOD(std:
     return outputIndices.subview(0ul, lods[lod]);
 }
 
-void AnimatedMapsImpl::calculate(const ControlsInputInstance* inputs, AnimatedMapsOutputInstance* outputs,
+void AnimatedMapsImpl::calculate(const ControlsInputInstance* inputs,
+                                 AnimatedMapsOutputInstance* outputs,
                                  std::uint16_t lod) const {
     assert(lod < lods.size());
     conditionals.calculateForward(inputs->getInputBuffer().data(), outputs->getOutputBuffer().data(), lods[lod]);

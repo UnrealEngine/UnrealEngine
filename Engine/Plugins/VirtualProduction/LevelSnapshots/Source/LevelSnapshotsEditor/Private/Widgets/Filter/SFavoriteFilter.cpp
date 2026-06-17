@@ -22,7 +22,7 @@ void SFavoriteFilter::Construct(const FArguments& InArgs, const TSubclassOf<ULev
 	[
 		SNew(SBorder)
 		.Padding(2.f)
-		.BorderBackgroundColor(FLinearColor(0.2, 0.2, 0.2, 1))
+		.BorderBackgroundColor(FLinearColor(0.2f, 0.2f, 0.2f, 1))
 		.BorderImage(FAppStyle::GetBrush("ContentBrowser.FilterBackground"))
 		.Padding(3.f)
 		[

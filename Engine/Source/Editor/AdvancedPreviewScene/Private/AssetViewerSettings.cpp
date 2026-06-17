@@ -4,12 +4,60 @@
 #include "UObject/UnrealType.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Editor.h"
+#include "Materials/MaterialInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetViewerSettings)
 
 FName UDefaultEditorProfiles::DefaultProfileName = FName("Epic Headquarters");
 FName UDefaultEditorProfiles::EditingProfileName = FName("Grey Wireframe");
 FName UDefaultEditorProfiles::GreyAmbientProfileName = FName("Grey Ambient");
+
+EProfileConfigVersion USharedProfiles::GetVersion() const
+{
+	return Version;
+}
+
+void USharedProfiles::SetVersionToLatest()
+{
+	Version = EProfileConfigVersion::LatestVersion;
+}
+
+UStaticMesh* FPreviewSceneProfile::GetEnvironmentFloorMesh() const
+{
+	if (!EnvironmentFloorMesh && !EnvironmentFloorMeshPath.IsEmpty())
+	{
+		FPreviewSceneProfile* MutableThis = const_cast<FPreviewSceneProfile*>(this);
+		MutableThis->EnvironmentFloorMesh = LoadObject<UStaticMesh>(nullptr, *EnvironmentFloorMeshPath);
+	}
+
+	return EnvironmentFloorMesh.Get();
+}
+
+UMaterialInterface* FPreviewSceneProfile::GetEnvironmentFloorMaterial() const
+{
+	if (!EnvironmentFloorMaterial && !EnvironmentFloorMaterialPath.IsEmpty())
+	{
+		FPreviewSceneProfile* MutableThis = const_cast<FPreviewSceneProfile*>(this);
+		MutableThis->EnvironmentFloorMaterial = LoadObject<UMaterialInterface>(nullptr, *EnvironmentFloorMaterialPath);
+	}
+
+	return EnvironmentFloorMaterial.Get();
+}
+
+void FPreviewSceneProfile::LoadProfileObjects()
+{
+	LoadEnvironmentMap();
+	GetEnvironmentFloorMaterial();
+	GetEnvironmentFloorMesh();
+}
+
+void FPreviewSceneProfile::PostEditChangeProperty(FPropertyChangedEvent& InEvent)
+{
+	// Store path to the set environment map texture
+	EnvironmentCubeMapPath = EnvironmentCubeMap.ToString();
+	EnvironmentFloorMeshPath = EnvironmentFloorMesh.ToString();
+	EnvironmentFloorMaterialPath = EnvironmentFloorMaterial.ToString();
+}
 
 const FPreviewSceneProfile* UDefaultEditorProfiles::GetProfile(const FString& ProfileName)
 {
@@ -49,7 +97,7 @@ UAssetViewerSettings* UAssetViewerSettings::Get()
 
 		for (FPreviewSceneProfile& Profile : DefaultSettings->Profiles)
 		{
-			Profile.LoadEnvironmentMap();
+			Profile.LoadProfileObjects();
 		}
 		bInitialized = true;
 
@@ -97,20 +145,47 @@ void UAssetViewerSettings::Save(bool bWarnIfFail)
 	SharedProfilesObject->TryUpdateDefaultConfigFile(FString(), bWarnIfFail);
 }
 
-void UAssetViewerSettings::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+void UAssetViewerSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
 {
-	FName PropertyName = (PropertyChangedEvent.Property != nullptr) ? PropertyChangedEvent.Property->GetFName() : NAME_None;	
-	UObject* Outer = (PropertyChangedEvent.Property != nullptr) ? PropertyChangedEvent.Property->GetOwner<UObject>() : nullptr;
-	if (Outer != nullptr && ( Outer->GetName() == "PostProcessSettings" || Outer->GetName() == "WeightedBlendable" || Outer->GetName() == "Vector" || Outer->GetName() == "Vector4" || Outer->GetName() == "LinearColor"))
+	Super::PostEditChangeProperty(InPropertyChangedEvent);
+	
+	FName PropertyName = InPropertyChangedEvent.GetPropertyName();
+
+	const int32 ProfileIndex = GetMutableDefault<UEditorPerProjectUserSettings>()->AssetViewerProfileIndex;
+	if (Profiles.IsValidIndex(ProfileIndex))
 	{
-		PropertyName = GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, PostProcessingSettings);
+		Profiles[ProfileIndex].PostEditChangeProperty(InPropertyChangedEvent);
 	}
 
-	// Store path to the set enviroment map texture
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, EnvironmentCubeMap))
-	{		
-		int32 ProfileIndex = GetMutableDefault<UEditorPerProjectUserSettings>()->AssetViewerProfileIndex;
-		Profiles[ProfileIndex].EnvironmentCubeMapPath = Profiles[ProfileIndex].EnvironmentCubeMap.ToString();
+	if (NumProfiles != Profiles.Num())
+	{
+		OnAssetViewerProfileAddRemovedEvent.Broadcast();
+		NumProfiles = Profiles.Num();
+	}
+
+	OnAssetViewerSettingsChangedEvent.Broadcast(PropertyName);
+}
+
+void UAssetViewerSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent)
+{
+	Super::PostEditChangeChainProperty(InPropertyChangedEvent);
+
+	FName PropertyName = NAME_None;
+
+	// Get the inner property of Profiles
+	if (FEditPropertyChain::TDoubleLinkedListNode* ProfileNode = InPropertyChangedEvent.PropertyChain.GetActiveMemberNode())
+	{
+		ProfileNode = ProfileNode->GetNextNode();
+		if (ProfileNode)
+		{
+			PropertyName = ProfileNode->GetValue()->GetFName();
+		}
+	}
+
+	const int32 ProfileIndex = GetMutableDefault<UEditorPerProjectUserSettings>()->AssetViewerProfileIndex;
+	if (Profiles.IsValidIndex(ProfileIndex))
+	{
+		Profiles[ProfileIndex].PostEditChangeProperty(InPropertyChangedEvent);
 	}
 
 	if (NumProfiles != Profiles.Num())
@@ -128,11 +203,25 @@ void UAssetViewerSettings::PostInitProperties()
 
 	Profiles.Empty();
 	
-	TArray<FPreviewSceneProfile>& SharedProfiles = GetMutableDefault<USharedProfiles>()->Profiles;
+	USharedProfiles* SharedProfilesDefault = GetMutableDefault<USharedProfiles>();
+	TArray<FPreviewSceneProfile>& SharedProfiles = SharedProfilesDefault->Profiles;
 	for (FPreviewSceneProfile& Profile : SharedProfiles)
 	{
+		// Handle migration here, this is done after config is loaded to update outdated properties
+		if (SharedProfilesDefault->GetVersion() < EProfileConfigVersion::ApplyNewGridMaterial)
+		{
+			// if it's an engine profile and material was not overriden
+			if (Profile.EnvironmentFloorMaterialPath.IsEmpty() && Profile.bIsEngineDefaultProfile)
+			{
+				// Apply new default floor material
+				Profile.EnvironmentFloorMaterialPath = TEXT("/Engine/EngineMaterials/M_Grid.M_Grid");
+			}
+		}
+
 		Profiles.Add(Profile);
 	}
+	// Set the new version to avoid triggering migration again
+	SharedProfilesDefault->SetVersionToLatest();
 
 	TArray<FPreviewSceneProfile>& LocalProfiles = GetMutableDefault<ULocalProfiles>()->Profiles;
 	for (FPreviewSceneProfile& Profile : LocalProfiles)
@@ -166,22 +255,9 @@ void UAssetViewerSettings::PostInitProperties()
 	NumProfiles = Profiles.Num();
 
 	UEditorPerProjectUserSettings* ProjectSettings = GetMutableDefault<UEditorPerProjectUserSettings>();
-
-	// Find last saved profile index
-	int32 SelectedProfileIndex = INDEX_NONE;
-	for (int32 ProfileIndex = 0; ProfileIndex < Profiles.Num(); ++ProfileIndex)
+	if (!Profiles.IsValidIndex(ProjectSettings->AssetViewerProfileIndex))
 	{
-		if (Profiles[ProfileIndex].ProfileName == ProjectSettings->AssetViewerProfileName)
-		{
-			SelectedProfileIndex = ProfileIndex;
-			break;
-		}
-	}
-
-	// Only need to set profile index if we found a correct value since it defaults to 0
-	if (SelectedProfileIndex != INDEX_NONE)
-	{
-		ProjectSettings->AssetViewerProfileIndex = SelectedProfileIndex;
+		ProjectSettings->AssetViewerProfileIndex = 0;
 	}
 }
 

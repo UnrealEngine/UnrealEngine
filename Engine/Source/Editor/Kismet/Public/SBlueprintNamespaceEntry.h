@@ -43,9 +43,6 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnNamespaceSelected, const FString&);
 	DECLARE_DELEGATE_OneParam(FOnGetNamespacesToExclude, TSet<FString>&);
 
-	UE_DEPRECATED(5.1, "Use FOnGetNamespacesToExclude instead.")
-	DECLARE_DELEGATE_OneParam(FOnFilterNamespaceList, TArray<FString>&);
-
 	SLATE_BEGIN_ARGS(SBlueprintNamespaceEntry)
 	: _Font(FCoreStyle::Get().GetFontStyle(TEXT("NormalFont")))
 	, _AllowTextEntry(true)
@@ -70,15 +67,6 @@ public:
 
 		/** Tooltip used for excluded namespaces that are visible in the selection drop-down. */
 		SLATE_ATTRIBUTE(FText, ExcludedNamespaceTooltipText)
-
-		/** [DEPRECATED] Called to allow external code to filter out the namespace list. */
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FOnGetNamespacesToExclude ConvertOnFilterNamespaceListFn(const FOnFilterNamespaceList& LegacyDelegate)
-		{
-			return FOnGetNamespacesToExclude::CreateStatic(SBlueprintNamespaceEntry::HandleLegacyOnFilterNamespaceList, LegacyDelegate);
-		}
-		SLATE_EVENT_DEPRECATED(5.1, "Use OnGetNamespacesToExclude instead.", FOnFilterNamespaceList, OnFilterNamespaceList, OnGetNamespacesToExclude, ConvertOnFilterNamespaceListFn)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	SLATE_END_ARGS()
 
@@ -114,9 +102,6 @@ protected:
 	UE_API void SelectNamespace(const FString& InNamespace);
 	UE_API void ExpandAllTreeViewItems(const TArray<TSharedPtr<FPathTreeNodeItem>>* NodeListPtr = nullptr);
 	UE_API const TSharedPtr<FPathTreeNodeItem>* FindTreeViewNode(const FString& NodePath, const TArray<TSharedPtr<FPathTreeNodeItem>>* NodeListPtr = nullptr) const;
-UE_API PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	static void HandleLegacyOnFilterNamespaceList(TSet<FString>& OutNamespacesToExclude, FOnFilterNamespaceList LegacyDelegate);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
 	FString CurrentNamespace;

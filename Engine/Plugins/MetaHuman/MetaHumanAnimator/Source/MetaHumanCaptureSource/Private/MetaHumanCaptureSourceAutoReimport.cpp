@@ -113,7 +113,7 @@ TArray<FAutoReimportDirectoryConfig> CaptureSourceUpdateAutoReimportExclusion(
 		{
 			const FString RemovedWildcard = DirectoryConfig.Wildcards[IndexToRemove].Wildcard;
 			DirectoryConfig.Wildcards.RemoveAt(IndexToRemove);
-			UE_LOG(LogCaptureSourceAutoReimport, Display, TEXT("Removed redundant auto reimport wildcard \"%s\" from source directory %s"), *RemovedWildcard, *DirectoryConfig.SourceDirectory);
+			UE_LOGF(LogCaptureSourceAutoReimport, Display, "Removed redundant auto reimport wildcard \"%ls\" from source directory %ls", *RemovedWildcard, *DirectoryConfig.SourceDirectory);
 		}
 
 		if (!bWildcardAddedForThisSourceDirectory)
@@ -139,7 +139,7 @@ TArray<FAutoReimportDirectoryConfig> CaptureSourceUpdateAutoReimportExclusion(
 	{
 		const FString RemovedSourceDirectory = DirectoryConfigs[IndexToRemove].SourceDirectory;
 		DirectoryConfigs.RemoveAt(IndexToRemove);
-		UE_LOG(LogCaptureSourceAutoReimport, Display, TEXT("Removed empty auto reimport directory config: %s"), *RemovedSourceDirectory);
+		UE_LOGF(LogCaptureSourceAutoReimport, Display, "Removed empty auto reimport directory config: %ls", *RemovedSourceDirectory);
 	}
 
 	// No directory config was found for the requested source directory, so add it

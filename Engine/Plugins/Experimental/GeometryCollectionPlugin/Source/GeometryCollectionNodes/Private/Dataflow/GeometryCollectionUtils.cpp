@@ -4,6 +4,7 @@
 #include "Dataflow/DataflowSettings.h"
 
 #include "GeometryCollection/GeometryCollectionAlgo.h"
+#include "Internationalization/Regex.h"
 
 namespace UE::Dataflow
 {
@@ -110,5 +111,60 @@ namespace UE::Dataflow
 			}
 		}
 #endif
+
+		/* e.g. "0, 2, 5-10, 12-15". If left empty, all will be used */
+		bool ParseIndicesStr(const FString& InFramesString, TArray<int32>& OutIndices, uint32& OutErrorCode)
+		{
+			static const FRegexPattern AllowedCharsPattern(TEXT("^[-,0-9\\s]+$"));
+
+			if (!FRegexMatcher(AllowedCharsPattern, InFramesString).FindNext())
+			{
+				// Input contains invalid characters
+				OutErrorCode = Error_InvalidChars;
+				return false;
+			}
+
+			static const FRegexPattern SingleNumberPattern(TEXT("^\\s*(\\d+)\\s*$"));
+			static const FRegexPattern RangePattern(TEXT("^\\s*(\\d+)\\s*-\\s*(\\d+)\\s*$"));
+
+			TArray<FString> Segments;
+			InFramesString.ParseIntoArray(Segments, TEXT(","), true);
+			for (const FString& Segment : Segments)
+			{
+				bool bSegmentValid = false;
+
+				FRegexMatcher SingleNumberMatcher(SingleNumberPattern, Segment);
+				if (SingleNumberMatcher.FindNext())
+				{
+					const int32 SingleNumber = FCString::Atoi(*SingleNumberMatcher.GetCaptureGroup(1));
+					OutIndices.Add(SingleNumber);
+					bSegmentValid = true;
+				}
+				else
+				{
+					FRegexMatcher RangeMatcher(RangePattern, Segment);
+					if (RangeMatcher.FindNext())
+					{
+						const int32 RangeStart = FCString::Atoi(*RangeMatcher.GetCaptureGroup(1));
+						const int32 RangeEnd = FCString::Atoi(*RangeMatcher.GetCaptureGroup(2));
+
+						for (int32 i = RangeStart; i <= RangeEnd; ++i)
+						{
+							OutIndices.Add(i);
+						}
+						bSegmentValid = true;
+					}
+				}
+
+				if (!bSegmentValid)
+				{
+					// Invalid format in segment
+					OutErrorCode = Error_InvalidFormatInSegment;
+					return false;
+				}
+			}
+
+			return true;
+		}
 	}
 }

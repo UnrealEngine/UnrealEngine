@@ -79,7 +79,7 @@ void FLogWindowManager::Initialize(int InLogWidth, int InLogHeight)
 #if 0
 		for (int i = 0; i<GridSpaces.Num(); i++)
 		{
-			UE_LOG(LogUnitTest, Log, TEXT("Grid entry '%i': Top: %f, Bottom: %f, Left: %f, Right: %f"), i, GridSpaces[i].Top,
+			UE_LOGF(LogUnitTest, Log, "Grid entry '%i': Top: %f, Bottom: %f, Left: %f, Right: %f", i, GridSpaces[i].Top,
 				GridSpaces[i].Bottom, GridSpaces[i].Left, GridSpaces[i].Right);
 		}
 #endif

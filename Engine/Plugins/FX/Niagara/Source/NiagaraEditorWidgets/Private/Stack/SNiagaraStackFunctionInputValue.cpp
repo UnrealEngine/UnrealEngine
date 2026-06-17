@@ -19,6 +19,7 @@
 #include "NiagaraEditorWidgetsUtilities.h"
 #include "NiagaraNodeAssignment.h"
 #include "NiagaraNodeFunctionCall.h"
+#include "NiagaraNodeOutput.h"
 #include "NiagaraParameterCollection.h"
 #include "NiagaraParameterDefinitions.h"
 #include "NiagaraStackCommandContext.h"
@@ -40,6 +41,7 @@
 #include "ViewModels/NiagaraEmitterViewModel.h"
 #include "ViewModels/NiagaraScratchPadScriptViewModel.h"
 #include "ViewModels/NiagaraScratchPadViewModel.h"
+#include "ViewModels/NiagaraSystemSelectionViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/Stack/NiagaraStackFunctionInput.h"
 #include "ViewModels/Stack/NiagaraStackValueCollection.h"
@@ -138,6 +140,87 @@ public:
 	}
 };
 
+class SNiagaraStackFunctionLinkedSharedButton : public SComboButton
+{
+public:
+	SLATE_BEGIN_ARGS(SNiagaraStackFunctionLinkedSharedButton) { }
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, UNiagaraStackFunctionInput* InFunctionInput)
+	{
+		UNiagaraStackFunctionInput* LinkedFunctionInput = InFunctionInput->GetSharedLinkedValueInput();
+		if (LinkedFunctionInput == nullptr)
+		{
+			return;
+		}
+
+		SComboButton::Construct(SComboButton::FArguments()
+			.ComboButtonStyle(&FNiagaraEditorWidgetsStyle::Get().GetWidgetStyle<FComboButtonStyle>("NiagaraEditor.Stack.CompactComboButtonWithBorder"))
+			.OnGetMenuContent(this, &SNiagaraStackFunctionLinkedSharedButton::GetLinkedSharedActionMenu)
+			.ButtonContent()
+			[
+				SNew(SImage)
+				.ColorAndOpacity(FLinearColor(0.7f, .3f, 0.7f, 1.0f))
+				.Image(FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.LinkedSharedIcon"))
+			]);
+
+		SetToolTipText(FText::Format(LOCTEXT("LinkedSharedButtonToolTipFormat",
+			"This input is is linked to a shared parameter {0}.\n"
+			"Edits made here will modify that linked parameter."),
+			FText::FromName(LinkedFunctionInput->GetInputParameterHandle().GetName())));
+
+		FunctionInputWeak = InFunctionInput;
+		LinkedFunctionInputWeak = LinkedFunctionInput;
+	}
+
+private:
+	TSharedRef<SWidget> GetLinkedSharedActionMenu()
+	{
+		FMenuBuilder MenuBuilder(true, nullptr);
+		UNiagaraStackFunctionInput* LinkedFunctionInput = LinkedFunctionInputWeak.Get();
+		if (LinkedFunctionInput != nullptr && LinkedFunctionInput->IsFinalized() == false)
+		{
+			MenuBuilder.BeginSection("LinkedSharedParameterActions", LOCTEXT("LinkedSharedSourceSection", "Linked Shared Parameter Actions"));
+			{
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("GoToLinkedSharedSource", "Go to source parameter"),
+					LOCTEXT("GoToLinkedSharedSourceToolTip", "Selects the set parameters node that last set the shared source parameter."),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateSP(this, &SNiagaraStackFunctionLinkedSharedButton::SelectLinkedSharedSourceModule)));
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("UnlinkFromSharedSource", "Unlink from source parameter."),
+					LOCTEXT("UnlinkFromSharedSourceToolTip", "Unlinks this input from the shared source parameter while preserving the value."),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateSP(this, &SNiagaraStackFunctionLinkedSharedButton::UnlinkFromSharedParameter)));
+			}
+		}
+		return MenuBuilder.MakeWidget();
+	}
+
+	void SelectLinkedSharedSourceModule()
+	{
+		UNiagaraStackFunctionInput* LinkedFunctionInput = LinkedFunctionInputWeak.Get();
+		if (LinkedFunctionInput != nullptr && LinkedFunctionInput->IsFinalized() == false)
+		{
+			LinkedFunctionInput->GetSystemViewModel()->GetSelectionViewModel()->EmptySelection();
+			LinkedFunctionInput->GetSystemViewModel()->GetSelectionViewModel()->AddEntryToSelectionByDisplayedObjectDeferred(&LinkedFunctionInput->GetInputFunctionCallNode());
+		}
+	}
+
+	void UnlinkFromSharedParameter()
+	{
+		UNiagaraStackFunctionInput* FunctionInput = FunctionInputWeak.Get();
+		if (FunctionInput != nullptr && FunctionInput->IsFinalized() == false)
+		{
+			FunctionInput->UnlinkFromSharedParameter();
+		}
+	}
+
+private:
+	TWeakObjectPtr<UNiagaraStackFunctionInput> FunctionInputWeak;
+	TWeakObjectPtr<UNiagaraStackFunctionInput> LinkedFunctionInputWeak;
+};
+
 void SNiagaraStackFunctionInputValue::Construct(const FArguments& InArgs, UNiagaraStackFunctionInput* InFunctionInput)
 {
 	FunctionInput = InFunctionInput;
@@ -150,13 +233,9 @@ void SNiagaraStackFunctionInputValue::Construct(const FArguments& InArgs, UNiaga
 	EntryIsEnabled.Bind(this, &SNiagaraStackFunctionInputValue::GetEntryEnabled);
 	SetEnabled(EntryIsEnabled);
 
-	TSharedPtr<SHorizontalBox> OuterChildrenBox;
 	TSharedPtr<SHorizontalBox> ChildrenBox;
 	ChildSlot
 	[
-		SAssignNew(OuterChildrenBox, SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		[
 			SNew(SNiagaraParameterDropTarget)
 			.TypeToTestAgainst(FunctionInput->GetInputType())
 			.ExecutionCategory(FunctionInput->GetExecutionCategoryName())
@@ -173,10 +252,16 @@ void SNiagaraStackFunctionInputValue::Construct(const FArguments& InArgs, UNiaga
 				SAssignNew(ChildrenBox, SHorizontalBox)
 				.IsEnabled(this, &SNiagaraStackFunctionInputValue::GetInputEnabled)
 			])
-		]
 	];
-			// Values
-	if (LayoutMode == ELayoutMode::FullRow)
+
+	bool bAddIndent = LayoutMode == ELayoutMode::FullRow;
+	bool bAddValue = LayoutMode != ELayoutMode::EditDropDownOnly;
+	bool bAddEditDropDown = LayoutMode == ELayoutMode::FullRow || LayoutMode == ELayoutMode::LinkedInline;
+	bool bAddCompactEditDropdown = LayoutMode == ELayoutMode::CompactInline || LayoutMode == ELayoutMode::EditDropDownOnly;
+	bool bAddResetButtons = LayoutMode == ELayoutMode::FullRow;
+
+	// Indent
+	if (bAddIndent)
 	{
 			ChildrenBox->AddSlot()
 				.AutoWidth()
@@ -185,7 +270,8 @@ void SNiagaraStackFunctionInputValue::Construct(const FArguments& InArgs, UNiaga
 					SNew(SNiagaraStackIndent, FunctionInput, ENiagaraStackIndentMode::Value)
 				];
 	}
-	if (LayoutMode == ELayoutMode::FullRow || LayoutMode == ELayoutMode::CompactInline)
+
+	if (bAddValue)
 	{
 			ChildrenBox->AddSlot()
 				.VAlign(VAlign_Center)
@@ -200,10 +286,22 @@ void SNiagaraStackFunctionInputValue::Construct(const FArguments& InArgs, UNiaga
 				];
 
 			ValueModeForGeneratedWidgets = FunctionInput->GetValueMode();
+
+			if (InArgs._ValueDecorator.Widget != SNullWidget::NullWidget)
+			{
+				ChildrenBox->AddSlot()
+					.VAlign(VAlign_Center)
+					.Padding(0)
+					.AutoWidth()
+					[
+						InArgs._ValueDecorator.Widget
+					];
+			}
 	}
 
-	if (LayoutMode == ELayoutMode::FullRow)
-	{ 
+	// Edit drop down
+	if (bAddEditDropDown)
+	{
 				// Handle drop-down button
 				ChildrenBox->AddSlot()
 				.AutoWidth()
@@ -221,7 +319,11 @@ void SNiagaraStackFunctionInputValue::Construct(const FArguments& InArgs, UNiaga
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
 				];
+	}
 
+	// Reset buttons
+	if (bAddResetButtons)
+	{
 				// Reset Button
 				ChildrenBox->AddSlot()
 				.AutoWidth()
@@ -264,7 +366,8 @@ void SNiagaraStackFunctionInputValue::Construct(const FArguments& InArgs, UNiaga
 				];
 	}
 
-	if (LayoutMode == ELayoutMode::CompactInline || LayoutMode == ELayoutMode::EditDropDownOnly)
+	// Compact edit drop down
+	if (bAddCompactEditDropdown)
 	{
 		ChildrenBox->AddSlot()
 		.AutoWidth()
@@ -310,6 +413,11 @@ TSharedRef<SWidget> SNiagaraStackFunctionInputValue::ConstructValueWidgets()
 
 	case UNiagaraStackFunctionInput::EValueMode::Linked:
 		ConstructLinkedValueWidgets(ValueBox);
+		break;
+
+	case UNiagaraStackFunctionInput::EValueMode::LinkedShared:
+		ConstructLinkedSharedValueWidgets(ValueBox);
+		bShowTypeIcon = false;
 		break;
 
 	case UNiagaraStackFunctionInput::EValueMode::Data:
@@ -592,6 +700,28 @@ void SNiagaraStackFunctionInputValue::ConstructLinkedValueWidgets(TSharedRef<SHo
 		.Padding(0)
 		[
 			ParameterWidget
+		];
+}
+
+void SNiagaraStackFunctionInputValue::ConstructLinkedSharedValueWidgets(TSharedRef<SHorizontalBox>& ValueBox)
+{
+	ValueBox->AddSlot()
+		.VAlign(VAlign_Center)
+		.Padding(0)
+		[
+			SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+				.BorderBackgroundColor(FLinearColor(0.5f, 0, 0.5f, 0.2f))
+				.Padding(0)
+				[
+					SNew(SNiagaraStackFunctionInputValue, FunctionInput->GetSharedLinkedValueInput())
+						.LayoutMode(ELayoutMode::LinkedInline)
+						.ValueDecorator()
+						[
+							SNew(SNiagaraStackFunctionLinkedSharedButton, FunctionInput)
+								.Visibility(this, &SNiagaraStackFunctionInputValue::GetVisibilityForHoverOnlyWidgets)
+						]
+				]
 		];
 }
 
@@ -979,7 +1109,14 @@ EVisibility SNiagaraStackFunctionInputValue::GetResetButtonVisibility() const
 
 EVisibility SNiagaraStackFunctionInputValue::GetDropdownButtonVisibility() const
 {
-	return FunctionInput->IsStaticParameter() ? EVisibility::Hidden : EVisibility::Visible;
+	if (FunctionInput->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::LinkedShared)
+	{
+		return EVisibility::Collapsed;
+	}
+	else
+	{
+		return FunctionInput->IsStaticParameter() ? EVisibility::Hidden : EVisibility::Visible;
+	}
 }
 
 FReply SNiagaraStackFunctionInputValue::ResetButtonPressed() const
@@ -1209,6 +1346,11 @@ FReply SNiagaraStackFunctionInputValue::ScratchButtonPressed() const
 		return FReply::Handled();
 	}
 	return FReply::Unhandled();
+}
+
+EVisibility SNiagaraStackFunctionInputValue::GetVisibilityForHoverOnlyWidgets() const
+{
+	return IsHovered() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 void SNiagaraStackFunctionInputValue::OnActionRowHoverEvent(const TSharedPtr<FNiagaraMenuAction_Generic>& ActionNode, bool bIsHovered)
@@ -1457,6 +1599,37 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 		CreateScratchAction->SourceData = NiagaraSourceData;
 
 		OutAllActions.Add(CreateScratchAction);
+	}
+
+	TArray<ENiagaraScriptUsage> ScriptUsagesForSharedParameters;
+	FunctionInput->GetAvailableScriptUsagesForSharedParameters(ScriptUsagesForSharedParameters);
+	if (ScriptUsagesForSharedParameters.Num() > 0)
+	{
+		UEnum* ScriptUsageEnum = StaticEnum<ENiagaraScriptUsage>();
+		for (ENiagaraScriptUsage TargetUsage : ScriptUsagesForSharedParameters)
+		{
+			FText TargetUsageDisplayName = ScriptUsageEnum->GetDisplayNameTextByValue((int64)TargetUsage);
+			const FText DisplayName = FText::Format(LOCTEXT("MoveToSharedParameterFormat", "Shared {0} parameter."), TargetUsageDisplayName);
+			const FText ToolTip = FText::Format(LOCTEXT("MoveToSharedParameterToolTipFormat", "Move the value of this input to a shared {0} parameter and show that parameter value inline here."), TargetUsageDisplayName);
+
+			TSharedPtr<FNiagaraMenuAction_Generic> ShareInTargetUsageAction(new FNiagaraMenuAction_Generic(
+				FNiagaraMenuAction_Generic::FOnExecuteAction::CreateUObject(FunctionInput, &UNiagaraStackFunctionInput::MoveValueToLinkedSharedParameter, TOptional<ENiagaraScriptUsage>(TargetUsage)),
+				DisplayName, { TEXT("Share Input Value") }, {}, ToolTip, FText()));
+
+			ShareInTargetUsageAction->SourceData = NiagaraSourceData;
+			OutAllActions.Add(ShareInTargetUsageAction);
+		}
+
+		const FText TransientDisplayName = LOCTEXT("MoveToSharedTransientParameterFormat", "Shared transient parameter.");
+		const FText TransientToolTip = LOCTEXT("MoveToSharedTransientParameterToolTipFormat", "Move the value of this input to a shared transient parameter and show that parameter value inline here.");
+
+		TSharedPtr<FNiagaraMenuAction_Generic> ShareInTransientAction(new FNiagaraMenuAction_Generic(
+			FNiagaraMenuAction_Generic::FOnExecuteAction::CreateUObject(FunctionInput, &UNiagaraStackFunctionInput::MoveValueToLinkedSharedParameter, TOptional<ENiagaraScriptUsage>()),
+			TransientDisplayName, { TEXT("Share Input Value") }, {}, TransientToolTip, FText()));
+
+		ShareInTransientAction->SourceData = NiagaraSourceData;
+
+		OutAllActions.Add(ShareInTransientAction);
 	}
 
 	if (FunctionInput->CanDeleteInput())

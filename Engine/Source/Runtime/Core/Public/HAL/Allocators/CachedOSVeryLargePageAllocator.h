@@ -12,11 +12,7 @@
 
 #if UE_USE_VERYLARGEPAGEALLOCATOR
 
-#if PLATFORM_64BITS
 #define CACHEDOSVERYLARGEPAGEALLOCATOR_BYTE_LIMIT (128*1024*1024)
-#else
-#define CACHEDOSVERYLARGEPAGEALLOCATOR_BYTE_LIMIT (16*1024*1024)
-#endif
 //#define CACHEDOSVERYLARGEPAGEALLOCATOR_MAX_CACHED_OS_FREES (CACHEDOSVERYLARGEPAGEALLOCATOR_BYTE_LIMIT/(1024*64))
 #define CACHEDOSVERYLARGEPAGEALLOCATOR_MAX_CACHED_OS_FREES (256)
 
@@ -47,10 +43,7 @@ public:
 		Init();
 	}
 
-	~FCachedOSVeryLargePageAllocator()
-	{
-		// this leaks everything!
-	}
+	~FCachedOSVeryLargePageAllocator() = default;
 
 	void* Allocate(SIZE_T Size, uint32 AllocationHint = 0, UE::FPlatformRecursiveMutex* Mutex = nullptr);
 

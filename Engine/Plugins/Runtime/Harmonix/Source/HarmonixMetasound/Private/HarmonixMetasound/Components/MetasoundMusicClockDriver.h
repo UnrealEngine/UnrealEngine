@@ -17,6 +17,8 @@ public:
 	FMetasoundMusicClockDriver(UObject* WorldContextObj, const FMetasoundMusicClockSettings& Settings)
 		: FMusicClockDriverBase(WorldContextObj, Settings) {}
 
+	virtual TOptional<FVector> TryGetAudioSourceLocation() const override;
+
 	virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const override;
 
 	virtual void Disconnect() override;
@@ -29,7 +31,11 @@ public:
 	
 	virtual bool LoopedThisFrame(ECalibratedMusicTimebase Timebase) const override;
 	virtual bool SeekedThisFrame(ECalibratedMusicTimebase Timebase) const override;
-	
+
+#if !UE_BUILD_SHIPPING
+	virtual FString GetDisplayName() const override;
+#endif
+
 	bool ConnectToAudioComponentsMetasound(
 		UAudioComponent* InAudioComponent,
 		FName MetasoundOuputPinName = "MIDI Clock",

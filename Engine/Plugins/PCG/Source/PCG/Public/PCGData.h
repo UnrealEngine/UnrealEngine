@@ -38,8 +38,8 @@ ENUM_CLASS_FLAGS(EPCGDataUsage);
 
 namespace PCGDataConstants
 {
-	const FName DataDomainName = "Data";
-	const FName DefaultDomainName = "Default";
+	extern PCG_API const FName DataDomainName;
+	extern PCG_API const FName DefaultDomainName;
 }
 
 /**
@@ -54,6 +54,10 @@ class UPCGData : public UObject
 
 public:
 	UE_API UPCGData(const FObjectInitializer& ObjectInitializer);
+
+	//~Begin UObject Interface
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	//~End UObject Interface
 
 	// @todo_pcg To be deprecated when we switch to the new type
 	//UE_DEPRECATED(5.7, "Use the new GetDataTypeId")
@@ -73,9 +77,6 @@ public:
 
 	/** Whether the data can be placed in the graph cache. */
 	virtual bool IsCacheable() const { return true; }
-
-	/** Whether this data is holding onto one or more transient resources. This information can be used to pro-actively release the resource when the data is no longer in use. */
-	virtual bool HoldsTransientResources() const { return false; }
 
 	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) {}
 
@@ -183,6 +184,11 @@ private:
 	/** Usage flags to record any current usages of this data. Used to help manage lifetimes of any internal transient resources. */
 	mutable std::atomic<__underlying_type(EPCGDataUsage)> Usage{ 0 };
 	mutable std::atomic<int32> CollectionRefCount{ 0 };
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "No longer required")
+	virtual bool HoldsTransientResources() const { return false; }
 };
 
 USTRUCT(BlueprintType, meta = (HasNativeBreak = "/Script/PCG.PCGDataFunctionLibrary.BreakTaggedData", HasNativeMake = "/Script/PCG.PCGDataFunctionLibrary.MakeTaggedData"))
@@ -250,7 +256,7 @@ struct FPCGDataCollection
 	template<typename AllocatorType1, typename AllocatorType2>
 	void GetInputsAndCrcsByPin(const FName& InPinLabel, TArray<FPCGTaggedData, AllocatorType1>& OutData, TArray<FPCGCrc, AllocatorType2>& OutDataCrcs) const
 	{
-		if (!ensure(TaggedData.Num() == DataCrcs.Num()))
+		if (!DataCrcs.IsEmpty() && !ensure(TaggedData.Num() == DataCrcs.Num()))
 		{
 			// CRCs are not up to date. Error recovery - add 0 CRCs.
 			const_cast<TArray<FPCGCrc>&>(DataCrcs).SetNumZeroed(TaggedData.Num());
@@ -261,7 +267,11 @@ struct FPCGDataCollection
 			if (ensure(TaggedData[I].Data) && TaggedData[I].Pin == InPinLabel)
 			{
 				OutData.Add(TaggedData[I]);
-				OutDataCrcs.Add(DataCrcs[I]);
+
+				if (!DataCrcs.IsEmpty())
+				{
+					OutDataCrcs.Add(DataCrcs[I]);
+				}
 			}
 		}
 	}

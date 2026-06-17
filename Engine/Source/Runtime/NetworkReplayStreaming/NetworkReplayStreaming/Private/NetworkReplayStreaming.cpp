@@ -11,7 +11,7 @@ FOnReplayGetAnalyticsAttributes INetworkReplayStreamer::OnReplayGetAnalyticsAttr
 
 INetworkReplayStreamingFactory& FNetworkReplayStreaming::GetFactory(const TCHAR* FactoryNameOverride)
 {
-	static const FString DefaultFactoryName = TEXT("LocalFileNetworkReplayStreaming");
+	static const FString DefaultFactoryName = "LocalFileNetworkReplayStreaming";
 
 	FString FactoryName = DefaultFactoryName;
 
@@ -63,7 +63,7 @@ int32 FNetworkReplayStreaming::GetMaxNumberOfAutomaticReplays()
 
 static TAutoConsoleVariable<FString> CVarReplayStreamerAutoDemoPrefix(
 	TEXT("demo.ReplayStreamerAutoDemoPrefix"),
-	FString(TEXT("demo")),
+	FString("demo"),
 	TEXT("Prefix to use when generating automatic demo names.")
 );
 
@@ -158,9 +158,9 @@ FString LexToString(const EReplayStreamerState State)
 
 TArray<FAnalyticsEventAttribute> INetworkReplayStreamer::AppendCommonReplayAttributes(TArray<FAnalyticsEventAttribute>&& Attrs) const
 {
-	static const FString Attrib_StreamerState = TEXT("StreamerState");
-	static const FString Attrib_ReplayName = TEXT("ReplayName");
-	static const FString Attrib_LengthInMS = TEXT("LengthInMS");
+	static const FString Attrib_StreamerState = "StreamerState";
+	static const FString Attrib_ReplayName = "ReplayName";
+	static const FString Attrib_LengthInMS = "LengthInMS";
 
 	TArray<FAnalyticsEventAttribute> CommonAttributes = MoveTemp(Attrs);
 

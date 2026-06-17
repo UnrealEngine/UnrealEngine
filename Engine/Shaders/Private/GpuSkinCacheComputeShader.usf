@@ -23,7 +23,7 @@
 
 #define FBoneMatrix float3x4
 
-STRONG_TYPE Buffer<float4> BoneMatrices;
+STRONG_TYPE FCompressedBoneTransformBuffer BoneMatrices;
 
 #if GPUSKIN_MORPH_BLEND
 // float3 DeltaPosition, PackedNormal, see FMorphGPUSkinVertex

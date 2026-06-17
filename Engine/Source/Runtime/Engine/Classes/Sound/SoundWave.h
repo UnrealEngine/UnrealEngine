@@ -6,6 +6,10 @@
  * Playable sound object for raw wave files
  */
 
+#ifndef UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+#define UE_USOUNDWAVE_HOT_RELOADING_ENABLED PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
+#endif // #ifndef UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+
 #include "CoreMinimal.h"
 #include "Containers/IndirectArray.h"
 #include "Sound/AudioSettings.h"
@@ -405,13 +409,14 @@ namespace Audio
 struct ISoundWaveClient
 {
 	ISoundWaveClient() {}
-	virtual ~ISoundWaveClient() {}
+	virtual ~ISoundWaveClient() = default;
 	
 	// OnBeginDestroy() returns true to unsubscribe as an ISoundWaveClient
 	virtual bool OnBeginDestroy(class USoundWave* Wave) = 0;
 	virtual bool OnIsReadyForFinishDestroy(class USoundWave* Wave) const = 0;
 	virtual void OnFinishDestroy(class USoundWave* Wave) = 0;
 };
+
 UCLASS(hidecategories=Object, editinlinenew, BlueprintType, meta= (LoadBehavior = "LazyOnDemand"), MinimalAPI)
 class USoundWave : public USoundBase, public IAudioProxyDataFactory, public IInterface_AsyncCompilation
 {
@@ -420,7 +425,7 @@ class USoundWave : public USoundBase, public IAudioProxyDataFactory, public IInt
 private:
 
 	/** Platform agnostic compression quality. 1..100 with 1 being best compression and 100 being best quality. ADPCM and PCM sound asset compression types ignore this parameter. */
-	UPROPERTY(Config, EditAnywhere, Category = "Format|Quality", meta = (DisplayName = "Compression", ClampMin = "1", ClampMax = "100", EditCondition = "SoundAssetCompressionType != ESoundAssetCompressionType::PCM && SoundAssetCompressionType != ESoundAssetCompressionType::ADPCM"), AssetRegistrySearchable)
+	UPROPERTY(Config, EditAnywhere, Category = "Info|Quality", meta = (DisplayName = "Compression", ClampMin = "1", ClampMax = "100", EditCondition = "SoundAssetCompressionType != ESoundAssetCompressionType::PCM && SoundAssetCompressionType != ESoundAssetCompressionType::ADPCM"), AssetRegistrySearchable)
 	int32 CompressionQuality;
 
 public:
@@ -432,17 +437,17 @@ public:
 	*	For example, if the platform enables Resampling For Device and specifies 32000 for High, then setting High here will
 	*	force the sound wave to be _at most_ 32000. Does nothing if Resampling For Device is disabled.
 	*/
-	UPROPERTY(EditAnywhere, Category = "Format|Quality")
+	UPROPERTY(EditAnywhere, Category = "Info|Quality")
 	ESoundwaveSampleRateSettings SampleRateQuality;
 
 	/** Type of buffer this wave uses. Set once on load */
 	TEnumAsByte<EDecompressionType> DecompressionType;
 
-	UPROPERTY(EditAnywhere, Category = Sound, meta = (DisplayName = "Group"))
+	UPROPERTY(EditAnywhere, Category = "Info", meta = (DisplayName = "Group"))
 	TEnumAsByte<ESoundGroup> SoundGroup;
 
 	/** If set, when played directly (not through a sound cue) the wave will be played looping. */
-	UPROPERTY(EditAnywhere, Category = Sound, AssetRegistrySearchable)
+	UPROPERTY(EditAnywhere, Category = "Sound", AssetRegistrySearchable)
 	uint8 bLooping : 1;
 
 	/** Here for legacy code. */
@@ -459,7 +464,7 @@ private:
 	uint8 bUseBinkAudio : 1;
 
 	/** The compression type to use for the sound wave asset. */
-	UPROPERTY(Config, EditAnywhere, Category = "Format", AssetRegistrySearchable)
+	UPROPERTY(Config, EditAnywhere, Category = "Info|Format", AssetRegistrySearchable)
 	ESoundAssetCompressionType SoundAssetCompressionType = ESoundAssetCompressionType::PlatformSpecific;
 
 public:
@@ -497,6 +502,8 @@ public:
 	ENGINE_API const ESoundWaveCuePointOrigin GetCuePointOrigin() const;
 	ENGINE_API void SetCuePointOrigin(const ESoundWaveCuePointOrigin InCuePointOrigin);
 
+	static FName GetCuePointOriginPropertyName() { return GET_MEMBER_NAME_CHECKED(USoundWave, CuePointOrigin); }
+
 	/** Set gated LUFS and SamplePeakDB values */
 	ENGINE_API void SetLoudnessValues(const float InLUFS, const float InSamplePeakDB);
 #endif //WITH_EDITOR
@@ -516,8 +523,19 @@ public:
 	ENGINE_API void ResetInvalidTemplateArguments();
 
 private:
-	// cached proxy
-	FSoundWaveProxyPtr Proxy{ nullptr };
+	/** if UE_USOUNDWAVE_HOT_RELOADING_ENABLED is true, the sound wave will have
+		its own, un-published copy of sound wave data (TSharedRef<FSoundWaveData> WorkingSoundWaveData)
+		Otherwise, we use and make changes to the Proxy->PublishedSoundWaveData directly.
+
+		This getter will return the correct one.
+	*/
+	const TSharedRef<FSoundWaveData>& GetWorkingSoundWaveData() const;
+
+	TSharedRef<FSoundWaveProxy> Proxy = MakeShared<FSoundWaveProxy>();
+	
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	TSharedRef<FSoundWaveData> WorkingSoundWaveData = MakeShared<FSoundWaveData>();
+#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 
 public:
 
@@ -525,50 +543,50 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/** Specify a sound to use for the baked analysis. Will default to this USoundWave if not set. */
-	UPROPERTY(EditAnywhere, Category = "Analysis")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis")
 	TObjectPtr<USoundWave> OverrideSoundToUseForAnalysis;
 
 	/**
 		Whether or not we should treat the sound wave used for analysis (this or the override) as looping while performing analysis.
 		A looping sound may include the end of the file for inclusion in analysis for envelope and FFT analysis.
 	*/
-	UPROPERTY(EditAnywhere, Category = "Analysis")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis")
 	uint8 TreatFileAsLoopingForAnalysis : 1;
 
 	/** Whether or not to enable cook-time baked FFT analysis. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|FFT")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT")
 	uint8 bEnableBakedFFTAnalysis : 1;
 
 	/** Whether or not to enable cook-time amplitude envelope analysis. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|Envelope")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope")
 	uint8 bEnableAmplitudeEnvelopeAnalysis : 1;
 
 	/** The FFT window size to use for fft analysis. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis"))
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis"))
 	ESoundWaveFFTSize FFTSize;
 
 	/** How many audio frames analyze at a time. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "512", UIMin = "512"))
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "512", UIMin = "512"))
 	int32 FFTAnalysisFrameSize;
 
 	/** Attack time in milliseconds of the spectral envelope follower. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "0", UIMin = "0"))
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "0", UIMin = "0"))
 	int32 FFTAnalysisAttackTime;
 
 	/** Release time in milliseconds of the spectral envelope follower. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "0", UIMin = "0"))
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "0", UIMin = "0"))
 	int32 FFTAnalysisReleaseTime;
 
 	/** How many audio frames to average a new envelope value. Larger values use less memory for audio envelope data but will result in lower envelope accuracy. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "512", UIMin = "512"))
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "512", UIMin = "512"))
 	int32 EnvelopeFollowerFrameSize;
 
 	/** The attack time in milliseconds. Describes how quickly the envelope analyzer responds to increasing amplitudes. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "0", UIMin = "0"))
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "0", UIMin = "0"))
 	int32 EnvelopeFollowerAttackTime;
 
 	/** The release time in milliseconds. Describes how quickly the envelope analyzer responds to decreasing amplitudes. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "0", UIMin = "0"))
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "0", UIMin = "0"))
 	int32 EnvelopeFollowerReleaseTime;
 #endif // WITH_EDITORONLY_DATA
 
@@ -577,7 +595,7 @@ public:
 	FSoundModulationDefaultRoutingSettings ModulationSettings;
 
 	/** The frequencies (in hz) to analyze when doing baked FFT analysis. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis"))
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis"))
 	TArray<float> FrequenciesToAnalyze;
 
 	/** The cooked spectral time data. */
@@ -681,15 +699,15 @@ public:
 	uint8 bDynamicResource : 1;
 
 	/** If set to true if this sound is considered to contain mature/adult content. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Subtitles, AssetRegistrySearchable)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Info", AssetRegistrySearchable)
 	uint8 bMature : 1;
 
 	/** If set to true will disable automatic generation of line breaks - use if the subtitles have been split manually. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Subtitles)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Info|Subtitles")
 	uint8 bManualWordWrap : 1;
 
 	/** If set to true the subtitles display as a sequence of single lines as opposed to multiline. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Subtitles)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Info|Subtitles")
 	uint8 bSingleLine : 1;
 
 #if WITH_EDITORONLY_DATA
@@ -700,7 +718,7 @@ public:
 	/** Whether or not this source is ambisonics file format. If set, sound always uses the
 	  * 'Master Ambisonics Submix' as set in the 'Audio' category of Project Settings'
 	  * and ignores submix if provided locally or in the referenced SoundClass. */
-	UPROPERTY(EditAnywhere, Category = Format)
+	UPROPERTY(EditAnywhere, Category = "Info")
 	uint8 bIsAmbisonics : 1;
 
 	/** Whether this SoundWave was decompressed from OGG. */
@@ -739,7 +757,7 @@ private:
 public:
 	// Loading behavior members are lazily initialized in const getters
 	/** Specifies how and when compressed audio data is loaded for asset if stream caching is enabled. */
-	UPROPERTY(EditAnywhere, Category = "Loading", meta = (DisplayName = "Loading Behavior Override"))
+	UPROPERTY(EditAnywhere, Category = "Memory", meta = (DisplayName = "Loading Behavior Override"))
 	mutable ESoundWaveLoadingBehavior LoadingBehavior;
 	
 private:
@@ -749,7 +767,7 @@ private:
 public:
 #if WITH_EDITORONLY_DATA
    	/** How much audio to add to First Audio Chunk (in seconds) */
-	UPROPERTY(EditAnywhere, Category = Loading, meta = (UIMin = 0, UIMax = 10, EditCondition = "LoadingBehavior == ESoundWaveLoadingBehavior::RetainOnLoad || LoadingBehavior == ESoundWaveLoadingBehavior::PrimeOnLoad"), DisplayName="Size of First Audio Chunk (seconds)")
+	UPROPERTY(EditAnywhere, Category = "Memory", meta = (UIMin = 0, UIMax = 10, EditCondition = "LoadingBehavior == ESoundWaveLoadingBehavior::RetainOnLoad || LoadingBehavior == ESoundWaveLoadingBehavior::PrimeOnLoad", EditConditionHides), DisplayName="Size of First Audio Chunk (seconds)")
    	FPerPlatformFloat SizeOfFirstAudioChunkInSeconds = 0.0f;
 #endif //WITH_EDITOR_ONLY_DATA
 
@@ -758,19 +776,19 @@ public:
 	FString SpokenText_DEPRECATED;
 
 	/** The priority of the subtitle. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Subtitles)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Info|Subtitles")
 	float SubtitlePriority;
 
 	/** Linear volume multiplier for sound playback, default is 1.0 */
-	UPROPERTY(Category = Sound, meta = (ClampMin = "0.0"), EditAnywhere)
+	UPROPERTY(Category = "Sound", meta = (ClampMin = "0.0"), EditAnywhere)
 	float Volume;
 
 	/** Playback rate multiplier for sound, range is 0.125 - 4.0, default is 1.0  */
-	UPROPERTY(Category = Sound, meta = (ClampMin = "0.125", ClampMax = "4.0"), EditAnywhere)
+	UPROPERTY(Category = "Sound", meta = (ClampMin = "0.125", ClampMax = "4.0"), EditAnywhere)
 	float Pitch;
 
 	/** Number of channels of multichannel data; 1 or 2 for regular mono and stereo files */
-	UPROPERTY(Category = Info, AssetRegistrySearchable, VisibleAnywhere)
+	UPROPERTY(Category = "Info|Format", AssetRegistrySearchable, VisibleAnywhere)
 	int32 NumChannels;
 
 #if WITH_EDITORONLY_DATA
@@ -783,11 +801,11 @@ public:
 	TArray<int32> ChannelSizes;
 
 	/** Gated Loudness Units Full Scale of the SoundWave. Can be modified by transformations. */
-	UPROPERTY(Category = Info, AssetRegistrySearchable, VisibleAnywhere)
+	UPROPERTY(Category = "Info|Analysis", AssetRegistrySearchable, VisibleAnywhere)
 	float LUFS;
 
 	/** Highest Sample Peak in db of the SoundWave. Can be modified by transformations. */
-	UPROPERTY(Category = Info, AssetRegistrySearchable, VisibleAnywhere)
+	UPROPERTY(Category = "Info|Analysis", AssetRegistrySearchable, VisibleAnywhere)
 	float SamplePeakDB;
 
 #endif // WITH_EDITORONLY_DATA
@@ -795,22 +813,22 @@ public:
 protected:
 
 	/** Cooked sample rate of the asset. Can be modified by sample rate override. */
-	UPROPERTY(Category = Info, AssetRegistrySearchable, VisibleAnywhere)
+	UPROPERTY(Category = "Info|Format", AssetRegistrySearchable, VisibleAnywhere)
 	int32 SampleRate;
 
 #if WITH_EDITORONLY_DATA
 	/** Sample rate of the imported sound wave. */
-	UPROPERTY(Category = Info, AssetRegistrySearchable, VisibleAnywhere)
+	UPROPERTY(Category = "Info|Format", AssetRegistrySearchable, VisibleAnywhere)
 	int32 ImportedSampleRate;
 
 	/** Cue point data parsed from the .wav file. Contains "Loop Regions" as cue points as well! */
-	UPROPERTY(Category = Info, VisibleAnywhere, BlueprintGetter = GetCuePoints)
+	UPROPERTY(Category = "Info|Markers", VisibleAnywhere, BlueprintGetter = GetCuePoints)
 	TArray<FSoundWaveCuePoint> CuePoints;
 
 	/** Dictates whether to use the CuePoints and Loop Regions from the .wav file or from the waveform editor 
 	 *	Marker transformations during playback.
 	 */
-	UPROPERTY(Category = Info, EditAnywhere)
+	UPROPERTY(Category = "Info|Markers", EditAnywhere)
 	ESoundWaveCuePointOrigin CuePointOrigin;
 #endif
 
@@ -832,12 +850,12 @@ public:
 	/**
 	 * Subtitle cues. 
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Subtitles)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Info|Subtitles")
 	TArray<struct FSubtitleCue> Subtitles;
 
 #if WITH_EDITORONLY_DATA
 	/** Provides contextual information for the sound to the translator. */
-	UPROPERTY(EditAnywhere, Category = Subtitles)
+	UPROPERTY(EditAnywhere, Category = "Info|Subtitles")
 	FString Comment;
 
 #endif // WITH_EDITORONLY_DATA
@@ -845,7 +863,7 @@ public:
 #if WITH_EDITORONLY_DATA
 	
 	/** Information about the time-code from import, if available.  */
-	UPROPERTY(VisibleAnywhere, Category = Info)
+	UPROPERTY(VisibleAnywhere, Category = "Info", Meta=(DisplayName="Timecode"))
 	FSoundWaveTimecodeInfo TimecodeInfo;
 
 #endif // WITH_EDITORONLY_DATA
@@ -865,7 +883,7 @@ public:
 protected:
 
 	/** Curves associated with this sound wave */
-	UPROPERTY(EditAnywhere, Category = SoundWave, AdvancedDisplay)
+	UPROPERTY(EditAnywhere, Category = "Info|Curves")
 	TObjectPtr<class UCurveTable> Curves;
 
 	/** Hold a reference to our internal curve so we can switch back to it if we want to */
@@ -875,10 +893,10 @@ protected:
 #if WITH_EDITORONLY_DATA
 protected:
 	/** If enabled, this wave may be streamed from the cloud using the Opus format. Loading behavior must NOT be `Force Inline`. Requires a suitable support plugin to be installed. */
-	UPROPERTY(EditAnywhere, Category = "Format", Meta=(DisplayName="Enable cloud streaming", DisplayAfter="SoundAssetCompressionType", EditCondition = "LoadingBehavior != ESoundWaveLoadingBehavior::ForceInline"), AssetRegistrySearchable)
+	UPROPERTY(EditAnywhere, Category = "Info|Format", Meta=(DisplayName="Enable Cloud Streaming", DisplayAfter="SoundAssetCompressionType", EditCondition = "LoadingBehavior != ESoundWaveLoadingBehavior::ForceInline"), AssetRegistrySearchable)
 	uint8 bEnableCloudStreaming : 1;
 	/** Platform specific. */
-	UPROPERTY(EditAnywhere, config, Category="Platform specific", Meta=(DisplayName="Platform specific settings", ToolTip="Optionally disables cloud streaming per platform"))
+	UPROPERTY(EditAnywhere, config, Category="Info|Format", Meta=(DisplayName="Platform Specific Settings", ToolTip="Optionally disables cloud streaming per platform"))
 	TMap<FGuid, FSoundWaveCloudStreamingPlatformSettings> PlatformSettings;
 public:
 	static FName GetCloudStreamingEnabledPropertyName() { return GET_MEMBER_NAME_CHECKED(USoundWave, bEnableCloudStreaming); }
@@ -1093,7 +1111,7 @@ public:
 	 * Waveform edits to be applied to this SoundWave on cook (editing transformations will trigger a cook)
 	 * Transformations is a TArray because changing it to TSet will delete user data
 	 */
-	UPROPERTY(EditAnywhere, Instanced, Category = "Waveform Processing")
+	UPROPERTY(EditAnywhere, Instanced, Category = "Waveform Processing", meta = (NoElementDuplicate))
 	TArray<TObjectPtr<class UWaveformTransformationBase>> Transformations;
 #endif
 
@@ -1156,9 +1174,6 @@ private:
 	/**  Utility function used internally to wait or poll a task while maintaining thread-safety. */
 	ENGINE_API bool WaitAsyncTaskWithTimeout(float InTimeoutInSeconds);
 
-	/** Creates and initializes a new FSoundWaveData and FSoundWaveProxy. */
-	void CreateNewSoundWaveData();
-
 public:
 #endif // WITH_EDITOR
 
@@ -1186,7 +1201,10 @@ public:
 	virtual bool IsProcedurallyGenerated() const override { return bProcedural; }
 	//~ End USoundBase Interface.
 
+	UE_DEPRECATED(5.8, "Mutable access to proxy is deprecated. Use GetSoundWaveProxy()")
 	ENGINE_API FSoundWaveProxyPtr CreateSoundWaveProxy();
+
+	ENGINE_API TSharedRef<const FSoundWaveProxy> GetSoundWaveProxy();
 
 	//~Begin IAudioProxyDataFactory Interface.
 	ENGINE_API virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
@@ -1230,8 +1248,12 @@ public:
 #if WITH_EDITORONLY_DATA
 	ENGINE_API void SetTimecodeInfo(const FSoundWaveTimecodeInfo& InTimecode);
 	ENGINE_API TOptional<FSoundWaveTimecodeInfo> GetTimecodeInfo() const;
+
+	// Returns true if the TimecodeInfo needed to be fixed
+	ENGINE_API bool FixTimeCodeInfo();
 #endif //WITH_EDITORONLY_DATA	
 
+public:
 	/**
 	* Overwrite sample rate. Used for procedural soundwaves, as well as sound waves that are resampled on compress/decompress.
 	*/
@@ -1383,7 +1405,7 @@ public:
 	virtual class UCurveTable* GetCurveData() const override { return Curves; }
 
 	// This function returns true if there are streamable chunks in this asset.
-	ENGINE_API bool HasStreamingChunks();
+	ENGINE_API bool HasStreamingChunks() const;
 
 #if WITH_EDITOR
 	/** These functions are required for support for some custom details/editor functionality.*/
@@ -1558,16 +1580,17 @@ public:
 		return (ESoundWavePrecacheState)PrecacheState.GetValue();
 	}
 
+	// Call this if you intend to supply an overriden decoder at playback time.
+	UE_EXPERIMENTAL(5.8, "May be altered or removed")
+	ENGINE_API void OverrideWaveData(int32 InNumChannels, int32 InNumFrames, int32 InSampleRate);
 
 private:
-	TSharedPtr<FSoundWaveData, ESPMode::ThreadSafe> SoundWaveDataPtr{ MakeShared<FSoundWaveData>() };
-
 	friend class FSoundWaveProxy;
 	friend class USoundFactory;
 };
 
 
-class FSoundWaveData
+class FSoundWaveData : public TSharedFromThis<FSoundWaveData>
 {
 public:
 	UE_NONCOPYABLE(FSoundWaveData);
@@ -1580,17 +1603,20 @@ public:
 		, bShouldUseStreamCaching(0)
 		, bLoadingBehaviorOverridden(0)
 		, bHasError(0)
+		, bHasSubtitleAssetUserData(0)
 #if WITH_EDITOR
 		, bLoadedFromCookedData(0)
 #endif //WITH_EDITOR
 	{
 	}
 
+	FSoundWaveData(const USoundWave& InWave);
+
 	// dtor
 	ENGINE_API ~FSoundWaveData();
 
 	// non-const arg for internal call to FAudioDevice::GetRuntimeFormat
-	ENGINE_API void InitializeDataFromSoundWave(USoundWave& InWave);
+	ENGINE_API void InitializeDataFromSoundWave(const USoundWave& InWave);
 
 	ENGINE_API void OverrideRuntimeFormat(const FName& InRuntimeFormat);
 
@@ -1611,7 +1637,10 @@ public:
 	int32 GetNumFrames() const { return NumFrames; }
 	float GetDuration() const { return Duration; }
 
-	ENGINE_API void ReleaseCompressedAudio();
+	ENGINE_API void ReleaseCompressedAudio() const;
+
+	ENGINE_API const TArray<FSoundWaveCuePoint> GetCuePointsAndLoopRegions() const;
+	ENGINE_API TArrayView<const uint8> GetZerothChunk(bool bForImmediatePlayback = false) const;
 
 	ENGINE_API void SetError(const TCHAR* InErrorMsg=nullptr);  
 	ENGINE_API bool HasError() const;
@@ -1627,11 +1656,12 @@ public:
 	ESoundWaveLoadingBehavior GetLoadingBehavior() const { return LoadingBehavior; }
 
 	bool IsTemplate() const { return bIsTemplate; }
+	bool HasSubtitleAssetUserData() const { return bHasSubtitleAssetUserData; }
 
  	ENGINE_API bool HasCompressedData(FName Format, ITargetPlatform* TargetPlatform = USoundWave::GetRunningPlatform()) const;
- 	ENGINE_API FByteBulkData* GetCompressedData(FName Format, const FPlatformAudioCookOverrides* CompressionOverrides = USoundWave::GetPlatformCompressionOverridesForCurrentPlatform());
+ 	ENGINE_API FByteBulkData* GetCompressedData(FName Format, const FPlatformAudioCookOverrides* CompressionOverrides = USoundWave::GetPlatformCompressionOverridesForCurrentPlatform()) const;
  
-	ENGINE_API bool GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded = false);
+	ENGINE_API bool GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded = false) const;
  
  	ENGINE_API bool IsZerothChunkDataLoaded() const;
  	ENGINE_API const TArrayView<uint8> GetZerothChunkDataView() const;
@@ -1642,21 +1672,22 @@ public:
 	// Returns true if the zeroth chunk is loaded, or attempts to load it if not already loaded,
 	// returning true if the load was successful. Can return false if either an error was encountered
 	// in attempting to load the chunk or if stream caching is not enabled for the given sound.
-	ENGINE_API bool LoadZerothChunk();
+	// (const because this call is used to lazy-init zeroth chunk in GetZerothChunkData())
+	ENGINE_API bool LoadZerothChunk() const;
  
  #if WITH_EDITOR
  	ENGINE_API int32 GetCurrentChunkRevision() const;
  #endif // #if WITH_EDITOR
  
- 	ENGINE_API FStreamedAudioChunk& GetChunk(uint32 ChunkIndex);
- 	ENGINE_API int32 GetChunkFromDDC(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded);
+ 	ENGINE_API FStreamedAudioChunk& GetChunk(uint32 ChunkIndex) const;
+ 	ENGINE_API int32 GetChunkFromDDC(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded) const;
 
 #if WITH_EDITORONLY_DATA
  	ENGINE_API FString GetDerivedDataKey() const;
 	FPerPlatformFloat GetSizeOfFirstAudioChunkInSeconds() const { return SizeOfFirstAudioChunkInSeconds; }
 #endif // #if WITH_EDITORONLY_DATA
 
-	int32 GetResourceSize() { return ResourceSize; }
+	int32 GetResourceSize() const { return ResourceSize; }
 	const uint8* GetResourceData() const { return ResourceData.GetView().GetData(); }
 	uint32 GetNumChannels() { return NumChannels; }
 
@@ -1676,7 +1707,8 @@ private:
 	ENGINE_API void CacheRuntimeFormatDependentState(const FName InFormatName);
 
 	/** Zeroth Chunk of audio for sources that use Load On Demand. */
-	FBulkDataBuffer<uint8> ZerothChunkData;
+	// mutable for lazy-init in GetZerothChunkData()
+	mutable FBulkDataBuffer<uint8> ZerothChunkData;
 #if WITH_EDITOR
 	mutable FCriticalSection LoadZerothChunkDataCriticalSection;
 #endif
@@ -1684,12 +1716,16 @@ private:
 	/* Accessor to get the zeroth chunk which might perform additional work in editor to handle async tasks. */
 	ENGINE_API FBulkDataBuffer<uint8>& GetZerothChunkData() const;
 
+
+	// The following members are mutable to allow lazy initialization in const getters
+	// (This way we can hand out immutable refrences to objects of this type)
+
 	/** The streaming derived data for this sound on this platform. */
-	FStreamedAudioPlatformData RunningPlatformData;
+	mutable FStreamedAudioPlatformData RunningPlatformData;
 
-	FAudioChunkHandle FirstChunk;
+	mutable FAudioChunkHandle FirstChunk;
 
-	FFormatContainer CompressedFormatData;
+	mutable FFormatContainer CompressedFormatData;
 
 	int32 ResourceSize = 0;
 
@@ -1698,7 +1734,7 @@ private:
 	ESoundWaveLoadingBehavior LoadingBehavior = ESoundWaveLoadingBehavior::Uninitialized;
 
 #if WITH_EDITORONLY_DATA
-	// Set by CacheInheritedLoadingBehavior after traversing the Soundclass heirarchy 
+	// Set by CacheInheritedLoadingBehavior after traversing the Soundclass hierarchy 
 	FPerPlatformFloat SizeOfFirstAudioChunkInSeconds = 0.f;
 #endif //WITH_EDITORONLY_DATA
 	
@@ -1729,6 +1765,7 @@ private:
 	uint8 bShouldUseStreamCaching : 1;
 	uint8 bLoadingBehaviorOverridden : 1;
 	uint8 bHasError : 1;
+	uint8 bHasSubtitleAssetUserData : 1;
 
 #if WITH_EDITOR
 	uint8 bLoadedFromCookedData : 1;
@@ -1737,86 +1774,160 @@ private:
 	friend class USoundWave;
 }; // class FSoundWaveData
 
+
+
+// i.e.: "FSoundWaveProxy is a shared object between USoundWave and other systems which utilize FSoundWaveData"
+/**
+	The proxy acts as a broker between the USoundWave and Proxy Readers.
+	if UE_USOUNDWAVE_HOT_RELOADING_ENABLED is true, then proxy clients can use this to query the availablity
+	of new FSoundWaveData, and optionally update to that data.
+
+	This lets editor changes and re-imports take effect on even playing sounds.
+
+	In these scenarios, the owning USoundWave has its "working" (un-published) copy of FSoundWaveData
+	For changes, and then calls "Publish()" to make this available
+*/
 using FSoundWaveProxyPtr = TSharedPtr<FSoundWaveProxy, ESPMode::ThreadSafe>;
 class FSoundWaveProxy : public Audio::TProxyData<FSoundWaveProxy>
+					  , public TSharedFromThis<FSoundWaveProxy, ESPMode::ThreadSafe>	
 {
 public:
 	IMPL_AUDIOPROXY_CLASS(FSoundWaveProxy);
 
+	ENGINE_API FSoundWaveProxy();
+	
 	ENGINE_API explicit FSoundWaveProxy(USoundWave* InWave);
 
-	ENGINE_API FSoundWaveProxy(const FSoundWaveProxy& Other);
-
 	ENGINE_API ~FSoundWaveProxy();
-
-	// USoundWave Interface
-	ENGINE_API void ReleaseCompressedAudio();
-
-	// Returns true if the zeroth chunk is loaded, or attempts to load it if not already loaded,
-	// returning true if the load was successful. Can return false if either an error was encountered
-	// in attempting to load the chunk or if stream caching is not enabled for the given sound.
-	ENGINE_API bool LoadZerothChunk();
-	ENGINE_API bool GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded = false);
-
-	// Getters
-	ENGINE_API const FName& GetFName() const;
-	ENGINE_API const FName& GetPackageName() const;
-	ENGINE_API const FName& GetRuntimeFormat() const;
-	ENGINE_API const FObjectKey& GetFObjectKey() const;
-
-	ENGINE_API float GetDuration() const;
-	ENGINE_API float GetSampleRate() const;
-
-	ENGINE_API int32 GetNumFrames() const;
-	ENGINE_API uint32 GetNumChunks() const;
-	ENGINE_API uint32 GetNumChannels() const;
-	ENGINE_API uint32 GetSizeOfChunk(uint32 ChunkIndex) const;
-	ENGINE_API const TArray<FSoundWaveCuePoint>& GetCuePoints() const;
-	ENGINE_API const TArray<FSoundWaveCuePoint>& GetLoopRegions() const;
-	ENGINE_API const TArray<FSoundWaveCuePoint> GetCuePointsAndLoopRegions() const;
-
-	ENGINE_API bool IsLooping() const;
-	ENGINE_API bool IsTemplate() const;
-	ENGINE_API bool IsStreaming() const;
-	ENGINE_API bool IsRetainingAudio() const;
-	ENGINE_API bool ShouldUseStreamCaching() const;
-	ENGINE_API bool IsSeekable() const;
-	ENGINE_API bool IsZerothChunkDataLoaded() const;
-	ENGINE_API bool WasLoadingBehaviorOverridden() const;
-	ENGINE_API bool HasCompressedData(FName Format, ITargetPlatform* TargetPlatform = USoundWave::GetRunningPlatform()) const;
-
-	ENGINE_API ESoundWaveLoadingBehavior GetLoadingBehavior() const;
-
-	ENGINE_API const TArrayView<uint8> GetZerothChunkDataView() const;
-
-	ENGINE_API FByteBulkData* GetCompressedData(FName Format, const FPlatformAudioCookOverrides* CompressionOverrides = USoundWave::GetPlatformCompressionOverridesForCurrentPlatform());
-
-	static ENGINE_API TArrayView<const uint8> GetZerothChunk(const FSoundWaveProxyPtr& SoundWaveProxy, bool bForImmediatePlayback = false);
-
-
-#if WITH_EDITOR
-	ENGINE_API int32 GetCurrentChunkRevision() const;
-#endif // #if WITH_EDITOR
-
-	ENGINE_API FStreamedAudioChunk& GetChunk(uint32 ChunkIndex);
-	ENGINE_API int32 GetChunkFromDDC(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded);
-
-#if WITH_EDITORONLY_DATA
-	ENGINE_API FString GetDerivedDataKey() const;
-#endif // #if WITH_EDITORONLY_DATA
-
-	ENGINE_API int32 GetResourceSize() const;
-	ENGINE_API const uint8* GetResourceData() const;
-
-	ENGINE_API const FSoundWavePtr GetSoundWaveData();
+	
+	static ENGINE_API TSharedRef<FSoundWaveProxy> CreateNonUpdatingCopy(const TSharedRef<const FSoundWaveProxy>& Other);
+	static ENGINE_API TSharedRef<const FSoundWaveProxy> CreateNonUpdatingCopy(const TSharedRef<const FSoundWaveData>& Other);
 	
 	friend inline uint32 GetTypeHash(const FSoundWaveProxy& InProxy)
 	{
 		return InProxy.TypeHash;
 	}
+
+	// USoundWave Interface
+	
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	static ENGINE_API TArrayView<const uint8> GetZerothChunk(const FSoundWaveProxyPtr& SoundWaveProxy, bool bForImmediatePlayback = false);
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API const TArray<FSoundWaveCuePoint> GetCuePointsAndLoopRegions() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API void ReleaseCompressedAudio();
+
+	// Returns true if the zeroth chunk is loaded, or attempts to load it if not already loaded,
+	// returning true if the load was successful. Can return false if either an error was encountered
+	// in attempting to load the chunk or if stream caching is not enabled for the given sound
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API bool LoadZerothChunk();
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API bool GetChunkData(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded = false);
+	
+	// Getters
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API const FName& GetFName() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API const FName& GetPackageName() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API const FName& GetRuntimeFormat() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API const FObjectKey& GetFObjectKey() const;
+	
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API float GetDuration() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API float GetSampleRate() const;
+	
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API int32 GetNumFrames() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API uint32 GetNumChunks() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API uint32 GetNumChannels() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API uint32 GetSizeOfChunk(uint32 ChunkIndex) const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API const TArray<FSoundWaveCuePoint>& GetCuePoints() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API const TArray<FSoundWaveCuePoint>& GetLoopRegions() const;
+	
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API bool IsLooping() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API bool IsTemplate() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API bool IsStreaming() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API bool IsRetainingAudio() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API bool ShouldUseStreamCaching() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API bool IsSeekable() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API bool IsZerothChunkDataLoaded() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API bool WasLoadingBehaviorOverridden() const;
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API bool HasCompressedData(FName Format, ITargetPlatform* TargetPlatform = USoundWave::GetRunningPlatform()) const;
+	
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API ESoundWaveLoadingBehavior GetLoadingBehavior() const;
+	
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API const TArrayView<uint8> GetZerothChunkDataView() const;
+	
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API FByteBulkData* GetCompressedData(FName Format, const FPlatformAudioCookOverrides* CompressionOverrides = USoundWave::GetPlatformCompressionOverridesForCurrentPlatform());
+
+#if WITH_EDITOR
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API int32 GetCurrentChunkRevision() const;
+#endif // #if WITH_EDITOR
+
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API FStreamedAudioChunk& GetChunk(uint32 ChunkIndex);
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API int32 GetChunkFromDDC(int32 ChunkIndex, uint8** OutChunkData, bool bMakeSureChunkIsLoaded);
+
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API FString GetDerivedDataKey() const;
+#endif // #if WITH_EDITORONLY_DATA
+
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API int32 GetResourceSize() const;
+
+	UE_DEPRECATED(5.8, "The FSoundWaveProxy is now just a way to get a reference to the latest FSoundWaveData. Clients should hold onto the return value of GetSoundWaveDataRef() instead")
+	ENGINE_API const uint8* GetResourceData() const;
+
+	UE_DEPRECATED(5.8, "mutable access to sound wave data is deprecated. please use GetSoundWaveDataRef()")
+	TSharedPtr<FSoundWaveData> GetSoundWaveData() const
+	{
+		return ConstCastSharedRef<FSoundWaveData>(PublishedSoundWaveData).ToSharedPtr();
+	}
+	
+	ENGINE_API TSharedRef<const FSoundWaveData> GetSoundWaveDataRef() const;
+
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	bool ENGINE_API IsLatestData(const FSoundWaveData* InData) const;
+#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 	
 private:
-	TSharedPtr<FSoundWaveData, ESPMode::ThreadSafe> SoundWaveDataPtr;
+	friend USoundWave;
+	void InitializeFromWave(USoundWave& InWave);
+
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED	
+	void Publish(const TSharedRef<FSoundWaveData>& InNewData);
+#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	
+	TSharedRef<FSoundWaveData> PublishedSoundWaveData = MakeShared<FSoundWaveData>();
+
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	mutable FRWLock PublishedSoundWaveDataLock;
+#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+	
 	uint32 TypeHash = uint32(INDEX_NONE);
 };
 

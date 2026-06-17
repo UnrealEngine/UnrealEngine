@@ -24,6 +24,46 @@ public class HarfBuzz : ModuleRules
 		}
 	}
 
+	// Mirrors ICU.Build.cs platform routing. Returns true when the platform is
+	// linked against ICU 78, which requires HarfBuzz libs compiled against ICU 78
+	// headers (lib-icu78/ directory). Returns false to use the original ICU 64
+	// libs (lib/ directory). 	//
+	// IMPORTANT: lib-icu78 is a harfbuzz-2.4.0-only layout. Newer HarfBuzz
+	// versions shouldn't need to support multiple versions of ICU, so this always returns false for
+	// any version other than 2.4.0.
+	// @TODOHarfBuzz: Remove once ICU 78 upgrade is complete 
+	protected virtual bool UseICU78Libs
+	{
+		get
+		{
+			if (HarfBuzzVersion != "harfbuzz-2.4.0")
+			{
+				return false;
+			}
+
+			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
+			{
+				return false;
+			}
+			else if (Target.Platform == UnrealTargetPlatform.Mac ||
+				Target.Platform == UnrealTargetPlatform.TVOS ||
+				Target.IsInPlatformGroup(UnrealPlatformGroup.IOS))
+			{
+				return false;
+			}
+			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
+			{
+				return false;
+			}
+			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
+			{
+				return false;
+			}
+
+			return false;
+		}
+	}
+
 	protected virtual string IncRootDirectory { get { return Target.UEThirdPartySourceDirectory; } }
 	protected virtual string LibRootDirectory { get { return Target.UEThirdPartySourceDirectory; } }
 
@@ -33,9 +73,10 @@ public class HarfBuzz : ModuleRules
 		get
 		{
 			string LibPath = Path.Combine(LibRootDirectory, "HarfBuzz", HarfBuzzVersion);
+			// @TODOHarfBuzz: Remove after HB is upgraded and the lib directory split is no longer necessary 
 			if (HarfBuzzVersion == "harfbuzz-2.4.0")
 			{
-				LibPath = Path.Combine(LibPath, "lib");
+				LibPath = Path.Combine(LibPath, UseICU78Libs ? "lib-icu78" : "lib");
 			}
 			return LibPath;
 		}
@@ -74,11 +115,20 @@ public class HarfBuzz : ModuleRules
 		// Libs
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			LibPath = Path.Combine(HarfBuzzLibPath, "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName());
-
-			if (Target.WindowsPlatform.Architecture == UnrealArch.Arm64)
+			if (UseICU78Libs)
 			{
-				LibPath = Path.Combine(LibPath, Target.Architecture.WindowsLibDir);
+				// BuildCMakeLib layout: lib-icu78/Win64/{x64|arm64}/{Config}/harfbuzz.lib
+				LibPath = Path.Combine(HarfBuzzLibPath, Target.Architecture.WindowsLibDir);
+			}
+			else
+			{
+				// Legacy layout: lib/Win64/VS{version}/{Config}/harfbuzz.lib
+				LibPath = Path.Combine(HarfBuzzLibPath, "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName());
+
+				if (Target.WindowsPlatform.Architecture == UnrealArch.Arm64)
+				{
+					LibPath = Path.Combine(LibPath, Target.Architecture.WindowsLibDir);
+				}
 			}
 
 			PublicAdditionalLibraries.Add(Path.Combine(LibPath, BuildTypeFolderName, "harfbuzz.lib"));
@@ -114,8 +164,16 @@ public class HarfBuzz : ModuleRules
 				throw new BuildException(Err);
 			}
 
-			LibPath = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT ? "libharfbuzzd_fPIC.a" : "libharfbuzz_fPIC.a";
-			PublicAdditionalLibraries.Add(Path.Combine(LibHarfBuzzRootPath, "Unix", Target.Architecture.LinuxName, LibPath));
+			if (UseICU78Libs)
+			{
+				// lib-icu78 layout: lib-icu78/Unix/<linuxname>/<Release|Debug>/libharfbuzz.a
+				PublicAdditionalLibraries.Add(Path.Combine(LibHarfBuzzRootPath, "Unix", Target.Architecture.LinuxName, BuildTypeFolderName, "libharfbuzz.a"));
+			}
+			else
+			{
+				LibPath = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT ? "libharfbuzzd_fPIC.a" : "libharfbuzz_fPIC.a";
+				PublicAdditionalLibraries.Add(Path.Combine(LibHarfBuzzRootPath, "Unix", Target.Architecture.LinuxName, LibPath));
+			}
 		}
 	}
 }

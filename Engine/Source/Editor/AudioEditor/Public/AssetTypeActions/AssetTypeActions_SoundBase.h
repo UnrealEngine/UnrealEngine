@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "AssetTypeActions_Base.h"
+#include "AssetTypeActions_AudioDiffable.h"
 #include "AssetTypeCategories.h"
 #include "Containers/Array.h"
 #include "CoreMinimal.h"
@@ -25,7 +25,7 @@ struct FAssetData;
 class
 // UE_DEPRECATED(5.2, "The AssetDefinition system is replacing AssetTypeActions and UAssetDefinition_SoundBase replaced this.  Please see the Conversion Guide in AssetDefinition.h")
 
-FAssetTypeActions_SoundBase : public FAssetTypeActions_Base
+FAssetTypeActions_SoundBase : public FAssetTypeActions_AudioDiffable
 {
 public:
 	// IAssetTypeActions Implementation

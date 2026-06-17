@@ -4,6 +4,9 @@
 
 #include "IDetailCustomization.h"
 #include "EditorUndoClient.h"
+#include "StateTreeEditorData.h"
+#include "StateTreeFactory.h"
+#include "StateTreeState.h"
 
 class IDetailLayoutBuilder;
 class IDetailChildrenBuilder;
@@ -12,6 +15,7 @@ class IPropertyHandle;
 class IPropertyUtilities;
 class SWidget;
 class SComboButton;
+struct EVisibility;
 
 class FStateTreeStateDetails : public IDetailCustomization, FSelfRegisteringEditorUndoClient
 {
@@ -22,17 +26,24 @@ public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
 	static TSharedRef<IDetailCustomization> MakeInstance();
 
-	/** IDetailCustomization interface */
+	//~ IDetailCustomization interface
 	virtual void PendingDelete() override;
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
-
 protected:
 
 	//~ FEditorUndoClient
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override;
 
+private:
+	EVisibility HandleDisableLinkedAssetOverrideVisibility() const;
+
+protected:
 	TWeakPtr<IPropertyUtilities> WeakPropertyUtilities;
+	TWeakObjectPtr<UStateTreeEditorData> WeakEditorData;
+	TWeakObjectPtr<UStateTreeState> WeakState;
+
+	TStrongObjectPtr<UStateTreeFactory> OverrideFactoryForLinkedAsset;
 
 	bool bIsPendingDelete = false;
 };

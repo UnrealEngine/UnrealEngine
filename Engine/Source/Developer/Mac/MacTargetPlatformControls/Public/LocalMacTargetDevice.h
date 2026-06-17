@@ -95,15 +95,7 @@ public:
 		return false;
 	}
 
-	virtual bool Reboot( bool bReconnect = false ) override
-	{
-#if PLATFORM_MAC
-		NSAppleScript* Script = [[NSAppleScript alloc] initWithSource:@"tell application \"System Events\" to restart"];
-		NSDictionary* ErrorDict = [NSDictionary dictionary];
-		[Script executeAndReturnError: &ErrorDict];
-#endif
-		return true;
-	}
+	MACTARGETPLATFORMCONTROLS_API virtual bool Reboot( bool bReconnect = false ) override;
 
 	virtual bool SupportsFeature( ETargetDeviceFeatures Feature ) const override
 	{

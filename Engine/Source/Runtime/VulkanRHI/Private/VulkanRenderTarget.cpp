@@ -315,7 +315,7 @@ void FVulkanDynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFen
 		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 
-		// SubmitCommandsAndFlushGPU might update fence state if it was tied to a previously submitted command buffer.
+		// SubmitAndBlockUntilGPUIdle might update fence state if it was tied to a previously submitted command buffer.
 		// Its state will have been updated from Submitted to NeedReset, and would assert in WaitForCmdBuffer (which is not needed in such a case)
 		FenceRHI->Wait(RHICmdList, FRHIGPUMask::All());
 	}
@@ -629,15 +629,15 @@ void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InI
 		if (bIsParallelRenderPass)
 		{
 			check(CurrentParallelRenderPassInfo->DynamicRenderingInfo);
-			GetCommandBuffer().BeginDynamicRendering(CurrentParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo);
+			GetCommandBuffer().BeginDynamicRendering(CurrentParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo, nullptr);
 			RenderArea = CurrentParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo.renderArea;
 		}
 		else
 		{
-			FVulkanDynamicRenderingInfo DynamicRenderingInfo;
-			FillDynamicRenderingInfo(InInfo, DynamicRenderingInfo);
-			GetCommandBuffer().BeginDynamicRendering(DynamicRenderingInfo.RenderingInfo);
-			RenderArea = DynamicRenderingInfo.RenderingInfo.renderArea;
+			check(CurrentDynamicRenderingInfo);
+			FillDynamicRenderingInfo(InInfo, *CurrentDynamicRenderingInfo);
+			GetCommandBuffer().BeginDynamicRendering(CurrentDynamicRenderingInfo->RenderingInfo, nullptr);
+			RenderArea = CurrentDynamicRenderingInfo->RenderingInfo.renderArea;
 		}
 
 		GetPendingGfxState()->SetViewport(RenderArea.offset.x, RenderArea.offset.y, 0, RenderArea.extent.width, RenderArea.extent.height, 1);
@@ -671,7 +671,7 @@ void FVulkanCommandListContext::RHIEndRenderPass()
 {
 	if (Device.GetOptionalExtensions().HasKHRDynamicRendering)
 	{
-		GetCommandBuffer().EndDynamicRendering();
+		GetCommandBuffer().EndDynamicRendering(nullptr);
 	}
 	else
 	{

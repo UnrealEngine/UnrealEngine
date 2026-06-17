@@ -79,6 +79,16 @@ void FD3D12MemoryPool::Init()
 			Desc.Flags |= FD3D12_HEAP_FLAG_CREATE_NOT_ZEROED;
 		}
 
+		CA_SUPPRESS(6286);
+		const bool bShouldTrackResource = (GNumExplicitGPUsForRendering == 1) || IsGPUOnly(HeapProps.Type);
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+		if (!GD3D12StartResourceResident && bShouldTrackResource)
+		{
+			Desc.Flags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
+		}
+#endif
+
 		ID3D12Heap* Heap = nullptr;
 		{
 			LLM_PLATFORM_SCOPE(ELLMTag::GraphicsPlatform);
@@ -95,8 +105,7 @@ void FD3D12MemoryPool::Init()
 		BackingHeap = new FD3D12Heap(GetParentDevice(), GetVisibilityMask(), TraceHeapId);
 		BackingHeap->SetHeap(Heap, TEXT("PoolAllocator Heap"));
 
-		// Only track resources that cannot be accessed on the CPU.
-		if (IsGPUOnly(InitConfig.HeapType))
+		if (bShouldTrackResource)
 		{
 			BackingHeap->BeginTrackingResidency(Desc.SizeInBytes);
 		}
@@ -142,9 +151,8 @@ void FD3D12MemoryPool::Init()
 			ID3D12Pageable* HeapResource = AllocationStrategy == EResourceAllocationStrategy::kPlacedResource
 				? BackingHeap->GetHeap()
 				: BackingResource->GetPageable();
-			D3D12_RESIDENCY_PRIORITY HeapPriority = D3D12_RESIDENCY_PRIORITY_HIGH;
-			FD3D12Device* NodeDevice = Adapter->GetDevice(GPUIndex);
-			NodeDevice->GetDevice5()->SetResidencyPriority(1, &HeapResource, &HeapPriority);
+			const D3D12_RESIDENCY_PRIORITY HeapPriority = D3D12_RESIDENCY_PRIORITY_HIGH;
+			Adapter->SetResidencyPriority(HeapResource, HeapPriority, GPUIndex, PoolSize);
 		}
 	}
 #endif // D3D12_RHI_RAYTRACING
@@ -240,8 +248,8 @@ EResourceAllocationStrategy FD3D12PoolAllocator::GetResourceAllocationStrategy(D
 
 
 FD3D12PoolAllocator::FD3D12PoolAllocator(FD3D12Device* ParentDevice, FRHIGPUMask VisibleNodes, const FD3D12ResourceInitConfig& InInitConfig, const FString& InName,
-	EResourceAllocationStrategy InAllocationStrategy, uint64 InDefaultPoolSize, uint32 InPoolAlignment, uint32 InMaxAllocationSize, FRHIMemoryPool::EFreeListOrder InFreeListOrder, bool bInDefragEnabled, HeapId InTraceParentHeapId) :
-	FRHIPoolAllocator(InDefaultPoolSize, InPoolAlignment, InMaxAllocationSize, InFreeListOrder, bInDefragEnabled), 
+	EResourceAllocationStrategy InAllocationStrategy, uint64 InDefaultPoolSize, uint32 InPoolAlignment, uint32 InMaxAllocationSize, FRHIMemoryPool::EFreeListOrder InFreeListOrder, bool bInDefragEnabled, HeapId InTraceParentHeapId, ERHIPoolAllocationStrategy InPoolAllocationStrategy, uint16 InOverFlowPoolsCount) :
+	FRHIPoolAllocator(InDefaultPoolSize, InPoolAlignment, InMaxAllocationSize, InFreeListOrder, bInDefragEnabled, InPoolAllocationStrategy, InOverFlowPoolsCount),
 	FD3D12DeviceChild(ParentDevice), 
 	FD3D12MultiNodeGPUObject(ParentDevice->GetGPUMask(), VisibleNodes), 
 	InitConfig(InInitConfig), 
@@ -478,14 +486,23 @@ void FD3D12PoolAllocator::AllocateResource(
 				HeapDesc.Flags |= D3D12_HEAP_FLAG_SHARED;
 			}
 
+			CA_SUPPRESS(6286);
+			const bool bShouldTrackResource = (GNumExplicitGPUsForRendering == 1) || IsGPUOnly(HeapProps.Type);
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+			if (!GD3D12StartResourceResident && bShouldTrackResource)
+			{
+				HeapDesc.Flags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
+			}
+#endif
+
 			ID3D12Heap* Heap = nullptr;
 			VERIFYD3D12RESULT(Adapter->GetD3DDevice()->CreateHeap(&HeapDesc, IID_PPV_ARGS(&Heap)));
 			TRefCountPtr<FD3D12Heap> BackingHeap = new FD3D12Heap(GetParentDevice(), GetVisibilityMask(), TraceHeapId);
 			bool bTrack = false;
 			BackingHeap->SetHeap(Heap, InName, bTrack);
 
-			// Only track resources that cannot be accessed on the CPU.
-			if (IsGPUOnly(InHeapType, &HeapProps))
+			if (bShouldTrackResource)
 			{
 				BackingHeap->BeginTrackingResidency(HeapDesc.SizeInBytes);
 			}
@@ -541,7 +558,7 @@ void FD3D12PoolAllocator::AllocateResource(
 		&& ResourceLocation.GetAllocatorType() != FD3D12ResourceLocation::AT_Pool)
 	{
 		ID3D12Pageable* HeapResource = ResourceLocation.GetResource()->GetPageable();
-		Adapter->SetResidencyPriority(HeapResource, D3D12_RESIDENCY_PRIORITY_HIGH, GPUIndex);
+		Adapter->SetResidencyPriority(HeapResource, D3D12_RESIDENCY_PRIORITY_HIGH, GPUIndex, InSize);
 	}
 #endif // D3D12_RHI_RAYTRACING
 }
@@ -851,6 +868,9 @@ void FD3D12PoolAllocator::TransferOwnership(FD3D12ResourceLocation& InSource, FD
 	FScopeLock Lock(&CS);
 
 	check(IsOwner(InSource));
+
+	// Note: mirrors FD3D12ResourceLocation::TransferOwnership but is inside our CS.
+	FMemory::Memmove(&InDest, &InSource, sizeof(FD3D12ResourceLocation));
 
 	FRHIPoolAllocationData& SourcePoolData = InSource.GetPoolAllocatorPrivateData().PoolData;
 	FRHIPoolAllocationData& DestinationPoolData = InDest.GetPoolAllocatorPrivateData().PoolData;

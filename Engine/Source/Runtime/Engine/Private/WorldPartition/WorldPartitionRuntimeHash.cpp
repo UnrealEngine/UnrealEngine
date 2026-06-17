@@ -18,6 +18,7 @@
 #if WITH_EDITOR
 #include "WorldPartition/Cook/WorldPartitionCookPackage.h"
 #include "WorldPartition/Cook/WorldPartitionCookPackageContextInterface.h"
+#include "WorldPartition/WorldPartitionSubsystem.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectIterator.h"
 #endif
@@ -242,11 +243,6 @@ UWorldPartitionRuntimeCell* UWorldPartitionRuntimeHash::CreateRuntimeCell(UClass
 	return RuntimeCell;
 }
 
-EWorldPartitionStreamingPerformance UWorldPartitionRuntimeHash::GetStreamingPerformanceForCell(const UWorldPartitionRuntimeCell* Cell) const
-{
-	return EWorldPartitionStreamingPerformance::Good;
-}
-
 EWorldPartitionStreamingPerformance UWorldPartitionRuntimeHash::GetStreamingPerformanceForCell(const UWorldPartitionRuntimeCell* Cell, bool& bOutShouldBlock) const
 {
 	EWorldPartitionStreamingPerformance BlockingPerformance = EWorldPartitionStreamingPerformance::Good;
@@ -426,7 +422,7 @@ void UWorldPartitionRuntimeHash::PopulateRuntimeCell(UWorldPartitionRuntimeCell*
 	RuntimeCell->RuntimeCellData->ContentBounds = CellContentBounds;
 	RuntimeCell->Fixup();
 
-	// Always loaded cell actors are transfered to World's Persistent Level (see UWorldPartitionRuntimeSpatialHash::PopulateGeneratorPackageForCook)
+	// Always loaded cell actors are transferred to World's Persistent Level (see UWorldPartitionRuntimeSpatialHash::PopulateGeneratorPackageForCook)
 	if (OutPackagesToGenerate && RuntimeCell->GetActorCount() && !RuntimeCell->IsAlwaysLoaded())
 	{
 		const FString PackageRelativePath = RuntimeCell->GetPackageNameToCreate();
@@ -585,10 +581,10 @@ int32 UWorldPartitionRuntimeHash::GetDataLayersStreamingPriority(const TArray<co
 	}
 
 #if !NO_LOGGING
-	if (bDetectedMismatch)
+	if (bDetectedMismatch && UE_LOG_ACTIVE(LogWorldPartition, Log))
 	{
-		FStringBuilderBase HighestPriorityLayers;
-		FStringBuilderBase MismatchedLayers;
+		TStringBuilder<0> HighestPriorityLayers;
+		TStringBuilder<0> MismatchedLayers;
 		for (const UDataLayerInstance* DataLayerInstance : InCellDataLayerInstances)
 		{
 			if (StreamingPriority == DataLayerInstance->GetStreamingPriority())
@@ -600,7 +596,7 @@ int32 UWorldPartitionRuntimeHash::GetDataLayersStreamingPriority(const TArray<co
 				MismatchedLayers.Appendf(TEXT("%s "), *DataLayerInstance->GetDataLayerShortName());
 			}
 		}
-		UE_LOG(LogWorldPartition, Log, TEXT("Found data layers streaming priority mismatch. The following data layers (%s) have lower priority than (%s) - using the highest found priority (%d) for this cell."), MismatchedLayers.ToString(), HighestPriorityLayers.ToString(), StreamingPriority);
+		UE_LOGF(LogWorldPartition, Log, "Found data layers streaming priority mismatch. The following data layers (%ls) have lower priority than (%ls) - using the highest found priority (%d) for this cell.", MismatchedLayers.ToString(), HighestPriorityLayers.ToString(), StreamingPriority);
 	}
 #endif
 
@@ -626,11 +622,6 @@ bool UWorldPartitionRuntimeHash::IsCellRelevantFor(bool bClientOnlyVisible) cons
 	return true;
 }
 
-EWorldPartitionStreamingPerformance UWorldPartitionRuntimeHash::GetStreamingPerformance(const TSet<const UWorldPartitionRuntimeCell*>& CellsToActivate) const
-{
-	return EWorldPartitionStreamingPerformance::Good;
-}
-
 EWorldPartitionStreamingPerformance UWorldPartitionRuntimeHash::GetStreamingPerformance(const TSet<const UWorldPartitionRuntimeCell*>& CellsToActivate, bool& bOutShouldBlock) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionRuntimeHash::GetStreamingPerformance)
@@ -641,7 +632,7 @@ EWorldPartitionStreamingPerformance UWorldPartitionRuntimeHash::GetStreamingPerf
 	{
 		for (const UWorldPartitionRuntimeCell* Cell : CellsToActivate)
 		{
-			if (!Cell->IsAlwaysLoaded() && Cell->GetStreamingStatus() != LEVEL_Visible)
+			if (!Cell->IsAlwaysLoaded() && !Cell->IsVisible())
 			{
 				bool bOutShouldBlockCell;
 				EWorldPartitionStreamingPerformance CellPerformance = GetStreamingPerformanceForCell(Cell, bOutShouldBlockCell);
@@ -679,7 +670,7 @@ bool UWorldPartitionRuntimeHash::InjectExternalStreamingObject(URuntimeHashExter
 	InjectedExternalStreamingObjects.Add(InExternalStreamingObject, &bAlreadyInSet);
 	if (bAlreadyInSet)
 	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("External streaming object %s already injected."), *InExternalStreamingObject->GetName());
+		UE_LOGF(LogWorldPartition, Warning, "External streaming object %ls already injected.", *InExternalStreamingObject->GetName());
 		return false;
 	}
 	return true;
@@ -694,7 +685,7 @@ bool UWorldPartitionRuntimeHash::RemoveExternalStreamingObject(URuntimeHashExter
 	check(IsValid(InExternalStreamingObject));
 	if (!InjectedExternalStreamingObjects.Remove(InExternalStreamingObject))
 	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("External streaming object %s was not injected."), *InExternalStreamingObject->GetName());
+		UE_LOGF(LogWorldPartition, Warning, "External streaming object %ls was not injected.", *InExternalStreamingObject->GetName());
 		return false;
 	}
 	return true;
@@ -723,19 +714,19 @@ UWorldPartitionRuntimeHash* UWorldPartitionRuntimeHash::ConvertWorldPartitionHas
 		{
 			if (UWorldPartitionRuntimeHash* NewHash = (*Converter)(InSrcHash))
 			{
-				UE_LOG(LogWorldPartition, Log, TEXT("Converted '%s' runtime hash class from '%s' to '%s'."), *InSrcHash->GetPackage()->GetName(), *InSrcHash->GetClass()->GetName(), *InDstClass->GetName());
+				UE_LOGF(LogWorldPartition, Log, "Converted '%ls' runtime hash class from '%ls' to '%ls'.", *InSrcHash->GetPackage()->GetName(), *InSrcHash->GetClass()->GetName(), *InDstClass->GetName());
 				return NewHash;
 			}
 			else
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Failed to convert '%s' runtime hash class from '%s' to '%s'."), *InSrcHash->GetPackage()->GetName(), *InSrcHash->GetClass()->GetName(), *InDstClass->GetName());
+				UE_LOGF(LogWorldPartition, Warning, "Failed to convert '%ls' runtime hash class from '%ls' to '%ls'.", *InSrcHash->GetPackage()->GetName(), *InSrcHash->GetClass()->GetName(), *InDstClass->GetName());
 			}
 		}
 		CurrentSrcClass = CurrentSrcClass->GetSuperClass();
 	}
 
 	// No converter found, create a new hash of the target type with default values
-	UE_LOG(LogWorldPartition, Log, TEXT("No converter found to convert '%s' runtime hash class from '%s' to '%s', creating new with default values."), *InSrcHash->GetPackage()->GetName(), *InSrcHash->GetClass()->GetName(), *InDstClass->GetName());
+	UE_LOGF(LogWorldPartition, Log, "No converter found to convert '%ls' runtime hash class from '%ls' to '%ls', creating new with default values.", *InSrcHash->GetPackage()->GetName(), *InSrcHash->GetClass()->GetName(), *InDstClass->GetName());
 	UWorldPartitionRuntimeHash* NewHash = NewObject<UWorldPartitionRuntimeHash>(InSrcHash->GetOuter(), InDstClass, NAME_None, RF_Transactional);
 	NewHash->SetDefaultValues();
 	return NewHash;
@@ -810,16 +801,42 @@ FWorldPartitionStreamingContext::FWorldPartitionStreamingContext()
 {}
 
 FWorldPartitionStreamingContext::FWorldPartitionStreamingContext(const UWorld* InWorld)
-	: FWorldPartitionStreamingContext(InWorld->GetWorldPartition()->GetDataLayersLogicOperator(), FWorldDataLayersEffectiveStatesAccessor::Get(InWorld->GetWorldDataLayers()), InWorld->GetWorldPartition()->GetUpdateStreamingStateEpoch())
+	: FWorldPartitionStreamingContext(InWorld->GetWorldPartition()->GetDataLayersLogicOperator(), FWorldDataLayersEffectiveStatesAccessor::Get(InWorld->GetWorldDataLayers()), InWorld->GetWorldPartition()->GetUpdateStreamingStateEpoch()
+#if WITH_EDITOR
+		, [InWorld]()
+		{
+			if (const UWorldPartitionSubsystem* Subsystem = UWorld::GetSubsystem<UWorldPartitionSubsystem>(InWorld))
+			{
+				return Subsystem->GetDynamicLoadingRangeScales();
+			}
+			return FDynamicLoadingRangeScales{};
+		}()
+#endif // WITH_EDITOR
+	)
 {
 }
 
-FWorldPartitionStreamingContext::FWorldPartitionStreamingContext(EWorldPartitionDataLayersLogicOperator InDataLayersLogicOperator, const FWorldDataLayersEffectiveStates& InDataLayerEffectiveStates, int32 InUpdateStreamingStateEpoch)
+FWorldPartitionStreamingContext::FWorldPartitionStreamingContext(EWorldPartitionDataLayersLogicOperator InDataLayersLogicOperator, const FWorldDataLayersEffectiveStates& InDataLayerEffectiveStates, int32 InUpdateStreamingStateEpoch
+#if WITH_EDITOR
+	, const FDynamicLoadingRangeScales& InDynamicLoadingRangeScales
+#endif // WITH_EDITOR
+)
 	: bIsValid(true)
 	, DataLayersLogicOperator(InDataLayersLogicOperator)
 	, DataLayerEffectiveStates(&InDataLayerEffectiveStates)
 	, UpdateStreamingStateEpoch(InUpdateStreamingStateEpoch)
+#if WITH_EDITOR
+	, DynamicLoadingRangeScales(InDynamicLoadingRangeScales)
+#endif // WITH_EDITOR
 {}
+
+EDataLayerRuntimeState FWorldPartitionStreamingContext::GetDataLayerEffectiveRuntimeState(FName DataLayerName) const
+{
+	check(IsValid());
+	check(DataLayerEffectiveStates);
+	check(!DataLayerName.IsNone());
+	return !DataLayerName.IsNone() ? DataLayerEffectiveStates->GetDataLayerEffectiveRuntimeStateByName(DataLayerName) : EDataLayerRuntimeState::Unloaded;
+}
 
 EDataLayerRuntimeState FWorldPartitionStreamingContext::ResolveDataLayerRuntimeState(const FDataLayerInstanceNames& InDataLayers) const
 {

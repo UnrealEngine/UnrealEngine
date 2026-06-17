@@ -11,7 +11,7 @@
 #include "MuT/ASTOpImagePlainColor.h"
 #include "MuT/ASTOpImageDisplace.h"
 #include "MuT/ASTOpSwitch.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 
 #include "Containers/Map.h"
 #include "HAL/PlatformMath.h"
@@ -52,13 +52,15 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageLayer::Hash() const
+	uint32 ASTOpImageLayer::Hash() const
 	{
-		uint64 res = std::hash<EOpType>()(GetOpType());
-		hash_combine(res, base.child().get());
-		hash_combine(res, blend.child().get());
-		hash_combine(res, mask.child().get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(base));
+		Result = HashCombineFast(Result, GetTypeHash(blend));
+		Result = HashCombineFast(Result, GetTypeHash(mask));
+		
+		return Result;
 	}
 
 
@@ -84,12 +86,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpImageLayer::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImageLayer::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImageLayerArgs Args;
+			FOperation::ImageLayerArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.blendType = (uint8)blendType;
@@ -97,14 +99,26 @@ namespace UE::Mutable::Private
 			Args.BlendAlphaSourceChannel = BlendAlphaSourceChannel;
 			Args.flags = Flags;
 
-			if (base) Args.base = base->linkedAddress;
-			if (blend) Args.blended = blend->linkedAddress;
-			if (mask) Args.mask = mask->linkedAddress;
+			if (base) 
+			{
+				Args.base = base->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			if (blend) 
+			{
+				Args.blended = blend->LinkedAddress;
+			}
+
+			if (mask)
+			{
+				Args.mask = mask->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 
@@ -180,7 +194,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Convert to image layer color if blend is plain
-		if (!at && blendAt && blendAt->GetOpType() == EOpType::IM_PLAINCOLOUR)
+		if (!at && blendAt && blendAt->GetOpType() == EOpType::IM_PLAINCOLOR)
 		{
 			// TODO: May some flags be supported?
 			if (Flags == 0)
@@ -201,16 +215,16 @@ namespace UE::Mutable::Private
 		// Plain masks optimization
 		if (!at && maskAt)
 		{
-			FVector4f colour;
-			if (maskAt->IsImagePlainConstant(colour))
+			FVector4f color;
+			if (maskAt->IsImagePlainConstant(color))
 			{
 				// For masks we only use one channel
-				if (FMath::IsNearlyZero(colour[0]))
+				if (FMath::IsNearlyZero(color[0]))
 				{
 					// If the mask is black, we can skip the entire operation
 					at = base.child();
 				}
-				else if (FMath::IsNearlyEqual(colour[0], 1, UE_SMALL_NUMBER))
+				else if (FMath::IsNearlyEqual(color[0], 1, UE_SMALL_NUMBER))
 				{
 					// If the mask is white, we can remove it
 					Ptr<ASTOpImageLayer> NewOp = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
@@ -249,7 +263,7 @@ namespace UE::Mutable::Private
 
 					switch (CurrentBlend->GetOpType())
 					{
-					case EOpType::IM_LAYERCOLOUR:
+					case EOpType::IM_LAYERCOLOR:
 					{
 						const ASTOpImageLayerColor* BlendLayer = static_cast<const ASTOpImageLayerColor*>(CurrentBlend.get());
 						if (BlendLayer->blendTypeAlpha == EBlendType::BT_NONE)
@@ -369,7 +383,7 @@ namespace UE::Mutable::Private
 					// we can do something good here
 					Ptr<ASTOpImageLayer> NewLayer = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
 					NewLayer->mask = nullptr;
-					NewLayer->Flags |= OP::ImageLayerArgs::F_USE_MASK_FROM_BLENDED;
+					NewLayer->Flags |= FOperation::ImageLayerArgs::F_USE_MASK_FROM_BLENDED;
 					at = NewLayer;
 				}
 			}
@@ -426,12 +440,14 @@ namespace UE::Mutable::Private
 					&&
 					TypedBlend->SourceChannels[0]==3)
 				{
-					Ptr<ASTOpImageLayer> nop = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
-					nop->Flags = Flags | OP::ImageLayerArgs::FLAGS::F_BLENDED_RGB_FROM_ALPHA;
-					nop->blend = TypedBlend->Sources[0].child();
-					auto Desc = nop->blend->GetImageDesc(true);
-					check(Desc.m_format==EImageFormat::RGBA_UByte);
-					at = nop;					
+					const FImageDesc SourceImageDesc = TypedBlend->Sources[0]->GetImageDesc(true);
+					if (ensure(SourceImageDesc.m_format == EImageFormat::RGBA_UByte))
+					{
+						Ptr<ASTOpImageLayer> nop = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
+						nop->Flags = Flags | FOperation::ImageLayerArgs::FLAGS::F_BLENDED_RGB_FROM_ALPHA;
+						nop->blend = TypedBlend->Sources[0].child();
+						at = nop;
+					}
 				}
 			}
 		}
@@ -546,14 +562,14 @@ namespace UE::Mutable::Private
 			{
 				const ASTOpSwitch* BlendSwitch = static_cast<const ASTOpSwitch*>(blendAt.get());
 
-				// If at least a switch option is a plain colour, sink the layer into the switch
+				// If at least a switch option is a plain color, sink the layer into the switch
 				bool bWorthSinking = false;
 				for (int32 v = 0; v < BlendSwitch->Cases.Num(); ++v)
 				{
 					if (BlendSwitch->Cases[v].Branch)
 					{
 						// \TODO: Use the smarter query function to detect plain images?
-						if (BlendSwitch->Cases[v].Branch->GetOpType() == EOpType::IM_PLAINCOLOUR)
+						if (BlendSwitch->Cases[v].Branch->GetOpType() == EOpType::IM_PLAINCOLOR)
 						{
 							bWorthSinking = true;
 							break;
@@ -621,14 +637,14 @@ namespace UE::Mutable::Private
 			{
 				const ASTOpSwitch* MaskSwitch = static_cast<const ASTOpSwitch*>(maskAt.get());
 
-				// If at least a switch option is a plain colour, sink the layer into the switch
+				// If at least a switch option is a plain color, sink the layer into the switch
 				bool bWorthSinking = false;
 				for (int32 v = 0; v < MaskSwitch->Cases.Num(); ++v)
 				{
 					if (MaskSwitch->Cases[v].Branch)
 					{
 						// \TODO: Use the smarter query function to detect plain images?
-						if (MaskSwitch->Cases[v].Branch->GetOpType() == EOpType::IM_PLAINCOLOUR)
+						if (MaskSwitch->Cases[v].Branch->GetOpType() == EOpType::IM_PLAINCOLOR)
 						{
 							bWorthSinking = true;
 							break;

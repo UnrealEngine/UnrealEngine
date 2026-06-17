@@ -5,7 +5,7 @@
 #include "Containers/Map.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/MutableMath.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
@@ -61,12 +61,15 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint64 ASTOpConditional::Hash() const
+	uint32 ASTOpConditional::Hash() const
 	{
-		uint64 res = std::hash<void*>()(condition.Child.get());
-		hash_combine(res, yes.Child.get());
-		hash_combine(res, no.Child.get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(condition));
+		Result = HashCombineFast(Result, GetTypeHash(yes));
+		Result = HashCombineFast(Result, GetTypeHash(no));
+		
+		return Result;
 	}
 
 
@@ -83,6 +86,10 @@ namespace UE::Mutable::Private
 		case EOpType::LA_CONDITIONAL:
 		case EOpType::IN_CONDITIONAL:
 		case EOpType::ED_CONDITIONAL:
+		case EOpType::MI_CONDITIONAL:
+		case EOpType::SK_CONDITIONAL:
+		case EOpType::LD_CONDITIONAL:
+		case EOpType::IS_CONDITIONAL:
 			break;
 		default:
 			// Unexpected type
@@ -104,23 +111,34 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	void ASTOpConditional::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpConditional::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ConditionalArgs Args;
+			FOperation::ConditionalArgs Args;
 			FMemory::Memzero(Args);
 
-			if (condition) Args.condition = condition->linkedAddress;
-			if (yes) Args.yes = yes->linkedAddress;
-			if (no) Args.no = no->linkedAddress;
+			if (condition) 
+			{
+				Args.condition = condition->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			//program.m_code.push_back(op);
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, type);
-			AppendCode(program.ByteCode, Args);
+			if (yes) 
+			{
+				Args.yes = yes->LinkedAddress;
+			}
+
+			if (no) 
+			{
+				Args.no = no->LinkedAddress;
+			}
+
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());	
+
+			AppendCode(Program.ByteCode, type);
+			AppendCode(Program.ByteCode, Args);
 
 		}
 	}
@@ -173,6 +191,7 @@ namespace UE::Mutable::Private
 			else
 			{
 				res.m_format = (yesDesc.m_format == noDesc.m_format) ? yesDesc.m_format : EImageFormat::None;
+				res.FormatIfAlpha = (yesDesc.FormatIfAlpha == noDesc.FormatIfAlpha) ? yesDesc.FormatIfAlpha : EImageFormat::None;
 				res.m_lods = (yesDesc.m_lods == noDesc.m_lods) ? yesDesc.m_lods : 0;
 				res.m_size = (yesDesc.m_size == noDesc.m_size) ? yesDesc.m_size : FImageSize(0, 0);
 			}

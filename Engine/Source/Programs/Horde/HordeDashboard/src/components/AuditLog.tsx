@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-import { ComboBox, DefaultButton, Dropdown, FocusZone, FocusZoneDirection, IDropdownOption, List, mergeStyleSets, SearchBox, Selection, SelectionMode, SelectionZone, Spinner, SpinnerSize, Stack, Text } from "@fluentui/react";
+import { ComboBox, DefaultButton, Dropdown, FocusZone, FocusZoneDirection, IComboBoxOption, List, mergeStyleSets, SearchBox, SelectableOptionMenuItemType, Selection, SelectionMode, SelectionZone, Spinner, SpinnerSize, Stack, Text } from "@fluentui/react";
 import { action, makeObservable, observable } from 'mobx';
 import { observer } from "mobx-react-lite";
 import moment from "moment";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Highlight from "react-highlighter";
 import { useParams } from "react-router";
 import { Link } from "react-router-dom";
@@ -59,6 +59,10 @@ export type TemplateAudit = {
    templateId: string;
 }
 
+export type AuditLogItem = {
+      entry: AuditLogEntry;
+      type: string;
+   }
 
 
 class AuditLogHandler {
@@ -76,13 +80,17 @@ class AuditLogHandler {
       this.deviceId = undefined;
       this.templateAudit = undefined;
       this.jobId = undefined;
+      this.itemAudit = undefined;
 
       this.timeSelectKey = "time_live_tail";
+
+      this.typedEntries = [];
+      this.typeOptions = [];
 
       clearTimeout(this.timeoutId);
       this.timeoutId = undefined;
 
-      // cancel any pending        
+      // cancel any pending
       for (let i = 0; i < this.cancelId; i++) {
          this.canceled.add(i);
       }
@@ -171,6 +179,21 @@ class AuditLogHandler {
       this.update();
    }
 
+   setItem(itemAudit?: ItemAuditLogConfig) {
+
+      if (!itemAudit) {
+         this.clear();
+         return;
+      }
+
+      if (this.itemAudit?.id === itemAudit.id) {
+         return;
+      }
+
+      this.itemAudit = itemAudit;
+      this.update();
+   }
+
    get isAgentLog(): boolean {
       return !!this.agentId;
    }
@@ -191,6 +214,10 @@ class AuditLogHandler {
       return !!this.templateAudit;
    }
 
+   get isGenericItemLog(): boolean {
+      return !!this.itemAudit;
+   }
+
    async update() {
 
       clearTimeout(this.timeoutId);
@@ -205,12 +232,12 @@ class AuditLogHandler {
 
       }
 
-      // cancel any pending        
+      // cancel any pending
       for (let i = 0; i < this.cancelId; i++) {
          this.canceled.add(i);
       }
 
-      if (!this.agentId && !this.issueId && !this.templateAudit && !this.deviceId && !this.jobId) {
+      if (!this.agentId && !this.issueId && !this.templateAudit && !this.deviceId && !this.jobId && !this.itemAudit) {
          return;
       }
 
@@ -263,12 +290,17 @@ class AuditLogHandler {
             entries = await backend.getJobHistory(this.jobId, { minTime: minTime?.toISOString(), maxTime: maxTime?.toISOString(), count: 8192 * 2 });
          }
 
+         if (this.itemAudit) {
+            entries = await this.itemAudit.getHistory(this.itemAudit.id, minTime, maxTime);
+         }
+
          // check for canceled during graph request
          if (this.canceled.has(cancelId)) {
             return;
          }
 
          this.entries = entries;
+         this.typedEntries = this.deriveTypedEntries();
 
          this.haveUpdated = true;
 
@@ -283,6 +315,57 @@ class AuditLogHandler {
          this.updating = false;
       }
 
+   }
+
+   /**
+    * Creates an array of @see AuditLogItem objects and calls @see this.updateTypesIfChanged.
+    * @returns Sorted array of typed entries for the current audit log.
+    */
+   deriveTypedEntries() {
+      let types: Set<string> = new Set<string>();
+      let typedEntries = this.entries.map((entry) => {
+
+         let type = entry.level.toString();
+         const TYPE_PROPERTY = "Type";
+         const COMPUTE_TYPE = "Compute";
+         if (entry.properties && entry.properties[TYPE_PROPERTY]) {
+            type = entry.properties[TYPE_PROPERTY] as string;
+         } else {
+            // @todo:
+            if (entry.message.startsWith(COMPUTE_TYPE)) {
+               type = COMPUTE_TYPE;
+            }
+         }
+
+         types.add(type);
+
+         return { entry: entry, type: type }
+      })
+
+      this.updateTypesIfChanged(types);
+
+      // Display issue and job audit logs in chronological order, entries in all other audit logs are sorted from most recent to least recent to better surface information
+      if (this.issueId || this.jobId) {
+         typedEntries.reverse();
+      }
+
+      return typedEntries
+   }
+
+    /**
+    * Helper function to update the types present in the audit log, if they have changed since the last handler update.
+    * @param newTypes The set of new types found in the latest fetch of audit log entries.
+    * @returns Sorted array of typed entries for the current audit log.
+    * @remark The reassignment of @see this.typeOptions is intentional to update the ref and let the @see AuditLogPanel component know the set of types has changed.
+    */
+   @action
+   updateTypesIfChanged(newTypes: Set<string>) {
+      // Types unchanged, no need to update
+      if (this.typeOptions.length === newTypes.size && this.typeOptions.every(type => newTypes.has(type))) {
+        return;
+      }
+
+      this.typeOptions = [...newTypes];
    }
 
    setTimeSelection(time: TimeSelection) {
@@ -332,8 +415,14 @@ class AuditLogHandler {
    deviceId?: string;
    jobId?: string;
    templateAudit?: TemplateAudit;
+   itemAudit?: ItemAuditLogConfig;
 
    timeSelectKey?: string;
+
+   typedEntries: AuditLogItem[];
+
+   @observable
+   typeOptions: string[] = [];
 
    minDate?: Date;
    maxDate?: Date;
@@ -402,13 +491,14 @@ const timeSelections: TimeSelection[] = [
 
 const selection = new Selection({ selectionMode: SelectionMode.multiple });
 
-const AuditLogPanel: React.FC<{ agentId?: string, deviceId?: string, jobId?: string, issueId?: string, templateAudit?: TemplateAudit }> = observer(({ agentId, deviceId, jobId, issueId, templateAudit }) => {
+export const AuditLogPanel: React.FC<{ agentId?: string, deviceId?: string, jobId?: string, issueId?: string, templateAudit?: TemplateAudit, itemAudit?: ItemAuditLogConfig }> = observer(({ agentId, deviceId, jobId, issueId, templateAudit, itemAudit }) => {
 
    const windowSize = useWindowSize();
    const [showDatePicker, setShowDatePicker] = useState(false);
    const [tsFormat, setTSFormat] = useState(dashboard.displayUTC ? 'UTC' : 'Local');
    const [search, setSearch] = useState<string | undefined>(undefined);
-   const [selectedTypes, setSelectedTypes] = useState<string[]>(["All"]);
+   const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
+   const [typeModifiedByUser, setTypeModifiedByUser] = useState<boolean>(false);
    const [viewAgent, setViewAgent] = useState(false);
    const [viewIssue, setViewIssue] = useState(false);
 
@@ -424,6 +514,7 @@ const AuditLogPanel: React.FC<{ agentId?: string, deviceId?: string, jobId?: str
    const auditStyleNormal = getAuditStyleNormal();
    const { modeColors } = getHordeStyling();
 
+   // Read handler.updated so MobX knows to re-ender the component if it has changed
    if (handler.updated) { }
 
    if (agentId && handler.agentId !== agentId) {
@@ -446,41 +537,20 @@ const AuditLogPanel: React.FC<{ agentId?: string, deviceId?: string, jobId?: str
       handler.setTemplateAudit(templateAudit);
    }
 
-   if (!agentId && !deviceId && !issueId && !templateAudit && !jobId) {
+   if (itemAudit) {
+      handler.setItem(itemAudit);
+   }
+
+   if (!agentId && !deviceId && !issueId && !templateAudit && !jobId && !itemAudit) {
       return null;
    }
 
    const vw = Math.max(document.documentElement.clientWidth, window.innerWidth || 0);
 
-   type AuditLogItem = {
-      entry: AuditLogEntry;
-      type: string;
-   }
-
    const searchTerm = search?.toLowerCase();
 
-   const entryTypes: Set<string> = new Set();
-
-   let logItems: AuditLogItem[] = handler.entries.map((entry) => {
-
-      let type = entry.level.toString();
-      if (entry.properties && entry.properties["Type"]) {
-         type = entry.properties["Type"] as string;
-      } else {
-         // @todo: 
-         if (entry.message.startsWith("Compute")) {
-            type = "Compute";
-         }
-      }
-
-      entryTypes.add(type);
-
-      return { entry: entry, type: type }
-
-   })
-
    // filter
-   logItems = logItems.filter(item => {
+   const logItems: AuditLogItem[] = handler.typedEntries?.filter(item => {
 
       if (selectedTypes.indexOf("All") === -1) {
          if (selectedTypes.indexOf(item.type) === -1) {
@@ -500,21 +570,59 @@ const AuditLogPanel: React.FC<{ agentId?: string, deviceId?: string, jobId?: str
 
    });
 
-   if (issueId || jobId) {
-      logItems.reverse();
+   // keep type data and selection logic in this component to avoid re-rendering log items on changes to selection
+   const typeOptions: IComboBoxOption[] = useMemo(() => {
+      
+      let options: IComboBoxOption[]  = Array.from(handler.typeOptions).map(type => {
+         return {
+            key: type,
+            text: type
+         };
+      }).sort((a, b) => { if (a.text === b.text) return 0; return a.text < b.text ? -1 : 1 })
+         
+      if (options.length > 1) {
+         options.unshift({
+            key: 'All',
+            text: 'Select All',
+            itemType: SelectableOptionMenuItemType.SelectAll
+         });
+      }
+
+      return options;
+
+   }, [handler.typeOptions]);
+
+   const prevAllTypesSelected = useRef(false);
+   const allTypesSelected =  selectedTypes.length > 1 && selectedTypes.length === handler.typeOptions.length;
+
+   // derive selected keys at render time to drive selectAll behaviour and avoid adding sentinel selectAll node to array of actual types
+   let selectedTypesDisplayed: string[] = [...selectedTypes];
+   if (allTypesSelected) {
+      selectedTypesDisplayed.push('All');
    }
 
-   const typeItems: IDropdownOption[] = Array.from(entryTypes.keys()).map(type => {
-      return {
-         key: type,
-         text: type
-      };
-   }).sort((a, b) => { if (a.text === b.text) return 0; return a.text < b.text ? -1 : 1 });
+   // types supplied from the backend, so we need to maintain which types should be disbaled by default across all audit logs
+   const disabledByDefaultTypes = ["Trace", "Debug"];
 
-   typeItems.unshift({
-      key: "All",
-      text: "All"
-   })
+   useEffect(() => {
+
+      // set defaults only if user hasn't interacteds
+      if (!typeModifiedByUser){
+         const defaultTypes: string[] = Array.from(handler.typeOptions).filter(option => !disabledByDefaultTypes.includes(option));
+         setSelectedTypes(defaultTypes);
+      }
+
+      // automatically select new options if a new type is added and all options were selected previously
+      if (prevAllTypesSelected.current) {
+         setSelectedTypes([...handler.typeOptions]);
+      }
+
+   }, [handler.typeOptions]);
+
+   // keep track of allTypesSelected value from previous render
+   useEffect(() => {
+      prevAllTypesSelected.current = allTypesSelected;
+   });
 
    let crumbItems: BreadcrumbItem[] = [];
    if (agentId) {
@@ -583,6 +691,10 @@ const AuditLogPanel: React.FC<{ agentId?: string, deviceId?: string, jobId?: str
       ];
    }
 
+   if (itemAudit) {
+      crumbItems = itemAudit.breadCrumbs;
+   }
+
    const onRenderCell = (item?: AuditLogItem, index?: number, isScrolling?: boolean): JSX.Element => {
       const entry = item!.entry;
 
@@ -602,7 +714,7 @@ const AuditLogPanel: React.FC<{ agentId?: string, deviceId?: string, jobId?: str
                   <Stack horizontal disableShrink={true} >
                      <Stack styles={{ root: { width: 140, whiteSpace: "nowrap", fontSize: logMetricNormal.fontSize, userSelect: "none" } }}> {timestamp}</Stack>
                      <Stack styles={{ root: { color: "#8a8a8a", width: 92, paddingRight: 8, whiteSpace: "nowrap", textAlign: "right", fontSize: logMetricNormal.fontSize, userSelect: "none" } }}> [{item!.type}]</Stack>
-                     <div className={auditStyleNormal.logLineOuter}> <Stack styles={{ root: { paddingLeft: 8, paddingRight: 8 } }}> {renderAuditEntry(entry, search)}</Stack></div>
+                     <div className={auditStyleNormal.logLineOuter}> <Stack styles={{ root: { paddingLeft: 8, paddingRight: 8 } }}> {renderAuditEntry(entry, search, itemAudit?.lineFactory)}</Stack></div>
                   </Stack>
                </Stack>
             </div>
@@ -629,37 +741,29 @@ const AuditLogPanel: React.FC<{ agentId?: string, deviceId?: string, jobId?: str
             <Stack tokens={{ childrenGap: 0 }} styles={{ root: { backgroundColor: modeColors.background, margin: "auto", paddingTop: 12, paddingRight: 10 } }}>
                <Stack horizontal styles={{ root: { paddingLeft: 0, paddingBottom: 4, paddingRight: 12, width: 1440 } }}>
                   <Stack horizontal tokens={{ childrenGap: 12 }}>
-                     <Stack>
+
                         <SearchBox style={{ width: 400 }} onEscape={() => setSearch(undefined)} autoComplete="off" disableAnimation={true} spellCheck={false} onChange={(ev, value) => setSearch(value)} />
-                     </Stack>
-                     <Stack>
-                        <Dropdown style={{ width: 240 }} options={typeItems} multiSelect selectedKeys={selectedTypes}
-                           onChange={(event, option, index) => {
 
-                              if (option) {
+                        <ComboBox style={{ width: 240 }} multiSelect options={typeOptions} selectedKey={selectedTypesDisplayed}
+                        onChange={(event, option, index) => { 
+                           setTypeModifiedByUser(true);
+                           const selected = option?.selected;
 
-                                 let filter = [...selectedTypes];
-                                 if (!option.selected) {
-                                    filter = filter.filter(k => k !== option.key);
-                                 } else {
-                                    if (filter.indexOf(option.key as string) === -1) {
-                                       filter.push(option.key as string);
-                                    }
-                                 }
-
-                                 if (!filter.length || (option.selected && option.key === "All")) {
-                                    filter = ["All"];
-                                 }
-
-                                 if (filter.find(k => k === "All") && filter.length > 1) {
-                                    filter = filter.filter(k => k !== "All");
-                                 }
-
-                                 setSelectedTypes(filter);
+                           if (option) {
+                              // toggle selectAll
+                              if (option?.itemType === SelectableOptionMenuItemType.SelectAll) {
+                                 allTypesSelected ? setSelectedTypes([]) : setSelectedTypes([...handler.typeOptions]);
+                              } else {
+                              // toggle individual type
+                              let updatedKeys = selected ? [...selectedTypes, option!.key as string] : selectedTypes.filter(k => k !== option.key);
+                              if (updatedKeys.length !== selectedTypes.length) {
+                                 updatedKeys = updatedKeys.filter(k => k!== 'All');
                               }
-                           }}
+                              setSelectedTypes(updatedKeys);
+                              }
+                           }
+                        }}
                         />
-                     </Stack>
                   </Stack>
 
                   <Stack grow />
@@ -785,62 +889,27 @@ export const AuditLogView: React.FC = () => {
 // some tags depend on other tags to generate the route includig query parameters, and need to have knowledge of the routes themselves,
 // which means can be somewhat data/tag driven, though not entirely
 
-// @todo: We probably want to be able to register subclass constructors with AuditLine, to dynamically add... or use a generic.  
-enum AuditLogType {
-   Unknown,
-   Agent,
-   Device,
-   Job,
-   Issue,
-   Template
-}
-
 type AuditProperty = {
    tag: string; // without enclosing {}
    value: string | number;
    type?: string;
 }
 
-class AuditLine {
+export type AuditLineFactory = (entry: AuditLogEntry, search?: string) => AuditLine;
+export type GetItemHistory = (itemId: string, minTime?: Date, maxTime?: Date) => Promise<AuditLogEntry[]>;
+export type ItemAuditLogConfig = {
+   id: string;
+   lineFactory: AuditLineFactory;
+   getHistory: GetItemHistory;
+   breadCrumbs: BreadcrumbItem[];
+}
 
-   protected constructor(logType: AuditLogType, entry: AuditLogEntry) {
+export class AuditLine {
 
-      this.logType = logType;
+   constructor(entry: AuditLogEntry, search?: string) {
       this.entry = entry;
-
-   }
-
-   static create(logType: AuditLogType, entry: AuditLogEntry, search?: string) {
-
-      let instance: AuditLine | undefined;
-
-      if (logType === AuditLogType.Agent) {
-         instance = new AgentAuditLine(logType, entry);
-      }
-
-      if (logType === AuditLogType.Issue) {
-         instance = new IssueAuditLine(logType, entry);
-      }
-
-      if (logType === AuditLogType.Template) {
-         instance = new TemplateAuditLine(logType, entry);
-      }
-
-      if (logType === AuditLogType.Device) {
-         instance = new DeviceAuditLine(logType, entry);
-      }
-
-      if (logType === AuditLogType.Job) {
-         instance = new JobAuditLine(logType, entry);
-      }
-
-      if (instance) {
-         instance.search = search;
-         instance.process();
-      }
-
-      return instance;
-
+      this.search = search;
+      this.process();
    }
 
    private process() {
@@ -926,7 +995,7 @@ class AuditLine {
          const property = this.properties.get(tag);
 
          if (!property) {
-            return <span>{this.highlight(key, "!==> Missing Property <==!")}</span>;
+            return <span key={key}>{this.highlight(key, "!==> Missing Property <==!")}</span>;
          }
 
          // Common recognizers
@@ -943,7 +1012,7 @@ class AuditLine {
 
             if (logId && leaseId) {
                let to = `/log/${logId}`;
-               element = <Link to={to} >{this.highlight(key, leaseId)}</Link>
+               element = <Link to={to} key={key}>{this.highlight(key, leaseId)}</Link>
             }
 
          }
@@ -955,7 +1024,7 @@ class AuditLine {
 
             if (logId) {
                let to = `/log/${logId}`;
-               element = <Link to={to} >{this.highlight(key, logId)}</Link>
+               element = <Link to={to} key={key}>{this.highlight(key, logId)}</Link>
             }
 
          }
@@ -968,7 +1037,7 @@ class AuditLine {
 
             if (jobId) {
                let to = `/job/${jobId}`;
-               element = <Link to={to} >{this.highlight(key, jobId)}</Link>
+               element = <Link to={to} key={key}>{this.highlight(key, jobId)}</Link>
             }
 
          }
@@ -981,7 +1050,7 @@ class AuditLine {
 
             if (stepId && jobId) {
                let to = `/job/${jobId}?step=${stepId}`;
-               element = <Link to={to} >{this.highlight(key, stepId)}</Link>
+               element = <Link to={to} key={key}>{this.highlight(key, stepId)}</Link>
             }
 
          }
@@ -994,7 +1063,7 @@ class AuditLine {
 
             if (batchId && jobId) {
                let to = `/job/${jobId}?batch=${batchId}`;
-               element = <Link to={to} >{this.highlight(key, batchId)}</Link>
+               element = <Link to={to} key={key}>{this.highlight(key, batchId)}</Link>
             }
 
          }
@@ -1006,7 +1075,7 @@ class AuditLine {
 
             if (change) {
                let to = `${dashboard.swarmUrl}/changes/${change}`;
-               element = <a href={to} rel="noreferrer" target="_blank" >{this.highlight(key, change)}</a>
+               element = <a href={to} rel="noreferrer" target="_blank" key={key}>{this.highlight(key, change)}</a>
             }
 
          }
@@ -1015,7 +1084,7 @@ class AuditLine {
          if (tag === "Message") {
             const message = property.value?.toString();
             if (message && message.includes("\n")) {
-               element = <pre style={{margin: 0}}>{this.highlight(key, message)}</pre>;
+               element = <pre style={{margin: 0}} key={key}>{this.highlight(key, message)}</pre>;
             }
          }
 
@@ -1023,7 +1092,7 @@ class AuditLine {
             return element;
          }
 
-         return <span>{this.highlight(key, property.value?.toString())}</span>;
+         return <span key={key}>{this.highlight(key, property.value?.toString())}</span>;
 
 
       });
@@ -1060,7 +1129,7 @@ class AuditLine {
       }).flat();
 
       if (remaining) {
-         const key = `log_line_remaining_remaining_fragment`;
+         const key = `log_line_remaining_fragment`;
          renderedTags.push(<Highlight key={key} search={this.search ? this.search : ""} >{remaining}</Highlight>)
       }
 
@@ -1073,8 +1142,6 @@ class AuditLine {
    entry: AuditLogEntry;
 
    properties: Map<string, AuditProperty> = new Map();
-
-   logType = AuditLogType.Unknown;
 
    search?: string;
 
@@ -1104,39 +1171,32 @@ class JobAuditLine extends AuditLine {
 // Line Rendering -------------------------------------------------------------------------------------------------------------------
 
 
-const renderAuditEntry = (entry: AuditLogEntry, search?: string) => {
-
-   let type = AuditLogType.Unknown;
+const renderAuditEntry = (entry: AuditLogEntry, search?: string, factory?: AuditLineFactory) => {
 
    if (handler.isAgentLog) {
-      type = AuditLogType.Agent;
+      factory = (entry: AuditLogEntry, search?: string) => new AgentAuditLine(entry, search);
    }
 
    if (handler.isIssueLog) {
-      type = AuditLogType.Issue;
+     factory = (entry: AuditLogEntry, search?: string) => new IssueAuditLine(entry, search);
    }
 
    if (handler.isTemplateAuditLog) {
-      type = AuditLogType.Template;
+      factory = (entry: AuditLogEntry, search?: string) => new TemplateAuditLine(entry, search);
    }
 
    if (handler.isDeviceLog) {
-      type = AuditLogType.Device;
+      factory = (entry: AuditLogEntry, search?: string) => new DeviceAuditLine(entry, search);
    }
 
    if (handler.isJobLog) {
-      type = AuditLogType.Job;
+      factory = (entry: AuditLogEntry, search?: string) => new JobAuditLine(entry, search);
    }
 
-   if (type === AuditLogType.Unknown) {
+   if (!factory) {
       return <div>Unknown Log Type</div>
    }
-
-   const line = AuditLine.create(type, entry, search);
-   if (!line) {
-      return null;
-   }
-
+   const line = factory(entry, search);
    return line.renderLine();
 }
 

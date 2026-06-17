@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+
 #include "VerseVM/VVMValueObject.h"
+
 #include "Templates/TypeHash.h"
 #include "VerseVM/Inline/VVMArrayBaseInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
@@ -10,6 +12,7 @@
 #include "VerseVM/Inline/VVMValueObjectInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMValue.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {
@@ -27,7 +30,30 @@ ECompares VValueObject::EqualImpl(FAllocationContext Context, VCell* Other, cons
 {
 	if (!IsStruct())
 	{
-		return (this == Other) ? ECompares::Eq : ECompares::Neq;
+		// Consider X = X to decidably succeed.  This matches `VValue::Equal`.
+		if (this == Other)
+		{
+			return ECompares::Eq;
+		}
+		VValueObject* OtherValueObject = Other->DynamicCast<VValueObject>();
+		if (!OtherValueObject)
+		{
+			return ECompares::Neq;
+		}
+		if (OtherValueObject->IsStruct())
+		{
+			return ECompares::Neq;
+		}
+		VClass& Class = GetClass();
+		if (&Class != &OtherValueObject->GetClass())
+		{
+			return ECompares::Neq;
+		}
+		if (Class.IsUnique())
+		{
+			return ECompares::Neq;
+		}
+		return ECompares::Undecidable;
 	}
 
 	if (!Other->IsA<VObject>())
@@ -50,7 +76,7 @@ ECompares VValueObject::EqualImpl(FAllocationContext Context, VCell* Other, cons
 
 	// TODO: Optimize for when objects share emergent type
 	VObject& OtherObject = Other->StaticCast<VObject>();
-	for (VShape::FieldsMap::TConstIterator It = EmergentType->Shape->Fields; It; ++It)
+	for (VShape::FieldsMap::TConstIterator It = EmergentType->Shape->Fields.CreateConstIterator(); It; ++It)
 	{
 		FOpResult Field = LoadField(Context, *EmergentType, &It->Value);
 		if (!Field.IsReturn())
@@ -87,7 +113,7 @@ uint32 VValueObject::GetTypeHashImpl()
 
 	// Hash nominal type
 	uint32 Result = PointerHash(EmergentType->Type.Get());
-	for (VShape::FieldsMap::TConstIterator It = EmergentType->Shape->Fields; It; ++It)
+	for (VShape::FieldsMap::TConstIterator It = EmergentType->Shape->Fields.CreateConstIterator(); It; ++It)
 	{
 		// Hash Field Name
 		Result = ::HashCombineFast(Result, GetTypeHash(It.Key()));
@@ -142,7 +168,7 @@ VValue VValueObject::MeltImpl(FAllocationContext Context)
 			{
 				return MeltResult;
 			}
-			FOpResult Result = NewObject.SetField(Context, *It->Key.Get(), MeltResult);
+			FOpResult Result = NewObject.SetField<EWriteMode::NonTransactional>(Context, *It->Key.Get(), MeltResult);
 			V_DIE_UNLESS(Result.IsReturn());
 		}
 	}
@@ -150,7 +176,7 @@ VValue VValueObject::MeltImpl(FAllocationContext Context)
 	return VValue(NewObject);
 }
 
-FOpResult VValueObject::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* AwaitPC)
+FOpResult VValueObject::FreezeImpl(FAllocationContext Context, VTask* Task)
 {
 	V_DIE_UNLESS(IsStruct());
 
@@ -170,9 +196,11 @@ FOpResult VValueObject::FreezeImpl(FAllocationContext Context, VTask* Task, FOp*
 			Context,
 			Data[I].Get(Context),
 			Task,
-			AwaitPC,
-			[&](VValue FieldValue) { Data[I].Set(Context, FieldValue); });
-		FOpResult Result = VValue::Freeze(Context, FieldValue, Task, AwaitPC);
+			[&](VValue FieldValue) {
+				AUTORTFM_SANITIZER_DISABLE_SCOPE();
+				Data[I].Set(Context, FieldValue);
+			});
+		FOpResult Result = VValue::Freeze(Context, FieldValue, Task);
 		V_DIE_UNLESS(Result.IsReturn()); // Verse objects should always contain valid data.
 		TargetData[I].Set(Context, Result.Value);
 	}
@@ -230,6 +258,8 @@ void VValueObject::SerializeImpl(FAllocationContext Context, FStructuredArchiveV
 	Visitor.Visit(Fields.GetData(), Fields.Num(), TEXT("Fields"));
 	if (Visitor.IsLoading())
 	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 		TArray<VArchetype::VEntry> Entries;
 		Entries.Reserve(Fields.Num());
 		for (TPair<TWriteBarrier<VUniqueString>, TWriteBarrier<VValue>>& Field : Fields)
@@ -248,7 +278,7 @@ void VValueObject::SerializeImpl(FAllocationContext Context, FStructuredArchiveV
 		{
 			bool bCreated = CreateField(Context, *Field.Key);
 			V_DIE_UNLESS(bCreated);
-			Verse::FOpResult Result = SetField(Context, *Field.Key, Field.Value.Get());
+			Verse::FOpResult Result = SetField<EWriteMode::NonTransactional>(Context, *Field.Key, Field.Value.Get());
 			V_DIE_UNLESS(Result.IsReturn());
 		}
 

@@ -6,15 +6,16 @@
 #include "InstanceTask.h"
 #include "InstanceTaskContext.h"
 #include "AnimNextSimpleAnimGraphBuilder.h"
+#include "UAFAssetInstanceComponent.h"
 #include "TraitCore/TraitSharedData.h"
 #include "AnimNextFactoryParams.generated.h"
 
-struct FAnimNextAnimGraphFactoryMethod;
-struct FAnimNextGraphInstance;
+class UUAFAnimGraph;
 class UAnimNextAnimGraphSettings;
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 struct FAnimNextFactoryParams;
 struct FAnimNextGraphInstanceTaskInstanceData;
+struct FAnimNextGraphInstance;
 
 namespace UE::UAF
 {
@@ -41,29 +42,99 @@ struct FAnimNextFactoryParams
 	{
 		return Builder.IsValid();
 	}
-
+	
 	// Push a trait struct onto the specified stack in the graph builder, initialized to the struct's defaults.
-	// The trait struct forms part of the created instance's 'public interface'.
-	// If a trait already exists of this type then its values be overriden by virtue of the initializer running later
-	// Returns self for chaining.
+	// The trait struct forms part of the created instance's 'public interface' if InMapping is 'All'.
+	// If a trait already exists of this type then its values be overriden
 	template<typename StructType>
-	FAnimNextFactoryParams& PushPublicTraitStruct(int32 InStackIndex = 0)
+	void AddTraitStruct(UE::UAF::ETraitVariableMapping InMapping, int32 InStackIndex)
 	{
 		TInstancedStruct<FAnimNextTraitSharedData> InstancedStruct;
 		InstancedStruct.InitializeAsScriptStruct(TBaseStructure<StructType>::Get());
-		Builder.PushTraitInstancedStructToStack(InStackIndex, MoveTemp(InstancedStruct));
-		return *this;
+		Builder.AddTraitInstancedStruct(InStackIndex, InMapping, MoveTemp(InstancedStruct));
+	}
+
+	// Access a trait's struct during initialization (for instance to inject an AnimSequence)
+	template<typename StructType>
+	bool AccessTraitStruct(int32 InStackIndex, TFunctionRef<void(StructType&)> InFunction)
+	{
+		if (!Builder.Stacks.IsValidIndex(InStackIndex))
+		{
+			return false;
+		}
+
+		for (FAnimNextSimpleAnimGraphBuilderTraitDesc& StructData : Builder.Stacks[InStackIndex].TraitDescs)
+		{
+			if (StructData.TraitData.GetScriptStruct() == TBaseStructure<StructType>::Get())
+			{
+				InFunction(StructData.TraitData.GetMutable<StructType>());
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void AddPublicVariablesStructByType(const TObjectPtr<const UScriptStruct>& InStruct)
+	{
+		Builder.AddVariableStruct(InStruct);
+	} 
+
+	// Add a public variables rig VM asset to these params. This will act as part of the public API of the system.
+	// If a asset reference already exists of this type then its values be overriden by virtue of the initializer running later
+	void AddPublicVariablesRigVMAsset(const TScriptInterface<const IRigVMRuntimeAssetInterface>& RigVMAsset)
+	{
+		Builder.AddVariablesRigVMAsset(RigVMAsset);
+	}
+
+	// Add a public shared variables asset to these params. This will act as part of the public API of the system.
+	// If a asset reference already exists of this type then its values be overriden by virtue of the initializer running later
+	void AddPublicVariablesAsset(const TObjectPtr<const UUAFRigVMAsset>& UAFAsset)
+	{
+		Builder.AddVariablesAsset(UAFAsset);
 	}
 
 	// Push a trait struct onto the specified stack in the graph builder, initialized to the supplied value
-	// The trait struct forms part of the created instance's 'public interface'.
-	// If a trait already exists of this type then its values be overriden by virtue of the initializer running later
-	// Returns self for chaining.
+	// The trait struct forms part of the created instance's 'public interface' if InMapping is 'All'.
+	// If a trait already exists of this type then its values be overriden
 	template<typename StructType>
-	FAnimNextFactoryParams& PushPublicTrait(const StructType& InValue, int32 InStackIndex = 0)
+	void AddTrait(UE::UAF::ETraitVariableMapping InMapping, int32 InStackIndex, const StructType& InValue)
 	{
-		Builder.PushTraitStructViewToStack(InStackIndex, InValue);
+		Builder.AddTraitStructView(InStackIndex, InMapping, InValue);
+	}
+
+	// Add a link between the output of the specified stack and the input stack's child
+	void AddLink(int32 InOutputStackIndex, int32 InInputStackIndex, int32 InInputTraitIndex, FName InInputChildName)
+	{
+		Builder.AddLink(InOutputStackIndex, InInputStackIndex, InInputTraitIndex, InInputChildName);
+	}
+
+	// Add a variable struct
+	template<typename StructType>
+	void AddVariableStruct()
+	{
+		Builder.AddVariableStruct(TBaseStructure<StructType>::Get());
+	}
+
+	// Add a variable mapping between a public variable and a specific trait's latent property
+	FAnimNextFactoryParams& AddVariableMapping(FAnimNextVariableReference InVariable, int32 InInputStackIndex, int32 InInputTraitIndex, FName InInputPropertyName)
+	{
+		Builder.AddVariableMapping(InVariable, InInputStackIndex, InInputTraitIndex, InInputPropertyName);
 		return *this;
+	}
+
+	// Add a variable mapping between a public variable and all trait latent properties of the specified name
+	FAnimNextFactoryParams& AddVariableMappingToAll(FAnimNextVariableReference InVariable, FName InInputPropertyName)
+	{
+		Builder.AddVariableMappingToAll(InVariable, InInputPropertyName);
+		return *this;
+	}
+
+	// Add a component
+	template<typename ComponentType>
+	void AddComponent()
+	{
+		static_assert(std::is_base_of_v<FUAFAssetInstanceComponent,  ComponentType>, "Components must derive from FUAFAssetInstanceComponent");
+		Builder.AddComponentStruct(TBaseStructure<ComponentType>::Get());
 	}
 
 	// Get the builder that these params hold
@@ -79,9 +150,6 @@ struct FAnimNextFactoryParams
 		return *this;
 	}
 
-	// Apply these params to the supplied instance.
-	UAFANIMGRAPH_API void InitializeInstance(FUAFAssetInstance& InInstance) const;
-
 	// Clear these parameters back to empty
 	UAFANIMGRAPH_API void Reset();
 
@@ -89,6 +157,11 @@ private:
 	friend UE::UAF::FAnimGraphFactory;
 	friend UE::UAF::Editor::FAnimNextFactoryParamsDetails;
 	friend FAnimNextGraphInstanceTaskInstanceData;	// For old data upgrade
+	friend UUAFAnimGraph;
+	friend FAnimNextGraphInstance;
+
+	// Apply these params to the supplied instance.
+	UAFANIMGRAPH_API void InitializeInstance(FUAFAssetInstance& InInstance) const;
 
 	// Method used to create a graph
 	UPROPERTY(EditAnywhere, Category = Parameters)

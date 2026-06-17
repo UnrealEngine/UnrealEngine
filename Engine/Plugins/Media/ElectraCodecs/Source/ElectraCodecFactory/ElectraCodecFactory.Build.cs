@@ -12,7 +12,8 @@ namespace UnrealBuildTool.Rules
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
-					"ElectraDecoders"
+					"ElectraDecoders",
+                    "ElectraBase"
 				});
 
 			PublicDependencyModuleNames.AddRange(

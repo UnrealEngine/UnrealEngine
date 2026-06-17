@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/ContiguousRange.h"
 #include "CoreTypes.h"
 #include "HAL/PlatformString.h"
 #include "Math/NumericLimits.h"
@@ -24,11 +25,9 @@
  *
  * Functions that modify a view clamp sizes and offsets to always return a sub-view of the input.
  */
-template <typename DataType>
+template <UE::CVoid DataType>
 class TMemoryView
 {
-	static_assert(std::is_void_v<DataType>, "DataType must be cv-qualified void");
-
 	using ByteType = std::conditional_t<std::is_const_v<DataType>, const uint8, uint8>;
 
 public:
@@ -61,6 +60,14 @@ public:
 	inline TMemoryView(DataType* InData, DataEndType* InDataEnd)
 		: Data(InData)
 		, Size(static_cast<uint64>(static_cast<ByteType*>(ImplicitConv<DataType*>(InDataEnd)) - static_cast<ByteType*>(InData)))
+	{
+	}
+
+	/** Construct a view from a contiguous range of any type with compatible const/volatile qualifiers. */
+	template <UE::CContiguousRange RangeType>
+		requires std::is_convertible_v<decltype(GetDataHelper(DeclVal<RangeType>())), DataType*>
+	constexpr inline TMemoryView(RangeType& Range)
+		: TMemoryView(GetDataHelper(Range), (uint64)GetNum(Range) * sizeof(*GetDataHelper(Range)))
 	{
 	}
 
@@ -231,7 +238,7 @@ private:
 		return reinterpret_cast<ByteType*>(Data) + InOffset;
 	}
 
-	template <typename OtherDataType>
+	template <UE::CVoid OtherDataType>
 	friend class TMemoryView;
 
 private:

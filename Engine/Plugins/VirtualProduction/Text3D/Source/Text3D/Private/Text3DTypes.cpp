@@ -1,23 +1,39 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Text3DTypes.h"
-
+#include "Logs/Text3DLogs.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
 
 namespace UE::Text3D::Geometry
 {
-	FCachedFontFaceGlyphHandle::FCachedFontFaceGlyphHandle(FText3DFontFaceCache* InFontFaceCache, uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters)
+	FCachedFontFaceGlyphHandle::FCachedFontFaceGlyphHandle(const FText3DFontFaceCache& InFontFaceCache, uint32 InGlyphIndex, const FGlyphMeshParameters& InGlyphMeshParameters)
 	{
-		if (InFontFaceCache)
+		GlyphIndex = InGlyphIndex;
+		FontFaceHash = GetTypeHash(InFontFaceCache);
+		GlyphMeshHash = FText3DFontFaceCache::GetGlyphMeshHash(InGlyphIndex, InGlyphMeshParameters);
+
+		if (FText3DCachedMesh* CachedMesh = Resolve())
 		{
-			if (FText3DCachedMesh* CachedMesh = InFontFaceCache->FindOrBuildGlyphMesh(InGlyphIndex, InParameters))
-			{
-				FontFaceHash = GetTypeHash(*InFontFaceCache);
-				GlyphIndex = InGlyphIndex;
-				GlyphMeshHash = FText3DFontFaceCache::GetGlyphMeshHash(InGlyphIndex, InParameters);
-				CachedMesh->RefCount++;
-			}
+			CachedMesh->RefCount++;
 		}
+		else
+		{
+			UE_LOGF(LogText3D, Warning, "Constructed glyph handle does not point to a valid entry! No ref counting will occur. Glyph Index: %d, Font Face Hash: %u, Glyph Mesh Hash: %u. Font Face: %ls"
+				, GlyphIndex
+				, FontFaceHash
+				, GlyphMeshHash
+				, *InFontFaceCache.ToDebugString());
+		}
+	}
+
+	FCachedFontFaceGlyphHandle::FCachedFontFaceGlyphHandle(const FCachedFontFaceGlyphHandle& InOther)
+	{
+		*this = InOther;
+	}
+
+	FCachedFontFaceGlyphHandle::FCachedFontFaceGlyphHandle(FCachedFontFaceGlyphHandle&& InOther)
+	{
+		*this = MoveTemp(InOther);
 	}
 
 	FCachedFontFaceGlyphHandle::~FCachedFontFaceGlyphHandle()
@@ -27,13 +43,31 @@ namespace UE::Text3D::Geometry
 
 	FCachedFontFaceGlyphHandle& FCachedFontFaceGlyphHandle::operator=(const FCachedFontFaceGlyphHandle& InOther)
 	{
-		Unset();
-		FontFaceHash = InOther.FontFaceHash;
-		GlyphIndex = InOther.GlyphIndex;
-		GlyphMeshHash = InOther.GlyphMeshHash;
-		if (FText3DCachedMesh* CachedMesh = Resolve())
+		if (this != &InOther)
 		{
-			CachedMesh->RefCount++;
+			Unset();
+			FontFaceHash = InOther.FontFaceHash;
+			GlyphIndex = InOther.GlyphIndex;
+			GlyphMeshHash = InOther.GlyphMeshHash;
+			if (FText3DCachedMesh* CachedMesh = Resolve())
+			{
+				CachedMesh->RefCount++;
+			}
+		}
+		return *this;
+	}
+
+	FCachedFontFaceGlyphHandle& FCachedFontFaceGlyphHandle::operator=(FCachedFontFaceGlyphHandle&& InOther)
+	{
+		if (this != &InOther)
+		{
+			Unset();
+			FontFaceHash = InOther.FontFaceHash;
+			GlyphIndex = InOther.GlyphIndex;
+			GlyphMeshHash = InOther.GlyphMeshHash;
+			InOther.FontFaceHash = 0;
+			InOther.GlyphIndex = 0;
+			InOther.GlyphMeshHash = 0;
 		}
 		return *this;
 	}
@@ -42,7 +76,10 @@ namespace UE::Text3D::Geometry
 	{
 		if (FText3DCachedMesh* CachedMesh = Resolve())
 		{
-			CachedMesh->RefCount--;
+			if (CachedMesh->RefCount == 0 || --CachedMesh->RefCount == 0)
+			{
+				UText3DEngineSubsystem::Get()->ScheduleCacheCleanup();
+			}
 		}
 
 		FontFaceHash = 0;

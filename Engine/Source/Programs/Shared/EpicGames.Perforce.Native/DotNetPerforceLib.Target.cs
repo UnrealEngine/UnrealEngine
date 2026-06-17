@@ -2,12 +2,14 @@
 
 using UnrealBuildTool;
 
+[SupportedPlatforms(UnrealPlatformClass.Desktop)]
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1050:Declare types in namespaces", Justification = "<Pending>")]
 public class DotNetPerforceLibTarget : TargetRules
 {
 	public DotNetPerforceLibTarget(TargetInfo target) : base(target)
 	{
 		Type = TargetType.Program;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LinkType = TargetLinkType.Monolithic;
 		LaunchModuleName = "DotNetPerforceLib";
 

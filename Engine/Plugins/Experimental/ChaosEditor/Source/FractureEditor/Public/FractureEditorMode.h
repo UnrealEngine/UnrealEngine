@@ -52,6 +52,7 @@ public:
 
 	// ILegacyEdModeViewportInterface
 	virtual bool InputAxis(FEditorViewportClient* InViewportClient, FViewport* InViewport, int32 ControllerId, FKey Key, float Delta, float DeltaTime) override;
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 
 	// ILegacyEdModeSelectInterface
 	virtual bool BoxSelect(FBox& InBox, bool InSelect = true) override;

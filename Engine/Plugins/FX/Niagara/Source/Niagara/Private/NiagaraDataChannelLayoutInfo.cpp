@@ -8,7 +8,7 @@
 void FNiagaraDataChannelGameDataLayout::Init(TConstArrayView<FNiagaraDataChannelVariable> Variables)
 {
 	VariableIndices.Reset();
-	LwcConverters.Reserve(Variables.Num());
+	LwcConverters.Reset(Variables.Num());
 	for (const FNiagaraDataChannelVariable& Var : Variables)
 	{
 		//Sigh.

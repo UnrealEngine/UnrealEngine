@@ -109,5 +109,5 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~ILoginFlowModule() { }
+	virtual ~ILoginFlowModule() = default;
 };

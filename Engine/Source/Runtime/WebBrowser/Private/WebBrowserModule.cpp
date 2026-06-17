@@ -8,7 +8,11 @@
 #include "Misc/Paths.h"
 #if WITH_CEF3
 #	include "CEF3Utils.h"
-#	include "include/cef_version.h"
+#	if CEF_VERSION_MAJOR >= 147
+#		include "include/cef_version_info.h"
+#	else
+#		include "include/cef_version.h"
+#	endif
 #	if PLATFORM_MAC
 #		include "include/wrapper/cef_library_loader.h"
 #	endif
@@ -18,8 +22,13 @@ DEFINE_LOG_CATEGORY(LogWebBrowser);
 
 static FWebBrowserSingleton* WebBrowserSingleton = nullptr;
 
+FString IWebBrowserModule::MakeUserAgentApplication(const FString& ApplicationName, const FString& ApplicationVersion)
+{
+	return FString::Printf(TEXT("%s/%s UnrealEngine/%s"), *ApplicationName, ApplicationVersion.IsEmpty() ? TEXT("1.0") : *ApplicationVersion, *FEngineVersion::Current().ToString());
+}
+
 FWebBrowserInitSettings::FWebBrowserInitSettings()
-	: ProductVersion(FString::Printf(TEXT("%s/%s UnrealEngine/%s"), FApp::GetProjectName(), FApp::GetBuildVersion(), *FEngineVersion::Current().ToString()))
+	: ProductVersion(IWebBrowserModule::MakeUserAgentApplication(FApp::GetProjectName(), FApp::GetBuildVersion()))
 {
 }
 
@@ -38,6 +47,7 @@ public:
 private:
 #if WITH_CEF3
 	bool bLoadedCEFModule = false;
+	bool bMatchingCEFVersion = false;
 #if PLATFORM_MAC
 	// Dynamically load the CEF framework library.
 	CefScopedLibraryLoader *CEFLibraryLoader = nullptr;
@@ -65,7 +75,7 @@ void FWebBrowserModule::StartupModule()
 	CEFLibraryLoader = new CefScopedLibraryLoader();
 	if (!CEFLibraryLoader->LoadInMain(TCHAR_TO_ANSI(*CEF3Utils::GetCEF3ModulePath())))
 	{
-		UE_LOG(LogWebBrowser, Error, TEXT("Chromium loader initialization failed"));
+		UE_LOGF(LogWebBrowser, Error, "Chromium loader initialization failed");
 		return;
 	}
 #endif // PLATFORM_MAC
@@ -73,10 +83,14 @@ void FWebBrowserModule::StartupModule()
 	const int CefVersionMinor = cef_version_info(1);
 	const int CefVersionPatch = cef_version_info(2);
 	const int CefCommitNumber = cef_version_info(3);
-	UE_LOG(LogWebBrowser, Log, TEXT("Loaded CEF3 version %i.%i.%i.%i from %s"), CefVersionMajor, CefVersionMinor, CefVersionPatch, CefCommitNumber, *CEF3Utils::GetCEF3ModulePath());
+	UE_LOGF(LogWebBrowser, Log, "Loaded CEF3 version %i.%i.%i.%i from %ls", CefVersionMajor, CefVersionMinor, CefVersionPatch, CefCommitNumber, *CEF3Utils::GetCEF3ModulePath());
 	if (CefVersionMajor != CEF_VERSION_MAJOR || CefVersionMinor != CEF_VERSION_MINOR || CefVersionPatch != CEF_VERSION_PATCH || CefCommitNumber != CEF_COMMIT_NUMBER)
 	{
-		UE_LOG(LogWebBrowser, Warning, TEXT("CEF3 loaded version mismatch! Module was built against %i.%i.%i.%i, check if library loading path is correct"), CEF_VERSION_MAJOR, CEF_VERSION_MINOR, CEF_VERSION_PATCH, CEF_COMMIT_NUMBER);
+		UE_LOGF(LogWebBrowser, Warning, "CEF3 loaded version mismatch! Module was built against %i.%i.%i.%i, check if library loading path is correct", CEF_VERSION_MAJOR, CEF_VERSION_MINOR, CEF_VERSION_PATCH, CEF_COMMIT_NUMBER);
+	}
+	else
+	{
+		bMatchingCEFVersion = true;
 	}
 #endif
 }
@@ -91,6 +105,8 @@ void FWebBrowserModule::ShutdownModule()
 
 #if WITH_CEF3
 	CEF3Utils::UnloadCEF3Modules();
+	bLoadedCEFModule = false;
+	bMatchingCEFVersion = false;
 #if PLATFORM_MAC
 	delete CEFLibraryLoader;
 	CEFLibraryLoader = nullptr;
@@ -121,7 +137,7 @@ IWebBrowserSingleton* FWebBrowserModule::GetSingleton()
 bool FWebBrowserModule::IsWebModuleAvailable() const
 {
 #if WITH_CEF3
-	return bLoadedCEFModule;
+	return bLoadedCEFModule && bMatchingCEFVersion;
 #else
 	return true;
 #endif

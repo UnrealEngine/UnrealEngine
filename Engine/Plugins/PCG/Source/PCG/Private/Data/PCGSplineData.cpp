@@ -10,11 +10,13 @@
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGCreateSurfaceFromSpline.h"
 #include "Elements/PCGSplineSampler.h"
+#include "Graph/PCGGraphCache.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGSplineAccessor.h"
 
 #include "Components/SplineComponent.h"
 #include "Serialization/ArchiveCrc32.h"
+#include "Serialization/ArchiveCountMem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSplineData)
 
@@ -44,6 +46,21 @@ UPCGSplineData::UPCGSplineData()
 {
 	check(Metadata);
 	Metadata->SetupDomain(PCGMetadataDomainID::Elements, /*bIsDefault=*/true);
+}
+
+void UPCGSplineData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+	// Lightweight - skip
+	if (FPCGGraphCache::CacheSizeDetailLevel() == 2)
+	{
+		return;
+	}
+
+	FArchiveCountMem Archive(this);
+	FPCGSplineStruct::StaticStruct()->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), &SplineStruct, /*Defaults*/nullptr);
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Archive.GetNum() + sizeof(FBox));
 }
 
 void UPCGSplineData::Initialize(const USplineComponent* InSpline)
@@ -117,6 +134,13 @@ void UPCGSplineData::ApplyTo(USplineComponent* InSplineComponent) const
 void UPCGSplineData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 {
 	Super::AddToCrc(Ar, bFullDataCrc);
+
+	if (!bFullDataCrc)
+	{
+		// Fallback to UID
+		AddUIDToCrc(Ar);
+		return;
+	}
 
 	if (Metadata)
 	{
@@ -236,6 +260,19 @@ float UPCGSplineData::GetInputKeyAtDistance(int SegmentIndex, FVector::FReal Dis
 	return SplineStruct.GetInputKeyAtDistanceAlongSpline(FullDistance);
 }
 
+float UPCGSplineData::GetInputKeyAtAlpha(float InAlpha) const
+{
+	// Alpha is a measure of progression along the spline, where segments have an equal portion.
+	const float Alpha = FMath::Clamp(InAlpha, 0.0f, 1.0f);
+	const int NumSegments = GetNumSegments();
+
+	const float UnnormalizedAlpha = Alpha * NumSegments;
+	const int SegmentIndex = static_cast<int>(UnnormalizedAlpha);
+	const float Remainder = UnnormalizedAlpha - static_cast<float>(SegmentIndex);
+
+	return GetInputKeyAtDistance(SegmentIndex, Remainder * GetSegmentLength(SegmentIndex));
+}
+
 void UPCGSplineData::GetTangentsAtSegmentStart(int SegmentIndex, FVector& OutArriveTangent, FVector& OutLeaveTangent) const
 {
 	check(SplineStruct.GetSplinePointsPosition().Points.IsValidIndex(SegmentIndex));
@@ -256,6 +293,11 @@ FVector UPCGSplineData::GetLocationAtAlpha(float Alpha) const
 FTransform UPCGSplineData::GetTransformAtAlpha(float Alpha) const
 {
 	return SplineStruct.GetTransformAtSplineInputKey(GetInputKeyAtAlpha(Alpha), ESplineCoordinateSpace::World);
+}
+
+float UPCGSplineData::GetLoopKeyOffset() const
+{
+	return SplineStruct.GetLoopKeyOffset();
 }
 
 void UPCGSplineData::WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
@@ -402,11 +444,15 @@ TUniquePtr<IPCGAttributeAccessor> UPCGSplineData::CreateStaticAccessor(const FPC
 		
 		if (PropertyName == TEXT("SplineTransform"))
 		{
-			return MakeUnique<FPCGSplineAccessor<FTransform, EPCGSplineAccessorTarget::Transform>>(PCGSplineStructProperty);
+			return MakeUnique<FPCGSplineAccessorV2<FTransform, EPCGSplineDataProperties::SplineTransform>>(PCGSplineStructProperty);
 		}
 		else if (PropertyName == TEXT("IsClosed"))
 		{
-			return MakeUnique<FPCGSplineAccessor<bool, EPCGSplineAccessorTarget::ClosedLoop>>(PCGSplineStructProperty);
+			return MakeUnique<FPCGSplineAccessorV2<bool, EPCGSplineDataProperties::IsClosed>>(PCGSplineStructProperty);
+		}
+		else if (PropertyName == TEXT("Length"))
+		{
+			return MakeUnique<FPCGSplineAccessorV2<double, EPCGSplineDataProperties::Length>>(PCGSplineStructProperty);
 		}
 	}
 	
@@ -535,7 +581,7 @@ const UPCGBasePointData* UPCGSplineData::CreateBasePointData(FPCGContext* Contex
 	SamplerParams.Mode = EPCGSplineSamplingMode::Distance;
 
 	PCGSplineSamplerHelpers::SampleLineData(Context, this, /*InBoundingShape=*/nullptr, /*InProjectionTarget=*/nullptr, /*InProjectionParams=*/{}, SamplerParams, Data);
-	UE_LOG(LogPCG, Verbose, TEXT("Spline generated %d points"), Data->GetNumPoints());
+	UE_LOGF(LogPCG, Verbose, "Spline generated %d points", Data->GetNumPoints());
 
 	return Data;
 }
@@ -551,7 +597,7 @@ TArray<FSplinePoint> UPCGSplineData::GetSplinePoints() const
 
 	for (int i = 0; i < ControlPointsPosition.Points.Num(); ++i)
 	{
-		ControlPoints.Emplace(static_cast<float>(ControlPoints.Num()),
+		ControlPoints.Emplace(ControlPointsPosition.Points[i].InVal,
 			ControlPointsPosition.Points[i].OutVal,
 			ControlPointsPosition.Points[i].ArriveTangent,
 			ControlPointsPosition.Points[i].LeaveTangent,

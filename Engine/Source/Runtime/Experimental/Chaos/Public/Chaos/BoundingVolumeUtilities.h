@@ -393,7 +393,7 @@ typename TEnableIf<TModels_V<CParticleView, ParticleView>>::Type ComputeAllWorld
 			{
 				if (const auto PBDRigid = Particle.AsDynamic())
 				{
-					WorldSpaceBoxes.Last().ThickenSymmetrically(ComputeBoundsThickness(*PBDRigid, Dt, 0, 1));
+					WorldSpaceBoxes[Index].ThickenSymmetrically(ComputeBoundsThickness(*PBDRigid, Dt, 0, 1));
 				}
 			}
 		}

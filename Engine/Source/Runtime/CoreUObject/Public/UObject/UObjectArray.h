@@ -30,14 +30,6 @@ namespace Verse
 #	define UE_ENABLE_FUOBJECT_ITEM_PACKING UE_PACK_FUOBJECT_ITEM && !UE_WITH_REMOTE_OBJECT_HANDLE
 #endif
 
-/**
-* Controls whether the number of available elements is being tracked in the ObjObjects array.
-* By default it is only tracked in WITH_EDITOR builds as it adds a small amount of tracking overhead
-*/
-#if !defined(UE_GC_TRACK_OBJ_AVAILABLE)
-#define UE_GC_TRACK_OBJ_AVAILABLE UE_DEPRECATED_MACRO(5.2, "The UE_GC_TRACK_OBJ_AVAILABLE macro has been deprecated because it is no longer necessary.") 1
-#endif
-
 namespace UE::GC::Private
 {
 	class FGCFlags;
@@ -146,7 +138,7 @@ public:
 	inline class UObjectBase* GetObject() const
 	{
 #if UE_ENABLE_FUOBJECT_ITEM_PACKING
-		const uintptr_t Obj = (uintptr_t((FlagsAndRefCount >> 32) & PtrMask) << (32 + UObjectPtrTrailingZeroes)) | (uintptr_t(ObjectPtrLow) << UObjectPtrTrailingZeroes);
+		const uintptr_t Obj = (uintptr_t((FPlatformAtomics::AtomicRead_Relaxed((int64*)&FlagsAndRefCount) >> 32) & PtrMask) << (32 + UObjectPtrTrailingZeroes)) | (uintptr_t(ObjectPtrLow) << UObjectPtrTrailingZeroes);
 		return (class UObjectBase*)Obj;
 #else
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -349,7 +341,7 @@ public:
 
 	UE_FORCEINLINE_HINT int32 GetRefCount() const
 	{
-		return (int32)(FlagsAndRefCount & EInternalObjectFlags_RefCountMask);
+		return GetRefCountInternal();
 	}
 
 	void AddRef()
@@ -721,16 +713,16 @@ class FChunkedFixedUObjectArray
 
 	/** Primary table to chunks of pointers **/
 	FUObjectItem** Objects;
-	/** If requested, a contiguous memory where all objects are allocated **/
-	FUObjectItem* PreAllocatedObjects;
-	/** Maximum number of elements **/
-	TSAN_ATOMIC(int32) MaxElements;
 	/** Number of elements we currently have **/
 	TSAN_ATOMIC(int32) NumElements;
-	/** Maximum number of chunks **/
-	int32 MaxChunks;
+	/** Maximum number of elements **/
+	TSAN_ATOMIC(int32) MaxElements;
 	/** Number of chunks we currently have **/
 	TSAN_ATOMIC(int32) NumChunks;
+	/** Maximum number of chunks **/
+	int32 MaxChunks;
+	/** If requested, a contiguous memory where all objects are allocated **/
+	FUObjectItem* PreAllocatedObjects;
 
 	static constexpr bool bFUObjectItemIsPacked = UE_ENABLE_FUOBJECT_ITEM_PACKING;
 
@@ -766,11 +758,11 @@ public:
 	/** Constructor : Probably not thread safe **/
 	FChunkedFixedUObjectArray()
 		: Objects(nullptr)
-		, PreAllocatedObjects(nullptr)
-		, MaxElements(0)
 		, NumElements(0)
-		, MaxChunks(0)
+		, MaxElements(0)
 		, NumChunks(0)
+		, MaxChunks(0)
+		, PreAllocatedObjects(nullptr)
 	{
 	}
 
@@ -962,7 +954,7 @@ public:
 	class FUObjectCreateListener
 	{
 	public:
-		virtual ~FUObjectCreateListener() {}
+		virtual ~FUObjectCreateListener() = default;
 		/**
 		* Provides notification that a UObjectBase has been added to the uobject array
 		 *
@@ -983,7 +975,7 @@ public:
 	class FUObjectDeleteListener
 	{
 	public:
-		virtual ~FUObjectDeleteListener() {}
+		virtual ~FUObjectDeleteListener() = default;
 
 		/**
 		 * Provides notification that a UObjectBase has been removed from the uobject array
@@ -1487,6 +1479,8 @@ private:
 
 	// note these variables are left with the Obj prefix so they can be related to the historical GObj versions
 
+	/** Array of all live objects. Placed first so hot fields (Objects, NumElements) are at offset 0. */
+	TUObjectArray ObjObjects;
 	/** First index into objects array taken into account for GC.							*/
 	int32 ObjFirstGCIndex;
 	/** Index pointing to last object created in range disregarded for GC.					*/
@@ -1496,8 +1490,6 @@ private:
 
 	/** If true this is the intial load and we should load objects int the disregarded for GC range.	*/
 	bool OpenForDisregardForGC;
-	/** Array of all live objects.											*/
-	TUObjectArray ObjObjects;
 	/** Synchronization object for all live objects.											*/
 	mutable FTransactionallySafeCriticalSection ObjObjectsCritical;
 	/** Available object indices.											*/
@@ -1509,6 +1501,11 @@ private:
 	 * Array of things to notify when a UObjectBase is created
 	 */
 	TArray<FUObjectCreateListener* > UObjectCreateListeners;
+#if THREADSAFE_UOBJECTS
+	// Needs to support recursivicity because NotifyUObjectCreated callback might call RemoveUObjectCreateListener.
+	mutable FTransactionallySafeCriticalSection UObjectCreateListenersCritical;
+#endif
+
 	/**
 	 * Array of things to notify when a UObjectBase is destroyed
 	 */
@@ -1540,7 +1537,8 @@ public:
     {
 		UE::TScopeLock ObjListLock(ObjObjectsCritical);
 #if THREADSAFE_UOBJECTS
-		UE::TScopeLock ListenersLock(UObjectDeleteListenersCritical);
+		UE::TScopeLock CreateListenersLock(UObjectCreateListenersCritical);
+		UE::TScopeLock DeleteListenersLock(UObjectDeleteListenersCritical);
 #endif
         return ObjObjects.GetAllocatedSize() + ObjAvailableList.GetAllocatedSize() + UObjectCreateListeners.GetAllocatedSize() + UObjectDeleteListeners.GetAllocatedSize();
     }

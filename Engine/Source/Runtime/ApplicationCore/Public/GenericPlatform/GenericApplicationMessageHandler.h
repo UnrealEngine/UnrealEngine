@@ -9,6 +9,7 @@
 #include "Templates/SharedPointer.h"
 #include "Misc/Optional.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
 
 class FGenericWindow;
 
@@ -80,30 +81,41 @@ enum class EWindowActivation : uint8
 namespace EWindowZone
 {
 	/**
-	 * The Window Zone is the window area we are currently over to send back to the operating system
-	 * for operating system compliance.
+	 * The Window Zone is the window area we are currently over to send back to the operating system for operating system compliance.
+	 * 
+	 * Must remain synchronized with platform enum maps in FWindowsApplication::ProcessMessage and FLinuxWindow::HitTest.
 	 */
 	enum Type
 	{
 		NotInWindow			= 0,
-		TopLeftBorder		= 1,
-		TopBorder			= 2,
-		TopRightBorder		= 3,
-		LeftBorder			= 4,
-		ClientArea			= 5,
+		ClientArea			= 1,
+
+		// IsBorder below assumes these are contiguous in this order
+		TopLeftBorder		= 2,
+		TopBorder			= 3,
+		TopRightBorder		= 4,
+		LeftBorder			= 5,
 		RightBorder			= 6,
 		BottomLeftBorder	= 7,
 		BottomBorder		= 8,
 		BottomRightBorder	= 9,
+
 		TitleBar			= 10,
 		MinimizeButton		= 11,
 		MaximizeButton		= 12,
 		CloseButton			= 13,
 		SysMenu				= 14,
 
+		COUNT = 15,
+
 		/** No zone specified */
 		Unspecified	= 0,
 	};
+
+	inline bool IsBorder(Type Zone)
+	{
+		return Zone >= TopLeftBorder && Zone <= BottomRightBorder;
+	}
 }
 
 
@@ -134,6 +146,14 @@ namespace EDropEffect
 }
 
 
+enum class EGesturePhase : uint8
+{
+	None,
+	Update,
+	Started,
+	Ended
+};
+
 enum class EGestureEvent : uint8
 {
 	None,
@@ -142,6 +162,9 @@ enum class EGestureEvent : uint8
 	Swipe,
 	Rotate,
 	LongPress,
+	Pan,
+	Tap,
+	Flick,
 	Count
 };
 
@@ -169,10 +192,17 @@ private:
 	TOptional<float> MaxHeight;
 };
 
-/** 
- * Context scope that indicates which IInputDevice is currently being handled. 
+class UE_DEPRECATED(5.8, "Use FInputDeviceRegistry::Get() instead") FInputDeviceScope;
+
+/**
+ * Context scope that indicates which IInputDevice is currently being handled.
  * This can be used to determine hardware-specific information when handling input from FGenericApplicationMessageHandler subclasses.
  * This is generally set during SendControllerEvents or Tick and is only valid on the game thread.
+ *
+ * @deprecated FInputDeviceScope is being superseded by FInputDeviceRegistry, which provides the same
+ * hardware metadata in a thread-safe manner keyed on FInputDeviceId. All call sites should migrate to
+ * FInputDeviceRegistry::FindDescriptor(DeviceId) and FInputDeviceScope will be removed once the
+ * migration is complete.
  */
 class FInputDeviceScope
 {
@@ -194,11 +224,13 @@ public:
 	APPLICATIONCORE_API ~FInputDeviceScope();
 
 	/** Cannot be copied/moved */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FInputDeviceScope() = delete;
 	FInputDeviceScope(const FInputDeviceScope&) = delete;
 	FInputDeviceScope& operator=(const FInputDeviceScope&) = delete;
 	FInputDeviceScope(FInputDeviceScope&&) = delete;
 	FInputDeviceScope& operator=(FInputDeviceScope&&) = delete;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Returns the currently active InputDeviceScope. This is only valid to call on the game thread and may return null */
 	static APPLICATIONCORE_API const FInputDeviceScope* GetCurrent();
@@ -209,7 +241,7 @@ class FGenericApplicationMessageHandler
 {
 public:
 
-	virtual ~FGenericApplicationMessageHandler() {}
+	virtual ~FGenericApplicationMessageHandler() = default;
 
 	virtual bool ShouldProcessUserInputMessages( const TSharedPtr< FGenericWindow >& PlatformWindow ) const
 	{
@@ -328,6 +360,21 @@ public:
     {
     }
 
+	virtual bool OnNativeGestureBegin(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+	{
+		return false;
+	}
+
+	virtual bool OnNativeGestureUpdate(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+	{
+		return false;
+	}
+
+	virtual bool OnNativeGestureEnd(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+	{
+		return false;
+	}
+
 	virtual bool OnTouchStarted( const TSharedPtr< FGenericWindow >& Window, const FVector2D& Location, float Force, int32 TouchIndex, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId )
 	{
 		if (!ShouldUsePlatformUserId())
@@ -417,6 +464,11 @@ public:
 
 	}
 
+	virtual void DismissAllMenus()
+	{
+
+	}
+
 	virtual void HandleDPIScaleChanged( const TSharedRef< FGenericWindow >& Window )
 	{
 
@@ -425,7 +477,12 @@ public:
 	virtual void SignalSystemDPIChanged(const TSharedRef< FGenericWindow >& Window)
 	{
 
-	}	
+	}
+
+	virtual void OnRegularWindowMovedOrResized(const TSharedRef< FGenericWindow >& Window)
+	{
+
+	}
 
 	virtual void OnMovedWindow( const TSharedRef< FGenericWindow >& Window, const int32 X, const int32 Y )
 	{

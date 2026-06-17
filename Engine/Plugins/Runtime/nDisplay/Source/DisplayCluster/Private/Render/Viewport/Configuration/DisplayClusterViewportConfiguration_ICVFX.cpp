@@ -24,7 +24,6 @@
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationHelpers_Visibility.h"
 #include "Render/Viewport/DisplayClusterViewport.h"
 #include "Render/Viewport/DisplayClusterViewportManager.h"
-#include "Render/Viewport/DisplayClusterViewportStrings.h"
 #include "Render/Viewport/LightCard/DisplayClusterViewportLightCardManager.h"
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameSettings.h"
 
@@ -161,6 +160,27 @@ void FDisplayClusterViewportConfiguration_ICVFX::Update()
 			// Gain direct access to internal settings of the viewport:
 			FDisplayClusterViewport_RenderSettingsICVFX& InOutRenderSettingsICVFX = TargetIt->GetRenderSettingsICVFXImpl();
 
+			// Clear enforced camera order each frame to avoid stale data
+			InOutRenderSettingsICVFX.ICVFX.EnforcedCameraOrder.Empty();
+
+			// Build enforced camera order by resolving camera names to viewport IDs
+			if (const UDisplayClusterConfigurationViewport* ViewportCfg = TargetIt->GetViewportConfigurationData())
+			{
+
+				if (!ViewportCfg->ICVFX.EnforcedCameraOrder.IsEmpty())
+				{
+					// Build full viewport IDs from camera names using helper
+					for (const FString& CameraName : ViewportCfg->ICVFX.EnforcedCameraOrder)
+					{
+						if (!CameraName.IsEmpty())
+						{
+							const FString InCameraViewportId = Configuration.BuildViewportName(CameraName, EDisplayClusterViewportFlags::ICVFX_InnerFrustum);
+							InOutRenderSettingsICVFX.ICVFX.EnforcedCameraOrder.Add(InCameraViewportId);
+						}
+					}
+				}
+			}
+
 			// Sort cameras by render order for each target
 			InOutRenderSettingsICVFX.ICVFX.SortCamerasRenderOrder(EnumHasAnyFlags(InOutRenderSettingsICVFX.Flags, EDisplayClusterViewportICVFXFlags::ReverseCameraPriority));
 
@@ -225,12 +245,17 @@ void FDisplayClusterViewportConfiguration_ICVFX::ImplBeginReallocateViewports()
 		for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : ViewportManager->ImplGetCurrentRenderFrameViewports())
 		{
 			// Runtime icvfx viewport support reallocate feature:
-			if (ViewportIt.IsValid() && EnumHasAllFlags(ViewportIt->GetRenderSettingsICVFX().RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::InternalResource))
+			if (ViewportIt.IsValid()
+				// Exclude tile viewports: they handled in FDisplayClusterViewportConfiguration_Tile::Update()
+				&& !EnumHasAnyFlags(ViewportIt->GetViewportFlags(), EDisplayClusterViewportFlags::TileViewport)
+				// Process only ICVFX viewports
+				&& EnumHasAnyFlags(ViewportIt->GetViewportFlags(), EDisplayClusterViewportFlags::ICVFX_AnyRole))
 			{
 				// Gain direct access to internal settings of the viewport:
 				FDisplayClusterViewport_RenderSettingsICVFX& InOutRenderSettingsICVFX = ViewportIt->GetRenderSettingsICVFXImpl();
 
-				// Mark all dynamic ICVFX viewports for delete
+				// Mark this ICVFX viewport as unused. This flag is cleared later if the viewport is actually used.
+				// Otherwise, this viewport will be removed in ImplFinishReallocateViewports().
 				EnumAddFlags(InOutRenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Unused);
 			}
 		}
@@ -323,9 +348,13 @@ void FDisplayClusterViewportConfiguration_ICVFX::GetAndUpdateStageCameras(const 
 
 bool FDisplayClusterViewportConfiguration_ICVFX::ImplGetStageCameras()
 {
+	// Clear stage cameras unconditionally to prevent stale data
+	StageCameras.Empty();
+
 	ADisplayClusterRootActor* SceneRootActor = Configuration.GetRootActor(EDisplayClusterRootActorType::Scene);
 	ADisplayClusterRootActor* ConfigurationRootActor = Configuration.GetRootActor(EDisplayClusterRootActorType::Configuration);
 	const UDisplayClusterConfigurationData* ConfigurationData = Configuration.GetConfigurationData();
+
 	if (!(SceneRootActor && ConfigurationRootActor && ConfigurationData))
 	{
 		return false;

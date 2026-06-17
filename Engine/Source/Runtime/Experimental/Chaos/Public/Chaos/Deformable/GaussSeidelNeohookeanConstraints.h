@@ -13,20 +13,20 @@
 
 namespace Chaos::Softs
 {
-	template <typename T, typename ParticleType>
-	class FGaussSeidelNeohookeanConstraints : public FGaussSeidelCorotatedConstraints <T, ParticleType>
+	// Tetrahedral constraint using Neohookean constitutive model
+	// for position-based nonlinear Gauss Seidel solver [Chen et al., 2024]
+	class FGaussSeidelNeohookeanTetrahedralConstraints : public FGaussSeidelCorotatedTetrahedralConstraints
 	{
-		typedef FGaussSeidelCorotatedConstraints<T, ParticleType> GSBase;
+		typedef FGaussSeidelCorotatedTetrahedralConstraints GSBase;
 		using GSBase::ParticlesPerColor;
 		using GSBase::IncidentElements;
 		using GSBase::IncidentElementsLocal;
 		using GSBase::ParticleStartIndex;
 		using GSBase::LocalNewtonTol;
-		using GSBase::Particle2Incident;
 		using GSBase::bDoQuasistatics;
 		using GSBase::ComputeStress;
 		using GSBase::ComputeHessianHelper;
-		typedef FXPBDCorotatedConstraints<T, ParticleType> Base;
+		typedef FXPBDCorotatedTetrahedralConstraints Base;
 		using Base::MeshConstraints;
 		using Base::LambdaArray;
 		using Base::Measure;
@@ -36,21 +36,21 @@ namespace Chaos::Softs
 		using Base::CorotatedParams;
 
 	public:
-		FGaussSeidelNeohookeanConstraints(
-			const ParticleType& InParticles,
+		FGaussSeidelNeohookeanTetrahedralConstraints(
+			const FSolverParticles& InParticles,
 			const TArray<TVector<int32, 4>>& InMesh,
-			const TArray<T>& EMeshArray,
-			const TArray<T>& NuMeshArray,
-			TArray<T>&& AlphaJMeshArray,
+			const TArray<FSolverReal>& EMeshArray,
+			const TArray<FSolverReal>& NuMeshArray,
+			TArray<FSolverReal>&& AlphaJMeshArray,
 			TArray<TArray<int32>>&& IncidentElementsIn,
 			TArray<TArray<int32>>&& IncidentElementsLocalIn,
 			const int32 ParticleStartIndexIn,
 			const int32 ParticleEndIndexIn,
 			const bool bDoQuasistaticsIn = false,
 			const bool bDoSORIn = true,
-			const T InOmegaSOR = (T)1.6,
+			const FSolverReal InOmegaSOR = (FSolverReal)1.6,
 			const FDeformableXPBDCorotatedParams& InParams = FDeformableXPBDCorotatedParams(),
-			const T& NuMesh = (T).3,
+			const FSolverReal& NuMesh = (FSolverReal).3,
 			const bool bRecordMetricIn = false
 		)
 			: GSBase(InParticles, InMesh, EMeshArray, NuMeshArray, MoveTemp(AlphaJMeshArray), MoveTemp(IncidentElementsIn), MoveTemp(IncidentElementsLocalIn), ParticleStartIndexIn, ParticleEndIndexIn, bDoQuasistaticsIn, bDoSORIn, InOmegaSOR, InParams, NuMesh, bRecordMetricIn)
@@ -58,20 +58,20 @@ namespace Chaos::Softs
 			InitializeNeohookeanLambdas();
 		}
 
-		virtual ~FGaussSeidelNeohookeanConstraints() {}
+		virtual ~FGaussSeidelNeohookeanTetrahedralConstraints() = default;
 
 	protected:
 
 		void InitializeNeohookeanLambdas() 
 		{
-			ComputeStress = [](const Chaos::PMatrix<T, 3, 3>& Fe, const T mu, const T lambda, Chaos::PMatrix<T, 3, 3>& P)
+			ComputeStress = [](const Chaos::PMatrix<FSolverReal, 3, 3>& Fe, const FSolverReal mu, const FSolverReal lambda, Chaos::PMatrix<FSolverReal, 3, 3>& P)
 			{
 				PNeohookeanMM(Fe, mu, lambda, P);
 			};
-			ComputeHessianHelper = [](const Chaos::PMatrix<T, 3, 3>& Fe, const Chaos::PMatrix<T, 3, 3>& DmInv, const T mu, const T lambda, const int32 local_index, const T Coeff, Chaos::PMatrix<T, 3, 3>& final_hessian)
+			ComputeHessianHelper = [](const Chaos::PMatrix<FSolverReal, 3, 3>& Fe, const Chaos::PMatrix<FSolverReal, 3, 3>& DmInv, const FSolverReal mu, const FSolverReal lambda, const int32 local_index, const FSolverReal Coeff, Chaos::PMatrix<FSolverReal, 3, 3>& final_hessian)
 			{
-				T LambdaHat = mu + lambda;
-				Chaos::PMatrix<T, 3, 3> JFinvT((T)0.);
+				FSolverReal LambdaHat = mu + lambda;
+				Chaos::PMatrix<FSolverReal, 3, 3> JFinvT((FSolverReal)0.);
 				JFinvT.SetAt(0, 0, Fe.GetAt(1, 1) * Fe.GetAt(2, 2) - Fe.GetAt(2, 1) * Fe.GetAt(1, 2));
 				JFinvT.SetAt(0, 1, Fe.GetAt(2, 0) * Fe.GetAt(1, 2) - Fe.GetAt(1, 0) * Fe.GetAt(2, 2));
 				JFinvT.SetAt(0, 2, Fe.GetAt(1, 0) * Fe.GetAt(2, 1) - Fe.GetAt(2, 0) * Fe.GetAt(1, 1));
@@ -82,12 +82,12 @@ namespace Chaos::Softs
 				JFinvT.SetAt(2, 1, Fe.GetAt(1, 0) * Fe.GetAt(0, 2) - Fe.GetAt(0, 0) * Fe.GetAt(1, 2));
 				JFinvT.SetAt(2, 2, Fe.GetAt(0, 0) * Fe.GetAt(1, 1) - Fe.GetAt(1, 0) * Fe.GetAt(0, 1));
 
-				Chaos::PMatrix<T, 3, 3> JFinv = JFinvT.GetTransposed();
+				Chaos::PMatrix<FSolverReal, 3, 3> JFinv = JFinvT.GetTransposed();
 
 				if (local_index == 0) {
-					T DmInvsum = T(0);
+					FSolverReal DmInvsum = FSolverReal(0);
 					for (int32 nu = 0; nu < 3; nu++) {
-						T localDmsum = T(0);
+						FSolverReal localDmsum = FSolverReal(0);
 						for (int32 k = 0; k < 3; k++) {
 							localDmsum += DmInv.GetAt(k, nu);
 						}
@@ -97,8 +97,8 @@ namespace Chaos::Softs
 						final_hessian.SetAt(alpha, alpha, final_hessian.GetAt(alpha, alpha) + Coeff * mu * DmInvsum);
 					}
 
-					Chaos::PMatrix<T, 3, 3> DmInvJFinv = JFinv * DmInv;
-					Chaos::TVector<T, 3> l((T)0.);
+					Chaos::PMatrix<FSolverReal, 3, 3> DmInvJFinv = JFinv * DmInv;
+					Chaos::TVector<FSolverReal, 3> l((FSolverReal)0.);
 					for (int32 alpha = 0; alpha < 3; alpha++) {
 						for (int32 k = 0; k < 3; k++) {
 							l[alpha] += DmInvJFinv.GetAt(k, alpha);
@@ -111,7 +111,7 @@ namespace Chaos::Softs
 
 				}
 				else {
-					T DmInvsum = T(0);
+					FSolverReal DmInvsum = FSolverReal(0);
 					for (int32 nu = 0; nu < 3; nu++)
 					{
 						DmInvsum += DmInv.GetAt(local_index - 1, nu) * DmInv.GetAt(local_index - 1, nu);
@@ -121,8 +121,8 @@ namespace Chaos::Softs
 						final_hessian.SetAt(alpha, alpha, final_hessian.GetAt(alpha, alpha) + Coeff * mu * DmInvsum);
 					}
 
-					Chaos::PMatrix<T, 3, 3> DmInvJFinv = JFinv * DmInv;
-					Chaos::TVector<T, 3> l((T)0.);
+					Chaos::PMatrix<FSolverReal, 3, 3> DmInvJFinv = JFinv * DmInv;
+					Chaos::TVector<FSolverReal, 3> l((FSolverReal)0.);
 					for (int32 alpha = 0; alpha < 3; alpha++) {
 						l[alpha] = DmInvJFinv.GetAt(local_index - 1, alpha);
 					}
@@ -135,5 +135,8 @@ namespace Chaos::Softs
 		}
 
 	};
+
+	template <typename T, typename ParticleType>
+	using FGaussSeidelNeohookeanConstraints UE_DEPRECATED(5.8, "Deprecated. this class is to be deleted, use FGaussSeidelNeohookeanTetrahedralConstraints instead") = FGaussSeidelNeohookeanTetrahedralConstraints;
 
 }// End namespace Chaos::Softs

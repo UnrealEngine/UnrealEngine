@@ -8,6 +8,10 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Layout/SBox.h"
 
+void STabDrawer::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+}
+
 STabDrawer::~STabDrawer()
 {
 	FSlateThrottleManager::Get().LeaveResponsiveMode(AnimationThrottle);

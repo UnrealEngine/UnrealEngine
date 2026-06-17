@@ -6,14 +6,22 @@ namespace UnrealBuildTool.Rules
 	{
 		public MediaFrameworkUtilitiesEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
+			PublicDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"PropertyEditor"
+				});
+
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"ApplicationCore",
+					"AssetDefinition",
 					"AssetRegistry",
 					"AssetTools",
 					"ClassViewer",
 					"CommonMenuExtensions",
+					"ContentBrowser",
 					"Core",
 					"CoreUObject",
 					"EditorFramework",
@@ -22,13 +30,18 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"RenderCore",
 					"InputCore",
+					"Json",
+					"JsonUtilities",
 					"LevelEditor",
 					"MainFrame",
 					"MaterialEditor",
 					"MediaAssets",
 					"MediaFrameworkUtilities",
 					"MediaIOCore",
+					"MediaIOEditor",
                     "MediaPlayerEditor",
+                    "MediaProfile",
+                    "MediaProfileEditor",
                     "MediaUtils",
 					"PlacementMode",
 					"PropertyEditor",

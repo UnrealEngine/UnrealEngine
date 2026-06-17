@@ -87,7 +87,7 @@ public:
 	bool bEnableWorldPartitionGenerationSources = false;
 
 private:
-	friend class FPCGActorAndComponentMapping;
+	friend class FPCGTrackingManager;
 
 	void RegisterToSubsystem();
 	void UnregisterFromSubsystem();

@@ -48,7 +48,7 @@ if (SwapChain == XR_NULL_HANDLE) \
 #if 0
 #define OXRVISIONOS_LOG_RESULT(Result) \
 { \
-	UE_LOG(LogOXRVisionOS, Verbose, TEXT("%s: %s"), ANSI_TO_TCHAR(__FUNCTION__), OpenXRResultToString(Result)); \
+	UE_LOGF(LogOXRVisionOS, Verbose, "%ls: %ls", ANSI_TO_TCHAR(__FUNCTION__), OpenXRResultToString(Result)); \
 }
 #else
 #define OXRVISIONOS_LOG_RESULT(Result)

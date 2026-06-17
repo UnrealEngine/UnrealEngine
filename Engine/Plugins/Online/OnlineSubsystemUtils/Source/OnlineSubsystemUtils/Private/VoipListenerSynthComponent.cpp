@@ -148,7 +148,7 @@ void UVoipListenerSynthComponent::SubmitPacket(void* InBuffer, int32 NumBytes, i
 	}
 	else
 	{
-		UE_LOG(LogTemp, Error, TEXT("SubmitPacket called before OpenPacketStream was."));
+		UE_LOGF(LogTemp, Error, "SubmitPacket called before OpenPacketStream was.");
 	}
 }
 

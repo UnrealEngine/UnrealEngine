@@ -20,5 +20,5 @@ void UCurveEditorSmartSnapFilter::ApplyFilter_Impl(
 
 bool UCurveEditorSmartSnapFilter::CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor)
 {
-	return UE::CurveEditor::CanSmartSnapSelection(InCurveEditor->GetSelection());
+	return UE::CurveEditor::CanSmartSnapSelection(InCurveEditor->GetSelection()) || InCurveEditor->GetCurves().Num() > 0;
 }

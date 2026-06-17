@@ -24,8 +24,8 @@ namespace UnrealBuildTool
 	/// </summary>
 	class KDevelopGenerator : ProjectFileGenerator
 	{
-		public KDevelopGenerator(FileReference? InOnlyGameProject)
-			: base(InOnlyGameProject)
+		public KDevelopGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 		}
 
@@ -44,7 +44,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="FileContent">File content.</param>
 		/// <param name="Name">Name.</param>
-		private void WriteKDevPrimaryProjectSection(ref StringBuilder FileContent, string Name)
+		private static void WriteKDevPrimaryProjectSection(ref StringBuilder FileContent, string Name)
 		{
 			FileContent.Append('\n');
 			FileContent.Append("[Project] \n");
@@ -263,7 +263,7 @@ namespace UnrealBuildTool
 					string FullPath = "";
 
 					// need to test to see if this in the project souce tree
-					if (CurPath.StartsWith("/") && !CurPath.StartsWith(FullProjectPath))
+					if (CurPath.StartsWith('/') && !CurPath.StartsWith(FullProjectPath, StringComparison.Ordinal))
 					{
 						// Full path to a folder outside of project
 						FullPath = CurPath;
@@ -277,7 +277,7 @@ namespace UnrealBuildTool
 
 					}
 
-					if (!FullPath.Contains("FortniteGame/") && !FullPath.Contains("ThirdParty/"))
+					if (!FullPath.Contains("FortniteGame/", StringComparison.Ordinal) && !FullPath.Contains("ThirdParty/", StringComparison.Ordinal))
 					{
 						SystemIncludeDirectories.Add(String.Format("{0}", FullPath));
 						IncludeIndex++;
@@ -289,7 +289,7 @@ namespace UnrealBuildTool
 					string FullProjectPath = ProjectFileGenerator.PrimaryProjectPath.FullName;
 					string FullPath = "";
 
-					if (CurPath.StartsWith("/") && !CurPath.StartsWith(FullProjectPath))
+					if (CurPath.StartsWith('/') && !CurPath.StartsWith(FullProjectPath, StringComparison.Ordinal))
 					{
 						// Full path to a folder outside of project
 						FullPath = CurPath;
@@ -302,7 +302,7 @@ namespace UnrealBuildTool
 						FullPath = Path.Combine(UnrealEngineRootPath, FullPath);
 					}
 
-					if (!FullPath.Contains("FortniteGame/") && !FullPath.Contains("ThirdParty/")) // @todo: skipping Fortnite header paths to shorten clang command line for building
+					if (!FullPath.Contains("FortniteGame/", StringComparison.Ordinal) && !FullPath.Contains("ThirdParty/", StringComparison.Ordinal)) // @todo: skipping Fortnite header paths to shorten clang command line for building
 					{
 						SystemIncludeDirectories.Add(String.Format("{0}", FullPath));
 						IncludeIndex++;
@@ -311,11 +311,8 @@ namespace UnrealBuildTool
 			}
 
 			// Remove duplicate paths from include dir and system include dir list
-			List<string> Tmp = new List<string>();
-			List<string> Stmp = new List<string>();
-
-			Tmp = IncludeDirectories.Distinct().ToList();
-			Stmp = SystemIncludeDirectories.Distinct().ToList();
+			List<string> Tmp = IncludeDirectories.Distinct().ToList();
+			List<string> Stmp = SystemIncludeDirectories.Distinct().ToList();
 
 			IncludeDirectories = Tmp.ToList();
 			SystemIncludeDirectories = Stmp.ToList();
@@ -341,9 +338,9 @@ namespace UnrealBuildTool
 		/// <param name="Key">Out: The definition name</param>
 		/// <param name="Value">Out: The definition value or null if it has none</param>
 		/// <returns>Pair representing macro name and value.</returns>
-		private void SplitDefinitionAndValue(string Definition, out string Key, out string Value)
+		private static void SplitDefinitionAndValue(string Definition, out string Key, out string Value)
 		{
-			int EqualsIndex = Definition.IndexOf('=');
+			int EqualsIndex = Definition.IndexOf('=', StringComparison.Ordinal);
 			if (EqualsIndex >= 0)
 			{
 				Key = Definition.Substring(0, EqualsIndex);
@@ -363,9 +360,6 @@ namespace UnrealBuildTool
 		/// <param name="Logger">Logger for output</param>
 		private void WriteDefineSection(ref StringBuilder FileContent, ILogger Logger)
 		{
-			string Key = "";
-			string Value = "";
-
 			List<string> DefineHolder = new List<string>();
 
 			foreach (ProjectFile CurProject in GeneratedProjectFiles)
@@ -379,7 +373,7 @@ namespace UnrealBuildTool
 
 				foreach (string CurDefine in KDevelopProject.IntelliSensePreprocessorDefinitions)
 				{
-					SplitDefinitionAndValue(CurDefine, out Key, out Value);
+					SplitDefinitionAndValue(CurDefine, out string Key, out string Value);
 					if (String.IsNullOrEmpty(Value))
 					{
 						DefineHolder.Add(String.Format("{0} \\\n", Key));
@@ -392,9 +386,7 @@ namespace UnrealBuildTool
 			}
 
 			// Remove duplicates if they are present.
-			List<string> Tmp = new List<string>();
-			Tmp = DefineHolder.Distinct().ToList();
-			DefineHolder = Tmp.ToList();
+			DefineHolder = DefineHolder.Distinct().ToList();
 
 			foreach (string Def in DefineHolder)
 			{
@@ -408,7 +400,7 @@ namespace UnrealBuildTool
 		/// Excludes list in one big ugly list.
 		/// </summary>
 		/// <param name="FileContent">File content.</param>
-		private void WriteExcludeSection(ref StringBuilder FileContent)
+		private static void WriteExcludeSection(ref StringBuilder FileContent)
 		{
 			// Default excludes list with Engine/Intermediate, *PCH.h, and *.gch added to the exclude list
 			FileContent.Append("[Filters]\nsize=30\n\n[Filters][0]\ninclusive=0\npattern=.*\ntargets=3\n\n" +

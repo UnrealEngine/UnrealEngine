@@ -12,7 +12,7 @@ class ULevelSequence;
 class UTakeMetaData;
 class UTakeRecorderSources;
 
-class STakeRecorderTabContent;
+class ITakeRecorderTabContent;
 
 UENUM()
 enum class ETakeRecorderPanelMode : uint8
@@ -157,7 +157,7 @@ public:
 	/**
 	 * Initialize this object with a weak pointer to the tab content from which all the UI state can be retrieved
 	 */
-	UE_API void InitializePanel(TWeakPtr<STakeRecorderTabContent> InTabContent);
+	UE_API void InitializePanel(TWeakPtr<ITakeRecorderTabContent> InTabContent);
 
 	/**
 	 * Check whether this panel is still open or not
@@ -173,7 +173,7 @@ private:
 
 	UE_API bool ValidateTabContent() const;
 
-	TWeakPtr<STakeRecorderTabContent> WeakTabContent;
+	TWeakPtr<ITakeRecorderTabContent> WeakTabContent;
 };
 
 #undef UE_API

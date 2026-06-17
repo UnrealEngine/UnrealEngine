@@ -18,6 +18,43 @@
 #include "Materials/MaterialExpressionViewProperty.h"
 #include "Materials/MaterialExpressionRuntimeVirtualTextureSample.h"
 
+// This interface is needed so that the SubstrateTranslatorData can be passed around in material expression
+struct FSubstrateTranslatorDataInterface
+{
+	virtual void Errorf(const FString& Format) = 0;
+
+	virtual FMaterialShadingModelField GetMaterialShadingModels() = 0;
+
+
+	virtual FGuid SubstrateTreeStackGetPathUniqueId() = 0;
+	virtual FGuid SubstrateTreeStackGetParentPathUniqueId() = 0;
+	virtual bool GetSubstrateTreeOutOfStackDepthOccurred() = 0;
+
+	virtual int32 SubstrateThicknessStackGetThicknessIndex() = 0;
+	virtual int32 SubstrateThicknessStackPush(class UMaterialExpression* Expression, FScalarMaterialInput* Input) = 0;
+	virtual int32 SubstrateThicknessStackPush(class UMaterialExpression* Expression, FExpressionInput* Input) = 0;
+	virtual void SubstrateThicknessStackPop() = 0;
+	struct FSubstrateThicknessExpression
+	{
+		FExpressionInput* ExpressionInput = nullptr;
+		FScalarMaterialInput* MaterialInput = nullptr;
+	};
+	virtual FSubstrateThicknessExpression* SubstrateThicknessStackGetExpression(int32 Index) = 0;
+
+	virtual FGuid SubstrateTreeStackPush(UMaterialExpression* Expression, uint32 InputIndex) = 0;
+	virtual void SubstrateTreeStackPop() = 0;
+
+	virtual FSubstrateOperator& SubstrateCompilationRegisterOperator(int32 OperatorType, FGuid SubstrateExpressionGuid, FGuid ChildMaterialExpressionGuid, class UMaterialExpression* Parent, FGuid SubstrateParentExpressionGuid, bool bUseParameterBlending = false) = 0;
+	virtual FSubstrateOperator& SubstrateGetDefaultBSDFOperator(FGuid MaterialExpressionGuid, class UMaterialExpression* Parent) = 0;
+	virtual FSubstrateOperator& SubstrateCompilationGetOperator(FGuid SubstrateExpressionGuid) = 0;
+	virtual FSubstrateOperator* SubstrateCompilationGetOperatorFromIndex(int32 OperatorIndex) = 0;
+
+	virtual class FMaterialCompiler* GetCompilerLegacy() = 0;
+	virtual class MIR::FEmitter* GetCompilerNew() = 0;
+
+	virtual void PushFunction(class FMaterialFunctionCompileState* FunctionState) = 0;
+	virtual void PopFunction() = 0;
+};
 
 namespace UE
 {
@@ -108,7 +145,7 @@ struct FTransformParameters
 class FMaterialCompiler
 {
 public:
-	virtual ~FMaterialCompiler() { }
+	virtual ~FMaterialCompiler() = default;
 
 	/** Whether material translation should abort */
 	virtual bool ShouldStopTranslating() const = 0;
@@ -529,6 +566,8 @@ public:
 	virtual int32 InvLerp(int32 X,int32 Y,int32 A) = 0;
 
 	virtual int32 ComponentMask(int32 Vector,bool R,bool G,bool B,bool A) = 0;
+	virtual int32 VectorComponent(int32 Vector, int32 Component) = 0;
+	virtual int32 BitfieldExtract(int32 Value, int32 BitOffset, int32 BitCount) = 0;
 	virtual int32 AppendVector(int32 A,int32 B) = 0;
 	virtual int32 TransformVector(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, FTransformParameters& Parameters, int32 A) = 0;
 	virtual int32 TransformPosition(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, FTransformParameters& Parameters, int32 A) = 0;
@@ -541,20 +580,6 @@ public:
 	{
 		FTransformParameters Parameters {};
 		return TransformPosition(SourceCoordBasis, DestCoordBasis, Parameters, A);
-	}
-	UE_DEPRECATED(5.6, "Use TransformPosition(EMaterialCommonBasis, EMaterialCommonBasis, FTransformParameters, int32) instead")
-	int32 TransformFromPeriodicWorldPosition(EMaterialCommonBasis DestCoordBasis, int TileScaleIndex, int32 A)
-	{
-		FTransformParameters Parameters{};
-		Parameters.PeriodicWorldTileSizeIndex = TileScaleIndex;
-		return TransformPosition(EMaterialCommonBasis::MCB_PeriodicWorld, DestCoordBasis, Parameters, A);
-	}
-	UE_DEPRECATED(5.6, "Use TransformPosition(EMaterialCommonBasis, EMaterialCommonBasis, FTransformParameters, int32) instead")
-	int32 TransformToPeriodicWorldPosition(EMaterialCommonBasis SourceCoordBasis, int TileScaleIndex, int32 A)
-	{
-		FTransformParameters Parameters{};
-		Parameters.PeriodicWorldTileSizeIndex = TileScaleIndex;
-		return TransformPosition(SourceCoordBasis, EMaterialCommonBasis::MCB_PeriodicWorld, Parameters, A);
 	}
 	virtual int32 TransformNormalFromRequestedBasisToWorld(int32 NormalCodeChunk) = 0;
 
@@ -606,7 +631,7 @@ public:
 	virtual int32 DistanceToNearestSurface(int32 PositionArg, EPositionOrigin PositionOrigin) = 0;
 	virtual int32 DistanceFieldGradient(int32 PositionArg, EPositionOrigin PositionOrigin) = 0;
 	virtual int32 DistanceFieldApproxAO(int32 PositionArg, EPositionOrigin PositionOrigin, int32 NormalArg, int32 BaseDistanceArg, int32 RadiusArg, uint32 NumSteps, float StepScale) = 0;
-	virtual int32 SamplePhysicsField(int32 PositionArg, EPositionOrigin PositionOrigin, const int32 OutputType, const int32 TargetIndex) = 0;
+	virtual int32 ProcessPhysicsField(int32 PositionArg, EPositionOrigin PositionOrigin, const int32 OutputType, const int32 TargetIndex, const bool bSampleField) = 0;
 	virtual int32 DepthOfFieldFunction(int32 Depth, int32 FunctionValueIndex) = 0;
 	virtual int32 PostVolumeUserFlagTestFunction(int32 Input) = 0;
 	virtual int32 AtmosphericFogColor(int32 WorldPosition, EPositionOrigin PositionOrigin) = 0;
@@ -625,6 +650,8 @@ public:
 	virtual int32 SkyAtmosphereAerialPerspective(int32 WorldPosition, EPositionOrigin PositionOrigin) = 0;
 	virtual int32 SkyAtmosphereDistantLightScatteredLuminance() = 0;
 	virtual int32 SkyLightEnvMapSample(int32 DirectionCodeChunk, int32 RoughnessCodeChunk) = 0;
+	virtual int32 MainDirectionalLightIlluminance() = 0;
+	virtual int32 MainDirectionalLightDirection() = 0;
 
 	virtual int32 GetCloudSampleAltitude() = 0;
 	virtual int32 GetCloudSampleAltitudeInLayer() = 0;
@@ -710,6 +737,13 @@ public:
 	virtual int32 SubstrateSingleLayerWaterBSDF(
 		int32 BaseColor, int32 Metallic, int32 Specular, int32 Roughness, int32 EmissiveColor, int32 TopMaterialOpacity, 
 		int32 WaterAlbedo, int32 WaterExtinction, int32 WaterPhaseG, int32 ColorScaleBehindWater, int32 Normal, const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator) = 0;
+	virtual int32 SubstrateToonBSDF(
+		int32 ToonProfileId,
+		int32 BaseColor, int32 Metallic, int32 Specular, int32 Roughness,
+		int32 EmissiveColor, int32 Normal,
+		int32 PatternUVs,
+		int32 Anisotropy, int32 Tangent,
+		const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator) = 0;
 	virtual int32 SubstrateHorizontalMixing(int32 Background, int32 Foreground, int32 Mix, int OperatorIndex, uint32 MaxDistanceFromLeaves) = 0;
 	virtual int32 SubstrateHorizontalMixingParameterBlending(int32 Background, int32 Foreground, int32 HorizontalMixCodeChunk, int32 NormalMixCodeChunk, const FString& SharedLocalBasisIndexMacro, int32 BackgroundBSDFNormalCodeChunk, int32 ForegroundBSDFNormalCodeChunk, FSubstrateOperator* PromoteToOperator) = 0;
 	virtual int32 SubstrateVerticalLayering(int32 Top, int32 Base, int32 Thickness, int OperatorIndex, uint32 MaxDistanceFromLeaves) = 0;
@@ -759,6 +793,8 @@ public:
 	virtual int32 SubstrateThicknessStackPush(UMaterialExpression* Expression, FExpressionInput* Input) = 0;
 	virtual void SubstrateThicknessStackPop() = 0;
 
+	virtual struct FSubstrateTranslatorDataInterface& GetSubstrateTranslatorData() = 0;
+
 	/**
 	 * Register an operator of the tree representation the Substrate material and its topology.
 	 */
@@ -793,15 +829,6 @@ public:
 	bool IsValidating() const { return bIsValidating; }
 
 protected:
-	FString GetSubstrateSharedLocalBasisIndexMacroInner(const FSubstrateRegisteredSharedLocalBasis& SharedLocalBasis, uint32 Mode)
-	{
-#if WITH_EDITOR
-		return FString::Printf(TEXT("SHAREDLOCALBASIS_INDEX_%u_%u"), SharedLocalBasis.GraphSharedLocalBasisIndex, Mode);
-#else
-		return TEXT("");
-#endif
-	}
-
 
 private:
 	ESubstrateMaterialExport SubstrateMaterialExport = SME_None;
@@ -1112,6 +1139,8 @@ public:
 	virtual int32 InvLerp(int32 X, int32 Y, int32 A) override { return Compiler->InvLerp(X, Y, A); }
 
 	virtual int32 ComponentMask(int32 Vector, bool R, bool G, bool B, bool A) override { return Compiler->ComponentMask(Vector, R, G, B, A); }
+	virtual int32 VectorComponent(int32 Vector, int32 Component) override { return Compiler->VectorComponent(Vector, Component); }
+	virtual int32 BitfieldExtract(int32 Value, int32 BitOffset, int32 BitCount) override { return Compiler->BitfieldExtract(Value, BitOffset, BitCount); }
 	virtual int32 AppendVector(int32 A, int32 B) override { return Compiler->AppendVector(A, B); }
 	virtual int32 TransformVector(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, FTransformParameters& Parameters, int32 A) override
 	{
@@ -1179,7 +1208,7 @@ public:
 	virtual int32 DistanceToNearestSurface(int32 PositionArg, EPositionOrigin PositionOrigin) override { return Compiler->DistanceToNearestSurface(PositionArg, PositionOrigin); }
 	virtual int32 DistanceFieldGradient(int32 PositionArg, EPositionOrigin PositionOrigin) override { return Compiler->DistanceFieldGradient(PositionArg, PositionOrigin); }
 	virtual int32 DistanceFieldApproxAO(int32 PositionArg, EPositionOrigin PositionOrigin, int32 NormalArg, int32 BaseDistanceArg, int32 RadiusArg, uint32 NumSteps, float StepScale) override { return Compiler->DistanceFieldApproxAO(PositionArg, PositionOrigin, NormalArg, BaseDistanceArg, RadiusArg, NumSteps, StepScale); }
-	virtual int32 SamplePhysicsField(int32 PositionArg, EPositionOrigin PositionOrigin, const int32 OutputType, const int32 TargetIndex)  override { return Compiler->SamplePhysicsField(PositionArg, PositionOrigin, OutputType, TargetIndex); }
+	virtual int32 ProcessPhysicsField(int32 PositionArg, EPositionOrigin PositionOrigin, const int32 OutputType, const int32 TargetIndex, const bool bSampleField)  override { return Compiler->ProcessPhysicsField(PositionArg, PositionOrigin, OutputType, TargetIndex, bSampleField); }
 	virtual int32 PerInstanceRandom() override { return Compiler->PerInstanceRandom(); }
 	virtual int32 PerInstanceFadeAmount() override { return Compiler->PerInstanceFadeAmount(); }
 	virtual int32 PerInstanceCustomData(int32 DataIndex, int32 DefaultValueIndex) override { return Compiler->PerInstanceCustomData(DataIndex, DefaultValueIndex); }
@@ -1269,6 +1298,16 @@ public:
 	virtual int32 SkyLightEnvMapSample(int32 DirectionCodeChunk, int32 RoughnessCodeChunk) override
 	{
 		return Compiler->SkyLightEnvMapSample(DirectionCodeChunk, RoughnessCodeChunk);
+	}
+
+	virtual int32 MainDirectionalLightIlluminance() override
+	{
+		return Compiler->MainDirectionalLightIlluminance();
+	}
+
+	virtual int32 MainDirectionalLightDirection() override
+	{
+		return Compiler->MainDirectionalLightDirection();
 	}
 
 	virtual int32 GetCloudSampleAltitude() override
@@ -1504,6 +1543,23 @@ public:
 			WaterAlbedo, WaterExtinction, WaterPhaseG, ColorScaleBehindWater, Normal, SharedLocalBasisIndexMacro, PromoteToOperator);
 	}
 
+	virtual int32 SubstrateToonBSDF(
+		int32 ToonProfileId,
+		int32 BaseColor, int32 Metallic, int32 Specular, int32 Roughness,
+		int32 EmissiveColor, int32 Normal,
+		int32 PatternUVs,
+		int32 Anisotropy, int32 Tangent,
+		const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator) override
+	{
+		return Compiler->SubstrateToonBSDF(
+			ToonProfileId,
+			BaseColor, Metallic, Specular, Roughness,
+			EmissiveColor, Normal,
+			PatternUVs,
+			Anisotropy, Tangent,
+			SharedLocalBasisIndexMacro, PromoteToOperator);
+	}
+
 	virtual int32 SubstrateHorizontalMixing(int32 Background, int32 Foreground, int32 Mix, int OperatorIndex, uint32 MaxDistanceFromLeaves) override
 	{
 		return Compiler->SubstrateHorizontalMixing(Background, Foreground, Mix, OperatorIndex, MaxDistanceFromLeaves);
@@ -1618,6 +1674,10 @@ public:
 	virtual void SubstrateThicknessStackPop() override
 	{
 		Compiler->SubstrateThicknessStackPop();
+	}
+	virtual struct FSubstrateTranslatorDataInterface& GetSubstrateTranslatorData() override
+	{
+		return Compiler->GetSubstrateTranslatorData();
 	}
 
 	virtual FSubstrateOperator& SubstrateCompilationRegisterOperator(int32 OperatorType, FGuid SubstrateExpressionGuid, FGuid ChildMaterialExpressionGuid, UMaterialExpression* Parent, FGuid SubstrateParentExpressionGuid, bool bUseParameterBlending = false) override

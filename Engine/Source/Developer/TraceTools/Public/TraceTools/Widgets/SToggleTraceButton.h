@@ -30,6 +30,7 @@ public:
 
 	SLATE_BEGIN_ARGS(SToggleTraceButton) 
 		: _ButtonSize(EButtonSize::StatusBar)
+		, _ShowStopButton(true)
 	{ }
 	
 	/* An event called when the toggle trace button is clicked. */
@@ -40,9 +41,15 @@ public:
 
 	/* Specifies the tooltip text that should change based on trace status. */
 	SLATE_ATTRIBUTE(FText, DynamicToolTipText)
+
+	/* Label to place in the button. */
+	SLATE_ATTRIBUTE(FText, LabelText)
 	
 	/* Specifies the size of the button from a few presets. */
 	SLATE_ARGUMENT(EButtonSize, ButtonSize)
+
+	/* If true, the tracing icon will be replaced with a stop icon when hovered. */
+	SLATE_ARGUMENT(bool, ShowStopButton)
 
 	SLATE_END_ARGS()
 
@@ -56,6 +63,7 @@ private:
 	FSlateColor GetRecordingButtonColor() const;
 	FSlateColor GetRecordingButtonOutlineColor() const;
 	FText GetRecordingButtonTooltipText() const;
+	FText GetRecordingButtonLabelText() const;
 
 	EVisibility GetStartTraceIconVisibility() const;
 	EVisibility GetStopTraceIconVisibility() const;
@@ -74,7 +82,9 @@ private:
 
 	TSlateAttribute<bool> IsTraceRunningAttribute;
 	TSlateAttribute<FText> DynamicToolTipTextAttribute;
+	TSlateAttribute<FText> LabelTextAttribute;
 	EButtonSize ButtonSize;
+	bool bShowStopButton;
 };
 
 } // namespace UE::TraceTools

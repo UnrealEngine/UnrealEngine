@@ -31,7 +31,7 @@ namespace EpicGames.Core
 		/// <returns>Sequence of batches</returns>
 		public static IEnumerable<IReadOnlyList<TElement>> Batch<TElement>(this IEnumerable<TElement> sequence, int batchSize)
 		{
-			List<TElement> elements = new List<TElement>(batchSize);
+			List<TElement> elements = new(batchSize);
 			foreach (TElement element in sequence)
 			{
 				elements.Add(element);

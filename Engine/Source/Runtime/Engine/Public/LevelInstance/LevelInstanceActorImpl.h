@@ -47,9 +47,7 @@ public:
 	{
 	}
 
-	virtual ~FLevelInstanceActorImpl()
-	{
-	}
+	virtual ~FLevelInstanceActorImpl() = default;
 
 	ENGINE_API virtual void RegisterLevelInstance();
 	ENGINE_API virtual void UnregisterLevelInstance();

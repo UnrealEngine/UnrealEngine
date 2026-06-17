@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using Cassandra;
 
 namespace Jupiter.Implementation;
 
@@ -58,7 +59,12 @@ public class ScyllaSettings : IValidatableObject
 	public bool UseAzureCosmosDB { get; set; } = false;
 
 	/// <summary>
-	/// Set to false to disable use of SSL, this is only used when connecting to a CosmosDB instance
+	/// Whether a AWS Keyspace is used, adjusts requests to be compatible with this flavor of Cassandra.
+	/// </summary>
+	public bool UseAWSKeyspace { get; set; } = false;
+
+	/// <summary>
+	/// Set to false to disable use of SSL, this is only used when connecting to a CosmosDB instance or a AWS Keyspace instance
 	/// </summary>
 	public bool UseSSL { get; set; } = true;
 
@@ -119,6 +125,11 @@ public class ScyllaSettings : IValidatableObject
 	/// Can be used to disable the cleanup of unused namespaces and buckets
 	/// </summary>
 	public bool CleanupOldTrackedState { get; set; } = true;
+
+	/// <summary>
+	/// Used to override the consistency level for requests
+	/// </summary>
+	public ConsistencyLevel DefaultConsistencyLevel { get; set; } = ConsistencyLevel.LocalOne;
 
 	/// <summary>
 	/// When enabled uses a more consistent read level for content ids which solves intermittent issues as the cost of worse performance

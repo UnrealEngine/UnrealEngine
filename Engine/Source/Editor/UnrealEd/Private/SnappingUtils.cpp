@@ -21,6 +21,7 @@
 #include "ISnappingPolicy.h"
 #include "ViewportSnappingModule.h"
 #include "ActorGroupingUtils.h"
+#include "Elements/Actor/ActorElementData.h"
 
 namespace SnappingUtilsLocals
 {
@@ -43,7 +44,12 @@ public:
 	virtual void SnapRotatorToGrid(FRotator& Rotation) override;
 	virtual void ClearSnappingHelpers(bool bClearImmediately = false) override;
 	virtual void DrawSnappingHelpers(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
+	virtual bool IsTranslationSnappingEnabled() const override;
+	virtual bool IsRotationSnappingEnabled() const override;
+	virtual bool IsScaleSnappingEnabled() const override;
 	// End of FEditorViewportSnapping interface
+
+	bool IsSnappingActive() const;
 
 	bool IsSnapToGridEnabled();
 	bool IsSnapRotationEnabled();
@@ -92,7 +98,7 @@ public:
 	 * @param ViewportClient	The viewport client the user is dragging in
 	 * @return true if anything was snapped
 	 */
-	bool SnapDraggedActorsToNearestVertex( FVector& DragDelta, FLevelEditorViewportClient* ViewportClient );
+	bool SnapDraggedActorsToNearestVertex( FVector& DragDelta, TNotNull<FEditorViewportClient*> ViewportClient );
 
 	/**
 	 * Snaps a delta drag movement to the nearest vertex
@@ -102,7 +108,7 @@ public:
 	 * @param ViewportClient	The viewport client being dragged in.
 	 * @return true if anything was snapped
 	 */
-	bool SnapDragLocationToNearestVertex( const FVector& BaseLocation, FVector& DragDelta, FLevelEditorViewportClient* ViewportClient, bool bIsPivot = false );
+	bool SnapDragLocationToNearestVertex( const FVector& BaseLocation, FVector& DragDelta, TNotNull<FEditorViewportClient*> ViewportClient, bool bIsPivot = false );
 
 	/**
 	 * Snaps a location to the nearest vertex
@@ -113,10 +119,24 @@ public:
 	 * @param OutVertexNormal	The normal at the closest vertex
 	 * @return true if anything was snapped
 	 */
-	bool SnapLocationToNearestVertex( FVector& Location, const FVector2D& MouseLocation, FLevelEditorViewportClient* ViewportClient, FVector& OutVertexNormal, bool bDrawVertHelpers );
+	bool SnapLocationToNearestVertex( FVector& Location, const FVector2D& MouseLocation, TNotNull<FEditorViewportClient*> ViewportClient, FVector& OutVertexNormal, bool bDrawVertHelpers, const TSet<TWeakObjectPtr<AActor>>& ActorsToIgnore );
 
 	bool SnapToBSPVertex( FVector& Location, FVector GridBase, FRotator& Rotation );
 
+private:
+	bool IsSnapRotationEnabledInternal() const;
+	bool IsSnapScaleEnabledInternal() const;
+
+	/**
+	 * @return true if snapping to vertices is enabled
+	 */
+	bool IsSnapToVertexEnabledInternal(bool bIsPivot = false) const;
+
+	/**
+	 * @return true if snapping actors to other actors is enabled
+	 */
+	bool IsSnapToActorEnabledInternal() const;
+	
 private:
 
 	/** Vertex snapping implementation */
@@ -128,22 +148,43 @@ private:
 
 bool FEditorViewportSnapping::IsSnapToGridEnabled()
 {
-	return GetDefault<ULevelEditorViewportSettings>()->GridEnabled && !IsSnapToVertexEnabled();
+	return IsSnappingActive() && GetDefault<ULevelEditorViewportSettings>()->GridEnabled && !IsSnapToVertexEnabledInternal();
 }
 
 bool FEditorViewportSnapping::IsSnapRotationEnabled()
 {	
-	// Ask Current Editor Mode if Rotation Snap is enabled
-	return GLevelEditorModeTools().IsSnapRotationEnabled();
+	return IsSnapRotationEnabledInternal();
 }
 
 bool FEditorViewportSnapping::IsSnapScaleEnabled()
 {
-	return GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled;
+	return IsSnapScaleEnabledInternal();
+}
+
+bool FEditorViewportSnapping::IsSnapRotationEnabledInternal() const
+{
+	// Ask Current Editor Mode if Rotation Snap is enabled
+	const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>();
+	return GLevelEditorModeTools().IsSnapRotationEnabled() || (Settings->SnapToSurface.bEnabled && Settings->SnapToSurface.bSnapRotation);
+}
+
+bool FEditorViewportSnapping::IsSnapScaleEnabledInternal() const
+{
+	return IsSnappingActive() && GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled;
 }
 
 bool FEditorViewportSnapping::IsSnapToVertexEnabled(bool bIsPivot)
 {
+	return IsSnapToVertexEnabledInternal(bIsPivot);
+}
+
+bool FEditorViewportSnapping::IsSnapToVertexEnabledInternal(bool bIsPivot) const
+{
+	if (!IsSnappingActive())
+	{
+		return false;
+	}
+
 	if( GetDefault<ULevelEditorViewportSettings>()->bSnapVertices )
 	{
 		return true;
@@ -162,7 +203,12 @@ bool FEditorViewportSnapping::IsSnapToVertexEnabled(bool bIsPivot)
 
 bool FEditorViewportSnapping::IsSnapToActorEnabled()
 {
-	return GetDefault<ULevelEditorViewportSettings>()->bEnableActorSnap && !IsSnapToVertexEnabled();
+	return IsSnapToActorEnabledInternal();
+}
+
+bool FEditorViewportSnapping::IsSnapToActorEnabledInternal() const
+{
+	return IsSnappingActive() && (GetDefault<ULevelEditorViewportSettings>()->bEnableActorSnap && !IsSnapToVertexEnabledInternal());
 }
 
 void FEditorViewportSnapping::EnableActorSnap(bool bEnable)
@@ -391,14 +437,34 @@ void FEditorViewportSnapping::DrawSnappingHelpers(const FSceneView* View, FPrimi
 	VertexSnappingImpl.DrawSnappingHelpers( View, PDI );
 }
 
+bool FEditorViewportSnapping::IsSnappingActive() const
+{
+	const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
+	return ViewportSettings->bSnappingActive;
+}
 
+bool FEditorViewportSnapping::IsTranslationSnappingEnabled() const
+{
+	const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>();
+	return Settings->GridEnabled || Settings->SnapToSurface.bEnabled || IsSnapToVertexEnabledInternal() || IsSnapToActorEnabledInternal();
+}
 
-bool FEditorViewportSnapping::SnapLocationToNearestVertex( FVector& Location, const FVector2D& MouseLocation, FLevelEditorViewportClient* ViewportClient, FVector& OutVertexNormal, bool bDrawVertHelpers )
+bool FEditorViewportSnapping::IsRotationSnappingEnabled() const
+{
+	return IsSnapRotationEnabledInternal();
+}
+
+bool FEditorViewportSnapping::IsScaleSnappingEnabled() const
+{
+	return IsSnapScaleEnabledInternal();
+}
+
+bool FEditorViewportSnapping::SnapLocationToNearestVertex( FVector& Location, const FVector2D& MouseLocation, TNotNull<FEditorViewportClient*> ViewportClient, FVector& OutVertexNormal, bool bDrawVertHelpers, const TSet<TWeakObjectPtr<AActor>>& ActorsToIgnore )
 {
 	bool bSnapped = false;
 	if( IsSnapToVertexEnabled() )
 	{
-		bSnapped = VertexSnappingImpl.SnapLocationToNearestVertex( Location, MouseLocation, ViewportClient, OutVertexNormal, bDrawVertHelpers );
+		bSnapped = VertexSnappingImpl.SnapLocationToNearestVertex( Location, MouseLocation, ViewportClient, OutVertexNormal, bDrawVertHelpers, ActorsToIgnore );
 	}
 	else
 	{
@@ -408,8 +474,7 @@ bool FEditorViewportSnapping::SnapLocationToNearestVertex( FVector& Location, co
 	return bSnapped;
 }
 
-
-bool FEditorViewportSnapping::SnapDraggedActorsToNearestVertex( FVector& DragDelta, FLevelEditorViewportClient* ViewportClient )
+bool FEditorViewportSnapping::SnapDraggedActorsToNearestVertex( FVector& DragDelta, TNotNull<FEditorViewportClient*> ViewportClient )
 {
 	bool bSnapped = false;
 	if( IsSnapToVertexEnabled() && !DragDelta.IsNearlyZero() )
@@ -419,7 +484,7 @@ bool FEditorViewportSnapping::SnapDraggedActorsToNearestVertex( FVector& DragDel
 	return bSnapped;
 }
 
-bool FEditorViewportSnapping::SnapDragLocationToNearestVertex( const FVector& BaseLocation, FVector& DragDelta, FLevelEditorViewportClient* ViewportClient, bool bIsPivot )
+bool FEditorViewportSnapping::SnapDragLocationToNearestVertex( const FVector& BaseLocation, FVector& DragDelta, TNotNull<FEditorViewportClient*> ViewportClient, bool bIsPivot )
 {
 	bool bSnapped = false;
 	if( IsSnapToVertexEnabled(bIsPivot) && !DragDelta.IsNearlyZero() )
@@ -434,9 +499,21 @@ bool FEditorViewportSnapping::SnapDragLocationToNearestVertex( const FVector& Ba
 
 TSharedPtr<FEditorViewportSnapping> FSnappingUtils::EditorViewportSnapper;
 
+bool FSnappingUtils::IsSnappingActive()
+{
+	return EditorViewportSnapper.IsValid() && EditorViewportSnapper->IsSnappingActive();
+}
+
 bool FSnappingUtils::IsSnapToGridEnabled()
 {
 	return EditorViewportSnapper.IsValid() && EditorViewportSnapper->IsSnapToGridEnabled();
+}
+
+bool FSnappingUtils::IsTranslationSnappingEnabled(const bool bInRequireSnappingActive)
+{
+	return EditorViewportSnapper.IsValid()
+		&& (!bInRequireSnappingActive || EditorViewportSnapper->IsSnappingActive()) 
+		&& EditorViewportSnapper->IsTranslationSnappingEnabled();
 }
 
 bool FSnappingUtils::IsRotationSnapEnabled()
@@ -444,9 +521,23 @@ bool FSnappingUtils::IsRotationSnapEnabled()
 	return EditorViewportSnapper.IsValid() && EditorViewportSnapper->IsSnapRotationEnabled();
 }
 
+bool FSnappingUtils::IsRotationSnappingEnabled(const bool bInRequireSnappingActive)
+{
+	return EditorViewportSnapper.IsValid() 
+		&& (!bInRequireSnappingActive || EditorViewportSnapper->IsSnappingActive()) 
+		&& EditorViewportSnapper->IsRotationSnappingEnabled();
+}
+
 bool FSnappingUtils::IsScaleSnapEnabled()
 {
 	return EditorViewportSnapper.IsValid() && EditorViewportSnapper->IsSnapScaleEnabled();
+}
+
+bool FSnappingUtils::IsScaleSnappingEnabled(const bool bInRequireSnappingActive)
+{
+	return EditorViewportSnapper.IsValid()
+		&& (!bInRequireSnappingActive || EditorViewportSnapper->IsSnappingActive()) 
+		&& EditorViewportSnapper->IsScaleSnappingEnabled();
 }
 
 bool FSnappingUtils::IsSnapToActorEnabled()
@@ -485,19 +576,36 @@ TOptional<FVector> FSnappingUtils::GetDeltaToNearestActor(FVector& DragDelta, co
 	return EditorViewportSnapper.IsValid() ? EditorViewportSnapper->GetDeltaToNearestActor(DragDelta, InWorld) : TOptional<FVector>();
 }
 
-bool FSnappingUtils::SnapDraggedActorsToNearestVertex(FVector& DragDelta, FLevelEditorViewportClient* ViewportClient)
+bool FSnappingUtils::SnapDraggedActorsToNearestVertex(FVector& DragDelta, FEditorViewportClient* ViewportClient)
 {
 	return EditorViewportSnapper.IsValid() ? EditorViewportSnapper->SnapDraggedActorsToNearestVertex(DragDelta, ViewportClient) : false;
 }
 
-bool FSnappingUtils::SnapDragLocationToNearestVertex(const FVector& BaseLocation, FVector& DragDelta, FLevelEditorViewportClient* ViewportClient, bool bIsPivot)
+bool FSnappingUtils::SnapDragLocationToNearestVertex(const FVector& BaseLocation, FVector& DragDelta, FEditorViewportClient* ViewportClient, bool bIsPivot)
 {
 	return EditorViewportSnapper.IsValid() ? EditorViewportSnapper->SnapDragLocationToNearestVertex(BaseLocation, DragDelta, ViewportClient, bIsPivot) : false;
 }
 
+bool FSnappingUtils::SnapLocationToNearestVertex(FVector& Location, const FVector2D& MouseLocation, FEditorViewportClient* ViewportClient, FVector& OutVertexNormal, bool bDrawVertHelpers, const TSet<TWeakObjectPtr<AActor>>& ActorsToIgnore )
+{
+	return EditorViewportSnapper.IsValid() ? EditorViewportSnapper->SnapLocationToNearestVertex(Location, MouseLocation, ViewportClient, OutVertexNormal, bDrawVertHelpers, ActorsToIgnore) : false;
+}
+
 bool FSnappingUtils::SnapLocationToNearestVertex(FVector& Location, const FVector2D& MouseLocation, FLevelEditorViewportClient* ViewportClient, FVector& OutVertexNormal, bool bDrawVertHelpers )
 {
-	return EditorViewportSnapper.IsValid() ? EditorViewportSnapper->SnapLocationToNearestVertex(Location, MouseLocation, ViewportClient, OutVertexNormal, bDrawVertHelpers ) : false;
+	TSet<TWeakObjectPtr<AActor>> ActorsToIgnore;
+	if (const TSharedPtr<FTypedElementList>& Elements = ViewportClient->GetDropPreviewElements())
+	{
+		Elements->ForEachElementHandle([&ActorsToIgnore](const FTypedElementHandle& Element)
+			{
+				if (AActor* Actor = ActorElementDataUtil::GetActorFromHandle(Element, true))
+				{
+					ActorsToIgnore.Add(Actor);
+				}
+				return true;
+			});
+	}
+	return SnapLocationToNearestVertex(Location, MouseLocation, ViewportClient, OutVertexNormal, bDrawVertHelpers, MoveTemp(ActorsToIgnore));
 }
 
 void FSnappingUtils::SnapScale(FVector& Point, const FVector& GridBase)

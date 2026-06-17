@@ -20,12 +20,23 @@ void FTextCache::TearDown()
 	return TLazySingleton<FTextCache>::TearDown();
 }
 
+#if WITH_EDITORONLY_DATA
+FText FTextCache::FindOrCache(const TCHAR* InTextLiteral, const FTextId& InTextId, FStringView InDevNotes)
+{
+	return FindOrCache(FStringView(InTextLiteral), InTextId, InDevNotes);
+}
+#else
 FText FTextCache::FindOrCache(const TCHAR* InTextLiteral, const FTextId& InTextId)
 {
 	return FindOrCache(FStringView(InTextLiteral), InTextId);
 }
+#endif
 
-FText FTextCache::FindOrCache(FStringView InTextLiteral, const FTextId& InTextId)
+#if WITH_EDITORONLY_DATA
+FText FTextCache::FindOrCache(const FStringView InTextLiteral, const FTextId& InTextId, FStringView InDevNotes)
+#else
+FText FTextCache::FindOrCache(const FStringView InTextLiteral, const FTextId& InTextId)
+#endif
 {
 	LLM_SCOPE(ELLMTag::Localization);
 
@@ -52,7 +63,11 @@ FText FTextCache::FindOrCache(FStringView InTextLiteral, const FTextId& InTextId
 	}
 
 	// Not currently cached, make a new instance...
+#if WITH_EDITORONLY_DATA
+	FText NewText = FText(FString(InTextLiteral), InTextId.GetNamespace(), InTextId.GetKey(), FString(InDevNotes), ETextFlag::Immutable);
+#else
 	FText NewText = FText(FString(InTextLiteral), InTextId.GetNamespace(), InTextId.GetKey(), ETextFlag::Immutable);
+#endif
 
 	// ... and add it to the cache
 	CachedText.Add(InTextId, NewText);
@@ -60,7 +75,11 @@ FText FTextCache::FindOrCache(FStringView InTextLiteral, const FTextId& InTextId
 	return NewText;
 }
 
+#if WITH_EDITORONLY_DATA
+FText FTextCache::FindOrCache(FString&& InTextLiteral, const FTextId& InTextId, FStringView InDevNotes)
+#else
 FText FTextCache::FindOrCache(FString&& InTextLiteral, const FTextId& InTextId)
+#endif
 {
 	LLM_SCOPE(ELLMTag::Localization);
 
@@ -87,7 +106,11 @@ FText FTextCache::FindOrCache(FString&& InTextLiteral, const FTextId& InTextId)
 	}
 
 	// Not currently cached, make a new instance...
-	FText NewText = FText(MoveTemp(InTextLiteral), InTextId.GetNamespace(), InTextId.GetKey(), ETextFlag::Immutable);
+#if WITH_EDITORONLY_DATA
+	FText NewText = FText(FString(InTextLiteral), InTextId.GetNamespace(), InTextId.GetKey(), FString(InDevNotes), ETextFlag::Immutable);
+#else
+	FText NewText = FText(FString(InTextLiteral), InTextId.GetNamespace(), InTextId.GetKey(), ETextFlag::Immutable);
+#endif
 
 	// ... and add it to the cache
 	CachedText.Add(InTextId, NewText);

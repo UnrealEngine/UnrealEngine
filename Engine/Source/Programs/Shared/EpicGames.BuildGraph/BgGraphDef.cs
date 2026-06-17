@@ -48,12 +48,12 @@ namespace EpicGames.BuildGraph
 		/// <summary>
 		/// List of options, in the order they were specified
 		/// </summary>
-		public List<BgOptionDef> Options { get; } = new List<BgOptionDef>();
+		public List<BgOptionDef> Options { get; } = [];
 
 		/// <summary>
 		/// List of agents containing nodes to execute
 		/// </summary>
-		public List<BgAgentDef> Agents { get; } = new List<BgAgentDef>();
+		public List<BgAgentDef> Agents { get; } = [];
 
 		/// <summary>
 		/// Mapping from name to agent
@@ -83,22 +83,22 @@ namespace EpicGames.BuildGraph
 		/// <summary>
 		/// Mapping of artifact names to their definitions. Artifacts will be produced from matching tag names.
 		/// </summary>
-		public List<BgArtifactDef> Artifacts { get; } = new List<BgArtifactDef>();
+		public List<BgArtifactDef> Artifacts { get; } = [];
 
 		/// <summary>
 		/// List of badges that can be displayed for this build
 		/// </summary>
-		public List<BgBadgeDef> Badges { get; } = new List<BgBadgeDef>();
+		public List<BgBadgeDef> Badges { get; } = [];
 
 		/// <summary>
 		/// List of labels that can be displayed for this build
 		/// </summary>
-		public List<BgLabelDef> Labels { get; } = new List<BgLabelDef>();
+		public List<BgLabelDef> Labels { get; } = [];
 
 		/// <summary>
 		/// Diagnostics at graph scope
 		/// </summary>
-		public List<BgDiagnosticDef> Diagnostics { get; } = new List<BgDiagnosticDef>();
+		public List<BgDiagnosticDef> Diagnostics { get; } = [];
 
 		/// <summary>
 		/// Default constructor
@@ -123,7 +123,7 @@ namespace EpicGames.BuildGraph
 		/// <returns>List of diagnostics</returns>
 		public List<BgDiagnosticDef> GetAllDiagnostics()
 		{
-			List<BgDiagnosticDef> diagnostics = new List<BgDiagnosticDef>(Diagnostics);
+			List<BgDiagnosticDef> diagnostics = [.. Diagnostics];
 			foreach (BgAgentDef agent in Agents)
 			{
 				diagnostics.AddRange(agent.Diagnostics);
@@ -144,13 +144,13 @@ namespace EpicGames.BuildGraph
 		public bool TryResolveReference(string name, [NotNullWhen(true)] out BgNodeDef[]? outNodes)
 		{
 			// Check if it's a tag reference or node reference
-			if (name.StartsWith("#", StringComparison.Ordinal))
+			if (name.StartsWith('#'))
 			{
 				// Check if it's a regular node or output name
 				BgNodeOutput? output;
 				if (TagNameToNodeOutput.TryGetValue(name, out output))
 				{
-					outNodes = new BgNodeDef[] { output.ProducingNode };
+					outNodes = [output.ProducingNode];
 					return true;
 				}
 			}
@@ -160,7 +160,7 @@ namespace EpicGames.BuildGraph
 				BgNodeDef? node;
 				if (NameToNode.TryGetValue(name, out node))
 				{
-					outNodes = new BgNodeDef[] { node };
+					outNodes = [node];
 					return true;
 				}
 
@@ -168,7 +168,7 @@ namespace EpicGames.BuildGraph
 				BgAggregateDef? aggregate;
 				if (NameToAggregate.TryGetValue(name, out aggregate))
 				{
-					outNodes = aggregate.RequiredNodes.ToArray();
+					outNodes = [.. aggregate.RequiredNodes];
 					return true;
 				}
 
@@ -176,7 +176,7 @@ namespace EpicGames.BuildGraph
 				BgAgentDef? agent;
 				if (NameToAgent.TryGetValue(name, out agent))
 				{
-					outNodes = agent.Nodes.ToArray();
+					outNodes = [.. agent.Nodes];
 					return true;
 				}
 			}
@@ -195,31 +195,28 @@ namespace EpicGames.BuildGraph
 		public bool TryResolveInputReference(string name, [NotNullWhen(true)] out BgNodeOutput[]? outOutputs)
 		{
 			// Check if it's a tag reference or node reference
-			if (name.StartsWith("#", StringComparison.Ordinal))
+			if (name.StartsWith('#'))
 			{
 				// Check if it's a regular node or output name
-				BgNodeOutput? output;
-				if (TagNameToNodeOutput.TryGetValue(name, out output))
+				if (TagNameToNodeOutput.TryGetValue(name, out BgNodeOutput? output))
 				{
-					outOutputs = new BgNodeOutput[] { output };
+					outOutputs = [output];
 					return true;
 				}
 			}
 			else
 			{
 				// Check if it's a regular node or output name
-				BgNodeDef? node;
-				if (NameToNode.TryGetValue(name, out node))
+				if (NameToNode.TryGetValue(name, out BgNodeDef? node))
 				{
-					outOutputs = node.Outputs.Union(node.Inputs).ToArray();
+					outOutputs = [.. node.Outputs.Union(node.Inputs).Union(node.OptionalInputs)];
 					return true;
 				}
 
 				// Check if it's an aggregate name
-				BgAggregateDef? aggregate;
-				if (NameToAggregate.TryGetValue(name, out aggregate))
+				if (NameToAggregate.TryGetValue(name, out BgAggregateDef? aggregate))
 				{
-					outOutputs = aggregate.RequiredNodes.SelectMany(x => x.Outputs.Union(x.Inputs)).Distinct().ToArray();
+					outOutputs = [.. aggregate.RequiredNodes.SelectMany(x => x.Outputs.Union(x.Inputs).Union(x.OptionalInputs)).Distinct()];
 					return true;
 				}
 			}
@@ -237,6 +234,11 @@ namespace EpicGames.BuildGraph
 				{
 					AddDependencies(inputDependency, retainNodes);
 				}
+
+				foreach (BgNodeDef optionalInputDependency in node.OptionalInputDependencies)
+				{
+					AddDependencies(optionalInputDependency, retainNodes);
+				}
 			}
 		}
 
@@ -247,7 +249,7 @@ namespace EpicGames.BuildGraph
 		public void Select(IEnumerable<BgNodeDef> targetNodes)
 		{
 			// Find this node and all its dependencies
-			HashSet<BgNodeDef> retainNodes = new HashSet<BgNodeDef>();
+			HashSet<BgNodeDef> retainNodes = [];
 			foreach (BgNodeDef targetNode in targetNodes)
 			{
 				AddDependencies(targetNode, retainNodes);
@@ -256,7 +258,7 @@ namespace EpicGames.BuildGraph
 			// Remove all the nodes which are not marked to be kept
 			foreach (BgAgentDef agent in Agents)
 			{
-				agent.Nodes = agent.Nodes.Where(x => retainNodes.Contains(x)).ToList();
+				agent.Nodes = [.. agent.Nodes.Where(x => retainNodes.Contains(x))];
 			}
 
 			// Remove all the empty agents
@@ -278,7 +280,7 @@ namespace EpicGames.BuildGraph
 			}
 
 			// Create a new list of aggregates for everything that's left
-			Dictionary<string, BgAggregateDef> newNameToAggregate = new Dictionary<string, BgAggregateDef>(NameToAggregate.Comparer);
+			Dictionary<string, BgAggregateDef> newNameToAggregate = new(NameToAggregate.Comparer);
 			foreach (BgAggregateDef aggregate in NameToAggregate.Values)
 			{
 				if (aggregate.RequiredNodes.All(x => retainNodes.Contains(x)))
@@ -300,7 +302,7 @@ namespace EpicGames.BuildGraph
 			Badges.RemoveAll(x => x.Nodes.Any(y => !retainNodes.Contains(y)));
 
 			// Rebuild the tag name to output dictionary
-			Dictionary<string, BgNodeOutput> newTagNameToNodeOutput = new Dictionary<string, BgNodeOutput>(TagNameToNodeOutput.Comparer);
+			Dictionary<string, BgNodeOutput> newTagNameToNodeOutput = new(TagNameToNodeOutput.Comparer);
 			foreach (BgNodeOutput output in Agents.SelectMany(x => x.Nodes).SelectMany(x => x.Outputs))
 			{
 				newTagNameToNodeOutput.Add(output.TagName, output);
@@ -323,7 +325,7 @@ namespace EpicGames.BuildGraph
 		public void Export(FileReference file, HashSet<BgNodeDef> completedNodes)
 		{
 			// Find all the nodes which we're actually going to execute. We'll use this to filter the graph.
-			HashSet<BgNodeDef> nodesToExecute = new HashSet<BgNodeDef>();
+			HashSet<BgNodeDef> nodesToExecute = [];
 			foreach (BgNodeDef node in Agents.SelectMany(x => x.Nodes))
 			{
 				if (!completedNodes.Contains(node))
@@ -333,7 +335,7 @@ namespace EpicGames.BuildGraph
 			}
 
 			// Open the output file
-			using (JsonWriter jsonWriter = new JsonWriter(file.FullName))
+			using (JsonWriter jsonWriter = new(file.FullName))
 			{
 				jsonWriter.WriteObjectStart();
 
@@ -341,7 +343,7 @@ namespace EpicGames.BuildGraph
 				jsonWriter.WriteArrayStart("Groups");
 				foreach (BgAgentDef agent in Agents)
 				{
-					BgNodeDef[] nodes = agent.Nodes.Where(x => nodesToExecute.Contains(x)).ToArray();
+					BgNodeDef[] nodes = [.. agent.Nodes.Where(x => nodesToExecute.Contains(x))];
 					if (nodes.Length > 0)
 					{
 						jsonWriter.WriteObjectStart();
@@ -359,6 +361,7 @@ namespace EpicGames.BuildGraph
 							jsonWriter.WriteValue("Name", node.Name);
 							jsonWriter.WriteValue("DependsOn", String.Join(";", node.GetDirectOrderDependencies().Where(x => nodesToExecute.Contains(x))));
 							jsonWriter.WriteValue("RunEarly", node.RunEarly);
+							jsonWriter.WriteValue("AllowRetry", node.AllowRetry);
 							jsonWriter.WriteObjectStart("Notify");
 							jsonWriter.WriteValue("Default", String.Join(";", node.NotifyUsers));
 							jsonWriter.WriteValue("Submitters", String.Join(";", node.NotifySubmitters));
@@ -376,11 +379,11 @@ namespace EpicGames.BuildGraph
 				jsonWriter.WriteArrayStart("Badges");
 				foreach (BgBadgeDef badge in Badges)
 				{
-					BgNodeDef[] dependencies = badge.Nodes.Where(x => nodesToExecute.Contains(x)).ToArray();
+					BgNodeDef[] dependencies = [.. badge.Nodes.Where(x => nodesToExecute.Contains(x))];
 					if (dependencies.Length > 0)
 					{
 						// Reduce that list to the smallest subset of direct dependencies
-						HashSet<BgNodeDef> directDependencies = new HashSet<BgNodeDef>(dependencies);
+						HashSet<BgNodeDef> directDependencies = [.. dependencies];
 						foreach (BgNodeDef dependency in dependencies)
 						{
 							directDependencies.ExceptWith(dependency.OrderDependencies);
@@ -407,11 +410,11 @@ namespace EpicGames.BuildGraph
 				jsonWriter.WriteArrayStart("Reports");
 				foreach (BgReport report in NameToReport.Values)
 				{
-					BgNodeDef[] dependencies = report.Nodes.Where(x => nodesToExecute.Contains(x)).ToArray();
+					BgNodeDef[] dependencies = [.. report.Nodes.Where(x => nodesToExecute.Contains(x))];
 					if (dependencies.Length > 0)
 					{
 						// Reduce that list to the smallest subset of direct dependencies
-						HashSet<BgNodeDef> directDependencies = new HashSet<BgNodeDef>(dependencies);
+						HashSet<BgNodeDef> directDependencies = [.. dependencies];
 						foreach (BgNodeDef dependency in dependencies)
 						{
 							directDependencies.ExceptWith(dependency.OrderDependencies);
@@ -439,7 +442,7 @@ namespace EpicGames.BuildGraph
 		public void ExportForHorde(FileReference file)
 		{
 			DirectoryReference.CreateDirectory(file.Directory);
-			using (JsonWriter jsonWriter = new JsonWriter(file.FullName))
+			using (JsonWriter jsonWriter = new(file.FullName))
 			{
 				jsonWriter.WriteObjectStart();
 
@@ -510,12 +513,20 @@ namespace EpicGames.BuildGraph
 						jsonWriter.WriteObjectStart();
 						jsonWriter.WriteValue("Name", node.Name);
 						jsonWriter.WriteValue("RunEarly", node.RunEarly);
+						jsonWriter.WriteValue("AllowRetry", node.AllowRetry);
 						jsonWriter.WriteValue("Warnings", node.NotifyOnWarnings);
 
 						jsonWriter.WriteArrayStart("Inputs");
 						foreach (BgNodeOutput input in node.Inputs)
 						{
 							jsonWriter.WriteValue(input.TagName);
+						}
+						jsonWriter.WriteArrayEnd();
+
+						jsonWriter.WriteArrayStart("OptionalInputs");
+						foreach (BgNodeOutput optionalInput in node.OptionalInputs)
+						{
+							jsonWriter.WriteValue(optionalInput.TagName);
 						}
 						jsonWriter.WriteArrayEnd();
 
@@ -533,6 +544,13 @@ namespace EpicGames.BuildGraph
 						}
 						jsonWriter.WriteArrayEnd();
 
+						jsonWriter.WriteArrayStart("OptionalInputDependencies");
+						foreach (string optionalInputDependency in node.GetDirectOptionalInputDependencies().Select(x => x.Name))
+						{
+							jsonWriter.WriteValue(optionalInputDependency);
+						}
+						jsonWriter.WriteArrayEnd();
+
 						jsonWriter.WriteArrayStart("OrderDependencies");
 						foreach (string orderDependency in node.GetDirectOrderDependencies().Select(x => x.Name))
 						{
@@ -541,9 +559,9 @@ namespace EpicGames.BuildGraph
 						jsonWriter.WriteArrayEnd();
 
 						jsonWriter.WriteObjectStart("Annotations");
-						foreach ((string key, string value) in node.Annotations)
+						foreach (BgAnnotationDef annotation in node.Annotations)
 						{
-							jsonWriter.WriteValue(key, value);
+							jsonWriter.WriteValue(annotation.Name, annotation.Value);
 						}
 						jsonWriter.WriteObjectEnd();
 
@@ -617,7 +635,7 @@ namespace EpicGames.BuildGraph
 					if (dependencies.Count > 0)
 					{
 						// Reduce that list to the smallest subset of direct dependencies
-						HashSet<BgNodeDef> directDependencies = new HashSet<BgNodeDef>(dependencies);
+						HashSet<BgNodeDef> directDependencies = [.. dependencies];
 						foreach (BgNodeDef dependency in dependencies)
 						{
 							directDependencies.ExceptWith(dependency.OrderDependencies);
@@ -655,12 +673,12 @@ namespace EpicGames.BuildGraph
 			if ((printOptions & GraphPrintOptions.ShowCommandLineOptions) != 0)
 			{
 				// Get the list of messages
-				List<KeyValuePair<string, string>> parameters = new List<KeyValuePair<string, string>>();
+				List<KeyValuePair<string, string>> parameters = [];
 				foreach (BgOptionDef option in Options)
 				{
 					string name = String.Format("-set:{0}=...", option.Name);
 
-					StringBuilder description = new StringBuilder(option.Description);
+					StringBuilder description = new(option.Description);
 
 					string? defaultValue = null;
 					if (option is BgBoolOptionDef boolOption)
@@ -691,7 +709,7 @@ namespace EpicGames.BuildGraph
 					logger.LogInformation("Options:");
 					logger.LogInformation("");
 
-					List<string> lines = new List<string>();
+					List<string> lines = [];
 					HelpUtils.FormatTable(parameters, 4, 24, HelpUtils.WindowWidth - 20, lines);
 
 					foreach (string line in lines)
@@ -709,16 +727,21 @@ namespace EpicGames.BuildGraph
 				logger.LogInformation("        Agent: {Name} ({Types})", agent.Name, String.Join(";", agent.PossibleTypes));
 				foreach (BgNodeDef node in agent.Nodes)
 				{
-					logger.LogInformation("            Node: {Name}{Type}", node.Name, completedNodes.Contains(node) ? " (completed)" : node.RunEarly ? " (early)" : "");
+					logger.LogInformation("            Node: {Name}{Type}{Retry}", node.Name, completedNodes.Contains(node) ? " (completed)" : node.RunEarly ? " (early)" : "", !node.AllowRetry ? " (retry disabled)" : "");
 					if (printOptions.HasFlag(GraphPrintOptions.ShowDependencies))
 					{
-						HashSet<BgNodeDef> inputDependencies = new HashSet<BgNodeDef>(node.GetDirectInputDependencies());
+						HashSet<BgNodeDef> inputDependencies = [.. node.GetDirectInputDependencies()];
 						foreach (BgNodeDef inputDependency in inputDependencies)
 						{
 							logger.LogInformation("                input> {Name}", inputDependency.Name);
 						}
-						HashSet<BgNodeDef> orderDependencies = new HashSet<BgNodeDef>(node.GetDirectOrderDependencies());
-						foreach (BgNodeDef orderDependency in orderDependencies.Except(inputDependencies))
+						HashSet<BgNodeDef> optionalInputDependencies = [.. node.GetDirectOptionalInputDependencies()];
+						foreach (BgNodeDef optionalInputDependency in optionalInputDependencies)
+						{
+							logger.LogInformation("                optional> {Name}", optionalInputDependency.Name);
+						}
+						HashSet<BgNodeDef> orderDependencies = [.. node.GetDirectOrderDependencies()];
+						foreach (BgNodeDef orderDependency in orderDependencies.Except(inputDependencies).Except(optionalInputDependencies))
 						{
 							logger.LogInformation("                after> {Name}", orderDependency.Name);
 						}
@@ -740,7 +763,7 @@ namespace EpicGames.BuildGraph
 			logger.LogInformation("");
 
 			// Print out all the non-empty aggregates
-			BgAggregateDef[] aggregates = NameToAggregate.Values.OrderBy(x => x.Name).ToArray();
+			BgAggregateDef[] aggregates = [.. NameToAggregate.Values.OrderBy(x => x.Name)];
 			if (aggregates.Length > 0)
 			{
 				logger.LogInformation("Aggregates:");
@@ -752,7 +775,7 @@ namespace EpicGames.BuildGraph
 			}
 
 			// Print all the produced artifacts
-			BgArtifactDef[] artifacts = Artifacts.OrderBy(x => x.Name).ToArray();
+			BgArtifactDef[] artifacts = [.. Artifacts.OrderBy(x => x.Name)];
 			if (artifacts.Length > 0)
 			{
 				logger.LogInformation("Artifacts:");
@@ -773,12 +796,12 @@ namespace EpicGames.BuildGraph
 		/// <summary>
 		/// Nodes for the graph
 		/// </summary>
-		public List<BgNodeExpressionDef> Nodes { get; } = new List<BgNodeExpressionDef>();
+		public List<BgNodeExpressionDef> Nodes { get; } = [];
 
 		/// <summary>
 		/// Aggregates for the graph
 		/// </summary>
-		public List<BgAggregateExpressionDef> Aggregates { get; } = new List<BgAggregateExpressionDef>();
+		public List<BgAggregateExpressionDef> Aggregates { get; } = [];
 
 		/// <summary>
 		/// Creates a graph definition from this template
@@ -786,23 +809,23 @@ namespace EpicGames.BuildGraph
 		/// <returns></returns>
 		public BgGraphDef ToGraphDef()
 		{
-			List<BgNodeExpressionDef> nodes = new List<BgNodeExpressionDef>(Nodes);
+			List<BgNodeExpressionDef> nodes = [.. Nodes];
 
-			BgGraphDef graph = new BgGraphDef();
+			BgGraphDef graph = new();
 			foreach (BgAggregateExpressionDef aggregate in Aggregates)
 			{
 				graph.NameToAggregate[aggregate.Name] = aggregate.ToAggregateDef();
 				nodes.AddRange(aggregate.RequiredNodes.Select(x => (BgNodeExpressionDef)x));
 			}
 
-			HashSet<BgNodeDef> uniqueNodes = new HashSet<BgNodeDef>();
-			HashSet<BgAgentDef> uniqueAgents = new HashSet<BgAgentDef>();
+			HashSet<BgNodeDef> uniqueNodes = [];
+			HashSet<BgAgentDef> uniqueAgents = [];
 			foreach (BgNodeExpressionDef node in nodes)
 			{
 				RegisterNode(graph, node, uniqueNodes, uniqueAgents);
 			}
 
-			HashSet<BgLabelDef> labels = new HashSet<BgLabelDef>();
+			HashSet<BgLabelDef> labels = [];
 			foreach (BgNodeExpressionDef node in nodes)
 			{
 				foreach (BgLabelDef label in node.Labels)
@@ -832,6 +855,10 @@ namespace EpicGames.BuildGraph
 				foreach (BgNodeExpressionDef inputNode in node.InputDependencies.OfType<BgNodeExpressionDef>())
 				{
 					RegisterNode(graph, inputNode, uniqueNodes, uniqueAgents);
+				}
+				foreach (BgNodeExpressionDef optionalInputNode in node.OptionalInputDependencies.OfType<BgNodeExpressionDef>())
+				{
+					RegisterNode(graph, optionalInputNode, uniqueNodes, uniqueAgents);
 				}
 
 				BgAgentDef agent = node.Agent;

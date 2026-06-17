@@ -12,7 +12,18 @@
 #include "Widgets/Accessibility/SlateAccessibleMessageHandler.h"
 #endif
 
+SLATE_IMPLEMENT_WIDGET(SCheckBox)
+void SCheckBox::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, PaddingOverrideAttribute, EInvalidateWidgetReason::None);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, ForegroundColorOverrideAttribute, EInvalidateWidgetReason::None);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, BorderBackgroundColorOverrideAttribute, EInvalidateWidgetReason::None);
+}
+
 SCheckBox::SCheckBox()
+	: PaddingOverrideAttribute(*this)
+	, ForegroundColorOverrideAttribute(*this, FSlateColor::UseStyle())
+	, BorderBackgroundColorOverrideAttribute(*this)
 {
 #if WITH_ACCESSIBILITY
 	AccessibleBehavior = EAccessibleBehavior::Summary;
@@ -47,10 +58,10 @@ void SCheckBox::Construct( const SCheckBox::FArguments& InArgs )
 	BackgroundImage = InArgs._BackgroundImage;
 	BackgroundHoveredImage = InArgs._BackgroundHoveredImage;
 	BackgroundPressedImage = InArgs._BackgroundPressedImage;
-	
-	PaddingOverride = InArgs._Padding;
-	ForegroundColorOverride = InArgs._ForegroundColor;
-	BorderBackgroundColorOverride = InArgs._BorderBackgroundColor;
+
+	SetPaddingOverride(InArgs._Padding);
+	SetForegroundColorOverride(InArgs._ForegroundColor);
+	SetBorderBackgroundColorOverride(InArgs._BorderBackgroundColor);
 	CheckBoxTypeOverride = InArgs._Type;
 
 	HorizontalAlignment = InArgs._HAlign;
@@ -62,7 +73,7 @@ void SCheckBox::Construct( const SCheckBox::FArguments& InArgs )
 
 	BuildCheckBox(InArgs._Content.Widget);
 
-	IsCheckboxChecked = InArgs._IsChecked;
+	SetIsChecked(InArgs._IsChecked);
 	OnCheckStateChanged = InArgs._OnCheckStateChanged;
 
 	ClickMethod = InArgs._ClickMethod;
@@ -71,9 +82,10 @@ void SCheckBox::Construct( const SCheckBox::FArguments& InArgs )
 
 	OnGetMenuContent = InArgs._OnGetMenuContent;
 
-	HoveredSound = InArgs._HoveredSoundOverride.Get(InArgs._Style->HoveredSlateSound);
-	CheckedSound = InArgs._CheckedSoundOverride.Get(InArgs._Style->CheckedSlateSound);
-	UncheckedSound = InArgs._UncheckedSoundOverride.Get(InArgs._Style->UncheckedSlateSound);
+	SetHoveredSound(InArgs._HoveredSoundOverride);
+	SetCheckedSound(InArgs._CheckedSoundOverride);
+	SetUncheckedSound(InArgs._UncheckedSoundOverride);
+	SetForegroundColor(TAttribute<FSlateColor>::CreateRaw(this, &SCheckBox::GetForegroundColorInternal));
 }
 
 /**
@@ -97,7 +109,7 @@ FReply SCheckBox::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyE
 		{
 			ToggleCheckedState();
 
-			const ECheckBoxState State = IsCheckboxChecked.Get();
+			const ECheckBoxState State = GetCheckedState();
 			if (State == ECheckBoxState::Checked)
 			{
 				PlayCheckedSound();
@@ -126,7 +138,7 @@ FReply SCheckBox::OnKeyUp( const FGeometry& MyGeometry, const FKeyEvent& InKeyEv
 		{
 			ToggleCheckedState();
 
-			const ECheckBoxState State = IsCheckboxChecked.Get();
+			const ECheckBoxState State = GetCheckedState();
 			if (State == ECheckBoxState::Checked)
 			{
 				PlayCheckedSound();
@@ -162,7 +174,7 @@ FReply SCheckBox::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointer
 		if(InputClickMethod == EButtonClickMethod::MouseDown )
 		{
 			ToggleCheckedState();
-			const ECheckBoxState State = IsCheckboxChecked.Get();
+			const ECheckBoxState State = GetCheckedState();
 			if(State == ECheckBoxState::Checked)
 			{
 				PlayCheckedSound();
@@ -209,9 +221,9 @@ FReply SCheckBox::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointer
  *
  * @return Whether the event was handled along with possible requests for the system to take action.
  */
-FReply SCheckBox::OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent )
+FReply SCheckBox::OnMouseButtonDoubleClick( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	return OnMouseButtonDown( InMyGeometry, InMouseEvent );
+	return OnMouseButtonDown( MyGeometry, MouseEvent );
 }
 
 /**
@@ -248,7 +260,7 @@ FReply SCheckBox::OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEv
 				if(InputClickMethod == EButtonClickMethod::MouseUp || HasMouseCapture() )
 				{
 					ToggleCheckedState();
-					const ECheckBoxState State = IsCheckboxChecked.Get();
+					const ECheckBoxState State = GetCheckedState();
 					if(State == ECheckBoxState::Checked)
 					{
 						PlayCheckedSound();
@@ -293,13 +305,13 @@ bool SCheckBox::IsInteractable() const
 	return IsEnabled();
 }
 
-FSlateColor SCheckBox::GetForegroundColor() const
+FSlateColor SCheckBox::GetForegroundColorInternal() const
 {
-	FSlateColor UserColor = ForegroundColorOverride.Get();
+	FSlateColor UserColor = ForegroundColorOverrideAttribute.Get();
 
 	if (UserColor == FSlateColor::UseStyle())
 	{
-		ECheckBoxState State = IsCheckboxChecked.Get();
+		ECheckBoxState State = GetCheckedState();
 
 		switch (State)
 		{
@@ -322,7 +334,7 @@ FSlateColor SCheckBox::GetForegroundColor() const
  */
 const FSlateBrush* SCheckBox::OnGetCheckImage() const
 {
-	ECheckBoxState State = IsCheckboxChecked.Get();
+	ECheckBoxState State = GetCheckedState();
 
 	const FSlateBrush* ImageToUse;
 	switch( State )
@@ -360,15 +372,15 @@ ECheckBoxState SCheckBox::GetCheckedState() const
  */
 void SCheckBox::ToggleCheckedState()
 {
-	const ECheckBoxState State = IsCheckboxChecked.Get();
+	const ECheckBoxState State = GetCheckedState();
 
-	// If the current check box state is checked OR undetermined we set the check box to checked.
+	// If the current check box state is checked OR undetermined we set the check box to unchecked.
 	if( State == ECheckBoxState::Checked || State == ECheckBoxState::Undetermined )
 	{
 		if ( !IsCheckboxChecked.IsBound() )
 		{
 			// When we are not bound, just toggle the current state.
-			IsCheckboxChecked.Set( ECheckBoxState::Unchecked );
+			SetIsChecked( ECheckBoxState::Unchecked );
 		}
 
 		// The state of the check box changed.  Execute the delegate to notify users
@@ -379,7 +391,7 @@ void SCheckBox::ToggleCheckedState()
 		if ( !IsCheckboxChecked.IsBound() )
 		{
 			// When we are not bound, just toggle the current state.
-			IsCheckboxChecked.Set( ECheckBoxState::Checked );
+			SetIsChecked( ECheckBoxState::Checked );
 		}
 
 		// The state of the check box changed.  Execute the delegate to notify users
@@ -388,13 +400,19 @@ void SCheckBox::ToggleCheckedState()
 
 #if WITH_ACCESSIBILITY
 	// @TODOAccessibility: Technically we should pass the Id of the user that toggled the checkbox, but we don't want to change the Slate API as much as possible
-	FSlateApplicationBase::Get().GetAccessibleMessageHandler()->OnWidgetEventRaised(FSlateAccessibleMessageHandler::FSlateWidgetAccessibleEventArgs(AsShared(), EAccessibleEvent::Activate, State == ECheckBoxState::Checked, IsCheckboxChecked.Get() == ECheckBoxState::Checked));
+	FSlateApplicationBase::Get().GetAccessibleMessageHandler()->OnWidgetEventRaised(
+		FSlateAccessibleMessageHandler::FSlateWidgetAccessibleEventArgs(
+			AsShared(),
+			EAccessibleEvent::Activate,
+			State == ECheckBoxState::Checked,
+			IsChecked()
+		));
 #endif
 }
 
 void SCheckBox::SetIsChecked(TAttribute<ECheckBoxState> InIsChecked)
 {
-	IsCheckboxChecked = InIsChecked;
+	IsCheckboxChecked = MoveTemp(InIsChecked);
 }
 
 TEnumAsByte<EButtonClickMethod::Type> SCheckBox::GetClickMethodFromInputType(const FPointerEvent& MouseEvent) const
@@ -422,17 +440,17 @@ bool SCheckBox::IsPreciseTapOrClick(const FPointerEvent& MouseEvent) const
 
 void SCheckBox::PlayCheckedSound() const
 {
-	FSlateApplication::Get().PlaySound( CheckedSound );
+	FSlateApplication::Get().PlaySound( GetCheckedSound() );
 }
 
 void SCheckBox::PlayUncheckedSound() const
 {
-	FSlateApplication::Get().PlaySound( UncheckedSound );
+	FSlateApplication::Get().PlaySound( GetUncheckedSound() );
 }
 
 void SCheckBox::PlayHoverSound() const
 {
-	FSlateApplication::Get().PlaySound( HoveredSound );
+	FSlateApplication::Get().PlaySound( GetHoveredSound() );
 }
 
 void SCheckBox::SetContent(const TSharedRef< SWidget >& InContent)
@@ -544,7 +562,7 @@ void SCheckBox::BuildCheckBox(TSharedRef<SWidget> InContent)
 				.BorderImage(FStyleDefaults::GetNoBrush())
 				.Padding(0.0f)
 				[
-					InContent
+					MoveTemp(InContent)
 				]
 			]
 		];
@@ -564,7 +582,7 @@ void SCheckBox::BuildCheckBox(TSharedRef<SWidget> InContent)
 			.BorderBackgroundColor(this, &SCheckBox::OnGetBorderBackgroundColor)
 			.HAlign(HorizontalAlignment)
 			[
-				InContent
+				MoveTemp(InContent)
 			]
 		];
 	}
@@ -573,12 +591,12 @@ void SCheckBox::BuildCheckBox(TSharedRef<SWidget> InContent)
 
 FMargin SCheckBox::OnGetPadding() const
 {
-	return PaddingOverride.IsSet() ? PaddingOverride.Get() : Style->Padding;
+	return bIsPaddingAttrSet ? PaddingOverrideAttribute.Get() : Style->Padding;
 }
 
 FSlateColor SCheckBox::OnGetBorderBackgroundColor() const
 {
-	return BorderBackgroundColorOverride.IsSet() ? BorderBackgroundColorOverride.Get() : Style->BorderBackgroundColor;
+	return bIsBorderBackgroundColorOverrideAttrSet ? BorderBackgroundColorOverrideAttribute.Get() : Style->BorderBackgroundColor;
 }
 
 ESlateCheckBoxType::Type SCheckBox::OnGetCheckBoxType() const
@@ -644,6 +662,53 @@ const FSlateBrush* SCheckBox::GetBackgroundHoveredImage() const
 const FSlateBrush* SCheckBox::GetBackgroundPressedImage() const
 {
 	return BackgroundPressedImage ? BackgroundPressedImage : &Style->BackgroundPressedImage;
+}
+
+void SCheckBox::SetPaddingOverride(TAttribute<FMargin> InPaddingOverride)
+{
+	bIsPaddingAttrSet = InPaddingOverride.IsSet();
+	PaddingOverrideAttribute.Assign(*this, MoveTemp(InPaddingOverride));
+}
+
+void SCheckBox::SetForegroundColorOverride(TAttribute<FSlateColor> InForegroundColorOverride)
+{
+	ForegroundColorOverrideAttribute.Assign(*this, MoveTemp(InForegroundColorOverride));
+}
+
+void SCheckBox::SetBorderBackgroundColorOverride(TAttribute<FSlateColor> InBorderBackgroundColorOverride)
+{
+	bIsBorderBackgroundColorOverrideAttrSet = InBorderBackgroundColorOverride.IsSet();
+	BorderBackgroundColorOverrideAttribute.Assign(*this, MoveTemp(InBorderBackgroundColorOverride));
+}
+
+void SCheckBox::SetHoveredSound(TOptional<FSlateSound> InHoveredSound)
+{
+	HoveredSoundOverride = MoveTemp(InHoveredSound);
+}
+
+FSlateSound SCheckBox::GetHoveredSound() const
+{
+	return HoveredSoundOverride.Get(Style->HoveredSlateSound);
+}
+
+void SCheckBox::SetCheckedSound(TOptional<FSlateSound> InCheckedSound)
+{
+	CheckedSoundOverride = MoveTemp(InCheckedSound);
+}
+
+FSlateSound SCheckBox::GetCheckedSound() const
+{
+	return CheckedSoundOverride.Get(Style->CheckedSlateSound);
+}
+
+void SCheckBox::SetUncheckedSound(TOptional<FSlateSound> InUncheckedSound)
+{
+	UncheckedSoundOverride = MoveTemp(InUncheckedSound);
+}
+
+FSlateSound SCheckBox::GetUncheckedSound() const
+{
+	return UncheckedSoundOverride.Get(Style->UncheckedSlateSound);
 }
 
 void SCheckBox::SetClickMethod(EButtonClickMethod::Type InClickMethod)

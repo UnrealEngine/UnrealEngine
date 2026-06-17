@@ -155,6 +155,11 @@ private:
 
 	/** Provides default value suggestions, if no suggestions are provided */
 	UE_API void DefaultValueSuggestions(const FString& InKeyValue, TArray<FSequencerFilterSuggestion>& OutPossibleSuggestions);
+	
+	/** Updates the widget search text when the filter changes (@see ISequencerFilterBar::OnTextFilterTextChanged). */
+	void OnFilterTextChanged();
+	/** Calls SetEnabled when the mute state changes (@see ISequencerFilterBar::OnMuteStateChanged). */
+	void OnMuteStateChanged(bool bIsMuted);
 
 	static UE_API bool IsOperatorToken(const TExpressionToken<TCHAR>& InToken);
 	static UE_API bool IsLogicalOperatorToken(const TExpressionToken<TCHAR>& InToken);

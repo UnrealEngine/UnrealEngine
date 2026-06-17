@@ -319,19 +319,19 @@ namespace UE::GeometryCacheHelpers
 		const bool bHasUV0 = !UVs.IsEmpty();
 		if (bHasUV0 && UVs.Num() != NumVertices)
 		{
-			UE_LOG(LogGeometryCacheWriter, Error, TEXT("The number of UVs does not match the number of vertices"));
+			UE_LOGF(LogGeometryCacheWriter, Error, "The number of UVs does not match the number of vertices");
 			return false;
 		}
 		const bool bHasColor0 = !Colors.IsEmpty();
 		if (bHasColor0 && Colors.Num() != NumVertices)
 		{
-			UE_LOG(LogGeometryCacheWriter, Error, TEXT("The number of colors does not match the number of vertices"));
+			UE_LOGF(LogGeometryCacheWriter, Error, "The number of colors does not match the number of vertices");
 			return false;
 		}
 		const bool bHasImportedVertexNumbers = !ImportedVertexNumbers.IsEmpty();
 		if (bHasImportedVertexNumbers && ImportedVertexNumbers.Num() != NumVertices)
 		{
-			UE_LOG(LogGeometryCacheWriter, Error, TEXT("The number of imported vertex numbers does not match the number of vertices"));
+			UE_LOGF(LogGeometryCacheWriter, Error, "The number of imported vertex numbers does not match the number of vertices");
 			return false;
 		}
 
@@ -361,7 +361,7 @@ namespace UE::GeometryCacheHelpers
 			FFrameData& FrameData = FramesToMoveFrom[Frame];
 			if (FrameData.Positions.Num() != NumVertices)
 			{
-				UE_LOG(LogGeometryCacheWriter, Error, TEXT("The number of vertices at Frame %d does not match that at Frame 0. Finishing up."), Frame);
+				UE_LOGF(LogGeometryCacheWriter, Error, "The number of vertices at Frame %d does not match that at Frame 0. Finishing up.", Frame);
 				break;
 			}
 			FGeometryCacheMeshData MeshData;
@@ -398,7 +398,7 @@ namespace UE::GeometryCacheHelpers
 					{
 						if (!FrameData.TangentsX.IsEmpty())
 						{
-							UE_LOG(LogGeometryCacheWriter, Error, TEXT("The number of TangentsX at Frame %d does not match that at Frame 0."), Frame);
+							UE_LOGF(LogGeometryCacheWriter, Error, "The number of TangentsX at Frame %d does not match that at Frame 0.", Frame);
 						}
 						MeshData.VertexInfo.bHasTangentX = true;
 						MeshData.TangentsX = GetPackedNormals(ComputeTangentsX(MeshData.Indices, MeshData.Positions, FrameData.Normals, UVs));
@@ -410,7 +410,7 @@ namespace UE::GeometryCacheHelpers
 				{
 					if (!FrameData.Normals.IsEmpty())
 					{
-						UE_LOG(LogGeometryCacheWriter, Error, TEXT("The number of normals at Frame %d does not match that at Frame 0"), Frame);
+						UE_LOGF(LogGeometryCacheWriter, Error, "The number of normals at Frame %d does not match that at Frame 0", Frame);
 					}
 					MeshData.VertexInfo.bHasTangentZ = true;
 					const TArray<FVector3f> Normals = ComputeNormals(MeshData.Indices, MeshData.Positions);

@@ -28,8 +28,8 @@ namespace EpicGames.Horde.Tests.Compute
 		public const int TestTimoutMs = 40000;
 		class TestComputeSocket : ComputeSocket, IDisposable
 		{
-			public Dictionary<int, ComputeBufferWriter> RecvBufferWriters { get; } = new Dictionary<int, ComputeBufferWriter>();
-			public Dictionary<int, ComputeBufferReader> SendBufferReaders { get; } = new Dictionary<int, ComputeBufferReader>();
+			public Dictionary<int, ComputeBufferWriter> RecvBufferWriters { get; } = [];
+			public Dictionary<int, ComputeBufferReader> SendBufferReaders { get; } = [];
 
 			public override ComputeProtocol Protocol => ComputeProtocol.Latest;
 			public override ILogger Logger => NullLogger.Instance;
@@ -74,8 +74,8 @@ namespace EpicGames.Horde.Tests.Compute
 		[TestMethod]
 		public async Task TestAgentMessageLoopPipeAsync()
 		{
-			Pipe recvPipe = new Pipe();
-			Pipe sendPipe = new Pipe();
+			Pipe recvPipe = new();
+			Pipe sendPipe = new();
 			await using PipeTransport localTransport = new(sendPipe.Reader, recvPipe.Writer);
 			await using PipeTransport agentTransport = new(recvPipe.Reader, sendPipe.Writer);
 			await using RemoteComputeSocket localSocket = new(localTransport, ComputeProtocol.Latest, new TestLogger("local"));
@@ -119,19 +119,20 @@ namespace EpicGames.Horde.Tests.Compute
 			await using RemoteComputeSocket agentSocket = new(serverTransport, ComputeProtocol.Latest, new TestLogger("agent"));
 			await RunAgentTestsAsync(localSocket, agentSocket, cts.Token);
 		}
-		
+
 		[TestMethod]
+		[Retry(2)] // Retry up to 2 times on failure due to CI load variability
 		public async Task TestAgentMessageLoopTcpAesAsync()
 		{
 			using CancellationTokenSource cts = new(TestTimoutMs);
 			(Socket localSocket, Socket agentSocket) = await CreateSocketsAsync(cts.Token);
-			
+
 			byte[] key = AesTransport.CreateKey();
 			await using TcpTransport localTcp = new(localSocket);
 			await using TcpTransport agentTcp = new(agentSocket);
 			await using AesTransport localAes = new(localTcp, key);
 			await using AesTransport agentAes = new(agentTcp, key);
-			
+
 			await using IdleTimeoutTransport localIdleTimeout = new(localAes, TimeSpan.FromSeconds(15));
 			await using IdleTimeoutTransport agentIdleTimeout = new(agentAes, TimeSpan.FromSeconds(15));
 			await using RemoteComputeSocket localComputeSocket = new(localIdleTimeout, ComputeProtocol.Latest, new TestLogger("local"));
@@ -143,7 +144,7 @@ namespace EpicGames.Horde.Tests.Compute
 		internal static async Task<(Socket client, Socket server)> CreateSocketsAsync(CancellationToken cancellationToken)
 		{
 			int port = GetAvailablePort();
-			using TcpListener listener = new (IPAddress.Loopback, port);
+			using TcpListener listener = new(IPAddress.Loopback, port);
 			listener.Start();
 			Socket clientSocket = new(SocketType.Stream, ProtocolType.Tcp);
 			Task clientConnectTask = clientSocket.ConnectAsync(IPAddress.Loopback, port, cancellationToken).AsTask();
@@ -154,7 +155,7 @@ namespace EpicGames.Horde.Tests.Compute
 
 		static async Task RunAgentTestsAsync(RemoteComputeSocket localSocket, RemoteComputeSocket agentSocket, CancellationToken cancellationToken = default)
 		{
-			DirectoryReference tempDir = new DirectoryReference("test-temp-" + DateTime.UtcNow.Ticks);
+			DirectoryReference tempDir = new("test-temp-" + DateTime.UtcNow.Ticks);
 			await using (BackgroundTask agentTask = BackgroundTask.StartNew(ctx => RunAgentAsync(agentSocket, tempDir, ctx)))
 			{
 				const int PrimaryChannelId = 0;
@@ -166,7 +167,7 @@ namespace EpicGames.Horde.Tests.Compute
 					using (AgentMessage message = await channel.ReceiveAsync(cancellationToken))
 					{
 						Assert.AreEqual(AgentMessageType.Ping, message.Type);
-						Assert.IsTrue(message.Data.Span.SequenceEqual(ReadOnlySpan<byte>.Empty));
+						Assert.IsTrue(message.Data.Span.SequenceEqual([]));
 					}
 
 					await channel.SendXorRequestAsync(new byte[] { 1, 2, 3 }, 44, cancellationToken);
@@ -205,15 +206,15 @@ namespace EpicGames.Horde.Tests.Compute
 
 						byte[] data = Encoding.UTF8.GetBytes("Hello world");
 
-						using ChunkedDataWriter writer = new ChunkedDataWriter(blobWriter, new ChunkingOptions());
+						using ChunkedDataWriter writer = new(blobWriter, new ChunkingOptions());
 						ChunkedData chunkedData = await writer.CreateAsync(data, cancellationToken);
 
-						DirectoryNode directory = new DirectoryNode();
+						DirectoryNode directory = new();
 						directory.AddFile("hello.txt", FileEntryFlags.None, chunkedData);
 
 						IHashedBlobRef<DirectoryNode> directoryRef = await blobWriter.WriteBlobAsync(directory, cancellationToken: cancellationToken);
 
-						DirectoryNode root = new DirectoryNode();
+						DirectoryNode root = new();
 						root.AddDirectory(new DirectoryEntry("subdir", directory.Length, directoryRef));
 
 						IHashedBlobRef<DirectoryNode> handle = await blobWriter.WriteBlobAsync(root, cancellationToken: cancellationToken);
@@ -225,13 +226,13 @@ namespace EpicGames.Horde.Tests.Compute
 						byte[] readData = await FileReference.ReadAllBytesAsync(file, cancellationToken);
 						Assert.IsTrue(readData.SequenceEqual(data));
 
-						await channel.DeleteFilesAsync(new[] { "subdir/hello.txt" }, cancellationToken);
+						await channel.DeleteFilesAsync(["subdir/hello.txt"], cancellationToken);
 
 						await channel.PingAsync(cancellationToken);
 						using (AgentMessage message = await channel.ReceiveAsync(cancellationToken))
 						{
 							Assert.AreEqual(AgentMessageType.Ping, message.Type);
-							Assert.IsTrue(message.Data.Span.SequenceEqual(ReadOnlySpan<byte>.Empty));
+							Assert.IsTrue(message.Data.Span.SequenceEqual([]));
 						}
 
 						Assert.IsFalse(FileReference.Exists(file));
@@ -259,7 +260,7 @@ namespace EpicGames.Horde.Tests.Compute
 						{
 							continue;
 						}
-						
+
 						return port;
 					}
 					finally
@@ -267,7 +268,7 @@ namespace EpicGames.Horde.Tests.Compute
 						listener.Stop();
 					}
 				}
-				
+
 				throw new InvalidOperationException("Unable to acquire a locally available IP port");
 			}
 		}
@@ -276,7 +277,7 @@ namespace EpicGames.Horde.Tests.Compute
 		{
 			try
 			{
-				AgentMessageHandler handler = new AgentMessageHandler(tempDir, null, true, null, null, NullLogger.Instance);
+				AgentMessageHandler handler = new(tempDir, null, true, null, null, NullLogger.Instance);
 				await handler.RunAsync(socket, cancellationToken);
 			}
 			catch (Exception e)

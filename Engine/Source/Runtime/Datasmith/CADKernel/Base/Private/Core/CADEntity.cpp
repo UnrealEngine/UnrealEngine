@@ -6,7 +6,6 @@
 
 #include "Core/Database.h"
 #include "Core/Session.h"
-#include "Core/System.h"
 #include "Geo/Curves/Curve.h"
 #include "Geo/Surfaces/Surface.h"
 #include "Mesh/Criteria/Criterion.h"

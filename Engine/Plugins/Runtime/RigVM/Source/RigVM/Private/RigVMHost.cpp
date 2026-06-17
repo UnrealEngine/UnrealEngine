@@ -11,11 +11,17 @@
 #include "UObject/UObjectIterator.h"
 #include "UObject/ObjectSaveContext.h"
 #include "SceneView.h"
+#include "CanvasItem.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
 #include "Misc/ScopeLock.h"
 
 #if WITH_EDITOR
 #include "Kismet2/BlueprintEditorUtils.h"
 #endif// WITH_EDITOR
+
+#include "RigVMRuntimeAsset.h"
+#include "Engine/BlueprintGeneratedClass.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMHost)
 
@@ -24,8 +30,8 @@
 // CVar to disable all rigvm execution 
 static TAutoConsoleVariable<int32> CVarRigVMDisableExecutionAll(TEXT("RigVM.DisableExecutionAll"), 0, TEXT("if nonzero we disable all execution of rigvms."));
 
-// CVar to disable swapping to nativized vms 
-static TAutoConsoleVariable<int32> CVarRigVMDisableNativizedVMs(TEXT("RigVM.DisableNativizedVMs"), 1, TEXT("if nonzero we disable swapping to nativized VMs."));
+// CVar to enable swapping to nativized vms 
+static TAutoConsoleVariable<int32> CVarRigVMEnableNativizedVMs(TEXT("RigVM.EnableNativizedVMs"), 0, TEXT("if nonzero we enable swapping to nativized VMs."));
 
 URigVMHost::URigVMHost(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -35,15 +41,25 @@ URigVMHost::URigVMHost(const FObjectInitializer& ObjectInitializer)
 	, bAccumulateTime(true)
 #if WITH_EDITOR
 	, bIsBeingDebugged(false)
+	, bEnableNativizedVMs(true)
+#endif
+#if RIGVM_TRACE_ENABLED
+	, bIsPlayingRewindDebugTrace(false)
+#endif
+#if WITH_EDITOR
 	, RigVMLog(nullptr)
 	, bEnableLogging(true)
 #endif
 	, EventQueue()
 	, EventQueueToRun()
 	, EventsToRunOnce()
+	, EvaluationsLeft(INDEX_NONE)
 	, bRequiresInitExecution(false)
 	, InitBracket(0)
 	, ExecuteBracket(0)
+#if WITH_EDITOR
+	, DebugInfo(MakeShared<FRigVMDebugInfo>())
+#endif
 #if UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
 	, ProfilingRunsLeft(0)
 	, AccumulatedCycles(0)
@@ -165,15 +181,17 @@ void URigVMHost::PostLoad()
 	{
 		if (VM != nullptr)
 		{
+			// Ensure the VM has been fully loaded as we depend on it
+			VM->ConditionalPostLoad();
+
 			if (HasAnyFlags(RF_ClassDefaultObject))
 			{
-				VM->ConditionalPostLoad();
 				InitializeCDOVM();
 			}
 
 			if (!ensure(VM->ValidateBytecode()))
 			{
-				UE_LOG(LogRigVM, Warning, TEXT("%s: Invalid bytecode detected. VM will be reset."), *GetPathName());
+				UE_LOGF(LogRigVM, Warning, "%ls: Invalid bytecode detected. VM will be reset.", *GetPathName());
 				VM->Reset(ExtendedExecuteContext);
 			}
 		}
@@ -185,20 +203,57 @@ void URigVMHost::PreSave(FObjectPreSaveContext SaveContext)
 	Super::PreSave(SaveContext);
 
 	GenerateUserDefinedDependenciesData(GetRigVMExtendedExecuteContext());
+	GenerateRequiredPluginsData(GetRigVMExtendedExecuteContext());
 }
 
 void URigVMHost::BeginDestroy()
 {
+	if (GeneratedBy)
+	{
+		GeneratedBy->RemoveInstance(this);
+	}
+	
 	Super::BeginDestroy();
 
 	InitializedEvent.Clear();
 	ExecutedEvent.Clear();
-#if WITH_EDITOR
-	DebugInfo.Reset();
-#endif
 
 	TRACE_OBJECT_LIFETIME_END(this);
 }
+
+// The duplicate/import paths copy GeneratedBy via UPROPERTY but skip the asset's
+// InstantiateObject entry, so VM/Variables stay un-rebound until we re-run InitializeInstance.
+void URigVMHost::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
+	if (GeneratedBy)
+	{
+		GeneratedBy->InitializeInstance(this);
+	}
+}
+
+#if WITH_EDITOR
+void URigVMHost::PostEditImport()
+{
+	Super::PostEditImport();
+
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
+	if (GeneratedBy)
+	{
+		GeneratedBy->InitializeInstance(this);
+	}
+}
+#endif
 
 void URigVMHost::SetDeltaTime(float InDeltaTime)
 {
@@ -246,11 +301,11 @@ bool URigVMHost::CanExecute() const
 
 void URigVMHost::Initialize(bool bRequestInit)
 {
-	TRACE_OBJECT_LIFETIME_BEGIN(this);
+	TRACE_OBJECT_LIFETIME_BEGIN_WITH_OUTER(this, GetBoundOuterForTrace());
 
 	if(IsInitializing())
 	{
-		UE_LOG(LogRigVM, Warning, TEXT("%s: Initialize is being called recursively."), *GetPathName());
+		UE_LOGF(LogRigVM, Warning, "%ls: Initialize is being called recursively.", *GetPathName());
 		return;
 	}
 
@@ -274,9 +329,12 @@ bool URigVMHost::InitializeVM(const FName& InEventName)
 	FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
 
 	const TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariablesImpl(false);
-	if (VM->GetExternalVariableDefs().Num() != ExternalVariables.Num())
+	if (!VM->IsNativized())
 	{
-		return false;	// The rig did compile with errors
+		if (VM->GetExternalVariableDefs().Num() != ExternalVariables.Num())
+		{
+			return false;	// The rig did compile with errors
+		}
 	}
 
 	// update the VM's external variables
@@ -316,6 +374,16 @@ void URigVMHost::Evaluate_AnyThread()
 	// The EventQueueToRun should only be modified in this function
 	ensureMsgf(EventQueueToRun.IsEmpty(), TEXT("Detected a recursive call to the control rig evaluation function %s"), *GetPackage()->GetPathName());
 	
+	// make sure to only evaluate if we have valid evaluations left	
+	if (EvaluationsLeft >= 0 && !IsReadOnly())
+	{
+		if (EvaluationsLeft == 0)
+		{
+			EarlyExitEvent.Broadcast(this, EEarlyExitReason_NoEvaluationsLeft);
+			return;
+		}
+	}
+	
 	// create a copy since we need to change it here temporarily,
 	// and UI / the rig may change the event queue while it is running
 	TGuardValue<TArray<FName>> EventQueueToRunGuard(EventQueueToRun, EventQueue);
@@ -341,6 +409,62 @@ void URigVMHost::Evaluate_AnyThread()
 	{
 		Execute(EventName);
 	}
+
+	if (EvaluationsLeft > 0)
+	{
+		EvaluationsLeft--;
+	}
+}
+
+bool URigVMHost::IsReadOnly() const
+{
+#if RIGVM_TRACE_ENABLED
+	return IsPlayingRewindDebugTrace();
+#else
+	return false;
+#endif
+}
+
+#if RIGVM_TRACE_ENABLED
+
+bool URigVMHost::IsPlayingRewindDebugTrace() const
+{
+	return bIsPlayingRewindDebugTrace;
+}
+
+void URigVMHost::StartPlayingRewindDebugTrace()
+{
+	bIsPlayingRewindDebugTrace = true;
+
+	if (RigVMExtendedExecuteContext)
+	{
+#if WITH_EDITOR
+		RigVMExtendedExecuteContext->InstructionVisitInfo = &InstructionVisitInfo;
+		RigVMExtendedExecuteContext->ProfilingInfo = &ProfilingInfo;
+		RigVMExtendedExecuteContext->DebugInfoWeak = DebugInfo.ToWeakPtr();
+#endif
+	}
+}
+
+void URigVMHost::StopPlayingRewindDebugTrace()
+{
+	bIsPlayingRewindDebugTrace = false;
+
+	if (RigVMExtendedExecuteContext)
+	{
+#if WITH_EDITOR
+		RigVMExtendedExecuteContext->InstructionVisitInfo = nullptr;
+		RigVMExtendedExecuteContext->ProfilingInfo = nullptr;
+		RigVMExtendedExecuteContext->DebugInfoWeak.Reset();
+#endif
+	}
+}
+
+#endif
+
+UObject* URigVMHost::GetBoundOuterForTrace() const
+{
+	return GetOuter();
 }
 
 TArray<FRigVMExternalVariable> URigVMHost::GetExternalVariables() const
@@ -352,15 +476,42 @@ TArray<FRigVMExternalVariable> URigVMHost::GetPublicVariables() const
 {
 	return GetExternalVariables().FilterByPredicate([] (const FRigVMExternalVariable& Variable) -> bool
 	{
-		return Variable.bIsPublic;
+		return Variable.IsPublic();
 	});
+}
+
+UStruct* URigVMHost::GetVariablesStruct() const
+{
+	if (GeneratedBy)
+	{
+		return const_cast<UPropertyBag*>(Variables.GetPropertyBagStruct());
+	}
+	return GetClass();
+}
+
+uint8* URigVMHost::GetVariablesMemory() 
+{
+	if (GeneratedBy)
+	{
+		return Variables.GetMutableValue().GetMemory();
+	}
+	return (uint8*) this;
+}
+
+FRigVMExternalVariable URigVMHost::GetVariableByName(const FName& InVariableName) const
+{
+	if (const FProperty* Property = GetVariableProperty(InVariableName))
+	{
+		return FRigVMExternalVariable::Make(GetVariableGuid(InVariableName), Property, const_cast<URigVMHost*>(this)->GetVariablesMemory());
+	}
+	return FRigVMExternalVariable();
 }
 
 FRigVMExternalVariable URigVMHost::GetPublicVariableByName(const FName& InVariableName) const
 {
 	if (const FProperty* Property = GetPublicVariableProperty(InVariableName))
 	{
-		return FRigVMExternalVariable::Make(Property, (UObject*)this);
+		return FRigVMExternalVariable::Make(GetVariableGuid(InVariableName), Property, const_cast<URigVMHost*>(this)->GetVariablesMemory());
 	}
 	return FRigVMExternalVariable();
 }
@@ -371,7 +522,7 @@ TArray<FName> URigVMHost::GetScriptAccessibleVariables() const
 	TArray<FName> Names;
 	for (const FRigVMExternalVariable& PublicVariable : PublicVariables)
 	{
-		Names.Add(PublicVariable.Name);
+		Names.Add(PublicVariable.GetName());
 	}
 	return Names;
 }
@@ -381,7 +532,7 @@ FName URigVMHost::GetVariableType(const FName& InVariableName) const
 	const FRigVMExternalVariable PublicVariable = GetPublicVariableByName(InVariableName);
 	if (PublicVariable.IsValid(true /* allow nullptr */))
 	{
-		return PublicVariable.TypeName;
+		return PublicVariable.GetExtendedCPPType();
 	}
 	return NAME_None;
 }
@@ -389,10 +540,10 @@ FName URigVMHost::GetVariableType(const FName& InVariableName) const
 FString URigVMHost::GetVariableAsString(const FName& InVariableName) const
 {
 #if WITH_EDITOR
-	if (const FProperty* Property = GetClass()->FindPropertyByName(InVariableName))
+	if (const FProperty* Property = GetVariableProperty(InVariableName))
 	{
 		FString Result;
-		const uint8* Container = (const uint8*)this;
+		const uint8* Container = const_cast<URigVMHost*>(this)->GetVariablesMemory();
 		if (FBlueprintEditorUtils::PropertyValueToString(Property, Container, Result, nullptr))
 		{
 			return Result;
@@ -405,9 +556,9 @@ FString URigVMHost::GetVariableAsString(const FName& InVariableName) const
 bool URigVMHost::SetVariableFromString(const FName& InVariableName, const FString& InValue)
 {
 #if WITH_EDITOR
-	if (const FProperty* Property = GetClass()->FindPropertyByName(InVariableName))
+	if (const FProperty* Property = GetVariableProperty(InVariableName))
 	{
-		uint8* Container = (uint8*)this;
+		uint8* Container = GetVariablesMemory();
 		return FBlueprintEditorUtils::PropertyValueFromString(Property, InValue, Container, nullptr);
 	}
 #endif
@@ -453,8 +604,6 @@ bool URigVMHost::Execute(const FName& InEventName)
 	{
 		EventQueueToRun = EventQueue;
 	}
-
-	URigVMHost* CDO = Cast<URigVMHost>(GetClass()->GetDefaultObject());
 	
 	const bool bIsEventInQueue = EventQueueToRun.Contains(InEventName);
 	const bool bIsEventFirstInQueue = !EventQueueToRun.IsEmpty() && EventQueueToRun[0] == InEventName; 
@@ -476,20 +625,24 @@ bool URigVMHost::Execute(const FName& InEventName)
 #if WITH_EDITOR
 	PublicContext.SetHostBeingDebugged(bIsBeingDebugged);
 #endif
+#if RIGVM_TRACE_ENABLED
+	PublicContext.SetHostPlayingRewindDebugTrace(bIsPlayingRewindDebugTrace);
+#endif
 	PublicContext.SetOwningComponent(GetOwningSceneComponent());
 #if UE_RIGVM_DEBUG_EXECUTION
 	PublicContext.bDebugExecution = bDebugExecutionEnabled;
 #endif
 
+	TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAssetInterface = GeneratedBy;
 #if WITH_EDITOR
 	ExtendedExecuteContext.SetInstructionVisitInfo(&InstructionVisitInfo);
-
-	if (CDO)
+	
+	if (!RuntimeAssetInterface)
 	{
-		DebugInfo.CopyFrom(CDO->DebugInfo);
+		RuntimeAssetInterface = GetClass();
 	}
 
-	ExtendedExecuteContext.SetDebugInfo(&DebugInfo);
+	ExtendedExecuteContext.SetDebugInfo(DebugInfo, false);
 	
 	if (IsProfilingEnabled())
 	{
@@ -504,23 +657,26 @@ bool URigVMHost::Execute(const FName& InEventName)
 	// setup the draw interface for debug drawing
 	if(!bIsEventInQueue || bIsEventFirstInQueue)
 	{
-		DrawInterface.Reset();
+		if (!IsReadOnly())
+		{
+			DrawInterface.Reset();
+		}
 	}
 	PublicContext.SetDrawInterface(&DrawInterface);
 
 	// draw container contains persistent draw instructions, 
 	// so we cannot call Reset(), which will clear them,
 	// instead, we re-initialize them from the CDO
-	if (CDO && !HasAnyFlags(RF_ClassDefaultObject))
+	if (RuntimeAssetInterface && !HasAnyFlags(RF_ClassDefaultObject))
 	{
-		DrawContainer = CDO->DrawContainer;
+		DrawContainer = RuntimeAssetInterface->GetDrawContainer();
 	}
 	PublicContext.SetDrawContainer(&DrawContainer);
 
 	// guard against recursion
 	if(IsExecuting())
 	{
-		UE_LOG(LogRigVM, Warning, TEXT("%s: Execute is being called recursively."), *GetPathName());
+		UE_LOGF(LogRigVM, Warning, "%ls: Execute is being called recursively.", *GetPathName());
 		return false;
 	}
 
@@ -589,6 +745,56 @@ bool URigVMHost::DisableExecution()
 	return CVarRigVMDisableExecutionAll->GetInt() == 1;
 }
 
+#if RIGVM_TRACE_ENABLED
+
+void URigVMHost::TraceConstantData(FRigVMTraceArchiveWriter& InArchive) const
+{
+	InArchive.UsingCustomVersion(FRigVMObjectVersion::GUID);
+
+	uint32 VMHash = VM ? VM->GetVMHash() : 0;
+	InArchive << VMHash;
+	uint32 ByteCodeHash = VM ? VM->GetByteCode().GetByteCodeHash() : 0;
+	InArchive << ByteCodeHash;
+}
+
+bool URigVMHost::MatchesTracedConstantData(FRigVMTraceArchiveReader& InArchive) const
+{
+	const uint32 ExpectedVMHash = VM ? VM->GetVMHash() : 0;
+	uint32 VMHash = 0;
+	InArchive << VMHash;
+	const uint32 ExpectedByteCodeHash = VM ? VM->GetByteCode().GetByteCodeHash() : 0;
+	uint32 ByteCodeHash = 0;
+	InArchive << ByteCodeHash;
+
+	return VMHash == ExpectedVMHash && ByteCodeHash == ExpectedByteCodeHash;
+}
+
+void URigVMHost::LoadTracedConstantData(FRigVMTraceArchiveReader& InArchive)
+{
+	// nothing to do for the base implementation
+}
+
+void URigVMHost::TraceExecuteData(FRigVMTraceArchiveWriter& InArchive) const
+{
+	InArchive.UsingCustomVersion(FRigVMObjectVersion::GUID);
+	
+	const FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
+
+	TArray<FName> CurrentEventQueue = EventQueue;
+	InArchive << CurrentEventQueue;
+}
+
+void URigVMHost::LoadTracedExecuteData(FRigVMTraceArchiveReader& InArchive)
+{
+	FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
+
+	TArray<FName> CurrentEventQueue;
+	InArchive << CurrentEventQueue;
+	EventQueue = CurrentEventQueue;
+}
+
+#endif
+
 bool URigVMHost::InitializeCDOVM()
 {
 	check(VM != nullptr);
@@ -607,6 +813,11 @@ bool URigVMHost::Execute_Internal(const FName& InEventName)
 	if (VM == nullptr)
 	{
 		return false;
+	}
+
+	if (IsReadOnly())
+	{
+		return true;
 	}
 
 	FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
@@ -653,7 +864,7 @@ bool URigVMHost::Execute_Internal(const FName& InEventName)
 	if(ProfilingRunsLeft == 0)
 	{
 		const double Milliseconds = FPlatformTime::ToMilliseconds64(AccumulatedCycles);
-		UE_LOG(LogRigVM, Display, TEXT("%s: %d runs took %.03lfms."), *GetClass()->GetName(), UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM, Milliseconds);
+		UE_LOGF(LogRigVM, Display, "%ls: %d runs took %.03lfms.", *GetClass()->GetName(), UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM, Milliseconds);
 	}
 #endif
 
@@ -754,6 +965,25 @@ URigVM* URigVMHost::GetVM()
 	return VM;
 }
 
+URigVM* URigVMHost::GetSourceVM() const
+{
+	URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>();
+	URigVM* SourceVM = nullptr;
+	if (GeneratedBy && GeneratedBy->GetVM())
+	{
+		SourceVM = GeneratedBy->GetVM();
+	}
+	else if (CDO && CDO->VM)
+	{
+		SourceVM = CDO->VM;
+	}
+	else
+	{
+		ensure(false);
+	}
+	return SourceVM;
+}
+
 const FRigVMMemoryStorageStruct* URigVMHost::GetDefaultMemoryByType(ERigVMMemoryType InMemoryType) const
 {
 	check(VM);
@@ -770,6 +1000,25 @@ const FRigVMMemoryStorageStruct* URigVMHost::GetMemoryByType(ERigVMMemoryType In
 {
 	check(VM);
 	return VM->GetMemoryByType(GetRigVMExtendedExecuteContext(), InMemoryType);
+}
+
+FRigVMMemoryStorageStruct* URigVMHost::GetDebugMemory(bool bCreateIfRequired)
+{
+	if (bCreateIfRequired)
+	{
+		if (GetMemoryByType(ERigVMMemoryType::Debug)->Num() == 0)
+		{
+			if (GetMemoryByType(ERigVMMemoryType::Work)->Num() > 0)
+			{
+				if (VM)
+				{
+					// create the debug memory for this instance
+					return VM->CreateDebugMemory(GetRigVMExtendedExecuteContext());
+				}
+			}
+		}
+	}
+	return GetMemoryByType(ERigVMMemoryType::Debug);
 }
 
 void URigVMHost::DrawIntoPDI(FPrimitiveDrawInterface* PDI, const FTransform& InTransform)
@@ -820,6 +1069,11 @@ void URigVMHost::DrawIntoPDI(FPrimitiveDrawInterface* PDI, const FTransform& InT
 				MeshBuilder.Draw(PDI, InstructionTransform.ToMatrixWithScale(), Instruction.MaterialRenderProxy, SDPG_World/*SDPG_Foreground*/);
 				break;
 			}
+			case ERigVMDrawSettings::Text:
+			{
+				// Text is rendered via FCanvas in DrawIntoCanvas, not PDI.
+				break;
+			}
 			default:
 			{
 				break;
@@ -828,9 +1082,58 @@ void URigVMHost::DrawIntoPDI(FPrimitiveDrawInterface* PDI, const FTransform& InT
 	}
 }
 
+void URigVMHost::DrawIntoCanvas(FCanvas* Canvas, const FSceneView* View, const FTransform& InTransform)
+{
+	if (!Canvas || !View)
+	{
+		return;
+	}
+
+	const UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
+	if (!Font)
+	{
+		return;
+	}
+
+	for (const FRigVMDrawInstruction& Instruction : DrawInterface)
+	{
+		if (Instruction.PrimitiveType != ERigVMDrawSettings::Text || !Instruction.IsValid())
+		{
+			continue;
+		}
+
+		const FTransform InstructionTransform = Instruction.Transform * InTransform;
+		const FVector WorldPos = InstructionTransform.TransformPosition(Instruction.Positions[0]);
+
+		// Skip points at or behind the camera. FSceneView::ScreenToPixel silently inverts negative W,
+		// so WorldToPixel alone would produce mirrored screen coordinates for behind-view anchors.
+		const FVector4 ScreenPoint = View->WorldToScreen(WorldPos);
+		if (ScreenPoint.W <= 0.0f)
+		{
+			continue;
+		}
+
+		FVector2D ScreenPos;
+		if (!View->ScreenToPixel(ScreenPoint, ScreenPos))
+		{
+			continue;
+		}
+
+		FCanvasTextItem TextItem(ScreenPos, FText::FromString(Instruction.Text), Font, Instruction.Color);
+		TextItem.Scale = FVector2D(FMath::Max(Instruction.FontScale, 0.0f));
+		TextItem.EnableShadow(FLinearColor::Black);
+		Canvas->DrawItem(TextItem);
+	}
+}
+
 USceneComponent* URigVMHost::GetOwningSceneComponent()
 {
 	return GetTypedOuter<USceneComponent>();
+}
+
+void URigVMHost::PostInitInstanceIfRequired()
+{
+	Variables.Refresh();
 }
 
 void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
@@ -839,47 +1142,55 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 	{
 		return;
 	}
+	
 	if(VM == nullptr)
 	{
 		return;
 	}
 
-	const bool bNativizedVMDisabled = AreNativizedVMsDisabled();
+	const bool bNativizedVMEnabled = AreNativizedVMsEnabled();
 
 	// GetNativizedClass can be pretty costly, let's try to skip this if it is not absolutely necessary
-	if(InNativizedClass == nullptr && !bNativizedVMDisabled)
+	if(InNativizedClass == nullptr && bNativizedVMEnabled)
 	{
-		if(!HasAnyFlags(RF_ClassDefaultObject))
+		const uint32 Hash = VM->GetVMHash(); 
+		if (LastNativizedVMHash.Get(0) == Hash && WeakNativizedVMClass.IsSet())
 		{
-			if(URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>())
-			{
-				if(CDO->VM)
-				{
-					if(CDO->VM->IsNativized())
-					{
-						InNativizedClass = CDO->VM->GetClass();
-					}
-					else
-					{
-						InNativizedClass = CDO->VM->GetNativizedClass(RigVMTypeUtils::GetExternalVariableDefs(GetExternalVariables()));
-					}
-				}
-			}
+			InNativizedClass = WeakNativizedVMClass.GetValue().Get();
 		}
 		else
 		{
-			InNativizedClass = VM->GetNativizedClass(RigVMTypeUtils::GetExternalVariableDefs(GetExternalVariables()));
+			const TArray<FRigVMExternalVariableDef> ExternalVariableDefs = RigVMTypeUtils::GetExternalVariableDefs(GetExternalVariables());
+			if(!HasAnyFlags(RF_ClassDefaultObject))
+			{
+				if(URigVM* SourceVM = GetSourceVM())
+				{
+					if(SourceVM->IsNativized())
+					{
+						InNativizedClass = SourceVM->GetClass();
+					}
+					else
+					{
+						InNativizedClass = SourceVM->GetNativizedClass(Hash);
+					}
+				}
+			}
+			else
+			{
+				InNativizedClass = VM->GetNativizedClass(Hash);
+			}
+
+			LastNativizedVMHash = Hash;
+			WeakNativizedVMClass = InNativizedClass;
 		}
-	}	
+	}
 
 	if(VM->IsNativized())
 	{
-		if((InNativizedClass == nullptr) || bNativizedVMDisabled)
+		if((InNativizedClass == nullptr) || !bNativizedVMEnabled)
 		{
-			const EObjectFlags PreviousFlags = VM->GetFlags();
-			VM->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
-			VM->MarkAsGarbage();
-			VM = NewObject<URigVM>(this, TEXT("RigVM_NVMA"), PreviousFlags);
+			VM = GetSourceVM();
+			GetRigVMExtendedExecuteContext().ResetNumExecutions();
 #if UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
 			ProfilingRunsLeft = 0;
 			AccumulatedCycles = 0;
@@ -888,43 +1199,65 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 	}
 	else
 	{
-		if(InNativizedClass && !bNativizedVMDisabled)
+		if(InNativizedClass && bNativizedVMEnabled)
 		{
-			const EObjectFlags PreviousFlags = VM->GetFlags();
-			VM->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
-			VM->MarkAsGarbage();
-			VM = NewObject<URigVM>(this, InNativizedClass, TEXT("RigVM_NVMB"), PreviousFlags);
-
+#if WITH_EDITOR
+			URigVM* SourceVM = VM;
+#endif
+			VM = InNativizedClass->GetDefaultObject<URigVM>();
 #if UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
 			ProfilingRunsLeft = 0;
 			AccumulatedCycles = 0;
 #endif
-		}
-	}
-	
-#if WITH_EDITOR
 
-	// if we are a nativized VM,
-	// let's set the bytecode for UI purposes.
-	// this is only used for traversing node from execute stack to node and back etc. 
-	// since the hash between nativized VM and current matches we assume the bytecode is identical as well.
-	if(VM->IsNativized())
-	{
-		if(URigVMNativized* NativizedVM = Cast<URigVMNativized>(VM))
-		{
-			URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>();
-			if (CDO && CDO->VM)
+#if WITH_EDITOR
+			// let's set the bytecode for UI purposes.
+			// this is only used for traversing node from execute stack to node and back etc. 
+			// since the hash between nativized VM and current matches we assume the bytecode is identical as well.
+			if(URigVMNativized* NativizedVM = Cast<URigVMNativized>(VM))
 			{
-				NativizedVM->SetByteCode(CDO->VM->GetByteCode());
+				NativizedVM->SetSourceVM(SourceVM);
 			}
+			GetRigVMExtendedExecuteContext().ResetNumExecutions();
+#endif
 		}
 	}
+}
+
+bool URigVMHost::AreNativizedVMsEnabled() const
+{
+#if WITH_EDITOR
+	return bEnableNativizedVMs && (CVarRigVMEnableNativizedVMs->GetInt() != 0);
+#else
+	return CVarRigVMEnableNativizedVMs->GetInt() != 0;
 #endif
 }
 
-bool URigVMHost::AreNativizedVMsDisabled()
+bool URigVMHost::CanSwapVMToNativized() const
 {
-	return (CVarRigVMDisableNativizedVMs->GetInt() != 0);
+	if (VM == nullptr)
+	{
+		return false;
+	}
+	
+	if (VM->IsNativized())
+	{
+		return true;
+	}
+
+	const uint32 Hash = VM->GetVMHash();
+	if (LastNativizedVMHash.Get(0) != Hash || !WeakNativizedVMClass.IsSet())
+	{
+		LastNativizedVMHash = Hash;
+		WeakNativizedVMClass = VM->GetNativizedClass(LastNativizedVMHash.GetValue());
+	}
+
+	if (WeakNativizedVMClass.IsSet())
+	{
+		return WeakNativizedVMClass.GetValue().IsValid();
+	}
+
+	return false;
 }
 
 #if WITH_EDITORONLY_DATA
@@ -949,6 +1282,18 @@ const FString URigVMHost::GetDebugExecutionString()
 #endif
 #endif
 
+void URigVMHost::SetRigVMExtendedExecuteContext(FRigVMExtendedExecuteContext* InRigVMExtendedExecuteContext)
+{
+	if (RigVMExtendedExecuteContext)
+	{
+		RigVMExtendedExecuteContext->Host = nullptr;
+	}
+	RigVMExtendedExecuteContext = InRigVMExtendedExecuteContext;
+	if (RigVMExtendedExecuteContext)
+	{
+		RigVMExtendedExecuteContext->Host = this;
+	}
+}
 
 UObject* URigVMHost::ResolveUserDefinedTypeById(const FString& InTypeName) const
 {
@@ -992,7 +1337,7 @@ void URigVMHost::PostInitInstance(URigVMHost* InCDO)
 
 	if(!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		if (ensure(InCDO))
+		if (InCDO)
 		{
 			ensure(VM == nullptr || VM == InCDO->GetVM());
 			if (VM == nullptr)	// some Engine Tests does not have the VM
@@ -1026,7 +1371,21 @@ void URigVMHost::PostInitInstance(URigVMHost* InCDO)
 	RequestInit();
 }
 
-void URigVMHost::GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContext& Context)
+void URigVMHost::PostInitProperties()
+{
+	// This call is replicating URigVMBlueprintGeneratedClass::PostInitInstance
+	Super::PostInitProperties();
+	
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		if (GeneratedBy)
+		{
+			PostInitInstance(nullptr);
+		}
+	}
+}
+
+void URigVMHost::GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContext& InContext)
 {
 	if (VM)
 	{
@@ -1092,6 +1451,48 @@ TArray<const UObject*> URigVMHost::GetUserDefinedDependencies(const TArray<const
 	return Dependencies;
 }
 
+const TArray<FString>& URigVMHost::GetRequiredPlugins() const
+{
+	return RequiredPlugins;
+}
+
+void URigVMHost::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InContext)
+{
+	RequiredPlugins.Reset();
+	if (VM)
+	{
+		VM->GetRequiredPlugins(RequiredPlugins);
+	}
+
+	const TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariables();
+	for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
+	{
+		if (!ExternalVariable.GetCPPTypeObject())
+		{
+			continue;
+		}
+		const FString PluginName = RigVMTypeUtils::GetPluginName(ExternalVariable.GetCPPTypeObject());
+		if (!PluginName.IsEmpty())
+		{
+			RequiredPlugins.AddUnique(PluginName);
+		}
+	}
+}
+
+#if WITH_EDITOR
+
+void URigVMHost::EnableNativizedVM(bool bEnable)
+{
+	if (bEnableNativizedVMs == bEnable)
+	{
+		return;
+	}
+	bEnableNativizedVMs = bEnable;
+	Initialize(true);
+}
+
+#endif
+
 void URigVMHost::HandleExecutionReachedExit(const FName& InEventName)
 {
 	if (bAccumulateTime)
@@ -1104,77 +1505,88 @@ TArray<FRigVMExternalVariable> URigVMHost::GetExternalVariablesImpl(bool bFallba
 {
 	TArray<FRigVMExternalVariable> ExternalVariables;
 
-	for (TFieldIterator<FProperty> PropertyIt(GetClass()); PropertyIt; ++PropertyIt)
+	if (GeneratedBy)
 	{
-		FProperty* Property = *PropertyIt;
-		if(Property->IsNative())
+		FRigVMPropertyBag& MutableVariables = const_cast<URigVMHost*>(this)->Variables;
+		ExternalVariables = GeneratedBy->GetExternalVariables();
+		for (FRigVMExternalVariable& Variable : ExternalVariables)
 		{
-			continue;
+			Variable.SetMemory(MutableVariables.GetDataByName<uint8>(Variable.GetName()));
 		}
-
-		FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Property, (UObject*)this);
-		if(!ExternalVariable.IsValid())
-		{
-			UE_LOG(LogRigVM, Warning, TEXT("%s: Property '%s' of type '%s' is not supported."), *GetClass()->GetName(), *Property->GetName(), *Property->GetCPPType());
-			continue;
-		}
-
-		ExternalVariables.Add(ExternalVariable);
 	}
+	else
+	{
+		for (TFieldIterator<FProperty> PropertyIt(GetClass()); PropertyIt; ++PropertyIt)
+		{
+			FProperty* Property = *PropertyIt;
+			if(Property->IsNative())
+			{
+				continue;
+			}
+
+			const FGuid Guid = Cast<UBlueprintGeneratedClass>(GetClass())->FindBlueprintPropertyGuidFromName(Property->GetFName());
+			FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Guid, Property, (UObject*)this);
+			if(!ExternalVariable.IsValid())
+			{
+				UE_LOGF(LogRigVM, Warning, "%ls: Property '%ls' of type '%ls' is not supported.", *GetClass()->GetName(), *Property->GetName(), *Property->GetCPPType());
+				continue;
+			}
+
+			ExternalVariables.Add(ExternalVariable);
+		}
 
 #if WITH_EDITOR
 
-	if (bFallbackToBlueprint)
-	{
-		// if we have a difference in the blueprint variables compared to us - let's 
-		// use those instead. the assumption here is that the blueprint is dirty and
-		// hasn't been compiled yet.
-		if (UBlueprint* Blueprint = Cast<UBlueprint>(GetClass()->ClassGeneratedBy))
+		if (bFallbackToBlueprint)
 		{
-			TArray<FRigVMExternalVariable> BlueprintVariables;
-			for (const FBPVariableDescription& VariableDescription : Blueprint->NewVariables)
+			// if we have a difference in the blueprint variables compared to us - let's 
+			// use those instead. the assumption here is that the blueprint is dirty and
+			// hasn't been compiled yet.
+			if (UBlueprint* Blueprint = Cast<UBlueprint>(GetClass()->ClassGeneratedBy))
 			{
-				FRigVMExternalVariable ExternalVariable = RigVMTypeUtils::ExternalVariableFromBPVariableDescription(VariableDescription, (UObject*)this);
-				if (ExternalVariable.TypeName.IsNone())
+				TArray<FRigVMExternalVariable> BlueprintVariables;
+				for (const FBPVariableDescription& VariableDescription : Blueprint->NewVariables)
 				{
-					continue;
+					FRigVMExternalVariable ExternalVariable = RigVMTypeUtils::ExternalVariableFromBPVariableDescription(VariableDescription, GetClass(),(UObject*)this);
+					if (ExternalVariable.GetBaseCPPType().IsNone())
+					{
+						continue;
+					}
+
+					ExternalVariable.SetMemory(nullptr);
+					BlueprintVariables.Add(ExternalVariable);
 				}
 
-				ExternalVariable.Memory = nullptr;
-				BlueprintVariables.Add(ExternalVariable);
-			}
-
-			if (ExternalVariables.Num() != BlueprintVariables.Num())
-			{
-				return BlueprintVariables;
-			}
-
-			TMap<FName, int32> NameMap;
-			for (int32 Index = 0; Index < ExternalVariables.Num(); Index++)
-			{
-				NameMap.Add(ExternalVariables[Index].Name, Index);
-			}
-
-			for (FRigVMExternalVariable BlueprintVariable : BlueprintVariables)
-			{
-				const int32* Index = NameMap.Find(BlueprintVariable.Name);
-				if (Index == nullptr)
+				if (ExternalVariables.Num() != BlueprintVariables.Num())
 				{
 					return BlueprintVariables;
 				}
 
-				FRigVMExternalVariable ExternalVariable = ExternalVariables[*Index];
-				if (ExternalVariable.bIsArray != BlueprintVariable.bIsArray ||
-					ExternalVariable.bIsPublic != BlueprintVariable.bIsPublic ||
-					ExternalVariable.TypeName != BlueprintVariable.TypeName ||
-					ExternalVariable.TypeObject != BlueprintVariable.TypeObject)
+				TMap<FName, int32> NameMap;
+				for (int32 Index = 0; Index < ExternalVariables.Num(); Index++)
 				{
-					return BlueprintVariables;
+					NameMap.Add(ExternalVariables[Index].GetName(), Index);
+				}
+
+				for (FRigVMExternalVariable BlueprintVariable : BlueprintVariables)
+				{
+					const int32* Index = NameMap.Find(BlueprintVariable.GetName());
+					if (Index == nullptr)
+					{
+						return BlueprintVariables;
+					}
+
+					FRigVMExternalVariable ExternalVariable = ExternalVariables[*Index];
+					if (!ExternalVariable.IsSameType(BlueprintVariable) ||
+						ExternalVariable.IsPublic() != BlueprintVariable.IsPublic())
+					{
+						return BlueprintVariables;
+					}
 				}
 			}
 		}
-	}
 #endif
+	}
 
 	return ExternalVariables;
 }
@@ -1188,13 +1600,26 @@ void URigVMHost::InstantiateVMFromCDO()
 		FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
 
 		URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>();
-		if (VM && CDO && CDO->VM)
+		URigVM* SourceVM = nullptr;
+		if (GeneratedBy && GeneratedBy->GetVM())
+		{
+			SourceVM = GeneratedBy->GetVM();
+		}
+		else if (CDO && CDO->VM)
+		{
+			SourceVM = CDO->VM;
+		}
+		else
+		{
+			ensure(false);
+		}
+		if (VM && SourceVM)
 		{
 			if(!VM->IsNativized())
 			{
-				ExtendedExecuteContext.WorkMemoryStorage = CDO->VM->GetDefaultWorkMemory();
-				ExtendedExecuteContext.DebugMemoryStorage = CDO->VM->GetDefaultDebugMemory();
-				ExtendedExecuteContext.VMHash = CDO->VM->GetVMHash();
+				ExtendedExecuteContext.WorkMemoryStorage = SourceVM->GetDefaultWorkMemory();
+				ExtendedExecuteContext.DebugMemoryStorage = FRigVMMemoryStorageStruct(ERigVMMemoryType::Invalid);
+				ExtendedExecuteContext.VMHash = SourceVM->GetVMHash();
 			}
 		}
 		else if (VM)
@@ -1215,17 +1640,15 @@ void URigVMHost::CopyExternalVariableDefaultValuesFromCDO()
 {
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>();
-		TArray<FRigVMExternalVariable> CurrentVariables = GetExternalVariablesImpl(false);
-		TArray<FRigVMExternalVariable> CDOVariables = CDO->GetExternalVariablesImpl(false);
-		if (ensure(CurrentVariables.Num() == CDOVariables.Num()))
+		TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GeneratedBy;
+		if (!RuntimeAsset)
 		{
-			for (int32 i=0; i<CurrentVariables.Num(); ++i)
-			{
-				FRigVMExternalVariable& Variable = CurrentVariables[i];
-				FRigVMExternalVariable& CDOVariable = CDOVariables[i];
-				Variable.Property->CopyCompleteValue(Variable.Memory, CDOVariable.Memory);
-			}
+			RuntimeAsset = GetClass();
+		}
+		
+		if (RuntimeAsset)
+		{
+			RuntimeAsset->InitializeVariables(this);
 		}
 	}
 }
@@ -1238,20 +1661,38 @@ void URigVMHost::InitializeFromCDO()
 		// similar to FControlRigBlueprintCompilerContext::CopyTermDefaultsToDefaultObject,
 		// where CDO is initialized from BP there,
 		// we initialize all other instances of Control Rig from the CDO here
-		URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>();
-
-		if ((VM == nullptr || VM != CDO->VM) && CDO->VM)
+		if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GeneratedBy)
 		{
-			VM = CDO->VM;
+			if ((VM == nullptr || VM != RuntimeAsset->GetVM()) && RuntimeAsset->GetVM())
+			{
+				VM = RuntimeAsset->GetVM();
+			}
+
+			PostInitInstanceIfRequired();
+
+			// copy draw container
+			DrawContainer = RuntimeAsset->GetDrawContainer();
+
+			// copy vm settings
+			VMRuntimeSettings = RuntimeAsset->GetVMRuntimeSettings();
 		}
+		else
+		{
+			URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>();
 
-		PostInitInstanceIfRequired();
+			if ((VM == nullptr || VM != CDO->VM) && CDO->VM)
+			{
+				VM = CDO->VM;
+			}
 
-		// copy draw container
-		DrawContainer = CDO->DrawContainer;
+			PostInitInstanceIfRequired();
 
-		// copy vm settings
-		VMRuntimeSettings = CDO->VMRuntimeSettings;
+			// copy draw container
+			DrawContainer = CDO->DrawContainer;
+
+			// copy vm settings
+			VMRuntimeSettings = CDO->VMRuntimeSettings;
+		}
 	}
 }
 
@@ -1340,18 +1781,18 @@ void URigVMHost::LogOnce(EMessageSeverity::Type InSeverity, int32 InInstructionI
 	{
 		case EMessageSeverity::Error:
 		{
-			UE_LOG(LogRigVM, Error, TEXT("%s"), *InMessage);
+			UE_LOGF(LogRigVM, Error, "%ls", *InMessage);
 			break;
 		}
 		case EMessageSeverity::PerformanceWarning:
 		case EMessageSeverity::Warning:
 		{
-			UE_LOG(LogRigVM, Warning, TEXT("%s"), *InMessage);
+			UE_LOGF(LogRigVM, Warning, "%ls", *InMessage);
 			break;
 		}
 		case EMessageSeverity::Info:
 		{
-			UE_LOG(LogRigVM, Display, TEXT("%s"), *InMessage);
+			UE_LOGF(LogRigVM, Display, "%ls", *InMessage);
 			break;
 		}
 		default:

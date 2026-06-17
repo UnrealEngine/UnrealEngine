@@ -225,7 +225,7 @@ void FTG_Editor::InitEditor(const EToolkitMode::Type Mode, const TSharedPtr< cla
 	DetailsViewArgs.bShowObjectLabel = false;
 	DetailsViewArgs.bHideSelectionTip = true;
 	DetailsViewArgs.NotifyHook = this;
-	DetailsViewArgs.ColumnWidth = 0.70;
+	DetailsViewArgs.ColumnWidth = 0.70f;
 	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 	DetailsView->OnFinishedChangingProperties().AddSP(this, &FTG_Editor::OnFinishedChangingProperties);
 
@@ -243,7 +243,7 @@ void FTG_Editor::InitEditor(const EToolkitMode::Type Mode, const TSharedPtr< cla
 	OutputViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	OutputViewArgs.bHideSelectionTip = true;
 	OutputViewArgs.NotifyHook = this;
-	OutputViewArgs.ColumnWidth = 0.70;
+	OutputViewArgs.ColumnWidth = 0.70f;
 	OutputView = PropertyEditorModule.CreateDetailView(OutputViewArgs);
 
 	OutputView->OnFinishedChangingProperties().AddSP(this, &FTG_Editor::OnFinishedChangingSettings);
@@ -252,7 +252,7 @@ void FTG_Editor::InitEditor(const EToolkitMode::Type Mode, const TSharedPtr< cla
 	ParameterViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	ParameterViewArgs.bHideSelectionTip = true;
 	ParameterViewArgs.NotifyHook = this;
-	ParameterViewArgs.ColumnWidth = 0.70;
+	ParameterViewArgs.ColumnWidth = 0.70f;
 	ParameterView = PropertyEditorModule.CreateDetailView(ParameterViewArgs);
 
 	UpdateParametersUI();
@@ -1544,7 +1544,7 @@ void FTG_Editor::RefreshDetailsView() const
 
 void FTG_Editor::SaveAsset_Execute()
 {
-	UE_LOG(LogTextureGraphEditor, Log, TEXT("Saving Texture Graph %s"), *GetEditingObjects()[0]->GetName());
+	UE_LOGF(LogTextureGraphEditor, Log, "Saving Texture Graph %ls", *GetEditingObjects()[0]->GetName());
 
 	// Extra nodes are replicated on asset save, to be saved in the underlying TextureGraph
 	ReplicateExtraNodes();
@@ -1557,7 +1557,7 @@ void FTG_Editor::SaveAsset_Execute()
 
 void FTG_Editor::SaveAssetAs_Execute()
 {
-	UE_LOG(LogTextureGraphEditor, Log, TEXT("Saving Texture Graph As %s"), *GetEditingObjects()[0]->GetName());
+	UE_LOGF(LogTextureGraphEditor, Log, "Saving Texture Graph As %ls", *GetEditingObjects()[0]->GetName());
 
 	// Extra nodes are replicated on asset save, to be saved in the underlying TextureGraph
 	ReplicateExtraNodes();

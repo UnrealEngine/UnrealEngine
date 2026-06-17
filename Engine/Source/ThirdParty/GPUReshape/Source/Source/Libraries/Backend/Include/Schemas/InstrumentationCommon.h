@@ -34,5 +34,6 @@ inline SetInstrumentationConfigMessage& operator|=(SetInstrumentationConfigMessa
     lhs.safeGuard |= rhs.safeGuard;
     lhs.detail |= rhs.detail;
     lhs.validationCoverage |= rhs.validationCoverage;
+    lhs.traceback |= rhs.traceback;
     return lhs;
 }

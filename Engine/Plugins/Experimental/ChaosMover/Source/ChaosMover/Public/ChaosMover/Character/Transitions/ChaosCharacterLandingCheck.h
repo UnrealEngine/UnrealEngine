@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ChaosMover/ChaosMovementModeTransition.h"
+#include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
 
 #include "ChaosCharacterLandingCheck.generated.h"
 
@@ -27,6 +28,13 @@ public:
 	/** Name of movement mode to transition to when landing on ground */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters)
 	FName TransitionToGroundMode;
+
+protected:
+	/** Create the event data we will use for the landed event*/
+	UE_API virtual TSharedPtr<FLandedEventData> AllocLandedEventData();
+	
+	/** Used to fill the landed event data before adding the Landed Event into the simulation */
+	UE_API virtual void PopulateLandedEventData(const FSimulationTickParams& Params, const FFloorCheckResult& FloorResult, FLandedEventData& OutLandedEvent);
 };
 
 #undef UE_API

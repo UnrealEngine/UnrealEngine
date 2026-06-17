@@ -7,7 +7,6 @@
 #include "Geo/Surfaces/NURBSSurface.h"
 #include "Math/MatrixH.h"
 #include "Mesh/Structure/Grid.h"
-#include "UI/Display.h"
 #include "Utils/Util.h"
 
 #include <algorithm>

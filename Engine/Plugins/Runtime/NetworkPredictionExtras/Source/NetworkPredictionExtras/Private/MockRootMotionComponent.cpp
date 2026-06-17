@@ -12,7 +12,6 @@
 #include "Services/NetworkPredictionService_Finalize.inl"
 #include "Services/NetworkPredictionService_Input.inl"
 #include "Services/NetworkPredictionService_Interpolate.inl"
-#include "Services/NetworkPredictionService_Physics.inl"
 #include "Services/NetworkPredictionService_Rollback.inl"
 #include "Services/NetworkPredictionService_ServerRPC.inl"
 
@@ -140,7 +139,7 @@ UMockRootMotionSource* UMockRootMotionComponent::CreateRootMotionSource(TSubclas
 		return NewObject<UMockRootMotionSource>(this, ClassPtr);
 	}
 	
-	UE_LOG(LogNetworkPrediction, Warning, TEXT("CreateRootMotionSource called with null class"));
+	UE_LOGF(LogNetworkPrediction, Warning, "CreateRootMotionSource called with null class");
 	return nullptr;
 }
 
@@ -152,7 +151,7 @@ void UMockRootMotionComponent::Input_PlayRootMotionSourceByClass(TSubclassOf<UMo
 	}
 	else
 	{
-		UE_LOG(LogNetworkPrediction, Warning, TEXT("Input_PlayRootMotionSourceByClass called with null class"));
+		UE_LOGF(LogNetworkPrediction, Warning, "Input_PlayRootMotionSourceByClass called with null class");
 	}
 }
 
@@ -160,7 +159,7 @@ void UMockRootMotionComponent::Input_PlayRootMotionSource(UMockRootMotionSource*
 {
 	if (!Source || !Source->IsValidRootMotionSource())
 	{
-		UE_LOG(LogNetworkPrediction, Warning, TEXT("Invalid Source (%s) in call to Input_PlayRootMotionSource"), *GetNameSafe(Source));
+		UE_LOGF(LogNetworkPrediction, Warning, "Invalid Source (%ls) in call to Input_PlayRootMotionSource", *GetNameSafe(Source));
 		return;
 	}
 
@@ -194,7 +193,7 @@ void UMockRootMotionComponent::PlayRootMotionSource(UMockRootMotionSource* Sourc
 {
 	if (!Source || !Source->IsValidRootMotionSource())
 	{
-		UE_LOG(LogNetworkPrediction, Warning, TEXT("Invalid Source (%s) in call to Input_PlayRootMotionSource"), *GetNameSafe(Source));
+		UE_LOGF(LogNetworkPrediction, Warning, "Invalid Source (%ls) in call to Input_PlayRootMotionSource", *GetNameSafe(Source));
 		return;
 	}
 
@@ -238,7 +237,7 @@ void UMockRootMotionComponent::PlayRootMotionSourceByClass(TSubclassOf<UMockRoot
 	}
 	else
 	{
-		UE_LOG(LogNetworkPrediction, Warning, TEXT("PlayRootMotionSourceByClass called with null class"));
+		UE_LOGF(LogNetworkPrediction, Warning, "PlayRootMotionSourceByClass called with null class");
 	}
 }
 
@@ -271,7 +270,7 @@ UMockRootMotionSource* UMockRootMotionComponent::ResolveRootMotionSource(int32 I
 	UClass* ClassObj = Cast<UClass>(Obj);
 	if (ClassObj == nullptr || !ClassObj->IsChildOf(UMockRootMotionSource::StaticClass()))
 	{
-		UE_LOG(LogNetworkPrediction, Warning, TEXT("Resolved object %s is not a subclass of URootMotionSource"), *GetNameSafe(Obj));
+		UE_LOGF(LogNetworkPrediction, Warning, "Resolved object %ls is not a subclass of URootMotionSource", *GetNameSafe(Obj));
 		return nullptr;
 	}
 

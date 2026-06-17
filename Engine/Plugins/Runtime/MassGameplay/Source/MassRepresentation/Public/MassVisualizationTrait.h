@@ -4,6 +4,7 @@
 
 #include "MassEntityTraitBase.h"
 #include "MassRepresentationTypes.h"
+#include "MassSkinnedMeshRepresentationTypes.h"
 #include "MassRepresentationFragments.h"
 #include "GameFramework/Actor.h"
 #include "MassVisualizationTrait.generated.h"
@@ -25,6 +26,10 @@ public:
 	/** Instanced static mesh information for this agent */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
 	mutable FStaticMeshInstanceVisualizationDesc StaticMeshInstanceDesc;
+
+	/** Instanced skinned mesh information for this agent */
+	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
+	mutable FSkinnedMeshInstanceVisualizationDesc SkinnedMeshInstanceDesc;
 
 	/** Actor class of this agent when spawned in high resolution*/
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
@@ -85,7 +90,17 @@ protected:
 	 * @param bStaticMeshDeterminedInvalid if StaticMeshInstanceDesc has already been determined invalid then bStaticMeshDeterminedInvalid
 	 *	can be set to `true` to skip the redundant check.
 	 */
+	UE_DEPRECATED(5.8, "Please use SanitizeMeshParams version for ISKM Support")
 	UE_API virtual void SanitizeParams(FMassRepresentationParameters& InOutParams, const bool bStaticMeshDeterminedInvalid = false) const;
+
+	/**
+	 * Tests whether StaticMeshInstanceDesc and SkinnedMeshInstanceDesc are valid and if not cleans up InOutParams for those occurrences.
+	 * @param bStaticMeshDeterminedInvalid if StaticMeshInstanceDesc has already been determined invalid then bStaticMeshDeterminedInvalid
+	 *	can be set to `true` to skip the redundant check.
+	 * @param bSkinnedMeshDeterminedInvalid if SkinnedMeshInstanceDesc has already been determined invalid then bSkinnedMeshDeterminedInvalid
+	 *	can be set to `true` to skip the redundant check.
+	 */
+	UE_API virtual void SanitizeMeshParams(FMassRepresentationParameters& InOutParams, const bool bStaticMeshDeterminedInvalid = false, const bool bSkinnedMeshDeterminedInvalid = false) const;
 
 	UE_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR

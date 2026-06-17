@@ -33,6 +33,8 @@
 #include "ContentStreaming.h"
 #include "PropertyPairsMap.h"
 #include "UnrealEngine.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
+#include "Physics/PhysicsReplicationQuantization.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
@@ -52,6 +54,7 @@
 #include "MeshUVChannelInfo.h"
 #include "PrimitiveSceneDesc.h"
 #include "PSOPrecacheMaterial.h"
+#include "PSOPrecacheSettings.h"
 #include "MaterialCachedData.h"
 #include "MaterialShared.h"
 #include "MarkActorRenderStateDirtyTask.h"
@@ -60,6 +63,8 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PrimitiveComponentHelper.h"
 #include "Materials/MaterialInterface.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
+#include "AutoRTFM.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PrimitiveComponent)
 
@@ -358,6 +363,7 @@ UPrimitiveComponent::UPrimitiveComponent(const FObjectInitializer& ObjectInitial
 	bVisibleInReflectionCaptures = true;
 	bVisibleInRealTimeSkyCaptures = true;
 	bVisibleInRayTracing = true;
+	bVisibleInReflections = true;
 	bRenderInMainPass = true;
 	bRenderInDepthPass = true;
 	VisibilityId = INDEX_NONE;
@@ -398,18 +404,14 @@ UPrimitiveComponent::UPrimitiveComponent(const FObjectInitializer& ObjectInitial
 	bWantsOnUpdateTransform = true;
 
 	bCachedAllCollideableDescendantsRelative = false;
-	bAttachedToStreamingManagerAsStatic = false;
-	bAttachedToStreamingManagerAsDynamic = false;
-	bHandledByStreamingManagerAsDynamic = false;
-	bIgnoreStreamingManagerUpdate = false;
-	bAttachedToCoarseMeshStreamingManager = false;
+	SetAttachedToStreamingManagerAsStatic(false);
+	SetAttachedToStreamingManagerAsDynamic(false);
+	SetHandledByStreamingManagerAsDynamic(false);
+	SetIgnoreStreamingManagerUpdate(false);	
 	bBulkReregister = false;
 	LastCheckedAllCollideableDescendantsTime = 0.f;
 
-#if UE_WITH_PSO_PRECACHING
-	bPSOPrecacheCalled = false;
-	PSOPrecacheRequestPriority = EPSOPrecachePriority::Medium;
-#endif // UE_WITH_PSO_PRECACHING
+	PSOPrecacheComponentData.Reset();
 	
 	bApplyImpulseOnDamage = true;
 	bReplicatePhysicsToAutonomousProxy = true;
@@ -418,6 +420,7 @@ UPrimitiveComponent::UPrimitiveComponent(const FObjectInitializer& ObjectInitial
 
 #if WITH_EDITOR
 	bAlwaysAllowTranslucentSelect = false;
+	bRegisteredForNavigation = false;
 
 	OverlayColor = FColor(ForceInitToZero);
 	
@@ -503,6 +506,11 @@ bool UPrimitiveComponent::HasStaticLighting() const
 	return ((Mobility == EComponentMobility::Static) || GetLightmapType() == ELightmapType::ForceSurface) && SupportsStaticLighting();
 }
 
+UStreamableRenderAsset* UPrimitiveComponent::GetStreamableNaniteAsset() const
+{
+	return {};
+}
+
 void UPrimitiveComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
 {
 	if (CanSkipGetTextureStreamingRenderAssetInfo())
@@ -535,7 +543,7 @@ void UPrimitiveComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelCont
 				if (MaterialInterface)
 				{
 					MaterialData.Material = MaterialInterface;
-					LevelContext.ProcessMaterial(Bounds, MaterialData, Bounds.SphereRadius, OutStreamingRenderAssets, bIsValidTextureStreamingBuiltData, this);
+					LevelContext.ProcessMaterial(Bounds, MaterialData, Bounds.SphereRadius, OutStreamingRenderAssets, bIsValidTextureStreamingBuiltData);
 				}
 				// Remove all instances of this material in case there were duplicates.
 				UsedMaterials.RemoveSwap(MaterialInterface, EAllowShrinking::No);
@@ -578,38 +586,7 @@ bool UPrimitiveComponent::BuildTextureStreamingData(ETextureStreamingBuildType B
 
 void UPrimitiveComponent::GetStreamingRenderAssetInfoWithNULLRemoval(FStreamingTextureLevelContext& LevelContext, TArray<struct FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
 {
-	// Ignore components that are fully initialized but have no scene proxy (hidden primitive or non game primitive)
-	if (!IsRegistered() || !IsRenderStateCreated() || SceneProxy)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UPrimitiveComponent::GetStreamingRenderAssetInfoWithNULLRemoval);
-
-		GetStreamingRenderAssetInfo(LevelContext, OutStreamingRenderAssets);
-		for (int32 Index = 0; Index < OutStreamingRenderAssets.Num(); Index++)
-		{
-			const FStreamingRenderAssetPrimitiveInfo& Info = OutStreamingRenderAssets[Index];
-			if (!Info.RenderAsset || !Info.RenderAsset->IsStreamable())
-			{
-				OutStreamingRenderAssets.RemoveAtSwap(Index--, EAllowShrinking::No);
-			}
-			else
-			{
-#if DO_CHECK
-				ensure(Info.TexelFactor >= 0.f
-					|| Info.RenderAsset->IsA<UStaticMesh>()
-					|| Info.RenderAsset->IsA<USkeletalMesh>()
-					|| (Info.RenderAsset->IsA<UTexture>() && Info.RenderAsset->GetLODGroupForStreaming() == TEXTUREGROUP_Terrain_Heightmap));
-#endif
-
-				// Other wise check that everything is setup right. If the component is not yet registered, then the bound data is irrelevant.
-				const bool bCanBeStreamedByDistance = Info.CanBeStreamedByDistance(IsRegistered());
-
-				if (!bForceMipStreaming && !bCanBeStreamedByDistance && Info.TexelFactor >= 0.f)
-				{
-					OutStreamingRenderAssets.RemoveAtSwap(Index--, EAllowShrinking::No);
-				}
-			}
-		}
-	}
+	OutStreamingRenderAssets = LevelContext.GetStreamingRenderAssetInfoWithNULLRemoval(GetPrimitiveComponentInterface());
 }
 
 void UPrimitiveComponent::GetUsedTextures(TArray<UTexture*>& OutTextures, EMaterialQualityLevel::Type QualityLevel)
@@ -700,6 +677,9 @@ void UPrimitiveComponent::OnRegister()
 		if (bNavRelevant)
 		{
 			FNavigationSystem::OnComponentRegistered(*this);
+#if WITH_EDITOR
+			bRegisteredForNavigation = true;
+#endif
 		}
 	}
 	else
@@ -716,7 +696,7 @@ void UPrimitiveComponent::OnRegister()
 #endif
 
 	// Update our Owner's LastRenderTime
-	SetLastRenderTime(SceneData.LastRenderTime);
+	SetLastRenderTime(SceneData.GetLastRenderTime());
 }
 
 
@@ -735,19 +715,48 @@ void UPrimitiveComponent::OnUnregister()
 	Super::OnUnregister();
 
 	// Unregister only has effect on dynamic primitives (as static ones are handled when the level visibility changes).
-	if (bAttachedToStreamingManagerAsDynamic || bAttachedToCoarseMeshStreamingManager)
+	if (IsAttachedToStreamingManagerAsDynamic())
 	{
 		IStreamingManager::Get().NotifyPrimitiveDetached(this);
 	}
 
-	if (bCanEverAffectNavigation)
+
+#if WITH_EDITOR
+
+	// This is necessary because, due to the SimpleConstructionScript system, it will register this component with default property values before having the correct serialized property values applied.
+	// This was leading to this component registering itself with the navigation octree when it was not supposed to and never knowing to remove itself.
+	// When this bCanEverAffectNavigation was being set, the order of events was:
+	// 1. OnUnregister the object with the old property value.
+	// 2. Change the property value.
+	// 3. OnRegister the object with the new property value.
+	// 4. UActorComponent::ConsolidatedPostEditChange gets called which...
+	//     a. Calls OnUnregister on and destroys the old component.
+	//     b. Creates a new component with default property values.
+	//     c. Calls OnRegister on the new component with the default property values. <=== Source of the bug.
+	//     d. Serializes in the correct property values.
+	//     e. Calls OnUnregister with the correct property value, which has lost what happened during the OnRegister.
+	//     f. Calls OnRegister again with the correct property value.
+	// This was written up in UE-350551.
+
+	const bool bUnregisterNavigation = (bCanEverAffectNavigation || bRegisteredForNavigation);
+#else
+	const bool bUnregisterNavigation = bCanEverAffectNavigation;
+#endif
+
+	if (bUnregisterNavigation)
 	{
 		FNavigationSystem::OnComponentUnregistered(*this);
 	}
 
 #if WITH_EDITOR
+	bRegisteredForNavigation = false;
+#endif
+
+#if WITH_EDITOR
 	FStaticLightingSystemInterface::OnPrimitiveComponentUnregistered.Broadcast(this);
 #endif
+
+	PSOPrecacheComponentData.Reset();
 }
 
 FPrimitiveComponentInstanceData::FPrimitiveComponentInstanceData(const UPrimitiveComponent* SourceComponent)
@@ -877,7 +886,7 @@ void UPrimitiveComponent::OnCreatePhysicsState()
 	// if we have a scene, we don't want to disable all physics and we have no bodyinstance already
 	if(!BodyInstance.IsValidBodyInstance())
 	{
-		//UE_LOG(LogPrimitiveComponent, Warning, TEXT("Creating Physics State (%s : %s)"), *GetNameSafe(GetOuter()),  *GetName());
+		//UE_LOGF(LogPrimitiveComponent, Warning, "Creating Physics State (%ls : %ls)", *GetNameSafe(GetOuter()),  *GetName());
 
 		if (AlwaysCreatePhysicsStateConversionHackCVar > 0)
 		{
@@ -905,7 +914,7 @@ void UPrimitiveComponent::OnCreatePhysicsState()
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if ((BodyInstance.GetCollisionEnabled() != ECollisionEnabled::NoCollision) && (FMath::IsNearlyZero(BodyScale.X) || FMath::IsNearlyZero(BodyScale.Y) || FMath::IsNearlyZero(BodyScale.Z)))
 			{
-				UE_LOG(LogPhysics, Warning, TEXT("Scale for %s has a component set to zero, which will result in a bad body instance. Scale:%s Package:%s"), *GetPathNameSafe(this), *BodyScale.ToString(), *GetPackage()->GetName());
+				UE_LOGF(LogPhysics, Warning, "Scale for %ls has a component set to zero, which will result in a bad body instance. Scale:%ls Package:%ls", *GetPathNameSafe(this), *BodyScale.ToString(), *GetPackage()->GetName());
 				
 				// User warning has been output - fix up the scale to be valid for physics
 				BodyTransform.SetScale3D(FVector(
@@ -919,8 +928,11 @@ void UPrimitiveComponent::OnCreatePhysicsState()
 			// Create the body.
 			BodyInstance.InitBody(BodySetup, BodyTransform, this, GetWorld()->GetPhysicsScene());		
 #if UE_ENABLE_DEBUG_DRAWING
-			SendRenderDebugPhysics();
-#endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			if (!IsAsyncCreatePhysicsStateRunning())
+			{
+				SendRenderDebugPhysics();
+			}
+#endif // UE_ENABLE_DEBUG_DRAWING
 
 #if WITH_EDITOR
 			// Make sure we have a valid body instance here. As we do not keep BIs with no collision shapes at all,
@@ -932,7 +944,7 @@ void UPrimitiveComponent::OnCreatePhysicsState()
 				float MassDifference =  RealMass - CalcedMass;
 				if (RealMass > 1.0f && FMath::Abs(MassDifference) > 0.1f)
 				{
-					UE_LOG(LogPhysics, Log, TEXT("Calculated mass differs from real mass for %s:%s. Mass: %f  CalculatedMass: %f"),
+					UE_LOGF(LogPhysics, Log, "Calculated mass differs from real mass for %ls:%ls. Mass: %f  CalculatedMass: %f",
 						GetOwner() != NULL ? *GetOwner()->GetName() : TEXT("NoActor"),
 						*GetName(), RealMass, CalcedMass);
 				}
@@ -953,13 +965,30 @@ void UPrimitiveComponent::OnCreatePhysicsState()
 
 	if (!IsAsyncCreatePhysicsStateRunning())
 	{
+		// Update per-frame physics quantization registration
+		UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/true);
+
 		OnComponentPhysicsStateChanged.Broadcast(this, EComponentPhysicsStateChange::Created);
 	}
+}
+
+void UPrimitiveComponent::OnAsyncCreatePhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects)
+{
+	BodyInstance.CachePhysicsCreationInputs(this)->GetReferencedObjects(OutRootedObjects);
 }
 
 void UPrimitiveComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
 {
 	check(IsPhysicsStateCreated());
+
+	BodyInstance.ClearCachedPhysicsCreationInputs();
+
+#if UE_ENABLE_DEBUG_DRAWING
+	SendRenderDebugPhysics();
+#endif
+
+	// Update per-frame physics quantization registration
+	UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/true);
 
 	OnComponentPhysicsStateChanged.Broadcast(this, EComponentPhysicsStateChange::Created);
 
@@ -1010,10 +1039,9 @@ void UPrimitiveComponent::ConditionalNotifyStreamingPrimitiveUpdated_Concurrent(
 	// It is based on a design where each component must either have bHandledByStreamingManagerAsDynamic or bAttachedToStreamingManagerAsStatic set.
 	// If this is not the case, then the component has never been handled before.
 	// The bIgnoreStreamingManagerUpdate flag is used to prevent handling component that are already in the update list or that don't have streaming data.
-	if (!bIgnoreStreamingManagerUpdate && (Mobility != EComponentMobility::Static || bHandledByStreamingManagerAsDynamic || (!bAttachedToStreamingManagerAsStatic && OwnerLevelHasRegisteredStaticComponentsInStreamingManager(GetOwner()))))
+	if (!IsIgnoreStreamingManagerUpdate() && (Mobility != EComponentMobility::Static || IsHandledByStreamingManagerAsDynamic() || (!IsAttachedToStreamingManagerAsStatic() && OwnerLevelHasRegisteredStaticComponentsInStreamingManager(GetOwner()))))
 	{
-		FStreamingManagerCollection* Collection = IStreamingManager::Get_Concurrent();
-		if (Collection)
+		if (FStreamingManagerCollection* Collection = IStreamingManager::Get_Concurrent())
 		{
 			Collection->NotifyPrimitiveUpdated_Concurrent(this);
 		}
@@ -1023,6 +1051,11 @@ void UPrimitiveComponent::ConditionalNotifyStreamingPrimitiveUpdated_Concurrent(
 bool UPrimitiveComponent::IsWelded() const
 {
 	return BodyInstance.WeldParent != nullptr;
+}
+
+void UPrimitiveComponent::OnRenderAssetFirstLodChange(const UStreamableRenderAsset* RenderAsset, int32 FirstLodIndex)
+{
+	// Implementation not required.
 }
 
 void UPrimitiveComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
@@ -1049,9 +1082,12 @@ void UPrimitiveComponent::SendPhysicsTransform(ETeleportType Teleport)
 	BodyInstance.UpdateBodyScale(GetComponentTransform().GetScale3D());
 }
 
-void UPrimitiveComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
+void UPrimitiveComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects)
 {
 	check(AllowsAsyncPhysicsStateDestruction());
+
+	// Update per-frame physics quantization registration
+	UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/false);
 
 	// we remove welding related to this component
 	UnWeldFromParent();
@@ -1065,7 +1101,7 @@ void UPrimitiveComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
 	AsyncTermBodyPayload = BodyInstance.StartAsyncTermBody_GameThread();
 	check(!BodyInstance.IsValidBodyInstance());
 	
-	Super::OnAsyncDestroyPhysicsStateBegin_GameThread();
+	Super::OnAsyncDestroyPhysicsStateBegin_GameThread(OutRootedObjects);
 }
 
 bool UPrimitiveComponent::OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout)
@@ -1106,6 +1142,9 @@ void UPrimitiveComponent::CollectBodySetupsWithPhysicsMeshesToCreate(TSet<UBodyS
 
 void UPrimitiveComponent::OnDestroyPhysicsState()
 {
+	// Update per-frame physics quantization registration
+	UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(this, /*bRegister*/false);
+
 	// we remove welding related to this component
 	UnWeldFromParent();
 	UnWeldChildren();
@@ -1301,6 +1340,13 @@ void UPrimitiveComponent::Serialize(FArchive& Ar)
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 #endif
+
+	if (Ar.IsLoading())
+	{
+		//Reset the CPD arrays in Serialize to avoid a race condition between PostLoad (Game thread) and FObjectInitializer::InitProperties (async loading thread)
+		ResetCustomPrimitiveData();
+	}
+
 }
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -1335,7 +1381,7 @@ void UPrimitiveComponent::MigratePhysicsState(FArchive& Ar)
 
 		if (MigratedStateDataBuffer->GetDataAsByteArrayRef().IsEmpty())
 		{
-			UE_LOG(LogPrimitiveComponent, Verbose, TEXT("Migrated an empty physics state (this can be expected) | [%s] will use its default physics state or the one already had | Migration Context [%s]."), *GetPathNameSafe(this), ToString(ObjMigrationRecvType));
+			UE_LOGF(LogPrimitiveComponent, Verbose, "Migrated an empty physics state (this can be expected) | [%ls] will use its default physics state or the one already had | Migration Context [%ls].", *GetPathNameSafe(this), ToString(ObjMigrationRecvType));
 			return;
 		}
 
@@ -1378,12 +1424,20 @@ void UPrimitiveComponent::MigratePhysicsState(FArchive& Ar)
 			Chaos::FSerializedDataBufferPtr RawMigratedData = PhysicsScene ? PhysicsScene->PopPendingSerializedStateForObject(this) : nullptr;
 			if (!ensure(!RawMigratedData))
 			{
-				UE_LOG(LogPrimitiveComponent, Error, TEXT("[%hs] Attempted to migrated an object physics state, before processing a previous pending physics state| Discarding pending physics state and sending an empty one..."), __func__);
+				UE_LOGF(LogPrimitiveComponent, Error, "[%s] Attempted to migrated an object physics state, before processing a previous pending physics state| Discarding pending physics state and sending an empty one...", __func__);
 			}
 
 			// We need to serialize an empty buffer as array, so we can handle this case during the load phase post migration
 			Chaos::FSerializedDataBuffer EmptyPhysicsState;
 			Ar << EmptyPhysicsState;
+		}
+
+		if (ObjMigrationSendType == EObjectMigrationSendType::ReassignOwnership)
+		{
+			if (FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this))
+			{
+				PhysicsScene->RemoveFromComponentOwnerMigratedSet(TObjectPtr<AActor>(GetOwner()).GetRemoteId());
+			}
 		}
 	}
 }
@@ -1417,7 +1471,7 @@ void UPrimitiveComponent::ApplyMigratedPhysicsState(Chaos::FSerializedDataBuffer
 
 		if (ensure(MigratedStateHeader.IsValid()))
 		{
-			UE_LOG(LogPrimitiveComponent, Verbose, TEXT("[%hs] Applying migrated physics state | Data context [%s]"), __func__, Chaos::LexToString(MigratedStateHeader.DataContext));
+			UE_LOGF(LogPrimitiveComponent, Verbose, "[%s] Applying migrated physics state | Data context [%ls]", __func__, Chaos::LexToString(MigratedStateHeader.DataContext));
 
 			MigratedState.ApplyDataToElement(BodyInstance);
 		}	
@@ -1447,8 +1501,16 @@ void UPrimitiveComponent::PostMigrate(const struct FUObjectMigrationContext& Mig
 				
 				if (!ensure(!RawMigratedData))
 				{
-					UE_LOG(LogPrimitiveComponent, Error, TEXT("[%hs] Received a loaned object that destroyed our physics state, but we still have pending data to process. This should not happen..."), __func__);
+					UE_LOGF(LogPrimitiveComponent, Error, "[%s] Received a loaned object that destroyed our physics state, but we still have pending data to process. This should not happen...", __func__);
 				}
+			}
+		}
+
+		if (RecvType == EObjectMigrationRecvType::AssignedOwnership)
+		{
+			if (FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this))
+			{
+				PhysicsScene->AddToComponentOwnerMigratedSet(TObjectPtr<AActor>(GetOwner()).GetRemoteId());
 			}
 		}
 
@@ -1587,7 +1649,7 @@ bool UPrimitiveComponent::CanEditChange(const FProperty* InProperty) const
 	{
 		const FName PropertyName = InProperty->GetFName();
 
-		static FName LightmassSettingsName = TEXT("LightmassSettings");
+		static FName LightmassSettingsName = "LightmassSettings";
 		static FName SingleSampleShadowFromStationaryLightsName = GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bSingleSampleShadowFromStationaryLights);
 		static FName IndirectLightingCacheQualityName = GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, IndirectLightingCacheQuality);
 		static FName CastCinematicShadowName = GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bCastCinematicShadow);
@@ -1635,9 +1697,9 @@ bool UPrimitiveComponent::CanEditChange(const FProperty* InProperty) const
 
 void UPrimitiveComponent::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
-	const FName NAME_Scale3D(TEXT("Scale3D"));
-	const FName NAME_Scale(TEXT("Scale"));
-	const FName NAME_Translation(TEXT("Translation"));
+	const FName NAME_Scale3D("Scale3D");
+	const FName NAME_Scale("Scale");
+	const FName NAME_Translation("Translation");
 
 	for( FEditPropertyChain::TIterator It(PropertyChangedEvent.PropertyChain.GetHead()); It; ++It )
 	{
@@ -1788,8 +1850,6 @@ void UPrimitiveComponent::PostLoad()
 		SetLightmapType(ELightmapType::Default);
 	}
 
-	// Setup the default here
-	ResetCustomPrimitiveData();
 }
 
 void UPrimitiveComponent::PostDuplicate(bool bDuplicateForPIE)
@@ -1890,9 +1950,69 @@ void UPrimitiveComponent::PreSave(FObjectPreSaveContext ObjectSaveContext)
 void UPrimitiveComponent::BeginDestroy()
 {
 	// Whether static or dynamic, all references need to be freed
-	if (IsAttachedToStreamingManager() || bAttachedToCoarseMeshStreamingManager)
+	if (IsAttachedToStreamingManager())
 	{
 		IStreamingManager::Get().NotifyPrimitiveDetached(this);
+	}
+
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		// SSAM uses lock-free atomics + queues whose closed-code clones the AutoRTFM compiler
+		// cannot emit. The atomic accesses (Exchange, IsStale) must run from the open;
+		// OnCommit must be registered from the closed (OnCommit from inside an open nest
+		// runs immediately, defeating the deferral). Reconstruction (StaticConstructObject_Internal)
+		// snapshots the full UObject memory via RecordOpenWrite before BeginDestroy, so the
+		// Exchange below is implicitly rolled back on abort. The queue push to
+		// RecoverMissedUnregister is global state outside that snapshot, so we defer it to
+		// commit via AutoRTFM::OnCommit -- which from closed code is a no-op outside transactions
+		// (work runs immediately) and deferred to commit otherwise.
+
+		// Capture-and-clear in one atomic op so the leak check sees a stable snapshot. A real
+		// leak is a captured handle that's sentinel-valid AND still points at a live slot
+		// (not stale); stale or default-invalid captures mean cleanup already happened or
+		// never registered.
+		const FSSAMPrimitiveHandle CapturedSSAMHandle = AutoRTFM::Open([&]
+		{
+			return SSAMPrimitiveHandle.Exchange(FSSAMPrimitiveHandle{});
+		});
+
+		// IsValid is a non-atomic SlotIndex check -- safe to call from closed. IsStale reaches
+		// into the SSAM handle table's atomic generation counter, so it must run from the open.
+		bool bMissedUnregister = false;
+		if (CapturedSSAMHandle.IsValid())
+		{
+			const bool bStale = AutoRTFM::Open([&]
+			{
+				return CapturedSSAMHandle.IsStale();
+			});
+			bMissedUnregister = !bStale;
+		}
+
+		if (bMissedUnregister)
+		{
+			// Downgraded from ensureMsgf and rate-limited to once per session: a live SSAM handle
+			// at BeginDestroy is recoverable here (we queue the unregister below) and signaling
+			// it as an ensure produced noise on lifecycles where component teardown legitimately
+			// races scene proxy teardown. Logging once keeps the underlying lifecycle bug visible
+			// without flooding logs when many components hit the same path.
+			static bool bLoggedOnce = false;
+			if (!bLoggedOnce)
+			{
+				bLoggedOnce = true;
+				UE_LOGF(LogPrimitiveComponent, Warning,
+					"Component '%ls' held a live SSAM handle at BeginDestroy -- Unregister was missed. "
+					"This component should be created and destroyed alongside its scene proxy. "
+					"Further occurrences this session will be suppressed.",
+					*GetPathName());
+			}
+
+			// Queue an unregister so the streaming arrays drop their references and the slot is
+			// reclaimed instead of being leaked.
+			AutoRTFM::OnCommit([CapturedSSAMHandle]
+			{
+				FSimpleStreamableAssetManager::RecoverMissedUnregister(CapturedSSAMHandle);
+			});
+		}
 	}
 
 	OnComponentPhysicsStateChanged.RemoveDynamic(this, &UPrimitiveComponent::HandlePostMigrationPhysicsStateChanged);
@@ -1901,16 +2021,6 @@ void UPrimitiveComponent::BeginDestroy()
 
 	// Use a fence to keep track of when the rendering thread executes this scene detachment.
 	DetachFence.BeginFence();
-	
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-	AActor* Owner = GetOwner();
-	if(Owner)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Owner->DetachFence.BeginFence();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-#endif
 }
 
 void UPrimitiveComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
@@ -2005,7 +2115,10 @@ bool UPrimitiveComponent::ShouldComponentAddToScene() const
 	const bool bIsTemporarilyHiddenInEditor = false;
 #endif
 
-	return bSceneAdd && (ShouldRender() || (CastShadow && bCastHiddenShadow && !bIsHiddenInEditor) || bAffectIndirectLightingWhileHidden || bRayTracingFarField);
+	return bSceneAdd && (ShouldRender() ||
+						 (CastShadow && bCastHiddenShadow && !bIsHiddenInEditor) ||
+						 (bAffectDynamicIndirectLighting && bAffectIndirectLightingWhileHidden && !bIsHiddenInEditor) ||
+						 bRayTracingFarField);
 }
 
 bool UPrimitiveComponent::ShouldCreatePhysicsState() const
@@ -2027,7 +2140,7 @@ bool UPrimitiveComponent::ShouldCreatePhysicsState() const
 				const ECollisionEnabled::Type CollisionEnabled = GetCollisionEnabled();
 				if (CollisionEnabled == ECollisionEnabled::NoCollision || CollisionEnabled == ECollisionEnabled::QueryOnly)
 				{
-					UE_LOG(LogPhysics, Warning, TEXT("Invalid Simulate Options: Body (%s) is set to simulate physics but Collision Enabled is incompatible"), *GetReadableName());
+					UE_LOGF(LogPhysics, Warning, "Invalid Simulate Options: Body (%ls) is set to simulate physics but Collision Enabled is incompatible", *GetReadableName());
 				}
 			}
 		}
@@ -2487,7 +2600,7 @@ UMaterialInstanceDynamic* UPrimitiveComponent::CreateAndSetMaterialInstanceDynam
 	}
 	else if (!MaterialInstance)
 	{
-		UE_LOG(LogPrimitiveComponent, Warning, TEXT("CreateAndSetMaterialInstanceDynamic on %s: Material index %d is invalid."), *GetPathName(), ElementIndex);
+		UE_LOGF(LogPrimitiveComponent, Warning, "CreateAndSetMaterialInstanceDynamic on %ls: Material index %d is invalid.", *GetPathName(), ElementIndex);
 	}
 
 	return MID;
@@ -2523,7 +2636,7 @@ UMaterialInstanceDynamic* UPrimitiveComponent::CreateDynamicMaterialInstance(int
 	else if (!MaterialInstance)
 	{
 #if !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
-		UE_LOG(LogPrimitiveComponent, Warning, TEXT("CreateDynamicMaterialInstance on %s: Material index %d is invalid."), *GetPathName(), ElementIndex);
+		UE_LOGF(LogPrimitiveComponent, Warning, "CreateDynamicMaterialInstance on %ls: Material index %d is invalid.", *GetPathName(), ElementIndex);
 #endif
 	}
 
@@ -2766,6 +2879,101 @@ void UPrimitiveComponent::SetDefaultCustomPrimitiveDataFloatArray(int32 DataInde
 	SetDefaultCustomPrimitiveData(DataIndex, Values);
 }
 
+void UPrimitiveComponent::GatherDefaultCustomPrimitiveDataParametersFromMaterials(TArray<TPair<uint8, FCustomPrimitiveDataParameter>>& OutParameters, int32& OutMaxPrimitiveDataIndex)
+{
+	OutParameters.Reset();
+
+	const int32 NumMaterials = GetNumMaterials();
+
+	for (int32 i = 0; i < NumMaterials; ++i)
+	{
+		UMaterialInterface* MaterialInterface = GetMaterial(i);
+
+		if (MaterialInterface == nullptr)
+		{
+			continue;
+		}
+
+		TMap<FMaterialParameterInfo, FMaterialParameterMetadata> Parameters;
+
+		auto GatherForType = [this, &Parameters, &OutParameters, MaterialInterface, &OutMaxPrimitiveDataIndex](const EMaterialParameterType Type, const int32 TypeSize)
+		{
+			Parameters.Reset();
+
+			MaterialInterface->GetAllParametersOfType(Type, Parameters);
+
+			for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Parameter : Parameters)
+			{
+				const FMaterialParameterInfo& Info = Parameter.Key;
+				const FMaterialParameterMetadata& ParameterMetadata = Parameter.Value;
+
+				if (ParameterMetadata.PrimitiveDataIndex > INDEX_NONE)
+				{
+					OutParameters.Emplace(
+						static_cast<uint8>(ParameterMetadata.PrimitiveDataIndex),
+						FCustomPrimitiveDataParameter
+						{
+							.Component = this,
+							.Material = MaterialInterface,
+							.Info = Info,
+							.IndexOffset = 0,
+							.Type = Type,
+#if WITH_EDITOR
+							.ExpressionID = ParameterMetadata.ExpressionGuid,
+#endif // WITH_EDITOR
+						}
+					);
+
+					OutMaxPrimitiveDataIndex = FMath::Max(OutMaxPrimitiveDataIndex, ParameterMetadata.PrimitiveDataIndex + TypeSize - 1);
+				}
+			}
+		};
+
+		GatherForType(EMaterialParameterType::Vector, 4);
+		GatherForType(EMaterialParameterType::Scalar, 1);
+	}
+}
+
+void UPrimitiveComponent::SetupDefaultCustomPrimitiveDataFromMaterials()
+{
+	TArray<TPair<uint8, FCustomPrimitiveDataParameter>> Parameters;
+	int32 MaxPrimitiveDataIndex = INDEX_NONE;
+
+	GatherDefaultCustomPrimitiveDataParametersFromMaterials(Parameters, MaxPrimitiveDataIndex);
+
+	CustomPrimitiveData.Data.SetNumZeroed(MaxPrimitiveDataIndex + 1);
+
+	for (const auto& [PrimIdx, Parameter] : Parameters)
+	{
+		if (!Parameter.Material.IsValid())
+		{
+			continue;
+		}
+
+		if (Parameter.Type == EMaterialParameterType::Scalar)
+		{
+			float Value = 0.f;
+			if (Parameter.Material->GetScalarParameterValue(Parameter.Info, Value))
+			{
+				SetDefaultCustomPrimitiveDataFloat(PrimIdx, Value);
+			}
+		}
+		else if (Parameter.Type == EMaterialParameterType::Vector)
+		{
+			FVector4 Value(ForceInitToZero);
+			if (Parameter.Material->GetDoubleVectorParameterDefaultValue(Parameter.Info, Value))
+			{
+				SetDefaultCustomPrimitiveDataVector4(PrimIdx, Value);
+			}
+		}
+		else
+		{
+			// Should not happen
+			ensure(false);
+		}
+	}
+}
+
 UMaterialInterface* UPrimitiveComponent::GetMaterialFromCollisionFaceIndex(int32 FaceIndex, int32& SectionIndex) const
 {
 	//This function should be overriden
@@ -2866,7 +3074,7 @@ public:
 						Indent += TEXT("  ");
 					}
 
-					UE_LOG(LogPrimitiveComponent, Log, TEXT("MOVE%s - %s %5.2fms (%f %f %f) %d %d %s"), *Indent, *Move.Actor->GetName(), Move.Time * 1000.f, Move.Delta.X, Move.Delta.Y, Move.Delta.Z, Move.bDidLineCheck, Move.bDidEncroachCheck, *Move.Actor->GetDetailedInfo());
+					UE_LOGF(LogPrimitiveComponent, Log, "MOVE%ls - %ls %5.2fms (%f %f %f) %d %d %ls", *Indent, *Move.Actor->GetName(), Move.Time * 1000.f, Move.Delta.X, Move.Delta.Y, Move.Delta.Z, Move.bDidLineCheck, Move.bDidEncroachCheck, *Move.Actor->GetDetailedInfo());
 				}
 
 				// Clear moves array
@@ -2938,7 +3146,7 @@ static bool ShouldIgnoreHitResult(const UWorld* InWorld, FHitResult const& TestH
 			{
 				if (CVarShowInitialOverlaps != 0)
 				{
-					UE_LOG(LogTemp, Log, TEXT("Overlapping %s Dir %s Dot %f Normal %s Depth %f"), *GetNameSafe(TestHit.Component.Get()), *MovementDir.ToString(), MoveDot, *TestHit.ImpactNormal.ToString(), TestHit.PenetrationDepth);
+					UE_LOGF(LogTemp, Log, "Overlapping %ls Dir %ls Dot %f Normal %ls Depth %f", *GetNameSafe(TestHit.Component.Get()), *MovementDir.ToString(), MoveDot, *TestHit.ImpactNormal.ToString(), TestHit.PenetrationDepth);
 					DrawDebugDirectionalArrow(InWorld, TestHit.TraceStart, TestHit.TraceStart + 30.f * TestHit.ImpactNormal, 5.f, bMovingOut ? FColor(64,128,255) : FColor(255,64,64), false, 4.f);
 					if (TestHit.PenetrationDepth > UE_KINDA_SMALL_NUMBER)
 					{
@@ -3135,7 +3343,7 @@ bool UPrimitiveComponent::MoveComponentImpl( const FVector& Delta, const FQuat& 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && PERF_MOVECOMPONENT_STATS
 			MoveTimer.bDidLineCheck = true;
 #endif 
-			static const FName TraceTagName = TEXT("MoveComponent");
+			static const FName TraceTagName = "MoveComponent";
 			const bool bForceGatherOverlaps = !ShouldCheckOverlapFlagToQueueOverlaps(*this);
 			FComponentQueryParams Params(SCENE_QUERY_STAT(MoveComponent), Actor);
 			FCollisionResponseParams ResponseParam;
@@ -3350,11 +3558,11 @@ bool UPrimitiveComponent::MoveComponentImpl( const FVector& Delta, const FQuat& 
 	{
 		if (GetOwner())
 		{
-			UE_LOG(LogPrimitiveComponent, Log, TEXT("%10f executing MoveComponent for %s owned by %s"), MSec, *GetName(), *GetOwner()->GetFullName() );
+			UE_LOGF(LogPrimitiveComponent, Log, "%10f executing MoveComponent for %ls owned by %ls", MSec, *GetName(), *GetOwner()->GetFullName() );
 		}
 		else
 		{
-			UE_LOG(LogPrimitiveComponent, Log, TEXT("%10f executing MoveComponent for %s"), MSec, *GetFullName() );
+			UE_LOGF(LogPrimitiveComponent, Log, "%10f executing MoveComponent for %ls", MSec, *GetFullName() );
 		}
 	}
 #endif
@@ -3519,7 +3727,7 @@ bool UPrimitiveComponent::LineTraceComponent(FHitResult& OutHit, const FVector S
 {
 	bool bHaveHit = false;
 
-	if (FBodyInstance* ThisBodyInstance = GetBodyInstance())
+	if (FBodyInstance* ThisBodyInstance = GetBodyInstance(); ThisBodyInstance && ThisBodyInstance->IsValidBodyInstance())
 	{
 		bHaveHit = ThisBodyInstance->LineTrace(OutHit, Start, End, Params.bTraceComplex, Params.bReturnPhysicalMaterial);
 	}
@@ -3540,8 +3748,7 @@ bool UPrimitiveComponent::LineTraceComponent(FHitResult& OutHit, const FVector S
 		{
 			bHaveHit = true;
 
-			FCollisionFilterData QueryFilter;
-			QueryFilter.Word1 = 0xFFFFF;
+			const Chaos::Filter::FQueryFilterData QueryFilter = Chaos::Filter::FQueryObjectFilterBuilder::BuildBlockAll();
 			ChaosInterface::SetFlags(BestHit, EHitFlags::Distance | EHitFlags::Normal | EHitFlags::Position);
 
 			ConvertQueryImpactHit(GetWorld(), BestHit, OutHit, (End - Start).Size(), QueryFilter, Start, End, nullptr, FTransform{ Start }, true, Params.bReturnPhysicalMaterial);
@@ -3605,8 +3812,7 @@ bool UPrimitiveComponent::SweepComponent(FHitResult& OutHit, const FVector Start
 	SweepParams.bComputeMTD = true;
 	if (CollisionInterface.ShapeSweep(Objects, Geometry, FTransform{ ShapeWorldRotation, Start }, End, SweepParams, BestHit))
 	{
-		FCollisionFilterData QueryFilter;
-		QueryFilter.Word1 = 0xFFFFF;
+		const Chaos::Filter::FQueryFilterData QueryFilter = Chaos::Filter::FQueryObjectFilterBuilder::BuildBlockAll();
 		ChaosInterface::SetFlags(BestHit, EHitFlags::Distance | EHitFlags::Normal | EHitFlags::Position | EHitFlags::FaceIndex);
 
 		bool bHasHit = false;
@@ -3623,7 +3829,7 @@ bool UPrimitiveComponent::ComponentOverlapComponentImpl(class UPrimitiveComponen
 	USkeletalMeshComponent * OtherComp = Cast<USkeletalMeshComponent>(PrimComp);
 	if (OtherComp)
 	{
-		UE_LOG(LogCollision, Warning, TEXT("ComponentOverlapMulti : (%s) Does not support skeletalmesh with Physics Asset"), *PrimComp->GetPathName());
+		UE_LOGF(LogCollision, Warning, "ComponentOverlapMulti : (%ls) Does not support skeletalmesh with Physics Asset", *PrimComp->GetPathName());
 		return false;
 	}
 
@@ -3635,7 +3841,7 @@ bool UPrimitiveComponent::ComponentOverlapComponentImpl(class UPrimitiveComponen
 		{
 			if (ensure(ThisBodyInstance->IsValidBodyInstance()))
 			{
-				return ThisBodyInstance->OverlapTestForBodies(Pos, Quat, InstancedStaticMesh->InstanceBodies);
+				return ThisBodyInstance->OverlapTestForBodies(Pos, Quat, InstancedStaticMesh->GetInstanceBodies());
 			}
 		}
 		return false;
@@ -3714,8 +3920,7 @@ bool UPrimitiveComponent::ComponentOverlapComponentWithResultImpl(const class UP
 			{
 				TArray<FOverlapResult> Overlaps;
 
-				FCollisionFilterData QueryFilter;
-				QueryFilter.Word1 = 0xFFFFF;
+				const Chaos::Filter::FQueryFilterData QueryFilter = Chaos::Filter::FQueryObjectFilterBuilder::BuildBlockAll();
 				ConvertOverlapResults(OverlapHits.Num(), OverlapHits.GetData(), QueryFilter, Overlaps);
 
 				if (!Overlaps.IsEmpty())
@@ -3763,8 +3968,7 @@ bool UPrimitiveComponent::OverlapComponentWithResult(const FVector& Pos, const F
 	{
 		TArray<FOverlapResult> Overlaps;
 
-		FCollisionFilterData QueryFilter;
-		QueryFilter.Word1 = 0xFFFFF;
+		const Chaos::Filter::FQueryFilterData QueryFilter = Chaos::Filter::FQueryObjectFilterBuilder::BuildBlockAll();
 		ConvertOverlapResults(OverlapHits.Num(), OverlapHits.GetData(), QueryFilter, Overlaps);
 
 		if (!Overlaps.IsEmpty())
@@ -3911,7 +4115,7 @@ void UPrimitiveComponent::BeginComponentOverlap(const FOverlapInfo& OtherOverlap
 		UPrimitiveComponent* OtherComp = OtherOverlap.OverlapInfo.Component.Get();
 		if (CanComponentsGenerateOverlap(this, OtherComp))
 		{
-			//UE_LOG(LogActor, Log, TEXT("BEGIN OVERLAP! Self=%s SelfComp=%s, Other=%s, OtherComp=%s"), *GetNameSafe(this), *GetNameSafe(MyComp), *GetNameSafe(OtherComp->GetOwner()), *GetNameSafe(OtherComp));
+			//UE_LOGF(LogActor, Log, "BEGIN OVERLAP! Self=%ls SelfComp=%ls, Other=%ls, OtherComp=%ls", *GetNameSafe(this), *GetNameSafe(MyComp), *GetNameSafe(OtherComp->GetOwner()), *GetNameSafe(OtherComp));
 			GlobalOverlapEventsCounter++;			
 			AActor* const OtherActor = OtherComp->GetOwner();
 			AActor* const MyActor = GetOwner();
@@ -3921,7 +4125,7 @@ void UPrimitiveComponent::BeginComponentOverlap(const FOverlapInfo& OtherOverlap
 
 			// Perform reflexive touch.
 			OverlappingComponents.Add(OtherOverlap);												// already verified uniqueness above
-			AddUniqueOverlapFast(OtherComp->OverlappingComponents, FOverlapInfo(this, INDEX_NONE));	// uniqueness unverified, so addunique
+			AddUniqueOverlapFast(OtherComp->OverlappingComponents, FOverlapInfo(this, OtherOverlap.OverlapInfo.MyItem));	// uniqueness unverified, so addunique
 			
 			const UWorld* World = GetWorld();
 			const bool bLevelStreamingOverlap = (bDoNotifies && MyActor->bGenerateOverlapEventsDuringLevelStreaming && MyActor->IsActorBeginningPlayFromLevelStreaming());
@@ -3933,7 +4137,7 @@ void UPrimitiveComponent::BeginComponentOverlap(const FOverlapInfo& OtherOverlap
 				if (IsValid(OtherComp))
 				{
 					// Reverse normals for other component. When it's a sweep, we are the one that moved.
-					OtherComp->OnComponentBeginOverlap.Broadcast(OtherComp, MyActor, this, INDEX_NONE, OtherOverlap.bFromSweep, OtherOverlap.bFromSweep ? FHitResult::GetReversedHit(OtherOverlap.OverlapInfo) : OtherOverlap.OverlapInfo);
+					OtherComp->OnComponentBeginOverlap.Broadcast(OtherComp, MyActor, this, OtherOverlap.OverlapInfo.MyItem, OtherOverlap.bFromSweep, OtherOverlap.bFromSweep ? FHitResult::GetReversedHit(OtherOverlap.OverlapInfo) : OtherOverlap.OverlapInfo);
 				}
 
 				// then execute actor notification if this is a new actor touch
@@ -3977,7 +4181,7 @@ void UPrimitiveComponent::EndComponentOverlap(const FOverlapInfo& OtherOverlap, 
 		return;
 	}
 
-	const int32 OtherOverlapIdx = IndexOfOverlapFast(OtherComp->OverlappingComponents, FOverlapInfo(this, INDEX_NONE));
+	const int32 OtherOverlapIdx = IndexOfOverlapFast(OtherComp->OverlappingComponents, FOverlapInfo(this, OtherOverlap.OverlapInfo.MyItem));
 	if (OtherOverlapIdx != INDEX_NONE)
 	{
 		OtherComp->OverlappingComponents.RemoveAtSwap(OtherOverlapIdx, EAllowShrinking::No);
@@ -3986,7 +4190,7 @@ void UPrimitiveComponent::EndComponentOverlap(const FOverlapInfo& OtherOverlap, 
 	const int32 OverlapIdx = IndexOfOverlapFast(OverlappingComponents, OtherOverlap);
 	if (OverlapIdx != INDEX_NONE)
 	{
-		//UE_LOG(LogActor, Log, TEXT("END OVERLAP! Self=%s SelfComp=%s, Other=%s, OtherComp=%s"), *GetNameSafe(this), *GetNameSafe(MyComp), *GetNameSafe(OtherActor), *GetNameSafe(OtherComp));
+		//UE_LOGF(LogActor, Log, "END OVERLAP! Self=%ls SelfComp=%ls, Other=%ls, OtherComp=%ls", *GetNameSafe(this), *GetNameSafe(MyComp), *GetNameSafe(OtherActor), *GetNameSafe(OtherComp));
 		GlobalOverlapEventsCounter++;
 		OverlappingComponents.RemoveAtSwap(OverlapIdx, EAllowShrinking::No);
 
@@ -4005,7 +4209,7 @@ void UPrimitiveComponent::EndComponentOverlap(const FOverlapInfo& OtherOverlap, 
 
 				if (IsPrimCompValidAndAlive(OtherComp))
 				{
-					OtherComp->OnComponentEndOverlap.Broadcast(OtherComp, MyActor, this, INDEX_NONE);
+					OtherComp->OnComponentEndOverlap.Broadcast(OtherComp, MyActor, this, OtherOverlap.OverlapInfo.MyItem);
 				}
 	
 				// if this was the last touch on the other actor by this actor, notify that we've untouched the actor as well
@@ -4303,7 +4507,7 @@ bool UPrimitiveComponent::UpdateOverlapsImpl(const TOverlapArrayView* NewPending
 				// Might be able to avoid testing for new overlaps at the end location.
 				if (OverlapsAtEndLocation != nullptr && PrimitiveComponentCVars::bAllowCachedOverlapsCVar && PrevTransform.Equals(GetComponentTransform()))
 				{
-					UE_LOG(LogPrimitiveComponent, VeryVerbose, TEXT("%s->%s Skipping overlap test!"), *GetNameSafe(GetOwner()), *GetName());
+					UE_LOGF(LogPrimitiveComponent, VeryVerbose, "%ls->%ls Skipping overlap test!", *GetNameSafe(GetOwner()), *GetName());
 					const bool bCheckForInvalid = (NewPendingOverlaps && NewPendingOverlaps->Num() > 0);
 					if (bCheckForInvalid)
 					{
@@ -4318,7 +4522,7 @@ bool UPrimitiveComponent::UpdateOverlapsImpl(const TOverlapArrayView* NewPending
 				else
 				{
 					SCOPE_CYCLE_COUNTER(STAT_PerformOverlapQuery);
-					UE_LOG(LogPrimitiveComponent, VeryVerbose, TEXT("%s->%s Performing overlaps!"), *GetNameSafe(GetOwner()), *GetName());
+					UE_LOGF(LogPrimitiveComponent, VeryVerbose, "%ls->%ls Performing overlaps!", *GetNameSafe(GetOwner()), *GetName());
 					UWorld* const MyWorld = GetWorld();
 					TArray<FOverlapResult> Overlaps;
 					// note this will optionally include overlaps with components in the same actor (depending on bIgnoreChildren). 
@@ -4338,7 +4542,8 @@ bool UPrimitiveComponent::UpdateOverlapsImpl(const TOverlapArrayView* NewPending
 							const bool bCheckOverlapFlags = false; // Already checked above
 							if (!ShouldIgnoreOverlapResult(MyWorld, MyActor, *this, Result.OverlapObjectHandle, *HitComp, bCheckOverlapFlags))
 							{
-								OverlapMultiResult.Emplace(HitComp, Result.GetItemIndex());		// don't need to add unique unless the overlap check can return dupes
+								FOverlapInfo& NewOverlap = OverlapMultiResult.Emplace_GetRef(HitComp, Result.GetItemIndex());		// don't need to add unique unless the overlap check can return dupes
+								NewOverlap.OverlapInfo.MyItem = Result.MyItemIndex;
 							}
 						}
 					}
@@ -4554,7 +4759,7 @@ void UPrimitiveComponent::UpdateBounds()
 
 	if (IsRegistered() && (GetWorld() != nullptr) && !GetWorld()->IsGameWorld() && (!OriginalBounds.Origin.Equals(Bounds.Origin) || !OriginalBounds.BoxExtent.Equals(Bounds.BoxExtent)) )
 	{
-		if (!bIgnoreStreamingManagerUpdate && !bHandledByStreamingManagerAsDynamic && bAttachedToStreamingManagerAsStatic)
+		if (!IsIgnoreStreamingManagerUpdate() && !IsHandledByStreamingManagerAsDynamic() && IsAttachedToStreamingManagerAsStatic())
 		{
 			FStreamingManagerCollection* Collection = IStreamingManager::Get_Concurrent();
 			if (Collection)
@@ -4688,6 +4893,57 @@ void UPrimitiveComponent::DispatchMouseOverEvents(UPrimitiveComponent* CurrentCo
 				CurrentOwner->OnEndCursorOver.Broadcast(CurrentOwner);
 			}
 		}
+	}
+}
+
+void UPrimitiveComponent::DispatchTouchHitResult(const FTouchId TouchId, const ETouchType::Type Type, const FHitResult& HitResult, const bool bHit,
+	APlayerController* const Controller, const ETouchEventFamilies EnabledFamilies,
+	TArrayView<TWeakObjectPtr<UPrimitiveComponent>> TouchedPrimitives)
+{
+	TWeakObjectPtr<UPrimitiveComponent>& Slot = TouchedPrimitives[TouchId.GetIndex()];
+	UPrimitiveComponent* PreviousComponent = Slot.Get();
+	UPrimitiveComponent* CurrentComponent = (bHit ? HitResult.Component.Get() : nullptr);
+
+	const bool bBeginEnd = EnumHasAnyFlags(EnabledFamilies, ETouchEventFamilies::BeginEnd);
+	const bool bOver = EnumHasAnyFlags(EnabledFamilies, ETouchEventFamilies::Over);
+
+	switch (Type)
+	{
+	case ETouchType::Began:
+		if (bBeginEnd && CurrentComponent != nullptr)
+		{
+			CurrentComponent->DispatchOnInputTouchBegin(TouchId, Controller, HitResult);
+		}
+
+		if (bOver)
+		{
+			DispatchTouchOverEvents(TouchId, Controller, HitResult, PreviousComponent, CurrentComponent);
+			Slot = CurrentComponent;
+		}
+		break;
+	case ETouchType::Ended:
+		if (bBeginEnd && CurrentComponent != nullptr)
+		{
+			CurrentComponent->DispatchOnInputTouchEnd(TouchId, Controller, HitResult);
+		}
+
+		if (bOver)
+		{
+			// If the finger moved faster than tick and is being released over a different component than it was last dragged over,
+			// notify the old component that the touch left it before reporting release on the current one.
+			if (PreviousComponent != CurrentComponent && PreviousComponent != nullptr)
+			{
+				DispatchTouchOverEvents(TouchId, Controller, HitResult, PreviousComponent, CurrentComponent);
+			}
+
+			PreviousComponent = CurrentComponent;
+			CurrentComponent = nullptr;
+			DispatchTouchOverEvents(TouchId, Controller, HitResult, PreviousComponent, CurrentComponent);
+			Slot = CurrentComponent;
+		}
+		break;
+	default:
+		break;
 	}
 }
 
@@ -4830,6 +5086,49 @@ void UPrimitiveComponent::DispatchOnInputTouchEnd(const ETouchIndex::Type Finger
 	}
 }
 
+void UPrimitiveComponent::DispatchOnInputTouchBegin(const FTouchId TouchId, APlayerController* const Controller, const FHitResult& HitResult)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	DispatchOnInputTouchBegin(TouchId.GetIndex());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (IsValidChecked(this))
+	{
+		OnTouchBegan.Broadcast(TouchId, Controller, HitResult, this);
+	}
+}
+
+void UPrimitiveComponent::DispatchOnInputTouchEnd(const FTouchId TouchId, APlayerController* const Controller, const FHitResult& HitResult)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	DispatchOnInputTouchEnd(TouchId.GetIndex());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (IsValidChecked(this))
+	{
+		OnTouchEnded.Broadcast(TouchId, Controller, HitResult, this);
+	}
+}
+
+void UPrimitiveComponent::DispatchTouchOverEvents(const FTouchId TouchId, APlayerController* const Controller, const FHitResult& HitResult, UPrimitiveComponent* const CurrentComponent, UPrimitiveComponent* const NewComponent)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	DispatchTouchOverEvents(TouchId.GetIndex(), CurrentComponent, NewComponent);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (CurrentComponent != NewComponent)
+	{
+		if (IsValid(CurrentComponent))
+		{
+			CurrentComponent->OnTouchExited.Broadcast(TouchId, Controller, HitResult, CurrentComponent);
+		}
+		if (IsValid(NewComponent))
+		{
+			NewComponent->OnTouchEntered.Broadcast(TouchId, Controller, HitResult, NewComponent);
+		}
+	}
+}
+
 void UPrimitiveComponent::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);
@@ -4850,6 +5149,13 @@ void UPrimitiveComponent::SetRenderCustomDepth(bool bValue)
 	if( bRenderCustomDepth != bValue )
 	{
 		bRenderCustomDepth = bValue;
+
+		// Precache the PSOs again when custom depth mode is set to 1 (only precache custom depth PSOs when bRenderCustomDepth is explicitly set)
+		if (UPSOPrecacheSettingsManager::GetSettings().CustomDepthMode == 1)
+		{
+			PrecachePSOs();
+		}
+
 		MarkRenderStateDirty();
 	}
 }
@@ -5002,7 +5308,7 @@ void UPrimitiveComponent::SetCustomNavigableGeometry(const EHasCustomNavigableGe
 {
 	bHasCustomNavigableGeometry = InType;
 }
- 
+
 int32 UPrimitiveComponent::GetRayTracingGroupId() const
 {
 	if (RayTracingGroupId == FPrimitiveSceneProxy::InvalidRayTracingGroupId && GetOwner() != nullptr)
@@ -5028,7 +5334,7 @@ bool UPrimitiveComponent::WasRecentlyRendered(float Tolerance /*= 0.2*/) const
 
 void UPrimitiveComponent::SetLastRenderTime(float InLastRenderTime)
 {
-	SceneData.LastRenderTime = InLastRenderTime;
+	SceneData.SetLastRenderTime(InLastRenderTime);
 	if (AActor* Owner = GetOwner())
 	{
 		if (InLastRenderTime > Owner->GetLastRenderTime())
@@ -5044,7 +5350,7 @@ float UPrimitiveComponent::GetLastRenderTime() const
 	{
 		return GetWorld()->GetTimeSeconds();
 	}
-	return SceneData.LastRenderTime;
+	return SceneData.GetLastRenderTime();
 }
 
 float UPrimitiveComponent::GetLastRenderTimeOnScreen() const
@@ -5053,7 +5359,7 @@ float UPrimitiveComponent::GetLastRenderTimeOnScreen() const
 	{
 		return GetWorld()->GetTimeSeconds();
 	}
-	return SceneData.LastRenderTimeOnScreen;
+	return SceneData.GetLastRenderTimeOnScreen();
 }
 
 #if MESH_DRAW_COMMAND_STATS
@@ -5081,9 +5387,7 @@ void UPrimitiveComponent::SetupPrecachePSOParams(FPSOPrecacheParams& Params)
 	Params.bUsesIndirectLightingCache = Params.bStaticLighting && IndirectLightingCacheQuality != ILCQ_Off && (!IsPrecomputedLightingValid() || GetLightmapType() == ELightmapType::ForceVolumetric);
 	Params.bAffectDynamicIndirectLighting = bAffectDynamicIndirectLighting;
 	Params.bCastShadow = CastShadow;
-	// Custom depth can be toggled at runtime with PSO precache call so assume it might be needed when depth pass is needed
-	// Ideally precache those with lower priority and don't wait on these (UE-174426)
-	Params.bRenderCustomDepth = bRenderInDepthPass;
+	Params.bRenderCustomDepth = bRenderCustomDepth;
 	Params.bCastShadowAsTwoSided = bCastShadowAsTwoSided;
 	Params.SetMobility(Mobility);	
 	Params.SetStencilWriteMask(FRendererStencilMaskEvaluation::ToStencilMask(CustomDepthStencilWriteMask));
@@ -5112,9 +5416,9 @@ void UPrimitiveComponent::PrecachePSOs()
 		return;
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPrimitiveComponent::PrecachePSOs);
 	// clear the current request data
-	MaterialPSOPrecacheRequestIDs.Empty();
-	PSOPrecacheRequestPriority = EPSOPrecachePriority::Medium;
+	PSOPrecacheComponentData.Reset();
 
 	// Collect the data from the derived classes
 	FPSOPrecacheParams PSOPrecacheParams;
@@ -5122,66 +5426,25 @@ void UPrimitiveComponent::PrecachePSOs()
 	FMaterialInterfacePSOPrecacheParamsList PSOPrecacheDataArray;
 	CollectPSOPrecacheData(PSOPrecacheParams, PSOPrecacheDataArray);
 
-	FGraphEventArray GraphEvents;
-	PrecacheMaterialPSOs(PSOPrecacheDataArray, MaterialPSOPrecacheRequestIDs, GraphEvents);
+	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
+	FGraphEventArray PSOPrecacheCompileEvents;
+	PrecacheMaterialPSOs(PSOPrecacheDataArray, MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents);
 
-	RequestRecreateRenderStateWhenPSOPrecacheFinished(GraphEvents);
+	SetMaterialPSOPrecacheData(MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents);
 #endif
 }
 
-#if UE_WITH_PSO_PRECACHING
-struct FPSOPrecacheFinishedTask
-{
-	explicit FPSOPrecacheFinishedTask(UPrimitiveComponent* InPrimitiveComponent, int32 InJobSetThatJustCompleted)
-		: WeakPrimitiveComponent(InPrimitiveComponent),
-		JobSetThatJustCompleted(InJobSetThatJustCompleted)
-
-	{
-	}
-
-	static TStatId GetStatId() { return TStatId(); }
-	static ENamedThreads::Type GetDesiredThread() { return ENamedThreads::GameThread; }
-	static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
-
-	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-	{
-		if (UPrimitiveComponent* PC = WeakPrimitiveComponent.Get())
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_PSOPrecacheFinishedTask);
-			int32 CurrJobSetCompleted = PC->LatestPSOPrecacheJobSetCompleted.load();
-			while (CurrJobSetCompleted < JobSetThatJustCompleted && !PC->LatestPSOPrecacheJobSetCompleted.compare_exchange_weak(CurrJobSetCompleted, JobSetThatJustCompleted)){}
-
-			if (PC->GetWorld())
-			{
-				PC->GetWorld()->AddPrimitiveComponentPSOPrecacheCompleted(PC);
-			}
-		}
-	}
-
-	TWeakObjectPtr<UPrimitiveComponent> WeakPrimitiveComponent;
-	int32 JobSetThatJustCompleted;
-};
-#endif
-
-void UPrimitiveComponent::RequestRecreateRenderStateWhenPSOPrecacheFinished(const FGraphEventArray& PSOPrecacheCompileEvents)
+void UPrimitiveComponent::SetMaterialPSOPrecacheData(TArray<FMaterialPSOPrecacheRequestID>& MaterialPSOPrecacheRequestIDs, const FGraphEventArray& PSOPrecacheCompileEvents)
 {
 #if UE_WITH_PSO_PRECACHING
-	// If the proxy creation strategy relies on knowing when the precached PSO has been compiled,
-	// schedule a task to mark the render state dirty when all PSOs are compiled so the proxy gets recreated.
-	if (UsePSOPrecacheRenderProxyDelay() && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+	auto Callback = [this]()
 	{
-		LatestPSOPrecacheJobSet++;
-		if(!PSOPrecacheCompileEvents.IsEmpty())
+		if (GetWorld())
 		{
-			TGraphTask<FPSOPrecacheFinishedTask>::CreateTask(&PSOPrecacheCompileEvents).ConstructAndDispatchWhenReady(this, LatestPSOPrecacheJobSet);
+			GetWorld()->AddPrimitiveComponentPSOPrecacheCompleted(this);
 		}
-		else
-		{
-			// No graph events to wait on, the job set can be considered complete.
-			LatestPSOPrecacheJobSetCompleted = LatestPSOPrecacheJobSet;
-		}
-	}
-	bPSOPrecacheCalled = true;
+	};
+	PSOPrecacheComponentData.SetMaterialPSOPrecacheData(this, MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents, Callback);
 #endif //UE_WITH_PSO_PRECACHING
 }
 
@@ -5189,42 +5452,6 @@ bool UPrimitiveComponent::UsePSOPrecacheRenderProxyDelay() const
 {
 #if UE_WITH_PSO_PRECACHING
 	return true;
-#else
-	return false;
-#endif
-}
-
-bool UPrimitiveComponent::IsPSOPrecaching() const
-{
-#if UE_WITH_PSO_PRECACHING
-	return LatestPSOPrecacheJobSetCompleted != LatestPSOPrecacheJobSet;
-#else
-	return false;
-#endif // UE_WITH_PSO_PRECACHING
-}
-
-bool UPrimitiveComponent::ShouldRenderProxyFallbackToDefaultMaterial() const
-{
-#if UE_WITH_PSO_PRECACHING
-	return IsPSOPrecaching() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseDefaultMaterialUntilPSOPrecached;
-#else
-	return false;
-#endif // UE_WITH_PSO_PRECACHING
-}
-bool UPrimitiveComponent::CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority)
-{
-#if UE_WITH_PSO_PRECACHING
-	bool bPrecacheStillRunning = IsPSOPrecaching();
-
-	ensure(!IsComponentPSOPrecachingEnabled() || bPSOPrecacheCalled);
-	check(NewPSOPrecachePriority == EPSOPrecachePriority::High || NewPSOPrecachePriority == EPSOPrecachePriority::Highest);
-
-	if (bPrecacheStillRunning && PSOPrecacheRequestPriority < NewPSOPrecachePriority)
-	{
-		BoostPSOPriority(NewPSOPrecachePriority, MaterialPSOPrecacheRequestIDs);
-		PSOPrecacheRequestPriority = NewPSOPrecachePriority;
-	}
-	return bPrecacheStillRunning;
 #else
 	return false;
 #endif
@@ -5360,7 +5587,7 @@ void UPrimitiveComponent::AssignSceneProxy(FPrimitiveSceneProxy* InSceneProxy)
 
 		if (SceneData.bAlwaysVisible && SceneData.OwnerLastRenderTimePtr)
 		{
-			SceneData.OwnerLastRenderTimePtr->NumAlwaysVisibleComponents.fetch_add(1, std::memory_order_relaxed);
+			SceneData.OwnerLastRenderTimePtr->IncrementAlwaysVisibleComponents();
 		}
 
 #if WITH_EDITOR
@@ -5372,12 +5599,37 @@ void UPrimitiveComponent::AssignSceneProxy(FPrimitiveSceneProxy* InSceneProxy)
 	}
 }
 
+void UPrimitiveComponent::PostRename(UObject* OldOuter, const FName OldName)
+{
+	Super::PostRename(OldOuter, OldName);
+
+	if (OldOuter == GetOuter())
+	{
+		return;
+	}
+
+	FActorLastRenderTime* OldLastRenderTimePtr = SceneData.OwnerLastRenderTimePtr;
+	FActorLastRenderTime* NewLastRenderTimePtr = FActorLastRenderTime::GetPtr(GetOwner());
+
+	if (SceneData.bAlwaysVisible && OldLastRenderTimePtr)
+	{
+		OldLastRenderTimePtr->DecrementAlwaysVisibleComponents();
+	}
+
+	SceneData.OwnerLastRenderTimePtr = NewLastRenderTimePtr;
+
+	if (SceneData.bAlwaysVisible && NewLastRenderTimePtr)
+	{
+		NewLastRenderTimePtr->IncrementAlwaysVisibleComponents();
+	}
+}
+
 void UPrimitiveComponent::ReleaseSceneProxy()
 {
 	check(SceneProxy == SceneData.SceneProxy);
 	if (SceneData.bAlwaysVisible && SceneData.OwnerLastRenderTimePtr)
 	{
-		const uint32 NumRefs = SceneData.OwnerLastRenderTimePtr->NumAlwaysVisibleComponents.fetch_sub(1, std::memory_order_relaxed);
+		const int32 NumRefs = SceneData.OwnerLastRenderTimePtr->DecrementAlwaysVisibleComponents();
 		check(NumRefs > 0);
 	}
 	// Leave SceneData.OwnerLastRenderTimePtr valid. It might still be referenced on the rendering thread.
@@ -5385,150 +5637,5 @@ void UPrimitiveComponent::ReleaseSceneProxy()
 	SceneData.SceneProxy = nullptr;
 	SceneData.bAlwaysVisible = false;
 }
-
-bool FActorPrimitiveComponentInterface::IsRenderStateCreated() const 
-{
-	return UPrimitiveComponent::GetPrimitiveComponent(this)->IsRenderStateCreated();
-}
-
-bool FActorPrimitiveComponentInterface::IsRenderStateDirty() const 
-{
-	return UPrimitiveComponent::GetPrimitiveComponent(this)->IsRenderStateDirty();
-}
-
-bool FActorPrimitiveComponentInterface::ShouldCreateRenderState() const 
-{
-	return UPrimitiveComponent::GetPrimitiveComponent(this)->ShouldCreateRenderState();
-}
-
-bool FActorPrimitiveComponentInterface::IsRegistered() const 
-{
-	return UPrimitiveComponent::GetPrimitiveComponent(this)->IsRegistered();
-}
-
-bool FActorPrimitiveComponentInterface::IsUnreachable() const 
-{
-	return UPrimitiveComponent::GetPrimitiveComponent(this)->IsUnreachable();
-}
-
-UWorld* FActorPrimitiveComponentInterface::GetWorld() const 
-{
-	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetWorld();
-}
-
-FSceneInterface* FActorPrimitiveComponentInterface::GetScene() const 
-{
-	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetScene();
-}
-
-FPrimitiveSceneProxy* FActorPrimitiveComponentInterface::GetSceneProxy() const 
-{
-	return UPrimitiveComponent::GetPrimitiveComponent(this)->SceneProxy;
-}
-
-void FActorPrimitiveComponentInterface::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
-{
-	UPrimitiveComponent::GetPrimitiveComponent(this)->GetUsedMaterials(OutMaterials, bGetDebugMaterials);
-}
-
-void FActorPrimitiveComponentInterface::GetStreamableRenderAssetInfo(TArray<FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const
-{
-	FStreamingTextureLevelContext LevelContext{GetCurrentMaterialQualityLevelChecked(),UPrimitiveComponent::GetPrimitiveComponent(this)};
-	UPrimitiveComponent::GetPrimitiveComponent(this)->GetStreamingRenderAssetInfo(LevelContext, StreamableRenderAssets);
-}
-
-void FActorPrimitiveComponentInterface::MarkRenderStateDirty()
-{
-	UPrimitiveComponent::GetPrimitiveComponent(this)->MarkRenderStateDirty();
-}
-
-void FActorPrimitiveComponentInterface::DestroyRenderState() 
-{
-	UPrimitiveComponent::GetPrimitiveComponent(this)->DestroyRenderState_Concurrent();
-}
-
-void FActorPrimitiveComponentInterface::CreateRenderState(FRegisterComponentContext* Context) 
-{
-	UPrimitiveComponent::GetPrimitiveComponent(this)->CreateRenderState_Concurrent(Context);
-}
-
-FString FActorPrimitiveComponentInterface::GetName() const 
-{
-	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetName();
-}
-
-FString FActorPrimitiveComponentInterface::GetFullName() const 
-{
-	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetFullName();
-}
-
-FTransform FActorPrimitiveComponentInterface::GetTransform() const 
-{
-	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetComponentTransform();
-}
-
-FBoxSphereBounds FActorPrimitiveComponentInterface::GetBounds() const 
-{
-	return UPrimitiveComponent::GetPrimitiveComponent(this)->Bounds;
-}
-
-float FActorPrimitiveComponentInterface::GetLastRenderTimeOnScreen() const 
-{
-	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetLastRenderTimeOnScreen();
-}
-
-void FActorPrimitiveComponentInterface::GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const
-{
-return UPrimitiveComponent::GetPrimitiveComponent(this)->GetPrimitiveStats(PrimitiveStats);
-}
-
-
-UObject* FActorPrimitiveComponentInterface::GetUObject() 
-{
-	return UPrimitiveComponent::GetPrimitiveComponent(this);
-}
-
-const UObject* FActorPrimitiveComponentInterface::GetUObject() const 
-{
-	return UPrimitiveComponent::GetPrimitiveComponent(this);
-}
-
-UObject* FActorPrimitiveComponentInterface::GetOwner() const 
-{
-	return UPrimitiveComponent::GetPrimitiveComponent(this)->GetOwner();
-}
-
-FString FActorPrimitiveComponentInterface::GetOwnerName() const 
-{
-	const UPrimitiveComponent* Component = UPrimitiveComponent::GetPrimitiveComponent(this);
-
-#if ACTOR_HAS_LABELS
-	return Component->GetOwner() ? Component->GetOwner()->GetActorNameOrLabel() : Component->GetName();
-#else
-	return Component->GetName();
-#endif
-}
-
-FPrimitiveSceneProxy* FActorPrimitiveComponentInterface::CreateSceneProxy() 
-{
-	UPrimitiveComponent* Component = UPrimitiveComponent::GetPrimitiveComponent(this);
-	FPrimitiveSceneProxy* SceneProxy = Component->CreateSceneProxy();
-	Component->AssignSceneProxy(SceneProxy);
-
-	return SceneProxy;
-}
-
-void FActorPrimitiveComponentInterface::PrecachePSOs()
-{
-	UPrimitiveComponent::GetPrimitiveComponent(this)->PrecachePSOs();
-}
-
-#if WITH_EDITOR
-HHitProxy* FActorPrimitiveComponentInterface::CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex) 
-{
-	UPrimitiveComponent* Component = UPrimitiveComponent::GetPrimitiveComponent(this);	
-	return Component->CreateMeshHitProxy(SectionIndex, MaterialIndex);	
-}
-#endif
 
 #undef LOCTEXT_NAMESPACE

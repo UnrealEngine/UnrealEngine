@@ -80,11 +80,11 @@ void FSlateAccessibleWidgetCache::DumpAccessibilityStats()
 	const uint32 SizeOfIdMap = AccessibleIdMap.GetAllocatedSize();
 	const uint32 CacheSize = NumWidgets * SizeOfWidget + SizeOfWidgetMap + SizeOfIdMap;
 
-	UE_LOG(LogAccessibility, Log, TEXT("Dumping Slate accessibility stats:"));
-	UE_LOG(LogAccessibility, Log, TEXT("Number of cached widgets and Ids: %i, %i"), NumWidgets, NumIds);
-	UE_LOG(LogAccessibility, Log, TEXT("Size of FSlateAccessibleWidget: %u"), SizeOfWidget);
-	UE_LOG(LogAccessibility, Log, TEXT("Size of id map: %u"), SizeOfIdMap);
-	UE_LOG(LogAccessibility, Log, TEXT("Approximate memory stored in cache: %u kb"), CacheSize / 1000);
+	UE_LOGF(LogAccessibility, Log, "Dumping Slate accessibility stats:");
+	UE_LOGF(LogAccessibility, Log, "Number of cached widgets and Ids: %i, %i", NumWidgets, NumIds);
+	UE_LOGF(LogAccessibility, Log, "Size of FSlateAccessibleWidget: %u", SizeOfWidget);
+	UE_LOGF(LogAccessibility, Log, "Size of id map: %u", SizeOfIdMap);
+	UE_LOGF(LogAccessibility, Log, "Approximate memory stored in cache: %u kb", CacheSize / 1000);
 }
 
 static FAutoConsoleCommand DumpAccessibilityStatsSlateCommand

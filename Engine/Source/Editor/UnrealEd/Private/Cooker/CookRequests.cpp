@@ -320,7 +320,7 @@ void FExternalRequests::OnRemoveSessionPlatform(const ITargetPlatform* TargetPla
 		Request.GetPlatforms().Remove(TargetPlatform);
 		if (Request.GetPlatforms().Num() == 0)
 		{
-			UE_LOG(LogCook, Error, TEXT("RemovePlatform call has left an empty list of platforms requested in CookOnTheSide request."));
+			UE_LOGF(LogCook, Error, "RemovePlatform call has left an empty list of platforms requested in CookOnTheSide request.");
 		}
 	}
 }
@@ -335,11 +335,11 @@ void FExternalRequests::RemapTargetPlatforms(const TMap<ITargetPlatform*, ITarge
 
 void FExternalRequests::LogAllRequestedFiles()
 {
-	UE_LOG(LogCook, Display, TEXT("Listing initially requested set of files to be cooked (does not include list of transitive dependencies):"));
+	UE_LOGF(LogCook, Display, "Listing initially requested set of files to be cooked (does not include list of transitive dependencies):");
 	for (const TPair<FName, FFilePlatformRequest>& KVPair : RequestMap)
 	{
-		UE_LOG(LogCook, Display, TEXT("%s"), *KVPair.Value.ToString());
+		UE_LOGF(LogCook, Display, "%ls", *KVPair.Value.ToString());
 	}
-	UE_LOG(LogCook, Display, TEXT("----------------------------------------------------------\n\n"));
+	UE_LOGF(LogCook, Display, "----------------------------------------------------------\n\n");
 }
 }

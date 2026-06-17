@@ -8,8 +8,8 @@
 	FUInt64Property.
 -----------------------------------------------------------------------------*/
 
-FUInt64Property::FUInt64Property(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: TProperty_Numeric(InOwner, InName, InObjectFlags)
+FUInt64Property::FUInt64Property(FFieldVariant InOwner, const FName& InName)
+	: TProperty_Numeric(InOwner, InName)
 {
 }
 

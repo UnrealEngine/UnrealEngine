@@ -10,6 +10,9 @@
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
+#include "Data/PCGTextureData.h"
+#include "Graph/DataOverride/PCGDataOverride.h"
+#include "Graph/DataOverride/PCGDataOverrideHelpers.h"
 #include "Graph/PCGGraphCache.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
@@ -24,6 +27,11 @@
 #include "Utils/PCGExtraCapture.h"
 
 #define LOCTEXT_NAMESPACE "PCGElement"
+
+static TAutoConsoleVariable<bool> CVarPCGValidatePinAndTypes(
+	TEXT("pcg.debug.ValidateDataPinsAndTypes"),
+	true,
+	TEXT("Controls whether we validate that output data from nodes are assigned to valid pins and have proper types for their pins."));
 
 static TAutoConsoleVariable<bool> CVarPCGValidatePointMetadata(
 	TEXT("pcg.debug.ValidatePointMetadata"),
@@ -47,7 +55,7 @@ static TAutoConsoleVariable<bool> CVarPCGEnablePointArrayDataToPointDataConversi
 
 #if WITH_EDITOR
 #define PCG_ELEMENT_EXECUTION_BREAKPOINT() \
-	if (Context && Context->IsExecutingGraphInspected() && Context->GetInputSettingsInterface() && Context->GetInputSettingsInterface()->bBreakDebugger) \
+	if (Context && Context->GetInputSettingsInterface() && Context->GetInputSettingsInterface()->bBreakDebugger && Context->IsExecutingGraphInspected()) \
 	{ \
 		UE_DEBUG_BREAK(); \
 	}
@@ -208,11 +216,13 @@ bool IPCGElement::Execute(FPCGContext* Context) const
 	check(Context && Context->AsyncState.NumAvailableTasks != 0 && Context->CurrentPhase <= EPCGExecutionPhase::Done);
 	check(Context->AsyncState.bIsRunningOnMainThread || !CanExecuteOnlyOnMainThread(Context));
 
+	FPCGContextScope ContextScope(Context);
+
 	PCGUtils::FScopedCallOutputDevice OutputDevice;
 
 	while (Context->CurrentPhase != EPCGExecutionPhase::Done)
 	{
-		PCGUtils::FScopedCall ScopedCall(*this, Context, OutputDevice);
+		PCGUtils::FScopedCall ScopedCall(this, Context, OutputDevice);
 		bool bExecutionPostponed = false;
 
 		switch (Context->CurrentPhase)
@@ -376,6 +386,12 @@ void IPCGElement::PreExecutePrimaryLoopElement(FPCGContext* Context, const UPCGS
 		return;
 	}
 
+	// No need to split data if we're not using the cache.
+	if (!Context->IsCacheEnabled())
+	{
+		return;
+	}
+
 	// Mark inputs in the order they're presented so we can appropriately find the relation from output to input after the execution
 	// TODO: this is not sufficient to do a proper mapping from output to input when we have a cartesian loop
 	for (int32 DataIndex = 0; DataIndex < Context->InputData.TaggedData.Num(); ++DataIndex)
@@ -413,7 +429,7 @@ void IPCGElement::PreExecutePrimaryLoopElement(FPCGContext* Context, const UPCGS
 		GetDependenciesCrc(FPCGGetDependenciesCrcParams(&SubCollection, Settings, Context->ExecutionSource.Get()), CacheParams.Crc);
 
 		FPCGDataCollection SubCollectionOutput;
-		if(Context->GetFromCache(CacheParams, SubCollectionOutput))
+		if (Context->GetFromCache(CacheParams, SubCollectionOutput))
 		{
 			// Found a match in the cache, add it to the output, and remove the matching inputs.
 			// Note that in the input part we'll take only the data present in the PrimaryDataCollection here, as we will reintroduce only those then.
@@ -443,64 +459,132 @@ bool IPCGElement::PrepareData(FPCGContext* Context) const
 
 bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 {
+	if (Context->bConvertInputsIfNeededDone)
+	{
+		return true;
+	}
+
 	if (Context->InputData.TaggedData.IsEmpty())
 	{
+		Context->bConvertInputsIfNeededDone = true;
 		return true;
 	}
 
 	if (!SupportsGPUResidentData(Context))
 	{
-		bool bHasPendingReadbacks = false;
+		// Multi-stage GPU readback. The stages are sequential rather than parallel because the graph executor does not support mixing bIsPaused polling with
+		// DynamicDependencies in the same task. The texture readback must be scheduled on the game thread because it can affect the texture source.
 
-		// If there are any proxies in the input data, request readback to CPU.
-		for (FPCGTaggedData& TaggedData : Context->InputData.TaggedData)
+		// Stage 1: proxy readbacks (inline poll).
 		{
-			if (const UPCGProxyForGPUData* DataWithGPUSupport = Cast<UPCGProxyForGPUData>(TaggedData.Data))
+			bool bHasPendingProxyReadbacks = false;
+
+			for (FPCGTaggedData& TaggedData : Context->InputData.TaggedData)
 			{
-#if WITH_EDITOR
-				if (Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
+				if (const UPCGProxyForGPUData* DataWithGPUSupport = Cast<UPCGProxyForGPUData>(TaggedData.Data))
 				{
-					Context->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(Context->Node, Context->GetStack());
-				}
+#if WITH_EDITOR
+					if (Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
+					{
+						Context->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(Context->Node, Context->GetStack());
+					}
 #endif
 
-				// Poll until readback is done.
-				UPCGProxyForGPUData::FReadbackResult Result = DataWithGPUSupport->GetCPUData(Context);
-
-				if (Result.bComplete)
-				{
-					// Readback done, replace the proxy with the result data.
-					ensure(Result.TaggedData.Data);
-					TaggedData.Data = Result.TaggedData.Data;
-					TaggedData.Tags.Append(Result.TaggedData.Tags);
-
-					// Will update referenced data objects.
-					Context->bInputDataModified = true;
+					UPCGProxyForGPUData::FReadbackResult Result = DataWithGPUSupport->GetCPUData(Context);
+					if (Result.bComplete)
+					{
+						ensure(Result.TaggedData.Data);
+						TaggedData.Data = Result.TaggedData.Data;
+						Context->bInputDataModified = true;
+					}
+					else
+					{
+						bHasPendingProxyReadbacks = true;
+					}
 				}
-				else
+			}
+
+			if (bHasPendingProxyReadbacks)
+			{
+				Context->bIsPaused = true;
+
+				// Unpause on the next game-thread tick so the scheduler re-enters this element and polls again.
+				ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextHandle = Context->GetOrCreateHandle()]()
 				{
-					bHasPendingReadbacks = true;
-				}
+					if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
+					{
+						if (FPCGContext* ContextPtr = SharedHandle->GetContext())
+						{
+							ContextPtr->bIsPaused = false;
+						}
+					}
+				});
+
+				return false;
 			}
 		}
 
-		if (bHasPendingReadbacks)
+		// Stage 2: texture readbacks (GT-only generic task, sleep via DynamicDependencies).
 		{
-			Context->bIsPaused = true;
-
-			// Not ready to execute and unlikely to be in the very short term, sleep until next frame.
-			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextHandle = Context->GetOrCreateHandle()]()
+			bool bHasPendingTextureReadbacks = false;
+			for (const FPCGTaggedData& TaggedData : Context->InputData.TaggedData)
 			{
-				if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
+				if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(TaggedData.Data))
 				{
-					if (FPCGContext* ContextPtr = SharedHandle->GetContext())
+					if (!TextureData->IsReadbackComplete())
 					{
-						ContextPtr->bIsPaused = false;
+						bHasPendingTextureReadbacks = true;
+						break;
 					}
 				}
-			});
+			}
 
-			return false;
+			if (bHasPendingTextureReadbacks)
+			{
+				auto DoTextureReadbacks = [ContextHandle = Context->GetOrCreateHandle()](FPCGContext*)
+				{
+					TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin();
+					FPCGContext* ContextPtr = SharedHandle ? SharedHandle->GetContext() : nullptr;
+					if (!ContextPtr)
+					{
+						return true;
+					}
+
+					bool bAllComplete = true;
+					for (const FPCGTaggedData& TaggedData : ContextPtr->InputData.TaggedData)
+					{
+						if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(TaggedData.Data))
+						{
+							if (!TextureData->IsReadbackComplete())
+							{
+#if WITH_EDITOR
+								if (ContextPtr->Node && ContextPtr->GetStack() && ContextPtr->ExecutionSource.IsValid())
+								{
+									ContextPtr->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(ContextPtr->Node, ContextPtr->GetStack());
+								}
+#endif
+
+								if (!TextureData->RequestCPUReadback())
+								{
+									bAllComplete = false;
+								}
+							}
+						}
+					}
+
+					return bAllComplete;
+				};
+
+				FPCGScheduleGenericParams Params(DoTextureReadbacks, Context->ExecutionSource.Get());
+				Params.bCanExecuteOnlyOnMainThread = true;
+
+				const FPCGTaskId TextureReadbackTaskId = Context->ScheduleGeneric(Params);
+				if (ensure(TextureReadbackTaskId != InvalidPCGTaskId))
+				{
+					Context->DynamicDependencies.Add(TextureReadbackTaskId);
+					return false;
+				}
+			}
 		}
 	}
 
@@ -529,6 +613,41 @@ bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 		}
 	}
 
+	if (EnumHasAnyFlags(GetDataOverridePhase(), EPCGDataOverridePhase::PrepareData))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::ConvertInputsIfNeeded::ApplyDataOverrides);
+
+		const bool bHasNodeLevelOverrides = PCG::DataOverride::HasNodeLevelDataOverrides(Context);
+		bool bHasAnyOverrides = bHasNodeLevelOverrides;
+
+		// Need to duplicate the data in pre-application phase to avoid stomping data shared by other elements.
+		// @todo_pcg: Consider data stealing if possible.
+		for (FPCGTaggedData& TaggedData : Context->InputData.TaggedData)
+		{
+			// If we have node overrides, all data will be copied. If not, check for pin level overrides.
+			if (TaggedData.Data && (bHasNodeLevelOverrides || PCG::DataOverride::HasPinLevelDataOverrides(Context, TaggedData)))
+			{
+				TaggedData.Data = TaggedData.Data->DuplicateData(Context);
+				bHasAnyOverrides = true;
+			}
+		}
+
+		if (bHasAnyOverrides)
+		{
+			PCG::DataOverride::ApplyDataOverrides(Context, Context->InputData.TaggedData);
+
+#if WITH_EDITOR
+			// Notify inspection that input data overrides were applied (pre-execute).
+			// @todo_pcg: Track orphaned overrides
+			if (Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
+			{
+				Context->ExecutionSource->GetExecutionState().GetInspection().NotifyDataOverridesApplied(Context->Node, Context->GetStack());
+			}
+#endif
+		}
+	}
+
+	Context->bConvertInputsIfNeededDone = true;
 	return true;
 }
 
@@ -562,48 +681,68 @@ void IPCGElement::PostExecute(FPCGContext* Context) const
 		}
 	}
 
-	// Output data Crc
+	// Data overrides must be applied before the Crc
+	if (!Context->OutputData.TaggedData.IsEmpty()
+		&& EnumHasAnyFlags(GetDataOverridePhase(), EPCGDataOverridePhase::PostExecute)
+		&& PCG::DataOverride::HasAnyDataOverrides(Context, Context->OutputData.TaggedData))
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::PostExecute::CRC);
-
-		// Some nodes benefit from computing an actual CRC from the data. This can halt the propagation of change/executions through the graph. For
-		// data like landscapes we will never have a full accurate data crc for it so we'll tend to assume changed which triggers downstream
-		// execution. Performing a detailed CRC of output data can detect real change in the data and halt the cascade of execution.
-		const bool bShouldComputeFullOutputDataCrc = ShouldComputeFullOutputDataCrc(Context);
-
-		// Compute Crc from output data which will include output pin labels.
-		Context->OutputData.ComputeCrcs(bShouldComputeFullOutputDataCrc);
-	}
+		TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::PostExecute::ApplyDataOverrides);
+		PCG::DataOverride::ApplyDataOverrides(Context, Context->OutputData.TaggedData);
 
 #if WITH_EDITOR
-	const bool bHasErrorsOrWarnings = Context->Node && Context->HasVisualLogs();
+		// Notify inspection that output data overrides were applied (post-execute).
+		// @todo_pcg: Track orphaned overrides
+		if (Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
+		{
+			Context->ExecutionSource->GetExecutionState().GetInspection().NotifyDataOverridesApplied(Context->Node, Context->GetStack());
+		}
+#endif
+	}
+
+	if (Context->IsCacheEnabled())
+	{
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::PostExecute::CRC);
+
+			// Some nodes benefit from computing an actual CRC from the data. This can halt the propagation of change/executions through the graph. For
+			// data like landscapes we will never have a full accurate data crc for it so we'll tend to assume changed which triggers downstream
+			// execution. Performing a detailed CRC of output data can detect real change in the data and halt the cascade of execution.
+			const bool bShouldComputeFullOutputDataCrc = ShouldComputeFullOutputDataCrc(Context);
+
+			// Compute Crc from output data which will include output pin labels.
+			Context->OutputData.ComputeCrcs(bShouldComputeFullOutputDataCrc);
+		}
+
+#if WITH_EDITOR
+		const bool bHasErrorsOrWarnings = Context->Node && Context->HasVisualLogs();
 #else
-	const bool bHasErrorsOrWarnings = false;
+		const bool bHasErrorsOrWarnings = false;
 #endif
 
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::PostExecute::StoreInCache);
-		// Store result in cache
-		// TODO - There is a potential mismatch here between using the Settings (incl. overrides) and the input settings interface (pre-overrides), as done in the graph executor.
-		// TODO - The dependencies CRC here should always be valid except in the indirection case, which we should normalize to allow caching (tested here, otherwise it can ensure in the graph cache)
-		if (!Context->OutputData.bCancelExecution && !bHasErrorsOrWarnings && Context->DependenciesCrc.IsValid() && IsCacheableInstance(Settings))
 		{
-			bool bCacheable = true;
-
-			// GPU proxies are never cached. Caching them would hold on to precious graphics memory.
-			for (const FPCGTaggedData& TaggedData : Context->OutputData.TaggedData)
+			TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::PostExecute::StoreInCache);
+			// Store result in cache
+			// TODO - There is a potential mismatch here between using the Settings (incl. overrides) and the input settings interface (pre-overrides), as done in the graph executor.
+			// TODO - The dependencies CRC here should always be valid except in the indirection case, which we should normalize to allow caching (tested here, otherwise it can ensure in the graph cache)
+			if (!Context->OutputData.bCancelExecution && !bHasErrorsOrWarnings && Context->DependenciesCrc.IsValid() && IsCacheableInstance(Settings))
 			{
-				if (TaggedData.Data && !TaggedData.Data->IsCacheable())
+				bool bCacheable = true;
+
+				// GPU proxies are never cached. Caching them would hold on to precious graphics memory.
+				for (const FPCGTaggedData& TaggedData : Context->OutputData.TaggedData)
 				{
-					bCacheable = false;
-					break;
+					if (TaggedData.Data && !TaggedData.Data->IsCacheable())
+					{
+						bCacheable = false;
+						break;
+					}
 				}
-			}
 
-			if (bCacheable)
-			{
-				FPCGStoreInCacheParams Params = { .Element = this, .Crc = Context->DependenciesCrc };
-				Context->StoreInCache(Params, Context->OutputData);
+				if (bCacheable)
+				{
+					FPCGStoreInCacheParams Params = { .Element = this, .Crc = Context->DependenciesCrc };
+					Context->StoreInCache(Params, Context->OutputData);
+				}
 			}
 		}
 	}
@@ -664,7 +803,7 @@ void IPCGElement::PostExecutePrimaryLoopElement(FPCGContext* Context, const UPCG
 {
 	check(Context);
 
-	if (!Settings)
+	if (!Settings || !Context->IsCacheEnabled())
 	{
 		return;
 	}
@@ -886,14 +1025,14 @@ bool IPCGElement::DebugDisplay(FPCGContext* Context) const
 		return true;
 	}
 
-	// If graph is being inspected, only display Debug if the component is being inspected, or in the HiGen case also display if
+	// If graph is being inspected, only display Debug if the execution source is being inspected, or in the HiGen case also display if
 	// this component is a parent of an inspected component (because this data is available to child components).
 
 	// If the graph is not being inspected, or the current component is being inspected, then we know we should display
 	// debug, if not then we do further checks.
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	UPCGGraph* Graph = SourceComponent ? SourceComponent->GetGraph() : nullptr;
-	if (Graph && Graph->IsInspecting() && !SourceComponent->GetExecutionState().GetInspection().IsInspecting() && Graph->DebugFlagAppliesToIndividualComponents())
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	UPCGGraph* Graph = ExecutionSource ? ExecutionSource->GetExecutionState().GetGraph() : nullptr;
+	if (Graph && Graph->IsInspecting() && !ExecutionSource->GetExecutionState().GetInspection().IsInspecting() && Graph->DebugFlagAppliesToIndividualComponents())
 	{
 		// If we're no doing HiGen, or if the current component is not a local component (and therefore will not have children),
 		// then do not display debug.
@@ -904,21 +1043,26 @@ bool IPCGElement::DebugDisplay(FPCGContext* Context) const
 
 		// If a child of this component is being inspected (a local component on smaller grid and overlapping) then we still show debug,
 		// because this data is available to that child for use.
-		if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(SourceComponent->GetExecutionState().GetWorld()))
+		if (UPCGSubsystem* Subsystem = Cast<UPCGSubsystem>(ExecutionSource->GetExecutionState().GetSubsystem()))
 		{
-			const uint32 ThisGenerationGridSize = SourceComponent->GetGenerationGridSize();
+			const uint32 ThisGenerationGridSize = ExecutionSource->GetExecutionState().GetGenerationGridSize();
 
-			bool bFoundInspectedChildComponent = false;
-			Subsystem->ForAllOverlappingComponentsInHierarchy(SourceComponent, [ThisGenerationGridSize, &bFoundInspectedChildComponent](UPCGComponent* InLocalComponent)
+			bool bFoundInspectedChild = false;
+
+			// @todo_pcg: support execution source
+			if(UPCGComponent* OriginalComponent = Cast<UPCGComponent>(ExecutionSource))
 			{
-				if (InLocalComponent->GetGenerationGridSize() < ThisGenerationGridSize && InLocalComponent->GetExecutionState().GetInspection().IsInspecting())
+				Subsystem->ForAllOverlappingComponentsInHierarchy(OriginalComponent, [ThisGenerationGridSize, &bFoundInspectedChild](UPCGComponent* InLocalComponent)
 				{
-					bFoundInspectedChildComponent = true;
-				}
-			});
+					if (InLocalComponent->GetExecutionState().GetGenerationGridSize() < ThisGenerationGridSize && InLocalComponent->GetExecutionState().GetInspection().IsInspecting())
+					{
+						bFoundInspectedChild = true;
+					}
+				});
+			}
 
 			// If no inspected child component then don't display debug.
-			if (!bFoundInspectedChildComponent)
+			if (!bFoundInspectedChild)
 			{
 				return true;
 			}
@@ -964,6 +1108,38 @@ bool IPCGElement::DebugDisplay(FPCGContext* Context) const
 				bHasPendingReadbacks = true;
 			}
 		}
+		else if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(Output.Data))
+		{
+			if (!TextureData->IsReadbackComplete())
+			{
+				if (Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
+				{
+					Context->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(Context->Node, Context->GetStack());
+				}
+
+				// Schedule a game-thread-only task to trigger the readback and poll until complete. The readback must run on the game thread because touching the texture source on a worker thread crashes.
+				auto DoReadback = [WeakTextureData = MakeWeakObjectPtr(TextureData)](FPCGContext*)
+				{
+					const UPCGTexture2DSingleBaseData* TexData = WeakTextureData.Get();
+					return !TexData || TexData->RequestCPUReadback();
+				};
+
+				FPCGScheduleGenericParams Params(DoReadback, Context->ExecutionSource.Get());
+				Params.bCanExecuteOnlyOnMainThread = true;
+
+				FPCGTaskId ReadbackTaskId = Context->ScheduleGeneric(Params);
+				if (ReadbackTaskId != InvalidPCGTaskId)
+				{
+					Context->DynamicDependencies.Add(ReadbackTaskId);
+				}
+
+				bHasPendingReadbacks = true;
+			}
+			else
+			{
+				DataToDebug.Add(Output);
+			}
+		}
 		else
 		{
 			DataToDebug.Add(Output);
@@ -982,7 +1158,7 @@ bool IPCGElement::DebugDisplay(FPCGContext* Context) const
 	{
 		if (const IPCGDataVisualization* DataVis = DataVisRegistry.GetDataVisualization(Data.Data->GetClass()))
 		{
-			DataVis->ExecuteDebugDisplay(Context, SettingsInterface, Data.Data, Context->GetTargetActor(nullptr));
+			DataVis->ExecuteDebugDisplay(Context, SettingsInterface, Data.Data, Context->GetDebugDisplayActor());
 		}
 	}
 
@@ -1010,55 +1186,63 @@ void IPCGElement::CleanupAndValidateOutput(FPCGContext* Context) const
 				if (!TaggedData.bPinlessData)
 				{
 					TaggedData.Pin = OutputPinProperties[0].Label;
-				}				
+				}
 			}
 		}
 
 		// Validate all out data for errors in labels
 #if WITH_EDITOR
-		if (SettingsInterface->bEnabled)
+		const bool bNeedsPinsAndTypesValidation = CVarPCGValidatePinAndTypes.GetValueOnAnyThread();
+		const bool bNeedsMetadataValidation =  CVarPCGValidatePointMetadata.GetValueOnAnyThread();
+
+		if (SettingsInterface->bEnabled && (bNeedsPinsAndTypesValidation || bNeedsMetadataValidation))
 		{
-			// remove null outputs
-			Context->OutputData.TaggedData.RemoveAll([this, Context](const FPCGTaggedData& TaggedData){
+			if (bNeedsPinsAndTypesValidation)
+			{
+				// remove null outputs
+				Context->OutputData.TaggedData.RemoveAll([this, Context](const FPCGTaggedData& TaggedData) {
 
-				if (TaggedData.Data == nullptr)
-				{
-					PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("NullPinOutputData", "Invalid output(s) generated for pin '{0}'"), FText::FromName(TaggedData.Pin)));
-					return true;
-				}
+					if (TaggedData.Data == nullptr)
+					{
+						PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("NullPinOutputData", "Invalid output(s) generated for pin '{0}'"), FText::FromName(TaggedData.Pin)));
+						return true;
+					}
 
-				return false;
-			});
-
+					return false;
+					});
+			}
 
 			for (FPCGTaggedData& TaggedData : Context->OutputData.TaggedData)
 			{
-				const int32 MatchIndex = OutputPinProperties.IndexOfByPredicate([&TaggedData](const FPCGPinProperties& InProp) { return TaggedData.Pin == InProp.Label; });
-				if (MatchIndex == INDEX_NONE)
+				if (bNeedsPinsAndTypesValidation)
 				{
-					// Only display an error if we expected this data to have a pin.
-					if (!TaggedData.bPinlessData)
+					const int32 MatchIndex = OutputPinProperties.IndexOfByPredicate([&TaggedData](const FPCGPinProperties& InProp) { return TaggedData.Pin == InProp.Label; });
+					if (MatchIndex == INDEX_NONE)
 					{
-						PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("OutputCannotBeRouted", "Output data generated for non-existent output pin '{0}'"), FText::FromName(TaggedData.Pin)));
+						// Only display an error if we expected this data to have a pin.
+						if (!TaggedData.bPinlessData)
+						{
+							PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("OutputCannotBeRouted", "Output data generated for non-existent output pin '{0}'"), FText::FromName(TaggedData.Pin)));
+						}
+					}
+					else if (ensure(TaggedData.Data))
+					{
+						// Try to get dynamic current pin types, otherwise settle for static types
+						const UPCGPin* OutputPin = Context->Node ? Context->Node->GetOutputPin(OutputPinProperties[MatchIndex].Label) : nullptr;
+						const FPCGDataTypeIdentifier PinTypes = OutputPin ? OutputPin->GetCurrentTypesID() : OutputPinProperties[MatchIndex].AllowedTypes;
+
+						FPCGDataTypeIdentifier DataType = TaggedData.Data->GetUnderlyingDataTypeId();
+						const bool bTypesOverlap = !!(PinTypes & DataType);
+						const bool bTypeIsSubset = !DataType.IsWider(PinTypes);
+						// TODO: Temporary fix for Settings directly from InputData (ie. from elements with code and not PCG nodes)
+						if ((!bTypesOverlap || !bTypeIsSubset) && DataType != EPCGDataType::Settings)
+						{
+							PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("OutputIncompatibleType", "Output data generated for pin '{0}' does not have a compatible type: '{1}'. Consider using more specific/narrower input pin types, or more general/wider output pin types."), FText::FromName(TaggedData.Pin), DataType.ToDisplayText()));
+						}
 					}
 				}
-				else if (ensure(TaggedData.Data))
-				{
-					// Try to get dynamic current pin types, otherwise settle for static types
-					const UPCGPin* OutputPin = Context->Node ? Context->Node->GetOutputPin(OutputPinProperties[MatchIndex].Label) : nullptr;
-					const FPCGDataTypeIdentifier PinTypes = OutputPin ? OutputPin->GetCurrentTypesID() : OutputPinProperties[MatchIndex].AllowedTypes;
 
-					FPCGDataTypeIdentifier DataType = TaggedData.Data->GetUnderlyingDataTypeId();
-					const bool bTypesOverlap = !!(PinTypes & DataType);
-					const bool bTypeIsSubset = !DataType.IsWider(PinTypes);
-					// TODO: Temporary fix for Settings directly from InputData (ie. from elements with code and not PCG nodes)
-					if ((!bTypesOverlap || !bTypeIsSubset) && DataType != EPCGDataType::Settings)
-					{
-						PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("OutputIncompatibleType", "Output data generated for pin '{0}' does not have a compatible type: '{1}'. Consider using more specific/narrower input pin types, or more general/wider output pin types."), FText::FromName(TaggedData.Pin), DataType.ToDisplayText()));
-					}
-				}
-
-				if (CVarPCGValidatePointMetadata.GetValueOnAnyThread())
+				if (bNeedsMetadataValidation)
 				{
 					if (const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(TaggedData.Data))
 					{
@@ -1076,6 +1260,25 @@ void IPCGElement::CleanupAndValidateOutput(FPCGContext* Context) const
 						if (bHasError)
 						{
 							PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("OutputMissingPointMetadata", "Output generated for pin '{0}' does not have valid point metadata"), FText::FromName(TaggedData.Pin)));
+						}
+					}
+
+					if (const UPCGMetadata* Metadata = TaggedData.Data.Get() ? TaggedData.Data->ConstMetadata() : nullptr)
+					{
+						const bool bMetadataHasParent = (Metadata->GetParent() != nullptr);
+
+						TArray<FPCGMetadataDomainID> DomainIDs = TaggedData.Data->GetAllSupportedMetadataDomainIDs();
+						for (FPCGMetadataDomainID DomainID : DomainIDs)
+						{
+							if (const FPCGMetadataDomain* Domain = Metadata->GetConstMetadataDomain(DomainID))
+							{
+								const bool bDomainHasParent = (Domain->GetParent() != nullptr);
+
+								if (bDomainHasParent && !bMetadataHasParent)
+								{
+									PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("InvalidDomainParenting", "Invalid parenting on the domain '{0}'."), FText::FromName(DomainID.DebugName)));
+								}
+							}
 						}
 					}
 				}
@@ -1109,7 +1312,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		const UPCGSettings* Settings = InParams.Node ? InParams.Node->GetSettings() : nullptr;
 		const FString SettingsName = Settings ? Settings->GetName() : TEXT("Unknown");
-		UE_LOG(LogPCG, Warning, TEXT("This node '%s' implements a deprecated version of Initialize. Please implement version with FPCGInitializeElementParams parameter."), *SettingsName);
+		UE_LOGF(LogPCG, Warning, "This node '%ls' implements a deprecated version of Initialize. Please implement version with FPCGInitializeElementParams parameter.", *SettingsName);
 	}
 
 	return Context;
@@ -1185,18 +1388,62 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Crc.Combine(InParams.ExecutionSource->GetExecutionState().GetSeed());
 		}
 
+		const FPCGSourceDataContainer* DataContainer = InParams.ExecutionSource ? InParams.ExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr;
+		if (DataContainer && !DataContainer->IsEmpty())
+		{
+			// @todo_pcg: This ties a non-empty data container to every element's Crc. If the data within the container is changed,
+			// every element's Crc will be invalidated. To be addressed in a secondary pass.
+			Crc.Combine(DataContainer->GetDirtyGeneration());
+		}
+
 		OutCrc = Crc;
 	}
 	else
 	{
 		const FString SettingsName = InParams.Settings ? InParams.Settings->GetName() : TEXT("Unknown");
-		UE_LOG(LogPCG, Warning, TEXT("This node '%s' implements a deprecated version of GetDependenciesCrc. Please implement version with FPCGGetDependenciesCrcParams parameter."), *SettingsName);
+		UE_LOGF(LogPCG, Warning, "This node '%ls' implements a deprecated version of GetDependenciesCrc. Please implement version with FPCGGetDependenciesCrcParams parameter.", *SettingsName);
 	}
+}
+
+bool IPCGElement::BuildCacheParams(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGGetFromCacheParams& OutCacheParams) const
+{
+	if (!Cache || !Cache->IsEnabled())
+	{
+		return false;
+	}
+
+	const UPCGSettingsInterface* SettingsInterface = Input.GetSettingsInterface(Node ? Node->GetSettingsInterface() : nullptr);
+	const UPCGSettings* Settings = SettingsInterface ? SettingsInterface->GetSettings() : nullptr;
+	const bool bCacheable = IsCacheableInstance(SettingsInterface);
+
+	OutCacheParams = { .Node = Node, .Element = this, .ExecutionSource = ExecutionSource };
+
+	if (Settings && bCacheable)
+	{
+		GetDependenciesCrc(FPCGGetDependenciesCrcParams(&Input, Settings, ExecutionSource), OutCacheParams.Crc);
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+EPCGCachingStatus IPCGElement::RetrieveResultsFromCache(IPCGGraphCache* Cache, const FPCGGetFromCacheParams& InCacheParams, FPCGDataCollection& Output) const
+{
+	check(Cache && Cache->IsEnabled() && InCacheParams.Crc.IsValid());
+
+	if (Cache->GetFromCache(InCacheParams, Output))
+	{
+		return EPCGCachingStatus::Cached;
+	}
+
+	return EPCGCachingStatus::NotInCache;
 }
 
 EPCGCachingStatus IPCGElement::RetrieveResultsFromCache(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGDataCollection& Output, FPCGCrc* OutCrc) const
 {
-	if (!Cache)
+	if (!Cache || !Cache->IsEnabled())
 	{
 		return EPCGCachingStatus::NotInCache;
 	}
@@ -1217,7 +1464,7 @@ EPCGCachingStatus IPCGElement::RetrieveResultsFromCache(IPCGGraphCache* Cache, c
 		}
 	}
 
-	if(Params.Crc.IsValid() && Cache->GetFromCache(Params, Output))
+	if (Params.Crc.IsValid() && Cache->GetFromCache(Params, Output))
 	{
 		return EPCGCachingStatus::Cached;
 	}

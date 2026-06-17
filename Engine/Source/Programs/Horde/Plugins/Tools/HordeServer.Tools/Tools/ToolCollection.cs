@@ -380,7 +380,7 @@ namespace HordeServer.Tools
 			ToolDocument? newTool = (ToolDocument)tool;
 			for (; ; )
 			{
-				newTool = await TryAddDeploymentAsync(newTool, deployment, cancellationToken);
+				newTool = await TryAddDeploymentAsync(newTool, deployment, toolConfig.MaxDeployments, cancellationToken);
 				if (newTool != null)
 				{
 					return newTool;
@@ -394,13 +394,14 @@ namespace HordeServer.Tools
 			}
 		}
 
-		async ValueTask<ToolDocument?> TryAddDeploymentAsync(ToolDocument tool, ToolDeploymentDocument deployment, CancellationToken cancellationToken)
+		async ValueTask<ToolDocument?> TryAddDeploymentAsync(ToolDocument tool, ToolDeploymentDocument deployment, int maxDeploymentCount, CancellationToken cancellationToken)
 		{
+			maxDeploymentCount = Math.Max(1, maxDeploymentCount);
+
 			ToolDocument? newTool = tool;
 
 			// If there are already a maximum number of deployments, remove the oldest one
-			const int MaxDeploymentCount = 5;
-			while (newTool.Deployments.Count >= MaxDeploymentCount)
+			while (newTool.Deployments.Count >= maxDeploymentCount)
 			{
 				newTool = await UpdateAsync(newTool, Builders<ToolDocument>.Update.PopFirst(x => x.Deployments), cancellationToken);
 				if (newTool == null)

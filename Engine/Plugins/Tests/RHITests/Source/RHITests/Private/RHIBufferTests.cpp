@@ -14,8 +14,8 @@ bool FRHIBufferTests::VerifyBufferContents(const TCHAR* TestName, FRHICommandLis
 	}
 
 	// @todo - readback API is inconsistent across RHIs
-	RHICmdList.BlockUntilGPUIdle();
-	RHICmdList.FlushResources();
+	constexpr bool bFlushResources = true;
+	RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
 	ON_SCOPE_EXIT
 	{
@@ -29,18 +29,18 @@ bool FRHIBufferTests::VerifyBufferContents(const TCHAR* TestName, FRHICommandLis
 		FRHIStagingBuffer* StagingBuffer = StagingBuffers[Index];
 		uint32 NumBytes = Buffer->GetSize();
 
-		void* Memory = RHILockStagingBuffer(StagingBuffer, 0, NumBytes);
+		void* Memory = RHICmdList.LockStagingBuffer(StagingBuffer, 0, NumBytes);
 		bool Result = VerifyCallback(Index, Memory, NumBytes);
-		RHIUnlockStagingBuffer(StagingBuffer);
+		RHICmdList.UnlockStagingBuffer(StagingBuffer);
 
 		if (!Result)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed (buffer index %d) \"%s\""), Index, TestName);
+			UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed (buffer index %d) \"%ls\"", Index, TestName);
 			return false;
 		}
 	}
 
-	UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), TestName);
+	UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"%ls\"", TestName);
 	return true;
 }
 
@@ -75,10 +75,10 @@ bool FRHIBufferTests::VerifyBufferContents(const TCHAR* TestName, FRHICommandLis
 		RHICmdList.CopyToStagingBuffer(Buffer, StagingBuffer, 0, NumBytes);
 
 		// @todo - readback API is inconsistent across RHIs
-		RHICmdList.BlockUntilGPUIdle();
-		RHICmdList.FlushResources();
+		constexpr bool bFlushResources = true;
+		RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
-		void* Memory = RHILockStagingBuffer(StagingBuffer, 0, NumBytes);
+		void* Memory = RHICmdList.LockStagingBuffer(StagingBuffer, 0, NumBytes);
 
 		check(ExpectedData.Num() == NumBytes);
 		Result = FMemory::Memcmp(ExpectedData.GetData(), Memory, NumBytes) == 0;
@@ -88,14 +88,14 @@ bool FRHIBufferTests::VerifyBufferContents(const TCHAR* TestName, FRHICommandLis
 			FString ExpectedStr = HexDump(ExpectedData.GetData(), NumBytes);
 			FString ActualStr = HexDump(static_cast<uint8*>(Memory), NumBytes);
 
-			UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"%s\"\n\nExpected Data:\n%s\n\nActual Data:\n%s\n\n"), TestName, *ExpectedStr, *ActualStr);
+			UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"%ls\"\n\nExpected Data:\n%ls\n\nActual Data:\n%ls\n\n", TestName, *ExpectedStr, *ActualStr);
 		}
 		else
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), TestName);
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"%ls\"", TestName);
 		}
 
-		RHIUnlockStagingBuffer(StagingBuffer);
+		RHICmdList.UnlockStagingBuffer(StagingBuffer);
 	}
 
 	// Immediate flush to clean up the staging buffer / other resources

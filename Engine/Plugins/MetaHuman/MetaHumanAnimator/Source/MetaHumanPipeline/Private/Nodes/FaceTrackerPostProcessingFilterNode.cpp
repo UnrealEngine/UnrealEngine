@@ -22,22 +22,69 @@ bool FFaceTrackerPostProcessingFilterNode::Start(const TSharedPtr<FPipelineData>
 	if (!Filter->Init(TemplateData, ConfigData))
 	{
 		InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
-		InPipelineData->SetErrorNodeMessage("Failed to load initialise the post processing filter");
+		InPipelineData->SetErrorNodeMessage("Failed to load initialize the post processing filter");
 		return false;
 	}
 
 	bool bLoadedDNA = false;
+	bool bValidConfig = true;
 
-	if (!DNAAsset.IsExplicitlyNull())
+	FString SolverConfigData;
+	switch (MeshSolverDefinitionsType)
 	{
-		if (DNAAsset.IsValid())
-		{
-			bLoadedDNA = Filter->LoadDNA(DNAAsset.Get(), bSolveForTweakers ? HierarchicalDefinitionsData : DefinitionsData);
-		}
+	case EMeshSolverDefinitionsType::Standard:
+	{
+		SolverConfigData = DefinitionsData;
+		break;
+	}
+
+	case EMeshSolverDefinitionsType::Hierarchical:
+	{
+		SolverConfigData = HierarchicalDefinitionsData;
+		break;
+	}
+
+	case EMeshSolverDefinitionsType::HierarchicalPlusChinCompress:
+	{
+		SolverConfigData = HierarchicalDefinitionsPlusChinCompressData;
+		break;
+	}
+
+	default:
+	{
+		UE_LOGF(LogMetaHumanPipeline, Error, "Unhandled EMeshSolverDefinitionsType value");
+		bValidConfig = false;
+		break;
+	}
+	}
+
+	if (!bValidConfig)
+	{
+		InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
+		InPipelineData->SetErrorNodeMessage("Unhandled solver config type");
+		return false;
+	}
+
+	if (DNAReader.IsValid())
+	{
+		bLoadedDNA = Filter->LoadDNA(DNAReader, SolverConfigData);
+	}
+	else if (!DNAFile.IsEmpty())
+	{
+		bLoadedDNA = Filter->LoadDNA(DNAFile, SolverConfigData);
 	}
 	else
 	{
-		bLoadedDNA = Filter->LoadDNA(DNAFile, bSolveForTweakers ? HierarchicalDefinitionsData : DefinitionsData);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// fallback
+		if (!DNAAsset.IsExplicitlyNull())
+		{
+			if (DNAAsset.IsValid())
+			{
+				bLoadedDNA = Filter->LoadDNA(DNAAsset.Get(), SolverConfigData);
+			}
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	if (!bLoadedDNA)

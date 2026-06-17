@@ -16,8 +16,9 @@ namespace ERigVMDrawSettings
 	{
 		Points,
 		Lines,
-		LineStrip, 
-		DynamicMesh
+		LineStrip,
+		DynamicMesh,
+		Text
 	};
 }
 
@@ -50,6 +51,15 @@ struct FRigVMDrawInstruction
 	UPROPERTY(EditAnywhere, Category = "DrawInstruction")
 	float Lifetime = -1.f;
 
+	// Only used when PrimitiveType is Text. The string is rendered on the 2D canvas by the edit
+	// mode via FCanvasTextItem, anchored at Positions[0] (additional entries in Positions are
+	// ignored).
+	UPROPERTY(EditAnywhere, Category = "DrawInstruction")
+	FString Text;
+
+	UPROPERTY(EditAnywhere, Category = "DrawInstruction")
+	float FontScale = 1.f;
+
 	// This is to draw cone, they're not UPROPERTY
 	TArray<FDynamicMeshVertex> MeshVerts;
 	TArray<uint32> MeshIndices;
@@ -68,11 +78,16 @@ struct FRigVMDrawInstruction
 
 	bool IsValid() const
 	{
-		// if primitive type is dynamicmesh, we expect these data to be there. 
+		// if primitive type is dynamicmesh, we expect these data to be there.
 		// otherwise, we can't draw
 		if (PrimitiveType == ERigVMDrawSettings::DynamicMesh)
 		{
 			return MeshVerts.Num() != 0 && MeshIndices.Num() != 0 && MaterialRenderProxy != nullptr;
+		}
+
+		if (PrimitiveType == ERigVMDrawSettings::Text)
+		{
+			return Positions.Num() != 0 && !Text.IsEmpty();
 		}
 
 		return Positions.Num() != 0;

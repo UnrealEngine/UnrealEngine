@@ -10,15 +10,16 @@
 #include "Dataflow/DataflowSelection.h"
 #include "Math/MathFwd.h"
 #include "DynamicMesh/DynamicMesh3.h"
+#include "Dataflow/DataflowPlane.h"
+#include "Dataflow/DataflowPoints.h"
+#include "Dataflow/DataflowPrimitiveTypes.h"
+#include "Dataflow/SamplerNodes/DataflowSamplerTypes.h"
 #include "Dataflow/DataflowDebugDraw.h"
+#include "Dataflow/DataflowGeneratorNodes.h"
 
 #include "GeometryCollectionMakeNodes.generated.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-namespace Dataflow = UE::Dataflow;
-#else
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
-#endif
 
 /**
  * Make a literal string
@@ -78,7 +79,6 @@ struct FMakePointsDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FMakePointsDataflowNode, "MakePoints", "Generators|Point", "")
-	DATAFLOW_NODE_RENDER_TYPE("PointsRender", FName("TArray<FVector>"), "Points")
 
 public:
 	UPROPERTY(EditAnywhere, Category = "Point")
@@ -94,15 +94,6 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override
-	{
-		return true;
-	}
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
 };
 
 
@@ -119,41 +110,33 @@ enum class EMakeBoxDataTypeEnum : uint8
 /**
  * Make a box
  */
-USTRUCT()
+USTRUCT(Meta = (Icon = "Icons.MakeStaticMesh"))
 struct FMakeBoxDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeBoxDataflowNode, "MakeBox", "Generators|Box", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender",FName("FBox"), "Box")
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Box", meta = (DisplayName = "Input Data Type"));
-	EMakeBoxDataTypeEnum DataType = EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_MinMax;
+	FMakeBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
-	UPROPERTY(EditAnywhere, Category = "Box", meta = (DataflowInput, EditCondition = "DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_MinMax", EditConditionHides));
+private:
+	UPROPERTY(EditAnywhere, Category = "Box", meta = (DisplayName = "Input Data Type"));
+	EMakeBoxDataTypeEnum DataType = EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_CenterSize;
+
+	UPROPERTY(EditAnywhere, Category = "Box", meta = (DataflowInput, EditCondition = "DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_MinMax", EditConditionHides, GizmoType = "Translate"))
 	FVector Min = FVector(0.0);
 
-	UPROPERTY(EditAnywhere, Category = "Box", meta = (DataflowInput, EditCondition = "DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_MinMax", EditConditionHides));
-	FVector Max = FVector(10.0);
+	UPROPERTY(EditAnywhere, Category = "Box", meta = (DataflowInput, EditCondition = "DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_MinMax", EditConditionHides, GizmoType = "Translate"))
+	FVector Max = FVector(100.0);
 
-	UPROPERTY(EditAnywhere, Category = "Box", meta = (DataflowInput, EditCondition = "DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_CenterSize", EditConditionHides));
+	UPROPERTY(EditAnywhere, Category = "Box", meta = (DataflowInput, EditCondition = "DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_CenterSize", EditConditionHides, GizmoType = "Translate"))
 	FVector Center = FVector(0.0);
 
-	UPROPERTY(EditAnywhere, Category = "Box", meta = (DataflowInput, EditCondition = "DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_CenterSize", EditConditionHides));
-	FVector Size = FVector(10.0);
+	UPROPERTY(EditAnywhere, Category = "Box", meta = (DataflowInput, EditCondition = "DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_CenterSize", EditConditionHides))
+	FVector Size = FVector(100.0);
 
 	UPROPERTY(meta = (DataflowOutput));
 	FBox Box = FBox(ForceInit);
-
-	FMakeBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-		: FDataflowNode(InParam, InGuid)
-	{
-		RegisterInputConnection(&Min);
-		RegisterInputConnection(&Max);
-		RegisterInputConnection(&Center);
-		RegisterInputConnection(&Size);
-		RegisterOutputConnection(&Box);
-	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
@@ -169,10 +152,9 @@ struct FMakeSphereDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeSphereDataflowNode, "MakeSphere", "Generators|Sphere", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FSphere"), "Sphere")
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Sphere", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Sphere", meta = (DataflowInput, GizmoType = "Translate"))
 	FVector Center = FVector(0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Sphere", meta = (DataflowInput));
@@ -190,15 +172,6 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override
-	{
-		return true;
-	}
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
 };
 
 /**
@@ -639,7 +612,7 @@ struct FBreakTransformDataflowNode : public FDataflowNode
 
 private:
 	/** Transform to break into components */
-	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, GizmoType = "Transform"));
 	FTransform Transform;
 
 	/** Translation */
@@ -669,174 +642,11 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
-UENUM(BlueprintType)
-enum class EMakeMeshTypeEnum : uint8
-{
-	Sphere UMETA(DisplayName = "Sphere"),
-	Capsule UMETA(DisplayName = "Capsule"),
-	Cylinder UMETA(DisplayName = "Cylinder"),
-};
-
-/**
- * Make a sphere mesh
- */
-USTRUCT()
-struct FMakeSphereMeshDataflowNode : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeSphereMeshDataflowNode, "MakeSphereMesh", "Generators|Mesh", "")
-
-private:
-	/** Sphere Radius */
-	UPROPERTY(EditAnywhere, Category = "Sphere", meta = (UIMin = "0.1", ClampMin = "0.1"));
-	float Radius = 1.f;
-
-	/** Sphere numphi */
-	UPROPERTY(EditAnywhere, Category = "Sphere", meta = (DisplayName = "Steps Phi", UIMin = "3", ClampMin = "3"));
-	int32 NumPhi = 12;
-
-	/** Sphere numtheta */
-	UPROPERTY(EditAnywhere, Category = "Sphere", meta = (DisplayName = "Steps Theta", UIMin = "3", ClampMin = "3"));
-	int32 NumTheta = 12;
-
-	/** Output mesh */
-	UPROPERTY(meta = (DataflowOutput))
-	TObjectPtr<UDynamicMesh> Mesh;
-
-public:
-	FMakeSphereMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-};
-
-/**
- * Make a capsule mesh
- */
-USTRUCT()
-struct FMakeCapsuleMeshDataflowNode : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeCapsuleMeshDataflowNode, "MakeCapsuleMesh", "Generators|Mesh", "")
-
-private:
-	/** Radius of capsule */
-	UPROPERTY(EditAnywhere, Category = "Capsule", meta = (UIMin = "0.1", ClampMin = "0.1"));
-	float Radius = 1.f;
-
-	/** Length of capsule line segment, so total height is SegmentLength + 2*Radius */
-	UPROPERTY(EditAnywhere, Category = "Capsule", meta = (UIMin = "0.1", ClampMin = "0.1"));
-	float SegmentLength = 1.f;
-
-	/** Number of vertices along the 90-degree arc from the pole to edge of spherical cap. */
-	UPROPERTY(EditAnywhere, Category = "Capsule", meta = (UIMin = "5", ClampMin = "5"));
-	int32 NumHemisphereArcSteps = 5;
-
-	/** Number of vertices along each circle */
-	UPROPERTY(EditAnywhere, Category = "Capsule", meta = (UIMin = "3", ClampMin = "3"));
-	int32 NumCircleSteps = 6;
-
-	/** Number of subdivisions lengthwise along the cylindrical section */
-	UPROPERTY(EditAnywhere, Category = "Capsule", meta = (UIMin = "0", ClampMin = "0"));
-	int32 NumSegmentSteps = 0;
-
-	/** Output mesh */
-	UPROPERTY(meta = (DataflowOutput))
-	TObjectPtr<UDynamicMesh> Mesh;
-
-public:
-	FMakeCapsuleMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-};
-
-/**
- * Make a cylinder mesh
- */
-USTRUCT()
-struct FMakeCylinderMeshDataflowNode : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeCylinderMeshDataflowNode, "MakeCylinderMesh", "Generators|Mesh", "")
-
-private:
-	/** Radius1 of cylinder */
-	UPROPERTY(EditAnywhere, Category = "Cylinder", meta = (UIMin = "0.1", ClampMin = "0.1"));
-	float Radius1 = 1.f;
-
-	/** Radius2 of cylinder */
-	UPROPERTY(EditAnywhere, Category = "Cylinder", meta = (UIMin = "0.1", ClampMin = "0.1"));
-	float Radius2 = 1.f;
-
-	/** Height of cylinder */
-	UPROPERTY(EditAnywhere, Category = "Cylinder", meta = (UIMin = "0.1", ClampMin = "0.1"));
-	float Height = 5.f;
-
-	/** LengthSamples of cylinder */
-	UPROPERTY(EditAnywhere, Category = "Cylinder", meta = (UIMin = "0", ClampMin = "0"));
-	int32 LengthSamples = 0;
-
-	/** AngleSamples of cylinder */
-	UPROPERTY(EditAnywhere, Category = "Cylinder", meta = (UIMin = "4", ClampMin = "4"));
-	int32 AngleSamples = 12;
-
-	/** Output mesh */
-	UPROPERTY(meta = (DataflowOutput))
-	TObjectPtr<UDynamicMesh> Mesh;
-
-public:
-	FMakeCylinderMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-};
-
-/**
- * Make a box mesh
- */
-USTRUCT()
-struct FMakeBoxMeshDataflowNode : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeBoxMeshDataflowNode, "MakeBoxMesh", "Generators|Mesh", "")
-
-private:
-	/**  */
-	UPROPERTY(EditAnywhere, Category = "Box");
-	FVector Center = FVector(0.0);
-
-	/**  */
-	UPROPERTY(EditAnywhere, Category = "Box", meta = (UIMin = "0.1", ClampMin = "0.1"));
-	FVector Size = FVector(5.0);
-
-	/**  */
-	UPROPERTY(EditAnywhere, Category = "Box", meta = (UIMin = "1", ClampMin = "1"));
-	int32 SubdivisionsX = 3;
-
-	/**  */
-	UPROPERTY(EditAnywhere, Category = "Box", meta = (UIMin = "1", ClampMin = "1"));
-	int32 SubdivisionsY = 3;
-
-	/**  */
-	UPROPERTY(EditAnywhere, Category = "Box", meta = (UIMin = "1", ClampMin = "1"));
-	int32 SubdivisionsZ = 3;
-
-	/** Output mesh */
-	UPROPERTY(meta = (DataflowOutput))
-	TObjectPtr<UDynamicMesh> Mesh;
-
-public:
-	FMakeBoxMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-};
-
 /**
  * Make a plane
+ * Deprecated (5.8), use FMakePlaneDataflowNode_v2 instead
  */
-USTRUCT()
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
 struct FMakePlaneDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -844,7 +654,7 @@ struct FMakePlaneDataflowNode : public FDataflowNode
 
 private:
 	/** Base point */
-	UPROPERTY(EditAnywhere, Category = "Plane", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Plane", meta = (DataflowInput, GizmoType = "Translate"));
 	FVector BasePoint = FVector(0.0);
 
 	/** Normal vector */
@@ -878,192 +688,154 @@ private:
 };
 
 /**
- * Make a disc mesh
+ *
+ * Make an int32 array starting with Start with Count elements
+ *
  */
 USTRUCT()
-struct FMakeDiscMeshDataflowNode : public FDataflowNode
+struct FMakeIntArrayDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeDiscMeshDataflowNode, "MakeDiscMesh", "Generators|Mesh", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeIntArrayDataflowNode, "MakeIntArray", "Generators|Array", "integer indices start end")
 
 private:
-	/** Radius */
-	UPROPERTY(EditAnywhere, Category = "Disc", meta = (UIMin = "0.1"));
-	float Radius = 1.f;
+	/** First element of IntArray */
+	UPROPERTY(EditAnywhere, Category = "Int", meta = (DataflowInput))
+	int32 Start = 0;
 
-	/** Normal vector of all vertices will be set to this value. Default is +Z axis. */
-	UPROPERTY(EditAnywhere, Category = "Disc");
-	FVector Normal = FVector::UnitZ();
+	/** Number of elements in IntArray */
+	UPROPERTY(EditAnywhere, Category = "Int", meta = (DataflowInput, UIMin = "0", ClampMin = "0"))
+	int32 Count = 3;
 
-	/** Number of vertices around circumference */
-	UPROPERTY(EditAnywhere, Category = "Disc", meta = (UIMin = "2", ClampMin = "2"));
-	int32 AngleSamples = 12;
+	UPROPERTY(EditAnywhere, Category = "Int")
+	bool bReverseOrder = false;
 
-	/** Number of vertices along radial spokes */
-	UPROPERTY(EditAnywhere, Category = "Disc", meta = (UIMin = "2", ClampMin = "2"));
-	int32 RadialSamples = 2;
-
-	/** Start of angle range spanned by disc, in degrees */
-	UPROPERTY(EditAnywhere, Category = "Disc");
-	float StartAngle = 0.f;
-
-	/** End of angle range spanned by disc, in degrees */
-	UPROPERTY(EditAnywhere, Category = "Disc");
-	float EndAngle = 360.f;
-
-	/** Output mesh */
+	/** IntArray */
 	UPROPERTY(meta = (DataflowOutput))
-	TObjectPtr<UDynamicMesh> Mesh;
+	TArray<int32> IntArray;
 
 public:
-	FMakeDiscMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-};
-
-UENUM(BlueprintType)
-enum class EDataflowStairTypeEnum : uint8
-{
-	Linear UMETA(DisplayName = "Linear"),
-	Floating UMETA(DisplayName = "Floating"),
-	Curved UMETA(DisplayName = "Curved"),
-	Spiral UMETA(DisplayName = "Spiral"),
-};
-/**
- * Make a stair mesh
- */
-USTRUCT()
-struct FMakeStairMeshDataflowNode : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeStairMeshDataflowNode, "MakeStairMesh", "Generators|Mesh", "")
-
-private:
-	/** Type of staircase */
-	UPROPERTY(EditAnywhere, Category = "Stair", meta = (UIMin = "2"));
-	EDataflowStairTypeEnum StairType = EDataflowStairTypeEnum::Linear;
-
-	/** The number of steps in this staircase. */
-	UPROPERTY(EditAnywhere, Category = "Stair", meta = (UIMin = "2"));
-	int32 NumSteps = 8;
-
-	/** The width of each step. */
-	UPROPERTY(EditAnywhere, Category = "Stair", meta = (UIMin = "10.", ClampMin = "10"));
-	float StepWidth = 150.f;
-
-	/** The height of each step. */
-	UPROPERTY(EditAnywhere, Category = "Stair", meta = (UIMin = "10.", ClampMin = "10"));
-	float StepHeight = 20.f;
-
-	/** The height of each step. */
-	UPROPERTY(EditAnywhere, Category = "Stair", meta = (UIMin = "10.", ClampMin = "10", EditCondition = "StairType == EDataflowStairTypeEnum::Linear || StairType == EDataflowStairTypeEnum::Floating", EditConditionHides));
-	float StepDepth = 30.f;
-
-	/** Inner radius of the curved staircase */
-	UPROPERTY(EditAnywhere, Category = "Stair", meta = (UIMin = "10.", ClampMin = "10", EditCondition = "StairType == EDataflowStairTypeEnum::Curved || StairType == EDataflowStairTypeEnum::Spiral", EditConditionHides));
-	float CurveAngle = 90.f;
-
-	/** Curve angle of the staircase (in degrees) */
-	UPROPERTY(EditAnywhere, Category = "Stair", meta = (UIMin = "10.", ClampMin = "10", EditCondition = "StairType == EDataflowStairTypeEnum::Curved || StairType == EDataflowStairTypeEnum::Spiral", EditConditionHides));
-	float InnerRadius = 150.f;
-
-	/** Output mesh */
-	UPROPERTY(meta = (DataflowOutput))
-	TObjectPtr<UDynamicMesh> Mesh;
-
-public:
-	FMakeStairMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	FMakeIntArrayDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
 /**
- * Make a rectangle mesh
+ *
+ * Make an int32 array from a comma separated list, e.g. "0, 2, 5-10, 12-15"
+ *
  */
 USTRUCT()
-struct FMakeRectangleMeshDataflowNode : public FDataflowNode
+struct FMakeIntArrayFromListDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeRectangleMeshDataflowNode, "MakeRectangleMesh", "Generators|Mesh", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeIntArrayFromListDataflowNode, "MakeIntArrayFromList", "Generators|Array", "integer indices start end list")
 
 private:
-	/** Rectangle will be translated so that center is at this point */
-	UPROPERTY(EditAnywhere, Category = "Rectangle", meta = (DataflowInput));
-	FVector Origin = FVector(0.0);
+	/** First element of IntArray */
+	UPROPERTY(EditAnywhere, Category = "Int")
+	FString List;
 
-	/** Normal vector of all vertices will be set to this value. Default is +Z axis. */
-	UPROPERTY(EditAnywhere, Category = "Rectangle", meta = (DataflowInput));
-	FVector Normal = FVector::UnitZ();
+	UPROPERTY(EditAnywhere, Category = "Int")
+	bool bReverseOrder = false;
 
-	/** Width of rectangle */
-	UPROPERTY(EditAnywhere, Category = "Rectangle", meta = (UIMin = "0.1", ClampMin = "0.1"));
-	float Width = 5.f;
-
-	/** Height of rectangle */
-	UPROPERTY(EditAnywhere, Category = "Rectangle", meta = (UIMin = "0.1", ClampMin = "0.1"));
-	float Height = 5.f;
-
-	/** Number of vertices along Width axis */
-	UPROPERTY(EditAnywhere, Category = "Rectangle", meta = (UIMin = "2", ClampMin = "2"));
-	int32 WidthVertexCount = 3;
-
-	/** Number of vertices along Height axis */
-	UPROPERTY(EditAnywhere, Category = "Rectangle", meta = (UIMin = "2", ClampMin = "2"));
-	int32 HeightVertexCount = 3;
-
-	/** Output mesh */
+	/** IntArray */
 	UPROPERTY(meta = (DataflowOutput))
-	TObjectPtr<UDynamicMesh> Mesh;
+	TArray<int32> IntArray;
 
 public:
-	FMakeRectangleMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	FMakeIntArrayFromListDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
 /**
- * Make a torus mesh
+ * Make a plane
  */
 USTRUCT()
-struct FMakeTorusMeshDataflowNode : public FDataflowNode
+struct FMakePlaneDataflowNode_v2 : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeTorusMeshDataflowNode, "MakeTorusMesh", "Generators|Mesh", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakePlaneDataflowNode_v2, "MakePlane", "Generators|Plane", "")
 
 private:
-	/** Torus will be translated so that center is at this point */
-	UPROPERTY(EditAnywhere, Category = "Torus", meta = (DataflowInput));
-	FVector Origin = FVector(0.0);
+	/** Base point */
+	UPROPERTY(EditAnywhere, Category = "Plane", meta = (DataflowInput));
+	FVector BasePoint = FVector(0.0);
 
-	/** Radius of the profile */
-	UPROPERTY(EditAnywhere, Category = "Torus", meta = (UIMin = "0.01", ClampMin = "0.01"));
-	float Radius1 = 4.f;
+	/** Normal vector */
+	UPROPERTY(EditAnywhere, Category = "Plane", meta = (DataflowInput));
+	FVector Normal = FVector::UpVector;
 
-	/** Number of vertices on the profile */
-	UPROPERTY(EditAnywhere, Category = "Torus", meta = (UIMin = "3", ClampMin = "3"));
-	int32 ProfileVertexCount = 12;
+	/** Output plane */
+	UPROPERTY(meta = (DataflowOutput));
+	FDataflowPlane Plane;
 
-	/** Radius of sweep curve */
-	UPROPERTY(EditAnywhere, Category = "Torus", meta = (UIMin = "0.01", ClampMin = "0.01"));
-	float Radius2 = 10.f;
-
-	/** Number of vertices on the sweep curve */
-	UPROPERTY(EditAnywhere, Category = "Torus", meta = (UIMin = "3", ClampMin = "3"));
-	int32 SweepVertexCount = 12;
-
-	/** Output mesh */
-	UPROPERTY(meta = (DataflowOutput))
-	TObjectPtr<UDynamicMesh> Mesh;
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 public:
-	FMakeTorusMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	FMakePlaneDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ *
+ * Make a points array from specified points
+ *
+ */
+USTRUCT()
+struct FMakePointsDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakePointsDataflowNode_v2, "MakePoints", "Generators|Point", "")
 
 private:
+	UPROPERTY(EditAnywhere, Category = "Point")
+	TArray<FVector> Point;
+
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowPoints Points;
+
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FMakePointsDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
+
+/**
+ *
+ * Make an array of any numeric type
+ *
+ */
+ USTRUCT(meta = (Icon = "Kismet.VariableList.ArrayTypeIcon"))
+ struct FMakeNumericArrayDataflowNode : public FDataflowNode
+ {
+ 	GENERATED_USTRUCT_BODY()
+ 	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeNumericArrayDataflowNode, "MakeNumericArray", "Math", "int float double numbers create")
+ 
+ private:
+ 	/** Number of elements of the array */
+ 	UPROPERTY(EditAnywhere, Category = "Array", meta = (DataflowInput, DisplayName = "Number of Elements", UIMin = "0"));
+ 	int32 NumElements = 1;
+ 
+ 	/** Default value for output, whichever value doesn't get set in the output array by the generator will have the default value  */
+ 	UPROPERTY(EditAnywhere, Category = "Array", meta = (DataflowInput));
+ 	FDataflowNumericTypes DefaultValue;
+ 
+ 	/** Generator input */
+ 	UPROPERTY(EditAnywhere, Category = "Generator", meta = (DataflowInput));
+ 	FDataflowValueGenerator Generator;
+ 
+ 	/** Output float array */
+ 	UPROPERTY(meta = (DataflowOutput))
+ 	FDataflowNumericArrayTypes Array;
+ 
+ 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+ 
+ public:
+ 	FMakeNumericArrayDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+ };
 
 namespace UE::Dataflow
 {

@@ -26,14 +26,16 @@ namespace UE::Mutable::Private
 		bool bApplyLaplacian = false;
 		bool bReshapeSkeleton = false;
 		bool bReshapePhysicsVolumes = false;
+		bool bReshapeSkeletonInvertSelection = false;
+		bool bReshapePhysicsVolumesInvertSelection = false;
 
 		EVertexColorUsage ColorRChannelUsage = EVertexColorUsage::None;
 		EVertexColorUsage ColorGChannelUsage = EVertexColorUsage::None;
 		EVertexColorUsage ColorBChannelUsage = EVertexColorUsage::None;
 		EVertexColorUsage ColorAChannelUsage = EVertexColorUsage::None;
 
-		TArray<FBoneName> BonesToDeform;
-		TArray<FBoneName> PhysicsToDeform;
+		TArray<FName> BonesToDeform;
+		TArray<FName> PhysicsToDeform;
 
 	public:
 
@@ -44,7 +46,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeMeshReshape() {}
+		~NodeMeshReshape() = default;
 
 	private:
 

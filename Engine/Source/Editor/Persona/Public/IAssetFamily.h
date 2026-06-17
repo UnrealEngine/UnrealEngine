@@ -13,7 +13,7 @@ class IAssetFamily
 {
 public:
 	/** Virtual destructor */
-	virtual ~IAssetFamily() {}
+	virtual ~IAssetFamily() = default;
 
 	/** Get all the asset classes this family supports (doesnt need to include derived classes) */
 	virtual void GetAssetTypes(TArray<UClass*>& OutAssetTypes) const = 0;
@@ -52,10 +52,6 @@ public:
 
 	/** @return the outermost superclass of the passed-in class for this asset family */
 	virtual UClass* GetAssetFamilyClass(UClass* InClass) const = 0;
-
-	/** Record that an asset was opened */
-	UE_DEPRECATED(5.2, "Please use FPersonaModule::RecordAssetOpened to inform all asset familes rather than just one.")
-	virtual void RecordAssetOpened(const FAssetData& InAssetData) = 0;
 
 	/** Event fired when an asset is opened */
 	DECLARE_EVENT_OneParam(IAssetFamily, FOnAssetOpened, UObject*)

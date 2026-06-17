@@ -69,7 +69,7 @@ namespace Metasound::AudioBusPrivate
 		// do not need to be maintained here. 
 		if ((NumChannels * NumFramesConsumed) < NumSamplesPopped)
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Dropping %d samples"), NumSamplesPopped - (NumChannels * NumFramesConsumed));
+			UE_LOGF(LogMetaSound, Warning, "Dropping %d samples", NumSamplesPopped - (NumChannels * NumFramesConsumed));
 		}
 		return NumFramesProduced * NumChannels;
 	};
@@ -118,7 +118,7 @@ namespace Metasound::AudioBusPrivate
 		// do not need to be maintained here. 
 		if ((NumChannels * NumFramesConsumed) < InNumSamplesToPush)
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Dropping %d samples"), InNumSamplesToPush - (NumChannels * NumFramesConsumed));
+			UE_LOGF(LogMetaSound, Warning, "Dropping %d samples", InNumSamplesToPush - (NumChannels * NumFramesConsumed));
 		}
 
 		int32 NumSamplesPushed = PatchInput.PushAudio(ScratchBuffer.GetData(), NumFramesProduced * NumChannels);

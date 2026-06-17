@@ -24,6 +24,62 @@ class ICustomizableObjectEditor;
 
 struct FPropertyChangedEvent;
 
+/**
+ * Determines where the "Add Pin" button should be added within the node.
+ */
+enum class EAddPinNodeButtonLocation : uint8
+{
+	/** No "Add Pin" option will be added to the node UI. */
+	NONE = 0,
+
+	/** An option to add pins on the INPUT side of the node will be added. */
+	INPUT,
+
+	/** An option to add pins on the OUTPUT side of the node will be added. */
+	OUTPUT
+};
+
+
+/**
+ * Determines the visibility behaviour for the editable pin name text boxes
+ */
+enum class EEditablePinNameBoxVisibilityPolicy : uint8
+{
+	/** Default behaviour : Any linked pin will have it's editable textbox hidden. */
+	HIDE_IF_LINKED = 0,
+
+	/** Always show the text box. */
+	ALWAYS_VISIBLE
+};
+
+
+
+UENUM()
+enum class ESizeOptions : uint8
+{
+	Value_2		= 2		UMETA(DisplayName="2"),
+	Value_4		= 4		UMETA(DisplayName="4"),
+	Value_8		= 8		UMETA(DisplayName="8"),
+	Value_16	= 16	UMETA(DisplayName="16"),
+	Value_32	= 32	UMETA(DisplayName="32"),
+	Value_64	= 64	UMETA(DisplayName="64"),
+	Value_128	= 128	UMETA(DisplayName="128")
+};
+
+
+USTRUCT()
+struct FLayoutSettings 
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category= NoCategory)
+	ESizeOptions MaxGridSizeX = ESizeOptions::Value_4;
+	
+	UPROPERTY(EditAnywhere, Category= NoCategory)
+	ESizeOptions MaxGridSizeY = ESizeOptions::Value_4;
+};
+
+
 /** Abstract base class for all pin data. */
 UCLASS(Abstract)
 class UCustomizableObjectNodePinData : public UObject
@@ -50,27 +106,15 @@ protected:
 	virtual bool Equals(const UCustomizableObjectNodePinData& Other) const;
 };
 
-/** Encapsulation of parameters for the FPostEditChangePropertyDelegate delegate function.
- *
- * The delegate requires the function being a UFUNCTION which requires all parameters to be UCLASS, USTRUC or UENUM.
- */
-USTRUCT()
-struct FPostEditChangePropertyDelegateParameters
-{
-	GENERATED_BODY()
-
-	UObject* Node;
-	FPropertyChangedEvent* FPropertyChangedEvent;
-};
-
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FPostEditChangePropertyDelegate, FPostEditChangePropertyDelegateParameters&, Parameters); // Deprecated, use non-dynamic version.
-DECLARE_MULTICAST_DELEGATE_TwoParams(FPostEditChangePropertyRegularDelegate, UObject*, FPropertyChangedEvent&);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FPostEditChangePropertyDelegate, UObject*, FPropertyChangedEvent&);
 
 DECLARE_MULTICAST_DELEGATE(FPostReconstructNodeDelegate);
 
 DECLARE_MULTICAST_DELEGATE(FNodeConnectionListChangedDelegate);
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FPinConnectionListChangedDelegate, UEdGraphPin*);
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FPostEditablePinNameChangedDelegate, const UEdGraphPin&, const FText NewContent);
 
 DECLARE_MULTICAST_DELEGATE(FDestroyNodeDelegate);
 
@@ -130,11 +174,11 @@ public:
 
 	/** Add post load work here.
 	 * When called, it is guaranteed that all nodes in this graph will have executed the BackwardsCompatibleFixup function.
-	 * Notice that no compatibility code should not go here. Use BackwardsCompatibleFixup instead. */
+	 * Notice that no compatibility code should go here. Use BackwardsCompatibleFixup instead. */
 	virtual void PostBackwardsCompatibleFixup() {}
 
 	/** Virtual implementation of RemovePin. Allows to do work before removing a pin.
-	 * Use this function instead of RemovePin. RemovePin does not removes possible attached PinData. */
+	 * Use this function instead of RemovePin. RemovePin does not remove possible attached PinData. */
 	UE_API virtual bool CustomRemovePin(UEdGraphPin& Pin);
 
 	/**
@@ -144,11 +188,7 @@ public:
 	 * Some nodes are added manually in the graph editor code and don't need to do this.
 	 */
 	UE_API virtual bool ShouldAddToContextMenu(FText& OutCategory) const;
-
-	UE_API void GetInputPins(TArray<class UEdGraphPin*>& OutInputPins) const;
-	UE_API void GetOutputPins(TArray<class UEdGraphPin*>& OutOutputPins) const;
-	UE_API UEdGraphPin* GetOutputPin(int32 OutputIndex) const;
-
+	
 	virtual bool IsNodeOutDatedAndNeedsRefresh() { return false; }
 	virtual FString GetRefreshMessage() const { return "Refresh Node."; }
 	UE_API void SetRefreshNodeWarning();
@@ -214,17 +254,11 @@ public:
 	/** If returns true, only a single link can go out of every output pin. False by default. */
 	UE_API virtual bool IsSingleOutputNode() const;
 
-	/** Wrapper of the pin creation method. Will use the PinName and PinFriendlyname returned by the "UEdGraphSchema_CustomizableObject" */
-	UE_API UEdGraphPin* CustomCreatePinSimple( EEdGraphPinDirection Direction, const FName& Category, bool bIsArray=false );
+	/** Wrapper of the pin creation method. Will use the PinName and PinFriendlyName returned by the "UEdGraphSchema_CustomizableObject" */
+	UE_API UEdGraphPin* CustomCreatePin( EEdGraphPinDirection Direction, const FName& Category, UCustomizableObjectNodePinData* PinData = nullptr);
 	
 	// Wrapper of the pin creation method, to cope with multiple Unreal Engine versions
-	UE_API UEdGraphPin* CustomCreatePin( EEdGraphPinDirection Direction, const FName& Type, const FName& Name, bool bIsArray=false );
-
-	/** Create pin with attached data.
-	 *
-     * @param PinData Pin data to be saved. */
-	UE_API UEdGraphPin* CustomCreatePin(EEdGraphPinDirection Direction, const FName& Type, const FName& Name, UCustomizableObjectNodePinData* PinData);
-
+	UE_API UEdGraphPin* CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, const FText& FriendlyName, UCustomizableObjectNodePinData* PinData = nullptr);
 	
 	virtual void AddAttachedErrorData(const FAttachedErrorDataView& ) {};
 	virtual void ResetAttachedErrorData() {};
@@ -253,12 +287,9 @@ public:
 	 * @param RemapPinsMode pointer to a remap pins action. Remap pins action which will be used once the node has been reconstructed. Can be null.
 	 */
 	UE_API virtual void ReconstructNode(UCustomizableObjectNodeRemapPins* RemapPinsMode);
-
-	/** Return the LOD which this node belongs to. Return -1 if it is not connected (directly or indirectly) to a LOD pin. */
-	UE_API int32 GetLOD() const;
 	
 	/** Set a pin to be hidden or not. */
-	UE_API void SetPinHidden(UEdGraphPin& Pin, bool bHidden);
+	UE_API void SetPinHidden(UEdGraphPin& InPin, bool bHidden);
 
 	/** Set an array of pins to be hidden or not. 
 	 *
@@ -266,10 +297,17 @@ public:
 	 */
 	UE_API void SetPinHidden(const TArray<UEdGraphPin*>& Pins, bool bHidden);
 
-	/** Return true if a pin can be hidden. Override it to have a custom behaviour. */
+	/** Return true if a pin can be hidden. */
 	UE_API virtual bool CanPinBeHidden(const UEdGraphPin& Pin) const;
 
+	/** Determines if a pin can be renamed or not which determines if the pin will spawn with a TextBox slate at the side of the pin. */
 	UE_API virtual bool CanRenamePin(const UEdGraphPin& Pin) const;
+
+	/** Determines the policy to use when drawing the pin slate. */
+	UE_API virtual EEditablePinNameBoxVisibilityPolicy GetEditablePinNameVisibilityPolicy (const UEdGraphPin& Pin) const;
+
+	/** Determines if the Pin Viewer is allowed to include the Pin Editable Name as part of the PinName string shown. */
+	UE_API virtual bool ShouldPinViewerShowPinEditableName(const UEdGraphPin& Pin) const;
 
 	UE_API virtual FText GetPinEditableName(const UEdGraphPin& Pin) const;
 
@@ -277,16 +315,25 @@ public:
 	
 	UE_API virtual FLinearColor GetPinColor(const UEdGraphPin &Pin) const;
 	
-	UE_API virtual bool IsPassthrough(const UEdGraphPin &Pin) const;
-	
 	/** @return true if the details should spawn a Pin Viewer. */
 	UE_API virtual bool HasPinViewer() const;
 
-	/** @return true if the pin viewer's category should spawn a button to add new pins */
-	UE_API virtual bool CanCreatePinsFromPinViewer() const;
+	/** Determines to which side the "Add Pin" button should be added to*/
+	UE_API virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const;
 
-	UE_API virtual void CreatePinFromPinViewer() {};
+	/**
+	 * Will request the generation of a new pin and, if successful, will notify the graph of the change.
+	 * @note Method called when the Add Pins button is pressed.
+	 */
+	UE_API virtual void AddPinFromUI();
 
+	/**
+	 * Determines if a pin of this node can or can not be removed.
+	 * Override this method to handle the removal of your node pins.
+	 * @return True if the pin can be removed, false otherwise.
+	 */
+	UE_API virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const;
+	
 	/** Returns pin custom details. Override if required. */
 	UE_API virtual TSharedPtr<IDetailsView> CustomizePinDetails(const UEdGraphPin& Pin) const;
 
@@ -305,7 +352,7 @@ public:
 		return *CastChecked<T>(PinsDataId[Pin.PinId]);
 	}
 
-	/** returs true if this node can be added to a COMacro Graph */
+	/** Returns true if this node can be added to a COMacro Graph */
 	UE_API virtual bool IsNodeSupportedInMacros() const;
 
 	/** Returns true if this node is inside a Macro Graph */
@@ -313,11 +360,19 @@ public:
 
 	// Returns an array with all the PC_Types that can be created from the pin viewer
 	UE_API virtual TArray<FName> GetAllowedPinViewerCreationTypes() const;
-	
-	UPROPERTY()
-	FPostEditChangePropertyDelegate PostEditChangePropertyDelegate;
 
-	FPostEditChangePropertyRegularDelegate PostEditChangePropertyRegularDelegate;
+	/**
+	 * Get the types the provided pin can changed to. 
+	 * @param Pin The pin you whant to know the types it can be changed to. 
+	 * @return A list of pin category names.
+	 */
+	UE_API virtual TArray<FName> GetPinAllowedTypes(const UEdGraphPin& Pin) const;
+
+	UE_API virtual TArray<FName> GetPinAllowedSubTypes(const UEdGraphPin& Pin) const;
+
+	UE_API virtual bool IsCompatibleWithGraph(UEdGraph const* Graph) const override;
+	
+	FPostEditChangePropertyDelegate PostEditChangePropertyDelegate;
 
 	FPostReconstructNodeDelegate PostReconstructNodeDelegate;
 
@@ -325,6 +380,8 @@ public:
 
 	FPinConnectionListChangedDelegate PinConnectionListChangedDelegate;
 
+	FPostEditablePinNameChangedDelegate PinEditableNameChangedDelegate;
+	
 	FDestroyNodeDelegate DestroyNodeDelegate;
 
 	FRemapPinsDelegate RemapPinsDelegate;
@@ -335,14 +392,14 @@ protected:
 	 * 
 	 * Given the node context (this), create all the required pins.
 	 *
-	 * @param RemapPins remap pins action. Use this object to save any information required to later perfrom the remap pins action. Can be null.
+	 * @param RemapPins remap pins action. Use this object to save any information required to later perform the remap pins action. Can be null.
 	 */
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) {};
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) {}
 
 	/**
 	 * Creates and returns the node default node remap pins action.
 	 * 
-	 * By default all nodes remap by name. Override if a node requires a diferent default remap pins action.
+	 * By default all nodes remap by name. Override if a node requires a different default remap pins action.
 	 */
 	UE_API virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const;
 
@@ -376,7 +433,12 @@ protected:
 public:
 	/** Return true to mark this node as experimental. */
 	UE_API virtual bool IsExperimental() const;
-	
+
+	/** Return true to mark this node as deprecated. Deprecated nodes emit a compile-time warning. */
+	UE_API virtual bool IsDeprecated() const override;
+
+	UE_API virtual bool IsLoaded() const;
+
 private:
 	/** Data attached to a given pin. Not all pins contain data.
 	 * Data must be eliminated once the pins is removed. This is done automatically on CustomRemovePin.

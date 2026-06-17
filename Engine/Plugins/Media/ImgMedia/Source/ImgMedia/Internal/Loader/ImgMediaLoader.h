@@ -5,20 +5,23 @@
 #include "CoreMinimal.h"
 #include "Containers/LruCache.h"
 #include "Containers/Queue.h"
+#include "IMediaEventSink.h"
 #include "IMediaSamples.h"
 #include "IMediaTextureSample.h"
 #include "IMediaView.h"
-#include "Assets/ImgMediaMipMapInfo.h"
+#include "Assets/ImgMediaTileVisibilityResolver.h"
 #include "Misc/FrameRate.h"
 #include "Templates/SharedPointer.h"
+
+#include <atomic>
 
 class FImgMediaGlobalCache;
 class FImgMediaLoaderWork;
 class FImgMediaScheduler;
 class FImgMediaTextureSample;
 class FMediaTimeStamp;
-class IImageWrapperModule;
 class IImgMediaReader;
+class IMediaEventSink;
 class IQueuedWork;
 
 struct FImgMediaFrame;
@@ -82,17 +85,36 @@ public:
 	/**
 	 * Create and initialize a new instance.
 	 *
-	 * @param InScheduler The scheduler for image loading.
+	 * @param InScheduler               The scheduler for image loading.
+	 * @param InGlobalCache             The global frame cache shared across loaders.
+	 * @param InSourceColorSettings     Color space and encoding overrides for the source, or null for defaults.
+	 * @param bInFillGapsInSequence     If true, gaps in the image sequence are filled with blank frames.
+	 * @param InLayerName               EXR layer to select. Empty string reads the default (un-prefixed) channels.
+	 * @param InSmartCacheSettings      Settings controlling the smart cache pre-fetching behavior.
+	 * @param InEventSink               Optional event sink for Internal_RequestVideoSampleRefresh; the
+	 *                                  caller owns the sink and must keep it alive. Null disables.
+	 * @param InPlayerGuid              Player's identifier (same value lives on FMediaPlayerFacade and FImgMediaPlayer);
+	 *                                  used in log lines for cross-layer correlation. Defaults to an empty GUID.
 	 */
 	FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::ThreadSafe>& InScheduler,
 		const TSharedRef<FImgMediaGlobalCache, ESPMode::ThreadSafe>& InGlobalCache,
-		const TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe>& InMipMapInfo,
 		const TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe>& InSourceColorSettings,
 		bool bInFillGapsInSequence,
-		const FImgMediaLoaderSmartCacheSettings& InSmartCacheSettings);
+		const FString& InLayerName,
+		const FImgMediaLoaderSmartCacheSettings& InSmartCacheSettings,
+		IMediaEventSink* InEventSink = nullptr,
+		const FGuid& InPlayerGuid = FGuid());
 
 	/** Virtual destructor. */
 	virtual ~FImgMediaLoader();
+
+	/**
+	 * Per-frame tick driven from FImgMediaPlayer::TickInput. Invalidates the
+	 * tile-visibility snapshot so the next frame's first worker rebuilds it,
+	 * and (when enabled) draws the debug overlay for the previous frame's
+	 * snapshot. Called on the game thread, bounded by the player's lifetime.
+	 */
+	void TickFrame();
 
 public:
 	/** Max number of mip map levels supported. */
@@ -131,15 +153,6 @@ public:
 	 * @see GetBusyTimeRanges, GetPendingTimeRanges
 	 */
 	void GetCompletedTimeRanges(TRangeSet<FTimespan>& OutRangeSet) const;
-
-	/**
-	 * Get the image frame at the specified time.
-	 *
-	 * @param Time The time of the image frame to get (relative to the beginning of the sequence).
-	 * @return The frame, or nullptr if the frame wasn't available yet.
-	 */
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	TSharedPtr<FImgMediaTextureSample, ESPMode::ThreadSafe> GetFrameSample(FTimespan Time);
 
 	/**
 	 * Get the information string for the currently loaded image sequence.
@@ -194,6 +207,15 @@ public:
 	void GetPendingTimeRanges(TRangeSet<FTimespan>& OutRangeSet) const;
 
 	/**
+	* Returns true if the reader is valid.
+	* Used to validate if it is safe to call GetReader().
+	*/
+	bool IsReaderValid() const
+	{
+		return Reader.IsValid();
+	}
+
+	/**
 	 * Get the image reader object used by this loader.
 	 *
 	 * @return The image reader.
@@ -204,14 +226,18 @@ public:
 	}
 
 	/**
-	 * Get the mipmap info object used by this loader, if any.
-	 *
-	 * @return The mipmap info object.
+	 * Get the tile-visibility resolver used by this loader.
+	 * Always non-null; consumers register providers on this to influence
+	 * which tiles get loaded. When no providers register, the loader falls
+	 * back to loading every tile at every mip level.
 	 */
-	const TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe>& GetMipMapInfo() const
+	const TSharedPtr<FImgMediaTileVisibilityResolver, ESPMode::ThreadSafe>& GetTileVisibilityResolver() const
 	{
-		return MipMapInfo;
+		return TileVisibilityResolver;
 	}
+
+	/** Player identifier mirrored from FImgMediaPlayer; useful for cross-layer log correlation. */
+	const FGuid& GetPlayerGuid() const { return PlayerGuid; }
 
 	/**
 	 * Get the width and height of the image sequence.
@@ -264,6 +290,9 @@ public:
 	 */
 	const FString& GetImagePath(int32 FrameNumber, int32 MipLevel) const;
 
+	/** Gets the layer name being read in the sequence, if the images are EXR images */
+	const FString& GetLayerName() const { return LayerName; }
+
 	/**
 	 * Get the number of mipmap levels we have.
 	 */
@@ -271,6 +300,14 @@ public:
 	{ 
 		return NumMipLevels; 
 	};
+
+	/**
+	 * Get the number of bytes per pixel for each image.
+	 */
+	SIZE_T GetNumBytesPerPixel() const
+	{
+		return NumBytesPerPixel;
+	}
 
 	/**
 	 * Get the minumum mip level to upscale to lower quality mips (-1 if disabled).
@@ -289,13 +326,23 @@ public:
 	};
 
 	/**
-	 * Get the number of images in a single mip level.
+	 * Get the number of images/frames in a single mip level.
 	 *
 	 * @return Number of images.
 	 */
 	int32 GetNumImages() const
 	{
+		if (bIsContainerFile)
+		{
+			return NumContainerFrames;
+		}
 		return ImagePaths.Num() > 0 ? ImagePaths[0].Num() : 0;
+	}
+
+	/** Whether the source is a container file (e.g. .tmv) rather than a file sequence. */
+	bool IsContainerFile() const
+	{
+		return bIsContainerFile;
 	}
 
 	/**
@@ -381,10 +428,8 @@ public:
 	 */
 	void SetIsPlaybackBlocking(bool bIsBlocking);
 
-	/**
-	 * Handler for when the (owning) player's state changes to EMediaState::Paused.
-	 */
-	void HandlePause();
+	/** Mirror the owning player's paused state into the loader; used by Update / IsCachedFrameInRange. */
+	void SetIsPaused(bool bInIsPaused);
 
 	/** Query if time represents last first frame or before */
 	bool IsFrameFirst(const FTimespan& TimeStamp) const;
@@ -522,22 +567,22 @@ protected:
 	 * Get what mip level and tiles we should be using for a given frame.
 	 *
 	 * @param FrameIndex Frame to get mip level for.
-	 * @param OutTileSelection Will be filled in with what tiles are actually needed.
+	 * @param OutMipsAndTiles Will be filled in with what tiles are actually needed.
 	 */
-	void GetDesiredMipTiles(int32 FrameIndex, TMap<int32, FImgMediaTileSelection>& OutMipsAndTiles);
+	void GetDesiredMipTiles(int32 FrameIndex, TMap<int32, FMediaTileSelection>& OutMipsAndTiles) const;
 
 	/**
 	 * Get what mip level supporting readers should upscale.
 	 *
 	 * @return minimum mip level to upscale.
 	 */
-	int32 GetDesiredMinimumMipLevelToUpscale();
+	int32 GetDesiredMinimumMipLevelToUpscale() const;
 
 	/***
 	 * Modulos the time so that it is between 0 and SequenceDuration.
 	 * Handles negative numbers appropriately.
 	 */
-	FTimespan ModuloTime(FTimespan Time);
+	FTimespan ModuloTime(FTimespan Time) const;
 
 	/**
 	 * Helper function to get the number at the end of a string.
@@ -547,9 +592,10 @@ protected:
 	 * 
 	 * @param Number Will be set to the number found if one is found.
 	 * @param String String to search.
+	 * @param Extension If the filename has an extension, it will be ignored (in case there is a number in the extension).
 	 * @return True if it found a number.
 	 */
-	bool GetNumberAtEndOfString(int32& Number, const FString& String) const;
+	bool GetNumberAtEndOfString(int32& Number, const FString& String, const FString& Extension) const;
 
 	/**
 	 * Convert FrameIndex to a frame that fits with our skipping logic.
@@ -562,7 +608,7 @@ protected:
 	 *		4			7
 	 *		5			7
 	 */
-	int32 GetSkipFrame(int32 FrameIndex);
+	int32 GetSkipFrame(int32 FrameIndex) const;
 
 	/**
 	 * Updates how we throttle bandwidth depending on current settings.
@@ -592,14 +638,18 @@ private:
 	/** The currently loaded image sequence frames. */
 	TLruCache<int32, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>> Frames;
 
-	/** The image wrapper module to use. */
-	IImageWrapperModule& ImageWrapperModule;
-
 	/**
 	 * Paths to each image for each mip map level in the currently opened sequence.
 	 * This is an array of mip levels, and each mip level is an array of image paths.
+	 * Not used for container files.
 	 */
 	TArray<TArray<FString>> ImagePaths;
+
+	/** Whether the source is a container file rather than a file sequence. */
+	bool bIsContainerFile = false;
+
+	/** Number of frames in the container (only valid when bIsContainerFile is true). */
+	int32 NumContainerFrames = 0;
 
 	/** Media information string. */
 	FString Info;
@@ -622,8 +672,11 @@ private:
 	/** Total number of frames to load. */
 	int32 NumFramesToLoad;
 
-	/** Stores num of mip levels if the sequence is made out of files that contain all mips in one file. */
+	/** Stores number of mip levels. */
 	int32 NumMipLevels;
+
+	/** Stores number of bytes per pixel for each image. */
+	SIZE_T NumBytesPerPixel;
 
 	/** Minumum mip level to upscale. */
 	TAtomic<int32> MinimumMipLevelToUpscale;
@@ -637,11 +690,14 @@ private:
 	/** The scheduler for image loading. */
 	TSharedPtr<FImgMediaGlobalCache, ESPMode::ThreadSafe> GlobalCache;
 
-	/** MipMapInfo object used to handle mipmaps. Could be null if we have no mipmaps. */
-	TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe> MipMapInfo;
+	/** Tile-visibility resolver. Always created; dormant until consumers register providers. */
+	TSharedPtr<FImgMediaTileVisibilityResolver, ESPMode::ThreadSafe> TileVisibilityResolver;
 
 	/** Container for media source color settings. */
 	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> SourceColorSettings;
+
+	/** Name of the EXR layer to read. */
+	FString LayerName;
 
 	/** Width and height of the image sequence (in pixels) .*/
 	FIntPoint SequenceDim;
@@ -663,6 +719,19 @@ private:
 	
 	/** Index of the previously requested frame. */
 	int32 LastRequestedFrame;
+
+	/** Loop flag stashed from the last RequestFrame so TickFrame's paused-replay Update sees the right wrap-around state. */
+	bool LastRequestedLoop = false;
+
+	/** Player-supplied sink for Internal_RequestVideoSampleRefresh events. Outlives the loader; null disables. */
+	IMediaEventSink* EventSink = nullptr;
+
+	/** Player identifier (mirrors FImgMediaPlayer::PlayerGuid); included in log lines for cross-layer correlation. */
+	FGuid PlayerGuid;
+
+	/** Mirror of the owning player's paused state; pushed via SetIsPaused. Atomic because NotifyWorkComplete reads it from worker threads. */
+	std::atomic<bool> bIsPaused{false};
+
 	/** Counter used to retry loading frames again. */
 	int32 RetryCount;
 

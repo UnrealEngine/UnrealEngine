@@ -17,6 +17,7 @@
 #include "UDynamicMesh.h"
 #include "ConversionUtils/SceneComponentToDynamicMesh.h"
 #include "DynamicMesh/MeshIndexMappings.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "GeometryScript/MeshAssetFunctions.h"
 
@@ -49,12 +50,12 @@ FText UPCGAppendMeshesFromPointsSettings::GetNodeTooltipText() const
 
 void UPCGAppendMeshesFromPointsSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
 {
-	if (Mode != EPCGAppendMeshesFromPointsMode::SingleStaticMesh || StaticMesh.IsNull() || IsPropertyOverriddenByPin(GET_MEMBER_NAME_CHECKED(UPCGAppendMeshesFromPointsSettings, StaticMesh)))
+	if (Mode != EPCGAppendMeshesFromPointsMode::SingleStaticMesh || Mesh.IsNull() || IsPropertyOverriddenByPin(GET_MEMBER_NAME_CHECKED(UPCGAppendMeshesFromPointsSettings, Mesh)))
 	{
 		return;
 	}
 
-	FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(StaticMesh.ToSoftObjectPath());
+	FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(Mesh.ToSoftObjectPath());
 
 	OutKeysToSettings.FindOrAdd(MoveTemp(Key)).Emplace(this, /*bCulling=*/false);
 }
@@ -127,13 +128,13 @@ bool FPCGAppendMeshesFromPointsElement::PrepareDataInternal(FPCGContext* InConte
 
 	if (Settings->Mode == EPCGAppendMeshesFromPointsMode::SingleStaticMesh)
 	{
-		if (Settings->StaticMesh.IsNull())
+		if (Settings->Mesh.IsNull())
 		{
 			return true;
 		}
 		
 		Context->bPrepareDataSucceeded = true;
-		return Context->RequestResourceLoad(Context, {Settings->StaticMesh.ToSoftObjectPath()}, !Settings->bSynchronousLoad);
+		return Context->RequestResourceLoad(Context, {Settings->Mesh.ToSoftObjectPath()}, !Settings->bSynchronousLoad);
 	}
 
 	if (Settings->Mode == EPCGAppendMeshesFromPointsMode::StaticMeshFromAttribute)
@@ -223,33 +224,61 @@ bool FPCGAppendMeshesFromPointsElement::ExecuteInternal(FPCGContext* InContext) 
 	
 	OutputData.Data = OutDynMeshData;
 
-	TMap<FSoftObjectPath, UE::Geometry::FDynamicMesh3> StaticMeshToDynMesh;
+	TMap<FSoftObjectPath, TUniquePtr<UE::Geometry::FDynamicMesh3>> MeshToDynMesh;
 
-	auto ConvertStaticMesh = [Settings, &StaticMeshToDynMesh, InContext, &OutDynMeshData](const TSoftObjectPtr<UStaticMesh>& InMesh) -> bool
+	// Temporary Dynamic Mesh object to be able to use extractor functions for Skeletal Meshes that only have a UDynamicMesh version
+	UDynamicMesh* TempDynMesh = FPCGContext::NewObject_AnyThread<UDynamicMesh>(InContext);
+	UGeometryScriptDebug* Debug = FPCGContext::NewObject_AnyThread<UGeometryScriptDebug>(InContext);
+
+	auto ConvertStaticMesh = [Settings, &MeshToDynMesh, InContext, &OutDynMeshData, &TempDynMesh, Debug](const TSoftObjectPtr<UObject>& InMesh) -> bool
 	{
-		UE::Conversion::FStaticMeshConversionOptions ConversionOptions{};
-		FText ErrorMessage;
-		UE::Conversion::EMeshLODType LODType = static_cast<UE::Conversion::EMeshLODType>(Settings->RequestedLODType);
-		
-		UE::Geometry::FDynamicMesh3& NewMesh = StaticMeshToDynMesh.Add(InMesh.ToSoftObjectPath());
-		UStaticMesh* StaticMesh = InMesh.LoadSynchronous();
-	
-		if (!UE::Conversion::StaticMeshToDynamicMesh(StaticMesh, NewMesh, ErrorMessage, ConversionOptions, LODType, Settings->RequestedLODIndex))
+		const FGeometryScriptMeshReadLOD MeshReadLOD{ Settings->RequestedLODType, Settings->RequestedLODIndex };
+		FGeometryScriptCopyMeshFromAssetOptions Options{};
+
+		UObject* Mesh = InMesh.LoadSynchronous();
+		UStaticMesh* StaticMesh = Cast<UStaticMesh>(Mesh);
+		USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Mesh);
+
+		EGeometryScriptOutcomePins Outcome = EGeometryScriptOutcomePins::Failure;
+
+		if (StaticMesh)
 		{
-			PCGLog::LogErrorOnGraph(ErrorMessage, InContext);
+			UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromStaticMeshV2(StaticMesh, TempDynMesh, Options, MeshReadLOD, Outcome, /*bUseSectionMaterials=*/false, Debug);
+		}
+		else if (SkeletalMesh)
+		{
+			UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromSkeletalMesh(SkeletalMesh, TempDynMesh, Options, MeshReadLOD, Outcome, Debug);
+		}
+
+		if (Outcome != EGeometryScriptOutcomePins::Success)
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ObjectToDynamicMeshFailed", "Object to Dynamic mesh failed for object {0}. Either it is not a supported type (StaticMesh/SkeletalMesh) or there was a conversion issue."), FText::FromString(InMesh.ToString())));
+			PCGGeometryHelpers::GeometryScriptDebugToPCGLog(InContext, Debug);
 			return false;
 		}
+			
+		TUniquePtr<UE::Geometry::FDynamicMesh3>& NewMesh = MeshToDynMesh.Emplace(InMesh.ToSoftObjectPath(), TempDynMesh->ExtractMesh());
 
 		// Then do the remapping if needed
 		if (Settings->bExtractMaterials)
 		{
-			TArray<UMaterialInterface*> StaticMeshMaterials;
+			TArray<UMaterialInterface*> MeshMaterials;
 			TArray<FName> MaterialSlotNames;
-			UGeometryScriptLibrary_StaticMeshFunctions::GetMaterialListFromStaticMesh(StaticMesh, StaticMeshMaterials, MaterialSlotNames);
 
-			if (!StaticMeshMaterials.IsEmpty() && StaticMeshMaterials != OutDynMeshData->GetMaterials())
+			check(StaticMesh || SkeletalMesh);
+
+			if (StaticMesh)
 			{
-				PCGGeometryHelpers::RemapMaterials(NewMesh, StaticMeshMaterials, OutDynMeshData->GetMutableMaterials());
+				UGeometryScriptLibrary_StaticMeshFunctions::GetMaterialListFromStaticMesh(StaticMesh, MeshMaterials, MaterialSlotNames);
+			}
+			else
+			{
+				UGeometryScriptLibrary_StaticMeshFunctions::GetMaterialListFromSkeletalMesh(SkeletalMesh, MeshMaterials, MaterialSlotNames);
+			}
+
+			if (!MeshMaterials.IsEmpty() && MeshMaterials != OutDynMeshData->GetMaterials())
+			{
+				PCGGeometryHelpers::RemapMaterials(*NewMesh, MeshMaterials, OutDynMeshData->GetMutableMaterials());
 			}
 		}
 
@@ -260,15 +289,15 @@ bool FPCGAppendMeshesFromPointsElement::ExecuteInternal(FPCGContext* InContext) 
 	{
 	case EPCGAppendMeshesFromPointsMode::SingleStaticMesh:
 	{
-		if (!ConvertStaticMesh(Settings->StaticMesh))
+		if (!ConvertStaticMesh(Settings->Mesh))
 		{
 			return true;
 		}
 
 #if WITH_EDITOR
-		if (Context->IsValueOverriden(GET_MEMBER_NAME_CHECKED(UPCGAppendMeshesFromPointsSettings, StaticMesh)))
+		if (Context->IsValueOverriden(GET_MEMBER_NAME_CHECKED(UPCGAppendMeshesFromPointsSettings, Mesh)))
 		{
-			FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, FPCGSelectionKey::CreateFromPath(Settings->StaticMesh.ToSoftObjectPath()), /*bCulled=*/false);
+			FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, FPCGSelectionKey::CreateFromPath(Settings->Mesh.ToSoftObjectPath()), /*bCulled=*/false);
 		}
 #endif // WITH_EDITOR
 
@@ -281,11 +310,11 @@ bool FPCGAppendMeshesFromPointsElement::ExecuteInternal(FPCGContext* InContext) 
 		DynamicTracking.EnableAndInitialize(Context, Context->MeshToPointIndicesMapping.Num());
 #endif // WITH_EDITOR
 
-		StaticMeshToDynMesh.Reserve(Context->MeshToPointIndicesMapping.Num());
+		MeshToDynMesh.Reserve(Context->MeshToPointIndicesMapping.Num());
 	
 		for (TPair<FSoftObjectPath, TArray<int32>>& It : Context->MeshToPointIndicesMapping)
 		{
-			if (!ConvertStaticMesh(TSoftObjectPtr<UStaticMesh>(It.Key)))
+			if (!ConvertStaticMesh(TSoftObjectPtr<UObject>(It.Key)))
 			{
 				return true;
 			}
@@ -348,7 +377,7 @@ bool FPCGAppendMeshesFromPointsElement::ExecuteInternal(FPCGContext* InContext) 
 	{
 		for (TPair<FSoftObjectPath, TArray<int32>>& It : Context->MeshToPointIndicesMapping)
 		{
-			const UE::Geometry::FDynamicMesh3* MeshToAppend = &StaticMeshToDynMesh[It.Key];
+			const UE::Geometry::FDynamicMesh3* MeshToAppend = MeshToDynMesh[It.Key].Get();
 			check(MeshToAppend);
 
 			for (const int32 i : It.Value)
@@ -362,7 +391,7 @@ bool FPCGAppendMeshesFromPointsElement::ExecuteInternal(FPCGContext* InContext) 
 		const UE::Geometry::FDynamicMesh3* MeshToAppend = nullptr;
 		if (Settings->Mode == EPCGAppendMeshesFromPointsMode::SingleStaticMesh)
 		{
-			MeshToAppend = &StaticMeshToDynMesh[Settings->StaticMesh.ToSoftObjectPath()];
+			MeshToAppend = MeshToDynMesh[Settings->Mesh.ToSoftObjectPath()].Get();
 		}
 		else
 		{

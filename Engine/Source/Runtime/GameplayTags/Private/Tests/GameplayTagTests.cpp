@@ -89,11 +89,11 @@ public:
 			TEXTVIEW("Expensive.Status.Tag.Type.40"),
 		};
 
-		auto DataTable = NewObject<UDataTable>(GetTransientPackage(), FName(TEXT("TempDataTable")));
+		auto DataTable = NewObject<UDataTable>(GetTransientPackage(), FName("TempDataTable"));
 		DataTable->RowStruct = FGameplayTagTableRow::StaticStruct();
 
 
-		FString CSV(TEXT(",Tag,CategoryText,"));
+		FString CSV(",Tag,CategoryText,");
 		for (int32 Count = 0; Count < UE_ARRAY_COUNT(TestTags); Count++)
 		{
 			CSV.Appendf(TEXT("\r\n%d,%.*s"), Count, TestTags[Count].Len(), TestTags[Count].GetData());
@@ -116,7 +116,7 @@ public:
 
 	void GameplayTagTest_SimpleTest()
 	{
-		FName TagName = FName(TEXT("Stack.DiminishingReturns"));
+		FName TagName = FName("Stack.DiminishingReturns");
 		FGameplayTag Tag = UGameplayTagsManager::Get().RequestGameplayTag(TagName);
 		TestTrueExpr(Tag.GetTagName() == TagName);
 	}
@@ -255,7 +255,7 @@ public:
 			FScopeLogTime LogTimePtr(*FString::Printf(TEXT("%d get tag"), LargeTest), nullptr, FScopeLogTime::ScopeLog_Milliseconds);
 			for (int32 i = 0; i < LargeTest; i++)
 			{
-				UGameplayTagsManager::Get().RequestGameplayTag(FName(TEXT("Effect.Damage")));
+				UGameplayTagsManager::Get().RequestGameplayTag(FName("Effect.Damage"));
 			}
 		}
 

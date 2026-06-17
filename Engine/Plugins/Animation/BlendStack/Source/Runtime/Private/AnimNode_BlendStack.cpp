@@ -33,12 +33,12 @@ namespace UE::BlendStack
 /////////////////////////////////////////////////////
 // FBlendStackAnimPlayer
 void FBlendStackAnimPlayer::Initialize(const FAnimationInitializeContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime, bool bLoop,
-	bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime, const UBlendProfile* BlendProfile, EAlphaBlendOption InBlendOption,
+	bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime, const UBlendProfile* InBlendProfile, EAlphaBlendOption InBlendOption,
 	const FVector& BlendParameters, float PlayRate, float ActivationDelay, int32 InPoseLinkIdx, FName GroupName, EAnimGroupRole::Type GroupRole, EAnimSyncMethod GroupMethod, bool bOverridePositionWhenJoiningSyncGroupAsLeader)
 {
 	if (bMirrored && !MirrorDataTable)
 	{
-		UE_LOG(LogBlendStack, Error, TEXT("FBlendStackAnimPlayer failed to Initialize for %s. Mirroring will not work becasue MirrorDataTable is missing"), *GetNameSafe(AnimationAsset));
+		UE_LOGF(LogBlendStack, Error, "FBlendStackAnimPlayer::Initialize failed for '%ls'. Mirroring will not work because MirrorDataTable is missing", *GetNameSafe(AnimationAsset));
 	}
 	
 	check(Context.AnimInstanceProxy);
@@ -49,19 +49,20 @@ void FBlendStackAnimPlayer::Initialize(const FAnimationInitializeContext& Contex
 	const int32 NumSkeletonBones = RefSkeleton.GetNum();
 	if (NumSkeletonBones <= 0)
 	{
-		UE_LOG(LogBlendStack, Error, TEXT("FBlendStackAnimPlayer failed to Initialize for %s. Skeleton has no bones?!"), *GetNameSafe(AnimationAsset));
+		UE_LOGF(LogBlendStack, Error, "FBlendStackAnimPlayer::Initialize failed for '%ls'. Skeleton has no bones?!", *GetNameSafe(AnimationAsset));
 	}
 	else if (BlendTime > UE_KINDA_SMALL_NUMBER)
 	{
 		// handling BlendTime > 0 and RootBoneBlendTime >= 0
-		if (BlendProfile != nullptr)
+		if (InBlendProfile != nullptr)
 		{
 			TotalBlendInTimePerBone.SetNumUninitialized(NumSkeletonBones);
-			BlendProfile->FillSkeletonBoneDurationsArray(TotalBlendInTimePerBone, BlendTime, Skeleton);
+			InBlendProfile->FillSkeletonBoneDurationsArray(TotalBlendInTimePerBone, BlendTime, Skeleton);
 		}
 	}
 
 	BlendOption = InBlendOption;
+	BlendProfile = InBlendProfile;
 
 	TotalBlendInTime = BlendTime;
 	CurrentBlendInTime = 0.f;
@@ -116,7 +117,7 @@ void FBlendStackAnimPlayer::Initialize(const FAnimationInitializeContext& Contex
 		BlendSpacePlayerNode.SetBlendSpace(nullptr);
 		SequencePlayerNode.SetSequence(nullptr);
 
-		UE_LOG(LogBlendStack, Error, TEXT("FBlendStackAnimPlayer unsupported AnimationAsset %s"), *GetNameSafe(AnimationAsset));
+		UE_LOGF(LogBlendStack, Error, "FBlendStackAnimPlayer::Initialize unsupported AnimationAsset %ls", *GetNameSafe(AnimationAsset));
 	}
 
 	UpdateSourceLinkNode();
@@ -137,6 +138,29 @@ void FBlendStackAnimPlayer::Initialize(const FAnimationInitializeContext& Contex
 	uint64 AssetId = FObjectTrace::GetObjectId(AnimationAsset);
 	DebugColor = MakeDebugColor(CityHash32(reinterpret_cast<char*>(&AssetId), 8)).ToFColor(true);
 #endif
+}
+
+float FBlendStackAnimPlayer::GetSecondsFromEnd() const
+{
+	float TimeFromEndInSeconds = 0.f;
+
+	if (SequencePlayerNode.GetSequence())
+	{
+		const float AccumulatedTime = SequencePlayerNode.GetAccumulatedTime();
+		TimeFromEndInSeconds = SequencePlayerNode.GetTimeFromEnd(AccumulatedTime);
+	}
+	else if (const UBlendSpace* BlendSpace = BlendSpacePlayerNode.GetBlendSpace())
+	{
+		int32 TriangulationIndex = 0;
+		TArray<FBlendSampleData> BlendSamples;
+		const FVector BlendParameters = BlendSpacePlayerNode.GetPosition();
+		BlendSpace->GetSamplesFromBlendInput(BlendParameters, BlendSamples, TriangulationIndex, true);
+		const float PlayLength = BlendSpace->GetAnimationLengthFromSampleData(BlendSamples);
+		const float AccumulatedTime = BlendSpacePlayerNode.GetAccumulatedTime();
+		TimeFromEndInSeconds = BlendSpacePlayerNode.GetTimeFromEnd(AccumulatedTime) * PlayLength;
+	}
+
+	return TimeFromEndInSeconds;
 }
 
 void FBlendStackAnimPlayer::UpdatePlayRate(float PlayRate)
@@ -305,6 +329,76 @@ float FBlendStackAnimPlayer::GetAccumulatedTime() const
 	}
 
 	return 0.f;
+}
+
+EAnimSyncMethod FBlendStackAnimPlayer::GetGroupMethod() const
+{
+	if (SequencePlayerNode.GetSequence())
+	{
+		return SequencePlayerNode.GetGroupMethod();
+	}
+	
+	if (BlendSpacePlayerNode.GetBlendSpace())
+	{
+		return BlendSpacePlayerNode.GetGroupMethod();
+	}
+
+	return EAnimSyncMethod::DoNotSync;
+}
+
+FName FBlendStackAnimPlayer::GetGroupName() const
+{
+	if (SequencePlayerNode.GetSequence())
+	{
+		return SequencePlayerNode.GetGroupName();
+	}
+	
+	if (BlendSpacePlayerNode.GetBlendSpace())
+	{
+		return BlendSpacePlayerNode.GetGroupName();
+	}
+
+	return FName();
+}
+
+EAnimGroupRole::Type FBlendStackAnimPlayer::GetGroupRole() const
+{
+	if (SequencePlayerNode.GetSequence())
+	{
+		return SequencePlayerNode.GetGroupRole();
+	}
+	
+	if (BlendSpacePlayerNode.GetBlendSpace())
+	{
+		return BlendSpacePlayerNode.GetGroupRole();
+	}
+
+	return EAnimGroupRole::Type::CanBeLeader;
+}
+
+bool FBlendStackAnimPlayer::GetOverridePositionWhenJoiningSyncGroupAsLeader() const
+{
+	if (SequencePlayerNode.GetSequence())
+	{
+		return SequencePlayerNode.GetOverridePositionWhenJoiningSyncGroupAsLeader();
+	}
+	
+	if (BlendSpacePlayerNode.GetBlendSpace())
+	{
+		return BlendSpacePlayerNode.GetOverridePositionWhenJoiningSyncGroupAsLeader();
+	}
+
+	return false;
+}
+
+const UBlendProfile* FBlendStackAnimPlayer::GetBlendProfile() const
+{
+	return BlendProfile.Get();
+}
+
+UMirrorDataTable* FBlendStackAnimPlayer::GetMirrorDataTable() const
+{
+	return MirrorNode.GetMirrorDataTable();
 }
 
 float FBlendStackAnimPlayer::GetCurrentAssetTime() const
@@ -637,7 +731,7 @@ void FAnimNode_BlendStack_Standalone::Evaluate_AnyThread(FPoseContext& Output)
 		// evaluating the last AnimPlayer into Output...
 		if (!EvaluateSample(Output, BlendStackSize - 1))
 		{
-			UE_LOG(LogBlendStack, Error, TEXT("FAnimNode_BlendStack_Standalone::Evaluate_AnyThread couldn't evaluate its last sample. Defaulting to RefPose"));
+			UE_LOGF(LogBlendStack, Error, "FAnimNode_BlendStack_Standalone::Evaluate_AnyThread couldn't evaluate its last sample. Defaulting to RefPose");
 			Output.ResetToRefPose();
 		}
 
@@ -695,7 +789,7 @@ void FAnimNode_BlendStack_Standalone::Evaluate_AnyThread(FPoseContext& Output)
 			// warning if we're dropping an animplayer with relevant (MaxBlendInTimeToOverrideAnimation) weight (GetBlendInPercentage)
 			else if (AnimPlayers.Last().GetBlendInPercentage() < (1.f - MaxBlendInTimeToOverrideAnimation))
 			{
-				UE_LOG(LogBlendStack, Warning, TEXT("FAnimNode_BlendStack_Standalone dropping animplayer with blend in at %.2f"), AnimPlayers.Last().GetBlendInPercentage());
+				UE_LOGF(LogBlendStack, Warning, "FAnimNode_BlendStack_Standalone::Evaluate_AnyThread dropping animplayer with blend in at %.2f", AnimPlayers.Last().GetBlendInPercentage());
 			}
 #endif // !NO_LOGGING
 		}
@@ -773,7 +867,7 @@ void FAnimNode_BlendStack_Standalone::UpdateAssetPlayer(const FAnimationUpdateCo
 	}
 	
 	UE::Anim::TOptionalScopedGraphMessage<UE::Anim::FBlendStackAnimEventsFilterScope> BlendStackInfoScope(bShouldFilterNotifies, Context, NotifiesFiredLastTick, NotifyRecencyMap);
-
+		
 	// AnimPlayers[0] is the most newly inserted AnimPlayer, AnimPlayers[AnimPlayers.Num()-1] is the oldest, so to calculate the weights
 	// we ask AnimPlayers[0] its BlendInPercentage and then distribute the left over (CurrentWeightMultiplier) to the rest of the AnimPlayers
 	// AnimPlayers[AnimPlayerIndex].GetBlendWeight() will now store the weighted contribution of AnimPlayers[AnimPlayerIndex] to be able to calculate root motion from animation
@@ -815,7 +909,7 @@ void FAnimNode_BlendStack_Standalone::UpdateAssetPlayer(const FAnimationUpdateCo
 
 	// AnimPlayers[AnimPlayerIndex] is the first FBlendStackAnimPlayer with a weight contribution of zero,
 	// so we can discard it and all the successive AnimPlayers as well
-	// NoTe that it's safe to delete all those players, becasue we didn't call SamplePlayer.Update_AnyThread 
+	// NoTe that it's safe to delete all those players, because we didn't call SamplePlayer.Update_AnyThread 
 	// hence not register sequence / blendspace player InternalTimeAccumulator via FAnimTickRecord(s)
 	const int32 WantedAnimPlayersNum = FMath::Max(1, AnimPlayerIndex); // we save at least one FBlendStackAnimPlayer
 	while (AnimPlayers.Num() > WantedAnimPlayersNum)
@@ -994,82 +1088,92 @@ static void RequestInertialBlend(const FAnimationUpdateContext& Context, float B
 	}
 }
 
-void FAnimNode_BlendStack_Standalone::BlendTo(const FAnimationUpdateContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime, bool bLoop,
+bool FAnimNode_BlendStack_Standalone::StitchTo(const FAnimationUpdateContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime, bool bLoop,
 	bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime, const UBlendProfile* BlendProfile, EAlphaBlendOption BlendOption, bool bUseInertialBlend, FName InertialBlendNodeTag,
-	const FVector& BlendParameters, float PlayRate, float ActivationDelay, FName GroupName, EAnimGroupRole::Type GroupRole, EAnimSyncMethod GroupMethod, bool bOverridePositionWhenJoiningSyncGroupAsLeader)
+	const FVector& BlendParameters, float PlayRate, float ActivationDelay)
 {
 	using namespace UE::Anim;
 
-	bool bNeedToBlendTo = true;
-	if (StitchDatabase)
+	if (!StitchDatabase)
 	{
-		if (MaxActiveBlends > 0)
-		{
-			if (IPoseSearchProvider* PoseSearchProvider = IPoseSearchProvider::Get())
-			{
-				// looking for an animation stitch from the StitchDatabase that will connect, in BlendTime seconds, 
-				// the currently playing animation pose to the pose from AnimationAsset at AccumulatedTime + BlendTime
-				const UObject* AssetToSearch = StitchDatabase.Get();
-
-				IPoseSearchProvider::FSearchPlayingAsset PlayingAsset;
-				PlayingAsset.Asset = GetAnimAsset();
-				PlayingAsset.AccumulatedTime = GetAccumulatedTime();
-				PlayingAsset.bMirrored = GetMirror();
-				PlayingAsset.BlendParameters = GetBlendParameters();
-
-				IPoseSearchProvider::FSearchFutureAsset FutureAsset;
-				FutureAsset.Asset = AnimationAsset;
-				FutureAsset.AccumulatedTime = AccumulatedTime + BlendTime;
-				FutureAsset.IntervalTime = BlendTime;
-
-				const IPoseSearchProvider::FSearchResult SearchResult = PoseSearchProvider->Search(Context, MakeArrayView(&AssetToSearch, 1), PlayingAsset, FutureAsset);
-				if (UAnimationAsset* StitchAnimationAsset = Cast<UAnimationAsset>(SearchResult.SelectedAsset))
-				{
-					if (SearchResult.Dissimilarity <= StitchBlendMaxCost)
-					{
-						// blend to the selected animation stitch
-						InternalBlendTo(Context, StitchAnimationAsset, SearchResult.TimeOffsetSeconds, false, SearchResult.bMirrored, MirrorDataTable,
-							StitchBlendTime, BlendProfile, BlendOption, bUseInertialBlend, InertialBlendNodeTag, BlendParameters, SearchResult.WantedPlayRate, ActivationDelay, GroupName, GroupRole, GroupMethod, bOverridePositionWhenJoiningSyncGroupAsLeader);
-
-						// blend with an ActivationDelay of BlendTime - StitchBlendTime + ActivationDelay seconds
-						// to the AnimationAsset at AccumulatedTime + BlendTime - StitchBlendTime seconds in the future,
-						// so at BlendTime seconds ahead the AnimationAsset is playing the fully blended in pose at AccumulatedTime + BlendTime
-						InternalBlendTo(Context, AnimationAsset, AccumulatedTime + BlendTime - StitchBlendTime, bLoop, bMirrored, MirrorDataTable,
-							StitchBlendTime, BlendProfile, BlendOption, bUseInertialBlend, InertialBlendNodeTag, BlendParameters, PlayRate, BlendTime - StitchBlendTime + ActivationDelay, GroupName, GroupRole, GroupMethod, bOverridePositionWhenJoiningSyncGroupAsLeader);
-
-						bNeedToBlendTo = false;
-					}
-					else
-					{
-						UE_LOG(LogBlendStack, Display, TEXT("FAnimNode_BlendStack_Standalone::BlendTo StitchDatabase '%s' search cost is %f, above StitchBlendMaxCost %f. Defaulting to regular blend"), *GetNameSafe(StitchDatabase), SearchResult.Dissimilarity, StitchBlendMaxCost);
-					}
-				}
-				else
-				{
-					UE_LOG(LogBlendStack, Error, TEXT("FAnimNode_BlendStack_Standalone::BlendTo cannot use StitchDatabase '%s', because of missing IPoseSearchProvider::Search couldn't select a StitchAnimationAsset. Defaulting to regular blend"), *GetNameSafe(StitchDatabase));
-				}
-			}
-			else
-			{
-				UE_LOG(LogBlendStack, Error, TEXT("FAnimNode_BlendStack_Standalone::BlendTo cannot use StitchDatabase '%s', because of missing IPoseSearchProvider (is PoseSearch plugin enabled?). Defaulting to regular blend"), *GetNameSafe(StitchDatabase));
-			}
-		}
-		else
-		{
-			UE_LOG(LogBlendStack, Error, TEXT("FAnimNode_BlendStack_Standalone::BlendTo cannot use StitchDatabase '%s', since MaxActiveBlends should be at least 1. Defaulting to regular blend"), *GetNameSafe(StitchDatabase));
-		}
+		return false;
 	}
 
-	if (bNeedToBlendTo)
+	if (MaxActiveBlends <= 0)
+	{
+		UE_LOGF(LogBlendStack, Error, "FAnimNode_BlendStack_Standalone::BlendTo cannot use StitchDatabase '%ls', since MaxActiveBlends should be at least 1. Defaulting to regular blend", *GetNameSafe(StitchDatabase));
+		return false;
+	}
+		
+	IPoseSearchProvider* PoseSearchProvider = IPoseSearchProvider::Get();
+	if (!PoseSearchProvider)
+	{
+		UE_LOGF(LogBlendStack, Error, "FAnimNode_BlendStack_Standalone::BlendTo cannot use StitchDatabase '%ls', because of missing IPoseSearchProvider (is PoseSearch plugin enabled?). Defaulting to regular blend", *GetNameSafe(StitchDatabase));
+		return false;
+	}
+
+	// looking for an animation stitch from the StitchDatabase that will connect, in BlendTime seconds, 
+	// the currently playing animation pose to the pose from AnimationAsset at AccumulatedTime + BlendTime
+	const UObject* AssetToSearch = StitchDatabase.Get();
+
+	IPoseSearchProvider::FSearchPlayingAsset PlayingAsset;
+	PlayingAsset.Asset = GetAnimAsset();
+	PlayingAsset.AccumulatedTime = GetAccumulatedTime();
+	PlayingAsset.bMirrored = GetMirror();
+	PlayingAsset.BlendParameters = GetBlendParameters();
+
+	IPoseSearchProvider::FSearchFutureAsset FutureAsset;
+	FutureAsset.Asset = AnimationAsset;
+	FutureAsset.AccumulatedTime = AccumulatedTime + BlendTime;
+	FutureAsset.IntervalTime = BlendTime;
+
+	const IPoseSearchProvider::FSearchResult SearchResult = PoseSearchProvider->Search(Context, MakeArrayView(&AssetToSearch, 1), PlayingAsset, FutureAsset);
+	UAnimationAsset* StitchAnimationAsset = Cast<UAnimationAsset>(SearchResult.SelectedAsset);
+	if (!StitchAnimationAsset)
+	{
+		UE_LOGF(LogBlendStack, Error, "FAnimNode_BlendStack_Standalone::BlendTo cannot use StitchDatabase '%ls', because of missing IPoseSearchProvider::Search couldn't select a StitchAnimationAsset. Defaulting to regular blend", *GetNameSafe(StitchDatabase));
+		return false;
+	}
+
+	if (SearchResult.Dissimilarity > StitchBlendMaxCost)
+	{
+		UE_LOGF(LogBlendStack, Display, "FAnimNode_BlendStack_Standalone::BlendTo StitchDatabase '%ls' search cost is %f, above StitchBlendMaxCost %f. Defaulting to regular blend", *GetNameSafe(StitchDatabase), SearchResult.Dissimilarity, StitchBlendMaxCost);
+		return false;
+	}
+
+	// blend to the selected animation stitch
+	InternalBlendTo(Context, StitchAnimationAsset, SearchResult.TimeOffsetSeconds, false, SearchResult.bMirrored, MirrorDataTable,
+		StitchBlendTime, BlendProfile, BlendOption, bUseInertialBlend, InertialBlendNodeTag, BlendParameters, SearchResult.WantedPlayRate, ActivationDelay,
+		NAME_None, EAnimGroupRole::CanBeLeader, EAnimSyncMethod::DoNotSync, false, NAME_None, EAnimGroupRole::CanBeLeader, EAnimSyncMethod::DoNotSync);
+
+	// blend with an ActivationDelay of BlendTime - StitchBlendTime + ActivationDelay seconds
+	// to the AnimationAsset at AccumulatedTime + BlendTime - StitchBlendTime seconds in the future,
+	// so at BlendTime seconds ahead the AnimationAsset is playing the fully blended in pose at AccumulatedTime + BlendTime
+	InternalBlendTo(Context, AnimationAsset, AccumulatedTime + BlendTime - StitchBlendTime, bLoop, bMirrored, MirrorDataTable,
+		StitchBlendTime, BlendProfile, BlendOption, bUseInertialBlend, InertialBlendNodeTag, BlendParameters, PlayRate, BlendTime - StitchBlendTime + ActivationDelay,
+		NAME_None, EAnimGroupRole::CanBeLeader, EAnimSyncMethod::DoNotSync, false, NAME_None, EAnimGroupRole::CanBeLeader, EAnimSyncMethod::DoNotSync);
+
+	return true;
+}
+
+void FAnimNode_BlendStack_Standalone::BlendTo(const FAnimationUpdateContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime, bool bLoop,
+	bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime, const UBlendProfile* BlendProfile, EAlphaBlendOption BlendOption, bool bUseInertialBlend, FName InertialBlendNodeTag,
+	const FVector& BlendParameters, float PlayRate, float ActivationDelay, FName GroupName, EAnimGroupRole::Type GroupRole, EAnimSyncMethod GroupMethod, bool bOverridePositionWhenJoiningSyncGroupAsLeader,
+	FName PrevGroupName, EAnimGroupRole::Type PrevGroupRole, EAnimSyncMethod PrevMethod)
+{
+	if (!StitchTo(Context, AnimationAsset, AccumulatedTime, bLoop, bMirrored, MirrorDataTable, BlendTime, 
+		BlendProfile, BlendOption, bUseInertialBlend, InertialBlendNodeTag, BlendParameters, PlayRate, ActivationDelay))
 	{
 		InternalBlendTo(Context, AnimationAsset, AccumulatedTime, bLoop, bMirrored, MirrorDataTable,
-			BlendTime, BlendProfile, BlendOption, bUseInertialBlend, InertialBlendNodeTag, BlendParameters, PlayRate, ActivationDelay, GroupName, GroupRole, GroupMethod, bOverridePositionWhenJoiningSyncGroupAsLeader);
+			BlendTime, BlendProfile, BlendOption, bUseInertialBlend, InertialBlendNodeTag, BlendParameters, PlayRate, ActivationDelay, 
+			GroupName, GroupRole, GroupMethod, bOverridePositionWhenJoiningSyncGroupAsLeader, PrevGroupName, PrevGroupRole, PrevMethod);
 	}
 }
 
 void FAnimNode_BlendStack_Standalone::InternalBlendTo(const FAnimationUpdateContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime, bool bLoop,
 	bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime, const UBlendProfile* BlendProfile, EAlphaBlendOption BlendOption, bool bUseInertialBlend, FName InertialBlendNodeTag,
-	const FVector& BlendParameters, float PlayRate, float ActivationDelay, FName GroupName, EAnimGroupRole::Type GroupRole, EAnimSyncMethod GroupMethod, bool bOverridePositionWhenJoiningSyncGroupAsLeader)
+	const FVector& BlendParameters, float PlayRate, float ActivationDelay, FName GroupName, EAnimGroupRole::Type GroupRole, EAnimSyncMethod GroupMethod, bool bOverridePositionWhenJoiningSyncGroupAsLeader,
+	FName PrevGroupName, EAnimGroupRole::Type PrevGroupRole, EAnimSyncMethod PrevGroupMethod)
 {
 	const bool bBlendStackIsEmpty = AnimPlayers.IsEmpty();
 
@@ -1078,13 +1182,52 @@ void FAnimNode_BlendStack_Standalone::InternalBlendTo(const FAnimationUpdateCont
 	{		
 		BlendTime = 0.0f;
 	}
+#if WITH_EDITOR
+	else
+	{
+		// returns AnimationAsset EAdditiveAnimationType. AAT_MAX if AnimationAsset is a UBlendSpace with inconsistent EAdditiveAnimationType
+		auto GetAdditiveAnimType = [](UAnimationAsset* AnimationAsset) -> EAdditiveAnimationType
+			{
+				EAdditiveAnimationType AdditiveAnimationType = AAT_None;
+				if (const UAnimSequenceBase* AnimSequenceBase = Cast<UAnimSequenceBase>(AnimationAsset))
+				{
+					AdditiveAnimationType = AnimSequenceBase->GetAdditiveAnimType();
+				}
+				else if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimationAsset))
+				{
+					AdditiveAnimationType = AAT_MAX;
+					for (const FBlendSample& BlendSample : BlendSpace->GetBlendSamples())
+					{
+						if (AdditiveAnimationType == AAT_MAX)
+						{
+							AdditiveAnimationType = BlendSample.Animation->GetAdditiveAnimType();
+						}
+						else if (AdditiveAnimationType != BlendSample.Animation->GetAdditiveAnimType())
+						{
+							AdditiveAnimationType = AAT_MAX;
+							break;
+						}
+					}
+				}
+
+				return AdditiveAnimationType;
+			};
+
+		const EAdditiveAnimationType OldAdditiveAnimationType = GetAdditiveAnimType(AnimPlayers[0].GetAnimationAsset());
+		const EAdditiveAnimationType NewAdditiveAnimationType = GetAdditiveAnimType(AnimationAsset);
+		if (NewAdditiveAnimationType != OldAdditiveAnimationType)
+		{
+			UE_LOGF(LogBlendStack, Error, "FAnimNode_BlendStack_Standalone::InternalBlendTo AdditiveAnimType mismatch between input animation '%ls' and currently playing animation '%ls'", *GetNameSafe(AnimationAsset), *GetNameSafe(AnimPlayers[0].GetAnimationAsset()));
+		}
+	}
+#endif // WITH_EDITOR
 
 	if (bUseInertialBlend)
 	{
 		RequestInertialBlend(Context, BlendTime, BlendProfile, BlendOption, InertialBlendNodeTag);
 		BlendTime = 0.0f;
 	}
-
+	
 	int32 NewSamplePoseLinkIndex = CurrentSamplePoseLink;
 	if (!bBlendStackIsEmpty && AnimPlayers[0].IsPostponed())
 	{
@@ -1096,29 +1239,78 @@ void FAnimNode_BlendStack_Standalone::InternalBlendTo(const FAnimationUpdateCont
 		AnimPlayers[0].GetCurrentBlendInTime() < MaxBlendInTimeToOverrideAnimation)
 	{
 		// replacing AnimPlayers[0] with this new BlendTo request
-		UE_LOG(LogBlendStack, Verbose, TEXT("FAnimNode_BlendStack_Standalone '%s' replaced by '%s' because blend time in is less than MaxBlendInTimeToOverrideAnimation (%.2f / %.2f)"), *AnimPlayers[0].GetAnimationName(), *GetNameSafe(AnimationAsset), AnimPlayers[0].GetCurrentBlendInTime(), MaxBlendInTimeToOverrideAnimation);
+		UE_LOGF(LogBlendStack, Verbose, "FAnimNode_BlendStack_Standalone::InternalBlendTo '%ls' replaced by '%ls' because blend time in is less than MaxBlendInTimeToOverrideAnimation (%.2f / %.2f)", *AnimPlayers[0].GetAnimationName(), *GetNameSafe(AnimationAsset), AnimPlayers[0].GetCurrentBlendInTime(), MaxBlendInTimeToOverrideAnimation);
 	}
 	else if (AnimPlayers.Num() <= MaxActiveBlends + 2)
 	{
+#if !NO_LOGGING
+		if (!bBlendStackIsEmpty)
+		{
+			const float SecondsFromEnd = AnimPlayers[0].GetSecondsFromEnd();
+			if (SecondsFromEnd < BlendTime)
+			{
+				UE_LOGF(LogBlendStack, Verbose, "FAnimNode_BlendStack_Standalone::InternalBlendTo remaining playback time for '%ls' is only %f sec, while the requested blend time is %f sec. This will result in a poor quality blend, since the currently playing asset will end and freeze its pose, curves, and attributes before the new animation is fully relevant", *AnimPlayers[0].GetAnimationName(), SecondsFromEnd, BlendTime);
+			}
+		}
+#endif // !NO_LOGGING
+
 		AnimPlayers.Insert(FBlendStackAnimPlayer(), 0);
 		// ...otherwise, assign a new graph.
 		NewSamplePoseLinkIndex = GetNextPoseLinkIndex();
 	}
 	else
 	{
+#if !NO_LOGGING
+		if (AnimPlayers.Num() > 1)
+		{
+			const float SecondsFromEnd = AnimPlayers[1].GetSecondsFromEnd();
+			if (SecondsFromEnd < BlendTime)
+			{
+				UE_LOGF(LogBlendStack, Verbose, "FAnimNode_BlendStack_Standalone::InternalBlendTo remaining playback time for '%ls' is only %f sec, while the requested blend time is %f sec. This will result in a poor quality blend, since the currently playing asset will end and freeze its pose, curves, and attributes before the new animation is fully relevant", *AnimPlayers[0].GetAnimationName(), SecondsFromEnd, BlendTime);
+			}
+		}
+#endif // !NO_LOGGING
+
 		// else it means we had multiple BlendTo suring the same frame. we'll let the last one win
-		UE_LOG(LogBlendStack, Warning, TEXT("FAnimNode_BlendStack_Standalone multiple BlendTo requests during the same frame: only the last request will be put on this BlendStack"));
+		UE_LOGF(LogBlendStack, Warning, "FAnimNode_BlendStack_Standalone::InternalBlendTo multiple BlendTo requests during the same frame: only the last request will be put on this BlendStack");
 	}
 
-	FBlendStackAnimPlayer& AnimPlayer = AnimPlayers[0];
+	if (AnimPlayers.Num() > 1)
+	{
+		FBlendStackAnimPlayer& PrevMainAnimPlayer = AnimPlayers[1];
+		if (FAnimNode_AssetPlayerBase* PrevAssetPlayerNode = PrevMainAnimPlayer.GetAssetPlayerNode())
+		{
+			PrevAssetPlayerNode->SetGroupMethod(PrevGroupMethod);
+			PrevAssetPlayerNode->SetGroupRole(PrevGroupRole);
+			PrevAssetPlayerNode->SetGroupName(PrevGroupName);
+		}
+
+		// Clear up any sync group of other AnimPlayers
+		for (int32 i = 2; i < AnimPlayers.Num(); ++i)
+		{
+			FBlendStackAnimPlayer& AnimPlayer = AnimPlayers[i];
+			if (FAnimNode_AssetPlayerBase* AssetPlayerNode = AnimPlayer.GetAssetPlayerNode())
+			{
+				AssetPlayerNode->SetGroupMethod(EAnimSyncMethod::DoNotSync);
+				AssetPlayerNode->SetGroupRole(EAnimGroupRole::CanBeLeader);
+				AssetPlayerNode->SetGroupName(NAME_None);
+			}
+		}
+	}
+
+	FBlendStackAnimPlayer& MainAnimPlayer = AnimPlayers[0];
 
 	FAnimationInitializeContext InitContext(Context.AnimInstanceProxy, Context.SharedContext);
-	AnimPlayer.Initialize(InitContext, AnimationAsset, AccumulatedTime, bLoop, bMirrored, MirrorDataTable, BlendTime, BlendProfile, BlendOption, BlendParameters, PlayRate, ActivationDelay, NewSamplePoseLinkIndex, GroupName, GroupRole, GroupMethod, bOverridePositionWhenJoiningSyncGroupAsLeader);
-	InitializeSample(InitContext, AnimPlayer);
+	MainAnimPlayer.Initialize(InitContext, AnimationAsset, AccumulatedTime, bLoop, bMirrored, MirrorDataTable, BlendTime, BlendProfile, BlendOption, BlendParameters, PlayRate, ActivationDelay, NewSamplePoseLinkIndex, GroupName, GroupRole, GroupMethod, bOverridePositionWhenJoiningSyncGroupAsLeader);
+	InitializeSample(InitContext, MainAnimPlayer);
+
+	LastBlendToFrameCounter = GFrameCounter;
 }
 
 void FAnimNode_BlendStack_Standalone::Reset()
 {
+	LastBlendToFrameCounter = GFrameCounter;
+
 	// reserving MaxActiveBlends + 2 AnimPlayers, to avoid any reallocation
 	AnimPlayers.Reserve(MaxActiveBlends + 2);
 	AnimPlayers.Reset();
@@ -1142,6 +1334,11 @@ int32 FAnimNode_BlendStack_Standalone::GetNextPoseLinkIndex()
 	if (CurrentSamplePoseLink == NumPoseLinks) { CurrentSamplePoseLink = 0; }
 
 	return CurrentSamplePoseLink;
+}
+
+bool FAnimNode_BlendStack_Standalone::AnyNewBlendToThisFrame() const
+{
+	return LastBlendToFrameCounter == GFrameCounter;
 }
 
 void FAnimNode_BlendStack_Standalone::UpdatePlayRate(float PlayRate)
@@ -1335,6 +1532,20 @@ void FAnimNode_BlendStack::UpdateAssetPlayer(const FAnimationUpdateContext& Cont
 	UpdatePlayRate(WantedPlayRate);
 	UpdateBlendspaceParameters(BlendspaceUpdateMode, BlendParameters);
 
+	if (bForceBlendTo && !AnyNewBlendToThisFrame())
+	{
+		check(!AnimPlayers.IsEmpty());
+		const FBlendStackAnimPlayer& MainAnimPlayer = AnimPlayers[0];
+
+		// blending into the new main anim player with the new integrated time to avoid pops on this discontinuity
+		InternalBlendTo(Context, MainAnimPlayer.GetAnimationAsset(), MainAnimPlayer.GetAccumulatedTime(), MainAnimPlayer.IsLooping(), MainAnimPlayer.GetMirror(),
+			MainAnimPlayer.GetMirrorDataTable(), BlendTime,
+			MainAnimPlayer.GetBlendProfile(), MainAnimPlayer.GetBlendOption(), bUseInertialBlend, 
+			InertialBlendNodeTag, MainAnimPlayer.GetBlendParameters(), MainAnimPlayer.GetPlayRate(), 0.f,
+			GetGroupName(), GetGroupRole(), GetGroupMethod(), GetOverridePositionWhenJoiningSyncGroupAsLeader(),
+			GetPrevGroupName(), GetPrevGroupRole(), GetPrevGroupMethod());
+	}
+
 	Super::UpdateAssetPlayer(Context);
 }
 
@@ -1363,6 +1574,21 @@ EAnimGroupRole::Type FAnimNode_BlendStack::GetGroupRole() const
 EAnimSyncMethod FAnimNode_BlendStack::GetGroupMethod() const
 {
 	return GET_ANIM_NODE_DATA(EAnimSyncMethod, Method);
+}
+
+FName FAnimNode_BlendStack::GetPrevGroupName() const
+{
+	return GET_ANIM_NODE_DATA(FName, PrevGroupName);
+}
+
+EAnimGroupRole::Type FAnimNode_BlendStack::GetPrevGroupRole() const
+{
+	return GET_ANIM_NODE_DATA(TEnumAsByte<EAnimGroupRole::Type>, PrevGroupRole);
+}
+
+EAnimSyncMethod FAnimNode_BlendStack::GetPrevGroupMethod() const
+{
+	return GET_ANIM_NODE_DATA(EAnimSyncMethod, PrevMethod);
 }
 
 bool FAnimNode_BlendStack::GetIgnoreForRelevancyTest() const

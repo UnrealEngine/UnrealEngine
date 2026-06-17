@@ -2,6 +2,7 @@
 #include "MovieSceneCommonHelpers.h"
 #include "Channels/MovieSceneChannelEditorData.h"
 #include "Channels/MovieSceneChannel.h"
+#include "Channels/MovieSceneChannelProxy.h"
 #include "EntitySystem/MovieSceneIntermediatePropertyValue.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
@@ -52,7 +53,7 @@ FText MovieSceneHelpers::GetDisplayPathName(const UMovieSceneSection* Section)
 {
 	FText DisplayPathName;
 
-	UMovieSceneTrack* Track = Cast<UMovieSceneTrack>(Section->GetOuter());
+	UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
 	if (Track)
 	{
 		DisplayPathName = GetDisplayPathName(Track);
@@ -91,7 +92,7 @@ FText MovieSceneHelpers::GetDisplayPathName(const UMovieSceneSection* Section, c
 
 bool MovieSceneHelpers::IsSectionKeyable(const UMovieSceneSection* Section)
 {
-	if (!Section)
+	if (!Section || !Section->IsActive())
 	{
 		return false;
 	}
@@ -102,7 +103,41 @@ bool MovieSceneHelpers::IsSectionKeyable(const UMovieSceneSection* Section)
 		return false;
 	}
 
-	return !Track->IsRowEvalDisabled(Section->GetRowIndex()) && !Track->IsEvalDisabled() && Section->IsActive();
+	if (Track->IsEvalDisabled() || Track->IsRowEvalDisabled(Section->GetRowIndex()))
+	{
+		return false;
+	}
+
+#if WITH_EDITOR
+	bool bHasAnyChannels = false;
+	bool bHasAnyKeyableChannels = false;
+	const FMovieSceneChannelProxy& ChannelProxy = Section->GetChannelProxy();
+	for (const FMovieSceneChannelEntry& ChannelEntry : ChannelProxy.GetAllEntries())
+	{
+		bHasAnyChannels = true;
+		for (const FMovieSceneChannelMetaData& MetaData : ChannelEntry.GetMetaData())
+		{
+			if (MetaData.bEnabled && MetaData.bCanBeKeyed)
+			{
+				bHasAnyKeyableChannels = true;
+				goto DoneCheckingChannels;
+			}
+		}
+	}
+DoneCheckingChannels:
+
+	if (!bHasAnyChannels)
+	{
+		return true;
+	}
+
+	if (!bHasAnyKeyableChannels)
+	{
+		return false;
+	}
+#endif  // WITH_EDITOR
+
+	return true;
 }
 
 UMovieSceneSection* MovieSceneHelpers::FindSectionAtTime( TArrayView<UMovieSceneSection* const> Sections, FFrameNumber Time, int32 RowIndex )
@@ -516,6 +551,24 @@ void MovieSceneHelpers::GetDescendantMovieScenes(UMovieSceneSequence* InSequence
 	}
 }
 
+void MovieSceneHelpers::DisableTrack(UMovieSceneTrack* Track)
+{
+	Track->Modify();
+
+	// Disable the entire track or each of the rows
+	if (Track->GetMaxRowIndex() == 0)
+	{
+		Track->SetEvalDisabled(true);
+	}
+	else
+	{
+		for (int32 RowIndex = 0; RowIndex <= Track->GetMaxRowIndex(); ++RowIndex)
+		{
+			Track->SetRowEvalDisabled(true, RowIndex);
+		}
+	}
+}
+
 void MovieSceneHelpers::GetDescendantSubSections(const UMovieScene* InMovieScene, TArray<UMovieSceneSubSection*>& InSubSections)
 {
 	if (!IsValid(InMovieScene))
@@ -757,6 +810,17 @@ FString MovieSceneHelpers::MakeUniqueSpawnableName(UMovieScene* MovieScene, cons
 
 UObject* MovieSceneHelpers::MakeSpawnableTemplateFromInstance(UObject& InSourceObject, UMovieScene* InMovieScene, FName InName)
 {
+	// Guard against a stale template object of a different class occupying InName in the same outer.
+	if (UObject* ExistingObject = StaticFindObjectFast(UObject::StaticClass(), InMovieScene, InName))
+	{
+		if (ExistingObject->GetClass() != InSourceObject.GetClass())
+		{
+			const FName ExpiredName = MakeUniqueObjectName(InMovieScene, ExistingObject->GetClass(), "ExpiredSpawnable");
+			ExistingObject->Rename(*ExpiredName.ToString(), nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+			ExistingObject->MarkAsGarbage();
+		}
+	}
+
 	UObject* NewInstance = NewObject<UObject>(InMovieScene, InSourceObject.GetClass(), InName);
 
 	UEngine::FCopyPropertiesForUnrelatedObjectsParams CopyParams;
@@ -768,8 +832,8 @@ UObject* MovieSceneHelpers::MakeSpawnableTemplateFromInstance(UObject& InSourceO
 	AActor* Actor = CastChecked<AActor>(NewInstance);
 	
 	// Remove tags that may have gotten stuck on- for spawnables/replaceables these tags will be added after spawning
-	static const FName SequencerActorTag(TEXT("SequencerActor"));
-	static const FName SequencerPreviewActorTag(TEXT("SequencerPreviewActor"));
+	static const FName SequencerActorTag("SequencerActor");
+	static const FName SequencerPreviewActorTag("SequencerPreviewActor");
 	Actor->Tags.Remove(SequencerActorTag);
 	Actor->Tags.Remove(SequencerPreviewActorTag);
 
@@ -1122,6 +1186,46 @@ const UClass* MovieSceneHelpers::GetBoundObjectClass(UMovieSceneSequence* Sequen
 
 #endif
 
+bool MovieSceneHelpers::ResetSectionOrder(UMovieSceneTrack* Track, const TArray<UMovieSceneSection*>& NewSections)
+{
+	if (Track)
+	{
+		const TArray<UMovieSceneSection*>& OldSections = Track->GetAllSections();
+		//make sure the sections are equivalent but maybe not in same order
+		if (NewSections.Num() != OldSections.Num())
+		{
+			return false;
+		}
+		//make sure new section have the right track parent and no nullptrs
+		for (UMovieSceneSection* NewSection : NewSections)
+		{
+			if (NewSection == nullptr || NewSection->GetTypedOuter<UMovieSceneTrack>() != Track)
+			{
+				return false;
+			}
+		}
+		//use set here to handle both duplicates and checking equivalency
+		TSet<UMovieSceneSection*> NewSet(NewSections);
+		TSet<UMovieSceneSection*> OldSet(OldSections);
+		
+		if (NewSet.Num() == OldSet.Num() && NewSet.Includes(OldSet))
+		{
+			//remove all existing
+			int32 NumSections = OldSections.Num();
+			for (int32 Index = NumSections - 1; Index >= 0; --Index)
+			{
+				Track->RemoveSectionAt(UMovieSceneTrack::FSectionIndexParameter(Index));
+			}
+			//add back new copy in order
+			for (UMovieSceneSection* Section : NewSections)
+			{
+				Track->AddSection(UMovieSceneTrack::FSectionParameter(*Section));
+			}
+			return true;
+		}
+	}
+	return false;
+}
 
 void MovieSceneHelpers::GetPrioritySortedCustomBindingTypes(TArray<const TSubclassOf<UMovieSceneCustomBinding>>& OutCustomBindingTypes)
 {

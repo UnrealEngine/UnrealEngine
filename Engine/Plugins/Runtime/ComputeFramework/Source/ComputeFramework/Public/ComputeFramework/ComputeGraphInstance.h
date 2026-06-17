@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Async/Future.h"
+#include "ComputeFramework/ComputeFrameworkKernelTiming.h"
+#include "RHIDefinitions.h"
 #include "ComputeGraphInstance.generated.h"
 
 #define UE_API COMPUTEFRAMEWORK_API
@@ -52,7 +55,18 @@ public:
 	int GetNumDataProviders() const { return DataProviders.Num(); }
 
 	/** Enqueue the ComputeGraph work. */
-	UE_API bool EnqueueWork(UComputeGraph* InComputeGraph, FSceneInterface const* InScene, FName InExecutionGroupName, FName InOwnerName, FSimpleDelegate InFallbackDelegate, UObject* InOwnerPointer = nullptr, uint8 InGraphSortPriorityOffset = 0);
+	UE_API bool EnqueueWork(
+		UComputeGraph* InComputeGraph,
+		FSceneInterface const* InScene,
+		FName InExecutionGroupName,
+		FName InOwnerName,
+		FSimpleDelegate InFallbackDelegate,
+		UObject* InOwnerPointer = nullptr,
+		uint8 InGraphSortPriorityOffset = 0
+#if HAS_GPU_STATS
+		, TArray<TPromise<FComputeFrameworkKernelTiming>> InKernelTimingPromises = {}
+#endif
+	);
 
 	void SetRenderCapturesEnabled(bool bInEnable) { bEnableRenderCaptures = bInEnable; }
 

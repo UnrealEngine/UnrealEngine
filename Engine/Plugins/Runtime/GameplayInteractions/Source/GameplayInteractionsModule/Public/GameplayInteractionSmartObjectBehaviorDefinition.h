@@ -16,7 +16,7 @@ class UGameplayInteractionSmartObjectBehaviorDefinition : public USmartObjectBeh
 {
 	GENERATED_BODY()
 public:
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "SmartObject", meta=(Schema="/Script/GameplayInteractionsModule.GameplayInteractionStateTreeSchema"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "SmartObject", DisplayName = "State Tree", meta=(Schema="/Script/GameplayInteractionsModule.GameplayInteractionStateTreeSchema"))
 	FStateTreeReference StateTreeReference;
 
 	UFUNCTION(BlueprintCallable, Category = "StateTree")

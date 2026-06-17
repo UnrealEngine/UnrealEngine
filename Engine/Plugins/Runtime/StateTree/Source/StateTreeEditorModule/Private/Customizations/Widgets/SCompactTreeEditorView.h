@@ -18,7 +18,7 @@ class UStateTreeEditorData;
 struct FSlateColor;
 class FStateTreeViewModel;
 
-namespace UE::StateTree
+namespace UE::StateTree::Editor
 {
 
 namespace CompactTreeView
@@ -72,7 +72,7 @@ public:
 
 	void Refresh(const UStateTreeEditorData* NewStateTreeEditorData = nullptr);
 
-private:
+protected:
 
 	//~ Begin SCompactStateTreeView interface
 	virtual TSharedRef<FStateItem> CreateStateItemInternal() const override;
@@ -82,6 +82,8 @@ private:
 	virtual void OnSelectionChangedInternal(TConstArrayView<TSharedPtr<FStateItem>> SelectedStates) override;
 	virtual void OnUpdatingFilteredRootInternal() override;
 	//~ End SCompactStateTreeView interface
+
+private:
 
 	void CacheState(TSharedPtr<FStateItem> ParentNode, const UStateTreeState* State);
 	void ResetLinkedStates();
@@ -105,4 +107,4 @@ private:
 	bool bShowLinkedStates = false;
 };
 
-} // namespace UE::StateTree
+} // namespace UE::StateTree::Editor

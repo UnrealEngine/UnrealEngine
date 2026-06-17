@@ -5,6 +5,8 @@
 #include "NiagaraTypes.h"
 #include "NiagaraParameterStore.generated.h"
 
+struct FNiagaraVariant;
+
 // When not cooked, sort by actual name to ensure deterministic cooked data
 #define NIAGARA_VARIABLE_LEXICAL_SORTING WITH_EDITORONLY_DATA
 
@@ -638,6 +640,10 @@ public:
 		}
 	}
 
+	//Internal Use Only. Do not use.
+	NIAGARA_API void SetParameter_InternalUseOnly(const FNiagaraVariableBase& Key, const FNiagaraVariant& Value, bool bAdd=false);
+	NIAGARA_API void GetParameter_InternalUseOnly(const FNiagaraVariableBase& Key, FNiagaraVariant& Value)const;
+
 	inline void OnParameterChange() 
 	{ 
 		bParametersDirty = true;
@@ -743,7 +749,7 @@ inline void FNiagaraParameterStoreBinding::Empty(FNiagaraParameterStore* DestSto
 {
 	if (DestStore)
 	{
-		//UE_LOG(LogNiagara, Log, TEXT("Remove Src Binding: Src: 0x%p - Dst: 0x%p"), SrcStore, DestStore);
+		//UE_LOGF(LogNiagara, Log, "Remove Src Binding: Src: 0x%p - Dst: 0x%p", SrcStore, DestStore);
 		DestStore->GetSourceParameterStores().RemoveSingleSwap(SrcStore, EAllowShrinking::No);
 	}
 	DestStore = nullptr;
@@ -759,7 +765,7 @@ inline bool FNiagaraParameterStoreBinding::Initialize(FNiagaraParameterStore* De
 
 	if (BindParameters(DestStore, SrcStore, BoundParameters))
 	{
-		//UE_LOG(LogNiagara, Log, TEXT("Add Src Binding: Src: 0x%p - Dst: 0x%p"), SrcStore, DestStore);
+		//UE_LOGF(LogNiagara, Log, "Add Src Binding: Src: 0x%p - Dst: 0x%p", SrcStore, DestStore);
 		DestStore->GetSourceParameterStores().AddUnique(SrcStore);
 		return true;
 	}
@@ -1119,7 +1125,8 @@ struct FNiagaraParameterDirectBinding<UObject*>
 			LayoutVersion = BoundStore->GetLayoutVersion();
 
 			check(BoundVariable.GetType().IsUObject());
-			UObjectOffset = BoundStore->IndexOf(DestVariable);
+			const FNiagaraVariableWithOffset* VariableWithOffset = BoundStore->FindParameterVariable(DestVariable, true);
+			UObjectOffset = VariableWithOffset && VariableWithOffset->IsUObject() && !VariableWithOffset->IsDataInterface() ? VariableWithOffset->Offset : INDEX_NONE;
 			TObjectPtr<UObject> Ret = BoundStore->GetUObject(UObjectOffset);
 			return Ret;
 		}

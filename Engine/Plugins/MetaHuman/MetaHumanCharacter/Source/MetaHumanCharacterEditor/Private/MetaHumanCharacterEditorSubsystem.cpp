@@ -9,12 +9,14 @@
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorLog.h"
+#include "MetaHumanCharacterEditorMeshImportTaskRunner.h"
+#include "MetaHumanCharacterEditorLandmarkTracker.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterTextureSynthesis.h"
-#include "MetaHumanCharacterBodyTextureUtils.h"
+#include "Subsystem/MetaHumanCharacterBodyTextureUtils.h"
 #include "MetaHumanCharacterSkelMeshUtils.h"
 #include "MetaHumanRigEvaluatedState.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanInstance.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
 #include "MetaHumanCharacterThumbnailRenderer.h"
@@ -25,13 +27,16 @@
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
 #include "MetaHumanInvisibleDrivingActor.h"
+#include "Animation/AnimSequence.h"
 #include "MetaHumanCharacterEditorWardrobeSettings.h"
 #include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanDefaultPipelineBase.h"
 #include "MetaHumanGeometryRemoval.h"
 #include "MetaHumanCommonDataUtils.h"
+#include "Misc/ITransaction.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
+#include "Subsystem/MetaHumanCharacterSkelmeshHelper.h"
 #include "DCC/MetaHumanCharacterDCCExport.h"
 #include "Verification/MetaHumanCharacterValidation.h"
 #include "Interfaces/IPluginManager.h"
@@ -50,6 +55,8 @@
 #include "MeshDescription.h"
 #include "SkelMeshDNAUtils.h"
 #include "DNAUtils.h"
+#include "DNA.h"
+#include "DNAAssetUserData.h"
 #include "Cloud/MetaHumanTextureSynthesisServiceRequest.h"
 #include "Cloud/MetaHumanARServiceRequest.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -79,6 +86,7 @@
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "AnimationRuntime.h"
 #include "MetaHumanCoreTechMeshUtils.h"
+#include "Subsystem/MetaHumanCharacterMeshImportContext.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
@@ -86,6 +94,7 @@ extern UNREALED_API UEditorEngine* GEditor;
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
 static const TCHAR* AutoriggingTransactionContext = TEXT("AutoriggingTransaction");
+static const TCHAR* MeshImportTransactionContext = TEXT("MeshImportTransaction");
 static constexpr bool bOutfitResizingRequiresNormals = false;
 
 namespace UE::MetaHuman
@@ -108,7 +117,7 @@ namespace UE::MetaHuman
 
 	static TAutoConsoleVariable<bool> CvarMHLoadMeshesFromDNA
 	{
-		TEXT("mh.Character.LoadFaceFromDNA"),
+		TEXT("mh.Character.LoadMeshesFromDNA"),
 		false,
 		TEXT("If enabled, Skeletal Meshes will be created from the DNA files when opening MHC asset editor."),
 		ECVF_Default
@@ -122,27 +131,15 @@ namespace UE::MetaHuman
 		ECVF_Default
 	};
 
-	static TSharedPtr<IDNAReader> GetDNAReader(USkeletalMesh* InSkeletalMesh)
-	{
-		UAssetUserData* UserData = InSkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-		if (!UserData)
-		{
-			return nullptr;
-		}
-
-		UDNAAsset* DNAAsset = CastChecked<UDNAAsset>(UserData);
-		return DNAAsset->GetGeometryReader();
-	}
-
-	static TSharedPtr<SNotificationItem> ShowNotification(const FText& InMessage, SNotificationItem::ECompletionState InState, float InExpireDuration = 3.5f)
+	static TSharedPtr<SNotificationItem> ShowNotification(const FText& InMessage, SNotificationItem::ECompletionState InState, float InExpireDuration = 3.5f, FSimpleDelegate InCancelDelegate = {})
 	{
 		if (InState == SNotificationItem::ECompletionState::CS_Fail)
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s"), *InMessage.ToString());
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "%ls", *InMessage.ToString());
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Display, TEXT("%s"), *InMessage.ToString());
+			UE_LOGF(LogMetaHumanCharacterEditor, Display, "%ls", *InMessage.ToString());
 		}
 
 		FNotificationInfo Info{ InMessage };
@@ -153,6 +150,14 @@ namespace UE::MetaHuman
 		{
 			Info.bFireAndForget = false;
 			Info.bUseThrobber = true;
+
+			if (InCancelDelegate.IsBound())
+			{
+				Info.ButtonDetails.Add(FNotificationButtonInfo(
+					LOCTEXT("CancelNotification", "Cancel"),
+					FText::GetEmpty(),
+					InCancelDelegate));
+			}
 		}
 		else
 		{
@@ -186,7 +191,7 @@ namespace UE::MetaHuman
 		// Ensure index does not exceed variant count
 		if (InTextureHFIndex >= InFaceState.GetNumHighFrequencyVariants())
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Number of character Identity variants %i less than input texture index %i, max variant will be used"), InFaceState.GetNumHighFrequencyVariants(), InTextureHFIndex);
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Number of character Identity variants %i less than input texture index %i, max variant will be used", InFaceState.GetNumHighFrequencyVariants(), InTextureHFIndex);
 			return InFaceState.GetNumHighFrequencyVariants() - 1;
 		}
 
@@ -197,14 +202,46 @@ namespace UE::MetaHuman
 	static int32 GetEyelashesVariantIndex(const FMetaHumanCharacterIdentity::FState& InFaceState, EMetaHumanCharacterEyelashesType InEyelashesType)
 	{
 		int32 VariantIndex = INDEX_NONE;
-		// Check if eyelashes count is the same as the number of types in the enum, not counting "None".
-		if (InFaceState.GetVariantsCount("eyelashes") == static_cast<int32>(EMetaHumanCharacterEyelashesType::Count) - 1 && InEyelashesType != EMetaHumanCharacterEyelashesType::Count)
+		if (InEyelashesType != EMetaHumanCharacterEyelashesType::None)
 		{
-			VariantIndex = static_cast<int32>(InEyelashesType) - 1; // -1 when None is selected.
-		}
-		else
-		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Number of character identity eyelashes variants does not match input eyelahses Type, None will be used"));
+			// Check if eyelashes count is the same as the number of types in the enum, not counting "None".
+			if (InFaceState.GetVariantsCount("eyelashes") == static_cast<int32>(EMetaHumanCharacterEyelashesType::Count) - 1
+				&& InEyelashesType != EMetaHumanCharacterEyelashesType::Count)
+			{
+				// Eyelashes variants are stored in alphabetical order in a binary configuration file so the variant index should reflect that.
+				// Build a alphabetically sorted map of enum value -> alphabetical index (excluding None).
+				static const TMap<EMetaHumanCharacterEyelashesType, int32> SortedIndexMap = []()
+				{
+					TArray<TPair<FString, EMetaHumanCharacterEyelashesType>> NamedValues;
+					const UEnum* EnumPtr = StaticEnum<EMetaHumanCharacterEyelashesType>();
+					for (EMetaHumanCharacterEyelashesType EnumValue : TEnumRange<EMetaHumanCharacterEyelashesType>())
+					{
+						if (EnumValue == EMetaHumanCharacterEyelashesType::None)
+						{
+							continue;
+						}
+						FString VariantName = EnumPtr->GetNameStringByValue(static_cast<int64>(EnumValue));
+						NamedValues.Emplace(MoveTemp(VariantName), EnumValue);
+					}
+					NamedValues.Sort([](const auto& A, const auto& B) { return A.Key < B.Key; });
+
+					TMap<EMetaHumanCharacterEyelashesType, int32> NameIndexMap;
+					for (int32 Index = 0; Index < NamedValues.Num(); ++Index)
+					{
+						NameIndexMap.Add(NamedValues[Index].Value, Index);
+					}
+					return NameIndexMap;
+				}();
+
+				if (const int32* FoundIndex = SortedIndexMap.Find(InEyelashesType))
+				{
+					VariantIndex = *FoundIndex;
+				}
+			}
+			else
+			{
+				UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Number of character identity eyelashes variants does not match input eyelahses Type, None will be used");
+			}
 		}
 		return VariantIndex;
 	}
@@ -245,6 +282,23 @@ namespace UE::MetaHuman
 			ServiceAuthentication::TickAuthClient();
 
 			// Update tasks in the task graph as MH service request uses AsyncTask to defer callbacks onto the game thread
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+
+			// Update tickers and delegates
+			FTSTicker::GetCoreTicker().Tick(DeltaTime);
+
+			// Waits a little bit to give time for background tasks to finish
+			FPlatformProcess::Sleep(DeltaTime);
+		}
+	}
+	
+	static void WaitForAsyncTask(TFunction<bool()> InWaitCondition)
+	{
+		while (InWaitCondition())
+		{
+			const float DeltaTime = 0.1f;
+
+			// Update tasks in the task graph for any AsyncTask that defers callbacks onto the game thread
 			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 
 			// Update tickers and delegates
@@ -304,6 +358,90 @@ namespace UE::MetaHuman
 
 		return true;
 	}
+
+	/**
+	 * Map from EHeadFitToTargetMeshes (logical head part) to DNA mesh index at LOD 0.
+	 * Single source of truth shared by InitializeIdentityStateForFaceAndBody, FitStateToTargetVertices,
+	 * and the whole-rig DNA-vs-state comparison in ImportFromFaceDna.
+	 */
+	const TMap<EHeadFitToTargetMeshes, int32> FaceToDnaMeshIndexMapping =
+	{
+		{ EHeadFitToTargetMeshes::Head,     0 },
+		{ EHeadFitToTargetMeshes::Teeth,    1 },
+		{ EHeadFitToTargetMeshes::LeftEye,  3 },
+		{ EHeadFitToTargetMeshes::RightEye, 4 }
+	};
+	
+	static int32 GetNumberOfVertices(const UStaticMesh* InTemplateStaticMesh, int32 InLodIndex)
+	{
+		int32 NumVertices = 0;
+		if (FMeshDescription* MeshDescription = InTemplateStaticMesh->GetMeshDescription(InLodIndex))
+		{
+			FStaticMeshAttributes Attributes(*MeshDescription);
+			NumVertices = Attributes.GetVertexPositions().GetNumElements();
+		}
+		return NumVertices;
+	}
+
+	/** Extract vertices for a single face part mesh (teeth, eye, etc.) without requiring
+	 *  the head mesh. Handles both UStaticMesh and USkeletalMesh. */
+	static bool GetFacePartVertices(UObject* InMesh, int32 InDNAMeshIndex,
+		int32 InExpectedNumVertices, bool bMatchVerticesByUVs, TArray<FVector3f>& OutVertices)
+	{
+		if (!InMesh)
+		{
+			return false;
+		}
+
+		TSharedPtr<IDNAReader> ArchetypeDnaReader = UMetaHumanIdentityFace::GetPluginArchetypeDNAReader();
+		if (!ArchetypeDnaReader)
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetFacePartVertices: failed to get archetype DNA reader");
+			return false;
+		}
+
+		constexpr int32 LodIndex = 0;
+
+		if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(InMesh))
+		{
+			if (bMatchVerticesByUVs)
+			{
+				return FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingStaticMeshVertices(
+					StaticMesh, LodIndex, ArchetypeDnaReader, InDNAMeshIndex, OutVertices);
+			}
+
+			const int32 NumVertices = GetNumberOfVertices(StaticMesh, LodIndex);
+			if (NumVertices != InExpectedNumVertices)
+			{
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Warning,
+					"GetFacePartVertices: vertex count {NumVertices} does not match expected {Expected}",
+					NumVertices, InExpectedNumVertices);
+				return false;
+			}
+			return FMetaHumanCharacterSkelMeshUtils::GetStaticMeshVertices(StaticMesh, LodIndex, OutVertices);
+		}
+
+		if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(InMesh))
+		{
+			FDNAToSkelMeshMap* DNAToSkelMeshMap = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDnaReader.Get(), SkelMesh);
+			if (!DNAToSkelMeshMap)
+			{
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetFacePartVertices: failed to create DNA to skel mesh map");
+				return false;
+			}
+
+			if (bMatchVerticesByUVs)
+			{
+				return FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingSkeletalMeshVertices(
+					SkelMesh, LodIndex, DNAToSkelMeshMap, ArchetypeDnaReader, InDNAMeshIndex, OutVertices);
+			}
+			return FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshVertices(
+				SkelMesh, LodIndex, DNAToSkelMeshMap, InDNAMeshIndex, OutVertices);
+		}
+
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetFacePartVertices: mesh is not a UStaticMesh or USkeletalMesh");
+		return false;
+	}
 }
 
 FMetaHumanCharacterEditorData::FMetaHumanCharacterEditorData()
@@ -313,7 +451,6 @@ FMetaHumanCharacterEditorData::FMetaHumanCharacterEditorData()
 	, BodyState(MakeShared<FMetaHumanCharacterBodyIdentity::FState>())
 {
 }
-
 FRemoveRigCommandChange::FRemoveRigCommandChange(
 	const TArray<uint8>& InOldDNABuffer,
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldState,
@@ -404,6 +541,26 @@ void UMetaHumanCharacterEditorSubsystem::Initialize(FSubsystemCollectionBase& Co
 			SaveCharacterThumbnails(Character);
 		}
 	});
+
+	// Callback when FGlobalComponentReregisterContext is destroyed post components re-register.
+	// Components are un-registered and re-registered during .mhpkg import and other engine level functions like LoadPackage etc.
+	// If an MHC editor is open we have to set DrivingSkeletalMesh on CharacterActor and ReinitAnimation
+	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().AddWeakLambda(this, [this]()
+	{
+		for (const TTuple<TObjectKey<UMetaHumanCharacter>, TSharedRef<FMetaHumanCharacterEditorData>>& CharacterData: CharacterDataMap)
+		{
+			const TSharedRef<FMetaHumanCharacterEditorData>& CharacterEditorData = CharacterData.Value;
+			ForEachCharacterActor(CharacterEditorData, [CharacterEditorData](const TScriptInterface<IMetaHumanCharacterEditorActorInterface>& CharacterActor)
+			{
+				USkeletalMeshComponent* SkelMeshComponent = CharacterEditorData->InvisibleDrivingActor->GetSkeletalMeshComponent();
+				if (ensureMsgf(IsValid(SkelMeshComponent), TEXT("Cannot set driving skeletal mesh. Skeletal mesh component is invalid.")))
+				{
+					CharacterActor->SetDrivingSkeletalMesh(SkelMeshComponent);
+				}
+				CharacterActor->ReinitAnimation();
+			});
+		}
+	});
 }
 
 void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaHumanCharacter*> InCharacter)
@@ -471,28 +628,233 @@ void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaH
 	FlushRenderingCommands();
 }
 
-void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(UMetaHumanCharacter* InCharacter) const
+TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::CreateEditorDataSKMsFromCharacter(
+	TNotNull<const UMetaHumanCharacter*> InCharacter, 
+	const FEditorDataForCharacterCreationParams& InParams)
 {
-	if (!IsValid(InCharacter))
+	USkeletalMesh* FaceMesh;
+	USkeletalMesh* BodyMesh;
+	GetFaceAndBodySkeletalMeshes(InCharacter, InParams, FaceMesh, BodyMesh);
+
+	if (!FaceMesh || !BodyMesh)
+	{
+		return nullptr;
+	}
+
+	TSharedRef<FDNAToSkelMeshMap> FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceMesh));
+	const TSharedRef<FDNAToSkelMeshMap> BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyMesh));
+
+	if (InCharacter->HasFaceDNA())
+	{
+		TArray<uint8> FaceDNABuffer = InCharacter->GetFaceDNABuffer();
+		TSharedPtr<IDNAReader> FaceDNAReader = ReadDNAFromBuffer(&FaceDNABuffer);
+
+		// Update Face Mesh from DNA for joint only AR
+		if (FaceDNAReader.IsValid() && FaceDNAReader->GetBlendShapeChannelCount() == 0)
+		{
+			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(FaceDNAReader.ToSharedRef(),
+			FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::All,
+				FaceDnaToSkelMeshMap, EMetaHumanCharacterOrientation::Y_UP, FaceMesh);
+		}
+	}
+
+	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState;
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState;
+	if (!InitializeIdentityStateForFaceAndBody(InCharacter, FaceState, BodyState))
+	{
+		return nullptr;
+	}
+
+	return MakeShared<FMetaHumanCharacterEditorData>(
+		FaceMesh, BodyMesh, 
+		FaceDnaToSkelMeshMap, BodyDnaToSkelMeshMap, 
+		FaceState.ToSharedRef(), BodyState.ToSharedRef());
+}
+
+void UMetaHumanCharacterEditorSubsystem::SetupEditorDataSKMsFromCharacter(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<FMetaHumanCharacterEditorData> CharacterData)
+{
+	if (InCharacter->HasBodyDNA() && InCharacter->bFixedBodyType)
+	{
+		// Already loaded mesh in GetFaceAndBodySkeletalMeshes via interchange - do nothing 
+	}
+	else if (InCharacter->HasBodyDNA() && !InCharacter->bFixedBodyType)
+	{
+		// If body DNA exists for non fixed types, update archetype from DNA
+		TArray<uint8> DNABuffer = InCharacter->GetBodyDNABuffer();
+		TSharedPtr<IDNAReader> BodyDnaReader = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
+
+		const FMetaHumanCharacterSkelMeshUtils::EUpdateFlags UpdateFlags =
+			FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::BaseMesh |
+			FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
+			FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights |
+			FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNA;
+
+		FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(
+			BodyDnaReader.ToSharedRef(),
+			UpdateFlags,
+			CharacterData->BodyDnaToSkelMeshMap,
+			EMetaHumanCharacterOrientation::Y_UP,
+			CharacterData->BodyMesh);
+
+		// Currently we need update the vertex normals from the state
+		const FMetaHumanRigEvaluatedState BodyVerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
+		FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(CharacterData->BodyMesh, BodyVerticesAndVertexNormals,
+			*CharacterData->BodyState, *CharacterData->BodyDnaToSkelMeshMap, ELodUpdateOption::All, EVertexPositionsAndNormals::NormalsOnly);
+		USkelMeshDNAUtils::RebuildRenderData(CharacterData->BodyMesh);
+		FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(CharacterData->BodyMesh);
+	}
+	else
+	{
+		// Update from state
+		const FMetaHumanRigEvaluatedState BodyVerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
+		UpdateBodyMeshInternal(CharacterData, BodyVerticesAndVertexNormals, ELodUpdateOption::All, true);
+	}
+
+	if (InCharacter->HasFaceDNA())
+	{
+		// Already loaded mesh in CreateEditorDataSKMsFromCharacter
+		// Update face state form body but don't update render data
+		const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
+		CharacterData->FaceState->SetBodyJointsAndBodyFaceVertices(CharacterData->BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
+		CharacterData->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, CharacterData->BodyState->GetNumVerticesPerLOD());
+	}
+	else
+	{
+		// Updates face from state with updates from body state applied
+		UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
+		FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(CharacterData->FaceMesh);
+		
+		// Apply the head model data to the character
+		ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InCharacter->HeadModelSettings.Eyelashes, InCharacter->HeadModelSettings.Teeth,
+			/*bInUpdateEyelashes*/ true, /*bInUpdateTeeth*/ true, ELodUpdateOption::All);
+		USkelMeshDNAUtils::RebuildRenderData(CharacterData->FaceMesh);
+		FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(CharacterData->FaceMesh);
+	}
+}
+
+void UMetaHumanCharacterEditorSubsystem::GenerateCharacterTextures(
+	TNotNull<const UMetaHumanCharacter*> InCharacter, 
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData,
+	TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures, 
+	TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& OutBodyTextures)
+{
+	if (!InCharacter->HasHighResolutionTextures())
+	{
+		// Only need to initialize data for texture synthesis when the asset does not contain downloaded textures
+		FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(
+			FaceTextureSynthesizer,
+			InCharacter->SynthesizedFaceTexturesInfo,
+			OutSynthesizedFaceTextures,
+			CharacterData->CachedSynthesizedImages);
+	}
+	FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(InCharacter->SkinSettings.Skin, InCharacter->HighResBodyTexturesInfo, CharacterData->bBodyVirtualTextures, OutBodyTextures);
+
+	if (InCharacter->HasSynthesizedTextures())
+	{
+		// If we have synthesized textures, make an async request to load the data.
+		//
+		// The textures currently on the CharacterData will have their image data overwritten by
+		// the async task, but they won't be replaced with different textures, so it's safe to take
+		// references to them before the async work is done.
+		for (const TPair<EFaceTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InCharacter->SynthesizedFaceTexturesInfo)
+		{
+			const EFaceTextureType TextureType = TextureInfoPair.Key;
+
+			CharacterData->SynthesizedFaceTexturesFutures.FindOrAdd(TextureType) = InCharacter->GetSynthesizedFaceTextureDataAsync(TextureType);
+		}
+	}
+
+	for (const TPair<EBodyTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InCharacter->HighResBodyTexturesInfo)
+	{
+		const EBodyTextureType TextureType = TextureInfoPair.Key;
+
+		CharacterData->HighResBodyTexturesFutures.FindOrAdd(TextureType) = InCharacter->GetHighResBodyTextureDataAsync(TextureType);
+	}
+
+	// This may recreate textures, so need to wait here as they're used below
+	WaitForSynthesizedTextures(InCharacter, CharacterData, OutSynthesizedFaceTextures, OutBodyTextures);
+}
+
+UMetaHumanCollection* UMetaHumanCharacterEditorSubsystem::GetPreviewCollection(const UMetaHumanCharacter* InCharacter)
+{
+	if (!InCharacter)
+	{
+		return nullptr;
+	}
+
+	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		return nullptr;
+	}
+
+	return (*CharacterDataPtr)->PreviewCollection;
+}
+
+void UMetaHumanCharacterEditorSubsystem::OnEditPreviewCollection(UMetaHumanCharacter* InCharacter)
+{
+	if (!InCharacter)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "OnEditPreviewCollection called with invalid character");
+		return;
+	}
+
+	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error,
+			"OnEditPreviewCollection: character {Character} is not added for editing",
+			InCharacter->GetName());
+		return;
+	}
+
+	check((*CharacterDataPtr)->PreviewCollection);
+
+	InCharacter->GetMutableInternalCollection()->CopyContentsFrom((*CharacterDataPtr)->PreviewCollection);
+}
+
+void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(UMetaHumanCharacter* InCharacter)
+{
+	if (!InCharacter)
 	{
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RunCharacterEditorPipelineForPreview called with invalid character");
 		return;
 	}
 
-	if (!ensure(InCharacter->GetInternalCollection()))
+	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		// Character is not being edited, so there's nothing to refresh
+		//
+		// Avoid logging an error, as it's OK to call this function after an edit "just in case"
+		// there's an active preview.
+		return;
+	}
+
+	if (!ensure((*CharacterDataPtr)->PreviewCollection))
 	{
 		// This should never be null, but avoid crashing if it is
 		return;
 	}
 
-	if (!InCharacter->GetInternalCollection()->GetEditorPipeline())
+	TNotNull<UMetaHumanCollection*> PreviewCollection = (*CharacterDataPtr)->PreviewCollection;
+
+	if (!PreviewCollection->GetEditorPipeline())
 	{
+		return;
+	}
+
+	if (!PreviewCollection->ContainsItem(InCharacter->GetInternalCollectionKey()))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Preview Collection doesn't contain expected Character item: {Key}. Close and re-open the Character editor.",
+			InCharacter->GetInternalCollectionKey().ToDebugString());
+
 		return;
 	}
 	
 	FInstancedStruct BuildInput;
 	{
-		const TObjectPtr<UScriptStruct> BuildInputStruct = InCharacter->GetInternalCollection()->GetEditorPipeline()->GetSpecification()->BuildInputStruct;
+		const TObjectPtr<UScriptStruct> BuildInputStruct = PreviewCollection->GetEditorPipeline()->GetSpecification()->BuildInputStruct;
 		if (BuildInputStruct
 			&& BuildInputStruct->IsChildOf(FMetaHumanBuildInputBase::StaticStruct()))
 		{
@@ -507,12 +869,39 @@ void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(UM
 		}
 	}
 
-	InCharacter->GetMutableInternalCollection()->Build(
-		BuildInput,
-		EMetaHumanCharacterPaletteBuildQuality::Preview,
-		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-		UMetaHumanCollection::FOnBuildComplete(),
-		InCharacter->GetInternalCollection()->GetDefaultInstance()->ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior::PinnedToEmpty));
+	{
+		TOptional<EMetaHumanBuildStatus> BuildStatus;
+
+		PreviewCollection->Build(
+			BuildInput,
+			UMetaHumanCollection::FOnBuildComplete::CreateLambda([&BuildStatus](EMetaHumanBuildStatus Result) { BuildStatus = Result; }),
+			PreviewCollection->GetDefaultInstance()->ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior::PinnedToEmpty));
+
+		// For now, we assume Build completes synchronously
+		check(BuildStatus.IsSet());
+
+		if (BuildStatus.GetValue() == EMetaHumanBuildStatus::Failed)
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Preview Collection build failed");
+			return;
+		}
+	}
+
+	{
+		TOptional<EMetaHumanCharacterAssemblyResult> AssemblyResult;
+
+		PreviewCollection->GetMutableDefaultInstance()->Assemble(FMetaHumanCharacterAssembledNative::CreateLambda(
+			[&AssemblyResult](EMetaHumanCharacterAssemblyResult Result) { AssemblyResult = Result; }));
+
+		// For now, we assume assembly completes synchronously
+		check(AssemblyResult.IsSet());
+
+		if (AssemblyResult.GetValue() == EMetaHumanCharacterAssemblyResult::Failed)
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Preview Instance assembly failed");
+			return;
+		}
+	}
 }
 
 const TSharedRef<FMetaHumanCharacterEditorData>* UMetaHumanCharacterEditorSubsystem::GetMetaHumanCharacterEditorData(TNotNull<const UMetaHumanCharacter*> InCharacter) const
@@ -578,30 +967,37 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePendingSynthesizedTextures(
 			ReadyTextures.Add(TextureType);
 
 			const FSharedBuffer& PayloadData = PayloadFuture.Get();
-
-			if (InCharacter->HasHighResolutionTextures())
+			
+			if (!PayloadData.IsNull())
 			{
-				if (const FMetaHumanCharacterTextureInfo* TextureInfo = InCharacter->SynthesizedFaceTexturesInfo.Find(TextureType))
+				if (InCharacter->HasHighResolutionTextures())
 				{
-					OutSynthesizedFaceTextures.FindOrAdd(TextureType) = 
-						FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(TextureType, FImageView(
-							TextureInfo->ToImageInfo(), const_cast<void*>(PayloadData.GetData())));
+					if (const FMetaHumanCharacterTextureInfo* TextureInfo = InCharacter->SynthesizedFaceTexturesInfo.Find(TextureType))
+					{
+						OutSynthesizedFaceTextures.FindOrAdd(TextureType) =
+							FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(TextureType,
+																							 FImageView(TextureInfo->ToImageInfo(), const_cast<void*>(PayloadData.GetData())),
+																							 InCharacterData->bFaceVirtualTextures);
+					}
 				}
-			}
-			else
-			{
-				// Update the cached image for the texture type to keep it consistent with the data that was stored in the character.
-				// This prevents uninitialized texture data from being stored in the character when applying the skin settings
-				if (FImage* CachedSynthesizedImage = InCharacterData->CachedSynthesizedImages.Find(TextureType))
+				else
 				{
-					FMemory::Memcpy(CachedSynthesizedImage->RawData.GetData(), PayloadData.GetData(), PayloadData.GetSize());
-				}
+					// Update the cached image for the texture type to keep it consistent with the data that was stored in the character.
+					// This prevents uninitialized texture data from being stored in the character when applying the skin settings
+					if (FImage* CachedSynthesizedImage = InCharacterData->CachedSynthesizedImages.Find(TextureType))
+					{
+						// Make sure there is enough space in the cache for the payload. This should never fail
+						// but it prevents a crash inside Memcpy
+						check((uint64) CachedSynthesizedImage->RawData.Num() >= PayloadData.GetSize());
 
-				check(OutSynthesizedFaceTextures.Contains(TextureType));
-				FMetaHumanCharacterTextureSynthesis::UpdateTexture(MakeConstArrayView((const uint8*) PayloadData.GetData(), PayloadData.GetSize() / sizeof(uint8)),
+						FMemory::Memcpy(CachedSynthesizedImage->RawData.GetData(), PayloadData.GetData(), PayloadData.GetSize());
+					}
+
+					check(OutSynthesizedFaceTextures.Contains(TextureType));
+					FMetaHumanCharacterTextureSynthesis::UpdateTexture(MakeConstArrayView((const uint8*) PayloadData.GetData(), PayloadData.GetSize() / sizeof(uint8)),
 																	   OutSynthesizedFaceTextures[TextureType]);
+				}
 			}
-
 		}
 	}
 
@@ -644,8 +1040,9 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePendingHighResBodyTextures(
 				if (const FMetaHumanCharacterTextureInfo* TextureInfo = InCharacter->HighResBodyTexturesInfo.Find(TextureType))
 				{
 					OutBodyTextures.FindOrAdd(TextureType) =
-						FMetaHumanCharacterBodyTextureUtils::CreateBodyTextureFromSource(TextureType, FImageView(
-							TextureInfo->ToImageInfo(), const_cast<void*>(PayloadData.GetData())));
+						FMetaHumanCharacterBodyTextureUtils::CreateBodyTextureFromSource(TextureType,
+																						 FImageView(TextureInfo->ToImageInfo(), const_cast<void*>(PayloadData.GetData())),
+																						 InCharacterData->bBodyVirtualTextures);
 				}
 			}
 		}
@@ -657,7 +1054,10 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePendingHighResBodyTextures(
 	}
 
 	// Textures were updated so call PostEditChange to refresh the material
-	InCharacterData->BodyMaterial->PostEditChange();
+	if (InCharacterData->BodyMaterial)
+	{
+		InCharacterData->BodyMaterial->PostEditChange();
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::WaitForSynthesizedTextures(
@@ -738,14 +1138,40 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 		.OuterForGeneratedAssets = this,
 		.PreviewMaterial = InCharacter->PreviewMaterialType,
 	};
-	TSharedPtr<FMetaHumanCharacterEditorData> CharacterData = CreateEditorDataForCharacter(InCharacter,
-																						   EditorDataForCharacterCreationParams,
-																						   InCharacter->SynthesizedFaceTextures,
-																						   InCharacter->BodyTextures,
-																						   FaceTextureSynthesizerLoadTask);
+	
+	TSharedPtr<FMetaHumanCharacterEditorData> CharacterData;
+	{
+		// Use temporaries for these maps, so that the Character isn't modified during 
+		// CreateEditorDataForCharacter, as this can cause unexpected behavior.
+		TMap<EFaceTextureType, TObjectPtr<class UTexture2D>> TempSynthesizedFaceTextures;
+		TMap<EBodyTextureType, TObjectPtr<class UTexture2D>> TempBodyTextures;
+
+		CharacterData = CreateEditorDataForCharacter(
+			InCharacter,
+			EditorDataForCharacterCreationParams,
+			TempSynthesizedFaceTextures,
+			TempBodyTextures,
+			FaceTextureSynthesizerLoadTask);
+
+		InCharacter->SynthesizedFaceTextures = MoveTemp(TempSynthesizedFaceTextures);
+		InCharacter->BodyTextures = MoveTemp(TempBodyTextures);
+		
+		CharacterData->PreviewCollection = DuplicateObject<UMetaHumanCollection>(InCharacter->GetInternalCollection(), this);
+		CharacterData->PreviewCollection->SetQuality(EMetaHumanCharacterPaletteBuildQuality::Preview);
+	}
+
 	if (CharacterData.IsValid())
 	{
 		CharacterDataMap.Add(InCharacter, CharacterData.ToSharedRef());
+
+		// If the face state was loaded from a pre-UE5.7 asset (serialization version 1), the neck
+		// setup has been migrated in InitializeIdentityStateForFaceAndBody. Commit the migrated
+		// state back now so it gets saved with the asset and the fixup doesn't re-run next load.
+		if (GetFaceState(InCharacter)->GetInternalSerializationVersion() == 1)
+		{
+			CommitFaceState(InCharacter);
+			CommitBodyState(InCharacter);
+		}
 
 		OnBodyStateChanged(InCharacter).AddWeakLambda(this, [this, InCharacter]
 		{
@@ -755,7 +1181,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to create editing state for %s"), *InCharacter->GetFullName());
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to create editing state for %ls", *InCharacter->GetFullName());
 	}
 
 	if (!InCharacter->HasSynthesizedTextures())
@@ -836,12 +1262,12 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 	{
 		if (!bFaceMeshCreatedFromDNA)
 		{
-			OutFaceMesh = GetFaceArchetypeMesh(InCharacter->TemplateType);
+			OutFaceMesh = GetFaceArchetypeMesh(InCharacter->TemplateType, InParams.OuterForGeneratedAssets);
 		}
 
 		if (!bBodyMeshCreatedFromDNA)
 		{
-			OutBodyMesh = GetBodyArchetypeMesh(InCharacter->TemplateType);
+			OutBodyMesh = GetBodyArchetypeMesh(InCharacter->TemplateType, InParams.OuterForGeneratedAssets);
 		}
 	}
 	else
@@ -850,12 +1276,39 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 		{
 			USkeletalMesh* FaceArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Face/SKM_Face.SKM_Face'"));
 			OutFaceMesh = DuplicateObject(FaceArchetypeMesh, InParams.OuterForGeneratedAssets, FaceMeshName);
+
+			// Duplicate the archetype DNA asset, so that the new FaceMesh has its own.
+			// Without this, the duplicated UDNAAssetUserData still references the archetype's UDNA
+			// (an external asset outside the mesh's subobject graph, so it is not copied by
+			// DuplicateObject), and every character opened from this archetype ends up sharing
+			// the same UDNA instance.
+			if (UDNAAssetUserData* AssetUserData = OutFaceMesh->GetAssetUserData<UDNAAssetUserData>())
+			{
+				if (IsValid(AssetUserData->DNAAsset))
+				{
+					AssetUserData->DNAAsset = DuplicateObject(AssetUserData->DNAAsset, InParams.OuterForGeneratedAssets);
+					AssetUserData->DNAAsset->SetFlags(RF_Public);
+					AssetUserData->DNAAsset->RestoreLegacyUEMHCCompatibility();
+				}
+			}
 		}
 
 		if (!bBodyMeshCreatedFromDNA)
 		{
 			USkeletalMesh* BodyArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Body/IdentityTemplate/SKM_Body.SKM_Body'"));
 			OutBodyMesh = DuplicateObject(BodyArchetypeMesh, InParams.OuterForGeneratedAssets, BodyMeshName);
+
+			// Duplicate the archetype DNA asset, so that the new BodyMesh has its own. See the
+			// matching comment in the face branch above for why this is required.
+			if (UDNAAssetUserData* AssetUserData = OutBodyMesh->GetAssetUserData<UDNAAssetUserData>())
+			{
+				if (IsValid(AssetUserData->DNAAsset))
+				{
+					AssetUserData->DNAAsset = DuplicateObject(AssetUserData->DNAAsset, InParams.OuterForGeneratedAssets);
+					AssetUserData->DNAAsset->SetFlags(RF_Public);
+					AssetUserData->DNAAsset->RestoreLegacyUEMHCCompatibility();
+				}
+			}
 		}
 	}
 
@@ -888,9 +1341,7 @@ bool UMetaHumanCharacterEditorSubsystem::InitializeIdentityStateForFaceAndBody(T
 		return false;
 	}
 
-	// Set body delta evaluation to true
 	FMetaHumanCharacterIdentity::FSettings FaceStateSettings = OutFaceState->GetSettings();
-	FaceStateSettings.SetBodyDeltaInEvaluation(true);
 	FaceStateSettings.SetGlobalVertexDeltaScale(InCharacter->FaceEvaluationSettings.GlobalDelta);
 	FaceStateSettings.SetGlobalHighFrequencyScale(InCharacter->FaceEvaluationSettings.HighFrequencyDelta);
 	OutFaceState->SetSettings(FaceStateSettings);
@@ -915,27 +1366,24 @@ bool UMetaHumanCharacterEditorSubsystem::InitializeIdentityStateForFaceAndBody(T
 		return false;
 	}
 	
+	// Always default to evaluate in MH pose when initializing state 
+	OutBodyState->SetEvaluatePose(false);
+
 	//This accounts for <UE5.7 where the neck set up is using different algorithm
 	if (OutFaceState->GetInternalSerializationVersion() == 1)
 	{
 		FMetaHumanCharacterIdentity::FSettings MHCISettings = OutFaceState->GetSettings();
 		MHCISettings.SetCompatibilityEvaluation(true);
 		OutFaceState->SetSettings(MHCISettings);
-		// This also updates the face state and applies it
+		const float PreMigrationHeadScale = InCharacter->FaceEvaluationSettings.HeadScale;
+		OutFaceState->SetFaceScale(1.0f);
 		OutFaceState->SetBodyJointsAndBodyFaceVertices(OutBodyState->CopyBindPose(), OutBodyState->GetVerticesAndVertexNormals().Vertices);
 		FMetaHumanRigEvaluatedState BodyVertices = OutBodyState->GetVerticesAndVertexNormals();
 		BodyVertices.Vertices.SetNum(OutBodyState->GetNumVerticesPerLOD()[0]);
 		FMetaHumanRigEvaluatedState FaceVertices = OutFaceState->Evaluate();
 
-		const TMap<EHeadFitToTargetMeshes, int32> PartMeshMapping =
-		{
-			{ EHeadFitToTargetMeshes::Head, 0 },
-			{ EHeadFitToTargetMeshes::LeftEye, 3 },
-			{ EHeadFitToTargetMeshes::RightEye, 4 },
-			{ EHeadFitToTargetMeshes::Teeth, 1 }
-		};
 		TMap<int32, TArray<FVector3f>> FacePartsVertices;
-		for (const TPair<EHeadFitToTargetMeshes, int32>& Pair : PartMeshMapping)
+		for (const TPair<EHeadFitToTargetMeshes, int32>& Pair : UE::MetaHuman::FaceToDnaMeshIndexMapping)
 		{
 			const EHeadFitToTargetMeshes MeshType = Pair.Key;
 			const int32 DNAMeshIndex = Pair.Value;
@@ -953,9 +1401,9 @@ bool UMetaHumanCharacterEditorSubsystem::InitializeIdentityStateForFaceAndBody(T
 			if (i < FacePartsVertices[0].Num())
 			{
 				FVector3f FaceVertex = FacePartsVertices[0][i];
-				bodyVertex = FaceVertex;	
+				bodyVertex = FaceVertex;
 			}
-			else 
+			else
 			{
 				bodyVertex = BodyVertices.Vertices[i];
 				bodyVertex.Z = BodyVertices.Vertices[i].Y;
@@ -969,10 +1417,11 @@ bool UMetaHumanCharacterEditorSubsystem::InitializeIdentityStateForFaceAndBody(T
 		OutBodyState->SetCombinedModelVertexInfluenceWeightsLOD0(BodySkinning);
 		MHCISettings.SetCompatibilityEvaluation(false);
 		OutFaceState->SetSettings(MHCISettings);
-		OutFaceState->SetBodyJointsAndBodyFaceVertices(OutBodyState->CopyBindPose(), OutBodyState->GetVerticesAndVertexNormals().Vertices);
+		OutFaceState->SetBodyJointsAndBodyFaceVertices(OutBodyState->CopyComponentPose(), OutBodyState->GetVerticesAndVertexNormals().Vertices);
 		FFitToTargetOptions options;
 		options.AlignmentOptions = EAlignmentOptions::None;
 		OutFaceState->FitToTarget(FacePartsVertices, options);
+		OutFaceState->SetFaceScale(PreMigrationHeadScale);
 	}
 	return true;
 }
@@ -984,165 +1433,64 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	TMap<EBodyTextureType, TObjectPtr<class UTexture2D>>& OutBodyTextures,
 	UE::Tasks::FTask InFaceTextureSynthesizerLoadTask)
 {
-	USkeletalMesh* FaceMesh = nullptr;
-	USkeletalMesh* BodyMesh = nullptr;
-	GetFaceAndBodySkeletalMeshes(InCharacter, InParams, FaceMesh, BodyMesh);
-
-	if (!FaceMesh || !BodyMesh)
+	TSharedPtr<FMetaHumanCharacterEditorData> CharacterData = CreateEditorDataSKMsFromCharacter(InCharacter, InParams);
+	if (!CharacterData.IsValid())
 	{
 		return nullptr;
 	}
 
-	TSharedRef<FDNAToSkelMeshMap> FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceMesh));
-	const TSharedRef<FDNAToSkelMeshMap> BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyMesh));
+	SetupEditorDataSKMsFromCharacter(InCharacter, CharacterData.ToSharedRef());
 
-	if (InCharacter->HasFaceDNA())
-	{
-		TArray<uint8> FaceDNABuffer = InCharacter->GetFaceDNABuffer();
-		TSharedPtr<IDNAReader> FaceDNAReader = ReadDNAFromBuffer(&FaceDNABuffer);
-		
-		// Update Face Mesh from DNA for joint only AR
-		if (FaceDNAReader.IsValid() && FaceDNAReader->GetBlendShapeChannelCount() == 0)
-		{
-			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(FaceDNAReader.ToSharedRef(),
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::All & ~FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::BaseMesh,
-				FaceDnaToSkelMeshMap, EMetaHumanCharacterOrientation::Y_UP, FaceMesh);
-		}
-	}
-	
-	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState;
-	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState;
-	if (!InitializeIdentityStateForFaceAndBody(InCharacter, FaceState, BodyState))
-	{
-		return nullptr;
-	}
-
-	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = MakeShared<FMetaHumanCharacterEditorData>(FaceMesh, BodyMesh,	FaceDnaToSkelMeshMap,
-		BodyDnaToSkelMeshMap, FaceState.ToSharedRef(), BodyState.ToSharedRef());
-
-
-
-	if (InCharacter->HasBodyDNA() && InCharacter->bFixedBodyType)
-	{
-		// Already loaded mesh in GetFaceAndBodySkeletalMeshes via interchange - do nothing 
-	}
-	else if (InCharacter->HasBodyDNA() && !InCharacter->bFixedBodyType)
-	{
-		// If body DNA exists for non fixed types, update archetype from DNA
-		TArray<uint8> DNABuffer = InCharacter->GetBodyDNABuffer();
-		TSharedPtr<IDNAReader> BodyDnaReader = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
-		
-		const FMetaHumanCharacterSkelMeshUtils::EUpdateFlags UpdateFlags =
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::BaseMesh |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNABehavior |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNAGeometry;
-	
-		FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(
-			BodyDnaReader.ToSharedRef(),
-			UpdateFlags,
-			CharacterData->BodyDnaToSkelMeshMap,
-			EMetaHumanCharacterOrientation::Y_UP,
-			CharacterData->BodyMesh);
-	
-		// Currently we need update the vertex normals from the state
-		const FMetaHumanRigEvaluatedState BodyVerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
-		FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(BodyMesh, BodyVerticesAndVertexNormals,
-			*CharacterData->BodyState, *CharacterData->BodyDnaToSkelMeshMap, ELodUpdateOption::All, EVertexPositionsAndNormals::NormalsOnly);
-		USkelMeshDNAUtils::RebuildRenderData(BodyMesh);
-		FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(BodyMesh);
-	}
-	else
-	{
-		// Update from state
-		const FMetaHumanRigEvaluatedState BodyVerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
-		UpdateBodyMeshInternal(CharacterData, BodyVerticesAndVertexNormals, ELodUpdateOption::All, true);
-	}
-	
-	// Updates face from state with updates from body state applied
-	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
-	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(CharacterData->FaceMesh);
-	// Make sure FaceTextureSynthesizer has been initialized before setting up the face textures
+	// Make sure FaceTextureSynthesizer has been initialized before setting up the face textures.
+	//
+	// Functions called after this expect FaceTextureSynthesizer to be initialized, so this wait 
+	// must be done even if FaceTextureSynthesizer isn't used in this function itself.
 	InFaceTextureSynthesizerLoadTask.Wait();
-	if (!InCharacter->HasHighResolutionTextures())
-	{
-		// Only need to initialize data for texture synthesis when the asset does not contain downloaded textures
-		FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(FaceTextureSynthesizer,
-			InCharacter->SynthesizedFaceTexturesInfo,
-			OutSynthesizedFaceTextures,
-			CharacterData->CachedSynthesizedImages);
-	}
-	FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(InCharacter->SkinSettings.Skin, InCharacter->HighResBodyTexturesInfo, OutBodyTextures);
-
-	if (InCharacter->HasSynthesizedTextures())
-	{
-		// If we have synthesized textures, make an async request to load the data.
-		//
-		// The textures currently on the CharacterData will have their image data overwritten by
-		// the async task, but they won't be replaced with different textures, so it's safe to take
-		// references to them before the async work is done.
-		for (const TPair<EFaceTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InCharacter->SynthesizedFaceTexturesInfo)
-		{
-			const EFaceTextureType TextureType = TextureInfoPair.Key;
-
-			CharacterData->SynthesizedFaceTexturesFutures.FindOrAdd(TextureType) = InCharacter->GetSynthesizedFaceTextureDataAsync(TextureType);
-		}
-	}
-
-	for (const TPair<EBodyTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InCharacter->HighResBodyTexturesInfo)
-	{
-		const EBodyTextureType TextureType = TextureInfoPair.Key;
-
-		CharacterData->HighResBodyTexturesFutures.FindOrAdd(TextureType) = InCharacter->GetHighResBodyTextureDataAsync(TextureType);
-	}
-
-	// Apply the head model data to the character
-	ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InCharacter->HeadModelSettings.Eyelashes, InCharacter->HeadModelSettings.Teeth,
-		/*bInUpdateEyelashes*/ true, /*bInUpdateTeeth*/ true, ELodUpdateOption::All);
-	USkelMeshDNAUtils::RebuildRenderData(FaceMesh);
-	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(FaceMesh);
 
 	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	const bool bForceUseExistingTextures = InCharacter->HasSynthesizedTextures() || InCharacter->SkinSettings.TextureMaterialOverrides.bEnableTextureOverrides;
+
+	GenerateCharacterTextures(InCharacter, CharacterData.ToSharedRef(), OutSynthesizedFaceTextures, OutBodyTextures);
 
 	// Apply the preview material type in the actor so it spawns with the correct preview materials
 	// and update all the skin material parameters
-	const bool bUseFaceMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures();
-	UpdateActorsSkinPreviewMaterial(CharacterData, InParams.PreviewMaterial, bUseFaceMaterialsWithVTSupport);
-
-	const bool bForceUseExistingTextures = InCharacter->HasSynthesizedTextures() || InCharacter->SkinSettings.bEnableTextureOverrides;
-	bool bTexturesHaveBeenRegenerated = false;
+	UpdateActorsSkinPreviewMaterial(CharacterData.ToSharedRef(), InParams.PreviewMaterial);
 
 	// Build a texture set considering any overrides in the skin settings
 	const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
 		InCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
-														 {
-															 .Face = InCharacter->GetValidFaceTextures(),
-															 .Body = InCharacter->BodyTextures
-														 });
+			{
+				.Face = OutSynthesizedFaceTextures,
+				.Body = OutBodyTextures
+			});
+	// Generate the textures if needed and then set them to the output textures
+	bool bTexturesHaveBeenRegenerated = false;
+	ApplySkinSettings(CharacterData.ToSharedRef(), InCharacter->SkinSettings, bForceUseExistingTextures, FinalSkinTextureSet, OutSynthesizedFaceTextures, bTexturesHaveBeenRegenerated);
 
-	// Wait for any async tasks to complete, if requested by the caller
-	if (InParams.bBlockUntilComplete)
+	if (InCharacter->SkinSettings.TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
 	{
-		WaitForSynthesizedTextures(InCharacter, CharacterData, OutSynthesizedFaceTextures, OutBodyTextures);
+		// Apply the rest of the material settings
+		ApplyMakeupSettings(CharacterData.ToSharedRef(), InCharacter->MakeupSettings);
+		ApplyEyesSettings(CharacterData.ToSharedRef(), InCharacter->EyesSettings);
+		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes, InCharacter->ViewportSettings.bAlwaysUseHairCards);
+		FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
 	}
 
-	ApplySkinSettings(CharacterData, InCharacter->SkinSettings, bForceUseExistingTextures, FinalSkinTextureSet, OutSynthesizedFaceTextures, OutBodyTextures, bTexturesHaveBeenRegenerated);
-	ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings, bUseFaceMaterialsWithVTSupport);
-	ApplyEyesSettings(CharacterData, InCharacter->EyesSettings);
-	FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes);
-	FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
 	// If there were existing textures, they should not have been regenerated
 	ensure(!bForceUseExistingTextures || !bTexturesHaveBeenRegenerated);
+
+	// InParams.bBlockUntilComplete is not currently used, because all async tasks should be done 
+	// by the end of this function anyway.
 
 	return CharacterData;
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateCharacterFaceMeshFromDNA(TNotNull<UObject*> InGeneratedAssetsOuter, const TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData)
+bool UMetaHumanCharacterEditorSubsystem::UpdateCharacterFaceMeshFromDNA(TNotNull<UObject*> InGeneratedAssetsOuter, const TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData)
 {
 	const FName FaceMeshName = MakeUniqueObjectName(InGeneratedAssetsOuter, USkeletalMesh::StaticClass(), TEXT("FaceMesh"), EUniqueObjectNameOptions::GloballyUnique);
 	const FString FullPackagePath = InGeneratedAssetsOuter->GetPackage()->GetName();
-	
+
+	bool bCreatedFaceMesh = false;
 	USkeletalMesh* CreatedFaceMesh = FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(InDNAReader, FullPackagePath, FaceMeshName.ToString(), EMetaHumanImportDNAType::Face);
 	if (CreatedFaceMesh)
 	{
@@ -1150,17 +1498,26 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterFaceMeshFromDNA(TNotNull
 		OutCharacterData->FaceMesh = CreatedFaceMesh;
 		OutCharacterData->FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(CreatedFaceMesh));
 
-		FMetaHumanCharacterSkinMaterials::SetHeadMaterialsOnMesh(OutCharacterData->HeadMaterials, OutCharacterData->FaceMesh);
+		if (!OutCharacterData->HeadMaterials.Skin.IsEmpty())
+		{
+			FMetaHumanCharacterSkinMaterials::SetHeadMaterialsOnMesh(OutCharacterData->HeadMaterials, OutCharacterData->FaceMesh);
+		}
+
 		ForEachCharacterActor(OutCharacterData, [OutCharacterData](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
 			{
 				Actor->UpdateFaceComponentMesh(OutCharacterData->FaceMesh);
 				Actor->OnFaceMeshUpdated();
 			});
+
+		bCreatedFaceMesh = true;
 	}
 	else
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to generate Face Skeletal Mesh from DNA");
+		const FText Message = LOCTEXT("FailedToGenSkelMesh", "Failed to generate Face Skeletal Mesh from DNA. If PIE is running stop PIE and try again, otherwise check log for details.");
+		UE::MetaHuman::ShowNotification(Message, SNotificationItem::ECompletionState::CS_Fail, /* InExpireDuration */ 5.f);
 	}
+
+	return bCreatedFaceMesh;
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateCharacterBodyMeshFromDNA(TNotNull<UObject*> InGeneratedAssetsOuter, const TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData)
@@ -1169,17 +1526,29 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterBodyMeshFromDNA(TNotNull
 	const FString FullPackagePath = InGeneratedAssetsOuter->GetPackage()->GetName();
 	
 	USkeletalMesh* CreatedBodyMesh = FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(InDNAReader, FullPackagePath, BodyMeshName.ToString(), EMetaHumanImportDNAType::Body);
-	FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(CreatedBodyMesh, InDNAReader, false /*bIsFace*/);
-	OutCharacterData->BodyMesh = CreatedBodyMesh;
-	OutCharacterData->BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(CreatedBodyMesh));
+	if (CreatedBodyMesh)
+	{
+		FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(CreatedBodyMesh, InDNAReader, false /*bIsFace*/);
+		OutCharacterData->BodyMesh = CreatedBodyMesh;
+		OutCharacterData->BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(CreatedBodyMesh));
 
-	FMetaHumanCharacterSkinMaterials::SetBodyMaterialOnMesh(OutCharacterData->BodyMaterial, OutCharacterData->BodyMesh);
-	ForEachCharacterActor(OutCharacterData,
-	   [OutCharacterData](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
-	   {
-		   Actor->UpdateBodyComponentMesh(OutCharacterData->BodyMesh);
-		   Actor->OnBodyMeshUpdated();
-	   });
+		if (OutCharacterData->BodyMaterial)
+		{
+			// TODO: call assembly
+			FMetaHumanCharacterSkinMaterials::SetBodyMaterialOnMesh(OutCharacterData->BodyMaterial, OutCharacterData->BodyMesh);
+		}
+
+		ForEachCharacterActor(OutCharacterData,
+			[OutCharacterData](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+			{
+				Actor->UpdateBodyComponentMesh(OutCharacterData->BodyMesh);
+				Actor->OnBodyMeshUpdated();
+			});
+	}
+	else
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to generate Body Skeletal Mesh from DNA");
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::ResetTextureSynthesis()
@@ -1205,13 +1574,18 @@ void UMetaHumanCharacterEditorSubsystem::RemoveObjectToEdit(const UMetaHumanChar
 		return;
 	}
 
-	ForEachCharacterActor(InCharacter, [](TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface)
+	// Snapshot the actor list — DestroyMetaHumanCharacterEditorActor mutates it (RemoveAll), which would
+	// invalidate iterators if we called ForEachCharacterActor directly.
+	TArray<TScriptInterface<IMetaHumanCharacterEditorActorInterface>> ActorsToDestroy;
+	ForEachCharacterActor(InCharacter, [&ActorsToDestroy](TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface)
 	{
-		if (AActor* Actor = Cast<AActor>(ActorInterface.GetObject()))
-		{
-			Actor->Destroy();
-		}
+		ActorsToDestroy.Add(ActorInterface);
 	});
+
+	for (const TScriptInterface<IMetaHumanCharacterEditorActorInterface>& ActorInterface : ActorsToDestroy)
+	{
+		DestroyMetaHumanCharacterEditorActor(ActorInterface);
+	}
 
 	CharacterDataMap.Remove(InCharacter);
 
@@ -1283,12 +1657,15 @@ TScriptInterface<IMetaHumanCharacterEditorActorInterface> UMetaHumanCharacterEdi
 	AActor* SpawnedActor = InWorld->SpawnActor(ActorClass, nullptr, nullptr, SpawnParameters);
 	check(SpawnedActor);
 
+	SpawnedActor->SetActorLabel(FString::Format(TEXT("{0}_PreviewActor"), { InCharacter->GetName() }));
+
 	TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface = SpawnedActor;
 
-	const UMetaHumanCollection* Collection = InCharacter->GetInternalCollection();
-	// Internal collection should always exist
-	check(Collection);
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	const UMetaHumanCollection* Collection = CharacterData->PreviewCollection;
+	// Preview collection should always exist
+	check(Collection);
 
 	const TArray<int32> FaceLODMapping{ 0, 1, 2, 3, 4, 5, 6, 7 };
 	const TArray<int32> BodyLODMapping{ 0, 0, 1, 1, 2, 2, 3, 3 };
@@ -1309,16 +1686,42 @@ TScriptInterface<IMetaHumanCharacterEditorActorInterface> UMetaHumanCharacterEdi
 
 	CharacterData->CharacterActorList.Add(ActorInterface);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Collection->GetDefaultInstance()->OnInstanceUpdatedNative.Remove(CharacterInstanceUpdatedDelegateHandle);
 	CharacterInstanceUpdatedDelegateHandle = Collection->GetDefaultInstance()->OnInstanceUpdatedNative.AddWeakLambda(this, [this, InCharacter]
 	{
 		OnCharacterInstanceUpdated(InCharacter);
 	});
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	return ActorInterface;
 }
 
-AActor* UMetaHumanCharacterEditorSubsystem::SpawnMetaHumanActor(UMetaHumanCharacter* InCharacter)
+void UMetaHumanCharacterEditorSubsystem::DestroyMetaHumanCharacterEditorActor(TScriptInterface<IMetaHumanCharacterEditorActorInterface> InCharacterActor)
+{
+	if (!InCharacterActor)
+	{
+		return;
+	}
+
+	UObject* ActorObject = InCharacterActor.GetObject();
+
+	if (TSharedRef<FMetaHumanCharacterEditorData>* FoundData = CharacterDataMap.Find(InCharacterActor->GetCharacter()))
+	{
+		(*FoundData)->CharacterActorList.RemoveAll(
+			[ActorObject](const TWeakInterfacePtr<IMetaHumanCharacterEditorActorInterface>& Existing)
+			{
+				return Existing.GetObject() == ActorObject;
+			});
+	}
+
+	if (AActor* Actor = Cast<AActor>(ActorObject); IsValid(Actor))
+	{
+		Actor->Destroy();
+	}
+}
+
+AActor* UMetaHumanCharacterEditorSubsystem::SpawnMetaHumanActor(UMetaHumanCharacter* InCharacter, const bool bKeepTransient)
 {
 	if (!IsValid(InCharacter))
 	{
@@ -1337,9 +1740,13 @@ AActor* UMetaHumanCharacterEditorSubsystem::SpawnMetaHumanActor(UMetaHumanCharac
 	// The actor was spawned in the level, so make sure the animation mode is set to manual as it will likely be driven by Sequencer or Animation Sequences
 	ActorInterface->SetActorDrivingAnimationMode(EMetaHumanActorDrivingAnimationMode::Manual);
 
-	// Clear the transient flag of the actor so it show up in PIE worlds
 	AActor* Actor = CastChecked<AActor>(ActorInterface.GetObject());
-	Actor->ClearFlags(RF_Transient);
+
+	if (!bKeepTransient)
+	{
+		// Clear the transient flag of the actor so it shows up in PIE worlds
+		Actor->ClearFlags(RF_Transient);
+	}
 
 	return Actor;
 }
@@ -1399,10 +1806,10 @@ bool UMetaHumanCharacterEditorSubsystem::RemoveTexturesAndRigs(TNotNull<UMetaHum
 	// Remove all textures
 	InCharacter->RemoveAllTextures();
 
-	if (!InCharacter->SkinSettings.bEnableTextureOverrides)
+	if (!InCharacter->SkinSettings.TextureMaterialOverrides.bEnableTextureOverrides)
 	{
-		InCharacter->SkinSettings.TextureOverrides.Face.Empty();
-		InCharacter->SkinSettings.TextureOverrides.Body.Empty();
+		InCharacter->SkinSettings.TextureMaterialOverrides.TextureOverrides.Face.Empty();
+		InCharacter->SkinSettings.TextureMaterialOverrides.TextureOverrides.Body.Empty();
 	}
 
 	InCharacter->MarkPackageDirty();
@@ -1415,6 +1822,15 @@ bool UMetaHumanCharacterEditorSubsystem::TryGetMetaHumanCharacterEditorActorClas
 	const UMetaHumanCollection* Collection = InCharacter->GetInternalCollection();
 	// Internal collection should always exist
 	check(Collection);
+
+	// Use the preview collection if the Character is being edited, otherwise use the Character's collection
+	const TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (CharacterDataPtr)
+	{
+		check((*CharacterDataPtr)->PreviewCollection);
+
+		Collection = (*CharacterDataPtr)->PreviewCollection;
+	}
 
 	const UMetaHumanCollectionEditorPipeline* Pipeline = Collection->GetEditorPipeline();
 	if (!Pipeline)
@@ -1463,6 +1879,19 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 	const FMetaHumanCharacterGeneratedAssetOptions& InOptions,
 	FMetaHumanCharacterGeneratedAssets& OutGeneratedAssets)
 {
+	// These options require both face and body
+	if (InOptions.bGenerateMergedHeadAndBodyMesh
+		|| InOptions.bGenerateBodyMeasurements)
+	{
+		FMetaHumanCharacterGeneratedAssetOptions ModifiedOptions = InOptions;
+		ModifiedOptions.bGenerateFaceMesh = true;
+		ModifiedOptions.bGenerateBodyMesh = true;
+		if (ModifiedOptions != InOptions)
+		{
+			return TryGenerateCharacterAssets(InCharacter, InOuterForGeneratedAssets, ModifiedOptions, OutGeneratedAssets);
+		}
+	}
+
 	if (!InOuterForGeneratedAssets)
 	{
 		InOuterForGeneratedAssets = GetTransientPackage();
@@ -1487,19 +1916,25 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 		return false;
 	}
 
-	check(CharacterData->BodyMesh);
-	OutGeneratedAssets.BodyMesh = CharacterData->BodyMesh;
-	OutGeneratedAssets.Metadata.Emplace(CharacterData->BodyMesh, TEXT("Body"), FString::Format(TEXT("SKM_{0}_BodyMesh"), { InCharacter->GetName() }));
-
-	check(CharacterData->FaceMesh);
-	OutGeneratedAssets.FaceMesh = CharacterData->FaceMesh;
-	OutGeneratedAssets.Metadata.Emplace(CharacterData->FaceMesh, TEXT("Face"), FString::Format(TEXT("SKM_{0}_FaceMesh"), { InCharacter->GetName() }));
-
-	OutGeneratedAssets.PhysicsAsset = CreatePhysicsAssetForCharacter(InCharacter, InOuterForGeneratedAssets, CharacterData->BodyState);
-	OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.PhysicsAsset, TEXT("Body"), FString::Format(TEXT("PHYS_{0}"), { InCharacter->GetName() }));
-
-	// Face and body textures and materials
+	// Face mesh and materials
+	if (InOptions.bGenerateFaceMesh)
 	{
+		{
+			check(CharacterData->FaceMesh);
+			OutGeneratedAssets.FaceMesh = CharacterData->FaceMesh;
+			OutGeneratedAssets.Metadata.Emplace(CharacterData->FaceMesh, TEXT("Face"), FString::Format(TEXT("SKM_{0}_FaceMesh"), { InCharacter->GetName() }));
+
+			UDNA* FaceDNA = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterData->FaceMesh);
+
+			if(ensureMsgf(FaceDNA, TEXT("Failed to generate DNA because it's missing from Face")))
+			{
+				OutGeneratedAssets.Metadata.Emplace(FaceDNA, TEXT("Face"), FString::Format(TEXT("SKM_{0}_FaceMesh_DNA"), { InCharacter->GetName() }));
+			}
+
+
+			FMetaHumanCommonDataUtils::SetPostProcessAnimBP(OutGeneratedAssets.FaceMesh, FMetaHumanCommonDataUtils::GetCharacterPluginFacePostProcessABPPath());
+		}
+
 		const FMetaHumanCharacterFaceMaterialSet& HeadMaterialSetDynamic = CharacterData->HeadMaterials;
 
 		// Convert the Head material set from dynamic to constant instances
@@ -1544,17 +1979,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.LacrimalFluid, TEXT("Face/Materials"), TEXT("MI_Face_LacrimalFluid"));
 			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.Teeth, TEXT("Face/Materials"), TEXT("MI_Face_Teeth"));
 		}
-
-		UMaterialInstanceDynamic* BodyPreviewMaterialInstance = CharacterData->BodyMaterial;
-		check(BodyPreviewMaterialInstance);
-
-		UMaterialInstance* BodySkinMaterial = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(BodyPreviewMaterialInstance, InOuterForGeneratedAssets);
-		OutGeneratedAssets.Metadata.Emplace(BodySkinMaterial, TEXT("Body/Materials"), TEXT("MI_Body_Skin"));
-
-		// Assign the body material
-		check(!OutGeneratedAssets.BodyMesh->GetMaterials().IsEmpty());
-		OutGeneratedAssets.BodyMesh->GetMaterials()[0].MaterialInterface = BodySkinMaterial;
-
+		
 		for (TPair<EFaceTextureType, TObjectPtr<UTexture2D>>& Pair : OutGeneratedAssets.SynthesizedFaceTextures)
 		{
 			if (Pair.Value)
@@ -1565,14 +1990,13 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 				// TODO: If user doesn't set the preview material type to be Editable (aka still uses gray textures) then "editable"
 				// materials and textures will still get exported, but the texture data buffer will be null causing the texture
 				// source to be empty, effectively making textures black on reload.
-
-				const TFuture<FSharedBuffer>& TextureDataFuture = InCharacter->GetSynthesizedFaceTextureDataAsync(Pair.Key);
-				TextureDataFuture.Wait();
-
+				
 				// Textures generated for the assembly should contain the source data
-				ensureAlwaysMsgf(Pair.Value->Source.IsValid(), TEXT("Texture generated for assembly without source data."));
-				if (!Pair.Value->Source.IsValid())
+				if (!ensureMsgf(Pair.Value->Source.IsValid(), TEXT("Texture generated for assembly without source data.")))
 				{
+					const TFuture<FSharedBuffer>& TextureDataFuture = InCharacter->GetSynthesizedFaceTextureDataAsync(Pair.Key);
+					TextureDataFuture.Wait();
+
 					// Initialize the source from the original data if needed
 					Pair.Value->Source.Init(FImageView(
 						const_cast<void*>(TextureDataFuture.Get().GetData()), // ImageView expects non-const, but Source.Init uses const void*
@@ -1584,13 +2008,44 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 				OutGeneratedAssets.Metadata.Emplace(Pair.Value, TEXT("Face/Textures"), TextureName);
 			}
 		}
+	}
+
+	// Body mesh and materials
+	if (InOptions.bGenerateBodyMesh)
+	{
+		{
+			check(CharacterData->BodyMesh);
+			OutGeneratedAssets.BodyMesh = CharacterData->BodyMesh;
+			OutGeneratedAssets.Metadata.Emplace(CharacterData->BodyMesh, TEXT("Body"), FString::Format(TEXT("SKM_{0}_BodyMesh"), { InCharacter->GetName() }));
+
+			UDNA* BodyDNA = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterData->BodyMesh);
+			if (ensureMsgf(BodyDNA, TEXT("Failed to generate DNA because it's missing from Body")))
+			{
+				OutGeneratedAssets.Metadata.Emplace(BodyDNA, TEXT("Body"), FString::Format(TEXT("SKM_{0}_BodyMesh_DNA"), { InCharacter->GetName() }));
+			}
+
+			OutGeneratedAssets.PhysicsAsset = CreatePhysicsAssetForCharacter(InCharacter, InOuterForGeneratedAssets, CharacterData->BodyState);
+			OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.PhysicsAsset, TEXT("Body"), FString::Format(TEXT("PHYS_{0}"), { InCharacter->GetName() }));
+
+			FMetaHumanCommonDataUtils::SetPostProcessAnimBP(OutGeneratedAssets.BodyMesh, FMetaHumanCommonDataUtils::GetCharacterPluginBodyPostProcessABPPath());
+		}
+
+		UMaterialInstanceDynamic* BodyPreviewMaterialInstance = CharacterData->BodyMaterial;
+		check(BodyPreviewMaterialInstance);
+
+		UMaterialInstance* BodySkinMaterial = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(BodyPreviewMaterialInstance, InOuterForGeneratedAssets);
+		OutGeneratedAssets.Metadata.Emplace(BodySkinMaterial, TEXT("Body/Materials"), TEXT("MI_Body_Skin"));
+
+		// Assign the body material
+		check(!OutGeneratedAssets.BodyMesh->GetMaterials().IsEmpty());
+		OutGeneratedAssets.BodyMesh->GetMaterials()[0].MaterialInterface = BodySkinMaterial;
 
 		for (TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& Pair : OutGeneratedAssets.BodyTextures)
 		{
 			if (Pair.Value && InCharacter->HighResBodyTexturesInfo.Contains(Pair.Key))
 			{
 				FString TextureName(TEXT("T_"));
-				TextureName += StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(Pair.Key));
+				TextureName += StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(Pair.Key));
 
 				// TODO: If user doesn't set the preview material type to be Editable (aka still uses gray textures) then "editable"
 				// materials and textures will still get exported, but the texture data buffer will be null causing the texture
@@ -1645,14 +2100,15 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 		}
 
 		Metadata.Object->ClearFlags(RF_Transient);
+		Metadata.Object->SetFlags(RF_Public);
 	}
 
-	FMetaHumanCommonDataUtils::SetPostProcessAnimBP(OutGeneratedAssets.FaceMesh, FMetaHumanCommonDataUtils::GetCharacterPluginFacePostProcessABPPath());
-	FMetaHumanCommonDataUtils::SetPostProcessAnimBP(OutGeneratedAssets.BodyMesh, FMetaHumanCommonDataUtils::GetCharacterPluginBodyPostProcessABPPath());
-
-	// Set preview mesh on physics asset after it has been moved
-	OutGeneratedAssets.PhysicsAsset->SetPreviewMesh(OutGeneratedAssets.BodyMesh);
-	OutGeneratedAssets.BodyMesh->SetPhysicsAsset(OutGeneratedAssets.PhysicsAsset);
+	if (InOptions.bGenerateBodyMesh)
+	{
+		// Set preview mesh on physics asset after it has been moved
+		OutGeneratedAssets.PhysicsAsset->SetPreviewMesh(OutGeneratedAssets.BodyMesh);
+		OutGeneratedAssets.BodyMesh->SetPhysicsAsset(OutGeneratedAssets.PhysicsAsset);
+	}
 
 	if (InOptions.bGenerateBodyMeasurements)
 	{
@@ -1766,6 +2222,11 @@ EMetaHumanCharacterRigState UMetaHumanCharacterEditorSubsystem::GetRiggingState(
 	{
 		return EMetaHumanCharacterRigState::RigPending;
 	}
+	
+	if (IsAsyncConformPending(InCharacter))
+	{
+		return EMetaHumanCharacterRigState::RigPending;
+	}
 
 	return EMetaHumanCharacterRigState::Unrigged;
 }
@@ -1846,101 +2307,66 @@ void UMetaHumanCharacterEditorSubsystem::BuildMetaHuman(UMetaHumanCharacter* InC
 		return;
 	}
 
-	if (InParams.PipelineType == EMetaHumanDefaultPipelineType::DCC)
+	FMetaHumanCharacterEditorBuildParameters DefaultBuildParams = InParams;
+
+	if (DefaultBuildParams.PipelineOverride == nullptr)
 	{
-		FMetaHumanCharacterEditorDCCExportParameters DDCExportParams;
-		DDCExportParams.OutputFolderPath = InParams.AbsoluteBuildPath;
-		DDCExportParams.bBakeFaceMakeup = InParams.bBakeMakeup;
-		DDCExportParams.bExportZipFile = InParams.bExportZipFile;
-		DDCExportParams.ArchiveName = InParams.NameOverride;
-
-		FMetaHumanCharacterEditorDCCExport::ExportCharacterForDCC(InCharacter, DDCExportParams);
-	}
-	else
-	{	
-		FMetaHumanCharacterEditorBuildParameters DefaultBuildParams = InParams;
-
-		if (DefaultBuildParams.PipelineOverride == nullptr)
+		TSoftClassPtr<UMetaHumanCollectionPipeline> PipelineClass = FMetaHumanCharacterEditorBuild::GetDefaultPipelineClass(InParams.PipelineType, InParams.PipelineQuality);
+		if (!PipelineClass.IsNull())
 		{
-			TSoftClassPtr<UMetaHumanCollectionPipeline> PipelineClass = FMetaHumanCharacterEditorBuild::GetDefaultPipelineClass(InParams.PipelineType, InParams.PipelineQuality);
-			if (!PipelineClass.IsNull())
-			{
-				DefaultBuildParams.PipelineOverride = NewObject<UMetaHumanCollectionPipeline>(InCharacter, PipelineClass.LoadSynchronous());
-			}
-			else
-			{
-				const FString PipelineTypeStr = StaticEnum<EMetaHumanDefaultPipelineType>()->GetAuthoredNameStringByValue((int64) InParams.PipelineType);
-				const FString QualityStr = StaticEnum<EMetaHumanQualityLevel>()->GetAuthoredNameStringByValue((int64) InParams.PipelineQuality);
-				UE_LOGFMT(LogMetaHumanCharacterEditor,
-						  Error,
-						  "Failed to build MetaHuman Character '{Character}: Default pipeline not found for type '{Pipeline}' and quality '{Quality}'",
-						  InCharacter->GetName(),
-						  PipelineTypeStr,
-						  QualityStr);
-				return;
-			}
+			DefaultBuildParams.PipelineOverride = NewObject<UMetaHumanCollectionPipeline>(InCharacter, PipelineClass.LoadSynchronous());
 		}
-
-		FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(InCharacter, DefaultBuildParams);
-
-		// Reinit Animation for MH Actor
-		if (AMetaHumanInvisibleDrivingActor* InvisibleActor = GetInvisibleDrivingActor(InCharacter))
+		else
 		{
-			if (USkeletalMeshComponent* SkelMeshComponent = InvisibleActor->GetSkeletalMeshComponent())
-			{
-				ForEachCharacterActor(CharacterDataMap[InCharacter], [SkelMeshComponent](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
-									  {
-										  Actor->SetDrivingSkeletalMesh(SkelMeshComponent);
-										  Actor->ReinitAnimation();
-									  });
-			}
+			const FString PipelineTypeStr = StaticEnum<EMetaHumanDefaultPipelineType>()->GetAuthoredNameStringByValue((int64) InParams.PipelineType);
+			const FString QualityStr = StaticEnum<EMetaHumanQualityLevel>()->GetAuthoredNameStringByValue((int64) InParams.PipelineQuality);
+			UE_LOGFMT(LogMetaHumanCharacterEditor,
+					  Error,
+					  "Failed to build MetaHuman Character '{Character}: Default pipeline not found for type '{Pipeline}' and quality '{Quality}'",
+					  InCharacter->GetName(),
+					  PipelineTypeStr,
+					  QualityStr);
+			return;
+		}
+	}
+
+	FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(InCharacter, DefaultBuildParams);
+
+	// Reinit Animation for MH Actor
+	if (AMetaHumanInvisibleDrivingActor* InvisibleActor = GetInvisibleDrivingActor(InCharacter))
+	{
+		if (USkeletalMeshComponent* SkelMeshComponent = InvisibleActor->GetSkeletalMeshComponent())
+		{
+			ForEachCharacterActor(CharacterDataMap[InCharacter], [SkelMeshComponent](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+								  {
+									  Actor->SetDrivingSkeletalMesh(SkelMeshComponent);
+									  Actor->ReinitAnimation();
+								  });
 		}
 	}
 }
-
-void UMetaHumanCharacterEditorSubsystem::GetMaterialSetForCharacter(TNotNull<const UMetaHumanCharacter*> InCharacter, FMetaHumanCharacterFaceMaterialSet& OutFaceMaterials, UMaterialInstanceDynamic*& OutBodyMaterial)
-{
-	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-
-	const bool bUseFaceMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures();
-	const bool bUseBodyMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures();
-
-	OutFaceMaterials = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial::Editable, bUseFaceMaterialsWithVTSupport);
-	OutBodyMaterial = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial::Editable, bUseBodyMaterialsWithVTSupport);
-
-	FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(OutFaceMaterials, InCharacter->SynthesizedFaceTextures);
-	FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(OutFaceMaterials, OutBodyMaterial, InCharacter->SkinSettings);
-	FMetaHumanCharacterSkinMaterials::ApplyEyeSettingsToMaterial(OutFaceMaterials, InCharacter->EyesSettings);
-	FMetaHumanCharacterSkinMaterials::ApplyFoundationMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Foundation, bUseFaceMaterialsWithVTSupport);
-	FMetaHumanCharacterSkinMaterials::ApplyEyeMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Eyes, bUseFaceMaterialsWithVTSupport);
-	FMetaHumanCharacterSkinMaterials::ApplyBlushMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Blush, bUseFaceMaterialsWithVTSupport);
-	FMetaHumanCharacterSkinMaterials::ApplyLipsMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Lips, bUseFaceMaterialsWithVTSupport);
-
-	// Update the Body Material Parameters to match
-	FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InCharacter->SkinSettings.Skin,
-																	   FaceTextureSynthesizer,
-																	   InCharacter->BodyTextures,
-																	   OutFaceMaterials,
-																	   OutBodyMaterial);
-}
-
 UMaterialInterface* UMetaHumanCharacterEditorSubsystem::GetTranslucentClothingMaterial() const
 {
 	return LoadObject<UMaterialInterface>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Clothing/MI_TranslucentClothing.MI_TranslucentClothing"));
 }
 
-bool UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)
+bool UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(TNotNull<const UMetaHumanCharacter*> InCharacter) const
 {
-	bool bIsOutfitSelected = false;
+	const TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		// No active editing session
+		return false;
+	}
 
-	if (const UMetaHumanCollection* CharacterCollection = InMetaHumanCharacter->GetInternalCollection())
+	if (const UMetaHumanCollection* CharacterCollection = (*CharacterDataPtr)->PreviewCollection)
 	{
 		// Find the slot names for any slots supporting outfits
 		TArray<FName> OutfitSlots;
-		if (CharacterCollection->GetPipeline())
+		if (const UMetaHumanCollectionEditorPipeline* EditorPipeline = CharacterCollection->GetEditorPipeline())
 		{
-			TNotNull<const UMetaHumanCharacterPipelineSpecification*> Specification = CharacterCollection->GetPipeline()->GetSpecification();
-			for (const TPair<FName, FMetaHumanCharacterPipelineSlot>& Pair : Specification->Slots)
+			TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> Specification = EditorPipeline->GetSpecification();
+			for (const TPair<FName, FMetaHumanCharacterPipelineSlotEditorData>& Pair : Specification->SlotEditorData)
 			{
 				if (Pair.Value.SupportsAssetType(UChaosOutfitAsset::StaticClass()))
 				{
@@ -1950,7 +2376,7 @@ bool UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(TNotNull<cons
 		}
 
 		// Check if the outfit slots have any built data
-		const FMetaHumanCollectionBuiltData& CollectionBuiltData = CharacterCollection->GetBuiltData(EMetaHumanCharacterPaletteBuildQuality::Preview);
+		const FMetaHumanCollectionBuiltData& CollectionBuiltData = CharacterCollection->GetBuiltData();
 		if (!OutfitSlots.IsEmpty() && CollectionBuiltData.IsValid())
 		{
 			for (const FMetaHumanCharacterPaletteItem& Item : CharacterCollection->GetItems())
@@ -1960,15 +2386,14 @@ bool UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(TNotNull<cons
 				{
 					if (CollectionBuiltData.PaletteBuiltData.HasBuildOutputForItem(FMetaHumanPaletteItemPath{ Item.GetItemKey() }))
 					{
-						bIsOutfitSelected = true;
-						break;
+						return true;
 					}
 				}
 			}
 		}
 	}
 
-	return bIsOutfitSelected;
+	return false;
 }
 
 void UMetaHumanCharacterEditorSubsystem::ApplyFaceState(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState)
@@ -2118,27 +2543,51 @@ bool UMetaHumanCharacterEditorSubsystem::CompareFaceState(const UMetaHumanCharac
 	bool bValidVertices = true;
 	bool bValidNormals = true;
 
+	int32 MaxDiffInd = -1;
+	float MaxDiff = 0;
 	for (int32 V = 0; V < VerticesAndNormals1.Vertices.Num(); ++V)
 	{
 		const bool bVerticesEqual = VerticesAndNormals1.Vertices[V].Equals(VerticesAndNormals2.Vertices[V], InTolerance);
 		if (!bVerticesEqual)
 		{
 			const float Diff = (VerticesAndNormals1.Vertices[V] - VerticesAndNormals2.Vertices[V]).Length();
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Vertex {VertexIndex} does not match between current and gold data, difference = {Difference}", V, Diff);
+			if (Diff >= MaxDiff)
+			{
+				MaxDiffInd = V;
+				MaxDiff = Diff;
+			}
 			bValidVertices = false;
 		}
 	}
 
+	if (!bValidVertices)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Vertices do not match between current data and gold data. Max difference = {Difference} for vertex {VertexIndex}", MaxDiff, MaxDiffInd);
+	}
+
+	MaxDiffInd = -1;
+	MaxDiff = 0;
 	for (int32 V = 0; V < VerticesAndNormals1.VertexNormals.Num(); ++V)
 	{
 		const bool bNormalsEqual = VerticesAndNormals1.VertexNormals[V].Equals(VerticesAndNormals2.VertexNormals[V], InTolerance);
 		if (!bNormalsEqual)
 		{
 			const float Diff = (VerticesAndNormals1.VertexNormals[V] - VerticesAndNormals2.VertexNormals[V]).Length();
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Vertex Normal {VertexIndex} does not match between current and gold data, difference = {Difference}", V, Diff);
+			if (Diff >= MaxDiff)
+			{
+				MaxDiffInd = V;
+				MaxDiff = Diff;
+			}
 			bValidNormals = false;
 		}
 	}
+
+
+	if (!bValidNormals)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Vertex normals do not match between current data and gold data. Max difference = {Difference} for vertex normal {VertexIndex}", MaxDiff, MaxDiffInd);
+	}
+
 
 	return bValidVertices && bValidNormals;
 }
@@ -2207,11 +2656,53 @@ bool UMetaHumanCharacterEditorSubsystem::CompareBodyState(const UMetaHumanCharac
 	return true;
 }
 
-
-
-TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption, bool bInResettingToArchetypeDNA)
+TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::AlignFaceDNAWithBody(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, bool bUpdateDescendentFaceJoints)
 {
-	bool bDnaApplied = false;
+	if (!InFaceDNAReader.IsValid())
+	{
+		return nullptr;
+	}
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	if (!FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(USkelMeshDNAUtils::GetDNAReader(CharacterData->FaceMesh).Get(), InFaceDNAReader.Get()))
+	{
+		// Not compatible return as-is
+		return InFaceDNAReader;
+	}
+
+	TSharedPtr<IDNAReader> BodyMeshDNAReader = USkelMeshDNAUtils::GetDNAReader(CharacterData->BodyMesh);
+	if (!BodyMeshDNAReader.IsValid())
+	{
+		// No body to align to.
+		return InFaceDNAReader;
+	}
+
+	TSharedPtr<IDNAReader> BodyDna;
+	if (InCharacter->bFixedBodyType && InCharacter->HasBodyDNA())
+	{
+		TArray<uint8> DNABuffer = InCharacter->GetBodyDNABuffer();
+		BodyDna = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
+	}
+	else
+	{
+		BodyDna = CharacterData->BodyState->StateToDna(BodyMeshDNAReader->Unwrap()); // ensure body DNA is updated from body state
+	}
+
+	TSharedPtr<FMetaHumanCharacterIdentity> FaceCharacterIdentity = GetOrCreateCharacterIdentity(InCharacter->TemplateType).Face;
+	TSharedPtr<IDNAReader> Dna = FaceCharacterIdentity->CopyBodyJointsToFace(BodyDna->Unwrap(), InFaceDNAReader->Unwrap(), bUpdateDescendentFaceJoints);
+
+	// copy the vertex influence weights from the combined model
+	TArray<TPair<int32, TArray<FFloatTriplet>>> CombinedModelVertexInfluenceWeights;
+	CharacterData->BodyState->CopyCombinedModelVertexInfluenceWeights(CombinedModelVertexInfluenceWeights);
+	Dna = FaceCharacterIdentity->UpdateFaceSkinWeightsFromBodyAndVertexNormals(CombinedModelVertexInfluenceWeights, Dna->Unwrap(), CharacterData->FaceState.Get());
+
+	return Dna;
+}
+
+bool UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption)
+{
+	bool bOutUpdatedFaceMesh = false;
 
 	UE::MetaHuman::ERigType RigType = UE::MetaHuman::ERigType::JointsOnly;
 
@@ -2221,79 +2712,56 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 	}
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
-	TSharedPtr<IDNAReader> Dna;
 
 	USkeletalMesh* FaceSkeletalMesh = CharacterData->FaceMesh;
 
-	if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(UE::MetaHuman::GetDNAReader(FaceSkeletalMesh).Get(), InFaceDNAReader.Get()))
+	if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(USkelMeshDNAUtils::GetDNAReader(FaceSkeletalMesh).Get(), &InFaceDNAReader.Get()))
 	{
-		if (UDNAAsset* BodyDNAAsset = CharacterData->BodyMesh->GetAssetUserData<UDNAAsset>())
-		{
-			TSharedPtr<IDNAReader> BodyDna;
-			if (InCharacter->bFixedBodyType && InCharacter->HasBodyDNA())
-			{
-				TArray<uint8> DNABuffer = InCharacter->GetBodyDNABuffer();
-				BodyDna = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
-			}
-			else
-			{
-				BodyDna = CharacterData->BodyState->StateToDna(BodyDNAAsset); // ensure body DNA is updated from body state
-			}
-
-			
-			TSharedPtr<FMetaHumanCharacterIdentity> FaceCharacterIdentity = GetOrCreateCharacterIdentity(InCharacter->TemplateType).Face;
-			const bool bUpdateDescendentFaceJoints = bInResettingToArchetypeDNA; 
-			Dna = FaceCharacterIdentity->CopyBodyJointsToFace(BodyDna->Unwrap(), InFaceDNAReader->Unwrap(), bUpdateDescendentFaceJoints);
-			// copy the vertex influence weights from the combined model
-			TArray<TPair<int32, TArray<FFloatTriplet>>>  CombinedModelVertexInfluenceWeights;
-			CharacterData->BodyState->CopyCombinedModelVertexInfluenceWeights(CombinedModelVertexInfluenceWeights);
-			Dna = FaceCharacterIdentity->UpdateFaceSkinWeightsFromBodyAndVertexNormals(CombinedModelVertexInfluenceWeights, Dna->Unwrap(), CharacterData->FaceState.Get());
-		}
-
 		if (RigType == UE::MetaHuman::ERigType::JointsOnly)
 		{
 			const FMetaHumanRigEvaluatedState VerticesAndNormals = CharacterData->FaceState->Evaluate();
 
-			// Check that DNA vertices are at the same position as current face state.
-			// we do not perform this test if we are resetting to the placeholder archetype DNA, as we are not updating the base mesh, and 
-			// the state vertices will not match in this case; this does not matter
-			if (!bInResettingToArchetypeDNA) 
-			{
-				if (!FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVerticesAndNormals(Dna, VerticesAndNormals.Vertices, VerticesAndNormals.VertexNormals, CharacterData->FaceState, /*Tolerance=*/ 0.001f)) 
-				{
-					UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "DNA vertices or vertex normals mismatch with the State");
-				}				
-				//return?
-			}
-
-			// TODO: verify whether we should actually update everything in the Skel Mesh, if not we need to combine the local archetype with the AR one
-			// For now test updating only the new data since the base mesh should match and the skinning may not be correct
 			const FMetaHumanCharacterSkelMeshUtils::EUpdateFlags SkelMeshUpdateFlags =
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNABehavior |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNAGeometry |
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNA |
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights;
 
-			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(Dna.ToSharedRef(), SkelMeshUpdateFlags, CharacterData->FaceDnaToSkelMeshMap, EMetaHumanCharacterOrientation::Y_UP, FaceSkeletalMesh);
-		
+			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(InFaceDNAReader, SkelMeshUpdateFlags, CharacterData->FaceDnaToSkelMeshMap, EMetaHumanCharacterOrientation::Y_UP, FaceSkeletalMesh);
 
 			// this is needed to update the normals
 			UpdateFaceMeshInternal(CharacterData, VerticesAndNormals, InLodUpdateOption);
-
+			bOutUpdatedFaceMesh = true;
 		}
 		else
 		{
-			UpdateCharacterFaceMeshFromDNA(GetTransientPackage(), Dna, CharacterData);
+			bOutUpdatedFaceMesh = UpdateCharacterFaceMeshFromDNA(GetTransientPackage(), InFaceDNAReader.ToSharedPtr(), CharacterData);
 		}
-		bDnaApplied = true;
 	}
 
-	if (bDnaApplied)
+	return bOutUpdatedFaceMesh;
+}
+
+TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, bool& bOutUpdatedFaceMesh, ELodUpdateOption InLodUpdateOption)
+{
+	TSharedPtr<IDNAReader> AlignedDna = AlignFaceDNAWithBody(InCharacter, InFaceDNAReader);
+	if (AlignedDna.IsValid())
 	{
-		return Dna;
+		bOutUpdatedFaceMesh = ApplyFaceDNA(InCharacter, AlignedDna.ToSharedRef(), InLodUpdateOption);
+	}
+	else
+	{
+		bOutUpdatedFaceMesh = false;
 	}
 
-	return nullptr;
+	return AlignedDna;
+}
+
+TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption)
+{
+	bool bOutUpdatedFaceMesh = false;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return ApplyFaceDNA(InCharacter, InFaceDNAReader, bOutUpdatedFaceMesh, InLodUpdateOption);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UMetaHumanCharacterEditorSubsystem::EnableSkeletalPostProcessing(TNotNull<const UMetaHumanCharacter*> InCharacter)
@@ -2355,25 +2823,29 @@ void UMetaHumanCharacterEditorSubsystem::ImportFaceDNA(TNotNull<const UMetaHuman
 
 	FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
 	USkeleton* FaceSkel = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetCharacterPluginFaceSkeletonPath());
-	
-	USkeletalMesh* RigSkeletalMesh = DNAImportModule.ImportSync(NewRigAssetName, NewRigPath, InFaceDNAReader, FaceSkel);
+
+	FDNAConfig DNAConfig = FDNAConfig::Legacy(ECoordinateSystemTransformPolicy::Transform);
+	USkeletalMesh* RigSkeletalMesh = DNAImportModule.ImportSync(NewRigAssetName, NewRigPath, InFaceDNAReader, FaceSkel, DNAConfig);
 	FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(RigSkeletalMesh, InFaceDNAReader, true /*bIsFace*/);
 
 	UPackage* NewPackage = CreatePackage(*NewRigPath);
 	USkeletalMesh* NewAsset = DuplicateObject(RigSkeletalMesh, NewPackage, FName(NewRigAssetName));
+	UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(NewAsset);
+	if (DNAAsset)
+	{
+		DNAAsset->RestoreLegacyUEMHCCompatibility();
+	}
 
 	FAssetRegistryModule::AssetCreated(NewAsset);
 }
 
 void UMetaHumanCharacterEditorSubsystem::CommitFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDNAReader)
 {
-	// Update the actor skeletal meshes
-	TSharedPtr<IDNAReader> InDna(InFaceDNAReader);
-	TSharedPtr<IDNAReader> OutDna = ApplyFaceDNA(InCharacter, InDna);
-
-	if (OutDna.IsValid())
+	if (ApplyFaceDNA(InCharacter, InFaceDNAReader))
 	{
-		InCharacter->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), InFaceDNAReader->GetBlendShapeChannelCount() > 0);
+		TArray<uint8> FaceDnaBuffer;
+		SaveDNAToBuffer(InFaceDNAReader.ToSharedPtr().Get(), EDNADataLayer::All, FaceDnaBuffer);
+		InCharacter->SetFaceDNABuffer(FaceDnaBuffer, InFaceDNAReader->GetBlendShapeChannelCount() > 0);
 		InCharacter->MarkPackageDirty();
 
 		RunCharacterEditorPipelineForPreview(InCharacter);
@@ -2553,6 +3025,47 @@ void UMetaHumanCharacterEditorSubsystem::TranslateFaceLandmarks(const UMetaHuman
 	CharacterData->OnFaceStateChangedDelegate.Broadcast();
 }
 
+void UMetaHumanCharacterEditorSubsystem::GetFaceModelCoefficients(const UMetaHumanCharacter* InCharacter, TArray<float>& OutCoefficients) const
+{
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetFaceModelCoefficients called with an invalid character");
+		return;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetFaceModelCoefficients called with a character that was not opened for edit. Make sure to call TryAddObjectToEdit before calling this function");
+		return;
+	}
+
+	TSharedRef<const FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	CharacterData->FaceState->GetFaceModelCoefficients(OutCoefficients);
+}
+
+void UMetaHumanCharacterEditorSubsystem::SetFaceModelCoefficients(const UMetaHumanCharacter* InCharacter, const TArray<float>& InCoefficients)
+{
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetFaceModelCoefficients called with an invalid character");
+		return;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetFaceModelCoefficients called with {Character} that is not added for editing", InCharacter->GetName());
+		return;
+	}
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	CharacterData->FaceState->SetFaceModelCoefficients(InCoefficients);
+
+	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
+	UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing());
+
+	CharacterData->OnFaceStateChangedDelegate.Broadcast();
+}
+
 int32 UMetaHumanCharacterEditorSubsystem::SelectFaceVertex(TNotNull<const UMetaHumanCharacter*> InCharacter, const FRay& InRay, FVector& OutHitVertex, FVector& OutHitNormal)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::SelectFaceVertex");
@@ -2611,8 +3124,20 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::BlendFaceRegion(TNotNull<c
 	return CharacterData->FaceState->EvaluateGizmos(CharacterData->FaceState->Evaluate().Vertices);
 }
 
-void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(TNotNull<UMetaHumanCharacter*> InCharacter)
+void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(UMetaHumanCharacter* InCharacter)
 {
+	if (!InCharacter)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RemoveFaceRig called with invalid character");
+		return;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to remove face rig. '{Character}' was not previously opened for edit", InCharacter->GetName());
+		return;
+	}
+
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	// stop any animation if we have any
@@ -2633,13 +3158,22 @@ void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(TNotNull<UMetaHumanCharac
 	}
 
 	// set the face mesh DNA back to the archetype
-	UDNAAsset* FaceArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage());
+	UDNA* FaceArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Face, GetTransientPackage());
 	check(FaceArchetypeDNA);
 	// Revert the map to match archetype DNA.
-	TSharedPtr<IDNAReader> ArchetypeDNAReader = FaceArchetypeDNA->GetDnaReaderFromAsset();
+	TSharedPtr<IDNAReader> ArchetypeDNAReader = FaceArchetypeDNA->GetDNAReader();
 	CharacterData->FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDNAReader.Get(), CharacterData->FaceMesh));
-	ApplyFaceDNA(InCharacter, ArchetypeDNAReader, ELodUpdateOption::All, /*bInResettingToArchetypeDNA*/ true);
-
+	
+	// Reset to archetype: align with body (with bUpdateDescendentFaceJoints=true), then apply.
+	TSharedPtr<IDNAReader> AlignedArchetypeDNA = AlignFaceDNAWithBody(InCharacter, ArchetypeDNAReader, /*bUpdateDescendentFaceJoints*/ true);
+	if (AlignedArchetypeDNA.IsValid())
+	{
+		ApplyFaceDNA(InCharacter, AlignedArchetypeDNA.ToSharedRef(), ELodUpdateOption::All);
+	}
+	else
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to align archetype DNA with body when removing rig");
+	}
 
 	CharacterData->FaceMesh->PostEditChange();
 	CharacterData->FaceMesh->MarkPackageDirty();
@@ -2678,13 +3212,13 @@ void UMetaHumanCharacterEditorSubsystem::RemoveBodyRig(TNotNull<UMetaHumanCharac
 	}
 
 	// set the body mesh DNA back to the archetype
-	UDNAAsset* BodyArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage());
+	UDNA* BodyArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Body, GetTransientPackage());
 	check(BodyArchetypeDNA);
 	// Revert the map to match archetype DNA.
-	TSharedPtr<IDNAReader> ArchetypeDNAReader = BodyArchetypeDNA->GetDnaReaderFromAsset();
+	TSharedPtr<IDNAReader> ArchetypeDNAReader = BodyArchetypeDNA->GetDNAReader();
 	CharacterData->BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDNAReader.Get(), CharacterData->BodyMesh));
 	constexpr bool bImportingAsFixedBodyType = false;
-	ApplyBodyDNA(InCharacter, BodyArchetypeDNA->GetDnaReaderFromAsset(), bImportingAsFixedBodyType);
+	ApplyBodyDNA(InCharacter, BodyArchetypeDNA->GetDNAReader().ToSharedRef(), bImportingAsFixedBodyType);
 	
 	CharacterData->BodyMesh->PostEditChange();
 	CharacterData->BodyMesh->MarkPackageDirty();
@@ -2754,8 +3288,27 @@ void UMetaHumanCharacterEditorSubsystem::RequestAutoRigging(UMetaHumanCharacter*
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
+	const ETargetTemplateCompatibility FaceMeshCompatibility = UMetaHumanIdentityFace::CheckTargetTemplateMesh(CharacterData->FaceMesh);
+	if (FaceMeshCompatibility != ETargetTemplateCompatibility::Valid)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor,
+				  Warning,
+				  "RequestAutoRigging for {Character}: face mesh is not fully compatible with MetaHuman topology (Reason: {Reason}). Auto-rigging may fail. Continuing with the request.",
+				  InCharacter->GetName(),
+				  UMetaHumanIdentityFace::TargetTemplateCompatibilityAsString(FaceMeshCompatibility));
+
+		const FText NotificationMessage = FText::Format(
+			LOCTEXT("AutoRiggingMayFailMessage", "Face mesh is not fully compatible with MetaHuman topology (Reason: {0}). Auto-rigging may fail."),
+			UEnum::GetDisplayValueAsText(FaceMeshCompatibility));
+
+		UE::MetaHuman::ShowNotification(
+			NotificationMessage,
+			SNotificationItem::ECompletionState::CS_None,
+			/* InExpireDuration */ 5.f);
+	}
+
 	// Prepare AutoRig parameters.
-	TSharedPtr<IDNAReader> FaceDNAReader = UE::MetaHuman::GetDNAReader(CharacterData->FaceMesh);
+	TSharedPtr<IDNAReader> FaceDNAReader = USkelMeshDNAUtils::GetDNAReader(CharacterData->FaceMesh);
 	UE::MetaHuman::FTargetSolveParameters AutoRigParameters;
 	const FMetaHumanCharacterIdentity::FState& FaceState = *CharacterData->FaceState;
 	FMetaHumanCharacterEditorCloudRequests::InitFaceAutoRigParams(FaceState, FaceDNAReader.ToSharedRef(), AutoRigParameters);	
@@ -2855,6 +3408,7 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 	const double ElapsedTime = FPlatformTime::Seconds() - CloudRequests.AutoRiggingStartTime;
 
 	bool bDnaApplied = false;
+	bool bOutUpdatedFaceMesh = false;
 
 	if (InResponse.IsValid())
 	{
@@ -2864,10 +3418,18 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 		TArray<uint8> DNABuffer = Character->GetFaceDNABuffer();
 		TSharedRef<FMetaHumanCharacterIdentity::FState> OriginalFaceState = CopyFaceState(Character);
 
-
-		TSharedPtr<IDNAReader> OutDna = ApplyFaceDNA(Character, InResponse.Dna, ELodUpdateOption::All);
-
+		// Autorig response: adapt the returned DNA to the character's current body before applying.
+		TSharedPtr<IDNAReader> OutDna = AlignFaceDNAWithBody(Character, InResponse.Dna);
 		if (OutDna.IsValid())
+		{
+			bOutUpdatedFaceMesh = ApplyFaceDNA(Character, OutDna.ToSharedRef(), ELodUpdateOption::All);
+		}
+		else
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to align face DNA from autorigging with the body");
+		}
+
+		if (bOutUpdatedFaceMesh && OutDna.IsValid())
 		{
 			TArray<uint8> BodyDNABuffer = Character->GetBodyDNABuffer();
 			TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OriginalBodyState = CopyBodyState(Character);
@@ -2876,9 +3438,10 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 			TSharedPtr<IDNAReader> BodyDna;
 			if (!Character->bFixedBodyType)
 			{
-				if (UDNAAsset* BodyDNAAsset = CharacterData->BodyMesh->GetAssetUserData<UDNAAsset>())
+				BodyDna = USkelMeshDNAUtils::GetDNAReader(CharacterData->BodyMesh);
+				if (BodyDna)
 				{
-					BodyDna = CharacterData->BodyState->StateToDna(BodyDNAAsset);
+					BodyDna = CharacterData->BodyState->StateToDna(BodyDna->Unwrap());
 				}		
 			}
 			
@@ -2890,9 +3453,13 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 				// Store the DNA into the character asset
 				if (BodyDna)
 				{
-					Character->SetBodyDNABuffer(ReadStreamFromDNA(BodyDna.Get(), EDNADataLayer::All));	
+					TArray<uint8> BodyDnaBuffer;
+					SaveDNAToBuffer(BodyDna.Get(), EDNADataLayer::All, BodyDnaBuffer);
+					Character->SetBodyDNABuffer(BodyDnaBuffer);
 				}
-				Character->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), OutDna->GetBlendShapeChannelCount() > 0);
+				TArray<uint8> FaceDnaBuffer;
+				SaveDNAToBuffer(OutDna.Get(), EDNADataLayer::All, FaceDnaBuffer);
+				Character->SetFaceDNABuffer(FaceDnaBuffer, OutDna->GetBlendShapeChannelCount() > 0);
 				Character->MarkPackageDirty();
 
 
@@ -2913,7 +3480,7 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 
 			bDnaApplied = true;
 		}
-		else
+		else if (!OutDna.IsValid())
 		{
 			UE::MetaHuman::ShowNotification(LOCTEXT("AutoRiggingCheckDNAFailed", "Auto-Rigging failed due to incompatible DNA"), SNotificationItem::CS_Fail);
 		}
@@ -2922,10 +3489,7 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 		{
 			TSharedPtr<IDNAReader> BodyDna;
 			USkeletalMesh* BodySkeletalMesh = CharacterData->BodyMesh;
-			if (UDNAAsset* BodyDNA = BodySkeletalMesh->GetAssetUserData<UDNAAsset>())
-			{
-				BodyDna = BodyDNA->GetGeometryReader();
-			}
+			BodyDna = USkelMeshDNAUtils::GetDNAReader(CharacterData->BodyMesh);
 
 			WriteDNAToFile(InResponse.Dna.Get(), EDNADataLayer::All, *(FPaths::ProjectSavedDir() + FString(TEXT("MetaHumanCharacterAutorig.dna"))));
 			WriteDNAToFile(BodyDna.Get(), EDNADataLayer::All, *(FPaths::ProjectSavedDir() + FString(TEXT("MetaHumanCharacterBody.dna"))));
@@ -3214,17 +3778,19 @@ int32 UMetaHumanCharacterEditorSubsystem::GetMaxHighFrequencyIndex() const
 	return FaceTextureSynthesizer.GetMaxHighFrequencyIndex();
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial) const
+void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial, bool bWritePersistentState) const
 {
-	InCharacter->PreviewMaterialType = InPreviewMaterial;
-	InCharacter->MarkPackageDirty();
+	// When the caller treats this as a transient visualization
+	if (bWritePersistentState)
+	{
+		InCharacter->PreviewMaterialType = InPreviewMaterial;
+		InCharacter->MarkPackageDirty();
+	}
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
-	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-
-	const bool bUseFaceMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures();
-	UpdateActorsSkinPreviewMaterial(CharacterData, InPreviewMaterial, bUseFaceMaterialsWithVTSupport);
+	const FMetaHumanCharacterSkinSettings& SkinSettingsForPreview = CharacterData->SkinSettings.IsSet() ? CharacterData->SkinSettings.GetValue() : InCharacter->SkinSettings;
+	UpdateActorsSkinPreviewMaterial(CharacterData, InPreviewMaterial, &SkinSettingsForPreview);
 
 	// When switching to editable, ensure that all textures are updated for the material
 	// Also consider the clay material to apply the normal maps in the material
@@ -3239,20 +3805,94 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 				});
 
 		const FMetaHumanCharacterSkinSettings& SkinSettings = CharacterData->SkinSettings.IsSet() ? CharacterData->SkinSettings.GetValue() : InCharacter->SkinSettings;
-		UpdateSkinTextures(CharacterData, SkinSettings.Skin, FinalSkinTextureSet);
+		if (SkinSettings.TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
+		{
+			UpdateSkinTextures(CharacterData, SkinSettings.Skin, FinalSkinTextureSet);
 
-		const FMetaHumanCharacterMakeupSettings& MakeupSettings = CharacterData->MakeupSettings.IsSet() ? CharacterData->MakeupSettings.GetValue() : InCharacter->MakeupSettings;
-		ApplyMakeupSettings(CharacterData, MakeupSettings, bUseFaceMaterialsWithVTSupport);
+			const FMetaHumanCharacterMakeupSettings& MakeupSettings = CharacterData->MakeupSettings.IsSet() ? CharacterData->MakeupSettings.GetValue() : InCharacter->MakeupSettings;
+			ApplyMakeupSettings(CharacterData, MakeupSettings);
 
-		const FMetaHumanCharacterEyesSettings& EyesSettings = CharacterData->EyesSettings.IsSet() ? CharacterData->EyesSettings.GetValue() : InCharacter->EyesSettings;
-		ApplyEyesSettings(CharacterData, EyesSettings);
+			const FMetaHumanCharacterEyesSettings& EyesSettings = CharacterData->EyesSettings.IsSet() ? CharacterData->EyesSettings.GetValue() : InCharacter->EyesSettings;
+			ApplyEyesSettings(CharacterData, EyesSettings);
 
-		FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(CharacterData->HeadMaterials, CharacterData->BodyMaterial, SkinSettings);
-		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes);
-		FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
+			FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(CharacterData->HeadMaterials, CharacterData->BodyMaterial, SkinSettings);
+			FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes, InCharacter->ViewportSettings.bAlwaysUseHairCards);
+			FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
+		}
+	}
+
+	if(InPreviewMaterial != EMetaHumanCharacterSkinPreviewMaterial::Gray && CharacterData->OnPreviewMaterialChangedDelegate.IsBound())
+	{
+		CharacterData->OnPreviewMaterialChangedDelegate.Broadcast();
 	}
 
 	UpdateCharacterPreviewMaterialHiddenFacesMask(InCharacter);
+}
+
+void UMetaHumanCharacterEditorSubsystem::UpdateTranslucencyOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, float InTranslucency)
+{
+	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = CharacterDataMap[InCharacter]->HeadMaterials;
+	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = CharacterDataMap[InCharacter]->BodyMaterial;
+
+	HeadMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+		[InTranslucency](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+		{
+			Material->SetScalarParameterValue(TEXT("Opacity"), 1.f - InTranslucency);
+		}
+	);
+
+	BodyPreviewMaterialInstance->SetScalarParameterValue(TEXT("Opacity"), 1.f - InTranslucency);
+}
+
+void UMetaHumanCharacterEditorSubsystem::UpdateMatcapMaterialColorOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, FLinearColor InColor)
+{
+	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = CharacterDataMap[InCharacter]->HeadMaterials;
+	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = CharacterDataMap[InCharacter]->BodyMaterial;
+
+	HeadMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+		[InColor](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+		{
+			Material->SetVectorParameterValue(TEXT("BaseColor"), InColor);
+		}
+	);
+
+	BodyPreviewMaterialInstance->SetVectorParameterValue(TEXT("BaseColor"), InColor);
+}
+
+void UMetaHumanCharacterEditorSubsystem::SetGuideTexturesOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, bool bShowGuides)
+{
+	UTexture* BodyGuidesTexture = LoadObject<UTexture>(nullptr, TEXT("/MetaHumanCharacter/Textures/T_Gray_Body_D_Guides_4k.T_Gray_Body_D_Guides_4k"));
+	UTexture* HeadGuidesTexture = LoadObject<UTexture>(nullptr, TEXT("/MetaHumanCharacter/Textures/T_Gray_Head_D_Guides_2k.T_Gray_Head_D_Guides_2k"));
+
+	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = CharacterDataMap[InCharacter]->HeadMaterials;
+	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = CharacterDataMap[InCharacter]->BodyMaterial;
+
+	HeadMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+		[bShowGuides, HeadGuidesTexture](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+		{
+			if (bShowGuides)
+			{
+				Material->SetScalarParameterValue(TEXT("Use BaseColor Map"), 1.0f);
+				Material->SetTextureParameterValue(TEXT("BaseColorTexture"), HeadGuidesTexture);
+			}
+			else
+			{
+				Material->SetScalarParameterValue(TEXT("Use BaseColor Map"), 0.0f);
+				Material->SetTextureParameterValue(TEXT("BaseColorTexture"), nullptr);
+			}
+		}
+	);
+
+	if (bShowGuides)
+	{
+		BodyPreviewMaterialInstance->SetScalarParameterValue(TEXT("Use BaseColor Map"), 1.0f);
+		BodyPreviewMaterialInstance->SetTextureParameterValue(TEXT("BaseColorTexture"), BodyGuidesTexture);
+	}
+	else
+	{
+		BodyPreviewMaterialInstance->SetScalarParameterValue(TEXT("Use BaseColor Map"), 0.0f);
+		BodyPreviewMaterialInstance->SetTextureParameterValue(TEXT("BaseColorTexture"), nullptr);
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::StoreSynthesizedTextures(TNotNull<UMetaHumanCharacter*> InCharacter) const
@@ -3272,15 +3912,18 @@ void UMetaHumanCharacterEditorSubsystem::StoreSynthesizedTextures(TNotNull<UMeta
 	}
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType, bool bInUseFaceMaterialsWithVTSupport)
+void UMetaHumanCharacterEditorSubsystem::UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType, const FMetaHumanCharacterSkinSettings* InSkinSettings)
 {
-	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(InPreviewMaterialType, bInUseFaceMaterialsWithVTSupport);
+	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(InPreviewMaterialType, InCharacterData->bFaceVirtualTextures);
 
-	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-	const bool bUseBodyMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures();
-
-	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(InPreviewMaterialType, bUseBodyMaterialsWithVTSupport);
+	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(InPreviewMaterialType, InCharacterData->bBodyVirtualTextures);
 	check(BodyPreviewMaterialInstance);
+
+	// Apply material overrides before any other parameter application
+	if (InSkinSettings)
+	{
+		FMetaHumanCharacterSkinMaterials::ApplyMaterialOverrides(HeadMaterialSet, BodyPreviewMaterialInstance, *InSkinSettings, InPreviewMaterialType);
+	}
 
 	if (InPreviewMaterialType == EMetaHumanCharacterSkinPreviewMaterial::Clay)
 	{
@@ -3539,7 +4182,7 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestComplete
 
 	// Calculate how much time it took to get the textures
 	const double ElapsedTime = FPlatformTime::Seconds() - CloudRequests.TextureSynthesisStartTime;
-	
+
 	if (FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(InResponse, FaceTextureSynthesizer, CharacterData, InMetaHumanCharacter))
 	{
 		UpdateCharacterPreviewMaterial(InMetaHumanCharacter, InMetaHumanCharacter->PreviewMaterialType);
@@ -3641,7 +4284,7 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestComp
 	// Calculate how much time it took to get the textures
 	const double ElapsedTime = FPlatformTime::Seconds() - CloudRequests.BodyTextureStartTime;
 
-	if (FMetaHumanCharacterEditorCloudRequests::GenerateBodyTexturesFromResponse(InResponse, InMetaHumanCharacter))
+	if (FMetaHumanCharacterEditorCloudRequests::GenerateBodyTexturesFromResponse(InResponse, CharacterData, InMetaHumanCharacter))
 	{
 		// Build a texture set with only the body textures considering their overrides
 		const FMetaHumanCharacterSkinTextureSet FinalFaceTextureSet =
@@ -3650,12 +4293,15 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestComp
 					.Body = InMetaHumanCharacter->BodyTextures
 				});
 
-		// Update the Body Material Parameters
-		FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials( InMetaHumanCharacter->SkinSettings.Skin,
-																		   FaceTextureSynthesizer,
-																		   FinalFaceTextureSet.Body,
-																		   CharacterData->HeadMaterials,
-																		   CharacterData->BodyMaterial);
+		if (InMetaHumanCharacter->SkinSettings.TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
+		{
+			// Update the Body Material Parameters
+			FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials( InMetaHumanCharacter->SkinSettings.Skin,
+																			   FaceTextureSynthesizer,
+																			   FinalFaceTextureSet.Body,
+																			   CharacterData->HeadMaterials,
+																			   CharacterData->BodyMaterial);
+		}
 	}
 
 	const FText Message = FText::Format(LOCTEXT("DownloadSourceBodyTexturesCompleted", "Download of source body textures finished in {0} seconds"), ElapsedTime);
@@ -3756,31 +4402,39 @@ const FMetaHumanFaceTextureAttributeMap& UMetaHumanCharacterEditorSubsystem::Get
 	return FaceTextureSynthesizer.GetFaceTextureAttributeMap();
 }
 
-void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings) const
+void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings, bool bIgnoreGrooms)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings");
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
+	const bool bAlwaysUseCards = InCharacter->ViewportSettings.bAlwaysUseHairCards;
 	const bool bUpdateEyelashesVariant = !CharacterData->HeadModelSettings.IsSet() || CharacterData->HeadModelSettings.GetValue().Eyelashes.Type != InHeadModelSettings.Eyelashes.Type;
 	const bool bUpdateTeethVariant = !CharacterData->HeadModelSettings.IsSet() || InHeadModelSettings.Teeth != CharacterData->HeadModelSettings.GetValue().Teeth;
 	const bool bUpdateEyelashesMaterials = !CharacterData->HeadModelSettings.IsSet() || InHeadModelSettings.Eyelashes.AreMaterialsUpdated(CharacterData->HeadModelSettings.GetValue().Eyelashes);
 	const bool bUpdateTeethMaterials = !CharacterData->HeadModelSettings.IsSet() || InHeadModelSettings.Teeth.AreMaterialsUpdated(CharacterData->HeadModelSettings.GetValue().Teeth);
-	const bool bToggleEyelashesGrooms = !CharacterData->HeadModelSettings.IsSet() || CharacterData->HeadModelSettings.GetValue().Eyelashes.bEnableGrooms != InHeadModelSettings.Eyelashes.bEnableGrooms;
+	const bool bToggleEyelashesGrooms = !CharacterData->HeadModelSettings.IsSet() || 
+		CharacterData->HeadModelSettings.GetValue().Eyelashes.bEnableGrooms != InHeadModelSettings.Eyelashes.bEnableGrooms ||
+		(InHeadModelSettings.Eyelashes.bEnableGrooms && bAlwaysUseCards);
+
 	if (bUpdateEyelashesVariant || bUpdateTeethVariant)
 	{
 		// ensure that we only call EvaluateState once by combining eyelash and teeth updates
 		ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InHeadModelSettings.Eyelashes, InHeadModelSettings.Teeth, bUpdateEyelashesVariant, bUpdateTeethVariant, GetUpdateOptionForEditing());
 	}
-	if (bUpdateEyelashesMaterials || bUpdateEyelashesVariant)
+	if ((bUpdateEyelashesMaterials || bUpdateEyelashesVariant || bToggleEyelashesGrooms)
+		&& CharacterData->SkinSettings.IsSet()
+		&& CharacterData->SkinSettings.GetValue().TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
 	{
-		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InHeadModelSettings.Eyelashes);
+		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InHeadModelSettings.Eyelashes, bAlwaysUseCards);
 	}
-	if ((bUpdateEyelashesVariant && InHeadModelSettings.Eyelashes.bEnableGrooms) || bToggleEyelashesGrooms)
+	if (!bIgnoreGrooms && (bUpdateEyelashesVariant || bToggleEyelashesGrooms))
 	{
 		ToggleEyelashesGrooms(InCharacter, InHeadModelSettings.Eyelashes);
 	}
-	if (bUpdateTeethMaterials)
+	if (bUpdateTeethMaterials
+		&& CharacterData->SkinSettings.IsSet()
+		&& CharacterData->SkinSettings.GetValue().TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
 	{
 		FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InHeadModelSettings.Teeth);
 	}
@@ -3807,10 +4461,19 @@ void UMetaHumanCharacterEditorSubsystem::CommitHeadModelSettings(UMetaHumanChara
 	ApplyHeadModelSettings(InMetaHumanCharacter, InMetaHumanCharacter->HeadModelSettings);
 }
 
-void UMetaHumanCharacterEditorSubsystem::ToggleEyelashesGrooms(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties) const
+void UMetaHumanCharacterEditorSubsystem::ToggleEyelashesGrooms(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties)
 {
 	const FName SlotName = TEXT("Eyelashes");
 	TNotNull<UMetaHumanCollection*> Collection = InMetaHumanCharacter->GetMutableInternalCollection();
+
+	// Use the preview collection if the Character is being edited, otherwise use the Character's collection
+	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InMetaHumanCharacter);
+	if (CharacterDataPtr)
+	{
+		check((*CharacterDataPtr)->PreviewCollection);
+
+		Collection = (*CharacterDataPtr)->PreviewCollection;
+	}
 
 	// Check if we have requested slot
 	const FMetaHumanCharacterPipelineSlot* Slot = Collection->GetPipeline()->GetSpecification()->Slots.Find(SlotName);
@@ -3820,7 +4483,7 @@ void UMetaHumanCharacterEditorSubsystem::ToggleEyelashesGrooms(TNotNull<UMetaHum
 		return;
 	}
 
-	if (InEyelashesProperties.Type != EMetaHumanCharacterEyelashesType::None && InEyelashesProperties.bEnableGrooms)
+	if (InEyelashesProperties.Type != EMetaHumanCharacterEyelashesType::None && InEyelashesProperties.bEnableGrooms && !InMetaHumanCharacter->ViewportSettings.bAlwaysUseHairCards)
 	{
 		const UMetaHumanCharacterEditorWardrobeSettings* WardrobeSettings = GetDefault<UMetaHumanCharacterEditorWardrobeSettings>();
 		if (const FSoftObjectPath* FoundBinding = WardrobeSettings->EyelashesTypeToAssetPath.Find(InEyelashesProperties.Type))
@@ -3862,6 +4525,7 @@ void UMetaHumanCharacterEditorSubsystem::ToggleEyelashesGrooms(TNotNull<UMetaHum
 		Collection->GetMutableDefaultInstance()->SetSingleSlotSelection(SlotName, FMetaHumanPaletteItemKey());
 	}
 
+	OnEditPreviewCollection(InMetaHumanCharacter);
 	RunCharacterEditorPipelineForPreview(InMetaHumanCharacter);
 }
 
@@ -3875,15 +4539,11 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	// Update texture set in character if changed
-	FMetaHumanCharacterBodyTextureUtils::UpdateBodyTextureSet(CharacterData->SkinSettings, InSkinSettings.Skin, InCharacter->HighResBodyTexturesInfo, InCharacter->BodyTextures);
-
-	// Build a texture set considering any overrides in the skin settings
-	const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
-		InSkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
-											  {
-												  .Face = InCharacter->GetValidFaceTextures(),
-												  .Body = InCharacter->BodyTextures
-											  });
+	FMetaHumanCharacterBodyTextureUtils::UpdateBodyTextureSet(CharacterData->SkinSettings,
+															  InSkinSettings.Skin,
+															  CharacterData->bBodyVirtualTextures,
+															  InCharacter->HighResBodyTexturesInfo,
+															  InCharacter->BodyTextures);
 
 	// Update the Foundation Color based on the skin tone if a preset was selected
 	const int32 FoundationColorIndex = InCharacter->MakeupSettings.Foundation.PresetIndex;
@@ -3901,35 +4561,32 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 		InCharacter->MakeupSettings.Foundation.Color = FoundationColor;
 	}
 
+	// Build a texture set considering any overrides in the skin settings
+	const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
+		InSkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
+											  {
+												  .Face = InCharacter->GetValidFaceTextures(),
+												  .Body = InCharacter->BodyTextures
+											  });
+
 	const bool bForceUseExistingTextures = false;
 	bool bTexturesHaveBeenRegenerated = false;
-	ApplySkinSettings(CharacterData, InSkinSettings, bForceUseExistingTextures, FinalSkinTextureSet, InCharacter->SynthesizedFaceTextures, InCharacter->BodyTextures, bTexturesHaveBeenRegenerated);
+	ApplySkinSettings(CharacterData, InSkinSettings, bForceUseExistingTextures, FinalSkinTextureSet, InCharacter->SynthesizedFaceTextures, bTexturesHaveBeenRegenerated);
 
 	if (bTexturesHaveBeenRegenerated)
 	{
-		const bool bHadHighResolutionTextures = InCharacter->HasHighResolutionTextures();
 		InCharacter->SetHasHighResolutionTextures(false);
 		InCharacter->ResetUnreferencedHighResTextureData();
+	}
 
-		if (bHadHighResolutionTextures)
-		{
-			// Update the preview material to ensure the Virtual/Regular version is loaded
-			UpdateCharacterPreviewMaterial(InCharacter, InCharacter->PreviewMaterialType);
-		}
-	}	
+	if (InSkinSettings.TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
+	{
+		const FMetaHumanCharacterEyesSettings& EyesSettings = CharacterData->EyesSettings.IsSet() ? CharacterData->EyesSettings.GetValue() : InCharacter->EyesSettings;
+		ApplyEyesSettings(CharacterData, EyesSettings);
 
-	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-	const bool bUseFaceMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures();
-
-
-	// Update the Sclera tint based on the skin tone if needed and reapply the eye settings
-	FMetaHumanCharacterSkinMaterials::ApplyEyeScleraTintBasedOnSkinTone(InSkinSettings, InCharacter->EyesSettings);
-
-	const FMetaHumanCharacterEyesSettings& EyesSettings = CharacterData->EyesSettings.IsSet() ? CharacterData->EyesSettings.GetValue() : InCharacter->EyesSettings;
-	ApplyEyesSettings(CharacterData, EyesSettings);
-
-	const FMetaHumanCharacterMakeupSettings& MakeupSettings = CharacterData->MakeupSettings.IsSet() ? CharacterData->MakeupSettings.GetValue() : InCharacter->MakeupSettings;
-	ApplyMakeupSettings(CharacterData, MakeupSettings, bUseFaceMaterialsWithVTSupport);
+		const FMetaHumanCharacterMakeupSettings& MakeupSettings = CharacterData->MakeupSettings.IsSet() ? CharacterData->MakeupSettings.GetValue() : InCharacter->MakeupSettings;
+		ApplyMakeupSettings(CharacterData, MakeupSettings);
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
@@ -3938,10 +4595,32 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 	bool bInForceUseExistingTextures,
 	const FMetaHumanCharacterSkinTextureSet& InFinalSkinTextureSet,
 	TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures,
-	TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InOutBodyTextures,
 	bool& bOutTexturesHaveBeenRegenerated) const
 {
 	bOutTexturesHaveBeenRegenerated = false;
+
+	// Detect material override changes - these require recreating MIDs since the parent material changed.
+	// Must happen before texture application so textures are applied to the correct MIDs.
+	{
+		bool bMaterialOverridesChanged = false;
+		if (InCharacterData->SkinSettings.IsSet())
+		{
+			const FMetaHumanCharacterSkinSettings& OldSettings = InCharacterData->SkinSettings.GetValue();
+			bMaterialOverridesChanged =
+				(OldSettings.TextureMaterialOverrides.bEnableMaterialOverrides != InSkinSettings.TextureMaterialOverrides.bEnableMaterialOverrides)
+				|| (OldSettings.TextureMaterialOverrides.bInheritUIParamsAndSrcTextures != InSkinSettings.TextureMaterialOverrides.bInheritUIParamsAndSrcTextures)
+				|| (OldSettings.TextureMaterialOverrides.MaterialOverrides != InSkinSettings.TextureMaterialOverrides.MaterialOverrides);
+		}
+		else
+		{
+			bMaterialOverridesChanged = InSkinSettings.TextureMaterialOverrides.bEnableMaterialOverrides;
+		}
+
+		if (bMaterialOverridesChanged)
+		{
+			UpdateActorsSkinPreviewMaterial(InCharacterData, EMetaHumanCharacterSkinPreviewMaterial::Editable, &InSkinSettings);
+		}
+	}
 
 	// If the properties that affect texture synthesis have changed, re-run TS now. Any high
 	// res textures that have been downloaded will be discarded.
@@ -3950,18 +4629,24 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 	// confirm before calling this function.
 	if (bInForceUseExistingTextures
 		|| (InCharacterData->SkinSettings.IsSet()
-			&& InCharacterData->SkinSettings.GetValue().Skin == InSkinSettings.Skin))
+			&& InCharacterData->SkinSettings.GetValue().Skin.EqualForTextureSynthesis(InSkinSettings.Skin)))
 	{
-		UpdateSkinTextures(InCharacterData, InSkinSettings.Skin, InFinalSkinTextureSet);
+		if (InSkinSettings.TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
+		{
+			UpdateSkinTextures(InCharacterData, InSkinSettings.Skin, InFinalSkinTextureSet);
+		}
 	}
 	else if (FaceTextureSynthesizer.IsValid())
 	{
-		ApplySkinProperties(InCharacterData, InSkinSettings.Skin, InOutSynthesizedFaceTextures, InOutBodyTextures);
+		ApplySkinProperties(InCharacterData, InSkinSettings.Skin, InOutSynthesizedFaceTextures, InFinalSkinTextureSet.Body);
 		bOutTexturesHaveBeenRegenerated = true;
 	}
 
 	// Apply the skin material parameters to the face and body materials
-	FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(InCharacterData->HeadMaterials, InCharacterData->BodyMaterial, InSkinSettings);
+	if (/*InCharacterData->HeadMaterials && */InCharacterData->BodyMaterial && InSkinSettings.TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
+	{
+		FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(InCharacterData->HeadMaterials, InCharacterData->BodyMaterial, InSkinSettings);
+	}
 
 	InCharacterData->SkinSettings = InSkinSettings;
 }
@@ -3970,15 +4655,18 @@ void UMetaHumanCharacterEditorSubsystem::UpdateSkinTextures(TSharedRef<FMetaHuma
 															const FMetaHumanCharacterSkinProperties& InSkinProperties,
 															const FMetaHumanCharacterSkinTextureSet& InSkinTextureSet) const
 {
-	// Set the face textures to the face material
-	FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(InCharacterData->HeadMaterials, InSkinTextureSet.Face);
+	if (!InCharacterData->HeadMaterials.Skin.IsEmpty() && InCharacterData->BodyMaterial)
+	{
+		// Set the face textures to the face material
+		FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(InCharacterData->HeadMaterials, InSkinTextureSet.Face);
 
-	// Update the Body Material Parameters to match
-	FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InSkinProperties,
-																	   FaceTextureSynthesizer,
-																	   InSkinTextureSet.Body,
-																	   InCharacterData->HeadMaterials,
-																	   InCharacterData->BodyMaterial);
+		// Update the Body Material Parameters to match
+		FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InSkinProperties,
+			FaceTextureSynthesizer,
+			InSkinTextureSet.Body,
+			InCharacterData->HeadMaterials,
+			InCharacterData->BodyMaterial);
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::ApplyEyesSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterEyesSettings& InEyesSettings) const
@@ -3992,7 +4680,25 @@ void UMetaHumanCharacterEditorSubsystem::ApplyEyesSettings(TSharedRef<FMetaHuman
 	// Store the eye settings in the character data
 	InCharacterData->EyesSettings = InEyesSettings;
 
-	FMetaHumanCharacterSkinMaterials::ApplyEyeSettingsToMaterial(InCharacterData->HeadMaterials, InEyesSettings);
+	if (!InCharacterData->HeadMaterials.Skin.IsEmpty())
+	{
+		FMetaHumanCharacterEyesSettings EyeSettingsCopy = InEyesSettings;
+		
+		if (InCharacterData->SkinSettings.IsSet())
+		{
+			if (!EyeSettingsCopy.EyeLeft.Sclera.bUseCustomTint)
+			{
+				EyeSettingsCopy.EyeLeft.Sclera.Tint = FMetaHumanCharacterSkinMaterials::GetScleraTintBasedOnSkinTone(InCharacterData->SkinSettings.GetValue());
+			}
+
+			if (!EyeSettingsCopy.EyeRight.Sclera.bUseCustomTint)
+			{
+				EyeSettingsCopy.EyeRight.Sclera.Tint = FMetaHumanCharacterSkinMaterials::GetScleraTintBasedOnSkinTone(InCharacterData->SkinSettings.GetValue());
+			}
+		}
+
+		FMetaHumanCharacterSkinMaterials::ApplyEyeSettingsToMaterial(InCharacterData->HeadMaterials, EyeSettingsCopy);
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::CommitEyesSettings(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterEyesSettings& InEyesSettings) const
@@ -4017,21 +4723,21 @@ void UMetaHumanCharacterEditorSubsystem::CommitEyesSettings(UMetaHumanCharacter*
 
 void UMetaHumanCharacterEditorSubsystem::ApplyMakeupSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterMakeupSettings& InMakeupSettings) const
 {
-	check(CharacterDataMap.Contains(InCharacter));
-
-	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-	const bool bUseFaceMaterialWithVTSupport = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures();
-	ApplyMakeupSettings(CharacterDataMap[InCharacter], InMakeupSettings, bUseFaceMaterialWithVTSupport);
+	check(IsObjectAddedForEditing(InCharacter));
+	ApplyMakeupSettings(CharacterDataMap[InCharacter], InMakeupSettings);
 }
 
-void UMetaHumanCharacterEditorSubsystem::ApplyMakeupSettings(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterMakeupSettings& InMakeupSettings, bool bInWithVTSupport)
+void UMetaHumanCharacterEditorSubsystem::ApplyMakeupSettings(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterMakeupSettings& InMakeupSettings)
 {
 	InCharacterData->MakeupSettings = InMakeupSettings;
 
-	FMetaHumanCharacterSkinMaterials::ApplyFoundationMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Foundation, bInWithVTSupport);
-	FMetaHumanCharacterSkinMaterials::ApplyEyeMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Eyes, bInWithVTSupport);
-	FMetaHumanCharacterSkinMaterials::ApplyBlushMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Blush, bInWithVTSupport);
-	FMetaHumanCharacterSkinMaterials::ApplyLipsMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Lips, bInWithVTSupport);
+	if (!InCharacterData->HeadMaterials.Skin.IsEmpty())
+	{
+		FMetaHumanCharacterSkinMaterials::ApplyFoundationMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Foundation, InCharacterData->bFaceVirtualTextures);
+		FMetaHumanCharacterSkinMaterials::ApplyEyeMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Eyes, InCharacterData->bFaceVirtualTextures);
+		FMetaHumanCharacterSkinMaterials::ApplyBlushMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Blush, InCharacterData->bFaceVirtualTextures);
+		FMetaHumanCharacterSkinMaterials::ApplyLipsMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Lips, InCharacterData->bFaceVirtualTextures);
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::CommitMakeupSettings(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterMakeupSettings& InMakeupSettings) const
@@ -4058,7 +4764,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinProperties(
 	TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
 	const FMetaHumanCharacterSkinProperties& InSkinProperties,
 	TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures,
-	TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InOutBodyTextures) const
+	const TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InBodyTextures) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::ApplySkinSynthesizeProperties");
 
@@ -4114,12 +4820,27 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinProperties(
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to update face textures");
 	}
 
-	// Update the Body Material Parameters to match
-	FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InSkinProperties,
-																	   FaceTextureSynthesizer,
-																	   InOutBodyTextures,
-																	   InCharacterData->HeadMaterials,
-																	   InCharacterData->BodyMaterial);
+	// Re-bind the (possibly recreated) synthesized textures to the face material. When
+	// bNeedToRecreateTextures is true above, the UTexture2D objects in InOutSynthesizedFaceTextures
+	// have been replaced with fresh transient textures, so the face MID's texture parameters would
+	// otherwise still reference the old objects. UpdateFaceTextures only refreshes pixel data, not
+	// material bindings.
+	if (!InCharacterData->HeadMaterials.Skin.IsEmpty())
+	{
+		FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(
+			InCharacterData->HeadMaterials,
+			InOutSynthesizedFaceTextures);
+	}
+
+	if (!InCharacterData->HeadMaterials.Skin.IsEmpty() && InCharacterData->BodyMaterial)
+	{
+		// Update the Body Material Parameters to match
+		FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InSkinProperties,
+			FaceTextureSynthesizer,
+			InBodyTextures,
+			InCharacterData->HeadMaterials,
+			InCharacterData->BodyMaterial);
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateFaceMeshInternal(
@@ -4155,17 +4876,16 @@ const UMetaHumanCharacterEditorSubsystem::FMetaHumanCharacterIdentityModels& UMe
 	FMetaHumanCharacterIdentityModels& IdentityModels = CharacterIdentities.FindOrAdd(InTemplateType);
 
 	const FString BodyModelPath = GetBodyIdentityModelPath();
+	const FString ModelPath = GetFaceIdentityTemplateModelPath(InTemplateType);
+	UDNA* FaceArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Face, GetTransientPackage());
+	check(FaceArchetypeDNA);
 
 	if (!IdentityModels.Face.IsValid())
 	{
-		const FString ModelPath = GetFaceIdentityTemplateModelPath(InTemplateType);
-		UDNAAsset* FaceArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage());
-		check(FaceArchetypeDNA);
-
 		const EMetaHumanCharacterOrientation HeadOrientation = EMetaHumanCharacterOrientation::Y_UP;
 
 		IdentityModels.Face = MakeShared<FMetaHumanCharacterIdentity>();
-		const bool bIsInitialized = IdentityModels.Face->Init(ModelPath, BodyModelPath, FaceArchetypeDNA, HeadOrientation);
+		const bool bIsInitialized = IdentityModels.Face->Init(ModelPath, BodyModelPath, FaceArchetypeDNA->GetDNAReader()->Unwrap(), HeadOrientation);
 		check(bIsInitialized);
 	}
 
@@ -4174,69 +4894,126 @@ const UMetaHumanCharacterEditorSubsystem::FMetaHumanCharacterIdentityModels& UMe
 		const FString LegacyBodiesPath = GetLegacyBodiesPath();
 
 		IdentityModels.Body = MakeShared<FMetaHumanCharacterBodyIdentity>();
-		const bool bIsInitialized = IdentityModels.Body->Init(BodyModelPath, LegacyBodiesPath);
+		const bool bIsInitialized = IdentityModels.Body->Init(BodyModelPath, LegacyBodiesPath, IdentityModels.Face);
 		check(bIsInitialized);
 	}
 
 	return IdentityModels;
 }
 
-USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType)
+USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType, UObject* OuterForGeneratedAssets)
 {
 	USkeletalMesh* FaceArchetypeMesh = nullptr;
 
 	if (InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman)
 	{
-		TSharedPtr<IDNAReader> ArchetypeDnaReader = nullptr;
-		FaceArchetypeMesh = FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(EMetaHumanImportDNAType::Face, ArchetypeDnaReader);
-		if (FaceArchetypeMesh)
+		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+		// Create cached archetype mesh if it doesn't exist yet
+		if (!Subsystem->MetaHumanFaceArchetypeMesh)
 		{
-			const bool bIsFace = true;
-			FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(FaceArchetypeMesh, ArchetypeDnaReader, bIsFace);
+			TSharedPtr<IDNAReader> ArchetypeDnaReader = nullptr;
+			USkeletalMesh* NewArchetypeMesh = FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(EMetaHumanImportDNAType::Face, ArchetypeDnaReader);
+			if (NewArchetypeMesh)
+			{
+				const bool bIsFace = true;
+				FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(NewArchetypeMesh, ArchetypeDnaReader, bIsFace);
+
+				Subsystem->MetaHumanFaceArchetypeMesh = NewArchetypeMesh;
+			}
+			else
+			{
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to load the face archetype DNA file from plugin content");
+			}
 		}
-		else
+
+		if (Subsystem->MetaHumanFaceArchetypeMesh)
 		{
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to load the face archetype DNA file from plugin content");
+			FaceArchetypeMesh = DuplicateObject(Subsystem->MetaHumanFaceArchetypeMesh, OuterForGeneratedAssets);
+
+			// Duplicate the archetype DNA asset, so that FaceArchetypeMesh has its own
+			if (UDNAAssetUserData* AssetUserData = FaceArchetypeMesh->GetAssetUserData<UDNAAssetUserData>())
+			{
+				if (AssetUserData->DNAAsset)
+				{
+					AssetUserData->DNAAsset = DuplicateObject(AssetUserData->DNAAsset, OuterForGeneratedAssets);
+					AssetUserData->DNAAsset->SetFlags(RF_Public);
+					AssetUserData->DNAAsset->RestoreLegacyUEMHCCompatibility();
+				}
+			}
 		}
 	}
 
 	return FaceArchetypeMesh;
 }
 
-USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType)
+USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType, UObject* OuterForGeneratedAssets)
 {
 	USkeletalMesh* BodyArchetypeMesh = nullptr;
 
-	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
+	if (ensure(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
 	{
-		TSharedPtr<IDNAReader> ArchetypeDnaReader = nullptr;
-		BodyArchetypeMesh = FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(EMetaHumanImportDNAType::Body, ArchetypeDnaReader);
-		if (BodyArchetypeMesh)
+		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+		// Create cached archetype mesh if it doesn't exist yet
+		if (!Subsystem->MetaHumanBodyArchetypeMesh)
 		{
-			FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(BodyArchetypeMesh, ArchetypeDnaReader, false /*bIsFace*/);
+			TSharedPtr<IDNAReader> ArchetypeDnaReader = nullptr;
+			USkeletalMesh* NewArchetypeMesh = FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(EMetaHumanImportDNAType::Body, ArchetypeDnaReader);
+			if (NewArchetypeMesh)
+			{
+				FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(NewArchetypeMesh, ArchetypeDnaReader, false /*bIsFace*/);
+
+				Subsystem->MetaHumanBodyArchetypeMesh = NewArchetypeMesh;
+			}
+			else
+			{
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to load the body archetype DNA file from plugin content");
+			}
 		}
-		else
+		
+		if (Subsystem->MetaHumanBodyArchetypeMesh)
 		{
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to load the body archetype DNA file from plugin content");
+			BodyArchetypeMesh = DuplicateObject(Subsystem->MetaHumanBodyArchetypeMesh, OuterForGeneratedAssets);
+
+			// Duplicate the archetype DNA asset, so that BodyArchetypeMesh has its own
+			if (UDNAAssetUserData* AssetUserData = BodyArchetypeMesh->GetAssetUserData<UDNAAssetUserData>())
+			{
+				if (AssetUserData->DNAAsset)
+				{
+					AssetUserData->DNAAsset = DuplicateObject(AssetUserData->DNAAsset, OuterForGeneratedAssets);
+					AssetUserData->DNAAsset->SetFlags(RF_Public);
+					AssetUserData->DNAAsset->RestoreLegacyUEMHCCompatibility();
+				}
+			}
 		}
 	}
 
 	return BodyArchetypeMesh;
 }
 
-USkeletalMesh* UMetaHumanCharacterEditorSubsystem::CreateCombinedFaceAndBodyMesh(TNotNull<const UMetaHumanCharacter*> InCharacter, const FString& InAssetPathAndName)
+USkeletalMesh* UMetaHumanCharacterEditorSubsystem::CreateCombinedFaceAndBodyMesh(TNotNull<const UMetaHumanCharacter*> InCharacter, const FString& InAssetPathAndName, const bool bOverwriteExisting)
 {
 	check(CharacterDataMap.Contains(InCharacter));
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
+	FString AssetPathAndName = InAssetPathAndName;
+
+	if (!bOverwriteExisting)
+	{
+		FString AssetName;
+		IAssetTools::Get().CreateUniqueAssetName(InAssetPathAndName, TEXT(""), AssetPathAndName, AssetName);
+	}
+
 	USkeletalMesh* CombinedSkelMesh = FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateAsset(
 		CharacterData->FaceMesh,
 		CharacterData->BodyMesh,
-		InAssetPathAndName
+		AssetPathAndName
 	);
 
 	if (CombinedSkelMesh)
 	{
+		FAssetRegistryModule::AssetCreated(CombinedSkelMesh);
 		// Body data that we want to record as asset user data
 		UChaosOutfitAssetBodyUserData* BodyUserData = CombinedSkelMesh->GetAssetUserData<UChaosOutfitAssetBodyUserData>();
 
@@ -4262,13 +5039,11 @@ FString UMetaHumanCharacterEditorSubsystem::GetFaceIdentityTemplateModelPath(EMe
 {
 	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME);
 	check(Plugin.IsValid());
-	const FString PluginContentDir = FPaths::ConvertRelativePathToFull(Plugin->GetContentDir());
-
 	FString ModelPath;
 
 	if (InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman)
 	{
-		ModelPath = PluginContentDir / TEXT("Face/IdentityTemplate");
+		ModelPath = Plugin->GetContentDir() / TEXT("Face/IdentityTemplate");
 	}
 	else
 	{
@@ -4282,7 +5057,7 @@ FString UMetaHumanCharacterEditorSubsystem::GetBodyIdentityModelPath()
 {
 	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME);
 	check(Plugin.IsValid());
-	const FString PluginContentDir = FPaths::ConvertRelativePathToFull(Plugin->GetContentDir());
+	const FString PluginContentDir = Plugin->GetContentDir();
 
 	return PluginContentDir / TEXT("Body/IdentityTemplate");
 }
@@ -4291,7 +5066,7 @@ FString UMetaHumanCharacterEditorSubsystem::GetLegacyBodiesPath()
 {
 	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME);
 	check(Plugin.IsValid());
-	const FString PluginContentDir = FPaths::ConvertRelativePathToFull(Plugin->GetContentDir());
+	const FString PluginContentDir = Plugin->GetContentDir();
 
 	return PluginContentDir / TEXT("Optional/Body/FixedCompatibility");
 }
@@ -4313,6 +5088,8 @@ void UMetaHumanCharacterEditorSubsystem::ApplyBodyState(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::ApplyBodyState");
 
+	InState->SetEvaluatePose(InCharacterData->bEvaluateBodyPose);
+	
 	InCharacterData->BodyState = InState;
 
 	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = InCharacterData->BodyState->GetVerticesAndVertexNormals();
@@ -4325,10 +5102,18 @@ void UMetaHumanCharacterEditorSubsystem::ApplyBodyState(
 	else
 	{
 		check(InUpdateMode == EBodyMeshUpdateMode::Full);
-
 		UpdateBodyMeshInternal(InCharacterData, VerticesAndVertexNormals, ELodUpdateOption::All, /*bInUpdateFromStateDna*/ true);
 		UpdateFaceFromBodyInternal(InCharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
 		FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(InCharacterData->FaceMesh);
+	}
+
+	if (InCharacterData->bEvaluateBodyPose)
+	{
+		UpdateDebugBoneTransformsFromState(InCharacterData);
+	}
+	else
+	{
+		InCharacterData->OverrideDebugBodyBoneTransforms.Empty();
 	}
 
 	InCharacterData->OnBodyStateChangedDelegate.Broadcast();
@@ -4346,7 +5131,7 @@ void UMetaHumanCharacterEditorSubsystem::CommitBodyState(TNotNull<UMetaHumanChar
 
 	// If the character has any outfit, we need to run the preview pipeline when committing body changes 
 	// so that the outfit is refitted to the new body shape
-	if (UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(InCharacter))
+	if (IsCharacterOutfitSelected(InCharacter))
 	{
 		ApplyBodyState(InCharacter, InState, InUpdateMode);
 		RunCharacterEditorPipelineForPreview(InCharacter);
@@ -4380,6 +5165,12 @@ FSimpleMulticastDelegate& UMetaHumanCharacterEditorSubsystem::OnBodyStateChanged
 	return CharacterData->OnBodyStateChangedDelegate;
 }
 
+FSimpleMulticastDelegate& UMetaHumanCharacterEditorSubsystem::OnTargetMeshKeyPointsChanged(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	return CharacterData->OnTargetMeshKeyPointsChangedDelegate;
+}
+
 TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> UMetaHumanCharacterEditorSubsystem::GetBodyState(TNotNull<const UMetaHumanCharacter*> InCharacter) const
 {
 	TSharedRef<const FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
@@ -4392,6 +5183,41 @@ TSharedRef<FMetaHumanCharacterBodyIdentity::FState> UMetaHumanCharacterEditorSub
 	return MakeShared<FMetaHumanCharacterBodyIdentity::FState>(*GetBodyState(InCharacter));
 }
 
+bool UMetaHumanCharacterEditorSubsystem::SetToTargetPosedState(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey)
+{
+	FSharedBuffer PosedBodyStateBuffer = InCharacter->GetBodyTargetPoseStateData(InTargetMeshKey);
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> PosedBodyState = CopyBodyState(InCharacter);
+	
+	if (PosedBodyState->Deserialize(PosedBodyStateBuffer))
+	{
+		// Update face state from body
+		PosedBodyState->SetEvaluatePose(true); // Make sure state is evaluated in pose before getting vertices	
+
+		TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = CopyFaceState(InCharacter);
+		FMetaHumanRigEvaluatedState BodyStateNoDelta;
+		FMetaHumanRigEvaluatedState BodyStateWithDelta;
+		PosedBodyState->GetVerticesWithAndWithoutDeltas(BodyStateNoDelta, BodyStateWithDelta);
+
+		FaceState->FitWithVertexDeltasFromBody(
+			PosedBodyState->CopyComponentPose(),
+			BodyStateNoDelta.Vertices,
+			BodyStateWithDelta.Vertices,
+			BodyStateWithDelta.VertexNormals,
+			PosedBodyState->GetNumVerticesPerLOD());
+
+		ApplyBodyState(InCharacter, PosedBodyState, EBodyMeshUpdateMode::Minimal);
+		ApplyFaceState(InCharacter, FaceState);
+
+		if (IsCharacterOutfitSelected(InCharacter))
+		{
+			RunCharacterEditorPipelineForPreview(InCharacter);
+		}
+		return true;
+	}
+	
+	return false;
+}
+
 void UMetaHumanCharacterEditorSubsystem::SetBodyGlobalDeltaScale(TNotNull<UMetaHumanCharacter*> InCharacter, float InBodyGlobalDelta) const
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
@@ -4401,7 +5227,6 @@ void UMetaHumanCharacterEditorSubsystem::SetBodyGlobalDeltaScale(TNotNull<UMetaH
 	UpdateBodyMeshInternal(CharacterData, VerticesAndVertexNormals, ELodUpdateOption::All, /*bInUpdateFromStateDna*/ false);
 	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ false);
 }
-
 float UMetaHumanCharacterEditorSubsystem::GetBodyGlobalDeltaScale(TNotNull<const UMetaHumanCharacter*> InCharacter) const
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
@@ -4413,7 +5238,7 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyBodyDNA(TNotNull
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	bool bDnaApplied = false;
-	if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).Get(), InBodyDNAReader.ToSharedPtr().Get()))
+	if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(USkelMeshDNAUtils::GetDNAReader(CharacterData->BodyMesh).Get(), InBodyDNAReader.ToSharedPtr().Get()))
 	{
 		if (bImportMesh)
 		{
@@ -4426,8 +5251,7 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyBodyDNA(TNotNull
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::BaseMesh |
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNABehavior |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNAGeometry;
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNA ;
 
 			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(
 				InBodyDNAReader,
@@ -4454,7 +5278,9 @@ void UMetaHumanCharacterEditorSubsystem::CommitBodyDNA(TNotNull<UMetaHumanCharac
 
 	if (OutDna.IsValid())
 	{
-		InCharacter->SetBodyDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All));
+		TArray<uint8> BodyDnaBuffer;
+		SaveDNAToBuffer(OutDna.Get(), EDNADataLayer::All, BodyDnaBuffer);
+		InCharacter->SetBodyDNABuffer(BodyDnaBuffer);
 		UpdateCharacterIsFixedBodyType(InCharacter, bFixedBodyType);
 		InCharacter->MarkPackageDirty();
 	}
@@ -4522,7 +5348,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 
 	if (InImportOptions.bImportWholeRig)
 	{
-		if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).Get(), &InBodyDna.Get()))
+		if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(USkelMeshDNAUtils::GetDNAReader(CharacterData->BodyMesh).Get(), &InBodyDna.Get()))
 		{
 			TArray<FVector3f> Vertices;
 			if (GetMeshForBodyConforming(InMetaHumanCharacter, InBodyDna, nullptr, Vertices) != EImportErrorCode::Success)
@@ -4587,10 +5413,10 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 		}
 	}
 
-	if (ErrorCode == EImportErrorCode::Success)
-	{
-		UE::MetaHuman::Analytics::RecordImportBodyDNAEvent(InMetaHumanCharacter);
-	}
+	// Analytics: removed. This is the UE_DEPRECATED(5.7) ImportFromBodyDna path with no
+	// current Editor callers. BlueprintCallable / Python callers don't reach here either
+	// (BP path goes through the string-overload of `ImportBodyWholeRig`). The Tool layer
+	// fires `ToolActivate.Conform` for user-facing actions — see MetaHumanCharacterAnalytics.h.
 
 	return ErrorCode;
 }
@@ -4621,7 +5447,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyTemplate(UMet
 
 	if (ErrorCode != EImportErrorCode::Success)
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected asset must be a SkelMesh or Static Mesh consistent with MetaHuman topology to be imported into MetaHumanCharacter asset"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Selected asset must be a SkelMesh or Static Mesh consistent with MetaHuman topology to be imported into MetaHumanCharacter asset");
 		return ErrorCode;
 	}
 
@@ -4632,10 +5458,11 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyTemplate(UMet
 		{
 			TArray<FVector3f> TemplateMeshComponentJointTranslations = FMetaHumanCharacterSkelMeshUtils::GetComponentSpaceJointTranslations(SkelMesh);
 
-			if (UDNAAsset* ArchetypeDna = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, SkelMesh))
+			// Since this is a temporary archetype DNA that's loaded just for joint mapping(not a persistent asset), it should use GetTransientPackage() and not SkelMesh
+			if (UDNA* ArchetypeDna = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Body, GetTransientPackage()))
 			{
 				TArray<int32> RLJointToUEBoneIndices;
-				const dna::Reader* DNAReader = ArchetypeDna->GetBehaviorReader()->Unwrap();
+				const dna::Reader* DNAReader = ArchetypeDna->GetDNAReader()->Unwrap();
 				UE::MetaHuman::MapJoints(SkelMesh, DNAReader, RLJointToUEBoneIndices);
 
 				ComponentJointTranslations.AddUninitialized(DNAReader->getJointCount());
@@ -4645,7 +5472,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyTemplate(UMet
 					if (BoneIndex == INDEX_NONE)
 					{
 						FString BoneName = FString(ANSI_TO_TCHAR(DNAReader->getJointName(JointIndex).data()));
-						UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected skel mesh must be consistent with MetaHuman topology to be imported into MetaHumanCharacter asset. Bone: %s not found in template mesh."), *BoneName);
+						UE_LOGF(LogMetaHumanCharacterEditor, Error, "Selected skel mesh must be consistent with MetaHuman topology to be imported into MetaHumanCharacter asset. Bone: %ls not found in template mesh.", *BoneName);
 						return EImportErrorCode::InvalidInputBones;
 					}
 					ComponentJointTranslations[JointIndex] = TemplateMeshComponentJointTranslations[BoneIndex];
@@ -4795,16 +5622,15 @@ void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 	if (bInUpdateFromStateDna)
 	{
 		// Get dna from state and update skel mesh
-		if (UDNAAsset* BodyDNA = InCharacterData->BodyMesh->GetAssetUserData<UDNAAsset>())
+		if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(InCharacterData->BodyMesh))
 		{
-			TSharedRef<IDNAReader> StateDnaReader = InCharacterData->BodyState->StateToDna(BodyDNA);
+			TSharedRef<IDNAReader> StateDnaReader = InCharacterData->BodyState->StateToDna(DNAReader->Unwrap());
 
 			// Already updated vertex positions and don't need to rebuild skel mesh
 			const FMetaHumanCharacterSkelMeshUtils::EUpdateFlags UpdateFlags =
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNABehavior |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNAGeometry;
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNA;
 
 			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(
 				StateDnaReader,
@@ -4815,7 +5641,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Unable to update body DNA. Body skeletal mesh does not contain DNA Asset User Data."));
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Unable to update body DNA. Body skeletal mesh does not contain DNA Asset User Data.");
 		}
 	}
 	else
@@ -4824,11 +5650,11 @@ void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 		// 
 		// Mostly copied from UpdateJoints in MetaHumanCharacterSkelMeshUtils.cpp
 
-		if (UDNAAsset* BodyDNA = InCharacterData->BodyMesh->GetAssetUserData<UDNAAsset>())
+		if (TSharedPtr<IDNAReader> BodyDNAReader = USkelMeshDNAUtils::GetDNAReader(InCharacterData->BodyMesh))
 		{
 			USkeletalMesh* InSkelMesh = InCharacterData->BodyMesh;
 			TArray<int32> RLJointToUEBoneIndices;
-			const dna::Reader* DNAReader = BodyDNA->GetBehaviorReader()->Unwrap();
+			const dna::Reader* DNAReader = BodyDNAReader->Unwrap();
 			UE::MetaHuman::MapJoints(InSkelMesh, DNAReader, RLJointToUEBoneIndices);
 
 			TArray<FTransform> RawBonePose;
@@ -4947,7 +5773,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateFaceFromBodyInternal(TSharedRef<F
 
 	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = InCharacterData->BodyState->GetVerticesAndVertexNormals();
 	// Update face state from body
-	InCharacterData->FaceState->SetBodyJointsAndBodyFaceVertices(InCharacterData->BodyState->CopyBindPose(), VerticesAndVertexNormals.Vertices);
+	InCharacterData->FaceState->SetBodyJointsAndBodyFaceVertices(InCharacterData->BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
 	// set the body vertex normals into the face state
 	InCharacterData->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, InCharacterData->BodyState->GetNumVerticesPerLOD());
 
@@ -4960,6 +5786,25 @@ void UMetaHumanCharacterEditorSubsystem::UpdateFaceFromBodyInternal(TSharedRef<F
 	{
 		FMetaHumanCharacterSkelMeshUtils::UpdateBindPoseFromSource(InCharacterData->BodyMesh, InCharacterData->FaceMesh);
 	}
+}
+
+int32 UMetaHumanCharacterEditorSubsystem::SelectBodyVertex(TNotNull<const UMetaHumanCharacter*> InCharacter, const FRay& InRay, FVector& OutHitVertex, FVector& OutHitNormal) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::SelectBodyVertex");
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	FVector3f HitVertex;
+	FVector3f HitNormal;
+	FVector3f RayOrigin(InRay.Origin);
+	FVector3f RayDirection(InRay.Direction);
+	int32 HitVertexID = CharacterData->BodyState->SelectVertex(RayOrigin, RayDirection, HitVertex, HitNormal);
+	if (HitVertexID != INDEX_NONE)
+	{
+		OutHitVertex = FVector(HitVertex);
+		OutHitNormal = FVector(HitNormal);
+	}
+	return HitVertexID;
 }
 
 TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::GetBodyGizmos(TNotNull<const UMetaHumanCharacter*> InCharacter) const
@@ -4996,16 +5841,33 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::BlendBodyRegion(TNotNull<c
 	return CharacterData->BodyState->GetRegionGizmos();
 }
 
-TNotNull<const USkeletalMesh*> UMetaHumanCharacterEditorSubsystem::Debug_GetFaceEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const
+void UMetaHumanCharacterEditorSubsystem::SetEvaluateBodyPose(UMetaHumanCharacter* InMetaHumanCharacter, bool bEvaluateBodyPose)
+{
+	check(CharacterDataMap.Contains(InMetaHumanCharacter));
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
+	CharacterData->bEvaluateBodyPose = bEvaluateBodyPose;
+}
+
+TNotNull<const USkeletalMesh*> UMetaHumanCharacterEditorSubsystem::GetFaceEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const
 {
 	TSharedRef<const FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 	return CharacterData->FaceMesh;
 }
 
-TNotNull<const USkeletalMesh*> UMetaHumanCharacterEditorSubsystem::Debug_GetBodyEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const
+TNotNull<const USkeletalMesh*> UMetaHumanCharacterEditorSubsystem::GetBodyEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const
 {
 	TSharedRef<const FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 	return CharacterData->BodyMesh;
+}
+
+TNotNull<const USkeletalMesh*> UMetaHumanCharacterEditorSubsystem::Debug_GetFaceEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const
+{
+	return GetFaceEditMesh(InCharacter);
+}
+
+TNotNull<const USkeletalMesh*> UMetaHumanCharacterEditorSubsystem::Debug_GetBodyEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const
+{
+	return GetBodyEditMesh(InCharacter);
 }
 
 TObjectPtr<UPhysicsAsset> UMetaHumanCharacterEditorSubsystem::CreatePhysicsAssetForCharacter(TNotNull<const UMetaHumanCharacter*> InCharacter,
@@ -5018,7 +5880,9 @@ TObjectPtr<UPhysicsAsset> UMetaHumanCharacterEditorSubsystem::CreatePhysicsAsset
 	TObjectPtr<UPhysicsAsset> PhysicsArchetype = FMetaHumanCharacterSkelMeshUtils::GetBodyArchetypePhysicsAsset(InCharacter->TemplateType);
 	TObjectPtr<UPhysicsAsset> PhysicsAsset = DuplicateObject(PhysicsArchetype, InOuter, AssetName);
 
-	UpdatePhysicsAssetFromBodyState(PhysicsAsset, InBodyState);
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MakeShared<FMetaHumanCharacterBodyIdentity::FState>(*InBodyState);
+	BodyState->SetEvaluatePose(false);
+	UpdatePhysicsAssetFromBodyState(PhysicsAsset, BodyState.ToSharedRef());
 	return PhysicsAsset;
 }
 
@@ -5115,7 +5979,12 @@ void UMetaHumanCharacterEditorSubsystem::OnCharacterInstanceUpdated(TNotNull<con
 	check(CharacterDataMap.Contains(InCharacter));
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
-	const FMetaHumanDefaultAssemblyOutput* AssemblyStruct = InCharacter->GetInternalCollection()->GetDefaultInstance()->GetAssemblyOutput().GetPtr<FMetaHumanDefaultAssemblyOutput>();
+	const FMetaHumanDefaultAssemblyOutput* AssemblyStruct = CharacterData->PreviewCollection->GetDefaultInstance()->GetExistingAssemblyOutput().GetPtr<FMetaHumanDefaultAssemblyOutput>();
+	if (!AssemblyStruct)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Preview assembly output for Character {Character} was empty", InCharacter->GetPathName());
+		return;
+	}
 
 	TArray<FHiddenFaceMapTexture> HeadHiddenFaceMaps;
 	TArray<FHiddenFaceMapTexture> BodyHiddenFaceMaps;
@@ -5233,9 +6102,9 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterialHiddenFac
 TMap<FString, float> UMetaHumanCharacterEditorSubsystem::GetFaceAndBodyMeasurements(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, bool bGetMeasuresFromDNA) const
 {
 	TMap<FString, float> BodyMeasurements;
-
-	TSharedPtr<IDNAReader> FaceDNAReader = UE::MetaHuman::GetDNAReader(InCharacterData->FaceMesh);
-	TSharedPtr<IDNAReader> BodyDNAReader = UE::MetaHuman::GetDNAReader(InCharacterData->BodyMesh);
+	
+	TSharedPtr<IDNAReader> FaceDNAReader = USkelMeshDNAUtils::GetDNAReader(InCharacterData->FaceMesh);
+	TSharedPtr<IDNAReader> BodyDNAReader = USkelMeshDNAUtils::GetDNAReader(InCharacterData->BodyMesh);
 	if (bGetMeasuresFromDNA && FaceDNAReader && BodyDNAReader)
 	{
 		InCharacterData->BodyState->GetMeasurementsForFaceAndBody(
@@ -5251,17 +6120,203 @@ TMap<FString, float> UMetaHumanCharacterEditorSubsystem::GetFaceAndBodyMeasureme
 			constexpr uint16 DNAHeadMeshIndex = 0;
 			const int32 NumHeadMeshVertices = ArchetypeDNAReader->GetVertexPositionCount(DNAHeadMeshIndex);
 			FaceRawVertices.Reserve(NumHeadMeshVertices);
-			FMetaHumanRigEvaluatedState VerticesAndNormals = InCharacterData->FaceState->Evaluate();
+
+			FMetaHumanRigEvaluatedState VerticesAndNormals = InCharacterData->FaceState->Evaluate();			
 			for (int32 VertexIndex = 0; VertexIndex < NumHeadMeshVertices; VertexIndex++)
-			{
+			{				
 				FaceRawVertices.Add(InCharacterData->FaceState->GetRawVertex(VerticesAndNormals.Vertices, DNAHeadMeshIndex, VertexIndex));
 			}
 		}
+
 		InCharacterData->BodyState->GetMeasurementsForFaceAndBody(
 			FaceRawVertices,
 			BodyMeasurements);
 	}
+
 	return BodyMeasurements;
+}
+
+void UMetaHumanCharacterEditorSubsystem::OnMeshImportIterationUpdate(float InPercentage,
+	const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals,
+	const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals,
+	const TArray<FVector3f>& InJointPositions, 
+	const TArray<FRotator3f>& InJointRotations,
+	const FText& InSolveMessage,
+	TNotNull<UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		OnMeshImportFailedNotifications(InCharacter);
+		return;
+	}
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = *CharacterDataPtr;	
+	TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(CharacterData->BodyMesh);
+	if (!DNAReader)
+	{
+		OnMeshImportFailedNotifications(InCharacter);
+		return;
+	}
+	
+	TArray<FTransform> JointComponentTransforms = FMetaHumanCharacterSkelMeshUtils::GetUECoordinateComponentTransforms(CharacterData->BodyMesh, 
+		DNAReader, 
+		InJointPositions,
+		InJointRotations,
+		&CharacterData->BodyDnaToSkelMeshMap.Get(),
+		EMetaHumanCharacterOrientation::Y_UP);
+	
+	// We only update vertex position render data while iterating so we don't update the body ref pose until complete
+	// Set debug bone transforms for visualization during iterating 
+	CharacterData->OverrideDebugBodyBoneTransforms = JointComponentTransforms;
+	
+	FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(
+		CharacterData->BodyMesh,
+		InBodyVerticesAndNormals,
+		*CharacterData->BodyState,
+		*CharacterData->BodyDnaToSkelMeshMap,
+		ELodUpdateOption::LOD0Only, 
+		EVertexPositionsAndNormals::Both);
+
+	const bool bRebuildTangents = true;
+	USkelMeshDNAUtils::RebuildRenderData_VertexPosition(CharacterData->BodyMesh, bRebuildTangents);
+
+	FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(
+		CharacterData->FaceMesh,
+		InFaceVerticesAndNormals,
+		*CharacterData->FaceState,
+		*CharacterData->FaceDnaToSkelMeshMap,
+		ELodUpdateOption::LOD0Only,
+		EVertexPositionsAndNormals::Both);
+
+	USkelMeshDNAUtils::RebuildRenderData_VertexPosition(CharacterData->FaceMesh, bRebuildTangents);
+
+	if (FMetaHumanCharacterEditorMeshImportContext* MeshImportContext = CharacterMeshImportContexts.Find(InCharacter))
+	{
+		FSlateNotificationManager::Get().UpdateProgressNotification(MeshImportContext->MeshImportProgressHandle,
+																100.0f * InPercentage);
+
+		if (TSharedPtr<SNotificationItem> NotificationItem = MeshImportContext->MeshImportNotificationItem.Pin())
+		{
+			const FText DisplayText = !InSolveMessage.IsEmpty()
+				? InSolveMessage
+				: LOCTEXT("StartMeshImportMessage", "Solving Mesh");
+			NotificationItem->SetText(DisplayText);
+		}
+	}
+	
+	CharacterData->OnAsyncMeshConformIterationDelegate.Broadcast(InBodyVerticesAndNormals, InFaceVerticesAndNormals);
+}
+
+void UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete(bool bSuccess, bool bWasCancelled,
+	const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState, 
+	const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState,
+	const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,
+	TNotNull<UMetaHumanCharacter*> InCharacter)
+{
+	FMetaHumanCharacterEditorMeshImportContext* MeshImportContext = CharacterMeshImportContexts.Find(InCharacter);
+	if (!MeshImportContext)
+	{
+		return;
+	}
+
+	ON_SCOPE_EXIT
+	{
+		MeshImportContext->MeshImportFinished();
+
+		if (!MeshImportContext->HasActiveRequest())
+		{
+			CharacterMeshImportContexts.Remove(InCharacter);
+		}
+					
+		InCharacter->NotifyRiggingStateChanged();
+	};
+	
+	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		OnMeshImportFailedNotifications(InCharacter);
+		return;
+	}
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = *CharacterDataPtr;
+
+	if (bSuccess)
+	{
+		// Serialize target pose body state to character 
+		FSharedBuffer BodyStateData;
+		InBodyState->Serialize(BodyStateData);
+		InCharacter->SetBodyTargetPoseStateData(InTargetMeshKey, BodyStateData);
+		InCharacter->MarkPackageDirty();
+
+		CommitFaceState(InCharacter, InFaceState);
+		CommitBodyState(InCharacter, InBodyState, EBodyMeshUpdateMode::Minimal);
+	}
+	else
+	{
+		ApplyFaceState(InCharacter, CharacterData->FaceState);
+		ApplyBodyState(InCharacter, CharacterData->BodyState, EBodyMeshUpdateMode::Minimal);
+	}
+	
+	if (bSuccess)
+	{
+		FSlateNotificationManager::Get().UpdateProgressNotification(MeshImportContext->MeshImportProgressHandle,
+																100.0f);
+
+		if (TSharedPtr<SNotificationItem> MeshImportNotificationItem = MeshImportContext->MeshImportNotificationItem.Pin())
+		{
+			MeshImportNotificationItem->SetCompletionState(SNotificationItem::CS_Success);
+			MeshImportNotificationItem->ExpireAndFadeout();
+		}
+	}
+	else if (bWasCancelled)
+	{
+		FSlateNotificationManager::Get().CancelProgressNotification(MeshImportContext->MeshImportProgressHandle);
+		if (TSharedPtr<SNotificationItem> Item = MeshImportContext->MeshImportNotificationItem.Pin())
+		{
+			Item->SetCompletionState(SNotificationItem::CS_None);
+			Item->ExpireAndFadeout();
+		}
+	}
+	else
+	{
+		OnMeshImportFailedNotifications(InCharacter);
+	}
+
+	
+	CharacterData->OnAsyncMeshConformCompletedDelegate.Broadcast(bSuccess, bWasCancelled);
+}
+
+void UMetaHumanCharacterEditorSubsystem::OnMeshImportFailedNotifications(TNotNull<UMetaHumanCharacter*> InCharacter)
+{
+	if (FMetaHumanCharacterEditorMeshImportContext* MeshImportContext = CharacterMeshImportContexts.Find(InCharacter))
+	{
+		FSlateNotificationManager::Get().CancelProgressNotification(MeshImportContext->MeshImportProgressHandle);
+
+		if (TSharedPtr<SNotificationItem> MeshImportNotificationItem = MeshImportContext->MeshImportNotificationItem.Pin())
+		{
+			MeshImportNotificationItem->SetCompletionState(SNotificationItem::CS_Fail);
+			MeshImportNotificationItem->ExpireAndFadeout();
+		}
+	}	
+}
+
+void UMetaHumanCharacterEditorSubsystem::UpdateDebugBoneTransformsFromState(const TSharedRef<FMetaHumanCharacterEditorData>& InCharacterData)
+{
+	if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(InCharacterData->BodyMesh))
+	{
+		InCharacterData->BodyDnaToSkelMeshMap->MapJoints(DNAReader.Get());
+		
+		TArray<FVector3f> JointTranslations;
+		TArray<FRotator3f> JointRotations;
+		InCharacterData->BodyState->GetNeutralJointTransforms(InCharacterData->BodyState->CopyComponentPose(), JointTranslations, JointRotations);
+		InCharacterData->OverrideDebugBodyBoneTransforms = FMetaHumanCharacterSkelMeshUtils::GetUECoordinateComponentTransforms(InCharacterData->BodyMesh, 
+			DNAReader, 
+			JointTranslations,
+			JointRotations,
+			&InCharacterData->BodyDnaToSkelMeshMap.Get(),
+			EMetaHumanCharacterOrientation::Y_UP);
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::ForEachCharacterActor(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, TFunction<void(TScriptInterface<IMetaHumanCharacterEditorActorInterface>)> InFunc)
@@ -5301,14 +6356,9 @@ void UMetaHumanCharacterEditorSubsystem::AddReferencedObjects(UObject* InThis, F
 void UMetaHumanCharacterEditorSubsystem::ForEachCharacterActor(TNotNull<const UMetaHumanCharacter*> InCharacter, TFunction<void(TScriptInterface<class IMetaHumanCharacterEditorActorInterface>)> InFunc)
 {
 	check(CharacterDataMap.Contains(InCharacter));
-	TSharedRef<FMetaHumanCharacterEditorData> InCharacterData = CharacterDataMap[InCharacter];
-	for (TWeakInterfacePtr<IMetaHumanCharacterEditorActorInterface> CharacterActor : InCharacterData->CharacterActorList)
-	{
-		if (CharacterActor.IsValid())
-		{
-			InFunc(CharacterActor.ToScriptInterface());
-		}
-	}
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	ForEachCharacterActor(CharacterData, MoveTemp(InFunc));
 }
 
 FOnNotifyLightingEnvironmentChanged& UMetaHumanCharacterEditorSubsystem::OnLightEnvironmentChanged(TNotNull<const UMetaHumanCharacter*> InCharacter)
@@ -5341,6 +6391,30 @@ FOnStudioBackgroundColorChanged& UMetaHumanCharacterEditorSubsystem::OnBackgroun
 	return CharacterDataMap[InCharacter]->EnvironmentBackgroundColorChangedDelegate;
 }
 
+FSimpleMulticastDelegate& UMetaHumanCharacterEditorSubsystem::OnPreviewMaterialChanged(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	check(CharacterDataMap.Contains(InCharacter));
+	return CharacterDataMap[InCharacter]->OnPreviewMaterialChangedDelegate;
+}
+
+FOnCameraFocusRequested& UMetaHumanCharacterEditorSubsystem::OnCameraFocusRequested(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	check(CharacterDataMap.Contains(InCharacter));
+	return CharacterDataMap[InCharacter]->CameraFocusRequestedDelegate;
+}
+
+FOnViewportToolbarRenderingQualityProfileChange& UMetaHumanCharacterEditorSubsystem::OnViewportToolbarRenderingQualityProfileChange(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	check(CharacterDataMap.Contains(InCharacter));
+	return CharacterDataMap[InCharacter]->OnViewportToolbarRenderingQualityProfileChange;
+}
+
+void UMetaHumanCharacterEditorSubsystem::NotifyViewportToolbarRenderingQualityProfileChange(TNotNull<UMetaHumanCharacter*> InCharacter, const int32 InIndex) const
+{
+	check(CharacterDataMap.Contains(InCharacter));
+	CharacterDataMap[InCharacter]->OnViewportToolbarRenderingQualityProfileChange.ExecuteIfBound(InIndex);
+}
+
 void UMetaHumanCharacterEditorSubsystem::UpdateLightingEnvironment(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterEnvironment InLightingEnvironment) const
 {
 	check(CharacterDataMap.Contains(InCharacter));
@@ -5351,13 +6425,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateLightingEnvironment(TNotNull<UMet
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateTonemapperOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool bInToneMapperEnabled) const
-{
-	check(CharacterDataMap.Contains(InCharacter));
-
-	InCharacter->ViewportSettings.bTonemapperEnabled = bInToneMapperEnabled;
-	InCharacter->MarkPackageDirty();
-	CharacterDataMap[InCharacter]->NotifyLightingEnvironmentChangedDelegate.ExecuteIfBound();
-}
+{}
 
 void UMetaHumanCharacterEditorSubsystem::NotifyLightingEnvironmentChanged(TNotNull<UMetaHumanCharacter*> InCharacter) const
 {
@@ -5406,7 +6474,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterLOD(TNotNull<UMetaHumanC
 		});
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateAlwaysUseHairCardsOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool bInAlwaysUseHairCards) const
+void UMetaHumanCharacterEditorSubsystem::UpdateAlwaysUseHairCardsOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool bInAlwaysUseHairCards)
 {
 	ForEachCharacterActor(CharacterDataMap[InCharacter], [this, bInAlwaysUseHairCards](TScriptInterface<IMetaHumanCharacterEditorActorInterface> MetaHumanCharacterActor)
 		{
@@ -5419,6 +6487,16 @@ void UMetaHumanCharacterEditorSubsystem::UpdateAlwaysUseHairCardsOption(TNotNull
 				GroomComponent->SetUseCards(bInAlwaysUseHairCards);
 			}
 		});
+	// Eyelash cards switching is hadled manualy.
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	const bool bEnableGrooms = CharacterData->HeadModelSettings.IsSet() ? CharacterData->HeadModelSettings->Eyelashes.bEnableGrooms : InCharacter->HeadModelSettings.Eyelashes.bEnableGrooms;
+	FMetaHumanCharacterSkinMaterials::ToggleEyelashesMaterialOpacity(CharacterData->HeadMaterials, bEnableGrooms, bInAlwaysUseHairCards);
+	if (!bInAlwaysUseHairCards)
+	{
+		ToggleEyelashesGrooms(InCharacter, CharacterData->HeadModelSettings.IsSet() ? CharacterData->HeadModelSettings->Eyelashes : InCharacter->HeadModelSettings.Eyelashes);
+	}
+
+	RunCharacterEditorPipelineForPreview(InCharacter);
 }
 
 bool UMetaHumanCharacterEditorSubsystem::FitToFaceDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDna, const FFitToTargetOptions& InFitToTargetOptions)
@@ -5444,26 +6522,18 @@ bool UMetaHumanCharacterEditorSubsystem::FitStateToTargetVertices(TNotNull<UMeta
 {
 	if (!InTargetVertices.Find(EHeadFitToTargetMeshes::Head))
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected identity must contain a conformed head mesh in order to be imported into MetaHumanCharacter asset"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Selected identity must contain a conformed head mesh in order to be imported into MetaHumanCharacter asset");
 		return false;
 	}
 	else
 	{
 		TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
-		const TMap<EHeadFitToTargetMeshes, int32> PartMeshMapping =
-		{
-			{ EHeadFitToTargetMeshes::Head, 0 },
-			{ EHeadFitToTargetMeshes::LeftEye, 3 },
-			{ EHeadFitToTargetMeshes::RightEye, 4 },
-			{ EHeadFitToTargetMeshes::Teeth, 1 }
-		};
-
 		TMap<int32, TArray<FVector3f>> TargetMeshVertices;
-		
+
 		for (const TPair< EHeadFitToTargetMeshes, TArray<FVector3f>>& PartMesh : InTargetVertices)
 		{
-			TargetMeshVertices.Add(PartMeshMapping[PartMesh.Key], PartMesh.Value);
+			TargetMeshVertices.Add(UE::MetaHuman::FaceToDnaMeshIndexMapping[PartMesh.Key], PartMesh.Value);
 		}
 
 		TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = CopyFaceState(InCharacter);
@@ -5535,17 +6605,36 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<
 		}
 	}
 
-
 	if (InImportParams.bImportWholeRig)
 	{
-		FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::None, /*bDisableHighFrequencyDelta*/ true };
-
+		// Set AdaptNeck to false so that the resulting whole rig fit can be compared to the input
+		const FFitToTargetOptions FitToTargetOptions
+		{ 
+			EAlignmentOptions::None, 
+			/*bDisableHighFrequencyDelta*/ true, 
+			/*bAdaptNeck*/ false 
+		};
 		const bool bFitted = FitToFaceDna(InMetaHumanCharacter, InFaceDna, FitToTargetOptions);
 
 		if (bFitted)
 		{
 			CommitFaceState(InMetaHumanCharacter, GetFaceState(InMetaHumanCharacter));
 			CommitFaceDNA(InMetaHumanCharacter, InFaceDna);
+
+			// Validate that the state now fully fits to the input DNA
+			TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceState = GetFaceState(InMetaHumanCharacter);
+			const FMetaHumanRigEvaluatedState Evaluated = FaceState->Evaluate();
+
+			// Check the conformed (rigging-pipeline-optimized) head parts only — head, teeth, eyes —
+			// using the canonical face-part → DNA-mesh-index map. Auxiliary meshes (saliva, lashes, etc.)
+			// are not optimized against the input DNA and would fire spurious mismatches.
+			TArray<int32> ConformedMeshIndices;
+			UE::MetaHuman::FaceToDnaMeshIndexMapping.GenerateValueArray(ConformedMeshIndices);
+			const float Tolerance = 0.001f;
+			if (!FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVertices(InFaceDna, Evaluated.Vertices, FaceState, Tolerance, ConformedMeshIndices))
+			{
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "DNA vertices mismatch with the State after whole-rig import");
+			}
 		}
 		else
 		{
@@ -5554,7 +6643,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<
 	}
 	else
 	{
-		FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bDisableHighFrequencyDelta*/ true };
+		FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bDisableHighFrequencyDelta*/ true, /*bAdaptNeck*/ !InImportParams.bIsolateHeadFromBody };
 
 		const bool bFitted = FitToFaceDna(InMetaHumanCharacter, InFaceDna, FitToTargetOptions);
 
@@ -5570,8 +6659,6 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<
 
 	if (bSuccess)
 	{
-		UE::MetaHuman::Analytics::RecordImportFaceDNAEvent(InMetaHumanCharacter);
-
 		return EImportErrorCode::Success;
 	}
 	return EImportErrorCode::FittingError;
@@ -5605,7 +6692,13 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(UMetaHuma
 		return EImportErrorCode::GeneralError;
 	}
 
-	return ImportFromFaceDna(InCharacter, DNAReader.ToSharedRef(), InImportParams);
+	const EImportErrorCode ErrorCode = ImportFromFaceDna(InCharacter, DNAReader.ToSharedRef(), InImportParams);
+
+	if (ErrorCode == EImportErrorCode::Success)
+	{
+		UE::MetaHuman::Analytics::RecordImportFaceDNAEvent(InCharacter);
+	}
+	return ErrorCode;
 }
 
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<const UMetaHumanIdentity*> InMetaHumanIdentity, const FImportFromIdentityParams& InImportParams)
@@ -5620,7 +6713,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull
 			const TMap<EIdentityPartMeshes, TArray<FVector>> ConformalVertices = FacePart->GetConformalVerticesWorldPos(EIdentityPoseType::Neutral);
 			if (!ConformalVertices.Find(EIdentityPartMeshes::Head))
 			{
-				UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected identity must contain a conformed head mesh in order to be imported into MetaHumanCharacter asset"));
+				UE_LOGF(LogMetaHumanCharacterEditor, Error, "Selected identity must contain a conformed head mesh in order to be imported into MetaHumanCharacter asset");
 				return EImportErrorCode::NoHeadMeshPresent;
 			}
 			else
@@ -5643,7 +6736,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull
 				{
 					if (!ConformalVertices.Find(EIdentityPartMeshes::LeftEye) || !ConformalVertices.Find(EIdentityPartMeshes::RightEye))
 					{
-						UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected identity must contain conformed eye meshes in order to be imported into MetaHumanCharacter asset with the eye meshes option selected"));
+						UE_LOGF(LogMetaHumanCharacterEditor, Error, "Selected identity must contain conformed eye meshes in order to be imported into MetaHumanCharacter asset with the eye meshes option selected");
 						return EImportErrorCode::NoEyeMeshesPresent;
 					}
 					else
@@ -5657,7 +6750,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull
 				{
 					if (!ConformalVertices.Find(EIdentityPartMeshes::Teeth))
 					{
-						UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected identity must contain conformed teeth mesh in order to be imported into MetaHumanCharacter asset with the eye meshes option selected"));
+						UE_LOGF(LogMetaHumanCharacterEditor, Error, "Selected identity must contain conformed teeth mesh in order to be imported into MetaHumanCharacter asset with the eye meshes option selected");
 						return EImportErrorCode::NoTeethMeshPresent;
 					}
 					else
@@ -5666,7 +6759,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull
 					}
 				}
 
-				FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::ScalingRotationTranslation, /*bDisableHighFrequencyDelta*/ true };
+				FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::ScalingRotationTranslation, /*bDisableHighFrequencyDelta*/ true, /*bAdaptNeck*/ true };
 
 				if (InImportParams.bUseMetricScale)
 				{
@@ -5688,13 +6781,28 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Identity has not been conformed."));
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "Identity has not been conformed.");
 			return	EImportErrorCode::IdentityNotConformed;
 		}
 	}
 
 	return EImportErrorCode::IdentityNotConformed;
 }
+
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(UMetaHumanCharacter* InMetaHumanCharacter, const UMetaHumanIdentity* InMetaHumanIdentity, const FImportFromIdentityParams& InImportParams)
+{
+	if (!IsValid(InMetaHumanCharacter) || !IsValid(InMetaHumanIdentity))
+	{
+		return EImportErrorCode::InvalidInputData;
+	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ImportFromIdentity: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
+		return EImportErrorCode::InvalidInputData;
+	}
+	return ImportFromIdentity(TNotNull<UMetaHumanCharacter*>(InMetaHumanCharacter), TNotNull<const UMetaHumanIdentity*>(InMetaHumanIdentity), InImportParams);
+}
+
 
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(UMetaHumanCharacter* InCharacter, UObject* InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh,
 	const FImportFromTemplateParams& InImportParams)
@@ -5722,11 +6830,11 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(UMetaHum
 
 	if (ErrorCode != EImportErrorCode::Success)
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected asset must be a SkelMesh or Static Mesh consistent with MetaHuman topology to be imported into MetaHumanCharacter asset"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Selected asset must be a SkelMesh or Static Mesh consistent with MetaHuman topology to be imported into MetaHumanCharacter asset");
 		return ErrorCode;
 	}
 
-	FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bDisableHighFrequencyDelta*/ true};
+	FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bDisableHighFrequencyDelta*/ true, /*bAdaptNeck*/ !InImportParams.bIsolateHeadFromBody};
 
 	const bool bFitted = FitStateToTargetVertices(InCharacter, ConformalVertices, FitToTargetOptions);
 
@@ -5741,7 +6849,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(UMetaHum
 	}
 }
 
-void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UMetaHumanCharacter*> InPresetCharacter)
+void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<const UMetaHumanCharacter*> InPresetCharacter)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
 
@@ -5753,13 +6861,13 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	// Apply face state
 	if (!CharacterData->FaceState->Deserialize(InPresetCharacter->GetFaceStateData()))
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s: Failed to deserialize face state stored in Preset Character asset"), *InPresetCharacter->GetFullName());
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "%ls: Failed to deserialize face state stored in Preset Character asset", *InPresetCharacter->GetFullName());
 		return;
 	}
-	FMetaHumanCharacterIdentity::FSettings Settings = CharacterData->FaceState->GetSettings();
-	Settings.SetGlobalVertexDeltaScale(InPresetCharacter->FaceEvaluationSettings.GlobalDelta);
-	Settings.SetGlobalHighFrequencyScale(InPresetCharacter->FaceEvaluationSettings.HighFrequencyDelta);
-	CharacterData->FaceState->SetSettings(Settings);
+	FMetaHumanCharacterIdentity::FSettings FaceStateSetings = CharacterData->FaceState->GetSettings();
+	FaceStateSetings.SetGlobalVertexDeltaScale(InPresetCharacter->FaceEvaluationSettings.GlobalDelta);
+	FaceStateSetings.SetGlobalHighFrequencyScale(InPresetCharacter->FaceEvaluationSettings.HighFrequencyDelta);
+	CharacterData->FaceState->SetSettings(FaceStateSetings);
 	CharacterData->FaceState->SetHighFrequencyVariant(InPresetCharacter->SkinSettings.Skin.FaceTextureIndex);
 	CharacterData->FaceState->SetFaceScale(InPresetCharacter->FaceEvaluationSettings.HeadScale);
 	CommitFaceState(InMetaHumanCharacter, CharacterData->FaceState);
@@ -5768,7 +6876,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	// Apply body state
 	if (!CharacterData->BodyState->Deserialize(InPresetCharacter->GetBodyStateData()))
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s: Failed to deserialize body state stored in Preset Character asset"), *InPresetCharacter->GetFullName());
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "%ls: Failed to deserialize body state stored in Preset Character asset", *InPresetCharacter->GetFullName());
 		return;
 	}
 	CommitBodyState(InMetaHumanCharacter, CharacterData->BodyState);
@@ -5780,15 +6888,17 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromBuffer(&BodyDNABuffer);
 		if (!BodyDNAReader.IsValid())
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("%s: Failed to read body DNA stored in Preset Character asset"), *InPresetCharacter->GetFullName());
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "%ls: Failed to read body DNA stored in Preset Character asset", *InPresetCharacter->GetFullName());
+			return;
 		}
-		// Set the Behavior part of DNA in skeletal mesh AssetUserData
-		if (UAssetUserData* UserData = CharacterData->BodyMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass()))
+		// Set the DNA in skeletal mesh AssetUserData
+		if (UDNA* DNA = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterData->BodyMesh))
 		{
-			UDNAAsset* DNAAsset = CastChecked<UDNAAsset>(UserData);
-			DNAAsset->SetBehaviorReader(BodyDNAReader);
-			DNAAsset->SetGeometryReader(BodyDNAReader);
-			InMetaHumanCharacter->SetBodyDNABuffer(ReadStreamFromDNA(BodyDNAReader.Get(), EDNADataLayer::All));
+			DNA->SetDNAReader(BodyDNAReader, EDNACopyPolicy::Alias, ERigLogicInitPolicy::Defer);
+			DNA->RestoreLegacyUEMHCCompatibility();
+			TArray<uint8> DnaBuffer;
+			SaveDNAToBuffer(BodyDNAReader.Get(), EDNADataLayer::All, DnaBuffer);
+			InMetaHumanCharacter->SetBodyDNABuffer(DnaBuffer);
 			InMetaHumanCharacter->MarkPackageDirty();
 		}
 	}
@@ -5800,16 +6910,18 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		TSharedPtr<IDNAReader> FaceDNAReader = ReadDNAFromBuffer(&FaceDNABuffer);
 		if (!FaceDNAReader.IsValid())
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("%s: Failed to read face DNA stored in Preset Character asset"), *InPresetCharacter->GetFullName());
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "%ls: Failed to read face DNA stored in Preset Character asset", *InPresetCharacter->GetFullName());
 		}
 		else
 		{
-			TSharedPtr<IDNAReader> OutDna = ApplyFaceDNA(InMetaHumanCharacter, FaceDNAReader, ELodUpdateOption::All);
-
-			if (OutDna.IsValid())
+			// Preset character face DNA: adapt to the current body of the destination character before applying.
+			TSharedPtr<IDNAReader> AlignedPresetDna = AlignFaceDNAWithBody(InMetaHumanCharacter, FaceDNAReader);
+			if (AlignedPresetDna.IsValid() && ApplyFaceDNA(InMetaHumanCharacter, AlignedPresetDna.ToSharedRef(), ELodUpdateOption::All))
 			{
 				// Store the DNA into the character asset
-				InMetaHumanCharacter->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), OutDna->GetBlendShapeChannelCount() > 0);
+				TArray<uint8> DnaBuffer;
+				SaveDNAToBuffer(AlignedPresetDna.Get(), EDNADataLayer::All, DnaBuffer);
+				InMetaHumanCharacter->SetFaceDNABuffer(DnaBuffer, AlignedPresetDna->GetBlendShapeChannelCount() > 0);
 				InMetaHumanCharacter->MarkPackageDirty();
 			}
 		}
@@ -5847,7 +6959,13 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	// Do the same for the body textures
 	InMetaHumanCharacter->HighResBodyTexturesInfo = InPresetCharacter->HighResBodyTexturesInfo;
 	InMetaHumanCharacter->BodyTextures.Empty();
-	FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(InPresetCharacter->SkinSettings.Skin, InMetaHumanCharacter->HighResBodyTexturesInfo, InMetaHumanCharacter->BodyTextures);
+
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+
+	FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(InPresetCharacter->SkinSettings.Skin,
+															 InMetaHumanCharacter->HighResBodyTexturesInfo,
+															 /* bInUseVirtualTextures */ false,
+															 InMetaHumanCharacter->BodyTextures);
 
 	for (const TPair<EBodyTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InPresetCharacter->HighResBodyTexturesInfo)
 	{
@@ -5865,7 +6983,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	CommitEyesSettings(InMetaHumanCharacter, InPresetCharacter->EyesSettings);
 	CommitHeadModelSettings(InMetaHumanCharacter, InPresetCharacter->HeadModelSettings);
 
-	TNotNull<UMetaHumanCollection*> TargetCollection = InMetaHumanCharacter->GetMutableInternalCollection();
+	TNotNull<UMetaHumanCollection*> TargetCollection = CharacterData->PreviewCollection;
 	TArray<FName> SpecificationSlotNames;
 	TargetCollection->GetPipeline()->GetSpecification()->Slots.GetKeys(SpecificationSlotNames);
 	// Remove all the existing palette items from the editing character.
@@ -5878,7 +6996,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		TargetCollection->RemoveAllItemsForSlot(SlotName);
 	}
 	// Remove all existing selections from Target instance.
-	TNotNull<UMetaHumanCharacterInstance*> TargetInstance = TargetCollection->GetMutableDefaultInstance();
+	TNotNull<UMetaHumanInstance*> TargetInstance = TargetCollection->GetMutableDefaultInstance();
 	TArray<FMetaHumanPipelineSlotSelectionData> ExistingSlotSelections = TargetInstance->GetSlotSelectionData();
 	for (const FMetaHumanPipelineSlotSelectionData& ExistingSelection : ExistingSlotSelections)
 	{
@@ -5888,10 +7006,10 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		}
 		if (!TargetInstance->TryRemoveSlotSelection(ExistingSelection.Selection))
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Could not remove slot selection %s from the character mutable instance."), *ExistingSelection.Selection.SlotName.ToString());
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Could not remove slot selection %ls from the character mutable instance.", *ExistingSelection.Selection.SlotName.ToString());
 		}
 	}
-	TNotNull<UMetaHumanCollection*> SourceCollection = InPresetCharacter->GetMutableInternalCollection();
+	TNotNull<const UMetaHumanCollection*> SourceCollection = InPresetCharacter->GetInternalCollection();
 	const TArray<FMetaHumanCharacterPaletteItem>& PresetItems = SourceCollection->GetItems();
 	InitFromPresetTask.EnterProgressFrame();
 	// Copy all used collection items.
@@ -5907,7 +7025,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 
 		FMetaHumanPaletteItemKey PaletteItemKey = PresetItem.GetItemKey();
 		const FMetaHumanPipelineSlotSelection SlotSelectionItem(PresetItem.SlotName, PaletteItemKey);
-		if (SourceCollection->GetMutableDefaultInstance()->ContainsSlotSelection(SlotSelectionItem))
+		if (SourceCollection->GetDefaultInstance()->ContainsSlotSelection(SlotSelectionItem))
 		{
 			FMetaHumanCharacterPaletteItem CopyItem;
 			CopyItem.DisplayName = PresetItem.DisplayName;
@@ -5925,20 +7043,20 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 
 			if ((!TargetCollection->TryAddItem(CopyItem)))
 			{
-				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Failed to copy wardobe item %s from a preset."), *CopyItem.DisplayName.ToString());
+				UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Failed to copy wardobe item %ls from a preset.", *CopyItem.DisplayName.ToString());
 			}
 		}
 	}
 
 	// Copy over all selections from Source instance.
-	TNotNull<const UMetaHumanCharacterInstance*> SourceInstance = SourceCollection->GetMutableDefaultInstance();
+	TNotNull<const UMetaHumanInstance*> SourceInstance = SourceCollection->GetDefaultInstance();
 	for (const FMetaHumanPipelineSlotSelectionData& SourceSelectionData : SourceInstance->GetSlotSelectionData())
 	{
 		if (SourceSelectionData.Selection.SlotName != UE::MetaHuman::CharacterPipelineSlots::Character)
 		{
 			if (!TargetInstance->TryAddSlotSelection(SourceSelectionData.Selection))
 			{
-				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Failed to copy wardrobe %s selection from a preset."), *SourceSelectionData.Selection.SlotName.ToString());
+				UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Failed to copy wardrobe %ls selection from a preset.", *SourceSelectionData.Selection.SlotName.ToString());
 			}
 		}
 	}
@@ -5948,20 +7066,9 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		TargetInstance->OverrideInstanceParameters(Pair.Key, Pair.Value);
 	}
 
+	OnEditPreviewCollection(InMetaHumanCharacter);
 	RunCharacterEditorPipelineForPreview(InMetaHumanCharacter);
 }
-
-static int32 GetNumberOfVertices(const UStaticMesh* InTemplateStaticMesh, int32 InLodIndex)
-{
-	int32 NumVertices = 0;
-	if (FMeshDescription* MeshDescription = InTemplateStaticMesh->GetMeshDescription(InLodIndex))
-	{
-		FStaticMeshAttributes Attributes(*MeshDescription);
-		NumVertices = Attributes.GetVertexPositions().GetNumElements();
-	}
-	return NumVertices;
-}
-
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices)
 {
 #if WITH_EDITOR
@@ -5975,7 +7082,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 	TSharedPtr<IDNAReader> ArchetypeDnaReader = UMetaHumanIdentityFace::GetPluginArchetypeDNAReader();
 	if (!ArchetypeDnaReader)
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get archetype DNA reader"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to get archetype DNA reader");
 		return EImportErrorCode::GeneralError;
 	}
 
@@ -6027,7 +7134,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to create DNA to skel mesh map"));
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to create DNA to skel mesh map");
 			return EImportErrorCode::GeneralError;
 		}
 		
@@ -6041,8 +7148,10 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 				return FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingStaticMeshVertices(InStaticMesh, Template2MHLODIndex, ArchetypeDnaReader, InDNAMeshIndex, OutStaticMeshVertices);
 			}
 
-			if (GetNumberOfVertices(InStaticMesh, Template2MHLODIndex) != InExpectedNumVertices)
+			int32 NumVertices = UE::MetaHuman::GetNumberOfVertices(InStaticMesh, Template2MHLODIndex);
+			if (NumVertices != InExpectedNumVertices)
 			{
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "Number of vertices {NumVertices} did not match expected number {ExpectedNumVertices}", NumVertices, InExpectedNumVertices);
 				return false;
 			}
 
@@ -6099,7 +7208,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Mesh is invalid"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to get data for conforming as Template Mesh is invalid");
 		return EImportErrorCode::InvalidInputData;
 	}
 #endif
@@ -6108,38 +7217,48 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 }
 
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector>& OutVertices)
-
 {
-	if (!IsValid(InMetaHumanCharacter))
-	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetMeshForBodyConforming called with invalid character");
-		return {};
-	}
-
-	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
-	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetMeshForBodyConforming called with {Character} that is not not added for editing", InMetaHumanCharacter->GetName());
-		return {};
-	}
-
-	if (!IsValid(InBodyTemplateMesh))
-	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetMeshForBodyConforming called with invalid body template");
-		return {};
-	}
-	
 	TArray<FVector3f> Vertices;
 	EImportErrorCode ErrorCode = GetMeshForBodyConforming(InMetaHumanCharacter, InBodyTemplateMesh, InHeadTemplateMesh, bInMatchVerticesByUVs, Vertices);
 
-	if (ErrorCode == EImportErrorCode::Success)
-	{
-		// convert to TArray<FVector>
-		OutVertices.Reserve(Vertices.Num());
-		Algo::Transform(Vertices, OutVertices, [](const FVector3f& V) { return FVector(V); });
-	}
-	
+	// convert to TArray<FVector>
+	OutVertices.Reserve(Vertices.Num());
+	Algo::Transform(Vertices, OutVertices, [](const FVector3f& V) { return FVector(V); });
+
 	return ErrorCode;
 }
+
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConformingFromDNA(UMetaHumanCharacter* InMetaHumanCharacter, const FString& InBodyDnaFilePath, const FString& InHeadDnaFilePath, TArray<FVector3f>& OutVertices)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		return EImportErrorCode::InvalidInputData;
+	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetMeshForBodyConformingFromDNA: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
+		return EImportErrorCode::InvalidInputData;
+	}
+
+	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(InBodyDnaFilePath, EDNADataLayer::All);
+	if (!BodyDNAReader.IsValid())
+	{
+		return EImportErrorCode::InvalidInputData;
+	}
+
+	TSharedPtr<IDNAReader> HeadDNAReader;
+	if (!InHeadDnaFilePath.IsEmpty())
+	{
+		HeadDNAReader = ReadDNAFromFile(InHeadDnaFilePath, EDNADataLayer::All);
+		if (!HeadDNAReader.IsValid())
+		{
+			return EImportErrorCode::InvalidInputData;
+		}
+	}
+
+	return GetMeshForBodyConforming(InMetaHumanCharacter, BodyDNAReader.ToSharedRef(), HeadDNAReader, OutVertices);
+}
+
 
 
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UMetaHumanCharacter* InMetaHumanCharacter, TSharedRef<IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, TArray<FVector3f>& OutVertices)
@@ -6167,7 +7286,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 
 	if (InHeadDna.IsValid())
 	{
-		TSharedPtr<IDNAReader> HeadArchetypeReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage())->GetGeometryReader();
+		TSharedPtr<IDNAReader> HeadArchetypeReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Face, GetTransientPackage())->GetDNAReader();
 		if (InHeadDna->GetVertexPositionCount(0) == HeadArchetypeReader->GetVertexPositionCount(0))
 		{
 			
@@ -6193,7 +7312,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(
 	OutJointRotations.Empty();
 	OutJointWorldTranslations.Empty();
 #if WITH_EDITOR
-	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetGeometryReader();
+	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetDNAReader();
 	if (ArchetypeDnaReader->GetJointCount() != InBodyDna->GetJointCount())
 	{
 		return  EImportErrorCode::InvalidInputBones;
@@ -6215,16 +7334,28 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(
 {
 	TArray<FVector3f> JointRotations, JointWorldTranslations;
 	EImportErrorCode ErrorCode = GetJointsForBodyConforming(InSkelMesh, JointWorldTranslations, JointRotations);
-	if (ErrorCode == EImportErrorCode::Success)
-	{
-		// convert to TArray<FVector>
-		OutJointWorldTranslations.Reserve(JointWorldTranslations.Num());
-		Algo::Transform(JointWorldTranslations, OutJointWorldTranslations, [](const FVector3f& V) { return FVector(V); });
-		OutJointRotations.Reserve(JointRotations.Num());
-		Algo::Transform(JointRotations, OutJointRotations, [](const FVector3f& V) { return FVector(V); });
-	}
+
+	// convert to TArray<FVector>
+	OutJointWorldTranslations.SetNum(JointWorldTranslations.Num());
+	Algo::Transform(JointWorldTranslations, OutJointWorldTranslations, [](const FVector3f& V) { return FVector(V); });
+	OutJointRotations.SetNum(JointRotations.Num());
+	Algo::Transform(JointRotations, OutJointRotations, [](const FVector3f& V) { return FVector(V); });
+
 	return ErrorCode;
 }
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConformingFromDNA(const FString& InBodyDnaFilePath, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations)
+{
+	OutJointWorldTranslations.Empty();
+	OutJointRotations.Empty();
+	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(InBodyDnaFilePath, EDNADataLayer::All);
+	if (!BodyDNAReader.IsValid())
+	{
+		return EImportErrorCode::InvalidInputData;
+	}
+
+	return GetJointsForBodyConforming(BodyDNAReader.ToSharedRef(), OutJointWorldTranslations, OutJointRotations);
+}
+
 
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(USkeletalMesh* InSkelMesh, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations)
 {
@@ -6233,11 +7364,11 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(
 #if WITH_EDITOR
 	if (!IsValid(InSkelMesh))
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Input body skeletal mesh template not provided."));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Input body skeletal mesh template not provided.");
 		return EImportErrorCode::GeneralError;
 	}
 	TArray<int32> RLJointToUEBoneIndices;
-	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetGeometryReader();
+	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetDNAReader();
 	UE::MetaHuman::MapJoints(InSkelMesh, ArchetypeDnaReader->Unwrap(), RLJointToUEBoneIndices);
 	TArray<FVector3f> TemplateMeshComponentJointTranslations = FMetaHumanCharacterSkelMeshUtils::GetComponentSpaceJointTranslations(InSkelMesh);
 	const TArray<FTransform>& RawBonePose = InSkelMesh->GetRefSkeleton().GetRawRefBonePose();
@@ -6251,7 +7382,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(
 		if (BoneIndex == INDEX_NONE)
 		{
 			FString BoneName = ArchetypeDnaReader->GetJointName(JointIndex);
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected skel mesh must be consistent with MetaHuman topology to be imported into MetaHumanCharacter asset. Bone: %s not found in template mesh."), *BoneName);
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "Selected skel mesh must be consistent with MetaHuman topology to be imported into MetaHumanCharacter asset. Bone: %ls not found in template mesh.", *BoneName);
 			return EImportErrorCode::InvalidInputBones;
 		}
 		OutJointWorldTranslations[JointIndex] = TemplateMeshComponentJointTranslations[BoneIndex];
@@ -6272,15 +7403,15 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 	if (!IsValid(InMetaHumanCharacter) || !IsValid(InBodyTemplateMesh))
 	{
 		
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Metahuman character or body template not provided."));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Metahuman character or body template not provided.");
 		return EImportErrorCode::GeneralError;
 	}
-	TSharedPtr<IDNAReader> BodyDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetGeometryReader();
-	TSharedPtr<IDNAReader> CombinedDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Combined, GetTransientPackage())->GetGeometryReader();
-	TSharedPtr<IDNAReader> HeadDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage())->GetGeometryReader();
+	TSharedPtr<IDNAReader> BodyDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetDNAReader();
+	TSharedPtr<IDNAReader> CombinedDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Combined, GetTransientPackage())->GetDNAReader();
+	TSharedPtr<IDNAReader> HeadDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Face, GetTransientPackage())->GetDNAReader();
 	if (!BodyDnaReader || !CombinedDnaReader)
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get archetype DNA reader"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to get archetype DNA reader");
 		return EImportErrorCode::GeneralError;
 	}
 	const int32 Template2MHLODIndex = 0;
@@ -6310,7 +7441,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to create DNA to skel mesh map"));
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to create DNA to skel mesh map");
 			return EImportErrorCode::GeneralError;
 		}
 	}
@@ -6330,7 +7461,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 		}
 		else
 		{
-			int32 NumMeshVertices = GetNumberOfVertices(TemplateStaticMesh, Template2MHLODIndex);
+			int32 NumMeshVertices = UE::MetaHuman::GetNumberOfVertices(TemplateStaticMesh, Template2MHLODIndex);
 			if (NumMeshVertices != NumBodyMeshVertices && NumMeshVertices != NumCombinedBodyMeshVertices)
 			{
 				return EImportErrorCode::InvalidInputData;
@@ -6348,7 +7479,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Mesh is invalid"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to get data for conforming as Template Mesh is invalid");
 		return EImportErrorCode::InvalidInputData;
 	}
 
@@ -6383,7 +7514,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to create DNA to skel mesh map"));
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to create DNA to skel mesh map");
 			return EImportErrorCode::GeneralError;
 		}
 	} else if (UStaticMesh* TemplateStaticMesh = Cast<UStaticMesh>(InHeadTemplateMesh))
@@ -6398,7 +7529,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 		}
 		else
 		{
-			int32 NumMeshVertices = GetNumberOfVertices(TemplateStaticMesh, Template2MHLODIndex);
+			int32 NumMeshVertices = UE::MetaHuman::GetNumberOfVertices(TemplateStaticMesh, Template2MHLODIndex);
 			if (NumMeshVertices != NumHeadMeshVertices)
 			{
 				return EImportErrorCode::InvalidInputData;
@@ -6425,7 +7556,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 }
 
 /* Conforms the body mesh to target parameters */
-bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh)
+bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool bEstimateJointsFromMesh)
 {
 	if (!IsValid(InMetaHumanCharacter))
 	{
@@ -6433,12 +7564,741 @@ bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMeta
 		return false;
 	}
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
-	if (BodyState->Conform(InVertices, InJointRotations, bRepose, bEstimateJointsFromMesh))
+	if (BodyState->Conform(InVertices, InJointRotations, bTargetIsInAPose, bEstimateJointsFromMesh))
 	{
 		CommitBodyState(InMetaHumanCharacter, BodyState);
 		return true;
 	}
 	return false;
+}
+
+bool UMetaHumanCharacterEditorSubsystem::FitFaceStateFromBodyWithEyesTeethTemplate(UMetaHumanCharacter* InMetaHumanCharacter,
+	UObject* InTeethMesh,
+	UObject* InLeftEyeMesh,
+	UObject* InRightEyeMesh,
+	bool bInMatchVerticesByUVs)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "FitFaceStateFromBody called with invalid character");
+		return false;
+	}
+
+	const FMetaHumanCharacterIdentityModels& IdentityModels = GetOrCreateCharacterIdentity(InMetaHumanCharacter->TemplateType);
+
+	TArray<FVector3f> InTeethVertices;
+	TArray<FVector3f> InLeftEyeVertices;
+	TArray<FVector3f> InRightEyeVertices;
+
+	if (InTeethMesh)
+	{
+		UE::MetaHuman::GetFacePartVertices(InTeethMesh,
+			UE::MetaHuman::FaceToDnaMeshIndexMapping[EHeadFitToTargetMeshes::Teeth],
+			IdentityModels.Face->GetNumLOD0MeshVertices(EHeadFitToTargetMeshes::Teeth),
+			bInMatchVerticesByUVs, InTeethVertices);
+	}
+	if (InLeftEyeMesh)
+	{
+		UE::MetaHuman::GetFacePartVertices(InLeftEyeMesh,
+			UE::MetaHuman::FaceToDnaMeshIndexMapping[EHeadFitToTargetMeshes::LeftEye],
+			IdentityModels.Face->GetNumLOD0MeshVertices(EHeadFitToTargetMeshes::LeftEye),
+			bInMatchVerticesByUVs, InLeftEyeVertices);
+	}
+	if (InRightEyeMesh)
+	{
+		UE::MetaHuman::GetFacePartVertices(InRightEyeMesh,
+			UE::MetaHuman::FaceToDnaMeshIndexMapping[EHeadFitToTargetMeshes::RightEye],
+			IdentityModels.Face->GetNumLOD0MeshVertices(EHeadFitToTargetMeshes::RightEye),
+			bInMatchVerticesByUVs, InRightEyeVertices);
+	}
+
+	FitFaceStateFromBody(InMetaHumanCharacter, InTeethVertices, InLeftEyeVertices, InRightEyeVertices);
+	return true;
+}
+
+bool UMetaHumanCharacterEditorSubsystem::FitFaceStateFromBodyWithEyesTeethDNA(UMetaHumanCharacter* InMetaHumanCharacter, TSharedRef<IDNAReader> InFaceDna)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "FitFaceStateFromBody called with invalid character");
+		return false;
+	}
+
+	if (TSharedPtr<IDNAReader> ArchetypeDnaReader = UMetaHumanIdentityFace::GetPluginArchetypeDNAReader())
+	{
+		FString OutCompatibilityMsg;
+		if (!FDNAUtilities::CheckCompatibility(ArchetypeDnaReader.Get(), &InFaceDna.Get(), EDNARigCompatiblityFlags::All, OutCompatibilityMsg))
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "FitFaceStateFromBody: face DNA is not compatible with the MetaHuman archetype: {Msg}", OutCompatibilityMsg);
+			return false;
+		}
+	}
+
+	// Extract teeth and eye vertex positions from the DNA reader. The head (mesh index 0) is
+	// intentionally excluded — it will be driven by the body vertices.
+	TArray<FVector3f> InTeethVertices;
+	TArray<FVector3f> InLeftEyeVertices;
+	TArray<FVector3f> InRightEyeVertices;
+	const TMap<EHeadFitToTargetMeshes, TArray<FVector3f>*> PartToArray =
+	{
+		{ EHeadFitToTargetMeshes::Teeth,    &InTeethVertices    },
+		{ EHeadFitToTargetMeshes::LeftEye,  &InLeftEyeVertices  },
+		{ EHeadFitToTargetMeshes::RightEye, &InRightEyeVertices },
+	};
+	for (const auto& Pair : UE::MetaHuman::FaceToDnaMeshIndexMapping)
+	{
+		TArray<FVector3f>* const* Verts = PartToArray.Find(Pair.Key);
+		if (!Verts)
+		{
+			continue;
+		}
+
+		const int32 DnaMeshIndex = Pair.Value;
+		const int32 VertexCount = InFaceDna->GetVertexPositionCount(DnaMeshIndex);
+		(*Verts)->SetNumUninitialized(VertexCount);
+		for (int32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
+		{
+			(**Verts)[VertexIndex] = FVector3f(InFaceDna->GetVertexPosition(DnaMeshIndex, VertexIndex));
+		}
+	}
+
+	FitFaceStateFromBody(InMetaHumanCharacter, InTeethVertices, InLeftEyeVertices, InRightEyeVertices);
+	return true;
+}
+
+bool UMetaHumanCharacterEditorSubsystem::FitFaceStateFromBodyWithEyesTeethDNA(UMetaHumanCharacter* InMetaHumanCharacter, const FString& InFaceDnaFilePath)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "FitFaceStateFromBody called with invalid character");
+		return false;
+	}
+
+	const TSharedPtr<IDNAReader> FaceDnaReader = ReadDNAFromFile(InFaceDnaFilePath, EDNADataLayer::All);
+	if (!FaceDnaReader.IsValid())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "FitFaceStateFromBody: failed to read DNA from file '{Path}'", InFaceDnaFilePath);
+		return false;
+	}
+
+	return FitFaceStateFromBodyWithEyesTeethDNA(InMetaHumanCharacter, FaceDnaReader.ToSharedRef());
+}
+
+void UMetaHumanCharacterEditorSubsystem::FitFaceStateFromBody(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter,
+	const TArray<FVector3f>& InTeethVertices,
+	const TArray<FVector3f>& InLeftEyeVertices,
+	const TArray<FVector3f>& InRightEyeVertices)
+{
+	const TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
+	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = CopyFaceState(InMetaHumanCharacter);
+	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = BodyState->GetVerticesAndVertexNormals();
+
+	FaceState->SetBodyJointsAndBodyFaceVertices(BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
+	FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, BodyState->GetNumVerticesPerLOD());
+
+	FFitToTargetOptions Options;
+	Options.AlignmentOptions = EAlignmentOptions::None;
+
+	TMap<int32, TArray<FVector3f>> FitVertices;
+	FitVertices.Add(UE::MetaHuman::FaceToDnaMeshIndexMapping[EHeadFitToTargetMeshes::Head],
+		FaceState->GetHeadPartVerticesFromBody(VerticesAndVertexNormals.Vertices));
+
+	if (!InTeethVertices.IsEmpty())
+	{
+		FitVertices.Add(UE::MetaHuman::FaceToDnaMeshIndexMapping[EHeadFitToTargetMeshes::Teeth],
+			BodyState->TransformTargetVerticesToBindPose(InTeethVertices));
+	}
+	if (!InLeftEyeVertices.IsEmpty())
+	{
+		FitVertices.Add(UE::MetaHuman::FaceToDnaMeshIndexMapping[EHeadFitToTargetMeshes::LeftEye],
+			BodyState->TransformTargetVerticesToBindPose(InLeftEyeVertices));
+	}
+	if (!InRightEyeVertices.IsEmpty())
+	{
+		FitVertices.Add(UE::MetaHuman::FaceToDnaMeshIndexMapping[EHeadFitToTargetMeshes::RightEye],
+			BodyState->TransformTargetVerticesToBindPose(InRightEyeVertices));
+	}
+	if (!FitVertices.IsEmpty())
+	{
+		FaceState->FitToTarget(FitVertices, Options);
+	}
+
+	CommitFaceState(InMetaHumanCharacter, FaceState);
+}
+
+bool UMetaHumanCharacterEditorSubsystem::ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter,
+	const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,
+	const FConformTargetParams& InConformTargetParams,
+	bool bBlocking)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error conforming to target body: Invalid MetaHuman character");
+		return false;
+	}
+	
+	FMetaHumanCharacterEditorMeshImportContext& MeshImportContext = CharacterMeshImportContexts.FindOrAdd(InMetaHumanCharacter);
+	if (!MeshImportContext.MeshImportTaskRunner)
+	{
+		MeshImportContext.MeshImportTaskRunner = FMeshImportTaskRunner::Create();
+	}
+
+	// Captured by the OnMeshImportFinish lambda below so the bBlocking caller
+	// can return the actual solver result instead of hardcoded true. Use a
+	// TWeakObjectPtr for the character so we don't dereference a dangling
+	// pointer if the character is GC'd before the async task completes.
+	TSharedRef<bool, ESPMode::ThreadSafe> BlockingSuccess = MakeShared<bool, ESPMode::ThreadSafe>(false);
+	TWeakObjectPtr<UMetaHumanCharacter> WeakCharacter = InMetaHumanCharacter;
+
+	MeshImportContext.MeshImportTaskRunner->OnMeshImportIteration().BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnMeshImportIterationUpdate, InMetaHumanCharacter);
+	MeshImportContext.MeshImportTaskRunner->OnMeshImportFinish().BindLambda(
+		[this, WeakCharacter, BlockingSuccess](bool bSuccess, bool bWasCancelled,
+			const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState,
+			const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState,
+			const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey)
+		{
+			*BlockingSuccess = bSuccess;
+			if (UMetaHumanCharacter* Character = WeakCharacter.Get())
+			{
+				OnMeshImportComplete(bSuccess, bWasCancelled, InBodyState, InFaceState, InTargetMeshKey, Character);
+			}
+		});
+
+	MeshImportContext.MeshImportProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("MeshSolveProgress", "Mesh-Solving"), InConformTargetParams.BodyConformSolveSettings.Iterations + InConformTargetParams.BodyConformSolveSettings.FaceIterations);
+	MeshImportContext.MeshImportNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartMeshImportMessage", "Solving Mesh"), SNotificationItem::ECompletionState::CS_Pending, /* InExpireDuration */ 3.5f,
+		FSimpleDelegate::CreateUObject(this, &UMetaHumanCharacterEditorSubsystem::CancelMeshAsyncProcess, InMetaHumanCharacter));
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
+	
+	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetDNAReader();
+	CharacterData->BodyDnaToSkelMeshMap->MapJoints(ArchetypeDnaReader.Get());
+	
+	MeshImportContext.MeshImportTaskRunner->StartConform(CharacterData->BodyState,
+		CharacterData->FaceState,
+		InTargetMeshKey,
+		InConformTargetParams);
+	
+	InMetaHumanCharacter->NotifyRiggingStateChanged();
+
+	if (bBlocking)
+	{
+		UE::MetaHuman::WaitForAsyncTask([this, InMetaHumanCharacter]
+											{
+												return IsAsyncConformPending(InMetaHumanCharacter);
+											});
+		return *BlockingSuccess;
+	}
+
+	return true;
+}
+
+bool UMetaHumanCharacterEditorSubsystem::AlignToTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter,
+	const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,
+	const FConformTargetParams& InConformTargetParams,
+	bool bBlocking)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error aligning to target mesh: Invalid MetaHuman character");
+		return false;
+	}
+
+	FMetaHumanCharacterEditorMeshImportContext& MeshImportContext = CharacterMeshImportContexts.FindOrAdd(InMetaHumanCharacter);
+	if (!MeshImportContext.MeshImportTaskRunner)
+	{
+		MeshImportContext.MeshImportTaskRunner = FMeshImportTaskRunner::Create();
+	}
+
+	// Captured by the OnMeshImportFinish lambda below so the bBlocking caller
+	// can return the actual solver result instead of hardcoded true. Use a
+	// TWeakObjectPtr for the character so we don't dereference a dangling
+	// pointer if the character is GC'd before the async task completes.
+	TSharedRef<bool, ESPMode::ThreadSafe> BlockingSuccess = MakeShared<bool, ESPMode::ThreadSafe>(false);
+	TWeakObjectPtr<UMetaHumanCharacter> WeakCharacter = InMetaHumanCharacter;
+
+	MeshImportContext.MeshImportTaskRunner->OnMeshImportFinish().BindLambda(
+		[this, WeakCharacter, BlockingSuccess](bool bSuccess, bool bWasCancelled,
+			const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState,
+			const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState,
+			const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey)
+		{
+			*BlockingSuccess = bSuccess;
+			if (UMetaHumanCharacter* Character = WeakCharacter.Get())
+			{
+				OnMeshImportComplete(bSuccess, bWasCancelled, InBodyState, InFaceState, InTargetMeshKey, Character);
+			}
+		});
+
+	MeshImportContext.MeshImportNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartAlignToTargetMeshMessage", "Aligning Head"), SNotificationItem::ECompletionState::CS_Pending, /* InExpireDuration */ 3.5f,
+		FSimpleDelegate::CreateUObject(this, &UMetaHumanCharacterEditorSubsystem::CancelMeshAsyncProcess, InMetaHumanCharacter));
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
+
+	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetDNAReader();
+	CharacterData->BodyDnaToSkelMeshMap->MapJoints(ArchetypeDnaReader.Get());
+
+	MeshImportContext.MeshImportTaskRunner->StartAlignToTargetMesh(CharacterData->BodyState,
+		CharacterData->FaceState,
+		InTargetMeshKey,
+		InConformTargetParams);
+
+	InMetaHumanCharacter->NotifyRiggingStateChanged();
+	
+	if (bBlocking)
+	{
+		UE::MetaHuman::WaitForAsyncTask([this, InMetaHumanCharacter]
+											{
+												return IsAsyncConformPending(InMetaHumanCharacter);
+											});
+		return *BlockingSuccess;
+	}
+	
+	return true;
+}
+
+void UMetaHumanCharacterEditorSubsystem::CommitPosedStateAsAPose(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error finalizing posed state: Invalid MetaHuman character");
+		return;
+	}
+	
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "CommitPosedStateAsAPose called with {Character} that is not added for editing", InMetaHumanCharacter->GetName());
+		return;
+	}
+	
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);	
+	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = CopyFaceState(InMetaHumanCharacter);
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyStateForFaceFit = CopyBodyState(InMetaHumanCharacter);
+
+	// Serialize body state in pose before returning to A Pose
+	FSharedBuffer PosedBodyStateData;
+	BodyState->Serialize(PosedBodyStateData);
+
+	// Set body back to A Pose
+	BodyState->SetEvaluatePose(false);
+	BodyState->SetApplyFloorOffset(true);
+	BodyStateForFaceFit->SetEvaluatePose(false);
+	BodyStateForFaceFit->SetApplyFloorOffset(true);
+	
+	// Retain delta scale on body used for face fitting
+	float faceFromBodyVertexDeltaScale = FaceState->GetFromBodyVertexDeltaScale();
+	BodyStateForFaceFit->SetGlobalDeltaScale(faceFromBodyVertexDeltaScale);
+	
+	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = BodyState->GetVerticesAndVertexNormals();	
+	FaceState->SetBodyJointsAndBodyFaceVertices(BodyState->CopyBindPose(), VerticesAndVertexNormals.Vertices);
+	FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, BodyState->GetNumVerticesPerLOD());
+	FaceState->ClearFromBodyVertexDeltas();
+
+	// Update face state from body evaluated in A Pose
+	FFitToTargetOptions Options;
+	Options.AlignmentOptions = EAlignmentOptions::None;
+	FaceState->FitFromBodyVertices(BodyStateForFaceFit->GetVerticesAndVertexNormals().Vertices, Options);
+	
+	CommitBodyState(InMetaHumanCharacter, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
+	CommitFaceState(InMetaHumanCharacter, FaceState);
+
+	// Set target pose data on character
+	InMetaHumanCharacter->SetBodyTargetPoseStateData(InTargetMeshKey, PosedBodyStateData);
+	TArray<float> FaceModelCoefficients;
+	FaceState->GetFaceModelCoefficients(FaceModelCoefficients);
+	InMetaHumanCharacter->SetTargetFaceModelCoefficients(InTargetMeshKey, FaceModelCoefficients);
+	InMetaHumanCharacter->MarkPackageDirty();
+}
+
+bool UMetaHumanCharacterEditorSubsystem::IsAsyncConformPending(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter) const
+{
+	check(IsInGameThread());
+	
+	if (const FMetaHumanCharacterEditorMeshImportContext* ImportContext = CharacterMeshImportContexts.Find(InMetaHumanCharacter))
+	{
+		return ImportContext->MeshImportTaskRunner.IsValid();
+	}
+	
+	return false;
+}
+
+bool UMetaHumanCharacterEditorSubsystem::IsBodyStateMatchingTargetPosedState(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey) const
+{
+	if (InTargetMeshKey.BodyMesh.IsNull() && InTargetMeshKey.HeadMesh.IsNull() && InTargetMeshKey.CombinedMesh.IsNull())
+	{
+		return true;
+	}
+
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	// Load and deserialize the target posed body state for the given key
+	FSharedBuffer PosedBodyStateBuffer = InMetaHumanCharacter->GetBodyTargetPoseStateData(InTargetMeshKey);
+	if (PosedBodyStateBuffer.IsNull())
+	{
+		return true;
+	}
+
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> TargetBodyState = Subsystem->CopyBodyState(InMetaHumanCharacter);
+	if (!TargetBodyState->Deserialize(PosedBodyStateBuffer))
+	{
+		return false;
+	}
+
+	// Compare GUI controls between the target posed state and the current body state
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> CurrentBodyState = Subsystem->GetBodyState(InMetaHumanCharacter);
+
+	const TArray<float> TargetGuiControls = TargetBodyState->GetBodyModelCoefficients();
+	const TArray<float> CurrentGuiControls = CurrentBodyState->GetBodyModelCoefficients();
+
+	if (TargetGuiControls != CurrentGuiControls)
+	{
+		return false;
+	}
+
+	// Compare the face model coefficients stored at the time the target pose was serialized
+	// against the current face state's model coefficients
+	const TArray<float> StoredFaceCoefficients = InMetaHumanCharacter->GetTargetFaceModelCoefficients(InTargetMeshKey);
+	if (StoredFaceCoefficients.IsEmpty())
+	{
+		return false;
+	}
+
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> CurrentFaceState = Subsystem->GetFaceState(InMetaHumanCharacter);
+	TArray<float> CurrentFaceModelCoefficients;
+	CurrentFaceState->GetFaceModelCoefficients(CurrentFaceModelCoefficients);
+
+	return StoredFaceCoefficients == CurrentFaceModelCoefficients;
+}
+
+FOnAsyncMeshConformIteration& UMetaHumanCharacterEditorSubsystem::OnAsyncMeshConformIteration(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	return CharacterData->OnAsyncMeshConformIterationDelegate;
+}
+
+FOnAsyncMeshConformCompleted& UMetaHumanCharacterEditorSubsystem::OnAsyncMeshConformCompleted(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	return CharacterData->OnAsyncMeshConformCompletedDelegate;
+}
+
+bool UMetaHumanCharacterEditorSubsystem::RefineVerticesToTargeAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FRefinementTargetParams& InRefinementTargetParams)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error conforming to target body: Invalid MetaHuman character");
+		return false;
+	}
+
+	FMetaHumanCharacterEditorMeshImportContext& MeshImportContext = CharacterMeshImportContexts.FindOrAdd(InMetaHumanCharacter);
+	if (!MeshImportContext.MeshImportTaskRunner)
+	{
+		MeshImportContext.MeshImportTaskRunner = FMeshImportTaskRunner::Create();
+	}
+
+	MeshImportContext.MeshImportTaskRunner->OnMeshImportFinish().BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete, InMetaHumanCharacter);
+
+	MeshImportContext.MeshImportProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("RefineVerticesProgress", "Refining Vertices"), 100);
+	MeshImportContext.MeshImportNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartRefineVerticesMessage", "Refining Vertices"), SNotificationItem::ECompletionState::CS_Pending);
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
+	
+	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetDNAReader();
+	CharacterData->BodyDnaToSkelMeshMap->MapJoints(ArchetypeDnaReader.Get());
+	
+	MeshImportContext.MeshImportTaskRunner->StartRefineVertices(CharacterData->BodyState,
+		CharacterData->FaceState,
+		InTargetMeshKey,
+		InRefinementTargetParams);
+	
+	InMetaHumanCharacter->NotifyRiggingStateChanged();
+
+	return true;
+}
+
+void UMetaHumanCharacterEditorSubsystem::CancelMeshAsyncProcess(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error cancelling mesh import: Invalid MetaHuman character");
+		return;
+	}
+	
+	if (FMetaHumanCharacterEditorMeshImportContext* MeshImportContext = CharacterMeshImportContexts.Find(InMetaHumanCharacter))
+	{
+		if (MeshImportContext->MeshImportTaskRunner)
+		{
+			MeshImportContext->MeshImportTaskRunner->CancelUpdates();
+		
+			if (TSharedPtr<SNotificationItem> MeshImportNotificationItem = MeshImportContext->MeshImportNotificationItem.Pin())
+			{
+				MeshImportNotificationItem->SetText(LOCTEXT("CancelMeshImportMessage", "Cancelling..."));
+			}
+		}
+	}
+}
+
+void UMetaHumanCharacterEditorSubsystem::CommitTargetMeshKeypoints(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetKeyPoints& InTargetMeshKeyPoints, const TMap<FName, EKeyPointType>& InKeyPointTypes)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		return;
+	}
+	// We only commit Custom type keypoints which are user defined
+	FMetaHumanCharacterTargetKeyPoints UserKeyPointsOnly;
+
+	// Filter character body keypoints - only keep Custom
+	for (const TPair<FName, int32>& Pair : InTargetMeshKeyPoints.CharacterBodyVertexIndexes)
+	{
+		const EKeyPointType* Type = InKeyPointTypes.Find(Pair.Key);
+		if (Type && *Type == EKeyPointType::Custom)
+		{
+			UserKeyPointsOnly.CharacterBodyVertexIndexes.Add(Pair);
+		}
+	}
+
+	// Filter character head keypoints - only keep Custom
+	for (const TPair<FName, int32>& Pair : InTargetMeshKeyPoints.CharacterHeadVertexIndexes)
+	{
+		const EKeyPointType* Type = InKeyPointTypes.Find(Pair.Key);
+		if (Type && *Type == EKeyPointType::Custom)
+		{
+			UserKeyPointsOnly.CharacterHeadVertexIndexes.Add(Pair);
+		}
+	}
+
+	// We should always commit all target positions because these are user created
+	UserKeyPointsOnly.TargetBodyPositions = InTargetMeshKeyPoints.TargetBodyPositions;
+	UserKeyPointsOnly.TargetHeadPositions = InTargetMeshKeyPoints.TargetHeadPositions;
+
+	FMetaHumanCharacterTargetKeyPoints& TargetKeyPoints = InMetaHumanCharacter->TargetMeshKeyPointsCollection.PerMeshTargetKeyPoints.FindOrAdd(InTargetMeshKey);
+	TargetKeyPoints = UserKeyPointsOnly;
+	InMetaHumanCharacter->MarkPackageDirty();
+
+	if (const TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InMetaHumanCharacter))
+	{
+		(*CharacterDataPtr)->OnTargetMeshKeyPointsChangedDelegate.Broadcast();
+	}
+}
+
+TMap<FName, int32> UMetaHumanCharacterEditorSubsystem::GetPresetBodyKeyPoints(const UMetaHumanCharacter* InCharacter) const
+{
+	if (!IsValid(InCharacter))
+	{
+		return TMap<FName, int32>();
+	}
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetPresetBodyKeyPoints: character {Character} is not added for editing", InCharacter->GetName());
+		return TMap<FName, int32>();
+	}
+	TMap<FName, int32> PresetKeyPoints;
+
+	// Get character data from map
+	const TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		UE_LOGF(LogMetaHumanCharacterEditor, Warning, "GetPresetKeyPoints: Character data not found");
+		return PresetKeyPoints;
+	}
+
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState = (*CharacterDataPtr)->BodyState;
+	PresetKeyPoints = BodyState->GetPresetBodyKeyPoints();
+
+	return PresetKeyPoints;
+}
+
+void UMetaHumanCharacterEditorSubsystem::CommitTargetMeshTrackingResults(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetTrackingResults& InTrackingResults)
+{
+	if (!GUndo)
+	{
+		InMetaHumanCharacter->Modify();
+	}
+
+	FMetaHumanCharacterTargetTrackingResults& TrackingResults = InMetaHumanCharacter->TargetMeshTrackingResultsCollection.PerMeshTrackingResults.FindOrAdd(InTargetMeshKey);
+	TrackingResults = InTrackingResults;
+	InMetaHumanCharacter->MarkPackageDirty();
+}
+
+
+
+
+bool UMetaHumanCharacterEditorSubsystem::ConformToTargetMeshes(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ConformToTargetMeshes: invalid character");
+		return false;
+	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ConformToTargetMeshes: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
+		return false;
+	}
+	// Delegate to the async path with bBlocking=true. ConformTargetMeshesAsync
+	// captures bSuccess across the async boundary and returns it from the
+	// blocking branch, so we get the actual solver result here.
+	return ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*>(InMetaHumanCharacter), InTargetMeshKey, InConformTargetParams, /*bBlocking=*/true);
+}
+
+bool UMetaHumanCharacterEditorSubsystem::TrackFaceLandmarksFromImage(const TArray<FColor>& InImageData, int32 InWidth, int32 InHeight, TMap<FString, FTrackingPoints>& OutCurveTrackingPoints)
+{
+	OutCurveTrackingPoints.Empty();
+
+	if (InWidth <= 0 || InHeight <= 0)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "TrackFaceLandmarksFromImage: invalid image dimensions (width={Width}, height={Height})",
+			InWidth, InHeight);
+		return false;
+	}
+
+	// Use int64 for the product so we don't overflow int32 on large images.
+	const int64 ExpectedPixelCount = static_cast<int64>(InWidth) * static_cast<int64>(InHeight);
+	if (InImageData.Num() != ExpectedPixelCount)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "TrackFaceLandmarksFromImage: invalid image data (size={Size}, expected={Expected})",
+			InImageData.Num(), ExpectedPixelCount);
+		return false;
+	}
+
+	// Ensure the default face contour tracker asset has its NNE models loaded
+	// before we try to track. The models are cached on the singleton asset, so
+	// calling this is cheap on subsequent invocations.
+	if (UMetaHumanFaceContourTrackerAsset* TrackerAsset = UMetaHumanFaceContourTrackerAsset::LoadDefaultTracker())
+	{
+		if (!TrackerAsset->LoadTrackersSynchronous())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "TrackFaceLandmarksFromImage: failed to load face contour tracker models");
+			return false;
+		}
+	}
+
+	UMetaHumanCharacterEditorLandmarkTracker* Tracker = NewObject<UMetaHumanCharacterEditorLandmarkTracker>(GetTransientPackage());
+	Tracker->InitializeContourData(InWidth, InHeight);
+
+	// Run face detection on the image
+	FFrameTrackingContourData TrackingData = Tracker->TrackImage(InImageData, InWidth, InHeight);
+	if (!TrackingData.ContainsData())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "TrackFaceLandmarksFromImage: no face landmarks detected");
+		return false;
+	}
+
+	// Convert to tracking contours
+	TMap<FString, TArray<FVector2D>> Contours = Tracker->GetTrackingContours(TrackingData);
+	for (const TPair<FString, TArray<FVector2D>>& Pair : Contours)
+	{
+		FTrackingPoints Points;
+		Points.TrackingPoints = Pair.Value;
+		OutCurveTrackingPoints.Add(Pair.Key, Points);
+	}
+
+	UE_LOGFMT(LogMetaHumanCharacterEditor, Display, "TrackFaceLandmarksFromImage: detected {Count} contour curves", OutCurveTrackingPoints.Num());
+	return true;
+}
+
+
+bool UMetaHumanCharacterEditorSubsystem::GetMeshDataForConforming(UObject* InMesh, TArray<FVector3f>& OutVertices, TArray<int32>& OutTriangleIndices)
+{
+	OutVertices.Empty();
+	OutTriangleIndices.Empty();
+
+	if (!IsValid(InMesh))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetMeshDataForConforming: invalid mesh");
+		return false;
+	}
+
+	FMeshDescription* MeshDescription = nullptr;
+	constexpr int32 LODIndex = 0;
+	if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(InMesh))
+	{
+		MeshDescription = StaticMesh->GetMeshDescription(LODIndex);
+	}
+	else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InMesh))
+	{
+		MeshDescription = SkeletalMesh->GetMeshDescription(LODIndex);
+	}
+
+	if (!MeshDescription)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetMeshDataForConforming: could not get MeshDescription from {Mesh}", InMesh->GetName());
+		return false;
+	}
+
+	if (MeshDescription->NeedsCompact())
+	{
+		FElementIDRemappings IDRemappings;
+		MeshDescription->Compact(IDRemappings);
+	}
+
+	// Extract topology vertex positions
+	TVertexAttributesConstRef<FVector3f> Positions = MeshDescription->GetVertexPositions();
+	OutVertices.Reserve(MeshDescription->Vertices().Num());
+	for (const FVertexID VertexID : MeshDescription->Vertices().GetElementIDs())
+	{
+		OutVertices.Add(Positions[VertexID]);
+	}
+
+	// Extract triangle indices
+	for (const FTriangleID TriangleID : MeshDescription->Triangles().GetElementIDs())
+	{
+		TArrayView<const FVertexID> TriVertexIDs = MeshDescription->GetTriangleVertices(TriangleID);
+		OutTriangleIndices.Add(TriVertexIDs[0].GetValue());
+		OutTriangleIndices.Add(TriVertexIDs[1].GetValue());
+		OutTriangleIndices.Add(TriVertexIDs[2].GetValue());
+	}
+
+	return true;
+}
+
+
+bool UMetaHumanCharacterEditorSubsystem::AlignToTargetMeshes(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		return false;
+	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "AlignToTargetMeshes: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
+		return false;
+	}
+	return AlignToTargetMeshesAsync(TNotNull<UMetaHumanCharacter*>(InMetaHumanCharacter), InTargetMeshKey, InConformTargetParams, /*bBlocking=*/true);
+}
+
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConformingFromTemplate(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		return EImportErrorCode::InvalidInputData;
+	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetMeshForBodyConformingFromTemplate: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
+		return EImportErrorCode::InvalidInputData;
+	}
+	return GetMeshForBodyConforming(InMetaHumanCharacter, InBodyTemplateMesh, InHeadTemplateMesh, bInMatchVerticesByUVs, OutVertices);
+}
+
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConformingFromTemplate(USkeletalMesh* InTemplateMesh, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations)
+{
+	OutJointWorldTranslations.Empty();
+	OutJointRotations.Empty();
+	return GetJointsForBodyConforming(InTemplateMesh, OutJointWorldTranslations, OutJointRotations);
+}
+
+bool UMetaHumanCharacterEditorSubsystem::ConformBodyToTarget(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool bEstimateJointsFromMesh)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		return false;
+	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ConformBodyToTarget: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
+		return false;
+	}
+	return ConformBody(InMetaHumanCharacter, InVertices, InJointRotations, bTargetIsInAPose, bEstimateJointsFromMesh);
 }
 
 bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector>& InVertices, const TArray<FVector>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh)
@@ -6460,7 +8320,12 @@ bool UMetaHumanCharacterEditorSubsystem::SetBodyJoints(UMetaHumanCharacter* InMe
 {
 	if (!IsValid(InMetaHumanCharacter))
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetBodyJointTranslations called with invalid character");
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetBodyJoints called with invalid character");
+		return false;
+	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetBodyJoints: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
 		return false;
 	}
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
@@ -6480,6 +8345,11 @@ bool UMetaHumanCharacterEditorSubsystem::SetBodyMesh(UMetaHumanCharacter* InMeta
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetBodyMesh called with invalid character");
 		return false;
 	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetBodyMesh: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
+		return false;
+	}
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
 	if (BodyState->SetMesh(InVertices, bRepositionHelperJoints))
 	{
@@ -6489,12 +8359,13 @@ bool UMetaHumanCharacterEditorSubsystem::SetBodyMesh(UMetaHumanCharacter* InMeta
 	return false;
 }
 
+
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportBodyWholeRig(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna)
 {
 	EImportErrorCode ErrorCode = EImportErrorCode::Success;
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
 	
-	if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).Get(), &InBodyDna.Get()))
+	if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(USkelMeshDNAUtils::GetDNAReader(CharacterData->BodyMesh).Get(), &InBodyDna.Get()))
 	{
 		TArray<FVector3f> Vertices;
 		if (GetMeshForBodyConforming(InMetaHumanCharacter, InBodyDna, InHeadDna, Vertices) != EImportErrorCode::Success)
@@ -6533,12 +8404,47 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportBodyWholeRig(TNotNull
 		}
 	}
 
+	return ErrorCode;
+}
+
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportBodyWholeRig(UMetaHumanCharacter* InMetaHumanCharacter, const FString& InBodyDnaFilePath, const FString& InHeadDnaFilePath)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		return EImportErrorCode::InvalidInputData;
+	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ImportBodyWholeRig: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
+		return EImportErrorCode::InvalidInputData;
+	}
+
+	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(InBodyDnaFilePath, EDNADataLayer::All);
+	EImportErrorCode ErrorCode = EImportErrorCode::Success;
+	if (!BodyDNAReader.IsValid())
+	{
+		ErrorCode = EImportErrorCode::InvalidInputData;
+	}
+	if (ErrorCode == EImportErrorCode::Success)
+	{
+		TSharedPtr<IDNAReader> HeadDNAReader;
+		if (!InHeadDnaFilePath.IsEmpty())
+		{
+			HeadDNAReader = ReadDNAFromFile(InHeadDnaFilePath, EDNADataLayer::All);
+			if (!HeadDNAReader.IsValid())
+			{
+				return EImportErrorCode::InvalidInputData;
+			}
+		}
+		ErrorCode = ImportBodyWholeRig(InMetaHumanCharacter, BodyDNAReader.ToSharedRef(), HeadDNAReader);
+	}
+
 	if (ErrorCode == EImportErrorCode::Success)
 	{
 		UE::MetaHuman::Analytics::RecordImportBodyDNAEvent(InMetaHumanCharacter);
 	}
-
 	return ErrorCode;
 }
+
 
 #undef LOCTEXT_NAMESPACE

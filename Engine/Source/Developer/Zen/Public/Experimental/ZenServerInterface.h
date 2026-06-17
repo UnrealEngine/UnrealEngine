@@ -8,7 +8,6 @@
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
-#include "Experimental/ZenGlobals.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "Misc/Optional.h"
@@ -17,10 +16,7 @@
 #include "Serialization/JsonWriter.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/UniquePtr.h"
-
-#if UE_WITH_ZEN
-#	include "ZenStatistics.h"
-#endif
+#include "ZenStatistics.h"
 
 #define UE_API ZEN_API
 
@@ -29,6 +25,13 @@ class FCbFieldView;
 
 namespace UE::Zen
 {
+
+enum class ERemoteNetworkService : uint8
+{
+	None,
+	Unsecured,
+	GeneratedStaticKey,
+};
 
 struct FServiceConnectSettings
 {
@@ -41,6 +44,7 @@ struct FServicePluginSettings
 	FString Name;
 	FString AbsPath;
 	TMap<FName, FString> Options;
+	bool bNeedsInstall = false;
 
 	UE_API bool ReadFromConfig(const FString& InPluginName);
 	UE_API bool ReadFromCompactBinary(FCbFieldView Field);
@@ -56,7 +60,7 @@ struct FServiceAutoLaunchSettings
 	bool bShowConsole = false;
 	bool bIsDefaultDataPath = false;
 	bool bLimitProcessLifetime = false;
-	bool bAllowRemoteNetworkService = false;
+	ERemoteNetworkService RemoteNetworkService = ERemoteNetworkService::None;
 	bool bSendUnattendedBugReports = false;
 	bool bIsDefaultSharedRunContext = true;
 	enum class EInstallMode
@@ -73,7 +77,7 @@ struct FSystemServiceSettings
 	FString ExtraArgs;
 	uint16 DesiredPort = 8558;
 	bool bSendUnattendedBugReports = false;
-	bool bAllowRemoteNetworkService = false;
+	ERemoteNetworkService RemoteNetworkService = ERemoteNetworkService::None;
 };
 
 struct FServiceSettings
@@ -86,6 +90,12 @@ struct FServiceSettings
 	inline bool IsAutoLaunch() const { return IsSystemService() || SettingsVariant.IsType<FServiceAutoLaunchSettings>(); }
 	inline bool IsConnectExisting() const { return !IsSystemService() && SettingsVariant.IsType<FServiceConnectSettings>(); }
 	inline bool IsRequirePlugins() const { return IsAutoLaunch() && !SettingsVariant.Get<FServiceAutoLaunchSettings>().Plugins.IsEmpty(); }
+	inline ERemoteNetworkService GetRemoteNetworkService() const
+	{
+		if (bSystemService) return SystemServiceSettings.RemoteNetworkService;
+		if (IsAutoLaunch()) return SettingsVariant.Get<FServiceAutoLaunchSettings>().RemoteNetworkService;
+		return ERemoteNetworkService::None;
+	}
 
 	UE_API bool ReadFromConfig();
 	UE_API bool ReadFromCompactBinary(FCbFieldView Field);
@@ -162,8 +172,6 @@ struct FZenWorkspaces
 
 }
 
-#if UE_WITH_ZEN
-
 namespace UE::Zen
 {
 
@@ -227,6 +235,8 @@ UE_API bool StopLocalService(const TCHAR* DataPath, double MaximumWaitDurationSe
 UE_API FString GetLocalServiceInstallPath();
 UE_API FString GetLocalServiceInstallVersion(bool bDetailed = true);
 UE_API FString GetLocalInstallUtilityPath();
+
+UE_API bool GetLocalServiceHostAuth(FString& OutAuthJson);
 
 struct FGCStatus
 {
@@ -315,7 +325,13 @@ public:
 	bool IsServiceRunningLocally() const { return bIsRunningLocally; }
 	const FZenServiceEndpoint& GetEndpoint() const { return Endpoint; }
 
-	UE_API bool TryRecovery();
+	enum class ERecoveryMode
+	{
+		Soft,	// Try to recover if we haven't done so recently and be relaxed if it fails
+		Hard	// Try to recover always and put more effort and retries to it
+	};
+
+	UE_API bool TryRecovery(ERecoveryMode RecoveryMode);
 
 	UE_API bool GetCacheStats(FZenCacheStats& Stats);
 	UE_API bool GetProjectStats(FZenProjectStats& Stats);
@@ -338,7 +354,7 @@ private:
 	bool WriteLocalPluginsConfig();
 	static bool AutoLaunch(const FServiceAutoLaunchSettings& InSettings, const FString& ExecutablePath, const FString& ExecutionContextFilePath, FZenServiceEndpoint& OutEndpoint);
 	bool ConditionalUpdateSystemServiceInstall(const FSystemServiceSettings& InSettings);
-	bool PingService(uint32_t AttemptCount);
+	bool PingService(uint32_t AttemptCount, bool Silent);
 
 	mutable TFuture<TOptional<FGCStatus>> GCStatusRequest;
 	mutable TOptional<FGCStatus> LastGCStatus;
@@ -361,13 +377,13 @@ private:
 	FZenServiceEndpoint Endpoint;
 	static uint16 AutoLaunchedPort;
 	static uint32 AutoLaunchedPid;
+	static const uint32 DefaultSmallOperationConnectTimeoutMS;
+	static const uint32 DefaultSmallOperationTimeoutMS;
 	bool bHasLaunchedLocal = false;
 	bool bHasLaunchedSystemService = false;
 	bool bIsRunningLocally = true;
 };
 
 } // namespace UE::Zen
-
-#endif // UE_WITH_ZEN
 
 #undef UE_API

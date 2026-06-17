@@ -12,6 +12,7 @@
 #include "TraceServices/Model/CookProfilerProvider.h"
 
 // TraceInsights
+#include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/CookProfiler/ViewModels/PackageTable.h"
 #include "Insights/CookProfiler/Widgets/SPackageTableTreeView.h"
@@ -127,7 +128,7 @@ void FCookProfilerManager::UnregisterMajorTabs()
 
 bool FCookProfilerManager::Tick(float DeltaTime)
 {
-	// Check if session has task events (to spawn the tab), but not too often.
+	// Check if session has Cook events (to spawn the Packages tab), but not too often.
 	if (!bIsAvailable && AvailabilityCheck.Tick())
 	{
 		bool bShouldBeAvailable = false;
@@ -136,7 +137,6 @@ bool FCookProfilerManager::Tick(float DeltaTime)
 		if (Session.IsValid())
 		{
 			const TraceServices::ICookProfilerProvider* CookProvider = TraceServices::ReadCookProfilerProvider(*Session.Get());
-
 			if (CookProvider)
 			{
 				TraceServices::FProviderReadScopeLock ProviderReadScope(*CookProvider);
@@ -145,7 +145,7 @@ bool FCookProfilerManager::Tick(float DeltaTime)
 				if (CookProvider && CookProvider->GetNumPackages() > 0 && TabManagerShared.IsValid())
 				{
 					bIsAvailable = true;
-					TabManagerShared->TryInvokeTab(FCookProfilerTabs::PackageTableTreeViewTabID);
+					TabManagerShared->TryInvokeTab(FCookProfilerTabs::PackageTableTreeViewTabID, true);
 				}
 
 				if (Session->IsAnalysisComplete())

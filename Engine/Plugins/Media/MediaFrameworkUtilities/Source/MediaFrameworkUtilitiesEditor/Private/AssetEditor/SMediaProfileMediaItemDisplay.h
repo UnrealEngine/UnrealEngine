@@ -2,12 +2,14 @@
 
 #pragma once
 
+#include "EditorViewportCommands.h"
 #include "LevelViewportActions.h"
 #include "MediaOutput.h"
 #include "MediaProfileEditor.h"
 #include "MediaProfileEditorUserSettings.h"
 #include "MediaSource.h"
 #include "PropertyEditorModule.h"
+#include "SceneView.h"
 #include "SMediaProfileViewport.h"
 #include "ToolMenus.h"
 #include "ToolMenusEditor.h"
@@ -23,8 +25,15 @@
 
 #include "SMediaProfileMediaItemDisplay.generated.h"
 
+class SMaskedMediaImage;
 class UMediaTexture;
 class UMediaProfile;
+struct FMediaTextureTrackerObject;
+
+namespace UE::MediaPlayerEditor
+{
+	class FViewportTileVisibilityProvider;
+}
 
 /**
  * Used as the context object for the viewport toolbar displayed at the top of each display, stores a reference to the viewport widget
@@ -185,7 +194,7 @@ protected:
 						
 					if (!IsImmersive())
 					{
-						PinnedOwningViewport->SetImmersivePanel(PanelIndex);
+						PinnedOwningViewport->SetImmersivePanel();
 					}
 					else
 					{
@@ -225,6 +234,41 @@ protected:
 
 					return IsMaximized() ? PinnedOwningViewport->CanRestorePreviousLayout() : PinnedOwningViewport->CanMaximizePanel(PanelIndex);
 				})
+			));
+
+		CommandList->MapAction(FEditorViewportCommands::Get().AllChannelsMask,
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::SetChannelMask, EColorChannelMask::All),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &SMediaProfileMediaItemDisplayBase::IsChannelBeingMasked, EColorChannelMask::All)
+			));
+		
+		CommandList->MapAction(FEditorViewportCommands::Get().RedChannelMask,
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::SetChannelMask, EColorChannelMask::Red),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &SMediaProfileMediaItemDisplayBase::IsChannelBeingMasked, EColorChannelMask::Red)
+			));
+
+		CommandList->MapAction(FEditorViewportCommands::Get().GreenChannelMask,
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::SetChannelMask, EColorChannelMask::Green),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &SMediaProfileMediaItemDisplayBase::IsChannelBeingMasked, EColorChannelMask::Green)
+			));
+
+		CommandList->MapAction(FEditorViewportCommands::Get().BlueChannelMask,
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::SetChannelMask, EColorChannelMask::Blue),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &SMediaProfileMediaItemDisplayBase::IsChannelBeingMasked, EColorChannelMask::Blue)
+			));
+
+		CommandList->MapAction(FEditorViewportCommands::Get().AlphaChannelMask,
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::SetChannelMask, EColorChannelMask::Alpha),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &SMediaProfileMediaItemDisplayBase::IsChannelBeingMasked, EColorChannelMask::Alpha)
 			));
 	}
 
@@ -293,6 +337,7 @@ protected:
 				}
 				
 				Section.AddEntry(ContextWidget->CreateMediaItemsComboButton());
+				Section.AddEntry(ContextWidget->CreateChannelsButton());
 				ContextWidget->AddToolbarEntries(Section);
 				Section.AddEntry(ContextWidget->CreateViewportArrangementMenu());
 
@@ -389,6 +434,277 @@ protected:
 			
 		LockButton.SetShowInToolbarTopLevel(true);
 		LockButton.ToolBarData.ResizeParams.AllowClipping = false;
+
+		FToolMenuSection& TransformSection = ToolMenu->AddSection(TEXT("TransformSection"), LOCTEXT("TransformSectionLabel", "Transform"));
+		TransformSection.AddEntry(CreateRotationSubmenu());
+		TransformSection.AddEntry(CreateFlipSubmenu());
+		TransformSection.AddMenuEntry(
+			"ResetTransform",
+			LOCTEXT("ResetTransformLabel", "Reset Transform"),
+			LOCTEXT("ResetTransformToolTip", "Resets all transforms on the media item"),
+			 FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Undo"),
+			 FUIAction(
+			 	FExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::ResetTransform),
+			 	FCanExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::CanResetTransform)));
+		
+		FToolMenuSection& ChannelsSection = ToolMenu->AddSection(TEXT("ChannelsSection"), LOCTEXT("ChannelsSectionLabel", "Channels"));
+		ChannelsSection.AddEntry(CreateChannelsSubmenu(true));
+	}
+	
+	FToolMenuEntry CreateRotationSubmenu()
+	{
+		FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+			"Rotation",
+			TAttribute<FText>::CreateLambda([this]
+			{
+				const EMediaImageRotation Rotation = GetRotation();
+				return FText::Format(LOCTEXT("RotationMenu_LabelFormat", "Rotation ({0})"), StaticEnum<EMediaImageRotation>()->GetDisplayNameTextByValue((int64)Rotation));
+			}),
+			LOCTEXT("RotationMenu_ToolTip", "The rotation of the media item in the viewport"),
+			FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InMenu)
+			{
+				FToolMenuSection& RotationSubMenuSection =
+					InMenu->AddSection("RotationSubMenuSection", LOCTEXT("RotationSubMenuSectionHeader", "Rotation"));
+				
+				auto CreateRotationMenuEntry = [this, &RotationSubMenuSection](EMediaImageRotation InRotation)
+				{
+					RotationSubMenuSection.AddMenuEntry(
+						"",
+						StaticEnum<EMediaImageRotation>()->GetDisplayNameTextByValue((int64)InRotation),
+						FText::GetEmpty(),
+						FSlateIcon(),
+						FUIAction(
+							FExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::SetRotation, InRotation),
+							FCanExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::CanTransformMediaItem),
+							FGetActionCheckState::CreateSP(this, &SMediaProfileMediaItemDisplayBase::GetRotationCheckState, InRotation)
+						),
+						EUserInterfaceActionType::Check
+					);
+				};
+				
+				CreateRotationMenuEntry(EMediaImageRotation::CCW90);
+				CreateRotationMenuEntry(EMediaImageRotation::None);
+				CreateRotationMenuEntry(EMediaImageRotation::CW90);
+				CreateRotationMenuEntry(EMediaImageRotation::CW180);
+			}),
+			/*bInOpenSubMenuOnClick=*/false,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.RotateMode"),
+			/*bInShouldCloseWindowAfterMenuSelection=*/false
+		);
+
+		return Entry;
+	}
+	
+	FToolMenuEntry CreateFlipSubmenu()
+	{
+		FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+			"Flip",
+			TAttribute<FText>::CreateLambda([this]
+			{
+				bool bFlipHorizontal, bFlipVertical;
+				GetFlipState(bFlipHorizontal, bFlipVertical);
+				FText FlipText = LOCTEXT("FlipNone", "None");
+				if (bFlipHorizontal)
+				{
+					if (bFlipVertical)
+					{
+						FlipText = LOCTEXT("FlipBoth", "Both");
+					}
+					else
+					{
+						FlipText = LOCTEXT("FlipHorizontal", "Horizontal");
+					}
+				}
+				else if (bFlipVertical)
+				{
+					FlipText = LOCTEXT("FlipVertical", "Vertical");
+				}
+				
+				return FText::Format(LOCTEXT("FlipMenu_LabelFormat", "Flip ({0})"), FlipText);
+			}),
+			LOCTEXT("FlipMenu_ToolTip", "The horizontal and vertical flip of the media item in the viewport"),
+			FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InMenu)
+			{
+				FToolMenuSection& FlipSubMenuSection =
+					InMenu->AddSection("FlipSubMenuSection", LOCTEXT("FlipSubMenuSectionHeader", "Flip"));
+
+				FlipSubMenuSection.AddMenuEntry(
+					"FlipHorizontal",
+					LOCTEXT("FlipHorizontalEntry", "Flip Horizontal"),
+					FText::GetEmpty(),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FlipHorizontal"),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::ToggleFlipHorizontal),
+						FCanExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::CanTransformMediaItem),
+						FGetActionCheckState::CreateSP(this, &SMediaProfileMediaItemDisplayBase::GetFlipHorizontalCheckState)
+					),
+					EUserInterfaceActionType::Check
+				);
+				
+				FlipSubMenuSection.AddMenuEntry(
+					"FlipVertical",
+					LOCTEXT("FlipVerticalEntry", "Flip Vertical"),
+					FText::GetEmpty(),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FlipVertical"),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::ToggleFlipVertical),
+						FCanExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::CanTransformMediaItem),
+						FGetActionCheckState::CreateSP(this, &SMediaProfileMediaItemDisplayBase::GetFlipVerticalCheckState)
+					),
+					EUserInterfaceActionType::Check
+				);
+			}),
+			/*bInOpenSubMenuOnClick=*/false,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FlipVertical"),
+			/*bInShouldCloseWindowAfterMenuSelection=*/false
+		);
+
+		return Entry;
+	}
+	
+	FToolMenuEntry CreateChannelsSubmenu(bool bUseFullLabel)
+	{
+		static FText ChannelLabels[] =
+		{
+			LOCTEXT("ChannelRGB_Label", "RGB"),
+			LOCTEXT("ChannelRed_Label", "Red"),
+			LOCTEXT("ChannelGreen_Label", "Green"),
+			LOCTEXT("ChannelBlue_Label", "Blue"),
+			LOCTEXT("ChannelAlpha_Label", "Alpha")
+		};
+
+		static FName ChannelIcons[] =
+		{
+			"EditorViewport.AllChannelsMask",
+			"EditorViewport.RedChannelMask",
+			"EditorViewport.GreenChannelMask",
+			"EditorViewport.BlueChannelMask",
+			"EditorViewport.AlphaChannelMask"
+		};
+
+		FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+			"Channels",
+			TAttribute<FText>::CreateLambda([this, bUseFullLabel]
+			{
+				const int8 ChannelMaskIndex = (int8)GetChannelMask();
+				return bUseFullLabel
+					? FText::Format(LOCTEXT("ChannelsMenu_LabelFormat", "Channels ({0})"), ChannelLabels[ChannelMaskIndex + 1])
+					: ChannelLabels[ChannelMaskIndex + 1];
+			}),
+			LOCTEXT("ChannelsMenu_ToolTip", "Display specific color channels in this media source/output"),
+			FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InMenu)
+			{
+				FToolMenuSection& ChannelsSubMenuSection =
+					InMenu->AddSection("ChannelsSubMenuSection", LOCTEXT("ChannelsSubMenuSectionHeader", "Channels"));
+
+				ChannelsSubMenuSection.AddMenuEntry(FEditorViewportCommands::Get().AllChannelsMask);
+				ChannelsSubMenuSection.AddMenuEntry(FEditorViewportCommands::Get().RedChannelMask);
+				ChannelsSubMenuSection.AddMenuEntry(FEditorViewportCommands::Get().GreenChannelMask);
+				ChannelsSubMenuSection.AddMenuEntry(FEditorViewportCommands::Get().BlueChannelMask);
+				ChannelsSubMenuSection.AddMenuEntry(FEditorViewportCommands::Get().AlphaChannelMask);
+
+				FToolMenuSection& OptionsSubMenuSection =
+					InMenu->AddSection("OptionsSubMenuSection", LOCTEXT("OptionsSubMenuSectionHeader", "Options"));
+
+				OptionsSubMenuSection.AddMenuEntry(
+					"ShowChannelsInViewportToolbar",
+					LOCTEXT("ShowChannelsInToolbarLabel", "Show Channels in Viewport Toolbar"),
+					LOCTEXT("ShowChannelsInToolbarToolTip", "Show the channel selector in the viewport toolbar"),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([]()
+						{
+							if (UMediaProfileEditorUserSettings* UserSettings = GetMutableDefault<UMediaProfileEditorUserSettings>())
+							{
+								UserSettings->bShowChannelsInViewportToolbar = !UserSettings->bShowChannelsInViewportToolbar;
+							}
+						}),
+						FCanExecuteAction(),
+						FGetActionCheckState::CreateLambda([]()
+						{
+							return GetDefault<UMediaProfileEditorUserSettings>()->bShowChannelsInViewportToolbar ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						})
+					),
+					EUserInterfaceActionType::ToggleButton
+				);
+
+				FToolMenuEntry& InvertAlphaEntry = OptionsSubMenuSection.AddMenuEntry(
+					"InvertAlpha",
+					LOCTEXT("InvertAlphaLabel", "View Alpha as Inverted"),
+					LOCTEXT("InvertAlphaToolTip", "Invert the alpha value displayed when viewing the alpha channel"),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([this]
+						{
+							SetInvertAlphaChannelMask(!GetInvertAlphaChannelMask());
+						}),
+						FCanExecuteAction(),
+						FGetActionCheckState::CreateLambda([this]
+						{
+							return GetInvertAlphaChannelMask() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						})
+					),
+					EUserInterfaceActionType::ToggleButton
+				);
+				InvertAlphaEntry.Visibility = TAttribute<bool>::CreateSP(this, &SMediaProfileMediaItemDisplayBase::CanInvertAlphaChannelMask);
+
+				FToolMenuEntry& AlphaCheckerboardEntry = OptionsSubMenuSection.AddMenuEntry(
+					"VisualizeAlphaWithCheckerboard",
+					LOCTEXT("VisualizeWithCheckerboardLabel", "Visualize Alpha with Checkerboard"),
+					LOCTEXT("VisualizeWithCheckerboardToolTip", "Displays a checkerboard underneath the viewport to help visualize the alpha channel"),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([this]
+						{
+							SetDrawAlphaBlendedCheckerboard(!GetDrawAlphaBlendedCheckerboard());
+						}),
+						FCanExecuteAction::CreateLambda([this]
+						{
+							return IsDrawAlphaBlendedCheckerboardEnabled();
+						}),
+						FGetActionCheckState::CreateLambda([this]
+						{
+							return GetDrawAlphaBlendedCheckerboard() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						})
+					),
+					EUserInterfaceActionType::ToggleButton
+				);
+				AlphaCheckerboardEntry.Visibility = TAttribute<bool>::CreateSP(this, &SMediaProfileMediaItemDisplayBase::CanShowAlphaCheckerboard);
+			}),
+			/*bInOpenSubMenuOnClick=*/false,
+			TAttribute<FSlateIcon>::CreateLambda(
+				[this]
+				{
+					const int8 ChannelMaskIndex = (int8)GetChannelMask();
+					return FSlateIcon(FAppStyle::GetAppStyleSetName(), ChannelIcons[ChannelMaskIndex + 1]);
+				})
+		);
+
+		return Entry;
+	}
+
+	FToolMenuEntry CreateChannelsButton()
+	{
+		return FToolMenuEntry::InitDynamicEntry(
+			"Channels",
+			FNewToolMenuSectionDelegate::CreateLambda(
+				[](FToolMenuSection& InDynamicSection) -> void
+				{
+					if (UMediaProfileMediaItemDisplayContext* Context = InDynamicSection.FindContext<UMediaProfileMediaItemDisplayContext>())
+					{
+						TSharedPtr<SMediaProfileMediaItemDisplayBase<TMediaItem>> ContextWidget = Context->GetDisplayWidget<SMediaProfileMediaItemDisplayBase<TMediaItem>>();
+						
+						constexpr bool bUseFullLabel = false;
+						FToolMenuEntry& Entry = InDynamicSection.AddEntry(ContextWidget->CreateChannelsSubmenu(false));
+						Entry.Visibility = TAttribute<bool>::CreateLambda([]
+						{
+							return GetDefault<UMediaProfileEditorUserSettings>()->bShowChannelsInViewportToolbar;
+						});
+						Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
+					}
+				}
+			)
+		);
 	}
 
 	/** Creates the viewport arrangement menu, which allows users to change the arrangement of panels in the viewport */
@@ -605,6 +921,257 @@ protected:
 		ChangePanelContents(InMediaItemClass, InMediaItemIndex, bRefreshDisplay);
 	}
 
+	/** Gets whether 2D visual transformations are allowed on the media item */
+	virtual bool CanTransformMediaItem() const
+	{
+		return false;
+	}
+	
+	/** Gets the media item's rotation enum value */
+	virtual EMediaImageRotation GetRotation()
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			return MediaItemSettings->Rotation;
+		}
+		
+		return EMediaImageRotation::None;
+	}
+	
+	/** Gets the media item's actual rotation value */
+	virtual float GetRotationValue(bool bInDegrees = false) const
+	{
+		float RotationInDegrees = 0.0f;
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			switch (MediaItemSettings->Rotation)
+			{
+			case EMediaImageRotation::CW90:
+				RotationInDegrees = -90.0f;
+				break;
+			
+			case EMediaImageRotation::CCW90:
+				RotationInDegrees = 90.0f;
+				break;
+			
+			case EMediaImageRotation::CW180:
+				RotationInDegrees = 180.0f;
+				break;
+			
+			default:
+				RotationInDegrees = 0.0f;
+				break;
+			}
+		}
+	
+		return bInDegrees ? RotationInDegrees : FMath::DegreesToRadians(RotationInDegrees);
+	}
+	
+	/** Gets the check state for the specified rotation enum value for the media item */
+	virtual ECheckBoxState GetRotationCheckState(EMediaImageRotation InRotation)
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			return MediaItemSettings->Rotation == InRotation ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		}
+		
+		return ECheckBoxState::Unchecked;
+	}
+	
+	/** Sets the media item's rotation */
+	virtual void SetRotation(EMediaImageRotation InRotation)
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			MediaItemSettings->Rotation = InRotation;
+		}
+	}
+	
+	/** Gets the flip state of the media item */
+	virtual void GetFlipState(bool& bOutFlipHorizontal, bool& bOutFlipVertical)
+	{
+		bOutFlipHorizontal = false;
+		bOutFlipVertical = false;
+		
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			bOutFlipHorizontal = MediaItemSettings->bFlipHorizontal;
+			bOutFlipVertical = MediaItemSettings->bFlipVertical;
+		}
+	}
+	
+	/** Gets the check state for the media item's horizontal flip state */
+	virtual ECheckBoxState GetFlipHorizontalCheckState()
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			return MediaItemSettings->bFlipHorizontal ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		}
+		
+		return ECheckBoxState::Unchecked;
+	}
+	
+	/** Gets the check state for the media item's vertical flip state */
+	virtual ECheckBoxState GetFlipVerticalCheckState()
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			return MediaItemSettings->bFlipVertical ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		}
+		
+		return ECheckBoxState::Unchecked;
+	}
+	
+	/** Toggle's the media item's horizontal flip state */
+	virtual void ToggleFlipHorizontal()
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			MediaItemSettings->bFlipHorizontal = !MediaItemSettings->bFlipHorizontal;
+		}
+	}
+	
+	/** Toggle's the media item's vertical flip state */
+	virtual void ToggleFlipVertical()
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			MediaItemSettings->bFlipVertical = !MediaItemSettings->bFlipVertical;
+		}
+	}
+	
+	/** Gets the scale transform that should be applied to the media item's visualization */
+	virtual FVector2f GetScale() const
+	{
+		FVector2f Scale = FVector2f::UnitVector;
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			if (MediaItemSettings->bFlipHorizontal)
+			{
+				Scale.X *= -1.0f;
+			}
+			
+			if (MediaItemSettings->bFlipVertical)
+			{
+				Scale.Y *= -1.0f;
+			}
+		}
+		
+		return Scale;
+	}
+	
+	/** Resets any active transform on the media item */
+	virtual void ResetTransform()
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			MediaItemSettings->Rotation = EMediaImageRotation::None;
+			MediaItemSettings->bFlipHorizontal = false;
+			MediaItemSettings->bFlipVertical = false;
+		}
+	}
+
+	/** Gets whether the media item has a transformation that can be reset */
+	virtual bool CanResetTransform() const
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			return MediaItemSettings->Rotation != EMediaImageRotation::None ||
+				MediaItemSettings->bFlipHorizontal ||
+				MediaItemSettings->bFlipVertical;
+		}
+		
+		return false;
+	}
+
+	/** Gets the current color channel being displayed in the viewport */
+	virtual EColorChannelMask GetChannelMask() const
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			return (EColorChannelMask)MediaItemSettings->ColorChannelMask;
+		}
+
+		return EColorChannelMask::All;
+	}
+
+	/** Sets the current color channel being displayed in the viewport */
+	virtual void SetChannelMask(EColorChannelMask InChannelMask)
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			MediaItemSettings->ColorChannelMask = (int32)InChannelMask;
+		}
+	}
+
+	/** Gets whether the specified color channel is the one being masked to */
+	virtual bool IsChannelBeingMasked(EColorChannelMask InChannelMask)
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			return (EColorChannelMask)MediaItemSettings->ColorChannelMask == InChannelMask;
+		}
+
+		return false;
+	}
+	
+	/** Gets whether the alpha color channel is inverted when displayed as the color channel mask */
+	virtual bool GetInvertAlphaChannelMask() const
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			return MediaItemSettings->bInvertAlphaChannelMask;
+		}
+
+		return false;
+	}
+
+	/** Gets whether the alpha color channel is inverted when displayed as the color channel mask */
+	virtual void SetInvertAlphaChannelMask(bool bInInvertAlphaChannelMask)
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			MediaItemSettings->bInvertAlphaChannelMask = bInInvertAlphaChannelMask;
+		}
+	}
+
+	/** Gets whether the display's alpha channel can be displayed as inverted or not */
+	virtual bool CanInvertAlphaChannelMask() const
+	{
+		return false;
+	}
+	
+	/** Gets whether to draw the alpha blended checkerboard background when rendering the viewport */
+	virtual bool GetDrawAlphaBlendedCheckerboard() const
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			return MediaItemSettings->bDrawAlphaBlendedCheckerboard;
+		}
+
+		return false;
+	}
+
+	/** Sets whether to draw the alpha blended checkerboard background when rendering the viewport */
+	virtual void SetDrawAlphaBlendedCheckerboard(bool bInDrawAlphaBlendedCheckerboard)
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			MediaItemSettings->bDrawAlphaBlendedCheckerboard = bInDrawAlphaBlendedCheckerboard;
+		}
+	}
+
+	virtual bool IsDrawAlphaBlendedCheckerboardEnabled() const
+	{
+		return true;
+	}
+
+	/** Indicates whether the media item display can show the 'Visualize Alpha with Checkerboard' option in the toolbar dropdown menu */
+	virtual bool CanShowAlphaCheckerboard() const
+	{
+		return true;	
+	}
+	
 	/** Gets whether this panel is currently maximized in the viewport */
 	bool IsMaximized() const
 	{
@@ -626,7 +1193,7 @@ protected:
 			return false;
 		}
 
-		return PinnedOwningViewport->IsPanelImmersive(PanelIndex);
+		return PinnedOwningViewport->IsPanelImmersive();
 	}
 
 	/** Changes the panel's contents, recreating the display widgets */
@@ -667,6 +1234,25 @@ protected:
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("PropertyWindow.Unlocked"));
 	}
 
+	FMediaProfileEditorPerMediaItemSettings* GetMediaItemSettings() const
+	{
+		if (UMediaProfileEditorUserSettings* UserSettings = GetMutableDefault<UMediaProfileEditorUserSettings>())
+		{
+			if (TMediaItem* MediaItem = GetMediaItem())
+			{
+				FName MediaItemName = MediaItem->GetFName();
+				if (!UserSettings->PerMediaItemSettings.Contains(MediaItemName))
+				{
+					UserSettings->PerMediaItemSettings.Add(MediaItemName, FMediaProfileEditorPerMediaItemSettings());
+				}
+
+				return &UserSettings->PerMediaItemSettings[MediaItemName];
+			}
+		}
+
+		return nullptr;
+	}
+	
 	/** Raised when an object property is changed in the editor, used to potentially refresh the display if the displayed media item is modified */
 	virtual void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)
 	{
@@ -716,25 +1302,60 @@ public:
 
 	void Construct(const FArguments& InArgs, const TSharedPtr<SMediaProfileViewport>& InOwningViewport);
 
+	virtual ~SMediaProfileMediaSourceDisplay() override;
+
+	//~ Begin SWidget
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	//~ End SWidget
+
 protected:
 	virtual void ConfigureMediaImage() override;
-	
+
 	virtual UMediaSource* GetMediaItem() const override;
 	virtual FText GetMediaItemLabel() const override;
 	virtual FText GetBaseMediaTypeLabel() const override;
+	virtual bool CanTransformMediaItem() const override;
 
 private:
 	UMediaTexture* GetMediaTexture() const;
 	FVector2D GetSourceImageSize() const;
 	FOptionalSize GetSourceAspectRatio() const;
-	
+
 	FText GetTimeDurationText() const;
 	FText GetFramerateText() const;
+
+	/** Register a tile-visibility provider for InMediaTexture. Must be called before opening the media source. */
+	void SetupTileVisibilityProvider(UMediaTexture* InMediaTexture);
+
+	/** Symmetric counterpart to SetupTileVisibilityProvider. Idempotent; safe to call when nothing is registered. */
+	void TeardownTileVisibilityProvider();
+
+	/** The actual masked-image leaf widget; Tick reads its tick-space geometry to push the rendered size to the provider. */
+	TSharedPtr<SMaskedMediaImage> MediaImage;
+
+	/** Tile-visibility provider; Tick pushes the rendered viewport size into it each frame. */
+	TSharedPtr<UE::MediaPlayerEditor::FViewportTileVisibilityProvider, ESPMode::ThreadSafe> TileVisibilityProvider;
+
+	/** FMediaTextureTracker bookkeeping for the provider. Registered against the playback manager's MediaTexture. */
+	TSharedPtr<FMediaTextureTrackerObject, ESPMode::ThreadSafe> TextureTrackerObject;
+
+	/** The MediaTexture we registered with on the tracker - kept so the dtor can unregister against the same one. */
+	TWeakObjectPtr<UMediaTexture> RegisteredMediaTexture;
 };
 
 /** Implementation of SMediaProfileMediaItemDisplayBase for media outputs, which displays the result from a media capture from the selected media output */
 class SMediaProfileMediaOutputDisplay : public SMediaProfileMediaItemDisplayBase<UMediaOutput>
 {
+private:
+	enum class ECaptureType : uint8
+	{
+		None,
+		ActiveViewport,
+		Viewport,
+		RenderTarget,
+		MediaTexture
+	};
+	
 public:
 	SLATE_BEGIN_ARGS(SMediaProfileMediaOutputDisplay) {}
 		SLATE_ARGUMENT(TWeakPtr<FMediaProfileEditor>, MediaProfileEditor)
@@ -753,6 +1374,27 @@ protected:
 	virtual FText GetMediaItemLabel() const override;
 	virtual FText GetBaseMediaTypeLabel() const override;
 
+	virtual bool CanTransformMediaItem() const override;
+	virtual EMediaImageRotation GetRotation() override;
+	virtual ECheckBoxState GetRotationCheckState(EMediaImageRotation InRotation) override;
+	virtual float GetRotationValue(bool bInDegrees = false) const override;
+	virtual void SetRotation(EMediaImageRotation InRotation) override;
+	virtual void GetFlipState(bool& bOutFlipHorizontal, bool& bOutFlipVertical) override;
+	virtual ECheckBoxState GetFlipHorizontalCheckState() override;
+	virtual ECheckBoxState GetFlipVerticalCheckState() override;
+	virtual void ToggleFlipHorizontal() override;
+	virtual void ToggleFlipVertical() override;
+	virtual FVector2f GetScale() const override;
+	virtual void ResetTransform() override;
+	virtual bool CanResetTransform() const override;
+
+	virtual void SetChannelMask(EColorChannelMask InChannelMask) override;
+	virtual void SetInvertAlphaChannelMask(bool bInInvertAlphaChannelMask) override;
+	virtual bool CanInvertAlphaChannelMask() const override { return true; }
+	virtual void SetDrawAlphaBlendedCheckerboard(bool bInDrawAlphaBlendedCheckerboard) override;
+	virtual bool IsDrawAlphaBlendedCheckerboardEnabled() const override;
+	virtual bool CanShowAlphaCheckerboard() const override;
+
 	virtual void AddToolbarEntries(FToolMenuSection& Section) override;
 	virtual void AppendToolbarCommandList(FToolMenuContext& Context) override;
 	
@@ -767,8 +1409,8 @@ private:
 private:
 	TSharedPtr<SWidget> ImageWidget;
 	TSharedPtr<FUICommandList> ShowFlagsCommandList;
-	int32 ViewportOutputInfoIndex = INDEX_NONE;
-	int32 RenderTargetOutputInfoIndex = INDEX_NONE;
+	ECaptureType CaptureType = ECaptureType::None;
+	int32 CaptureIndex = INDEX_NONE;
 	bool bDisplayShowFlags = false;
 };
 

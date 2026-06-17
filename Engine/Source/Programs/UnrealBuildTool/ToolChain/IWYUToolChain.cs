@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -12,11 +11,11 @@ namespace UnrealBuildTool
 {
 	class IWYUToolChain : ClangToolChain
 	{
-		private List<string> CrossCompilingArguments = new();
-		private string IWYUMappingFile;
-		private string RelativePathToIWYUDirectory = @"Binaries\ThirdParty\IWYU";
-		private UnrealTargetPlatform TargetPlatform;
-		private ISPCToolChain InnerToolChain;
+		private readonly List<string> CrossCompilingArguments = new();
+		private readonly string IWYUMappingFile;
+		private readonly string RelativePathToIWYUDirectory = @"Binaries\ThirdParty\IWYU";
+		private readonly UnrealTargetPlatform TargetPlatform;
+		private readonly ISPCToolChain InnerToolChain;
 
 		public static void ValidateTarget(TargetRules Target)
 		{
@@ -30,6 +29,15 @@ namespace UnrealBuildTool
 
 		public IWYUToolChain(ReadOnlyTargetRules target, ISPCToolChain internalToolChain, ILogger InLogger) : base(ClangToolChainOptions.None, InLogger)
 		{
+			if (!OperatingSystem.IsWindows())
+			{
+				throw new BuildException("IWYU only works on win64 x64 platform");
+			}
+			if (target.Platform != UnrealTargetPlatform.Win64)
+			{
+				throw new BuildException("IWYU only works on win64 targets. Epic is using UnrealEditor win64 development when running iwyu");
+			}
+
 			TargetPlatform = target.Platform;
 			InnerToolChain = internalToolChain;
 
@@ -84,6 +92,10 @@ namespace UnrealBuildTool
         /// <inheritdoc/>
         public override string NormalizeCommandLinePath(FileSystemReference Reference, CppRootPaths RootPath)
 		{
+			if (RootPath.GetVfsOverlayPath(Reference, out string? VfsPath))
+			{
+				return VfsPath;
+			}
 			return Reference.FullName.Replace('\\', '/');
 		}
 
@@ -96,7 +108,7 @@ namespace UnrealBuildTool
 		// Code below here is mostly copy-pasted from LinuxToolChain.
 		// We didn't inherit from LinuxToolChain on purpose in order to be able to add support for running iwyu against other clang platforms than linux
 
-		private static bool ShouldUseLibcxx(UnrealArch Architecture)
+		private static bool ShouldUseLibcxx()
 		{
 			// set UE_LINUX_USE_LIBCXX to either 0 or 1. If unset, defaults to 1.
 			string? UseLibcxxEnvVarOverride = Environment.GetEnvironmentVariable("UE_LINUX_USE_LIBCXX");
@@ -142,11 +154,17 @@ namespace UnrealBuildTool
 
 				if (TargetPlatform == UnrealTargetPlatform.Linux)
 				{
-					if (ShouldUseLibcxx(CompileEnvironment.Architecture))
+					if (ShouldUseLibcxx())
 					{
 						Arguments.Add("-nostdinc++");
-						Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "include"), CompileEnvironment));
-						Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "ThirdParty", "Unix", "LibCxx", "include", "c++", "v1"), CompileEnvironment));
+
+						LinuxPlatformSDK PlatformSDK = new(Logger);
+						DirectoryReference? BaseLinuxPath = PlatformSDK.GetBaseLinuxPathForArchitecture(CompileEnvironment.Architecture);
+						if (BaseLinuxPath != null)
+						{
+							Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(BaseLinuxPath, "include"), CompileEnvironment));
+							Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(BaseLinuxPath, "include", "c++", "v1"), CompileEnvironment));
+						}
 					}
 
 					Arguments.Add("-fno-math-errno");               // do not assume that math ops have side effects
@@ -227,7 +245,7 @@ namespace UnrealBuildTool
 		{
 			if (TargetPlatform == UnrealTargetPlatform.Linux)
 			{
-				return GetForceIncludeFileArgument(ForceIncludeFile, CompileEnvironment);
+				return base.GetForceIncludeFileArgument(ForceIncludeFile, CompileEnvironment);
 			}
 			else
 			{
@@ -240,19 +258,31 @@ namespace UnrealBuildTool
 			FileItem fileItem = base.GetCompileArguments_FileType(CompileEnvironment, SourceFile, OutputDir, Arguments, CompileAction, CompileResult);
 
 			Arguments.Add($"-Xiwyu --write_json_path=\"{fileItem.AbsolutePath.Replace('\\', '/')}\"");
-			if (SourceFile.HasExtension(".cpp"))
+			bool bIsHeaderCpp = SourceFile.HasExtension(".cpp") && SourceFile.Name.EndsWith(".h.cpp", StringComparison.Ordinal);
+			if (SourceFile.HasExtension(".cpp") && !bIsHeaderCpp)
 			{
 				if (CompileEnvironment.FileInlineSourceMap.TryGetValue(SourceFile, out HashSet<FileItem>? InlinedFiles))
 				{
 					foreach (FileItem InlinedFile in InlinedFiles)
 					{
-						Arguments.Add($"-Xiwyu --check_also={InlinedFile.FullName.Replace('\\', '/')}");
+						Arguments.Add($"-Xiwyu --check_also=\"{InlinedFile.FullName.Replace('\\', '/')}\"");
+					}
+				}
+
+				if (SourceFile.Name != "SingleFile.cpp" && !SourceFile.Name.EndsWith(".gen.cpp", StringComparison.Ordinal))
+				{
+					foreach (string include in CompileEnvironment.MetadataCache.GetHeaderIncludes(SourceFile))
+					{
+						if (include.EndsWith(".ipp", StringComparison.Ordinal))
+						{
+							Arguments.Add($"-Xiwyu --check_also=*/{include.Replace('\\', '/')}");
+						}
 					}
 				}
 			}
 			else
 			{
-				// We want to build header files first
+				// We want to build header files (and .h.cpp wrappers) first
 				CompileAction.bIsHighPriority = true;
 				Arguments.Add($"-Xiwyu --check_also=*/{SourceFile.Location.GetFileNameWithoutAnyExtensions()}.generated.h");
 			}
@@ -265,7 +295,7 @@ namespace UnrealBuildTool
 
 			if (TargetPlatform == UnrealTargetPlatform.Win64)
 			{
-				result = result.Replace("-MD", "/clang:-MD").Replace("-MF", "/clang:-MF");
+				result = result.Replace("-MD", "/clang:-MD", StringComparison.Ordinal).Replace("-MF", "/clang:-MF", StringComparison.Ordinal);
 			}
 			return result;
 		}

@@ -83,66 +83,66 @@ bool DisplayClusterProjectionDomeprojectionLibraryDX11::Initialize()
 				// dpCreateContextD3D11
 				dpCreateContextFunc = (dpCreateContextD3D11)FPlatformProcess::GetDllExport((HMODULE)DllHandle, TEXT("dpCreateContextD3D11"));
 				check(dpCreateContextFunc);
-				UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Domeprojection API: %s - %s."), TEXT("dpCreateContextD3D11"), dpCreateContextFunc ? *StrOk : *StrFail);
+				UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "Domeprojection API: %ls - %ls.", TEXT("dpCreateContextD3D11"), dpCreateContextFunc ? *StrOk : *StrFail);
 
 				// dpDestroyContextD3D11
 				dpDestroyContextFunc = (dpDestroyContextD3D11)FPlatformProcess::GetDllExport((HMODULE)DllHandle, TEXT("dpDestroyContextD3D11"));
 				check(dpDestroyContextFunc);
-				UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Domeprojection API: %s - %s."), TEXT("dpDestroyContextD3D11"), dpDestroyContextFunc ? *StrOk : *StrFail);
+				UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "Domeprojection API: %ls - %ls.", TEXT("dpDestroyContextD3D11"), dpDestroyContextFunc ? *StrOk : *StrFail);
 
 				// dpLoadConfigurationFromFileD3D11
 				dpLoadConfigurationFromFileFunc = (dpLoadConfigurationFromFileD3D11)FPlatformProcess::GetDllExport((HMODULE)DllHandle, TEXT("dpLoadConfigurationFromFileD3D11"));
 				check(dpLoadConfigurationFromFileFunc);
-				UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Domeprojection API: %s - %s."), TEXT("dpLoadConfigurationFromFileD3D11"), dpLoadConfigurationFromFileFunc ? *StrOk : *StrFail);
+				UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "Domeprojection API: %ls - %ls.", TEXT("dpLoadConfigurationFromFileD3D11"), dpLoadConfigurationFromFileFunc ? *StrOk : *StrFail);
 
 				// dpSetClippingPlanesD3D11
 				dpSetClippingPlanesFunc = (dpSetClippingPlanesD3D11)FPlatformProcess::GetDllExport((HMODULE)DllHandle, TEXT("dpSetClippingPlanesD3D11"));
 				check(dpSetClippingPlanesFunc);
-				UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Domeprojection API: %s - %s."), TEXT("dpSetClippingPlanesD3D11"), dpSetClippingPlanesFunc ? *StrOk : *StrFail);
+				UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "Domeprojection API: %ls - %ls.", TEXT("dpSetClippingPlanesD3D11"), dpSetClippingPlanesFunc ? *StrOk : *StrFail);
 
 				// dpSetActiveChannelD3D11
 				dpSetActiveChannelFunc = (dpSetActiveChannelD3D11)FPlatformProcess::GetDllExport((HMODULE)DllHandle, TEXT("dpSetActiveChannelD3D11"));
 				check(dpSetActiveChannelFunc);
-				UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Domeprojection API: %s - %s."), TEXT("dpSetActiveChannelD3D11"), dpSetActiveChannelFunc ? *StrOk : *StrFail);
+				UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "Domeprojection API: %ls - %ls.", TEXT("dpSetActiveChannelD3D11"), dpSetActiveChannelFunc ? *StrOk : *StrFail);
 
 				// dpSetCorrectionPassD3D11
 				dpSetCorrectionPassFunc = (dpSetCorrectionPassD3D11)FPlatformProcess::GetDllExport((HMODULE)DllHandle, TEXT("dpSetCorrectionPassD3D11"));
 				check(dpSetCorrectionPassFunc);
-				UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Domeprojection API: %s - %s."), TEXT("dpSetCorrectionPassD3D11"), dpSetCorrectionPassFunc ? *StrOk : *StrFail);
+				UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "Domeprojection API: %ls - %ls.", TEXT("dpSetCorrectionPassD3D11"), dpSetCorrectionPassFunc ? *StrOk : *StrFail);
 
 				// dpSetCorrectionPassD3D11_1
 				dpSetCorrectionPass1Func = (dpSetCorrectionPassD3D11_1)FPlatformProcess::GetDllExport((HMODULE)DllHandle, TEXT("dpSetCorrectionPassD3D11_1"));
 				check(dpSetCorrectionPass1Func);
-				UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Domeprojection API: %s - %s."), TEXT("dpSetCorrectionPassD3D11_1"), dpSetCorrectionPass1Func ? *StrOk : *StrFail);
+				UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "Domeprojection API: %ls - %ls.", TEXT("dpSetCorrectionPassD3D11_1"), dpSetCorrectionPass1Func ? *StrOk : *StrFail);
 
 				// dpSetFlipWarpmeshVerticesYD3D11
 				dpSetFlipWarpmeshVerticesYFunc = (dpSetFlipWarpmeshVerticesYD3D11)FPlatformProcess::GetDllExport((HMODULE)DllHandle, TEXT("dpSetFlipWarpmeshVerticesYD3D11"));
 				check(dpSetFlipWarpmeshVerticesYFunc);
-				UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Domeprojection API: %s - %s."), TEXT("dpSetFlipWarpmeshVerticesYD3D11"), dpSetFlipWarpmeshVerticesYFunc ? *StrOk : *StrFail);
+				UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "Domeprojection API: %ls - %ls.", TEXT("dpSetFlipWarpmeshVerticesYD3D11"), dpSetFlipWarpmeshVerticesYFunc ? *StrOk : *StrFail);
 
 				// dpSetFlipWarpmeshTexcoordsVD3D11
 				dpSetFlipWarpmeshTexcoordsVFunc = (dpSetFlipWarpmeshTexcoordsVD3D11)FPlatformProcess::GetDllExport((HMODULE)DllHandle, TEXT("dpSetFlipWarpmeshTexcoordsVD3D11"));
 				check(dpSetFlipWarpmeshTexcoordsVFunc);
-				UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Domeprojection API: %s - %s."), TEXT("dpSetFlipWarpmeshTexcoordsVD3D11"), dpSetFlipWarpmeshTexcoordsVFunc ? *StrOk : *StrFail);
+				UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "Domeprojection API: %ls - %ls.", TEXT("dpSetFlipWarpmeshTexcoordsVD3D11"), dpSetFlipWarpmeshTexcoordsVFunc ? *StrOk : *StrFail);
 
 				// dpPreDrawD3D11_1
 				dpPreDrawFunc = (dpPreDrawD3D11_1)FPlatformProcess::GetDllExport((HMODULE)DllHandle, TEXT("dpPreDrawD3D11_1"));
 				check(dpPreDrawFunc);
-				UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Domeprojection API: %s - %s."), TEXT("dpPreDrawD3D11_1"), dpPreDrawFunc ? *StrOk : *StrFail);
+				UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "Domeprojection API: %ls - %ls.", TEXT("dpPreDrawD3D11_1"), dpPreDrawFunc ? *StrOk : *StrFail);
 
 				// dpPostDrawD3D11
 				dpPostDrawFunc = (dpPostDrawD3D11)FPlatformProcess::GetDllExport((HMODULE)DllHandle, TEXT("dpPostDrawD3D11"));
 				check(dpPostDrawFunc);
-				UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Domeprojection API: %s - %s."), TEXT("dpPostDrawD3D11"), dpPostDrawFunc ? *StrOk : *StrFail);
+				UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "Domeprojection API: %ls - %ls.", TEXT("dpPostDrawD3D11"), dpPostDrawFunc ? *StrOk : *StrFail);
 
 				// dpGetOrientation
 				dpGetOrientationFunc = (dpGetOrientation)FPlatformProcess::GetDllExport((HMODULE)DllHandle, TEXT("dpGetOrientation"));
 				check(dpGetOrientationFunc);
-				UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Domeprojection API: %s - %s."), TEXT("dpGetOrientation"), dpGetOrientationFunc ? *StrOk : *StrFail);
+				UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "Domeprojection API: %ls - %ls.", TEXT("dpGetOrientation"), dpGetOrientationFunc ? *StrOk : *StrFail);
 			}
 			else
 			{
-				UE_LOG(LogDisplayClusterProjectionDomeprojection, Error, TEXT("Couldn't initialize Domeprojection API. No <%s> library found."), *DllPath);
+				UE_LOGF(LogDisplayClusterProjectionDomeprojection, Error, "Couldn't initialize Domeprojection API. No <%ls> library found.", *DllPath);
 				return false;
 			}
 		}

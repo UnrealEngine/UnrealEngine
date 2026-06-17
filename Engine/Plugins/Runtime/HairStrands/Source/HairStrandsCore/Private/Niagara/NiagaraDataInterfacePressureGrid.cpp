@@ -16,6 +16,7 @@
 #include "ShaderParameterStruct.h"
 #include "GlobalShader.h"
 #include "PipelineStateCache.h"
+#include "ShaderCompilerCore.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfacePressureGrid)
 

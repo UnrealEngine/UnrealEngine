@@ -37,13 +37,13 @@ bool BuildIREEShaderParametersMetadata(const FString& Filepath, FIREEDriverRDGSh
 	FString Filedata;
 	if (!FFileHelper::LoadFileToString(Filedata, *Filepath))
 	{
-		UE_LOG(LogIREEDriverRDG, Log, TEXT("Could not load file to string: %s"), *Filepath);
+		UE_LOGF(LogIREEDriverRDG, Log, "Could not load file to string: %ls", *Filepath);
 		return false;
 	}
 
 	if (Filedata.IsEmpty())
 	{
-		UE_LOG(LogIREEDriverRDG, Log, TEXT("File %s is empty!"), *Filepath);
+		UE_LOGF(LogIREEDriverRDG, Log, "File %ls is empty!", *Filepath);
 		return false;
 	}
 
@@ -52,7 +52,7 @@ bool BuildIREEShaderParametersMetadata(const FString& Filepath, FIREEDriverRDGSh
 
 	if (Lines.IsEmpty())
 	{
-		UE_LOG(LogIREEDriverRDG, Log, TEXT("No file content: %s"), *Filepath);
+		UE_LOGF(LogIREEDriverRDG, Log, "No file content: %ls", *Filepath);
 		return false;
 	}
 
@@ -64,7 +64,7 @@ bool BuildIREEShaderParametersMetadata(const FString& Filepath, FIREEDriverRDGSh
 
 		if (Row.Num() != NUM_COLUMNS)
 		{
-			UE_LOG(LogIREEDriverRDG, Log, TEXT("Expected %d elements"), NUM_COLUMNS);
+			UE_LOGF(LogIREEDriverRDG, Log, "Expected %d elements", NUM_COLUMNS);
 			return false;
 		}
 

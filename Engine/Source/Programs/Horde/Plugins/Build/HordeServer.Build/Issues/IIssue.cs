@@ -109,6 +109,31 @@ namespace HordeServer.Issues
 		public CommitId? FixCommitId { get; }
 
 		/// <summary>
+		/// Root commit for this issue
+		/// </summary>
+		public CommitId? RootCommitId { get; }
+
+		/// <summary>
+		/// User to provide the root cause analysis for this issue
+		/// </summary>
+		public UserId? RootCauseOwnerId { get; }
+
+		/// <summary>
+		/// Root cause category for this issue
+		/// </summary>
+		public string? RootCauseCategory { get; }
+
+		/// <summary>
+		/// Root cause summary for this issue
+		/// </summary>
+		public string? RootCauseSummary { get; }
+
+		/// <summary>
+		/// An issue id that is marked as a duplicate
+		/// </summary>
+		public int? DuplicateIssueId { get; }
+
+		/// <summary>
 		/// Whether the issue is marked fixed as systemic
 		/// </summary>
 		public bool FixSystemic { get; }

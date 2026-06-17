@@ -5,10 +5,12 @@
 #include "Containers/Array.h"
 #include "Templates/SharedPointer.h"
 
-class UChaosClothAssetBase;
+#include "ChaosClothAsset/ClothAssetBase.h"
+
 class USkinnedMeshComponent;
 struct FManagedArrayCollection;
 struct FReferenceSkeleton;
+struct FChaosClothSimulationModel;
 enum class EClothingTeleportMode : uint8;
 
 namespace UE::Chaos::ClothAsset
@@ -30,8 +32,23 @@ namespace UE::Chaos::ClothAsset
 		/** Return the list of cloth/outfit assets in use by this adapter. */
 		virtual TArray<const UChaosClothAssetBase*> GetAssets() const = 0;
 
+		/** Return the cloth simulation model at ModelIndex for Asset. */
+		virtual TSharedPtr<const FChaosClothSimulationModel> GetActiveClothSimulationModel(const UChaosClothAssetBase* Asset, int32 ModelIndex) const
+		{
+			return Asset ? Asset->GetClothSimulationModel(ModelIndex) : nullptr;
+		}
+		
 		/** Return the index of the model assigned to the render section, or INDEX_NONE when the model shouldn't be simulated. */
 		virtual int32 GetSimulationGroupId(const UChaosClothAssetBase* Asset, int32 ModelId) const = 0;
+
+		/**
+		 * Return the next SimulationGroupId when multiple group IDs are sharing the same simulated cloth,
+		 * or INDEX_NONE when SimulationGroupId is the last linked element.
+		 * Use GetSimulationGroupId() to get the initial ID, and call GetNextLinkedSimulationGroupId() with the previous ID
+		 * to retrieve the subsequent linked IDs.
+		 * This function allows for a single simulated cloth to update multiple simulation data slots.
+		 */
+		virtual int32 GetNextLinkedSimulationGroupId(int32 PrevSimulationGroupId) const { return INDEX_NONE; }
 
 		/** Return the reference skeleton as passed to the component renderer. */
 		virtual const FReferenceSkeleton* GetReferenceSkeleton() const = 0;
@@ -59,6 +76,9 @@ namespace UE::Chaos::ClothAsset
 
 		/** Return the runtime solver property collections. */
 		virtual const TArray<TSharedPtr<const FManagedArrayCollection>>& GetSolverPropertyCollections() const = 0;
+
+		/** Clear all property collections dirty flags. This is handled by the simulation proxy once the collections have been copied. */
+		virtual void ClearPropertyCollectionsDirtyFlags(int32 LodIndex) const {}
 
 		/** Return true when any of the simulated assets LOD models have valid simulation data, or false otherwise. */
 		virtual bool HasAnySimulationMeshData(int32 LodIndex) const = 0;

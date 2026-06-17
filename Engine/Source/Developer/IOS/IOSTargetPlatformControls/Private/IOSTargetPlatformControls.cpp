@@ -90,7 +90,7 @@ static FString OutputMessage;
 static void OnOutput(FString Message)
 {
     OutputMessage += Message;
-    UE_LOG(LogTemp, Display, TEXT("%s\n"), *Message);
+    UE_LOGF(LogTemp, Display, "%ls\n", *Message);
 }
 
 bool FIOSTargetPlatformControls::IsSdkInstalled(bool bProjectHasCode, FString& OutTutorialPath) const
@@ -110,7 +110,7 @@ bool FIOSTargetPlatformControls::IsSdkInstalled(bool bProjectHasCode, FString& O
 		FPlatformProcess::Sleep(0.01f);
 	}
 	int RetCode = IPPProcess->GetReturnCode();
-//	UE_LOG(LogTemp, Display, TEXT("%s"), *OutputMessage);
+//	UE_LOGF(LogTemp, Display, "%ls", *OutputMessage);
 
 	bool biOSSDKInstalled = IFileManager::Get().DirectoryExists(*OutputMessage);
 #else
@@ -266,7 +266,7 @@ int32 FIOSTargetPlatformControls::CheckRequirements(bool bProjectHasCode, EBuild
 #if PLATFORM_MAC
     FString CmdExe = TEXT("/bin/sh");
     FString ScriptPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Build/BatchFiles/RunDotnet.sh"));
-    FString IPPPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/DotNET/IOS/IPhonePackager.exe"));
+    FString IPPPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/DotNET/IOS/IPhonePackagerCLI.dll"));
 	FString CommandLine = FString::Printf(TEXT("\"%s\" \"%s\" Validate Engine -project \"%s\" -bundlename \"%s\" -teamID \"%s\" %s %s"), *ScriptPath, *IPPPath, *ProjectPath, *(BundleIdentifier), *(TeamID), (bForDistribtion ? TEXT("-distribution") : TEXT("")), bAutomaticSigning ? TEXT("-autosigning") : TEXT(""));
 #else
 	FString CmdExe = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/DotNET/IOS/IPhonePackager.exe"));
@@ -298,7 +298,7 @@ int32 FIOSTargetPlatformControls::CheckRequirements(bool bProjectHasCode, EBuild
 		FPlatformProcess::Sleep(0.01f);
 	}
 	int RetCode = IPPProcess->GetReturnCode();
-//	UE_LOG(LogTemp, Display, TEXT("%s"), *OutputMessage);
+//	UE_LOGF(LogTemp, Display, "%ls", *OutputMessage);
 	if (RetCode == 14)
 	{
 		OutTutorialPath = FString("/Engine/Tutorial/Mobile/CreatingInfoPlist.CreatingInfoPlist");
@@ -437,20 +437,18 @@ static bool SupportsMetal()
 	return bSupportsMetal;
 }
 
-static bool SupportsMetalMRT()
+static bool SupportsMetalMobileSM5()
 {
-	// default to NOT supporting metal MRT
-	bool bSupportsMetalMRT = false;
-	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMRT"), bSupportsMetalMRT, GEngineIni);
-	return bSupportsMetalMRT;
+	bool bSupportsMetalMobileSM5 = false;
+	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMobileSM5"), bSupportsMetalMobileSM5, GEngineIni);
+	return bSupportsMetalMobileSM5;
 }
 
-static bool SupportsA8Devices()
+static bool SupportsMetalMobileSM6()
 {
-    // default to NOT supporting A8 devices
-    bool bSupportAppleA8 = false;
-    GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportAppleA8"), bSupportAppleA8, GEngineIni);
-    return bSupportAppleA8;
+	bool bSupportsMetalMobileSM6 = false;
+	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMobileSM6"), bSupportsMetalMobileSM6, GEngineIni);
+	return bSupportsMetalMobileSM6;
 }
 
 void FIOSTargetPlatformControls::GetPlatformSpecificProjectAnalytics( TArray<FAnalyticsEventAttribute>& AnalyticsParamArray ) const
@@ -458,7 +456,8 @@ void FIOSTargetPlatformControls::GetPlatformSpecificProjectAnalytics( TArray<FAn
 	TNonDesktopTargetPlatformControlsBase<FIOSPlatformProperties>::GetPlatformSpecificProjectAnalytics( AnalyticsParamArray );
 
 	AppendAnalyticsEventAttributeArray(AnalyticsParamArray,
-		TEXT("SupportsMetalMRT"), SupportsMetalMRT()
+		TEXT("SupportsMetalMobileSM5"), SupportsMetalMobileSM5(),
+		TEXT("SupportsMetalMobileSM6"), SupportsMetalMobileSM6()
 	);
 }
 
@@ -512,9 +511,8 @@ void FIOSTargetPlatformControls::GetTextureFormats( const UTexture* Texture, TAr
 	if (TextureFormatNames.Num() == 0)
 	{
         int32 BlockSize = 1;
-		// Compressed volume textures require MTLGPUFamilyApple3 or later
-		// min spec for TVOS is AppleTV HD which is MTLGPUFamilyApple2 (A8)
-		bool bSupportCompressedVolumeTexture = !bIsTVOS && !SupportsA8Devices();
+		// Compressed volume textures require MTLGPUFamilyApple3 or later which is our minimal supported
+		bool bSupportCompressedVolumeTexture = true;
 		bool bSupportFilteredFloat32Textures = false;
 		GetDefaultTextureFormatNamePerLayer(TextureFormatNames, this->GetTargetPlatformSettings(), this, Texture, bSupportCompressedVolumeTexture, BlockSize, bSupportFilteredFloat32Textures);
 	}
@@ -561,9 +559,6 @@ void FIOSTargetPlatformControls::GetTextureFormats( const UTexture* Texture, TAr
 		}
 	}
 
-	bool bEnableSimulatorSupport = false;
-	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bEnableSimulatorSupport"), bEnableSimulatorSupport, GEngineIni);
-
 	for (FName& TextureFormatName : OutFormats.Last())
 	{
 		if (Texture->GetTextureClass() == ETextureClass::Cube) 
@@ -576,32 +571,6 @@ void FIOSTargetPlatformControls::GetTextureFormats( const UTexture* Texture, TAr
 				TextureFormatName = FName(TEXT("ETC2_RGBA"));
 			}
 		}
-
-		// Currently (Xcode14), the iOS Simulator does not support compressed Volume textures.
-		if (bEnableSimulatorSupport && Texture->GetTextureClass() == ETextureClass::Volume)
-		{
-			FTextureFormatSettings FormatSettings;
-			Texture->GetDefaultFormatSettings(FormatSettings);
-			TextureFormatName = FName(TEXT("RGB8"));
-		}
-	}
-}
-
-void FIOSTargetPlatformControls::GetAllTextureFormats(TArray<FName>& OutFormats) const 
-{
-	bool bFoundRemap = false;
-
-	GetAllDefaultTextureFormats(this->GetTargetPlatformSettings(), OutFormats);
-
-	for (int32 RemapIndex = 0; RemapIndex < UE_ARRAY_COUNT(FormatRemap); RemapIndex += 2)
-	{
-		OutFormats.Remove(FormatRemap[RemapIndex+0]);
-	}
-
-	// include the formats we want
-	for (int32 RemapIndex = 0; RemapIndex < UE_ARRAY_COUNT(FormatRemap); RemapIndex += 2)
-	{
-		OutFormats.AddUnique(FormatRemap[RemapIndex + 1]);
 	}
 }
 

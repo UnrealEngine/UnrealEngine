@@ -22,10 +22,10 @@ struct FActorDesc
 {
 	GENERATED_USTRUCT_BODY()
 
-	FActorDesc();
+	ENGINE_API FActorDesc();
 
 #if WITH_EDITOR
-	FActorDesc(const FWorldPartitionActorDescInstance& InActorDesc);
+	ENGINE_API FActorDesc(const FWorldPartitionActorDescInstance& InActorDesc);
 #endif
 
 	/** The actor GUID of this descriptor. */
@@ -159,8 +159,14 @@ public:
 	static bool GetActorDescsForActors(const TArray<AActor*>& InActors, TArray<FActorDesc>& OutActorDescs);
 
 	/**
-	 * Returns the Data Layer Manager for this object.
+	 * Returns the Data Layer Manager for the current world context.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "World Partition", meta = (WorldContext = "WorldContextObject"))
 	static UDataLayerManager* GetDataLayerManager(class UObject* WorldContextObject);
+
+	/**
+	 * Returns the Data Layer Manager for the provided object.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "World Partition")
+	static UDataLayerManager* GetDataLayerManagerForObject(class UObject* Object);
 };

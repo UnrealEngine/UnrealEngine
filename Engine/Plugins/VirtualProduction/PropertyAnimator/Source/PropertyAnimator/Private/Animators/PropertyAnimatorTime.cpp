@@ -20,7 +20,7 @@ bool UPropertyAnimatorTime::EvaluateProperty(const FPropertyAnimatorCoreData& In
 	const double TimeElapsed = InParameters.GetValueDouble(TimeElapsedParameterName).GetValue();
 	const double Frequency = InParameters.GetValueDouble(FrequencyParameterName).GetValue();
 	const double TimePeriod = 1.f / Frequency;
-	const double TimeProgress = FMath::Fmod(TimeElapsed, TimePeriod);
+	const double TimeProgress = FMath::Wrap(TimeElapsed, 0.0, TimePeriod);
 	const float NormalizedValue = FMath::GetMappedRangeValueClamped(FVector2f(0, TimePeriod), FVector2f(0, 1), TimeProgress);
 
 	InParameters.AddProperty(AlphaParameterName, EPropertyBagPropertyType::Float);

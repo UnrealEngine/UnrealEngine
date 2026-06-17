@@ -18,7 +18,11 @@
 #include "IStructureDataProvider.h"
 #include "Misc/ConfigCacheIni.h"
 #include "StructUtilsDelegates.h"
+#include "StructUtilsMetadata.h"
 #include "SInstancedStructPicker.h"
+#include "StructUtils/InstancedStructContainer.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "StructUtilsEditor"
 
@@ -207,6 +211,11 @@ TArray<TWeakObjectPtr<const UStruct>> FInstancedStructDataDetails::GetInstanceTy
 {
 	TArray<TWeakObjectPtr<const UStruct>> Result;
 	
+	if (!StructProperty.IsValid() || !StructProperty->IsValidHandle())
+	{
+		return Result;
+	}
+	
 	StructProperty->EnumerateConstRawData([&Result](const void* RawData, const int32 /*DataIndex*/, const int32 /*NumDatas*/)
 	{
 		TWeakObjectPtr<const UStruct>& Type = Result.AddDefaulted_GetRef();
@@ -283,7 +292,74 @@ void FInstancedStructDataDetails::GetPropertyGroups(
 void FInstancedStructDataDetails::OnStructLayoutChanges()
 {
 	bCanHandleStructValuePostChange = false;
-	OnRegenerateChildren.ExecuteIfBound();
+	bStructChangeDetected = true;
+}
+
+FInstancedStructDataWithHeaderDetails::FInstancedStructDataWithHeaderDetails(TSharedPtr<IPropertyHandle> InStructProperty)
+	: FInstancedStructDataDetails(InStructProperty)
+{
+}
+
+void FInstancedStructDataWithHeaderDetails::GenerateHeaderRowContent(FDetailWidgetRow& NodeRow)
+{
+	FInstancedStructDataDetails::GenerateHeaderRowContent(NodeRow);
+
+	// Use EnumerateConstRawData instead of GetValueData to support multi-object editing.
+	// GetValueData requires byte-identical data across all objects, but we only need the struct type for the display name.
+	const UScriptStruct* CommonStructType = nullptr;
+	bool bAllSameType = true;
+	StructProperty->EnumerateConstRawData([&CommonStructType, &bAllSameType](const void* RawData, const int32 /*DataIndex*/, const int32 /*NumDatas*/)
+	{
+		if (const FInstancedStruct* StructData = static_cast<const FInstancedStruct*>(RawData))
+		{
+			if (const UScriptStruct* StructType = StructData->GetScriptStruct())
+			{
+				if (CommonStructType == nullptr)
+				{
+					CommonStructType = StructType;
+				}
+				else if (CommonStructType != StructType)
+				{
+					bAllSameType = false;
+					return false;
+				}
+			}
+			else
+			{
+				return false;
+			}
+		}
+			
+		return true;
+	});
+
+	if (CommonStructType && bAllSameType)
+	{
+		NodeRow.WholeRowWidget.Widget = SNew(SBox)
+		.Padding(4.f, 0.f, 0.f, 0.f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(CommonStructType->GetDisplayNameText())
+			.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
+			.Font(FAppStyle::Get().GetFontStyle("DetailsView.CategoryFontStyle"))
+		];
+	}
+}
+
+FInstancedStructArrayBuilder::FInstancedStructArrayBuilder(TSharedRef<IPropertyHandle> InArrayHandle)
+	: FDetailArrayBuilder(InArrayHandle, false, false, false)
+{
+}
+
+void FInstancedStructArrayBuilder::GenerateHeaderRowContent(FDetailWidgetRow& NodeRow)
+{
+	FDetailArrayBuilder::GenerateHeaderRowContent(NodeRow);
+}
+
+void FInstancedStructArrayBuilder::GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder)
+{
+	FDetailArrayBuilder::GenerateChildContent(ChildrenBuilder);
 }
 
 void FInstancedStructDataDetails::OnStructHandlePostChange()
@@ -293,6 +369,7 @@ void FInstancedStructDataDetails::OnStructHandlePostChange()
 		TArray<TWeakObjectPtr<const UStruct>> InstanceTypes = GetInstanceTypes();
 		if (InstanceTypes != CachedInstanceTypes)
 		{
+			bStructChangeDetected = false;
 			OnRegenerateChildren.ExecuteIfBound();
 		}
 	}
@@ -351,8 +428,7 @@ void FInstancedStructDataDetails::GenerateChildContent(IDetailChildrenBuilder& C
 	CachedInstanceTypes = GetInstanceTypes();
 }
 
-void FInstancedStructDataDetails::AddChildRows(IDetailChildrenBuilder& ChildBuilder,
-	const TArray<TSharedPtr<IPropertyHandle>>& ChildProperties)
+void FInstancedStructDataDetails::AddChildRows(IDetailChildrenBuilder& ChildBuilder, const TArray<TSharedPtr<IPropertyHandle>>& ChildProperties)
 {
 	// Properties may have Category metadata. If that's the case, they should be added under groups.
 	TMap<TSharedPtr<IPropertyHandle>, IDetailGroup*> PropertyToGroup;
@@ -360,18 +436,24 @@ void FInstancedStructDataDetails::AddChildRows(IDetailChildrenBuilder& ChildBuil
 
 	for (TSharedPtr<IPropertyHandle> ChildHandle : ChildProperties)
 	{
-		// If the property has a group, add it under the group. Otherwise, just add it normally via the builder.
-		IDetailGroup** PropertyGroup = PropertyToGroup.Find(ChildHandle);
-		if (PropertyGroup && *PropertyGroup)
-		{
-			IDetailPropertyRow& Row = (*PropertyGroup)->AddPropertyRow(ChildHandle.ToSharedRef());
-			OnChildRowAdded(Row);
-		}
-		else
-		{
-			IDetailPropertyRow& Row = ChildBuilder.AddProperty(ChildHandle.ToSharedRef());
-			OnChildRowAdded(Row);
-		}
+		IDetailGroup** PropertyGroupPtr = PropertyToGroup.Find(ChildHandle);
+		IDetailGroup* PropertyGroup = PropertyGroupPtr ? *PropertyGroupPtr : nullptr;
+		AddChildRow(ChildBuilder, ChildHandle, PropertyGroup);
+	}
+}
+
+void FInstancedStructDataDetails::AddChildRow(IDetailChildrenBuilder& ChildBuilder, TSharedPtr<IPropertyHandle> ChildHandle, IDetailGroup* PropertyGroup)
+{
+	// If the property has a group, add it under the group. Otherwise, just add it normally via the builder.
+	if (PropertyGroup)
+	{
+		IDetailPropertyRow& Row = PropertyGroup->AddPropertyRow(ChildHandle.ToSharedRef());
+		OnChildRowAdded(Row);
+	}
+	else
+	{
+		IDetailPropertyRow& Row = ChildBuilder.AddProperty(ChildHandle.ToSharedRef());
+		OnChildRowAdded(Row);
 	}
 }
 
@@ -379,8 +461,9 @@ void FInstancedStructDataDetails::Tick(float DeltaTime)
 {
 	// If the instance types change (e.g. due to selecting new struct type), we'll need to update the layout.
 	TArray<TWeakObjectPtr<const UStruct>> InstanceTypes = GetInstanceTypes();
-	if (InstanceTypes != CachedInstanceTypes)
+	if (bStructChangeDetected || InstanceTypes != CachedInstanceTypes)
 	{
+		bStructChangeDetected = false;
 		OnRegenerateChildren.ExecuteIfBound();
 	}
 }
@@ -414,20 +497,23 @@ void FInstancedStructDetails::CustomizeHeader(TSharedRef<class IPropertyHandle> 
 
 	OnObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddSP(this, &FInstancedStructDetails::OnObjectsReinstanced);
 
-	HeaderRow
-		.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FInstancedStructDetails::OnCopyInstancedStruct)))
-		.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FInstancedStructDetails::OnPasteInstancedStruct), FCanExecuteAction::CreateSP(this, &FInstancedStructDetails::CanPasteInstancedStruct)))
-		.NameContent()
-		[
-			StructPropertyHandle->CreatePropertyNameWidget()
-		]
-		.ValueContent()
-		.MinDesiredWidth(250.f)
-		.VAlign(VAlign_Center)
-		[
-			SAssignNew(StructPicker, SInstancedStructPicker, StructProperty, PropUtils)
-		]
-		.IsEnabled(StructProperty->IsEditable());
+	if (!StructProperty->HasMetaData(UE::StructUtils::Metadata::HideStructTypeName) || StructProperty->GetMetaData(UE::StructUtils::Metadata::HideStructTypeName) == TEXT("false"))
+	{
+		HeaderRow
+			.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FInstancedStructDetails::OnCopyInstancedStruct)))
+			.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FInstancedStructDetails::OnPasteInstancedStruct), FCanExecuteAction::CreateSP(this, &FInstancedStructDetails::CanPasteInstancedStruct)))
+			.NameContent()
+			[
+				StructPropertyHandle->CreatePropertyNameWidget()
+			]
+			.ValueContent()
+			.MinDesiredWidth(250.f)
+			.VAlign(VAlign_Center)
+			[
+				SAssignNew(StructPicker, SInstancedStructPicker, StructProperty, PropUtils)
+			]
+			.IsEnabled(StructProperty->IsEditable());
+	}
 }
 
 void FInstancedStructDetails::OnCopyInstancedStruct() const
@@ -505,6 +591,37 @@ void FInstancedStructDetails::CustomizeChildren(TSharedRef<class IPropertyHandle
 {
 	TSharedRef<FInstancedStructDataDetails> DataDetails = MakeShared<FInstancedStructDataDetails>(StructPropertyHandle);
 	StructBuilder.AddCustomBuilder(DataDetails);
+}
+
+TSharedRef<IPropertyTypeCustomization> FInstancedStructArrayDetails::MakeInstance()
+{
+	return MakeShared<FInstancedStructArrayDetails>();
+}
+
+void FInstancedStructArrayDetails::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow,	IPropertyTypeCustomizationUtils& CustomizationUtils)
+{
+	// Leaving empty so no header is displayed
+}
+
+void FInstancedStructArrayDetails::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
+{	
+	TSharedPtr<IPropertyHandle> ValuesHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FInstancedStructArray, Values));
+	
+	TSharedPtr<IPropertyHandleArray> ArrayHandle = ValuesHandle->AsArray();
+	
+	if (!ArrayHandle.IsValid())
+	{
+		return;
+	}
+	
+	TSharedRef<FInstancedStructArrayBuilder> ArrayBuilder = MakeShared<FInstancedStructArrayBuilder>(ValuesHandle.ToSharedRef());
+	ArrayBuilder->OnGenerateArrayElementWidget(FOnGenerateArrayElementWidget::CreateSP(this, &FInstancedStructArrayDetails::OnGenerateArrayElementWidget));
+	ChildBuilder.AddCustomBuilder(ArrayBuilder);
+}
+
+void FInstancedStructArrayDetails::OnGenerateArrayElementWidget(TSharedRef<IPropertyHandle> PropertyHandle, int32 Index, IDetailChildrenBuilder& DetailChildrenBuilder)
+{
+	DetailChildrenBuilder.AddCustomBuilder(MakeShared<FInstancedStructDataWithHeaderDetails>(PropertyHandle));
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -37,9 +37,7 @@ enum class ECapType
 class FSweepGeneratorBase : public FMeshShapeGenerator
 {
 public:
-	virtual ~FSweepGeneratorBase()
-	{
-	}
+	virtual ~FSweepGeneratorBase() = default;
 
 	/** If true, each quad gets a separate polygroup */
 	bool bPolygroupPerQuad = false;

@@ -3,13 +3,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
 using System.Xml.Serialization;
 using System.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using UnrealBuildBase;
 
 namespace AutomationTool
 {
@@ -90,7 +90,7 @@ namespace AutomationTool
 		/// <param name="HashType"></param>
 		public bool AddFile(FileReference InPath, HashCollection.HashType HashType)
 		{
-			var Fi = new FileInfo(InPath.FullName);
+			FileInfo Fi = new FileInfo(InPath.FullName);
 
 			if (!Fi.Exists)
 			{
@@ -116,7 +116,7 @@ namespace AutomationTool
 		/// <param name="HashType"></param>
 		public bool AddFiles(IEnumerable<FileReference> Files, HashCollection.HashType HashType)
 		{
-			foreach (var File in Files)
+			foreach (FileReference File in Files)
 			{
 				if (!AddFile(File, HashType))
 				{
@@ -171,7 +171,7 @@ namespace AutomationTool
 		public void LogDifferences(HashCollection RHS)
 		{
 			ILogger Logger = Log.Logger;
-			foreach (var Entry in Hashes)
+			foreach (HashEntry Entry in Hashes)
 			{
 				if (!RHS.HasEntryForName(Entry.Name))
 				{
@@ -205,9 +205,9 @@ namespace AutomationTool
 		{
 			try
 			{
-				using (var stream = System.IO.File.OpenRead(InPath))
+				using (FileStream stream = System.IO.File.OpenRead(InPath))
 				{
-					var Serializer = new XmlSerializer(typeof(HashCollection));
+					XmlSerializer Serializer = new XmlSerializer(typeof(HashCollection));
 					return Serializer.Deserialize(stream) as HashCollection;
 				}
 			}
@@ -264,7 +264,7 @@ namespace AutomationTool
 		/// <param name="Project"></param>
 		/// <param name="HashType"></param>
 		/// <returns></returns>
-		public static bool AddCsProjectInfo(this HashCollection Hasher, CsProjectInfo Project, HashCollection.HashType HashType)
+		public static bool AddCsProjectInfo(this HashCollection Hasher, IDotnetProjectInfo Project, HashCollection.HashType HashType)
 		{
 			// Get the output assembly and pdb file
 			FileReference OutputFile;

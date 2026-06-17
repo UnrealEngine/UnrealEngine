@@ -4,6 +4,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Class.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/ObjectInstancingGraph.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
@@ -11,6 +12,7 @@
 #include "Misc/RuntimeErrors.h"
 #include "UObject/Stack.h"
 #include "UObject/OverridableManager.h"
+#include "VerseVM/VVMVerseHangDetection.h"
 
 #if WITH_EDITORONLY_DATA
 #include "UObject/InstanceDataObjectUtils.h"
@@ -40,6 +42,13 @@ public:
 		FFrame::KismetExecutionMessage(*Message.ToString(), Verbosity);
 	}
 
+#if UE_TRACK_ENSURE_OVERHEAD_DURING_SCRIPTS
+	static void HandleEnsureFailed(const ANSICHAR* /*Expr*/, const ANSICHAR* /*File*/, int32 /*Line*/, const TCHAR* /*Msg*/, const TCHAR* /*CombinedErrorMsg*/)
+	{
+		VerseHangDetection::EndOverheadScope();
+	}
+#endif // UE_TRACK_ENSURE_OVERHEAD_DURING_SCRIPTS
+
 	virtual void StartupModule() override
 	{
 		// Register all classes that have been loaded so far. This is required for CVars to work.		
@@ -58,8 +67,13 @@ public:
 		GetLoaderType = &GetLoaderTypeInternal;
 
 #if WITH_EDITORONLY_DATA
-		FCoreDelegates::OnPostEngineInit.AddStatic(&RegisterCustomLocalizationDataGathering);
+		FCoreDelegates::GetOnPostEngineInit().AddStatic(&RegisterCustomLocalizationDataGathering);
 #endif
+
+#if UE_TRACK_ENSURE_OVERHEAD_DURING_SCRIPTS
+		// Register ensure handler for time tracking during script execution.
+		FCoreDelegates::OnEnsureFailed.AddStatic(&FCoreUObjectModule::HandleEnsureFailed);
+#endif // UE_TRACK_ENSURE_OVERHEAD_DURING_SCRIPTS
 
 		// Register the script callstack callback to the runtime error logging
 #if UE_RAISE_RUNTIME_ERRORS
@@ -109,9 +123,9 @@ IMPLEMENT_MODULE( FCoreUObjectModule, CoreUObject );
 
 // if we are not using compiled in natives, we still need this as a base class for intrinsics
 #if !USE_COMPILED_IN_NATIVES
-COREUOBJECT_API UClass* Z_Construct_UClass_UObject();
+COREUOBJECT_API UClass* Z_Construct_UClass_UObject(ETypeConstructPhase);
 extern FClassRegistrationInfo Z_Registration_Info_UClass_UObject;
-UClass* Z_Construct_UClass_UObject()
+UClass* Z_Construct_UClass_UObject(ETypeConstructPhase)
 {
 	if (!Z_Registration_Info_UClass_UObject.OuterSingleton)
 	{
@@ -124,6 +138,12 @@ UClass* Z_Construct_UClass_UObject()
 }
 IMPLEMENT_CLASS(UObject, 0);
 #endif
+
+static TAutoConsoleVariable<bool> CVarEnableLinkerPatchingForReinstancedExports(
+	TEXT("s.EnableLinkerPatchingForReinstancedExports"),
+	true,
+	TEXT("Enable/disable linker patching of existing exports that get moved aside during deferred subobject instancing on load.")
+);
 
 /*-----------------------------------------------------------------------------
 	FObjectInstancingGraph.
@@ -269,6 +289,13 @@ UObject* FObjectInstancingGraph::GetInstancedSubobject( UObject* SourceSubobject
 								SubobjectOuter = GetInstancedSubobject(SourceSubobject->GetOuter(), SourceSubobject->GetOuter(), CurrentObject, Flags);
 
 								checkf(SubobjectOuter && SubobjectOuter != INVALID_OBJECT, TEXT("No corresponding destination object found for '%s' while attempting to instance subobject '%s'"), *SourceSubobject->GetOuter()->GetFullName(), *SourceSubobject->GetFullName());
+
+								// Constructing the outer may have also instanced this subobject - avoid reconstructing it again with the same archetype.
+								InstancedSubobject = GetDestinationObject(SourceSubobject);
+								if (InstancedSubobject != nullptr)
+								{
+									return InstancedSubobject;
+								}
 							}
 
 							FName SubobjectName = SourceSubobject->GetFName();
@@ -276,19 +303,21 @@ UObject* FObjectInstancingGraph::GetInstancedSubobject( UObject* SourceSubobject
 							// If a property serialized a reference to an instanced subobject and it is not type-compatible with the default value that the
 							// serializing (owner) object should be referencing at this point on load, the serialized object needs to be verified against
 							// the value the instancing graph will use during subobject instancing, which gets deferred until PostLoadSubobjects() on load.
+							UObject* ExistingObject = nullptr;
 							if (IsLoadingObject()
 								&& CurrentValue == SourceSubobject
-								&& FOverridableManager::Get().IsEnabled(SubobjectOuter)
-								&& SubobjectOuter->GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
+								&& SubobjectOuter->GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint)
+								&& (FOverridableManager::Get().IsEnabled(SubobjectOuter)
+									|| SubobjectOuter->GetClass()->ShouldUseDynamicSubobjectInstancing()))
 							{
 								// Look for an existing instance with the same name at the outer scope. If we find one, we can infer that it's a subobject
 								// that has not been explicitly overridden, but that was serialized on save as a default-instanced subobject. In that case,
 								// we need to check the object's type against the type that we're about to instance below. If there's a mismatch, rename
 								// the existing object out of the way, as subobject recycling will assert in that case. Any serialized data will be lost.
-								UObject* ExistingObject = StaticFindObjectFast(nullptr, SubobjectOuter, SubobjectName);
+								ExistingObject = StaticFindObjectFast(nullptr, SubobjectOuter, SubobjectName);
 								if (ExistingObject)
 								{
-									if (!ExistingObject->HasAnyFlags(RF_NeedLoad)
+									if (!ExistingObject->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad)
 										&& SourceSubobject->IsA(ExistingObject->GetClass()))
 									{
 										if (SourceSubobject->GetClass() == ExistingObject->GetClass())
@@ -306,8 +335,9 @@ UObject* FObjectInstancingGraph::GetInstancedSubobject( UObject* SourceSubobject
 										// Keep the existing base name and scope in case some other property was overridden and serialized this reference.
 										// If nothing else winds up referencing this object after load, the export will be garbage collected (which would
 										// happen whether or not we renamed the object below - that is being done in order to free up the name for instancing).
+										// Also, don't reset the linker as this object may still be pending load/PostLoad; this is handled by linker patching below.
 										FName NewName = MakeUniqueObjectName(SubobjectOuter, ExistingObject->GetClass(), SubobjectName);
-										ExistingObject->Rename(*NewName.ToString(), nullptr, REN_DoNotDirty | REN_NonTransactional | REN_DontCreateRedirectors);
+										ExistingObject->Rename(*NewName.ToString(), nullptr, REN_DoNotDirty | REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 									}
 								}
 							}
@@ -333,11 +363,30 @@ UObject* FObjectInstancingGraph::GetInstancedSubobject( UObject* SourceSubobject
 								FStaticConstructObjectParameters Params(SourceSubobject->GetClass());
 								Params.Outer = SubobjectOuter;
 								Params.Name = SubobjectName;
-								Params.SetFlags = SubobjectOuter->GetMaskedFlags(RF_PropagateToSubObjects);
+
+								// Copy transient flags from template to avoid saving subobjects that shouldn't be saved
+								EObjectFlags SourceFlagsToCopy = SourceSubobject->GetFlags() & (EObjectFlags)(RF_Transient | RF_TextExportTransient);
+								Params.SetFlags = SubobjectOuter->GetMaskedFlags(RF_PropagateToSubObjects) | SourceFlagsToCopy;
 								Params.Template = SourceSubobject;
 								Params.bCopyTransientsFromClassDefaults = true;
 								Params.InstanceGraph = this;
 								InstancedSubobject = StaticConstructObject_Internal(Params);
+							}
+
+							// Patch the subobject into the export table when replacing an existing object while loading
+							if (IsLoadingObject() && ExistingObject
+								&& ExistingObject != InstancedSubobject
+								&& CVarEnableLinkerPatchingForReinstancedExports.GetValueOnAnyThread())
+							{
+								if (FLinkerLoad* Linker = ExistingObject->GetLinker())
+								{
+									// This should only be happening on the game thread or for outer objects that are still in the construction loading phase.
+									check(IsInGameThread() || (IsInAsyncLoadingThread() && SubobjectOuter->HasAnyInternalFlags(EInternalObjectFlags::AsyncLoadingPhase1)));
+
+									// Acquire the linker's mutex first in case this is an async load
+									UE::TUniqueLock LinkerLock(Linker->Mutex);
+									Linker->PRIVATE_PatchNewObjectIntoExport(ExistingObject->GetLinkerIndex(), InstancedSubobject);
+								}
 							}
 						}
 					}
@@ -390,7 +439,8 @@ UObject* FObjectInstancingGraph::InstancePropertyValue(UObject* SubObjectTemplat
 		// Dynamic instancing means that we'll analyze the current value to determine how instancing should proceed. At
 		// construction time for example, the current value will have been initialized to the value from the default data
 		// object, so in that case we'll compare that value against the owner's archetype to see if it should be instanced.
-		if (Owner != DestinationRoot)
+		// As an optimization, we only need to do this even if the Owner is the same as destination root during reinstantiation.
+		if (Owner != DestinationRoot || GIsReinstancing)
 		{
 			// In this case, we're initializing an owner as a subgraph within the context of its outer destination root. If
 			// the owner archetype does not exist within the outer object's source hierarchy, we need to adjust the source
@@ -427,6 +477,15 @@ UObject* FObjectInstancingGraph::InstancePropertyValue(UObject* SubObjectTemplat
 			// exists within the source object graph. The instancing graph may not yet contain a mapping for this
 			// archetype, so we allow instancing to proceed, where it will either construct a new instance under the
 			// current owner, or return a reference to the instance that was already created for the source archetype.
+			bCausesInstancing = true;
+		}
+		else if (CurrentValue->HasAllFlags(RF_ArchetypeObject)
+				 && SubObjectTemplate && CurrentValue->GetOuter() == SubObjectTemplate->GetOuter()->GetClass()->GetDefaultObject())
+		{
+			// In this case, the source may have been instanced from class default data (e.g. a transient reference).
+			// It is similar to the case above in that if the instancing graph does not yet contain a mapping for this
+			// archetype, we'll allow instancing to proceed and construct a new instance under the current owner. But
+			// in this scenario, the current value is referencing an archetype that's based outside of its source graph.
 			bCausesInstancing = true;
 		}
 	}
@@ -474,8 +533,6 @@ UObject* FObjectInstancingGraph::InstancePropertyValue(UObject* SubObjectTemplat
 
 void FObjectInstancingGraph::AddNewObject(UObject* ObjectInstance, UObject* InArchetype /*= nullptr*/)
 {
-	check(!GEventDrivenLoaderEnabled || !InArchetype || !InArchetype->HasAnyFlags(RF_NeedLoad));
-
 	if (HasDestinationRoot())
 	{
 		AddNewInstance(ObjectInstance, InArchetype);
@@ -488,8 +545,7 @@ void FObjectInstancingGraph::AddNewObject(UObject* ObjectInstance, UObject* InAr
 
 void FObjectInstancingGraph::AddNewInstance(UObject* ObjectInstance, UObject* InArchetype /*= nullptr*/)
 {
-	check(SourceRoot);
-	check(DestinationRoot);
+	checkf(HasDestinationRoot(), TEXT("Expecting the destination root to be set before calling this method"));
 
 	if (ObjectInstance != nullptr)
 	{
@@ -498,6 +554,28 @@ void FObjectInstancingGraph::AddNewInstance(UObject* ObjectInstance, UObject* In
 
 		SourceToDestinationMap.Add(SourceObject, ObjectInstance);
 		DestinationToSourceMap.Add(ObjectInstance, SourceObject);
+	}
+}
+
+void FObjectInstancingGraph::PrepopulateWithInstance(TNotNull<UObject*> ObjectInstance, TNotNull<UObject*> InArchetype)
+{
+	checkf(!HasDestinationRoot(), TEXT("Expecting destination root to NOT be set before calling method"));
+
+	SourceToDestinationMap.Add(InArchetype, ObjectInstance);
+	DestinationToSourceMap.Add(ObjectInstance, InArchetype);
+}
+
+void FObjectInstancingGraph::RemoveInstanceFromPrepopulate(TNotNull<UObject*> ObjectInstance)
+{
+	checkf(!HasDestinationRoot(), TEXT("Expecting destination root to NOT be set before calling method"));
+
+	UObject** FoundArchetype = DestinationToSourceMap.Find(ObjectInstance);
+
+	if (FoundArchetype)
+	{
+		check(*FoundArchetype);
+		SourceToDestinationMap.Remove(*FoundArchetype);
+		DestinationToSourceMap.Remove(ObjectInstance);
 	}
 }
 

@@ -12,6 +12,8 @@
 #include "Engine/EngineTypes.h"
 #endif
 
+#include "Retargeter/IKRetargetOpUtils.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StrideWarpingOp)
 
 #define LOCTEXT_NAMESPACE "StrideWarpingOp"
@@ -29,13 +31,17 @@ const UClass* FIKRetargetStrideWarpingOpSettings::GetControllerType() const
 
 void FIKRetargetStrideWarpingOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
-	// copies everything except "ChainsToStrideWarp"
-	static TArray<FName> PropertiesToIgnore = {"ChainsToStrideWarp"};
+	// copy everything except the chains
+	const TArray<FName> PropertiesToIgnore = {GET_MEMBER_NAME_CHECKED(FIKRetargetStrideWarpingOpSettings, ChainSettings)};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetStrideWarpingOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,
 		this,
 		PropertiesToIgnore);
+
+	// copy chains
+	const FIKRetargetStrideWarpingOpSettings* NewSettings = reinterpret_cast<const FIKRetargetStrideWarpingOpSettings*>(InSettingsToCopyFrom);
+	IKRetargetOpUtils::CopyChainSettingsAtRuntime(NewSettings->ChainSettings, ChainSettings);
 }
 
 FVector FIKRetargetStrideWarpingOpSettings::GetAxisVector(const EBasicAxis& Axis)
@@ -162,7 +168,7 @@ bool FIKRetargetStrideWarpingOp::Initialize(
 		}
 		
 		// store goal to warp
-		GoalsToWarp.Emplace(Goal->Name, TargetGlobalRetargetPose[GoalBoneIndex]);
+		GoalsToWarp.Emplace(Goal->Name, TargetGlobalRetargetPose[GoalBoneIndex], ChainSettings);
 	}
 
 	bIsInitialized = !GoalsToWarp.IsEmpty();
@@ -328,24 +334,30 @@ void FIKRetargetStrideWarpingOp::Run(
 
 		// get initial goal position
 		const FVector& InitialPosition = GoalToWarp.GlobalRefPoseOfGoalBone.GetLocation();
+		// accumulate a warped position to apply to the goal
+		FVector WarpedPosition = Goal->Position;
 		
 		// forward warping
 		const FVector InitialGoalInOrigSpace = InitialBodyTransform.InverseTransformPosition(InitialPosition);
 		const FVector IntialGoalInCurrentSpace = CurrentBodyTransform.TransformPosition(InitialGoalInOrigSpace);
 		const FPlane FwdPlane(IntialGoalInCurrentSpace, Fwd);
 		const FVector GoalProjOnFwdPlane = FwdPlane.PointPlaneProject(Goal->Position, FwdPlane);
-		Goal->Position = GoalProjOnFwdPlane + ((Goal->Position - GoalProjOnFwdPlane) * Settings.WarpForwards);
+		WarpedPosition = GoalProjOnFwdPlane + ((WarpedPosition - GoalProjOnFwdPlane) * Settings.WarpForwards);
 
 		// sideways offset
 		// first determine which side the goal is on originally
 		float GoalSideMultiplier = static_cast<float>(FVector::DotProduct(InitialPosition.GetSafeNormal(), SideOrig));
 		// push goal by offset in the newly calculated sideways direction
-		Goal->Position += Side * Settings.SidewaysOffset * GoalSideMultiplier;
+		WarpedPosition += Side * Settings.SidewaysOffset * GoalSideMultiplier;
 
 		// splay warping
 		FVector SplayOrigin = CurrentBodyPosition;
-		SplayOrigin.Z = Goal->Position.Z;
-		Goal->Position = SplayOrigin + (Goal->Position - SplayOrigin) * Settings.WarpSplay;
+		SplayOrigin.Z = WarpedPosition.Z;
+		WarpedPosition = SplayOrigin + (WarpedPosition - SplayOrigin) * Settings.WarpSplay;
+
+		// alpha blend the goal location towards the warped position
+		const float Alpha = GoalToWarp.Settings->Alpha * Settings.Alpha;
+		Goal->Position = FMath::Lerp(Goal->Position, WarpedPosition, Alpha);
 
 		// goals are additive by default, this one is now in component space
 		Goal->PositionSpace = EIKRigGoalSpace::Component;
@@ -433,34 +445,17 @@ void FIKRetargetStrideWarpingOp::DebugDraw(
 
 void FIKRetargetStrideWarpingOp::ResetChainSettingsToDefault(const FName& InChainName)
 {
-	for (FRetargetStrideWarpChainSettings& ChainToStrideWarp : Settings.ChainSettings)
-	{
-		if (ChainToStrideWarp.TargetChainName != InChainName)
-		{
-			continue;
-		}
-
-		// reset
-		const FName ChainName = ChainToStrideWarp.TargetChainName;
-		ChainToStrideWarp = FRetargetStrideWarpChainSettings(ChainName);
-		return;
-	}
+	IKRetargetOpUtils::ResetChainSettingsToDefault(Settings.ChainSettings, InChainName);
 }
 
 bool FIKRetargetStrideWarpingOp::AreChainSettingsAtDefault(const FName& InChainName)
 {
-	for (FRetargetStrideWarpChainSettings& ChainToStrideWarp : Settings.ChainSettings)
-	{
-		if (ChainToStrideWarp.TargetChainName != InChainName)
-		{
-			continue;
-		}
-		
-		FRetargetStrideWarpChainSettings DefaultSettings = FRetargetStrideWarpChainSettings(ChainToStrideWarp.TargetChainName);
-		return ChainToStrideWarp == DefaultSettings;
-	}
+	return IKRetargetOpUtils::AreChainSettingsAtDefault(Settings.ChainSettings, InChainName);
+}
 
-	return true;
+uint8* FIKRetargetStrideWarpingOp::GetChainSettingsMemory(const FName InChainName)
+{
+	return IKRetargetOpUtils::GetChainSettingsMemory(Settings.ChainSettings, InChainName);
 }
 #endif
 

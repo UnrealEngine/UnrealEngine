@@ -63,7 +63,7 @@ bool UE::LevelSnapshots::Private::FSnapshotArchive::ShouldSkipProperty(const FPr
 		
 		return InProperty->GetAuthoredName();
 	}();
-	UE_LOG(LogLevelSnapshots, VeryVerbose, TEXT("ShouldSkipProperty(%s %s)"), *PropertyChain, InProperty->IsNative() ? TEXT("C++") : TEXT("BP"));
+	UE_LOGF(LogLevelSnapshots, VeryVerbose, "ShouldSkipProperty(%ls %ls)", *PropertyChain, InProperty->IsNative() ? TEXT("C++") : TEXT("BP"));
 #endif
 	
 	const bool bIsPropertyUnsupported = InProperty->HasAnyPropertyFlags(ExcludedPropertyFlags);
@@ -178,7 +178,7 @@ void UE::LevelSnapshots::Private::FSnapshotArchive::FixUpReference(UObject*& Val
 			// Example how this could happen:
 			// 1. Make actor a reference actor b
 			// 2. Move actor b from level Foo to level Bar (select actor > right-click Bar in Level tab > Move selected actors to level).
-			UE_LOG(LogLevelSnapshots, Warning, TEXT("Resolved world object %s for %s. Referencing objects from other world / levels is not permitted: Nulling reference."), *Value->GetPathName(), *SerializedObject->GetPathName());
+			UE_LOGF(LogLevelSnapshots, Warning, "Resolved world object %ls for %ls. Referencing objects from other world / levels is not permitted: Nulling reference.", *Value->GetPathName(), *SerializedObject->GetPathName());
 			Value = nullptr;
 		}
 	}

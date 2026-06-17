@@ -16,7 +16,7 @@ class FContentBundleOutlinerClientColumn : public ISceneOutlinerColumn
 {
 public:
 	FContentBundleOutlinerClientColumn(ISceneOutliner& SceneOutliner) : WeakSceneOutliner(StaticCastSharedRef<ISceneOutliner>(SceneOutliner.AsShared())) {}
-	virtual ~FContentBundleOutlinerClientColumn() {}
+	virtual ~FContentBundleOutlinerClientColumn() = default;
 	static FName GetID();
 
 	//////////////////////////////////////////////////////////////////////////

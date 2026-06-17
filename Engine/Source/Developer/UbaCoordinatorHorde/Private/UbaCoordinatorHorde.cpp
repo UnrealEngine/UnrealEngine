@@ -47,6 +47,54 @@ public:
 		m_manager.SetTargetCoreCount(count);
 	}
 
+#if !PLATFORM_WINDOWS
+	static void StatusCallback(void* UserData, const TCHAR* Status)
+	{
+		CoordinatorHorde* CH = (CoordinatorHorde*)UserData;
+		FTCHARToUTF8 Converter(Status);
+		CH->StatusCallbackFunc(CH->StatusUserData, Converter.Get());
+	}
+#endif
+
+	virtual void SetUpdateStatusCallback(UpdateStatusCallback* callback, void* userData) override
+	{
+#if PLATFORM_WINDOWS
+		m_manager.SetUpdateStatusCallback(callback, userData);
+#else
+		m_manager.SetUpdateStatusCallback(StatusCallback, this);
+		StatusUserData = userData;
+		StatusCallbackFunc = callback;
+#endif
+	}
+
+	virtual bool RequestCacheServer(uba::tchar* outEndpoint, uba::u32 outEndpointCapacity, uba::Guid& outSessionKey, bool& outWriteAccess) override
+	{
+		FString Endpoint;
+		FString SessionKey;
+		bool bWriteAccess;
+		if (!m_manager.RequestCacheServer(Endpoint, SessionKey, bWriteAccess))
+			return false;
+		FString::ToHexBlob(SessionKey, (uint8*)&outSessionKey, sizeof(uba::Guid));
+		outWriteAccess = bWriteAccess;
+#if PLATFORM_WINDOWS
+		const uba::tchar* Mem = *Endpoint;
+		uint64 ToCopy = Endpoint.Len() + 1;
+#else
+		FTCHARToUTF8 Converter(Endpoint);
+		const uba::tchar* Mem = Converter.Get();
+		uint64 ToCopy = Converter.Length() + 1;
+#endif
+		if (ToCopy > outEndpointCapacity)
+			return false;
+		memcpy(outEndpoint, Mem, ToCopy * sizeof(uba::tchar));
+		return true;
+	}
+
+#if !PLATFORM_WINDOWS
+	void* StatusUserData = nullptr;
+	UpdateStatusCallback* StatusCallbackFunc = nullptr;
+#endif
+
 	FUbaHordeAgentManager m_manager;
 };
 
@@ -58,9 +106,10 @@ extern "C"
 		FCommandLine::Set(TEXT(""));
 		GWarn = FPlatformApplicationMisc::GetFeedbackContext();
 
+		FConfigCacheIni::InitializeConfigSystem();
+
 		if (info.logging)
 		{
-			FConfigCacheIni::InitializeConfigSystem();
 			static auto c = TUniquePtr<FOutputDeviceConsole>(FPlatformApplicationMisc::CreateConsoleOutputDevice());
 			GLogConsole = c.Get();
 			GLogConsole->Show(true);
@@ -77,12 +126,7 @@ extern "C"
 		FHttpModule::Get();
 		FDesktopPlatformModule::TryGet();
 
-		auto coordinator = new CoordinatorHorde(info.workDir, info.binariesDir);
-		auto& m = coordinator->m_manager;
-		m.SetPool(info.pool);
-		m.SetMaxCoreCount(info.maxCoreCount);
-
-		return coordinator;
+		return new CoordinatorHorde(info.workDir, info.binariesDir);
 	}
 
 	UBA_EXPORT void UbaDestroyCoordinator(uba::Coordinator* coordinator)

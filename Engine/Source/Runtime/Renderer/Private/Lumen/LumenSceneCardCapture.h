@@ -4,14 +4,16 @@
 
 #include "CoreTypes.h"
 #include "MeshCardRepresentation.h"
-#include "SceneView.h"
 #include "MeshPassProcessor.h"
+#include "RenderGraphFwd.h"
 
 class FScene;
 class FLumenPrimitiveGroup;
 class FLumenCard;
 struct FNaniteShadingBin;
 struct FNaniteShadingCommand;
+class FViewInfo;
+struct FViewMatrices;
 
 struct FCardCaptureAtlas
 {
@@ -45,7 +47,6 @@ public:
 
 	FLumenCardOBBd CardWorldOBB;
 
-	FViewMatrices ViewMatrices;
 	FMatrix ProjectionMatrixUnadjustedForRHI;
 
 	int32 StartMeshDrawCommandIndex = 0;
@@ -66,7 +67,6 @@ public:
 	TArray<uint32, SceneRenderingAllocator> InstanceRuns;
 
 	FCardPageRenderData(
-		const FViewInfo& InMainView,
 		const FLumenCard& InLumenCard,
 		FVector4f InCardUVRect,
 		FIntRect InCardCaptureAtlasRect,
@@ -80,7 +80,8 @@ public:
 
 	~FCardPageRenderData();
 
-	void UpdateViewMatrices(const FViewInfo& MainView);
+	void GetViewMatrices(const FViewInfo& MainView, FViewMatrices& OutViewMatrices) const;
+
 	void PatchView(const FScene* Scene, FViewInfo* View) const;
 
 	inline bool HasNanite() const
@@ -92,6 +93,9 @@ public:
 	{
 		return CopyCardIndex == INDEX_NONE;
 	}
+
+private:
+	void CacheProjectionMatrix();
 };
 
 namespace LumenScene
@@ -118,6 +122,37 @@ void AddCardCaptureDraws(
 );
 
 }
+
+/**   
+ * Data for rendering meshes into Surface Cache
+ */
+class FLumenCardRenderer
+{
+public:
+	TArray<FCardPageRenderData, SceneRenderingAllocator> CardPagesToRender;
+
+	int32 NumCardTexelsToCapture;
+	FMeshCommandOneFrameArray MeshDrawCommands;
+	TArray<int32, SceneRenderingAllocator> MeshDrawPrimitiveIds;
+
+	FResampledCardCaptureAtlas ResampledCardCaptureAtlas;
+
+	/** Whether Lumen should propagate a global lighting change this frame. */
+	bool bPropagateGlobalLightingChange = false;
+
+	// If true, at least one card page is copied instead of being captured. A copy can be downsampling
+	// from self or copying from another matching card with the same or higher resolution
+	bool bHasAnyCardCopy = false;
+
+	void Reset()
+	{
+		CardPagesToRender.Reset();
+		MeshDrawCommands.Reset();
+		MeshDrawPrimitiveIds.Reset();
+		NumCardTexelsToCapture = 0;
+		bHasAnyCardCopy = false;
+	}
+};
 
 BEGIN_UNIFORM_BUFFER_STRUCT(FLumenCardOutputs, )
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutTarget0)

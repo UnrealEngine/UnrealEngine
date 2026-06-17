@@ -21,7 +21,7 @@ FDisplayClusterVBlankMonitor::~FDisplayClusterVBlankMonitor()
 
 uint32 FDisplayClusterVBlankMonitor::Run()
 {
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("V-blank monitoring thread has started"));
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "V-blank monitoring thread has started");
 
 	while (!bThreadExitRequested)
 	{
@@ -32,10 +32,10 @@ uint32 FDisplayClusterVBlankMonitor::Run()
 		if (SyncHelper.IsWaitForVBlankSupported())
 		{
 			// Wait for V-blank
-			if (!SyncHelper.WaitForVBlank())
+			if (!SyncHelper.WaitForVBlank(nullptr))
 			{
 				// Nothing to do if the underlying output subsystem is not ready for monitoring yet
-				FPlatformProcess::SleepNoStats(1E-3);
+				FPlatformProcess::SleepNoStats(1e-3f);
 				continue;
 			}
 
@@ -70,7 +70,7 @@ uint32 FDisplayClusterVBlankMonitor::Run()
 					VblankPeriod = (VblankPeriod + (CurrentTime - LastVblankTime)) / 2;
 					LastVblankTime = CurrentTime;
 
-					UE_LOG(LogDisplayClusterRenderSync, VeryVerbose, TEXT("V-blank monitoring: vblank=%lf, period=%lf"), LastVblankTime, VblankPeriod);
+					UE_LOGF(LogDisplayClusterRenderSync, VeryVerbose, "V-blank monitoring: vblank=%lf, period=%lf", LastVblankTime, VblankPeriod);
 				}
 			}
 		}
@@ -81,7 +81,7 @@ uint32 FDisplayClusterVBlankMonitor::Run()
 		}
 	}
 
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("V-blank monitoring thread has finished"));
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "V-blank monitoring thread has finished");
 
 	return 0;
 }

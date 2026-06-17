@@ -11,9 +11,6 @@
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
 
-// Whether HitProxy IDs are provided per instance or not
-#define PER_INSTANCE_HITPROXY_ID	(USE_INSTANCING || USE_PER_VERTEX_HITPROXY_ID || USE_VERTEXFACTORY_HITPROXY_ID)
-
 #if USE_PER_VERTEX_HITPROXY_ID
 Buffer<float4> VertexFetch_HitProxyIdBuffer;
 #endif
@@ -32,9 +29,7 @@ Buffer<float4> VertexFetch_HitProxyIdBuffer;
 struct FHitProxyVSToPS
 {
 	FVertexFactoryInterpolantsVSToPS FactoryInterpolants;
-#if PER_INSTANCE_HITPROXY_ID || USE_INSTANCE_CULLING
 	float4 InstanceHitProxyId : HIT_PROXY_ID;
-#endif
 	float4 PixelPosition : TEXCOORD6;
 #if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS
 	float3 PixelPositionExcludingWPO : TEXCOORD7;
@@ -65,15 +60,13 @@ void Main(
 	FMaterialVertexParameters VertexParameters = GetMaterialVertexParameters(Input, VFIntermediates, WorldPosition.xyz, TangentToLocal);
 	WorldPosition.xyz += GetMaterialWorldPositionOffset(VertexParameters);
 	ApplyMaterialFirstPersonTransform(VertexParameters, WorldPosition.xyz);
-
+	Output.InstanceHitProxyId = VertexFactoryGetInstanceHitProxyId(Input, VFIntermediates);
 #if USE_PER_VERTEX_HITPROXY_ID
 	#if MANUAL_VERTEX_FETCH
 		Output.InstanceHitProxyId = VertexFetch_HitProxyIdBuffer[(VertexFactoryGetVertexFetchParameter(VF_VertexOffset) + Input.VertexId)] FMANUALFETCH_COLOR_COMPONENT_SWIZZLE;
 	#else
 		Output.InstanceHitProxyId = float4(0,0,0,0);
 	#endif
-#elif USE_INSTANCING || USE_VERTEXFACTORY_HITPROXY_ID|| USE_INSTANCE_CULLING
-	Output.InstanceHitProxyId = VertexFactoryGetInstanceHitProxyId(Input, VFIntermediates);
 #endif
 
 	{

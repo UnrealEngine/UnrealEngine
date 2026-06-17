@@ -39,7 +39,7 @@ public:
 	bool bCheckAttributes = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
-	float Epsilon = 1e-06;
+	float Epsilon = 1e-06f;
 };
 
 

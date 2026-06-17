@@ -68,6 +68,8 @@ namespace UE::MediaCapture
 		static void AddColorConversionPass(const UE::MediaCaptureData::FCaptureFrameArgs& Args, const TSharedPtr<UE::MediaCaptureData::FCaptureFrame> CapturingFrame, const FColorConversionPassArgs& ConversionPassArgs, FRDGViewableResource* OutputResource);
 		/** Add a format conversion pass to the graph builder. */
 		static void AddConversionPass(const UE::MediaCaptureData::FCaptureFrameArgs& Args, const FConversionPassArgs& ConversionPassArgs, FRDGViewableResource* OutputResource);
+		/** Add a pass to uncompress a compressed texture into a proper uncompressed format (currently PF_FloatRGBA) */
+		static void AddUncompressionPass(const UE::MediaCaptureData::FCaptureFrameArgs& Args, const FBaseRenderPassArgs& UncompressionPassArgs, FRDGViewableResource* OutputResource);
 
 		/** This delegate should return a TRDGResource constructed with either a pooled texture or buffer. */
 		DECLARE_DELEGATE_RetVal_TwoParams(TRDGResource /*Output*/, FInitializePassOutput, const UE::MediaCapture::FInitializePassOutputArgs& /*InitializePassOutputArgs*/, uint32 /*FrameId*/);
@@ -103,6 +105,8 @@ namespace UE::MediaCapture
 		static FRenderPass CreateResamplePass();
 		/** Creates a format conversion pass according to the capture settings. */
 		static FRenderPass CreateFormatConversionPass(const UMediaCapture* MediaCapture);
+		/** Creates an uncompression pass according to the capture settings. */
+		static FRenderPass CreateUncompressionPass(const UMediaCapture* MediaCapture);
 	};
 
 	/** Instantiates a TRDGResource TVariant from a pooled render target. */ 
@@ -169,6 +173,9 @@ namespace UE::MediaCapture
 	public:
 		FRenderPipeline(UMediaCapture* InMediaCapture);
 
+		/** Adds a render pass to the media capture render pipeline, optionally positioning it after the pass with the specified name */
+		void AddPass(const FRenderPass& InPass, const FName& AfterPass = NAME_None);
+		
 		/** Initialize and register render pass resources for a given capture frame. */
 		void InitializeResources_RenderThread(const TSharedPtr<MediaCaptureData::FCaptureFrame>& CapturingFrame, FRDGBuilder& GraphBuilder, FRDGTextureRef InputResource) const;
 

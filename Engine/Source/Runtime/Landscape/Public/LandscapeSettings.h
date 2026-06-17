@@ -30,6 +30,18 @@ enum class ELandscapeDirtyingMode : uint8
 	InLandscapeModeAndUserTriggeredChanges
 };
 
+UENUM()
+enum class EFoliageLandscapeSnappingMode : uint8
+{
+	/** Foliage will not ever be snapped to the landscape */
+	DontSnap,
+	/** Foliage will only be snapped on areas where the landscape sculpt brush tool was used. This doesn't include procedural changes (e.g. water brush) or global updates (e.g. deactivating a layer) */
+	SnapUnderBrushOnly,
+	/** Foliage will be snapped onto the entire landscape upon update. This includes procedural changes (e.g. water brush) or global updates (e.g. deactivating a layer) */
+	SnapEverywhere
+};
+
+
 UCLASS(config = Engine, defaultconfig, meta = (DisplayName = "Landscape"), MinimalAPI)
 class ULandscapeSettings : public UDeveloperSettings
 {
@@ -65,7 +77,9 @@ public:
 	TSoftObjectPtr<ULandscapeLayerInfoObject> GetDefaultLayerInfoObject() const { return DefaultLayerInfoObject; }
 
 	bool GetShouldUpdateEditLayersDuringInteractiveChanges() const { return bShouldUpdateEditLayersDuringInteractiveChanges; }
- 
+
+	EFoliageLandscapeSnappingMode GetFoliageLandscapeSnappingMode() const { return FoliageLandscapeSnappingMode; }
+
 	bool ShouldDisplayTargetLayerThumbnails() const { return bDisplayTargetLayerThumbnails; }
 
 	bool ShouldDisableTemporalAntiAliasingInLandscapeMode() const { return bDisableTemporalAntiAliasingInLandscapeMode; }
@@ -125,15 +139,19 @@ protected:
 	/** For landscape layers-affecting changes, allows the landscape to be updated when performing an interactive change (e.g. when changing an edit layer's alpha). Set to false if the performance when editing gets too bad (the landscape will be properly updated when the dragging operation is done). */
 	UPROPERTY(EditAnywhere, config, Category = "Edit Layers")
 	bool bShouldUpdateEditLayersDuringInteractiveChanges = false;
- 
+
+	UPROPERTY(EditAnywhere, config, Category = "Edit Layers")
+	EFoliageLandscapeSnappingMode FoliageLandscapeSnappingMode = EFoliageLandscapeSnappingMode::DontSnap;
+
 	UPROPERTY(transient)
 	bool bRestrictiveMode = false;
 
-	/** Offset in Z for the landscape spline icon in world-space. */
+	/** Offset in Z for the landscape spline point icon in world-space. */
 	UPROPERTY(EditAnywhere, config, Category = "Spline", meta = (ClampMin = "0", UIMax = "4096"))
 	float SplineIconWorldZOffset = 100.0f;
 
 	UPROPERTY(EditAnywhere, config, Category = "Spline", meta = (ClampMin = "32", UIMax = "2048"))
+	/** Size of the landscape spline control point icon in the viewport. */
 	float SplineIconScale = 125.0f;
 
 	UPROPERTY(EditAnywhere, config, Category = "Target Layers", meta = (ToolTip = 

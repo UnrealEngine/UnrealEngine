@@ -6,7 +6,11 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/SBoxPanel.h"
 
+// TraceServices
+#include "TraceServices/Model/TimingProfiler.h"
+
 // TraceInsights
+#include "Insights/InsightsManager.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
 
@@ -30,20 +34,24 @@ void FTimerNameFilterState::Update()
 	}
 
 	TimerIds.Empty();
+
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
+	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+	if (TimingProfilerProvider)
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
 
-		const TraceServices::ITimingProfilerTimerReader* TimerReader;
-		TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
-
-		uint32 TimerCount = TimerReader->GetTimerCount();
+		uint32 TimerCount = TimerReader.GetTimerCount();
 		for (uint32 TimerIndex = 0; TimerIndex < TimerCount; ++TimerIndex)
 		{
-			const TraceServices::FTimingProfilerTimer* Timer = TimerReader->GetTimer(TimerIndex);
+			const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerIndex);
 			if (Timer && Timer->Name)
 			{
 				if (SelectedOperator->GetKey() == EFilterOperator::Eq)
@@ -67,17 +75,15 @@ void FTimerNameFilterState::Update()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FTimerNameFilterState::ApplyFilter(const FFilterContext& Context) const
+bool FTimerNameFilterState::ApplyFilter(const FBaseFilterContext& Context) const
 {
-	if (!Context.HasFilterData(static_cast<int32>(Filter->GetKey())))
+	if (!Context.HasData(Filter->GetKey()))
 	{
-		return Context.GetReturnValueForUnsetFilters();
+		return Context.GetDefaultReturnValue();
 	}
 
-	int64 Value;
-	Context.GetFilterData<int64>(Filter->GetKey(), Value);
-
-	return TimerIds.Contains(static_cast<uint32>(Value));
+	uint32 TimerId = static_cast<uint32>(Context.GetDataAsInt64(Filter->GetKey()));
+	return TimerIds.Contains(TimerId);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -98,7 +104,6 @@ bool FTimerNameFilterState::Equals(const FFilterState& Other) const
 TSharedRef<FFilterState> FTimerNameFilterState::DeepCopy() const
 {
 	TSharedRef<FTimerNameFilterState> Copy = MakeShared<FTimerNameFilterState>(*this);
-
 	return Copy;
 }
 
@@ -117,9 +122,9 @@ FTimerNameFilter::FTimerNameFilter()
 {
 	SupportedOperators = MakeShared<TArray<TSharedPtr<IFilterOperator>>>();
 	SupportedOperators->Add(StaticCastSharedRef<IFilterOperator>(MakeShared<FFilterOperator<int64>>(
-		EFilterOperator::Eq, TEXT("Is"), [](int64 lhs, int64 rhs) { return lhs == rhs; })));
+		EFilterOperator::Eq, TEXT("IS"), [](int64 lhs, int64 rhs) { return lhs == rhs; })));
 	SupportedOperators->Add(StaticCastSharedRef<IFilterOperator>(MakeShared<FFilterOperator<int64>>(
-		EFilterOperator::Contains, TEXT("Contains"), [](int64 lhs, int64 rhs) { return lhs == rhs; })));
+		EFilterOperator::Contains, TEXT("CONTAINS"), [](int64 lhs, int64 rhs) { return lhs == rhs; })));
 
 	SetCallback([this](const FString& Text, TArray<FString>& OutSuggestions)
 		{
@@ -132,19 +137,22 @@ FTimerNameFilter::FTimerNameFilter()
 void FTimerNameFilter::PopulateTimerNameSuggestionList(const FString& Text, TArray<FString>& OutSuggestions)
 {
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
+	if (!Session.IsValid())
+	{
+		return;
+	}
+
+	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+	if (TimingProfilerProvider)
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
+		const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
 
-		const TraceServices::ITimingProfilerTimerReader* TimerReader;
-		TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
-
-		uint32 TimerCount = TimerReader->GetTimerCount();
+		uint32 TimerCount = TimerReader.GetTimerCount();
 		for (uint32 TimerIndex = 0; TimerIndex < TimerCount; ++TimerIndex)
 		{
-			const TraceServices::FTimingProfilerTimer* Timer = TimerReader->GetTimer(TimerIndex);
+			const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerIndex);
 			if (Timer && Timer->Name)
 			{
 				if (Text.IsEmpty())
@@ -193,11 +201,11 @@ void FMetadataFilterState::AddCustomUI(TSharedRef<SHorizontalBox> Box)
 		.Padding(FMargin(4.0f, 0.0f, 4.0f, 0.0f))
 		[
 			SNew(SEditableTextBox)
-			.MinDesiredWidth(200.0f)
+			.MinDesiredWidth(50.0f)
 			.OnTextCommitted(this, &FMetadataFilterState::OnKeyTextBoxValueCommitted)
 			.Text(this, &FMetadataFilterState::GetKeyTextBoxValue)
 			.ToolTipText(LOCTEXT("MetadataKeyTooltipText", "The key value for the metadata."))
-			.HintText(LOCTEXT("MetadataKeyHint", "The key value for the metadata."))
+			.HintText(LOCTEXT("MetadataKeyHint", "The metadata field name"))
 		];
 
 	Box->AddSlot()
@@ -253,71 +261,90 @@ void FMetadataFilterState::AddCustomUI(TSharedRef<SHorizontalBox> Box)
 
 void FMetadataFilterState::Update()
 {
-	bShowAllMetadataEvents = false;
+	bKeyAllowsAll = false;
+	bTermAllowsAll = false;
+
 	if (Key.Equals(TEXT("*")))
 	{
-		bShowAllMetadataEvents = true;
+		bKeyAllowsAll = true;
+	}
+	if(Term.Equals(TEXT("*")))
+	{
+		bTermAllowsAll = true;
 	}
 
 	ConvertedData = ConvertedDataVariant();
-	
+
 	ensure(SelectedDataType.IsValid());
 	switch (SelectedDataType->Type)
 	{
-	case EMetadataFilterDataType::Bool:
-	{
-		ConvertedData.Set<bool>(FCString::ToBool(*Term));
-		break;
-	}
-	case EMetadataFilterDataType::Int:
-	{
-		ConvertedData.Set<int64>(FCString::Atoi64(*Term));
-		break;
-	}
-	case EMetadataFilterDataType::Double:
-	{
-		ConvertedData.Set<double>(FCString::Atod(*Term));
-		break;
-	}
-	}
-
-	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
-	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
-	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
-
-		// We can cache the timer reader because ApplyFilters needs to be called from inside a session lock. Acquiring the lock
-		// in ApplyFilter is too expensive.
-		TimingProfilerProvider.ReadTimers([this](const TraceServices::ITimingProfilerTimerReader& Out) { this->TimerReader = &Out; });
+		case EMetadataFilterDataType::Bool:
+		{
+			ConvertedData.Set<bool>(FCString::ToBool(*Term));
+			break;
+		}
+		case EMetadataFilterDataType::Int:
+		{
+			ConvertedData.Set<int64>(FCString::Atoi64(*Term));
+			break;
+		}
+		case EMetadataFilterDataType::Double:
+		{
+			ConvertedData.Set<double>(FCString::Atod(*Term));
+			break;
+		}
 	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FMetadataFilterState::ApplyFilter(const FFilterContext& Context) const
+bool FMetadataFilterState::ApplyFilter(const FBaseFilterContext& Context) const
 {
-	if (!Context.HasFilterData(static_cast<int32>(Filter->GetKey())))
+	if (!Context.HasData(Filter->GetKey()))
 	{
-		return Context.GetReturnValueForUnsetFilters();
+		return Context.GetDefaultReturnValue();
 	}
 
-	int64 TimerIndex;
-	Context.GetFilterData<int64>(Filter->GetKey(), TimerIndex);
+	uint32 TimerIndex = static_cast<uint32>(Context.GetDataAsInt64(Filter->GetKey()));
+	if (static_cast<int32>(TimerIndex) >= 0)
+	{
+		return false;
+	}
+	else if (ShouldShowAllMetadataEvents())
+	{
+		return true;
+	}
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (!Session.IsValid())
+	{
+		return false;
+	}
+
+	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+	if (TimingProfilerProvider == nullptr)
+	{
+		return false;
+	}
+
 	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-	TArrayView<const uint8> Metadata = TimerReader->GetMetadata(static_cast<uint32>(TimerIndex));
+	const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+
+	const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerIndex);
+	TArrayView<const uint8> Metadata = TimerReader.GetMetadata(TimerIndex);
+	if (Timer->HasValidMetadataSpecId())
+	{
+		const TraceServices::FMetadataSpec* MetadataSpec = nullptr;
+		MetadataSpec = TimingProfilerProvider->GetMetadataSpec(Timer->MetadataSpecId);
+		if (MetadataSpec)
+		{
+			return ApplyFilterToMetadata(MetadataSpec, Metadata);
+		}
+	}
 
 	if (Metadata.Num() > 0)
 	{
-		if (!bShowAllMetadataEvents)
-		{
-			return ApplyFilterToMetadata(Metadata);
-		}
-
-		return true;
+		return ApplyFilterToMetadata(nullptr, Metadata);
 	}
 
 	return false;
@@ -325,42 +352,87 @@ bool FMetadataFilterState::ApplyFilter(const FFilterContext& Context) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FMetadataFilterState::ApplyFilterToMetadata(TArrayView<const uint8>& Metadata) const
+bool FMetadataFilterState::ApplyFilterToMetadata(const TraceServices::FMetadataSpec* MetadataSpec, TArrayView<const uint8>& Metadata) const
 {
 	FMemoryReaderView MemoryReader(Metadata);
 	FCborReader CborReader(&MemoryReader, ECborEndianness::StandardCompliant);
 	FCborContext Context;
 
-	if (!CborReader.ReadNext(Context) || Context.MajorType() != ECborCode::Map)
-	{
-		return false;
-	}
-
 	ensure(SelectedDataType);
 
-	while (true)
+	// We have 3 cases:
+	// 1. InMetadataSpec in not null and InMetadata is a list of values (dynamic metadata)
+	// 2. InMetadataSpec is null and InMetadata is a list of values (dynamic metadata without a spec emited or saved)
+	// 3. InMetadataSpec is null and InMetadata is a map of key value pairs. (static metadata)
+	bool bIsMap = false;
+	bool bHasReadFirstValue = false;
+	if (MetadataSpec == nullptr)
 	{
-		// Read key
-		if (!CborReader.ReadNext(Context) || !Context.IsString())
-		{
-			break;
-		}
-
-		FString CurrentKey = FString::ConstructFromPtrSize(Context.AsCString(), static_cast<int32>(Context.AsLength()));
-
 		if (!CborReader.ReadNext(Context))
 		{
-			break;
+			return false;
 		}
 
-		if (Context.IsFiniteContainer())
+		if (Context.MajorType() == ECborCode::Map)
+		{
+			bIsMap = true;
+		}
+		else
+		{
+			bHasReadFirstValue = true;
+		}
+	}
+
+	for (uint32 Index = 0; true; ++Index)
+	{
+		bool bKeyMatched = false;
+		if (MetadataSpec)
+		{
+			TStringView<const TCHAR> CurrentKey;
+			if (Index < static_cast<uint32>(MetadataSpec->FieldNames.Num()))
+			{
+				CurrentKey = MetadataSpec->FieldNames[Index];
+			}
+
+			bKeyMatched = CurrentKey.Equals(Key, ESearchCase::IgnoreCase);
+		}
+		else if (bIsMap)
+		{
+			// Read key
+			if (!CborReader.ReadNext(Context) || !Context.IsString())
+			{
+				break;
+			}
+
+			TStringView<const ANSICHAR> CurrentKey(Context.AsCString(), static_cast<int32>(Context.AsLength()));
+			bKeyMatched = CurrentKey.Equals(Key, ESearchCase::IgnoreCase);
+		}
+		else
+		{
+			bKeyMatched = Key.IsEmpty();
+		}
+
+		if (Index > 0 || !bHasReadFirstValue)
+		{
+			if (!CborReader.ReadNext(Context))
+			{
+				break;
+			}
+		}
+
+		if (Context.MajorType() == ECborCode::Array)
 		{
 			CborReader.SkipContainer(ECborCode::Array);
 		}
 
-		if (!CurrentKey.Equals(Key, ESearchCase::IgnoreCase))
+		if (!bKeyMatched && !bKeyAllowsAll)
 		{
 			continue;
+		}
+
+		if (bTermAllowsAll)
+		{
+			return true;
 		}
 
 		switch (Context.MajorType())
@@ -383,7 +455,7 @@ bool FMetadataFilterState::ApplyFilterToMetadata(TArrayView<const uint8>& Metada
 			{
 				return true;
 			}
-			
+
 			continue;
 		}
 
@@ -396,7 +468,7 @@ bool FMetadataFilterState::ApplyFilterToMetadata(TArrayView<const uint8>& Metada
 
 			FString Value = Context.AsString();
 
-			using FFilterOperatorString = FFilterOperator<FString>;
+			using FFilterOperatorString = FFilterOperator<FStringView>;
 			FFilterOperatorString* Operator = (FFilterOperatorString*)SelectedOperator.Get();
 			if (Operator->Apply(Value, Term))
 			{
@@ -416,7 +488,7 @@ bool FMetadataFilterState::ApplyFilterToMetadata(TArrayView<const uint8>& Metada
 			FAnsiStringView Value(Context.AsCString(), static_cast<int32>(Context.AsLength()));
 			FString ValueStr(Value);
 
-			using FFilterOperatorString = FFilterOperator<FString>;
+			using FFilterOperatorString = FFilterOperator<FStringView>;
 			FFilterOperatorString* Operator = (FFilterOperatorString*)SelectedOperator.Get();
 			if (Operator->Apply(ValueStr, Term))
 			{
@@ -460,7 +532,7 @@ bool FMetadataFilterState::ApplyFilterToMetadata(TArrayView<const uint8>& Metada
 			double InputValue = ConvertedData.Get<double>();
 
 			using FFilterOperatorDouble = FFilterOperator<double>;
-			FFilterOperatorDouble* Operator = (FFilterOperatorDouble*) SelectedOperator.Get();
+			FFilterOperatorDouble* Operator = (FFilterOperatorDouble*)SelectedOperator.Get();
 			if (Operator->Apply(Value, InputValue))
 			{
 				return true;
@@ -650,7 +722,7 @@ bool FMetadataFilterState::Equals(const FFilterState& Other) const
 	bool bIsEqual = true;
 
 	const FMetadataFilterState& OtherMetadataFilter = StaticCast<const FMetadataFilterState&>(Other);
-	
+
 	bIsEqual &= Key.Equals(OtherMetadataFilter.Key);
 	bIsEqual &= Term.Equals(OtherMetadataFilter.Term);
 	bIsEqual &= SelectedDataType == OtherMetadataFilter.SelectedDataType;
@@ -663,7 +735,7 @@ bool FMetadataFilterState::Equals(const FFilterState& Other) const
 TSharedRef<FFilterState> FMetadataFilterState::DeepCopy() const
 {
 	TSharedRef<FMetadataFilterState> Copy = MakeShared<FMetadataFilterState>(*this);
-	
+
 	return Copy;
 }
 

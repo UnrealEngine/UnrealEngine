@@ -27,6 +27,7 @@ public:
 
 #if WITH_EDITOR
 	static FName GetDebugModePropertyName();
+	static FName GetDefaultMaterialPropertyName();
 #endif
 
 	struct FMaterialParameters
@@ -71,11 +72,26 @@ public:
 
 	TEXT3D_API UMaterial* GetBaseMaterial(const FText3DMaterialKey& InKey) const;
 
+	UE_DEPRECATED(5.8, "Font face glyph fixed scheduled cleanup is deprecated. Glyphs are cleaned up on-demand")
 	TEXT3D_API void SetScheduleFontFaceGlyphCleanup(bool bInEnabled);
+
+	UE_DEPRECATED(5.8, "Font face glyph fixed scheduled cleanup is deprecated. Glyphs are cleaned up on-demand")
 	TEXT3D_API bool GetScheduleFontFaceGlyphCleanup() const;
 
+	UE_DEPRECATED(5.8, "Font face glyph fixed scheduled cleanup is deprecated. Glyphs are cleaned up on-demand")
 	TEXT3D_API void SetFontFaceGlyphCleanupPeriod(float InValue);
+
+	UE_DEPRECATED(5.8, "Font face glyph fixed scheduled cleanup is deprecated. Glyphs are cleaned up on-demand")
 	TEXT3D_API float GetFontFaceGlyphCleanupPeriod() const;
+
+	/** Sets the amount of time, in seconds, to wait before a cleanup happens after a mesh becomes unused  */
+	TEXT3D_API void SetFontFaceGlyphCleanupDelay(float InDelay);
+
+	/** The amount of time, in seconds, to wait before a cleanup happens after a mesh becomes unused  */
+	float GetFontFaceGlyphCleanupDelay() const
+	{
+		return FontFaceGlyphCleanupDelay;
+	}
 
 #if WITH_EDITOR
 	void OpenEditorSettingsWindow() const;
@@ -93,15 +109,25 @@ public:
 	bool GetDebugMode() const;
 #endif
 
+	/** Returns whether Text3D collision should be forced disabled */
+	TEXT3D_API bool ShouldForceDisableTextCollision() const;
+
+	bool GetUseExistingCharactersAsTemplates() const
+	{
+		return bUseExistingCharactersAsTemplates;
+	}
+
 protected:
 	void AddMaterial(FText3DMaterialKey&& InKey, TSoftObjectPtr<UMaterial>&& InMaterial);
-	void OnFontFaceCleanupOptionsChanged();
 
-#if WITH_EDITOR
 	//~ Begin UObject
+	virtual void PostInitProperties() override;
+#if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InChangeEvent) override;
+#endif
 	//~ End UObject
 
+#if WITH_EDITOR
 	void Save();
 #endif
 
@@ -125,13 +151,34 @@ protected:
 	UPROPERTY(Config, EditAnywhere, Category="Text3D")
 	FString FontDirectory;
 
-	/** Schedule font face glyph mesh cleanup */
-	UPROPERTY(Config, EditAnywhere, Category="Text3D")
-	bool bScheduleFontFaceGlyphCleanup = true;
+	UE_DEPRECATED(5.8, "Font face glyph fixed scheduled cleanup is deprecated. Glyphs are cleaned up on-demand")
+	UPROPERTY(meta=(DeprecatedProperty))
+	bool bScheduleFontFaceGlyphCleanup_DEPRECATED = true;
 
-	/** Interval for the font face glyph mesh cleanup */
-	UPROPERTY(Config, EditAnywhere, Category="Text3D", meta=(ClampMin="0", Units=Seconds, EditCondition="bScheduleFontFaceGlyphCleanup"))
-	float FontFaceGlyphCleanupPeriod = 300.f;
+	UE_DEPRECATED(5.8, "Font face glyph fixed scheduled cleanup is deprecated. Glyphs are cleaned up on-demand. Use FontFaceGlyphCleanupDelay instead")
+	UPROPERTY(meta=(DeprecatedProperty))
+	float FontFaceGlyphCleanupPeriod_DEPRECATED = 300.f;
+
+	/** Once a glyph mesh becomes unused, how long to wait before a cleanup happens. <= 0 means immediate. */
+	UPROPERTY(Config, EditAnywhere, Category="Text3D")
+	float FontFaceGlyphCleanupDelay = 5.f;
+
+	/** 
+	 * Option to disable Text3D collisions globally, as Text3D with collisions can have a significant hit on perf. 
+	 * NOTE: Enabling this and saving levels with text3D will leave them in the 'No Collision' state.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category="Text3D")
+	bool bForceDisableTextCollision = false;
+
+	/** Mirror atomic version of bForceDisableTextCollision */
+	std::atomic<bool> ForceDisableTextCollision;
+
+	/**
+	 * If enabled, when generating components for characters, attempt to use existing character components as templates.
+	 * New characters components will duplicate from these existing character components, rather than constructing default ones.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category="Text3D Renderer")
+	bool bUseExistingCharactersAsTemplates = true;
 
 #if WITH_EDITORONLY_DATA
 	/** Favorites fonts pinned in the font viewer dropdown */

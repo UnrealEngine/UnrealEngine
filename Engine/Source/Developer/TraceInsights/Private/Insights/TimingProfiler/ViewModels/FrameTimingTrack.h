@@ -94,7 +94,7 @@ public:
 		Reset();
 	}
 
-	virtual ~FFrameTimingTrack() {}
+	virtual ~FFrameTimingTrack() = default;
 
 	//////////////////////////////////////////////////
 
@@ -107,8 +107,10 @@ public:
 	void ToggleCollapsed() { Header.ToggleCollapsed(); }
 
 	const FString GetShortFrameName(const uint64 FrameIndex) const;
-	const FString GetFrameName(const uint64 FrameIndex) const;
+	static FString GetFrameName(const uint32 FrameType, const uint64 FrameIndex);
 	const FString GetCompleteFrameName(const uint64 FrameIndex, const double FrameDuration) const;
+
+	static FString GetFrameTrackName(uint32 FrameType);
 
 	//////////////////////////////////////////////////
 	// FBaseTimingTrack/FTimingEventsTrack overrides

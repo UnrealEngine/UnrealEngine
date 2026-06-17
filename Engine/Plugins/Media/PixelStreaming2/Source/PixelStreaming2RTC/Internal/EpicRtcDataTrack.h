@@ -102,6 +102,11 @@ namespace UE::PixelStreaming2
 
 		virtual ~FEpicRtcDataTrack() = default;
 
+		void SetDataProtocol(TWeakPtr<IPixelStreaming2DataProtocol> InDataProtocol)
+		{
+			WeakDataProtocol = InDataProtocol;
+		}
+
 		/**
 		 * Sends a series of arguments to the data channel with the given type.
 		 * @param MessageType The name of the message you want to send. This message name must be registered IPixelStreaming2InputHandler::GetFromStreamerProtocol().

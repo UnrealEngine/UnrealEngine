@@ -1,13 +1,12 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
-
+ 
 #pragma once
-
+ 
 #include "CoreMinimal.h"
 #include "IShrinkableFacade.h"
 #include "GeometryCollection/ManagedArrayAccessor.h"
-
-struct FPVFoliageInfo;
-
+#include "DataTypes/PVFoliageInfo.h"
+ 
 namespace PV::Facades
 {
 	struct PROCEDURALVEGETATION_API FFoliageEntryData
@@ -24,9 +23,11 @@ namespace PV::Facades
 		float ConditionLight;
 		float ConditionScale;
 		float ConditionHealth;
+		float ConditionHeight;
+		float ConditionGeneration;
 		int32 ParentBoneID = INDEX_NONE;
 	};
-
+ 
 	/**
 	 * FFoliageFacade is used to access and manipulate Foliage related data for a ProceduralVegetation's FManagedArrayCollection
 	 * It presents access to foliage Mesh names, their respective Branch ids, and instancing transform data (Pivot point, Up Vector, and Scale)
@@ -36,95 +37,136 @@ namespace PV::Facades
 	class PROCEDURALVEGETATION_API FFoliageFacade final : public IShrinkable
 	{
 	public:
-		FFoliageFacade(FManagedArrayCollection& InCollection, const int32 InitialSize = 0);
+		FFoliageFacade(FManagedArrayCollection& InCollection, int32 InitialSize = 0);
 		FFoliageFacade(const FManagedArrayCollection& InCollection);
-
+ 
 		bool IsConst() const { return Collection == nullptr; }
-
+ 
 		bool IsValid() const;
-
-		int32 NumFoliageEntries() const { return NameIdsAttribute.Num(); };
-
+ 
+		int32 NumFoliageEntries() const { return NameIdsAttribute.Num(); }
+ 
 		FFoliageEntryData GetFoliageEntry(const int32 Index) const;
-
-		const float& GetLengthFromRoot(const int32 Index) const;
-
-		void SetLengthFromRoot(const int32 Index, const float Input);
-
+ 
+		float GetLengthFromRoot(int32 Index) const;
+ 
+		void SetLengthFromRoot(int32 Index, float Input);
+ 
 		int32 GetParentBoneID(int32 Index) const;
-
+ 
 		void SetParentBoneID(int32 Index, int32 Input);
-
+ 
 		const TArray<int32>& GetFoliageEntryIdsForBranch(int32 Index) const;
-
+ 
 		int32 AddFoliageEntry(const FFoliageEntryData& InputData);
-
-		void SetFoliageEntry(const int32 Index, const FFoliageEntryData& InputData);
-
-		void SetFoliageIdsArray(const int32 Index, const TArray<int32>& InputIds);
-
-		void SetFoliageBranchId(const int32 Index, const int32 InputId);
-
+ 
+		void SetFoliageEntry(int32 Index, const FFoliageEntryData& InputData);
+ 
+		void SetFoliageIdsArray(int32 Index, TArray<int32> InputIds);
+ 
+		int32 GetFoliageBranchId(int32 Index) const;
+ 
 		int32 NumFoliageNames() const { return FoliageInfoNamesAttribute.Num(); };
+		
+		void SetFoliageBranchId(int32 Index, int32 InputId);
 
-		FString GetFoliageName(const int32 Index) const;
-
+		bool IsMaskFoliageEntry(int32 Index) const;
+		
+		void SetMaskFoliageEntry(int32 Index, bool InUseAsMask);
+		
+		const FString GetFoliageName(int32 Index) const;
+ 
 		TArray<FString> GetFoliageNames() const;
-
+		
+		void SetFoliageNamesFromIndex(const TArray<FString>& InputArray, const int32 StartIndex);
+ 
 		int32 NumFoliageInfo() const { return FoliageInfoNamesAttribute.Num(); };
-
+ 
 		FPVFoliageInfo GetFoliageInfo(const int32 Index) const;
-
+		
+		const FVector3f& GetPivotPoint(int32 Index) const;
+ 
 		TArray<FPVFoliageInfo> GetFoliageInfos() const;
-
-		const FVector3f& GetPivotPoint(const int32 Index) const;
-
-		const FVector3f& GetUpVector(const int32 Index) const;
-
-		const FVector3f& GetNormalVector(const int32 Index) const;
-
-		void SetPivotPoint(const int32 Index, const FVector3f& Input);
-
-		void SetUpVector(const int32 Index, const FVector3f& Input);
-
-		void SetNormalVector(const int32 Index, const FVector3f& Input);
-
-		void SetScale(const int32 Index, const float& Input);
-
-		void SetFoliageName(const int32 Index, const FString& Input);
-
+		
+		const FVector3f& GetUpVector(int32 Index) const;
+ 
+		const FVector3f& GetNormalVector(int32 Index) const;
+ 
+		void SetPivotPoint(int32 Index, const FVector3f& Input);
+ 
+		void SetUpVector(int32 Index, const FVector3f& Input);
+ 
+		void SetNormalVector(int32 Index, const FVector3f& Input);
+ 
+		void SetScale(int32 Index, float Input);
+ 
+		void SetFoliageName(int32 Index, const FString& Input);
+ 
 		void SetFoliageNames(const TArray<FString>& InputNames);
-
+ 
 		void SetFoliageInfo(const int32 Index, const FString& Input);
+ 
+		void SetFoliageInfos(const TArray<FPVFoliageInfo>& Infos);
+ 
+		int32 AppendFoliageInfos(const TArray<FPVFoliageInfo>& Infos);
 
-		void SetFoliageInfos(const TArray<FPVFoliageInfo>& InputNames);
-
-		void SetFoliagePath(const FString InPath);
-
+		void SetFoliagePath(FString InPath);
+ 
 		FString GetFoliagePath() const;
-
+ 
 		virtual int32 GetElementCount() const override;
-
-		virtual void CopyEntry(const int32 FromIndex, const int32 ToIndex) override;
-
-		virtual void RemoveEntries(const int32 NumEntries, const int32 StartIndex) override;
+ 
+		virtual void CopyEntry(int32 FromIndex, int32 ToIndex) override;
+ 
+		virtual void RemoveEntries(int32 NumEntries, int32 StartIndex) override;
 		
 		FTransform GetFoliageTransform(int32 Id) const;
-
+ 
 		const TManagedArray<FVector3f>& GetPivotPositions() const;
-
+		
+		void SetPivotPositionsFromIndex(const TArray<FVector3f>& InputArray, const int32 StartIndex);
+		
+		TManagedArray<FVector3f>& ModifyPivotPositions();
+		
+		const TManagedArray<int32>& GetFoliageNameIDs() const;
+		
+		void SetFoliageNameIDsFromIndex(const TArray<int32>& InputArray, const int32 StartIndex);
+		
+		const TManagedArray<int32>& GetFoliageBranchIDs() const;
+		
+		void SetFoliageBranchIDsFromIndex(const TArray<int32>& InputArray, const int32 StartIndex);
+		
+		const TManagedArray<FVector3f>& GetUpVectors() const;
+		
+		void SetUpVectorsFromIndex(const TArray<FVector3f>& InputArray, const int32 StartIndex);
+		
+		const TManagedArray<FVector3f>& GetNormalVectors() const;
+		
+		void SetNormalVectorsFromIndex(const TArray<FVector3f>& InputArray, const int32 StartIndex);
+		
+		const TManagedArray<float>& GetScales() const;
+		
+		void SetScalesFromIndex(const TArray<float>& InputArray, const int32 StartIndex);
+		
+		const TManagedArray<float>& GetLFRs() const;
+		
+		void SetLFRsFromIndex(const TArray<float>& InputArray, const int32 StartIndex);
+ 
 	protected:
-		void DefineSchema(const int32 InitialSize = 0);
-
+		void DefineSchema(int32 InitialSize = 0);
+ 
 		const FManagedArrayCollection& ConstCollection;
 		FManagedArrayCollection* Collection = nullptr;
-
+ 
+		TManagedArrayAccessor<bool> FoliageInfoUseAsMaskAttribute;
 		TManagedArrayAccessor<FString> FoliageInfoNamesAttribute;
 		TManagedArrayAccessor<float> FoliageInfoLightAttribute;
 		TManagedArrayAccessor<float> FoliageInfoScaleAttribute;
 		TManagedArrayAccessor<float> FoliageInfoTipAttribute;
 		TManagedArrayAccessor<float> FoliageInfoUpAlignmentAttribute;
 		TManagedArrayAccessor<float> FoliageInfoHealthAttribute;
+		TManagedArrayAccessor<float> FoliageInfoHeightAttribute;
+		TManagedArrayAccessor<float> FoliageInfoGenerationAttribute;
 		
 		TManagedArrayAccessor<int32> NameIdsAttribute;
 		TManagedArrayAccessor<int32> BranchIdsAttribute;
@@ -138,6 +180,8 @@ namespace PV::Facades
 		TManagedArrayAccessor<float> ConditionTipAttribute;
 		TManagedArrayAccessor<float> ConditionUpAlignmentAttribute;
 		TManagedArrayAccessor<float> ConditionHealthAttribute;
+		TManagedArrayAccessor<float> ConditionHeightAttribute;
+		TManagedArrayAccessor<float> ConditionGenerationAttribute;
 		TManagedArrayAccessor<int32> ParentBoneIdsAttribute;
 		TManagedArrayAccessor<TArray<int32>> FoliageIdsAttribute;
 		TManagedArrayAccessor<FString> FoliagePathAttribute;

@@ -151,6 +151,7 @@ InnerMain(int Argc, char** Argv)
 		App->add_option("--protocol", ProtocolName, "Explicitly specify server protocol instead of inferring it from URL")
 			->required(false)
 			->check(CLI::IsMember({"unsync", "jupiter", "horde"}));
+		App->add_flag("--no-server-announcements", GNoServerAnnouncements, "Suppress server announcement messages");
 	};
 
 	// Configure hash
@@ -367,7 +368,7 @@ InnerMain(int Argc, char** Argv)
 	SubCommands.push_back(SubPatch);
 
 	CLI::App* SubTest = Cli.add_subcommand("test", "Run internal tests");
-	SubTest->add_option("--preset", PresetUtf8, "Test preset")->default_str(PresetUtf8);
+	SubTest->add_option("Preset, --preset", PresetUtf8, "Test preset")->default_str(PresetUtf8);
 	SubCommands.push_back(SubTest);
 
 	// Configure query
@@ -412,6 +413,7 @@ InnerMain(int Argc, char** Argv)
 		auto VeryVerboseFlag = Subcommand->add_flag("--very-verbose", GLogVeryVerbose, "Very verbose logging");
 		auto SilentFlag		 = Subcommand->add_flag("--silent", GLogSilent, "Skip all console logging except errors and warnings");
 		Subcommand->add_flag("--progress", GLogProgress, "Output @progress and @status markers");
+		Subcommand->add_flag("--stdout", GLogStdOut, "Send all output to stdout (no stderr)");
 		Subcommand->add_option("--threads", GMaxThreads, "Limit worker threads to specified number");
 		Subcommand->add_flag("--buffered-files", GForceBufferedFiles, "Always use buffered file IO");
 		Subcommand->add_flag("--debug", bUseDebugMode, "Enable extra debugging features, such as extra memory safety validation");
@@ -928,7 +930,14 @@ InnerMain(int Argc, char** Argv)
 		RemoteDesc.bAuthenticationRequired = true;
 	}
 
-	FRemoteDesc RootRemoteDesc = RemoteDesc;
+	if (bNoSocketTimeout)
+	{
+		RemoteDesc.RecvTimeoutSeconds = 0;
+	}
+	else
+	{
+		RemoteDesc.RecvTimeoutSeconds = 15 * 60;
+	}
 
 	if (!bNoProxySelect
 		&& Cli.got_subcommand(SubSync)
@@ -1050,7 +1059,7 @@ InnerMain(int Argc, char** Argv)
 
 				// Note: since tokens can expire during a long operation,
 				// we can only save the auth descriptor and re-authenticate later if necessary
-				TResult<FAuthToken> AuthTokenResult = Authenticate(AuthDesc);
+				TResult<FAuthToken> AuthTokenResult = Authenticate(AuthDesc, RemoteDesc.RecvTimeoutSeconds);
 
 				if (AuthTokenResult.IsError())
 				{
@@ -1065,15 +1074,6 @@ InnerMain(int Argc, char** Argv)
 
 				UNSYNC_LOG(L"Authentication enabled")
 			}
-		}
-
-		if (bNoSocketTimeout)
-		{
-			RemoteDesc.RecvTimeoutSeconds = 0;
-		}
-		else
-		{
-			RemoteDesc.RecvTimeoutSeconds = 15 * 60;
 		}
 
 		// Try to derive default memory budget

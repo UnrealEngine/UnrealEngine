@@ -22,6 +22,7 @@
 #include "Serialization/ArrayWriter.h"
 #include "Misc/Compression.h"
 #include "Compression/OodleDataCompressionUtil.h"
+#include "Misc/Paths.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
@@ -62,13 +63,26 @@ DEFINE_LOG_CATEGORY_STATIC(LogChunkDbChunkSource, Log, All);
 namespace BuildPatchServices
 {
 	/**
-	 * Struct holding variables for accessing a chunkdb file's data.
+	 * Class holding variables for accessing a chunkdb file's data.
 	 */
-	struct FChunkDbDataAccess
+	class FChunkDbDataAccess
 	{
+	public:
+		FChunkDbDataAccess(FChunkDatabaseHeader InHeader,
+			FString InChunkDbFileName, TUniquePtr<FArchive> InArchive, IFileHandle* InFileHandler)
+			: Header(MoveTemp(InHeader))
+			, ChunkDbFileName(MoveTemp(InChunkDbFileName))
+			, Archive(MoveTemp(InArchive))
+			, FileHandler(InFileHandler)
+		{
+		}
+
 		FChunkDatabaseHeader Header;
-		TUniquePtr<FArchive> Archive;
 		FString ChunkDbFileName;
+
+		// For truncation, we track when each chunk in the chunkdb is retired.
+		// If the system is enabled, then this array will have the same count as the Header.Contents array.
+		TArray<int32> ChunkRetiresAt;
 
 		// When the reference tracker gets below this watermark, then we know we are done with this file and we can
 		// close/retire it.
@@ -77,20 +91,52 @@ namespace BuildPatchServices
 		// If we're retired then any access is invalid and fatal as the file has been closed and could be deleted.
 		bool bIsRetired = false;
 
-		void Retire(IFileSystem* FileSystemIfDeleting, bool bDelete)
+		int64 TotalSize() const
+		{
+			// FArchiveFileReaderGeneric::Size uses a cached value and does not re-evaluate the real size after truncation.
+			return FileHandler ? FileHandler->Size() : 0L;
+		}
+
+		TUniquePtr<UE::TScopeLock<UE::FMutex>> LockArchive(FArchive** OutArchive) const
+		{
+			check(OutArchive != nullptr)
+			// Wrap to unique ptr to return it. Original TScopeLock does not support move semantic.
+			TUniquePtr<UE::TScopeLock<UE::FMutex>> Lock{};
+			*OutArchive = Archive.Get();
+			return Lock;
+		}
+
+		void Retire(IFileSystem* FileSystem, bool bDelete)
 		{
 			bIsRetired = true;
-			FString ArchiveName = Archive->GetArchiveName();
-			Archive.Reset();
-
-			if (bDelete && FileSystemIfDeleting)
+			
 			{
-				if (!FileSystemIfDeleting->DeleteFile(*ChunkDbFileName))
+				Archive.Reset();
+				FileHandler = nullptr;
+			}
+			if (bDelete && FileSystem)
+			{
+				if (FileSystem->DeleteFile(*ChunkDbFileName))
 				{
-					GLog->Logf(TEXT("Failed to delete chunkdb upon retirement: %s"), *ChunkDbFileName);
+					UE_LOGF(LogChunkDbChunkSource, Display, "Chunkdb deleted upon retirement: %ls", *FPaths::GetCleanFilename(ChunkDbFileName));
+				}
+				else
+				{
+					UE_LOGF(LogChunkDbChunkSource, Error, "Failed to delete chunkdb upon retirement: %ls", *ChunkDbFileName);
 				}
 			}
 		}
+
+		void TruncateIfNecessary(IFileSystem* FileSystem, int64 RequiredChunkDbFileSize)
+		{
+			if (FileHandler && FileHandler->Size() > RequiredChunkDbFileSize)
+			{
+				FileHandler->Truncate(RequiredChunkDbFileSize);
+			}
+		}
+	private:
+		TUniquePtr<FArchive> Archive;
+		IFileHandle* FileHandler;
 	};
 
 	// Holds where to get the chunk data from. File + location in file.
@@ -117,12 +163,51 @@ namespace BuildPatchServices
 			for (FChunkDbDataAccess& ChunkDbDataAccess : ChunkDbDataAccesses)
 			{
 				if (!ChunkDbDataAccess.bIsRetired &&
-					ChunkDbDataAccess.RetireAt > RemainingChunkCount)
+					ChunkDbDataAccess.RetireAt >= RemainingChunkCount)
 				{
 					ChunkDbDataAccess.Retire(FileSystem, Configuration.bDeleteChunkDBAfterUse);
 				}
 			}
 		}
+		virtual void TryTruncateFiles(int32 RemainingChunkCount) override
+		{
+			if (!Configuration.bTruncateChunkDbs || LastRemainingChunkCount == RemainingChunkCount)
+			{
+				return;
+			}
+			LastRemainingChunkCount = RemainingChunkCount;
+			//
+			// We are truncating for critical saving of disk space, so once a chunk has been used from chunkdb, we release space from the chunkdb files if we can.
+			//
+			for (FChunkDbDataAccess& ChunkDbDataAccess : ChunkDbDataAccesses)
+			{
+				if (ChunkDbDataAccess.ChunkRetiresAt.Num() == 0)
+				{
+					continue;
+				}
+				
+				const int32 LastChunkPartRequired = ChunkDbDataAccess.ChunkRetiresAt.FindLastByPredicate([RemainingChunkCount](int32 Value) { return Value <= RemainingChunkCount; });
+				if (LastChunkPartRequired == (ChunkDbDataAccess.ChunkRetiresAt.Num() - 1))
+				{
+					continue;
+				}
+
+				ChunkDbDataAccess.ChunkRetiresAt.SetNum(LastChunkPartRequired + 1, EAllowShrinking::No);
+				int64 RequiredChunkDbFileSize = 0;
+				if (LastChunkPartRequired != INDEX_NONE)
+				{
+					const FChunkLocation& LastChunkLocation = ChunkDbDataAccess.Header.Contents[LastChunkPartRequired];
+					RequiredChunkDbFileSize = LastChunkLocation.ByteStart + LastChunkLocation.ByteSize;
+					UE_LOGF(LogChunkDbChunkSource, Log, "Truncating file %ls up to chunk part %d (tracker index: %d), file size: %lld. Remaining chunk parts in tracker: %d", *ChunkDbDataAccess.ChunkDbFileName, LastChunkPartRequired, ChunkDbDataAccess.ChunkRetiresAt[LastChunkPartRequired], RequiredChunkDbFileSize, RemainingChunkCount);
+				}
+				else
+				{
+					UE_LOGF(LogChunkDbChunkSource, Log, "Truncating file %ls up to chunk part %d (tracker index: <unknown>), file size: %lld. Remaining chunk parts in tracker: %d", *ChunkDbDataAccess.ChunkDbFileName, LastChunkPartRequired, RequiredChunkDbFileSize, RemainingChunkCount);
+				}
+				ChunkDbDataAccess.TruncateIfNecessary(FileSystem, RequiredChunkDbFileSize);
+			}
+		}
+
 		virtual int32 GetChunkUnavailableAt(const FGuid& DataId) const override
 		{
 			// While technically the chunks retire as a result of delete-during-install, we only do this
@@ -140,7 +225,7 @@ namespace BuildPatchServices
 
 		static void LoadChunkDbFiles(
 			const TArray<FString>& ChunkDbFiles, IFileSystem* FileSystem, const TArray<FGuid>& ChunkAccessOrderedList,
-			TArray<FChunkDbDataAccess>& OutChunkDbDataAccesses, TMap<FGuid, FChunkAccessLookup>& OutChunkDbDataAccessLookup, TSet<FGuid>* OutOptionalAvailableStore);
+			TArray<FChunkDbDataAccess>& OutChunkDbDataAccesses, TMap<FGuid, FChunkAccessLookup>& OutChunkDbDataAccessLookup, TSet<FGuid>* OutOptionalAvailableStore, bool bTruncateChunkDbs);
 
 	private:
 
@@ -158,12 +243,13 @@ namespace BuildPatchServices
 
 		// Number of chunks to process in this manifest when we started.
 		int32 OriginalChunkCount = 0;
+		int32 LastRemainingChunkCount = TNumericLimits<int32>::Max();
 	};
 
 	// Read in the headers, evalutate the list of chunks, and determine when we'll be done with our chunk dbs.
 	void FChunkDbChunkSource::LoadChunkDbFiles(
 		const TArray<FString>& ChunkDbFiles, IFileSystem* FileSystem, const TArray<FGuid>& ChunkAccessOrderedList, 
-		TArray<FChunkDbDataAccess>& OutChunkDbDataAccesses, TMap<FGuid, FChunkAccessLookup>& OutChunkDbDataAccessLookup, TSet<FGuid>* OutOptionalAvailableStore)
+		TArray<FChunkDbDataAccess>& OutChunkDbDataAccesses, TMap<FGuid, FChunkAccessLookup>& OutChunkDbDataAccessLookup, TSet<FGuid>* OutOptionalAvailableStore, bool bTruncateChunkDbs)
 	{
 
 		// Allow OS intervention only once.
@@ -173,13 +259,14 @@ namespace BuildPatchServices
 		// Load each chunkdb's TOC to enumerate available chunks.
 		for (const FString& ChunkDbFilename : ChunkDbFiles)
 		{
-			TUniquePtr<FArchive> ChunkDbFile(FileSystem->CreateFileReader(*ChunkDbFilename));
-			if (ChunkDbFile.IsValid())
+			IFileHandle* FileHandler = nullptr;
+			TUniquePtr<FArchive> ChunkDbArchive(FileSystem->CreateFileReaderEx(*ChunkDbFilename, BuildPatchServices::EReadFlags::None, &FileHandler));
+			if (ChunkDbArchive.IsValid())
 			{
 				// Load header.
 				FChunkDatabaseHeader Header;
-				*ChunkDbFile << Header;
-				if (ChunkDbFile->IsError())
+				*ChunkDbArchive << Header;
+				if (ChunkDbArchive->IsError())
 				{
 					GLog->Logf(TEXT("Failed to load chunkdb header for %s"), *ChunkDbFilename);
 				}
@@ -190,10 +277,16 @@ namespace BuildPatchServices
 				else
 				{
 					// Hold on to the handle and header info.
-					FChunkDbDataAccess DataSource;
-					DataSource.Archive = MoveTemp(ChunkDbFile);
-					DataSource.ChunkDbFileName = ChunkDbFilename;
-					DataSource.Header = MoveTemp(Header);
+					FChunkDbDataAccess DataSource(MoveTemp(Header), ChunkDbFilename, MoveTemp(ChunkDbArchive), FileHandler);
+					if (bTruncateChunkDbs)
+					{
+						// Initialise with int32 max, so that any element that does not get filled out later, will evaluate as retired.
+						DataSource.ChunkRetiresAt.AddUninitialized(DataSource.Header.Contents.Num());
+						for (int32& i : DataSource.ChunkRetiresAt)
+						{
+							i = TNumericLimits<int32>::Max();
+						}
+					}
 					OutChunkDbDataAccesses.Add(MoveTemp(DataSource));
 				}
 			}
@@ -212,9 +305,14 @@ namespace BuildPatchServices
 		// Index all chunks to their location info.
 		for (FChunkDbDataAccess& ChunkDbDataAccess : OutChunkDbDataAccesses)
 		{
+			const int64 ChunkDbFileSize = ChunkDbDataAccess.TotalSize();
+
 			for (FChunkLocation& ChunkLocation : ChunkDbDataAccess.Header.Contents)
 			{
-				if (!OutChunkDbDataAccessLookup.Contains(ChunkLocation.ChunkId))
+				// Check this chunk actually exists in the chunkdb, we clamp to avoid unsigned mismatch.
+				const int64 ChunkLastByte = int64(ChunkLocation.ByteStart + ChunkLocation.ByteSize) - 1;
+				const bool bChunkExists = ChunkLocation.ByteSize > 0 && ChunkLastByte <= ChunkDbFileSize;
+				if (bChunkExists && !OutChunkDbDataAccessLookup.Contains(ChunkLocation.ChunkId))
 				{
 					OutChunkDbDataAccessLookup.Add(ChunkLocation.ChunkId, { &ChunkLocation, &ChunkDbDataAccess });
 
@@ -228,8 +326,7 @@ namespace BuildPatchServices
 
 		TMap<FString, int32> FileLastSeenAt;
 
-		int32 GuidIndex = 0;
-		for (; GuidIndex < ChunkAccessOrderedList.Num(); GuidIndex++)
+		for (int32 GuidIndex = 0; GuidIndex < ChunkAccessOrderedList.Num(); GuidIndex++)
 		{
 			const FGuid& Guid = ChunkAccessOrderedList[GuidIndex];
 
@@ -239,14 +336,22 @@ namespace BuildPatchServices
 				continue;
 			}
 
-			FileLastSeenAt.FindOrAdd(SourceForGuid->DbFile->Archive->GetArchiveName()) = GuidIndex;
+			FileLastSeenAt.FindOrAdd(SourceForGuid->DbFile->ChunkDbFileName) = GuidIndex;
+
+			if (bTruncateChunkDbs)
+			{
+				const TArray<FChunkLocation>& ChunkDBContents = SourceForGuid->DbFile->Header.Contents;
+				const int32 IndexOfChunkPart = SourceForGuid->Location - ChunkDBContents.GetData();
+				check(ChunkDBContents.IsValidIndex(IndexOfChunkPart)); // programmer error if this fires
+				SourceForGuid->DbFile->ChunkRetiresAt[IndexOfChunkPart] = ChunkAccessOrderedList.Num() - (GuidIndex + 1);
+			}
 		}
 
 		for (FChunkDbDataAccess& ChunkDbDataAccess : OutChunkDbDataAccesses)
 		{
 			// Default to retired immediately (this is functionally after the first file completes)
 			ChunkDbDataAccess.RetireAt = ChunkAccessOrderedList.Num();
-			int32* LastAt = FileLastSeenAt.Find(ChunkDbDataAccess.Archive->GetArchiveName());
+			int32* LastAt = FileLastSeenAt.Find(ChunkDbDataAccess.ChunkDbFileName);
 			if (LastAt)
 			{
 				// The reference stack gets popped rather than advanced, so we need to reverse the ordering.
@@ -266,7 +371,7 @@ namespace BuildPatchServices
 		{
 			if (!ChunkFile.bIsRetired)
 			{
-				AllChunkDbSize += ChunkFile.Archive->TotalSize();
+				AllChunkDbSize += ChunkFile.TotalSize();
 			}
 		}
 		
@@ -282,7 +387,7 @@ namespace BuildPatchServices
 				if (!ChunkFile.bIsRetired &&
 					ChunkFile.RetireAt < RetireAtEquivalent)
 				{
-					TotalSizeAtIndex += ChunkFile.Archive->TotalSize();
+					TotalSizeAtIndex += ChunkFile.TotalSize();
 				}
 			}
 
@@ -302,7 +407,7 @@ namespace BuildPatchServices
 		TArray<FChunkDbDataAccess> ChunkFiles;
 		TMap<FGuid, FChunkAccessLookup> ChunkGuidLookup;
 
-		FChunkDbChunkSource::LoadChunkDbFiles(ChunkDbFiles, FileSystem, ChunkAccessOrderedList, ChunkFiles, ChunkGuidLookup, nullptr);
+		FChunkDbChunkSource::LoadChunkDbFiles(ChunkDbFiles, FileSystem, ChunkAccessOrderedList, ChunkFiles, ChunkGuidLookup, nullptr, false);
 
 		return GetChunkDbSizesAtIndexesInternal(ChunkFiles, ChunkAccessOrderedList.Num(), FileCompletionIndexes, OutChunkDbSizesAtCompletion);
 	}
@@ -318,7 +423,7 @@ namespace BuildPatchServices
 
 		OriginalChunkCount = InChunkAccessOrderList.Num();
 
-		LoadChunkDbFiles(Configuration.ChunkDbFiles, FileSystem, InChunkAccessOrderList, ChunkDbDataAccesses, ChunkDbDataAccessLookup, &AvailableChunks);
+		LoadChunkDbFiles(Configuration.ChunkDbFiles, FileSystem, InChunkAccessOrderList, ChunkDbDataAccesses, ChunkDbDataAccessLookup, &AvailableChunks, Configuration.bTruncateChunkDbs);
 
 		// Immediately retire any chunkdbs we don't need so they don't eat disk space during the first file.
 		FChunkDbChunkSource::ReportFileCompletion(OriginalChunkCount);
@@ -334,7 +439,7 @@ namespace BuildPatchServices
 			return [](bool) {return;};
 		}
 
-		return [ChunkInfo, DataId, DestinationBuffer, UserPtr, CompleteFn, ChunkDataSerialization = ChunkDataSerialization, ChunkDbChunkSourceStat = ChunkDbChunkSourceStat](bool bIsAborted)
+		return [ChunkInfo, DataId, DestinationBuffer, UserPtr, CompleteFn, ChunkDataSerialization = ChunkDataSerialization, ChunkDbChunkSourceStat = ChunkDbChunkSourceStat, bTruncateChunkDbs = Configuration.bTruncateChunkDbs](bool bIsAborted)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ChunkDbRead);
 			if (bIsAborted)
@@ -342,33 +447,42 @@ namespace BuildPatchServices
 				CompleteFn.Execute(DataId, true, false, UserPtr);
 				return;
 			}
-
 			FChunkLocation& ChunkLocation = *ChunkInfo->Location;
-			FChunkDbDataAccess& ChunkDbDataAccess = *ChunkInfo->DbFile;
-			FArchive* ChunkDbFile = ChunkDbDataAccess.Archive.Get();
-			if (ChunkDbFile->IsError())
-			{
-				CompleteFn.Execute(DataId, false, true, UserPtr);
-				return;
-			}
-
-			IChunkDbChunkSourceStat::ELoadResult LoadResult = IChunkDbChunkSourceStat::ELoadResult::Success;
 			ISpeedRecorder::FRecord ActivityRecord;
-			ActivityRecord.CyclesStart = FStatsCollector::GetCycles();
-			ChunkDbChunkSourceStat->OnLoadStarted(DataId);
-
-			// We'd love to read direct in to the destination if we don't have
-			// any compression. However we don't know if it's compressed until we read the header which
-			// is tiny and dependent - we don't know how big it is until we read part of it.
-			ChunkDbFile->Seek(ChunkLocation.ByteStart);
-			FChunkHeader Header;
-
-			// If it's uncompressed, we can read direct to the destination.
+			bool Result = false;
 			FUniqueBuffer CompressedBuffer;
-			bool Result = ChunkDataSerialization->ValidateAndRead(*ChunkDbFile, DestinationBuffer, Header, CompressedBuffer);
+			IChunkDbChunkSourceStat::ELoadResult LoadResult = IChunkDbChunkSourceStat::ELoadResult::Success;
+			FChunkHeader Header;
+			FChunkDbDataAccess& ChunkDbDataAccess = *ChunkInfo->DbFile;
+			{
+				FArchive* ChunkDbFile;
+				TUniquePtr<UE::TScopeLock<UE::FMutex>> LockGuard = ChunkDbDataAccess.LockArchive(&ChunkDbFile);
+				if (!ChunkDbFile || ChunkDbFile->IsError())
+				{
+					CompleteFn.Execute(DataId, false, true, UserPtr);
+					return;
+				}
+				
+				ActivityRecord.CyclesStart = FStatsCollector::GetCycles();
+				ChunkDbChunkSourceStat->OnLoadStarted(DataId);
 
-			// Save this here so we only include the IO time and not the hash/decompress time.
-			ActivityRecord.Size = ChunkDbFile->Tell() - ChunkLocation.ByteStart;
+				if (static_cast<uint64>(ChunkDbFile->TotalSize()) < ChunkLocation.ByteStart)
+				{
+					GLog->Logf(ELogVerbosity::Type::Error, TEXT("Total file size (%lld) < Chunk start position (%lld). The file may have been truncated before resuming unlock: %s"), ChunkDbFile->TotalSize(), ChunkLocation.ByteStart, *ChunkDbDataAccess.ChunkDbFileName);
+					CompleteFn.Execute(DataId, false, true, UserPtr);
+					return;
+				}
+				// We'd love to read direct in to the destination if we don't have
+				// any compression. However we don't know if it's compressed until we read the header which
+				// is tiny and dependent - we don't know how big it is until we read part of it.
+				ChunkDbFile->Seek(ChunkLocation.ByteStart);
+
+				// If it's uncompressed, we can read direct to the destination.
+				Result = ChunkDataSerialization->ValidateAndRead(*ChunkDbFile, DestinationBuffer, Header, CompressedBuffer);
+
+				// Save this here so we only include the IO time and not the hash/decompress time.
+				ActivityRecord.Size = ChunkDbFile->Tell() - ChunkLocation.ByteStart;
+			}
 			ActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
 			ChunkDbChunkSourceStat->OnReadComplete(ActivityRecord);
 
@@ -389,7 +503,7 @@ namespace BuildPatchServices
 				[DataId, CompleteFn, UserPtr, Header, DestinationBuffer, ChunkDataSerialization = ChunkDataSerialization, 
 				CompressedBuffer = MoveTemp(CompressedBuffer), ChunkDbChunkSourceStat = ChunkDbChunkSourceStat]()
 				{
-					bool bDecompressSucceeded = ChunkDataSerialization->DecompressValidatedRead(Header, DestinationBuffer, CompressedBuffer);
+					bool bDecompressSucceeded = ChunkDataSerialization->DecompressAndDecryptValidatedRead(Header, DestinationBuffer, CompressedBuffer);
 
 					ChunkDbChunkSourceStat->OnLoadComplete(DataId, 
 						bDecompressSucceeded ? IChunkDbChunkSourceStat::ELoadResult::Success : IChunkDbChunkSourceStat::ELoadResult::CorruptedData);

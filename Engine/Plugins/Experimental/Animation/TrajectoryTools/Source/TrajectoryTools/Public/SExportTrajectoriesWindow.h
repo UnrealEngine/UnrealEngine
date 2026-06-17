@@ -116,7 +116,7 @@ public:
 	/** End SWidget */
 
 	void ResetPreviewSkeletalMesh() const;
-	void UpdatePreviewPoseFromScrubTime(const IAnimationProvider* InAnimationProvider, const IGameplayProvider* InGameplayProvider, double InTraceStartTime, double InTraceEndTime) const;
+	void UpdatePreviewPoseFromScrubTime(double InTraceStartTime, double InTraceEndTime) const;
 	
 	TSharedPtr<FPreviewData> GetPreviewData() const { return PreviewData; }
 
@@ -177,14 +177,19 @@ public:
 	virtual FString GetReferencerName() const override	{ return TEXT("SExportTrajectoriesWindow"); }
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	/** End FGCObject */
-
-	void ResetPreviewSelection()
-	{
-		SelectedTrajectoryIndex = INDEX_NONE;
-	}
 	
 private:
-	
+
+	enum class EExportValidation
+	{
+		MultipleTraceRanges,
+		NoTrajectorySelected,
+		MissingAssetInfo,
+		ExportPathIsInvalid,
+		AssetAlreadyExists,
+		Valid,
+	};
+
 	// CALLBACKS
 	
 	TSharedRef<SWidget> OnGetTrajectoryPickerMenuContent();
@@ -193,7 +198,10 @@ private:
 
 	// HELPER
 
+	FText GetWarningMessage() const;
+	EExportValidation GetExportValidation() const;
 	void UpdateAssetInfo(FSoftObjectPath&  OutSkeletonPath, FSoftObjectPath & OutSkeletalMeshPath) const;
+	void UpdateViewportAfterTrajectorySelection();
 	
 	/** Window owning this widget */
 	TWeakPtr<SWindow> WidgetWindow;

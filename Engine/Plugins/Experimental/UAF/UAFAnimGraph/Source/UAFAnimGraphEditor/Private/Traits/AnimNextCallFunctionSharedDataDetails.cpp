@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextCallFunctionSharedDataDetails.h"
 
@@ -19,6 +19,7 @@
 #include "EdGraph/RigVMEdGraphNode.h"
 #include "Modules/ModuleManager.h"
 #include "RigVMModel/RigVMController.h"
+#include "Workspace/AnimNextWorkspaceFactory.h"
 
 #define LOCTEXT_NAMESPACE "FCallFunctionSharedDataDetails"
 
@@ -57,11 +58,11 @@ void FCallFunctionSharedDataDetails::CustomizeChildren(TSharedRef<IPropertyHandl
 
 	TArray<TWeakObjectPtr<UObject>> Objects = InCustomizationUtils.GetPropertyUtilities()->GetSelectedObjects();
 	URigVMEdGraphNode* EdGraphNode = Objects.Num() ? Cast<URigVMEdGraphNode>(Objects[0].Get()) : nullptr;
-	UAnimNextRigVMAsset* CurrentAsset = nullptr;
+	UUAFRigVMAsset* CurrentAsset = nullptr;
 	URigVMController* Controller = nullptr;
 	if(EdGraphNode != nullptr)
 	{
-		CurrentAsset = EdGraphNode->GetTypedOuter<UAnimNextRigVMAsset>();
+		CurrentAsset = EdGraphNode->GetTypedOuter<UUAFRigVMAsset>();
 		Controller = EdGraphNode->GetController();
 	}
 
@@ -180,7 +181,7 @@ void FCallFunctionSharedDataDetails::CustomizeChildren(TSharedRef<IPropertyHandl
 				return;
 			}
 
-			UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(CurrentAsset);
+			UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(CurrentAsset);
 			URigVMLibraryNode* NewFunction = nullptr;
 			{
 				FRigVMControllerCompileBracketScope CompileScope(Controller);
@@ -204,7 +205,7 @@ void FCallFunctionSharedDataDetails::CustomizeChildren(TSharedRef<IPropertyHandl
 
 			// Open the new function's graph
 			UE::Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<UE::Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
-			if(UE::Workspace::IWorkspaceEditor* WorkspaceEditor = WorkspaceEditorModule.OpenWorkspaceForObject(CurrentAsset, UE::Workspace::EOpenWorkspaceMethod::Default))
+			if(UE::Workspace::IWorkspaceEditor* WorkspaceEditor = WorkspaceEditorModule.OpenWorkspaceForObject(CurrentAsset, UE::Workspace::EOpenWorkspaceMethod::Default, UAnimNextWorkspaceFactory::StaticClass()))
 			{
 				UObject* EditorObject = EditorData->GetEditorObjectForRigVMGraph(NewFunction->GetContainedGraph());
 				WorkspaceEditor->OpenObjects({EditorObject});

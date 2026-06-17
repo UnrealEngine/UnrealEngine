@@ -7,6 +7,7 @@
 #if USING_INSTRUMENTATION
 
 #include "CoreTypes.h"
+#include "Instrumentation/Defines.h"
 #include "Sanitizer/RaceDetectorTypes.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogRaceDetector, Log, All);
@@ -14,18 +15,18 @@ DECLARE_LOG_CATEGORY_EXTERN(LogRaceDetector, Log, All);
 namespace UE::Sanitizer::RaceDetector {
 
 	// Returns whether we should instrument depending on the current context state.
-	bool ShouldInstrument(FContext& Context);
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES bool ShouldInstrument(FContext& Context);
 	// Gets the current thread context, could be nullptr.
-	FContext* GetThreadContext();
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FContext* GetThreadContext();
 	// Hints the sanitizer that this memory range is being freed.
-	void FreeMemoryRange(void* Ptr, uint64 Size);
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void FreeMemoryRange(void* Ptr, uint64 Size);
 
 	// Makes sure the current thread has a context and returns it.
-	FContext& EnsureCurrentContext();
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FContext& EnsureCurrentContext();
 	// Releases the current thread context.
-	void ReleaseCurrentContext();
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ReleaseCurrentContext();
 	// Returns a sync object for the given address, initialize one if there isn't one already.
-	FSyncObjectRef GetSyncObject(FContext& Context, void* SyncAddr);
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObjectRef GetSyncObject(FContext& Context, void* SyncAddr);
 }
 
 #endif // USING_INSTRUMENTATION

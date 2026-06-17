@@ -148,7 +148,7 @@ protected:
 	 * Holds our clock sink if available. 
 	 */
 	TSharedPtr<FMediaStreamLocalPlayerClockSink> ClockSink;
-	
+
 	/**
 	 * Initializes all of the components of the Media Stream.
 	 */

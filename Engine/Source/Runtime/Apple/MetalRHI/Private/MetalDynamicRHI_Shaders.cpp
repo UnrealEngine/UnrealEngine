@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "MetalDynamicRHI.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalRHIPrivate.h"
 #include "MetalShaderTypes.h"
 #include "Shaders/MetalShaderLibrary.h"
@@ -17,68 +18,67 @@
 #pragma mark - Metal Dynamic RHI Shader Methods
 
 
-FVertexShaderRHIRef FMetalDynamicRHI::RHICreateVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FVertexShaderRHIRef FMetalDynamicRHI::RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
     
-	FMetalVertexShader* Shader = new FMetalVertexShader(*Device, Code);
+	FMetalVertexShader* Shader = new FMetalVertexShader(*Device, CreateShaderDesc);
 	return Shader;
 }
 
-FPixelShaderRHIRef FMetalDynamicRHI::RHICreatePixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FPixelShaderRHIRef FMetalDynamicRHI::RHICreatePixelShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
     
-	FMetalPixelShader* Shader = new FMetalPixelShader(*Device, Code);
+	FMetalPixelShader* Shader = new FMetalPixelShader(*Device, CreateShaderDesc);
 	return Shader;
 }
 
-FGeometryShaderRHIRef FMetalDynamicRHI::RHICreateGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FGeometryShaderRHIRef FMetalDynamicRHI::RHICreateGeometryShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-    FMetalGeometryShader* Shader = new FMetalGeometryShader(*Device, Code);
+    FMetalGeometryShader* Shader = new FMetalGeometryShader(*Device, CreateShaderDesc);
     return Shader;
 #else
 	return nullptr;
 #endif
 }
 
-FComputeShaderRHIRef FMetalDynamicRHI::RHICreateComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FComputeShaderRHIRef FMetalDynamicRHI::RHICreateComputeShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
-    return new FMetalComputeShader(*Device, Code, MTLLibraryPtr());
+    return new FMetalComputeShader(*Device, CreateShaderDesc, MTLLibraryPtr());
 }
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-FMeshShaderRHIRef FMetalDynamicRHI::RHICreateMeshShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FMeshShaderRHIRef FMetalDynamicRHI::RHICreateMeshShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
 
-    return new FMetalMeshShader(*Device, Code);
+    return new FMetalMeshShader(*Device, CreateShaderDesc);
 }
 
-FAmplificationShaderRHIRef FMetalDynamicRHI::RHICreateAmplificationShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+FAmplificationShaderRHIRef FMetalDynamicRHI::RHICreateAmplificationShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
 
-    return new FMetalAmplificationShader(*Device, Code);
+    return new FMetalAmplificationShader(*Device, CreateShaderDesc);
 }
 #endif
 
 #if METAL_RHI_RAYTRACING
-FRayTracingShaderRHIRef FMetalDynamicRHI::RHICreateRayTracingShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency)
+FRayTracingShaderRHIRef FMetalDynamicRHI::RHICreateRayTracingShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency)
 {
-	switch (ShaderFrequency)
-    {
-		default: checkNoEntry(); return nullptr;
-	}
+	MTL_SCOPED_AUTORELEASE_POOL;
+	
+	return new FMetalRayShader(*Device, CreateShaderDesc, ShaderFrequency);
 }
 #endif // METAL_RHI_RAYTRACING
 
 FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Platform, FString const& FilePath, FString const& Name)
 {
-	FString METAL_MAP_EXTENSION(TEXT(".metalmap"));
+	FString METAL_MAP_EXTENSION(".metalmap");
 
     MTL_SCOPED_AUTORELEASE_POOL;
     
@@ -146,7 +146,7 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
        }
 	   else
 	   {
-		   UE_LOG(LogMetal, Fatal, TEXT("mmapped array must be serialized via FStaticMemoryReader"));
+		   UE_LOGF(LogMetal, Fatal, "mmapped array must be serialized via FStaticMemoryReader");
 	   }
 #endif
 	};
@@ -172,7 +172,7 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
 	MapShaderLibraryFile(BinaryShaderFile, *MemOwner);
 	if (MemOwner->MappedRegion.IsValid())
 	{
-		UE_LOG(LogMetal, Display, TEXT("mmapping %s, %d bytes"), *BinaryShaderFile, MemOwner->MappedCacheFile->GetFileSize());
+		UE_LOGF(LogMetal, Display, "mmapping %ls, %d bytes", *BinaryShaderFile, MemOwner->MappedCacheFile->GetFileSize());
 		BinaryShaderAr = new FStaticMemoryReader(MemOwner->MappedRegion->GetMappedPtr(), MemOwner->MappedCacheFile->GetFileSize());
 	}
 
@@ -181,7 +181,7 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
 		TArray<uint8>& FileData = MemOwner->Mem;
 		if (FFileHelper::LoadFileToArray(FileData, *BinaryShaderFile))
 		{
-			UE_LOG(LogMetal, Display, TEXT("emulating mmapping %s, %d bytes!"), *BinaryShaderFile, FileData.Num());
+			UE_LOGF(LogMetal, Display, "emulating mmapping %ls, %d bytes!", *BinaryShaderFile, FileData.Num());
 			BinaryShaderAr = new FStaticMemoryReader(FileData.GetData(), FileData.Num());
 		}
 	}
@@ -201,20 +201,19 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
         // Would be good to check the language version of the library with the archive format here.
         if (Header.Format == ShaderFormatName.GetPlainNameString())
         {
-            check(((SerializedShaders.GetNumShaders() + Header.NumShadersPerLibrary - 1) / Header.NumShadersPerLibrary) == Header.NumLibraries);
-
 			TArray<TUniquePtr<FMetalShaderLibrary::FLazyMetalLib>> LazyLibraries;
 			LazyLibraries.Empty(Header.NumLibraries);
 
             for (uint32 i = 0; i < Header.NumLibraries; i++)
 			{
 				FString MetalLibraryFilePath = (FilePath / LibName) + FString::Printf(TEXT(".%d.metallib"), i);
-				
-				TUniquePtr<FMetalShaderLibrary::FLazyMetalLib> LazyLibrary = MakeUnique<FMetalShaderLibrary::FLazyMetalLib>();
-				LazyLibrary->MetalLibraryFilePath = MetalLibraryFilePath;
-				LazyLibrary->Data = MakeUnique<FMetalShaderLibrary::FShaderLibDataOwner>();
-				MapShaderLibraryFile(MetalLibraryFilePath, *LazyLibrary->Data);
-				
+
+				TUniquePtr<FMetalShaderLibrary::FShaderLibDataOwner> Data = MakeUnique<FMetalShaderLibrary::FShaderLibDataOwner>();
+#if USE_MMAPPED_SHADERARCHIVE
+				MapShaderLibraryFile(MetalLibraryFilePath, *Data);
+#endif				
+
+				TUniquePtr<FMetalShaderLibrary::FLazyMetalLib> LazyLibrary = MakeUnique<FMetalShaderLibrary::FLazyMetalLib>(MetalLibraryFilePath, MoveTemp(Data));
 				LazyLibraries.Add(MoveTemp(LazyLibrary));
 			}
 
@@ -228,12 +227,12 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
         }
 		else
 		{
-		    UE_LOG(LogMetal, Display, TEXT("Unknown shader format for %s!"), *LibName);
+		    UE_LOGF(LogMetal, Display, "Unknown shader format for %ls!", *LibName);
 		}
     }
     else
     {
-        UE_LOG(LogMetal, Display, TEXT("No .metalmap file found for %s!"), *LibName);
+        UE_LOGF(LogMetal, Display, "No .metalmap file found for %ls!", *LibName);
     }
 
     return Result;
@@ -247,9 +246,4 @@ FBoundShaderStateRHIRef FMetalDynamicRHI::RHICreateBoundShaderState(
 {
 	NOT_SUPPORTED("RHICreateBoundShaderState");
 	return nullptr;
-}
-
-FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary_RenderThread(class FRHICommandListImmediate& RHICmdList, EShaderPlatform Platform, FString FilePath, FString Name)
-{
-	return RHICreateShaderLibrary(Platform, FilePath, Name);
 }

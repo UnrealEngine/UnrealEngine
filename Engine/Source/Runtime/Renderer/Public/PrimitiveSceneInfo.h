@@ -13,9 +13,15 @@
 #include "Math/GenericOctreePublic.h"
 #include "PrimitiveComponentId.h"
 #include "PrimitiveDirtyState.h"
-#include "RendererInterface.h"
+#include "MeshPassProcessor.h"
 #include "ShaderParameterMacros.h"
 #include "RayTracingMeshDrawCommands.h"
+#include "RayTracingGeometryInstance.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "MeshBatch.h"
+#include "RendererInterface.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 enum class ERayTracingPrimitiveFlags : uint8;
 
@@ -35,6 +41,7 @@ struct FPrimitiveSceneInfoData;
 struct FInstanceDataBufferHeader;
 class FInstanceSceneDataBuffers;
 class FInstanceDataUpdateTaskInfo;
+struct FMeshBatch;
 
 struct FNaniteMaterialSlot;
 struct FNaniteRasterBin;
@@ -48,12 +55,6 @@ template<typename ElementType,typename OctreeSemantics> class TOctree2;
 namespace Nanite
 {
 	using CoarseMeshStreamingHandle = int16;
-}
-
-namespace RayTracing
-{
-	using FGeometryGroupHandle = int32;
-	using GeometryGroupHandle UE_DEPRECATED(5.6, "Use FGeometryGroupHandle instead.") = FGeometryGroupHandle;
 }
 
 /** Data used to track a primitive's allocation in the volume texture atlas that stores indirect lighting. */
@@ -192,6 +193,9 @@ struct FPrimitiveFlagsCompact
 
 	/** True if the primitive draws only meshes that support GPU-Scene. */
 	uint8 bSupportsGPUScene : 1;
+
+	/** True if the proxy is force hidden. */
+	uint8 bIsForceHidden : 1;
 
 	FPrimitiveFlagsCompact(const FPrimitiveSceneProxy* Proxy);
 };
@@ -335,6 +339,7 @@ public:
 	TArray<int32, TInlineAllocator<1>> LumenPrimitiveGroupIndices;
 
 	static const uint32 MaxCachedReflectionCaptureProxies = 3;
+	UE_DEPRECATED(5.8, "CachedReflectionCaptureProxies is no longer initialized, and will be removed in a future release.  Use CachedReflectionCaptureProxy.")
 	const FReflectionCaptureProxy* CachedReflectionCaptureProxies[MaxCachedReflectionCaptureProxies];
 	
 	/** The hit proxies used by the primitive. */
@@ -505,11 +510,14 @@ public:
 	/** Returns whether the primitive needs to call CacheReflectionCaptures. */
 	bool NeedsReflectionCaptureUpdate() const;
 
-	/** Cache per-primitive reflection captures used for mobile/forward rendering. */
-	void CacheReflectionCaptures();
+	/** Cache per-primitive reflection captures used for mobile/forward rendering.  Returns true if the cached reflection captures changed. */
+	bool CacheReflectionCaptures();
 
-	/** Nulls out the cached per-primitive reflection captures. */
-	void RemoveCachedReflectionCaptures();
+	/** Nulls out the cached per-primitive reflection capture, if it matches ChangedProxy or ChangedProxy is null. */
+	void RemoveCachedReflectionCapture(const FReflectionCaptureProxy* ChangedProxy = nullptr);
+
+	/** Nulls out the cached per-primitive planar reflection, if it matches ChangedProxy or ChangedProxy is null. */
+	void RemoveCachedPlanarReflection(const FPlanarReflectionSceneProxy* ChangedProxy = nullptr);
 
 	/** Helper function for writing out to the last render times to the game thread */
 	void UpdateComponentLastRenderTime(float CurrentWorldTime, bool bUpdateLastRenderTimeOnScreen);
@@ -526,14 +534,23 @@ public:
 #if RHI_RAYTRACING
 	static void UpdateCachedRaytracingData(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);
 
-	bool IsCachedRayTracingGeometryValid() const;
+	bool IsCachedRayTracingGeometryValid(int8 LODIndex, int32 InstanceIndex) const;
 
-	RENDERER_API FRayTracingGeometry* GetStaticRayTracingGeometry(int8 LODIndex) const;
-	RENDERER_API FRayTracingGeometry* GetValidStaticRayTracingGeometry(int8& InOutLODIndex) const;
+	UE_DEPRECATED(5.8, "Please specify both LODIndex and InstanceIndex.")
+	bool IsCachedRayTracingGeometryValid(int8 LODIndex) const
+	{
+		return IsCachedRayTracingGeometryValid(LODIndex, 0);
+	}
 
-	int GetStaticRayTracingGeometryNum() const { return StaticRayTracingGeometries.Num(); }
+	UE_DEPRECATED(5.8, "Use GetRayTracingLODData() instead.")
+	RENDERER_API const FRayTracingGeometry* GetStaticRayTracingGeometry(int8 LODIndex) const;
+	UE_DEPRECATED(5.8, "Use GetRayTracingLODData() instead.")
+	RENDERER_API const FRayTracingGeometry* GetValidStaticRayTracingGeometry(int8& InOutLODIndex) const;
 
-	const FRayTracingGeometry* GetCachedRayTracingGeometry() const { return CachedRayTracingGeometry; }
+	int32 GetStaticRayTracingGeometryNum() const { return RayTracingLODData.Num(); }
+
+	UE_DEPRECATED(5.7, "Use GetRayTracingLODData() instead.")
+	const FRayTracingGeometry* GetCachedRayTracingGeometry() const { return nullptr; }
 #endif
 
 	/** Return primitive fullname (for debugging only). */
@@ -629,9 +646,6 @@ private:
 	bool bPendingFlushRuntimeVirtualTexture : 1;
 
 public:
-	/** Whether the primitive is newly registered or moved and CachedReflectionCaptureProxy needs to be updated on the next render. */
-	bool bNeedsCachedReflectionCaptureUpdate : 1;
-
 	/** Set to true for the primitive to be rendered in the main pass to be visible in a view. */
 	bool bShouldRenderInMainPass : 1;
 
@@ -641,7 +655,12 @@ public:
 	/** True if the primitive can write to runtime virtual texture. */
 	bool bWritesRuntimeVirtualTexture : 1;
 
+	/** Whether the primitive is newly registered or moved and CachedReflectionCaptureProxy needs to be updated on the next render. Not a bitfield to avoid parallel access with other bits. */
+	bool bNeedsCachedReflectionCaptureUpdate = true;
+
 #if RHI_RAYTRACING
+	bool : 0; // force separate storage unit to avoid race conditions with tasks modifying other non-raytracing bits.
+	bool bHasRayTracingRepresentation : 1 = false;
 	bool bIsRelevantToPathTracing : 1;
 	bool bIsCachedRayTracingInstanceValid : 1;
 	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
@@ -652,6 +671,8 @@ public:
 	bool bCachedRayTracingInstanceAllSegmentsDecal : 1;
 	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
 	bool bCachedRayTracingInstanceAllSegmentsTranslucent : 1;
+	bool : 0; // force separate storage unit to avoid race condition modifying bIsCachedRayTracingInstanceValid and bDynamicRayTracingInstanceCachedDataDirty.
+	bool bDynamicRayTracingInstanceCachedDataDirty : 1 = true;
 
 	struct FDynamicRayTracingInstanceCachedData
 	{
@@ -663,11 +684,12 @@ public:
 		uint8 bAllSegmentsDecal : 1 = false;
 		uint8 bAllSegmentsTranslucent : 1 = false;
 	};
-	bool bDynamicRayTracingInstanceCachedDataDirty : 1 = true;
 	FDynamicRayTracingInstanceCachedData DynamicRayTracingInstanceCachedData;
 
-	struct FRayTracingLODData
+	struct FRayTracingInstanceData
 	{
+		const FRayTracingGeometry* RayTracingGeometry = nullptr;
+
 		FRayTracingSBTAllocation* SBTAllocation = nullptr;
 		FRayTracingCachedMeshCommandFlags CachedMeshCommandFlags;
 		TArray<FRayTracingShaderBindingData> CachedShaderBindingDataBase;
@@ -677,8 +699,18 @@ public:
 		int32 SBTAllocationUniqueId = -1;
 		int32 InstanceContributionToHitGroupIndexBase = INDEX_NONE;
 		int32 InstanceContributionToHitGroupIndexDecal = INDEX_NONE;
+
+		uint32 RayTracingInstanceIndexMain = UINT32_MAX;
+		uint32 RayTracingInstanceIndexDecal = UINT32_MAX;
 	};
 
+	struct FRayTracingLODData
+	{
+		// for cached static instances (hot path), we only cache data for one LOD, so inline allocator avoids cache misses.
+		TArray<FRayTracingInstanceData, TInlineAllocator<1>> Instances;
+	};
+
+	// TODO: rename to GetStaticRayTracingLODNum ?
 	uint32 GetRayTracingLODDataNum() const
 	{
 		return RayTracingLODData.Num();
@@ -695,16 +727,29 @@ public:
 		return {};
 	}
 
+	UE_DEPRECATED(5.8, "Get index for specific instances via FRayTracingLODData instead.")
 	const uint32 GetMainRayTracingInstanceIndex() const
 	{
-		return RayTracingInstanceIndexMain;
+		if (RayTracingLODData.IsEmpty() || RayTracingLODData[0].Instances.IsEmpty())
+		{
+			return UINT32_MAX;
+		}
+
+		return RayTracingLODData[0].Instances[0].RayTracingInstanceIndexMain;
 	}
 
+	UE_DEPRECATED(5.8, "Get index for specific instances via FRayTracingLODData instead.")
 	const uint32 GetDecalRayTracingInstanceIndex() const
 	{
-		return RayTracingInstanceIndexDecal;
+		if (RayTracingLODData.IsEmpty() || RayTracingLODData[0].Instances.IsEmpty())
+		{
+			return UINT32_MAX;
+		}
+
+		return RayTracingLODData[0].Instances[0].RayTracingInstanceIndexDecal;
 	}
 
+	// TODO: rename to SetStaticRayTracingLODData ?
 	void SetRayTracingLODData(TArray<FRayTracingLODData> LODData)
 	{
 		RayTracingLODData = MoveTemp(LODData);
@@ -723,17 +768,13 @@ public:
 
 private:
 
-	// Allocate the RayTracing SBT ranges for all the setup LODs
-	void AllocateRayTracingSBT(const FRHIRayTracingGeometry* CachedRayTracingInstanceGeometryRHI, uint32 CachedRayTracingInstanceSegmentCount);
+	void AllocateRayTracingSBT(FRayTracingInstanceData& InstanceData, const FRHIRayTracingGeometry* CachedRayTracingInstanceGeometryRHI, uint32 CachedRayTracingInstanceSegmentCount);
 
-	void CacheRayTracingShaderBindingData(const FRHIRayTracingGeometry* CachedRayTracingInstanceGeometryRHI);
-	void CacheRayTracingInstance(FRayTracingGeometryInstance Instance);
+	void CacheRayTracingShaderBindingData(FRayTracingInstanceData& InstanceData, const FRHIRayTracingGeometry* CachedRayTracingInstanceGeometryRHI);
+	void CacheRayTracingInstance(FRayTracingInstanceData& InstanceData, FRayTracingGeometryInstance Instance);
 
 	// for cached static instances (hot path), we only cache data for one LOD, so inline allocator avoids cache misses.
 	TArray<FRayTracingLODData, TInlineAllocator<1>> RayTracingLODData;
-
-	uint32 RayTracingInstanceIndexMain = UINT32_MAX;
-	uint32 RayTracingInstanceIndexDecal = UINT32_MAX;
 #endif // RHI_RAYTRACING
 
 private:
@@ -783,12 +824,6 @@ private:
 	void RemoveCachedNaniteMaterialBins();
 
 #if RHI_RAYTRACING
-	TArray<FRayTracingGeometry*> StaticRayTracingGeometries;
-
-	// Cache pointer to FRayTracingGeometry used by cached ray tracing instance
-	// since primitives using ERayTracingPrimitiveFlags::CacheInstances don't fill the StaticRayTracingGeometries array above
-	const FRayTracingGeometry* CachedRayTracingGeometry;
-
 	/** Creates cached ray tracing representations for all meshes. */
 	static void CacheRayTracingPrimitives(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);
 

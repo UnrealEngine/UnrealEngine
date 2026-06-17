@@ -29,10 +29,20 @@ struct FSmartReduceParams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FFrameRate SampleRate = FFrameRate(30, 1);
 
+	/** Remove all keys from static channels, and set that value as the default */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	bool bDeleteStaticChannels = false;
+
+	/** Only reduce static channels */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	bool bOnlyReduceStaticChannels = false;
+
 	void Reset()
 	{
 		TolerancePercentage = 5.0;
 		SampleRate = FFrameRate(30, 1);
+		bDeleteStaticChannels = false;
+		bOnlyReduceStaticChannels = false;
 	}
 };
 

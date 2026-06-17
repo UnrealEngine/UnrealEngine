@@ -111,7 +111,7 @@ USingleModifierPerNodeWithTargetSettings* UTargetModifierPerNodeHierarchyRules::
 		}
 		return EBreakBehavior::Continue;
 	});
-	UE_CLOG(FoundGroup == nullptr, LogVCamExtensions, Warning, TEXT("GroupName %s not found (%s)"), *GroupName.ToString(), *GetPathName());
+	UE_CLOGF(FoundGroup == nullptr, LogVCamExtensions, Warning, "GroupName %ls not found (%ls)", *GroupName.ToString(), *GetPathName());
 	return FoundGroup;
 }
 

@@ -62,7 +62,7 @@ void UXRDeviceVisualizationComponent::OnRegister() {
 	}
 	else 
 	{
-		UE_LOG(LogXRDeviceVisualizationComponent, Error, TEXT("No parent UMotionControllerComponent for %s was found in the hierarchy. This component will not render anything."), *GetName());
+		UE_LOGF(LogXRDeviceVisualizationComponent, Error, "No parent UMotionControllerComponent for %ls was found in the hierarchy. This component will not render anything.", *GetName());
 	}
 }
 
@@ -156,7 +156,7 @@ void UXRDeviceVisualizationComponent::RefreshMesh()
 			else
 			{
 				SetStaticMesh(nullptr);
-				UE_LOG(LogXRDeviceVisualizationComponent, Error, TEXT("Failed to set a custom mesh for %s because no custom mesh was specified."), *GetName());
+				UE_LOGF(LogXRDeviceVisualizationComponent, Error, "Failed to set a custom mesh for %ls because no custom mesh was specified.", *GetName());
 			}
 		}
 		else
@@ -212,7 +212,7 @@ void UXRDeviceVisualizationComponent::RefreshMesh()
 					{
 						DisplayModelLoadState = EModelLoadStatus::Unloaded;
 						SetStaticMesh(nullptr);
-						UE_LOG(LogXRDeviceVisualizationComponent, Error, TEXT("CreateRenderComponent must return a UStaticMeshComponent. Setting a NULL StaticMesh."));
+						UE_LOGF(LogXRDeviceVisualizationComponent, Error, "CreateRenderComponent must return a UStaticMeshComponent. Setting a NULL StaticMesh.");
 					}
 				}
 				else 
@@ -225,7 +225,7 @@ void UXRDeviceVisualizationComponent::RefreshMesh()
 					// to fire an error for this.
 					if (bInteractionProfilePresent)
 					{
-						UE_LOG(LogXRDeviceVisualizationComponent, Error, TEXT("CreateRenderComponent returned a NULL UPrimitiveComponent*. Setting a NULL StaticMesh."));
+						UE_LOGF(LogXRDeviceVisualizationComponent, Error, "CreateRenderComponent returned a NULL UPrimitiveComponent*. Setting a NULL StaticMesh.");
 					}
 				}
 			}
@@ -259,7 +259,7 @@ void UXRDeviceVisualizationComponent::OnDisplayModelLoaded(UPrimitiveComponent* 
 		else 
 		{
 			SetStaticMesh(nullptr);
-			UE_LOG(LogXRDeviceVisualizationComponent, Warning, TEXT("OnDisplayModelLoaded expects to received a UStaticMeshComponent with a valid StaticMesh. Setting a NULL StaticMesh."));
+			UE_LOGF(LogXRDeviceVisualizationComponent, Warning, "OnDisplayModelLoaded expects to received a UStaticMeshComponent with a valid StaticMesh. Setting a NULL StaticMesh.");
 		}
 	}
 

@@ -199,9 +199,6 @@ void FD3D11DynamicRHI::ClearUAV(TRHICommandList_RecursiveHazardous<FD3D11Dynamic
 			RHICmdList.RunOnContext([UnorderedAccessView, ClearValues](auto& Context)
 			{
 				Context.Direct3DDeviceIMContext->ClearUnorderedAccessViewUint(UnorderedAccessView->View, *reinterpret_cast<const UINT(*)[4]>(ClearValues));
-			#if (RHI_NEW_GPU_PROFILER == 0)
-				Context.RegisterGPUWork(1);
-			#endif
 			});
 		}
 		else

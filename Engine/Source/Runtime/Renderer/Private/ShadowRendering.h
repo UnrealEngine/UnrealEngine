@@ -7,33 +7,69 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "HAL/IConsoleManager.h"
+#include "Containers/ArrayView.h"
+#include "Containers/StaticArray.h"
 #include "Templates/RefCounting.h"
-#include "RHI.h"
+#include "ConvexVolume.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "GenericPlatform/GenericPlatformMath.h"
+#include "GlobalRenderResources.h"
+#include "GlobalShader.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/Platform.h"
+#include "LightRendering.h"
+#include "LightSceneInfo.h"
 #include "LightSceneProxy.h"
+#include "Math/MathFwd.h"
+#include "Math/Plane.h"
+#include "Math/Sphere.h"
+#include "MeshDrawCommands.h"
+#include "MeshPassProcessor.h"
+#include "PSOPrecache.h"
+#include "RHICommandList.h"
+#include "RHIDefinitions.h"
+#include "RHIFeatureLevel.h"
+#include "RHIFwd.h"
+#include "RHIResources.h"
+#include "RHIShaderParameters.h"
+#include "RHIShaderPlatform.h"
+#include "RHIStaticStates.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphFwd.h"
+#include "RenderGraphResources.h"
 #include "RenderResource.h"
+#include "Runtime/Engine/Public/SceneInterface.h"
+#include "Runtime/Engine/Public/SceneManagement.h"
+#include "Runtime/RenderCore/Public/Shader.h"
+#include "Runtime/RenderCore/Public/ShaderParameterMacros.h"
+#include "Runtime/RenderCore/Public/ShaderParameterUtils.h"
+#include "Runtime/Renderer/Internal/SceneTextures.h"
+#include "SceneTexturesConfig.h"
+#include "Runtime/Renderer/Private/SceneRendering.h"
+#include "VirtualShadowMapDefinitions.h"
+#include "Runtime/Renderer/Public/SystemTextures.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "RHI.h"
 #include "UniformBuffer.h"
 #include "SceneInterface.h"
 #include "ShaderParameters.h"
 #include "Shader.h"
 #include "HitProxies.h"
-#include "ConvexVolume.h"
-#include "RHIStaticStates.h"
 #include "RendererInterface.h"
 #include "SceneManagement.h"
 #include "ScenePrivateBase.h"
 #include "SceneCore.h"
-#include "GlobalShader.h"
 #include "SystemTextures.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "SceneRenderTargetParameters.h"
 #include "ShaderParameterUtils.h"
-#include "LightRendering.h"
 #include "HairStrands/HairStrandsRendering.h"
 #include "Substrate/Substrate.h"
 #include "SimpleMeshDrawCommandPass.h"
 #include "Engine/SubsurfaceProfile.h"
+#include "SceneCulling/SceneCulling.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 class FPrimitiveSceneInfo;
 class FPrimitiveSceneProxy;
@@ -45,6 +81,27 @@ class FVirtualShadowMapArrayCacheManager;
 class FVirtualShadowMapPerLightCacheEntry;
 class FLightTileIntersectionParameters;
 class FDistanceFieldCulledObjectBufferParameters;
+class FSimpleMeshDrawCommandPass;
+class FInstanceCullingDrawParams;
+struct FCullingVolume;
+class FSceneCullingRendererHierarchicalCullingQuery;
+struct FSceneTexturesConfig;
+class FPrimitiveDrawInterface;
+class FShadowProjectionPassParameters;
+class FPrimitiveSceneInfoCompact;
+struct FDynamicShadowsTaskData;
+class FInstanceCullingManager;
+class FShadowMapRenderTargetsRefCounted;
+class FVirtualShadowMapClipmap;
+class FPerObjectProjectedShadowInitializer;
+class FWholeSceneProjectedShadowInitializer;
+class FMeshElementCollector;
+class FStaticMeshBatch;
+class FStaticMeshBatchRelevance;
+namespace Nanite
+{
+	struct FPackedView;
+}
 
 namespace ShadowRendering
 {
@@ -87,7 +144,7 @@ enum class EShadowDepthType
 	None = 0,
 	VSM = 1 << 0,
 	Directional = 1 << 1,
-	Point = 1 << 2,
+	Spot = 1 << 2,
 	OnePassPoint = 1 << 3
 };
 
@@ -254,7 +311,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FShadowDepthPassUniformParameters,)
 	SHADER_PARAMETER(float, bClampToNearPlane)
 	SHADER_PARAMETER_ARRAY(FMatrix44f, ShadowViewProjectionMatrices, [6])
 	SHADER_PARAMETER_ARRAY(FMatrix44f, ShadowViewMatrices, [6])
-	SHADER_PARAMETER(int, bRenderToVirtualShadowMap)
+	SHADER_PARAMETER(uint32, ShadowDepthType)
 
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, VirtualSmPageTable)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FPackedNaniteView >, PackedNaniteViews)
@@ -270,6 +327,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileShadowDepthPassUniformParameters, RE
 	SHADER_PARAMETER(FVector4f, ShadowParams)
 	SHADER_PARAMETER(float, bClampToNearPlane)
 	SHADER_PARAMETER_ARRAY(FMatrix44f, ShadowViewProjectionMatrices, [6])
+	SHADER_PARAMETER(uint32, ShadowDepthType)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 /**
@@ -505,7 +563,8 @@ public:
 		uint32 InResolutionY,
 		uint32 InSnapResolutionX,
 		uint32 InSnapResolutionY,
-		uint32 InBorderSize
+		uint32 InBorderSize,
+		int32 InSelectedViewIndex = INDEX_NONE
 		);
 
 	/** for a clipmap shadow. */
@@ -645,6 +704,7 @@ public:
 		const FMinimalSceneTextures& SceneTextures,
 		FRDGTextureRef ScreenShadowMaskTexture,
 		const FViewInfo& View,
+		const int32 ViewIndex,
 		FIntRect ScissorRect,
 		bool bProjectingForForwardShading,
 		bool bForceRGBModulation = false,
@@ -751,7 +811,7 @@ public:
 	{
 		if (HasVirtualShadowMap())
 		{
-			return FIntPoint(FVirtualShadowMap::VirtualMaxResolutionXY, FVirtualShadowMap::VirtualMaxResolutionXY);
+			return FIntPoint(VSM_VIRTUAL_MAX_RESOLUTION_XY, VSM_VIRTUAL_MAX_RESOLUTION_XY);
 		}
 		return RenderTargets.GetSize();
 	}
@@ -796,7 +856,7 @@ public:
 		}
 		else
 		{
-			ShadowDepthType |= EShadowDepthType::Point;
+			ShadowDepthType |= EShadowDepthType::Spot;
 		}
 
 		return ShadowDepthType;
@@ -826,6 +886,19 @@ public:
 	bool ShouldUseCSMScissorOptim() const;
 
 	const TArray<FMeshBatchAndRelevance, SceneRenderingAllocator>& GetDynamicSubjectHeterogeneousVolumeMeshElements() const { return DynamicSubjectHeterogeneousVolumeMeshElements; }
+
+	FCullingVolume GetCullingVolume() const;
+
+	/**
+	 * Create a FSceneCullingRendererHierarchicalCullingQuery and initialize the SceneCullingRendererCullingQuery pointer to drive hierarchical CPU culling for the projected shadow.
+	 * The SceneCullingRendererCullingQuery may be null if the system is not enabled (or there are no primitives with hierarchical instance culling set up).
+	 */
+	void SetupCullingQuery(FSceneRenderer& SceneRenderer);
+
+	/**
+	 * Finds a relevant view for a shadow
+	 */
+	const FViewInfo* FindViewForShadow(TConstArrayView<FViewInfo> SceneRendererViews) const;
 
 private:
 	// 0 if Setup...() wasn't called yet
@@ -865,6 +938,7 @@ private:
 
 	FMeshCommandOneFrameArray ShadowDepthPassVisibleCommands;
 	FParallelMeshDrawCommandPass ShadowDepthPass;
+	FSceneCullingRendererHierarchicalCullingQuery* SceneCullingRendererCullingQuery = nullptr;
 
 	TArray<FSimpleMeshDrawCommandPass *, TInlineAllocator<8>> ProjectionStencilingPasses;
 
@@ -881,6 +955,9 @@ private:
 	float ShaderDepthBias;
 	float ShaderSlopeDepthBias;
 	float ShaderMaxSlopeDepthBias;
+
+	/** The scene renderer primary view selected for this whole-scene shadow (i.e, local light shadow), not used for directional or per object shadows.*/
+	int32 SelectedViewIndex = INDEX_NONE;
 
 	/**  Cached light tile intersection parameters in case we needed to trace a distance field multiple times for a view but for different depth buffer*/
 	struct DistanceFieldShadowViewGPUData 
@@ -911,11 +988,6 @@ private:
 
 	friend class FVirtualShadowMapArray;
 	void BeginRenderView(FRDGBuilder& GraphBuilder, FScene* Scene);
-
-	/**
-	* Finds a relevant view for a shadow
-	*/
-	FViewInfo* FindViewForShadow(FSceneRenderer* SceneRenderer) const;
 
 	void AddCachedMeshDrawCommandsForPass(
 		const FMeshDrawCommandPrimitiveIdInfo &PrimitiveIdInfo,
@@ -1194,8 +1266,8 @@ public:
 			const bool bIsCascadedShadow = ShadowInfo->bDirectionalLight && !(ShadowInfo->bPerObjectOpaqueShadow || ShadowInfo->bPreShadow);
 			if (bIsCascadedShadow)
 			{
-				FVector4 Near = View.ViewMatrices.GetProjectionMatrix().TransformFVector4(FVector4(0, 0, ShadowInfo->CascadeSettings.SplitNear));
-				FVector4 Far = View.ViewMatrices.GetProjectionMatrix().TransformFVector4(FVector4(0, 0, ShadowInfo->CascadeSettings.SplitFar));
+				FVector4 Near = View.ViewMatrices.GetViewToClip().TransformFVector4(FVector4(0, 0, ShadowInfo->CascadeSettings.SplitNear));
+				FVector4 Far = View.ViewMatrices.GetViewToClip().TransformFVector4(FVector4(0, 0, ShadowInfo->CascadeSettings.SplitFar));
 				// LWC_TODO: precision loss?
 				DeviceZNear = (float)(Near.Z / Near.W);
 				DeviceZFar = (float)(Far.Z / Far.W);
@@ -1550,120 +1622,6 @@ private:
 	LAYOUT_FIELD(FShaderParameter, LightPositionOrDirection);
 };
 
-/**
- * Pixel shader used to project one pass point light shadows.
- */
-// Quality = 0 / 1
-template <uint32 Quality, bool bUseTransmission, bool bUseSubPixel>
-class TOnePassPointShadowProjectionPS : public FGlobalShader
-{
-	DECLARE_SHADER_TYPE(TOnePassPointShadowProjectionPS,Global);
-public:
-
-	TOnePassPointShadowProjectionPS() {}
-
-	TOnePassPointShadowProjectionPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer):
-		FGlobalShader(Initializer)
-	{
-		HairStrandsParameters.Bind(Initializer.ParameterMap, FHairStrandsViewUniformParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName());
-		SubstrateGlobalParameters.Bind(Initializer.ParameterMap, FSubstrateGlobalUniformParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName());
-		OnePassShadowParameters.Bind(Initializer.ParameterMap);
-		ShadowDepthTextureSampler.Bind(Initializer.ParameterMap,TEXT("ShadowDepthTextureSampler"));
-		LightPosition.Bind(Initializer.ParameterMap,TEXT("LightPositionAndInvRadius"));
-		ShadowFadeFraction.Bind(Initializer.ParameterMap,TEXT("ShadowFadeFraction"));
-		ShadowSharpen.Bind(Initializer.ParameterMap,TEXT("ShadowSharpen"));
-		PointLightDepthBias.Bind(Initializer.ParameterMap,TEXT("PointLightDepthBias"));
-		PointLightProjParameters.Bind(Initializer.ParameterMap, TEXT("PointLightProjParameters"));
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters,OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("SHADOW_QUALITY"), Quality);
-		if (IsMobilePlatform(Parameters.Platform))
-		{
-			OutEnvironment.SetDefine(TEXT("USE_TRANSMISSION"), 0);
-		}
-		else
-		{
-			OutEnvironment.SetDefine(TEXT("USE_TRANSMISSION"), (uint32)(bUseTransmission ? 1 : 0));
-		}
-		OutEnvironment.SetDefine(TEXT("SUBPIXEL_SHADOW"), (uint32)(bUseSubPixel ? 1 : 0));
-	}
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		if (IsMobilePlatform(Parameters.Platform))
-		{
-			return !bUseTransmission;
-		}
-
-		return true;
-	}
-
-	void SetParameters(
-		FRHIBatchedShaderParameters& BatchedParameters,
-		int32 ViewIndex,
-		const FViewInfo& View,
-		const FProjectedShadowInfo* ShadowInfo,
-		FRHIUniformBuffer* HairStrandsUniformBuffer)
-	{
-		const FVector PreViewTranslation = View.ViewMatrices.GetPreViewTranslation();
-
-		OnePassShadowParameters.Set(BatchedParameters, View, ShadowInfo);
-
-		const FLightSceneProxy& LightProxy = *(ShadowInfo->GetLightSceneInfo().Proxy);
-
-		SetShaderValue(BatchedParameters, LightPosition, FVector4f(FVector3f(FVector(LightProxy.GetPosition()) + PreViewTranslation), 1.0f / LightProxy.GetRadius()));
-
-		SetShaderValue(BatchedParameters, ShadowFadeFraction, ShadowInfo->FadeAlphas[ViewIndex]);
-		SetShaderValue(BatchedParameters, ShadowSharpen, LightProxy.GetShadowSharpen() * 7.0f + 1.0f);
-
-		FVector2d ProjectionParams = FVector2d(ShadowInfo->OnePassShadowFaceProjectionMatrix.M[2][2], ShadowInfo->OnePassShadowFaceProjectionMatrix.M[3][2]);
-		FVector2f InverseProjParams = FVector2f(1.0 / ProjectionParams.Y, ProjectionParams.X / ProjectionParams.Y);
-		SetShaderValue(BatchedParameters, PointLightDepthBias, FVector3f(ShadowInfo->GetShaderDepthBias(), ShadowInfo->GetShaderSlopeDepthBias(), ShadowInfo->GetShaderMaxSlopeDepthBias()));
-		SetShaderValue(BatchedParameters, PointLightProjParameters, InverseProjParams);
-
-		if (HairStrandsParameters.IsBound())
-		{
-			SetUniformBufferParameter(BatchedParameters, HairStrandsParameters, HairStrandsUniformBuffer);
-		}
-
-		if (SubstrateGlobalParameters.IsBound())
-		{
-			TRDGUniformBufferRef<FSubstrateGlobalUniformParameters> SubstrateUniformBuffer = Substrate::BindSubstrateGlobalUniformParameters(View);
-			SetUniformBufferParameter(BatchedParameters, SubstrateGlobalParameters, SubstrateUniformBuffer->GetRHIRef());
-		}
-
-		FScene* Scene = nullptr;
-
-		if (View.Family->Scene)
-		{
-			Scene = View.Family->Scene->GetRenderScene();
-		}
-
-		SetSamplerParameter(BatchedParameters, ShadowDepthTextureSampler, TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
-
-		auto DeferredLightParameter = GetUniformBufferParameter<FDeferredLightUniformStruct>();
-
-		if (DeferredLightParameter.IsBound())
-		{
-			SetDeferredLightParameters(BatchedParameters, DeferredLightParameter, &ShadowInfo->GetLightSceneInfo(), View, LightFunctionAtlas::IsEnabled(View, LightFunctionAtlas::ELightFunctionAtlasSystem::DeferredLighting));
-		}
-	}
-
-private:
-	LAYOUT_FIELD(FOnePassPointShadowProjectionShaderParameters, OnePassShadowParameters);
-	LAYOUT_FIELD(FShaderResourceParameter, ShadowDepthTextureSampler);
-	LAYOUT_FIELD(FShaderParameter, LightPosition);
-	LAYOUT_FIELD(FShaderParameter, ShadowFadeFraction);
-	LAYOUT_FIELD(FShaderParameter, ShadowSharpen);
-	LAYOUT_FIELD(FShaderParameter, PointLightDepthBias);
-	LAYOUT_FIELD(FShaderParameter, PointLightProjParameters);
-	LAYOUT_FIELD(FShaderUniformBufferParameter, HairStrandsParameters);
-	LAYOUT_FIELD(FShaderUniformBufferParameter, SubstrateGlobalParameters);
-};
-
 // Reversed Z
 struct FShadowProjectionMatrix : FMatrix
 {
@@ -1861,3 +1819,4 @@ struct FCompareFProjectedShadowInfoBySplitIndex
 	}
 };
 
+bool IsSceneCaptureCubeShareCascadesEnabled(EShaderPlatform Platform);

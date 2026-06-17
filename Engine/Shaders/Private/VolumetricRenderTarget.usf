@@ -15,6 +15,80 @@
 #define CLOUD_MIN_AND_MAX_DEPTH 0
 #endif
 
+
+
+#define APPLY_FOG_LATE (PERMUTATION_APPLY_FOG || PERMUTATION_APPLY_LOCAL_FOG_VOLUME)
+
+#if PERMUTATION_APPLY_FOG
+#include "HeightFogCommon.ush"
+#endif // PERMUTATION_APPLY_FOG
+
+#if PERMUTATION_APPLY_LOCAL_FOG_VOLUME
+#include "LocalFogVolumes/LocalFogVolumeCommon.ush"
+#endif // PERMUTATION_SUPPORT_LOCAL_FOG_VOLUME
+
+// BufferSVPos is needed when using view matrices operation relying on VolumetricRenderTargetViewUniformBuffer such as GetScreenWorldDir.
+float4 ApplyFogToCloudSampleFromVPosAndDepth(float2 FullResViewSVPos, float2 BufferSVPos, float DepthKilometer, float4 CloudRGBT, float2 View_ViewRectMin)
+{
+#if APPLY_FOG_LATE
+
+	const float CloudCoverage = saturate(1.0 - CloudRGBT.a);
+	if (CloudCoverage <= 0.0f)
+	{
+		return CloudRGBT;
+	}
+
+	float4 HeightFogInscatteringAndTransmittance = float4(0, 0, 0, 1);
+	const float DistanceToPoint = DepthKilometer * KILOMETER_TO_CENTIMETER;
+
+	const float3 FogSampleWorldPositionRelativeToCameraCm = normalize(GetScreenWorldDir(float4(BufferSVPos, 0.5f, 1.0f))) * DistanceToPoint; // bug have to div by 4
+
+#if PERMUTATION_APPLY_FOG
+	{
+		HeightFogInscatteringAndTransmittance = CalculateHeightFog(FogSampleWorldPositionRelativeToCameraCm);
+	}
+#endif
+
+#if PERMUTATION_APPLY_LOCAL_FOG_VOLUME
+	uint2 TilePos = (FullResViewSVPos - View_ViewRectMin) / LFVTilePixelSize.xx; // Remove view rect min as we take the view pixel to sample the tiled LFV culling result
+
+	float4 LFVContribution = GetLFVContribution(PrimaryView, TilePos, FogSampleWorldPositionRelativeToCameraCm);
+	if (LFVRenderInVolumetricFog > 0)
+	{
+		HeightFogInscatteringAndTransmittance = float4(LFVContribution.rgb + HeightFogInscatteringAndTransmittance.rgb * LFVContribution.a, LFVContribution.a * HeightFogInscatteringAndTransmittance.a);
+	}
+#endif
+
+#if PERMUTATION_APPLY_FOG
+	if (FogStruct.ApplyVolumetricFog > 0)
+	{
+		float4 ClipPos = mul(float4(FogSampleWorldPositionRelativeToCameraCm, 1.0f), PrimaryView.TranslatedWorldToClip);
+		float3 VolumeUV = ComputeVolumeUVFromNDC(ClipPos);
+		const uint EyeIndex = 0;
+		HeightFogInscatteringAndTransmittance = CombineVolumetricFog(HeightFogInscatteringAndTransmittance, VolumeUV, EyeIndex, DistanceToPoint);
+	}
+#endif
+
+#if PERMUTATION_APPLY_LOCAL_FOG_VOLUME
+	if (LFVRenderInVolumetricFog == 0)
+	{
+		HeightFogInscatteringAndTransmittance = float4(LFVContribution.rgb + HeightFogInscatteringAndTransmittance.rgb * LFVContribution.a, LFVContribution.a * HeightFogInscatteringAndTransmittance.a);
+	}
+#endif
+
+	HeightFogInscatteringAndTransmittance.rgb *= PrimaryView.PreExposure;
+
+	CloudRGBT.rgb = CloudRGBT.rgb * HeightFogInscatteringAndTransmittance.a + CloudCoverage * HeightFogInscatteringAndTransmittance.rgb;
+#endif // APPLY_FOG_LATE
+
+	return CloudRGBT;
+}
+
+
+
+
+
+
 #ifdef SHADER_RECONSTRUCT_VOLUMETRICRT
 
 SamplerState LinearTextureSampler;
@@ -125,7 +199,8 @@ int2 CurrentTracingPixelOffset;
 int2 ViewViewRectMin;
 int VolumetricRenderTargetMode;
 int DownSampleFactor;
-
+float2 SourceViewRectMin;
+float2 SourceViewRectSize;
 
 #define USE_YCOCG 0
 
@@ -177,9 +252,15 @@ void ReconstructVolumetricRenderTargetPS(
 	out float4 OutputRt0 : SV_Target0,
 	out float4 OutputRt1 : SV_Target1,
 	out float4 OutputRt2 : SV_Target2
+#if APPLY_FOG_LATE
+	, out float4 OutputCloudAndFog : SV_Target3
+#endif
 #else
 	out float4 OutputRt0 : SV_Target0,
 	out float4 OutputRt1 : SV_Target1
+#if APPLY_FOG_LATE
+	, out float4 OutputCloudAndFog : SV_Target2
+#endif
 #endif
 )
 {
@@ -292,6 +373,13 @@ void ReconstructVolumetricRenderTargetPS(
 				DepthData.SceneDepthFromViewKm,
 				0.0, 0.0);	// unused components
 		#endif
+
+			#if APPLY_FOG_LATE
+			// Apply fog on the a side reconstructed texture if latefog is used for fog on translucent. Otherwise the regular reconstructed cloud texture will be used and this one do not have fog in it.
+			float2 FullResViewSVPos = 0*SourceViewRectMin + ScreenUV * TracingVolumetricTextureUVScale.xy * SourceViewRectSize;
+			float2 BufferSVPos = FullResViewSVPos / 4.0;
+			OutputCloudAndFog = ApplyFogToCloudSampleFromVPosAndDepth(FullResViewSVPos, BufferSVPos, DepthData.CloudFrontDepthFromViewKm, OutputRt0, 0*SourceViewRectMin);
+			#endif
 			return;
 		}
 		else
@@ -566,6 +654,14 @@ void ReconstructVolumetricRenderTargetPS(
 #endif // PERMUTATION_CLOUD_MIN_AND_MAX_DEPTH
 
 #endif // PERMUTATION_HISTORY_AVAILABLE
+
+
+#if APPLY_FOG_LATE
+	// Apply fog on the a side reconstructed texture if latefog is used for fog on translucent. Otherwise the regular reconstructed cloud texture will be used and this one do not have fog in it.
+	float2 FullResViewSVPos = 0*SourceViewRectMin + ScreenUV * SourceViewRectSize;
+	float2 BufferSVPos = FullResViewSVPos / 4.0;
+	OutputCloudAndFog = ApplyFogToCloudSampleFromVPosAndDepth(FullResViewSVPos, BufferSVPos, DepthData.CloudFrontDepthFromViewKm, OutputRt0, 0*SourceViewRectMin);
+#endif
 }
 
 #endif // SHADER_RECONSTRUCT_VOLUMETRICRT
@@ -576,16 +672,6 @@ void ReconstructVolumetricRenderTargetPS(
 
 #include "SceneTexturesCommon.ush"
 
-#if PERMUTATION_APPLY_FOG
-#include "HeightFogCommon.ush"
-#endif // PERMUTATION_APPLY_FOG
-
-#if PERMUTATION_APPLY_LOCAL_FOG_VOLUME
-#include "LocalFogVolumes/LocalFogVolumeCommon.ush"
-#endif // PERMUTATION_SUPPORT_LOCAL_FOG_VOLUME
-
-#define APPLY_FOG_LATE (PERMUTATION_APPLY_FOG || PERMUTATION_APPLY_LOCAL_FOG_VOLUME)
-
 SamplerState LinearTextureSampler;
 
 Texture2D<float4> VolumetricTexture;
@@ -593,6 +679,7 @@ Texture2D<float4> VolumetricSecondaryTexture;
 Texture2D<float4> VolumetricDepthTexture;
 uint4 VolumetricTextureValidCoordRect;
 float4 VolumetricTextureValidUvRect;
+float2 ViewSeparateFogDepthOriginOffset;
 uint ForwardShadingEnable;
 uint OutputAlphaHoldout;
 float VolumeTracingStartDistanceFromCamera;
@@ -672,79 +759,22 @@ float UvOffsetSampleAcceptanceWeight;
 float MinimumDistanceKmToDisableDisoclusion;
 float2 FullResolutionToVolumetricBufferResolutionScale;
 
-float4 ApplyFogToCloudSampleFromVPosAndDepth(float2 SVPos, float DepthKilometer, float4 CloudRGBT)
+float4 ApplyFogToCloudFromUVsAndDepth(float2 UV, float DepthKilometer, float4 CloudRGBT)
 {
 #if APPLY_FOG_LATE
-
-	const float CloudCoverage = saturate(1.0 - CloudRGBT.a);
-	if (CloudCoverage <= 0.0f)
-	{
-		return CloudRGBT;
-	}
-
-	float4 HeightFogInscatteringAndTransmittance = float4(0, 0, 0, 1);
-	const float2 SVPosition = SVPos;
-	const float DistanceToPoint = DepthKilometer * KILOMETER_TO_CENTIMETER;
-
-	const float3 FogSampleWorldPositionRelativeToCameraCm = normalize(GetScreenWorldDir(float4(SVPosition, 0.5f, 1.0f))) * DistanceToPoint;
-
-#if PERMUTATION_APPLY_FOG
-	{
-		HeightFogInscatteringAndTransmittance = CalculateHeightFog(FogSampleWorldPositionRelativeToCameraCm);
-	}
-#endif
-
-#if PERMUTATION_APPLY_LOCAL_FOG_VOLUME
-	uint2 TilePos = (SVPosition - View.ViewRectMin.xy) / LFVTilePixelSize.xx; // Remove view rect min as we take the view pixel to sample the tiled LFV culling result
-	float4 LFVContribution = GetLFVContribution(PrimaryView, TilePos, FogSampleWorldPositionRelativeToCameraCm);
-	if (LFVRenderInVolumetricFog > 0)
-	{
-		HeightFogInscatteringAndTransmittance = float4(LFVContribution.rgb + HeightFogInscatteringAndTransmittance.rgb * LFVContribution.a, LFVContribution.a * HeightFogInscatteringAndTransmittance.a);
-	}
-#endif
-
-#if PERMUTATION_APPLY_FOG
-	if (FogStruct.ApplyVolumetricFog > 0)
-	{
-		float4 ClipPos = mul(float4(FogSampleWorldPositionRelativeToCameraCm, 1.0f), PrimaryView.TranslatedWorldToClip);
-		float3 VolumeUV = ComputeVolumeUVFromNDC(ClipPos);
-		const uint EyeIndex = 0;
-		HeightFogInscatteringAndTransmittance = CombineVolumetricFog(HeightFogInscatteringAndTransmittance, VolumeUV, EyeIndex, DistanceToPoint);
-	}
-#endif
-
-#if PERMUTATION_APPLY_LOCAL_FOG_VOLUME
-	if (LFVRenderInVolumetricFog == 0)
-	{
-		HeightFogInscatteringAndTransmittance = float4(LFVContribution.rgb + HeightFogInscatteringAndTransmittance.rgb * LFVContribution.a, LFVContribution.a * HeightFogInscatteringAndTransmittance.a);
-	}
-#endif
-
-	HeightFogInscatteringAndTransmittance.rgb *= PrimaryView.PreExposure;
-
-	CloudRGBT.rgb = CloudRGBT.rgb * HeightFogInscatteringAndTransmittance.a + CloudCoverage * HeightFogInscatteringAndTransmittance.rgb;
-
+	float2 SVPos = (UV / (FullResolutionToVolumetricBufferResolutionScale.x *View.BufferSizeAndInvSize.xy * VolumetricTextureSizeAndInvSize.zw)) * View.BufferSizeAndInvSize.xy + View.ViewRectMin.xy;
+	CloudRGBT = ApplyFogToCloudSampleFromVPosAndDepth(SVPos, SVPos, DepthKilometer, CloudRGBT, View.ViewRectMin.xy);
 #endif // APPLY_FOG_LATE
 
 	return CloudRGBT;
 }
 
-float4 ApplyFogToCloudFromUVsAndDepth(float2 UVWithOffset, float DepthKilometer, float4 CloudRGBT)
+float4 ApplyFogToCloudFromUVs(float2 UV, float4 CloudRGBT)
 {
 #if APPLY_FOG_LATE
-	float2 SVPosWithOffset = (UVWithOffset / (FullResolutionToVolumetricBufferResolutionScale.x *View.BufferSizeAndInvSize.xy * VolumetricTextureSizeAndInvSize.zw)) * View.BufferSizeAndInvSize.xy + View.ViewRectMin.xy;
-	CloudRGBT = ApplyFogToCloudSampleFromVPosAndDepth(SVPosWithOffset, DepthKilometer, CloudRGBT);
-#endif // APPLY_FOG_LATE
-
-	return CloudRGBT;
-}
-
-float4 ApplyFogToCloudFromUVs(float2 UVWithOffset, float4 CloudRGBT)
-{
-#if APPLY_FOG_LATE
-	float2 SVPosWithOffset = (UVWithOffset / (FullResolutionToVolumetricBufferResolutionScale.x * View.BufferSizeAndInvSize.xy * VolumetricTextureSizeAndInvSize.zw)) * View.BufferSizeAndInvSize.xy + View.ViewRectMin.xy;
-	float VolumeFrontDepthKilometer = SafeSampleVolumetricDepthTexture(UVWithOffset).x;
-	CloudRGBT = ApplyFogToCloudSampleFromVPosAndDepth(SVPosWithOffset, VolumeFrontDepthKilometer, CloudRGBT);
+	float2 SVPos = (UV / (FullResolutionToVolumetricBufferResolutionScale.x * View.BufferSizeAndInvSize.xy * VolumetricTextureSizeAndInvSize.zw)) * View.BufferSizeAndInvSize.xy + View.ViewRectMin.xy;
+	float VolumeFrontDepthKilometer = SafeSampleVolumetricDepthTexture(UV).x;
+	CloudRGBT = ApplyFogToCloudSampleFromVPosAndDepth(SVPos, SVPos, VolumeFrontDepthKilometer, CloudRGBT, View.ViewRectMin.xy);
 #endif // APPLY_FOG_LATE
 
 	return CloudRGBT;
@@ -761,6 +791,9 @@ void ComposeVolumetricRTOverScenePS(
 {
 	float2 CurResPixelCoord = float2(SVPos.xy);
 	float2 ScreenUV = CurResPixelCoord * View.BufferSizeAndInvSize.zw;
+
+	// Each view has its own volumetric textures, and their contents are always aligned to the top-left even when in splitscreen
+	// As such, ScreenUVNoOffset (and other UVs derived from it) should be used to sample from volumetric textures, and for the ApplyFogToCloud functions
 	float2 ScreenUVNoOffset = (CurResPixelCoord - View.ViewRectMin.xy) * View.BufferSizeAndInvSize.zw;
 	float2 VolumeUV = FullResolutionToVolumetricBufferResolutionScale.x * (ScreenUVNoOffset * View.BufferSizeAndInvSize.xy * VolumetricTextureSizeAndInvSize.zw);
 
@@ -795,7 +828,7 @@ void ComposeVolumetricRTOverScenePS(
 //	OutputRt0 = SafeLoadVolumetricTexture(VolumeUV * VolumetricTextureSizeAndInvSize.xy);			// Closest
 	OutputRt0 = SafeLoadVolumetricSecondaryTexture(VolumeUV * VolumetricTextureSizeAndInvSize.xy);	// Furthest
 	float4 VolumeFrontDepth0 = SafeSampleVolumetricDepthTexture(VolumeUV);
-	OutputRt0 = ApplyFogToCloudSampleFromVPosAndDepth(CurResPixelCoord, VolumeFrontDepth0.x, OutputRt0);
+	OutputRt0 = ApplyFogToCloudSampleFromVPosAndDepth(CurResPixelCoord, CurResPixelCoord, VolumeFrontDepth0.x, OutputRt0, View.ViewRectMin.xy);
 	return;
 
 #elif PERMUTATION_UPSAMPLINGMODE==1
@@ -833,23 +866,20 @@ void ComposeVolumetricRTOverScenePS(
 	float4 ClipPosition = mul(float4(TranslatedWorldPosition, 1.0), PrimaryView.TranslatedWorldToClip);
 	ClipPosition /= ClipPosition.w;
 	float PixelDeviceZ = ClipPosition.z;
-#if HAS_INVERTED_Z_BUFFER
 	PixelDeviceZ = max(0.000000000001, PixelDeviceZ);
-#endif
 
 	float3 ScreenTranslatedWorldPosition = SvPositionToTranslatedWorld(float4(SVPos.xy, PixelDeviceZ, 1.0));
 
 #else
 
+	float2 SVPosDepth = SVPos.xy + ViewSeparateFogDepthOriginOffset;
 #if  PERMUTATION_MSAA_SAMPLE_COUNT > 1
-	float PixelDeviceZ = MSAADepthTexture.Load(int2(SVPos.xy), SampleIndex).x;
+	float PixelDeviceZ = MSAADepthTexture.Load(int2(SVPosDepth), SampleIndex).x;
 #else
-	float PixelDeviceZ = SceneTexturesStruct.SceneDepthTexture.Load(uint3(SVPos.xy, 0)).r;
+	float PixelDeviceZ = SceneTexturesStruct.SceneDepthTexture.Load(uint3(SVPosDepth, 0)).r;
 #endif
-#if HAS_INVERTED_Z_BUFFER
 	PixelDeviceZ = max(0.000000000001, PixelDeviceZ);
-#endif
-	float3 ScreenTranslatedWorldPosition = SvPositionToTranslatedWorld(float4(SVPos.xy, PixelDeviceZ, 1.0));
+	float3 ScreenTranslatedWorldPosition = SvPositionToTranslatedWorld(float4(SVPosDepth, PixelDeviceZ, 1.0));
 #endif 
 
 	float PixelDistanceFromView = length(PrimaryView.TranslatedWorldCameraOrigin - ScreenTranslatedWorldPosition);
@@ -946,7 +976,7 @@ void ComposeVolumetricRTOverScenePS(
 #elif PERMUTATION_UPSAMPLINGMODE==4
 	// Bilateral upsampling
 
-	int2 PixelPos = SVPos.xy - View.ViewRectMin.xy;
+	int2 PixelPos = SVPos.xy - View.ViewRectMin.xy + ViewSeparateFogDepthOriginOffset;
 	int2 VolumeCoordUInt = PixelPos / int(FullResolutionToVolumetricBufferResolutionScale.y);
 	int OffsetX = (VolumeCoordUInt.x * int(FullResolutionToVolumetricBufferResolutionScale.y)) == PixelPos.x ? -1 : 1;
 	int OffsetY = (VolumeCoordUInt.y * int(FullResolutionToVolumetricBufferResolutionScale.y)) == PixelPos.y ? -1 : 1;
@@ -1164,7 +1194,7 @@ void ComposeVolumetricRTOverScenePS(
 			DataAcc /= ValidSampleCount;
 			DepthForFog /= ValidSampleCount;
 			ValidSampleCount = 1.0;
-			DataAcc = ApplyFogToCloudFromUVsAndDepth(ScreenUV, DepthForFog, DataAcc);
+			DataAcc = ApplyFogToCloudFromUVsAndDepth(ScreenUVNoOffset, DepthForFog, DataAcc);
 		}
 	#endif
 	}

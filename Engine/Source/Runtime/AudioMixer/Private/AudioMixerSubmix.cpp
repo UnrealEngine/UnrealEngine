@@ -3,6 +3,8 @@
 #include "AudioMixerSubmix.h"
 
 #include "Async/Async.h"
+#include "Audio/AudioDebug.h"
+#include "AudioDeviceManager.h"
 #include "AudioMixerDevice.h"
 #include "AudioMixerSourceVoice.h"
 #include "AudioThread.h"
@@ -45,6 +47,27 @@ FAutoConsoleVariableRef CVarLogSubmixEnablement(
 	TEXT("Enables logging of submix disable and enable state.\n")
 	TEXT("1: Submix enablement logging is on. 0: Submix enablement/disablement logging is off."),
 	ECVF_Default);
+
+static bool bNeverDisableSubmixes = false;
+static FAutoConsoleVariableRef CVarNeverDisableSubmixes(
+	TEXT("au.NeverDisableSubmixes"),
+	bNeverDisableSubmixes,
+	TEXT("Forces submixes to stay enabled and ignore the bAutoDisable value for situations where rendering silence is required instead of no audio rendering\n")
+	TEXT("0: Submixes use auto disable as normal\n")
+	TEXT("1: Submixes always render silence instead of disabling\n"),
+	ECVF_Default
+);
+
+namespace MixerSubmixCVars
+{
+	bool bRemoveModulatorsOnDisabledSubmixes = false;
+	FAutoConsoleVariableRef CVarRemoveModulatorsOnDisabledSubmixes(
+		TEXT("au.RemoveModulatorsOnDisabledSubmixes"),
+		bRemoveModulatorsOnDisabledSubmixes,
+		TEXT("When true, modulators are released on a submix while it is auto-disabled and restored from the USoundSubmix asset on re-enable. Note: this discards any ")
+		TEXT("runtime modulator overrides applied via UpdateSubmixModulationSettings. Enable only if needed as a workaround for legacy behavior."),
+		ECVF_Default);
+}
 
 // Define profiling categories for submixes. 
 DEFINE_STAT(STAT_AudioMixerEndpointSubmixes);
@@ -269,8 +292,8 @@ namespace Audio
 
 		if (RecoverRecordingOnShutdownCVar && OwningSubmixObject.IsValid() && bIsRecording)
 		{
-			FString InterruptedFileName = TEXT("InterruptedRecording.wav");
-			UE_LOG(LogAudioMixer, Warning, TEXT("Recording of Submix %s was interrupted. Saving interrupted recording as %s."), *(OwningSubmixObject->GetName()), *InterruptedFileName);
+			FString InterruptedFileName = "InterruptedRecording.wav";
+			UE_LOGF(LogAudioMixer, Warning, "Recording of Submix %ls was interrupted. Saving interrupted recording as %ls.", *(OwningSubmixObject->GetName()), *InterruptedFileName);
 			if (const USoundSubmix* SoundSubmix = Cast<const USoundSubmix>(OwningSubmixObject))
 			{
 				USoundSubmix* MutableSubmix = const_cast<USoundSubmix*>(SoundSubmix);
@@ -470,7 +493,7 @@ namespace Audio
 
 			if (!SoundfieldFactory)
 			{
-				UE_LOG(LogAudio, Display, TEXT("Wasn't able to set up soundfield format for submix %s. Sending to default output."), *OwningSubmixObject->GetName());
+				UE_LOGF(LogAudio, Display, "Wasn't able to set up soundfield format for submix %ls. Sending to default output.", *OwningSubmixObject->GetName());
 				return;
 			}
 
@@ -506,7 +529,7 @@ namespace Audio
 			}
 			else
 			{
-				UE_LOG(LogAudio, Display, TEXT("Wasn't able to set up soundfield format for submix %s. Sending to default output."), *OwningSubmixObject->GetName());
+				UE_LOGF(LogAudio, Display, "Wasn't able to set up soundfield format for submix %ls. Sending to default output.", *OwningSubmixObject->GetName());
 				SoundfieldStreams.Reset();
 			}
 		}
@@ -632,7 +655,7 @@ namespace Audio
 
 	int32 FMixerSubmix::GetNumSourceVoices() const
 	{
-		return MixerSourceVoices.Num();
+		return MixerSourceIds.Num();
 	}
 
 	int32 FMixerSubmix::GetNumEffects() const
@@ -655,20 +678,25 @@ namespace Audio
 
 	void FMixerSubmix::AddOrSetSourceVoice(FMixerSourceVoice* InSourceVoice, const float InSendLevel, EMixerSourceSubmixSendStage InSubmixSendStage)
 	{
+		AddOrSetSourceById(InSourceVoice->GetSourceId(), InSendLevel, InSubmixSendStage);
+	}
+
+	void FMixerSubmix::AddOrSetSourceById(const int32 InSourceId, const float InSendLevel, EMixerSourceSubmixSendStage InSubmixSendStage)
+	{
 		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
 
 		FSubmixVoiceData NewVoiceData;
 		NewVoiceData.SendLevel = InSendLevel;
 		NewVoiceData.SubmixSendStage = InSubmixSendStage;
 
-		MixerSourceVoices.Add(InSourceVoice, NewVoiceData);
+		MixerSourceIds.Add(InSourceId, NewVoiceData);
 	}
 
 	FPatchOutputStrongPtr FMixerSubmix::AddPatch(float InGain)
 	{
 		if (IsSoundfieldSubmix())
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Patch listening to SoundfieldSubmixes is not supported."));
+			UE_LOGF(LogAudioMixer, Warning, "Patch listening to SoundfieldSubmixes is not supported.");
 			return nullptr;
 		}
 
@@ -677,16 +705,21 @@ namespace Audio
 
 	void FMixerSubmix::RemoveSourceVoice(FMixerSourceVoice* InSourceVoice)
 	{
+		RemoveSourceById(InSourceVoice->GetSourceId());
+	}
+
+	void FMixerSubmix::RemoveSourceById(const int32 InSourceId)
+	{
 		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
 		
 		// If the source has a corresponding ambisonics encoder, close it out.
 		uint32 SourceEncoderID = INDEX_NONE;
-		const FSubmixVoiceData* MixerSourceVoiceData = MixerSourceVoices.Find(InSourceVoice);
+		const FSubmixVoiceData* MixerSourceVoiceData = MixerSourceIds.Find(InSourceId);
 
 		// If we did find a valid corresponding FSubmixVoiceData, remove it from the map.
 		if (MixerSourceVoiceData)
 		{
-			int32 NumRemoved = MixerSourceVoices.Remove(InSourceVoice);
+			int32 NumRemoved = MixerSourceIds.Remove(InSourceId);
 			AUDIO_MIXER_CHECK(NumRemoved == 1);
 		}
 	}
@@ -1013,7 +1046,7 @@ namespace Audio
 				ScratchBuffer.AddZeroed(ChildSubmixSharedPtr->NumSamples);
 				
 
-				// If this is true, the Soundfield Factory explicitly requested that a seperate encoder stream was set up for every
+				// If this is true, the Soundfield Factory explicitly requested that a separate encoder stream was set up for every
 				// non-soundfield child submix.
 				if (Child.Encoder.IsValid())
 				{
@@ -1196,6 +1229,11 @@ namespace Audio
 		CommandQueue.Enqueue(MoveTemp(Command));
 	}
 
+	bool FMixerSubmix::IsOwnerValid() const
+	{
+		return OwningSubmixObject.IsValid();
+	}
+
 	bool FMixerSubmix::IsValid() const
 	{
 		return OwningSubmixObject.IsValid();
@@ -1225,7 +1263,7 @@ namespace Audio
 		}
 
 		// If this submix is not rendering any sources directly and silence has been detected, we need to check it's children submixes
-		if (MixerSourceVoices.Num() == 0 && SilenceTimeStartSeconds >= 0.0)
+		if (MixerSourceIds.Num() == 0 && SilenceTimeStartSeconds >= 0.0)
 		{
 			// Use the audio clock to check against the disablement timeout
 			double AudioClock = MixerDevice->GetAudioClock();
@@ -1260,6 +1298,36 @@ namespace Audio
 	void FMixerSubmix::SetAutoDisableTime(float InAutoDisableTime)
 	{
 		AutoDisableTime = InAutoDisableTime;
+	}
+
+	void FMixerSubmix::UpdateDebugVolume()
+	{
+		check(IsInAudioThread());
+
+#if ENABLE_AUDIO_DEBUG
+		FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get();
+		if (DeviceManager)
+		{
+			const Audio::FAudioDebugger& Debugger = DeviceManager->GetDebugger();
+
+			if (!Debugger.IsSubmixMuteOrSoloActive())
+			{
+				DebugVolume.store(1.0f, std::memory_order_relaxed);
+				return;
+			}
+
+			bool bIsSoloed = false;
+			bool bIsMuted = false;
+			FString Reason;
+
+			Debugger.QuerySoloMuteSubmix(SubmixName, bIsSoloed, bIsMuted, Reason);
+
+			DebugVolume.store(bIsMuted ? 0.0f : 1.0f, std::memory_order_relaxed);
+			return;
+		}
+#endif // ENABLE_AUDIO_DEBUG
+
+		DebugVolume.store(1.0f, std::memory_order_relaxed);
 	}
 
 	void FMixerSubmix::ProcessAudio(FAlignedFloatBuffer& OutAudioBuffer)
@@ -1339,24 +1407,27 @@ namespace Audio
 		float* BufferPtr = InputBuffer.GetData();
 
 		// As an optimization, early out if we're set to auto-disable and we're not rendering audio
-		if (bAutoDisable && !IsRenderingAudio())
+		if (bAutoDisable && !IsRenderingAudio() && !bNeverDisableSubmixes)
 		{
 			if (!bIsCurrentlyDisabled)
 			{
 				bIsCurrentlyDisabled = true;
 
-				VolumeMod.ClearModulators();
-				WetLevelMod.ClearModulators();
-				DryLevelMod.ClearModulators();
+				if (MixerSubmixCVars::bRemoveModulatorsOnDisabledSubmixes)
+				{
+					VolumeMod.ClearModulators();
+					WetLevelMod.ClearModulators();
+					DryLevelMod.ClearModulators();
+				}
 				
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-				const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+				const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
 				if (bChannelEnabled && OwningSubmixObject.IsValid())
 				{
 					TArray<float> SilentEnvelopeValues;
 					SilentEnvelopeValues.Init(0.0f, NumChannels);
 
-					UE_TRACE_LOG(Audio, SubmixEnvelopeValues, AudioChannel)
+					UE_TRACE_LOG(Audio, SubmixEnvelopeValues, AudioMixerChannel)
 						<< SubmixEnvelopeValues.DeviceId(MixerDevice->DeviceID)
 						<< SubmixEnvelopeValues.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
 						<< SubmixEnvelopeValues.Timestamp(FPlatformTime::Cycles64())
@@ -1364,9 +1435,9 @@ namespace Audio
 				}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
-				UE_CLOG(LogSubmixEnablementCVar == 1, LogAudioMixer, Verbose,
-					TEXT("Submix Disabled. Num Sources: %d, Time Silent: %.2f, Disablement Threshold: %.2f, Submix Name: %s"), 
-					MixerSourceVoices.Num(),
+				UE_CLOGF(LogSubmixEnablementCVar == 1, LogAudioMixer, Verbose,
+					"Submix Disabled. Num Sources: %d, Time Silent: %.2f, Disablement Threshold: %.2f, Submix Name: %ls", 
+					MixerSourceIds.Num(),
 					(float)(MixerDevice->GetAudioClock() - SilenceTimeStartSeconds),
 					AutoDisableTime,
 					*SubmixName);
@@ -1380,16 +1451,19 @@ namespace Audio
 
 		if (bIsCurrentlyDisabled)
 		{
-			if (const USoundSubmix* SoundSubmix = Cast<const USoundSubmix>(OwningSubmixObject))
+			if (MixerSubmixCVars::bRemoveModulatorsOnDisabledSubmixes)
 			{
-				const TSet<TObjectPtr<USoundModulatorBase>>& VolumeModulator = SoundSubmix->OutputVolumeModulation.Modulators;
-				const TSet<TObjectPtr<USoundModulatorBase>>& WetLevelModulator = SoundSubmix->WetLevelModulation.Modulators;
-				const TSet<TObjectPtr<USoundModulatorBase>>& DryLevelModulator = SoundSubmix->DryLevelModulation.Modulators;
-				UpdateModulationSettings(VolumeModulator, WetLevelModulator, DryLevelModulator);
+				if (const USoundSubmix* SoundSubmix = Cast<const USoundSubmix>(OwningSubmixObject))
+				{
+					const TSet<TObjectPtr<USoundModulatorBase>>& VolumeModulator = SoundSubmix->OutputVolumeModulation.Modulators;
+					const TSet<TObjectPtr<USoundModulatorBase>>& WetLevelModulator = SoundSubmix->WetLevelModulation.Modulators;
+					const TSet<TObjectPtr<USoundModulatorBase>>& DryLevelModulator = SoundSubmix->DryLevelModulation.Modulators;
+					UpdateModulationSettings(VolumeModulator, WetLevelModulator, DryLevelModulator);
+				}
 			}
-			
+
 			bIsCurrentlyDisabled = false;
-			UE_CLOG(LogSubmixEnablementCVar == 1, LogAudioMixer, Verbose, TEXT("Submix Re-Enabled: %s"), *SubmixName);
+			UE_CLOGF(LogSubmixEnablementCVar == 1, LogAudioMixer, Verbose, "Submix Re-Enabled: %ls", *SubmixName);
 		}
 
 		// Mix all submix audio into this submix's input scratch buffer
@@ -1405,7 +1479,7 @@ namespace Audio
 
 				// Owning submix can become invalid prior to BeginDestroy being called if object is
 				// forcibly deleted in editor, so submix validity (in addition to pointer validity) is checked before processing
-				if (ChildSubmix.IsValid() && ChildSubmix->IsValid())
+				if (ChildSubmix.IsValid() && ChildSubmix->IsOwnerValid())
 				{
 					ChildSubmix->ProcessAudio(InputBuffer);
 
@@ -1426,17 +1500,22 @@ namespace Audio
 
 		{
 			CSV_SCOPED_TIMING_STAT(Audio, SubmixSource);
-			CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_AudioMixerSubmixSource, (MixerSourceVoices.Num() > 0));
+			CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_AudioMixerSubmixSource, (MixerSourceIds.Num() > 0));
+
+			// Pre-size the scratch buffer to match InputBuffer so it never needs to grow mid-loop.
+			// FilterScratchBuffer is a member, so its backing allocation persists across MixBuffer()
+			// calls; SetNumUninitialized only reallocates if the current capacity is insufficient.
+			FilterScratchBuffer.SetNumUninitialized(InputBuffer.Num());
 
 			// Loop through this submix's sound sources
-			for (const auto& MixerSourceVoiceIter : MixerSourceVoices)
+			for (const auto& MixerSourceVoiceIter : MixerSourceIds)
 			{
-				const FMixerSourceVoice* MixerSourceVoice = MixerSourceVoiceIter.Key;
+				const int32 SourceId = MixerSourceVoiceIter.Key;
 				const float SendLevel = MixerSourceVoiceIter.Value.SendLevel;
 				const EMixerSourceSubmixSendStage SubmixSendStage = MixerSourceVoiceIter.Value.SubmixSendStage;
 
-				MixerSourceVoice->MixOutputBuffers(NumChannels, SendLevel, SubmixSendStage, InputBuffer);
-				
+				MixerDevice->GetSourceManager()->MixOutputBuffers(SourceId, NumChannels, SendLevel, SubmixSendStage, GetId(), FilterScratchBuffer, InputBuffer);
+
 				// Check the buffer after each voice mix to catch any bad values.
 				AUDIO_CHECK_BUFFER_NAMED_MSG(InputBuffer, TEXT("Submix SourceMix"), TEXT("Submix: %s"), *GetName());
 			}
@@ -1487,6 +1566,8 @@ namespace Audio
 				InputData.AudioClock = MixerDevice->GetAudioClock();
 
 				bool bProcessedAnEffect = false;
+				float TotalStartFadeVolume = 0.0f;
+				float TotalEndFadeVolume = 0.0f;
 
 				// Zero and resize buffer holding mix of current effect chains
 				SubmixChainMixBuffer.Reset(NumSamples);
@@ -1525,6 +1606,9 @@ namespace Audio
 					FadeInfo.FadeVolume.Update(DeltaTimeSec);
 					float EndFadeVolume = FadeInfo.FadeVolume.GetValue();
 
+					TotalStartFadeVolume += StartFadeVolume;
+					TotalEndFadeVolume += EndFadeVolume;
+
 					// Mix this effect chain with other effect chains.
 					ArrayMixIn(*OutBuffer, SubmixChainMixBuffer, StartFadeVolume, EndFadeVolume);
 				}
@@ -1532,6 +1616,16 @@ namespace Audio
 				// If we processed any effects, write over the old input buffer vs mixing into it. This is basically the "wet channel" audio in a submix.
 				if (bProcessedAnEffect)
 				{
+					// When the active effect-chain fade volumes don't sum to 1.0 (e.g. an override is fading in/out
+					// with no base chain to absorb the gap), mix the unprocessed InputBuffer back in at the deficit
+					// so the dry signal crossfades against the effect chains instead of cutting out. UE-378714.
+					const float StartDryGain = FMath::Clamp(1.0f - TotalStartFadeVolume, 0.0f, 1.0f);
+					const float EndDryGain = FMath::Clamp(1.0f - TotalEndFadeVolume, 0.0f, 1.0f);
+					if (StartDryGain > 0.0f || EndDryGain > 0.0f)
+					{
+						ArrayMixIn(InputBuffer, SubmixChainMixBuffer, StartDryGain, EndDryGain);
+					}
+
 					FMemory::Memcpy((void*)BufferPtr, (void*)SubmixChainMixBuffer.GetData(), sizeof(float)* NumSamples);
 				}
 
@@ -1540,10 +1634,12 @@ namespace Audio
 				{
 					WetLevelMod.ProcessControl(WetModBaseDb);
 					TargetWetLevel = WetLevelMod.GetValue();
+					CachedWetLevelModValue = TargetWetLevel;
 				}
 				else
 				{
 					TargetWetLevel = Audio::ConvertToLinear(WetModBaseDb);
+					CachedWetLevelModValue = TargetWetLevel;
 				}
 
 				TargetWetLevel *= WetLevelModifier;
@@ -1635,18 +1731,6 @@ namespace Audio
 
 				FMemory::Memcpy(EnvelopeValues, EnvValues.GetData(), sizeof(float) * NumChannels);
 				Audio::ArrayClampInPlace(MakeArrayView(EnvelopeValues, NumChannels), 0.f, 1.f);
-
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-				const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
-				if (bChannelEnabled)
-				{
-					UE_TRACE_LOG(Audio, SubmixEnvelopeValues, AudioChannel)
-						<< SubmixEnvelopeValues.DeviceId(MixerDevice->DeviceID)
-						<< SubmixEnvelopeValues.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
-						<< SubmixEnvelopeValues.Timestamp(FPlatformTime::Cycles64())
-						<< SubmixEnvelopeValues.EnvelopeValues(EnvelopeValues, NumChannels);
-				}
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 			}
 
 			EnvelopeNumChannels = NumChannels;
@@ -1657,13 +1741,16 @@ namespace Audio
 		{
 			VolumeMod.ProcessControl(VolumeModBaseDb);
 			TargetOutputVolume = VolumeMod.GetValue();
+			CachedVolumeModValue = TargetOutputVolume;
 		}
 		else
 		{
 			TargetOutputVolume = Audio::ConvertToLinear(VolumeModBaseDb);
+			CachedVolumeModValue = TargetOutputVolume;
 		}
 
 		TargetOutputVolume *= VolumeModifier;
+		TargetOutputVolume *= GetDebugVolume();
 
 		// Now apply the output volume
 		if (!FMath::IsNearlyEqual(TargetOutputVolume, CurrentOutputVolume) || !FMath::IsNearlyEqual(CurrentOutputVolume, 1.0f))
@@ -1681,6 +1768,14 @@ namespace Audio
 			}
 		}
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		// Trace envelope values scaled by the final output volume so Audio Insights reflects the audible signal (and not raw pre-volume envelope).
+		if (bIsEnvelopeFollowing)
+		{
+			TraceSubmixEnvelopeValues(NumChannels, TargetOutputVolume);
+		}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		SendAudioToSubmixBufferListeners(InputBuffer);
 		SendAudioToRegisteredAudioBuses(InputBuffer);
 
@@ -1694,15 +1789,18 @@ namespace Audio
 		const bool bShouldTraceHasActivityMsg = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel) && OwningSubmixObject.IsValid();
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
-		if (bAutoDisable)
+		if (bAutoDisable && !bNeverDisableSubmixes)
 		{
 			bIsNowSilent = FMixerSubmixPrivate::IsAudioBufferSilent(OutAudioBuffer);
 
-			// If this is the first time we're silent track when it happens
-			if (bIsNowSilent && !bIsSilent)
+			if (bIsNowSilent)
 			{
-				bIsSilent = true;
-				SilenceTimeStartSeconds = MixerDevice->GetAudioClock();
+				// If this is the first time we're silent track when it happens
+				if (!bIsSilent)
+				{
+					bIsSilent = true;
+					SilenceTimeStartSeconds = MixerDevice->GetAudioClock();
+				}
 			}
 			else
 			{
@@ -1867,6 +1965,8 @@ namespace Audio
 		check(IsSoundfieldSubmix());
 		PumpCommandQueue();
 
+		FMixerSourceManager* SourceManager = MixerDevice->GetSourceManager();
+
 		// Mix all submix audio into OutputAudio.
 		{
 			CSV_SCOPED_TIMING_STAT(Audio, SubmixSoundfieldChildren);
@@ -1906,19 +2006,19 @@ namespace Audio
 		// Mix all source sends into OutputAudio.
 		{
 			CSV_SCOPED_TIMING_STAT(Audio, SubmixSoundfieldSources);
-			CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_AudioMixerSubmixSoundfieldSources, (MixerSourceVoices.Num() > 0));
+			CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_AudioMixerSubmixSoundfieldSources, (MixerSourceIds.Num() > 0));
 
 			check(SoundfieldStreams.Mixer.IsValid());
 
 			// Loop through this submix's sound sources
-			for (const auto& MixerSourceVoiceIter : MixerSourceVoices)
+			for (const auto& MixerSourceVoiceIter : MixerSourceIds)
 			{
-				const FMixerSourceVoice* MixerSourceVoice = MixerSourceVoiceIter.Key;
+				const int32 SourceId = MixerSourceVoiceIter.Key;
 				const float SendLevel = MixerSourceVoiceIter.Value.SendLevel;
 
 				// if this voice has a valid encoded packet, mix it in.
-				const ISoundfieldAudioPacket* Packet = MixerSourceVoice->GetEncodedOutput(GetKeyForSubmixEncoding());
-				UpdateListenerRotation(MixerSourceVoice->GetListenerRotationForVoice());
+				const ISoundfieldAudioPacket* Packet = SourceManager->GetEncodedOutput(SourceId, GetKeyForSubmixEncoding());
+				UpdateListenerRotation(SourceManager->GetListenerRotation(SourceId));
 
 				if (Packet)
 				{
@@ -2287,7 +2387,7 @@ namespace Audio
 	{
 		if (!RecordingData.Num())
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Cannot pause recording output as no recording is in progress."));
+			UE_LOGF(LogAudioMixer, Warning, "Cannot pause recording output as no recording is in progress.");
 			return;
 		}
 		
@@ -2298,30 +2398,16 @@ namespace Audio
 	{
 		if (!RecordingData.Num())
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Cannot resume recording output as no recording is in progress."));
+			UE_LOGF(LogAudioMixer, Warning, "Cannot resume recording output as no recording is in progress.");
 			return;
 		}
 		bIsRecording = true;
-	}
-
-	void FMixerSubmix::RegisterBufferListener(ISubmixBufferListener* BufferListener)
-	{
-		FScopeLock Lock(&BufferListenerCriticalSection);
-		check(BufferListener);
-		BufferListenerPtrs.AddUnique(BufferListener->AsShared());
 	}
 
 	void FMixerSubmix::RegisterBufferListener(TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe> BufferListener)
 	{
 		FScopeLock Lock(&BufferListenerCriticalSection);
 		BufferListenerPtrs.AddUnique(BufferListener);
-	}
-
-	void FMixerSubmix::UnregisterBufferListener(ISubmixBufferListener* BufferListener)
-	{
-		FScopeLock Lock(&BufferListenerCriticalSection);
-		check(BufferListener);
-		BufferListenerPtrs.Remove(BufferListener->AsShared());
 	}
 
 	void FMixerSubmix::UnregisterBufferListener(TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe> BufferListener)
@@ -2332,6 +2418,8 @@ namespace Audio
 
 	void FMixerSubmix::StartEnvelopeFollowing(int32 AttackTime, int32 ReleaseTime)
 	{
+		EnvelopeFollowerRequestsRefCount.Increment();
+
 		if (!bIsEnvelopeFollowing)
 		{
 			FEnvelopeFollowerInitParams EnvelopeFollowerInitParams;
@@ -2350,10 +2438,10 @@ namespace Audio
 			bIsEnvelopeFollowing = true;
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
 			if (bChannelEnabled && OwningSubmixObject.IsValid())
 			{
-				UE_TRACE_LOG(Audio, SubmixEnvelopeFollowerEnabled, AudioChannel)
+				UE_TRACE_LOG(Audio, SubmixEnvelopeFollowerEnabled, AudioMixerChannel)
 					<< SubmixEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
 					<< SubmixEnvelopeFollowerEnabled.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
 					<< SubmixEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
@@ -2365,19 +2453,29 @@ namespace Audio
 
 	void FMixerSubmix::StopEnvelopeFollowing()
 	{
-		bIsEnvelopeFollowing = false;
+		if (!bIsEnvelopeFollowing)
+		{
+			return;
+		}
+
+		EnvelopeFollowerRequestsRefCount.Decrement();
+		if (EnvelopeFollowerRequestsRefCount.GetValue() <= 0)
+		{
+			EnvelopeFollowerRequestsRefCount.Reset();
+			bIsEnvelopeFollowing = false;
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
-		if (bChannelEnabled && OwningSubmixObject.IsValid())
-		{
-			UE_TRACE_LOG(Audio, SubmixEnvelopeFollowerEnabled, AudioChannel)
+			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+			if (bChannelEnabled && OwningSubmixObject.IsValid())
+			{
+				UE_TRACE_LOG(Audio, SubmixEnvelopeFollowerEnabled, AudioMixerChannel)
 				<< SubmixEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
 				<< SubmixEnvelopeFollowerEnabled.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
 				<< SubmixEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
 				<< SubmixEnvelopeFollowerEnabled.EnvelopeFollowerEnabled(false);
-		}
+			}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
+		}
 	}
 
 	void FMixerSubmix::AddEnvelopeFollowerDelegate(const FOnSubmixEnvelopeBP& OnSubmixEnvelopeBP)
@@ -2540,7 +2638,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Call StartSpectrumAnalysis before calling GetMagnitudeForFrequencies."));
+			UE_LOGF(LogAudioMixer, Warning, "Call StartSpectrumAnalysis before calling GetMagnitudeForFrequencies.");
 		}
 	}
 
@@ -2585,7 +2683,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Call StartSpectrumAnalysis before calling GetPhaseForFrequencies."));
+			UE_LOGF(LogAudioMixer, Warning, "Call StartSpectrumAnalysis before calling GetPhaseForFrequencies.");
 		}
 	}
 
@@ -2606,9 +2704,9 @@ namespace Audio
 
 	void FMixerSubmix::UpdateModulationSettings(const TSet<TObjectPtr<USoundModulatorBase>>& InOutputModulators, const TSet<TObjectPtr<USoundModulatorBase>>& InWetLevelModulators, const TSet<TObjectPtr<USoundModulatorBase>>& InDryLevelModulators)
 	{
-		VolumeMod.UpdateModulators(InOutputModulators);
-		WetLevelMod.UpdateModulators(InWetLevelModulators);
-		DryLevelMod.UpdateModulators(InDryLevelModulators);
+		VolumeMod.SetModulators(InOutputModulators);
+		WetLevelMod.SetModulators(InWetLevelModulators);
+		DryLevelMod.SetModulators(InDryLevelModulators);
 	}
 
 	void FMixerSubmix::SetModulationBaseLevels(float InVolumeModBaseDb, float InWetModBaseDb, float InDryModBaseDb)
@@ -2618,14 +2716,14 @@ namespace Audio
 		DryModBaseDb = InDryModBaseDb;
 	}
 
-	FModulationDestination* FMixerSubmix::GetOutputVolumeDestination()
+	float FMixerSubmix::GetOutputVolumeModulationValueThreadSafe() const
 	{
-		return &VolumeMod;
+		return CachedVolumeModValue;
 	}
 
-	FModulationDestination* FMixerSubmix::GetWetVolumeDestination()
+	float FMixerSubmix::GetWetVolumeModulationValueThreadSafe() const
 	{
-		return &WetLevelMod;
+		return CachedWetLevelModValue;
 	}
 
 	void FMixerSubmix::BroadcastDelegates()
@@ -2729,4 +2827,27 @@ namespace Audio
 		return SoundfieldStreams.Factory;
 	}
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	void FMixerSubmix::TraceSubmixEnvelopeValues(int32 InNumChannels, float InOutputVolume)
+	{
+		if (!UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel) || !OwningSubmixObject.IsValid() || InNumChannels <= 0)
+		{
+			return;
+		}
+
+		check(InNumChannels <= AUDIO_MIXER_MAX_OUTPUT_CHANNELS);
+
+		float ScaledEnvelopeValues[AUDIO_MIXER_MAX_OUTPUT_CHANNELS];
+		FMemory::Memcpy(ScaledEnvelopeValues, EnvelopeValues, sizeof(float) * InNumChannels);
+
+		Audio::ArrayMultiplyByConstantInPlace(MakeArrayView(ScaledEnvelopeValues, InNumChannels), InOutputVolume);
+		Audio::ArrayClampInPlace(MakeArrayView(ScaledEnvelopeValues, InNumChannels), 0.0f, 1.0f);
+
+		UE_TRACE_LOG(Audio, SubmixEnvelopeValues, AudioMixerChannel)
+			<< SubmixEnvelopeValues.DeviceId(MixerDevice->DeviceID)
+			<< SubmixEnvelopeValues.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
+			<< SubmixEnvelopeValues.Timestamp(FPlatformTime::Cycles64())
+			<< SubmixEnvelopeValues.EnvelopeValues(ScaledEnvelopeValues, InNumChannels);
+	}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 }

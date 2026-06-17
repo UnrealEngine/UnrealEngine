@@ -2,10 +2,6 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "Misc/Guid.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectMacros.h"
@@ -19,6 +15,7 @@
 class UUserDefinedStruct;
 class UUserDefinedStructEditorData;
 class UStructCookedMetaData;
+struct FUserDefinedStructureCompilerInner;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnStructChanged, UUserDefinedStruct*);
 
@@ -56,6 +53,20 @@ public:
 	COREUOBJECT_API virtual void Initialize() override;
 };
 
+namespace UE::StructUtils
+{
+	USTRUCT()
+	struct FUserDefinedPropertyID
+	{
+		GENERATED_BODY()
+
+		UPROPERTY()
+		FGuid ID;
+		UPROPERTY()
+		FName Name;
+	};
+} // namespace
+
 UCLASS(MinimalAPI)
 class UUserDefinedStruct : public UScriptStruct
 {
@@ -82,6 +93,10 @@ public:
 	UPROPERTY(AssetRegistrySearchable)
 	FGuid Guid;
 
+private:
+	UPROPERTY()
+	TArray<UE::StructUtils::FUserDefinedPropertyID> PropertyIDs;
+
 protected:
 	/** Default instance of this struct with default values filled in, used to initialize structure */
 	FUserStructOnScopeIgnoreDefaults DefaultStructInstance;
@@ -91,15 +106,13 @@ protected:
 
 public:
 #if WITH_EDITOR
-	// UObject interface.
+	//~ UObject interface.
 	COREUOBJECT_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	COREUOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	COREUOBJECT_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	COREUOBJECT_API virtual void PostLoad() override;
 	COREUOBJECT_API virtual void PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
 	COREUOBJECT_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
-	// End of UObject interface.
+	//~ End of UObject interface.
 
 	/** Creates a new guid if needed */
 	COREUOBJECT_API void ValidateGuid();
@@ -107,15 +120,16 @@ public:
 	COREUOBJECT_API virtual void OnChanged();
 
 	friend UUserDefinedStructEditorData;
+	friend FUserDefinedStructureCompilerInner;
 #endif	// WITH_EDITOR
 
-	// UObject interface.
+	//~ UObject interface.
 	COREUOBJECT_API virtual void Serialize(FStructuredArchive::FRecord Record) override;
-	COREUOBJECT_API virtual void SerializeTaggedProperties(FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad = nullptr) const override;
+	COREUOBJECT_API virtual void SerializeTaggedProperties(FStructuredArchive::FSlot Slot, TNotNull<uint8*> Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad = nullptr) const override;
 	COREUOBJECT_API virtual FString GetAuthoredNameForField(const FField* Field) const override;
-	// End of UObject interface.
+	//~ End of UObject interface.
 
-	// UScriptStruct interface.
+	//~ UScriptStruct interface.
 	COREUOBJECT_API virtual void InitializeStruct(void* Dest, int32 ArrayDim = 1) const override;
 	COREUOBJECT_API virtual uint32 GetStructTypeHash(const void* Src) const override;
 	COREUOBJECT_API virtual void RecursivelyPreload() override;
@@ -123,7 +137,13 @@ public:
 	COREUOBJECT_API virtual FString GetStructCPPName(uint32 CPPExportFlags) const override;
 	COREUOBJECT_API virtual FProperty* CustomFindProperty(const FName Name) const override;
 	COREUOBJECT_API virtual void PrepareCppStructOps() override;
-	// End of  UScriptStruct interface.
+	virtual bool ArePropertyGuidsAvailable() const override
+	{
+		return PropertyIDs.Num() > 0;
+	}
+	COREUOBJECT_API virtual FName FindPropertyNameFromGuid(const FGuid& PropertyID) const override;
+	COREUOBJECT_API virtual FGuid FindPropertyGuidFromName(const FName PropertyName) const override;
+	//~ End of  UScriptStruct interface.
 
 	/** Returns the raw memory of the default instance */
 	COREUOBJECT_API const uint8* GetDefaultInstance() const;

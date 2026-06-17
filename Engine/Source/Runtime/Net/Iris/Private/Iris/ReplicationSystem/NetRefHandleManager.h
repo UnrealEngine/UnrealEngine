@@ -15,10 +15,17 @@
 #include "Iris/IrisConstants.h"
 
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"
+
+#include "Iris/ReplicationSystem/InternalNetRefIndexManager.h"
 #include "Iris/ReplicationSystem/NetDependencyData.h"
+#include "Iris/ReplicationSystem/NetObjectFactory.h"
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
 #include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/NetRefHandleManagerTypes.h"
 #include "Iris/ReplicationSystem/ObjectReferenceTypes.h"
+#include "Iris/ReplicationSystem/ReplicationBridgeTypes.h"
+
+#include "Misc/TransactionallySafeCriticalSection.h"
 
 #include "Net/Core/NetBitArray.h"
 #include "Net/Core/NetHandle/NetHandle.h"
@@ -34,27 +41,21 @@ namespace UE::Net
 	namespace Private
 	{
 		class FReplicationProtocolManager;
-
-		struct FCreateNetObjectParams;
 	}
 }
 
 namespace UE::Net::Private
 {
 
-typedef uint32 FInternalNetRefIndex;
-
 enum class EAddSubObjectFlags : uint32
 {
 	None = 0U,
-	WarnIfAlreadySubObject = 1U,
-	SkipIfAlreadySubObject = WarnIfAlreadySubObject << 1U,
-	DestroyWithOwner = SkipIfAlreadySubObject << 1U,
-	ReplicateWithSubObject = DestroyWithOwner << 1U,
-	// Insert the subject at the start of the list
-	InsertAtStart = ReplicateWithSubObject << 1U, 
-
-	Default = WarnIfAlreadySubObject | DestroyWithOwner,
+	/** Insert the subject at the start of the parents list */
+	InsertAtStart = 1U, 
+	/** Insert at the start of the parents list or right after the relative handle if one is set */
+	InsertAtStartOrAfterOther = InsertAtStart << 1U,
+	/** If set, children of this SubObject will replicate after the parent */
+	ReplicateChildSubObjectsAfterParent  = InsertAtStartOrAfterOther << 1U,
 };
 ENUM_CLASS_FLAGS(EAddSubObjectFlags);
 
@@ -71,16 +72,22 @@ ENUM_CLASS_FLAGS(ERemoveDependentObjectFlags);
 class FNetRefHandleManager
 {
 public:
-	// We will never assign InvalidInternalIndex
-	enum { InvalidInternalIndex = 0U };
 
 	// We need to store some internal data for Replicated objects
 	// $TODO: This should be split up into separate array according to usage patterns, it is getting a bit too large
 	struct FReplicatedObjectData
 	{
-		FReplicatedObjectData()
-		: Flags(0U)
+		FReplicatedObjectData() = default;
+
+		// Do not support moving/copying. We should modify entries in the array directly.
+		FReplicatedObjectData(FReplicatedObjectData&&) = delete;
+		FReplicatedObjectData& operator=(FReplicatedObjectData&&) = delete;
+		FReplicatedObjectData(const FReplicatedObjectData&) = delete;
+		FReplicatedObjectData& operator=(const FReplicatedObjectData&) = delete;
+
+		void Reset()
 		{
+			new (this) FReplicatedObjectData();
 		}
 
 		FNetRefHandle RefHandle;
@@ -88,13 +95,32 @@ public:
 		
 		const FReplicationProtocol* Protocol = nullptr;
 		const FReplicationInstanceProtocol* InstanceProtocol = nullptr;
-		uint8* ReceiveStateBuffer = nullptr ;
+		uint8* ReceiveStateBuffer = nullptr;
 		
 		/** Subobjects only: Internal index of the RootObject of this subobject */
-		FInternalNetRefIndex SubObjectRootIndex = InvalidInternalIndex;
+		FInternalNetRefIndex SubObjectRootIndex = InvalidInternalNetRefIndex;
 		
 		/** Subobjects only: Internal index of the ParentObject of this subobject */
-		FInternalNetRefIndex SubObjectParentIndex = InvalidInternalIndex;
+		FInternalNetRefIndex SubObjectParentIndex = InvalidInternalNetRefIndex;
+
+		/** SubObjects only: Determine if child subobjects should replicate before or after parent */
+		uint16 bReplicateChildSubObjectsAfterParent : 1U = 0;
+		uint16 bShouldPropagateChangedStates : 1U = 0;
+		uint16 bTearOff : 1U = 0;
+		uint16 bFlush : 1U = 0;
+		uint16 bIsDependentObject : 1U = 0;
+		uint16 bHasDependentObjects : 1U = 0;
+		uint16 bAllowDestroyInstanceFromRemote : 1U = 0;
+		uint16 bNeedsFullCopyAndQuantize : 1U = 0;
+		uint16 bWantsFullPoll : 1U = 0;
+		uint16 bIsAsyncStopping : 1U = 0;
+		/** Set to true when the object had StopReplication called directly on it */
+		uint16 bPendingEndReplication : 1U = 0;
+		uint16 bHasCachedCreationInfo : 1U = 0;
+		uint16 bIsDebugObject : 1U = 0;
+		uint16 bNetObjectIsPendingDestroy : 1U = 0;
+		uint16 bIsDestructionInfo : 1U = 0;
+		uint16 bIsLocal : 1U = 0;
 
 		/** The factory responsible for instantiating this object */
 		FNetObjectFactoryId NetFactoryId = InvalidNetObjectFactoryId;
@@ -102,32 +128,20 @@ public:
 		/** The async loading priority for references collected from this object */
 		EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Default;
 
-		union
-		{
-			uint16 Flags : 16U;
-			struct
-			{
-				uint16 bShouldPropagateChangedStates : 1U;
-				uint16 bTearOff : 1U;
-				uint16 bDestroySubObjectWithOwner : 1U;
-				uint16 bIsDependentObject : 1U;
-				uint16 bHasDependentObjects : 1U;
-				uint16 bAllowDestroyInstanceFromRemote : 1U;
-				uint16 bNeedsFullCopyAndQuantize : 1U;
-				uint16 bWantsFullPoll : 1U;
-				uint16 bPendingEndReplication : 1U;
-				uint16 bHasCachedCreationInfo : 1U;
-			};
-		};
-	
-		/** Returns true if this is a SubObject that gets destroyed when his RootObject is destroyed too. */
-		bool IsOwnedSubObject() const { return SubObjectRootIndex != InvalidInternalIndex && !!bDestroySubObjectWithOwner; }
+		/** Stores the detach reason while the object is stopping replication */
+		EInternalDetachReason InternalDetachReason = EInternalDetachReason::Normal;
 
+		/** Returns true if this is a root object */
+		bool IsRootObject() const { return SubObjectRootIndex == InvalidInternalNetRefIndex; }
+	
 		/** Returns true if this is a SubObject */
-		bool IsSubObject() const { return SubObjectRootIndex != InvalidInternalIndex; }
+		bool IsSubObject() const { return SubObjectRootIndex != InvalidInternalNetRefIndex; }
 
 		/** Returns true if this is a child dependent object  */
 		bool IsDependentObject() const { return bIsDependentObject; }
+
+		/** Returns true if this is a considered a debugobject  */
+		bool IsDebugObject() const { return bIsDebugObject; }
 	};
 
 	// We want to handle both actual Networked and "network addressable" handles in the same way
@@ -146,6 +160,7 @@ public:
 		uint32 InternalNetRefIndexInitSize = 0;
 		uint32 NetChunkedArrayCount = 0;
 		uint32 InternalNetRefIndexGrowSize = 0;
+		uint32 InitialNetRefHandleIndex = 1;
 	};
 
 	FNetRefHandleManager(FReplicationProtocolManager& InReplicationProtocolManager);
@@ -164,8 +179,12 @@ public:
 
 	static FNetRefHandle MakeNetRefHandle(uint64 Id, uint32 ReplicationSystemId);
 	static FNetRefHandle MakeNetRefHandleFromId(uint64 Id);
+	static FNetRefHandle MakeNetRefHandleFromSerial(uint64 Serial, bool bIsStatic, uint32 ReplicationSystemId);
 
-	// Returns a valid handle if the wanted handle can be allocated
+	// Returns a valid handle using a bespoke identifier.
+	FNetRefHandle AllocateNetRefHandleFromSerial(uint64 Serial, bool bIsStatic);
+
+	// Returns a valid handle using an internally generated identifier.
 	FNetRefHandle AllocateNetRefHandle(bool bIsStatic);
 
 	// Create local Net Object
@@ -188,13 +207,23 @@ public:
 	// Returns a new handle used to replicate the destruction info, and adds a cross-reference to the original handle being destroyed if that still exists 
 	// Handle is a reference to an already replicated Handle that is about to be destroyed
 	FNetRefHandle CreateHandleForDestructionInfo(FNetRefHandle Handle, const FCreateNetObjectParams& Params);
+
+	// Reset state of object tracked as internal index.
+	void ResetDestroyedStartupObject(FInternalNetRefIndex InternalIndex);
 	
-	void DestroyNetObject(FNetRefHandle Handle);
+	void DestroyNetObjectByIndex(FInternalNetRefIndex InternalIndex, bool bKeepInScopeAndMarkForFlush = false);
 
 	// Mark object as no longer scopable, object will be removed from scope for all connections
 	void RemoveFromScope(FInternalNetRefIndex InternalIndex);
 
-	TArrayView<const FInternalNetRefIndex> GetObjectsPendingDestroy() const { return MakeArrayView(PendingDestroyInternalIndices); }
+	struct FPendingDestroyInfo
+	{
+		FInternalNetRefIndex InternalIndex;
+		FNetRefHandle RefHandle;
+		uint32 PendingDestroyUpdateCount = 0U;
+	};
+
+	TConstArrayView<FPendingDestroyInfo> GetObjectsPendingDestroy() const { return MakeArrayView(PendingDestroyInfos); }
 	void DestroyObjectsPendingDestroy();
 
 	const FReplicatedObjectData& GetReplicatedObjectDataNoCheck(FInternalNetRefIndex InternalIndex) const { return ReplicatedObjectData[InternalIndex]; }
@@ -219,6 +248,9 @@ public:
 
 	/** Returns true if the handle is for a remote replicated object. */
 	inline bool IsRemoteNetRefHandle(FNetRefHandle Handle) const;
+
+	/** Returns true if the handle is associated with a root object */
+	inline bool IsRootObject(FNetRefHandle Handle) const;
 
 	/** Extract a full handle from an incomplete one consisting of only an index. */
 	inline FNetRefHandle GetCompleteNetRefHandle(FNetRefHandle IncompleteHandle) const;
@@ -251,21 +283,32 @@ public:
 	FNetBitArrayView GetDirtyObjectsToQuantize() const { return MakeNetBitArrayView(DirtyObjectsToQuantize); }
 
 	// Get bitarray for all internal indices that currently are assigned
-	const FNetBitArrayView GetAssignedInternalIndices() const { return MakeNetBitArrayView(AssignedInternalIndices); }
+	const FNetBitArray& GetAssignedInternalIndices() const { return AssignedInternalIndices; }
+	const FNetBitArrayView GetAssignedInternalIndicesView() const { return MakeNetBitArrayView(AssignedInternalIndices); }
 
 	// SubObjects
 	const FNetBitArray& GetSubObjectInternalIndices() const { return SubObjectInternalIndices; }
 	const FNetBitArrayView GetSubObjectInternalIndicesView() const { return MakeNetBitArrayView(SubObjectInternalIndices); }
 
-	bool AddSubObject(FNetRefHandle RootObjectHandle, FNetRefHandle SubObjectHandle, FNetRefHandle RelativeOtherSubObjectHandle, EAddSubObjectFlags Flags = EAddSubObjectFlags::Default);
-	bool AddSubObject(FNetRefHandle RootObjectHandle, FNetRefHandle SubObjectHandle, EAddSubObjectFlags Flags = EAddSubObjectFlags::Default);
+	bool AddSubObject(FNetRefHandle ParentObjectHandle, FNetRefHandle SubObjectHandle, FNetRefHandle RelativeOtherSubObjectHandle, EAddSubObjectFlags Flags = EAddSubObjectFlags::None);
+	bool AddSubObject(FNetRefHandle ParentObjectHandle, FNetRefHandle SubObjectHandle, EAddSubObjectFlags Flags = EAddSubObjectFlags::None);
 	void RemoveSubObject(FNetRefHandle SubObjectHandle);
 	
 	FNetRefHandle GetRootObjectOfAnyObject(FNetRefHandle NetRefHandle) const;
 	FNetRefHandle GetRootObjectOfSubObject(FNetRefHandle SubObjectHandle) const;
+
+	// If InternalIndex is a root object or invalid it will be returned. If it's a subobject then its root object index will be returned.
+	FInternalNetRefIndex GetRootObjectInternalIndexOfAnyObject(FInternalNetRefIndex InternalIndex) const;
+
+	// If SubObjectIndex is valid and a subobject then its root object index is returned, otherwise InvalidInternalNetRefIndex is returned.
 	FInternalNetRefIndex GetRootObjectInternalIndexOfSubObject(FInternalNetRefIndex SubObjectIndex) const;
 
 	bool SetSubObjectNetCondition(FInternalNetRefIndex SubObjectInternalIndex, FLifeTimeConditionStorage SubObjectCondition, bool& bOutWasModified);
+
+	bool IsRootObject(FInternalNetRefIndex InternalIndex) const
+	{
+		return SubObjectInternalIndices.IsBitSet(InternalIndex) == false;
+	}
 
 	bool IsSubObject(FInternalNetRefIndex InternalIndex) const
 	{
@@ -283,12 +326,29 @@ public:
 	bool AddCreationDependency(FNetRefHandle Parent, FNetRefHandle Child);
 	void RemoveCreationDependency(FNetRefHandle Parent, FNetRefHandle Child);
 
+private:
+	bool InternalAddCreationDependency(FInternalNetRefIndex ParentIndex, FInternalNetRefIndex ChildIndex);
+	void InternalRemoveCreationDependency(FInternalNetRefIndex ParentIndex, FInternalNetRefIndex ChildIndex);
+
+public:
+	const FNetBitArrayView GetObjectsWithCreationDependents() const
+	{
+		return MakeNetBitArrayView(ObjectsWithCreationDependents);
+	}
+
+	TConstArrayView<FInternalNetRefIndex> GetCreationDependents(FInternalNetRefIndex ParentInternalIndex) const;
+
 	const FNetBitArrayView GetObjectsWithCreationDependencies() const
 	{
 		return MakeNetBitArrayView(ObjectsWithCreationDependencies);
 	}
 
-	TConstArrayView<const FInternalNetRefIndex> GetCreationDependencies(FInternalNetRefIndex ChildInternalIndex) const;
+	TConstArrayView<FInternalNetRefIndex> GetCreationDependencies(FInternalNetRefIndex ChildInternalIndex) const;
+
+	FNetBitArrayView GetObjectsWithDirtyCreationDependencies() const
+	{
+		return MakeNetBitArrayView(ObjectsWithDirtyCreationDependencies);
+	}
 
 	// Remove DependentHandles from all dependent object tracking
 	// $TODO: This might need a pass ObjectReplicationBridge as well since most likely also must restore filter/polling logic
@@ -296,6 +356,8 @@ public:
 	
 	void SetShouldPropagateChangedStates(FNetRefHandle Handle, bool bShouldPropagateChangedStates);
 	void SetShouldPropagateChangedStates(FInternalNetRefIndex ObjectInternalIndex, bool bShouldPropagateChangedStates);
+
+	void SetIsDebugObject(FNetRefHandle Handle);
 
 	/** Return the maximum internal index that NetBitArrays and TArrays are currently allocated for. */
 	FInternalNetRefIndex GetCurrentMaxInternalNetRefIndex() const { return CurrentMaxInternalNetRefIndex; };
@@ -337,7 +399,13 @@ public:
 
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
-	bool GetIsDestroyedStartupObject(FInternalNetRefIndex InternalIndex) const { return DestroyedStartupObjectInternalIndices.GetBit(InternalIndex); }
+	/** IsDestructionInfo will return true if it's a destruction info for a destroyed startup object. */
+	inline bool IsDestructionInfo(FInternalNetRefIndex InternalIndex) const;
+
+	/** IsDestroyedStartupObject will return true if it's a destroyed startup object or the destruction info for a destroyed startup object. */
+	bool IsDestroyedStartupObject(FInternalNetRefIndex InternalIndex) const { return DestroyedStartupObjectInternalIndices.GetBit(InternalIndex); }
+
+	/** Will return the destruction info object index if passing a destroyed startup object index and vice versa. */
 	inline uint32 GetOriginalDestroyedStartupObjectIndex(FInternalNetRefIndex InternalIndex) const;
 
 	const FNetBitArrayView GetDestroyedStartupObjectInternalIndices() const { return MakeNetBitArrayView(DestroyedStartupObjectInternalIndices); }
@@ -379,6 +447,18 @@ public:
 	using FOnInternalNetRefIndicesFreed = TMulticastDelegate<void(const TConstArrayView<FInternalNetRefIndex>& FreedIndices)>;
 	FOnInternalNetRefIndicesFreed::RegistrationType& GetOnInternalNetRefIndicesFreedDelegate() const { return OnInternalNetRefIndicesFreed; };
 
+	/** Store cached creation info allowing us to send data for objects for which we no longer has an instance */
+	void StoreCachedCreationInfo(FInternalNetRefIndex, TUniquePtr<FNetObjectCreationHeader>&& Header);
+
+	/** Get cached creation header */
+	const FNetObjectCreationHeader* GetCachedCreationInfo(FInternalNetRefIndex InternalIndex) const;
+
+	/** Clear cached creation info  */
+	void ClearCachedCreationInfo(FInternalNetRefIndex InternalIndex);
+
+	/** Get internal indices if more than one internal indices are replicating the same NetRefHandle during flush. */
+	TConstArrayView<FInternalNetRefIndex> GetInternalIndicesReplicatingNetRefHandle(FNetRefHandle NetRefHandle) const;
+
 public:
 
 	// Iterate over all dependent objects and their dependent objects
@@ -397,6 +477,11 @@ public:
 	};
 
 private:
+	enum class EStateBufferType : unsigned
+	{
+		Outgoing,
+		Incoming,
+	};
 
 	void InitNetBitArray(FNetBitArray* NetBitArray);
 
@@ -407,13 +492,12 @@ private:
 	/** Clear the status of all internal bit arrays when an internal index is put back in the free list */
 	void ClearStateForFreedInternalIndex(FInternalNetRefIndex FreedInternalIndex);
 
-	static uint64 MakeNetRefHandleId(uint64 Seed, bool bIsStatic);
-	uint64 GetNextNetRefHandleId(uint64 HandleIndex) const;
+	uint64 GetNextNetRefHandleSerial(uint64 HandleIndex) const;
 
-	// Get the next free internal index, returns InvalidInternalIndex if a free one cannot be found
+	// Get the next free internal index, returns InvalidInternalNetRefIndex if a free one cannot be found
 	FInternalNetRefIndex GetNextFreeInternalIndex() const;
 
-	bool InternalAddSubObject(FInternalNetRefIndex RootObjectInternalIndex, FInternalNetRefIndex SubObjectInternalIndex, FInternalNetRefIndex RelativeOtherSubObjectInternalIndex, EAddSubObjectFlags Flags);
+	bool InternalAddSubObject(FInternalNetRefIndex RootObjectInternalIndex, FInternalNetRefIndex ParentSubObjectInternalIndex, FInternalNetRefIndex SubObjectInternalIndex, FInternalNetRefIndex RelativeOtherSubObjectInternalIndex, EAddSubObjectFlags Flags);
 
 	inline void SetIsSubObject(FInternalNetRefIndex InternalIndex, bool IsSubObject) { SubObjectInternalIndices.SetBitValue(InternalIndex, IsSubObject); }
 	void InternalRemoveSubObject(FInternalNetRefIndex RootObjectInternalIndex, FInternalNetRefIndex SubObjectInternalIndex, bool bRemoveFromSubObjectArray = true);
@@ -424,7 +508,7 @@ private:
 
 	/**
 	 * Grow the NetObjectLists to fit more internal indexes.
-	 * Returns the newest available index if the increase worked or InvalidInternalIndex if we hit the maximum.
+	 * Returns the newest available index if the increase worked or InvalidInternalNetRefIndex if we hit the maximum.
 	 */
 	FInternalNetRefIndex GrowNetObjectLists();
 
@@ -433,6 +517,8 @@ private:
 
 	/** Deal with the increase to the max index and tell other systems about it */
 	void MaxInternalNetRefIndexIncreased(uint32 NewBitCount);
+
+	static uint8* AllocateStateBuffer(EStateBufferType BufferType, const FReplicationProtocol* Protocol);
 
 private:
 
@@ -494,10 +580,14 @@ private:
 	// Bitset containing all internal indices that are dependentObjects
 	FNetBitArray DependentObjectInternalIndices;
 
-	// Dependent objects that need their parent to be relevant too
+	// Objects who need to exist before their children can be created.
+	FNetBitArray ObjectsWithCreationDependents;
 
 	// Objects that cannot be created until the parents they depend on also exist
 	FNetBitArray ObjectsWithCreationDependencies;
+
+	// Objects that need to have their filter status re-evaluated due to a change in creation dependency
+	FNetBitArray ObjectsWithDirtyCreationDependencies;
 
 	// Bitset containing all internal indices that have dependentObjects
 	FNetBitArray ObjectsWithDependentObjectsInternalIndices;
@@ -524,8 +614,8 @@ private:
 	// Map DestructionInfoIndex -> Orignal
 	TMap<uint32, uint32> DestroyedStartupObject;
 
-	// Array used in order to track objects pending destroy
-	TArray<FInternalNetRefIndex> PendingDestroyInternalIndices;
+	// Array used in order to track objects pending destroy/stopreplication
+	TArray<FPendingDestroyInfo> PendingDestroyInfos;
 
 	// Just an array containing data about our replicated objects
 	TNetChunkedArray<FReplicatedObjectData> ReplicatedObjectData;
@@ -556,6 +646,20 @@ private:
 
 	// Track NetBitArrays owned by the NetRefHandleManager so they can automatically be resized.
 	TArray<FNetBitArray*> OwnedNetBitArrays;
+
+	// Track previous use of internal indices that are still replicating data for the same handle to avoid having multiple internal objects replicating the same external object.
+	TMap<FNetRefHandle, TArray<FInternalNetRefIndex, TInlineAllocator<2>>> InternalIndicesReplicatingNetRefHandle;
+
+	// When we flush objects, we might need to defer sending creation info.
+	TMap<FInternalNetRefIndex, TUniquePtr<const UE::Net::FNetObjectCreationHeader>> CachedCreationHeaders;
+
+#if UE_SUPPORT_PARALLEL_IRIS
+	// Protects parallel access to NextHandleId and RefHandleToInternalIndex when allocating NetRefHandles
+	FTransactionallySafeCriticalSection HandleSerialCriticalSection;
+#endif // UE_SUPPORT_PARALLEL_IRIS
+
+	// We have a running counter of update for debugging purposes
+	uint32 UpdatePendingDestroyCounter = 0U;
 };
 
 const FNetRefHandleManager::FReplicatedObjectData& FNetRefHandleManager::GetReplicatedObjectData(FInternalNetRefIndex InternalIndex) const
@@ -567,13 +671,13 @@ const FNetRefHandleManager::FReplicatedObjectData& FNetRefHandleManager::GetRepl
 FInternalNetRefIndex FNetRefHandleManager::GetInternalIndex(FNetRefHandle Handle) const
 {
 	const FInternalNetRefIndex* InternalIndex = RefHandleToInternalIndex.Find(Handle);
-	return InternalIndex ? *InternalIndex : FNetRefHandleManager::InvalidInternalIndex;
+	return InternalIndex ? *InternalIndex : InvalidInternalNetRefIndex;
 }
 
 FInternalNetRefIndex FNetRefHandleManager::GetInternalIndexFromNetHandle(FNetHandle Handle) const
 {
 	const FInternalNetRefIndex* InternalIndex = NetHandleToInternalIndex.Find(Handle);
-	return InternalIndex ? *InternalIndex : FNetRefHandleManager::InvalidInternalIndex;
+	return InternalIndex ? *InternalIndex : InvalidInternalNetRefIndex;
 }
 
 FNetRefHandle FNetRefHandleManager::GetNetRefHandleFromInternalIndex(FInternalNetRefIndex InternalIndex) const
@@ -599,7 +703,7 @@ EIrisAsyncLoadingPriority FNetRefHandleManager::GetIrisAsyncLoadingPriority(FInt
 	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = GetReplicatedObjectDataNoCheck(InternalIndex);
 	
 	// If it's a subobject, take the priority of the RootObject
-	if (ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex)
+	if (ObjectData.SubObjectRootIndex != InvalidInternalNetRefIndex)
 	{
 		return GetReplicatedObjectDataNoCheck(ObjectData.SubObjectRootIndex).IrisAsyncLoadingPriority;
 	}
@@ -614,7 +718,7 @@ bool FNetRefHandleManager::IsNetRefHandleAssigned(FNetRefHandle Handle) const
 
 bool FNetRefHandleManager::IsLocal(FInternalNetRefIndex InternalIndex) const
 {
-	return (InternalIndex != InvalidInternalIndex) && (ReplicatedObjectStateBuffers[InternalIndex] != nullptr);
+	return GetReplicatedObjectDataNoCheck(InternalIndex).bIsLocal;
 }
 
 bool FNetRefHandleManager::IsLocalNetRefHandle(FNetRefHandle Handle) const
@@ -626,11 +730,21 @@ bool FNetRefHandleManager::IsRemoteNetRefHandle(FNetRefHandle Handle) const
 {
 	if (const uint32 InternalIndex = GetInternalIndex(Handle))
 	{
-		// For the time being only replicated objects owned by this peer has a state buffer
-		return ReplicatedObjectStateBuffers[InternalIndex] == nullptr;
+		return !IsLocal(InternalIndex);
 	}
 
 	return false;
+}
+
+bool FNetRefHandleManager::IsRootObject(FNetRefHandle Handle) const
+{
+	const uint32 InternalIndex = GetInternalIndex(Handle);
+	return (InternalIndex != InvalidInternalNetRefIndex) ? IsRootObject(InternalIndex) : false;
+}
+
+bool FNetRefHandleManager::IsDestructionInfo(FInternalNetRefIndex InternalIndex) const
+{
+	return GetReplicatedObjectDataNoCheck(InternalIndex).bIsDestructionInfo;
 }
 
 uint32 FNetRefHandleManager::GetOriginalDestroyedStartupObjectIndex(FInternalNetRefIndex InternalIndex) const
@@ -651,7 +765,13 @@ TArrayView<const FInternalNetRefIndex> FNetRefHandleManager::GetSubObjects(FInte
 
 bool FNetRefHandleManager::GetChildSubObjects(FInternalNetRefIndex OwnerIndex, FChildSubObjectsInfo& OutInfo) const
 {
-	return SubObjects.GetChildSubObjects(OwnerIndex, OutInfo);
+	if (!SubObjects.GetChildSubObjects(OwnerIndex, OutInfo) || OutInfo.NumSubObjects == 0U)
+	{
+		return false;
+	}
+
+	OutInfo.bReplicateChildSubObjectsAfterParent = GetReplicatedObjectDataNoCheck(OwnerIndex).bReplicateChildSubObjectsAfterParent;
+	return true;
 }
 
 TArrayView<const FInternalNetRefIndex> FNetRefHandleManager::GetChildSubObjects(FInternalNetRefIndex OwnerIndex) const

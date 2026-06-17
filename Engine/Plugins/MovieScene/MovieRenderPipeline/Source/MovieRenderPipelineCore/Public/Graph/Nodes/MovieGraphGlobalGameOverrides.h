@@ -35,6 +35,7 @@ public:
 
 	// UMovieGraphSettingNode interface
 	UE_API virtual void BuildNewProcessCommandLineArgsImpl(TArray<FString>& InOutUnrealURLParams, TArray<FString>& InOutCommandLineArgs, TArray<FString>& InOutDeviceProfileCvars, TArray<FString>& InOutExecCmds) const override;
+	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 	// ~UMovieGraphSettingNode interface
 
 	// UObject interface
@@ -99,7 +100,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_VirtualTextureFeedbackFactor : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Lumen scene rebuild is now automatically applied during layer warm-ups in the deferred renderer. Use Layer Warm Up Frames on the Warm Up Settings or Render Layer nodes instead.")
+	UPROPERTY(BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle, DeprecatedProperty, DeprecationMessage = "Lumen scene rebuild is now automatically applied during layer warm-ups in the deferred renderer. Use Layer Warm Up Frames on the Warm Up Settings or Render Layer nodes instead."))
 	uint8 bOverride_bRebuildLumenSceneBetweenRenderLayers : 1;
 
 	/**
@@ -207,19 +209,11 @@ public:
 	int32 VirtualTextureFeedbackFactor;
 
 	/**
-	 * When rendering multiple Render Layers, Lumen's surface cache may not be able to keep up with content switching between hidden/visible
-	 * states. This setting mitigates the problem by resetting the surface cache for each Render Layer on each frame. Enabling this setting
-	 * has a performance cost. Disabling Screen Traces can also improve consistency when using Render Layers with Lumen. This setting may be
-	 * removed in a future engine release if it is no longer needed.
-	 *
-	 * Configures the following Console Variables:
-	 *
-	 * - r.LumenScene.Radiosity.UpdateFactor = 1
-	 * - r.LumenScene.SurfaceCache.CardCaptureFactor = 1
-	 * - r.LumenScene.SurfaceCache.Feedback = 0
-	 * - r.LumenScene.SurfaceCache.RecaptureEveryFrame = 1
+	 * Deprecated: Lumen scene rebuild is now automatically applied during layer warm-ups in the deferred renderer.
+	 * Use Layer Warm Up Frames on the Warm Up Settings or Render Layer nodes instead.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lumen Render Layers (Experimental)", meta = (EditCondition = "bOverride_bRebuildLumenSceneBetweenRenderLayers"))
+	UE_DEPRECATED(5.8, "Lumen scene rebuild is now automatically applied during layer warm-ups in the deferred renderer. Use Layer Warm Up Frames on the Warm Up Settings or Render Layer nodes instead.")
+	UPROPERTY(BlueprintReadWrite, Category = "Lumen Render Layers (Experimental)", meta = (EditCondition = "bOverride_bRebuildLumenSceneBetweenRenderLayers", DeprecatedProperty, DeprecationMessage = "Lumen scene rebuild is now automatically applied during layer warm-ups in the deferred renderer. Use Layer Warm Up Frames on the Warm Up Settings or Render Layer nodes instead."))
 	bool bRebuildLumenSceneBetweenRenderLayers;
 
 private:
@@ -247,6 +241,7 @@ private:
 	int32 PreviousNaniteVSMInvalidateOnLODDelta;
 	int32 PreviousAllowSlateThrottling;
 	bool PreviousAlphaOutput;
+	int32 PreviousLUTSize;
 
 #if WITH_EDITOR
 	int32 PreviousGeoCacheStreamerShowNotification;

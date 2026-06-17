@@ -550,7 +550,7 @@ namespace NDIUObjectPropertyReaderLocal
 						{ \
 							const FStructProperty* StructProperty = CastField<FStructProperty>(ReturnProperty); \
 							const FString PropertyType = StructProperty && StructProperty->Struct ? StructProperty->Struct->GetName() : ReturnProperty->GetClass()->GetName(); \
-							UE_LOG(LogNiagara, Warning, TEXT("Could convert return property for function '%s' type '%s' into expected Niagara type '%s'"), *PropertyGetter.Variable.GetName().ToString(), *PropertyType, *PropertyGetter.Variable.GetType().GetName()); \
+							UE_LOGF(LogNiagara, Warning, "Could convert return property for function '%ls' type '%ls' into expected Niagara type '%ls'", *PropertyGetter.Variable.GetName().ToString(), *PropertyType, *PropertyGetter.Variable.GetType().GetName()); \
 						} \
 					} \
 
@@ -606,7 +606,7 @@ namespace NDIUObjectPropertyReaderLocal
 					{ \
 						const FStructProperty* StructProperty = CastField<FStructProperty>(Property); \
 						const FString PropertyType = StructProperty && StructProperty->Struct ? StructProperty->Struct->GetName() : Property->GetClass()->GetName(); \
-						UE_LOG(LogNiagara, Warning, TEXT("Could not copy property '%s' type '%s' into expected Niagara type '%s'"), *Property->GetName(), *PropertyType, *PropertyGetter.Variable.GetType().GetName()); \
+						UE_LOGF(LogNiagara, Warning, "Could not copy property '%ls' type '%ls' into expected Niagara type '%ls'", *Property->GetName(), *PropertyType, *PropertyGetter.Variable.GetType().GetName()); \
 					} \
 				} \
 
@@ -847,7 +847,7 @@ bool UNiagaraDataInterfaceUObjectPropertyReader::PerInstanceTick(void* PerInstan
 
 				if (PropertyGetter.PropertyCopyFunction == nullptr && FNiagaraUtilities::LogVerboseWarnings())
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Could not find property '%s' inside object '%s' or component '%s'"), *PropertyGetter.Variable.GetName().ToString(), *GetNameSafe(ObjectBinding), *GetNameSafe(ActorComponent));
+					UE_LOGF(LogNiagara, Warning, "Could not find property '%ls' inside object '%ls' or component '%ls'", *PropertyGetter.Variable.GetName().ToString(), *GetNameSafe(ObjectBinding), *GetNameSafe(ActorComponent));
 				}
 			}
 		}
@@ -953,18 +953,18 @@ void UNiagaraDataInterfaceUObjectPropertyReader::GetVMExternalFunction(const FVM
 
 	if ( BindingInfo.Name == GetComponentTransformName )
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetComponentTransform(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceUObjectPropertyReader::VMGetComponentTransform);
 	}
 	else if (BindingInfo.Name == GetComponentInvTransformName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetComponentInvTransform(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceUObjectPropertyReader::VMGetComponentInvTransform);
 	}
 	// Bind property functions
 	#define NDI_PROPERTY_TYPE(TYPE) \
 		else if (BindingInfo.Name == FTypeHelper<TYPE>::GetFunctionName()) \
 		{ \
 			const uint32 GetterIndex = InstanceData_GT->AddProperty(FNiagaraVariableBase(FTypeHelper<TYPE>::GetTypeDef(), GetRemappedPropertyName(BindingInfo.FunctionSpecifiers[0].Value))); \
-			OutFunc = FVMExternalFunction::CreateLambda([GetterIndex](FVectorVMExternalFunctionContext& Context) { FTypeHelper<TYPE>::VMFunction(Context, GetterIndex); }); \
+			OutFunc.BindStatic(&FTypeHelper<TYPE>::VMFunction, GetterIndex); \
 		} \
 
 		NDI_PROPERTY_TYPES

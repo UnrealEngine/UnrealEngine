@@ -14,8 +14,8 @@ namespace UnrealBuildTool.Rules
 
 				if (Target.bCompileAgainstEngine)
 				{
-					AddEngineThirdPartyPrivateStaticDependencies(Target, "Vulkan");
-					PrivateDependencyModuleNames.Add("VulkanRHI");
+					AddEngineThirdPartyPrivateStaticDependencies(Target, "Vulkan", "DX11", "DX12");
+					PrivateDependencyModuleNames.AddRange(["VulkanRHI", "D3D11RHI", "D3D12RHI"]);
 				}
 				else
 				{

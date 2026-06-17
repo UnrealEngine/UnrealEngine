@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "JsonUtils/JsonPointer.h"
 
@@ -30,17 +30,17 @@ namespace UE::Json
 	{
 	}
 
-	static const TSharedPtr<FJsonValue>* FindPartInJsonValue(const TSharedPtr<FJsonValue>& Value, const FString& PathPart)
+	static TSharedPtr<FJsonValue> FindPartInJsonValue(const TSharedPtr<FJsonValue>& Value, const FString& PathPart)
 	{
-		const TSharedPtr<FJsonValue>* NextValue = &Value;
+		TSharedPtr<FJsonValue> NextValue = Value;
 
 		TArray<TSharedPtr<FJsonValue>>* ArrayPtr = nullptr;
-		if ((*NextValue)->TryGetArray(ArrayPtr))
+		if (NextValue->TryGetArray(ArrayPtr))
 		{
 			if(!PathPart.IsNumeric())
 			{
 				// part expected to be index
-				UE_LOG(LogJson, Warning, TEXT("FJsonPointer::TryGet: JsonValue was an array and expected a numeric part but was a string."));
+				UE_LOGF(LogJson, Warning, "FJsonPointer::TryGet: JsonValue was an array and expected a numeric part but was a string.");
 				return nullptr;
 			}
 			
@@ -48,23 +48,23 @@ namespace UE::Json
 			if (!ArrayPtr->IsValidIndex(PartAsIndex))
 			{
 				// index out of range
-				UE_LOG(LogJson, Warning, TEXT("FJsonPointer::TryGet: Array index %d for array is out of range."), PartAsIndex);
+				UE_LOGF(LogJson, Warning, "FJsonPointer::TryGet: Array index %d for array is out of range.", PartAsIndex);
 				return nullptr;
 			}
 
-			NextValue = &(*ArrayPtr)[PartAsIndex];
+			NextValue = (*ArrayPtr)[PartAsIndex];
 		}
 		else
 		{
 			const TSharedPtr<FJsonObject>* ObjectPtr;
-			if((*NextValue)->TryGetObject(ObjectPtr))
+			if(NextValue->TryGetObject(ObjectPtr))
 			{
-				NextValue = (*ObjectPtr)->Values.Find(PathPart);
-				if (NextValue == nullptr)
+				NextValue = (*ObjectPtr)->GetFieldUntyped(PathPart);
+				if (!NextValue.IsValid())
 				{
 					// part of path didn't exist
-					UE_LOG(LogJson, Warning, TEXT("FJsonPointer::TryGet: Field \"%s\" not found."), *PathPart);
-					return nullptr;
+					UE_LOGF(LogJson, Warning, "FJsonPointer::TryGet: Field \"%ls\" not found.", *PathPart);
+					return {};
 				}
 			}
 		}
@@ -84,18 +84,18 @@ namespace UE::Json
 			return false;
 		}
 
-		const TSharedPtr<FJsonValue>* CurrentValue = &RootValue;
+		TSharedPtr<FJsonValue> CurrentValue = RootValue;
 
 		for (int32 Idx = 0; Idx < Length(); ++Idx)
 		{
-			CurrentValue = FindPartInJsonValue(*CurrentValue, PathParts[Idx]);
-			if (CurrentValue == nullptr)
+			CurrentValue = FindPartInJsonValue(CurrentValue, PathParts[Idx]);
+			if (!CurrentValue.IsValid())
 			{
 				return false;
 			}
 		}
 
-		OutValue = *CurrentValue;
+		OutValue = CurrentValue;
 		return true;
 	}
 
@@ -109,7 +109,7 @@ namespace UE::Json
 		const FString& FirstPart = PathParts[0];
 		if(!FirstPart.IsNumeric())
 		{
-			UE_LOG(LogJson, Warning, TEXT("FJsonPointer::TryGet: RootObject was an array, but JsonPointer path requested a field \"%s\"."), *FirstPart);
+			UE_LOGF(LogJson, Warning, "FJsonPointer::TryGet: RootObject was an array, but JsonPointer path requested a field \"%ls\".", *FirstPart);
 			return false;
 		}
 
@@ -117,7 +117,7 @@ namespace UE::Json
 		if (!RootValues.IsValidIndex(PartAsIndex))
 		{
 			// index out of range
-			UE_LOG(LogJson, Warning, TEXT("FJsonPointer::TryGet: Array index %d for array %s is out of range."), PartAsIndex, *FirstPart);
+			UE_LOGF(LogJson, Warning, "FJsonPointer::TryGet: Array index %d for array %ls is out of range.", PartAsIndex, *FirstPart);
 			return false;
 		}
 
@@ -146,7 +146,7 @@ namespace UE::Json
 			if (PartString.IsEmpty())
 			{
 				PathParts.Empty();
-				UE_LOG(LogJson, Warning, TEXT("Path part was empty in JSON pointer \"%s\""), *InPath);
+				UE_LOGF(LogJson, Warning, "Path part was empty in JSON pointer \"%ls\"", *InPath);
 				return false;
 			}
 

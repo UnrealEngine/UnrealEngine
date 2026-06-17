@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RHIShaderPlatform.h"
 #include "AssetToolsModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Modules/ModuleInterface.h"
@@ -36,6 +37,7 @@ class IAssetTools;
 class IAssetTypeActions;
 class INiagaraEditorTypeUtilities;
 class INiagaraEditorPropertyUtilities;
+class INiagaraEditorExternalObjectUtilities;
 class UNiagaraDataInterface;
 class UNiagaraSettings;
 class USequencerSettings;
@@ -216,6 +218,9 @@ public:
 	/** Registers niagara editor property utilities for a specific struct type. */
 	void RegisterPropertyUtilities(const UScriptStruct* InStruct, TSharedRef<INiagaraEditorPropertyUtilities, ESPMode::ThreadSafe> PropertyUtilities);
 
+	/** Registers niagara editor external object utilities for a specific class type, optionally allowing handling subtypes. */
+	void RegisterExternalObjectUtilities(const UClass& InClass, bool bHandleSubclasses, TSharedRef<INiagaraEditorExternalObjectUtilities, ESPMode::ThreadSafe> ExternalObjectUtilities);
+
 	/** Registers niagara wizards that can be used to add generated modules to the stack. */
 	void RegisterModuleWizards(TSharedRef<UE::Niagara::Wizard::FModuleWizardGenerator> WizardGenerator);
 	TConstArrayView<TSharedRef<UE::Niagara::Wizard::FModuleWizardGenerator>> GetModuleWizards() const { return ModuleWizards; }
@@ -227,10 +232,13 @@ public:
 	void InitializeTaggedAssetBrowserDetails();
 	
 	/** Gets Niagara editor type utilities for a specific type if there are any registered. */
-	TSharedPtr<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe> NIAGARAEDITOR_API GetTypeUtilities(const FNiagaraTypeDefinition& Type);
+	TSharedPtr<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe> NIAGARAEDITOR_API GetTypeUtilities(const FNiagaraTypeDefinition& Type) const;
 
 	/** Gets Niagara editor property utilities for a specific struct if there are any registered. */
-	TSharedPtr<INiagaraEditorPropertyUtilities, ESPMode::ThreadSafe> NIAGARAEDITOR_API GetPropertyUtilities(const UScriptStruct& Struct);
+	TSharedPtr<INiagaraEditorPropertyUtilities, ESPMode::ThreadSafe> NIAGARAEDITOR_API GetPropertyUtilities(const UScriptStruct& Struct) const;
+
+	/** Gets Niagara editor external object utilities for a specific class if there are any registered. */
+	TSharedPtr<const INiagaraEditorExternalObjectUtilities, ESPMode::ThreadSafe> NIAGARAEDITOR_API GetExternalObjectUtilities(const UClass& Class) const;
 
 	NIAGARAEDITOR_API void RegisterWidgetProvider(TSharedRef<INiagaraEditorWidgetProvider> InWidgetProvider);
 	NIAGARAEDITOR_API void UnregisterWidgetProvider(TSharedRef<INiagaraEditorWidgetProvider> InWidgetProvider);
@@ -338,9 +346,7 @@ private:
 	class FDeferredDestructionContainerBase
 	{
 	public:
-		virtual ~FDeferredDestructionContainerBase()
-		{
-		}
+		virtual ~FDeferredDestructionContainerBase() = default;
 	};
 
 	template<typename T>
@@ -427,7 +433,7 @@ private:
 	void OnExecParticleInvoked(const TCHAR* InStr);
 	void OnPostEngineInit();
 	void OnDeviceProfileManagerUpdated();
-	void OnPreviewPlatformChanged();
+	void OnPreviewPlatformChanged(EShaderPlatform NewShaderPlatform);
 	void OnPreExit();
 	void PostGarbageCollect();
 
@@ -462,10 +468,13 @@ private:
 	void OnModulesChanged(FName Module, EModuleChangeReason Reason);
 
 	void RegisterDynamicCustomizations();
+	void UnregisterDynamicCustomizations();
 	
 	void RegisterMenuExtensions();
 	
 	void RegisterMenuExtension_MigrateToUserAssetTags();
+
+	void ConditionalRegisterDynamicStruct(const UScriptStruct* Struct);
 
 private:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
@@ -475,10 +484,20 @@ private:
 	TArray< TSharedPtr<IAssetTypeActions> > CreatedAssetTypeActions;
 	TArray<TSharedRef<UE::Niagara::Wizard::FModuleWizardGenerator>> ModuleWizards;
 
-	FCriticalSection TypeEditorsCS;
+	mutable UE::FMutex EditorUtilitiesGuard;
+
 	TMap<FNiagaraTypeDefinition, TSharedRef<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe>> TypeToEditorUtilitiesMap;
 	TSharedPtr<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe> EnumTypeUtilities;
 	TMap<const UScriptStruct*, TSharedRef<INiagaraEditorPropertyUtilities, ESPMode::ThreadSafe>> StructToPropertyUtilitiesMap;
+
+	struct FRegisteredExternalObjectUtilities
+	{
+		const UClass* Class = nullptr;
+		bool bHandleSubclasses = false;
+		TSharedPtr<const INiagaraEditorExternalObjectUtilities, ESPMode::ThreadSafe> ExternalObjectUtilities;
+	};
+
+	TArray<FRegisteredExternalObjectUtilities> RegisteredExternalObjectUtilities;
 
 	FOnScriptApplied OnScriptAppliedDelegate;
 

@@ -12,18 +12,12 @@
 #include "RenderUtils.h"
 #include "Substrate/Substrate.h"
 #include "Quantization.h"
+#include "PostProcess/PostProcessEyeAdaptation.h"
 
 static TAutoConsoleVariable<int32> CVarLumenSupported(
 	TEXT("r.Lumen.Supported"),
 	1,
 	TEXT("Whether Lumen is supported at all for the project, regardless of platform. This can be used to avoid compiling shaders and other load time overhead."),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<int32> CVarLumenSupportedSM5(
-	TEXT("r.Lumen.Supported.SM5"),
-	0,
-	TEXT("Whether to allow Lumen to run using deprecated SM5 path."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
 
@@ -58,19 +52,13 @@ static TAutoConsoleVariable<int32> CVarLumenLightingDataFormat(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarLumenCachedLightingPreExposure(
-	TEXT("r.Lumen.CachedLightingPreExposure"),
-	8.0f,
-	TEXT("Fixed pre-exposure value for cached lighting in EV. Default 8 means [-8;24] EV representable range, which should cover physically based lighting range."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<int32> CVarLumenAllowHWRTForAllViewsIfAnyViewUseLumenGI(
-	TEXT("r.Lumen.AllowHWRTForAllViewsIfAnyViewHasLumenGI"),
+static TAutoConsoleVariable<int32> CVarLumenFinalGatherMethod(
+	TEXT("r.Lumen.FinalGatherMethod"),
 	1,
-	TEXT("Whether to generate resources required by HWRT for all views if any view has Lumen GI."),
-	ECVF_RenderThreadSafe
-);
+	TEXT("Lumen Final Gather Method\n")
+	TEXT("0 - Irradiance Field Gather - places World Space Radiance Cache probes around pixels, pre-calculates their irradiance, and interpolates to pixels with probe occlusion. Faster but lower quality GI. Targeted at mid range PC and Switch 2.\n")
+	TEXT("1 - Screen Probe Gather - traces from Screen Probes placed on pixels, giving adaptive downsampling, with World Space Radiance Cache for distant lighting. Requires its own temporal accumulation. Higher quality GI that can scale from consoles to enterprise."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 bool DoesRuntimePlatformSupportLumen()
 {
@@ -126,7 +114,7 @@ FVector3f Lumen::GetLightingQuantizationError()
 
 float Lumen::GetCachedLightingPreExposure()
 {
-	return 1.0f / FMath::Exp2(CVarLumenCachedLightingPreExposure.GetValueOnRenderThread());
+	return EyeAdaptation::GetCachedLightingPreExposure();
 }
 
 namespace Lumen
@@ -134,30 +122,23 @@ namespace Lumen
 	bool AnyLumenHardwareRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View)
 	{
 #if RHI_RAYTRACING
+		// Set to true if any view has Lumen GI because some ray tracing passes in Lumen scene
+		// lighting dispatch for all views if at least one of the views has Lumen GI
 		bool bLumenGI = false;
-		if (CVarLumenAllowHWRTForAllViewsIfAnyViewUseLumenGI.GetValueOnRenderThread() != 0)
+		for (int32 ViewIndex = 0; ViewIndex < View.Family->Views.Num(); ++ViewIndex)
 		{
-			// Set to true if any view has Lumen GI because some ray tracing passes in Lumen scene
-			// lighting dispatch for all views if at least one of the views has Lumen GI
-			for (int32 ViewIndex = 0; ViewIndex < View.Family->Views.Num(); ++ViewIndex)
+			const FSceneView* SceneView = View.Family->Views[ViewIndex];
+
+			if (SceneView && SceneView->bIsViewInfo)
 			{
-				const FSceneView* SceneView = View.Family->Views[ViewIndex];
+				const FViewInfo& OtherView = *(const FViewInfo*)SceneView;
 
-				if (SceneView && SceneView->bIsViewInfo)
+				if (ShouldRenderLumenDiffuseGI(Scene, OtherView))
 				{
-					const FViewInfo& OtherView = *(const FViewInfo*)SceneView;
-
-					if (ShouldRenderLumenDiffuseGI(Scene, OtherView))
-					{
-						bLumenGI = true;
-						break;
-					}
+					bLumenGI = true;
+					break;
 				}
 			}
-		}
-		else
-		{
-			bLumenGI = ShouldRenderLumenDiffuseGI(Scene, View);
 		}
 
 		const bool bLumenReflections = ShouldRenderLumenReflections(View);
@@ -213,6 +194,27 @@ namespace Lumen
 	bool SupportsMultipleClosureEvaluation(const FViewInfo& View)
 	{
 		return SupportsMultipleClosureEvaluation(View.GetShaderPlatform()) && View.SubstrateViewData.SceneData->ViewsMaxClosurePerPixel > 1;
+	}
+
+	ELumenFinalGatherMethod GetFinalGatherMethod(const FSceneViewFamily& ViewFamily, EShaderPlatform ShaderPlatform)
+	{
+		if (UseIrradianceFieldGather())
+		{
+			return ELumenFinalGatherMethod::IrradianceFieldGather;
+		}
+		else if (Lumen::UseReSTIRGather(ViewFamily, ShaderPlatform))
+		{
+			return ELumenFinalGatherMethod::ReSTIRGather;
+		}
+		else
+		{
+			return ELumenFinalGatherMethod::ScreenProbeGather;
+		}
+	}
+
+	bool UseIrradianceFieldGather()
+	{
+		return CVarLumenFinalGatherMethod.GetValueOnRenderThread() == 0;
 	}
 }
 
@@ -306,6 +308,24 @@ bool Lumen::WriteWarnings(const FScene* Scene, const FEngineShowFlags& ShowFlags
 		bVisualizeButDisabled = ShouldVisualizeScene(ShowFlags) && !(ShouldRenderLumenDiffuseGI(Scene, View) || ShouldRenderLumenReflections(View));
 	}
 
+	bool bSurfaceCacheAtlasOversubscribed = false;
+	int32 PhysicalAtlasTexels = 0;
+	int32 DesiredAtlasTexels = 0;
+
+	if (Views.Num() > 0)
+	{
+		const FLumenSceneData* LumenSceneData = Scene->GetLumenSceneData(Views[0]);
+
+		if (LumenSceneData)
+		{
+			const FIntPoint PhysicalAtlasSize = LumenSceneData->GetPhysicalAtlasSize();
+
+			PhysicalAtlasTexels = PhysicalAtlasSize.X * PhysicalAtlasSize.Y;
+			DesiredAtlasTexels = LumenSceneData->NumDesiredSurfaceCacheTexels;
+			bSurfaceCacheAtlasOversubscribed = DesiredAtlasTexels > PhysicalAtlasTexels;
+		}
+	}
+
 	if (Writer)
 	{
 		if (bEnabledButHasNoDataForTracing)
@@ -325,7 +345,15 @@ bool Lumen::WriteWarnings(const FScene* Scene, const FEngineShowFlags& ShowFlags
 			static const FText Message = NSLOCTEXT("Renderer", "LumenCantVisualize", "Lumen visualization is enabled but cannot render, because Lumen is disabled.");
 			Writer->DrawLine(Message);
 		}
+
+		if (bSurfaceCacheAtlasOversubscribed)
+		{
+			const float OverSubscribePercent = float(DesiredAtlasTexels - PhysicalAtlasTexels) / PhysicalAtlasTexels * 100.0f;
+			const FString OverSubscribePercentStr = FString::Printf(TEXT("%.2f"), OverSubscribePercent);
+			const FText Message = FText::Format(NSLOCTEXT("Renderer", "LumenAtlasFull", "Lumen surface cache atlas oversubscribed by {0}%. Consider increasing r.LumenScene.SurfaceCache.AtlasSize."), FText::FromString(OverSubscribePercentStr));
+			Writer->DrawLine(Message);
+		}
 	}
 
-	return bEnabledButHasNoDataForTracing || bEnabledButDisabledForTheProject || bVisualizeButDisabled;
+	return bEnabledButHasNoDataForTracing || bEnabledButDisabledForTheProject || bVisualizeButDisabled || bSurfaceCacheAtlasOversubscribed;
 }

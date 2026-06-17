@@ -1,20 +1,66 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "HeterogeneousVolumes.h"
-
-#include "HeterogeneousVolumeInterface.h"
-#include "LocalVertexFactory.h"
-#include "MeshPassUtils.h"
-#include "PixelShaderUtils.h"
-#include "RayTracingDefinitions.h"
-#include "RayTracingInstance.h"
-#include "RayTracingInstanceBufferUtil.h"
-#include "RendererPrivate.h"
-#include "ScenePrivate.h"
-#include "PrimitiveDrawingUtils.h"
+#include "CoreMinimal.h"
 #include "BlueNoise.h"
-#include "VolumeLighting.h"
-#include "VolumetricFog.h"
+#include "Containers/SparseSet.h"
+#include "Containers/StaticArray.h"
+#include "DecalRenderingShared.h"
+#include "DistanceFieldLightingShared.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
+#include "ExtensibleUniformBuffer.h"
+#include "GlobalShader.h"
+#include "HAL/IConsoleManager.h"
+#include "HeterogeneousVolumeInterface.h"
+#include "HeterogeneousVolumes/HeterogeneousVolumes.h"
+#include "LightRendering.h"
+#include "LightSceneInfo.h"
+#include "LightSceneProxy.h"
+#include "LocalVertexFactory.h"
+#include "Logging/LogMacros.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "MaterialShader.h"
+#include "MaterialShared.h"
+#include "Math/Color.h"
+#include "Math/Plane.h"
+#include "Math/Sphere.h"
+#include "Math/TransformVectorized.h"
+#include "MeshBatch.h"
+#include "MeshMaterialShader.h"
+#include "MeshMaterialShaderType.h"
+#include "MeshPassProcessor.h"
+#include "MeshPassUtils.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "PrimitiveSceneInfo.h"
+#include "PrimitiveSceneProxy.h"
+#include "RayTracing/RaytracingOptions.h"
+#include "RendererInterface.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphParameter.h"
+#include "RenderGraphUtils.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "SceneInterface.h"
+#include "SceneManagement.h"
+#include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneTextureParameters.h"
+#include "SceneTextures.h"
+#include "SceneTypes.h"
+#include "SceneUniformBuffer.h"
+#include "SceneView.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShaderParameterUtils.h"
+#include "ShadowRendering.h"
+#include "Stats/Stats.h"
+#include "SystemTextures.h"
+#include "UniformBuffer.h"
+#include "VirtualShadowMaps/VirtualShadowMapArray.h"
+#include "SceneViewState.h"
 
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesEnableFrustumVoxelGrid(
 	TEXT("r.HeterogeneousVolumes.FrustumGrid"),
@@ -122,7 +168,7 @@ static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesBottomLevelGridVoxelH
 
 static TAutoConsoleVariable<float> CVarHeterogeneousVolumesMinimumVoxelSizeInFrustum(
 	TEXT("r.HeterogeneousVolumes.Tessellation.MinimumVoxelSizeInFrustum"),
-	0.1,
+	0.1f,
 	TEXT("The minimum voxel size (Default = 0.1)"),
 	ECVF_RenderThreadSafe
 );
@@ -150,7 +196,7 @@ static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesBottomLevelGridHomoge
 
 static TAutoConsoleVariable<float> CVarHeterogeneousVolumesBottomLevelGridHomogeneousAggregationThreshold(
 	TEXT("r.HeterogeneousVolumes.Tessellation.BottomLevelGrid.HomogeneousAggregationThreshold"),
-	1.0e-3,
+	1.0e-3f,
 	TEXT("Threshold for bottom-level voxel homogeneous aggregation (Default = 1.0e-3)\n"),
 	ECVF_RenderThreadSafe
 );
@@ -233,7 +279,7 @@ static TAutoConsoleVariable<float> CVarHeterogeneousVolumesShadowAbsoluteErrorTh
 
 static TAutoConsoleVariable<float> CVarHeterogeneousVolumesShadowRelativeErrorThreshold(
 	TEXT("r.HeterogeneousVolumes.Shadows.RelativeErrorThreshold"),
-	0.05,
+	0.05f,
 	TEXT("Relative error threshold for volume shadow compression (Default = 0.05)\n"),
 	ECVF_RenderThreadSafe
 );
@@ -724,8 +770,9 @@ class FRasterizeBottomLevelFrustumGridCS : public FMeshMaterialShader
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 
 		OutEnvironment.SetDefine(TEXT("GET_PRIMITIVE_DATA_OVERRIDE"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), 0);
 	}
-
+#if 0
 	void SetParameters(
 		FRHIComputeCommandList& RHICmdList,
 		FRHIComputeShader* ShaderRHI,
@@ -737,7 +784,7 @@ class FRasterizeBottomLevelFrustumGridCS : public FMeshMaterialShader
 		FMaterialShader::SetViewParameters(RHICmdList, ShaderRHI, View, View.ViewUniformBuffer);
 		FMaterialShader::SetParameters(RHICmdList, ShaderRHI, MaterialProxy, Material, View);
 	}
-
+#endif
 	static int32 GetThreadGroupSize1D() { return GetThreadGroupSize3D() * GetThreadGroupSize3D() * GetThreadGroupSize3D(); }
 	static int32 GetThreadGroupSize3D() { return 4; }
 };
@@ -1040,8 +1087,9 @@ class FRasterizeBottomLevelOrthoGridCS : public FMeshMaterialShader
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 
 		OutEnvironment.SetDefine(TEXT("GET_PRIMITIVE_DATA_OVERRIDE"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), 0);
 	}
-
+#if 0
 	void SetParameters(
 		FRHIComputeCommandList& RHICmdList,
 		FRHIComputeShader* ShaderRHI,
@@ -1053,7 +1101,7 @@ class FRasterizeBottomLevelOrthoGridCS : public FMeshMaterialShader
 		FMaterialShader::SetViewParameters(RHICmdList, ShaderRHI, View, View.ViewUniformBuffer);
 		FMaterialShader::SetParameters(RHICmdList, ShaderRHI, MaterialProxy, Material, View);
 	}
-
+#endif
 	static int32 GetThreadGroupSize1D() { return GetThreadGroupSize3D() * GetThreadGroupSize3D() * GetThreadGroupSize3D(); }
 	static int32 GetThreadGroupSize3D() { return 4; }
 };
@@ -1285,7 +1333,7 @@ void BuildMajorantVoxelGrid(
 			TEXT("HeterogeneousVolumes.MajorantVoxelGridBuffer")
 		);
 
-		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Scene->GetFeatureLevel());
+		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Scene->GetShaderPlatform());
 
 		// Build Majorant Grid
 		{
@@ -1875,7 +1923,7 @@ void MarkTopLevelGrid(
 	GroupCount.Y = FMath::DivideAndRoundUp(TopLevelGridResolution.Y, FAllocateBottomLevelGrid::GetThreadGroupSize3D());
 	GroupCount.Z = FMath::DivideAndRoundUp(TopLevelGridResolution.Z, FAllocateBottomLevelGrid::GetThreadGroupSize3D());
 
-	const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Scene->GetFeatureLevel());
+	const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Scene->GetShaderPlatform());
 
 	FAllocateBottomLevelGrid::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FAllocateBottomLevelGrid::FEnableIndirectionGrid>(HeterogeneousVolumes::EnableIndirectionGrid());
@@ -1932,7 +1980,7 @@ void GenerateRasterTiles(
 		GroupCount.Y = FMath::DivideAndRoundUp(TopLevelGridResolution.Y, FTopLevelGridCalculateVoxelSize::GetThreadGroupSize3D());
 		GroupCount.Z = FMath::DivideAndRoundUp(TopLevelGridResolution.Z, FTopLevelGridCalculateVoxelSize::GetThreadGroupSize3D());
 
-		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Scene->GetFeatureLevel());
+		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Scene->GetShaderPlatform());
 
 		FGenerateRasterTiles::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FGenerateRasterTiles::FEnableIndirectionGrid>(bEnableIndirectionGrid);
@@ -2281,8 +2329,8 @@ void BuildFrustumVoxelGrid(
 		return;
 	}
 
-	FMatrix WorldToView = View.ViewMatrices.GetViewMatrix();
-	FMatrix ViewToWorld = View.ViewMatrices.GetInvViewMatrix();
+	FMatrix WorldToView = View.ViewMatrices.GetWorldToView();
+	FMatrix ViewToWorld = View.ViewMatrices.GetViewToWorld();
 
 	// Mark top-level voxels for rasterization
 	FRDGBufferRef TopLevelGridBuffer;
@@ -2546,7 +2594,7 @@ void RasterizeVolumesIntoOrthoVoxelGrid(
 		IndirectArgsPassParameters->RWRasterizeBottomLevelGridIndirectArgsBuffer = GraphBuilder.CreateUAV(RasterizeBottomLevelGridIndirectArgsBuffer, PF_R32_UINT);
 	}
 
-	const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Scene->GetFeatureLevel());
+	const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Scene->GetShaderPlatform());
 
 	FIntVector GroupCount(1, 1, 1);
 	TShaderRef<FSetRasterizeBottomLevelGridIndirectArgs> ComputeShader = GlobalShaderMap->GetShader<FSetRasterizeBottomLevelGridIndirectArgs>();
@@ -2755,7 +2803,7 @@ void CollectHeterogeneousVolumeMeshBatches(
 	const FVoxelGridBuildOptions& BuildOptions,
 	const FScene* Scene,
 	const TArray<FViewInfo>& Views,
-	const TArray<FVisibleLightInfo, SceneRenderingAllocator> VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	TSet<FVolumetricMeshBatch>& HeterogeneousVolumesMeshBatches
 )
 {
@@ -2774,21 +2822,7 @@ void CollectHeterogeneousVolumeMeshBatches(
 		}
 	}
 
-	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
-	{
-		// TODO: Use global bounds information..
-		//if (LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-
-		// TODO: For view / light masking, should we check if the light is visible in any view, instead of just the first view?  What kind of artifacts would
-		// result with mixed settings on views?  For now, we'll assume all views in a family have the same channel mask (true for scene captures where
-		// view / light masks are currently exposed), so this doesn't matter.
-		if (HeterogeneousVolumes::SupportsShadowForLightType(LightIt->LightType) &&
-			(LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask() & Views[0].ViewLightingChannelMask))
-		{
-			LightSceneInfoCompact.Add(*LightIt);
-		}
-	}
+	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact = HeterogeneousVolumes::GatherShadowLights(Scene, Views[0].ViewLightingChannelMask);
 
 	// TODO: Temporarily disable per-light primitive gathering because it causes a crash with VoxelGrid builder
 	if (HeterogeneousVolumes::GetShadowPipeline() == HeterogeneousVolumes::EShadowPipeline::VoxelGrid)
@@ -2828,7 +2862,7 @@ void BuildOrthoVoxelGrid(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
 	/*const*/ TArray<FViewInfo>& Views,
-	const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVoxelGridBuildOptions& BuildOptions,
 	TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters>& OrthoGridUniformBuffer
 )
@@ -4250,7 +4284,7 @@ void RenderAdaptiveVolumetricShadowMapWithVoxelGrid(
 	FScene* Scene,
 	FViewInfo& View,
 	// Shadow data
-	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	// Volume data
 	const TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters>& OrthoGridUniformBuffer,
@@ -4262,17 +4296,7 @@ void RenderAdaptiveVolumetricShadowMapWithVoxelGrid(
 		(OrthoGridUniformBuffer->GetParameters()->bUseOrthoGrid || FrustumGridUniformBuffer->GetParameters()->bUseFrustumGrid);
 
 	// Light culling
-	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact;
-	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
-	{
-		// TODO: Use global bounds information..
-		//if (LightIt->AffectsPrimitive(HeterogeneousVolumeInterface->GetBounds(), HeterogeneousVolumeInterface->GetPrimitiveSceneProxy()))
-		if (HeterogeneousVolumes::SupportsShadowForLightType(LightIt->LightType) &&
-			(LightIt->LightSceneInfo->Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask))
-		{
-			LightSceneInfoCompact.Add(*LightIt);
-		}
-	}
+	TArray<FLightSceneInfoCompact, TInlineAllocator<64>> LightSceneInfoCompact = HeterogeneousVolumes::GatherShadowLights(Scene, View.ViewLightingChannelMask);
 
 	// Light loop:
 	int32 NumPasses = LightSceneInfoCompact.Num();

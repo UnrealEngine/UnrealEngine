@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 import { execFile, ExecFileOptions } from 'child_process';
+import * as fs from 'fs';
 import * as path from 'path';
 // should really separate out RM-specific operations, but no real gain at the moment
 import { isUserAKnownBot, isUserSlackGroup, postToRobomergeAlerts } from '../robo/notifications';
@@ -289,6 +290,14 @@ interface ExecZtagOpts extends ExecOpts {
 	reduce?: boolean; // collapse the multiple entries to a single object, useful for problem parses that end up in multiple entries despite being a single result
 }
 
+export interface ChangesOpts {
+	since?: number | string
+	until?: number | string
+	limit?: number
+	status?: ChangelistStatus
+	quiet?: boolean // defaults to true
+}
+
 export interface EditChangeOpts {
 	newOwner?: string
 	newWorkspace?: string
@@ -300,6 +309,7 @@ export interface EditChangeOpts {
 export interface IntegrateOpts {
 	edgeServerAddress?: string
 	virtual?: boolean
+	nullMerge?: boolean
 }
 
 export interface IntegratedOpts {
@@ -555,7 +565,7 @@ export class PerforceContext {
 				serverID,
 				serverAddress,
 				serverVersion,
-				multiServerEnvironment: serversOutput.length > 1,
+				multiServerEnvironment: serversOutput.some(server => server['Services'] == 'edge-server'),
 				swarmURL: swarmOutput.length > 0 ? swarmOutput.trim() : undefined
 			}
 			this.servers.set(serverID, serverConfig)
@@ -664,14 +674,17 @@ export class PerforceContext {
 	 * Get a list of changes in a path since a specific CL
 	 * @return Promise to list of changelists
 	 */
-	changes(path_in: string, since: number, limit?: number, status?: ChangelistStatus, quiet: boolean = true): Promise<Change[]> {
-		const path = since > 0 ? `${path_in}@${since},now` : path_in;
+	changes(path_in: string, opts?: ChangesOpts): Promise<Change[]> {
+		opts = opts || {}
+		const rangeStr = opts.since ? (opts.until ? `${opts.since},${opts.until}` : `${opts.since},now`) : (opts.until ? `${opts.until}` : '')
+		const range = rangeStr ? '@' + rangeStr : ''
+		const path = path_in + range
 		const args = ['changes', '-l',
-			(status ? `-s${status}` : '-ssubmitted'),
-			...(limit ? [`-m${limit}`] : []),
+			(opts.status ? `-s${opts.status}` : '-ssubmitted'),
+			...(opts.limit ? [`-m${opts.limit}`] : []),
 			path];
 
-		return this.execAndParse(null, args, {quiet}, {
+		return this.execAndParse(null, args, {quiet: opts.quiet||true}, {
 			expected: {change: 'integer', client: 'string', user: 'string', desc: 'string'},
 			optional: {shelved: 'integer', oldChange: 'integer', IsPromoted: 'integer'}
 		}) as Promise<unknown> as Promise<Change[]>
@@ -867,17 +880,39 @@ export class PerforceContext {
 		return result
 	}
 
-	async getWorkspaceEdgeServer(workspaceName: string): Promise<EdgeServer | null> {
-		const serverIdLine = await this._execP4(null, ['-ztag', '-F', '%ServerID%', 'client', '-o', workspaceName]) 
+	async getWorkspaceEdgeServer(workspaceName: string): Promise<EdgeServer | null | false> {
+		const serverIdLine = await this._execP4(null, ['-ztag', '-F', '%ServerID%', 'client', '-o', workspaceName])
 		if (serverIdLine) {
 			const serverId = serverIdLine.trim()
 			const address = await this.getEdgeServerAddress(serverId)
 			if (!address) {
-				throw new Error(`Couldn't find address for edge server '${serverId}'`)
+				this.logger.warn(`No address record for edge server '${serverId}' (workspace '${workspaceName}') — cannot use this workspace`)
+				return false
 			}
 			return {id: serverId, address: address.trim()}
 		}
 		return null
+	}
+
+	async deleteWorkspace(workspaceName: string, edgeServerAddress?: string) {
+		let result
+		try {
+			await this.execAndParse(null, ['client', '-d', workspaceName], {serverAddress: edgeServerAddress});
+		}
+		catch (reason) {
+			if (!isExecP4Error(reason)) {
+				throw reason
+			}
+			const [err, output] = reason
+
+			// delete succeeds with an error because ... sigh
+			if (!output.trim().startsWith('Client') ||
+				!output.trim().endsWith('deleted.')) {
+				throw err
+			}
+			result = output;			
+		}
+		return result
 	}
 
 	async reloadWorkspace(workspaceName: string, edgeServerAddress?: string) {
@@ -1043,7 +1078,6 @@ export class PerforceContext {
 		form += 'Description:\n\t' + this._sanitizeDescription(description);
 
 		// run the P4 change command
-		this.logger.info("Executing: 'p4 change -i' to create a new CL");
 		while (true) {
 			try {
 				const output = await this._execP4(workspace, ['change', '-i'], { stdin: form, quiet: true, serverAddress: edgeServerAddress });
@@ -1290,6 +1324,12 @@ export class PerforceContext {
 
 		if (opts.virtual) {
 			cmdList.push('-v')
+		}
+
+		// If we're doing a null merge then the branches and deletes need to be scheduled for resolve
+		if (opts.nullMerge) {
+			cmdList.push('-Rb')
+			cmdList.push('-Rd')
 		}
 
 		let noSuchFilesPossible = false // Helper variable for error catching
@@ -1632,7 +1672,7 @@ export class PerforceContext {
 		const edgeServer = await this.getWorkspaceEdgeServer(client)
 		const args = ['revert', ...(opts||[]), '-C', client, ...files]
 		try {
-			const results = await this.execAndParse(null, args, {serverAddress: edgeServer?.address})
+			const results = await this.execAndParse(null, args, {serverAddress: edgeServer ? edgeServer.address : undefined})
 
 			// Files can fail to be reverted because of moves, lets try and resolve that
 			const movedFiles = 
@@ -1774,6 +1814,17 @@ export class PerforceContext {
 	// delete shelved files from a CL
 	delete_shelved(roboWorkspace: RoboWorkspace, changelist: number) {
 		return this._execP4(roboWorkspace, ["shelve", "-d", "-c", changelist.toString(), "-f"]);
+	}
+
+	getGroup(groupname: string) {
+		// Verify it is actually a group, then return the details of it
+		return this.execAndParse(null, ['groups', '-v', groupname], {quiet:true})
+					.then(groups => {
+						if (groups.length == 0) {
+							return null
+						}
+						return this.execAndParseArray(null, ['group', '-o', groupname], {quiet:true})
+					})
 	}
 
 	async getUser(username: string) {
@@ -1977,9 +2028,12 @@ export class PerforceContext {
 		return result.length == 0
 	}
 
-	async fstat(roboWorkspace: RoboWorkspace, depotPath: string, quiet?: boolean) {
+	async fstat(roboWorkspace: RoboWorkspace, depotPath: string|string[], quiet?: boolean) {
+		if (typeof depotPath === "string") {
+			depotPath = [depotPath]
+		}
 		try {
-			return await this.execAndParse(roboWorkspace, ['fstat', depotPath], {quiet})
+			return await this.execAndParse(roboWorkspace, ['fstat', ...depotPath], {quiet})
 		}
 		catch (reason) {
 			if (!isExecP4Error(reason)) {
@@ -2092,6 +2146,9 @@ export class PerforceContext {
 		// we need to run within the workspace directory so p4 selects the correct AltRoot
 		let options: ExecFileOptions = { maxBuffer: 500 * 1024 * 1024 };
 		if (workspace && workspace.directory && !opts.noCwd) {
+			if (!fs.existsSync(workspace.directory)) {
+				fs.mkdirSync(workspace.directory, {recursive: true});
+			}
 			options.cwd = workspace.directory;
 		}
 

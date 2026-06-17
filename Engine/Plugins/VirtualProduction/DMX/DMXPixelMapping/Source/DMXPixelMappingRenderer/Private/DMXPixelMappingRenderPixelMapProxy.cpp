@@ -2,6 +2,7 @@
 
 #include "DMXPixelMappingRenderPixelMapProxy.h"
 
+#include "CommonRenderResources.h"
 #include "DMXPixelMappingRenderElement.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "PixelShaderUtils.h"
@@ -91,7 +92,6 @@ namespace UE::DMXPixelMapping::Rendering::Private
 			(FRHICommandListImmediate& RHICmdList)
 			{
 				RHI_BREADCRUMB_EVENT_STAT(RHICmdList, DMXPixelMappingShadersStat, "RenderPixelMapping");
-				SCOPED_GPU_STAT(RHICmdList, DMXPixelMappingShadersStat);
 
 				const FTextureResource* InputTextureResource = InputTexture ? InputTexture->GetResource() : nullptr;
 				const FTextureRenderTargetResource* RenderTargetResource = SharedThis->RenderTarget ? SharedThis->RenderTarget->GetRenderTargetResource() : nullptr;

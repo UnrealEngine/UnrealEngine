@@ -100,5 +100,5 @@ protected:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~IAndroidDeviceDetection() { }
+	virtual ~IAndroidDeviceDetection() = default;
 };

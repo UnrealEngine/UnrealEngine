@@ -12,7 +12,7 @@
 #if (UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #define VULKAN_VALIDATE_DESCRIPTORS_WRITTEN 0
 #else
-#define VULKAN_VALIDATE_DESCRIPTORS_WRITTEN 1
+#define VULKAN_VALIDATE_DESCRIPTORS_WRITTEN RHI_INCLUDE_SHADER_DEBUG_DATA
 #endif
 
 
@@ -102,12 +102,10 @@ public:
 		return SetLayouts;
 	}
 
-	void ProcessBindingsForStage(VkShaderStageFlagBits StageFlags, ShaderStage::EStage DescSetStage, const FVulkanShaderHeader& CodeHeader, FUniformBufferGatherInfo& OutUBGatherInfo) const;
-
 	template<bool bIsCompute>
-	void FinalizeBindings(const FVulkanDevice& Device, const FUniformBufferGatherInfo& UBGatherInfo, const TArrayView<FRHISamplerState*>& ImmutableSamplers, bool bUsesBindless);
+	void FinalizeBindings(const FVulkanDevice& Device, const FUniformBufferGatherInfo& UBGatherInfo, bool bUsesBindless);
 
-	void GenerateHash(const TArrayView<FRHISamplerState*>& ImmutableSamplers, VkPipelineBindPoint InBindPoint);
+	void GenerateHash(VkPipelineBindPoint InBindPoint);
 
 	friend uint32 GetTypeHash(const FVulkanDescriptorSetsLayoutInfo& In)
 	{
@@ -531,6 +529,8 @@ public:
 		return NumWrites;
 	}
 
+	bool WriteBindlessUniformBuffer(FVulkanDevice& Device, uint32 DescriptorIndex, const FVulkanUniformBuffer* UniformBuffer);
+
 	bool WriteUniformBuffer(uint32 DescriptorIndex, VkBuffer BufferHandle, uint32 HandleId, VkDeviceSize Offset, VkDeviceSize Range)
 	{
 		return WriteBuffer<VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER>(DescriptorIndex, BufferHandle, HandleId, Offset, Range);
@@ -598,7 +598,6 @@ public:
 	{
 		return WriteBufferView<VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER>(DescriptorIndex, View);
 	}
-
 
 	bool WriteAccelerationStructure(uint32 DescriptorIndex, VkAccelerationStructureKHR InAccelerationStructure)
 	{
@@ -805,6 +804,9 @@ protected:
 
 	uint32 NumWrites;
 
+	// UB handles when running with bindless descriptor heaps
+	TArray<uint32> BindlessUBIndices;
+
 	FVulkanHashableDescriptorInfo* HashableDescriptorInfos;
 	mutable FVulkanDSetKey Key;
 	mutable bool bIsKeyDirty;
@@ -826,12 +828,14 @@ protected:
 #if VULKAN_VALIDATE_DESCRIPTORS_WRITTEN
 	TArray<uint32, TInlineAllocator<2> > WrittenMask;
 	TArray<uint32, TInlineAllocator<2> > BaseWrittenMask;
+	TArray<uint32, TInlineAllocator<2> > ExcludedMask;
 #endif
 	void CheckAllWritten();
 	void Reset();
 	void SetWritten(uint32 DescriptorIndex);
 	void SetWrittenBase(uint32 DescriptorIndex);
 	void InitWrittenMasks(uint32 NumDescriptorWrites);
+	void SetExcludedResources(const TArrayView<uint32> ExcludedResourceCount);
 };
 
 

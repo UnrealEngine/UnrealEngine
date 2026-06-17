@@ -538,19 +538,56 @@ namespace HordeServer.Configuration
 			// Before parsing properties into this object, read all the includes recursively
 			if (IncludeRoot)
 			{
-				// Find all the includes
-				List<IConfigFile> includes = new List<IConfigFile>();
-				await ParseIncludesInternalAsync(obj, includes, context, cancellationToken);
-
-				// Find all the files, merge them into target
-				foreach (IConfigFile include in includes)
+				// When entering from property/array processing (not from an include), create a
+				// fresh diamond dedup scope so sibling roots (e.g. two StreamConfigs in the same
+				// project) can independently include the same file.
+				// When entering from include processing (InIncludeScope is true), share the
+				// parent's scope so diamonds within the same include tree are still detected.
+				Dictionary<Uri, Uri?>? savedProcessedIncludes = null;
+				if (!context.InIncludeScope)
 				{
-					context.IncludeStack.Push(include);
+					savedProcessedIncludes = context.ProcessedIncludes;
+					context.ProcessedIncludes = new Dictionary<Uri, Uri?>();
+				}
+				bool savedInIncludeScope = context.InIncludeScope;
+				context.IncludeRootDepth++;
 
-					JsonObject includedJsonObject = await context.ParseFileAsync(include, cancellationToken);
-					target = (JsonObject?)await PreprocessAsync(includedJsonObject, target, context, cancellationToken);
+				try
+				{
+					// Find all the includes
+					List<IConfigFile> includes = new List<IConfigFile>();
+					await ParseIncludesInternalAsync(obj, includes, context, cancellationToken);
 
-					context.IncludeStack.Pop();
+					// Find all the files, merge them into target. Skip files that have already been
+					// processed to handle diamond dependencies (e.g. A includes B and C, both B and C
+					// include D - D should only be merged once).
+					string currentFile = context.CurrentFile?.ToString() ?? "(unknown)";
+					context.InIncludeScope = true;
+					foreach (IConfigFile include in includes)
+					{
+						if (context.ProcessedIncludes.TryGetValue(include.Uri, out Uri? firstIncluder))
+						{
+							context.Warnings.Add($"Diamond include: '{include.Uri}' was already included by '{firstIncluder}' (skipped duplicate from '{currentFile}'). Consider moving this include to a common parent file to avoid redundant includes.");
+							continue;
+						}
+						context.ProcessedIncludes.Add(include.Uri, context.CurrentFile);
+
+						context.IncludeStack.Push(include);
+
+						JsonObject includedJsonObject = await context.ParseFileAsync(include, cancellationToken);
+						target = (JsonObject?)await PreprocessAsync(includedJsonObject, target, context, cancellationToken);
+
+						context.IncludeStack.Pop();
+					}
+				}
+				finally
+				{
+					context.InIncludeScope = savedInIncludeScope;
+					context.IncludeRootDepth--;
+					if (savedProcessedIncludes != null)
+					{
+						context.ProcessedIncludes = savedProcessedIncludes;
+					}
 				}
 			}
 

@@ -50,7 +50,7 @@
 	#include "Windows/HideWindowsPlatformTypes.h"
 
 #elif PLATFORM_WINDOWS && !UE_SERVER
-	#pragma message("Skipping WmfMedia (requires WINVER >= 0x0600, but WINVER is " PREPROCESSOR_TO_STRING(WINVER) ")")
+	#pragma message("Skipping WmfMedia (requires WINVER >= 0x0600, but WINVER is " UE_STRINGIZE(WINVER) ")")
 
 #endif //WMFMEDIA_SUPPORTED_PLATFORM
 

@@ -13,7 +13,9 @@ public class WebRTC : ModuleRules
 		get =>
 			Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) ||
 			(Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) && Target.Architecture == UnrealArch.X64) ||
-			Target.Platform == UnrealTargetPlatform.Mac;
+			Target.Platform == UnrealTargetPlatform.Mac ||
+			Target.Platform == UnrealTargetPlatform.IOS ||
+			Target.Platform.IsInGroup(UnrealPlatformGroup.Android);
 	}
 
 	//Config switch to use new WebRTC version 5414 (M109)
@@ -79,7 +81,7 @@ public class WebRTC : ModuleRules
 
 				PlatformSubdir = Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64"; // windows-based platform extensions can share this library
 				string LibraryPath = Path.Combine(WebRtcSdkPath, "Lib", PlatformSubdir, ConfigPath);
-				
+
 				PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "webrtc.lib"));
 
 				// Additional System library
@@ -100,14 +102,43 @@ public class WebRTC : ModuleRules
 				PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "libwebrtc.a"));
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Mac && bShouldUse5414WebRTC)
-            {
-				// NOTE: We can't use Target.Platform.IsInGroup(UnrealPlatformGroup.Apple) because that includes tvOS and iOS which we don't support
-                PublicDefinitions.Add("WEBRTC_MAC=1");
-                PublicDefinitions.Add("WEBRTC_POSIX=1");
+			{
+				// NOTE: We can't use Target.Platform.IsInGroup(UnrealPlatformGroup.Apple) because that includes tvOS
+				PublicDefinitions.Add("WEBRTC_MAC=1");
+				PublicDefinitions.Add("WEBRTC_POSIX=1");
 
-                string LibraryPath = Path.Combine(WebRtcSdkPath, "Lib", PlatformSubdir, ConfigPath);
-                PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "libwebrtc.a"));
-            }
+				string LibraryPath = Path.Combine(WebRtcSdkPath, "Lib", PlatformSubdir, ConfigPath);
+				PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "libwebrtc.a"));
+			}
+			else if (Target.Platform == UnrealTargetPlatform.IOS && bShouldUse5414WebRTC)
+			{
+				// NOTE: We can't use Target.Platform.IsInGroup(UnrealPlatformGroup.Apple) because that includes tvOS
+				PublicDefinitions.Add("WEBRTC_MAC=1");
+				PublicDefinitions.Add("WEBRTC_POSIX=1");
+				PublicDefinitions.Add("WEBRTC_IOS=1");
+
+				string LibraryPath = Path.Combine(WebRtcSdkPath, "Lib", PlatformSubdir, ConfigPath);
+				PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "libwebrtc.a"));
+			}
+			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android) && bShouldUse5414WebRTC)
+			{
+				PublicDefinitions.Add("WEBRTC_POSIX=1");
+				PublicDefinitions.Add("WEBRTC_ANDROID=1");
+
+				string[] Architectures = [
+					"arm64-v8a",
+					"x86_64"
+				];
+
+				foreach (string Architecture in Architectures)
+				{				
+					string LibraryDirectory = Path.Combine(WebRtcSdkPath, "Lib", PlatformSubdir, Architecture, ConfigPath);
+					PublicAdditionalLibraries.Add(Path.Combine(LibraryDirectory, "libwebrtc.a"));
+				}
+
+				string PluginPath = Utils.MakePathRelativeTo(ModuleDirectory, Target.RelativeEnginePath);
+				AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(PluginPath, "WebRTC_UPL.xml"));
+			}
 
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "libOpus");

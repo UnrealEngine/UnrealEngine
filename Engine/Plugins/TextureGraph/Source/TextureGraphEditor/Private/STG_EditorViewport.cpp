@@ -16,6 +16,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/TextureCube.h"
+#include "SceneInterface.h"
 #include "Framework/Layout/ScrollyZoomy.h"
 #include "ISettingsModule.h"
 #include "ITG_Editor.h"
@@ -93,7 +94,7 @@ FTG_EditorViewportClient::FTG_EditorViewportClient(TObjectPtr<UTextureGraphBase>
 	DrawHelper.GridColorAxis = FColor(80, 80, 80);
 	DrawHelper.GridColorMajor = FColor(72, 72, 72);
 	DrawHelper.GridColorMinor = FColor(64, 64, 64);
-	DrawHelper.PerspectiveGridSize = HALF_WORLD_MAX1;
+	DrawHelper.PerspectiveGridSize = static_cast<float>(HALF_WORLD_MAX1);
 
 	//SetViewMode(VMI_Lit);
 
@@ -236,15 +237,15 @@ void STG_EditorViewport::Construct(const FArguments& InArgs)
 
 	// restore last used feature level
 	UWorld* World = PreviewScene->GetWorld();
-	if (World != nullptr)
+	if (World != nullptr && GWorld != nullptr && GWorld->Scene != nullptr)
 	{
-		World->ChangeFeatureLevel(GWorld->GetFeatureLevel());
+		World->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 	}
 
 	UEditorEngine* Editor = CastChecked<UEditorEngine>(GEngine);
-	PreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda([this](ERHIFeatureLevel::Type NewFeatureLevel)
+	PreviewFeatureLevelChangedHandle = Editor->OnPreviewShaderPlatformChanged().AddLambda([this](EShaderPlatform NewShaderPlatform)
 		{
-			PreviewScene->GetWorld()->ChangeFeatureLevel(NewFeatureLevel);
+			PreviewScene->GetWorld()->ShaderPlatformChanged(NewShaderPlatform);
 		});
 
 	CurrentViewMode = VMI_Lit;
@@ -287,14 +288,10 @@ STG_EditorViewport::~STG_EditorViewport()
 	{
 		if (UEditorEngine* EditorEngine = Cast<UEditorEngine>(GEngine))
 		{
-			EditorEngine->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+			EditorEngine->OnPreviewShaderPlatformChanged().Remove(PreviewFeatureLevelChangedHandle);
 		}
 	}
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
-	if (EditorViewportClient.IsValid())
-	{
-		EditorViewportClient->Viewport = NULL;
-	}
 }
 
 void STG_EditorViewport::OnObjectPropertyChanged(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent)
@@ -382,6 +379,9 @@ TSharedPtr<SWidget> STG_EditorViewport::BuildViewportToolbar()
 			case VMI_PrimitiveDistanceAccuracy:
 			case VMI_MeshUVDensityAccuracy:
 			case VMI_RequiredTextureResolution:
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			case VMI_Lit_Wireframe:
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return false;
 			default:
 				return true;

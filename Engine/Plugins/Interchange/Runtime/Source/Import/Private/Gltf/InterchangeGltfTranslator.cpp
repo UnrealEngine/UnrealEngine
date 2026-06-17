@@ -11,7 +11,7 @@
 #include "GLTFReader.h"
 #include "GLTFTexture.h"
 
-#include "InterchangeAnalyticsHelper.h"
+#include "InterchangeAnalyticsHandlerBase.h"
 #include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangeCameraNode.h"
 #include "InterchangeImportLog.h"
@@ -19,7 +19,7 @@
 #include "InterchangeManager.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMeshNode.h"
-#include "InterchangeSceneNode.h"
+#include "InterchangeJointNode.h"
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTranslatorHelper.h"
@@ -71,6 +71,7 @@ static const TArray<FString> ImporterSupportedExtensions = {
 	GLTF::ToString(GLTF::EExtension::KHR_MaterialsPbrSpecularGlossiness),
 	GLTF::ToString(GLTF::EExtension::KHR_MaterialsEmissiveStrength),
 	GLTF::ToString(GLTF::EExtension::KHR_MaterialsIridescence),
+	GLTF::ToString(GLTF::EExtension::KHR_MaterialsVolume),
 	GLTF::ToString(GLTF::EExtension::MSFT_PackingOcclusionRoughnessMetallic),
 	GLTF::ToString(GLTF::EExtension::MSFT_PackingNormalRoughnessMetallic),
 	/* Textures */
@@ -154,11 +155,11 @@ namespace UE::Interchange::Gltf::Private
 		NOTSUPPORTED_EXTENSION_FOUND
 	};
 	void AddAnalytics(const TranslationResult& TranslationResult,
-		TSharedPtr<UE::Interchange::FAnalyticsHelper> AnalyticsHelper,
+		TObjectPtr<UInterchangeAnalyticsHandlerBase> AnalyticsHandler,
 		const GLTF::FAsset& Asset = GLTF::FAsset(),
 		const FText& GLTFReaderLogMessage = FText::GetEmpty())
 	{
-		if (!AnalyticsHelper.IsValid())
+		if (!AnalyticsHandler)
 		{
 			return;
 		}
@@ -218,7 +219,7 @@ namespace UE::Interchange::Gltf::Private
 			break;
 		}
 
-		AnalyticsHelper->AppendThreadSafe(GLTFAnalyticsIdentifier, GLTFAnalytics);
+		AnalyticsHandler->Append(GLTFAnalyticsIdentifier, GLTFAnalytics);
 	};
 }
 
@@ -232,7 +233,16 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 
 	const UInterchangeSceneNode* ParentSceneNode = Cast< UInterchangeSceneNode >( NodeContainer.GetNode( ParentNodeUid ) );
 
-	UInterchangeSceneNode* InterchangeSceneNode = NewObject< UInterchangeSceneNode >( &NodeContainer );
+	UInterchangeSceneNode* InterchangeSceneNode;
+	if (GltfNode.Type == GLTF::FNode::EType::Joint)
+	{
+		InterchangeSceneNode = NewObject< UInterchangeJointNode >(&NodeContainer);
+	}
+	else
+	{
+		InterchangeSceneNode = NewObject< UInterchangeSceneNode >(&NodeContainer);
+	}
+
 	const FString ParentNodeUIDToUse = (GltfNode.Type == GLTF::FNode::EType::MeshSkinned) ? SceneNodeUid : ParentNodeUid;
 	NodeContainer.SetupNode(InterchangeSceneNode, NodeUid, GltfNode.Name, EInterchangeNodeContainerType::TranslatedScene, ParentNodeUIDToUse);
 	InterchangeSceneNode->SetAssetName(GltfNode.UniqueId);
@@ -256,7 +266,7 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 
 			if (GltfNode.ParentIndex != INDEX_NONE)
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Node [%s] with a skinned mesh is not root. Parent transforms will not affect a skinned mesh."), *GltfNode.Name);
+				UE_LOGF(LogInterchangeImport, Warning, "Node [%ls] with a skinned mesh is not root. Parent transforms will not affect a skinned mesh.", *GltfNode.Name);
 			}
 
 			if (!bHasVariants && GltfAsset.Variants.Num() > 0)
@@ -278,7 +288,7 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 				}
 				else
 				{
-					UE_LOG(LogInterchangeImport, Warning, TEXT("glTF Node [%s] Import Warning: The glTF node's MorphTargetNames count does not match its MorphTargetWeights count."), *GltfNode.UniqueId);
+					UE_LOGF(LogInterchangeImport, Warning, "glTF Node [%ls] Import Warning: The glTF node's MorphTargetNames count does not match its MorphTargetWeights count.", *GltfNode.UniqueId);
 				}
 			}
 
@@ -287,20 +297,21 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 
 		case GLTF::FNode::EType::Joint:
 		{
-			InterchangeSceneNode->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString());
+			UInterchangeJointNode* JointNode = CastChecked<UInterchangeJointNode>(InterchangeSceneNode);
+
 			if (GltfNode.bHasLocalBindPose)
 			{
-				InterchangeSceneNode->SetCustomBindPoseLocalTransform(&NodeContainer, GltfNode.LocalBindPose);
+				JointNode->SetBindPoseLocalTransform(&NodeContainer, GltfNode.LocalBindPose);
 			}
-			
+
 			if (GltfAsset.Animations.Num() == 0 || !T0Transforms.Contains(GltfNode.Index))
 			{
 				//If no animations present, use Local Transform for T0
-				InterchangeSceneNode->SetCustomTimeZeroLocalTransform(&NodeContainer, GltfNode.Transform);
+				JointNode->SetTimeZeroLocalTransform(&NodeContainer, GltfNode.Transform);
 			}
 			else
 			{
-				InterchangeSceneNode->SetCustomTimeZeroLocalTransform(&NodeContainer, T0Transforms[GltfNode.Index]);
+				JointNode->SetTimeZeroLocalTransform(&NodeContainer, T0Transforms[GltfNode.Index]);
 			}
 			break;
 		}
@@ -327,7 +338,7 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 					}
 					else
 					{
-						UE_LOG(LogInterchangeImport, Warning, TEXT("glTF Node [%s] Import Warning: The glTF node's MorphTargetNames count does not match its MorphTargetWeights count."), *GltfNode.UniqueId);
+						UE_LOGF(LogInterchangeImport, Warning, "glTF Node [%ls] Import Warning: The glTF node's MorphTargetNames count does not match its MorphTargetWeights count.", *GltfNode.UniqueId);
 					}
 				}
 
@@ -440,9 +451,7 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 		}
 	}
 
-	constexpr bool bResetCache = false;
-
-	InterchangeSceneNode->SetCustomLocalTransform(&NodeContainer, Transform, bResetCache);
+	InterchangeSceneNode->SetCustomLocalTransform(&NodeContainer, Transform);
 
 	for ( const int32 ChildIndex : GltfNode.Children )
 	{
@@ -472,7 +481,7 @@ TArray<FString> UInterchangeGLTFTranslator::GetSupportedFormats() const
 			{
 				if (!UE::Interchange::GLTFMaterials::AreRequiredPackagesLoaded())
 				{
-					UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeGLTFPipeline: Some required packages are missing. Material import might be wrong."));
+					UE_LOGF(LogInterchangeImport, Warning, "UInterchangeGLTFPipeline: Some required packages are missing. Material import might be wrong.");
 					return false;
 				}
 
@@ -495,7 +504,7 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 	FString FilePath = GetSourceData()->GetFilename();
 	if ( !FPaths::FileExists( FilePath ) )
 	{
-		AddAnalytics(TranslationResult::INPUT_FILE_NOTFOUND, AnalyticsHelper);
+		AddAnalytics(TranslationResult::INPUT_FILE_NOTFOUND, AnalyticsHandler);
 		return false;
 	}
 
@@ -577,7 +586,7 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 			ErrorResult->SourceAssetName = FileName;
 			ErrorResult->Text = LogMessage.Value;
 
-			AddAnalytics(TranslationResult::GLTFREADER_FAILED, AnalyticsHelper, GltfAsset, LogMessage.Value);
+			AddAnalytics(TranslationResult::GLTFREADER_FAILED, AnalyticsHandler, GltfAsset, LogMessage.Value);
 			return false;
 		}
 	}
@@ -601,7 +610,7 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 			LOCTEXT("UnsupportedRequiredExtensions", "Not all required extensions are supported. (Unsupported extensions: {0})"),
 			FText::FromString(NotSupportedRequiredExtensionsStringified));
 
-		AddAnalytics(TranslationResult::NOTSUPPORTED_EXTENSION_FOUND, AnalyticsHelper, GltfAsset);
+		AddAnalytics(TranslationResult::NOTSUPPORTED_EXTENSION_FOUND, AnalyticsHandler, GltfAsset);
 		return false;
 	}
 
@@ -653,8 +662,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 				continue;
 			}
 
-			UInterchangeTexture2DNode* TextureNode = UInterchangeTexture2DNode::Create(&NodeContainer, GltfTexture.UniqueId);
-			TextureNode->SetDisplayLabel(GltfTexture.Name);
+			const FString TextureNodeUid = UInterchangeTextureNode::MakeNodeUid(GltfTexture.UniqueId);
+			UInterchangeTexture2DNode* TextureNode = UInterchangeTexture2DNode::Create(&NodeContainer, TextureNodeUid, GltfTexture.Name);
 
 			TextureNode->SetCustomFilter(ConvertFilter(GltfTexture.Sampler.MinFilter));
 
@@ -741,6 +750,9 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 			SetTextureSRGB(NodeContainer, GltfMaterial.ClearCoat.ClearCoatMap, false);
 			SetTextureSRGB(NodeContainer, GltfMaterial.ClearCoat.RoughnessMap, false);
 			SetTextureSRGB(NodeContainer, GltfMaterial.Transmission.TransmissionMap, false);
+
+			// TODO: Spec specifies linear space, but it seems to give better results in sRGB especially on the Dragon
+			SetTextureSRGB(NodeContainer, GltfMaterial.Volume.ThicknessTexture, true);
 
 			const FString ShaderGraphNodeUid = UInterchangeShaderGraphNode::MakeNodeUid(GltfMaterial.UniqueId);
 			bool bUseVertexColor = MaterialsUsedOnMeshesWithVertexColor.Contains(ShaderGraphNodeUid);
@@ -970,10 +982,10 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 
 	if (UnusedGltfMeshIndices.Num() != 0)
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("glTF Mesh Import Warning: glTF mesh usage expectations are not met."));
+		UE_LOGF(LogInterchangeImport, Warning, "glTF Mesh Import Warning: glTF mesh usage expectations are not met.");
 	}
 
-	AddAnalytics(TranslationResult::SUCCESSFULL, AnalyticsHelper, GltfAsset);
+	AddAnalytics(TranslationResult::SUCCESSFULL, AnalyticsHandler, GltfAsset);
 	return true;
 }
 
@@ -1011,7 +1023,7 @@ TOptional< UE::Interchange::FImportImage > UInterchangeGLTFTranslator::GetTextur
 	else
 	{
 		const FString TextureFilePath = FPaths::ConvertRelativePathToFull(GltfTexture.Source.FilePath);
-		UE::Interchange::Private::FScopedTranslator ScopedTranslator(TextureFilePath, Results, AnalyticsHelper);
+		UE::Interchange::Private::FScopedTranslator ScopedTranslator(TextureFilePath, Results, AnalyticsHandler);
 		const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
 		if (!ensure(TextureTranslator))
 		{
@@ -1126,7 +1138,7 @@ void UInterchangeGLTFTranslator::SetTextureSRGB(UInterchangeBaseNodeContainer& N
 			{
 				if (bExistingSRGBSetting != bSRGB)
 				{
-					UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeGLTFPipeline: Unexpected SRGB/Linear setting on Texture: %s."), *TextureNode->GetDisplayLabel());
+					UE_LOGF(LogInterchangeImport, Warning, "UInterchangeGLTFPipeline: Unexpected SRGB/Linear setting on Texture: %ls.", *TextureNode->GetDisplayLabel());
 				}
 			}
 			TextureNode->SetCustomSRGB(bSRGB);

@@ -8,6 +8,8 @@
 
 #define UE_API MOVER_API
 
+class UMoverSimulation;
+class UKinematicActorSimulation;
 class UMoverComponent;
 class UMoverStandaloneLiaisonComponent;
 class AController;
@@ -111,7 +113,10 @@ public:
 
 	// Begin UActorComponent interface
 	UE_API virtual void RegisterComponentTickFunctions(bool bRegister) override;
+	UE_API virtual void InitializeComponent() override;
+	UE_API virtual void UninitializeComponent() override;
 	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	// End UActorComponent interface
 
 	UE_API FTickFunction* FindTickFunction(EMoverTickPhase MoverTickPhase);
@@ -172,6 +177,12 @@ protected:
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Async Movement")
 	bool bUseAsyncMovementSimulationTick = false;
+
+	// Type of simulation to instantiate as the system spins up
+	TSubclassOf<UKinematicActorSimulation> SimulationClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UKinematicActorSimulation> Simulation;
 
 	TObjectPtr<UMoverComponent> MoverComp;	// the component that we're in charge of driving
 

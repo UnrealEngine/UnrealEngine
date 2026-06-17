@@ -10,12 +10,12 @@
 FFastGeoAsyncRenderStateJobQueue::FFastGeoAsyncRenderStateJobQueue(FSceneInterface* InScene)
 	: Scene(InScene)
 {
-	Scene->GetWorld()->OnAllLevelsChanged().AddRaw(this, &FFastGeoAsyncRenderStateJobQueue::OnUpdateLevelStreamingDone);
+	OnAllLevelsChangedHandle = Scene->GetWorld()->OnAllLevelsChanged().AddLambda([this]() { OnUpdateLevelStreamingDone(); });
 }
 
 FFastGeoAsyncRenderStateJobQueue::~FFastGeoAsyncRenderStateJobQueue()
 {
-	Scene->GetWorld()->OnAllLevelsChanged().RemoveAll(this);
+	Scene->GetWorld()->OnAllLevelsChanged().Remove(OnAllLevelsChangedHandle);
 	Launch();
 	WaitForAsyncTasksExecution();
 	OnAsyncTasksExecuted();
@@ -37,12 +37,23 @@ void FFastGeoAsyncRenderStateJobQueue::AddJob(const FJob& Job)
 	{
 		switch (Job.Type)
 		{
+		case EJobType::PrecachePSOs:
+			Job.FastGeo->OnPrecachePSOsBegin_GameThread();
+			break;
 		case EJobType::CreateRenderState:
 			Job.FastGeo->OnCreateRenderStateBegin_GameThread();
 			break;
 		case EJobType::DestroyRenderState:
 			Job.FastGeo->OnDestroyRenderStateBegin_GameThread();
 			break;
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+		case EJobType::DeferredCreateRenderState:
+			Job.FastGeo->OnDeferredCreateRenderStateBegin_GameThread();
+			break;
+		case EJobType::RecreateRenderState:
+			Job.FastGeo->OnRecreateRenderStateBegin_GameThread();
+			break;
+#endif
 		}
 	}
 }
@@ -93,7 +104,6 @@ void FFastGeoAsyncRenderStateJobQueue::Launch()
 void FFastGeoAsyncRenderStateJobQueue::OnUpdateLevelStreamingDone()
 {
 	TriggerIsReadyToRunAsyncTasksEvent();
-
 }
 
 void FFastGeoAsyncRenderStateJobQueue::TriggerIsReadyToRunAsyncTasksEvent()
@@ -122,6 +132,14 @@ void FFastGeoAsyncRenderStateJobQueue::Tick(bool bForceWaitCompletion)
 	// Flush all queued jobs
 	Launch();
 
+#if WITH_EDITOR
+	// In non-game worlds make sure event is triggered as OnUpdateLevelStreamingDone isn't called
+	if (!Scene->GetWorld()->IsGameWorld())
+	{
+		TriggerIsReadyToRunAsyncTasksEvent();
+	}
+#endif
+
 	// Wait for tasks if the world is inside a blocking load
 	if (bForceWaitCompletion || Scene->GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>()->IsWaitingForCompletion())
 	{
@@ -143,15 +161,6 @@ void FFastGeoAsyncRenderStateJobQueue::Tick(bool bForceWaitCompletion)
 			++i;
 		}
 	}
-
-#if DO_CHECK
-	if (AreAsyncTasksExecuted())
-	{
-		check(PipeTasks.IsEmpty());
-		check(PipedJobs.IsEmpty());
-		check(!IsReadyToRunAsyncTasksEvent.IsSet());
-	}
-#endif
 }
 
 void FFastGeoAsyncRenderStateJobQueue::FJobSet::Execute() const
@@ -174,10 +183,16 @@ void FFastGeoAsyncRenderStateJobQueue::FJobSet::OnPostExecute_GameThread() const
 
 void FFastGeoAsyncRenderStateJobQueue::FJob::Execute() const
 {
-	if (const bool bPendingKill = FastGeo && !::IsValid(FastGeo); !bPendingKill)
+	if (::IsValid(FastGeo))
 	{
 		switch (Type)
 		{
+		case EJobType::PrecachePSOs:
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoAsyncRenderStateJobQueue::PrecachePSOs);
+			FastGeo->OnPrecachePSOs_Concurrent();
+		}
+		break;
 		case EJobType::CreateRenderState:
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoAsyncRenderStateJobQueue::CreateRenderState);
@@ -190,22 +205,47 @@ void FFastGeoAsyncRenderStateJobQueue::FJob::Execute() const
 			FastGeo->OnDestroyRenderState_Concurrent();
 		}
 		break;
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+		case EJobType::DeferredCreateRenderState:
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoAsyncRenderStateJobQueue::DeferredCreateRenderState);
+			FastGeo->OnDeferredCreateRenderState_Concurrent();
+		}
+		break;
+		case EJobType::RecreateRenderState:
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoAsyncRenderStateJobQueue::RecreateRenderState);
+			FastGeo->OnRecreateRenderState_Concurrent();
+		}
+		break;
+#endif
 		}
 	}
 }
 
 void FFastGeoAsyncRenderStateJobQueue::FJob::OnPostExecute_GameThread() const
 {
-	if (const bool bPendingKill = FastGeo && !::IsValid(FastGeo); !bPendingKill)
+	if (::IsValid(FastGeo))
 	{
 		switch (Type)
 		{
+		case EJobType::PrecachePSOs:
+			FastGeo->OnPrecachePSOsEnd_GameThread();
+			break;
 		case EJobType::CreateRenderState:
 			FastGeo->OnCreateRenderStateEnd_GameThread();
 			break;
 		case EJobType::DestroyRenderState:
 			FastGeo->OnDestroyRenderStateEnd_GameThread();
 			break;
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+		case EJobType::DeferredCreateRenderState:
+			FastGeo->OnDeferredCreateRenderStateEnd_GameThread();
+			break;
+		case EJobType::RecreateRenderState:
+			FastGeo->OnRecreateRenderStateEnd_GameThread();
+			break;
+#endif
 		}
 	}
 }

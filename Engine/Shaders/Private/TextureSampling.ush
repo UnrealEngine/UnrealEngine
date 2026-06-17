@@ -97,34 +97,6 @@ float GetBilinearInterpolation(FBilinearSampleInfos SampleInfos, float4 Samples)
 	return dot(Samples, BilinearSampleWeights);
 }
 
-
-void Bicubic2DCatmullRom(in float2 UV, in float2 Size, in float2 InvSize, out float2 Sample[3], out half2 Weight[3])
-{
-	UV *= Size;
-
-	float2 tc = floor(UV - 0.5) + 0.5;
-	half2 f = half2(UV - tc);
-	half2 f2 = f * f;
-	half2 f3 = f2 * f;
-
-	half2 w0 = f2 - 0.5 * (f3 + f);
-	half2 w1 = 1.5 * f3 - 2.5 * f2 + 1;
-	half2 w3 = 0.5 * (f3 - f2);
-	half2 w2 = 1 - w0 - w1 - w3;
-
-	Weight[0] = w0;
-	Weight[1] = w1 + w2;
-	Weight[2] = w3;
-
-	Sample[0] = tc - 1;
-	Sample[1] = tc + w2 * rcp(Weight[1]);
-	Sample[2] = tc + 2;
-
-	Sample[0] *= InvSize;
-	Sample[1] *= InvSize;
-	Sample[2] *= InvSize;
-}
-
 #define BICUBIC_CATMULL_ROM_SAMPLES 5
 
 struct FCatmullRomSamples
@@ -147,41 +119,43 @@ struct FCatmullRomSamples
 
 FCatmullRomSamples GetBicubic2DCatmullRomSamples(float2 UV, float2 Size, in float2 InvSize)
 {
+	float2 PixelCoord = UV * Size;
+
+	float2 iuv = floor(PixelCoord - 0.5) + 1.0;
+	half2 f = half2(PixelCoord - iuv);
+	half2 f2 = f * f;
+	half2 f_2 = f + f;
+
+	half2 uv = (half(1.25) - f2) * f + half(0.5);
+	half2 t0 = (half(0.25) * f2 - half(0.0625)) * (half(1.125) - half(0.5) * f2.yx);
+	half2 w0 = t0 - f_2 * t0;
+	half2 w3 = t0 + f_2 * t0;
+
+	float2 cuv = (iuv - 0.5) * InvSize;
+	uv *= half2(InvSize);
+
 	FCatmullRomSamples Samples;
 	Samples.Count = BICUBIC_CATMULL_ROM_SAMPLES;
 
-	half2 Weight[3];
-	float2 Sample[3];
-	Bicubic2DCatmullRom(UV, Size, InvSize, Sample, Weight);
+	Samples.UV[0] = cuv + half2(-InvSize.x, uv.y);
+	Samples.UV[1] = cuv + half2(half(2.0) * InvSize.x, uv.y);
+	Samples.UV[2] = cuv + uv;
+	Samples.UV[3] = cuv + half2(uv.x, -InvSize.y);
+	Samples.UV[4] = cuv + half2(uv.x, half(2.0) * InvSize.y);
+	
+	Samples.Weight[0] = half(w0.x);
+	Samples.Weight[1] = half(w3.x);
+	Samples.Weight[2] = half(half(1.0) - w0.x - w3.x - w0.y - w3.y);
+	Samples.Weight[3] = half(w0.y);
+	Samples.Weight[4] = half(w3.y);
 
-	// Optimized by removing corner samples
-	Samples.UV[0] = float2(Sample[1].x, Sample[0].y);
-	Samples.UV[1] = float2(Sample[0].x, Sample[1].y);
-	Samples.UV[2] = float2(Sample[1].x, Sample[1].y);
-	Samples.UV[3] = float2(Sample[2].x, Sample[1].y);
-	Samples.UV[4] = float2(Sample[1].x, Sample[2].y);
-
-	Samples.Weight[0] = Weight[1].x * Weight[0].y;
-	Samples.Weight[1] = Weight[0].x * Weight[1].y;
-	Samples.Weight[2] = Weight[1].x * Weight[1].y;
-	Samples.Weight[3] = Weight[2].x * Weight[1].y;
-	Samples.Weight[4] = Weight[1].x * Weight[2].y;
-
-	Samples.UVDir[0] = int2(0, -1);
-	Samples.UVDir[1] = int2(-1, 0);
-	Samples.UVDir[2] = int2(0, 0);
-	Samples.UVDir[3] = int2(1, 0);
-	Samples.UVDir[4] = int2(0, 1);
-
-	// Reweight after removing the corners
-	float CornerWeights;
-	CornerWeights = Samples.Weight[0];
-	CornerWeights += Samples.Weight[1];
-	CornerWeights += Samples.Weight[2];
-	CornerWeights += Samples.Weight[3];
-	CornerWeights += Samples.Weight[4];
-	Samples.FinalMultiplier = 1 / CornerWeights;
-
+	Samples.UVDir[0] = int2(-1,  0);
+	Samples.UVDir[1] = int2( 1,  0);
+	Samples.UVDir[2] = int2( 0,  0);
+	Samples.UVDir[3] = int2( 0, -1);
+	Samples.UVDir[4] = int2( 0,  1);
+	
+	Samples.FinalMultiplier = 1.0;
 	return Samples;
 }
 

@@ -18,7 +18,8 @@ namespace PlayerControllerCVars
 }
 
 FUpdateLevelVisibilityLevelInfo::FUpdateLevelVisibilityLevelInfo(const ULevel* const Level, const bool bInIsVisible, const bool bInTryMakeVisible)
-	: bIsVisible(bInIsVisible)
+	: CookPackageName(NAME_None)
+	, bIsVisible(bInIsVisible)
 	, bTryMakeVisible(bInTryMakeVisible)
 	, bSkipCloseOnError(false)
 {
@@ -27,6 +28,9 @@ FUpdateLevelVisibilityLevelInfo::FUpdateLevelVisibilityLevelInfo(const ULevel* c
 	check(!bTryMakeVisible || (bIsVisible != bTryMakeVisible));
 	const UPackage* const LevelPackage = Level->GetOutermost();
 	PackageName = LevelPackage->GetFName();
+#if WITH_EDITOR
+	CookPackageName = Level->GetCookPackageName();
+#endif
 
 	// When packages are duplicated for PIE, they may not have a FileName.
 	// For now, just revert to the old behavior.
@@ -39,10 +43,14 @@ bool FUpdateLevelVisibilityLevelInfo::NetSerialize(FArchive& Ar, UPackageMap* Pa
 	bool bArePackageAndFileTheSame = !!((PlayerControllerCVars::LevelVisibilityDontSerializeFileName) || (FileName == PackageName) || (FileName == NAME_None));
 	bool bLocalIsVisible = !!bIsVisible;
 	bool bLocalTryMakeVisible = !!bTryMakeVisible;
+	bool bArePackageAndCookPackageTheSame = (CookPackageName == PackageName);
+	bool bIsCookPackageNameNone = CookPackageName.IsNone();
 
 	Ar.SerializeBits(&bArePackageAndFileTheSame, 1);
 	Ar.SerializeBits(&bLocalIsVisible, 1);
 	Ar.SerializeBits(&bLocalTryMakeVisible, 1);
+	Ar.SerializeBits(&bArePackageAndCookPackageTheSame, 1);
+	Ar.SerializeBits(&bIsCookPackageNameNone, 1);
 	Ar << PackageName;
 
 	if (!bArePackageAndFileTheSame)
@@ -52,6 +60,22 @@ bool FUpdateLevelVisibilityLevelInfo::NetSerialize(FArchive& Ar, UPackageMap* Pa
 	else if (Ar.IsLoading())
 	{
 		FileName = PackageName;
+	}
+
+	if (!bIsCookPackageNameNone)
+	{
+		if (!bArePackageAndCookPackageTheSame)
+		{
+			Ar << CookPackageName;
+		}
+		else if (Ar.IsLoading())
+		{
+			CookPackageName = PackageName;
+		}
+	}
+	else if (Ar.IsLoading())
+	{
+		CookPackageName = NAME_None;
 	}
 
 	VisibilityRequestId.NetSerialize(Ar, PackageMap, bOutSuccess);

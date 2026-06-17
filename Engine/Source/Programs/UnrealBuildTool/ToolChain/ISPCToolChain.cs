@@ -1,14 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
-using Microsoft.CodeAnalysis;
-using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using EpicGames.Core;
+using Microsoft.CodeAnalysis;
+using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -23,6 +24,20 @@ namespace UnrealBuildTool
 		protected bool bMergeModules = false;
 		protected bool bAllowUbaCompression = false;
 		protected ReadOnlyTargetRules? TargetRules = null;
+
+		/// <inheritdoc/>
+		public override void GetVersionInfo(List<string> Lines)
+		{
+			base.GetVersionInfo(Lines);
+
+			if (TargetRules?.bCompileISPC == true)
+			{
+				string version = GetISPCHostCompilerVersion(BuildHostPlatform.Current.Platform).ReplaceLineEndings(" ");
+				string path = GetISPCHostCompilerPath(BuildHostPlatform.Current.Platform);
+				Lines.Add($"Using ISPC compiler ({path})");
+				Lines.Add($"  {version}");
+			}
+		}
 
 		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
 		{
@@ -207,7 +222,7 @@ namespace UnrealBuildTool
 			return null;
 		}
 
-		static readonly Dictionary<string, string> s_ISPCCompilerVersions = [];
+		static readonly ConcurrentDictionary<string, Lazy<string>> s_ISPCCompilerVersions = [];
 
 		/// <summary>
 		/// Returns the version of the ISPC compiler for the specified platform. If GetISPCHostCompilerPath() doesn't return a valid path
@@ -218,20 +233,18 @@ namespace UnrealBuildTool
 		public virtual string GetISPCHostCompilerVersion(UnrealTargetPlatform platform)
 		{
 			string compilerPath = GetISPCHostCompilerPath(platform);
-			if (!s_ISPCCompilerVersions.ContainsKey(compilerPath))
+			return s_ISPCCompilerVersions.GetOrAdd(compilerPath, new Lazy<string>(() =>
 			{
 				if (File.Exists(compilerPath))
 				{
-					s_ISPCCompilerVersions[compilerPath] = RunToolAndCaptureOutput(new FileReference(compilerPath), "--version", "(.*)")!;
+					return RunToolAndCaptureOutput(new FileReference(compilerPath), "--version", "(.*)")!;
 				}
 				else
 				{
 					Logger.LogWarning("No ISPC compiler at {CompilerPath}", compilerPath);
-					s_ISPCCompilerVersions[compilerPath] = "-1";
+					return "-1";
 				}
-			}
-
-			return s_ISPCCompilerVersions[compilerPath];
+			})).Value;
 		}
 
 		/// <summary>
@@ -288,14 +301,14 @@ namespace UnrealBuildTool
 			// Assumes that quotes at the start and end of the value string mean that everything between them should be passed on unchanged.
 
 			int DoubleQuoteCount = Definition.Count(c => c == '"');
-			bool bHasSingleQuote = Definition.Contains('\'');
-			bool bHasSpace = Definition.Contains(' ');
+			bool bHasSingleQuote = Definition.Contains('\'', StringComparison.Ordinal);
+			bool bHasSpace = Definition.Contains(' ', StringComparison.Ordinal);
 
 			string Escaped = Definition;
 
 			if (DoubleQuoteCount > 0 || bHasSingleQuote || bHasSpace)
 			{
-				int EqualsIndex = Definition.IndexOf('=');
+				int EqualsIndex = Definition.IndexOf('=', StringComparison.Ordinal);
 				string Name = Definition[0..EqualsIndex];
 				string Value = Definition[(EqualsIndex + 1)..];
 
@@ -540,7 +553,7 @@ namespace UnrealBuildTool
 			foreach (string Definition in CompileEnvironment.Definitions)
 			{
 				// TODO: Causes ISPC compiler to generate a spurious warning about the universal character set
-				if (!Definition.Contains("\\\\U") && !Definition.Contains("\\\\u"))
+				if (!Definition.Contains("\\\\U", StringComparison.Ordinal) && !Definition.Contains("\\\\u", StringComparison.Ordinal))
 				{
 					GlobalArguments.Add($"-D{EscapeDefinitionForISPC(Definition)}");
 				}
@@ -598,7 +611,7 @@ namespace UnrealBuildTool
 					{
 						string HeaderTarget = Target;
 
-						if (Target.Contains('-'))
+						if (Target.Contains('-', StringComparison.Ordinal))
 						{
 							// Remove lane width and gang size from header file name
 							HeaderTarget = Target.Split('-')[0];
@@ -625,8 +638,9 @@ namespace UnrealBuildTool
 
 				Arguments.AddRange(GlobalArguments);
 
-				FileReference ResponseFileName = GetResponseFileName(CompileEnvironment, ISPCIncludeHeaderFile);
-				FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, Arguments.Select(x => Utils.ExpandVariables(x)));
+				FileReference ResponseFileName = GetResponseFileName(ISPCIncludeHeaderFile);
+				CompileAction.ResponseFileContents = [.. Arguments.Select(x => Utils.ExpandVariables(x))];
+				FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, CompileAction.ResponseFileContents);
 				CompileAction.CommandArguments = $"@\"{NormalizeCommandLinePath(ResponseFileName, RootPaths)}\"";
 				CompileAction.PrerequisiteItems.Add(ResponseFileItem);
 
@@ -747,7 +761,7 @@ namespace UnrealBuildTool
 			foreach (string Definition in CompileEnvironment.Definitions)
 			{
 				// TODO: Causes ISPC compiler to generate a spurious warning about the universal character set
-				if (!Definition.Contains("\\\\U") && !Definition.Contains("\\\\u"))
+				if (!Definition.Contains("\\\\U", StringComparison.Ordinal) && !Definition.Contains("\\\\u", StringComparison.Ordinal))
 				{
 					GlobalArguments.Add($"-D{EscapeDefinitionForISPC(Definition)}");
 				}
@@ -799,7 +813,7 @@ namespace UnrealBuildTool
 				{
 					string ObjTarget = Target;
 
-					if (Target.Contains('-'))
+					if (Target.Contains('-', StringComparison.Ordinal))
 					{
 						// Remove lane width and gang size from obj file name
 						ObjTarget = Target.Split('-')[0];
@@ -849,7 +863,7 @@ namespace UnrealBuildTool
 				// Generate the timing info
 				if (CompileEnvironment.bPrintTimingInfo)
 				{
-					FileItem TraceFile = FileItem.GetItemByFileReference(FileReference.FromString($"{CompiledISPCObjFileNoISA}.json"));
+					FileItem TraceFile = FileItem.GetItemByFileReference(new($"{CompiledISPCObjFileNoISA}.json"));
 					Arguments.Add("--time-trace");
 					CompileAction.ProducedItems.Add(TraceFile);
 				}
@@ -863,8 +877,9 @@ namespace UnrealBuildTool
 
 				CompileAction.ProducedItems.UnionWith(CompiledISPCObjFiles);
 
-				FileReference ResponseFileName = GetResponseFileName(CompileEnvironment, CompiledISPCObjFileNoISA);
-				FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, Arguments.Select(x => Utils.ExpandVariables(x)));
+				FileReference ResponseFileName = GetResponseFileName(CompiledISPCObjFileNoISA);
+				CompileAction.ResponseFileContents = [.. Arguments.Select(x => Utils.ExpandVariables(x))];
+				FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, CompileAction.ResponseFileContents);
 
 				string AdditionalArguments = "";
 				// Must be added after response file is created just to make sure it ends up on the command line and not in the response file
@@ -878,7 +893,6 @@ namespace UnrealBuildTool
 					{
 						CompileAction.ProducedItems.Add(FileItem.GetItemByFileReference(file.Location.ChangeExtension(".exi")));
 					}
-
 				}
 
 				CompileAction.CommandArguments = $"@\"{NormalizeCommandLinePath(ResponseFileName, RootPaths)}\"{AdditionalArguments}";
@@ -922,8 +936,9 @@ namespace UnrealBuildTool
 							}
 
 							// Write the args to a response file
-							FileReference PostCompileResponseFileName = GetResponseFileName(CompileEnvironment, FinalCompiledISPCObjFile);
-							FileItem PostCompileResponseFileItem = Graph.CreateIntermediateTextFile(PostCompileResponseFileName, PostCompileArgs.Select(x => Utils.ExpandVariables(x)));
+							FileReference PostCompileResponseFileName = GetResponseFileName(FinalCompiledISPCObjFile);
+							PostCompileAction.ResponseFileContents = [.. PostCompileArgs.Select(x => Utils.ExpandVariables(x))];
+							FileItem PostCompileResponseFileItem = Graph.CreateIntermediateTextFile(PostCompileResponseFileName, PostCompileAction.ResponseFileContents);
 							PostCompileAction.CommandArguments = $"@\"{NormalizeCommandLinePath(PostCompileResponseFileName, RootPaths)}\"{AdditionalArguments}";
 							PostCompileAction.PrerequisiteItems.Add(PostCompileResponseFileItem);
 

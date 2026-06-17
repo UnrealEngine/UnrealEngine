@@ -43,6 +43,8 @@ public:
 	bool bOptimizeDevelopability = true;
 	bool bOptimizeTriangles = true;
 	double DevelopabilityTolerance = 0.0001;
+	// whether to automatically fill in PrimaryColors on new hole fill triangles
+	bool bAutoFillPrimaryColors = true;
 
 private:
 

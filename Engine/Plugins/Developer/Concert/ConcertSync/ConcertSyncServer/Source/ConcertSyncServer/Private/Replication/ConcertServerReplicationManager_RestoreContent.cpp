@@ -67,7 +67,7 @@ namespace UE::ConcertSyncServer::Replication
 				const FConcertReplicatedObjectInfo* ObjectInfo = Stream ? Stream->BaseDescription.ReplicationMap.ReplicatedObjects.Find(PreviouslyOwnedObject.Object) : nullptr;
 				if (!ensure(ObjectInfo))
 				{
-					UE_LOG(LogConcert, Error, TEXT("Saved activity state violates invariant. Object %s is owned but does not appear in stream"), *PreviouslyOwnedObject.ToString());
+					UE_LOGF(LogConcert, Error, "Saved activity state violates invariant. Object %ls is owned but does not appear in stream", *PreviouslyOwnedObject.ToString());
 					continue;
 				}
 

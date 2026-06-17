@@ -631,7 +631,7 @@ private:
 	FSimpleDelegate OnCancelEvent;
 };
 
-void PCGEditorUtils::OpenConfirmationDialog(FText& InMessage, TFunctionRef<void()> OnOk, TFunctionRef<void()> OnCancel, TSharedPtr<SWidget> InAdditionalContent)
+void PCGEditorUtils::OpenConfirmationDialog(FText InMessage, TFunction<void()> OnOk, TFunction<void()> OnCancel, TSharedPtr<SWidget> InAdditionalContent)
 {
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.CreateTitleBar(false)

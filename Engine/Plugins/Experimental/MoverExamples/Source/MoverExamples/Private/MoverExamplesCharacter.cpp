@@ -216,7 +216,7 @@ void AMoverExamplesCharacter::OnProduceInput(float DeltaMs, FMoverInputCmdContex
 		CachedMoveInputVelocity = FVector::ZeroVector;
 	}
 	
-	static float RotationMagMin(1e-3);
+	static float RotationMagMin(1e-3f);
 
 	const bool bHasAffirmativeMoveInput = (CharacterInputs.GetMoveInput().Size() >= RotationMagMin);
 	
@@ -237,12 +237,12 @@ void AMoverExamplesCharacter::OnProduceInput(float DeltaMs, FMoverInputCmdContex
 			CharacterInputs.OrientationIntent = CharacterInputs.ControlRotation.Vector().GetSafeNormal();
 		}
 
-		LastAffirmativeMoveInput = CharacterInputs.GetMoveInput();
+		LastAffirmativeOrientationIntent = CharacterInputs.OrientationIntent;
 	}
 	else if (bMaintainLastInputOrientation)
 	{
 		// There is no movement intent, so use the last-known affirmative move input
-		CharacterInputs.OrientationIntent = LastAffirmativeMoveInput;
+		CharacterInputs.OrientationIntent = LastAffirmativeOrientationIntent;
 	}
 	
 	CharacterInputs.bIsJumpPressed = bIsJumpPressed;

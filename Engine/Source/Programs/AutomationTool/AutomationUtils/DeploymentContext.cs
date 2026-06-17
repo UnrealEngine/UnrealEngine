@@ -107,6 +107,16 @@ public class PackageStoreData
 	public string ManifestFullPath { get; set; }
 	public string MarkerFullPath { get; set; }
 	public IList<ZenCookedFile> ZenCookedFiles { get; set; }
+
+	/// <summary>
+	/// Cached parsed ChunkAssignment op from the cook oplog, populated by
+	/// ReadZenCookedFilesFromZenServer so downstream consumers (e.g. CreatePaksUsingChunkManifests)
+	/// can read pakchunk assignment without re-fetching the oplog. Null if the op
+	/// was absent or the oplog wasn't read with cooked-files loading enabled.
+	/// Stored as <c>object</c> so DeploymentContext doesn't have to take a dependency
+	/// on AutomationScripts.Oplog — cast to <c>ChunkAssignmentOp</c> at the use site.
+	/// </summary>
+	public object ChunkAssignment { get; set; }
 }
 
 public class DeploymentContext //: ProjectParams
@@ -527,8 +537,8 @@ public class DeploymentContext //: ProjectParams
 		// Parse the custom config dir out of the receipts
 		foreach (StageTarget Target in StageTargets)
 		{
-			var Results = Target.Receipt.AdditionalProperties.Where(x => x.Name == "CustomConfig");
-			foreach (var Property in Results)
+			IEnumerable<ReceiptProperty> Results = Target.Receipt.AdditionalProperties.Where(x => x.Name == "CustomConfig");
+			foreach (ReceiptProperty Property in Results)
 			{
 				string FoundCustomConfig = Property.Value;
 				if (String.IsNullOrEmpty(FoundCustomConfig))
@@ -562,6 +572,11 @@ public class DeploymentContext //: ProjectParams
 		ProjectArgForCommandLines = ProjectArgForCommandLines.Replace("\\", "/");
 		ProjectBinariesFolder = DirectoryReference.Combine(ProjectUtils.GetClientProjectBinariesRootPath(RawProjectPath, TargetType.Game, IsCodeBasedProject), PlatformDir);
 
+		Dictionary<string,string> SubstitutionVariables = new()
+		{
+			{ "ProjectName", ShortProjectName }
+		};
+
 		// Build a list of restricted folder names. This will comprise all other restricted platforms, plus standard restricted folder names such as NoRedist, NotForLicensees, etc...
 		RestrictedFolderNames.UnionWith(PlatformExports.GetPlatformFolderNames());
 		RestrictedFolderNames.UnionWith(RestrictedFolder.GetNames());
@@ -591,12 +606,14 @@ public class DeploymentContext //: ProjectParams
 				{
 					throw new AutomationException("Missing 'From' property in '{0}'", RemapDirectory);
 				}
+				FromDir = Utils.ExpandVariables(FromDir, SubstitutionVariables, bUseAdditionalVariablesOnly:true);
 
 				string ToDir;
 				if (!Properties.TryGetValue("To", out ToDir))
 				{
 					throw new AutomationException("Missing 'To' property in '{0}'", RemapDirectory);
 				}
+				ToDir = Utils.ExpandVariables(ToDir, SubstitutionVariables, bUseAdditionalVariablesOnly:true);
 
 				RemapDirectories.Add(Tuple.Create(new StagedDirectoryReference(FromDir), new StagedDirectoryReference(ToDir)));
 			}
@@ -608,7 +625,9 @@ public class DeploymentContext //: ProjectParams
 		{
 			foreach (string AllowedDir in DirectoriesAllowListStrings)
 			{
-				DirectoriesAllowList.Add(new StagedDirectoryReference(AllowedDir));
+				string AllowedDirAdjusted = Utils.ExpandVariables(AllowedDir, SubstitutionVariables, bUseAdditionalVariablesOnly:true);
+
+				DirectoriesAllowList.Add(new StagedDirectoryReference(AllowedDirAdjusted));
 			}
 		}
 
@@ -1045,7 +1064,7 @@ public class DeploymentContext //: ProjectParams
 			List<string> All = new();
 			CommandUtils.FindFilesAndSymlinks(InPath, Wildcard, bRecursive, All);
 
-			var Exclude = new HashSet<string>();
+			HashSet<string> Exclude = new HashSet<string>();
 			if (ExcludeWildcard != null)
 			{
 				foreach (var Excl in ExcludeWildcard)

@@ -10,7 +10,9 @@
 #include "MovieScene.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
+#include "Tracks/MovieScene3DTransformTrack.h"
 #include "Evaluation/MovieSceneEvaluationTrack.h"
+#include "Variants/MovieSceneTimeWarpGetter.h"
 #include "Rigs/FKControlRig.h"
 #include "Animation/AnimSequence.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
@@ -83,31 +85,21 @@ namespace UE::MovieScene
 		return Type != EControlRigControlType::Num && IndexWithinControl != INDEX_NONE;
 	}
 
-	enum class EControlRigEntityType : uint8
+	void InterrogateTrack(UMovieSceneTrack* Track, const FMovieSceneContext& Context, FMovieSceneInterrogationData& Container, UObject* BindingOverride)
 	{
-		Base,
-		Space,
-		BoolParameter,
-		EnumParameter,
-		IntegerParameter,
-		ScalarParameter,
-		VectorParameter,
-		TransformParameter,
-	};
+		if (Track)
+		{
+			UMovieSceneControlRigParameterTrack* ControlRigTrack = Cast<UMovieSceneControlRigParameterTrack>(Track);
+			if (ControlRigTrack && ControlRigTrack->GetLegacyEvaluationTrack())
+			{
+				return ControlRigTrack->GetLegacyEvaluationTrack()->Interrogate(Context, Container, BindingOverride);
+			}
 
-	/* Entity IDs are an encoded type and index, with the upper 8 bits being the type, and the lower 24 bits as the index */
-	uint32 EncodeControlRigEntityID(int32 InIndex, EControlRigEntityType InType)
-	{
-		check(InIndex >= 0 && InIndex < int32(0x00FFFFFF));
-		return static_cast<uint32>(InIndex) | (uint32(InType) << 24);
+			FMovieSceneEvaluationTrack EvalTrack = CastChecked<IMovieSceneTrackTemplateProducer>(Track)->GenerateTrackTemplate(Track);
+			return EvalTrack.Interrogate(Context, Container, BindingOverride);
+		}
 	}
-	void DecodeControlRigEntityID(uint32 InEntityID, int32& OutIndex, EControlRigEntityType& OutType)
-	{
-		// Mask out the type to get the index
-		OutIndex = static_cast<int32>(InEntityID & 0x00FFFFFF);
-		OutType = (EControlRigEntityType)(InEntityID >> 24);
-	}
-
+	
 } // namespace UE::MovieScene
 
 #if WITH_EDITOR
@@ -162,12 +154,12 @@ struct FParameterFloatChannelEditorData
 
 		if (Track)
 		{
-			FMovieSceneEvaluationTrack EvalTrack = CastChecked<IMovieSceneTrackTemplateProducer>(Track)->GenerateTrackTemplate(Track);
 			FMovieSceneInterrogationData InterrogationData;
-			RootTemplate.CopyActuators(InterrogationData.GetAccumulator());
-
-			FMovieSceneContext Context(FMovieSceneEvaluationRange(KeyTime, TickResolution));
-			EvalTrack.Interrogate(Context, InterrogationData, Object);
+			{
+				RootTemplate.CopyActuators(InterrogationData.GetAccumulator());
+				FMovieSceneContext Context(FMovieSceneEvaluationRange(KeyTime, TickResolution));
+				UE::MovieScene::InterrogateTrack(Track, Context, InterrogationData, Object);
+			}
 
 			float Val = 0.0f;
 			for (const FFloatInterrogationData& InVector : InterrogationData.Iterate<FFloatInterrogationData>(UMovieSceneControlRigParameterSection::GetFloatInterrogationKey()))
@@ -364,12 +356,12 @@ struct FParameterVectorChannelEditorData
 
 		if (Track)
 		{
-			FMovieSceneEvaluationTrack EvalTrack = CastChecked<IMovieSceneTrackTemplateProducer>(Track)->GenerateTrackTemplate(Track);
 			FMovieSceneInterrogationData InterrogationData;
-			RootTemplate.CopyActuators(InterrogationData.GetAccumulator());
-
-			FMovieSceneContext Context(FMovieSceneEvaluationRange(KeyTime, TickResolution));
-			EvalTrack.Interrogate(Context, InterrogationData, Object);
+			{
+				RootTemplate.CopyActuators(InterrogationData.GetAccumulator());
+				FMovieSceneContext Context(FMovieSceneEvaluationRange(KeyTime, TickResolution));
+				UE::MovieScene::InterrogateTrack(Track, Context, InterrogationData, Object);
+			}
 
 			switch (NumChannels)
 			{
@@ -866,14 +858,13 @@ struct FParameterTransformChannelEditorData
 	static void GetValueAndWeight(FName ParameterName, UObject* Object, UMovieSceneSection*  SectionToKey, int32 Index, FFrameNumber KeyTime, FFrameRate TickResolution, FMovieSceneRootEvaluationTemplateInstance& RootTemplate,
 		float& OutValue, float& OutWeight)
 	{
-		UMovieSceneTrack* Track = SectionToKey->GetTypedOuter<UMovieSceneTrack>();
-		FMovieSceneEvaluationTrack EvalTrack = CastChecked<UMovieSceneControlRigParameterTrack>(Track)->GenerateTrackTemplate(Track);
 		FMovieSceneInterrogationData InterrogationData;
-		RootTemplate.CopyActuators(InterrogationData.GetAccumulator());
-
-		FMovieSceneContext Context(FMovieSceneEvaluationRange(KeyTime, TickResolution));
-		EvalTrack.Interrogate(Context, InterrogationData, Object);
-
+		{
+			RootTemplate.CopyActuators(InterrogationData.GetAccumulator());
+			FMovieSceneContext Context(FMovieSceneEvaluationRange(KeyTime, TickResolution));
+			UE::MovieScene::InterrogateTrack(SectionToKey->GetTypedOuter<UMovieSceneTrack>(), Context, InterrogationData, Object);
+		}
+		
 		FVector CurrentPos = FVector::ZeroVector;
 		FRotator CurrentRot = FRotator::ZeroRotator;
 		FVector CurrentScale = FVector::ZeroVector;
@@ -944,12 +935,14 @@ UMovieSceneControlRigParameterSection::UMovieSceneControlRigParameterSection() :
 	Weight.SetDefault(1.0f);
 
 #if WITH_EDITOR
-
 	static const FMovieSceneChannelMetaData MetaData("Weight", LOCTEXT("WeightChannelText", "Weight"));
 	ChannelProxy = MakeShared<FMovieSceneChannelProxy>(Weight, MetaData, TMovieSceneExternalValue<float>());
 
-	UControlRigEditorSettings::Get()->OnSettingChanged().AddUObject(this, &UMovieSceneControlRigParameterSection::OnControlRigEditorSettingChanged);
-
+	// If we are in the process of loading, we can't be certain that we aren't already inside one of these delegate's broadcasts
+	if (!IsInAsyncLoadingThread())
+	{
+		BindEditorDelegates();
+	}
 #else
 
 	ChannelProxy = MakeShared<FMovieSceneChannelProxy>(Weight);
@@ -996,6 +989,20 @@ void UMovieSceneControlRigParameterSection::GetReferencedBindings(TArray<FGuid>&
 void UMovieSceneControlRigParameterSection::PreSave(FObjectPreSaveContext SaveContext)
 {
 	Super::PreSave(SaveContext);
+}
+
+FMovieSceneTimeWarpVariant* UMovieSceneControlRigParameterSection::GetTimeWarp()
+{
+	return &PlayRate;
+}
+
+bool UMovieSceneControlRigParameterSection::HasTimeWarp() const
+{
+	UMovieSceneTimeWarpGetter* Getter = PlayRate.GetType() == EMovieSceneTimeWarpType::Custom
+		? PlayRate.AsCustom()
+		: nullptr;
+	return (Getter != nullptr);
+
 }
 
 //make sure to zero out Scale values if getting to Additive or use the current values if getting set to Override
@@ -1147,6 +1154,13 @@ void UMovieSceneControlRigParameterSection::SetBlendType(EMovieSceneBlendType In
 	}
 }
 
+void UMovieSceneControlRigParameterSection::BeginDestroy()
+{
+	Super::BeginDestroy();
+#if WITH_EDITOR
+	UnbindEditorDelegates();
+#endif
+}
 
 void UMovieSceneControlRigParameterSection::Serialize(FArchive& Ar)
 {
@@ -1251,18 +1265,105 @@ void UMovieSceneControlRigParameterSection::PostEditImport()
 
 void UMovieSceneControlRigParameterSection::PostLoad()
 {
+	// When loading older assets, make sure we carry over the Control Rig class it was built with.
+	if (ControlRigClass_DEPRECATED)
+	{
+		ControlRigAssetReference = FControlRigAssetStrongReference(ControlRigClass_DEPRECATED);
+	}
+	
 	Super::PostLoad();
-	//for spawnables the control rig saved in our channels may have changed so we need to update thaem
+#if WITH_EDITOR
+	BindEditorDelegates();
+#endif
+	PostLoadConstraintChannels();
+}
+
+void UMovieSceneControlRigParameterSection::PostLoadConstraintChannels()
+{
 	if (ControlRig)
 	{
+		const FSoftObjectPath RigPath(ControlRig);
+		auto UpdateHandle = [&RigPath, NewControlRig = ControlRig.Get(), this](const TObjectPtr<UTransformableHandle>& Handle)
+		{
+			if (UTransformableControlHandle* ControlHandle = ::IsValid(Handle) ? Cast<UTransformableControlHandle>(Handle.Get()) : nullptr)
+			{
+				const FSoftObjectPath& HandleRigPath = ControlHandle->ControlRig.ToSoftObjectPath();
+				if (RigPath.IsSubobject() && HandleRigPath.IsSubobject())
+				{
+					const FSoftObjectPath HandleRigPathInThisAsset(RigPath.GetAssetPath(), HandleRigPath.GetSubPathUtf8String());					
+					if (HandleRigPathInThisAsset == RigPath)
+					{
+						ControlHandle->UpdateControlRig(NewControlRig);						
+					}
+				}
+			}						
+		};
+
+		// update the constraints' handles related to this ControlRig object that live within this section 
 		for (FConstraintAndActiveChannel& ConstraintChannel : ConstraintsChannels)
 		{
 			if (UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(ConstraintChannel.GetConstraint()))
 			{
-				if (UTransformableControlHandle* Handle = Cast<UTransformableControlHandle>(TransformConstraint->ChildTRSHandle))
+				UpdateHandle(TransformConstraint->ChildTRSHandle);
+				UpdateHandle(TransformConstraint->ParentTRSHandle);
+			}
+		}
+
+		// update the constraints' handles related to this ControlRig object that live within other constrained sections
+		if (const UMovieScene* OuterMovieScene = GetTypedOuter<UMovieScene>())
+		{
+			static const TSet< TSubclassOf<UMovieSceneTrack> > ConstrainedTracks(
+			{
+				UMovieSceneControlRigParameterTrack::StaticClass(),
+				UMovieScene3DTransformTrack::StaticClass()
+			});
+
+			const UObject* OuterTrack = GetOuter();
+			auto ProcessSection = [OuterTrack, &UpdateHandle](UMovieSceneSection* InSection)
+			{
+				if (InSection && InSection->GetOuter() != OuterTrack)
 				{
-					Handle->ControlRig = ControlRig;
+					if (IMovieSceneConstrainedSection* ConstrainedSection = Cast<IMovieSceneConstrainedSection>(InSection))
+					{
+						for (FConstraintAndActiveChannel& ConstraintChannel: ConstrainedSection->GetConstraintsChannels())
+						{
+							if (UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(ConstraintChannel.GetConstraint()))
+							{
+								UpdateHandle(TransformConstraint->ParentTRSHandle);
+							}
+						}
+					}
 				}
+			};
+
+			auto ProcessTrack = [&ProcessSection, OuterTrack](const UMovieSceneTrack* InTrack)
+			{
+				if (InTrack && InTrack != OuterTrack)
+				{
+					if (ConstrainedTracks.Contains(InTrack->GetClass()))
+					{
+						for (UMovieSceneSection* Section : InTrack->GetAllSections())
+						{
+							ProcessSection(Section);
+						}
+					}
+				}
+			};
+			
+			for (const FMovieSceneBinding& Binding : OuterMovieScene->GetBindings())
+			{
+				for (const TSubclassOf<UMovieSceneTrack>& TrackClass: ConstrainedTracks)
+				{
+					for (UMovieSceneTrack* Track: OuterMovieScene->FindTracks(TrackClass, Binding.GetObjectGuid()))
+					{
+						ProcessTrack(Track);
+					}
+				}
+			}
+
+			for (UMovieSceneTrack* Track: OuterMovieScene->GetTracks())
+			{
+				ProcessTrack(Track);
 			}
 		}
 	}
@@ -1807,7 +1908,7 @@ void UMovieSceneControlRigParameterSection::AddConstraintChannel(UTickableConstr
 		
 		//make copy that we can spawn if it doesn't exist
 		//the rename changes the outer to this section (from any actor manager)
-		InConstraint->Rename(nullptr, this, REN_DontCreateRedirectors);
+		InConstraint->Rename(nullptr, this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		
 		if (OnConstraintChannelAdded.IsBound())
 		{
@@ -1946,35 +2047,28 @@ const TArray< FSpaceControlNameAndChannel>& UMovieSceneControlRigParameterSectio
 	return SpaceChannels;
 }
 
-bool UMovieSceneControlRigParameterSection::IsDifferentThanLastControlsUsedToReconstruct(const TArray<FRigControlElement*>& NewControls) const
+uint32 UMovieSceneControlRigParameterSection::ComputeControlsHash(const TArray<FRigControlElement*>& Controls)
 {
-	if (NewControls.Num() != LastControlsUsedToReconstruct.Num())
+	uint32 Hash = GetTypeHash(Controls.Num());
+	for (const FRigControlElement* Control : Controls)
 	{
-		return true;
-	}
-	for (int32 Index = 0; Index < LastControlsUsedToReconstruct.Num(); ++Index)
-	{
-		//for the channel proxy we really just care about name and type, and if any are nullptr's
-		if (LastControlsUsedToReconstruct[Index].Key != NewControls[Index]->GetFName() ||
-			LastControlsUsedToReconstruct[Index].Value != NewControls[Index]->Settings.ControlType)
+		if (Control)
 		{
-			return true;
+			Hash = HashCombine(Hash, GetTypeHash(Control->GetFName()));
+			Hash = HashCombine(Hash, GetTypeHash(static_cast<uint8>(Control->Settings.ControlType)));
 		}
 	}
-	return false;
+	return Hash;
+}
+
+bool UMovieSceneControlRigParameterSection::IsDifferentThanLastControlsUsedToReconstruct(const TArray<FRigControlElement*>& NewControls) const
+{
+	return ComputeControlsHash(NewControls) != LastControlsHash;
 }
 
 void UMovieSceneControlRigParameterSection::StoreLastControlsUsedToReconstruct(const TArray<FRigControlElement*>& NewControls)
 {
-	LastControlsUsedToReconstruct.SetNum(NewControls.Num());
-	for (int32 Index = 0; Index < LastControlsUsedToReconstruct.Num(); ++Index)
-	{
-		if (NewControls[Index])
-		{
-			LastControlsUsedToReconstruct[Index].Key = NewControls[Index]->GetFName();
-			LastControlsUsedToReconstruct[Index].Value = NewControls[Index]->Settings.ControlType;
-		}
-	}
+	LastControlsHash = ComputeControlsHash(NewControls);
 }
 
 void UMovieSceneControlRigParameterSection::ReconstructChannelProxy()
@@ -2015,7 +2109,7 @@ void UMovieSceneControlRigParameterSection::HACK_FixMultipleParamsWithSameName()
 
 			if (bRemovedSomething)
 			{
-				UE_LOG(LogControlRig, Warning, TEXT("There were duplicated curves found possibly by 40400084, resave to remove duplicates and keep first one"));
+				UE_LOGF(LogControlRig, Warning, "There were duplicated curves found possibly by 40400084, resave to remove duplicates and keep first one");
 				Modify(); //we removed something so mark as dirty so animators can resave
 			}
 		}
@@ -2046,9 +2140,18 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 		StoreLastControlsUsedToReconstruct(SortedControls);
 		if (SortedControls.Num() > 0)
 		{
+			if (PlayRate.GetType() == EMovieSceneTimeWarpType::Custom)
+			{
+				UMovieSceneTimeWarpGetter* Custom = PlayRate.AsCustom();
+				if (Custom)
+				{
+					Custom->PopulateChannelProxy(Channels, UMovieSceneTimeWarpGetter::EAllowTopLevelChannels::Yes);
+				}
+			}
+
 			int32 ControlIndex = 0;
 			int32 MaskIndex = 0;
-			int32 SortOrder = 1; //start with one so Weight is first 
+			int32 SortOrder = 2; //start with 2 so Timewarp then Weight are first 
 			int32 FloatChannelIndex = 0;
 			int32 BoolChannelIndex = 0;
 			int32 EnumChannelIndex = 0;
@@ -2086,7 +2189,8 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 								{
 									if (WeakConstraint.IsValid())
 									{
-										FString ParentStr; WeakConstraint->GetLabel().Split(TEXT("."), &ParentStr, nullptr);
+										constexpr TCHAR ParentChildDelimiter[] = TEXT("|");
+										FString ParentStr; WeakConstraint->GetLabel().Split(ParentChildDelimiter, &ParentStr, nullptr);
 										if (!ParentStr.IsEmpty())
 										{
 											return ParentStr;
@@ -2744,7 +2848,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 			FMovieSceneChannelMetaData      MetaData;
 			MetaData.SetIdentifiers("Weight", NSLOCTEXT("MovieSceneTransformSection", "Weight", "Weight"));
 			MetaData.bEnabled = EnumHasAllFlags(TransformMask.GetChannels(), EMovieSceneTransformChannel::Weight);
-			MetaData.SortOrder = 0;
+			MetaData.SortOrder = 1;
 			MetaData.bSortEmptyGroupsLast = false;
 			MetaData.bCanCollapseToTrack = true;
 			TMovieSceneExternalValue<float> ExVal;
@@ -3060,7 +3164,39 @@ bool UMovieSceneControlRigParameterSection::RenameParameterName(const FName& Old
 		RenameParameterNameInner(ColorParameterNamesAndCurves);
 		RenameParameterNameInner(TransformParameterNamesAndCurves);
 	}
-
+	for (FSpaceControlNameAndChannel& SpaceChannel : SpaceChannels)
+	{
+		if (SpaceChannel.ControlName == OldParameterName)
+		{
+			SpaceChannel.ControlName = NewParameterName;
+			bWasReplaced = true;
+		}
+		//update spaces
+		TMovieSceneChannelData<FMovieSceneControlRigSpaceBaseKey> ChannelData = SpaceChannel.SpaceCurve.GetData();
+		TArrayView<const FFrameNumber> Times = ChannelData.GetTimes();
+		TArrayView<FMovieSceneControlRigSpaceBaseKey> Values = ChannelData.GetValues();
+		for (FMovieSceneControlRigSpaceBaseKey& Key : Values)
+		{
+			if (Key.ControlRigElement.Name == OldParameterName)
+			{
+				Key.ControlRigElement.Name = NewParameterName;
+			}
+		}
+	}
+	for (FConstraintAndActiveChannel& ConstraintChannel : ConstraintsChannels)
+	{
+		if (UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(ConstraintChannel.GetConstraint()))
+		{
+			if (UTransformableControlHandle* Handle = Cast<UTransformableControlHandle>(TransformConstraint->ChildTRSHandle))
+			{
+				if (Handle->ControlName == OldParameterName)
+				{
+					Handle->ControlName = NewParameterName;
+					bWasReplaced = true;
+				}
+			}
+		}
+	}
 	if (bWasReplaced)
 	{
 		ReconstructChannelProxy();
@@ -3081,6 +3217,15 @@ void UMovieSceneControlRigParameterSection::OnControlRigEditorSettingChanged(UOb
 	}
 }
 
+void UMovieSceneControlRigParameterSection::BindEditorDelegates()
+{
+	OnControlRigEditorSettingChangedHandle = UControlRigEditorSettings::Get()->OnSettingChanged().AddUObject(this, &UMovieSceneControlRigParameterSection::OnControlRigEditorSettingChanged);
+}
+
+void UMovieSceneControlRigParameterSection::UnbindEditorDelegates()
+{
+	UControlRigEditorSettings::Get()->OnSettingChanged().Remove(OnControlRigEditorSettingChangedHandle);
+}
 #endif
 
 void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlRig* InControlRig, bool bSetDefault)
@@ -3366,7 +3511,7 @@ void UMovieSceneControlRigParameterSection::SetControlRig(UControlRig* InControl
 	}
 	
 	ControlRig = InControlRig;
-	ControlRigClass = ControlRig ? ControlRig->GetClass() : nullptr;
+	ControlRigAssetReference = ControlRig ? ControlRig->GetAssetReference() : nullptr;
 
 	if(ControlRig)
 	{
@@ -3393,15 +3538,18 @@ void UMovieSceneControlRigParameterSection::SetControlRig(UControlRig* InControl
 }
 
 void UMovieSceneControlRigParameterSection::ChangeControlRotationOrder(const FName& InControlName, const  TOptional<EEulerRotationOrder>& OldOrder,
-	const  TOptional<EEulerRotationOrder>& NewOrder, EMovieSceneKeyInterpolation Interpolation)
+                                                                       const  TOptional<EEulerRotationOrder>& NewOrder, EMovieSceneKeyInterpolation Interpolation)
 {
+	//this will call ReconstructChannelProxy which is needed before accessing the ControlChannelMap
+	TArrayView<FMovieSceneFloatChannel*> FloatChannels = GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+
 	FChannelMapInfo* pChannelIndex = ControlChannelMap.Find(InControlName);
 	if (pChannelIndex == nullptr || GetControlRig() == nullptr)
 	{
 		return;
 	}
+
 	int32 ChannelIndex = pChannelIndex->ChannelIndex;
-	TArrayView<FMovieSceneFloatChannel*> FloatChannels = GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
 	if (FRigControlElement* ControlElement = GetControlRig()->FindControl(InControlName))
 	{
 		if (ControlElement->Settings.ControlType == ERigControlType::Rotator ||
@@ -3409,7 +3557,16 @@ void UMovieSceneControlRigParameterSection::ChangeControlRotationOrder(const FNa
 			ControlElement->Settings.ControlType == ERigControlType::Transform ||
 			ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
 		{
-
+			const int32 StartIndex = (ControlElement->Settings.ControlType == ERigControlType::Rotator) ? 0 : 3;
+			const int32 XIndex = StartIndex + ChannelIndex;
+			const int32 YIndex = XIndex + 1;
+			const int32 ZIndex = XIndex + 2;
+			
+			if (!(FloatChannels.IsValidIndex(XIndex) && FloatChannels.IsValidIndex(YIndex) && FloatChannels.IsValidIndex(ZIndex)))
+			{
+				return;
+			}
+			
 			auto AddArrayToSortedMap = [](const TArray<FFrameNumber>& InFrames, TSortedMap<FFrameNumber, FFrameNumber>& OutFrameMap)
 			{
 				for (const FFrameNumber& Frame : InFrames)
@@ -3417,11 +3574,6 @@ void UMovieSceneControlRigParameterSection::ChangeControlRotationOrder(const FNa
 					OutFrameMap.Add(Frame, Frame);
 				}
 			};
-
-			const int32 StartIndex = (ControlElement->Settings.ControlType == ERigControlType::Rotator) ? 0 : 3;
-			const int32 XIndex = StartIndex + ChannelIndex;
-			const int32 YIndex = XIndex + 1;
-			const int32 ZIndex = XIndex + 2;
 
 			TSortedMap<FFrameNumber, FFrameNumber> AllKeys;
 			TArray<FFrameNumber> KeyTimes;
@@ -3435,9 +3587,49 @@ void UMovieSceneControlRigParameterSection::ChangeControlRotationOrder(const FNa
 			}
 			KeyTimes.SetNum(0);
 			AllKeys.GenerateKeyArray(KeyTimes);
-			if (KeyTimes.Num() <= 0)
+			
+			auto UpdateRotator = [&OldOrder, &NewOrder](FRotator& InOutRotator)
 			{
-				//no keys so bail
+				constexpr bool bUseUEHandiness = true;
+				FQuat Quat;
+				
+				//if set use animation core conversion, else use rotator conversion
+				if (OldOrder.IsSet())
+				{
+					const FVector Vector = InOutRotator.Euler();
+					Quat = AnimationCore::QuatFromEuler(Vector, OldOrder.GetValue(), bUseUEHandiness);
+				}
+				else
+				{
+					Quat = FQuat(InOutRotator);
+				}
+				
+				if (NewOrder.IsSet())
+				{
+					const FVector Vector = AnimationCore::EulerFromQuat(Quat, NewOrder.GetValue(), bUseUEHandiness);
+					InOutRotator = FRotator::MakeFromEuler(Vector);
+				}
+				else
+				{
+					InOutRotator = FRotator(Quat);
+				}
+			};
+			
+			// no keys, update defaults
+			if (KeyTimes.IsEmpty())
+			{
+				const TOptional<float>& OptRoll = FloatChannels[XIndex]->GetDefault();
+				const TOptional<float>& OptPitch = FloatChannels[YIndex]->GetDefault();
+				const TOptional<float>& OptYaw = FloatChannels[ZIndex]->GetDefault();
+				if (OptRoll || OptPitch || OptYaw)
+				{
+					FRotator Rotator(OptPitch ? *OptPitch : 0.f, OptYaw ? *OptYaw : 0.f, OptRoll ? *OptRoll : 0.f);
+					UpdateRotator(Rotator);
+					
+					FloatChannels[XIndex]->SetDefault(Rotator.Roll);
+					FloatChannels[YIndex]->SetDefault(Rotator.Pitch);
+					FloatChannels[ZIndex]->SetDefault(Rotator.Yaw);
+				}
 				return;
 			}
 			FRotator Rotator(0.0f, 0.0f, 0.0f);
@@ -3450,26 +3642,9 @@ void UMovieSceneControlRigParameterSection::ChangeControlRotationOrder(const FNa
 				FloatChannels[YIndex]->Evaluate(Frame, Pitch);
 				FloatChannels[ZIndex]->Evaluate(Frame, Yaw);
 				Rotator = FRotator(Pitch, Yaw, Roll);
-				FQuat Quat;
-				//if set use animation core conversion, else use rotator conversion
-				if (OldOrder.IsSet())
-				{
-					FVector Vector = Rotator.Euler();
-					Quat = AnimationCore::QuatFromEuler(Vector, OldOrder.GetValue(),true);
-				}
-				else
-				{
-					Quat = FQuat(Rotator);
-				}
-				if (NewOrder.IsSet())
-				{
-					FVector Vector = AnimationCore::EulerFromQuat(Quat, NewOrder.GetValue(), true);
-					Rotator = FRotator::MakeFromEuler(Vector);
-				}
-				else
-				{
-					Rotator = FRotator(Quat);
-				}
+				
+				UpdateRotator(Rotator);
+				
 				//this will reuse tangent like we want and only add if new
 				AddKeyToChannel(FloatChannels[XIndex], Frame, Rotator.Roll, Interpolation);
 				AddKeyToChannel(FloatChannels[YIndex], Frame, Rotator.Pitch, Interpolation);
@@ -3523,7 +3698,7 @@ void UMovieSceneControlRigParameterSection::FillControlNameMask(bool bValue)
 	}
 }
 
-void UMovieSceneControlRigParameterSection::SetControlNameMask(const FName& Name, bool bValue)
+void UMovieSceneControlRigParameterSection::SetControlNameMask(const FName& Name, bool bValue, bool bReconstructChannel)
 {
 	if (bValue == false)
 	{
@@ -3533,7 +3708,10 @@ void UMovieSceneControlRigParameterSection::SetControlNameMask(const FName& Name
 	{
 		ControlNameMask.Remove(Name);
 	}
-	ReconstructChannelProxy();
+	if (bReconstructChannel)
+	{
+		ReconstructChannelProxy();
+	}
 }
 
 //get value, will return false if not found
@@ -3584,6 +3762,7 @@ void UMovieSceneControlRigParameterSection::FixRotationWinding(const FName& Cont
 					}
 					
 				}
+				FloatChannels[RealIndex]->AutoSetTangents();
 			}
 		}
 	}
@@ -3718,7 +3897,7 @@ namespace UE::Private
 		int32 ExistingIndex = ChannelData.FindKey(Time);
 		if (ExistingIndex != INDEX_NONE)
 		{
-			FMovieSceneFloatValue& FloatValue = ChannelData.GetValues()[ExistingIndex]; //-V758
+			FMovieSceneFloatValue& FloatValue = ChannelData.GetValues()[ExistingIndex];
 			FloatValue.Value = Value;
 		}
 		else
@@ -3780,7 +3959,7 @@ namespace UE::Private
 
 void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber FrameNumber, bool bSetDefault, EMovieSceneKeyInterpolation InInterpMode, bool bbOntoSelectedControls)
 {
-	if (ControlRig)
+	if (ControlRig && ControlRig->GetHierarchy())
 	{
 		TArrayView<FMovieSceneFloatChannel*> FloatChannels = GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
 		TArrayView<FMovieSceneBoolChannel*> BoolChannels = GetChannelProxy().GetChannels<FMovieSceneBoolChannel>();
@@ -3797,6 +3976,20 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 			TMovieSceneChannelData<FMovieSceneFloatValue> ChannelDataZ = FloatChannels[ChannelIndex++]->GetData();
 			UE::Private::SetOrAddKey(ChannelDataZ, FrameNumber, Value.Z, InInterpMode);
 		};
+			
+		auto WindRotation = [&FloatChannels](FVector& InOutRotation, const int32 ChannelIndex, const uint8 Axis)
+		{
+			if ((Axis < 3) && FloatChannels.IsValidIndex(ChannelIndex+Axis))
+			{
+				FMovieSceneFloatChannel* RotChannel = FloatChannels[ChannelIndex+Axis];
+				const int32 NumKeys = RotChannel->GetNumKeys();
+				if (NumKeys > 0)
+				{
+					const float LastVal = RotChannel->GetValues().Last().Value;
+					FMath::WindRelativeAnglesDegrees(LastVal, InOutRotation[Axis]);
+				}
+			}
+		};
 
 		TArray<FRigControlElement*> Controls;
 		ControlRig->GetControlsInOrder(Controls);
@@ -3808,17 +4001,22 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 		{
 			SelectedControls = ControlRig->CurrentControlSelection();
 		}
+
+		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+		
 		for (FRigControlElement* ControlElement : Controls)
 		{
-			if (!ControlRig->GetHierarchy()->IsAnimatable(ControlElement))
+			if (!Hierarchy->IsAnimatable(ControlElement))
 			{
 				continue;
 			}
+			
 			FChannelMapInfo* pChannelIndex = ControlChannelMap.Find(ControlElement->GetFName());
 			if (pChannelIndex == nullptr)
 			{
 				continue;
 			}
+			
 			//if masked out don't do
 			if (GetControlNameMask(ControlElement->GetFName()) == false)
 			{
@@ -3834,12 +4032,13 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 			}
 			int32 ChannelIndex = pChannelIndex->ChannelIndex;
 
-	
+			const FRigControlValue CurrentValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current);
+			
 			switch (ControlElement->Settings.ControlType)
 			{
 				case ERigControlType::Bool:
 				{
-					bool Val = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<bool>();
+					bool Val = CurrentValue.Get<bool>();
 					if (bSetDefault)
 					{
 						BoolChannels[ChannelIndex]->SetDefault(Val);
@@ -3847,7 +4046,7 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 					int32 ExistingIndex = BoolChannels[ChannelIndex]->GetData().FindKey(FrameNumber);
 					if (ExistingIndex != INDEX_NONE)
 					{
-						bool& BValue = BoolChannels[ChannelIndex]->GetData().GetValues()[ExistingIndex]; //-V758
+						bool& BValue = BoolChannels[ChannelIndex]->GetData().GetValues()[ExistingIndex];
 						BValue = Val;
 					}
 					else
@@ -3860,7 +4059,7 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 				{
 					if (ControlElement->Settings.ControlEnum)
 					{
-						uint8 Val = (uint8)ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<uint8>();
+						uint8 Val = (uint8)CurrentValue.Get<uint8>();
 						if (bSetDefault)
 						{
 							EnumChannels[ChannelIndex]->SetDefault(Val);
@@ -3868,7 +4067,7 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 						int32 ExistingIndex = EnumChannels[ChannelIndex]->GetData().FindKey(FrameNumber);
 						if (ExistingIndex != INDEX_NONE)
 						{
-							uint8& BValue = EnumChannels[ChannelIndex]->GetData().GetValues()[ExistingIndex]; //-V758
+							uint8& BValue = EnumChannels[ChannelIndex]->GetData().GetValues()[ExistingIndex];
 							BValue = Val;
 						}
 						else
@@ -3880,7 +4079,7 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 					}
 					else
 					{
-						int32 Val = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<int32>();
+						int32 Val = CurrentValue.Get<int32>();
 						if (bSetDefault)
 						{
 							IntChannels[ChannelIndex]->SetDefault(Val);
@@ -3889,7 +4088,7 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 						int32 ExistingIndex = IntChannels[ChannelIndex]->GetData().FindKey(FrameNumber);
 						if (ExistingIndex != INDEX_NONE)
 						{
-							int32& BValue = IntChannels[ChannelIndex]->GetData().GetValues()[ExistingIndex]; //-V758
+							int32& BValue = IntChannels[ChannelIndex]->GetData().GetValues()[ExistingIndex];
 							BValue = Val;
 						}
 						else
@@ -3902,7 +4101,7 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 				case ERigControlType::Float:
 				case ERigControlType::ScaleFloat:
 				{
-					float Val = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<float>();
+					float Val = CurrentValue.Get<float>();
 					if (bSetDefault)
 					{
 						FloatChannels[ChannelIndex]->SetDefault(Val);
@@ -3913,7 +4112,7 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 				}
 				case ERigControlType::Vector2D:
 				{
-					FVector3f Val = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
+					FVector3f Val = CurrentValue.Get<FVector3f>();
 					if (bSetDefault)
 					{
 						FloatChannels[ChannelIndex]->SetDefault(Val.X);
@@ -3930,17 +4129,18 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 				case ERigControlType::Scale:
 				case ERigControlType::Rotator:
 				{
-					FVector3f Val = (ControlElement->Settings.ControlType == ERigControlType::Rotator)
-						? FVector3f(ControlRig->GetHierarchy()->GetControlSpecifiedEulerAngle(ControlElement)): ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
-					if (ControlElement->Settings.ControlType == ERigControlType::Rotator &&
-						FloatChannels[ChannelIndex]->GetNumKeys() > 0)
+					FVector3f Val = CurrentValue.Get<FVector3f>();
+					if (ControlElement->Settings.ControlType == ERigControlType::Rotator)
 					{
-						float LastVal = FloatChannels[ChannelIndex]->GetValues()[FloatChannels[ChannelIndex]->GetNumKeys() - 1].Value;
-						FMath::WindRelativeAnglesDegrees(LastVal, Val.X);
-						LastVal = FloatChannels[ChannelIndex + 1]->GetValues()[FloatChannels[ChannelIndex + 1]->GetNumKeys() - 1].Value;
-						FMath::WindRelativeAnglesDegrees(LastVal, Val.Y);
-						LastVal = FloatChannels[ChannelIndex + 2]->GetValues()[FloatChannels[ChannelIndex + 2]->GetNumKeys() - 1].Value;
-						FMath::WindRelativeAnglesDegrees(LastVal, Val.Z);
+						FVector Rotation = Hierarchy->GetControlSpecifiedEulerAngle(ControlElement);
+						
+						WindRotation(Rotation, ChannelIndex, 0);
+						WindRotation(Rotation, ChannelIndex, 1);
+						WindRotation(Rotation, ChannelIndex, 2);
+						
+						Val.X = static_cast<float>(Rotation.X);
+						Val.Y = static_cast<float>(Rotation.Y);
+						Val.Z = static_cast<float>(Rotation.Z);
 					}
 					//if additive and scale subtract out unity scale
 					if (bIsAdditive && ControlElement->Settings.ControlType == ERigControlType::Scale)
@@ -3968,66 +4168,66 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 					FTransform Val = FTransform::Identity;
 					if (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
 					{
-						FTransformNoScale NoScale = 
-							ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FTransformNoScale_Float>().ToTransform();
+						FTransformNoScale NoScale = CurrentValue.Get<FRigControlValue::FTransformNoScale_Float>().ToTransform();
 						Val = NoScale;
 					}
 					else if (ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
 					{
-						FEulerTransform Euler = 
-							ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FEulerTransform_Float>().ToTransform();
+						FEulerTransform Euler = CurrentValue.Get<FRigControlValue::FEulerTransform_Float>().ToTransform();
 						Val = Euler.ToFTransform();
 					}
 					else
 					{
-						Val = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FTransform_Float>().ToTransform();
+						Val = CurrentValue.Get<FRigControlValue::FTransform_Float>().ToTransform();
 					}
-					FVector CurrentVector = Val.GetTranslation();
-					if (bSetDefault)
+					
+					// set translation
 					{
-						FloatChannels[ChannelIndex]->SetDefault(CurrentVector.X);
-						FloatChannels[ChannelIndex + 1]->SetDefault(CurrentVector.Y);
-						FloatChannels[ChannelIndex + 2]->SetDefault(CurrentVector.Z);
+						const FVector Translation = Val.GetTranslation();
+						if (bSetDefault)
+						{
+							FloatChannels[ChannelIndex]->SetDefault(Translation.X);
+							FloatChannels[ChannelIndex + 1]->SetDefault(Translation.Y);
+							FloatChannels[ChannelIndex + 2]->SetDefault(Translation.Z);
+						}
+						AddVectorKeyToFloatChannels(ChannelIndex, FrameNumber, Translation);
 					}
 
-					AddVectorKeyToFloatChannels(ChannelIndex, FrameNumber, CurrentVector);
-					CurrentVector = ControlRig->GetHierarchy()->GetControlSpecifiedEulerAngle(ControlElement);
-					if (FloatChannels[ChannelIndex]->GetNumKeys() > 0)
+					// set rotation
 					{
-						float LastVal = FloatChannels[ChannelIndex]->GetValues()[FloatChannels[ChannelIndex]->GetNumKeys() - 1].Value;
-						FMath::WindRelativeAnglesDegrees(LastVal, CurrentVector.X);
-						LastVal = FloatChannels[ChannelIndex + 1]->GetValues()[FloatChannels[ChannelIndex + 1]->GetNumKeys() - 1].Value;
-						FMath::WindRelativeAnglesDegrees(LastVal, CurrentVector.Y);
-						LastVal = FloatChannels[ChannelIndex + 2]->GetValues()[FloatChannels[ChannelIndex + 2]->GetNumKeys() - 1].Value;
-						FMath::WindRelativeAnglesDegrees(LastVal, CurrentVector.Z);
-					}
-					if (bSetDefault)
-					{
-						FloatChannels[ChannelIndex]->SetDefault(CurrentVector.X);
-						FloatChannels[ChannelIndex + 1]->SetDefault(CurrentVector.Y);
-						FloatChannels[ChannelIndex + 2]->SetDefault(CurrentVector.Z);
+						FVector Rotation = Hierarchy->GetControlSpecifiedEulerAngle(ControlElement);
+						
+						WindRotation(Rotation, ChannelIndex, 0);
+						WindRotation(Rotation, ChannelIndex, 1);
+						WindRotation(Rotation, ChannelIndex, 2);
+						
+						if (bSetDefault)
+						{
+							FloatChannels[ChannelIndex]->SetDefault(Rotation.X);
+							FloatChannels[ChannelIndex + 1]->SetDefault(Rotation.Y);
+							FloatChannels[ChannelIndex + 2]->SetDefault(Rotation.Z);
+						}
+						AddVectorKeyToFloatChannels(ChannelIndex, FrameNumber, Rotation);
 					}
 
-					AddVectorKeyToFloatChannels(ChannelIndex, FrameNumber, CurrentVector);
-
+					// set scale
 					if (ControlElement->Settings.ControlType == ERigControlType::Transform ||
 						ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
 					{
-						CurrentVector = Val.GetScale3D();
+						FVector Scale = Val.GetScale3D();
 						if (bIsAdditive)
 						{
-							CurrentVector.X -= 1.0f;
-							CurrentVector.Y -= 1.0f;
-							CurrentVector.Z -= 1.0f;
+							Scale.X -= 1.0f;
+							Scale.Y -= 1.0f;
+							Scale.Z -= 1.0f;
 						}
 						if (bSetDefault)
 						{
-							FloatChannels[ChannelIndex]->SetDefault(CurrentVector.X);
-							FloatChannels[ChannelIndex + 1]->SetDefault(CurrentVector.Y);
-							FloatChannels[ChannelIndex + 2]->SetDefault(CurrentVector.Z);
+							FloatChannels[ChannelIndex]->SetDefault(Scale.X);
+							FloatChannels[ChannelIndex + 1]->SetDefault(Scale.Y);
+							FloatChannels[ChannelIndex + 2]->SetDefault(Scale.Z);
 						}
-
-						AddVectorKeyToFloatChannels(ChannelIndex, FrameNumber, CurrentVector);
+						AddVectorKeyToFloatChannels(ChannelIndex, FrameNumber, Scale);
 					}
 					break;
 				}
@@ -4036,30 +4236,8 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 	}
 }
 
-bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAnimSequence* AnimSequence, UMovieScene* MovieScene, UObject* BoundObject, bool bKeyReduce, float Tolerance, bool bResetControls, FFrameNumber InStartFrame, EMovieSceneKeyInterpolation InInterpolation)
-{
-	FFrameNumber SequenceStart = UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange());
-	UMovieSceneControlRigParameterSection::FLoadAnimSequenceData Data;
-	Data.bKeyReduce = bKeyReduce;
-	Data.Tolerance = Tolerance;
-	Data.bResetControls = bResetControls;
-	Data.StartFrame = InStartFrame;
-	return LoadAnimSequenceIntoThisSection(AnimSequence, SequenceStart, MovieScene, BoundObject, Data, InInterpolation);
-}
-
-bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAnimSequence* AnimSequence, const FFrameNumber& SequenceStart, UMovieScene* MovieScene, UObject* BoundObject, bool bKeyReduce, float Tolerance, bool bResetControls, const FFrameNumber& InStartFrame, EMovieSceneKeyInterpolation InInterpolation)
-{
-	UMovieSceneControlRigParameterSection::FLoadAnimSequenceData Data;
-	Data.bKeyReduce = bKeyReduce;
-	Data.Tolerance = Tolerance;
-	Data.bResetControls = bResetControls;
-	Data.StartFrame = InStartFrame;
-
-	return LoadAnimSequenceIntoThisSection(AnimSequence, SequenceStart, MovieScene, BoundObject, Data, InInterpolation);
-}
-
 //Function to load an Anim Sequence into this section. It will automatically resize to the section size.
-//Will return false if fails or is canceled	
+//Will return false if fails or is canceled
 bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAnimSequence* AnimSequence, const FFrameNumber& SequenceStart, UMovieScene* MovieScene, UObject* BoundObject, const FLoadAnimSequenceData& LoadData, EMovieSceneKeyInterpolation InInterpolation)
 {
 	USkeletalMeshComponent* SkelMeshComp = Cast<USkeletalMeshComponent>(BoundObject);
@@ -4074,6 +4252,7 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 	{
 		return false;
 	}
+
 	UFKControlRig* AutoRig = Cast<UFKControlRig>(ControlRig);
 	if (!AutoRig && !ControlRig->SupportsEvent(FRigUnit_InverseExecution::EventName))
 	{
@@ -4138,12 +4317,9 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 	// this ensures that the topology version matches in case of a dynamic hierarchy
 	if (LoadData.bResetControls)
 	{
-		if(!ControlRig->GetClass()->IsNative())
+		if(!ControlRig->GetAssetReference().IsNative())
 		{
-			if (UControlRig* CDO = Cast<UControlRig>(ControlRig->GetClass()->GetDefaultObject()))
-			{
-				SourceHierarchy->CopyHierarchy(CDO->GetHierarchy());
-			}
+			SourceHierarchy->CopyHierarchy(ControlRig->GetAssetReference().GetDefaultHierarchy());
 		}
 	}
 
@@ -4194,7 +4370,18 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 		// rather than accessing the low level raw tracks.
 		FAnimPoseEvaluationOptions EvaluationOptions;
 		EvaluationOptions.OptionalSkeletalMesh = SkelMeshComp ? SkelMeshComp->GetSkeletalMeshAsset() : nullptr;
-		EvaluationOptions.bShouldRetarget = false;
+		//do not retarget if FKControlRig 
+		EvaluationOptions.bShouldRetarget = (EvaluationOptions.OptionalSkeletalMesh && AutoRig == nullptr) ? LoadData.bShouldRetarget : false;
+		if (EvaluationOptions.bShouldRetarget == true)
+		{
+			if (USkeleton* NewSkeleton = EvaluationOptions.OptionalSkeletalMesh->GetSkeleton())
+			{
+				if (NewSkeleton == AnimSequence->GetSkeleton() && NewSkeleton->GetGuid() == AnimSequence->GetSkeletonGuid())
+				{
+					EvaluationOptions.bShouldRetarget = false;
+				}
+			}
+		}
 		EvaluationOptions.EvaluationType = EAnimDataEvalType::Raw;
 
 		FAnimPose AnimPose;
@@ -4420,6 +4607,7 @@ void UMovieSceneControlRigParameterSection::ClearAllParameters()
 	SpaceChannels.SetNum(0);
 	ConstraintsChannels.SetNum(0);
 }
+
 void UMovieSceneControlRigParameterSection::RemoveAllKeys(bool bIncludeSpaceKeys)
 {
 	TArray<FFrameNumber> KeyTimes;
@@ -4509,15 +4697,20 @@ void UMovieSceneControlRigParameterSection::RemoveAllKeys(bool bIncludeSpaceKeys
 	}
 }
 
-UControlRig* UMovieSceneControlRigParameterSection::GetControlRig(UWorld* InGameWorld) const
+UControlRig* UMovieSceneControlRigParameterSection::GetControlRig() const
+{
+	return GetControlRig(nullptr, nullptr);
+}
+
+UControlRig* UMovieSceneControlRigParameterSection::GetControlRig(UWorld* InGameWorld, UObject* InBoundObject) const
 {
 	if (InGameWorld == nullptr)
 	{
 		return ControlRig;
 	}
-	else if (UMovieSceneControlRigParameterTrack* Track = GetTypedOuter<UMovieSceneControlRigParameterTrack>())
+	if (UMovieSceneControlRigParameterTrack* Track = GetTypedOuter<UMovieSceneControlRigParameterTrack>())
 	{
-		return Track->GetGameWorldControlRig(InGameWorld);
+		return Track->GetGameWorldControlRig(InGameWorld, InBoundObject);
 	}
 	return nullptr;
 }
@@ -4682,11 +4875,37 @@ TOptional<FMovieSceneControlRigSpaceBaseKey> UMovieSceneControlRigParameterSecti
 	return OptValue;
 }
 
+FFrameTime UMovieSceneControlRigParameterSection::RemapTime(const FFrameTime& InFrameTime) const
+{
+	UMovieSceneTimeWarpGetter* Custom = PlayRate.GetType() == EMovieSceneTimeWarpType::Custom
+		? PlayRate.AsCustom()
+		: nullptr;
+
+	if (Custom && Custom->IsMuted() == false)
+	{
+		return PlayRate.RemapTime(InFrameTime);
+	}
+	return InFrameTime;
+}
+
+void UMovieSceneControlRigParameterSection::DeleteTimeWarp()
+{
+	if (HasTimeWarp())
+	{
+		Modify();
+
+		// Reset to the default 1:1 play rate so this section no longer reports a custom time warp
+		PlayRate.Set(1.0);
+
+		ReconstructChannelProxy();
+	}
+}
+
 UObject* UMovieSceneControlRigParameterSection::GetImplicitObjectOwner()
 {
-	if (GetControlRig())
+	if (UControlRig* CR = GetControlRig())
 	{
-		return GetControlRig();
+		return CR;
 	}
 	return Super::GetImplicitObjectOwner();
 }
@@ -4713,6 +4932,9 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 	FGuid ObjectBindingID = Params.GetObjectBindingID();
 	FControlRigSourceData ControlRigSource;
 	ControlRigSource.Track = GetTypedOuter<UMovieSceneControlRigParameterTrack>();
+	ControlRigSource.Section = const_cast<UMovieSceneControlRigParameterSection*>(this);
+	ControlRigSource.ImportedControlsHash = GetLastControlsHash();
+	ControlRigSource.ImportedEntityID = Params.EntityID;
 
 	if (!ensure(ControlRigSource.Track))
 	{
@@ -4720,6 +4942,9 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 	}
 
 	EMovieSceneTransformChannel ChannelMask = TransformMask.GetChannels();
+	UMovieSceneTimeWarpGetter* Custom = PlayRate.GetType() == EMovieSceneTimeWarpType::Custom
+		? PlayRate.AsCustom()
+		: nullptr;
 
 	switch (EntityType)
 	{
@@ -4765,6 +4990,8 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 				.Add(ControlRigComponents->ControlRigSource, ControlRigSource)
 				.Add(TracksComponentTypes->GenericParameterName, Bool.ParameterName)
 				.Add(BuiltInComponentTypes->BoolChannel, &Bool.ParameterCurve)
+				.AddDefaulted(BuiltInComponentTypes->EvalTime)
+				.AddConditional(BuiltInComponentTypes->TimeWarp, Custom, Custom && Custom->IsMuted() == false)
 				.AddTag(ControlRigComponents->Tags.ControlRigParameter)
 				.AddTag(TracksComponentTypes->Parameters.Bool.PropertyTag)
 				.AddMutualComponents()
@@ -4780,6 +5007,8 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 				.Add(ControlRigComponents->ControlRigSource, ControlRigSource)
 				.Add(TracksComponentTypes->GenericParameterName, Enum.ParameterName)
 				.Add(ControlRigComponents->ControlRigSource, ControlRigSource)
+				.AddDefaulted(BuiltInComponentTypes->EvalTime)
+				.AddConditional(BuiltInComponentTypes->TimeWarp, Custom, Custom && Custom->IsMuted() == false)
 				.AddTag(ControlRigComponents->Tags.ControlRigParameter)
 				.AddTag(TracksComponentTypes->Parameters.Byte.PropertyTag)
 				.Add(BuiltInComponentTypes->ByteChannel, &Enum.ParameterCurve)
@@ -4795,6 +5024,8 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 				FEntityBuilder()
 				.Add(ControlRigComponents->ControlRigSource, ControlRigSource)
 				.Add(TracksComponentTypes->GenericParameterName, Integer.ParameterName)
+				.AddDefaulted(BuiltInComponentTypes->EvalTime)
+				.AddConditional(BuiltInComponentTypes->TimeWarp, Custom, Custom&& Custom->IsMuted() == false)
 				.AddTag(ControlRigComponents->Tags.ControlRigParameter)
 				.AddTag(TracksComponentTypes->Parameters.Integer.PropertyTag)
 				.Add(BuiltInComponentTypes->IntegerChannel, &Integer.ParameterCurve)
@@ -4814,6 +5045,8 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 				.AddTag(TracksComponentTypes->Parameters.Scalar.PropertyTag)
 				.Add(BuiltInComponentTypes->FloatChannel[0], &Scalar.ParameterCurve)
 				.AddTagConditional(BuiltInComponentTypes->Tags.ExternalBlending, bExternalBlending)
+				.AddDefaulted(BuiltInComponentTypes->EvalTime)
+				.AddConditional(BuiltInComponentTypes->TimeWarp, Custom, Custom&& Custom->IsMuted() == false)
 				.AddConditional(BuiltInComponentTypes->WeightChannel, &Weight, EnumHasAnyFlags(ChannelMask, EMovieSceneTransformChannel::Weight) && Weight.HasAnyData())
 				.AddMutualComponents()
 			);
@@ -4830,6 +5063,8 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 					.Add(TracksComponentTypes->GenericParameterName, Vector2D.ParameterName)
 					.AddTag(ControlRigComponents->Tags.ControlRigParameter)
 					.AddTag(TracksComponentTypes->Parameters.Vector3.PropertyTag)
+					.AddDefaulted(BuiltInComponentTypes->EvalTime)
+					.AddConditional(BuiltInComponentTypes->TimeWarp, Custom, Custom&& Custom->IsMuted() == false)
 					.AddConditional(BuiltInComponentTypes->FloatChannel[0], &Vector2D.XCurve, Vector2D.XCurve.HasAnyData())
 					.AddConditional(BuiltInComponentTypes->FloatChannel[1], &Vector2D.YCurve, Vector2D.YCurve.HasAnyData())
 					.AddConditional(BuiltInComponentTypes->WeightChannel, &Weight, EnumHasAnyFlags(ChannelMask, EMovieSceneTransformChannel::Weight) && Weight.HasAnyData())
@@ -4846,6 +5081,8 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 					.Add(TracksComponentTypes->GenericParameterName, Vector.ParameterName)
 					.AddTag(ControlRigComponents->Tags.ControlRigParameter)
 					.AddTag(TracksComponentTypes->Parameters.Vector3.PropertyTag)
+					.AddDefaulted(BuiltInComponentTypes->EvalTime)
+					.AddConditional(BuiltInComponentTypes->TimeWarp, Custom, Custom&& Custom->IsMuted() == false)
 					.AddConditional(BuiltInComponentTypes->FloatChannel[0], &Vector.XCurve, Vector.XCurve.HasAnyData())
 					.AddConditional(BuiltInComponentTypes->FloatChannel[1], &Vector.YCurve, Vector.YCurve.HasAnyData())
 					.AddConditional(BuiltInComponentTypes->FloatChannel[2], &Vector.ZCurve, Vector.ZCurve.HasAnyData())
@@ -4866,6 +5103,8 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 				.Add(TracksComponentTypes->GenericParameterName, Transform.ParameterName)
 				.AddTag(ControlRigComponents->Tags.ControlRigParameter)
 				.AddTag(TracksComponentTypes->Parameters.Transform.PropertyTag)
+				.AddDefaulted(BuiltInComponentTypes->EvalTime)
+				.AddConditional(BuiltInComponentTypes->TimeWarp, Custom, Custom && Custom->IsMuted() == false)
 				.AddConditional(BuiltInComponentTypes->FloatChannel[0], &Transform.Translation[0], EnumHasAllFlags(ChannelMask, EMovieSceneTransformChannel::TranslationX) && Transform.Translation[0].HasAnyData())
 				.AddConditional(BuiltInComponentTypes->FloatChannel[1], &Transform.Translation[1], EnumHasAllFlags(ChannelMask, EMovieSceneTransformChannel::TranslationY) && Transform.Translation[1].HasAnyData())
 				.AddConditional(BuiltInComponentTypes->FloatChannel[2], &Transform.Translation[2], EnumHasAllFlags(ChannelMask, EMovieSceneTransformChannel::TranslationZ) && Transform.Translation[2].HasAnyData())
@@ -5027,6 +5266,9 @@ bool UMovieSceneControlRigParameterSection::PopulateEvaluationFieldImpl(const TR
 }
 
 #undef LOCTEXT_NAMESPACE 
+
+
+
 
 
 

@@ -13,6 +13,32 @@
 struct FDisplayClusterViewport_OverscanSettings
 	: public FMarginSet
 {
+	/**
+	 * Configures symmetric viewport overscan from an overscan fraction.
+	 *
+	 * @param InOverscanFraction  Per-side overscan fraction [0..1].
+	 * @param bInOversize         If true, the render target is enlarged to fit the overscan;
+	 *                            otherwise overscan renders within the existing target.
+	 */
+	inline void SetSymmetricOverscan(const float InOverscanFraction, bool bInOversize)
+	{
+		if (FMath::IsNearlyZero(InOverscanFraction) || !FMath::IsFinite(InOverscanFraction) || InOverscanFraction < 0)
+		{
+			bEnabled = false;
+		}
+		else
+		{
+			// Clamp to [0, 1] and apply uniformly to all four margins.
+			const float OverscanFraction = FMath::Clamp(InOverscanFraction, 0.0f, 1.0f);
+
+			AssignMargins(FMarginSet(OverscanFraction));
+
+			bEnabled = true;
+			bOversize = bInOversize;
+			Unit = EDisplayClusterViewport_FrustumUnit::Percent;
+		}
+	}
+
 	// Enable overscan
 	uint8 bEnabled : 1 = 0;
 

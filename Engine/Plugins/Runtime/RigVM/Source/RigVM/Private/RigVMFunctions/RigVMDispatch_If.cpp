@@ -5,6 +5,7 @@
 #include "RigVMCore/RigVMStruct.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_If)
+#define LOCTEXT_NAMESPACE "RigVMDispatch_If"
 
 FName FRigVMDispatch_If::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
 {
@@ -60,6 +61,27 @@ FString FRigVMDispatch_If::GetArgumentMetaData(const FName& InArgumentName, cons
 	return FRigVMDispatch_CoreBase::GetArgumentMetaData(InArgumentName, InMetaDataKey);
 }
 
+FText FRigVMDispatch_If::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+{
+	if (InArgumentName == ConditionName)
+	{
+		return LOCTEXT("ConditionToolTip", "The condition on which we'll decide between the True and False values");
+	}
+	if (InArgumentName == TrueName)
+	{
+		return LOCTEXT("TrueToolTip", "The value to use if the condition is True");
+	}
+	if (InArgumentName == FalseName)
+	{
+		return LOCTEXT("FalseToolTip", "The value to use if the condition is False");
+	}
+	if (InArgumentName == ResultName)
+	{
+		return LOCTEXT("ResultToolTip", "The resulting value - either True or False based on the condition");
+	}
+	return FRigVMDispatch_CoreBase::GetArgumentTooltip(InArgumentName, InTypeIndex);
+}
+
 #endif
 
 FRigVMFunctionPtr FRigVMDispatch_If::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const
@@ -91,3 +113,4 @@ void FRigVMDispatch_If::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMM
 		InputHandle.GetResolvedProperty(), Input);
 }
 
+#undef LOCTEXT_NAMESPACE

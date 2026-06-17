@@ -30,7 +30,7 @@ public:
 	 * token. For Movie Render Graph, the material name will be used in {renderer_sub_name}. If a name is not specified here, the full name of the material
 	 * will be used in these tokens instead.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (MrgTokenAutocomplete))
 	FString Name;
 
 	/** 

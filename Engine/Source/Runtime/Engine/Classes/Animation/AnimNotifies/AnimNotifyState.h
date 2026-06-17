@@ -20,6 +20,16 @@ class FCanvas;
 class FSceneView;
 #endif
 
+/** Flags that control how notify states behave */
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class EAnimNotifyStateBehaviorFlags : uint8
+{
+	None					= 0 UMETA(Hidden),
+	// If set, each concurrently playing instance of the same animation maintains an independent notify state lifecycle rather than merging them.
+	NoMergeOnConcurrentPlay	= 1 << 0,
+};
+ENUM_CLASS_FLAGS(EAnimNotifyStateBehaviorFlags);
+
 UCLASS(abstract, editinlinenew, Blueprintable, const, hidecategories=Object, collapsecategories, meta=(ShowWorldContextPin), MinimalAPI)
 class UAnimNotifyState : public UObject
 {
@@ -61,13 +71,6 @@ class UAnimNotifyState : public UObject
 	virtual bool ShouldFireInEditor() { return bShouldFireInEditor; }
 #endif
 
-	UE_DEPRECATED(5.0, "This function is deprecated. Use the other NotifyBegin instead.")
-	ENGINE_API virtual void NotifyBegin(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, float TotalDuration);
-	UE_DEPRECATED(5.0, "This function is deprecated. Use the other NotifyTick instead.")
-	ENGINE_API virtual void NotifyTick(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, float FrameDeltaTime);
-	UE_DEPRECATED(5.0, "This function is deprecated. Use the other NotifyEnd instead.")
-	ENGINE_API virtual void NotifyEnd(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation);
-
 	ENGINE_API virtual void NotifyBegin(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference);
 	ENGINE_API virtual void NotifyTick(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference);
 	ENGINE_API virtual void NotifyEnd(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, const FAnimNotifyEventReference& EventReference);
@@ -104,9 +107,9 @@ class UAnimNotifyState : public UObject
 	/** This notify is always a branching point when used on Montages. */
 	bool bIsNativeBranchingPoint;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = AnimNotify, meta=(Bitmask, BitmaskEnum="/Script/Engine.EAnimNotifyStateBehaviorFlags"))
+	uint8 NotifyStateBehaviorFlags;
+	
 protected:
 	ENGINE_API UObject* GetContainingAsset() const;
 };
-
-
-

@@ -48,7 +48,7 @@ namespace EpicGames.Tracing.UnrealInsights
 		{
 			return (byte)(a & 0xff);
 		}
-		
+
 		internal static ushort GetHighWord(uint a)
 		{
 			return (ushort)(a >> 16);
@@ -76,7 +76,7 @@ namespace EpicGames.Tracing.UnrealInsights
 			isTwoByteUidArg = IsTwoByteUid(uidLow);
 			byte uidLowNoBit = (byte)(uidLow >> 1); // Strip the is_two_byte_uid bit
 
-			return MakeShort(uidLowNoBit, isTwoByteUidArg ? uidHigh : (byte) 0x00);
+			return MakeShort(uidLowNoBit, isTwoByteUidArg ? uidHigh : (byte)0x00);
 		}
 
 		public static ushort ReadPackedUid(this BinaryReader reader, out bool isTwoByteUid)
@@ -84,7 +84,7 @@ namespace EpicGames.Tracing.UnrealInsights
 			byte uidLow = reader.ReadByte();
 			byte uidHigh = reader.ReadByte();
 			reader.BaseStream.Position -= 1; // UidLow is always consumed, but UidHigh maybe not.
-			
+
 			ushort uid = GetPackedUid(uidLow, uidHigh, out isTwoByteUid);
 			if (isTwoByteUid)
 			{
@@ -93,7 +93,7 @@ namespace EpicGames.Tracing.UnrealInsights
 
 			return uid;
 		}
-		
+
 		public static void EnsureEntireStreamIsConsumed(this BinaryReader reader)
 		{
 			bool isEntireStreamConsumed = reader.BaseStream.Position == reader.BaseStream.Length;
@@ -102,7 +102,7 @@ namespace EpicGames.Tracing.UnrealInsights
 				throw new Exception($"Entire stream/buffer was not consumed. Pos={reader.BaseStream.Position} Len={reader.BaseStream.Length}");
 			}
 		}
-		
+
 		public static bool IsEntireStreamConsumed(this BinaryReader reader)
 		{
 			return reader.BaseStream.Position == reader.BaseStream.Length;
@@ -116,7 +116,7 @@ namespace EpicGames.Tracing.UnrealInsights
 			if (uid < PredefinedEventUid.WellKnownNum)
 			{
 				byte uidLow = (byte)uid;
-				uidLow = (byte) (uidLow << 1);
+				uidLow = (byte)(uidLow << 1);
 				// LSB is 0 after shifting, indicating a one-byte UID
 				writer.Write(uidLow);
 			}
@@ -124,8 +124,8 @@ namespace EpicGames.Tracing.UnrealInsights
 			{
 				byte uidLow = BinaryReaderExtensions.GetLowByte(uid);
 				byte uidHigh = BinaryReaderExtensions.GetHighByte(uid);
-				uidLow = (byte) (uidLow << 1);
-				uidLow = (byte) (uidLow | 1);
+				uidLow = (byte)(uidLow << 1);
+				uidLow = (byte)(uidLow | 1);
 				writer.Write(uidLow);
 				writer.Write(uidHigh);
 			}
@@ -149,14 +149,14 @@ namespace EpicGames.Tracing.UnrealInsights
 		public EventType Type => EventType.WellKnown(PredefinedEventUid.EnterScope, "EnterScope");
 		public void Serialize(ushort uid, BinaryWriter writer) { throw new NotImplementedException(); }
 	}
-	
+
 	public class LeaveScopeEvent : ITraceEvent
 	{
 		public ushort Size => 0;
 		public EventType Type => EventType.WellKnown(PredefinedEventUid.LeaveScope, "LeaveScope");
 		public void Serialize(ushort uid, BinaryWriter writer) { throw new NotImplementedException(); }
 	}
-	
+
 	public class EnterScopeEventTimestamp : ITraceEvent
 	{
 		public ushort Size => 7;
@@ -184,7 +184,7 @@ namespace EpicGames.Tracing.UnrealInsights
 			return new EnterScopeEventTimestamp(timestamp);
 		}
 	}
-	
+
 	public class LeaveScopeEventTimestamp : ITraceEvent
 	{
 		public ushort Size => 7;
@@ -198,7 +198,7 @@ namespace EpicGames.Tracing.UnrealInsights
 		}
 
 		public void Serialize(ushort uid, BinaryWriter writer) { throw new NotImplementedException(); }
-		
+
 		public static LeaveScopeEventTimestamp Deserialize(BinaryReader reader)
 		{
 			ulong value = reader.ReadUInt64();
@@ -219,7 +219,7 @@ namespace EpicGames.Tracing.UnrealInsights
 		public ushort Uid { get; }
 		public ushort EventSize { get; }
 
-		public const ushort HeaderSize = sizeof(ushort) + sizeof(ushort); 
+		public const ushort HeaderSize = sizeof(ushort) + sizeof(ushort);
 
 		public TraceImportantEventHeader(ushort uid, ushort eventSize)
 		{

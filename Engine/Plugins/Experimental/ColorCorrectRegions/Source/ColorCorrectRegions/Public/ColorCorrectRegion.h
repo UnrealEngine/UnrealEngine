@@ -173,7 +173,7 @@ public:
 	float Tint;
 
 	/** Color correction settings. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Color Grading", meta = (ShowPostProcessCategories))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Color Grading", meta = (ShowOnlyInnerProperties))
 	FColorGradingSettings ColorGradingSettings;
 
 	/** Enable/Disable color correction provided by this region. */

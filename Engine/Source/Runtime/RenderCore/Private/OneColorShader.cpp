@@ -30,13 +30,6 @@ void FOneColorPS::FillParameters(FParameters& Parameters, const FLinearColor* Co
 	}
 }
 
-void FOneColorPS::SetColors(FRHICommandList& RHICmdList, const TShaderMapRef<FOneColorPS>& Shader, const FLinearColor* Colors, int32 NumColors)
-{
-	FParameters Parameters;
-	Shader->FillParameters(Parameters, Colors, NumColors);
-	SetShaderParameters(RHICmdList, Shader, Shader.GetPixelShader(), Parameters);
-}
-
 IMPLEMENT_GLOBAL_SHADER(FOneColorPS,"/Engine/Private/OneColorShader.usf","MainPixelShader",SF_Pixel);
 
 TOneColorPixelShaderMRT::TOneColorPixelShaderMRT() = default;
@@ -83,13 +76,6 @@ void TOneColorPixelShaderMRT::ModifyCompilationEnvironment(const FGlobalShaderPe
 	}
 }
 
-void TOneColorPixelShaderMRT::SetColors(FRHICommandList& RHICmdList, const TShaderMapRef<TOneColorPixelShaderMRT>& Shader, const FLinearColor* Colors, int32 NumColors)
-{
-	FParameters Parameters;
-	Shader->FillParameters(Parameters, Colors, NumColors);
-	SetShaderParameters(RHICmdList, Shader, Shader.GetPixelShader(), Parameters);
-}
-
 // Compiling a version for every number of MRT's
 // On AMD PC hardware, outputting to a color index in the shader without a matching render target set has a significant performance hit
 IMPLEMENT_GLOBAL_SHADER(TOneColorPixelShaderMRT,"/Engine/Private/OneColorShader.usf","MainPixelShaderMRT",SF_Pixel);
@@ -108,7 +94,7 @@ FFillTextureCS::FFillTextureCS(const ShaderMetaType::CompiledShaderInitializerTy
 
 bool FFillTextureCS::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 {
-	return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	return true;
 }
 
 IMPLEMENT_SHADER_TYPE(,FFillTextureCS,TEXT("/Engine/Private/OneColorShader.usf"),TEXT("MainFillTextureCS"),SF_Compute);

@@ -25,7 +25,7 @@ public:
 	virtual void RecordFrameData(const FLiveLinkSubjectKey& SubjectKey, const FLiveLinkFrameDataStruct& FrameData) override;
 	virtual bool IsRecording() const override;
 	virtual bool CanRecord(FText* OutErrorMessage) const override;
-	virtual void SaveFromExistingRecording(const ULiveLinkRecording* InRecording, const FString& InFilePath) override;
+	virtual void SaveFromExistingRecording(ULiveLinkRecording* InRecording, const FString& InFilePath, bool bUpgradeInPlace) override;
 	virtual bool GetSavePresetPackageName(FString& OutName, const FString& InDefaultName = FString(), bool bAlwaysOpenSaveAsDialog = false) const override;
 	//~ End ILiveLinkRecorder
 
@@ -36,6 +36,7 @@ private:
 	void SaveRecording(FLiveLinkUAssetRecordingData&& InRecordingData, double InRecordingLength,
 		bool bIncrementTake, const TObjectPtr<ULiveLinkPreset>& InPreset = nullptr, const FFrameRate* InFrameRate = nullptr,
 		const FString& InFilePath = FString());
+	void SaveRecordingInPlace(ULiveLinkUAssetRecording* InRecording);
 	/** Record data to a ULiveLinkRecording object. */
 	void RecordBaseData(FLiveLinkRecordingBaseDataContainer& StaticDataContainer, TSharedPtr<FInstancedStruct>&& DataToRecord);
 	/** Record initial data for all livelink subjects. (Useful when static data was sent before the recording started). */

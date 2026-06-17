@@ -40,8 +40,8 @@
 #include "MovieSceneSpawnableAnnotation.h"
 #include "ISequencerModule.h"
 #include "MovieSceneTracksComponentTypes.h"
-#include "Editor/SRigSpacePickerWidget.h"
 #include "Tools/ControlRigSnapper.h"
+#include "Tools/EvaluateSequencerTools.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "MovieScene.h"
@@ -61,6 +61,7 @@
 #include "TimeToPixel.h"
 #include "Templates/Tuple.h"
 #include "Sequencer/ControlRigSequencerHelpers.h"
+#include "SpacePicker/Views/SRigSpacePickerBakeDialog.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigEditMode"
 
@@ -69,100 +70,13 @@
 //do not compensate via the FControlRigParameterTrackEditor setting a key.
 static bool bDoNotCompensate = false;
 
-static FKeyHandle SequencerOpenSpaceSwitchDialog(UControlRig* ControlRig, TArray<FRigElementKey> SelectedControls,ISequencer* Sequencer, FMovieSceneControlRigSpaceChannel* Channel, UMovieSceneSection* SectionToKey, FFrameNumber Time)
-{
-	FKeyHandle Handle = FKeyHandle::Invalid();
-	if (ControlRig == nullptr || Sequencer == nullptr)
-	{
-		return Handle;
-	}
-
-	TSharedRef<SRigSpacePickerWidget> PickerWidget =
-	SNew(SRigSpacePickerWidget)
-	.Hierarchy(ControlRig->GetHierarchy())
-	.Controls(SelectedControls)
-	.Title(LOCTEXT("PickSpace", "Pick Space"))
-	.AllowDelete(false)
-	.AllowReorder(false)
-	.AllowAdd(false)
-	.GetControlCustomization_Lambda([ControlRig](URigHierarchy*, const FRigElementKey& InControlKey)
-	{
-		return ControlRig->GetControlCustomization(InControlKey);
-	})
-	.OnActiveSpaceChanged_Lambda([&Handle,ControlRig,Sequencer,Channel,SectionToKey,Time,SelectedControls](URigHierarchy* RigHierarchy, const FRigElementKey& ControlKey, const FRigElementKey& SpaceKey)
-	{
-			
-		Handle = FControlRigSpaceChannelHelpers::SequencerKeyControlRigSpaceChannel(ControlRig, Sequencer, Channel, SectionToKey, Time, RigHierarchy, ControlKey, SpaceKey);
-
-	})
-	.OnSpaceListChanged_Lambda([SelectedControls, ControlRig](URigHierarchy* InHierarchy, const FRigElementKey& InControlKey, const TArray<FRigElementKeyWithLabel>& InSpaceList)
-	{
-		check(SelectedControls.Contains(InControlKey));
-				
-		// update the settings in the control element
-		if (FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InControlKey))
-		{
-			FScopedTransaction Transaction(LOCTEXT("ControlChangeAvailableSpaces", "Edit Available Spaces"));
-
-			InHierarchy->Modify();
-
-			FRigControlElementCustomization ControlCustomization = *ControlRig->GetControlCustomization(InControlKey);
-			ControlCustomization.AvailableSpaces = InSpaceList;
-			ControlCustomization.RemovedSpaces.Reset();
-
-			// remember  the elements which are in the asset's available list but removed by the user
-			for (const FRigElementKeyWithLabel& AvailableSpace : ControlElement->Settings.Customization.AvailableSpaces)
-			{
-				if (ControlCustomization.AvailableSpaces.FindByKey(AvailableSpace.Key) == nullptr)
-				{
-					ControlCustomization.RemovedSpaces.Add(AvailableSpace.Key);
-				}
-			}
-
-			ControlRig->SetControlCustomization(InControlKey, ControlCustomization);
-			InHierarchy->Notify(ERigHierarchyNotification::ControlSettingChanged, ControlElement);
-		}
-
-	});
-	// todo: implement GetAdditionalSpacesDelegate to pull spaces from sequencer
-
-	if (const TSharedPtr<SWindow> Window = PickerWidget->OpenDialog(true))
-	{
-		return Handle;
-	}
-	return FKeyHandle::Invalid();
-}
 
 FKeyHandle AddOrUpdateKey(FMovieSceneControlRigSpaceChannel* Channel, UMovieSceneSection* SectionToKey, FFrameNumber Time, ISequencer& Sequencer, const FGuid& InObjectBindingID, FTrackInstancePropertyBindings* PropertyBindings)
 {
-	UE_LOG(LogControlRigEditor, Log, TEXT("We don't support adding keys to the Space Channel via the + key. Please use the Space Channel Area in the Animation Panel"));
+	UE_LOGF(LogControlRigEditor, Log, "We don't support adding keys to the Space Channel via the + key. Please use the Space Channel Area in the Animation Panel");
 
 	FKeyHandle Handle = FKeyHandle::Invalid();
 
-	/**
-	if (UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(SectionToKey))
-	{
-		if (UControlRig* ControlRig = Section->GetControlRig())
-		{
-			FName ControlName = Section->FindControlNameFromSpaceChannel(Channel);
-			if (ControlName != NAME_None)
-			{
-				if (FRigControlElement* Control = ControlRig->FindControl(ControlName))
-				{
-					TArray<FRigElementKey> Controls;
-					FRigElementKey ControlKey = Control->GetKey();
-					Controls.Add(ControlKey);
-					FMovieSceneControlRigSpaceBaseKey ExistingValue, Value;
-					using namespace UE::MovieScene;
-					EvaluateChannel(Channel, Time, ExistingValue);
-					Value = ExistingValue;
-					URigHierarchy* RigHierarchy = ControlRig->GetHierarchy();
-					Handle = SequencerOpenSpaceSwitchDialog(ControlRig, Controls, &Sequencer, Channel, SectionToKey, Time);
-				}
-			}
-		}
-	}
-	*/
 	return Handle;
 }
 
@@ -170,6 +84,7 @@ bool CanCreateKeyEditor(const FMovieSceneControlRigSpaceChannel* Channel)
 {
 	return false; //mz todoo maybe change
 }
+
 TSharedRef<SWidget> CreateKeyEditor(const TMovieSceneChannelHandle<FMovieSceneControlRigSpaceChannel>& Channel, const UE::Sequencer::FCreateKeyEditorParams& Params)
 {
 	return SNullWidget::NullWidget;
@@ -511,7 +426,10 @@ FKeyHandle FControlRigSpaceChannelHelpers::SequencerKeyControlRigSpaceChannel(
 			EvaluateSequencer(GlobalTime);
 
 			Context.LocalTime = TickResolution.AsSeconds(FFrameTime(Time - 1));
-			ControlRig->SetControlGlobalTransform(ControlKey.Name, ControlWorldTransforms[0], true, Context, bNoUndo, bNoPython, bFixEulerFlips);
+			if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlKey.Name))
+			{
+				UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(ControlWorldTransforms[0], ControlRig, ControlElement, Context);
+			}
 			if (ControlRig->IsAdditive())
 			{
 				// We need to evaluate in order to trigger a notification
@@ -535,42 +453,49 @@ FKeyHandle FControlRigSpaceChannelHelpers::SequencerKeyControlRigSpaceChannel(
 		// effectively switch to new space
 		ControlRig->SwitchToParent(ControlKey, SpaceKey, false, true);
 		// add new keys in the new space context
-		int32 FramesIndex = 0;
-		for (const FFrameNumber& Frame : Frames)
 		{
-			FFrameTime GlobalTime(Frame);
-			GlobalTime = LocalToRootTransform.TryTransformTime(GlobalTime).Get(GlobalTime);
-
-			EvaluateSequencer(GlobalTime);
-
-			ControlRig->Evaluate_AnyThread();
-
-			Context.LocalTime = TickResolution.AsSeconds(FFrameTime(Frame));
-			ControlRig->SetControlGlobalTransform(ControlKey.Name, ControlWorldTransforms[FramesIndex], true, Context, bNoUndo, bNoPython, bFixEulerFlips);
-
-			if (ControlRig->IsAdditive())
-			{
-				// We need to evaluate in order to trigger a notification
-				ControlRig->Evaluate_AnyThread();
-			}
+			const FScopedLegacyEvaluationTrack ScopedLegacyEvaluationTrack(ControlRigSection);
 			
-			//need to do this after eval
-			FChannelMapInfo* pChannelIndex = nullptr;
-			FRigControlElement* ControlElement = nullptr;
-			int32 NumChannels = 0;
-			int32 ChannelIndex = 0;
-			Tie(ControlElement, pChannelIndex, NumChannels, ChannelIndex) = GetControlAndChannelInfos(ControlRig, ControlRigSection, ControlKey.Name);
-
-			// need to update the tangents here to keep the leaving animation
-			if (NumChannels > 0 && bSetPreviousKey && FramesIndex == 0)
+			int32 FramesIndex = 0;
+			for (const FFrameNumber& Frame : Frames)
 			{
-				if (ControlRigSection && NumChannels > 0)
-				{
-					SetTangentsAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, ControlRigSection, GlobalTime.GetFrame(), Tangents);
-				}
-			}
+				FFrameTime GlobalTime(Frame);
+				GlobalTime = LocalToRootTransform.TryTransformTime(GlobalTime).Get(GlobalTime);
 
-			FramesIndex++;
+				EvaluateSequencer(GlobalTime);
+
+				ControlRig->Evaluate_AnyThread();
+
+				Context.LocalTime = TickResolution.AsSeconds(FFrameTime(Frame));
+				if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlKey.Name))
+				{
+					UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(ControlWorldTransforms[FramesIndex], ControlRig, ControlElement, Context);
+				}
+
+				if (ControlRig->IsAdditive())
+				{
+					// We need to evaluate in order to trigger a notification
+					ControlRig->Evaluate_AnyThread();
+				}
+			
+				// need to update the tangents here to keep the leaving animation
+				if (ControlRigSection && bSetPreviousKey && FramesIndex == 0)
+				{
+					//need to do this after eval
+					FChannelMapInfo* pChannelIndex = nullptr;
+					FRigControlElement* ControlElement = nullptr;
+					int32 NumChannels = 0;
+					int32 ChannelIndex = 0;
+					Tie(ControlElement, pChannelIndex, NumChannels, ChannelIndex) = GetControlAndChannelInfos(ControlRig, ControlRigSection, ControlKey.Name);
+					
+					if (NumChannels > 0) //-V547
+					{
+						SetTangentsAtThisTime<FMovieSceneFloatChannel>(ChannelIndex, NumChannels, ControlRigSection, GlobalTime.GetFrame(), Tangents);
+					}
+				}
+
+				FramesIndex++;
+			}
 		}
 		Channel->FindSpaceIntervals();
 		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
@@ -776,7 +701,11 @@ void  FControlRigSpaceChannelHelpers::SequencerSpaceChannelKeyDeleted(UControlRi
 			Context.LocalTime = TickResolution.AsSeconds(FFrameTime(Frame));
 			//make sure we only add keys to those that exist since they may be getting deleted also.
 			Context.KeyMask = (uint32)GetCurrentTransformKeysAtThisTime(ControlRig, ControlKey.Name, SectionToKey, Frame);
-			ControlRig->SetControlGlobalTransform(ControlKey.Name, ControlWorldTransforms[FramesIndex++], true, Context, false /*undo*/, false /*bPrintPython*/, true/* bFixEulerFlips*/);
+			if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlKey.Name))
+			{
+				UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(ControlWorldTransforms[FramesIndex], ControlRig, ControlElement, Context);
+			}
+			++FramesIndex;
 		}
 		//now delete any extra TimeOfDelete -1
 		FControlRigSpaceChannelHelpers::DeleteTransformKeysAtThisTime(ControlRig, SectionToKey, ControlName, TimeOfDeletion - 1);
@@ -1171,7 +1100,10 @@ void FControlRigSpaceChannelHelpers::SequencerBakeControlInSpace(UControlRig* Co
 				{
 					Context.KeyMask = (uint32)EControlRigContextChannelToKey::AllTransform;
 				}
-				ControlRig->SetControlGlobalTransform(ControlKey.Name, GlobalTransform, true, Context, false /*undo*/, false /*bPrintPython*/, true/* bFixEulerFlips*/);
+				if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlKey.Name))
+				{
+					UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(GlobalTransform, ControlRig, ControlElement, Context);
+				}
 			}
 
 			//if end compensated set the space that was active previously and set the compensated global value
@@ -1203,10 +1135,13 @@ void FControlRigSpaceChannelHelpers::SequencerBakeControlInSpace(UControlRig* Co
 
 				TMovieSceneChannelData<FMovieSceneControlRigSpaceBaseKey> ChannelInterface = Channel->GetData();
 				ChannelInterface.AddKey(EndFrame, Forward<FMovieSceneControlRigSpaceBaseKey>(EndFrameValue));
-				const FTransform GlobalTransform = ControlWorldTransforms[Frames.Num() - 1];
+				FTransform GlobalTransform = ControlWorldTransforms[Frames.Num() - 1];
 				Context.LocalTime = TickResolution.AsSeconds(FFrameTime(EndFrame));
 				Context.KeyMask = (uint32)EControlRigContextChannelToKey::AllTransform;
-				ControlRig->SetControlGlobalTransform(ControlKey.Name, GlobalTransform, true, Context, false /*undo*/, false /*bPrintPython*/, true/* bFixEulerFlips*/);
+				if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlKey.Name))
+				{
+					UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(GlobalTransform, ControlRig, ControlElement, Context);
+				}
 			}
 			//Fix tangents at removed space switches if needed
 			for (TPair<FFrameNumber, TArray<FMovieSceneTangentData>>& StoredTangent : StoredTangents)
@@ -1396,7 +1331,7 @@ void FControlRigSpaceChannelHelpers::CompensateIfNeeded(
 	// compensate spaces
 	URigHierarchy* RigHierarchy = ControlRig->GetHierarchy();
 	const TArray<FRigControlElement*> Controls = RigHierarchy->GetControls();
-	for (const FRigControlElement* Control: Controls)
+	for (FRigControlElement* Control: Controls)
 	{ 
 		if(Control)
 		{ 
@@ -1446,8 +1381,9 @@ void FControlRigSpaceChannelHelpers::CompensateIfNeeded(
 							//now set time -1 frame value
 							ControlRig->Evaluate_AnyThread();
 							KeyframeContext.LocalTime = TickResolution.AsSeconds(FFrameTime(TimeToCompensate));
-							ControlRig->SetControlGlobalTransform(Control->GetFName(), ControlWorldTransforms[0], true, KeyframeContext, false /*undo*/, false /*bPrintPython*/, true/* bFixEulerFlips*/);
-							
+							{
+								UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(ControlWorldTransforms[0], ControlRig, Control, KeyframeContext);
+							}				
 							bDidIt = true;
 						}
 					}
@@ -1476,7 +1412,7 @@ FLinearColor FControlRigSpaceChannelHelpers::GetColor(const FMovieSceneControlRi
 				return OptColor.GetValue();
 			}
 
-			return  FLinearColor(.93, .31, .19); //pastel orange
+			return  FLinearColor(.93f, .31f, .19f); //pastel orange
 
 		}
 		case EMovieSceneControlRigSpaceType::World:
@@ -1487,7 +1423,7 @@ FLinearColor FControlRigSpaceChannelHelpers::GetColor(const FMovieSceneControlRi
 				return OptColor.GetValue();
 			}
 
-			return  FLinearColor(.198, .610, .558); //pastel teal
+			return  FLinearColor(.198f, .610f, .558f); //pastel teal
 		}
 		case EMovieSceneControlRigSpaceType::ControlRig:
 		{
@@ -1554,31 +1490,13 @@ FReply FControlRigSpaceChannelHelpers::OpenBakeDialog(ISequencer* Sequencer, FMo
 			Key.Name = ControlName;
 			Key.Type = ERigElementType::Control;
 			Controls.Add(Key);
-			TSharedRef<SRigSpacePickerBakeWidget> BakeWidget =
-				SNew(SRigSpacePickerBakeWidget)
+
+			using SRigSpacePickerBakeDialog = UE::ControlRigEditor::SRigSpacePickerBakeDialog;
+			const TSharedRef<SRigSpacePickerBakeDialog> BakeWidget =
+				SNew(SRigSpacePickerBakeDialog)
 				.Settings(Settings)
-				.Hierarchy(ControlRig->GetHierarchy())
-				.Controls(Controls)
-				.Sequencer(Sequencer)
-				.GetControlCustomization_Lambda([ControlRig](URigHierarchy*, const FRigElementKey& InControlKey)
-				{
-					return ControlRig->GetControlCustomization(InControlKey);
-				})
-				.OnBake_Lambda([Sequencer, ControlRig, TickResolution](URigHierarchy* InHierarchy, TArray<FRigElementKey> InControls, FRigSpacePickerBakeSettings InSettings)
-				{
-					
-					FScopedTransaction Transaction(LOCTEXT("BakeControlToSpace", "Bake Control In Space"));
-					for (const FRigElementKey& ControlKey : InControls)
-					{
-						FSpaceChannelAndSection SpaceChannelAndSection = FControlRigSpaceChannelHelpers::FindSpaceChannelAndSectionForControl(ControlRig, ControlKey.Name, Sequencer, false /*bCreateIfNeeded*/);
-						if (SpaceChannelAndSection.SpaceChannel)
-						{
-							FControlRigSpaceChannelHelpers::SequencerBakeControlInSpace(ControlRig, Sequencer, SpaceChannelAndSection.SpaceChannel, SpaceChannelAndSection.SectionToKey,
-								InHierarchy, ControlKey, InSettings);
-						}
-					}
-					return FReply::Handled();
-				});
+				.WeakHierarchy(RigHierarchy)
+				.Controls(Controls);
 
 			return BakeWidget->OpenDialog(true);
 			

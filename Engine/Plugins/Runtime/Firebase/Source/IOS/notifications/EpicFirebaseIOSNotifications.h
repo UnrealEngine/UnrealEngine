@@ -27,6 +27,7 @@ public:
     static void SetFirebaseToken(FString Token);
     static FString GetFirebaseToken();
 	static void DeleteFirebaseToken();
+	static void OnAPNSTokenReceived(TArrayView<uint8> Token);
 };
 
 #endif // PLATFORM_IOS

@@ -164,6 +164,9 @@ public:
 
 		/** Signals that the uniform buffer is manually bound by the pass and should be ignored by the mesh pass processor. */
 		ManuallyBoundByPass = 1 << 3,
+
+		/** When bindless is enabled, allow this uniform buffer to be accessed via a bindless constant buffer. */
+		BindlessAccessible = 1 << 4,
 	};
 
 	/** Shader binding name of the uniform buffer that contains the root shader parameters. */

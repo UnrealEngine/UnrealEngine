@@ -16,12 +16,17 @@
 #include "MVVM/ViewModels/ViewModel.h"
 #include "MVVM/Views/STrackAreaView.h"
 
+#include "Misc/InputState.h"
+#include "SequencerCommands.h"
 #include "SequencerCommonHelpers.h"
 #include "MovieSceneTimeHelpers.h"
 #include "Sequencer.h"
 #include "ISequencerSection.h"
 
 #include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Styling/AppStyle.h"
 
 #define LOCTEXT_NAMESPACE "SSequencerLayerBar"
@@ -183,6 +188,12 @@ public:
 
 	void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
 	{
+		if (CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+		{
+			SCompoundWidget::OnMouseEnter(MyGeometry, MouseEvent);
+			return;
+		}
+
 		TSharedPtr<SSequencerLayerBar> LayerBarWidget = WeakParent.Pin();
 		TSharedPtr<FSequencer> Sequencer = LayerBarWidget->GetSequencer();
 		if (LayerBarWidget)
@@ -221,40 +232,61 @@ void SSequencerLayerBar::Construct(const FArguments& InArgs, TWeakPtr<STrackArea
 	WeakLayerBar   = InWeakLayerBar;
 	WeakEditor     = InWeakEditor;
 	WeakTrackArea  = InWeakTrackArea;
+	OverlayText    = InArgs._OverlayText;
 
 	TSharedPtr<STrackAreaView> TrackArea = WeakTrackArea.Pin();
 
 	ChildSlot
 	[
-		SNew(SHorizontalBox)
-		.Visibility(this, &SSequencerLayerBar::GetHandleVisibility)
+		SNew(SOverlay)
 
-		+ SHorizontalBox::Slot()
-		.Padding(FMargin(1.f, 2.f))
-		.AutoWidth()
+		// Overlay text (always present, visible when text is non-empty)
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		.Padding(6.f, 0.f)
 		[
-			SNew(SBox)
-			.WidthOverride(8.f)
+			SNew(STextBlock)
+			.Text(OverlayText)
+			.Font(FAppStyle::GetFontStyle("NormalFont"))
+			.ColorAndOpacity(FLinearColor::White)
+			.ShadowOffset(FVector2D(1.f, 1.f))
+			.ShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.5f))
+		]
+
+		// Stretch handles (visible on hover)
+		+ SOverlay::Slot()
+		[
+			SNew(SHorizontalBox)
+			.Visibility(this, &SSequencerLayerBar::GetHandleVisibility)
+
+			+ SHorizontalBox::Slot()
+			.Padding(FMargin(1.f, 2.f))
+			.AutoWidth()
 			[
-				SNew(SSequencerLayerBarHandle, TrackArea->GetViewModel(), SharedThis(this), EStretchConstraint::AnchorToEnd)
-				.BackgroundBrush(FAppStyle::Get().GetBrush("Sequencer.LayerBar.HandleLeft"))
+				SNew(SBox)
+				.WidthOverride(8.f)
+				[
+					SNew(SSequencerLayerBarHandle, TrackArea->GetViewModel(), SharedThis(this), EStretchConstraint::AnchorToEnd)
+					.BackgroundBrush(FAppStyle::Get().GetBrush("Sequencer.LayerBar.HandleLeft"))
+				]
 			]
-		]
 
-		+ SHorizontalBox::Slot()
-		[
-			SNew(SSpacer)
-		]
-
-		+ SHorizontalBox::Slot()
-		.Padding(FMargin(1.f, 2.f))
-		.AutoWidth()
-		[
-			SNew(SBox)
-			.WidthOverride(8.f)
+			+ SHorizontalBox::Slot()
 			[
-				SNew(SSequencerLayerBarHandle, TrackArea->GetViewModel(), SharedThis(this), EStretchConstraint::AnchorToStart)
-				.BackgroundBrush(FAppStyle::Get().GetBrush("Sequencer.LayerBar.HandleRight"))
+				SNew(SSpacer)
+			]
+
+			+ SHorizontalBox::Slot()
+			.Padding(FMargin(1.f, 2.f))
+			.AutoWidth()
+			[
+				SNew(SBox)
+				.WidthOverride(8.f)
+				[
+					SNew(SSequencerLayerBarHandle, TrackArea->GetViewModel(), SharedThis(this), EStretchConstraint::AnchorToStart)
+					.BackgroundBrush(FAppStyle::Get().GetBrush("Sequencer.LayerBar.HandleRight"))
+				]
 			]
 		]
 	];
@@ -290,7 +322,8 @@ FTrackLaneScreenAlignment SSequencerLayerBar::GetAlignment(const ITrackLaneWidge
 
 EVisibility SSequencerLayerBar::GetHandleVisibility() const
 {
-	return IsHovered() ? EVisibility::Visible : EVisibility::Collapsed;
+	return !CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport) && IsHovered()
+		? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 int32 SSequencerLayerBar::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
@@ -363,6 +396,12 @@ FReply SSequencerLayerBar::OnMouseButtonDown(const FGeometry& MyGeometry, const 
 
 void SSequencerLayerBar::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	if (CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+	{
+		SCompoundWidget::OnMouseEnter(MyGeometry, MouseEvent);
+		return;
+	}
+
 	TSharedPtr<FLayerBarModel> LayerBar = WeakLayerBar.Pin();
 	if (LayerBar)
 	{

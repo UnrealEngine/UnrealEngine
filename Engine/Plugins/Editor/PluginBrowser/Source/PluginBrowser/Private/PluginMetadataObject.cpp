@@ -46,6 +46,18 @@ UPluginMetadataObject::UPluginMetadataObject(const FObjectInitializer& ObjectIni
 {
 }
 
+void UPluginMetadataObject::SortDependencies()
+{
+	Plugins.StableSort([] (const FPluginReferenceMetadata& First, const FPluginReferenceMetadata& Second)
+		{
+			return First.Name < Second.Name;
+		});
+	DisallowedPlugins.StableSort([] (const FPluginDisallowedMetadata& First, const FPluginDisallowedMetadata& Second)
+		{
+			return First.Name < Second.Name;
+		});
+}
+
 void UPluginMetadataObject::PopulateFromPlugin(TSharedPtr<IPlugin> InPlugin)
 {
 	SourcePlugin = InPlugin;

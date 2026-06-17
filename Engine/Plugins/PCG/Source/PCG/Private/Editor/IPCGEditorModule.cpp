@@ -14,3 +14,15 @@ void IPCGEditorModule::SetEditorModule(IPCGEditorModule* InModule)
 	check(PCGEditorModulePtr == nullptr || InModule == nullptr);
 	PCGEditorModulePtr = InModule;
 }
+
+#if WITH_EDITOR
+bool IPCGEditorModule::ShouldTreatViewportAsGenerationSource(const APCGWorldActor* InPCGWorldActor)
+{
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+	{
+		return PCGEditorModule->ShouldTreatViewportAsGenerationSourceInternal(InPCGWorldActor);
+	}
+
+	return false;
+}
+#endif

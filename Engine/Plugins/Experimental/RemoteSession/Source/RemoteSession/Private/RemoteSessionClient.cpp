@@ -10,7 +10,7 @@
 
 DECLARE_CYCLE_STAT(TEXT("RSClientTick"), STAT_RDClientTick, STATGROUP_Game);
 
-FRemoteSessionClient::FRemoteSessionClient(const TCHAR* InHostAddress, bool bUsingPixelStreaming)
+FRemoteSessionClient::FRemoteSessionClient(const TCHAR* InHostAddress)
 {
 	HostAddress = InHostAddress;
 	ConnectionAttemptTimer = FLT_MAX;		// attempt a connection asap
@@ -19,14 +19,49 @@ FRemoteSessionClient::FRemoteSessionClient(const TCHAR* InHostAddress, bool bUsi
 
 	IsConnecting = false;
 
-	if (HostAddress.Contains(TEXT(":")) == false)
+	// Detect whether the address already includes a port
+	bool bHasPort = false;
+	if (HostAddress.StartsWith(TEXT("[")))
 	{
-		HostAddress += FString::Printf(TEXT(":%d"), (int32)IRemoteSessionModule::kDefaultPort);
+		// IPv6 bracket notation — port follows the closing bracket, e.g. [::1]:2049
+		int32 CloseBracket;
+		if (HostAddress.FindChar(TEXT(']'), CloseBracket))
+		{
+			bHasPort = HostAddress.Mid(CloseBracket + 1).StartsWith(TEXT(":"));
+		}
+	}
+	else
+	{
+		// A single colon means IPv4/hostname with port (e.g. "192.168.1.1:2049").
+		// Multiple colons means bare IPv6 without port (e.g. "::1", "fd00::1").
+		int32 FirstColon = HostAddress.Find(TEXT(":"), ESearchCase::IgnoreCase, ESearchDir::FromStart);
+		int32 LastColon = HostAddress.Find(TEXT(":"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+		bHasPort = (FirstColon != INDEX_NONE && FirstColon == LastColon);
 	}
 
-	bIsUsingPixelStreaming = bUsingPixelStreaming;
+	if (!bHasPort)
+	{
+		if (HostAddress.StartsWith(TEXT("[")))
+		{
+			// [::1] -> [::1]:2049
+			HostAddress += FString::Printf(TEXT(":%d"), (int32)IRemoteSessionModule::kDefaultPort);
+		}
+		else if (HostAddress.Contains(TEXT(":")))
+		{
+			// Bare IPv6 like "::1" -> "[::1]:2049"
+			HostAddress = FString::Printf(TEXT("[%s]:%d"), *HostAddress, (int32)IRemoteSessionModule::kDefaultPort);
+		}
+		else
+		{
+			// IPv4 or hostname -> "host:2049"
+			HostAddress += FString::Printf(TEXT(":%d"), (int32)IRemoteSessionModule::kDefaultPort);
+		}
+	}
 
-	UE_LOG(LogRemoteSession, Display, TEXT("Will attempt to connect to %s.."), *HostAddress);
+	// OnReceiveHello will enable PixelStreaming if supported by both host and client
+	bIsUsingPixelStreaming = false;
+
+	UE_LOGF(LogRemoteSession, Display, "Will attempt to connect to %ls..", *HostAddress);
 }
 
 FRemoteSessionClient::~FRemoteSessionClient()
@@ -100,7 +135,7 @@ void FRemoteSessionClient::CheckConnection()
 	{
 		CreateOSCConnection(Connection.ToSharedRef());
 		
-		UE_LOG(LogRemoteSession, Log, TEXT("Connected to host at %s"), *HostAddress);
+		UE_LOGF(LogRemoteSession, Log, "Connected to host at %ls", *HostAddress);
 
 		IsConnecting = false;
 
@@ -128,7 +163,7 @@ void FRemoteSessionClient::CheckConnection()
 				Msg = TEXT("Failed to check for connection. Aborting.");
 			}
 			
-			UE_LOG(LogRemoteSession, Log, TEXT("%s"), *Msg);
+			UE_LOGF(LogRemoteSession, Log, "%ls", *Msg);
 			
 			CloseConnections();
 			TimeConnectionAttemptStarted = FPlatformTime::Seconds();
@@ -170,16 +205,9 @@ void FRemoteSessionClient::AppendExtraInfoToBackChannelPacket(TBackChannelShared
 {
 	if (Packet->GetPath() == kHelloEndPoint)
 	{
-		if (bIsUsingPixelStreaming)
+		if (FModuleManager::Get().IsModuleLoaded("PixelStreaming2"))
 		{
-			if (FModuleManager::Get().IsModuleLoaded("PixelStreaming2"))
-			{
-				Packet->Write(TEXT("PSVersion"), TEXT("PS2"));
-			}
-			else if (FModuleManager::Get().IsModuleLoaded("PixelStreaming"))
-			{
-				Packet->Write(TEXT("PSVersion"), TEXT("PS1"));
-			}
+			Packet->Write(TEXT("PSVersion"), TEXT("PS2"));
 		}
 	}
 }
@@ -192,11 +220,17 @@ void FRemoteSessionClient::OnReceiveHello(IBackChannelPacket& Message)
 	FString VerString;
 	Message.Read(TEXT("Version"), VerString);
 
-	if (bIsUsingPixelStreaming)
-	{
-		RemotePixelStreamingVersion.Empty();
-		Message.Read(TEXT("PSVersion"), RemotePixelStreamingVersion);
-	}
+	RemotePixelStreamingVersion.Empty();
+	Message.Read(TEXT("PSVersion"), RemotePixelStreamingVersion);
+
+	// Negotiate: use PS if host supports PS2 and we have the PS2 module
+	bool bLocalPSCapable = FModuleManager::Get().IsModuleLoaded("PixelStreaming2");
+	bIsUsingPixelStreaming = bLocalPSCapable && RemotePixelStreamingVersion == TEXT("PS2");
+
+	UE_LOGF(LogRemoteSession, Log, "Negotiated streaming mode: %ls (host PSVersion: %ls, local PS2 module: %ls)",
+		bIsUsingPixelStreaming ? TEXT("PixelStreaming") : TEXT("MJPEG"),
+		RemotePixelStreamingVersion.IsEmpty() ? TEXT("none") : *RemotePixelStreamingVersion,
+		bLocalPSCapable ? TEXT("loaded") : TEXT("not loaded"));
 }
 
 void FRemoteSessionClient::OnReceiveChannelList(IBackChannelPacket& Message)
@@ -214,7 +248,7 @@ void FRemoteSessionClient::OnReceiveChannelList(IBackChannelPacket& Message)
 
 		if (NumChannels == 0)
 		{
-			UE_LOG(LogRemoteSession, Error, TEXT("Received ChannelList messsage with no channels!"));
+			UE_LOGF(LogRemoteSession, Error, "Received ChannelList messsage with no channels!");
 
 		}
 		int ChannelTags = (OSCMessage.GetArgumentCount() - 1) / 2;
@@ -250,12 +284,12 @@ void FRemoteSessionClient::OnReceiveChannelList(IBackChannelPacket& Message)
 		
 		if (ChannelName.Len() && ChannelMode > ERemoteSessionChannelMode::Unknown)
 		{
-			UE_LOG(LogRemoteSession, Log, TEXT("Remote host supports channel %s with mode %s"), *ChannelName, ::LexToString((ERemoteSessionChannelMode)ChannelMode));
+			UE_LOGF(LogRemoteSession, Log, "Remote host supports channel %ls with mode %ls", *ChannelName, ::LexToString((ERemoteSessionChannelMode)ChannelMode));
 			AvailableChannels.Emplace(MoveTemp(ChannelName), ChannelMode);
 		}
 		else
 		{
-			UE_LOG(LogRemoteSession, Error, TEXT("Failed to read channel from ChannelSelection message!"));
+			UE_LOGF(LogRemoteSession, Error, "Failed to read channel from ChannelSelection message!");
 		}
 	}
 
@@ -265,7 +299,7 @@ void FRemoteSessionClient::OnReceiveChannelList(IBackChannelPacket& Message)
 		AsyncTask(ENamedThreads::GameThread, [this] {
 				CreateChannels(AvailableChannels);
 			});
-		UE_LOG(LogRemoteSession, Log, TEXT("Creating all channels for legacy connection"));
+		UE_LOGF(LogRemoteSession, Log, "Creating all channels for legacy connection");
 	}
 	else
 	{

@@ -32,6 +32,11 @@ FContextualAnimEdMode::~FContextualAnimEdMode()
 void FContextualAnimEdMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime)
 {
 	FEdMode::Tick(ViewportClient, DeltaTime);
+
+	if (ViewModel)
+	{
+		ViewModel->TickSimulateMode(DeltaTime);
+	}
 }
 
 void FContextualAnimEdMode::Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI)
@@ -50,24 +55,36 @@ void FContextualAnimEdMode::Render(const FSceneView* View, FViewport* Viewport, 
 		if (const UContextualAnimSceneAsset* SceneAsset = ViewModel->GetSceneAsset())
 		{
 			const FContextualAnimSceneBindings& Bindings = ViewModel->SceneBindings;
+
+			// If any bound actor became invalid (e.g., Blueprint recompilation destroying the old instance),
+			// refresh the preview scene to re-spawn actors from the current classes.
+			for (const FContextualAnimSceneBinding& Binding : Bindings)
+			{
+				if (!Binding.GetActor())
+				{
+					ViewModel->SetDefaultMode();
+					return;
+				}
+			}
+
 			const FName PrimaryRole = SceneAsset->GetPrimaryRole();
 			const FContextualAnimSceneBinding* PrimaryBinding = Bindings.FindBindingByRole(PrimaryRole);
-			
+
 			if(PrimaryBinding == nullptr)
 			{
 				return;
 			}
 
 			const FTransform PrimaryTransform = PrimaryBinding->GetContext().GetTransform();
-			if (const FContextualAnimSceneSection* Section = SceneAsset->GetSection(Bindings.GetSectionIdx()))
+			if (const FContextualAnimSceneSection* Section = SceneAsset->GetSection(PrimaryBinding->GetSectionIdx()))
 			{
 				// Draw warp points
-				if (const FContextualAnimSet* AnimSet = Section->GetAnimSet(Bindings.GetAnimSetIdx()))
+				if (const FContextualAnimSet* AnimSet = Section->GetAnimSet(PrimaryBinding->GetAnimSetIdx()))
 				{
 					for (const FContextualAnimWarpPointDefinition& WarpPointDef : Section->GetWarpPointDefinitions())
 					{
 						FContextualAnimWarpPoint WarpPoint;
-						if (Bindings.CalculateWarpPoint(WarpPointDef, WarpPoint)) //@TODO: WE HAVE TO  PASS SECTION AND ANIM SET VIA PARAM
+						if (Bindings.CalculateWarpPoint(WarpPointDef, WarpPoint))
 						{
 							// Draw warp point in Green.
 							const float Thickness = 0.f;
@@ -77,11 +94,11 @@ void FContextualAnimEdMode::Render(const FSceneView* View, FViewport* Viewport, 
 							// Draw warp target transforms for each actor using this warp point in White. This is where the root should end up at the end of the warping window.
 							for (const FContextualAnimSceneBinding& Binding : Bindings)
 							{
-								const FContextualAnimTrack& AnimTrack = Bindings.GetAnimTrackFromBinding(Binding);
-								if(AnimTrack.Animation)
+								const UAnimSequenceBase* AnimationSequence = Binding.GetAnimation();
+								if(AnimationSequence)
 								{
-									const float Time = AnimTrack.GetSyncTimeForWarpSection(WarpPointDef.WarpTargetName);
-									const FTransform TransformRelativeToWarpPoint = SceneAsset->GetAlignmentTransform(Bindings.GetSectionIdx(), Bindings.GetAnimSetIdx(), AnimTrack.AnimTrackIdx, WarpPointDef.WarpTargetName, Time);
+									const float Time = UContextualAnimUtilities::GetSyncTimeForWarpSection(AnimationSequence, WarpPointDef.WarpTargetName);
+									const FTransform TransformRelativeToWarpPoint = SceneAsset->GetAlignmentTransform(Binding.GetSectionIdx(), Binding.GetAnimSetIdx(), Binding.GetAnimTrackIdx(), WarpPointDef.WarpTargetName, Time);
 									const FTransform WarpTargetTransform = (TransformRelativeToWarpPoint * WarpPoint.Transform);
 
 									DrawCoordinateSystem(PDI, WarpTargetTransform.GetLocation(), WarpTargetTransform.Rotator(), 5.f, SDPG_Foreground, Thickness);
@@ -98,7 +115,7 @@ void FContextualAnimEdMode::Render(const FSceneView* View, FViewport* Viewport, 
 				{
 					for (int32 AnimSetIdx = 0; AnimSetIdx < Section->GetNumAnimSets(); AnimSetIdx++)
 					{
-						const bool bIsActiveSet = AnimSetIdx == Bindings.GetAnimSetIdx();
+						const bool bIsActiveSet = AnimSetIdx == PrimaryBinding->GetAnimSetIdx();
 
 						for (const FContextualAnimTrack& AnimTrack : Section->GetAnimSet(AnimSetIdx)->Tracks)
 						{
@@ -195,7 +212,8 @@ void FContextualAnimEdMode::Render(const FSceneView* View, FViewport* Viewport, 
 							const EMultiOptionDrawMode EntryPosesDrawMode = ViewportClient->GetEntryPosesDrawMode();
 							if (EntryPosesDrawMode == EMultiOptionDrawMode::All || (EntryPosesDrawMode == EMultiOptionDrawMode::Single && bIsActiveSet))
 							{
-								if (AnimTrack.Role != PrimaryRole && AnimTrack.Animation)
+								const UAnimSequenceBase* TrackAnimationSequence = Binding->GetAnimation();
+								if (AnimTrack.Role != PrimaryRole && TrackAnimationSequence)
 								{
 									const float Time = 0.f;
 									const FTransform RelativeToPrimary = SceneAsset->GetAlignmentTransformForRoleRelativeToOtherRole(AnimTrack.SectionIdx, AnimTrack.AnimSetIdx, AnimTrack.Role, PrimaryRole, Time);
@@ -207,7 +225,7 @@ void FContextualAnimEdMode::Render(const FSceneView* View, FViewport* Viewport, 
 										Transform.SetLocation(Transform.GetLocation() - (FVector::UpVector * CapsuleHalfHeight));
 									}
 
-									UContextualAnimUtilities::DrawPose(PDI, AnimTrack.Animation, Time, Transform, bPassesSelectionCriteria ? FColor::Green : FColor::White, 1.f);
+									UContextualAnimUtilities::DrawPose(PDI, TrackAnimationSequence, Time, Transform, bPassesSelectionCriteria ? FColor::Green : FColor::White, 1.f);
 								}
 							}
 						}
@@ -237,7 +255,25 @@ void FContextualAnimEdMode::DrawHUD(FEditorViewportClient* ViewportClient, FView
 
 	if (ViewModel)
 	{
-		FCanvasTextItem TextItem(FVector2D(10.f, 40.f), ViewModel->GetSelectionDebugText(), GEngine->GetSmallFont(), FLinearColor::White);
+		const FText DebugText = ViewModel->GetSelectionDebugText();
+		const UFont* Font = GEngine->GetSmallFont();
+		const FVector2D TextPos(10.f, 10.f);
+		const float Padding = 6.f;
+
+		// Measure text size for the background
+		int32 TextWidth = 0;
+		int32 TextHeight = 0;
+		StringSize(Font, TextWidth, TextHeight, *DebugText.ToString());
+
+		// Draw semi-transparent black background
+		const FVector2D BackgroundPos(TextPos.X - Padding, TextPos.Y - Padding);
+		const FVector2D BackgroundSize(TextWidth + Padding * 2.f, TextHeight + Padding * 2.f);
+		FCanvasTileItem BackgroundTile(BackgroundPos, BackgroundSize, FLinearColor(0.f, 0.f, 0.f, 0.5f));
+		BackgroundTile.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(BackgroundTile);
+
+		// Draw text
+		FCanvasTextItem TextItem(TextPos, DebugText, Font, FLinearColor::White);
 		Canvas->DrawItem(TextItem);
 	}
 }

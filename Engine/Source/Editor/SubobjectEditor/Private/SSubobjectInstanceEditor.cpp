@@ -44,7 +44,9 @@ void SSubobjectInstanceEditor::Construct(const FArguments& InArgs)
 	AllowEditing = InArgs._AllowEditing;
 	bAllowTreeUpdates = true;
 	UICustomization = InArgs._SCSEditorUICustomization;
-	
+
+	InitScopeRow(TEXT("Instance Subobject Editor"));
+
 	CreateCommandList();
 
 	// Build the tree widget
@@ -161,13 +163,40 @@ void SSubobjectInstanceEditor::Construct(const FArguments& InArgs)
 
 	+ SVerticalBox::Slot()
 	[
-		SNew(SBorder)
-		.BorderImage(FAppStyle::Get().GetBrush("SCSEditor.Background"))
-		.Padding(4.f)
-		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ComponentsPanel")))
-		.Visibility(this, &SSubobjectInstanceEditor::GetComponentsTreeVisibility)
+		SNew(SOverlay)
+		+ SOverlay::Slot()
 		[
-			TreeWidget.ToSharedRef()
+			SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("SCSEditor.Background"))
+			.Padding(4.f)
+			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ComponentsPanel")))
+			.Visibility(this, &SSubobjectInstanceEditor::GetComponentsTreeVisibility)
+			[
+				TreeWidget.ToSharedRef()
+			]
+		]
+		+ SOverlay::Slot()
+		[
+			SAssignNew(TreeViewOverlay, SBox)
+			.Visibility_Lambda([this]()
+			{
+				const bool bTreeIsVisible = GetComponentsTreeVisibility() == EVisibility::Visible;
+				const bool bSupportsOverlay = UICustomization && UICustomization->SupportsTreeViewOverlay(*this);
+				
+				if (bTreeIsVisible && bSupportsOverlay)
+				{
+					// TODO: Could add more criteria like whether the thing we're dragging can actually be dropped here
+					const bool bIsDragging = FSlateApplication::Get().IsDragDropping();
+					return bIsDragging ? EVisibility::Visible : EVisibility::HitTestInvisible;
+				} 
+
+				return EVisibility::Collapsed;
+			})
+			.Content()
+			[
+				UICustomization ? UICustomization->ConstructTreeViewOverlay(SharedThis(this)) : SNullWidget::NullWidget
+			]
+			
 		]
 	];
 
@@ -199,6 +228,20 @@ void SSubobjectInstanceEditor::Construct(const FArguments& InArgs)
 	UpdateTree();
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+void SSubobjectInstanceEditor::UpdateTree(bool bRegenerateTreeNodes)
+{
+	SSubobjectEditor::UpdateTree(bRegenerateTreeNodes);
+
+	if (TreeViewOverlay.IsValid())
+	{
+		if (UICustomization && UICustomization->SupportsTreeViewOverlay(*this))
+		{
+			TreeViewOverlay->SetContent(UICustomization->ConstructTreeViewOverlay(SharedThis(this)));
+		}
+	}
+}
+
 
 void SSubobjectInstanceEditor::OnDeleteNodes()
 {

@@ -2,6 +2,7 @@
 #include "Nodes/InterchangeFactoryBaseNode.h"
 
 #include "CoreMinimal.h"
+#include "InterchangeLogPrivate.h"
 #include "Types/AttributeStorage.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
@@ -17,13 +18,13 @@ namespace UE
 	{
 		const FString& FFactoryBaseNodeStaticData::FactoryDependenciesBaseKey()
 		{
-			static FString BaseNodeFactoryDependencies_BaseKey = TEXT("__BaseNodeFactoryDependencies__");
+			static FString BaseNodeFactoryDependencies_BaseKey = "__BaseNodeFactoryDependencies__";
 			return BaseNodeFactoryDependencies_BaseKey;
 		}
 
 		const FString& FFactoryBaseNodeStaticData::AttributesAppliedThroughDelegatesBaseKey()
 		{
-			static FString AttributesAppliedThroughDelegates_BaseKey = TEXT("__AttributeAppliedThroughDelegate__");
+			static FString AttributesAppliedThroughDelegates_BaseKey = "__AttributeAppliedThroughDelegate__";
 			return AttributesAppliedThroughDelegates_BaseKey;
 		}
 
@@ -72,13 +73,7 @@ FString UInterchangeFactoryBaseNode::GetKeyDisplayName(const UE::Interchange::FA
 	}
 	else if (OriginalKeyName.StartsWith(UE::Interchange::FFactoryBaseNodeStaticData::FactoryDependenciesBaseKey()))
 	{
-		KeyDisplayName = TEXT("Factory Dependencies Index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = OriginalKeyName.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < OriginalKeyName.Len())
-		{
-			KeyDisplayName += OriginalKeyName.RightChop(IndexPosition);
-		}
+		KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Factory Dependencies Index "), OriginalKeyName);
 	}
 	else if (NodeAttributeKey == UE::Interchange::FFactoryBaseNodeStaticData::ReimportStrategyFlagsKey())
 	{
@@ -235,14 +230,20 @@ int32 UInterchangeFactoryBaseNode::GetFactoryDependenciesCount() const
 	return FactoryDependencies.GetCount();
 }
 
+//Deprecated.
 void UInterchangeFactoryBaseNode::GetFactoryDependency(const int32 Index, FString& OutDependency) const
 {
-	FactoryDependencies.GetItem(Index, OutDependency);
+	UE_LOGF(LogInterchangeCore, Error, "GetFactoryDependency is deprecated and will not return correct value. Please use GetFactoryDependencies/HasFactoryDependency instead.");
 }
 
-void UInterchangeFactoryBaseNode::GetFactoryDependencies(TArray<FString>& OutDependencies) const
+TSet<FString> UInterchangeFactoryBaseNode::GetFactoryDependencies() const
 {
-	FactoryDependencies.GetItems(OutDependencies);
+	return FactoryDependencies.ToSet();
+}
+
+bool UInterchangeFactoryBaseNode::HasFactoryDependency(const FString& DependencyUid) const
+{
+	return FactoryDependencies.HasItem(DependencyUid);
 }
 
 bool UInterchangeFactoryBaseNode::AddFactoryDependencyUid(const FString& DependencyUid)
@@ -267,7 +268,7 @@ bool UInterchangeFactoryBaseNode::SetCustomReferenceObject(const FSoftObjectPath
 
 FString UInterchangeFactoryBaseNode::BuildFactoryNodeUid(const FString& TranslatedNodeUid)
 {
-	const static FString FactoryPrefix = TEXT("Factory_");
+	const static FString FactoryPrefix = "Factory_";
 
 	if (TranslatedNodeUid.StartsWith(FactoryPrefix))
 	{
@@ -279,7 +280,7 @@ FString UInterchangeFactoryBaseNode::BuildFactoryNodeUid(const FString& Translat
 
 FString UInterchangeFactoryBaseNode::BuildTranslatedNodeUid(const FString& InFactoryNodeUid)
 {
-	const static FString FactoryPrefix = TEXT("Factory_");
+	const static FString FactoryPrefix = "Factory_";
 
 	FStringView View{InFactoryNodeUid};
 	if (View.StartsWith(FactoryPrefix))

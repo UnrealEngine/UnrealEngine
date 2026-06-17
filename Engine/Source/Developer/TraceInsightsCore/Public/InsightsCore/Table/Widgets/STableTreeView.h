@@ -275,7 +275,6 @@ protected:
 	UE_API EHorizontalAlignment TableRow_GetColumnOutlineHAlignment(const FName ColumnId) const;
 
 	UE_API FText TableRow_GetHighlightText() const;
-	UE_API FName TableRow_GetHighlightedNodeName() const;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Node Filtering (TableRowNodes --> FilteredNodes)
@@ -448,10 +447,15 @@ protected:
 	UE_API void ContextMenu_HideAllColumns_Execute();
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
-	//Async
+	// Async
 
 	UE_API virtual void OnPreAsyncUpdate();
 	UE_API virtual void OnPostAsyncUpdate();
+
+	void AddPendingAsyncOperation(EAsyncOperationType InType) { EnumAddFlags(PendingAsyncOperations, InType); }
+	bool HasPendingAsyncOperation(EAsyncOperationType InType) const { return EnumHasAnyFlags(PendingAsyncOperations, InType); }
+	void ClearPendingAsyncOperation(EAsyncOperationType InType) { EnumRemoveFlags(PendingAsyncOperations, InType); }
+	void ClearPendingAsyncOperations() { PendingAsyncOperations = static_cast<EAsyncOperationType>(0); }
 
 	void AddInProgressAsyncOperation(EAsyncOperationType InType) { EnumAddFlags(InProgressAsyncOperations, InType); }
 	bool HasInProgressAsyncOperation(EAsyncOperationType InType) const { return EnumHasAnyFlags(InProgressAsyncOperations, InType); }
@@ -537,13 +541,8 @@ protected:
 	/** A shared pointer to the tree node currently being hovered by the mouse. */
 	FTableTreeNodePtr HoveredNodePtr;
 
-	/** Name of the tree node that should be drawn as highlighted. */
-	FName HighlightedNodeName;
-
 	//////////////////////////////////////////////////
 	// Tree Nodes
-
-	static UE_API const FName RootNodeName;
 
 	/** The root node of the tree. It is invisible; only its children are displayed in the tree view. */
 	FTableTreeNodePtr Root;
@@ -638,6 +637,7 @@ protected:
 	TArray<FTableTreeNodePtr> DummyGroupNodes;
 	FGraphEventRef InProgressAsyncOperationEvent;
 	FGraphEventRef AsyncCompleteTaskEvent;
+	EAsyncOperationType PendingAsyncOperations = static_cast<EAsyncOperationType>(0);
 	EAsyncOperationType InProgressAsyncOperations = static_cast<EAsyncOperationType>(0);
 	TSharedPtr<class SAsyncOperationStatus> AsyncOperationStatus;
 	FStopwatch AsyncUpdateStopwatch;

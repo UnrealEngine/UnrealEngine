@@ -9,6 +9,7 @@
 class IDetailsView;
 class FToolBarBuilder;
 class UPoseSearchDatabase;
+class UPoseSearchDatabaseStatistics;
 
 namespace UE::PoseSearch
 {
@@ -94,6 +95,7 @@ namespace UE::PoseSearch
 		FSelectionWidget SelectionWidget;
 
 		TSharedPtr<IDetailsView> StatisticsOverviewWidget;
+		UPoseSearchDatabaseStatistics* CachedStatistics = nullptr;
 		
 		TSharedPtr<FDatabasePreviewScene> PreviewScene;
 

@@ -2,9 +2,12 @@
 
 #pragma once
 
+#include "UbaList.h"
+#include "UbaMap.h"
 #include "UbaMemory.h"
 #include "UbaProcessStartInfo.h"
 #include "UbaThread.h"
+#include "UbaUnorderedMap.h"
 
 namespace uba
 {
@@ -38,6 +41,12 @@ namespace uba
 		bool writeToCache = false; // Set to true in combination with setting cacheClient to populate cache
 		bool useThreadToExitRemoteProcess = false; // Set this to true to move exit process call from job to thread. 
 		bool memWatchdog = false; // Will watch memory and throttle/kill processes if needed
+		bool writeTrackedInputs = false; // Set to true to write out log files with tracked inputs
+		bool deferRemoteCapableProcesses = false; // Set to true to have local session first pick local-only processes
+		bool enableSpeculativeCacheTest = false; // Set to true to allow cache testing of a process before its dependencies have finished downloading. Requires CacheClient support for speculative CAS keys to be correct.
+		bool traceDetails = false; // Show details of scheduler states in visualizer 
+		bool leakMemoryAtShutdown = false;
+		u32 maxRacingPercent = 0u; // If processor weights go below this percent, then we will start filling up with racing processes
 		u8 memTracingLevel = 0;
 		u8 memStartWaitPercent = 85; // When memory usage goes above this percent, no new processes will be spawned until back below
 		u8 memStartKillPercent = 95; // When memory usage goes above this percent, newest processes will be killed to bring it back below
@@ -56,10 +65,16 @@ namespace uba
 		float weight = 1.0f; // Weight of process. This is used towards max local processors. If a process is multithreaded it is likely it's weight should be more than 1.0
 		bool canDetour = true; // If true, uba will detour the process. If false it will just create pipes for std out and then run the process as-is.
 		bool canExecuteRemotely = true; // If true, this process can run on other machines, if false it will always be executed locally
+		bool canCrossArchitecture = false; // If true, this process can run on other architecture
+		bool canCrossPlatform = false; // If true, this process can run on other platform.
 
 		const void* knownInputs = nullptr; // knownInputs is a memory block with null terminated tchar strings followed by an empty null terminated string to end.
 		u32 knownInputsBytes = 0; // knownInputsBytes is the total size in bytes of knownInputs
 		u32 knownInputsCount = 0; // knownInputsCount is the number of strings in the memory block
+
+		const void* knownOutputs = nullptr; // knownOutputs is a memory block with null terminated tchar strings followed by an empty null terminated string to end.
+		u32 knownOutputsBytes = 0; // knownOutputsBytes is the total size in bytes of knownOutputs
+		u32 knownOutputsCount = 0; // knownOutputsCount is the number of strings in the memory block
 
 		const u32* dependencies = nullptr; // An array of u32 holding indicies to processes this process depends on. Index is a rolling number returned by EnqueueProcess
 		u32 dependencyCount = 0; // Number of elements in dependencies
@@ -68,6 +83,39 @@ namespace uba
 		u32 memoryGroupId = 0; // Group that calculates average of memory usage.
 
 		u64 predictedMemoryUsage = 0; // If zero, this will not be used for memory predictions
+	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	#define UBA_PROCESS_CATEGORIES \
+		UBA_PROCESS_CATEGORY(Local) \
+		UBA_PROCESS_CATEGORY(Remote) \
+		UBA_PROCESS_CATEGORY(RemoteCrossArch) \
+		UBA_PROCESS_CATEGORY(RemoteCrossPlatform) \
+		UBA_PROCESS_CATEGORY(RemoteCrossArchAndPlatform) \
+
+	// SchedulerStats contains following variables. Count is number of processes, weight is the accumulated weight of same processes
+	//
+	//   active   - Processes currently executing. Note: categorised by capability, not where they are actually running.
+	//   ready    - Cache miss confirmed (or no cache); available to run immediately if a slot is free.
+	//   pending  - Not yet confirmed as needing a worker: either blocked on dependencies or somewhere in the cache pipeline.
+	//   running  - Where processes are actually executing (by helper location, not capability).
+
+	struct SchedulerStats
+	{
+		#define UBA_PROCESS_CATEGORY(cat) \
+			u32 active##cat##Count = 0; \
+			float active##cat##Weight = 0; \
+			u32 ready##cat##Count = 0; \
+			float ready##cat##Weight = 0; \
+			u32 pending##cat##Count = 0; \
+			float pending##cat##Weight = 0; \
+			u32 running##cat##Count = 0; \
+			float running##cat##Weight = 0;
+		UBA_PROCESS_CATEGORIES
+		#undef UBA_PROCESS_CATEGORY
+		u32 activeCacheQueries = 0;
+		u32 activeCacheDownloads = 0;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -86,7 +134,13 @@ namespace uba
 
 		u32 EnqueueProcess(const EnqueueProcessInfo& info); // Returns index of process. Index is a rolling number
 
-		void GetStats(u32& outQueued, u32& outActiveLocal, u32& outActiveRemote, u32& outFinished); // This is not "threadsafe".. which means that you are not guaranteed to get the exact correct state.
+		u32 EnqueueSuspendedProcess(); // Can be used to put entries in the queue early in order to calculate process info afterwards
+		void ResumeQueuedProcess(u32 index, const EnqueueProcessInfo& info); // Resume process queued with EnqueueSuspended
+
+		u32 GetTotalProcesses();
+		void GetStats(u32& outQueued, u32& outActiveLocal, u32& outActiveRemote, u32& outFinished);
+		void GetStats(SchedulerStats& outStats);
+		void GetResults(u32& outSucceeded, u32& outFailed, u32& outSkipped);
 
 		bool IsEmpty(); // Returns true if scheduler is entirely empty.. as in no processes are left in the system
 
@@ -96,9 +150,11 @@ namespace uba
 		void SetProcessFinishedCallback(const Function<void(const ProcessHandle&)>& processFinished); // Set callback 
 
 		SessionServer& GetSession() { return m_session; }
+		u32 GetCacheClientCount() { return u32(m_cacheClients.size()); }
+		CacheClient& GetCacheClient(u32 index) { return *m_cacheClients[index]; }
 		
 		u32 GetProcessCountThatCanRunRemotelyNow();
-		float GetProcessWeightThatCanRunRemotelyNow();
+		void GetProcessWeightThatCanRunRemotelyNow(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform);
 
 	private:
 		struct CacheFetchInfo;
@@ -107,6 +163,7 @@ namespace uba
 
 		enum RunStatus : u8
 		{
+			RunStatus_Suspended,
 			RunStatus_QueuedForRun,
 			RunStatus_Running,
 			RunStatus_Success,
@@ -114,94 +171,143 @@ namespace uba
 			RunStatus_Skipped,
 		};
 
+		enum StatsState : u8 { StatsState_None, StatsState_Pending, StatsState_Ready, StatsState_Active };
+
 		enum CacheStatus : u8
 		{
-			CacheStatus_QueuedForTest,
-			CacheStatus_Testing,
-			CacheStatus_QueuedForDownload,
-			CacheStatus_Downloading,
+			CacheStatus_Suspended,
+			CacheStatus_QueuedForTest,             // not yet in any queue; blocked on deps or awaiting initial scheduling
+			CacheStatus_QueuedForTestSpeculative,  // in m_readyToTestCache; deps still pending (speculative start)
+			CacheStatus_Testing,                   // test worker in flight
+			CacheStatus_QueuedForDownload,         // hit confirmed; in m_readyToDownloadCache
+			CacheStatus_Downloading,               // download worker in flight
+			CacheStatus_PendingCompletion,         // download done; deps still pending (will fire when last dep completes)
 			CacheStatus_Success,
 			CacheStatus_Failed,
 		};
 
+		enum Category : u8
+		{
+			#define UBA_PROCESS_CATEGORY(cat) Category_##cat,
+			UBA_PROCESS_CATEGORIES
+			#undef UBA_PROCESS_CATEGORY
+		};
+
 		UBA_NOINLINE void ThreadLoop();
 
+		struct ProcessEntry;
+		struct ProcessLink;
+		struct ProcessQueue;
+
+		ProcessEntry CreateProcessEntry(const EnqueueProcessInfo& info);
+		ProcessQueue& GetReadyToRunQueue(ProcessEntry& entry);
+		void AddToQueue(ProcessQueue& queue, u32 entryIndex);
+		u32 PopFromQueue(ProcessQueue& queue);
+		ProcessEntry* PeekFromQueue(ProcessQueue& queue);
+		u32 GetQueueCount(ProcessQueue& queue);
+		void ClearQueue(ProcessQueue& queue);
+		void SetupDependents(ProcessEntry& entry, u32 entryIndex, const EnqueueProcessInfo& info);
+		void UpdateDependentsNoLock(RunStatus newRunStatus, ProcessLink* firstDependent, bool hadCacheHit);
+		void UpdateSpeculativeDependentsOnCacheHit(ProcessLink* firstDependent);
+		bool DrainCompleteFromCache();
 		void SkipAllQueued();
-		void Cleanup();
 		bool ProcessReturned(Process& process, bool isLocal);
 		void HandleCacheMissed(u32 processIndex);
-		void RemoteSlotAvailable(bool isCrossArchitecture);
+		void RemoteSlotAvailable(bool isCrossArchitecture, bool isCrossPlatform);
 		void ProcessExited(ExitProcessInfo* info, const ProcessHandle& handle);
 		bool CanRun();
-		u32 PopCache();
-		u32 PopProcess(bool isLocal, RunStatus& outPrevStatus);
+		u32 PopProcessNoLock(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform, RunStatus& outPrevStatus, bool forReuse, bool& outShouldSleep);
 		bool RunCacheQuery();
-		bool RunQueuedProcess(bool isLocal);
-		bool HandleReuseMessage(Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode);
-		void ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache);
+		bool RunQueuedProcess(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform);
+		bool RaceRemoteProcess();
+		bool HandleGetNextProcess(Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& prevStats, u32 timeoutMs);
+		void ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache, bool forReuse);
 		void SkipProcess(ProcessStartInfo2& info);
 		void UpdateStatusHitMissCount();
-		void UpdateQueueCounter(int offset);
-		void UpdateActiveProcessCounter(bool isLocal, int offset);
+		void UpdateQueueCounter();
+		void StatsActive(SchedulerStats& s, Category cat, int d, float w);
+		void StatsReady(SchedulerStats& s, Category cat, int d, float w);
+		void StatsPending(SchedulerStats& s, Category cat, int d, float w);
+		void StatsRunning(SchedulerStats& s, Category cat, int d, float w);
+		void TransitionStats(ProcessEntry& entry, StatsState newState, float weight);
 		void FinishProcess(const ProcessHandle& handle);
-
+		void CreateCacheInputsAndOutputs(Vector<u8>& outInputs, Vector<u8>& outOutputs, ProcessStartInfo2& info, Process& process);
+		void WriteTrackedInputs(const Vector<u8>& inputs, const Vector<u8>& outputs, Process& process);
 		void KillNewestLocalProcess(StringView reason);
 		void NativeProcessCreated(ProcessImpl& process);
 		void LocalProcessStart(ProcessStartInfo2& info);
-		bool LocalProcessOkToSpawn();
+		bool LocalProcessOkToSpawn(u32 runningLocalCount);
 		void LocalProcessExit(ProcessStartInfo2& info, const ProcessHandle& handle);
 		void LoadMemTrackTable();
 		void SaveMemTrackTable();
 		UBA_NOINLINE void ThreadMemoryCheckLoop();
 
-
-		SessionServer& m_session;
-		u32 m_maxLocalProcessors;
-		u32 m_maxParallelCacheQueries;
-		
 		struct ProcessEntry
 		{
 			ProcessStartInfo2* info;
-			u32* dependencies;
+			ProcessLink* firstDependent;
 			u32 dependencyCount;
+			u32 speculativeDependencyCount;
 			CacheStatus cacheStatus;
 			RunStatus runStatus;
+			StatsState statsState;
+			Category category;
+			bool shouldSkip;
 			bool canDetour;
-			bool canExecuteRemotely;
 		};
+
+		struct ProcessQueue : Set<u32> {};
+
+		SessionServer& m_session;
+		u32 m_maxLocalProcessors;
+		float m_maxRacingWeight;
+		u32 m_maxParallelCacheQueries;
 
 		Futex m_processEntriesLock;
 		Vector<ProcessEntry> m_processEntries;
+
+		ProcessQueue m_readyToTestCache;
+		ProcessQueue m_readyToDownloadCache;
+		ProcessQueue m_readyToRunLocal; // Can only run locally
+		ProcessQueue m_readyToRunRemote; // Can run remotely on same architecture
+		ProcessQueue m_readyToRunCrossArchitecture;    // Can run remotely on a different architecture
+		ProcessQueue m_readyToRunCrossPlatform;        // Can run remotely on a different platform
+		ProcessQueue m_readyToRunCrossArchAndPlatform; // Can run remotely on a different architecture AND platform
+		ProcessQueue m_readyToSkip;
+		ProcessQueue m_readyToCompleteFromCache; // Cache download done but deps were still pending; fired when last dep completes
 
 		Function<void(const ProcessHandle&)> m_processFinished;
 
 		Event m_updateThreadWakeup;
 		Thread m_updateThread;
-		u32 m_processEntriesRunStart = 0;
 
-		u32 m_processEntriesCacheStart = 0;
-
-		Atomic<bool> m_loop;
+		Atomic<bool> m_loop = false;
 		bool m_enableProcessReuse;
 		bool m_forceRemote;
 		bool m_forceNative;
 		bool m_useThreadToExitRemoteProcess;
 		bool m_allowDisableRemoteExecution = false;
+		bool m_writeTrackedInputs = false;
+		bool m_deferRemoteCapableProcesses = false;
+		bool m_enableSpeculativeCacheTest = false;
+		bool m_leakMemoryAtShutdown = false;
+		bool m_traceDetails = false;
 		bool m_cancelled = false;
+		bool m_hadMatchingSystemRequest = false;
+		bool m_hadCrossSystemRequest = false;
 		ConfigTable* m_processConfigs = nullptr;
 
-		float m_activeLocalProcessWeight = 0.0f;
-		u32 m_activeCacheQueries = 0;
-		Atomic<u32> m_activeCacheDownloads;
+		Atomic<float> m_activeLocalProcessWeight = 0.0f;
+		Atomic<float> m_activeRacingProcessWeight = 0.0f;
+		Atomic<u32> m_getNextQueueCount = 0;
 
-		Atomic<u32> m_totalProcesses;
-		Atomic<u32> m_queuedProcesses;
-		Atomic<u32> m_activeLocalProcesses;
-		Atomic<u32> m_activeRemoteProcesses;
-		Atomic<u32> m_finishedProcesses;
-		Atomic<u32> m_errorCount;
-		Atomic<u32> m_cacheHitCount;
-		Atomic<u32> m_cacheMissCount;
+		SchedulerStats m_stats;
+
+		Atomic<u32> m_totalProcesses = 0; // Process count registered in to scheduler
+		Atomic<u32> m_finishedProcesses = 0; // Processes finished (includes skipped)
+		Atomic<u32> m_errorCount = 0;
+		Atomic<u32> m_cacheHitCount = 0;
+		Atomic<u32> m_cacheMissCount = 0;
 
 		Vector<CacheClient*> m_cacheClients;
 		Vector<RootPaths*> m_rootPaths;
@@ -216,8 +322,9 @@ namespace uba
 		Event m_memThreadEvent;
 		Thread m_memThread;
 		bool m_memDelaySpawning = false;
-		Atomic<u64> m_memEstimatedUsage;
-		Atomic<u64> m_memWaitThreshold;
+		Atomic<u64> m_memEstimatedUsage = 0;
+		Atomic<u64> m_memWaitThreshold = 0;
+		Atomic<u64> m_lastKillTime = 0;
 		u8 m_memStartWaitPercent = 0;
 		u8 m_memStartKillPercent = 0;
 		u8 m_memTracingLevel = 0;
@@ -232,6 +339,9 @@ namespace uba
 		Futex m_processesLock;
 		struct ProcessRecord { ProcessImpl& process; ExitProcessInfo* ep; };
 		UnorderedMap<StringKey, ProcessRecord> m_processes;
+
+		Futex m_racingProcessesLock;
+		List<ProcessHandle> m_racingProcesses;
 
 		Scheduler(const Scheduler&) = delete;
 		void operator=(const Scheduler&) = delete;

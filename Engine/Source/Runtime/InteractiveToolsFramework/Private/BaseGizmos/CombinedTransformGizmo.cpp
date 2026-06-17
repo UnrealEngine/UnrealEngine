@@ -307,8 +307,8 @@ bool ACombinedTransformGizmoActor::ReplaceSubGizmoComponent(ETransformGizmoSubEl
 		ReplaceComponent(FreeTranslateHandle);
 		break;
 	default:
-		UE_LOG(LogGeometry, Warning, TEXT("UCombinedTransformGizmo::SetSubGizmoComponent currently only supports a "
-			"single sub gizmo element at a time."));
+		UE_LOGF(LogGeometry, Warning, "UCombinedTransformGizmo::SetSubGizmoComponent currently only supports a "
+			"single sub gizmo element at a time.");
 		return false;
 	}
 	return true;
@@ -2194,7 +2194,7 @@ bool UCombinedTransformGizmo::RotationAxisAngleSnapFunction(double AxisAngleDelt
 	if (!bSnapToWorldRotGrid) return false;
 
 	FToolContextSnappingConfiguration SnappingConfig = GetGizmoManager()->GetContextQueriesAPI()->GetCurrentSnappingSettings();
-	if ( SnappingConfig.bEnableRotationGridSnapping )
+	if ( SnappingConfig.IsRotationGridSnappingActive() )
 	{
 		double SnapDelta = SnappingConfig.RotationGridAngles.Yaw;		// could use AxisIndex here?
 		if ( bRotationGridSizeIsExplicit )
@@ -2225,7 +2225,7 @@ bool UCombinedTransformGizmo::ScaleAxisDeltaSnapFunction(const double ScaleAxisD
 	if (!bSnapToScaleGrid) return false;
 
 	const FToolContextSnappingConfiguration SnappingConfig = GetGizmoManager()->GetContextQueriesAPI()->GetCurrentSnappingSettings();
-	if ( SnappingConfig.bEnableScaleGridSnapping )
+	if ( SnappingConfig.IsScaleGridSnappingActive() )
 	{
 		const double SnapDelta = SnappingConfig.ScaleGridSize;
 		SnappedAxisScaleDeltaOut = UE::Geometry::SnapToIncrement(ScaleAxisDelta, SnapDelta);

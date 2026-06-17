@@ -42,48 +42,16 @@ FString LexToString(EEndReplicationFlags EndReplicationFlags)
 		if (!Flags.IsEmpty()) { Flags += TEXT(','); };
 		Flags += TEXT("SkipPendingEndReplicationValidation");
 	}
-	
+	if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::ProxyReuse))
+	{
+		if (!Flags.IsEmpty()) { Flags += TEXT(','); };
+		Flags += TEXT("ProxyReuse");
+	}
+	if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::AllowAsyncStopReplication))
+	{
+		if (!Flags.IsEmpty()) { Flags += TEXT(','); };
+		Flags += TEXT("AllowAsyncStopReplication");
+	}
+
 	return Flags;
-}
-
-const TCHAR* LexToString(EReplicationBridgeDestroyInstanceReason Reason)
-{
-	switch (Reason)
-	{
-	case EReplicationBridgeDestroyInstanceReason::DoNotDestroy:
-	{
-		return TEXT("DoNotDestroy");
-	}
-	case EReplicationBridgeDestroyInstanceReason::TearOff:
-	{
-		return TEXT("TearOff");
-	}
-	case EReplicationBridgeDestroyInstanceReason::Destroy:
-	{
-		return TEXT("Destroy");
-	}
-	default:
-	{
-		return TEXT("[Invalid]");
-	}
-	}
-}
-
-const TCHAR* LexToString(EReplicationBridgeDestroyInstanceFlags DestroyFlags)
-{
-	switch (DestroyFlags)
-	{
-	case EReplicationBridgeDestroyInstanceFlags::None:
-	{
-		return TEXT("None");
-	}
-	case EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote:
-	{
-		return TEXT("AllowDestroyInstanceFromRemote");
-	}
-	default:
-	{
-		return TEXT("[Invalid]");
-	}
-	}
 }

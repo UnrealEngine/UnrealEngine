@@ -53,13 +53,13 @@ namespace EpicGames.Horde.Tests.Storage
 		{
 			BundleStorageNamespace storage = BundleStorageNamespace.CreateInMemory(NullLogger.Instance);
 
-			RefName refName = new RefName("test");
+			RefName refName = new("test");
 			await using IBlobWriter writer = storage.CreateBlobWriter(refName);
 
-			ChunkingOptions options = new ChunkingOptions();
+			ChunkingOptions options = new();
 			options.LeafOptions = new LeafChunkedDataNodeOptions(8, 8, 8);
 
-			using ChunkedDataWriter fileNodeWriter = new ChunkedDataWriter(writer, options);
+			using ChunkedDataWriter fileNodeWriter = new(writer, options);
 
 			ChunkedDataNode node;
 			ChunkedDataNodeRef nodeRef;
@@ -120,22 +120,23 @@ namespace EpicGames.Horde.Tests.Storage
 		{
 			BundleHeader oldHeader;
 			{
-				List<BlobType> types = new List<BlobType>();
-				types.Add(new BlobType(Guid.NewGuid(), 0));
+				List<BlobType> types = [new BlobType(Guid.NewGuid(), 0)];
 
-				List<BlobLocator> imports = new List<BlobLocator>();
-				imports.Add(new BlobLocator("import1"));
-				imports.Add(new BlobLocator("import2"));
+				List<BlobLocator> imports = [new BlobLocator("import1"), new BlobLocator("import2")];
 
-				List<BundleExport> exports = new List<BundleExport>();
-				exports.Add(new BundleExport(0, 0, 0, 2, new BundleExportRef[] { new BundleExportRef(0, 5), new BundleExportRef(0, 6) }));
-				exports.Add(new BundleExport(0, 1, 0, 3, new BundleExportRef[] { new BundleExportRef(-1, 0) }));
+				List<BundleExport> exports =
+				[
+					new BundleExport(0, 0, 0, 2, [new BundleExportRef(0, 5), new BundleExportRef(0, 6)]),
+					new BundleExport(0, 1, 0, 3, [new BundleExportRef(-1, 0)]),
+				];
 
-				List<BundlePacket> packets = new List<BundlePacket>();
-				packets.Add(new BundlePacket(BundleCompressionFormat.LZ4, 0, 20, 40));
-				packets.Add(new BundlePacket(BundleCompressionFormat.LZ4, 20, 10, 20));
+				List<BundlePacket> packets =
+				[
+					new BundlePacket(BundleCompressionFormat.LZ4, 0, 20, 40),
+					new BundlePacket(BundleCompressionFormat.LZ4, 20, 10, 20),
+				];
 
-				oldHeader = new BundleHeader(types.ToArray(), imports.ToArray(), exports.ToArray(), packets.ToArray());
+				oldHeader = new BundleHeader([.. types], [.. imports], [.. exports], [.. packets]);
 			}
 
 			byte[] serializedData = oldHeader.ToByteArray();
@@ -177,21 +178,21 @@ namespace EpicGames.Horde.Tests.Storage
 			IHashedBlobRef<DirectoryNode> rootRef;
 			await using (IBlobWriter writer = store.CreateBlobWriter())
 			{
-				DirectoryNode world = new DirectoryNode();
+				DirectoryNode world = new();
 				IHashedBlobRef<DirectoryNode> worldRef = await writer.WriteBlobAsync(world);
 
-				DirectoryNode hello = new DirectoryNode();
+				DirectoryNode hello = new();
 				hello.AddDirectory(new DirectoryEntry("world", 0, worldRef));
 				IHashedBlobRef<DirectoryNode> helloRef = await writer.WriteBlobAsync(hello);
 
-				DirectoryNode root = new DirectoryNode();
+				DirectoryNode root = new();
 				root.AddDirectory(new DirectoryEntry("hello", 0, helloRef));
 				rootRef = await writer.WriteBlobAsync(root);
 
 				await writer.FlushAsync();
 			}
 
-			RefName refName = new RefName("testref");
+			RefName refName = new("testref");
 			await store.AddRefAsync(refName, rootRef);
 
 			// Should be stored inline
@@ -229,22 +230,22 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task DedupTestsAsync()
 		{
-			BundleOptions bundleOptions = new BundleOptions();
+			BundleOptions bundleOptions = new();
 			bundleOptions.MaxBlobSize = 1;
 
 			BundleStorageNamespace storage = BundleStorageNamespace.CreateInMemory(bundleOptions, NullLogger.Instance);
 
 			await using (IBlobWriter writer = new DedupeBlobWriter(storage.CreateBlobWriter()))
 			{
-				DirectoryNode root = new DirectoryNode();
+				DirectoryNode root = new();
 				for (int idx = 1; idx <= 3; idx++)
 				{
-					DirectoryNode node = new DirectoryNode();
+					DirectoryNode node = new();
 					IHashedBlobRef<DirectoryNode> nodeRef = await writer.WriteBlobAsync(node);
 					root.AddDirectory(new DirectoryEntry($"node{idx}", 0, nodeRef));
 				}
 
-				RefName refName = new RefName("ref");
+				RefName refName = new("ref");
 				IHashedBlobRef<DirectoryNode> rootRef = await writer.WriteBlobAsync(root);
 				await storage.AddRefAsync(refName, rootRef);
 			}
@@ -257,12 +258,12 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task ReloadTestsAsync()
 		{
-			BundleOptions bundleOptions = new BundleOptions();
+			BundleOptions bundleOptions = new();
 			bundleOptions.MaxBlobSize = 1;
 
 			BundleStorageNamespace storage = BundleStorageNamespace.CreateInMemory(bundleOptions, NullLogger.Instance);
 
-			RefName refName = new RefName("ref");
+			RefName refName = new("ref");
 
 			{
 				await using (IBlobWriter writer = storage.CreateBlobWriter())
@@ -270,7 +271,7 @@ namespace EpicGames.Horde.Tests.Storage
 					IHashedBlobRef<DirectoryNode> rootRef = await writer.WriteBlobAsync(new DirectoryNode());
 					for (int idx = 4; idx >= 1; idx--)
 					{
-						DirectoryNode next = new DirectoryNode();
+						DirectoryNode next = new();
 						next.AddDirectory(new DirectoryEntry($"node{idx}", 0, rootRef));
 						rootRef = await writer.WriteBlobAsync(next);
 					}

@@ -11,10 +11,10 @@ public:
 	typedef FFastGeoComponentCluster Super;
 
 	/** Static type identifier for this element class */
-	static const FFastGeoElementType Type;
+	FASTGEOSTREAMING_API static const FFastGeoElementType Type;
 
 	FFastGeoHLOD(UFastGeoContainer* InOwner = nullptr, FName InName = NAME_None, FFastGeoElementType InType = Type);
-	~FFastGeoHLOD() {}
+	~FFastGeoHLOD() = default;
 
 	virtual bool IsVisible() const override { return bIsVisible; }
 
@@ -58,6 +58,16 @@ private:
 	// Persistent Data
 	bool bRequireWarmup;
 	FGuid SourceCellGuid;
-	FGuid StandaloneHLODGuid;
-	FGuid CustomHLODGuid;
+
+	enum class EHLODGuidType : uint8
+	{
+		None,
+		Standalone,
+		Custom
+	};
+	FGuid HLODGuid;
+	EHLODGuidType HLODGuidType = EHLODGuidType::None;
+
+	const FGuid& GetHLODGuid(EHLODGuidType InGuidType) const;
+	void SetHLODGuid(const FGuid& InGuid, EHLODGuidType InGuidType);
 };

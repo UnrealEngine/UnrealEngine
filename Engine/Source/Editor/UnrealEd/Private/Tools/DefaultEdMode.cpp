@@ -2,6 +2,7 @@
 
 #include "Tools/DefaultEdMode.h"
 
+#include "EditorModeManager.h"
 #include "EditorModes.h"
 #include "Textures/SlateIcon.h"
 #include "LevelEditorViewport.h"
@@ -21,6 +22,8 @@ public:
 		}
 		return false;
 	}
+	
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 };
 
 UEdModeDefault::UEdModeDefault()
@@ -54,11 +57,8 @@ namespace FAssetEdModes
 
 class FAssetEdModeWidgetHelper : public FLegacyEdModeWidgetHelper
 {
-public:
-	virtual bool ShouldDrawWidget() const override
-	{
-		return true;
-	}
+public:	
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 };
 
 UAssetEdModeDefault::UAssetEdModeDefault()

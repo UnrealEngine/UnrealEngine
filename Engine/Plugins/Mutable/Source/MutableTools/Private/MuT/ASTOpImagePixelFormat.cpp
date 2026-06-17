@@ -7,11 +7,12 @@
 #include "HAL/UnrealMemory.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/ImagePrivate.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpImageCompose.h"
+#include "MuT/ASTOpImageMultiCompose.h"
 #include "MuT/ASTOpImageMipmap.h"
 #include "MuT/ASTOpImagePatch.h"
 #include "MuT/ASTOpImageLayer.h"
@@ -57,11 +58,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImagePixelFormat::Hash() const
+	uint32 ASTOpImagePixelFormat::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Source.child().get());
-		hash_combine(res, Format);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		Result = HashCombineFast(Result, GetTypeHash(Format));
+		
+		return Result;
 	}
 
 
@@ -81,23 +85,26 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpImagePixelFormat::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpImagePixelFormat::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ImagePixelFormatArgs Args;
+			FOperation::ImagePixelFormatArgs Args;
 			FMemory::Memzero(Args);
 
 			Args.format = Format;
 			Args.formatIfAlpha = FormatIfAlpha;
-			if (Source) Args.source = Source->linkedAddress;
+			if (Source) 
+			{
+				Args.source = Source->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			//program.m_code.push_back(op);
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::IM_PIXELFORMAT);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 
 	}
@@ -107,11 +114,14 @@ namespace UE::Mutable::Private
 	{
 		UE::Mutable::Private::Ptr<ASTOp> NewOp;
 
-		// Skip this operation if the source op format is already the one we want.
+		// Skip this operation if the source op format if fixed and is already the one we want.
 		if (Source)
 		{
-			FImageDesc SourceDesc = Source->GetImageDesc();
-			if (SourceDesc.m_format==Format)
+			FGetImageDescContext Context;
+			FImageDesc SourceDesc = Source->GetImageDesc(false, &Context);
+
+			const bool bIsFixedFormat = SourceDesc.m_format == SourceDesc.FormatIfAlpha || SourceDesc.FormatIfAlpha == EImageFormat::None;
+			if (!Context.bIsFormatFromImageParameter && bIsFixedFormat && SourceDesc.m_format == Format)
 			{
 				NewOp = Source.child();
 			}
@@ -213,7 +223,7 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PLAINCOLOUR:
+		case EOpType::IM_PLAINCOLOR:
 		{
 			// Just make sure the format is the right one and forget the op
 			Ptr<ASTOpImagePlainColor> NewOp = UE::Mutable::Private::Clone<ASTOpImagePlainColor>(sourceAt);
@@ -271,8 +281,7 @@ namespace UE::Mutable::Private
 			res = Source.child()->GetImageDesc(returnBestOption, context);
 		}
 
-		if (FormatIfAlpha != EImageFormat::None
-			&&
+		if (FormatIfAlpha != EImageFormat::None &&
 			GetImageFormatData(res.m_format).Channels > 3)
 		{
 			res.m_format = FormatIfAlpha;
@@ -280,15 +289,24 @@ namespace UE::Mutable::Private
 		else
 		{
 			res.m_format = Format;
+			check(res.m_format != EImageFormat::None);
 		}
-		check(res.m_format != EImageFormat::None);
 
+		if (FormatIfAlpha != EImageFormat::None &&
+			res.FormatIfAlpha != EImageFormat::None)
+		{
+			res.FormatIfAlpha = FormatIfAlpha;
+		}
+		else
+		{
+			res.FormatIfAlpha = EImageFormat::None;
+		}
+
+		// Format overriden by current op.
+		context->bIsFormatFromImageParameter = false;
 
 		// Cache the result
-		if (context)
-		{
-			context->m_results.Add(this, res);
-		}
+		context->m_results.Add(this, res);
 
 		return res;
 	}
@@ -303,12 +321,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool ASTOpImagePixelFormat::IsImagePlainConstant(FVector4f& colour) const
+	bool ASTOpImagePixelFormat::IsImagePlainConstant(FVector4f& color) const
 	{
 		bool res = false;
 		if (Source.child())
 		{
-			Source.child()->IsImagePlainConstant(colour);
+			Source.child()->IsImagePlainConstant(color);
 		}
 		return res;
 	}
@@ -434,6 +452,31 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+		case EOpType::IM_MULTICOMPOSE:
+		{
+			if (isBlockFormat)
+			{
+				// Since blocks can be resized at runtime anyway, push the format down and rely on reformatting on the fly if necessary.
+
+				// We move the format down the two paths
+				Ptr<ASTOpImageMultiCompose> newOp = UE::Mutable::Private::Clone<ASTOpImageMultiCompose>(at);
+
+				// TODO: We have to make sure we don't end up with two different formats if
+				// there is an formatIfAlpha
+
+				Ptr<ASTOp> BaseOp = newOp->Base.child();
+				newOp->Base = Visit(BaseOp, currentFormatOp);
+
+				// TODO: Do not force a format to the Source Image it's from a TextureParameter
+				Ptr<ASTOp> SourceImageOp = newOp->SourceImage.child();
+				newOp->SourceImage = Visit(SourceImageOp, currentFormatOp);
+
+				newAt = newOp;
+			}
+
+			break;
+		}
+
 		case EOpType::IM_PATCH:
 		{
 			if (isBlockFormat)
@@ -503,7 +546,7 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_LAYERCOLOUR:
+		case EOpType::IM_LAYERCOLOR:
 		{
 			if (GetOpToolsDesc(at->GetOpType()).bSupportedBasePixelFormats[(size_t)format])
 			{

@@ -379,7 +379,7 @@ void UMLAdapterAgent::SetAvatar(AActor* InAvatar)
 
 	if (InAvatar != nullptr && IsSuitableAvatar(*InAvatar) == false)
 	{
-		UE_LOG(LogMLAdapter, Log, TEXT("SetAvatar was called for agent %u but %s is not a valid avatar (required avatar class %s)"),
+		UE_LOGF(LogMLAdapter, Log, "SetAvatar was called for agent %u but %ls is not a valid avatar (required avatar class %ls)",
 			AgentID, *InAvatar->GetName(), *GetNameSafe(AvatarClass));
 		return;
 	}

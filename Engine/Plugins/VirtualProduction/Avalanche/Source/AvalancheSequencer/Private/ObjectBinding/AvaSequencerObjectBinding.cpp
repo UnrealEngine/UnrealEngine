@@ -32,6 +32,25 @@ FText FAvaSequencerObjectBinding::GetDisplayName() const
 
 void FAvaSequencerObjectBinding::BuildSequencerAddMenu(FMenuBuilder& OutMenuBuilder)
 {
+	const TSharedPtr<ISequencer> Sequencer = SequencerWeak.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<IToolkitHost> ToolkitHost = Sequencer->GetToolkitHost();
+	if (!ToolkitHost.IsValid())
+	{
+		return;
+	}
+
+	// Skip menu extension if the actor selection is the global actor selection, as this is already handled by FLevelSequenceEditorActorBinding
+	USelection* const ActorSelection = ToolkitHost->GetEditorModeManager().GetSelectedActors();
+	if (!ActorSelection || ActorSelection == GEditor->GetSelectedActors())
+	{
+		return;
+	}
+
 	OutMenuBuilder.AddSubMenu(
 		LOCTEXT("AddActor_Label", "Add Actor Track"),
 		LOCTEXT("AddActor_ToolTip", "Allow sequencer to possess an actor that already exists in the current level."),

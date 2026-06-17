@@ -2,19 +2,23 @@
 #pragma once
 
 #include "Containers/Map.h"
+#include "DocumentTemplates/MetasoundFrontendDocumentVertexTemplate.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "MetasoundFrontendDocumentCacheInterface.h"
 #include "MetasoundDataReference.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentModifyDelegates.h"
+#include "MetasoundFrontendGraphLayer.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundFrontendTransform.h"
 #include "MetasoundLiteral.h"
 #include "MetasoundOperatorSettings.h"
 #include "MetasoundVertex.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/StructView.h"
 #include "Templates/Function.h"
+#include "UObject/Class.h"
 #include "UObject/ScriptInterface.h"
 
 #include "MetasoundFrontendDocumentBuilder.generated.h"
@@ -23,6 +27,7 @@
 
 
 // Forward Declarations
+struct FMetaSoundFrontendDocumentTemplate;
 class FMetasoundAssetBase;
 
 
@@ -30,12 +35,18 @@ namespace Metasound::Frontend
 {
 	// Forward Declarations
 	class INodeTemplate;
-
+	class INodeUpdateTransform;
+	struct FMetaSoundClassInfo;
 	using FNodePredicateFunctionRef = TFunctionRef<bool(const FMetasoundFrontendNode&)>;
 	using FConstClassAndNodeFunctionRef = TFunctionRef<void(const FMetasoundFrontendClass&, const FMetasoundFrontendNode&)>;
 	using FConstClassAndNodeAndPageIDFunctionRef = TFunctionRef<void(const FMetasoundFrontendClass&, const FMetasoundFrontendNode&, const FGuid&)>;
 	using FFinalizeNodeFunctionRef = TFunctionRef<void(FMetasoundFrontendNode&, const Metasound::Frontend::FNodeRegistryKey&)>;
+	using FVertexNameAndType = TTuple<FName, FName>;
 
+	namespace NodeReplacement
+	{
+		struct FNodeInstanceReplacementData;
+	}
 	enum class EInvalidEdgeReason : uint8
 	{
 		None = 0,
@@ -98,18 +109,6 @@ namespace Metasound::Frontend
 		// Optional builder to copy node ids from instead of regenerating
 		const FMetaSoundFrontendDocumentBuilder* ReferencedBuilder = nullptr;
 	};
-
-#if WITH_EDITORONLY_DATA
-	enum class UE_EXPERIMENTAL(5.7, "Node update transforms are experimental") UE_API EAutoUpdateEligibility : uint8
-	{
-		None = 0,
-		Ineligible,
-		Eligible_MinorVersionUpdate,
-		Eligible_InterfaceChange,
-		Eligible_NodeUpdateTransform,
-		COUNT
-	};
-#endif // WITH_EDITORONLY_DATA
 } // namespace Metasound::Frontend
 
 
@@ -122,9 +121,6 @@ class UMetaSoundBuilderDocument : public UObject, public IMetaSoundDocumentInter
 
 public:
 	UE_API UMetaSoundBuilderDocument(const FObjectInitializer& ObjectInitializer);
-
-	UE_DEPRECATED(5.5, "Use overload supplying MetaSound to copy (builder documents no longer supported for cases outside of cloned document registration.")
-	static UE_API UMetaSoundBuilderDocument& Create(const UClass& InBuilderClass);
 
 	// Create and return a valid builder document which copies the provided interface's document & class
 	static UE_API UMetaSoundBuilderDocument& Create(const IMetaSoundDocumentInterface& InDocToCopy);
@@ -151,6 +147,21 @@ public:
 
 private:
 	UE_API virtual FMetasoundFrontendDocument& GetDocument() override;
+
+#if WITH_EDITORONLY_DATA
+	// Convenience template function for attempting to get the underlying pointer of the set configuration.
+	// If the provided configuration type is not that which the current document is set to or no configuration
+	// is set, returns null.
+	template<typename TTemplateType>
+	TTemplateType* GetTemplateAs()
+	{
+		return GetDocument().Template.GetMutablePtr<TTemplateType>();
+	}
+
+	template<typename TTemplateType>
+	UE_DEPRECATED(5.8, "Use GetTemplateAs() instead")
+	TTemplateType* GetDocumentConfigurationAs() { return GetTemplateAs<TTemplateType>(); }
+#endif // WITH_EDITORONLY_DATA
 
 	UE_API virtual void OnBeginActiveBuilder() override;
 	UE_API virtual void OnFinishActiveBuilder() override;
@@ -234,9 +245,11 @@ public:
 	// Adds a graph page to the given builder's document
 	UE_API const FMetasoundFrontendGraph& AddGraphPage(const FGuid& InPageID, bool bDuplicateLastGraph, bool bSetAsBuildGraph = true);
 
-	// Apply the registered node update transform to all nodes of the given dependency
-	UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
-	UE_API void ApplyDependencyUpdateTransform(const Metasound::Frontend::FNodeClassRegistryKey& InNodeClassKey);
+	// Applying node instance replacement data for node update transforms/autoupdate 
+	UE_INTERNAL void ApplyNodeInstanceReplacementData(Metasound::Frontend::NodeReplacement::FNodeInstanceReplacementData&& InInstanceData,  const FGuid& InNodeID, const FGuid* InPageID = nullptr, TArray<Metasound::Frontend::FVertexNameAndType>* OutDisconnectedInputs=nullptr, TArray<Metasound::Frontend::FVertexNameAndType>* OutDisconnectedOutputs=nullptr);
+
+	// Capture node replacement data for the existing node (connections, defaults, configuration, etc.)
+	UE_INTERNAL Metasound::Frontend::NodeReplacement::FNodeInstanceReplacementData CaptureNodeInstanceReplacementData(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
@@ -250,36 +263,43 @@ public:
 	UE_API bool CanAddEdge(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID = nullptr) const;
 
 #if WITH_EDITORONLY_DATA
-	// Returns whether the node is eligible for auto-updating and reason for eligibility (i.e.
-	// has undergone minor version revision, node update transform found,
-	// or the interface has changed, but no higher major revision is available).
-	// Can return eligible if the interface has changed but with only cosmetic
+	// Returns whether the node is eligible for auto-updating. Eligibility reasons include
+	// minor version revision, node update transform found,
+	// or the interface has changed, but no higher major revision is available.
+	// Can return true if the interface has changed but with only cosmetic
 	// differences (ex. DisplayName only used in editor) but no runtime
 	// behavior has been modified.
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-	UE_INTERNAL UE_API Metasound::Frontend::EAutoUpdateEligibility CanAutoUpdate(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
+	UE_INTERNAL UE_API bool CanAutoUpdate(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
 	// Clears document completely of all graph page data (nodes, edges, & member metadata), dependencies,
 	// interfaces, member metadata, preset state, etc. Leaves ClassMetadata intact. Reloads the builder state,
-	// so external delegates must be relinked if desired.
+	// so external delegates must be relinked if desired. NOTE: Template struct is not cleared and must be managed
+	// by separate API call (see SetTemplate').
 	UE_API void ClearDocument(TSharedRef<Metasound::Frontend::FDocumentModifyDelegates> ModifyDelegates);
-
-	UE_DEPRECATED(5.5, "Use ClearDocument instead")
-	void ClearGraph() {  }
 
 #if WITH_EDITORONLY_DATA
 	UE_API bool ClearMemberMetadata(const FGuid& InMemberID);
 #endif // WITH_EDITORONLY_DATA
 
+	UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")
+	UE_API bool ConfigureDocument();
+
+	UE_API bool ConformObjectToDocument();
+
 	UE_API bool ContainsDependencyOfType(EMetasoundFrontendClassType ClassType) const;
 	UE_API bool ContainsEdge(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID = nullptr) const;
 	UE_API bool ContainsNode(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
 
+	UE_DEPRECATED(5.8, "Use SetTemplate instead")
 	UE_API bool ConvertFromPreset();
-	UE_DEPRECATED(5.7, "Use the ConvertToPreset which takes in a builder")
+
+	UE_DEPRECATED(5.8, "Use SetTemplate instead")
 	UE_API bool ConvertToPreset(const FMetasoundFrontendDocument& InReferencedDocument, TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> ModifyDelegates = { });
+
+	UE_DEPRECATED(5.8, "Use SetTemplate instead")
 	UE_API bool ConvertToPreset(const FMetaSoundFrontendDocumentBuilder& InReferencedDocumentBuilder, TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> ModifyDelegates = { });
 	
 
@@ -287,6 +307,8 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	
 #if WITH_EDITORONLY_DATA
+	// Returns whether the node's interface is functionally the same as the node's class interface.
+	UE_INTERNAL bool NodeInterfaceMatchesClassInterface(const FGuid& InNodeID, const FGuid& InPageID) const;
 	// Fills out the provided ClassInterfaceUpdate struct with the differences between
 	// the registry's version of the class interface and that of the node.
 	// Returns whether or not the interface was found in the registry.
@@ -296,12 +318,6 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	UE_API const FMetasoundFrontendClassInput* DuplicateGraphInput(FName ExistingName, FName NewName);
 	UE_API const FMetasoundFrontendClassOutput* DuplicateGraphOutput(FName ExistingName, FName NewName);
 	UE_API const FMetasoundFrontendVariable* DuplicateGraphVariable(FName ExistingName, FName NewName, const FGuid* InPageID = nullptr);
-
-	UE_DEPRECATED(5.6, "Use the duplicate overload that supplies existing name and new name and returns input")
-	UE_API const FMetasoundFrontendNode* DuplicateGraphInput(const FMetasoundFrontendClassInput& InClassInput, const FName InName, const FGuid* InPageID = nullptr);
-
-	UE_DEPRECATED(5.6, "Use the duplicate overload that supplies existing name and new name and returns output")
-	UE_API const FMetasoundFrontendNode* DuplicateGraphOutput(const FMetasoundFrontendClassOutput& InClassOutput, const FName InName, const FGuid* InPageID = nullptr);
 
 	TConstStructView<FMetasoundFrontendClassInterface> FindClassInterfaceOverride(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
 
@@ -315,7 +331,10 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	UE_API UMetaSoundFrontendMemberMetadata* FindMemberMetadata(const FGuid& InMemberID) const;
 #endif // WITH_EDITORONLY_DATA
 
+	UE_DEPRECATED(5.8, "Direct access to IInterfaceRegistryEntry is deprecated as it is not thread safe. Must now get copy of interface directly from the InterfaceRegistry.")
 	static UE_API bool FindDeclaredInterfaces(const FMetasoundFrontendDocument& InDocument, TArray<const Metasound::Frontend::IInterfaceRegistryEntry*>& OutInterfaces);
+
+	UE_DEPRECATED(5.8, "Direct access to IInterfaceRegistryEntry is deprecated as it is not thread safe. Must now get copy of interface directly from the InterfaceRegistry.")
 	UE_API bool FindDeclaredInterfaces(TArray<const Metasound::Frontend::IInterfaceRegistryEntry*>& OutInterfaces) const;
 
 	UE_API const FMetasoundFrontendClass* FindDependency(const FGuid& InClassID) const;
@@ -375,15 +394,80 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	UE_API TArray<const FMetasoundFrontendVertex*> FindNodeOutputs(const FGuid& InNodeID, FName TypeName = FName(), const FGuid* InPageID = nullptr) const;
 	UE_API const FMetasoundFrontendVertex* FindNodeOutputConnectedToNodeInput(const FGuid& InInputNodeID, const FGuid& InInputVertexID, const FMetasoundFrontendNode** ConnectedOutputNode = nullptr, const FGuid* InPageID = nullptr) const;
 
-	// Return the index of the given page in the document's PagedGraphs array 
-	UE_API int32 FindPageIndex(const FGuid& InPageID) const;
+	// Return the index of the given page in the document's PagedGraphs array. Returns
+	// INDEX_NONE in document where the given graph with the provided PageID is not found.
+	UE_API int32 FindGraphPageIndex(const FGuid& InPageID) const;
+
+	UE_DEPRECATED(5.8, "Use 'FindGraphPageIndex' instead")
+	int32 FindPageIndex(const FGuid& InPageID) const { return FindGraphPageIndex(InPageID); }
 
 	UE_API const FMetasoundFrontendDocument& GetConstDocumentChecked() const;
+
+	// Convenience function for attempting to get the underlying mutable
+	// document template vertex metadata. If the provided template vertex type
+	// is not that which the current document is set to or no document template is
+	// set, returns null.
+	template<typename TVertexMetadataType>
+	UE_INTERNAL TVertexMetadataType* FindVertexMetadata(const FGuid& InNodeID) const
+	{
+		using namespace Metasound::Frontend;
+
+		if (FDocumentVertexTemplate* Template = GetDocumentChecked().Template.GetMutablePtr<FDocumentVertexTemplate>())
+		{
+			return Template->FindVertexMetadata<TVertexMetadataType>(InNodeID);
+		}
+
+		return nullptr;
+	}
+
+	// Convenience function for attempting to get the underlying mutable
+	// document template vertex metadata. If the provided template vertex type
+	// is not that which the current document is set to or no document template is
+	// set, returns null.
+	template<typename TVertexMetadataType>
+	UE_INTERNAL const TVertexMetadataType* FindConstVertexMetadata(const FGuid& InNodeID) const
+	{
+		using namespace Metasound::Frontend;
+
+		if (const FDocumentVertexTemplate* Template = GetConstDocumentTemplate().GetPtr<FDocumentVertexTemplate>())
+		{
+			return Template->FindConstVertexMetadata<TVertexMetadataType>(InNodeID);
+		}
+
+		return nullptr;
+	}
+
+#if WITH_EDITOR
+	// Returns mutable struct view of document template if set. Internal use only to avoid
+	// writing against struct members in invalid or dangerous, non-editor contexts (use
+	// 'SetTemplate' instead for most script or edit-time applications).
+	UE_API TStructView<FMetaSoundFrontendDocumentTemplate> GetDocumentTemplate() const;
+
+	// Soft deprecated. To be deprecated in subsequent change.
+	UE_API TStructView<FMetaSoundFrontendDocumentTemplate> GetDocumentConfiguration() const;
+#endif // WITH_EDITOR
+
+	// Returns struct view of document template if set.
+	UE_API TConstStructView<FMetaSoundFrontendDocumentTemplate> GetConstDocumentTemplate() const;
+
+	UE_DEPRECATED(5.8, "Use GetConstDocumentTemplate() instead")
+	TConstStructView<FMetaSoundFrontendDocumentTemplate> GetConstDocumentConfiguration() const { return GetConstDocumentTemplate(); }
+
+	// Convenience template function for attempting to get the underlying const pointer of the set configuration.
+	// If the provided configuration type is not that which the current document is set to or no configuration
+	// is set, returns null.
+	template<typename TTemplateType>
+	const TTemplateType* GetConstTemplateAs() const
+	{
+		return GetConstDocumentTemplate().GetPtr<TTemplateType>();
+	}
+
+	template<typename TTemplateType>
+	UE_DEPRECATED(5.8, "Use GetConstTemplateAs() instead")
+	const TTemplateType* GetConstDocumentConfigurationAs() const { return GetConstTemplateAs<TTemplateType>(); }
+
 	UE_API const IMetaSoundDocumentInterface& GetConstDocumentInterfaceChecked() const;
 	UE_API const FString GetDebugName() const;
-
-	UE_DEPRECATED(5.5, "Use GetConstDocumentChecked() instead")
-	UE_API const FMetasoundFrontendDocument& GetDocument() const;
 
 	// The graph ID used when requests are made to mutate specific paged graph topology (ex. adding or removing nodes or edges)
 	UE_API const FGuid& GetBuildPageID() const;
@@ -415,31 +499,29 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	// asset validation errors.
 	UE_API FMetasoundFrontendClassName GenerateNewClassName();
 
-	UE_API Metasound::Frontend::FDocumentModifyDelegates& GetDocumentDelegates();
+	UE_API FName GenerateUniqueInputName(const FString& InBaseName) const;
+	UE_API FName GenerateUniqueOutputName(const FString& InBaseName) const;
+	UE_API FName GenerateUniqueVariableName(const FString& InBaseName) const;
 
-	UE_DEPRECATED(5.5, "Use GetConstDocumentInterfaceChecked instead")
-	UE_API const IMetaSoundDocumentInterface& GetDocumentInterface() const;
+	UE_API Metasound::Frontend::FDocumentModifyDelegates& GetDocumentDelegates();
 
 	// Path for document object provided at construction time. Cached on builder as a useful means of debugging
 	// and enables weak reference removal from the builder registry should the object be mid-destruction.
 	UE_API const FTopLevelAssetPath& GetHintPath() const;
 
 	UE_API FMetasoundAssetBase& GetMetasoundAsset() const;
-	
-	// Get the asset referenced by this builder's preset asset, nullptr if builder is not a preset.
+
+	UE_DEPRECATED(5.8, "Use Template API to access configuration as type FMetaSoundFrontendPresetTemplate and use the 'Parent' property directly.")
 	UE_API FMetasoundAssetBase* GetReferencedPresetAsset() const;
 
 	UE_API int32 GetTransactionCount() const;
 
 	UE_API TArray<const FMetasoundFrontendNode*> GetGraphInputTemplateNodes(FName InInputName, const FGuid* InPageID = nullptr);
 
-	// If graph is set to be a preset, returns set of graph input names inheriting default data from the referenced graph. If not a preset, returns null.
+	UE_DEPRECATED(5.8, "Input inheritance data is now stored on MetaSound Preset template metadata.")
 	UE_API const TSet<FName>* GetGraphInputsInheritingDefault() const;
 
 	UE_API EMetasoundFrontendVertexAccessType GetNodeInputAccessType(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr) const;
-
-	UE_DEPRECATED(5.5, "Use FindNodeInputClass overloads instead and use GetDefaults() on result (now supports page values)")
-	UE_API const FMetasoundFrontendLiteral* GetNodeInputClassDefault(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr) const;
 
 #if WITH_EDITORONLY_DATA
 	// Returns friendly name of the given node input vertex. Unlike a straight look-up of the vertex metadata value, this
@@ -453,9 +535,6 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	UE_API FText GetNodeOutputDisplayName(const FGuid& InNodeID, const FName VertexName, const FGuid* InPageID = nullptr) const;
 #endif // WITH_EDITORONLY_DATA
 
-	UE_DEPRECATED(5.5, "Use FindNodeInputDefault and returned struct Value member instead")
-	UE_API const FMetasoundFrontendLiteral* GetNodeInputDefault(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr) const;
-
 	UE_API EMetasoundFrontendVertexAccessType GetNodeOutputAccessType(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr) const;
 
 #if WITH_EDITORONLY_DATA
@@ -468,6 +547,11 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	// Returns the default value set for the variable with the given name on the given page.
 	UE_API const FMetasoundFrontendLiteral* GetGraphVariableDefault(FName InputName, const FGuid* InPageID = nullptr) const;
 
+#if WITH_EDITORONLY_DATA
+	// If PageID set, returns whether or not the given page is editable.  If no page ID is set, returns whether graph with set build ID is editable.
+	UE_API bool GetIsGraphEditable(const FGuid* InPageID = nullptr) const;
+#endif // WITH_EDITORONLY_DATA
+
 	// Initializes the builder's document, using the (optional) provided document template, (optional) class name, and (optionally) whether or not to reset the existing class version.
 	UE_API void InitDocument(const FMetasoundFrontendDocument* InDocumentTemplate = nullptr, const FMetasoundFrontendClassName* InNewClassName = nullptr, bool bResetVersion = true);
 
@@ -477,10 +561,24 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	UE_API void InitNodeLocations();
 
-	UE_DEPRECATED(5.5, "Use invalidate overload that is provided new version of modify delegates")
-	void InvalidateCache() { }
+	// Whether or not the builder is actively configuring or re-configuring its document.
+	UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")
+	UE_API bool IsConfiguringDocument() const;
 
 	UE_API bool IsDependencyReferenced(const FGuid& InClassID) const;
+
+	// Determines if the builder is configured the given template type
+	template<typename TTemplateType>
+	const bool IsDocumentConfiguredBy() const
+	{
+		if (const UScriptStruct* Struct = GetConstDocumentChecked().Template.GetScriptStruct())
+		{
+			return Struct->IsChildOf(TTemplateType::StaticStruct());
+		}
+
+		return false;
+	}
+
 	UE_API bool IsNodeInputConnected(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr) const;
 	UE_API bool IsNodeInputConnectionUserModifiable(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr) const;
 	UE_API bool IsNodeOutputConnected(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr) const;
@@ -507,11 +605,6 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	UE_API void IterateNodesByClassType(Metasound::Frontend::FConstClassAndNodeFunctionRef Func, EMetasoundFrontendClassType ClassType, const FGuid* InPageID = nullptr) const;
 
 	UE_API bool ModifyInterfaces(Metasound::Frontend::FModifyInterfaceOptions&& InOptions);
-
-	UE_DEPRECATED(5.5,
-		"Cache invalidation may require new copy of delegates. In addition, re-priming is discouraged. "
-		"To enforce this, new recommended pattern is to construct a new builder instead")
-	UE_API void ReloadCache();
 
 	// Removes all dependencies with the given ClassID. Removes any nodes (and corresponding edges) remaining in any MetaSound paged graphs.
 	UE_API bool RemoveDependency(const FGuid& InClassID);
@@ -554,32 +647,28 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	UE_API void Reload(TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> Delegates = {}, bool bPrimeCache = false);
 
-#if WITH_EDITORONLY_DATA
-	UE_API bool RemoveGraphInputDefault(FName InputName, const FGuid& InPageID, bool bClearInheritsDefault = true);
-#endif // WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "Input inheritance data is now cached in MetaSound Preset template vertex metadata.  No need to call directly here. Use overload without 'bClearInheritsDefault' parameter.")
+	UE_API bool RemoveGraphInputDefault(FName InputName, const FGuid& InPageID, bool bClearInheritsDefault);
+	UE_API bool RemoveGraphInputDefault(FName InputName, const FGuid& InPageID);
+	// Internal function to remove graph input default for cook. Same as RemoveGraphInputDefault but removing the default page input default is allowed.
+	UE_INTERNAL UE_API bool StripGraphInputDefault(FName InputName, const FGuid& InPageID);
 
 	UE_API bool RemoveNodeInputDefault(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr);
 	UE_API bool RemoveUnusedDependencies();
 
-	UE_DEPRECATED(5.5, "Use GenerateNewClassName instead")
-	UE_API bool RenameRootGraphClass(const FMetasoundFrontendClassName& InName);
-	
-	using FVertexNameAndType = TTuple<FName, FName>;
 	// Replaces existing dependency with a new one. Removes all nodes using this class, and readds nodes with new class, 
 	// trying to maintain existing connections (based on name/data type) and data. 
 	// Optionally report disconnected inputs and outputs
-	UE_API bool ReplaceDependency(const Metasound::Frontend::FNodeClassRegistryKey& OldClass, const Metasound::Frontend::FNodeClassRegistryKey& NewClass, TArray<FVertexNameAndType>* OutDisconnectedInputs = nullptr, TArray<FVertexNameAndType>* OutDisconnectedOutputs = nullptr);
+	UE_API bool ReplaceDependency(const Metasound::Frontend::FNodeClassRegistryKey& OldClass, const Metasound::Frontend::FNodeClassRegistryKey& NewClass, TArray<Metasound::Frontend::FVertexNameAndType>* OutDisconnectedInputs = nullptr, TArray<Metasound::Frontend::FVertexNameAndType>* OutDisconnectedOutputs = nullptr);
 
-#if WITH_EDITORONLY_DATA
 	UE_API bool ResetGraphInputDefault(FName InputName);
-
+#if WITH_EDITORONLY_DATA
 	// Removes all graph pages except the default.  If bClearDefaultPage is true, clears the default graph page implementation.
 	UE_API void ResetGraphPages(bool bClearDefaultGraph);
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 	UE_API void SetAuthor(const FString& InAuthor);
-
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -591,6 +680,54 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	// API (exposed as a mechanism for mutating via controllers while deprecating.  Option will be removed
 	// in a future build).
 	UE_API bool SetBuildPageID(const FGuid& InBuildPageID, bool bBroadcastDelegate = true);
+#endif // WITH_EDITORONLY_DATA
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	// Sets the entire internal configuration with that provided.
+	UE_API void SetTemplate(TInstancedStruct<FMetaSoundFrontendDocumentTemplate> InConfig);
+
+	UE_DEPRECATED(5.8, "Use SetTemplate() instead")
+	void SetDocumentConfiguration(TInstancedStruct<FMetaSoundFrontendDocumentTemplate> InConfig) { SetTemplate(MoveTemp(InConfig)); }
+
+	// Update the given document template inline using the internal struct view passed to a given function.
+	UE_API void SetTemplateProperties(TFunctionRef<void(TStructView<FMetaSoundFrontendDocumentTemplate>)> SetPropertyFunction);
+
+	UE_DEPRECATED(5.8, "Use SetTemplateProperties() instead")
+	void SetDocumentConfigurationProperties(TFunctionRef<void(TStructView<FMetaSoundFrontendDocumentTemplate>)> SetPropertyFunction) { SetTemplateProperties(SetPropertyFunction); }
+
+	// If struct type of function coincides with that of the given builder's MetaSound configuration, sets
+	// the given document template properties inline using the internal struct view passed to a given
+	// function. Returns true if set function successfully executed, false if not.
+	template <typename TConfig>
+	bool SetTemplateProperties(TFunctionRef<void(TConfig&)> SetPropertyFunction)
+	{
+		bool bSucceeded = false;
+
+		const UScriptStruct* ScriptStruct = GetConstDocumentTemplate().GetScriptStruct();
+		if (ScriptStruct && ScriptStruct->IsChildOf(TConfig::StaticStruct()))
+		{
+			SetTemplateProperties([&SetPropertyFunction, &bSucceeded](TStructView<FMetaSoundFrontendDocumentTemplate> Config)
+			{
+				if (TConfig* ConfigPtr = Config.GetPtr<TConfig>())
+				{
+					SetPropertyFunction(*ConfigPtr);
+					bSucceeded = true;
+				}
+			});
+		}
+
+		return bSucceeded;
+	}
+
+	template <typename TConfig>
+	UE_DEPRECATED(5.8, "Use SetTemplateProperties() instead")
+	bool SetDocumentConfigurationProperties(TFunctionRef<void(TConfig&)> SetPropertyFunction) { return SetTemplateProperties<TConfig>(SetPropertyFunction); }
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+#if WITH_EDITORONLY_DATA
+	// If page ID is provided, updates the graph's editable flag to the given value. If no page ID is provided,
+	// sets *all* paged graph fields to the given value.
+	UE_API void SetIsGraphEditable(bool bIsEditable, const FGuid* PageID = nullptr) const;
 
 	// Sets the given input`s IsAdvancedDisplay state. AdvancedDisplay pins are hidden in the node by default.
 	// returns true if state was changed.
@@ -607,8 +744,10 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	// already the given DataType.
 	UE_API bool SetGraphInputDataType(FName InputName, FName DataType);
 
-	UE_API bool SetGraphInputDefault(FName InputName, FMetasoundFrontendLiteral InDefaultLiteral, const FGuid* InPageID = nullptr);
-	UE_API bool SetGraphInputDefaults(FName InputName, TArray<FMetasoundFrontendClassInputDefault> Defaults);
+	// Set the given graph input's default(s).
+	// Change type can be optionally passed in so the on input changed delegate can report the context, since a set can be used to perform remove/reset operations.
+	UE_API bool SetGraphInputDefault(FName InputName, FMetasoundFrontendLiteral InDefaultLiteral, const FGuid* InPageID = nullptr, EMetaSoundLiteralChangeType InChangeType = EMetaSoundLiteralChangeType::Set);
+	UE_API bool SetGraphInputDefaults(FName InputName, TArray<FMetasoundFrontendClassInputDefault> Defaults, EMetaSoundLiteralChangeType InChangeType = EMetaSoundLiteralChangeType::Set);
 
 #if WITH_EDITORONLY_DATA
 	// Sets the graph input's description. Returns true if found and set, false if not.
@@ -618,10 +757,10 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	UE_API bool SetGraphInputDisplayName(FName InputName, FText DisplayName);
 #endif // WITH_EDITORONLY_DATA
 
-	// Sets whether or not graph input inherits default.  By default, updates only if graph is marked as a preset.
-	// Optionally, if bForceUpdate is set, updates inheritance even if not a preset (primarily for clearing flag
-	// if non-preset has unnecessary data).
+	UE_DEPRECATED(5.8, "Input inheritance information moved to preset document template")
 	UE_API bool SetGraphInputInheritsDefault(FName InName, bool bInputInheritsDefault, bool bForceUpdate = false);
+
+	UE_DEPRECATED(5.8, "Input inheritance information moved to preset document template")
 	UE_API bool SetGraphInputsInheritingDefault(TSet<FName>&& InNames);
 
 	// Sets a given graph input's name to a new name. Succeeds if the graph output exists and the new name is set (or is the same as the old name).
@@ -709,8 +848,6 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	UE_API bool SetNodeInputDefault(const FGuid& InNodeID, const FGuid& InVertexID, const FMetasoundFrontendLiteral& InLiteral, const FGuid* InPageID = nullptr);
 	
-	UE_INTERNAL void SetPresetFlags(bool bIsPreset=true);
-
 	// Sets the document's version number.  Should only be called by document versioning.
 	UE_API void SetVersionNumber(const FMetasoundFrontendVersionNumber& InDocumentVersionNumber);
 
@@ -735,10 +872,6 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	// replacing nodes with other, registry-defined concrete node class instances. Returns true if any template nodes were processed.
 	UE_API bool TransformTemplateNodes();
 
-	// Versions legacy document members that contained interface information
-	UE_DEPRECATED(5.5, "Moved to internally implemented versioning logic")
-	UE_API bool VersionInterfaces();
-
 	// Struct enabling property migration of data that must be applied prior to versioning logic
 	struct IPropertyVersionTransform
 	{
@@ -753,7 +886,11 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	};
 #endif // WITH_EDITORONLY_DATA
 
+	UE_API const FTopLevelAssetPath GetBuilderClassPath() const;
+
 private:
+	bool bInTemplateScope = false;
+
 	using FFinalizeNodeFunctionRef = TFunctionRef<void(FMetasoundFrontendNode&, const Metasound::Frontend::FNodeRegistryKey&)>;
 
 	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration(const FMetasoundFrontendClassMetadata& InClassMetadata) const;
@@ -765,47 +902,6 @@ private:
 	FMetasoundFrontendNode* AddNodeInternal(const Metasound::Frontend::FNodeRegistryKey& InClassKey, FFinalizeNodeFunctionRef FinalizeNode, const FGuid& InPageID, FGuid InNodeID = FGuid::NewGuid(), int32* NewNodeIndex = nullptr);
 
 	const FMetasoundFrontendNode* AddNodeByClassInternal(FMetasoundFrontendClass&& InClass, FGuid InNodeID, const FGuid* InPageID);
-
-	struct FInputConnectionInfo
-	{
-		// Handle of connected output vertex
-		FMetasoundFrontendVertexHandle ConnectedOutput;
-		// Name and data type of node input vertex
-		FName Name;
-		FName DataType;
-		FMetasoundFrontendLiteral DefaultValue;
-		bool bLiteralSet = false;
-	};
-
-	struct FOutputConnectionInfo
-	{
-		// Handles of connected input vertices
-		TArray<FMetasoundFrontendVertexHandle> ConnectedInputs;
-		// Name and data type of node output vertex
-		FName Name;
-		FName DataType;
-	};
-
-	// Map of input name/type to input info
-	using FInputConnections = TMap<FVertexNameAndType, FInputConnectionInfo>;
-	// Map of output name/type to connected inputs
-	using FOutputConnections = TMap<FVertexNameAndType, FOutputConnectionInfo>;
-	struct FNodeInstanceReplacementData
-	{
-#if WITH_EDITOR
-		FMetasoundFrontendNodeStyle Style;
-#endif // WITH_EDITOR
-
-		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration;
-		TInstancedStruct<FMetasoundFrontendClassInterface> ClassInterfaceOverride;
-		FInputConnections InputConnections;
-		FOutputConnections OutputConnections;
-		FGuid NodeID;
-		FGuid PageID;
-	};
-
-	void ApplyNodeInstanceReplacementData(FMetasoundFrontendNode& InReplacementNode, FNodeInstanceReplacementData&& InInstanceData, TArray<FVertexNameAndType>* OutDisconnectedInputs=nullptr, TArray<FVertexNameAndType>* OutDisconnectedOutputs=nullptr);
-	FNodeInstanceReplacementData CaptureNodeInstanceReplacementData(FMetasoundFrontendNode& InOriginalNode, const FGuid* InPageID = nullptr);
 
 	void BeginBuilding(TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> Delegates = {}, bool bPrimeCache = false);
 
@@ -836,13 +932,17 @@ private:
 
 	void IterateNodesConnectedWithVertex(const FMetasoundFrontendVertexHandle& Vertex, TFunctionRef<void(const FMetasoundFrontendEdge&, FMetasoundFrontendNode&)> NodeIndexIterFunc, const FGuid& InPageID);
 
-	const FTopLevelAssetPath GetBuilderClassPath() const;
-	FMetasoundFrontendDocument& GetDocumentChecked() const;
-	IMetaSoundDocumentInterface& GetDocumentInterfaceChecked() const;
+	UE_API FMetasoundFrontendDocument& GetDocumentChecked() const;
+	UE_API IMetaSoundDocumentInterface& GetDocumentInterfaceChecked() const;
 
-	bool ModifyInterfacesInternal(Metasound::Frontend::FModifyInterfaceOptions&& InOptions, const FMetaSoundFrontendDocumentBuilder* InBuilder = nullptr);
-
+	// In place dependency replacement of a dependency with a new dependency at the same index with the same ID
+	// For internal use only as a bit of a backdoor for updating multiple nodes of dependency that requires an in place update
+	// so subsequent updates use the new dependency but without having to Remove and Add the old dependency and all its nodes at once
+	// Returns new dependency
+	UE_INTERNAL const FMetasoundFrontendClass* ReplaceDependencyInternal(const FMetasoundFrontendClass& OldDependency, FMetasoundFrontendClass NewDependency);
 	void RemoveSwapDependencyInternal(int32 Index);
+	
+	bool RemoveGraphInputDefaultInternal(FName InputName, const FGuid& InPageID);
 
 	bool SpliceVariableNodeFromStack(const FGuid& InNodeID, const FGuid& InPageID);
 	bool UnlinkVariableNode(const FGuid& InNodeID, const FGuid& InPageID);
@@ -873,5 +973,4 @@ private:
 
 	FTopLevelAssetPath HintPath;
 };
-
 #undef UE_API

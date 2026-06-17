@@ -28,7 +28,7 @@
 		{
 			"Name": "GPUTextureTransfer",
 			"Type": "Runtime",
-			"LoadingPhase": "Default",
+			"LoadingPhase": "EarliestPossible",
 			"PlatformArchitectureDenyList": [ "Win64:arm64" ]
 		}
 	],

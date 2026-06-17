@@ -52,13 +52,10 @@ enum class ENiagaraDistributionEditorMode
 class INiagaraDistributionAdapter
 {
 public:
-	virtual ~INiagaraDistributionAdapter() { }
+	virtual ~INiagaraDistributionAdapter() = default;
 
 	/** Returns whether or not this adapter valid for use */
 	virtual bool IsValid() const = 0;
-
-	/** Get the underlying property we are modifying. */
-	virtual TSharedPtr<class IPropertyHandle> GetPropertyHandle() const = 0;
 
 	/** Gets the number of channels currently supported by this adapter. This can change with different distribution modes. */
 	virtual int32 GetNumChannels() const = 0;
@@ -134,6 +131,12 @@ public:
 	/** Gets a curve value for the specified channel */
 	virtual const FRichCurve* GetCurveValue(int32 ChannelIndex) const = 0;
 
+	/** Gets a curve value for the specified channel */
+	virtual FRichCurve* GetCurveValue(int32 ChannelIndex) = 0;
+
+	/** Notifies this distribution adapter that a curve from GetCurveValue has been modified externally. */
+	virtual void NotifyCurveValueChangedExternally(int32 ChannelIndex) = 0;
+
 	/** Set a curve value for the specified channel */
 	virtual void SetCurveValue(int32 ChannelIndex, const FRichCurve& InValue, bool bShouldTransact = true) = 0;
 
@@ -157,6 +160,8 @@ public:
 	virtual uint8 GetLookupValueMode() const = 0;
 	/** Set the lookup value mode on the distribution */
 	virtual void SetLookupValueMode(uint8 Mode) = 0;
+	/** Gets the UEnum to be used in lookup value mode. */
+	virtual const UEnum* GetLookupValueModeEnum() const = 0;
 
 	/** Called to notify the distribution that a continuous change has begun. */
 	virtual void BeginContinuousChange() = 0;
@@ -166,6 +171,12 @@ public:
 
 	/** Called to notify the distribution that a continuous change has been cancelled. */
 	virtual void CancelContinuousChange() = 0;
+
+	/** A delegate that is called whenever the value of the distribution is changed. */
+	virtual FSimpleMulticastDelegate& OnDistributionValueChanged() = 0;
+
+	/** Gets the owning objects for this distribution. */
+	virtual void GetOwners(TArray<UObject*>& OutOwners) const = 0;
 
 	/** Called to modify the distribution that an external editor has started a 
 		transaction and that owning objects should be modified to take part in the transaction. */

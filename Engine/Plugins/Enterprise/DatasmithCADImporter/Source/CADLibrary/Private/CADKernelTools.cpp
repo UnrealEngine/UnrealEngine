@@ -201,7 +201,7 @@ bool FillMesh(FMeshConversionContext& Context, UE::CADKernel::FModelMesh& ModelM
 					// TODO
 					// The UV scaling should be done in CADKernel
 					const double ScaleUV = 0.001; // mm to m
-					VertexInstanceUVs.Set(VertexInstanceID, UVChannel, FVector2f(FaceMesh->UVMap[TriangleVertexIndices[IndexFace + Orientation[Index]]] * ScaleUV));
+					VertexInstanceUVs.Set(VertexInstanceID, UVChannel, FVector2f(FaceMesh->UVMap[TriangleVertexIndices[IndexFace + Orientation[Index]]] * static_cast<float>(ScaleUV)));
 
 					VertexInstanceColors[VertexInstanceID] = FLinearColor::White;
 					VertexInstanceTangents[VertexInstanceID] = FVector3f(ForceInitToZero);

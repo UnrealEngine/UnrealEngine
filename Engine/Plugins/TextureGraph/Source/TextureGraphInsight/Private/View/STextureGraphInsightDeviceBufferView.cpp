@@ -52,7 +52,7 @@ void STextureGraphInsightDeviceBufferView::Construct(const FArguments& InArgs)
 		// if the Buffer ID is invalid, try to the Blob Id
 		if (!(blobID.IsValid() && blobID.IsBlob() && (blobID.Blob() != INVALID_INDEX)))
 		{
-			UE_LOG(LogTemp, Warning, TEXT("BlobTexture Invalid recordID for the buffer ?"));
+			UE_LOGF(LogTemp, Warning, "BlobTexture Invalid recordID for the buffer ?");
 			return;
 		}	
 	}
@@ -125,12 +125,12 @@ void STextureGraphInsightDeviceBufferView::Construct(const FArguments& InArgs)
 							}
 							else
 							{
-								UE_LOG(LogTemp, Warning, TEXT("BlobTexture failed to create the widget material"));
+								UE_LOGF(LogTemp, Warning, "BlobTexture failed to create the widget material");
 							}
 						})
 					.fail([this, tex]() mutable
 						{
-							UE_LOG(LogTemp, Warning, TEXT("BlobTexture failed to create the widget material"));
+							UE_LOGF(LogTemp, Warning, "BlobTexture failed to create the widget material");
 						});
 			}
 			else
@@ -140,7 +140,7 @@ void STextureGraphInsightDeviceBufferView::Construct(const FArguments& InArgs)
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("BlobTexture failed to find the buffer ?"));
+			UE_LOGF(LogTemp, Warning, "BlobTexture failed to find the buffer ?");
 			// no buffer ?
 		}
 	}

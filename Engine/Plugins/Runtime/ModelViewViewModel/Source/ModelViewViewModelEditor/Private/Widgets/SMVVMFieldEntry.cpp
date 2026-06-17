@@ -150,7 +150,7 @@ void SFieldPaths::SetFieldPaths(TArrayView<UE::MVVM::FMVVMConstFieldVariant> InP
 	for (; Index < InPropertyPath.Num(); ++Index)
 	{
 		bool bIsValid = InPropertyPath[Index].IsValid();
-		bool bIsFieldValid = bIsValid && !InPropertyPath[Index].HasAnyFlags(RF_NewerVersionExists);
+		bool bIsFieldValid = (bIsValid && InPropertyPath[Index].IsFunction()) ? !InPropertyPath[Index].GetFunction()->HasAnyFlags(RF_NewerVersionExists) : bIsValid;
 		UStruct* Struct = InPropertyPath[Index].GetOwner();
 		bool bIsOwnerValid = bIsValid && Struct && !Struct->HasAnyFlags(RF_NewerVersionExists);
 

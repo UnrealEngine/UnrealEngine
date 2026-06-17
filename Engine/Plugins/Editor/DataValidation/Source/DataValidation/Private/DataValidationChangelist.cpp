@@ -26,11 +26,30 @@ void UDataValidationChangelist::GatherDependencies(const FName& InPackageName, T
 
 	for (const FName& PackageDependency : Dependencies)
 	{
+		const FString& PackageDependencyStr = PackageDependency.ToString();
+
 		// Exclude script/memory packages
-		if (FPackageName::IsValidLongPackageName(PackageDependency.ToString()))
+		if (!FPackageName::IsValidLongPackageName(PackageDependencyStr))
 		{
-			OutDependencies.Add({ InPackageName, PackageDependency });
+			continue;
 		}
+
+		// Exclude Verse dependencies
+		if (FPackageName::IsVersePackage(PackageDependencyStr))
+		{
+			continue;
+		}
+
+		// Exclude cooked dependencies
+		{
+			USourceControlHelpers::GetAssetDataFromPackage(PackageDependencyStr, Assets);
+			if (Algo::AnyOf(Assets, [](const FAssetData& Asset) { return Asset.HasAnyPackageFlags(PKG_Cooked); }))
+			{
+				continue;
+			}
+		}
+
+		OutDependencies.Add({ InPackageName, PackageDependency });
 	}
 }
 
@@ -130,13 +149,6 @@ EDataValidationResult UDataValidationChangelist::IsDataValid(FDataValidationCont
 
 		// Check if file is in cache; if it's not in the cache, then it's not currently changed.
 		if (!ExternalDependencyFileState)
-		{
-			continue;
-		}
-
-		// Some kinds of package dependencies create false positives because they're not checked into source
-		// control as of this writing (1/23/2023). We just skip over them.
-		if (FPackageName::IsVersePackage(ExternalDependencyPair.Value.ToString()))
 		{
 			continue;
 		}

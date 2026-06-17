@@ -124,7 +124,6 @@ IMPLEMENT_SHADER_TYPE(, FMobileFogPS, TEXT("/Engine/Private/MobileFog.usf"), TEX
 void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInfo& View)
 {
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MobileFog, "MobileFog");
-	SCOPED_GPU_STAT(RHICmdList, MobileFog);
 
 	// RenderFog has some extra logic to skip the rendering of fog. So we account for that inside this function using a lambda.
 	bool bFogHasComposedLocalFogVolumes = false;
@@ -193,7 +192,6 @@ void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInf
 	const bool bUseFogSecondTerm = !bSimpleFog && (View.ExponentialFogParameters2.Z > 0); // Fog Density in Z
 	const bool bUseFogDirectionalInscatering = !bSimpleFog && !bUseFogInscatteringColorCubemap && (View.DirectionalInscatteringColor.GetLuminance() > 0 || View.bUseDirectionalInscattering);
 	
-	const bool bShouldRenderVolumetricFog = ShouldRenderVolumetricFog();
 	bFogHasComposedLocalFogVolumes = bShouldRenderVolumetricFog && ShouldRenderLocalFogVolume(Scene, *View.Family) && ShouldRenderLocalFogVolumeInVolumetricFog(Scene, *View.Family, bShouldRenderVolumetricFog);
 	const bool bComposeHalfResLFV = View.LocalFogVolumeViewData.bUseHalfResLocalFogVolume;
 	bFogHasComposedLocalFogVolumes |= bComposeHalfResLFV;
@@ -239,10 +237,10 @@ void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInf
 		}
 	}
 		
-	float StartDepthZ = 0.1;	
+	float StartDepthZ = 0.1f;
 	if (bUseDepthTest && FogStartDistance > 0.f)
 	{
-		const FMatrix ProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+		const FMatrix ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 		float HalfHorizontalFOV = FMath::Atan(1.0f / ProjectionMatrix.M[0][0]);
 		float HalfVerticalFOV = FMath::Atan(1.0f / ProjectionMatrix.M[1][1]);
 		float StartDepthViewCm = FMath::Cos(FMath::Max(HalfHorizontalFOV, HalfVerticalFOV)) * FogStartDistance;

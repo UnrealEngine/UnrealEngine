@@ -30,7 +30,7 @@ static void DisplayCriticalWarningMessage(const FText& InMessage)
 	Info.ExpireDuration = 5.0f;
 	FSlateNotificationManager::Get().AddNotification(Info);
 
-	UE_LOG(LogGeometry, Warning, TEXT("%s"), *InMessage.ToString());
+	UE_LOGF(LogGeometry, Warning, "%ls", *InMessage.ToString());
 }
 }
 
@@ -104,7 +104,7 @@ bool USkeletalMeshReadOnlyToolTarget::CommitMaterialSetUpdate(USkeletalMesh* Ske
 
 	if (SkeletalMeshIn->GetPathName().StartsWith(TEXT("/Engine/")))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("CANNOT MODIFY BUILT-IN ENGINE ASSET %s"), *SkeletalMeshIn->GetPathName());
+		UE_LOGF(LogTemp, Warning, "CANNOT MODIFY BUILT-IN ENGINE ASSET %ls", *SkeletalMeshIn->GetPathName());
 		return false;
 	}
 
@@ -238,6 +238,8 @@ void USkeletalMeshToolTarget::CommitMeshDescription(USkeletalMesh* SkeletalMesh,
 		return;
 	}
 
+	// This scope will invoke the skeletal mesh render data rebuild machinery on scope exit
+	FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkeletalMesh);
 	// flush any pending rendering commands, which might touch a component while we are rebuilding it's mesh
 	FlushRenderingCommands();
 
@@ -259,8 +261,6 @@ void USkeletalMeshToolTarget::CommitMeshDescription(USkeletalMesh* SkeletalMesh,
 	// the actual copying from SourceModel to LODModel happens during build time
 	FLODUtilities::UpdateLODInfoVertexAttributes(SkeletalMesh, LODIndex, LODIndex, false);
 	
-	// This call will invoke the skeletal mesh render data rebuild machinery.
-	UE::ToolTarget::Internal::PostEditChangeWithConditionalUndo(SkeletalMesh);
 }
 
 void USkeletalMeshToolTarget::CommitDynamicMesh(const FDynamicMesh3& Mesh, const FDynamicMeshCommitInfo& CommitInfo)

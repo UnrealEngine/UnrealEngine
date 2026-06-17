@@ -4,11 +4,12 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "Allocator.h"
 #include "ContainerValidation.h"
-#include "ExternAPI.h"
 #include "Utils.h"
 
 #include <cstddef>
+#include <initializer_list>
 #include <type_traits>
 
 namespace AutoRTFM
@@ -29,14 +30,25 @@ namespace AutoRTFM
 //   InlineCapacity - the number of elements that can be held before spilling to
 //                    the heap.
 //   Validation - if Disabled, do not perform validity assertions.
-template<typename T, size_t InlineCapacity, EContainerValidation Validation = EContainerValidation::Enabled>
-class TStack
+template <typename T, size_t InlineCapacity, Allocator Allocator = FAllocator,
+	EContainerValidation Validation = EContainerValidation::Enabled>
+class AUTORTFM_INTERNAL TStack
 {
 public:
 	using ElementType = T;
 
 	// Constructor.
 	TStack() = default;
+
+	// Constructor from initializer list.
+	TStack(std::initializer_list<T> List)
+	{
+		Reserve(List.size());
+		for (const T& Item : List)
+		{
+			Push(Item);
+		}
+	}
 
 	// Copy constructor.
 	TStack(const TStack& Other)
@@ -73,12 +85,12 @@ public:
 	{
 		if (&Other != this)
 		{
-			Clear();
+			Reset();
 			MoveFrom(std::move(Other));
 		}
 		return *this;
 	}
-	
+
 	// Clears all the items from the stack, preserving the capacity.
 	void Clear()
 	{
@@ -96,7 +108,7 @@ public:
 		Clear();
 		if (Data != InlineData())
 		{
-			Free(Data);
+			Free();
 			Data = reinterpret_cast<T*>(InlineDataBuffer);
 		}
 		Capacity = InlineCapacity;
@@ -137,6 +149,10 @@ public:
 			}
 		}
 		Count = NewCount;
+		if (Other.Data != Other.InlineData())
+		{
+			Other.Free();
+		}
 		Other.SetToInitialState();
 	}
 
@@ -153,25 +169,26 @@ public:
 	{
 		if (NewCapacity <= Capacity)
 		{
-			return; // Already has space for the new capacity
+			return;  // Already has space for the new capacity
 		}
 
 		if constexpr (std::is_trivial_v<T>)
 		{
 			if (Data == InlineData())
 			{
-				T* NewData = reinterpret_cast<T*>(AutoRTFM::Allocate(NewCapacity * sizeof(T), alignof(T)));
+				T* NewData = reinterpret_cast<T*>(Allocator::Allocate(NewCapacity * sizeof(T), alignof(T)));
 				memcpy(NewData, InlineDataBuffer, Count * sizeof(T));
 				Data = NewData;
 			}
 			else
 			{
-				Data = reinterpret_cast<T*>(AutoRTFM::Reallocate(Data, NewCapacity * sizeof(T), alignof(T)));
+				size_t const PreviousSize = Capacity * sizeof(T);
+				Data = reinterpret_cast<T*>(Allocator::Reallocate(Data, NewCapacity * sizeof(T), alignof(T), PreviousSize));
 			}
 		}
 		else
 		{
-			T* NewData = reinterpret_cast<T*>(AutoRTFM::Allocate(NewCapacity * sizeof(T), alignof(T)));
+			T* NewData = reinterpret_cast<T*>(Allocator::Allocate(NewCapacity * sizeof(T), alignof(T)));
 			for (size_t I = 0, N = Count; I < N; I++)
 			{
 				new (NewData + I) T(std::move(Data[I]));
@@ -179,7 +196,7 @@ public:
 			}
 			if (Data != InlineData())
 			{
-				AutoRTFM::Free(Data);
+				Free();
 			}
 			Data = NewData;
 		}
@@ -187,9 +204,15 @@ public:
 		Capacity = NewCapacity;
 	}
 
-	inline size_t Num() const { return Count; }
+	inline size_t Num() const
+	{
+		return Count;
+	}
 
-	inline bool IsEmpty() const { return Count == 0; }
+	inline bool IsEmpty() const
+	{
+		return Count == 0;
+	}
 
 	T& operator[](size_t Index)
 	{
@@ -227,12 +250,51 @@ public:
 		return Data[Count - 1];
 	}
 
-	T* begin() { return Data; }
-	const T* begin() const { return Data; }
-	T* end() { return Data + Count; }
-	const T* end() const { return Data + Count; }
+	T* begin()
+	{
+		return Data;
+	}
+	const T* begin() const
+	{
+		return Data;
+	}
+	T* end()
+	{
+		return Data + Count;
+	}
+	const T* end() const
+	{
+		return Data + Count;
+	}
+
+	// Equality operator
+	template <typename OtherT, size_t OtherInlineCapacity, typename OtherAllocator>
+	bool operator==(const TStack<OtherT, OtherInlineCapacity, OtherAllocator>& Other) const
+	{
+		if (Num() != Other.Num())
+		{
+			return false;
+		}
+		for (size_t I = 0, N = Num(); I < N; I++)
+		{
+			if (Data[I] != Other[I])
+			{
+				return false;
+			}
+		}
+		return true;
+	}
 
 private:
+	// Frees the heap allocation for this TStack.
+	// Note: Does not null Data or reset Capacity.
+	void Free()
+	{
+		AUTORTFM_ASSERT(Data != InlineData());
+		size_t const Size = Capacity * sizeof(T);
+		Allocator::Free(Data, Size);
+	}
+
 	// Copies the data from Other to this stack.
 	// This stack must be empty before calling.
 	void CopyFrom(const TStack& Other)
@@ -292,8 +354,14 @@ private:
 		Count = 0;
 	}
 
-	T* InlineData() { return reinterpret_cast<T*>(InlineDataBuffer); }
-	const T* InlineData() const { return reinterpret_cast<const T*>(InlineDataBuffer); }
+	T* InlineData()
+	{
+		return reinterpret_cast<T*>(InlineDataBuffer);
+	}
+	const T* InlineData() const
+	{
+		return reinterpret_cast<const T*>(InlineDataBuffer);
+	}
 
 	alignas(T) std::byte InlineDataBuffer[sizeof(T) * InlineCapacity];
 	T* Data = reinterpret_cast<T*>(InlineDataBuffer);
@@ -301,6 +369,6 @@ private:
 	size_t Count = 0;
 };
 
-}
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

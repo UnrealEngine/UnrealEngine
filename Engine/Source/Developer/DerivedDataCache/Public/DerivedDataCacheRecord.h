@@ -4,7 +4,6 @@
 
 #include "Containers/ContainersFwd.h"
 #include "DerivedDataCacheKey.h"
-#include "DerivedDataValueId.h"
 #include "HAL/Platform.h"
 #include "Memory/MemoryFwd.h"
 #include "Misc/ScopeExit.h"
@@ -24,6 +23,7 @@ namespace UE::DerivedData { class FOptionalCacheRecord; }
 namespace UE::DerivedData { class FValue; }
 namespace UE::DerivedData { class FValueWithId; }
 namespace UE::DerivedData { class IRequestOwner; }
+namespace UE::DerivedData { struct FValueId; }
 namespace UE::DerivedData { using FOnCacheRecordComplete = TUniqueFunction<void (FCacheRecord&& Record)>; }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -72,6 +72,9 @@ namespace UE::DerivedData
 class FCacheRecord
 {
 public:
+	/** Construct a cache record for the key with no metadata or values. */
+	UE_API explicit FCacheRecord(const FCacheKey& Key);
+
 	/** Returns the key that identifies this record in the cache. */
 	inline const FCacheKey& GetKey() const { return Record->GetKey(); }
 
@@ -86,12 +89,15 @@ public:
 
 	/** Save the cache record to a compact binary package. */
 	UE_API FCbPackage Save() const;
-	/** Append the cache record to an existing package and writer for e.g. a batch of records. */
+	/** Append the cache record to an existing package and writer, as an object, for e.g. a batch of records. */
 	UE_API void Save(FCbPackage& Attachments, FCbWriter& Writer) const;
 
 	/** Load a cache record from a compact binary package. Null on error. */
 	UE_API static FOptionalCacheRecord Load(const FCbPackage& Package);
 	UE_API static FOptionalCacheRecord Load(const FCbPackage& Attachments, const FCbObject& Object);
+
+	/** Internal. Create a record from a key, optional metadata, and sorted values. Moves metadata and values. */
+	UE_INTERNAL static FCacheRecord CreateByMove(const FCacheKey& Key, FCbObject&& Meta, TArray<FValueWithId>&& Values);
 
 private:
 	friend class FOptionalCacheRecord;
@@ -236,3 +242,7 @@ struct FCacheRecordKeyFuncs
 } // UE::DerivedData
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "DerivedDataValueId.h"
+#endif

@@ -36,6 +36,21 @@ FAutoConsoleVariableRef CVarGlobalTextureLODBias(
 	ECVF_Scalability
 );
 
+int32 TextureGroupMaxQualityLevel = -1;
+FAutoConsoleVariableRef CVarTextureGroupMaxQualityLevel(
+	TEXT("r.TextureGroup.MaxQualityLevel"),
+	TextureGroupMaxQualityLevel,
+	TEXT("Used to apply texture quality bias to all textures and to limit TextureGroupQualityLevel. (default=-1)"),
+	ECVF_Default
+);
+
+int32 TextureGroupQualityLevel = -1;
+FAutoConsoleVariableRef CVarTextureGroupQualityLevel(
+	TEXT("r.TextureGroup.QualityLevel"),
+	TextureGroupQualityLevel,
+	TEXT("Used to apply texture quality bias to streamable textures at runtime. Clamped by r.TextureGroup.MaxQualityLevel. (default=-1)"),
+	ECVF_Default
+);
 
 void FTextureLODGroup::SetupGroup()
 {
@@ -78,6 +93,16 @@ void FTextureLODGroup::SetupGroup()
 			default:
 				break;
 		}
+
+		if (TextureGroupMaxQualityLevel >= 0 && TextureGroupMaxQualityLevel < 4)
+		{
+			int32 MaxSizes[4];
+			ComputeMaxSizesForQualityLevels(MaxSizes);
+			if (MaxSizes[TextureGroupMaxQualityLevel] != -1)
+			{
+				MaxLODSize = MaxSizes[TextureGroupMaxQualityLevel];
+			}
+		}
 	}
 
 	MaxLODMipCount = FMath::CeilLogTwo(MaxLODSize);
@@ -111,8 +136,6 @@ void FTextureLODGroup::SetupGroup()
 			Filter = ETextureSamplerFilter::AnisotropicLinear;
 		}
 	}
-
-	VirtualTextureStreamingPriority = EVTProducerPriority::Normal;
 }
 
 bool FTextureLODGroup::operator==(const FTextureLODGroup& Other) const
@@ -121,6 +144,35 @@ bool FTextureLODGroup::operator==(const FTextureLODGroup& Other) const
 	UScriptStruct* ScriptStruct = FTextureLODGroup::StaticStruct();
 	
 	return ScriptStruct->CompareScriptStruct(this, &Other, 0);
+}
+
+void FTextureLODGroup::ComputeMaxSizesForQualityLevels(int32 OutMaxSizes[4]) const
+{
+	// We don't want to implicitly generate quality if no quality was set for this group
+	if (MaxLODSize_Low == -1 &&
+		MaxLODSize_Medium == -1 &&
+		MaxLODSize_High == -1 &&
+		MaxLODSize_Epic == -1)
+	{
+		OutMaxSizes[0] = OutMaxSizes[1] = OutMaxSizes[2] = OutMaxSizes[3] = -1;
+		return;
+	}
+
+	// Copy or compute fallbacks for sizes
+	OutMaxSizes[0] = MaxLODSize_Low == -1 ? OptionalMaxLODSize : MaxLODSize_Low;
+	// In case none of the values are set
+	if (OutMaxSizes[0] == -1)
+	{
+		OutMaxSizes[0] = 128;
+	}
+	OutMaxSizes[1] = MaxLODSize_Medium == -1 ? OutMaxSizes[0] << 1 : MaxLODSize_Medium;
+	OutMaxSizes[2] = MaxLODSize_High == -1 ? OutMaxSizes[1] << 1 : MaxLODSize_High;
+	OutMaxSizes[3] = MaxLODSize_Epic == -1 ? MaxLODSize : FMath::Min(MaxLODSize_Epic, MaxLODSize);
+
+	// Ensure size[n] is not higher than size[n + 1]
+	OutMaxSizes[2] = FMath::Min(OutMaxSizes[2], OutMaxSizes[3]);
+	OutMaxSizes[1] = FMath::Min(OutMaxSizes[1], OutMaxSizes[2]);
+	OutMaxSizes[0] = FMath::Min(OutMaxSizes[0], OutMaxSizes[1]);
 }
 
 UTextureLODSettings::UTextureLODSettings(const FObjectInitializer& ObjectInitializer)
@@ -159,21 +211,23 @@ int32 UTextureLODSettings::CalculateLODBias(const UTexture* Texture, bool bIncCi
 {	
 	check( Texture );
 	TextureMipGenSettings MipGenSetting = TMGS_MAX;
+	int32 TextureMinSize = 0;
 	int32 TextureMaxSize = 0;
 
 #if WITH_EDITORONLY_DATA
 	MipGenSetting = Texture->MipGenSettings;
-	TextureMaxSize = Texture->MaxTextureSize;
+	TextureMinSize = Texture->GetMinTextureSize();
+	TextureMaxSize = Texture->GetMaxTextureSize();
 #endif // #if WITH_EDITORONLY_DATA
 
 	// note: these are the Platform texture size and can return 0 during build!
 	float Width = Texture->GetSurfaceWidth();
 	float Height = Texture->GetSurfaceHeight();
 
-	return CalculateLODBias( FMath::RoundToInt(Width), FMath::RoundToInt(Height), TextureMaxSize, Texture->LODGroup, Texture->LODBias, bIncCinematicMips ? Texture->NumCinematicMipLevels : 0, MipGenSetting, Texture->IsCurrentlyVirtualTextured());
+	return CalculateLODBias( FMath::RoundToInt(Width), FMath::RoundToInt(Height), TextureMinSize, TextureMaxSize, Texture->LODGroup, Texture->LODBias, bIncCinematicMips ? Texture->NumCinematicMipLevels : 0, MipGenSetting, Texture->IsCurrentlyVirtualTextured(), Texture->IsStreamable());
 }
 
-int32 UTextureLODSettings::CalculateLODBias(int32 Width, int32 Height, int32 MaxSize, int32 LODGroup, int32 LODBias, int32 NumCinematicMipLevels, TextureMipGenSettings InMipGenSetting, bool bVirtualTexture ) const
+int32 UTextureLODSettings::CalculateLODBias(int32 Width, int32 Height, int32 MinSize, int32 MaxSize, int32 LODGroup, int32 LODBias, int32 NumCinematicMipLevels, TextureMipGenSettings InMipGenSetting, bool bVirtualTexture, bool bCurrentlyStreamableTexture) const
 {	
 	checkf(LODGroup < TextureLODGroups.Num(), TEXT("A texture had passed a bad LODGroup to UTextureLODSettings::CalculateLODBias (%d, out of %d groups). This code does not have the texture name. The LODSettings object is '%s'"), LODGroup, TextureLODGroups.Num(), *GetPathName());
 
@@ -230,12 +284,40 @@ int32 UTextureLODSettings::CalculateLODBias(int32 Width, int32 Height, int32 Max
 		// -> this looks broken, probably should be inside the !RequiresCookedData
 	}
 
+	// Clamp the accumulated UsedLodBias to account for MinSize.
+	if (MinSize > 0)
+	{
+		const int32 MaxLODBias = FMath::Max((int32)FMath::CeilLogTwo(FMath::Min(Width, Height)) - (int32)FMath::CeilLogTwo(MinSize), 0);
+		UsedLODBias = FMath::Min(UsedLODBias, MaxLODBias);
+	}
+
 	// Min/Max LOD Size clamps the *LODBias*, not the actual texture LODs. Meaning:
 	//	MaxLODSize caps the largest mip size.
 	//	MinLODSize prevents LODBias from making the largest mip smaller than the given value. Does *not*
 	//	affect the size of the smallest mip. Almost never used.
+	int32 MaxLODSize = LODGroupInfo.MaxLODSize;
+	if (!GIsEditor)
+	{
+		// Non-streamable textures effectively bake in the bias once created and don't respond to changes, which means we can't apply bias that can change at runtime
+		if (bCurrentlyStreamableTexture && !bVirtualTexture && TextureGroupQualityLevel >= 0 && TextureGroupQualityLevel < 4)
+		{
+			int32 QualityLevel = TextureGroupQualityLevel;
+			if (TextureGroupMaxQualityLevel >= 0)
+			{
+				QualityLevel = FMath::Min(QualityLevel, TextureGroupMaxQualityLevel);
+			}
+
+			int32 MaxSizes[4];
+			LODGroupInfo.ComputeMaxSizesForQualityLevels(MaxSizes);
+			if (MaxSizes[QualityLevel] != -1)
+			{
+				MaxLODSize = MaxSizes[QualityLevel];
+			}
+		}
+	}
+
 	int32 MinLOD = FMath::CeilLogTwo(LODGroupInfo.MinLODSize);
-	int32 MaxLOD = FMath::CeilLogTwo(LODGroupInfo.MaxLODSize);
+	int32 MaxLOD = FMath::CeilLogTwo(MaxLODSize);
 
 	if (bVirtualTexture)
 	{
@@ -264,7 +346,18 @@ int32 UTextureLODSettings::CalculateNumOptionalMips(int32 LODGroup, const int32 
 		return 0;
 	}
 
-	int32 OptionalLOD = FMath::Min<int32>(FMath::CeilLogTwo(LODGroupInfo.OptionalMaxLODSize) + 1, NumMips);
+	int32 OptionalMaxLODSize = LODGroupInfo.OptionalMaxLODSize;
+	if (TextureGroupOptionalQualityLevel >= 0 && TextureGroupOptionalQualityLevel < 4)
+	{
+		int32 MaxSizes[4];
+		LODGroupInfo.ComputeMaxSizesForQualityLevels(MaxSizes);
+		if (MaxSizes[TextureGroupOptionalQualityLevel] != -1)
+		{
+			OptionalMaxLODSize = MaxSizes[TextureGroupOptionalQualityLevel];
+		}
+	}
+
+	int32 OptionalLOD = FMath::Min<int32>(FMath::CeilLogTwo(OptionalMaxLODSize) + 1, NumMips);
 
 	// "MinMipToInline" actually comes from NumNonStreaming
 	//  this ensures that optional mips are always streaming mips
@@ -453,23 +546,3 @@ ETextureMipLoadOptions UTextureLODSettings::GetMipLoadOptions(const UTexture* Te
 		return TextureLODGroups[Texture->LODGroup].MipLoadOptions;
 	}
 }
-
-#if ALLOW_OTHER_PLATFORM_CONFIG
-void UTextureLODSettings::SetPreviewTextureGroupRedirect(UTextureLODSettings* InPreviewTextureGroupRedirect)
-{
-	if (PreviewTextureGroupRedirect != InPreviewTextureGroupRedirect)
-	{
-		PreviewTextureGroupRedirect = InPreviewTextureGroupRedirect;
-
-		for (FThreadSafeObjectIterator ObjIterator(UTexture::StaticClass(), /*bOnlyGCedObjects = */false, /*AdditionalExclusionFlags = */RF_NoFlags); ObjIterator; ++ObjIterator)
-		{
-			//Call UpdateResource on Textures when changing the TextureLodGroup Settings to update the CachePlatformData
-			UTexture* Texture = Cast<UTexture>(*ObjIterator);
-			if (!Texture->IsA<UTextureRenderTarget>())
-			{
-				Texture->UpdateResource();
-			}
-		}
-	}
-}
-#endif

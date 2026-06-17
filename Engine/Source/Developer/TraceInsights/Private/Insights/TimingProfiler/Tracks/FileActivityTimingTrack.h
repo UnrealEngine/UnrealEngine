@@ -28,7 +28,7 @@ public:
 	{
 	}
 
-	virtual ~FFileActivityTimingTrack() override {}
+	virtual ~FFileActivityTimingTrack() override = default;
 
 	virtual void InitTooltip(FTooltipDrawState& InOutTooltip, const ITimingEvent& InTooltipEvent) const override;
 

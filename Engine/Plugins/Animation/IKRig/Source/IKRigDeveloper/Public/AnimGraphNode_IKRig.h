@@ -68,7 +68,7 @@ public:
 		: NodePropHandle(InNodePropHandle)
 	{}
 	
-	virtual ~FIKRigGoalArrayLayout() {}
+	virtual ~FIKRigGoalArrayLayout() = default;
 
 	/** IDetailCustomNodeBuilder Interface*/
 	virtual void SetOnRebuildChildren(FSimpleDelegate InOnRegenerateChildren) override {}

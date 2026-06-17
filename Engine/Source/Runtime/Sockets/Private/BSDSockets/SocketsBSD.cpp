@@ -4,10 +4,6 @@
 
 #if PLATFORM_HAS_BSD_SOCKETS || PLATFORM_HAS_BSD_IPV6_SOCKETS
 
-#ifndef USE_SOCKET_FEATURE_POLL
-	#define USE_SOCKET_FEATURE_POLL 1
-#endif
-
 #include "BSDSockets/IPAddressBSD.h"
 #include "BSDSockets/SocketSubsystemBSD.h"
 //#include "Net/NetworkProfiler.h"
@@ -59,7 +55,7 @@ bool FSocketBSD::Bind(const FInternetAddr& Addr)
 {
 	if (Addr.GetProtocolType() != GetProtocol())
 	{
-		UE_LOG(LogSockets, Warning, TEXT("Tried to bind address with protocol %s to a socket with protocol %s"),
+		UE_LOGF(LogSockets, Warning, "Tried to bind address with protocol %ls to a socket with protocol %ls",
 			*Addr.GetProtocolType().ToString(), *GetProtocol().ToString());
 		return false;
 	}
@@ -72,7 +68,7 @@ bool FSocketBSD::Connect(const FInternetAddr& Addr)
 {
 	if (Addr.GetProtocolType() != GetProtocol())
 	{
-		UE_LOG(LogSockets, Warning, TEXT("Tried to connect with an address with protocol %s using a socket with protocol %s"), 
+		UE_LOGF(LogSockets, Warning, "Tried to connect with an address with protocol %ls using a socket with protocol %ls", 
 			*Addr.GetProtocolType().ToString(), *GetProtocol().ToString());
 		return false;
 	}
@@ -168,7 +164,7 @@ bool FSocketBSD::SendTo(const uint8* Data, int32 Count, int32& BytesSent, const 
 	// TODO: Consider converting IPv4 addresses to v6 when needed
 	if (Destination.GetProtocolType() != GetProtocol())
 	{
-		UE_LOG(LogSockets, Warning, TEXT("Destination protocol of '%s' does not match protocol: '%s' for address: '%s'"),
+		UE_LOGF(LogSockets, Warning, "Destination protocol of '%ls' does not match protocol: '%ls' for address: '%ls'",
 			*Destination.GetProtocolType().ToString(), *GetProtocol().ToString(), *Destination.ToString(true));
 		return false;
 	}
@@ -416,7 +412,7 @@ void FSocketBSD::GetAddress(FInternetAddr& OutAddr)
 	if (bOk == false)
 	{
 		check(SocketSubsystem);
-		UE_LOG(LogSockets, Error, TEXT("Failed to read address for socket (%s)"), SocketSubsystem->GetSocketError());
+		UE_LOGF(LogSockets, Error, "Failed to read address for socket (%ls)", SocketSubsystem->GetSocketError());
 	}
 }
 
@@ -431,7 +427,7 @@ bool FSocketBSD::GetPeerAddress(FInternetAddr& OutAddr)
 	if (Result != 0)
 	{
 		check(SocketSubsystem);
-		UE_LOG(LogSockets, Warning, TEXT("Failed to read address for socket (%s) with error %d"), SocketSubsystem->GetSocketError(), Result);
+		UE_LOGF(LogSockets, Warning, "Failed to read address for socket (%ls) with error %d", SocketSubsystem->GetSocketError(), Result);
 	}
 	return Result == 0;
 }
@@ -646,6 +642,16 @@ bool FSocketBSD::SetReceiveBufferSize(int32 Size,int32& NewSize)
 	return bOk;
 }
 
+bool FSocketBSD::SetSendSegmentationOffloadSize(uint16 InSegmentPayloadBytes)
+{
+#if PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
+	uint32 OptSegmentSize = InSegmentPayloadBytes;
+	return 0 == setsockopt(Socket, IPPROTO_UDP, UDP_SEND_MSG_SIZE, (char*)&OptSegmentSize, sizeof(OptSegmentSize));
+#else
+	return false;
+#endif
+}
+
 int32 FSocketBSD::GetPortNo(void)
 {
 	sockaddr_storage Addr;
@@ -657,7 +663,7 @@ int32 FSocketBSD::GetPortNo(void)
 	if (bOk == false)
 	{
 		check(SocketSubsystem);
-		UE_LOG(LogSockets, Error, TEXT("Failed to read address for socket (%s)"), SocketSubsystem->GetSocketError());
+		UE_LOGF(LogSockets, Error, "Failed to read address for socket (%ls)", SocketSubsystem->GetSocketError());
 		
 		return 0;
 	}
@@ -679,7 +685,7 @@ bool FSocketBSD::SetIpPktInfo(bool bEnable)
 	int Opt = bEnable ? 1 : 0;
 	if (setsockopt(Socket, IPPROTO_IP, IP_PKTINFO, (char*)&Opt, sizeof(Opt)) != 0)
 	{
-		UE_LOG(LogSockets, Error, TEXT("Failed to set sock IP_PKTINFO for socket (%s)"), SocketSubsystem->GetSocketError());
+		UE_LOGF(LogSockets, Error, "Failed to set sock IP_PKTINFO for socket (%ls)", SocketSubsystem->GetSocketError());
 		return false;
 	}
 	return true;
@@ -699,7 +705,7 @@ bool FSocketBSD::SetIPv6Only(bool bIPv6Only)
 		if (bOk == false)
 		{
 			check(SocketSubsystem);
-			UE_LOG(LogSockets, Error, TEXT("Failed to set sock opt for socket (%s)"), SocketSubsystem->GetSocketError());
+			UE_LOGF(LogSockets, Error, "Failed to set sock opt for socket (%ls)", SocketSubsystem->GetSocketError());
 		}
 
 		return bOk;
@@ -791,7 +797,7 @@ ESocketBSDReturn FSocketBSD::HasState(ESocketBSDParam State, FTimespan WaitTime)
 		SelectStatus == 0 ? ESocketBSDReturn::No :
 		ESocketBSDReturn::EncounteredError;
 #else
-	UE_LOG(LogSockets, Fatal, TEXT("This platform doesn't support poll() or select(), but FSocketBSD::HasState was not overridden"));
+	UE_LOGF(LogSockets, Fatal, "This platform doesn't support poll() or select(), but FSocketBSD::HasState was not overridden");
 	return ESocketBSDReturn::EncounteredError;
 #endif
 }

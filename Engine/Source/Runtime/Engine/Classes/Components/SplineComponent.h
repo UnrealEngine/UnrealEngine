@@ -76,15 +76,7 @@ struct FSplineCurves
 {
 	GENERATED_BODY()
 
-	static FSplineCurves FromSplineInterface(const FSpline& InProxy)
-	{
-		FSplineCurves NewCurve;
-		NewCurve.Position = InProxy.GetSplinePointsPosition();
-		NewCurve.Rotation = InProxy.GetSplinePointsRotation();
-		NewCurve.Scale = InProxy.GetSplinePointsScale();
-		NewCurve.UpdateSpline(NewCurve.Position.bIsLooped, false);
-		return NewCurve;
-	}
+	static FSplineCurves FromSplineInterface(const FSpline& InProxy);
 	
 	/** Spline built from position data. */
 	UPROPERTY()
@@ -218,7 +210,7 @@ struct FSplinePoint
  *	A spline component is a spline shape which can be used for other purposes (e.g. animating objects). It contains debug rendering capabilities.
  *	@see https://docs.unrealengine.com/latest/INT/Resources/ContentExamples/Blueprint_Splines
  */
-UCLASS(ClassGroup=Utility, ShowCategories = (Mobility), HideCategories = (Physics, Collision, Lighting, Rendering, Mobile), meta=(BlueprintSpawnableComponent), MinimalAPI)
+UCLASS(ClassGroup=Utility, ShowCategories = (Mobility), HideCategories = (Activation, Physics, Collision, HLOD, LOD, TextureStreaming, Navigation, RayTracing, Lighting, Rendering, Mobile), meta=(BlueprintSpawnableComponent), MinimalAPI)
 class USplineComponent : public UPrimitiveComponent
 {
 	GENERATED_UCLASS_BODY()
@@ -229,9 +221,6 @@ protected:
 	FSpline Spline;
 	
 public:
-
-	UFUNCTION(CallInEditor, Category="Spline")
-	void PopulateFromLegacy();
 
 	/** Return the name of the authoritative spline property. */
 	ENGINE_API static FName GetSplinePropertyName();
@@ -416,9 +405,6 @@ public:
 
 	UE_EXPERIMENTAL(5.7, "Spline display setting change notifications are experimental while the API is under active development.")
 	FSimpleMulticastDelegate& GetOnSplineDisplayChanged() { return OnSplineDisplayChanged; }
-	
-	/** Reset all spline data to match the current state of SplineCurves */
-	void SynchronizeSplines() { SetSpline(WarninglessSplineCurves()); }
 
 	ENGINE_API int32 GetVersion() const;
 	ENGINE_API const FInterpCurveVector& GetSplinePointsPosition() const;
@@ -622,9 +608,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Spline)
 	ENGINE_API int32 GetNumberOfSplineSegments() const;
 
-	/** Get the input key (e.g. the time) of the control point of the spline at the specified index. */
+	/** Get the input key of the control point of the spline at the specified index. */
 	UFUNCTION(BlueprintCallable, Category = Spline)
 	ENGINE_API float GetInputKeyValueAtSplinePoint(int32 PointIndex) const;
+
+	/** Set the input key of the control point of the spline at the specified index. */
+	UFUNCTION(BlueprintCallable, Category = Spline)
+	ENGINE_API void SetInputKeyValueAtSplinePoint(int32 PointIndex, float InputKey, bool bUpdateSpline = true);
 
 	/** Gets the spline point of the spline at the specified index */
 	UFUNCTION(BlueprintCallable, Category = Spline)
@@ -966,8 +956,8 @@ public:
 	 * @return The index of the new attribute.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Spline|Metadata")
-	ENGINE_API int32 SetFloatPropertyAtSplineInputKey(float InKey, float Value, FName PropertyName) const;
-	
+	ENGINE_API int32 AddFloatPropertyAtSplineInputKey(float InKey, float Value, FName PropertyName);
+
 	/**
 	 * Get a float attribute parameter by index.
 	 * @param Index The index of the specified attribute.
@@ -1018,6 +1008,18 @@ public:
 	FInterpCurveQuat& GetSplinePointsRotation() { return WarninglessSplineCurves().Rotation; }
 	FInterpCurveVector& GetSplinePointsScale() { return WarninglessSplineCurves().Scale; }
 
+public: // Deprecated Interface
+
+	UE_DEPRECATED(5.8, "SynchronizeSplines is deprecated.")
+	void SynchronizeSplines() {}
+
+	UE_DEPRECATED(5.8, "PopulateFromLegacy is deprecated.")
+	void PopulateFromLegacy() {}
+
+	UE_DEPRECATED(5.8, "SetFloatPropertyAtSplineInputKey is deprecated, please use AddFloatPropertyAtSplineInputKey")
+	UFUNCTION(BlueprintCallable, Category = "Spline|Metadata", meta = (DeprecatedFunction, DeprecationMessage = "Please use AddFloatPropertyAtSplineInputKey"))
+	int32 SetFloatPropertyAtSplineInputKey(float InKey, float Value, FName PropertyName) const { return INDEX_NONE; }
+
 protected:
 
 	/** Returns the length of the specified spline segment up to the parametric value given */
@@ -1034,6 +1036,9 @@ protected:
 	
 private:
 	
+	/** Whether or not FSplineCurves is the authoritative data. If false, we assume Spline is implemented as FTangentSpline. */
+	ENGINE_API bool ShouldUseSplineCurves() const;
+
 	/** Returns an interval representing the full range of valid input keys, or an empty interval if the spline is empty. */
 	UE::Geometry::FInterval1f GetInputKeyRange() const;
 	
@@ -1052,9 +1057,9 @@ private:
 	}
 	
 	/** The dummy value used for queries when there are no point in a spline */
-	static ENGINE_API const FInterpCurvePointVector DummyPointPosition;
-	static ENGINE_API const FInterpCurvePointQuat DummyPointRotation;
-	static ENGINE_API const FInterpCurvePointVector DummyPointScale;
+	static ENGINE_API const FInterpCurveVector DummyPointPosition;
+	static ENGINE_API const FInterpCurveQuat DummyPointRotation;
+	static ENGINE_API const FInterpCurveVector DummyPointScale;
 
 	// Remove when appending _DEPRECATED to SplineCurves.
 	FSplineCurves& WarninglessSplineCurves()
@@ -1076,7 +1081,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ELastAuthority LastAuthority = ELastAuthority::Unset;
 	
 	/** Checks for consistency between Spline and SplineCurves. */
-	bool Validate() const;
+	ENGINE_API bool Validate() const;
 	
 	/** Set the SplineCurves with the default shape i.e. a spline of two points (Used by default constructor) */
 	ENGINE_API void SetDefaultSpline();
@@ -1091,6 +1096,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// FSplineComponentVisualizer will access some private members when attempting to call NotifyPropertiesModified
 	friend class FSplineComponentVisualizer;
+
+	// FSplinePointDetails will access ShouldUseSplineCurves for enabling/disabling some editing functionality
+	friend class FSplinePointDetails;
+
+	// AFunctionalSplineTestBase accesses private methods for functional testing.
+	friend class AFunctionalSplineTestBase;
 };
 
 /** Used to store spline data during RerunConstructionScripts */

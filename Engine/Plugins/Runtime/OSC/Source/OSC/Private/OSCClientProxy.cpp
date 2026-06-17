@@ -47,7 +47,7 @@ namespace UE::OSC
 		if (!Socket)
 		{
 #if !UE_BUILD_SHIPPING
-			UE_LOG(LogOSC, Error, TEXT("OSCClient stopped (socket '%s') has been stopped. Failed to send msg"), *DestroyedSocketDesc);
+			UE_LOGF(LogOSC, Error, "OSCClient stopped (socket '%ls') has been stopped. Failed to send msg", *DestroyedSocketDesc);
 #endif // !UE_BUILD_SHIPPING
 
 			return;
@@ -60,7 +60,7 @@ namespace UE::OSC
 			OSCAddress = &MessagePacket.GetAddress();
 			if (!OSCAddress->IsValidPath())
 			{
-				UE_LOG(LogOSC, Warning, TEXT("Failed to write packet data. Invalid OSCAddress '%s'"), *OSCAddress->GetFullPath());
+				UE_LOGF(LogOSC, Warning, "Failed to write packet data. Invalid OSCAddress '%ls'", *OSCAddress->GetFullPath());
 				return;
 			}
 		}
@@ -81,7 +81,7 @@ namespace UE::OSC
 				const bool bSuccess = Socket->SendTo(DataPtr, Length, BytesSent, *InternetAddr);
 				if (!bSuccess || BytesSent <= 0)
 				{
-					UE_LOG(LogOSC, Verbose, TEXT("OSC Packet failed: Client '%s', OSC Address '%s', Send IP Endpoint %s, Attempted Bytes = %d"),
+					UE_LOGF(LogOSC, Verbose, "OSC Packet failed: Client '%ls', OSC Address '%ls', Send IP Endpoint %ls, Attempted Bytes = %d",
 						*Socket->GetDescription(), OSCAddress ? *OSCAddress->GetFullPath() : *UE::OSC::BundleTag, *IPEndpoint.ToString(), AttemptedLength);
 					return;
 				}
@@ -90,7 +90,7 @@ namespace UE::OSC
 				DataPtr += BytesSent;
 			}
 
-			UE_LOG(LogOSC, Verbose, TEXT("OSC Packet sent: Client '%s', OSC Address '%s', Send IP Endpoint %s, Bytes Sent = %d"),
+			UE_LOGF(LogOSC, Verbose, "OSC Packet sent: Client '%ls', OSC Address '%ls', Send IP Endpoint %ls, Bytes Sent = %d",
 				*Socket->GetDescription(), OSCAddress ? *OSCAddress->GetFullPath() : *UE::OSC::BundleTag, *IPEndpoint.ToString(), AttemptedLength);
 		}
 	}

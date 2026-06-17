@@ -9,27 +9,41 @@ public class IREE : ModuleRules
 	{
 		Type = ModuleType.External;
 
-		PublicSystemIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Include"));
+		PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, "Include"));
+
+		bool bUseLibraryDeveloperVersion =
+			Target.Configuration == UnrealTargetConfiguration.Debug ||
+			Target.Configuration == UnrealTargetConfiguration.DebugGame ||
+			Target.Configuration == UnrealTargetConfiguration.Development;
+
+		if(bUseLibraryDeveloperVersion)
+		{
+			PrivateDependencyModuleNames.Add("IREETracing");
+		}
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			PublicAdditionalLibraries.Add(System.IO.Path.Combine(ModuleDirectory, "Lib", "Windows", "flatcc_parsing.lib"));
-			PublicAdditionalLibraries.Add(System.IO.Path.Combine(ModuleDirectory, "Lib", "Windows", "ireert.lib"));
+			string LibraryName = bUseLibraryDeveloperVersion ? "ireert_dev.lib" : "ireert.lib";
+
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", "Windows", "flatcc_parsing.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", "Windows", LibraryName));
 
 			if (Target.WindowsPlatform.Compiler.IsClang())
 			{
-				PublicSystemIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Include", "Clang"));
+				PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, "Include", "Clang"));
 			}
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Linux)
 		{
-			PublicAdditionalLibraries.Add(System.IO.Path.Combine(ModuleDirectory, "Lib", "Linux", "libflatcc_parsing.a"));
-			PublicAdditionalLibraries.Add(System.IO.Path.Combine(ModuleDirectory, "Lib", "Linux", "libireert.a"));
+			string LibraryName = bUseLibraryDeveloperVersion ? "libireert_dev.a" : "libireert.a";
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", "Linux", "libflatcc_parsing.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", "Linux", LibraryName));
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
-			PublicAdditionalLibraries.Add(System.IO.Path.Combine(ModuleDirectory, "Lib", "Mac", "libflatcc_parsing.a"));
-			PublicAdditionalLibraries.Add(System.IO.Path.Combine(ModuleDirectory, "Lib", "Mac", "libireert.a"));
+			string LibraryName = bUseLibraryDeveloperVersion ? "libireert_dev.a" : "libireert.a";
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", "Mac", "libflatcc_parsing.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", "Mac", LibraryName));
 		}
 
 		if (Target.Type == TargetType.Editor)
@@ -38,13 +52,17 @@ public class IREE : ModuleRules
 
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
-				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "abseil_dll.dll"));
-				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "clang++.exe"));
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "iree-compile.exe"));
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "IREECompiler.dll"));
-				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "ld.lld.exe"));
-				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "libprotobuf.dll"));
+
+				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "lld-link.exe"));
+				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "clang_rt.builtins-x86_64.lib"));
+				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "libfltused.lib"));
+				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "ucrtbase_applocal.lib"));
+
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "torch-mlir-import-onnx.exe"));
+				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "abseil_dll.dll"));
+				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "libprotobuf.dll"));
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Linux)
 			{
@@ -62,5 +80,7 @@ public class IREE : ModuleRules
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Mac", "torch-mlir-import-onnx"));
 			}
 		}
+
+		PublicDefinitions.Add("IREE_SYNCHRONIZATION_DISABLE_UNSAFE=1");
 	}
 }

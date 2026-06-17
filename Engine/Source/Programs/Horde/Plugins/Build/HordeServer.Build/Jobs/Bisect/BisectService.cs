@@ -25,10 +25,11 @@ namespace HordeServer.Jobs.Bisect
 		readonly IGraphCollection _graphCollection;
 		readonly ICommitService _commitService;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
+		readonly IOptions<BuildServerConfig> _staticConfig;
 		readonly ILogger _logger;
 		readonly ITicker _ticker;
 
-		public BisectService(IBisectTaskCollection bisectTaskCollection, IJobCollection jobCollection, IJobStepRefCollection jobStepRefCollection, ITemplateCollectionInternal templateCollection, IGraphCollection graphCollection, ICommitService commitService, IOptionsMonitor<BuildConfig> buildConfig, IClock clock, ILogger<BisectService> logger)
+		public BisectService(IBisectTaskCollection bisectTaskCollection, IJobCollection jobCollection, IJobStepRefCollection jobStepRefCollection, ITemplateCollectionInternal templateCollection, IGraphCollection graphCollection, ICommitService commitService, IOptionsMonitor<BuildConfig> buildConfig, IOptions<BuildServerConfig> staticConfig, IClock clock, ILogger<BisectService> logger)
 		{
 			_bisectTaskCollection = bisectTaskCollection;
 			_jobCollection = jobCollection;
@@ -37,6 +38,7 @@ namespace HordeServer.Jobs.Bisect
 			_graphCollection = graphCollection;
 			_commitService = commitService;
 			_buildConfig = buildConfig;
+			_staticConfig = staticConfig;
 			_logger = logger;
 			_ticker = clock.AddSharedTicker<BisectService>(TimeSpan.FromMinutes(1.0), TickAsync, logger);
 		}
@@ -55,6 +57,11 @@ namespace HordeServer.Jobs.Bisect
 
 		async ValueTask TickAsync(CancellationToken cancellationToken)
 		{
+			if (_staticConfig.Value.DisableBisection)
+			{
+				return;
+			}
+
 			BuildConfig buildConfig = _buildConfig.CurrentValue;
 			await foreach (IBisectTask bisectTask in _bisectTaskCollection.FindActiveAsync(cancellationToken))
 			{
@@ -129,7 +136,7 @@ namespace HordeServer.Jobs.Bisect
 			}
 
 			ICommitCollection commitCollection = _commitService.GetCollection(streamConfig);
-			List<ICommit> commits = await commitCollection.FindAsync(previousJobStepRef.CommitId, includeMinCommit: false, bisectTask.CurrentCommitId, includeMaxCommit: false, 100, bisectTask.CommitTags, cancellationToken).ToListAsync(cancellationToken);
+			List<ICommit> commits = await commitCollection.FindAsync(previousJobStepRef.CommitId, includeMinCommit: false, bisectTask.CurrentCommitId, includeMaxCommit: false, 100, bisectTask.CommitTags, CommitSortOrder.Descending, cancellationToken).ToListAsync(cancellationToken);
 			commits.RemoveAll(x => bisectTask.IgnoreCommitIds.Contains(x.Id));
 
 			if (commits.Count == 0)
@@ -178,7 +185,7 @@ namespace HordeServer.Jobs.Bisect
 			// Query jobs before the start position
 			for (int maxJobCount = 20; ; maxJobCount += 20)
 			{
-				List<IJobStepRef> jobStepRefs = await _jobStepRefCollection.GetStepsForNodeAsync(bisectTask.StreamId, bisectTask.TemplateId, bisectTask.NodeName, bisectTask.InitialCommitId, true, maxJobCount, cancellationToken);
+				List<IJobStepRef> jobStepRefs = await _jobStepRefCollection.GetStepsForNodeAsync(bisectTask.StreamId, bisectTask.TemplateId, bisectTask.NodeName, bisectTask.InitialCommitId, true, maxJobCount, false, cancellationToken);
 
 				IJobStepRef? currentJobStepRef = null;
 				foreach (IJobStepRef jobStepRef in jobStepRefs.OrderByDescending(x => x.CommitId).ThenBy(x => x.Id))

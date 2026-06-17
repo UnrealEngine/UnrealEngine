@@ -3,6 +3,7 @@
 #include "Filters/Widgets/SSequencerSearchBox.h"
 #include "Filters/ISequencerFilterBar.h"
 #include "Filters/Filters/SequencerTrackFilter_Text.h"
+#include "Filters/SequencerTrackFilterCollection.h"
 #include "Filters/Widgets/SSequencerFilterSuggestionListRow.h"
 #include "Framework/Application/SlateApplication.h"
 #include "SequencerSettings.h"
@@ -84,6 +85,14 @@ void SSequencerSearchBox::Construct(const FArguments& InArgs, const TWeakPtr<ISe
 			]
 			.MenuContent(GetSuggestionListMenuContent())
 		];
+	
+	const TSharedPtr<ISequencerFilterBar> FilterBarPin = WeakFilterBar.Pin();
+	check(FilterBarPin);
+	FilterBarPin->OnTextFilterTextChanged().AddSP(this, &SSequencerSearchBox::OnFilterTextChanged);
+	FilterBarPin->OnMuteFiltersChanged().AddSP(this, &SSequencerSearchBox::OnMuteStateChanged);
+	
+	OnFilterTextChanged();
+	OnMuteStateChanged(FilterBarPin->AreFiltersMuted());
 }
 
 TSharedRef<SWidget> SSequencerSearchBox::GetSuggestionListMenuContent()
@@ -578,16 +587,17 @@ void SSequencerSearchBox::DefaultKeySuggestions(const FString& InKeyValue, TArra
 		const TArray<FName> Keys = Expression->GetKeys().Array();
 		for (const FName Key : Keys)
 		{
-			const FString KeyString = Key.ToString();
-
 			FSequencerFilterSuggestion NewSuggestion;
-			NewSuggestion.Suggestion = FString::Printf(TEXT("%s"), *KeyString);
-			NewSuggestion.DisplayName = FText::FromString(KeyString);
+			NewSuggestion.Suggestion = Key.ToString(); 
+			NewSuggestion.DisplayName = FText::FromName(Key);
 			NewSuggestion.Description = Expression->GetDescription();
 
 			OutPossibleSuggestions.Add(NewSuggestion);
 		}
 	}
+
+	// Add keys for all common filters to support suggestions for these text expressions
+	FilterBar->GetCommonFilterKeySuggestions(OutPossibleSuggestions);
 
 	OutPossibleSuggestions.Sort([](const FSequencerFilterSuggestion& InA, const FSequencerFilterSuggestion& InB)
 		{
@@ -623,22 +633,58 @@ void SSequencerSearchBox::DefaultValueSuggestions(const FString& InKeyValue, TAr
 end:
 	if (FoundExpression.IsValid())
 	{
-		const TArray<FSequencerTextFilterKeyword> TextFilterKeywords = FoundExpression->GetValueKeywords();
-		for (const FSequencerTextFilterKeyword& TextFilterKeyword : TextFilterKeywords)
+		if (FoundExpression->GetValueType() == ESequencerTextFilterValueType::Boolean)
 		{
-			FSequencerFilterSuggestion NewSuggestion;
-			NewSuggestion.Suggestion = FString::Printf(TEXT("%s"), *TextFilterKeyword.Keyword);
-			NewSuggestion.DisplayName = FText::FromString(TextFilterKeyword.Keyword);
-			NewSuggestion.Description = TextFilterKeyword.Description;
-
-			OutPossibleSuggestions.Add(NewSuggestion);
+			FSequencerFilterSuggestion::MakeBooleanSuggestions(OutPossibleSuggestions);
 		}
-
-		OutPossibleSuggestions.Sort([](const FSequencerFilterSuggestion& InA, const FSequencerFilterSuggestion& InB)
+		else
+		{
+			const TArray<FSequencerTextFilterKeyword> ValueKeywords = FoundExpression->GetValueKeywords();
+			for (const FSequencerTextFilterKeyword& ValueKeyword : ValueKeywords)
 			{
-				return InA.DisplayName.CompareTo(InB.DisplayName) < 0;
-			});
+				FSequencerFilterSuggestion NewSuggestion;
+				NewSuggestion.Suggestion = ValueKeyword.Keyword;
+				NewSuggestion.DisplayName = FText::FromString(ValueKeyword.Keyword);
+				NewSuggestion.Description = ValueKeyword.Description;
+
+				OutPossibleSuggestions.Add(NewSuggestion);
+			}
+		}
 	}
+	else
+	{
+		// Add keys for all common filters to support suggestions for these text expressions
+		FilterBar->GetCommonFilterValueSuggestions(InKeyValue, OutPossibleSuggestions);
+	}
+
+	OutPossibleSuggestions.Sort([](const FSequencerFilterSuggestion& InA, const FSequencerFilterSuggestion& InB)
+		{
+			return InA.DisplayName.CompareTo(InB.DisplayName) < 0;
+		});
+}
+
+void SSequencerSearchBox::OnFilterTextChanged()
+{
+	const TSharedPtr<ISequencerFilterBar> FilterBar = WeakFilterBar.Pin();
+	if (!FilterBar)
+	{
+		return;
+	}
+
+	// If the filter was changed externally, keep the widget in sync.
+	// Skip SetText if the change was instantiated by this widget: when focused and calling SetText it can cause the cursor location to change.
+	const FString FilterString = FilterBar->GetTextFilterString();
+	const bool bHasChanged = GetText().ToString() != FilterString;
+	if (bHasChanged)
+	{
+		const FText NewText = FText::FromString(FilterString);
+		SetText(NewText);
+	}
+}
+
+void SSequencerSearchBox::OnMuteStateChanged(bool bIsMuted)
+{
+	SetEnabled(!bIsMuted);
 }
 
 bool SSequencerSearchBox::IsOperatorToken(const FExpressionToken& InToken)

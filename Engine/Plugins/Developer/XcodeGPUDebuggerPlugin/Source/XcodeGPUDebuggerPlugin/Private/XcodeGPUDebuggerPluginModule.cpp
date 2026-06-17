@@ -12,6 +12,7 @@
 #include "RenderingThread.h"
 #include "UnrealClient.h"
 #include "GeneralProjectSettings.h"
+#include "IMetalDynamicRHI.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -23,6 +24,7 @@
 extern UNREALED_API UEditorEngine* GEditor;
 #endif // WITH_EDITOR
 
+#include "Apple/AppleStringUtils.h"
 #include "MetalInclude.h"
 
 DEFINE_LOG_CATEGORY(XcodeGPUDebuggerPlugin);
@@ -61,7 +63,7 @@ public:
 		UE4_GEmitDrawEvents_BeforeCapture = GetEmitDrawEvents();
 		SetEmitDrawEvents(true);
 
-		MTL::Device* MetalDevice = (MTL::Device*)GDynamicRHI->RHIGetNativeDevice();
+		MTL::Device* MetalDevice = GetIMetalDynamicRHI()->RHIGetDevice();
 		MTL::CaptureManager* CaptureManager = MTL::CaptureManager::sharedCaptureManager();
 
 		MTL::CaptureDescriptor* CaptureDescriptor = MTL::CaptureDescriptor::alloc()->init();
@@ -85,13 +87,13 @@ public:
 		if (!CaptureManager->startCapture(CaptureDescriptor,&Error))
 		{
 			FString ErrorString((CFStringRef)Error->localizedDescription());
-			UE_LOG(XcodeGPUDebuggerPlugin, Warning, TEXT("Failed to start capture (%s)"), *ErrorString);
+			UE_LOGF(XcodeGPUDebuggerPlugin, Warning, "Failed to start capture (%ls)", *ErrorString);
 		}
 	}
 
-	static void EndFrameCapture()
+	static void EndFrameCapture(FRHICommandListImmediate& RHICmdList)
 	{
-		FRHICommandListExecutor::GetImmediateCommandList().SubmitCommandsAndFlushGPU();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 		MTL::CaptureManager* CaptureManager = MTL::CaptureManager::sharedCaptureManager();
 		CaptureManager->stopCapture();
@@ -156,7 +158,7 @@ private:
 
 TSharedPtr<class IInputDevice> FXcodeGPUDebuggerPluginModule::CreateInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
 {
-	UE_LOG(XcodeGPUDebuggerPlugin, Log, TEXT("Creating dummy input device (for intercepting engine ticks)"));
+	UE_LOGF(XcodeGPUDebuggerPlugin, Log, "Creating dummy input device (for intercepting engine ticks)");
 	FXcodeGPUDebuggerDummyInputDevice* InputDev = new FXcodeGPUDebuggerDummyInputDevice(this);
 	return MakeShareable((IInputDevice*)InputDev);
 }
@@ -176,7 +178,7 @@ void FXcodeGPUDebuggerPluginModule::StartupModule()
 	// Do not load the plugin if UE4 is headless.
 	if (GUsingNullRHI)
 	{
-		UE_LOG(XcodeGPUDebuggerPlugin, Display, TEXT("Xcode GPU Debugger plugin will not be loaded (headless UE4 instance)."));
+		UE_LOGF(XcodeGPUDebuggerPlugin, Display, "Xcode GPU Debugger plugin will not be loaded (headless UE4 instance).");
 		return;
 	}
 
@@ -203,13 +205,13 @@ void FXcodeGPUDebuggerPluginModule::StartupModule()
 	EditorExtensions = new FXcodeGPUDebuggerPluginEditorExtension(this);
 #endif // WITH_EDITOR
 
-	UE_LOG(XcodeGPUDebuggerPlugin, Log, TEXT("Xcode GPU Debugger plugin is ready!"));
+	UE_LOGF(XcodeGPUDebuggerPlugin, Log, "Xcode GPU Debugger plugin is ready!");
 #endif // !UE_BUILD_SHIPPING
 }
 
 void FXcodeGPUDebuggerPluginModule::BeginFrameCapture(const FString& InCaptureFileName)
 {
-	UE_LOG(XcodeGPUDebuggerPlugin, Log, TEXT("Capturing the frame and running Xcode (to file '%s.gputrace')"), *InCaptureFileName);
+	UE_LOGF(XcodeGPUDebuggerPlugin, Log, "Capturing the frame and running Xcode (to file '%ls.gputrace')", *InCaptureFileName);
 
 	ENQUEUE_RENDER_COMMAND(StartXcodeGPUDebuggerCapture)(
 		[InCaptureFileName](FRHICommandListImmediate& RHICmdList)
@@ -229,7 +231,7 @@ void FXcodeGPUDebuggerPluginModule::EndFrameCapture(void* HWnd, uint32 Flags, co
 	ENQUEUE_RENDER_COMMAND(EndXcodeGPUDebuggerCapture)(
 		[Plugin = this, Flags, DestFileName](FRHICommandListImmediate& RHICmdList)
 		{
-			FXcodeGPUDebuggerFrameCapturer::EndFrameCapture();
+			FXcodeGPUDebuggerFrameCapturer::EndFrameCapture(RHICmdList);
 			FXcodeGPUDebuggerFrameCapturer::SaveAndLaunch(Plugin, Flags, DestFileName);
 		});
 
@@ -349,9 +351,9 @@ void FXcodeGPUDebuggerPluginModule::BeginCapture(FRHICommandListImmediate* InRHI
 		CaptureFileName = FDateTime::Now().ToString();
 	}
 	
-    MTL::Device* MetalDevice = (MTL::Device*)GDynamicRHI->RHIGetNativeDevice();
+	MTL::Device* MetalDevice = GetIMetalDynamicRHI()->RHIGetDevice();
 
-	InRHICommandList->SubmitCommandsAndFlushGPU();
+	InRHICommandList->SubmitAndBlockUntilGPUIdle();
 	InRHICommandList->EnqueueLambda([FileName = CaptureFileName, MetalDevice](FRHICommandListImmediate& RHICommandList)
 	{
 		MTL::CaptureManager* CaptureManager = MTL::CaptureManager::sharedCaptureManager();
@@ -375,14 +377,14 @@ void FXcodeGPUDebuggerPluginModule::BeginCapture(FRHICommandListImmediate* InRHI
 		if (!CaptureManager->startCapture(CaptureDescriptor, &Error))
 		{
 			FString ErrorString((CFStringRef)Error->localizedDescription());
-			UE_LOG(XcodeGPUDebuggerPlugin, Warning, TEXT("Failed to start capture (%s)"), *ErrorString);
+			UE_LOGF(XcodeGPUDebuggerPlugin, Warning, "Failed to start capture (%ls)", *ErrorString);
 		}
 	});
 }
 
 void FXcodeGPUDebuggerPluginModule::EndCapture(FRHICommandListImmediate* InRHICommandList)
 {
-	InRHICommandList->SubmitCommandsAndFlushGPU();
+	InRHICommandList->SubmitAndBlockUntilGPUIdle();
     InRHICommandList->EnqueueLambda([this](FRHICommandListImmediate& RHICommandList)
 	{
 		MTL::CaptureManager* CaptureManager = MTL::CaptureManager::sharedCaptureManager();

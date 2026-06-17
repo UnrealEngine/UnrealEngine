@@ -2,11 +2,21 @@
 
 #include "ChaosVisualDebugger/ChaosVDContextProvider.h"
 
+#include "ChaosVDRuntimeModule.h"
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
+#include "TraceBasedDebuggerRuntime.h"
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 
 UE_DEFINE_THREAD_SINGLETON_TLS(FChaosVDThreadContext, CHAOS_API)
+
+FChaosVDThreadContext::~FChaosVDThreadContext()
+{
+	if (RecordingStoppedHandle.IsValid())
+	{
+		FChaosVDRuntimeModule::RemoveRecordingStopCallback(RecordingStoppedHandle);
+	}
+}
 
 bool FChaosVDThreadContext::GetCurrentContext(FChaosVDContext& OutContext)
 {
@@ -54,5 +64,19 @@ void FChaosVDThreadContext::PopContext()
 	{
 		LocalContextStack.Pop();
 	}
+}
+
+TArray<uint8>& FChaosVDThreadContext::GetTLSDataBufferRef()
+{
+	checkf(BufferAccessCounter == 0, TEXT("The CVD buffer is already in use!"));
+
+	if (!RecordingStoppedHandle.IsValid())
+	{
+		// If we access the buffer, make sure we subscribe to the recording stop callback
+		// So we free any memory we keep allocated
+		RecordingStoppedHandle = FChaosVDRuntimeModule::RegisterRecordingStopCallback(UE::TraceBasedDebuggers::FRecordingStateChangedDelegate::FDelegate::CreateLambda([this](){ CVDDataBuffer.Empty(); }));
+	}
+		
+	return CVDDataBuffer;
 }
 #endif //WITH_CHAOS_VISUAL_DEBUGGER

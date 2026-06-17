@@ -39,16 +39,19 @@ void FNiagaraNaniteEditorModule::StartupModule()
 
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	NiagaraFloatParameterComponentBindingName = FNiagaraFloatParameterComponentBinding::StaticStruct()->GetFName();
 	PropertyModule.RegisterCustomPropertyTypeLayout(
-		FNiagaraFloatParameterComponentBinding::StaticStruct()->GetFName(),
+		NiagaraFloatParameterComponentBindingName,
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraFloatParameterComponentBindingCustomization::MakeInstance)
 	);
 }
 
 void FNiagaraNaniteEditorModule::ShutdownModule()
 {
-	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	PropertyModule.UnregisterCustomPropertyTypeLayout(FNiagaraFloatParameterComponentBinding::StaticStruct()->GetFName());
+	if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	{
+		PropertyModule->UnregisterCustomPropertyTypeLayout(NiagaraFloatParameterComponentBindingName);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

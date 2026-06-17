@@ -64,7 +64,7 @@ namespace JacketingProcessUtils
 			OutAccuracy = FMath::Pow(TotalVolume / (double)EmpiricalReasonableVoxelCount, 1.0/3.0);
 
 			// Inform user accuracy has been modified
-			UE_LOG(LogJacketingProcess, Warning, TEXT("AssemblyJacketing: Voxel precision of %.5f too small. Using %.5f instead."), InAccuracy, OutAccuracy);
+			UE_LOGF(LogJacketingProcess, Warning, "AssemblyJacketing: Voxel precision of %.5f too small. Using %.5f instead.", InAccuracy, OutAccuracy);
 		}
 
 		return OutAccuracy;
@@ -77,7 +77,7 @@ void FJacketingProcess::FindOverlappingActors(const TArray<AActor*>& InActorsToT
 {
 	if (InActorsToTestAgainst.Num() == 0 || InActorsToTest.Num() == 0)
 	{
-		UE_LOG(LogJacketingProcess, Warning, TEXT("FindOverlappingActors: No actors to process. Aborting..."));
+		UE_LOGF(LogJacketingProcess, Warning, "FindOverlappingActors: No actors to process. Aborting...");
 		return;
 	}
 
@@ -114,7 +114,7 @@ void FJacketingProcess::FindOverlappingActors(const TArray<AActor*>& InActorsToT
 
 	if (BuildVolumeComponents.Num() == 0)
 	{
-		UE_LOG(LogJacketingProcess, Warning, TEXT("FindOverlappingActors: No meshes to process. Aborting..."));
+		UE_LOGF(LogJacketingProcess, Warning, "FindOverlappingActors: No meshes to process. Aborting...");
 		return;
 	}
 
@@ -153,7 +153,7 @@ void FJacketingProcess::FindOverlappingActors(const TArray<AActor*>& InActorsToT
 
 	if (Geometry.Num() == 0)
 	{
-		UE_LOG(LogJacketingProcess, Warning, TEXT("FindOverlappingActors: No geometry to process. Aborting..."));
+		UE_LOGF(LogJacketingProcess, Warning, "FindOverlappingActors: No geometry to process. Aborting...");
 		return;
 	}
 
@@ -179,7 +179,7 @@ void FJacketingProcess::FindOverlappingActors(const TArray<AActor*>& InActorsToT
 	TUniquePtr<IProxyLODVolume> Volume(IProxyLODVolume::CreateSDFVolumeFromMeshArray(Geometry, Accuracy));
 	if (!Volume.IsValid())
 	{
-		UE_LOG(LogJacketingProcess, Error, TEXT("FindOverlappingActors: Voxelization of geometry failed. Aborting process..."));
+		UE_LOGF(LogJacketingProcess, Error, "FindOverlappingActors: Voxelization of geometry failed. Aborting process...");
 		return;
 	}
 
@@ -192,7 +192,7 @@ void FJacketingProcess::FindOverlappingActors(const TArray<AActor*>& InActorsToT
 	}
 
 	double IntermediateTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - LastTime);
-	UE_LOG(LogJacketingProcess, Log, TEXT("FindOverlappingActors: Creation of volume took %.3f s."), IntermediateTime);
+	UE_LOGF(LogJacketingProcess, Log, "FindOverlappingActors: Creation of volume took %.3f s.", IntermediateTime);
 	LastTime = FPlatformTime::Cycles64();
 
 	double HoleRadius = 0.5 * Options->MergeDistance; // cm
@@ -205,7 +205,7 @@ void FJacketingProcess::FindOverlappingActors(const TArray<AActor*>& InActorsToT
 	if (HoleRadius > 0.5 * BBoxMinorAxis)
 	{
 		HoleRadius = 0.5 * BBoxMinorAxis;
-		UE_LOG(LogJacketingProcess, Warning, TEXT("OverlappingActors: Merge distance %f too large, clamped to %f."), Options->MergeDistance, float(2. * HoleRadius));
+		UE_LOGF(LogJacketingProcess, Warning, "OverlappingActors: Merge distance %f too large, clamped to %f.", Options->MergeDistance, float(2. * HoleRadius));
 	}
 
 	// Used in gap-closing.  This max is to bound a potentially expensive computation.
@@ -222,7 +222,7 @@ void FJacketingProcess::FindOverlappingActors(const TArray<AActor*>& InActorsToT
 	}
 
 	IntermediateTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - LastTime);
-	UE_LOG(LogJacketingProcess, Log, TEXT("FindOverlappingActors: Closure of gaps took %.3f s."), IntermediateTime);
+	UE_LOGF(LogJacketingProcess, Log, "FindOverlappingActors: Closure of gaps took %.3f s.", IntermediateTime);
 	LastTime = FPlatformTime::Cycles64();
 
 	TSet< AActor* > OverlappingActorSet;
@@ -289,7 +289,7 @@ void FJacketingProcess::FindOverlappingActors(const TArray<AActor*>& InActorsToT
 
 	int32 ElapsedMin = int32(ElapsedSeconds / 60.0);
 	ElapsedSeconds -= 60.0 * (double)ElapsedMin;
-	UE_LOG(LogJacketingProcess, Log, TEXT("FindOverlappingActors: took %d min %.3f s. %d occluded actors out of %d"), ElapsedMin, ElapsedSeconds, OverlappingActorSet.Num(), BuildVolumeComponents.Num());
+	UE_LOGF(LogJacketingProcess, Log, "FindOverlappingActors: took %d min %.3f s. %d occluded actors out of %d", ElapsedMin, ElapsedSeconds, OverlappingActorSet.Num(), BuildVolumeComponents.Num());
 
 	OutOverlappingActors = OverlappingActorSet.Array();
 }
@@ -299,7 +299,7 @@ void FJacketingProcess::ApplyJacketingOnMeshActors(const TArray<AActor*>& Actors
 {
 	if (Actors.Num() == 0)
 	{
-		UE_LOG(LogJacketingProcess, Warning, TEXT("AssemblyJacketing: No actors to process. Aborting..."));
+		UE_LOGF(LogJacketingProcess, Warning, "AssemblyJacketing: No actors to process. Aborting...");
 		return;
 	}
 
@@ -344,7 +344,7 @@ void FJacketingProcess::ApplyJacketingOnMeshActors(const TArray<AActor*>& Actors
 
 	if (StaticMeshComponents.Num() == 0)
 	{
-		UE_LOG(LogJacketingProcess, Warning, TEXT("AssemblyJacketing: No meshes to process. Aborting..."));
+		UE_LOGF(LogJacketingProcess, Warning, "AssemblyJacketing: No meshes to process. Aborting...");
 		return;
 	}
 
@@ -409,7 +409,7 @@ void FJacketingProcess::ApplyJacketingOnMeshActors(const TArray<AActor*>& Actors
 
 	if (Geometry.Num() == 0)
 	{
-		UE_LOG(LogJacketingProcess, Warning, TEXT("AssemblyJacketing: No geometry to process. Aborting..."));
+		UE_LOGF(LogJacketingProcess, Warning, "AssemblyJacketing: No geometry to process. Aborting...");
 		return;
 	}
 
@@ -418,12 +418,12 @@ void FJacketingProcess::ApplyJacketingOnMeshActors(const TArray<AActor*>& Actors
 		Progress->EnterProgressFrame(Voxelization, FText::FromString(TEXT("Creating Voxelization ...")) );
 	}
 
-	UE_LOG(LogJacketingProcess, Log, TEXT("AssemblyJacketing: Processing %i components, %i polygons"), StaticMeshComponents.Num(), PolygonCount);
+	UE_LOGF(LogJacketingProcess, Log, "AssemblyJacketing: Processing %i components, %i polygons", StaticMeshComponents.Num(), PolygonCount);
 
 	TUniquePtr<IProxyLODVolume> Volume(IProxyLODVolume::CreateSDFVolumeFromMeshArray(Geometry, Accuracy));
 	if (!Volume.IsValid())
 	{
-		UE_LOG(LogJacketingProcess, Error, TEXT("AssemblyJacketing: Voxelization of geometry failed. Aborting process..."));
+		UE_LOGF(LogJacketingProcess, Error, "AssemblyJacketing: Voxelization of geometry failed. Aborting process...");
 		return;
 	}
 
@@ -433,7 +433,7 @@ void FJacketingProcess::ApplyJacketingOnMeshActors(const TArray<AActor*>& Actors
 	}
 
 	double IntermediateTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - LastTime);
-	UE_LOG(LogJacketingProcess, Log, TEXT("AssemblyJacketing: Creation of volume took %.3f s."), IntermediateTime);
+	UE_LOGF(LogJacketingProcess, Log, "AssemblyJacketing: Creation of volume took %.3f s.", IntermediateTime);
 	LastTime = FPlatformTime::Cycles64();
 
 	double HoleRadius = 0.5 * Options->MergeDistance;
@@ -446,7 +446,7 @@ void FJacketingProcess::ApplyJacketingOnMeshActors(const TArray<AActor*>& Actors
 	if (HoleRadius > .5 * BBoxMinorAxis)
 	{
 		HoleRadius = .5 * BBoxMinorAxis;
-		UE_LOG(LogJacketingProcess, Warning, TEXT("AssemblyJacketing: Merge distance %f too large, clamped to %f."), Options->MergeDistance, float(2. * HoleRadius));
+		UE_LOGF(LogJacketingProcess, Warning, "AssemblyJacketing: Merge distance %f too large, clamped to %f.", Options->MergeDistance, float(2. * HoleRadius));
 	}
 
 	// Used in gap-closing.  This max is to bound a potentially expensive computation.
@@ -466,7 +466,7 @@ void FJacketingProcess::ApplyJacketingOnMeshActors(const TArray<AActor*>& Actors
 	OccludedActorSet.Reserve(Geometry.Num());
 
 	IntermediateTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - LastTime);
-	UE_LOG(LogJacketingProcess, Log, TEXT("AssemblyJacketing: Closure of gaps took %.3f s."), IntermediateTime);
+	UE_LOGF(LogJacketingProcess, Log, "AssemblyJacketing: Closure of gaps took %.3f s.", IntermediateTime);
 	LastTime = FPlatformTime::Cycles64();
 
 	int32 OccludedComponentCount = 0;
@@ -556,7 +556,7 @@ void FJacketingProcess::ApplyJacketingOnMeshActors(const TArray<AActor*>& Actors
 
 		int32 ElapsedMin = int32(ElapsedSeconds / 60.0);
 		ElapsedSeconds -= 60.0 * (double)ElapsedMin;
-		UE_LOG(LogJacketingProcess, Log, TEXT("AssemblyJacketing: took %d min %.3f s. %d occluded actors out of %d"), ElapsedMin, ElapsedSeconds, OccludedActorSet.Num(), StaticMeshComponents.Num());
+		UE_LOGF(LogJacketingProcess, Log, "AssemblyJacketing: took %d min %.3f s. %d occluded actors out of %d", ElapsedMin, ElapsedSeconds, OccludedActorSet.Num(), StaticMeshComponents.Num());
 
 		OccludedActorArray = OccludedActorSet.Array();
 
@@ -564,7 +564,7 @@ void FJacketingProcess::ApplyJacketingOnMeshActors(const TArray<AActor*>& Actors
 	}
 
 	IntermediateTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - LastTime);
-	UE_LOG(LogJacketingProcess, Log, TEXT("AssemblyJacketing: Processing of meshes took %.3f s."), IntermediateTime);
+	UE_LOGF(LogJacketingProcess, Log, "AssemblyJacketing: Processing of meshes took %.3f s.", IntermediateTime);
 	LastTime = FPlatformTime::Cycles64();
 
 	// Proceed with triangle deletion
@@ -618,7 +618,7 @@ void FJacketingProcess::ApplyJacketingOnMeshActors(const TArray<AActor*>& Actors
 	});
 
 	IntermediateTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - LastTime);
-	UE_LOG(LogJacketingProcess, Log, TEXT("AssemblyJacketing: Processing of vertices took %.3f s."), IntermediateTime);
+	UE_LOGF(LogJacketingProcess, Log, "AssemblyJacketing: Processing of vertices took %.3f s.", IntermediateTime);
 	LastTime = FPlatformTime::Cycles64();
 
 	if (Progress.IsValid())
@@ -743,7 +743,7 @@ void FJacketingProcess::ApplyJacketingOnMeshActors(const TArray<AActor*>& Actors
 	}
 
 	IntermediateTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - LastTime);
-	UE_LOG(LogJacketingProcess, Log, TEXT("AssemblyJacketing: Deleting triangles took %.3f s."), IntermediateTime);
+	UE_LOGF(LogJacketingProcess, Log, "AssemblyJacketing: Deleting triangles took %.3f s.", IntermediateTime);
 	LastTime = FPlatformTime::Cycles64();
 
 	// Rebuilding meshes which have been truncated
@@ -772,7 +772,7 @@ void FJacketingProcess::ApplyJacketingOnMeshActors(const TArray<AActor*>& Actors
 	}
 
 	IntermediateTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - LastTime);
-	UE_LOG(LogJacketingProcess, Log, TEXT("AssemblyJacketing: Rebuilding static meshes took %.3f s."), IntermediateTime);
+	UE_LOGF(LogJacketingProcess, Log, "AssemblyJacketing: Rebuilding static meshes took %.3f s.", IntermediateTime);
 	LastTime = FPlatformTime::Cycles64();
 
 	if (Progress.IsValid())
@@ -820,7 +820,7 @@ void FJacketingProcess::ApplyJacketingOnMeshActors(const TArray<AActor*>& Actors
 
 			if (!World->DestroyActor(Actor, false, true))
 			{
-				UE_LOG(LogJacketingProcess, Error, TEXT("AssemblyJacketing: Cannot delete Actor %s."), *Actor->GetActorLabel());
+				UE_LOGF(LogJacketingProcess, Error, "AssemblyJacketing: Cannot delete Actor %ls.", *Actor->GetActorLabel());
 			}
 		}
 
@@ -832,7 +832,7 @@ void FJacketingProcess::ApplyJacketingOnMeshActors(const TArray<AActor*>& Actors
 
 	int32 ElapsedMin = int32(ElapsedSeconds / 60.0);
 	ElapsedSeconds -= 60.0 * (double)ElapsedMin;
-	UE_LOG(LogJacketingProcess, Log, TEXT("AssemblyJacketing: took %d min %.3f s. %d occluded components out of %d, %d polygons deleted out of %d"),
+	UE_LOGF(LogJacketingProcess, Log, "AssemblyJacketing: took %d min %.3f s. %d occluded components out of %d, %d polygons deleted out of %d",
 																ElapsedMin, ElapsedSeconds, OccludedComponentCount, StaticMeshComponents.Num(), DeletedPolygonCount, PolygonCount);
 }
 #else

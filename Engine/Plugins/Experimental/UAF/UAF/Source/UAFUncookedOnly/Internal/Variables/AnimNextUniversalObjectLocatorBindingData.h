@@ -46,11 +46,7 @@ struct FAnimNextUniversalObjectLocatorBindingData : public FAnimNextVariableBind
 	// FAnimNextVariableBindingData interface
 	virtual bool IsValid() const override
 	{
-		const bool bValidLocator = !Locator.IsEmpty();
-		const bool bValidUOL = Type == FAnimNextUniversalObjectLocatorBindingType::UOL;
-		const bool bValidProperty = (Type == FAnimNextUniversalObjectLocatorBindingType::Property && !Property.IsPathToFieldEmpty());
-		const bool bValidFunction = ((Type == FAnimNextUniversalObjectLocatorBindingType::Function || Type == FAnimNextUniversalObjectLocatorBindingType::HoistedFunction) && !Function.IsNull());
-		return bValidLocator && (bValidUOL || bValidProperty || bValidFunction);
+		return !Locator.IsEmpty();
 	}
 
 #if WITH_EDITORONLY_DATA

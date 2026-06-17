@@ -17,7 +17,7 @@ struct FVariableVertex
 
 	bool operator==( FVariableVertex Other ) const
 	{
-		return 0 == FMemory::Memcmp( Data, Other.Data, SizeInBytes );
+		return Other.SizeInBytes == SizeInBytes && 0 == FMemory::Memcmp( Data, Other.Data, SizeInBytes );
 	}
 };
 

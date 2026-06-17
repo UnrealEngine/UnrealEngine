@@ -12,6 +12,7 @@
 #include "IKeyArea.h"
 #include "Tools/SequencerEntityVisitor.h"
 #include "SequencerCommands.h"
+#include "Misc/InputState.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/Views/ISequencerTreeView.h"
 #include "MVVM/Views/ITrackAreaHotspot.h"
@@ -128,7 +129,7 @@ public:
 
 	virtual FCursorReply GetCursor() const override
 	{
-		return FCursorReply::Cursor(EMouseCursor::Default);
+		return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
 	}
 
 	virtual void OnBeginDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea) override
@@ -158,7 +159,16 @@ public:
 	virtual void OnEndDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea) override
 	{
 		FSlateThrottleManager::Get().DisableThrottle(false);
-		Sequencer.SetPlaybackStatus(NextPlayerStatus);
+		if (NextPlayerStatus == EMovieScenePlayerStatus::Stopped)
+		{
+			//Call Pause() instead of SetPlaybackStatus(EMovieScenePlayerStatus::Stopped)
+			//so the correct delegates/evals can happen so all systems like audio are probably stopped (Pause set's Stopped status).
+			Sequencer.Pause();
+		}
+		else
+		{
+			Sequencer.SetPlaybackStatus(NextPlayerStatus);
+		}
 	}
 
 	virtual int32 OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override
@@ -198,7 +208,7 @@ public:
 	FMarqueeDragOperation(FSequencer& InSequencer, UE::Sequencer::STrackAreaView& InTrackArea)
 		: Sequencer(InSequencer)
 		, TrackArea(InTrackArea)
-		, SequencerWidget(StaticCastSharedRef<SSequencer>(InSequencer.GetSequencerWidget()))
+		, SequencerWidget(InSequencer.GetUnderlyingSequencerWidget())
 		, PreviewState(ESelectionPreviewState::Selected)
 	{}
 
@@ -208,7 +218,7 @@ public:
 
 	virtual FCursorReply GetCursor() const override
 	{
-		return FCursorReply::Cursor( EMouseCursor::Default );
+		return FCursorReply::Cursor(EMouseCursor::Crosshairs);
 	}
 
 	virtual void OnBeginDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea) override
@@ -361,6 +371,21 @@ public:
 	{
 		using namespace UE::Sequencer;
 
+		// Both the pinned and non-pinned track areas share the same FTrackAreaViewModel and
+		// thus the same edit tool, so OnPaint is invoked for both areas. Only draw the
+		// marquee in the owner track area.
+		//
+		// SWidget::Paint sets GetPaintSpaceGeometry() (PersistentState.AllottedGeometry)
+		// before calling OnPaint, so when the owner area is currently executing its OnPaint,
+		// TrackArea.GetPaintSpaceGeometry() == AllottedGeometry. For the non-owner area,
+		// AllottedGeometry is that area's own geometry, which differs from TrackArea's.
+		const FVector2D PaintOrigin = AllottedGeometry.GetAccumulatedLayoutTransform().GetTranslation();
+		const FVector2D OwnerOrigin = TrackArea.GetPaintSpaceGeometry().GetAccumulatedLayoutTransform().GetTranslation();
+		if (!PaintOrigin.Equals(OwnerOrigin))
+		{
+			return LayerId;
+		}
+
 		// convert to physical space for rendering
 		const FVirtualTrackArea VirtualTrackArea = SequencerWidget->GetVirtualTrackArea(&TrackArea);
 
@@ -423,14 +448,19 @@ FSequencerEditTool_Selection::FSequencerEditTool_Selection(FSequencer& InSequenc
 { }
 
 
-FCursorReply FSequencerEditTool_Selection::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
+FCursorReply FSequencerEditTool_Selection::OnCursorQuery(const SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
+	if (UE::CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport))
+	{
+		return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
+	}
+
 	if (DragOperation)
 	{
 		return DragOperation->GetCursor();
 	}
 
-	return FCursorReply::Cursor(EMouseCursor::Crosshairs);
+	return FCursorReply::Cursor(EMouseCursor::Default);
 }
 
 
@@ -479,6 +509,7 @@ FReply FSequencerEditTool_Selection::OnMouseButtonDown(SWidget& OwnerWidget, con
 	FSlateThrottleManager::Get().DisableThrottle(true);
 
 	UpdateCursor(MyGeometry, MouseEvent);
+	bIsScrubbingTime = UE::CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport);
 
 	DelayedDrag.Reset();
 
@@ -520,13 +551,16 @@ FReply FSequencerEditTool_Selection::OnMouseMove(SWidget& OwnerWidget, const FGe
 	{
 		FReply Reply = FReply::Handled();
 
-		TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer.GetSequencerWidget());
-		const FVirtualTrackArea VirtualTrackArea = SequencerWidget->GetVirtualTrackArea(&TrackArea);
+		TSharedRef<SSequencer> SequencerWidget = Sequencer.GetUnderlyingSequencerWidget();
+		// Use the track area that actually received this event so the drag operates in the
+		// correct coordinate space (pinned or non-pinned) and selects the right set of keys.
+		STrackAreaView& EventTrackArea = static_cast<STrackAreaView&>(OwnerWidget);
+		const FVirtualTrackArea VirtualTrackArea = SequencerWidget->GetVirtualTrackArea(&EventTrackArea);
 
 		if (DragOperation.IsValid())
 		{
 			FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-			DragOperation->OnDrag(MouseEvent, LocalPosition, VirtualTrackArea );
+			DragOperation->OnDrag(MouseEvent, LocalPosition, VirtualTrackArea);
 		}
 		else if (DelayedDrag->AttemptDragStart(MouseEvent))
 		{
@@ -543,11 +577,11 @@ FReply FSequencerEditTool_Selection::OnMouseMove(SWidget& OwnerWidget, const FGe
 			{
 				if (bIsScrubbingTime)
 				{
-					DragOperation = MakeShareable(new FScrubTimeDragOperation(Sequencer, TrackArea));
+					DragOperation = MakeShareable(new FScrubTimeDragOperation(Sequencer, EventTrackArea));
 				}
 				else
 				{
-					DragOperation = MakeShareable(new FMarqueeDragOperation(Sequencer, TrackArea));
+					DragOperation = MakeShareable(new FMarqueeDragOperation(Sequencer, EventTrackArea));
 				}
 			}
 
@@ -567,6 +601,8 @@ FReply FSequencerEditTool_Selection::OnMouseMove(SWidget& OwnerWidget, const FGe
 
 FReply FSequencerEditTool_Selection::OnMouseButtonUp(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	using namespace UE::Sequencer;
+
 	if (ThrottleSlateCounter > 0)
 	{
 		--ThrottleSlateCounter;
@@ -578,9 +614,10 @@ FReply FSequencerEditTool_Selection::OnMouseButtonUp(SWidget& OwnerWidget, const
 	DelayedDrag.Reset();
 	if (DragOperation.IsValid())
 	{
-		TSharedRef<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer.GetSequencerWidget());
+		const TSharedRef<SSequencer> SequencerWidget = Sequencer.GetUnderlyingSequencerWidget();
 		FVector2D LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-		DragOperation->OnEndDrag(MouseEvent, LocalPosition, SequencerWidget->GetVirtualTrackArea(&TrackArea));
+		STrackAreaView& EventTrackArea = static_cast<STrackAreaView&>(OwnerWidget);
+		DragOperation->OnEndDrag(MouseEvent, LocalPosition, SequencerWidget->GetVirtualTrackArea(&EventTrackArea));
 		DragOperation = nullptr;
 
 		CursorDecorator = nullptr;
@@ -638,27 +675,13 @@ void FSequencerEditTool_Selection::OnMouseCaptureLost()
 	});
 }
 
-bool FSequencerEditTool_Selection::IsScrubTimeKeyEvent(const FKeyEvent& InKeyEvent)
-{
-	const FSequencerCommands& Commands = FSequencerCommands::Get();
-	// Need to iterate through primary and secondary to make sure they are all pressed.
-	for (uint32 i = 0; i < static_cast<uint8>(EMultipleKeyBindingIndex::NumChords); ++i)
-	{
-		EMultipleKeyBindingIndex ChordIndex = static_cast<EMultipleKeyBindingIndex>(i);
-		const FInputChord& Chord = *Commands.ScrubTimeViewport->GetActiveChord(ChordIndex);
-		const bool bIsMovingTimeSlider = Chord.IsValidChord() && InKeyEvent.GetKey() == Chord.Key;
-		if (bIsMovingTimeSlider)
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FReply FSequencerEditTool_Selection::OnKeyDown(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (IsScrubTimeKeyEvent(InKeyEvent))
+	const bool bIsScrubCommand = UE::CurveEditor::InputState::IsCommandPressed(FSequencerCommands::Get().ScrubTimeViewport, InKeyEvent);
+	if (bIsScrubCommand)
 	{
+		UE::CurveEditor::InputState::SetScrubTimeKeyPressed(InKeyEvent.GetKey(), true);
 		bIsScrubbingTime = true;
 		return FReply::Handled();
 	}
@@ -667,14 +690,17 @@ FReply FSequencerEditTool_Selection::OnKeyDown(SWidget& OwnerWidget, const FGeom
 
 FReply FSequencerEditTool_Selection::OnKeyUp(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (IsScrubTimeKeyEvent(InKeyEvent) && bIsScrubbingTime)
+	const bool bIsScrubCommand = UE::CurveEditor::InputState::IsCommandPressed(FSequencerCommands::Get().ScrubTimeViewport, InKeyEvent);
+	if (bIsScrubCommand && bIsScrubbingTime)
 	{
+		UE::CurveEditor::InputState::SetScrubTimeKeyPressed(InKeyEvent.GetKey(), false);
 		bIsScrubbingTime = false;
 		//would be nice to cancle the drag but doesn't seem like we can like we can with curve editor drag handlers.
 		return FReply::Handled();
 	}
 	return FReply::Unhandled();
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FName FSequencerEditTool_Selection::GetIdentifier() const
 {
@@ -683,7 +709,8 @@ FName FSequencerEditTool_Selection::GetIdentifier() const
 
 bool FSequencerEditTool_Selection::CanDeactivate() const
 {
-	return !DelayedDrag.IsSet();
+	const bool bIsScrubCommand = UE::CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport);
+	return !bIsScrubCommand && !DelayedDrag.IsSet();
 }
 
 TSharedPtr<UE::Sequencer::ITrackAreaHotspot> FSequencerEditTool_Selection::GetDragHotspot() const
@@ -698,6 +725,8 @@ void FSequencerEditTool_Selection::UpdateCursor(const FGeometry& MyGeometry, con
 	// Don't update the brush if we have a drag operation
 	if (!DragOperation.IsValid())
 	{
+		bIsScrubbingTime = UE::CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport);
+
 		if (MouseEvent.IsShiftDown())
 		{
 			CursorDecorator = FAppStyle::Get().GetBrush(TEXT("Sequencer.CursorDecorator_MarqueeAdd"));

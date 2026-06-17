@@ -16,7 +16,7 @@ class UEraseSculptLayerBrushOpProps : public UMeshSculptBrushOpProps
 
 public:
 	/** Strength of the Brush */
-	UPROPERTY(EditAnywhere, Category = EraseSculptLayerBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "10.", ClampMin = "0.0", ClampMax = "10.", ModelingQuickSettings))
+	UPROPERTY(EditAnywhere, Category = EraseSculptLayerBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "10.", ClampMin = "0.0", ClampMax = "10.", ModelingQuickSettings = 200))
 	float Strength = 0.5;
 
 	/** Amount of falloff to apply */

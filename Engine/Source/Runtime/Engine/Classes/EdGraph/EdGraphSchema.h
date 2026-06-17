@@ -10,9 +10,6 @@
 #include "AssetRegistry/AssetData.h"
 #include "UObject/ObjectKey.h"
 #include "Input/Reply.h"
-#if WITH_EDITOR
-#include "Kismet2/Kismet2NameValidators.h"
-#endif
 #include "EdGraphSchema.generated.h"
 
 class FSlateRect;
@@ -164,7 +161,7 @@ public:
 		, SectionID(0)
 	{}
 	
-	virtual ~FEdGraphSchemaAction() {}
+	virtual ~FEdGraphSchemaAction() = default;
 
 	FEdGraphSchemaAction(FText InNodeCategory, FText InMenuDesc, FText InToolTip, const int32 InGrouping, FText InKeywords = FText(), int32 InSectionID = 0)
 		: Grouping(InGrouping)
@@ -405,9 +402,14 @@ struct FEdGraphSchemaAction_Dummy : public FEdGraphSchemaAction
 	: FEdGraphSchemaAction()
 	{}
 
-	FEdGraphSchemaAction_Dummy(FText InNodeCategory, FText InMenuDesc, FText InToolTip, const int32 InGrouping)
-		: FEdGraphSchemaAction(MoveTemp(InNodeCategory), MoveTemp(InMenuDesc), MoveTemp(InToolTip), InGrouping)
+	FEdGraphSchemaAction_Dummy(FText InNodeCategory, FText InMenuDesc, FText InToolTip, const int32 InGrouping, FText InKeywords = FText(), int32 InSectionID = 0)
+		: FEdGraphSchemaAction(MoveTemp(InNodeCategory), MoveTemp(InMenuDesc), MoveTemp(InToolTip), InGrouping, InKeywords, InSectionID)
 	{}
+
+	virtual bool CanBeRenamed() const override
+	{
+		return false;
+	}
 };
 
 /** This is a response from CanCreateConnection, indicating if the connecting action is legal and what the result will be */
@@ -573,7 +575,7 @@ private:
 public:
 
 	/** Virtual destructor */
-	virtual ~FGraphActionListBuilderBase() { }
+	virtual ~FGraphActionListBuilderBase() = default;
 
 	/** Adds an action entry containing a single action */
 	ENGINE_API virtual void AddAction( const TSharedPtr<FEdGraphSchemaAction>& NewAction);
@@ -978,6 +980,13 @@ class UEdGraphSchema : public UObject
 #if WITH_EDITORONLY_DATA
 	/** Get the name to show in the editor */
 	ENGINE_API virtual FText GetPinDisplayName(const UEdGraphPin* Pin) const;
+
+	/**
+	 * Returns true if this schema is using fuzzy string matching for searches 
+	 * 
+	 * @param InCurrentAction				The current graph action to calculate the weight of.
+	 */
+	virtual bool AllowsFuzzyActionFiltering(const FEdGraphSchemaAction& InCurrentAction) const { return false; }
 
 	/**
 	 * Calculate the weight priority of a given action for the context menu. 

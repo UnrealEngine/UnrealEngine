@@ -85,7 +85,7 @@ TSharedPtr<IARKitBlendShapePublisher, ESPMode::ThreadSafe> FAppleARKitLiveLinkSo
 	}
 	else
 	{
-		UE_LOG(LogAppleARKitFace, Warning, TEXT("Failed to create LiveLink remote publisher, so no data will be sent out"));
+		UE_LOGF(LogAppleARKitFace, Warning, "Failed to create LiveLink remote publisher, so no data will be sent out");
 		delete Publisher;
 	}
 #endif
@@ -134,7 +134,7 @@ void FAppleARKitLiveLinkSource::InitializeRemoteListener()
 	if (!RemoteListener->InitReceiveSocket(ConnectionSettings.Port))
 	{
 		RemoteListener.Reset();
-		UE_LOG(LogAppleARKitFace, Warning, TEXT("Could not start AppleARKit remote listener on port %d"), ConnectionSettings.Port);
+		UE_LOGF(LogAppleARKitFace, Warning, "Could not start AppleARKit remote listener on port %d", ConnectionSettings.Port);
 	}
 #endif
 }
@@ -274,7 +274,7 @@ void FAppleARKitLiveLinkSource::UpdateStaticData(FName SubjectName, const FARBle
 	FLiveLinkBaseStaticData* BaseStaticData = StaticDataStruct.Cast<FLiveLinkBaseStaticData>();
 	BaseStaticData->PropertyNames = BlendShapeData.StaticData.PropertyNames;
 
-	UE_LOG(LogAppleARKitFace, Verbose, TEXT("Pushing AppleARKit Subject '%s' with %d blend shapes"), *SubjectName.ToString(), BaseStaticData->PropertyNames.Num());
+	UE_LOGF(LogAppleARKitFace, Verbose, "Pushing AppleARKit Subject '%ls' with %d blend shapes", *SubjectName.ToString(), BaseStaticData->PropertyNames.Num());
 	Client->PushSubjectStaticData_AnyThread(BlendShapeData.SubjectKey, ULiveLinkBasicRole::StaticClass(), MoveTemp(StaticDataStruct));
 }
 
@@ -323,7 +323,7 @@ bool FAppleARKitLiveLinkRemotePublisher::InitSendSocket()
 		SendSocket = SocketSubsystem->CreateSocket(NAME_DGram, TEXT("FAppleARKitLiveLinkRemotePublisher socket"), Addr->GetProtocolType());
 		SendSocket->SetReuseAddr();
 		SendSocket->SetNonBlocking();
-		UE_LOG(LogAppleARKitFace, Log, TEXT("Sending LiveLink face AR data to address (%s)"), *Addr->ToString(true));
+		UE_LOGF(LogAppleARKitFace, Log, "Sending LiveLink face AR data to address (%ls)", *Addr->ToString(true));
 	}
 	return SendSocket != nullptr;
 }
@@ -376,7 +376,7 @@ void FAppleARKitLiveLinkRemotePublisher::PublishBlendShapes(FName SubjectName, c
 			AmountSent != SourceBufferSize)
 		{
 			ISocketSubsystem* SocketSub = ISocketSubsystem::Get();
-			UE_LOG(LogAppleARKitFace, Verbose, TEXT("Failed to send face AR packet with error (%s). Packet size (%d), sent (%d)"), SocketSub->GetSocketError(), SourceBufferSize, AmountSent);
+			UE_LOGF(LogAppleARKitFace, Verbose, "Failed to send face AR packet with error (%ls). Packet size (%d), sent (%d)", SocketSub->GetSocketError(), SourceBufferSize, AmountSent);
 		}
 		INC_DWORD_STAT(STAT_FaceAR_LiveLink_PacketsSent);
 		INC_DWORD_STAT(STAT_FaceAR_Total_LiveLink_PacketsSent);
@@ -424,7 +424,7 @@ bool FAppleARKitLiveLinkRemoteListener::InitReceiveSocket(int32 Port)
 		{
 			SocketSubsystem->DestroySocket(RecvSocket);
 			RecvSocket = nullptr;
-			UE_LOG(LogAppleARKitFace, Warning, TEXT("Failed to bind to the listen port (%s) for LiveLink face AR receiving with error (%s)"),
+			UE_LOGF(LogAppleARKitFace, Warning, "Failed to bind to the listen port (%ls) for LiveLink face AR receiving with error (%ls)",
 				*Addr->ToString(true), SocketSubsystem->GetSocketError());
 		}
 	}
@@ -462,7 +462,7 @@ void FAppleARKitLiveLinkRemoteListener::Tick(float DeltaTime)
 			FromBuffer >> PacketVer;
 			if (FromBuffer.HasOverflow() || PacketVer != BLEND_SHAPE_PACKET_VER)
 			{
-				UE_LOG(LogAppleARKitFace, Verbose, TEXT("Packet overflow reading the packet version for the face AR packet"));
+				UE_LOGF(LogAppleARKitFace, Verbose, "Packet overflow reading the packet version for the face AR packet");
 				return;
 			}
 			FromBuffer >> DeviceId;
@@ -471,7 +471,7 @@ void FAppleARKitLiveLinkRemoteListener::Tick(float DeltaTime)
 			FromBuffer >> BlendShapeCount;
 			if (FromBuffer.HasOverflow() || BlendShapeCount != (uint8)EARFaceBlendShape::MAX)
 			{
-				UE_LOG(LogAppleARKitFace, Verbose, TEXT("Packet overflow reading the face AR packet's non-array fields"));
+				UE_LOGF(LogAppleARKitFace, Verbose, "Packet overflow reading the face AR packet's non-array fields");
 				return;
 			}
 
@@ -495,7 +495,7 @@ void FAppleARKitLiveLinkRemoteListener::Tick(float DeltaTime)
 			}
 			else
 			{
-				UE_LOG(LogAppleARKitFace, Verbose, TEXT("Packet overflow reading the face AR packet's array of blend shapes"));
+				UE_LOGF(LogAppleARKitFace, Verbose, "Packet overflow reading the face AR packet's array of blend shapes");
 			}
 		}
 	}

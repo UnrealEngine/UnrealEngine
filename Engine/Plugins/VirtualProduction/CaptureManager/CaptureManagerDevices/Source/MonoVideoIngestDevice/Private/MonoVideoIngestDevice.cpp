@@ -3,21 +3,15 @@
 #include "MonoVideoIngestDevice.h"
 
 #include "HAL/FileManager.h"
+#include "MonoVideoMetadataExtractor.h"
 #include "Settings/CaptureManagerSettings.h"
-#include "ImageUtils.h"
 
-#include "CaptureManagerMediaRWModule.h"
-
-#include "Misc/MessageDialog.h"
 #include "Utils/TakeDiscoveryExpressionParser.h"
 #include "Utils/VideoDeviceThumbnailExtractor.h"
-#include "Utils/CaptureExtractTimecode.h"
 
-#include "VideoLiveLinkDeviceLog.h"
+DEFINE_LOG_CATEGORY_STATIC(LogMonoVideoIngestDevice, Log, All);
 
 #define LOCTEXT_NAMESPACE "MonoVideoDevice"
-
-DEFINE_LOG_CATEGORY(LogVideoLiveLinkDevice);
 
 namespace UE::MonoVideoLiveLinkDevice::Private
 {
@@ -36,11 +30,6 @@ static const TArray<FStringView> SupportedVideoFormats =
 };
 
 
-FMediaRWManager& GetMediaRWManager()
-{
-	return FModuleManager::LoadModuleChecked<FCaptureManagerMediaRWModule>("CaptureManagerMediaRW").Get();
-}
-
 }
 
 const UMonoVideoIngestDeviceSettings* UMonoVideoIngestDevice::GetSettings() const
@@ -51,11 +40,6 @@ const UMonoVideoIngestDeviceSettings* UMonoVideoIngestDevice::GetSettings() cons
 TSubclassOf<ULiveLinkDeviceSettings> UMonoVideoIngestDevice::GetSettingsClass() const
 {
 	return UMonoVideoIngestDeviceSettings::StaticClass();
-}
-
-FText UMonoVideoIngestDevice::GetDisplayName() const
-{
-	return FText::FromString(GetSettings()->DisplayName);
 }
 
 EDeviceHealth UMonoVideoIngestDevice::GetDeviceHealth() const
@@ -103,36 +87,57 @@ FString UMonoVideoIngestDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTa
 
 void UMonoVideoIngestDevice::RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions)
 {
-	AsyncTask(ENamedThreads::AnyThread, [this,
-			  ProcessHandle = TStrongObjectPtr<const UIngestCapability_ProcessHandle>(InProcessHandle),
-			  IngestOptions = TStrongObjectPtr<const UIngestCapability_Options>(InIngestOptions)]()
-	{
-		static constexpr uint32 NumberOfTasks = 2; // Convert, Upload
-
-		using namespace UE::CaptureManager;
-		TSharedPtr<FTaskProgress> TaskProgress
-			= MakeShared<FTaskProgress>(NumberOfTasks, FTaskProgress::FProgressReporter::CreateLambda([this, ProcessHandle](double InProgress)
+	auto Task = [WeakThis = TWeakObjectPtr<UMonoVideoIngestDevice>(this),
+		ProcessHandle = TStrongObjectPtr<const UIngestCapability_ProcessHandle>(InProcessHandle),
+		IngestOptions = TStrongObjectPtr<const UIngestCapability_Options>(InIngestOptions)]()
 		{
-			ExecuteProcessProgressReporter(ProcessHandle.Get(), InProgress);
-		}));
+			TStrongObjectPtr<UMonoVideoIngestDevice> This = WeakThis.Pin();
 
-		Super::IngestTake(ProcessHandle.Get(), IngestOptions.Get(), MoveTemp(TaskProgress));
-	});
+			if (!This.IsValid())
+			{
+				UE_LOGF(LogMonoVideoIngestDevice, Warning, "Failed to ingest take, the device has been destroyed");
+				return;
+			}
+
+			static constexpr uint32 NumberOfTasks = 2; // Convert, Upload
+
+			using namespace UE::CaptureManager;
+			TSharedPtr<FTaskProgress> TaskProgress
+				= MakeShared<FTaskProgress>(NumberOfTasks, FTaskProgress::FProgressReporter::CreateLambda([WeakThis = WeakThis, ProcessHandle](double InProgress)
+					{
+						TStrongObjectPtr<UMonoVideoIngestDevice> This = WeakThis.Pin();
+
+						if (!This.IsValid())
+						{
+							// Don't log this one, just because it's called so frequently
+							return;
+						}
+
+						This->ExecuteProcessProgressReporter(ProcessHandle.Get(), InProgress);
+					}));
+
+			This->Super::IngestTake(ProcessHandle.Get(), IngestOptions.Get(), MoveTemp(TaskProgress));
+		};
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Task), UE::Tasks::ETaskPriority::BackgroundNormal);
 }
 
-void UMonoVideoIngestDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
+void UMonoVideoIngestDevice::RunUpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
-	AsyncTask(ENamedThreads::AnyThread, [this, Callback = TStrongObjectPtr<UIngestCapability_UpdateTakeListCallback>(InCallback)]
-	{
-		RemoveAllTakes();
+	RemoveAllTakes();
 
-		FString StoragePath = GetSettings()->TakeDirectory.Path;
-		int32 DirectoriesInterrogatedCount = 0;
-		const int32 DirectoriesToInterrogateInOneRun = 200;
-	
-		TArray<FString> SupportedVideoFiles;
-		const bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*StoragePath, [&](const TCHAR* InFileNameOrDirectory, bool bInIsDirectory)
+	FString StoragePath = GetSettings()->TakeDirectory.Path;
+	int32 DirectoriesInterrogatedCount = 0;
+	const int32 DirectoriesToInterrogateInOneRun = 200;
+
+	TArray<FString> SupportedVideoFiles;
+	const bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*StoragePath, [&](const TCHAR* InFileNameOrDirectory, bool bInIsDirectory)
 		{
+			if (IsUpdateTakeListAbortRequested())
+			{
+				return false;
+			}
+
 			if (bInIsDirectory)
 			{
 				if (++DirectoriesInterrogatedCount > DirectoriesToInterrogateInOneRun)
@@ -142,28 +147,33 @@ void UMonoVideoIngestDevice::UpdateTakeList_Implementation(UIngestCapability_Upd
 			}
 
 			if (!bInIsDirectory && IsVideoFile(InFileNameOrDirectory))
-			{			
+			{
 				SupportedVideoFiles.Add(InFileNameOrDirectory);
 			}
 
 			return true;
 		});
 
-		for (const FString& SupportedVideoFile : SupportedVideoFiles)
+	for (const FString& SupportedVideoFile : SupportedVideoFiles)
+	{
+		if (IsUpdateTakeListAbortRequested())
 		{
-			TOptional<FTakeMetadata> TakeInfoResult = ReadTake(SupportedVideoFile);
-
-			if (TakeInfoResult.IsSet())
-			{
-				int32 TakeId = AddTake(TakeInfoResult.GetValue());
-				FullTakePaths.Add(TakeId, SupportedVideoFile);
-
-				PublishEvent<FIngestCapability_TakeAddedEvent>(TakeId);
-			}
+			ExecuteUpdateTakeListCallback(InCallback, TArray<int32>());
+			return;
 		}
 
-		ExecuteUpdateTakeListCallback(Callback.Get(), Execute_GetTakeIdentifiers(this));
-	});
+		TOptional<FTakeMetadata> TakeInfoResult = ReadTake(SupportedVideoFile);
+
+		if (TakeInfoResult.IsSet())
+		{
+			int32 TakeId = AddTake(TakeInfoResult.GetValue());
+			FullTakePaths.Add(TakeId, SupportedVideoFile);
+
+			PublishEvent<FIngestCapability_TakeAddedEvent>(TakeId);
+		}
+	}
+
+	ExecuteUpdateTakeListCallback(InCallback, Execute_GetTakeIdentifiers(this));
 }
 
 ELiveLinkDeviceConnectionStatus UMonoVideoIngestDevice::GetConnectionStatus_Implementation() const
@@ -220,12 +230,6 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 {
 	using namespace UE::CaptureManager;
 
-	FMediaRWManager& MediaManager = UE::MonoVideoLiveLinkDevice::Private::GetMediaRWManager();
-
-	FTakeMetadata TakeMetadata;
-
-	FFileStatData FileData = IFileManager::Get().GetStatData(*InCurrentTakeFile);
-
 	FString FileNameFormat = GetSettings()->VideoDiscoveryExpression.Value;
 	FString FileName = FPaths::GetBaseFilename(InCurrentTakeFile);
 
@@ -236,22 +240,15 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 	if (FileNameFormat != "<Auto>")
 	{
 		FTakeDiscoveryExpressionParser TokenParser(FileNameFormat, FileName, UE::MonoVideoLiveLinkDevice::Private::Delimiters);
-		bool bParse = TokenParser.Parse();
-
-		if (!bParse)
+		if (!TokenParser.Parse())
 		{
-			UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to match the specified format (%s) with the video file (%s)"), *(FileNameFormat), *InCurrentTakeFile);
+			UE_LOGF(LogMonoVideoIngestDevice, Warning, "Failed to match the specified format (%ls) with the video file (%ls)", *(FileNameFormat), *InCurrentTakeFile);
 			return {};
 		}
 
 		SlateName = TokenParser.GetSlateName();
 		TakeNumber = TokenParser.GetTakeNumber();
 		Name = TokenParser.GetName();
-	}
-
-	if (SlateName.IsEmpty())
-	{
-		SlateName = MoveTemp(FileName);
 	}
 
 	if (TakeNumber == INDEX_NONE)
@@ -264,67 +261,54 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 		Name = TEXT("video");
 	}
 
-	TakeMetadata.Version.Major = 4;
-	TakeMetadata.Version.Minor = 1;
-
-	TakeMetadata.Slate = MoveTemp(SlateName);
-	TakeMetadata.TakeNumber = TakeNumber;
-
-	// Create new guid
-	TakeMetadata.UniqueId = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower);
-	TakeMetadata.DateTime = FileData.CreationTime;
-	TakeMetadata.Device.Model = TEXT("MonoVideo");
-	
-	FTakeMetadata::FVideo Video;
-	TValueOrError<TUniquePtr<IVideoReader>, FText> VideoReaderResult = MediaManager.CreateVideoReader(InCurrentTakeFile);
-	if (VideoReaderResult.HasValue())
+	FExtractionConfig ExtractionConfig;
+	if (const UCaptureManagerSettings* CaptureManagerSettings = GetDefault<UCaptureManagerSettings>())
 	{
-		TUniquePtr<IVideoReader> VideoReader = VideoReaderResult.StealValue();
-		Video.FrameRate = static_cast<float>(VideoReader->GetFrameRate().AsDecimal());
-	}
-	else
-	{
-		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine the frame rate for the video file %s. Consider enabling Third Party Encoder in Capture Manager settings."), *InCurrentTakeFile);
-	}
-
-	FVideoDeviceThumbnailExtractor ThumbnailExtractor;
-	TOptional<FTakeThumbnailData::FRawImage> RawImageOpt = ThumbnailExtractor.ExtractThumbnail(InCurrentTakeFile);
-
-	if (RawImageOpt.IsSet())
-	{
-		TakeMetadata.Thumbnail = MoveTemp(RawImageOpt.GetValue());
-	}
-
-	Video.Name = MoveTemp(Name);
-	Video.Format = FPaths::GetExtension(InCurrentTakeFile);
-	Video.Path = InCurrentTakeFile;
-	Video.PathType = FTakeMetadata::FVideo::EPathType::File;
-
-	FCaptureExtractVideoInfo::FResult ExtractorOpt = FCaptureExtractVideoInfo::Create(Video.Path);
-	if (ExtractorOpt.IsValid())
-	{
-		FCaptureExtractVideoInfo Extractor = ExtractorOpt.StealValue();
-		Video.TimecodeStart = Extractor.GetTimecode().ToString();
-		if (FMath::IsNearlyZero(Video.FrameRate))
+		if (CaptureManagerSettings->bEnableThirdPartyEncoder && !CaptureManagerSettings->ThirdPartyEncoder.FilePath.IsEmpty())
 		{
-			Video.FrameRate = static_cast<float>(Extractor.GetFrameRate().AsDecimal());
+			ExtractionConfig.bUseFFprobe = CaptureManagerSettings->bEnableThirdPartyEncoder;
+			ExtractionConfig.FFmpegPath = CaptureManagerSettings->ThirdPartyEncoder.FilePath;
 		}
 	}
 
-	TakeMetadata.Video.Add(MoveTemp(Video));
+	FMonoVideoDescriptor Descriptor;
+	Descriptor.VideoFilePath = InCurrentTakeFile;
+	Descriptor.Slate = SlateName;
+	Descriptor.TakeNumber = TakeNumber;
 
-	// Check if the video file contains audio stream by creating a audio reader from the file
-	// If creation fails, we assume that there is no audio in the file
-	TValueOrError<TUniquePtr<IAudioReader>, FText> AudioReaderResult = MediaManager.CreateAudioReader(InCurrentTakeFile);
-	
-	if (AudioReaderResult.HasValue())
+	TValueOrError<FTakeMetadata, EMonoVideoExtractionError> Result = ExtractMonoVideoMetadata(MoveTemp(Descriptor), ExtractionConfig);
+
+	if (Result.HasError())
 	{
-		FTakeMetadata::FAudio Audio;
-		Audio.Name = TEXT("audio");
-		Audio.Path = InCurrentTakeFile;
-		Audio.Duration = static_cast<float>(AudioReaderResult.StealValue()->GetDuration().GetTotalSeconds());
+		UE_LOGF(LogMonoVideoIngestDevice, Error, "Failed to extract metadata for video file \"%ls\"", *FPaths::GetCleanFilename(InCurrentTakeFile));
+		return {};
+	}
 
-		TakeMetadata.Audio.Add(MoveTemp(Audio));
+	FTakeMetadata TakeMetadata = Result.StealValue();
+
+	// The Core extractor derives Video.Name from the file path. Override with the
+	// name resolved from the device's discovery expression parser.
+	if (TakeMetadata.Video.Num() > 0)
+	{
+		TakeMetadata.Video[0].Name = MoveTemp(Name);
+
+		if (!TakeMetadata.Video[0].TimecodeStart.IsSet())
+		{
+			UE_LOGF(LogMonoVideoIngestDevice, Warning, "Failed to determine the timecode for the video file \"%ls\".", *FPaths::GetCleanFilename(InCurrentTakeFile));
+		}
+
+		if (FMath::IsNearlyZero(TakeMetadata.Video[0].FrameRate))
+		{
+			UE_LOGF(LogMonoVideoIngestDevice, Warning, "Failed to determine frame rate for video file: \"%ls\"", *FPaths::GetCleanFilename(InCurrentTakeFile));
+		}
+	}
+
+	// Thumbnail extraction is device-specific (not part of the Core extractor)
+	FVideoDeviceThumbnailExtractor ThumbnailExtractor;
+	TOptional<FTakeThumbnailData::FRawImage> RawImageOpt = ThumbnailExtractor.ExtractThumbnail(InCurrentTakeFile);
+	if (RawImageOpt.IsSet())
+	{
+		TakeMetadata.Thumbnail = MoveTemp(RawImageOpt.GetValue());
 	}
 
 	return TakeMetadata;

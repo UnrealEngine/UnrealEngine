@@ -169,7 +169,6 @@ void SGraphNodeComment::UpdateGraphNode()
 	CommentStyle.EditableTextBoxStyle.TextStyle.Font.Size = static_cast<float>(CachedFontSize);
 	CommentStyle.TextStyle.Font.Size = static_cast<float>(CachedFontSize);
 
-	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
 	this->GetOrAddSlot( ENodeZone::Center )
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Fill)
@@ -293,6 +292,7 @@ FReply SGraphNodeComment::OnMouseButtonUp( const FGeometry& MyGeometry, const FP
 		UserSize.Y = FMath::RoundToFloat(UserSize.Y);
 
 		GetNodeObj()->ResizeNode(UserSize);
+		Invalidate(EInvalidateWidgetReason::Prepass);
 
 		// End resize transaction
 		ResizeTransactionPtr.Reset();
@@ -324,7 +324,7 @@ void SGraphNodeComment::HandleSelection(bool bSelected, bool bUpdateNodesUnderCo
 			if (CommentNode)
 			{
 				TSharedPtr<SGraphPanel> Panel = Comment->GetOwnerPanel();
-				FChildren* PanelChildren = Panel->GetAllChildren();
+				FChildren* PanelChildren = Panel->GetManagedChildren();
 				int32 NumChildren = PanelChildren->Num();
 				CommentNode->ClearNodesUnderComment();
 
@@ -421,7 +421,7 @@ void SGraphNodeComment::EndUserInteraction() const
 		const FSlateRect CommentRect( NodePosition.X, NodePosition.Y, NodePosition.X + NodeSize.X, NodePosition.Y + NodeSize.Y );
 
 		TSharedPtr<SGraphPanel> Panel = GetOwnerPanel();
-		FChildren* PanelChildren = Panel->GetAllChildren();
+		FChildren* PanelChildren = Panel->GetManagedChildren();
 		int32 NumChildren = PanelChildren->Num();
 		static FString SGraphNodeCommentType = "SGraphNodeComment";
 

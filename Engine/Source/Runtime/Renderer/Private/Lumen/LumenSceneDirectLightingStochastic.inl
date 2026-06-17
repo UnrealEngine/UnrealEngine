@@ -165,7 +165,7 @@ class FLumenSceneEvaluateStandaloneLightMaterialCS : public FMaterialShader
 		SHADER_PARAMETER(uint32, ViewIndex)
 		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationHigh, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationLow, [LUMEN_MAX_VIEWS])
-		SHADER_PARAMETER(FVector2f, ViewExposure)
+		SHADER_PARAMETER_SCALAR_ARRAY(float, ViewExposure, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLightCloudTransmittanceParameters, LightCloudTransmittanceParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenSceneDirectLighting::FLightDataParameters, LumenLightData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardTilePerLightCounters)
@@ -225,7 +225,7 @@ class FLumenSceneEvaluateStandaloneLightCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, ViewIndex)
 		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationHigh, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationLow, [LUMEN_MAX_VIEWS])
-		SHADER_PARAMETER(FVector2f, ViewExposure)
+		SHADER_PARAMETER_SCALAR_ARRAY(float, ViewExposure, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLightCloudTransmittanceParameters, LightCloudTransmittanceParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenSceneDirectLighting::FLightDataParameters, LumenLightData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardTilePerLightCounters)
@@ -285,7 +285,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenSceneLightingStochasticParameters, )
 	SHADER_PARAMETER_ARRAY(FMatrix44f, FrustumTranslatedWorldToClip, [LUMEN_MAX_VIEWS])
 	SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationHigh, [LUMEN_MAX_VIEWS])
 	SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationLow, [LUMEN_MAX_VIEWS])
-	SHADER_PARAMETER(FVector2f, ViewExposure)
+	SHADER_PARAMETER_SCALAR_ARRAY(float, ViewExposure, [LUMEN_MAX_VIEWS])
 END_SHADER_PARAMETER_STRUCT()
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -365,7 +365,6 @@ class FLumenSceneShadeLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(float, DiffuseColorBoost)
 		SHADER_PARAMETER(uint32, NumSamplesPerPixel1d)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AlbedoAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OpacityAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EmissiveAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, IndirectLightingAtlas)
 		SHADER_PARAMETER_SAMPLER(SamplerState, BilinearClampedSampler)
@@ -427,6 +426,18 @@ class FLumenSceneCompactLightSampleTracesCS : public FGlobalShader
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
 	}
 
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FWaveOps>() &&
+			((GRHIGlobals.MinimumWaveSize > 32) || (GRHIGlobals.MaximumWaveSize < 32)))
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
+		return EShaderPermutationPrecacheRequest::Precached;
+	}
+
 	FORCENOINLINE static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -465,7 +476,6 @@ class FLumenSceneDenoiserTemporalCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileData)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AlbedoAtlas)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OpacityAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EmissiveAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ResolvedDirectLightingAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, IndirectLightingAtlas)
@@ -592,7 +602,7 @@ static void ComputeStochasticLighting(
 			CommonParameters.FrustumTranslatedWorldToClip[OriginIndex] = ViewOrigin.FrustumTranslatedWorldToClip;
 			CommonParameters.PreViewTranslationHigh[OriginIndex] = ViewOrigin.PreViewTranslationDF.High;
 			CommonParameters.PreViewTranslationLow[OriginIndex] = ViewOrigin.PreViewTranslationDF.Low;
-			CommonParameters.ViewExposure[OriginIndex] = ViewOrigin.LastEyeAdaptationExposure;
+			GET_SCALAR_ARRAY_ELEMENT(CommonParameters.ViewExposure, OriginIndex) = ViewOrigin.LastEyeAdaptationExposure;
 		}
 
 		if (true || bDebug)
@@ -633,7 +643,6 @@ static void ComputeStochasticLighting(
 		PassParameters->DiffuseColorBoost = 1.0f / FMath::Max(View.FinalPostProcessSettings.LumenDiffuseColorBoost, 1.0f);
 		PassParameters->NumSamplesPerPixel1d = CommonParameters.NumSamplesPerPixel1d;
 		PassParameters->AlbedoAtlas = FrameTemporaries.AlbedoAtlas;
-		PassParameters->OpacityAtlas = FrameTemporaries.OpacityAtlas;
 		PassParameters->EmissiveAtlas = FrameTemporaries.EmissiveAtlas;
 		PassParameters->IndirectLightingAtlas = FrameTemporaries.IndirectLightingAtlas;
 		PassParameters->BilinearClampedSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -830,6 +839,12 @@ static void ComputeStochasticLighting(
 				const bool bMayUseCloudTransmittance = GLumenDirectLightingCloudTransmittance != 0 && Light.bMayCastCloudTransmittance;
 				//check(Light.NeedsShadowMask());
 
+				FString LightName;
+				if (LumenSceneDirectLighting::ShowStandaloneLightNames() && Light.LightSceneInfo)
+				{
+					FSceneRenderer::GetLightNameForDrawEvent(Light.LightSceneInfo->Proxy, LightName);
+				}
+
 				// Two possible cases:
 				// * Directional/Local Light with material light functions
 				// * Directional light with cloud transmittance
@@ -861,7 +876,7 @@ static void ComputeStochasticLighting(
 
 						PassParameters->PreViewTranslationHigh[OriginIndex] = ViewOrigin.PreViewTranslationDF.High;
 						PassParameters->PreViewTranslationLow[OriginIndex] = ViewOrigin.PreViewTranslationDF.Low;
-						PassParameters->ViewExposure[OriginIndex] = ViewOrigin.LastEyeAdaptationExposure;
+						GET_SCALAR_ARRAY_ELEMENT(PassParameters->ViewExposure, OriginIndex) = ViewOrigin.LastEyeAdaptationExposure;
 					}
 
 					FLumenSceneEvaluateStandaloneLightMaterialCS::FPermutationDomain PermutationVector;
@@ -876,7 +891,7 @@ static void ComputeStochasticLighting(
 					ClearUnusedGraphResources(ComputeShader, PassParameters, { CardTilePerLightArgs });
 
 					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("StandaloneLight::Evaluate(LF,%s)", *Light.Name),
+						RDG_EVENT_NAME("StandaloneLight::Evaluate(LF,%s)", *LightName),
 						PassParameters,
 						ComputePassFlags,
 						[PassParameters, ComputeShader, CardTilePerLightArgs, DispatchIndirectArgOffset, LightFunctionMaterialProxy, &Material, &View](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
@@ -919,7 +934,7 @@ static void ComputeStochasticLighting(
 
 						PassParameters->PreViewTranslationHigh[OriginIndex] = ViewOrigin.PreViewTranslationDF.High;
 						PassParameters->PreViewTranslationLow[OriginIndex] = ViewOrigin.PreViewTranslationDF.Low;
-						PassParameters->ViewExposure[OriginIndex] = ViewOrigin.LastEyeAdaptationExposure;
+						GET_SCALAR_ARRAY_ELEMENT(PassParameters->ViewExposure, OriginIndex) = ViewOrigin.LastEyeAdaptationExposure;
 					}
 
 					FLumenSceneEvaluateStandaloneLightCS::FPermutationDomain PermutationVector;
@@ -928,7 +943,7 @@ static void ComputeStochasticLighting(
 
 					FComputeShaderUtils::AddPass(
 						GraphBuilder,
-						RDG_EVENT_NAME("StandaloneLight::Evaluate(%s)", *Light.Name),
+						RDG_EVENT_NAME("StandaloneLight::Evaluate(%s)", *LightName),
 						ComputeShader,
 						PassParameters,
 						CardTilePerLightArgs,
@@ -994,7 +1009,6 @@ static void ComputeStochasticLighting(
 			PassParameters->DiffuseColorBoost = 1.0f / FMath::Max(View.FinalPostProcessSettings.LumenDiffuseColorBoost, 1.0f);
 			PassParameters->NumSamplesPerPixel1d = CommonParameters.NumSamplesPerPixel1d;
 			PassParameters->AlbedoAtlas = FrameTemporaries.AlbedoAtlas;
-			PassParameters->OpacityAtlas = FrameTemporaries.OpacityAtlas;
 			PassParameters->EmissiveAtlas = FrameTemporaries.EmissiveAtlas;
 			PassParameters->IndirectLightingAtlas = FrameTemporaries.IndirectLightingAtlas;
 			PassParameters->BilinearClampedSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -1054,7 +1068,6 @@ static void ComputeStochasticLighting(
 			const FIntPoint IndirectLightingAtlasSize = LumenSceneData.GetRadiosityAtlasSize();
 			PassParameters->IndirectLightingAtlasHalfTexelSize = FVector2f(0.5f / IndirectLightingAtlasSize.X, 0.5f / IndirectLightingAtlasSize.Y);
 			PassParameters->AlbedoAtlas = FrameTemporaries.AlbedoAtlas;
-			PassParameters->OpacityAtlas = FrameTemporaries.OpacityAtlas;
 			PassParameters->EmissiveAtlas = FrameTemporaries.EmissiveAtlas;
 			PassParameters->IndirectLightingAtlas = FrameTemporaries.IndirectLightingAtlas;
 			PassParameters->BilinearClampedSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();

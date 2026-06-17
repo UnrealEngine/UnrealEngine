@@ -108,7 +108,7 @@ static bool CalculateLocomotionVelocity(
 		MaxHeight = FMath::Max(MaxHeight, Height);
 		AveragePos += Pos;
 #ifdef ANALYSIS_VERBOSE_LOG
-		UE_LOG(LogAnimation, Log, TEXT("Pos %f %f %f"), Pos.X, Pos.Y, Pos.Z);
+		UE_LOGF(LogAnimation, Log, "Pos %f %f %f", Pos.X, Pos.Y, Pos.Z);
 #endif
 	}
 	AveragePos /= NumSampledKeys;
@@ -215,7 +215,7 @@ static bool CalculateLocomotionVelocity(
 		{
 			double Speed = Velocities[Key].Size();
 #ifdef ANALYSIS_VERBOSE_LOG
-			UE_LOG(LogAnimation, Log, TEXT("Candidate %d Mask %d vel = %f %f %f, speed = %f"), 
+			UE_LOGF(LogAnimation, Log, "Candidate %d Mask %d vel = %f %f %f, speed = %f", 
 				   Key, Mask[Key], Velocities[Key].X, Velocities[Key].Y, Velocities[Key].Z, Speed);
 #endif
 			if (Speed > BestSpeed)
@@ -229,7 +229,7 @@ static bool CalculateLocomotionVelocity(
 			if (BestSpeed > 0)
 			{
 #ifdef ANALYSIS_VERBOSE_LOG
-				UE_LOG(LogAnimation, Log, TEXT("Picked Candidate %d vel = %f %f %f, speed = %f"), 
+				UE_LOGF(LogAnimation, Log, "Picked Candidate %d vel = %f %f %f, speed = %f", 
 					   BestSpeedKey, Velocities[BestSpeedKey].X, Velocities[BestSpeedKey].Y, Velocities[BestSpeedKey].Z, BestSpeed);
 #endif
 				AverageFootVel += Velocities[BestSpeedKey];
@@ -242,7 +242,7 @@ static bool CalculateLocomotionVelocity(
 	if (BestSpeed > 0)
 	{
 #ifdef ANALYSIS_VERBOSE_LOG
-		UE_LOG(LogAnimation, Log, TEXT("Picked Candidate %d vel = %f %f %f, speed = %f"), 
+		UE_LOGF(LogAnimation, Log, "Picked Candidate %d vel = %f %f %f, speed = %f", 
 			   BestSpeedKey, Velocities[BestSpeedKey].X, Velocities[BestSpeedKey].Y, Velocities[BestSpeedKey].Z, BestSpeed);
 #endif
 		AverageFootVel += Velocities[BestSpeedKey];
@@ -257,7 +257,7 @@ static bool CalculateLocomotionVelocity(
 
 	Result.Set(FacingVel, RightVel, UpVel);
 	Result *= Animation.RateScale * RateScale;
-	UE_LOG(LogAnimation, Log, TEXT("%s Locomotion vel = %f %f %f"), *BoneName.ToString(), Result.X, Result.Y, Result.Z);
+	UE_LOGF(LogAnimation, Log, "%ls Locomotion vel = %f %f %f", *BoneName.ToString(), Result.X, Result.Y, Result.Z);
 	return true;
 }
 
@@ -281,7 +281,7 @@ static bool CalculateLocomotionVelocity(
 									AnalysisProperties->PrimaryBoneSocket, Animation, RateScale))
 	{
 #ifdef ANALYSIS_VERBOSE_LOG
-		UE_LOG(LogAnimation, Log, TEXT("Loco vel from primary = %f %f %f"), Result1.X, Result1.Y, Result1.Z);
+		UE_LOGF(LogAnimation, Log, "Loco vel from primary = %f %f %f", Result1.X, Result1.Y, Result1.Z);
 #endif
 		Result += Result1;
 		++Num;
@@ -290,7 +290,7 @@ static bool CalculateLocomotionVelocity(
 									AnalysisProperties->SecondaryBoneSocket, Animation, RateScale))
 	{
 #ifdef ANALYSIS_VERBOSE_LOG
-		UE_LOG(LogAnimation, Log, TEXT("Loco vel from secondary = %f %f %f"), Result2.X, Result2.Y, Result2.Z);
+		UE_LOGF(LogAnimation, Log, "Loco vel from secondary = %f %f %f", Result2.X, Result2.Y, Result2.Z);
 #endif
 		Result += Result2;
 		++Num;
@@ -298,7 +298,7 @@ static bool CalculateLocomotionVelocity(
 	if (Num)
 	{
 		Result /= Num;
-		UE_LOG(LogAnimation, Log, TEXT("Loco vel = %f %f %f"), Result.X, Result.Y, Result.Z);
+		UE_LOGF(LogAnimation, Log, "Loco vel = %f %f %f", Result.X, Result.Y, Result.Z);
 		return true;
 	}
 	return false;

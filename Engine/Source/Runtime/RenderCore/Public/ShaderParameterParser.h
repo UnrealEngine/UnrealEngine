@@ -36,6 +36,15 @@ enum class EShaderParameterParserConfigurationFlags
 };
 ENUM_CLASS_FLAGS(EShaderParameterParserConfigurationFlags)
 
+enum class EParsedShaderParameterFlags : uint8
+{
+	None                = 0,
+	GloballyCoherent    = 1 << 0,
+	WasInRootParameters = 1 << 1,
+	IsGlobalParameter   = 1 << 2,
+};
+ENUM_CLASS_FLAGS(EParsedShaderParameterFlags)
+
 /** Validates and moves all the shader loose data parameter defined in the root scope of the shader into the root uniform buffer. */
 class FShaderParameterParser
 {
@@ -53,8 +62,7 @@ public:
 			}
 		}
 
-		virtual ~FPlatformConfiguration()
-		{}
+		virtual ~FPlatformConfiguration() = default;
 
 		/** Generate shader code for accessing a bindless resource or sampler */
 		virtual FString GenerateBindlessAccess(EBindlessConversionType BindlessType, FStringView FullTypeString, FStringView ArrayNameOverride, FStringView IndexString) const
@@ -85,27 +93,20 @@ public:
 
 	struct FParsedShaderParameter
 	{
-	public:
 		/** Original information about the member. */
-		TEnumAsByte<EUniformBufferBaseType> BaseType{ UBMT_INVALID };
-		TEnumAsByte<EShaderPrecisionModifier::Type> PrecisionModifier{ EShaderPrecisionModifier::Invalid };
+		EUniformBufferBaseType BaseType{ UBMT_INVALID };
+		EShaderPrecisionModifier::Type PrecisionModifier{ EShaderPrecisionModifier::Invalid };
 		uint32 NumRows = 0u;
 		uint32 NumColumns = 0u;
 		uint32 MemberSize = 0u;
+
+		/** Offset the member should be in the constant buffer. */
+		int32 ConstantBufferOffset = 0;
 
 		/** Information found about the member when parsing the preprocessed code. */
 		FStringView ParsedName; /** View into FShaderParameterParser::OriginalParsedShader */
 		FStringView ParsedType; /** View into FShaderParameterParser::OriginalParsedShader */
 		FStringView ParsedArraySize; /** View into FShaderParameterParser::OriginalParsedShader */
-
-		/** Offset the member should be in the constant buffer. */
-		int32 ConstantBufferOffset = 0;
-
-		/* Returns whether the shader parameter has been found when parsing. */
-		bool IsFound() const
-		{
-			return !ParsedType.IsEmpty();
-		}
 
 		int32 ParsedPragmaLineOffset = 0;
 		int32 ParsedLineOffset = 0;
@@ -114,15 +115,18 @@ public:
 		int32 ParsedCharOffsetStart = INDEX_NONE;
 		int32 ParsedCharOffsetEnd = INDEX_NONE;
 
+		/** Only set when parameter needs to be moved to the root constant buffer. */
+		EShaderParameterType RootCBParameterType{};
+
 		EBindlessConversionType BindlessConversionType{};
-		EShaderParameterType ConstantBufferParameterType{};
-
-		bool bGloballyCoherent = false;
-		bool bIsBindable = false;
-
 		EShaderCodeResourceBindingType ParsedTypeDecl = EShaderCodeResourceBindingType::Invalid;
+		EParsedShaderParameterFlags Flags{};
 
-		friend class FShaderParameterParser;
+		/* Returns whether the shader parameter has been found when parsing. */
+		bool IsFound() const
+		{
+			return !ParsedType.IsEmpty();
+		}
 	};
 
 	FShaderParameterParser() = delete;
@@ -137,6 +141,7 @@ public:
 	// Prefix used to declare arrays of samplers/resources for bindless
 	static constexpr const TCHAR* kBindlessSRVArrayPrefix = TEXT("SRVDescriptorHeap_");
 	static constexpr const TCHAR* kBindlessUAVArrayPrefix = TEXT("UAVDescriptorHeap_");
+	static constexpr const TCHAR* kBindlessCBVArrayPrefix = TEXT("CBVDescriptorHeap_");
 	static constexpr const TCHAR* kBindlessSamplerArrayPrefix = TEXT("SamplerDescriptorHeap_");
 
 	static RENDERCORE_API EShaderParameterType ParseAndRemoveBindlessParameterPrefix(FStringView& InName);
@@ -151,22 +156,23 @@ public:
 	);
 
 	/** Gets parsing information from a parameter binding name. */
-	const FParsedShaderParameter& FindParameterInfos(const FString& ParameterName) const
+	const FParsedShaderParameter& FindParameterInfos(FStringView ParameterName) const
 	{
-		const FParsedShaderParameter* ShaderParameter = ParsedParameters.Find(ParameterName);
-		checkf(ShaderParameter != nullptr, TEXT("Missing shader parameter '%s'"), *ParameterName);
+		const FParsedShaderParameter* ShaderParameter = FindParameterInfosUnsafe(ParameterName);
+		checkf(ShaderParameter != nullptr, TEXT("Missing shader parameter '%.*s'"), ParameterName.Len(), ParameterName.GetData());
 		return *ShaderParameter;
 	}
 
-	const FParsedShaderParameter* FindParameterInfosUnsafe(const FString& ParameterName) const
+	const FParsedShaderParameter* FindParameterInfosUnsafe(FStringView ParameterName) const
 	{
-		return ParsedParameters.Find(ParameterName);
+		const uint32 KeyHash = decltype(ParsedParameters)::KeyFuncsType::GetKeyHash(ParameterName);
+		return ParsedParameters.FindByHash(KeyHash, ParameterName);
 	}
 
 	/** Validates the shader parameter in code is compatible with the shader parameter structure. */
 	RENDERCORE_API void ValidateShaderParameterType(
 		const FShaderCompilerInput& CompilerInput,
-		const FString& ShaderBindingName,
+		FStringView ShaderBindingName,
 		int32 ReflectionOffset,
 		int32 ReflectionSize,
 		bool bPlatformSupportsPrecisionModifier,
@@ -174,7 +180,7 @@ public:
 
 	void ValidateShaderParameterType(
 		const FShaderCompilerInput& CompilerInput,
-		const FString& ShaderBindingName,
+		FStringView ShaderBindingName,
 		int32 ReflectionOffset,
 		int32 ReflectionSize,
 		FShaderCompilerOutput& CompilerOutput) const
@@ -244,8 +250,8 @@ protected:
 
 	bool bBindlessEnabled = false;
 
-	/** Indicates that parameters should be moved to the root cosntant buffer. */
-	bool bNeedToMoveToRootConstantBuffer = false;
+	/** Indicates that parameters should be moved to the root constant buffer. */
+	bool bMoveGlobalsToRootCB = false;
 
 	/** Indicates that parameters were actually moved to the root constant buffer. */
 	bool bMovedLoosedParametersToRootConstantBuffer = false;

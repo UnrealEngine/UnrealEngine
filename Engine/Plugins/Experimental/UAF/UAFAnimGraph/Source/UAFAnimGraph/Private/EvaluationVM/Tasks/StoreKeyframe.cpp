@@ -32,6 +32,12 @@ void FAnimNextStoreKeyframeTransformsTask::Execute(UE::UAF::FEvaluationVM& VM) c
 {
 	using namespace UE::UAF;
 
+	if (VM.GetActiveNamedSet())
+	{
+		// TODO: Implement with new attribute runtime
+		return;
+	}
+
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{
 		if (const TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0))
@@ -55,6 +61,16 @@ void FAnimNextDuplicateTopKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 {
 	using namespace UE::UAF;
 
+	if (VM.GetActiveNamedSet())
+	{
+		// TODO: Implement with new attribute runtime
+		FValueBundleStack Collection(VM.GetActiveNamedSet());
+		Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+
+		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
+		return;
+	}
+
 	TUniquePtr<FKeyframeState> KeyframeOut;
 
 	// Try to get a Keyframe from the stack without consuming it
@@ -70,6 +86,7 @@ void FAnimNextDuplicateTopKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 	{
 		// If there is no Keyframe, generate a reference key frame
 		KeyframeOut = MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false));
+		UE_LOGF(LogAnimation, Log, "FAnimNextDuplicateTopKeyframeTask::Execute: There was no valid keyframe to duplicate. Pushing ref pose keyframe instead.");
 	}
 
 	// Push the copy or reference keyframe to the stack

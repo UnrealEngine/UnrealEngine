@@ -5,17 +5,15 @@
 #include "Misc/Guid.h"
 #include "CoreMinimal.h"
 #include "MutableDataflowParameters.h"
+#include "MutableParameterNode.h"
 
 #include "MutableMaterialParameterNode.generated.h"
 
 USTRUCT(meta = (Experimental))
-struct FMutableMaterialParameterNode : public FDataflowNode
+struct FMutableMaterialParameterNode : public FMutableParameterNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMutableMaterialParameterNode, "MutableMaterialParameter", "Mutable", "")
-
-	UPROPERTY(EditAnywhere, Category = "Mutable", meta = (DataflowInput))
-	FString ParameterName;
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMutableMaterialParameterNode, "MutableMaterialParameter", "Mutable|Parameters", "")
 
 	UPROPERTY(EditAnywhere, Category = "Mutable", meta = (DataflowInput))
 	TObjectPtr<UMaterialInterface> Material;

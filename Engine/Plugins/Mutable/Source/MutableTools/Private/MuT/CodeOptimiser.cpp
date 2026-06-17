@@ -2,9 +2,11 @@
 
 #include "MuT/CodeOptimiser.h"
 
+#include "MuT/ASTOpAddSkeletalMesh.h"
+#include "MuT/ASTOpLODNew.h"
+#include "MuT/CodeOptimiserPrivate.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/AST.h"
-#include "MuT/ASTOpInstanceAdd.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpConstantResource.h"
@@ -19,8 +21,8 @@
 #include "MuT/ASTOpImageRasterMesh.h"
 #include "MuT/ASTOpReferenceResource.h"
 
-#include "MuR/ModelPrivate.h"
-#include "MuR/SystemPrivate.h"
+#include "MuR/Model.h"
+#include "MuR/System.h"
 #include "MuR/Operations.h"
 #include "MuR/OpMeshMerge.h"
 #include "MuR/MutableRuntimeModule.h"
@@ -30,273 +32,54 @@
 
 namespace UE::Mutable::Private
 {
-
-	namespace
-	{
-
-		struct FMeshEntry
-		{
-			TSharedPtr<const FMesh> Mesh;
-			Ptr<ASTOpConstantResource> Op;
-
-			bool operator==(const FMeshEntry& o) const
-			{
-				return Mesh == o.Mesh || *Mesh ==*o.Mesh;
-			}
-		};
-
-		struct FImageEntry
-		{
-			TSharedPtr<const FImage> Image;
-			Ptr<ASTOpConstantResource> Op;
-
-			bool operator==(const FImageEntry& o) const
-			{
-				return Image == o.Image || *Image == *o.Image;
-			}
-		};
-
-		struct FLayoutEntry
-		{
-			TSharedPtr< const FLayout> Layout;
-			Ptr<ASTOpConstantResource> Op;
-
-			bool operator==(const FLayoutEntry& o) const
-			{
-				return Layout == o.Layout || *Layout == *o.Layout;
-			}
-		};
-
-		struct custom_mesh_equal
-		{
-			bool operator()( const TSharedPtr<const FMesh>& a, const TSharedPtr<const FMesh>& b ) const
-			{
-				return a==b || *a==*b;
-			}
-		};
-
-		struct custom_image_equal
-		{
-			bool operator()( const TSharedPtr<const FImage>& a, const TSharedPtr<const FImage>& b ) const
-			{
-				return a==b || *a==*b;
-			}
-		};
-
-		struct custom_layout_equal
-		{
-			bool operator()( const TSharedPtr<const FLayout>& a, const TSharedPtr<const FLayout>& b ) const
-			{
-				return a==b || *a==*b;
-			}
-		};
-	}
-
-
-	bool DuplicatedDataRemoverAST( ASTOpList& roots )
+	bool DuplicatedDataRemoverAST(ASTOpList& Roots)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(DuplicatedDataRemoverAST);
 
-		TArray<Ptr<ASTOpConstantResource>> AllMeshOps;
-		TArray<Ptr<ASTOpConstantResource>> AllImageOps;
-		TArray<Ptr<ASTOpConstantResource>> AllLayoutOps;
-
 		bool bModified = false;
 
-		// Gather constants
+		TMap<FResourceEntry<FMesh>, Ptr<ASTOpConstantResource>> MeshOps;
+		TMap<FResourceEntry<FImage>, Ptr<ASTOpConstantResource>> ImageOps;
+		TMap<FResourceEntry<FLayout>, Ptr<ASTOpConstantResource>> LayoutOps;
+		TMap<TPassthroughObjectPtr<UMaterialInterface>, Ptr<ASTOpConstantResource>> MaterialOps;
+
+		ASTOp::Traverse_TopRandom_Unique_NonReentrant(Roots, [&](Ptr<ASTOp> Op)
 		{
-			MUTABLE_CPUPROFILER_SCOPE(Gather);
-
-			ASTOp::Traverse_TopRandom_Unique_NonReentrant( roots, [&](Ptr<ASTOp> n)
+			const EOpType OperationType = Op->GetOpType();
+			switch (OperationType)
 			{
-				switch ( n->GetOpType() )
+			case EOpType::ME_CONSTANT:
 				{
+					const Ptr<ASTOpConstantResource> OpResource = static_pointer_cast<ASTOpConstantResource>(Op);
+    				bModified |= Deduplicate<FMesh>(MeshOps, OpResource);
+    				break;
+				}
 
-				case EOpType::ME_CONSTANT:
+			case EOpType::IM_CONSTANT:
 				{
-					ASTOpConstantResource* typedNode = static_cast<ASTOpConstantResource*>(n.get());
-					AllMeshOps.Add(typedNode);
+					const Ptr<ASTOpConstantResource> OpResource = static_pointer_cast<ASTOpConstantResource>(Op);
+					bModified |= Deduplicate<FImage>(ImageOps, OpResource);
 					break;
 				}
 
-				case EOpType::IM_CONSTANT:
+			case EOpType::LA_CONSTANT:
 				{
-					ASTOpConstantResource* typedNode = static_cast<ASTOpConstantResource*>(n.get());
-					AllImageOps.Add(typedNode);
+					const Ptr<ASTOpConstantResource> OpResource = static_pointer_cast<ASTOpConstantResource>(Op);
+					bModified |= Deduplicate<FLayout>(LayoutOps, OpResource);
 					break;
 				}
 
-				case EOpType::LA_CONSTANT:
+			case EOpType::MI_CONSTANT:
 				{
-					ASTOpConstantResource* typedNode = static_cast<ASTOpConstantResource*>(n.get());
-					AllLayoutOps.Add(typedNode);
+					const Ptr<ASTOpConstantResource> OpResource = static_pointer_cast<ASTOpConstantResource>(Op);
+					bModified |= DeduplicateFMaterial(MaterialOps, OpResource);
 					break;
-				}
-
-				//    These should be part of the duplicated code removal, in AST.
-				//            // Names
-				//            case EOpType::IN_ADDMESH:
-				//            case EOpType::IN_ADDIMAGE:
-				//            case EOpType::IN_ADDVECTOR:
-				//            case EOpType::IN_ADDSCALAR:
-				//            case EOpType::IN_ADDCOMPONENT:
-				//            case EOpType::IN_ADDSURFACE:
-
-				default:
-					break;
-				}
-
-				return true;
-			});
-		}
-
-
-		// Compare meshes
-		{
-			MUTABLE_CPUPROFILER_SCOPE(CompareMeshes);
-
-			TMultiMap< SIZE_T, FMeshEntry > Meshes;
-
-			for (Ptr<ASTOpConstantResource>& typedNode : AllMeshOps)
-			{
-				SIZE_T Key = typedNode->GetValueHash();
-
-				Ptr<ASTOp> Found;
-
-				TArray<FMeshEntry*, TInlineAllocator<4>> Candidates;
-				Meshes.MultiFindPointer(Key, Candidates, false);
-
-				if (!Candidates.IsEmpty())
-				{
-					TSharedPtr<const FMesh> mesh = StaticCastSharedPtr<const FMesh>(typedNode->GetValue());
-
-					for (FMeshEntry* It : Candidates)
-					{
-						if (!It->Mesh)
-						{
-							It->Mesh = StaticCastSharedPtr<const FMesh>(It->Op->GetValue());
-						}
-
-						if (custom_mesh_equal()(mesh, It->Mesh))
-						{
-							Found = It->Op;
-							break;
-						}
-					}
-				}
-
-				if (Found)
-				{
-					ASTOp::Replace(typedNode, Found);
-					bModified = true;
-				}
-				else
-				{
-					// The mesh will be loaded only if it needs to be compared
-					FMeshEntry e;
-					e.Op = typedNode;
-					Meshes.Add(Key, e);
 				}
 			}
-		}
 
-		// Compare images
-		{
-			MUTABLE_CPUPROFILER_SCOPE(CompareImages);
-
-			TMultiMap< SIZE_T, FImageEntry > Images;
-
-			for (Ptr<ASTOpConstantResource>& typedNode : AllImageOps)
-			{
-				SIZE_T Key = typedNode->GetValueHash();
-
-				Ptr<ASTOp> Found;
-
-				TArray<FImageEntry*,TInlineAllocator<4>> Candidates;
-				Images.MultiFindPointer(Key, Candidates, false);
-				
-				if (!Candidates.IsEmpty())
-				{
-					TSharedPtr<const FImage> image = StaticCastSharedPtr<const FImage>(typedNode->GetValue());
-
-					for (FImageEntry* It: Candidates)
-					{
-						if (!It->Image)
-						{
-							It->Image = StaticCastSharedPtr<const FImage>(It->Op->GetValue());
-						}
-
-						if (custom_image_equal()(image, It->Image))
-						{
-							Found = It->Op;
-							break;
-						}
-					}
-				}
-
-				if (Found)
-				{
-					ASTOp::Replace(typedNode, Found);
-					bModified = true;
-				}
-				else
-				{
-					// The image will be loaded only if it needs to be compared
-					FImageEntry e;
-					e.Op = typedNode;
-					Images.Add(Key, e);
-				}
-			}
-		}
-
-		// Compare layouts
-		{
-			MUTABLE_CPUPROFILER_SCOPE(CompareLayouts);
-
-			TMultiMap< SIZE_T, FLayoutEntry > Layouts;
-
-			for (Ptr<ASTOpConstantResource>& typedNode : AllLayoutOps)
-			{
-				SIZE_T Key = typedNode->GetValueHash();
-
-				Ptr<ASTOp> Found;
-
-				TArray<FLayoutEntry*, TInlineAllocator<4>> Candidates;
-				Layouts.MultiFindPointer(Key, Candidates, false);
-
-				if (!Candidates.IsEmpty())
-				{
-					TSharedPtr<const FLayout> layout = StaticCastSharedPtr<const FLayout>(typedNode->GetValue());
-
-					for (FLayoutEntry* It : Candidates)
-					{
-						if (!It->Layout)
-						{
-							It->Layout = StaticCastSharedPtr<const FLayout>(It->Op->GetValue());
-						}
-
-						if (custom_layout_equal()(layout, It->Layout))
-						{
-							Found = It->Op;
-							break;
-						}
-					}
-				}
-
-				if (Found)
-				{
-					ASTOp::Replace(typedNode, Found);
-					bModified = true;
-				}
-				else
-				{
-					FLayoutEntry e;
-					e.Op = typedNode;
-					Layouts.Add(Key, e);
-				}
-			}
-		}
-
+			return true;
+		});
+		
 		return bModified;
 	}
 
@@ -354,7 +137,6 @@ namespace UE::Mutable::Private
 
 		// input
 		Ptr<ASTOp> Source;
-		FProxyFileContext* DiskCacheContext = nullptr;
 		int32 ImageCompressionQuality = 0;
 		int32 OptimizationPass = 0;
 		FReferencedMeshResourceFunc ReferencedMeshResourceProvider;
@@ -372,7 +154,6 @@ namespace UE::Mutable::Private
 		{
 			OptimizationPass = InOptimizationPass;
 			Source = InSource;
-			DiskCacheContext = InOptions->OptimisationOptions.DiskCacheContext;
 			ImageCompressionQuality = InOptions->ImageCompressionQuality;
 			ReferencedMeshResourceProvider = InOptions->OptimisationOptions.ReferencedMeshResourceProvider;
 			ReferencedImageResourceProvider = InOptions->OptimisationOptions.ReferencedImageResourceProvider;
@@ -391,9 +172,7 @@ namespace UE::Mutable::Private
 			Settings.SetProfile( false );
 			Settings.SetImageCompressionQuality( ImageCompressionQuality );
 			TSharedPtr<FSystem> System = MakeShared<FSystem>(Settings);
-
-			System->GetPrivate()->ImagePixelFormatOverride = ImOp.FormatImageOverride;
-
+			
 			FSourceDataDescriptor SourceDataDescriptor;
 			if (DataType == EDataType::Image || DataType == EDataType::Mesh)
 			{
@@ -406,15 +185,17 @@ namespace UE::Mutable::Private
 			LinkerOptions.MinTextureResidentMipCount = 255;
 			LinkerOptions.bSeparateImageMips = false;
 
-			TSharedPtr<const FModel> Model = MakeShared<FModel>();
-			OP::ADDRESS at = ASTOp::FullLink(SourceCloned, Model->GetPrivate()->Program, &LinkerOptions);
+			TSharedPtr<FModel> Model = MakeShared<FModel>();
+			FOperation::ADDRESS at = ASTOp::FullLink(SourceCloned, Model->GetProgram(), &LinkerOptions);
 
 			FProgram::FState state;
 			state.Root = at;
-			Model->GetPrivate()->Program.States.Add(state);
+			Model->GetProgram().States.Add(state);
 
 			TSharedPtr<FParameters> LocalParams = FModel::NewParameters(Model);
-			System->GetPrivate()->BeginBuild(Model, nullptr, nullptr, nullptr);
+
+			TSharedRef<FLiveInstance> TempLiveInstance = System->NewBuildInstance(Model, LocalParams,  nullptr);
+			TempLiveInstance->PixelFormatOverride = ImOp.FormatImageOverride;
 
 			// Calculate the value and replace this op by a constant
 			switch( DataType )
@@ -423,16 +204,16 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantMesh);
 
-				TSharedPtr<const FMesh> MeshBuild = System->GetPrivate()->BuildMesh(nullptr, Model, LocalParams.Get(), at, EMeshContentFlags::AllFlags);
+				TManagedPtr<const FMesh> MeshBuild = System->BuildMesh(TempLiveInstance, at, EMeshContentFlags::AllFlags);
 
 				if (MeshBuild)
 				{
 					UE::Mutable::Private::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
 					ConstantOp->SourceDataDescriptor = SourceDataDescriptor;
 					ConstantOp->Type = EOpType::ME_CONSTANT;
-					ConstantOp->SetValue(MeshBuild, DiskCacheContext);
+					ConstantOp->SetValue(MeshBuild);
 					Result = ConstantOp;
-				  }
+				}
 				break;
 			}
 
@@ -440,14 +221,14 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantImage);
 
-				TSharedPtr<const FImage> pImage = System->GetPrivate()->BuildImage(nullptr, Model, LocalParams.Get(), at, 0, 0);
+				TManagedPtr<const FImage> ImageResult = System->BuildImage(TempLiveInstance, at, 0);
 
-				if (pImage)
+				if (ImageResult)
 				{
 					UE::Mutable::Private::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
 					ConstantOp->SourceDataDescriptor = SourceDataDescriptor;
 					ConstantOp->Type = EOpType::IM_CONSTANT;
-					ConstantOp->SetValue( pImage, DiskCacheContext );
+					ConstantOp->SetValue(ImageResult);
 					Result = ConstantOp;
 				}
 				break;
@@ -457,14 +238,14 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantLayout);
 
-				TSharedPtr<const FLayout> pLayout = System->GetPrivate()->BuildLayout(nullptr, Model, LocalParams.Get(), at);
+				TManagedPtr<const FLayout> LayoutResult = System->BuildLayout(TempLiveInstance, at);
 
-				if (pLayout)
+				if (LayoutResult)
 				{
-					UE::Mutable::Private::Ptr<ASTOpConstantResource> constantOp = new ASTOpConstantResource();
-					constantOp->Type = EOpType::LA_CONSTANT;
-					constantOp->SetValue( pLayout, DiskCacheContext);
-					Result = constantOp;
+					UE::Mutable::Private::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
+					ConstantOp->Type = EOpType::LA_CONSTANT;
+					ConstantOp->SetValue(LayoutResult);
+					Result = ConstantOp;
 				}
 				break;
 			}
@@ -473,7 +254,7 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantBool);
 
-				bool value = System->GetPrivate()->BuildBool(nullptr, Model, LocalParams.Get(), at);
+				bool value = System->BuildBool(TempLiveInstance, at);
 				Result = new ASTOpConstantBool(value);
 				break;
 			}
@@ -483,7 +264,7 @@ namespace UE::Mutable::Private
 				MUTABLE_CPUPROFILER_SCOPE(ConstantBool);
 
 				FVector4f ResultColor(0, 0, 0, 0);
-				ResultColor = System->GetPrivate()->BuildColour(nullptr, Model, LocalParams.Get(), at);
+				ResultColor = System->BuildColor(TempLiveInstance, at);
 
 				{
 					UE::Mutable::Private::Ptr<ASTOpConstantColor> ConstantOp = new ASTOpConstantColor();
@@ -499,14 +280,16 @@ namespace UE::Mutable::Private
 			case EDataType::Projector:
 				// TODO
 				break;
+				
+			case EDataType::LOD:
+			case EDataType::SkeletalMesh:
+				// TODO Constants not implemented.
+				break;
 
 			default:
 				break;
 			}
-
-			System->GetPrivate()->EndBuild();
 		}
-
 	};
 
 
@@ -542,16 +325,29 @@ namespace UE::Mutable::Private
 					bool bIsConstantSubgraph = true;
 					switch (SubgraphType)
 					{
+					case EOpType::IM_REFERENCE:
+					case EOpType::ME_REFERENCE:
+						if (Pass < 2)
+						{
+							bIsConstantSubgraph = false;
+						}
+						else
+						{
+							const ASTOpReferenceResource* Typed = static_cast<const ASTOpReferenceResource*>(SubgraphRoot.get());
+							bIsConstantSubgraph = Typed->bForceLoad;
+						}
+						break;
 					case EOpType::BO_PARAMETER:
 					case EOpType::NU_PARAMETER:
 					case EOpType::SC_PARAMETER:
 					case EOpType::CO_PARAMETER:
 					case EOpType::PR_PARAMETER:
 					case EOpType::IM_PARAMETER:
-					case EOpType::ME_PARAMETER:
+					case EOpType::SK_PARAMETER:
 					case EOpType::MA_PARAMETER:
 					case EOpType::MI_PARAMETER:
 					case EOpType::IM_PARAMETER_FROM_MATERIAL:
+					case EOpType::IS_PARAMETER:
 						bIsConstantSubgraph = false;
 						break;
 					default:
@@ -575,6 +371,7 @@ namespace UE::Mutable::Private
 					{
 					case EOpType::IM_BLANKLAYOUT:
 					case EOpType::IM_COMPOSE:
+					case EOpType::IM_MULTICOMPOSE:
 					case EOpType::ME_MERGE:
 					case EOpType::ME_CLIPWITHMESH:
 					case EOpType::ME_CLIPMORPHPLANE:
@@ -582,7 +379,7 @@ namespace UE::Mutable::Private
 					case EOpType::ME_REMOVEMASK:
 					case EOpType::ME_PREPARELAYOUT:
 					case EOpType::ME_ADDMETADATA:
-					case EOpType::IM_PLAINCOLOUR:
+					case EOpType::IM_PLAINCOLOR:
 						bHasSpecialOpInSubgraph = true;
 						break;
 
@@ -605,7 +402,6 @@ namespace UE::Mutable::Private
 						break;
 					}
 
-					case EOpType::ME_REFERENCE:
 					case EOpType::IM_REFERENCE:
 						// If we are in a reference-resolution optimization phase, then the ops are not special.
 						if (Pass < 2)
@@ -735,7 +531,7 @@ namespace UE::Mutable::Private
 						||
 						SubgraphType == EOpType::IM_CONSTANT)
 					{
-						uint32 ImageID = 0;
+						PASSTHROUGH_ID ImageID = PASSTHROUGH_ID_INVALID;
 						if (SubgraphType == EOpType::IM_REFERENCE)
 						{
 							bIsReference = true;
@@ -749,14 +545,14 @@ namespace UE::Mutable::Private
 							bIsReference = Value->IsReference();
 							if (bIsReference)
 							{
-								ImageID = Value->GetReferencedTexture();
+								ImageID = Value->PassthroughObject.GetId();
 							}
 						}
 
 						// Instead of generating the constant we resolve the reference, which also replaces the ASTOp.
 						if (bIsReference)
 						{
-							TSharedPtr< TSharedPtr<FImage> > ResolveImage = MakeShared<TSharedPtr<FImage>>();
+							TSharedPtr< TManagedPtr<FImage> > ResolveImage = MakeShared<TManagedPtr<FImage>>();
 
 							constexpr bool bRunImmediatlyIfPossible = false;
 							UE::Tasks::FTask ReferenceCompletion = InOptions->OptimisationOptions.ReferencedImageResourceProvider(ImageID, ResolveImage, bRunImmediatlyIfPossible);
@@ -773,7 +569,7 @@ namespace UE::Mutable::Private
 											MUTABLE_CPUPROFILER_SCOPE(GetSourceDataDescriptor);
 											ConstantOp->SourceDataDescriptor = SubgraphRoot->GetSourceDataDescriptor();
 										}
-										ConstantOp->SetValue(*ResolveImage, InOptions->OptimisationOptions.DiskCacheContext);
+										ConstantOp->SetValue(*ResolveImage);
 									}
 									{
 										MUTABLE_CPUPROFILER_SCOPE(MutableResolveComplete_Replace);
@@ -788,34 +584,24 @@ namespace UE::Mutable::Private
 
 					}
 
-					if (SubgraphType == EOpType::ME_REFERENCE
-						||
-						SubgraphType == EOpType::ME_CONSTANT)
+					if (SubgraphType == EOpType::ME_CONSTANT)
 					{
-						uint32 MeshID = 0;
+						PASSTHROUGH_ID MeshID = PASSTHROUGH_ID_INVALID;
 						FString MeshMorph;
-						if (SubgraphType == EOpType::ME_REFERENCE)
+						
+						const ASTOpConstantResource* Typed = static_cast<const ASTOpConstantResource*>(SubgraphRoot.get());
+						const FMesh* Value = static_cast<const FMesh*>(Typed->GetValue().Get());
+						bIsReference = Value->IsReference();
+						if (bIsReference)
 						{
-							bIsReference = true;
-							const ASTOpReferenceResource* Typed = static_cast<const ASTOpReferenceResource*>(SubgraphRoot.get());
-							MeshID = Typed->ID;
-						}
-						else if (SubgraphType == EOpType::ME_CONSTANT)
-						{
-							const ASTOpConstantResource* Typed = static_cast<const ASTOpConstantResource*>(SubgraphRoot.get());
-							const FMesh* Value = static_cast<const FMesh*>(Typed->GetValue().Get());
-							bIsReference = Value->IsReference();
-							if (bIsReference)
-							{
-								MeshID = Value->GetReferencedMesh();
-								MeshMorph = Value->GetReferencedMorph();
-							}
+							MeshID = Value->PassthroughObject.GetId();
+							MeshMorph = Value->GetReferencedMorph();
 						}
 
 						// Instead of generating the constant we resolve the reference, which also replaces the ASTOp.
 						if (bIsReference)
 						{
-							TSharedPtr< TSharedPtr<FMesh> > ResolveMesh = MakeShared<TSharedPtr<FMesh>>();
+							TSharedPtr< TManagedPtr<FMesh> > ResolveMesh = MakeShared<TManagedPtr<FMesh>>();
 
 							constexpr bool bRunImmediatlyIfPossible = false;
 							UE::Tasks::FTask ReferenceCompletion = InOptions->OptimisationOptions.ReferencedMeshResourceProvider(MeshID, MeshMorph, ResolveMesh, bRunImmediatlyIfPossible);
@@ -832,7 +618,7 @@ namespace UE::Mutable::Private
 											MUTABLE_CPUPROFILER_SCOPE(GetSourceDataDescriptor);
 											ConstantOp->SourceDataDescriptor = SubgraphRoot->GetSourceDataDescriptor();
 										}
-										ConstantOp->SetValue(*ResolveMesh, InOptions->OptimisationOptions.DiskCacheContext);
+										ConstantOp->SetValue(*ResolveMesh);
 									}
 									{
 										MUTABLE_CPUPROFILER_SCOPE(MutableResolveComplete_Replace);
@@ -912,36 +698,36 @@ namespace UE::Mutable::Private
 			{
 				--OptimizeIterationsLeft;
 				++NumIterations;
-				UE_LOG(LogMutableCore, Verbose, TEXT("Main optimise iteration %d, left %d"), NumIterations, OptimizeIterationsLeft);
+				UE_LOGF(LogMutableCore, Verbose, "Main optimise iteration %d, left %d", NumIterations, OptimizeIterationsLeft);
 
 				bModifiedInInnerLoop = false;
 
 				// All kind of optimisations that depend on the meaning of each operation
 				// \TODO: We are doing it for all states.
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - semantic optimiser"));
+				UE_LOGF(LogMutableCore, Verbose, " - semantic optimiser");
 				bModifiedInInnerLoop |= SemanticOptimiserAST(roots, Options->GetPrivate()->OptimisationOptions, Pass);
 				ASTOp::LogHistogram(roots);
 
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - sink optimiser"));
+				UE_LOGF(LogMutableCore, Verbose, " - sink optimiser");
 				bModifiedInInnerLoop |= SinkOptimiserAST(roots, Options->GetPrivate()->OptimisationOptions);
 				ASTOp::LogHistogram(roots);
 
 				// Image size operations are treated separately
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - size optimiser"));
+				UE_LOGF(LogMutableCore, Verbose, " - size optimiser");
 				bModifiedInInnerLoop |= SizeOptimiserAST(roots);
 			}
 
 			bModified = bModifiedInInnerLoop;
 
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
+			UE_LOGF(LogMutableCore, Verbose, " - duplicated code remover");
 			bModified |= DuplicatedCodeRemoverAST(roots);
-			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
+			//UE_LOGF(LogMutableCore, Verbose, TEXT("(int) %ls : %ld"), "ast size", int64(ASTOp::CountNodes(roots)));
 
 			ASTOp::LogHistogram(roots);
 
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
+			UE_LOGF(LogMutableCore, Verbose, " - duplicated data remover");
 			bModified |= DuplicatedDataRemoverAST(roots);
-			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
+			//UE_LOGF(LogMutableCore, Verbose, TEXT("(int) %ls : %ld"), "ast size", int64(ASTOp::CountNodes(roots)));
 
 			ASTOp::LogHistogram(roots);
 
@@ -949,8 +735,8 @@ namespace UE::Mutable::Private
 			bool bModifiedInConstants = false;
 			for (Ptr<ASTOp>& Root : roots)
 			{
-				//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - constant generator"));
+				//UE_LOGF(LogMutableCore, Verbose, TEXT("(int) %ls : %ld"), "ast size", int64(ASTOp::CountNodes(roots)));
+				UE_LOGF(LogMutableCore, Verbose, " - constant generator");
 
 				// Constant subtree generation
 				bModifiedInConstants |= ConstantGenerator(Options->GetPrivate(), Root, Pass);
@@ -962,13 +748,13 @@ namespace UE::Mutable::Private
 			{
 				bModified = true;
 
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
+				UE_LOGF(LogMutableCore, Verbose, " - duplicated data remover");
 				DuplicatedDataRemoverAST(roots);
 			}
 
 			//if (!bModified)
 			{
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - logic optimiser"));
+				UE_LOGF(LogMutableCore, Verbose, " - logic optimiser");
 				bModified |= LocalLogicOptimiserAST(roots);
 			}
 
@@ -1077,11 +863,11 @@ namespace UE::Mutable::Private
 	{
 		UE::Mutable::Private::Ptr<ASTOp> AddMeshOp;
 		TArray<UE::Mutable::Private::Ptr<ASTOpConstantResource>> ContributingMeshes;
-		TSharedPtr<FSkeleton> FinalSkeleton;
+		TManagedPtr<FSkeleton> FinalSkeleton;
 
 		FAddMeshSkeleton( const UE::Mutable::Private::Ptr<ASTOp>& InAddMeshOp,
 						  TArray<UE::Mutable::Private::Ptr<ASTOpConstantResource>>& InContributingMeshes,
-						  const TSharedPtr<FSkeleton>& InFinalSkeleton )
+						  const TManagedPtr<FSkeleton>& InFinalSkeleton )
 		{
 			AddMeshOp = InAddMeshOp;
 			ContributingMeshes = MoveTemp(InContributingMeshes);
@@ -1096,24 +882,42 @@ namespace UE::Mutable::Private
 		// that require it.
 		CollectAllMeshesForSkeletonVisitorAST requireSkeletonCollector( roots );
 
-		TArray<FAddMeshSkeleton> replacementsFound;
-
 		ASTOp::Traverse_TopDown_Unique_Imprecise( roots, [&](UE::Mutable::Private::Ptr<ASTOp>& at )
 		{
 			// Only recurse instance construction ops.
-			bool processChildren = GetOpDataType(at->GetOpType())== EDataType::Instance;
+			bool processChildren;
 
-			if ( at->GetOpType() == EOpType::IN_ADDMESH )
+			const EDataType DataType = GetOpDataType(at->GetOpType());
+			switch (DataType)
 			{
-				ASTOpInstanceAdd* typedNode = static_cast<ASTOpInstanceAdd*>(at.get());
-				UE::Mutable::Private::Ptr<ASTOp> meshRoot = typedNode->value.child();
+			case EDataType::None:
+			case EDataType::Instance:
+			case EDataType::InstancedStruct:
+			case EDataType::SkeletalMesh:
+			case EDataType::LOD:
+				processChildren = true;
+				break;
+    		
+			default: 
+				processChildren = false;
+			}
 
-				if (meshRoot)
+			if ( at->GetOpType() == EOpType::LD_NEW )
+			{
+				ASTOpLODNew* Op = static_cast<ASTOpLODNew*>(at.get());
+				
+				for (const ASTChild& MeshOp : Op->Meshes)
 				{
+					UE::Mutable::Private::Ptr<ASTOp> MeshRoot = MeshOp.child();
+					if (!MeshRoot)
+					{
+						continue;
+					}
+					
 					// Gather constant meshes contributing to the final mesh
 					TArray<UE::Mutable::Private::Ptr<ASTOpConstantResource>> subtreeMeshes;
 					TArray<UE::Mutable::Private::Ptr<ASTOp>> tempRoots;
-					tempRoots.Add(meshRoot);
+					tempRoots.Add(MeshRoot);
 					ASTOp::Traverse_TopDown_Unique_Imprecise( tempRoots, [&](UE::Mutable::Private::Ptr<ASTOp>& lat )
 					{
 						// \todo: refine to avoid instruction branches with irrelevant skeletons.
@@ -1130,58 +934,42 @@ namespace UE::Mutable::Private
 						return true;
 					});
 
-					// Create a mesh just with the unified skeleton
-					TSharedPtr<FSkeleton> FinalSkeleton = MakeShared<FSkeleton>();
-					for (const auto& meshAt: subtreeMeshes)
+					// Create a mesh with the unified skeleton
+					TManagedPtr<FSkeleton> FinalSkeleton = MakeManaged<FSkeleton>();
+					for (const auto& MeshAt: subtreeMeshes)
 					{
-						TSharedPtr<const FMesh> pMesh = StaticCastSharedPtr<const FMesh>(meshAt->GetValue());
-						TSharedPtr<const FSkeleton> SourceSkeleton = pMesh ? pMesh->GetSkeleton() : nullptr;
+						TManagedPtr<FMesh> Mesh = ConstCastManagedPtr<FMesh>(StaticCastManagedPtr<const FMesh>(MeshAt->GetValue()));
+						TManagedPtr<const FSkeleton> SourceSkeleton = Mesh ? Mesh->GetSkeleton() : nullptr;
 						if (SourceSkeleton)
 						{
-							ExtendSkeleton(FinalSkeleton.Get(),SourceSkeleton.Get());
+							TArray<int32> RemappedSourceBoneIndices;
+							MergeSkeletons(*FinalSkeleton.Get(), *SourceSkeleton.Get(), RemappedSourceBoneIndices);
+
+							// Update the meshs' skeleton and remap bone indices
+							Mesh->SetSkeleton(FinalSkeleton);
+
+							const int32 NumBonesBoneMap = Mesh->BoneMap.Num();
+							for (int32 Index = 0; Index < NumBonesBoneMap; ++Index)
+							{
+								Mesh->BoneMap[Index].Index = RemappedSourceBoneIndices[Mesh->BoneMap[Index].Index];
+							}
+
+							const int32 NumBonePoses = Mesh->BonePoses.Num();
+							for (int32 Index = 0; Index < NumBonePoses; ++Index)
+							{
+								Mesh->BonePoses[Index].BoneId.Index = RemappedSourceBoneIndices[Mesh->BonePoses[Index].BoneId.Index];
+							}
+							
+							Mesh->BonePoses.Sort([](const FMesh::FBonePose& A, const FMesh::FBonePose& B)
+							{
+								return A.BoneId.Index < B.BoneId.Index;
+							});
 						}
 					}
-
-					replacementsFound.Emplace( at, subtreeMeshes, FinalSkeleton );
 				}
 			}
 
 			return processChildren;
-		});
-
-
-		// Iterate all meshes again
-		ASTOp::Traverse_TopDown_Unique_Imprecise( roots, [&](UE::Mutable::Private::Ptr<ASTOp>& at )
-		{
-			if (at->GetOpType()==EOpType::ME_CONSTANT)
-			{
-				ASTOpConstantResource* typedOp = static_cast<ASTOpConstantResource*>(at.get());
-
-				for(FAddMeshSkeleton& Rep: replacementsFound)
-				{
-					if (Rep.ContributingMeshes.Contains(at))
-					{
-						TSharedPtr<const FMesh> pMesh = StaticCastSharedPtr<const FMesh>(typedOp->GetValue());
-						pMesh->CheckIntegrity();
-
-						TSharedPtr<FMesh> NewMesh = MakeShared<FMesh>();
-						bool bOutSuccess = false;
-						MeshRemapSkeleton(NewMesh.Get(), pMesh.Get(), Rep.FinalSkeleton, bOutSuccess);
-
-						if (bOutSuccess)
-						{
-							NewMesh->CheckIntegrity();
-							UE::Mutable::Private::Ptr<ASTOpConstantResource> newOp = new ASTOpConstantResource();
-							newOp->Type = EOpType::ME_CONSTANT;
-							newOp->SetValue(NewMesh, options.DiskCacheContext);
-							newOp->SourceDataDescriptor = at->GetSourceDataDescriptor();
-
-							ASTOp::Replace(at, newOp);
-						}
-					}
-				}
-			}
-			return true;
 		});
 	}
 
@@ -1197,7 +985,7 @@ namespace UE::Mutable::Private
 			roots.Add(s.root);
 		}
 
-		//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
+		//UE_LOGF(LogMutableCore, Verbose, TEXT("(int) %ls : %ld"), "ast size", int64(ASTOp::CountNodes(roots)));
 
 		if ( Options->GetPrivate()->OptimisationOptions.bEnabled )
 		{
@@ -1210,18 +998,18 @@ namespace UE::Mutable::Private
 			// duplicated data (meshes) that may have been specified in the source
 			// data, before we make it diverge because of different uses, like layout
 			// creation
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
+			UE_LOGF(LogMutableCore, Verbose, " - duplicated data remover");
 			DuplicatedDataRemoverAST( roots );
 
 			ASTOp::LogHistogram(roots);
 
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
+			UE_LOGF(LogMutableCore, Verbose, " - duplicated code remover");
 			DuplicatedCodeRemoverAST( roots );
 
 			// Special optimization stages
 			if ( Options->GetPrivate()->OptimisationOptions.bUniformizeSkeleton )
 			{
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - skeleton cleaner"));
+				UE_LOGF(LogMutableCore, Verbose, " - skeleton cleaner");
 				ASTOp::LogHistogram(roots);
 
 				SkeletonCleanerAST( roots, Options->GetPrivate()->OptimisationOptions );
@@ -1239,11 +1027,11 @@ namespace UE::Mutable::Private
 
 				--OptimizeIterationsLeft;
 				++NumIterations;
-				UE_LOG(LogMutableCore, Verbose, TEXT("First optimise iteration %d, left %d"), NumIterations, OptimizeIterationsLeft);
+				UE_LOGF(LogMutableCore, Verbose, "First optimise iteration %d, left %d", NumIterations, OptimizeIterationsLeft);
 
 				bModified = false;
 
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - size optimiser"));
+				UE_LOGF(LogMutableCore, Verbose, " - size optimiser");
 				bModified |= SizeOptimiserAST( roots );
 			}
 
@@ -1289,9 +1077,9 @@ namespace UE::Mutable::Private
 				if (n->GetOpType()==EOpType::ME_CONSTANT)
 				{
 					ASTOpConstantResource* typed = static_cast<ASTOpConstantResource*>(n.get());
-					auto pMesh = StaticCastSharedPtr<const FMesh>(typed->GetValue());
+					TManagedPtr<const FMesh> pMesh = StaticCastManagedPtr<const FMesh>(typed->GetValue());
 					pMesh->ResetStaticFormatFlags();
-					typed->SetValue( pMesh, Options->GetPrivate()->OptimisationOptions.DiskCacheContext);
+					typed->SetValue(pMesh);
 				}
 			});
 
@@ -1316,17 +1104,17 @@ namespace UE::Mutable::Private
 			ASTOp::LogHistogram(roots);
 		}
 
-		// Minimal optimisation of constant subtrees
+		// Minimal optimization of constant subtrees
 		else if ( Options->GetPrivate()->OptimisationOptions.bConstReduction )
 		{
 			// The first duplicated data remover has the special mission of removing
 			// duplicated data (meshes) that may have been specified in the source
 			// data, before we make it diverge because of different uses, like layout
 			// creation
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
+			UE_LOGF(LogMutableCore, Verbose, " - duplicated data remover");
 			DuplicatedDataRemoverAST( roots );
 
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
+			UE_LOGF(LogMutableCore, Verbose, " - duplicated code remover");
 			DuplicatedCodeRemoverAST( roots );
 
 			// Constant resolution stage: resolve referenced assets.
@@ -1339,14 +1127,14 @@ namespace UE::Mutable::Private
 			{
 				constexpr int32 Pass = 1;
 
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - constant generator"));
+				UE_LOGF(LogMutableCore, Verbose, " - constant generator");
 				ConstantGenerator( Options->GetPrivate(), roots[StateIndex], Pass);
 			}
 
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
+			UE_LOGF(LogMutableCore, Verbose, " - duplicated data remover");
 			DuplicatedDataRemoverAST( roots );
 
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
+			UE_LOGF(LogMutableCore, Verbose, " - duplicated code remover");
 			DuplicatedCodeRemoverAST( roots );
 
 			// Reset the state root operations in case they have changed due to optimization

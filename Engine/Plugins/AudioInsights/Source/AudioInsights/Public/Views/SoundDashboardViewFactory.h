@@ -129,6 +129,8 @@ namespace UE::Audio::Insights
 		UE_API virtual TSharedPtr<SWidget> GetFilterBarWidget() override;
 		UE_API virtual TSharedPtr<SWidget> GetFilterBarButtonWidget() override;
 
+		UE_API virtual void SetSearchBoxFilterText(const FText& NewText) override;
+
 		UE_API bool IsRootItem(const TSharedRef<IDashboardDataTreeViewEntry>& InEntry) const;
 
 		UE_API TSharedRef<SWidget> GenerateWidgetForRootColumn(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, const TSharedRef<IDashboardDataTreeViewEntry>& InRowData, const FName& InColumn, const FText& InValueText);
@@ -188,7 +190,7 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
-
+		void HandleOnTimeControlMethodReset();
 
 		UE_API TSharedRef<SWidget> MakeShowPlotWidget();
 
@@ -202,7 +204,11 @@ namespace UE::Audio::Insights
 		UE_API void SetShowPlotRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot);
 		UE_API void SetShowPlot(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot);
 		void CleanUpParentPlotEnabledStates(const TSet<uint32>& ActiveSoundsToggledOff);
-
+		
+		void SetShowPlotVisibleRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
+		void PlotFilteredEntries();
+		void ResetPlots();
+		void BroadcastPlotUpdate();
 		void ProcessPlotData();
 
 		UE_API bool SelectedItemsIncludesAnAsset() const;
@@ -250,11 +256,13 @@ namespace UE::Audio::Insights
 		float RecentlyStoppedSoundTimeout = 3.0f;
 
 		bool bIsPinnedCategoryFilterEnabled = true;
+		bool bPinnedSectionNeedsRebuild = false;
 		bool bShowRecentlyStoppedSounds = false;
 		bool bTreeViewModeChanged = false;
 		bool bDisplayAmpPeakInDb = true;
 		bool bIsMuteFilteredMode = false;
 		bool bIsSoloFilteredMode = false;
+		bool bIsPlotFilteredMode = false;
 
 		TSharedPtr<FVisibleColumnsSettingsMenu<FSoundDashboardVisibleColumns>> VisibleColumnsSettingsMenu;
 		TOptional<FSoundDashboardVisibleColumns> InitVisibleColumnSettings;

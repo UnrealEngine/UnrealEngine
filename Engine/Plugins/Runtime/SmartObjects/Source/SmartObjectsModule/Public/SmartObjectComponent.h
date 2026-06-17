@@ -13,6 +13,7 @@
 namespace EEndPlayReason { enum Type : int; }
 
 class UAbilitySystemComponent;
+class FPropertyPairsMap;
 struct FSmartObjectRuntime;
 struct FSmartObjectComponentInstanceData;
 
@@ -35,16 +36,13 @@ enum class ESmartObjectRegistrationType : uint8
 	 * Component is registered and bound to a newly created SmartObject.
 	 * The lifetime of the SmartObject is bound to the component unregistration will be unbound/destroyed by UnregisterSmartObject/RemoveSmartObject.
 	 */
-	Dynamic,
-	
-	None UE_DEPRECATED(5.4, "Use NotRegistered enumeration value instead.") = NotRegistered,
-	WithCollection UE_DEPRECATED(5.4, "Use NotRegistered enumeration value instead.") = BindToExistingInstance,
+	Dynamic
 };
 
 enum class ESmartObjectUnregistrationType : uint8
 {
 	/**
-	 * Component registered by a collection (WithCollection) will be unbound from the simulation but its associated runtime data will persist.
+	 * Component bound to an existing instance (BindToExistingInstance) will be unbound from the simulation but its associated runtime data will persist.
 	 * Otherwise (Dynamic), runtime data will also be destroyed.
 	 */
 	RegularProcess,
@@ -58,8 +56,6 @@ class USmartObjectComponent : public USceneComponent
 	GENERATED_BODY()
 
 public:
-	UE_DEPRECATED(5.6, "Use the delegate taking a pointer to the component instead.")
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSmartObjectChanged, const USmartObjectComponent& /*Instance*/);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSmartObjectComponentChanged, TNotNull<const USmartObjectComponent*> /*Instance*/);
 
 	UE_API explicit USmartObjectComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
@@ -100,19 +96,37 @@ public:
 
 	/**
 	 * Enables or disables the smart object using the default reason (i.e. Gameplay).
-	 * @return false if it was not possible to change the enabled state (ie. if it's not registered or there is no smart object subsystem).
+	 * @return false if it was not possible to change the enabled state (i.e. if it's not registered or there is no smart object subsystem).
 	 */
-	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(DisplayName="Set SmartObject Enabled (default reason: Gameplay)", ReturnDisplayName="Status changed"))
+	UE_DEPRECATED(5.8, "Use other version that is not blueprint pure.")
+	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(DisplayName="Set SmartObject Enabled (default reason: Gameplay)", ReturnDisplayName="Status changed", DeprecatedFunction="Note", DeprecationMessage="Use version that is not blueprint pure"))
 	UE_API bool SetSmartObjectEnabled(const bool bEnable) const;
+
+	/**
+	 * Enables or disables the smart object using the default reason (i.e. Gameplay).
+	 * @return false if it was not possible to change the enabled state (i.e. if it's not registered or there is no smart object subsystem).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "SmartObject", BlueprintPure=false, meta=(DisplayName="Set SmartObject Enabled (default reason: Gameplay)", ReturnDisplayName="Status changed"))
+	UE_API virtual bool K2_SetSmartObjectEnabled(const bool bEnable) const;
 
 	/**
 	 * Enables or disables the smart object for the specified reason.
 	 * @param ReasonTag Valid Tag to specify the reason for changing the enabled state of the object. Method will ensure if not valid (i.e. None).
 	 * @param bEnabled If true enables the smart object, disables otherwise.
-	 * @return false if it was not possible to change the enabled state (ie. if it's not registered or there is no smart object subsystem).
+	 * @return false if it was not possible to change the enabled state (i.e. if it's not registered or there is no smart object subsystem).
 	 */
-	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(DisplayName="Set SmartObject Enabled (specific reason)", ReturnDisplayName="Status changed"))
+	UE_DEPRECATED(5.8, "Use other version that is not blueprint pure.")
+	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(DisplayName="Set SmartObject Enabled (specific reason)", ReturnDisplayName="Status changed", DeprecatedFunction="Note", DeprecationMessage="Use version that is not blueprint pure"))
 	UE_API bool SetSmartObjectEnabledForReason(FGameplayTag ReasonTag, const bool bEnabled) const;
+
+	/**
+	 * Enables or disables the smart object for the specified reason.
+	 * @param ReasonTag Valid Tag to specify the reason for changing the enabled state of the object. Method will ensure if not valid (i.e. None).
+	 * @param bEnabled If true enables the smart object, disables otherwise.
+	 * @return false if it was not possible to change the enabled state (i.e. if it's not registered or there is no smart object subsystem).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "SmartObject", BlueprintPure=false , meta=(DisplayName="Set SmartObject Enabled (specific reason)", ReturnDisplayName="Status changed"))
+	UE_API bool K2_SetSmartObjectEnabledForReason(FGameplayTag ReasonTag, const bool bEnabled) const;
 
 	/**
 	 * Returns the enabled state of the smart object regardless of the disabled reason.
@@ -152,15 +166,6 @@ public:
 	{
 		return OnSmartObjectComponentChanged;
 	}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.6, "Use OnSmartObjectComponentChanged instead.")
-	static FOnSmartObjectChanged& GetOnSmartObjectChanged()
-	{
-		return OnSmartObjectChanged;
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 #endif // WITH_EDITORONLY_DATA
 
 	const FSmartObjectDefinitionReference& GetDefinitionReference() const
@@ -173,6 +178,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return DefinitionRef;
 	}
+
+	UE_API virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
 #endif // WITH_EDITOR
 
 	/** Returns this component Guid */
@@ -198,7 +205,6 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = SmartObject, meta=(DisplayName = "OnSmartObjectEventReceived"))
 	UE_API void ReceiveOnEvent(const FSmartObjectEventData& EventData, const AActor* Interactor);
 
-	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
 
@@ -246,11 +252,6 @@ protected:
 
 #if WITH_EDITORONLY_DATA
 	static UE_API FOnSmartObjectComponentChanged OnSmartObjectComponentChanged;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.6, "Use OnSmartObjectComponentChanged instead.")
-	static UE_API FOnSmartObjectChanged OnSmartObjectChanged;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
 private:
@@ -292,14 +293,6 @@ struct FSmartObjectComponentInstanceData : public FActorComponentInstanceData
 
 public:
 	FSmartObjectComponentInstanceData() = default;
-
-	UE_DEPRECATED(5.6, "Use the constructor taking only the component pointer instead.")
-	explicit FSmartObjectComponentInstanceData(const USmartObjectComponent* SourceComponent, const FSmartObjectDefinitionReference& Ref)
-		: FActorComponentInstanceData(SourceComponent)
-		, SmartObjectDefinitionRef(Ref)
-		, OriginalGuid(SourceComponent->ComponentGuid)
-	{
-	}
 
 	explicit FSmartObjectComponentInstanceData(const TNotNull<const USmartObjectComponent*> SourceComponent)
 		: FActorComponentInstanceData(SourceComponent)

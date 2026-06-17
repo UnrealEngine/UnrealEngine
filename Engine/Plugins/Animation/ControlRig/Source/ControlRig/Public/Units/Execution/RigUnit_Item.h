@@ -8,13 +8,19 @@
 
 #define UE_API CONTROLRIG_API
 
-USTRUCT(meta = (Abstract, NodeColor = "0.7 0.05 0.5", Category = "Items"))
+/*
+ * Base class for all pure item nodes
+ */
+USTRUCT(meta = (Abstract, NodeColor = "0.7 0.05 0.5", Category = "Items", DocumentationPolicy = "Strict"))
 struct FRigUnit_ItemBase : public FRigUnit
 {
 	GENERATED_BODY()
 };
 
-USTRUCT(meta = (Abstract, NodeColor = "0.7 0.05 0.5", Category = "Items"))
+/*
+ * Base class for all mutable item nodes
+ */
+USTRUCT(meta = (Abstract, NodeColor = "0.7 0.05 0.5", Category = "Items", DocumentationPolicy = "Strict"))
 struct FRigUnit_ItemBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -38,9 +44,11 @@ struct FRigUnit_ItemExists : public FRigUnit_ItemBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The item to look up
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Item;
 
+	// True if the item exists
 	UPROPERTY(meta = (Output))
 	bool Exists;
 
@@ -66,15 +74,19 @@ struct FRigUnit_ItemReplace : public FRigUnit_ItemBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The item to perform the name replace within
 	UPROPERTY(meta = (Input))
 	FRigElementKey Item;
 
+	// The old name to search for
 	UPROPERTY(meta = (Input))
 	FName Old;
 
+	// The new name to replace the old name with
 	UPROPERTY(meta = (Input))
 	FName New;
 
+	// The resulting item after the replacement
 	UPROPERTY(meta = (Output))
 	FRigElementKey Result;
 };
@@ -156,18 +168,21 @@ struct FRigUnit_ItemTypeEquals : public FRigUnit_ItemBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The first item to compare
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey A;
 
+	// The second item to compare
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey B;
 
+	// True if the types of items A and B are equal
 	UPROPERTY(meta = (Output))
 	bool Result;
 };
 
 /**
-* Returns true if the two items's types are not equal
+* Returns true if the two items types are not equal
 */
 USTRUCT(meta=(DisplayName="Item Type Not Equals", Keywords=""))
 struct FRigUnit_ItemTypeNotEquals : public FRigUnit_ItemBase
@@ -183,12 +198,15 @@ struct FRigUnit_ItemTypeNotEquals : public FRigUnit_ItemBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The first item to compare
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey A;
 
+	// The second item to compare
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey B;
 
+	// True if the types of items A and B are not equal 
 	UPROPERTY(meta = (Output))
 	bool Result;
 };
@@ -210,9 +228,11 @@ struct FRigUnit_ItemToName : public FRigUnit_ItemBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// The item to cast to a name
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Value;
 
+	// The resulting name of the item
 	UPROPERTY(meta = (Output))
 	FName Result;
 };

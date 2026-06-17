@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Async/ParallelFor.h"
 #include "CollectionManagerModule.h"
@@ -12,9 +13,13 @@
 #include "DistanceFieldAtlas.h"
 #include "Editor.h"
 #include "EditorWorldUtils.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Level.h"
+#include "Engine/UserDefinedEnum.h"
 #include "Engine/World.h"
 #include "Framework/Commands/Commands.h"
+#include "GatherTextMetaDataHelper.h"
 #include "HAL/FileManager.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
@@ -40,6 +45,7 @@
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Serialization/PropertyLocalizationDataGathering.h"
 #include "ShaderCompiler.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "Sound/DialogueWave.h"
 #include "Templates/UniquePtr.h"
 #include "UnrealEdMisc.h"
@@ -292,7 +298,7 @@ public:
 
 	void LogMetrics() const
 	{
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("%s"), *ToString());
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "%ls", *ToString());
 	}
 
 	FString ToString() const
@@ -346,7 +352,7 @@ namespace UE::Private::GatherTextFromAssetsCommandlet
 	static FAutoConsoleVariableRef CVarProcessAndRemoveCachedPackagesMaxThreads(TEXT("Localization.GatherTextFromAssetsCommandlet.ProcessAndRemoveCachedPackagesMaxThreads"), ProcessAndRemoveCachedPackagesMaxThreads, TEXT("Max number of threads to use if parallelizing the 'process and remove cached packages' step, or <= 0 to use as many threads as possible."));
 
 	// Bump whenever changing the data in any of the FGatherTextFromAssetsWorker*Message types
-	static constexpr int32 WorkerProtocolVersion = 1;
+	static constexpr int32 WorkerProtocolVersion = 2;
 
 	// Values controlling how packages are distributed to workers
 	static int32 MinPackagesToUseWorkers = 1000;
@@ -358,12 +364,12 @@ namespace UE::Private::GatherTextFromAssetsCommandlet
 	static int32 WorkerIdleThreshold = 20;
 	static FAutoConsoleVariableRef CVarWorkerIdleThreshold(TEXT("Localization.GatherTextFromAssetsCommandlet.WorkerIdleThreshold"), WorkerIdleThreshold, TEXT("How many packages can a worker have pending in its queue before we consider it 'idle' and try and assign it more packages? (to avoid workers becoming idle)"));
 
-	UPackage* LoadPackageToGather(const FString& PackageName, const bool bHasExternalActors)
+	UPackage* LoadPackageToGather(const FString& PackageName, const bool bIsMapPackage)
 	{
 		UPackage* Package = nullptr;
 		{
 			FLoadPackageLogOutputRedirector::FScopedCapture ScopedCapture(PackageName);
-			if (bHasExternalActors)
+			if (bIsMapPackage)
 			{
 				Package = LoadWorldPackageForEditor(PackageName, EWorldType::Editor, LOAD_NoWarn | LOAD_Quiet);
 			}
@@ -375,11 +381,12 @@ namespace UE::Private::GatherTextFromAssetsCommandlet
 		return Package;
 	}
 
-	bool GatherTextFromPackage(UPackage* Package, const TSet<FGuid>& ExternalActors, const bool bGatherFromPrimaryPackage, const bool bGatherFromExternalActorPackages, TArray<FGatherableTextData>& OutGatherableTextDataArray)
+	bool GatherTextFromPackage(UPackage* Package, const bool bIsMapPackage, const TSet<FGuid>& ExternalActors, const TSet<FName>& ExternalPackages, const bool bGatherFromPrimaryPackage, const bool bGatherFromExternalPackages, TArray<FGatherableTextData>& OutGatherableTextDataArray)
 	{
 		// Because packages may not have been resaved after this flagging was implemented, we may have added packages to load that weren't flagged - potential false positives.
 		// The loading process should have reflagged said packages so that only true positives will have this flag.
-		if (Package->RequiresLocalizationGather() || ExternalActors.Num() > 0)
+		const bool bHasExternalObjects = ExternalActors.Num() > 0 || ExternalPackages.Num() > 0;
+		if (Package->RequiresLocalizationGather() || bHasExternalObjects)
 		{
 			if (bGatherFromPrimaryPackage)
 			{
@@ -388,32 +395,33 @@ namespace UE::Private::GatherTextFromAssetsCommandlet
 				FPropertyLocalizationDataGatherer(OutGatherableTextDataArray, Package, GatherableTextResultFlags);
 			}
 
-			// If this is a WP world then query the localization for any external actors actors that were determined to be stale
-			if (bGatherFromExternalActorPackages && ExternalActors.Num() > 0)
+			if (bGatherFromExternalPackages && bHasExternalObjects)
 			{
-				if (UWorld* World = UWorld::FindWorldInPackage(Package))
+				// If this is a WP world then query the localization for any external actors actors that were determined to be stale
+				TOptional<FScopedEditorWorld> ScopeEditorWorld;
+				if (UWorld* World = bIsMapPackage ? UWorld::FindWorldInPackage(Package) : nullptr)
 				{
-					UWorld::InitializationValues IVS;
-					IVS.InitializeScenes(false);
-					IVS.AllowAudioPlayback(false);
-					IVS.RequiresHitProxies(false);
-					IVS.CreatePhysicsScene(false);
-					IVS.CreateNavigation(false);
-					IVS.CreateAISystem(false);
-					IVS.ShouldSimulatePhysics(false);
-					IVS.EnableTraceCollision(false);
-					IVS.SetTransactional(false);
-					IVS.CreateFXSystem(false);
-					IVS.CreateWorldPartition(true);
-
-					TOptional<FScopedEditorWorld> ScopeEditorWorld;
 					if (!World->IsInitialized())
 					{
+						UWorld::InitializationValues IVS;
+						IVS.InitializeScenes(false);
+						IVS.AllowAudioPlayback(false);
+						IVS.RequiresHitProxies(false);
+						IVS.CreatePhysicsScene(false);
+						IVS.CreateNavigation(false);
+						IVS.CreateAISystem(false);
+						IVS.ShouldSimulatePhysics(false);
+						IVS.EnableTraceCollision(false);
+						IVS.SetTransactional(false);
+						IVS.CreateFXSystem(false);
+						IVS.CreateWorldPartition(true);
+
 						FLoadPackageLogOutputRedirector::FScopedCapture ScopedCapture(Package->GetName());
 						ScopeEditorWorld.Emplace(World, IVS); // Initializing FScopedEditorWorld can log warnings, so capture those like we do with loading errors
 					}
 
-					if (UWorldPartition* WorldPartition = World->GetWorldPartition())
+					if (UWorldPartition* WorldPartition = World->GetWorldPartition();
+						WorldPartition && ExternalActors.Num() > 0)
 					{
 						// ForEachActorWithLoading may GC while running, so keep the world partition (and indirectly the world and its package) alive
 						TGCObjectScopeGuard<UWorldPartition> WorldPartitionGCGuard(WorldPartition);
@@ -426,11 +434,29 @@ namespace UE::Private::GatherTextFromAssetsCommandlet
 							{
 								if (const AActor* Actor = ActorDescInstance->GetActor())
 								{
-									EPropertyLocalizationGathererResultFlags ActorGatherableTextResultFlags = EPropertyLocalizationGathererResultFlags::Empty;
-									FPropertyLocalizationDataGatherer(OutGatherableTextDataArray, Actor->GetExternalPackage(), ActorGatherableTextResultFlags);
+									EPropertyLocalizationGathererResultFlags GatherableTextResultFlags = EPropertyLocalizationGathererResultFlags::Empty;
+									FPropertyLocalizationDataGatherer(OutGatherableTextDataArray, Actor->GetExternalPackage(), GatherableTextResultFlags);
 								}
 								return true;
 							}, ForEachActorParams);
+					}
+				}
+
+				// Other external packages are currently loaded with their outer package
+				for (const FName ExternalPackageName : ExternalPackages)
+				{
+					if (UPackage* ExternalPackage = FindPackage(nullptr, FNameBuilder(ExternalPackageName).ToString()))
+					{
+						EPropertyLocalizationGathererResultFlags GatherableTextResultFlags = EPropertyLocalizationGathererResultFlags::Empty;
+						FPropertyLocalizationDataGatherer(OutGatherableTextDataArray, ExternalPackage, GatherableTextResultFlags);
+					}
+					else
+					{
+						UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "'{externalPackage}' expected to load with '{package}'.",
+							("externalPackage", ExternalPackageName.ToString()),
+							("package", Package->GetName()),
+							("id", ::GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+						);
 					}
 				}
 			}
@@ -448,7 +474,7 @@ namespace UE::Private::GatherTextFromAssetsCommandlet
 		const uint64 FreeMemoryBytes = MemStats.AvailablePhysical;
 		if (MinFreeMemoryBytes > 0u && FreeMemoryBytes < MinFreeMemoryBytes)
 		{
-			UE_CLOG(bLog, LogGatherTextFromAssetsCommandlet, Display, TEXT("Free system memory is currently %s of %s (%s used by process), which is less than the requested limit of %s; a flush will be performed."), 
+			UE_CLOGF(bLog, LogGatherTextFromAssetsCommandlet, Display, "Free system memory is currently %ls of %ls (%ls used by process), which is less than the requested limit of %ls; a flush will be performed.", 
 				*FText::AsMemory(FreeMemoryBytes).ToString(), *FText::AsMemory(MemStats.TotalPhysical).ToString(), *FText::AsMemory(MemStats.UsedPhysical).ToString(), *FText::AsMemory(MinFreeMemoryBytes).ToString());
 			return true;
 		}
@@ -456,7 +482,7 @@ namespace UE::Private::GatherTextFromAssetsCommandlet
 		const uint64 UsedMemoryBytes = MemStats.UsedPhysical;
 		if (MaxUsedMemoryBytes > 0u && UsedMemoryBytes >= MaxUsedMemoryBytes)
 		{
-			UE_CLOG(bLog, LogGatherTextFromAssetsCommandlet, Display, TEXT("Used process memory is currently %s, which is greater than the requested limit of %s; a flush will be performed."), *FText::AsMemory(UsedMemoryBytes).ToString(), *FText::AsMemory(MaxUsedMemoryBytes).ToString());
+			UE_CLOGF(bLog, LogGatherTextFromAssetsCommandlet, Display, "Used process memory is currently %ls, which is greater than the requested limit of %ls; a flush will be performed.", *FText::AsMemory(UsedMemoryBytes).ToString(), *FText::AsMemory(MaxUsedMemoryBytes).ToString());
 			return true;
 		}
 
@@ -499,7 +525,7 @@ namespace UE::Private::GatherTextFromAssetsCommandlet
 							ObjectsToKeepAlive.Add(InPackageInner);
 						}
 						return true;
-					}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+					}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 				}
 			}
 		}
@@ -550,7 +576,7 @@ namespace UE::Private::GatherTextFromAssetsCommandlet
 				PurgeGarbage<TPackagePendingGather>(nullptr);
 
 				// If we're still over the memory limit after both purges, then log a message that we may be about to OOM
-				UE_CLOG(HasExceededMemoryLimit(MinFreeMemoryBytes, MaxUsedMemoryBytes, /*bLog*/false), LogGatherTextFromAssetsCommandlet, Display, TEXT("Flushing failed to reduce process memory to within the requested limits; this process may OOM!"));
+				UE_CLOGF(HasExceededMemoryLimit(MinFreeMemoryBytes, MaxUsedMemoryBytes, /*bLog*/false), LogGatherTextFromAssetsCommandlet, Display, "Flushing failed to reduce process memory to within the requested limits; this process may OOM!");
 			}
 		}
 	}
@@ -620,6 +646,7 @@ void UGatherTextFromAssetsCommandlet::ProcessGatherableTextDataArray(const TArra
 				Context.KeyMetadataObj = !(FLocMetadataObject::IsMetadataExactMatch(&TextSourceSiteContext.KeyMetaData, &DefaultMetadataObject)) ? MakeShareable(new FLocMetadataObject(TextSourceSiteContext.KeyMetaData)) : nullptr;
 				Context.InfoMetadataObj = !(FLocMetadataObject::IsMetadataExactMatch(&TextSourceSiteContext.InfoMetaData, &DefaultMetadataObject)) ? MakeShareable(new FLocMetadataObject(TextSourceSiteContext.InfoMetaData)) : nullptr;
 				Context.bIsOptional = TextSourceSiteContext.IsOptional;
+				Context.DevNotes = TextSourceSiteContext.DevNotes;
 				Context.SourceLocation = TextSourceSiteContext.SiteDescription;
 				Context.PlatformName = GetSplitPlatformNameFromPath(TextSourceSiteContext.SiteDescription);
 
@@ -780,7 +807,7 @@ bool UGatherTextFromAssetsCommandlet::BuildCollectionFilter(FARFilter& InOutFilt
 
 		// The asset registry scan must finish before redirectors have been applied to collections, 
 		// so wait on that now, unless we've been asked to skip it
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Waiting for asset discovery to finish before querying collections..."));
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Waiting for asset discovery to finish before querying collections...");
 		IAssetRegistry::GetChecked().SearchAllAssets(true);
 	}
 
@@ -818,7 +845,7 @@ bool UGatherTextFromAssetsCommandlet::BuildPackagePathsFilter(FARFilter& InOutFi
 		if (FFuzzyPathMatcher::CalculatePolicyForPath(AbsoluteIncludePath) != FFuzzyPathMatcher::EPathTestPolicy::StartsWith)
 		{
 			// Not valid to use as an asset registry filter, but not an error
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Skipping first pass PackagePaths filter due to complex IncludePathFilters: %s"), *IncludePath);
+			UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Skipping first pass PackagePaths filter due to complex IncludePathFilters: %ls", *IncludePath);
 			return true;
 		}
 
@@ -831,7 +858,7 @@ bool UGatherTextFromAssetsCommandlet::BuildPackagePathsFilter(FARFilter& InOutFi
 			if (!FPackageName::TryConvertFilenameToLongPackageName(AbsoluteIncludePath, IncludePackagePath))
 			{
 				// Not valid to use as an asset registry filter, but not an error
-				UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Skipping first pass PackagePaths filter due to non-content IncludePathFilters: %s"), *IncludePath);
+				UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Skipping first pass PackagePaths filter due to non-content IncludePathFilters: %ls", *IncludePath);
 				return true;
 			}
 		}
@@ -859,7 +886,7 @@ bool UGatherTextFromAssetsCommandlet::BuildExcludeDerivedClassesFilter(FARFilter
 		}
 		else
 		{
-			UE_CLOG(!ExcludeClassName.IsEmpty(), LogGatherTextFromAssetsCommandlet, Error, TEXT("Unable to convert short class name \"%s\" to path name. Please use path names fo ExcludeClassNames"), *ExcludeClassName);
+			UE_CLOGF(!ExcludeClassName.IsEmpty(), LogGatherTextFromAssetsCommandlet, Error, "Unable to convert short class name \"%ls\" to path name. Please use path names fo ExcludeClassNames", *ExcludeClassName);
 		}
 	}
 	
@@ -880,7 +907,7 @@ bool UGatherTextFromAssetsCommandlet::BuildExcludeExactClassesFilter(FARFilter& 
 		}
 		else
 		{
-			UE_CLOG(!ExcludeClassName.IsEmpty(), LogGatherTextFromAssetsCommandlet, Error, TEXT("Unable to convert short class name \"%s\" to path name. Please use path names fo ExcludeClassNames"), *ExcludeClassName);
+			UE_CLOGF(!ExcludeClassName.IsEmpty(), LogGatherTextFromAssetsCommandlet, Error, "Unable to convert short class name \"%ls\" to path name. Please use path names fo ExcludeClassNames", *ExcludeClassName);
 		}
 	}
 	return true;
@@ -992,27 +1019,30 @@ void UGatherTextFromAssetsCommandlet::FilterAssetsBasedOnIncludeExcludePaths(TAr
 	}
 }
 
-/** Remove any external actors that currently exist in InOutAssetDataArray. OutExternalActorsWorldPackageNames is populated with the package paths of worlds using external actors.*/
-void UGatherTextFromAssetsCommandlet::RemoveExistingExternalActors(TArray<FAssetData>& InOutAssetDataArray, const TSet<FName>* WorldPackageFilter, TSet<FName>& OutExternalActorsWorldPackageNames, TSet<FName>& OutGameFeatureDataPackageNames) const
+/** Remove any external packages that currently exist in InOutAssetDataArray. OutExternalActorsWorldPackageNames is populated with the package paths of worlds using external actors.*/
+void UGatherTextFromAssetsCommandlet::RemoveExistingExternalPackages(TArray<FAssetData>& InOutAssetDataArray, const TSet<FName>* WorldPackageFilter, TSet<FName>& OutExternalActorsWorldPackageNames, TSet<FName>& OutGameFeatureDataPackageNames) const
 {
-	auto IsGameFeatureData = [](const UClass* AssetClass)
-	{
-		static const FTopLevelAssetPath GameFeatureDataClassPath = FTopLevelAssetPath("/Script/GameFeatures", "GameFeatureData"); // cannot include UGameFeatureData as it is inside a plugin
-		for (const UClass* Class = AssetClass; Class; Class = Class->GetSuperClass())
+	InOutAssetDataArray.RemoveAllSwap(
+		[WorldPackageFilter, &OutExternalActorsWorldPackageNames, &OutGameFeatureDataPackageNames](const FAssetData& AssetData)
 		{
-			if (Class->GetClassPathName() == GameFeatureDataClassPath)
-			{
-				return true;
-			}
-		}
-		return false;
-	};
+			static const TSet<FTopLevelAssetPath> GameFeatureDataClassNames =
+				[]()
+				{
+					TSet<FTopLevelAssetPath> GFDClassNames;
+					if (const UClass* GFDClass = FindObject<UClass>(FTopLevelAssetPath("/Script/GameFeatures", "GameFeatureData"))) // cannot include UGameFeatureData as it is inside a plugin
+					{
+						TArray<UClass*> DerivedGFDClasses;
+						GetDerivedClasses(GFDClass, DerivedGFDClasses);
 
-	InOutAssetDataArray.RemoveAll([WorldPackageFilter, &OutExternalActorsWorldPackageNames, &OutGameFeatureDataPackageNames, &IsGameFeatureData](const FAssetData& AssetData)
-		{
-			const FNameBuilder PackageNameStr(AssetData.PackageName);
+						GFDClassNames.Add(GFDClass->GetClassPathName());
+						Algo::Transform(DerivedGFDClasses, GFDClassNames, &UClass::GetClassPathName);
+					}
+					return GFDClassNames;
+				}();
 
-			if (AssetData.AssetClassPath == UWorld::StaticClass()->GetClassPathName())
+			static const FTopLevelAssetPath WorldClassName = UWorld::StaticClass()->GetClassPathName();
+
+			if (AssetData.AssetClassPath == WorldClassName)
 			{
 				if (WorldPackageFilter && !WorldPackageFilter->Contains(AssetData.PackageName))
 				{
@@ -1023,26 +1053,26 @@ void UGatherTextFromAssetsCommandlet::RemoveExistingExternalActors(TArray<FAsset
 					OutExternalActorsWorldPackageNames.Add(AssetData.PackageName);
 				}
 			}
-			else if (PackageNameStr.ToView().Contains(FPackagePath::GetExternalActorsFolderName()))
+			else if (!AssetData.GetOptionalOuterPathName().IsNone())
 			{
-				// Remove any external actors that are already in the list, as they will be re-added providing their owner world passed the gather criteria
-				// It is possible for an external actor to be directly specified for gather in the configs but have their world not pass the gather criteria.
+				// Remove any external packages that are already in the list, as they will be re-added providing their outer package passed the gather criteria
+				// It is possible for an external package to be directly specified for gather in the configs but have their outer package not pass the gather criteria.
 				return true;
 			}
-			else if (IsGameFeatureData(AssetData.GetClass()))
+			else if (GameFeatureDataClassNames.Contains(AssetData.AssetClassPath))
 			{
 				OutGameFeatureDataPackageNames.Add(AssetData.PackageName);
 			}
 
 			return false;
-		});
+		}, EAllowShrinking::No);
 }
 
-/** Appends any external actors that also need to be gathered to the InOutAssetDataArray. */
-bool UGatherTextFromAssetsCommandlet::DiscoverExternalActors(TArray<FAssetData>& InOutAssetDataArray)
+/** Appends any external packages that also need to be gathered to the InOutAssetDataArray. */
+bool UGatherTextFromAssetsCommandlet::DiscoverExternalPackages(TArray<FAssetData>& InOutAssetDataArray)
 {
-	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Discovering external actors to gather..."));
-	const double DiscoveringExternalActorsStartTime = FPlatformTime::Seconds();
+	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Discovering external packages to gather...");
+	const double DiscoveringExternalPackagesStartTime = FPlatformTime::Seconds();
 
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 
@@ -1070,7 +1100,26 @@ bool UGatherTextFromAssetsCommandlet::DiscoverExternalActors(TArray<FAssetData>&
 
 	TSet<FName> ExternalActorsWorldPackageNames;
 	TSet<FName> GameFeatureDataPackageNames;
-	RemoveExistingExternalActors(InOutAssetDataArray, WorldPackageFilter.GetPtrOrNull(), ExternalActorsWorldPackageNames, GameFeatureDataPackageNames);
+	RemoveExistingExternalPackages(InOutAssetDataArray, WorldPackageFilter.GetPtrOrNull(), ExternalActorsWorldPackageNames, GameFeatureDataPackageNames);
+
+	// Discover external packages by their outer path
+	{
+		TArray<FAssetData> ExternalAssets;
+		UE::FMutex ExternalAssetsMutex;
+		ParallelFor(TEXT("UGatherTextFromAssetsCommandlet::DiscoverExternalPackages"), InOutAssetDataArray.Num(), 1,
+			[&InOutAssetDataArray, &ExternalAssets, &ExternalAssetsMutex](int32 Index)
+			{
+				const FAssetData& AssetData = InOutAssetDataArray[Index];
+
+				if (TArray<FAssetData> AssetsWithPackageAsOuter = UAssetRegistryHelpers::GetAssetsWithOuterForPaths({ AssetData.PackageName }, AssetData.PackageName, EAssetsWithOuterForPathsFlags::RecursivePaths | EAssetsWithOuterForPathsFlags::IncludeOnlyOnDiskAsset);
+					!AssetsWithPackageAsOuter.IsEmpty())
+				{
+					UE::TScopeLock _(ExternalAssetsMutex);
+					ExternalAssets.Append(MoveTemp(AssetsWithPackageAsOuter));
+				}
+			});
+		InOutAssetDataArray.Append(MoveTemp(ExternalAssets));
+	}
 
 	// Append the actors that are directly known by each world (by looking for their external actors under the expected path)
 	if (ExternalActorsWorldPackageNames.Num() > 0)
@@ -1136,13 +1185,13 @@ bool UGatherTextFromAssetsCommandlet::DiscoverExternalActors(TArray<FAssetData>&
 				}
 				else
 				{
-					UE_LOG(LogGatherTextFromAssetsCommandlet, VeryVerbose, TEXT("Skipping external actor package (%s) as its associated world package (%s) is not relevant to this gather."), *GameFeatureDataDependency.GetSoftObjectPath().ToString(), *OptionalOuterPackageName.ToString());
+					UE_LOGF(LogGatherTextFromAssetsCommandlet, VeryVerbose, "Skipping external actor package (%ls) as its associated world package (%ls) is not relevant to this gather.", *GameFeatureDataDependency.GetSoftObjectPath().ToString(), *OptionalOuterPackageName.ToString());
 				}
 			}
 		}
 	}
 
-	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Discovering external actors took %.2f seconds."), FPlatformTime::Seconds() - DiscoveringExternalActorsStartTime);
+	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Discovering external packages took %.2f seconds.", FPlatformTime::Seconds() - DiscoveringExternalPackagesStartTime);
 	return true;
 }
 
@@ -1156,17 +1205,17 @@ void UGatherTextFromAssetsCommandlet::ApplyFirstPassFilter(const FARFilter& InFi
 		// Figure out a good way to still convey the information in a log or clog.
 		const double GetAllAssetsStartTime = FPlatformTime::Seconds();
 		IAssetRegistry::GetChecked().GetAllAssets(InOutAssetDataArray);
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Getting all assets from asset registry took %.2f seconds."), FPlatformTime::Seconds() - GetAllAssetsStartTime);
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Getting all assets from asset registry took %.2f seconds.", FPlatformTime::Seconds() - GetAllAssetsStartTime);
 	}
 	else
 	{
 		const double GetAllAssetsWithFirstPassFilterStartTime = FPlatformTime::Seconds();
 		if (!IAssetRegistry::GetChecked().GetAssets(InFilter, InOutAssetDataArray))
 		{
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("The first pass asset registry filter was invalid. Falling back to getting all assets from the asset registry..."));
+			UE_LOGF(LogGatherTextFromAssetsCommandlet, Warning, "The first pass asset registry filter was invalid. Falling back to getting all assets from the asset registry...");
 			IAssetRegistry::GetChecked().GetAllAssets(InOutAssetDataArray);
 		}
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Getting all assets with first pass filter from asset registry took %.2f seconds."), FPlatformTime::Seconds() - GetAllAssetsWithFirstPassFilterStartTime);
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Getting all assets with first pass filter from asset registry took %.2f seconds.", FPlatformTime::Seconds() - GetAllAssetsWithFirstPassFilterStartTime);
 	}
 }
 
@@ -1191,10 +1240,10 @@ void UGatherTextFromAssetsCommandlet::ApplyExcludeExactClassesFilter(const FARFi
 	// NOTE: The filter applied is actually the inverse, due to API limitations, so the resultant set must be removed from the current set.
 	TArray<FAssetData> AssetsToExclude = InOutAssetDataArray;
 	IAssetRegistry::GetChecked().RunAssetsThroughFilter(AssetsToExclude, InFilter);
-	InOutAssetDataArray.RemoveAll([&](const FAssetData& AssetData)
+	InOutAssetDataArray.RemoveAllSwap([AssetsToExcludeSet = TSet<FAssetData>(AssetsToExclude)](const FAssetData& AssetData)
 		{
-			return AssetsToExclude.Contains(AssetData);
-		});
+			return AssetsToExcludeSet.Contains(AssetData);
+		}, EAllowShrinking::No);
 }
 
 /**
@@ -1215,7 +1264,7 @@ bool UGatherTextFromAssetsCommandlet::PerformExcludeExactClassesFilter(TArray<FA
 	if (!ExcludeExactClassesFilter.IsEmpty())
 	{
 		ApplyExcludeExactClassesFilter(ExcludeExactClassesFilter, InOutAssetDataArray);
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Filtering out derived classes took %.2f seconds."), FPlatformTime::Seconds() - ExcludeDerivedClassesStartTime);
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Filtering out derived classes took %.2f seconds.", FPlatformTime::Seconds() - ExcludeDerivedClassesStartTime);
 	}
 	return true;
 }
@@ -1315,23 +1364,34 @@ UGatherTextFromAssetsCommandlet::FPackagePendingGather* UGatherTextFromAssetsCom
 	}
 	PackageFilename = FPaths::ConvertRelativePathToFull(PackageFilename);
 
+	bool bIsMapPackage = false;
+	{
+		FStringView PackageExt = FPathViews::GetExtension(PackageFilename, /*bIncludeDot*/true);
+		bIsMapPackage = PackageExt == FPackageName::GetMapPackageExtension() || PackageExt == FPackageName::GetTextMapPackageExtension();
+	}
+
 	FPackagePendingGather& PackagePendingGather = PackagesPendingGather.AddDefaulted_GetRef();
 	PackagePendingGather.PackageName = PackageNameToGather;
 	PackagePendingGather.PackageFilename = MoveTemp(PackageFilename);
+	PackagePendingGather.bIsMapPackage = bIsMapPackage;
 	PackagePendingGather.PackageLocCacheState = EPackageLocCacheState::Cached;
 	return &PackagePendingGather;
 }
 
-TSet<FName> UGatherTextFromAssetsCommandlet::GetPackageNamesToGather(const TArray<FAssetData>& InAssetDataArray) const
+void UGatherTextFromAssetsCommandlet::ExtractPackageNamesToGather(const TArray<FAssetData>& InAssetDataArray, TSet<FName>& OutPackageNames, TMap<FName, FName>& OutExternalToOuterPackages) const
 {
 	// Collapse the assets down to a set of packages
-	TSet<FName> PackageNamesToGather;
-	PackageNamesToGather.Reserve(InAssetDataArray.Num());
+	OutPackageNames.Empty(InAssetDataArray.Num());
 	for (const FAssetData& AssetData : InAssetDataArray)
 	{
-		PackageNamesToGather.Add(AssetData.PackageName);
+		OutPackageNames.Add(AssetData.PackageName);
+
+		if (!AssetData.GetOptionalOuterPathName().IsNone())
+		{
+			const FName OuterPackageName = FName(FPackageName::ObjectPathToPackageName(FNameBuilder(AssetData.GetOptionalOuterPathName()).ToView()));
+			OutExternalToOuterPackages.Add(AssetData.PackageName, OuterPackageName);
+		}
 	}
-	return PackageNamesToGather;
 }
 
 void UGatherTextFromAssetsCommandlet::PopulatePackagesPendingGather(TSet<FName> PackageNamesToGather)
@@ -1343,11 +1403,11 @@ void UGatherTextFromAssetsCommandlet::PopulatePackagesPendingGather(TSet<FName> 
 	{
 		AppendPackagePendingGather(PackageNameToGather);
 	}
-	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Populating pending packages took %.2f seconds."), FPlatformTime::Seconds() - PopulationStartTime);
+	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Populating pending packages took %.2f seconds.", FPlatformTime::Seconds() - PopulationStartTime);
 }
 
 /** Process packages with loc data cached in its header and removes them from the pending packages.*/
-void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(TMap<FName, TSet<FGuid>>& OutExternalActorsWithStaleOrMissingCaches)
+void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(const TMap<FName, FName>& ExternalToOuterPackages, TMap<FName, TSet<FGuid>>& OutExternalActorsWithStaleOrMissingCaches, TMap<FName, TSet<FName>>& OutExternalPackagesWithStaleOrMissingCaches)
 {
 	UE_SCOPED_TIMER(TEXT("UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages"), LogGatherTextFromAssetsCommandlet, Display);
 
@@ -1364,7 +1424,7 @@ void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(TMap<FName,
 		const int32 LoadingLoopNumThreads = ParallelForImpl::GetNumberOfThreadTasks(LoadingLoopNumElements, LoadingLoopMinBatchSize, LoadingLoopFlags);
 
 		const double LoadStartTime = FPlatformTime::Seconds();
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Loading the cached localization data for %d package(s) using %d thread(s). This may take a while..."), InitialNumPackagesToGather, LoadingLoopNumThreads);
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Loading the cached localization data for %d package(s) using %d thread(s). This may take a while...", InitialNumPackagesToGather, LoadingLoopNumThreads);
 
 		ParallelFor(TEXT("UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages"), LoadingLoopNumElements, LoadingLoopMinBatchSize, [this](int32 Index)
 		{
@@ -1382,9 +1442,29 @@ void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(TMap<FName,
 			// Read package file summary from the file.
 			FPackageFileSummary PackageFileSummary;
 			*FileReader << PackageFileSummary;
+			FileReader->SetCustomVersions(PackageFileSummary.GetCustomVersionContainer());
+
+			// Determine whether this package must be gathered locally (not by workers).
+			// Metadata text from Blueprint/UserDefinedStruct/UserDefinedEnum is written directly to the manifest
+			// via GatherManifestHelper->AddSourceText(), which is not available in worker processes.
+			if (MetaDataHelper && MetaDataHelper->IsConfigured())
+			{
+				TArray<FAssetData> AllAssetDataInPackage;
+				IAssetRegistry::GetChecked().GetAssetsByPackageName(PackagePendingGather.PackageName, AllAssetDataInPackage, /*bIncludeOnlyOnDiskAssets*/true);
+				for (const FAssetData& AssetData : AllAssetDataInPackage)
+				{
+					if (AssetData.IsInstanceOf(UBlueprint::StaticClass()) ||
+						AssetData.AssetClassPath == UUserDefinedStruct::StaticClass()->GetClassPathName() ||
+						AssetData.AssetClassPath == UUserDefinedEnum::StaticClass()->GetClassPathName())
+					{
+						PackagePendingGather.bRequiresMetaDataGather = true;
+						break;
+					}
+				}
+			}
 
 			PackagePendingGather.PackageLocalizationId = PackageFileSummary.LocalizationId;
-			PackagePendingGather.PackageLocCacheState = CalculatePackageLocCacheState(PackageFileSummary, PackagePendingGather.PackageName, bIsExternalActorPackage);
+			PackagePendingGather.PackageLocCacheState = CalculatePackageLocCacheState(PackageFileSummary, PackagePendingGather.PackageName, bIsExternalActorPackage, PackagePendingGather.bRequiresMetaDataGather);
 
 			// Read the cached localization data
 			if (PackagePendingGather.PackageLocCacheState == EPackageLocCacheState::Cached && PackageFileSummary.GatherableTextDataOffset > 0)
@@ -1399,23 +1479,21 @@ void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(TMap<FName,
 			}
 		}, LoadingLoopFlags);
 
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Loading the cached localization data for %d package(s) took %.2f seconds."), InitialNumPackagesToGather, FPlatformTime::Seconds() - LoadStartTime);
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Loading the cached localization data for %d package(s) took %.2f seconds.", InitialNumPackagesToGather, FPlatformTime::Seconds() - LoadStartTime);
 	}
 
 	// Now that everything has been loaded (or not), run through the cached data, ingest it, update the metrics, and update PackagesPendingGather
 	{
 		const double IngestStartTime = FPlatformTime::Seconds();
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Ingesting the cached localization data for %d package(s). This may take a while..."), InitialNumPackagesToGather);
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Ingesting the cached localization data for %d package(s). This may take a while...", InitialNumPackagesToGather);
 
 		int32 NumPackagesProcessed = 0;
 		TMap<FString, FName> AssignedPackageLocalizationIds;
-		PackagesPendingGather.RemoveAll([this, &OutExternalActorsWithStaleOrMissingCaches, &AssignedPackageLocalizationIds, &NumPackagesProcessed, InitialNumPackagesToGather](const FPackagePendingGather& PackagePendingGather) -> bool
+		PackagesPendingGather.RemoveAllSwap([this, &ExternalToOuterPackages, &OutExternalActorsWithStaleOrMissingCaches, &OutExternalPackagesWithStaleOrMissingCaches, &AssignedPackageLocalizationIds, &NumPackagesProcessed, InitialNumPackagesToGather](const FPackagePendingGather& PackagePendingGather) -> bool
 		{
 			FNameBuilder PackageNameStr(PackagePendingGather.PackageName);
 			const int32 CurrentPackageNum = ++NumPackagesProcessed;
 			const float PercentageComplete = static_cast<float>(CurrentPackageNum) / static_cast<float>(InitialNumPackagesToGather) * 100.0f;
-
-			const bool bIsExternalActorPackage = PackageNameStr.ToView().Contains(FPackagePath::GetExternalActorsFolderName());
 
 			// Track the package localization ID of this package (if known) and detect duplicates
 			bool bThisPackageHasLocIdConflictToFix = false;
@@ -1424,11 +1502,19 @@ void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(TMap<FName,
 				// if this package's localization ID is a duplicate
 				if (const FName* ExistingLongPackageName = AssignedPackageLocalizationIds.Find(PackagePendingGather.PackageLocalizationId))
 				{
-					UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Package '{file}' and '{conflictFile}' have the same localization ID ({locKey}). Please reset both of these to avoid conflicts (one will keep the ID and the other one should actually reset). In the Content Browser, Right-Click the assets -> Asset Localization -> Reset Localization ID.", 
-						("file", *FPackageName::LongPackageNameToFilename(*PackageNameStr, TEXT(".uasset"))),
-						("conflictFile", *FPackageName::LongPackageNameToFilename(ExistingLongPackageName->ToString(), TEXT(".uasset"))),
-						("locKey", *PackagePendingGather.PackageLocalizationId), 
-						("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier));
+					// Use a simple heuristic to see if we should actually emit a warning (otherwise, in big projects this warning 
+					// might get emitted when no actual problems will happen on the vast majority of duplicate package id).
+					// Heuristic: Only emit the warning if the package's cache cannot be used by the heuristic OR if the package have non-empty localization cache
+					if (PackagePendingGather.PackageLocCacheState != EPackageLocCacheState::Cached ||
+						!PackagePendingGather.GatherableTextDataArray.IsEmpty())
+					{
+						UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Package '{file}' and '{conflictFile}' have the same localization ID ({locKey}). Please reset both of these to avoid conflicts (one will probably deterministically keep the ID and the other one should actually reset). In the Content Browser, Right-Click the assets -> Asset Localization -> Reset Localization ID.",
+							("file", *FPackageName::LongPackageNameToFilename(*PackageNameStr, TEXT(".uasset"))),
+							("conflictFile", *FPackageName::LongPackageNameToFilename(ExistingLongPackageName->ToString(), TEXT(".uasset"))),
+							("locKey", *PackagePendingGather.PackageLocalizationId),
+							("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier));
+					}
+
 					if (bFixPackageLocalizationIdConflict) 
 					{
 						bThisPackageHasLocIdConflictToFix = true;
@@ -1446,19 +1532,27 @@ void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(TMap<FName,
 
 			if (PackagePendingGather.PackageLocCacheState != EPackageLocCacheState::Cached)
 			{
-				// External actors must be gathered via their owner world rather than via a raw LoadPackage call
-				// Remove them from PackagesToGather as the owner world is merged back in below
-				if (bIsExternalActorPackage)
+				if (const FName* OuterPackage = ExternalToOuterPackages.Find(PackagePendingGather.PackageName))
 				{
-					TArray<FAssetData> ActorsInPackage;
-					IAssetRegistry::GetChecked().GetAssetsByPackageName(PackagePendingGather.PackageName, ActorsInPackage);
-					for (const FAssetData& ActorInPackage : ActorsInPackage)
+					// External packages must be gathered via their outer package rather than via a raw LoadPackage call
+					// Remove them from PackagesToGather as they will be merged back in by MergeInExternalPackagesWithStaleOrMissingCaches
+					if (PackageNameStr.ToView().Contains(FPackagePath::GetExternalActorsFolderName()))
 					{
-						if (TUniquePtr<FWorldPartitionActorDesc> ActorDesc = FWorldPartitionActorDescUtils::GetActorDescriptorFromAssetData(ActorInPackage))
+						TArray<FAssetData> ActorsInPackage;
+						IAssetRegistry::GetChecked().GetAssetsByPackageName(PackagePendingGather.PackageName, ActorsInPackage, /*bIncludeOnlyOnDiskAssets*/true);
+						for (const FAssetData& ActorInPackage : ActorsInPackage)
 						{
-							FName WorldPackageName = *FPackageName::ObjectPathToPackageName(ActorDesc->GetActorSoftPath().ToString());
-							OutExternalActorsWithStaleOrMissingCaches.FindOrAdd(WorldPackageName).Add(ActorDesc->GetGuid());
+							if (TUniquePtr<FWorldPartitionActorDesc> ActorDesc = FWorldPartitionActorDescUtils::GetActorDescriptorFromAssetData(ActorInPackage))
+							{
+								FName WorldPackageName = *FPackageName::ObjectPathToPackageName(ActorDesc->GetActorSoftPath().ToString());
+								ensureAlwaysMsgf(WorldPackageName == *OuterPackage, TEXT("Actor '%s' was expected to be part of '%s'"), *ActorDesc->GetActorSoftPath().ToString(), *OuterPackage->ToString());
+								OutExternalActorsWithStaleOrMissingCaches.FindOrAdd(WorldPackageName).Add(ActorDesc->GetGuid());
+							}
 						}
+					}
+					else
+					{
+						OutExternalPackagesWithStaleOrMissingCaches.FindOrAdd(*OuterPackage).Add(PackagePendingGather.PackageName);
 					}
 					return true;
 				}
@@ -1470,7 +1564,7 @@ void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(TMap<FName,
 			// Process packages that don't require loading to process.
 			if (PackagePendingGather.GatherableTextDataArray.Num() > 0)
 			{
-				UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("[%6.2f%%] Gathering package: '%s'..."), PercentageComplete, *PackageNameStr);
+				UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "[%6.2f%%] Gathering package: '%ls'...", PercentageComplete, *PackageNameStr);
 
 				UE::Private::GatherTextFromAssetsCommandlet::AssetGatherCacheMetrics.CountCachedAsset();
 
@@ -1486,28 +1580,34 @@ void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(TMap<FName,
 			}
 
 			return true;
-		});
+		}, EAllowShrinking::No);
 
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Ingesting the cached localization data for %d package(s) took %.2f seconds."), InitialNumPackagesToGather, FPlatformTime::Seconds() - IngestStartTime);
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Ingesting the cached localization data for %d package(s) took %.2f seconds.", InitialNumPackagesToGather, FPlatformTime::Seconds() - IngestStartTime);
 	}
-	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Number of packages with duplicate loc ids: %d"), NumPackagesDupLocId);
-	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Number of packages to load: %d"), PackagesPendingGather.Num());
+	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Number of packages with duplicate loc ids: %lld", NumPackagesDupLocId);
+	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Number of packages to load: %d", PackagesPendingGather.Num());
 }
 
-void UGatherTextFromAssetsCommandlet::MergeInExternalActorsWithStaleOrMissingCaches(TMap<FName, TSet<FGuid>>& StaleExternalActors)
+void UGatherTextFromAssetsCommandlet::MergeInExternalPackagesWithStaleOrMissingCaches(TMap<FName, TSet<FGuid>>& ExternalActorsWithStaleOrMissingCaches, TMap<FName, TSet<FName>>& ExternalPackagesWithStaleOrMissingCaches)
 {
-	for (TTuple<FName, TSet<FGuid>>& StaleExternalActorsPair : StaleExternalActors)
-	{
-		FPackagePendingGather* WorldPackagePendingGather = PackagesPendingGather.FindByPredicate([&StaleExternalActorsPair](const FPackagePendingGather& PotentialPackagePendingGather)
-			{
-				return PotentialPackagePendingGather.PackageName == StaleExternalActorsPair.Key;
-			});
-		if (!WorldPackagePendingGather)
+	auto FindOrAddPackagePendingGather = 
+		[this](const FName PackageName) -> FPackagePendingGather*
 		{
-			WorldPackagePendingGather = AppendPackagePendingGather(StaleExternalActorsPair.Key);
-		}
+			FPackagePendingGather* PackagePendingGather = PackagesPendingGather.FindByPredicate(
+				[PackageName](const FPackagePendingGather& PotentialPackagePendingGather)
+				{
+					return PotentialPackagePendingGather.PackageName == PackageName;
+				});
+			if (!PackagePendingGather)
+			{
+				PackagePendingGather = AppendPackagePendingGather(PackageName);
+			}
+			return PackagePendingGather;
+		};
 
-		if (WorldPackagePendingGather)
+	for (TTuple<FName, TSet<FGuid>>& StaleExternalActorsPair : ExternalActorsWithStaleOrMissingCaches)
+	{
+		if (FPackagePendingGather* WorldPackagePendingGather = FindOrAddPackagePendingGather(StaleExternalActorsPair.Key))
 		{
 			WorldPackagePendingGather->ExternalActors = MoveTemp(StaleExternalActorsPair.Value);
 			WorldPackagePendingGather->PackageLocCacheState = EPackageLocCacheState::Uncached_TooOld;
@@ -1517,6 +1617,23 @@ void UGatherTextFromAssetsCommandlet::MergeInExternalActorsWithStaleOrMissingCac
 			UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Failed to queue world package '{package}' for {nbExternalActors} external actor(s).",
 				("package", *StaleExternalActorsPair.Key.ToString()),
 				("nbExternalActors", StaleExternalActorsPair.Value.Num()),
+				("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+			);
+		}
+	}
+
+	for (TTuple<FName, TSet<FName>>& StaleExternalPackagesPair : ExternalPackagesWithStaleOrMissingCaches)
+	{
+		if (FPackagePendingGather* WorldPackagePendingGather = FindOrAddPackagePendingGather(StaleExternalPackagesPair.Key))
+		{
+			WorldPackagePendingGather->ExternalPackages = MoveTemp(StaleExternalPackagesPair.Value);
+			WorldPackagePendingGather->PackageLocCacheState = EPackageLocCacheState::Uncached_TooOld;
+		}
+		else
+		{
+			UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Failed to queue outer package '{package}' for {nbExternalPackages} external package(s).",
+				("package", *StaleExternalPackagesPair.Key.ToString()),
+				("nbExternalPackages", StaleExternalPackagesPair.Value.Num()),
 				("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
 			);
 		}
@@ -1570,7 +1687,7 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 
 		const int32 TotalNumUncachedPackagesProcessed = ++NumUncachedPackagesProcessedLocally + NumUncachedPackagesProcessedRemotely;
 		const float PercentageComplete = static_cast<float>(TotalNumUncachedPackagesProcessed) / static_cast<float>(TotalNumUncachedPackages) * 100.0f;
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("[%6.2f%%] Loading package: '%s'..."), PercentageComplete, *PackageNameStr);
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "[%6.2f%%] Loading package: '%ls'...", PercentageComplete, *PackageNameStr);
 
 		++LocalNumPackagesProcessed;
 		SlowTask.EnterProgressFrame();
@@ -1583,7 +1700,7 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 			return false;
 		}
 
-		UPackage* Package = UE::Private::GatherTextFromAssetsCommandlet::LoadPackageToGather(*PackageNameStr, PackagePendingGather.ExternalActors.Num() > 0);
+		UPackage* Package = UE::Private::GatherTextFromAssetsCommandlet::LoadPackageToGather(*PackageNameStr, PackagePendingGather.bIsMapPackage);
 		if (!Package)
 		{
 			UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Failed to load package: '{package}'.",
@@ -1598,20 +1715,21 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 		// and the package is in the list of packages with duplicate localization IDs,
 		// reset the package's localization ID
 		bool bPackageLocIdWasReset = false;
+#if USE_STABLE_LOCALIZATION_KEYS
 		if (bFixPackageLocalizationIdConflict)
 		{
 			if (PackagesWithDuplicateLocalizationIds.Contains(PackagePendingGather.PackageName))
 			{
 				// This package's localization ID and name have been found in the duplicates dictionary, and the flag for fixing duplicates is on
 				// So resetting the localization ID for that package
-				UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("About to reset localization id for package: '%s'."), *PackageNameStr);
+				UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "About to reset localization id for package: '%ls'.", *PackageNameStr);
 				TextNamespaceUtil::ClearPackageNamespace(Package);
 				TextNamespaceUtil::EnsurePackageNamespace(Package);
 				bPackageLocIdWasReset = true;
-				UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Localization ID has been reset for package: '%s'."), *PackageNameStr);
+				UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Localization ID has been reset for package: '%ls'.", *PackageNameStr);
 				
 				// Now resaving to ensure the in-memory IDs are updated in the package before the data gatherer runs over it
-				UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Resaving package: '%s'..."), *PackageNameStr);
+				UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Resaving package: '%ls'...", *PackageNameStr);
 				if (!ResavePackage(PackageNameStr, Package, PackagePendingGather.PackageFilename))
 				{
 					UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Failed to resave package: '{package}'.",
@@ -1621,6 +1739,7 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 				}
 			}
 		}
+#endif
 
 		// Tick background tasks
 		UE::Private::GatherTextFromAssetsCommandlet::TickBackgroundTasks();
@@ -1630,23 +1749,52 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 		}
 		WorkerDirector.TickWorkers();
 
-		if (UE::Private::GatherTextFromAssetsCommandlet::GatherTextFromPackage(Package, PackagePendingGather.ExternalActors, /*bGatherFromPrimaryPackage*/true, /*bGatherFromExternalActorPackages*/false, GatherableTextDataArray))
+		if (PackagePendingGather.bRequiresMetaDataGather)
 		{
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("[%6.2f%%] Gathering package: '%s'..."), PercentageComplete, *PackageNameStr);
+			check(MetaDataHelper && MetaDataHelper->IsConfigured());
 
-			// Gathers from the given package
-			EPropertyLocalizationGathererResultFlags GatherableTextResultFlags = EPropertyLocalizationGathererResultFlags::Empty;
-			FPropertyLocalizationDataGatherer(GatherableTextDataArray, Package, GatherableTextResultFlags);
+			// Gather metadata from BlueprintGeneratedClass, UserDefinedStruct, and UserDefinedEnum top-level objects in the package.
+			// These are script-defined types whose field metadata (UPROPERTY display names etc) is not captured by
+			// FPropertyLocalizationDataGatherer. The gathered text is written directly to the manifest.
+			ForEachObjectWithOuter(Package, 
+				[this](UObject* Object)
+				{
+					if (UBlueprintGeneratedClass* BlueprintClass = Cast<UBlueprintGeneratedClass>(Object))
+					{
+						if (!FNameBuilder(BlueprintClass->GetFName()).ToView().StartsWith(TEXTVIEW("SKEL_")))
+						{
+							MetaDataHelper->GatherTextFromField(BlueprintClass);
+						}
+					}
+					else if (UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Object))
+					{
+						MetaDataHelper->GatherTextFromField(UserDefinedStruct);
+					}
+					else if (UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(Object))
+					{
+						MetaDataHelper->GatherTextFromField(UserDefinedEnum);
+					}
+				}, EGetObjectsFlags::None);
+		}
+
+		if (UE::Private::GatherTextFromAssetsCommandlet::GatherTextFromPackage(Package, PackagePendingGather.bIsMapPackage, PackagePendingGather.ExternalActors, PackagePendingGather.ExternalPackages, /*bGatherFromPrimaryPackage*/true, /*bGatherFromExternalPackages*/false, GatherableTextDataArray))
+		{
+			UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "[%6.2f%%] Gathering package: '%ls'...", PercentageComplete, *PackageNameStr);
 
 			bool bSavePackage = false;
 
 			// Optionally check to see whether the clean gather we did is in-sync with the gather cache and deal with it accordingly
 			if ((bReportStaleGatherCache || bFixStaleGatherCache) && PackagePendingGather.PackageLocCacheState == EPackageLocCacheState::Cached)
 			{
+				// Gathers from the given package
+				TArray<FGatherableTextData> CurrentGatherableTextDataArray;
+				EPropertyLocalizationGathererResultFlags CurrentGatherableTextResultFlags = EPropertyLocalizationGathererResultFlags::Empty;
+				FPropertyLocalizationDataGatherer(CurrentGatherableTextDataArray, Package, CurrentGatherableTextResultFlags);
+
 				// Look for any structurally significant changes (missing, added, or changed texts) in the cache
 				// Ignore insignificant things (like source changes caused by assets moving or being renamed)
-				if (EnumHasAnyFlags(GatherableTextResultFlags, EPropertyLocalizationGathererResultFlags::HasTextWithInvalidPackageLocalizationID)
-					|| !IsGatherableTextDataIdentical(GatherableTextDataArray, PackagePendingGather.GatherableTextDataArray))
+				if (EnumHasAnyFlags(CurrentGatherableTextResultFlags, EPropertyLocalizationGathererResultFlags::HasTextWithInvalidPackageLocalizationID)
+					|| !IsGatherableTextDataIdentical(CurrentGatherableTextDataArray, PackagePendingGather.GatherableTextDataArray))
 				{
 					OutPackagesWithStaleGatherCache.Add(PackagePendingGather.PackageName);
 
@@ -1672,7 +1820,7 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 			// Re-save the package to attempt to fix it?
 			if (bSavePackage)
 			{
-				UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Resaving package: '%s'..."), *PackageNameStr);
+				UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Resaving package: '%ls'...", *PackageNameStr);
 				if (!ResavePackage(PackageNameStr, Package, PackagePendingGather.PackageFilename))
 				{
 					UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Failed to resave package: '{package}'.",
@@ -1682,10 +1830,10 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 				}
 			}
 
-			// If this is a WP world then query the localization for any external actors actors that were determined to be stale
-			if (PackagePendingGather.ExternalActors.Num() > 0)
+			// Include any external packages that were determined to be stale
+			if (PackagePendingGather.ExternalActors.Num() > 0 || PackagePendingGather.ExternalPackages.Num() > 0)
 			{
-				UE::Private::GatherTextFromAssetsCommandlet::GatherTextFromPackage(Package, PackagePendingGather.ExternalActors, /*bGatherFromPrimaryPackage*/false, /*bGatherFromExternalActorPackages*/true, GatherableTextDataArray);
+				UE::Private::GatherTextFromAssetsCommandlet::GatherTextFromPackage(Package, PackagePendingGather.bIsMapPackage, PackagePendingGather.ExternalActors, PackagePendingGather.ExternalPackages, /*bGatherFromPrimaryPackage*/false, /*bGatherFromExternalPackages*/true, GatherableTextDataArray);
 			}
 
 			// This package may have already been cached in cases where we're reporting or fixing assets with a stale gather cache
@@ -1702,7 +1850,7 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 		{
 			// Resaving a second time in case of package localization ID reset
 			// to fix the on-disk cache to match the new in-memory IDs
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Resaving package: '%s'..."), *PackageNameStr);
+			UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Resaving package: '%ls'...", *PackageNameStr);
 			if (!ResavePackage(PackageNameStr, Package, PackagePendingGather.PackageFilename))
 			{
 				UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Failed to resave package: '{package}'.",
@@ -1718,7 +1866,7 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 		}
 	}
 
-	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Loaded %d packages. %d failed."), LocalNumPackagesProcessed, LocalNumPackagesFailedLoading);
+	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Loaded %d packages. %d failed.", LocalNumPackagesProcessed, LocalNumPackagesFailedLoading);
 	return true;
 }
 
@@ -1748,7 +1896,7 @@ void UGatherTextFromAssetsCommandlet::ReportStaleGatherCache(TArray<FName>& InPa
 	}
 }
 
-UGatherTextFromAssetsCommandlet::EPackageLocCacheState UGatherTextFromAssetsCommandlet::CalculatePackageLocCacheState(const FPackageFileSummary& PackageFileSummary, const FName PackageName, bool bIsExternalActorPackage) const
+UGatherTextFromAssetsCommandlet::EPackageLocCacheState UGatherTextFromAssetsCommandlet::CalculatePackageLocCacheState(const FPackageFileSummary& PackageFileSummary, const FName PackageName, bool bIsExternalActorPackage, bool bRequiresMetaDataGather) const
 {
 	// Have we been asked to skip the cache of text that exists in the header of newer packages?
 	if (bSkipGatherCache && PackageFileSummary.GetFileVersionUE() >= VER_UE4_SERIALIZE_TEXT_IN_PACKAGES)
@@ -1780,7 +1928,7 @@ UGatherTextFromAssetsCommandlet::EPackageLocCacheState UGatherTextFromAssetsComm
 	else if (PackageFileSummary.GetFileVersionUE() < VER_UE4_DIALOGUE_WAVE_NAMESPACE_AND_CONTEXT_CHANGES)
 	{
 		TArray<FAssetData> AllAssetDataInSamePackage;
-		IAssetRegistry::GetChecked().GetAssetsByPackageName(PackageName, AllAssetDataInSamePackage);
+		IAssetRegistry::GetChecked().GetAssetsByPackageName(PackageName, AllAssetDataInSamePackage, /*bIncludeOnlyOnDiskAssets*/true);
 		for (const FAssetData& AssetData : AllAssetDataInSamePackage)
 		{
 			if (AssetData.AssetClassPath == UDialogueWave::StaticClass()->GetClassPathName())
@@ -1796,6 +1944,14 @@ UGatherTextFromAssetsCommandlet::EPackageLocCacheState UGatherTextFromAssetsComm
 		{
 			return EPackageLocCacheState::Uncached_TooOld;
 		}
+	}
+
+	// If metadata gathering is configured, Blueprint/UserDefinedStruct/UserDefinedEnum packages must be fully
+	// loaded because their field metadata is not captured in the gather cache.
+	if (bRequiresMetaDataGather)
+	{
+		check(MetaDataHelper && MetaDataHelper->IsConfigured());
+		return EPackageLocCacheState::Uncached_NoCache;
 	}
 
 	// If this package doesn't have any cached data, then we have to load it for gather
@@ -1840,7 +1996,7 @@ int32 UGatherTextFromAssetsCommandlet::Main(const FString& Params)
 	
 	FGatherTextFromAssetsWorkerDirector& WorkerDirector = FGatherTextFromAssetsWorkerDirector::Get();
 
-	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Discovering assets to gather..."));
+	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Discovering assets to gather...");
 	const double DiscoveringAssetsStartTime = FPlatformTime::Seconds();
 	{
 		UE_SCOPED_TIMER(TEXT("UGatherTextFromAssetsCommandlet::DiscoverAllAssetsForGatherFilter"), LogGatherTextFromAssetsCommandlet, Display);
@@ -1881,34 +2037,37 @@ int32 UGatherTextFromAssetsCommandlet::Main(const FString& Params)
 
 	if (AssetDataArray.Num() == 0)
 	{
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("No assets matched the specified criteria."));
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "No assets matched the specified criteria.");
 		return 0;
 	}
 
-	// Discover the external actors for any worlds that are pending gather
-	if (!DiscoverExternalActors(AssetDataArray))
+	// Discover the external packages for any assets that are pending gather
+	if (!DiscoverExternalPackages(AssetDataArray))
 	{
 		return -1;
 	}
 
 	// Collect the basic information about the packages that we're going to gather from
-	TSet<FName> PackageNamesToGather = GetPackageNamesToGather(AssetDataArray);
+	TSet<FName> PackageNamesToGather;
+	TMap<FName, FName> ExternalToOuterPackages;
+	ExtractPackageNamesToGather(AssetDataArray, PackageNamesToGather, ExternalToOuterPackages);
 	AssetDataArray.Empty();
 	PopulatePackagesPendingGather(MoveTemp(PackageNamesToGather));
 
-	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Discovering assets to gather took %.2f seconds."), FPlatformTime::Seconds() - DiscoveringAssetsStartTime);
+	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Discovering assets to gather took %.2f seconds.", FPlatformTime::Seconds() - DiscoveringAssetsStartTime);
 
 	// These are external actor packages that are stale or are missing a gather cache from their package
 	// Map of world package name -> external actor Ids in the world 
 	TMap<FName, TSet<FGuid>> ExternalActorsWithStaleOrMissingCaches;
+	TMap<FName, TSet<FName>> ExternalPackagesWithStaleOrMissingCaches;
 	// Process all packages that do not need to be loaded. Remove processed packages from the list.
-	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Processing assets to gather..."));
-	ProcessAndRemoveCachedPackages(ExternalActorsWithStaleOrMissingCaches);
+	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Processing assets to gather...");
+	ProcessAndRemoveCachedPackages(ExternalToOuterPackages, ExternalActorsWithStaleOrMissingCaches, ExternalPackagesWithStaleOrMissingCaches);
 
 	UE::Private::GatherTextFromAssetsCommandlet::AssetGatherCacheMetrics.LogMetrics();
 
-	// Merge any pending WP map requests back into PackagesPendingGather
-	MergeInExternalActorsWithStaleOrMissingCaches(ExternalActorsWithStaleOrMissingCaches);
+	// Merge any pending external package requests back into PackagesPendingGather
+	MergeInExternalPackagesWithStaleOrMissingCaches(ExternalActorsWithStaleOrMissingCaches, ExternalPackagesWithStaleOrMissingCaches);
 	ExternalActorsWithStaleOrMissingCaches.Reset();
 
 	// All packages left in PackagesPendingGather should now have to be loaded 
@@ -1921,7 +2080,7 @@ int32 UGatherTextFromAssetsCommandlet::Main(const FString& Params)
 	TotalNumUncachedPackages = PackagesPendingGather.Num();
 
 	const double PackageLoadingStartTime = FPlatformTime::Seconds();
-	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Preparing to load %d packages..."), TotalNumUncachedPackages);
+	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Preparing to load %d packages...", TotalNumUncachedPackages);
 
 	StartWorkers(bStartWorkersAlways ? 0 : UE::Private::GatherTextFromAssetsCommandlet::MinPackagesToUseWorkers);
 
@@ -1962,7 +2121,7 @@ int32 UGatherTextFromAssetsCommandlet::Main(const FString& Params)
 		// Ingest any results from workers
 		while (TOptional<FGatherTextFromAssetsWorkerMessage_PackageResult> PackageResult = WorkerDirector.IngestPackageResult())
 		{
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Ingesting worker result for '%s'..."), *PackageResult->PackageName.ToString());
+			UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Ingesting worker result for '%ls'...", *PackageResult->PackageName.ToString());
 			IngestPackageResultFromWorker(*PackageResult);
 		}
 
@@ -1993,7 +2152,7 @@ int32 UGatherTextFromAssetsCommandlet::Main(const FString& Params)
 			}
 		}
 
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Waiting for workers to finish (%d pending package(s))..."), NumPendingWorkerPackages);
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Waiting for workers to finish (%d pending package(s))...", NumPendingWorkerPackages);
 		FPlatformProcess::SleepNoStats(1.0f);
 	}
 
@@ -2004,7 +2163,7 @@ int32 UGatherTextFromAssetsCommandlet::Main(const FString& Params)
 	// Clear list of packages with duplicate localization IDs
 	PackagesWithDuplicateLocalizationIds.Empty();
 
-	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Loading %d packages took %.2f seconds (%d local, %d remote)."), TotalNumUncachedPackages, FPlatformTime::Seconds() - PackageLoadingStartTime, NumUncachedPackagesProcessedLocally.load(), NumUncachedPackagesProcessedRemotely.load());
+	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Loading %d packages took %.2f seconds (%d local, %d remote).", TotalNumUncachedPackages, FPlatformTime::Seconds() - PackageLoadingStartTime, NumUncachedPackagesProcessedLocally.load(), NumUncachedPackagesProcessedRemotely.load());
 
 	// Collect garbage after loading all packages
 	// This reclaims as much memory as possible for the rest of the gather pipeline
@@ -2198,7 +2357,7 @@ bool UGatherTextFromAssetsCommandlet::ConfigureFromScript(const FString& GatherT
 		{
 			GetBoolFromConfig(*SectionName, FlagName, OutValue, GatherTextConfigPath);
 		}
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("%s: %s"), FlagName, OutValue ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "%ls: %ls", FlagName, OutValue ? TEXT("true") : TEXT("false"));
 	};
 
 	ReadBoolFlagWithFallback(TEXT("SkipGatherCache"), bSkipGatherCache);
@@ -2263,6 +2422,56 @@ bool UGatherTextFromAssetsCommandlet::ConfigureFromScript(const FString& GatherT
 		MaxUsedMemoryBytes = MaxUsedMemoryMB * 1024LL * 1024LL;
 	}
 
+	// MetaData gathering configuration (InputKeys/OutputNamespaces/OutputKeys and field type filters)
+	// Only active when InputKeys is non-empty. Metadata is gathered from Blueprint/UserDefinedStruct/UserDefinedEnum assets.
+	{
+		TArray<FString> InputKeys;
+		TArray<FString> OutputNamespaces;
+		TArray<FString> OutputKeys;
+		GetStringArrayFromConfig(*SectionName, TEXT("MetadataInputKeys"), InputKeys, GatherTextConfigPath);
+		GetStringArrayFromConfig(*SectionName, TEXT("MetadataOutputNamespaces"), OutputNamespaces, GatherTextConfigPath);
+		GetStringArrayFromConfig(*SectionName, TEXT("MetadataOutputKeys"), OutputKeys, GatherTextConfigPath);
+
+		if (InputKeys.Num() > 0)
+		{
+			MetaDataHelper = MakePimpl<FGatherTextMetaDataHelper>(GatherManifestHelper);
+			MetaDataHelper->SetGatherParameters(MoveTemp(InputKeys), MoveTemp(OutputNamespaces), MoveTemp(OutputKeys));
+
+			MetaDataHelper->SetShouldGatherFromEditorOnlyData(bShouldGatherFromEditorOnlyData);
+
+			TArray<FString> FieldTypesToInclude;
+			GetStringArrayFromConfig(*SectionName, TEXT("MetadataFieldTypesToInclude"), FieldTypesToInclude, GatherTextConfigPath);
+			MetaDataHelper->SetFieldTypesFromStrings(FieldTypesToInclude, /*bInclude*/true, TEXT("MetadataFieldTypesToInclude"));
+
+			TArray<FString> FieldTypesToExclude;
+			GetStringArrayFromConfig(*SectionName, TEXT("MetadataFieldTypesToExclude"), FieldTypesToExclude, GatherTextConfigPath);
+			MetaDataHelper->SetFieldTypesFromStrings(FieldTypesToExclude, /*bInclude*/false, TEXT("MetadataFieldTypesToExclude"));
+
+			TArray<FString> FieldOwnerTypesToInclude;
+			GetStringArrayFromConfig(*SectionName, TEXT("MetadataFieldOwnerTypesToInclude"), FieldOwnerTypesToInclude, GatherTextConfigPath);
+			MetaDataHelper->SetFieldOwnerTypesFromStrings(FieldOwnerTypesToInclude, /*bInclude*/true, TEXT("MetadataFieldOwnerTypesToInclude"));
+
+			TArray<FString> FieldOwnerTypesToExclude;
+			GetStringArrayFromConfig(*SectionName, TEXT("MetadataFieldOwnerTypesToExclude"), FieldOwnerTypesToExclude, GatherTextConfigPath);
+			MetaDataHelper->SetFieldOwnerTypesFromStrings(FieldOwnerTypesToExclude, /*bInclude*/false, TEXT("MetadataFieldOwnerTypesToExclude"));
+
+			TArray<FString> FieldOuterTypesToInclude;
+			GetStringArrayFromConfig(*SectionName, TEXT("MetadataFieldOuterTypesToInclude"), FieldOuterTypesToInclude, GatherTextConfigPath);
+			MetaDataHelper->SetFieldOuterTypesFromStrings(FieldOuterTypesToInclude, /*bInclude*/true, TEXT("MetadataFieldOuterTypesToInclude"));
+
+			TArray<FString> FieldOuterTypesToExclude;
+			GetStringArrayFromConfig(*SectionName, TEXT("MetadataFieldOuterTypesToExclude"), FieldOuterTypesToExclude, GatherTextConfigPath);
+			MetaDataHelper->SetFieldOuterTypesFromStrings(FieldOuterTypesToExclude, /*bInclude*/false, TEXT("MetadataFieldOuterTypesToExclude"));
+
+			if (NumWorkers > 0)
+			{
+				UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Display, "Workers will not be used for Blueprint/UserDefinedStruct/UserDefinedEnum packages when metadata gathering (InputKeys) is configured, as metadata text must be gathered in the main process.",
+					("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier)
+				);
+			}
+		}
+	}
+
 	return !bHasFatalError;
 }
 
@@ -2293,19 +2502,31 @@ void UGatherTextFromAssetsCommandlet::AssignPackagesToWorkers(TConstArrayView<FG
 				{
 					check(PackagesPendingGather.Num() >= NumPackagesToDistributeToEachWorker);
 
-					// We assign worker packages from the tail of the queue (the front of the array) 
-					// as these packages have the fewest number of dependencies so are the simplest 
-					// to distribute and load, which helps to balance the memory usage between 
+					// We assign worker packages from the tail of the queue (the front of the array)
+					// as these packages have the fewest number of dependencies so are the simplest
+					// to distribute and load, which helps to balance the memory usage between
 					// the main process (which takes the heavy tasks) and the worker processes
-					TArray<FPackagePendingGather> PackagesToReinsert;
+					TArray<FPackagePendingGather> PackagesToReinsertAtFront; // Packages that could not be assigned this tick (retry next tick)
+					TArray<FPackagePendingGather> PackagesToReinsertAtBack;  // Packages requiring local processing (moved to back to avoid blocking workers)
 					for (int32 Index = 0; Index < NumPackagesToDistributeToEachWorker; ++Index)
 					{
 						FPackagePendingGather PackagePendingGather = MoveTemp(PackagesPendingGather[Index]);
+
+						// Packages that require local metadata gathering cannot be distributed to workers,
+						// because metadata text is written directly to the manifest (not via FGatherableTextData).
+						// Move them to the back so they don't block worker distribution on future ticks.
+						if (PackagePendingGather.bRequiresMetaDataGather)
+						{
+							PackagesToReinsertAtBack.Add(MoveTemp(PackagePendingGather));
+							continue;
+						}
 
 						FGatherTextFromAssetsWorkerMessage_PackageRequest PackageRequest;
 						PackageRequest.PackageName = PackagePendingGather.PackageName;
 						PackageRequest.Dependencies = PackagePendingGather.Dependencies;
 						PackageRequest.ExternalActors = PackagePendingGather.ExternalActors;
+						PackageRequest.ExternalPackages = PackagePendingGather.ExternalPackages;
+						PackageRequest.bIsMapPackage = PackagePendingGather.bIsMapPackage;
 
 						if (WorkerDirector.AssignPackageToWorker(WorkerId, PackageRequest))
 						{
@@ -2316,13 +2537,17 @@ void UGatherTextFromAssetsCommandlet::AssignPackagesToWorkers(TConstArrayView<FG
 						}
 						else
 						{
-							PackagesToReinsert.Add(MoveTemp(PackagePendingGather));
+							PackagesToReinsertAtFront.Add(MoveTemp(PackagePendingGather));
 						}
 					}
 					PackagesPendingGather.RemoveAt(0, NumPackagesToDistributeToEachWorker, EAllowShrinking::No);
-					if (PackagesToReinsert.Num() > 0)
+					if (PackagesToReinsertAtFront.Num() > 0)
 					{
-						PackagesPendingGather.Insert(MoveTemp(PackagesToReinsert), 0);
+						PackagesPendingGather.Insert(MoveTemp(PackagesToReinsertAtFront), 0);
+					}
+					if (PackagesToReinsertAtBack.Num() > 0)
+					{
+						PackagesPendingGather.Append(MoveTemp(PackagesToReinsertAtBack));
 					}
 				}
 			}
@@ -2334,7 +2559,7 @@ void UGatherTextFromAssetsCommandlet::IngestPackageResultFromWorker(const FGathe
 {
 	const int32 TotalNumUncachedPackagesProcessed = NumUncachedPackagesProcessedLocally + ++NumUncachedPackagesProcessedRemotely;
 	const float PercentageComplete = static_cast<float>(TotalNumUncachedPackagesProcessed) / static_cast<float>(TotalNumUncachedPackages) * 100.0f;
-	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("[%6.2f%%] Ingesting result for package: '%s' (from worker: %s)..."), PercentageComplete, *PackageResult.PackageName.ToString(), *PackageResult.WorkerId.ToString());
+	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "[%6.2f%%] Ingesting result for package: '%ls' (from worker: %ls)...", PercentageComplete, *PackageResult.PackageName.ToString(), *PackageResult.WorkerId.ToString());
 
 	if (!PackageResult.LoadLogCapture.IsEmpty())
 	{
@@ -2517,17 +2742,17 @@ int32 UGatherTextFromAssetsWorkerCommandlet::Main(const FString& Params)
 			}
 
 			const FString PackageNameStr = PackagePendingGather->PackageName.ToString();
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Gathering package: '%s'."), *PackageNameStr);
+			UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Gathering package: '%ls'.", *PackageNameStr);
 
 			FGatherTextFromAssetsWorkerMessage_PackageResult* PackageResultMessage = FMessageEndpoint::MakeMessage<FGatherTextFromAssetsWorkerMessage_PackageResult>();
 			PackageResultMessage->WorkerId = WorkerId;
 			PackageResultMessage->PackageName = PackagePendingGather->PackageName;
 
 			LogOutputTargetDevice.Reset();
-			if (UPackage* Package = UE::Private::GatherTextFromAssetsCommandlet::LoadPackageToGather(PackageNameStr, PackagePendingGather->ExternalActors.Num() > 0))
+			if (UPackage* Package = UE::Private::GatherTextFromAssetsCommandlet::LoadPackageToGather(PackageNameStr, PackagePendingGather->bIsMapPackage))
 			{
 				TArray<FGatherableTextData> GatherableTextDataArray;
-				UE::Private::GatherTextFromAssetsCommandlet::GatherTextFromPackage(Package, PackagePendingGather->ExternalActors, /*bGatherFromPrimaryPackage*/true, /*bGatherFromExternalActorPackages*/true, GatherableTextDataArray);
+				UE::Private::GatherTextFromAssetsCommandlet::GatherTextFromPackage(Package, PackagePendingGather->bIsMapPackage, PackagePendingGather->ExternalActors, PackagePendingGather->ExternalPackages, /*bGatherFromPrimaryPackage*/true, /*bGatherFromExternalPackages*/true, GatherableTextDataArray);
 
 				FMemoryWriter MemoryWriter(PackageResultMessage->GatherableTextData);
 				MemoryWriter << GatherableTextDataArray;
@@ -2547,7 +2772,7 @@ int32 UGatherTextFromAssetsWorkerCommandlet::Main(const FString& Params)
 				FDateTime::MaxValue() // No Expiration
 				);
 
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Sent package result for '%s'."), *PackageNameStr);
+			UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Sent package result for '%ls'.", *PackageNameStr);
 
 			{
 				UE::TScopeLock _(PackagesPendingGatherMutex);
@@ -2572,7 +2797,7 @@ int32 UGatherTextFromAssetsWorkerCommandlet::Main(const FString& Params)
 		// If our director process has stopped, then we can also exit
 		if (DirectorProc.IsValid() && !FPlatformProcess::IsProcRunning(DirectorProc))
 		{
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Director process has stopped. Exiting worker..."));
+			UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Director process has stopped. Exiting worker...");
 			break;
 		}
 	}
@@ -2603,7 +2828,7 @@ void UGatherTextFromAssetsWorkerCommandlet::HandlePingMessage(const FGatherTextF
 {
 	if (Message.ProtocolVersion == UE::Private::GatherTextFromAssetsCommandlet::WorkerProtocolVersion)
 	{
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Received ping and responded with a pong."));
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Received ping and responded with a pong.");
 
 		FGatherTextFromAssetsWorkerMessage_Pong* PongMessage = FMessageEndpoint::MakeMessage<FGatherTextFromAssetsWorkerMessage_Pong>();
 		PongMessage->WorkerId = WorkerId;
@@ -2623,18 +2848,18 @@ void UGatherTextFromAssetsWorkerCommandlet::HandlePingMessage(const FGatherTextF
 	}
 	else
 	{
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Received ping with the wrong protocol version (received %d, expected %d)."), Message.ProtocolVersion, UE::Private::GatherTextFromAssetsCommandlet::WorkerProtocolVersion);
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Received ping with the wrong protocol version (received %d, expected %d).", Message.ProtocolVersion, UE::Private::GatherTextFromAssetsCommandlet::WorkerProtocolVersion);
 	}
 }
 
 void UGatherTextFromAssetsWorkerCommandlet::HandlePackageRequestMessage(const FGatherTextFromAssetsWorkerMessage_PackageRequest& Message, const TSharedRef<IMessageContext>& Context)
 {
-	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Received a package request for '%s'."), *Message.PackageName.ToString());
+	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Received a package request for '%ls'.", *Message.PackageName.ToString());
 	
 	// Note: This isn't an optimal way to insert into the array, but the array is ordered so it can pop from the end, so inserting at element 0 keeps it FIFO
 	{
 		UE::TScopeLock _(PackagesPendingGatherMutex);
-		PackagesPendingGather.Insert(FPackagePendingGather{ Message.PackageName, Message.Dependencies, Message.ExternalActors, Context->GetSender() }, 0);
+		PackagesPendingGather.Insert(FPackagePendingGather{ Message.PackageName, Message.Dependencies, Message.ExternalActors, Message.ExternalPackages, Message.bIsMapPackage, Context->GetSender() }, 0);
 	}
 }
 
@@ -2670,7 +2895,7 @@ bool FGatherTextFromAssetsWorkerDirector::StartWorkers(const int32 NumWorkers, c
 				const FGuid WorkerId = FGuid::NewGuid();
 				FString WorkerCommandLine = GenerateWorkerCommandLine(WorkerId);
 
-				UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Starting worker process '%s'..."), *WorkerId.ToString());
+				UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Starting worker process '%ls'...", *WorkerId.ToString());
 
 				FProcHandle WorkerProc = StartWorker(WorkerCommandLine);
 				if (WorkerProc.IsValid())
@@ -2682,7 +2907,7 @@ bool FGatherTextFromAssetsWorkerDirector::StartWorkers(const int32 NumWorkers, c
 				}
 				else
 				{
-					UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("Worker process '%s' failed to start. This worker request will be ignored."), *WorkerId.ToString());
+					UE_LOGF(LogGatherTextFromAssetsCommandlet, Warning, "Worker process '%ls' failed to start. This worker request will be ignored.", *WorkerId.ToString());
 				}
 			}
 		}
@@ -2694,7 +2919,7 @@ bool FGatherTextFromAssetsWorkerDirector::StartWorkers(const int32 NumWorkers, c
 				const TTuple<FGuid, TSharedPtr<FWorkerInfo>>& CurrentWorkerPair = *It;
 				if (++WorkerCount > NumWorkers)
 				{
-					UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("Stopping worker process '%s' as it is no longer needed."), *CurrentWorkerPair.Key.ToString());
+					UE_LOGF(LogGatherTextFromAssetsCommandlet, Warning, "Stopping worker process '%ls' as it is no longer needed.", *CurrentWorkerPair.Key.ToString());
 					FPlatformProcess::TerminateProc(CurrentWorkerPair.Value->WorkerProc);
 					FPlatformProcess::CloseProc(CurrentWorkerPair.Value->WorkerProc);
 					It.RemoveCurrent();
@@ -2759,7 +2984,7 @@ bool FGatherTextFromAssetsWorkerDirector::WaitForWorkersToStart(const TOptional<
 				if (!FPlatformProcess::IsProcRunning(CurrentWorkerPair.Value->WorkerProc))
 				{
 					FPlatformProcess::CloseProc(CurrentWorkerPair.Value->WorkerProc);
-					UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("Worker process '%s' crashed during start-up. This worker request will be ignored."), *CurrentWorkerPair.Key.ToString());
+					UE_LOGF(LogGatherTextFromAssetsCommandlet, Warning, "Worker process '%ls' crashed during start-up. This worker request will be ignored.", *CurrentWorkerPair.Key.ToString());
 					It.RemoveCurrent();
 					continue;
 				}
@@ -2781,12 +3006,12 @@ bool FGatherTextFromAssetsWorkerDirector::WaitForWorkersToStart(const TOptional<
 
 			if (Timeout && WaitDuration >= *Timeout)
 			{
-				UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("Timed-out waiting for %d worker(s) to be ready (duration %s)."), NumPendingWorkers, *WaitDuration.ToString());
+				UE_LOGF(LogGatherTextFromAssetsCommandlet, Warning, "Timed-out waiting for %d worker(s) to be ready (duration %ls).", NumPendingWorkers, *WaitDuration.ToString());
 				return false;
 			}
 		}
 
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Waiting for %d worker(s) to be ready (duration %s)..."), NumPendingWorkers, *WaitDuration.ToString());
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Waiting for %d worker(s) to be ready (duration %ls)...", NumPendingWorkers, *WaitDuration.ToString());
 
 		// Force broadcast a ping request and sleep
 		BroadcastPingMessage(/*bIgnoreDelay*/true);
@@ -2877,7 +3102,7 @@ void FGatherTextFromAssetsWorkerDirector::TickWorkers()
 			{
 				if (CurrentWorkerPair.Value->PendingPackageRequests.Num() > 0)
 				{
-					UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Worker process '%s' has packages assigned to it, and has been rediscovered. Re-sending %d pending package request(s)..."), *CurrentWorkerPair.Key.ToString(), CurrentWorkerPair.Value->PendingPackageRequests.Num());
+					UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Worker process '%ls' has packages assigned to it, and has been rediscovered. Re-sending %d pending package request(s)...", *CurrentWorkerPair.Key.ToString(), CurrentWorkerPair.Value->PendingPackageRequests.Num());
 					ResendWorkerPendingPackageRequests(*CurrentWorkerPair.Value);
 				}
 				CurrentWorkerPair.Value->bResendPendingPackageRequests = false;
@@ -2889,7 +3114,7 @@ void FGatherTextFromAssetsWorkerDirector::TickWorkers()
 				CurrentWorkerPair.Value->LastPackageRequestUtc && CurrentWorkerPair.Value->IdleStartTimeUtc &&
 				*CurrentWorkerPair.Value->LastPackageRequestUtc + FTimespan(0, 2, 0) <= UtcNow && *CurrentWorkerPair.Value->IdleStartTimeUtc + FTimespan(0, 2, 0) <= UtcNow)
 			{
-				UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Worker process '%s' has packages assigned to it, but has been idle for a while. Re-sending %d pending package request(s)..."), *CurrentWorkerPair.Key.ToString(), CurrentWorkerPair.Value->PendingPackageRequests.Num());
+				UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Worker process '%ls' has packages assigned to it, but has been idle for a while. Re-sending %d pending package request(s)...", *CurrentWorkerPair.Key.ToString(), CurrentWorkerPair.Value->PendingPackageRequests.Num());
 				ResendWorkerPendingPackageRequests(*CurrentWorkerPair.Value);
 			}
 		}
@@ -2964,7 +3189,7 @@ bool FGatherTextFromAssetsWorkerDirector::AssignPackageToWorker(const FGuid& Wor
 			);
 	}
 
-	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Sent package request to worker '%s' for '%s'."), *WorkerId.ToString(), *PackageRequest.PackageName.ToString());
+	UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Sent package request to worker '%ls' for '%ls'.", *WorkerId.ToString(), *PackageRequest.PackageName.ToString());
 
 	return true;
 }
@@ -3086,7 +3311,7 @@ bool FGatherTextFromAssetsWorkerDirector::HandleWorkerCrashed(const FGuid& Worke
 {
 	if (WorkerInfo.NumRestartAttemptsIfCrashed > 0)
 	{
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Restarting worker process '%s'..."), *WorkerId.ToString());
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Restarting worker process '%ls'...", *WorkerId.ToString());
 		--WorkerInfo.NumRestartAttemptsIfCrashed;
 
 		// Restart the process and wait for it to start again
@@ -3099,12 +3324,12 @@ bool FGatherTextFromAssetsWorkerDirector::HandleWorkerCrashed(const FGuid& Worke
 		}
 		else
 		{
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("Worker process '%s' failed to start. Its work will be returned to the main pool."), *WorkerId.ToString());
+			UE_LOGF(LogGatherTextFromAssetsCommandlet, Warning, "Worker process '%ls' failed to start. Its work will be returned to the main pool.", *WorkerId.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("Worker process '%s' crashed or hung. Its work will be returned to the main pool."), *WorkerId.ToString());
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Warning, "Worker process '%ls' crashed or hung. Its work will be returned to the main pool.", *WorkerId.ToString());
 	}
 
 	// Failed to restart, or restart is not allowed
@@ -3174,11 +3399,11 @@ void FGatherTextFromAssetsWorkerDirector::HandlePongMessage(const FGatherTextFro
 		if (Message.IdleStartTimeUtc)
 		{
 			const FTimespan IdleDuration = UtcNow - *Message.IdleStartTimeUtc;
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Received pong from worker '%s' with endpoint '%s' (Idle for %s)."), *Message.WorkerId.ToString(), *Context->GetSender().ToString(), *IdleDuration.ToString());
+			UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Received pong from worker '%ls' with endpoint '%ls' (Idle for %ls).", *Message.WorkerId.ToString(), *Context->GetSender().ToString(), *IdleDuration.ToString());
 		}
 		else
 		{
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Received pong from worker '%s' with endpoint '%s' (Working)."), *Message.WorkerId.ToString(), *Context->GetSender().ToString());
+			UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Received pong from worker '%ls' with endpoint '%ls' (Working).", *Message.WorkerId.ToString(), *Context->GetSender().ToString());
 		}
 
 		if (!CurrentWorker->EndpointAddress.IsValid() && CurrentWorker->PendingPackageRequests.Num() > 0)
@@ -3209,7 +3434,7 @@ void FGatherTextFromAssetsWorkerDirector::HandlePackageResultMessage(const FGath
 	{
 		if (!PackageResultHandler || !PackageResultHandler(Message))
 		{
-			UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Received package result from worker '%s' for '%s' and queued it for ingestion."), *Message.WorkerId.ToString(), *Message.PackageName.ToString());
+			UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Received package result from worker '%ls' for '%ls' and queued it for ingestion.", *Message.WorkerId.ToString(), *Message.PackageName.ToString());
 			PackageResults.Enqueue(Message);
 		}
 
@@ -3224,7 +3449,7 @@ void FGatherTextFromAssetsWorkerDirector::HandlePackageResultMessage(const FGath
 	}
 	else
 	{
-		UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Received unsolicited package result from worker '%s' for '%s' and dropped it."), *Message.WorkerId.ToString(), *Message.PackageName.ToString());
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Display, "Received unsolicited package result from worker '%ls' for '%ls' and dropped it.", *Message.WorkerId.ToString(), *Message.PackageName.ToString());
 	}
 }
 

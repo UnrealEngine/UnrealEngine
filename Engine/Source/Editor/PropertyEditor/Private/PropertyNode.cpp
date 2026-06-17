@@ -713,6 +713,21 @@ void FPropertyNode::MarkChildrenAsRebuilt()
  */
 EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 {
+	using FPropertyNodeInlineArray = TArray<TSharedPtr<const FPropertyNode>, TInlineAllocator<2>>;
+	auto GetChildStructureNodes = [Self = this](FPropertyNodeInlineArray& OutChildStructurePropertyNodes)
+	{
+		for (const TSharedPtr<FPropertyNode>& ChildNode : Self->ChildNodes)
+		{
+			if (const FComplexPropertyNode* ComplexNode = ChildNode->AsComplexNode())
+			{
+				if (ComplexNode->AsStructureNode())
+				{
+					OutChildStructurePropertyNodes.Emplace(ChildNode);
+				}
+			}
+		}
+	};
+
 	bool bValidateChildren = !HasNodeFlags(EPropertyNodeFlags::SkipChildValidation);
 	bool bValidateChildrenKeyNodes = false;		// by default, we don't check this, since it's just for Map properties
 
@@ -728,12 +743,12 @@ EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 	{
 		CachedReadAddresses.Reset();
 
-		//Figure out if an array mismatch can be ignored
+		// Figure out if an array mismatch can be ignored
 		bool bIgnoreAllMismatch = false;
-		//make sure that force depth-limited trees don't cause a refresh
+		// Make sure that force depth-limited trees don't cause a refresh
 		bIgnoreAllMismatch |= (MaxChildDepthAllowed==0);
 
-		//check my property
+		// Check my property
 		if (Property.IsValid())
 		{
 			FProperty* MyProperty = Property.Get();
@@ -741,25 +756,28 @@ EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 
 			if (!OwnerStruct || OwnerStruct->IsStructTrashed())
 			{
-				//verify that the property is not part of an invalid trash class, treat it as an invalid object if it is which will cause a refresh
+				// Verify that the property is not part of an invalid trash class, treat it as an invalid object if it is which will cause a refresh
 				return EPropertyDataValidationResult::ObjectInvalid;
 			}
 
-			//verify that the number of container children is correct
+			// Cached Child Structure nodes that are manually attached to this property node
+			FPropertyNodeInlineArray CachedChildStructureNodes;
+			GetChildStructureNodes(CachedChildStructureNodes);
+
+			// Verify that the number of container children is correct
 			FArrayProperty* ArrayProperty = CastField<FArrayProperty>(MyProperty);
 			FSetProperty* SetProperty = CastField<FSetProperty>(MyProperty);
 			FMapProperty* MapProperty = CastField<FMapProperty>(MyProperty);
-			FStructProperty* StructProperty = CastField<FStructProperty>(MyProperty);
 			FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(MyProperty);
 
-			//default to unknown array length
-			int32 NumArrayChildren = -1;
-			//assume all arrays have the same length
-			bool bArraysHaveEqualNum = true;
-			//assume all arrays match the number of property window children
-			bool bArraysMatchChildNum = true;
+			// Default to unknown array length
+			int32 NumContainerChildren = -1;
+			// Assume all arrays have the same length
+			bool bContainersHaveEqualNum = true;
+			// Assume all arrays match the number of property window children
+			bool bContainersMatchChildNum = true;
 
-			bool bArrayHasNewItem = false;
+			bool bContainerHasNewItem = false;
 
 			FProperty* ContainerElementProperty = MyProperty;
 
@@ -784,83 +802,87 @@ EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 			}
 
 			bValidateChildren = DoesChildPropertyRequireValidation(ContainerElementProperty);
+			for (TSharedPtr<const FPropertyNode>& ChildStructureNode : CachedChildStructureNodes)
+			{
+				bValidateChildren |= DoesChildPropertyRequireValidation(ChildStructureNode->Property.Get());
+			}
 
-			//verify that the number of object children are the same too
+			// Verify that the number of object children are the same too
 			FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(MyProperty);
-			//check to see, if this an object property, whether the contents are NULL or not.
-			//This is the check to see if an object property was changed from NULL to non-NULL, or vice versa, from non-property window code.
+			// Check to see, if this an object property, whether the contents are NULL or not.
+			// This is the check to see if an object property was changed from NULL to non-NULL, or vice versa, from non-property window code.
 			bool bObjectPropertyNull = true;
 
-			//Edit inline properties can change underneath the window
+			// Edit inline properties can change underneath the window
 			bool bIgnoreChangingChildren = !(
 				HasNodeFlags(EPropertyNodeFlags::EditInlineNew) ||
 				HasNodeFlags(EPropertyNodeFlags::ShowInnerObjectProperties) ||
 			 	HasNodeFlags(EPropertyNodeFlags::DynamicInstance)
 			);
 
-			//ignore this node if the consistency check should happen for theW children
+			// Ignore this node if the consistency check should happen for theW children
 			bool bIgnoreStaticArray = (Property->ArrayDim > 1) && (ArrayIndex == -1);
 
-			//if this node can't possibly have children (or causes a circular reference loop) then ignore this as a object property
+			// If this node can't possibly have children (or causes a circular reference loop) then ignore this as a object property
 			if (bIgnoreChangingChildren || bIgnoreStaticArray || HasNodeFlags(EPropertyNodeFlags::NoChildrenDueToCircularReference))
 			{
-				//this will bypass object property consistency checks
+				// This will bypass object property consistency checks
 				ObjectProperty = nullptr;
 			}
 
 			FReadAddressList ReadAddresses;
 			const bool bSuccess = GetReadAddress( ReadAddresses );
-			//make sure we got the addresses correctly
+			// Make sure we got the addresses correctly
 			if (!bSuccess)
 			{
-				UE_LOG( LogPropertyNode, Verbose, TEXT("Object is invalid %s"), *Property->GetName() );
+				UE_LOGF( LogPropertyNode, Verbose, "Object is invalid %ls", *Property->GetName() );
 				return EPropertyDataValidationResult::ObjectInvalid;
 			}
 
 			// If an object property with ShowInnerProperties changed object values out from under the property
 			bool bShowInnerObjectPropertiesObjectChanged = false;
 
-			//check for null, if we find one, there is a problem.
+			// Check for null, if we find one, there is a problem.
 			for (int32 Scan = 0; Scan < ReadAddresses.Num(); ++Scan)
 			{
 				uint8* Addr = ReadAddresses.GetAddress(Scan);
 				//make sure the data still exists
 				if (Addr==NULL)
 				{
-					UE_LOG( LogPropertyNode, Verbose, TEXT("Object is invalid %s"), *Property->GetName() );
+					UE_LOGF( LogPropertyNode, Verbose, "Object is invalid %ls", *Property->GetName() );
 					return EPropertyDataValidationResult::ObjectInvalid;
 				}
 
 				if( ArrayProperty && !bIgnoreAllMismatch)
 				{
-					//ensure that array structures have the proper number of children
+					// Ensure that array structures have the proper number of children
 					FScriptArrayHelper ArrayHelper(ArrayProperty, Addr);
 					int32 ArrayNum = ArrayHelper.Num();
-					//if first child
-					if (NumArrayChildren == -1)
+					// If first child
+					if (NumContainerChildren == -1)
 					{
-						NumArrayChildren = ArrayNum;
+						NumContainerChildren = ArrayNum;
 					}
-					bArrayHasNewItem = GetNumChildNodes() < ArrayNum;
-					//make sure multiple arrays match
-					bArraysHaveEqualNum = bArraysHaveEqualNum && (NumArrayChildren == ArrayNum);
-					//make sure the array matches the number of property node children
-					bArraysMatchChildNum = bArraysMatchChildNum && (GetNumChildNodes() == ArrayNum);
+					bContainerHasNewItem = GetNumChildNodes() < ArrayNum;
+					// Make sure multiple arrays match
+					bContainersHaveEqualNum = bContainersHaveEqualNum && (NumContainerChildren == ArrayNum);
+					// Make sure the array matches the number of property node children
+					bContainersMatchChildNum = bContainersMatchChildNum && (GetNumChildNodes() == ArrayNum);
 				}
 
 				if (SetProperty && !bIgnoreAllMismatch)
 				{
-					// like arrays, ensure that set structures have the proper number of children
+					// Like arrays, ensure that set structures have the proper number of children
 					int32 SetNum = FScriptSetHelper::Num(Addr);
 
-					if (NumArrayChildren == -1)
+					if (NumContainerChildren == -1)
 					{
-						NumArrayChildren = SetNum;
+						NumContainerChildren = SetNum;
 					}
 
-					bArrayHasNewItem = GetNumChildNodes() < SetNum;
-					bArraysHaveEqualNum = bArraysHaveEqualNum && (NumArrayChildren == SetNum);
-					bArraysMatchChildNum = bArraysMatchChildNum && (GetNumChildNodes() == SetNum);
+					bContainerHasNewItem = GetNumChildNodes() < SetNum;
+					bContainersHaveEqualNum = bContainersHaveEqualNum && (NumContainerChildren == SetNum);
+					bContainersMatchChildNum = bContainersMatchChildNum && (GetNumChildNodes() == SetNum);
 				}
 
 				if (MapProperty && !bIgnoreAllMismatch)
@@ -868,14 +890,14 @@ EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 					FScriptMapHelper MapHelper(MapProperty, Addr);
 					int32 MapNum = MapHelper.Num();
 
-					if (NumArrayChildren == -1)
+					if (NumContainerChildren == -1)
 					{
-						NumArrayChildren = MapNum;
+						NumContainerChildren = MapNum;
 					}
 
-					bArrayHasNewItem = GetNumChildNodes() < MapNum;
-					bArraysHaveEqualNum = bArraysHaveEqualNum && (NumArrayChildren == MapNum);
-					bArraysMatchChildNum = bArraysMatchChildNum && (GetNumChildNodes() == MapNum);
+					bContainerHasNewItem = GetNumChildNodes() < MapNum;
+					bContainersHaveEqualNum = bContainersHaveEqualNum && (NumContainerChildren == MapNum);
+					bContainersMatchChildNum = bContainersMatchChildNum && (GetNumChildNodes() == MapNum);
 				}
 
 				if (ObjectProperty && !bIgnoreAllMismatch)
@@ -920,16 +942,18 @@ EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 				{
 					uint32 bIsSet = OptionalProperty->IsSet(Addr);
 					// re-use `bArrayHasNewItem` as its logic is what we end up wanting exactly
-					bArrayHasNewItem = bIsSet != GetNumChildNodes();
+					bContainerHasNewItem = bIsSet != GetNumChildNodes();
 				}
 			}
 
-			//if all arrays match each other but they do NOT match the property structure, cause a rebuild
-			if (bArraysHaveEqualNum && !bArraysMatchChildNum)
+			// If all arrays match each other but they do NOT match the property structure, cause a rebuild
+			// Don't trigger a rebuild if we have any structure child nodes, because we can't retrieve that information from the actual memory
+			// todo: Find a way to support a mix of container elements and manually added structure as child nodes
+			if (CachedChildStructureNodes.IsEmpty() && bContainersHaveEqualNum && !bContainersMatchChildNum)
 			{
 				RebuildChildren();
 
-				if( bArrayHasNewItem && ChildNodes.Num() )
+				if( bContainerHasNewItem && ChildNodes.Num() )
 				{
 					TSharedPtr<FPropertyNode> LastChildNode = ChildNodes.Last();
 					// Don't expand huge children
@@ -943,7 +967,8 @@ EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 				return EPropertyDataValidationResult::ArraySizeChanged;
 			}
 
-			if (bShowInnerObjectPropertiesObjectChanged)
+			// Don't trigger a rebuild if we have any structure child nodes, because we can't retrieve that information from the actual memory
+			if (CachedChildStructureNodes.IsEmpty() && bShowInnerObjectPropertiesObjectChanged)
 			{
 				RebuildChildren();
 				return EPropertyDataValidationResult::EditInlineNewValueChanged;
@@ -1564,7 +1589,7 @@ bool FPropertyNode::SupportsEditConditionToggle() const
 			{
 				if (!bIsEditable)
 				{
-					UE_LOG(LogPropertyNode, Warning, TEXT("Property being used as inline edit condition is not editable, but has InlineEditConditionToggle flag. Field \"%s\" in class \"%s\"."), *ConditionalProperty->GetNameCPP(), *Property->GetOwnerStruct()->GetName());
+					UE_LOGF(LogPropertyNode, Warning, "Property being used as inline edit condition is not editable, but has InlineEditConditionToggle flag. Field \"%ls\" in class \"%ls\".", *ConditionalProperty->GetNameCPP(), *Property->GetOwnerStruct()->GetName());
 				}
 				return true;
 			}
@@ -2664,18 +2689,34 @@ bool FPropertyNode::GetDiffersFromDefault()
 				{
 					continue;
 				}
-				
-				// Make an instance of the struct to be used as default value to test against.
-				if (DefaultStruct.GetStruct() != Struct)
+
+				const uint8* PropertyDefaultAddress;
+				const uint8* PropertyDefaultBaseAddress;
+
+				const UObject* TopLevelObject = (TopLevelObjectNode && Index < TopLevelObjectNode->GetNumObjects()) ? TopLevelObjectNode->GetUObject(Index) : nullptr;
+				if (TopLevelObject)
 				{
-					DefaultStruct.Initialize(Struct);
+					UObject* ObjectArchetype = FPropertyNode::GetArchetype(TopLevelObject);
+					check(ObjectArchetype);
+
+					PropertyDefaultAddress = GetValueAddress(StructNode->GetValueAddressFromObject(ObjectArchetype), bIsSparse, /*bIsStruct=*/true);
+					PropertyDefaultBaseAddress = BaseNode->GetValueBaseAddress(StructNode->GetValueBaseAddressFromObject(ObjectArchetype), bIsSparse, /*bIsStruct=*/true);
+				}
+				else
+				{
+					// Make an instance of the struct to be used as default value to test against.
+					if (DefaultStruct.GetStruct() != Struct)
+					{
+						DefaultStruct.Initialize(Struct);
+					}
+
+					check(DefaultStruct.IsValid());
+
+					PropertyDefaultAddress = GetValueAddress(DefaultStruct.GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
+					PropertyDefaultBaseAddress = BaseNode->GetValueBaseAddress(DefaultStruct.GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
 				}
 
-				check(DefaultStruct.IsValid());
-
 				const uint8* PropertyValueAddress = GetValueAddress(StructData->GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
-				const uint8* PropertyDefaultAddress = GetValueAddress(DefaultStruct.GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
-				const uint8* PropertyDefaultBaseAddress = BaseNode->GetValueBaseAddress(DefaultStruct.GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
 
 				// If this is a container property, we must take special measures to use the base address of the property's value; for instance,
 				// the array property's PropertyDefaultBaseAddress points to an FScriptArray*, while PropertyDefaultAddress points to the 
@@ -2687,7 +2728,6 @@ bool FPropertyNode::GetDiffersFromDefault()
 					PropertyDefaultAddress = PropertyDefaultBaseAddress;
 				}
 
-				const UObject* TopLevelObject = (TopLevelObjectNode && Index < TopLevelObjectNode->GetNumObjects()) ? TopLevelObjectNode->GetUObject(Index) : nullptr;
 				bDiffersFromDefault = GetDiffersFromDefault(PropertyValueAddress, PropertyDefaultAddress, PropertyDefaultBaseAddress, Prop, TopLevelObject);
 			}
 		}
@@ -2810,6 +2850,7 @@ FString FPropertyNode::GetDefaultValueAsString(bool bUseDisplayName)
 		FStructOnScope DefaultStruct;
 		FString NodeDefaultValue;
 
+		const uint8* LastPropertyDefaultAddress = nullptr;
 		const FObjectPropertyNode* TopLevelObjectNode = StructNode->FindObjectItemParent();
 		for (int32 StructIndex = 0; StructIndex < Structs.Num(); ++StructIndex)
 		{
@@ -2824,25 +2865,45 @@ FString FPropertyNode::GetDefaultValueAsString(bool bUseDisplayName)
 				continue;
 			}
 
-			if (DefaultStruct.GetStruct() != Struct)
+			const uint8* PropertyDefaultAddress;
+			const uint8* PropertyDefaultBaseAddress;
+
+			const UObject* TopLevelObject = (TopLevelObjectNode && StructIndex < TopLevelObjectNode->GetNumObjects()) ? TopLevelObjectNode->GetUObject(StructIndex) : nullptr;
+			if (TopLevelObject)
+			{
+				UObject* ObjectArchetype = FPropertyNode::GetArchetype(TopLevelObject);
+				check(ObjectArchetype);
+
+				PropertyDefaultAddress = GetValueAddress(StructNode->GetValueAddressFromObject(ObjectArchetype), bIsSparse, /*bIsStruct=*/true);
+				PropertyDefaultBaseAddress = BaseNode->GetValueBaseAddress(StructNode->GetValueBaseAddressFromObject(ObjectArchetype), bIsSparse, /*bIsStruct=*/true);
+			}
+			else
 			{
 				// Make an instance of the struct to be used as default value.
-				DefaultStruct.Initialize(Struct);
-				check(DefaultStruct.IsValid());
-
-				const uint8* PropertyDefaultAddress = GetValueAddress(DefaultStruct.GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
-				const uint8* PropertyDefaultBaseAddress = BaseNode->GetValueBaseAddress(DefaultStruct.GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
-
-				// If this is a container property, we must take special measures to use the base address of the property's value; for instance,
-				// the array property's PropertyDefaultBaseAddress points to an FScriptArray*, while PropertyDefaultAddress points to the 
-				// FScriptArray's Data pointer.
-				if (bIsContainer)
+				if (DefaultStruct.GetStruct() != Struct)
 				{
-					PropertyDefaultAddress = PropertyDefaultBaseAddress;
+					DefaultStruct.Initialize(Struct);
 				}
 
-				const UObject* TopLevelObject = (TopLevelObjectNode && StructIndex < TopLevelObjectNode->GetNumObjects()) ? TopLevelObjectNode->GetUObject(StructIndex) : nullptr;
+				check(DefaultStruct.IsValid());
+
+				PropertyDefaultAddress = GetValueAddress(DefaultStruct.GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
+				PropertyDefaultBaseAddress = BaseNode->GetValueBaseAddress(DefaultStruct.GetStructMemory(), bIsSparse, /*bIsStruct=*/true);
+			}
+
+			// If this is a container property, we must take special measures to use the base address of the property's value; for instance,
+			// the array property's PropertyDefaultBaseAddress points to an FScriptArray*, while PropertyDefaultAddress points to the 
+			// FScriptArray's Data pointer.
+			if (bIsContainer)
+			{
+				PropertyDefaultAddress = PropertyDefaultBaseAddress;
+			}
+
+			if (NodeDefaultValue.IsEmpty()
+				|| PropertyDefaultAddress != LastPropertyDefaultAddress)
+			{
 				NodeDefaultValue = GetDefaultValueAsString(PropertyDefaultAddress, Prop, Mode, TopLevelObject);
+				LastPropertyDefaultAddress = PropertyDefaultAddress;
 			}
 			
 			if (DefaultValue.IsEmpty())
@@ -2959,7 +3020,7 @@ bool FPropertyNode::AdjustEnumPropDisplayName( UEnum *InEnum, FString& DisplayNa
 	return false;
 }
 
-/**Walks up the hierachy and return true if any parent node is a favorite*/
+/**Walks up the hierarchy and return true if any parent node is a favorite*/
 bool FPropertyNode::IsChildOfFavorite (void) const
 {
 	for (const FPropertyNode* TestParentNode = GetParentNode(); TestParentNode != NULL; TestParentNode = TestParentNode->GetParentNode())
@@ -3365,7 +3426,7 @@ void FPropertyNode::NotifyPostChange( FPropertyChangedEvent& InPropertyChangedEv
 
 			if (!ThisAsWeakPtr.IsValid())
 			{
-				UE_LOG(LogPropertyNode, Error, TEXT("The FPropertyNode was destroy while processing the PostEditChangeProperty or PostEditChangeChainProperty."));
+				UE_LOGF(LogPropertyNode, Error, "The FPropertyNode was destroy while processing the PostEditChangeProperty or PostEditChangeChainProperty.");
 				// Redraw viewports
 				FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 				return;
@@ -3374,7 +3435,7 @@ void FPropertyNode::NotifyPostChange( FPropertyChangedEvent& InPropertyChangedEv
 			if (!ObjectNodeAsWeakPtr.IsValid())
 			{
 				ObjectNode = nullptr;
-				UE_LOG(LogPropertyNode, Error, TEXT("Object for property '%s, was valid before the PostEditChange callback and now it's invalid"), *Property->GetName());
+				UE_LOGF(LogPropertyNode, Error, "Object for property '%ls, was valid before the PostEditChange callback and now it's invalid", *Property->GetName());
 				break;
 			}
 
@@ -3461,8 +3522,12 @@ void FPropertyNode::NotifyPostChange( FPropertyChangedEvent& InPropertyChangedEv
 					}
 					else
 					{
-						UE_LOG(LogPropertyNode, Error, TEXT("Could not find named property '%s' referenced from %s ForceRebuildProperty"), *ForceRebuildPropertyName, *CurrentPropertyNode->GetDisplayName().ToString());
+						UE_LOGF(LogPropertyNode, Error, "Could not find named property '%ls' referenced from %ls ForceRebuildProperty", *ForceRebuildPropertyName, *CurrentPropertyNode->GetDisplayName().ToString());
 					}
+				}
+				else if (CurrentProperty->HasMetaData(NAME_ForceRebuildProperty))
+				{
+					CurrentPropertyNode->RequestRebuildChildren();
 				}
 
 				CurrentPropertyNode = CurrentPropertyNode->FindChildPropertyNode(CurrentProperty->GetFName());

@@ -4,12 +4,14 @@
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
 #include "ChaosFlesh/ChaosDeformableTetrahedralComponent.h"
+#include "PrimitiveComponentId.h"
 
 #include "DIFleshDeformer.generated.h"
 
 class FFleshDeformerDataInterfaceParameters;
 class FRDGBuffer;
 class FRDGBufferSRV;
+class FSceneInterface;
 class FSkeletalMeshObject;
 class USkinnedMeshComponent;
 
@@ -96,13 +98,13 @@ private:
 	using FParameters = FFleshDeformerDataInterfaceParameters;
 
 	USkinnedMeshComponent* SkinnedMeshComponent = nullptr;
-	FSkeletalMeshObject* SkeletalMeshObject = nullptr;
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
 	UDeformableTetrahedralComponent* FleshComponent = nullptr;
 
 	FFleshDeformerParameters FleshDeformerParameters;
 
 	int32 TetIndex = INDEX_NONE;
-	int32 LodIndex = INDEX_NONE;
 	FString MeshId;
 
 	uint32 NumVertices = 0;

@@ -26,10 +26,12 @@ const FName FTimersViewColumns::MetaGroupNameColumnID(TEXT("MetaGroupName"));
 const FName FTimersViewColumns::TypeColumnID(TEXT("Type"));
 const FName FTimersViewColumns::InstanceCountColumnID(TEXT("Count"));
 const FName FTimersViewColumns::ChildInstanceCountColumnID(TEXT("ChildCount"));
-const FName FTimersViewColumns::AverageInstanceCountColumnID(TEXT("AverageCount")); 
+const FName FTimersViewColumns::AverageInstanceCountColumnID(TEXT("AverageCount"));
 
 // Inclusive Time columns
 const FName FTimersViewColumns::TotalInclusiveTimeColumnID(TEXT("TotalInclTime"));
+const FName FTimersViewColumns::ParentPercentageInclusiveTimeColumnID(TEXT("ParentPercentageInclTime"));
+const FName FTimersViewColumns::RootPercentageInclusiveTimeColumnID(TEXT("RootPercentageInclTime"));
 const FName FTimersViewColumns::MaxInclusiveTimeColumnID(TEXT("MaxInclTime"));
 const FName FTimersViewColumns::UpperQuartileInclusiveTimeColumnID(TEXT("UpperQuartileInclTime"));
 const FName FTimersViewColumns::AverageInclusiveTimeColumnID(TEXT("AverageInclTime"));
@@ -39,6 +41,7 @@ const FName FTimersViewColumns::MinInclusiveTimeColumnID(TEXT("MinInclTime"));
 
 // Exclusive Time columns
 const FName FTimersViewColumns::TotalExclusiveTimeColumnID(TEXT("TotalExclTime"));
+const FName FTimersViewColumns::PercentageExclusiveInclusiveTimeColumnID(TEXT("PercentageExclInclTime"));
 const FName FTimersViewColumns::MaxExclusiveTimeColumnID(TEXT("MaxExclTime"));
 const FName FTimersViewColumns::UpperQuartileExclusiveTimeColumnID(TEXT("UpperQuartileExclTime"));
 const FName FTimersViewColumns::AverageExclusiveTimeColumnID(TEXT("AverageExclTime"));
@@ -66,6 +69,7 @@ void FTimersViewColumnFactory::CreateTimersViewColumns(TArray<TSharedRef<FTableC
 	Columns.Add(CreateMinInclusiveTimeColumn());
 
 	Columns.Add(CreateTotalExclusiveTimeColumn());
+	Columns.Add(CreatePercentageExclusiveInclusiveTimeColumn());
 	Columns.Add(CreateMaxExclusiveTimeColumn());
 	Columns.Add(CreateAverageExclusiveTimeColumn());
 	Columns.Add(CreateMedianExclusiveTimeColumn());
@@ -74,7 +78,7 @@ void FTimersViewColumnFactory::CreateTimersViewColumns(TArray<TSharedRef<FTableC
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTimersViewColumnFactory::CreateTimerTreeViewColumns(TArray<TSharedRef<FTableColumn>>& Columns)
+void FTimersViewColumnFactory::CreateCallersViewColumns(TArray<TSharedRef<FTableColumn>>& Columns)
 {
 	Columns.Reset();
 
@@ -84,8 +88,31 @@ void FTimersViewColumnFactory::CreateTimerTreeViewColumns(TArray<TSharedRef<FTab
 	Columns.Add(CreateInstanceCountColumn());
 	Columns.Add(CreateChildInstanceCountColumn());
 	Columns.Add(CreateTotalInclusiveTimeColumn());
+	Columns.Add(CreateParentPercentageInclusiveTimeColumn());
+	Columns.Add(CreateRootPercentageInclusiveTimeColumn());
 	Columns.Add(CreateAverageInclusiveTimeColumn());
 	Columns.Add(CreateTotalExclusiveTimeColumn());
+	Columns.Add(CreatePercentageExclusiveInclusiveTimeColumn());
+	Columns.Add(CreateAverageExclusiveTimeColumn());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTimersViewColumnFactory::CreateCalleesViewColumns(TArray<TSharedRef<FTableColumn>>& Columns)
+{
+	Columns.Reset();
+
+	Columns.Add(CreateNameColumn());
+	Columns.Add(CreateIdColumn());
+	Columns.Add(CreateTypeColumn());
+	Columns.Add(CreateInstanceCountColumn());
+	Columns.Add(CreateChildInstanceCountColumn());
+	Columns.Add(CreateTotalInclusiveTimeColumn());
+	Columns.Add(CreateParentPercentageInclusiveTimeColumn());
+	Columns.Add(CreateRootPercentageInclusiveTimeColumn());
+	Columns.Add(CreateAverageInclusiveTimeColumn());
+	Columns.Add(CreateTotalExclusiveTimeColumn());
+	Columns.Add(CreatePercentageExclusiveInclusiveTimeColumn());
 	Columns.Add(CreateAverageExclusiveTimeColumn());
 }
 
@@ -100,9 +127,9 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateNameColumn()
 	Column.SetTitleName(LOCTEXT("Name_ColumnTitle", "Timer or Group Name"));
 
 	FText Description = LOCTEXT("Name_ColumnDesc", "Name of timer or group");
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count, Description);
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game, Description);
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering, Description);
+	Column.SetDescription(ETimerAggregationMode::Instance, Description);
+	Column.SetDescription(ETimerAggregationMode::GameFrame, Description);
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame, Description);
 
 	Column.SetFlags(ETableColumnFlags::ShouldBeVisible |
 					ETableColumnFlags::CanBeFiltered |
@@ -137,9 +164,9 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateIdColumn()
 	Column.SetTitleName(LOCTEXT("Id_ColumnTitle", "Timer Id"));
 
 	FText Description = LOCTEXT("Id_ColumnDesc", "Temporary index/id assigned to timers during analysis");
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count, Description);
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game, Description);
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering, Description);
+	Column.SetDescription(ETimerAggregationMode::Instance, Description);
+	Column.SetDescription(ETimerAggregationMode::GameFrame, Description);
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame, Description);
 
 	Column.SetFlags(ETableColumnFlags::CanBeHidden |
 					ETableColumnFlags::CanBeFiltered);
@@ -192,9 +219,9 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateMetaGroupNameColumn()
 	Column.SetTitleName(LOCTEXT("MetaGroupName_ColumnTitle", "Meta Group Name"));
 
 	FText Description = LOCTEXT("MetaGroupName_ColumnDesc", "Name of the meta group");
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count, Description);
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game, Description);
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering, Description);
+	Column.SetDescription(ETimerAggregationMode::Instance, Description);
+	Column.SetDescription(ETimerAggregationMode::GameFrame, Description);
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame, Description);
 
 	Column.SetFlags(ETableColumnFlags::CanBeHidden |
 					//ETableColumnFlags::ShouldBeVisible |
@@ -239,9 +266,9 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateTypeColumn()
 	Column.SetTitleName(LOCTEXT("Type_ColumnTitle", "Type"));
 
 	FText Description = LOCTEXT("Type_ColumnDesc", "Type of timer or group");
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count, Description);
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game, Description);
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering, Description);
+	Column.SetDescription(ETimerAggregationMode::Instance, Description);
+	Column.SetDescription(ETimerAggregationMode::GameFrame, Description);
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame, Description);
 
 	Column.SetFlags(ETableColumnFlags::CanBeHidden |
 					//ETableColumnFlags::ShouldBeVisible |
@@ -287,9 +314,9 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateInstanceCountColumn()
 	Column.SetTitleName(LOCTEXT("InstanceCount_ColumnTitle", "Instance Count"));
 
 	FText Description = LOCTEXT("InstanceCount_ColumnDesc", "Number of timing event instances of the selected timer");
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count, Description);
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game, Description);
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering, Description);
+	Column.SetDescription(ETimerAggregationMode::Instance, Description);
+	Column.SetDescription(ETimerAggregationMode::GameFrame, Description);
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame, Description);
 
 	Column.SetFlags(ETableColumnFlags::CanBeHidden |
 					ETableColumnFlags::ShouldBeVisible |
@@ -336,9 +363,9 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateChildInstanceCountColum
 	Column.SetTitleName(LOCTEXT("ChildInstanceCount_ColumnTitle", "Child Instance Count"));
 
 	FText Description = LOCTEXT("ChildInstanceCount_ColumnDesc", "Total number of timing event instances of the child timers (callers or callees)");
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count, Description);
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game, Description);
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering, Description);
+	Column.SetDescription(ETimerAggregationMode::Instance, Description);
+	Column.SetDescription(ETimerAggregationMode::GameFrame, Description);
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame, Description);
 
 	Column.SetFlags(ETableColumnFlags::CanBeHidden | ETableColumnFlags::CanBeFiltered);
 
@@ -378,7 +405,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateChildInstanceCountColum
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-	
+
 TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateAverageInstanceCountColumn()
 {
 	TSharedRef<FTimersTableColumn> ColumnRef = MakeShared<FTimersTableColumn>(FTimersViewColumns::AverageInstanceCountColumnID);
@@ -386,16 +413,16 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateAverageInstanceCountCol
 
 	Column.SetShortName(LOCTEXT("AverageInstanceCount_ColumnName", "C.Avg"));
 	Column.SetTitleName(LOCTEXT("AverageInstanceCount_ColumnTitle", "Average Instance Count"));
-	
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count,
+
+	Column.SetDescription(ETimerAggregationMode::Instance,
 		LOCTEXT("AverageInstanceCount_ColumnDesc",
 			"Total number of timing event instances of the selected timer in the selected range\n"
 			"In Instance mode, this column has the same value as the Instance Count column."));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game,
+	Column.SetDescription(ETimerAggregationMode::GameFrame,
 		LOCTEXT("AverageInstanceCount_GameFrameColumnDesc",
 			"Game Frame Average Instance Count\n"
 			"Average number of timing event instances of the selected timer per-frame."));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering,
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame,
 		LOCTEXT("AverageInstanceCount_RenderingFrameColumnDesc",
 			"Rendering Frame Average Instance Count\n"
 			"Average number of timing event instances of the selected timer per-frame."));
@@ -445,9 +472,9 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateTotalInclusiveTimeColum
 	Column.SetTitleName(LOCTEXT("TotalInclusiveTime_ColumnTitle", "Total Inclusive Time"));
 
 	FText Description = LOCTEXT("TotalInclusiveTime_ColumnDesc", "Total inclusive duration of selected timer's instances");
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count, Description);
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game, Description);
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering, Description);
+	Column.SetDescription(ETimerAggregationMode::Instance, Description);
+	Column.SetDescription(ETimerAggregationMode::GameFrame, Description);
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame, Description);
 
 	Column.SetFlags(ETableColumnFlags::CanBeHidden |
 					ETableColumnFlags::ShouldBeVisible |
@@ -486,6 +513,136 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateTotalInclusiveTimeColum
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateParentPercentageInclusiveTimeColumn()
+{
+	TSharedRef<FTimersTableColumn> ColumnRef = MakeShared<FTimersTableColumn>(FTimersViewColumns::ParentPercentageInclusiveTimeColumnID);
+	FTimersTableColumn& Column = *ColumnRef;
+
+	Column.SetShortName(LOCTEXT("ParentPercentageInclusiveTime_ColumnName", "% Parent"));
+	Column.SetTitleName(LOCTEXT("ParentPercentageInclusiveTime_ColumnTitle", "Total Inclusive Time / Parent's Total Inclusive Time (%)"));
+
+	FText Description = LOCTEXT("ParentPercentageInclusiveTime_ColumnDesc", "Percentage of total inclusive duration (the selected timer relative to the parent timer)");
+	Column.SetDescription(ETimerAggregationMode::Instance, Description);
+	Column.SetDescription(ETimerAggregationMode::GameFrame, Description);
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame, Description);
+
+	Column.SetFlags(ETableColumnFlags::CanBeHidden |
+		ETableColumnFlags::ShouldBeVisible |
+		ETableColumnFlags::CanBeFiltered);
+
+	Column.SetHorizontalAlignment(HAlign_Right);
+	Column.SetInitialWidth(PercentageColumnInitialWidth);
+
+	Column.SetDataType(ETableCellDataType::Double);
+	Column.SetAggregation(ETableColumnAggregation::Sum);
+
+	class FParentPercentageInclusiveTimeValueGetter : public FTableCellValueGetter
+	{
+	public:
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		{
+			ensure(Column.GetId() == FTimersViewColumns::ParentPercentageInclusiveTimeColumnID);
+			if (Node.Is<FTimerNode>())
+			{
+				const FTimerNode& TimerNode = Node.As<FTimerNode>();
+				FBaseTreeNodePtr ParentNode = TimerNode.GetParent();
+				if (ParentNode.IsValid() && ParentNode->Is<FTimerNode>())
+				{
+					const double ParentTime = ParentNode->As<FTimerNode>().GetAggregatedStats().TotalInclusiveTime;
+					if (ParentTime > 0.0)
+					{
+						const double Time = TimerNode.GetAggregatedStats().TotalInclusiveTime;
+						return TOptional<FTableCellValue>(FTableCellValue(Time / ParentTime));
+					}
+				}
+			}
+			return TOptional<FTableCellValue>();
+		}
+	};
+
+	TSharedRef<ITableCellValueGetter> Getter = MakeShared<FParentPercentageInclusiveTimeValueGetter>();
+	Column.SetValueGetter(Getter);
+
+	TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FDoubleValueFormatterAsPercent>();
+	Column.SetValueFormatter(Formatter);
+
+	//TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByDoubleValue>(ColumnRef);
+	TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FTimerNodeSortingByTotalInclusiveTime>(ColumnRef);
+	Column.SetValueSorter(Sorter);
+	Column.SetInitialSortMode(EColumnSortMode::Descending);
+
+	return ColumnRef;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateRootPercentageInclusiveTimeColumn()
+{
+	TSharedRef<FTimersTableColumn> ColumnRef = MakeShared<FTimersTableColumn>(FTimersViewColumns::RootPercentageInclusiveTimeColumnID);
+	FTimersTableColumn& Column = *ColumnRef;
+
+	Column.SetShortName(LOCTEXT("RootPercentageInclusiveTime_ColumnName", "% Root"));
+	Column.SetTitleName(LOCTEXT("RootPercentageInclusiveTime_ColumnTitle", "Total Inclusive Time / Root's Total Inclusive Time (%)"));
+
+	FText Description = LOCTEXT("RootPercentageInclusiveTime_ColumnDesc", "Percentage of total inclusive duration (the selected timer relative to the root timer)");
+	Column.SetDescription(ETimerAggregationMode::Instance, Description);
+	Column.SetDescription(ETimerAggregationMode::GameFrame, Description);
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame, Description);
+
+	Column.SetFlags(ETableColumnFlags::CanBeHidden |
+		ETableColumnFlags::ShouldBeVisible |
+		ETableColumnFlags::CanBeFiltered);
+
+	Column.SetHorizontalAlignment(HAlign_Right);
+	Column.SetInitialWidth(PercentageColumnInitialWidth);
+
+	Column.SetDataType(ETableCellDataType::Double);
+	Column.SetAggregation(ETableColumnAggregation::Sum);
+
+	class FRootPercentageInclusiveTimeValueGetter : public FTableCellValueGetter
+	{
+	public:
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		{
+			ensure(Column.GetId() == FTimersViewColumns::RootPercentageInclusiveTimeColumnID);
+			if (Node.Is<FTimerNode>())
+			{
+				const FTimerNode& TimerNode = Node.As<FTimerNode>();
+				FBaseTreeNodePtr RootNode = TimerNode.GetParent();
+				while (RootNode.IsValid() && RootNode->GetParent().IsValid())
+				{
+					RootNode = RootNode->GetParent();
+				}
+				if (RootNode.IsValid() && RootNode->Is<FTimerNode>())
+				{
+					const double RootTime = RootNode->As<FTimerNode>().GetAggregatedStats().TotalInclusiveTime;
+					if (RootTime > 0.0)
+					{
+						const double Time = TimerNode.GetAggregatedStats().TotalInclusiveTime;
+						return TOptional<FTableCellValue>(FTableCellValue(Time / RootTime));
+					}
+				}
+			}
+			return TOptional<FTableCellValue>();
+		}
+	};
+
+	TSharedRef<ITableCellValueGetter> Getter = MakeShared<FRootPercentageInclusiveTimeValueGetter>();
+	Column.SetValueGetter(Getter);
+
+	TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FDoubleValueFormatterAsPercent>();
+	Column.SetValueFormatter(Formatter);
+
+	//TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByDoubleValue>(ColumnRef);
+	TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FTimerNodeSortingByTotalInclusiveTime>(ColumnRef);
+	Column.SetValueSorter(Sorter);
+	Column.SetInitialSortMode(EColumnSortMode::Descending);
+
+	return ColumnRef;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateMaxInclusiveTimeColumn()
 {
 	TSharedRef<FTimersTableColumn> ColumnRef = MakeShared<FTimersTableColumn>(FTimersViewColumns::MaxInclusiveTimeColumnID);
@@ -494,16 +651,16 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateMaxInclusiveTimeColumn(
 	Column.SetShortName(LOCTEXT("MaxInclusiveTime_ColumnName", "I.Max"));
 	Column.SetTitleName(LOCTEXT("MaxInclusiveTime_ColumnTitle", "Max Inclusive Time (ms)"));
 
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count,
+	Column.SetDescription(ETimerAggregationMode::Instance,
 		LOCTEXT("MaxInclusiveTime_ColumnDesc",
 			"Maximum inclusive duration of selected timer's instances, in milliseconds"));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game,
+	Column.SetDescription(ETimerAggregationMode::GameFrame,
 		LOCTEXT("MaxInclusiveTime_GameFrameColumnDesc",
 			"Game Frame Maximum Inclusive Duration\n"
 			"Inclusive duration is computed for a single frame as the sum of inclusive duration of all instances of the timer in the respective frame.\n"
 			"The maximum is selected from these per-frame inclusive durations.\n"
 			"Unit is milliseconds."));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering,
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame,
 		LOCTEXT("MaxInclusiveTime_RenderingFrameColumnDesc",
 			"Rendering Frame Maximum Inclusive Duration\n"
 			"Inclusive duration is computed for a single frame as the sum of inclusive duration of all instances of the timer in the respective frame.\n"
@@ -553,16 +710,16 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateAverageInclusiveTimeCol
 	Column.SetShortName(LOCTEXT("AvgInclusiveTime_ColumnName", "I.Avg"));
 	Column.SetTitleName(LOCTEXT("AvgInclusiveTime_ColumnTitle", "Average Inclusive Time (ms)"));
 
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count,
+	Column.SetDescription(ETimerAggregationMode::Instance,
 		LOCTEXT("AvgInclusiveTime_ColumnDesc",
 			"Average inclusive duration of selected timer's instances, in milliseconds"));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game,
+	Column.SetDescription(ETimerAggregationMode::GameFrame,
 		LOCTEXT("AvgInclusiveTime_GameFrameColumnDesc",
 			"Game Frame Average Inclusive Duration\n"
 			"Inclusive duration is computed for a single frame as the sum of inclusive duration of all instances of the timer in the respective frame.\n"
 			"The average is computed from these per-frame inclusive durations.\n"
 			"Unit is milliseconds."));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering,
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame,
 		LOCTEXT("AvgInclusiveTime_RenderingFrameColumnDesc",
 			"Rendering Frame Average Inclusive Duration\n"
 			"Inclusive duration is computed for a single frame as the sum of inclusive duration of all instances of the timer in the respective frame.\n"
@@ -612,16 +769,16 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateMedianInclusiveTimeColu
 	Column.SetShortName(LOCTEXT("MedInclusiveTime_ColumnName", "I.Med"));
 	Column.SetTitleName(LOCTEXT("MedInclusiveTime_ColumnTitle", "Median Inclusive Time (ms)"));
 
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count,
+	Column.SetDescription(ETimerAggregationMode::Instance,
 		LOCTEXT("MedInclusiveTime_ColumnDesc",
 			"Median inclusive duration of selected timer's instances, in milliseconds"));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game,
+	Column.SetDescription(ETimerAggregationMode::GameFrame,
 		LOCTEXT("MedInclusiveTime_GameFrameColumnDesc",
 			"Game Frame Median Inclusive Duration\n"
 			"Inclusive duration is computed for a single frame as the sum of inclusive duration of all instances of the timer in the respective frame.\n"
 			"The median is computed from these per-frame inclusive durations.\n"
 			"Unit is milliseconds."));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering,
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame,
 		LOCTEXT("MedInclusiveTime_RenderingFrameColumnDesc",
 			"Rendering Frame Median Inclusive Duration\n"
 			"Inclusive duration is computed for a single frame as the sum of inclusive duration of all instances of the timer in the respective frame.\n"
@@ -671,16 +828,16 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateMinInclusiveTimeColumn(
 	Column.SetShortName(LOCTEXT("MinInclusiveTime_ColumnName", "I.Min"));
 	Column.SetTitleName(LOCTEXT("MinInclusiveTime_ColumnTitle", "Min Inclusive Time (ms)"));
 
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count,
+	Column.SetDescription(ETimerAggregationMode::Instance,
 		LOCTEXT("MinInclusiveTime_ColumnDesc",
 			"Minimum inclusive duration of selected timer's instances, in milliseconds"));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game,
+	Column.SetDescription(ETimerAggregationMode::GameFrame,
 		LOCTEXT("MinInclusiveTime_GameFrameColumnDesc",
 			"Game Frame Minimum Inclusive Duration\n"
 			"Inclusive duration is computed for a single frame as the sum of inclusive duration of all instances of the timer in the respective frame.\n"
 			"The minimum is selected from these per-frame inclusive durations.\n"
 			"Unit is milliseconds."));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering,
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame,
 		LOCTEXT("MinInclusiveTime_RenderingFrameColumnDesc",
 			"Rendering Frame Minimum Inclusive Duration\n"
 			"Inclusive duration is computed for a single frame as the sum of inclusive duration of all instances of the timer in the respective frame.\n"
@@ -733,9 +890,9 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateTotalExclusiveTimeColum
 	Column.SetTitleName(LOCTEXT("TotalExclusiveTime_ColumnTitle", "Total Exclusive Time"));
 
 	FText Description = LOCTEXT("TotalExclusiveTime_ColumnDesc", "Total exclusive duration of selected timer's instances");
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count, Description);
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game, Description);
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering, Description);
+	Column.SetDescription(ETimerAggregationMode::Instance, Description);
+	Column.SetDescription(ETimerAggregationMode::GameFrame, Description);
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame, Description);
 
 	Column.SetFlags(ETableColumnFlags::CanBeHidden |
 					ETableColumnFlags::ShouldBeVisible |
@@ -774,6 +931,65 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateTotalExclusiveTimeColum
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+TSharedRef<FTableColumn> FTimersViewColumnFactory::CreatePercentageExclusiveInclusiveTimeColumn()
+{
+	TSharedRef<FTimersTableColumn> ColumnRef = MakeShared<FTimersTableColumn>(FTimersViewColumns::PercentageExclusiveInclusiveTimeColumnID);
+	FTimersTableColumn& Column = *ColumnRef;
+
+	Column.SetShortName(LOCTEXT("PercentageExclusiveInclusiveTime_ColumnName", "Excl/Incl"));
+	Column.SetTitleName(LOCTEXT("PercentageExclusiveInclusiveTime_ColumnTitle", "Total Exclusive Time / Total Inclusive Time (%)"));
+
+	FText Description = LOCTEXT("PercentageExclusiveInclusiveTime_ColumnDesc", "Percentage of total exclusive duration from the total inclusive duration");
+	Column.SetDescription(ETimerAggregationMode::Instance, Description);
+	Column.SetDescription(ETimerAggregationMode::GameFrame, Description);
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame, Description);
+
+	Column.SetFlags(ETableColumnFlags::CanBeHidden |
+		//ETableColumnFlags::ShouldBeVisible |
+		ETableColumnFlags::CanBeFiltered);
+
+	Column.SetHorizontalAlignment(HAlign_Right);
+	Column.SetInitialWidth(PercentageColumnInitialWidth);
+
+	Column.SetDataType(ETableCellDataType::Double);
+	Column.SetAggregation(ETableColumnAggregation::Sum);
+
+	class FPercentageExclusiveInclusiveTimeValueGetter : public FTableCellValueGetter
+	{
+	public:
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		{
+			ensure(Column.GetId() == FTimersViewColumns::PercentageExclusiveInclusiveTimeColumnID);
+			if (Node.Is<FTimerNode>())
+			{
+				const FTimerNode& TimerNode = Node.As<FTimerNode>();
+				const double InclTime = TimerNode.GetAggregatedStats().TotalInclusiveTime;
+				if (InclTime > 0.0)
+				{
+					const double ExclTime = TimerNode.GetAggregatedStats().TotalExclusiveTime;
+					return TOptional<FTableCellValue>(FTableCellValue(ExclTime / InclTime));
+				}
+			}
+			return TOptional<FTableCellValue>();
+		}
+	};
+
+	TSharedRef<ITableCellValueGetter> Getter = MakeShared<FPercentageExclusiveInclusiveTimeValueGetter>();
+	Column.SetValueGetter(Getter);
+
+	TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FDoubleValueFormatterAsPercent>();
+	Column.SetValueFormatter(Formatter);
+
+	//TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByDoubleValue>(ColumnRef);
+	TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FTimerNodeSortingByTotalExclusiveTime>(ColumnRef);
+	Column.SetValueSorter(Sorter);
+	Column.SetInitialSortMode(EColumnSortMode::Descending);
+
+	return ColumnRef;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateMaxExclusiveTimeColumn()
 {
 	TSharedRef<FTimersTableColumn> ColumnRef = MakeShared<FTimersTableColumn>(FTimersViewColumns::MaxExclusiveTimeColumnID);
@@ -782,16 +998,16 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateMaxExclusiveTimeColumn(
 	Column.SetShortName(LOCTEXT("MaxExclusiveTime_ColumnName", "E.Max"));
 	Column.SetTitleName(LOCTEXT("MaxExclusiveTime_ColumnTitle", "Max Exclusive Time (ms)"));
 
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count,
+	Column.SetDescription(ETimerAggregationMode::Instance,
 		LOCTEXT("MaxExclusiveTime_ColumnDesc",
 			"Maximum exclusive duration of selected timer's instances, in milliseconds"));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game,
+	Column.SetDescription(ETimerAggregationMode::GameFrame,
 		LOCTEXT("MaxExclusiveTime_GameFrameColumnDesc",
 			"Game Frame Maximum Exclusive Duration\n"
 			"Exclusive duration is computed for a single frame as the sum of exclusive duration of all instances of the timer in the respective frame.\n"
 			"The maximum is selected from these per-frame exclusive durations.\n"
 			"Unit is milliseconds."));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering,
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame,
 		LOCTEXT("MaxExclusiveTime_RenderingFrameColumnDesc",
 			"Rendering Frame Maximum Exclusive Duration\n"
 			"Exclusive duration is computed for a single frame as the sum of exclusive duration of all instances of the timer in the respective frame.\n"
@@ -841,16 +1057,16 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateAverageExclusiveTimeCol
 	Column.SetShortName(LOCTEXT("AvgExclusiveTime_ColumnName", "E.Avg"));
 	Column.SetTitleName(LOCTEXT("AvgExclusiveTime_ColumnTitle", "Average Exclusive Time (ms)"));
 
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count,
+	Column.SetDescription(ETimerAggregationMode::Instance,
 		LOCTEXT("AvgExclusiveTime_ColumnDesc",
 			"Average exclusive duration of selected timer's instances, in milliseconds"));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game,
+	Column.SetDescription(ETimerAggregationMode::GameFrame,
 		LOCTEXT("AvgExclusiveTime_GameFrameColumnDesc",
 			"Game Frame Average Exclusive Duration\n"
 			"Exclusive duration is computed for a single frame as the sum of exclusive duration of all instances of the timer in the respective frame.\n"
 			"The average is computed from these per-frame exclusive durations.\n"
 			"Unit is milliseconds."));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering,
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame,
 		LOCTEXT("AvgExclusiveTime_RenderingFrameColumnDesc",
 			"Rendering Frame Average Exclusive Duration\n"
 			"Exclusive duration is computed for a single frame as the sum of exclusive duration of all instances of the timer in the respective frame.\n"
@@ -900,16 +1116,16 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateMedianExclusiveTimeColu
 	Column.SetShortName(LOCTEXT("MedExclusiveTime_ColumnName", "E.Med"));
 	Column.SetTitleName(LOCTEXT("MedExclusiveTime_ColumnTitle", "Median Exclusive Time (ms)"));
 
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count,
+	Column.SetDescription(ETimerAggregationMode::Instance,
 		LOCTEXT("MedExclusiveTime_ColumnDesc",
 			"Median exclusive duration of selected timer's instances, in milliseconds"));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game,
+	Column.SetDescription(ETimerAggregationMode::GameFrame,
 		LOCTEXT("MedExclusiveTime_GameFrameColumnDesc",
 			"Game Frame Median Exclusive Duration\n"
 			"Exclusive duration is computed for a single frame as the sum of exclusive duration of all instances of the timer in the respective frame.\n"
 			"The median is computed from these per-frame exclusive durations.\n"
 			"Unit is milliseconds."));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering,
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame,
 		LOCTEXT("MedExclusiveTime_RenderingFrameColumnDesc",
 			"Rendering Frame Median Exclusive Duration\n"
 			"Exclusive duration is computed for a single frame as the sum of exclusive duration of all instances of the timer in the respective frame.\n"
@@ -959,16 +1175,16 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateMinExclusiveTimeColumn(
 	Column.SetShortName(LOCTEXT("MinExclusiveTime_ColumnName", "E.Min"));
 	Column.SetTitleName(LOCTEXT("MinExclusiveTime_ColumnTitle", "Min Exclusive Time (ms)"));
 
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Count,
+	Column.SetDescription(ETimerAggregationMode::Instance,
 		LOCTEXT("MinExclusiveTime_ColumnDesc",
 			"Minimum exclusive duration of selected timer's instances, in milliseconds"));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Game,
+	Column.SetDescription(ETimerAggregationMode::GameFrame,
 		LOCTEXT("MinExclusiveTime_GameFrameColumnDesc",
 			"Game Frame Minimum Exclusive Duration\n"
 			"Exclusive duration is computed for a single frame as the sum of exclusive duration of all instances of the timer in the respective frame.\n"
 			"The minimum is selected from these per-frame exclusive durations.\n"
 			"Unit is milliseconds."));
-	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering,
+	Column.SetDescription(ETimerAggregationMode::RenderingFrame,
 		LOCTEXT("MinExclusiveTime_RenderingFrameColumnDesc",
 			"Rendering Frame Minimum Exclusive Duration\n"
 			"Exclusive duration is computed for a single frame as the sum of exclusive duration of all instances of the timer in the respective frame.\n"

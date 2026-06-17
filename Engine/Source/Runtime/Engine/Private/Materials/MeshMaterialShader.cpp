@@ -13,7 +13,7 @@
 static void PrepareMeshMaterialShaderCompileJob(EShaderPlatform Platform,
 	EShaderPermutationFlags PermutationFlags,
 	const FMaterial* Material,
-	const FMaterialShaderMapId& MaterialShaderMapId,
+	const FMaterialCompilationOutput& CompilationOutput,
 	FSharedShaderCompilerEnvironment* MaterialEnvironment,
 	const FShaderPipelineType* ShaderPipeline,
 	const FString& DebugGroupName,
@@ -37,7 +37,7 @@ static void PrepareMeshMaterialShaderCompileJob(EShaderPlatform Platform,
 		NewJob->bErrorsAreLikelyToBeCode = true;
 	}
 
-	const FMaterialShaderParameters MaterialParameters(Material);
+	const FCompilationShaderParameters MaterialParameters(Material, CompilationOutput);
 
 	// apply the vertex factory changes to the compile environment
 	check(VertexFactoryType);
@@ -48,7 +48,7 @@ static void PrepareMeshMaterialShaderCompileJob(EShaderPlatform Platform,
 	//update material shader stats
 	UpdateMaterialShaderCompilingStats(Material);
 
-	UE_LOG(LogShaders, Verbose, TEXT("			%s"), ShaderType->GetName());
+	UE_LOGF(LogShaders, Verbose, "			%ls", ShaderType->GetName());
 
 	// Allow the shader type to modify the compile environment.
 	ShaderType->SetupCompileEnvironment(Platform, MaterialParameters, VertexFactoryType, Key.PermutationId, PermutationFlags, ShaderEnvironment);
@@ -86,7 +86,7 @@ void FMeshMaterialShaderType::BeginCompileShader(
 	EShaderPlatform Platform,
 	EShaderPermutationFlags PermutationFlags,
 	const FMaterial* Material,
-	const FMaterialShaderMapId& ShaderMapId,
+	const FMaterialCompilationOutput& CompilationOutput,
 	FSharedShaderCompilerEnvironment* MaterialEnvironment,
 	const FVertexFactoryType* VertexFactoryType,
 	TArray<FShaderCommonCompileJobPtr>& NewJobs,
@@ -94,10 +94,10 @@ void FMeshMaterialShaderType::BeginCompileShader(
 	const TCHAR* DebugDescription,
 	const TCHAR* DebugExtension) const
 {
-	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(ShaderMapJobId, FShaderCompileJobKey(this, VertexFactoryType, PermutationId), Priority);
+	FShaderCompileJob* NewJob = GShaderCompilingManager->PrepareShaderCompileJob(ShaderMapJobId, FShaderCompileJobKey(this, Platform, VertexFactoryType, PermutationId), Priority);
 	if (NewJob)
 	{
-		PrepareMeshMaterialShaderCompileJob(Platform, PermutationFlags, Material, ShaderMapId, MaterialEnvironment, nullptr, DebugGroupName, DebugDescription, DebugExtension, NewJob);
+		PrepareMeshMaterialShaderCompileJob(Platform, PermutationFlags, Material, CompilationOutput, MaterialEnvironment, nullptr, DebugGroupName, DebugDescription, DebugExtension, NewJob);
 		NewJobs.Add(FShaderCommonCompileJobPtr(NewJob));
 	}
 }
@@ -109,7 +109,7 @@ void FMeshMaterialShaderType::BeginCompileShaderPipeline(
 	EShaderPlatform Platform,
 	EShaderPermutationFlags PermutationFlags,
 	const FMaterial* Material,
-	const FMaterialShaderMapId& ShaderMapId,
+	const FMaterialCompilationOutput& CompilationOutput,
 	FSharedShaderCompilerEnvironment* MaterialEnvironment,
 	const FVertexFactoryType* VertexFactoryType,
 	const FShaderPipelineType* ShaderPipeline,
@@ -119,15 +119,15 @@ void FMeshMaterialShaderType::BeginCompileShaderPipeline(
 	const TCHAR* DebugExtension)
 {
 	check(ShaderPipeline);
-	UE_LOG(LogShaders, Verbose, TEXT("	Pipeline: %s"), ShaderPipeline->GetName());
+	UE_LOGF(LogShaders, Verbose, "	Pipeline: %ls", ShaderPipeline->GetName());
 
 	// Add all the jobs as individual first, then add the dependencies into a pipeline job
-	auto* NewPipelineJob = GShaderCompilingManager->PreparePipelineCompileJob(ShaderMapJobId, FShaderPipelineCompileJobKey(ShaderPipeline, VertexFactoryType, PermutationId), Priority);
+	auto* NewPipelineJob = GShaderCompilingManager->PreparePipelineCompileJob(ShaderMapJobId, FShaderPipelineCompileJobKey(ShaderPipeline, Platform, VertexFactoryType, PermutationId), Priority);
 	if (NewPipelineJob)
 	{
 		for (FShaderCompileJob* StageJob : NewPipelineJob->StageJobs)
 		{
-			PrepareMeshMaterialShaderCompileJob(Platform, PermutationFlags, Material, ShaderMapId, MaterialEnvironment, ShaderPipeline, DebugGroupName, DebugDescription, DebugExtension, StageJob);
+			PrepareMeshMaterialShaderCompileJob(Platform, PermutationFlags, Material, CompilationOutput, MaterialEnvironment, ShaderPipeline, DebugGroupName, DebugDescription, DebugExtension, StageJob);
 		}
 		NewJobs.Add(FShaderCommonCompileJobPtr(NewPipelineJob));
 	}
@@ -150,14 +150,9 @@ static inline FString GetJobName(const FShaderCompileJob* SingleJob, const FShad
 	return String;
 }
 
-/**
- * Either creates a new instance of this type or returns an equivalent existing shader.
- * @param Material - The material to link the shader with.
- * @param CurrentJob - Compile job that was enqueued by BeginCompileShader.
- */
 FShader* FMeshMaterialShaderType::FinishCompileShader( 
 	const FUniformExpressionSet& UniformExpressionSet, 
-	const FSHAHash& MaterialShaderMapHash,
+	uint64 MaterialShaderMapHash,
 	const FShaderCompileJob& CurrentJob,
 	const FShaderPipelineType* ShaderPipelineType,
 	const FString& InDebugDescription) const
@@ -225,78 +220,4 @@ void FMeshMaterialShaderType::SetupCompileEnvironment(EShaderPlatform Platform, 
 	FShaderType::ModifyCompilationEnvironment(FMeshMaterialShaderPermutationParameters(Platform, MaterialParameters, VertexFactoryType, PermutationId, Flags), Environment);
 }
 
-void FMeshMaterialShaderMap::LoadMissingShadersFromMemory(
-	const FSHAHash& MaterialShaderMapHash, 
-	const FMaterial* Material, 
-	EShaderPlatform InPlatform)
-{
-#if 0
-	for (TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList());ShaderTypeIt;ShaderTypeIt.Next())
-	{
-		FMeshMaterialShaderType* ShaderType = ShaderTypeIt->GetMeshMaterialShaderType();
-		const int32 PermutationCount = ShaderType ? ShaderType->GetPermutationCount() : 0;
-		for (int32 PermutationId = 0; PermutationId < PermutationCount; ++PermutationId)
-		{
-			if (ShouldCacheMeshShader(ShaderType, InPlatform, Material, VertexFactoryType, PermutationId) && !HasShader((FShaderType*)ShaderType, PermutationId))
-			{
-				const FShaderKey ShaderKey(MaterialShaderMapHash, nullptr, VertexFactoryType, PermutationId, InPlatform);
-				FShader* FoundShader = ((FShaderType*)ShaderType)->FindShaderByKey(ShaderKey);
-
-				if (FoundShader)
-				{
-					AddShader((FShaderType*)ShaderType, PermutationId, FoundShader);
-				}
-			}
-		}
-	}
-
-	// Try to find necessary FShaderPipelineTypes in memory
-	for (TLinkedList<FShaderPipelineType*>::TIterator ShaderPipelineIt(FShaderPipelineType::GetTypeList());ShaderPipelineIt;ShaderPipelineIt.Next())
-	{
-		const FShaderPipelineType* PipelineType = *ShaderPipelineIt;
-		if (PipelineType && PipelineType->IsMeshMaterialTypePipeline() && !HasShaderPipeline(PipelineType))
-		{
-			auto& Stages = PipelineType->GetStages();
-			int32 NumShaders = 0;
-			for (const FShaderType* Shader : Stages)
-			{
-				FMeshMaterialShaderType* ShaderType = (FMeshMaterialShaderType*)Shader->GetMeshMaterialShaderType();
-				if (ShaderType && ShouldCacheMeshShader(ShaderType, InPlatform, Material, VertexFactoryType, kUniqueShaderPermutationId))
-				{
-					++NumShaders;
-				}
-				else
-				{
-					break;
-				}
-			}
-
-			if (NumShaders == Stages.Num())
-			{
-				TArray<FShader*> ShadersForPipeline;
-				for (auto* Shader : Stages)
-				{
-					FMeshMaterialShaderType* ShaderType = (FMeshMaterialShaderType*)Shader->GetMeshMaterialShaderType();
-					if (!HasShader(ShaderType, kUniqueShaderPermutationId))
-					{
-						const FShaderKey ShaderKey(MaterialShaderMapHash, PipelineType->ShouldOptimizeUnusedOutputs(InPlatform) ? PipelineType : nullptr, VertexFactoryType, kUniqueShaderPermutationId, InPlatform);
-						FShader* FoundShader = ShaderType->FindShaderByKey(ShaderKey);
-						if (FoundShader)
-						{
-							AddShader(ShaderType, kUniqueShaderPermutationId, FoundShader);
-							ShadersForPipeline.Add(FoundShader);
-						}
-					}
-				}
-
-				if (ShadersForPipeline.Num() == NumShaders && !HasShaderPipeline(PipelineType))
-				{
-					auto* Pipeline = new FShaderPipeline(PointerTable, PipelineType, ShadersForPipeline);
-					AddShaderPipeline(PipelineType, Pipeline);
-				}
-			}
-		}
-	}
-#endif
-}
 #endif // WITH_EDITOR

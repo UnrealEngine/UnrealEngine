@@ -101,7 +101,7 @@ public:
 	/**
 	 * Destructor
 	 */
-	virtual ~FAndroidTargetPlatformSettings(){}
+	virtual ~FAndroidTargetPlatformSettings()= default;
 
 	virtual bool SupportsTextureFormatCategory(EAndroidTextureFormatCategory Category) const
 	{
@@ -118,6 +118,11 @@ public:
 		GConfig->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bEnableRayTracing"), bEnableRayTracing, GEngineIni);
 
 		return bEnableRayTracing;
+	}
+
+	virtual ERayTracingRuntimeMode GetRayTracingMode() const override
+	{
+		return UsesRayTracing() ? ERayTracingRuntimeMode::Inline : ERayTracingRuntimeMode::Disabled;
 	}
 
 #if WITH_ENGINE

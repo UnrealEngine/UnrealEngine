@@ -12,6 +12,13 @@
 
 #include <initializer_list>
 
+static TAutoConsoleVariable<bool> CVarRDGBarrierPass(
+	TEXT("r.RDG.BarrierPass"),
+	true,
+	TEXT("Whether to allow AddBarrierPass. AddBarrierPass is only used on plaforms which don't support split barriers and allows to manually batch barriers for optimal GPU dispatch overlap."),
+	ECVF_RenderThreadSafe
+);
+
 void ClearUnusedGraphResourcesImpl(
 	const FShaderParameterBindings& ShaderBindings,
 	const FShaderParametersMetadata* ParametersMetadata,
@@ -35,7 +42,8 @@ void ClearUnusedGraphResourcesImpl(
 			Type == UBMT_RDG_TEXTURE_NON_PIXEL_SRV ||
 			Type == UBMT_RDG_TEXTURE_UAV ||
 			Type == UBMT_RDG_BUFFER_SRV ||
-			Type == UBMT_RDG_BUFFER_UAV)
+			Type == UBMT_RDG_BUFFER_UAV ||
+			Type == UBMT_RESOURCE_COLLECTION)
 		{
 			const TMemoryImageArray<FShaderParameterBindings::FResourceParameter>& ResourceParameters = ShaderBindings.ResourceParameters;
 			const int32 ShaderResourceCount = ResourceParameters.Num();
@@ -120,7 +128,8 @@ void ClearUnusedGraphResourcesImpl(
 			Type == UBMT_RDG_TEXTURE_NON_PIXEL_SRV ||
 			Type == UBMT_RDG_TEXTURE_UAV ||
 			Type == UBMT_RDG_BUFFER_SRV ||
-			Type == UBMT_RDG_BUFFER_UAV)
+			Type == UBMT_RDG_BUFFER_UAV ||
+			Type == UBMT_RESOURCE_COLLECTION)
 		{
 			for (int32 Index = 0; Index < ShaderBindingsList.Num(); ++Index)
 			{
@@ -332,13 +341,21 @@ RENDERCORE_API void AddDrawTexturePass(
 		{
 			const int32 SourceMipIndex = MipIndex + DrawInfo.SourceMipIndex;
 			const int32 DestMipIndex = MipIndex + DrawInfo.DestMipIndex;
+			FRDGTextureSRVDesc SRVDesc = FRDGTextureSRVDesc::CreateForMipLevel(InputTexture, SourceMipIndex);
+
+			// CreateForMipLevel leaves NumArraySlices at ArraySize for array sources; narrow to the single slice we
+			// bind so FirstArraySlice + NumArraySlices stays in range, and view as Texture2D to match FDrawTexturePS.
+			if (InputTexture->Desc.IsTextureArray())
+			{
+				SRVDesc.NumArraySlices = 1;
+				SRVDesc.DimensionOverride = ETextureDimension::Texture2D;
+			}
 
 			for (uint32 SliceIndex = 0; SliceIndex < DrawInfo.NumSlices; ++SliceIndex)
 			{
 				const int32 SourceSliceIndex = SliceIndex + DrawInfo.SourceSliceIndex;
 				const int32 DestSliceIndex = SliceIndex + DrawInfo.DestSliceIndex;
 
-				FRDGTextureSRVDesc SRVDesc = FRDGTextureSRVDesc::CreateForMipLevel(InputTexture, SourceMipIndex);
 				SRVDesc.FirstArraySlice = SourceSliceIndex;
 
 				auto* PassParameters = GraphBuilder.AllocParameters<FDrawTexturePS::FParameters>();
@@ -1022,3 +1039,20 @@ TRefCountPtr<FRDGPooledBuffer> AllocatePooledBufferCurrentLLMTag(FRHICommandList
 	return RDGPooledBuffer;
 }
 #endif
+
+BEGIN_SHADER_PARAMETER_STRUCT(FBarrierPassParameters, )
+	RDG_TEXTURE_ACCESS_ARRAY(Textures)
+	RDG_BUFFER_ACCESS_ARRAY(Buffers)
+END_SHADER_PARAMETER_STRUCT()
+
+void AddBarrierPass(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, FRDGTextureAccessArray Textures, FRDGBufferAccessArray Buffers)
+{
+	// Skip adding the barrier pass when split barriers are supported, as they intrinsically support overlap.
+	if (!GRHIGlobals.SupportsSplitBarriers && CVarRDGBarrierPass.GetValueOnRenderThread())
+	{
+		FBarrierPassParameters* Parameters = GraphBuilder.AllocParameters<FBarrierPassParameters>();
+		Parameters->Textures = MoveTemp(Textures);
+		Parameters->Buffers  = MoveTemp(Buffers);
+		GraphBuilder.AddPass(RDG_EVENT_NAME("BarrierPass"), Parameters, ERDGPassFlags::NeverCull | PassFlags, [&Parameters](FRDGAsyncTask, FRHICommandList& RHICmdList) {});
+	}
+}

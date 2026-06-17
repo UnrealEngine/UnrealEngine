@@ -1,39 +1,47 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/AnimNextGraphInstance.h"
+#include "Graph/AnimNextGraphInstance.h"
 
 #include "AnimNextAnimGraphStats.h"
 #include "ObjectTrace.h"
-#include "UAFRigVMComponent.h"
+#include "UAFAnimGraphInitializerComponent.h"
+#include "Factory/AnimNextFactoryParams.h"
+#include "Graph/AnimGraphTaskContext.h"
+#include "Script/UAFRigVMComponent.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextGraphContextData.h"
 #include "Graph/AnimNextGraphLatentPropertiesContextData.h"
 #include "TraitCore/ExecutionContext.h"
-#include "Graph/GC_GraphInstanceComponent.h"
 #include "Graph/RigUnit_AnimNextShimRoot.h"
 #include "Graph/RigVMTrait_AnimNextPublicVariables.h"
 #include "Logging/StructuredLog.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
+#include "TraitCore/NodeInstance.h"
+#include "TraitInterfaces/IGarbageCollection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextGraphInstance)
 
 DEFINE_STAT(STAT_AnimNext_Graph_RigVM);
 
 FAnimNextGraphInstance::FAnimNextGraphInstance()
+	: FUAFAssetInstance(StaticStruct())
+	, GCHandler(*this)
 {
 }
 
 FAnimNextGraphInstance::~FAnimNextGraphInstance()
 {
-	TRACE_INSTANCE_LIFETIME_END(ModuleInstance ? ModuleInstance->GetObject() : nullptr, GetUniqueId());
+	TRACE_INSTANCE_LIFETIME_END(ModuleInstance.IsValid() ? ModuleInstance.Pin()->GetObject() : nullptr, GetUniqueId());
 	Release();
 }
 
 void FAnimNextGraphInstance::Release()
 {
 #if WITH_EDITORONLY_DATA
-	if(const UAnimNextAnimationGraph* Graph = GetAnimationGraph())
+	if(const UUAFAnimGraph* Graph = GetAnimationGraph())
 	{
 		FScopeLock Lock(&Graph->GraphInstancesLock);
 		Graph->GraphInstances.Remove(this);
@@ -46,8 +54,9 @@ void FAnimNextGraphInstance::Release()
 	}
 
 	GraphInstancePtr.Reset();
-	ModuleInstance = nullptr;
+	ModuleInstance.Reset();
 	RootGraphInstance = nullptr;
+	GCHandler.TraitsWithReferences.Reset();
 	ReleaseComponents();
 	Asset = nullptr;
 }
@@ -57,9 +66,9 @@ bool FAnimNextGraphInstance::IsValid() const
 	return GraphInstancePtr.IsValid();
 }
 
-const UAnimNextAnimationGraph* FAnimNextGraphInstance::GetAnimationGraph() const
+const UUAFAnimGraph* FAnimNextGraphInstance::GetAnimationGraph() const
 {
-	return CastChecked<UAnimNextAnimationGraph>(Asset, ECastCheckedType::NullAllowed);
+	return CastChecked<UUAFAnimGraph>(Asset, ECastCheckedType::NullAllowed);
 }
 
 FName FAnimNextGraphInstance::GetEntryPoint() const
@@ -74,7 +83,16 @@ UE::UAF::FWeakTraitPtr FAnimNextGraphInstance::GetGraphRootPtr() const
 
 FAnimNextModuleInstance* FAnimNextGraphInstance::GetModuleInstance() const
 {
-	return ModuleInstance;
+	return ModuleInstance.Pin().Get();
+}
+
+FUAFWeakSystemReference FAnimNextGraphInstance::GetModuleInstanceReference() const
+{
+	if(TSharedPtr<FAnimNextModuleInstance> PinnedModuleInstance = ModuleInstance.Pin())
+	{
+		return FUAFWeakSystemReference(PinnedModuleInstance->GetReference());
+	}
+	return FUAFWeakSystemReference();
 }
 
 FAnimNextGraphInstance* FAnimNextGraphInstance::GetParentGraphInstance() const
@@ -85,7 +103,7 @@ FAnimNextGraphInstance* FAnimNextGraphInstance::GetParentGraphInstance() const
 	}
 	else
 	{
-		return static_cast<FAnimNextGraphInstance*>(HostInstance);
+		return static_cast<FAnimNextGraphInstance*>(HostInstance.Pin().Get());
 	}
 }
 
@@ -94,14 +112,14 @@ FAnimNextGraphInstance* FAnimNextGraphInstance::GetRootGraphInstance() const
 	return RootGraphInstance;
 }
 
-bool FAnimNextGraphInstance::UsesAnimationGraph(const UAnimNextAnimationGraph* InAnimationGraph) const
+bool FAnimNextGraphInstance::UsesAnimationGraph(const UUAFAnimGraph* InAnimationGraph) const
 {
 	return GetAnimationGraph() == InAnimationGraph;
 }
 
 bool FAnimNextGraphInstance::UsesEntryPoint(FName InEntryPoint) const
 {
-	if(const UAnimNextAnimationGraph* AnimationGraph = GetAnimationGraph())
+	if(const UUAFAnimGraph* AnimationGraph = GetAnimationGraph())
 	{
 		if(InEntryPoint == NAME_None)
 		{
@@ -128,7 +146,7 @@ void FAnimNextGraphInstance::MarkAsUpdated()
 	bHasUpdatedOnce = true;
 }
 
-void FAnimNextGraphInstance::ExecuteLatentPins(const TConstArrayView<UE::UAF::FLatentPropertyHandle>& LatentHandles, void* DestinationBasePtr, bool bIsFrozen, bool bJustBecameRelevant)
+void FAnimNextGraphInstance::ExecuteLatentPins(const TConstArrayView<UE::UAF::FLatentPropertyHandle>& LatentHandles, void* DestinationBasePtr, float DeltaTime, bool bIsFrozen, bool bJustBecameRelevant)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Graph_RigVM);
 
@@ -137,21 +155,11 @@ void FAnimNextGraphInstance::ExecuteLatentPins(const TConstArrayView<UE::UAF::FL
 		return;
 	}
 
-	if (URigVM* VM = GetAnimationGraph()->RigVM)
+	FUAFRigVMComponent* RigVMComponent = TryGetComponent<FUAFRigVMComponent>();
+	if (ensure(RigVMComponent))
 	{
-		FUAFRigVMComponent& RigVMComponent = GetComponent<FUAFRigVMComponent>();
-		FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
-		FAnimNextExecuteContext& AnimNextContext = ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
-		if (ModuleInstance)
-		{
-			AnimNextContext.SetOwningObject(ModuleInstance->GetObject());
-		}
-
-		// Insert our context data for the scope of execution
-		FAnimNextGraphLatentPropertiesContextData ContextData(ModuleInstance, this, LatentHandles, DestinationBasePtr, bIsFrozen, bJustBecameRelevant);
-		UE::UAF::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
-
-		VM->ExecuteVM(ExtendedExecuteContext, FRigUnit_AnimNextShimRoot::EventName);
+		FAnimNextGraphLatentPropertiesContextData ContextData( *this, LatentHandles, DestinationBasePtr, DeltaTime, bIsFrozen, bJustBecameRelevant);
+		RigVMComponent->StaticCallEvent(*RigVMComponent, ContextData);
 	}
 }
 
@@ -194,6 +202,88 @@ void FAnimNextGraphInstance::CopyVariablesToLatentPins(const TConstArrayView<UE:
 	}
 }
 
+void FAnimNextGraphInstance::AllocateVariablesInternal(const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, TWeakPtr<FAnimNextGraphInstance> InParentGraphInstance)
+{
+	using namespace UE::UAF;
+	
+	check(AllocationState >= EAllocationState::PreAllocated);
+
+	if (AllocationState >= EAllocationState::VariablesAllocated)
+	{
+		// Nothing to do, already allocated variables
+		return;
+	}
+
+	if (InParentGraphInstance.IsValid())
+	{
+		HostInstance = InParentGraphInstance;
+		RootGraphInstance = InParentGraphInstance.Pin()->GetRootGraphInstance();
+	}
+	else
+	{
+		HostInstance = ModuleInstance;
+		RootGraphInstance = this;
+	}
+
+	auto FindInitializerComponent = [](const TInstancedStruct<FUAFAssetInstanceComponent>& InComponent)
+	{
+		return InComponent.GetScriptStruct() == FUAFAnimGraphInitializerComponent::StaticStruct();
+	};
+
+	TInstancedStruct<FUAFAssetInstanceComponent> InitializerStruct;
+	int32 InitializerComponentIndex = Components.IndexOfByPredicate(FindInitializerComponent);
+	if (InitializerComponentIndex != INDEX_NONE)
+	{
+		InitializerStruct = MoveTemp(Components[InitializerComponentIndex]);
+		Components.RemoveAt(InitializerComponentIndex, EAllowShrinking::No);
+	}
+
+	// Copy any built-in components from the asset
+	CopyDefaultComponents();
+
+	// Set up variable's data
+	InitializeVariables(InOverrides);
+
+	// Bind components now variables are set up
+	BindDefaultComponents();
+
+	// Flush any initialization tasks we have
+	if (InitializerStruct.IsValid())
+	{
+		const FUAFAnimGraphInitializerComponent& InitializerComponent = InitializerStruct.Get<FUAFAnimGraphInitializerComponent>();
+		InitializerComponent.FactoryParams.InitializeInstance(*this);
+		for (const FUniqueAnimGraphTask& Task : InitializerComponent.TaskQueue)
+		{
+			Task(FAnimGraphTaskContext(*this));
+		}
+	}
+
+	AllocationState = EAllocationState::VariablesAllocated;
+}
+
+void FAnimNextGraphInstance::AllocateGraphInternal()
+{
+	check(AllocationState >= EAllocationState::VariablesAllocated);
+
+	if (AllocationState == EAllocationState::Allocated)
+	{
+		// Nothing to do, already allocated
+		return;
+	}
+
+	// Verify the resolved entry point
+	const FAnimNextTraitHandle ResolvedRootTraitHandle = GetAnimationGraph()->ResolvedRootTraitHandles.FindRef(EntryPoint);
+	if (!ensure(ResolvedRootTraitHandle.IsValid()))
+	{
+		return;
+	}
+
+	UE::UAF::FExecutionContext Context(*this);
+	GraphInstancePtr = Context.AllocateNodeInstance(*this, ResolvedRootTraitHandle);
+
+	AllocationState = EAllocationState::Allocated;
+}
+
 #if WITH_EDITORONLY_DATA
 void FAnimNextGraphInstance::Freeze()
 {
@@ -204,13 +294,17 @@ void FAnimNextGraphInstance::Freeze()
 
 	GraphInstancePtr.Reset();
 	ReleaseComponents();
+	GCHandler.TraitsWithReferences.Reset();
 	bHasUpdatedOnce = false;
 }
 
 void FAnimNextGraphInstance::Thaw()
 {
-	if (const UAnimNextAnimationGraph* AnimationGraph = GetAnimationGraph())
+	if (const UUAFAnimGraph* AnimationGraph = GetAnimationGraph())
 	{
+		// Copy any built-in components from the asset
+		CopyDefaultComponents();
+
 		if (Variables.bHasBeenInitialized)
 		{
 			MigrateVariables();
@@ -219,6 +313,9 @@ void FAnimNextGraphInstance::Thaw()
 		{
 			InitializeVariables();
 		}
+
+		// Bind components now variables are set up
+		BindDefaultComponents();
 
 		{
 			UE::UAF::FExecutionContext Context(*this);
@@ -237,3 +334,69 @@ void FAnimNextGraphInstance::Thaw()
 }
 
 #endif
+
+void FAnimNextGraphInstance::RegisterWithGC(const UE::UAF::FWeakTraitPtr& InTraitPtr)
+{
+	GCHandler.TraitsWithReferences.Add(InTraitPtr);
+}
+
+void FAnimNextGraphInstance::UnregisterWithGC(const UE::UAF::FWeakTraitPtr& InTraitPtr)
+{
+	using namespace UE::UAF;
+	
+	const int32 EntryIndex = GCHandler.TraitsWithReferences.IndexOfByPredicate(
+		[&InTraitPtr](const FWeakTraitPtr& TraitPtr)
+		{
+			return TraitPtr == InTraitPtr;
+		});
+
+	if (ensure(EntryIndex != INDEX_NONE))
+	{
+		GCHandler.TraitsWithReferences.RemoveAtSwap(EntryIndex);
+	}
+}
+
+void FAnimNextGraphInstance::RunOrQueueTask(UE::UAF::FUniqueAnimGraphTask&& InTaskFunction)
+{
+	using namespace UE::UAF;
+
+	if (AllocationState == EAllocationState::PreAllocated)
+	{
+		FUAFAnimGraphInitializerComponent& InitializerComponent = GetOrAddComponent<FUAFAnimGraphInitializerComponent>();
+		InitializerComponent.TaskQueue.Add(MoveTemp(InTaskFunction));
+	}
+	else
+	{
+		InTaskFunction(UE::UAF::FAnimGraphTaskContext(*this));
+	}
+}
+
+void FAnimNextGraphInstance::FGCHandler::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	using namespace UE::UAF;
+
+	Collector.AddPropertyReferencesWithStructARO(FAnimNextGraphInstance::StaticStruct(), &Owner);
+
+	FExecutionContext Context;
+	FTraitStackBinding TraitStack;
+	TTraitBinding<IGarbageCollection> GCTrait;
+
+	// TODO: If we kept the entries sorted by graph instance, we could re-use the execution context
+	for (const FWeakTraitPtr& TraitPtr : TraitsWithReferences)
+	{
+		Context.BindTo(TraitPtr);
+
+		if (Context.GetStack(TraitPtr, TraitStack))
+		{
+			if(ensure(TraitStack.GetInterface(GCTrait)))
+			{
+				GCTrait.AddReferencedObjects(Context, Collector);
+			}
+		}
+	}
+}
+
+FString FAnimNextGraphInstance::FGCHandler::GetReferencerName() const
+{
+	return TEXT("UAF Graph Instance");
+}

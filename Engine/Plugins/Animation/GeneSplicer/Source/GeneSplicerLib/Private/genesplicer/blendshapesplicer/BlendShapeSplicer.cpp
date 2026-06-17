@@ -6,10 +6,10 @@
 #include "genesplicer/Macros.h"
 #include "genesplicer/TypeDefs.h"
 #include "genesplicer/dna/Aliases.h"
-#include "genesplicer/splicedata/SpliceDataImpl.h"
-#include "genesplicer/splicedata/genepool/GenePoolImpl.h"
 #include "genesplicer/splicedata/PoolSpliceParamsFilter.h"
 #include "genesplicer/splicedata/PoolSpliceParamsImpl.h"
+#include "genesplicer/splicedata/SpliceDataImpl.h"
+#include "genesplicer/splicedata/genepool/GenePoolImpl.h"
 #include "genesplicer/types/Aliases.h"
 #include "genesplicer/types/Block.h"
 #include "genesplicer/types/PImplExtractor.h"
@@ -30,7 +30,7 @@
 
 namespace gs4 {
 
-namespace  {
+namespace {
 
 Vector<RawBlendShapeTarget> constructBlendShapeTargetsWithPadding(ConstArrayView<RawBlendShapeTarget> sourceBlendShapeTargets,
                                                                   MemoryResource* memRes) {
@@ -50,42 +50,41 @@ Vector<RawBlendShapeTarget> constructBlendShapeTargetsWithPadding(ConstArrayView
 }
 
 class FilteredIterator {
-    public:
-        FilteredIterator(ConstArrayView<std::uint16_t> blockDnaIndices_, ConstArrayView<std::uint16_t> dnaFilter_) :
-            blockDnaIndices{blockDnaIndices_},
-            dnaFilter{dnaFilter_} {
-            advance();
-        }
+public:
+    FilteredIterator(ConstArrayView<std::uint16_t> blockDnaIndices_, ConstArrayView<std::uint16_t> dnaFilter_) :
+        blockDnaIndices{blockDnaIndices_},
+        dnaFilter{dnaFilter_} {
+        advance();
+    }
 
-        void advance() {
-            while (i < blockDnaIndices.size() && j < dnaFilter.size()) {
-                if (blockDnaIndices[i] < dnaFilter[j]) {
-                    i++;
-                } else if (dnaFilter[j] < blockDnaIndices[i]) {
-                    j++;
-                } else {
-                    break;
-                }
+    void advance() {
+        while (i < blockDnaIndices.size() && j < dnaFilter.size()) {
+            if (blockDnaIndices[i] < dnaFilter[j]) {
+                i++;
+            } else if (dnaFilter[j] < blockDnaIndices[i]) {
+                j++;
+            } else {
+                break;
             }
         }
+    }
 
-        std::uint16_t getIndex() {
-            return i;
-        }
+    std::uint16_t getIndex() {
+        return i;
+    }
 
-        std::uint16_t consumeIndex() {
-            return i++;
-        }
+    std::uint16_t consumeIndex() {
+        return i++;
+    }
 
-    private:
-        ConstArrayView<std::uint16_t> blockDnaIndices;
-        ConstArrayView<std::uint16_t> dnaFilter;
-        std::uint16_t i = 0u;
-        std::uint16_t j = 0u;
+private:
+    ConstArrayView<std::uint16_t> blockDnaIndices;
+    ConstArrayView<std::uint16_t> dnaFilter;
+    std::uint16_t i = 0u;
+    std::uint16_t j = 0u;
 };
 
 }  // namespace
-
 
 template<CalculationType CT>
 void BlendShapeSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSplicerDNAReader* output_) {
@@ -96,12 +95,11 @@ void BlendShapeSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSp
     auto baseArchBlendShapes = baseArch.getBlendShapeTargets();
 
     auto blendShapePredicate = [](const RawGenes& baseArchetype, const PoolSpliceParamsImpl* pool, std::uint16_t meshIndex) {
-            return pool->getGenePool()->getBlendShapeTargetCount(meshIndex) ==
-                   baseArchetype.getBlendShapeTargets()[meshIndex].size();
-        };
+        return pool->getGenePool()->getBlendShapeTargetCount(meshIndex) == baseArchetype.getBlendShapeTargets()[meshIndex].size();
+    };
     auto poolsToSplicePerMesh = filterPoolSpliceParamsPerMesh(spliceData, blendShapePredicate, outputMemRes);
 
-    for (std::uint16_t meshIdx = 0u; meshIdx <  poolsToSplicePerMesh.rowCount(); meshIdx++) {
+    for (std::uint16_t meshIdx = 0u; meshIdx < poolsToSplicePerMesh.rowCount(); meshIdx++) {
         Vector<RawBlendShapeTarget> resultingBlendShapeTargets =
             constructBlendShapeTargetsWithPadding(baseArchBlendShapes[meshIdx], outputMemRes);
 
@@ -113,8 +111,8 @@ void BlendShapeSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSp
                 const auto& deltas = pool->getGenePool()->getBlendShapeTargetDeltas();  // -V758
 
                 const auto& vertexWeights = pool->getVertexWeightsData()[meshIdx];  // -V758
-                auto dnaFilter = pool->getDNAIndices();  // -V758
-                float scale = pool->getScale();  // -V758
+                auto dnaFilter = pool->getDNAIndices();                             // -V758
+                float scale = pool->getScale();                                     // -V758
 
                 using TF128 = typename GetTF128<CT>::type;
                 const TF128 scale128(scale);
@@ -129,8 +127,8 @@ void BlendShapeSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSp
 
                     const auto blocksOffset = deltas.bucketDNABlockOffsets[bucketIndex];
                     const auto blockCount = deltas.bucketDNABlockOffsets[bucketIndex + 1u] - blocksOffset;
-                    ConstArrayView<std::uint16_t> dnaIndices {&deltas.dnaIndices[blocksOffset], blockCount};
-                    ConstArrayView<XYZBlock<4> > dnaBlocks {&deltas.dnaBlocks[blocksOffset], blockCount};
+                    ConstArrayView<std::uint16_t> dnaIndices{&deltas.dnaIndices[blocksOffset], blockCount};
+                    ConstArrayView<XYZBlock<4>> dnaBlocks{&deltas.dnaBlocks[blocksOffset], blockCount};
 
                     // Since our indices are divisible by 4(BlockSize) by design, we will hit our alignment
                     assert(vertexIndex % 4u == 0u);
@@ -168,7 +166,6 @@ void BlendShapeSplicer<CT>::splice(const SpliceDataInterface* spliceData, GeneSp
                     sumY.alignedStore(destY);
                     sumZ.alignedStore(destZ);
                 }
-
             }
             const auto& resultIndices = resultingBlendShapeTargets[bsIdx].vertexIndices;
             for (std::uint32_t i = 0u; i < resultIndices.size(); i++) {

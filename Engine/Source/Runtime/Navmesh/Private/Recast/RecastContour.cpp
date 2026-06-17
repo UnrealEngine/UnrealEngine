@@ -548,6 +548,7 @@ static void getClosestIndices(const int* vertsa, const int nvertsa,
 
 static bool mergeContours(rcContour& ca, rcContour& cb, int ia, int ib)
 {
+	check(ca.nverts > 0 && cb.nverts > 0);
 	const int maxVerts = ca.nverts + cb.nverts + 2;
 	int* verts = (int*)rcAlloc(sizeof(int)*maxVerts*4, RC_ALLOC_PERM);
 	if (!verts)

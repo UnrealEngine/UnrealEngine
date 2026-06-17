@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import * as fs from 'fs';
-import { Args } from '../common/args';
 import { ContextualLogger } from '../common/logger';
-import { VersionReader } from '../common/version';
 import { PerforceContext, Workspace } from '../common/perforce';
+import { VersionReader } from '../common/version';
+import { isA_MergeConflictAdditionalInformation, MergeConflictAdditionalInformation } from './branch-interfaces';
+import { postToRobomergeAlerts } from './notifications';
+import { migrateMessagesToDB } from './persistedmessages';
 import { RoboArgs } from './roboargs';
 import semver = require('semver');
-import { migrateMessagesToDB } from './persistedmessages';
 
 const BotModel = require('./models/bot');
 
@@ -23,11 +24,13 @@ const BotModel = require('./models/bot');
  */
 const VERSION = VersionReader.getPackageVersion()
 
-let args: Args
-export function settingsInit(inArgs: Args) {
-	args = inArgs
+export function settingsInit() {
 }
 	
+interface SaveObjectOpts {
+	name?: string
+	ensureInP4?: boolean
+}
 
 const jsonlint: any = require('jsonlint-mod')
 
@@ -82,7 +85,7 @@ export class Context {
 	}
 	set(name: string, value: any) {
 		this.object[name] = value;
-		this.settings._saveObject();
+		this.settings._saveObject({name: this.path[0]});
 	}
 }
 
@@ -98,14 +101,16 @@ const FilePurposeExtensionMap = {
 }
 
 function getPersistenceFilepath(botname: string) {
-	return args.persistenceDir + `/${botname}.settings`
+	return RoboArgs.args.persistenceDir + `/${botname}.settings`
 }
+
+type SavingState = 'Saving' | 'NeedsSave'
 
 export class Settings {
 	botname: string
 	enableSave: boolean
 	object: { [key: string]: any }
-	private savingState: 'Idle' | 'Saving' | 'NeedsSave' = 'Idle'
+	private savingState: Map<string, SavingState> = new Map()
 	private	lastPersistBackupTime: Date
 	private readonly settingsLogger: ContextualLogger
 	private readonly p4backupWorkspace?: Workspace
@@ -115,8 +120,8 @@ export class Settings {
 
 		this.lastPersistBackupTime = new Date(Date.now())
 		this.botname = botname.toLowerCase() 
-		if (args.persistenceBackupFrequency > 0) {
-			this.p4backupWorkspace = {directory: fs.realpathSync(args.persistenceDir), name: args.persistenceBackupWorkspace}
+		if (RoboArgs.args.persistenceBackupFrequency > 0) {
+			this.p4backupWorkspace = {directory: fs.realpathSync(RoboArgs.args.persistenceDir), name: RoboArgs.args.persistenceBackupWorkspace}
 		}
 
 		// see if we should enable saves
@@ -130,15 +135,30 @@ export class Settings {
 
 		const settings = new Settings(botname, parentLogger, p4)
 
-		if (RoboArgs.useMongo()) {
+		if (RoboArgs.useMongo) {
 			// first try to get the bot data from the DB
-			const botRecord = await BotModel.find({botname: botname})
-			if (botRecord.length > 1) {
-				throw new Error(`Found multiple records for ${botname}`) 
-			}
-
-			if (botRecord.length == 1) {
-				settings.object = botRecord[0].details
+			const botRecords = await BotModel.find({botname: botname})
+			settings.settingsLogger.info(`Loaded ${botRecords.length} node records`)
+			if (botRecords.length > 1) {
+				// starting with 3.3.0 the individual node records themselves are being persisted/versioned, 
+				// not the top level object itself, so we can set the object to that version to indicate there
+				// should only be versioning on the individual nodes
+				settings.object = {version: '3.3.0'} 
+				
+				for (const botRecord of botRecords) {
+					settings.object[botRecord.nodename] = botRecord.details
+				}
+			}			
+			else if (botRecords.length == 1) {
+				const objVersion = semver.coerce(String(botRecords[0].details.version))!
+				if (semver.lt(objVersion, '3.3.0')) {
+					settings.settingsLogger.info(`Migrated from per bot to per node records`)
+					settings.object = botRecords[0].details
+					BotModel.deleteOne({_id: botRecords[0]._id})
+				}
+				else {
+					settings.object[botRecords[0].nodename] = botRecords[0].details
+				}
 			}
 		}
 
@@ -181,6 +201,11 @@ export class Settings {
 			throw new Error(`Settings files prior to 3.0.2 are unsupported`)
 		}
 
+		// Clean up oversized describe records bloating files
+		if (semver.lt(objVersion, '3.3.0')) {
+			settings._shrink(true)
+		}
+
 		/**
 		 * MIGRATION CODE SECTION START
 		 */
@@ -188,7 +213,8 @@ export class Settings {
 		const previousObjVersion = new semver.SemVer(objVersion)
 
 		// Transition slack messages out of the settings object and into the database
-		if (loadedFromFile && RoboArgs.useMongo()) {
+		if (loadedFromFile && RoboArgs.useMongo) {
+			settings.settingsLogger.info("Migrated settings from json to MongoDB")
 			await migrateMessagesToDB(settings)
 		}
 
@@ -202,7 +228,7 @@ export class Settings {
 		 */
 		
 		settings.object.version = VERSION.raw
-		settings._saveObject(true);
+		settings._saveObject({ensureInP4: true});
 
 		return settings
 	}
@@ -215,29 +241,64 @@ export class Settings {
 		return getPersistenceFilepath(this.botname) + FilePurposeExtensionMap[purpose]
 	}
 
-	_saveObject(ensureInP4?: boolean) {
+	_saveObject(opts?: SaveObjectOpts) {
 		if (this.enableSave) {
-			if (RoboArgs.useMongo()) {
-				const saveToDB = () => {
-					this.savingState = 'Saving'
-					BotModel.collection.updateOne({botname:this.botname},{$set:{botname:this.botname,details:this.object}},{upsert:true})
-					.then(() => {
-						if (this.savingState == 'NeedsSave') {
-							saveToDB()
-						}
-						else {
-							this.savingState = 'Idle'
+			if (RoboArgs.useMongo) {
+				if (opts?.name) {
+					const saveToDB = (saveObject: any) => {
+						this.savingState.set(opts.name!, 'Saving')
+						saveObject.version = this.object.version
+						BotModel.collection.updateOne({botname:this.botname,nodename:opts.name},{$set:{botname:this.botname,nodename:opts.name,details:saveObject}},{upsert:true})
+						.then(() => {
+							if (this.savingState.get(opts.name!) == 'NeedsSave') {
+								saveToDB(this.object[opts.name!])
+							}
+							else {
+								this.savingState.delete(opts.name!)
+							}
+						})
+						.catch(() => {
+							if (this.savingState.get(opts.name!) === 'NeedsSave') {
+								this.settingsLogger.warn(`Unable to save ${this.botname}:${opts.name}. Attempting resave before applying mitigation as settings have changed.`)
+								saveToDB(this.object[opts.name!])
+							}
+							else {
+								// Deep-clone the live node data so _shrinkNodeObject does NOT
+								// modify the in-memory state — only the persisted copy is trimmed.
+								// Compare against saveObject size: if shrinking produces the same size as what we just tried, there is no point retrying.
+								const shrunkCopy = JSON.parse(JSON.stringify(this.object[opts.name!]))
+								const size = Buffer.byteLength(JSON.stringify(saveObject))
+								this._shrinkNodeObject(shrunkCopy)
+								const shrunkSize = Buffer.byteLength(JSON.stringify(shrunkCopy))
+								if (shrunkSize < size) {
+									this.settingsLogger.warn(`Unable to save ${this.botname}:${opts.name}. Size: ${size}. Attempting resave with shrunk size ${shrunkSize}.`)
+									saveToDB(shrunkCopy)
+								}
+								else {
+									const errorMsg = `Unable to save ${this.botname}:${opts.name}. Size: ${size}.`
+									this.settingsLogger.error(errorMsg)
+									postToRobomergeAlerts(errorMsg)
+									this.savingState.delete(opts.name!)
+								}
+							}
+						})
+					}
+					if (!this.savingState.has(opts.name)) {
+						saveToDB(this.object[opts.name!])
+					}
+					else {
+						this.savingState.set(opts.name, 'NeedsSave')
+					}
+				}
+				else {
+					Object.keys(this.object).forEach(key => {
+						if (key !== 'version') {
+							this._saveObject({name: key})
 						}
 					})
 				}
-				if (this.savingState == 'Idle') {
-					saveToDB()
-				}
-				else {
-					this.savingState = 'NeedsSave'
-				}
 			}
-			else {
+			if (RoboArgs.persistSettingsToFile) {
 				const persistentFile = this.getFilename('PERSISTENCE')
 				const tempFile = this.getFilename('TEMP')
 
@@ -251,7 +312,7 @@ export class Settings {
 				fs.copyFileSync(tempFile, persistentFile)
 
 				if (this.p4backupWorkspace) {
-					if (ensureInP4) {
+					if (opts?.ensureInP4) {
 						this.p4.fstat(this.p4backupWorkspace, persistentFile)
 						.then((fstat) => {
 							if (fstat.length == 0 || fstat[0].headAction == 'delete') {
@@ -263,7 +324,7 @@ export class Settings {
 							}
 						})
 					}
-					else if ((Date.now() - this.lastPersistBackupTime.getTime()) / 60000 >= args.persistenceBackupFrequency) {
+					else if ((Date.now() - this.lastPersistBackupTime.getTime()) / 60000 >= RoboArgs.args.persistenceBackupFrequency) {
 						this.lastPersistBackupTime = new Date(Date.now())
 
 						this.p4.revertFile(this.p4backupWorkspace, persistentFile, ['-k'])
@@ -278,6 +339,47 @@ export class Settings {
 				}
 			}
 		}
+	}
+
+	_shrink(trim?: boolean) {
+			Object.keys(this.object).forEach(key => {
+				if (key !== 'version') {
+					this._shrinkNode(key, trim)
+				}
+			})
+	}
+
+	/** Shrink a node object in place. Used for migration and as the implementation
+	 *  base for the deep-clone save path. Operates on any plain object — callers
+	 *  are responsible for passing either the live node or a disposable clone. */
+	_shrinkNodeObject(nodeObj: any, trim?: boolean) {
+		// Clear describeResult from edge pause states (large file list)
+		const edges = nodeObj?.edges || {}
+		for (const key of Object.keys(edges)) {
+			const edge = edges[key]
+			const additionalInfo: MergeConflictAdditionalInformation = edge.pause?.blockage?.additionalInfo
+			if (isA_MergeConflictAdditionalInformation(additionalInfo)) {
+				if (additionalInfo?.describeResult) {
+					if (!trim || additionalInfo.describeResult.entries.length > RoboArgs.maxStompFileCount) {
+						additionalInfo.limitedInfoMode = true
+						additionalInfo.describeResult = undefined
+					}
+				}
+			}
+		}
+		// Clear detailsSnapshot from persisted conflicts (can be large for big CLs)
+		for (const conflict of (nodeObj?.conflicts ?? [])) {
+			delete conflict.detailsSnapshot
+			delete conflict.detailsSnapshotTruncated
+		}
+	}
+
+	/** Shrink the live in-memory node object. Used for migration paths that
+	 *  intentionally want to permanently discard large fields. The MongoDB
+	 *  error-recovery path should use the deep-clone approach instead to
+	 *  preserve in-memory data. */
+	_shrinkNode(nodeName: string, trim?: boolean) {
+		this._shrinkNodeObject(this.object[nodeName], trim)
 	}
 }
 

@@ -13,6 +13,7 @@
 namespace ProjectLauncher
 {
 	class FLaunchExtension;
+	class FLaunchExtensionInstance;
 
 	typedef TMulticastDelegate<void()> FPropertyChangedDelegate;
 
@@ -33,8 +34,11 @@ namespace ProjectLauncher
 		struct FArgs
 		{
 			ILauncherProfileRef Profile;
+			ILauncherProfileRef DefaultProfile;
 			TSharedRef<FModel> Model;
 			TSharedRef<FLaunchExtension> Extension;
+			FLaunchProfileTreeData& OwnerTreeData;
+			ILauncherProfileUATCommandPtr UATCommand;
 		};
 
 		UE_API FLaunchExtensionInstance( FArgs& InArgs );
@@ -43,11 +47,13 @@ namespace ProjectLauncher
 		/**
 		 * Returns the parameters that this extension provides. They will be added to the submenu.
 		 */
+		UE_DEPRECATED(5.8, "refactor code to use ICmdLineParametersExtension")
 		UE_API virtual bool GetExtensionParameters( TArray<FString>& OutParameters ) const;
 
 		/**
 		 * Returns the user-facing name for the given parameter. It will default to the parameter itself.
 		 */
+		UE_DEPRECATED(5.8, "refactor code to use ICmdLineParametersExtension")
 		UE_API virtual FText GetExtensionParameterDisplayName( const FString& InParameter ) const;
 
 		/**
@@ -63,28 +69,39 @@ namespace ProjectLauncher
 		/**
 		 * Hook to allow the extension to extend the extension parameters menu
 		 */
+		UE_DEPRECATED(5.8, "refactor code to use ICmdLineParametersExtension")
 		virtual void CustomizeParametersSubmenu( FMenuBuilder& MenuBuilder ) {};
 
 		/**
 		 * Hook to allow the extension to add extra fields to the property editing tree, if the tree builder allows it
 		 * Property tree items should be hidden until the user has selected something to make it relevent, to avoid cluttering the UI.
 		 */
-		virtual void CustomizeTree( FLaunchProfileTreeData& ProfileTreeData ) {};
+		UE_API virtual void CustomizeTree( FLaunchProfileTreeData& ProfileTreeData );
 
 		/**
 		 * Advanced hook to allow any advanced modification of the command line when our profile is launched
 		 */
 		virtual void CustomizeLaunchCommandLine( FString& InOutCommandLine ) {};
+		
+		/**
+		 * Advanced hook to allow any advanced modification of the command line when our profile is launched for the given build target type
+		 */
+		virtual void CustomizeTargetLaunchCommandLine( FString& InOutCommandLine, EBuildTargetType InBuildTargetType ) {};
 
 		/**
-		 * Advanced hook to allow any advanced modification of the command line when an automated test is launched
+		 * Advanced hook to allow any advanced modification of the command line when a UAT command test is launched
 		 */
-		virtual void CustomizeAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, FString& InOutCommandLine ) {};
+		UE_API virtual bool CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine );
 
 		/**
 		 * Notification callback when a property has been changed in our profile
 		 */
-		virtual void OnPropertyChanged() {};
+		UE_API virtual void OnPropertyChanged();
+
+		/**
+		 * Notification callback when the project has been changed in our profile
+		 */
+		virtual void OnProjectChanged() {};
 
 		/**
 		 * Notification callback when the profile is validated
@@ -92,38 +109,9 @@ namespace ProjectLauncher
 		virtual void OnValidateProfile() {};
 
 		/**
-		 * Describes how this extension is represented in the extensions menu
-		 */
-		struct FExtensionsMenuEntry
-		{
-			// internal names
-			FString SectionName; // if this is empty, item will be placed in the common section & SectionDisplayName will be ignored
-			FString SubmenuName;
-
-			// friendly names
-			FText SectionDisplayName;
-			FText SubmenuDisplayName;
-
-			// type of menu entry
-			enum EType
-			{
-				Type_None,		// does not appear in the extensions menu
-				Type_Section,	// appears in the extensions menu in the SectionName section.
-				Type_SubMenu,	// appears in the extensions menu in a submenu of the SectionName section
-			};
-			EType Type;
-		};
-		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const;
-
-		/**
 		 * Create the default heading for this extension
 		 */
-		UE_API FLaunchProfileTreeNode& AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData) const;
-
-		/**
-		 * Create the default heading for this extension, with a bespoke display name
-		 */
-		UE_API FLaunchProfileTreeNode& AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData, FText OverrideDisplayName) const;
+		virtual UE_API FLaunchProfileTreeNode& AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData) const;
 
 		/*
 		 * Populate the custom extension menu for this extension. This menu would typically contain
@@ -131,88 +119,15 @@ namespace ProjectLauncher
 		 */
 		virtual void MakeCustomExtensionSubmenu(FMenuBuilder& MenuBuilder) {}
 
+		/*
+		 * Whether the given extension can be removed or not
+		 */
+		virtual bool CanBeRemoved() const { return true; }
+
 		/** 
 		 * Get the extension that instantiated us
 		 */
 		inline TSharedRef<FLaunchExtension> GetExtension() const { return Extension; }
-
-		/**
-		 * Get the property changed delegate that will be called when an extension changes the profile
-		 */
-		inline FPropertyChangedDelegate& GetPropertyChangedDelegate() { return PropertyChangedDelegate; }
-
-	protected:
-
-		/**
-		 * Determine if the given parameter is on the command line
- 		 * 
-		 * @param InParameter the parameter to test, e.g. -key=value or -param
-		 * @returns whether the parameter is being used
-		 */
-		UE_API bool IsParameterUsed( const FString& InParameter ) const;
-
-		/** 
-		 * Add or remove the given parameter on the command line
-		 * 
-		 * @param InParameter the parameter to add or remove, e.g. -key=value or -param
-		 * @param bUsed whether to add or remove the parameter
-		 */
-		UE_API void SetParameterUsed( const FString& InParameter, bool bUsed );
-
-		/** 
-		 * Add the given parameter to the command line
-		 * 
-		 * @param InParameter the parameter to add, e.g. -key=value or -param
-		 */
-		UE_API void AddParameter( const FString& InParameter );
-
-		/** 
-		 * Remove the given parameter from the command line
-		 * 
-		 * @param InParameter the parameter to remove, e.g. -key=value or -param
-		 */
-		UE_API void RemoveParameter( const FString& InParameter );
-
-		/** 
-		 * Retrieve the current value for the given command line parameter
-		 * 
-		 * @param InParameter the parameter to query, e.g. -key=value
-		 * @returns the value of the parameter
-		 */
-		UE_API FString GetParameterValue( const FString& InParameter ) const;
-
-		/** 
-		 * Update the value of the given command line parameter
-		 * 
-		 * @param InParameter the parameter to modify, e.g. -key=value or -key=
-		 * @param InNewValue the new value to use
-		 * @returns true unless InParameter is not a key/value property
-		 */
-		UE_API bool UpdateParameterValue( const FString& InParameter, const FString& InNewValue );
-
-		/** 
-		 * Get the current state of the given command line parameter, allowing for user-changed values
-		 * 
-		 * @param InParameter the parameter to test, e.g. -key=value
-		 * @returns The parameter as it is now, allowing for user modifications, e.g. -key=value or -key=some_new_value
-		 */
-		UE_API FString GetFinalParameter( const FString& InParameter ) const;
-
-		/** 
-		 * Get the current command line
-		 * Extensions should generally go through this function instead of querying the Profile directlry
-		 *
-		 * @returns the current command line string
-		 */
-		UE_API FString GetCommandLine() const;
-
-		/** 
-		 * Update the current command line
-		 * Extensions should generally go through this function instead of modifying the Profile directlry
-		 * 
-		 * @param CommandLine the new command line
-		 */
-		UE_API void SetCommandLine( const FString& CommandLine );
 
 		/** 
 		 * Get the profile we were instantiated for
@@ -220,12 +135,117 @@ namespace ProjectLauncher
 		inline ILauncherProfileRef GetProfile() const { return Profile; }
 
 		/** 
+		 * Get the reference default profile
+		 */
+		inline ILauncherProfileRef GetDefaultProfile() const { return DefaultProfile; }
+
+		/** 
 		 * Get the model, for general purpose helper functions
 		 */
 		inline TSharedRef<FModel> GetModel() const { return Model; }
 
 		/**
-		 * Get the name of the platform to launch on
+		 * Get the property changed delegate that will be called when an extension changes the profile
+		 */
+		inline FPropertyChangedDelegate& GetPropertyChangedDelegate() { return PropertyChangedDelegate; }
+
+		/**
+		 * Attempt to cast this launch extension instance to a build cook run factory
+		 */
+		virtual class IBuildCookRunExtensionFactory* AsBuildCookRunFactory() { return nullptr; }
+
+		/**
+		 * Attempt to cast this launch extension instance to a launch command line factory
+		 */
+		virtual class ICmdLineParametersExtensionFactory* AsCmdLineParametersFactory() { return nullptr; }
+
+		/**
+		 * Determine if this launch extension instance manages the given UAT command
+		 */
+		virtual bool ManagesUATCommand( const ILauncherProfileUATCommandRef& UATCommand ) const { return false; }
+
+		/**
+		 * Get the associated UAT command, if any
+		 */
+		virtual ILauncherProfileUATCommandPtr GetUATCommand() const { return nullptr; }
+
+		/**
+		 * Internal intitialization function, called immediately after construction - don't call directly
+		 */
+		UE_API virtual void InternalInitialize();
+
+
+		/**
+		 * Internal property tree customization function - don't call directly
+		 */
+		UE_API void CustomizeTree();
+
+		UE_API virtual void OnAdded() {};
+		UE_API virtual void OnRemoved() {};
+
+		/**
+		 * Broadcast an event to all other extension instances associated to the same profile.
+		 */
+		UE_API virtual void BroadcastEvent(const FString& EventName, void* EventData = nullptr);
+
+		/**
+		 * The listener checks the incoming event name and chooses to handle the event accordingly.
+		 */
+		UE_API virtual void HandleEventCallback(const FString& EventName, void* EventData) {}
+
+		/**
+		 * Search for the extension instances associated with the given profile by name
+		 */
+		UE_API static TArray<TSharedPtr<FLaunchExtensionInstance>> GetProfileExtensionInstancesByName(const FString& ExtensionName, ILauncherProfileRef InProfile);
+
+	protected:
+
+		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
+		UE_API bool IsParameterUsed( const FString& InParameter ) const;
+
+		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
+		UE_API void SetParameterUsed( const FString& InParameter, bool bUsed );
+
+		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
+		UE_API void AddParameter( const FString& InParameter );
+
+		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
+		UE_API void RemoveParameter( const FString& InParameter );
+
+		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
+		UE_API FString GetParameterValue( const FString& InParameter ) const;
+
+		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
+		UE_API bool UpdateParameterValue( const FString& InParameter, const FString& InNewValue );
+
+		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
+		UE_API FString GetFinalParameter( const FString& InParameter ) const;
+
+		/** 
+		 * Get the current command line
+		 *
+		 * @returns the current command line string
+		 */
+		UE_DEPRECATED(5.8, "access the appropriate field from a BuildCookRun instance, or use ICmdLineParametersExtension")
+		UE_API FString GetCommandLine() const;
+
+		/** 
+		 * Update the current command line
+		 * 
+		 * @param CommandLine the new command line
+		 */
+		UE_DEPRECATED(5.8, "access the appropriate field from a BuildCookRun instance, or use ICmdLineParametersExtension")
+		UE_API void SetCommandLine( const FString& CommandLine );
+
+		/**
+		 * Get the owner tree data
+		 */
+		inline FLaunchProfileTreeData& GetOwnerTreeData() const { return OwnerTreeData; }
+
+
+	public:
+		/**
+		 * Get the name of the platform to launch on. this is the highest priority platform/target in the list of platforms
 		 */
 		UE_API FName GetLaunchPlatformName() const;
 
@@ -332,75 +352,29 @@ namespace ProjectLauncher
 		 */
 		UE_API void BroadcastPropertyChanged() const;
 
-	private:
-		UE_API bool IsParameterGroup( const FString& InParameter ) const;
-		UE_API bool TryRemoveParameterGroup( const FString& InParameter );
 
+		/** 
+		 * Request that the property tree should be refreshed - such as when a widget has changed size
+		*/
+		UE_API void RequestTreeRefresh();
+
+		/** 
+		 * Request that the enture property tree is rebuilt - such as when adding or removing top-level sections
+		*/
+		UE_API void RequestFullTreeRebuild();
+
+	private:
+
+		UE_API virtual void OnCustomValidation();
+
+		UE_API virtual const TCHAR* GetInternalName() const;
 
 		ILauncherProfileRef Profile;
+		ILauncherProfileRef DefaultProfile;
 		TSharedRef<FModel> Model;
 		TSharedRef<FLaunchExtension> Extension;
+		FLaunchProfileTreeData& OwnerTreeData;
 		FPropertyChangedDelegate PropertyChangedDelegate;
-
-		friend class FLaunchProfileTreeNode;
-		UE_API void MakeCommandLineSubmenu( FMenuBuilder& MenuBuilder );
-
-	};
-
-
-	/**
-	 * Helper base class for an automated test launch extension
-	 * Creates an item in the extension menu that will toggle the test on and off
-	 * note: It is not necessary for an automated test extensions to use this class
-	 */
-	class FAutomatedTestLaunchExtensionInstance : public FLaunchExtensionInstance
-	{
-	public:
-		UE_API FAutomatedTestLaunchExtensionInstance( FArgs& InArgs );
-
-		/*
-		 * Populate the custom extension menu for this automated test extension. This will add a menu item to toggle the test on and off
-		 */
-		UE_API virtual void MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder ) override;
-
-		/**
-		 * Describes how this extension is represented in the extensions menu - a common section for all automated tests
-		 */
-		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const override;
-		
-		/**
-		 * Determine if this automated test is currently active
-		 */
-		UE_API bool IsTestActive() const;
-
-	protected:
-		UE_API void CustomizeAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, FString& InOutCommandLine ) override;
-		virtual bool HasCustomExtensionMenu() const { return true; }
-
-		/**
-		 * Advanced hook to allow any advanced modification of the command line when this extension's automated test is launched
-		 */
-		virtual void CustomizeAutomatedTestCommandLine( FString& InOutCommandLine ) {}
-
-		/**
-		 * Hook to allow any modification of the automated test & profile once it has been created. At least the test name should be specified
-		 */
-		virtual void OnTestAdded( ILauncherProfileAutomatedTestRef AutomatedTest ) = 0;
-
-		/**
-		 * Advanced hook to allow any modification of the profile just before the automated test is removed
-		 */
-		virtual void OnTestRemoved( ILauncherProfileAutomatedTestRef AutomatedTest ) {}
-
-		/**
-		 * Access this extension's automated test if it has been created
-		 */
-		UE_API ILauncherProfileAutomatedTestPtr GetTest() const;
-
-		/**
-		 * Internal name for the automated test. Must be globally unique, so recommended to include the extension name
-		 */
-		virtual const FString GetTestInternalName() const = 0;
 	};
 
 
@@ -431,16 +405,103 @@ namespace ProjectLauncher
 		 */
 		virtual FText GetDisplayName() const = 0;
 
+		/**
+		 * Returns the icon to use for this extension in menus etc
+		 */
+		UE_API virtual FSlateIcon GetIcon() const;
+
+		/**
+		 * Whether this extension is always created. the user cannot remove it
+		 */
+		virtual bool IsAlwaysCreated( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel ) const { return false; }
+
+		/**
+		 * Whether this extension will be created by default. the user can still remove it
+		 */
+		virtual bool IsCreatedByDefault( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel ) const { return false; }
+
+		/**
+		 * Whether this extension manages a UAT command
+		 */
+		virtual bool IsUATCommandManager() const { return false; }
+
+		/**
+		 * Whether this extension can be created at this time
+		 */
+		virtual bool CanBeCreated( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel ) const { return true; }
+
+
+		/**
+		 * Attempt to cast this launch extension to an BuildCookRun launch extension (this is an extension for a build cook run UAT command)
+		 */
+		virtual class FBuildCookRunLaunchExtension* AsBuildCookRunLaunchExtension() { return nullptr; }
+
+		/**
+		 * Attempt to cast this launch extension instance to a UAT command factory
+		 */
+		virtual class IUATCommandExtensionFactory* AsUATCommandFactory() { return nullptr; }
 
 		/**
 		 * Instantiate all compatible extensions
 		 * 
 		 * @param InProfile the current profile 
 		 * @param InModel helper class
+		 * @param InOwnerTreeData the property tree data associated with the profile
 		 * @returns array of all compatible extensions
 		 */
-		UE_API static TArray<TSharedPtr<FLaunchExtensionInstance>> CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel );
+		UE_API static TArray<TSharedPtr<FLaunchExtensionInstance>> CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, FLaunchProfileTreeData& InOwnerTreeData );
 
+		UE_API static TSharedPtr<FLaunchExtensionInstance> CreateExtensionInstance( TSharedRef<FLaunchExtension> InExtension, ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, FLaunchProfileTreeData& InOwnerTreeData, ILauncherProfileUATCommandPtr InUATCommand = nullptr );
+		UE_API static void DestroyExtensionInstance(TSharedRef<FLaunchExtensionInstance> InExtensionInstance, ILauncherProfileRef InProfile, TSharedRef<FModel> InModel);
+
+		UE_API static TSharedPtr<FLaunchExtensionInstance> GetExtensionInstance(TSharedRef<FLaunchExtension> InExtension, ILauncherProfileRef InProfile);
+		UE_API static TArray<TSharedRef<FLaunchExtensionInstance>> GetExtensionInstances(TSharedRef<FLaunchExtension> InExtension, ILauncherProfileRef InProfile);
+
+		UE_API static TArray<TSharedRef<FLaunchExtension>> GetExtensions();
+
+
+		/**
+		 * Describes how this extension is represented in the extensions menu
+		 */
+		struct FExtensionsMenuEntry
+		{
+			// common menu locations
+			static UE_API const FExtensionsMenuEntry None;
+			static UE_API const FExtensionsMenuEntry Default;
+			static UE_API const FExtensionsMenuEntry OwnSection;
+			static UE_API const FExtensionsMenuEntry Deprecated;
+			static UE_API const FExtensionsMenuEntry AutomatedTests;
+			static UE_API const FExtensionsMenuEntry UATCommands;
+
+			// internal names
+			FString SectionName; // if this is empty, the extension will be placed in its own section
+			FString SubmenuName;
+
+			// friendly names
+			FText SectionDisplayName;
+			FText SubmenuDisplayName;
+
+			// type of menu entry
+			enum EType
+			{
+				Type_None,			// does not appear in the extensions menu
+				Type_Section,		// appears in the extensions menu in the common section.
+				Type_SubMenu,		// appears in the extensions menu in a submenu of the SectionName section
+			};
+			EType Type = Type_None;
+
+			bool bIsDefault = false; // default sections should be kept at the top
+		};
+		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const;
+
+		virtual void MakeCustomExtensionSubmenu(FMenuBuilder& MenuBuilder, ILauncherProfileRef InProfile, TSharedRef<FModel> InModel) {}
+
+		/**
+		 * Destroy all extension instances for the given profile
+		 * 
+		 * @param InProfile the profile who's extension instances to return
+		 */
+		UE_API static void DestroyExtensionInstancesForProfile(ILauncherProfilePtr InProfile);
 
 	private:
 		/**
@@ -450,8 +511,6 @@ namespace ProjectLauncher
 		 */
 		virtual TSharedPtr<FLaunchExtensionInstance> CreateInstanceForProfile( FLaunchExtensionInstance::FArgs& InArgs ) = 0;
 	};
-
-
 };
 
 #undef UE_API

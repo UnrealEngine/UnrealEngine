@@ -54,7 +54,7 @@ DECLARE_DELEGATE_TwoParams(FOnProductCodeEvaluateComplete, const FOnlineError& /
 class IOnlineCodeRedemption
 {
 public:
-	virtual ~IOnlineCodeRedemption() {}
+	virtual ~IOnlineCodeRedemption() = default;
 
 	/**
 	 * Initiate the lock code process for reserving a product redemption

@@ -5,7 +5,18 @@ IOSPlatformProcess.cpp: iOS implementations of Process functions
 =============================================================================*/
 
 #include "IOS/IOSPlatformProcess.h"
+
+#include "Apple/ScopeAutoreleasePool.h"
+#include "Apple/AppleStringUtils.h"
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
+
 #include "Apple/ApplePlatformRunnableThread.h"
+#include "IOS/IOSAsyncTask.h"
 #include "Misc/CoreDelegates.h"
 #include "Apple/PreAppleSystemHeaders.h"
 #include <mach-o/dyld.h>
@@ -41,7 +52,7 @@ FRunnableThread* FIOSPlatformProcess::CreateRunnableThread()
 
 void FIOSPlatformProcess::LaunchURL( const TCHAR* URL, const TCHAR* Parms, FString* Error )
 {
-	UE_LOG(LogIOS, Log,  TEXT("LaunchURL %s %s"), URL, Parms?Parms:TEXT("") );
+	UE_LOGF(LogIOS, Log,  "LaunchURL %ls %ls", URL, Parms?Parms:TEXT("") );
 
 	if (FCoreDelegates::ShouldLaunchUrl.IsBound() && !FCoreDelegates::ShouldLaunchUrl.Execute(URL))
 	{
@@ -65,7 +76,7 @@ void FIOSPlatformProcess::LaunchURL( const TCHAR* URL, const TCHAR* Parms, FStri
 		{
 			if (!Success)
 			{
-				UE_LOG(LogIOS, Warning, TEXT("LaunchURL of %s was NOT successful"), URL);
+				UE_LOGF(LogIOS, Warning, "LaunchURL of %ls was NOT successful", URL);
 			}
 		}
 	];
@@ -87,7 +98,7 @@ void FIOSPlatformProcess::LaunchURL( const TCHAR* URL, const TCHAR* Parms, FStri
 **/
 void FIOSPlatformProcess::LaunchSyncURL( const TCHAR* URL, const TCHAR* Parms, float Timeout, FString* Error )
 {
-	UE_LOG(LogIOS, Log, TEXT("LauncSynchURL %s %s"), URL, Parms?Parms:TEXT("") );
+	UE_LOGF(LogIOS, Log, "LauncSynchURL %ls %ls", URL, Parms?Parms:TEXT("") );
 
 	if (FCoreDelegates::ShouldLaunchUrl.IsBound() && !FCoreDelegates::ShouldLaunchUrl.Execute(URL))
 	{
@@ -218,7 +229,7 @@ FString FIOSPlatformProcess::GenerateApplicationPath( const FString& AppName, EB
 {
     SCOPED_AUTORELEASE_POOL;
     
-    FString PlatformName = TEXT("IOS");
+    FString PlatformName = "IOS";
     FString ExecutableName = AppName;
     if (BuildConfiguration != EBuildConfiguration::Development && BuildConfiguration != EBuildConfiguration::DebugGame)
     {

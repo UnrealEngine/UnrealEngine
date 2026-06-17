@@ -4,7 +4,6 @@
 	MetalCommandList.cpp: Metal command buffer list wrapper.
 =============================================================================*/
 
-#include "MetalCommandList.h"
 #include "MetalRHIPrivate.h"
 #include "MetalShaderTypes.h"
 #include "MetalGraphicsPipelineState.h"
@@ -17,14 +16,6 @@
 #if PLATFORM_IOS
 extern bool GIsSuspended;
 #endif
-
-FMetalCommandList::FMetalCommandList(FMetalCommandQueue& InCommandQueue)
-	: CommandQueue(InCommandQueue)
-{}
-
-FMetalCommandList::~FMetalCommandList(void)
-{
-}
 	
 #pragma mark - Public Command List Mutators -
 
@@ -53,14 +44,14 @@ static void ReportMetalCommandBufferFailure(MTL::CommandBuffer* CompletedBuffer,
     NS::String* FailureDesc = CompletedBuffer->error()->localizedFailureReason();
     NS::String* RecoveryDesc = CompletedBuffer->error()->localizedRecoverySuggestion();
 	
-	FString LabelString = Label ? FString(Label->cString(NS::UTF8StringEncoding)) : FString(TEXT("Unknown"));
-	FString DomainString = Domain ? FString(Domain->cString(NS::UTF8StringEncoding)) : FString(TEXT("Unknown"));
-	FString ErrorString = ErrorDesc ? FString(ErrorDesc->cString(NS::UTF8StringEncoding)) : FString(TEXT("Unknown"));
-	FString FailureString = FailureDesc ? FString(FailureDesc->cString(NS::UTF8StringEncoding)) : FString(TEXT("Unknown"));
-	FString RecoveryString = RecoveryDesc ? FString(RecoveryDesc->cString(NS::UTF8StringEncoding)) : FString(TEXT("Unknown"));
+	FString LabelString = Label ? FString(Label->cString(NS::UTF8StringEncoding)) : FString("Unknown");
+	FString DomainString = Domain ? FString(Domain->cString(NS::UTF8StringEncoding)) : FString("Unknown");
+	FString ErrorString = ErrorDesc ? FString(ErrorDesc->cString(NS::UTF8StringEncoding)) : FString("Unknown");
+	FString FailureString = FailureDesc ? FString(FailureDesc->cString(NS::UTF8StringEncoding)) : FString("Unknown");
+	FString RecoveryString = RecoveryDesc ? FString(RecoveryDesc->cString(NS::UTF8StringEncoding)) : FString("Unknown");
 	
 	NS::String* Desc = CompletedBuffer->debugDescription();
-	UE_LOG(LogMetal, Warning, TEXT("Metal Command Buffer Failure: %s, %s"), ErrorType, *FString(Desc->cString(NS::UTF8StringEncoding)));
+	UE_LOGF(LogMetal, Warning, "Metal Command Buffer Failure: %ls, %ls", ErrorType, *FString(Desc->cString(NS::UTF8StringEncoding)));
 	
 #if PLATFORM_IOS
     if (bDoCheck && !GIsSuspended)
@@ -73,19 +64,19 @@ static void ReportMetalCommandBufferFailure(MTL::CommandBuffer* CompletedBuffer,
             NS::Array* EncoderInfoArray = (NS::Array*)ErrorDict->object(MTL::CommandBufferEncoderInfoErrorKey);
             if (EncoderInfoArray)
             {
-                UE_LOG(LogMetal, Warning, TEXT("GPU Encoder Crash Info:"));
+                UE_LOGF(LogMetal, Warning, "GPU Encoder Crash Info:");
                 for(uint32 Idx = 0; Idx < EncoderInfoArray->count(); ++Idx)
                 {
                     MTL::CommandBufferEncoderInfo* EncoderInfo = (MTL::CommandBufferEncoderInfo*)EncoderInfoArray->object(Idx);
-                    UE_LOG(LogMetal, Warning, TEXT("MTLCommandBufferEncoder - Label: %s, State: %s"), *NSStringToFString(EncoderInfo->label()), StringFromCommandEncoderError(EncoderInfo->errorState()));
+                    UE_LOGF(LogMetal, Warning, "MTLCommandBufferEncoder - Label: %ls, State: %ls", *NSStringToFString(EncoderInfo->label()), StringFromCommandEncoderError(EncoderInfo->errorState()));
                     NS::Array* SignPosts = EncoderInfo->debugSignposts();
                     if (SignPosts->count() > 0)
                     {
-                        UE_LOG(LogMetal, Warning, TEXT("    Signposts:"));
+                        UE_LOGF(LogMetal, Warning, "    Signposts:");
                         for (uint32_t SignPostIdx = 0; SignPostIdx < SignPosts->count(); ++SignPostIdx)
                         {
                             NS::String* Signpost = (NS::String*)SignPosts->object(SignPostIdx);
-                            UE_LOG(LogMetal, Warning, TEXT("    - %s"), *NSStringToFString(Signpost));
+                            UE_LOGF(LogMetal, Warning, "    - %ls", *NSStringToFString(Signpost));
                         }
                     }
                 }
@@ -93,10 +84,10 @@ static void ReportMetalCommandBufferFailure(MTL::CommandBuffer* CompletedBuffer,
         }
         
 #if PLATFORM_IOS
-        UE_LOG(LogMetal, Warning, TEXT("Command Buffer %s Failed with %s Error! Error Domain: %s Code: %d Description %s %s %s"), *LabelString, ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString);
+        UE_LOGF(LogMetal, Warning, "Command Buffer %ls Failed with %ls Error! Error Domain: %ls Code: %d Description %ls %ls %ls", *LabelString, ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString);
         FIOSPlatformMisc::GPUAssert();
 #else
-		UE_LOG(LogMetal, Fatal, TEXT("Command Buffer %s Failed with %s Error! Error Domain: %s Code: %d Description %s %s %s"), *LabelString, ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString);
+		UE_LOGF(LogMetal, Fatal, "Command Buffer %ls Failed with %ls Error! Error Domain: %ls Code: %d Description %ls %ls %ls", *LabelString, ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString);
 #endif
     }
 }
@@ -172,47 +163,14 @@ static void HandleMetalCommandBufferError(MTL::CommandBuffer* CompletedBuffer)
 	}
 }
 
-static __attribute__ ((optnone)) void HandleAMDMetalCommandBufferError(MTL::CommandBuffer* CompletedBuffer)
-{
-	HandleMetalCommandBufferError(CompletedBuffer);
-}
-
-static __attribute__ ((optnone)) void HandleIntelMetalCommandBufferError(MTL::CommandBuffer* CompletedBuffer)
-{
-	HandleMetalCommandBufferError(CompletedBuffer);
-}
-
-void FMetalCommandList::HandleMetalCommandBufferFailure(MTL::CommandBuffer* CompletedBuffer)
+void FMetalCommandQueue::HandleMetalCommandBufferFailure(MTL::CommandBuffer* CompletedBuffer)
 {
 	if (CompletedBuffer->error()->domain()->isEqualToString(NS::String::string("MTLCommandBufferErrorDomain", NS::UTF8StringEncoding)))
 	{
-		if (GRHIVendorId && IsRHIDeviceAMD())
-		{
-			HandleAMDMetalCommandBufferError(CompletedBuffer);
-		}
-		else if (GRHIVendorId && IsRHIDeviceIntel())
-		{
-			HandleIntelMetalCommandBufferError(CompletedBuffer);
-		}
-		else
-		{
-			HandleMetalCommandBufferError(CompletedBuffer);
-		}
+		HandleMetalCommandBufferError(CompletedBuffer);
 	}
 	else
 	{
 		ReportMetalCommandBufferFailure(CompletedBuffer, TEXT("Unknown"));
 	}
-}
-
-void FMetalCommandList::FinalizeCommandBuffer(FMetalCommandBuffer* Buffer)
-{
-#if RHI_NEW_GPU_PROFILER == 0
-	check(Buffer);
-	
-	FMetalCommandBufferTimer& Timer = FMetalCommandBufferTimer::GetFrameBufferTimer();
-	Timer.Submit();
-	
-	Buffer->SetTimer(&Timer);
-#endif
 }

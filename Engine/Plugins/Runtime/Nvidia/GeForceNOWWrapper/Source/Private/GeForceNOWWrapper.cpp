@@ -86,7 +86,7 @@ GeForceNOWWrapper& GeForceNOWWrapper::Get()
 
 	if (bIsMockGFN && !IsFileMock)
 	{
-		UE_LOG(LogGFNWrapper, Warning, TEXT("[GeForceNOWWrapper::IsRunningMockGFN] MockGFN was enabled but no mockgfn file is found. Please create mockgfn.txt file before launching with mockgfn logic."));
+		UE_LOGF(LogGFNWrapper, Warning, "[GeForceNOWWrapper::IsRunningMockGFN] MockGFN was enabled but no mockgfn file is found. Please create mockgfn.txt file before launching with mockgfn logic.");
 	}
 #else
 	static bool bIsMockGFN = false;
@@ -364,14 +364,14 @@ void GeForceNOWWrapper::HandleLaunchURL(const TCHAR* URL)
 {
 	if (URL == nullptr)
 	{
-		UE_LOG(LogGFNWrapper, Display, TEXT("[GeForceNOWWrapper::HandleLaunchURL] Failed to open URL, the provided URL string is empty"));
+		UE_LOGF(LogGFNWrapper, Display, "[GeForceNOWWrapper::HandleLaunchURL] Failed to open URL, the provided URL string is empty");
 		return;
 	}
 
 	int32 ErrorCode = 0;
 	if (!GeForceNOWWrapper::OpenURLOnClient(URL, ErrorCode))
 	{
-		UE_LOG(LogGFNWrapper, Display, TEXT("[GeForceNOWWrapper::HandleLaunchURL] Unable to send URL request to client. Error: %d"), ErrorCode);
+		UE_LOGF(LogGFNWrapper, Display, "[GeForceNOWWrapper::HandleLaunchURL] Unable to send URL request to client. Error: %d", ErrorCode);
 	}
 }
 

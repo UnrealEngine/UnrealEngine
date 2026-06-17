@@ -118,7 +118,7 @@ bool FDMXLibraryFromMVRImporter::LoadMVRFile(const FString& InFilename)
 	Zip = MakeShared<FDMXZipper>();
 	if (!Zip->LoadFromFile(InFilename))
 	{
-		UE_LOG(LogDMXEditor, Error, TEXT("Cannot read MVR '%s'. File is not a valid MVR."), *InFilename);
+		UE_LOGF(LogDMXEditor, Error, "Cannot read MVR '%ls'. File is not a valid MVR.", *InFilename);
 		return false;
 	}
 
@@ -126,7 +126,7 @@ bool FDMXLibraryFromMVRImporter::LoadMVRFile(const FString& InFilename)
 	GeneralSceneDescription = CreateGeneralSceneDescription(GetTransientPackage());
 	if (!GeneralSceneDescription)
 	{
-		UE_LOG(LogDMXEditor, Error, TEXT("Cannot read General Scene Description from MVR '%s'. File is not a valid MVR."), *Filename);
+		UE_LOGF(LogDMXEditor, Error, "Cannot read General Scene Description from MVR '%ls'. File is not a valid MVR.", *Filename);
 		return false;
 	}
 
@@ -341,7 +341,7 @@ void FDMXLibraryFromMVRImporter::InitializeDMXLibrary(UDMXLibrary* DMXLibrary, c
 		}
 		else
 		{
-			UE_LOG(LogDMXEditor, Warning, TEXT("Skipped creating a Fixture Patch for '%s', cannot find Mode '%s' in '%s'."), *FixtureNode->Name, *FixtureNode->GDTFMode, *FixtureNode->GDTFSpec)
+			UE_LOGF(LogDMXEditor, Warning, "Skipped creating a Fixture Patch for '%ls', cannot find Mode '%ls' in '%ls'.", *FixtureNode->Name, *FixtureNode->GDTFMode, *FixtureNode->GDTFSpec)
 		}
 	}
 
@@ -432,7 +432,7 @@ TArray<UDMXImportGDTF*> FDMXLibraryFromMVRImporter::CreateGDTFs(UObject* InParen
 			FString GDTFFilename;
 			if (!FindGDTFFilenameInMVRZip(Zip.ToSharedRef(), FixtureNode->GDTFSpec, GDTFFilename))
 			{
-				UE_LOG(LogDMXEditor, Warning, TEXT("Cannot find a GDTF file that corresponds to GDTF Spec '%s' of Fixture Node '%s'. Ignoring Fixture."), *FixtureNode->GDTFSpec, *FixtureNode->Name)
+				UE_LOGF(LogDMXEditor, Warning, "Cannot find a GDTF file that corresponds to GDTF Spec '%ls' of Fixture Node '%ls'. Ignoring Fixture.", *FixtureNode->GDTFSpec, *FixtureNode->Name)
 				{
 					continue;
 				}

@@ -10,10 +10,12 @@ namespace UnrealBuildTool.Rules
 		{
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
+					"AssetDefinition",
 					"Core",
 					"CoreUObject",
 					"DisplayClusterModularFeaturesEditor",
 					"Engine",
+					"MediaPlayerEditor",
 					"SharedMemoryMedia",
 					"UnrealEd",
 				});

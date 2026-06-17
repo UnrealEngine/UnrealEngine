@@ -42,8 +42,6 @@ namespace PCGDataCollectionPackingConstants
 	constexpr int32 POINT_SEED_ATTRIBUTE_ID = 7;
 	constexpr int32 POINT_STEEPNESS_ATTRIBUTE_ID = 8;
 
-	constexpr uint32 KernelExecutedFlag = 1 << 31;
-
 	// PackedAttributeInfo bitmasks
 	constexpr uint32 AttributeStrideMask = 0xFF;
 	constexpr uint32 AttributeAllocatedMask = 1 << 31;

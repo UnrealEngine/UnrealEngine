@@ -27,24 +27,14 @@ FUObjectThreadContext::FUObjectThreadContext()
 , SerializeContext(new FUObjectSerializeContext())
 {}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 FUObjectThreadContext::~FUObjectThreadContext()
 {
-#if WITH_EDITORONLY_DATA
-	// Remove PRAGMA_DISABLE_DEPRECATION_WARNINGS when PackagesMarkedEditorOnlyByOtherPackage is deleted
-	(void)PackagesMarkedEditorOnlyByOtherPackage;
-#endif
 }
-#if WITH_EDITORONLY_DATA
-FUObjectThreadContext::FUObjectThreadContext(const FUObjectThreadContext& Other) = default;
-FUObjectThreadContext::FUObjectThreadContext(FUObjectThreadContext&& Other) = default;
-#endif
-PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 FObjectInitializer& FUObjectThreadContext::ReportNull()
 {
 	FObjectInitializer* ObjectInitializerPtr = TopInitializer();
-	UE_CLOG(!ObjectInitializerPtr, LogUObjectThreadContext, Fatal, TEXT("Tried to get the current ObjectInitializer, but none is set. Please use NewObject to construct new UObject-derived classes."));
+	UE_CLOGF(!ObjectInitializerPtr, LogUObjectThreadContext, Fatal, "Tried to get the current ObjectInitializer, but none is set. Please use NewObject to construct new UObject-derived classes.");
 	return *ObjectInitializerPtr;
 }
 
@@ -66,6 +56,8 @@ FUObjectSerializeContext::FUObjectSerializeContext()
 	, bTrackUnknownProperties(false)
 	, bTrackUnknownEnumNames(false)
 	, bImpersonateProperties(false)
+	, bIsLoadingToPropertyBagObject(false)
+	, bIsLoadingToUnknownPropertyTree(false)
 #endif
 {
 }
@@ -112,19 +104,6 @@ bool FUObjectSerializeContext::PRIVATE_PatchNewObjectIntoExport(UObject* OldObje
 		return false;
 	}
 }
-void FUObjectSerializeContext::AttachLinker(FLinkerLoad* InLinker)
-{
-	check(!GEventDrivenLoaderEnabled);
-}
-
-void FUObjectSerializeContext::DetachLinker(FLinkerLoad* InLinker)
-{
-}
-
-void FUObjectSerializeContext::DetachFromLinkers()
-{
-	check(!GEventDrivenLoaderEnabled);
-}
 
 namespace UE
 {
@@ -148,6 +127,7 @@ FScopedObjectSerializeContext::FScopedObjectSerializeContext(UObject* InObject, 
 	bSavedTrackUnknownProperties = SerializeContext->bTrackUnknownProperties;
 	bSavedTrackUnknownEnumNames = SerializeContext->bTrackUnknownEnumNames;
 	bSavedImpersonateProperties = SerializeContext->bImpersonateProperties;
+	SavedSerializedPropertyPath = SerializeContext->SerializedPropertyPath;
 
 	SerializeContext->SerializedObjectScriptStartOffset = -1;
 	SerializeContext->SerializedObjectScriptEndOffset = -1;
@@ -202,7 +182,21 @@ FScopedObjectSerializeContext::~FScopedObjectSerializeContext()
 	SerializeContext->bTrackUnknownProperties = bSavedTrackUnknownProperties;
 	SerializeContext->bTrackUnknownEnumNames = bSavedTrackUnknownEnumNames;
 	SerializeContext->bImpersonateProperties = bSavedImpersonateProperties;
+	SerializeContext->SerializedPropertyPath = SavedSerializedPropertyPath;
 #endif
+}
+
+FScopedObjectSerializeContext::FScopedObjectSerializeContext(UObject*const InObject, FArchive& InArchive, const FPropertyPathName& PathBeingSerialized)
+	: FScopedObjectSerializeContext(InObject, InArchive)
+{
+#if WITH_EDITORONLY_DATA
+	const bool bIsLoading = Archive.IsLoading();
+	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+	SerializeContext->bTrackSerializedPropertyPath = bIsLoading;
+	SerializeContext->bTrackUnknownProperties = bIsLoading;
+	SerializeContext->bTrackUnknownEnumNames = bIsLoading;
+	SerializeContext->SerializedPropertyPath = PathBeingSerialized;
+#endif // WITH_EDITORONLY_DATA
 }
 
 } // UE

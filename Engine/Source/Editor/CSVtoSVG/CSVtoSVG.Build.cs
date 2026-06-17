@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class CSVtoSVG : ModuleRules
 {
 	public CSVtoSVG(ReadOnlyTargetRules Target) : base(Target)

@@ -75,7 +75,6 @@ private:
 
 	void RefreshCustomProfileList();
 
-	void OnDeviceRemoved(const FString DeviceID, ILauncherProfilePtr Profile);
 	void SetSelectedDevices(const TArray<FString> DeviceIDs, ILauncherProfilePtr Profile );
 	TArray<FString> GetSelectedDevices(const ILauncherProfilePtr Profile) const;
 

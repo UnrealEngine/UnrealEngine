@@ -2,8 +2,6 @@
 
 #include "ZenCbPackageReceiver.h"
 
-#if UE_WITH_ZEN
-
 #include "Experimental/ZenServerInterface.h"
 #include "Serialization/CompactBinaryPackage.h"
 #include "Serialization/MemoryReader.h"
@@ -28,21 +26,62 @@ const FMemoryView FCbPackageReceiver::Body() const
 	return MakeMemoryView(BodyArray);
 }
 
-bool FCbPackageReceiver::ShouldRecoverAndRetry(Zen::FZenServiceInstance& ZenServiceInstance, IHttpResponse& LocalResponse)
+bool FCbPackageReceiver::ShouldRetry(Zen::FZenServiceInstance& ZenServiceInstance, IHttpResponse& LocalResponse, bool UseSoftRecovery) const
 {
-	if (!ZenServiceInstance.IsServiceRunningLocally())
+	if (!UseSoftRecovery)
 	{
-		return false;
+		if (LocalResponse.GetErrorCode() == EHttpErrorCode::Unknown)
+		{
+			return TryRecover(ZenServiceInstance, UseSoftRecovery);
+		}
 	}
 
 	if ((LocalResponse.GetErrorCode() == EHttpErrorCode::Connect) ||
 		(LocalResponse.GetErrorCode() == EHttpErrorCode::TlsConnect) ||
 		(LocalResponse.GetErrorCode() == EHttpErrorCode::TimedOut))
 	{
-		return true;
+		return TryRecover(ZenServiceInstance, UseSoftRecovery);
+	}
+
+	if (LocalResponse.GetStatusCode() == 404 && GetPayloadAsString(LocalResponse.GetContentType(), Body()).Contains("No suitable route found"))
+	{
+		// This is a special case if we happen to hit the port while zenserver is starting up - it is worth a retry
+		return TryRecover(ZenServiceInstance, UseSoftRecovery);
 	}
 
 	return false;
+}
+
+bool FCbPackageReceiver::TryRecover(Zen::FZenServiceInstance& ZenServiceInstance, bool UseSoftRecovery) const
+{
+	if (ZenServiceInstance.IsServiceRunningLocally())
+	{
+		return ZenServiceInstance.TryRecovery(UseSoftRecovery ? Zen::FZenServiceInstance::ERecoveryMode::Soft : Zen::FZenServiceInstance::ERecoveryMode::Hard);
+	}
+	return true;
+}
+
+FString FCbPackageReceiver::GetPayloadAsString(EHttpMediaType ContentType, FMemoryView BodyView)
+{
+	switch (ContentType)
+	{
+	case EHttpMediaType::Text:
+	case EHttpMediaType::Yaml:
+	case EHttpMediaType::Json:
+		if (BodyView.GetSize() > 0)
+		{
+			TStringBuilder<128> PayloadText;
+			PayloadText << FAnsiStringView((const ANSICHAR*)BodyView.GetData(), (int)(BodyView.GetSize()));
+			return *PayloadText;
+		}
+		return {};
+	default:
+	{
+		TStringBuilder<128> SizeText;
+		SizeText << "Payload (" << LexToString(ContentType) << "): " << BodyView.GetSize() << " bytes";
+		return *SizeText;
+	}
+	}
 }
 
 IHttpReceiver* FCbPackageReceiver::OnCreate(IHttpResponse& Response)
@@ -81,4 +120,3 @@ IHttpReceiver* FCbPackageReceiver::OnComplete(IHttpResponse& Response)
 }
 
 }
-#endif // UE_WITH_ZEN

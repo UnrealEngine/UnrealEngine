@@ -6,9 +6,13 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "MassArchetypeTypes.h"
 #include "Misc/TVariant.h"
+#include "Processors/QueryCapabilityImplementationForwarder.h"
 #include "Templates/SharedPointer.h"
 #include "TypedElementDatabaseCommandBuffer.h"
 #include "UObject/ObjectMacros.h"
+#include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
+#include "Queries/QueryContextCapabilities/TableCapabilities.h"
+#include "Queries/DirectContextEnvironment.h"
 
 #include "TypedElementDatabase.generated.h"
 
@@ -25,10 +29,17 @@ namespace UE::Editor::DataStorage
 	class FEnvironment;
 } // namespace UE::Editor::DataStorage
 
+using ImplementationForwarder = UE::Editor::DataStorage::Queries::Private::TImplementationForwarder<
+	UE::Editor::DataStorage::Queries::FDirectContextEnvironment,
+	UE::Editor::DataStorage::ICoreProvider,
+	UE::Editor::DataStorage::Queries::FTableInfoContextCapability,
+	UE::Editor::DataStorage::Queries::FTableManagementContextCapability,
+	UE::Editor::DataStorage::Queries::FDynamicColumnInfoContextCapability>;
+
 UCLASS(MinimalAPI)
 class UEditorDataStorage final
 	: public UObject
-	, public UE::Editor::DataStorage::ICoreProvider
+	, public ImplementationForwarder
 {
 	GENERATED_BODY()
 
@@ -57,7 +68,7 @@ public:
 	using FactoryConstIterator = TFactoryIterator<const UEditorDataStorageFactory, const UEditorDataStorage>;
 
 public:
-	~UEditorDataStorage() override = default;
+	~UEditorDataStorage() override;
 	
 	UE_API void Initialize();
 	UE_API void PostInitialize();
@@ -85,10 +96,6 @@ public:
 	UE_API TSharedPtr<FMassEntityManager> GetActiveMutableEditorEntityManager();
 	UE_API TSharedPtr<const FMassEntityManager> GetActiveEditorEntityManager() const;
 
-	UE_API virtual UE::Editor::DataStorage::TableHandle RegisterTable(TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name) override;
-	UE_API virtual UE::Editor::DataStorage::TableHandle RegisterTable(
-		UE::Editor::DataStorage::TableHandle SourceTable, TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name) override;
-	UE_API virtual UE::Editor::DataStorage::TableHandle FindTable(const FName& Name) override;
 
 	UE_API virtual UE::Editor::DataStorage::RowHandle ReserveRow() override;
 	UE_API virtual void BatchReserveRows(int32 Count, TFunctionRef<void(UE::Editor::DataStorage::RowHandle)> ReservationCallback) override;
@@ -113,7 +120,7 @@ public:
 	/** Same as IsRowAssigned, but doesn't check if the data storage has been initialized. */
 	UE_API bool IsRowAssignedUnsafe(UE::Editor::DataStorage::RowHandle Row) const;
 	virtual void FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& Result, UE::Editor::DataStorage::FRowHandleArrayView Input, 
-		EFilterOptions Options, UE::Editor::DataStorage::Queries::TQueryFunction<bool>& Filter) override;
+		EFilterOptions Options, UE::Editor::DataStorage::Queries::TConstQueryFunction<bool>& Filter) const override;
 
 	UE_API virtual void AddColumn(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) override;
 	UE_API virtual void AddColumn(UE::Editor::DataStorage::RowHandle Row, const UE::Editor::DataStorage::FValueTag& Tag, const FName& InValue) override;
@@ -136,19 +143,21 @@ public:
 	UE_API virtual void ListColumns(UE::Editor::DataStorage::RowHandle Row, UE::Editor::DataStorage::ColumnListWithDataCallbackRef Callback) override;
 	UE_API virtual bool MatchesColumns(UE::Editor::DataStorage::RowHandle Row, const UE::Editor::DataStorage::Queries::FConditions& Conditions) const override;
 
-	UE_API virtual const UScriptStruct* FindDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) const override;
 	UE_API virtual const UScriptStruct* GenerateDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) override;
 	UE_API virtual void ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const override;
 
 	UE_API virtual UE::Editor::DataStorage::FHierarchyHandle RegisterHierarchy(const UE::Editor::DataStorage::FHierarchyRegistrationParams& Params) override;
 	UE_API virtual UE::Editor::DataStorage::FHierarchyHandle FindHierarchyByName(const FName& Name) const override;
-	UE_API virtual bool IsValidHierachyHandle(UE::Editor::DataStorage::FHierarchyHandle) const override;
+	UE_API virtual bool IsValidHierarchyHandle(UE::Editor::DataStorage::FHierarchyHandle) const override;
 	UE_API virtual const UScriptStruct* GetChildTagType(
 		UE::Editor::DataStorage::FHierarchyHandle) const override;
 	UE_API virtual const UScriptStruct* GetParentTagType(
 		UE::Editor::DataStorage::FHierarchyHandle) const override;
 	UE_API virtual const UScriptStruct* GetHierarchyDataColumnType(
 		UE::Editor::DataStorage::FHierarchyHandle) const override;
+	UE_API virtual const UScriptStruct* GetParentChangedColumnType(
+		UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle) const override;
+	UE_API virtual void ResolveHierarchy(UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle) override;
 	UE_API virtual void ListHierarchyNames(TFunctionRef<void(const FName& HierarchyName)> Callback) const override;
 	UE_API virtual void SetParentRow(
 		UE::Editor::DataStorage::FHierarchyHandle, UE::Editor::DataStorage::RowHandle Target,	UE::Editor::DataStorage::RowHandle Parent) override;
@@ -164,7 +173,130 @@ public:
 	UE_API virtual void WalkDepthFirst(
 		UE::Editor::DataStorage::FHierarchyHandle,
 		UE::Editor::DataStorage::RowHandle Row, 
-		TFunction<void(const ICoreProvider& Context, UE::Editor::DataStorage::RowHandle Owner, UE::Editor::DataStorage::RowHandle Target)> VisitFn) const override;
+		TFunction<void(const ICoreProvider& Context, UE::Editor::DataStorage::RowHandle Owner, UE::Editor::DataStorage::RowHandle Target)> VisitFn,
+		ETraversalOrder TraversalOrder = ETraversalOrder::PreOrder) const override;
+	UE_API virtual bool IterateChildren(
+		UE::Editor::DataStorage::FHierarchyHandle,
+		UE::Editor::DataStorage::RowHandle Row,
+		TFunctionRef<bool(const ICoreProvider& Context, UE::Editor::DataStorage::RowHandle Child)> VisitFn) const override;
+
+	// Scope
+	UE_API virtual UE::Editor::DataStorage::RowHandle AddScopeRow() override;
+	UE_API virtual UE::Editor::DataStorage::RowHandle AddScopeRow(FStringView Label) override;
+	UE_API virtual UE::Editor::DataStorage::RowHandle AddScopeRow(FStringView Label, UE::Editor::DataStorage::RowHandle Parent) override;
+	UE_API virtual void RemoveScopeRow(UE::Editor::DataStorage::RowHandle Row) override;
+	UE_API virtual void SetParentScope(UE::Editor::DataStorage::RowHandle Child, UE::Editor::DataStorage::RowHandle Parent) override;
+	UE_API virtual UE::Editor::DataStorage::RowHandle GetParentScope(UE::Editor::DataStorage::RowHandle Row) override;
+	UE_API virtual const void* GetScopeDataRaw(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) override;
+	UE_API virtual UE::Editor::DataStorage::Scope::FScopeDataVersion GetScopeDataVersion(
+		UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) override;
+	UE_API virtual UE::Editor::DataStorage::Scope::FScopeDataVersion SetScopeData(
+		UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType,
+		UE::Editor::DataStorage::ColumnCreationCallbackRef Initializer, UE::Editor::DataStorage::ColumnCopyOrMoveCallback Relocator) override;
+	UE_API virtual bool RemoveScopeData(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) override;
+	UE_API virtual TArray<const UScriptStruct*> GetAllVisibleScopeColumns(
+		UE::Editor::DataStorage::RowHandle Row) override;
+	UE_API virtual UE::Editor::DataStorage::RowHandle GetRootScope() const override;
+	UE_API virtual UE::Editor::DataStorage::FHierarchyHandle GetScopeHierarchy() override;
+
+	// Relations Interface - Relation Type Management
+	UE_API virtual UE::Editor::DataStorage::RelationTypeHandle RegisterRelationType(
+		const UE::Editor::DataStorage::FRelationRegistrationParams& Params) override;
+	UE_API virtual UE::Editor::DataStorage::RelationTypeHandle FindRelationType(
+		const FName& InName) const override;
+	UE_API virtual bool IsValidRelationType(
+		UE::Editor::DataStorage::RelationTypeHandle Type) const override;
+	UE_API virtual const UE::Editor::DataStorage::FTedsRelationTraits* GetRelationTypeTraits(
+		UE::Editor::DataStorage::RelationTypeHandle Type) const override;
+	UE_API virtual void ListRelationTypes(
+		TFunctionRef<void(UE::Editor::DataStorage::RelationTypeHandle, const FName&)> Callback) const override;
+	UE_API virtual const UScriptStruct* GetRelationSubjectChangedColumn(
+		UE::Editor::DataStorage::RelationTypeHandle Type) const override;
+	UE_API virtual const UScriptStruct* GetRelationObjectChangedColumn(
+		UE::Editor::DataStorage::RelationTypeHandle Type) const override;
+
+	// Relations Interface - Relation Instance Management
+	UE_API virtual UE::Editor::DataStorage::RowHandle CreateRelation(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Subject,
+		UE::Editor::DataStorage::RowHandle Object) override;
+	UE_API virtual void BatchCreateRelations(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		TConstArrayView<UE::Editor::DataStorage::RowHandle> Subjects,
+		TConstArrayView<UE::Editor::DataStorage::RowHandle> Objects,
+		TArray<UE::Editor::DataStorage::RowHandle>* OutRelationRows = nullptr) override;
+	UE_API virtual bool DestroyRelation(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Subject,
+		UE::Editor::DataStorage::RowHandle Object) override;
+	UE_API virtual bool HasRelation(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Subject,
+		UE::Editor::DataStorage::RowHandle Object) const override;
+	UE_API virtual bool HasRelationObject(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Subject) const override;
+	UE_API virtual bool HasRelationSubject(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Object) const override;
+
+	// Relations Interface - Relation Queries
+	UE_API virtual void GetRelationObjects(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Subject,
+		TArray<UE::Editor::DataStorage::RowHandle>& OutObjects) const override;
+	UE_API virtual UE::Editor::DataStorage::RowHandle GetRelationObject(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Subject) const override;
+	UE_API virtual void GetRelationSubjects(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Object,
+		TArray<UE::Editor::DataStorage::RowHandle>& OutSubjects) const override;
+	UE_API virtual UE::Editor::DataStorage::RowHandle GetRelationSubject(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Object) const override;
+
+	// Relations Interface - Hierarchical Queries
+	UE_API virtual bool IsDescendantOf(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Descendant,
+		UE::Editor::DataStorage::RowHandle Ancestor,
+		bool bIncludeSelf = false) const override;
+	UE_API virtual UE::Editor::DataStorage::RowHandle GetHierarchyRoot(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Row) const override;
+	UE_API virtual int32 GetHierarchyDepth(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Row) const override;
+	UE_API virtual void GetDescendants(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Ancestor,
+		TArray<UE::Editor::DataStorage::RowHandle>& OutDescendants) const override;
+	UE_API virtual void GetAncestors(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Descendant,
+		TArray<UE::Editor::DataStorage::RowHandle>& OutAncestors) const override;
+	UE_API virtual void TraverseDescendants(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle StartRow,
+		FRelationTraversalCallback Callback,
+		ETraversalOrder Order = ETraversalOrder::PreOrder,
+		int32 MaxDepth = TNumericLimits<int32>::Max()) const override;
+
+	// Relations Interface - Callback-Based Enumeration
+	UE_API virtual void ForEachRelationObject(UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Subject,
+		TFunctionRef<void(UE::Editor::DataStorage::RowHandle)> Callback) const override;
+	UE_API virtual void ForEachRelationSubject(UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Object,
+		TFunctionRef<void(UE::Editor::DataStorage::RowHandle)> Callback) const override;
+	UE_API virtual void TraverseAncestors(UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Descendant,
+		TFunctionRef<bool(UE::Editor::DataStorage::RowHandle, int32)> Callback) const override;
+	UE_API virtual int32 ComputeDescendantCount(UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Ancestor) const override;
+	UE_API virtual bool HasRelationSubjects(UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Object) const override;
 
 	UE_API void RegisterTickGroup(FName GroupName, UE::Editor::DataStorage::EQueryTickPhase Phase, FName BeforeGroup, FName AfterGroup, UE::Editor::DataStorage::EExecutionMode ExecutionMode);
 	UE_API void UnregisterTickGroup(FName GroupName, UE::Editor::DataStorage::EQueryTickPhase Phase);
@@ -172,6 +304,7 @@ public:
 	UE_API UE::Editor::DataStorage::QueryHandle RegisterQuery(UE::Editor::DataStorage::FQueryDescription&& Query) override;
 	UE_API virtual void UnregisterQuery(UE::Editor::DataStorage::QueryHandle Query) override;
 	UE_API virtual const UE::Editor::DataStorage::FQueryDescription& GetQueryDescription(UE::Editor::DataStorage::QueryHandle Query) const override;
+	UE_API virtual uint64 CalculateQueryTablesTopologyHash(UE::Editor::DataStorage::QueryHandle Query) const override;
 	UE_API virtual FName GetQueryTickGroupName(UE::Editor::DataStorage::EQueryTickGroups Group) const override;
 	UE_API virtual UE::Editor::DataStorage::FQueryResult RunQuery(UE::Editor::DataStorage::QueryHandle Query) override;
 	UE_API virtual UE::Editor::DataStorage::FQueryResult RunQuery(UE::Editor::DataStorage::QueryHandle Query, UE::Editor::DataStorage::DirectQueryCallbackRef Callback) override;
@@ -179,6 +312,8 @@ public:
 		UE::Editor::DataStorage::DirectQueryCallbackRef Callback) override;
 	UE_API virtual UE::Editor::DataStorage::FQueryResult RunQuery(UE::Editor::DataStorage::QueryHandle Query, UE::Editor::DataStorage::ERunQueryFlags Flags,
 		const UE::Editor::DataStorage::Queries::TQueryFunction<void>& Callback) override;
+	UE_API virtual UE::Editor::DataStorage::FQueryResult RunQuery(UE::Editor::DataStorage::QueryHandle Query, UE::Editor::DataStorage::ERunQueryFlags Flags,
+		const UE::Editor::DataStorage::Queries::TConstQueryFunction<void>& Callback) const override;
 	UE_API virtual void ActivateQueries(FName ActivationName) override;
 	
 	UE_API virtual UE::Editor::DataStorage::RowHandle LookupMappedRow(
@@ -202,10 +337,11 @@ public:
 	UE_API virtual bool SupportsExtension(FName Extension) const override;
 	UE_API virtual void ListExtensions(TFunctionRef<void(FName)> Callback) const override;
 	
-	UE_API TSharedPtr<UE::Editor::DataStorage::FEnvironment> GetEnvironment();
-	UE_API TSharedPtr<const UE::Editor::DataStorage::FEnvironment> GetEnvironment() const;
+	UE_API TSharedPtr<UE::Editor::DataStorage::FEnvironment> GetEnvironmentPtr();
+	UE_API TSharedPtr<const UE::Editor::DataStorage::FEnvironment> GetEnvironmentPtr() const;
 
-	UE_API FMassArchetypeHandle LookupArchetype(UE::Editor::DataStorage::TableHandle InTableHandle) const;
+	UE::Editor::DataStorage::FEnvironment& GetEnvironment();
+	const UE::Editor::DataStorage::FEnvironment& GetEnvironment() const;
 
 	UE_API void DebugPrintQueryCallbacks(FOutputDevice& Output) override;
 
@@ -216,15 +352,28 @@ private:
 	void FinalizePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime);
 	void Reset();
 
-	int32 GetTableChunkSize(FName TableName) const;
 	void TickCooperativeTasks();
-
+	
 	struct FFactoryTypePair
 	{
 		// Used to find the factory by type without needing to dereference each one
 		TObjectPtr<UClass> Type;
 		
 		TObjectPtr<UEditorDataStorageFactory> Instance;
+	};
+
+	// Wrapper around ActiveCallsCount to avoid issues with timing such as early outs.
+	struct FActiveCallScope
+	{
+		explicit FActiveCallScope(const UEditorDataStorage& Owner);
+		~FActiveCallScope();
+
+		FActiveCallScope(const FActiveCallScope&) = delete;
+		FActiveCallScope(FActiveCallScope&&) = delete;
+		FActiveCallScope& operator=(const FActiveCallScope&) = delete;
+		FActiveCallScope& operator=(FActiveCallScope&&) = delete;
+
+		const UEditorDataStorage& Owner;
 	};
 	
 	static UE_API const FName TickGroupName_Default;
@@ -235,14 +384,11 @@ private:
 	static UE_API const FName TickGroupName_SyncExternalToDataStorage;
 	static UE_API const FName TickGroupName_SyncDataStorageToExternal;
 	
-	TArray<FMassArchetypeHandle> Tables;
-	TMap<FName, UE::Editor::DataStorage::TableHandle> TableNameLookup;
-
 	// Ordered array of factories by the return value of GetOrder()
 	TArray<FFactoryTypePair> Factories;
 
 	TSharedPtr<UE::Editor::DataStorage::FEnvironment> Environment;
-	
+
 	UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate OnUpdateDelegate;
 	UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate OnUpdateCompletedDelegate;
 	FDelegateHandle OnPreMassTickHandle;
@@ -257,11 +403,20 @@ private:
 		bool bHasRun;
 	};
 	TArray<FCooperativeTask> CooperativeTasks;
+	FTimespan LastFrameCooperativeTickDuration;
 	uint64 CooperativeTickStartTime = 0;
+	// The number of frames the cooperative tasks have been idle due to a lack of available time. Once this
+	// reaches a user specified number the cooperative tasks will start processing with a minimal amount of time
+	// to avoid tasks starving.
+	int32 CooperativeTaskIdleFrameCount = 0;
 	bool bRunningCooperativeUpdate = false;
 
 	TSharedPtr<FMassEntityManager> ActiveEditorEntityManager;
 	TSharedPtr<FMassProcessingPhaseManager> ActiveEditorPhaseManager;
+
+	// Track the number of active calls, incrementing whenever a function calls another direct API call. This prevents
+	// the command buffer from being flushed early and guarantees it only being flushed when the call chain has completed.
+	mutable uint32 ActiveCallsCount = 0;
 };
 
 template <typename FactoryType, typename DatabaseType>

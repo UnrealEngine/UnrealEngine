@@ -66,7 +66,7 @@ void UAvaTaperModifier::Apply()
 			};
 
 			Extruder.bIsPositiveOffset = true;
-			Extruder.UVScaleFactor = 0.01;
+			Extruder.UVScaleFactor = 0.01f;
 			Extruder.bOffsetFullComponentsAsSolids = false;
 			Extruder.Apply();				
 		});

@@ -34,7 +34,6 @@
 #include "Model/DMMaterialBuildUtils.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 #include "Utils/DMMaterialFunctionLibrary.h"
-#include "Utils/DMMaterialUtils.h"
 #include "Utils/DMPrivate.h"
 #include "Utils/DMUtils.h"
 
@@ -579,7 +578,7 @@ void UDMMaterialProperty::GeneratePreviewMaterial(UMaterial* InPreviewMaterial)
 	TSharedRef<FDMMaterialBuildState> BuildState = EditorOnlyData->CreateBuildState(InPreviewMaterial);
 	BuildState->SetPreviewObject(this);
 
-	UE_LOG(LogDynamicMaterialEditor, Display, TEXT("Building Material Designer Property Preview (%s)..."), *GetName());
+	UE_LOGF(LogDynamicMaterialEditor, Display, "Building Material Designer Property Preview (%ls)...", *GetName());
 
 	UE::DynamicMaterial::ForEachMaterialPropertyType(
 		[this, &BuildState](EDMMaterialPropertyType InType)
@@ -753,22 +752,14 @@ void UDMMaterialProperty::SetOutputProcessor(UMaterialFunctionInterface* InFunct
 	OnOutputProcessorUpdated();
 }
 
-bool UDMMaterialProperty::IsValidForModel(const UDynamicMaterialModelEditorOnlyData& InMaterialModel) const
+bool UDMMaterialProperty::IsValidForModel(const UDynamicMaterialModelEditorOnlyData& InEditorOnlyData) const
 {
-	return FDMMaterialUtils::IsMaterialPropertyActive({
-		FDMUtils::MaterialPropertyTypeToMaterialProperty(MaterialProperty),
-		InMaterialModel.GetDomain(),
-		InMaterialModel.GetBlendMode(),
-		InMaterialModel.GetShadingModel() == EDMMaterialShadingModel::DefaultLit ? EMaterialShadingModel::MSM_DefaultLit : EMaterialShadingModel::MSM_Unlit,
-		TLM_Surface,
-		/* Tesselation enabled */ InMaterialModel.IsNaniteTessellationEnabled(),
-		/* BlendableOutputAlpha (Post Process Alpha) */ false,
-		/* Uses Distortion */ false,
-		/* Shading model from main material */ false,
-		/* Outputting translucency velocity */ InMaterialModel.GetBlendMode() != BLEND_Opaque,
-		/* Thin surface */ false,
-		/* Is supported (substrate check) */ true
-	});
+	if (UMaterial* GeneratedMaterial = InEditorOnlyData.GetGeneratedMaterial())
+	{
+		return GeneratedMaterial->IsPropertyActiveInEditor(FDMUtils::MaterialPropertyTypeToMaterialProperty(MaterialProperty));
+	}
+
+	return false;
 }
 
 void UDMMaterialProperty::OnOutputProcessorUpdated()

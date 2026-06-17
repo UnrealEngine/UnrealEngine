@@ -14,8 +14,17 @@
 #include "RHIGraphicsUAVTests.h"
 #include "RHIAllocatorTests.h"
 #include "RHIBindlessTests.h"
+#include "RHIRootConstantsTests.h"
+#include "RHIShaderBundleTests.h"
 
 #define LOCTEXT_NAMESPACE "FRHITestsModule"
+
+static FString GRHITestFilter;
+
+bool ShouldRunRHITest(const TCHAR* Name)
+{
+	return GRHITestFilter.IsEmpty() || FCString::Stristr(Name, *GRHITestFilter);
+}
 
 static bool RunTests_RenderThread(FRHICommandListImmediate& RHICmdList)
 {
@@ -118,6 +127,29 @@ static bool RunTests_RenderThread(FRHICommandListImmediate& RHICmdList)
 	// ------------------------------------------------
 	{
 		RUN_TEST(RHIBindlessTests::Test_ResourceCollection(RHICmdList));
+		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_SRV(RHICmdList));
+		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_UpdateWithOffset(RHICmdList));
+		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_UAV(RHICmdList));
+		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_SRV_And_UAV(RHICmdList));
+		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_MixedResourceTypes(RHICmdList));
+		RUN_TEST(RHIBindlessTests::Test_BindlessAccessibleUniformBuffer(RHICmdList));
+	}
+
+	// ------------------------------------------------
+	// Root Constants
+	// ------------------------------------------------
+	{
+		RUN_TEST(RHIRootConstantsTests::Test_GraphicsShaderRootConstants(RHICmdList));
+		RUN_TEST(RHIRootConstantsTests::Test_ComputeShaderRootConstants(RHICmdList));
+	}
+
+	// ------------------------------------------------
+	// Shader Bundles
+	// ------------------------------------------------
+	{
+		RUN_TEST(FRHIShaderBundleTests::Test_ComputeShaderBundle(RHICmdList));
+		RUN_TEST(FRHIShaderBundleTests::Test_GraphicsShaderBundle_MSPS(RHICmdList));
+		RUN_TEST(FRHIShaderBundleTests::Test_GraphicsShaderBundle_VSPS(RHICmdList));
 	}
 
 	// @todo - add more tests
@@ -132,15 +164,22 @@ void FRHITestsModule::StartupModule()
 
 void FRHITestsModule::RunAllTests()
 {
-	if (FParse::Param(FCommandLine::Get(), TEXT("rhiunittest")))
+	// -rhiunittest runs all tests; -rhiunittest=Filter runs only matching tests
+	const TCHAR* CommandLine = FCommandLine::Get();
+	GRHITestFilter.Empty();
+	if (FParse::Param(CommandLine, TEXT("rhiunittest")) || FParse::Value(CommandLine, TEXT("rhiunittest="), GRHITestFilter))
 	{
+		if (!GRHITestFilter.IsEmpty())
+		{
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "RHI test filter: '%ls'", *GRHITestFilter);
+		}
 		if (RunOnRenderThreadSynchronous(RunTests_RenderThread))
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("RHI unit tests completed. All tests passed."));
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "RHI unit tests completed. All tests passed.");
 		}
 		else
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("RHI unit tests completed. At least one test failed."));
+			UE_LOGF(LogRHIUnitTestCommandlet, Error, "RHI unit tests completed. At least one test failed.");
 		}
 	}
 }

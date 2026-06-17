@@ -4,37 +4,66 @@
 
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 
+#include "UObject/FortniteMainBranchObjectVersion.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMetadataStringOpElement)
 
 namespace PCGMetadataStringOpConstants
 {
-	const FName ToFindLabel = TEXT("Search");
-	const FName ToReplaceLabel = TEXT("Replace");
+	constexpr FLazyName ToFindLabel = "Search";
+	constexpr FLazyName ToReplaceLabel = "Replace";
+	constexpr FLazyName CountLabel = "Count";
+	constexpr FLazyName StartLabel = "Start";
+	
 }
 
 FName UPCGMetadataStringOpSettings::GetInputPinLabel(uint32 Index) const
 {
 	switch (Operation)
 	{
-	case EPCGMetadataStringOperation::ToLower: // fall-through
-	case EPCGMetadataStringOperation::ToUpper: // fall-through
+	case EPCGMetadataStringOperation::ToLower:   // fall-through
+	case EPCGMetadataStringOperation::ToUpper:   // fall-through
 	case EPCGMetadataStringOperation::TrimStart: // fall-through
-	case EPCGMetadataStringOperation::TrimEnd: // fall-through
+	case EPCGMetadataStringOperation::TrimEnd:   // fall-through
 	case EPCGMetadataStringOperation::TrimStartAndEnd:
 	{
 		return PCGPinConstants::DefaultInputLabel;
 	}
 
-	case EPCGMetadataStringOperation::Append:    // fall-through
-	case EPCGMetadataStringOperation::Substring: // fall-through
-	case EPCGMetadataStringOperation::Matches:
+	case EPCGMetadataStringOperation::Append:          // fall-through
+	case EPCGMetadataStringOperation::Substring:       // fall-through
+	case EPCGMetadataStringOperation::Matches:         // fall-through
+	case EPCGMetadataStringOperation::RemoveFromStart: // fall-through
+	case EPCGMetadataStringOperation::RemoveFromEnd:   // fall-through
+	case EPCGMetadataStringOperation::Find:            // fall-through
+	case EPCGMetadataStringOperation::FindLast:
 		switch (Index)
 		{
 		case 0: return PCGMetadataSettingsBaseConstants::DoubleInputFirstLabel;
 		case 1: return PCGMetadataSettingsBaseConstants::DoubleInputSecondLabel;
 		default: break;
 		}
-
+		
+	case EPCGMetadataStringOperation::Left:     // fall-through
+	case EPCGMetadataStringOperation::LeftChop: // fall-through
+	case EPCGMetadataStringOperation::Right:    // fall-through
+	case EPCGMetadataStringOperation::RightChop:
+		switch (Index)
+		{
+		case 0: return PCGPinConstants::DefaultInputLabel;
+		case 1: return PCGMetadataStringOpConstants::CountLabel;
+		default: break;
+		}
+		
+	case EPCGMetadataStringOperation::Mid:
+		switch (Index)
+		{
+		case 0: return PCGPinConstants::DefaultInputLabel;
+		case 1: return PCGMetadataStringOpConstants::StartLabel;
+		case 2: return PCGMetadataStringOpConstants::CountLabel;
+		default: break;
+		}
+		
 	case EPCGMetadataStringOperation::Replace:
 		switch (Index)
 		{
@@ -52,28 +81,44 @@ FName UPCGMetadataStringOpSettings::GetInputPinLabel(uint32 Index) const
 
 uint32 UPCGMetadataStringOpSettings::GetOperandNum() const
 {
-	switch (Operation)
+	if (HasThreeOperands())
 	{
-		case EPCGMetadataStringOperation::ToLower: // fall-through
-		case EPCGMetadataStringOperation::ToUpper: // fall-through
-		case EPCGMetadataStringOperation::TrimStart: // fall-through
-		case EPCGMetadataStringOperation::TrimEnd: // fall-through
-		case EPCGMetadataStringOperation::TrimStartAndEnd:
-			return 1;
-		case EPCGMetadataStringOperation::Append:    // fall-through
-		case EPCGMetadataStringOperation::Substring: // fall-through
-		case EPCGMetadataStringOperation::Matches:
-			return 2;
-		case EPCGMetadataStringOperation::Replace:
-			return 3;
-		default:
-			return 0;
+		return 3;
+	}
+	else if (HasTwoOperands())
+	{
+		return 2;
+	}
+	else
+	{
+		return 1;
 	}
 }
 
 bool UPCGMetadataStringOpSettings::IsSupportedInputType(uint16 TypeId, uint32 InputIndex, bool& bHasSpecialRequirement) const
 {
 	bHasSpecialRequirement = false;
+	
+	switch (Operation)
+	{
+	case EPCGMetadataStringOperation::Left:    // fall-through
+	case EPCGMetadataStringOperation::LeftChop: // fall-through
+	case EPCGMetadataStringOperation::Right: // fall-through
+	case EPCGMetadataStringOperation::RightChop: // fall-through
+	case EPCGMetadataStringOperation::Mid:
+	{
+		bHasSpecialRequirement = true;
+		if (InputIndex >= 1)
+		{
+			return PCG::Private::IsBroadcastableOrConstructible(TypeId, PCG::Private::MetadataTypes<int32>::Id);
+		}
+		
+		break;
+	}
+	default:
+		break;
+	}
+	
 	return true; // all types support ToString()
 }
 
@@ -98,6 +143,19 @@ FString UPCGMetadataStringOpSettings::GetAdditionalTitleInformation() const
 	{
 		return FString();
 	}
+}
+
+void UPCGMetadataStringOpSettings::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGMetadataOpStringTypeChange)
+	{
+		// For all previous nodes, we'll force this option to true. for retro-compatibility
+		OutputTypeAsString = true;
+	}
+#endif // WITH_EDITOR
 }
  
 #if WITH_EDITOR
@@ -135,7 +193,67 @@ FPCGElementPtr UPCGMetadataStringOpSettings::CreateElement() const
 
 uint16 UPCGMetadataStringOpSettings::GetOutputType(uint16 InputTypeId) const
 {
-	return (uint16)EPCGMetadataTypes::String;
+	if (Operation == EPCGMetadataStringOperation::Find || Operation == EPCGMetadataStringOperation::FindLast)
+	{
+		return (uint16)EPCGMetadataTypes::Integer32;
+	}
+	else if (OutputsBool() && !OutputTypeAsString)
+	{
+		return (uint16)EPCGMetadataTypes::Boolean;
+	}
+	else
+	{
+		return (uint16)EPCGMetadataTypes::String;
+	}
+}
+
+EPCGMetadataTypes UPCGMetadataStringOpSettings::GetPinInitialDefaultValueType(FName PinLabel) const
+{
+	return (PinLabel == PCGMetadataStringOpConstants::CountLabel || PinLabel == PCGMetadataStringOpConstants::StartLabel) ? EPCGMetadataTypes::Integer32 : EPCGMetadataTypes::String;
+}
+
+#if WITH_EDITOR
+FString UPCGMetadataStringOpSettings::GetPinInitialDefaultValueString(FName PinLabel) const
+{
+	return (PinLabel == PCGMetadataStringOpConstants::CountLabel || PinLabel == PCGMetadataStringOpConstants::StartLabel) ? PCG::Private::MetadataTraits<int32>::ZeroValueString() : PCG::Private::MetadataTraits<FString>::ZeroValueString();
+}
+
+bool UPCGMetadataStringOpSettings::HasSearchCase() const
+{
+	return Operation == EPCGMetadataStringOperation::Substring
+		|| Operation == EPCGMetadataStringOperation::Matches
+		|| Operation == EPCGMetadataStringOperation::Replace
+		|| Operation == EPCGMetadataStringOperation::RemoveFromStart
+		|| Operation == EPCGMetadataStringOperation::RemoveFromEnd
+		|| Operation == EPCGMetadataStringOperation::Find
+		|| Operation == EPCGMetadataStringOperation::FindLast;
+}
+#endif // WITH_EDITOR
+
+bool UPCGMetadataStringOpSettings::HasTwoOperands() const
+{
+	return Operation == EPCGMetadataStringOperation::Append
+		|| Operation == EPCGMetadataStringOperation::Substring
+		|| Operation == EPCGMetadataStringOperation::Matches
+		|| Operation == EPCGMetadataStringOperation::Left
+		|| Operation == EPCGMetadataStringOperation::LeftChop
+		|| Operation == EPCGMetadataStringOperation::Right
+		|| Operation == EPCGMetadataStringOperation::RightChop
+		|| Operation == EPCGMetadataStringOperation::RemoveFromStart
+		|| Operation == EPCGMetadataStringOperation::RemoveFromEnd
+		|| Operation == EPCGMetadataStringOperation::Find
+		|| Operation == EPCGMetadataStringOperation::FindLast;
+}
+
+bool UPCGMetadataStringOpSettings::HasThreeOperands() const
+{
+	return Operation == EPCGMetadataStringOperation::Replace
+		|| Operation == EPCGMetadataStringOperation::Mid;
+}
+
+bool UPCGMetadataStringOpSettings::OutputsBool() const
+{
+	return Operation == EPCGMetadataStringOperation::Matches || Operation == EPCGMetadataStringOperation::Substring;
 }
 
 bool FPCGMetadataStringOpElement::DoOperation(PCGMetadataOps::FOperationData& OperationData) const
@@ -176,11 +294,52 @@ bool FPCGMetadataStringOpElement::DoOperation(PCGMetadataOps::FOperationData& Op
 	{
 		return DoBinaryOp<FString, FString>(OperationData, [Settings](const FString& A, const FString& B) -> bool { return PCG::Private::MetadataTraits<FString>::Matches(A, B, Settings->SearchCase); });
 	}
+	else if (Settings->Operation == EPCGMetadataStringOperation::RemoveFromStart)
+	{
+		// Intentionally pass A by value, since `RemoveFromStart` is in place, but since we have just a single output, A will be moved (cf. PCG::Private::NAryOperation::Apply)
+		return DoBinaryOp<FString, FString>(OperationData, [Settings](FString A, const FString& B) -> FString { A.RemoveFromStart(B, Settings->SearchCase); return A; });
+	}
+	else if (Settings->Operation == EPCGMetadataStringOperation::RemoveFromEnd)
+	{
+		// Intentionally pass A by value, since `RemoveFromEnd` is in place, but since we have just a single output, A will be moved (cf. PCG::Private::NAryOperation::Apply)
+		return DoBinaryOp<FString, FString>(OperationData, [Settings](FString A, const FString& B) -> FString { A.RemoveFromEnd(B, Settings->SearchCase); return A; });
+	}
+	else if (Settings->Operation == EPCGMetadataStringOperation::Left)
+	{
+		return DoBinaryOp<FString, int32>(OperationData, [](const FString& A, const int32 Count) -> FString { return A.Left(Count); });
+	}
+	else if (Settings->Operation == EPCGMetadataStringOperation::LeftChop)
+	{
+		return DoBinaryOp<FString, int32>(OperationData, [](const FString& A, const int32 Count) -> FString { return A.LeftChop(Count); });
+	}
+	else if (Settings->Operation == EPCGMetadataStringOperation::Right)
+	{
+		return DoBinaryOp<FString, int32>(OperationData, [](const FString& A, const int32 Count) -> FString { return A.Right(Count); });
+	}
+	else if (Settings->Operation == EPCGMetadataStringOperation::RightChop)
+	{
+		return DoBinaryOp<FString, int32>(OperationData, [](const FString& A, const int32 Count) -> FString { return A.RightChop(Count); });
+	}
+	else if (Settings->Operation == EPCGMetadataStringOperation::Find)
+	{
+		return DoBinaryOp<FString, FString>(OperationData, [Settings](const FString& A, const FString& B) -> int32 { return A.Find(B, Settings->SearchCase, ESearchDir::FromStart); });
+	}
+	else if (Settings->Operation == EPCGMetadataStringOperation::FindLast)
+	{
+		return DoBinaryOp<FString, FString>(OperationData, [Settings](const FString& A, const FString& B) -> int32 { return A.Find(B, Settings->SearchCase, ESearchDir::FromEnd); });
+	}
+	else if (Settings->Operation == EPCGMetadataStringOperation::Mid)
+	{
+		return DoTernaryOp<FString, int32, int32>(OperationData, [](const FString& InValue, const int32 Start, const int32 Count) -> FString
+		{
+			return InValue.Mid(Start, Count);
+		});
+	}
 	else if (Settings->Operation == EPCGMetadataStringOperation::Replace)
 	{
-		return DoTernaryOp<FString, FString, FString>(OperationData, [](const FString& InValue, const FString& InSearch, const FString& InReplace)
+		return DoTernaryOp<FString, FString, FString>(OperationData, [Settings](const FString& InValue, const FString& InSearch, const FString& InReplace) -> FString
 		{
-			return InValue.Replace(*InSearch, *InReplace);
+			return InValue.Replace(*InSearch, *InReplace, Settings->SearchCase);
 		});
 	}
 	else

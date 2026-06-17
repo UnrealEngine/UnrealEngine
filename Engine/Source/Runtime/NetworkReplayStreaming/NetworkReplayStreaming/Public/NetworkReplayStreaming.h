@@ -33,7 +33,7 @@ class FReplayEventListItem : public FJsonSerializable
 {
 public:
 	FReplayEventListItem() : Time1(0), Time2(0) {}
-	virtual ~FReplayEventListItem() {}
+	virtual ~FReplayEventListItem() = default;
 
 	FString		ID;
 	FString		Group;
@@ -56,7 +56,7 @@ class FReplayEventList : public FJsonSerializable
 public:
 	FReplayEventList()
 	{}
-	virtual ~FReplayEventList() {}
+	virtual ~FReplayEventList() = default;
 
 	TArray< FReplayEventListItem > ReplayEvents;
 
@@ -215,7 +215,7 @@ struct FStreamingResultBase
 {
 	EStreamingOperationResult Result = EStreamingOperationResult::Unspecified;
 
-	virtual ~FStreamingResultBase() {}
+	virtual ~FStreamingResultBase() = default;
 
 	bool WasSuccessful() const
 	{
@@ -692,7 +692,7 @@ class FNetworkReplayStreaming : public IModuleInterface, public FSelfRegistering
 {
 public:
 	FNetworkReplayStreaming() {}
-	virtual ~FNetworkReplayStreaming() {}
+	virtual ~FNetworkReplayStreaming() = default;
 
 	static inline FNetworkReplayStreaming& Get()
 	{

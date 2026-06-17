@@ -368,7 +368,7 @@ ID3D12PipelineState* FD3D12PipelineState::InternalGetPipelineState()
 
 				if (Time - StartTime > BusyWaitWarningTime)
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("Waited for PSO creation for %fms"), BusyWaitWarningTime * 1000.0);
+					UE_LOGF(LogD3D12RHI, Log, "Waited for PSO creation for %fms", BusyWaitWarningTime * 1000.0);
 					BusyWaitWarningTime *= 2.0;
 				}
 			}
@@ -597,7 +597,8 @@ FD3D12PipelineState* FD3D12PipelineStateCacheBase::FindInLowLevelCache(const FD3
 			INC_DWORD_STAT(STAT_PSOGraphicsLowlevelCacheHit);
 			if (FD3D12PipelineState::UsePSORefCounting())
 			{
-				(*Found)->AddRef().CheckAtLeast(2);
+				const uint32 Refs = (*Found)->AddRef();
+				checkSlow(Refs >= 2);
 			}
 			return *Found;
 		}
@@ -640,7 +641,8 @@ void FD3D12PipelineStateCacheBase::RemoveFromLowLevelCache(FD3D12PipelineState* 
 	else
 	{
 		// If another thread requested the pipeline state, we need to restore the refcount we just decremented
-		PipelineState->AddRef().CheckAtLeast(2);
+		const uint32 Refs = PipelineState->AddRef();
+		checkSlow(Refs >= 2);
 	}
 }
 
@@ -665,7 +667,8 @@ void FD3D12PipelineStateCacheBase::RemoveFromLowLevelCache(FD3D12PipelineState* 
 	else
 	{
 		// If another thread requested the pipeline state, we need to restore the refcount we just decremented
-		PipelineState->AddRef().CheckAtLeast(2);
+		const uint32 Refs = PipelineState->AddRef();
+		checkSlow(Refs >= 2);
 	}
 }
 
@@ -748,7 +751,8 @@ FD3D12PipelineState* FD3D12PipelineStateCacheBase::FindInLowLevelCache(const FD3
 			INC_DWORD_STAT(STAT_PSOComputeLowlevelCacheHit);
 			if (FD3D12PipelineState::UsePSORefCounting())
 			{
-				(*Found)->AddRef().CheckAtLeast(2);
+				const uint32 Refs = (*Found)->AddRef();
+				checkSlow(Refs >= 2);
 			}
 			return *Found;
 		}

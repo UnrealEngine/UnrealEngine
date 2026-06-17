@@ -2,9 +2,8 @@
 
 #include "AudioSynesthesiaEditorModule.h"
 
-#include "AssetTypeActions_AudioSynesthesiaNRT.h"
-#include "AssetTypeActions_AudioSynesthesiaNRTSettings.h"
-#include "AssetTypeActions_AudioSynesthesiaSettings.h"
+#include "AssetDefinitionRegistry.h"
+#include "AssetDefinition_AudioSynesthesiaDynamic.h"
 #include "AudioAnalyzerModule.h"
 #include "AudioSynesthesia.h"
 #include "AudioSynesthesiaNRT.h"
@@ -31,22 +30,16 @@ public:
 
 	virtual void RegisterAssetActions() override
 	{
-		RegisterAudioSynesthesiaAssetActions<UAudioSynesthesiaNRT, FAssetTypeActions_AudioSynesthesiaNRT>();
-		RegisterAudioSynesthesiaAssetActions<UAudioSynesthesiaNRTSettings, FAssetTypeActions_AudioSynesthesiaNRTSettings>();
-		RegisterAudioSynesthesiaAssetActions<UAudioSynesthesiaSettings, FAssetTypeActions_AudioSynesthesiaSettings>();
+		RegisterAudioSynesthesiaChildAssetDefinitionFor<UAudioSynesthesiaNRT>();
+		RegisterAudioSynesthesiaChildAssetDefinitionFor<UAudioSynesthesiaNRTSettings>();
+		RegisterAudioSynesthesiaChildAssetDefinitionFor<UAudioSynesthesiaSettings>();
 	}
 
 private:
 
-	template<class SynesthesiaAssetType, class SynesthesiaAssetActionsType >
-	void RegisterAudioSynesthesiaAssetActions() 
+	template<class SynesthesiaAssetType>
+	void RegisterAudioSynesthesiaChildAssetDefinitionFor() 
 	{
-		// Register the audio editor asset type actions
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
-		// Register base abstract class for asset filtering
-		AssetTools.RegisterAssetTypeActions(MakeShared<SynesthesiaAssetActionsType>(nullptr));
-
 		// Look for any sound effect presets to register
 		for (TObjectIterator<UClass> It; It; ++It)
 		{
@@ -66,12 +59,16 @@ private:
 				if (!RegisteredActions.Contains(Synesthesia) && Synesthesia->HasAssetActions())
 				{
 					RegisteredActions.Add(Synesthesia);
-					AssetTools.RegisterAssetTypeActions(MakeShared<SynesthesiaAssetActionsType>(Synesthesia));
+					UAssetDefinition_AudioSynesthesiaDynamic* Definition = NewObject<UAssetDefinition_AudioSynesthesiaDynamic>(
+						GetTransientPackage(),
+						MakeUniqueObjectName(GetTransientPackage(), UAssetDefinition_AudioSynesthesiaDynamic::StaticClass())
+					);
+					Definition->Initialize(TSubclassOf<UAudioAnalyzerAssetBase>(ChildClass));
+					UAssetDefinitionRegistry::Get()->RegisterAssetDefinition(Definition);
 				}
 			}
 		}
 	}	
-
 	TSet<UObject*> RegisteredActions;
 };
 

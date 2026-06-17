@@ -2,6 +2,8 @@
 
 #include "OpenColorIOEditorModule.h"
 
+#include "AssetToolsModule.h"
+#include "IAssetTools.h"
 #include "Engine/World.h"
 #include "Interfaces/IPluginManager.h"
 #include "IOpenColorIOModule.h"
@@ -35,6 +37,9 @@ void FOpenColorIOEditorModule::StartupModule()
 	FWorldDelegates::OnPreWorldInitialization.AddRaw(this, &FOpenColorIOEditorModule::OnWorldInit);
 	FCoreDelegates::OnFEngineLoopInitComplete.AddRaw(this, &FOpenColorIOEditorModule::OnEngineLoopInitComplete);
 	
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	AssetTools.RegisterAdvancedAssetCategory("VirtualProduction", LOCTEXT("VirtualProductionCategory", "Virtual Production"));
+
 	RegisterCustomizations();
 	RegisterStyle();
 	RegisterViewMenuExtension();

@@ -38,7 +38,11 @@ private:
  
 	virtual void SetElementImpl(const FTypedElementHandle& InElementHandle) override
 	{
-		AActor* Actor = ActorElementDataUtil::GetActorFromHandleChecked(InElementHandle);
+		AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElementHandle);
+		if (!Actor)
+		{
+			UE_LOGF(LogTemp, Warning, "FActorElementTransactedElement::SetElementImpl: Failed to resolve actor from element handle");
+		}
 		ActorPtr = Actor;
 	}
  
@@ -63,14 +67,7 @@ bool UActorElementEditorSelectionInterface::SelectElement(const FTypedElementHan
 		{
 			if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 			{
-				DataStorage->AddColumn<FTypedElementSelectionColumn>(Row);
-
-				// TODO: If the column add is deferred because the row has not been assigned yet, we do not have a way to add the selection set currently
-				// as GetColumn will return null here
-				if(FTypedElementSelectionColumn* SelectionColumn = DataStorage->GetColumn<FTypedElementSelectionColumn>(Row))
-				{
-					SelectionColumn->SelectionSet = InSelectionOptions.GetNameForTEDSIntegration();
-				}
+				DataStorage->AddColumn(Row, FTypedElementSelectionColumn{ .SelectionSet = InSelectionOptions.GetNameForTEDSIntegration() });
 			}
 		}
 	}

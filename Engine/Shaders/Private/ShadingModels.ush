@@ -92,9 +92,18 @@ struct FDirectLighting
 
 struct FShadowTerms
 {
+	// This is the surface shadow from opaque.
 	half	SurfaceShadow;
+
+	// This is the surface shadow from opaque multiplied by transmittance from subsurface elements.
 	half	TransmissionShadow;
-	half	TransmissionThickness;
+
+	// This can be OpticalThickness or Transmittance depending (see ShadowProjectionPixelShader.usf and GetShadowTermsBase(...)).
+	// Shading model - Subsurface			=> Transmittance in [0, 1]
+	// Shading model - Subsurface Profile	=> Encoded OpticalThickness to be decoded using DecodeOpticalDepthFromShadowMask.
+	// Substrate	 - Per Pixel MFP		=> Same as Subsurface Profile.
+	half	TransmittanceOrOpticalThickness;
+
 	FHairTransmittanceData HairTransmittance;
 };
 
@@ -231,12 +240,8 @@ FDirectLighting DefaultLitBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLig
 		}
 		else
 		{
-#if SHADING_PATH_MOBILE
-			InitMobile(Context, N, V, AreaLight.SpecularL, AreaLight.NoL);
-#else
 			Init(Context, N, V, AreaLight.SpecularL);
-#endif
-
+			
 			NoV = Context.NoV;
 			VoH = Context.VoH;
 			NoH = Context.NoH;
@@ -587,11 +592,7 @@ void GetProfileDualSpecular(uint SubsurfaceProfileInt, half Roughness, half Opac
 FDirectLighting SubsurfaceProfileBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
 	BxDFContext Context;
-#if SHADING_PATH_MOBILE
-	InitMobile(Context, N, V, AreaLight.SpecularL, AreaLight.NoL);
-#else
 	Init( Context, N, V, AreaLight.SpecularL );
-#endif
 	SphereMaxNoH( Context, AreaLight.SphereSinAlpha, true );
 	Context.NoV = saturate( abs( Context.NoV ) + 1e-5 );
 
@@ -621,7 +622,7 @@ FDirectLighting SubsurfaceProfileBxDF( FGBufferData GBuffer, half3 N, half3 V, F
 	half3 Tint = GetSubsurfaceProfileTexture(SSSS_TINT_SCALE_OFFSET, SubsurfaceProfileId).rgb;
 	
 	// Needs to apply shadow at here, since the preintegrated value has already counted it, and we need to skip applying shadow outside.
-	Lighting.Diffuse = lerp(AreaLight.FalloffColor * (AreaLight.Falloff * AreaLight.NoL) * Shadow.SurfaceShadow, BurleyDiffuse.rgb, Tint) * Diffuse_Lambert(GBuffer.DiffuseColor);
+	Lighting.Diffuse = (AreaLight.Falloff * AreaLight.NoL) * lerp(AreaLight.FalloffColor * Shadow.SurfaceShadow, BurleyDiffuse.rgb, Tint) * Diffuse_Lambert(GBuffer.DiffuseColor);
 #else
 
 #if MATERIAL_ROUGHDIFFUSE
@@ -653,10 +654,8 @@ FDirectLighting SubsurfaceProfileBxDF( FGBufferData GBuffer, half3 N, half3 V, F
 	const uint ProfileId = ExtractSubsurfaceProfileInt(GBuffer);
 	FTransmissionProfileParams TransmissionParams = GetTransmissionProfileParams(ProfileId);
 
-	float Thickness = Shadow.TransmissionThickness;
-	Thickness = DecodeThickness(Thickness);
-	Thickness *= SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE;
-	float3 Profile = GetTransmissionProfile(ProfileId, Thickness).rgb;
+	float ShadowOpticalDepth= DecodeOpticalDepthFromShadowMask(Shadow.TransmittanceOrOpticalThickness);
+	float3 Profile = GetTransmissionProfile(ProfileId, ShadowOpticalDepth).rgb; // GetTransmissionProfile Thickness input is optical depth?
 
 	float3 RefracV = refract(V, -N, TransmissionParams.OneOverIOR);
 	float PhaseFunction = ApproximateHG( dot(-AreaLight.DiffuseL, RefracV), TransmissionParams.ScatteringDistribution );
@@ -678,11 +677,7 @@ FDirectLighting ClothBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight Ar
 	const float  Cloth		= saturate(GBuffer.CustomData.a);
 
 	BxDFContext Context;
-#if SHADING_PATH_MOBILE
-	InitMobile(Context, N, V, AreaLight.SpecularL, AreaLight.NoL);
-#else
 	Init( Context, N, V, AreaLight.SpecularL );
-#endif
 	SphereMaxNoH( Context, AreaLight.SphereSinAlpha, true );
 	Context.NoV = saturate( abs( Context.NoV ) + 1e-5 );
 
@@ -749,7 +744,8 @@ FDirectLighting SubsurfaceBxDF(FGBufferData GBuffer, half3 N, half3 V, FAreaLigh
 	const half3 TransmittedColor = HSV_2_LinearRGB(half3(LinearRGB_2_HSV(RawTransmittedColor).xy, LinearRGB_2_HSV(SubsurfaceColor).z));
 
 	// lerp to never exceed 1 (energy conserving)
-	Lighting.Transmission = AreaLight.FalloffColor * (AreaLight.Falloff * lerp(BackScatter, 1, InScatter)) * lerp(TransmittedColor, SubsurfaceColor, Shadow.TransmissionThickness);
+	const float SubsurfaceTransmittance = Shadow.TransmittanceOrOpticalThickness;
+	Lighting.Transmission = AreaLight.FalloffColor * (AreaLight.Falloff * lerp(BackScatter, 1, InScatter)) * lerp(TransmittedColor, SubsurfaceColor, SubsurfaceTransmittance);
 
 	return Lighting;
 }
@@ -983,11 +979,7 @@ FDirectLighting EyeBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight Area
 #endif
 
 	BxDFContext Context;
-#if SHADING_PATH_MOBILE
-	InitMobile(Context, N, V, AreaLight.SpecularL, AreaLight.NoL);
-#else
 	Init( Context, N, V, AreaLight.SpecularL );
-#endif
 	SphereMaxNoH( Context, AreaLight.SphereSinAlpha, false );
 	Context.NoV = saturate( abs( Context.NoV ) + 1e-5 );
 	const bool bIsRect = IsRectLight(AreaLight);
@@ -1069,6 +1061,78 @@ FDirectLighting PreintegratedSkinBxDF( FGBufferData GBuffer, half3 N, half3 V, F
 	return Lighting;
 }
 
+#if SUBSTRATE_ENABLED
+
+#include "Substrate/SubstrateToonBSDF.ush"
+
+// Mobile tech debt: adding support to legacy BxDF for now to not have to convert mobile to Substrate fully yet.
+FDirectLighting ToonBxDF(FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms ShadowTerms)
+{
+	const bool bThisPassAppliesDiffuseRamp = true;
+#if SUPPORTS_ANISOTROPIC_MATERIALS
+	bool bHasAnisotropy = HasAnisotropy(GBuffer.SelectiveOutputMask);
+#else
+	bool bHasAnisotropy = false;
+#endif
+	const bool bIsRect = IsRectLight(AreaLight);
+	//Context.VoH = bIsRect ? Context.NoV : Context.VoH;
+
+	BxDFContext Context;
+	float NoV, VoH, NoH;
+	BRANCH
+		if (bHasAnisotropy)
+		{
+			half3 X = GBuffer.WorldTangent;
+			half3 Y = normalize(cross(N, X));
+			Init(Context, N, X, Y, V, AreaLight.SpecularL);
+
+			NoV = Context.NoV;
+			VoH = Context.VoH;
+			NoH = Context.NoH;
+		}
+		else
+		{
+			Init(Context, N, V, AreaLight.SpecularL);
+
+			NoV = Context.NoV;
+			VoH = Context.VoH;
+			NoH = Context.NoH;
+
+			SphereMaxNoH(Context, AreaLight.SphereSinAlpha, true);
+		}
+
+	float3 DiffuseColor = GBuffer.DiffuseColor;
+	float3 SpecularColor = GBuffer.SpecularColor;
+	float  Roughness = GBuffer.Roughness;
+	float2 ToonPatternUVs = 0.0f;
+	float ToonProfileId = 0.0f;
+	UnpackToonCustomData(PackRGBA8(GBuffer.CustomData), ToonPatternUVs, ToonProfileId);
+
+	float	Anisotropy = GBuffer.Anisotropy;
+	float3	Emissive = 0;
+
+	FSubstrateEvaluateToonResult ToonSample = SubstrateToonEvaluateCommon(
+		DiffuseColor,
+		SpecularColor,
+		Roughness,
+		ToonProfileId,
+		ToonPatternUVs,
+		Anisotropy,
+		Emissive,
+		Context,
+		bHasAnisotropy,
+		bIsRect,
+		bThisPassAppliesDiffuseRamp,
+		N, V, AreaLight, ShadowTerms.SurfaceShadow, ShadowTerms.TransmittanceOrOpticalThickness);
+
+	FDirectLighting Lighting;
+	Lighting.Diffuse = ToonSample.IntegratedDiffuseValue;
+	Lighting.Specular = ToonSample.IntegratedSpecularValue;
+	Lighting.Transmission = 0;
+	return Lighting;
+}
+#endif // SUBSTRATE_ENABLED
+
 // UE_DEPRECATED 5.7 - Deprecated by Substrate - Substrate uses SubstrateEvaluateBSDFCommon() instead
 FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
@@ -1094,6 +1158,10 @@ FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLigh
 			return ClothBxDF( GBuffer, N, V, AreaLight, Shadow );
 		case SHADINGMODELID_EYE:
 			return EyeBxDF( GBuffer, N, V, AreaLight, Shadow );
+	#if SUBSTRATE_ENABLED
+		case SHADINGMODELID_SUBSTRATE_TOON:
+			return ToonBxDF( GBuffer, N, V, AreaLight, Shadow );
+	#endif // SUBSTRATE_ENABLED
 		default:
 			return (FDirectLighting)0;
 	}

@@ -31,7 +31,7 @@ FStageDataProviderModule::FStageDataProviderModule()
 void FStageDataProviderModule::StartupModule()
 {
 	//Postpone initialization to make sure modules are loaded. We depend on other settings that could still be unloaded
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FStageDataProviderModule::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FStageDataProviderModule::OnPostEngineInit);
 
 	//Delegate used to stop the provider before being completely closed down
 	FCoreDelegates::OnPreExit.AddRaw(this, &FStageDataProviderModule::OnPreExit);
@@ -49,7 +49,7 @@ void FStageDataProviderModule::StartupModule()
 
 void FStageDataProviderModule::ShutdownModule()
 {
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	FCoreDelegates::OnPreExit.RemoveAll(this);
 	StopDataProvider();
 }
@@ -65,7 +65,7 @@ void FStageDataProviderModule::OnPostEngineInit()
 	}
 	else
 	{
-		UE_LOG(LogStageDataProvider, Log, TEXT("Can't start StageDataProvider. Role filtering is enabled and our roles (%s) are not accepted (%s)")
+		UE_LOGF(LogStageDataProvider, Log, "Can't start StageDataProvider. Role filtering is enabled and our roles (%ls) are not accepted (%ls)"
 		, *RolesSubsystem->GetActiveRolesString()
 		, *Settings->ProviderSettings.SupportedRoles.ToStringSimple());
 	}

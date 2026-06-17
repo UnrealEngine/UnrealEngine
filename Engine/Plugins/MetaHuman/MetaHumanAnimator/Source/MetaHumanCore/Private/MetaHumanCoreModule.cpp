@@ -19,8 +19,10 @@
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
-#elif PLATFORM_LINUX || PLATFORM_MAC
+#elif PLATFORM_LINUX
 #include <dlfcn.h>
+#elif PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "MetaHumanCore"
@@ -52,7 +54,17 @@ public:
 		// only flag a warning if we are not running packaging or cooking, as there is no RHI present in this case
 		if (Run != TEXT("cook") && Run != TEXT("package")&& !IsRunningCommandlet() && !FMetaHumanSupportedRHI::IsSupported())
 		{
-			UE_LOG(LogMetaHumanCore, Warning, TEXT("Unsupported RHI. Set RHI to %s"), *FMetaHumanSupportedRHI::GetSupportedRHINames().ToString());
+			UE_LOGF(LogMetaHumanCore, Warning, "Unsupported RHI. Set RHI to %ls", *FMetaHumanSupportedRHI::GetSupportedRHINames().ToString());
+		}
+
+		IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("mh.Core.CheckRHI"));
+
+		if (ConsoleVariable)
+		{
+			ConsoleVariable->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+			{
+				FMetaHumanSupportedRHI::Reset();
+			}));
 		}
 	}
 
@@ -60,6 +72,13 @@ public:
 	{
 		FMetaHumanCoreStyle::Unregister();
 		MemoryResource.Reset();
+
+		IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("mh.Core.CheckRHI"));
+
+		if (ConsoleVariable)
+		{
+			ConsoleVariable->ClearOnChangedCallback();
+		}
 	}
 
 private:
@@ -67,5 +86,9 @@ private:
 };
 
 IMPLEMENT_MODULE(FMetaHumanCoreModule, MetaHumanCore)
+
+#if PLATFORM_WINDOWS
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
 
 #undef LOCTEXT_NAMESPACE

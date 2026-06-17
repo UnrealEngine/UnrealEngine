@@ -415,6 +415,14 @@ export abstract class FunctionalTest {
 		return json.branch
 	}
 
+	async ensureDeferred(sourceStream: string) {
+		this.info(`Ensuring ${sourceStream} is deferred`)
+		const branchState = await this.getBranchState(sourceStream)
+		if (!branchState.isDeferred()) {
+			throw new Error(`${sourceStream} is not deferred (blockage.type !== 'deferred')!`)
+		}
+	}
+
 	async ensureBlocked(sourceStream: string, targetStream?: string) {
 		if (targetStream) {
 			const edgeDisplayName = `${sourceStream} -> ${targetStream}`
@@ -815,7 +823,7 @@ export abstract class FunctionalTest {
 			checkSlack()
 		])
 
-		if (!verifyResult.validRequest)
+		if (verifyResult.requestResult !== 'Valid')
 		{
 			this.warn(verifyResult.message)
 			throw new Error('Stomp verify returned unexpected values')
@@ -944,7 +952,7 @@ export abstract class FunctionalTest {
 				return
 			}
 			const state = new BranchState(json)
-			if (!state.isBlocked()) {
+			if (!state.isBlocked() && !state.isDeferred()) {
 				unblockedBranchStates.set(state.name, state)
 			}
 		}))

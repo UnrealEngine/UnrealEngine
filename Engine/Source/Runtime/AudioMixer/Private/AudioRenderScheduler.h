@@ -24,7 +24,7 @@ namespace Audio
 		{
 		}
 
-		static FAudioRenderStepId FromTransmitterID(const uint64 TransmitterID);
+		static FAudioRenderStepId FromWaveInstancePlayOrder(const uint32 PlayOrder);
 		static FAudioRenderStepId FromAudioBusKey(const FAudioBusKey BusKey);
 
 		uint64 GetRawValue() const
@@ -93,6 +93,10 @@ namespace Audio
 		// Execute all steps and block until they're done.
 		void RenderBlock(const bool bSingleThreaded);
 
+#if ENABLE_AUDIO_DEBUG
+		// Dump the state of the scheduler after next run
+		void DumpSteps();
+#endif
 	private:
 		// Internally the step id's are mapped to smaller internal indices to reduce
 		//  memory footprint.
@@ -110,6 +114,14 @@ namespace Audio
 		// Helpers to verify that a link is still part of a cycle
 		bool FindIndirectLink(const FInternalIndex FirstStep, const FInternalIndex SecondStep);
 		bool FindIndirectLinkSkipping(const FInternalIndex FirstStep, const FInternalIndex SecondStep, TArray<FInternalIndex>& StepsToSkip);
+
+#if ENABLE_AUDIO_DEBUG
+		void DumpStepsInternal();
+		void DumpOnError();
+
+		bool bShouldDumpSteps = false;
+		bool bDidDumpOnError = false;
+#endif
 
 		struct FStepEntry
 		{

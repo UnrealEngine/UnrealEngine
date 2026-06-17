@@ -114,8 +114,7 @@ namespace DistortionRenderingUtils
 				RHICmdList.CopyToStagingBuffer(UndistortedPointsBuffer.Buffer, DestinationStagingBuffer, 0, BufferSize);
 
 				// Wait to ensure that the staging buffer is ready to read
-				RHICmdList.SubmitCommandsAndFlushGPU();
-				RHICmdList.BlockUntilGPUIdle();
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 				// Copy data out of the staging buffer
 				FVector2f* UndistortedPointData = static_cast<FVector2f*>(DestinationStagingBuffer->Lock(0, BufferSize));
@@ -129,7 +128,7 @@ namespace DistortionRenderingUtils
 				}
 				else
 				{
-					UE_LOG(LogCameraCalibrationCore, Warning, TEXT("DistortionRenderingUtils::UndistortImagePoints: Failed to read undistorted points from GPU, so filling with zeroes."));
+					UE_LOGF(LogCameraCalibrationCore, Warning, "DistortionRenderingUtils::UndistortImagePoints: Failed to read undistorted points from GPU, so filling with zeroes.");
 
 					for (int32 Index = 0; Index < NumPoints; ++Index)
 					{

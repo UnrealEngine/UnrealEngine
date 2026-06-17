@@ -1,8 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Horde.Agents.Pools;
 using HordeServer.Agents.Fleet;
 using HordeServer.Agents.Pools;
 using Microsoft.AspNetCore.Mvc;
+using MongoDB.Bson;
+using MongoDB.Driver;
 
 namespace HordeServer.Tests.Agents.Pools
 {
@@ -78,6 +81,36 @@ namespace HordeServer.Tests.Agents.Pools
 			Assert.AreEqual(poolConfig.FleetManagers[0].Type, pool.FleetManagers![0].Type);
 			Assert.AreEqual(poolConfig.FleetManagers[0].Condition!.Text, pool.FleetManagers[0].Condition!.Text);
 			Assert.AreEqual(poolConfig.FleetManagers[0].Config, pool.FleetManagers[0].Config);
+		}
+
+		[TestMethod]
+		public async Task GetAsync_DbOnlyPoolNotVisibleAtV2Async()
+		{
+			PoolId dbOnlyId = new PoolId("db-only-test");
+			IMongoCollection<BsonDocument> poolsV1 = MongoService.GetCollection<BsonDocument>("Pools");
+			await poolsV1.InsertOneAsync(new BsonDocument
+			{
+				{ "_id", dbOnlyId.ToString() },
+				{ "Name", "DbOnly" },
+				{ "EnableAutoscaling", true },
+				{ "UpdateIndex", 0 },
+				{ "Workspaces", new BsonArray() },
+				{ "Properties", new BsonDocument() },
+			});
+
+			PoolId configPoolId = new PoolId("config-pool");
+			await UpdateConfigAsync(config =>
+			{
+				config.Version = (int)ConfigVersion.PoolsInConfigFiles;
+				ComputeConfig computeConfig = config.Plugins.GetComputeConfig();
+				computeConfig.Pools.Add(new PoolConfig { Id = configPoolId, Name = "ConfigPool" });
+			});
+
+			IPool? configPool = await PoolCollection.GetAsync(configPoolId);
+			Assert.IsNotNull(configPool);
+
+			IPool? dbPool = await PoolCollection.GetAsync(dbOnlyId);
+			Assert.IsNull(dbPool, "DB-only pools should not be visible at V2+");
 		}
 	}
 }

@@ -411,7 +411,7 @@ void SMediaViewerLibraryItem::OnLibraryItemDropped(const IMediaViewerLibrary::FG
 	{
 		Library->MoveItemWithinGroup(
 			InDroppedGroupItem,
-			ItemDropZone.Get(EItemDropZone::OntoItem) == EItemDropZone::AboveItem
+			GetItemDropZone().Get(EItemDropZone::OntoItem) == EItemDropZone::AboveItem
 				? MyGroupIndex
 				: MyGroupIndex + 1
 		);
@@ -421,7 +421,7 @@ void SMediaViewerLibraryItem::OnLibraryItemDropped(const IMediaViewerLibrary::FG
 		Library->MoveItemToGroup(
 			InDroppedGroupItem,
 			GroupItem.GroupId,
-			ItemDropZone.Get(EItemDropZone::OntoItem) == EItemDropZone::AboveItem
+			GetItemDropZone().Get(EItemDropZone::OntoItem) == EItemDropZone::AboveItem
 				? MyGroupIndex
 				: MyGroupIndex + 1
 		);
@@ -436,7 +436,7 @@ void SMediaViewerLibraryItem::OnLibraryItemDropped(const IMediaViewerLibrary::FG
 		Library->AddItemToGroup(
 			Library->GetItem(InDroppedGroupItem.ItemId).ToSharedRef(),
 			GroupItem.GroupId,
-			ItemDropZone.Get(EItemDropZone::OntoItem) == EItemDropZone::AboveItem
+			GetItemDropZone().Get(EItemDropZone::OntoItem) == EItemDropZone::AboveItem
 				? MyGroupIndex
 				: MyGroupIndex + 1
 		);
@@ -474,15 +474,15 @@ void SMediaViewerLibraryItem::OnDragEnter(const FGeometry& InMyGeometry, const F
 	{
 		if (Mouse < (Top + 5))
 		{
-			ItemDropZone = EItemDropZone::AboveItem;
+			SetItemDropZone(EItemDropZone::AboveItem);
 		}
 		else if (Mouse > (Bottom - 5))
 		{
-			ItemDropZone = EItemDropZone::BelowItem;
+			SetItemDropZone(EItemDropZone::BelowItem);
 		}
 		else
 		{
-			ItemDropZone = EItemDropZone::OntoItem;
+			SetItemDropZone(EItemDropZone::OntoItem);
 		}
 	}
 }
@@ -500,7 +500,7 @@ FReply SMediaViewerLibraryItem::OnDrop(const FGeometry& InMyGeometry, const FDra
 		OnAssetsDropped(AssetDragDrop->GetAssets());
 	}
 
-	ItemDropZone = TOptional<EItemDropZone>();
+	SetItemDropZone(TOptional<EItemDropZone>());
 
 	return FReply::Handled();
 }
@@ -556,7 +556,7 @@ void SMediaViewerLibraryItem::OnAssetsDropped(TConstArrayView<FAssetData> InAsse
 	}
 	
 	IMediaViewerModule& Module = IMediaViewerModule::Get();	
-	const EItemDropZone DropZone = ItemDropZone.Get(EItemDropZone::OntoItem);
+	const EItemDropZone DropZone = GetItemDropZone().Get(EItemDropZone::OntoItem);
 
 	for (int32 Index = InAssetData.Num() - 1; Index >= 0; --Index)
 	{

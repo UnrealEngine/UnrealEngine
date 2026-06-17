@@ -23,10 +23,16 @@ namespace UnrealBuildTool.Rules
 					"Json",
 					"JsonUtilities",
 					"MovieScene",
+					"MovieSceneTracks",
 					"SlateCore",
 					"UniversalObjectLocator"
 				}
 			);
+
+			if (Target.bBuildEditor == true)
+			{
+				PrivateDependencyModuleNames.Add("MovieSceneTools");
+			}
 		}
 	}
 }

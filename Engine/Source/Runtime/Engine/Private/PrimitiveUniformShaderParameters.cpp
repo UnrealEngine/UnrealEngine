@@ -192,8 +192,8 @@ void FPrimitiveSceneShaderData::Setup(const FPrimitiveUniformShaderParameters& P
 		PrimitiveUniformShaderParameters.MaterialCacheDescriptor,
 		// Note: AnimationMinScreenSize could be packed to fewer bits as it needs to represent values in the range 0-1, and special case -1.
 		PrimitiveUniformShaderParameters.AnimationMinScreenSize,
-		0u /*unused*/,
-		0u /*unused*/);
+		PrimitiveUniformShaderParameters.InstancingFadeOutParams.X,
+		PrimitiveUniformShaderParameters.InstancingFadeOutParams.Y);
 
 	// Set all the custom primitive data float4. This matches the loop in SceneData.ush
 	const int32 CustomPrimitiveDataStartIndex = 35;

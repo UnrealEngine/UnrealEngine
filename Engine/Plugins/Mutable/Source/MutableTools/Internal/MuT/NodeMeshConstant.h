@@ -23,9 +23,14 @@ namespace UE::Mutable::Private
 
 		FSourceDataDescriptor SourceDataDescriptor;
 
-		TSharedPtr<FMesh> Value;
+		UE::Mutable::Private::TManagedPtr<FMesh> Value;
 
 		TArray<Ptr<NodeLayout>> Layouts;
+		
+		TArray<FName> RealTimeMorphNames;
+
+		int8 BonePosePriority = 0;
+		int8 SocketPriority = 0;
 
 	public:
 
@@ -36,7 +41,7 @@ namespace UE::Mutable::Private
 	protected:
 
 		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeMeshConstant() {}
+		~NodeMeshConstant() = default;
 
 	private:
 

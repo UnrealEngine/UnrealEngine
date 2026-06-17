@@ -65,7 +65,7 @@ namespace Audio
 
 		if (MinFreqNumSamples > MaximumWindowSize)
 		{
-			UE_LOG(LogAudioSynesthesiaCore, Warning, TEXT("Pitches at minimum frequency (%f hz) may not be detected due to limit of internal window size"), Settings.MinimumFrequency);
+			UE_LOGF(LogAudioSynesthesiaCore, Warning, "Pitches at minimum frequency (%f hz) may not be detected due to limit of internal window size", Settings.MinimumFrequency);
 			MinFreqNumSamples = MaximumWindowSize;
 		}
 
@@ -154,6 +154,10 @@ namespace Audio
 				float Energy = FMath::Max(SMALL_NUMBER, AutoCorrBuffer[0]);
 
 				MaxBin = FMath::Min(AutoCorrBuffer.Num() - MinAutoCorrBin - 1, MaxAutoCorrBin - MinAutoCorrBin);
+				if (MaxBin < 1)
+				{
+					continue;
+				}
 
 				TArrayView<float> AutoCorrView(&AutoCorrBuffer.GetData()[MinAutoCorrBin], MaxBin + 1);
 				PeakPicker->PickPeaks(AutoCorrView, PeakIndices);

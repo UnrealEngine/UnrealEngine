@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "MorphTargetManagerDataSource.h"
 #include "SkeletalMeshNotifier.h"
+#include "UObject/Object.h"
+#include "UObject/WeakInterfacePtr.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableViewBase.h"
-#include "EditorUndoClient.h"
+
+#include "SMorphTargetManager.generated.h"
 
 namespace MorphTargetManagerLocal
 {
@@ -16,48 +20,40 @@ typedef SListView< FMorphTargetInfoPtr > SMorphTargetManagerListType;
 
 
 class SSearchBox;
+class USkeletalMesh;
 class UMorphTargetModifier;
 class SMorphTargetManager;
 class FUICommandList;
 
 
+/** Transient settings displayed in the "Add Empty Morph Targets From Template" modal dialog. */
+UCLASS(Transient)
+class UMorphTargetManagerAddMissingMorphsSetting : public UObject
+{
+	GENERATED_BODY()
 
-class SMorphTargetManager : public SCompoundWidget, public FEditorUndoClient
+public:
+	/** Template Skeletal Mesh to read Morph Target names from. Only the names are read — no delta data is transferred. */
+	UPROPERTY(EditAnywhere, Category = "Template", meta = (DisplayName = "Template Skeletal Mesh"))
+	TObjectPtr<USkeletalMesh> SourceSkeletalMesh = nullptr;
+};
+
+
+
+class SMorphTargetManager : public SCompoundWidget
 {
 public:
-	DECLARE_DELEGATE_RetVal(TArray<FName>, FOnGetMorphTargets);
-	DECLARE_DELEGATE_RetVal_OneParam(float, FOnGetMorphTargetWeight, FName);
-	DECLARE_DELEGATE_TwoParams(FOnSetMorphTargetWeight, FName, float); 
-	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnGetMorphTargetAutoFill, FName);
-	DECLARE_DELEGATE_ThreeParams(FOnSetMorphTargetAutoFill, FName, bool, float);
-	DECLARE_DELEGATE_RetVal(FName, FOnGetEditingMorphTarget);
-	DECLARE_DELEGATE_OneParam(FOnSetEditingMorphTarget, FName);
-	DECLARE_DELEGATE_RetVal_OneParam(FName, FOnAddMorphTarget, FName);
-	DECLARE_DELEGATE_RetVal_TwoParams(FName, FOnRenameMorphTarget, FName, FName);
-	DECLARE_DELEGATE_OneParam(FOnRemoveMorphTargets, const TArray<FName>&);
-	DECLARE_DELEGATE_RetVal_OneParam(TArray<FName>, FOnDuplicateMorphTargets, const TArray<FName>&);
-
-	struct FMorphTargetManagerDelegates
+	/** How rows in the morph target list are ordered. */
+	enum class ESortMode : uint8
 	{
-		FOnGetMorphTargets OnGetMorphTargets;
+		/** Preserve the order returned by the data source. */
+		Custom,
+		/** Sort by morph target name. */
+		Alphabetical
+	};
 
-		FOnGetMorphTargetWeight OnGetMorphTargetWeight;
-		FOnSetMorphTargetWeight OnSetMorphTargetWeight;
-		
-		FOnGetMorphTargetAutoFill OnGetMorphTargetAutoFill;
-		FOnSetMorphTargetAutoFill OnSetMorphTargetAutoFill;
-
-		FOnGetEditingMorphTarget OnGetEditingMorphTarget;
-		FOnSetEditingMorphTarget OnSetEditingMorphTarget;
-		
-		FOnAddMorphTarget OnAddNewMorphTarget;
-		FOnRenameMorphTarget OnRenameMorphTarget;
-		FOnRemoveMorphTargets OnRemoveMorphTargets;
-		FOnDuplicateMorphTargets OnDuplicateMorphTargets;
-	};	
-	
 	SLATE_BEGIN_ARGS( SMorphTargetManager ) {}
-		SLATE_ARGUMENT(FMorphTargetManagerDelegates, Delegates)
+		SLATE_ARGUMENT(TWeakInterfacePtr<IMorphTargetManagerDataSource>, DataSource)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -68,20 +64,27 @@ public:
 	*/
 	virtual ~SMorphTargetManager();
 
-	virtual void PostUndo(bool bSuccess) override;
-	virtual void PostRedo(bool bSuccess) override;
-	
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	void BindCommands();
 	void RefreshList();
 	void SelectMorphTargets(const TArray<FName>& MorphTargets);
 	
 	TSharedRef<SWidget> CreateNewMenuWidget();
+	TSharedRef<SWidget> CreateSortMenuWidget();
+	void SetSortMode(ESortMode NewMode);
+	bool IsSortMode(ESortMode Mode) const { return SortMode == Mode; }
+	TSharedRef<SWidget> CreateFilterOptionsMenuWidget();
+	void ToggleInvertFilter();
+	bool IsInvertFilterEnabled() const { return bInvertFilter; }
+	void ToggleDisableFilter();
+	bool IsDisableFilterEnabled() const { return bDisableFilter; }
 	void OnFilterTextChanged(const FText& Text);
 	FText GetFilterText() const;
 	FText GetHighlightText(FText InName) const;
 	
 	TSharedRef<class ITableRow> GenerateMorphTargetRow(FMorphTargetInfoPtr MorphTargetItem, const TSharedRef<STableViewBase>& TableViewBase);
 	TSharedPtr<SWidget> OnGetContextMenuContent();
+	void OnItemScrolledIntoView(FMorphTargetInfoPtr InItem, const TSharedPtr<ITableRow>& InTableRow);
 
 	void SetMorphTargetWeight(FName MorphTarget, float Weight);
 	float GetMorphTargetWeight(FName MorphTarget);
@@ -91,7 +94,10 @@ public:
 	bool IsEditingMorphTarget(FName MorphTarget);
 
 	void AddMorphTarget();
-	FName RenameMorphTarget(FName InNewName, FName InOldName);
+	void OpenAddMissingMorphTargetsDialog();
+	void AddMissingMorphTargetsFromSkeletalMesh(USkeletalMesh* SourceMesh);
+	FName RenameMorphTarget(FName InOldName, FName InNewName);
+	void OnDoubleClickMorphTarget(FMorphTargetInfoPtr Item);
 protected:
 	void RenameSelectedMorphTarget();
 	bool CanRename();
@@ -99,7 +105,20 @@ protected:
 	bool CanRemove();
 	void DuplicateSelectedMorphTargets();
 	bool CanDuplicate();
-	
+	void MirrorSelectedMorphTargets();
+	bool CanMirror();
+	void FlipSelectedMorphTargets();
+	bool CanFlip();
+	void MergeSelectedMorphTargets();
+	bool CanMerge();
+	void ApplyCurrentWeightToSelectedMorphTarget();
+	bool CanApplyCurrentWeight();
+	void ToggleSelectedMorphTargetsWeight();
+	bool CanToggleSelectedMorphTargetsWeight();
+	void OpenConfigureNamingConventionDialog();
+	void GenerateFlippedMorphTargetsForSelection();
+	bool CanGenerateFlippedMorphTargets();
+
 	TSharedPtr<SSearchBox> NameFilterBox;
 	TSharedPtr<SMorphTargetManagerListType> ListView;
 
@@ -108,7 +127,20 @@ protected:
 
 	TWeakObjectPtr<UMorphTargetModifier> Modifier;
 
-	FMorphTargetManagerDelegates Delegates;
+	struct FPendingRowActions
+	{
+		TSet<FName> ToSelect;
+		FName       ToScrollTo = NAME_None;
+		FName       ToRename   = NAME_None;
+	};
+	FPendingRowActions Pending;
+
+	TWeakInterfacePtr<IMorphTargetManagerDataSource> WeakDataSource;
+	FDelegateHandle InvalidationHandle;
+
+	ESortMode SortMode = ESortMode::Alphabetical;
+	bool bInvertFilter = false;
+	bool bDisableFilter = false;
 
 	// Commands
 	TSharedPtr<FUICommandList> CommandList;

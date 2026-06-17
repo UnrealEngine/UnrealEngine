@@ -88,6 +88,24 @@ DEFINE_LOG_CATEGORY_STATIC(LogGraphPanel, Log, All);
 //////////////////////////////////////////////////////////////////////////
 // SGraphPanel
 
+SLATE_IMPLEMENT_WIDGET(SGraphPanel)
+void SGraphPanel::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, ShowGraphStateOverlayAttribute, EInvalidateWidgetReason::Paint);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, ShouldDrawBackgroundAttribute, EInvalidateWidgetReason::Paint);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, ShouldDrawSurroundingShadowAttribute, EInvalidateWidgetReason::Paint);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, DisplayAsReadOnlyAttribute, EInvalidateWidgetReason::Paint);
+}
+
+
+SGraphPanel::SGraphPanel()
+	: ShowGraphStateOverlayAttribute(*this, true)
+	, ShouldDrawBackgroundAttribute(*this, true)
+	, ShouldDrawSurroundingShadowAttribute(*this, true)
+	, DisplayAsReadOnlyAttribute(*this, false)
+{
+}
+
 void SGraphPanel::Construct( const SGraphPanel::FArguments& InArgs )
 {
 	SNodePanel::Construct();
@@ -96,9 +114,9 @@ void SGraphPanel::Construct( const SGraphPanel::FArguments& InArgs )
 	this->GraphObj = InArgs._GraphObj;
 	this->DiffResults = InArgs._DiffResults;
 	this->FocusedDiffResult = InArgs._FocusedDiffResult;
-	this->SelectionManager.OnSelectionChanged = InArgs._OnSelectionChanged;
-	this->IsEditable = InArgs._IsEditable;
-	this->DisplayAsReadOnly = InArgs._DisplayAsReadOnly;
+	this->OnSelectionChangedDelegate = InArgs._OnSelectionChanged;
+	SetIsEditable(InArgs._IsEditable);
+	SetDisplayAsReadOnly(InArgs._DisplayAsReadOnly);
 	this->OnNodeDoubleClicked = InArgs._OnNodeDoubleClicked;
 	this->OnDropActors = InArgs._OnDropActors;
 	this->OnDropStreamingLevels = InArgs._OnDropStreamingLevels;
@@ -110,6 +128,8 @@ void SGraphPanel::Construct( const SGraphPanel::FArguments& InArgs )
 	this->OnDoubleClicked = InArgs._OnDoubleClicked;
 	this->OnClicked = InArgs._OnMouseButtonDown;
 	this->OnNodeSingleClicked = InArgs._OnNodeSingleClicked;
+	this->bAllowZoom = InArgs._AllowZoom;
+	this->bAllowPanning = InArgs._AllowPanning;
 
 	this->bPreservePinPreviewConnection = false;
 	this->PinVisibility = SGraphEditor::Pin_Show;
@@ -130,14 +150,17 @@ void SGraphPanel::Construct( const SGraphPanel::FArguments& InArgs )
 	MyRegisteredGraphChangedDelegate = FOnGraphChanged::FDelegate::CreateSP(this, &SGraphPanel::OnGraphChanged);
 	MyRegisteredGraphChangedDelegateHandle = this->GraphObj->AddOnGraphChangedHandler(MyRegisteredGraphChangedDelegate);
 	
-	ShowGraphStateOverlay = InArgs._ShowGraphStateOverlay;
+	SetShowGraphStateOverlay(InArgs._ShowGraphStateOverlay);
 	AllowConnectionSlicing = InArgs._AllowConnectionSlicing;
+	SetShouldDrawBackground(InArgs._ShouldDrawBackground);
+	SetShouldDrawSurroundingShadow(InArgs._ShouldDrawSurroundingShadow);
 
 	SavedMousePosForOnPaintEventLocalSpace = FVector2f::ZeroVector;
 	PreviousFrameSavedMousePosForSplineOverlap = FVector2f::ZeroVector;
+	PreviewConnectorEndpoint = FVector2f::ZeroVector;
 
 	TimeLeftToInvalidatePerTick = 0.0f;
-	
+
 	bHasCustomPrepass = true;
 	bCheckNodeGraphObjValidity = false;
 
@@ -168,10 +191,13 @@ int32 SGraphPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeo
 	// First paint the background
 	const UEditorExperimentalSettings& Options = *GetDefault<UEditorExperimentalSettings>();
 
-	const FSlateBrush* DefaultBackground = FAppStyle::GetBrush(TEXT("Graph.Panel.SolidBackground"));
-	const FSlateBrush* CustomBackground = &GetDefault<UEditorStyleSettings>()->GraphBackgroundBrush;
-	const FSlateBrush* BackgroundImage = CustomBackground->HasUObject() ? CustomBackground : DefaultBackground;
-	PaintBackgroundAsLines(BackgroundImage, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId);
+	if (GetShouldDrawBackground())
+	{
+		const FSlateBrush* DefaultBackground = FAppStyle::GetBrush(TEXT("Graph.Panel.SolidBackground"));
+		const FSlateBrush* CustomBackground = &GetDefault<UEditorStyleSettings>()->GraphBackgroundBrush;
+		const FSlateBrush* BackgroundImage = CustomBackground->HasUObject() ? CustomBackground : DefaultBackground;
+		PaintBackgroundAsLines(BackgroundImage, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId);
+	}
 
 	const float ZoomFactor = AllottedGeometry.Scale * GetZoomAmount();
 
@@ -262,14 +288,37 @@ int32 SGraphPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeo
 		// Context for rendering node infos
 		FKismetNodeInfoContext Context(GraphObj);
 
-		for (int32 ChildIndex = 0; ChildIndex < ArrangedChildren.Num(); ++ChildIndex)
+		// Build paint order: non-selected first, selected/moving last.
+		TArray<int32> PaintOrder;
+		TArray<int32> SelectedIndices;
+		PaintOrder.Reserve(ArrangedChildren.Num());
+		SelectedIndices.Reserve(ArrangedChildren.Num());
+		for (int32 i = 0; i < ArrangedChildren.Num(); ++i)
 		{
+			if (SelectionToVisualize->Contains(StaticCastSharedRef<SNodePanel::SNode>(ArrangedChildren[i].Widget)->GetObjectBeingDisplayed()))
+			{
+				SelectedIndices.Add(i);
+			}
+			else
+			{
+				PaintOrder.Add(i);
+			}
+		}
+		const int32 FirstSelectedIndex = PaintOrder.Num();
+		PaintOrder.Append(SelectedIndices);
+
+		// Non-selected nodes first, selected/moving nodes last.
+		// This ensures that any node being dragged or selected always renders on top of all others.
+		for (int32 OrderIndex = 0; OrderIndex < PaintOrder.Num(); ++OrderIndex)
+		{
+			int32 ChildIndex = PaintOrder[OrderIndex];
+			const bool bSelected = (OrderIndex >= FirstSelectedIndex);
 			FArrangedWidget& CurWidget = ArrangedChildren[ChildIndex];
 			TSharedRef<SGraphNode> ChildNode = StaticCastSharedRef<SGraphNode>(CurWidget.Widget);
-			
+
 			// Examine node to see what layers we should be drawing in
-			int32 ShadowLayerId = NodeShadowsLayerId;
-			int32 ChildLayerId = NodeLayerId;
+			int32 ShadowLayerId = bSelected ? MaxLayerId : NodeShadowsLayerId;
+			int32 ChildLayerId = MaxLayerId;
 
 			// If a comment node, draw in the dedicated comment slots
 			{
@@ -282,198 +331,191 @@ int32 SGraphPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeo
 			}
 
 
-			const bool bNodeIsVisible = FSlateRect::DoRectanglesIntersect( CurWidget.Geometry.GetLayoutBoundingRect(), MyCullingRect );
+			UEdGraphNode* NodeObj = Cast<UEdGraphNode>(ChildNode->GetObjectBeingDisplayed());
+			float Alpha = 1.0f;
 
-			if (bNodeIsVisible)
+			// Handle Node renaming once the node is visible
+			if( bSelected && ChildNode->IsRenamePending() )
 			{
-				const bool bSelected = SelectionToVisualize->Contains( StaticCastSharedRef<SNodePanel::SNode>(CurWidget.Widget)->GetObjectBeingDisplayed() );
-				
-				UEdGraphNode* NodeObj = Cast<UEdGraphNode>(ChildNode->GetObjectBeingDisplayed());
-				float Alpha = 1.0f;
-
-				// Handle Node renaming once the node is visible
-				if( bSelected && ChildNode->IsRenamePending() )
+				// Only open a rename when the window has focus
+				TSharedPtr<SWindow> OwnerWindow = FSlateApplication::Get().FindWidgetWindow(AsShared());
+				if (!OwnerWindow.IsValid() || FSlateApplication::Get().HasFocusedDescendants(OwnerWindow.ToSharedRef()))
 				{
-					// Only open a rename when the window has focus
-					TSharedPtr<SWindow> OwnerWindow = FSlateApplication::Get().FindWidgetWindow(AsShared());
-					if (!OwnerWindow.IsValid() || FSlateApplication::Get().HasFocusedDescendants(OwnerWindow.ToSharedRef()))
+					ChildNode->ApplyRename();
+				}
+			}
+
+			/** if this graph is being diffed, highlight the changes in the graph */
+			if(DiffResults.IsValid())
+			{
+				/** When diffing nodes, color code shadow based on diff result */
+				if (NodeDiffResults.Contains(NodeObj))
+				{
+					const FDiffSingleResult& DiffResult = NodeDiffResults[NodeObj];
+					for (const SNode::DiffHighlightInfo& Highlight : ChildNode->GetDiffHighlights(DiffResult))
 					{
-						ChildNode->ApplyRename();
+						FSlateDrawElement::MakeBox(
+							OutDrawElements,
+							NodeDiffHighlightLayerID,
+							CurWidget.Geometry.ToInflatedPaintGeometry(NodeShadowSize),
+							Highlight.Brush,
+							ESlateDrawEffect::None,
+							Highlight.Tint
+							);
 					}
 				}
+			}
 
-				/** if this graph is being diffed, highlight the changes in the graph */
-				if(DiffResults.IsValid())
+			/** When diffing, set the backround of the differing pins to their diff colors */
+			for (UEdGraphPin* Pin : NodeObj->Pins)
+			{
+				if (TSharedPtr<SGraphPin> PinWidget = ChildNode->FindWidgetForPin(Pin))
 				{
-					/** When diffing nodes, color code shadow based on diff result */
-					if (NodeDiffResults.Contains(NodeObj))
+					if (FDiffSingleResult* DiffResult = PinDiffResults.Find(Pin))
 					{
-						const FDiffSingleResult& DiffResult = NodeDiffResults[NodeObj];
-						for (const SNode::DiffHighlightInfo& Highlight : ChildNode->GetDiffHighlights(DiffResult))
+						// if the diff result associated with this pin is focused, highlight the pin
+						if (DiffResults.IsValid() && FocusedDiffResult.IsSet())
 						{
+							const int32 Index = FocusedDiffResult.Get();
+							if (DiffResults->IsValidIndex(Index))
+							{
+								const FDiffSingleResult& Focused = (*DiffResults)[Index];
+								PinWidget->SetDiffHighlighted(*DiffResult == Focused);
+							}
+						}
+
+						FLinearColor PinDiffColor = DiffResult->GetDisplayColor();
+						PinDiffColor.A = 0.7f;
+						PinWidget->SetPinDiffColor(PinDiffColor);
+						PinWidget->SetFadeConnections(false);
+					}
+					else
+					{
+						PinWidget->SetDiffHighlighted(false);
+						PinWidget->SetPinDiffColor(TOptional<FLinearColor>());
+
+						// when zoomed out, fade out pin connections that aren't involved in a diff
+						PinWidget->SetFadeConnections(ZoomLevel <= 6 && (!NodeDiffResults.Contains(NodeObj) || NodeDiffResults[NodeObj].Pin1));
+					}
+				}
+			}
+
+			// Draw the node's shadow.
+			if (bDrawShadowsThisFrame || bSelected)
+			{
+				// draw drop shadow on connected pins:
+				ChildNode->DrawChildrenNodeShadow(
+					*SelectionToVisualize,
+					/*FSlateWindowElementList& */OutDrawElements,
+					ShadowLayerId,
+					CurWidget.Geometry,
+					FLinearColor(1.0f, 1.0f, 1.0f, Alpha)
+				);
+			}
+
+			// Draw the comments and information popups for this node, if it has any.
+			{
+				const SNodePanel::SNode::FNodeSlot* CommentSlot = ChildNode->GetSlot( ENodeZone::TopCenter );
+				float CommentBubbleY = CommentSlot ? -CommentSlot->GetSlotOffset().Y : 0.f;
+				Context.bSelected = bSelected;
+				TArray<FGraphInformationPopupInfo> Popups;
+
+				{
+					ChildNode->GetNodeInfoPopups(&Context, /*out*/ Popups);
+				}
+
+				for (int32 PopupIndex = 0; PopupIndex < Popups.Num(); ++PopupIndex)
+				{
+					FGraphInformationPopupInfo& Popup = Popups[PopupIndex];
+					PaintComment(Popup.Message, CurWidget.Geometry, MyCullingRect, OutDrawElements, ChildLayerId, Popup.BackgroundColor, /*inout*/ CommentBubbleY, InWidgetStyle);
+				}
+			}
+
+			int32 CurWidgetsMaxLayerId;
+			{
+				/* When dragging off a pin, we want to duck the alpha of some nodes */
+				TSharedPtr< SGraphPin > OnlyStartPin = (1 == PreviewConnectorFromPins.Num()) ? PreviewConnectorFromPins[0].FindInGraphPanel(*this) : TSharedPtr< SGraphPin >();
+				const bool bNodeIsNotUsableInCurrentContext = Schema->FadeNodeWhenDraggingOffPin(NodeObj, OnlyStartPin.IsValid() ? OnlyStartPin.Get()->GetPinObj() : nullptr);
+
+				const bool bCleanDiff = DiffResults.IsValid() && !NodeDiffResults.Contains(NodeObj);
+
+				FWidgetStyle NodeStyleToUse = InWidgetStyle;
+				if (bNodeIsNotUsableInCurrentContext)
+				{
+					NodeStyleToUse = FadedStyle;
+				}
+				else if (ZoomLevel <= 6 && bCleanDiff)
+				{
+					NodeStyleToUse = FadedStyle;
+				}
+				NodeStyleToUse.BlendColorAndOpacityTint(FLinearColor(1.0f, 1.0f, 1.0f, Alpha));
+
+				// Draw the node.
+				CurWidgetsMaxLayerId = CurWidget.Widget->Paint(NewArgs, CurWidget.Geometry, MyCullingRect, OutDrawElements, ChildLayerId, NodeStyleToUse, !DisplayAsReadOnlyAttribute.Get() && ShouldBeEnabled( bParentEnabled ) );
+			}
+
+			// Draw the node's overlay, if it has one.
+			{
+				// Get its size
+				const FVector2f WidgetSize = CurWidget.Geometry.Size;
+
+				{
+					TArray<FOverlayBrushInfo> OverlayBrushes;
+					ChildNode->GetOverlayBrushes(bSelected, WidgetSize, /*out*/ OverlayBrushes);
+
+					for (int32 BrushIndex = 0; BrushIndex < OverlayBrushes.Num(); ++BrushIndex)
+					{
+						FOverlayBrushInfo& OverlayInfo = OverlayBrushes[BrushIndex];
+						const FSlateBrush* OverlayBrush = OverlayInfo.Brush;
+						if (OverlayBrush != nullptr)
+						{
+							FPaintGeometry BouncedGeometry = CurWidget.Geometry.ToPaintGeometry(OverlayBrush->ImageSize, FSlateLayoutTransform(OverlayInfo.OverlayOffset));
+
+							// Handle bouncing during PIE
+							const float BounceValue = FMath::Sin(2.0f * PI * BounceCurve.GetLerp());
+							BouncedGeometry.DrawPosition += FVector2f(OverlayInfo.AnimationEnvelope * BounceValue * ZoomFactor);
+
+							FLinearColor FinalColorAndOpacity(InWidgetStyle.GetColorAndOpacityTint()* OverlayBrush->GetTint(InWidgetStyle));
+							//FinalColorAndOpacity.A = Alpha;
+
+							CurWidgetsMaxLayerId++;
 							FSlateDrawElement::MakeBox(
 								OutDrawElements,
-								NodeDiffHighlightLayerID,
-								CurWidget.Geometry.ToInflatedPaintGeometry(NodeShadowSize),
-								Highlight.Brush,
+								CurWidgetsMaxLayerId,
+								BouncedGeometry,
+								OverlayBrush,
 								ESlateDrawEffect::None,
-								Highlight.Tint
+								FinalColorAndOpacity
 								);
 						}
+
 					}
 				}
-				
-				/** When diffing, set the backround of the differing pins to their diff colors */
-				for (UEdGraphPin* Pin : NodeObj->Pins)
+
 				{
-					if (TSharedPtr<SGraphPin> PinWidget = ChildNode->FindWidgetForPin(Pin))
+					TArray<FOverlayWidgetInfo> OverlayWidgets = ChildNode->GetOverlayWidgets(bSelected, WidgetSize);
+
+					for (int32 WidgetIndex = 0; WidgetIndex < OverlayWidgets.Num(); ++WidgetIndex)
 					{
-						if (FDiffSingleResult* DiffResult = PinDiffResults.Find(Pin))
+						FOverlayWidgetInfo& OverlayInfo = OverlayWidgets[WidgetIndex];
+						if (SWidget* Widget = OverlayInfo.Widget.Get())
 						{
-							// if the diff result associated with this pin is focused, highlight the pin
-							if (DiffResults.IsValid() && FocusedDiffResult.IsSet())
+							FSlateAttributeMetaData::UpdateOnlyVisibilityAttributes(*Widget, FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidationIfConstructed);
+							if (Widget->GetVisibility() == EVisibility::Visible)
 							{
-								const int32 Index = FocusedDiffResult.Get();
-								if (DiffResults->IsValidIndex(Index))
-								{
-									const FDiffSingleResult& Focused = (*DiffResults)[Index];
-									PinWidget->SetDiffHighlighted(*DiffResult == Focused);
-								}
-							}
-						
-							FLinearColor PinDiffColor = DiffResult->GetDisplayColor();
-							PinDiffColor.A = 0.7f;
-							PinWidget->SetPinDiffColor(PinDiffColor);
-							PinWidget->SetFadeConnections(false);
-						}
-						else
-						{
-							PinWidget->SetDiffHighlighted(false);
-							PinWidget->SetPinDiffColor(TOptional<FLinearColor>());
+								// call SlatePrepass as these widgets are not in the 'normal' child hierarchy
+								Widget->SlatePrepass(AllottedGeometry.GetAccumulatedLayoutTransform().GetScale());
 
-							// when zoomed out, fade out pin connections that aren't involved in a diff
-							PinWidget->SetFadeConnections(ZoomLevel <= 6 && (!NodeDiffResults.Contains(NodeObj) || NodeDiffResults[NodeObj].Pin1));
-						}
-					}
-				}
+								const FGeometry WidgetGeometry = CurWidget.Geometry.MakeChild(Widget->GetDesiredSize(), FSlateLayoutTransform(OverlayInfo.OverlayOffset));
 
-				// Draw the node's shadow.
-				if (bDrawShadowsThisFrame || bSelected)
-				{
-					// draw drop shadow on connected pins:
-					ChildNode->DrawChildrenNodeShadow(
-						*SelectionToVisualize,
-						/*FSlateWindowElementList& */OutDrawElements, 
-						NodeShadowsLayerId,
-						CurWidget.Geometry,
-						FLinearColor(1.0f, 1.0f, 1.0f, Alpha)
-					);
-				}
-
-				// Draw the comments and information popups for this node, if it has any.
-				{
-					const SNodePanel::SNode::FNodeSlot* CommentSlot = ChildNode->GetSlot( ENodeZone::TopCenter );
-					float CommentBubbleY = CommentSlot ? -CommentSlot->GetSlotOffset().Y : 0.f;
-					Context.bSelected = bSelected;
-					TArray<FGraphInformationPopupInfo> Popups;
-
-					{
-						ChildNode->GetNodeInfoPopups(&Context, /*out*/ Popups);
-					}
-
-					for (int32 PopupIndex = 0; PopupIndex < Popups.Num(); ++PopupIndex)
-					{
-						FGraphInformationPopupInfo& Popup = Popups[PopupIndex];
-						PaintComment(Popup.Message, CurWidget.Geometry, MyCullingRect, OutDrawElements, ChildLayerId, Popup.BackgroundColor, /*inout*/ CommentBubbleY, InWidgetStyle);
-					}
-				}
-
-				int32 CurWidgetsMaxLayerId;
-				{
-					/* When dragging off a pin, we want to duck the alpha of some nodes */
-					TSharedPtr< SGraphPin > OnlyStartPin = (1 == PreviewConnectorFromPins.Num()) ? PreviewConnectorFromPins[0].FindInGraphPanel(*this) : TSharedPtr< SGraphPin >();
-					const bool bNodeIsNotUsableInCurrentContext = Schema->FadeNodeWhenDraggingOffPin(NodeObj, OnlyStartPin.IsValid() ? OnlyStartPin.Get()->GetPinObj() : nullptr);
-					
-					const bool bCleanDiff = DiffResults.IsValid() && !NodeDiffResults.Contains(NodeObj);
-					
-					FWidgetStyle NodeStyleToUse = InWidgetStyle;
-					if (bNodeIsNotUsableInCurrentContext)
-					{
-						NodeStyleToUse = FadedStyle;
-					}
-					else if (ZoomLevel <= 6 && bCleanDiff)
-					{
-						NodeStyleToUse = FadedStyle;
-					}
-					NodeStyleToUse.BlendColorAndOpacityTint(FLinearColor(1.0f, 1.0f, 1.0f, Alpha));
-
-					// Draw the node.
-					CurWidgetsMaxLayerId = CurWidget.Widget->Paint(NewArgs, CurWidget.Geometry, MyCullingRect, OutDrawElements, ChildLayerId, NodeStyleToUse, !DisplayAsReadOnly.Get() && ShouldBeEnabled( bParentEnabled ) );
-				}
-
-				// Draw the node's overlay, if it has one.
-				{
-					// Get its size
-					const FVector2f WidgetSize = CurWidget.Geometry.Size;
-
-					{
-						TArray<FOverlayBrushInfo> OverlayBrushes;
-						ChildNode->GetOverlayBrushes(bSelected, WidgetSize, /*out*/ OverlayBrushes);
-
-						for (int32 BrushIndex = 0; BrushIndex < OverlayBrushes.Num(); ++BrushIndex)
-						{
-							FOverlayBrushInfo& OverlayInfo = OverlayBrushes[BrushIndex];
-							const FSlateBrush* OverlayBrush = OverlayInfo.Brush;
-							if (OverlayBrush != nullptr)
-							{
-								FPaintGeometry BouncedGeometry = CurWidget.Geometry.ToPaintGeometry(OverlayBrush->ImageSize, FSlateLayoutTransform(OverlayInfo.OverlayOffset));
-
-								// Handle bouncing during PIE
-								const float BounceValue = FMath::Sin(2.0f * PI * BounceCurve.GetLerp());
-								BouncedGeometry.DrawPosition += FVector2f(OverlayInfo.AnimationEnvelope * BounceValue * ZoomFactor);
-
-								FLinearColor FinalColorAndOpacity(InWidgetStyle.GetColorAndOpacityTint()* OverlayBrush->GetTint(InWidgetStyle));
-								//FinalColorAndOpacity.A = Alpha;
-
-								CurWidgetsMaxLayerId++;
-								FSlateDrawElement::MakeBox(
-									OutDrawElements,
-									CurWidgetsMaxLayerId,
-									BouncedGeometry,
-									OverlayBrush,
-									ESlateDrawEffect::None,
-									FinalColorAndOpacity
-									);
-							}
-
-						}
-					}
-
-					{
-						TArray<FOverlayWidgetInfo> OverlayWidgets = ChildNode->GetOverlayWidgets(bSelected, WidgetSize);
-
-						for (int32 WidgetIndex = 0; WidgetIndex < OverlayWidgets.Num(); ++WidgetIndex)
-						{
-							FOverlayWidgetInfo& OverlayInfo = OverlayWidgets[WidgetIndex];
-							if (SWidget* Widget = OverlayInfo.Widget.Get())
-							{
-								FSlateAttributeMetaData::UpdateOnlyVisibilityAttributes(*Widget, FSlateAttributeMetaData::EInvalidationPermission::AllowInvalidationIfConstructed);
-								if (Widget->GetVisibility() == EVisibility::Visible)
-								{
-									// call SlatePrepass as these widgets are not in the 'normal' child hierarchy
-									Widget->SlatePrepass(AllottedGeometry.GetAccumulatedLayoutTransform().GetScale());
-
-									const FGeometry WidgetGeometry = CurWidget.Geometry.MakeChild(Widget->GetDesiredSize(), FSlateLayoutTransform(OverlayInfo.OverlayOffset));
-
-									Widget->Paint(NewArgs, WidgetGeometry, MyCullingRect, OutDrawElements, CurWidgetsMaxLayerId, InWidgetStyle, bParentEnabled);
-								}
+								Widget->Paint(NewArgs, WidgetGeometry, MyCullingRect, OutDrawElements, CurWidgetsMaxLayerId, InWidgetStyle, bParentEnabled);
 							}
 						}
 					}
 				}
-
-				MaxLayerId = FMath::Max( MaxLayerId, CurWidgetsMaxLayerId + 1 );
 			}
+
+			MaxLayerId = FMath::Max( MaxLayerId, CurWidgetsMaxLayerId + 1 );
 		}
 	}
 
@@ -482,15 +524,10 @@ int32 SGraphPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeo
 	// Draw connections between pins 
 	if (Children.Num() > 0 )
 	{
-		FConnectionDrawingPolicy* ConnectionDrawingPolicy = nullptr;
-		if (NodeFactory.IsValid())
-		{
-			ConnectionDrawingPolicy = NodeFactory->CreateConnectionPolicy(Schema, WireLayerId, MaxLayerId, ZoomFactor, MyCullingRect, OutDrawElements, GraphObj);
-		}
-		else
-		{
-			ConnectionDrawingPolicy = FNodeFactory::CreateConnectionPolicy(Schema, WireLayerId, MaxLayerId, ZoomFactor, MyCullingRect, OutDrawElements, GraphObj);
-		}
+		ConnectionDrawingPolicy = TUniquePtr<FConnectionDrawingPolicy>{ NodeFactory.IsValid() ?
+			NodeFactory->CreateConnectionPolicy(Schema, WireLayerId, MaxLayerId, ZoomFactor, MyCullingRect, OutDrawElements, GraphObj) :
+			FNodeFactory::CreateConnectionPolicy(Schema, WireLayerId, MaxLayerId, ZoomFactor, MyCullingRect, OutDrawElements, GraphObj)
+		};
 
 		const bool bUseDrawStateCaching = ConnectionDrawingPolicy->UseDrawStateCaching();
 
@@ -520,7 +557,7 @@ int32 SGraphPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeo
 			ConnectionDrawingPolicy->SetHoveredPins(CurrentHoveredPins, OverridePins, TimeWhenMouseEnteredPin);
 			ConnectionDrawingPolicy->SetMarkedPin(MarkedPin);
 			
-			ConnectionDrawingPolicy->SetMousePosition(AllottedGeometry.LocalToAbsolute(SavedMousePosForOnPaintEventLocalSpace));
+			ConnectionDrawingPolicy->SetAbsoluteMousePosition(AllottedGeometry.LocalToAbsolute(SavedMousePosForOnPaintEventLocalSpace));
 
 			if (IsRelinkingConnection())
 			{
@@ -660,15 +697,20 @@ int32 SGraphPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeo
 				const_cast<SGraphPanel*>(this)->CurrentSlice->ConnectionsIntersectingSliceLine = MoveTemp(ConnectionDrawingPolicy->ConnectionsIntersectingSliceLine);
 			}
 		}
-
-		delete ConnectionDrawingPolicy;
+	}
+	else
+	{
+		ConnectionDrawingPolicy.Reset();
 	}
 
-	// Draw a shadow overlay around the edges of the graph
-	++MaxLayerId;
-	PaintSurroundSunkenShadow(FAppStyle::GetBrush(TEXT("Graph.Shadow")), AllottedGeometry, MyCullingRect, OutDrawElements, MaxLayerId);
+	if (GetShouldDrawSurroundingShadow())
+	{
+		// Draw a shadow overlay around the edges of the graph
+		++MaxLayerId;
+		PaintSurroundSunkenShadow(FAppStyle::GetBrush(TEXT("Graph.Shadow")), AllottedGeometry, MyCullingRect, OutDrawElements, MaxLayerId);
+	}
 
-	if (ShowGraphStateOverlay.Get())
+	if (GetShowGraphStateOverlay())
 	{
 		const FSlateBrush* BorderBrush = nullptr;
 		if ((GEditor->bIsSimulatingInEditor || GEditor->PlayWorld != nullptr))
@@ -676,7 +718,7 @@ int32 SGraphPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeo
 			// Draw a surrounding indicator when PIE is active, to make it clear that the graph is read-only, etc...
 			BorderBrush = FAppStyle::GetBrush(TEXT("Graph.PlayInEditor"));
 		}
-		else if (!IsEditable.Get())
+		else if (!GetIsEditable())
 		{
 			// Draw a different border when we're not simulating but the graph is read-only
 			BorderBrush = FAppStyle::GetBrush(TEXT("Graph.ReadOnlyBorder"));
@@ -811,7 +853,7 @@ void SGraphPanel::UpdateSelectedNodesPositions(const FVector2f& PositionIncremen
 
 FReply SGraphPanel::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
 {
-	if( IsEditable.Get() )
+	if( GetIsEditable() )
 	{
 		const bool bIsModifierActive = InKeyEvent.IsCommandDown() || InKeyEvent.IsAltDown() || InKeyEvent.IsShiftDown() || InKeyEvent.IsControlDown();
 		if (!bIsModifierActive)
@@ -1003,10 +1045,11 @@ FReply SGraphPanel::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointe
 			{
 				LastClickSplineOverlap = PreviousFrameSplineOverlap;
 				// Don't allow starting a slice while hovering a node, or for read-only graphs
-				if (!NodeUnderMousePtr.IsValid() && IsGraphEditable() && !DisplayAsReadOnly.Get())
+				if (!NodeUnderMousePtr.IsValid() && IsGraphEditable() && !DisplayAsReadOnlyAttribute.Get())
 				{
 					const FVector2f GraphMousePos = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) );
 					CurrentSlice = FConnectionSlice(GraphMousePos);
+					Invalidate(EInvalidateWidgetReason::Paint);
 					return FReply::Handled().CaptureMouse(SharedThis(this));
 				}
 			}
@@ -1019,6 +1062,7 @@ FReply SGraphPanel::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointe
 				{
 					const UEdGraphSchema* Schema = GraphObj->GetSchema();
 					Schema->BreakSinglePinLink(Pin1, Pin2);
+					Invalidate(EInvalidateWidgetReason::Paint);
 					return FReply::Handled();
 				}
 			}
@@ -1044,6 +1088,7 @@ FReply SGraphPanel::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointe
 			}
 
 			// fall back legacy behavior, just allow the spline to handle mouse down:
+			Invalidate(EInvalidateWidgetReason::Paint);
 			return BestPinFromHoveredSpline->OnPinMouseDown(MyGeometry, MouseEvent);
 		}
 	}
@@ -1059,6 +1104,7 @@ FReply SGraphPanel::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointe
 				const UEdGraphSchema* Schema = GraphObj->GetSchema();
 				if (Schema->IsConnectionRelinkingAllowed(SourcePin->GetPinObj()))
 				{
+					Invalidate(EInvalidateWidgetReason::Paint);
 					return SourcePin->OnPinMouseDown(MyGeometry, MouseEvent);
 				}
 			}
@@ -1069,6 +1115,7 @@ FReply SGraphPanel::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointe
 	{
 		if (const FReply Reply = OnClicked.Execute(MyGeometry, MouseEvent); Reply.IsEventHandled())
 		{
+			Invalidate(EInvalidateWidgetReason::Paint);
 			return FReply::Handled();
 		}
 	}
@@ -1141,6 +1188,7 @@ FReply SGraphPanel::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerE
 	{
 		if (SGraphPin* BestPinFromHoveredSpline = GetBestPinFromHoveredSpline())
 		{
+			Invalidate(EInvalidateWidgetReason::Paint);
 			return BestPinFromHoveredSpline->OnMouseButtonUp(MyGeometry, MouseEvent);
 		}
 	}
@@ -1190,7 +1238,7 @@ void SGraphPanel::AddPinToHoverSet(UEdGraphPin* HoveredPin)
 	TimeWhenMouseEnteredPin = FSlateApplication::Get().GetCurrentTime();
 
 	// About covers the fade in time when highlighting pins or splines.
-	TimeLeftToInvalidatePerTick += 1.5f;
+	TimeLeftToInvalidatePerTick = 1.5f;
 
 	// This handle should always be for this function
 	if (!ActiveTimerHandleInvalidatePerTick.IsValid())
@@ -1213,7 +1261,7 @@ void SGraphPanel::ArrangeChildrenForContextMenuSummon(const FGeometry& AllottedG
 		const TSharedRef<SNode>& SomeChild = VisibleChildren[ChildIndex];
 		if (!SomeChild->RequiresSecondPassLayout())
 		{
-			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(SomeChild, SomeChild->GetPosition2f() - ViewOffset, SomeChild->GetDesiredSizeForMarquee2f(), GetZoomAmount()));
+			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(SomeChild, SomeChild->GetPosition2f() - GetViewOffset(), SomeChild->GetDesiredSizeForMarquee2f(), GetZoomAmount()));
 		}
 	}
 
@@ -1224,7 +1272,7 @@ void SGraphPanel::ArrangeChildrenForContextMenuSummon(const FGeometry& AllottedG
 		if (SomeChild->RequiresSecondPassLayout())
 		{
 			SomeChild->PerformSecondPassLayout(NodeToWidgetLookup);
-			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(SomeChild, SomeChild->GetPosition2f() - ViewOffset, SomeChild->GetDesiredSizeForMarquee2f(), GetZoomAmount()));
+			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(SomeChild, SomeChild->GetPosition2f() - GetViewOffset(), SomeChild->GetDesiredSizeForMarquee2f(), GetZoomAmount()));
 		}
 	}
 }
@@ -1256,7 +1304,7 @@ TSharedPtr<SWidget> SGraphPanel::OnSummonContextMenu(const FGeometry& MyGeometry
 bool SGraphPanel::OnHandleLeftMouseRelease(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	TSharedPtr<SGraphPin> PreviewConnectionPin = PreviewConnectorFromPins.Num() > 0 ? PreviewConnectorFromPins[0].FindInGraphPanel(*this) : nullptr;
-	if (PreviewConnectionPin.IsValid() && IsEditable.Get())
+	if (PreviewConnectionPin.IsValid() && GetIsEditable())
 	{
 		TSet< TSharedRef<SWidget> > AllConnectors;
 		for (int32 ChildIndex = 0; ChildIndex < Children.Num(); ++ChildIndex)
@@ -1312,6 +1360,14 @@ FReply SGraphPanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 	// Save the mouse position to use in OnPaint for spline hit detection
 	SavedMousePosForOnPaintEventLocalSpace = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 
+	if (Children.Num() > 0 && ConnectionDrawingPolicy)
+	{
+		UE::Slate::FDeprecateVector2DResult AbsolutePos = GetPersistentState().AllottedGeometry.LocalToAbsolute(SavedMousePosForOnPaintEventLocalSpace);
+		if (ConnectionDrawingPolicy->HaveConnectionsGraphicallyChanged(*this, AbsolutePos))
+		{
+			Invalidate(EInvalidateWidgetReason::Paint);
+		}
+	}
 	// Invalidate the spline results if we moved very far
 	const FVector2f MouseDelta = SavedMousePosForOnPaintEventLocalSpace - PreviousFrameSavedMousePosForSplineOverlap;
 	const float MouseDeltaLengthSquared = MouseDelta.SizeSquared();
@@ -1323,10 +1379,11 @@ FReply SGraphPanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 		// Our frame-latent approximation is going to be totally junk if the mouse is moving quickly
 		OnSplineHoverStateChanged(FGraphSplineOverlapResult());
 	}
-	
+
 	if(NodeSnappingManager && NodeSnappingManager->IsDragging())
 	{
 		NodeSnappingManager->UpdateDrag(MyGeometry, MouseEvent);
+		Invalidate(EInvalidateWidgetReason::Paint);
 		return FReply::Handled();
 	}
 
@@ -1334,6 +1391,8 @@ FReply SGraphPanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 	// Also consume the mouse move since we don't really want other graph behaviour happening while slicing
 	if (CurrentSlice)
 	{
+		Invalidate(EInvalidateWidgetReason::Paint);
+
 		if (this->HasMouseCapture())
 		{
 			const FVector2f GraphMousePos = PanelCoordToGraphCoord(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
@@ -1358,6 +1417,7 @@ void SGraphPanel::OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent
 	if (DragConnectionOp.IsValid())
 	{
 		DragConnectionOp->SetHoveredGraph( SharedThis(this) );
+		PreviewConnectorEndpoint = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
 	}
 }
 
@@ -1387,7 +1447,7 @@ FReply SGraphPanel::OnDragOver( const FGeometry& MyGeometry, const FDragDropEven
 	}
 
 	// Handle Read only graphs
-	if (!IsEditable.Get())
+	if (!GetIsEditable())
 	{
 		TSharedPtr<FGraphEditorDragDropAction> GraphDragDropOp = DragDropEvent.GetOperationAs<FGraphEditorDragDropAction>();
 
@@ -1452,7 +1512,7 @@ FReply SGraphPanel::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& D
 	FSlateApplication::Get().SetKeyboardFocus(AsShared(), EFocusCause::SetDirectly);
 
 	TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
-	if (!Operation.IsValid() || !IsEditable.Get())
+	if (!Operation.IsValid() || !GetIsEditable())
 	{
 		return FReply::Unhandled();
 	}
@@ -1736,6 +1796,7 @@ FReply SGraphPanel::OnMouseDownDisconnectClosestPinFromWire(TSharedRef<SGraphPin
 	const UEdGraphSchema* Schema = GraphObj->GetSchema();
 	Schema->BreakSinglePinLink(ClosestPin->GetPinObj(), ConnectedPin->GetPinObj());
 	ClosestPin->bIsMovingLinks = true;
+	Invalidate(EInvalidateWidgetReason::Paint);
 	return FReply::Handled().BeginDragDrop(DragEvent.ToSharedRef());
 }
 
@@ -1751,6 +1812,7 @@ void SGraphPanel::OnBeginMakingConnection(FGraphPinHandle PinHandle)
 		DismissContextMenu();
 
 		PreviewConnectorFromPins.Add(PinHandle);
+		PreviewConnectorEndpoint = SavedMousePosForOnPaintEventLocalSpace;
 		bIsDrawStateCached = false;
 	}
 }
@@ -1806,7 +1868,8 @@ void SGraphPanel::RemoveAllNodes()
 {
 	NodeGuidMap.Empty();
 	CurrentHoveredPins.Empty();
-	
+	ConnectionDrawingPolicy.Reset();
+
 	for (int32 Iter = 0; Iter != Children.Num(); ++Iter)
 	{
 		GetChild(Iter)->InvalidateGraphData();
@@ -1898,7 +1961,7 @@ void SGraphPanel::DismissContextMenu()
 void SGraphPanel::AttachGraphEvents(TSharedPtr<SGraphNode> CreatedSubNode)
 {
 	check(CreatedSubNode.IsValid());
-	CreatedSubNode->SetIsEditable(IsEditable);
+	CreatedSubNode->SetIsEditable(GetIsEditableAttribute().ToAttribute());
 	CreatedSubNode->SetDoubleClickEvent(OnNodeDoubleClicked);
 	CreatedSubNode->SetVerifyTextCommitEvent(OnVerifyTextCommit);
 	CreatedSubNode->SetTextCommittedEvent(OnTextCommitted);
@@ -1966,17 +2029,17 @@ public:
 			return A.Rank > B.Rank;
 		});
 
-		TSet<UEdGraphNode*> VistedNodes;
+		TSet<UEdGraphNode*> VisitedNodes;
 		for (FRankedNode& RankedNode : RankedNodes)
 		{
-			StraightenConnectionsForNode(RankedNode.Node, VistedNodes, EEdGraphPinDirection::EGPD_Output);
-			if (VistedNodes.Num() == RankedNodes.Num())
+			StraightenConnectionsForNode(RankedNode.Node, VisitedNodes, EEdGraphPinDirection::EGPD_Output);
+			if (VisitedNodes.Num() == RankedNodes.Num())
 			{
 				return;
 			}
 
-			StraightenConnectionsForNode(RankedNode.Node, VistedNodes, EEdGraphPinDirection::EGPD_Input);
-			if (VistedNodes.Num() == RankedNodes.Num())
+			StraightenConnectionsForNode(RankedNode.Node, VisitedNodes, EEdGraphPinDirection::EGPD_Input);
+			if (VisitedNodes.Num() == RankedNodes.Num())
 			{
 				return;
 			}
@@ -2275,7 +2338,7 @@ void SGraphPanel::AddNode(UEdGraphNode* Node, AddNodeBehavior Behavior)
 		Behavior == NotUserAdded ? false :
 					(UserAddedNodes.Find(Node) != nullptr);
 
-	NewNode->SetIsEditable(IsEditable);
+	NewNode->SetIsEditable(GetIsEditableAttribute().ToAttribute());
 	NewNode->SetDoubleClickEvent(OnNodeDoubleClicked);
 	NewNode->SetVerifyTextCommitEvent(OnVerifyTextCommit);
 	NewNode->SetTextCommittedEvent(OnTextCommitted);
@@ -2376,6 +2439,12 @@ void SGraphPanel::RemoveAllNodesWithInvalidPointers()
 	}
 }
 
+void SGraphPanel::OnSelectionChanged(const TSet<UObject*>& Objects)
+{
+	SNodePanel::OnSelectionChanged(Objects);
+	OnSelectionChangedDelegate.ExecuteIfBound(Objects);
+}
+
 TSharedPtr<SGraphNode> SGraphPanel::GetNodeWidgetFromGuid(FGuid Guid) const
 {
 	return NodeGuidMap.FindRef(Guid).Pin();
@@ -2412,7 +2481,7 @@ void SGraphPanel::Update()
 				}
 				else
 				{
-					UE_LOG(LogGraphPanel, Error, TEXT("Found %s ('%s') that does not belong to %s. Node Outer: %s, Node Outer Type: %s, Graph Outer: %s, Graph Outer Type: %s"),
+					UE_LOGF(LogGraphPanel, Error, "Found %ls ('%ls') that does not belong to %ls. Node Outer: %ls, Node Outer Type: %ls, Graph Outer: %ls, Graph Outer Type: %ls",
 						*Node->GetName(), *Node->GetClass()->GetName(),
 						*GraphObj->GetName(),
 						*Node->GetOuter()->GetName(), *Node->GetOuter()->GetClass()->GetName(),
@@ -2422,7 +2491,7 @@ void SGraphPanel::Update()
 			}
 			else
 			{
-				UE_LOG(LogGraphPanel, Warning, TEXT("Found NULL Node in GraphObj array of a graph in asset '%s'. A node type has been deleted without creating an ActiveClassRedirector to K2Node_DeadClass."), *GraphObj->GetOutermost()->GetName());
+				UE_LOGF(LogGraphPanel, Warning, "Found NULL Node in GraphObj array of a graph in asset '%ls'. A node type has been deleted without creating an ActiveClassRedirector to K2Node_DeadClass.", *GraphObj->GetOutermost()->GetName());
 			}
 		}
 

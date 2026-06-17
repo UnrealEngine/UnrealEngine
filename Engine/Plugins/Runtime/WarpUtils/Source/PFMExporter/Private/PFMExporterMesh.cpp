@@ -34,7 +34,7 @@ bool FPFMExporterMesh::SaveToFile(const FString& FileName)
 	TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*FileName));
 	if (!FileWriter.IsValid())
 	{
-		UE_LOG(LogPFMExporter, Error, TEXT("Couldn't create a file writer %s"), *FileName);
+		UE_LOGF(LogPFMExporter, Error, "Couldn't create a file writer %ls", *FileName);
 		return false;
 	}
 
@@ -42,7 +42,7 @@ bool FPFMExporterMesh::SaveToFile(const FString& FileName)
 	FileWriter->Serialize(TCHAR_TO_ANSI(*Header), Header.Len());
 	FileWriter->Serialize((void*)PFMPoints.GetData(), PFMPoints.Num() * 3 * sizeof(float));
 
-	UE_LOG(LogPFMExporter, Log, TEXT("Exported PFM file %s"), *FileName);
+	UE_LOGF(LogPFMExporter, Log, "Exported PFM file %ls", *FileName);
 	return true;
 }
 

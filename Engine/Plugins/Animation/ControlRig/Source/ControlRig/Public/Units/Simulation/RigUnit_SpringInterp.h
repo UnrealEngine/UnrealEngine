@@ -177,7 +177,7 @@ struct FRigUnit_SpringInterpV2 : public FRigVMFunction_SimBase
 	UPROPERTY(meta=(Output))
 	float Result;
 
-	/** Velocity */
+	/** The resulting velocity of this spring */
 	UPROPERTY(meta = (Output))
 	float Velocity;
 
@@ -267,7 +267,7 @@ struct FRigUnit_SpringInterpVectorV2 : public FRigVMFunction_SimBase
 	UPROPERTY(meta=(Output))
 	FVector Result;
 
-	/** Velocity */
+	/** The resulting velocity of this spring */
 	UPROPERTY(meta = (Output))
 	FVector Velocity;
 

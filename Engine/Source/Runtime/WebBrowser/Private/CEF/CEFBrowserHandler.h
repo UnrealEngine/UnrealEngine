@@ -45,8 +45,6 @@ public:
 	/** Default constructor. */
 	FCEFBrowserHandler(bool InUseTransparency, bool InInterceptLoadRequests, const TArray<FString>& AltRetryDomains = TArray<FString>(), const TArray<FString>& AuthorizationHeaderAllowListURLS = TArray<FString>());
 
-public:
-
 	/**
 	 * Pass in a pointer to our Browser Window so that events can be passed on.
 	 *
@@ -64,94 +62,35 @@ public:
 		BrowserPopupFeatures = InPopupFeatures;
 	}
 
-public:
-
 	// CefClient Interface
-
-	virtual CefRefPtr<CefDisplayHandler> GetDisplayHandler() override
-	{
-		return this;
-	}
-
-	virtual CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override
-	{
-		return this;
-	}
-
-	virtual CefRefPtr<CefLoadHandler> GetLoadHandler() override
-	{
-		return this;
-	}
-
-	virtual CefRefPtr<CefRenderHandler> GetRenderHandler() override
-	{
-		return this;
-	}
-
-	virtual CefRefPtr<CefRequestHandler> GetRequestHandler() override
-	{
-		return this;
-	}
-
-	virtual CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override
-	{
-		return this;
-	}
-
-	virtual CefRefPtr<CefJSDialogHandler> GetJSDialogHandler() override
-	{
-		return this;
-	}
-
-	virtual CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override
-	{
-		return this;
-	}
-
-	virtual CefRefPtr<CefDragHandler> GetDragHandler() override
-	{
-		return this;
-	}
-
-	virtual CefRefPtr<CefDialogHandler> GetDialogHandler() override
-	{
-		return this;
-	}
-
-	virtual CefRefPtr<CefCookieAccessFilter> GetCookieAccessFilter(
-		CefRefPtr<CefBrowser> Browser,
-		CefRefPtr<CefFrame> Frame,
-		CefRefPtr<CefRequest> Request) override;
-
-	virtual bool OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser,
-		CefRefPtr<CefFrame> frame,
-		CefProcessId SourceProcess,
-		CefRefPtr<CefProcessMessage> Message) override;
-
-public:
+	virtual CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
+	virtual CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+	virtual CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
+	virtual CefRefPtr<CefRenderHandler> GetRenderHandler() override { return this; }
+	virtual CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+	virtual CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override { return this; }
+	virtual CefRefPtr<CefJSDialogHandler> GetJSDialogHandler() override { return this; }
+	virtual CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return this; }
+	virtual CefRefPtr<CefDragHandler> GetDragHandler() override { return this; }
+	virtual CefRefPtr<CefDialogHandler> GetDialogHandler() override { return this; }
+	virtual CefRefPtr<CefCookieAccessFilter> GetCookieAccessFilter(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request) override;
+	virtual bool OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> frame, CefProcessId SourceProcess, CefRefPtr<CefProcessMessage> Message) override;
 
 	// CefDisplayHandler Interface
-
 	virtual void OnTitleChange(CefRefPtr<CefBrowser> Browser, const CefString& Title) override;
 	virtual void OnAddressChange(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, const CefString& Url) override;
 	virtual bool OnTooltip(CefRefPtr<CefBrowser> Browser, CefString& Text) override;
-	virtual bool OnConsoleMessage(
-		CefRefPtr<CefBrowser> Browser, 
-		cef_log_severity_t level,
-		const CefString& Message,
-		const CefString& Source, 
-		int Line) override;
-
-public:
+	virtual bool OnConsoleMessage(CefRefPtr<CefBrowser> Browser, cef_log_severity_t level, const CefString& Message, const CefString& Source, int Line) override;
 
 	// CefLifeSpanHandler Interface
-
 	virtual void OnAfterCreated(CefRefPtr<CefBrowser> Browser) override;
 	virtual bool DoClose(CefRefPtr<CefBrowser> Browser) override;
 	virtual void OnBeforeClose(CefRefPtr<CefBrowser> Browser) override;
-
 	virtual bool OnBeforePopup(CefRefPtr<CefBrowser> Browser,
 		CefRefPtr<CefFrame> Frame,
+#if CEF_VERSION_MAJOR >= 147
+		int /*Popup_Id*/,
+#endif
 		const CefString& Target_Url,
 		const CefString& Target_Frame_Name,
 		CefLifeSpanHandler::WindowOpenDisposition /* Target_Disposition */,
@@ -165,204 +104,60 @@ public:
 	{
 		return OnBeforePopup(Browser, Frame, Target_Url, Target_Frame_Name, PopupFeatures, WindowInfo, Client, Settings, no_javascript_access);
 	}
-
-	virtual bool OnBeforePopup(CefRefPtr<CefBrowser> Browser,
-		CefRefPtr<CefFrame> Frame, 
-		const CefString& Target_Url, 
-		const CefString& Target_Frame_Name,
-		const CefPopupFeatures& PopupFeatures, 
-		CefWindowInfo& WindowInfo,
-		CefRefPtr<CefClient>& Client, 
-		CefBrowserSettings& Settings,
-		bool* no_javascript_access) ;
-
-public:
+	virtual bool OnBeforePopup(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, const CefString& Target_Url, const CefString& Target_Frame_Name, const CefPopupFeatures& PopupFeatures, CefWindowInfo& WindowInfo, CefRefPtr<CefClient>& Client, CefBrowserSettings& Settings, bool* no_javascript_access);
 
 	// CefLoadHandler Interface
-
-	virtual void OnLoadError(CefRefPtr<CefBrowser> Browser,
-		CefRefPtr<CefFrame> Frame,
-		CefLoadHandler::ErrorCode InErrorCode,
-		const CefString& ErrorText,
-		const CefString& FailedUrl) override;
-
-	virtual void OnLoadingStateChange(
-		CefRefPtr<CefBrowser> browser,
-		bool isLoading,
-		bool canGoBack,
-		bool canGoForward) override;
-
-	virtual void OnLoadStart(
-		CefRefPtr<CefBrowser> Browser,
-		CefRefPtr<CefFrame> Frame,
-		TransitionType CefTransitionType) override;
-
-public:
+	virtual void OnLoadError(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefLoadHandler::ErrorCode InErrorCode, const CefString& ErrorText, const CefString& FailedUrl) override;
+	virtual void OnLoadingStateChange(CefRefPtr<CefBrowser> browser, bool isLoading, bool canGoBack, bool canGoForward) override;
+	virtual void OnLoadStart(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, TransitionType CefTransitionType) override;
 
 	// CefRenderHandler Interface
 	virtual bool GetRootScreenRect(CefRefPtr<CefBrowser> Browser, CefRect& Rect) override;
 	virtual void GetViewRect(CefRefPtr<CefBrowser> Browser, CefRect& Rect) override;
-	virtual void OnPaint(CefRefPtr<CefBrowser> Browser,
-		PaintElementType Type,
-		const RectList& DirtyRects,
-		const void* Buffer,
-		int Width, int Height) override;
-	virtual void OnAcceleratedPaint(CefRefPtr<CefBrowser> Browser,
-		PaintElementType Type,
-		const RectList& DirtyRects,
-#if CEF_VERSION_MAJOR < 128
-		void* SharedHandle) override;
-#else
-		const CefAcceleratedPaintInfo& SharedHandle) override;
-#endif
+	virtual void OnPaint(CefRefPtr<CefBrowser> Browser, PaintElementType Type, const RectList& DirtyRects, const void* Buffer, int Width, int Height) override;
+	virtual void OnAcceleratedPaint(CefRefPtr<CefBrowser> Browser, PaintElementType Type, const RectList& DirtyRects, const CefAcceleratedPaintInfo& SharedHandle) override;
 	virtual void OnPopupShow(CefRefPtr<CefBrowser> Browser, bool bShow) override;
 	virtual void OnPopupSize(CefRefPtr<CefBrowser> Browser, const CefRect& Rect) override;
 	virtual bool GetScreenInfo(CefRefPtr<CefBrowser> Browser, CefScreenInfo& ScreenInfo) override;
-	// CefDisplayHandler interface
-	virtual bool OnCursorChange(CefRefPtr<CefBrowser> browser,
-		CefCursorHandle cursor,
-		cef_cursor_type_t type,
-		const CefCursorInfo& custom_cursor_info) override;
-#if !PLATFORM_LINUX
-	virtual void OnImeCompositionRangeChanged(
-		CefRefPtr<CefBrowser> Browser,
-		const CefRange& SelectionRange,
-		const CefRenderHandler::RectList& CharacterBounds) override;
-#endif
 
-public:
+	// CefDisplayHandler interface
+	virtual bool OnCursorChange(CefRefPtr<CefBrowser> browser, CefCursorHandle cursor, cef_cursor_type_t type, const CefCursorInfo& custom_cursor_info) override;
+#if !PLATFORM_LINUX
+	virtual void OnImeCompositionRangeChanged(CefRefPtr<CefBrowser> Browser, const CefRange& SelectionRange, const CefRenderHandler::RectList& CharacterBounds) override;
+	virtual void OnTextSelectionChanged(CefRefPtr<CefBrowser> Browser, const CefString& SelectedText, const CefRange& SelectionRange) override;
+#endif
 
 	// CefRequestHandler Interface
+	virtual CefResourceRequestHandler::ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, CefRefPtr<CefCallback> Callback) override;
+	virtual void OnResourceLoadComplete(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, CefRefPtr<CefResponse> Response, URLRequestStatus Status, int64_t Received_content_length) override;
+	virtual void OnResourceRedirect(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, CefRefPtr<CefResponse> response, CefString& new_url) override;
+	virtual void OnRenderProcessTerminated(CefRefPtr<CefBrowser> Browser, TerminationStatus Status, int error_code, const CefString& error_string) override;
+	virtual bool OnBeforeBrowse(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, bool user_gesture, bool IsRedirect) override;
+	virtual CefRefPtr<CefResourceHandler> GetResourceHandler(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request) override;
+	virtual bool OnCertificateError(CefRefPtr<CefBrowser> Browser, cef_errorcode_t CertError, const CefString& RequestUrl, CefRefPtr<CefSSLInfo> SslInfo, CefRefPtr<CefCallback> Callback) override;
+	virtual CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, bool is_navigation, bool is_download, const CefString& request_initiator, bool& disable_default_handling) override;
 
-	virtual CefResourceRequestHandler::ReturnValue OnBeforeResourceLoad(
-		CefRefPtr<CefBrowser> Browser,
-		CefRefPtr<CefFrame> Frame,
-		CefRefPtr<CefRequest> Request,
-#if CEF_VERSION_MAJOR < 128
-		CefRefPtr<CefRequestCallback> Callback) override;
-#else
-		CefRefPtr<CefCallback> Callback) override;
-#endif
-	virtual void OnResourceLoadComplete(CefRefPtr<CefBrowser> Browser,
-		CefRefPtr<CefFrame> Frame,
-		CefRefPtr<CefRequest> Request,
-		CefRefPtr<CefResponse> Response,
-		URLRequestStatus Status,
-#if CEF_VERSION_MAJOR < 128
-		int64 Received_content_length) override;
-#else
-		int64_t Received_content_length) override;
-#endif
-	virtual void OnResourceRedirect(CefRefPtr<CefBrowser> browser,
-		CefRefPtr<CefFrame> frame,
-		CefRefPtr<CefRequest> request,
-		CefRefPtr<CefResponse> response,
-		CefString& new_url) override;
-	virtual void OnRenderProcessTerminated(CefRefPtr<CefBrowser> Browser,
-#if CEF_VERSION_MAJOR < 128
-		TerminationStatus Status) override;
-#else
-		TerminationStatus Status,
-		int error_code,
-		const CefString& error_string) override;
-#endif
-	virtual bool OnBeforeBrowse(CefRefPtr<CefBrowser> Browser,
-		CefRefPtr<CefFrame> Frame,
-		CefRefPtr<CefRequest> Request,
-		bool user_gesture, 
-		bool IsRedirect) override;
-	virtual CefRefPtr<CefResourceHandler> GetResourceHandler(
-		CefRefPtr<CefBrowser> Browser,
-		CefRefPtr<CefFrame> Frame,
-		CefRefPtr<CefRequest> Request ) override;
-	virtual bool OnCertificateError(
-		CefRefPtr<CefBrowser> Browser,
-		cef_errorcode_t CertError,
-		const CefString& RequestUrl,
-		CefRefPtr<CefSSLInfo> SslInfo,
-#if CEF_VERSION_MAJOR < 128
-		CefRefPtr<CefRequestCallback> Callback) override;
-#else
-		CefRefPtr<CefCallback> Callback) override;
-#endif
-
-	virtual CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(
-		CefRefPtr<CefBrowser> browser,
-		CefRefPtr<CefFrame> frame,
-		CefRefPtr<CefRequest> request,
-		bool is_navigation,
-		bool is_download,
-		const CefString& request_initiator,
-		bool& disable_default_handling) override;
-
-public:
 	// CefKeyboardHandler interface
-	virtual bool OnKeyEvent(CefRefPtr<CefBrowser> Browser,
-		const CefKeyEvent& Event,
-		CefEventHandle OsEvent) override;
+	virtual bool OnKeyEvent(CefRefPtr<CefBrowser> Browser, const CefKeyEvent& Event, CefEventHandle OsEvent) override;
 
-public:
 	// CefCookieAccessFilter interface
-	virtual bool CanSaveCookie(CefRefPtr<CefBrowser> Browser,
-		CefRefPtr<CefFrame> Frame,
-		CefRefPtr<CefRequest> Request,
-		CefRefPtr<CefResponse> Response,
-		const CefCookie& Cookie) override;
+	virtual bool CanSaveCookie(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, CefRefPtr<CefResponse> Response, const CefCookie& Cookie) override;
+	virtual bool CanSendCookie(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefRequest> Request, const CefCookie& Cookie) override;
 
-	virtual bool CanSendCookie(CefRefPtr<CefBrowser> Browser,
-		CefRefPtr<CefFrame> Frame,
-		CefRefPtr<CefRequest> Request,
-		const CefCookie& Cookie) override;
-
-public:
 	// CefJSDialogHandler interface
-
-	virtual bool OnJSDialog(
-		CefRefPtr<CefBrowser> Browser,
-		const CefString& OriginUrl,
-		JSDialogType DialogType,
-		const CefString& MessageText,
-		const CefString& DefaultPromptText,
-		CefRefPtr<CefJSDialogCallback> Callback,
-		bool& OutSuppressMessage) override;
-
+	virtual bool OnJSDialog(CefRefPtr<CefBrowser> Browser, const CefString& OriginUrl, JSDialogType DialogType, const CefString& MessageText, const CefString& DefaultPromptText, CefRefPtr<CefJSDialogCallback> Callback, bool& OutSuppressMessage) override;
 	virtual bool OnBeforeUnloadDialog(CefRefPtr<CefBrowser> Browser, const CefString& MessageText, bool IsReload, CefRefPtr<CefJSDialogCallback> Callback) override;
-
 	virtual void OnResetDialogState(CefRefPtr<CefBrowser> Browser) override;
 
-public:
-	// CefContextMenuHandler
+	// CefContextMenuHandler interface
+	virtual void OnBeforeContextMenu(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefContextMenuParams> Params, CefRefPtr<CefMenuModel> Model) override;
 
-	virtual void OnBeforeContextMenu(CefRefPtr<CefBrowser> Browser,
-		CefRefPtr<CefFrame> Frame,
-		CefRefPtr<CefContextMenuParams> Params,
-		CefRefPtr<CefMenuModel> Model) override;
-
-public:
 	// CefDragHandler interface
+	virtual void OnDraggableRegionsChanged(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> frame, const std::vector<CefDraggableRegion>& Regions) override;
 
-	virtual void OnDraggableRegionsChanged(
-		CefRefPtr<CefBrowser> Browser,
-		CefRefPtr<CefFrame> frame, 
-		const std::vector<CefDraggableRegion>& Regions) override;
-
-public:
 	// CefDialogHandler interface
+	virtual bool OnFileDialog(CefRefPtr<CefBrowser> Browser, FileDialogMode Mode, const CefString& Title, const CefString& DefaultFilePath, const std::vector<CefString>& AcceptFilters, const std::vector<CefString>& AcceptExtensions, const std::vector<CefString>& AcceptDescriptions, CefRefPtr<CefFileDialogCallback> Callback) override;
 
-	virtual bool OnFileDialog(CefRefPtr<CefBrowser> Browser,
-		FileDialogMode Mode,
-		const CefString& Title,
-		const CefString& DefaultFilePath,
-		const std::vector<CefString>& AcceptFilters,
-#if CEF_VERSION_MAJOR < 128
-		int SelectedAcceptFilter,
-#else
-		const std::vector<CefString>& AcceptExtensions,
-		const std::vector<CefString>& AcceptDescriptions,
-#endif
-		CefRefPtr<CefFileDialogCallback> Callback) override;
-
-public:
 
 	IWebBrowserWindow::FOnBeforePopupDelegate& OnBeforePopup()
 	{

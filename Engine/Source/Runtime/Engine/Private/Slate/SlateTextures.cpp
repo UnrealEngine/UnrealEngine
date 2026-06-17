@@ -40,7 +40,7 @@ void FSlateTexture2DRHIRef::Cleanup()
 	BeginCleanup(this);
 }
 
-const FName NAME_FSlateTexture2DRHIRef(TEXT("FSlateTexture2DRHIRef"));
+const FName NAME_FSlateTexture2DRHIRef("FSlateTexture2DRHIRef");
 
 void FSlateTexture2DRHIRef::InitRHI(FRHICommandListBase& RHICmdList)
 {
@@ -92,7 +92,7 @@ void FSlateTexture2DRHIRef::InitRHI(FRHICommandListBase& RHICmdList)
 				{
 					uint8* WritePointer = reinterpret_cast<uint8*>(Subresource.Data);
 
-					checkf(SourceDataStride < Subresource.Stride, TEXT("Texture stride of %u is smaller than source data stride of %u, PixelFormat=%s (%d)"), Subresource.Stride, SourceDataStride, GPixelFormats[PixelFormat].Name, (int32)PixelFormat);
+					checkf(SourceDataStride < Subresource.Stride, TEXT("Texture stride of %llu is smaller than source data stride of %u, PixelFormat=%s (%d)"), Subresource.Stride, SourceDataStride, GPixelFormats[PixelFormat].Name, (int32)PixelFormat);
 					for (uint32 i = 0; i < BlocksY; i++)
 					{
 						FMemory::Memcpy(WritePointer, SourceTextureData, SourceDataStride);
@@ -190,10 +190,10 @@ void FSlateTexture2DRHIRef::ResizeTexture(uint32 InWidth, uint32 InHeight)
 	}
 }
 
-void FSlateTexture2DRHIRef::SetTextureData(const TArray<uint8>& Bytes)
+void FSlateTexture2DRHIRef::SetTextureData(FRHICommandListImmediate& RHICmdList, const TArray<uint8>& Bytes)
 {
 	uint32 DstStride = 0;
-	uint8* DstData = (uint8*) RHILockTexture2D(GetTypedResource(), 0, RLM_WriteOnly, DstStride, false);
+	uint8* DstData = (uint8*)RHICmdList.LockTexture2D(GetTypedResource(), 0, RLM_WriteOnly, DstStride, false);
 
 	const uint32 NumBlocksX = (Width  + GPixelFormats[PixelFormat].BlockSizeX - 1) / GPixelFormats[PixelFormat].BlockSizeX;
 	const uint32 NumBlocksY = (Height + GPixelFormats[PixelFormat].BlockSizeY - 1) / GPixelFormats[PixelFormat].BlockSizeY;
@@ -215,14 +215,14 @@ void FSlateTexture2DRHIRef::SetTextureData(const TArray<uint8>& Bytes)
 		}
 	}
 
-	RHIUnlockTexture2D(GetTypedResource(), 0, false);
+	RHICmdList.UnlockTexture2D(GetTypedResource(), 0, false);
 }
 
 void FSlateTexture2DRHIRef::UpdateTexture(const TArray<uint8>& Bytes)
 {
 	if (IsInRenderingThread())
 	{
-		SetTextureData(Bytes);
+		SetTextureData(FRHICommandListImmediate::Get(), Bytes);
 	}
 	else
 	{
@@ -230,7 +230,7 @@ void FSlateTexture2DRHIRef::UpdateTexture(const TArray<uint8>& Bytes)
 		ENQUEUE_RENDER_COMMAND(UpdateSlateTexture)(
 			[TextureRHIRef, Bytes](FRHICommandListImmediate& RHICmdList)
 			{
-				TextureRHIRef->SetTextureData(Bytes);
+				TextureRHIRef->SetTextureData(RHICmdList, Bytes);
 			});
 	}
 }

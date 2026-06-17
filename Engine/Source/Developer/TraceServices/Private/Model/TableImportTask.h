@@ -51,7 +51,7 @@ public:
 		, StringStore(TTable<RowType, GImportTableAllocatorSlabSize>::Allocator)
 	{
 	}
-	virtual ~TImportTable() {}
+	virtual ~TImportTable() = default;
 
 	FStringStore& GetStringStore() { return StringStore; }
 

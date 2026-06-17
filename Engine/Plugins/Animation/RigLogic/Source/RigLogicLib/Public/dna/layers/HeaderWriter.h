@@ -15,12 +15,12 @@ namespace dna {
     @see Writer
 */
 class DNAAPI HeaderWriter {
-    protected:
-        virtual ~HeaderWriter();
+protected:
+    virtual ~HeaderWriter();
 
-    public:
-        virtual void setFileFormatGeneration(std::uint16_t generation) = 0;
-        virtual void setFileFormatVersion(std::uint16_t version) = 0;
+public:
+    virtual void setFileFormatGeneration(std::uint16_t generation) = 0;
+    virtual void setFileFormatVersion(std::uint16_t version) = 0;
 };
 
 }  // namespace dna

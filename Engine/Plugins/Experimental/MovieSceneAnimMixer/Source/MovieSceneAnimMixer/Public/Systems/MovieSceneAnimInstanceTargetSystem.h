@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "EntitySystem/MovieSceneEntitySystem.h"
 #include "MovieSceneMixedAnimationTarget.h"
+#include "MovieSceneAnimMixerNotifyTypes.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "SequencerAnimationSupport.h"
@@ -26,6 +27,13 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimInstanceTarget : public FMovieScen
 	{
 		return GetTypeHash(FMovieSceneAnimInstanceTarget::StaticStruct());
 	}
+
+#if WITH_EDITOR
+	virtual FText GetShortDisplayName() const override
+	{
+		return NSLOCTEXT("MovieSceneAnimInstanceTarget", "CustomAnimInstance", "Custom Anim Instance");
+	}
+#endif
 };
 
 
@@ -39,6 +47,8 @@ class USequencerMixedAnimInstance : public UAnimInstance, public ISequencerAnima
 
 public:
 	MOVIESCENEANIMMIXER_API void SetMixerTask(TSharedPtr<FAnimNextEvaluationTask> InEvalTask);
+
+	MOVIESCENEANIMMIXER_API void StagePendingNotifyBatches(TArray<FSequencerMixerPendingNotifyBatch>&& InBatches);
 
 protected:
 	// UAnimInstance interface
@@ -93,6 +103,8 @@ public:
 	void LinkSourcePose(UAnimInstance* InInputInstance, FAnimInstanceProxy* InInputProxy);
 	void UnlinkSourcePose();
 
+	void StagePendingNotifyBatches(TArray<FSequencerMixerPendingNotifyBatch>&& InBatches);
+
 protected:
 
 	/** Source Anim Instance */
@@ -104,6 +116,9 @@ protected:
 
 	// Pointer to the task passed from the mixer.
 	TSharedPtr<FAnimNextEvaluationTask> MixerTask;
+
+	// One batch per active section's PendingNotifies, with that section's effective blend weight.
+	TArray<FSequencerMixerPendingNotifyBatch> PendingNotifyBatches;
 };
 
 

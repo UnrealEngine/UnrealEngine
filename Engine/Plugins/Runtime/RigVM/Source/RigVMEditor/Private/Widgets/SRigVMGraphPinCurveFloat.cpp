@@ -52,12 +52,14 @@ void SRigVMGraphPinCurveFloat::Tick(const FGeometry& AllottedGeometry, const dou
 	SGraphPin::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TArray<FRichCurveEditInfoConst> SRigVMGraphPinCurveFloat::GetCurves() const
 {
 	TArray<FRichCurveEditInfoConst> Curves;
 	Curves.Add(Curve.GetRichCurveConst());
 	return Curves;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void SRigVMGraphPinCurveFloat::GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const
 {

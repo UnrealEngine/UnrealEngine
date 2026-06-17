@@ -29,7 +29,7 @@ public:
 
 	void CancelOperation();
 
-	AActor* GetSpawnedActor() const;
+	TWeakObjectPtr<AActor> GetSpawnedActor() const;
 	void DeleteSpawnedActor() const;
 	void ReplaceSpawnedActor() const;
 

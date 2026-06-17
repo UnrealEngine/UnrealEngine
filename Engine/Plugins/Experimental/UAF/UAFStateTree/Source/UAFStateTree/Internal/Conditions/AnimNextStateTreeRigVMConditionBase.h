@@ -7,19 +7,22 @@
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "StateTreeConditionBase.h"
 #include "StateTreeReference.h"
+#include "Traits/CallFunction.h"
 
 #include "AnimNextStateTreeRigVMConditionBase.generated.h"
 
-class UAnimNextSharedVariables;
-class UAnimNextSharedVariables_EditorData;
+class UUAFSharedVariables;
+class UUAFSharedVariables_EditorData;
 class URigVMGraph;
 class UStateTreeState;
 
 struct FAnimNextStateTreeProgrammaticFunctionHeaderParams;
 struct FStateTreeBindableStructDesc;
 struct FStateTreeExecutionContext;
-struct FAnimNextStateTreeTraitContext;
+struct FUAFStateTreeContext;
 struct FRigVMClient;
+
+#define UE_API UAFSTATETREE_API
 
 USTRUCT()
 struct FAnimNextStateTreeRigVMConditionInstanceData
@@ -37,7 +40,7 @@ struct FAnimNextStateTreeRigVMConditionInstanceData
 /**
  * Wrapper for RigVM based Conditions. 
  */
-USTRUCT()
+USTRUCT(MinimalAPI)
 struct FAnimNextStateTreeRigVMConditionBase : public FStateTreeConditionBase
 {
 	GENERATED_BODY()
@@ -61,18 +64,32 @@ public:
 	
 #if WITH_EDITOR
 	/** Adds condition function headers to parent StateTree RigVM */
-	virtual void GetProgrammaticFunctionHeaders(FAnimNextStateTreeProgrammaticFunctionHeaderParams& InProgrammaticFunctionHeaderParams, const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc);
+	virtual void GetProgrammaticFunctionHeaders(FAnimNextStateTreeProgrammaticFunctionHeaderParams& InProgrammaticFunctionHeaderParams, UStateTreeState* State, FStateTreeDataView InstanceDataView, const FStateTreeBindableStructDesc& Desc);
+
+	/** Regenerates the instance data params */
+	void RegenerateInstanceDataFunctionParams(TNotNull<FInstanceDataType*> InstanceData);
 #endif
 
 public:
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Category = "Parameter", Meta = (GetOptions = "UAFStateTreeUncookedOnly.AnimNextStateTreeFunctionLibraryHelper.GetExposedAnimNextFunctionNames"))
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "RigVMFunctionHeader is deprecated, use CallFunctionInfo.FunctionHeader"))
+	FRigVMGraphFunctionHeader RigVMFunctionHeader = FRigVMGraphFunctionHeader();
+
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "ConditionFunctionName is deprecated, use CallFunctionInfo.Function"))
 	FName ConditionFunctionName = NAME_None;
+
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "InternalEventName is deprecated, use CallFunctionInfo.FunctionEvent"))
+	FName InternalEventName = NAME_None;
+
+	/** Bag to hold defaults for function signature. Used to perform manual delta serialization for defaults as InstancedPropertyBag doesn't support that */
+	UPROPERTY()
+	FInstancedPropertyBag DefaultValues;
 #endif
 
-	UPROPERTY(EditAnywhere, Category = "Parameters")
-	FRigVMGraphFunctionHeader RigVMFunctionHeader = FRigVMGraphFunctionHeader();
+	/** Info needed to call a UAF function. Also has a custom function picker. */
+	UPROPERTY(EditAnywhere, Category = "Call Function", meta = (Hidden))
+	FUAFCallFunctionInfo CallFunctionInfo;
 
 	/** Owning state name, populated during programmatic graph creation */
 	UPROPERTY()
@@ -83,11 +100,23 @@ public:
 	FGuid NodeId = FGuid();
 
 	UPROPERTY()
-	FName InternalEventName = NAME_None;
-
-	UPROPERTY()
 	int32 ResultIndex = INDEX_NONE;
 
+	UE_API void PostSerialize(const FArchive& Ar);
+
 public:
-	TStateTreeExternalDataHandle<FAnimNextStateTreeTraitContext> TraitContextHandle;
+	TStateTreeExternalDataHandle<FUAFStateTreeContext> TraitContextHandle;
 };
+
+#if WITH_EDITORONLY_DATA
+template<>
+struct TStructOpsTypeTraits<FAnimNextStateTreeRigVMConditionBase> : public TStructOpsTypeTraitsBase2<FAnimNextStateTreeRigVMConditionBase>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
+};
+#endif // WITH_EDITORONLY_DATA
+
+#undef UE_API

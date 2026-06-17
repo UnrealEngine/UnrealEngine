@@ -17,7 +17,7 @@ class FThreadTrackEvent : public FTimingEvent
 
 public:
 	UE_API FThreadTrackEvent(const TSharedRef<const FBaseTimingTrack> InTrack, double InStartTime, double InEndTime, uint32 InDepth);
-	virtual ~FThreadTrackEvent() {}
+	virtual ~FThreadTrackEvent() = default;
 
 	UE_API uint32 GetTimerIndex() const;
 	UE_API void SetTimerIndex(uint32 InTimerIndex);

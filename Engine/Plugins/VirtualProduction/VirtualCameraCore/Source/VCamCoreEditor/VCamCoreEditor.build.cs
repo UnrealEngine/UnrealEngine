@@ -19,11 +19,13 @@ public class VCamCoreEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AssetDefinition",
 				"CinematicCamera",
 				"CoreUObject",
 				"ConcertSyncClient",
 				"ConcertSyncCore", 
 				"Engine",
+				"EngineAssetDefinitions",
 				"EditorFramework",
 				"EnhancedInput",
 				"InputBlueprintNodes",

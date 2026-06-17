@@ -82,7 +82,19 @@ public:
 	{
 	}
 
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_CONSTINIT_UOBJECT
+	template<typename U>
+	[[nodiscard]] explicit consteval FObjectPtr(UE::CodeGen::ConstInit::TObjectRefParam<U> Ptr)
+#if IS_MONOLITHIC
+		: Handle(UE::CoreUObject::Private::MakeObjectHandle(Ptr.ObjectPtr))
+#else
+		: Handle(UE::CoreUObject::Private::MakeCompiledInObjectHandle(Ptr.ObjectPtr, Ptr.CompiledInPtr))
+#endif // IS_MONOLITHIC
+	{
+	}
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
+#if !UE_OBJECT_HANDLE_IS_OBJECT_PTR
 	[[nodiscard]] explicit FORCEINLINE FObjectPtr(FObjectHandle Handle)
 		: Handle(Handle)
 	{
@@ -188,8 +200,11 @@ public:
 	/**
 	 * FObjectPtr::IsRemote is only used when UE_WITH_REMOTE_OBJECT_HANDLE is true, and is mutually exclusive with other uses of unresolved FObjectPtr.
 	 * When using UE_WITH_REMOTE_OBJECT_HANDLE, unresolved FObjectPtrs mean the object is not locally available and is present on another server, see @RemoteObject.h
-	*/
-	[[nodiscard]] FORCEINLINE bool IsRemote() const { return !IsResolved(); }
+	*/	
+	[[nodiscard]] FORCEINLINE EResidence GetResidence() const { return GetObjectHandleResidence(Handle); }
+
+	UE_DEPRECATED(5.8, "Use GetResidence() instead.")
+	[[nodiscard]] FORCEINLINE bool IsRemote() const { return GetResidence() == EResidence::Remote; }
 
 	// Gets the PathName of the object without resolving the object reference.
 	// @TODO OBJPTR: Deprecate this.
@@ -205,7 +220,24 @@ public:
 	// Gets the string name of the object without resolving the object reference.
 	[[nodiscard]] FORCEINLINE FString GetName() const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		if (IsObjectHandleNull(Handle))
+		{
+			return TEXT("None");
+		}
+
+		// We enforce GetFName() does not cause migrations when run in the Open and instead will return NAME_None if non-local
+		const FName MyName = GetFName();
+		if (MyName != NAME_None)
+		{
+			return MyName.ToString();
+		}
+
+		// We know the handle was non-null, so we are remote
+		return FString::Printf(TEXT("%s (%s)"), *GetRemoteId().ToString(), EnumToString(GetResidence()));
+#else
 		return GetFName().ToString();
+#endif
 	}
 
 	// Gets the Outer UObject for this Object without resolving the object reference.
@@ -538,6 +570,13 @@ public:
 	{
 	}
 
+#if UE_WITH_CONSTINIT_UOBJECT
+	[[nodiscard]] explicit consteval TObjectPtr(UE::CodeGen::ConstInit::TObjectRefParam<T> Ptr)
+		: ObjectPtr(Ptr)
+	{
+	}
+#endif
+
 	template <
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
@@ -554,12 +593,6 @@ public:
 	>
 	[[nodiscard]] constexpr FORCEINLINE TObjectPtr(const U& Object)
 		: ObjectPtr(const_cast<std::remove_const_t<T>*>(ImplicitConv<T*>(Object)))
-	{
-	}
-
-	UE_DEPRECATED(5.6, "Constructing a TObjectPtr from a reference is deprecated - use a pointer instead.")
-	[[nodiscard]] FORCEINLINE TObjectPtr(T& Object)
-		: ObjectPtr(const_cast<std::remove_const_t<T>*>(&Object))
 	{
 	}
 
@@ -727,9 +760,16 @@ public:
 	{
 		return ObjectPtr.IsResolved();
 	}
+	UE_DEPRECATED(5.8, "Use GetResidence() instead.")
 	[[nodiscard]] FORCEINLINE bool IsRemote() const 
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return ObjectPtr.IsRemote();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	[[nodiscard]] FORCEINLINE EResidence GetResidence() const
+	{
+		return ObjectPtr.GetResidence();
 	}
 	[[nodiscard]] FORCEINLINE FString GetPath() const 
 	{
@@ -801,6 +841,11 @@ private:
 	FORCEINLINE T* GetNoReadNoCheck() const { return (T*)(UE::CoreUObject::Private::ResolveObjectHandleNoReadNoCheck(ObjectPtr.GetHandleRef())); }
 	FORCEINLINE T* GetNoResolveNoCheck() const { return (T*)(UE::CoreUObject::Private::ReadObjectHandlePointerNoCheck(ObjectPtr.GetHandleRef())); }
 
+	[[nodiscard]] UE_REWRITE FObjectHandle& GetHandleRef() const 
+	{
+		return ObjectPtr.GetHandleRef();
+	}
+
 	// @TODO: OBJPTR: There is a risk of a gap in access tracking here.  The caller may get a mutable pointer, write to it, then
 	//			read from it.  That last read would happen without an access being recorded.  Not sure if there is a good way
 	//			to handle this case without forcing the calling code to be modified.
@@ -842,6 +887,8 @@ namespace ObjectPtr_Private
 	template <typename T> struct TRawPointerType<const          TObjectPtr<T>> { using Type = T*; };
 	template <typename T> struct TRawPointerType<      volatile TObjectPtr<T>> { using Type = T*; };
 	template <typename T> struct TRawPointerType<const volatile TObjectPtr<T>> { using Type = T*; };
+	template <typename T>
+	class TNonAccessTrackedObjectPtr;
 	struct Friend
 	{
 		template <typename T>
@@ -854,6 +901,22 @@ namespace ObjectPtr_Private
 		FORCEINLINE static FArchive& Serialize(FArchive& Ar, TObjectPtr<T>& InObjectPtr)
 		{
 			Ar << InObjectPtr.ObjectPtr;
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			if( Ar.IsLoading() )
+			{
+				// Prevent incompatibly mocked objects from leaking to callers.. this can happen
+				// because of CoreUObject types (e.g. UScriptStruct) being extended in modules
+				// which are unavailable in UE_INTERNAL_UNIVERSAL_PLACEHOLDERS environments. In this case
+				// the type that CoreUObject wants to use is erased above so the linker
+				// can't create a placeholder that necessarily conforms to the native code's
+				// requirements.
+				const UObject* Resolved = InObjectPtr;
+				if(Resolved && !(InObjectPtr.template IsA<T>()))
+				{
+					InObjectPtr = nullptr;
+				}
+			}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 			return Ar;
 		}
 
@@ -874,6 +937,21 @@ namespace ObjectPtr_Private
 		{
 			return reinterpret_cast<T*>(UE::CoreUObject::Private::NoResolveObjectHandleNoRead(Ptr.ObjectPtr.GetHandleRef()));
 		}
+
+		template<typename T>
+		UE_REWRITE static FObjectHandle& GetHandleRef(FObjectPtr& Ptr)
+		{
+			return Ptr.GetHandleRef();
+		}
+
+		template<typename T>
+		UE_REWRITE static FObjectHandle& GetHandleRef(TObjectPtr<T>& Ptr)
+		{
+			return Ptr.GetHandleRef();
+		}
+		
+		template<typename T>
+		static FObjectHandle& GetHandleRef(TNonAccessTrackedObjectPtr<T>& Ptr);
 	};
 	
 	template <typename T>
@@ -898,6 +976,14 @@ namespace ObjectPtr_Private
 		{
 		}
 
+#if UE_WITH_CONSTINIT_UOBJECT
+		template<typename U>
+		explicit consteval TNonAccessTrackedObjectPtr(UE::CodeGen::ConstInit::TObjectRefParam<U> Ptr)
+			: ObjectPtr{FObjectPtr(Ptr)}
+		{
+		}
+#endif // UE_WITH_CONSTINIT_UOBJECT
+
 		TNonAccessTrackedObjectPtr& operator=(T* Value)
 		{
 			ObjectPtr = Value;
@@ -912,6 +998,11 @@ namespace ObjectPtr_Private
 		UE_INTERNAL T* GetNoResolve() const
 		{
 			return ObjectPtr_Private::Friend::NoAccessTrackingGetNoResolve(ObjectPtr);
+		}
+
+		[[nodiscard]] UE_REWRITE FObjectHandle GetHandle() const 
+		{
+			return ObjectPtr.GetHandle();
 		}
 
 		explicit operator UPTRINT() const
@@ -940,8 +1031,15 @@ namespace ObjectPtr_Private
 		}		
 	
 	private:
+		friend struct Friend;
 		TObjectPtr<T> ObjectPtr;
 	};
+
+	template<typename T>
+	inline FObjectHandle& Friend::GetHandleRef(TNonAccessTrackedObjectPtr<T>& Ptr)
+	{
+		return Ptr.ObjectPtr.GetHandleRef();
+	}
 }
 
 template <typename T>
@@ -1088,11 +1186,11 @@ struct TContainerElementTypeCompatibility<TObjectPtr<T>>
 	UE_OBJPTR_DEPRECATED(5.0, "Reinterpretation between ranges of one type to another type is deprecated.")
 	static void ReinterpretRange(IterBeginType Iter, IterEndType IterEnd, OperatorType Operator = TContainerElementTypeCompatibility_DefaultOperatorFunc)
 	{
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_OBJECT_HANDLE_TRACKING
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_OBJECT_HANDLE_TRACKING || UE_WITH_REMOTE_OBJECT_HANDLE
 		while (Iter != IterEnd)
 		{
 			(void)Operator(Iter).Get();
-			check(Operator(Iter).IsResolved());
+			check(UE_WITH_REMOTE_OBJECT_HANDLE || Operator(Iter).IsResolved());
 			++Iter;
 		}
 #endif
@@ -1102,14 +1200,14 @@ struct TContainerElementTypeCompatibility<TObjectPtr<T>>
 	UE_OBJPTR_DEPRECATED(5.0, "Reinterpretation between ranges of one type to another type is deprecated.")
 	static void ReinterpretRangeContiguous(IterBeginType Iter, IterEndType IterEnd, SizeType Size, OperatorType Operator = TContainerElementTypeCompatibility_DefaultOperatorFunc)
 	{
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_OBJECT_HANDLE_TRACKING
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_OBJECT_HANDLE_TRACKING || UE_WITH_REMOTE_OBJECT_HANDLE
 		const TObjectPtr<T>* Begin = &*Iter;
 		while (Iter != IterEnd)
 		{
 			auto& Ptr = Operator(Iter);
 			const FObjectPtr& ObjPtr = reinterpret_cast<const FObjectPtr&>(Ptr);
 			UE::CoreUObject::Private::ResolveObjectHandleNoRead(ObjPtr.GetHandleRef());
-			check(ObjPtr.IsResolved());
+			check(UE_WITH_REMOTE_OBJECT_HANDLE || ObjPtr.IsResolved());
 			++Iter;
 		}
 		const UObject* const* ObjPtr = reinterpret_cast<const UObject* const*>(Begin);
@@ -1131,11 +1229,11 @@ struct TContainerElementTypeCompatibility<const TObjectPtr<T>>
 	UE_OBJPTR_DEPRECATED(5.0, "Reinterpretation between ranges of one type to another type is deprecated.")
 	static void ReinterpretRange(IterBeginType Iter, IterEndType IterEnd, OperatorType Operator = TContainerElementTypeCompatibility_DefaultOperatorFunc)
 	{
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_OBJECT_HANDLE_TRACKING
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_OBJECT_HANDLE_TRACKING || UE_WITH_REMOTE_OBJECT_HANDLE
 		while (Iter != IterEnd)
 		{
 			Operator(Iter).Get();
-			check(Operator(Iter).IsResolved());
+			check(UE_WITH_REMOTE_OBJECT_HANDLE || Operator(Iter).IsResolved());
 			++Iter;
 		}
 #endif
@@ -1145,14 +1243,14 @@ struct TContainerElementTypeCompatibility<const TObjectPtr<T>>
 	UE_OBJPTR_DEPRECATED(5.0, "Reinterpretation between ranges of one type to another type is deprecated.")
 	static void ReinterpretRangeContiguous(IterBeginType Iter, IterEndType IterEnd, SizeType Size, OperatorType Operator = TContainerElementTypeCompatibility_DefaultOperatorFunc)
 	{
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_OBJECT_HANDLE_TRACKING
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_OBJECT_HANDLE_TRACKING || UE_WITH_REMOTE_OBJECT_HANDLE
 		const TObjectPtr<T>* Begin = &*Iter;
 		while (Iter != IterEnd)
 		{
 			auto& Ptr = Operator(Iter);
 			const FObjectPtr& ObjPtr = reinterpret_cast<const FObjectPtr&>(Ptr);
 			UE::CoreUObject::Private::ResolveObjectHandleNoRead(ObjPtr.GetHandleRef());
-			check(ObjPtr.IsResolved());
+			check(UE_WITH_REMOTE_OBJECT_HANDLE || ObjPtr.IsResolved());
 			++Iter;
 		}
 		const UObject* const* ObjPtr = reinterpret_cast<const UObject* const*>(Begin);
@@ -1204,7 +1302,7 @@ template <typename T>
 [[nodiscard]] FORCEINLINE TWeakObjectPtr<T> MakeWeakObjectPtr(TObjectPtr<T> Ptr)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	if (Ptr.IsRemote())
+	if (Ptr.GetResidence() != EResidence::Local)
 	{
 		return TWeakObjectPtr<T>(Ptr.GetRemoteId());
 	}

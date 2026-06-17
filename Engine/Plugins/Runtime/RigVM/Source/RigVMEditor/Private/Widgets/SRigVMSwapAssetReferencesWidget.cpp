@@ -436,12 +436,19 @@ FReply SRigVMSwapAssetReferencesWidget::OnNodeDoubleClicked(TSharedRef<FRigVMTre
 			// force load
 			if(UObject* TopLevelObject = AssetData.GetSoftObjectPath().GetWithoutSubPath().TryLoad())
 			{
-				if(TopLevelObject->GetClass()->IsChildOf(URigVMBlueprint::StaticClass()))
+				const bool bValidAsset = TopLevelObject->GetClass()->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()) ||
+										TopLevelObject->GetClass()->ImplementsInterface(URigVMRuntimeAssetInterface::StaticClass());
+				if(bValidAsset)
 				{
 					if(const UObject* ObjectReference = StaticLoadObject(UObject::StaticClass(), nullptr, *Node->GetPath(), nullptr))
 					{
+						UObject* EditorObject = TopLevelObject;
+						if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = TopLevelObject)
+						{
+							EditorObject = RuntimeAsset->GetEditorOnlyData();
+						}
 						GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(TopLevelObject);
-						if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(TopLevelObject, true))
+						if(IAssetEditorInstance* Editor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(EditorObject, true))
 						{
 							if (FRigVMEditorBase* RigVMEditor = FRigVMEditorBase::GetFromAssetEditorInstance(Editor))
 							{

@@ -27,6 +27,7 @@
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "InstanceDataSceneProxy.h"
 #include "GameFramework/ActorPrimitiveColorHandler.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
 
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
@@ -114,6 +115,18 @@ static FAutoConsoleVariableRef CVarParallelGatherDynamicRayTracingInstances(
 	TEXT("r.RayTracing.DynamicInstances.Parallel"),
 	GParallelGatherDynamicRayTracingInstances,
 	TEXT("Enables parallel processing of the gather dynamic ray tracing instances."),
+	ECVF_RenderThreadSafe
+);
+
+bool GEnableObjectWorldPositionFix = true;
+static FAutoConsoleVariableRef CVarEnableObjectWorldPositionFix(
+	TEXT("r.EnableObjectWorldPositionFix"),
+	GEnableObjectWorldPositionFix,
+	TEXT("If enabled (default) any primitives where HasInstanceDataBuffers() is false will use the previous behavior for calculating ObjectWorldPosition."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
 	ECVF_RenderThreadSafe
 );
 
@@ -277,8 +290,14 @@ FPrimitiveSceneProxyDesc::FPrimitiveSceneProxyDesc(const UPrimitiveComponent* In
 	InitializeFromPrimitiveComponent(InComponent);
 }
 
+// NOTE: required because of: bCanSkipRedundantTransformUpdates, remove when cleaned up
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FPrimitiveSceneProxy::FPrimitiveSceneProxy() = default;
 FPrimitiveSceneProxy::FPrimitiveSceneProxy(FPrimitiveSceneProxy const&) = default;
-
+FPrimitiveSceneProxy::FPrimitiveSceneProxy(FPrimitiveSceneProxy&&) = default;
+FPrimitiveSceneProxy& FPrimitiveSceneProxy::operator=(const FPrimitiveSceneProxy&) = default;
+FPrimitiveSceneProxy& FPrimitiveSceneProxy::operator=(FPrimitiveSceneProxy&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FPrimitiveSceneProxy::FPrimitiveSceneProxy(const UPrimitiveComponent* InComponent, FName InResourceName)
 	: FPrimitiveSceneProxy(FPrimitiveSceneProxyDesc(InComponent), InResourceName)
@@ -314,6 +333,7 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 ,	bVisibleInReflectionCaptures(InProxyDesc.bVisibleInReflectionCaptures)
 ,	bVisibleInRealTimeSkyCaptures(InProxyDesc.bVisibleInRealTimeSkyCaptures)
 ,	bVisibleInRayTracing(InProxyDesc.bVisibleInRayTracing)
+,	bVisibleInReflections(InProxyDesc.bVisibleInReflections)
 ,	bRenderInDepthPass(InProxyDesc.bRenderInDepthPass)
 ,	bRenderInMainPass(InProxyDesc.bRenderInMainPass)
 ,	bForceHidden(false)
@@ -324,7 +344,9 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 ,	bSupportsParallelGDRTI(true)
 ,	bVisibleInLumenScene(false)
 ,	bOpaqueOrMasked(true)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 ,	bCanSkipRedundantTransformUpdates(true)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	bGoodCandidateForCachedShadowmap(true)
 ,	bNeedsUnbuiltPreviewLighting(!InProxyDesc.IsPrecomputedLightingValid())
 ,	bHasValidSettingsForStaticLighting(InProxyDesc.HasValidSettingsForStaticLighting())
@@ -603,14 +625,7 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 	}
 
 #if UE_WITH_PSO_PRECACHING
-	if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InProxyDesc.Component))
-	{
-		check(!PrimitiveComponent->ShouldRenderProxyFallbackToDefaultMaterial() || !PrimitiveComponent->MaterialPSOPrecacheRequestIDs.IsEmpty());
-		if (ShouldBoostPSOPrecachePriorityOnDraw() && PrimitiveComponent->IsPSOPrecaching() && PrimitiveComponent->PSOPrecacheRequestPriority == EPSOPrecachePriority::High)
-		{
-			SetPSORequestsToBoostOnDraw(PrimitiveComponent->MaterialPSOPrecacheRequestIDs);
-		}
-	}
+	PSOPrecacheRequestsToBoostOnDraw = InProxyDesc.MaterialPSOPrecacheRequestIDsToBoostOnDraw;
 #endif
 
 	// FirstPerson primitives won't properly work with most shadow solutions, so just disable them here to give a smoother user experience out of the box.
@@ -655,6 +670,21 @@ void FPrimitiveSceneProxy::SetUsedMaterialForVerification(const TArray<UMaterial
 
 FPrimitiveSceneProxy::~FPrimitiveSceneProxy()
 {
+	// Safety net for proxy-deletion paths that bypass FScene::RemovePrimitive (proxy-only
+	// callers without a UPrimitiveComponent, error paths that abort before AddPrimitive
+	// completes, custom proxy lifecycles, unit tests). Without this the slot in
+	// PrimitiveHandleTable plus any FAssetBoundElement rows accumulated from queued
+	// FRegister processing would leak. Idempotent against the component-side recovery in
+	// UPrimitiveComponent::BeginDestroy: RecoverMissedUnregister re-checks
+	// IsPrimitiveHandleLive, so whichever path fires second is a no-op.
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		const FSSAMPrimitiveHandle Captured = SSAMPrimitiveHandle.Exchange(FSSAMPrimitiveHandle{});
+		if (Captured.IsValid() && !Captured.IsStale())
+		{
+			FSimpleStreamableAssetManager::RecoverMissedUnregister(Captured);
+		}
+	}
 }
 
 // Potentially invoked by SceneProxy types who still create their proxies through the legacy path
@@ -697,6 +727,22 @@ HHitProxy* FActorPrimitiveComponentInterface::CreatePrimitiveHitProxies(TArray<T
 	}
 }
 
+FMatrix FPrimitiveSceneProxy::GetMeshCardsToWorld(int32 InstanceIndex) const
+{
+	if (const FInstanceSceneDataBuffers* InstanceData = GetInstanceSceneDataBuffers())
+	{
+		// Instance data must be available on CPU.
+		check(!InstanceData->IsInstanceDataGPUOnly());
+
+		const int32 PrimitiveInstanceIndex = FMath::Clamp(InstanceIndex, 0, InstanceData->GetNumInstances() - 1);
+		return InstanceData->GetInstanceToWorld(PrimitiveInstanceIndex);
+	}
+	else
+	{
+		return GetLocalToWorld();
+	}
+}
+
 FPrimitiveViewRelevance FPrimitiveSceneProxy::GetViewRelevance(const FSceneView* View) const
 {
 	return FPrimitiveViewRelevance();
@@ -734,22 +780,15 @@ void FPrimitiveSceneProxy::UpdateUniformBuffer(FRHICommandList& RHICmdList)
 
 void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderParametersBuilder &Builder) const
 {
-	bool bHasPrecomputedVolumetricLightmap;
-	FMatrix PreviousLocalToWorld;
-	int32 SingleCaptureIndex;
-	bool bOutputVelocity;
+	Builder = FPrimitiveUniformShaderParametersBuilder{}.Defaults();
+	// 1. Set up parameters that depend on the proxy.
+	BuildUniformShaderParametersInternal(Builder);
+	// 2. Set up those that depend on renderer internal representations.
+	Scene->BuildPrimitiveUniformShaderParameters_RenderThread(PrimitiveSceneInfo, Builder);
+}
 
-	Scene->GetPrimitiveUniformShaderParameters_RenderThread(
-		PrimitiveSceneInfo,
-		bHasPrecomputedVolumetricLightmap,
-		PreviousLocalToWorld,
-		SingleCaptureIndex,
-		bOutputVelocity
-	);
-
-	bOutputVelocity |= AlwaysHasVelocity();
-	bOutputVelocity |= (IsNaniteMesh() && IsSkinnedMesh());
-
+void FPrimitiveSceneProxy::BuildUniformShaderParametersInternal(FPrimitiveUniformShaderParametersBuilder& Builder) const
+{
 	FBoxSphereBounds PreSkinnedLocalBounds;
 	GetPreSkinnedLocalBounds(PreSkinnedLocalBounds);
 
@@ -762,28 +801,21 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 #endif
 
 	// Update the uniform shader parameters.
-	Builder = FPrimitiveUniformShaderParametersBuilder{}
-		.Defaults()
-			.LocalToWorld(LocalToWorld)
-			.PreviousLocalToWorld(PreviousLocalToWorld)
-			.ActorWorldPosition(ActorPosition)
+	Builder.ActorWorldPosition(ActorPosition)
 			.WorldBounds(Bounds)
 			.LocalBounds(LocalBounds)
 			.PreSkinnedLocalBounds(PreSkinnedLocalBounds)
 			.ReceivesDecals(bReceivesDecals)
-			.OutputVelocity(bOutputVelocity)
 			.EvaluateWorldPositionOffset(EvaluateWorldPositionOffset() && AnyMaterialHasWorldPositionOffset())
 			.MaxWorldPositionOffsetExtent(GetMaxWorldPositionOffsetExtent())
 			.HasAlwaysEvaluateWPOMaterials(AnyMaterialAlwaysEvaluatesWorldPositionOffset())
 			.MinMaxMaterialDisplacement(GetMinMaxMaterialDisplacement())
 			.LightingChannelMask(GetLightingChannelMask())
 			.LightmapUVIndex(GetLightMapCoordinateIndex())
-			.SingleCaptureIndex(SingleCaptureIndex)
 			.CustomPrimitiveData(GetCustomPrimitiveData())
 			.HasRayTracingRepresentation(bHasRayTracingRepresentation)
 			.HasCapsuleRepresentation(HasDynamicIndirectShadowCasterRepresentation())
 			.UseSingleSampleShadowFromStationaryLights(UseSingleSampleShadowFromStationaryLights())
-			.UseVolumetricLightmap(bHasPrecomputedVolumetricLightmap)
 			.CastContactShadow(CastsContactShadow())
 			.CastHiddenShadow(CastsHiddenShadow())
 			.CastShadow(CastsDynamicShadow())
@@ -810,17 +842,8 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 			.MeshPaintTextureDescriptor(GetMeshPaintTextureDescriptor())
 			.MaterialCacheDescriptor(GetMaterialCacheDescriptor())
 			.IsFirstPerson(IsFirstPerson())
+			.EnableObjectWorldPositionFix(!HasInstanceDataBuffers() && GEnableObjectWorldPositionFix)
 			.AnimationMinScreenSize(GetAnimationMinScreenSize());
-
-	if (PrimitiveSceneInfo != nullptr)
-	{
-		Builder.LightmapDataIndex(PrimitiveSceneInfo->GetLightmapDataOffset())
-			.InstanceSceneDataOffset(PrimitiveSceneInfo->GetInstanceSceneDataOffset())
-			.NumInstanceSceneDataEntries(PrimitiveSceneInfo->GetNumInstanceSceneDataEntries())
-			.InstancePayloadDataOffset(PrimitiveSceneInfo->GetInstancePayloadDataOffset())
-			.InstancePayloadDataStride(PrimitiveSceneInfo->GetInstancePayloadDataStride())
-			.PersistentPrimitiveIndex(PrimitiveSceneInfo->GetPersistentIndex().Index);
-	}
 
 	if (IsNaniteMesh())
 	{
@@ -836,7 +859,6 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 		Builder.NaniteResourceID(NaniteResourcePrimitiveInfo.ResourceID)
 			.NaniteHierarchyOffset(NaniteResourcePrimitiveInfo.HierarchyOffset)
 			.NaniteAssemblyInfo(NaniteResourcePrimitiveInfo.AssemblyTransformOffset, NaniteResourcePrimitiveInfo.AssemblyTransformCount)
-			.NaniteImposterIndex(NaniteResourcePrimitiveInfo.ImposterIndex)
 			.NaniteFilterFlags(NaniteFilterFlags)
 			.NaniteRayTracingDataOffset(NaniteRayTracingDataOffset)
 			.ReverseCulling(bReverseCulling)
@@ -851,6 +873,11 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 	{
 		Builder.InstanceDrawDistance(InstanceDrawDistanceMinMax);
 	}
+
+	// Note, always set the value to useful defaults (InstancingFadeOutParams.y == 0.0f means it works out to fully visible)
+	FVector2f InstancingFadeOutParams = FVector2f::ZeroVector;
+	GetInstancingFadeOutParams(InstancingFadeOutParams);
+	Builder.InstancingFadeOutParams(InstancingFadeOutParams);
 
 	float WPODisableDistance;
 	if (GetInstanceWorldPositionOffsetDisableDistance(WPODisableDistance))
@@ -898,17 +925,6 @@ void FPrimitiveSceneProxy::SetTransform(FRHICommandListBase& RHICmdList, const F
 	OnTransformChanged(RHICmdList);
 }
 
-void FPrimitiveSceneProxy::UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds, const FBoxSphereBounds& InStaticMeshBounds)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FPrimitiveSceneProxy::UpdateInstances_RenderThread");
-	ensureMsgf(false, TEXT("Incorrect call to UpdateInstances_RenderThread, please update the code to call the correct version."));
-	// Update the cached bounds.
-	Bounds = InBounds;
-	LocalBounds = InLocalBounds;
-
-	bAlwaysHasVelocity = CVarVelocityForceOutput.GetValueOnAnyThread() ||  GetInstanceDataHeader().Flags.bHasPerInstanceDynamicData;
-}
-
 void FPrimitiveSceneProxy::UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FPrimitiveSceneProxy::UpdateInstances_RenderThread");
@@ -916,7 +932,7 @@ void FPrimitiveSceneProxy::UpdateInstances_RenderThread(FRHICommandListBase& RHI
 	Bounds = InBounds;
 	LocalBounds = InLocalBounds;
 
-	bAlwaysHasVelocity = CVarVelocityForceOutput.GetValueOnAnyThread() ||  GetInstanceDataHeader().Flags.bHasPerInstanceDynamicData;
+	bAlwaysHasVelocity = CVarVelocityForceOutput.GetValueOnAnyThread() || GetInstanceDataHeader().Flags.bHasPerInstanceDynamicData || GetInstanceDataHeader().Flags.bHasPerInstanceSkinningData;
 }
 
 bool FPrimitiveSceneProxy::WouldSetTransformBeRedundant_AnyThread(const FMatrix& InLocalToWorld, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds, const FVector& InActorPosition) const
@@ -1101,16 +1117,18 @@ void FPrimitiveSceneProxy::SetCustomDepthEnabled_RenderThread(const bool bInRend
 }
 
 /**
-* Set the draw in game flag (RENDER THREAD)
+* Set the DrawInGame and the DrawInEditor flags (RENDER THREAD)
 *
 * @param the new value
 */
-void FPrimitiveSceneProxy::SetDrawnInGame_RenderThread(bool bInDrawInGame)
+void FPrimitiveSceneProxy::SetIsDrawn_RenderThread(bool bIsDrawn)
 {
 	check(IsInRenderingThread());
-	if (DrawInGame != bInDrawInGame)
+	
+	if ((DrawInGame != DrawInEditor) || (DrawInGame != bIsDrawn))
 	{
-		DrawInGame = bInDrawInGame;
+		DrawInGame = bIsDrawn;
+		DrawInEditor = bIsDrawn;
 
 		if (PrimitiveSceneInfo)
 		{
@@ -1219,6 +1237,8 @@ void FPrimitiveSceneProxy::SetLightingChannels_GameThread(FLightingChannels Ligh
 	{
 		PrimitiveSceneProxy->LightingChannelMask = LocalLightingChannelMask;
 
+		Scene->UpdateCachedRayTracingState(PrimitiveSceneProxy, EPrimitiveDirtyRayTracingState::Default | EPrimitiveDirtyRayTracingState::LightingChannelMask);
+
 		if (PrimitiveSceneInfo)
 		{
 			Scene->RequestUniformBufferUpdate(*PrimitiveSceneInfo);
@@ -1265,8 +1285,8 @@ void FPrimitiveSceneProxy::FDebugMassData::DrawDebugMass(class FPrimitiveDrawInt
 
 uint32 FPrimitiveSceneProxy::GetMaterialCacheDescriptor() const
 {
-	checkf(!bSupportsMaterialCache || MaterialCacheDescriptor != UINT32_MAX, TEXT("Primitive writes to material cache with an unallocated descriptor"));
-	return MaterialCacheDescriptor;
+	ensureMsgf(!bSupportsMaterialCache || MaterialCacheDescriptor.TagOffset != UINT16_MAX, TEXT("Primitive writes to material cache with an unallocated descriptor"));
+	return MaterialCacheDescriptor.Opaque;
 }
 
 const FInstanceSceneDataBuffers *FPrimitiveSceneProxy::GetInstanceSceneDataBuffers(EInstanceBufferAccessFlags AccessFlags) const
@@ -1320,9 +1340,9 @@ bool FPrimitiveSceneProxy::DrawInRuntimeVirtualTextureOnly(bool bEditor) const
 
 void FPrimitiveSceneProxy::EnableGPUSceneSupportFlags()
 {
-	const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
-	const bool bUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel);
-	const bool bMobilePath = (FeatureLevel == ERHIFeatureLevel::ES3_1);
+	const EShaderPlatform ShaderPlatform = GetScene().GetShaderPlatform();
+	const bool bUseGPUScene = UseGPUScene(ShaderPlatform);
+	const bool bMobilePath = IsMobilePlatform(ShaderPlatform);
 
 	// Skip primitive uniform buffer if we will be using local vertex factory which gets it's data from GPUScene.
 	bVFRequiresPrimitiveUniformBuffer = !bUseGPUScene;
@@ -1840,19 +1860,14 @@ void FPrimitiveSceneProxy::BoostPrecachedPSORequestsOnDraw()
 {
 	if (!PSOPrecacheRequestsToBoostOnDraw.IsEmpty())
 	{
-		BoostPSOPriority(EPSOPrecachePriority::Highest, PSOPrecacheRequestsToBoostOnDraw);
-		PSOPrecacheRequestsToBoostOnDraw.Empty();
+		TArray<FMaterialPSOPrecacheRequestID> LocalPSOPrecacheRequestsToBoostOnDraw = MoveTemp(PSOPrecacheRequestsToBoostOnDraw);
+		BoostPSOPriorityOnDraw(LocalPSOPrecacheRequestsToBoostOnDraw);
 	}
-}
-
-void FPrimitiveSceneProxy::SetPSORequestsToBoostOnDraw(const TArray<FMaterialPSOPrecacheRequestID>& PSORequestsToBoostOnDrawIN)
-{
-	PSOPrecacheRequestsToBoostOnDraw = PSORequestsToBoostOnDrawIN;
 }
 #endif // UE_WITH_PSO_PRECACHING
 
 #if RHI_RAYTRACING
-ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetCachedRayTracingInstance(FRayTracingInstance& OutRayTracingInstance)
+ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetRayTracingPrimitiveFlags()
 {
 	if (!IsRayTracingRelevant())
 	{
@@ -1865,6 +1880,10 @@ ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetCachedRayTracingInstance(FRay
 		return ERayTracingPrimitiveFlags::Exclude;
 	}
 
+	// TODO: Ideally all these other conditions should be folded into HasRayTracingRepresentation() 
+	// to avoid primitives being unecessarily registered with FRayTracingGeometryManager / Nanite::FRayTracingManager
+	// however would need to make sure they would get registered/unregistered as the conditions change
+
 	if (!(IsVisibleInRayTracing() && ShouldRenderInMainPass() && (IsDrawnInGame() || AffectsIndirectLightingWhileHidden() || CastsHiddenShadow())) && !IsRayTracingFarField())
 	{
 		return ERayTracingPrimitiveFlags::Exclude;
@@ -1873,6 +1892,13 @@ ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetCachedRayTracingInstance(FRay
 	static const auto RayTracingStaticMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.StaticMeshes"));
 
 	if ((bIsStaticMesh || bIsNaniteMesh) && RayTracingStaticMeshesCVar && RayTracingStaticMeshesCVar->GetValueOnRenderThread() <= 0)
+	{
+		return ERayTracingPrimitiveFlags::Exclude;
+	}
+
+	static const auto RayTracingSkeletalMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.SkeletalMeshes"));
+
+	if (bSkinnedMesh && RayTracingSkeletalMeshesCVar && RayTracingSkeletalMeshesCVar->GetValueOnRenderThread() <= 0)
 	{
 		return ERayTracingPrimitiveFlags::Exclude;
 	}
@@ -1902,12 +1928,6 @@ ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetCachedRayTracingInstance(FRay
 
 	if (IsRayTracingStaticRelevant())
 	{
-		if (PrimitiveSceneInfo->GetStaticRayTracingGeometryNum() == 0
-			|| PrimitiveSceneInfo->StaticMeshes.IsEmpty())
-		{
-			return ERayTracingPrimitiveFlags::Exclude;
-		}
-
 		ResultFlags |= ERayTracingPrimitiveFlags::ComputeLOD;
 	}
 	else
@@ -1924,10 +1944,34 @@ ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetCachedRayTracingInstance(FRay
 	return ResultFlags;
 }
 
+void FPrimitiveSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances)
+{
+#if DO_CHECK
+	ERayTracingPrimitiveFlags Flags = GetRayTracingPrimitiveFlags();
+
+	if (EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances))
+	{
+		checkf(false, TEXT("Proxy classes returning ERayTracingPrimitiveFlags::CacheInstances must override GetStaticRayTracingInstances(...)"));
+	}
+#endif
+}
+
+ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetCachedRayTracingInstance(FRayTracingInstance& OutRayTracingInstance)
+{
+	ERayTracingPrimitiveFlags Flags = GetRayTracingPrimitiveFlags();
+	FStaticRayTracingInstances StaticRayTracingInstances;
+	GetStaticRayTracingInstances(StaticRayTracingInstances);
+	if (StaticRayTracingInstances.LODs.Num() > 0 && StaticRayTracingInstances.LODs[0].Instances.Num() > 0)
+	{
+		OutRayTracingInstance = StaticRayTracingInstances.LODs[0].Instances[0];
+	}
+	return Flags;
+}
+
 ERayTracingProxyType FPrimitiveSceneProxy::GetRayTracingProxyType() const
 {
 	ERayTracingProxyType ProxyType = ERayTracingProxyType::None;
-	if (bIsStaticMesh)
+	if (bIsStaticMesh || bIsNaniteMesh)
 	{
 		EnumAddFlags(ProxyType, ERayTracingProxyType::StaticMesh);
 	}

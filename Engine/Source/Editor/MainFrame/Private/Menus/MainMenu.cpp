@@ -138,7 +138,7 @@ void PopulateTabSpawnerToolSection(TSharedPtr<FTabManager> TabManager, FToolMenu
 	}
 	else
 	{
-		UE_LOG(LogMainFrame, Warning, TEXT("PopulateTabSpawnerMenu failed to find entry for %s"), *(TabType.ToString()));
+		UE_LOGF(LogMainFrame, Warning, "PopulateTabSpawnerMenu failed to find entry for %ls", *(TabType.ToString()));
 	}
 }
 
@@ -244,39 +244,10 @@ void FMainMenu::RegisterEditMenu()
 		}
 		else
 		{
-#if !PLATFORM_MAC // Handled by app's menu in menu bar
-			{
-				IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-				FName CategoryName;
-				FName SectionName;
-				MainFrame.GetEditorSettingsDefaultSelectionOverride(CategoryName, SectionName);
-
-				if (CategoryName.IsNone())
-				{
-					CategoryName = FName("General");
-				}
-				if (SectionName.IsNone())
-				{
-					SectionName = FName("Appearance");
-				}
-
-				Section.AddMenuEntry(
-					"EditorPreferencesMenu",
-					LOCTEXT("EditorPreferencesMenuLabel", "Editor Preferences..."),
-					LOCTEXT("EditorPreferencesMenuToolTip", "Configure the behavior and features of the Unreal Editor."),
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorPreferences.TabIcon"),
-					FUIAction(FExecuteAction::CreateStatic(&FSettingsMenu::OpenSettings, FName("Editor"), CategoryName, SectionName))
-				);
-			}
-#endif //if !PLATFORM_MAC
-
-			Section.AddMenuEntry(
-				"ProjectSettingsMenu",
-				LOCTEXT("ProjectSettingsMenuLabel", "Project Settings..."),
-				LOCTEXT("ProjectSettingsMenuToolTip", "Change the settings of the currently loaded project."),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "ProjectSettings.TabIcon"),
-				FUIAction(FExecuteAction::CreateStatic(&FSettingsMenu::OpenSettings, FName("Project"), FName("Project"), FName("General")))
-			);
+			const FGlobalEditorCommonCommands& GlobalEditorCommands = FGlobalEditorCommonCommands::Get();
+			Section.AddMenuEntry(GlobalEditorCommands.OpenEditorPreferences);
+			Section.AddMenuEntry(GlobalEditorCommands.OpenKeyboardShortcuts);
+			Section.AddMenuEntry(GlobalEditorCommands.OpenProjectSettings);
 		}
 
 		Section.AddDynamicEntry("PluginsEditor", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
@@ -311,11 +282,17 @@ void FMainMenu::RegisterWindowMenu()
 				if(TabManager != FGlobalTabmanager::Get())
 				{
 					// Local editor tabs
-					UE::MainMenu::Private::PopulateTabSpawnerToolMenu(TabManager, InMenu, TabManager->GetLocalWorkspaceMenuRoot(), true);
+					{
+						constexpr bool bDisplayOrphanedTabs = false;
+						UE::MainMenu::Private::PopulateTabSpawnerToolMenu(TabManager, InMenu, TabManager->GetLocalWorkspaceMenuRoot(), bDisplayOrphanedTabs);
+					}
 
 					// General tabs
-					const IWorkspaceMenuStructure& MenuStructure = WorkspaceMenu::GetMenuStructure();
-					UE::MainMenu::Private::PopulateTabSpawnerToolMenu(TabManager, InMenu, MenuStructure.GetStructureRoot(), true);
+					{
+						constexpr bool bDisplayOrphanedTabs = true;
+						const IWorkspaceMenuStructure& MenuStructure = WorkspaceMenu::GetMenuStructure();
+						UE::MainMenu::Private::PopulateTabSpawnerToolMenu(TabManager, InMenu, MenuStructure.GetStructureRoot(), bDisplayOrphanedTabs);
+					}
 				}
 			}
 		}
@@ -701,6 +678,21 @@ void FMainMenu::RegisterToolsMenu()
 				TAttribute<FText>(),
 				TAttribute<FText>(),
 				FSlateIcon(FRevisionControlStyleManager::Get().GetStyleSetName(), "RevisionControl.SnapshotHistoryTab")
+			);
+		}
+	}));
+
+	SourceControlSection.AddDynamicEntry("BranchExplorerTab", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+	{
+		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
+
+		if (SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
+		{
+			InSection.AddMenuEntry(
+				FMainFrameCommands::Get().ViewBranchExplorer,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon(FRevisionControlStyleManager::Get().GetStyleSetName(), "RevisionControl.BranchExplorerTab")
 			);
 		}
 	}));

@@ -20,6 +20,8 @@ namespace
 	}
 }
 
+#define ONLINE_ERROR_NAMESPACE "errors.com.epicgames.oss.purchase"
+
 FOnlinePurchaseNull::FOnlinePurchaseNull(FOnlineSubsystemNull& InNullSubsystem)
 	: NullSubsystem(InNullSubsystem)
 {
@@ -46,6 +48,12 @@ void FOnlinePurchaseNull::Tick()
 
 bool FOnlinePurchaseNull::IsAllowedToPurchase(const FUniqueNetId& UserId)
 {
+	return true;
+}
+
+bool FOnlinePurchaseNull::IsAllowedToPurchase(const FUniqueNetId& UserId, FOnlineError& Error)
+{
+	Error = FOnlineError(EOnlineErrorResult::Success);
 	return true;
 }
 

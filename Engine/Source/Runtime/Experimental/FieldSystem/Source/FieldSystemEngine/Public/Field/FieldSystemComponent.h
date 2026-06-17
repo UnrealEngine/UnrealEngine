@@ -297,6 +297,14 @@ protected:
 	FIELDSYSTEMENGINE_API virtual bool HasValidPhysicsState() const override;
 	//~ End UActorComponent Interface.
 
+	/** Whether to intialise this component in Editor worlds */
+	UPROPERTY(EditDefaultsOnly, Category=Field)
+	bool bEnableInEditorWorlds;
+
+	/** Whether to intialise this component in Preview worlds (both game and editor) */
+	UPROPERTY(EditDefaultsOnly, Category=Field)
+	bool bEnableInPreviewWorlds;
+
 	/** Chaos module linked to that component */
 	FChaosSolversModule* ChaosModule;
 

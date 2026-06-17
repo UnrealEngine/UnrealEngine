@@ -205,10 +205,10 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterInterception, Display, TEXT("No multi-user detected. Not intercepting initial activity sync."));
+			UE_LOGF(LogDisplayClusterInterception, Display, "No multi-user detected. Not intercepting initial activity sync.");
 		}
 #else
-		UE_LOG(LogDisplayClusterInterception, Display, TEXT("No multi-user available."));
+		UE_LOGF(LogDisplayClusterInterception, Display, "No multi-user available.");
 #endif
 	}
 	void OnNewSceneEvent()
@@ -220,7 +220,7 @@ private:
 			// the event queues during EndScene / NewScene.  Re-establish the event here:
 			ResendSyncEvent(ClusterManager);
 		}
-		UE_LOG(LogDisplayClusterInterception, Display, TEXT("New scene event"));
+		UE_LOGF(LogDisplayClusterInterception, Display, "New scene event");
 	}
 
 	void ResendSyncEvent(IDisplayClusterClusterManager* ClusterManager)
@@ -249,7 +249,7 @@ private:
 			return;
 		}
 
-		UE_LOG(LogDisplayClusterInterception, Display, TEXT("Sending package sync event."));
+		UE_LOGF(LogDisplayClusterInterception, Display, "Sending package sync event.");
 		IDisplayClusterClusterManager* ClusterManager = IDisplayCluster::Get().GetClusterMgr();
 		check(ClusterManager != nullptr);
 
@@ -272,7 +272,7 @@ private:
 			return;
 		}
 
-		UE_LOG(LogDisplayClusterInterception, Display, TEXT("Sending activity sync event."));
+		UE_LOGF(LogDisplayClusterInterception, Display, "Sending activity sync event.");
 		IDisplayClusterClusterManager* ClusterManager = IDisplayCluster::Get().GetClusterMgr();
 		check(ClusterManager != nullptr);
 
@@ -325,7 +325,7 @@ private:
 			CanFinalizeWorkspace = true;
 			bAllowPackages = true;
 
-			UE_LOG(LogDisplayClusterInterception, Display, TEXT("Disconnecting from session."));
+			UE_LOGF(LogDisplayClusterInterception, Display, "Disconnecting from session.");
 			Workspace->RemoveWorkspaceFinalizeDelegate(TEXT("nDisplay Interceptor"));
 			Workspace->RemoveWorkspaceCanProcessPackagesDelegate(TEXT("nDisplay Interceptor"));
 			Workspace->OnWorkspaceSynchronized().RemoveAll(this);
@@ -418,7 +418,7 @@ private:
 			{
 				if (bSettingsSynchronizationDone)
 				{
-					UE_LOG(LogDisplayClusterInterception, Display, TEXT("Sync received! Starting interception!"));
+					UE_LOGF(LogDisplayClusterInterception, Display, "Sync received! Starting interception!");
 					bStartInterceptionRequested = false;
 					Interceptor->Start(IMessagingModule::Get().GetDefaultBus().ToSharedRef());
 				}
@@ -447,7 +447,7 @@ private:
 
 	void HandleClusterNodeFailed(const FString& NodeId)
 	{
-		UE_LOG(LogDisplayClusterInterception, Log, TEXT("Handling '%s' node failure..."), *NodeId);
+		UE_LOGF(LogDisplayClusterInterception, Log, "Handling '%ls' node failure...", *NodeId);
 
 		HandleWorkspaceNodeFailure(NodeId);
 		HandlePackageNodeFailure(NodeId);
@@ -460,7 +460,7 @@ private:
 
 	void HandlePackageEvent(const FDisplayClusterClusterEventJson& InEvent)
 	{
-		UE_LOG(LogDisplayClusterInterception, Display, TEXT("Handle multi-user package event sync with id %s -> %s."), *InEvent.Type, *InEvent.Name);
+		UE_LOGF(LogDisplayClusterInterception, Display, "Handle multi-user package event sync with id %ls -> %ls.", *InEvent.Type, *InEvent.Name);
 
 		FScopeLock Lock(&PackageActivitiesCS);
 
@@ -470,11 +470,11 @@ private:
 		IDisplayClusterClusterManager* ClusterManager = IDisplayCluster::Get().GetClusterMgr();
 		if (NodesReceivedPackage.Num() >= (int32)ClusterManager->GetNodesAmount())
 		{
-			UE_LOG(LogDisplayClusterInterception, Display, TEXT("All nodes have received package event %s."), *InEvent.Type);
+			UE_LOGF(LogDisplayClusterInterception, Display, "All nodes have received package event %ls.", *InEvent.Type);
 			PackageActivities.Remove(InEvent.Type);
 			if (PackageActivities.Num() == 0)
 			{
-				UE_LOG(LogDisplayClusterInterception, Display, TEXT("Releasing the package lock."));
+				UE_LOGF(LogDisplayClusterInterception, Display, "Releasing the package lock.");
 				bAllowPackages = true;
 			}
 		}
@@ -496,7 +496,7 @@ private:
 			{
 				if (PackageActivity.Value.Num() >= NodesAmount)
 				{
-					UE_LOG(LogDisplayClusterInterception, Display, TEXT("All nodes have received package event %s."), *PackageActivity.Key);
+					UE_LOGF(LogDisplayClusterInterception, Display, "All nodes have received package event %ls.", *PackageActivity.Key);
 					ActivitiesToClean.Add(PackageActivity.Key);
 				}
 			}
@@ -511,14 +511,14 @@ private:
 		// Release lock
 		if (PackageActivities.Num() == 0)
 		{
-			UE_LOG(LogDisplayClusterInterception, Display, TEXT("Releasing the package lock."));
+			UE_LOGF(LogDisplayClusterInterception, Display, "Releasing the package lock.");
 			bAllowPackages = true;
 		}
 	}
 
 	void HandleWorkspaceSyncEvent(const FDisplayClusterClusterEventJson& InEvent)
 	{
-		UE_LOG(LogDisplayClusterInterception, Display, TEXT("Handle multi-user workspace sync -> %s."), *InEvent.Name);
+		UE_LOGF(LogDisplayClusterInterception, Display, "Handle multi-user workspace sync -> %ls.", *InEvent.Name);
 
 		IDisplayClusterClusterManager* ClusterManager = IDisplayCluster::Get().GetClusterMgr();
 
@@ -527,7 +527,7 @@ private:
 		NodesReady.Add(InEvent.Name);
 		if (NodesReady.Num() >= (int32)ClusterManager->GetNodesAmount())
 		{
-			UE_LOG(LogDisplayClusterInterception, Display, TEXT("Allowing multi-user workspace sync on next pre-tick."));
+			UE_LOGF(LogDisplayClusterInterception, Display, "Allowing multi-user workspace sync on next pre-tick.");
 			CanFinalizeWorkspace = true;
 		}
 	}
@@ -540,7 +540,7 @@ private:
 		{
 			if (NodesReady.Num() >= (int32)IDisplayCluster::Get().GetClusterMgr()->GetNodesAmount())
 			{
-				UE_LOG(LogDisplayClusterInterception, Display, TEXT("Allowing multi-user workspace sync on next pre-tick."));
+				UE_LOGF(LogDisplayClusterInterception, Display, "Allowing multi-user workspace sync on next pre-tick.");
 				CanFinalizeWorkspace = true;
 			}
 		}
@@ -559,7 +559,7 @@ private:
 				Interceptor->Setup(ClusterManager, SynchronizedSettings);
 				bSettingsSynchronizationDone = true;
 
-				UE_LOG(LogDisplayClusterInterception, Display, TEXT("Node '%s' received synchronization settings event"), *ClusterManager->GetNodeId());
+				UE_LOGF(LogDisplayClusterInterception, Display, "Node '%ls' received synchronization settings event", *ClusterManager->GetNodeId());
 			}
 		}
 	}
@@ -567,7 +567,7 @@ private:
 private:
 	void ResetFinalizeSync()
 	{
-		UE_LOG(LogDisplayClusterInterception, Display, TEXT("Temporarily disabling multi-user workspace sync."));
+		UE_LOGF(LogDisplayClusterInterception, Display, "Temporarily disabling multi-user workspace sync.");
 		CanFinalizeWorkspace.ResetWithValue(false);
 
 		// Note, we intentially do not reset NodesReady here because of the timing of joining the MU session thereby causing the node

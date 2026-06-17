@@ -16,18 +16,19 @@
 
 namespace {
 
-	static const FString JSGetSourceCommand = TEXT("GetSource");
+	static const FString JSGetSourceCommand = "GetSource";
 	static const FString JSMessageGetSourceScript =
 		TEXT("document.location = '") + FMobileJSScripting::JSMessageTag + JSGetSourceCommand +
 		TEXT("/' + encodeURIComponent(document.documentElement.innerHTML);");
 
 }
 
-FAndroidWebBrowserWindow::FAndroidWebBrowserWindow(FString InUrl, TOptional<FString> InContentsToLoad, bool InShowErrorMessage, bool InThumbMouseButtonNavigation, bool InUseTransparency, bool bInJSBindingToLoweringEnabled, const FString& InUserAgentApplication, bool bMobileJSReturnInDict)
+FAndroidWebBrowserWindow::FAndroidWebBrowserWindow(FString InUrl, TOptional<FString> InContentsToLoad, bool InShowErrorMessage, bool InThumbMouseButtonNavigation, bool InUseTransparency, bool bInJSBindingToLoweringEnabled, const FString& InUserAgentApplication, bool bMobileJSReturnInDict, bool bInEnablePaymentRequest)
 	: CurrentUrl(MoveTemp(InUrl))
 	, ContentsToLoad(MoveTemp(InContentsToLoad))
 	, UserAgentApplication(InUserAgentApplication)
 	, bUseTransparency(InUseTransparency)
+	, bEnablePaymentRequest(bInEnablePaymentRequest)
 	, DocumentState(EWebBrowserDocumentState::NoDocument)
 	, ErrorCode(0)
 	, AndroidWindowSize(FIntPoint(1024, 768))
@@ -79,7 +80,8 @@ TSharedRef<SWidget> FAndroidWebBrowserWindow::CreateWidget()
 		.UseTransparency(bUseTransparency)
 		.InitialURL(CurrentUrl)
 		.UserAgentApplication(UserAgentApplication)
-		.WebBrowserWindow(SharedThis(this));
+		.WebBrowserWindow(SharedThis(this))
+		.EnablePaymentRequest(bEnablePaymentRequest);
 
 	BrowserWidget = BrowserWidgetRef;
 
@@ -419,6 +421,28 @@ void FAndroidWebBrowserWindow::FloatingCloseButtonPressed()
 	{
 		OnFloatingCloseButtonPressed().Execute();
 	}
+}
+
+void FAndroidWebBrowserWindow::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	// Not supported on this platform
+}
+
+FReply FAndroidWebBrowserWindow::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	// Not supported on this platform
+	return FReply::Unhandled();
+}
+
+void FAndroidWebBrowserWindow::OnDragLeave(const FDragDropEvent& DragDropEvent)
+{
+	// Not supported on this platform
+}
+
+FReply FAndroidWebBrowserWindow::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	// Not supported on this platform
+	return FReply::Unhandled();
 }
 
 #endif // USE_ANDROID_JNI

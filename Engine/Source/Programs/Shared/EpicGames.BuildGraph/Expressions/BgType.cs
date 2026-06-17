@@ -66,10 +66,10 @@ namespace EpicGames.BuildGraph.Expressions
 	{
 		class BgTypeCache<T> where T : BgExpr
 		{
-			public static BgType<T> Instance { get; } = (BgType<T>)BgType.CreateInstance(typeof(T));
+			public static BgType<T> Instance { get; } = (BgType<T>)CreateInstance(typeof(T));
 		}
 
-		static readonly ConcurrentDictionary<Type, IBgType> s_typeCache = new ConcurrentDictionary<Type, IBgType>();
+		static readonly ConcurrentDictionary<Type, IBgType> s_typeCache = new();
 
 		/// <summary>
 		/// Create a converter instance for the given type

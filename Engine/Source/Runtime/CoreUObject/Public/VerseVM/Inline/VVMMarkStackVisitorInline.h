@@ -6,10 +6,10 @@
 
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMMarkStackVisitor.h"
+#include "VerseVM/VVMValue.h"
 
 namespace Verse
 {
-
 template <typename T>
 inline void FMarkStackVisitor::Visit(T& Value, const TCHAR*)
 {
@@ -24,6 +24,18 @@ inline void FMarkStackVisitor::Visit(T Begin, T End, const TCHAR*)
 	{
 		auto&& Element = *Begin;
 		Visit(Element, TEXT(""));
+	}
+}
+
+inline void FMarkStackVisitor::Visit(VValue Value, const TCHAR*)
+{
+	if (VCell* Cell = Value.ExtractCell())
+	{
+		Visit(Cell, TEXT(""));
+	}
+	else if (UObject* Object = Value.ExtractUObject())
+	{
+		Visit(Object, TEXT(""));
 	}
 }
 

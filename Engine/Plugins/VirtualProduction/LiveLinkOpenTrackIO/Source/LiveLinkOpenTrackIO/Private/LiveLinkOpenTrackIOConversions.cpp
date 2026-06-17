@@ -147,8 +147,10 @@ namespace LiveLinkOpenTrackIOConversions
 
 				// Distortion parameters
 				// Note: The model name was already captured in the Live Link Static Data.
-				for (const FLiveLinkOpenTrackIOLens_DistortionCoeff& Distortion : InLensData->Distortion)
+				if (InLensData->Distortion.Num() > 0)
 				{
+					// For now we will pick the first model in the array.
+					const FLiveLinkOpenTrackIOLens_DistortionCoeff& Distortion = InLensData->Distortion[0];
 					// Get the OpenTrackIO model name (use default if not specified)
 					FName OTRKModelName = Distortion.Model.IsNone() ? UE::OpenTrackIO::BrownConradyDU : Distortion.Model;
 					
@@ -171,9 +173,6 @@ namespace LiveLinkOpenTrackIOConversions
 						OutUnrealLensData.DistortionParameters.Append(Distortion.Tangential.GetData(), Distortion.Tangential.Num());
 						OutUnrealLensData.DistortionParameters.Append(Distortion.Custom.GetData(), Distortion.Custom.Num());
 					}
-
-					// For now we will pick the first model in the array.
-					break;
 				}
 			}
 		}

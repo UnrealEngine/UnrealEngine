@@ -2,6 +2,10 @@
 
 #include "EpicRtcVideoBufferMultiFormat.h"
 
+#include "EpicRtcVideoBufferI420.h"
+#include "PixelCaptureOutputFrameI420.h"
+#include "Stats.h"
+
 namespace UE::PixelStreaming2
 {
 	FEpicRtcVideoBufferMultiFormatBase::FEpicRtcVideoBufferMultiFormatBase(TSharedPtr<FPixelCaptureCapturerMultiFormat> InFrameCapturer)
@@ -23,6 +27,27 @@ namespace UE::PixelStreaming2
 	int FEpicRtcVideoBufferMultiFormatLayered::GetHeight()
 	{
 		return SourceResolution.Y;
+	}
+
+	EpicRtcVideoBufferInterface* FEpicRtcVideoBufferMultiFormatLayered::ToI420() 
+	{
+		TRefCountPtr<FEpicRtcVideoBufferMultiFormat> MultiFormatBuffer = GetLayer(SourceResolution);
+
+		IPixelCaptureOutputFrame* RequestedFrame = MultiFormatBuffer->RequestFormat(PixelCaptureBufferFormat::FORMAT_I420);
+		if (!RequestedFrame)
+		{
+			return nullptr;
+		}
+
+		FPixelCaptureOutputFrameI420& I420Frame = StaticCast<FPixelCaptureOutputFrameI420&>(*RequestedFrame);
+		if (I420Frame.GetI420Buffer() == nullptr)
+		{
+			return nullptr;
+		}
+		
+		I420Frame.Metadata.UseCount++;
+		FStats::Get()->AddFrameTimingStats(I420Frame.Metadata, { I420Frame.GetWidth(), I420Frame.GetHeight() });
+		return new FEpicRtcVideoBufferI420(I420Frame.GetI420Buffer());  
 	}
 
 	TRefCountPtr<FEpicRtcVideoBufferMultiFormat> FEpicRtcVideoBufferMultiFormatLayered::GetLayer(FIntPoint TargetResolution) const

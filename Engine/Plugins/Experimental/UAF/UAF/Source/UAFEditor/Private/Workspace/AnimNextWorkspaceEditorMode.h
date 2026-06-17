@@ -5,9 +5,11 @@
 #include "AnimNextWorkspaceState.h"
 #include "EdMode.h"
 #include "IAssetCompilationHandler.h"
+
 #include "AnimNextWorkspaceEditorMode.generated.h"
 
 class UAnimNextWorkspaceSchema;
+class UUAFRigVMAssetEditorData;
 class URigVM;
 class URigVMGraph;
 struct FRigVMExtendedExecuteContext;
@@ -22,6 +24,8 @@ class IWorkspaceEditor;
 namespace UE::UAF::Editor
 {
 	class FAssetWizard;
+	class FRewindDebuggerWorkspaceExtension;
+	class IDebugObjectSelector;
 }
 
 UCLASS(Transient)
@@ -40,6 +44,12 @@ public:
 	// Get the currently stored workspace state
 	const FAnimNextWorkspaceState& GetState() const { return State; } 
 
+	TSharedPtr<UE::UAF::Editor::FRewindDebuggerWorkspaceExtension> GetRewindDebuggerExtension();
+
+	TSharedPtr<UE::UAF::Editor::IDebugObjectSelector> GetDebugObjectSelector();
+
+	bool IsAutoCompileChecked() const;
+
 private:
 	// UEdMode interface
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override { return true; }
@@ -50,11 +60,6 @@ private:
 	void HandleCompile();
 	bool CanCompile() const;
 	void HandleAutoCompile();
-	bool IsAutoCompileChecked() const;
-	void HandleCompileWholeWorkspace();
-	bool IsCompileWholeWorkspaceChecked() const;
-	void HandleCompileDirtyFiles();
-	bool IsCompileDirtyFilesChecked() const;
 
 	// Updates the compile status. Scans all opened assets in the workspace.
 	void UpdateCompileStatus();
@@ -63,23 +68,21 @@ private:
 	void HandleRigVMCompiledEvent(UObject* InAsset, URigVM* InVM, FRigVMExtendedExecuteContext& InExtendedExecuteContext);
 
 	// Handle an asset getting modified
-	void HandleRigVMModifiedEvent(ERigVMGraphNotifType InType, URigVMGraph* InGraph, UObject* InSubject);
+	void HandleRigVMModifiedEvent(ERigVMGraphNotifType InType, URigVMGraph* InGraph, UObject* InSubject, TWeakObjectPtr<UUAFRigVMAssetEditorData> WeakEditorData);
 
 	// Handle the document focus changing
 	void HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument); 
-
-	// Forward auto-compilation to all assets in the workspace
-	void PropagateAutoCompile(TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor, bool bInAutoCompile);
 
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> GetWorkspaceEditor() const;
 
 	// Lazily construct an asset compiler for the supplied asset
 	TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> GetAssetCompiler(UObject* InAsset);
 
+	void GetDebugObjects(TArray<UObject*>& OutObjects);
+
 	friend UAnimNextWorkspaceSchema;
 	friend UE::UAF::Editor::FAssetWizard;
 
-	// Custom state, persisted via UAnimNextWorkspaceSchema
 	FAnimNextWorkspaceState State;
 
 	// Asset compilers for all current assets 
@@ -91,6 +94,10 @@ private:
 	// Current compilation status
 	UE::UAF::Editor::ECompileStatus CompileStatus = UE::UAF::Editor::ECompileStatus::Unknown;
 
-	// Flag to update the latest compile status
-	bool bUpdateCompileStatus = false;
+	TSharedPtr<UE::UAF::Editor::FRewindDebuggerWorkspaceExtension> RewindDebuggerExtension;
+
+	TSharedPtr<UE::UAF::Editor::IDebugObjectSelector> DebugObjectSelector;
+
+	// UAF browser status bar widget, used to store a custom drawer next to the content browser
+	TSharedPtr<SWidget> UAFBrowserStatusbarWidget = nullptr;
 };

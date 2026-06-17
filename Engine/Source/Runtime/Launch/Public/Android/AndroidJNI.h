@@ -53,6 +53,7 @@ public:
 	static jmethodID AndroidThunkJava_GetMetaDataLong;
 	static jmethodID AndroidThunkJava_GetMetaDataFloat;
 	static jmethodID AndroidThunkJava_GetMetaDataString;
+	static jmethodID AndroidThunkJava_IsOpenXRImmersiveHMDApplication;
 	static jmethodID AndroidThunkJava_IsOculusMobileApplication;
 	static jmethodID AndroidThunkJava_ShowHiddenAlertDialog;
 	static jmethodID AndroidThunkJava_LocalNotificationScheduleAtTime;
@@ -129,6 +130,9 @@ public:
 	static jmethodID AndroidThunkJava_IapQueryExistingPurchases;
 	static jmethodID AndroidThunkJava_IapAcknowledgePurchase;
 	static jmethodID AndroidThunkJava_IapConsumePurchase;
+	static jmethodID AndroidThunkJava_IapGetBillingCountryCode;
+	static jmethodID AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable;
+	static jmethodID AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog;
 
 	// SurfaceView functionality for view scaling on some devices
 	static jmethodID AndroidThunkJava_UseSurfaceViewWorkaround;
@@ -162,6 +166,9 @@ public:
 	// WifiManager's Multicastlock handling
 	static jmethodID AndroidThunkJava_AcquireWifiManagerMulticastLock;
 	static jmethodID AndroidThunkJava_ReleaseWifiManagerMulticastLock;
+
+	// audio focus
+	static jmethodID AndroidThunkJava_OnAudioFocusChangedListenersUpdated;
 
 	/**
 	 * Find all known classes and methods

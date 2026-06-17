@@ -21,7 +21,7 @@ class IPersonaToolkit
 {
 public:
 	/** Virtual destructor */
-	virtual ~IPersonaToolkit() {}
+	virtual ~IPersonaToolkit() = default;
 
 	/** Get the skeleton that we are editing */
 	virtual USkeleton* GetSkeleton() const = 0;

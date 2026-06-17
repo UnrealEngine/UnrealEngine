@@ -3,6 +3,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/StringFwd.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
@@ -11,6 +12,7 @@
 #include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMNamedType.h"
 #include "VerseVM/VVMProcedure.h"
+#include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMShape.h"
 
 class UObject;
@@ -32,6 +34,7 @@ struct VNativeConstructorWrapper;
 struct FInitOrValidateUVerseClass;
 struct FInitOrValidateUVerseStruct;
 struct FInitOrValidateUStruct;
+enum class EAddInterfaceType : uint8;
 
 /// This provides a custom comparison that allows us to do pointer-based compares of each unique string set, rather than hash-based comparisons.
 struct FEmergentTypesCacheKeyFuncs : TDefaultMapKeyFuncs<TWriteBarrier<VUniqueStringSet>, TWriteBarrier<VEmergentType>, /*bInAllowDuplicateKeys*/ false>
@@ -57,7 +60,9 @@ enum class EArchetypeEntryFlags : uint8
 	/// If the field has the <predicts> attribute (for data) or effect (for functions)
 	Predicts = 1 << 4,
 	/// If the field is a var
-	Var = 1 << 5
+	Var = 1 << 5,
+	/// If the field is accessible from engine gameplay systems
+	AccessibleFromEngineGameplay = 1 << 6,
 };
 ENUM_CLASS_FLAGS(EArchetypeEntryFlags)
 
@@ -119,15 +124,15 @@ struct VArchetype : VCell
 	uint32 NumEntries;
 	VEntry Entries[];
 
-	static VArchetype& New(FAllocationContext Context, VValue InNextArchetype, const TArray<VEntry>& InEntries);
+	AUTORTFM_DISABLE static VArchetype& New(FAllocationContext Context, VValue InNextArchetype, const TArray<VEntry>& InEntries);
 
-	COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
-	static void SerializeLayout(FAllocationContext Context, VArchetype*& This, FStructuredArchiveVisitor& Visitor);
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VArchetype*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	/// This loads the method that matches the given name. If it does not exist, returns `VValue()`.
-	COREUOBJECT_API VValue LoadFunction(FAllocationContext Context, VUniqueString& FieldName, VValue SelfObject);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue LoadFunction(FAllocationContext Context, VUniqueString& FieldName, VValue SelfObject);
 
 private:
 	static VArchetype& NewUninitialized(FAllocationContext Context, const uint32 InNumEntries)
@@ -164,8 +169,11 @@ struct VClass : VNamedType
 		Parametric = 1 << 5,
 		UniversallyAccessible = 1 << 6,
 		EpicInternal = 1 << 7,
-		VNIEpicInternal = 1 << 8,
-		Predicts = 1 << 9,
+		Predicts = 1 << 8,
+		PersonaConstructible = 1 << 9,
+		CustomAttribute = 1 << 10,
+		Unique = 1 << 11,
+		EmulateCaseInsensitiveOverrides = 1 << 12,
 	};
 
 	EKind GetKind() const { return Kind; }
@@ -176,27 +184,32 @@ struct VClass : VNamedType
 	bool IsNativeStruct() const { return IsNativeRepresentation() && IsStruct(); }
 	bool IsNativeStructWithObjectReferences() const { return EnumHasAllFlags(Flags, EFlags::NativeStructWithObjectReferences); }
 	bool IsPredicts() const { return EnumHasAllFlags(Flags, EFlags::Predicts); }
+	bool IsPersonaConstructible() const { return EnumHasAllFlags(Flags, EFlags::PersonaConstructible); }
+	bool IsUnique() const { return EnumHasAllFlags(Flags, EFlags::Unique); }
+	bool IsEpicInternal() const { return EnumHasAllFlags(Flags, EFlags::EpicInternal); }
 
 	TArrayView<TWriteBarrier<VClass>> GetInherited() { return {Inherited, NumInherited}; }
-	VArchetype& GetArchetype() const { return *Archetype.Get(); }
-	VFunction& GetConstructor() const { return *Constructor.Get(); }
+	VArchetype& GetArchetype() const { return *Archetype; }
+	VFunction& GetConstructor() const { return *Constructor; }
+	VFunction& GetBlocks() const { return *Blocks; }
 
 	/// Allocates a new `VValueObject` that has enough space to accommodate the entries in the archetype.
-	COREUOBJECT_API VValueObject& NewVObject(FAllocationContext Context, VArchetype& InArchetype);
+	AUTORTFM_DISABLE COREUOBJECT_API VValueObject& NewVObject(FAllocationContext Context, VArchetype& InArchetype);
 	/// Allocates a new `VValueObject` of a known emergent type.
-	COREUOBJECT_API VValueObject& NewVObjectOfEmergentType(FAllocationContext Context, VEmergentType& EmergentType);
+	AUTORTFM_DISABLE COREUOBJECT_API VValueObject& NewVObjectOfEmergentType(FAllocationContext Context, VEmergentType& EmergentType);
 
-	COREUOBJECT_API VNativeConstructorWrapper& NewNativeStruct(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API VNativeConstructorWrapper& NewNativeStruct(FAllocationContext Context);
 
 	/// Allocate a new VNativeStruct and move an existing struct into it
 	template <class CppStructType>
 	VNativeStruct& NewNativeStruct(FAllocationContext Context, CppStructType&& Struct);
 
 	/// Allocate a new `UObject`, wrapped in a data structure that tracks which fields have been initialized.
-	COREUOBJECT_API VNativeConstructorWrapper& NewUObject(FAllocationContext Context, VArchetype& InArchetype);
+	AUTORTFM_DISABLE COREUOBJECT_API FOpResult NewUObject(FAllocationContext Context, VArchetype& InArchetype);
 
-	VEmergentType& GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype);
-	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context);
+	AUTORTFM_DISABLE VEmergentType& GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype);
+	AUTORTFM_DISABLE COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context);
+	AUTORTFM_DISABLE VEmergentType& GetOrCreateEmergentTypeForNativeConstructorWrapper(FAllocationContext Context);
 	COREUOBJECT_API UStruct* GetOrCreateNativeType(FAllocationContext Context);
 
 	/**
@@ -222,43 +235,45 @@ struct VClass : VNamedType
 		VArray* InClassName,
 		VArray* InAttributeIndices,
 		VArray* InAttributes,
-		UStruct* InImportStruct,
+		VValue InImportStruct,
 		bool bNativeBound,
 		EKind InKind,
 		EFlags InFlags,
 		const TArray<VClass*>& InInherited,
 		VArchetype& InArchetype,
-		VProcedure& InConstructor);
+		VProcedure& InConstructor,
+		VProcedure* InBlocks = nullptr);
 
 	bool SubsumesImpl(FAllocationContext, VValue);
 
-	static void SerializeLayout(FAllocationContext Context, VClass*& This, FStructuredArchiveVisitor& Visitor);
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VClass*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs);
-	COREUOBJECT_API VValue FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format);
+	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
 
 private:
-	COREUOBJECT_API VClass(
+	AUTORTFM_DISABLE COREUOBJECT_API VClass(
 		FAllocationContext Context,
 		VPackage* InPackageScope,
 		VArray* InRelativePath,
 		VArray* InClassName,
 		VArray* InAttributeIndices,
 		VArray* InAttributes,
-		UStruct* InImportStruct,
+		VValue InImportStruct,
 		bool bInNativeBound,
 		EKind InKind,
 		EFlags InFlags,
 		const TArray<VClass*>& InInherited,
 		VArchetype& InArchetype,
-		VProcedure& InConstructor);
+		VProcedure& InConstructor,
+		VProcedure* InBlocks);
 
-	COREUOBJECT_API VClass(FAllocationContext Context, int32 NumInherited);
+	AUTORTFM_DISABLE COREUOBJECT_API VClass(FAllocationContext Context, int32 NumInherited);
 
 	/// Walks a chain of archetypes recursively, calling FieldCallbackProc for each entry.
 	/// BaseIndex is added to the entry indices passed to FieldCallbackProc; initial callers probably just want 0.
-	static void WalkArchetypeFields(
+	AUTORTFM_DISABLE static void WalkArchetypeFields(
 		FAllocationContext Context,
 		VArchetype& InArchetype,
 		VClass& InClass,
@@ -268,21 +283,22 @@ private:
 		TFunction<void(VArchetype::VEntry&, int32, VClass&)> FieldCallbackProc);
 
 	/// Creates an associated UClass or UScriptStruct for this VClass
-	VShape* BindNativeClass(FAllocationContext Context, bool bImported);
+	AUTORTFM_DISABLE FOpResult BindNativeClass(FAllocationContext Context, bool bImported);
 
 	void CommonPrepare(FAllocationContext Context, FInitOrValidateUStruct& InitOrValidate, UStruct* Type);
 	void Prepare(FAllocationContext Context, FInitOrValidateUVerseStruct& InitOrValidate, UVerseStruct* Type);
 	void Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& InitOrValidate, UVerseClass* Type);
+	static void LinkSuperInterface(FAllocationContext Context, FInitOrValidateUVerseClass& InitOrValidate, VClass& SuperInterface, EAddInterfaceType InterfaceType);
 
-	VShape* CreateShapeForUStruct(
+	AUTORTFM_DISABLE VShape* CreateShapeForUStruct(
 		FAllocationContext Context,
 		TFunction<FProperty*(VArchetype::VEntry&, int32)>&& CreateProperty,
 		TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction);
-	VShape* CreateShapeForExistingUStruct(FAllocationContext Context);
-	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
+	AUTORTFM_DISABLE VShape* CreateShapeForExistingUStruct(FAllocationContext Context);
+	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VFunction& Callee);
 
-	void ConstructNativeDefaultObject(FRunningContext Context, bool bRequireConcreteEffectToken);
-	static FOpResult MarkSuperFieldsCreated(FRunningContext Context, VValue Self, TArrayView<VValue> Arguments);
+	AUTORTFM_DISABLE FOpResult ConstructNativeDefaultObject(FRunningContext Context);
+	AUTORTFM_DISABLE static FOpResult InitSuperDefaultObject(FRunningContext Context, VValue Self, TArrayView<VValue> Arguments);
 
 	EKind Kind;
 	EFlags Flags;
@@ -290,18 +306,19 @@ private:
 	// Super classes and interfaces. The single superclass is always first.
 	int32 NumInherited;
 
-	/// Represents the fields in the class. May contain entries that point to other delegating archetypes (if this is a
-	/// subclass).
+	/// Represents the fields in the class. Archetype->NextArchetype points to the archetype for the superclass, if there is one.
 	TWriteBarrier<VArchetype> Archetype;
 
-	/// This is the body function (wrapped with `(super:)`) that contains the bytecode which handles initialization of
-	/// the class fields.
+	/// Function containing default initializers and blocks, in a scope with `(super:)`.
 	TWriteBarrier<VFunction> Constructor;
+	/// When verse.UObjectLeniency is disabled, blocks are split into this separate function.
+	TWriteBarrier<VFunction> Blocks;
 
 	// TODO: (yiliang.siew) This should be a weak map when we can support it in the GC. https://jira.it.epicgames.com/browse/SOL-5312
 	/// This is a cache that allows for fast vending of emergent types based on the fields being overridden.
 	/// When this is made weak, `VProcedure::VisitReferencesImpl` must be updated to keep OpNewObjectICArchetype's cached emergent type alive.
 	TMap<TWriteBarrier<VUniqueStringSet>, TWriteBarrier<VEmergentType>, FDefaultSetAllocator, FEmergentTypesCacheKeyFuncs> EmergentTypesCache;
+	TWriteBarrier<VEmergentType> NativeConstructorEmergentType;
 
 	/// The in-order list of superclasses that this class inherits from.
 	TWriteBarrier<VClass> Inherited[];
@@ -309,6 +326,7 @@ private:
 	friend class FInterpreter;
 	friend ::UVerseClass;
 	friend ::UVerseStruct;
+	friend struct VProgram;
 };
 
 ENUM_CLASS_FLAGS(VClass::EFlags)

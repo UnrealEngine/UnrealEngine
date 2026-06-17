@@ -152,8 +152,12 @@ static D3D12_DISPATCH_RAYS_DESC PatchShaderRecordsImmediate(DeviceTable& device,
     D3D12_DISPATCH_RAYS_DESC patched = SBTContextPatch(ctx, allocation.allocation.resource->GetGPUVirtualAddress());
 
     // Create a single descriptor heap allocation, allows us to share the heap instead of constantly bouncing
-    ShaderExportOwnedHeapAllocation heapAllocation = state->streamState->heapAllocator.Allocate(device.state, 3u);
+    ShaderExportOwnedHeapAllocation heapAllocation = state->streamState->heapAllocator.Allocate(device.state, 4u);
     CreateImmutablePatchDescriptors(device, pipeline, patchTable, heapAllocation);
+    
+    // Mark the last descriptor as VAMT
+    // TODO: These magic offsets are a terrible idea
+    state->streamState->persistentState.vamtVersionDescriptorHandles.Add(heapAllocation.CPU(3));
 
     // Setup command state
     state->object->SetDescriptorHeaps(1u, &heapAllocation.heap);
@@ -212,7 +216,7 @@ static D3D12_DISPATCH_RAYS_DESC PatchShaderRecordsImmediate(DeviceTable& device,
 }
 
 static ID3D12Resource* CopyIndirectArgumentCommandBuffer(DeviceTable& device, CommandListState* state, CommandSignatureTable& signatureTable, UINT MaxCommandCount, ID3D12Resource *pArgumentBuffer, UINT64 ArgumentBufferOffset) {
-    pArgumentBuffer = Next(pArgumentBuffer);
+    pArgumentBuffer = ConditionalNext(pArgumentBuffer);
     
     // We're going to copy over the command data
     ShaderExportDeviceAllocation commandAllocation = state->streamState->deviceAllocator.Allocate(device.state->deviceAllocator, signatureTable.state->byteStride * MaxCommandCount);
@@ -464,7 +468,7 @@ void HookID3D12CommandListDispatchRays(ID3D12GraphicsCommandList4* list, const D
 
     // Patch all relevant records
     D3D12_DISPATCH_RAYS_DESC patched;
-    if (table.state->streamState->isInstrumented) {
+    if (table.state->streamState->pipelineInstrument) {
         patched = PatchShaderRecords(device, table.state, *pDesc);
 
         // Reconstruct the previous command state
@@ -497,7 +501,7 @@ void HookID3D12CommandListExecuteIndirectRaytracing(ID3D12CommandList *list, ID3
     uint64_t patchedOffset = 0;
 
     // Instrumented?
-    if (table.state->streamState->isInstrumented) {
+    if (table.state->streamState->pipelineInstrument) {
         // We can't determine the actual resources used in the EI, so we can't do any kind of barrier tracking
         // to determine invalidation. So, always patch.
         patched = PatchShaderRecordsImmediateIndirect(
@@ -513,7 +517,7 @@ void HookID3D12CommandListExecuteIndirectRaytracing(ID3D12CommandList *list, ID3
 
     // If not instrumented, or failed, pass through
     if (!patched) {
-        patched       = Next(pArgumentBuffer);
+        patched       = ConditionalNext(pArgumentBuffer);
         patchedOffset = ArgumentBufferOffset;
     }
 

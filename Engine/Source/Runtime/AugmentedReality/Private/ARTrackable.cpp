@@ -465,7 +465,7 @@ void UARTrackedPose::DebugDraw(UWorld* World, const FLinearColor& OutlineColor, 
 	const FTransform LocalToWorldTransform = GetLocalToWorldTransform();
 	const FColor OutlineRGB = OutlineColor.ToFColor(false);
 	
-	if (true)
+	#if 1
 	{
 		// Draw the entire skeleton
 		for (int Index = 0; Index < TrackedPose.SkeletonDefinition.NumJoints; ++Index)
@@ -487,7 +487,7 @@ void UARTrackedPose::DebugDraw(UWorld* World, const FLinearColor& OutlineColor, 
 			}
 		}
 	}
-	else
+	#else
 	{
 		// Draw individual joint location and name
 		for (int Index = 0; Index < TrackedPose.SkeletonDefinition.NumJoints; ++Index)
@@ -504,6 +504,7 @@ void UARTrackedPose::DebugDraw(UWorld* World, const FLinearColor& OutlineColor, 
 											0.25f * OutlineThickness, OutlineRGB, PersistForSeconds, true);
 		}
 	}
+	#endif
 }
 
 void UARTrackedPose::GetNetworkPayload(FARPoseUpdatePayload& Payload)

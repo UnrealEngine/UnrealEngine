@@ -181,6 +181,13 @@ namespace UE::InstancedActors
 			bReleaseEntityTemplateWhenRemovingVisualization,
 			TEXT("If enabled (default) instanced actors will release created entity templates when a visualization is removed. This ensures recreating the entities using the newly created visualization"),
 			ECVF_Default);
+
+		bool bDeferRuntimeRemoveInstancesEntityDestruction = true;
+		FAutoConsoleVariableRef CVarbDeferRuntimeRemoveInstancesEntityDestruction(
+			TEXT("IA.DeferRuntimeRemoveInstancesEntityDestruction"),
+			bDeferRuntimeRemoveInstancesEntityDestruction,
+			TEXT("If enabled, instanced actors entity destruction is deferred instead of being synchronous when removing the instance at runtime."),
+			ECVF_Default);
 	} // CVars
 
 	namespace Helpers
@@ -298,6 +305,28 @@ void UInstancedActorsData::Initialize()
 
 void UInstancedActorsData::Deinitialize()
 {
+	// Nullify the shared fragment now that this IAD is truly going away. This is intentionally not done in
+	// DespawnEntities() so that on subsystem switch (where Deinitialize is not called), the fragment remains
+	// intact and can be reused by the immediately following respawn.
+	FMassEntityManager& MassEntityManager = GetMassEntityManagerChecked();
+	FInstancedActorsDataSharedFragment ManagerFragment;
+	ManagerFragment.InstanceData = this;
+	FSharedStruct SharedFragmentInstance = MassEntityManager.GetOrCreateSharedFragment(ManagerFragment);
+	if (FInstancedActorsDataSharedFragment* AsSharedManagerFragment = SharedFragmentInstance.GetPtr<FInstancedActorsDataSharedFragment>())
+	{
+		if (ensure(AsSharedManagerFragment->InstanceData == this))
+		{
+			if (UE::InstancedActors::CVars::bFlagSharedFragmentInsteadOfNullify)
+			{
+				AsSharedManagerFragment->bInstancedActorsDataDespawnedEntities = true;
+			}
+			else
+			{
+				AsSharedManagerFragment->InstanceData = nullptr;
+			}
+		}
+	}
+
 	if (bHasEverInitialized && UE::InstancedActors::CVars::bEnableReleasingEntityTemplatesAndExemplarActors)
 	{
 		ReleaseEntityTemplate();
@@ -409,7 +438,7 @@ void UInstancedActorsData::SpawnEntities()
 	SpawnData.InstanceData = this;
 
 	// Spawn entities
-	UE_LOG(LogInstancedActors, Verbose, TEXT("\t%s spawning %u entities"), *GetDebugName(/*bCompact*/ true), NumValidInstances);
+	UE_LOGF(LogInstancedActors, Verbose, "\t%ls spawning %u entities", *GetDebugName(/*bCompact*/ true), NumValidInstances);
 	FConstStructView SpawnDataView = FConstStructView::Make(SpawnData);
 	TArray<FMassEntityHandle> SpawnedEntities;
 	MassSpawnerSubsystem->SpawnEntities(EntityTemplateID, NumValidInstances, SpawnDataView, UInstancedActorsInitializerProcessor::StaticClass(), SpawnedEntities);
@@ -448,7 +477,7 @@ void UInstancedActorsData::SpawnEntities()
 	OnSpawnEntities();
 }
 
-void UInstancedActorsData::DespawnEntities(bool bIsSwitchingSubsystems /*= false*/)
+void UInstancedActorsData::DespawnEntities()
 {
 	UWorld* World = GetWorld();
 	check(World);
@@ -543,20 +572,8 @@ void UInstancedActorsData::DespawnEntities(bool bIsSwitchingSubsystems /*= false
 	FInstancedActorsDataSharedFragment* AsSharedManagerFragment = SharedFragmentInstance.GetPtr<FInstancedActorsDataSharedFragment>();
 	if (ensure(AsSharedManagerFragment) && AsSharedManagerFragment->InstanceData == this)
 	{
-		// decrement the stats before resetting
+		// Decrement the stats before resetting
 		Manager.UpdateInstanceStats(NumInstances, AsSharedManagerFragment->BulkLOD, /*Increment=*/false);
-
-		if (!bIsSwitchingSubsystems)
-		{
-			if (UE::InstancedActors::CVars::bFlagSharedFragmentInsteadOfNullify)
-			{
-				AsSharedManagerFragment->bInstancedActorsDataDespawnedEntities = true;
-			}
-			else
-			{
-				AsSharedManagerFragment->InstanceData = nullptr;
-			}
-		}
 		AsSharedManagerFragment->BulkLOD = EInstancedActorsBulkLOD::MAX;
 	}
 
@@ -570,6 +587,11 @@ void UInstancedActorsData::DespawnEntities(bool bIsSwitchingSubsystems /*= false
 	InstanceDeltas.Reset(/*bMarkDirty*/ false);
 
 	OnDespawnEntities();
+}
+
+void UInstancedActorsData::DespawnEntities(bool /*bIsSwitchingSubsystems*/)
+{
+	DespawnEntities();
 }
 
 AInstancedActorsManager* UInstancedActorsData::GetManager() const
@@ -657,7 +679,7 @@ FInstancedActorsInstanceHandle UInstancedActorsData::AddInstance(const FTransfor
 		}
 	}
 	// Add a new instance
-	else if (!ensureMsgf(InstanceTransforms.Num() < (MAX_uint16 - 1), TEXT("Instance Actors do not support more than 65534 instances per cell. Make the cells smaller or lower the density of actors."))) // TODO: make this a constant in InstancedActorsIndex
+	else if (!ensureMsgf(InstanceTransforms.Num() < FInstancedActorsInstanceIndex::INSTANCED_INDEX_MAX, TEXT("Instance Actors do not support more than 65534 instances per cell. Make the cells smaller or lower the density of actors.")))
 	{
 		return FInstancedActorsInstanceHandle();
 	}
@@ -816,6 +838,12 @@ FString UInstancedActorsData::GetDebugName(bool bCompact) const
 	{
 		return FString::Printf(TEXT("%s : %u (%s)"), *GetManagerChecked().GetPathName(), ID, *ActorClass->GetName());
 	}
+}
+
+void UInstancedActorsData::PopAllEntitiesPendingDestruction(TArray<FMassEntityHandle>& InOutEntities)
+{
+    FScopeLock Lock(&PendingDestructionCS);
+    InOutEntities.Append(MoveTemp(EntitiesPendingDestruction));
 }
 
 void UInstancedActorsData::PostDuplicate(EDuplicateMode::Type DuplicateMode)
@@ -1089,7 +1117,7 @@ void UInstancedActorsData::ApplyInstanceDeltas()
 	const TArray<FInstancedActorsDelta>& Deltas = InstanceDeltas.GetInstanceDeltas();
 
 #if WITH_INSTANCEDACTORS_DEBUG
-	UE_LOG(LogInstancedActors, Verbose, TEXT("Applying %d instance deltas (D: %u, L: %u, LT: %u) to %s"), Deltas.Num(), InstanceDeltas.GetNumDestroyedInstanceDeltas(), InstanceDeltas.GetNumLifecyclePhaseDeltas(), InstanceDeltas.GetNumLifecyclePhaseTimeElapsedDeltas(), *GetDebugName());
+	UE_LOGF(LogInstancedActors, Verbose, "Applying %d instance deltas (D: %u, L: %u, LT: %u) to %ls", Deltas.Num(), InstanceDeltas.GetNumDestroyedInstanceDeltas(), InstanceDeltas.GetNumLifecyclePhaseDeltas(), InstanceDeltas.GetNumLifecyclePhaseTimeElapsedDeltas(), *GetDebugName());
 #endif
 
 	if (!HasSpawnedEntities())
@@ -1114,7 +1142,7 @@ void UInstancedActorsData::ApplyInstanceDeltas()
 void UInstancedActorsData::ApplyInstanceDeltas(TConstArrayView<int32> InstanceDeltaIndices)
 {
 #if WITH_INSTANCEDACTORS_DEBUG
-	UE_LOG(LogInstancedActors, Verbose, TEXT("Applying %d instance deltas to %s"), InstanceDeltaIndices.Num(), *GetDebugName());
+	UE_LOGF(LogInstancedActors, Verbose, "Applying %d instance deltas to %ls", InstanceDeltaIndices.Num(), *GetDebugName());
 #endif
 
 	if (!HasSpawnedEntities())
@@ -1130,18 +1158,24 @@ void UInstancedActorsData::ApplyInstanceDeltas(TConstArrayView<int32> InstanceDe
 
 	const TArray<FInstancedActorsDelta>& Deltas = InstanceDeltas.GetInstanceDeltas();
 
-	for (const FInstancedActorsDelta& Delta : Deltas)
-	{
-		ApplyInstanceDelta(EntityManager, Delta, EntitiesToRemove);
-	}
+	for (int32 InstanceDeltaIndex : InstanceDeltaIndices)
+    {
+        if (!ensureMsgf(Deltas.IsValidIndex(InstanceDeltaIndex), TEXT("Invalid InstanceDelta index %d (Num=%d) in ApplyInstanceDeltas"), InstanceDeltaIndex, Deltas.Num()))
+        {
+            continue;
+        }
 
-	RuntimeRemoveInstances(MakeArrayView(EntitiesToRemove));
+        const FInstancedActorsDelta& Delta = Deltas[InstanceDeltaIndex];
+        ApplyInstanceDelta(EntityManager, Delta, EntitiesToRemove);
+    }
+
+    RuntimeRemoveInstances(MakeArrayView(EntitiesToRemove));
 }
 
 void UInstancedActorsData::RollbackInstanceDeltas(TConstArrayView<int32> InstanceDeltaIndices)
 {
 #if WITH_INSTANCEDACTORS_DEBUG
-	UE_LOG(LogInstancedActors, Verbose, TEXT("Rolling back %d instance deltas on %s"), InstanceDeltaIndices.Num(), *GetDebugName());
+	UE_LOGF(LogInstancedActors, Verbose, "Rolling back %d instance deltas on %ls", InstanceDeltaIndices.Num(), *GetDebugName());
 #endif
 
 	if (!ensureMsgf(HasSpawnedEntities(), TEXT("Attempting to rollback delta changes to entities before they have spawned")))
@@ -1232,12 +1266,24 @@ void UInstancedActorsData::RuntimeRemoveInstances(TConstArrayView<FInstancedActo
 				}
 			}
 		}
-		TArray<FMassArchetypeEntityCollection> EntityCollectionsToDestroy;
-		UE::Mass::Utils::CreateEntityCollections(MassEntityManager, EntitiesToDestroy, FMassArchetypeEntityCollection::NoDuplicates, EntityCollectionsToDestroy);
 
 		// Destroy entities. This will also trigger actor destruction for any spawned actors
 		// for these entities.
-		MassEntityManager.BatchDestroyEntityChunks(EntityCollectionsToDestroy);
+		if (UE::InstancedActors::CVars::bDeferRuntimeRemoveInstancesEntityDestruction)
+		{
+			QueueEntitiesForDestruction(MoveTemp(EntitiesToDestroy));
+			if (UInstancedActorsSubsystem* IASubsystem = GetManagerChecked().GetInstancedActorSubsystem())
+			{
+				IASubsystem->MarkIADDirtyWithEntitiesPendingDestruction(*this);
+			}
+		}
+		else
+		{
+			TArray<FMassArchetypeEntityCollection> EntityCollectionsToDestroy;
+			UE::Mass::Utils::CreateEntityCollections(MassEntityManager, EntitiesToDestroy, FMassArchetypeEntityCollection::NoDuplicates, EntityCollectionsToDestroy);
+
+			MassEntityManager.BatchDestroyEntityChunks(EntityCollectionsToDestroy);
+		}
 	}
 	// Pre-empt entity spawning and simply invalidate InstanceTransform entries, preventing them from spawning later
 	else
@@ -1270,15 +1316,26 @@ void UInstancedActorsData::RuntimeRemoveAllInstances()
 	// Destroy spawned entities if we've spawned them already
 	if (HasSpawnedEntities())
 	{
-		TArray<FMassArchetypeEntityCollection> EntityCollectionsToDestroy;
-		UE::Mass::Utils::CreateEntityCollections(MassEntityManager, Entities, FMassArchetypeEntityCollection::NoDuplicates, EntityCollectionsToDestroy);
+		if (UE::InstancedActors::CVars::bDeferRuntimeRemoveInstancesEntityDestruction)
+		{
+			QueueEntitiesForDestruction(MoveTemp(Entities));
+			if (UInstancedActorsSubsystem* IASubsystem = GetManagerChecked().GetInstancedActorSubsystem())
+			{
+				IASubsystem->MarkIADDirtyWithEntitiesPendingDestruction(*this);
+			}
+		}
+		else
+		{
+			TArray<FMassArchetypeEntityCollection> EntityCollectionsToDestroy;
+			UE::Mass::Utils::CreateEntityCollections(MassEntityManager, Entities, FMassArchetypeEntityCollection::NoDuplicates, EntityCollectionsToDestroy);
 
-		// Destroy entities. This will also trigger actor destruction for any spawned actors
-		// for these entities.
-		MassEntityManager.BatchDestroyEntityChunks(EntityCollectionsToDestroy);
+			// Destroy entities. This will also trigger actor destruction for any spawned actors
+			// for these entities.
+			MassEntityManager.BatchDestroyEntityChunks(EntityCollectionsToDestroy);
 
-		// Zero out all entity handles to 'reset' them
-		FMemory::Memzero(Entities.GetData(), Entities.GetTypeSize() * Entities.Num());
+			// Zero out all entity handles to 'reset' them
+			FMemory::Memzero(Entities.GetData(), Entities.GetTypeSize() * Entities.Num());
+		}
 	}
 	// Pre-empt entity spawning and simply invalidate InstanceTransform entries, preventing them from spawning later
 	else
@@ -1295,7 +1352,7 @@ void UInstancedActorsData::RuntimeRemoveAllInstances()
 
 void UInstancedActorsData::EjectInstanceActor(FInstancedActorsInstanceIndex InstanceToEject, AActor& ActorToEject)
 {
-	UE_LOG(LogInstancedActors, Verbose, TEXT("Ejecting instanced actor: %s"), *ActorToEject.GetPathName());
+	UE_LOGF(LogInstancedActors, Verbose, "Ejecting instanced actor: %ls", *ActorToEject.GetPathName());
 
 	// On both client and server: 'Unlink' ActorToEject from Mass by removing the entities reference to it so we
 	// don't destroy the actor when removing the mass entity below.
@@ -1533,6 +1590,20 @@ void UInstancedActorsData::InitializeVisualization(uint8 AllocatedVisualizationI
 		ensureMsgf(NewVisualization.MassStaticMeshDescHandle.IsValid(), TEXT("Couldn't register instance visual description for %s InstanceVisualizations[%d]"), *GetDebugName(), InstanceVisualizations.Num() - 1);
 
 		UpdateCullDistance();
+	}
+}
+
+void UInstancedActorsData::QueueEntitiesForDestruction(TArray<FMassEntityHandle>&& EntitiesToDestroy)
+{
+	if (EntitiesToDestroy.IsEmpty())
+	{
+		return;
+	}
+
+	if (HasSpawnedEntities())
+	{
+		FScopeLock Lock(&PendingDestructionCS);
+		EntitiesPendingDestruction.Append(MoveTemp(EntitiesToDestroy));
 	}
 }
 

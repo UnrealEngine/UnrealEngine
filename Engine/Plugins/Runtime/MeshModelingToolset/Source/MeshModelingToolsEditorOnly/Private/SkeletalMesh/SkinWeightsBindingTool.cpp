@@ -24,6 +24,8 @@
 #include "SkinningOps/SkinBindingOp.h"
 #include "Spatial/OccupancyGrid3.h"
 #include "ContextObjectStore.h"
+#include "SkeletalMesh/SkeletalMeshToolsHelper.h"
+#include "Components/DynamicMeshComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinWeightsBindingTool)
 
@@ -158,9 +160,9 @@ void USkinWeightsBindingTool::Setup()
 
 
 	Preview->PreviewMesh->SetTransform((FTransform) UE::ToolTarget::GetLocalToWorldTransform(Targets[0]));
-	Preview->PreviewMesh->SetTangentsMode(EDynamicMeshComponentTangentsMode::AutoCalculated);
 	Preview->PreviewMesh->SetShadowsEnabled(false);
 	Preview->PreviewMesh->UpdatePreview(OriginalMesh.Get());
+	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(Preview->PreviewMesh->GetRootComponent()));
 
 	UpdateOccupancy();
 	
@@ -269,9 +271,9 @@ void USkinWeightsBindingTool::Render(IToolsContextRenderAPI* RenderAPI)
 		float PDIScale = RenderAPI->GetCameraState().GetPDIScalingFactor();
 		const TDenseGrid3<FOccupancyGrid3::EDomain>& OccupancyGrid = Occupancy->GetOccupancyStateGrid(); 
 
-		for (int32 Index = 0; Index < OccupancyGrid.Size(); Index++)
+		for (int32 Index = 0; Index < OccupancyGrid.Num(); Index++)
 		{
-			FVector3i OccupancyIndex(OccupancyGrid.ToIndex(Index));
+			FVector3i OccupancyIndex(OccupancyGrid.GetCoords(Index));
 
 			const FOccupancyGrid3::EDomain Domain = OccupancyGrid[OccupancyIndex];
 			if (bShowBoundary && Domain == FOccupancyGrid3::EDomain::Boundary)
@@ -287,7 +289,7 @@ void USkinWeightsBindingTool::Render(IToolsContextRenderAPI* RenderAPI)
 
 bool USkinWeightsBindingTool::CanAccept() const
 {
-	return Super::CanAccept() && Preview->HaveValidResult();
+	return Super::CanAccept() && Preview->HaveValidResult() && Properties->ConfirmCurrentSettings;
 }
 
 TUniquePtr<UE::Geometry::FDynamicMeshOperator> USkinWeightsBindingTool::MakeNewOperator()
@@ -307,6 +309,16 @@ TUniquePtr<UE::Geometry::FDynamicMeshOperator> USkinWeightsBindingTool::MakeNewO
 	Op->SetResultTransform(LocalToWorld);
 	
 	return Op;
+}
+
+bool USkinWeightsBindingTool::IsInputIsolationValidOnOutput() const
+{
+	return true;
+}
+
+bool USkinWeightsBindingTool::IsInputSelectionValidOnOutput()
+{
+	return true;
 }
 
 bool USkinWeightsBindingTool::UpdateSkinWeightsFromDynamicMesh(FDynamicMesh3& InResultMesh) const

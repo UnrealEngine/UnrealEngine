@@ -41,7 +41,6 @@
 
 /** Enable to log out all render state create, destroy and updatetransform events */
 #define LOG_RENDER_STATE 0
-
 DECLARE_CYCLE_STAT(TEXT("AbilitySystemComp ServerTryActivate"), STAT_AbilitySystemComp_ServerTryActivate, STATGROUP_AbilitySystem);
 DECLARE_CYCLE_STAT(TEXT("AbilitySystemComp ServerEndAbility"), STAT_AbilitySystemComp_ServerEndAbility, STATGROUP_AbilitySystem);
 
@@ -53,6 +52,28 @@ static TAutoConsoleVariable<bool> CVarGasFixClientSideMontageBlendOutTime(TEXT("
 static TAutoConsoleVariable<bool> CVarUpdateMontageSectionIdToPlay(TEXT("AbilitySystem.UpdateMontageSectionIdToPlay"), true, TEXT("During tick, update the section ID that replicated montages should use"));
 static TAutoConsoleVariable<bool> CVarReplicateMontageNextSectionId(TEXT("AbilitySystem.ReplicateMontageNextSectionId"), true, TEXT("Apply the replicated next section Id to montages when skipping position replication"));
 static TAutoConsoleVariable<bool> CVarEnsureAbilitiesEndGracefully(TEXT("AbilitySystem.EnsureAbilitiesEndGracefully"), true, TEXT("When shutting down (during ClearAllAbilities) we should check if all GameplayAbilities gracefully ended. This should be disabled if you have NonInstanced abilities that are designed for multiple concurrent executions."));
+static TAutoConsoleVariable<bool> CVarAllowSimulatedMontageRestart(TEXT("AbilitySystem.AllowSimulatedMontageRestart"), true, TEXT("Due to bad lag times, montages may time out on Simulated clients. This variable allows simulated montages to be restarted in such scenarios."));
+
+/**
+ * Mark the passed-in GA (and any SubObjects) as Garbage
+ */
+void MarkAbilityAsGarbage(UGameplayAbility* GameplayAbility)
+{
+	if (GameplayAbility)
+	{
+		GameplayAbility->MarkAsGarbage();
+
+		// We must also mark all SubObjects as garbage, gather any ones not already marked.
+		TArray<UObject*> GASubObjects;
+		constexpr EObjectFlags ExclusionFlags = EObjectFlags::RF_MirroredGarbage;
+		GetObjectsWithOuter(GameplayAbility, GASubObjects, EGetObjectsFlags::IncludeNestedObjects, ExclusionFlags);
+
+		for (UObject* GASubObject : GASubObjects)
+		{
+			GASubObject->MarkAsGarbage();
+		}
+	}
+}
 
 void UAbilitySystemComponent::InitializeComponent()
 {
@@ -72,7 +93,7 @@ void UAbilitySystemComponent::InitializeComponent()
 	}
 
 	TArray<UObject*> ChildObjects;
-	GetObjectsWithOuter(Owner, ChildObjects, false, RF_NoFlags, EInternalObjectFlags::Garbage);
+	GetObjectsWithOuter(Owner, ChildObjects, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 	for (UObject* Obj : ChildObjects)
 	{
@@ -287,7 +308,7 @@ FGameplayAbilitySpecHandle UAbilitySystemComponent::GiveAbility(const FGameplayA
 	// If locked, add to pending list. The Spec.Handle is not regenerated when we receive, so returning this is ok.
 	if (AbilityScopeLockCount > 0)
 	{
-		UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: GiveAbility %s delayed (ScopeLocked)"), *GetNameSafe(GetOwner()), *GetNameSafe(Spec.Ability));
+		UE_LOGF(LogAbilitySystem, Verbose, "%ls: GiveAbility %ls delayed (ScopeLocked)", *GetNameSafe(GetOwner()), *GetNameSafe(Spec.Ability));
 		AbilityPendingAdds.Add(Spec);
 		return Spec.Handle;
 	}
@@ -304,7 +325,7 @@ FGameplayAbilitySpecHandle UAbilitySystemComponent::GiveAbility(const FGameplayA
 	OnGiveAbility(OwnedSpec);
 	MarkAbilitySpecDirty(OwnedSpec, true);
 
-	UE_LOG(LogAbilitySystem, Log, TEXT("%s: GiveAbility %s [%s] Level: %d Source: %s"), *GetNameSafe(GetOwner()), *GetNameSafe(Spec.Ability), *Spec.Handle.ToString(), Spec.Level, *GetNameSafe(Spec.SourceObject.Get()));
+	UE_LOGF(LogAbilitySystem, Log, "%ls: GiveAbility %ls [%ls] Level: %d Source: %ls", *GetNameSafe(GetOwner()), *GetNameSafe(Spec.Ability), *Spec.Handle.ToString(), Spec.Level, *GetNameSafe(Spec.SourceObject.Get()));
 	UE_VLOG(GetOwner(), VLogAbilitySystem, Log, TEXT("GiveAbility %s [%s] Level: %d Source: %s"), *GetNameSafe(Spec.Ability), *Spec.Handle.ToString(), Spec.Level, *GetNameSafe(Spec.SourceObject.Get()));
 	return OwnedSpec.Handle;
 }
@@ -540,11 +561,11 @@ void UAbilitySystemComponent::OnGiveAbility(FGameplayAbilitySpec& Spec)
 	if (Spec.GameplayEffectHandle.IsValid())
 	{
 		UAbilitySystemComponent* SourceASC = Spec.GameplayEffectHandle.GetOwningAbilitySystemComponent();
-		UE_CLOG(!SourceASC, LogAbilitySystem, Error, TEXT("OnGiveAbility Spec '%s' GameplayEffectHandle had invalid Owning Ability System Component"), *Spec.GetDebugString());
+		UE_CLOGF(!SourceASC, LogAbilitySystem, Error, "OnGiveAbility Spec '%ls' GameplayEffectHandle had invalid Owning Ability System Component", *Spec.GetDebugString());
 		if (SourceASC)
 		{
 			FActiveGameplayEffect* SourceActiveGE = SourceASC->ActiveGameplayEffects.GetActiveGameplayEffect(Spec.GameplayEffectHandle);
-			UE_CLOG(!SourceActiveGE, LogAbilitySystem, Error, TEXT("OnGiveAbility Spec '%s' GameplayEffectHandle was not active on Owning Ability System Component '%s'"), *Spec.GetDebugString(), *SourceASC->GetName());
+			UE_CLOGF(!SourceActiveGE, LogAbilitySystem, Error, "OnGiveAbility Spec '%ls' GameplayEffectHandle was not active on Owning Ability System Component '%ls'", *Spec.GetDebugString(), *SourceASC->GetName());
 			if (SourceActiveGE)
 			{
 				SourceActiveGE->GrantedAbilityHandles.AddUnique(Spec.Handle);
@@ -553,11 +574,28 @@ void UAbilitySystemComponent::OnGiveAbility(FGameplayAbilitySpec& Spec)
 		}
 	}
 
-	for (const FAbilityTriggerData& TriggerData : Spec.Ability->AbilityTriggers)
+	RegisterAbilityTriggers(Spec, Spec.Ability->AbilityTriggers);
+	RegisterAbilityTriggers(Spec, Spec.DynamicAbilityTriggers);
+
+	// If there's already a primary instance, it should be the one to receive the OnGiveAbility call
+	UGameplayAbility* PrimaryInstance = bInstancedPerActor ? Spec.GetPrimaryInstance() : nullptr;
+	if (PrimaryInstance)
+	{
+		PrimaryInstance->OnGiveAbility(AbilityActorInfo.Get(), Spec);
+	}
+	else
+	{
+		Spec.Ability->OnGiveAbility(AbilityActorInfo.Get(), Spec);
+	}
+}
+
+void UAbilitySystemComponent::RegisterAbilityTriggers(const FGameplayAbilitySpec& Spec, TConstArrayView<FAbilityTriggerData> AbilityTriggers)
+{
+	for (const FAbilityTriggerData& TriggerData : AbilityTriggers)
 	{
 		FGameplayTag EventTag = TriggerData.TriggerTag;
 
-		auto& TriggeredAbilityMap = (TriggerData.TriggerSource == EGameplayAbilityTriggerSource::GameplayEvent) ? GameplayEventTriggeredAbilities : OwnedTagTriggeredAbilities;
+		TMap<FGameplayTag, TArray<FGameplayAbilitySpecHandle>>& TriggeredAbilityMap = (TriggerData.TriggerSource == EGameplayAbilityTriggerSource::GameplayEvent) ? GameplayEventTriggeredAbilities : OwnedTagTriggeredAbilities;
 
 		if (TriggeredAbilityMap.Contains(EventTag))
 		{
@@ -581,17 +619,6 @@ void UAbilitySystemComponent::OnGiveAbility(FGameplayAbilitySpec& Spec)
 			}
 		}
 	}
-
-	// If there's already a primary instance, it should be the one to receive the OnGiveAbility call
-	UGameplayAbility* PrimaryInstance = bInstancedPerActor ? Spec.GetPrimaryInstance() : nullptr;
-	if (PrimaryInstance)
-	{
-		PrimaryInstance->OnGiveAbility(AbilityActorInfo.Get(), Spec);
-	}
-	else
-	{
-		Spec.Ability->OnGiveAbility(AbilityActorInfo.Get(), Spec);
-	}
 }
 
 void UAbilitySystemComponent::OnRemoveAbility(FGameplayAbilitySpec& Spec)
@@ -603,25 +630,11 @@ void UAbilitySystemComponent::OnRemoveAbility(FGameplayAbilitySpec& Spec)
 		return;
 	}
 
-	UE_LOG(LogAbilitySystem, Log, TEXT("%s: Removing Ability [%s] %s Level: %d"), *GetNameSafe(GetOwner()), *Spec.Handle.ToString(), *GetNameSafe(Spec.Ability), Spec.Level);
+	UE_LOGF(LogAbilitySystem, Log, "%ls: Removing Ability [%ls] %ls Level: %d", *GetNameSafe(GetOwner()), *Spec.Handle.ToString(), *GetNameSafe(Spec.Ability), Spec.Level);
 	UE_VLOG(GetOwner(), VLogAbilitySystem, Log, TEXT("Removing Ability [%s] %s Level: %d"), *Spec.Handle.ToString(), *GetNameSafe(Spec.Ability), Spec.Level);
 
-	for (const FAbilityTriggerData& TriggerData : Spec.Ability->AbilityTriggers)
-	{
-		FGameplayTag EventTag = TriggerData.TriggerTag;
-
-		auto& TriggeredAbilityMap = (TriggerData.TriggerSource == EGameplayAbilityTriggerSource::GameplayEvent) ? GameplayEventTriggeredAbilities : OwnedTagTriggeredAbilities;
-
-		if (ensureMsgf(TriggeredAbilityMap.Contains(EventTag), 
-			TEXT("%s::%s not found in TriggeredAbilityMap while removing, TriggerSource: %d"), *Spec.Ability->GetName(), *EventTag.ToString(), (int32)TriggerData.TriggerSource))
-		{
-			TriggeredAbilityMap[EventTag].Remove(Spec.Handle);
-			if (TriggeredAbilityMap[EventTag].Num() == 0)
-			{
-				TriggeredAbilityMap.Remove(EventTag);
-			}
-		}
-	}
+	UnregisterAbilityTriggers(Spec, Spec.Ability->AbilityTriggers);
+	UnregisterAbilityTriggers(Spec, Spec.DynamicAbilityTriggers);
 
 	TArray<UGameplayAbility*> Instances = Spec.GetAbilityInstances();
 
@@ -648,7 +661,7 @@ void UAbilitySystemComponent::OnRemoveAbility(FGameplayAbilitySpec& Spec)
 				if (Instance->GetInstancingPolicy() == EGameplayAbilityInstancingPolicy::InstancedPerExecution)
 				{
 					ABILITY_LOG(Error, TEXT("%s was InActive, yet still instanced during OnRemove"), *Instance->GetName());
-					Instance->MarkAsGarbage();
+					MarkAbilityAsGarbage(Instance);
 				}
 			}
 		}
@@ -665,7 +678,7 @@ void UAbilitySystemComponent::OnRemoveAbility(FGameplayAbilitySpec& Spec)
 		{
 			RemoveReplicatedInstancedAbility(PrimaryInstance);
 		}
-		PrimaryInstance->MarkAsGarbage();
+		MarkAbilityAsGarbage(PrimaryInstance);
 	}
 	else
 	{
@@ -713,7 +726,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if (UAbilitySystemComponent* SourceASC = Spec.GameplayEffectHandle.GetOwningAbilitySystemComponent())
 		{
-			if (FActiveGameplayEffect* SourceActiveGE = SourceASC->ActiveGameplayEffects.GetActiveGameplayEffect(Spec.GameplayEffectHandle))
+			FActiveGameplayEffect* SourceActiveGE = SourceASC->ActiveGameplayEffects.GetActiveGameplayEffect(Spec.GameplayEffectHandle);
+			if (ensureMsgf(SourceActiveGE, TEXT("FActiveGameplayEffectHandle::GetOwningAbilitySystemComponent returned an ASC which did not contain the handle")))
 			{
 				SourceActiveGE->GrantedAbilityHandles.Remove(Spec.Handle);
 			}
@@ -722,6 +736,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	Spec.ReplicatedInstances.Empty();
 	Spec.NonReplicatedInstances.Empty();
+}
+
+void UAbilitySystemComponent::UnregisterAbilityTriggers(const FGameplayAbilitySpec& Spec, TConstArrayView<FAbilityTriggerData> AbilityTriggers)
+{
+	for (const FAbilityTriggerData& TriggerData : AbilityTriggers)
+	{
+		FGameplayTag EventTag = TriggerData.TriggerTag;
+
+		TMap<FGameplayTag, TArray<FGameplayAbilitySpecHandle>>& TriggeredAbilityMap = (TriggerData.TriggerSource == EGameplayAbilityTriggerSource::GameplayEvent) ? GameplayEventTriggeredAbilities : OwnedTagTriggeredAbilities;
+
+		if (ensureMsgf(TriggeredAbilityMap.Contains(EventTag),
+			TEXT("%s::%s not found in TriggeredAbilityMap while removing, TriggerSource: %d"), *Spec.Ability->GetName(), *EventTag.ToString(), (int32)TriggerData.TriggerSource))
+		{
+			TriggeredAbilityMap[EventTag].Remove(Spec.Handle);
+			if (TriggeredAbilityMap[EventTag].Num() == 0)
+			{
+				TriggeredAbilityMap.Remove(EventTag);
+			}
+		}
+	}
 }
 
 void UAbilitySystemComponent::CheckForClearedAbilities()
@@ -773,10 +807,9 @@ void UAbilitySystemComponent::CheckForClearedAbilities()
 		// We leave around the empty trigger stub, it's likely to be added again
 	}
 
-	TArray<TObjectPtr<UGameplayAbility>>& ReplicatedAbilities = GetReplicatedInstancedAbilities_Mutable();
-	for (int32 i = 0; i < ReplicatedAbilities.Num(); i++)
+	for (int32 i = 0; i < AllReplicatedInstancedAbilities.Num(); i++)
 	{
-		UGameplayAbility* Ability = ReplicatedAbilities[i];
+		UGameplayAbility* Ability = AllReplicatedInstancedAbilities[i];
 		if (!IsValid(Ability))
 		{
 			if (Ability && IsUsingRegisteredSubObjectList())
@@ -784,7 +817,7 @@ void UAbilitySystemComponent::CheckForClearedAbilities()
 				RemoveReplicatedSubObject(Ability);
 			}
 
-			ReplicatedAbilities.RemoveAt(i);
+			AllReplicatedInstancedAbilities.RemoveAt(i);
 			i--;
 		}
 	}
@@ -916,11 +949,6 @@ FGameplayAbilitySpec* UAbilitySystemComponent::FindAbilitySpecFromHandle(FGamepl
 	return nullptr;
 }
 
-FGameplayAbilitySpec* UAbilitySystemComponent::FindAbilitySpecFromGEHandle(FActiveGameplayEffectHandle Handle) const
-{
-	return nullptr;
-}
-
 TArray<const FGameplayAbilitySpec*> UAbilitySystemComponent::FindAbilitySpecsFromGEHandle(const FScopedAbilityListLock& /*Used as a Contract*/, FActiveGameplayEffectHandle ActiveGEHandle, EConsiderPending ConsiderPending) const
 {
 	TArray<const FGameplayAbilitySpec*> ReturnValue;
@@ -1025,8 +1053,6 @@ void UAbilitySystemComponent::FindAllAbilitySpecsFromInputID(int32 InputID, TArr
 			}
 		}
 	}
-
-	UE_LOG(LogTemp, Log, TEXT("OutAbilitySpecs count: %i"), OutAbilitySpecs.Num());
 }
 
 FGameplayAbilitySpec UAbilitySystemComponent::BuildAbilitySpecFromClass(TSubclassOf<UGameplayAbility> AbilityClass, int32 Level /*= 0*/, int32 InputID /*= -1*/)
@@ -1178,6 +1204,10 @@ UGameplayAbility* UAbilitySystemComponent::CreateNewInstanceOfAbility(FGameplayA
 	UGameplayAbility * AbilityInstance = NewObject<UGameplayAbility>(Owner, Ability->GetClass());
 	check(AbilityInstance);
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	UE_LOGF(LogAbilitySystem, Verbose, "%s: %ls (%ls)", __FUNCTION__, *GetNameSafe(AbilityInstance), *FRemoteObjectId(AbilityInstance).ToString());
+#endif
+
 	// Add it to one of our instance lists so that it doesn't GC.
 	if (AbilityInstance->GetReplicationPolicy() != EGameplayAbilityReplicationPolicy::ReplicateNo)
 	{
@@ -1202,7 +1232,7 @@ void UAbilitySystemComponent::NotifyAbilityEnded(FGameplayAbilitySpecHandle Hand
 		return;
 	}
 
-	UE_LOG(LogAbilitySystem, Log, TEXT("%s: Ended [%s] %s. Level: %d. WasCancelled: %d."), *GetNameSafe(GetOwner()), *Handle.ToString(), Spec->GetPrimaryInstance() ? *Spec->GetPrimaryInstance()->GetName() : *Ability->GetName(), Spec->Level, bWasCancelled);
+	UE_LOGF(LogAbilitySystem, Log, "%ls: Ended [%ls] %ls. Level: %d. WasCancelled: %d.", *GetNameSafe(GetOwner()), *Handle.ToString(), Spec->GetPrimaryInstance() ? *Spec->GetPrimaryInstance()->GetName() : *Ability->GetName(), Spec->Level, bWasCancelled);
 	UE_VLOG(GetOwner(), VLogAbilitySystem, Log, TEXT("Ended [%s] %s. Level: %d. WasCancelled: %d."), *Handle.ToString(), Spec->GetPrimaryInstance() ? *Spec->GetPrimaryInstance()->GetName() : *Ability->GetName(), Spec->Level, bWasCancelled);
 
 	ENetRole OwnerRole = GetOwnerRole();
@@ -1249,7 +1279,7 @@ void UAbilitySystemComponent::NotifyAbilityEnded(FGameplayAbilitySpecHandle Hand
 			Spec->NonReplicatedInstances.Remove(Ability);
 		}
 
-		Ability->MarkAsGarbage();
+		MarkAbilityAsGarbage(Ability);
 	}
 
 	if (OwnerRole == ROLE_Authority)
@@ -1388,10 +1418,7 @@ void UAbilitySystemComponent::DestroyActiveState()
 				TArray<UGameplayAbility*> AbilitiesToCancel = Spec.GetAbilityInstances();
 				for (UGameplayAbility* InstanceAbility : AbilitiesToCancel)
 				{
-					if (InstanceAbility)
-					{
-						InstanceAbility->MarkAsGarbage();
-					}
+					MarkAbilityAsGarbage(InstanceAbility);
 				}
 
 				Spec.ReplicatedInstances.Empty();
@@ -1498,8 +1525,8 @@ void UAbilitySystemComponent::OnRep_ActivateAbilities()
 		{
 			const bool bIsSame = (PendingServerActivatedAbilities[0] == PendingAbilityInfo);
 			const bool bHasNewItem = !bIsSame || (PendingServerActivatedAbilities.Num() > 1);
-			UE_CLOG(bIsSame, LogAbilitySystem, Warning, TEXT("Failed to execute Pending Ability %s (Handle %s) because it was not replicated in time for second-chance activation (it will be ignored)"), *PendingAbilityInfo.PredictionKey.ToString(), *PendingAbilityInfo.Handle.ToString());
-			UE_CLOG(bHasNewItem, LogAbilitySystem, Warning, TEXT("New Pending Ability added during existing execution of %s (Handle %s). New ability will be ignored."), *PendingAbilityInfo.PredictionKey.ToString(), *PendingAbilityInfo.Handle.ToString());
+			UE_CLOGF(bIsSame, LogAbilitySystem, Warning, "Failed to execute Pending Ability %ls (Handle %ls) because it was not replicated in time for second-chance activation (it will be ignored)", *PendingAbilityInfo.PredictionKey.ToString(), *PendingAbilityInfo.Handle.ToString());
+			UE_CLOGF(bHasNewItem, LogAbilitySystem, Warning, "New Pending Ability added during existing execution of %ls (Handle %ls). New ability will be ignored.", *PendingAbilityInfo.PredictionKey.ToString(), *PendingAbilityInfo.Handle.ToString());
 
 			// Empty again, so we can test again on the next item.
 			PendingServerActivatedAbilities.Empty();
@@ -1739,7 +1766,7 @@ bool UAbilitySystemComponent::InternalTryActivateAbility(FGameplayAbilitySpecHan
 		if (Ability->GetNetExecutionPolicy() == EGameplayAbilityNetExecutionPolicy::LocalOnly || (Ability->GetNetExecutionPolicy() == EGameplayAbilityNetExecutionPolicy::LocalPredicted && !InPredictionKey.IsValidKey()))
 		{
 			// If we have a valid prediction key, the ability was started on the local client so it's okay
-			UE_LOG(LogAbilitySystem, Warning, TEXT("%s: Can't activate %s ability %s when not local"), *GetNameSafe(GetOwner()), *UEnum::GetValueAsString<EGameplayAbilityNetExecutionPolicy::Type>(Ability->GetNetExecutionPolicy()), *Ability->GetName());
+			UE_LOGF(LogAbilitySystem, Warning, "%ls: Can't activate %ls ability %ls when not local", *GetNameSafe(GetOwner()), *UEnum::GetValueAsString<EGameplayAbilityNetExecutionPolicy::Type>(Ability->GetNetExecutionPolicy()), *Ability->GetName());
 			UE_VLOG(GetOwner(), VLogAbilitySystem, Warning, TEXT("Can't activate %s ability %s when not local"), *UEnum::GetValueAsString<EGameplayAbilityNetExecutionPolicy::Type>(Ability->GetNetExecutionPolicy()), *Ability->GetName());
 
 			if (NetworkFailTag.IsValid())
@@ -1754,7 +1781,7 @@ bool UAbilitySystemComponent::InternalTryActivateAbility(FGameplayAbilitySpecHan
 
 	if (NetMode != ROLE_Authority && (Ability->GetNetExecutionPolicy() == EGameplayAbilityNetExecutionPolicy::ServerOnly || Ability->GetNetExecutionPolicy() == EGameplayAbilityNetExecutionPolicy::ServerInitiated))
 	{
-		UE_LOG(LogAbilitySystem, Warning, TEXT("%s: Can't activate %s ability %s when not the server"), *GetNameSafe(GetOwner()), *UEnum::GetValueAsString<EGameplayAbilityNetExecutionPolicy::Type>(Ability->GetNetExecutionPolicy()), *Ability->GetName());
+		UE_LOGF(LogAbilitySystem, Warning, "%ls: Can't activate %ls ability %ls when not the server", *GetNameSafe(GetOwner()), *UEnum::GetValueAsString<EGameplayAbilityNetExecutionPolicy::Type>(Ability->GetNetExecutionPolicy()), *Ability->GetName());
 		UE_VLOG(GetOwner(), VLogAbilitySystem, Warning, TEXT("Can't activate %s ability %s when not the server"), *UEnum::GetValueAsString<EGameplayAbilityNetExecutionPolicy::Type>(Ability->GetNetExecutionPolicy()), *Ability->GetName());
 
 		if (NetworkFailTag.IsValid())
@@ -1774,7 +1801,7 @@ bool UAbilitySystemComponent::InternalTryActivateAbility(FGameplayAbilitySpecHan
 	{
 		if (!AbilitySource->ShouldAbilityRespondToEvent(ActorInfo, TriggerEventData))
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: Can't activate %s because ShouldAbilityRespondToEvent was false."), *GetNameSafe(GetOwner()), *Ability->GetName());
+			UE_LOGF(LogAbilitySystem, Verbose, "%ls: Can't activate %ls because ShouldAbilityRespondToEvent was false.", *GetNameSafe(GetOwner()), *Ability->GetName());
 			UE_VLOG(GetOwner(), VLogAbilitySystem, Verbose, TEXT("Can't activate %s because ShouldAbilityRespondToEvent was false."), *Ability->GetName());
 
 			NotifyAbilityFailed(Handle, AbilitySource, InternalTryActivateAbilityFailureTags);
@@ -1808,7 +1835,7 @@ bool UAbilitySystemComponent::InternalTryActivateAbility(FGameplayAbilitySpecHan
 		{
 			if (Ability->bRetriggerInstancedAbility && InstancedAbility)
 			{
-				UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: Ending %s prematurely to retrigger."), *GetNameSafe(GetOwner()), *Ability->GetName());
+				UE_LOGF(LogAbilitySystem, Verbose, "%ls: Ending %ls prematurely to retrigger.", *GetNameSafe(GetOwner()), *Ability->GetName());
 				UE_VLOG(GetOwner(), VLogAbilitySystem, Verbose, TEXT("Ending %s prematurely to retrigger."), *Ability->GetName());
 
 				constexpr bool bReplicateEndAbility = true;
@@ -1818,7 +1845,7 @@ bool UAbilitySystemComponent::InternalTryActivateAbility(FGameplayAbilitySpecHan
 			}
 			else
 			{
-				UE_LOG(LogAbilitySystem, Verbose, TEXT("Can't activate instanced per actor ability %s when their is already a currently active instance for this actor."), *Ability->GetName());
+				UE_LOGF(LogAbilitySystem, Verbose, "Can't activate instanced per actor ability %ls when their is already a currently active instance for this actor.", *Ability->GetName());
 				return false;
 			}
 		}
@@ -1827,7 +1854,7 @@ bool UAbilitySystemComponent::InternalTryActivateAbility(FGameplayAbilitySpecHan
 	// Make sure we have a primary
 	if (Ability->GetInstancingPolicy() == EGameplayAbilityInstancingPolicy::InstancedPerActor && !InstancedAbility)
 	{
-		UE_LOG(LogAbilitySystem, Warning, TEXT("InternalTryActivateAbility called but instanced ability is missing! NetMode: %d. Ability: %s"), (int32)NetMode, *Ability->GetName());
+		UE_LOGF(LogAbilitySystem, Warning, "InternalTryActivateAbility called but instanced ability is missing! NetMode: %d. Ability: %ls", (int32)NetMode, *Ability->GetName());
 		return false;
 	}
 
@@ -1897,20 +1924,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else if (Ability->GetNetExecutionPolicy() == EGameplayAbilityNetExecutionPolicy::LocalPredicted)
 	{
-		// Flush server moves that occurred before this ability activation so that the server receives the RPCs in the correct order
-		// Necessary to prevent abilities that trigger animation root motion or impact movement from causing network corrections
-		if (!ActorInfo->IsNetAuthority())
-		{
-			ACharacter* AvatarCharacter = Cast<ACharacter>(ActorInfo->AvatarActor.Get());
-			if (AvatarCharacter)
-			{
-				UCharacterMovementComponent* AvatarCharMoveComp = Cast<UCharacterMovementComponent>(AvatarCharacter->GetMovementComponent());
-				if (AvatarCharMoveComp)
-				{
-					AvatarCharMoveComp->FlushServerMoves();
-				}
-			}
-		}
+		PrePredictionActivation(Ability);
 
 		// This execution is now officially EGameplayAbilityActivationMode:Predicting and has a PredictionKey
 		FScopedPredictionWindow ScopedPredictionWindow(this, true);
@@ -1974,9 +1988,29 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		AbilityLastActivatedTime = LocalWorld->GetTimeSeconds();
 	}
 
-	UE_LOG(LogAbilitySystem, Log, TEXT("%s: Activated [%s] %s. Level: %d. PredictionKey: %s."), *GetNameSafe(GetOwner()), *Spec->Handle.ToString(), *GetNameSafe(AbilitySource), Spec->Level, *ActivationInfo.GetActivationPredictionKey().ToString());
+	UE_LOGF(LogAbilitySystem, Log, "%ls: Activated [%ls] %ls. Level: %d. PredictionKey: %ls.", *GetNameSafe(GetOwner()), *Spec->Handle.ToString(), *GetNameSafe(AbilitySource), Spec->Level, *ActivationInfo.GetActivationPredictionKey().ToString());
 	UE_VLOG(GetOwner(), VLogAbilitySystem, Log, TEXT("Activated [%s] %s. Level: %d. PredictionKey: %s."), *Spec->Handle.ToString(), *GetNameSafe(AbilitySource), Spec->Level, *ActivationInfo.GetActivationPredictionKey().ToString());
 	return true;
+}
+
+void UAbilitySystemComponent::PrePredictionActivation(const UGameplayAbility* Ability)
+{
+	// Flush server moves that occurred before this ability activation so that the server receives the RPCs in the correct order
+	// Necessary to prevent abilities that trigger animation root motion or impact movement from causing network corrections
+	if (Ability && Ability->GetNetExecutionPolicy() == EGameplayAbilityNetExecutionPolicy::LocalPredicted)
+    {
+		const FGameplayAbilityActorInfo* ActorInfo = AbilityActorInfo.Get();
+		if (ActorInfo && !ActorInfo->IsNetAuthority())
+		{
+			if (ACharacter* AvatarCharacter = Cast<ACharacter>(ActorInfo->AvatarActor.Get()))
+			{
+				if (UCharacterMovementComponent* AvatarCharMoveComp = Cast<UCharacterMovementComponent>(AvatarCharacter->GetMovementComponent()))
+				{
+					AvatarCharMoveComp->FlushServerMoves();
+				}
+			}
+		}
+	}
 }
 
 void UAbilitySystemComponent::ServerTryActivateAbility_Implementation(FGameplayAbilitySpecHandle Handle, bool InputPressed, FPredictionKey PredictionKey)
@@ -2150,7 +2184,7 @@ void UAbilitySystemComponent::RemoteEndOrCancelAbility(FGameplayAbilitySpecHandl
 
 			for (auto Instance : Instances)
 			{
-				UE_CLOG(Instance == nullptr, LogAbilitySystem, Fatal, TEXT("UAbilitySystemComponent::RemoteEndOrCancelAbility null instance for %s"), *GetNameSafe(AbilitySpec->Ability));
+				UE_CLOGF(Instance == nullptr, LogAbilitySystem, Fatal, "UAbilitySystemComponent::RemoteEndOrCancelAbility null instance for %ls", *GetNameSafe(AbilitySpec->Ability));
 
 				// Check if the ability is the same prediction key (can both by 0) and has been confirmed. If so cancel it.
 				if (Instance->GetCurrentActivationInfoRef().GetActivationPredictionKey() == ActivationInfo.GetActivationPredictionKey())
@@ -2355,11 +2389,11 @@ void UAbilitySystemComponent::ClientActivateAbilitySucceedWithEventData_Implemen
 	if (!AbilityActorInfo->OwnerActor.IsValid())
 	{
 		// When the owner is explicitly switched and then gets destroyed, the OwnerActor could become invalid
-		UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: server confirmed [%s] %s (Prediction key %s), but failed with invalid OwnerActor"), *GetNameSafe(GetOwner()), *Handle.ToString(), *GetNameSafe(AbilityToActivate), *PredictionKey.ToString());
+		UE_LOGF(LogAbilitySystem, Verbose, "%ls: server confirmed [%ls] %ls (Prediction key %ls), but failed with invalid OwnerActor", *GetNameSafe(GetOwner()), *Handle.ToString(), *GetNameSafe(AbilityToActivate), *PredictionKey.ToString());
 		return;
 	}
 
-	UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: Server Confirmed [%s] %s. PredictionKey: %s"), *GetNameSafe(GetOwner()), *Handle.ToString(), *GetNameSafe(AbilityToActivate), *PredictionKey.ToString());
+	UE_LOGF(LogAbilitySystem, Verbose, "%ls: Server Confirmed [%ls] %ls. PredictionKey: %ls", *GetNameSafe(GetOwner()), *Handle.ToString(), *GetNameSafe(AbilityToActivate), *PredictionKey.ToString());
 	UE_VLOG(GetOwner(), VLogAbilitySystem, Verbose, TEXT("Server Confirmed [%s] %s. PredictionKey: %s"), *Handle.ToString(), *GetNameSafe(AbilityToActivate), *PredictionKey.ToString());
 
 	// Fixme: We need a better way to link up/reconcile predictive replicated abilities. It would be ideal if we could predictively spawn an
@@ -2630,6 +2664,7 @@ void UAbilitySystemComponent::MonitoredTagChanged(const FGameplayTag Tag, int32 
 			if (Spec->Ability)
 			{
 				TArray<FAbilityTriggerData> AbilityTriggers = Spec->Ability->AbilityTriggers;
+				AbilityTriggers.Append(Spec->DynamicAbilityTriggers);
 				for (const FAbilityTriggerData& TriggerData : AbilityTriggers)
 				{
 					FGameplayTag EventTag = TriggerData.TriggerTag;
@@ -2791,7 +2826,7 @@ void UAbilitySystemComponent::AbilityLocalInputPressed(int32 InputID)
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					// Fixing this up to use the instance activation, but this function should be deprecated as it cannot work with InstancedPerExecution
-					UE_CLOG(Spec.Ability->GetInstancingPolicy() == EGameplayAbilityInstancingPolicy::InstancedPerExecution, LogAbilitySystem, Warning, TEXT("%hs: %s is InstancedPerExecution. This is unreliable for Input as you may only interact with the latest spawned Instance"), __func__, *GetNameSafe(Spec.Ability));
+					UE_CLOGF(Spec.Ability->GetInstancingPolicy() == EGameplayAbilityInstancingPolicy::InstancedPerExecution, LogAbilitySystem, Warning, "%s: %ls is InstancedPerExecution. This is unreliable for Input as you may only interact with the latest spawned Instance", __func__, *GetNameSafe(Spec.Ability));
 					TArray<UGameplayAbility*> Instances = Spec.GetAbilityInstances();
 					const FGameplayAbilityActivationInfo& ActivationInfo = Instances.IsEmpty() ? Spec.ActivationInfo : Instances.Last()->GetCurrentActivationInfoRef();
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -2827,7 +2862,7 @@ void UAbilitySystemComponent::AbilityLocalInputReleased(int32 InputID)
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				// Fixing this up to use the instance activation, but this function should be deprecated as it cannot work with InstancedPerExecution
-				UE_CLOG(Spec.Ability->GetInstancingPolicy() == EGameplayAbilityInstancingPolicy::InstancedPerExecution, LogAbilitySystem, Warning, TEXT("%hs: %s is InstancedPerExecution. This is unreliable for Input as you may only interact with the latest spawned Instance"), __func__, *GetNameSafe(Spec.Ability));
+				UE_CLOGF(Spec.Ability->GetInstancingPolicy() == EGameplayAbilityInstancingPolicy::InstancedPerExecution, LogAbilitySystem, Warning, "%s: %ls is InstancedPerExecution. This is unreliable for Input as you may only interact with the latest spawned Instance", __func__, *GetNameSafe(Spec.Ability));
 				TArray<UGameplayAbility*> Instances = Spec.GetAbilityInstances();
 				const FGameplayAbilityActivationInfo& ActivationInfo = Instances.IsEmpty() ? Spec.ActivationInfo : Instances.Last()->GetCurrentActivationInfoRef();
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -3027,7 +3062,7 @@ float UAbilitySystemComponent::PlayMontageInternal(UGameplayAbility* InAnimating
 
 			if (NewAnimMontage->HasRootMotion() && AnimInstance->GetOwningActor())
 			{
-				UE_LOG(LogRootMotion, Log, TEXT("UAbilitySystemComponent::PlayMontage %s, Role: %s")
+				UE_LOGF(LogRootMotion, Log, "UAbilitySystemComponent::PlayMontage %ls, Role: %ls"
 					, *GetNameSafe(Animation)
 					, *UEnum::GetValueAsString(TEXT("Engine.ENetRole"), AnimInstance->GetOwningActor()->GetLocalRole())
 					);
@@ -3288,8 +3323,14 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 		{
 			// New Montage to play
 			UAnimSequenceBase* LocalAnimation = LocalAnimMontageInfo.AnimMontage && LocalAnimMontageInfo.AnimMontage->IsDynamicMontage() ? LocalAnimMontageInfo.AnimMontage->GetFirstAnimReference() : LocalAnimMontageInfo.AnimMontage.Get();
+			
+			//Animations on sim clients may time out due to poor network conditions; so if the client triggering an ability continues to do so and the montage is stopped for sim clients, we restart the montage on sim clients.
+			const bool bSimulatedMontageRequiresRestart = LocalAnimMontageInfo.AnimMontage && !ConstRepAnimMontageInfo.IsStopped && AnimInstance->Montage_GetIsStopped(LocalAnimMontageInfo.AnimMontage) 
+				&& CVarAllowSimulatedMontageRestart.GetValueOnGameThread();
+
 			if ((LocalAnimation != ConstRepAnimMontageInfo.Animation) ||
-			    (LocalAnimMontageInfo.PlayInstanceId != ConstRepAnimMontageInfo.PlayInstanceId))
+				(LocalAnimMontageInfo.PlayInstanceId != ConstRepAnimMontageInfo.PlayInstanceId) ||
+				bSimulatedMontageRequiresRestart)
 			{
 				LocalAnimMontageInfo.PlayInstanceId = ConstRepAnimMontageInfo.PlayInstanceId;
 
@@ -3360,6 +3401,7 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 					if( NextSectionID != RepNextSectionID )
 					{
 						AnimInstance->Montage_SetNextSection(LocalAnimMontageInfo.AnimMontage->GetSectionName(RepSectionID), LocalAnimMontageInfo.AnimMontage->GetSectionName(RepNextSectionID), LocalAnimMontageInfo.AnimMontage);
+						ABILITY_LOG(Verbose, TEXT("OnRep_ReplicatedAnimMontage: Setting NextSection of %s to %s"), *GetNameSafe(LocalAnimMontageInfo.AnimMontage), *LocalAnimMontageInfo.AnimMontage->GetSectionName(RepNextSectionID).ToString()); 
 					}
 
 					// Make sure we haven't received that update too late and the client hasn't already jumped to another section. 
@@ -3369,6 +3411,7 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 						// Client is in a wrong section, teleport it into the beginning of the right section
 						const float SectionStartTime = LocalAnimMontageInfo.AnimMontage->GetAnimCompositeSection(RepSectionID).GetTime();
 						AnimInstance->Montage_SetPosition(LocalAnimMontageInfo.AnimMontage, SectionStartTime);
+						ABILITY_LOG(Verbose, TEXT("OnRep_ReplicatedAnimMontage: Setting Section Start Position of %s to %.3f"), *GetNameSafe(LocalAnimMontageInfo.AnimMontage), SectionStartTime); 
 					}
 				}
 
@@ -3390,10 +3433,18 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 						{
 							MontageInstance->UpdateWeight(DeltaTime);
 							MontageInstance->HandleEvents(CurrentPosition, ConstRepAnimMontageInfo.Position, nullptr);
-							AnimInstance->TriggerAnimNotifies(DeltaTime);
+							
+							// @todo: Not sure how we haven't noticed missed notifies, since we are queueing AND firing notifies from the UAnimInstance we need to manually handle the unfiltered notifies.
+							
+							// To keep the anim graph notify states alive, we force to only trigger montage notifies.
+							AnimInstance->TriggerAnimNotifies(DeltaTime, UAnimInstance::ENotifyTriggerMode::ForceMontageOnly);
 						}
 					}
+					// @todo We should probably instead introduce the delta offset into the anim instance and have it trickle it out over several frames,
+					// as it computes deltas to maintain smoothness, and to handle anim notifies automatically.
+					// Forcing the position here is not a good way to do replication syncing for animations. -jwf
 					AnimInstance->Montage_SetPosition(LocalAnimMontageInfo.AnimMontage, ConstRepAnimMontageInfo.Position);
+					ABILITY_LOG(Verbose, TEXT("OnRep_ReplicatedAnimMontage: Setting Position of %s to %.3f"), *GetNameSafe(LocalAnimMontageInfo.AnimMontage), ConstRepAnimMontageInfo.Position); 
 				}
 			}
 			// Update current and next section if not replicating position
@@ -3410,6 +3461,7 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 					CurrentSectionName = LocalAnimMontageInfo.AnimMontage->GetSectionName(RepSectionIdToPlay);
 					if (CurrentSectionName != NAME_None)
 					{
+						ABILITY_LOG(Verbose, TEXT("OnRep_ReplicatedAnimMontage: %s jumping to section %s"), *GetNameSafe(LocalAnimMontageInfo.AnimMontage), *CurrentSectionName.ToString());
 						AnimInstance->Montage_JumpToSection(CurrentSectionName);
 						CurrentSectionID = RepSectionIdToPlay;
 					}
@@ -3541,6 +3593,21 @@ void UAbilitySystemComponent::CurrentMontageSetNextSectionName(FName FromSection
 			ServerCurrentMontageSetNextSectionName(Animation, CurrentPosition, FromSectionName, ToSectionName);
 		}
 	}
+}
+
+FName UAbilitySystemComponent::CurrentMontageGetNextSectionName() const
+{
+	UAnimInstance* AnimInstance = AbilityActorInfo.IsValid() ? AbilityActorInfo->GetAnimInstance() : nullptr;
+	if (LocalAnimMontageInfo.AnimMontage && AnimInstance)
+	{
+		FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveInstanceForMontage(LocalAnimMontageInfo.AnimMontage);
+		if (MontageInstance)
+		{
+			return MontageInstance->GetNextSection();
+		}
+	}
+
+	return NAME_None;
 }
 
 void UAbilitySystemComponent::CurrentMontageSetPlayRate(float InPlayRate)
@@ -3788,6 +3855,7 @@ float UAbilitySystemComponent::GetCurrentMontageSectionTimeLeft() const
 
 void UAbilitySystemComponent::SetMontageRepAnimPositionMethod(ERepAnimPositionMethod InMethod)
 {
+	UE_LOGF(LogAbilitySystem, Verbose, "SetMontageRepAnimPositionMethod %ls to %ls", *GetNameSafe(GetOwner()), *UEnum::GetValueAsString(InMethod));
 	GetRepAnimMontageInfo_Mutable().SetRepAnimPositionMethod(InMethod);
 }
 
@@ -4125,7 +4193,7 @@ void UAbilitySystemComponent::ServerAbilityRPCBatch_Implementation(FServerAbilit
 
 void UAbilitySystemComponent::ServerAbilityRPCBatch_Internal(FServerAbilityRPCBatch& BatchInfo)
 {
-	UE_CLOG(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, TEXT("::ServerAbilityRPCBatch_Implementation %s %s"), *BatchInfo.AbilitySpecHandle.ToString(), *BatchInfo.PredictionKey.ToString());
+	UE_CLOGF(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, "::ServerAbilityRPCBatch_Implementation %ls %ls", *BatchInfo.AbilitySpecHandle.ToString(), *BatchInfo.PredictionKey.ToString());
 
 	ServerTryActivateAbility_Implementation(BatchInfo.AbilitySpecHandle, BatchInfo.InputPressed, BatchInfo.PredictionKey);
 	ServerSetReplicatedTargetData_Implementation(BatchInfo.AbilitySpecHandle, BatchInfo.PredictionKey, BatchInfo.TargetData, FGameplayTag(), BatchInfo.PredictionKey);
@@ -4141,7 +4209,7 @@ void UAbilitySystemComponent::ServerAbilityRPCBatch_Internal(FServerAbilityRPCBa
 
 void UAbilitySystemComponent::BeginServerAbilityRPCBatch(FGameplayAbilitySpecHandle AbilityHandle)
 {
-	UE_CLOG(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, TEXT("::BeginServerAbilityRPCBatch %s"), *AbilityHandle.ToString());
+	UE_CLOGF(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, "::BeginServerAbilityRPCBatch %ls", *AbilityHandle.ToString());
 
 	if (FServerAbilityRPCBatch* ExistingBatchData = LocalServerAbilityRPCBatchData.FindByKey(AbilityHandle))
 	{
@@ -4161,7 +4229,7 @@ void UAbilitySystemComponent::EndServerAbilityRPCBatch(FGameplayAbilitySpecHandl
 	int32 idx = LocalServerAbilityRPCBatchData.IndexOfByKey(AbilityHandle);
 	if (idx != INDEX_NONE)
 	{
-		UE_CLOG(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, TEXT("::EndServerAbilityRPCBatch. Calling ServerAbilityRPCBatch. Handle: %s. PredictionKey: %s."), *LocalServerAbilityRPCBatchData[idx].AbilitySpecHandle.ToString(), *LocalServerAbilityRPCBatchData[idx].PredictionKey.ToString());
+		UE_CLOGF(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, "::EndServerAbilityRPCBatch. Calling ServerAbilityRPCBatch. Handle: %ls. PredictionKey: %ls.", *LocalServerAbilityRPCBatchData[idx].AbilitySpecHandle.ToString(), *LocalServerAbilityRPCBatchData[idx].PredictionKey.ToString());
 
 		FServerAbilityRPCBatch& ThisBatch = LocalServerAbilityRPCBatchData[idx];
 		if (ThisBatch.Started)
@@ -4185,7 +4253,7 @@ void UAbilitySystemComponent::EndServerAbilityRPCBatch(FGameplayAbilitySpecHandl
 
 void UAbilitySystemComponent::CallServerTryActivateAbility(FGameplayAbilitySpecHandle AbilityHandle, bool InputPressed, FPredictionKey PredictionKey)
 {
-	UE_CLOG(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, TEXT("::CallServerTryActivateAbility %s %d %s"), *AbilityHandle.ToString(), InputPressed, *PredictionKey.ToString());
+	UE_CLOGF(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, "::CallServerTryActivateAbility %ls %d %ls", *AbilityHandle.ToString(), InputPressed, *PredictionKey.ToString());
 
 	/** Queue this call up if we are in  a batch window, otherwise just push it through now */
 	if (FServerAbilityRPCBatch* ExistingBatchData = LocalServerAbilityRPCBatchData.FindByKey(AbilityHandle))
@@ -4203,14 +4271,14 @@ void UAbilitySystemComponent::CallServerTryActivateAbility(FGameplayAbilitySpecH
 	}
 	else
 	{
-		UE_CLOG(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, TEXT("    NO BATCH IN SCOPE"));
+		UE_CLOGF(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, "    NO BATCH IN SCOPE");
 		ServerTryActivateAbility(AbilityHandle, InputPressed, PredictionKey);
 	}
 }
 
 void UAbilitySystemComponent::CallServerSetReplicatedTargetData(FGameplayAbilitySpecHandle AbilityHandle, FPredictionKey AbilityOriginalPredictionKey, const FGameplayAbilityTargetDataHandle& ReplicatedTargetDataHandle, FGameplayTag ApplicationTag, FPredictionKey CurrentPredictionKey)
 {
-	UE_CLOG(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, TEXT("::CallServerSetReplicatedTargetData %s %s %s %s %s"), 
+	UE_CLOGF(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, "::CallServerSetReplicatedTargetData %ls %ls %ls %ls %ls", 
 		*AbilityHandle.ToString(), *AbilityOriginalPredictionKey.ToString(), ReplicatedTargetDataHandle.IsValid(0) ? *ReplicatedTargetDataHandle.Get(0)->ToString() : TEXT("NULL"), *ApplicationTag.ToString(), *CurrentPredictionKey.ToString());
 
 	/** Queue this call up if we are in  a batch window, otherwise just push it through now */
@@ -4220,7 +4288,7 @@ void UAbilitySystemComponent::CallServerSetReplicatedTargetData(FGameplayAbility
 		{
 			// A batch window was setup but we didn't see the normal try activate -> target data -> end path. So let this unbatched rpc through.
 			FGameplayAbilitySpec* Spec = FindAbilitySpecFromHandle(AbilityHandle);
-			UE_CLOG(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, TEXT("::CallServerSetReplicatedTargetData called for ability (%s) when CallServerTryActivateAbility has not been called"), Spec ? *GetNameSafe(Spec->Ability) : TEXT("INVALID"));
+			UE_CLOGF(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, "::CallServerSetReplicatedTargetData called for ability (%ls) when CallServerTryActivateAbility has not been called", Spec ? *GetNameSafe(Spec->Ability) : TEXT("INVALID"));
 			ServerSetReplicatedTargetData(AbilityHandle, AbilityOriginalPredictionKey, ReplicatedTargetDataHandle, ApplicationTag, CurrentPredictionKey);
 			return;
 		}
@@ -4243,7 +4311,7 @@ void UAbilitySystemComponent::CallServerSetReplicatedTargetData(FGameplayAbility
 
 void UAbilitySystemComponent::CallServerEndAbility(FGameplayAbilitySpecHandle AbilityHandle, FGameplayAbilityActivationInfo ActivationInfo, FPredictionKey PredictionKey)
 {
-	UE_CLOG(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, TEXT("::CallServerEndAbility %s (%d %s) %s"), *AbilityHandle.ToString(), ActivationInfo.bCanBeEndedByOtherInstance, *ActivationInfo.GetActivationPredictionKey().ToString(), *PredictionKey.ToString());
+	UE_CLOGF(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, "::CallServerEndAbility %ls (%d %ls) %ls", *AbilityHandle.ToString(), ActivationInfo.bCanBeEndedByOtherInstance, *ActivationInfo.GetActivationPredictionKey().ToString(), *PredictionKey.ToString());
 
 	/** Queue this call up if we are in  a batch window, otherwise just push it through now */
 	if (FServerAbilityRPCBatch* ExistingBatchData = LocalServerAbilityRPCBatchData.FindByKey(AbilityHandle))
@@ -4252,7 +4320,7 @@ void UAbilitySystemComponent::CallServerEndAbility(FGameplayAbilitySpecHandle Ab
 		{
 			// A batch window was setup but we didn't see the normal try activate -> target data -> end path. So let this unbatched rpc through.
 			FGameplayAbilitySpec* Spec = FindAbilitySpecFromHandle(AbilityHandle);
-			UE_CLOG(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, TEXT("::CallServerEndAbility called for ability (%s) when CallServerTryActivateAbility has not been called"), Spec ? *GetNameSafe(Spec->Ability) : TEXT("INVALID"));
+			UE_CLOGF(AbilitySystemLogServerRPCBatching, LogAbilitySystem, Display, "::CallServerEndAbility called for ability (%ls) when CallServerTryActivateAbility has not been called", Spec ? *GetNameSafe(Spec->Ability) : TEXT("INVALID"));
 			ServerEndAbility(AbilityHandle, ActivationInfo, PredictionKey);
 			return;
 		}

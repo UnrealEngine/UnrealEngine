@@ -51,7 +51,7 @@ namespace Chaos
 		Closest = VectorSelect(IsX0, X0, VectorSelect(IsX1, X1, Closest));
 
 		const T IsX0OrX1 = VectorBitwiseOr(IsX0, IsX1);
-		NumVerts =  VectorMaskBits(IsX0OrX1) ? 1 : NumVerts;
+		NumVerts =  ::VectorMaskBits(IsX0OrX1) ? 1 : NumVerts;
 
 		if constexpr (CalculatExtraInformation)
 		{
@@ -81,7 +81,7 @@ namespace Chaos
 		const T Eps2GENormal2 = VectorCompareGE(Eps2, TriNormal2);
 	
 
-		if (VectorMaskBits(Eps2GENormal2))
+		if (::VectorMaskBits(Eps2GENormal2))
 		{
 			NumVerts = 2;
 			return VectorLineSimplexFindOrigin<T, CalculatExtraInformation>(Simplex, NumVerts, OutBarycentric, As, Bs);
@@ -97,7 +97,7 @@ namespace Chaos
 		const T IsD2SEZero = VectorCompareGE(TVectorZero<T>(), d2);
 		const T IsA = VectorBitwiseAnd(IsD1SEZero, IsD2SEZero);
 
-		if (VectorMaskBits(IsA))
+		if (::VectorMaskBits(IsA))
 		{
 			NumVerts = 1;
 			if constexpr (CalculatExtraInformation)
@@ -116,7 +116,7 @@ namespace Chaos
 		const T IsD3GED4 = VectorCompareGE(d3, d4);
 		const T IsB = VectorBitwiseAnd(IsD3GEZero, IsD3GED4);
 
-		if (VectorMaskBits(IsB))
+		if (::VectorMaskBits(IsB))
 		{
 			NumVerts = 1;
 			if constexpr (CalculatExtraInformation)
@@ -143,7 +143,7 @@ namespace Chaos
 		const T IsNDABGTZero = VectorCompareGT(NormalizationDenominatorAB, TVectorZero<T>());
 		const T IsAB = VectorBitwiseAnd(VectorBitwiseAnd(IsZeroGEvc, IsD1GEZero), VectorBitwiseAnd(IsZeroGED3, IsNDABGTZero));
 
-		if (VectorMaskBits(IsAB))
+		if (::VectorMaskBits(IsAB))
 		{
 			NumVerts = 2;
 
@@ -165,7 +165,7 @@ namespace Chaos
 		const T IsD6GED5 = VectorCompareGE(d6, d5);
 		const T IsC = VectorBitwiseAnd(IsD6GEZero, IsD6GED5);
 
-		if (VectorMaskBits(IsC))
+		if (::VectorMaskBits(IsC))
 		{
 			NumVerts = 1;
 			if constexpr (CalculatExtraInformation)
@@ -193,7 +193,7 @@ namespace Chaos
 		const T IsNDACGTZero = VectorCompareGT(NormalizationDenominatorAC, TVectorZero<T>());
 		const T IsAC = VectorBitwiseAnd(VectorBitwiseAnd(IsZeroGEvb, IsD2GEZero), VectorBitwiseAnd(IsZeroGED6, IsNDACGTZero));
 
-		if (VectorMaskBits(IsAC))
+		if (::VectorMaskBits(IsAC))
 		{
 			const T w = VectorDivide(d2, NormalizationDenominatorAC);
 			NumVerts = 2;
@@ -225,7 +225,7 @@ namespace Chaos
 		const T IsNDBCGTZero = VectorCompareGT(NormalizationDenominatorBC, TVectorZero<T>());
 		const T IsBC = VectorBitwiseAnd(VectorBitwiseAnd(IsZeroGEva, IsD4MinusD3GEZero), VectorBitwiseAnd(IsD5MinusD6GEZero, IsNDBCGTZero));
 
-		if (VectorMaskBits(IsBC))
+		if (::VectorMaskBits(IsBC))
 		{
 			NumVerts = 2;
 			const T w = VectorDivide(d4MinusD3, NormalizationDenominatorBC);
@@ -279,11 +279,11 @@ namespace Chaos
 	FORCEINLINE bool VectorSignMatch(T A, T B)
 	{
 		T OneIsZero = VectorMultiply(A, B);
-		OneIsZero = VectorCompareEQ(OneIsZero, TVectorZero<T>());
+		OneIsZero = ::VectorCompareEQ(OneIsZero, TVectorZero<T>());
 
-		const bool IsZero = static_cast<bool>(VectorMaskBits(OneIsZero));
-		const int32 MaskA = VectorMaskBits(A);
-		const int32 MaskB = VectorMaskBits(B);
+		const bool IsZero = static_cast<bool>(::VectorMaskBits(OneIsZero));
+		const int32 MaskA = ::VectorMaskBits(A);
+		const int32 MaskB = ::VectorMaskBits(B);
 		return (MaskA == MaskB) && !IsZero;
 	}
 
@@ -353,7 +353,7 @@ namespace Chaos
 
 				const T MinGTDist = VectorCompareGT(MinTriangleDist2, Dist2);
 
-				const bool bFindClosest = static_cast<bool>(VectorMaskBits(MinGTDist)) || (ClosestTriangleIdx == INDEX_NONE);
+				const bool bFindClosest = static_cast<bool>(::VectorMaskBits(MinGTDist)) || (ClosestTriangleIdx == INDEX_NONE);
 
 				MinTriangleDist2 = bFindClosest ? Dist2 :  MinTriangleDist2;
 				ClosestTriangleIdx = bFindClosest ? IdxSimd[Idx] :  ClosestTriangleIdx;

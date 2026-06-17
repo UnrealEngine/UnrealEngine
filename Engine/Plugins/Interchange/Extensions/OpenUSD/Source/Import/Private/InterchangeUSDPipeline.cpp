@@ -2,19 +2,21 @@
 
 #include "InterchangeUSDPipeline.h"
 
+#include "InterchangeImportModule.h"
 #include "InterchangeGeometryCacheFactoryNode.h"
 #include "InterchangeHeterogeneousVolumeActorFactoryNode.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMaterialFactoryNode.h"
 #include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMeshActorFactoryNode.h"
+#include "InterchangeMeshBundleNode.h"
 #include "InterchangeMeshFactoryNode.h"
 #include "InterchangeMeshNode.h"
+#include "InterchangeStaticMeshFactoryNode.h"
+#include "Nodes/InterchangeUserDefinedAttribute.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeShaderGraphNode.h"
-#include "InterchangeSkeletalMeshLodDataNode.h"
 #include "InterchangeSparseVolumeTextureFactoryNode.h"
-#include "InterchangeStaticMeshLodDataNode.h"
 #include "InterchangeVolumeNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
@@ -32,16 +34,21 @@
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "StaticMeshAttributes.h"
 
+#include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "UnrealUSDWrapper.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "USDConversionUtils.h"
+#include "USDErrorUtils.h"
 #include "UsdWrappers/SdfPath.h"
+#include "USDMaterialUtils.h"
 
 #if WITH_EDITORONLY_DATA
 #include "AssetUtils/Texture2DBuilder.h"
 #endif	  // WITH_EDITORONLY_DATA
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeUSDPipeline)
+
+#define LOCTEXT_NAMESPACE "USDPipeline"
 
 DEFINE_LOG_CATEGORY_STATIC(LogInterchangeUSDPipeline, Log, All);
 
@@ -58,143 +65,6 @@ namespace UE::InterchangeUsdPipeline::Private
 	{
 		const static FString Result = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(GetPseudoRootTranslatedNodeUid());
 		return Result;
-	}
-
-	// Disables the factory nodes on NodeContainer if they target translated nodes that had disallowed purposes
-	void DisableNodesBasedOnGeometryPurpose(UInterchangeBaseNodeContainer& NodeContainer, const EUsdPurpose AllowedPurposes)
-	{
-		TSet<FString> DisabledTranslatedNodes;
-
-		TFunction<void(const FString&, bool)> RecursiveCollectFilteredTranslatedNodes = nullptr;
-		RecursiveCollectFilteredTranslatedNodes = [&NodeContainer,
-												   AllowedPurposes,
-												   &RecursiveCollectFilteredTranslatedNodes,
-												   &DisabledTranslatedNodes](const FString& NodeUid, bool bDisableSubtree)
-		{
-			const UInterchangeBaseNode* Node = NodeContainer.GetNode(NodeUid);
-			if (!Node)
-			{
-				return;
-			}
-
-			if (!bDisableSubtree)
-			{
-				EUsdPurpose AuthoredPurpose = EUsdPurpose::Default;
-				bool bHasPurpose = Node->GetInt32Attribute(UE::Interchange::USD::GeometryPurposeIdentifier, (int32&)AuthoredPurpose);
-				if (bHasPurpose && !EnumHasAllFlags(AllowedPurposes, AuthoredPurpose))
-				{
-					// Purpose inheritance according to UsdGeomImageable::ComputePurposeInfo seems to be:
-					// - Authored purposes inherit down to prims without any purpose;
-					// - If a prim has any purpose authored on them, that is their "computed purpose", and that is inherited to its children.
-					//
-					// We don't care much about the actual purpose then: We just need to check if any prim/node has a purpose
-					// that is not allowed. If that is the case, we turn off the entire subtree
-					bDisableSubtree = true;
-				}
-			}
-
-			if (bDisableSubtree)
-			{
-				// Mark the scene translated node as disabled
-				DisabledTranslatedNodes.Add(NodeUid);
-
-				// Mark the asset translated node as disabled
-				if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(Node))
-				{
-					FString AssetNodeUid;
-					if (SceneNode->GetCustomAssetInstanceUid(AssetNodeUid))
-					{
-						DisabledTranslatedNodes.Add(AssetNodeUid);
-					}
-				}
-			}
-
-			for (const FString& ChildNodeUid : NodeContainer.GetNodeChildrenUids(NodeUid))
-			{
-				RecursiveCollectFilteredTranslatedNodes(ChildNodeUid, bDisableSubtree);
-			}
-		};
-		const bool bDisableSubtree = false;
-		RecursiveCollectFilteredTranslatedNodes(GetPseudoRootTranslatedNodeUid(), bDisableSubtree);
-
-		// Disable any factory node that targets/references one of our disabled scene nodes.
-		//
-		// We do this in a separate pass because we can say absolutely nothing about our factory nodes, as any number
-		// of pipelines may have done arbirary transformations before we got to run. We have to hope they kept the
-		// target node attribute updated at least, and use that.
-		NodeContainer.IterateNodesOfType<UInterchangeFactoryBaseNode>(
-			[&DisabledTranslatedNodes](const FString& NodeUid, UInterchangeFactoryBaseNode* FactoryNode)
-			{
-				// Handle standard factory nodes
-				{
-					TArray<FString> TargetTranslatedNodeUids;
-					FactoryNode->GetTargetNodeUids(TargetTranslatedNodeUids);
-
-					bool bRemovedNode = false;
-					for (const FString& TargetNode : TargetTranslatedNodeUids)
-					{
-						if (DisabledTranslatedNodes.Contains(TargetNode))
-						{
-							bRemovedNode = true;
-							FactoryNode->RemoveTargetNodeUid(TargetNode);
-						}
-					}
-
-					// We don't want to leave a factory node enabled without a target, as that may lead
-					// to some errors on the factories
-					if (bRemovedNode && FactoryNode->GetTargetNodeCount() == 0)
-					{
-						const bool bEnabled = false;
-						FactoryNode->SetEnabled(bEnabled);
-					}
-				}
-
-				// These nodes don't use the common "target" mechanism and store their mesh nodes separately...
-				// TODO: Will have to expand these to also handle geometry caches?
-				if (UInterchangeStaticMeshLodDataNode* LodDataNode = Cast<UInterchangeStaticMeshLodDataNode>(FactoryNode))
-				{
-					TArray<FString> TranslatedMeshNodeUids;
-					LodDataNode->GetMeshUids(TranslatedMeshNodeUids);
-
-					bool bRemovedNode = false;
-					for (const FString& MeshNodeUid : TranslatedMeshNodeUids)
-					{
-						if (DisabledTranslatedNodes.Contains(MeshNodeUid))
-						{
-							bRemovedNode = true;
-							LodDataNode->RemoveMeshUid(MeshNodeUid);
-						}
-					}
-
-					if (bRemovedNode && LodDataNode->GetMeshUidsCount() == 0)
-					{
-						const bool bEnabled = false;
-						LodDataNode->SetEnabled(bEnabled);
-					}
-				}
-				else if (UInterchangeSkeletalMeshLodDataNode* SkeletalNode = Cast<UInterchangeSkeletalMeshLodDataNode>(FactoryNode))
-				{
-					TArray<FString> TranslatedMeshNodeUids;
-					SkeletalNode->GetMeshUids(TranslatedMeshNodeUids);
-
-					bool bRemovedNode = false;
-					for (const FString& MeshNodeUid : TranslatedMeshNodeUids)
-					{
-						if (DisabledTranslatedNodes.Contains(MeshNodeUid))
-						{
-							bRemovedNode = true;
-							SkeletalNode->RemoveMeshUid(MeshNodeUid);
-						}
-					}
-
-					if (bRemovedNode && SkeletalNode->GetMeshUidsCount() == 0)
-					{
-						const bool bEnabled = false;
-						SkeletalNode->SetEnabled(bEnabled);
-					}
-				}
-			}
-		);
 	}
 
 	// Moves our primvar-compatible custom attributes from our flagged material instance translated nodes to the
@@ -564,8 +434,351 @@ namespace UE::InterchangeUsdPipeline::Private
 			}
 
 			// Disable the pseudoroot itself (we shouldn't have any asset node for it though)
-			NodeContainer.ReplaceNode(FactoryNodeUid, nullptr);
+			NodeContainer.RemoveFactoryNode(FactoryNodeUid);
 		}
+	}
+
+	/**
+	 * Collects all UInterchangeMeshNode instances that contribute to a given factory node.
+	 * For non-collapsed meshes this is typically a single mesh node. For collapsed meshes (via MeshBundleNode),
+	 * this returns all constituent mesh nodes in the bundle.
+	 */
+	void CollectContributingMeshNodes(
+		const UInterchangeFactoryBaseNode* FactoryNode,
+		const UInterchangeBaseNodeContainer* NodeContainer,
+		TArray<const UInterchangeMeshNode*>& OutMeshNodes
+	)
+	{
+		TArray<FString> TargetNodeUids;
+		FactoryNode->GetTargetNodeUids(TargetNodeUids);
+
+		for (const FString& TargetUid : TargetNodeUids)
+		{
+			const UInterchangeBaseNode* TargetNode = NodeContainer->GetNode(TargetUid);
+			if (!TargetNode)
+			{
+				continue;
+			}
+
+			if (const UInterchangeMeshNode* MeshNode = Cast<const UInterchangeMeshNode>(TargetNode))
+			{
+				OutMeshNodes.Add(MeshNode);
+			}
+			else if (const UInterchangeMeshBundleNode* BundleNode = Cast<const UInterchangeMeshBundleNode>(TargetNode))
+			{
+				TArray<FString> BundleMeshNodeUids;
+				BundleNode->GetMeshNodeUids(BundleMeshNodeUids);
+				for (const FString& MeshNodeUid : BundleMeshNodeUids)
+				{
+					if (const UInterchangeMeshNode* InnerMeshNode = Cast<const UInterchangeMeshNode>(NodeContainer->GetNode(MeshNodeUid)))
+					{
+						OutMeshNodes.Add(InnerMeshNode);
+					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * Helper: tries to read a user-defined attribute of type T from a mesh node.
+	 * Returns true if the attribute was authored and its value is placed in OutValue.
+	 */
+	template<typename T>
+	bool TryGetBuildSettingUserAttribute(const UInterchangeMeshNode* MeshNode, const FString& AttributeName, T& OutValue)
+	{
+		TOptional<FString> PayloadKey;
+		return UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute(MeshNode, AttributeName, OutValue, PayloadKey);
+	}
+
+	/**
+	 * Finds the first mesh node in the array that has any user-defined attribute with the given schema prefix
+	 * (e.g. "unreal:meshBuild:" or "unreal:nanite:"). Uses a single probe attribute to check.
+	 * If multiple mesh nodes have the schema, emits a divergence warning and returns the first one found.
+	 */
+	const UInterchangeMeshNode* FindMeshNodeWithSchema(
+		const TArray<const UInterchangeMeshNode*>& MeshNodes,
+		const FString& ProbeAttributeName,
+		const TCHAR* SchemaDisplayName
+	)
+	{
+		const UInterchangeMeshNode* FoundNode = nullptr;
+
+		for (const UInterchangeMeshNode* MeshNode : MeshNodes)
+		{
+			// Check if this mesh node has any attribute from this schema by probing one known attribute.
+			// We use GetUserDefinedAttribute_FString to check for existence of any type without needing the exact type.
+			TArray<FInterchangeUserDefinedAttributeInfo> AttributeInfos;
+			UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(MeshNode, AttributeInfos);
+
+			bool bHasSchemaAttribute = false;
+			for (const FInterchangeUserDefinedAttributeInfo& Info : AttributeInfos)
+			{
+				if (Info.Name.StartsWith(ProbeAttributeName))
+				{
+					bHasSchemaAttribute = true;
+					break;
+				}
+			}
+
+			if (bHasSchemaAttribute)
+			{
+				if (!FoundNode)
+				{
+					FoundNode = MeshNode;
+				}
+				else
+				{
+					UE_LOG(
+						LogInterchangeUSDPipeline,
+						Warning,
+						TEXT("Multiple mesh prims have %s applied when collapsing into a single static mesh. Using settings from the first prim encountered."),
+						SchemaDisplayName
+					);
+					return FoundNode;
+				}
+			}
+		}
+
+		return FoundNode;
+	}
+
+	/**
+	 * Transfers StaticMeshBuildSettingsAPI and NaniteBuildSettingsAPI user attributes from mesh nodes
+	 * to the corresponding factory node custom attributes.
+	 *
+	 * For each schema, finds the first contributing mesh node that has it applied and uses all
+	 * values from that node. If multiple mesh nodes have the same schema, a warning is emitted
+	 * and the first node's values are used.
+	 */
+	void TransferBuildSettingsToFactoryNodes(UInterchangeBaseNodeContainer& NodeContainer)
+	{
+		NodeContainer.IterateNodesOfType<UInterchangeStaticMeshFactoryNode>(
+			[&NodeContainer](const FString& NodeUid, UInterchangeStaticMeshFactoryNode* FactoryNode)
+			{
+				TArray<const UInterchangeMeshNode*> MeshNodes;
+				CollectContributingMeshNodes(FactoryNode, &NodeContainer, MeshNodes);
+
+				if (MeshNodes.IsEmpty())
+				{
+					return;
+				}
+
+				// StaticMeshBuildSettingsAPI: find the first mesh node with this schema
+				if (const UInterchangeMeshNode* BuildSettingsNode = FindMeshNodeWithSchema(MeshNodes, TEXT("unreal:meshBuild:"), *UnrealIdentifiers::StaticMeshBuildSettingsAPI))
+				{
+					bool BoolValue;
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:useMikkTSpace"), BoolValue))
+					{
+						FactoryNode->SetCustomUseMikkTSpace(BoolValue);
+					}
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:recomputeNormals"), BoolValue))
+					{
+						FactoryNode->SetCustomRecomputeNormals(BoolValue);
+					}
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:recomputeTangents"), BoolValue))
+					{
+						FactoryNode->SetCustomRecomputeTangents(BoolValue);
+					}
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:computeWeightedNormals"), BoolValue))
+					{
+						FactoryNode->SetCustomComputeWeightedNormals(BoolValue);
+					}
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:removeDegenerates"), BoolValue))
+					{
+						FactoryNode->SetCustomRemoveDegenerates(BoolValue);
+					}
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:useHighPrecisionTangentBasis"), BoolValue))
+					{
+						FactoryNode->SetCustomUseHighPrecisionTangentBasis(BoolValue);
+					}
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:useFullPrecisionUVs"), BoolValue))
+					{
+						FactoryNode->SetCustomUseFullPrecisionUVs(BoolValue);
+					}
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:buildReversedIndexBuffer"), BoolValue))
+					{
+						FactoryNode->SetCustomBuildReversedIndexBuffer(BoolValue);
+					}
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:generateLightmapUVs"), BoolValue))
+					{
+						FactoryNode->SetCustomGenerateLightmapUVs(BoolValue);
+					}
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:generateDistanceFieldAsIfTwoSided"), BoolValue))
+					{
+						FactoryNode->SetCustomGenerateDistanceFieldAsIfTwoSided(BoolValue);
+					}
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:supportFaceRemap"), BoolValue))
+					{
+						FactoryNode->SetCustomSupportFaceRemap(BoolValue);
+					}
+
+					int32 Int32Value;
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:minLightmapResolution"), Int32Value))
+					{
+						FactoryNode->SetCustomMinLightmapResolution(Int32Value);
+					}
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:srcLightmapIndex"), Int32Value))
+					{
+						FactoryNode->SetCustomSrcLightmapIndex(Int32Value);
+					}
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:dstLightmapIndex"), Int32Value))
+					{
+						FactoryNode->SetCustomDstLightmapIndex(Int32Value);
+					}
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:maxLumenMeshCards"), Int32Value))
+					{
+						FactoryNode->SetCustomMaxLumenMeshCards(Int32Value);
+					}
+
+					float FloatValue;
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:distanceFieldResolutionScale"), FloatValue))
+					{
+						FactoryNode->SetCustomDistanceFieldResolutionScale(FloatValue);
+					}
+
+					// buildScale3D is a float3 in USD, stored as FVector3f user attribute
+					FVector3f Vector3fValue;
+					if (TryGetBuildSettingUserAttribute(BuildSettingsNode, TEXT("unreal:meshBuild:buildScale3D"), Vector3fValue))
+					{
+						FactoryNode->SetCustomBuildScale3D(FVector(Vector3fValue));
+					}
+				}
+
+				// NaniteBuildSettingsAPI: find the first mesh node with this schema
+				if (const UInterchangeMeshNode* NaniteSettingsNode = FindMeshNodeWithSchema(MeshNodes, TEXT("unreal:nanite:"), *UnrealIdentifiers::NaniteBuildSettingsAPI))
+				{
+					bool BoolValue;
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:enabled"), BoolValue))
+					{
+						FactoryNode->SetCustomBuildNanite(BoolValue);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:explicitTangents"), BoolValue))
+					{
+						FactoryNode->SetCustomNaniteExplicitTangents(BoolValue);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:lerpUVs"), BoolValue))
+					{
+						FactoryNode->SetCustomNaniteLerpUVs(BoolValue);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:separable"), BoolValue))
+					{
+						FactoryNode->SetCustomNaniteSeparable(BoolValue);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:voxelNDF"), BoolValue))
+					{
+						FactoryNode->SetCustomNaniteVoxelNDF(BoolValue);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:voxelOpacity"), BoolValue))
+					{
+						FactoryNode->SetCustomNaniteVoxelOpacity(BoolValue);
+					}
+
+					int32 Int32Value;
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:positionPrecision"), Int32Value))
+					{
+						FactoryNode->SetCustomNanitePositionPrecision(Int32Value);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:normalPrecision"), Int32Value))
+					{
+						FactoryNode->SetCustomNaniteNormalPrecision(Int32Value);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:tangentPrecision"), Int32Value))
+					{
+						FactoryNode->SetCustomNaniteTangentPrecision(Int32Value);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:boneWeightPrecision"), Int32Value))
+					{
+						FactoryNode->SetCustomNaniteBoneWeightPrecision(Int32Value);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:targetMinimumResidencyInKB"), Int32Value))
+					{
+						FactoryNode->SetCustomNaniteTargetMinimumResidencyInKB(Int32Value);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:numRays"), Int32Value))
+					{
+						FactoryNode->SetCustomNaniteNumRays(Int32Value);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:voxelLevel"), Int32Value))
+					{
+						FactoryNode->SetCustomNaniteVoxelLevel(Int32Value);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:displacementUVChannel"), Int32Value))
+					{
+						FactoryNode->SetCustomNaniteDisplacementUVChannel(Int32Value);
+					}
+
+					float FloatValue;
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:keepPercentTriangles"), FloatValue))
+					{
+						FactoryNode->SetCustomNaniteKeepPercentTriangles(FloatValue);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:trimRelativeError"), FloatValue))
+					{
+						FactoryNode->SetCustomNaniteTrimRelativeError(FloatValue);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:fallbackPercentTriangles"), FloatValue))
+					{
+						FactoryNode->SetCustomNaniteFallbackPercentTriangles(FloatValue);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:fallbackRelativeError"), FloatValue))
+					{
+						FactoryNode->SetCustomNaniteFallbackRelativeError(FloatValue);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:maxEdgeLengthFactor"), FloatValue))
+					{
+						FactoryNode->SetCustomNaniteMaxEdgeLengthFactor(FloatValue);
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:rayBackUp"), FloatValue))
+					{
+						FactoryNode->SetCustomNaniteRayBackUp(FloatValue);
+					}
+
+					// Token/enum attributes: stored as FName by the USD type system, convert to int32 enum values
+					FName TokenValue;
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:shapePreservation"), TokenValue))
+					{
+						if (TokenValue == TEXT("None"))
+						{
+							FactoryNode->SetCustomNaniteShapePreservation((int32)EInterchangeNaniteShapePreservation::None);
+						}
+						else if (TokenValue == TEXT("PreserveArea"))
+						{
+							FactoryNode->SetCustomNaniteShapePreservation((int32)EInterchangeNaniteShapePreservation::PreserveArea);
+						}
+						else if (TokenValue == TEXT("Voxelize"))
+						{
+							FactoryNode->SetCustomNaniteShapePreservation((int32)EInterchangeNaniteShapePreservation::Voxelize);
+						}
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:generateFallback"), TokenValue))
+					{
+						if (TokenValue == TEXT("PlatformDefault"))
+						{
+							FactoryNode->SetCustomNaniteGenerateFallback((int32)EInterchangeNaniteGenerateFallback::PlatformDefault);
+						}
+						else if (TokenValue == TEXT("Enabled"))
+						{
+							FactoryNode->SetCustomNaniteGenerateFallback((int32)EInterchangeNaniteGenerateFallback::Enabled);
+						}
+					}
+					if (TryGetBuildSettingUserAttribute(NaniteSettingsNode, TEXT("unreal:nanite:fallbackTarget"), TokenValue))
+					{
+						if (TokenValue == TEXT("Auto"))
+						{
+							FactoryNode->SetCustomNaniteFallbackTarget((int32)EInterchangeNaniteFallbackTarget::Auto);
+						}
+						else if (TokenValue == TEXT("PercentTriangles"))
+						{
+							FactoryNode->SetCustomNaniteFallbackTarget((int32)EInterchangeNaniteFallbackTarget::PercentTriangles);
+						}
+						else if (TokenValue == TEXT("RelativeError"))
+						{
+							FactoryNode->SetCustomNaniteFallbackTarget((int32)EInterchangeNaniteFallbackTarget::RelativeError);
+						}
+					}
+				}
+			}
+		);
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -1355,7 +1568,7 @@ namespace UE::InterchangeUsdPipeline::Private
 
 		struct FUVKeyFunc : public BaseKeyFuncs<FVector2f, FVector2f>
 		{
-			static constexpr float Threshold = 0.00001;
+			static constexpr float Threshold = 0.00001f;
 
 			static FORCEINLINE KeyInitType GetSetKey(ElementInitType Element)
 			{
@@ -1386,7 +1599,7 @@ namespace UE::InterchangeUsdPipeline::Private
 
 				if (UVSet.Contains(UV))
 				{
-					UE_LOG(LogInterchangeUSDPipeline, Warning, TEXT("UVs are Overlapping"));
+					USD_LOG_USERWARNING(LOCTEXT("UVsOverlapping", "UVs are Overlapping"));
 					return true;
 				}
 
@@ -1409,8 +1622,7 @@ namespace UE::InterchangeUsdPipeline::Private
 }	 // namespace UE::InterchangeUsdPipeline::Private
 
 UInterchangeUsdPipeline::UInterchangeUsdPipeline()
-	: GeometryPurpose((int32)(EUsdPurpose::Default | EUsdPurpose::Proxy | EUsdPurpose::Render | EUsdPurpose::Guide))
-	, SubdivisionLevel(0)
+	: SubdivisionLevel(0)
 	, bImportPseudoRoot(true)
 	, bGeneratePrimvarCompatibleMaterials(true)
 {
@@ -1511,6 +1723,23 @@ void UInterchangeUsdPipeline::ExecutePostFactoryPipeline(
 #endif	  // USE_USD_SDK && WITH_EDITORONLY_DATA
 }
 
+void UInterchangeUsdPipeline::AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams)
+{
+	Super::AdjustSettingsForContext(ContextParams);
+
+#if WITH_EDITOR
+	static IConsoleVariable* MaxSubdivCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("USD.Subdiv.MaxSubdivLevel"));
+	const int32 MaxSubdivLevel = FMath::Max(MaxSubdivCvar ? MaxSubdivCvar->GetInt() : 6, 1);
+	const FString MaxSubdivLevelString = LexToString(MaxSubdivLevel);
+
+	if (FProperty* Property = StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UInterchangeUsdPipeline, SubdivisionLevel)))
+	{
+		Property->SetMetaData(TEXT("UIMax"), *MaxSubdivLevelString);
+		Property->SetMetaData(TEXT("ClampMax"), *MaxSubdivLevelString);
+	}
+#endif	  // WITH_EDITOR
+}
+
 void UInterchangeUsdPipeline::ExecutePipeline(
 	UInterchangeBaseNodeContainer* NodeContainer,
 	const TArray<UInterchangeSourceData*>& InSourceDatas,
@@ -1521,14 +1750,87 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 
 	Super::ExecutePipeline(NodeContainer, InSourceDatas, ContentBasePath);
 
+	if (!NodeContainer)
+	{
+		UE_LOGF(LogInterchangeUSDPipeline, Warning, "UInterchangeUSDPipeline: Cannot execute pre-import pipeline because NodeContrainer is null");
+		return;
+	}
+
+	const UUsdProjectSettings* UsdProjectSettings = GetDefault<UUsdProjectSettings>();
+	if (IInterchangeImportModule::Get().IsSubstrateEnabled() && UsdProjectSettings)
+	{
+		// Let's keep Vertex Color parent material for the moment (maybe we could instead set UseVertexColor in the parent material for Substrate?)
+		TMap<FString, FString> OldToNewMaterial = {
+			{UsdProjectSettings->ReferencePreviewSurfaceMaterial.ToString(), 						UsdProjectSettings->ReferenceSubstratePreviewSurfaceMaterial.ToString()},
+			{UsdProjectSettings->ReferencePreviewSurfaceTranslucentMaterial.ToString(), 			UsdProjectSettings->ReferenceSubstratePreviewSurfaceMaterial.ToString()},
+			{UsdProjectSettings->ReferencePreviewSurfaceTwoSidedMaterial.ToString(), 				UsdProjectSettings->ReferenceSubstratePreviewSurfaceMaterial.ToString()},
+			{UsdProjectSettings->ReferencePreviewSurfaceTranslucentTwoSidedMaterial.ToString(), 	UsdProjectSettings->ReferenceSubstratePreviewSurfaceMaterial.ToString()},
+			{UsdProjectSettings->ReferencePreviewSurfaceVTMaterial.ToString(), 						UsdProjectSettings->ReferenceSubstratePreviewSurfaceVTMaterial.ToString()},
+			{UsdProjectSettings->ReferencePreviewSurfaceTwoSidedVTMaterial.ToString(), 				UsdProjectSettings->ReferenceSubstratePreviewSurfaceVTMaterial.ToString()},
+			{UsdProjectSettings->ReferencePreviewSurfaceTranslucentVTMaterial.ToString(), 			UsdProjectSettings->ReferenceSubstratePreviewSurfaceVTMaterial.ToString()},
+			{UsdProjectSettings->ReferencePreviewSurfaceTranslucentTwoSidedVTMaterial.ToString(), 	UsdProjectSettings->ReferenceSubstratePreviewSurfaceVTMaterial.ToString()},
+		};
+
+		NodeContainer->IterateNodesOfType<UInterchangeMaterialInstanceNode>(
+			[NodeContainer, &OldToNewMaterial](const FString& NodeUID, UInterchangeMaterialInstanceNode* MaterialInstanceNode)
+			{
+				// We can have a parent material that comes from a ShaderGraphNode (for example a TwoSided instance created based on the ShaderGraph),
+				// in that case it's not a UsdPreviewSurface
+				bool bShaderGaphParent = false;
+				MaterialInstanceNode->GetBooleanAttribute(UE::Interchange::USD::UsdMaterialInstanceFromShaderGraph, bShaderGaphParent);
+				if (bShaderGaphParent)
+				{
+					return;
+				}
+
+				FString ParentPath;
+				if (!MaterialInstanceNode->GetCustomParent(ParentPath))
+				{
+					return;
+				}
+
+				FString* NewParentPath = OldToNewMaterial.Find(ParentPath);
+				if (!NewParentPath)
+				{
+					return;
+				}
+
+				const FString FactoryNodeUID = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(NodeUID);
+				if (UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode = Cast<UInterchangeMaterialInstanceFactoryNode>(NodeContainer->GetFactoryNode(FactoryNodeUID)))
+				{
+					MaterialInstanceFactoryNode->SetCustomParent(*NewParentPath);
+
+					if (int32 Value; MaterialInstanceNode->GetInt32Attribute(UE::Interchange::USD::UsdReferenceMaterialProperties, Value))
+					{
+						EUsdReferenceMaterialProperties Properties = static_cast<EUsdReferenceMaterialProperties>(Value);
+
+						if (EnumHasAnyFlags(Properties, EUsdReferenceMaterialProperties::Translucent))
+						{
+							MaterialInstanceFactoryNode->SetCustomBlendMode(EBlendMode::BLEND_TranslucentGreyTransmittance);
+						}
+
+						if (EnumHasAnyFlags(Properties, EUsdReferenceMaterialProperties::TwoSided))
+						{
+							MaterialInstanceFactoryNode->SetCustomTwoSided(true);
+						}
+
+						FString DisplacementTexture;
+						float Displacement;
+						if (MaterialInstanceNode->GetFloatAttribute(TEXT("Displacement"), Displacement) ||
+							MaterialInstanceNode->GetTextureParameterValue(TEXT("DisplacementTexture"), DisplacementTexture))
+						{
+							MaterialInstanceFactoryNode->SetCustomEnableTessellation(true);
+						}
+					}
+				}
+			});
+	}
+
 #if USE_USD_SDK
 	if (!NodeContainer)
 	{
 		return;
 	}
-
-	DisableNodesBasedOnGeometryPurpose(*NodeContainer, (EUsdPurpose)GeometryPurpose);
-
 	MoveCustomAttributesToMaterialFactoryNodes(*NodeContainer);
 
 	ProcessVolumeNodes(*NodeContainer);
@@ -1539,6 +1841,8 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 	}
 
 	ProcessMeshNodes(NodeContainer, bGeneratePrimvarCompatibleMaterials, ImportPrimvars, SubdivisionLevel);
+
+	TransferBuildSettingsToFactoryNodes(*NodeContainer);
 #endif	  // USE_USD_SDK
 }
 
@@ -1548,3 +1852,5 @@ bool UInterchangeUsdPipeline::CanExecuteOnAnyThread(EInterchangePipelineTask Pip
 	// a separate USDGameThreadPipeline?
 	return false;
 }
+
+#undef LOCTEXT_NAMESPACE

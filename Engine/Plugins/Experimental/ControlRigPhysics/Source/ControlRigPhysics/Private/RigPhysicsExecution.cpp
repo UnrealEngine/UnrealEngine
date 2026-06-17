@@ -1,205 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigPhysicsExecution.h"
-#include "RigPhysicsSimulation.h"
-#include "RigPhysicsBodyComponent.h"
 #include "RigPhysicsJointComponent.h"
-#include "RigPhysicsSolverComponent.h"
 #include "RigPhysicsControlComponent.h"
+#include "RigPhysicsSolver.h"
+#include "ControlRigPhysicsModule.h"
 
 #include "Rigs/RigHierarchyController.h"
 #include "Units/RigUnitContext.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
-#include "ControlRigPhysicsModule.h"
+#include "ControlRig.h"
 
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
-#include "ControlRig.h"
-#if WITH_EDITOR
-#include "RigVMModel/RigVMController.h"
-#include "ControlRigBlueprintLegacy.h"
-#endif
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsExecution)
-
-TAutoConsoleVariable<int> CVarControlRigPhysicsVisualizationOverride(
-	TEXT("ControlRig.Physics.VisualizationOveride"), -1,
-	TEXT("-1 uses the Step Physics Solver setting, 0 forces visualization to be disabled, 1 forces it to be enabled."));
-
-TAutoConsoleVariable<int> CVarControlRigPhysicsEnableStepSolver(
-	TEXT("ControlRig.Physics.EnableStepSolver"), 1,
-	TEXT("Setting to zero disables stepping the solver"));
-
-
-//======================================================================================================================
-FRigUnit_AddPhysicsSolver_Execute()
-{
-	if (!ExecuteContext.Hierarchy)
-	{
-		return;
-	}
-
-	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
-	{
-		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("AddPhysicsSolver can only be used during Setup"));
-	}
-
-	if (URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController())
-	{
-		FRigHierarchyControllerInstructionBracket InstructionBracket(
-			Controller, ExecuteContext.GetInstructionIndex());
-		PhysicsSolverComponentKey = Controller->AddComponent(
-			FRigPhysicsSolverComponent::StaticStruct(), TEXT("PhysicsSolver"), Owner);
-		if (PhysicsSolverComponentKey.IsValid())
-		{
-			if (FRigPhysicsSolverComponent* Component = Cast<FRigPhysicsSolverComponent>(
-				ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)))
-			{
-				Component->SolverSettings = SolverSettings;
-				Component->SimulationSpaceSettings = SimulationSpaceSettings;
-			}
-		}
-	}
-}
-
-//======================================================================================================================
-FRigUnit_TrackInputPose_Execute()
-{
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
-	if (!ExecuteContext.Hierarchy)
-	{
-		return;
-	}
-	if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)))
-	{
-		if (bForceNumberOfFrames)
-		{
-			SolverComponent->TrackInputCounter = NumberOfFrames;
-		}
-		else
-		{
-			SolverComponent->TrackInputCounter = FMath::Max(SolverComponent->TrackInputCounter, NumberOfFrames);
-		}
-	}
-}
-
-//======================================================================================================================
-FRigUnit_StepPhysicsSolver_Execute()
-{
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
-	if (!ExecuteContext.Hierarchy)
-	{
-		return;
-	}
-	if (CVarControlRigPhysicsEnableStepSolver.GetValueOnAnyThread() <= 0)
-	{
-		return;
-	}
-	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
-	if (UControlRig* ControlRig = Cast<UControlRig>(Hierarchy.GetOuter()))
-	{
-		if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
-			Hierarchy.FindComponent(PhysicsSolverComponentKey)))
-		{
-			FRigPhysicsSimulation* PhysicsSimulation = Cast<FRigPhysicsSimulation>(
-				ControlRig->GetPhysicsSimulation(PhysicsSolverComponentKey));
-
-			// Make the solver and instantiate if necessary
-			if (!PhysicsSimulation)
-			{
-				TSharedPtr<FRigPhysicsSimulation> NewPhysicsSimulation = MakeShared<FRigPhysicsSimulation>(
-					FName(ControlRig->GetName()));
-
-				if (ControlRig->RegisterPhysicsSimulation(NewPhysicsSimulation, PhysicsSolverComponentKey))
-				{
-					NewPhysicsSimulation->Instantiate(ExecuteContext, Hierarchy, SolverComponent);
-				}
-				PhysicsSimulation = NewPhysicsSimulation.Get();
-			}
-
-			if (PhysicsSimulation)
-			{
-				const USceneComponent* OwningSceneComponent = ControlRig->GetOwningSceneComponent();
-				const AActor* OwningActorPtr = OwningSceneComponent ? OwningSceneComponent->GetOwner() : nullptr;
-
-				PhysicsSimulation->StepSimulation(
-					ControlRig->GetWorld(), OwningActorPtr, ExecuteContext, Hierarchy, SolverComponent, 
-					DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha);
-				int32 VisualizationOverride = CVarControlRigPhysicsVisualizationOverride.GetValueOnAnyThread();
-				if (VisualizationOverride == 1 || 
-					(VisualizationOverride < 0 && VisualizationSettings.bEnableVisualization))
-				{
-					PhysicsSimulation->Draw(
-						ExecuteContext.GetDrawInterface(), SolverComponent->SolverSettings,
-						VisualizationSettings, ExecuteContext.GetWorld());
-				}
-			}
-		}
-	}
-}
-
-//======================================================================================================================
-FRigUnit_SetPhysicsSolverSimulationSpaceSettings_Execute()
-{
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
-	if (!ExecuteContext.Hierarchy)
-	{
-		return;
-	}
-	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
-	if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
-		Hierarchy.FindComponent(PhysicsSolverComponentKey)))
-	{
-		SolverComponent->SimulationSpaceSettings = SimulationSpaceSettings;
-	}
-}
-
-//======================================================================================================================
-FRigUnit_SetPhysicsSolverExternalVelocity_Execute()
-{
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
-	if (!ExecuteContext.Hierarchy)
-	{
-		return;
-	}
-	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
-	if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
-		Hierarchy.FindComponent(PhysicsSolverComponentKey)))
-	{
-		SolverComponent->SimulationSpaceSettings.ExternalLinearVelocity = ExternalLinearVelocity;
-		SolverComponent->SimulationSpaceSettings.ExternalAngularVelocity = ExternalAngularVelocity;
-		SolverComponent->SimulationSpaceSettings.ExternalTurbulenceVelocity = ExternalTurbulenceVelocity;
-	}
-}
-
-//======================================================================================================================
-FRigUnit_InstantiatePhysics_Execute()
-{
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
-	if (!ExecuteContext.Hierarchy)
-	{
-		return;
-	}
-	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
-	if (UControlRig* ControlRig = Cast<UControlRig>(Hierarchy.GetOuter()))
-	{
-		if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
-			ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)))
-		{
-			TSharedPtr<FRigPhysicsSimulation> PhysicsSimulation = MakeShared<FRigPhysicsSimulation>(
-				FName(ControlRig->GetName()));
-
-			if (ControlRig->RegisterPhysicsSimulation(PhysicsSimulation, PhysicsSolverComponentKey))
-			{
-				PhysicsSimulation->Instantiate(ExecuteContext, Hierarchy, SolverComponent);
-			}
-		}
-	}
-}
 
 //======================================================================================================================
 FRigUnit_AddPhysicsComponents_Execute()
@@ -212,6 +29,7 @@ FRigUnit_AddPhysicsComponents_Execute()
 	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("AddPhysicsComponents can only be used during Setup"));
+		return;
 	}
 
 	if (URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController())
@@ -249,6 +67,7 @@ FRigUnit_AddPhysicsComponents_Execute()
 						Component->ChildBodyComponentKey = PhysicsBodyComponentKey;
 						Component->JointData = JointData;
 						Component->DriveData = DriveData;
+						Component->DirtyFlags |= ERigPhysicsJointComponentDirtyFlags::All;
 					}
 				}
 			}
@@ -320,6 +139,35 @@ static void SetUpJointData(
 }
 
 //======================================================================================================================
+static FRigComponentKey FindPhysicsBodyComponentWithSolver(
+	const URigHierarchy* Hierarchy, const FRigElementKey& ElementKey, const FRigComponentKey& SolverKey)
+{
+	// Note that our owning element might have multiple bodies, and we can't be sure of the name. So
+	// look for one that has the same solver as us - there should only be one of those.
+	const TArray<FRigComponentKey> CandidateBodyComponentKeys =
+		Hierarchy->GetComponentKeys(ElementKey);
+	if (const FRigComponentKey* CC = CandidateBodyComponentKeys.FindByPredicate(
+		[SolverKey, &Hierarchy](const FRigComponentKey& Other) {
+			if (const FRigPhysicsBodyComponent* PBC = Cast<FRigPhysicsBodyComponent>(
+				Hierarchy->FindComponent(Other)))
+			{
+				if (PBC->BodySolverSettings.bUseAutomaticSolver ||
+					PBC->BodySolverSettings.PhysicsSolverComponentKey == SolverKey)
+				{
+					return true;
+				}
+			}
+			return false;
+		}))
+	{
+		return *CC;
+	}
+
+	return FRigComponentKey();
+
+}
+
+//======================================================================================================================
 FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
@@ -332,6 +180,14 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("InstantiateFromPhysicsAsset can only be used during Setup"));
 		return;
 	}
+
+	// The construction event can be re-entered in preview without re-instantiating the unit, so
+	// wipe any output arrays from prior runs before we start appending fresh keys.
+	PhysicsBodyComponentKeys.Reset();
+	PhysicsJointComponentKeys.Reset();
+	SimSpaceControlComponentKeys.Reset();
+	ParentSpaceControlComponentKeys.Reset();
+
 	if (!PhysicsAsset)
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("InstantiateFromPhysicsAsset needs a valid physics asset"));
@@ -356,88 +212,188 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 			continue;
 		}
 
+		// If this flag is set then it means the body under consideration is a helper body - a
+		// kinematic one that is not in BonesToUse, but is needed to support the bodies we should be creating.
+		bool bNeedBodyAsHelper = false;
+
 		// Check we can use this based on the bone name
-		FName BoneName = SkeletalBodySetup->BoneName;
-		FRigElementKey OwnerElementKey(BoneName, ERigElementType::Bone);
+		const FName BoneName = SkeletalBodySetup->BoneName;
+		const FRigElementKey OwnerElementKey(BoneName, ERigElementType::Bone);
 		if (!ExecuteContext.Hierarchy->Find(OwnerElementKey))
 		{
 			continue;
 		}
 		if (!BonesToUse.IsEmpty() && BonesToUse.Find(OwnerElementKey) == INDEX_NONE)
 		{
-			continue;
+			if (bMakeHelperBodies)
+			{
+				// Whilst this bone isn't in the list of bones to use, it may be connected via a
+				// constraint (physics joint) to a bone that is in use. If we find that this is the
+				// case, we can make a kinematic body for it (flagged as a helper body) so that
+				// we're able to form joints and controls between it and bodies that are in BonesToUse.
+
+				// TODO this nested O(N) search is not ideal
+				for (const TObjectPtr<UPhysicsConstraintTemplate>& ConstraintTemplate : PhysicsAsset->ConstraintSetup)
+				{
+					if (!ConstraintTemplate)
+					{
+						continue;
+					}
+					FConstraintInstance& ConstraintInstance = ConstraintTemplate->DefaultInstance;
+					const FName ChildBoneName = ConstraintInstance.ConstraintBone1;
+					const FName ParentBoneName = ConstraintInstance.ConstraintBone2;
+
+					if (BoneName == ParentBoneName &&
+						ExecuteContext.Hierarchy->Find(FRigElementKey(ChildBoneName, ERigElementType::Bone)) &&
+						BonesToUse.Find(FRigElementKey(ChildBoneName, ERigElementType::Bone)) != INDEX_NONE)
+					{
+						bNeedBodyAsHelper = true;
+						break;
+					}
+
+					// Constraints can also be set up in the other order (though less commonly)
+					if (BoneName == ChildBoneName &&
+						ExecuteContext.Hierarchy->Find(FRigElementKey(ParentBoneName, ERigElementType::Bone)) &&
+						BonesToUse.Find(FRigElementKey(ParentBoneName, ERigElementType::Bone)) != INDEX_NONE)
+					{
+						bNeedBodyAsHelper = true;
+						break;
+					}
+				}
+
+				if (!bNeedBodyAsHelper)
+				{
+					continue;
+				}
+			}
+			else
+			{
+				continue;
+			}
 		}
 
-		// Collision
-		FRigPhysicsCollision Collision;
-		const FKAggregateGeom& AggGeom = SkeletalBodySetup->AggGeom;
-		for (const FKBoxElem& BoxElem : AggGeom.BoxElems)
-		{
-			FTransform TM(BoxElem.Rotation, BoxElem.Center);
-			FRigPhysicsCollisionBox Box(TM, FVector(BoxElem.X, BoxElem.Y, BoxElem.Z));
-			SetCommonProperties(Box, BoxElem);
-			Collision.Boxes.Add(Box);
-		}
-		for (const FKSphereElem& SphereElem : AggGeom.SphereElems)
-		{
-			FTransform TM(SphereElem.Center);
-			FRigPhysicsCollisionSphere Sphere(TM, SphereElem.Radius);
-			SetCommonProperties(Sphere, SphereElem);
-			Collision.Spheres.Add(Sphere);
-		}
-		for (const FKSphylElem& SphylElem : AggGeom.SphylElems)
-		{
-			FTransform TM(SphylElem.Rotation, SphylElem.Center);
-			FRigPhysicsCollisionCapsule Capsule(TM, SphylElem.Radius, SphylElem.Length);
-			SetCommonProperties(Capsule, SphylElem);
-			Collision.Capsules.Add(Capsule);
-		}
+		// This is the body component that we will (one of):
+		// * Make from scratch
+		// * Re-use, but update
+		// * Re-use as-is
 
-		const UPhysicalMaterial* Material = SkeletalBodySetup->GetPhysMaterial();
-		Material = Material ? Material : GetDefault<UPhysicalMaterial>();
-		if (Material)
+		// Note that this will return an invalid key if an existing body component can't be found
+		FRigComponentKey PhysicsBodyComponentKey = FindPhysicsBodyComponentWithSolver(
+			ExecuteContext.Hierarchy, OwnerElementKey, PhysicsSolverComponentKey);
+
+		// Note that the body (PhysicsBodyComponentKey) might exist, but even then it might have
+		// been created as a helper. In that case, we don't need to recreate it, but we do need to
+		// overwrite its properties.
+
+		// If the key is not valid, we will make the body. But we also need to decide if we will
+		// overwrite the collision/dynamics properties, and whether we force it to be kinematic.
+
+		// Need helper      Key Valid       Make body   Overwrite properties   Force kinematic
+		// 0                0               1           1                      0
+		// 0                1               0           1                      0
+		// 1                0               1           1                      1
+		// 1                1               0           0                      0
+
+		if (!(PhysicsBodyComponentKey.IsValid() && bNeedBodyAsHelper))
 		{
-			Collision.Material.Friction = FMath::Max(Material->Friction, Material->StaticFriction);
-			Collision.Material.Restitution = Material->Restitution;
-			Collision.Material.FrictionCombineMode = (ERigPhysicsCombineMode) 
-				Material->FrictionCombineMode.GetValue();
-			Collision.Material.RestitutionCombineMode = (ERigPhysicsCombineMode) 
-				Material->RestitutionCombineMode.GetValue();
-		}
+			FRigPhysicsCollision Collision;
+			FRigPhysicsDynamics Dynamics;
+			FPhysicsControlModifierData BodyData;
 
-		// Dynamics
-		FRigPhysicsDynamics Dynamics;
-		Dynamics.MassOverride = SkeletalBodySetup->CalculateMass();
-		Dynamics.LinearDamping = SkeletalBodySetup->DefaultInstance.LinearDamping;
-		Dynamics.AngularDamping = SkeletalBodySetup->DefaultInstance.AngularDamping;
-		Dynamics.CentreOfMassNudge = SkeletalBodySetup->DefaultInstance.COMNudge;
+			// Collision
+			const FKAggregateGeom& AggGeom = SkeletalBodySetup->AggGeom;
+			for (const FKBoxElem& BoxElem : AggGeom.BoxElems)
+			{
+				FTransform TM(BoxElem.Rotation, BoxElem.Center);
+				FRigPhysicsCollisionBox Box(TM, FVector(BoxElem.X, BoxElem.Y, BoxElem.Z));
+				SetCommonProperties(Box, BoxElem);
+				Collision.Boxes.Add(Box);
+			}
+			for (const FKSphereElem& SphereElem : AggGeom.SphereElems)
+			{
+				FTransform TM(SphereElem.Center);
+				FRigPhysicsCollisionSphere Sphere(TM, SphereElem.Radius);
+				SetCommonProperties(Sphere, SphereElem);
+				Collision.Spheres.Add(Sphere);
+			}
+			for (const FKSphylElem& SphylElem : AggGeom.SphylElems)
+			{
+				FTransform TM(SphylElem.Rotation, SphylElem.Center);
+				FRigPhysicsCollisionCapsule Capsule(TM, SphylElem.Radius, SphylElem.Length);
+				SetCommonProperties(Capsule, SphylElem);
+				Collision.Capsules.Add(Capsule);
+			}
+			for (const FKConvexElem& ConvexElem : AggGeom.ConvexElems)
+			{
+				FRigPhysicsCollisionConvex Convex(ConvexElem.GetTransform(), ConvexElem.VertexData);
+				SetCommonProperties(Convex, ConvexElem);
+				Collision.Convexes.Add(Convex);
+			}
 
-		// Body Data
-		FPhysicsControlModifierData BodyData;
-		BodyData.MovementType =
-			SkeletalBodySetup->PhysicsType == EPhysicsType::PhysType_Simulated ?
-			EPhysicsMovementType::Simulated : EPhysicsMovementType::Kinematic;
-		BodyData.CollisionType =
-			SkeletalBodySetup->CollisionReponse == EBodyCollisionResponse::BodyCollision_Enabled ?
-			ECollisionEnabled::PhysicsOnly : ECollisionEnabled::NoCollision;
+			const UPhysicalMaterial* Material = SkeletalBodySetup->GetPhysMaterial();
+			Material = Material ? Material : GetDefault<UPhysicalMaterial>();
+			if (Material)
+			{
+				Collision.Material.Friction = FMath::Max(Material->Friction, Material->StaticFriction);
+				Collision.Material.Restitution = Material->Restitution;
+				Collision.Material.FrictionCombineMode = (ERigPhysicsCombineMode)
+					Material->FrictionCombineMode.GetValue();
+				Collision.Material.RestitutionCombineMode = (ERigPhysicsCombineMode)
+					Material->RestitutionCombineMode.GetValue();
+			}
 
-		// Add the component
-		FRigComponentKey PhysicsBodyComponentKey = Controller->AddComponent(
-			FRigPhysicsBodyComponent::StaticStruct(), TEXT("PhysicsBody"), OwnerElementKey);
-		if (FRigPhysicsBodyComponent* Component = Cast<FRigPhysicsBodyComponent>(
-			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
+			// Dynamics
+			Dynamics.MassOverride = SkeletalBodySetup->CalculateMass();
+			Dynamics.LinearDamping = SkeletalBodySetup->DefaultInstance.LinearDamping;
+			Dynamics.AngularDamping = SkeletalBodySetup->DefaultInstance.AngularDamping;
+			Dynamics.CentreOfMassNudge = SkeletalBodySetup->DefaultInstance.COMNudge;
+
+			// Body Data
+			BodyData.MovementType =
+				SkeletalBodySetup->PhysicsType == EPhysicsType::PhysType_Simulated ?
+				EPhysicsMovementType::Simulated : EPhysicsMovementType::Kinematic;
+			BodyData.CollisionType =
+				SkeletalBodySetup->CollisionReponse == EBodyCollisionResponse::BodyCollision_Enabled ?
+				ECollisionEnabled::PhysicsOnly : ECollisionEnabled::NoCollision;
+			BodyData.bEnableCCD = SkeletalBodySetup->DefaultInstance.bUseCCD;
+
+			if (bNeedBodyAsHelper)
+			{
+				BodyData.MovementType = EPhysicsMovementType::Kinematic;
+				BodyData.CollisionType = ECollisionEnabled::NoCollision;
+			}
+
+			// Add the component if necessary
+			if (!PhysicsBodyComponentKey.IsValid())
+			{
+				PhysicsBodyComponentKey = Controller->AddComponent(
+					FRigPhysicsBodyComponent::StaticStruct(), TEXT("PhysicsBody"), OwnerElementKey);
+			}
+
+			// Update the component's properties
+			if (FRigPhysicsBodyComponent* Component = Cast<FRigPhysicsBodyComponent>(
+				ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
+			{
+				Component->BodySolverSettings.PhysicsSolverComponentKey = PhysicsSolverComponentKey;
+				Component->BodySolverSettings.bUseAutomaticSolver = bUseAutomaticSolver;
+				Component->Dynamics = Dynamics;
+				Component->BodyData = BodyData;
+				Component->Collision = Collision;
+
+				BoneToBodyComponentKeyMap.Add(BoneName, PhysicsBodyComponentKey);
+				if (!bNeedBodyAsHelper)
+				{
+					PhysicsBodyComponentKeys.Add(PhysicsBodyComponentKey);
+				}
+			}
+		} // Creating or updating the body
+		else
 		{
-			Component->BodySolverSettings.PhysicsSolverComponentKey = PhysicsSolverComponentKey;
-			Component->BodySolverSettings.bUseAutomaticSolver = bUseAutomaticSolver;
-			Component->Dynamics = Dynamics;
-			Component->BodyData = BodyData;
-			Component->Collision = Collision;
-
 			BoneToBodyComponentKeyMap.Add(BoneName, PhysicsBodyComponentKey);
-			PhysicsBodyComponentKeys.Add(PhysicsBodyComponentKey);
 		}
 
-		if (bAddSimSpaceControl)
+		// Sim Space control
+		if (bAddSimSpaceControl && !bNeedBodyAsHelper)
 		{
 			FRigComponentKey SimSpaceControlComponentKey = Controller->AddComponent(
 				FRigPhysicsControlComponent::StaticStruct(),
@@ -453,8 +409,13 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 			}
 		}
 
-		if (bAddParentSpaceControl)
+		// Parent space control
+		if (bAddParentSpaceControl && !bNeedBodyAsHelper)
 		{
+			// Note that we create a parent-space control for every body - even the root-most body.
+			// This shouldn't be a problem because we'll set bUseParentBodyAsDefault, and when the
+			// control is instantiated, this will be used to distinguish between a genuine sim-space
+			// control, and a parent-space control where there is no parent body.
 			FRigComponentKey ParentSpaceControlComponentKey = Controller->AddComponent(
 				FRigPhysicsControlComponent::StaticStruct(),
 				TEXT("ParentSpaceControl"), PhysicsBodyComponentKey.ElementKey);
@@ -471,8 +432,12 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 	} // Loop over SkeletalBodySetup
 
 	// Now bodies are created we can handle no-collision
+	//
+	// TODO Note that this is a loop over the whole collision table in the physics asset -
+	// even if we are just pulling out a small number of bones from it. It could potentially be
+	// quite expensive, especially as once we have a pair of bones, we need to iterate further to
+	// decide whether to keep the pair (especially as we don't want to make duplicates).
 	const TMap<FRigidBodyIndexPair, bool>& CollisionDisableTable = PhysicsAsset->CollisionDisableTable;
-
 	for (const TPair<FRigidBodyIndexPair, bool>& PairPair : CollisionDisableTable)
 	{
 		if (!PairPair.Value)
@@ -487,17 +452,46 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 				{
 					const FName BoneName1 = PhysicsAsset->SkeletalBodySetups[I1]->BoneName;
 					const FName BoneName2 = PhysicsAsset->SkeletalBodySetups[I2]->BoneName;
+					bool bInclude1 = (BoneToBodyComponentKeyMap.Find(BoneName1) != nullptr);
+					bool bInclude2 = (BoneToBodyComponentKeyMap.Find(BoneName2) != nullptr);
 
-					if (FRigComponentKey* BodyComponentKey1 = BoneToBodyComponentKeyMap.Find(BoneName1))
+					if (bInclude1 || bInclude2)
 					{
-						if (FRigPhysicsBodyComponent* Component = Cast<FRigPhysicsBodyComponent>(
-							ExecuteContext.Hierarchy->FindComponent(*BodyComponentKey1)))
-
-						if (FRigComponentKey* BodyComponentKey2 = BoneToBodyComponentKeyMap.Find(BoneName2))
+						// If the user instantiates from the same physics asset multiple times, for
+						// different limbs, and bodies from one limb are set to not collide with the
+						// other limbs, then during the first limb processing, the other limb bodies
+						// won't exist yet. We don't try to register the no-collision no - we wait
+						// until the second (etc) limbs are created.
+						//
+						// TODO We could skip a lot of these checks/loops if we're creating
+						// from the whole physics asset - i.e. it might be worth having an
+						// alternative path for that.
+						FRigComponentKey BodyComponentKey1 = FindPhysicsBodyComponentWithSolver(
+							ExecuteContext.Hierarchy, 
+							FRigElementKey(BoneName1, ERigElementType::Bone), 
+							PhysicsSolverComponentKey);
+						if (BodyComponentKey1.IsValid())
 						{
-							if (ExecuteContext.Hierarchy->FindComponent(*BodyComponentKey2))
+							FRigComponentKey BodyComponentKey2 = FindPhysicsBodyComponentWithSolver(
+								ExecuteContext.Hierarchy,
+								FRigElementKey(BoneName2, ERigElementType::Bone),
+								PhysicsSolverComponentKey);
+							if (BodyComponentKey2.IsValid())
 							{
-								Component->NoCollisionBodies.Add(*BodyComponentKey2);
+								FRigPhysicsBodyComponent* Component1 = Cast<FRigPhysicsBodyComponent>(
+									ExecuteContext.Hierarchy->FindComponent(BodyComponentKey1));
+								FRigPhysicsBodyComponent* Component2 = Cast<FRigPhysicsBodyComponent>(
+									ExecuteContext.Hierarchy->FindComponent(BodyComponentKey2));
+								// It probably doesn't really matter, but add the no-collision to
+								// the component we're actually working with
+								if (bInclude1 && Component1)
+								{
+									Component1->NoCollisionBodies.AddUnique(BodyComponentKey2);
+								}
+								else if (Component2)
+								{
+									Component2->NoCollisionBodies.AddUnique(BodyComponentKey1);
+								}
 							}
 						}
 					}
@@ -509,7 +503,7 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 	// Physics Joints
 	if (bEnableJoints)
 	{
-		for (TObjectPtr<UPhysicsConstraintTemplate>& ConstraintTemplate : PhysicsAsset->ConstraintSetup)
+		for (const TObjectPtr<UPhysicsConstraintTemplate>& ConstraintTemplate : PhysicsAsset->ConstraintSetup)
 		{
 			if (!ConstraintTemplate)
 			{
@@ -565,6 +559,7 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 					Component->DriveData = DriveData;
 					Component->ParentBodyComponentKey = *ParentBodyComponentKey;
 					Component->ChildBodyComponentKey = *ChildBodyComponentKey;
+					Component->DirtyFlags |= ERigPhysicsJointComponentDirtyFlags::All;
 
 					PhysicsJointComponentKeys.Add(PhysicsJointComponentKey);
 				}
@@ -586,6 +581,12 @@ FRigUnit_HierarchyImportCollisionFromPhysicsAsset_Execute()
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("InstantiateFromPhysicsAsset can only be used during Setup"));
 		return;
 	}
+
+	// The construction event can be re-entered in preview without re-instantiating the unit, so
+	// wipe any output arrays from prior runs before we start appending fresh keys.
+	BoneKeys.Reset();
+	PhysicsBodyComponentKeys.Reset();
+
 	if (!PhysicsAsset)
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("InstantiateFromPhysicsAsset needs a valid physics asset"));
@@ -644,6 +645,12 @@ FRigUnit_HierarchyImportCollisionFromPhysicsAsset_Execute()
 				SetCommonProperties(Capsule, SphylElem);
 				Collision.Capsules.Add(Capsule);
 			}
+			for (const FKConvexElem& ConvexElem : AggGeom.ConvexElems)
+			{
+				FRigPhysicsCollisionConvex Convex(ConvexElem.GetTransform(), ConvexElem.VertexData);
+				SetCommonProperties(Convex, ConvexElem);
+				Collision.Convexes.Add(Convex);
+			}
 
 			const UPhysicalMaterial* Material = SkeletalBodySetup->GetPhysMaterial();
 			Material = Material ? Material : GetDefault<UPhysicalMaterial>();
@@ -669,6 +676,7 @@ FRigUnit_HierarchyImportCollisionFromPhysicsAsset_Execute()
 			BodyData.CollisionType =
 				SkeletalBodySetup->CollisionReponse == EBodyCollisionResponse::BodyCollision_Enabled ?
 				ECollisionEnabled::PhysicsOnly : ECollisionEnabled::NoCollision;
+			BodyData.bEnableCCD = SkeletalBodySetup->DefaultInstance.bUseCCD;
 
 			// Add the component
 			FRigComponentKey PhysicsBodyComponentKey = Controller->AddComponent(
@@ -688,36 +696,6 @@ FRigUnit_HierarchyImportCollisionFromPhysicsAsset_Execute()
 			else
 			{
 				Controller->RemoveElement(BoneKey);
-			}
-		}
-	}
-
-}
-
-//======================================================================================================================
-FRigUnit_GetPhysicsSolverSpaceData_Execute()
-{
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
-	if (!ExecuteContext.Hierarchy)
-	{
-		return;
-	}
-	if (UControlRig* ControlRig = Cast<UControlRig>(ExecuteContext.Hierarchy->GetOuter()))
-	{
-		if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
-			ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)))
-		{
-			if (FRigPhysicsSimulation* PhysicsSimulation = Cast<FRigPhysicsSimulation>(
-				ControlRig->GetPhysicsSimulation(PhysicsSolverComponentKey)))
-			{
-				const FRigPhysicsSimulation::FSimulationSpaceData& SimulationSpaceData = 
-					PhysicsSimulation->GetSimulationSpaceData();
-
-				LinearVelocity = SimulationSpaceData.LinearVelocity;
-				AngularVelocity = SimulationSpaceData.AngularVelocity;
-				LinearAcceleration = SimulationSpaceData.LinearAcceleration;
-				AngularAcceleration = SimulationSpaceData.AngularAcceleration;
-				Gravity = SimulationSpaceData.Gravity;
 			}
 		}
 	}

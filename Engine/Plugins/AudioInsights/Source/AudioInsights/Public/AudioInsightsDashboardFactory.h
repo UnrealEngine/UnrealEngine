@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AudioDefines.h"
+#include "AudioInsightsToolbarWidgets.h"
 #include "Containers/Map.h"
 #include "Framework/Docking/TabManager.h"
 #include "IAudioInsightsDashboardFactory.h"
@@ -19,6 +20,8 @@ namespace UE::Audio::Insights
 
 		TSharedRef<SDockTab> MakeDockTabWidget(const FSpawnTabArgs& Args);
 
+		AUDIOINSIGHTS_API static TSharedRef<SWidget> CreateDocumentationButtonWidget();
+
 		virtual void RegisterViewFactory(TSharedRef<IDashboardViewFactory> InFactory) override;
 		virtual void UnregisterViewFactory(FName InDashboardName) override;
 		virtual ::Audio::FDeviceId GetDeviceId() const override;
@@ -26,7 +29,8 @@ namespace UE::Audio::Insights
 	private:
 		TSharedRef<SWidget> MakeMenuBarWidget();
 		TSharedRef<SWidget> MakeMainToolbarWidget();
-		TSharedRef<SWidget> MakeSnapshotButtonWidget();
+		TSharedRef<SWidget> MakeCacheSnapshotButtonWidget();
+		TSharedRef<SWidget> MakeBookmarkButtonWidget();
 
 		TSharedPtr<FTabManager::FLayout> GetDefaultTabLayout();
 
@@ -38,12 +42,17 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> MakeEnableTracesButton();
 		FReply ToggleAutoEnableAudioTraces();
 #endif
+		void CreateTraceBookmark();
+
+		TSharedPtr<FToolbarWidgets> ToolbarWidgets;
 
 		TSharedPtr<FTabManager> DashboardTabManager;
 		TSharedPtr<FWorkspaceItem> DashboardWorkspace;
 		TSharedPtr<FTabManager::FLayout> TabLayout;
 
 		static constexpr ::Audio::FDeviceId ActiveDeviceId = 1; // The default audio device id in standalone
+
+		int32 BookmarkIndex = 0;
 
 		TMap<FName, TSharedPtr<IDashboardViewFactory>> DashboardViewFactories;
 	};

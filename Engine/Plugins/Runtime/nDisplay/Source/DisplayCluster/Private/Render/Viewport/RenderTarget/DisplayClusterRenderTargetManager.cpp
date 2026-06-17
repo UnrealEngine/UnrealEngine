@@ -100,7 +100,7 @@ namespace UE::DisplayCluster::RenderTargetManager
 		if (InViewport.IsValid() && InTextureResource != nullptr && EnumHasAnyFlags(InTextureResource->GetResourceState(), EDisplayClusterViewportResourceState::Initialized) == false)
 		{
 			// Log: New resource created
-			UE_LOG(LogDisplayClusterViewport, Verbose, TEXT("Created new %s resource (%dx%d) for viewport '%s':%d"), *ResourceId, InTextureResource->GetResourceSettings().GetSizeXY().X, InTextureResource->GetResourceSettings().GetSizeXY().Y, *InViewport->GetId(), ContextNum);
+			UE_LOGF(LogDisplayClusterViewport, Verbose, "Created new %ls resource (%dx%d) for viewport '%ls':%d", *ResourceId, InTextureResource->GetResourceSettings().GetSizeXY().X, InTextureResource->GetResourceSettings().GetSizeXY().Y, *InViewport->GetId(), ContextNum);
 		}
 	}
 
@@ -163,7 +163,7 @@ bool FDisplayClusterRenderTargetManager::AllocateRenderFrameResources(FViewport*
 								if (EnumHasAnyFlags(NewResource->GetResourceState(), EDisplayClusterViewportResourceState::Initialized) == false)
 								{
 									// Log: New resource created
-									UE_LOG(LogDisplayClusterViewport, Verbose, TEXT("Created new ViewportRenderTarget resource %08X (%dx%d) for viewport '%s'"), NewResource.Get(), NewResource->GetResourceSettings().GetSizeX(), NewResource->GetResourceSettings().GetSizeY(), *ViewportPtr->GetId());
+									UE_LOGF(LogDisplayClusterViewport, Verbose, "Created new ViewportRenderTarget resource %08llX (%dx%d) for viewport '%ls'", NewResource.Get(), NewResource->GetResourceSettings().GetSizeX(), NewResource->GetResourceSettings().GetSizeY(), *ViewportPtr->GetId());
 								}
 							}
 						}
@@ -204,7 +204,9 @@ bool FDisplayClusterRenderTargetManager::AllocateRenderFrameResources(FViewport*
 						TSharedPtr<FDisplayClusterViewportResource, ESPMode::ThreadSafe>& ReallocResource = ViewportIt->GetViewportResourcesImpl(EDisplayClusterViewportResource::InputShaderResources)[ContextNum];
 						if (!ReallocResource.IsValid() || !EnumHasAnyFlags(ReallocResource->GetResourceState(), EDisplayClusterViewportResourceState::DisableReallocate))
 						{
-							ReallocResource = ResourcesPool->AllocateResource(EmptyString, ContextSize, CustomFormat, EDisplayClusterViewportResourceSettingsFlags::ResolveTargetableTexture | CustomFlags);
+							ReallocResource = ResourcesPool->AllocateResource(EmptyString, ContextSize, CustomFormat,
+								EDisplayClusterViewportResourceSettingsFlags::RenderTargetableTexture // 'InputShader' resource can be used as RTT.
+								| EDisplayClusterViewportResourceSettingsFlags::ResolveTargetableTexture | CustomFlags);
 							ImplViewportTextureResourceLogging(ViewportIt, ContextNum, TEXT("InputShader"), ViewportIt->GetViewportResources(EDisplayClusterViewportResource::InputShaderResources)[ContextNum]);
 						}
 					}
@@ -238,7 +240,7 @@ bool FDisplayClusterRenderTargetManager::AllocateRenderFrameResources(FViewport*
 
 		if (!AllocateFrameTargets(ViewportSize, InOutRenderFrame))
 		{
-			UE_LOG(LogDisplayClusterViewport, Error, TEXT("DisplayClusterRenderTargetManager: Can't allocate frame targets."));
+			UE_LOGF(LogDisplayClusterViewport, Error, "DisplayClusterRenderTargetManager: Can't allocate frame targets.");
 			bResult = false;
 		}
 
@@ -280,7 +282,7 @@ bool FDisplayClusterRenderTargetManager::AllocateFrameTargets(const FIntPoint& I
 			if (EnumHasAnyFlags(NewResource->GetResourceState(), EDisplayClusterViewportResourceState::Initialized) == false)
 			{
 				// Log: New resource created
-				UE_LOG(LogDisplayClusterViewport, Verbose, TEXT("Created new RenderFrame resource (%dx%d)"), NewResource->GetResourceSettings().GetSizeX(), NewResource->GetResourceSettings().GetSizeY());
+				UE_LOGF(LogDisplayClusterViewport, Verbose, "Created new RenderFrame resource (%dx%d)", NewResource->GetResourceSettings().GetSizeX(), NewResource->GetResourceSettings().GetSizeY());
 			}
 
 			// calc and assign backbuffer offset (side_by_side, top_bottom)
@@ -297,7 +299,7 @@ bool FDisplayClusterRenderTargetManager::AllocateFrameTargets(const FIntPoint& I
 				if (EnumHasAnyFlags(NewAdditionalResource->GetResourceState(), EDisplayClusterViewportResourceState::Initialized) == false)
 				{
 					// Log: New resource created
-					UE_LOG(LogDisplayClusterViewport, Verbose, TEXT("Created new RenderFrame2 resource (%dx%d)"), NewAdditionalResource->GetResourceSettings().GetSizeX(), NewAdditionalResource->GetResourceSettings().GetSizeY());
+					UE_LOGF(LogDisplayClusterViewport, Verbose, "Created new RenderFrame2 resource (%dx%d)", NewAdditionalResource->GetResourceSettings().GetSizeX(), NewAdditionalResource->GetResourceSettings().GetSizeY());
 				}
 
 				NewAdditionalFrameTargetableResources.Add(NewAdditionalResource);

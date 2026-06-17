@@ -2,8 +2,12 @@
 
 #include "MuCOE/SMutableConstantsWidget.h"
 
+#include "AssetViewUtils.h"
+#include "Editor.h"
 #include "Algo/StableSort.h"
 #include "Framework/Views/TableViewMetadata.h"
+#include "MuCO/CustomizableObject.h"
+#include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCOE/SMutableCodeViewer.h"
 #include "MuT/TypeInfo.h"
 #include "Widgets/Input/SButton.h"
@@ -12,6 +16,8 @@
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Views/STileView.h"
 #include "MuCOE/Widgets/MutableMultiPageListView.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "Widgets/Input/SRichTextHyperlink.h"
 
 class ITableRow;
 class SWidget;
@@ -81,7 +87,7 @@ namespace
 	 * @param MeshPtr Pointer to the mesh whose channels we want to count
 	 * @return : the amount of channels found.
 	 */
-	int32 GetMeshChannelCount (TSharedPtr<const UE::Mutable::Private::FMesh> MeshPtr)
+	int32 GetMeshChannelCount (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MeshPtr)
 	{
 		check(MeshPtr)
 
@@ -98,11 +104,11 @@ namespace
 
 namespace MeshConstantTitles
 {
-	static const FName MeshID("Id");
+	static const FName MeshID("ID");
 	static const FName MeshVertices("Vertices");
 	static const FName MeshIndices("Indices");
-	static const FName MeshChannels("BufferChannels");
-	static const FName MeshMemory("Memory");
+	static const FName MeshChannels("Channels");
+	static const FName MeshMemory("Size");
 }
 
 class SMutableConstantMeshRow final : public SMultiColumnTableRow<TSharedPtr<FMutableConstantMeshElement>>
@@ -135,7 +141,7 @@ public:
 		// The amount of mesh vertex buffer and image buffer channels
 		if (ColumnName == MeshConstantTitles::MeshChannels)
 		{
-			TSharedPtr<const UE::Mutable::Private::FMesh> Mesh = RowElement->MeshPtr;
+			UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> Mesh = RowElement->MeshPtr;
 			const int32 ChannelCount =  GetMeshChannelCount(Mesh);
 			const FText ChannelCountText = FText::AsNumber(ChannelCount);
 			return SNew(STextBlock).Text(ChannelCountText);
@@ -144,7 +150,7 @@ public:
 		// The amount of indices of the mesh
 		if (ColumnName == MeshConstantTitles::MeshIndices)
 		{
-			TSharedPtr<const UE::Mutable::Private::FMesh> Mesh = RowElement->MeshPtr;
+			UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> Mesh = RowElement->MeshPtr;
 			const FText IndexCount = FText::AsNumber(Mesh->GetIndexCount());
 			return SNew(STextBlock).Text(IndexCount);
 		}
@@ -152,7 +158,7 @@ public:
 		// The amount of vertices of the mesh
 		if (ColumnName == MeshConstantTitles::MeshVertices)
 		{
-			TSharedPtr<const UE::Mutable::Private::FMesh> Mesh = RowElement->MeshPtr;
+			UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> Mesh = RowElement->MeshPtr;
 			const FText VertexCount = FText::AsNumber(Mesh->GetVertexCount());
 			return SNew(STextBlock).Text(VertexCount);
 		}
@@ -160,7 +166,7 @@ public:
 		// Memory used by the mesh 
 		if (ColumnName == MeshConstantTitles::MeshMemory)
 		{
-			TSharedPtr<const UE::Mutable::Private::FMesh> Mesh = RowElement->MeshPtr;
+			UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> Mesh = RowElement->MeshPtr;
 			const FText SizeAsText = GenerateTextForSize(Mesh->GetDataSize());
 			return SNew(STextBlock).Text(SizeAsText);
 		}
@@ -218,11 +224,11 @@ private:
 
 namespace ImageConstantTitles
 {
-	static const FName ImageID("Id");
+	static const FName ImageID("ID");
 	static const FName ImageSize("Resolution");
-	static const FName ImageMipMaps("MipMapCount");
+	static const FName ImageMipMaps("Mip Maps");
 	static const FName ImageFormat("Format");
-	static const FName ImageTotalMemory("MemorySize");
+	static const FName ImageTotalMemory("Size");
 }
 
 class SMutableConstantImageRow final : public SMultiColumnTableRow<TSharedPtr<FMutableConstantImageElement>>
@@ -298,6 +304,125 @@ public:
 
 private:
 	TSharedPtr<FMutableConstantImageElement> RowElement;
+};
+
+
+namespace MaterialConstantTitles
+{
+	static const FName MaterialID("ID");
+	static const FName Material("Material");
+	static const FName ImageParametersCount("Images");
+	static const FName ScalarParametersCount("Scalars");
+	static const FName ColorParametersCount("Colors");
+}
+
+class SMutableConstantMaterialRow final : public SMultiColumnTableRow<TSharedPtr<FMutableConstantMaterialElement>>
+{
+public:
+	void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& InOwnerTableView, const TSharedPtr<FMutableConstantMaterialElement>& InRowElement)
+	{
+		check(InRowElement);
+		RowElement = InRowElement;
+		
+		SMultiColumnTableRow< TSharedPtr<FMutableConstantMaterialElement> >::Construct(
+	STableRow::FArguments()
+			.ShowSelection(true)
+			, InOwnerTableView
+		);
+	}
+	
+	
+	void OnMaterialNavigation() const
+	{
+		if (RowElement)
+		{
+			UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial> MutableMaterial = RowElement->MutableMaterial;
+			if (MutableMaterial && MutableMaterial->PassthroughObject.IsResolved())
+			{
+				const UMaterialInterface* Material = MutableMaterial->PassthroughObject.Get();
+				check(Material);
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Material);
+			}
+		}
+	}
+
+	
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
+	{
+		check(RowElement);
+
+		const UE::Mutable::Private::FMaterial* MutableMaterial = RowElement->MutableMaterial.Get();
+		if (!MutableMaterial)
+		{
+			return SNullWidget::NullWidget;
+		}
+		
+		// Index
+		if (ColumnName == MaterialConstantTitles::MaterialID)
+		{
+			const FText IndexAsText = FText::AsNumber(RowElement->IndexOnSourceVector);
+			return SNew(STextBlock).Text(IndexAsText);
+		}
+		
+		// Material
+		if (ColumnName == MaterialConstantTitles::Material)
+		{
+			// Try to get the actual object and if null then display the ID as fallback
+			if (MutableMaterial->PassthroughObject.IsResolved())
+			{
+				if (const UMaterialInterface* Material = MutableMaterial->PassthroughObject.Get())
+				{
+					return SNew(SHyperlink)
+						.Style(FAppStyle::Get(), TEXT("NavigationHyperlink"))
+						.Text(FText::FromString(Material->GetName()))
+						.OnNavigate(this, &SMutableConstantMaterialRow::OnMaterialNavigation);
+				}
+			}
+			else
+			{
+				FText MaterialIDText;
+				
+				UE::Mutable::Private::PASSTHROUGH_ID PassthroughMaterialID = MutableMaterial->PassthroughObject.GetId();
+				if (PassthroughMaterialID != UE::Mutable::Private::PASSTHROUGH_ID_INVALID)
+				{
+					MaterialIDText = FText::AsNumber(PassthroughMaterialID);
+				}
+				else
+				{
+					MaterialIDText = FText::FromString(TEXT("INVALID_ID"));
+				}
+				
+				return SNew(STextBlock).Text(MaterialIDText);
+			}
+		}
+		
+		// Image parameters count
+		if (ColumnName == MaterialConstantTitles::ImageParametersCount)
+		{
+			const int32 ImageParametersCount = MutableMaterial->ImageParameters.Num();
+			return SNew(STextBlock).Text(FText::AsNumber(ImageParametersCount));
+		}
+		
+		// Color Parameters Count
+		if (ColumnName == MaterialConstantTitles::ColorParametersCount)
+		{
+			const int32 ColorParametersCount = MutableMaterial->ColorParameters.Num();
+			return SNew(STextBlock).Text(FText::AsNumber(ColorParametersCount));
+		}
+		
+		// Scalar Parameters Count
+		if (ColumnName == MaterialConstantTitles::ScalarParametersCount)
+		{
+			const int32 ScalarParametersCount = MutableMaterial->ScalarParameters.Num();
+			return SNew(STextBlock).Text(FText::AsNumber(ScalarParametersCount));
+		}
+
+		checkNoEntry();
+		return SNullWidget::NullWidget;
+	}
+
+private:
+	TSharedPtr<FMutableConstantMaterialElement> RowElement;
 };
 
 
@@ -455,15 +580,15 @@ public:
 
 
 
-void SMutableConstantsWidget::Construct(const FArguments& InArgs,const UE::Mutable::Private::FProgram* InMutableProgramPtr,  TSharedPtr<SMutableCodeViewer> InMutableCodeViewerPtr)
+void SMutableConstantsWidget::Construct(const FArguments& InArgs, TSharedPtr<UE::Mutable::Private::FModel> InModel,  TSharedPtr<SMutableCodeViewer> InMutableCodeViewerPtr)
 {
 	// A pointer to MutableCodeViewerPtr is required in order to be able to invoke the preview of our constants
 	check (InMutableCodeViewerPtr);
 	MutableCodeViewerPtr = InMutableCodeViewerPtr;
 	
 	// A pointer to the mutable program object is required to get the constants data
-	check(InMutableProgramPtr);
-	SetProgram(InMutableProgramPtr);
+	check(InModel);
+	SetModel(InModel);
 	
 	// Formatting constants
 	constexpr uint32 InBetweenListsVerticalPadding = 4;
@@ -472,48 +597,48 @@ void SMutableConstantsWidget::Construct(const FArguments& InArgs,const UE::Mutab
 	constexpr float ProxyEntryHeight = 20;
 	
 	// Panel title
-	const FText ConstantsPanelTitle = LOCTEXT("ConstantsPannelName", "Constants : ");
+	const FText ConstantsPanelTitle = LOCTEXT("ConstantsPanelName", "Constants : ");
 
 	// Hack to allow us to later set the array to be used. if no array is provided then the children slate to contain them later will not exist
-	TArray<TSharedPtr<FMutableConstantImageElement>> TempImageElementsEmptyArray;
+	TArray<TSharedPtr<FMutableConstantImageElement>> DummyImageElementsArray;
 	
 	// Image Constants List View object and Handler
 	TSharedPtr<SListView<TSharedPtr<FMutableConstantImageElement>>> ConstantImagesListView =
 		SNew(SListView<TSharedPtr<FMutableConstantImageElement>>)
 	.OnGenerateRow(this,&SMutableConstantsWidget::OnGenerateImageRow)
 		// We do require to provide something here or the slate to contain the children will not get generated
-	.ListItemsSource(&TempImageElementsEmptyArray)		
+	.ListItemsSource(&DummyImageElementsArray)		
 	.OnSelectionChanged(this,&SMutableConstantsWidget::OnSelectedImageChanged)
 	.SelectionMode(ESelectionMode::Single)
 	.HeaderRow
 	(
 		SNew(SHeaderRow)
 		+ SHeaderRow::Column(ImageConstantTitles::ImageID)
-		.DefaultLabel(FText(LOCTEXT("ImageId", "ID")))
+		.DefaultLabel(FText::FromName(ImageConstantTitles::ImageID))
 		.OnSort(this, &SMutableConstantsWidget::OnImageTableSortRequested)
 		.SortMode(this, &SMutableConstantsWidget::GetImageListColumnSortMode, ImageConstantTitles::ImageID )
 		.FillWidth(0.28f)
 	
 		+ SHeaderRow::Column(ImageConstantTitles::ImageSize)
-		.DefaultLabel(FText(LOCTEXT("ImageResolution","Resolution")))
+		.DefaultLabel(FText::FromName(ImageConstantTitles::ImageSize))
 		.DefaultTooltip(FText(LOCTEXT("ImageResolutionColumnToolTip","Pixel resolution")))
 		.OnSort(this, &SMutableConstantsWidget::OnImageTableSortRequested)
 		.SortMode(this, &SMutableConstantsWidget::GetImageListColumnSortMode, ImageConstantTitles::ImageSize )
 		
 		+ SHeaderRow::Column(ImageConstantTitles::ImageMipMaps)
-		.DefaultLabel(FText(LOCTEXT("ImageMipMaps","Mip Maps")))
+		.DefaultLabel(FText::FromName(ImageConstantTitles::ImageMipMaps))
 		.DefaultTooltip(FText(LOCTEXT("ImageMipMapsColumnToolTip","Amount of Mip maps")))
 		.OnSort(this, &SMutableConstantsWidget::OnImageTableSortRequested)
 		.SortMode(this, &SMutableConstantsWidget::GetImageListColumnSortMode, ImageConstantTitles::ImageMipMaps )
 
 		+ SHeaderRow::Column(ImageConstantTitles::ImageFormat)
-		.DefaultLabel(FText(LOCTEXT("ImageFormat","Format")))
+		.DefaultLabel(FText::FromName(ImageConstantTitles::ImageFormat))
 		.DefaultTooltip(FText(LOCTEXT("ImageFormatColumnToolTip","Image Format")))
 		.OnSort(this, &SMutableConstantsWidget::OnImageTableSortRequested)
 		.SortMode(this, &SMutableConstantsWidget::GetImageListColumnSortMode, ImageConstantTitles::ImageFormat )
 
 		+ SHeaderRow::Column(ImageConstantTitles::ImageTotalMemory)
-		.DefaultLabel(FText(LOCTEXT("ImageMemorySize","Size")))
+		.DefaultLabel(FText::FromName(ImageConstantTitles::ImageTotalMemory))
 		.DefaultTooltip(FText(LOCTEXT("ImageMemorySizeColumnToolTip","Memory size")))
 		.OnSort(this, &SMutableConstantsWidget::OnImageTableSortRequested)
 		.SortMode(this, &SMutableConstantsWidget::GetImageListColumnSortMode, ImageConstantTitles::ImageTotalMemory )
@@ -521,51 +646,94 @@ void SMutableConstantsWidget::Construct(const FArguments& InArgs,const UE::Mutab
 	);
 
 
-	TArray<TSharedPtr<FMutableConstantMeshElement>> TempMeshElementsEmptyArray;
+	TArray<TSharedPtr<FMutableConstantMeshElement>> DummyMeshElementsArray;
 
 	// Handled list view for mutable constant meshes
 	TSharedPtr<SListView<TSharedPtr<FMutableConstantMeshElement>>> ConstantMeshesListView =
 		SNew(SListView<TSharedPtr<FMutableConstantMeshElement>>)
 	.OnGenerateRow(this,&SMutableConstantsWidget::OnGenerateMeshRow)
 		// We do require to provide something here or the slate to contain the children will not get generated
-	.ListItemsSource(&TempMeshElementsEmptyArray)		
+	.ListItemsSource(&DummyMeshElementsArray)		
 	.OnSelectionChanged(this,&SMutableConstantsWidget::OnSelectedMeshChanged)
 	.SelectionMode(ESelectionMode::Single)
 	.HeaderRow
 	(
 		SNew(SHeaderRow)
 		+ SHeaderRow::Column(MeshConstantTitles::MeshID)
-		.DefaultLabel(FText(LOCTEXT("MeshId", "ID")))
+		.DefaultLabel(FText::FromName(MeshConstantTitles::MeshID))
 		.OnSort(this, &SMutableConstantsWidget::OnMeshTableSortRequested)
 		.SortMode(this, &SMutableConstantsWidget::GetMeshListColumnSortMode, MeshConstantTitles::MeshID)
 		.FillWidth(0.28f)
 	
 		+ SHeaderRow::Column(MeshConstantTitles::MeshVertices)
-		.DefaultLabel(FText(LOCTEXT("MeshVerticesCount","Vertices")))
-		.DefaultTooltip(FText(LOCTEXT("MeshVerticesCountColumnToolTip","Amount of vertice")))
+		.DefaultLabel(FText::FromName(MeshConstantTitles::MeshVertices))
+		.DefaultTooltip(FText(LOCTEXT("MeshVerticesCountColumnToolTip","Amount of vertices")))
 		.OnSort(this, &SMutableConstantsWidget::OnMeshTableSortRequested)
 		.SortMode(this, &SMutableConstantsWidget::GetMeshListColumnSortMode, MeshConstantTitles::MeshVertices)
 
 		+ SHeaderRow::Column(MeshConstantTitles::MeshIndices)
-		.DefaultLabel(FText(LOCTEXT("MeshIndicesCount","Indices")))
+		.DefaultLabel(FText::FromName(MeshConstantTitles::MeshIndices))
 		.DefaultTooltip(FText(LOCTEXT("MeshIndicesCountColumnToolTip","Amount of indices")))
 		.OnSort(this, &SMutableConstantsWidget::OnMeshTableSortRequested)
 		.SortMode(this, &SMutableConstantsWidget::GetMeshListColumnSortMode, MeshConstantTitles::MeshIndices)
 
 		+ SHeaderRow::Column(MeshConstantTitles::MeshChannels)
-		.DefaultLabel(FText(LOCTEXT("MeshVertexChannelsCount","Channels")))
+		.DefaultLabel(FText::FromName(MeshConstantTitles::MeshChannels))
 		.DefaultTooltip(FText(LOCTEXT("MeshVertexChannelsCountColumnToolTip","Amount of channels")))
 		.OnSort(this, &SMutableConstantsWidget::OnMeshTableSortRequested)
 		.SortMode(this, &SMutableConstantsWidget::GetMeshListColumnSortMode, MeshConstantTitles::MeshChannels)
 		
 		+ SHeaderRow::Column(MeshConstantTitles::MeshMemory)
-		.DefaultLabel(FText(LOCTEXT("MeshMemory","Size")))
+		.DefaultLabel(FText::FromName(MeshConstantTitles::MeshMemory))
 		.DefaultTooltip(FText(LOCTEXT("MeshMemoryColumnToolTip","Memory size")))
 		.OnSort(this, &SMutableConstantsWidget::OnMeshTableSortRequested)
 		.SortMode(this, &SMutableConstantsWidget::GetMeshListColumnSortMode, MeshConstantTitles::MeshMemory)
 	);
 	
 
+	// Hack to allow us to later set the array to be used. if no array is provided then the children slate to contain them later will not exist
+	TArray<TSharedPtr<FMutableConstantMaterialElement>> DummyMaterialElementsArray;
+	
+	// Image Constants List View object and Handler
+	TSharedPtr<SListView<TSharedPtr<FMutableConstantMaterialElement>>> ConstantMaterialsListView =
+		SNew(SListView<TSharedPtr<FMutableConstantMaterialElement>>)
+	.OnGenerateRow(this,&SMutableConstantsWidget::OnGenerateMaterialRow)
+		// We do require to provide something here or the slate to contain the children will not get generated
+	.ListItemsSource(&DummyMaterialElementsArray)		
+	.OnSelectionChanged(this,&SMutableConstantsWidget::OnSelectedMaterialChanged)
+	.SelectionMode(ESelectionMode::Single)
+	.HeaderRow
+	(
+		SNew(SHeaderRow)
+		+ SHeaderRow::Column(MaterialConstantTitles::MaterialID)
+		.DefaultLabel(FText::FromName(MaterialConstantTitles::MaterialID))
+		.OnSort(this, &SMutableConstantsWidget::OnMaterialsTableSortRequested)
+		.SortMode(this, &SMutableConstantsWidget::GetMaterialListColumnSortMode, MaterialConstantTitles::MaterialID )
+		.FillWidth(0.20f)
+		
+		+ SHeaderRow::Column(MaterialConstantTitles::Material)
+		.DefaultLabel(FText::FromName(MaterialConstantTitles::Material))
+		.FillWidth(0.40f)
+	
+		+ SHeaderRow::Column(MaterialConstantTitles::ImageParametersCount)
+		.DefaultLabel(FText::FromName(MaterialConstantTitles::ImageParametersCount))
+		.OnSort(this, &SMutableConstantsWidget::OnMaterialsTableSortRequested)
+		.SortMode(this, &SMutableConstantsWidget::GetMaterialListColumnSortMode, MaterialConstantTitles::ImageParametersCount )
+		.FillWidth(0.20f)
+
+		+ SHeaderRow::Column(MaterialConstantTitles::ColorParametersCount)
+		.DefaultLabel(FText::FromName(MaterialConstantTitles::ColorParametersCount))
+		.OnSort(this, &SMutableConstantsWidget::OnMaterialsTableSortRequested)
+		.SortMode(this, &SMutableConstantsWidget::GetMaterialListColumnSortMode, MaterialConstantTitles::ColorParametersCount )
+		.FillWidth(0.20f)
+
+		+ SHeaderRow::Column(MaterialConstantTitles::ScalarParametersCount)
+		.DefaultLabel(FText::FromName(MaterialConstantTitles::ScalarParametersCount))
+		.OnSort(this, &SMutableConstantsWidget::OnMaterialsTableSortRequested)
+		.SortMode(this, &SMutableConstantsWidget::GetMaterialListColumnSortMode, MaterialConstantTitles::ScalarParametersCount )
+		.FillWidth(0.20f)
+	);
+	
 	// Child structure
 	this->ChildSlot
 	[
@@ -607,9 +775,9 @@ void SMutableConstantsWidget::Construct(const FArguments& InArgs,const UE::Mutab
 			.BodyContent()
 			[
 				// Custom slate that will handle the updating of the elements displayed by the ConstantImagesListView object
-					SAssignNew(ImageListViewHandler,SMutableMultiPageListView<TSharedPtr<FMutableConstantImageElement>>)
-						.HostedListView(ConstantImagesListView)
-						.ElementsToSeparateInPages(ConstantImageElements)
+				SAssignNew(ImageListViewHandler,SMutableMultiPageListView<TSharedPtr<FMutableConstantImageElement>>)
+					.HostedListView(ConstantImagesListView)
+					.ElementsToSeparateInPages(ConstantImageElements)
 			]
 		]
 
@@ -629,7 +797,7 @@ void SMutableConstantsWidget::Construct(const FArguments& InArgs,const UE::Mutab
 			.BodyContent()
 			[
 				// Custom slate that will handle the updating of the elements displayed by the ConstantMeshesListView object
-				SAssignNew(MeshListViewHandler ,SMutableMultiPageListView<TSharedPtr<FMutableConstantMeshElement>>)
+				SAssignNew(MeshListViewHandler, SMutableMultiPageListView<TSharedPtr<FMutableConstantMeshElement>>)
 				.HostedListView(ConstantMeshesListView)	
 				.ElementsToSeparateInPages(ConstantMeshElements)
 			]
@@ -779,7 +947,11 @@ void SMutableConstantsWidget::Construct(const FArguments& InArgs,const UE::Mutab
 			]
 		]
 
-
+		+ SScrollBox::Slot()
+		[
+			SNew(SSeparator)
+		]
+		
 		// Physics Constants
 		+ SScrollBox::Slot()
 		.Padding(0,InBetweenListsVerticalPadding)
@@ -798,6 +970,28 @@ void SMutableConstantsWidget::Construct(const FArguments& InArgs,const UE::Mutab
 				.SelectionMode(ESelectionMode::Single)
 			]
 		]
+		
+		+ SScrollBox::Slot()
+		[
+			SNew(SSeparator)
+		]
+
+		// Material Constants
+		+ SScrollBox::Slot()
+		.Padding(0,InBetweenListsVerticalPadding)
+		[
+			SAssignNew(MaterialsExpandableArea,SExpandableArea)
+			.OnAreaExpansionChanged(this,&SMutableConstantsWidget::OnMaterialsRegionExpansionChanged)
+			.InitiallyCollapsed(true)
+			.AreaTitle(this,&SMutableConstantsWidget::OnDrawMaterialsAreaTitle)
+			.BodyContent()
+			[
+				// Custom slate that will handle the updating of the elements displayed by the ConstantMeshesListView object
+				SAssignNew(MaterialistViewHandler ,SMutableMultiPageListView<TSharedPtr<FMutableConstantMaterialElement>>)
+				.HostedListView(ConstantMaterialsListView)	
+				.ElementsToSeparateInPages(ConstantMaterialElements)
+			]
+		]
 	];
 
 	// Store all the expandable areas so they are later reachable using loops
@@ -811,23 +1005,24 @@ void SMutableConstantsWidget::Construct(const FArguments& InArgs,const UE::Mutab
 	ExpandableAreas.Add(MatricesExpandableArea);
 	ExpandableAreas.Add(SkeletonsExpandableArea);
 	ExpandableAreas.Add(PhysicsExpandableArea);
+	ExpandableAreas.Add(MaterialsExpandableArea);
 }
 
 
 
-void SMutableConstantsWidget::SetProgram(const UE::Mutable::Private::FProgram* InProgram)
+void SMutableConstantsWidget::SetModel(const TSharedPtr<UE::Mutable::Private::FModel>& InModel)
 {
 	// Make sure we do not process the setting of the same program object as the one already set
-	if (MutableProgramPtr == InProgram)
+	if (MutableModel == InModel)
 	{
 		return;
 	}
 	
 	// Set only once the program that is being used. No further updates should be required
-	MutableProgramPtr = InProgram;
+	MutableModel = InModel;
 	
 	// Generate the backend for the lists used in this object
-	if (MutableProgramPtr != nullptr)
+	if (MutableModel != nullptr)
 	{
 		LoadConstantElements();
 	}
@@ -854,6 +1049,13 @@ TSharedRef<ITableRow> SMutableConstantsWidget::OnGenerateMeshRow(
 	TSharedPtr<FMutableConstantMeshElement> MutableConstantMeshElement, const TSharedRef<STableViewBase>& OwnerTable) const
 {
 	TSharedRef<SMutableConstantMeshRow> Row = SNew(SMutableConstantMeshRow, OwnerTable, MutableConstantMeshElement);
+	return Row;
+}
+
+TSharedRef<ITableRow> SMutableConstantsWidget::OnGenerateMaterialRow(TSharedPtr<FMutableConstantMaterialElement> MutableConstantMaterialElement,
+	const TSharedRef<STableViewBase>& OwnerTable) const
+{
+	TSharedRef<SMutableConstantMaterialRow> Row = SNew(SMutableConstantMaterialRow, OwnerTable, MutableConstantMaterialElement);
 	return Row;
 }
 
@@ -912,6 +1114,7 @@ TSharedRef<ITableRow> SMutableConstantsWidget::OnGeneratePhysicsRow(
 	TSharedRef<SMutableConstantPhysicsRow> Row = SNew(SMutableConstantPhysicsRow,OwnerTable,MutableConstantPhysicsElement);
 	return Row;
 }
+
 
 void SMutableConstantsWidget::OnImageTableSortRequested(EColumnSortPriority::Type ColumnSortPriority, const FName& ColumnID,
                                                         EColumnSortMode::Type ColumnSortMode)
@@ -1084,6 +1287,80 @@ EColumnSortMode::Type SMutableConstantsWidget::GetMeshListColumnSortMode(FName C
 	return MeshListSortMode;
 }
 
+void SMutableConstantsWidget::OnMaterialsTableSortRequested(EColumnSortPriority::Type ColumnSortPriority, const FName& ColumnID,
+	EColumnSortMode::Type ColumnSortMode)
+{
+	// If the colum has been sorted on one way now do the inverse way of sorting
+	MaterialConstantsLastSortedColumnID = ColumnID;
+	MaterialListSortMode = ColumnSortMode;
+
+	Algo::StableSort(*ConstantMaterialElements, [&](const TSharedPtr<FMutableConstantMaterialElement>& A, const TSharedPtr<FMutableConstantMaterialElement>& B)
+	{
+		if (!A || !B)
+		{
+			return false;
+		}
+			
+		// Sort by material id
+		if (ColumnID == MaterialConstantTitles::MaterialID)
+		{
+			if (ColumnSortMode == EColumnSortMode::Ascending)
+			{
+				return A->IndexOnSourceVector < B->IndexOnSourceVector;
+			}
+			return A->IndexOnSourceVector > B->IndexOnSourceVector;
+		}
+			
+		// Sort by Image Parameters count
+		if (ColumnID == MaterialConstantTitles::ImageParametersCount)
+		{
+			if (ColumnSortMode == EColumnSortMode::Ascending)
+			{
+				return A->MutableMaterial->ImageParameters.Num() < B->MutableMaterial->ImageParameters.Num();
+			}
+			return A->MutableMaterial->ImageParameters.Num() > B->MutableMaterial->ImageParameters.Num();
+		}
+
+		// Sort by Color Parameters count
+		if (ColumnID == MaterialConstantTitles::ColorParametersCount)
+		{
+			if (ColumnSortMode == EColumnSortMode::Ascending)
+			{
+				return A->MutableMaterial->ColorParameters.Num() < B->MutableMaterial->ColorParameters.Num();
+			}
+			return A->MutableMaterial->ColorParameters.Num() > B->MutableMaterial->ColorParameters.Num();
+		}
+		
+		// Sort by Scalar Parameters count
+		if (ColumnID == MaterialConstantTitles::ScalarParametersCount)
+		{
+			if (ColumnSortMode == EColumnSortMode::Ascending)
+			{
+				return A->MutableMaterial->ScalarParameters.Num() < B->MutableMaterial->ScalarParameters.Num();
+			}
+			return A->MutableMaterial->ScalarParameters.Num() > B->MutableMaterial->ScalarParameters.Num();
+		}
+	
+		return false;
+	});
+	
+	if (MaterialistViewHandler)
+	{
+		MaterialistViewHandler->RegeneratePage();
+	}
+}
+
+
+EColumnSortMode::Type SMutableConstantsWidget::GetMaterialListColumnSortMode(FName ColumnName) const
+{
+	if (MaterialConstantsLastSortedColumnID != ColumnName)
+	{
+		return EColumnSortMode::None;
+	}
+
+	return MaterialListSortMode;
+}
+
 
 #pragma endregion 
 
@@ -1170,12 +1447,21 @@ void SMutableConstantsWidget::OnPhysicsRegionExpansionChanged(bool bExpanded)
 }
 
 
+void SMutableConstantsWidget::OnMaterialsRegionExpansionChanged(bool bExpanded)
+{
+	if (bExpanded)
+	{
+		ContractExpandableAreas(MaterialsExpandableArea);
+	}
+}
+
+
 void SMutableConstantsWidget::ContractExpandableAreas(const TSharedPtr<SExpandableArea>& InException)
 {
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
 	if(!InException)
 	{
-		UE_LOG(LogTemp,Warning,TEXT("No valid expandable area has been provided as exception : All expandable areas will therefore get contracted"));
+		UE_LOGF(LogTemp,Warning, "No valid expandable area has been provided as exception : All expandable areas will therefore get contracted");
 	}
 #endif
 	
@@ -1206,20 +1492,21 @@ void SMutableConstantsWidget::LoadConstantElements()
 	LoadConstantCurves();
 	LoadConstantSkeletons();
 	LoadConstantPhysics();
+	LoadConstantMaterials();
 }
 
 void SMutableConstantsWidget::LoadConstantStrings()
 {
-	check (MutableProgramPtr);
+	check(MutableModel);
 
-	const int32 ConstantsCount = MutableProgramPtr->ConstantStrings.Num();
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantStrings.Num();
 	ConstantStringElements.Empty(ConstantsCount);
 	uint64 ConstantStringsAccumulatedSize = 0;
 	
 	for (int32 StringAddressIndex = 0; StringAddressIndex < ConstantsCount; StringAddressIndex++)
 	{
 		TSharedPtr<FMutableConstantStringElement> ConstantStringElement = MakeShared<FMutableConstantStringElement>();
-		ConstantStringElement->MutableString = MutableProgramPtr->ConstantStrings[StringAddressIndex];
+		ConstantStringElement->MutableString = MutableModel->GetProgram().ConstantStrings[StringAddressIndex];
 		ConstantStringElement->IndexOnSourceVector = StringAddressIndex;
 		
 		// Cache resource size
@@ -1229,15 +1516,15 @@ void SMutableConstantsWidget::LoadConstantStrings()
 		ConstantStringElements.Add(ConstantStringElement);
 	}
 
-	// Cache the size in memory of the constants as a formatted text so it is able to be be later used by the UI
+	// Cache the size in memory of the constants as a formatted text so it is able to be later used by the UI
 	ConstantStringsFormattedSize = GenerateTextForSize(ConstantStringsAccumulatedSize);
 }
 
 void SMutableConstantsWidget::LoadConstantImages()
 {
-	check (MutableProgramPtr);
+	check(MutableModel);
 
-	const int32 ConstantsCount = MutableProgramPtr->ConstantImages.Num();
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantImages.Num();
 	if (ConstantImageElements)
 	{
 		ConstantImageElements->Empty(ConstantsCount);
@@ -1249,13 +1536,22 @@ void SMutableConstantsWidget::LoadConstantImages()
 	}
 	
 	uint64 ConstantImagesAccumulatedSize = 0;
+	
+	const TSharedRef<UE::Mutable::Private::FModelReader> ModelReader = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem->StreamInterface.ToSharedRef();
 
 	for (int32 ImageIndex = 0; ImageIndex < ConstantsCount; ImageIndex++)
 	{
 		TSharedPtr<FMutableConstantImageElement> ConstantImageElement = MakeShared<FMutableConstantImageElement>();
-
-		MutableProgramPtr->GetConstant(ImageIndex, ConstantImageElement->ImagePtr, 0,
-			[this](int32 x, int32 y, int32 m, UE::Mutable::Private::EImageFormat f, UE::Mutable::Private::EInitializationType i) { return MakeShared<UE::Mutable::Private::FImage>(x, y, m, f, i); });
+		
+		MutableModel->GetConstant(ImageIndex, ConstantImageElement->ImagePtr, 0,
+		[this, ModelReader](int32 RomIndex)
+		{
+			return MutableModel->RomManager.GetRom<UE::Mutable::Private::FImage>(RomIndex, ModelReader).GetResult();
+		},
+		[this](int32 x, int32 y, int32 m, UE::Mutable::Private::EImageFormat f, UE::Mutable::Private::EInitializationType i) 
+		{ 
+			return UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>(x, y, m, f, i); 
+		});
 
 		ConstantImageElement->IndexOnSourceVector = ImageIndex;
 		
@@ -1264,23 +1560,15 @@ void SMutableConstantsWidget::LoadConstantImages()
 		ConstantImageElements->Add(ConstantImageElement);
 	}
 
-	// Cache the size in memory of the constants as a formatted text so it is able to be be later used by the UI
+	// Cache the size in memory of the constants as a formatted text so it is able to be later used by the UI
 	ConstantImagesFormattedSize = GenerateTextForSize(ConstantImagesAccumulatedSize);
 }
 
 void SMutableConstantsWidget::LoadConstantMeshes()
 {
-	check (MutableProgramPtr);
+	check(MutableModel);
 	
-	TArray<TSharedPtr<const UE::Mutable::Private::FMesh>> AllMeshes;
-	AllMeshes.Reserve(MutableProgramPtr->ConstantMeshesPermanent.Num() + MutableProgramPtr->ConstantMeshesStreamed.Num() );
-	AllMeshes.Append(MutableProgramPtr->ConstantMeshesPermanent);
-	for (const TPair<uint32, TSharedPtr<const UE::Mutable::Private::FMesh>>& Entry : MutableProgramPtr->ConstantMeshesStreamed)
-	{
-		AllMeshes.Add(Entry.Value);
-	}
-
-	const int32 ConstantsCount = AllMeshes.Num();
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantMeshes.Num();
 	if (ConstantMeshElements)
 	{
 		ConstantMeshElements->Empty(ConstantsCount);
@@ -1293,10 +1581,22 @@ void SMutableConstantsWidget::LoadConstantMeshes()
 	
 	uint64 ConstantMeshesAccumulatedSize = 0;
 	
+	const TSharedRef<UE::Mutable::Private::FModelReader> ModelReader = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem->StreamInterface.ToSharedRef();
+
 	for (int32 MeshIndex = 0; MeshIndex < ConstantsCount; MeshIndex++)
 	{
 		TSharedPtr< FMutableConstantMeshElement> ConstantMeshElement = MakeShared<FMutableConstantMeshElement>();
-		ConstantMeshElement->MeshPtr = AllMeshes[MeshIndex];
+
+		MutableModel->GetConstant(MeshIndex, INDEX_NONE, {}, ConstantMeshElement->MeshPtr, UE::Mutable::Private::EMeshContentFlags::AllFlags,
+		[this, ModelReader](int32 RomIndex)
+		{
+			return MutableModel->RomManager.GetRom<UE::Mutable::Private::FMesh>(RomIndex, ModelReader).GetResult();
+		},
+		[](int32 BudgetReserve)
+		{
+			return UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
+		});
+		
 		ConstantMeshElement->IndexOnSourceVector = MeshIndex;
 
 		// Actual core disk size would be:
@@ -1311,14 +1611,14 @@ void SMutableConstantsWidget::LoadConstantMeshes()
 		ConstantMeshElements->Add(ConstantMeshElement);
 	}
 
-	// Cache the size in memory of the constants as a formatted text so it is able to be be later used by the UI
+	// Cache the size in memory of the constants as a formatted text so it is able to be later used by the UI
 	ConstantMeshesFormattedSize = GenerateTextForSize(ConstantMeshesAccumulatedSize);
 }
 
 void SMutableConstantsWidget::LoadConstantLayouts()
 {
-	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->ConstantLayouts.Num();
+	check(MutableModel);
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantLayouts.Num();
 	ConstantLayoutElements.Empty(ConstantsCount);
 	
 	UE::Mutable::Private::FOutputMemoryStream Stream;
@@ -1327,7 +1627,7 @@ void SMutableConstantsWidget::LoadConstantLayouts()
 	for (int32 LayoutIndex = 0; LayoutIndex < ConstantsCount; LayoutIndex++)
 	{		
 		TSharedPtr<FMutableConstantLayoutElement> ConstantLayoutElement = MakeShared<FMutableConstantLayoutElement>();
-		ConstantLayoutElement->Layout = MutableProgramPtr->ConstantLayouts[LayoutIndex];
+		ConstantLayoutElement->Layout = MutableModel->GetProgram().ConstantLayouts[LayoutIndex];
 		ConstantLayoutElement->IndexOnSourceVector = LayoutIndex;
 		
 		// Cache resource for later GetBufferSize() call
@@ -1336,14 +1636,14 @@ void SMutableConstantsWidget::LoadConstantLayouts()
 		ConstantLayoutElements.Add(ConstantLayoutElement);
 	}
 
-	// Cache the size in memory of the constants as a formatted text so it is able to be be later used by the UI
+	// Cache the size in memory of the constants as a formatted text so it is able to be later used by the UI
 	ConstantLayoutsFormattedSize = GenerateTextForSize(Stream.GetBufferSize());
 }
 
 void SMutableConstantsWidget::LoadConstantSkeletons()
 {
-	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->ConstantSkeletons.Num();
+	check(MutableModel);
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantSkeletons.Num();
 	ConstantSkeletonElements.Empty(ConstantsCount);
 
 	UE::Mutable::Private::FOutputMemoryStream Stream;
@@ -1352,7 +1652,7 @@ void SMutableConstantsWidget::LoadConstantSkeletons()
 	for (int32 SkeletonIndex = 0; SkeletonIndex < ConstantsCount; SkeletonIndex++)
 	{
 		TSharedPtr<FMutableConstantSkeletonElement> ConstantSkeletonElement = MakeShared<FMutableConstantSkeletonElement>();
-		ConstantSkeletonElement->Skeleton = MutableProgramPtr->ConstantSkeletons[SkeletonIndex];
+		ConstantSkeletonElement->Skeleton = MutableModel->GetProgram().ConstantSkeletons[SkeletonIndex];
 		ConstantSkeletonElement->IndexOnSourceVector = SkeletonIndex;
 		
 		ConstantSkeletonElement->Skeleton->Serialise(Archive);
@@ -1360,14 +1660,14 @@ void SMutableConstantsWidget::LoadConstantSkeletons()
 		ConstantSkeletonElements.Add(ConstantSkeletonElement);
 	}
 
-	// Cache the size in memory of the constants as a formatted text so it is able to be be later used by the UI
+	// Cache the size in memory of the constants as a formatted text so it is able to be later used by the UI
 	ConstantSkeletonsFormattedSize = GenerateTextForSize(Stream.GetBufferSize());
 }
 
 void SMutableConstantsWidget::LoadConstantPhysics()
 {
-	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->ConstantPhysicsBodies.Num();
+	check(MutableModel);
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantPhysicsBodies.Num();
 	ConstantPhysicsElements.Empty(ConstantsCount);
 
 	UE::Mutable::Private::FOutputMemoryStream Stream;
@@ -1376,7 +1676,7 @@ void SMutableConstantsWidget::LoadConstantPhysics()
 	for (int32 PhysicsIndex = 0; PhysicsIndex < ConstantsCount; PhysicsIndex++)
 	{
 		TSharedPtr<FMutableConstantPhysicsElement> ConstantPhysicsElement = MakeShared<FMutableConstantPhysicsElement>();
-		ConstantPhysicsElement->Physics = MutableProgramPtr->ConstantPhysicsBodies[PhysicsIndex];
+		ConstantPhysicsElement->Physics = MutableModel->GetProgram().ConstantPhysicsBodies[PhysicsIndex];
 		ConstantPhysicsElement->IndexOnSourceVector = PhysicsIndex;
 	
 		ConstantPhysicsElement->Physics->Serialise(Archive);
@@ -1384,15 +1684,48 @@ void SMutableConstantsWidget::LoadConstantPhysics()
 		ConstantPhysicsElements.Add(ConstantPhysicsElement);
 	}
 
-	// Cache the size in memory of the constants as a formatted text so it is able to be be later used by the UI
+	// Cache the size in memory of the constants as a formatted text so it is able to be later used by the UI
 	ConstantPhysicsFormattedSize = GenerateTextForSize(Stream.GetBufferSize());
+}
+
+
+void SMutableConstantsWidget::LoadConstantMaterials()
+{
+	check(MutableModel);
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantMaterials.Num();
+	
+	if (ConstantMaterialElements)
+	{
+		ConstantMaterialElements->Empty(ConstantsCount);
+	}
+	else
+	{
+		ConstantMaterialElements = MakeShared<TArray<TSharedPtr<FMutableConstantMaterialElement>>>();
+		ConstantMaterialElements->Reserve(ConstantsCount);
+	}
+	
+	UE::Mutable::Private::FOutputMemoryStream Stream;
+	UE::Mutable::Private::FOutputArchive Archive{&Stream};
+	
+	for (int32 MaterialIndex = 0; MaterialIndex < ConstantsCount; MaterialIndex++)
+	{
+		TSharedPtr<FMutableConstantMaterialElement> ConstantMaterialElement = MakeShared<FMutableConstantMaterialElement>();
+		ConstantMaterialElement->MutableMaterial = MutableModel->GetProgram().ConstantMaterials[MaterialIndex];
+		ConstantMaterialElement->IndexOnSourceVector = MaterialIndex;
+		ConstantMaterialElement->MutableMaterial->Serialise(Archive);
+
+		ConstantMaterialElements->Add(ConstantMaterialElement);
+	}
+
+	// Cache the size in memory of the constants as a formatted text so it is able to be later used by the UI
+	ConstantMaterialsFormattedSize = GenerateTextForSize(Stream.GetBufferSize());
 }
 
 
 void SMutableConstantsWidget::LoadConstantProjectors()
 {
-	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->ConstantProjectors.Num();
+	check(MutableModel);
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantProjectors.Num();
 	ConstantProjectorElements.Empty(ConstantsCount);
 
 	UE::Mutable::Private::FOutputMemoryStream Stream;
@@ -1401,7 +1734,7 @@ void SMutableConstantsWidget::LoadConstantProjectors()
 	for (int32 ProjectorIndex = 0; ProjectorIndex < ConstantsCount; ProjectorIndex++)
 	{
 		TSharedPtr<FMutableConstantProjectorElement> ConstantProjectorElement = MakeShared<FMutableConstantProjectorElement>();
-		ConstantProjectorElement->Projector = &(MutableProgramPtr->ConstantProjectors[ProjectorIndex]);
+		ConstantProjectorElement->Projector = &(MutableModel->GetProgram().ConstantProjectors[ProjectorIndex]);
 		ConstantProjectorElement->IndexOnSourceVector = ProjectorIndex;
 		
 		ConstantProjectorElement->Projector->Serialise(Archive);
@@ -1409,14 +1742,14 @@ void SMutableConstantsWidget::LoadConstantProjectors()
 		ConstantProjectorElements.Add(ConstantProjectorElement);
 	}
 
-	// Cache the size in memory of the constants as a formatted text so it is able to be be later used by the UI
+	// Cache the size in memory of the constants as a formatted text so it is able to be later used by the UI
 	ConstantProjectorsFormattedSize = GenerateTextForSize(Stream.GetBufferSize());
 }
 
 void SMutableConstantsWidget::LoadConstantMatrices()
 {
-	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->ConstantMatrices.Num();
+	check(MutableModel);
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantMatrices.Num();
 	ConstantMatrixElements.Empty(ConstantsCount);
 
 	UE::Mutable::Private::FOutputMemoryStream Stream;
@@ -1425,7 +1758,7 @@ void SMutableConstantsWidget::LoadConstantMatrices()
 	for (int32 MatrixIndex = 0; MatrixIndex < ConstantsCount; MatrixIndex++)
 	{
 		TSharedPtr<FMutableConstantMatrixElement> ConstantMatrixElement = MakeShared<FMutableConstantMatrixElement>();
-		ConstantMatrixElement->Matrix = MutableProgramPtr->ConstantMatrices[MatrixIndex];
+		ConstantMatrixElement->Matrix = MutableModel->GetProgram().ConstantMatrices[MatrixIndex];
 		ConstantMatrixElement->IndexOnSourceVector = MatrixIndex;
 		
 		Archive << ConstantMatrixElement->Matrix;
@@ -1433,14 +1766,14 @@ void SMutableConstantsWidget::LoadConstantMatrices()
 		ConstantMatrixElements.Add(ConstantMatrixElement);
 	}
 
-	// Cache the size in memory of the constants as a formatted text so it is able to be be later used by the UI
+	// Cache the size in memory of the constants as a formatted text so it is able to be later used by the UI
 	ConstantMatricesFormattedSize = GenerateTextForSize(Stream.GetBufferSize());
 }
 
 void SMutableConstantsWidget::LoadConstantShapes()
 {
-	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->ConstantShapes.Num();
+	check(MutableModel);
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantShapes.Num();
 	ConstantShapeElements.Empty(ConstantsCount);
 
 	UE::Mutable::Private::FOutputMemoryStream Stream;
@@ -1449,7 +1782,7 @@ void SMutableConstantsWidget::LoadConstantShapes()
 	for (int32 ShapeIndex = 0; ShapeIndex < ConstantsCount; ShapeIndex++)
 	{
 		TSharedPtr<FMutableConstantShapeElement> ConstantShapeElement = MakeShared<FMutableConstantShapeElement>();
-		ConstantShapeElement->Shape = &(MutableProgramPtr->ConstantShapes[ShapeIndex]);
+		ConstantShapeElement->Shape = &(MutableModel->GetProgram().ConstantShapes[ShapeIndex]);
 		ConstantShapeElement->IndexOnSourceVector = ShapeIndex;
 		
 		ConstantShapeElement->Shape->Serialise(Archive);
@@ -1457,14 +1790,14 @@ void SMutableConstantsWidget::LoadConstantShapes()
 		ConstantShapeElements.Add(ConstantShapeElement);
 	}
 	
-	// Cache the size in memory of the constants as a formatted text so it is able to be be later used by the UI
+	// Cache the size in memory of the constants as a formatted text so it is able to be later used by the UI
 	ConstantShapesFormattedSize = GenerateTextForSize(Stream.GetBufferSize());
 }
 
 void SMutableConstantsWidget::LoadConstantCurves()
 {
-	check (MutableProgramPtr);
-	const int32 ConstantsCount = MutableProgramPtr->ConstantCurves.Num();
+	check(MutableModel);
+	const int32 ConstantsCount = MutableModel->GetProgram().ConstantCurves.Num();
 	ConstantCurveElements.Empty(ConstantsCount);
 	
 	UE::Mutable::Private::FOutputMemoryStream Stream;
@@ -1473,7 +1806,7 @@ void SMutableConstantsWidget::LoadConstantCurves()
 	for (int32 CurveIndex = 0; CurveIndex < ConstantsCount; CurveIndex++)
 	{
 		TSharedPtr<FMutableConstantCurveElement> ConstantCurveElement = MakeShared<FMutableConstantCurveElement>();
-		ConstantCurveElement->Curve = MutableProgramPtr->ConstantCurves[CurveIndex];
+		ConstantCurveElement->Curve = MutableModel->GetProgram().ConstantCurves[CurveIndex];
 		ConstantCurveElement->IndexOnSourceVector = CurveIndex;
 
 		Archive << ConstantCurveElement->Curve;
@@ -1481,7 +1814,7 @@ void SMutableConstantsWidget::LoadConstantCurves()
 		ConstantCurveElements.Add(ConstantCurveElement);
 	}
 
-	// Cache the size in memory of the constants as a formatted text so it is able to be be later used by the UI
+	// Cache the size in memory of the constants as a formatted text so it is able to be later used by the UI
 	ConstantCurvesFormattedSize = GenerateTextForSize(Stream.GetBufferSize());
 }
 
@@ -1532,7 +1865,10 @@ void SMutableConstantsWidget::ClearSelectedConstantItems(UE::Mutable::Private::E
 	if (ExceptionDataType != UE::Mutable::Private::EDataType::Image)
 	{
 		ImageListViewHandler->ClearSelection();
-		//ConstantImagesListView->ClearSelection();
+	}
+	if (ExceptionDataType != UE::Mutable::Private::EDataType::Material)
+	{
+		MaterialistViewHandler->ClearSelection();
 	}
 
 	// todo: if you add more slates for the types update this to make sure they behave as the others
@@ -1544,7 +1880,7 @@ void SMutableConstantsWidget::OnSelectedStringChanged(
 {
 	if (MutableConstantStringElement)
 	{
-		static constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::String;
+		constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::String;
 
 		// Clear the selected CodeViewer row and all other constant viewer slates that are not the type provided.
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
@@ -1562,7 +1898,7 @@ void SMutableConstantsWidget::OnSelectedImageChanged(
 {
 	if (MutableConstantImageElement)
 	{
-		static constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Image;
+		constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Image;
 
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);
@@ -1578,7 +1914,7 @@ void SMutableConstantsWidget::OnSelectedMeshChanged(
 {
 	if (MutableConstantMeshElement)
 	{
-		static constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Mesh;
+		constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Mesh;
 		
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);
@@ -1588,13 +1924,29 @@ void SMutableConstantsWidget::OnSelectedMeshChanged(
 	}
 }
 
+
+void SMutableConstantsWidget::OnSelectedMaterialChanged(TSharedPtr<FMutableConstantMaterialElement> MutableConstantMaterialElement,
+	ESelectInfo::Type SelectionType) const
+{
+	if (MutableConstantMaterialElement)
+	{
+		constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Material;
+		
+		MutableCodeViewerPtr->ClearSelectedTreeRow();
+		ClearSelectedConstantItems(SlateDataType);
+
+		MutableCodeViewerPtr->PreviewMutableMaterial(MutableConstantMaterialElement->MutableMaterial);
+		MutableCodeViewerPtr->CacheAddressesRelatedWithConstantResource(SlateDataType,MutableConstantMaterialElement->IndexOnSourceVector);
+	}
+}
+
 void SMutableConstantsWidget::OnSelectedLayoutChanged(
 	TSharedPtr<FMutableConstantLayoutElement> MutableConstantLayoutElement,
 	ESelectInfo::Type SelectionType) const
 {
 	if (MutableConstantLayoutElement)
 	{
-		static constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Layout;
+		constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Layout;
 		
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);
@@ -1610,7 +1962,7 @@ void SMutableConstantsWidget::OnSelectedProjectorChanged(
 {
 	if (MutableConstantProjectorElement)
 	{
-		static constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Projector;
+		constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Projector;
 
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);
@@ -1626,7 +1978,7 @@ void SMutableConstantsWidget::OnSelectedMatrixChanged(
 {
 	if (MutableConstantMatrixElement)
 	{
-		static constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Matrix;
+		constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Matrix;
 
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);
@@ -1642,7 +1994,7 @@ void SMutableConstantsWidget::OnSelectedShapeChanged(
 {
 	if (MutableConstantShapeElement)
 	{
-		static constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Shape;
+		constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Shape;
 
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);
@@ -1658,7 +2010,7 @@ void SMutableConstantsWidget::OnSelectedCurveChanged(
 {
 	if (MutableConstantCurveElement)
 	{
-		static constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Curve;
+		constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Curve;
 
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);
@@ -1674,7 +2026,7 @@ void SMutableConstantsWidget::OnSelectedSkeletonChanged(
 {
 	if (MutableConstantSkeletonElement)
 	{
-		static constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Skeleton;
+		constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::Skeleton;
 
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);
@@ -1690,7 +2042,7 @@ void SMutableConstantsWidget::OnSelectedPhysicsChanged(
 {
 	if (MutableConstantPhysicsElement)
 	{
-		static constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::PhysicsAsset;
+		constexpr UE::Mutable::Private::EDataType SlateDataType = UE::Mutable::Private::EDataType::PhysicsAsset;
 
 		MutableCodeViewerPtr->ClearSelectedTreeRow();
 		ClearSelectedConstantItems(SlateDataType);
@@ -1707,17 +2059,17 @@ void SMutableConstantsWidget::OnSelectedPhysicsChanged(
 
 FText SMutableConstantsWidget::OnDrawStringsAreaTitle() const
 {
-	return FText::Format( LOCTEXT("StringConstantsTitle", "String Constants ({0}) : {1} "),ConstantStringElements.Num(), ConstantStringsFormattedSize);
+	return FText::Format( LOCTEXT("StringConstantsTitle", "String Constants ({0}) : {1} "),  ConstantStringElements.Num() , ConstantStringsFormattedSize);
 }
 
 FText SMutableConstantsWidget::OnDrawImagesAreaTitle() const
 {
-	return FText::Format( LOCTEXT("ImageConstantsTitle", "Image Constants ({0}) : {1} "), ConstantImageElements->Num(), ConstantImagesFormattedSize);
+	return FText::Format( LOCTEXT("ImageConstantsTitle", "Image Constants ({0}) : {1} "), ConstantImageElements ? ConstantImageElements->Num() : 0, ConstantImagesFormattedSize);
 }
 
 FText SMutableConstantsWidget::OnDrawMeshesAreaTitle() const
 {
-	return FText::Format(LOCTEXT("MeshConstantsTitle", "Mesh Constants ({0}) : {1} "), ConstantMeshElements->Num(), ConstantMeshesFormattedSize) ;
+	return FText::Format(LOCTEXT("MeshConstantsTitle", "Mesh Constants ({0}) : {1} "), ConstantMeshElements ? ConstantMeshElements->Num() : 0, ConstantMeshesFormattedSize) ;
 }
 
 FText SMutableConstantsWidget::OnDrawLayoutsAreaTitle() const
@@ -1753,6 +2105,11 @@ FText SMutableConstantsWidget::OnDrawSkeletonsAreaTitle() const
 FText SMutableConstantsWidget::OnDrawPhysicsAreaTitle() const
 {
 	return FText::Format( LOCTEXT("PhysicsConstantsTitle", "Physics Constants ({0}) : {1} "), ConstantPhysicsElements.Num(), ConstantPhysicsFormattedSize);
+}
+
+FText SMutableConstantsWidget::OnDrawMaterialsAreaTitle() const
+{
+	return FText::Format( LOCTEXT("MaterialConstantsTitle", "Material Constants ({0}) : {1} "), ConstantMaterialElements ? ConstantMaterialElements->Num() : 0, ConstantMaterialsFormattedSize);
 }
 
 #pragma endregion

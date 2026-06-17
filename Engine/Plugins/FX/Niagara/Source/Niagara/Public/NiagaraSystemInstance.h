@@ -18,8 +18,11 @@ class FNiagaraSystemInstance;
 class FNiagaraSystemSimulation;
 class FNiagaraGpuComputeDispatchInterface;
 class FNiagaraGPUSystemTick;
+struct FNiagaraParameterCollectionResolver;
 class UNiagaraSimCache;
 class FNiagaraSystemGpuComputeProxy;
+struct FNiagaraParameterStore;
+struct FNiagaraScriptResolvedDataInterfaceInfo;
 
 using FNiagaraSystemInstancePtr = TSharedPtr<FNiagaraSystemInstance, ESPMode::ThreadSafe>;
 
@@ -147,9 +150,9 @@ public:
 
 	NIAGARA_API UActorComponent* GetPrereqComponent() const;
 
-	//void RebindParameterCollection(UNiagaraParameterCollectionInstance* OldInstance, UNiagaraParameterCollectionInstance* NewInstance);
 	NIAGARA_API void BindParameters();
 	NIAGARA_API void UnbindParameters(bool bFromComplete = false);
+	void RebindParameterCollection(UNiagaraParameterCollectionInstance* OldCollection, UNiagaraParameterCollectionInstance* NewCollection);
 
 	// Bindings Override Parameters / Instance Parameters / System Simulation Parameters to the provded parameter store
 	// I.e. binds all relevant parameters from us and parent, does not do children (i.e. emitters)
@@ -268,7 +271,7 @@ public:
 
 	inline UWorld* GetWorld() const { return World; }
 	inline UNiagaraSystem* GetSystem() const { return System; }
-	inline USceneComponent* GetAttachComponent() { return AttachComponent.Get(); }
+	inline USceneComponent* GetAttachComponent() const { return WeakAttachComponent.Get(); }
 	inline FNiagaraUserRedirectionParameterStore* GetOverrideParameters() { return OverrideParameters; }
 	inline const FNiagaraUserRedirectionParameterStore* GetOverrideParameters() const { return OverrideParameters; }
 	[[nodiscard]] TArrayView<FNiagaraEmitterInstanceRef> GetEmitters() { return Emitters; }
@@ -365,6 +368,8 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	NIAGARA_API bool UsesCollection(const UNiagaraParameterCollection* Collection) const;
+
+	FORCEINLINE int32 GetPerInstanceDIFunctionNum(ENiagaraSystemSimulationScript ScriptType) const { return PerInstanceDIFunctions[(int32)ScriptType].Num(); }
 #endif
 
 	inline bool IsPendingSpawn() const { return (SystemInstanceState == ENiagaraSystemInstanceState::PendingSpawn) || (SystemInstanceState == ENiagaraSystemInstanceState::PendingSpawnPaused); }
@@ -382,7 +387,7 @@ public:
 
 	NIAGARA_API bool IsReadyToRun() const;
 
-	NIAGARA_API UNiagaraParameterCollectionInstance* GetParameterCollectionInstance(UNiagaraParameterCollection* Collection);
+	const FNiagaraParameterCollectionResolver CreateParameterCollectionResolver() const;
 
 	/** 
 	Manually advances this system's simulation by the specified number of ticks and tick delta. 
@@ -513,7 +518,7 @@ private:
 	UWorld* World;
 	UNiagaraSystem* System = nullptr;
 	FNiagaraUserRedirectionParameterStore* OverrideParameters;
-	TWeakObjectPtr<USceneComponent> AttachComponent;
+	TWeakObjectPtr<USceneComponent> WeakAttachComponent;
 	TUniquePtr<INiagaraSceneComponentUtils> SceneComponentUtils;
 
 	FTransform WorldTransform;

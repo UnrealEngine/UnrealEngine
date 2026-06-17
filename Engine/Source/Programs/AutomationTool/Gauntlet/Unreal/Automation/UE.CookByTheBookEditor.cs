@@ -62,13 +62,13 @@ namespace UE
 
 			if (CookErrors.Any())
 			{
-				Log.Error("There are cook errors. Ending test");
+				ReportError("There are cook errors. Ending test");
 				CompleteTest(TestResult.Failed);
 			}
 
 			if (Checker.PerformValidations() && CookHelpers.HaveAllInstancesExited(UnrealApp))
 			{
-				Log.Info("The cooking process was successful, the cooking content is correct. Ending test");
+				ReportInfo("The cooking process was successful, the cooking content is correct. Ending test");
 				CompleteTest(TestResult.Passed);
 			}
 
@@ -170,11 +170,11 @@ namespace UE
 			ContentFolderEqualityComparer Comparer = new ContentFolderEqualityComparer();
 			bool IsCookedContentPlacedCorrectly = Comparer.Equals(ExpectedCookedContent, ActualCookedContent);
 
-			Log.Info(ActualCookedContent.ToString());
+			ReportInfo(ActualCookedContent.ToString());
 
 			if (!IsCookedContentPlacedCorrectly)
 			{
-				Log.Error("The cooked content is not valid");
+				ReportError("The cooked content is not valid");
 				CompleteTest(TestResult.Failed);
 			}
 

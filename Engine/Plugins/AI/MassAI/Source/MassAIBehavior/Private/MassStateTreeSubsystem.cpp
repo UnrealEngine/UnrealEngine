@@ -131,7 +131,7 @@ void UMassStateTreeSubsystem::CreateProcessorForStateTree(TNotNull<const UStateT
 						}
 						else
 						{
-							UE_LOG(LogMassBehavior, Error, TEXT("Unhandled Mass State Tree dependency %s"), *Dependency.Type->GetName());
+							UE_LOGF(LogMassBehavior, Error, "Unhandled Mass State Tree dependency %ls", *Dependency.Type->GetName());
 						}
 					}
 					else if (Dependency.Type->IsChildOf(USubsystem::StaticClass()))
@@ -142,7 +142,7 @@ void UMassStateTreeSubsystem::CreateProcessorForStateTree(TNotNull<const UStateT
 					}
 					else
 					{
-						UE_LOG(LogMassBehavior, Error, TEXT("Unhandled Mass State Tree dependency user-type %s"), *Dependency.Type->GetName());
+						UE_LOGF(LogMassBehavior, Error, "Unhandled Mass State Tree dependency user-type %ls", *Dependency.Type->GetName());
 					}
 				}
 			}

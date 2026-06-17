@@ -87,6 +87,34 @@ private:
 	TArray<FMutableMaterialParameter> MaterialParameters;
 	TArray<FMutableMaterialParameter> CachedMaterialParameters;
 
+	UPROPERTY(EditAnywhere, Category = "Mutable Parameters", meta = (DataflowInput))
+	TArray<FMutableBoolParameter> BoolParameters;
+	TArray<FMutableBoolParameter> CachedBoolParameters;
+
+	UPROPERTY(EditAnywhere, Category = "Mutable Parameters", meta = (DataflowInput))
+	TArray<FMutableEnumParameter> EnumParameters;
+	TArray<FMutableEnumParameter> CachedEnumParameters;
+
+	UPROPERTY(EditAnywhere, Category = "Mutable Parameters", meta = (DataflowInput))
+	TArray<FMutableFloatParameter> FloatParameters;
+	TArray<FMutableFloatParameter> CachedFloatParameters;
+
+	UPROPERTY(EditAnywhere, Category = "Mutable Parameters", meta = (DataflowInput))
+	TArray<FMutableVectorParameter> VectorParameters;
+	TArray<FMutableVectorParameter> CachedVectorParameters;
+
+	UPROPERTY(EditAnywhere, Category = "Mutable Parameters", meta = (DataflowInput))
+	TArray<FMutableProjectorParameter> ProjectorParameters;
+	TArray<FMutableProjectorParameter> CachedProjectorParameters;
+
+	UPROPERTY(EditAnywhere, Category = "Mutable Parameters", meta = (DataflowInput))
+	TArray<FMutableTransformParameter> TransformParameters;
+	TArray<FMutableTransformParameter> CachedTransformParameters;
+	
+	UPROPERTY(EditAnywhere, Category = "Mutable Parameters", meta = (DataflowInput))
+	TArray<FMutableInstancedStructParameter> InstancedStructParameters;
+	TArray<FMutableInstancedStructParameter> CachedInstancedStructParameters;
+	
 	// Outputs
 
 	// First option : an array of structures that contain the pair of data Component name + Skeletal Mesh
@@ -114,6 +142,39 @@ private:
 	 Customizable Object Instance
 	 */
 	void OnGenerateInstanceResourcesRequested(UE::Dataflow::FContext& Context);
+
+
+	/**
+	 * Get all the unique parameters defined for a given property.
+	 * @tparam T The type of parameter. EX : FMutableProjectorParameter, FMutableMaterialParameter ...
+	 * @param InParametersArrayProperty The property used as source to find the parameters.
+	 * @param ParameterTypeName The descriptive name of the parameter type. Used for logging.
+	 * @param Context The Dataflow context.
+	 * @return An array with all the parameters found. Only the first occurrence of each parameter will be placed there.
+	 */
+	template<typename T>
+	TArray<T> GetPropertyParameters(const TArray<T>* InParametersArrayProperty, const FString& ParameterTypeName, UE::Dataflow::FContext& Context)
+	{
+		check(InParametersArrayProperty);
+		
+		const TArray<T>& FoundParametersCandidates = GetValue(Context, InParametersArrayProperty);
+		
+		TArray<T> OutFoundParameters;
+		OutFoundParameters.Reserve(FoundParametersCandidates.Num());
+		
+		for (const T& CandidateParameter : FoundParametersCandidates)
+		{
+			if (OutFoundParameters.Contains(CandidateParameter))
+			{
+				Context.Warning(FString::Printf( TEXT("Multiple %s Parameters have been found sharing the \"%s\" name , only the first parameter will be used."), *ParameterTypeName, *CandidateParameter.Name), this);
+				continue;
+			}
+		
+			OutFoundParameters.Add(CandidateParameter);
+		}
+		
+		return OutFoundParameters;
+	}
 	
 	/**
 	 * Evaluate the input nodes and add their data to our local caches so we can later access it without the dataflow context

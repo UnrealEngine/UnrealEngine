@@ -10,7 +10,7 @@ class FSceneView;
 class ISnappingPolicy
 {
 public:
-	virtual ~ISnappingPolicy() {}
+	virtual ~ISnappingPolicy() = default;
 
 	/**
 	 * Snaps a scale value to the scale grid
@@ -49,4 +49,19 @@ public:
 	 * @param PDI	Drawing interface
 	 */
 	virtual void DrawSnappingHelpers(const FSceneView* View, FPrimitiveDrawInterface* PDI)=0;
+
+	/**
+	 * @return true if rotation snapping is enabled
+	 */
+	virtual bool IsRotationSnappingEnabled() const = 0;
+
+	/**
+	 * @return true if translation snapping is enabled
+	 */
+	virtual bool IsTranslationSnappingEnabled() const = 0;
+
+	/**
+	 * @return true if scale snapping is enabled
+	 */
+	virtual bool IsScaleSnappingEnabled() const = 0;
 };

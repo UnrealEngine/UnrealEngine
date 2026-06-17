@@ -13,7 +13,7 @@ DEFINE_LOG_CATEGORY_STATIC(UFleshAssetConversionLogging, Log, All);
 TUniquePtr<FFleshCollection> ReadTetPBDeformableGeometryCollection(const FString& Filename)
 	{
 		TUniquePtr<FFleshCollection> Collection;
-		UE_LOG(LogChaosFlesh, Display, TEXT("Reading Path %s"), *Filename);
+		UE_LOGF(LogChaosFlesh, Display, "Reading Path %ls", *Filename);
 
 		IO::DeformableGeometryCollectionReader Reader(Filename);
 		if (!Reader.ReadPBScene())
@@ -29,15 +29,15 @@ TUniquePtr<FFleshCollection> ReadTetPBDeformableGeometryCollection(const FString
 		{
 			Elements = reinterpret_cast<TArray<FIntVector4>*>(&It->Elements);
 			Vertices = &It->Points;
-			UE_LOG(LogChaosFlesh, Display, TEXT("Got %d tets."), Elements->Num());
-			UE_LOG(LogChaosFlesh, Display, TEXT("Got %d rest points."), Vertices->Num());
+			UE_LOGF(LogChaosFlesh, Display, "Got %d tets.", Elements->Num());
+			UE_LOGF(LogChaosFlesh, Display, "Got %d rest points.", Vertices->Num());
 			break;
 		}
 		TArray<FIntVector4> ElemTmp;
 		if (!Elements)
 		{
 			Elements = &ElemTmp;
-			UE_LOG(LogChaosFlesh, Display, TEXT("Got %d tets."), Elements->Num());
+			UE_LOGF(LogChaosFlesh, Display, "Got %d tets.", Elements->Num());
 		}
 
 		if (!Vertices || Vertices->Num() == 0)
@@ -48,11 +48,11 @@ TUniquePtr<FFleshCollection> ReadTetPBDeformableGeometryCollection(const FString
 				return Collection;
 			}
 			Vertices = &FrameVertices;
-			UE_LOG(LogChaosFlesh, Display, TEXT("Got %d points from frame %d."), Vertices->Num(), FrameRange.Key);
+			UE_LOGF(LogChaosFlesh, Display, "Got %d points from frame %d.", Vertices->Num(), FrameRange.Key);
 		}
 
 		GetSurfaceElements(*Elements, SurfaceElements, false);
-		UE_LOG(LogChaosFlesh, Display, TEXT("Got %d tris."), SurfaceElements.Num());
+		UE_LOGF(LogChaosFlesh, Display, "Got %d tris.", SurfaceElements.Num());
 
 		Collection.Reset(FFleshCollection::NewFleshCollection(*Vertices, SurfaceElements, *Elements));
 		return Collection;
@@ -61,7 +61,7 @@ TUniquePtr<FFleshCollection> ReadTetPBDeformableGeometryCollection(const FString
 	TUniquePtr<FFleshCollection> ReadGEOFile(const FString& Filename)
 	{
 		TUniquePtr<FFleshCollection> Collection;
-		UE_LOG(LogChaosFlesh, Display, TEXT("Reading Path %s"), *Filename);
+		UE_LOGF(LogChaosFlesh, Display, "Reading Path %ls", *Filename);
 
 		TMap<FString, int32> intVars;
 		TMap<FString, TArray<int32>> intVectorVars;
@@ -69,7 +69,7 @@ TUniquePtr<FFleshCollection> ReadTetPBDeformableGeometryCollection(const FString
 		TMap<FString, TPair<TArray<std::string>, TArray<int32>>> indexedStringVars;
 		if (!ReadGEO(std::string(TCHAR_TO_UTF8(*Filename)), intVars, intVectorVars, floatVectorVars, indexedStringVars))
 		{
-			UE_LOG(LogChaosFlesh, Display, TEXT("Failed to open GEO file: '%s'."), *Filename);
+			UE_LOGF(LogChaosFlesh, Display, "Failed to open GEO file: '%ls'.", *Filename);
 			return Collection;
 		}
 
@@ -92,7 +92,7 @@ TUniquePtr<FFleshCollection> ReadTetPBDeformableGeometryCollection(const FString
 				Vertices.Add(pt);
 			}
 		}
-		UE_LOG(LogChaosFlesh, Display, TEXT("Got %d points."), Vertices.Num());
+		UE_LOGF(LogChaosFlesh, Display, "Got %d points.", Vertices.Num());
 
 		auto ivIt = intVectorVars.Find("pointref.indices");
 		if (ivIt != nullptr)
@@ -103,7 +103,7 @@ TUniquePtr<FFleshCollection> ReadTetPBDeformableGeometryCollection(const FString
 			iIt = intVars.Find("Tetrahedron_run:nprimitives");
 			int32 numTets = iIt == nullptr ? -1 : *iIt;
 
-			UE_LOG(LogChaosFlesh, Display, TEXT("Tet start index: %d num tets: %d"), startIndex, numTets);
+			UE_LOGF(LogChaosFlesh, Display, "Tet start index: %d num tets: %d", startIndex, numTets);
 
 			const TArray<int32>& indices = *ivIt;
 			Elements.Reserve(indices.Num() / 4);
@@ -115,11 +115,11 @@ TUniquePtr<FFleshCollection> ReadTetPBDeformableGeometryCollection(const FString
 					tet[j] = indices[i + j];
 				Elements.Add(tet);
 			}
-			UE_LOG(LogChaosFlesh, Display, TEXT("Got %d tets."), Elements.Num());
+			UE_LOGF(LogChaosFlesh, Display, "Got %d tets.", Elements.Num());
 		}
 
 		GetSurfaceElements(Elements, SurfaceElements, false);
-		UE_LOG(LogChaosFlesh, Display, TEXT("Got %d tris."), SurfaceElements.Num());
+		UE_LOGF(LogChaosFlesh, Display, "Got %d tris.", SurfaceElements.Num());
 
 		Collection.Reset(FFleshCollection::NewFleshCollection(Vertices, SurfaceElements, Elements));
 		return Collection;
@@ -127,7 +127,7 @@ TUniquePtr<FFleshCollection> ReadTetPBDeformableGeometryCollection(const FString
 
 	TUniquePtr<FFleshCollection> ReadTetFile(const FString& Filename)
 	{
-		UE_LOG(LogChaosFlesh, Display, TEXT("Reading Path %s"), *Filename);
+		UE_LOGF(LogChaosFlesh, Display, "Reading Path %ls", *Filename);
 		TUniquePtr<FFleshCollection> Collection;
 
 		TArray<FVector> Vertices;
@@ -148,11 +148,11 @@ TUniquePtr<FFleshCollection> ReadTetPBDeformableGeometryCollection(const FString
 				for (int32 j = 0; j < 4; j++)
 					Elements[i][j] = Tets[i][j];
 
-			UE_LOG(LogChaosFlesh, Display, TEXT("Got %d tets."), Elements.Num());
+			UE_LOGF(LogChaosFlesh, Display, "Got %d tets.", Elements.Num());
 		}
 
 		GetSurfaceElements(Elements, SurfaceElements, false);
-		UE_LOG(LogChaosFlesh, Display, TEXT("Got %d tris."), SurfaceElements.Num());
+		UE_LOGF(LogChaosFlesh, Display, "Got %d tris.", SurfaceElements.Num());
 
 		Collection.Reset(FFleshCollection::NewFleshCollection(Vertices, SurfaceElements, Elements));
 		return Collection;
@@ -169,11 +169,11 @@ TUniquePtr<FFleshCollection> FFleshAssetConversion::ImportTetFromFile(const FStr
 			return ReadTetFile(Filename);
 		else if (Filename.EndsWith(".geo"))
 			return ReadGEOFile(Filename);
-		UE_LOG(LogChaosFlesh, Warning, TEXT("Unsupported file type: '%s'."), *Filename);
+		UE_LOGF(LogChaosFlesh, Warning, "Unsupported file type: '%ls'.", *Filename);
 	}
 	else
 	{
-		UE_LOG(LogChaosFlesh, Warning, TEXT("Unknown file path: '%s'."), *Filename);
+		UE_LOGF(LogChaosFlesh, Warning, "Unknown file path: '%ls'.", *Filename);
 	}
 	*/
 	return nullptr;

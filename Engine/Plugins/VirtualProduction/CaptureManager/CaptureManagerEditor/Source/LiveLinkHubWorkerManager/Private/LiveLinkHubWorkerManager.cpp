@@ -68,7 +68,7 @@ FConnectResponse* FLiveLinkHubWorkerManager::ConnectAccepted(const FConnectReque
 
 	if (LiveLinkHubExportServerModule.IsExportServerRunning())
 	{
-		UE_LOG(LogLiveLinkHubWorkerManager, Display, TEXT("Connection accepted from: %s"), *InAddress.ToString());
+		UE_LOGF(LogLiveLinkHubWorkerManager, Display, "Connection accepted from: %ls", *InAddress.ToString());
 
 		Messenger->SetAddress(InAddress);
 
@@ -87,7 +87,7 @@ FConnectResponse* FLiveLinkHubWorkerManager::ConnectAccepted(const FConnectReque
 
 void FLiveLinkHubWorkerManager::ConnectionLost(const FMessageAddress& InAddress)
 {
-	UE_LOG(LogLiveLinkHubWorkerManager, Display, TEXT("Connection lost: %s"), *InAddress.ToString());
+	UE_LOGF(LogLiveLinkHubWorkerManager, Display, "Connection lost: %ls", *InAddress.ToString());
 
 	RemoveWorker(InAddress);
 }

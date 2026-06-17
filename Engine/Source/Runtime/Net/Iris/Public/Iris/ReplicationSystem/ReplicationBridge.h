@@ -35,6 +35,8 @@ namespace UE::Net
 {
 	enum class ENetRefHandleError : uint32;
 
+	typedef uint32 FInternalNetRefIndex;
+
 	struct FNetDependencyInfo;
 	struct FReplicationInstanceProtocol;
 	struct FReplicationProtocol;
@@ -47,7 +49,6 @@ namespace UE::Net
 
 	namespace Private
 	{
-		typedef uint32 FInternalNetRefIndex;
 		class FNetRefHandleManager;
 		class FNetObjectGroups;
 		class FNetPushObjectHandle;
@@ -87,8 +88,8 @@ namespace UE::Net
 	{
 		/** The location of the object. Used for distance based prioritization. */
 		FVector Location;
-		/** The level the object is placed in. */
-		const UObject* Level = nullptr;
+		/** The container the object is placed in. */
+		const UObject* Container = nullptr;
 		/** Whether to use distance based priority for the destruction of the object. */
 		bool bUseDistanceBasedPrioritization = false;
 		/** The NetFactory that the replicated object would be assigned to. */
@@ -98,10 +99,20 @@ namespace UE::Net
 	enum class ESubObjectInsertionOrder : uint8
 	{
 		None,
-		/** Insert the subobject so it will replicate before the other subobject. */
-		ReplicateWith,
-		/** Insert the subobject at the start of the list so it can be created and replicated first */
+		/** DEPRECATED: Specify ParentSubObject in SubObjectReplicationParams instead. See FSubObjectReplicationParams for details. */
+		ReplicateWith UE_DEPRECATED(5.8, "Specify ParentSubObject in SubObjectReplicationParams instead. See FSubObjectReplicationParams for details."),
+		/** Insert the subobject at the start of the parents list of subobjeccts so it can be created and replicated first */
 		InsertAtStart,
+		/** Insert at the start of the parents list of subobjects or right after the relative handle if one is set */
+		InsertAtStartOrAfterOther,
+	};
+
+	enum class EChildSubObjectsReplicationOrder : uint8
+	{
+		/** Child subobjects will replicate before the parent */
+		BeforeParent,
+		/** Child subobjects will replicate after the parent */
+		AfterParent,
 	};
 
 } // end namespace UE::Net
@@ -138,17 +149,20 @@ public:
 	/** Returns true if the handle is replicated. */
 	IRISCORE_API bool IsReplicatedHandle(FNetRefHandle Handle) const;
 
-	/** Get the group associated with the level in order to control connection filtering for it. */
-	IRISCORE_API UE::Net::FNetObjectGroupHandle GetLevelGroup(const UObject* Level) const;
+	/** Get the group associated with the container in order to control connection filtering for it. */
+	IRISCORE_API UE::Net::FNetObjectGroupHandle GetContainerGroup(const UObject* Container) const;
 
-	/** Get all level groups. The object key is to a ULevel. The TMap must be processed immediately or copied- DO NOT CACHE. */
-	IRISCORE_API const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& GetAllLevelGroups() const;
+	/** Get all container groups. The object key is to a UObject. The TMap must be processed immediately or copied- DO NOT CACHE. */
+	IRISCORE_API const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& GetAllContainerGroups() const;
 
 	/** Returns true when we are in the middle of processing incoming data. */
 	bool IsInReceiveUpdate() const { return bInReceiveUpdate; }
 
 	/** Print common information about this handle and the object it is mapped to */
 	[[nodiscard]] IRISCORE_API FString PrintObjectFromNetRefHandle(FNetRefHandle RefHandle) const;
+
+	/** Returns true if object is PendingStopReplication or PendingAsyncStopReplication. */
+	IRISCORE_API bool IsPendingStopReplication(FNetRefHandle Handle) const;
 
 protected:
 	/** Initializes the bridge. Is called during ReplicationSystem initialization. */
@@ -184,9 +198,6 @@ protected:
 	*/
 	IRISCORE_API virtual bool CacheNetRefHandleCreationInfo(FNetRefHandle Handle);
 
-	/** Called when we detach instance protocol from the local instance */
-	IRISCORE_API virtual void DetachInstance(FNetRefHandle Handle);
-
 	/** Invoked post garbage collect to allow us to detect stale objects */
 	IRISCORE_API virtual void PruneStaleObjects();
 
@@ -216,13 +227,25 @@ protected:
 	IRISCORE_API void InternalAttachInstanceToNetRefHandle(FNetRefHandle RefHandle, bool bBindInstanceProtocol, UE::Net::FReplicationInstanceProtocol* InstanceProtocol, UObject* Instance, FNetHandle NetHandle);
 
 	/** Detach instance from NetRefHandle and destroy the instance protocol. */
-	IRISCORE_API void InternalDetachInstanceFromNetRefHandle(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex);
+	IRISCORE_API void InternalDetachInstanceFromNetRefHandle(UE::Net::FInternalNetRefIndex InternalObjectIndex, bool bUnBindInstanceProtocol = true);
 
 	/** Destroy the handle and all internal book keeping associated with it. */
-	IRISCORE_API void InternalDestroyNetObject(FNetRefHandle Handle);
+	IRISCORE_API void InternalDestroyNetObject(UE::Net::FInternalNetRefIndex InternalObjectIndex);
 	
-	/** Add SubObjectHandle as SubObject to OwnerHandle. */
-	IRISCORE_API void InternalAddSubObject(FNetRefHandle OwnerHandle, FNetRefHandle SubObjectHandle, FNetRefHandle InsertRelativeToSubObjectHandle, UE::Net::ESubObjectInsertionOrder InsertionOrder);
+	/**
+	 * Add SubObjectHandle as SubObject to ParentHandle. If the ParentHandle is a SubObject itself the SubObject will be share the same RootObject but will be subjects to the Parents conditionals.
+	 * InsertRelativeToSubObjectHandle and InsertionOrder applies to the order of child subobjects of the parent.
+	 * ChildSubObjectsReplicationOrder specified so if a parents childsubobjects replicate before or after the parent itself.
+	 */
+	IRISCORE_API void InternalAddSubObject(FNetRefHandle ParentHandle, FNetRefHandle SubObjectHandle, FNetRefHandle InsertRelativeToSubObjectHandle, UE::Net::ESubObjectInsertionOrder InsertionOrder, UE::Net::EChildSubObjectsReplicationOrder ChildSubObjectsReplicationOrder);
+
+	/** 
+	 * Restart/cancel pending async stop replication.
+     * Returns true if the handle was pending async stop replication and was restored to fully replicated status.
+	 * NOTE: Always returns true for Handles not marked for stop replication.
+	 * Passing in bForceStop as true will issue the pending async stop replication immediately and return false.
+	 */
+	IRISCORE_API bool RestartOrStopObjectPendingAsyncStopReplication(FNetRefHandle Handle, bool bForceStop);
 
 	inline UE::Net::Private::FReplicationProtocolManager* GetReplicationProtocolManager() const { return ReplicationProtocolManager; }
 	inline UReplicationSystem* GetReplicationSystem() const { return ReplicationSystem; }
@@ -232,20 +255,17 @@ protected:
 	/** Return the NetFactoryId assigned to a replicated object. */
 	IRISCORE_API UE::Net::FNetObjectFactoryId GetNetObjectFactoryId(FNetRefHandle RefHandle) const;
 
-	/** Creates a group for a level for object filtering purposes. */
-	IRISCORE_API UE::Net::FNetObjectGroupHandle CreateLevelGroup(const UObject* Level, FName PackageName);
+	/** Creates a group for a container for object filtering purposes. */
+	IRISCORE_API UE::Net::FNetObjectGroupHandle CreateContainerGroup(const UObject* Container, FName PackageName);
 
-	/** Destroys the group associated with the level. */
-	IRISCORE_API void DestroyLevelGroup(const UObject* Level);
-
-	/** Called when destruction info is received to determine whether the instance may be destroyed. */
-	IRISCORE_API virtual bool IsAllowedToDestroyInstance(const UObject* Instance) const;
+	/** Destroys the group associated with the container. */
+	IRISCORE_API void DestroyContainerGroup(const UObject* Container);
 
 	/** Called when a remote connection detected a protocol mismatch when trying to instantiate the NetRefHandle replicated object. */
-	virtual void OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId) {}
+	virtual void OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<uint8>& ClientCDOStateBytes = TArray<uint8>()) {}
 
 	/** Called when a remote connection has a critical error caused by a specific NetRefHandle */
-	virtual void OnErrorWithNetRefHandleReported(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& ExtraNetRefHandle) {}
+	virtual void OnErrorWithNetRefHandleReported(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& ExtraNetRefHandle, const FString& DiagnosticMessage) {}
 
 	/** Called from PreSeamlessTravelGarbageCollect. */
 	IRISCORE_API virtual void OnPreSeamlessTravelGarbageCollect();
@@ -259,6 +279,9 @@ protected:
 	 */
 	virtual void RemoveDestructionInfosForGroup(UE::Net::FNetObjectGroupHandle GroupHandle) {}
 
+	/** Remove destruction infos associated to a net object*/
+	virtual void RemoveDestructionInfo(UE::Net::FInternalNetRefIndex InternalObjectIndex) {};
+
 private:
 
 	// Internal operations invoked by ReplicationSystem/ReplicationWriter
@@ -271,40 +294,52 @@ private:
 
 	// Adds the Handle to the list of handles pending deferred EndReplication, if bIsImmediate is true the object will be destroyed after the next update, otherwise
 	// it will be kept around until the handle is no longer ref-counted by any connection. It will however be removed from the set of scopeable objects after the first update so new connections will not add it to their scope.
-	void AddPendingEndReplication(FNetRefHandle Handle, EEndReplicationFlags DestroyFlags, EPendingEndReplicationImmediate Immediate = EPendingEndReplicationImmediate::No);
+	void AddPendingEndReplication(FNetRefHandle Handle, UE::Net::FInternalNetRefIndex InternalObjectIndex, EEndReplicationFlags DestroyFlags, EPendingEndReplicationImmediate Immediate = EPendingEndReplicationImmediate::No);
 
 	void CallPreSendUpdate(float DeltaSeconds);
 	void CallPreSendUpdateSingleHandle(FNetRefHandle Handle);
 	void CallUpdateInstancesWorldLocation();
 	bool CallCacheNetRefHandleCreationInfo(FNetRefHandle Handle);
 	void CallPruneStaleObjects();
-	void CallDetachInstance(FNetRefHandle Handle);
-
+	
 	void PreReceiveUpdate();
 	void PostReceiveUpdate();
 
 private:
 
-	void InternalFlushStateData(UE::Net::FNetSerializationContext& SerializationContext, UE::Net::Private::FChangeMaskCache& ChangeMaskCache, UE::Net::FNetBitStreamWriter& ChangeMaskWriter, uint32 InternalObjectIndex);
+	void InternalFlushStateData(UE::Net::FNetSerializationContext& SerializationContext, UE::Net::Private::FChangeMaskCache& ChangeMaskCache, UE::Net::FNetBitStreamWriter& ChangeMaskWriter, UE::Net::FInternalNetRefIndex InternalObjectIndex);
 	// Internal method to copy state data for Handle
-	void InternalFlushStateData(FNetRefHandle Handle);
+	void InternalFlushStateData(UE::Net::FInternalNetRefIndex InternalObjectIndex);
 
 	// Internal method to copy state data for Handle and any SubObjects and mark them as being torn-off
 	void InternalTearOff(FNetRefHandle OwnerHandle);
 
-	// Destroy all SubObjects owned by provided handle
-	void InternalDestroySubObjects(FNetRefHandle OwnerHandle, EEndReplicationFlags Flags);
+	// Internal method to stop replication by filtering out the replicated object. Once it is no longer replicating to any client it will be destroyed.
+	void InternalRequestAsyncStopReplication(UE::Net::FInternalNetRefIndex InternalObjectIndex, EEndReplicationFlags Flags);
 
 	/**
-	 * Called from ReplicationSystem when a streaming level is about to unload.
-	 * Will remove the group associated with the level and remove destruction infos.
+	 * Called from ReplicationSystem when a streaming container is about to unload.
+	 * Will remove the group associated with the container and remove destruction infos.
 	 */
-	void NotifyStreamingLevelUnload(const UObject* Level);
+	void NotifyStreamingContainerUnload(const UObject* Container);
 
+	void RemoveFromAllGroups(UE::Net::FInternalNetRefIndex InternalObjectIndex);
+
+	/** Remove mapping between handle and object instance. */
+	void UnregisterInstance(UE::Net::FInternalNetRefIndex InternalNetRefIndex);
+
+	// Destroy is split into two phases in order to support replicating data for objects where the external representation might have been destroyed.
+	void InternalStartDestroyLocalSubObjects(UE::Net::FInternalNetRefIndex InternalIndex, EEndReplicationFlags Flags);
+	void InternalFinishDestroyLocalSubObjects(UE::Net::FInternalNetRefIndex InternalIndex, EEndReplicationFlags Flags);
+	void InternalStartDestroyLocalObject(UE::Net::FInternalNetRefIndex InternalIndex, EEndReplicationFlags Flags);
+	void InternalFinishDestroyLocalObject(UE::Net::FInternalNetRefIndex InternalIndex, EEndReplicationFlags Flags);
+
+	// Destroy local NetObject associated with handle
 	void DestroyLocalNetHandle(FNetRefHandle Handle, EEndReplicationFlags Flags);
 
-	// Tear-off all handles in the PendingTearOff list that has not yet been torn-off
-	void TearOffHandlesPendingTearOff();
+	// Update handles pending end replication before we try to anything with them
+	// Detach invalid objects, tear-off handle pending tear off that has not yet been torn-off
+	void PreUpdateHandlesPendingEndReplication();
 
 	// Update all the handles pending EndReplication
 	void UpdateHandlesPendingEndReplication();
@@ -312,8 +347,8 @@ private:
 	void SetNetPushIdOnFragments(const TArrayView<const UE::Net::FReplicationFragment*const>& Fragments, const UE::Net::Private::FNetPushObjectHandle& PushHandle);
 	void ClearNetPushIdOnFragments(const TArrayView<const UE::Net::FReplicationFragment*const>& Fragments);
 
-	void DestroyGlobalNetHandle(UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex);
-	void ClearNetPushIds(UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex);
+	void DestroyGlobalNetHandle(UE::Net::FInternalNetRefIndex InternalReplicationIndex);
+	void ClearNetPushIds(UE::Net::FInternalNetRefIndex InternalReplicationIndex);
 
 	friend UE::Net::Private::FReplicationSystemImpl;
 	friend UE::Net::Private::FReplicationSystemInternal;
@@ -328,7 +363,7 @@ private:
 	UE::Net::Private::FObjectReferenceCache* ObjectReferenceCache;
 	UE::Net::Private::FNetObjectGroups* Groups;
 
-	TMap<FObjectKey, UE::Net::FNetObjectGroupHandle> LevelGroups;
+	TMap<FObjectKey, UE::Net::FNetObjectGroupHandle> ContainerGroups;
 
 	/** Tracks if we are in the middle of processing incoming data */
 	bool bInReceiveUpdate = false;
@@ -340,10 +375,17 @@ private:
 
 	struct FPendingEndReplicationInfo
 	{
-		FPendingEndReplicationInfo(FNetRefHandle InHandle, EEndReplicationFlags InDestroyFlags, EPendingEndReplicationImmediate InImmediate) : Handle(InHandle), DestroyFlags(InDestroyFlags), Immediate(InImmediate) {}
+		FPendingEndReplicationInfo(FNetRefHandle InHandle, UE::Net::FInternalNetRefIndex InObjectIndex, EEndReplicationFlags InEndReplicationFlags, EPendingEndReplicationImmediate InImmediate)
+		: Handle(InHandle)
+		, ObjectIndex(InObjectIndex)
+		, EndReplicationFlags(InEndReplicationFlags)
+		, Immediate(InImmediate)
+		{
+		}
 
 		FNetRefHandle Handle;
-		EEndReplicationFlags DestroyFlags;
+		UE::Net::FInternalNetRefIndex ObjectIndex;
+		EEndReplicationFlags EndReplicationFlags;
 		EPendingEndReplicationImmediate Immediate;
 	};
 	TArray<FPendingEndReplicationInfo> HandlesPendingEndReplication;

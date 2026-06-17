@@ -5,19 +5,52 @@
 =============================================================================*/
 
 #include "DecalRenderingShared.h"
-#include "StaticBoundShaderState.h"
-#include "Components/DecalComponent.h"
+#include "CoreMinimal.h"
+#include "CompositionLighting/PostProcessDeferredDecals.h"
+#include "Containers/ArrayView.h"
+#include "GameTime.h"
 #include "GlobalShader.h"
+#include "HAL/IConsoleManager.h"
+#include "Logging/LogMacros.h"
+#include "MaterialDomain.h"
+#include "Materials/MaterialInterface.h"
 #include "Materials/MaterialRenderProxy.h"
-#include "MaterialShaderType.h"
 #include "MaterialShader.h"
-#include "DebugViewModeRendering.h"
+#include "MaterialShaderType.h"
+#include "MaterialShared.h"
+#include "Math/Color.h"
+#include "Math/DoubleFloat.h"
+#include "Math/Plane.h"
+#include "Math/TransformVectorized.h"
+#include "MeshMaterialShader.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "MobileBasePassRendering.h"
+#include "PipelineStateCache.h"
+#include "PrimitiveUniformShaderParameters.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "RayTracing/RaytracingOptions.h"
+#include "ReadOnlyCVARCache.h"
+#include "RendererInterface.h"
+#include "RenderGraphBuilder.h"
+#include "RenderResource.h"
+#include "RHI.h"
+#include "RHICommandList.h"
+#include "RHIResources.h"
+#include "RHIShaderParameters.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/DeferredDecalProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
-#include "PipelineStateCache.h"
-#include "MobileBasePassRendering.h"
-#include "Async/ParallelFor.h"
+#include "SceneRendering.h"
+#include "SceneView.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShaderParameterUtils.h"
+#include "ShowFlags.h"
+#include "Stats/Stats.h"
+#include "StereoRenderUtils.h"
+#include "Templates/ResolveTypeAmbiguity.h"
+#include "UniformBuffer.h"
 
 static TAutoConsoleVariable<float> CVarDecalFadeScreenSizeMultiplier(
 	TEXT("r.Decal.FadeScreenSizeMult"),
@@ -46,28 +79,29 @@ FVisibleDecal::FVisibleDecal(const FDeferredDecalProxy& InDecalProxy, float InCo
 	BlendDesc = DecalRendering::ComputeDecalBlendDesc(ShaderPlatform, MaterialResource);
 }
 
-FDecalVisibilityTaskData* FDecalVisibilityTaskData::Launch(FRDGBuilder& GraphBuilder, const FScene& Scene, TConstArrayView<FViewInfo> Views)
+FDecalVisibilityTaskData* FDecalVisibilityTaskData::Launch(FRDGBuilder& GraphBuilder, const FScene& Scene, TConstArrayView<FViewInfo*> Views)
 {
-	const FSceneViewFamily& ViewFamily = *Views[0].Family;
-	if (AreDecalsEnabled(ViewFamily) && !HasRayTracedOverlay(ViewFamily))
+	// Allocate decal visibility task data if any view needs decals
+	for (FViewInfo* View : Views)
 	{
-		const bool bDBufferEnabled = ::IsDBufferEnabled(ViewFamily, ViewFamily.GetShaderPlatform());
-		const bool bGBufferEnabled = IsUsingGBuffers(ViewFamily.GetShaderPlatform());
-
-		return GraphBuilder.AllocObject<FDecalVisibilityTaskData>(Scene, Views, bDBufferEnabled, bGBufferEnabled);
+		if (AreDecalsEnabled(*View) && !HasRayTracedOverlay(*View->Family))
+		{
+			return GraphBuilder.AllocObject<FDecalVisibilityTaskData>(Scene, Views);
+		}
 	}
 	return nullptr;
 }
 
-FDecalVisibilityTaskData::FDecalVisibilityTaskData(const FScene& Scene, TConstArrayView<FViewInfo> Views, bool bInDBufferEnabled, bool bInGBufferEnabled)
-	: bDBufferEnabled(bInDBufferEnabled)
-	, bGBufferEnabled(bInGBufferEnabled)
+FDecalVisibilityTaskData::FDecalVisibilityTaskData(const FScene& Scene, TConstArrayView<FViewInfo*> Views)
 {
 	ViewPackets.Reserve(Views.Num());
 
-	for (const FViewInfo& View : Views)
+	for (const FViewInfo* View : Views)
 	{
-		ViewPackets.Emplace(*this, Scene, View);
+		if (AreDecalsEnabled(*View) && !HasRayTracedOverlay(*View->Family))
+		{
+			ViewPackets.Emplace(*this, Scene, *View);
+		}
 	}
 }
 
@@ -97,14 +131,18 @@ FDecalVisibilityViewPacket::FDecalVisibilityViewPacket(const FDecalVisibilityTas
 		AllTasksEvent.AddPrerequisites(RelevantDecals.Task);
 	};
 
+	EShaderPlatform ShaderPlatform = View.Family->GetShaderPlatform();
+	const bool bDBufferEnabled = ::IsDBufferEnabled(*View.Family, ShaderPlatform);
+	const bool bGBufferEnabled = IsUsingGBuffers(ShaderPlatform);
+
 	// DBuffer Passes
-	if (TaskData.bDBufferEnabled)
+	if (bDBufferEnabled)
 	{
 		LaunchRelevantDecalTask(EDecalRenderStage::BeforeBasePass);
 		LaunchRelevantDecalTask(EDecalRenderStage::Emissive);
 	}
 	// GBuffer Passes
-	else if (TaskData.bGBufferEnabled)
+	else if (bGBufferEnabled)
 	{
 		LaunchRelevantDecalTask(EDecalRenderStage::BeforeLighting);
 	}
@@ -238,7 +276,7 @@ public:
 
 			// todo: we could use InvTranslatedViewProjectionMatrix and TranslatedWorldToComponent for better quality
 			FMatrix44f SvPositionToDecalValue = FMatrix44f(										// LWC_TODO: Precision loss
-				SvPositionToDecalBase * View.ViewMatrices.GetInvViewProjectionMatrix() * WorldToDecalMatrix);
+				SvPositionToDecalBase * View.ViewMatrices.GetClipToWorld() * WorldToDecalMatrix);
 			
 			SetShaderValue(BatchedParameters, SvPositionToDecal, SvPositionToDecalValue);
 
@@ -248,7 +286,7 @@ public:
 				if (InstancedView)
 				{
 					FMatrix44f RightEyeSvPositionToDecalValue = FMatrix44f(										// LWC_TODO: Precision loss
-						SvPositionToDecalBase * InstancedView->ViewMatrices.GetInvViewProjectionMatrix() * WorldToDecalMatrix);
+						SvPositionToDecalBase * InstancedView->ViewMatrices.GetClipToWorld() * WorldToDecalMatrix);
 					SetShaderValue(BatchedParameters, RightEyeSvPositionToDecal, RightEyeSvPositionToDecalValue);
 				}
 			}
@@ -408,7 +446,7 @@ namespace DecalRendering
 		// fading coefficient needs to increase with increasing field of view and decrease with increasing resolution
 		// FadeCoeffScale is an empirically determined constant to bring us back roughly to fraction of screen size for FadeScreenSize
 		const float FadeCoeffScale = 600.0f;
-		float FOVFactor = ((2.0f / View.ViewMatrices.GetProjectionMatrix().M[0][0]) / View.ViewRect.Width()) * FadeCoeffScale;
+		float FOVFactor = ((2.0f / View.ViewMatrices.GetViewToClip().M[0][0]) / View.ViewRect.Width()) * FadeCoeffScale;
 		float FadeCoeff = DecalFadeScreenSize * FOVFactor;
 		float FadeRange = FadeCoeff * 0.5f;
 
@@ -553,7 +591,7 @@ namespace DecalRendering
 
 	FMatrix ComputeComponentToClipMatrix(const FViewInfo& View, const FMatrix& DecalComponentToWorld)
 	{
-		if (View.bIsMobileMultiViewEnabled || View.Aspects.IsMobileMultiViewEnabled())
+		if (View.UsesMobileMultiViewShaders())
 		{
 			// In multi view, the rest of the matrix that is multiplied with DecalComponentToWorld in the non-multi view
 			// case is split out in ViewUniformShaderParameters.MobileMultiviewDecalTransform so we can multiply
@@ -563,7 +601,7 @@ namespace DecalRendering
 		else
 		{
 			FMatrix ComponentToWorldMatrixTrans = DecalComponentToWorld.ConcatTranslation(View.ViewMatrices.GetPreViewTranslation());
-			return ComponentToWorldMatrixTrans * View.ViewMatrices.GetTranslatedViewProjectionMatrix();
+			return ComponentToWorldMatrixTrans * View.ViewMatrices.GetTranslatedWorldToClip();
 		}
 	}
 
@@ -623,9 +661,10 @@ namespace DecalRendering
 
 	bool SetupShaderState(
 		ERHIFeatureLevel::Type FeatureLevel,
-		const FMaterial& Material, 
-		EDecalRenderStage DecalRenderStage, 
-		FBoundShaderStateInput& OutBoundShaderState)
+		const FMaterial& Material,
+		EDecalRenderStage DecalRenderStage,
+		FBoundShaderStateInput& OutBoundShaderState,
+		bool bRequired)
 	{
 		TShaderRef<FShader> VertexShader;
 		TShaderRef<FShader> PixelShader;
@@ -634,9 +673,16 @@ namespace DecalRendering
 			return false;
 		}
 
+		FRHIVertexShader* VertexShaderRHI = VertexShader.GetVertexShader(bRequired);
+		FRHIPixelShader* PixelShaderRHI = PixelShader.GetPixelShader(bRequired);
+		if (!VertexShaderRHI || !PixelShaderRHI)
+		{
+			return false;
+		}
+
 		OutBoundShaderState.VertexDeclarationRHI = GetVertexDeclarationFVector4();
-		OutBoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-		OutBoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+		OutBoundShaderState.VertexShaderRHI = VertexShaderRHI;
+		OutBoundShaderState.PixelShaderRHI = PixelShaderRHI;
 
 		return true;
 	}

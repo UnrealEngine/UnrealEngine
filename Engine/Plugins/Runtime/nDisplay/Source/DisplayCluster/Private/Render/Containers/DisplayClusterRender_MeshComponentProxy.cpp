@@ -85,7 +85,7 @@ void FDisplayClusterRender_MeshComponentProxy::UpdateRHI_RenderThread(FRHIComman
 			size_t VertexDataSize = sizeof(FDisplayClusterMeshVertexType) * NumVertices;
 			if (VertexDataSize == 0)
 			{
-				UE_LOG(LogDisplayClusterRender, Warning, TEXT("MeshComponent has a vertex size of 0, please make sure a mesh is assigned."))
+				UE_LOGF(LogDisplayClusterRender, Warning, "MeshComponent has a vertex size of 0, please make sure a mesh is assigned.")
 				return;
 			}
 

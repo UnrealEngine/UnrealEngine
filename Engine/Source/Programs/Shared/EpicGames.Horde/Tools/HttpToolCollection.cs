@@ -116,7 +116,7 @@ namespace EpicGames.Horde.Tools
 			HordeHttpClient hordeHttpClient = _hordeClient.CreateHttpClient();
 			GetToolsSummaryResponse responses = await hordeHttpClient.GetToolsAsync(cancellationToken);
 
-			List<ITool> tools = new List<ITool>();
+			List<ITool> tools = [];
 			foreach (GetToolSummaryResponse response in responses.Tools)
 			{
 				ITool? tool = await GetAsync(response.Id, cancellationToken);

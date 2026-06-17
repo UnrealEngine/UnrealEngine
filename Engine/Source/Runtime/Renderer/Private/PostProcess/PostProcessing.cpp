@@ -1,86 +1,153 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/PostProcessing.h"
+#include "CoreMinimal.h"
+#include "CanvasItem.h"
+#include "CanvasTypes.h"
+#include "Containers/ArrayView.h"
+#include "Containers/SparseSet.h"
+#include "Containers/StaticArray.h"
+#include "Containers/StringView.h"
+#include "CustomRenderPassSceneCapture.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "DebugViewModeHelpers.h"
+#include "DeferredShadingRendererTypes.h"
+#include "DistanceFieldLightingShared.h"
+#include "Engine/BlendableInterface.h"
+#include "Engine/Engine.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/Font.h"
+#include "Engine/FontImportOptions.h"
+#include "Engine/Scene.h"
+#include "FinalPostProcessSettings.h"
+#include "FXSystem.h"
+#include "GlobalShader.h"
+#include "GPUSkinCache.h"
+#include "HairStrands/HairStrandsComposition.h"
+#include "HairStrands/HairStrandsUtils.h"
+#include "HAL/IConsoleManager.h"
+#include "HighResScreenshot.h"
+#include "IESTextureManager.h"
+#include "IlluminanceMeter.h"
+#include "InstanceCulling/InstanceCullingManager.h"
+#if WITH_EDITOR
+	#include "LightFunctionAtlas.h"
+#endif
+#include "LocalFogVolumeRendering.h"
+#include "Logging/LogMacros.h"
+#include "Lumen/LumenSceneData.h"
+#include "Lumen/LumenVisualize.h"
+#include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "MaterialShared.h"
+#include "Math/Color.h"
+#include "MegaLights/MegaLights.h"
+#include "MegaLights/MegaLightsVisualize.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "MobileDistortionPass.h"
+#include "MobileSeparateTranslucencyPass.h"
+#include "MobileSSR.h"
+#include "Nanite/NaniteCullRaster.h"
+#include "OverridePassSequence.h"
+#include "PathTracingResources.h"
+#include "PostProcess/AlphaInvert.h"
+#include "PostProcess/ChannelMask.h"
+#include "PostProcess/DiaphragmDOF.h"
+#include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessAA.h"
+#include "PostProcess/PostProcessBloomSetup.h"
+#include "PostProcess/PostProcessBokehDOF.h"
 #if WITH_EDITOR
 	#include "PostProcess/PostProcessBufferInspector.h"
 #endif
-#include "PostProcess/DiaphragmDOF.h"
-#include "PostProcess/PostProcessMaterial.h"
-#include "PostProcess/PostProcessWeightedSampleSum.h"
-#include "PostProcess/PostProcessBloomSetup.h"
-#include "PostProcess/PostProcessMobile.h"
-#include "PostProcess/PostProcessDownsample.h"
-#include "PostProcess/PostProcessHistogram.h"
-#include "PostProcess/PostProcessLocalExposure.h"
-#include "PostProcess/PostProcessVisualizeHDR.h"
-#include "PostProcess/PostProcessVisualizeLocalExposure.h"
-#include "PostProcess/VisualizeShadingModels.h"
-#include "PostProcess/PostProcessSelectionOutline.h"
-#include "PostProcess/PostProcessVisualizeLevelInstance.h"
-#include "PostProcess/PostProcessGBufferHints.h"
-#include "PostProcess/PostProcessVisualizeBuffer.h"
-#include "PostProcess/PostProcessVisualizeNanite.h"
-#include "PostProcess/PostProcessEyeAdaptation.h"
-#include "PostProcess/PostProcessTonemap.h"
-#include "PostProcess/PostProcessLensFlares.h"
-#include "PostProcess/PostProcessBokehDOF.h"
 #include "PostProcess/PostProcessCombineLUTs.h"
-#include "PostProcess/PostProcessDeviceEncodingOnly.h"
-#include "PostProcess/TemporalAA.h"
-#include "PostProcess/PostProcessMotionBlur.h"
-#include "PostProcess/PostProcessDOF.h"
-#include "PostProcess/PostProcessUpscale.h"
-#include "PostProcess/PostProcessHMD.h"
-#include "PostProcess/AlphaInvert.h"
-#include "PostProcess/PostProcessVisualizeComplexity.h"
-#include "PostProcess/PostProcessVisualizeVirtualTexture.h"
 #include "PostProcess/PostProcessCompositeDebugPrimitives.h"
 #if WITH_EDITOR
 	#include "PostProcess/PostProcessCompositeEditorPrimitives.h"
 #endif
-#include "PostProcess/PostProcessTestImage.h"
-#include "PostProcess/PostProcessVisualizeCalibrationMaterial.h"
+#include "PostProcess/PostProcessCompositePrimitivesCommon.h"
+#include "PostProcess/PostProcessDeviceEncodingOnly.h"
+#include "PostProcess/PostProcessDOF.h"
+#include "PostProcess/PostProcessDownsample.h"
+#include "PostProcess/PostProcessEyeAdaptation.h"
 #include "PostProcess/PostProcessFFTBloom.h"
+#include "PostProcess/PostProcessGBufferHints.h"
+#include "PostProcess/PostProcessHistogram.h"
+#include "PostProcess/PostProcessHMD.h"
+#include "PostProcess/PostProcessInputs.h"
+#include "PostProcess/PostProcessLensFlares.h"
+#include "PostProcess/PostProcessLocalExposure.h"
+#include "PostProcess/PostProcessLODColorationLegend.h"
+#include "PostProcess/PostProcessMaterial.h"
+#include "PostProcess/PostProcessMaterialInputs.h"
+#include "PostProcess/PostProcessMobile.h"
+#include "PostProcess/PostProcessMotionBlur.h"
+#include "PostProcess/PostProcessSelectionOutline.h"
 #include "PostProcess/PostProcessStreamingAccuracyLegend.h"
 #include "PostProcess/PostProcessSubsurface.h"
+#include "PostProcess/PostProcessTestImage.h"
+#include "PostProcess/PostProcessTonemap.h"
+#include "PostProcess/PostProcessUpscale.h"
+#include "PostProcess/PostProcessVisualizeBuffer.h"
+#include "PostProcess/PostProcessVisualizeComplexity.h"
+#include "PostProcess/PostProcessVisualizeHDR.h"
+#include "PostProcess/PostProcessVisualizeLevelInstance.h"
+#include "PostProcess/PostProcessVisualizeLocalExposure.h"
+#include "PostProcess/PostProcessVisualizeNanite.h"
+#include "PostProcess/PostProcessVisualizeVirtualTexture.h"
+#include "PostProcess/PostProcessWeightedSampleSum.h"
 #include "PostProcess/SubpixelMorphologicalAA.h"
+#include "PostProcess/TemporalAA.h"
 #include "PostProcess/VisualizeMotionVectors.h"
-#include "Rendering/MotionVectorSimulation.h"
-#include "ShaderPrint.h"
-#include "DataDrivenShaderPlatformInfo.h"
-#include "HairStrands/HairStrandsComposition.h"
-#include "HairStrands/HairStrandsUtils.h"
-#include "HighResScreenshot.h"
-#include "IHeadMountedDisplay.h"
-#include "IXRTrackingSystem.h"
-#include "DeferredShadingRenderer.h"
-#include "MobileSeparateTranslucencyPass.h"
-#include "MobileDistortionPass.h"
-#include "ScenePrivate.h"
-#include "SceneTextureParameters.h"
-#include "PixelShaderUtils.h"
-#include "ScreenSpaceRayTracing.h"
-#include "SceneViewExtension.h"
-#include "FXSystem.h"
-#include "SkyAtmosphereRendering.h"
-#include "Substrate/Substrate.h"
-#include "TemporalUpscaler.h"
-#include "VirtualShadowMaps/VirtualShadowMapArray.h"
-#include "Lumen/LumenVisualize.h"
+#include "PostProcess/VisualizeShadingModels.h"
 #include "RectLightTextureManager.h"
-#include "IESTextureManager.h"
-#include "UnrealEngine.h"
-#include "IlluminanceMeter.h"
+#include "RendererInterface.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "Rendering/CustomRenderPass.h"
+#include "Rendering/MotionVectorSimulation.h"
+#include "RenderUtils.h"
+#include "RenderViewportFeedback.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHIResources.h"
+#include "SceneInterface.h"
+#include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneTextureParameters.h"
+#include "SceneTextures.h"
+#include "SceneTexturesConfig.h"
+#include "SceneTypes.h"
+#include "SceneUniformBuffer.h"
+#include "SceneUtils.h"
+#include "SceneView.h"
+#include "SceneViewExtension.h"
+#include "ScreenPass.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShaderPrint.h"
+#include "ShaderPrintParameters.h"
+#include "ShowFlags.h"
+#include "SkyAtmosphereRendering.h"
 #include "SparseVolumeTexture/SparseVolumeTextureStreamingVisualize.h"
-#include "CanvasItem.h"
-#include "MobileSSR.h"
-#include "Materials/MaterialRenderProxy.h"
-#include "CustomRenderPassSceneCapture.h"
-#include "GPUSkinCache.h"
+#include "Stats/Stats.h"
+#include "StereoRendering.h"
+#include "StereoRenderUtils.h"
+#include "Substrate/Substrate.h"
+#include "SystemTextures.h"
+#include "TemporalUpscaler.h"
+#include "TranslucentPassResource.h"
+#include "TranslucentRendering.h"
+#include "UnrealClient.h"
+#include "UnrealEngine.h"
+#include "VirtualShadowMaps/VirtualShadowMapArray.h"
+#include "VisualizeTexture.h"
 #include "VT/VirtualTextureFeedbackResource.h"
 #include "VT/VirtualTextureVisualizationData.h"
-#include "RenderViewportFeedback.h"
+#include "SceneViewState.h"
 
 bool IsMobileEyeAdaptationEnabled(const FViewInfo& View);
 
@@ -117,7 +184,7 @@ static bool GPostProcessingPropagateAlpha = false;
 * with IConsoleManager::Get().FindTConsoleVariableDataInt returning 0 with a boolean cvar set to True, we now use
 * a FAutoConsoleVariableRef which will warn licensees with typed-access at runtime, see IConsoleObject::AsVariableBool()
 * or IConsoleObject::AsVariableInt(). However both CVar->GetBool() & CVar->GetInt() will continue to work, assuming > 0
-* or EAlphaChannelMode::Type comparisons were used.
+* comparison was used.
 */
 FAutoConsoleVariableRef CVarPostProcessingPropagateAlpha(
 	TEXT("r.PostProcessing.PropagateAlpha"),
@@ -227,7 +294,7 @@ bool IsPostProcessingWithAlphaChannelSupported()
 }
 
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE
-FScreenPassTexture AddFinalPostProcessDebugInfoPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor);
+FScreenPassTexture AddFinalPostProcessDebugInfoPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor, FScreenPassRenderTarget& OverrideOutput);
 #endif
 
 #if !UE_BUILD_SHIPPING
@@ -342,12 +409,10 @@ namespace UE::Renderer::PostProcess
 	};
 }
 
-bool ComposeSeparateTranslucencyInTSR(const FViewInfo& View);
-
 void AddPostProcessingPasses(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View, 
-	int32 ViewIndex,
+	const int32 ViewIndex,
 	FSceneUniformBuffer& SceneUniformBuffer,
 	EDiffuseIndirectMethod DiffuseIndirectMethod,
 	EReflectionsMethod ReflectionsMethod,
@@ -355,7 +420,8 @@ void AddPostProcessingPasses(
 	const Nanite::FRasterResults* NaniteRasterResults,
 	FInstanceCullingManager& InstanceCullingManager,
 	FVirtualShadowMapArray* VirtualShadowMapArray, 
-	FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+	const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 	const FSceneWithoutWaterTextures& SceneWithoutWaterTextures,
 	FScreenPassTexture TSRFlickeringInput,
 	FRDGTextureRef& InstancedEditorDepthTexture)
@@ -403,7 +469,7 @@ void AddPostProcessingPasses(
 	const FScreenPassTexture OriginalSceneColor = SceneColor;
 
 	// Default the new eye adaptation to the last one in case it's not generated this frame.
-	const FEyeAdaptationParameters EyeAdaptationParameters = GetEyeAdaptationParameters(View);
+	const FEyeAdaptationParameters EyeAdaptationParameters = GetEyeAdaptationParameters(GraphBuilder, View);
 	FRDGBufferRef LastEyeAdaptationBuffer = GetEyeAdaptationBuffer(GraphBuilder, View);
 	FRDGBufferRef EyeAdaptationBuffer = LastEyeAdaptationBuffer;
 
@@ -425,9 +491,7 @@ void AddPostProcessingPasses(
 	const FEngineShowFlags& EngineShowFlags = View.Family->EngineShowFlags;
 	const bool bVisualizeHDR = EngineShowFlags.VisualizeHDR && !EngineShowFlags.Wireframe;
 	const bool bViewFamilyOutputInHDR = View.Family->RenderTarget->GetSceneHDREnabled();
-	const bool bVisualizeGBufferOverview = IsVisualizeGBufferOverviewEnabled(View);
-	const bool bVisualizeGBufferDumpToFile = IsVisualizeGBufferDumpToFileEnabled(View);
-	const bool bVisualizeGBufferDumpToPIpe = IsVisualizeGBufferDumpToPipeEnabled(View);
+	const bool bVisualizeGBuffer = IsVisualizeGBufferEnabled(View);
 	const bool bOutputInHDR = IsPostProcessingOutputInHDR();
 	const int32 LumenVisualizeMode = GetLumenVisualizeMode(View);
 	const bool bPostProcessingEnabled = IsPostProcessingEnabled(View);
@@ -438,6 +502,8 @@ void AddPostProcessingPasses(
 	const bool bApplyLensDistortion = View.LensDistortionLUT.IsEnabled();
 	const bool bApplyLensDistortionInTSR = (LensDistortion::GetPassLocation(View) == LensDistortion::EPassLocation::TSR);
 
+	FVisualizeBufferContext VisualizeBufferContext{};
+
 	enum class EPass : uint32
 	{
 		MotionBlur,
@@ -447,6 +513,8 @@ void AddPostProcessingPasses(
 		SMAA,
 		PostProcessMaterialAfterTonemapping,
 		VisualizeLumenScene,
+		VisualizeMegaLights,
+		VisualizeMegaLightsComplexity,
 		VisualizeDepthOfField,
 		VisualizeStationaryLightOverlap,
 		VisualizeLightCulling,
@@ -456,8 +524,11 @@ void AddPostProcessingPasses(
 		VisualizeSkyAtmosphere,
 		VisualizeSkyLightIlluminanceMeter,
 		VisualizeLightFunctionAtlas,
+		VisualizeLocalFogVolumes,
 		VisualizeLevelInstance,
 		VisualizeVirtualShadowMaps_PreEditorPrimitives,
+		VisualizeGBuffer,
+		ChannelMask,
 		SelectionOutline,
 		EditorPrimitive,
 		DebugPrimitive,
@@ -466,8 +537,8 @@ void AddPostProcessingPasses(
 		VisualizeShadingModels,
 		VisualizeGBufferHints,
 		VisualizeSubsurface,
-		VisualizeGBufferOverview,
 		VisualizeLumenSceneOverview,
+		VisualizeMegaLightsOverview,
 		VisualizeHDR,
 		VisualizeLocalExposure,
 		VisualizeMotionVectors,
@@ -507,6 +578,8 @@ void AddPostProcessingPasses(
 		TEXT("SMAA"),
 		TEXT("PostProcessMaterial (SceneColorAfterTonemapping)"),
 		TEXT("VisualizeLumenScene"),
+		TEXT("VisualizeMegaLights"),
+		TEXT("VisualizeMegaLightsComplexity"),
 		TEXT("VisualizeDepthOfField"),
 		TEXT("VisualizeStationaryLightOverlap"),
 		TEXT("VisualizeLightCulling"),
@@ -516,8 +589,11 @@ void AddPostProcessingPasses(
 		TEXT("VisualizeSkyAtmosphere"),
 		TEXT("VisualizeSkyLightIlluminanceMeter"),
 		TEXT("VisualizeLightFunctionAtlas"),
+		TEXT("VisualizeLocalFogVolumes"),
 		TEXT("VisualizeLevelInstance"),
 		TEXT("VisualizeVirtualShadowMaps_PreEditorPrimitives"),
+		TEXT("VisualizeGBuffer"),
+		TEXT("ChannelMask"),
 		TEXT("SelectionOutline"),
 		TEXT("EditorPrimitive"),
 		TEXT("DebugPrimitive"),
@@ -526,8 +602,8 @@ void AddPostProcessingPasses(
 		TEXT("VisualizeShadingModels"),
 		TEXT("VisualizeGBufferHints"),
 		TEXT("VisualizeSubsurface"),
-		TEXT("VisualizeGBufferOverview"),
 		TEXT("VisualizeLumenSceneOverview"),
+		TEXT("VisualizeMegaLightsOverview"),
 		TEXT("VisualizeHDR"),
 		TEXT("VisualizeLocalExposure"),
 		TEXT("VisualizeMotionVectors"),
@@ -553,21 +629,27 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizePostProcessStack, false);
 #endif
 	PassSequence.SetEnabled(EPass::VisualizeLumenScene, LumenVisualizeMode >= 0 && LumenVisualizeMode != VISUALIZE_MODE_OVERVIEW && LumenVisualizeMode != VISUALIZE_MODE_PERFORMANCE_OVERVIEW && bPostProcessingEnabled && !EngineShowFlags.PathTracing);
+	PassSequence.SetEnabled(EPass::VisualizeMegaLights, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries, /*bOverview*/ false));
+	PassSequence.SetEnabled(EPass::VisualizeMegaLightsComplexity, MegaLights::ShouldAddVisualizeLightComplexityPostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries));
 	PassSequence.SetEnabled(EPass::VisualizeSubstrate, Substrate::ShouldRenderSubstrateDebugPasses(View));
 	PassSequence.SetEnabled(EPass::VisualizeLightGrid, View.Family && ShouldVisualizeLightGrid(View.Family->GetShaderPlatform()));
 
 #if WITH_EDITOR
-	PassSequence.SetEnabled(EPass::VisualizeSkyAtmosphere, Scene&& View.Family && View.Family->EngineShowFlags.VisualizeSkyAtmosphere && ShouldRenderSkyAtmosphereDebugPasses(Scene, View.Family->EngineShowFlags));
-	PassSequence.SetEnabled(EPass::VisualizeSkyLightIlluminanceMeter, Scene&& Scene->SkyLight && View.Family && View.Family->EngineShowFlags.VisualizeSkyLightIlluminance);
-	PassSequence.SetEnabled(EPass::VisualizeLightFunctionAtlas, Scene && Scene->LightFunctionAtlasSceneData.GetLightFunctionAtlasEnabled() && View.Family && View.Family->EngineShowFlags.VisualizeLightFunctionAtlas);
+	PassSequence.SetEnabled(EPass::VisualizeSkyAtmosphere, GIsEditor && Scene && View.Family && View.Family->EngineShowFlags.VisualizeSkyAtmosphere && ShouldRenderSkyAtmosphereDebugPasses(Scene, View.Family->EngineShowFlags));
+	PassSequence.SetEnabled(EPass::VisualizeSkyLightIlluminanceMeter, GIsEditor && Scene && Scene->SkyLight && View.Family && View.Family->EngineShowFlags.VisualizeSkyLightIlluminance);
+	PassSequence.SetEnabled(EPass::VisualizeLightFunctionAtlas, GIsEditor && Scene && Scene->LightFunctionAtlasSceneData.GetLightFunctionAtlasEnabled() && View.Family && View.Family->EngineShowFlags.VisualizeLightFunctionAtlas);
+	PassSequence.SetEnabled(EPass::VisualizeLocalFogVolumes, GIsEditor && Scene && View.Family && ShouldRenderLocalFogVolume(Scene, *View.Family) && View.Family->EngineShowFlags.VisualizeLocalFogVolumes);
 	PassSequence.SetEnabled(EPass::VisualizeLevelInstance, GIsEditor && EngineShowFlags.EditingLevelInstance && EngineShowFlags.VisualizeLevelInstanceEditing && !bVisualizeHDR);
+	PassSequence.SetEnabled(EPass::ChannelMask, View.Family->ChannelMaskParams.ColorChannelMask != EColorChannelMask::All || View.Family->ChannelMaskParams.bDrawAlphaBlendedCheckerboard);
 	PassSequence.SetEnabled(EPass::SelectionOutline, GIsEditor && EngineShowFlags.Selection && EngineShowFlags.SelectionOutline && !EngineShowFlags.Wireframe && !bVisualizeHDR);
 	PassSequence.SetEnabled(EPass::EditorPrimitive, FSceneRenderer::ShouldCompositeEditorPrimitives(View));
 #else
 	PassSequence.SetEnabled(EPass::VisualizeSkyAtmosphere, false);
 	PassSequence.SetEnabled(EPass::VisualizeSkyLightIlluminanceMeter, false);
 	PassSequence.SetEnabled(EPass::VisualizeLightFunctionAtlas, false);
+	PassSequence.SetEnabled(EPass::VisualizeLocalFogVolumes, false);
 	PassSequence.SetEnabled(EPass::VisualizeLevelInstance, false);
+	PassSequence.SetEnabled(EPass::ChannelMask, false);
 	PassSequence.SetEnabled(EPass::SelectionOutline, false);
 	PassSequence.SetEnabled(EPass::EditorPrimitive, false);
 #endif
@@ -585,8 +667,9 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeShadingModels, EngineShowFlags.VisualizeShadingModels);
 	PassSequence.SetEnabled(EPass::VisualizeGBufferHints, EngineShowFlags.GBufferHints);
 	PassSequence.SetEnabled(EPass::VisualizeSubsurface, EngineShowFlags.VisualizeSSS);
-	PassSequence.SetEnabled(EPass::VisualizeGBufferOverview, bVisualizeGBufferOverview || bVisualizeGBufferDumpToFile || bVisualizeGBufferDumpToPIpe);
+	PassSequence.SetEnabled(EPass::VisualizeGBuffer, bVisualizeGBuffer);
 	PassSequence.SetEnabled(EPass::VisualizeLumenSceneOverview, (LumenVisualizeMode == VISUALIZE_MODE_OVERVIEW || LumenVisualizeMode == VISUALIZE_MODE_PERFORMANCE_OVERVIEW) && bPostProcessingEnabled && !EngineShowFlags.PathTracing);
+	PassSequence.SetEnabled(EPass::VisualizeMegaLightsOverview, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries, /*bOverview*/ true));
 	PassSequence.SetEnabled(EPass::VisualizeHDR, bVisualizeHDR);
 	PassSequence.SetEnabled(EPass::VisualizeMotionVectors, EngineShowFlags.VisualizeMotionVectors || EngineShowFlags.VisualizeReprojection);
 	PassSequence.SetEnabled(EPass::VisualizeTemporalUpscaler, EngineShowFlags.VisualizeTemporalUpscaler);
@@ -601,11 +684,11 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::SecondaryUpscale, View.RequiresSecondaryUpscale() || View.Family->GetSecondarySpatialUpscalerInterface() != nullptr);
 	PassSequence.SetEnabled(EPass::AlphaInvert, EngineShowFlags.AlphaInvert && !PassSequence.IsEnabled(EPass::PrimaryUpscale)); // The primary upscale does an alpha invert, so if that is active we do not run the AlphaInvert pass (which would undo the invert).
 
-	const auto GetPostProcessMaterialInputs = [&](FScreenPassTexture InSceneColor)
+	const auto GetPostProcessMaterialInputs = [&](FScreenPassTextureSlice InSceneColorSlice)
 	{ 
 		FPostProcessMaterialInputs PostProcessMaterialInputs;
 
-		PostProcessMaterialInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::SceneColor, InSceneColor);
+		PostProcessMaterialInputs.SetInput(EPostProcessMaterialInput::SceneColor, InSceneColorSlice);
 
 		FIntRect ViewRect{ 0, 0, 1, 1 };
 
@@ -613,7 +696,7 @@ void AddPostProcessingPasses(
 		{
 			const FPathTracingResources& PathTracingResources = Inputs.PathTracingResources;
 
-			ViewRect = InSceneColor.ViewRect;
+			ViewRect = InSceneColorSlice.ViewRect;
 			PostProcessMaterialInputs.SetPathTracingInput(EPathTracingPostProcessMaterialInput::Radiance, FScreenPassTexture(PathTracingResources.Radiance, ViewRect));
 			PostProcessMaterialInputs.SetPathTracingInput(EPathTracingPostProcessMaterialInput::DenoisedRadiance, FScreenPassTexture(PathTracingResources.DenoisedRadiance, ViewRect));
 			PostProcessMaterialInputs.SetPathTracingInput(EPathTracingPostProcessMaterialInput::Albedo, FScreenPassTexture(PathTracingResources.Albedo, ViewRect));
@@ -644,7 +727,8 @@ void AddPostProcessingPasses(
 
 		if (PassCallbacks.Num())
 		{
-			FPostProcessMaterialInputs InOutPostProcessAfterPassInputs = GetPostProcessMaterialInputs(InSceneColor);
+			FScreenPassTextureSlice InSceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, InSceneColor);
+			FPostProcessMaterialInputs InOutPostProcessAfterPassInputs = GetPostProcessMaterialInputs(InSceneColorSlice);
 
 			for (int32 AfterPassCallbackIndex = 0; AfterPassCallbackIndex < PassCallbacks.Num(); AfterPassCallbackIndex++)
 			{
@@ -721,7 +805,7 @@ void AddPostProcessingPasses(
 			!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureDetailStrength, 1.0f);
 
 		// Whether separate translucency is composed in TSR.
-		bool bComposeSeparateTranslucencyInTSR = PostDOFTranslucencyResources.IsValid() && TAAConfig == EMainTAAPassConfig::TSR && ComposeSeparateTranslucencyInTSR(View);
+		bool bComposeSeparateTranslucencyInTSR = PostDOFTranslucencyResources.IsValid() && TAAConfig == EMainTAAPassConfig::TSR;
 
 		const FIntPoint PostTAAViewSize = (View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::TemporalUpscale && TAAConfig != EMainTAAPassConfig::Disabled) ? View.GetSecondaryViewRectSize() : View.ViewRect.Size();
 
@@ -729,11 +813,11 @@ void AddPostProcessingPasses(
 		const FPostProcessMaterialChain PostProcessMaterialAfterTonemappingChain = GetPostProcessMaterialChain(View, BL_SceneColorAfterTonemapping);
 
 		PassSequence.SetEnabled(EPass::MotionBlur, bVisualizeMotionBlur || bMotionBlurEnabled);
-		PassSequence.SetEnabled(EPass::PostProcessMaterialBeforeBloom, PostProcessMaterialBeforeBloomChain.Num() != 0);
+		PassSequence.SetEnabled(EPass::PostProcessMaterialBeforeBloom, PostProcessMaterialBeforeBloomChain.Num() != 0 || bVisualizeGBuffer);
 		PassSequence.SetEnabled(EPass::Tonemap, bTonemapEnabled);
 		PassSequence.SetEnabled(EPass::FXAA, AntiAliasingMethod == AAM_FXAA);
 		PassSequence.SetEnabled(EPass::SMAA, AntiAliasingMethod == AAM_SMAA);
-		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, PostProcessMaterialAfterTonemappingChain.Num() != 0);
+		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, PostProcessMaterialAfterTonemappingChain.Num() != 0 || bVisualizeGBuffer);
 		PassSequence.SetEnabled(EPass::VisualizeDepthOfField, bVisualizeDepthOfField);
 		PassSequence.SetEnabled(EPass::VisualizeLocalExposure, EngineShowFlags.VisualizeLocalExposure);
 
@@ -787,7 +871,7 @@ void AddPostProcessingPasses(
 
 		const bool bProcessQuarterResolution = CVarPostProcessingQuarterResolutionDownsample.GetValueOnRenderThread() == 1;
 		const bool bProcessEighthResolution = CVarPostProcessingQuarterResolutionDownsample.GetValueOnRenderThread() == 2;
-		const bool bMotionBlurNeedsHalfResInput = PassSequence.IsEnabled(EPass::MotionBlur) && DoesMotionBlurNeedsHalfResInput() && !bVisualizeMotionBlur;
+		const bool bMotionBlurNeedsHalfResInput = IsMotionBlurEnabled(View) && DoesMotionBlurNeedsHalfResInput() && !bVisualizeMotionBlur && !bVisualizeTSR;
 
 		const float FFTBloomResolutionFraction = GetFFTBloomResolutionFraction(PostTAAViewSize);
 
@@ -809,14 +893,73 @@ void AddPostProcessingPasses(
 		// Scene view extension delegates - BeforeDOF
 		if (SceneViewExtensionDelegates[static_cast<uint32>(ISceneViewExtension::EPostProcessingPass::BeforeDOF)].Num())
 		{
-			SceneColor = AddSceneViewExtensionPassChain(GraphBuilder, View, GetPostProcessMaterialInputs(SceneColor),
+			FScreenPassTextureSlice SceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
+			SceneColor = AddSceneViewExtensionPassChain(GraphBuilder, View, GetPostProcessMaterialInputs(SceneColorSlice),
 				SceneViewExtensionDelegates[static_cast<uint32>(ISceneViewExtension::EPostProcessingPass::BeforeDOF)]);
 		}
 
-		// Post Process Material Chain - BL_SceneColorBeforeDOF
-		if (MaterialChainSceneColorBeforeDOF.Num())
+		auto ApplyPostProcessMaterials = [&GraphBuilder, &View, ViewIndex, bOutputInHDR, &VisualizeBufferContext, GetPostProcessMaterialInputs](
+			EBlendableLocation Location,
+			FPostProcessMaterialInputs Inputs,
+			const FPostProcessMaterialChain& MaterialChain,
+			const FScreenPassTexture& InputTexture,
+			EPostProcessMaterialInput MaterialInput = EPostProcessMaterialInput::SceneColor
+		) -> FScreenPassTexture
 		{
-			SceneColor = AddPostProcessMaterialChain(GraphBuilder, View, ViewIndex, GetPostProcessMaterialInputs(SceneColor), MaterialChainSceneColorBeforeDOF);
+			AddVisualizeBufferMaterialPass(GraphBuilder, View, Location, Inputs, bOutputInHDR, VisualizeBufferContext);
+
+			if (MaterialChain.Num())
+			{
+				return AddPostProcessMaterialChain(GraphBuilder, View, ViewIndex, Inputs, MaterialChain, MaterialInput);
+			}
+			else
+			{
+				FScreenPassTextureSlice CurrentInputSlice = Inputs.GetInput(MaterialInput);
+				if (Inputs.OverrideOutput.IsValid())
+				{
+					AddDrawTexturePass(GraphBuilder, View, CurrentInputSlice, Inputs.OverrideOutput);
+					return Inputs.OverrideOutput;
+				}
+				else
+				{
+					return InputTexture;
+				}
+			}
+		};
+
+		auto ApplyPostProcessMaterialsToSlice = [&GraphBuilder, &View, ViewIndex, bOutputInHDR, &VisualizeBufferContext, GetPostProcessMaterialInputs](
+			EBlendableLocation Location,
+			FPostProcessMaterialInputs Inputs,
+			const FPostProcessMaterialChain& MaterialChain,
+			EPostProcessMaterialInput MaterialInput = EPostProcessMaterialInput::SceneColor
+		) -> FScreenPassTextureSlice
+		{
+			AddVisualizeBufferMaterialPass(GraphBuilder, View, Location, Inputs, bOutputInHDR, VisualizeBufferContext);
+
+			if (MaterialChain.Num())
+			{
+				FScreenPassTexture PassOutput = AddPostProcessMaterialChain(GraphBuilder, View, ViewIndex, Inputs, MaterialChain, MaterialInput);
+				return FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, PassOutput);
+			}
+			else
+			{
+				FScreenPassTextureSlice CurrentInput = Inputs.GetInput(MaterialInput);
+				if (Inputs.OverrideOutput.IsValid())
+				{
+					AddDrawTexturePass(GraphBuilder, View, CurrentInput, Inputs.OverrideOutput);
+					return FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, Inputs.OverrideOutput);
+				}
+				else
+				{
+					return CurrentInput;
+				}
+			}
+		};
+
+		// Post Process Material Chain - BL_SceneColorBeforeDOF
+		{
+			FScreenPassTextureSlice SceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
+			SceneColor = ApplyPostProcessMaterials(BL_SceneColorBeforeDOF, GetPostProcessMaterialInputs(SceneColorSlice), MaterialChainSceneColorBeforeDOF, SceneColor);
 		}
 
 		// Diaphragm Depth of Field
@@ -836,7 +979,8 @@ void AddPostProcessingPasses(
 					View,
 					InputSceneColorTexture,
 					bComposeTranslucency ? PostDOFTranslucencyResources : DummyTranslucency,
-					SceneColor.Texture))
+					SceneColor.Texture,
+					Inputs.OriginalSceneDepthForStencil))
 				{
 					bSceneColorHasPostDOFTranslucency = bComposeTranslucency;
 				}
@@ -846,19 +990,32 @@ void AddPostProcessingPasses(
 			{
 				RenderHairComposition(GraphBuilder, View, SceneColor.Texture, SceneDepth.Texture, Velocity.Texture);
 			}
+
+			if (GetTranslucentHoldoutComposition() == ETranslucentHoldoutCompositionType::AfterDOF)
+			{
+				FTranslucencyPassResources HoldoutTranslucencyResources = Inputs.TranslucencyViewResourcesMap.Get(ETranslucencyPass::TPT_TranslucencyHoldout);
+				if (HoldoutTranslucencyResources.IsValid())
+				{
+					AddTranslucentHoldoutWithCoverageToSceneColorAlphaPass(GraphBuilder, View, SceneColor.Texture, SceneDepth.Texture, HoldoutTranslucencyResources);
+				}
+			}
 		}
+
+		// Allows for the scene color to be the slice of an array between temporal upscaler and tonemaper.
+		FScreenPassTextureSlice SceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
+		SceneColor = FScreenPassTexture();
 
 		// Scene view extension delegates - AfterDOF
 		if (SceneViewExtensionDelegates[static_cast<uint32>(ISceneViewExtension::EPostProcessingPass::AfterDOF)].Num())
 		{
-			SceneColor = AddSceneViewExtensionPassChain(GraphBuilder, View, GetPostProcessMaterialInputs(SceneColor),
+			FScreenPassTexture PassOutput = AddSceneViewExtensionPassChain(GraphBuilder, View, GetPostProcessMaterialInputs(SceneColorSlice),
 				SceneViewExtensionDelegates[static_cast<uint32>(ISceneViewExtension::EPostProcessingPass::AfterDOF)]);
+			SceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, PassOutput);
 		}
 
 		// Post Process Material Chain - BL_SceneColorAfterDOF
-		if (MaterialChainSceneColorAfterDOF.Num())
 		{
-			SceneColor = AddPostProcessMaterialChain(GraphBuilder, View, ViewIndex, GetPostProcessMaterialInputs(SceneColor), MaterialChainSceneColorAfterDOF);
+			SceneColorSlice = ApplyPostProcessMaterialsToSlice(BL_SceneColorAfterDOF, GetPostProcessMaterialInputs(SceneColorSlice), MaterialChainSceneColorAfterDOF);
 		}
 
 		// Post Process Material Chain - BL_TranslucencyAfterDOF
@@ -873,7 +1030,7 @@ void AddPostProcessingPasses(
 			{
 				FScreenPassTexture PostDOFTranslucency = AddSceneViewExtensionPassChain(
 					GraphBuilder, View,
-					GetPostProcessMaterialInputs(SceneColor),
+					GetPostProcessMaterialInputs(SceneColorSlice),
 					SceneViewExtensionDelegates[static_cast<uint32>(ISceneViewExtension::EPostProcessingPass::TranslucencyAfterDOF)],
 					EPostProcessMaterialInput::SeparateTranslucency);
 
@@ -883,11 +1040,14 @@ void AddPostProcessingPasses(
 
 			if (MaterialChainTranslucencyAfterDOF.Num())
 			{
-				FScreenPassTexture PostDOFTranslucency = AddPostProcessMaterialChain(
-					GraphBuilder, View, ViewIndex,
-					GetPostProcessMaterialInputs(SceneColor),
-					MaterialChainTranslucencyAfterDOF,
+				FScreenPassTexture PostDOFTranslucency {};
+				PostDOFTranslucency = ApplyPostProcessMaterials(
+					BL_TranslucencyAfterDOF,
+					GetPostProcessMaterialInputs(SceneColorSlice), 
+					MaterialChainTranslucencyAfterDOF, 
+					PostDOFTranslucency,
 					EPostProcessMaterialInput::SeparateTranslucency);
+				ensure(PostDOFTranslucency.IsValid());
 
 				PostDOFTranslucencyResources.ColorTexture = PostDOFTranslucency.Texture;
 				ensure(PostDOFTranslucencyResources.ViewRect == PostDOFTranslucency.ViewRect);
@@ -899,13 +1059,14 @@ void AddPostProcessingPasses(
 				FTranslucencyComposition TranslucencyComposition;
 				TranslucencyComposition.Operation = FTranslucencyComposition::EOperation::ComposeToNewSceneColor;
 				TranslucencyComposition.bApplyModulateOnly = bComposeSeparateTranslucencyInTSR;
-				TranslucencyComposition.SceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
+				TranslucencyComposition.SceneColor = SceneColorSlice;
 				TranslucencyComposition.SceneDepth = SceneDepth;
-				TranslucencyComposition.OutputViewport = FScreenPassTextureViewport(SceneColor);
+				TranslucencyComposition.OutputViewport = FScreenPassTextureViewport(SceneColorSlice);
 				TranslucencyComposition.OutputPixelFormat = SceneColorFormat;
 
-				SceneColor = TranslucencyComposition.AddPass(
-					GraphBuilder, View, PostDOFTranslucencyResources);
+				SceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(
+					GraphBuilder, 
+					TranslucencyComposition.AddPass(GraphBuilder, View, PostDOFTranslucencyResources));
 
 				bSceneColorHasPostDOFTranslucency = !TranslucencyComposition.bApplyModulateOnly;
 			}
@@ -917,9 +1078,27 @@ void AddPostProcessingPasses(
 
 		ensure(bSceneColorHasPostDOFTranslucency != bComposeSeparateTranslucencyInTSR);
 
-		// Allows for the scene color to be the slice of an array between temporal upscaler and tonemaper.
-		FScreenPassTextureSlice SceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
-		SceneColor = FScreenPassTexture();
+		// For async compute, schedule AddCombineLUTPass before TSR, which might be waiting on Single Layer Water.
+		const FPostProcessingPassDelegateArray& ReplacingTonemapperDelegates = SceneViewExtensionDelegates[static_cast<uint32>(ISceneViewExtension::EPostProcessingPass::ReplacingTonemapper)];
+		const FPostProcessMaterialChain ReplacingTonemapperMaterialChain = GetPostProcessMaterialChain(View, BL_ReplacingTonemapper);
+		FRDGTextureRef ColorGradingTexture = nullptr;
+		if (PassSequence.IsEnabled(EPass::Tonemap) && ReplacingTonemapperDelegates.IsEmpty() && ReplacingTonemapperMaterialChain.IsEmpty())
+		{
+			if (bPrimaryView)
+			{
+				ColorGradingTexture = AddCombineLUTPass(GraphBuilder, View);
+			}
+			// We can re-use the color grading texture from the primary view.
+			else if (View.GetTonemappingLUT())
+			{
+				ColorGradingTexture = TryRegisterExternalTexture(GraphBuilder, View.GetTonemappingLUT());
+			}
+			else
+			{
+				const FViewInfo* PrimaryView = static_cast<const FViewInfo*>(View.Family->Views[0]);
+				ColorGradingTexture = TryRegisterExternalTexture(GraphBuilder, PrimaryView->GetTonemappingLUT());
+			}
+		}
 
 		FScreenPassTextureSlice HalfResSceneColor;
 		FScreenPassTextureSlice QuarterResSceneColor;
@@ -931,6 +1110,7 @@ void AddPostProcessingPasses(
 			UpscalerPassInputs.SceneColor = FScreenPassTexture(SceneColorSlice);
 			UpscalerPassInputs.SceneDepth = FScreenPassTexture(SceneDepth.Texture, View.ViewRect);
 			UpscalerPassInputs.SceneVelocity = FScreenPassTexture(Velocity.Texture, View.ViewRect);
+			UpscalerPassInputs.bGenerateOutputMip1 = bMotionBlurNeedsHalfResInput;
 			if (PassSequence.IsEnabled(EPass::MotionBlur))
 			{
 				if (bVisualizeMotionBlur)
@@ -939,7 +1119,6 @@ void AddPostProcessingPasses(
 				}
 				else
 				{
-					UpscalerPassInputs.bGenerateOutputMip1 = bMotionBlurNeedsHalfResInput;
 					UpscalerPassInputs.bGenerateVelocityFlattenTextures = FVelocityFlattenTextures::AllowExternal(View) && !bVisualizeMotionBlur && !bApplyLensDistortionInTSR;
 				}
 			}
@@ -1042,15 +1221,14 @@ void AddPostProcessingPasses(
 
 			if (SceneViewExtensionDelegates[static_cast<uint32>(ISceneViewExtension::EPostProcessingPass::SSRInput)].Num())
 			{
-				PassInputs = GetPostProcessMaterialInputs(FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorSlice));
+				PassInputs = GetPostProcessMaterialInputs(SceneColorSlice);
 				PassOutput = AddSceneViewExtensionPassChain(GraphBuilder, View, PassInputs,
 					SceneViewExtensionDelegates[static_cast<uint32>(ISceneViewExtension::EPostProcessingPass::SSRInput)]);
 			}
 
-			if (MaterialChain.Num())
 			{
-				PassInputs = GetPostProcessMaterialInputs(PassOutput.IsValid() ? PassOutput : FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorSlice));
-				PassOutput = AddPostProcessMaterialChain(GraphBuilder, View, ViewIndex, PassInputs, MaterialChain);
+				FScreenPassTextureSlice InputSceneColorSlice = PassOutput.IsValid() ? FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, PassOutput) : SceneColorSlice;
+				PassOutput = ApplyPostProcessMaterials(BL_SSRInput, GetPostProcessMaterialInputs(InputSceneColorSlice), MaterialChain, PassOutput);
 			}
 
 			if (PassOutput.IsValid())
@@ -1104,7 +1282,7 @@ void AddPostProcessingPasses(
 			TranslucencyComposition.OutputPixelFormat = SceneColorFormat;
 			if (bApplyLensDistortionInTSR)
 			{
-				TranslucencyComposition.LensDistortionLUT = View.LensDistortionLUT;
+				TranslucencyComposition.LensDistortionLUT = &View.LensDistortionLUT;
 			}
 
 			SceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, TranslucencyComposition.AddPass(
@@ -1132,11 +1310,9 @@ void AddPostProcessingPasses(
 		// Post Process Material Chain - Before Bloom
 		if (PassSequence.IsEnabled(EPass::PostProcessMaterialBeforeBloom))
 		{
-			FPostProcessMaterialInputs PostProcessMaterialInputs = GetPostProcessMaterialInputs(FScreenPassTexture());
+			FPostProcessMaterialInputs PostProcessMaterialInputs = GetPostProcessMaterialInputs(SceneColorSlice);
 			PassSequence.AcceptOverrideIfLastPass(EPass::PostProcessMaterialBeforeBloom, PostProcessMaterialInputs.OverrideOutput);
-			PostProcessMaterialInputs.SetInput(EPostProcessMaterialInput::SceneColor, SceneColorSlice);
-
-			SceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, AddPostProcessMaterialChain(GraphBuilder, View, ViewIndex, PostProcessMaterialInputs, PostProcessMaterialBeforeBloomChain));
+			SceneColorSlice = ApplyPostProcessMaterialsToSlice(BL_SceneColorBeforeBloom, PostProcessMaterialInputs, PostProcessMaterialBeforeBloomChain);
 		}
 
 		// Generate before bloom lower res scene color if they have not been generated.
@@ -1402,9 +1578,6 @@ void AddPostProcessingPasses(
 
 		if (PassSequence.IsEnabled(EPass::Tonemap))
 		{
-			const FPostProcessingPassDelegateArray& ReplacingTonemapperDelegates = SceneViewExtensionDelegates[static_cast<uint32>(ISceneViewExtension::EPostProcessingPass::ReplacingTonemapper)];
-			const FPostProcessMaterialChain MaterialChain = GetPostProcessMaterialChain(View, BL_ReplacingTonemapper);
-
 			// GPU Skin Cache for next frame can overlap with the tone-mapping pass.
 			if (FGPUSkinCache* GPUSkinCache = Scene->GetGPUSkinCache(); GPUSkinCache && View.IsLastInFamily())
 			{
@@ -1430,31 +1603,14 @@ void AddPostProcessingPasses(
 
 				SceneColor = HighestPriorityDelegate.Execute(GraphBuilder, View, GetReplaceTonemapperInputs());
 			}
-			else if (MaterialChain.Num())
+			else if (ReplacingTonemapperMaterialChain.Num())
 			{
-				const UMaterialInterface* HighestPriorityMaterial = MaterialChain[0];
+				const UMaterialInterface* HighestPriorityMaterial = ReplacingTonemapperMaterialChain[0];
 
 				SceneColor = AddPostProcessMaterialPass(GraphBuilder, View, GetReplaceTonemapperInputs(), HighestPriorityMaterial);
 			}
 			else
 			{
-				FRDGTextureRef ColorGradingTexture = nullptr;
-
-				if (bPrimaryView)
-				{
-					ColorGradingTexture = AddCombineLUTPass(GraphBuilder, View);
-				}
-				// We can re-use the color grading texture from the primary view.
-				else if (View.GetTonemappingLUT())
-				{
-					ColorGradingTexture = TryRegisterExternalTexture(GraphBuilder, View.GetTonemappingLUT());
-				}
-				else
-				{
-					const FViewInfo* PrimaryView = static_cast<const FViewInfo*>(View.Family->Views[0]);
-					ColorGradingTexture = TryRegisterExternalTexture(GraphBuilder, PrimaryView->GetTonemappingLUT());
-				}
-
 				FTonemapInputs PassInputs;
 				PassSequence.AcceptOverrideIfLastPass(EPass::Tonemap, PassInputs.OverrideOutput);
 				PassInputs.SceneColor = SceneColorSlice;
@@ -1510,13 +1666,14 @@ void AddPostProcessingPasses(
 		// Post Process Material Chain - After Tonemapping
 		if (PassSequence.IsEnabled(EPass::PostProcessMaterialAfterTonemapping))
 		{
-			FPostProcessMaterialInputs PassInputs = GetPostProcessMaterialInputs(SceneColor);
+			FScreenPassTextureSlice InSceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
+			FPostProcessMaterialInputs PassInputs = GetPostProcessMaterialInputs(InSceneColorSlice);
 			PassSequence.AcceptOverrideIfLastPass(EPass::PostProcessMaterialAfterTonemapping, PassInputs.OverrideOutput);
 			PassInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::PreTonemapHDRColor, FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice));
 			PassInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::PostTonemapHDRColor, SceneColorAfterTonemap);
 			PassInputs.SceneTextures = GetSceneTextureShaderParameters(Inputs.SceneTextures);
 
-			SceneColor = AddPostProcessMaterialChain(GraphBuilder, View, ViewIndex, PassInputs, PostProcessMaterialAfterTonemappingChain);
+			SceneColor = ApplyPostProcessMaterials(BL_SceneColorAfterTonemapping, PassInputs, PostProcessMaterialAfterTonemappingChain, SceneColor);
 		}
 
 		if (PassSequence.IsEnabled(EPass::VisualizeLumenScene))
@@ -1525,11 +1682,16 @@ void AddPostProcessingPasses(
 			PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLumenScene, PassInputs.OverrideOutput);
 			PassInputs.SceneColor = SceneColor;
 			PassInputs.SceneDepth = SceneDepth;
-			PassInputs.ColorGradingTexture = TryRegisterExternalTexture(GraphBuilder, View.GetTonemappingLUT());
-			PassInputs.EyeAdaptationBuffer = GetEyeAdaptationBuffer(GraphBuilder, View);
 			PassInputs.SceneTextures.SceneTextures = Inputs.SceneTextures;
 
 			SceneColor = AddVisualizeLumenScenePass(GraphBuilder, View, DiffuseIndirectMethod, ReflectionsMethod, PassInputs, LumenFrameTemporaries);
+		}
+
+		if (PassSequence.IsEnabled(EPass::VisualizeMegaLights))
+		{
+			FScreenPassRenderTarget OverrideOutput;
+			PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeMegaLights, OverrideOutput);
+			SceneColor = MegaLights::AddVisualizePass(GraphBuilder, View, ViewIndex, SceneColor, SceneDepth, OverrideOutput, MegaLightsFrameTemporaries);
 		}
 
 		if (PassSequence.IsEnabled(EPass::VisualizeDepthOfField))
@@ -1557,6 +1719,12 @@ void AddPostProcessingPasses(
 		PassSequence.SetEnabled(EPass::VisualizeLocalExposure, false);
 		PassSequence.Finalize();
 
+		{
+			FPostProcessMaterialInputs PostProcessMaterialInputs = GetPostProcessMaterialInputs(FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor));
+			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorBeforeDOF, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
+			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorAfterDOF, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
+		}
+
 		// Compose separate translucency passes
 		{
 			FTranslucencyComposition TranslucencyComposition;
@@ -1579,6 +1747,13 @@ void AddPostProcessingPasses(
 			}
 		}
 
+		{
+			FPostProcessMaterialInputs PostProcessMaterialInputs = GetPostProcessMaterialInputs(FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor));
+			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_TranslucencyAfterDOF, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
+			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SSRInput, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
+			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorBeforeBloom, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
+		}
+
 		SceneColorBeforeTonemapSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
 
 		if (PassSequence.IsEnabled(EPass::Tonemap))
@@ -1595,6 +1770,11 @@ void AddPostProcessingPasses(
 		}
 
 		SceneColor = AddAfterPass(EPass::Tonemap, SceneColor);
+
+		{
+			FPostProcessMaterialInputs PostProcessMaterialInputs = GetPostProcessMaterialInputs(FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor));
+			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorAfterTonemapping, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
+		}
 
 		SceneColorAfterTonemap = SceneColor;
 	}
@@ -1636,8 +1816,7 @@ void AddPostProcessingPasses(
 	{
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizePostProcessStack, OverrideOutput);
-		OverrideOutput = OverrideOutput.IsValid() ? OverrideOutput : FScreenPassRenderTarget(SceneColor, ERenderTargetLoadAction::ELoad);
-		SceneColor = AddFinalPostProcessDebugInfoPasses(GraphBuilder, View, OverrideOutput);
+		SceneColor = AddFinalPostProcessDebugInfoPasses(GraphBuilder, View, SceneColor, OverrideOutput);
 	}
 #endif
 
@@ -1665,6 +1844,13 @@ void AddPostProcessingPasses(
 		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, OverrideOutput.IsValid() ? OverrideOutput : SceneColor, SceneDepth);
 	}
 
+	if (PassSequence.IsEnabled(EPass::VisualizeMegaLightsComplexity))
+	{
+		FScreenPassRenderTarget OverrideOutput;
+		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeMegaLightsComplexity, OverrideOutput);
+		SceneColor = MegaLights::AddVisualizeLightComplexityPostProcessingPass(GraphBuilder, View, ViewIndex, MegaLightsFrameTemporaries, SceneColor, OverrideOutput);
+	}
+
 #if WITH_EDITOR
 	if (PassSequence.IsEnabled(EPass::VisualizeSkyAtmosphere))
 	{
@@ -1682,12 +1868,19 @@ void AddPostProcessingPasses(
 
 	if (PassSequence.IsEnabled(EPass::VisualizeLightFunctionAtlas))
 	{
-		FScreenPassRenderTarget OverrideOutput;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLightFunctionAtlas, OverrideOutput);
 		if (Scene->LightFunctionAtlasSceneData.GetLightFunctionAtlas())
 		{
-			SceneColor = Scene->LightFunctionAtlasSceneData.GetLightFunctionAtlas()->AddDebugVisualizationPasses(GraphBuilder, View, SceneColor);
+			FScreenPassRenderTarget OverrideOutput;
+			PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLightFunctionAtlas, OverrideOutput);
+			SceneColor = Scene->LightFunctionAtlasSceneData.GetLightFunctionAtlas()->AddDebugVisualizationPasses(GraphBuilder, View, SceneColor, OverrideOutput);
 		}
+	}
+
+	if (PassSequence.IsEnabled(EPass::VisualizeLocalFogVolumes))
+	{
+		FScreenPassRenderTarget OverrideOutput;
+		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLocalFogVolumes, OverrideOutput);
+		SceneColor = RenderLocalFogVolumeVisualizationPostProcess(GraphBuilder, View, SceneColor, SceneDepth, OverrideOutput);
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeLevelInstance))
@@ -1716,7 +1909,25 @@ void AddPostProcessingPasses(
 	}
 #endif
 
+	if (PassSequence.IsEnabled(EPass::VisualizeGBuffer))
+	{
+		FVisualizeGBufferInputs PassInputs;
+		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeGBuffer, PassInputs.OverrideOutput);
+		PassInputs.SceneColor = SceneColor;
+		PassInputs.bOutputInHDR = bOutputInHDR;
+
+		SceneColor = AddVisualizeGBufferPass(GraphBuilder, View, PassInputs, VisualizeBufferContext);
+	}
+
 #if WITH_EDITOR
+	if (PassSequence.IsEnabled(EPass::ChannelMask))
+	{
+		ChannelMask::FChannelMaskInputs PassInputs;
+		PassSequence.AcceptOverrideIfLastPass(EPass::ChannelMask, PassInputs.OverrideOutput);
+		PassInputs.SceneColor = SceneColor;
+		SceneColor = ChannelMask::AddChannelMaskPass(GraphBuilder, View, PassInputs);
+	}
+
 	if (PassSequence.IsEnabled(EPass::SelectionOutline))
 	{
 		FSelectionOutlineInputs PassInputs;
@@ -1745,6 +1956,9 @@ void AddPostProcessingPasses(
 		{
 			PassInputs.LensDistortionLUT = View.LensDistortionLUT;
 		}
+		PassInputs.OccludedDitheringPatternSize = View.CompositePrimitiveParams.OccludedDitheringPatternSize;
+		PassInputs.OccludedDithering = View.CompositePrimitiveParams.OccludedDithering;
+		PassInputs.OccludedBrightness = View.CompositePrimitiveParams.OccludedBrightness;
 		SceneColor = AddEditorPrimitivePass(GraphBuilder, View, PassInputs, InstanceCullingManager);
 	}
 #endif //WITH_EDITOR
@@ -1820,42 +2034,22 @@ void AddPostProcessingPasses(
 		SceneColor = AddVisualizeSubsurfacePass(GraphBuilder, View, PassInputs);
 	}
 
-	if (PassSequence.IsEnabled(EPass::VisualizeGBufferOverview))
-	{
-		FVisualizeGBufferOverviewInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeGBufferOverview, PassInputs.OverrideOutput);
-		PassInputs.SceneColor = SceneColor;
-		PassInputs.SceneColorBeforeTonemap = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice);
-		PassInputs.SceneColorAfterTonemap = SceneColorAfterTonemap;
-
-		FIntRect ViewRect{ 0, 0, 1, 1 };
-		if (PostDOFTranslucencyResources.IsValid())
-		{
-			ViewRect = PostDOFTranslucencyResources.ViewRect;
-		}
-
-		PassInputs.SeparateTranslucency = FScreenPassTexture(PostDOFTranslucencyResources.GetColorForRead(GraphBuilder), ViewRect); // TODO
-		PassInputs.Velocity = Velocity;
-		PassInputs.SceneTextures = GetSceneTextureShaderParameters(Inputs.SceneTextures);
-		PassInputs.bOverview = bVisualizeGBufferOverview;
-		PassInputs.bDumpToFile = bVisualizeGBufferDumpToFile;
-		PassInputs.bOutputInHDR = bOutputInHDR;
-		PassInputs.PathTracingResources = &Inputs.PathTracingResources;
-
-		SceneColor = AddVisualizeGBufferOverviewPass(GraphBuilder, View, PassInputs);
-	}
-
 	if (PassSequence.IsEnabled(EPass::VisualizeLumenSceneOverview))
 	{
 		FVisualizeLumenSceneInputs PassInputs;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLumenSceneOverview, PassInputs.OverrideOutput);
 		PassInputs.SceneColor = SceneColor;
 		PassInputs.SceneDepth = SceneDepth;
-		PassInputs.ColorGradingTexture = TryRegisterExternalTexture(GraphBuilder, View.GetTonemappingLUT());
-		PassInputs.EyeAdaptationBuffer = GetEyeAdaptationBuffer(GraphBuilder, View);
 		PassInputs.SceneTextures.SceneTextures = Inputs.SceneTextures;
 
 		SceneColor = AddVisualizeLumenScenePass(GraphBuilder, View, DiffuseIndirectMethod, ReflectionsMethod, PassInputs, LumenFrameTemporaries);
+	}
+
+	if (PassSequence.IsEnabled(EPass::VisualizeMegaLightsOverview))
+	{
+		FScreenPassRenderTarget OverrideOutput;
+		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeMegaLightsOverview, OverrideOutput);
+		SceneColor = MegaLights::AddVisualizePass(GraphBuilder, View, ViewIndex, SceneColor, SceneDepth, OverrideOutput, MegaLightsFrameTemporaries);
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeHDR))
@@ -2147,7 +2341,7 @@ void AddDebugViewPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::SecondaryUpscale, View.RequiresSecondaryUpscale() || View.Family->GetSecondarySpatialUpscalerInterface() != nullptr);
 	PassSequence.Finalize();
 
-	const FEyeAdaptationParameters EyeAdaptationParameters = GetEyeAdaptationParameters(View);
+	const FEyeAdaptationParameters EyeAdaptationParameters = GetEyeAdaptationParameters(GraphBuilder, View);
 
 	if (bTonemapBefore)
 	{
@@ -2240,9 +2434,62 @@ void AddDebugViewPostProcessingPasses(
 			break;
 		}
 		case DVSM_LODColoration:
+		{
+			FLODColorationLegendInputs PassInputs{};
+			PassInputs.OverrideOutput = OverrideOutput;
+			PassInputs.SceneColor = SceneColor;
+			const FEngineShowFlags& Flags = View.Family->EngineShowFlags;
+			if (Flags.HLODColoration != 0)
+			{
+				PassInputs.Colors = GEngine->HLODColorationColors;
+			}
+			else if (Flags.LODColoration != 0)
+			{
+				PassInputs.Colors = GEngine->LODColorationColors;
+			}
+
+			SceneColor = AddLODColorationLegendPass(GraphBuilder, View, PassInputs);
+
 			break;
+		}
 		case DVSM_ShadowCasters:
 			break;
+		case DVSM_StreamingDeficit:
+		{
+			FLODColorationLegendInputs PassInputs{};
+			PassInputs.OverrideOutput = OverrideOutput;
+			PassInputs.SceneColor = SceneColor;
+			PassInputs.Colors = GEngine->StreamingDeficitColors;
+
+			const FEngineShowFlags& Flags = View.Family->EngineShowFlags;
+			if (Flags.StreamingTextureDeficit)
+			{
+				PassInputs.Title = TEXT("Streaming Texture Deficit (Wanted - Resident)");
+				PassInputs.LeftLabel = TEXT("Fully Streamed");
+				PassInputs.RightLabel = TEXT("Starved");
+			}
+			else if (Flags.StreamingTextureResidency)
+			{
+				PassInputs.Title = TEXT("Streaming Texture Residency (Max - Resident)");
+				PassInputs.LeftLabel = TEXT("All Mips Loaded");
+				PassInputs.RightLabel = TEXT("Most Mips Missing");
+			}
+			else if (Flags.StreamingMeshLODDeficit)
+			{
+				PassInputs.Title = TEXT("Streaming Mesh LOD Deficit (Wanted - Resident)");
+				PassInputs.LeftLabel = TEXT("Fully Streamed");
+				PassInputs.RightLabel = TEXT("Starved");
+			}
+			else if (Flags.StreamingMeshLODResidency)
+			{
+				PassInputs.Title = TEXT("Streaming Mesh LOD Residency (Max - Resident)");
+				PassInputs.LeftLabel = TEXT("All LODs Loaded");
+				PassInputs.RightLabel = TEXT("Most LODs Missing");
+			}
+
+			SceneColor = AddLODColorationLegendPass(GraphBuilder, View, PassInputs);
+			break;
+		}
 		default:
 			ensure(false);
 			break;
@@ -2462,13 +2709,25 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	FScreenPassTexture SceneDepthAux((*Inputs.SceneTextures)->SceneDepthAuxTexture, FinalOutputViewRect);
 
 	// Default the new eye adaptation to the last one in case it's not generated this frame.
-	const FEyeAdaptationParameters EyeAdaptationParameters = GetEyeAdaptationParameters(View);
+	const FEyeAdaptationParameters EyeAdaptationParameters = GetEyeAdaptationParameters(GraphBuilder, View);
 	FRDGBufferRef LastEyeAdaptationBuffer = GetEyeAdaptationBuffer(GraphBuilder, View);
+
+	// Histogram SRV for the VisualizeHDR overlay; populated by the eye-adaptation setup pass.
+	FRDGBufferSRVRef VisualizeHDRHistogramSRV = nullptr;
+
+	FVisualizeBufferContext VisualizeBufferContext{};
+
+	// Local exposure state
+	FLocalExposureParameters LocalExposureParameters;
+	FRDGTextureRef LocalExposureBilateralGridTexture = nullptr;
+	FRDGTextureRef LocalExposureBlurredLogLumTexture = nullptr;
+	FExposureFusionData ExposureFusionData;
 
 	enum class EPass : uint32
 	{
 		Distortion,
 		SunMask,
+		LocalExposure,
 		BloomSetup,
 		DepthOfField,
 		Bloom,
@@ -2480,8 +2739,11 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		FXAA,
 		SMAA,
 		PostProcessMaterialAfterTonemapping,
+		VisualizeHDR,
 		HighResolutionScreenshotMask,
 		VisualizeSkyLightIlluminanceMeter,
+		VisualizeGBuffer,
+		ChannelMask,
 		SelectionOutline,
 		EditorPrimitive,
 		DebugPrimitive,
@@ -2514,6 +2776,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	{
 		TEXT("Distortion"),
 		TEXT("SunMask"),
+		TEXT("LocalExposure"),
 		TEXT("BloomSetup"),
 		TEXT("DepthOfField"),
 		TEXT("Bloom"),
@@ -2525,8 +2788,11 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		TEXT("Tonemap"),
 		TEXT("PostProcessMaterial (AfterTonemapping)"),
 		TEXT("FXAA"),
+		TEXT("VisualizeHDR"),
 		TEXT("HighResolutionScreenshotMask"),
 		TEXT("VisualizeSkyLightIlluminanceMeter"),
+		TEXT("VisualizeGBuffer"),
+		TEXT("ChannelMask"),
 		TEXT("SelectionOutline"),
 		TEXT("EditorPrimitive"),
 		TEXT("DebugPrimitive"),
@@ -2565,7 +2831,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	// add the passes we want to add to the graph (commenting a line means the pass is not inserted into the graph) ---------
 
 	// HQ gaussian 
-	bool bUseDof = GetMobileDepthOfFieldScale(View) > 0.0f && View.Family->EngineShowFlags.DepthOfField && !View.Family->EngineShowFlags.VisualizeDOF;
+	bool bUseDof = GetMobileDepthOfFieldScale(View) > 0.0f && View.Family->EngineShowFlags.DepthOfField && !View.Family->EngineShowFlags.VisualizeDOF && View.FinalPostProcessSettings.DepthOfFieldEnabled;
 	bool bUseMobileDof = bUseDof && !View.FinalPostProcessSettings.bMobileHQGaussian;
 
 	// Do not use the tonemapper if output texture is sRGB cause the conversion will be performed by HW.
@@ -2577,19 +2843,26 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	//Primary does not require the interface to be available to run as it has a fallback logic already.
 	bool bShouldPrimaryUpscale = (View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::SpatialUpscale && View.GetSecondaryViewRectSize() != View.ViewRect.Size()) || View.LensDistortionLUT.IsEnabled();
 
+	const bool bVisualizeGBuffer = IsVisualizeGBufferEnabled(View);
+	const bool bVisualizeHDR = View.Family->EngineShowFlags.VisualizeHDR && !View.Family->EngineShowFlags.Wireframe;
+	const bool bOutputInHDR = IsPostProcessingOutputInHDR();
+
 	PassSequence.SetEnabled(EPass::Tonemap, bUseToneMapper);
 	PassSequence.SetEnabled(EPass::HighResolutionScreenshotMask, bUseHighResolutionScreenshotMask);
 #if WITH_EDITOR
 	PassSequence.SetEnabled(EPass::VisualizeSkyLightIlluminanceMeter, Scene && Scene->SkyLight && View.Family->EngineShowFlags.VisualizeSkyLightIlluminance);
+	PassSequence.SetEnabled(EPass::ChannelMask, View.Family->ChannelMaskParams.ColorChannelMask != EColorChannelMask::All || View.Family->ChannelMaskParams.bDrawAlphaBlendedCheckerboard);
 	PassSequence.SetEnabled(EPass::SelectionOutline, GIsEditor && View.Family->EngineShowFlags.Selection && View.Family->EngineShowFlags.SelectionOutline && !View.Family->EngineShowFlags.Wireframe);
 	PassSequence.SetEnabled(EPass::EditorPrimitive, FSceneRenderer::ShouldCompositeEditorPrimitives(View));
 #else
 	PassSequence.SetEnabled(EPass::VisualizeSkyLightIlluminanceMeter, false);
+	PassSequence.SetEnabled(EPass::ChannelMask, false);
 	PassSequence.SetEnabled(EPass::SelectionOutline, false);
 	PassSequence.SetEnabled(EPass::EditorPrimitive, false);
 #endif
 
-	PassSequence.SetEnabled(EPass::DebugPrimitive, IsDebugPrimitivePassEnabled(View));
+	// Debug primitive compositing does not currently support mobile multi-view
+	PassSequence.SetEnabled(EPass::DebugPrimitive, IsDebugPrimitivePassEnabled(View) && !View.UsesMobileMultiViewShaders());
 	PassSequence.SetEnabled(EPass::PrimaryUpscale, bShouldPrimaryUpscale);
 	// Mobile is different from the deferred that the secondary upscale logic only runs when the interface is available
 	// While the deferred itself has a fallback when secondary upscaler interface is not present.
@@ -2597,15 +2870,16 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 
 	PassSequence.SetEnabled(EPass::Visualize, View.Family->EngineShowFlags.ShaderComplexity);
 	PassSequence.SetEnabled(EPass::VisualizeLightGrid, ShouldVisualizeLightGrid(View.Family->GetShaderPlatform()));
+	PassSequence.SetEnabled(EPass::VisualizeGBuffer, bVisualizeGBuffer);
 	PassSequence.SetEnabled(EPass::HMDDistortion, View.Family->EngineShowFlags.StereoRendering && View.Family->EngineShowFlags.HMDDistortion);
 
 	// TODO: Add support for EPass::AlphaInvert if the AlphaInvert show flag is enabled, but EPass::PrimaryUpscale is disabled
 
-	const auto GetPostProcessMaterialInputs = [&](FScreenPassTexture InSceneColor)
+	const auto GetPostProcessMaterialInputs = [&](FScreenPassTextureSlice InSceneColor)
 		{
 			FPostProcessMaterialInputs PostProcessMaterialInputs;
 
-			PostProcessMaterialInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::SceneColor, InSceneColor);
+			PostProcessMaterialInputs.SetInput(EPostProcessMaterialInput::SceneColor, InSceneColor);
 			PostProcessMaterialInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::Velocity, Velocity);
 			PostProcessMaterialInputs.SceneTextures = GetSceneTextureShaderParameters(Inputs.SceneTextures);
 			PostProcessMaterialInputs.CustomDepthTexture = CustomDepth.Texture;
@@ -2621,7 +2895,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 
 		if (PassCallbacks.Num())
 		{
-			FPostProcessMaterialInputs InOutPostProcessAfterPassInputs = GetPostProcessMaterialInputs(InSceneColor);
+			FScreenPassTextureSlice InSceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, InSceneColor);
+			FPostProcessMaterialInputs InOutPostProcessAfterPassInputs = GetPostProcessMaterialInputs(InSceneColorSlice);
 
 			for (int32 AfterPassCallbackIndex = 0; AfterPassCallbackIndex < PassCallbacks.Num(); AfterPassCallbackIndex++)
 			{
@@ -2702,24 +2977,33 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		bool bUseTAA = View.AntiAliasingMethod == AAM_TemporalAA;
 		ensure(View.AntiAliasingMethod != AAM_TSR);
 
-		bool bUseDistortion = IsMobileDistortionActive(View);
+		bool bUseDistortion = IsMobileDistortionActive(View) && !IsMobileDistortionBeforeTranslucency();
 
 		bool bUseSeparateTranslucency = IsMobileSeparateTranslucencyActive(View);
+
+		const bool bLocalExposureEnabled =
+			(!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureHighlightContrastScale, 1.0f) ||
+			!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureShadowContrastScale, 1.0f) ||
+			View.FinalPostProcessSettings.LocalExposureHighlightContrastCurve ||
+			View.FinalPostProcessSettings.LocalExposureShadowContrastCurve ||
+			!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureDetailStrength, 1.0f));
 
 		const FPostProcessMaterialChain PostProcessMaterialAfterTonemappingChain = GetPostProcessMaterialChain(View, BL_SceneColorAfterTonemapping);
 
 		PassSequence.SetEnabled(EPass::Distortion, bUseDistortion);
 		PassSequence.SetEnabled(EPass::SunMask, bUseSun || bUseDof);
-		PassSequence.SetEnabled(EPass::BloomSetup, bUseSun || bUseMobileDof || bUseBloom || bUseBasicEyeAdaptation || bUseHistogramEyeAdaptation);
+		PassSequence.SetEnabled(EPass::LocalExposure, bLocalExposureEnabled);
+		PassSequence.SetEnabled(EPass::EyeAdaptation, bUseBasicEyeAdaptation || bUseHistogramEyeAdaptation);
+		PassSequence.SetEnabled(EPass::BloomSetup, bUseSun || bUseMobileDof || bUseBloom || PassSequence.IsEnabled(EPass::EyeAdaptation));
 		PassSequence.SetEnabled(EPass::DepthOfField, bUseDof);
 		PassSequence.SetEnabled(EPass::Bloom, bUseBloom);
-		PassSequence.SetEnabled(EPass::EyeAdaptation, bUseEyeAdaptation);
 		PassSequence.SetEnabled(EPass::SunMerge, bUseBloom || bUseSun);
 		PassSequence.SetEnabled(EPass::SeparateTranslucency, bUseSeparateTranslucency);
 		PassSequence.SetEnabled(EPass::TAA, bUseTAA);
 		PassSequence.SetEnabled(EPass::FXAA, View.AntiAliasingMethod == AAM_FXAA);
 		PassSequence.SetEnabled(EPass::SMAA, View.AntiAliasingMethod == AAM_SMAA);
 		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, PostProcessMaterialAfterTonemappingChain.Num() != 0);
+		PassSequence.SetEnabled(EPass::VisualizeHDR, bVisualizeHDR);
 
 		for (const TSharedRef<ISceneViewExtension>& ViewExtension : View.Family->ViewExtensions)
 		{
@@ -2748,7 +3032,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		}
 
 		PassSequence.Finalize();
-			
+
 		if (PassSequence.IsEnabled(EPass::Distortion))
 		{
 			PassSequence.AcceptPass(EPass::Distortion);
@@ -2766,11 +3050,17 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 
 		if (SceneViewExtensionDelegates[static_cast<uint32>(ISceneViewExtension::EPostProcessingPass::BeforeDOF)].Num())
 		{
-			SceneColor = AddSceneViewExtensionPassChain(GraphBuilder, View, GetPostProcessMaterialInputs(SceneColor),
+			FScreenPassTextureSlice SceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
+			SceneColor = AddSceneViewExtensionPassChain(GraphBuilder, View, GetPostProcessMaterialInputs(SceneColorSlice),
 				SceneViewExtensionDelegates[static_cast<uint32>(ISceneViewExtension::EPostProcessingPass::BeforeDOF)]);
 		}
 
 		AddPostProcessMaterialPass(BL_SceneColorBeforeDOF);
+
+		{
+			FPostProcessMaterialInputs PostProcessMaterialInputs = GetPostProcessMaterialInputs(FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor));
+			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorBeforeDOF, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
+		}
 
 		// Optional fixed pass processes
 		if (PassSequence.IsEnabled(EPass::SunMask))
@@ -2801,7 +3091,43 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			//@todo Ronin sunmask pass isnt clipping to image only.
 		}
 
+		// Mobile local exposure
+		if (PassSequence.IsEnabled(EPass::LocalExposure))
+		{
+			PassSequence.AcceptPass(EPass::LocalExposure);
+			const ELocalExposureMethod LocalExposureMethod = View.FinalPostProcessSettings.LocalExposureMethod;
+
+			FScreenPassTextureSlice LocalExposureSceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
+
+			if (LocalExposureMethod == ELocalExposureMethod::Bilateral)
+			{
+				LocalExposureBilateralGridTexture = AddLocalExposurePass(GraphBuilder, View, EyeAdaptationParameters, LocalExposureSceneColor);
+			}
+
+			LocalExposureParameters = GetLocalExposureParameters(View, LocalExposureSceneColor.ViewRect.Size(), EyeAdaptationParameters);
+
+			if (LocalExposureMethod == ELocalExposureMethod::Bilateral && LocalExposureBilateralGridTexture != nullptr && View.FinalPostProcessSettings.LocalExposureBlurredLuminanceBlend > 0.0f)
+			{
+				LocalExposureBlurredLogLumTexture = AddLocalExposureBlurredLogLuminancePass(
+					GraphBuilder, View, EyeAdaptationParameters, LocalExposureSceneColor);
+			}
+
+			if (LocalExposureMethod == ELocalExposureMethod::Fusion && LastEyeAdaptationBuffer)
+			{
+				ExposureFusionData = AddLocalExposureFusionPass(
+					GraphBuilder, View, EyeAdaptationParameters,
+					LastEyeAdaptationBuffer, LocalExposureParameters,
+					LocalExposureSceneColor);
+			}
+		}
+
 		FMobileBloomSetupOutputs BloomSetupOutputs;
+
+		const int32 BloomQualityDivider = GetBloomQuality() <= EBloomQuality::Q2 ? 4 : 2;
+		const FIntPoint BloomOutputTextureSize = FIntPoint::DivideAndRoundUp(SceneColor.ViewRect.Size(), BloomQualityDivider);
+		const FIntPoint BloomOutputFixedTextureSize = FIntPoint::DivideAndRoundUp(View.GetSceneTexturesConfig().Extent, BloomQualityDivider);
+		
+		
 		if (PassSequence.IsEnabled(EPass::BloomSetup))
 		{
 			PassSequence.AcceptPass(EPass::BloomSetup);
@@ -2815,6 +3141,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			BloomSetupInputs.bUseSun = bUseSun;
 			BloomSetupInputs.SceneColor = SceneColor;
 			BloomSetupInputs.SunShaftAndDof = PostProcessSunShaftAndDof;
+			BloomSetupInputs.OutputFixedTextureSize = BloomOutputFixedTextureSize;
 
 			BloomSetupOutputs = AddMobileBloomSetupPass(GraphBuilder, View, EyeAdaptationParameters, BloomSetupInputs);
 		}
@@ -2931,11 +3258,13 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		if (PassSequence.IsEnabled(EPass::Bloom))
 		{
 			PassSequence.AcceptPass(EPass::Bloom);
-			auto AddBloomDownPass = [&GraphBuilder, &View](const FScreenPassTexture& BloomDownSource, float BloomDownScale)
+			auto AddBloomDownPass = [&GraphBuilder, &View](const FScreenPassTexture& BloomDownSource, float BloomDownScale, const FIntPoint& OutputTextureFixedExtent, const FIntPoint& OutputViewExtent)
 			{
 				FMobileBloomDownInputs BloomDownInputs;
 				BloomDownInputs.BloomDownScale = BloomDownScale;
 				BloomDownInputs.BloomDownSource = BloomDownSource;
+				BloomDownInputs.BloomDownOutputFixedTextureExtent = OutputTextureFixedExtent;
+				BloomDownInputs.BloomDownOutputViewExtent = OutputViewExtent;
 
 				return AddMobileBloomDownPass(GraphBuilder, View, BloomDownInputs);
 			};
@@ -2946,14 +3275,19 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			const int NumDownsamplePasses = BloomQuality == EBloomQuality::Q1 ? 4 : BloomQuality == EBloomQuality::Q2 ? 5 : 6;
 			FScreenPassTexture PostProcessDownsample_Bloom[MaxPasses];
 
+			int32 Divider = BloomQualityDivider;
 			for (int32 i = 0; i < NumDownsamplePasses; ++i)
 			{
-				PostProcessDownsample_Bloom[i] = AddBloomDownPass(i == 0 ? BloomSetupOutputs.Bloom : PostProcessDownsample_Bloom[i - 1], BloomDownScale);
+				FIntPoint OutputTextureFixedExtent = FIntPoint::DivideAndRoundUp(BloomOutputFixedTextureSize, Divider);
+				FIntPoint OutputViewExtent = FIntPoint::DivideAndRoundUp(BloomOutputTextureSize, Divider);
+				Divider *= BloomQualityDivider;
+
+				PostProcessDownsample_Bloom[i] = AddBloomDownPass(i == 0 ? BloomSetupOutputs.Bloom : PostProcessDownsample_Bloom[i - 1], BloomDownScale, OutputTextureFixedExtent, OutputViewExtent );
 			}
 
 			const FFinalPostProcessSettings& Settings = View.FinalPostProcessSettings;
 
-			auto AddBloomUpPass = [&GraphBuilder, &View](FScreenPassTexture& BloomUpSourceA, FScreenPassTexture& BloomUpSourceB, float BloomSourceScale, const FVector4f& TintA, const FVector4f& TintB)
+			auto AddBloomUpPass = [&GraphBuilder, &View](FScreenPassTexture& BloomUpSourceA, FScreenPassTexture& BloomUpSourceB, float BloomSourceScale, const FVector4f& TintA, const FVector4f& TintB, const FIntPoint& OutputTextureFixedExtent)
 			{
 				FMobileBloomUpInputs BloomUpInputs;
 				BloomUpInputs.BloomUpSourceA = BloomUpSourceA;
@@ -2962,9 +3296,13 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 				BloomUpInputs.TintA = TintA;
 				BloomUpInputs.TintB = TintB;
 
+				BloomUpInputs.BloomUpOutputFixedTextureExtent = OutputTextureFixedExtent;
+				BloomUpInputs.BloomUpOutputViewExtent = BloomUpSourceA.ViewRect.Size();
+
 				return AddMobileBloomUpPass(GraphBuilder, View, BloomUpInputs);
 			};
 
+			Divider /= BloomQualityDivider;
 			const float BloomUpScale = 0.66f * 2.0f;
 			const float BloomGaussianIntensity = Settings.BloomIntensity * Settings.BloomGaussianIntensity;
 
@@ -2979,7 +3317,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 				TintA *= BloomGaussianIntensity;
 				TintB *= BloomGaussianIntensity;
 
-				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[IndexA], PostProcessDownsample_Bloom[IndexB], BloomUpScale, TintA, TintB);
+				Divider /= BloomQualityDivider;
+				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[IndexA], PostProcessDownsample_Bloom[IndexB], BloomUpScale, TintA, TintB, FIntPoint::DivideAndRoundUp(BloomOutputFixedTextureSize, Divider));
 			}
 
 			for (int Index = NumDownsamplePasses - 3; Index > 0; --Index)
@@ -2989,7 +3328,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 				TintA *= BloomGaussianIntensity;
 				FVector4f TintB = FVector4f(1.0f, 1.0f, 1.0f, 0.0f);
 
-				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[Index], BloomUpOutputs, BloomUpScale, TintA, TintB);
+				Divider /= BloomQualityDivider;
+				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[Index], BloomUpOutputs, BloomUpScale, TintA, TintB, FIntPoint::DivideAndRoundUp(BloomOutputFixedTextureSize, Divider));
 			}
 
 			// Upsample by 2
@@ -3000,7 +3340,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 				TintA *= 0.5;
 				FVector4f TintB = FVector4f(1.0f, 1.0f, 1.0f, 0.0f);
 
-				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[0], BloomUpOutputs, BloomUpScale, TintA, TintB);
+				Divider /= BloomQualityDivider;
+				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[0], BloomUpOutputs, BloomUpScale, TintA, TintB, FIntPoint::DivideAndRoundUp(BloomOutputFixedTextureSize, Divider));
 			}
 
 			if (IsLensFlaresEnabled(View))
@@ -3020,13 +3361,18 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			
 			EyeAdaptationSetupInputs.bUseBasicEyeAdaptation = bUseBasicEyeAdaptation;
 			EyeAdaptationSetupInputs.bUseHistogramEyeAdaptation = bUseHistogramEyeAdaptation;
-			EyeAdaptationSetupInputs.BloomSetup_EyeAdaptation = FScreenPassTexture(TryRegisterExternalTexture(GraphBuilder, View.PrevViewInfo.MobileBloomSetup_EyeAdaptation));
+			// AEM_Basic doesn't produce a histogram; ask for one when the VisualizeHDR overlay is on.
+			EyeAdaptationSetupInputs.bGenerateHistogramForVisualize = bVisualizeHDR && bUseBasicEyeAdaptation;
+			EyeAdaptationSetupInputs.BloomSetup_EyeAdaptation = FScreenPassTexture(TryRegisterExternalTexture(GraphBuilder, View.PrevViewInfo.MobileBloomSetup_EyeAdaptation), View.PrevViewInfo.MobileBloomSetup_EyeAdaptationViewSize);
 			if (!EyeAdaptationSetupInputs.BloomSetup_EyeAdaptation.IsValid())
 			{
 				EyeAdaptationSetupInputs.BloomSetup_EyeAdaptation = BloomSetupOutputs.EyeAdaptation;
 			}
 
 			FMobileEyeAdaptationSetupOutputs EyeAdaptationSetupOutputs = AddMobileEyeAdaptationSetupPass(GraphBuilder, View, EyeAdaptationParameters, EyeAdaptationSetupInputs);
+
+			// Buffer for VisualizeHDR.
+			VisualizeHDRHistogramSRV = EyeAdaptationSetupOutputs.VisualizeHDRHistogramSRV;
 
 			FMobileEyeAdaptationInputs EyeAdaptationInputs;
 			EyeAdaptationInputs.bUseBasicEyeAdaptation = bUseBasicEyeAdaptation;
@@ -3039,6 +3385,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			if ((bUseBasicEyeAdaptation || bUseHistogramEyeAdaptation) && View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
 			{
 				GraphBuilder.QueueTextureExtraction(BloomSetupOutputs.EyeAdaptation.Texture, &View.ViewState->PrevFrameViewInfo.MobileBloomSetup_EyeAdaptation);
+				View.ViewState->PrevFrameViewInfo.MobileBloomSetup_EyeAdaptationViewSize = BloomSetupOutputs.EyeAdaptation.ViewRect;
 			}
 		}
 
@@ -3085,11 +3432,17 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 
 		if (SceneViewExtensionDelegates[static_cast<uint32>(ISceneViewExtension::EPostProcessingPass::AfterDOF)].Num())
 		{
-			SceneColor = AddSceneViewExtensionPassChain(GraphBuilder, View, GetPostProcessMaterialInputs(SceneColor),
+			FScreenPassTextureSlice SceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
+			SceneColor = AddSceneViewExtensionPassChain(GraphBuilder, View, GetPostProcessMaterialInputs(SceneColorSlice),
 				SceneViewExtensionDelegates[static_cast<uint32>(ISceneViewExtension::EPostProcessingPass::AfterDOF)]);
 		}
 
 		AddPostProcessMaterialPass(BL_SceneColorAfterDOF);
+
+		{
+			FPostProcessMaterialInputs PostProcessMaterialInputs = GetPostProcessMaterialInputs(FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor));
+			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorAfterDOF, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
+		}
 
 		// Temporal Anti-aliasing. Also may perform a temporal upsample from primary to secondary view rect.
 		if (PassSequence.IsEnabled(EPass::TAA))
@@ -3148,6 +3501,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	{
 		PassSequence.SetEnabled(EPass::Distortion, false);
 		PassSequence.SetEnabled(EPass::SunMask, false);
+		PassSequence.SetEnabled(EPass::LocalExposure, false);
 		PassSequence.SetEnabled(EPass::BloomSetup, false);
 		PassSequence.SetEnabled(EPass::DepthOfField, false);
 		PassSequence.SetEnabled(EPass::Bloom, false);
@@ -3158,10 +3512,16 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		PassSequence.SetEnabled(EPass::FXAA, false);
 		PassSequence.SetEnabled(EPass::SMAA, false);
 		PassSequence.SetEnabled(EPass::PostProcessMaterialAfterTonemapping, false);
+		PassSequence.SetEnabled(EPass::VisualizeHDR, false);
 		PassSequence.Finalize();
 	}
 
 	AddPostProcessMaterialPass(BL_SceneColorBeforeBloom);
+
+	{
+		FPostProcessMaterialInputs PostProcessMaterialInputs = GetPostProcessMaterialInputs(FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor));
+		AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorBeforeBloom, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
+	}
 
 	FScreenPassTextureSlice SceneColorBeforeTonemapSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
 	
@@ -3229,7 +3589,13 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			TonemapperInputs.bOutputInHDR = bHDRTonemapperOutput;
 			TonemapperInputs.bGammaOnly = bDoGammaOnly;
 			TonemapperInputs.bMetalMSAAHDRDecode = bMetalMSAAHDRDecode;
-			TonemapperInputs.EyeAdaptationBuffer = bUseEyeAdaptation ? LastEyeAdaptationBuffer : nullptr;
+			TonemapperInputs.EyeAdaptationBuffer = PassSequence.IsEnabled(EPass::EyeAdaptation) ? LastEyeAdaptationBuffer : nullptr;
+
+			// Local exposure
+			TonemapperInputs.LocalExposureBilateralGridTexture = LocalExposureBilateralGridTexture;
+			TonemapperInputs.BlurredLogLuminanceTexture = LocalExposureBlurredLogLumTexture;
+			TonemapperInputs.ExposureFusion = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, ExposureFusionData.Result);
+			TonemapperInputs.LocalExposureParameters = &LocalExposureParameters;
 
 			SceneColor = AddTonemapPass(GraphBuilder, View, TonemapperInputs);
 		}
@@ -3260,7 +3626,9 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			PassSequence.AcceptOverrideIfLastPass(EPass::SMAA, PassInputs.OverrideOutput);
 			PassInputs.SceneColor = SceneColor;
 			PassInputs.Quality = GetSMAAQuality();
-			PassInputs.SceneColorBeforeTonemap = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice);
+
+			const uint32 MultiViewCount = View.GetMultiViewCount(); // SMAA can support MMV
+			PassInputs.SceneColorBeforeTonemap = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice, FScreenPassTexture(), MultiViewCount);
 
 			SceneColor = AddSMAAPasses(GraphBuilder, View, PassInputs);
 		}
@@ -3271,6 +3639,24 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		{
 			AddPostProcessMaterialPass(BL_SceneColorAfterTonemapping);
 		}
+
+		{
+			FPostProcessMaterialInputs PostProcessMaterialInputs = GetPostProcessMaterialInputs(FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor));
+			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorAfterTonemapping, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
+		}
+
+		if (PassSequence.IsEnabled(EPass::VisualizeHDR))
+		{
+			FVisualizeHDRInputs PassInputs;
+			PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeHDR, PassInputs.OverrideOutput);
+			PassInputs.SceneColor = SceneColor;
+			PassInputs.SceneColorBeforeTonemap = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice);
+			PassInputs.HistogramBuffer = VisualizeHDRHistogramSRV;
+			PassInputs.EyeAdaptationBuffer = LastEyeAdaptationBuffer;
+			PassInputs.EyeAdaptationParameters = &EyeAdaptationParameters;
+			SceneColor = AddVisualizeHDRPass(GraphBuilder, View, PassInputs);
+		}
+
 	}
 
 	if (PassSequence.IsEnabled(EPass::HighResolutionScreenshotMask))
@@ -3294,7 +3680,27 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeSkyLightIlluminanceMeter, OverrideOutput);
 		SceneColor = ProcessAndRenderIlluminanceMeter(GraphBuilder, View, SceneColor);
 	}
+#endif
 
+	if (PassSequence.IsEnabled(EPass::VisualizeGBuffer))
+	{
+		FVisualizeGBufferInputs PassInputs;
+		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeGBuffer, PassInputs.OverrideOutput);
+		PassInputs.SceneColor = SceneColor;
+		PassInputs.bOutputInHDR = bOutputInHDR;
+
+		SceneColor = AddVisualizeGBufferPass(GraphBuilder, View, PassInputs, VisualizeBufferContext);
+	}
+
+#if WITH_EDITOR
+	if (PassSequence.IsEnabled(EPass::ChannelMask))
+	{
+		ChannelMask::FChannelMaskInputs PassInputs;
+		PassSequence.AcceptOverrideIfLastPass(EPass::ChannelMask, PassInputs.OverrideOutput);
+		PassInputs.SceneColor = SceneColor;
+		SceneColor = ChannelMask::AddChannelMaskPass(GraphBuilder, View, PassInputs);
+	}
+	
 	// Show the selection outline if it is in the editor and we aren't in wireframe 
 	// If the engine is in demo mode and game view is on we also do not show the selection outline
 	if (PassSequence.IsEnabled(EPass::SelectionOutline))
@@ -3313,8 +3719,10 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	if (PassSequence.IsEnabled(EPass::EditorPrimitive))
 	{
 		FCompositePrimitiveInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::EditorPrimitive, PassInputs.OverrideOutput);
-		PassInputs.OverrideDepthOutput = ViewFamilyDepthOutput;
+		if (PassSequence.AcceptOverrideIfLastPass(EPass::EditorPrimitive, PassInputs.OverrideOutput))
+		{
+			PassInputs.OverrideDepthOutput = ViewFamilyDepthOutput;
+		}
 		PassInputs.SceneColor = SceneColor;
 		PassInputs.SceneDepth = SceneDepth;
 		PassInputs.BasePassType = FCompositePrimitiveInputs::EBasePassType::Mobile;
@@ -3367,7 +3775,9 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		}
 		else
 		{
-			SceneColor = ISpatialUpscaler::AddDefaultUpscalePass(GraphBuilder, View, PassInputs, EUpscaleMethod::Area, View.LensDistortionLUT);
+			EUpscaleMethod Method = GetMobileUpscaleMethod();
+
+			SceneColor = ISpatialUpscaler::AddDefaultUpscalePass(GraphBuilder, View, PassInputs, Method, View.LensDistortionLUT);
 		}
 	}
 
@@ -3472,8 +3882,52 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	// Copy the scene color to back buffer in case there is no post process, such as LDR MSAA.
 	if (SceneColor.Texture != ViewFamilyOutput.Texture)
 	{
-		const uint32 RTMultiViewCount = (View.bIsMobileMultiViewEnabled) ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
+		const uint32 RTMultiViewCount = View.GetMultiViewCount();
 		AddDrawTexturePass(GraphBuilder, View, SceneColor, ViewFamilyOutput, RTMultiViewCount);
+	}
+}
+
+void AddRuntimeReflectionCapturePostPass(FRDGBuilder& GraphBuilder, FViewFamilyInfo& ViewFamily, FRDGTextureRef ViewFamilyTexture, FRDGTextureRef ViewFamilyDepthTexture, TConstArrayView<FViewInfo> Views)
+{
+	// We are assuming this logic replaces regular post processing -- make sure that won't be running later.
+	check(ViewFamily.bResolveScene == false);
+
+	FMobilePostProcessingInputs Inputs;
+	Inputs.ViewFamilyTexture = ViewFamilyTexture;
+	Inputs.ViewFamilyDepthTexture = ViewFamilyDepthTexture;
+	Inputs.SceneTextures = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &ViewFamily.GetSceneTextures(), EMobileSceneTextureSetupMode::All);
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+	{
+		const FViewInfo& View = Views[ViewIndex];
+
+		// Runtime reflection captures apply only BL_SceneColorBeforeBloom post process materials.
+		const FPostProcessMaterialChain MaterialChain = GetPostProcessMaterialChain(View, BL_SceneColorBeforeBloom);
+
+		if (MaterialChain.Num())
+		{
+			const FScreenPassRenderTarget ViewFamilyOutput = FScreenPassRenderTarget::CreateViewFamilyOutput(Inputs.ViewFamilyTexture, View);
+			const FScreenPassTexture CustomDepth((*Inputs.SceneTextures)->CustomDepthTexture, View.ViewRect);
+			FScreenPassTexture SceneColor((*Inputs.SceneTextures)->SceneColorTexture, View.ViewRect);
+
+			FPostProcessMaterialInputs PostProcessMaterialInputs;
+			PostProcessMaterialInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::SceneColor, SceneColor);
+			PostProcessMaterialInputs.CustomDepthTexture = CustomDepth.Texture;
+			PostProcessMaterialInputs.SceneTextures = GetSceneTextureShaderParameters(Inputs.SceneTextures);
+			SceneColor = AddPostProcessMaterialChain(GraphBuilder, View, ViewIndex, PostProcessMaterialInputs, MaterialChain);
+
+			// Copy the resulting post processed texture to the output.  Note that it doesn't work to directly write to ViewFamilyOutput via
+			// PostProcessMaterialInputs.OverrideOutput, because the output rect generally won't be the same as the scene texture rect where
+			// rendering occurred, as those are compacted to the upper left corner.  Various SvPosition related math gets messed up.  You
+			// can't fix up the view uniforms to point to the final output rect either, because it messes up the math for certain inputs.
+			// A bunch of stuff would need to be cleaned up to make the math consistent, but this works fine, and the texture in question is
+			// low resolution, and cheap to copy.
+			AddDrawTexturePass(GraphBuilder, View, SceneColor, ViewFamilyOutput);
+
+			// Override the SceneCaptureSource to communicate that final color has been written by a post pass.
+			// This prevents CopySceneCaptureComponentToTarget from overwriting it with SceneColor later.
+			ViewFamily.SceneCaptureSource = SCS_FinalColorHDR;
+		}
 	}
 }
 
@@ -3518,22 +3972,36 @@ FRDGTextureRef AddProcessPlanarReflectionPass(
 }
 
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE
-FScreenPassTexture AddFinalPostProcessDebugInfoPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor)
+FScreenPassTexture AddFinalPostProcessDebugInfoPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor, FScreenPassRenderTarget& OverrideOutput)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "FinalPostProcessDebugInfo");
 
-	FRDGTextureRef SceneColor = ScreenPassSceneColor.Texture;
+	FScreenPassRenderTarget Output;
+	if (OverrideOutput.IsValid())
+	{
+		Output = OverrideOutput;
+		const FIntPoint MaxSize = Output.Texture->Desc.Extent - OverrideOutput.ViewRect.Min;
+		const FIntPoint Size{ FMath::Min(ScreenPassSceneColor.ViewRect.Size().X, MaxSize.X), FMath::Min(ScreenPassSceneColor.ViewRect.Size().Y, MaxSize.Y) };
+		AddCopyTexturePass(GraphBuilder, ScreenPassSceneColor.Texture, Output.Texture, ScreenPassSceneColor.ViewRect.Min, OverrideOutput.ViewRect.Min, Size);
+	}
+	else
+	{
+		Output = FScreenPassRenderTarget(ScreenPassSceneColor, ERenderTargetLoadAction::ELoad);
+	}
 
-	AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("PostProcessDebug"), View, FScreenPassRenderTarget(SceneColor, View.ViewRect, ERenderTargetLoadAction::ELoad),
+	AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("PostProcessDebug"), View, Output,
 		[&View](FCanvas& Canvas)
 		{
+			const float DPIScale = Canvas.GetDPIScale();
+			Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
+
 			FLinearColor TextColor(FLinearColor::White);
 			FLinearColor GrayTextColor(FLinearColor::Gray);
 			FLinearColor GreenTextColor(FLinearColor::Green);
 			FString Text;
 
-			const float ViewPortWidth = float(View.ViewRect.Width());
-			const float ViewPortHeight = float(View.ViewRect.Height());
+			const float ViewPortWidth = float(Canvas.GetViewRect().Width());
+			const float ViewPortHeight = float(Canvas.GetViewRect().Height());
 
 			const float CRHeight = 20.0f;
 			const float PrintX_CR = ViewPortWidth * 0.1f;
@@ -3549,6 +4017,12 @@ FScreenPassTexture AddFinalPostProcessDebugInfoPasses(FRDGBuilder& GraphBuilder,
 			Canvas.DrawShadowedString(PrintX, PrintY, *FString("Priority"), GetStatsFont(), GrayTextColor);			PrintX += 96.0f;
 			Canvas.DrawShadowedString(PrintX, PrintY, *FString("CurrentWeight"), GetStatsFont(), GrayTextColor);	PrintX += 96.0f;
 			Canvas.DrawShadowedString(PrintX, PrintY, *FString("bIsUnbound"), GetStatsFont(), GrayTextColor);		PrintX += 96.0f;
+
+			if (View.PostProcessDebugPropertyName != NAME_None)
+			{
+				FString Name = View.PostProcessDebugPropertyName.ToString();
+				Canvas.DrawShadowedString(PrintX, PrintY, *Name, GetStatsFont(), GrayTextColor);		PrintX += 96.0f;
+			}
 			
 			PrintY += CRHeight;
 			PrintX = PrintX_CR;
@@ -3573,14 +4047,26 @@ FScreenPassTexture AddFinalPostProcessDebugInfoPasses(FRDGBuilder& GraphBuilder,
 				Text = FString::Printf(TEXT("%d"), PPDebugInfo.bIsUnbound ? 1 : 0);
 				Canvas.DrawShadowedString(PrintX+32.0f, PrintY, *Text, GetStatsFont(), TextColor); PrintX += 96.0f;
 
+				if (View.PostProcessDebugPropertyName != NAME_None)
+				{
+					Text = FString::Printf(TEXT("%s"), *PPDebugInfo.DebugPropertyValue.Left(256));
+					Canvas.DrawShadowedString(PrintX, PrintY, *Text, GetStatsFont(), TextColor); PrintX += 256.0f;
+				}
+
 				Canvas.DrawShadowedString(PrintX_CR, PrintY+3.0f, *FString("______________________________________________________________________________________________________________"), GetStatsFont(), TextColor);
 
 				PrintX = PrintX_CR;
 				PrintY += CRHeight;
 			}
+
+			PrintY += CRHeight;
+			if (View.PostProcessDebugPropertyName == NAME_None)
+			{
+				Canvas.DrawShadowedString(PrintX, PrintY, TEXT("Use r.PostProcessing.Debug.Property <SomePropertyName> to visualize property values"), GetStatsFont(), GrayTextColor);
+			}
 		});
 
-	return MoveTemp(ScreenPassSceneColor);
+	return MoveTemp(Output);
 }
 #endif
 
@@ -3880,13 +4366,12 @@ class FGBufferPickingCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
-	static bool IsSupported(EShaderPlatform Platform) 
-	{ 
-		return 
+	static bool IsSupported(EShaderPlatform Platform)
+	{
+		return
+			IsPCPlatform(Platform) && // Only on PC because some platforms have trouble to compile this shader. See JIRA UE-370697.
 			IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5) &&
-			ShaderPrint::IsSupported(Platform) && 
-			!IsHlslccShaderPlatform(Platform) &&
-			!IsMobilePlatform(Platform) && 
+			ShaderPrint::IsSupported(Platform) &&
 			(!Substrate::IsSubstrateEnabled() || Substrate::IsSubstrateBlendableGBufferEnabled(Platform));
 	}
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 

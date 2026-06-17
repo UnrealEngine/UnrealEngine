@@ -12,6 +12,8 @@
 class FSpawnTabArgs;
 class SDockTab;
 
+#define UE_API AUDIOINSIGHTS_API
+
 namespace UE::Audio::Insights
 {
 	enum class EDefaultDashboardTabStack : uint8
@@ -20,8 +22,9 @@ namespace UE::Audio::Insights
 		Log,
 		Analysis,
 		AudioMeters,
-		AudioAnalyzerRack,
-		Plots
+		Plots,
+		OutputMetering,
+		AudioAnalyzerRack
 	};
 
 	class IDashboardViewFactory
@@ -39,6 +42,9 @@ namespace UE::Audio::Insights
 	class FTraceDashboardViewFactoryBase : public IDashboardViewFactory
 	{
 	public:
+		UE_API FTraceDashboardViewFactoryBase();
+		UE_API virtual ~FTraceDashboardViewFactoryBase();
+
 		const TArray<TSharedPtr<FTraceProviderBase>>& GetProviders() const
 		{
 			return Providers;
@@ -64,6 +70,30 @@ namespace UE::Audio::Insights
 		}
 
 	protected:
+		enum class EProcessReason : uint8
+		{
+			None,
+			FilterUpdated,
+			EntriesUpdated
+		};
+
+		UE_API virtual void Tick(float InElapsed);
+
+		virtual void ProcessEntries(EProcessReason Reason) { }
+		virtual void RefreshFilteredEntriesListView() { }
+
+#if WITH_EDITOR
+		virtual void UpdateDebugDraw(const float DeltaTime) { }
+#endif // WITH_EDITOR
+
 		TArray<TSharedPtr<FTraceProviderBase>> Providers;
+
+		EProcessReason UpdateFilterReason = EProcessReason::None;
+		FTSTicker::FDelegateHandle TickerHandle;
+
+	private:
+		TMap<FName, uint64> UpdateIds;
 	};
 } // namespace UE::Audio::Insights
+
+#undef UE_API

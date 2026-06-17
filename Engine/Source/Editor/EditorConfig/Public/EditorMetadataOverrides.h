@@ -87,7 +87,7 @@ class UEditorMetadataOverrides :
 
 public:
 	UE_API UEditorMetadataOverrides();
-	virtual ~UEditorMetadataOverrides() {}
+	virtual ~UEditorMetadataOverrides() = default;
 
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 

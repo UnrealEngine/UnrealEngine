@@ -6,7 +6,7 @@
 
 FHairGeometrySettings::FHairGeometrySettings()
 {
-	HairWidth = 0.01;
+	HairWidth = 0.01f;
 	HairRootScale = 1;
 	HairTipScale = 1;
 }

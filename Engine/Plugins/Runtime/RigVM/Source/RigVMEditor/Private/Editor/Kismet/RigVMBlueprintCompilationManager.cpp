@@ -2308,7 +2308,7 @@ void FRigVMBlueprintCompilationManagerImpl::BuildDSOMap(UObject* OldObject, UObj
 		{
 			OldSubobjects.Add(Object);
 		}
-	}, false);
+	}, EGetObjectsFlags::None);
 
 	for(UObject* OldSubobject : OldSubobjects)
 	{
@@ -2839,7 +2839,7 @@ void FRigVMBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancing
 					}
 					else
 					{
-						UE_LOG(LogRigVMDeveloper, Warning, TEXT("Expecting the template object (%s) of archetype (%s) to already be in the list of archetypes"), *GetNameSafe(OldArchetypeInfo.ArchetypeTemplate), *GetNameSafe(OldArchetypeInfo.Archetype));
+						UE_LOGF(LogRigVMDeveloper, Warning, "Expecting the template object (%ls) of archetype (%ls) to already be in the list of archetypes", *GetNameSafe(OldArchetypeInfo.ArchetypeTemplate), *GetNameSafe(OldArchetypeInfo.Archetype));
 					}
 				}
 

@@ -50,8 +50,17 @@
 #include "SceneView.h"
 #include "Materials/Material.h"
 #include "Components/MeshComponent.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/Optional.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshVertexPaintTool)
+
+#if WITH_EDITOR
+static TAutoConsoleVariable<bool> CVarVertexPaintSuppressPostEditChangeCapture(
+	TEXT("modeling.VertexPaint.SuppressPostEditChangeCapture"),
+	true,
+	TEXT("Suppress PostEditChange capture inside the Paint Vertex Colors commit transaction."));
+#endif
 
 using namespace UE::Geometry;
 
@@ -468,7 +477,7 @@ void UMeshVertexPaintTool::Shutdown(EToolShutdownType ShutdownType)
 		FDynamicMeshColorOverlay* ColorOverlay = GetActiveColorOverlay();
 		for (int32 vid : Mesh->VertexIndicesItr())
 		{
-			FSplitAttributeWelder::WeldSplitColors(vid, *ColorOverlay, FMathd::ZeroTolerance);
+			FSplitAttributeWelder::WeldSplitColors(vid, *ColorOverlay, static_cast<float>(FMathd::ZeroTolerance));
 		}
 		Mesh->CompactInPlace();		// to clean up colors we just welded
 	}
@@ -480,6 +489,16 @@ void UMeshVertexPaintTool::Shutdown(EToolShutdownType ShutdownType)
 void UMeshVertexPaintTool::CommitResult(UBaseDynamicMeshComponent* Component, bool bModifiedTopology)
 {
 	GetToolManager()->BeginUndoTransaction(LOCTEXT("VertexPaintToolTransactionName", "Paint Vertex Colors"));
+
+#if WITH_EDITOR
+	// Keep PostEditChange side effects out of the commit transaction.
+	TOptional<UE::ToolTarget::Internal::FScopedSuppressPostEditChangeCapture> SuppressCapture;
+	if (CVarVertexPaintSuppressPostEditChangeCapture.GetValueOnGameThread())
+	{
+		SuppressCapture.Emplace();
+	}
+#endif
+
 	Component->ProcessMesh([&](const FDynamicMesh3& CurMesh)
 	{
 		UE::ToolTarget::CommitDynamicMeshUpdate(Target, CurMesh, true);
@@ -1421,7 +1440,7 @@ void UMeshVertexPaintTool::Render(IToolsContextRenderAPI* RenderAPI)
 		Visualizer.BeginFrame(RenderAPI);
 		FVector3d MirrorPoint = CurTargetTransform.TransformPosition(
 			Symmetry->GetMirroredPosition(HoverStamp.LocalFrame.Origin));
-		Visualizer.DrawPoint(MirrorPoint, FLinearColor(1.0, 0.1, 0.1, 1), 5.0f, false);
+		Visualizer.DrawPoint(MirrorPoint, FLinearColor(1.0f, 0.1f, 0.1f, 1), 5.0f, false);
 		Visualizer.EndFrame();
 	}
 }

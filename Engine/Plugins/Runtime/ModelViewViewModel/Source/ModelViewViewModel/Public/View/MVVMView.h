@@ -78,6 +78,12 @@ public:
 	UE_API virtual void Destruct() override;
 	//~ End UUserWidgetExtension implementation
 
+	/** Is the view in a valid constructed state? */
+	bool IsConstructed() const
+	{
+		return bConstructed;
+	}
+
 	/**
 	 * Initialize the sources if they are not already initialized.
 	 * Initializing the sources will also initialize the bindings if the option bInitializeBindingsOnConstruct is enabled.
@@ -198,6 +204,9 @@ private:
 	UE_API void UninitializeSource(FMVVMView_SourceKey SourceKey);
 	UE_API bool SetSourceInternal(FMVVMViewClass_SourceKey SourceKey, TScriptInterface<INotifyFieldValueChanged> ViewModel, bool bForDynamicSource);
 
+	void InitializeSourceParentBinding(FMVVMView_SourceKey SourceKey);
+	void UninitializeSourceParentBinding(FMVVMView_SourceKey SourceKey);
+
 	//~ Bindings
 	UE_API void InitializeSourceBindings(FMVVMView_SourceKey SourceKey, bool bRunAllBindings);
 	UE_API void InitializeSourceBindingsCommon();
@@ -236,6 +245,8 @@ private:
 	};
 	/** The event that are registered by the view to the sources. */
 	TArray<FBoundEvent> BoundEvents;
+
+	TMap<TPair<int32 /* Source Index */, int32 /* Field Index */>, FDelegateHandle> RegisteredBindings;
 
 	UPROPERTY(VisibleAnywhere, Transient, Category = "View")
 	TArray<TObjectPtr<UMVVMViewExtension>> Extensions;

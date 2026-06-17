@@ -20,7 +20,7 @@ public:
 	static TSharedRef<SToolTip> CreateDefaultToolTip(const SEaseCurvePreview::FArguments& InPreviewArgs, const TSharedPtr<SWidget>& InAdditionalContent = nullptr);
 
 	SEaseCurvePreviewToolTip(const SEaseCurvePreview::FArguments& InPreviewArgs, const TSharedPtr<SWidget>& InAdditionalContent = nullptr);
-	virtual ~SEaseCurvePreviewToolTip() override {}
+	virtual ~SEaseCurvePreviewToolTip() override = default;
 
 protected:
 	void CreateToolTipWidget();

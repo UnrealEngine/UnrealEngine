@@ -13,7 +13,7 @@ class ISubtitlesAndClosedCaptionsModule : public IModuleInterface, public IModul
 public:
 	static FName GetModularFeatureName()
 	{
-		static const FName FeatureName = FName(TEXT("SubtitlesAndClosedCaptions"));
+		static const FName FeatureName = FName("SubtitlesAndClosedCaptions");
 		return FeatureName;
 	}
 

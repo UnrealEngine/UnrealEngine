@@ -29,12 +29,15 @@
 #include "NewAssetContextMenu.h"
 #include "AssetFolderContextMenu.h"
 #include "AssetFileContextMenu.h"
+#include "ContentBrowserAssetDataSourceCommands.h"
+#include "ContentBrowserAssetDataSourceUtils.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserDataUtils.h"
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserMenuContexts.h"
 #include "EditorDirectories.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Misc/Paths.h"
 #include "Widgets/Input/SButton.h"
 #include "SActionButton.h"
@@ -44,6 +47,7 @@
 #include "ToolMenu.h"
 #include "ToolMenuEntry.h"
 #include "ToolMenuSection.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -159,16 +163,12 @@ void UContentBrowserAssetDataSource::Initialize(const bool InAutoRegister)
 
 	AssetRegistry = &FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName).Get();
 	AssetRegistry->OnFileLoadProgressUpdated().AddUObject(this, &UContentBrowserAssetDataSource::OnAssetRegistryFileLoadProgress);
+	AssetTools = &FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	ContentBrowserModule = &FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 
-	{
-		static const FName NAME_AssetTools = "AssetTools";
-		AssetTools = &FModuleManager::GetModuleChecked<FAssetToolsModule>(NAME_AssetTools).Get();
-	}
-
-	{
-		static const FName NAME_ContentBrowser = "ContentBrowser";
-		ContentBrowserModule = &FModuleManager::Get().GetModuleChecked<FContentBrowserModule>(NAME_ContentBrowser);
-	}
+	// Extend content browser commands
+	TArray<FContentBrowserCommandExtender>& CommandExtenders = ContentBrowserModule->GetAllContentBrowserCommandExtenders();
+	CommandExtenders.Add(FContentBrowserCommandExtender::CreateUObject(this, &UContentBrowserAssetDataSource::OnExtendContentBrowserCommands));
 
 	CollectionManager = &FCollectionManagerModule::GetModule().Get();
 
@@ -336,6 +336,12 @@ void UContentBrowserAssetDataSource::Shutdown()
 			AssetRegistryMaybe->OnPathsRemoved().RemoveAll(this);
 			AssetRegistryMaybe->OnFilesLoaded().RemoveAll(this);
 		}
+	}
+	
+	if (FContentBrowserModule* ContentBrowserModulePtr = FModuleManager::GetModulePtr<FContentBrowserModule>(TEXT("ContentBrowser")))
+	{
+		TArray<FContentBrowserCommandExtender>& CommandExtenders = ContentBrowserModulePtr->GetAllContentBrowserCommandExtenders();
+		CommandExtenders.RemoveAll([this](const FContentBrowserCommandExtender& Delegate) { return Delegate.GetUObject() == this; });
 	}
 
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
@@ -1784,9 +1790,6 @@ void UContentBrowserAssetDataSource::CompileFilter(const FName InPath, const FCo
 						FARFilter CustomSourceAssetsFilter;
 						CustomSourceAssetsFilter.PackageNames = Params.AssetDataFilter->InclusiveFilter.PackageNames.Array();
 						CustomSourceAssetsFilter.PackagePaths = Params.AssetDataFilter->InclusiveFilter.PackagePaths.Array();
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-						CustomSourceAssetsFilter.ObjectPaths = Params.AssetDataFilter->InclusiveFilter.ObjectPaths.Array();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						CustomSourceAssetsFilter.ClassPaths = Params.AssetDataFilter->InclusiveFilter.ClassPaths.Array();
 						CustomSourceAssetsFilter.TagsAndValues = Params.AssetDataFilter->InclusiveFilter.TagsAndValues;
 						CustomSourceAssetsFilter.bIncludeOnlyOnDiskAssets = Params.AssetDataFilter->InclusiveFilter.bIncludeOnlyOnDiskAssets;
@@ -2898,14 +2901,17 @@ bool UContentBrowserAssetDataSource::CanRenameItem(const FContentBrowserItemData
 		if (TSharedPtr<const FContentBrowserAssetFolderItemDataPayload> FolderPayload = GetAssetFolderItemPayload(InItem))
 		{
 			FString NewInternalPathString = FPaths::GetPath(FolderPayload->GetInternalPath().ToString()) / *InNewName;
-			FName NewInternalPath(NewInternalPathString);
-
-			const EContentBrowserFolderAttributes FolderAttributes = GetAssetFolderAttributes(NewInternalPath);
-			if (!EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::AlwaysVisible | EContentBrowserFolderAttributes::HasAssets | EContentBrowserFolderAttributes::HasRedirectors) &&
-				HideFolderIfEmpty(*HideFolderIfEmptyFilter, NewInternalPath, NewInternalPathString))
+			if (NewInternalPathString.Len() < NAME_SIZE) // If the path is too long, CanRenameItem will fail anyways, let it produce the error message.
 			{
-				// We are renaming to an existing hidden folder name, disable the unique name check since it will fail.
-				bCheckUniqueName = false;
+				FName NewInternalPath(NewInternalPathString);
+
+				const EContentBrowserFolderAttributes FolderAttributes = GetAssetFolderAttributes(NewInternalPath);
+				if (!EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::AlwaysVisible | EContentBrowserFolderAttributes::HasAssets | EContentBrowserFolderAttributes::HasRedirectors) &&
+					HideFolderIfEmpty(*HideFolderIfEmptyFilter, NewInternalPath, NewInternalPathString))
+				{
+					// We are renaming to an existing hidden folder name, disable the unique name check since it will fail.
+					bCheckUniqueName = false;
+				}
 			}
 		}
 	}
@@ -3250,6 +3256,7 @@ bool UContentBrowserAssetDataSource::Legacy_TryConvertPackagePathToVirtualPath(c
 bool UContentBrowserAssetDataSource::Legacy_TryConvertAssetDataToVirtualPath(const FAssetData& InAssetData, const bool InUseFolderPaths, FName& OutPath)
 {
 	return InAssetData.AssetClassPath != FTopLevelAssetPath(TEXT("/Script/CoreUObject"), TEXT("Class")) // Ignore legacy class items
+		&& ContentBrowserAssetData::IsPrimaryAsset(InAssetData)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		&& TryConvertInternalPathToVirtual(InUseFolderPaths ? InAssetData.PackagePath : InAssetData.ObjectPath, OutPath);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -3450,7 +3457,7 @@ void UContentBrowserAssetDataSource::OnAssetsAdded(TConstArrayView<FAssetData> I
 		[this, &Cache, &InAssets, &Updates](int32 Index)
 		{
 			const FAssetData& InAssetData = InAssets[Index];
-			UE_LOG(LogContentBrowserAssetDataSource, VeryVerbose, TEXT("OnAssetsAdded: %s"), *WriteToString<256>(InAssetData.GetSoftObjectPath()));
+			UE_LOGF(LogContentBrowserAssetDataSource, VeryVerbose, "OnAssetsAdded: %ls", *WriteToString<256>(InAssetData.GetSoftObjectPath()));
 			if (ContentBrowserAssetData::IsPrimaryAsset(InAssetData))
 			{
 				Updates.ProduceItem(Index, FContentBrowserItemDataUpdate::MakeItemAddedUpdate(CreateAssetFileItem(InAssetData)));
@@ -3475,7 +3482,7 @@ void UContentBrowserAssetDataSource::OnAssetRemoved(const FAssetData& InAssetDat
 	LLM_SCOPE_BYNAME(TEXT("UContentBrowserAssetDataSource"))
 	if (ContentBrowserAssetData::IsPrimaryAsset(InAssetData))
 	{
-		UE_LOG(LogContentBrowserAssetDataSource, VeryVerbose, TEXT("OnAssetRemoved: %s"), *WriteToString<256>(InAssetData.GetSoftObjectPath()));
+		UE_LOGF(LogContentBrowserAssetDataSource, VeryVerbose, "OnAssetRemoved: %ls", *WriteToString<256>(InAssetData.GetSoftObjectPath()));
 		QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemRemovedUpdate(CreateAssetFileItem(InAssetData)));
 	}
 }
@@ -3486,7 +3493,7 @@ void UContentBrowserAssetDataSource::OnAssetRenamed(const FAssetData& InAssetDat
 	LLM_SCOPE_BYNAME(TEXT("UContentBrowserAssetDataSource"))
 	if (ContentBrowserAssetData::IsPrimaryAsset(InAssetData))
 	{
-		UE_LOG(LogContentBrowserAssetDataSource, VeryVerbose, TEXT("OnAssetRenamed: %s"), *WriteToString<256>(InAssetData.GetSoftObjectPath()));
+		UE_LOGF(LogContentBrowserAssetDataSource, VeryVerbose, "OnAssetRenamed: %ls", *WriteToString<256>(InAssetData.GetSoftObjectPath()));
 
 		// The owner folder of this asset is no longer considered empty
 		OnPathPopulated(InAssetData);
@@ -3504,7 +3511,7 @@ void UContentBrowserAssetDataSource::OnAssetUpdated(const FAssetData& InAssetDat
 	LLM_SCOPE_BYNAME(TEXT("UContentBrowserAssetDataSource"))
 	if (ContentBrowserAssetData::IsPrimaryAsset(InAssetData))
 	{
-		UE_LOG(LogContentBrowserAssetDataSource, VeryVerbose, TEXT("OnAssetUpdated: %s"), *WriteToString<256>(InAssetData.GetSoftObjectPath()));
+		UE_LOGF(LogContentBrowserAssetDataSource, VeryVerbose, "OnAssetUpdated: %ls", *WriteToString<256>(InAssetData.GetSoftObjectPath()));
 
 		FAssetPropertyTagCache::Get().TryCacheClass(InAssetData.AssetClassPath);
 		QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemModifiedUpdate(CreateAssetFileItem(InAssetData)));
@@ -3517,7 +3524,7 @@ void UContentBrowserAssetDataSource::OnAssetUpdatedOnDisk(const FAssetData& InAs
 
 	if (ContentBrowserAssetData::IsPrimaryAsset(InAssetData))
 	{
-		UE_LOG(LogContentBrowserAssetDataSource, VeryVerbose, TEXT("OnAssetUpdatedOnDisk: %s"), *WriteToString<256>(InAssetData.GetSoftObjectPath()));
+		UE_LOGF(LogContentBrowserAssetDataSource, VeryVerbose, "OnAssetUpdatedOnDisk: %ls", *WriteToString<256>(InAssetData.GetSoftObjectPath()));
 
 		FAssetPropertyTagCache::Get().TryCacheClass(InAssetData.AssetClassPath);
 		QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemModifiedUpdate(CreateAssetFileItem(InAssetData)));
@@ -3595,7 +3602,16 @@ void UContentBrowserAssetDataSource::OnPathsRemoved(TConstArrayView<FStringView>
 		RecentlyPopulatedAssetFolders.Remove(PathName);
 		AssetFolderToAttributes.Remove(PathName);
 
-		QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemRemovedUpdate(CreateAssetFolderItem(PathName)));
+		const FStringView MountPointWithLeadingSlash = FPathViews::GetMountPointNameFromPath(InPath, nullptr, false);
+		if (FPackageName::MountPointExists(MountPointWithLeadingSlash))
+		{
+			QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemRemovedUpdate(CreateAssetFolderItem(PathName)));
+		}
+		else
+		{
+			// Required to avoid loss of favorites for plugins being unmounted
+			QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemUnmountedUpdate(CreateAssetFolderItem(PathName)));
+		}
 
 		OnAssetPathRemovedDelegate.Broadcast(PathName, GetTypeHash(PathName));
 	}
@@ -3742,7 +3758,7 @@ bool UContentBrowserAssetDataSource::SetAssetFolderAttributes(const FName InPath
 		if (bHasChanged)
 		{
 			const EContentBrowserFolderAttributes NewAttributes = InAttributesToSet & ~(PreviousAttributes);
-			UE_LOG(LogContentBrowserAssetDataSource, Verbose, TEXT("Updated folder attributes: %s %s"), *WriteToString<256>(InPath), *WriteToString<256>(NewAttributes));
+			UE_LOGF(LogContentBrowserAssetDataSource, Verbose, "Updated folder attributes: %ls %ls", *WriteToString<256>(InPath), *WriteToString<256>(NewAttributes));
 		}
 		return bHasChanged;
 	}
@@ -3984,8 +4000,8 @@ void UContentBrowserAssetDataSource::OnNewAssetRequested(const FName InPath, TWe
 		{
 			FEditorDelegates::OnNewAssetCreated.Broadcast(NewFactory);
 
-			const TOptional<FString> DefaultAssetName = AssetTools->GetDefaultAssetNameForClass(NewFactory->GetSupportedClass());
-			const FString BaseAssetName = DefaultAssetName.IsSet() ? DefaultAssetName.GetValue() : NewFactory->GetDefaultNewAssetName();
+			const TOptional<FString> DefaultAssetName = AssetTools->GetDefaultAssetNameForClass(NewFactory->GetSupportedClass(), NewFactory);
+			const FString BaseAssetName = DefaultAssetName.Get(NewFactory->GetDefaultNewAssetName());
 
 			FString UniqueAssetName;
 			FString PackageNameToUse;
@@ -4023,28 +4039,8 @@ void UContentBrowserAssetDataSource::OnBeginCreateAsset(const FName InDefaultAss
 
 	FContentBrowserItemPath AssetPathToUse = ContentBrowserModule->Get().GetInitialPathToSaveAsset(FContentBrowserItemPath(InPackagePath, EContentBrowserPathType::Internal));
 
-	const bool bUseAsyncCreate = InFactory && EnumHasAnyFlags(InFactory->GetSupportedWorkflows(), EFactoryCreateWorkflow::Asynchronous);
-	const bool bShowDialogToPickPath = !AssetPathToUse.HasInternalPath() || (AssetPathToUse.GetInternalPathName() != InPackagePath);
-	if (bShowDialogToPickPath)
-	{
-		FAssetToolsModule& AssetToolsModule = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools");
-		const FString InitialInternalPath = AssetPathToUse.HasInternalPath() ? AssetPathToUse.GetInternalPathString() : TEXT("/Game");
-
-		if (bUseAsyncCreate)
-		{
-			AssetToolsModule.Get().CreateAssetWithDialogAsync(InDefaultAssetName.ToString(), InitialInternalPath, ClassToUse, InFactory, FAssetCreateComplete(), FAssetCreateCancelled(), NAME_None);
-		}
-		else
-		{
-			AssetToolsModule.Get().CreateAssetWithDialog(InDefaultAssetName.ToString(), InitialInternalPath, ClassToUse, InFactory, NAME_None, /*bCallConfigureProperties*/ false);
-		}
-	}
-	else if (bUseAsyncCreate)
-	{
-		FAssetToolsModule& AssetToolsModule = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools");
-		AssetToolsModule.Get().CreateAssetAsync(InDefaultAssetName.ToString(), InPackagePath.ToString(), ClassToUse, InFactory);
-	}
-	else
+	// This will create a content browser item, which will trigger the factory to create the actual object upon rename completion
+	auto CreateContentBrowserItemWithCreationPayload = [this, InDefaultAssetName, InPackagePath, InAssetClass, InFactory, ClassToUse, InOnBeginItemCreation]()
 	{
 		FAssetData NewAssetData(*(InPackagePath.ToString() / InDefaultAssetName.ToString()), InPackagePath, InDefaultAssetName, ClassToUse->GetClassPathName());
 
@@ -4070,6 +4066,38 @@ void UContentBrowserAssetDataSource::OnBeginCreateAsset(const FName InDefaultAss
 				this, &UContentBrowserAssetDataSource::OnValidateItemName),
 			FContentBrowserItemDataTemporaryContext::FOnFinalizeItem::CreateUObject(
 				this, &UContentBrowserAssetDataSource::OnFinalizeCreateAsset)));
+	};
+
+	const bool bUseAsyncCreate = InFactory && EnumHasAnyFlags(InFactory->GetSupportedWorkflows(), EFactoryCreateWorkflow::Asynchronous);
+	const bool bShowDialogToPickPath = !AssetPathToUse.HasInternalPath() || (AssetPathToUse.GetInternalPathName() != InPackagePath);
+	if (bShowDialogToPickPath)
+	{
+		FAssetToolsModule& AssetToolsModule = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools");
+		const FString InitialInternalPath = AssetPathToUse.HasInternalPath() ? AssetPathToUse.GetInternalPathString() : TEXT("/Game");
+
+		if (bUseAsyncCreate)
+		{
+			AssetToolsModule.Get().CreateAssetWithDialogAsync(InDefaultAssetName.ToString(), InitialInternalPath, ClassToUse, InFactory, FAssetCreateComplete(), FAssetCreateCancelled(), NAME_None);
+		}
+		else
+		{
+			AssetToolsModule.Get().CreateAssetWithDialog(InDefaultAssetName.ToString(), InitialInternalPath, ClassToUse, InFactory, NAME_None, /*bCallConfigureProperties*/ false);
+		}
+	}
+	else if (bUseAsyncCreate)
+	{
+		FOnFactoryConfigurePropertiesAsyncComplete OnConfigurePropertiesComplete = FOnFactoryConfigurePropertiesAsyncComplete::CreateLambda([CreateContentBrowserItemWithCreationPayload](UFactory* Factory)
+		{
+			CreateContentBrowserItemWithCreationPayload();
+		});
+
+		// At this point, the configuration process is completely handed off to the factory. It's the factory's responsibility to call Complete or Cancel.
+		// Complete will call the regular content browser creation code path.
+		InFactory->ConfigurePropertiesAsync(OnConfigurePropertiesComplete, FOnFactoryConfigurePropertiesAsyncCancelled());
+	}
+	else
+	{
+		CreateContentBrowserItemWithCreationPayload();
 	}
 }
 
@@ -4211,6 +4239,44 @@ void UContentBrowserAssetDataSource::RemoveRootContentPathFromStateMachine(const
 	}
 
 	CurrentNode->bIsEndOfAMountPoint = false;
+}
+
+void UContentBrowserAssetDataSource::OnExtendContentBrowserCommands(TSharedRef<FUICommandList> InCommandList, FOnContentBrowserGetSelection InGetSelectionDelegate)
+{
+	const FContentBrowserAssetDataSourceCommands& AssetDataSourceCommands = FContentBrowserAssetDataSourceCommands::Get();
+
+	using namespace UE::Editor::ContentBrowserAssetDataSource;
+
+	InCommandList->MapAction(
+		AssetDataSourceCommands.CaptureThumbnail,
+		FExecuteAction::CreateWeakLambda(this, [InGetSelectionDelegate]()
+			{
+				TArray<FAssetData> SelectedAssets;
+				TArray<FString> SelectedFolders;
+				InGetSelectionDelegate.ExecuteIfBound(SelectedAssets, SelectedFolders);
+				const int32 Result = CaptureThumbnail(SelectedAssets);
+
+				// Notify user
+				FSlateNotificationManager& NotificationManager = FSlateNotificationManager::Get();
+				FNotificationInfo Info(
+					FText::FormatOrdered(
+						LOCTEXT("CaptureThumbnailNotification", "Capturing thumbnail(s) for {0} asset(s)"), 
+						FText::AsNumber(Result)
+					)
+				);
+				Info.ExpireDuration = 4.f;
+				NotificationManager.AddNotification(Info);
+			}
+		),
+		FCanExecuteAction::CreateWeakLambda(this, [InGetSelectionDelegate]()->bool
+			{
+				TArray<FAssetData> SelectedAssets;
+				TArray<FString> SelectedFolders;
+				InGetSelectionDelegate.ExecuteIfBound(SelectedAssets, SelectedFolders);
+				return CanCaptureThumbnail(SelectedAssets);
+			}
+		)
+	);
 }
 
 bool UContentBrowserAssetDataSource::PathPassesCompiledDataFilter(const FContentBrowserCompiledAssetDataFilter& InFilter, const FName InInternalPath)

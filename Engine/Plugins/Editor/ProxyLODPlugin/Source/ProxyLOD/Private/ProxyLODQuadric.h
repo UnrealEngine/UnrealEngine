@@ -392,7 +392,7 @@ namespace ProxyLOD
 		//check( Q > -1.0 );
 		if (!FMath::IsFinite(Q))
 		{
-			UE_LOG(LogProxyQuadric, Warning, TEXT("Quadric point evaluate detected possible degenerate. Returning 0."));
+			UE_LOGF(LogProxyQuadric, Warning, "Quadric point evaluate detected possible degenerate. Returning 0.");
 			Q = 0;
 		}
 
@@ -778,7 +778,7 @@ namespace ProxyLOD
 		//check( Q > -1.0 );
 		if (!FMath::IsFinite(Q))
 		{
-			UE_LOG(LogProxyQuadric, Warning, TEXT("Quadric point+attributes evaluate detected possible degenerate. Returning 0."));
+			UE_LOGF(LogProxyQuadric, Warning, "Quadric point+attributes evaluate detected possible degenerate. Returning 0.");
 			Q = 0;
 		}
 

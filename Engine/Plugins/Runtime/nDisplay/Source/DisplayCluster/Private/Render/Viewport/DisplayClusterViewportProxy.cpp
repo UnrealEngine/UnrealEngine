@@ -22,28 +22,59 @@
 #include "Render/Viewport/Containers/DisplayClusterViewportProxyData.h"
 #include "Render/Viewport/Resource/DisplayClusterViewportResource.h"
 
+#include "ScreenPass.h"
+#include "SceneTextures.h"
+#include "PostProcess/PostProcessMaterialInputs.h"
+
+namespace UE::DisplayCluster::ViewportProxy
+{
+	/**
+	 * Collects the current eye adaptation data from the given scene view.
+	 * 
+	 * @param InSceneView  The scene view to query.
+	 * @return A populated FDisplayClusterViewport_EyeAdaptationData struct with the latest auto-exposure data.
+	 */
+	static inline FDisplayClusterViewport_EyeAdaptationData GetEyeAdaptationData(const FSceneView& InSceneView)
+	{
+		// Get eye adaptation data from the FSceneView.
+		FDisplayClusterViewport_EyeAdaptationData OutEyeAdaptationData;
+		if (InSceneView.HasEyeAdaptationViewState())
+		{
+			OutEyeAdaptationData.LastAverageSceneLuminance = InSceneView.GetLastAverageSceneLuminance();
+		}
+
+		return OutEyeAdaptationData;
+	}
+};
 
 ///////////////////////////////////////////////////////////////////////////////////////
 IDisplayClusterShaders& FDisplayClusterViewportProxy::GetShadersAPI()
-	{
-		static IDisplayClusterShaders& ShadersAPISingleton = IDisplayClusterShaders::Get();
+{
+	static IDisplayClusterShaders& ShadersAPISingleton = IDisplayClusterShaders::Get();
 
-		return ShadersAPISingleton;
-	}
+	return ShadersAPISingleton;
+}
 
 ///////////////////////////////////////////////////////////////////////////////////////
-FDisplayClusterViewportProxy::FDisplayClusterViewportProxy(const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration, const FString& InViewportId, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy)
+FDisplayClusterViewportProxy::FDisplayClusterViewportProxy(
+	const TSharedRef<FDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration,
+	const FString& InViewportBaseId,
+	const EDisplayClusterViewportFlags InViewportFlags,
+	const FString& InViewportId,
+	const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy)
 	: ConfigurationProxy(InConfiguration->Proxy)
+	, ViewportBaseId(InViewportBaseId)
+	, ViewportFlags(InViewportFlags)
 	, ViewportId(InViewportId)
 	, ClusterNodeId(InConfiguration->GetClusterNodeId())
 	, ProjectionPolicy(InProjectionPolicy)
+	, Contexts(CurrentFrameData.Contexts)
 {
 	check(ProjectionPolicy.IsValid());
 }
 
 FDisplayClusterViewportProxy::~FDisplayClusterViewportProxy()
-{
-}
+{ }
 
 void FDisplayClusterViewportProxy::UpdateViewportProxyData_RenderThread(const FDisplayClusterViewportProxyData& InViewportProxyData)
 {
@@ -62,28 +93,51 @@ void FDisplayClusterViewportProxy::UpdateViewportProxyData_RenderThread(const FD
 
 	ProjectionPolicy = InViewportProxyData.ProjectionPolicy;
 
-	// The RenderThreadData for DstViewportProxy has been updated in DisplayClusterViewportManagerViewExtension on the rendering thread.
-	// Therefore, the RenderThreadData values from the game thread must be overridden by current data from the render thread.
+	// Update frame data
 	{
-		const TArray<FDisplayClusterViewport_Context> CurrentContexts = Contexts;
-		Contexts = InViewportProxyData.Contexts;
-
-		int32 ContextAmmount = FMath::Min(CurrentContexts.Num(), Contexts.Num());
-		for (int32 ContextIndex = 0; ContextIndex < ContextAmmount; ContextIndex++)
+		// Update previous frame data
+		uint32 CurrentFrameNumber = InViewportProxyData.CurrentFrameData.FrameNumber;
+		if (CurrentFrameData.FrameNumber != CurrentFrameNumber)
 		{
-			Contexts[ContextIndex].RenderThreadData = CurrentContexts[ContextIndex].RenderThreadData;
+			PreviousFrameData = CurrentFrameData;
+		}
+
+		// Update current frame data
+		CurrentFrameData = InViewportProxyData.CurrentFrameData;
+
+		// Merge render-thread state (e.g. eye adaptation) captured in OnPostRenderViewFamily_RenderThread
+		// into the game-thread copy. The game thread cannot observe these values directly.
+		if (!CapturedRenderThreadData.IsEmpty())
+		{
+			for (FDisplayClusterViewport_Context& ContextIt : Contexts)
+			{
+				if (const FDisplayClusterViewport_Context::FRenderThreadData* CaptureData = CapturedRenderThreadData.Find(ContextIt.ContextNum))
+				{
+					ContextIt.RenderThreadData = *CaptureData;
+				}
+			}
+
+			CapturedRenderThreadData.Reset();
 		}
 	}
 
 	// Update viewport proxy resources from container
 	Resources = InViewportProxyData.Resources;
 	ViewStates = InViewportProxyData.ViewStates;
-}
 
+	// Discard any per-frame RHI overrides so stale external textures are never used in the next frame.
+	TransientRHIOverrides.Reset();
+}
 
 //  Return viewport scene proxy resources by type
 bool FDisplayClusterViewportProxy::GetResources_RenderThread(const EDisplayClusterViewportResourceType InExtResourceType, TArray<FRHITexture*>& OutResources) const
 {
+	// A per-frame override set via SetResourcesOverride_RenderThread takes precedence over the normal resource-fetch path.
+	if(GetResourcesOverride_RenderThread(InExtResourceType, OutResources))
+	{
+		return true;
+	}
+
 	return ImplGetResources_RenderThread(InExtResourceType, OutResources, false);
 }
 
@@ -179,8 +233,94 @@ void FDisplayClusterViewportProxy::ImplViewportRemap_RenderThread(FRHICommandLis
 	}
 }
 
+bool FDisplayClusterViewportProxy::SetResourcesOverride_RenderThread(const EDisplayClusterViewportResourceType InResourceType, const TArray<FRHITexture*>& InResources, const TArray<FIntRect>* InOptRects) const
+{
+	// Empty array means "clear the override" — the normal resource-fetch path resumes next access.
+	if(InResources.IsEmpty())
+	{
+		TransientRHIOverrides.Remove(InResourceType);
+
+		return true;
+	}
+
+	TArray<FResourceWithRect> OverridenResourcesWithRects;
+
+	// Build one entry per context. ContextNum is the caller-facing index into InResources/InRects.
+	// Every context must have a valid texture — a partial override would leave nullptr entries that
+	// crash downstream RHI calls, so we reject the whole batch if any context texture is missing.
+	for(const FDisplayClusterViewport_Context& ContextIt : Contexts)
+	{
+		const uint32 ContextNum = ContextIt.ContextNum;
+
+		if(!InResources.IsValidIndex(ContextNum) || !InResources[ContextNum])
+		{
+			return false;
+		}
+
+		FResourceWithRect ContextResource;
+		ContextResource.Texture = InResources[ContextNum];
+
+		// A zero rect signals "use the full texture" to the resource-fetch path.
+		ContextResource.Rect = InOptRects && InOptRects->IsValidIndex(ContextNum) && !(*InOptRects)[ContextNum].IsEmpty()
+		 	? (*InOptRects)[ContextNum]
+			: FIntRect(FIntPoint::ZeroValue, ContextResource.Texture->GetDesc().Extent);
+
+		OverridenResourcesWithRects.Add(ContextResource);
+	}
+
+	// Replace any previous override for this type; only one override per type is valid at a time.
+	TransientRHIOverrides.Emplace(InResourceType, OverridenResourcesWithRects);
+
+	return true;
+}
+
+bool FDisplayClusterViewportProxy::GetResourcesOverride_RenderThread(const EDisplayClusterViewportResourceType InResourceType, TArray<FRHITexture*>& OutResources, TArray<FIntRect>* OutOptRects) const
+{
+	const TArray<FResourceWithRect>* Overrides = TransientRHIOverrides.Find(InResourceType);
+	if(!Overrides || Overrides->IsEmpty())
+	{
+		return false;
+	}
+
+	// Reset outputs before populating — callers must not assume prior contents are preserved.
+	OutResources.Empty();
+
+	if(OutOptRects)
+	{
+		OutOptRects->Empty();
+	}
+
+	for(const FResourceWithRect& ResourceIt : *Overrides)
+	{
+		// SetResourcesOverride_RenderThread rejects nulls, but guard here against stale data.
+		if(!ResourceIt.Texture)
+		{
+			OutResources.Empty();
+			if(OutOptRects)
+			{
+				OutOptRects->Empty();
+			}
+			return false;
+		}
+
+		OutResources.Add(ResourceIt.Texture);
+		if(OutOptRects)
+		{
+			OutOptRects->Add(ResourceIt.Rect);
+		}
+	}
+
+	return true;
+}
+
 bool FDisplayClusterViewportProxy::GetResourcesWithRects_RenderThread(const EDisplayClusterViewportResourceType InExtResourceType, TArray<FRHITexture*>& OutResources, TArray<FIntRect>& OutResourceRects) const
 {
+	// A per-frame override set via SetResourcesOverride_RenderThread takes precedence over the normal resource-fetch path.
+	if(GetResourcesOverride_RenderThread(InExtResourceType, OutResources, &OutResourceRects))
+	{
+		return true;
+	}
+
 	return ImplGetResourcesWithRects_RenderThread(InExtResourceType, OutResources, OutResourceRects, false);
 }
 
@@ -374,25 +514,48 @@ FScreenPassTexture FDisplayClusterViewportProxy::OnPostProcessPassAfterTonemap_R
 	return Inputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
 }
 
+const FDisplayClusterViewport_Context::FRenderThreadData& FDisplayClusterViewportProxy::GetEffectiveRenderThreadData(const int32 InContextNum) const
+{
+	// Prefer data captured this frame in OnPostRenderViewFamily_RenderThread — it reflects
+	// render-thread state (e.g. eye adaptation) that the game-thread copy doesn't have yet.
+	if (CapturedRenderThreadData.Contains(InContextNum))
+	{
+		return CapturedRenderThreadData[InContextNum];
+	}
+
+	// Fall back to the game-thread copy synced at the start of the frame.
+	if (Contexts.IsValidIndex(InContextNum))
+	{
+		return Contexts[InContextNum].RenderThreadData;
+	}
+
+	// Neither source is available (invalid context index or before first render).
+	static const FDisplayClusterViewport_Context::FRenderThreadData UndefinedRenderThreadData;
+
+	return UndefinedRenderThreadData;
+}
+
 void FDisplayClusterViewportProxy::OnPostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily, const FSceneView& InSceneView, const FDisplayClusterViewportProxy_Context& InProxyContext)
 {
 	const uint32 InContextNum = InProxyContext.ContextNum;
 
-#if WITH_MGPU
-	// Get the GPUIndex used to render this viewport
-	if (Contexts.IsValidIndex(InContextNum))
+	// Capture Render thread data
+	FDisplayClusterViewport_Context::FRenderThreadData ContextData;
 	{
-
+#if WITH_MGPU
+		// Get the GPUIndex used to render this viewport
 		const uint32 GPUIndex = InSceneView.GPUMask.GetFirstIndex();
-		Contexts[InContextNum].RenderThreadData.GPUIndex = (GPUIndex < GNumExplicitGPUsForRendering) ? GPUIndex : -1;
-	}
+		ContextData.GPUIndex = (GPUIndex < GNumExplicitGPUsForRendering) ? GPUIndex : -1;
 #endif
 
-	if (Contexts.IsValidIndex(InContextNum))
-	{
-		Contexts[InContextNum].RenderThreadData.EngineDisplayGamma = InSceneView.Family->RenderTarget->GetDisplayGamma();
-		Contexts[InContextNum].RenderThreadData.EngineShowFlags = InSceneView.Family->EngineShowFlags;
+		ContextData.EngineDisplayGamma = InSceneView.Family->RenderTarget->GetDisplayGamma();
+		ContextData.EngineShowFlags = InSceneView.Family->EngineShowFlags;
+		ContextData.FrameNumber = InSceneView.Family->FrameNumber;
+
+		// Collect EyeAdaptation data from FSceneView.
+		ContextData.EyeAdaptationData = UE::DisplayCluster::ViewportProxy::GetEyeAdaptationData(InSceneView);
 	}
+	CapturedRenderThreadData.Emplace(InContextNum, ContextData);
 
 	// Allow the GUI controller to process output textures before PostRenderViewFamily is broadcasted. A dedicated
 	// call is required to avoid any potential issues caused by the event call order.
@@ -454,9 +617,13 @@ void FDisplayClusterViewportProxy::OnPostRenderViewFamily_RenderThread(FRDGBuild
 	}
 }
 
-void FDisplayClusterViewportProxy::ReleaseTextures_RenderThread()
+void FDisplayClusterViewportProxy::ReleaseAllResources_RenderThread()
 {
+	// Release textures
 	Resources.ReleaseAllResources();
+
+	// Release references to the ViewState data
+	ViewStates.Reset();
 }
 
 FDisplayClusterColorEncoding FDisplayClusterViewportProxy::GetResourceColorEncoding_RenderThread(const EDisplayClusterViewportResourceType InResourceType) const
@@ -484,8 +651,8 @@ FDisplayClusterColorEncoding FDisplayClusterViewportProxy::GetResourceColorEncod
 			}
 
 			const float DefaultDisplayGamma = UTextureRenderTarget::GetDefaultDisplayGamma();
-			const float DisplayGamma = Contexts[0].RenderThreadData.EngineDisplayGamma;
-			if (DisplayGamma == DefaultDisplayGamma)
+			const float DisplayGamma = GetEffectiveRenderThreadData(0).EngineDisplayGamma;
+			if (FMath::IsNearlyEqual(DisplayGamma, DefaultDisplayGamma))
 			{
 				return { EDisplayClusterColorEncoding::Gamma };
 			}
@@ -518,6 +685,16 @@ FDisplayClusterColorEncoding FDisplayClusterViewportProxy::GetResourceColorEncod
 	if (IsPostProcessDisabled())
 	{
 		return { EDisplayClusterColorEncoding::Linear };
+	}
+
+	if (!Contexts.IsEmpty())
+	{
+		const float DefaultDisplayGamma = UTextureRenderTarget::GetDefaultDisplayGamma();
+		const float DisplayGamma = GetEffectiveRenderThreadData(0).EngineDisplayGamma;
+		if (!FMath::IsNearlyEqual(DisplayGamma, DefaultDisplayGamma))
+		{
+			return { DisplayGamma };
+		}
 	}
 
 	return { EDisplayClusterColorEncoding::Gamma };

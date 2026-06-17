@@ -8,7 +8,7 @@
 
 FString UPerformanceCaptureBPFunctionLibrary::SanitizeFileString(FString InString)
 {
-	FString BannedChars = "[]<>{}!\"$£%^&*()+=;:?\\/|'@#~ ";
+	FString BannedChars = "[]<>{}!\"$£%^&*()+=;:,.?\\/|'@#~ ";
 	FString CleanString = InString;
 
 	//BannedChars = BannedChars + FPaths::GetInvalidFileSystemChars(); //This probably causes duplicates but rather than consider each platform here, we'll rely on the core.
@@ -34,7 +34,7 @@ FString UPerformanceCaptureBPFunctionLibrary::SanitizePathString(FString InStrin
 	{
 		//This is the same as for file name strings but with allowed exception of "/" directory limiters
 		//TODO: currently windows only!
-		FString BannedChars = "[]<>{}!\"$£%^&*()+=;:?|'@#~ ";
+		FString BannedChars = "[]<>{}!\"$£%^&*()+=;:,.?|'@#~ ";
 		FString CleanString = InString;
 
 		//BannedChars = BannedChars + FPaths::GetInvalidFileSystemChars(); //This probably causes duplicates but rather than consider each platform here, we'll rely on the core.

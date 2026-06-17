@@ -37,13 +37,13 @@ void UGameFeatureAction_DataRegistrySource::OnGameFeatureRegistering()
 
 				if (!RegistrySource.DataTableToAdd.IsNull())
 				{
-					UE_LOG(LogGameFeatures, Log, TEXT("OnGameFeatureRegistering %s: Preloading DataRegistrySource %s for editor preview"), *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
+					UE_LOGF(LogGameFeatures, Log, "OnGameFeatureRegistering %ls: Preloading DataRegistrySource %ls for editor preview", *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
 						AssetList.Add(RegistrySource.DataTableToAdd.ToSoftObjectPath());
 				}
 
 				if (!RegistrySource.CurveTableToAdd.IsNull())
 				{
-					UE_LOG(LogGameFeatures, Log, TEXT("OnGameFeatureRegistering %s: Preloading DataRegistrySource %s for editor preview"), *GetPathName(), *RegistrySource.CurveTableToAdd.ToString())
+					UE_LOGF(LogGameFeatures, Log, "OnGameFeatureRegistering %ls: Preloading DataRegistrySource %ls for editor preview", *GetPathName(), *RegistrySource.CurveTableToAdd.ToString())
 						AssetList.Add(RegistrySource.CurveTableToAdd.ToSoftObjectPath());
 				}
 
@@ -53,10 +53,8 @@ void UGameFeatureAction_DataRegistrySource::OnGameFeatureRegistering()
 	}
 }
 
-void UGameFeatureAction_DataRegistrySource::OnGameFeatureActivating()
+void UGameFeatureAction_DataRegistrySource::RegisterRuntimeSources()
 {
-	Super::OnGameFeatureActivating();
-
 	if (ShouldPreloadAtRegistration())
 	{
 		// This already happened at registration
@@ -95,18 +93,59 @@ void UGameFeatureAction_DataRegistrySource::OnGameFeatureActivating()
 				{
 					if (!RegistrySource.DataTableToAdd.IsNull() && !RegistrySource.DataTableToAdd.IsValid())
 					{
-						UE_LOG(LogGameFeatures, Log, TEXT("OnGameFeatureActivating %s: DataRegistry source asset %s was not loaded before activation, this may cause a long hitch"), *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
+						UE_LOGF(LogGameFeatures, Log, "RegisterRuntimeSources %ls: DataRegistry source asset %ls was not loaded before activation, this may cause a long hitch", *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
 					}
 
 					if (!RegistrySource.CurveTableToAdd.IsNull() && !RegistrySource.CurveTableToAdd.IsValid())
 					{
-						UE_LOG(LogGameFeatures, Log, TEXT("OnGameFeatureActivating %s: DataRegistry source asset %s was not loaded before activation, this may cause a long hitch"), *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
+						UE_LOGF(LogGameFeatures, Log, "RegisterRuntimeSources %ls: DataRegistry source asset %ls was not loaded before activation, this may cause a long hitch", *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
 					}
 				}
 #endif
 
 				// This will either load the sources immediately, or schedule them for load when registries are initialized
 				DataRegistrySubsystem->PreregisterSpecificAssets(AssetMap, RegistrySource.AssetPriority);
+			}
+		}
+	}
+}
+
+void UGameFeatureAction_DataRegistrySource::OnGameFeatureActivating(FGameFeatureActivatingContext& Context)
+{
+	Super::OnGameFeatureActivating(Context);
+
+	RegisterRuntimeSources();
+}
+	
+void UGameFeatureAction_DataRegistrySource::UnregisterSources()
+{
+	UDataRegistrySubsystem* DataRegistrySubsystem = UDataRegistrySubsystem::Get();
+	if (ensure(DataRegistrySubsystem))
+	{
+		for (const FDataRegistrySourceToAdd& RegistrySource : SourcesToAdd)
+		{
+			if (!RegistrySource.DataTableToAdd.IsNull())
+			{
+				if (!DataRegistrySubsystem->UnregisterSpecificAsset(RegistrySource.RegistryToAddTo, RegistrySource.DataTableToAdd.ToSoftObjectPath()))
+				{
+					UE_LOGF(LogGameFeatures, Log, "UnregisterSources %ls: DataRegistry data table %ls failed to unregister", *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
+				}
+				else
+				{
+					UE_LOGF(LogGameFeatures, Log, "UnregisterSources %ls: Temporarily disabling data table %ls", *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
+				}
+			}
+
+			if (!RegistrySource.CurveTableToAdd.IsNull())
+			{
+				if (!DataRegistrySubsystem->UnregisterSpecificAsset(RegistrySource.RegistryToAddTo, RegistrySource.CurveTableToAdd.ToSoftObjectPath()))
+				{
+					UE_LOGF(LogGameFeatures, Log, "UnregisterSources %ls: DataRegistry curve table %ls failed to unregister", *GetPathName(), *RegistrySource.CurveTableToAdd.ToString())
+				}
+				else
+				{
+					UE_LOGF(LogGameFeatures, Log, "UnregisterSources %ls: Temporarily disabling curve table %ls", *GetPathName(), *RegistrySource.CurveTableToAdd.ToString())
+				}
 			}
 		}
 	}
@@ -119,36 +158,7 @@ void UGameFeatureAction_DataRegistrySource::OnGameFeatureUnregistering()
 	if (ShouldPreloadAtRegistration())
 	{
 		// This should only happen when the user is manually changing phase via the feature editor UI
-		UDataRegistrySubsystem* DataRegistrySubsystem = UDataRegistrySubsystem::Get();
-		if (ensure(DataRegistrySubsystem))
-		{
-			for (const FDataRegistrySourceToAdd& RegistrySource : SourcesToAdd)
-			{
-				if (!RegistrySource.DataTableToAdd.IsNull())
-				{
-					if (!DataRegistrySubsystem->UnregisterSpecificAsset(RegistrySource.RegistryToAddTo, RegistrySource.DataTableToAdd.ToSoftObjectPath()))
-					{
-						UE_LOG(LogGameFeatures, Log, TEXT("OnGameFeatureUnregistering %s: DataRegistry data table %s failed to unregister"), *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
-					}
-					else
-					{
-						UE_LOG(LogGameFeatures, Log, TEXT("OnGameFeatureUnregistering %s: Temporarily disabling preloaded data table %s"), *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
-					}
-				}
-
-				if (!RegistrySource.CurveTableToAdd.IsNull())
-				{
-					if (!DataRegistrySubsystem->UnregisterSpecificAsset(RegistrySource.RegistryToAddTo, RegistrySource.CurveTableToAdd.ToSoftObjectPath()))
-					{
-						UE_LOG(LogGameFeatures, Log, TEXT("OnGameFeatureUnregistering %s: DataRegistry curve table %s failed to unregister"), *GetPathName(), *RegistrySource.CurveTableToAdd.ToString())
-					}
-					else
-					{
-						UE_LOG(LogGameFeatures, Log, TEXT("OnGameFeatureUnregistering %s: Temporarily disabling preloaded curve table %s"), *GetPathName(), *RegistrySource.CurveTableToAdd.ToString())
-					}
-				}
-			}
-		}
+		UnregisterSources();
 	}
 }
 
@@ -162,28 +172,7 @@ void UGameFeatureAction_DataRegistrySource::OnGameFeatureDeactivating(FGameFeatu
 		return;
 	}
 
-	UDataRegistrySubsystem* DataRegistrySubsystem = UDataRegistrySubsystem::Get();
-	if (ensure(DataRegistrySubsystem))
-	{
-		for (const FDataRegistrySourceToAdd& RegistrySource : SourcesToAdd)
-		{
-			if (!RegistrySource.DataTableToAdd.IsNull())
-			{
-				if (!DataRegistrySubsystem->UnregisterSpecificAsset(RegistrySource.RegistryToAddTo, RegistrySource.DataTableToAdd.ToSoftObjectPath()))
-				{
-					UE_LOG(LogGameFeatures, Log, TEXT("OnGameFeatureDeactivating %s: DataRegistry data table %s failed to unregister"), *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
-				}
-			}
-
-			if (!RegistrySource.CurveTableToAdd.IsNull())
-			{
-				if (!DataRegistrySubsystem->UnregisterSpecificAsset(RegistrySource.RegistryToAddTo, RegistrySource.CurveTableToAdd.ToSoftObjectPath()))
-				{
-					UE_LOG(LogGameFeatures, Log, TEXT("OnGameFeatureDeactivating %s: DataRegistry curve table %s failed to unregister"), *GetPathName(), *RegistrySource.CurveTableToAdd.ToString())
-				}
-			}
-		}
-	}
+	UnregisterSources();
 }
 
 bool UGameFeatureAction_DataRegistrySource::ShouldPreloadAtRegistration()

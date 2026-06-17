@@ -22,7 +22,7 @@ set COMPILER_VERSION_NAME=VS2015
 
 set UE_MODULE_LOCATION=%BUILD_SCRIPT_LOCATION%
 set UE_SOURCE_THIRD_PARTY_LOCATION=%UE_MODULE_LOCATION%\..
-set IMATH_CMAKE_LOCATION=%UE_SOURCE_THIRD_PARTY_LOCATION%\Imath\Deploy\Imath-3.1.12\%COMPILER_VERSION_NAME%\%ARCH_NAME%\lib\cmake\Imath
+set IMATH_CMAKE_LOCATION=%UE_SOURCE_THIRD_PARTY_LOCATION%\Imath\Deploy\Imath-3.2.2\%COMPILER_VERSION_NAME%\%ARCH_NAME%\lib\cmake\Imath
 
 set SOURCE_LOCATION=%UE_MODULE_LOCATION%\%REPOSITORY_NAME%-%LIBRARY_VERSION%
 
@@ -50,8 +50,16 @@ pushd %BUILD_LOCATION%
 
 set NUM_CPU=8
 
+rem For maximum compatibility, we build the binaries for Windows using the
+rem engine's minimum supported version of msvc. This is done by specifying
+rem the toolchain version using cmake's -T option. Ensure this version has
+rem been installed using Visual Studio Installer.
+rem Check "MinimumVisualCppVersion" in the config file here for updates:
+rem     Engine/Config/Windows/Windows_SDK.json
+
 echo Configuring build for %LIBRARY_NAME% version %LIBRARY_VERSION%...
 cmake -G "Visual Studio 17 2022" %SOURCE_LOCATION%^
+    -T "version=14.38"^
     -A %ARCH_NAME%^
     -DCMAKE_INSTALL_PREFIX="%INSTALL_LOCATION%"^
     -DCMAKE_PREFIX_PATH="%IMATH_CMAKE_LOCATION%"^
@@ -61,7 +69,6 @@ cmake -G "Visual Studio 17 2022" %SOURCE_LOCATION%^
     -DUSE_TESTS=OFF^
     -DALEMBIC_SHARED_LIBS=OFF^
     -DUSE_BINARIES=OFF^
-    -DALEMBIC_ILMBASE_LINK_STATIC=ON^
     -DCMAKE_DEBUG_POSTFIX=_d
 if %errorlevel% neq 0 exit /B %errorlevel%
 

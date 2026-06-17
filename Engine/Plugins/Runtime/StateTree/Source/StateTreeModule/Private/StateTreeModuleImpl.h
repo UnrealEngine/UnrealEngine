@@ -56,6 +56,12 @@ private:
 	TUniquePtr<UE::Trace::FStoreClient> StoreClient;
 
 	FStateTreeTraceModule StateTreeTraceModule;
+
+	virtual TNotNull<const IStateTreeDebugInfoProvider*> GetDebugInfoProvider() override;
+	virtual void SetDebugInfoProvider(TSharedPtr<IStateTreeDebugInfoProvider> InDebugInfoProvider) override;
+
+	TSharedPtr<IStateTreeDebugInfoProvider> DebugInfoProvider;
+
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 
 #if WITH_STATETREE_TRACE

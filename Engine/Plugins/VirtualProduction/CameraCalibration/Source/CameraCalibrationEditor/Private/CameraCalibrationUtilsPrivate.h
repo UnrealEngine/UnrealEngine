@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "CameraCalibrationCharucoBoard.h" // For EArucoDictionaryShadow
 #include "OpenCVHelper.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -44,6 +45,18 @@ namespace UE::CameraCalibration::Private
 
 	/** Get the string representation of the input aruco dictionary */
 	FString GetArucoDictionaryName(EArucoDictionary Dictionary);
+
+	/** Convert shadow enum to OpenCV enum */
+	inline EArucoDictionary ShadowToOpenCV(EArucoDictionaryShadow Shadow)
+	{
+		return static_cast<EArucoDictionary>(Shadow);
+	}
+
+	/** Convert OpenCV enum to shadow enum */
+	inline EArucoDictionaryShadow OpenCVToShadow(EArucoDictionary OpenCV)
+	{
+		return static_cast<EArucoDictionaryShadow>(OpenCV);
+	}
 
 	/** Find all actors in the current world that have a calibration point component attached (excluding CDOs and actors in levels that are not currently visible) */
 	void FindActorsWithCalibrationComponents(TArray<AActor*>& ActorsWithCalibrationComponents);

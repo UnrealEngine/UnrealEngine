@@ -61,7 +61,7 @@ namespace UE::ReferenceChainSearch
 		FVertex ObjectToVertex(ConstObjectType Object) const
 		{
 			FVertex Vertex = GUObjectArray.ObjectToIndex(Object);
-			UE_CLOG(Vertex < 0 || Vertex >= GetNumVertices(), LogReferenceChain, Fatal, TEXT("Invalid object index in reference chain search %d"), Vertex);
+			UE_CLOGF(Vertex < 0 || Vertex >= GetNumVertices(), LogReferenceChain, Fatal, "Invalid object index in reference chain search %d", Vertex);
 			return Vertex;
 		}
 		ObjectType VertexToObject(FVertex Vertex) const
@@ -78,6 +78,7 @@ namespace UE::ReferenceChainSearch
 			return VertexToObject(PotentialInner)->IsIn(VertexToObject(Outer));
 		}
 
+		PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
 		bool IsRoot(FVertex Vertex, EReferenceChainSearchMode SearchMode) const
 		{
 			const UObject* Object = VertexToObject(Vertex);
@@ -86,6 +87,7 @@ namespace UE::ReferenceChainSearch
 				|| (GARBAGE_COLLECTION_KEEPFLAGS != RF_NoFlags && Object->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS)
 					&& !(SearchMode & EReferenceChainSearchMode::FullChain));
 		}
+		PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 
 		bool IsGarbage(FVertex Vertex) const
 		{
@@ -171,7 +173,7 @@ namespace UE::ReferenceChainSearch
 		FVertex ObjectToVertex(ObjectType Object) const
 		{
 			const FVertex* Vertex = ObjectInfoToVertex.Find(Object);
-			UE_CLOG(!Vertex || *Vertex < 0 || *Vertex >= GetNumVertices(), LogReferenceChain, Fatal, TEXT("Invalid object index in reference chain search %d"), Vertex ? *Vertex : -1);
+			UE_CLOGF(!Vertex || *Vertex < 0 || *Vertex >= GetNumVertices(), LogReferenceChain, Fatal, "Invalid object index in reference chain search %d", Vertex ? *Vertex : -1);
 			return *Vertex;
 		}
 
@@ -189,6 +191,7 @@ namespace UE::ReferenceChainSearch
 			return VertexToObject(PotentialInner)->IsIn(VertexToObject(Outer));
 		}
 
+		PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
 		bool IsRoot(FVertex Vertex, EReferenceChainSearchMode SearchMode) const
 		{
 			ObjectType Object = VertexToObject(Vertex);
@@ -197,6 +200,7 @@ namespace UE::ReferenceChainSearch
 				|| (GARBAGE_COLLECTION_KEEPFLAGS != RF_NoFlags && Object->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS)
 					&& !(SearchMode & EReferenceChainSearchMode::FullChain));
 		}
+		PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 
 		bool IsGarbage(FVertex Vertex) const
 		{
@@ -683,7 +687,7 @@ namespace UE::ReferenceChainSearch
 			Search.MergeGraph(MergedEdgeLists);
 
 			OutGraph = UE::Graph::ConstructTransposeGraph(MergedEdgeLists);
-			UE_LOG(LogReferenceChain, Display, TEXT("InitialGather memory usage: %.2f"), static_cast<double>(OutGraph.GetAllocatedSize() + Search.GetAllocatedSize()) / 1024.0 / 1024.0);
+			UE_LOGF(LogReferenceChain, Display, "InitialGather memory usage: %.2f", static_cast<double>(OutGraph.GetAllocatedSize() + Search.GetAllocatedSize()) / 1024.0 / 1024.0);
 		}
 		else
 		{
@@ -699,7 +703,7 @@ namespace UE::ReferenceChainSearch
 			Search.MergeGraph(MergedEdgeLists);
 
 			OutGraph = UE::Graph::ConstructTransposeGraph(MergedEdgeLists);
-			UE_LOG(LogReferenceChain, Display, TEXT("InitialGather memory usage: %.2f"), static_cast<double>(OutGraph.GetAllocatedSize() + Search.GetAllocatedSize()) / 1024.0 / 1024.0);
+			UE_LOGF(LogReferenceChain, Display, "InitialGather memory usage: %.2f", static_cast<double>(OutGraph.GetAllocatedSize() + Search.GetAllocatedSize()) / 1024.0 / 1024.0);
 		}
 	}
 
@@ -901,7 +905,7 @@ namespace UE::ReferenceChainSearch
 	{
 		// We consider chains identical if the direct referencer of the target node and the root node are identical
 		typedef TTuple<FVertex, FVertex, FVertex> FChainDedupKey;
-		TMap<FChainDedupKey, FGraphPath*> UniqueChains;
+		TSparseMap<FChainDedupKey, FGraphPath*> UniqueChains;
 
 		for (int32 ChainIndex = 0; ChainIndex < InOutPaths.Num(); ++ChainIndex)
 		{
@@ -1281,7 +1285,7 @@ FString FReferenceChainSearch::GetObjectFlags(const FGCObjectInfo& InObject)
 
 	if (InObject.HasAnyInternalFlags(FGCFlags::GetMaybeUnreachableFlagValue_ForGC()))
 	{
-		Flags += FString::Printf(TEXT("(MaybeUnreachable<%d>) "), FGCFlags::GetMaybeUnreachableFlagValue_ForGC());
+		Flags += FString::Printf(TEXT("(MaybeUnreachable<%d>) "), uint32{EnumToUnderlyingType(FGCFlags::GetMaybeUnreachableFlagValue_ForGC())});
 	}
 
 	if (InObject.HasAnyInternalFlags(EInternalObjectFlags::Unreachable))
@@ -1589,7 +1593,7 @@ FReferenceChainSearch::FReferenceChainSearch(TConstArrayView<UObject*> InObjects
 		PrintResults(!!(Mode & EReferenceChainSearchMode::PrintAllResults), /*TargetObject*/nullptr, VerbosityForPrint);
 	}
 
-	UE_LOG(LogReferenceChain, Display, TEXT("Post-search memory usage: %.2f"), static_cast<double>(ReferenceGraph.GetAllocatedSize() + Paths.GetAllocatedSize() + GetAllocatedSize()) / 1024.0 / 1024.0);
+	UE_LOGF(LogReferenceChain, Display, "Post-search memory usage: %.2f", static_cast<double>(ReferenceGraph.GetAllocatedSize() + Paths.GetAllocatedSize() + GetAllocatedSize()) / 1024.0 / 1024.0);
 
 	GUObjectArray.UnlockInternalArray();
 }
@@ -1647,7 +1651,7 @@ void FReferenceChainSearch::PerformSearchFromGCSnapshot(TConstArrayView<UObject*
 		}
 		else
 		{
-			UE_LOG(LogReferenceChain, Warning, TEXT("Target object %s was not present in GC snapshot."), *Obj->GetPathName());
+			UE_LOGF(LogReferenceChain, Warning, "Target object %ls was not present in GC snapshot.", *Obj->GetPathName());
 		}
 	}
 
@@ -1657,9 +1661,9 @@ void FReferenceChainSearch::PerformSearchFromGCSnapshot(TConstArrayView<UObject*
 		{
 			if (RefInfo.Reference.IsGCObjectInfo() && ObjectInfosToFindReferencesTo.Contains(RefInfo.Reference.AsGCObjectInfo()))
 			{
-				UE_LOG(LogReferenceChain,
+				UE_LOGF(LogReferenceChain,
 					Display,
-					TEXT("Direct ref in GC history from %s to %s"),
+					"Direct ref in GC history from %ls to %ls",
 					*Pair.Key.GetDescription(),
 					*RefInfo.Reference.GetDescription());
 			}
@@ -1896,7 +1900,7 @@ static FString GetPathToStaleObjectReferencer(UObject* ObjectToFindReferencesTo,
 				Params.Out->Logf(ELogVerbosity::Log, TEXT("%s    ^ This reference is preventing the old %s from being GC'd ^"), FCString::Spc(Params.Indent), *ObjectToFindReferencesTo->GetClass()->GetName());
 			}
 			return true;
-		});
+		}, ObjectToFindReferencesTo);
 	return PathToCulprit;
 }
 
@@ -1938,10 +1942,10 @@ TArray<FString> FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(TCon
 		break;
 	}
 
-	UE_LOG(LogLoad, Log, TEXT("Beginning reference chain search..."));
+	UE_LOGF(LogLoad, Log, "Beginning reference chain search...");
 	for (UObject* Obj : ObjectsToFindReferencesTo)
 	{
-		UE_LOG(LogLoad, Log, TEXT(" - %s"), *Obj->GetFullName());
+		UE_LOGF(LogLoad, Log, " - %ls", *Obj->GetFullName());
 	}
 
 	EReferenceChainSearchMode SearchMode = EReferenceChainSearchMode::GCOnly;
@@ -1983,7 +1987,7 @@ TArray<FString> FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(TCon
 			FGCSnapshot* LastGCSnapshot = FGCHistory::Get().GetLastSnapshot();
 			if (LastGCSnapshot)
 			{
-				UE_LOG(LogLoad, Log, TEXT("Looking for references to %s in the last GC run history..."), *ObjectToFindReferencesTo->GetFullName());
+				UE_LOGF(LogLoad, Log, "Looking for references to %ls in the last GC run history...", *ObjectToFindReferencesTo->GetFullName());
 
 				HistorySearch.PerformSearchFromGCSnapshot(ObjectsToFindReferencesTo, *LastGCSnapshot);
 
@@ -2046,12 +2050,15 @@ TArray<FString> FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(TCon
 	if ((Options & EPrintStaleReferencesOptions::Fatal) == EPrintStaleReferencesOptions::Fatal)
 	{
 		// If you change the format of this string, update the corresponding AutomationUtils/Matcher/WorldLeakEventMatcher.cs
-		UE_LOG(LogLoad, Fatal, 
+		
+		// Emit an error and then a fatal error since Gauntlet can truncate Fatal Error messages.
+		UE_LOG(LogLoad, Error, 
 			TEXT("====Fatal World Leaks====") LINE_TERMINATOR
 			TEXT("Logging first error, check logs for additional information") LINE_TERMINATOR 
 			TEXT("%s")
 			TEXT("====End Fatal World Leaks====") LINE_TERMINATOR,
 			Paths.Num() ? *Paths[0] : TEXT("No paths to leaked objects found!"));
+		UE_LOGF(LogLoad, Fatal, "Crashing due to uobject leaks (world leaks). See log above for details.");
 	}
 
 	return Paths;

@@ -82,6 +82,14 @@ public:
 	FTexture2DImageViewer(TNotNull<UTexture2D*> InTexture);
 	FTexture2DImageViewer(const FGuid& InId, TNotNull<UTexture2D*> InTexture);
 
+	/**
+	 * Constructs a viewer for InTexture but overrides the display name shown in the viewer
+	 * UI with InDisplayName. Use this when the texture's UObject name (which cannot contain
+	 * dots or other characters allowed in file names) does not match the label the user
+	 * expects to see.
+	 */
+	FTexture2DImageViewer(TNotNull<UTexture2D*> InTexture, const FText& InDisplayName);
+
 	virtual ~FTexture2DImageViewer() override = default;
 
 	//~ Begin FMediaImageViewer
@@ -89,12 +97,17 @@ public:
 	virtual bool OnOwnerCleanup(UObject* InObject) override;
 	virtual TOptional<TVariant<FColor, FLinearColor>> GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const override;
 	virtual TSharedPtr<FStructOnScope> GetCustomSettingsOnScope() const override;
+	virtual void OnMirrored() override;
 	//~ End FMediaImageViewer
 
 	//~ Begin FGCObject
 	virtual FString GetReferencerName() const override;
 	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
 	//~ End FGCObject
+
+	//~ Begin FNotifyHook
+	virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged) override;
+	//~ End FNotifyHook
 
 protected:
 	FTexture2DImageViewerSettings TextureSettings;

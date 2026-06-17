@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/DebugAlphaChannel.h"
-#include "ScenePrivate.h"
 #include "ScreenPass.h"
 #include "PixelShaderUtils.h"
 #include "SceneTextures.h"
 #include "DataDrivenShaderPlatformInfo.h"
-
+#include "SceneRendering.h"
 
 #if DEBUG_ALPHA_CHANNEL
 

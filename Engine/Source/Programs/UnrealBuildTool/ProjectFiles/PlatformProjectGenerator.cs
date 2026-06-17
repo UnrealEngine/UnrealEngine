@@ -14,15 +14,14 @@ namespace UnrealBuildTool
 	/// </summary>
 	abstract class PlatformProjectGenerator
 	{
-		public static readonly string DefaultPlatformConfigurationType = "Makefile";
+		public const string DefaultPlatformConfigurationType = "Makefile";
 		protected readonly ILogger Logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Arguments">Command line arguments passed to the project generator</param>
 		/// <param name="Logger">Logger for output</param>
-		public PlatformProjectGenerator(CommandLineArguments Arguments, ILogger Logger)
+		public PlatformProjectGenerator(ILogger Logger)
 		{
 			this.Logger = Logger;
 		}
@@ -48,7 +47,7 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		ConcurrentDictionary<int, bool> FoundVSISupportDict = new();
+		readonly ConcurrentDictionary<int, bool> FoundVSISupportDict = new();
 
 		public struct VSSettings
 		{
@@ -74,10 +73,10 @@ namespace UnrealBuildTool
 		public virtual bool HasVisualStudioSupport(VSSettings InVSSettings)
 		{
 			int HashResult = 691;
-			HashResult *= InVSSettings.Platform.ToString().GetHashCode();
-			HashResult *= InVSSettings.Configuration.ToString().GetHashCode();
-			HashResult *= InVSSettings.ProjectFileFormat.ToString().GetHashCode();
-			HashResult *= InVSSettings.Architecture != null ? InVSSettings.Architecture.ToString()!.GetHashCode() : 1;
+			HashResult *= InVSSettings.Platform.ToString().GetHashCode(StringComparison.Ordinal);
+			HashResult *= InVSSettings.Configuration.ToString().GetHashCode(StringComparison.Ordinal);
+			HashResult *= InVSSettings.ProjectFileFormat.ToString().GetHashCode(StringComparison.Ordinal);
+			HashResult *= InVSSettings.Architecture != null ? InVSSettings.Architecture.ToString()!.GetHashCode(StringComparison.Ordinal) : 1;
 
 			return FoundVSISupportDict.GetOrAdd(HashResult, _ =>
 			{
@@ -309,8 +308,8 @@ namespace UnrealBuildTool
 				}
 			}
 
-			private HashSet<string> PropertiesToPatchContainer = new();
-			private HashSet<string> PropertiesToPatchOrderButPreserveValueContainer = new();
+			private readonly HashSet<string> PropertiesToPatchContainer = new();
+			private readonly HashSet<string> PropertiesToPatchOrderButPreserveValueContainer = new();
 		}
 
 		/// <summary>

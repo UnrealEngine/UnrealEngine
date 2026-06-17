@@ -161,17 +161,6 @@ public:
 	// beware this is duplicated between TargetPlatformBase and TargetPlatformControlsBase
 	virtual void GetTextureFormatModuleHints(TArray<FName>& OutModuleNames) const override
 	{
-		// these are the default texture format modules, since many platforms 
-		OutModuleNames.Add(TEXT("TextureFormatUncompressed"));
-		OutModuleNames.Add(TEXT("TextureFormatDXT"));
-		OutModuleNames.Add(TEXT("TextureFormatIntelISPCTexComp"));
-
-		// there is a possible optional format module name in the ini (alternate texture compressor)
-		FString TextureCompressionFormat;
-		if (TargetPlatformSettings->GetConfigSystem()->GetString(TEXT("AlternateTextureCompression"), TEXT("TextureCompressionFormat"), TextureCompressionFormat, GEngineIni))
-		{
-			OutModuleNames.Add(*TextureCompressionFormat);
-		}
 	}
 
 	TARGETPLATFORM_API virtual FName GetWaveFormat(const class USoundWave* Wave) const override;
@@ -319,6 +308,11 @@ public:
 		return TPlatformProperties::RequiresOriginalReleaseVersionForPatch();
 	}
 
+	virtual bool HasNonTrivialPatchGeneration() const override
+	{
+		return TPlatformProperties::HasNonTrivialPatchGeneration();
+	}
+
 	virtual bool HasSecurePackageFormat() const override
 	{
 		return TPlatformProperties::HasSecurePackageFormat();
@@ -413,13 +407,6 @@ public:
 	virtual bool IsClientOnly() const override
 	{
 		return bIsClientOnly;
-	}
-
-	virtual bool IsRunningPlatform() const override
-	{
-		// IsRunningPlatform is only for editor platforms
-
-		return false;
 	}
 
 protected:

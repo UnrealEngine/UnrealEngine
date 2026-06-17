@@ -2,7 +2,6 @@
 
 #include "LearningAgentsNeuralNetwork.h"
 
-#include "LearningLog.h"
 #include "LearningArray.h"
 #include "LearningNeuralNetwork.h"
 
@@ -34,7 +33,7 @@ void ULearningAgentsNeuralNetwork::LoadNetworkFromSnapshot(const FFilePath& File
 	{
 		if (!NeuralNetworkData->LoadFromSnapshot(NetworkData))
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Failed to load network. Invalid Format: \"%s\""), *GetName(), *File.FilePath);
+			UE_LOGF(LogLearning, Error, "%ls: Failed to load network. Invalid Format: \"%ls\"", *GetName(), *File.FilePath);
 			return;
 		}
 
@@ -42,7 +41,7 @@ void ULearningAgentsNeuralNetwork::LoadNetworkFromSnapshot(const FFilePath& File
 	}
 	else
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Failed to load network. File not found: \"%s\""), *GetName(), *File.FilePath);
+		UE_LOGF(LogLearning, Error, "%ls: Failed to load network. File not found: \"%ls\"", *GetName(), *File.FilePath);
 	}
 }
 
@@ -50,7 +49,7 @@ void ULearningAgentsNeuralNetwork::SaveNetworkToSnapshot(const FFilePath& File)
 {
 	if (!NeuralNetworkData)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: No network data to save"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: No network data to save", *GetName());
 		return;
 	}
 
@@ -60,7 +59,7 @@ void ULearningAgentsNeuralNetwork::SaveNetworkToSnapshot(const FFilePath& File)
 
 	if (!FFileHelper::SaveArrayToFile(NetworkData, *File.FilePath))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Failed to save network to file: \"%s\""), *GetName(), *File.FilePath);
+		UE_LOGF(LogLearning, Error, "%ls: Failed to save network to file: \"%ls\"", *GetName(), *File.FilePath);
 	}
 }
 
@@ -68,13 +67,13 @@ void ULearningAgentsNeuralNetwork::LoadNetworkFromAsset(ULearningAgentsNeuralNet
 {
 	if (!NeuralNetworkAsset || !NeuralNetworkAsset->NeuralNetworkData)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Asset is invalid."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Asset is invalid.", *GetName());
 		return;
 	}
 
 	if (NeuralNetworkAsset == this)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Asset is same as the current network."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Asset is same as the current network.", *GetName());
 		return;
 	}
 
@@ -91,13 +90,13 @@ void ULearningAgentsNeuralNetwork::SaveNetworkToAsset(ULearningAgentsNeuralNetwo
 {
 	if (!NeuralNetworkAsset)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Asset is invalid."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Asset is invalid.", *GetName());
 		return;
 	}
 
 	if (NeuralNetworkAsset == this)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Asset is same as the current network."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Asset is same as the current network.", *GetName());
 		return;
 	}
 

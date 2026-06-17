@@ -2,9 +2,11 @@
 
 #include "OptimusDataInterfaceDuplicateVertices.h"
 
+#include "Components/SkinnedMeshComponent.h"
 #include "ComponentSources/OptimusSkinnedMeshComponentSource.h"
 #include "ComputeFramework/ComputeKernelPermutationVector.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
+#include "SkeletalMeshDeformerHelpers.h"
 #include "OptimusDataDomain.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -119,7 +121,11 @@ FComputeDataProviderRenderProxy* UOptimusDuplicateVerticesDataProvider::GetRende
 
 FOptimusDuplicateVerticesDataProviderProxy::FOptimusDuplicateVerticesDataProviderProxy(USkinnedMeshComponent* SkinnedMeshComponent)
 {
-	SkeletalMeshObject = SkinnedMeshComponent != nullptr ? SkinnedMeshComponent->MeshObject : nullptr;
+	if (SkinnedMeshComponent != nullptr && SkinnedMeshComponent->IsRegistered())
+	{
+		SceneInterface = SkinnedMeshComponent->GetScene();
+		ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
+	}
 }
 
 bool FOptimusDuplicateVerticesDataProviderProxy::IsValid(FValidationData const& InValidationData) const
@@ -128,7 +134,9 @@ bool FOptimusDuplicateVerticesDataProviderProxy::IsValid(FValidationData const& 
 	{
 		return false;
 	}
-	if (SkeletalMeshObject == nullptr)
+
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
+	if (!SkeletalMeshObject)
 	{
 		return false;
 	}
@@ -156,6 +164,7 @@ struct FDuplicateVerticesDataInterfacePermutationIds
 
 void FOptimusDuplicateVerticesDataProviderProxy::GatherPermutations(FPermutationData& InOutPermutationData) const
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
@@ -175,6 +184,7 @@ void FOptimusDuplicateVerticesDataProviderProxy::GatherPermutations(FPermutation
 
 void FOptimusDuplicateVerticesDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
+	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];

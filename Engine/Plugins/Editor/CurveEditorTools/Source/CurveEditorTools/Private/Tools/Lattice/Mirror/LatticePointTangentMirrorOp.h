@@ -5,6 +5,7 @@
 #include "HAL/Platform.h"
 #include "Misc/Mirror/TangentMirrorSolver.h"
 #include "Tools/Lattice/LatticeDeformer2D.h"
+#include "Tools/Lattice/LatticeFwd.h"
 
 class FCurveEditor;
 namespace UE::CurveEditor { class FTangentMirrorSolver; }
@@ -33,7 +34,7 @@ public:
 	 * @return Set if there were keys to mirror when dragging the specifiec control point. Unset otherwise.
 	 */
 	static TOptional<FLatticePointTangentsMirrorOp> MakeMirrorOpForDragLatticeControlPoint(
-		int32 InControlPointIndex, const FCurveModelID& InCurveId, const TLatticeDeformer2D<FKeyHandle>& InDeformer,
+		int32 InControlPointIndex, const FCurveModelID& InCurveId, const FPerCurveDeformer2D& InDeformer,
 		const FCurveEditor& InCurveEditor UE_LIFETIMEBOUND
 		);
 	
@@ -67,7 +68,7 @@ private:
 	 * @return True, if any of the lattice's keys need mirroring.
 	 */
 	static TOptional<FCurveMirrorData> ComputeTangentMirrorData(
-		int32 InControlPointIndex, const FCurveEditor& CurveEditor, const FCurveModelID& InCurveId, const TLatticeDeformer2D<FKeyHandle>& InDeformer
+		int32 InControlPointIndex, const FCurveEditor& CurveEditor, const FCurveModelID& InCurveId, const FPerCurveDeformer2D& InDeformer
 		);
 };
 }

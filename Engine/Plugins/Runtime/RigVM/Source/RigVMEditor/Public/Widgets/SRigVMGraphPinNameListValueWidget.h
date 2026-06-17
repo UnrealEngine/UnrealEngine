@@ -147,7 +147,7 @@ private:
 	/** Delegate to invoke when we need to visualize an option as a widget. */
 	FOnGenerateWidget OnGenerateWidget;
 
-	const TArray< TSharedPtr<FRigVMStringWithTag> >* OptionsSource;
+	const TArray< TSharedPtr<FRigVMStringWithTag> >* OptionsSource = nullptr;
 	bool AllowUserProvidedText;
 
 	/** Used to focus the name box immediately following construction */

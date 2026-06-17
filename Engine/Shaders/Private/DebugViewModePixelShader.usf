@@ -135,7 +135,16 @@ MaterialFloat StoreTexSample(in out FTexCoordScalesParams Params, float4 C, int 
 	return 1.f;
 }
 
+#define SUBSTRATE_INLINE_SHADING 1
+#include "Substrate/Substrate.ush"
+#if SUBSTRATE_MATERIAL_EXPORT_EXECUTED || SUBSTRATE_GBUFFER_FORMAT==0
+#define MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING 0
+#define SUBSTRATE_MATERIAL_EXPORT_REQUESTED 1
+#include "/Engine/Private/Substrate/SubstrateExport.ush"
+#endif
+
 #include "/Engine/Generated/Material.ush"
+#include "BasePassCommonFunctions.ush"
 #include "DebugViewModeCommon.ush"
 
 float3 AccuracyColorLookup(float Accuracy)
@@ -499,6 +508,12 @@ float4 VisualizeGPUSkinCache(in FDebugPSIn DebugInputs, in bool bIsFrontFace)
 	return ApplyDebugColor(DebugInputs, bIsFrontFace, SkinCacheDebugColor);
 }
 
+float4 VisualizeStreamingDeficit(in FDebugPSIn DebugInputs, in bool bIsFrontFace)
+{
+	float3 Color = DebugViewModeStruct.LODColors[clamp(LODIndex, 0, NUM_LOD_COLORATION_COLORS - 1)].rgb;
+	return ApplyDebugColor(DebugInputs, bIsFrontFace, Color);
+}
+
 #if !OUTPUT_PIXEL_DEPTH_OFFSET
 #define PIXELSHADER_EARLYDEPTHSTENCIL EARLYDEPTHSTENCIL
 #else
@@ -572,6 +587,10 @@ void Main(
 		DebugAux = InstanceId;
 		VisualizeColor = float4(1, 1, 1, 1);
 		bApplyDebugShading = true;
+	}
+	else if (VisualizeMode == DVSM_StreamingDeficit)
+	{
+		VisualizeColor = VisualizeStreamingDeficit(DebugInputs, bIsFrontFace);
 	}
 
 	if (bApplyDebugShading)

@@ -506,7 +506,7 @@ bool ULidarPointCloudFileIO_LAS::HandleImportLAS(const FString& Filename, FLidar
 
 	if (TotalSize < 227)
 	{
-		PC_ERROR("LiDAR LAS Importer: Incorrect file size: %d", TotalSize);
+		PC_ERROR("LiDAR LAS Importer: Incorrect file size: %lld", TotalSize);
 		return false;
 	}
 

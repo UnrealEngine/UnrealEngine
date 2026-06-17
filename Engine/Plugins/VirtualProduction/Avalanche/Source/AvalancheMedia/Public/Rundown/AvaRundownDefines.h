@@ -12,6 +12,22 @@ enum class EAvaRundownPagePlayType : uint8
 	PreviewFromFrame
 };
 
+/** Indicates the source that initiated play pages */
+UENUM()
+enum class EAvaRundownPagePlaySource : uint8
+{
+	/** Undefined source */
+	Undefined,
+	/** The rundown editor initiated the request */
+	Editor,
+	/** The rundown server initiated the request*/
+	Server,
+	/** The rundown component initiated the request */
+	Component,
+
+	Default = Undefined,
+};
+
 namespace UE::AvaMedia::Rundown
 {
 	enum { InvalidPageId = -1};

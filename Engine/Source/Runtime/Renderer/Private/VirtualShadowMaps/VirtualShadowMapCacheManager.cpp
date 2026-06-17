@@ -1,26 +1,83 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VirtualShadowMapCacheManager.h"
-#include "VirtualShadowMapClipmap.h"
-#include "VirtualShadowMapShaders.h"
-#include "RendererModule.h"
-#include "RenderGraphUtils.h"
-#include "RHIGPUReadback.h"
-#include "ScenePrivate.h"
-#include "HAL/FileManager.h"
-#include "NaniteDefinitions.h"
+#include "CoreMinimal.h"
+#include "Containers/AllowShrinking.h"
+#include "Containers/ArrayView.h"
+#include "Containers/SparseSet.h"
+#include "Containers/StringView.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Engine/Engine.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
+#include "ExtensibleUniformBuffer.h"
+#include "GameTime.h"
+#include "GenericPlatform/GenericPlatformMath.h"
+#include "GenericPlatform/GenericPlatformMemory.h"
+#include "GlobalShader.h"
+#include "GPUMessaging.h"
+#include "GPUScene.h"
+#include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#include "InstanceCulling/InstanceCullingLoadBalancer.h"
+#include "LightSceneInfo.h"
+#include "Logging/LogMacros.h"
+#include "Math/Color.h"
+#include "MeshPassProcessor.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "Misc/Paths.h"
+#include "MultiGPU.h"
+#include "Nanite/NaniteShared.h"
+#include "NaniteDefinitions.h"
 #include "PrimitiveSceneInfo.h"
-#include "ShaderPrint.h"
-#include "RendererOnScreenNotification.h"
-#include "SystemTextures.h"
-#include "Shadows/ShadowScene.h"
+#include "PrimitiveSceneProxy.h"
 #include "ProfilingDebugging/CountersTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "ProfilingDebugging/CsvProfilerTrace.h"
+#include "RendererInterface.h"
+#include "LogRenderer.h"
+#include "RendererOnScreenNotification.h"
+#include "RendererPrivateUtils.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RenderTargetPool.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIGPUReadback.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "SceneExtensions.h"
+#include "SceneInterface.h"
+#include "ScenePrimitiveUpdates.h"
+#include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneTypes.h"
+#include "SceneUniformBuffer.h"
+#include "SceneUpdateCommandQueue.h"
+#include "SceneView.h"
+#include "ScreenPass.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShaderParameterUtils.h"
+#include "Shadows/ShadowScene.h"
+#include "ShowFlags.h"
+#include "Stats/Stats.h"
+#include "SystemTextures.h"
+#include "Trace/Detail/Channel.h"
+#include "UnrealEngine.h"
+#include "VirtualShadowMapDefinitions.h"
+#include "VirtualShadowMaps/VirtualShadowMapArray.h"
+#include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
 
 #if VSM_ENABLE_VISUALIZATION
 #include "Engine/Font.h"
+#include "Fonts/SlateFontInfo.h"
 #include "Engine/Canvas.h"
 #include "CanvasItem.h"
+#include "CanvasTypes.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "VirtualShadowMapCacheManager"
@@ -222,7 +279,7 @@ void FVirtualShadowMapCacheEntry::UpdateClipmapLevel(
 		if ((DeltaZ + LevelRadius) > 0.9 * Clipmap.ViewRadiusZ)
 		{
 			bCacheValid = false;
-			//UE_LOG(LogRenderer, Display, TEXT("Invalidated clipmap level (VSM %d) due to depth range movement"), VirtualShadowMapId);
+			//UE_LOGF(LogRenderer, Display, "Invalidated clipmap level (VSM %d) due to depth range movement", VirtualShadowMapId);
 		}
 	}
 
@@ -233,7 +290,7 @@ void FVirtualShadowMapCacheEntry::UpdateClipmapLevel(
 		// Only warn once per change... when this changes it will hit all of them
 		if (&PerLightEntry.ShadowMapEntries[0] == this)
 		{
-			UE_LOG(LogRenderer, Display, TEXT("Invalidated VSM clipmap due to WPO threshold change. This can occur due to resolution or FOV changes."));
+			UE_LOGF(LogRenderer, Display, "Invalidated VSM clipmap due to WPO threshold change. This can occur due to resolution or FOV changes.");
 		}
 	}
 
@@ -241,12 +298,13 @@ void FVirtualShadowMapCacheEntry::UpdateClipmapLevel(
 	{
 		// NOTE: Leave the view center and radius where they were previously for the cached page
 		FInt64Point CurrentToPreviousPageOffset(PageSpaceLocation - Clipmap.PageSpaceLocation);
-		NextData.Flags = VSM_NEXT_FLAG_VALID;
+		NextData.Flags = VSM_NEXT_FLAG_KEEP_PAGE;
 		NextData.PageAddressOffset = FIntVector2(CurrentToPreviousPageOffset.X, CurrentToPreviousPageOffset.Y);
 	}
 	else
 	{
-		NextData.Flags = 0;
+		NextData.Flags = 0u;
+		NextData.PageAddressOffset = FInt32Point(0, 0);
 		Clipmap.ViewCenterZ = ViewCenterZ;
 		Clipmap.ViewRadiusZ = ViewRadiusZ;
 		Clipmap.WPODistanceDisableThresholdSquared = WPODistanceDisableThresholdSquared;		
@@ -265,12 +323,12 @@ void FVirtualShadowMapCacheEntry::Update(
 
 	if (bCacheValid)
 	{
-		NextData.Flags = VSM_NEXT_FLAG_VALID;
+		NextData.Flags = VSM_NEXT_FLAG_KEEP_PAGE;
 		NextData.PageAddressOffset = FInt32Point(0, 0);
 	}
 	else
 	{
-		NextData.Flags = 0;
+		NextData.Flags = 0u;
 	}
 
 	// Current HZB metadata gets updated during rendering
@@ -293,29 +351,21 @@ void FVirtualShadowMapCacheEntry::UpdateHZBMetadata(const FViewMatrices& ViewMat
 	// TODO: This test is very similar to the tests we do for whether caching is valid; could probably share the two better with some refactoring
 	CurrentHZBMetadata.bMatricesDirty =
 		ViewMatrices.GetPreViewTranslation() != CurrentHZBMetadata.ViewMatrices.GetPreViewTranslation() ||
-		ViewMatrices.GetTranslatedViewProjectionMatrix() != CurrentHZBMetadata.ViewMatrices.GetTranslatedViewProjectionMatrix();
+		ViewMatrices.GetTranslatedWorldToClip() != CurrentHZBMetadata.ViewMatrices.GetTranslatedWorldToClip();
 
 	if (CurrentHZBMetadata.bMatricesDirty)
 	{
 		CurrentHZBMetadata.ViewMatrices = ViewMatrices;
 	}
 }
-
-void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(
-	const FVector& LightDirection,
-	int FirstLevel,
-	bool bForceInvalidate,
-	bool bInUseReceiverMask)
+template <typename CacheKeyType>
+void FVirtualShadowMapPerLightCacheEntry::Update(const CacheKeyType& InKey, bool bForceInvalidate, bool bInUseReceiverMask, CacheKeyType& OutCacheKey)
 {
-	if (bForceInvalidate ||
-		LightDirection != ClipmapCacheKey.LightDirection ||
-		FirstLevel != ClipmapCacheKey.FirstLevel)
+	if (bForceInvalidate || InKey != OutCacheKey)
 	{
 		RenderedFrameNumber = -1;
-		ClipmapCacheKey.LightDirection = LightDirection;
-		ClipmapCacheKey.FirstLevel = FirstLevel;
 	}
-
+	OutCacheKey = InKey;
 	// If we swap receiver mask on/off we also may need to invalidate due to incomplete pages
 	if (bInUseReceiverMask != bUseReceiverMask)
 	{
@@ -338,73 +388,34 @@ void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(
 		bIsUncached = bNewIsUncached;
 	}
 
+	//// On invalidate, wipe out any existing VSM IDs
+	//if (RenderedFrameNumber < 0)
+	//{
+	//	PrevVirtualShadowMapId = INDEX_NONE;
+	//	VirtualShadowMapId = INDEX_NONE;
+	//}
+}
+
+void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(const FClipmapCacheKey& InKey, bool bForceInvalidate, bool bInUseReceiverMask)
+{
+	Update(InKey, bForceInvalidate, bInUseReceiverMask, ClipmapCacheKey);
+
 	// Not used by clipmaps
 	LightOrigin = FVector(0, 0, 0);
 	LightRadius = -1.0f;
-
-	// On invalidate, wipe out any existing VSM IDs
-	if (RenderedFrameNumber < 0)
-	{
-		PrevVirtualShadowMapId = INDEX_NONE;
-		VirtualShadowMapId = INDEX_NONE;
-	}
 }
 
 void FVirtualShadowMapPerLightCacheEntry::UpdateLocal(
-	const FProjectedShadowInitializer& InCacheKey,
+	const FLocalLightCacheKey& InKey,
 	const FVector& NewLightOrigin,
 	const float NewLightRadius,
-	bool bNewIsDistantLight,
 	bool bForceInvalidate,
-	bool bAllowInvalidation,
 	bool bInUseReceiverMask)
 {
-	// TODO: The logic in this function is needlessly convoluted... clean up
-	const bool bLightMoved = 
-		LocalCacheKey.PreShadowTranslation != InCacheKey.PreShadowTranslation ||
-		LocalCacheKey.WorldToLight != InCacheKey.WorldToLight;
-
-	LocalCacheKey.PreShadowTranslation = InCacheKey.PreShadowTranslation;
-	LocalCacheKey.WorldToLight = InCacheKey.WorldToLight;
-
-	// Check cache validity based of shadow setup
-	// If it is a distant light, we want to let the time-share perform the invalidation.
-	if (bForceInvalidate || (bAllowInvalidation && bLightMoved))
-	{
-		RenderedFrameNumber = -1;
-	}
-
-	// If we swap receiver mask on/off we also may need to invalidate due to incomplete pages
-	if (bInUseReceiverMask != bUseReceiverMask)
-	{
-		RenderedFrameNumber = -1;
-		bUseReceiverMask = bInUseReceiverMask;
-	}
-
-	// On transition between uncached <-> cached we must invalidate since the static pages may not be initialized
-	bool bNewIsUncached = RenderedFrameNumber < 0;
-	if (bNewIsUncached != bIsUncached)
-	{
-		RenderedFrameNumber = -1;
-		bIsUncached = bNewIsUncached;
-	}
-
-	// On transition between distant <-> regular we must invalidate
-	if (bNewIsDistantLight != bIsDistantLight)
-	{
-		RenderedFrameNumber = -1;
-		bIsDistantLight = bNewIsDistantLight;
-	}
+	Update(InKey, bForceInvalidate, bInUseReceiverMask, LocalCacheKey);
 
 	LightOrigin = NewLightOrigin;
 	LightRadius = NewLightRadius;
-
-	// On invalidate, wipe out any existing VSM IDs
-	if (RenderedFrameNumber < 0)
-	{
-		PrevVirtualShadowMapId = INDEX_NONE;
-		VirtualShadowMapId = INDEX_NONE;
-	}
 }
 
 void FVirtualShadowMapPerLightCacheEntry::UpdateVirtualShadowMapId(int32 NextVirtualShadowMapId)
@@ -421,10 +432,11 @@ void FVirtualShadowMapArrayCacheManager::FShadowInvalidatingInstancesImplementat
 void FVirtualShadowMapArrayCacheManager::FShadowInvalidatingInstancesImplementation::AddInstanceRange(FPersistentPrimitiveIndex PersistentPrimitiveIndex, uint32 InstanceSceneDataOffset, uint32 NumInstanceSceneDataEntries)
 {
 	PrimitiveInstancesToInvalidate.Add(FVirtualShadowMapInstanceRange{
-		PersistentPrimitiveIndex,
-		int32(InstanceSceneDataOffset),
-		int32(NumInstanceSceneDataEntries),
-		true});
+		.PersistentPrimitiveIndex = PersistentPrimitiveIndex,
+		.InstanceSceneDataOffset = int32(InstanceSceneDataOffset),
+		.NumInstanceSceneDataEntries = int32(NumInstanceSceneDataEntries),
+		.bMarkAsDynamic = false
+	});
 }
 
 static uint32 EncodeInstanceInvalidationPayload(int32 VirtualShadowMapId, uint32 Flags = VSM_INVALIDATION_PAYLOAD_FLAG_NONE)
@@ -464,7 +476,7 @@ FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::FInvalidati
 				continue;
 			}
 			int32 VirtualShadowMapId = CacheEntry.GetVirtualShadowMapId();
-			if (VirtualShadowMapId < 0)
+			if (!ensure(VirtualShadowMapId >= 0))
 			{
 				continue;
 			}
@@ -488,7 +500,8 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddPri
 			// If something doesn't have a valid persistent primitive index, it is treated as a dynamic primitive
 			// See GetCachePrimitiveAsDynamic
 			bool bCachePrimativeAsDynamic = true;
-			if (Range.PersistentPrimitiveIndex.IsValid())
+			if (Range.PersistentPrimitiveIndex.IsValid() &&
+				Range.PersistentPrimitiveIndex.Index < ManagerCachePrimitiveAsDynamic.Num())
 			{
 				bCachePrimativeAsDynamic = ManagerCachePrimitiveAsDynamic[Range.PersistentPrimitiveIndex.Index];
 				if (Range.bMarkAsDynamic)
@@ -507,10 +520,9 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddPri
 		// Per-light invalidations
 		for (const FVirtualShadowMapInstanceRange& Range : CacheEntry.PrimitiveInstancesToInvalidate)
 		{
-			check(Range.PersistentPrimitiveIndex.IsValid());		// Should always be valid currently in this path
-
 			bool bCachePrimativeAsDynamic = true;
-			if (Range.PersistentPrimitiveIndex.IsValid())
+			if (Range.PersistentPrimitiveIndex.IsValid() &&
+				Range.PersistentPrimitiveIndex.Index < ManagerCachePrimitiveAsDynamic.Num())
 			{
 				bCachePrimativeAsDynamic = ManagerCachePrimitiveAsDynamic[Range.PersistentPrimitiveIndex.Index];
 				if (Range.bMarkAsDynamic)
@@ -543,7 +555,7 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddInv
 	}
 
 	const FPrimitiveFlagsCompact PrimitiveFlagsCompact = Scene.PrimitiveFlagsCompact[PrimitiveID];
-	if (!PrimitiveFlagsCompact.bCastDynamicShadow)
+	if (!PrimitiveFlagsCompact.bCastDynamicShadow || PrimitiveFlagsCompact.bIsForceHidden)
 	{
 		return;
 	}
@@ -599,6 +611,12 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddInv
 	bool bLightRadiusCulling,
 	const FBoxSphereBounds& PrimitiveBounds)
 {	
+	// 
+	if (CacheEntry.IsFullyCached() || CacheEntry.IsUncached() || CacheEntry.IsInvalidated())
+	{
+		return;
+	}
+
 	// We don't need explicit dynamic invalidations when using receiver mask
 	if (bCachePrimitiveAsDynamic && CacheEntry.ShouldUseReceiverMask())
 	{
@@ -610,7 +628,7 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddInv
 		return;
 	}
 	int32 VirtualShadowMapId = CacheEntry.GetVirtualShadowMapId();
-	if (VirtualShadowMapId < 0)
+	if (!ensure(VirtualShadowMapId >= 0))
 	{
 		return;
 	}
@@ -623,75 +641,6 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddInv
 					EncodeInstanceInvalidationPayload(VirtualShadowMapId + Index));
 	}
 }
-
-
-
-FVirtualShadowMapFeedback::FVirtualShadowMapFeedback()
-{
-	for (int32 i = 0; i < MaxBuffers; ++i)
-	{
-		Buffers[i].Buffer = new FRHIGPUBufferReadback(TEXT("Shadow.Virtual.Readback"));
-		Buffers[i].Size = 0;
-	}
-}
-
-FVirtualShadowMapFeedback::~FVirtualShadowMapFeedback()
-{
-	for (int32 i = 0; i < MaxBuffers; ++i)
-	{
-		delete Buffers[i].Buffer;
-		Buffers[i].Buffer = nullptr;
-		Buffers[i].Size = 0;
-	}
-}
-
-void FVirtualShadowMapFeedback::SubmitFeedbackBuffer(
-	FRDGBuilder& GraphBuilder,
-	FRDGBufferRef FeedbackBuffer)
-{
-	// Source copy usage is required for readback
-	check((FeedbackBuffer->Desc.Usage & EBufferUsageFlags::SourceCopy) == EBufferUsageFlags::SourceCopy);
-
-	if (NumPending == MaxBuffers)
-	{
-		return;
-	}
-
-	FRHIGPUBufferReadback* ReadbackBuffer = Buffers[WriteIndex].Buffer;
-	Buffers[WriteIndex].Size = FeedbackBuffer->Desc.GetSize();
-
-	AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("Readback"), FeedbackBuffer,
-		[ReadbackBuffer, FeedbackBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
-		{
-			ReadbackBuffer->EnqueueCopy(RHICmdList, FeedbackBuffer->GetRHI(), 0u);
-		});
-
-	WriteIndex = (WriteIndex + 1) % MaxBuffers;
-	NumPending = FMath::Min(NumPending + 1, MaxBuffers);
-}
-
-FVirtualShadowMapFeedback::FReadbackInfo FVirtualShadowMapFeedback::GetLatestReadbackBuffer()
-{
-	int32 LatestBufferIndex = -1;
-
-	// Find latest buffer that is ready
-	while (NumPending > 0)
-	{
-		uint32 Index = (WriteIndex + MaxBuffers - NumPending) % MaxBuffers;
-		if (Buffers[Index].Buffer->IsReady())
-		{
-			--NumPending;
-			LatestBufferIndex = Index;
-		}
-		else
-		{
-			break;
-		}
-	}
-
-	return LatestBufferIndex >= 0 ? Buffers[LatestBufferIndex] : FReadbackInfo();
-}
-
 
 IMPLEMENT_SCENE_EXTENSION(FVirtualShadowMapArrayCacheManager);
 
@@ -776,14 +725,14 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 			if (LastFreePhysicalPages < 0)
 			{
 				uint32 PagePoolOverflowTypeIndex = (uint32)FMath::Log2((double)VSM_STAT_OVERFLOW_FLAG_PAGE_POOL);
-				LastOverflowTimes[PagePoolOverflowTypeIndex] = float(FGameTime::GetTimeSinceAppStart().GetRealTimeSeconds());
+				LastOverflowTimes[PagePoolOverflowTypeIndex] = float(FPlatformTime::Seconds() - GStartTime);
 				if ((LoggedOverflowFlags & VSM_STAT_OVERFLOW_FLAG_PAGE_POOL) == 0)
 				{
 					static const auto* CVarResolutionLodBiasLocalPtr = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal"));
 					static const auto* CVarResolutionLodBiasDirectionalPtr = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"));
 
-					UE_LOG(LogRenderer, Warning, TEXT("Virtual Shadow Map Page Pool overflow (%d page allocations were not served), this will produce visual artifacts (missing shadow), increase the page pool limit or reduce resolution bias to avoid.\n")
-						TEXT(" See r.Shadow.Virtual.MaxPhysicalPages (%d), r.Shadow.Virtual.ResolutionLodBiasLocal (%.2f), r.Shadow.Virtual.ResolutionLodBiasDirectional (%.2f), Global Resolution Lod Bias (%.2f)"),
+					UE_LOGF(LogRenderer, Warning, "Virtual Shadow Map Page Pool overflow (%d page allocations were not served), this will produce visual artifacts (missing shadow), increase the page pool limit or reduce resolution bias to avoid.\n"
+						" See r.Shadow.Virtual.MaxPhysicalPages (%d), r.Shadow.Virtual.ResolutionLodBiasLocal (%.2f), r.Shadow.Virtual.ResolutionLodBiasDirectional (%.2f), Global Resolution Lod Bias (%.2f)",
 						-LastFreePhysicalPages,
 						MaxPhysicalPages,
 						CVarResolutionLodBiasLocalPtr->GetValueOnRenderThread(),
@@ -805,7 +754,7 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 			uint32 OverflowFlags = Message.Read<int32>();
 			if (OverflowFlags)
 			{
-				float CurrentTime = float(FGameTime::GetTimeSinceAppStart().GetRealTimeSeconds());
+				float CurrentTime = float(FPlatformTime::Seconds() - GStartTime);
 				for (uint32 OverflowTypeIndex = 0; OverflowTypeIndex < VSM_STAT_OVERFLOW_FLAG_NUM; OverflowTypeIndex++)
 				{
 					uint32 OverflowTypeFlag = 1 << OverflowTypeIndex;
@@ -815,7 +764,8 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 
 						if ((LoggedOverflowFlags & OverflowTypeFlag) == 0)
 						{
-							UE_LOG(LogRenderer, Warning, TEXT("%s"), *(GetOverflowMessage(OverflowTypeIndex).ToString()));
+							const FString& MessageString = GetOverflowMessage(OverflowTypeIndex).ToString();
+							UE_LOGF(LogRenderer, Warning, "%ls", *MessageString);
 							LoggedOverflowFlags |= OverflowTypeFlag;
 						}
 					}
@@ -894,7 +844,7 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 
 		// Large page area items
 		LastLoggedPageOverlapAppTime.SetNumZeroed(Scene.GetMaxPersistentPrimitiveIndex());
-		float RealTimeSeconds = float(FGameTime::GetTimeSinceAppStart().GetRealTimeSeconds());
+		float RealTimeSeconds = float(FPlatformTime::Seconds() - GStartTime);
 
 		TConstArrayView<uint32> PageAreaDiags = Message.ReadCount(FVirtualShadowMapArray::MaxPageAreaDiagnosticSlots * 2);
 		for (int32 Index = 0; Index < PageAreaDiags.Num(); Index += 2)
@@ -907,7 +857,9 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 				if (RealTimeSeconds - LastLoggedPageOverlapAppTime[PersistentPrimitiveId] > 5.0f)
 				{
 					LastLoggedPageOverlapAppTime[PersistentPrimitiveId] = RealTimeSeconds;
-					UE_LOG(LogRenderer, Warning, TEXT("Non-Nanite VSM page overlap performance Warning, %d, %s, %s"), Overlap, *Scene.Primitives[PrimitiveIndex]->GetOwnerActorNameOrLabelForDebuggingOnly(), *Scene.Primitives[PrimitiveIndex]->GetFullnameForDebuggingOnly());
+					FString ActorName = Scene.Primitives[PrimitiveIndex]->GetOwnerActorNameOrLabelForDebuggingOnly();
+					FString PrimitiveName = Scene.Primitives[PrimitiveIndex]->GetFullnameForDebuggingOnly();
+					UE_LOGF(LogRenderer, Warning, "Non-Nanite VSM page overlap performance Warning, %d, %ls, %ls", Overlap, *ActorName, *PrimitiveName);
 				}
 				LargePageAreaItems.Add(PersistentPrimitiveId, FLargePageAreaItem{ Overlap, RealTimeSeconds });
 			}
@@ -938,9 +890,10 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 			if (bPrintEntry)
 			{
 				FString LightNameWithLevel;
-				if (Scene.Lights.IsValidIndex(LightId))
+				FLightSceneId PersistentLightSceneId{ int32(LightId) };
+				if (Scene.Lights.IsValidIndex(PersistentLightSceneId))
 				{
-					const FLightSceneInfo* LightSceneInfo = Scene.Lights[LightId].LightSceneInfo;
+					const FLightSceneInfo* LightSceneInfo = Scene.Lights[PersistentLightSceneId].LightSceneInfo;
 					if (LightSceneInfo && LightSceneInfo->Proxy)
 					{
 						FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightNameWithLevel);
@@ -975,7 +928,7 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 			{
 				if (!Str.IsEmpty())
 				{
-					UE_LOG(LogRenderer, Display, TEXT("%s"), *Str);
+					UE_LOGF(LogRenderer, Display, "%ls", *Str);
 				}
 			}
 		}
@@ -985,7 +938,7 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 #if !UE_BUILD_SHIPPING
 	ScreenMessageDelegate = FRendererOnScreenNotification::Get().AddLambda([this](TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText >& OutMessages)
 	{
-		float RealTimeSeconds = float(FGameTime::GetTimeSinceAppStart().GetRealTimeSeconds());
+		float RealTimeSeconds = float(FPlatformTime::Seconds() - GStartTime);
 
 		if (GVSMAllowScreenOverflowMessages != 0)
 		{
@@ -1152,7 +1105,7 @@ void FVirtualShadowMapArrayCacheManager::SetPhysicalPoolSize(FRDGBuilder& GraphB
 	{
 		if (PhysicalPagePool)
 		{
-			UE_LOG(LogRenderer, Display, TEXT("Recreating Shadow.Virtual.PhysicalPagePool due to size or flags change. This will also drop any cached pages."));
+			UE_LOGF(LogRenderer, Display, "Recreating Shadow.Virtual.PhysicalPagePool due to size or flags change. This will also drop any cached pages.");
 		}
 
 		// Track changes to these ourselves instead of from the GetDesc() since that may get manipulated internally
@@ -1160,7 +1113,7 @@ void FVirtualShadowMapArrayCacheManager::SetPhysicalPoolSize(FRDGBuilder& GraphB
         
         const ETextureCreateFlags PoolTexCreateFlags = TexCreate_ShaderResource | TexCreate_UAV | TexCreate_AtomicCompatible;
         
-		FPooledRenderTargetDesc Desc2D = FPooledRenderTargetDesc::Create2DArrayDesc(
+		FPooledRenderTargetDesc Desc = FPooledRenderTargetDesc::Create2DArrayDesc(
 			RequestedSize,
 			PF_R32_UINT,
 			FClearValueBinding::None,
@@ -1169,13 +1122,13 @@ void FVirtualShadowMapArrayCacheManager::SetPhysicalPoolSize(FRDGBuilder& GraphB
 			false,
 			RequestedArraySize
 		);
-		GRenderTargetPool.FindFreeElement(GraphBuilder.RHICmdList, Desc2D, PhysicalPagePool, TEXT("Shadow.Virtual.PhysicalPagePool"));
+		GRenderTargetPool.FindFreeElement(GraphBuilder.RHICmdList, Desc, PhysicalPagePool, TEXT("Shadow.Virtual.PhysicalPagePool"));
 
 		MaxPhysicalPages = RequestedMaxPhysicalPages;
 
 		// Allocate page metadata alongside
 		FRDGBufferRef PhysicalPageMetaDataRDG = GraphBuilder.CreateBuffer(
-			FRDGBufferDesc::CreateStructuredDesc(sizeof(FPhysicalPageMetaData), MaxPhysicalPages),
+			FRDGBufferDesc::CreateStructuredDesc(sizeof(UE::HLSL::FPhysicalPageMetaData), MaxPhysicalPages),
 			TEXT("Shadow.Virtual.PhysicalPageMetaData"));
 		// Persistent, so we extract it immediately
 		PhysicalPageMetaData = GraphBuilder.ConvertToExternalBuffer(PhysicalPageMetaDataRDG);
@@ -1199,7 +1152,7 @@ void FVirtualShadowMapArrayCacheManager::FreePhysicalPool(FRDGBuilder& GraphBuil
 	}
 }
 
-TRefCountPtr<IPooledRenderTarget> FVirtualShadowMapArrayCacheManager::SetHZBPhysicalPoolSize(FRDGBuilder& GraphBuilder, FIntPoint RequestedHZBSize, int32 RequestedArraySize, const EPixelFormat Format)
+void FVirtualShadowMapArrayCacheManager::SetHZBPhysicalPoolSize(FRDGBuilder& GraphBuilder, FIntPoint RequestedHZBSize, int32 RequestedArraySize, const EPixelFormat Format)
 {
 	if (!HZBPhysicalPagePoolArray 
 		|| HZBPhysicalPagePoolArray->GetDesc().Extent != RequestedHZBSize 
@@ -1222,8 +1175,6 @@ TRefCountPtr<IPooledRenderTarget> FVirtualShadowMapArrayCacheManager::SetHZBPhys
 
 		Invalidate(GraphBuilder);
 	}
-
-	return HZBPhysicalPagePoolArray;
 }
 
 void FVirtualShadowMapArrayCacheManager::FreeHZBPhysicalPool(FRDGBuilder& GraphBuilder)
@@ -1237,20 +1188,8 @@ void FVirtualShadowMapArrayCacheManager::FreeHZBPhysicalPool(FRDGBuilder& GraphB
 
 void FVirtualShadowMapArrayCacheManager::Invalidate(FRDGBuilder& GraphBuilder)
 {
-	// Clear the cache
-	CacheEntries.Reset();
-
 	PrevBuffers = FVirtualShadowMapArrayFrameData();
-
-	//UE_LOG(LogRenderer, Display, TEXT("Virtual shadow map cache invalidated."));
-
-	// Clear the physical page metadata (on all GPUs)
-	if (PhysicalPageMetaData)
-	{
-		RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
-		FRDGBufferRef PhysicalPageMetaDataRDG = GraphBuilder.RegisterExternalBuffer(PhysicalPageMetaData);
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(PhysicalPageMetaDataRDG), 0);
-	}
+	//UE_LOGF(LogRenderer, Display, "Virtual shadow map cache invalidated.");
 }
 
 bool FVirtualShadowMapArrayCacheManager::IsCacheEnabled()
@@ -1278,6 +1217,15 @@ bool FVirtualShadowMapArrayCacheManager::IsHZBDataAvailable()
 	return HZBPhysicalPagePoolArray && PrevBuffers.PageTable && PrevBuffers.PageFlags;
 }
 
+UE::Renderer::Private::IShadowInvalidatingInstances* FVirtualShadowMapArrayCacheManager::GetInvalidatingInstancesInterface()
+{ 
+	if (IsCacheDataAvailable())
+	{
+		return &ShadowInvalidatingInstancesImplementation; 
+	}
+	return nullptr;
+}
+
 FRDGBufferRef FVirtualShadowMapArrayCacheManager::UploadCachePrimitiveAsDynamic(FRDGBuilder& GraphBuilder) const
 {
 	const uint32 NumElements = FMath::Max(1, FMath::DivideAndRoundUp(CachePrimitiveAsDynamic.Num(), 32));
@@ -1296,7 +1244,7 @@ FRDGBufferRef FVirtualShadowMapArrayCacheManager::UploadCachePrimitiveAsDynamic(
 }
 
 TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FVirtualShadowMapArrayCacheManager::FindCreateLightCacheEntry(
-	int32 LightSceneId, uint32 ViewUniqueID, uint32 NumShadowMaps, uint32 TypeIdTag)
+	FLightSceneId LightSceneId, uint32 ViewUniqueID, uint32 NumShadowMaps, uint32 TypeIdTag)
 {
 	const FVirtualShadowMapCacheKey CacheKey = { ViewUniqueID, LightSceneId, TypeIdTag };
 
@@ -1316,7 +1264,7 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FVirtualShadowMapArrayCacheManag
 		{
 			// Remove this entry and create a new one below
 			// NOTE: This should only happen for clipmaps currently on cvar changes
-			UE_LOG(LogRenderer, Display, TEXT("Virtual shadow map cache invalidated for light due to clipmap level count change"));
+			UE_LOGF(LogRenderer, Display, "Virtual shadow map cache invalidated for light due to clipmap level count change");
 			CacheEntries.Remove(CacheKey);
 		}
 	}
@@ -1349,7 +1297,7 @@ void FVirtualShadowMapPerLightCacheEntry::OnPrimitiveRendered(const FPrimitiveSc
 	{	
 		bInvalidate = true;
 		bMarkAsDynamic = false;		// Don't mark primitives as dynamic just because they were revealed
-		//UE_LOG(LogRenderer, Display, TEXT("VirtualShadowMapCacheManager: Primitive revealed %d!"), PrimitiveSceneInfo->GetPersistentIndex().Index);
+		//UE_LOGF(LogRenderer, Display, "VirtualShadowMapCacheManager: Primitive revealed %d!", PrimitiveSceneInfo->GetPersistentIndex().Index);
 	}
 
 	if (bInvalidate)
@@ -1390,7 +1338,7 @@ void FVirtualShadowMapArrayCacheManager::UpdateUnreferencedCacheEntries(
 			// Not active this render, but still recent enough to keep it and its pages alive
 			// Reallocate new VSM ID for this frame
 			int32 NumMaps = CacheEntry->ShadowMapEntries.Num();
-			const int32 NextVirtualShadowMapId = VirtualShadowMapArray.AllocateUnreferenced(CacheEntry->bIsDistantLight, NumMaps);
+			const int32 NextVirtualShadowMapId = VirtualShadowMapArray.AllocateUnreferenced(CacheEntry->IsDistantLight(), NumMaps);
 			CacheEntry->UpdateVirtualShadowMapId(NextVirtualShadowMapId);
 			for (int32 Map = 0; Map < NumMaps; ++Map)
 			{
@@ -1412,11 +1360,16 @@ void FVirtualShadowMapArrayCacheManager::UpdateUnreferencedCacheEntries(
 			const int32 PrevVirtualShadowMapId = CacheEntry->GetPrevVirtualShadowMapId();
 			if (PrevVirtualShadowMapId >= 0)
 			{
-				for (int32 Index = 0; Index < CacheEntry->ShadowMapEntries.Num(); ++Index)
+				const int32 BaseId = CacheEntry->GetVirtualShadowMapId();
+				if (ensure(BaseId >= 0))
 				{
-					auto& NextData = CacheEntry->ShadowMapEntries[Index].NextData;
-					NextData.NextVirtualShadowMapId = CacheEntry->GetVirtualShadowMapId() + Index;
-					VirtualShadowMapArray.UpdateNextData(PrevVirtualShadowMapId + Index, NextData);
+					for (int32 Index = 0; Index < CacheEntry->ShadowMapEntries.Num(); ++Index)
+					{
+						auto& NextData = CacheEntry->ShadowMapEntries[Index].NextData;
+						NextData.NextVirtualShadowMapId = BaseId + Index;
+						NextData.Flags |= VSM_NEXT_FLAG_ID_VALID;
+						VirtualShadowMapArray.UpdateNextData(PrevVirtualShadowMapId + Index, NextData);
+					}
 				}
 			}
 		}
@@ -1491,9 +1444,24 @@ void FVirtualShadowMapArrayCacheManager::ExtractFrameData(
 		GraphBuilder.QueueBufferExtraction(VirtualShadowMapArray.NanitePerformanceFeedbackRDG, &PrevBuffers.NanitePerformanceFeedback);
 		GraphBuilder.QueueBufferExtraction(VirtualShadowMapArray.ThrottleBufferRDG, &PrevBuffers.ThrottleBuffer);
 
-		if (IsCacheEnabled())
+		bool bPrefilteredDistantEnabled = VirtualShadowMapArray.PrefilteredDistantPhysicalPagePoolSeparateRDG != nullptr;		
+		if (bPrefilteredDistantEnabled)
+		{
+			GraphBuilder.QueueTextureExtraction(VirtualShadowMapArray.PrefilteredDistantPhysicalPagePoolSeparateRDG, &PrevBuffers.PrevPrefilteredDistantPhysicalPagePoolSeparate);
+		}
+
+		if (bPrefilteredDistantEnabled && VirtualShadowMapArray.PageReceiverMasksRDG)
+		{
+			GraphBuilder.QueueTextureExtraction(VirtualShadowMapArray.PageReceiverMasksRDG, &PrevBuffers.PageReceiverMasks);
+		}
+
+		if (IsCacheEnabled() || bPrefilteredDistantEnabled)
 		{
 			GraphBuilder.QueueBufferExtraction(VirtualShadowMapArray.ProjectionDataRDG, &PrevBuffers.ProjectionData);
+		}
+
+		if (IsCacheEnabled())
+		{
 			GraphBuilder.QueueBufferExtraction(VirtualShadowMapArray.PhysicalPageListsRDG, &PrevBuffers.PhysicalPageLists);
 			GraphBuilder.QueueTextureExtraction(VirtualShadowMapArray.PageRequestFlagsRDG, &PrevBuffers.PageRequestFlags);
 			
@@ -1585,7 +1553,7 @@ void FVirtualShadowMapArrayCacheManager::ExtractStats(FRDGBuilder& GraphBuilder,
 			}
 		}
 
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FVirtualSmCopyStatsCS>();
+		auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FVirtualSmCopyStatsCS>();
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -1625,7 +1593,7 @@ void FVirtualShadowMapArrayCacheManager::ExtractStats(FRDGBuilder& GraphBuilder,
 
 		const uint32 NumRows = Tmp[0];
 
-		UE_LOG(LogRenderer, Log, TEXT("Writing VSM accumulated stats (%d frames) to file '%s'"), NumRows, *FileName);
+		UE_LOGF(LogRenderer, Log, "Writing VSM accumulated stats (%d frames) to file '%ls'", NumRows, *FileName);
 
 		FArchive * FileToLogTo = IFileManager::Get().CreateFileWriter(*FileName, false);
 		ensure(FileToLogTo);
@@ -1712,7 +1680,6 @@ uint32 FVirtualShadowMapArrayCacheManager::GetPhysicalMaxWidth()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FInvalidatePagesParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FPhysicalPageMetaData>, PhysicalPageMetaDataOut)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, OutPageRequestFlags)
 
@@ -1736,6 +1703,7 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInvalidatePagesParameters, InvalidatePagesParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUScene::FInstanceGPULoadBalancer::FShaderParameters, LoadBalancerParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUSceneParameters)
 	END_SHADER_PARAMETER_STRUCT()
 
 	// This is probably fine even in instance list mode
@@ -1753,6 +1721,7 @@ public:
 		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("CS_1D_GROUP_SIZE_X"), Cs1dGroupSizeX);
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
 		FGPUScene::FInstanceGPULoadBalancer::SetShaderDefines(OutEnvironment);
 	}
 };
@@ -1769,7 +1738,7 @@ class FProcessInvalidationQueueGPUCS : public FGlobalShader
 public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInvalidatePagesParameters, InvalidatePagesParameters)
-
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, InvalidationArgs)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, InvalidationQueue)
 		SHADER_PARAMETER(int32, InvalidationQueueMax)
@@ -1797,7 +1766,7 @@ IMPLEMENT_GLOBAL_SHADER(FProcessInvalidationQueueGPUCS, "/Engine/Private/Virtual
 
 void FVirtualShadowMapArrayCacheManager::UpdateCachePrimitiveAsDynamic(FInvalidatingPrimitiveCollector& InvalidatingPrimitiveCollector)
 {
-	//UE_LOG(LogRenderer, Display, TEXT("VirtualShadowMapCacheManager: UpdateCachePrimitiveAsDynamic"));
+	//UE_LOGF(LogRenderer, Display, "VirtualShadowMapCacheManager: UpdateCachePrimitiveAsDynamic");
 
 	const uint32 SceneFrameNumber = Scene.GetFrameNumberRenderThread();
 	const uint32 FramesStaticThreshold = CVarFramesStaticThreshold.GetValueOnRenderThread();
@@ -1822,7 +1791,7 @@ void FVirtualShadowMapArrayCacheManager::UpdateCachePrimitiveAsDynamic(FInvalida
 		CachePrimitiveAsDynamic[PersistentPrimitiveIndex] = false;
 		LastPrimitiveInvalidatedFrame[PersistentPrimitiveIndex] = 0xFFFFFFFF;
 
-		//UE_LOG(LogRenderer, Display, TEXT("VirtualShadowMapCacheManager: Removing primitive %d!"), PersistentPrimitiveIndex);
+		//UE_LOGF(LogRenderer, Display, "VirtualShadowMapCacheManager: Removing primitive %d!", PersistentPrimitiveIndex);
 	}
 
 	// Finally check anything that is currently dynamic to see if it has not invalidated for long enough that
@@ -1871,7 +1840,7 @@ void FVirtualShadowMapArrayCacheManager::UpdateCachePrimitiveAsDynamic(FInvalida
 				// Not much we can do here currently other than ignore it and move on
 				
 				// Disabling log due to build automation spam
-				// UE_LOG(LogRenderer, Display, TEXT("VirtualShadowMapCacheManager: Invalid persistent primitive index %d, age %u!"), PersistentPrimitiveIndex, InvalidationAge);
+				// UE_LOGF(LogRenderer, Display, "VirtualShadowMapCacheManager: Invalid persistent primitive index %d, age %u!", PersistentPrimitiveIndex, InvalidationAge);
 				LastPrimitiveInvalidatedFrame[PersistentPrimitiveIndex] = 0xFFFFFFFF;
 			}
 			// NOTE: This is safe with the current set bit iterator, but should maybe use a temp array for future safety?
@@ -1880,7 +1849,7 @@ void FVirtualShadowMapArrayCacheManager::UpdateCachePrimitiveAsDynamic(FInvalida
 	}
 }
 
-void FVirtualShadowMapArrayCacheManager::ProcessInvalidations(FRDGBuilder& GraphBuilder, FSceneUniformBuffer &SceneUniformBuffer, FInvalidatingPrimitiveCollector& InvalidatingPrimitiveCollector)
+void FVirtualShadowMapArrayCacheManager::ProcessInvalidations(FRDGBuilder& GraphBuilder, FInvalidatingPrimitiveCollector& InvalidatingPrimitiveCollector)
 {
 	if (IsCacheDataAvailable() && PrevUniformParameters.NumShadowMapSlots > 0)
 	{
@@ -1892,7 +1861,7 @@ void FVirtualShadowMapArrayCacheManager::ProcessInvalidations(FRDGBuilder& Graph
 
 		// NOTE: Important that we get some of these parameters (ex. CachePrimitiveAsDynamic) before
 		// we update them as the shader needs to know the previous cache states for invalidation.
-		FInvalidationPassCommon InvalidationPassCommon = GetUniformParametersForInvalidation(GraphBuilder, SceneUniformBuffer);
+		FInvalidationPassCommon InvalidationPassCommon = GetUniformParametersForInvalidation(GraphBuilder);
 
 		// Add invalidations for skeletal meshes, CPU culling changes, dynamic primitives, etc.
 		InvalidatingPrimitiveCollector.AddPrimitivesToInvalidate();
@@ -1918,11 +1887,11 @@ void FVirtualShadowMapArrayCacheManager::ProcessInvalidations(FRDGBuilder& Graph
 	}
 }
 
-void FVirtualShadowMapArrayCacheManager::ProcessRemovedLights(const TBitArray<SceneRenderingAllocator>& RemovedLightMask)
+void FVirtualShadowMapArrayCacheManager::ProcessRemovedLights(const FSceneRendererLightBitArray& RemovedLightMask)
 {
 	for (auto It = CacheEntries.CreateIterator(); It; ++It)
 	{
-		int32 LightSceneId = It->Key.LightSceneId;
+		FLightSceneId LightSceneId = It->Key.LightSceneId;
 		if (RemovedLightMask.IsValidIndex(LightSceneId) && RemovedLightMask[LightSceneId])
 		{
 			It.RemoveCurrent();
@@ -1930,9 +1899,7 @@ void FVirtualShadowMapArrayCacheManager::ProcessRemovedLights(const TBitArray<Sc
 	}
 }
 
-FVirtualShadowMapArrayCacheManager::FInvalidationPassCommon FVirtualShadowMapArrayCacheManager::GetUniformParametersForInvalidation(
-	FRDGBuilder& GraphBuilder,
-	FSceneUniformBuffer &SceneUniformBuffer) const
+FVirtualShadowMapArrayCacheManager::FInvalidationPassCommon FVirtualShadowMapArrayCacheManager::GetUniformParametersForInvalidation(FRDGBuilder& GraphBuilder) const
 {
 	// Construct a uniform buffer based on the previous frame data, reimported into this graph builder
 	FVirtualShadowMapUniformParameters* UniformParameters = GraphBuilder.AllocParameters<FVirtualShadowMapUniformParameters>();
@@ -1958,12 +1925,12 @@ FVirtualShadowMapArrayCacheManager::FInvalidationPassCommon FVirtualShadowMapArr
 		UniformParameters->PerViewData.LightGridData = Uint32SRVDummy;
 		UniformParameters->PerViewData.NumCulledLightsGrid = Uint32SRVDummy;
 		UniformParameters->PerViewData.DirectionalLightIds = Uint32SRVDummy;
+		UniformParameters->BilinearClampedSampler = TStaticSamplerState< SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp >::GetRHI();
 	}
 	
 	FInvalidationPassCommon Result;
 	Result.UniformParameters = UniformParameters;
 	Result.VirtualShadowMapUniformBuffer = GraphBuilder.CreateUniformBuffer(UniformParameters);
-	Result.SceneUniformBuffer = SceneUniformBuffer.GetBuffer(GraphBuilder);
 	return Result;
 }
 
@@ -1974,7 +1941,6 @@ void FVirtualShadowMapArrayCacheManager::SetInvalidateInstancePagesParameters(
 {
 	// TODO: We should make this UBO once and reuse it for all the passes
 	PassParameters->VirtualShadowMap = InvalidationPassCommon.VirtualShadowMapUniformBuffer;
-	PassParameters->Scene = InvalidationPassCommon.SceneUniformBuffer;
 	PassParameters->PhysicalPageMetaDataOut = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(PhysicalPageMetaData));
 	PassParameters->OutPageRequestFlags = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(PrevBuffers.PageRequestFlags));
 
@@ -2004,14 +1970,15 @@ void FVirtualShadowMapArrayCacheManager::ProcessInvalidations(
 	FInvalidateInstancePagesLoadBalancerCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FInvalidateInstancePagesLoadBalancerCS::FParameters>();
 
 	SetInvalidateInstancePagesParameters(GraphBuilder, InvalidationPassCommon, &PassParameters->InvalidatePagesParameters);
+	PassParameters->GPUSceneParameters = Scene.GPUScene.GetShaderParameters(GraphBuilder);
 	Instances.UploadFinalized(GraphBuilder).GetShaderParameters(GraphBuilder, PassParameters->LoadBalancerParameters);
 
 	FInvalidateInstancePagesLoadBalancerCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FInvalidateInstancePagesLoadBalancerCS::FUseHzbDim>(PassParameters->InvalidatePagesParameters.HZBTextureArray != nullptr);
 	
-	auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FInvalidateInstancePagesLoadBalancerCS>(PermutationVector);
+	auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FInvalidateInstancePagesLoadBalancerCS>(PermutationVector);
 
-	//UE_LOG(LogRenderer, Display, TEXT("VirtualShadowMapCacheManager: Invalidation %lu instances!"), Instances.GetTotalNumInstances());
+	//UE_LOGF(LogRenderer, Display, "VirtualShadowMapCacheManager: Invalidation %lu instances!", Instances.GetTotalNumInstances());
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
@@ -2027,7 +1994,7 @@ void FVirtualShadowMapArrayCacheManager::TrimLoggingInfo()
 {
 #if !UE_BUILD_SHIPPING
 	// Remove old items
-	float RealTimeSeconds = float(FGameTime::GetTimeSinceAppStart().GetRealTimeSeconds());
+	float RealTimeSeconds = float(FPlatformTime::Seconds() - GStartTime);
 	LargePageAreaItems = LargePageAreaItems.FilterByPredicate([RealTimeSeconds](const TMap<uint32, FLargePageAreaItem>::ElementType& Element)
 	{
 		return RealTimeSeconds - Element.Value.LastTimeSeen < 5.0f;
@@ -2052,7 +2019,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreLightsUpdate(FRDGBuilder& Gra
 	}
 }
 
-void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms)
+void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
 {
 	SCOPED_NAMED_EVENT(FScene_VirtualShadowCacheUpdate, FColor::Orange);
 
@@ -2101,7 +2068,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& Grap
 		});
 
 		TRACE_INT_VALUE(TEXT("Shadow.Virtual.Cache.PreInvalidationInstances"), InvalidatingPrimitiveCollector.Instances.GetTotalNumInstances());
-		CacheManager.ProcessInvalidations(GraphBuilder, SceneUniforms, InvalidatingPrimitiveCollector);
+		CacheManager.ProcessInvalidations(GraphBuilder, InvalidatingPrimitiveCollector);
 	}
 }
 
@@ -2157,7 +2124,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PostSceneUpdate(FRDGBuilder& Gra
 	PostUpdateChangeSet = &ChangeSet;
 }
 
-void FVirtualShadowMapInvalidationSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms)
+void FVirtualShadowMapInvalidationSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBuilder)
 {
 	// TODO: Separate scope for post-update pass?
 	SCOPED_NAMED_EVENT(FScene_VirtualShadowCacheUpdate, FColor::Orange);
@@ -2186,7 +2153,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& 
 		if (!LoadBalancer.IsEmpty())
 		{
 			FLoadBalancer::FGPUData LoadBalancerGpuData = LoadBalancer.Upload(GraphBuilder);
-			auto ComputeShader = GetGlobalShaderMap(CacheManager.Scene.GetFeatureLevel())->GetShader<FVSMResetInstanceStateCS>();
+			auto ComputeShader = GetGlobalShaderMap(CacheManager.Scene.GetShaderPlatform())->GetShader<FVSMResetInstanceStateCS>();
 
 			FGPUSceneResourceParameters GPUSceneParams = CacheManager.Scene.GPUScene.GetShaderParameters(GraphBuilder);
 
@@ -2221,7 +2188,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& 
 		});
 
 		TRACE_INT_VALUE(TEXT("Shadow.Virtual.Cache.PostInvalidationInstances"), InvalidatingPrimitiveCollector.Instances.GetTotalNumInstances());
-		CacheManager.ProcessInvalidations(GraphBuilder, SceneUniforms, InvalidatingPrimitiveCollector);
+		CacheManager.ProcessInvalidations(GraphBuilder, InvalidatingPrimitiveCollector);
 	}
 	PostUpdateChangeSet = nullptr;
 }
@@ -2366,7 +2333,7 @@ public:
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "Shadow.Virtual.ProcessInvalidationsGPU");
 
-			FVirtualShadowMapArrayCacheManager::FInvalidationPassCommon InvalidationPassCommon = CacheManager.GetUniformParametersForInvalidation(GraphBuilder, SceneRenderer.GetSceneUniforms());
+			FVirtualShadowMapArrayCacheManager::FInvalidationPassCommon InvalidationPassCommon = CacheManager.GetUniformParametersForInvalidation(GraphBuilder);
 		
 			FProcessInvalidationQueueGPUCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FProcessInvalidationQueueGPUCS::FParameters>();
 
@@ -2374,7 +2341,7 @@ public:
 			PassParameters->InvalidationQueue = GraphBuilder.CreateSRV(GPUInvalidationQueueRDG);
 			PassParameters->InvalidationQueueMax =  InvalidationQueueMax;
 			PassParameters->IndirectArgsBuffer = GPUInvalidateInstancesArgsRDG;
-
+			PassParameters->Scene =  SceneRenderer.GetSceneUniforms().GetBuffer(GraphBuilder);
 			CacheManager.SetInvalidateInstancePagesParameters(GraphBuilder, InvalidationPassCommon, &PassParameters->InvalidatePagesParameters);
 
 			FProcessInvalidationQueueGPUCS::FPermutationDomain PermutationVector;

@@ -19,15 +19,20 @@
 #include <sys/statfs.h>
 #include <sys/syscall.h>
 #include <sched.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 
 #include "Android/AndroidPlatformCrashContext.h"
+#include "Android/AndroidStats.h"
 #include "HAL/PlatformMallocCrash.h"
 #include "Android/AndroidJavaMessageBox.h"
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
 
 #include "Misc/Parse.h"
+#include "Misc/ScopeExit.h"
 #include "Internationalization/Regex.h"
 
+#include <android/trace.h>
 #include <android/log.h>
 #if USE_ANDROID_INPUT
 #include <android/keycodes.h>
@@ -37,7 +42,6 @@
 #include <cpu-features.h>
 #include <android_native_app_glue.h>
 #include "Templates/Function.h"
-#include "Android/AndroidStats.h"
 #endif
 
 #include "Misc/CoreDelegates.h"
@@ -62,6 +66,7 @@
 #include "IVulkanDynamicRHI.h"
 #include <vulkan/vulkan_android.h>
 #include "Android/AndroidPlatformProperties.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 #include "AndroidVKQuality.h"
 
@@ -71,6 +76,18 @@ extern int32 GAndroidPackageVersion;
 #else
 #define GAndroidPackageVersion	1
 #endif
+
+#ifndef FORCE_ANDROID_LOG_TO_INFO_LEVEL
+	#define FORCE_ANDROID_LOG_TO_INFO_LEVEL 0
+#endif
+
+// anything using LocalPrint (LowLevelOutputDebugString and therefore more generally, UE_LOG etc) will be sent to logcat via this log level.
+// Note that <= ANDROID_LOG_DEBUG maybe filtered out by VS/AGDE.
+android_LogPriority AndroidDefaultLogPriority()
+{
+	static const bool bPromoteLogLevel = !UE_BUILD_SHIPPING && (FORCE_ANDROID_LOG_TO_INFO_LEVEL || FPlatformMisc::IsDebuggerPresent());
+	return bPromoteLogLevel ? ANDROID_LOG_INFO : ANDROID_LOG_DEBUG;
+}
 
 static int32 GAndroidTraceMarkersEnabled = 0;
 static FAutoConsoleVariableRef CAndroidTraceMarkersEnabled(
@@ -122,16 +139,6 @@ static FAutoConsoleVariableRef CVarAndroidBroadcastIntentData(
 #if STATS || ENABLE_STATNAMEDEVENTS
 int32 FAndroidMisc::TraceMarkerFileDescriptor = -1;
 
-typedef void (*ATrace_beginSection_Type) (const char* sectionName);
-typedef void (*ATrace_endSection_Type) (void);
-typedef bool (*ATrace_isEnabled_Type) (void);
-
-static ATrace_beginSection_Type ATrace_beginSection = NULL;
-static ATrace_endSection_Type ATrace_endSection = NULL;
-static ATrace_isEnabled_Type ATrace_isEnabled = NULL;
-
-static bool bUseNativeSystrace = false;
-
 #endif
 
 // run time compatibility information
@@ -181,6 +188,10 @@ extern FString GFontPathBase;
 
 static char AndroidCpuThermalSensorFileBuf[256] = "";
 
+#if !UE_BUILD_SHIPPING
+bool GDebugConsoleOpen; // has to be non-extern so LaunchAndroid.cpp can link with it
+#endif
+
 static void OverrideCpuThermalSensorFileFromCVar(IConsoleVariable* Var)
 {
 	FString Override = CVarAndroidCPUThermalSensorFilePath.GetValueOnAnyThread();
@@ -193,11 +204,11 @@ static void OverrideCpuThermalSensorFileFromCVar(IConsoleVariable* Var)
 	if (Len < UE_ARRAY_COUNT(AndroidCpuThermalSensorFileBuf))
 	{
 		FCStringAnsi::Strcpy(AndroidCpuThermalSensorFileBuf, TCHAR_TO_ANSI(*Override));
-		UE_LOG(LogAndroid, Display, TEXT("Thermal sensor's filepath was set to `%s`"), *Override);
+		UE_LOGF(LogAndroid, Display, "Thermal sensor's filepath was set to `%ls`", *Override);
 		return;
 	}
 
-	UE_LOG(LogAndroid, Display, TEXT("Thermal sensor's filepath is too long, max path is `%u`"), UE_ARRAY_COUNT(AndroidCpuThermalSensorFileBuf));
+	UE_LOGF(LogAndroid, Display, "Thermal sensor's filepath is too long, max path is `%zu`", UE_ARRAY_COUNT(AndroidCpuThermalSensorFileBuf));
 }
 
 static void InitCpuThermalSensor()
@@ -229,7 +240,7 @@ static void InitCpuThermalSensor()
 				FCStringAnsi::Sprintf(AndroidCpuThermalSensorFileBuf, "/sys/devices/virtual/thermal/thermal_zone%u/temp", Counter);
 			}
 
-			UE_LOG(LogAndroid, Display, TEXT("Detected thermal sensor `%s` at /sys/devices/virtual/thermal/thermal_zone%u/temp"), ANSI_TO_TCHAR(Buf), Counter);
+			UE_LOGF(LogAndroid, Display, "Detected thermal sensor `%ls` at /sys/devices/virtual/thermal/thermal_zone%u/temp", ANSI_TO_TCHAR(Buf), Counter);
 			++Counter;
 		}
 		else
@@ -248,7 +259,7 @@ static void InitCpuThermalSensor()
 		if (FILE* File = fopen(SensorFilePath, "r"))
 		{
 			FCStringAnsi::Strcpy(AndroidCpuThermalSensorFileBuf, SensorFilePath);
-			UE_LOG(LogAndroid, Display, TEXT("Selecting thermal sensor located at `%s`"), *SensorLocations[i]);
+			UE_LOGF(LogAndroid, Display, "Selecting thermal sensor located at `%ls`", *SensorLocations[i]);
 			fclose(File);
 			return;
 		}
@@ -256,11 +267,11 @@ static void InitCpuThermalSensor()
 
 	if (CPUSensorIndex != INVALID_INDEX)
 	{
-		UE_LOG(LogAndroid, Display, TEXT("Selecting thermal sensor located at `%s`"), ANSI_TO_TCHAR(AndroidCpuThermalSensorFileBuf));
+		UE_LOGF(LogAndroid, Display, "Selecting thermal sensor located at `%ls`", ANSI_TO_TCHAR(AndroidCpuThermalSensorFileBuf));
 	}
 	else
 	{
-		UE_LOG(LogAndroid, Display, TEXT("No CPU thermal sensor was detected. To manually override the sensor path set android.CPUThermalSensorFilePath CVar."));
+		UE_LOGF(LogAndroid, Display, "No CPU thermal sensor was detected. To manually override the sensor path set android.CPUThermalSensorFilePath CVar.");
 	}
 }
 
@@ -278,7 +289,7 @@ void FAndroidMisc::RequestExit( bool Force, const TCHAR* CallSite)
 	}
 #endif
 
-	UE_LOG(LogAndroid, Log, TEXT("FAndroidMisc::RequestExit(%i, %s)"), Force,
+	UE_LOGF(LogAndroid, Log, "FAndroidMisc::RequestExit(%i, %ls)", Force,
 		CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
 	if (GLog)
 	{
@@ -345,7 +356,7 @@ void FAndroidMisc::LocalPrint(const TCHAR *Message)
 			}
 		}
 		*WritePtr = '\0';
-		__android_log_print(ANDROID_LOG_DEBUG, "UE", "%ls", MessageBuffer);
+		__android_log_print(AndroidDefaultLogPriority(), "UE", "%ls", MessageBuffer);
 	}
 #endif
 }
@@ -434,7 +445,7 @@ namespace UE::Jni
 			{
 				FGraphEventRef LowPowerTask = FFunctionGraphTask::CreateAndDispatchWhenReady([=]()
 				{
-					UE_LOG(LogAndroid, Display, TEXT("Low Power Mode Changed: %d"), bIsInLowPowerMode);
+					UE_LOGF(LogAndroid, Display, "Low Power Mode Changed: %d", bIsInLowPowerMode);
 					FCoreDelegates::OnLowPowerMode.Broadcast(bIsInLowPowerMode);
 				}, TStatId(), NULL, ENamedThreads::GameThread);	
 			}
@@ -462,7 +473,7 @@ static struct
 
 void InitializeJavaEventReceivers()
 {
-	UE_LOG(LogAndroid, Log, TEXT("InitializeJavaEventReceivers"));
+	UE_LOGF(LogAndroid, Log, "InitializeJavaEventReceivers");
 
 	// Register natives to receive Volume, Battery, Headphones events
 	JNIEnv* JEnv = AndroidJavaEnv::GetJavaEnv();
@@ -481,7 +492,7 @@ void InitializeJavaEventReceivers()
 			jmethodID Method = JEnv->GetStaticMethodID(Clazz, MethodName, "(Landroid/app/Activity;)V");
 			if (Method == 0)
 			{
-				UE_LOG(LogAndroid, Error, TEXT("Can't find method %s of class %s"), ANSI_TO_TCHAR(MethodName), ANSI_TO_TCHAR(ClazzName));
+				UE_LOGF(LogAndroid, Error, "Can't find method %ls of class %ls", ANSI_TO_TCHAR(MethodName), ANSI_TO_TCHAR(ClazzName));
 			}
 			CheckJNIExceptions();
 			return Method;
@@ -492,12 +503,12 @@ void InitializeJavaEventReceivers()
 			JavaEventReceiver.Clazz = AndroidJavaEnv::FindJavaClassGlobalRef(JavaEventReceiver.ClazzName);
 			if (JavaEventReceiver.Clazz == nullptr)
 			{
-				UE_LOG(LogAndroid, Error, TEXT("Can't find class for %s"), ANSI_TO_TCHAR(JavaEventReceiver.ClazzName));
+				UE_LOGF(LogAndroid, Error, "Can't find class for %ls", ANSI_TO_TCHAR(JavaEventReceiver.ClazzName));
 				continue;
 			}
 			if (JNI_OK != JEnv->RegisterNatives(JavaEventReceiver.Clazz, &JavaEventReceiver.Jnim, 1))
 			{
-				UE_LOG(LogAndroid, Error, TEXT("RegisterNatives failed for %s on %s"), ANSI_TO_TCHAR(JavaEventReceiver.ClazzName), ANSI_TO_TCHAR(JavaEventReceiver.Jnim.name));
+				UE_LOGF(LogAndroid, Error, "RegisterNatives failed for %ls on %ls", ANSI_TO_TCHAR(JavaEventReceiver.ClazzName), ANSI_TO_TCHAR(JavaEventReceiver.Jnim.name));
 				CheckJNIExceptions();
 			}
 			JavaEventReceiver.StartReceiver = GetStaticMethod("startReceiver", JavaEventReceiver.Clazz, JavaEventReceiver.ClazzName);
@@ -506,7 +517,7 @@ void InitializeJavaEventReceivers()
 	}
 	else
 	{
-		UE_LOG(LogAndroid, Warning, TEXT("Failed to initialize java event receivers. JNIEnv is not valid."));
+		UE_LOGF(LogAndroid, Warning, "Failed to initialize java event receivers. JNIEnv is not valid.");
 	}
 }
 
@@ -539,7 +550,7 @@ static void StartTraceMarkers()
 {
 	if (FAndroidMisc::TraceMarkerFileDescriptor != -1)
 	{
-		UE_LOG(LogAndroid, Warning, TEXT("Systrace event logging already open."));
+		UE_LOGF(LogAndroid, Warning, "Systrace event logging already open.");
 		return;
 	}
 
@@ -547,11 +558,11 @@ static void StartTraceMarkers()
 	FAndroidMisc::TraceMarkerFileDescriptor = open("/sys/kernel/debug/tracing/trace_marker", O_WRONLY);
 	if (FAndroidMisc::TraceMarkerFileDescriptor == -1)
 	{
-		UE_LOG(LogAndroid, Warning, TEXT("Trace Marker failed to open; systrace support disabled"));
+		UE_LOGF(LogAndroid, Warning, "Trace Marker failed to open; systrace support disabled");
 	}
 	else
 	{
-		UE_LOG(LogAndroid, Display, TEXT("Started systrace events logging."));
+		UE_LOGF(LogAndroid, Display, "Started systrace events logging.");
 	}
 }
 
@@ -562,7 +573,7 @@ static void StopTraceMarkers()
 	{
 		close(FAndroidMisc::TraceMarkerFileDescriptor);
 		FAndroidMisc::TraceMarkerFileDescriptor = -1;
-		UE_LOG(LogAndroid, Display, TEXT("Stopped systrace events logging."));
+		UE_LOGF(LogAndroid, Display, "Stopped systrace events logging.");
 	}
 }
 
@@ -589,43 +600,6 @@ void FAndroidMisc::PlatformInit()
 	extern void AndroidSetupDefaultThreadAffinity();
 	AndroidSetupDefaultThreadAffinity();
 
-#if (STATS || ENABLE_STATNAMEDEVENTS)
-	//Loading NDK libandroid.so atrace functions, available in the android libraries way before NDK headers.
-	void* const LibAndroid = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
-	if (LibAndroid != nullptr)
-	{
-		// Retrieve function pointers from shared object.
-		ATrace_beginSection = reinterpret_cast<ATrace_beginSection_Type>(dlsym(LibAndroid, "ATrace_beginSection"));
-		ATrace_endSection = reinterpret_cast<ATrace_endSection_Type>(dlsym(LibAndroid, "ATrace_endSection"));
-		ATrace_isEnabled = 	reinterpret_cast<ATrace_isEnabled_Type>(dlsym(LibAndroid, "ATrace_isEnabled"));
-	}
-
-	if (!ATrace_beginSection || !ATrace_endSection || !ATrace_isEnabled)
-	{
-		UE_LOG(LogAndroid, Warning, TEXT("Failed to use native systrace functionality."));
-		ATrace_beginSection = nullptr;
-		ATrace_endSection = nullptr;
-		ATrace_isEnabled = nullptr;
-
-		if (FParse::Param(FCommandLine::Get(), TEXT("enablesystrace")))
-		{
-			GAndroidTraceMarkersEnabled = 1;
-		}
-
-		if (GAndroidTraceMarkersEnabled)
-		{
-			StartTraceMarkers();
-		}
-
-		// Watch for CVar update
-		CAndroidTraceMarkersEnabled->SetOnChangedCallback(FConsoleVariableDelegate::CreateStatic(&UpdateTraceMarkersEnable));
-	}
-	else
-	{
-		bUseNativeSystrace = true;
-	}
-#endif
-
 #if USE_ANDROID_JNI && !USE_ANDROID_STANDALONE
 	InitializeJavaEventReceivers();
 	AndroidOnBackgroundBinding = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddStatic(EnableJavaEventReceivers, false);
@@ -633,6 +607,9 @@ void FAndroidMisc::PlatformInit()
 
 	extern void AndroidThunkJava_AddNetworkListener();
 	AndroidThunkJava_AddNetworkListener();
+
+	// Set initial network connection status
+	FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(GetNetworkConnectionType()));
 #endif
 
 	InitCpuThermalSensor();
@@ -640,6 +617,11 @@ void FAndroidMisc::PlatformInit()
 	AndroidScudoMemoryTrace::Init();
 
 	FAndroidPlatformMemory::AndroidMemoryProbeStart();
+
+	CSV_METADATA( TEXT("Android_BuildNumber"), *GetDeviceBuildNumber() );
+	CSV_METADATA( TEXT("Android_DeviceMake"),  *GetDeviceMake() );
+	CSV_METADATA( TEXT("Android_DeviceModel"), *GetDeviceModel() );
+	CSV_METADATA( TEXT("Android_Version"), *GetAndroidVersion() );
 }
 
 extern void AndroidThunkCpp_DismissSplashScreen();
@@ -704,12 +686,6 @@ void FAndroidMisc::PlatformHandleSplashScreen(bool ShowSplashScreen)
 #endif
 }
 
-void FAndroidMisc::GetEnvironmentVariable(const TCHAR* VariableName, TCHAR* Result, int32 ResultLength)
-{
-	*Result = 0;
-	// @todo Android : get environment variable.
-}
-
 FString FAndroidMisc::GetEnvironmentVariable(const TCHAR* VariableName)
 {
 	// @todo Android : get environment variable.
@@ -734,6 +710,11 @@ const TCHAR* FAndroidMisc::GetSystemErrorMessage(TCHAR* OutBuffer, int32 BufferC
 		*OutBuffer = TEXT('\0');
 	}
 	return OutBuffer;
+}
+
+uint32 FAndroidMisc::GetLastError()
+{
+	return (uint32)errno;
 }
 
 EAppReturnType::Type FAndroidMisc::MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption )
@@ -902,6 +883,26 @@ bool FAndroidMisc::DeleteStoredSection(const FString& InStoreId, const FString& 
 	return FGenericPlatformMisc::DeleteStoredSection(InStoreId, InSectionName);
 }
 
+FString FAndroidMisc::GetBillingConfigCountryCode()
+{
+#if USE_ANDROID_JNI
+	extern FString AndroidThunkJava_IapGetBillingCountryCode();
+	return AndroidThunkJava_IapGetBillingCountryCode(); 
+#else
+	return FString();
+#endif
+}
+
+bool FAndroidMisc::GetIsAlternativeBillingOnlyAvailable()
+{
+#if USE_ANDROID_JNI
+	extern bool AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable();
+	return AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable();
+#else
+	return true;
+#endif
+}
+
 bool FAndroidMisc::UseRenderThread()
 {
 	// if we in general don't want to use the render thread due to commandline, etc, then don't
@@ -923,7 +924,7 @@ bool FAndroidMisc::UseRenderThread()
 	// tested with lg optimus 2x and motorola xoom
 	// come back and revisit this later
 	// https://code.google.com/p/android/issues/detail?id=32636
-	if (FAndroidMisc::GetGPUFamily() == FString(TEXT("NVIDIA Tegra")) && FPlatformMisc::NumberOfCores() <= 2 && FAndroidMisc::GetGLVersion().StartsWith(TEXT("OpenGL ES 2.")))
+	if (FAndroidMisc::GetGPUFamily() == FString("NVIDIA Tegra") && FPlatformMisc::NumberOfCores() <= 2 && FAndroidMisc::GetGLVersion().StartsWith(TEXT("OpenGL ES 2.")))
 	{
 		return false;
 	}
@@ -935,13 +936,13 @@ bool FAndroidMisc::UseRenderThread()
 	}
 
 	// there is an issue with presenting the buffer on kindle fire (1st gen) with multiple threads using opengl
-	if (FAndroidMisc::GetDeviceModel() == FString(TEXT("Kindle Fire")))
+	if (FAndroidMisc::GetDeviceModel() == FString("Kindle Fire"))
 	{
 		return false;
 	}
 
 	// there is an issue with swapbuffer ordering on startup on samsung s3 mini with multiple threads using opengl
-	if (FAndroidMisc::GetDeviceModel() == FString(TEXT("GT-I8190L")))
+	if (FAndroidMisc::GetDeviceModel() == FString("GT-I8190L"))
 	{
 		return false;
 	}
@@ -968,7 +969,7 @@ int32 FAndroidMisc::NumberOfCores()
 			CalculatedNumberOfCores = CPU_COUNT(&cpuset);
 		}
 
-		UE_LOG(LogTemp, Log, TEXT("%d cores and %d assignable cores"), NumberOfCores, CalculatedNumberOfCores);
+		UE_LOGF(LogTemp, Log, "%d cores and %d assignable cores", NumberOfCores, CalculatedNumberOfCores);
 	}
 
 	return !CalculatedNumberOfCores ? NumberOfCores : CalculatedNumberOfCores;
@@ -997,15 +998,9 @@ FAndroidMisc::FCPUState& FAndroidMisc::GetCPUState(){
 		}
 
 		while (fgets(Buffer, 100, FileHandle)) {
-#if PLATFORM_64BITS
 			sscanf(Buffer, "%5s %8lu %8lu %8lu %8lu %8lu %8lu %8lu", CurrentCPUState.Name,
 				&UserTime, &NiceTime, &SystemTime, &IdleTime, &IOWaitTime, &IRQTime,
 				&SoftIRQTime);
-#else
-			sscanf(Buffer, "%5s %8llu %8llu %8llu %8llu %8llu %8llu %8llu", CurrentCPUState.Name,
-				&UserTime, &NiceTime, &SystemTime, &IdleTime, &IOWaitTime, &IRQTime,
-				&SoftIRQTime);
-#endif
 
 			if (0 == strncmp(CurrentCPUState.Name, "cpu", 3)) {
 				Index = CurrentCPUState.Name[3] - '0';
@@ -1076,14 +1071,10 @@ static int SysGetRandomSupported = -1;
 
 // Check known platforms if SYS_getrandom isn't defined
 #if !defined(SYS_getrandom)
-	#if PLATFORM_CPU_X86_FAMILY && PLATFORM_64BITS
+	#if PLATFORM_CPU_X86_FAMILY
 		#define SYS_getrandom 318
-	#elif PLATFORM_CPU_X86_FAMILY && !PLATFORM_64BITS
-		#define SYS_getrandom 355
-	#elif PLATFORM_CPU_ARM_FAMILY && PLATFORM_64BITS
+	#elif PLATFORM_CPU_ARM_FAMILY
 		#define SYS_getrandom 278
-	#elif PLATFORM_CPU_ARM_FAMILY && !PLATFORM_64BITS
-		#define SYS_getrandom 384
 	#endif
 #endif // !defined(SYS_getrandom)
 
@@ -1197,7 +1188,7 @@ void DefaultCrashHandler(const FAndroidCrashContext& Context)
 
 		// Walk the stack and dump it to the allocated memory.
 		FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 0, Context.Context);
-		UE_LOG(LogAndroid, Error, TEXT("\n%s\n"), ANSI_TO_TCHAR(StackTrace));
+		UE_LOGF(LogAndroid, Error, "\n%ls\n", ANSI_TO_TCHAR(StackTrace));
 
 		if (GLog)
 		{
@@ -1513,7 +1504,7 @@ protected:
 		for (int32 i = 0; i < NumTargetSignals; ++i)
 		{
 			int result = sigaction(TargetSignals[i], &Action, &PrevActions[i]);
-			UE_CLOG(result != 0, LogAndroid, Error, TEXT("sigaction(%d) failed to set: %d, errno = %x "), i, result, errno);
+			UE_CLOGF(result != 0, LogAndroid, Error, "sigaction(%d) failed to set: %d, errno = %x ", i, result, errno);
 		}
 		PreviousSignalHandlersValid = true;
 	}
@@ -1525,7 +1516,7 @@ protected:
 			for (int32 i = 0; i < NumTargetSignals; ++i)
 			{
 				int result = sigaction(TargetSignals[i], &PrevActions[i], NULL);
-				UE_CLOG(result != 0, LogAndroid, Error, TEXT("sigaction(%d) failed to set prev action: %d, errno = %x "), i, result, errno);
+				UE_CLOGF(result != 0, LogAndroid, Error, "sigaction(%d) failed to set prev action: %d, errno = %x ", i, result, errno);
 			}
 			PreviousSignalHandlersValid = false;
 		}
@@ -1607,7 +1598,7 @@ void FAndroidMisc::TriggerCrashHandler(ECrashContextType InType, const TCHAR* In
 void FAndroidMisc::SetCrashHandler(void(*CrashHandler)(const FGenericCrashContext& Context))
 {
 #if ANDROID_HAS_RTSIGNALS
-	UE_LOG(LogAndroid, Log, TEXT("Setting Crash Handler = %p"), CrashHandler);
+	UE_LOGF(LogAndroid, Log, "Setting Crash Handler = %p", CrashHandler);
 
 	GCrashHandlerPointer = CrashHandler;
 
@@ -1679,6 +1670,8 @@ extern void AndroidThunkCpp_RegisterForRemoteNotifications();
 extern void AndroidThunkCpp_UnregisterForRemoteNotifications();
 extern bool AndroidThunkCpp_IsAllowedRemoteNotifications();
 
+extern void AndroidThunkCpp_OnAudioFocusChangedListenersUpdated(bool bInHasListeners);
+
 void FAndroidMisc::RegisterForRemoteNotifications()
 {
 #if USE_ANDROID_JNI
@@ -1701,6 +1694,37 @@ bool FAndroidMisc::IsAllowedRemoteNotifications()
 	return false;
 #endif
 }
+
+FDelegateHandle FAndroidMisc::RegisterAudioFocusChangedEventListener(const FOnAudioFocusChangedDelegate Callback)
+{
+	if (!FCoreDelegates::AudioFocusChangedDelegate.IsBound())
+	{
+		AndroidThunkCpp_OnAudioFocusChangedListenersUpdated(true);
+	}
+	return FCoreDelegates::AudioFocusChangedDelegate.Add(Callback);
+}
+
+void FAndroidMisc::UnregisterAudioFocusChangedEventListener(const FDelegateHandle DelegateHandle)
+{
+	FCoreDelegates::AudioFocusChangedDelegate.Remove(DelegateHandle);
+	if (!FCoreDelegates::AudioFocusChangedDelegate.IsBound())
+	{
+		AndroidThunkCpp_OnAudioFocusChangedListenersUpdated(false);
+	}
+}
+
+#if USE_ANDROID_JNI
+void JNICALL UE::Jni::FGameActivity::nativeOnAudioFocusChanged(JNIEnv* jenv, jobject thiz, jint FocusChange)
+{
+	if (FTaskGraphInterface::IsRunning())
+	{
+		FFunctionGraphTask::CreateAndDispatchWhenReady([FocusChange]()
+		{
+			FCoreDelegates::AudioFocusChangedDelegate.Broadcast(static_cast<EAndroidAudioFocusChange>(FocusChange) == EAndroidAudioFocusChange::Gain);
+		}, TStatId(), NULL, ENamedThreads::GameThread);
+	}
+}
+#endif
 
 static FString PendingProtocolActivationUri;
 static void HandleNewIntentUri_GameThread()
@@ -1758,7 +1782,7 @@ TArray<uint8> FAndroidMisc::GetSystemFontBytes()
 {
 #if USE_ANDROID_FILE
 	TArray<uint8> FontBytes;
-	static FString FullFontPath = GFontPathBase + FString(TEXT("DroidSans.ttf"));
+	static FString FullFontPath = GFontPathBase + FString("DroidSans.ttf");
 	FFileHelper::LoadFileToArray(FontBytes, *FullFontPath);
 	return FontBytes;
 #else 
@@ -1857,7 +1881,7 @@ bool FAndroidMisc::FileExistsInPlatformPackage(const FString& RelativePath)
 #if USE_ANDROID_JNI
 	if (!FPathViews::IsRelativePath(RelativePath))
 	{
-		UE_LOG(LogAndroid, Warning, TEXT("FileExistsInPlatformPackage: expected a relative path, but received %s"), *RelativePath);
+		UE_LOGF(LogAndroid, Warning, "FileExistsInPlatformPackage: expected a relative path, but received %ls", *RelativePath);
 		return false;
 	}
 
@@ -1882,7 +1906,7 @@ void FAndroidMisc::SetVersionInfo( FString InAndroidVersion, int32 InTargetSDKVe
 	DeviceBuildNumber = InDeviceBuildNumber;
 	OSLanguage = InOSLanguage;
 	ProductName = InProductName;
-	UE_LOG(LogAndroid, Display, TEXT("Android Version: %s, Make: %s, Model: %s, BuildNumber: %s, Language: %s, Product name: %s"), *AndroidVersion, *DeviceMake, *DeviceModel, *DeviceBuildNumber, *OSLanguage, ProductName.IsEmpty() ? TEXT("[not set]") : *ProductName);
+	UE_LOGF(LogAndroid, Display, "Android Version: %ls, Make: %ls, Model: %ls, BuildNumber: %ls, Language: %ls, Product name: %ls", *AndroidVersion, *DeviceMake, *DeviceModel, *DeviceBuildNumber, *OSLanguage, ProductName.IsEmpty() ? TEXT("[not set]") : *ProductName);
 }
 
 const FString FAndroidMisc::GetAndroidVersion()
@@ -2070,7 +2094,7 @@ static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 
 	if (!vkCreateInstance || !vkDestroyInstance || !vkEnumeratePhysicalDevices || !vkGetPhysicalDeviceProperties || !vkEnumerateDeviceExtensionProperties)
 	{
-		UE_LOG(LogAndroid, Log, TEXT("Vulkan not supported: vkCreateInstance: 0x%p, vkDestroyInstance: 0x%p, vkEnumeratePhysicalDevices: 0x%p, vkGetPhysicalDeviceProperties: 0x%p, vkEnumerateDeviceExtensionProperties: 0x%p"), vkCreateInstance, vkDestroyInstance, vkEnumeratePhysicalDevices, vkGetPhysicalDeviceProperties, vkEnumerateDeviceExtensionProperties);
+		UE_LOGF(LogAndroid, Log, "Vulkan not supported: vkCreateInstance: 0x%p, vkDestroyInstance: 0x%p, vkEnumeratePhysicalDevices: 0x%p, vkGetPhysicalDeviceProperties: 0x%p, vkEnumerateDeviceExtensionProperties: 0x%p", vkCreateInstance, vkDestroyInstance, vkEnumeratePhysicalDevices, vkGetPhysicalDeviceProperties, vkEnumerateDeviceExtensionProperties);
 		return EDeviceVulkanSupportStatus::NotSupported;
 	}
 
@@ -2154,7 +2178,7 @@ static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 			
 			for (int32 i = 0; i < ExtensionProps.Num(); ++i)
 			{
-				UE_LOG(LogAndroid, Log, TEXT("Checking extension: %s."), ANSI_TO_TCHAR(ExtensionProps[i].extensionName));
+				UE_LOGF(LogAndroid, Log, "Checking extension: %ls.", ANSI_TO_TCHAR(ExtensionProps[i].extensionName));
 				if (!FCStringAnsi::Strcmp(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME, ExtensionProps[i].extensionName))
 				{
 					bHasVKGoogleDisplayTiming = true;
@@ -2166,7 +2190,7 @@ static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 		{
 			vkDestroyInstance(Instance, nullptr);
 
-			UE_LOG(LogAndroid, Log, TEXT("Vulkan not supported, cannot find VK_GOOGLE_display_timing extension."));
+			UE_LOGF(LogAndroid, Log, "Vulkan not supported, cannot find VK_GOOGLE_display_timing extension.");
 			return EDeviceVulkanSupportStatus::NotSupported;
 		}
 	}
@@ -2199,7 +2223,7 @@ bool FAndroidMisc::HasVulkanDriverSupport()
 		void* VulkanLib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
 		if (VulkanLib != nullptr)
 		{
-			UE_LOG(LogAndroid, Log, TEXT("Vulkan library detected, checking for available driver"));
+			UE_LOGF(LogAndroid, Log, "Vulkan library detected, checking for available driver");
 
 			// if Nougat, we can check the Vulkan version
 			if (FAndroidMisc::GetAndroidBuildVersion() >= 24)
@@ -2222,17 +2246,17 @@ bool FAndroidMisc::HasVulkanDriverSupport()
 
 			if (VulkanSupport == EDeviceVulkanSupportStatus::Supported)
 			{
-				UE_LOG(LogAndroid, Log, TEXT("VulkanRHI is available, Vulkan capable device detected."));
+				UE_LOGF(LogAndroid, Log, "VulkanRHI is available, Vulkan capable device detected.");
 				return true;
 			}
 			else
 			{
-				UE_LOG(LogAndroid, Log, TEXT("Vulkan driver NOT available."));
+				UE_LOGF(LogAndroid, Log, "Vulkan driver NOT available.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogAndroid, Log, TEXT("Vulkan library NOT detected."));
+			UE_LOGF(LogAndroid, Log, "Vulkan library NOT detected.");
 		}
 	}
 #endif
@@ -2295,19 +2319,19 @@ bool FAndroidMisc::IsVulkanAvailable()
 
 			if (!FModuleManager::Get().ModuleExists(TEXT("VulkanRHI")))
 			{
-				UE_LOG(LogAndroid, Log, TEXT("Vulkan not available as VulkanRHI not present."));
+				UE_LOGF(LogAndroid, Log, "Vulkan not available as VulkanRHI not present.");
 			}
 			else if (!(bSupportsVulkan || bSupportsVulkanSM5))
 			{
-				UE_LOG(LogAndroid, Log, TEXT("Vulkan not available as project packaged without bSupportsVulkan or bSupportsVulkanSM5."));
+				UE_LOGF(LogAndroid, Log, "Vulkan not available as project packaged without bSupportsVulkan or bSupportsVulkanSM5.");
 			}
 			else if (bVulkanDisabledCmdLine)
 			{
-				UE_LOG(LogAndroid, Log, TEXT("Vulkan API detection is disabled by a command line option."));
+				UE_LOGF(LogAndroid, Log, "Vulkan API detection is disabled by a command line option.");
 			}
             else if (!bDetectVulkanByDefault && !bDetectVulkanCmdLine)
 			{
-				UE_LOG(LogAndroid, Log, TEXT("Vulkan available but detection disabled by bDetectVulkanByDefault=False in AndroidRuntimeSettings. Use -detectvulkan to override."));
+				UE_LOGF(LogAndroid, Log, "Vulkan available but detection disabled by bDetectVulkanByDefault=False in AndroidRuntimeSettings. Use -detectvulkan to override.");
 			}
 			else
 			{
@@ -2337,20 +2361,20 @@ bool FAndroidMisc::ShouldUseVulkan()
 		if (bVulkanAvailable && !bVulkanDisabledCVar)
 		{
 			CachedShouldUseVulkan = 1;
-			UE_LOG(LogAndroid, Log, TEXT("VulkanRHI will be used!"));
+			UE_LOGF(LogAndroid, Log, "VulkanRHI will be used!");
 		}
 		else
 		{
-			UE_LOG(LogAndroid, Log, TEXT("VulkanRHI will NOT be used:"));
+			UE_LOGF(LogAndroid, Log, "VulkanRHI will NOT be used:");
 			if (!bVulkanAvailable)
 			{
-				UE_LOG(LogAndroid, Log, TEXT(" ** Vulkan support is not available (Driver, RHI or shaders are missing, or disabled by cmdline, see above logging for details)"));
+				UE_LOGF(LogAndroid, Log, " ** Vulkan support is not available (Driver, RHI or shaders are missing, or disabled by cmdline, see above logging for details)");
 			}
 			if (bVulkanDisabledCVar)
 			{
-				UE_LOG(LogAndroid, Log, TEXT(" ** Vulkan is disabled via console variable."));
+				UE_LOGF(LogAndroid, Log, " ** Vulkan is disabled via console variable.");
 			}
-			UE_LOG(LogAndroid, Log, TEXT("OpenGL ES will be used."));
+			UE_LOGF(LogAndroid, Log, "OpenGL ES will be used.");
 		}
 	}
 
@@ -2373,15 +2397,15 @@ bool FAndroidMisc::ShouldUseDesktopVulkan()
 		if (bVulkanSM5Enabled && !bVulkanSM5Disabled)
 		{
 			CachedShouldUseDesktopVulkan = 1;
-			UE_LOG(LogAndroid, Log, TEXT("Vulkan SM5 RHI will be used!"));
+			UE_LOGF(LogAndroid, Log, "Vulkan SM5 RHI will be used!");
 		}
 		else if(bVulkanSM5Disabled)
 		{
-			UE_LOG(LogAndroid, Log, TEXT("Vulkan SM5 is available but disabled for this device."));
+			UE_LOGF(LogAndroid, Log, "Vulkan SM5 is available but disabled for this device.");
 		}
 		else if (!bVulkanSM5Enabled)
 		{
-			UE_LOG(LogAndroid, Log, TEXT("** Vulkan SM5 support is not available (Driver, RHI or shaders are missing, or disabled by cmdline, see above logging for details)"));
+			UE_LOGF(LogAndroid, Log, "** Vulkan SM5 support is not available (Driver, RHI or shaders are missing, or disabled by cmdline, see above logging for details)");
 		}
 	}
 
@@ -2434,15 +2458,15 @@ bool FAndroidMisc::IsExternalMemoryAndroidHardwareBufferExtensionLoaded()
 		// Consider replace the following check by using PhysicalDeviceFeatures.Core_1_1.samplerYcbcrConversion
 		if (!LoadedDeviceExtensions.Find(FAnsiString(VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME)))
 		{
-			UE_LOG(LogAndroid, Log, TEXT("VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION is not available!"));
+			UE_LOGF(LogAndroid, Log, "VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION is not available!");
 		}
 		else if (!LoadedDeviceExtensions.Find(FAnsiString(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME)))
 		{
-			UE_LOG(LogAndroid, Log, TEXT("VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION is not available!"));
+			UE_LOGF(LogAndroid, Log, "VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION is not available!");
 		}
 		else
 		{
-			UE_LOG(LogAndroid, Log, TEXT("VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION is loaded."));
+			UE_LOGF(LogAndroid, Log, "VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION is loaded.");
 			return true;
 		}
 	}
@@ -2450,25 +2474,294 @@ bool FAndroidMisc::IsExternalMemoryAndroidHardwareBufferExtensionLoaded()
 	return false;
 }
 
-static UE::FEventCount AvailableConfigRuleVarsEvent;
 static std::atomic_bool bConfigRulesReady = false;
 
 const TMap<FString, FString>& FAndroidMisc::GetConfigRuleVars()
 {
-	if (!bConfigRulesReady)
+	if (!ensure(bConfigRulesReady))
 	{
-		UE::FEventCountToken Token = AvailableConfigRuleVarsEvent.PrepareWait();
-
-		if (!bConfigRulesReady)
-		{
-			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("thread waiting for configrules to be set"));
-			AvailableConfigRuleVarsEvent.Wait(Token);
-			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("done thread waiting for configrules to be set"));
-		}
+		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Configrule vars requested too early. Using empty data."));
+		// If you encounter this, change the call to use 'static FUtf8StringView blah = GetConfigRulesVariableAsUtf8("blah");'
+		static TMap<FString, FString> EmptyCvars;
+		return EmptyCvars;
 	}
 	
 	// ConfigRuleVars are read-only from here on.
 	return ConfigRulesVariables;
+}
+
+namespace AndroidPlatformMisc
+{
+	// Fills Buffer with the human-readable string for Error via strerror.
+	// Returns "" if Error is 0.
+	static const TCHAR* GetErrnoString(int Error, TCHAR (&Buffer)[256])
+	{
+		if (Error == 0)
+		{
+			Buffer[0] = TEXT('\0');
+		}
+		else
+		{
+			FCString::Snprintf(Buffer, UE_ARRAY_COUNT(Buffer), TEXT("%hs"), strerror(Error));
+		}
+		return Buffer;
+	}
+
+ 	static UE::FSharedMutex EarlyConfigRuleReaderLock;
+
+	class FEarlyConfigRuleReader
+	{
+		static constexpr double SocketReadTimeoutS = 1.5;
+		
+		// \0 denotes abstract unix domain socket name.
+		// This matches java side EarlyConfigrulesSetup in game activity.
+		// java local sockets bind to the abstract domain.
+		static constexpr char SocketName[] = "\0ue.earlyconfigrules";
+		static inline UTF8CHAR EarlyConfRuleBuff[16384] = { 0 };
+		static inline int EarlyConfRuleBuffSize = 0;
+
+		void SetBuffer(const TArrayView<UTF8CHAR> Buff)
+		{
+			// the buffer should only ever be set one time, therefore no memzero required.
+			if(Buff.NumBytes() <= sizeof(EarlyConfRuleBuff))
+			{
+				FMemory::Memcpy(EarlyConfRuleBuff, Buff.GetData(), Buff.NumBytes());
+				EarlyConfRuleBuffSize = Buff.NumBytes();
+			}
+			else
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FEarlyConfigRuleReader: Failed to set configrules from buffer of size %d, buffer would overflow. (max size %zu)"), Buff.NumBytes(), sizeof(EarlyConfRuleBuff));
+			}
+		}
+
+		void ReadConfigRulesFromSocket()
+		{
+			FPlatformMisc::BeginNamedEvent(FColor(0), TEXT("Start config reader"));
+			ON_SCOPE_EXIT
+			{
+				FPlatformMisc::EndNamedEvent();
+			};
+
+			double t0 = FPlatformTime::Seconds();
+			double tConnected = 0, tVerified = 0, tReceived = 0;
+			int listenfd = socket(AF_UNIX, SOCK_STREAM, 0);
+			TCHAR ErrBuf[256];
+			if (listenfd < 0)
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FEarlyConfigRuleReader: Failed. socket open failed (%d) %s"), errno, GetErrnoString(errno, ErrBuf));
+				return;
+			}
+
+			ON_SCOPE_EXIT
+			{
+				close(listenfd);
+			};
+
+			struct sockaddr_un addr = { 0 };
+			addr.sun_family = AF_UNIX;
+			// size-1 because abstract socket names are *not* null terminated
+			memcpy(addr.sun_path, SocketName, sizeof(SocketName) - 1);
+
+			int result = -1;
+			while ((FPlatformTime::Seconds() - t0) < SocketReadTimeoutS)
+			{
+				result = connect(listenfd, (struct sockaddr*)&addr, sizeof(addr.sun_family) + sizeof(SocketName) - 1);
+				if (result == 0)
+				{
+					break;
+				}
+
+				if (errno == ECONNREFUSED || errno == ENOENT)
+				{
+					// socket not created yet?
+					FPlatformProcess::SleepNoStats(0.001f);
+				}
+				else
+				{
+					// any other error == failed.
+					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FEarlyConfigRuleReader: Failed. socket connect failed (%d) %s"), errno, GetErrnoString(errno, ErrBuf));
+					return;
+				}
+			}
+
+			if (result != 0)
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FEarlyConfigRuleReader: Failed. Timeout when waiting for early rules. %fs)"), (float)(FPlatformTime::Seconds() - t0));
+				return;
+			}
+
+			tConnected = FPlatformTime::Seconds();
+
+			// Abstract Unix sockets are globally visible. Verify the peer UID matches our own
+			// to reject connections from other apps. UID is sufficient on Android as each app
+			// has a unique UID; processes sharing our UID (e.g. app child services) already
+			// have equivalent access to our files and SharedPreferences.
+			// SO_PEERCRED is kernel-populated and cannot be spoofed.
+			struct ucred peercred = {};
+			socklen_t credlen = sizeof(peercred);
+			if (getsockopt(listenfd, SOL_SOCKET, SO_PEERCRED, &peercred, &credlen) != 0)
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FEarlyConfigRuleReader: Failed to get peer credentials (%d) %s"), errno, GetErrnoString(errno, ErrBuf));
+				return;
+			}
+			if (peercred.uid != static_cast<uid_t>(getuid()))
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FEarlyConfigRuleReader: Rejecting socket - peer UID %d does not match ours %d"), peercred.uid, getuid());
+				return;
+			}
+
+			tVerified = FPlatformTime::Seconds();
+
+			// set the timeout for recv to use the remaining time, keep a floor of 100ms incase we actually do have something ready.
+			double RemainingTime = FMath::Max(0.1, SocketReadTimeoutS - (FPlatformTime::Seconds() - t0));
+			struct timeval tv = { 0 };
+			tv.tv_sec = (time_t)(RemainingTime);
+			tv.tv_usec = ((time_t)(RemainingTime *1000)-((time_t)(RemainingTime) * 1000)) *1000;
+			if (setsockopt(listenfd, SOL_SOCKET, SO_RCVTIMEO, (char*)&tv, sizeof(tv)))
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FEarlyConfigRuleReader: Failed to set socket recv timeout (%d) %s"), errno, GetErrnoString(errno, ErrBuf));
+			}
+
+			bool bReading = true;
+			do
+			{
+				int Remaining = sizeof(EarlyConfRuleBuff) - EarlyConfRuleBuffSize;
+				if (Remaining <= 0)
+				{
+					// test for more, do not accept truncated results.
+					char TestFomo;
+					if (recv(listenfd, &TestFomo, sizeof(TestFomo), MSG_DONTWAIT) == 1)
+					{
+						// failed, buffer would overflow.
+						EarlyConfRuleBuffSize = 0;
+						FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FEarlyConfigRuleReader: Failed. Rejecting early configrules data. Buffer would overflow."));
+					}
+					bReading = false;
+					break;
+				}
+				int readamount = recv(listenfd, EarlyConfRuleBuff + EarlyConfRuleBuffSize, Remaining, 0);
+				if (readamount > 0)
+				{
+					EarlyConfRuleBuffSize += readamount;
+				}
+				else if (readamount == 0)
+				{
+					// socket closed. all done.
+					bReading = false;
+				}
+				else if (errno != EINTR)
+				{
+					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FEarlyConfigRuleReader: Failed to receive (%d) %s"), errno, GetErrnoString(errno, ErrBuf));
+					EarlyConfRuleBuffSize = 0;
+					bReading = false;
+				}
+			} while (bReading);
+
+			tReceived = FPlatformTime::Seconds();
+
+			if (EarlyConfRuleBuffSize > 0)
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FEarlyConfigRuleReader: Success. %d bytes, connect=%.1fms verify=%.1fms recv=%.1fms total=%.1fms"),
+					EarlyConfRuleBuffSize,
+					(float)(tConnected - t0) * 1000.0f,
+					(float)(tVerified - tConnected) * 1000.0f,
+					(float)(tReceived - tVerified) * 1000.0f,
+					(float)(tReceived - t0) * 1000.0f);
+			}
+			else
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FEarlyConfigRuleReader: Failed. Did not receive early configrules (%d) %s"), errno, GetErrnoString(errno, ErrBuf));
+			}
+		}
+
+	public:
+
+		FEarlyConfigRuleReader(const TArrayView<UTF8CHAR> Utf8Buff)
+		{
+			// if we have a buffer then avoid waiting for sockets.
+			if (Utf8Buff.IsEmpty())
+			{
+				ReadConfigRulesFromSocket();
+			}
+			else
+			{
+				SetBuffer(Utf8Buff);
+			}
+		}
+
+		// If the socket failed (timeout etc) then an attempt is made to populate during nativeSetConfigRules.
+		// returns true if the buffer was set.
+		// because this is called outside of the static constructor we must use EarlyConfigRuleReaderLock.
+		bool SetBufferIfEmpty(const TArrayView<UTF8CHAR> Buff)
+		{
+ 			UE::TUniqueLock Lock(EarlyConfigRuleReaderLock);
+			if (EarlyConfRuleBuffSize == 0 && Buff.NumBytes() <= sizeof(EarlyConfRuleBuff))
+			{
+				SetBuffer(Buff);
+				return true;
+			}
+			return false;
+		}
+
+		// This is safe as the buffer is forever RO once set.
+		bool GetBuffer(const UTF8CHAR*& BufferOUT, int& BufferSizeOUT) const
+		{
+ 			UE::TSharedLock Lock(EarlyConfigRuleReaderLock);
+			if (EarlyConfRuleBuffSize > 0)
+			{
+				BufferOUT = &EarlyConfRuleBuff[0];
+				BufferSizeOUT = EarlyConfRuleBuffSize;
+				return true;
+			}
+			return false;
+		}
+	};
+
+	// on the first call we will either wait for a socket or use the supplied buffer.
+	// this avoids slower socket path if we get to nativeSetConfigRules first.
+	static FEarlyConfigRuleReader& GetConfigRuleReader(const TArrayView<UTF8CHAR> Utf8Buff = TArrayView<UTF8CHAR>())
+	{
+		static FEarlyConfigRuleReader EarlyConfigRuleReader(Utf8Buff);
+		return EarlyConfigRuleReader;
+	}
+} // namespace AndroidPlatformMisc
+
+// Note: This is a linear search through the buffer. 
+// TODO: cache the stringviews once the allocator is available.
+const FUtf8StringView FAndroidMisc::GetConfigRulesVariableAsUtf8(const FUtf8StringView Key)
+{
+	AndroidPlatformMisc::FEarlyConfigRuleReader& EarlyConfigRuleReader = AndroidPlatformMisc::GetConfigRuleReader();
+
+	UTF8CHAR const* BuffString;
+	int BuffSize;
+	if (EarlyConfigRuleReader.GetBuffer(BuffString, BuffSize))
+	{
+		FUtf8StringView FoundKey;
+		for (int Position = 0; Position<BuffSize;)
+		{
+			uint8 StrSize = BuffString[Position++];
+			// check we have space to read the string.
+			if (StrSize + Position > BuffSize)
+			{
+				break;
+			}
+			FUtf8StringView FoundStr(&BuffString[Position], StrSize);
+			if (!FoundKey.GetData())
+			{
+				FoundKey = FoundStr;
+			}
+			else
+			{
+				if (FoundKey.Equals(Key))
+				{
+					return FoundStr;
+				}
+				FoundKey.Reset();
+			}
+			Position += StrSize;
+		}
+	}
+	return FUtf8StringView();
 }
 
 bool FAndroidMisc::AllowThreadHeartBeat()
@@ -2491,20 +2784,67 @@ bool FAndroidMisc::AllowThreadHeartBeat()
 }
 
 #if USE_ANDROID_JNI
-void JNICALL UE::Jni::FGameActivity::nativeSetConfigRulesVariables(JNIEnv* jenv, jobject thiz, Java::Lang::TArray<jstring>* KeyValuePairs)
+void JNICALL UE::Jni::FGameActivity::nativeSetConfigRulesVariables(JNIEnv* jenv, jobject thiz, Java::Lang::TArray<jstring>* KeyValuePairs, Java::Lang::TArray<jbyte>* Utf8Vars)
 {
-	int32 Count = jenv->GetArrayLength(KeyValuePairs);
+	FPlatformMisc::BeginNamedEvent(FColor(0), TEXT("nativeSetConfigRulesVariables"));
+	ON_SCOPE_EXIT
+	{
+		FPlatformMisc::EndNamedEvent();
+	};
+
+	verify(KeyValuePairs != nullptr);
+	int32 JArrayCount = jenv->GetArrayLength(KeyValuePairs);
+	int32 Count = FMath::DivideAndRoundDown(JArrayCount, 2) * 2; // ensure count is even to match our KV pair assumption later.
+	UE_CLOGF(JArrayCount != Count, LogAndroid, Log, "nativeSetConfigRulesVariables KV pair array must have an even count.");
 	int32 Index = 0;
 	while (Index < Count)
 	{
 		auto javaKey = FJavaHelper::FStringFromLocalRef(jenv, (jstring)(jenv->GetObjectArrayElement(KeyValuePairs, Index++)));
 		auto javaValue = FJavaHelper::FStringFromLocalRef(jenv, (jstring)(jenv->GetObjectArrayElement(KeyValuePairs, Index++)));
-		
+
 		FAndroidMisc::ConfigRulesVariables.Add(javaKey, javaValue);
 	}
 
+	{
+		FPlatformMisc::BeginNamedEvent(FColor(0), TEXT("nativeSetConfigRulesVariables - ECR"));
+		ON_SCOPE_EXIT
+		{
+			FPlatformMisc::EndNamedEvent();
+		};
+
+		jboolean isCopy;
+		jbyte* Utf8bytes = Utf8Vars != nullptr ? jenv->GetByteArrayElements(Utf8Vars, &isCopy) : nullptr;
+		static_assert(sizeof(UTF8CHAR) == sizeof(*Utf8bytes), "Size mismatch in cast");
+		if (Utf8bytes != nullptr)
+		{
+			ON_SCOPE_EXIT
+			{
+				jenv->ReleaseByteArrayElements(Utf8Vars, Utf8bytes, JNI_ABORT);
+			};
+
+			TArrayView Utf8View(reinterpret_cast<UTF8CHAR*>(Utf8bytes), jenv->GetArrayLength(Utf8Vars));
+			AndroidPlatformMisc::FEarlyConfigRuleReader& EarlyConfigRuleReader = AndroidPlatformMisc::GetConfigRuleReader(Utf8View);
+			// if we were beaten to it then we still set the utf8 bytes version (early config data) if we somehow failed to set it.
+			// this would be if an access before nativeSetConfigRulesVariables failed from time out or other socket error.
+			// it should be very unlikely to be required, but is here as best effort to guarantee utf8 configrules variables are around
+			// just as they were with the existing system.
+			if (EarlyConfigRuleReader.SetBufferIfEmpty(Utf8View))
+			{
+				UE_LOGF(LogAndroid, Log, "nativeSetConfigRulesVariables set EarlyConfigRuleReader variables");
+			}
+			else
+			{
+				UE_LOGF(LogAndroid, Log, "nativeSetConfigRulesVariables ignored EarlyConfigRuleReader variables, already set.");
+			}
+		}
+		if (jenv->ExceptionCheck())
+		{
+			UE_LOGF(LogAndroid, Warning, "nativeSetConfigRulesVariables: exception when fetching configrule bytes.");
+			jenv->ExceptionClear();
+		}
+	}
+
 	bConfigRulesReady = true;
-	AvailableConfigRuleVarsEvent.Notify();
 }
 
 #endif
@@ -2521,15 +2861,14 @@ void JNICALL UE::Jni::FGameActivity::nativeSetAndroidStartupState(JNIEnv* jenv, 
 		bDetectedDebugger = true;
 	}
 }
-
 #endif
 bool FAndroidMisc::UseNewWindowBehavior()
 {
 #if USE_ANDROID_STANDALONE
 	return true;
 #endif
-	static const FString* EnableNewBackgroundBehavior = FAndroidMisc::GetConfigRulesVariable(TEXT("EnableNewBackgroundBehavior"));
-	return EnableNewBackgroundBehavior && EnableNewBackgroundBehavior->ToLower() == TEXT("true");
+	static bool bUseNewWindowBehavior = FPlatformMisc::GetConfigRulesVariableAsUtf8("EnableNewBackgroundBehavior").Equals("true");
+	return bUseNewWindowBehavior;
 }
 
 #if !UE_BUILD_SHIPPING
@@ -2591,24 +2930,13 @@ bool FAndroidMisc::IsDebuggerPresent()
 
 static void WriteTraceMarkerEvent(const ANSICHAR* Text, int32 TraceMarkerFileDescriptor)
 {
-	if (bUseNativeSystrace)
-	{
-		ATrace_beginSection(Text);
-	}
-	else
-	{
-		const int MAX_TRACE_EVENT_LENGTH = 256;
-		ANSICHAR EventBuffer[MAX_TRACE_EVENT_LENGTH];
-		int EventLength = snprintf(EventBuffer, MAX_TRACE_EVENT_LENGTH, "B|%d|%s", getpid(), Text);
-
-		write(TraceMarkerFileDescriptor, EventBuffer, EventLength);
-	}
+	ATrace_beginSection(Text);
 }
 
 void FAndroidMisc::BeginNamedEvent(const struct FColor& Color, const TCHAR* Text)
 {
 	FGenericPlatformMisc::BeginNamedEvent(Color, Text);
-	if (bUseNativeSystrace ? !ATrace_isEnabled() : TraceMarkerFileDescriptor == -1)
+ 	if (!ATrace_isEnabled())
 	{
 		return;
 	}
@@ -2620,7 +2948,7 @@ void FAndroidMisc::BeginNamedEvent(const struct FColor& Color, const TCHAR* Text
 void FAndroidMisc::BeginNamedEvent(const struct FColor& Color, const ANSICHAR* Text)
 {
 	FGenericPlatformMisc::BeginNamedEvent(Color, Text);
-	if (bUseNativeSystrace ? !ATrace_isEnabled() : TraceMarkerFileDescriptor == -1)
+	if (!ATrace_isEnabled() )
 	{
 		return;
 	}
@@ -2631,20 +2959,12 @@ void FAndroidMisc::BeginNamedEvent(const struct FColor& Color, const ANSICHAR* T
 void FAndroidMisc::EndNamedEvent()
 {
 	FGenericPlatformMisc::EndNamedEvent();
-	if (bUseNativeSystrace ? !ATrace_isEnabled() : TraceMarkerFileDescriptor == -1)
+ 	if (!ATrace_isEnabled() )
 	{
 		return;
 	}
 
-	if (bUseNativeSystrace)
-	{
-		ATrace_endSection();
-	}
-	else
-	{
-		const ANSICHAR EventTerminatorChar = 'E';
-		write(TraceMarkerFileDescriptor, &EventTerminatorChar, 1);
-	}
+	ATrace_endSection();
 }
 
 #endif // STATS || ENABLE_STATNAMEDEVENTS
@@ -2679,7 +2999,7 @@ const TCHAR* FAndroidMisc::GamePersistentDownloadDir()
 
 FString FAndroidMisc::GetLoginId()
 {
-	static FString LoginId = TEXT("");
+	static FString LoginId;
 
 	// Return already loaded or generated Id
 	if (!LoginId.IsEmpty())
@@ -2771,7 +3091,17 @@ bool FAndroidMisc::IsInLowPowerMode()
 
 float FAndroidMisc::GetDeviceTemperatureLevel()
 {
+	return FAndroidMisc::GetDeviceTemperature();
+}
+
+float FAndroidMisc::GetDeviceTemperature()
+{
 	return GetBatteryState().Temperature;
+}
+
+EDeviceThermalState FAndroidMisc::GetDeviceThermalState()
+{
+	return FAndroidStats::GetThermalStatus();
 }
 
 bool FAndroidMisc::AreHeadPhonesPluggedIn()
@@ -2836,8 +3166,15 @@ void JNICALL UE::Jni::FGameActivity::nativeNetworkChanged(JNIEnv* jenv, jobject 
 	{
 		FFunctionGraphTask::CreateAndDispatchWhenReady([]()
 		{
-			FCoreDelegates::OnNetworkConnectionChanged.Broadcast(FAndroidMisc::GetNetworkConnectionType());
+			const ENetworkConnectionType ConnectionType = FAndroidMisc::GetNetworkConnectionType();
+			FCoreDelegates::OnNetworkConnectionChanged.Broadcast(ConnectionType);
+			FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(ConnectionType));
 		}, TStatId(), NULL, ENamedThreads::GameThread);
+	}
+	else
+	{
+		// Task graph not running yet (early startup). Set the status synchronously so GetNetworkConnectionStatus() stays in sync with GetNetworkConnectionType().
+		FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(LastNetworkConnectionType));
 	}
 }
 
@@ -2926,7 +3263,7 @@ bool FAndroidMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& Total
 	else
 	{
 		int ErrNo = errno;
-		UE_LOG(LogAndroid, Warning, TEXT("Unable to statfs('%s'): errno=%d (%s)"), *GExternalFilePath, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+		UE_LOGF(LogAndroid, Warning, "Unable to statfs('%ls'): errno=%d (%ls)", *GExternalFilePath, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 	}
 
 	return (Err == 0);
@@ -3111,11 +3448,6 @@ const char* FAndroidMisc::GetThreadName(uint32 ThreadId)
 	return ThreadName ? *ThreadName : nullptr;
 }
 
-void FAndroidMisc::SetDeviceOrientation(EDeviceScreenOrientation NewDeviceOrentation)
-{
-	SetAllowedDeviceOrientation(NewDeviceOrentation);
-}
-
 void FAndroidMisc::SetCellularPreference(int32 Value)
 {
 #if USE_ANDROID_JNI
@@ -3231,3 +3563,9 @@ float FAndroidMisc::GetVirtualKeyboardInputHeight()
 #endif	
 }
 
+#if !UE_BUILD_SHIPPING
+bool FAndroidMisc::IsConsoleOpen()
+{
+	return GDebugConsoleOpen;
+}
+#endif

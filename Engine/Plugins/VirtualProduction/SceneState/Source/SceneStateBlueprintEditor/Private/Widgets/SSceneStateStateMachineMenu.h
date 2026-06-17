@@ -11,6 +11,7 @@ class SSearchBox;
 class UBlueprint;
 class UEdGraph;
 class UObject;
+class USceneStateMachineNode;
 struct FCreateWidgetForActionData;
 struct FEdGraphSchemaAction;
 struct FGraphActionListBuilderBase;
@@ -65,8 +66,10 @@ private:
 	/** Called when dragging the graph action entry */
 	FReply OnGraphActionDragged(const TArray<TSharedPtr<FEdGraphSchemaAction>>& InActions, const FPointerEvent& InMouseEvent);
 
-	bool ShouldProcessGraph(UEdGraph* InGraph) const;
+	bool ShouldProcessNode(TNotNull<const USceneStateMachineNode*> InGraphNode) const;
+	void CollectNodeActionsRecursive(TNotNull<USceneStateMachineNode*> InNode, FText InCategory, FGraphActionListBuilderBase& OutActions);
 
+	bool ShouldProcessGraph(UEdGraph* InGraph) const;
 	void CollectGraphActionsRecursive(UEdGraph* InGraph, FText InCategory, int32 InGraphType, FGraphActionListBuilderBase& OutActions);
 
 	void CollectGraphActions(FGraphActionListBuilderBase& OutActions);

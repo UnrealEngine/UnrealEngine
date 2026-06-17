@@ -25,6 +25,12 @@
 		{
 			"Name": "EditorScriptingUtilities",
 			"Enabled": true
+		},
+		{
+			"Name": "PythonScriptPlugin",
+			"Enabled": false,
+			"Optional": true,
+			"TargetAllowList": [ "Editor" ]
 		}
 	]
 }

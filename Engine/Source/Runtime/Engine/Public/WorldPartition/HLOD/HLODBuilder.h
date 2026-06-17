@@ -51,8 +51,14 @@ public:
  */
 struct FHLODBuildContext
 {
-	/** World for which HLODs are being built */
+	UE_DEPRECATED(5.8, "Replaced by TargetWorld to disambiguate vs BuildWorld")
 	UWorld*	World;
+
+	/** World for which HLODs are being built */
+	UWorld* TargetWorld;
+
+	/** Temporary world used to perform the HLOD build */
+	UWorld* BuildWorld;
 
 	/** Components that will be represented by this HLOD */
 	TArray<UActorComponent*> SourceComponents;
@@ -68,6 +74,9 @@ struct FHLODBuildContext
 
 	/** Minimum distance at which the HLOD is expected to be displayed */
 	double MinVisibleDistance;
+
+	/** Flags to set for generated assets */
+	EObjectFlags AssetsObjectFlags;
 };
 
 /**
@@ -187,7 +196,7 @@ protected:
 		Algo::TransformIf(InSourceComponents, FilteredComponents, [](UActorComponent* SourceComponent) { return Cast<TComponentClass>(SourceComponent); }, [](UActorComponent* SourceComponent) { return Cast<TComponentClass>(SourceComponent); });
 		if (InSourceComponents.Num() != FilteredComponents.Num())
 		{
-			UE_LOG(LogHLODBuilder, Warning, TEXT("Excluding %d components from the HLOD build."), InSourceComponents.Num() - FilteredComponents.Num());
+			UE_LOGF(LogHLODBuilder, Warning, "Excluding %d components from the HLOD build.", InSourceComponents.Num() - FilteredComponents.Num());
 		}
 		return FilteredComponents;
 	}

@@ -198,17 +198,17 @@ void UNiagaraDataInterfaceNeighborGrid3D::GetVMExternalFunction(const FVMExterna
 	if (BindingInfo.Name == UNiagaraDataInterfaceRWBase::WorldBBoxSizeFunctionName)
 	{
 		check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 3);
-		OutFunc = FVMExternalFunction::CreateLambda([&](FVectorVMExternalFunctionContext& Context) { GetWorldBBoxSize(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceNeighborGrid3D::GetWorldBBoxSize);
 	}
 	else if (BindingInfo.Name == UNiagaraDataInterfaceRWBase::NumCellsFunctionName)
 	{
 		check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 3);
-		OutFunc = FVMExternalFunction::CreateLambda([&](FVectorVMExternalFunctionContext& Context) { GetNumCells(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceNeighborGrid3D::GetNumCells);
 	}
 	else if (BindingInfo.Name == MaxNeighborsPerCellFunctionName)
 	{
 		check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 1);
-		OutFunc = FVMExternalFunction::CreateLambda([&](FVectorVMExternalFunctionContext& Context) { GetMaxNeighborsPerCell(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceNeighborGrid3D::GetMaxNeighborsPerCell);
 	}
 	else if (BindingInfo.Name == SetNumCellsFunctionName)
 	{
@@ -572,12 +572,12 @@ bool UNiagaraDataInterfaceNeighborGrid3D::InitPerInstanceData(void* PerInstanceD
 	const uint64 MaxViewDimensionForTypedBuffer = GRHIGlobals.MaxViewDimensionForTypedBuffer;
 	if (NumTotalCells == 0 || NumTotalCells > uint64(GMaxNiagaraNeighborGridCells))
 	{
-		UE_LOG(LogNiagara, Error, TEXT("NiagaraDataInterfaceNeighborGrid3D - Invalid NumCells(%dx%dx%dx%d) with total = %u exceeds the maximum of %d for '%s'.  Please adjust your NeighborGrid3D or increase fx.MaxNiagaraNeighborGridCells"), RT_NumCells.X, RT_NumCells.Y, RT_NumCells.Z, RT_MaxNeighborsPerCell, NumTotalCells, GMaxNiagaraNeighborGridCells, *GetFullNameSafe(this));
+		UE_LOGF(LogNiagara, Error, "NiagaraDataInterfaceNeighborGrid3D - Invalid NumCells(%dx%dx%dx%d) with total = %u exceeds the maximum of %d for '%ls'.  Please adjust your NeighborGrid3D or increase fx.MaxNiagaraNeighborGridCells", RT_NumCells.X, RT_NumCells.Y, RT_NumCells.Z, RT_MaxNeighborsPerCell, NumTotalCells, GMaxNiagaraNeighborGridCells, *GetFullNameSafe(this));
 		return false;
 	}
 	else if (NumTotalCells > MaxViewDimensionForTypedBuffer)
 	{
-		UE_LOG(LogNiagara, Error, TEXT("NiagaraDataInterfaceNeighborGrid3D - Invalid NumCells(%dx%dx%dx%d) with total = %u exceeds the platform maximum of %llu for '%s'.  Please reduce the memory usage."), RT_NumCells.X, RT_NumCells.Y, RT_NumCells.Z, RT_MaxNeighborsPerCell, NumTotalCells, MaxViewDimensionForTypedBuffer, *GetFullNameSafe(this));
+		UE_LOGF(LogNiagara, Error, "NiagaraDataInterfaceNeighborGrid3D - Invalid NumCells(%dx%dx%dx%d) with total = %u exceeds the platform maximum of %llu for '%ls'.  Please reduce the memory usage.", RT_NumCells.X, RT_NumCells.Y, RT_NumCells.Z, RT_MaxNeighborsPerCell, NumTotalCells, MaxViewDimensionForTypedBuffer, *GetFullNameSafe(this));
 		return false;
 	}
 
@@ -621,12 +621,12 @@ void UNiagaraDataInterfaceNeighborGrid3D::SetNumCells(FVectorVMExternalFunctionC
 		const uint64 MaxViewDimensionForTypedBuffer = GRHIGlobals.MaxViewDimensionForTypedBuffer;
 		if (NumTotalCells == 0 || NumTotalCells > uint64(GMaxNiagaraNeighborGridCells))
 		{
-			UE_LOG(LogNiagara, Error, TEXT("NiagaraDataInterfaceNeighborGrid3D - Invalid NumCells(%dx%dx%dx%d) with total = %u exceeds the maximum of %d for '%s'.  Please adjust your NeighborGrid3D or increase fx.MaxNiagaraNeighborGridCells"), NewNumCellsX, NewNumCellsY, NewNumCellsZ, NewMaxNeighborsPerCell, NumTotalCells, GMaxNiagaraNeighborGridCells, *GetFullNameSafe(this));
+			UE_LOGF(LogNiagara, Error, "NiagaraDataInterfaceNeighborGrid3D - Invalid NumCells(%dx%dx%dx%d) with total = %u exceeds the maximum of %d for '%ls'.  Please adjust your NeighborGrid3D or increase fx.MaxNiagaraNeighborGridCells", NewNumCellsX, NewNumCellsY, NewNumCellsZ, NewMaxNeighborsPerCell, NumTotalCells, GMaxNiagaraNeighborGridCells, *GetFullNameSafe(this));
 			bSuccess = false;
 		}
 		else if (NumTotalCells > MaxViewDimensionForTypedBuffer)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("NiagaraDataInterfaceNeighborGrid3D - Invalid NumCells(%dx%dx%dx%d) with total = %u exceeds the platform maximum of %d for '%s'.  Please reduce the memory usage."), NewNumCellsX, NewNumCellsY, NewNumCellsZ, NewMaxNeighborsPerCell, NumTotalCells, MaxViewDimensionForTypedBuffer, *GetFullNameSafe(this));
+			UE_LOGF(LogNiagara, Error, "NiagaraDataInterfaceNeighborGrid3D - Invalid NumCells(%dx%dx%dx%d) with total = %u exceeds the platform maximum of %lld for '%ls'.  Please reduce the memory usage.", NewNumCellsX, NewNumCellsY, NewNumCellsZ, NewMaxNeighborsPerCell, NumTotalCells, MaxViewDimensionForTypedBuffer, *GetFullNameSafe(this));
 			bSuccess = false;
 		}
 

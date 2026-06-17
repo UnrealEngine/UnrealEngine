@@ -192,6 +192,10 @@ private:
 	TMap<FSoftObjectPath, FString> ExtendedDataConfig;
 };
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnProductionCreated, const FCinematicProduction&, Production);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnProductionSettingsChanged, const FCinematicProduction&, Production);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnActiveProductionSet, const FCinematicProduction&, ActiveProduction, bool, bIsValid);
+
 /**
  * Cinematic Production Settings
  */
@@ -410,6 +414,19 @@ public:
 	/** Get the checked member name for the Productions property. */
 	UE_API static FName GetProductionsPropertyMemberName();
 
+public:
+	/** Blueprint-assignable delegate that broadcasts when a new production is created */
+	UPROPERTY(BlueprintAssignable, Category = "Cinematic Production", meta = (DisplayName = "On Production Created"))
+	FOnProductionCreated OnProductionCreatedDynamic;
+
+	/** Blueprint-assignable delegate that broadcasts when a production's settings are modified */
+	UPROPERTY(BlueprintAssignable, Category = "Cinematic Production", meta = (DisplayName = "On Production Settings Changed"))
+	FOnProductionSettingsChanged OnProductionSettingsChangedDynamic;
+
+	/** Blueprint-assignable delegate that broadcasts when the active production changes */
+	UPROPERTY(BlueprintAssignable, Category = "Cinematic Production", meta = (DisplayName = "On Active Production Set"))
+	FOnActiveProductionSet OnActiveProductionSetDynamic;
+
 private:
 	/** Returns true if the input string is a valid Production name */
 	bool IsValidProductionName(const FString& ProductionName) const;
@@ -447,6 +464,9 @@ private:
 	/** Try to update the default config file (will attempt to make the file writable if needed) */
 	void UpdateConfig();
 
+	/** Update the config and broadcast OnProductionSettingsChangedDynamic for the given production */
+	void NotifySettingsChange(const FCinematicProduction& Production);
+
 	/** Reload all Production extended data into the current Productions. */
 	void ReloadProductionsExtendedData();
 
@@ -479,8 +499,8 @@ private:
 	FString ProjectDefaultDisplayRate;
 	float ProjectDefaultStartTime;
 
-	/** Default asset names previously registered with AssetTools, used to reset them when the active production changes */
-	TMap<const UClass*, FString> ProjectDefaultAssetNames;
+	/** Asset classes for which Production Settings has currently registered a default name override with AssetTools. Tracked so we can unregister if the active production changes. */
+	TSet<const UClass*> RegisteredAssetNameClasses;
 
 	/** Original tooltip text for sequencer settings */
 	FString OriginalDefaultDisplayRateTooltip;

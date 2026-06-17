@@ -45,6 +45,7 @@ enum class ESequencerPasteSupport : uint8
 	ObjectBindings = 1 << 1,
 	Tracks = 1 << 2,
 	Sections = 1 << 3,
+	Decorations = 1 << 4,
 	All = 0xff
 };
 ENUM_CLASS_FLAGS(ESequencerPasteSupport);
@@ -129,7 +130,7 @@ private:
 class ISequencerCustomization
 {
 public:
-	virtual ~ISequencerCustomization() {}
+	virtual ~ISequencerCustomization() = default;
 	virtual void RegisterSequencerCustomization(FSequencerCustomizationBuilder& Builder) = 0;
 	virtual void UnregisterSequencerCustomization() = 0;
 };

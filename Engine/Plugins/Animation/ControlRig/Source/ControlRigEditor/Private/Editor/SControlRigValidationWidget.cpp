@@ -261,13 +261,11 @@ void SControlRigValidationWidget::HandleMessageTokenClicked(const TSharedRef<cla
 				{
 					FRigElementKey Key(*Right, (ERigElementType)StaticEnum<ERigElementType>()->GetValueByIndex(TypeIndex));
 
-					UBlueprintGeneratedClass* BlueprintClass = Cast<UBlueprintGeneratedClass>(ControlRig->GetClass());
-					if (BlueprintClass)
+					if (FControlRigAssetInterfacePtr EditorAsset = ControlRig->GetAssetReference().GetEditorAsset())
 					{
-						UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(BlueprintClass->ClassGeneratedBy);
-						RigBlueprint->GetHierarchyController()->ClearSelection();
-						RigBlueprint->GetHierarchyController()->SelectElement(Key, true);
-
+						EditorAsset->GetHierarchyController()->ClearSelection();
+						EditorAsset->GetHierarchyController()->SelectElement(Key, true);
+						
 						if(URigHierarchyController* Controller = ControlRig->GetHierarchy()->GetController())
 						{
 							Controller->ClearSelection();

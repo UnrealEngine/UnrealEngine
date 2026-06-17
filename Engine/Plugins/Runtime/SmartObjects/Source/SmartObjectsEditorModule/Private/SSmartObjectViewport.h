@@ -22,7 +22,7 @@ public:
 	SLATE_END_ARGS();
 
 	void Construct(const FArguments& InArgs);
-	virtual ~SSmartObjectViewport() override {}
+	virtual ~SSmartObjectViewport() override = default;
 
 	// ~ICommonEditorViewportToolbarInfoProvider interface
 	virtual TSharedRef<class SEditorViewport> GetViewportWidget() override;

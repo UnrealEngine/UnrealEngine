@@ -47,6 +47,7 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 	for (const FPCGTaggedData& Input : Inputs)
 	{
 		const UPCGSpatialData* SpatialData = nullptr;
+		FVector DataNormal = Settings->DefaultPolygonNormal.GetSafeNormal(UE_SMALL_NUMBER, FVector::ZAxisVector);
 
 		bool bInputIsOpen = false;
 		bool bInputFromClosedSpline = false;
@@ -60,6 +61,7 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 		if (const UPCGSplineData* SplineData = Cast<UPCGSplineData>(Input.Data))
 		{
 			SpatialData = SplineData;
+			DataNormal = SplineData->GetTransform().GetUnitAxis(EAxis::Z);
 			bInputFromClosedSpline = SplineData->IsClosed();
 			bInputIsOpen = !bInputFromClosedSpline;
 
@@ -135,12 +137,34 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 		// Project the positions so they lie on a plane. Note that we'll assume at this point that the polygon is always closed, regardless of whether that's true or not, without loss of generality.
 		FVector PlaneNormal = FVector::UpVector;
 		FVector PlaneCentroid = FVector::ZeroVector;
-		PolygonTriangulation::ComputePolygonPlane(Positions, PlaneNormal, PlaneCentroid);
+		double PolygonArea = PolygonTriangulation::ComputePolygonPlane(Positions, PlaneNormal, PlaneCentroid);
 
-		// If the polygon is a point/line or otherwise has a null area, assume normal
-		if (PlaneNormal.SquaredLength() < UE_KINDA_SMALL_NUMBER)
+		// Compute bounds for the input points so we have a comparison basis vs the polygon area
+		FBox PolygonBounds(EForceInit::ForceInit);
+
+		for (const FVector& Position : Positions)
 		{
-			PlaneNormal = FVector::UpVector;
+			PolygonBounds += Position;
+		}
+
+		const double LargestDimension = PolygonBounds.GetSize().GetMax();
+		const bool bDegeneratePolygonCase = PolygonArea <= UE_SMALL_NUMBER * FMath::Square(LargestDimension);
+
+		const bool bCreateOpenPolygon = (Settings->InputType == EPCGCreatePolygonInputType::ForceOpen || (bInputIsOpen && Settings->InputType == EPCGCreatePolygonInputType::Automatic));
+
+		// If the polygon is a point/line or otherwise has a very small area, always use the provided default up axis.
+		// Alternatively, use the default polygon normal based on the normal behavior and the polygon type.
+		if (bDegeneratePolygonCase || 
+			(Settings->DefaultPolygonNormalBehavior == EPCGCreatePolygonDefaultNormalBehavior::OnlyForOpenPolygons && bCreateOpenPolygon) ||
+			Settings->DefaultPolygonNormalBehavior == EPCGCreatePolygonDefaultNormalBehavior::Always)
+		{
+			PlaneNormal = Settings->DefaultPolygonNormal.GetSafeNormal(UE_SMALL_NUMBER, FVector::ZAxisVector);
+		}
+
+		// Ensure normal is aligned to expectation otherwise it will break sampling, conversion to points, etc.
+		if ((PlaneNormal | DataNormal) < 0)
+		{
+			PlaneNormal = -PlaneNormal;
 		}
 
 		FTransform PlaneTransform;
@@ -154,8 +178,6 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 			FVector LocalPosition = PlaneTransform.InverseTransformPosition(Position);
 			Positions2D.Emplace(LocalPosition.X, LocalPosition.Y);
 		}
-
-		const bool bCreateOpenPolygon = (Settings->InputType == EPCGCreatePolygonInputType::ForceOpen || (bInputIsOpen && Settings->InputType == EPCGCreatePolygonInputType::Automatic));
 
 		// Create starting polygon, which will be used as-is if this isn't an open polygon.
 		// 1. Split positions into outer/holes...
@@ -226,8 +248,8 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 			TArray<UE::Geometry::FGeneralPolygon2d> OffsetPolygons;
 
 			//Note: same values as FGeometryScriptOpenPathOffsetOptions, but could be parametrized in advanced settings
-			const UE::Geometry::EPolygonOffsetEndType EndType = UE::Geometry::EPolygonOffsetEndType::Square;
-			const UE::Geometry::EPolygonOffsetJoinType JoinType = UE::Geometry::EPolygonOffsetJoinType::Square;
+			const UE::Geometry::EPolygonOffsetEndType EndType = PCGPolygon2DUtils::GetEndType(Settings->EndType);
+			const UE::Geometry::EPolygonOffsetJoinType JoinType = PCGPolygon2DUtils::GetJoinType(Settings->JoinType);
 			const double MiterLimit = 2.0;
 			const double MaxStepsPerRadian = 10.0;
 			const double DefaultStepsPerRadianScale = 1.0;

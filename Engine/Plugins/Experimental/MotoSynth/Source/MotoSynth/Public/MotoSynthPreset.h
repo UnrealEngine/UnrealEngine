@@ -140,7 +140,7 @@ struct FMotoSynthRuntimeSettings
 
 	// Amount of feedback for stereo widener
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Effects", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0", EditCondition = "bStereoWidenerEnabled"))
-	float StereoFeedback = 0.37;
+	float StereoFeedback = 0.37f;
 
 	// Wet level of stereo delay used for stereo widener
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Effects", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0", EditCondition = "bStereoWidenerEnabled"))

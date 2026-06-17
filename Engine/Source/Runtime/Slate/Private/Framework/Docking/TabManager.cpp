@@ -24,11 +24,6 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 
-#if PLATFORM_MAC
-#include "Framework/MultiBox/Mac/MacMenu.h"
-#endif
-
-
 const FVector2D FTabManager::FallbackWindowSize( 1000, 600 );
 TMap<FTabId, FVector2D> FTabManager::DefaultTabWindowSizeMap;
 
@@ -42,10 +37,10 @@ TAutoConsoleVariable<bool> CVarPanelDrawerToggle(
 
 #define LOCTEXT_NAMESPACE "TabManager"
 
-static const FString UE_TABMANAGER_OPENED_TAB_STRING = TEXT("OpenedTab");
-static const FString UE_TABMANAGER_CLOSED_TAB_STRING = TEXT("ClosedTab");
-static const FString UE_TABMANAGER_SIDEBAR_TAB_STRING = TEXT("SidebarTab");
-static const FString UE_TABMANAGER_INVALID_TAB_STRING = TEXT("InvalidTab");
+static const FString UE_TABMANAGER_OPENED_TAB_STRING = "OpenedTab";
+static const FString UE_TABMANAGER_CLOSED_TAB_STRING = "ClosedTab";
+static const FString UE_TABMANAGER_SIDEBAR_TAB_STRING = "SidebarTab";
+static const FString UE_TABMANAGER_INVALID_TAB_STRING = "InvalidTab";
 
 static FString StringFromTabState(ETabState::Type TabState)
 {
@@ -123,7 +118,9 @@ namespace UE::Slate::Private
 		TSharedRef<SWindow> TopLevelWindow = InWindow;
 
 		EWindowType WindowType = TopLevelWindow->GetType();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		while (!(WindowType == EWindowType::Normal || WindowType == EWindowType::GameWindow))
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			// The window might be a menu or a tooltip if this the case check the parent window instead
 			if (TSharedPtr<SWindow> ParentWindow = TopLevelWindow->GetParentWindow())
@@ -194,35 +191,35 @@ TSharedRef<FTabManager::FLayoutNode> FTabManager::FLayout::NewFromString_Helper(
 {
 	struct local
 	{
-		static FTabManager::FArea::EWindowPlacement PlacementFromString( const FString& AsString )
+		static FTabManager::FArea::EWindowPlacementInternal PlacementFromString( const FString& AsString )
 		{
-			static const FString Placement_NoWindow_Str = TEXT("Placement_NoWindow");
-			static const FString Placement_Automatic_Str = TEXT("Placement_Automatic");
-			static const FString Placement_Specified_Str = TEXT("Placement_Specified");
-
-			if (AsString == Placement_NoWindow_Str)
+			if (AsString == GET_ENUMERATOR_NAME_STRING_VIEW_CHECKED(FTabManager::FArea::EWindowPlacementInternal, Placement_NoWindow))
 			{
-				return FTabManager::FArea::Placement_NoWindow;
+				return FTabManager::FArea::EWindowPlacementInternal::Placement_NoWindow;
 			}
-			else if (AsString == Placement_Automatic_Str)
+			else if (AsString == GET_ENUMERATOR_NAME_STRING_VIEW_CHECKED(FTabManager::FArea::EWindowPlacementInternal, Placement_Automatic))
 			{
-				return FTabManager::FArea::Placement_Automatic;
+				return FTabManager::FArea::EWindowPlacementInternal::Placement_Automatic;
 			}
-			else if (AsString == Placement_Specified_Str)
+			else if (AsString == GET_ENUMERATOR_NAME_STRING_VIEW_CHECKED(FTabManager::FArea::EWindowPlacementInternal, Placement_Specified))
 			{
-				return FTabManager::FArea::Placement_Specified;
+				return FTabManager::FArea::EWindowPlacementInternal::Placement_Specified;
+			}
+			else if (AsString == GET_ENUMERATOR_NAME_STRING_VIEW_CHECKED(FTabManager::FArea::EWindowPlacementInternal, Placement_ParentSpecified))
+			{
+				return FTabManager::FArea::EWindowPlacementInternal::Placement_ParentSpecified;
 			}
 			else
 			{
 				ensureMsgf(false, TEXT("Invalid placement mode."));
-				return FTabManager::FArea::Placement_Automatic;
+				return FTabManager::FArea::EWindowPlacementInternal::Placement_Automatic;
 			}
 		}
 
 		static EOrientation OrientationFromString( const FString& AsString )
 		{
-			static const FString Orient_Horizontal_Str = TEXT("Orient_Horizontal");
-			static const FString Orient_Vertical_Str = TEXT("Orient_Vertical");
+			static const FString Orient_Horizontal_Str = "Orient_Horizontal";
+			static const FString Orient_Vertical_Str = "Orient_Vertical";
 
 			if (AsString == Orient_Horizontal_Str)
 			{
@@ -247,17 +244,17 @@ TSharedRef<FTabManager::FLayoutNode> FTabManager::FLayout::NewFromString_Helper(
 	{
 		TSharedPtr<FTabManager::FArea> NewArea;
 
-		FTabManager::FArea::EWindowPlacement WindowPlacement = local::PlacementFromString( JsonObject->GetStringField(TEXT("WindowPlacement")) );
+		FTabManager::FArea::EWindowPlacementInternal WindowPlacement = local::PlacementFromString( JsonObject->GetStringField(TEXT("WindowPlacement")) );
 		switch( WindowPlacement )
 		{
 			default:
-			case FTabManager::FArea::Placement_NoWindow:
+			case FTabManager::FArea::EWindowPlacementInternal::Placement_NoWindow:
 			{
 				NewArea = FTabManager::NewPrimaryArea();
 			}
 			break;
 
-			case FTabManager::FArea::Placement_Automatic:
+			case FTabManager::FArea::EWindowPlacementInternal::Placement_Automatic:
 			{
 				FVector2D WindowSize;
 
@@ -268,7 +265,8 @@ TSharedRef<FTabManager::FLayoutNode> FTabManager::FLayout::NewFromString_Helper(
 			}
 			break;
 
-			case FTabManager::FArea::Placement_Specified:
+			case FTabManager::FArea::EWindowPlacementInternal::Placement_ParentSpecified:
+			case FTabManager::FArea::EWindowPlacementInternal::Placement_Specified:
 			{
 				FVector2D WindowPosition = FVector2D::ZeroVector;
 				FVector2D WindowSize;
@@ -283,6 +281,11 @@ TSharedRef<FTabManager::FLayoutNode> FTabManager::FLayout::NewFromString_Helper(
 
 				NewArea = FTabManager::NewArea( WindowSize );
 				NewArea->SetWindow( WindowPosition, bIsMaximized );
+
+				if (WindowPlacement == FTabManager::FArea::EWindowPlacementInternal::Placement_ParentSpecified)
+				{
+					NewArea->WindowPlacement = FTabManager::FArea::EWindowPlacementInternal::Placement_ParentSpecified;
+				}
 			}
 			break;
 		}
@@ -342,6 +345,13 @@ TSharedRef<FTabManager::FLayoutNode> FTabManager::FLayout::NewFromString_Helper(
 		TSharedRef<FTabManager::FStack> NewStack = FTabManager::NewStack();
 		NewStack->SetSizeCoefficient((float)JsonObject->GetNumberField(TEXT("SizeCoefficient")) );
 		NewStack->SetHideTabWell( JsonObject->GetBoolField(TEXT("HideTabWell")) );
+		{
+			double MinSize = 0.0;
+			if (JsonObject->TryGetNumberField(TEXT("MinSize"), MinSize))
+			{
+				NewStack->SetMinSize((float)MinSize);
+			}
+		}
 
 		if(JsonObject->HasField(TEXT("ForegroundTab")))
 		{
@@ -451,7 +461,7 @@ FString FTabManager::FLayout::ToString() const
 	TSharedRef< TJsonWriter<> > Writer = TJsonWriterFactory<>::Create( &LayoutAsString );
 	if (!FJsonSerializer::Serialize(LayoutJson, Writer))
 	{
-		UE_LOG(LogSlate, Error, TEXT("Failed save layout as Json string: %s"), *GetLayoutName().ToString());
+		UE_LOGF(LogSlate, Error, "Failed save layout as Json string: %ls", *GetLayoutName().ToString());
 	}
 
 	return LayoutAsString;
@@ -474,19 +484,28 @@ TSharedRef<FJsonObject> FTabManager::FLayout::PersistToString_Helper(const TShar
 		JsonObj->SetStringField( TEXT("Type"), TEXT("Area") );
 		JsonObj->SetStringField( TEXT("Orientation"), (NodeAsArea->GetOrientation() == Orient_Horizontal) ? TEXT("Orient_Horizontal") : TEXT("Orient_Vertical")  );
 
-		if ( NodeAsArea->WindowPlacement == FArea::Placement_Automatic )
+		if ( NodeAsArea->WindowPlacement == FArea::EWindowPlacementInternal::Placement_Automatic )
 		{
-			JsonObj->SetStringField( TEXT("WindowPlacement"), TEXT("Placement_Automatic") );
+			JsonObj->SetStringField( TEXT("WindowPlacement"), GET_ENUMERATOR_NAME_STRING_CHECKED(FArea::EWindowPlacementInternal, Placement_Automatic) );
 			JsonObj->SetNumberField( TEXT("WindowSize_X"), NodeAsArea->UnscaledWindowSize.X );
 			JsonObj->SetNumberField( TEXT("WindowSize_Y"), NodeAsArea->UnscaledWindowSize.Y );
 		}
-		else if (NodeAsArea->WindowPlacement == FArea::Placement_NoWindow)
+		else if (NodeAsArea->WindowPlacement == FArea::EWindowPlacementInternal::Placement_NoWindow)
 		{
-			JsonObj->SetStringField( TEXT("WindowPlacement"), TEXT("Placement_NoWindow") );
+			JsonObj->SetStringField( TEXT("WindowPlacement"), GET_ENUMERATOR_NAME_STRING_CHECKED(FArea::EWindowPlacementInternal, Placement_NoWindow) );
 		}
-		else if ( NodeAsArea->WindowPlacement == FArea::Placement_Specified )
+		else if ( NodeAsArea->WindowPlacement == FArea::EWindowPlacementInternal::Placement_Specified 
+			|| NodeAsArea->WindowPlacement == FArea::EWindowPlacementInternal::Placement_ParentSpecified )
 		{
-			JsonObj->SetStringField( TEXT("WindowPlacement"), TEXT("Placement_Specified") );
+			if (NodeAsArea->WindowPlacement == FArea::EWindowPlacementInternal::Placement_Specified)
+			{
+				JsonObj->SetStringField(TEXT("WindowPlacement"), GET_ENUMERATOR_NAME_STRING_CHECKED(FArea::EWindowPlacementInternal, Placement_Specified) );
+			}
+			else
+			{
+				JsonObj->SetStringField(TEXT("WindowPlacement"), GET_ENUMERATOR_NAME_STRING_CHECKED(FArea::EWindowPlacementInternal, Placement_ParentSpecified) );
+			}
+
 			JsonObj->SetNumberField( TEXT("WindowPosition_X"), NodeAsArea->UnscaledWindowPosition.X );
 			JsonObj->SetNumberField( TEXT("WindowPosition_Y"), NodeAsArea->UnscaledWindowPosition.Y );
 			JsonObj->SetNumberField( TEXT("WindowSize_X"), NodeAsArea->UnscaledWindowSize.X );
@@ -539,6 +558,10 @@ TSharedRef<FJsonObject> FTabManager::FLayout::PersistToString_Helper(const TShar
 	{
 		JsonObj->SetStringField( TEXT("Type"), TEXT("Stack") );
 		JsonObj->SetBoolField( TEXT("HideTabWell"), NodeAsStack->bHideTabWell );
+		if (NodeAsStack->MinSize != 0.f)
+		{
+			JsonObj->SetNumberField( TEXT("MinSize"), NodeAsStack->MinSize );
+		}
 
 		if (NodeAsStack->ForegroundTabId.ShouldSaveLayout())
 		{
@@ -726,6 +749,13 @@ void FTabManager::FLayout::ProcessExtensions(const FLayoutExtender& Extender)
 			{
 				Stack->Tabs.Insert(NewTab, InsertedTabIndex++);
 			}
+		}
+		
+		// Check if any of the extended tabs were marked as needing to be foregrounded
+		const FTabId ForegroundTab = Extender.FindFirstForegroundTab(Stack->GetExtensionId());
+		if (ForegroundTab.TabType != NAME_None)
+		{
+			Stack->SetForegroundTab(ForegroundTab);
 		}
 	}
 }
@@ -1029,10 +1059,20 @@ TSharedRef<FTabManager::FLayout> FTabManager::PersistLayout() const
 		if ( PersistedNode.IsValid() )
 		{
 			PersistentLayout->AddArea( PersistedNode.ToSharedRef() );
-			if (PersistedNode->WindowPlacement == FArea::Placement_NoWindow)
+			if (PersistedNode->WindowPlacement == FArea::EWindowPlacementInternal::Placement_NoWindow)
 			{
 				ensure( !PersistentLayout->PrimaryArea.IsValid() );
 				PersistentLayout->PrimaryArea = PersistedNode;
+
+				if (this == &FGlobalTabmanager::Get().Get())
+				{
+					// Convert the area placement to use the ParentSpecified mode so that the global that manager can restore the main frame window
+					if (TSharedPtr<SWindow> ParentWindow = ChildDockingArea->GetParentWindow())
+					{
+						UE::Slate::Private::SetAreaNodeWindowPlacementValues(PersistedNode, *ParentWindow.Get());
+						PersistedNode->WindowPlacement = FArea::EWindowPlacementInternal::Placement_ParentSpecified;
+					}
+				}
 			}
 		}
 	}
@@ -1119,6 +1159,8 @@ void FTabManager::UnregisterAllTabSpawners()
 TSharedPtr<SWidget> FTabManager::RestoreFrom(const TSharedRef<FLayout>& Layout, const TSharedPtr<SWindow>& ParentWindow, const bool bEmbedTitleAreaContent,
 	const EOutputCanBeNullptr RestoreAreaOutputCanBeNullptr)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTabManager::RestoreFrom);
+
 	ActiveLayoutName = Layout->LayoutName;
 
 	TSharedPtr<SDockingArea> PrimaryDockArea;
@@ -1127,7 +1169,9 @@ TSharedPtr<SWidget> FTabManager::RestoreFrom(const TSharedRef<FLayout>& Layout, 
 		const TSharedRef<FArea>& ThisArea = Layout->Areas[AreaIndex];
 		// Set all InvalidTab tabs to OpenedTab so the Editor tries to load them. All non-recognized tabs will be set to InvalidTab later.
 		SetTabsTo(ThisArea, ETabState::OpenedTab, ETabState::InvalidTab);
-		const bool bIsPrimaryArea = ThisArea->WindowPlacement == FArea::Placement_NoWindow;
+
+		// Use in the placement has a fallback for old layout where the primary area might not have been saved
+		const bool bIsPrimaryArea = ThisArea == Layout->GetPrimaryArea() || ThisArea->WindowPlacement == FArea::EWindowPlacementInternal::Placement_NoWindow;
 
 		// If this is the primary area containing the LevelEditor based on the HomeScreen CVar it will either force the HomeScreen and LevelEditor position (and always spawn the HomeScreen) or just the LevelEditor position
 		if (bIsPrimaryArea)
@@ -1151,7 +1195,7 @@ TSharedPtr<SWidget> FTabManager::RestoreFrom(const TSharedRef<FLayout>& Layout, 
 				{
 					if (bIsPrimaryArea)
 					{
-						UE_LOG(LogSlate, Warning, TEXT("Primary area was not valid for RestoreAreaOutputCanBeNullptr = %d."), int(RestoreAreaOutputCanBeNullptr));
+						UE_LOGF(LogSlate, Warning, "Primary area was not valid for RestoreAreaOutputCanBeNullptr = %d.", int(RestoreAreaOutputCanBeNullptr));
 					}
 					SetTabsTo(ThisArea, ETabState::InvalidTab, ETabState::OpenedTab);
 					InvalidDockAreas.Add(ThisArea);
@@ -1172,10 +1216,10 @@ TSharedPtr<SWidget> FTabManager::RestoreFrom(const TSharedRef<FLayout>& Layout, 
 	// Sanity check
 	if (RestoreAreaOutputCanBeNullptr == EOutputCanBeNullptr::Never && !PrimaryDockArea.IsValid())
 	{
-		UE_LOG(LogSlate, Warning, TEXT("FTabManager::RestoreFrom(): RestoreAreaOutputCanBeNullptr was set to EOutputCanBeNullptr::Never but"
+		UE_LOGF(LogSlate, Warning, "FTabManager::RestoreFrom(): RestoreAreaOutputCanBeNullptr was set to EOutputCanBeNullptr::Never but"
 			" RestoreFrom() is returning nullptr. I.e., the PrimaryDockArea could not be created. If returning nullptr is possible, set"
 			" RestoreAreaOutputCanBeNullptr to an option that could return nullptr (e.g., IfNoTabValid, IfNoOpenTabValid). This code might"
-			" ensure(false) or even check(false) in the future."));
+			" ensure(false) or even check(false) in the future.");
 	}
 
 	UpdateStats();
@@ -1188,7 +1232,7 @@ TSharedPtr<SWidget> FTabManager::RestoreFrom(const TSharedRef<FLayout>& Layout, 
 TSharedPtr<SWidget> FTabManager::RestorePanelDrawer(const TSharedRef<SWidget>& InContent, const TSharedRef<SWindow>& ParentWindow)
 {
 	TSharedPtr<SDockingArea> HostArea = GetDockingAreaForPanelDrawer(ParentWindow);
-	
+
 	if (!ensureAlwaysMsgf(HostArea, TEXT("Cannot create a drawer in a window that is not managed by the docking system")))
 	{
 		return {};
@@ -1426,7 +1470,7 @@ void FTabManager::PopulateTabSpawnerMenu( FMenuBuilder &PopulateMe, const FName&
 	}
 	else
 	{
-		UE_LOG(LogSlate, Warning, TEXT("PopulateTabSpawnerMenu failed to find entry for %s"), *(TabType.ToString()));
+		UE_LOGF(LogSlate, Warning, "PopulateTabSpawnerMenu failed to find entry for %ls", *(TabType.ToString()));
 	}
 }
 
@@ -1548,11 +1592,55 @@ TSharedPtr<SDockTab> FTabManager::TryInvokeTab(const FTabId& TabId, bool bInvoke
 	return NewTab;
 }
 
+TSharedPtr<SDockTab> FTabManager::TryToggleSidebarTab(const FTabId& TabId)
+{
+	if (!InvokeTab_CanInvokeTab(TabId))
+	{
+		return {};
+	}
+
+	TSharedPtr<SDockTab> ExistingTab = InvokeTab_FindOrReuseExistingTab(TabId);
+
+	bool bToggled = false;
+	if (ExistingTab.IsValid())
+	{
+		const TSharedPtr<SDockingArea> DockingArea = ExistingTab->GetDockArea();
+		if (DockingArea.IsValid())
+		{
+			bToggled = DockingArea->TryToggleSidebarDrawer(ExistingTab.ToSharedRef());
+		}
+	}
+
+	return bToggled ? ExistingTab : TSharedPtr<SDockTab>();
+}
+
+TSharedPtr<SDockTab> FTabManager::TryDismissSidebarTab(const FTabId& TabId)
+{
+	if (!InvokeTab_CanInvokeTab(TabId))
+	{
+		return {};
+	}
+
+	TSharedPtr<SDockTab> ExistingTab = InvokeTab_FindOrReuseExistingTab(TabId);
+
+	bool bDismissed = false;
+	if (ExistingTab.IsValid())
+	{
+		const TSharedPtr<SDockingArea> DockingArea = ExistingTab->GetDockArea();
+		if (DockingArea.IsValid())
+		{
+			bDismissed = DockingArea->TryDismissSidebarDrawer(ExistingTab.ToSharedRef());
+		}
+	}
+
+	return bDismissed ? ExistingTab : TSharedPtr<SDockTab>();
+}
+
 bool FTabManager::InvokeTab_CanInvokeTab(const FTabId& TabId) const
 {
 	if (!IsAllowedTab(TabId))
 	{
-		UE_LOG(LogTabManager, Warning, TEXT("Cannot spawn tab for '%s'"), *(TabId.ToString()));
+		UE_LOGF(LogTabManager, Warning, "Cannot spawn tab for '%ls'", *(TabId.ToString()));
 		return false;
 	}
 
@@ -1565,7 +1653,7 @@ TSharedPtr<SDockTab> FTabManager::InvokeTab_FindOrReuseExistingTab(const FTabId&
 
 	if (!Spawner.IsValid())
 	{
-		UE_LOG(LogTabManager, Warning, TEXT("Cannot spawn tab because no spawner is registered for '%s'"), *(TabId.ToString()));
+		UE_LOGF(LogTabManager, Warning, "Cannot spawn tab because no spawner is registered for '%ls'", *(TabId.ToString()));
 	}
 	else
 	{
@@ -1701,6 +1789,11 @@ TSharedPtr<SDockTab> FTabManager::InvokeTab_Internal(const FTabId& TabId, bool b
 		TSharedPtr<SWindow> NewWindowParent = GetPrivateApi().GetParentWindow();
 
 		TSharedRef<SWindow> NewWindow = SNew(SWindow)
+#if PLATFORM_MAC && ALPHA_BLENDED_WINDOWS
+			// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
+			// and for multi-view rendering to function properly
+			.SupportsTransparency(EWindowTransparency::PerPixel)
+#endif
 			.Title(FGlobalTabmanager::Get()->GetApplicationTitle())
 			.AutoCenter(EAutoCenter::None)
 			// Divide out scale, it is already factored into position
@@ -1808,7 +1901,7 @@ TSharedPtr<SDockingTabStack> FTabManager::AttemptToOpenTab( const FTabId& Closed
 		// If this is not the global tab manager and the tab is a NomadTab in a floating window, then remove it from the collapsed area.
 		if (FGlobalTabmanager::Get() != SharedThis(this) &&
 			NomadTabSpawner->Contains(ClosedTabId.TabType) &&
-			CollapsedAreaWithMatchingTab->WindowPlacement != FTabManager::FArea::EWindowPlacement::Placement_NoWindow)
+			CollapsedAreaWithMatchingTab->WindowPlacement != FTabManager::FArea::EWindowPlacementInternal::Placement_NoWindow)
 		{
 			RemoveTabFromCollapsedAreas(TabMatcher);
 		}
@@ -1901,7 +1994,7 @@ void FTabManager::OpenUnmanagedTab(FName PlaceholderId, const FSearchPreference&
 		}
 		else
 		{
-			UE_LOG(LogTabManager, Warning, TEXT("Unable to insert tab '%s'."), *(PlaceholderId.ToString()));
+			UE_LOGF(LogTabManager, Warning, "Unable to insert tab '%ls'.", *(PlaceholderId.ToString()));
 			LiveTab = InvokeTab_Internal( FTabId( PlaceholderId ) );
 			if (LiveTab.IsValid())
 			{
@@ -1958,6 +2051,8 @@ TSharedPtr<SDockingArea> FTabManager::RestoreArea(const TSharedRef<FArea>& AreaT
 TSharedPtr<SDockingNode> FTabManager::RestoreArea_Helper(const TSharedRef<FLayoutNode>& LayoutNode, const TSharedPtr<SWindow>& ParentWindow, const bool bEmbedTitleAreaContent,
 	FSidebarTabLists& OutSidebarTabs, const EOutputCanBeNullptr OutputCanBeNullptr, bool bForceOpenWindowIfNeeded)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTabManager::RestoreArea_Helper);
+
 #if WITH_EDITOR
 	FSlateApplication::FScopedPreventDebuggingMode Scope(LOCTEXT("RestoringTabsDebugScope", "Disabling debug due to being in tab restore, breakpoints in constructors can infinitely stall during restore."));
 #endif
@@ -2073,8 +2168,9 @@ TSharedPtr<SDockingNode> FTabManager::RestoreArea_Helper(const TSharedRef<FLayou
 	}
 	else if ( NodeAsArea.IsValid() )
 	{
-		const bool bSplitterIsDockArea = NodeAsArea.IsValid();
-		const bool bDockNeedsNewWindow = NodeAsArea.IsValid() && (NodeAsArea->WindowPlacement != FArea::Placement_NoWindow);
+		const bool bDockNeedsNewWindow = NodeAsArea.IsValid()
+			&& !(NodeAsArea->WindowPlacement == FArea::EWindowPlacementInternal::Placement_NoWindow 
+				|| NodeAsArea->WindowPlacement == FArea::EWindowPlacementInternal::Placement_ParentSpecified);
 
 		TSharedPtr<SDockingArea> NewDockAreaWidget;
 
@@ -2082,21 +2178,30 @@ TSharedPtr<SDockingNode> FTabManager::RestoreArea_Helper(const TSharedRef<FLayou
 		{
 			// The layout node we are restoring is a dock area.
 			// It needs a new window into which it will land.
-
 			const bool bIsChildWindow = ParentWindow.IsValid();
 
-			const bool bAutoPlacement = (NodeAsArea->WindowPlacement == FArea::Placement_Automatic);
+			const bool bAutoPlacement = (NodeAsArea->WindowPlacement == FArea::EWindowPlacementInternal::Placement_Automatic);
 			TSharedRef<SWindow> NewWindow = (bAutoPlacement)
 				? SNew(SWindow)
 					.AutoCenter( EAutoCenter::PreferredWorkArea )
 					.ClientSize( NodeAsArea->UnscaledWindowSize )
 					.CreateTitleBar( false )
+#if PLATFORM_MAC && ALPHA_BLENDED_WINDOWS
+					// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
+					// and for multi-view rendering to function properly
+					.SupportsTransparency(EWindowTransparency::PerPixel)
+#endif
 					.IsInitiallyMaximized( NodeAsArea->bIsMaximized )
 				: SNew(SWindow)
 					.AutoCenter( EAutoCenter::None )
 					.ScreenPosition( NodeAsArea->UnscaledWindowPosition )
 					.ClientSize( NodeAsArea->UnscaledWindowSize )
 					.CreateTitleBar( false )
+#if PLATFORM_MAC && ALPHA_BLENDED_WINDOWS
+					// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
+					// and for multi-view rendering to function properly
+					.SupportsTransparency(EWindowTransparency::PerPixel)
+#endif
 					.IsInitiallyMaximized( NodeAsArea->bIsMaximized );
 
 			// Set a default title; restoring the splitter content may override this if it activates a tab
@@ -2148,6 +2253,43 @@ TSharedPtr<SDockingNode> FTabManager::RestoreArea_Helper(const TSharedRef<FLayou
 		}
 		else
 		{
+			if (NodeAsArea->WindowPlacement == FArea::EWindowPlacementInternal::Placement_ParentSpecified)
+			{
+				if (ParentWindow)
+				{
+					/**
+					 * The SWindow api doesn't help here as some function use the DPI resolution and some don't, but this out of scope for this change.
+					 * This code should be refactored to be shared with the window logic also it doesn't support multi DPI scale factor across multiple monitor
+					 */
+					const float DPIScaleFactor = ParentWindow->GetDPIScaleFactor();
+					UE::Slate::FDeprecateVector2DResult WindowSize = ParentWindow->GetWindowSizeFromClientSize(NodeAsArea->UnscaledWindowSize * DPIScaleFactor, DPIScaleFactor);
+					FVector2D WindowPosition = NodeAsArea->UnscaledWindowPosition * DPIScaleFactor;
+
+					// Get desktop metrics
+					FDisplayMetrics DisplayMetrics;
+					FSlateApplicationBase::Get().GetCachedDisplayMetrics(DisplayMetrics);
+					const FPlatformRect& VirtualDisplayRect = DisplayMetrics.VirtualDisplayRect;
+					
+					if (WindowPosition.X < VirtualDisplayRect.Left ||
+						WindowPosition.X >= VirtualDisplayRect.Right ||
+						WindowPosition.Y < VirtualDisplayRect.Top ||
+						WindowPosition.Y >= VirtualDisplayRect.Bottom)
+					{
+						// The window is out of bound of the virtual display rect just use the preferred work area
+						FSlateRect PreferredWorkArea = FSlateApplicationBase::Get().GetPreferredWorkArea();
+						WindowSize = PreferredWorkArea.GetSize();
+						WindowPosition.X = PreferredWorkArea.Left;
+						WindowPosition.Y = PreferredWorkArea.Top;
+					}
+
+					ParentWindow->ReshapeWindow(WindowPosition, WindowSize);
+					if (NodeAsArea->bIsMaximized)
+					{
+						ParentWindow->Maximize();
+					}
+				}
+			}
+
 			TArray<TSharedRef<SDockingNode>> DockingNodes;
 			if (CanRestoreSplitterContent(DockingNodes, NodeAsArea.ToSharedRef(), ParentWindow, OutSidebarTabs, OutputCanBeNullptr))
 			{
@@ -2332,7 +2474,7 @@ bool FTabManager::IsAllowedTabType(const FName TabType) const
 	const bool bIsAllowed = TabType == NAME_None || TabPermissionList->PassesFilter(TabType);
 	if (!bIsAllowed)
 	{
-		UE_LOG(LogSlate, Verbose, TEXT("Disallowed Tab: %s"), *TabType.ToString());
+		UE_LOGF(LogSlate, Verbose, "Disallowed Tab: %ls", *TabType.ToString());
 	}
 	return bIsAllowed;
 }
@@ -2347,9 +2489,35 @@ bool FTabManager::IsTabAllowedInSidebar(const FTabId TabId) const
 	return false;
 }
 
-void FTabManager::ToggleSidebarOpenTabs()
+void FTabManager::ToggleSidebarOpenTabs(const TSet<FTabId>& InExceptions)
 {
-	if(TemporarilySidebaredTabs.Num() == 0)
+	bool bHasSidebarTabs = !TemporarilySidebaredTabs.IsEmpty();
+
+	// Check if TemporarilySidebaredTabs only contains InExceptions
+	if (bHasSidebarTabs)
+	{
+		bool bHasOnlyExceptions = true;
+
+		for (const TWeakPtr<SDockTab>& WeakTab : TemporarilySidebaredTabs)
+		{
+			if (TSharedPtr<SDockTab> Tab = WeakTab.Pin())
+			{
+				const FTabId TabId = Tab->GetLayoutIdentifier();
+				if (!InExceptions.Contains(TabId))
+				{
+					bHasOnlyExceptions = false;
+					break;
+				}
+			}
+		}
+
+		if (bHasOnlyExceptions)
+		{
+			bHasSidebarTabs = false;
+		}
+	}
+
+	if (!bHasSidebarTabs)
 	{
 		// Sidebar opened tabs not in a sidebar already
 		for (int32 AreaIndex = 0; AreaIndex < DockAreas.Num(); ++AreaIndex)
@@ -2361,7 +2529,11 @@ void FTabManager::ToggleSidebarOpenTabs()
 				TArray<TSharedRef<SDockTab>> AllTabs = SomeDockArea->GetAllChildTabs();
 				for (TSharedRef<SDockTab>& Tab : AllTabs)
 				{
-					if (IsTabAllowedInSidebar(Tab->GetLayoutIdentifier()) && !SomeDockArea->IsTabInSidebar(Tab) && Tab->GetParentDockTabStack()->CanMoveTabToSideBar(Tab))
+					const FTabId TabId = Tab->GetLayoutIdentifier();
+					if (!InExceptions.Contains(TabId)
+						&& IsTabAllowedInSidebar(Tab->GetLayoutIdentifier())
+						&& !SomeDockArea->IsTabInSidebar(Tab)
+						&& Tab->GetParentDockTabStack()->CanMoveTabToSideBar(Tab))
 					{
 						Tab->GetParentDockTabStack()->MoveTabToSidebar(Tab);
 						TemporarilySidebaredTabs.Add(Tab);
@@ -2373,16 +2545,25 @@ void FTabManager::ToggleSidebarOpenTabs()
 	}
 	else
 	{
-		for (TWeakPtr<SDockTab>& TabPtr : TemporarilySidebaredTabs)
+		for (auto It = TemporarilySidebaredTabs.CreateIterator(); It; ++It)
 		{
-			if (TSharedPtr<SDockTab> Tab = TabPtr.Pin())
+			if (TSharedPtr<SDockTab> Tab = It->Pin())
 			{
-				Tab->GetParentDockTabStack()->GetDockArea()->RestoreTabFromSidebar(Tab.ToSharedRef());
+				const FTabId TabId = Tab->GetLayoutIdentifier();
+				if (!InExceptions.Contains(TabId))
+				{
+					Tab->GetParentDockTabStack()->GetDockArea()->RestoreTabFromSidebar(Tab.ToSharedRef());
+					It.RemoveCurrent();
+				}
+			}
+			else
+			{
+				It.RemoveCurrent();
 			}
 		}
-
-		TemporarilySidebaredTabs.Empty();
 	}
+
+	OnToggleTemporarilySidebaredTabs.Broadcast(!bHasSidebarTabs, InExceptions);
 }
 
 TSharedPtr<SDockTab> FTabManager::SpawnTab(const FTabId& TabId, const TSharedPtr<SWindow>& ParentWindow, const bool bCanOutputBeNullptr)
@@ -2449,8 +2630,8 @@ TSharedPtr<SDockTab> FTabManager::SpawnTab(const FTabId& TabId, const TSharedPtr
 		// If an output must be generated, create an "unrecognized tab" and log it
 		if (!bCanOutputBeNullptr)
 		{
-			UE_LOG(LogSlate, Log,
-				TEXT("The tab \"%s\" attempted to spawn in layout '%s' but failed for some reason. An \"unrecognized tab\" will be returned instead."), *StringToDisplay, *ActiveLayoutName.ToString()
+			UE_LOGF(LogSlate, Log,
+				"The tab \"%ls\" attempted to spawn in layout '%ls' but failed for some reason. An \"unrecognized tab\" will be returned instead.", *StringToDisplay, *ActiveLayoutName.ToString()
 			);
 
 			NewTabWidget = SNew(SDockTab)
@@ -2466,14 +2647,14 @@ TSharedPtr<SDockTab> FTabManager::SpawnTab(const FTabId& TabId, const TSharedPtr
 					]
 				];
 
-			const FTabId UnrecognizedId(FName(TEXT("Unrecognized")), ETabIdFlags::None);
+			const FTabId UnrecognizedId(FName("Unrecognized"), ETabIdFlags::None);
 			NewTabWidget->SetLayoutIdentifier(UnrecognizedId);
 		}
 		// If we can return nullptr, log it
 		else
 		{
-			UE_LOG(LogSlate, Log,
-				TEXT("The tab \"%s\" attempted to spawn in layout '%s' but failed for some reason. It will not be displayed."), *StringToDisplay, *ActiveLayoutName.ToString()
+			UE_LOGF(LogSlate, Log,
+				"The tab \"%ls\" attempted to spawn in layout '%ls' but failed for some reason. It will not be displayed.", *StringToDisplay, *ActiveLayoutName.ToString()
 			);
 		}
 	}
@@ -2632,7 +2813,7 @@ bool FTabManager::CanInvokeInPanelDrawer(const FTabId& TabId, const TSharedPtr<S
 	{
 		return true;
 	}
-	
+
 	return false;
 }
 
@@ -3078,6 +3259,11 @@ const TSharedPtr<const FTabSpawnerEntry> FTabManager::FindTabSpawnerFor(FName Ta
 		: TSharedPtr<const FTabSpawnerEntry>();
 }
 
+bool FTabManager::HasSidebaredTabs() const
+{
+	return !TemporarilySidebaredTabs.IsEmpty();
+}
+
 int32 FTabManager::FindTabInCollapsedAreas( const FTabMatcher& Matcher )
 {
 	for ( int32 CollapsedDockAreaIndex=0; CollapsedDockAreaIndex < CollapsedDockAreas.Num(); ++CollapsedDockAreaIndex )
@@ -3189,8 +3375,8 @@ void FTabManager::GetRecordableStats( int32& OutTabCount, TArray<TSharedPtr<SWin
 
 void FTabManager::FixLayoutLoadingPrimaryArea(const TSharedRef<FArea>& InPrimaryArea)
 {
-	FName LevelEditorTabId = FName(TEXT("LevelEditor"));
-	FName HomeScreenTabId = FName(TEXT("HomeScreen"));
+	FName LevelEditorTabId = FName("LevelEditor");
+	FName HomeScreenTabId = FName("HomeScreen");
 	const bool bIsHomeScreenEnabled = UE::Editor::HomeScreen::IsHomeScreenEnabled();
 
 	for (const TSharedRef<FLayoutNode>& Node : InPrimaryArea->GetChildNodes())
@@ -3270,6 +3456,54 @@ bool FGlobalTabmanager::GetShouldUseMiddleEllipsisForDockTabLabel() const
 void FGlobalTabmanager::SetShouldUseMiddleEllipsisForDockTabLabel(const bool bInShouldUseMiddleEllipsis)
 {
 	bShouldUseMiddleEllipsisForDockTabLabel = bInShouldUseMiddleEllipsis;
+}
+
+TArray<TSharedPtr<SWindow>> FGlobalTabmanager::GetDockableWindows() const
+{
+	TArray<TSharedPtr<SWindow>> Windows;
+	Windows.Reserve(DockAreas.Num());
+	for (const TWeakPtr<SDockingArea>& DockingAreaWeak : DockAreas)
+	{
+		if (const TSharedPtr<SDockingArea> DockArea = DockingAreaWeak.Pin())
+		{
+			if (TSharedPtr<SWindow> Window = DockArea->GetParentWindow())
+			{
+				Windows.Add(Window);
+			}
+		}
+	}
+	return Windows;
+}
+
+FGlobalTabmanager::FWindowMajorTabsInfo FGlobalTabmanager::GetDockableWindowMajorTabsInfo(const TSharedRef<SWindow>& InWindow) const
+{
+	FWindowMajorTabsInfo TabsInfo;
+	TabsInfo.Window = InWindow;
+	if (const TSharedPtr<SDockingArea> DockingArea = GetDockingAreaForWindow(InWindow))
+	{
+		TArray<TSharedRef<SDockingTabStack>> TabStacks;
+		GetAllStacks(DockingArea.ToSharedRef(), TabStacks);
+
+		for (const TSharedRef<SDockingTabStack>& TabStack : TabStacks)
+		{
+			TSlotlessChildren<SDockTab> Tabs = TabStack->GetTabs();
+			for (int32 Index = 0; Index < Tabs.Num(); Index++)
+			{
+				TSharedRef<SDockTab> Tab = StaticCastSharedRef<SDockTab>(Tabs.GetChildAt(Index));
+				TabsInfo.DockTabs.Add(Tab);
+
+				if (Tab->IsForeground())
+				{
+					TabsInfo.ActiveTab = Tab;
+				}
+			}
+		}
+	}
+	else
+	{
+		UE_LOGF(LogSlate, Warning, "Could not find docking area for window %ls", *InWindow->GetTitle().ToString())
+	}
+	return TabsInfo;
 }
 
 FDelegateHandle FGlobalTabmanager::OnActiveTabChanged_Subscribe( const FOnActiveTabChanged::FDelegate& InDelegate )
@@ -3568,9 +3802,14 @@ void FGlobalTabmanager::RelocatePanelDrawerNomadTab(FTabAndManagerForDrawer Fore
 	
 	SDockTab* BackgroundedTab = BackgroundedTabAndSubManager.Key.Get();
 	FTabManager* BackgroundedTabManager = BackgroundedTabAndSubManager.Value.Get();
-	if (BackgroundedTabManager && BackgroundedTab)
+
+	// The panel drawer only support Major tab a the moment so don't bother with any other type of tab.
+	if (BackgroundedTabManager && BackgroundedTab && BackgroundedTab->GetTabRole() == ETabRole::MajorTab)
 	{
-		BackgroundedTab->GetDockArea()->SetPanelDrawerArea({});
+		if (TSharedPtr<SDockingArea> BackgroundTabbDockingArea = BackgroundedTab->GetDockArea())
+		{
+			BackgroundTabbDockingArea->SetPanelDrawerArea({});
+		}
 	}
 
 	SDockTab* ForegroundTab = ForegroundTabAndSubManager.Key.Get();
@@ -3579,7 +3818,14 @@ void FGlobalTabmanager::RelocatePanelDrawerNomadTab(FTabAndManagerForDrawer Fore
 	{
 		if (TSharedPtr<SDockingArea> Primary = ForegroundTabManager->GetDockingAreaForPanelDrawer(ForegroundTab->GetParentWindow()))
 		{
-			ForegroundTab->GetDockArea()->SetPanelDrawerArea(Primary->GetPanelDrawerArea());
+			// Don't try to forward a panel drawer from the tab nmanager to a tab if it doesn't have a panel drawer.
+			if (Primary->HasPanelDrawer())
+			{
+				if (TSharedPtr<SDockingArea> ForegroundTabDockingArea = ForegroundTab->GetDockArea())
+				{
+					ForegroundTabDockingArea->SetPanelDrawerArea(Primary->GetPanelDrawerArea());
+				}
+			}
 		}
 	}
 }
@@ -3610,6 +3856,11 @@ void FGlobalTabmanager::OnTabRelocated( const TSharedRef<SDockTab>& RelocatedTab
 				if ( OldChildWindow.IsValid() )
 				{
 					TSharedRef<SWindow> NewChildWindow = SNew(SWindow)
+#if PLATFORM_MAC && ALPHA_BLENDED_WINDOWS
+					// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
+					// and for multi-view rendering to function properly
+					.SupportsTransparency(EWindowTransparency::PerPixel)
+#endif
 					.AutoCenter(EAutoCenter::None)
 					.ScreenPosition(OldChildWindow->GetPositionInScreen())
 					.ClientSize(OldChildWindow->GetSizeInScreen())

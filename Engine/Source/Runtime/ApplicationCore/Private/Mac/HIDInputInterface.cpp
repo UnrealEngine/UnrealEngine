@@ -6,6 +6,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Templates/SharedPointer.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
 
 static int32 GetDevicePropertyAsInt32(IOHIDDeviceRef DeviceRef, CFStringRef Property)
 {
@@ -133,7 +134,7 @@ void HIDInputInterface::FHIDDeviceInfo::SetupMappings()
 	const int32 VendorID = GetDevicePropertyAsInt32(DeviceRef, CFSTR(kIOHIDVendorIDKey));
 	const int32 ProductID = GetDevicePropertyAsInt32(DeviceRef, CFSTR(kIOHIDProductIDKey));
 
-	UE_LOG(LogMac, Log, TEXT("Controller attached: VendorID 0x%x, ProductID 0x%x"), VendorID, ProductID);
+	UE_LOGF(LogMac, Log, "Controller attached: VendorID 0x%x, ProductID 0x%x", VendorID, ProductID);
 
 	if (VendorID == 0x54c && ProductID == 0x268)
 	{
@@ -445,6 +446,14 @@ void HIDInputInterface::OnNewHIDController(IOReturn Result, IOHIDDeviceRef Devic
 			FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
 
 			DeviceMapper.RemapControllerIdToPlatformUserAndDevice(ControllerIndex, OUT PlatformUserId, OUT DeviceId);
+			{
+				static const FName HIDInputDeviceName(TEXT("HIDInputInterface"));
+				FInputDeviceDescriptor Desc;
+				Desc.HardwareDeviceHandle     = DeviceId;
+				Desc.InputDeviceName          = HIDInputDeviceName;
+				Desc.HardwareDeviceIdentifier = FName(TEXT("Mac_HIDController"));
+				FInputDeviceRegistry::RegisterDevice(Desc);
+			}
 			DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, PlatformUserId, EInputDeviceConnectionState::Connected);
 
 			bIsGamepadAttached = true;

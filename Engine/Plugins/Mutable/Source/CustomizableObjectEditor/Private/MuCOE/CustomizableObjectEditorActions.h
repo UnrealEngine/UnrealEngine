@@ -17,7 +17,6 @@ public:
 	TSharedPtr< FUICommandInfo > Compile;
 	TSharedPtr< FUICommandInfo > CompileOnlySelected;
 	TSharedPtr< FUICommandInfo > ResetCompileOptions;
-	TSharedPtr< FUICommandInfo > CompileOptions_UseDiskCompilation;
 	TSharedPtr< FUICommandInfo > GraphViewer;
 	TSharedPtr< FUICommandInfo > CodeViewer;
 	TSharedPtr< FUICommandInfo > UpdateCookDataDistributionId;

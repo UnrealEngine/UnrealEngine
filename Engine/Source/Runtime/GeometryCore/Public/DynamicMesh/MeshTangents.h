@@ -64,6 +64,8 @@ struct FComputeTangentsOptions
 	bool bAveraged = true;		
 	/** if true, per-face tangents are weighted by opening angle at triangle-vertices when blending */
 	bool bAngleWeighted = true;
+	/** if true, the computation will be done in parallel (via ParallelFor) */
+	bool bParallel = true;
 };
 
 
@@ -142,7 +144,7 @@ public:
 	/**
 	 * Calculate per-triangle tangent spaces based on the given per-triangle normal and UV overlays.
 	 * In this mode there is no averaging of tangents across triangles. So if we have N triangles
-	 * in the mesh, then 3*N tangents are generated. These tangents are computed in parallel.
+	 * in the mesh, then 3*N tangents are generated. These tangents are optionally computed in parallel.
 	 */
 	GEOMETRYCORE_API void ComputeTriVertexTangents(const FDynamicMeshNormalOverlay* NormalOverlay, const FDynamicMeshUVOverlay* UVOverlay, const FComputeTangentsOptions& Options);
 
@@ -243,7 +245,7 @@ public:
 	}
 
 	/**
-	 * Compute per-triangle tangents for the given UV Overlay 
+	 * Compute per-triangle tangents for the given UV Overlay. Computation is done in parallel.
 	 * @param bOrthogonalize if true, we orthogonalize the tangents by computing the Bitangent sign and regenerating it. Otherwise the tangents are left non-orthogonal.
 	 */
 	GEOMETRYCORE_API void ComputeTriangleTangents(const FDynamicMeshUVOverlay* UVOverlay, bool bOrthogonalize = true);

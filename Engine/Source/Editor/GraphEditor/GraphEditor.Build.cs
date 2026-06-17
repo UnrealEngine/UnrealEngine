@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class GraphEditor : ModuleRules
 {
 	public GraphEditor(ReadOnlyTargetRules Target) : base(Target)

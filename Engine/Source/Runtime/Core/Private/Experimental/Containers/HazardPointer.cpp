@@ -3,8 +3,8 @@
 #include "Experimental/Containers/HazardPointer.h"
 
 #include "Algo/Sort.h"
-#include "Misc/App.h"
-#include "Misc/ScopeLock.h"
+#include "Async/UniqueLock.h"
+#include "Misc/AppTime.h"
 
 FHazardPointerCollection::~FHazardPointerCollection()
 {
@@ -25,7 +25,7 @@ FHazardPointerCollection::FHazardRecord* FHazardPointerCollection::Grow()
 {
 	uint32 TotalNumBeforeLock = TotalNumHazardRecords;
 	//No empty Entry found: create new
-	FScopeLock Lock(&HazardRecordBlocksCS);
+	UE::TUniqueLock Lock(HazardRecordBlocksCS);
 	if (TotalNumHazardRecords != TotalNumBeforeLock)
 	{
 		return Acquire<Cached>();
@@ -54,7 +54,7 @@ void FHazardPointerCollection::Delete(const HazardPointer_Impl::FHazardDeleter& 
 	FTlsData* Collectables = (FTlsData*)FPlatformTLS::GetTlsValue(CollectablesTlsSlot);
 	if (Collectables == nullptr)
 	{
-		FScopeLock Lock(&AllTlsVariablesCS);
+		UE::TUniqueLock Lock(AllTlsVariablesCS);
 		Collectables = new FTlsData();
 		AllTlsVariables.Add(Collectables);
 		FPlatformTLS::SetTlsValue(CollectablesTlsSlot, Collectables);
@@ -65,7 +65,7 @@ void FHazardPointerCollection::Delete(const HazardPointer_Impl::FHazardDeleter& 
 	Collectables->ReclamationList.Add(Ptr);
 
 	//maybe scan the list
-	const double CurrentTime = FApp::GetGameTime();
+	const double CurrentTime = FAppTime::GetApproximateCurrentTime();
 	const bool TimeLimit = (CurrentTime - Collectables->TimeOfLastCollection) > 1.0;
 	const int32 DeleteMetric = CollectLimit <= 0 ? ((5 * TotalNumHazardRecords) / 4) : CollectLimit;
 	if (TimeLimit || Collectables->ReclamationList.Num() >= DeleteMetric)

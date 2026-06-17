@@ -9,11 +9,13 @@
 #include "OptimusValueContainerStruct.h"
 #include "ComputeFramework/ComputeDataProvider.h"
 
+#include "PrimitiveComponentId.h"
 #include "OptimusDataInterfaceAdvancedSkeleton.generated.h"
 
 #define UE_API OPTIMUSCORE_API
 
 struct FOptimusAnimAttributeDescription;
+class FSceneInterface;
 class FSkeletalMeshObject;
 class FAdvancedSkeletonDataInterfaceDefaultParameters;
 class USkeletalMeshComponent;
@@ -200,7 +202,7 @@ struct FOptimusBoneTransformBuffer
 	TArray<TArray<uint8>> BufferData;
 	TArray<int32> NumBones;
 
-	void SetData(FSkeletalMeshLODRenderData const& InLodRenderData, const TArray<FTransform>& InBoneTransforms);
+	void SetData(FSkeletalMeshLODRenderData const& InLodRenderData, const TArray<FTransform>& InBoneTransforms, bool bInUnifiedBoneMap);
 	bool HasData() const;
 
 	void AllocateResources(FRDGBuilder& GraphBuilder);
@@ -263,7 +265,8 @@ public:
 	using FDefaultParameters = FAdvancedSkeletonDataInterfaceDefaultParameters;
 
 	// Data supplied by data provider
-	FSkeletalMeshObject* SkeletalMeshObject = nullptr;
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
 	FName SkinWeightProfile = NAME_None;
 	
 	TArray<uint8> ParameterBuffer;

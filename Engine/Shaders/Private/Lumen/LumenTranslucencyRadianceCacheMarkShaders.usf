@@ -24,6 +24,8 @@ Texture3D TranslucencyLightingVolumeAmbientInner;
 Texture3D TranslucencyLightingVolumeAmbientOuter;
 Texture3D TranslucencyLightingVolumeDirectionalInner;
 Texture3D TranslucencyLightingVolumeDirectionalOuter;
+Texture3D TranslucencySpecularDirectionInner;
+Texture3D TranslucencySpecularDirectionOuter;
 
 #include "../TranslucencyVolumeCommon.ush"
 
@@ -126,10 +128,10 @@ void MainPS(
 	if (LumenTranslucencyRadianceCacheMarkPass.MarkRadianceCache > 0)
 	{
 		//@todo - conservative coverage
-		uint ClipmapIndex = GetRadianceProbeClipmapForMark(WSHackToFloat(GetWorldPosition(MaterialParameters)), InterleavedGradientNoise(MaterialParameters.SvPosition.xy, View.StateFrameIndexMod8));
+		uint ClipmapIndex = GetRadianceProbeClipmapForMark(GetTranslatedWorldPosition(MaterialParameters), InterleavedGradientNoise(MaterialParameters.SvPosition.xy, View.StateFrameIndexMod8));
 		if (IsValidRadianceCacheClipmapForMark(ClipmapIndex))
 		{
-			MarkPositionUsedInIndirectionTexture(WSHackToFloat(GetWorldPosition(MaterialParameters)), ClipmapIndex);
+			MarkPositionUsedInIndirectionTexture(GetTranslatedWorldPosition(MaterialParameters), ClipmapIndex);
 		}
 	}
 

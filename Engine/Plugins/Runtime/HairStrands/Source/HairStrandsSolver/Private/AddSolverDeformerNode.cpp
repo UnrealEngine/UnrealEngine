@@ -144,7 +144,8 @@ void FAddSolverDeformerDataflowNode::EvaluateSimulation(UE::Dataflow::FDataflowS
 	const TArray<FDataflowSimulationProperty> SolverProperties = GetValue(SimulationContext, &PhysicsSolvers);
 	const float SimulationDeltaTime = GetValue(SimulationContext, &SimulationTime).DeltaTime;
 	
-	if(!SolverProperties.IsEmpty() && MeshDeformer)
+	UOptimusDeformer* OptimusDeformer = Cast<UOptimusDeformer>(MeshDeformer);
+	if(!SolverProperties.IsEmpty() && OptimusDeformer)
 	{
 		for(const FDataflowSimulationProperty& SolverProperty : SolverProperties)
 		{
@@ -158,13 +159,13 @@ void FAddSolverDeformerDataflowNode::EvaluateSimulation(UE::Dataflow::FDataflowS
 						// Build the deformer instance given that GUID
 						if(UDataflow* DataflowObject = Cast<UDataflow>(SimulationContext.Owner))
 						{
-							if(MeshDeformer && GroomProxy->DeformerInstance)
+							if(GroomProxy->DeformerInstance)
 							{
 								// Create a new GUID for the new deformer instance
 								DeformerInstanceGuid = FGuid::NewGuid();
-								
+
 								// Build a deformer instance given a guid
-								UE::Groom::Private::CreateDeformerInstance(MeshDeformer, GroomProxy->DeformerInstance, DeformerInstanceGuid, DataflowObject);
+								UE::Groom::Private::CreateDeformerInstance(OptimusDeformer, GroomProxy->DeformerInstance, DeformerInstanceGuid, DataflowObject);
 							}
 						}
 					}
@@ -408,10 +409,10 @@ void FAddSolverDeformerDataflowNode::OnInvalidate()
 
 TArray<UE::Dataflow::FPin> FAddSolverDeformerDataflowNode::AddPins()
 {
-	if(MeshDeformer)
+	if(UOptimusDeformer* OptimusDeformer = Cast<UOptimusDeformer>(MeshDeformer))
 	{
 		TArray<UE::Dataflow::FPin> Pins;
-		for (UOptimusVariableDescription* Variable : MeshDeformer->GetVariables())
+		for (UOptimusVariableDescription* Variable : OptimusDeformer->GetVariables())
 		{
 			if (Variable->DataType == FOptimusDataTypeRegistry::Get().FindType(*FIntProperty::StaticClass()))
 			{
@@ -543,7 +544,7 @@ TArray<UE::Dataflow::FPin> FAddSolverDeformerDataflowNode::AddPins()
 			}
 			else
 			{
-				UE_LOG(LogTemp, Error, TEXT("Unsupported Dataflow variable type"));
+				UE_LOGF(LogTemp, Error, "Unsupported Dataflow variable type");
 			}			
 		}
 		return Pins;

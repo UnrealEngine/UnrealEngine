@@ -3,6 +3,7 @@
 #include "CookPackageArtifacts.h"
 
 #include "Algo/Sort.h"
+#include "Cooker/CookArtifact.h"
 #include "Algo/Unique.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Cooker/CookAssetRegistryAccessTracker.h"
@@ -12,6 +13,7 @@
 #include "Cooker/CookEvents.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookGlobalDependencies.h"
+#include "Cooker/ObjectRedirectCookDependency.h"
 #include "Cooker/PackageBuildDependencyTracker.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookPackageSplitter.h"
@@ -22,6 +24,8 @@
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "Hash/Blake3.h"
+#include "IO/IoChunkId.h"
+#include "IO/PackageId.h"
 #include "Misc/Guid.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinary.h"
@@ -30,6 +34,7 @@
 #include "TargetDomain/TargetDomainUtils.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/ICookInfo.h"
+#include "UObject/LinkerLoad.h"
 
 namespace UE::Cook
 {
@@ -151,6 +156,17 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 					}
 					KeyBuilder.Update(&ConvertedHash.GetBytes(), sizeof(ConvertedHash.GetBytes()));
 					
+					continue;
+				}
+				else if (PackageDigest.Status == UE::EditorDomain::FPackageDigest::EStatus::DoesNotExistInAssetRegistry)
+				{
+					FBlake3Hash Hash = FBlake3Hash::Zero;
+					if (bUpdateValues)
+					{
+						PackageDependency.SetValue(Hash);
+					}
+
+					KeyBuilder.Update(&Hash.GetBytes(), sizeof(Hash.GetBytes()));
 					continue;
 				}
 
@@ -513,6 +529,68 @@ static void JoinMessagesIntoErrorReason(FStringBuilderBase& OutText,
 	}
 }
 
+/**
+ * Go through all the imports of a package using the LinkerLoad and create an object redirector dependency for each import.
+ * 
+ * Here is an example of why we need this : Plugin 1 from DLC1 has package A, plugin 2 from DLC2 has package B. Package A contains an object 
+ * redirector A.A -> B.B. Package C from DLC2 has an import (a pointer) to B.B.
+ * When doing a multiproduct cook of package C, plugin 1 is not loaded because it is not needed for DLC2. The dependencies of package C will
+ * contain a redirector dependency for package B. This dependency will track any redirector where B is a source or target of a redirection. In this
+ * case there is no redirector so the hash will be equivalent to 0.
+ * Now if I run a regular cook, I have all the plugins loaded. So when I cook package C, the redirector dependency for package B will find the object
+ * redirect package A and use it to compute the hash. The dependencies are now different from the multiproduct cook.
+ * 
+ */
+static void CollectObjectRedirectDependencies(const UPackage* Package, TArray<FCookDependency>& Dependencies)
+{
+	const FLinkerLoad* LinkerLoad = Package->GetLinker();
+	if (!LinkerLoad)
+	{
+		return;
+	}
+	
+	TSet<FName> UniqueImportNames;
+	for(int ArrayIndex = 0; ArrayIndex < LinkerLoad->ImportMap.Num(); ++ArrayIndex)
+	{
+		FPackageIndex Index = FPackageIndex::FromImport(ArrayIndex);
+
+		FString PathName;
+		LinkerLoad->BuildPathName(PathName, Index);
+
+		FSoftObjectPath ObjectPath(PathName);
+		FName ImportPackageName = ObjectPath.GetLongPackageFName();
+		
+		if (ImportPackageName.IsNone())
+		{
+			continue;
+		}
+
+		bool bAlreadyInSet = false;
+		UniqueImportNames.Add(ImportPackageName, &bAlreadyInSet);
+
+		if (bAlreadyInSet)
+		{
+			continue;
+		}
+
+		EPackageMountPoint MountPoint = GetPackageMountPoint(ImportPackageName);
+		switch (MountPoint)
+		{
+
+		case EPackageMountPoint::Content:
+			Dependencies.Add(UE::Cook::CreateObjectRedirectDependency(ImportPackageName));
+			break;
+
+
+		case EPackageMountPoint::Transient:
+		case EPackageMountPoint::Script:
+		case EPackageMountPoint::GeneratedContent:
+		default:
+			break;
+		}
+	}
+}
+
 bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutResultDependencies,
 	TArray<FName>& InOutRuntimeDependencies, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages,
 	FName DefaultBuildResult, const UPackage* Package, const ITargetPlatform* TargetPlatform,
@@ -619,6 +697,21 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 		}
 	}
 
+	// For dependencies which don't exist on disk, add a package dependency. This will allow us to detect the 
+	// need to recook if that dependency is later recreated on disk. 
+	TArray<FName> AssetDependencies;
+	AssetRegistry->GetDependencies(PackageName, AssetDependencies, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Hard);
+	AssetRegistry->GetDependencies(PackageName, AssetDependencies, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Soft);
+
+	for (FName AssetDependency : AssetDependencies)
+	{
+		FString DependencyName = AssetDependency.ToString();
+		if (!FPackageName::IsScriptPackage(DependencyName) && !AssetRegistry->DoesPackageExistOnDisk(AssetDependency))
+		{
+			DefaultResultDependencies.Add(FCookDependency::Package(AssetDependency));
+		}
+	}
+
 #if UE_WITH_CONFIG_TRACKING
 	{
 		using namespace UE::ConfigAccessTracking;
@@ -667,6 +760,8 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 			SaveDependencies.Add(FCookDependency::RedirectionTarget(SoftPackageReference));
 		}
 	}
+
+	CollectObjectRedirectDependencies(Package, DefaultResultDependencies);
 
 	// Put the Dependencies we have collected onto the requested DefaultBuildResult
 	InOutResultDependencies.FindOrAdd(DefaultBuildResult).Append(MoveTemp(DefaultResultDependencies));
@@ -784,24 +879,17 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 				{
 					TStringBuilder<256> DependencyNameStr(InPlace, DependencyName);
 					UPackage* DependencyPackage = FindPackage(nullptr, *DependencyNameStr);
-					if (!DependencyPackage)
-					{
-						if (OutMessages)
-						{
-							OutMessages->Emplace(ELogVerbosity::Error,
-								FString::Printf(TEXT("Package %s does not exist."), *DependencyNameStr));
-						}
 
-						return false;
-					}
-					else if (DependencyPackage->HasAnyPackageFlags(PKG_NewlyCreated))
+					if (DependencyPackage && DependencyPackage->HasAnyPackageFlags(PKG_NewlyCreated))
 					{
 						// If the package is a newly created package (in-memory package) then ignore it.
 						// In-memory packages are ignored because we can't compute their digest. Only packages on disk have a digest.
 						Iter.RemoveCurrentSwap();
 						continue;
 					}
-					// else the package is not on disk, in-memory and not newly created. It's a strange edge case but let's register it to the dependencies.
+					// else the package is not on disk, in-memory and not newly created. This can happen for packages
+					// with soft dependencies which have been deleted from disk - register it to the dependencies
+					// so that we can later detect if it's been re-added and recook packages that depend on it.
 				}
 
 				// Package dependencies of all kinds (Runtime, Build, TransitiveBuild) also cause RedirectionTarget
@@ -828,7 +916,7 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 		{
 			// Pull transient packages out of the runtime dependencies for performance; we don't need them for
 			// deciding what gets cooked. 
-			// Runtime and script dependencies also cause RedirectionTarget dependencies, so record those.
+			// Runtime dependencies also cause RedirectionTarget dependencies, so record those.
 			for (TArray<FName>::TIterator Iter(InOutRuntimeDependencies); Iter; ++Iter)
 			{
 				FName DependencyPackageName = *Iter;
@@ -837,10 +925,15 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 				{
 				case EPackageMountPoint::GeneratedContent:
 				case EPackageMountPoint::Content:
-				case EPackageMountPoint::Script:
 					// Keep it
 					RedirectionTargets.Add(DependencyPackageName);
 					break;
+
+				// Do not add redirection dependencies for native package. Those dependencies are too wide and already
+				// included in schema hash or package digest.
+				case EPackageMountPoint::Script:
+					break;
+
 				default:
 					Iter.RemoveCurrentSwap();
 					break;
@@ -852,6 +945,7 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 		for (FName RedirectionTarget : RedirectionTargets)
 		{
 			ResultDependencies.Add(FCookDependency::RedirectionTarget(RedirectionTarget));
+			ResultDependencies.Add(UE::Cook::CreateObjectRedirectDependency(RedirectionTarget));
 		}
 	}
 	return true;
@@ -1073,6 +1167,13 @@ bool LoadFromCompactBinary(FCbObjectView ObjectView, UE::Cook::FPackageArtifacts
 				return false;
 			}
 		}
+		if (FieldView.GetName().Equals(UTF8TEXTVIEW("IoStoreChunkId")))
+		{
+			if (!LoadFromCompactBinary(FieldView++, Artifacts.IoStoreChunkId))
+			{
+				return false;
+			}
+		}
 		if (FieldView == Last)
 		{
 			++FieldView;
@@ -1106,6 +1207,7 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FPackageArtifacts& Arti
 		Writer << "RuntimeDependencies" << Artifacts.RuntimeDependencies;
 	}
 	Writer << "PackageSavedHash" << Artifacts.StoredPackageSavedHash;
+	Writer << "IoStoreChunkId" << Artifacts.IoStoreChunkId;
 
 	Writer.EndObject();
 	return Writer;
@@ -1232,33 +1334,31 @@ void FIncrementalCookAttachments::Empty()
 }
 
 template <typename WritableType>
-static void AddAttachment(TArray<IPackageWriter::FCommitAttachmentInfo>& OutAttachments,
+static void AddAttachment(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context,
 	WritableType&& Writable, FUtf8StringView AttachmentKey)
 {
 	FCbWriter Writer;
 	Writer << Writable;
-	IPackageWriter::FCommitAttachmentInfo& Attachment = OutAttachments.Emplace_GetRef();
-	Attachment.Key = AttachmentKey;
-	Attachment.Value = Writer.Save().AsObject();
+	Context.SetAttachment(FName(AttachmentKey), Writer.Save().AsObject(), Artifact::Attachment);
 }
 
-void FIncrementalCookAttachments::AppendCommitAttachments(TArray<IPackageWriter::FCommitAttachmentInfo>& OutAttachments)
+void FIncrementalCookAttachments::AppendCommitAttachments(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context)
 {
 	if (Artifacts.IsValid())
 	{
-		AddAttachment(OutAttachments, Artifacts, PackageArtifactsAttachmentKey);
+		AddAttachment(Context, Artifacts, PackageArtifactsAttachmentKey);
 	}
 	if (!BuildDefinitions.Definitions.IsEmpty())
 	{
-		AddAttachment(OutAttachments, BuildDefinitions, BuildDefinitionsAttachmentKey);
+		AddAttachment(Context, BuildDefinitions, BuildDefinitionsAttachmentKey);
 	}
 	if (!ImportsCheckerData.IsEmpty())
 	{
-		AddAttachment(OutAttachments, ImportsCheckerData, ImportsCheckerAttachmentKey);
+		AddAttachment(Context, ImportsCheckerData, ImportsCheckerAttachmentKey);
 	}
 	if (!LogMessages.IsEmpty())
 	{
-		AddAttachment(OutAttachments, FLogMessagesArray(LogMessages), LogMessagesAttachmentKey);
+		AddAttachment(Context, FLogMessagesArray(LogMessages), LogMessagesAttachmentKey);
 	}
 }
 
@@ -1286,7 +1386,7 @@ FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage*
 
 		// INCREMENTALCOOK_TODO: This error occurs due to dependencies on _Verse.
 		// Raise Verbosity to Error once that is fixed.
-		UE_LOG(LogCook, Verbose, TEXT("%s"), *LogText);
+		UE_LOGF(LogCook, Verbose, "%ls", *LogText);
 	}
 
 	Result.BuildDefinitions = FBuildDefinitionList::Collect(Package, TargetPlatform);
@@ -1340,18 +1440,20 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FPackageIncrementalCookId> Pa
 			case EWhereCooked::ExtraReleaseVersionAssets:
 				UE_CALL_ONCE([&]
 					{
-						UE_LOG(LogCook, Warning, TEXT("CookDependency fetch was requested for package %s with EWhereCooked::ExtraReleaseVersionAssets, which is not handled. ")
-							TEXT("TransitiveBuildDepencies will be missing and false positive incremental skips could result."),
-							*Id.PackageName.ToString(), Id.WhereCooked);
+						UE_LOGF(LogCook, Warning,
+							"CookDependency fetch was requested for package %ls with EWhereCooked::ExtraReleaseVersionAssets, which is not handled. "
+							"TransitiveBuildDepencies will be missing and false positive incremental skips could result.",
+							*Id.PackageName.ToString());
 					});
 				Callback(Id.PackageName, FIncrementalCookAttachments());
 				break;
 			default:
 				UE_CALL_ONCE([&]
 					{
-						UE_LOG(LogCook, Warning, TEXT("CookDependency fetch was requested for package %s with EWhereCooked value %d, which is not handled. ")
-							TEXT("TransitiveBuildDepencies will be missing and false positive incremental skips could result."),
-							*Id.PackageName.ToString(), Id.WhereCooked);
+						UE_LOGF(LogCook, Warning,
+							"CookDependency fetch was requested for package %ls with EWhereCooked value %d, which is not handled. "
+							"TransitiveBuildDepencies will be missing and false positive incremental skips could result.",
+							*Id.PackageName.ToString(), EnumToUnderlyingType(Id.WhereCooked));
 					});
 				Callback(Id.PackageName, FIncrementalCookAttachments());
 				break;
@@ -1503,6 +1605,7 @@ FPackageArtifacts FPackageArtifacts::Collect(const UPackage* Package, const ITar
 	Result.bHasSaveResults = bHasSaveResult;
 	TOptional<FAssetPackageData> AssetPackageData = AssetRegistry->GetAssetPackageDataCopy(PackageName);
 	Result.StoredPackageSavedHash = AssetPackageData ? AssetPackageData->GetPackageSavedHash() : FIoHash();
+	Result.IoStoreChunkId = CreatePackageDataChunkId(FPackageId::FromName(PackageName));
 
 	// Store input+collected RuntimeDependencies on the result
 	Algo::Sort(InRuntimeDependencies, FNameLexicalLess());

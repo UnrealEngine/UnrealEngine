@@ -17,7 +17,7 @@ namespace Internal
 {
 	void DispatchPostEditToEditorNode(FPropertyChangedChainEvent& InPropertyChangedEvent, const TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* InEditorNodeInChain, FStateTreeEditorNode& InEditorNode)
 	{
-		if (FStateTreeNodeBase* StateTreeNode = InEditorNode.Node.GetMutablePtr<FStateTreeNodeBase>())
+		if (FStateTreeNodeBase* StateTreeNode = InEditorNode.GetNode().GetPtr<FStateTreeNodeBase>())
 		{
 			// Check that the path contains EditorNode's: Node, Instance or Instance Object
 			if (const TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* EditorNodeMemberPropNode = InEditorNodeInChain->GetNextNode())
@@ -58,32 +58,20 @@ namespace Internal
 					{
 						StateTreeNode->PostEditNodeChangeChainProperty(PropertyChangedEvent, InEditorNode.GetInstance());
 					}
-					else if (EditorNodeChildMember->GetFName() == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, Instance))
+					else if (EditorNodeChildMember->GetFName() == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, Instance)
+						|| EditorNodeChildMember->GetFName() == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, InstanceObject))
 					{
-						if (InEditorNode.Instance.IsValid())
+						if (InEditorNode.GetInstance().IsValid())
 						{
-							StateTreeNode->PostEditInstanceDataChangeChainProperty(PropertyChangedEvent, FStateTreeDataView(InEditorNode.Instance));
+							StateTreeNode->PostEditInstanceDataChangeChainProperty(PropertyChangedEvent, InEditorNode.GetInstance());
 						}
 					}
-					else if (EditorNodeChildMember->GetFName() == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, InstanceObject))
+					else if (EditorNodeChildMember->GetFName() == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, ExecutionRuntimeData)
+						|| EditorNodeChildMember->GetFName() == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, ExecutionRuntimeDataObject))
 					{
-						if (InEditorNode.InstanceObject)
+						if (InEditorNode.GetExecutionRuntimeData().IsValid())
 						{
-							StateTreeNode->PostEditInstanceDataChangeChainProperty(PropertyChangedEvent, FStateTreeDataView(InEditorNode.InstanceObject));
-						}
-					}
-					else if (EditorNodeChildMember->GetFName() == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, ExecutionRuntimeData))
-					{
-						if (InEditorNode.ExecutionRuntimeData.IsValid())
-						{
-							StateTreeNode->PostEditInstanceDataChangeChainProperty(PropertyChangedEvent, FStateTreeDataView(InEditorNode.ExecutionRuntimeData));
-						}
-					}
-					else if (EditorNodeChildMember->GetFName() == GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, ExecutionRuntimeDataObject))
-					{
-						if (InEditorNode.ExecutionRuntimeDataObject)
-						{
-							StateTreeNode->PostEditInstanceDataChangeChainProperty(PropertyChangedEvent, FStateTreeDataView(InEditorNode.ExecutionRuntimeDataObject));
+							StateTreeNode->PostEditInstanceDataChangeChainProperty(PropertyChangedEvent, InEditorNode.GetExecutionRuntimeData());
 						}
 					}
 				}
@@ -122,15 +110,20 @@ void DispatchPostEditToNodes(UObject& Owner, FPropertyChangedChainEvent& InPrope
 			const int32 Index = InPropertyChangedEvent.GetArrayIndex(ArrayProperty->GetName());
 			if (!Helper.IsValidIndex(Index))
 			{
-				check(CurrentPropNode->GetNextNode() == nullptr);
+				// It's possible that a property function node is bound directly to an array property
+				// In which case the there is no index for the array property while the property chain is still going.
+				// We will instead continue traversing the property chain and fetch the property function node property
 				break;
 			}
 
 			if (TargetPath.GetStructID().IsValid())
 			{
+				// Skip adding segment for array property itself if we are not modifying its element,
+				// As we will not indirect to the inner property and will add segment for array property at the end of the loop
 				TargetPath.AddPathSegment(ArrayProperty->GetFName(), Index);
 			}
 
+			// Only indirect ArrayProperty to Inner if we are modifying array element
 			CurrentAddress = Helper.GetRawPtr(Index);
 			CurrentProperty = ArrayProperty->Inner;
 		}
@@ -273,6 +266,12 @@ void ModifyStateInPreAndPostEdit(
 
 	FPropertyChangedEvent ChangedEvent(PropertyChain.GetActiveNode()->GetValue(), ChangeType);
 	ChangedEvent.SetArrayIndexPerObject(ArrayIndicesPerObject);
+
+	// Set ObjectIteratorIndex to index we used above as FPropertyChangedEvent::GetArrayIndex uses that to read the array indexes.
+	if (ArrayIndex != INDEX_NONE)
+	{
+		ChangedEvent.ObjectIteratorIndex = 0;
+	}
 
 	FPropertyChangedChainEvent ChainEvent(PropertyChain, ChangedEvent);
 	State->PostEditChangeChainProperty(ChainEvent);

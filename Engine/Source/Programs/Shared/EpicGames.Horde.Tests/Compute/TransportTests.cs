@@ -23,16 +23,16 @@ namespace EpicGames.Horde.Tests.Compute
 
 			byte[] payload;
 			{
-				using MemoryStream memoryStream = new MemoryStream();
-				await using StreamTransport streamTransport = new StreamTransport(memoryStream);
+				using MemoryStream memoryStream = new();
+				await using StreamTransport streamTransport = new(memoryStream);
 				await streamTransport.SendAsync(input, CancellationToken.None);
 				payload = memoryStream.ToArray();
 			}
 
 			byte[] output = new byte[input.Length];
 			{
-				using MemoryStream memoryStream = new MemoryStream(payload);
-				await using StreamTransport streamTransport = new StreamTransport(memoryStream);
+				using MemoryStream memoryStream = new(payload);
+				await using StreamTransport streamTransport = new(memoryStream);
 				await CopyToAsync(streamTransport, output);
 			}
 
@@ -56,10 +56,10 @@ namespace EpicGames.Horde.Tests.Compute
 			byte[] encrypted;
 
 			{
-				using MemoryStream memoryStream = new MemoryStream();
-				await using (StreamTransport streamTransport = new StreamTransport(memoryStream))
+				using MemoryStream memoryStream = new();
+				await using (StreamTransport streamTransport = new(memoryStream))
 				{
-					await using (AesTransport aesTransport = new AesTransport(streamTransport, key))
+					await using (AesTransport aesTransport = new(streamTransport, key))
 					{
 						await aesTransport.SendAsync(input, CancellationToken.None);
 					}
@@ -69,10 +69,10 @@ namespace EpicGames.Horde.Tests.Compute
 
 			byte[] output = new byte[input.Length];
 			{
-				using MemoryStream memoryStream = new MemoryStream(encrypted);
-				await using (StreamTransport streamTransport = new StreamTransport(memoryStream))
+				using MemoryStream memoryStream = new(encrypted);
+				await using (StreamTransport streamTransport = new(memoryStream))
 				{
-					await using (AesTransport aesTransport = new AesTransport(streamTransport, key))
+					await using (AesTransport aesTransport = new(streamTransport, key))
 					{
 						for (int offset = 0; offset < output.Length;)
 						{

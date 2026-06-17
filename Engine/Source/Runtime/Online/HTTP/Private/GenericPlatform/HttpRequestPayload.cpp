@@ -103,7 +103,7 @@ bool FRequestPayloadInFileStream::Open()
 		FArchive* RawFile = IFileManager::Get().CreateFileReader(*Filename);
 		if (!RawFile)
 		{
-			UE_LOG(LogHttp, Warning, TEXT("FRequestPayloadInFileStream::Open Failed to open %s for reading"), *Filename);
+			UE_LOGF(LogHttp, Warning, "FRequestPayloadInFileStream::Open Failed to open %ls for reading", *Filename);
 			return false;
 		}
 

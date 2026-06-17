@@ -2,14 +2,15 @@
 
 #include "Elements/PCGCreateTargetActor.h"
 
-#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGCrc.h"
 #include "PCGElement.h"
 #include "PCGManagedResource.h"
+#include "PCGManagedResourceContainer.h"
 #include "PCGModule.h"
 #include "PCGParamData.h"
 #include "Data/PCGPointData.h"
+#include "Graph/PCGStackContext.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGDataLayerHelpers.h"
 #include "Helpers/PCGHelpers.h"
@@ -23,6 +24,7 @@
 #include "UObject/Package.h"
 
 #if WITH_EDITOR
+#include "ScopedTransaction.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #endif
@@ -52,6 +54,11 @@ namespace PCGCreateTargetActor
 		TEXT("pcg.CreateTargetActor.AllowReuse"),
 		true,
 		TEXT("Controls whether PCG Create Target Actor node can reuse actors when re-executing (requires Create Target Actor node resave so they have a Stable Reuse Guid)"));
+
+	static TAutoConsoleVariable<bool> CVarEnableWarningOnDeprecatedCSVActorTags(
+		TEXT("pcg.Graph.EnableWarningOnDeprecatedCSVActorTags"),
+		true,
+		TEXT("Output warnings when using dreprecated CSV actor tags inputs."));
 
 	FPCGCrc GetAdditionalDependenciesCrc(const UPCGActorHelpers::FSpawnDefaultActorParams& InParams, AActor* TargetActor)
 	{
@@ -249,7 +256,7 @@ void UPCGCreateTargetActor::RefreshTemplateActor()
 				Options.bNotifyObjectReplacement = true;
 				UEngine::CopyPropertiesForUnrelatedObjects(TemplateActor, NewTemplateActor, Options);
 
-				TemplateActor->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+				TemplateActor->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 				TMap<UObject*, UObject*> OldToNew;
 				OldToNew.Emplace(TemplateActor, NewTemplateActor);
@@ -264,7 +271,7 @@ void UPCGCreateTargetActor::RefreshTemplateActor()
 			TemplateActor->Modify();
 
 			// Outer to this object
-			TemplateActor->Rename(nullptr, this, REN_DoNotDirty | REN_DontCreateRedirectors);
+			TemplateActor->Rename(nullptr, this, REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}
 	}
 	else
@@ -344,61 +351,113 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 	check(Settings);
 
 	// Early out if the template actor isn't valid
-	if (!Settings->TemplateActorClass || Settings->TemplateActorClass->HasAnyClassFlags(CLASS_Abstract) || !Settings->TemplateActorClass->GetDefaultObject()->IsA<AActor>())
+	const TSubclassOf<AActor> TemplateActorClass = Settings->OverrideTemplateActorClass ? Settings->OverrideTemplateActorClass : Settings->TemplateActorClass;
+
+	if (!TemplateActorClass || TemplateActorClass->HasAnyClassFlags(CLASS_Abstract) || !TemplateActorClass->GetDefaultObject()->IsA<AActor>())
 	{
-		const FText ClassName = Settings->TemplateActorClass ? FText::FromString(Settings->TemplateActorClass->GetFName().ToString()) : FText::FromName(NAME_None);
+		const FText ClassName = TemplateActorClass ? FText::FromString(TemplateActorClass->GetFName().ToString()) : FText::FromName(NAME_None);
 		PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("InvalidTemplateActorClass", "Invalid template actor class '{0}'"), ClassName));
 		return true;
 	}
 
-	if (!ensure(!Settings->TemplateActor || Settings->TemplateActor->IsA(Settings->TemplateActorClass)))
+	if (Settings->TemplateActor && !TemplateActorClass->IsChildOf(Settings->TemplateActor->GetClass()))
 	{
+		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidTemplateActor", "Template actor class ({0}) is not a child class of template actor class ({1})"), 
+			FText::FromString(TemplateActorClass->GetName()), FText::FromString(Settings->TemplateActor->GetClass()->GetName())));
 		return true;
 	}
 
-	AActor* TargetActor = Settings->RootActor.Get() ? Settings->RootActor.Get() : Context->GetTargetActor(nullptr);
-	if (!TargetActor)
+	AActor* TargetActor = Settings->RootActor.Get() ? Settings->RootActor.Get() : Context->GetTypedExecutionTarget<AActor>();
+	UObject* TargetWorldObject = TargetActor ? TargetActor : Context->GetExecutionTarget();
+
+	if (!TargetWorldObject || !TargetWorldObject->GetWorld())
 	{
-		PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidTargetActor", "Invalid target actor"));
+		PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidTargetObject", "Invalid target object. The action will fail because it is required to obtain the world."));
 		return true;
 	}
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	const bool bHasAuthority = !SourceComponent || (SourceComponent->GetOwner() && SourceComponent->GetOwner()->HasAuthority());
-	const bool bSpawnedActorRequiresAuthority = CastChecked<AActor>(Settings->TemplateActorClass->GetDefaultObject())->GetIsReplicated();
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	const bool bHasAuthority = !ExecutionSource || ExecutionSource->GetExecutionState().HasAuthority();
+	const bool bSpawnedActorRequiresAuthority = CastChecked<AActor>(TemplateActorClass->GetDefaultObject())->GetIsReplicated();
 
 	if (!bHasAuthority && bSpawnedActorRequiresAuthority)
 	{
 		return true;
 	}
 
-	// Spawn actor
-	AActor* TemplateActor = Settings->TemplateActor.Get();
+	// Mimic Spawn Actor node.
+	AActor* TemplateActor = nullptr;
+	// We can use the template actor as-is if the classes matches perfectly.
+	const bool bClassMismatch = Settings->TemplateActor && TemplateActorClass != Settings->TemplateActor->GetClass();
+
+	if (Settings->TemplateActor && !bClassMismatch)
+	{
+		if (Settings->PropertyOverrideDescriptions.IsEmpty())
+		{
+			TemplateActor = Settings->TemplateActor;
+		}
+		else
+		{
+			TemplateActor = DuplicateObject(Settings->TemplateActor, GetTransientPackage());
+		}
+	}
+	else
+	{
+		if (Settings->PropertyOverrideDescriptions.IsEmpty() && !bClassMismatch)
+		{
+			TemplateActor = Cast<AActor>(TemplateActorClass->GetDefaultObject());
+		}
+		else
+		{
+			TemplateActor = NewObject<AActor>(GetTransientPackage(), TemplateActorClass, NAME_None, RF_ArchetypeObject);
+
+			// If we have a class mismatch, copy the properties from the template actor.
+			if (bClassMismatch)
+			{
+				UEngine::CopyPropertiesForUnrelatedObjects(Settings->TemplateActor, TemplateActor);
+			}
+		}
+	}
+
+	check(TemplateActor);
+	
+	if (!Settings->PropertyOverrideDescriptions.IsEmpty())
+	{
+		// Apply property overrides to the Template actor
+		PCGObjectPropertyOverrideHelpers::ApplyOverridesFromParams(Settings->PropertyOverrideDescriptions, TemplateActor, PCGCreateTargetActorConstants::ActorPropertyOverridesLabel, Context);
+	}
 
 	FActorSpawnParameters SpawnParams;
 	SpawnParams.Template = TemplateActor;
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	SpawnParams.OverrideLevel = TargetActor->GetLevel();
+	SpawnParams.OverrideLevel = TargetActor ? TargetActor->GetLevel() : Cast<ULevel>(TargetWorldObject);
 
-	FTransform Transform = TargetActor->GetTransform();
+	FTransform Transform = TargetActor ? TargetActor->GetTransform() : FTransform::Identity;
 	if(Context->IsValueOverriden(GET_MEMBER_NAME_CHECKED(UPCGCreateTargetActor, ActorPivot)))
 	{
 		Transform = Settings->ActorPivot;
 	}
 
-	UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(TargetActor->GetWorld(), Settings->TemplateActorClass, Transform, SpawnParams);
-	
+	UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(TargetWorldObject->GetWorld(), TemplateActorClass, Transform, SpawnParams);
+	SpawnDefaultActorParams.bIsRuntime = (ExecutionSource && ExecutionSource->GetExecutionState().IsManagedByRuntimeGenSystem());
 #if WITH_EDITOR
-	SpawnDefaultActorParams.bIsPreviewActor = (SourceComponent && SourceComponent->IsInPreviewMode());
+	SpawnDefaultActorParams.bIsPreviewActor = (ExecutionSource && ExecutionSource->GetExecutionState().IsInPreviewMode());
 
-	int32 DataLayerCrc;
-	SpawnDefaultActorParams.DataLayerInstances = PCGDataLayerHelpers::GetDataLayerInstancesAndCrc(Context, Settings->DataLayerSettings, TargetActor, DataLayerCrc);
+	int32 DataLayerCrc = 0;
+	if (TargetActor)
+	{
+		SpawnDefaultActorParams.DataLayerInstances = PCGDataLayerHelpers::GetDataLayerInstancesAndCrc(Context, Settings->DataLayerSettings, TargetActor, DataLayerCrc);
+	}
 
-	int32 HLODLayerCrc;
-	AActor* TemplateActorOrDefault = TemplateActor ? TemplateActor : Cast<AActor>(Settings->TemplateActorClass->GetDefaultObject());
-	SpawnDefaultActorParams.HLODLayer = PCGHLODHelpers::GetHLODLayerAndCrc(Context, Settings->HLODSettings, TargetActor, TemplateActorOrDefault, HLODLayerCrc);
+	int32 HLODLayerCrc = 0;
+	if (TargetActor)
+	{
+		AActor* TemplateActorOrDefault = TemplateActor ? TemplateActor : Cast<AActor>(TemplateActorClass->GetDefaultObject());
+		SpawnDefaultActorParams.HLODLayer = PCGHLODHelpers::GetHLODLayerAndCrc(Context, Settings->HLODSettings, TargetActor, TemplateActorOrDefault, HLODLayerCrc);
+	}
 #endif
 
+	FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(ExecutionSource);
 	UPCGManagedActors* ReusableResource = nullptr;
 	FPCGCrc ResourceCrc;
 
@@ -438,9 +497,9 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 			const FPCGCrc AdditionalCRC = PCGCreateTargetActor::GetAdditionalDependenciesCrc(SpawnDefaultActorParams, TargetActor);
 			ResourceCrc.Combine(AdditionalCRC);
 
-			if (SourceComponent)
+			if (ManagedResourcesContainerHelper.IsValid())
 			{
-				SourceComponent->ForEachManagedResource([&ReusableResource, ResourceCrc, &Context, bIsPreview = SpawnDefaultActorParams.bIsPreviewActor](UPCGManagedResource* InResource)
+				ManagedResourcesContainerHelper.ForEachManagedResource([&ReusableResource, ResourceCrc, &Context, bIsPreview = SpawnDefaultActorParams.bIsPreviewActor](UPCGManagedResource* InResource)
 				{
 					if (ReusableResource)
 					{
@@ -475,17 +534,16 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 	}
 	else
 	{
+#if WITH_EDITOR
+		FScopedTransaction Transaction(LOCTEXT("SpawnTargetActor", "Spawning target actor from PCG"), ExecutionSource && ExecutionSource->GetExecutionState().UseTransactions());
+#endif
+
 		GeneratedActor = UPCGActorHelpers::SpawnDefaultActor(SpawnDefaultActorParams);
 		if (!GeneratedActor)
 		{
 			PCGE_LOG(Error, GraphAndLog, LOCTEXT("ActorSpawnFailed", "Failed to spawn actor"));
 			return true;
 		}
-
-		GeneratedActor->Tags.Add(PCGHelpers::DefaultPCGActorTag);
-
-		const TArray<FString> AdditionalTags = PCGHelpers::GetStringArrayFromCommaSeparatedList(Settings->CommaSeparatedActorTags);
-		GeneratedActor->Tags.Append(AdditionalTags);
 
 #if WITH_EDITOR
 		if (!Settings->ActorLabel.IsEmpty())
@@ -497,8 +555,26 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 		// Always attach if root actor is provided
 		PCGHelpers::AttachToParent(GeneratedActor, TargetActor, Settings->RootActor.Get() ? EPCGAttachOptions::Attached : Settings->AttachOptions, Context);
 
-		// Apply property overrides to the GeneratedActor
-		PCGObjectPropertyOverrideHelpers::ApplyOverridesFromParams(Settings->PropertyOverrideDescriptions, GeneratedActor, PCGCreateTargetActorConstants::ActorPropertyOverridesLabel, Context);
+		// Finally add tags
+		GeneratedActor->Tags.Add(PCGHelpers::DefaultPCGActorTag);
+
+		if (!Settings->CommaSeparatedActorTags.IsEmpty())
+		{
+			if (PCGCreateTargetActor::CVarEnableWarningOnDeprecatedCSVActorTags.GetValueOnAnyThread())
+			{
+				PCGE_LOG(Warning, GraphAndLog, LOCTEXT("Deprecated Property", "\"CommaSeparatedActorTags\" is now deprecated, please use \"TagsToAddOnActor\"."));
+			}
+			const TArray<FString> AdditionalTags = PCGHelpers::GetStringArrayFromCommaSeparatedList(Settings->CommaSeparatedActorTags);
+			for (const FString& Tag : AdditionalTags)
+			{
+				GeneratedActor->Tags.AddUnique(FName(Tag));
+			}
+		}
+
+		for (const FName& Tag : Settings->TagsToAddOnActor)
+		{
+			GeneratedActor->Tags.AddUnique(Tag);
+		}
 	}
 	
 	for (UFunction* Function : PCGHelpers::FindUserFunctions(GeneratedActor->GetClass(), Settings->PostProcessFunctionNames, { UPCGFunctionPrototypes::GetPrototypeWithNoParams() }, Context))
@@ -509,9 +585,9 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 	// Create Resource if it isn't reused
 	if (!ReusableResource)
 	{
-		if (SourceComponent)
+		if(UObject* ExecutionSourceObject = Cast<UObject>(ExecutionSource); ExecutionSourceObject && ManagedResourcesContainerHelper.IsValid())
 		{
-			UPCGManagedActors* ManagedActors = NewObject<UPCGManagedActors>(SourceComponent);
+			UPCGManagedActors* ManagedActors = NewObject<UPCGManagedActors>(ExecutionSourceObject);
 			if (ResourceCrc.IsValid())
 			{
 				ManagedActors->SetCrc(ResourceCrc);
@@ -522,7 +598,7 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 			ManagedActors->GetMutableGeneratedActors().AddUnique(GeneratedActor);
 			ManagedActors->bSupportsReset = !Settings->bDeleteActorsBeforeGeneration;
 
-			SourceComponent->AddToManagedResources(ManagedActors);
+			ManagedResourcesContainerHelper.AddManagedResource(ManagedActors);
 		}
 	}
 

@@ -9,6 +9,7 @@
 #include "SceneCaptureComponentCube.generated.h"
 
 class FSceneInterface;
+class UReflectionCaptureComponent;
 
 /**
  *	Used to capture a 'snapshot' of the scene from a 6 planes and feed it to a render target.
@@ -25,6 +26,13 @@ class USceneCaptureComponentCube : public USceneCaptureComponent
 	/** Preserve the rotation of the actor when updating the capture. The default behavior is to capture the cube aligned to the world axis system.  */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SceneCapture)
 	bool bCaptureRotation;
+
+	/** Transient, used for runtime reflection captures, to support time slicing. */
+	uint8 ReflectionTimeSliceFirst;			// First slice to render
+	uint8 ReflectionTimeSliceCount;			// Number of slices to render
+
+	/** Transient, used for runtime reflection captures.  Not dereferenced, just used to look up the reflection cube map array index. */
+	UReflectionCaptureComponent* ReflectionComponent;
 
 public:
 	UPROPERTY(interp, Category = PostProcessVolume, meta = (ShowOnlyInnerProperties))
@@ -77,4 +85,6 @@ public:
 	/** The frustum component used to show visually where the camera field of view is */
 	TObjectPtr<class UDrawFrustumComponent> DrawFrustum;
 #endif
+
+	friend class FScene;
 };

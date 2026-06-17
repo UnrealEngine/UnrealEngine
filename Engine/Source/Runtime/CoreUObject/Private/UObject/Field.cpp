@@ -47,19 +47,22 @@ Field.cpp: Defines FField property system fundamentals
 #if UE_WITH_CONSTINIT_UOBJECT
 FRegisterFieldClass::FRegisterFieldClass(FFieldClass* InFieldClass, const TCHAR* InCppName)
 {
+#if !IS_MONOLITHIC
+	InFieldClass->SuperClass = InFieldClass->GetSuperStaticClass();
+#endif
 	InFieldClass->Name = &InCppName[1];
 	FFieldClass::GetAllFieldClasses().Add(InFieldClass);
 	FFieldClass::GetNameToFieldClassMap().Add(InFieldClass->Name, InFieldClass);
 }
 #endif // UE_WITH_CONSTINIT_UOBJECT
 
-FFieldClass::FFieldClass(const TCHAR* InCPPName, uint64 InId, EClassCastFlags InCastFlags, FFieldClass* InSuperClass, FField* (*ConstructFnPtr)(const FFieldVariant&, const FName&, EObjectFlags))
+FFieldClass::FFieldClass(const TCHAR* InCPPName, uint64 InId, EClassCastFlags InCastFlags, FFieldClass* InSuperClass, FConstructFunction InConstructFn)
 	: ClassFlags(CLASS_None)
 	, Id(InId)
 	, CastFlags(InCastFlags)
 	, SuperClass(InSuperClass)
 	, DefaultObject(nullptr)
-	, ConstructFn(ConstructFnPtr)
+	, ConstructFn(InConstructFn)
 {
 	check(InCPPName);
 	// Skip the 'F' prefix for the name
@@ -89,7 +92,7 @@ TMap<FName, FFieldClass*>& FFieldClass::GetNameToFieldClassMap()
 
 FField* FFieldClass::ConstructDefaultObject()
 {
-	FField* NewDefault = Construct(UClass::StaticClass()->GetOutermost(), *FString::Printf(TEXT("Default__%s"), *GetName()), RF_Transient | RF_ClassDefaultObject);
+	FField* NewDefault = Construct(UClass::StaticClass()->GetOutermost(), *FString::Printf(TEXT("Default__%s"), *GetName()));
 	return NewDefault;
 }
 
@@ -274,33 +277,30 @@ bool FFieldVariant::HasMetaData(const FName& Key) const
 FField implementation.
 -----------------------------------------------------------------------------*/
 
-FField* FField::Construct(const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags)
+FField* FField::Construct(const FFieldVariant& InOwner, const FName& InName)
 {
 	// Can't construct an abstract type
 	return nullptr;
 }
+
 #if UE_WITH_CONSTINIT_UOBJECT
-constinit TNoDestroy<FFieldClass> FField::ConstInitClass(
-    NoDestroyConstEval,
-    ConstEval,
-    TEXT("FField"),
-    FField::StaticClassCastFlagsPrivate(),
-    FField::StaticClassCastFlags(),
-    nullptr,
-    (FFieldClass::FConstructFunction*)&FField::Construct // Explicit cast required to select overload for template argument
-);
+constinit TNoDestroy<TFieldClass<FField>> FField::ConstInitClass{NoDestroyConstEval};
 #endif // UE_WITH_CONSTINIT_UOBJECT
+
 FFieldClass* FField::StaticClass()
 {
+#if UE_WITH_CONSTINIT_UOBJECT
+	return &ConstInitClass;
+#else
 	static FFieldClass StaticFieldClass(TEXT("FField"), FField::StaticClassCastFlagsPrivate(), FField::StaticClassCastFlags(), nullptr, &FField::Construct);
 	return &StaticFieldClass;
+#endif
 }
 
 FField::FField(EInternal InInernal, FFieldClass* InClass)
 	: ClassPrivate(InClass)
 	, Owner(nullptr)
 	, Next(nullptr)
-	, FlagsPrivate(RF_NoFlags)
 #if WITH_METADATA
 	, MetaDataMap(nullptr)
 #endif // WITH_METADATA
@@ -308,16 +308,14 @@ FField::FField(EInternal InInernal, FFieldClass* InClass)
 	checkSlow(ClassPrivate);
 }
 
-FField::FField(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
+FField::FField(FFieldVariant InOwner, const FName& InName)
 	: Owner(InOwner)
 	, Next(nullptr)
 	, NamePrivate(InName)
-	, FlagsPrivate(InObjectFlags)
 #if WITH_METADATA
 	, MetaDataMap(nullptr)
 #endif // WITH_METADATA
 {
-
 }
 
 FField::~FField()
@@ -335,12 +333,10 @@ FField::~FField()
 FField::FField(UField* InField)
 	: Next(nullptr)
 	, NamePrivate(InField->GetFName())
-	, FlagsPrivate(RF_NoFlags)
 	, MetaDataMap(nullptr)
 {
 	check(InField);
 	InField->ConditionalPreload();
-	FlagsPrivate = InField->GetFlags();
 	// Associate this FField with the UField we're constructing from so that next time something tries to convert it,
 	// it can already grab the cached new FField
 	InField->SetAssociatedFField(this);
@@ -418,19 +414,15 @@ UPackage* FField::GetOutermost() const
 	return OwnerUObject->GetOutermost();
 }
 
-void FField::Bind()
-{
-}
-
-void FField::PostLoad()
-{
-	Bind();
-}
-
 void FField::Serialize(FArchive& Ar)
 {
 	Ar << NamePrivate;
-	Ar << (uint32&)FlagsPrivate;
+
+	if (!Ar.IsFilterEditorOnly())
+	{
+		uint32 FlagsPrivateDummy = 0;
+		Ar << FlagsPrivateDummy;
+	}
 
 #if WITH_METADATA	
 	if (!Ar.IsCooking())
@@ -465,10 +457,6 @@ void FField::Serialize(FArchive& Ar)
 void FField::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
 
-}
-
-void FField::BeginDestroy()
-{
 }
 
 void FField::AddReferencedObjects(FReferenceCollector& Collector)
@@ -559,7 +547,7 @@ FLinkerLoad* FField::GetLinker() const
 
 void FField::AddCppProperty(FProperty* Property)
 {
-	UE_LOG(LogClass, Fatal, TEXT("FField::AddCppProperty"));
+	UE_LOGF(LogClass, Fatal, "FField::AddCppProperty");
 }
 
 FString FField::GetPathName(const UObject* StopOuter /*= nullptr*/) const
@@ -704,7 +692,7 @@ const FText FField::GetMetaDataText(const TCHAR* MetaDataKey, const FTextKey Loc
 	// If attempting to grab the DisplayName metadata, we must correct the source string and output it as a DisplayString for lookup
 	if (DefaultMetaData.IsEmpty() && FString(MetaDataKey) == TEXT("DisplayName"))
 	{
-		DefaultMetaData = FName::NameToDisplayString(GetName(), IsA(FBoolProperty::StaticClass()));
+		DefaultMetaData = FName::NameToDisplayString(GetAuthoredName(), IsA(FBoolProperty::StaticClass()));
 	}
 
 	FText LocalizedMetaData;
@@ -727,7 +715,7 @@ const FText FField::GetMetaDataText(const FName& MetaDataKey, const FTextKey Loc
 	// If attempting to grab the DisplayName metadata, we must correct the source string and output it as a DisplayString for lookup
 	if (DefaultMetaData.IsEmpty() && MetaDataKey == TEXT("DisplayName"))
 	{
-		DefaultMetaData = FName::NameToDisplayString(GetName(), IsA(FBoolProperty::StaticClass()));
+		DefaultMetaData = FName::NameToDisplayString(GetAuthoredName(), IsA(FBoolProperty::StaticClass()));
 	}
 
 	FText LocalizedMetaData;
@@ -843,27 +831,27 @@ void FField::PostDuplicate(const FField& InField)
 
 }
 
-FField* FField::Duplicate(const FField* InField, FFieldVariant DestOwner, const FName DestName, EObjectFlags FlagMask, EInternalObjectFlags InternalFlagsMask)
+FField* FField::Duplicate(const FField* InField, FFieldVariant DestOwner, const FName DestName)
 {
 	check(InField);
-	FField* NewField = InField->GetClass()->Construct(DestOwner, (DestName == NAME_None) ? InField->GetFName() : DestName, InField->GetFlags() & FlagMask);
+	FField* NewField = InField->GetClass()->Construct(DestOwner, (DestName == NAME_None) ? InField->GetFName() : DestName);
 	NewField->PostDuplicate(*InField);
 	return NewField;
 }
 
-FField* FField::Construct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags)
+FField* FField::Construct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName)
 {
 	FFieldClass** FieldClassPtr = FFieldClass::GetNameToFieldClassMap().Find(FieldTypeName);
 	checkf(FieldClassPtr, TEXT("Field type %s does not exist"), *FieldTypeName.ToString());
-	FField* Instance = (*FieldClassPtr)->Construct(InOwner, InName, InFlags);
+	FField* Instance = (*FieldClassPtr)->Construct(InOwner, InName);
 	return Instance;
 }
 
-FField* FField::TryConstruct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags)
+FField* FField::TryConstruct(const FName& FieldTypeName, const FFieldVariant& InOwner, const FName& InName)
 {
 	if (FFieldClass* FieldClassPtr = FFieldClass::GetNameToFieldClassMap().FindRef(FieldTypeName))
 	{
-		return FieldClassPtr->Construct(InOwner, InName, InFlags);
+		return FieldClassPtr->Construct(InOwner, InName);
 	}
 	return nullptr;
 }
@@ -925,7 +913,7 @@ struct FFieldDisplayNameHelper
 FText FField::GetDisplayNameText() const
 {
 	static const FTextKey Namespace = TEXT("UObjectDisplayNames");
-	static const FName NAME_DisplayName(TEXT("DisplayName"));
+	static const FName NAME_DisplayName("DisplayName");
 
 	const FString Key = GetFullGroupName(false);
 
@@ -950,8 +938,8 @@ FText FField::GetDisplayNameText() const
 FText FField::GetToolTipText(bool bShortTooltip) const
 {
 	bool bFoundShortTooltip = false;
-	static const FName NAME_Tooltip(TEXT("Tooltip"));
-	static const FName NAME_ShortTooltip(TEXT("ShortTooltip"));
+	static const FName NAME_Tooltip("Tooltip");
+	static const FName NAME_ShortTooltip("ShortTooltip");
 	FText LocalizedToolTip;
 	FString NativeToolTip;
 
@@ -978,8 +966,8 @@ FText FField::GetToolTipText(bool bShortTooltip) const
 	{
 		if (!NativeToolTip.IsEmpty())
 		{
-			static const FString DoxygenSee(TEXT("@see"));
-			static const FString TooltipSee(TEXT("See:"));
+			static const FString DoxygenSee("@see");
+			static const FString TooltipSee("See:");
 			if (NativeToolTip.ReplaceInline(*DoxygenSee, *TooltipSee) > 0)
 			{
 				NativeToolTip.TrimEndInline();

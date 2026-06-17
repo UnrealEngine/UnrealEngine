@@ -218,18 +218,25 @@ class MultiUserApplication:
             if CONFIG.MUSERVER_CLEAN_HISTORY.get_value():
                 args.append('-ConcertClean')
 
+            if CONFIG.MUSERVER_FILESHARING_ENABLED.get_value() and CONFIG.MUSERVER_FILESHARING_SRV.get_value():
+                args.append('-CONCERTFILESHARINGENABLED=1')
+                filesharing = CONFIG.MUSERVER_FILESHARING_SRV.get_value()
+                args.append(f'-CONCERTFILESHAREPATH={filesharing}')
+                
             args = list(filter(None, args))
 
+            launch_cmd_full = ' '.join(args)
             if sys.platform.startswith('win'):
                 # Given a list on Windows, Popen calls subprocess.list2cmdline
                 # to combine to a string. However, that also has the effect
                 # of turning `-foo="bar baz"`` into `"-foo=\"bar baz\""`,
                 # and Unreal's FParse won't accept that (OR `"-foo=bar baz"`);
                 # its tokenization is too different from MSVCRT.
-                args = ' '.join(args)
+                args = launch_cmd_full
+        
+            LOGGER.info(f'Launching Multi-user Server: {launch_cmd_full}');
 
             self._process = subprocess.Popen(args, creationflags=creationflags)
-
             return True
 
     def extract_process_info(self):

@@ -30,6 +30,10 @@ class UPCGGraphInputOutputSettings : public UPCGSettings
 {
 	GENERATED_BODY()
 
+	// @todo_pcg: This is needed because we need the pin properties when caching them in the graph. However, if we remove the override on the Default versions
+	// this wouldn't be needed anymore.
+	friend class UPCGGraph; 
+
 public:
 	// ~Begin UObject interface
 	virtual void PostLoad() override;

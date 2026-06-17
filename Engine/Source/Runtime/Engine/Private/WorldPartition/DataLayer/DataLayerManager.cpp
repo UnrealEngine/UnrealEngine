@@ -71,7 +71,7 @@ FAutoConsoleCommandWithOutputDevice UDataLayerManager::DumpDataLayersCommand(
 	})
 );
 
-static const FString GToggleDataLayerActivationCommandName(TEXT("wp.Runtime.ToggleDataLayerActivation"));
+static const FString GToggleDataLayerActivationCommandName("wp.Runtime.ToggleDataLayerActivation");
 FAutoConsoleCommand UDataLayerManager::ToggleDataLayerActivation(
 	*GToggleDataLayerActivationCommandName,
 	TEXT("Toggles DataLayers active state. Args [DataLayerNames]"),
@@ -103,7 +103,27 @@ FAutoConsoleCommand UDataLayerManager::ToggleDataLayerActivation(
 	})
 );
 
-static const FString GSetDataLayerRuntimeStateCommandCommandName(TEXT("wp.Runtime.SetDataLayerRuntimeState"));
+inline bool GetDataLayerRuntimeStateFromName(const FString& InStateName, EDataLayerRuntimeState& OutState)
+{
+	if (InStateName.Equals(GetDataLayerRuntimeStateName(EDataLayerRuntimeState::Unloaded), ESearchCase::IgnoreCase))
+	{
+		OutState = EDataLayerRuntimeState::Unloaded;
+		return true;
+	}
+	else if (InStateName.Equals(GetDataLayerRuntimeStateName(EDataLayerRuntimeState::Loaded), ESearchCase::IgnoreCase))
+	{
+		OutState = EDataLayerRuntimeState::Loaded;
+		return true;
+	}
+	else if (InStateName.Equals(GetDataLayerRuntimeStateName(EDataLayerRuntimeState::Activated), ESearchCase::IgnoreCase))
+	{
+		OutState = EDataLayerRuntimeState::Activated;
+		return true;
+	}
+	return false;
+}
+
+static const FString GSetDataLayerRuntimeStateCommandCommandName("wp.Runtime.SetDataLayerRuntimeState");
 FAutoConsoleCommand UDataLayerManager::SetDataLayerRuntimeStateCommand(
 	*GSetDataLayerRuntimeStateCommandCommandName,
 	TEXT("Sets Runtime DataLayers state. Args [State = Unloaded, Loaded, Activated] [DataLayerNames]"),
@@ -111,7 +131,7 @@ FAutoConsoleCommand UDataLayerManager::SetDataLayerRuntimeStateCommand(
 	{
 		if (InArgs.Num() < 2)
 		{
-			UE_LOG(LogWorldPartition, Warning, TEXT("%s : Requires at least 2 arguments. First argument should be the target state and the next ones should be the list of DataLayers."), *GSetDataLayerRuntimeStateCommandCommandName);
+			UE_LOGF(LogWorldPartition, Warning, "%ls : Requires at least 2 arguments. First argument should be the target state and the next ones should be the list of DataLayers.", *GSetDataLayerRuntimeStateCommandCommandName);
 			return;
 		}
 
@@ -121,7 +141,7 @@ FAutoConsoleCommand UDataLayerManager::SetDataLayerRuntimeStateCommand(
 		EDataLayerRuntimeState State;
 		if (!GetDataLayerRuntimeStateFromName(StatetStr, State))
 		{
-			UE_LOG(LogWorldPartition, Warning, TEXT("%s : Invalid first argument, expected one of these values : Unloaded, Loaded, Activated."), *GSetDataLayerRuntimeStateCommandCommandName);
+			UE_LOGF(LogWorldPartition, Warning, "%ls : Invalid first argument, expected one of these values : Unloaded, Loaded, Activated.", *GSetDataLayerRuntimeStateCommandCommandName);
 			return;
 		}
 
@@ -289,7 +309,7 @@ bool UDataLayerManager::SetDataLayerInstanceRuntimeState(const UDataLayerInstanc
 	{
 		return InDataLayerInstance->GetOuterWorldDataLayers()->SetDataLayerRuntimeState(InDataLayerInstance, InState, bInIsRecursive);
 	}
-	UE_LOG(LogWorldPartition, Error, TEXT("Invalid Data Layer Instance."));
+	UE_LOGF(LogWorldPartition, Error, "Invalid Data Layer Instance.");
 	return false;
 }
 
@@ -321,7 +341,7 @@ EDataLayerRuntimeState UDataLayerManager::GetDataLayerInstanceRuntimeState(const
 	{
 		return InDataLayerInstance->GetRuntimeState();
 	}
-	UE_LOG(LogWorldPartition, Error, TEXT("Invalid Data Layer Instance."));
+	UE_LOGF(LogWorldPartition, Error, "Invalid Data Layer Instance.");
 	return EDataLayerRuntimeState::Unloaded;
 }
 
@@ -331,7 +351,7 @@ EDataLayerRuntimeState UDataLayerManager::GetDataLayerInstanceEffectiveRuntimeSt
 	{
 		return InDataLayerInstance->GetEffectiveRuntimeState();
 	}
-	UE_LOG(LogWorldPartition, Error, TEXT("Invalid Data Layer Instance."));
+	UE_LOGF(LogWorldPartition, Error, "Invalid Data Layer Instance.");
 	return EDataLayerRuntimeState::Unloaded;
 }
 
@@ -491,7 +511,7 @@ void UDataLayerManager::DrawDataLayersStatus(UCanvas* Canvas, FVector2D& Offset)
 	{
 		if (DataLayerInstance->IsRuntime())
 		{
-			const FName DataLayerName = DataLayerInstance->GetDataLayerFName();
+			const FName DataLayerName = DataLayerInstance->GetFName();
 			if (!LoadedDataLayers.Contains(DataLayerName) && !ActiveDataLayers.Contains(DataLayerName))
 			{
 				UnloadedDataLayers.Add(DataLayerName);
@@ -538,11 +558,11 @@ void UDataLayerManager::DrawDataLayersStatus(UCanvas* Canvas, FVector2D& Offset)
 				FWorldPartitionStreamingQuerySource QuerySource;
 				QuerySource.bDataLayersOnly = true;
 				QuerySource.bSpatialQuery = false;
-				QuerySource.DataLayers.Add(InDataLayerInstance->GetDataLayerFName());
+				QuerySource.DataLayers.Add(InDataLayerInstance->GetFName());
 				return WorldPartitionSubsystem->IsStreamingCompleted(InTargetState, { QuerySource }, true);
 			};
 
-			const EWorldPartitionRuntimeCellState TargetState = ActiveDataLayers.Contains(DataLayerInstance->GetDataLayerFName()) ? EWorldPartitionRuntimeCellState::Activated : EWorldPartitionRuntimeCellState::Loaded;
+			const EWorldPartitionRuntimeCellState TargetState = ActiveDataLayers.Contains(DataLayerInstance->GetFName()) ? EWorldPartitionRuntimeCellState::Activated : EWorldPartitionRuntimeCellState::Loaded;
 
 			if (!DataLayerLoadTime)
 			{
@@ -622,7 +642,7 @@ TArray<UDataLayerInstance*> UDataLayerManager::ConvertArgsToDataLayers(const TAr
 			{
 				if (bShortNameFound)
 				{
-					UE_LOG(LogWorldPartition, Error, TEXT("Found 2 data layers with the ShortName %s when converting arguments. Consider using the data layers FullName or renaming one of the two."), *SanitizedDataLayerName);
+					UE_LOGF(LogWorldPartition, Error, "Found 2 data layers with the ShortName %ls when converting arguments. Consider using the data layers FullName or renaming one of the two.", *SanitizedDataLayerName);
 					return false;
 				}
 
@@ -713,10 +733,10 @@ void UDataLayerManager::GetUserLoadedInEditorStates(TArray<const UDataLayerInsta
 	OutDataLayersLoadedInEditor.Empty();
 	OutDataLayersNotLoadedInEditor.Empty();
 
-	const TArray<const UDataLayerInstance*>& SettingsDataLayersNotLoadedInEditor = GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetWorldDataLayersNotLoadedInEditor(GetWorld());
-	const TArray<const UDataLayerInstance*>& SettingsDataLayersLoadedInEditor = GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetWorldDataLayersLoadedInEditor(GetWorld());
+	const TArray<const UDataLayerAsset*>& SettingsDataLayerAssetsNotLoadedInEditor = GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetWorldDataLayerAssetsNotLoadedInEditor(GetWorld());
+	const TArray<const UDataLayerAsset*>& SettingsDataLayerAssetsLoadedInEditor = GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetWorldDataLayerAssetsLoadedInEditor(GetWorld());
 
-	ForEachDataLayerInstance([&OutDataLayersLoadedInEditor, &OutDataLayersNotLoadedInEditor, &SettingsDataLayersNotLoadedInEditor, &SettingsDataLayersLoadedInEditor](UDataLayerInstance* DataLayerInstance)
+	ForEachDataLayerInstance([&OutDataLayersLoadedInEditor, &OutDataLayersNotLoadedInEditor, &SettingsDataLayerAssetsNotLoadedInEditor, &SettingsDataLayerAssetsLoadedInEditor](UDataLayerInstance* DataLayerInstance)
 	{
 		if (DataLayerInstance->IsLoadedInEditorChangedByUserOperation())
 		{
@@ -733,11 +753,12 @@ void UDataLayerManager::GetUserLoadedInEditorStates(TArray<const UDataLayerInsta
 		}
 		else
 		{
-			if (SettingsDataLayersNotLoadedInEditor.Contains(DataLayerInstance))
+			const UDataLayerAsset* DataLayerAsset = DataLayerInstance->GetAsset();
+			if (SettingsDataLayerAssetsNotLoadedInEditor.Contains(DataLayerAsset))
 			{
 				OutDataLayersNotLoadedInEditor.Add(DataLayerInstance);
 			}
-			else if (SettingsDataLayersLoadedInEditor.Contains(DataLayerInstance))
+			else if (SettingsDataLayerAssetsLoadedInEditor.Contains(DataLayerAsset))
 			{
 				OutDataLayersLoadedInEditor.Add(DataLayerInstance);
 			}
@@ -799,7 +820,7 @@ uint32 UDataLayerManager::GetDataLayerEditorContextHash() const
 	TArray<FName> DataLayerInstanceNames;
 	for (UDataLayerInstance* DataLayerInstance : GetActorEditorContextDataLayers())
 	{
-		DataLayerInstanceNames.Add(DataLayerInstance->GetDataLayerFName());
+		DataLayerInstanceNames.Add(DataLayerInstance->GetFName());
 	}
 	return FDataLayerEditorContext(GetWorld(), DataLayerInstanceNames).GetHash();
 }

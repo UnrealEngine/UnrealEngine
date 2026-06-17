@@ -219,6 +219,9 @@ const FKey EKeys::TouchKeys[NUM_TOUCH_KEYS];
 const FKey EKeys::Gesture_Pinch("Gesture_Pinch");
 const FKey EKeys::Gesture_Flick("Gesture_Flick");
 const FKey EKeys::Gesture_Rotate("Gesture_Rotate");
+const FKey EKeys::Gesture_Pan("Gesture_Pan");
+const FKey EKeys::Gesture_Tap("Gesture_Tap");
+const FKey EKeys::Gesture_LongPress("Gesture_LongPress");
 
 // Steam Controller Specific
 const FKey EKeys::Steam_Touch_0("Steam_Touch_0");
@@ -747,9 +750,12 @@ void EKeys::Initialize()
 	// Gestures
 	AddMenuCategoryDisplayInfo("Gesture", LOCTEXT("GestureSubCateogry", "Gesture"), TEXT("GraphEditor.KeyEvent_16x"));
 
-	AddKey(FKeyDetails(EKeys::Gesture_Pinch, LOCTEXT("Gesture_Pinch", "Pinch"), FKeyDetails::Gesture, "Gesture"));
-	AddKey(FKeyDetails(EKeys::Gesture_Flick, LOCTEXT("Gesture_Flick", "Flick"), FKeyDetails::Gesture, "Gesture"));
-	AddKey(FKeyDetails(EKeys::Gesture_Rotate, LOCTEXT("Gesture_Rotate", "Rotate"), FKeyDetails::Gesture, "Gesture"));
+	AddKey(FKeyDetails(EKeys::Gesture_Pinch, LOCTEXT("Gesture_Pinch", "Pinch"), FKeyDetails::Gesture | FKeyDetails::Axis1D, "Gesture"));
+	AddKey(FKeyDetails(EKeys::Gesture_Flick, LOCTEXT("Gesture_Flick", "Flick"), FKeyDetails::Gesture | FKeyDetails::Axis1D, "Gesture"));
+	AddKey(FKeyDetails(EKeys::Gesture_Rotate, LOCTEXT("Gesture_Rotate", "Rotate"), FKeyDetails::Gesture | FKeyDetails::Axis1D, "Gesture"));
+	AddKey(FKeyDetails(EKeys::Gesture_Pan, LOCTEXT("Gesture_Pan", "Pan"), FKeyDetails::Gesture | FKeyDetails::Axis2D, "Gesture"));
+	AddKey(FKeyDetails(EKeys::Gesture_Tap, LOCTEXT("Gesture_Tap", "Tap"), FKeyDetails::Gesture | FKeyDetails::Axis2D, "Gesture"));
+	AddKey(FKeyDetails(EKeys::Gesture_LongPress, LOCTEXT("Gesture_LongPress", "Long Press"), FKeyDetails::Gesture | FKeyDetails::Axis2D, "Gesture"));
 
 	// PS4-specific
 	AddMenuCategoryDisplayInfo("Special Gamepad", LOCTEXT("SpecialGamepadSubCategory", "SpecialGamepad"), TEXT("GraphEditor.PadEvent_16x"));
@@ -1032,12 +1038,12 @@ void EKeys::GetAllKeys(TArray<FKey>& OutKeys)
 
 void EKeys::RemoveKeysWithCategory(const FName InCategory)
 {
-	for (TMap<FKey, TSharedPtr<FKeyDetails> >::TConstIterator It(InputKeys); It; ++It)
+	for (TMap<FKey, TSharedPtr<FKeyDetails> >::TIterator It(InputKeys); It; ++It)
 	{
 		FName KeyCategory = It.Key().GetMenuCategory();
 		if (KeyCategory.IsEqual(InCategory))
 		{
-			InputKeys.Remove(It.Key());
+			It.RemoveCurrent();
 		}
 	}
 }
@@ -1058,7 +1064,7 @@ void EKeys::AddMenuCategoryDisplayInfo(const FName CategoryName, const FText Dis
 	
 	if (MenuCategoryDisplayInfo.Contains(CategoryName))
 	{
-		UE_LOG(LogInput, Warning, TEXT("Category %s already has menu display info that is being replaced."), *CategoryName.ToString());
+		UE_LOGF(LogInput, Warning, "Category %ls already has menu display info that is being replaced.", *CategoryName.ToString());
 	}
 	FCategoryDisplayInfo DisplayInfo;
 	DisplayInfo.DisplayName = DisplayName;

@@ -10,13 +10,13 @@ class FValidatorBaseAsync : public FValidatorBase
 public:
 	FValidatorBaseAsync(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition);
 
-	virtual bool Validate(const FString& CLDescription, const TArray<FSourceControlStateRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) override final;
+	virtual bool Validate(const FString& CLDescription, const TArray<FSCFileRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) override final;
 
 	//
 	// Override this method to start the async work
 	// Please make sure to check that the CancellationToken has not been cancelled and stop processing in that case
 	//
-	virtual void StartAsyncWork(const FString& CLDescription, const TArray<FSourceControlStateRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) = 0;
+	virtual void StartAsyncWork(const FString& CLDescription, const TArray<FSCFileRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) = 0;
 
 	virtual void Tick(float InDeltaTime) override  final;
 	virtual void StopInternalValidations() override final;

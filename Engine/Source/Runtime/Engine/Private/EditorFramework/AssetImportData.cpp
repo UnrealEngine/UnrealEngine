@@ -367,12 +367,11 @@ FString UAssetImportData::ResolveImportFilename(FStringView InRelativePath, FStr
 	if (!OutermostPath.IsEmpty())
 	{
 		// Relative to the package filename?
-		FStringBuilderBase Path;
+		TStringBuilder<256> Path;
 		FPathViews::Append(Path, FPathViews::GetPath(FPackageName::LongPackageNameToFilename(FString(OutermostPath))), InRelativePath);
 
-		
 		FPathViews::ToAbsolutePathInline(Path);
-		FString ResolvedFile = Path.ToString();
+		FString ResolvedFile(Path);
 		if (FPaths::FileExists(ResolvedFile))
 		{
 			//FileExist return true when testing Path like c:/../folder1/filename. ConvertRelativePathToFull specify having .. in front of a drive letter is an error.
@@ -406,9 +405,9 @@ FString UAssetImportData::ResolveImportFilename(FStringView InRelativePath, FStr
 #endif
 
 	// Convert relative paths
-	FStringBuilderBase Path;
+	TStringBuilder<256> Path;
 	FPathViews::ToAbsolutePath(InRelativePath, Path);
-	return Path.ToString();
+	return FString(Path);
 }
 
 FString UAssetImportData::ResolveImportFilename(const FString& InRelativePath) const

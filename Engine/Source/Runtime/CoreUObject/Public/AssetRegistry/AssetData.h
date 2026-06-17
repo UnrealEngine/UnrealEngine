@@ -105,6 +105,8 @@ struct FAssetRegistryVersion
 		PackageSavedHash,					// Replaced FAssetPackageData::PackageGuid with PackageSavedHash
 		ExternalActorToWorldIsEditorOnly,   // FPackageDependencyData::LoadDependenciesFromPackageHeader changed how it calculates PackageDependencies
 		ManageDependenciesCookRule,			// CookRule property added to EDependencyProperties for EDependencyCategory::Manage
+		TagSetMapSupports64BitStringNum,	// 64-bit arrays for strings
+		MemoryMappedTagDataStore,			// Tag data store is now memory mapped
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
@@ -229,12 +231,6 @@ public:
 	 */
 	TSharedPtr<FAssetBundleData, ESPMode::ThreadSafe> TaggedAssetBundles;
 
-	/** The IDs of the pakchunks this asset is located in for streaming install.  Empty if not assigned to a chunk */
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-	UE_DEPRECATED(5.1, "Use SetChunkIDs/GetChunkIDs/AddChunkID instead.")
-	TArray<int32, TInlineAllocator<2>> ChunkIDs;
-#endif
-
 	COREUOBJECT_API void SetTagsAndAssetBundles(FAssetDataTagMap&& Tags);
 
 	// These are usually very small arrays and we can preallocate two elements for the same cost as one on 64-bit systems
@@ -263,15 +259,10 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS // Compilers can complain about deprecated m
 	FAssetData& operator=(const FAssetData&) = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UE_DEPRECATED(5.1, "Class names are now represented by path names. Please use a version of FAssetData constructor that uses FTopLevelAssetPath.")
-	COREUOBJECT_API FAssetData(FName InPackageName, FName InPackagePath, FName InAssetName, FName InAssetClassName, FAssetDataTagMap InTags = FAssetDataTagMap(), TArrayView<const int32> InChunkIDs = TArrayView<const int32>(), uint32 InPackageFlags = 0);
-	UE_DEPRECATED(5.1, "Class names are now represented by path names. Please use a version of FAssetData constructor that uses FTopLevelAssetPath.")
-	COREUOBJECT_API FAssetData(const FString& InLongPackageName, const FString& InObjectPath, FName InAssetClassName, FAssetDataTagMap InTags = FAssetDataTagMap(), TArrayView<const int32> InChunkIDs = TArrayView<const int32>(), uint32 InPackageFlags = 0);
-
 	/** Constructor building the ObjectPath in the form of InPackageName.InAssetName. does not work for object outer-ed to a different package. */
 	COREUOBJECT_API FAssetData(FName InPackageName, FName InPackagePath, FName InAssetName, FTopLevelAssetPath InAssetClassPathName, FAssetDataTagMap InTags = FAssetDataTagMap(), TArrayView<const int32> InChunkIDs = TArrayView<const int32>(), uint32 InPackageFlags = 0);
 	/** Constructor with a long package name and a full object path which might not be part of the package this asset is in. */
-	COREUOBJECT_API FAssetData(const FString& InLongPackageName, const FString& InObjectPath, FTopLevelAssetPath InAssetClassPathName, FAssetDataTagMap InTags = FAssetDataTagMap(), TArrayView<const int32> InChunkIDs = TArrayView<const int32>(), uint32 InPackageFlags = 0);
+	COREUOBJECT_API FAssetData(FStringView InLongPackageName, FStringView InObjectPath, FTopLevelAssetPath InAssetClassPathName, FAssetDataTagMap InTags = FAssetDataTagMap(), TArrayView<const int32> InChunkIDs = TArrayView<const int32>(), uint32 InPackageFlags = 0);
 
 	/** Constructor taking a UObject. By default trying to create one for a blueprint class will create one for the UBlueprint instead, but this can be overridden */
 	COREUOBJECT_API FAssetData(const UObject* InAsset, FAssetData::ECreationFlags InCreationFlags = ECreationFlags::None);
@@ -333,6 +324,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return false;
 		}
 
+#if WITH_EDITORONLY_DATA
+		if (!OptionalOuterPath.IsNone())
+		{
+			return false;
+		}
+#endif //WITH_EDITORONLY_DATA
+
 		TStringBuilder<FName::StringBufferSize> AssetNameStrBuilder;
 		AssetName.ToString(AssetNameStrBuilder);
 
@@ -342,7 +340,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Convert to a SoftObjectPath. PackageName.AssetName for ToplevelAssets. OptionalOuterName and AssetName joined by : or . for sub-object assets */
-	COREUOBJECT_API FSoftObjectPath GetSoftObjectPath() const;
+	COREUOBJECT_API FSoftObjectPath GetSoftObjectPath() const; 
 	
 	// TODO: Deprecate in favor of GetSoftObjectPath
 	FSoftObjectPath ToSoftObjectPath() const
@@ -666,28 +664,28 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Prints the details of the asset to the log */
 	void PrintAssetData() const
 	{
-		UE_LOG(LogAssetData, Log, TEXT("    FAssetData for %s"), *GetObjectPathString());
-		UE_LOG(LogAssetData, Log, TEXT("    ============================="));
-		UE_LOG(LogAssetData, Log, TEXT("        PackageName: %s"), *PackageName.ToString());
-		UE_LOG(LogAssetData, Log, TEXT("        PackagePath: %s"), *PackagePath.ToString());
-		UE_LOG(LogAssetData, Log, TEXT("        AssetName: %s"), *AssetName.ToString());
-		UE_LOG(LogAssetData, Log, TEXT("        AssetClassPath: %s"), *AssetClassPath.ToString());
-		UE_LOG(LogAssetData, Log, TEXT("        TagsAndValues: %d"), TagsAndValues.Num());
+		UE_LOGF(LogAssetData, Log, "    FAssetData for %ls", *GetObjectPathString());
+		UE_LOGF(LogAssetData, Log, "    =============================");
+		UE_LOGF(LogAssetData, Log, "        PackageName: %ls", *PackageName.ToString());
+		UE_LOGF(LogAssetData, Log, "        PackagePath: %ls", *PackagePath.ToString());
+		UE_LOGF(LogAssetData, Log, "        AssetName: %ls", *AssetName.ToString());
+		UE_LOGF(LogAssetData, Log, "        AssetClassPath: %ls", *AssetClassPath.ToString());
+		UE_LOGF(LogAssetData, Log, "        TagsAndValues: %d", TagsAndValues.Num());
 
 		for (const auto TagValue: TagsAndValues)
 		{
-			UE_LOG(LogAssetData, Log, TEXT("            %s : %s"), *TagValue.Key.ToString(), *TagValue.Value.AsString());
+			UE_LOGF(LogAssetData, Log, "            %ls : %ls", *TagValue.Key.ToString(), *TagValue.Value.AsString());
 		}
 
 		const TConstArrayView<int32> CurrentChunkIDs = GetChunkIDs();
-		UE_LOG(LogAssetData, Log, TEXT("        ChunkIDs: %d"), CurrentChunkIDs.Num());
+		UE_LOGF(LogAssetData, Log, "        ChunkIDs: %d", CurrentChunkIDs.Num());
 
 		for (int32 Chunk : CurrentChunkIDs)
 		{
-			UE_LOG(LogAssetData, Log, TEXT("                 %d"), Chunk);
+			UE_LOGF(LogAssetData, Log, "                 %d", Chunk);
 		}
 
-		UE_LOG(LogAssetData, Log, TEXT("        PackageFlags: %d"), PackageFlags);
+		UE_LOGF(LogAssetData, Log, "        PackageFlags: %d", PackageFlags);
 	}
 
 	/** Get the first FAssetData of a particular class from an Array of FAssetData */
@@ -709,7 +707,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	static T* GetFirstAsset(const TArray<FAssetData>& Assets)
 	{
 		UClass* DesiredClass = T::StaticClass();
-		UObject* Asset = FAssetData::GetFirstAssetDataOfClass(Assets, DesiredClass).GetAsset(); //-V758
+		UObject* Asset = FAssetData::GetFirstAssetDataOfClass(Assets, DesiredClass).GetAsset();
 		check(Asset == NULL || Asset->IsA(DesiredClass));
 		return (T*)Asset;
 	}
@@ -1045,11 +1043,6 @@ public:
 #if WITH_EDITORONLY_DATA
 	COREUOBJECT_API FIoHash GetPackageSavedHash() const;
 	COREUOBJECT_API void SetPackageSavedHash(const FIoHash& InHash);
-#else
-	UE_DEPRECATED(5.6, "No longer supported in non-editor configurations, to save memory.")
-	COREUOBJECT_API FIoHash GetPackageSavedHash() const;
-	UE_DEPRECATED(5.6, "No longer supported in non-editor configurations, to save memory.")
-	COREUOBJECT_API void SetPackageSavedHash(const FIoHash& InHash);
 #endif
 
 	// Note: these functions should only be used for live communication between processes running the same version of the engine.
@@ -1094,7 +1087,6 @@ private:
  * Helper struct for FAssetIdentifier (e.g., for the FOnViewAssetIdentifiersInReferenceViewer delegate and Reference Viewer functions).
  */
 #if WITH_EDITORONLY_DATA
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 struct FReferenceViewerParams
 {
 	FReferenceViewerParams()
@@ -1109,7 +1101,6 @@ struct FReferenceViewerParams
 		// Checkbox options
 		, bShowShowReferencesOptions(true)
 		, bShowShowSearchableNames(true)
-		, bShowShowNativePackages(true)
 		, bShowShowCodePackages(true)
 		, bShowShowFilteredPackagesOnly(true)
 		, bShowCompactMode(true)
@@ -1143,9 +1134,6 @@ struct FReferenceViewerParams
 	bool bShowShowReferencesOptions;
 	/** Whether to visually show to the user the option of "Show Searchable Names" */
 	bool bShowShowSearchableNames;
-	/** Whether to visually show to the user the option of "Show Native Packages" */
-	UE_DEPRECATED(5.1, "bShowShowNativePackages is deprecated, please use bShowShowCodePackages instead.")
-	bool bShowShowNativePackages;
 	/** Whether to visually show to the user the option of "Show C++ Packages" */
 	bool bShowShowCodePackages;
 	/** Whether to visually show to the user the option of "Show Filtered Packages Only" */
@@ -1153,5 +1141,4 @@ struct FReferenceViewerParams
 	/** Whether to visually show to the user the option of "Compact Mode" */
 	bool bShowCompactMode;
 };
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA

@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Horde.Agents;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
+using EpicGames.Horde.Users;
 using HordeServer.Agents;
 using HordeServer.Configuration;
 using HordeServer.Devices;
 using HordeServer.Issues;
+using HordeServer.Jobs.TestData;
 using HordeServer.Logs;
 using HordeServer.Streams;
 using HordeServer.Users;
@@ -153,6 +156,39 @@ namespace HordeServer.Notifications
 		/// Notify the status of agents in the farm
 		/// </summary>
 		Task SendAgentReportAsync(AgentReport report, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Send a batched report of session conflicts detected in the last 12 hours
+		/// </summary>
+		/// <param name="conflicts">Agent IDs paired with their total mismatch count</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		Task SendSessionConflictReportAsync(IReadOnlyList<(AgentId Id, int Count)> conflicts, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Post a notification for test health report
+		/// </summary>
+		/// <param name="report"></param>
+		/// <param name="recipient"></param>
+		/// <param name="carbonCopies"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		Task NotifyTestHealthReportAsync(ITestHealthReport report, string recipient, string[]? carbonCopies, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Get Direct Message Link
+		/// </summary>
+		/// <param name="userIds"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		Task<string?> GetDirectMessageLinkAsync(IReadOnlyList<UserId> userIds, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Get Channel link
+		/// </summary>
+		/// <param name="channel"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		Task<string?> GetChannelLinkAsync(string channel, CancellationToken cancellationToken = default);
 	}
 }
 

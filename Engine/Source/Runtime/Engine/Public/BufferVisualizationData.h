@@ -26,6 +26,9 @@ public:
 	/** Get whether auto exposure should be applied for the visualization mode **/
 	ENGINE_API bool GetMaterialApplyAutoExposure(FName InMaterialName) const;
 
+	/** Get whether this visualization mode should be enabled on mobile **/
+	ENGINE_API bool GetMaterialEnableOnMobile(FName InMaterialName) const;
+
 	/** Get the display name of a named material from the available material map **/
 	ENGINE_API FText GetMaterialDisplayName(FName InMaterialName) const;
 
@@ -64,6 +67,7 @@ private:
 		FText DisplayName;
 		UMaterialInterface* Material;
 		bool bApplyAutoExposure;
+		bool bEnableOnMobile;
 	};
 
 	/** Mapping of FName (first parameter in ini file material list) to a material record */

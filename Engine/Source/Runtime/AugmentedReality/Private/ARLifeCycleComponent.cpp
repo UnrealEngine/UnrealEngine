@@ -32,7 +32,7 @@ void UARLifeCycleComponent::OnComponentCreated()
 		}
 		else
 		{
-			UE_LOG(LogAR, Error, TEXT("UARLifeCycleComponent should be attached to a player controller"));
+			UE_LOGF(LogAR, Error, "UARLifeCycleComponent should be attached to a player controller");
 		}
 	}
 }
@@ -64,7 +64,7 @@ void UARLifeCycleComponent::OnUnregister()
 			
 			for (auto ARActor : ActorsToDestroy)
 			{
-				UE_LOG(LogAR, Log, TEXT("Destroying AR actor on the server as part of cleanup: [%s]"), *ARActor->GetName());
+				UE_LOGF(LogAR, Log, "Destroying AR actor on the server as part of cleanup: [%ls]", *ARActor->GetName());
 				ARActor->Destroy();
 			}
 		}
@@ -97,7 +97,7 @@ void UARLifeCycleComponent::ServerSpawnARActor_Implementation(UClass* ComponentC
 		{
 			ARActor->SetOwner(GetOwner());
 			ARActor->AddARComponent(ComponentClass, NativeID);
-			UE_LOG(LogAR, Log, TEXT("Spawned AR actor on the server: [%s] with component class [%s] and GUID [%s]"),
+			UE_LOGF(LogAR, Log, "Spawned AR actor on the server: [%ls] with component class [%ls] and GUID [%ls]",
 				   *ARActor->GetName(), *ComponentClass->GetName(), *NativeID.ToString());
 			
 			OnARActorSpawnedDelegate.Broadcast(ComponentClass, NativeID, ARActor);
@@ -114,7 +114,7 @@ void UARLifeCycleComponent::ServerDestroyARActor_Implementation(AARActor* Actor)
 {
 	if (Actor)
 	{
-		UE_LOG(LogAR, Log, TEXT("Destroying AR actor on the server: [%s]"), *Actor->GetName());
+		UE_LOGF(LogAR, Log, "Destroying AR actor on the server: [%ls]", *Actor->GetName());
 		OnARActorToBeDestroyedDelegate.Broadcast(Actor);
 		Actor->Destroy();
 	}

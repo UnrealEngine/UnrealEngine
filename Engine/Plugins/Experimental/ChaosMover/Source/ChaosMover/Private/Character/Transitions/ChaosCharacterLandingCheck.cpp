@@ -23,9 +23,13 @@ UChaosCharacterLandingCheck::UChaosCharacterLandingCheck(const FObjectInitialize
 
 FTransitionEvalResult UChaosCharacterLandingCheck::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
-	check(Simulation);
-
 	FTransitionEvalResult EvalResult;
+
+	if (!Simulation)
+	{
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosCharacterLandingCheck. Check you have a Chaos Backend");
+		return EvalResult;
+	}
 
 	const FMoverTickStartData& StartState = Params.StartState;
 
@@ -41,40 +45,45 @@ FTransitionEvalResult UChaosCharacterLandingCheck::Evaluate_Implementation(const
 			return EvalResult;
 		}
 
-		if (const IChaosCharacterMovementModeInterface* Mode = Cast<IChaosCharacterMovementModeInterface>(Simulation->FindMovementModeByName(Params.StartState.SyncState.MovementMode)))
+		if (TStrongObjectPtr<const UBaseMovementMode> BaseMode = Simulation->FindMovementModeByName(Params.StartState.SyncState.MovementMode).Pin())
 		{
-			const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
-			const FVector LinearVelocity = StartingSyncState->GetVelocity_WorldSpace();
-			const float VerticalVelocity = SimInputs->UpDir.Dot(LinearVelocity);
-			const bool bJumping = CharacterInputs && CharacterInputs->bIsJumpJustPressed;
-			const bool bIsMovingUp = bJumping || (VerticalVelocity > 0.0f);
-
-			// Check for ground landing
-			if (!TransitionToGroundMode.IsNone())
+			if (const IChaosCharacterMovementModeInterface* Mode = Cast<IChaosCharacterMovementModeInterface>(BaseMode.Get()))
 			{
-				FFloorCheckResult FloorResult;
-				if (Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult) && FloorResult.IsWalkableFloor())
+				const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
+				const FVector LinearVelocity = StartingSyncState->GetVelocity_WorldSpace();
+				const float VerticalVelocity = SimInputs->UpDir.Dot(LinearVelocity);
+				const bool bJumping = CharacterInputs && CharacterInputs->bIsJumpJustPressed;
+				const bool bIsMovingUp = bJumping || (VerticalVelocity > 0.0f);
+				const bool bIsAllowedToLand = !Simulation->HasGameplayTag(Mover_DisableLanding, false);
+				
+				// Check for ground landing
+				if (!TransitionToGroundMode.IsNone() && bIsAllowedToLand)
 				{
-					const float TargetHeight = Mode->GetTargetHeight();
-					const float FloorDistanceWithFloorNormal = FloorResult.HitResult.ImpactNormal.Dot(StartingSyncState->GetLocation_WorldSpace() - FloorResult.HitResult.ImpactPoint);
-					const FVector LocalGroundVelocity = UChaosGroundMovementUtils::ComputeLocalGroundVelocity_Internal(StartingSyncState->GetLocation_WorldSpace(), FloorResult);
-					const float RelativeVerticalVelocity = FloorResult.HitResult.ImpactNormal.Dot(LinearVelocity - LocalGroundVelocity);
-					const float ProjectedFloorDistance = FloorDistanceWithFloorNormal + RelativeVerticalVelocity * DeltaSeconds;
-					const bool bIsFloorWithinReach = ProjectedFloorDistance < TargetHeight + FloorDistanceTolerance + UE_KINDA_SMALL_NUMBER;
-					const bool bIsMovingUpRelativeToFloor = (RelativeVerticalVelocity > UE_KINDA_SMALL_NUMBER) || bJumping;
-
-					if (bIsFloorWithinReach && !bIsMovingUpRelativeToFloor)
+					FFloorCheckResult FloorResult;
+					UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
+					if (Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult) && FloorResult.IsWalkableFloor() && Blackboard->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo))
 					{
-						if (Simulation->FindMovementModeByName(TransitionToGroundMode))
+						const float TargetHeight = Mode->GetTargetHeight();
+						const float FloorDistanceWithFloorNormal = FloorResult.HitResult.ImpactNormal.Dot(StartingSyncState->GetLocation_WorldSpace() - FloorResult.HitResult.ImpactPoint);
+						const FVector LocalGroundVelocity = GroundDynamicsInfo.LinearVelocity;
+						const float RelativeVerticalVelocity = FloorResult.HitResult.ImpactNormal.Dot(LinearVelocity - LocalGroundVelocity);
+						const float ProjectedFloorDistance = FloorDistanceWithFloorNormal + RelativeVerticalVelocity * DeltaSeconds;
+						const bool bIsFloorWithinReach = ProjectedFloorDistance < TargetHeight + FloorDistanceTolerance + UE_KINDA_SMALL_NUMBER;
+						const bool bIsMovingUpRelativeToFloor = (RelativeVerticalVelocity > UE_KINDA_SMALL_NUMBER) || bJumping;
+
+						if (bIsFloorWithinReach && !bIsMovingUpRelativeToFloor)
 						{
-							EvalResult.NextMode = TransitionToGroundMode;
-						}
-						else
-						{
-							UE_LOG(LogChaosMover, Warning, TEXT("Invalid ground mode name %s in ChaosCharacterLandingCheck. Cannot make transition"), *TransitionToGroundMode.ToString());
-						}
+							if (Simulation->HasMovementMode(TransitionToGroundMode))
+							{
+								EvalResult.NextMode = TransitionToGroundMode;
+							}
+							else
+							{
+								UE_LOGF(LogChaosMover, Warning, "Invalid ground mode name %ls in ChaosCharacterLandingCheck. Cannot make transition", *TransitionToGroundMode.ToString());
+							}
 						
-						return EvalResult;
+							return EvalResult;
+						}
 					}
 				}
 			}
@@ -86,16 +95,36 @@ FTransitionEvalResult UChaosCharacterLandingCheck::Evaluate_Implementation(const
 
 void UChaosCharacterLandingCheck::Trigger_Implementation(const FSimulationTickParams& Params)
 {
-	// Add a landed event to the simulation (will be broadcast on GT during post sim)
-	if (UChaosMoverSimulation* Sim = GetSimulation_Mutable())
+	if (!Simulation)
 	{
-		if (const UMoverBlackboard* Blackboard = Sim->GetBlackboard())
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosCharacterLandingCheck. Check you have a Chaos Backend");
+		return;
+	}
+
+	// Add a landed event to the simulation (will be broadcast on GT during post sim)
+	if (const UMoverBlackboard* Blackboard = Simulation->GetBlackboard())
+	{
+		FFloorCheckResult FloorResult;
+		if (Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult))
 		{
-			FFloorCheckResult FloorResult;
-			if (Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult))
+			const TSharedPtr<FLandedEventData> LandedEventData = AllocLandedEventData();
+			if (LandedEventData.IsValid())
 			{
-				Sim->AddEvent(MakeShared<FLandedEventData>(Params.TimeStep.BaseSimTimeMs, FloorResult.HitResult, TransitionToGroundMode));
+				PopulateLandedEventData(Params, FloorResult, *LandedEventData);
+				Simulation->AddEvent(LandedEventData);
 			}
 		}
 	}
+}
+
+TSharedPtr<FLandedEventData> UChaosCharacterLandingCheck::AllocLandedEventData()
+{
+	return MakeShared<FLandedEventData>();
+}
+
+void UChaosCharacterLandingCheck::PopulateLandedEventData(const FSimulationTickParams& Params, const FFloorCheckResult& FloorResult, FLandedEventData& OutLandedEvent)
+{
+	OutLandedEvent.Context = FMoverEventContext(Params.TimeStep);
+	OutLandedEvent.HitResult = FloorResult.HitResult;
+	OutLandedEvent.NewModeName = TransitionToGroundMode;
 }

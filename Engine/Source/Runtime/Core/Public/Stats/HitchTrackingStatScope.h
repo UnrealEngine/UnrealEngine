@@ -5,10 +5,6 @@
 #include "Misc/Build.h"
 #include "Stats/StatsCommon.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "ProfilingDebugging/UMemoryDefines.h"
-#endif
-
 #ifndef USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION
 #define USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION 1
 #endif
@@ -38,8 +34,5 @@ namespace UE::Stats
 		CORE_API void ReportHitch();
 	};
 } // namespace UE::Stats
-
-UE_DEPRECATED(5.6, "Use UE::Stats::FHitchTrackingStatScope instead.")
-typedef UE::Stats::FHitchTrackingStatScope FLightweightStatScope;
 
 #endif // USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION && USE_HITCH_DETECTION

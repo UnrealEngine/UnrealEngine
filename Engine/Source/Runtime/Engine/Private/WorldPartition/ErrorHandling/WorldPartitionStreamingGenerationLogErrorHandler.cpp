@@ -3,6 +3,7 @@
 #if WITH_EDITOR
 #include "WorldPartition/ErrorHandling/WorldPartitionStreamingGenerationLogErrorHandler.h"
 #include "WorldPartition/WorldPartitionLog.h"
+#include "WorldPartition/WorldPartitionStreamingGeneration.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
@@ -22,8 +23,8 @@ void FStreamingGenerationLogErrorHandler::OnInvalidReference(const IWorldPartiti
 
 void FStreamingGenerationLogErrorHandler::OnInvalidReferenceGridPlacement(const IWorldPartitionActorDescInstanceView& ActorDescView, const IWorldPartitionActorDescInstanceView& ReferenceActorDescView)
 {
-	static const FString SpatiallyLoadedActor(TEXT("Spatially loaded actor"));
-	static const FString NonSpatiallyLoadedActor(TEXT("Non-spatially loaded actor"));
+	static const FString SpatiallyLoadedActor("Spatially loaded actor");
+	static const FString NonSpatiallyLoadedActor("Non-spatially loaded actor");
 
 	UE_ASSET_LOG_ACTORDESCVIEW(LogWorldPartition, Log, ActorDescView, TEXT("%s %s reference %s %s"), ActorDescView.GetIsSpatiallyLoaded() ? *SpatiallyLoadedActor : *NonSpatiallyLoadedActor, *GetActorName(ActorDescView), ReferenceActorDescView.GetIsSpatiallyLoaded() ? *SpatiallyLoadedActor : *NonSpatiallyLoadedActor, *GetActorName(ReferenceActorDescView));
 }
@@ -100,7 +101,7 @@ void FStreamingGenerationLogErrorHandler::OnInvalidWorldDataLayersReference(cons
 
 void FStreamingGenerationLogErrorHandler::OnDataLayerAssetConflict(const UDataLayerInstanceWithAsset* DataLayerInstance, const UDataLayerInstanceWithAsset* ConflictingDataLayerInstance)
 {
-	UE_ASSET_LOG(LogWorldPartition, Log, DataLayerInstance, TEXT("Data Layer Instance %s and Data Layer Instance %s are both referencing Data Layer Asset %s"), *DataLayerInstance->GetDataLayerFName().ToString(), *ConflictingDataLayerInstance->GetDataLayerFName().ToString(), *DataLayerInstance->GetAsset()->GetFullName());
+	UE_ASSET_LOG(LogWorldPartition, Log, DataLayerInstance, TEXT("Data Layer Instance %s and Data Layer Instance %s are both referencing Data Layer Asset %s"), *DataLayerInstance->GetFName().ToString(), *ConflictingDataLayerInstance->GetFName().ToString(), *DataLayerInstance->GetAsset()->GetFullName());
 }
 
 void FStreamingGenerationLogErrorHandler::OnActorNeedsResave(const IWorldPartitionActorDescInstanceView& ActorDescView)
@@ -151,6 +152,21 @@ void FStreamingGenerationLogErrorHandler::OnUnsupportedHLODLayer(const IWorldPar
 	case EHLODLayerUnsupportedReason::ActorClassUnsupportedByLayerType:
 		UE_ASSET_LOG_ACTORDESCVIEW(LogWorldPartition, Log, ActorDescView, TEXT("Actor %s of class '%s' is unsupported by HLOD Layer %s of type '%s'"), 
 			*GetActorName(ActorDescView), *ActorDescView.GetActorNativeClass()->GetName(), *ActorDescView.GetHLODLayer().ToString(), *LayerType);
+		break;
+	}
+}
+
+void FStreamingGenerationLogErrorHandler::OnRejectedActorDescViewMutator(const IWorldPartitionActorDescInstanceView& ActorDescView, const FActorDescViewMutator& RejectedOverrides, EActorDescViewMutatorRejectedReason Reason)
+{
+	switch (Reason)
+	{
+	case EActorDescViewMutatorRejectedReason::DivergesClusterRuntimeGrid:
+		UE_ASSET_LOG_ACTORDESCVIEW(LogWorldPartition, Log, ActorDescView, TEXT("Mutator override rejected: cannot set actor %s RuntimeGrid to %s because it would split a reference-connected cluster"),
+			*GetActorName(ActorDescView), *RejectedOverrides.RuntimeGrid.GetValue().ToString());
+		break;
+	case EActorDescViewMutatorRejectedReason::DivergesClusterIsSpatiallyLoaded:
+		UE_ASSET_LOG_ACTORDESCVIEW(LogWorldPartition, Log, ActorDescView, TEXT("Mutator override rejected: cannot set actor %s IsSpatiallyLoaded to %s because it would split a reference-connected cluster"),
+			*GetActorName(ActorDescView), RejectedOverrides.bIsSpatiallyLoaded.GetValue() ? TEXT("true") : TEXT("false"));
 		break;
 	}
 }

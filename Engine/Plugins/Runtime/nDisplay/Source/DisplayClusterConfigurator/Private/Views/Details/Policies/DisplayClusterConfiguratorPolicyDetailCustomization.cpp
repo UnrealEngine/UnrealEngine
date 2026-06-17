@@ -344,22 +344,15 @@ void FDisplayClusterConfiguratorProjectionCustomization::BuildParametersForPolic
 	UDisplayClusterBlueprint* Blueprint = FDisplayClusterConfiguratorUtils::FindBlueprintFromObject(EditingObject.Get());
 	if (Blueprint == nullptr)
 	{
-		UE_LOG(DisplayClusterConfiguratorLog, Warning, TEXT("Details policy selection blueprint invalid."));
+		UE_LOGF(DisplayClusterConfiguratorLog, Warning, "Details policy selection blueprint invalid.");
 		return;
 	}
 
 	const FString PolicyLower = Policy.ToLower();
 	/*
-	 * Simple
-	 */
-	if (PolicyLower == DisplayClusterProjectionStrings::projection::Simple)
-	{
-		CreateSimplePolicy(Blueprint);
-	}
-	/*
 	 * Camera
 	 */
-	else if (PolicyLower == DisplayClusterProjectionStrings::projection::Camera)
+	if (PolicyLower == DisplayClusterProjectionStrings::projection::Camera)
 	{
 		CreateCameraPolicy(Blueprint);
 	}
@@ -418,20 +411,6 @@ void FDisplayClusterConfiguratorProjectionCustomization::BuildParametersForPolic
 	{
 		Param->CreateCustomRowWidget(InChildBuilder);
 	}
-}
-
-void FDisplayClusterConfiguratorProjectionCustomization::CreateSimplePolicy(UDisplayClusterBlueprint* Blueprint)
-{
-	TSharedPtr<FPolicyParameterInfoComponentCombo> ScreenCombo = MakeShared<FPolicyParameterInfoComponentCombo>(
-		"Screen",
-		DisplayClusterProjectionStrings::cfg::simple::Screen,
-		Blueprint,
-		ConfigurationViewports,
-		TArray<TSubclassOf<UActorComponent>>{ UDisplayClusterScreenComponent::StaticClass() });
-
-	ScreenCombo->SetParameterTooltip(LOCTEXT("SimplePolicyScreenTooltip", "Target Screen or Display"));
-
-	CustomPolicyParameters.Add(ScreenCombo);
 }
 
 void FDisplayClusterConfiguratorProjectionCustomization::CreateCameraPolicy(UDisplayClusterBlueprint* Blueprint)
@@ -634,11 +613,17 @@ void FDisplayClusterConfiguratorProjectionCustomization::CreateEasyBlendPolicy(U
 
 void FDisplayClusterConfiguratorProjectionCustomization::CreateReferencePolicy(UDisplayClusterBlueprint* Blueprint)
 {
-	CustomPolicyParameters.Add(MakeShared<FPolicyParameterInfoText>(
+	TSharedPtr<FPolicyParameterInfoViewportCombo> ViewportCombo = MakeShared<FPolicyParameterInfoViewportCombo>(
 		"Source Viewport",
 		DisplayClusterProjectionStrings::cfg::reference::ViewportId,
 		Blueprint,
-		ConfigurationViewports));
+		ConfigurationViewports);
+
+	ViewportCombo->SetParameterTooltip(LOCTEXT("ReferencePolicySourceViewportTooltip",
+		"The viewport to reference for this projection. Only viewports within the same cluster node can be referenced. "
+		"This option is disabled when editing viewports from different cluster nodes."));
+
+	CustomPolicyParameters.Add(ViewportCombo);
 }
 
 void FDisplayClusterConfiguratorProjectionCustomization::CreateManualPolicy(UDisplayClusterBlueprint* Blueprint)

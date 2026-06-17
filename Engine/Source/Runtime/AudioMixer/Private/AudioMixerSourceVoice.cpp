@@ -48,6 +48,7 @@ namespace Audio
 		bEnableBusSends = false;
 		bEnableBaseSubmix = false;
 		bEnableSubmixSends = false;
+		bHasAttenuationSubmixSends = false;
 		bStopFadedOut = false;
 
 		PitchModBase = TNumericLimits<float>::Max();
@@ -70,6 +71,7 @@ namespace Audio
 			bEnableBusSends = InitParams.bEnableBusSends;
 			bEnableBaseSubmix = InitParams.bEnableBaseSubmix;
 			bEnableSubmixSends = InitParams.bEnableSubmixSends;
+			bHasAttenuationSubmixSends = InitParams.bHasAttenuationSubmixSends;
 
 			bIsBus = InitParams.AudioBusId != INDEX_NONE;
 
@@ -354,33 +356,7 @@ namespace Audio
 		return SourceManager->GetRelativeRenderCost(SourceId);
 	}
 
-	void FMixerSourceVoice::MixOutputBuffers(int32 InNumOutputChannels, const float SendLevel, EMixerSourceSubmixSendStage InSubmixSendStage, FAlignedFloatBuffer& OutWetBuffer) const
-	{
-		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
-
-		if (IsRenderingToSubmixes())
-		{
-			SourceManager->MixOutputBuffers(SourceId, InNumOutputChannels, SendLevel, InSubmixSendStage, OutWetBuffer);
-		}
-	}
-
-	const ISoundfieldAudioPacket* FMixerSourceVoice::GetEncodedOutput(const FSoundfieldEncodingKey& InKey) const
-	{
-		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
-
-		if (IsRenderingToSubmixes())
-		{
-			return SourceManager->GetEncodedOutput(SourceId, InKey);
-		}
-		return nullptr;
-	}
-
-	const FQuat FMixerSourceVoice::GetListenerRotationForVoice() const
-	{
-		return SourceManager->GetListenerRotation(SourceId);
-	}
-
-	void FMixerSourceVoice::SetSubmixSendInfo(FMixerSubmixWeakPtr Submix, const float SendLevel, const EMixerSourceSubmixSendStage SendStage/* = EMixerSourceSubmixSendStage::PostDistanceAttenuation*/)
+	void FMixerSourceVoice::SetSubmixSendInfo(FMixerSubmixWeakPtr Submix, const float SendLevel, const EMixerSourceSubmixSendStage SendStage/* = EMixerSourceSubmixSendStage::PostDistanceAttenuation*/, const FSendFilterSettings& InFilter/* = FSendFilterSettings{}*/)
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -396,14 +372,18 @@ namespace Audio
 				NewSubmixSend.SendLevel = SendLevel;
 				NewSubmixSend.bIsMainSend = false;
 				NewSubmixSend.SubmixSendStage = SendStage;
+				NewSubmixSend.Filter = InFilter;
 
 				SubmixSends.Add(SubmixPtr->GetId(), NewSubmixSend);
 				SourceManager->SetSubmixSendInfo(SourceId, NewSubmixSend);
 			}
-			else if (!FMath::IsNearlyEqual(SubmixSend->SendLevel, SendLevel, SourceManager->GetFloatCompareTolerance()) || SubmixSend->SubmixSendStage != SendStage)
+			else if (!FMath::IsNearlyEqual(SubmixSend->SendLevel, SendLevel, SourceManager->GetFloatCompareTolerance())
+				|| SubmixSend->SubmixSendStage != SendStage
+				|| SubmixSend->Filter.HasChanged(InFilter))
 			{
 				SubmixSend->SendLevel = SendLevel;
 				SubmixSend->SubmixSendStage = SendStage;
+				SubmixSend->Filter = InFilter;
 				SourceManager->SetSubmixSendInfo(SourceId, *SubmixSend);
 			}
 		}
@@ -444,7 +424,7 @@ namespace Audio
 	}
 
 
-	void FMixerSourceVoice::SetAudioBusSendInfo(EBusSendType InBusSendType, uint32 AudioBusId, float BusSendLevel, const FString& InBusName)
+	void FMixerSourceVoice::SetAudioBusSendInfo(EBusSendType InBusSendType, uint32 AudioBusId, float BusSendLevel, const FString& InBusName, const FSendFilterSettings& InFilter)
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
@@ -453,11 +433,11 @@ namespace Audio
 			BusSendLevel = 0.0f;
 		}
 
-		SourceManager->SetBusSendInfo(SourceId, InBusSendType, AudioBusId, BusSendLevel, InBusName);
+		SourceManager->SetBusSendInfo(SourceId, InBusSendType, AudioBusId, BusSendLevel, InBusName, InFilter);
 	}
 
 	bool FMixerSourceVoice::IsRenderingToSubmixes() const
 	{
-		return bEnableBaseSubmix || bEnableSubmixSends;
+		return bEnableBaseSubmix || bEnableSubmixSends || bHasAttenuationSubmixSends;
 	}
 }

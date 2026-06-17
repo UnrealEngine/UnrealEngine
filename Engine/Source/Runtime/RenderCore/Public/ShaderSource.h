@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
+#include "Memory/MemoryView.h"
 #include "Misc/StringBuilder.h"
 
 #define SHADER_SOURCE_ANSI 1 UE_DEPRECATED_MACRO(5.6, "SHADER_SOURCE_ANSI has been deprecated and should be assumed to always be 1")
@@ -36,16 +37,6 @@ public:
 	template <int NumChars>
 	using TStringBuilder = TAnsiStringBuilder<NumChars>;
 
-	/** Constexpr predicate indicating whether wide or ansi chars are used */
-	UE_DEPRECATED(5.6, "Shader code is always assumed to be ANSI")
-	static constexpr bool IsWide() { return false; }
-	/** Constexpr function returning the number of characters read in a single SIMD compare op */
-	UE_DEPRECATED(5.6, "Shader code is always assumed to be ANSI, so GetSimdCharCount() is always 16")
-	static constexpr int32 GetSimdCharCount() { return 16; }
-	/** Constexpr function returning a mask value for a single character */
-	UE_DEPRECATED(5.6, "Shader code is always assumed to be ANSI, so GetSingleCharMask() is always 1")
-	static constexpr int32 GetSingleCharMask() { return 1; }
-
 	/* Construct an empty shader source object; will still contain padding */
 	FShaderSource() { SetLen(0); };
 
@@ -64,6 +55,12 @@ public:
 	 */
 	RENDERCORE_API void Set(FViewType InSrc, int32 AdditionalSlack = 0);
 
+	/* Returns the array which contains the compressed data for external population.
+	 * Note that this is only intended to be used in a very specific situation (loading UBA-virtualized files
+	 * in SCW) and will only work properly if DecompressedCharCount is correctly set.
+	 */
+	inline TArray<uint8>& EditCompressed() { return SourceCompressed; }
+
 	/* Move assignment operator accepting a string object. This will append padding bytes to the existing string, as such it's
 	 * best if there's sufficient extra capacity in the string storage to avoid incurring a realloc-and-copy here.
 	 * @param InSrc The source string whose data this object will take ownership of.
@@ -78,11 +75,6 @@ public:
 	{
 		checkf(Num <= Len(), TEXT("Trying to shrink to %d characters but existing allocation is smaller (%d characters)"), Num, Len());
 		SetLen(Num, AllowShrinking);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("ShrinkToLen")
-	inline void ShrinkToLen(int32 Num, bool bShrink)
-	{
-		ShrinkToLen(Num, bShrink ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/* String view accessor. Will decompress data if it was previously compressed.
@@ -135,8 +127,16 @@ public:
 
 	RENDERCORE_API void Compress();
 	RENDERCORE_API void Decompress();
+
+	inline FMemoryView GetCompressed() const
+	{
+		checkf(IsCompressed(), TEXT("Requesting compressed shader source but source has not been compressed"));
+		return FMemoryView(SourceCompressed.GetData(), (uint64)SourceCompressed.Num());
+	}
 	
 private:
+	friend class FShaderCompileJob;
+
 	static_assert(sizeof(CharType) == 1);
 	static constexpr int32 ShaderSourceSimdPadding = 15;
 	TArray<CharType> Source;

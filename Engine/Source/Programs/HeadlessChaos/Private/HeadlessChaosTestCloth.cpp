@@ -252,7 +252,7 @@ namespace ChaosTest {
 
 	void DeformableGravity()
 	{
-		const Softs::FSolverReal DistTol = 0.0002;
+		const Softs::FSolverReal DistTol = 0.0002f;
 
 		//
 		// Initialize solver and gravity
@@ -261,7 +261,7 @@ namespace ChaosTest {
 		TUniquePtr<Softs::FPBDEvolution> Evolution = InitPBDEvolution();
 
 		const Softs::FSolverVec3 GravDir(0, 0, -1);
-		const Softs::FSolverReal GravMag = 980.665;
+		const Softs::FSolverReal GravMag = 980.665f;
 
 		//
 		// Drop a single particle

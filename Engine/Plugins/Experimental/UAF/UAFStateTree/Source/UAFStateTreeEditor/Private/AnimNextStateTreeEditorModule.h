@@ -3,6 +3,7 @@
 #pragma once
 
 #include "IAnimNextStateTreeEditorModule.h"
+#include "UObject/TopLevelAssetPath.h"
 
 namespace UE::UAF::StateTree
 {
@@ -11,5 +12,8 @@ class FAnimNextStateTreeEditorModule : public IAnimNextStateTreeEditorModule
 public:	
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
+	
+private:
+	FTopLevelAssetPath StateTreeClassPath;
 };
 }

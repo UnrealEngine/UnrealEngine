@@ -29,11 +29,11 @@ bool FCompileAnimBlueprintLatentCommand::Update()
 		FKismetEditorUtilities::CompileBlueprint(AnimBlueprint);
 		if (AnimBlueprint->Status == EBlueprintStatus::BS_UpToDate)
 		{
-			UE_LOG(LogAnimBlueprintFastPathTests, Display, TEXT("Anim blueprint compiled successfully (%s)"), *AnimBlueprint->GetName());
+			UE_LOGF(LogAnimBlueprintFastPathTests, Display, "Anim blueprint compiled successfully (%ls)", *AnimBlueprint->GetName());
 		}
 		else
 		{
-			UE_LOG(LogAnimBlueprintFastPathTests, Error, TEXT("Anim blueprint is in an unexpected state after compiling (%s)"), *AnimBlueprint->GetName());
+			UE_LOGF(LogAnimBlueprintFastPathTests, Error, "Anim blueprint is in an unexpected state after compiling (%ls)", *AnimBlueprint->GetName());
 		}
 	}
 
@@ -68,13 +68,13 @@ bool FCheckFastPathLatentCommand::Update()
 								{
 									if (Handler->BoundFunction != NAME_None)
 									{
-										UE_LOG(LogAnimBlueprintFastPathTests, Error, TEXT("Found blueprint VM call (%s) in fast-path Anim Blueprint (%s)"), *Handler->BoundFunction.ToString(), *AnimBlueprint->GetName());
+										UE_LOGF(LogAnimBlueprintFastPathTests, Error, "Found blueprint VM call (%ls) in fast-path Anim Blueprint (%ls)", *Handler->BoundFunction.ToString(), *AnimBlueprint->GetName());
 									}
 									for (const FExposedValueCopyRecord& CopyRecord : Handler->CopyRecords)
 									{
 										if (CopyRecord.CopyIndex == INDEX_NONE)
 										{
-											UE_LOG(LogAnimBlueprintFastPathTests, Error, TEXT("Anim blueprint has an invalid copy index (%s)"), *AnimBlueprint->GetName());
+											UE_LOGF(LogAnimBlueprintFastPathTests, Error, "Anim blueprint has an invalid copy index (%ls)", *AnimBlueprint->GetName());
 										}
 									}
 								}
@@ -82,11 +82,11 @@ bool FCheckFastPathLatentCommand::Update()
 								{
 									if (Handler->BoundFunction == NAME_None)
 									{
-										UE_LOG(LogAnimBlueprintFastPathTests, Error, TEXT("No function bound for node evaluation (%s)"), *AnimBlueprint->GetName());
+										UE_LOGF(LogAnimBlueprintFastPathTests, Error, "No function bound for node evaluation (%ls)", *AnimBlueprint->GetName());
 									}
 									if (Handler->CopyRecords.Num() > 0)
 									{
-										UE_LOG(LogAnimBlueprintFastPathTests, Error, TEXT("Found copy records in non-fast-path node evaluator (%s)"), *AnimBlueprint->GetName());
+										UE_LOGF(LogAnimBlueprintFastPathTests, Error, "Found copy records in non-fast-path node evaluator (%ls)", *AnimBlueprint->GetName());
 									}
 								}
 							}
@@ -96,12 +96,12 @@ bool FCheckFastPathLatentCommand::Update()
 			}
 			else
 			{
-				UE_LOG(LogAnimBlueprintFastPathTests, Error, TEXT("Anim blueprint has an invalid generated class or CDO (%s)"), *AnimBlueprint->GetName());
+				UE_LOGF(LogAnimBlueprintFastPathTests, Error, "Anim blueprint has an invalid generated class or CDO (%ls)", *AnimBlueprint->GetName());
 			}
 		}
 		else
 		{
-			UE_LOG(LogAnimBlueprintFastPathTests, Error, TEXT("Anim blueprint has no generated class (%s)"), *AnimBlueprint->GetName());
+			UE_LOGF(LogAnimBlueprintFastPathTests, Error, "Anim blueprint has no generated class (%ls)", *AnimBlueprint->GetName());
 		}
 	}
 

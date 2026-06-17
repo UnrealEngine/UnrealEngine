@@ -14,7 +14,7 @@
 #include "PropertyEditorUtils.h"
 #include "Misc/Attribute.h"
 #include "ScopedTransaction.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
 #include "Types/SlateStructs.h"
@@ -32,6 +32,12 @@ void SGraphPinString::Construct(const FArguments& InArgs, UEdGraphPin* InGraphPi
 
 TSharedRef<SWidget>	SGraphPinString::GetDefaultValueWidget()
 {
+	const TSharedPtr<SWidget> DropdownWidget = TryBuildComboBoxWidget();
+	if (DropdownWidget.Get())
+	{
+		return DropdownWidget.ToSharedRef();
+	}
+
 	// Only allow actual string pins to be multi-line
 	// Other text based pins (such as names and numbers) should be single-line only
 	const bool bIsMultiLine = GraphPinObj->PinType.PinCategory == UEdGraphSchema_K2::PC_String;
@@ -56,12 +62,6 @@ TSharedRef<SWidget>	SGraphPinString::GetDefaultValueWidget()
 	}
 	else
 	{
-		const TSharedPtr<SWidget> DropdownWidget = TryBuildComboBoxWidget();
-		if (DropdownWidget.Get())
-		{
-			return DropdownWidget.ToSharedRef();
-		}
-
 		return SNew(SBox)
 			.MinDesiredWidth(18.0f)
 			.MaxDesiredWidth(400.0f)

@@ -3,8 +3,9 @@
 #include "DataRegistryEditorModule.h"
 #include "DataRegistryIdCustomization.h"
 #include "DataRegistryTypeCustomization.h"
+#include "DataTableOrRegistryRowCustomization.h"
+#include "SoftDataRegistryOrTableCustomization.h"
 #include "DataRegistrySubsystem.h"
-#include "AssetTypeActions_DataRegistry.h"
 #include "EdGraphSchema_K2.h"
 #include "PropertyCustomizationHelpers.h"
 #include "EdGraphUtilities.h"
@@ -13,8 +14,6 @@
 #define LOCTEXT_NAMESPACE "DataRegistryEditor"
 
 IMPLEMENT_MODULE(FDataRegistryEditorModule, DataRegistryEditor)
-
-TSharedPtr<FAssetTypeActions_DataRegistry> AssetTypeAction;
 
 class FDataRegistryGraphPanelPinFactory : public FGraphPanelPinFactory
 {
@@ -38,14 +37,12 @@ void FDataRegistryEditorModule::StartupModule()
 	// Disable any UI feature if running in command mode
 	if (!IsRunningCommandlet())
 	{
-		// Register AssetTypeActions
-		AssetTypeAction = MakeShareable(new FAssetTypeActions_DataRegistry());
-		FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().RegisterAssetTypeActions(AssetTypeAction.ToSharedRef());
-
 		// Register customizations
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomPropertyTypeLayout("DataRegistryId", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDataRegistryIdCustomization::MakeInstance));
 		PropertyModule.RegisterCustomPropertyTypeLayout("DataRegistryType", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDataRegistryTypeCustomization::MakeInstance));
+		PropertyModule.RegisterCustomPropertyTypeLayout("DataRegistryOrTableRow", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDataRegistryOrTableRowCustomization::MakeInstance));
+		PropertyModule.RegisterCustomPropertyTypeLayout("SoftDataRegistryOrTable", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSoftDataRegistryOrTableCustomization::MakeInstance));
 		PropertyModule.NotifyCustomizationModuleChanged();
 
 		// Register Pins and nodes
@@ -61,12 +58,19 @@ void FDataRegistryEditorModule::ShutdownModule()
 {
 	if (!IsRunningCommandlet() && UObjectInitialized() && !IsEngineExitRequested())
 	{
-		// Unregister AssetTypeActions
-		FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().UnregisterAssetTypeActions(AssetTypeAction.ToSharedRef());
-
 		if (DataRegistryGraphPanelPinFactory.IsValid())
 		{
 			FEdGraphUtilities::UnregisterVisualPinFactory(DataRegistryGraphPanelPinFactory);
+		}
+
+		if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+		{
+			FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
+			PropertyModule.UnregisterCustomPropertyTypeLayout("SoftDataRegistryOrTable");
+			PropertyModule.UnregisterCustomPropertyTypeLayout("DataRegistryOrTableRow");
+			PropertyModule.UnregisterCustomPropertyTypeLayout("DataRegistryType");
+			PropertyModule.UnregisterCustomPropertyTypeLayout("DataRegistryId");
 		}
 	}
 

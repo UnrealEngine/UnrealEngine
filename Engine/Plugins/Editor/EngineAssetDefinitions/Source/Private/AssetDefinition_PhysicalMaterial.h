@@ -14,12 +14,27 @@ class UAssetDefinition_PhysicalMaterial : public UAssetDefinitionDefault
 
 public:
 	// UAssetDefinition Begin
-	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_PhysicalMaterial", "Physical Material"); }
-	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(200,192,128)); }
-	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UPhysicalMaterial::StaticClass(); }
+	virtual FText GetAssetDisplayName() const override
+	{
+		return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_PhysicalMaterial", "Physical Material");
+	}
+
+	virtual FLinearColor GetAssetColor() const override
+	{
+		return FLinearColor(FColor(200,192,128));
+	}
+
+	virtual TSoftClassPtr<UObject> GetAssetClass() const override
+	{
+		return UPhysicalMaterial::StaticClass();
+	}
+
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { EAssetCategoryPaths::Physics };
+		static const TArray<FAssetCategoryPath> Categories = 
+			{
+				FAssetCategoryPath(EAssetCategoryPaths::Physics, NSLOCTEXT("AssetDefinition", "PhysicalMaterial_SubMenu", "Physical Material"), ECategoryMenuType::Section)
+			};
 		return Categories;
 	}
 	// UAssetDefinition End

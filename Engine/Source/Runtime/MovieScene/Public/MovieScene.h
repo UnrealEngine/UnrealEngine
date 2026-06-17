@@ -63,7 +63,11 @@ template <typename FuncType> class TFunctionRef;
 
 //delegates for use when some data in the MovieScene changes, WIP right now, hopefully will replace delegates on ISequencer
 //and be used for moving towards a true MVC system
+
+UE_DEPRECATED(5.8, "FMovieSceneOnChannelChanged is now deprecated. Use FMovieSceneOnChannelChangedWithTime")
 DECLARE_MULTICAST_DELEGATE_TwoParams(FMovieSceneOnChannelChanged, const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection*)
+
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FMovieSceneOnChannelChangedWithTime, const TArray<FFrameNumber>&, const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection*)
 
 
 /** @todo: remove this type when support for intrinsics on TMap values is added? */
@@ -131,7 +135,7 @@ struct FMovieSceneEditorData
 	UPROPERTY()
 	FFloatRange ViewRange_DEPRECATED;
 
-	/** Saved Navigation Tool state to restore */
+	/** Saved Sequence Navigator state to restore */
 	UPROPERTY()
 	FNavigationToolSaveState NavigationToolState;
 
@@ -984,7 +988,13 @@ public:
 	/** Gets a multicast delegate which is executed whenever a channel is changed, currently only set by Python/BP actions.
 	*
 	*/
-	FMovieSceneOnChannelChanged& OnChannelChanged() { return OnChannelChangedDelegate; }
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "FMovieSceneOnChannelChanged OnChannelChanged() is now deprecated. Use FMovieSceneOnChannelChangedWithTime OnChannelChangedWithTime()")
+	FMovieSceneOnChannelChanged& OnChannelChanged() { return OnChannelChangedDelegate_DEPRACRATED; }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	FMovieSceneOnChannelChangedWithTime& OnChannelChangedWithTime() { return OnChannelChangedDelegate; }
 #endif
 
 	/**
@@ -1216,6 +1226,9 @@ public:
 	/* Called by the compiler to empty the list of generated conditions*/
 	void ResetGeneratedConditions() { GeneratedConditions.Reset(); }
 
+	/* Remove null tracks on this movie scene. Returns true if any discovered and removed. */
+	MOVIESCENE_API bool RemoveNullTracks();
+
 protected:
 
 	/**
@@ -1265,7 +1278,6 @@ private:
 
 #if WITH_EDITOR
 	MOVIESCENE_API void OptimizeForCook();
-	MOVIESCENE_API void RemoveNullTracks();
 #endif
 
 private:
@@ -1413,6 +1425,11 @@ private:
 
 	//delegates
 	private:
-	FMovieSceneOnChannelChanged OnChannelChangedDelegate;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FMovieSceneOnChannelChanged OnChannelChangedDelegate_DEPRACRATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	FMovieSceneOnChannelChangedWithTime OnChannelChangedDelegate;
 #endif
 };

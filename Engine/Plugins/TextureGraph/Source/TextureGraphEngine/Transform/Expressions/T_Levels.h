@@ -35,8 +35,7 @@ public:
 
 	class FConvertToGrayscale : SHADER_PERMUTATION_BOOL("CONVERT_TO_GRAYSCALE");
 	class FIsAutoLevels : SHADER_PERMUTATION_BOOL("AUTO_LEVELS");
-	class FIsOutLevels : SHADER_PERMUTATION_BOOL("OUT_LEVELS");
-	using FPermutationDomain = TShaderPermutationDomain<FConvertToGrayscale, FIsAutoLevels, FIsOutLevels>;
+	using FPermutationDomain = TShaderPermutationDomain<FConvertToGrayscale, FIsAutoLevels>;
 
 	static bool						ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
 	{
@@ -87,10 +86,11 @@ struct FLevels
 	UE_API float EvalMidExponent() const;
 	UE_API bool SetMidFromMidExponent(float InExponent);
 
+	// various init from different parameter set
 	UE_API void InitFromLowMidHigh(float LowValue, float MidValue, float HighValue, float OutLow, float OutHigh);
 	UE_API void InitFromAutoLevels(float MidPercentage);
-	UE_API void InitFromPositionContrast(float MidValue, float Contrast);
-	UE_API void InitFromRange(float InRange, float InPosition);
+	UE_API void InitFromHistogramScan(float InPosition, float InContrast);
+	UE_API void InitFromHistogramRange(float InPosition, float InRange);
 
 	FLevelsHistogramData HistogramData;
 };

@@ -26,6 +26,7 @@ protected:
 	//~ End UText3DTokenExtensionBase
 
 	//~ Begin UText3DExtensionBase
+	virtual void PrepareBuild(EText3DRendererFlags InUpdateFlags) override;
 	virtual EText3DExtensionResult PreRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) override;
 	virtual EText3DExtensionResult PostRendererUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) override;
 	//~ End UText3DExtensionBase

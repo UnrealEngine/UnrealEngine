@@ -9,6 +9,7 @@
 #include "Containers/Array.h"
 #include "CrossCompilerCommon.h"
 #include "OpenGLThirdParty.h"
+#include "Hash/ShaderHash.h"
 
 class FOpenGLLinkedProgram;
 
@@ -214,15 +215,9 @@ public:
 	const ANSICHAR*  GlslCodeString; // make it easier in VS to see shader code in debug mode; points to begin of GlslCode
 #endif
 
-	FOpenGLShader(TArrayView<const uint8> Code, const FSHAHash& Hash, GLenum TypeEnum, FShaderResourceTable& SRT, FRHIShader* RHIShader);
+	FOpenGLShader(TArrayView<const uint8> Code, GLenum TypeEnum, FShaderResourceTable& SRT, FRHIShader* RHIShader);
 
-	~FOpenGLShader()
-	{
-//		if (Resource)
-//		{
-//			glDeleteShader(Resource);
-//		}
-	}
+	~FOpenGLShader() = default;
 
 protected:
 	void Compile(GLenum TypeEnum);
@@ -233,7 +228,7 @@ class FOpenGLVertexShader : public FRHIVertexShader, public FOpenGLShader
 public:
 	static constexpr EShaderFrequency Frequency = SF_Vertex;
 
-	FOpenGLVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash);
+	FOpenGLVertexShader(TArrayView<const uint8> Code);
 
 	void ConditionalyCompile();
 };
@@ -243,7 +238,7 @@ class FOpenGLPixelShader : public FRHIPixelShader, public FOpenGLShader
 public:
 	static constexpr EShaderFrequency Frequency = SF_Pixel;
 
-	FOpenGLPixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash);
+	FOpenGLPixelShader(TArrayView<const uint8> Code);
 
 	void ConditionalyCompile();
 };
@@ -253,7 +248,7 @@ class FOpenGLGeometryShader : public FRHIGeometryShader, public FOpenGLShader
 public:
 	static constexpr EShaderFrequency Frequency = SF_Geometry;
 
-	FOpenGLGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash);
+	FOpenGLGeometryShader(TArrayView<const uint8> Code);
 
 	void ConditionalyCompile();
 };
@@ -263,7 +258,7 @@ class FOpenGLComputeShader : public FRHIComputeShader, public FOpenGLShader
 public:
 	static constexpr EShaderFrequency Frequency = SF_Compute;
 
-	FOpenGLComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash);
+	FOpenGLComputeShader(TArrayView<const uint8> Code);
 
 	void ConditionalyCompile();
 
@@ -370,13 +365,13 @@ public:
 	FString ToString() const
 	{
 		FString retme;
-		if(ShaderHashes[CrossCompiler::SHADER_STAGE_VERTEX] != FSHAHash())
+		if(ShaderHashes[CrossCompiler::SHADER_STAGE_VERTEX] != FShaderHash())
 		{
 			retme = TEXT("Program V_") + ShaderHashes[CrossCompiler::SHADER_STAGE_VERTEX].ToString();
 			retme += TEXT("_P_") + ShaderHashes[CrossCompiler::SHADER_STAGE_PIXEL].ToString();
 			return retme;
 		}
-		else if(ShaderHashes[CrossCompiler::SHADER_STAGE_COMPUTE] != FSHAHash())
+		else if(ShaderHashes[CrossCompiler::SHADER_STAGE_COMPUTE] != FShaderHash())
 		{
 			retme = TEXT("Program C_") + ShaderHashes[CrossCompiler::SHADER_STAGE_COMPUTE].ToString();
 			return retme;
@@ -388,6 +383,6 @@ public:
 		}
 	}
 
-	FSHAHash ShaderHashes[CrossCompiler::NUM_SHADER_STAGES];
+	FShaderHash ShaderHashes[CrossCompiler::NUM_SHADER_STAGES];
 };
 

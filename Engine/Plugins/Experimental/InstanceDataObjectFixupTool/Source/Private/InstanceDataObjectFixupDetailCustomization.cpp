@@ -10,7 +10,16 @@
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Serialization/ObjectReader.h"
 #include "UObject/PropertyBagRepository.h"
+
+
+static bool bEnableTypeConversions = true;
+
+static FAutoConsoleVariableRef CVarEnableTypeConversions(
+	TEXT("IDO.DataRecoveryTool.TypeConversions"),
+	bEnableTypeConversions,
+	TEXT("Enable the menu entry to convert types in the data recovery tool"));
 
 #define LOCTEXT_NAMESPACE "InstanceDataObjectFixupDetails"
 
@@ -33,26 +42,12 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::CustomizeName(TShared
 		]
 		+SWidgetSwitcher::Slot()
 		[
-			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			.VAlign(EVerticalAlignment::VAlign_Center)
-			.AutoWidth()
+			SNew(SComboButton)
+			.Visibility(EVisibility::Visible)
+			.OnGetMenuContent_Raw(this, &FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedirectMenu, Path)
+			.ButtonContent()
 			[
-				SNew(STextBlock)
-				.Visibility(this, &FInstanceDataObjectNameWidgetOverride::DeletionSymbolVisibility, Path)
-				.Text(LOCTEXT("MarkedForDeletion", "❌"))
-			]
-			+SHorizontalBox::Slot()
-			.VAlign(EVerticalAlignment::VAlign_Center)
-			.AutoWidth()
-			[
-				SNew(SComboButton)
-				.Visibility(EVisibility::Visible)
-				.OnGetMenuContent_Raw(this, &FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedirectMenu, Path)
-				.ButtonContent()
-				[
-					InnerNameContent
-				]
+				InnerNameContent
 			]
 		];
 	return NameContent;
@@ -102,7 +97,12 @@ void FInstanceDataObjectNameWidgetOverride::GetRedirectOptions(const FProperty* 
 		return;
 	}
 
-	if (!DiffPanel.Pin()->RedirectedPropertyTree->Find(Path))
+	if (!DiffPanel.IsValid())
+	{
+		return;
+	}
+
+	if (!DiffPanel.Pin()->PropertyNeedsRedirect(Path))
 	{
 		OutPaths.Add(Path);
 	}
@@ -161,16 +161,9 @@ int32 FInstanceDataObjectNameWidgetOverride::GetNameWidgetIndex(FPropertyPath Pa
 	{
 		if (Panel->HasViewFlag(FInstanceDataObjectFixupPanel::EViewFlags::AllowRemapLooseProperties))
 		{
-			if (Panel->RevertInfo.Contains(Path))
+			if (Panel->PropertyNeedsRedirect(Path))
 			{
 				return DisplayRedirectMenu;
-			}
-			if (const FProperty* Property = Path.GetLeafMostProperty().Property.Get())
-			{
-				if (Property->GetBoolMetaData(TEXT("isLoose")))
-				{
-					return DisplayRedirectMenu;
-				}
 			}
 		}
 	}
@@ -189,6 +182,25 @@ static FText GetCleanVersePath(const FPropertyPath& Path)
 	return FText::FromString(PathString);
 }
 
+static bool DoesRedirectRespectContainerIndices(const FPropertyPath& Src, const FPropertyPath& Dst)
+{
+	for (int Index = 0; Index < Src.GetNumProperties() && Index < Dst.GetNumProperties(); ++Index)
+	{
+		const FPropertyInfo& SrcInfo = Src.GetPropertyInfo(Index);
+		const FPropertyInfo& DstInfo = Dst.GetPropertyInfo(Index);
+		if (SrcInfo.ArrayIndex != DstInfo.ArrayIndex)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool PropertiesAreMatchingTypes(const FProperty* A, const FProperty* B)
+{
+	return UE::FPropertyTypeName(A) == UE::FPropertyTypeName(B);
+}
+
 TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedirectMenu(FPropertyPath Path) const
 {
 	FMenuBuilder MenuBuilder(true, nullptr);
@@ -198,53 +210,43 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedir
 	{
 		return MenuBuilder.MakeWidget();
 	}
-	const FPropertyPath& OriginalPath = Panel->GetOriginalPath(Path);
-
-	MenuBuilder.BeginSection(NAME_None, LOCTEXT("ResetRedirect", "Reset"));
-	if (OriginalPath != Path || Panel->MarkedForDelete.Contains(OriginalPath))
-	{
-		FText OriginalPathText = GetCleanVersePath(OriginalPath);
-		FText Tooltip = FText::Format(LOCTEXT("ResetTooltip", "Reset back to {0}"), OriginalPathText);
-		MenuBuilder.AddMenuEntry(OriginalPathText, Tooltip, FSlateIcon()
-						, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, OriginalPath))
-						, NAME_None
-						, EUserInterfaceActionType::RadioButton);
-	}
-	MenuBuilder.EndSection();
 	
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("Delete", "Delete"));
 	{
-		if (!Panel->MarkedForDelete.Contains(OriginalPath)) // check that it wasn't already marked as deleted
-		{
-			FText DisplayName = LOCTEXT("MarkForDeletion", "Mark For Deletion");
-			FText Tooltip = LOCTEXT("MarkForDeletionTooltip", "Mark this property for deletion");
-			MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon()
-						, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnMarkForDelete, Path))
-						, NAME_None
-						, EUserInterfaceActionType::RadioButton);
-		}
+		FText DisplayName = LOCTEXT("MarkForDeletion", "Mark For Deletion");
+		FText Tooltip = LOCTEXT("MarkForDeletionTooltip", "Mark this property for deletion");
+		MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), FName("Icons.Delete"))
+					, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnMarkForDelete, Path))
+					, NAME_None);
 	}
 	MenuBuilder.EndSection();
 
-	UObject* FirstInstanceDataObject = Panel->Instances[0];
-	TSet<FPropertyPath> RedirectOptions = GetRedirectOptions(FirstInstanceDataObject->GetClass(), FirstInstanceDataObject);
+	TSet<FPropertyPath> RedirectOptions;
+	if (Panel->InstanceDataObject)
+	{
+		UObject* FirstInstanceDataObject = Panel->InstanceDataObject;
+		RedirectOptions = GetRedirectOptions(FirstInstanceDataObject->GetClass(), FirstInstanceDataObject);
+	}
 
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("MoveProperty", "Move"));
 	{
 		for (const FPropertyPath& Option : RedirectOptions)
 		{
+			if (!DoesRedirectRespectContainerIndices(Path, Option))
+			{
+				continue;
+			}
 			const FProperty* ThisProperty = Path.GetLeafMostProperty().Property.Get();
 			const FProperty* OptionProperty = Option.GetLeafMostProperty().Property.Get();
 			if (ThisProperty->GetFName() == OptionProperty->GetFName())
 			{
-				if (OptionProperty->SameType(ThisProperty))
+				if (PropertiesAreMatchingTypes(OptionProperty, ThisProperty))
 				{
 					FText DisplayName = GetCleanVersePath(Option);
 					FText Tooltip = FText::Format(LOCTEXT("MovePropertyTooltip", "Move property to '{0}'"), DisplayName);
-					MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon()
+					MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), FName("Icons.Convert"))
 					, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, Option))
-					, NAME_None
-					, EUserInterfaceActionType::RadioButton);
+					, NAME_None);
 				}
 			}
 		}
@@ -255,113 +257,84 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedir
 	{
 		for (const FPropertyPath& Option : RedirectOptions)
 		{
+			if (!DoesRedirectRespectContainerIndices(Path, Option))
+			{
+				continue;
+			}
 			const FProperty* ThisProperty = Path.GetLeafMostProperty().Property.Get();
 			const FProperty* OptionProperty = Option.GetLeafMostProperty().Property.Get();
 			if (ThisProperty->GetFName() == OptionProperty->GetFName())
 			{
 				continue; // handled in the "move" category
 			}
-			if (OptionProperty->SameType(ThisProperty))
+			if (PropertiesAreMatchingTypes(OptionProperty, ThisProperty))
 			{
 				FText DisplayName = GetCleanVersePath(Option);
 				FText Tooltip = FText::Format(LOCTEXT("RenamePropertyTooltip", "Rename property to '{0}'"), DisplayName);
-				MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon()
+				MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), FName("Icons.Convert"))
 				, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, Option))
-				, NAME_None
-				, EUserInterfaceActionType::RadioButton);
+				, NAME_None);
 			}
 		}
 	}
 	MenuBuilder.EndSection();
 
-	MenuBuilder.BeginSection(NAME_None, LOCTEXT("ChangeToDifferingTypeConversion", "Convert Type"));
+	if (bEnableTypeConversions)
 	{
-		for (const FPropertyPath& Option : RedirectOptions)
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("ChangeToDifferingTypeConversion", "Convert Type"));
 		{
-			const FProperty* ThisProperty = Path.GetLeafMostProperty().Property.Get();
-			const FProperty* OptionProperty = Option.GetLeafMostProperty().Property.Get();
-			if (OptionProperty->SameType(ThisProperty))
+			for (const FPropertyPath& Option : RedirectOptions)
 			{
-				continue; // same type handled above
-			}
-			if (ThisProperty->GetFName() != OptionProperty->GetFName())
-			{
-				continue; // renames to handled below
-			}
-			if (FInstanceDataObjectFixupPanel::FTypeConverter Converter = Panel->CreateTypeConverter(Path, Option))
-			{
-				FText DisplayName = GetCleanVersePath(Option);
-				FText TypeName = FText::FromName(Option.GetLeafMostProperty().Property->GetID());
-				FText Warning = Converter.GetWarning();
-				FText Tooltip = FText::Format(LOCTEXT("ConvertTypeTooltip", "Change type to {0}"), TypeName);
-				if (!Warning.IsEmpty())
+				const FProperty* ThisProperty = Path.GetLeafMostProperty().Property.Get();
+				const FProperty* OptionProperty = Option.GetLeafMostProperty().Property.Get();
+				if (PropertiesAreMatchingTypes(OptionProperty, ThisProperty))
 				{
-					DisplayName = FText::Format(LOCTEXT("ConvertTypeDisplayNameWithWarning", "⚠{0}"), DisplayName);
-					Tooltip = FText::Format(LOCTEXT("ConvertTypeTooltipWithWarning", "⚠{0}\n Warning: {1}"), Tooltip, Warning);
+					continue; // same type handled above
 				}
-				MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon()
-				, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, Option, Converter))
-				, NAME_None
-				, EUserInterfaceActionType::RadioButton);
+				if (ThisProperty->GetFName() != OptionProperty->GetFName())
+				{
+					continue; // renames to handled below
+				}
+				if (Panel->CanConvert(Path, const_cast<FProperty*>(OptionProperty)))
+				{
+					FText DisplayName = GetCleanVersePath(Option);
+					FText Tooltip = FText::Format(LOCTEXT("ConvertPropertyTooltip", "Convert property to '{0}'"), DisplayName);
+					MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), FName("Icons.Convert"))
+						, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, Option))
+						, NAME_None);
+				}
 			}
 		}
-	}
-	MenuBuilder.EndSection();
+		MenuBuilder.EndSection();
 
-	MenuBuilder.BeginSection(NAME_None, LOCTEXT("RenameToDifferingTypeConversion", "Convert Type and Rename"));
-	{
-		for (const FPropertyPath& Option : RedirectOptions)
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("RenameToDifferingTypeConversion", "Convert Type and Rename"));
 		{
-			const FProperty* ThisProperty = Path.GetLeafMostProperty().Property.Get();
-			const FProperty* OptionProperty = Option.GetLeafMostProperty().Property.Get();
-			if (OptionProperty->SameType(ThisProperty))
+			for (const FPropertyPath& Option : RedirectOptions)
 			{
-				continue; // same type handled above
-			}
-			if (ThisProperty->GetFName() == OptionProperty->GetFName())
-			{
-				continue; // renames to handled below
-			}
-			if (FInstanceDataObjectFixupPanel::FTypeConverter Converter = Panel->CreateTypeConverter(Path, Option))
-			{
-				FText DisplayName = GetCleanVersePath(Option);
-				FText PropDisplayName = Option.GetLeafMostProperty().Property->GetDisplayNameText();
-				FText TypeName = FText::FromName(Option.GetLeafMostProperty().Property->GetID());
-				FText Warning = Converter.GetWarning();
-				FText Tooltip = FText::Format(LOCTEXT("ConvertTypeAndRenameTooltip", "Change type to {0} and rename to {1}"), TypeName, PropDisplayName);
-				if (!Warning.IsEmpty())
+				const FProperty* ThisProperty = Path.GetLeafMostProperty().Property.Get();
+				const FProperty* OptionProperty = Option.GetLeafMostProperty().Property.Get();
+				if (PropertiesAreMatchingTypes(OptionProperty, ThisProperty))
 				{
-					DisplayName = FText::Format(LOCTEXT("ConvertTypeAndRenameDisplayNameWithWarning", "⚠{0}"), DisplayName);
-					Tooltip = FText::Format(LOCTEXT("ConvertTypeAndRenameTooltipWithWarning", "⚠{0}\n Warning: {1}"), Tooltip, Warning);
+					continue; // same type handled above
 				}
-				MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon()
-				, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, Option, Converter))
-				, NAME_None
-				, EUserInterfaceActionType::RadioButton);
+				if (ThisProperty->GetFName() == OptionProperty->GetFName())
+				{
+					continue; // renames to handled below
+				}
+				if (Panel->CanConvert(Path, const_cast<FProperty*>(OptionProperty)))
+				{
+					FText DisplayName = GetCleanVersePath(Option);
+					FText Tooltip = FText::Format(LOCTEXT("ConvertPropertyTooltip", "Convert property to '{0}'"), DisplayName);
+					MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), FName("Icons.Convert"))
+						, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, Option))
+						, NAME_None);
+				}
 			}
 		}
+		MenuBuilder.EndSection();
 	}
-	MenuBuilder.EndSection();
-	
+
 	return MenuBuilder.MakeWidget();
-}
-
-EVisibility FInstanceDataObjectNameWidgetOverride::DeletionSymbolVisibility(FPropertyPath Path) const
-{
-	if (const TSharedPtr<FInstanceDataObjectFixupPanel> Panel = DiffPanel.Pin())
-	{
-		return Panel->MarkedForDelete.Contains(Path) ? EVisibility::Visible :  EVisibility::Collapsed;
-	}
-	return EVisibility::Collapsed;
-}
-
-EVisibility FInstanceDataObjectNameWidgetOverride::ValueContentVisibility(FPropertyPath Path) const
-{
-	if (const TSharedPtr<FInstanceDataObjectFixupPanel> Panel = DiffPanel.Pin())
-	{
-		return Panel->MarkedForDelete.Contains(Path) ? EVisibility::Collapsed :  EVisibility::Visible;
-	}
-	return EVisibility::Visible;
 }
 
 #undef LOCTEXT_NAMESPACE

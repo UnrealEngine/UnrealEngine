@@ -65,7 +65,9 @@ protected:
 	//~End UPCGSettings interface
 
 	//~Begin IPCGSettingsDefaultValueProvider interface
+#if WITH_EDITOR
 	virtual bool IsPinDefaultValueMetadataTypeValid(FName PinLabel, EPCGMetadataTypes DataType) const override;
+#endif
 	virtual EPCGMetadataTypes GetPinInitialDefaultValueType(FName PinLabel) const override;
 	//~End IPCGSettingsDefaultValueProvider interface
 

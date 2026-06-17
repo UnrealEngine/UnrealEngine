@@ -42,7 +42,7 @@ void FAvaEditorTestUtils::SetActorLocations(const TArray<AActor*>& InActors, con
 	}
 	else
 	{
-		UE_LOG(LogAvaEditorTest, Error, TEXT("Number of locations %d exceed number of given actors %d"), LocationCount, ActorCount);
+		UE_LOGF(LogAvaEditorTest, Error, "Number of locations %d exceed number of given actors %d", LocationCount, ActorCount);
 	}
 }
 

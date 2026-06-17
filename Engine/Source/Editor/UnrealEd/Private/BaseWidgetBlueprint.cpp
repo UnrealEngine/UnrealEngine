@@ -92,7 +92,6 @@ void UBaseWidgetBlueprint::ForEachSourceWidgetImpl(TFunctionRef<void(UWidget*)> 
 	// functions may create a CDO before the class has been linked, or even before
 	// all member variables have been generated:
 	UWidgetTree* WidgetTreeForCapture = WidgetTree;
-	bool bIncludeNestedObjects = true;
 	ForEachObjectWithOuter(
 		WidgetTree,
 		[Fn, WidgetTreeForCapture](UObject* Inner)
@@ -102,7 +101,7 @@ void UBaseWidgetBlueprint::ForEachSourceWidgetImpl(TFunctionRef<void(UWidget*)> 
 				Fn(AsWidget);
 			}
 		},
-		!bIncludeNestedObjects,// Reject nested objects
+		EGetObjectsFlags::None,// Reject nested objects
 		RF_NoFlags,
 		EInternalObjectFlags::Garbage // Exclude Pending Kills
 	);

@@ -409,7 +409,7 @@ void FDMValueDetailsRowExtensions::SetValueParameterName(TWeakObjectPtr<UDMMater
 	Value->Modify();
 	Value->SetParameterName(InName);
 
-	UE_LOG(LogDynamicMaterialEditor, Log, TEXT("Parameter renamed to: %s"), *Value->GetMaterialParameterName().ToString());
+	UE_LOGF(LogDynamicMaterialEditor, Log, "Parameter renamed to: %ls", *Value->GetMaterialParameterName().ToString());
 }
 
 void FDMValueDetailsRowExtensions::SetTextureUVParameterName(TWeakObjectPtr<UDMTextureUV> InTextureUVWeak, FName InPropertyName, 
@@ -437,7 +437,7 @@ void FDMValueDetailsRowExtensions::SetTextureUVParameterName(TWeakObjectPtr<UDMT
 	}
 
 	TextureUV->SetMaterialParameterName(InPropertyName, InComponent, InName);
-	UE_LOG(LogDynamicMaterialEditor, Log, TEXT("Parameter renamed to: %s"), *TextureUV->GetMaterialParameterName(InPropertyName, InComponent).ToString());
+	UE_LOGF(LogDynamicMaterialEditor, Log, "Parameter renamed to: %ls", *TextureUV->GetMaterialParameterName(InPropertyName, InComponent).ToString());
 }
 
 bool FDMValueDetailsRowExtensions::VerifyParameterName(const FText& InValue, FText& OutErrorText)

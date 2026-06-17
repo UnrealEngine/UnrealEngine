@@ -5,27 +5,24 @@
 #include "PCGContext.h"
 #include "Compute/PCGComputeKernel.h"
 #include "Compute/PCGDataBinding.h"
-#include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Elements/PCGCopyPoints.h"
-#include "Graph/PCGGPUGraphCompilationContext.h"
 
 #define LOCTEXT_NAMESPACE "PCGCopyPointsKernel"
 
-bool PCGCopyPointsKernel::IsKernelDataValid(const UPCGComputeKernel* InKernel, const FPCGComputeGraphContext* InContext)
+bool PCGCopyPointsKernel::IsKernelDataValid(const UPCGComputeKernel* InKernel, const UPCGDataBinding* InDataBinding, FPCGContext* InContext)
 {
-	check(InContext);
 	check(InKernel);
 
-	if (const UPCGDataBinding* DataBinding = InContext->DataBinding.Get(); ensure(DataBinding))
+	if (ensure(InDataBinding))
 	{
-		const TSharedPtr<const FPCGDataCollectionDesc> SourcePinDesc = DataBinding->GetCachedKernelPinDataDesc(InKernel, PCGCopyPointsConstants::SourcePointsLabel, /*bIsInputPin=*/true);
+		const TSharedPtr<const FPCGDataCollectionDesc> SourcePinDesc = InDataBinding->GetCachedKernelPinDataDesc(InKernel, PCGCopyPointsConstants::SourcePointsLabel, /*bIsInputPin=*/true);
 
 		if (!ensure(SourcePinDesc))
 		{
 			return false;
 		}
 
-		const TSharedPtr<const FPCGDataCollectionDesc> TargetPinDesc = DataBinding->GetCachedKernelPinDataDesc(InKernel, PCGCopyPointsConstants::TargetPointsLabel, /*bIsInputPin=*/true);
+		const TSharedPtr<const FPCGDataCollectionDesc> TargetPinDesc = InDataBinding->GetCachedKernelPinDataDesc(InKernel, PCGCopyPointsConstants::TargetPointsLabel, /*bIsInputPin=*/true);
 
 		if (!ensure(TargetPinDesc))
 		{
@@ -33,7 +30,7 @@ bool PCGCopyPointsKernel::IsKernelDataValid(const UPCGComputeKernel* InKernel, c
 		}
 
 		const UPCGSettings* Settings = InKernel->GetSettings();
-		const FPCGKernelParams* KernelParams = DataBinding->GetCachedKernelParams(InKernel);
+		const FPCGKernelParams* KernelParams = InDataBinding->GetCachedKernelParams(InKernel);
 
 		if (!ensure(KernelParams))
 		{

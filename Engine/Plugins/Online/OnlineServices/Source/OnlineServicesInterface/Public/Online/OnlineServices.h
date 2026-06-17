@@ -64,7 +64,7 @@ struct FGetResolvedConnectString
 class IOnlineServices : public TSharedFromThis<IOnlineServices>
 {
 public:
-	virtual ~IOnlineServices() {}
+	virtual ~IOnlineServices() = default;
 
 	/**
 	 *

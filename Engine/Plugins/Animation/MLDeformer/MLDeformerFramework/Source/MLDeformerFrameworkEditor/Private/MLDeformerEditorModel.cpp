@@ -190,13 +190,13 @@ namespace UE::MLDeformer
 	{
 		if (Model->GetSkeletalMesh() == Object || Model->GetInputInfo()->GetSkeletalMesh() == Object)
 		{
-			UE_LOG(LogMLDeformer, Display, TEXT("Detected a modification in skeletal mesh %s, reinitializing inputs."), *Object->GetName());
+			UE_LOGF(LogMLDeformer, Display, "Detected a modification in skeletal mesh %ls, reinitializing inputs.", *Object->GetName());
 			bNeedsAssetReinit = true;
 		}
 
 		if (Model->GetVizSettings()->GetTestAnimSequence() == Object)
 		{
-			UE_LOG(LogMLDeformer, Display, TEXT("Detected a modification in test anim sequence %s, reinitializing inputs."), *Object->GetName());
+			UE_LOGF(LogMLDeformer, Display, "Detected a modification in test anim sequence %ls, reinitializing inputs.", *Object->GetName());
 			bNeedsAssetReinit = true;
 		}
 	}
@@ -568,7 +568,7 @@ namespace UE::MLDeformer
 		} // For all LOD levels
 
 		const double TotalTime = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogMLDeformer, Display, TEXT("Finished Updating ML Deformer LOD mappings in %.2f seconds"), TotalTime);
+		UE_LOGF(LogMLDeformer, Display, "Finished Updating ML Deformer LOD mappings in %.2f seconds", TotalTime);
 	}
 
 	void FMLDeformerEditorModel::UpdateMeshOffsetFactors()
@@ -1655,14 +1655,14 @@ namespace UE::MLDeformer
 	{
 		if (AnimSequence == nullptr)
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Cannot initialize bone list as no Anim Sequence has been picked."));
+			UE_LOGF(LogMLDeformer, Warning, "Cannot initialize bone list as no Anim Sequence has been picked.");
 			return;
 		}
 
 		const IAnimationDataModel* DataModel = AnimSequence->GetDataModel();
 		if (!DataModel)
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Anim sequence has no data model."));
+			UE_LOGF(LogMLDeformer, Warning, "Anim sequence has no data model.");
 			return;
 		}
 
@@ -1704,7 +1704,7 @@ namespace UE::MLDeformer
 
 				if (!bIsAnimated)
 				{
-					UE_LOG(LogMLDeformer, Display, TEXT("Bone '%s' has keyframes but isn't animated."), *BoneName.ToString());
+					UE_LOGF(LogMLDeformer, Display, "Bone '%ls' has keyframes but isn't animated.", *BoneName.ToString());
 				}
 			}
 
@@ -1726,7 +1726,7 @@ namespace UE::MLDeformer
 	{
 		if (!Model->GetSkeletalMesh())
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Skeletal Mesh has not been set."));
+			UE_LOGF(LogMLDeformer, Warning, "Skeletal Mesh has not been set.");
 			UpdateEditorInputInfo();
 			return;
 		}
@@ -1734,7 +1734,7 @@ namespace UE::MLDeformer
 		USkeleton* Skeleton = Model->GetSkeletalMesh()->GetSkeleton();
 		if (!Skeleton)
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Skeletal Mesh has no skeleton."));
+			UE_LOGF(LogMLDeformer, Warning, "Skeletal Mesh has no skeleton.");
 			UpdateEditorInputInfo();
 			return;
 		}
@@ -1757,14 +1757,14 @@ namespace UE::MLDeformer
 	{
 		if (AnimSequence == nullptr)
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Cannot initialize curve list as no Anim Sequence has been picked."));
+			UE_LOGF(LogMLDeformer, Warning, "Cannot initialize curve list as no Anim Sequence has been picked.");
 			return;
 		}
 
 		const IAnimationDataModel* DataModel = AnimSequence->GetDataModel();
 		if (!DataModel)
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Anim sequence has no data model."));
+			UE_LOGF(LogMLDeformer, Warning, "Anim sequence has no data model.");
 			return;
 		}
 
@@ -1815,7 +1815,7 @@ namespace UE::MLDeformer
 	{
 		if (!Model->GetSkeletalMesh())
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Skeletal Mesh has not been set."));
+			UE_LOGF(LogMLDeformer, Warning, "Skeletal Mesh has not been set.");
 			UpdateEditorInputInfo();
 			return;
 		}
@@ -1823,7 +1823,7 @@ namespace UE::MLDeformer
 		USkeleton* Skeleton = Model->GetSkeletalMesh()->GetSkeleton();
 		if (!Skeleton)
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Skeletal Mesh has no skeleton."));
+			UE_LOGF(LogMLDeformer, Warning, "Skeletal Mesh has no skeleton.");
 			UpdateEditorInputInfo();
 			return;
 		}
@@ -1872,7 +1872,7 @@ namespace UE::MLDeformer
 					const FName BoneName = BoneReference.BoneName;
 					if (RefSkeleton.FindBoneIndex(BoneName) == INDEX_NONE)
 					{
-						UE_LOG(LogMLDeformer, Warning, TEXT("Bone '%s' in the bones include list doesn't exist, ignoring it."), *BoneName.ToString());
+						UE_LOGF(LogMLDeformer, Warning, "Bone '%ls' in the bones include list doesn't exist, ignoring it.", *BoneName.ToString());
 						continue;
 					}
 
@@ -1893,9 +1893,6 @@ namespace UE::MLDeformer
 			}
 		}
 
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		InputInfo->UpdateNameStrings();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void FMLDeformerEditorModel::InitBoneIncludeListToAnimatedBonesOnly()
@@ -2227,11 +2224,11 @@ namespace UE::MLDeformer
 			UMeshDeformer* DeformerGraph = Cast<UMeshDeformer>(Object);
 			if (DeformerGraph == nullptr)
 			{
-				UE_LOG(LogMLDeformer, Warning, TEXT("Failed to load default Mesh Deformer from: %s"), *GraphAssetPath);
+				UE_LOGF(LogMLDeformer, Warning, "Failed to load default Mesh Deformer from: %ls", *GraphAssetPath);
 			}
 			else
 			{
-				UE_LOG(LogMLDeformer, Verbose, TEXT("Loaded default Mesh Deformer from: %s"), *GraphAssetPath);
+				UE_LOGF(LogMLDeformer, Verbose, "Loaded default Mesh Deformer from: %ls", *GraphAssetPath);
 			}
 			return DeformerGraph;
 		}
@@ -2418,327 +2415,6 @@ namespace UE::MLDeformer
 		}
 	}
 
-	void FMLDeformerEditorModel::ZeroDeltasByThreshold(TArray<FVector3f>& Deltas, float Threshold)
-	{
-		for (int32 VertexIndex = 0; VertexIndex < Deltas.Num(); ++VertexIndex)
-		{
-			if (Deltas[VertexIndex].Length() <= Threshold)
-			{
-				Deltas[VertexIndex] = FVector3f::ZeroVector;
-			}
-		}
-	}
-
-	void FMLDeformerEditorModel::CalcMeshNormals(TArrayView<const FVector3f> VertexPositions, TArrayView<const uint32> IndexArray, TArrayView<const int32> VertexMap, TArray<FVector3f>& OutNormals) const
-	{
-		const int32 NumVertices = VertexPositions.Num();
-		OutNormals.Reset();
-		OutNormals.SetNumZeroed(NumVertices);
-
-		checkf(IndexArray.Num() % 3 == 0, TEXT("Expecting a triangle mesh!"));
-		const int32 NumTriangles = IndexArray.Num() / 3;
-		for (int32 TriangleIndex = 0; TriangleIndex < NumTriangles; ++TriangleIndex)
-		{
-			const int32 ImportedIndices[3]	{ VertexMap[IndexArray[TriangleIndex * 3]], VertexMap[IndexArray[TriangleIndex * 3 + 1]], VertexMap[IndexArray[TriangleIndex * 3 + 2]] };
-			const FVector3f Positions[3]	{ VertexPositions[ImportedIndices[0]], VertexPositions[ImportedIndices[1]], VertexPositions[ImportedIndices[2]] };
-
-			const FVector3f EdgeA = (Positions[1] - Positions[0]).GetSafeNormal();
-			const FVector3f EdgeB = (Positions[2] - Positions[0]).GetSafeNormal();
-			if (EdgeA.SquaredLength() > 0.00001f && EdgeB.SquaredLength() > 0.00001f)
-			{	
-				const FVector3f FaceNormal = EdgeB.Cross(EdgeA);
-				OutNormals[ImportedIndices[0]] += FaceNormal;
-				OutNormals[ImportedIndices[1]] += FaceNormal;
-				OutNormals[ImportedIndices[2]] += FaceNormal;
-			}
-		}
-
-		// Renormalize.
-		for (int32 Index = 0; Index < NumVertices; ++Index)
-		{
-			OutNormals[Index] = OutNormals[Index].GetSafeNormal();
-		}
-	}
-
-	void FMLDeformerEditorModel::GenerateNormalsForMorphTarget(int32 LOD, USkeletalMesh* SkelMesh, int32 MorphTargetIndex, TArrayView<const FVector3f> Deltas, TArrayView<const FVector3f> BaseVertexPositions, TArrayView<FVector3f> BaseNormals, TArray<FVector3f>& OutDeltaNormals)
-	{
-		const FSkeletalMeshModel* ImportedModel = SkelMesh->GetImportedModel();
-		if (ImportedModel == nullptr || !ImportedModel->LODModels.IsValidIndex(LOD))
-		{
-			OutDeltaNormals.Reset();
-			OutDeltaNormals.SetNumZeroed(Model->GetNumBaseMeshVerts());
-			return;
-		}
-		const TArrayView<const uint32> IndexArray = ImportedModel->LODModels[LOD].IndexBuffer;
-		const TArrayView<const int32> VertexMap = ImportedModel->LODModels[LOD].MeshToImportVertexMap;
-
-		// Build the array of displaced vertex positions.
-		TArray<FVector3f> MorphedVertexPositions;
-		const int32 NumBaseMeshVerts = Model->GetNumBaseMeshVerts();
-		MorphedVertexPositions.SetNumUninitialized(NumBaseMeshVerts);
-		for (int32 VertexIndex = 0; VertexIndex < NumBaseMeshVerts; ++VertexIndex)
-		{
-			const int32 DeltaIndex = (MorphTargetIndex * NumBaseMeshVerts) + VertexIndex;
-			MorphedVertexPositions[VertexIndex] = BaseVertexPositions[VertexIndex] + Deltas[DeltaIndex];
-		}
-
-		// Calculate the normals of that displaced mesh.
-		TArray<FVector3f> MorphedNormals;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		CalcMeshNormals(MorphedVertexPositions, IndexArray, VertexMap, MorphedNormals);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		// Calculate and output the difference between the morphed normal and base normal.
-		OutDeltaNormals.Reset();
-		OutDeltaNormals.SetNumUninitialized(NumBaseMeshVerts);
-		for (int32 VertexIndex = 0; VertexIndex < NumBaseMeshVerts; ++VertexIndex)
-		{
-			OutDeltaNormals[VertexIndex] = MorphedNormals[VertexIndex] - BaseNormals[VertexIndex];
-			if (OutDeltaNormals[VertexIndex].SquaredLength() < 0.00001f)
-			{
-				OutDeltaNormals[VertexIndex] = FVector3f::ZeroVector;
-			}
-		}
-	}
-
-	void FMLDeformerEditorModel::CreateEngineMorphTargets(
-		TArray<UMorphTarget*>& OutMorphTargets, 
-		const TArray<FVector3f>& Deltas, 
-		const FString& NamePrefix, 
-		int32 LOD, 
-		float DeltaThreshold, 
-		bool bIncludeNormals, 
-		EMLDeformerMaskChannel MaskChannel,
-		bool bInvertMaskChannel)
-	{
-		OutMorphTargets.Reset();
-		if (Deltas.IsEmpty())
-		{
-			return;
-		}
-
-		// Used to sort vertices.
-		struct FMLDeformerCompareMorphTargetDeltas
-		{
-			FORCEINLINE bool operator()(const FMorphTargetDelta& A, const FMorphTargetDelta& B) const
-			{
-				return A.SourceIdx < B.SourceIdx;
-			}
-		};
-
-		const int32 NumBaseMeshVerts = Model->GetNumBaseMeshVerts();
-		check(Deltas.Num() % NumBaseMeshVerts == 0);
-		const int32 NumMorphTargets = Deltas.Num() / NumBaseMeshVerts;
-		check((Deltas.Num() / NumMorphTargets) == NumBaseMeshVerts);
-		check(!Model->GetVertexMap().IsEmpty());
-
-		FScopedSlowTask Task(NumMorphTargets, LOCTEXT("CreateEngineMorphTargetProgress", "Creating morph targets"));
-		Task.MakeDialogDelayed(2.0f, false);	
-
-		USkeletalMesh* SkelMesh = Model->GetSkeletalMesh();
-		FSkeletalMeshRenderData* RenderData = SkelMesh->GetResourceForRendering();
-		check(RenderData);
-		check(!RenderData->LODRenderData.IsEmpty());
-		const int32 NumRenderVertices = RenderData->LODRenderData[LOD].GetNumVertices();
-
-		FMLDeformerSampler* Sampler = GetSamplerForActiveAnim();
-		check(Sampler);
-		check(Sampler->IsInitialized());
-
-		// Calculate the normals for the base mesh.
-		const FSkeletalMeshModel* ImportedModel = SkelMesh->GetImportedModel();
-		check(ImportedModel);
-		check(ImportedModel->LODModels.IsValidIndex(LOD));
-		const TArrayView<const uint32> IndexArray = ImportedModel->LODModels[LOD].IndexBuffer;
-		const TArrayView<const int32> VertexMap = ImportedModel->LODModels[LOD].MeshToImportVertexMap;
-		const TArrayView<const FVector3f> BaseVertexPositions = Sampler->GetUnskinnedVertexPositions();
-
-		TArray<FVector3f> BaseNormals;
-		if (bIncludeNormals)
-		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			CalcMeshNormals(BaseVertexPositions, IndexArray, VertexMap, BaseNormals);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		}
-
-		const FColorVertexBuffer& ColorBuffer = RenderData->LODRenderData[LOD].StaticVertexBuffers.ColorVertexBuffer;
-
-		// Initialize an engine morph target for each model morph target.
-		UE_LOG(LogMLDeformer, Display, TEXT("Initializing %d engine morph targets of %d vertices each"), NumMorphTargets, Deltas.Num() / NumMorphTargets);
-		TArray<FVector3f> DeltaNormals;
-		for (int32 MorphTargetIndex = 0; MorphTargetIndex < NumMorphTargets; ++MorphTargetIndex)
-		{
-			if (bIncludeNormals)
-			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				GenerateNormalsForMorphTarget(LOD, SkelMesh, MorphTargetIndex, Deltas, BaseVertexPositions, BaseNormals, DeltaNormals);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			}
-
-			const FName MorphName = *FString::Printf(TEXT("%s%.3d"), *NamePrefix, MorphTargetIndex);
-			UMorphTarget* MorphTarget = NewObject<UMorphTarget>(SkelMesh, MorphName);
-			MorphTarget->BaseSkelMesh = SkelMesh;
-			OutMorphTargets.Add(MorphTarget);
-
-			// Create a new LOD model for this morph.
-			TArray<FMorphTargetLODModel>& MorphLODs = MorphTarget->GetMorphLODModels();
-			MorphLODs.AddDefaulted();
-			FMorphTargetLODModel& MorphLODModel = MorphLODs.Last();
-
-			// Initialize the morph target LOD level.
-			MorphLODModel.Reset();
-			MorphLODModel.bGeneratedByEngine = true;
-			MorphLODModel.NumBaseMeshVerts = NumRenderVertices;
-
-			// Init deltas for this morph target.
-			MorphLODModel.Vertices.Reserve(NumRenderVertices);
-			for (int32 VertexIndex = 0; VertexIndex < NumRenderVertices; ++VertexIndex)
-			{
-				const int32 ImportedVertexNumber = VertexMap[VertexIndex];
-				if (ImportedVertexNumber != INDEX_NONE)
-				{
-					float VertexWeight = 1.0f;
-					if (ColorBuffer.GetNumVertices() != 0 && MaskChannel != EMLDeformerMaskChannel::Disabled)
-					{
-						const FLinearColor& VertexColor = ColorBuffer.VertexColor(VertexIndex);
-						switch (MaskChannel)
-						{
-							case EMLDeformerMaskChannel::VertexColorRed:	{ VertexWeight = VertexColor.R; break; }
-							case EMLDeformerMaskChannel::VertexColorGreen:	{ VertexWeight = VertexColor.G; break; }
-							case EMLDeformerMaskChannel::VertexColorBlue:	{ VertexWeight = VertexColor.B; break; }
-							case EMLDeformerMaskChannel::VertexColorAlpha:	{ VertexWeight = VertexColor.A; break; }
-							default: 
-								checkf(false, TEXT("Unexpected mask channel value."));
-								break;
-						};
-
-						if (bInvertMaskChannel)
-						{
-							VertexWeight = FMath::Clamp<float>(1.0f - VertexWeight, 0.0f, 1.0f);
-						}
-					}
-
-					// Update the sections.
-					int32 SectionIndex = INDEX_NONE;
-					int32 SectionVertexIndex = INDEX_NONE;
-					ImportedModel->LODModels[LOD].GetSectionFromVertexIndex(VertexIndex, SectionIndex, SectionVertexIndex);
-
-					const FVector3f Delta = Deltas[ImportedVertexNumber + MorphTargetIndex * NumBaseMeshVerts] * VertexWeight;
-					if (Delta.Length() > DeltaThreshold)
-					{
-						MorphLODModel.Vertices.AddDefaulted();
-						FMorphTargetDelta& MorphTargetDelta = MorphLODModel.Vertices.Last();
-						MorphTargetDelta.PositionDelta = Delta;
-						MorphTargetDelta.SourceIdx = VertexIndex;
-						MorphTargetDelta.TangentZDelta = bIncludeNormals ? DeltaNormals[ImportedVertexNumber] * VertexWeight : FVector3f::ZeroVector;
-
-						MorphLODModel.SectionIndices.AddUnique(SectionIndex);
-					}
-				}
-			}
-
-			MorphLODModel.Vertices.Shrink();
-			MorphLODModel.Vertices.Sort(FMLDeformerCompareMorphTargetDeltas());
-			MorphLODModel.NumVertices = MorphLODModel.Vertices.Num();
-			Task.EnterProgressFrame();
-		}
-	}
-
-	void FMLDeformerEditorModel::CompressEngineMorphTargets(FMorphTargetVertexInfoBuffers& OutMorphBuffers, const TArray<UMorphTarget*>& MorphTargets, int32 LOD, float MorphErrorTolerance)
-	{
-		FScopedSlowTask Task(2, LOCTEXT("CompressEngineMorphTargetProgress", "Compressing morph targets"));
-		Task.MakeDialogDelayed(2.0f, false);	
-
-		USkeletalMesh* SkelMesh = Model->GetSkeletalMesh();
-		FSkeletalMeshRenderData* RenderData = SkelMesh->GetResourceForRendering();
-		check(RenderData);
-		check(!RenderData->LODRenderData.IsEmpty());
-		const int32 NumRenderVertices = RenderData->LODRenderData[LOD].GetNumVertices();
-
-		// Release any existing morph buffer data.
-		if (OutMorphBuffers.IsRHIInitialized() && OutMorphBuffers.IsInitialized())
-		{
-			ReleaseResourceAndFlush(&OutMorphBuffers);
-		}
-
-		// Don't empty the array of morph target data when we init the RHI buffers, as we need them to serialize later on.
-		OutMorphBuffers = FMorphTargetVertexInfoBuffers();
-		OutMorphBuffers.SetEmptyMorphCPUDataOnInitRHI(false);
-
-		// Initialize the compressed morph target buffers.
-		OutMorphBuffers.InitMorphResources
-		(
-			GMaxRHIShaderPlatform,
-			RenderData->LODRenderData[LOD].RenderSections,
-			MorphTargets,
-			NumRenderVertices,
-			LOD,
-			MorphErrorTolerance
-		);
-
-		Task.EnterProgressFrame();
-
-		// Reinit the render resources.
-		if (OutMorphBuffers.IsMorphCPUDataValid() && OutMorphBuffers.GetNumMorphs() > 0 && OutMorphBuffers.GetNumBatches() > 0)
-		{
-			BeginInitResource(&OutMorphBuffers);
-		}
-
-		// Update the editor actor skel mesh components for all the ones that also have an ML Deformer on it.
-		for (FMLDeformerEditorActor* EditorActor : EditorActors)
-		{
-			const UMLDeformerComponent* MLDeformerComponent = EditorActor->GetMLDeformerComponent();
-			USkeletalMeshComponent* SkelMeshComponent = EditorActor->GetSkeletalMeshComponent();
-			if (SkelMeshComponent && MLDeformerComponent)
-			{
-				SkelMeshComponent->RefreshExternalMorphTargetWeights();
-			}
-		}
-
-		UpdateMemoryUsage();
-		Task.EnterProgressFrame();
-	}
-
-	void FMLDeformerEditorModel::DrawMorphTarget(FPrimitiveDrawInterface* PDI, const TArray<FVector3f>& MorphDeltas, float DeltaThreshold, int32 MorphTargetIndex, const FVector& DrawOffset)
-	{
-		UMLDeformerVizSettings* VizSettings = Model->GetVizSettings();
-		if (!MorphDeltas.IsEmpty())
-		{
-			const int32 NumVerts = Model->GetNumBaseMeshVerts();
-			check(MorphDeltas.Num() % NumVerts == 0);
-
-			FMLDeformerSampler* Sampler = GetSamplerForActiveAnim();
-			check(Sampler);
-			check(Sampler->IsInitialized());
-
-			const TArray<FVector3f>& UnskinnedPositions = Sampler->GetUnskinnedVertexPositions();
-			check(NumVerts == UnskinnedPositions.Num());
-
-			// Draw all deltas.			
-			const int32 NumMorphTargets = MorphDeltas.Num() / NumVerts;
-			const int32 FinalMorphTargetIndex = FMath::Clamp<int32>(MorphTargetIndex, 0, NumMorphTargets - 1);
-
-			const FLinearColor IncludedColor = FMLDeformerEditorStyle::Get().GetColor("MLDeformer.Morphs.IncludedVertexColor");
-			const FLinearColor ExcludedColor = FMLDeformerEditorStyle::Get().GetColor("MLDeformer.Morphs.ExcludedVertexColor");
-			for (int32 VertexIndex = 0; VertexIndex < NumVerts; ++VertexIndex)
-			{
-				const FVector StartPoint = FVector(UnskinnedPositions[VertexIndex]) + DrawOffset;
-				const int32 DeltaArrayOffset = NumVerts * FinalMorphTargetIndex + VertexIndex;
-				const FVector Delta(MorphDeltas[DeltaArrayOffset]);
-
-				if (Delta.Length() >= DeltaThreshold)
-				{
-					PDI->DrawPoint(StartPoint, IncludedColor, 1.0f, 0);
-					PDI->DrawLine(StartPoint, StartPoint + Delta, IncludedColor, 0);
-				}
-				else
-				{
-					PDI->DrawPoint(StartPoint + Delta, ExcludedColor, 0.75f, 0);
-				}
-			}
-		}
-	}
-
 	int32 FMLDeformerEditorModel::GetNumCurvesOnSkeletalMesh(USkeletalMesh* SkelMesh) const
 	{
 		if (SkelMesh)
@@ -2921,11 +2597,6 @@ namespace UE::MLDeformer
 		return (float)ScrubPosition.AsDecimal() / (float)GetFrameRate();
 	}
 
-	void FMLDeformerEditorModel::SetScrubPosition(FFrameTime NewScrubPosition)
-	{
-		SetScrubPosition(NewScrubPosition, false);
-	}
-
 	void FMLDeformerEditorModel::SetScrubPosition(FFrameTime NewScrubPosition, bool bIsScrubbing)
 	{
 		const double FrameNumber = NewScrubPosition.AsDecimal() * (double)GetFrameRate() / (double)GetTickResolution();
@@ -2940,11 +2611,6 @@ namespace UE::MLDeformer
 		{
 			SetTestFrame(ScrubPosition.FrameNumber.Value, bIsScrubbing);
 		}
-	}
-
-	void FMLDeformerEditorModel::SetScrubPosition(FFrameNumber NewScrubPosition)
-	{
-		SetScrubPosition(NewScrubPosition, false);
 	}
 
 	void FMLDeformerEditorModel::SetScrubPosition(FFrameNumber NewScrubPosition, bool bIsScrubbing)
@@ -3038,7 +2704,7 @@ namespace UE::MLDeformer
 
 	ETrainingResult FMLDeformerEditorModel::Train()
 	{ 
-		UE_LOG(LogMLDeformer, Warning, TEXT("Please override the FMLDeformerEditorModel::Train() method inside your derived editor model class."));
+		UE_LOGF(LogMLDeformer, Warning, "Please override the FMLDeformerEditorModel::Train() method inside your derived editor model class.");
 		return ETrainingResult::Success;
 	}
 
@@ -3050,7 +2716,7 @@ namespace UE::MLDeformer
 	void FMLDeformerEditorModel::UpdateNumTrainingFrames()
 	{
 		NumTrainingFrames = 0;
-		UE_LOG(LogMLDeformer, Warning, TEXT("Please override the FMLDeformerEditorModel::UpdateNumTrainingFrames() inside your model."));
+		UE_LOGF(LogMLDeformer, Warning, "Please override the FMLDeformerEditorModel::UpdateNumTrainingFrames() inside your model.");
 	}
 
 	UMLDeformerComponent* FMLDeformerEditorModel::FindMLDeformerComponent(int32 ActorID) const
@@ -3239,19 +2905,14 @@ namespace UE::MLDeformer
 
 	int32 FMLDeformerEditorModel::GetNumTrainingInputAnims() const
 	{
-		UE_LOG(LogMLDeformer, Warning, TEXT("Please override the FMLDeformerEditorModel::GetNumTrainingInputAnims() method inside your derived editor model class."));
+		UE_LOGF(LogMLDeformer, Warning, "Please override the FMLDeformerEditorModel::GetNumTrainingInputAnims() method inside your derived editor model class.");
 		return 0;
 	}
 
 	FMLDeformerTrainingInputAnim* FMLDeformerEditorModel::GetTrainingInputAnim(int32 Index) const
 	{
-		UE_LOG(LogMLDeformer, Warning, TEXT("Please override the FMLDeformerEditorModel::GetTrainingInputAnim(int32) method inside your derived editor model class."));
+		UE_LOGF(LogMLDeformer, Warning, "Please override the FMLDeformerEditorModel::GetTrainingInputAnim(int32) method inside your derived editor model class.");
 		return nullptr;
-	}
-
-	FMLDeformerSampler* FMLDeformerEditorModel::GetSampler() const
-	{ 
-		return GetSamplerForActiveAnim();
 	}
 
 	void FMLDeformerEditorModel::UpdateTimelineTrainingAnimList()
@@ -3412,7 +3073,7 @@ namespace UE::MLDeformer
 		FProperty* Property = Model->GetClass()->FindPropertyByName(PropertyName);
 		if (Property == nullptr)
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("Failed to find property '%s' in class '%s'"), *PropertyName.ToString(), *Model->GetName());
+			UE_LOGF(LogMLDeformer, Error, "Failed to find property '%ls' in class '%ls'", *PropertyName.ToString(), *Model->GetName());
 			return;
 		}
 

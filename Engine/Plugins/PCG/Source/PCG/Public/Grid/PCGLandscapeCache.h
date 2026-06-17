@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "PCGCommon.h"
+
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "GameFramework/Actor.h"
@@ -110,7 +112,7 @@ private:
 	mutable TArray<TArray<uint8>> LayerData;
 
 	// Transient data
-	mutable FCriticalSection DataLock;
+	mutable PCG::FLock DataLock;
 	mutable int32 Touch = 0;
 	mutable bool bDataLoaded = false;
 	TWeakObjectPtr<UPCGLandscapeCache> OwningCache = nullptr;
@@ -241,6 +243,6 @@ private:
 #endif
 
 #if WITH_EDITOR
-	FRWLock CacheLock;
+	PCG::FSharedLock CacheLock;
 #endif
 };

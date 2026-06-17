@@ -742,7 +742,7 @@ void UAddConePrimitiveTool::GenerateMesh(FDynamicMesh3* OutMesh) const
 	FCylinderGenerator CylGen;
 	const UProceduralConeToolProperties* ConeSettings = Cast<UProceduralConeToolProperties>(ShapeSettings);
 	CylGen.Radius[0] = ConeSettings->Radius;
-	CylGen.Radius[1] = .01;
+	CylGen.Radius[1] = .01f;
 	CylGen.Height = ConeSettings->Height;
 	CylGen.AngleSamples = ConeSettings->RadialSlices;
 	CylGen.LengthSamples = ConeSettings->HeightSubdivisions - 1;

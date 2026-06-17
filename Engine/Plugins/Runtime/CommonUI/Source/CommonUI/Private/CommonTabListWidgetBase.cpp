@@ -48,14 +48,14 @@ bool UCommonTabListWidgetBase::RegisterTab(FName TabNameID, TSubclassOf<UCommonB
 	if (RegisteredTabsByID.Contains(TabNameID))
 	{
 		bAreParametersValid = false;
-		UE_LOG(LogCommonUI, Warning, TEXT("RegisteredTabsByID already contains a tab called [%s]"), *TabNameID.ToString());
+		UE_LOGF(LogCommonUI, Warning, "RegisteredTabsByID already contains a tab called [%ls]", *TabNameID.ToString());
 	}
 
 	// Early out on invalid tab button type.
 	if (ButtonWidgetType == nullptr)
 	{
 		bAreParametersValid = false;
-		UE_LOG(LogCommonUI, Warning, TEXT("RegisteredTabsByID missing ButtonWidgetType [%s]"), *TabNameID.ToString());
+		UE_LOGF(LogCommonUI, Warning, "RegisteredTabsByID missing ButtonWidgetType [%ls]", *TabNameID.ToString());
 	}
 	
 	// NOTE: Adding the button to the group may change it's selection, which raises an event we listen to,
@@ -63,7 +63,7 @@ bool UCommonTabListWidgetBase::RegisterTab(FName TabNameID, TSubclassOf<UCommonB
 	if (TabButtonGroup == nullptr)
 	{
 		bAreParametersValid = false;
-		UE_LOG(LogCommonUI, Warning, TEXT("RegisteredTabsByID missing TabButtonGroup [%s]"), *TabNameID.ToString());
+		UE_LOGF(LogCommonUI, Warning, "RegisteredTabsByID missing TabButtonGroup [%ls]", *TabNameID.ToString());
 	}
 
 	if (!bAreParametersValid)

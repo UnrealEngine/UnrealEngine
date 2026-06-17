@@ -126,17 +126,20 @@ void FMessageRouter::DispatchMessage(const TSharedRef<IMessageContext, ESPMode::
 		// get recipients, either from the context...
 		if (RecipientCount > 0)
 		{
+
+#if !NO_LOGGING
 			if (UE_GET_LOG_VERBOSITY(LogMessaging) >= ELogVerbosity::Verbose)
 			{
 				FString RecipientStr = FString::JoinBy(Context->GetRecipients(), TEXT("+"), &FMessageAddress::ToString);
-				UE_LOG(LogMessaging, Verbose, TEXT("Dispatching %s from %s to %s"), *Context->GetMessageTypePathName().ToString(), *Context->GetSender().ToString(), *RecipientStr);
+				UE_LOGF(LogMessaging, Verbose, "Dispatching %ls from %ls to %ls", *Context->GetMessageTypePathName().ToString(), *Context->GetSender().ToString(), *RecipientStr);
 			}
+#endif
 
 			FilterRecipients(Context, Recipients);
 
 			if (Recipients.Num() < RecipientCount)
 			{
-				UE_LOG(LogMessaging, Verbose, TEXT("%d recipients were filtered out"), RecipientCount - Recipients.Num());
+				UE_LOGF(LogMessaging, Verbose, "%d recipients were filtered out", RecipientCount - Recipients.Num());
 			}
 		}
 		// ... or from subscriptions
@@ -145,11 +148,20 @@ void FMessageRouter::DispatchMessage(const TSharedRef<IMessageContext, ESPMode::
 			FilterSubscriptions(ActiveSubscriptions.FindOrAdd(Context->GetMessageTypePathName()), Context, Recipients);
 			FilterSubscriptions(ActiveSubscriptions.FindOrAdd(IMessageBus::PATHNAME_All), Context, Recipients);
 
-			if (UE_GET_LOG_VERBOSITY(LogMessaging) >= ELogVerbosity::Verbose)
+			UE_SUPPRESS(LogMessaging, Verbose,
 			{
-				FString RecipientStr = FString::JoinBy(Context->GetRecipients(), TEXT("+"), &FMessageAddress::ToString);
-				UE_LOG(LogMessaging, Verbose, TEXT("Dispatching %s from %s to %s subscribers"), *Context->GetMessageTypePathName().ToString(), *Context->GetSender().ToString(), *RecipientStr);
-			}
+				const FString RecipientStr = FString::JoinBy(Recipients, TEXT("+"),
+					[](const TSharedPtr<IMessageReceiver>& Receiver)
+					{
+						return Receiver ? Receiver->GetRecipientId().ToString() : TEXT("");
+					});
+
+				UE_LOGF(LogMessaging, Verbose, "Dispatching %ls from %ls to %i subscriber(s): %ls"
+					, *Context->GetMessageTypePathName().ToString()
+					, *Context->GetSender().ToString()
+					, Recipients.Num(),
+					*RecipientStr);
+			});
 		}
 
 		// dispatch the message
@@ -281,7 +293,7 @@ void FMessageRouter::Tick()
 
 void FMessageRouter::HandleAddInterceptor(TSharedRef<IMessageInterceptor, ESPMode::ThreadSafe> Interceptor, FTopLevelAssetPath MessageType)
 {
-	UE_LOG(LogMessaging, Verbose, TEXT("Adding %s as intereceptor for %s messages"), *Interceptor->GetDebugName().ToString(), *MessageType.ToString());
+	UE_LOGF(LogMessaging, Verbose, "Adding %ls as intereceptor for %ls messages", *Interceptor->GetDebugName().ToString(), *MessageType.ToString());
 
 	ActiveInterceptors.FindOrAdd(MessageType).AddUnique(Interceptor);
 	Tracer->TraceAddedInterceptor(Interceptor, MessageType);
@@ -294,7 +306,7 @@ void FMessageRouter::HandleAddRecipient(FMessageAddress Address, TWeakPtr<IMessa
 
 	if (Recipient.IsValid())
 	{
-		UE_LOG(LogMessaging, Verbose, TEXT("Adding %s on %s as recipient"), *Recipient->GetDebugName().ToString(), *Address.ToString());
+		UE_LOGF(LogMessaging, Verbose, "Adding %ls on %ls as recipient", *Recipient->GetDebugName().ToString(), *Address.ToString());
 
 		ActiveRecipients.FindOrAdd(Address) = Recipient;
 		Tracer->TraceAddedRecipient(Address, Recipient.ToSharedRef());
@@ -309,7 +321,7 @@ void FMessageRouter::HandleAddSubscriber(TSharedRef<IMessageSubscription, ESPMod
 
 	if (Subscriber.IsValid())
 	{
-		UE_LOG(LogMessaging, Verbose, TEXT("Adding %s as a subscriber for %s messages"), *Subscriber->GetDebugName().ToString(), *Subscription->GetMessageTypePathName().ToString());
+		UE_LOGF(LogMessaging, Verbose, "Adding %ls as a subscriber for %ls messages", *Subscriber->GetDebugName().ToString(), *Subscription->GetMessageTypePathName().ToString());
 	}
 
 	ActiveSubscriptions.FindOrAdd(Subscription->GetMessageTypePathName()).AddUnique(Subscription);
@@ -319,7 +331,7 @@ void FMessageRouter::HandleAddSubscriber(TSharedRef<IMessageSubscription, ESPMod
 
 void FMessageRouter::HandleRemoveInterceptor(TSharedRef<IMessageInterceptor, ESPMode::ThreadSafe> Interceptor, FTopLevelAssetPath MessageType)
 {
-	UE_LOG(LogMessaging, Verbose, TEXT("Removing %s as intereceptor for %s messages"), *Interceptor->GetDebugName().ToString(), *MessageType.ToString());
+	UE_LOGF(LogMessaging, Verbose, "Removing %ls as intereceptor for %ls messages", *Interceptor->GetDebugName().ToString(), *MessageType.ToString());
 
 	if (MessageType == IMessageBus::PATHNAME_All)
 	{
@@ -343,7 +355,7 @@ void FMessageRouter::HandleRemoveRecipient(FMessageAddress Address)
 
 	if (Recipient.IsValid())
 	{
-		UE_LOG(LogMessaging, Verbose, TEXT("Removing %s on %s as recipient"), *Recipient->GetDebugName().ToString(), *Address.ToString());
+		UE_LOGF(LogMessaging, Verbose, "Removing %ls on %ls as recipient", *Recipient->GetDebugName().ToString(), *Address.ToString());
 
 		ActiveRecipients.Remove(Address);
 		Tracer->TraceRemovedRecipient(Address);
@@ -376,7 +388,7 @@ void FMessageRouter::HandleRemoveSubscriber(TWeakPtr<IMessageReceiver, ESPMode::
 
 			if (Subscription->GetSubscriber().Pin() == Subscriber)
 			{
-				UE_LOG(LogMessaging, Verbose, TEXT("Removing %s as a subscriber for %s messages"), *Subscriber->GetDebugName().ToString(), *Subscription->GetMessageTypePathName().ToString());
+				UE_LOGF(LogMessaging, Verbose, "Removing %ls as a subscriber for %ls messages", *Subscriber->GetDebugName().ToString(), *Subscription->GetMessageTypePathName().ToString());
 
 				Subscriptions.RemoveAtSwap(SubscriptionIndex);
 				Tracer->TraceRemovedSubscription(Subscription.ToSharedRef(), MessageType);
@@ -390,7 +402,7 @@ void FMessageRouter::HandleRemoveSubscriber(TWeakPtr<IMessageReceiver, ESPMode::
 
 void FMessageRouter::HandleRouteMessage(TSharedRef<IMessageContext, ESPMode::ThreadSafe> Context)
 {
-	UE_LOG(LogMessaging, Verbose, TEXT("Routing %s message from %s"), *Context->GetMessageTypePathName().ToString(), *Context->GetSender().ToString());
+	UE_LOGF(LogMessaging, Verbose, "Routing %ls message from %ls", *Context->GetMessageTypePathName().ToString(), *Context->GetSender().ToString());
 
 	Tracer->TraceRoutedMessage(Context);
 
@@ -401,7 +413,7 @@ void FMessageRouter::HandleRouteMessage(TSharedRef<IMessageContext, ESPMode::Thr
 	{
 		if (Interceptor->InterceptMessage(Context))
 		{
-			UE_LOG(LogMessaging, Verbose, TEXT("Message was intercepted by %s"), *Interceptor->GetDebugName().ToString());
+			UE_LOGF(LogMessaging, Verbose, "Message was intercepted by %ls", *Interceptor->GetDebugName().ToString());
 
 			Tracer->TraceInterceptedMessage(Context, Interceptor.ToSharedRef());
 
@@ -412,7 +424,7 @@ void FMessageRouter::HandleRouteMessage(TSharedRef<IMessageContext, ESPMode::Thr
 	// dispatch the message
 	if (bAllowDelayedMessaging && (Context->GetTimeSent() > CurrentTime))
 	{
-		UE_LOG(LogMessaging, Verbose, TEXT("Queued message for dispatch"));
+		UE_LOGF(LogMessaging, Verbose, "Queued message for dispatch");
 
 		DelayedMessages.HeapPush(FDelayedMessage(Context, ++DelayedMessagesSequence));
 	}

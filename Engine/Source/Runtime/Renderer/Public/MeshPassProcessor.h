@@ -6,21 +6,42 @@
 
 #pragma once
 
-#include "DebugViewModeHelpers.h"
-#include "MeshDrawShaderBindings.h"
-#include "MeshMaterialShader.h"
-#include "RendererInterface.h"
-#include "GBufferInfo.h"
-#include "SceneUtils.h"
-#include "MeshBatch.h"
-#include "MeshDrawCommandStatsDefines.h"
-#include "PSOPrecacheMaterial.h"
-#include "Hash/CityHash.h"
+#include "CoreMinimal.h"
+#include "Math/MathFwd.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
-#include "RHIImmutableSamplerState.h"
+#include "RHI.h"
+#include "RHIResources.h"
+#include "Shader.h"
+#include "PSOPrecache.h"
+#include "PSOPrecacheMaterial.h"
+#include "PipelineStateCache.h"
+#include "Misc/ScopeRWLock.h"
+#include "MeshDrawCommandStatsDefines.h"
+#include "VertexFactory.h"
+#include "MeshDrawShaderBindings.h"
+#include "Misc/AssertionMacros.h"
+#include "SceneRenderingAllocator.h"
+#include "MeshBatch.h"
+#include "SceneUtils.h"
+#include "GBufferInfo.h"
+#include "Hash/CityHash.h"
+#include "DebugViewModeHelpers.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include <atomic>
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "MeshDrawCommandStatsDefines.h"
+#include "RendererInterface.h"
+#include "MeshMaterialShader.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
 #define MESH_DRAW_COMMAND_DEBUG_DATA ((!UE_BUILD_SHIPPING && !UE_BUILD_TEST) || VALIDATE_MESH_COMMAND_BINDINGS || WANTS_DRAW_MESH_EVENTS || WITH_DEBUG_VIEW_MODES)
+
+class FScene;
+class FPrimitiveSceneInfo;
+class FPrimitiveSceneProxy;
+class FMaterialRenderProxy;
+struct FMeshBatch;
 
 class FGPUScene;
 class FInstanceCullingDrawParams;
@@ -65,7 +86,7 @@ namespace EMeshPass
 		LumenCardCapture,
 		LumenCardNanite,
 		LumenTranslucencyRadianceCacheMark,
-		LumenFrontLayerTranslucencyGBuffer,
+		FrontLayerTranslucencyGBuffer,
 		DitheredLODFadingOutMaskPass, /** A mini depth pass used to mark pixels with dithered LOD fading out. Currently only used by ray tracing shadows. */
 		NaniteMeshPass,
 		MeshDecal_DBuffer,
@@ -123,7 +144,7 @@ inline const TCHAR* GetMeshPassName(EMeshPass::Type MeshPass)
 	case EMeshPass::LumenCardCapture: return TEXT("LumenCardCapture");
 	case EMeshPass::LumenCardNanite: return TEXT("LumenCardNanite");
 	case EMeshPass::LumenTranslucencyRadianceCacheMark: return TEXT("LumenTranslucencyRadianceCacheMark");
-	case EMeshPass::LumenFrontLayerTranslucencyGBuffer: return TEXT("LumenFrontLayerTranslucencyGBuffer");
+	case EMeshPass::FrontLayerTranslucencyGBuffer: return TEXT("FrontLayerTranslucencyGBuffer");
 	case EMeshPass::DitheredLODFadingOutMaskPass: return TEXT("DitheredLODFadingOutMaskPass");
 	case EMeshPass::NaniteMeshPass: return TEXT("NaniteMeshPass");
 	case EMeshPass::MeshDecal_DBuffer: return TEXT("MeshDecal_DBuffer");
@@ -178,7 +199,7 @@ public:
 
 	int GetNum() 
 	{ 
-		return FMath::CountBits(Data); 
+		return FMath::CountBits64(Data); 
 	}
 
 	void AppendTo(FMeshPassMask& Mask) const 
@@ -203,10 +224,40 @@ struct FMinimalBoundShaderStateInput
 {
 	inline FMinimalBoundShaderStateInput() {}
 
-	FBoundShaderStateInput AsBoundShaderState() const
+	FMinimalBoundShaderStateInput(const FMinimalBoundShaderStateInput & Other)
+		: VertexDeclarationRHI(Other.VertexDeclarationRHI)
+		, CachedVertexShader(Other.CachedVertexShader.load(std::memory_order_relaxed))
+		, CachedPixelShader(Other.CachedPixelShader)
+		, bAllShaderAreLoaded(Other.bAllShaderAreLoaded)
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+		, CachedGeometryShader(Other.CachedGeometryShader)
+#endif
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+		, CachedMeshShader(Other.CachedMeshShader)
+#endif
+		, VertexShaderResource(Other.VertexShaderResource)
+		, PixelShaderResource(Other.PixelShaderResource)
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+		, GeometryShaderResource(Other.GeometryShaderResource)
+#endif
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+		, MeshShaderResource(Other.MeshShaderResource)
+#endif
+		, VertexShaderIndex(Other.VertexShaderIndex)
+		, PixelShaderIndex(Other.PixelShaderIndex)
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+		, GeometryShaderIndex(Other.GeometryShaderIndex)
+#endif
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+		, MeshShaderIndex(Other.MeshShaderIndex)
+#endif
+	{}
+
+	FBoundShaderStateInput AsBoundShaderState(bool bRequired = true) const
 	{
 		bool bLocalAllShaderAreLoaded = true;
 		bool bCanSkipShader = AllowSkipUnloadedShaders();
+		const bool bShaderRequired = bRequired && !bCanSkipShader;
 
 		auto GetShaderResource = [&bLocalAllShaderAreLoaded](FRHIShader* Shader) -> FRHIShader* {
 			if (Shader == nullptr)
@@ -216,18 +267,20 @@ struct FMinimalBoundShaderStateInput
 			return Shader;
 		};
 
-		if (!CachedVertexShader || !bAllShaderAreLoaded)
+		FRHIVertexShader* LocalCachedVertexShader = CachedVertexShader.load(std::memory_order_acquire);
+		if (!LocalCachedVertexShader || !bAllShaderAreLoaded)
 		{
-			CachedPixelShader = PixelShaderResource ? static_cast<FRHIPixelShader*>(GetShaderResource(PixelShaderResource->GetShader(PixelShaderIndex, !bCanSkipShader))) : nullptr;
+			CachedPixelShader = PixelShaderResource ? static_cast<FRHIPixelShader*>(GetShaderResource(PixelShaderResource->GetShader(PixelShaderIndex, bShaderRequired))) : nullptr;
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-			CachedGeometryShader = GeometryShaderResource ? static_cast<FRHIGeometryShader*>(GeometryShaderResource->GetShader(GeometryShaderIndex)) : nullptr;
+			CachedGeometryShader = GeometryShaderResource ? static_cast<FRHIGeometryShader*>(GetShaderResource(GeometryShaderResource->GetShader(GeometryShaderIndex, bShaderRequired))) : nullptr;
 #endif
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-			CachedMeshShader = MeshShaderResource ? static_cast<FRHIMeshShader*>(MeshShaderResource->GetShader(MeshShaderIndex)) : nullptr;
+			CachedMeshShader = MeshShaderResource ? static_cast<FRHIMeshShader*>(GetShaderResource(MeshShaderResource->GetShader(MeshShaderIndex, bShaderRequired))) : nullptr;
 #endif
-			CachedVertexShader = VertexShaderResource ? static_cast<FRHIVertexShader*>(GetShaderResource(VertexShaderResource->GetShader(VertexShaderIndex, !bCanSkipShader))) : nullptr;
+			LocalCachedVertexShader = VertexShaderResource ? static_cast<FRHIVertexShader*>(GetShaderResource(VertexShaderResource->GetShader(VertexShaderIndex, bShaderRequired))) : nullptr;
 
 			bAllShaderAreLoaded = bLocalAllShaderAreLoaded;
+			CachedVertexShader.store(LocalCachedVertexShader, std::memory_order_release);
 		}
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
@@ -239,7 +292,7 @@ struct FMinimalBoundShaderStateInput
 #endif
 		{
 			return FBoundShaderStateInput(VertexDeclarationRHI
-				, CachedVertexShader
+				, LocalCachedVertexShader
 				, CachedPixelShader
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 				, CachedGeometryShader
@@ -254,7 +307,8 @@ struct FMinimalBoundShaderStateInput
 
 	void ForceShaderReload() const 
 	{
-		if (!CachedVertexShader || !bAllShaderAreLoaded)
+		FRHIVertexShader* LocalCachedVertexShader = CachedVertexShader.load(std::memory_order_acquire);
+		if (!LocalCachedVertexShader || !bAllShaderAreLoaded)
 		{
 			CachedPixelShader = PixelShaderResource ? static_cast<FRHIPixelShader*>(PixelShaderResource->GetShader(PixelShaderIndex)) : nullptr;
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
@@ -263,9 +317,11 @@ struct FMinimalBoundShaderStateInput
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 			CachedMeshShader = MeshShaderResource ? static_cast<FRHIMeshShader*>(MeshShaderResource->GetShader(MeshShaderIndex)) : nullptr;
 #endif
-			CachedVertexShader = VertexShaderResource ? static_cast<FRHIVertexShader*>(VertexShaderResource->GetShader(VertexShaderIndex)) : nullptr;
+			LocalCachedVertexShader = VertexShaderResource ? static_cast<FRHIVertexShader*>(VertexShaderResource->GetShader(VertexShaderIndex)) : nullptr;
 
 			bAllShaderAreLoaded = true;
+
+			CachedVertexShader.store(LocalCachedVertexShader, std::memory_order_release);
 		}
 	}
 
@@ -300,7 +356,7 @@ struct FMinimalBoundShaderStateInput
 	}
 
 	FRHIVertexDeclaration* VertexDeclarationRHI = nullptr;
-	mutable FRHIVertexShader* CachedVertexShader = nullptr;
+	mutable std::atomic<FRHIVertexShader*> CachedVertexShader = nullptr;
 	mutable FRHIPixelShader* CachedPixelShader = nullptr;
 	mutable bool bAllShaderAreLoaded = true;
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
@@ -352,14 +408,12 @@ public:
 		FRHIBlendState*					InBlendState,
 		FRHIRasterizerState*			InRasterizerState,
 		FRHIDepthStencilState*			InDepthStencilState,
-		FImmutableSamplerState			InImmutableSamplerState,
 		EPrimitiveType					InPrimitiveType
 	)
 		: BoundShaderState(InBoundShaderState)
 		, BlendState(InBlendState)
 		, RasterizerState(InRasterizerState)
 		, DepthStencilState(InDepthStencilState)
-		, ImmutableSamplerState(InImmutableSamplerState)
 		, PrimitiveType(InPrimitiveType)
 	{
 	}
@@ -369,7 +423,6 @@ public:
 		, BlendState(InMinimalState.BlendState)
 		, RasterizerState(InMinimalState.RasterizerState)
 		, DepthStencilState(InMinimalState.DepthStencilState)
-		, ImmutableSamplerState(InMinimalState.ImmutableSamplerState)
 		, bDepthBounds(InMinimalState.bDepthBounds)
 		, bAllowVariableRateShading(InMinimalState.bAllowVariableRateShading)
 		, DrawShadingRate(InMinimalState.DrawShadingRate)
@@ -383,14 +436,13 @@ public:
 
  	RENDERER_API void ComputeStatePrecachePSOHash();
 
-	FGraphicsPipelineStateInitializer AsGraphicsPipelineStateInitializer() const
-	{	
+	FGraphicsPipelineStateInitializer AsGraphicsPipelineStateInitializer(bool bRequired = true) const
+	{
 		FGraphicsPipelineStateInitializer result(
-			BoundShaderState.AsBoundShaderState()
+			BoundShaderState.AsBoundShaderState(bRequired)
 			, BlendState
 			, RasterizerState
 			, DepthStencilState
-			, ImmutableSamplerState
 			, PrimitiveType
 			, 0
 			, FGraphicsPipelineStateInitializer::TRenderTargetFormats(InPlace, PF_Unknown)
@@ -437,7 +489,6 @@ public:
 			BlendState != rhs.BlendState ||
 			RasterizerState != rhs.RasterizerState ||
 			DepthStencilState != rhs.DepthStencilState ||
-			ImmutableSamplerState != rhs.ImmutableSamplerState ||
 			bDepthBounds != rhs.bDepthBounds ||
 			bAllowVariableRateShading != rhs.bAllowVariableRateShading ||
 			DrawShadingRate != rhs.DrawShadingRate ||
@@ -543,7 +594,6 @@ public:
 	FRHIBlendState*					BlendState;
 	FRHIRasterizerState*			RasterizerState;
 	FRHIDepthStencilState*			DepthStencilState;
-	FImmutableSamplerState			ImmutableSamplerState;
 
 	// Note: FGraphicsMinimalPipelineStateInitializer is 8-byte aligned and can't have any implicit padding,
 	// as it is sometimes hashed and compared as raw bytes. Explicit padding is therefore required between
@@ -717,6 +767,7 @@ public:
 
 struct FMeshProcessorShaders
 {
+	TShaderRef<FShader> MeshShader;
 	TShaderRef<FShader> VertexShader;
 	TShaderRef<FShader> PixelShader;
 	TShaderRef<FShader> GeometryShader;
@@ -731,6 +782,10 @@ struct FMeshProcessorShaders
 		if (Frequency == SF_Vertex)
 		{
 			return VertexShader;
+		}
+		if (Frequency == SF_Mesh)
+		{
+			return MeshShader;
 		}
 		if (Frequency == SF_Pixel)
 		{
@@ -770,6 +825,10 @@ struct FMeshProcessorShaders
 		if (VertexShader.IsValid())
 		{
 			Shaders.Add(VertexShader);
+		}
+		if (MeshShader.IsValid())
+		{
+			Shaders.Add(MeshShader);
 		}
 		if (PixelShader.IsValid())
 		{
@@ -1305,13 +1364,9 @@ public:
 
 			static inline uint32 PointerHash(const void* Key)
 			{
-#if PLATFORM_64BITS
 				// Ignoring the lower 4 bits since they are likely zero anyway.
 				// Higher bits are more significant in 64 bit builds.
 				return static_cast<uint32>(reinterpret_cast<UPTRINT>(Key) >> 4);
-#else
-				return reinterpret_cast<UPTRINT>(Key);
-#endif
 			};
 
 			static inline uint32 HashCombine(uint32 A, uint32 B)
@@ -1564,6 +1619,11 @@ struct FPersistentPrimitiveIndex
 	{
 		return Index == B.Index;
 	}
+
+	friend uint32 GetTypeHash(FPersistentPrimitiveIndex PersistentPrimitiveIndex)
+	{
+		return GetTypeHash(PersistentPrimitiveIndex.Index);
+	}
 };
 
 /**
@@ -1670,7 +1730,7 @@ class FMeshPassDrawListContext
 {
 public:
 
-	virtual ~FMeshPassDrawListContext() {}
+	virtual ~FMeshPassDrawListContext() = default;
 
 	virtual FMeshDrawCommand& AddCommand(FMeshDrawCommand& Initializer, uint32 NumElements) = 0;
 
@@ -2212,7 +2272,7 @@ public:
 	RENDERER_API FMeshPassProcessor(EMeshPass::Type InMeshPassType, const FScene* InScene, ERHIFeatureLevel::Type InFeatureLevel, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext);
 	RENDERER_API FMeshPassProcessor(const TCHAR* InMeshPassName, const FScene* InScene, ERHIFeatureLevel::Type InFeatureLevel, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext);
 
-	virtual ~FMeshPassProcessor() {}
+	virtual ~FMeshPassProcessor() = default;
 
 	void SetDrawListContext(FMeshPassDrawListContext* InDrawListContext)
 	{

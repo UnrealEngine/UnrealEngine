@@ -60,7 +60,7 @@ namespace UE::Audio::Insights
 
 		UE_API virtual void ExecuteConsoleCommand(const FString& InCommandStr) const override;
 
-		UE_API virtual void SaveTraceSnapshot();
+		UE_API virtual void SaveCacheSnapshot() override;
 
 		UE_API virtual ETraceMode GetTraceMode() const override;
 

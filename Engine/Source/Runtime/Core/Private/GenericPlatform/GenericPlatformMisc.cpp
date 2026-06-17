@@ -111,8 +111,8 @@ struct FLogNameEventStats
 		int32 LogCount = (MaxOutput < 0) ? NamedEventsMap.Num() : MaxOutput;
 		float CurrentFrameCount = (float)GFrameCounter;
 		
-		UE_LOG(LogGenericPlatformMisc, Log, TEXT("*********Log Named Events *********"));
-		UE_LOG(LogGenericPlatformMisc, Log, TEXT("******* Top %i NamedEvents"), LogCount);
+		UE_LOGF(LogGenericPlatformMisc, Log, "*********Log Named Events *********");
+		UE_LOGF(LogGenericPlatformMisc, Log, "******* Top %i NamedEvents", LogCount);
 		
 		if (SortingType == EOutputSort::SORTTYPE_Total)
 		{
@@ -134,15 +134,15 @@ struct FLogNameEventStats
 		{
 			if (Index <= LogCount)
 			{
-				UE_LOG(LogGenericPlatformMisc, Log, TEXT("%s : Max: %lu Total: %lu Avg: %f"), *(Pair.Key.ToString()), Pair.Value.MaxFrameCount, Pair.Value.Total, (float)Pair.Value.Total / (CurrentFrameCount - (float)StartFrame));
+				UE_LOGF(LogGenericPlatformMisc, Log, "%ls : Max: %lu Total: %lu Avg: %f", *(Pair.Key.ToString()), Pair.Value.MaxFrameCount, Pair.Value.Total, (float)Pair.Value.Total / (CurrentFrameCount - (float)StartFrame));
 			}
 			Total += Pair.Value.Total;
 			Index++;
 		}
-		UE_LOG(LogGenericPlatformMisc, Log, TEXT("***********************************"));
-		UE_LOG(LogGenericPlatformMisc, Log, TEXT("Total Unique NamedEvents: %i"), NamedEventsMap.Num());
-		UE_LOG(LogGenericPlatformMisc, Log, TEXT("Average NamedEvents per frame: %f"), (float)Total / (CurrentFrameCount - (float)StartFrame));
-		UE_LOG(LogGenericPlatformMisc, Log, TEXT("*********Log Named Events *********"));
+		UE_LOGF(LogGenericPlatformMisc, Log, "***********************************");
+		UE_LOGF(LogGenericPlatformMisc, Log, "Total Unique NamedEvents: %i", NamedEventsMap.Num());
+		UE_LOGF(LogGenericPlatformMisc, Log, "Average NamedEvents per frame: %f", (float)Total / (CurrentFrameCount - (float)StartFrame));
+		UE_LOGF(LogGenericPlatformMisc, Log, "*********Log Named Events *********");
 	}
 
 	void Reset()
@@ -168,7 +168,7 @@ struct FLogNameEventStats
 		}
 		else
 		{
-			UE_LOG(LogGenericPlatformMisc, Log, TEXT("LogNamadEvent: Bad Sort argument. Option: Avg, Spike or Total"));
+			UE_LOGF(LogGenericPlatformMisc, Log, "LogNamadEvent: Bad Sort argument. Option: Avg, Spike or Total");
 		}
 	}
 
@@ -224,23 +224,23 @@ static FAutoConsoleCommand GLogNamedEventsCmd(
 
 			if (Args.Num() >= 1)
 			{
-				if (Args[0].Compare(FString(TEXT("Reset")), ESearchCase::IgnoreCase) == 0)
+				if (Args[0].Compare(FString("Reset"), ESearchCase::IgnoreCase) == 0)
 				{
 					LogNameEventStats.StartFrame = GFrameCounter;
 					LogNameEventStats.Reset();
 				}
-				else if (Args[0].Compare(FString(TEXT("Dump")), ESearchCase::IgnoreCase) == 0)
+				else if (Args[0].Compare(FString("Dump"), ESearchCase::IgnoreCase) == 0)
 				{
 					LogNameEventStats.Dump();
 				}
-				else if (Args[0].Compare(FString(TEXT("Sort")), ESearchCase::IgnoreCase) == 0)
+				else if (Args[0].Compare(FString("Sort"), ESearchCase::IgnoreCase) == 0)
 				{
 					if (Args.Num() == 2)
 					{
 						LogNameEventStats.ParseSortType(Args[1]);
 					}
 				}
-				else if (Args[0].Compare(FString(TEXT("MaxOutput")), ESearchCase::IgnoreCase) == 0)
+				else if (Args[0].Compare(FString("MaxOutput"), ESearchCase::IgnoreCase) == 0)
 				{
 					if (Args.Num() == 2)
 					{
@@ -249,7 +249,7 @@ static FAutoConsoleCommand GLogNamedEventsCmd(
 				}
 				else
 				{
-					UE_LOG(LogGenericPlatformMisc, Log, TEXT("LogNamadEvent: Bad argument. Option: Reset, Dump, Sort [Avg,Sort,Total] or MaxOutput [int]"));
+					UE_LOGF(LogGenericPlatformMisc, Log, "LogNamadEvent: Bad argument. Option: Reset, Dump, Sort [Avg,Sort,Total] or MaxOutput [int]");
 				}
 			}
 		}
@@ -327,18 +327,6 @@ const TCHAR* LexToString( EBuildConfiguration Configuration )
 
 namespace EBuildConfigurations
 {
-	EBuildConfiguration FromString( const FString& Configuration )
-	{
-		EBuildConfiguration Result;
-		LexTryParseString(Result, *Configuration);
-		return Result;
-	}
-
-	const TCHAR* ToString( EBuildConfiguration Configuration )
-	{
-		return LexToString(Configuration);
-	}
-
 	FText ToText( EBuildConfiguration Configuration )
 	{
 		switch (Configuration)
@@ -544,7 +532,7 @@ FString FGenericPlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName)
 
 void FGenericPlatformMisc::SetEnvironmentVar(const TCHAR* VariableName, const TCHAR* Value)
 {
-	UE_LOG(LogGenericPlatformMisc, Error, TEXT("SetEnvironmentVar not implemented for this platform: %s = %s"), VariableName, Value);
+	UE_LOGF(LogGenericPlatformMisc, Error, "SetEnvironmentVar not implemented for this platform: %ls = %ls", VariableName, Value);
 }
 
 const TCHAR* FGenericPlatformMisc::GetPathVarDelimiter()
@@ -608,12 +596,12 @@ void FGenericPlatformMisc::SubmitErrorReport( const TCHAR* InErrorHist, EErrorRe
 			FParse::Value( FCommandLine::Get(), TEXT("AutomatedPerfTesting="), FromCommandLine );
 			if (FApp::IsUnattended() && FromCommandLine != 0 && FParse::Param(FCommandLine::Get(), TEXT("KillAllPopUpBlockingWindows")))
 			{
-				UE_LOG(LogGenericPlatformMisc, Error, TEXT("This platform does not implement KillAllPopUpBlockingWindows"));
+				UE_LOGF(LogGenericPlatformMisc, Error, "This platform does not implement KillAllPopUpBlockingWindows");
 			}
 		}
 		else
 		{
-			UE_LOG(LogGenericPlatformMisc, Error, TEXT("This platform cannot submit a crash report. Report was:\n%s"), InErrorHist);
+			UE_LOGF(LogGenericPlatformMisc, Error, "This platform cannot submit a crash report. Report was:\n%ls", InErrorHist);
 		}
 	}
 }
@@ -641,16 +629,199 @@ EProcessDiagnosticFlags FGenericPlatformMisc::GetProcessDiagnostics()
 	return FoundDiagnostics;
 }
 
+
+#if PLATFORM_CPU_X86_FAMILY
+
+#ifdef _MSC_VER
+#include <intrin.h>
+#define CpuIdEx __cpuidex
+#define CpuId __cpuid
+static inline uint64 xgetbv(uint32 xcr)
+{
+#if _MSC_VER >= 1500 // VC++2008 or later
+	return _xgetbv(xcr);
+#else
+	return 0;
+#endif
+}
+#else
+// GCC/Clang
+
+// 64-bit: GCC/Clang won't let us use "=b" constraint on Mac64, and we need to preserve RBX
+// (PIC/PIE base)
+#define CpuIdEx(out, leaf_id, subleaf_id)\
+			asm("xchgq %%rbx,%q1\n" \
+				"cpuid\n" \
+				"xchgq %%rbx,%q1\n" \
+				: "=a" (out[0]), "=&r" (out[1]), "=c" (out[2]), "=d" (out[3]): "0" (leaf_id), "2"(subleaf_id));
+
+#define CpuId(out, leaf_id) CpuIdEx(out, leaf_id, 0)
+static inline uint64 xgetbv(uint32 xcr)
+{
+	uint32 lo, hi;
+	__asm__ __volatile__("xgetbv" : "=a"(lo), "=d"(hi) : "c"(xcr));
+	return ((uint64)hi << 32) | lo;
+}
+#endif // if not msc
+
+static std::atomic_uint32_t CachedX86FeatureBits = 0;
+uint32 FGenericPlatformMisc::GetFeatureBits_X86()
+{
+	//
+	// Note we are 64bit+ now so we know we have cpuid.
+	//
+
+	uint32 FeatureBits = CachedX86FeatureBits.load(std::memory_order_relaxed);
+	if (FeatureBits)
+	{
+		return FeatureBits;
+	}
+
+	int CpuInfo[4];
+	uint32 MaxLeaf;
+
+	// Basic CPUID information
+	CpuId(CpuInfo, 0);
+	MaxLeaf = CpuInfo[0];
+
+	// Basic feature flags
+	CpuId(CpuInfo, 1);
+
+	FeatureBits |= (CpuInfo[3] & (1u << 26)) ? ECPUFeatureBits_X86::SSE2 : 0;
+	FeatureBits |= (CpuInfo[2] & (1u << 9)) ? ECPUFeatureBits_X86::SSSE3 : 0;
+	FeatureBits |= (CpuInfo[2] & (1u << 20)) ? ECPUFeatureBits_X86::SSE42 : 0;
+
+	// Feature flags we don't report directly (because they need further checks), but use internally
+	bool bHasFMA = (CpuInfo[2] & (1u << 12)) != 0;
+	bool bHasPopcnt = (CpuInfo[2] & (1u << 23)) != 0;
+	bool bHasOsXsave = (CpuInfo[2] & (1u << 27)) != 0;
+	bool bHasAVX = (CpuInfo[2] & (1u << 28)) != 0;
+	bool bHasF16C = (CpuInfo[2] & (1u << 29)) != 0;
+
+	// Get XCR0 if available (context save bits) - required for AVX and other extensions
+	// to test this, on Admin command prompt: (WARNING: this can brick your machine
+	// depending on your drivers. You might need to boot from a recovery/install USB
+	// image to undo if that's the case!)
+	//     bcdedit /set xsavedisable 1
+	// (be sure to "/set xsavedisable 0" again once you're done testing)
+	uint64 Xcr0 = 0;
+	if (bHasOsXsave)
+	{
+		Xcr0 = xgetbv(0);
+	}
+
+	// Required context save bits to use AVX and AVX-512, respectively
+	bool bAVXContextSupport = (Xcr0 & 0x6) == 0x6;
+	bool bAVX512ContextSupport = (Xcr0 & 0xe6) == 0xe6;
+
+	// Combine these to determine effective AVX support
+	if (bAVXContextSupport)
+	{
+		if (bHasAVX)
+		{
+			FeatureBits |= ECPUFeatureBits_X86::AVX;
+		}
+
+		// Even though F16C does not require using AVX registers, the relevant instructions
+		// fault if XSAVE support is disabled
+		if (bHasF16C)
+		{
+			FeatureBits |= ECPUFeatureBits_X86::F16C;
+		}
+
+		if (bHasFMA)
+		{
+			FeatureBits |= ECPUFeatureBits_X86::FMA;
+		}
+	}
+
+	if (MaxLeaf >= 7)
+	{
+		// "Structured extended feature flags enumeration"
+		CpuIdEx(CpuInfo, 7, 0);
+
+		// Some (Celeron) Skylakes erroneously report BMI1/BMI2 even though they don't have it.
+		// These Celerons also don't have AVX.
+		//
+		// All CPUs that actually have BMI1/BMI2 (as of this writing, 2016-05-11) have AVX.
+		// (The ones we care about, anyway.) So only report BMI1/BMI2 if AVX is present.
+		// Also only report AVX or the BMIs if POPCNT is present; all processors I know of
+		// have either both or neither, and it's convenient for us to be able to assume
+		// that either BMI1/BMI2 or AVX2 implies POPCNT.
+		if (bAVXContextSupport && bHasAVX && bHasPopcnt)
+		{
+			// These don't actually require XSAVE support to use, but let's not increase
+			// the size of the testing matrix further.
+			FeatureBits |= (CpuInfo[1] & (1u << 3)) ? ECPUFeatureBits_X86::BMI1 : 0;
+			FeatureBits |= (CpuInfo[1] & (1u << 8)) ? ECPUFeatureBits_X86::BMI2 : 0;
+
+			// In addition to the above, only report AVX2 if BMI1 (and thus LZCNT/TZCNT)
+			// are also reported present; finally VC++ with /arch:AVX2 will emit BMI2
+			// instructions for things like variable shifts so we require BMI2 for AVX2
+			// as well.
+			//
+			// In practice this is not a limitation, AVX2 and BMI2 are a package deal on
+			// all uArchs I'm aware of.
+			const uint32 Avx2Bits = (1u << 3) /* BMI1 */ | (1u << 5) /* AVX2 */ | (1u << 8) /* BMI2 */;
+			if ((CpuInfo[1] & Avx2Bits) == Avx2Bits)
+			{
+				FeatureBits |= ECPUFeatureBits_X86::AVX2;
+			}
+
+			if (bAVX512ContextSupport)
+			{
+				// For us to report AVX512, we want the Skylake feature set
+				const uint32 Avx512Bits = (1u << 31) /* AVX512VL */ | (1u << 30) /* AVX512BW */ | (1u << 17) /* AVX512DQ */ | (1u << 16) /* AVX512F */;
+				if ((CpuInfo[1] & Avx512Bits) == Avx512Bits)
+				{
+					FeatureBits |= ECPUFeatureBits_X86::AVX512;
+				}
+
+				// Use the VBMI2 bit (set on ICL+) to set the NOCAVEATS flag. This is available
+				// on a generation of cores where AVX-512 has no major clock penalty anymore so
+				// whether to use AVX-512 or not is a much more straightforward calculation,
+				// and not so dependent on what else is running at the same time.
+				if (CpuInfo[2] & (1u << 6))
+				{
+					FeatureBits |= ECPUFeatureBits_X86::AVX512_NOCAVEATS;
+				}
+			}
+		}
+	}
+
+	// write detected features
+	// only write value once at end of the function!
+	FeatureBits |= 1; // initialized flag
+
+	CachedX86FeatureBits.store(FeatureBits, std::memory_order_release);
+	return FeatureBits;
+}
+#undef CpuIdEx
+#undef CpuId
+#else
+
+uint32 FGenericPlatformMisc::GetFeatureBits_X86()
+{
+	return 0;
+}
+
+#endif //PLATFORM_CPU_X86_FAMILY
+
+bool FGenericPlatformMisc::HasAVX2InstructionSupport()
+{
+	return CheckFeatureBit_X86(ECPUFeatureBits_X86::AVX2);
+}
+
 FString FGenericPlatformMisc::GetCPUVendor()
 {
 	// Not implemented cross-platform. Each platform may or may not choose to implement this.
-	return FString( TEXT( "GenericCPUVendor" ) );
+	return FString( "GenericCPUVendor" );
 }
 
 FString FGenericPlatformMisc::GetCPUBrand()
 {
 	// Not implemented cross-platform. Each platform may or may not choose to implement this.
-	return FString( TEXT( "GenericCPUBrand" ) );
+	return FString( "GenericCPUBrand" );
 }
 
 uint32 FGenericPlatformMisc::GetCPUModelID()
@@ -667,25 +838,13 @@ uint32 FGenericPlatformMisc::GetCPUMicrocodeRevision()
 
 FString FGenericPlatformMisc::GetCPUChipset()
 {
-	return FString( TEXT( "Unknown" ) );
+	return FString( "Unknown" );
 }
 
 uint32 FGenericPlatformMisc::GetCPUInfo()
 {
 	// Not implemented cross-platform. Each platform may or may not choose to implement this.
 	return 0;
-}
-
-bool FGenericPlatformMisc::HasNonoptionalCPUFeatures()
-{
-	// Not implemented cross-platform. Each platform may or may not choose to implement this.
-	return false;
-}
-
-bool FGenericPlatformMisc::NeedsNonoptionalCPUFeaturesCheck()
-{
-	// This is opt in on a per platform basis
-	return false;
 }
 
 FString FGenericPlatformMisc::GetHostArchitecture()
@@ -696,7 +855,7 @@ FString FGenericPlatformMisc::GetHostArchitecture()
 FString FGenericPlatformMisc::GetPrimaryGPUBrand()
 {
 	// Not implemented cross-platform. Each platform may or may not choose to implement this.
-	return FString( TEXT( "GenericGPUBrand" ) );
+	return FString( "GenericGPUBrand" );
 }
 
 FString FGenericPlatformMisc::GetDeviceMakeAndModel()
@@ -724,8 +883,8 @@ FGPUDriverInfo FGenericPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 void FGenericPlatformMisc::GetOSVersions( FString& out_OSVersionLabel, FString& out_OSSubVersionLabel )
 {
 	// Not implemented cross-platform. Each platform may or may not choose to implement this.
-	out_OSVersionLabel = FString( TEXT( "GenericOSVersionLabel" ) );
-	out_OSSubVersionLabel = FString( TEXT( "GenericOSSubVersionLabel" ) );
+	out_OSVersionLabel = FString( "GenericOSVersionLabel" );
+	out_OSSubVersionLabel = FString( "GenericOSSubVersionLabel" );
 }
 
 
@@ -868,7 +1027,7 @@ bool FGenericPlatformMisc::SetStoredValue(const FString& InStoreId, const FStrin
 	check(!InKeyName.IsEmpty());
 
 	// This assumes that FPlatformProcess::ApplicationSettingsDir() returns a user-specific directory; it doesn't on Windows, but Windows overrides this behavior to use the registry
-	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString(TEXT("KeyValueStore.ini"));
+	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString("KeyValueStore.ini");
 		
 	FConfigFile ConfigFile;
 	ConfigFile.Read(ConfigPath);
@@ -884,7 +1043,7 @@ bool FGenericPlatformMisc::GetStoredValue(const FString& InStoreId, const FStrin
 	check(!InKeyName.IsEmpty());
 
 	// This assumes that FPlatformProcess::ApplicationSettingsDir() returns a user-specific directory; it doesn't on Windows, but Windows overrides this behavior to use the registry
-	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString(TEXT("KeyValueStore.ini"));
+	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString("KeyValueStore.ini");
 		
 	FConfigFile ConfigFile;
 	ConfigFile.Read(ConfigPath);
@@ -899,7 +1058,7 @@ bool FGenericPlatformMisc::DeleteStoredValue(const FString& InStoreId, const FSt
 	check(!InKeyName.IsEmpty());
 
 	// This assumes that FPlatformProcess::ApplicationSettingsDir() returns a user-specific directory; it doesn't on Windows, but Windows overrides this behavior to use the registry
-	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString(TEXT("KeyValueStore.ini"));
+	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString("KeyValueStore.ini");
 
 	FConfigFile ConfigFile;
 	ConfigFile.Read(ConfigPath);
@@ -918,7 +1077,7 @@ bool FGenericPlatformMisc::DeleteStoredSection(const FString& InStoreId, const F
 	check(!InSectionName.IsEmpty());
 
 	// This assumes that FPlatformProcess::ApplicationSettingsDir() returns a user-specific directory; it doesn't on Windows, but Windows overrides this behavior to use the registry
-	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString(TEXT("KeyValueStore.ini"));
+	const FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / InStoreId / FString("KeyValueStore.ini");
 
 	FConfigFile ConfigFile;
 	ConfigFile.Read(ConfigPath);
@@ -977,7 +1136,7 @@ bool FGenericPlatformMisc::HasSeparateChannelForDebugOutput()
 
 void FGenericPlatformMisc::RequestExit( bool Force, const TCHAR* CallSite)
 {
-	UE_LOG(LogGenericPlatformMisc, Log,  TEXT("FPlatformMisc::RequestExit(%i, %s)"), Force,
+	UE_LOGF(LogGenericPlatformMisc, Log,  "FPlatformMisc::RequestExit(%i, %ls)", Force,
 		CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
 	if( Force )
 	{
@@ -995,20 +1154,20 @@ void FGenericPlatformMisc::RequestExit( bool Force, const TCHAR* CallSite)
 
 bool FGenericPlatformMisc::RestartApplicationWithCmdLine(const char* CmdLine)
 {
-	UE_LOG(LogInit, Display, TEXT("Restart application (with cmdnline) is not supported or implemented in current platform"));
+	UE_LOGF(LogInit, Display, "Restart application (with cmdnline) is not supported or implemented in current platform");
 	return false;
 }
 
 bool FGenericPlatformMisc::RestartApplication()
 {
-	UE_LOG(LogInit, Display, TEXT("Restart application is not supported or implemented in current platform"));
+	UE_LOGF(LogInit, Display, "Restart application is not supported or implemented in current platform");
 	return false;
 }
 
 void FGenericPlatformMisc::RequestExitWithStatus(bool Force, uint8 ReturnCode, const TCHAR* CallSite)
 {
 	// Generic implementation will ignore the return code - this may be important, so warn.
-	UE_LOG(LogGenericPlatformMisc, Warning, TEXT("FPlatformMisc::RequestExitWithStatus(%i, %d) - return code will be ignored by the generic implementation."), Force, ReturnCode);
+	UE_LOGF(LogGenericPlatformMisc, Warning, "FPlatformMisc::RequestExitWithStatus(%i, %d) - return code will be ignored by the generic implementation.", Force, ReturnCode);
 
 	return FPlatformMisc::RequestExit(Force, CallSite);
 }
@@ -1105,7 +1264,7 @@ const TCHAR* LexToString( EAppReturnType::Type Value )
 EAppReturnType::Type FGenericPlatformMisc::MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption )
 {
 	// a message box typically conveys important information, so try to make sure at least one message reaches the user
-	UE_LOG(LogGenericPlatformMisc, Warning, TEXT("MessageBox: %s : %s"), Caption, Text);
+	UE_LOGF(LogGenericPlatformMisc, Warning, "MessageBox: %ls : %ls", Caption, Text);
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("MessageBox: %s : %s\n"), Caption, Text);
 
 	switch(MsgType)
@@ -1197,7 +1356,12 @@ const FString FGenericPlatformMisc::VersionCheckPlatformName()
 	FString OverrideVersionCheckPlatformName;
 	if (!GConfig->GetString(TEXT("PatchConfig"), TEXT("PlatformOverrideName"), OverrideVersionCheckPlatformName, GEngineIni))
 	{
-		return ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName());
+		OverrideVersionCheckPlatformName = ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName());
+		FString PlatformNameSuffix;
+		if (FParse::Value(FCommandLine::Get(), TEXT("PlatformSuffix="), PlatformNameSuffix))
+		{
+			OverrideVersionCheckPlatformName += PlatformNameSuffix;
+		}
 	}
 	return OverrideVersionCheckPlatformName;
 }
@@ -1215,7 +1379,7 @@ void FGenericPlatformMisc::AddAdditionalRootDirectory(const FString& RootDir)
 static void MakeEngineDir(FString& OutEngineDir)
 {
 	// See if we are a root-level project
-	FString DefaultEngineDir = TEXT("../../../Engine/");
+	FString DefaultEngineDir = "../../../Engine/";
 #if PLATFORM_DESKTOP
 #if !defined(DISABLE_CWD_CHANGES) || DISABLE_CWD_CHANGES == 0
 	FPlatformProcess::SetCurrentWorkingDirectoryToBaseDir();
@@ -1244,7 +1408,7 @@ static void MakeEngineDir(FString& OutEngineDir)
 	}
 
 	// Temporary work-around for legacy dependency on ../../../ (re Lightmass)
-	UE_LOG(LogGenericPlatformMisc, Warning, TEXT("Failed to determine engine directory: Defaulting to %s"), *OutEngineDir);
+	UE_LOGF(LogGenericPlatformMisc, Warning, "Failed to determine engine directory: Defaulting to %ls", *OutEngineDir);
 #endif
 
 	OutEngineDir = MoveTemp(DefaultEngineDir);
@@ -1301,6 +1465,85 @@ IPlatformHostCommunication& FGenericPlatformMisc::GetPlatformHostCommunication()
 {
 	static FPlatformHostCommunicationAutoInit<FGenericPlatformHostCommunication> Singleton;
 	return Singleton;
+}
+
+bool FGenericPlatformMisc::IsPreferredInputDevice(const TCHAR* DeviceName)
+{
+	// If given a null treat it as always being enabled.
+	// This ensures that users who have written their own IInputDeviceModule code will
+	// continue working and they can add support for this feature if they want to.
+	if (!DeviceName)
+	{
+		return true;
+	}
+	
+	bool bIsPreferredAPICheckEnabled = false;
+	
+	GConfig->GetBool(TEXT("/Script/Engine.InputSettings"), TEXT("bEnablePreferredInputAPIPreferences"), OUT bIsPreferredAPICheckEnabled, GInputIni);
+	
+	// If the project setting is not enabled, always return true because we want every API to be enabled
+	if (!bIsPreferredAPICheckEnabled)
+	{
+		return true;
+	}
+
+	const FString CurrentPreferredInputAPIs = FGenericPlatformMisc::GetCurrentPreferredInputDevices();
+
+	UE_CLOGF(CurrentPreferredInputAPIs.IsEmpty(), LogGenericPlatformMisc, Warning, "bEnablePreferredInputAPIPreferences is true, but no default preferred APIs were provided. Please fill out DefaultPreferredInputAPIList in the input settings for this to have any affect");
+	
+	// If the given device is contained in our comma-seperated string value, then it is preferred
+	return CurrentPreferredInputAPIs.Contains(DeviceName);
+}
+
+void FGenericPlatformMisc::SetPreferredInputDevices(const TCHAR* DeviceNames)
+{
+	GConfig->SetString(TEXT("GamepadAPIPreference"), TEXT("PreferredAPI"), DeviceNames, GGameUserSettingsIni);
+
+	UE_LOGF(LogGenericPlatformMisc, Log, "Changed preferred gamepad API to '%ls'", DeviceNames);
+}
+
+void FGenericPlatformMisc::ResetPreferredInputDevicesToDefault()
+{
+	// Clear the user set value
+	GConfig->RemoveKey(TEXT("GamepadAPIPreference"), TEXT("PreferredAPI"), GGameUserSettingsIni);
+
+	// Set it to the default specified in the project if there is one
+	FString DefaultPreferredAPIs = TEXT("");
+	const bool bHasDefaultPreferredList = GConfig->GetString(TEXT("/Script/Engine.InputSettings"), TEXT("DefaultPreferredInputAPIList"), DefaultPreferredAPIs, GInputIni);
+	if (bHasDefaultPreferredList && !DefaultPreferredAPIs.IsEmpty())
+	{
+		SetPreferredInputDevices(*DefaultPreferredAPIs);
+	}
+
+	UE_LOGF(LogGenericPlatformMisc, Log, "Changed preferred gamepad API to '%ls'", *DefaultPreferredAPIs);
+}
+
+FString FGenericPlatformMisc::GetCurrentPreferredInputDevices()
+{
+	// If the API check is enabled, we want to look at the game's user preference INI and see what the use has selected for their API 
+	FString CurrentPreferredAPIs = TEXT("");
+
+#if WITH_EDITOR
+	// First, check the editor preference for overriden API preferences here allowing for easier testing
+	if (GConfig->GetString(TEXT("/Script/UnrealEd.LevelEditorPlaySettings"), TEXT("PreferredInputAPIOverride"), OUT CurrentPreferredAPIs, GEditorPerProjectIni) && !CurrentPreferredAPIs.IsEmpty())
+	{
+		return CurrentPreferredAPIs;
+	}
+#endif
+
+	// Next, check if the user has set a preference yet. If they have, use that
+	if (GConfig->GetString(TEXT("GamepadAPIPreference"), TEXT("PreferredAPI"), OUT CurrentPreferredAPIs, GGameUserSettingsIni))
+	{
+		return CurrentPreferredAPIs;
+	}
+		
+	// Lastly, use the project's default preferred list if there is one.
+	if (GConfig->GetString(TEXT("/Script/Engine.InputSettings"), TEXT("DefaultPreferredInputAPIList"), OUT CurrentPreferredAPIs, GInputIni))
+	{
+		return CurrentPreferredAPIs;
+	}
+		
+	return CurrentPreferredAPIs;
 }
 
 void GenericPlatformMisc_GetProjectFilePathProjectDir(FString& OutGameDir)
@@ -1516,17 +1759,17 @@ const TCHAR* FGenericPlatformMisc::GeneratedConfigDir()
 
 const TCHAR* FGenericPlatformMisc::GetUBTPlatform()
 {
-	return TEXT(PREPROCESSOR_TO_STRING(UBT_COMPILED_PLATFORM));
+	return TEXT(UE_STRINGIZE(UBT_COMPILED_PLATFORM));
 }
 
 const TCHAR* FGenericPlatformMisc::GetUBTTarget()
 {
-	return TEXT(PREPROCESSOR_TO_STRING(UBT_COMPILED_TARGET));
+	return TEXT(UE_STRINGIZE(UBT_COMPILED_TARGET));
 }
 
 const TCHAR* FGenericPlatformMisc::GetUBTArchitecture()
 {
-	return TEXT(PREPROCESSOR_TO_STRING(UBT_COMPILED_ARCHITECTURE));
+	return TEXT(UE_STRINGIZE(UBT_COMPILED_ARCHITECTURE));
 }
 
 
@@ -1544,7 +1787,7 @@ using FUBTTargetNameArrayType = TCHAR[128];
 			{
 				/** The name of the UBT target that the current executable was built from. Defaults to the UE default target for this type to make content only projects work,
 					but will be overridden by the primary game module if it exists */
-				FCString::Strcpy(UBTTargetName, TEXT("Unreal" PREPROCESSOR_TO_STRING(UBT_COMPILED_TARGET)));
+				FCString::Strcpy(UBTTargetName, TEXT("Unreal" UE_STRINGIZE(UBT_COMPILED_TARGET)));
 			}
 
 			TCHAR UBTTargetName[128];
@@ -1559,7 +1802,7 @@ using FUBTTargetNameArrayType = TCHAR[128];
 	{
 		/** The name of the UBT target that the current executable was built from. Defaults to the UE default target for this type to make content only projects work,
 			but will be overridden by the primary game module if it exists */
-		static FUBTTargetNameArrayType GUBTTargetName = TEXT("Unreal" PREPROCESSOR_TO_STRING(UBT_COMPILED_TARGET));
+		static FUBTTargetNameArrayType GUBTTargetName = TEXT("Unreal" UE_STRINGIZE(UBT_COMPILED_TARGET));
 
 		return GUBTTargetName;
 	}
@@ -1586,6 +1829,16 @@ const TCHAR* FGenericPlatformMisc::GetDefaultDeviceProfileName()
 float FGenericPlatformMisc::GetDeviceTemperatureLevel()
 {
 	return -1.0f;
+}
+
+float FGenericPlatformMisc::GetDeviceTemperature()
+{ 
+	return -1.0f; 
+}
+
+EDeviceThermalState FGenericPlatformMisc::GetDeviceThermalState()
+{ 
+	return EDeviceThermalState::Unsupported; 
 }
 
 void FGenericPlatformMisc::SetOverrideProjectDir(const FString& InOverrideDir)
@@ -1851,6 +2104,11 @@ FText FGenericPlatformMisc::GetFileManagerName()
 	return NSLOCTEXT("GenericPlatform", "FileManagerName", "File Manager");
 }
 
+bool FGenericPlatformMisc::IsDeviceGamingHandheld()
+{
+	return false;
+}
+
 bool FGenericPlatformMisc::IsRunningOnBattery()
 {
 	return false;
@@ -1859,11 +2117,6 @@ bool FGenericPlatformMisc::IsRunningOnBattery()
 EDeviceScreenOrientation FGenericPlatformMisc::GetDeviceOrientation()
 {
 	return EDeviceScreenOrientation::Unknown;
-}
-
-void FGenericPlatformMisc::SetDeviceOrientation(EDeviceScreenOrientation NewDeviceOrientation)
-{
-	FPlatformMisc::SetAllowedDeviceOrientation(NewDeviceOrientation);
 }
 
 EDeviceScreenOrientation FGenericPlatformMisc::GetAllowedDeviceOrientation()
@@ -1905,7 +2158,7 @@ FGuid FGenericPlatformMisc::GetMachineId()
 
 FString FGenericPlatformMisc::GetDeviceTag()
 	{
-		FString DeviceTag = TEXT("");
+		FString DeviceTag;
 		FParse::Value( FCommandLine::Get(), TEXT("DeviceTag="), DeviceTag );
 
 		return DeviceTag;
@@ -1994,6 +2247,17 @@ void FGenericPlatformMisc::UnregisterForRemoteNotifications()
 	// not implemented by default
 }
 
+FDelegateHandle FGenericPlatformMisc::RegisterAudioFocusChangedEventListener(const FOnAudioFocusChangedDelegate Callback)
+{
+	// not implemented by default
+	return FDelegateHandle();
+}
+
+void FGenericPlatformMisc::UnregisterAudioFocusChangedEventListener(const FDelegateHandle DelegateHandle)
+{
+	// not implemented by default
+}
+
 FString FGenericPlatformMisc::GetPendingActivationProtocol()
 {
 	// not implemented by default
@@ -2023,7 +2287,7 @@ bool FGenericPlatformMisc::FileExistsInPlatformPackage(const FString& RelativePa
 {
 	if (!FPathViews::IsRelativePath(RelativePath))
 	{
-		UE_LOG(LogGenericPlatformMisc, Warning, TEXT("FileExistsInPlatformPackage: expected a relative path, but received %s"), *RelativePath);
+		UE_LOGF(LogGenericPlatformMisc, Warning, "FileExistsInPlatformPackage: expected a relative path, but received %ls", *RelativePath);
 		return false;
 	}
 
@@ -2134,23 +2398,40 @@ int FGenericPlatformMisc::GetMobilePropagateAlphaSetting()
 	return PropagateAlphaCVar ? PropagateAlphaCVar->GetInt() : 0;
 }
 
+void FGenericPlatformMisc::SanitizeSystemWideMutexName(FString& InName)
+{
+	// Remove all invalid filesystem characters from the provided name but also 
+	// remove '.' since we don't want names with . or .. to be interpreted as 
+	// paths for platforms that might require handle names to be valid paths
+	const FString InvalidChars = FString::Printf(TEXT("%s."), *FPaths::GetInvalidFileSystemChars());
+
+	int32 Index = INDEX_NONE;
+	for (TCHAR& Char : InName)
+	{
+		if (InvalidChars.FindChar(Char, Index))
+		{
+			Char = TEXT('_');
+		}
+	}
+}
+
 void FGenericPlatformMisc::ShowConsoleWindow()
 {
 #if !UE_BUILD_SHIPPING
-	UE_LOG(LogGenericPlatformMisc, Log, TEXT("Show console is not supported or implemented in current platform"));
+	UE_LOGF(LogGenericPlatformMisc, Log, "Show console is not supported or implemented in current platform");
 #endif
 }
 
 FDelegateHandle FGenericPlatformMisc::AddNetworkListener(FCoreDelegates::FOnNetworkConnectionChanged::FDelegate&& InNewDelegate)
 {
-	UE_LOG(LogGenericPlatformMisc, Warning, TEXT("FGenericPlatformMisc::AddNetworkListener not implemented for this platform"));
+	UE_LOGF(LogGenericPlatformMisc, Warning, "FGenericPlatformMisc::AddNetworkListener not implemented for this platform");
 
 	return FDelegateHandle();
 }
 
 bool FGenericPlatformMisc::RemoveNetworkListener(FDelegateHandle Handle)
 {
-	UE_LOG(LogGenericPlatformMisc, Warning, TEXT("FGenericPlatformMisc::RemoveNetworkListener not implemented for this platform"));
+	UE_LOGF(LogGenericPlatformMisc, Warning, "FGenericPlatformMisc::RemoveNetworkListener not implemented for this platform");
 
 	return false;
 }
@@ -2159,6 +2440,11 @@ const TMap<FString, FString>& FGenericPlatformMisc::GetConfigRuleVars()
 {
 	static TMap<FString, FString> Temp;
 	return Temp;
+}
+
+const FUtf8StringView FGenericPlatformMisc::GetConfigRulesVariableAsUtf8(const FUtf8StringView Key)
+{
+	return FUtf8StringView();
 }
 
 const FString* FGenericPlatformMisc::GetConfigRulesVariable(const FString& Key) 

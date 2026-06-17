@@ -63,17 +63,8 @@ namespace UE::UAF
 
 		if(FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 		{
-			ModuleInstance->GetComponent<FAnimNextModuleInjectionComponent>();
+			(void)ModuleInstance->GetOrAddComponent<FAnimNextModuleInjectionComponent>();
 		}
-
-		IGarbageCollection::RegisterWithGC(Context, Binding);
-	}
-
-	void FInjectionSiteTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
-	{
-		FTrait::FInstanceData::Destruct(Context, Binding);
-
-		IGarbageCollection::UnregisterWithGC(Context, Binding);
 	}
 
 	void FInjectionSiteTrait::TrackPendingInjectionRequest(int32 InChildIndex, FInstanceData& InstanceData)
@@ -273,7 +264,8 @@ namespace UE::UAF
 			TTraitBinding<ITimeline> TimelineTrait;
 			if (Binding.GetStackInterface(TimelineTrait))
 			{
-				const FTimelineState ChildState = TimelineTrait.GetState(Context);
+				FTimelineState ChildState;
+				ensure(TimelineTrait.GetState(Context, ChildState));
 
 				// Compute how much time is left before the timeline ends (can be negative if we overshoot)
 				// Note when looping/infinite we dont have a 'time left', so we leave it at FLT_MAX

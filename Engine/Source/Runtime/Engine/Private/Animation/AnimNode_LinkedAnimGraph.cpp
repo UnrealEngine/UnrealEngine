@@ -404,7 +404,7 @@ void FAnimNode_LinkedAnimGraph::DynamicLink(UAnimInstance* InOwningAnimInstance)
 						}
 						else
 						{
-							UE_LOG(LogAnimation, Warning, TEXT("Unable to dynamically link input pose %s."), *AnimBlueprintFunction.InputPoseNames[InputPoseIndex].ToString());
+							UE_LOGF(LogAnimation, Warning, "Unable to dynamically link input pose %ls.", *AnimBlueprintFunction.InputPoseNames[InputPoseIndex].ToString());
 						}
 					}
 
@@ -414,7 +414,11 @@ void FAnimNode_LinkedAnimGraph::DynamicLink(UAnimInstance* InOwningAnimInstance)
 					}
 					else
 					{
-						UE_LOG(LogAnimation, Warning, TEXT("Unable to dynamically link root %s."), *FunctionToLink.ToString());
+						UE_LOGF(LogAnimation, Warning, "Unable to dynamically link root %ls.", *FunctionToLink.ToString());
+
+						// Clear our linked root so that future InitializeSubGraph_AnyThread / etc calls will no-op, clear index as well
+						LinkedRoot = nullptr;
+						CachedLinkedNodeIndex = INDEX_NONE;
 					}
 
 					break;
@@ -454,7 +458,7 @@ void FAnimNode_LinkedAnimGraph::DynamicUnlink(UAnimInstance* InOwningAnimInstanc
 						}
 						else
 						{
-							UE_LOG(LogAnimation, Warning, TEXT("Unable to dynamically unlink input pose %s."), *AnimBlueprintFunction.InputPoseNames[InputPoseIndex].ToString());
+							UE_LOGF(LogAnimation, Warning, "Unable to dynamically unlink input pose %ls.", *AnimBlueprintFunction.InputPoseNames[InputPoseIndex].ToString());
 						}
 					}
 
@@ -517,6 +521,7 @@ void FAnimNode_LinkedAnimGraph::HandleObjectsReinstanced_Impl(UObject* InSourceO
 	if(UseLegacyAnimInstanceReinstancingBehavior == nullptr || !UseLegacyAnimInstanceReinstancingBehavior->GetBool())
 	{
 		UAnimInstance* SourceAnimInstance = CastChecked<UAnimInstance>(InSourceObject);
+
 		FAnimInstanceProxy& SourceProxy = SourceAnimInstance->GetProxyOnAnyThread<FAnimInstanceProxy>();
 
 		// Call Initialize here to ensure any custom proxies are initialized (as they may have been re-created during
@@ -528,7 +533,14 @@ void FAnimNode_LinkedAnimGraph::HandleObjectsReinstanced_Impl(UObject* InSourceO
 		FAnimInstanceProxy& TargetProxy = TargetAnimInstance->GetProxyOnAnyThread<FAnimInstanceProxy>();
 		TargetProxy.Initialize(TargetAnimInstance);
 
-		InitializeProperties(SourceAnimInstance, GetTargetClass());
+		// Reinstancing copies properties using UEngine::CopyPropertiesForUnrelatedObjects which is named-based, but a graph compilation can shuffle the node names around, so at this point
+		// TargetAnimInstance can differ from InstanceClass. If we call InitializeProperties in this scenario, we read property offsets from the wrong class and this results in memory corruption,
+		// when calling PropagateInputProperties, so we skip it. This does not fix the problem but it prevents the crash.
+		UClass* TargetClass = GetTargetClass();
+		if(TargetClass && InTargetObject->IsA(TargetClass))
+		{
+			InitializeProperties(SourceAnimInstance, TargetClass);
+		}
 		DynamicUnlink(SourceAnimInstance);
 		DynamicLink(SourceAnimInstance);
 

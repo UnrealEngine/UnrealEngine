@@ -18,6 +18,8 @@ enum class EVoiceChatChannelType
 	Echo
 };
 
+VOICECHAT_API const TCHAR* LexToString(const EVoiceChatChannelType Value);
+
 enum class EVoiceChatAttenuationModel
 {
 	/** No attenuation is applied. The audio will drop to 0 at MaxDistance */
@@ -29,6 +31,8 @@ enum class EVoiceChatAttenuationModel
 	/** The attenuation increases in inverse proportion to the distance raised to the power of the Rolloff. */
 	ExponentialByDistance
 };
+
+VOICECHAT_API const TCHAR* LexToString(const EVoiceChatAttenuationModel Value);
 
 struct FVoiceChatChannel3dProperties
 {
@@ -51,6 +55,8 @@ enum class EVoiceChatTransmitMode
 	/** Transmit to specific channel(s) */
 	SpecificChannels,
 };
+
+VOICECHAT_API const TCHAR* LexToString(const EVoiceChatTransmitMode Value);
 
 struct FVoiceChatCallStats
 {
@@ -102,6 +108,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnVoiceChatDisconnectedDelegate, const FVoi
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnVoiceChatLoggedInDelegate, const FString& /* PlayerName */);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnVoiceChatLoggedOutDelegate, const FString& /* PlayerName */);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnVoiceChatCallStatsUpdatedDelegate, const FVoiceChatCallStats& /* CallStats */);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnVoiceChatCallStatsUpdatedDelegate2, const FString& /* ChannelName */, const FVoiceChatCallStats& /* CallStats */);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnVoiceChatChannelJoinedDelegate, const FString& /* ChannelName */);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnVoiceChatChannelExitedDelegate, const FString& /* ChannelName */, const FVoiceChatResult& /* Reason */);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnVoiceChatPlayerAddedDelegate, const FString& /* ChannelName */, const FString& /* PlayerName */);
@@ -121,7 +128,7 @@ DECLARE_MULTICAST_DELEGATE_FourParams(FOnVoiceChatBeforeCaptureAudioSentDelegate
 class IVoiceChatUser
 {
 public:
-	virtual ~IVoiceChatUser() {}
+	virtual ~IVoiceChatUser() = default;
 
 	/**
 	 * Set an implementation specific setting
@@ -456,7 +463,22 @@ public:
 	/**
 	 * Delegate triggered when a call is ended, providing the stats for the call.
 	 */
+	UE_DEPRECATED(5.8, "Please use OnVoiceChatCallStatsUpdated2 which adds the ChannelName param")
 	virtual FOnVoiceChatCallStatsUpdatedDelegate& OnVoiceChatCallStatsUpdated() = 0;
+
+	/**
+	 * Delegate triggered when a call ends on a specific channel, providing the cumulative stats for
+	 * the call. Replaces OnVoiceChatCallStatsUpdated to allow per-channel routing in implementations
+	 * that may have multiple concurrent voice rooms.
+	 */
+	virtual FOnVoiceChatCallStatsUpdatedDelegate2& OnVoiceChatCallStatsUpdated2() = 0;
+
+	/**
+	 * Returns the current cumulative call-quality stats for the named channel, if available, or an
+	 * empty optional if the channel is not currently joined or if the implementation does not produce
+	 * stats. The values are running totals since the channel was joined.
+	 */
+	virtual TOptional<FVoiceChatCallStats> GetChannelCallStats(const FString& ChannelName) const = 0;
 
 	/**
 	 * Set the 3d position of the player
@@ -632,9 +654,23 @@ public:
 
 	virtual FDelegateHandle RegisterOnVoiceChatBeforeCaptureAudioSentDelegate(const FOnVoiceChatBeforeCaptureAudioSentDelegate2::FDelegate& Delegate) = 0;
 	virtual void UnregisterOnVoiceChatBeforeCaptureAudioSentDelegate(FDelegateHandle Handle) = 0;
+	
+	virtual FDelegateHandle RegisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate) = 0;
+	virtual void UnregisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(FDelegateHandle Handle) = 0;
+	
+	virtual FDelegateHandle RegisterOnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate) = 0;
+	virtual void UnregisterOnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate(FDelegateHandle Handle) = 0;
 
-	virtual FDelegateHandle RegisterOnVoiceChatBeforeRecvAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate) = 0;
-	virtual void UnregisterOnVoiceChatBeforeRecvAudioRenderedDelegate(FDelegateHandle Handle) = 0;
+	UE_DEPRECATED(5.7, "Please use RegisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate instead. Also now possible to use RegisterOnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate for receiving unmixed audio")
+	virtual FDelegateHandle RegisterOnVoiceChatBeforeRecvAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate) final
+	{
+		return RegisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(Delegate);
+	}
+	UE_DEPRECATED(5.7, "Please use UnregisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate instead. Also now possible to use UnregisterOnVoiceChatBeforeRecvUnmixedAudioRenderedDelegate for unmixed audio")
+	virtual void UnregisterOnVoiceChatBeforeRecvAudioRenderedDelegate(FDelegateHandle Handle) final
+	{
+		UnregisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(Handle);
+	}
 
 	UE_DEPRECATED(5.6, "Please pass a FOnVoiceChatBeforeCaptureAudioSentDelegate2, which adds the ChannelName param")
 	virtual FDelegateHandle RegisterOnVoiceChatAfterCaptureAudioReadDelegate(const FOnVoiceChatAfterCaptureAudioReadDelegate::FDelegate& Delegate) final

@@ -93,7 +93,7 @@ bool FPCGVisualizeAttribute::ExecuteInternal(FPCGContext* Context) const
 
 		UPCGDebugDrawComponent* DebugDrawComponent = nullptr;
 
-		AActor* TargetActor = Context->GetTargetActor(PointData);
+		AActor* TargetActor = Context->GetTypedExecutionTarget<AActor>();
 		if (TargetActor)
 		{
 			// Grab it if it exists already
@@ -108,7 +108,7 @@ bool FPCGVisualizeAttribute::ExecuteInternal(FPCGContext* Context) const
 		// If it doesn't exist already, create a new one
 		if (!DebugDrawComponent)
 		{
-			DebugDrawComponent = NewObject<UPCGDebugDrawComponent>(TargetActor, FName(LOCTEXT("PCGDebugDrawComponent", "PCG Debug Draw Component").ToString(), RF_Transient));
+			DebugDrawComponent = NewObject<UPCGDebugDrawComponent>(TargetActor, FName(LOCTEXT("PCGDebugDrawComponent", "PCG Debug Draw Component").ToString()), RF_Transient);
 
 			TargetActor->Modify(/*bAlwaysMarkDirty=*/false);
 			DebugDrawComponent->RegisterComponent();
@@ -128,7 +128,7 @@ bool FPCGVisualizeAttribute::ExecuteInternal(FPCGContext* Context) const
 		// Debug messages are already culled by camera frustum, but a point limit is desired to prevent overloading
 		for (int I = 0; I < NumPoints; ++I)
 		{
-			FStringBuilderBase CompoundedString;
+			TStringBuilder<256> CompoundedString;
 
 			CompoundedString += Settings->CustomPrefixString;
 
@@ -144,7 +144,7 @@ bool FPCGVisualizeAttribute::ExecuteInternal(FPCGContext* Context) const
 
 			CompoundedString = FString::Printf(TEXT("%s %s"), *CompoundedString, *ValuesToString[I % NumValues]);
 
-			DebugStrings.Emplace(CompoundedString.ToString(), TransformRanges[I].GetLocation() + Settings->LocalOffset, Settings->Color);
+			DebugStrings.Emplace(FString(CompoundedString), TransformRanges[I].GetLocation() + Settings->LocalOffset, Settings->Color);
 		}
 
 		check(DebugDrawComponent);

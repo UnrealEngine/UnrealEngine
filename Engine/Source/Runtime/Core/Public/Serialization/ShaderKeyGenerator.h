@@ -10,6 +10,7 @@
 #include "UObject/NameTypes.h"
 
 class FSHAHash;
+struct FShaderHash;
 struct FBlake3Hash;
 struct FGuid;
 
@@ -74,6 +75,8 @@ public:
 	CORE_API void Append(const FGuid& Value);
 	/** Append Value to the output string (equivalent to LexToString) or pass it as binary data to the hash function. */
 	CORE_API void Append(const FSHAHash& Value);
+	/** Append Value to the output string (16-char hex) or pass it as binary data to the hash function. */
+	CORE_API void Append(const FShaderHash& Value);
 
 	/** Append arbitrary text to the output human-readable string. Noop if !IsText. */
 	inline void AppendDebugText(FStringView Value);
@@ -201,7 +204,7 @@ inline void FShaderKeyGenerator::Append(int64 Value)
 	switch (OutputType)
 	{
 	case EOutputType::Text:
-		ResultString->Appendf(TEXT(INT64_FMT), Value);
+		ResultString->Appendf(TEXT("%" INT64_FMT), Value);
 		return;
 	case EOutputType::Binary:
 		ResultFunc(&Value, sizeof(Value));
@@ -216,7 +219,7 @@ inline void FShaderKeyGenerator::Append(uint64 Value)
 	switch (OutputType)
 	{
 	case EOutputType::Text:
-		ResultString->Appendf(TEXT(UINT64_FMT), Value);
+		ResultString->Appendf(TEXT("%" UINT64_FMT), Value);
 		return;
 	case EOutputType::Binary:
 		ResultFunc(&Value, sizeof(Value));

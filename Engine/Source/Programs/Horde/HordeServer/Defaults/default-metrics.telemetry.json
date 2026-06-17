@@ -850,14 +850,6 @@
 			"groupBy": "$.Payload.Stream,$.Payload.Version",
 			"function": "Count",
 			"interval": "00:30:00"
-		},
-		{
-			"id": "debug-probe",
-			"filter": "$[?(@.Payload.SchemaVersion >= 0 )]",
-			"groupBy": "$.Payload.Build_BranchName,$.Payload.Session_Label,$.Payload.ProjectName,$.Payload.EventName",
-			"property": "$.Payload.SchemaVersion",
-			"function": "Count",
-			"interval": "00:05:00"
 		}
 	]
 }

@@ -413,7 +413,7 @@ namespace UE::Editor::DataStorage::Queries
 	void FConditions::AppendName(FString& Output, TWeakObjectPtr<const UScriptStruct> TypeInfo) const
 	{
 #if WITH_EDITORONLY_DATA
-		static FName DisplayNameName(TEXT("DisplayName"));
+		static FName DisplayNameName("DisplayName");
 		if (const FString* Name = TypeInfo->FindMetaData(DisplayNameName))
 		{
 			Output += *Name;

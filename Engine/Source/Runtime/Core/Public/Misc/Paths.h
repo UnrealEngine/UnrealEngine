@@ -7,6 +7,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "HAL/CriticalSection.h"
+#include "Misc/PathTypes.h"
 #include "Templates/UnrealTemplate.h"
 
 #include <type_traits>
@@ -162,14 +163,6 @@ public:
 	static CORE_API FString EnterpriseFeaturePackDir();
 
 	/**
-	 * Returns the directory where engine platform extensions reside
-	 *
-	 * @return engine platform extensions directory
-	 */
-	UE_DEPRECATED(5.4, "Use EnginePlatformExtensionDir(Platform) instead - ProjectPlatformExtensionsDir did not handle programs properly, so for consistency this is being removed as well")
-	static CORE_API FString EnginePlatformExtensionsDir();
-
-	/**
 	 * Returns the directory where the engine's platform extensions resides for the given platform
 	 *
 	 * @param Platform the platform to get the extension directory for
@@ -179,14 +172,6 @@ public:
 	{
 		return ConvertPath(FPaths::EngineDir(), EPathConversion::Engine_PlatformExtension, Platform);
 	}
-
-	/**
-	 * Returns the directory where the project's platform extensions reside
-	 *
-	 * @return project platform extensions directory
-	 */
-	UE_DEPRECATED(5.4, "Use ProjectPlatformExtensionDir(Platform) instead - this function does not handle Programs properly")
-	static CORE_API FString ProjectPlatformExtensionsDir();
 
 	/**
 	 * Returns the directory where the project's platform extensions resides for the given platform
@@ -450,12 +435,6 @@ public:
 	static CORE_API const TArray<FString>& GetEditorLocalizationPaths();
 
 	/**
-	 * Returns a list of cooked editor-specific localization paths
-	 */
-	UE_DEPRECATED(5.5, "Cooked editor localization path no longer exist. Cooked editors now load game localization paths.")
-	static TArray<FString> GetCookedEditorLocalizationPaths() { return TArray<FString>(); }
-
-	/** 
 	 * Returns a list of property name localization paths
 	 */
 	static CORE_API const TArray<FString>& GetPropertyNameLocalizationPaths();
@@ -525,12 +504,17 @@ public:
 
 	/**
 	 * Gets the extension for this filename.
-	 *
-	 * @param	bIncludeDot		if true, includes the leading dot in the result
+	 * 
+	 * Default: Dot is not included, compound extensions are not allowed.
+	 * @param Flags
+	 *		EFlags::IncludeDot Includes the leading dot in the result.
+	 *		EFlags::AllowCompoundExtension Allows compound extensions (.a.b) in the result.
 	 *
 	 * @return	the extension of this filename, or an empty string if the filename doesn't have an extension.
 	 */
-	static CORE_API FString GetExtension( const FString& InPath, bool bIncludeDot=false );
+	static CORE_API FString GetExtension(const FString& InPath, UE::Paths::EFlags Flags = UE::Paths::EFlags::None);
+	/** Legacy version of GetExtension that uses a bool to specify bIncludeDot. EFlags::AllowCompoundExtension == 0. */
+	static CORE_API FString GetExtension(const FString& InPath, bool bIncludeDot);
 
 	// Returns the filename (with extension), minus any path information.
 	static CORE_API FString GetCleanFilename(const FString& InPath);

@@ -6,6 +6,9 @@
 
 #include "PCGCleanSpline.generated.h"
 
+class UPCGSplineData;
+class UPCGPolygon2DData;
+
 UENUM()
 enum class EPCGControlPointFuseMode
 {
@@ -30,6 +33,7 @@ public:
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
+	virtual bool HasDynamicPins() const override { return true; }
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
@@ -71,4 +75,8 @@ class FPCGCleanSplineElement : public IPCGElement
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
+
+private:
+	void ProcessSpline(FPCGContext* InContext, const UPCGCleanSplineSettings* Settings, const FPCGTaggedData& InputData, const UPCGSplineData* InputSplineData) const;
+	void ProcessPolygon(FPCGContext* InContext, const UPCGCleanSplineSettings* Settings, const FPCGTaggedData& InputData, const UPCGPolygon2DData* InputPolygonData) const;
 };

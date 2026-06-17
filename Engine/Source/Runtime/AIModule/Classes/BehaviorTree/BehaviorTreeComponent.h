@@ -232,6 +232,9 @@ public:
 	/** @return node memory */
 	AIMODULE_API uint8* GetNodeMemory(const UBTNode* Node, int32 InstanceIdx) const;
 
+	/** @return node memory. Virtual override for when GetNodeMemory fails to find NodeMemory */
+	AIMODULE_API virtual uint8* GetNodeMemoryAux(const UBTNode* Node, int32 InstanceIdx) const;
+
 	/** @return true if ExecutionRequest is switching to higher priority node */
 	bool IsRestartPending() const;
 

@@ -37,7 +37,7 @@ FCameraPhotographyManager::FCameraPhotographyManager()
 
 	if (ActiveImpl.IsValid())
 	{
-		UE_LOG(LogCameraPhotography, Log, TEXT("Photography camera created.  Provider=%s, Supported=%d"), ActiveImpl->GetProviderName(), ActiveImpl->IsSupported());
+		UE_LOGF(LogCameraPhotography, Log, "Photography camera created.  Provider=%ls, Supported=%d", ActiveImpl->GetProviderName(), ActiveImpl->IsSupported());
 		bIsSupported = ActiveImpl->IsSupported();
 	}
 
@@ -48,7 +48,7 @@ FCameraPhotographyManager::~FCameraPhotographyManager()
 {
 	if (ActiveImpl.IsValid())
 	{
-		UE_LOG(LogCameraPhotography, Log, TEXT("Photography camera destroyed.  Provider=%s, Supported=%d"), ActiveImpl->GetProviderName(), ActiveImpl->IsSupported());		
+		UE_LOGF(LogCameraPhotography, Log, "Photography camera destroyed.  Provider=%ls, Supported=%d", ActiveImpl->GetProviderName(), ActiveImpl->IsSupported());		
 		ActiveImpl.Reset();
 	}	
 }

@@ -256,6 +256,195 @@ inline typename TEnableIf<!TIsBulkSerializable<T>::Value, FArchive>::Type& opera
 	return Ar;
 }
 
+template <>
+inline TEnableIf<!TIsBulkSerializable<FName>::Value, FArchive>::Type& operator<<( FArchive& Ar, TMeshAttributeArrayBase<FName>& Array )
+{
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::DynamicMeshAttributesTriangleLabels)
+	{		
+		// see non-specialized implementation
+		if (Ar.IsLoading() &&
+		   Ar.CustomVer(FReleaseObjectVersion::GUID) != FReleaseObjectVersion::MeshDescriptionNewFormat &&
+		   Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::MeshDescriptionNewFormat)
+		{
+			Array.Extent = 1;
+		}
+		else
+		{
+			Ar << Array.Extent;
+		}
+		
+		Ar << Array.Container;
+		
+		return Ar;
+	}
+	
+	Ar << Array.Extent;
+	
+	enum class EIndexSize : uint8 { U8 = 0, U16 = 1, U32 = 2 };
+	
+	TArray<FName>& Names = Array.Container;
+	
+	if (Ar.IsLoading())
+	{
+		// read names count
+		uint32 NumNames = 0;
+		Ar << NumNames;
+		
+		constexpr uint32 ArrayMax = static_cast<uint32>(std::numeric_limits<TArray<FName>::SizeType>::max());
+		if (!ensure(NumNames <= ArrayMax))
+		{
+			Ar.SetError();
+			return Ar;
+		}
+		
+		if (NumNames == 0)
+		{
+			Names.Reset();
+			return Ar;
+		}
+		
+		// ret unique names
+		uint32 NumUniqueNames = 0;
+		Ar << NumUniqueNames;
+		
+		if (!ensure(NumUniqueNames <= ArrayMax))
+		{
+			Ar.SetError();
+			return Ar;
+		}
+		
+		TArray<FName> UniqueNames;
+		UniqueNames.Reserve(NumUniqueNames);
+		
+		for (uint32 Index = 0; Index < NumUniqueNames; ++Index)
+		{
+			FString NameStr;
+			Ar << NameStr;
+			UniqueNames.Add(FName(NameStr));
+		}
+	
+		// single FName so assign the same for all triangles
+		if (NumUniqueNames == 1)
+		{
+			Names.Init(UniqueNames[0], NumNames);
+			return Ar;
+		}
+		
+		// all names are unique 
+		if (NumUniqueNames == NumNames)
+		{
+			Names = MoveTemp(UniqueNames);
+			return Ar;
+		}
+		
+		Names.Init(NAME_None, NumNames);
+	
+		// read index size
+		EIndexSize IndexSize = EIndexSize::U8;
+		Ar << IndexSize;
+	
+		// read indices relative to UniqueNames 
+		for (uint32 Index = 0; Index < NumNames; ++Index)
+		{
+			uint32 NameIndex = 0;
+			if (IndexSize == EIndexSize::U8)
+			{
+				uint8 v = 0;
+				Ar << v;
+				NameIndex = v;
+			}
+			else if (IndexSize == EIndexSize::U16)
+			{
+				uint16 v = 0;
+				Ar << v;
+				NameIndex = v;
+			}
+			else
+			{
+				Ar << NameIndex;
+			}
+	
+			if (ensure(UniqueNames.IsValidIndex(NameIndex)))
+			{
+				Names[Index] = UniqueNames[NameIndex];
+			}
+		}
+	}
+	else
+	{
+		// write names count
+		uint32 NumNames = Names.Num();
+		Ar << NumNames;
+		
+		if (NumNames == 0)
+		{
+			return Ar;
+		}
+		
+		// get unique names
+		TMap<FName, uint32> NameToIndex;
+		TArray<FString> UniqueNames;
+		TArray<uint32> NameIndices;
+		NameIndices.Init(0, NumNames);
+	
+		for (uint32 Index = 0; Index < NumNames; ++Index)
+		{
+			const FName Name = Names[Index];
+			if (const uint32* Found = NameToIndex.Find(Name))
+			{
+				NameIndices[Index] = *Found;
+			}
+			else
+			{
+				NameIndices[Index] = UniqueNames.Num();
+				NameToIndex.Add(Name, UniqueNames.Num());
+				UniqueNames.Emplace(Name.ToString());
+			}
+		}
+		
+		// write unique count and names
+		uint32 NumUniqueNames = UniqueNames.Num();
+		Ar << NumUniqueNames;
+		
+		for (uint32 Index = 0; Index < NumUniqueNames; ++Index)
+		{
+			Ar << UniqueNames[Index];
+		}
+		
+		// single FName or all names are unique so nothing else to do
+		if (NumUniqueNames == 1 || NumUniqueNames == NumNames)
+		{
+			return Ar;
+		}
+	
+		// choose a convenient index size and write it
+		EIndexSize IndexSize = (NumUniqueNames <= MAX_uint8) ? EIndexSize::U8 : (NumUniqueNames <= MAX_uint16) ? EIndexSize::U16 : EIndexSize::U32;
+		Ar << IndexSize;
+	
+		// write indices relative to UniqueNames 
+		for (uint32 Index = 0; Index < NumNames; ++Index)
+		{
+			if (IndexSize == EIndexSize::U8)
+			{
+				uint8 v = static_cast<uint8>(NameIndices[Index]);
+				Ar << v;
+			}
+			else if (IndexSize == EIndexSize::U16)
+			{
+				uint16 v = static_cast<uint16>(NameIndices[Index]);
+				Ar << v;
+			}
+			else
+			{
+				Ar << NameIndices[Index];
+			}
+		}
+	}
+	
+	return Ar;
+}
+
+
 template <typename T>
 inline typename TEnableIf<TIsBulkSerializable<T>::Value, FArchive>::Type& operator<<( FArchive& Ar, TMeshAttributeArrayBase<T>& Array )
 {

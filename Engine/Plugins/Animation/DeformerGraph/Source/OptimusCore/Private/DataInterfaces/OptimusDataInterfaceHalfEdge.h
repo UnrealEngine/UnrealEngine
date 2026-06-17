@@ -7,6 +7,7 @@
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
 #include "RenderCommandFence.h"
+#include "PrimitiveComponentId.h"
 #include "OptimusDataInterfaceHalfEdge.generated.h"
 
 #define UE_API OPTIMUSCORE_API
@@ -15,6 +16,7 @@ class FHalfEdgeDataInterfaceParameters;
 class FHalfEdgeBuffers;
 class FRDGBuffer;
 class FRDGBufferSRV;
+class FSceneInterface;
 class FSkeletalMeshObject;
 class USkinnedMeshComponent;
 class USkinnedAsset;
@@ -102,8 +104,9 @@ public:
 private:
 	using FParameters = FHalfEdgeDataInterfaceParameters;
 
-	FSkeletalMeshObject* SkeletalMeshObject = nullptr;
-	
+	FSceneInterface* SceneInterface = nullptr;
+	FPrimitiveComponentId ComponentId;
+
 	TArray<FHalfEdgeBuffers>& OnDemandHalfEdgeBuffers;
 	
 	bool bUseBufferFromRenderData = false;

@@ -52,11 +52,13 @@ enum EMetalLimits
 
 enum EMetalPipelineHashBits
 {
+	// Blend States
+	NumBits_BlendState = 8, //(x8=64),
+	
+	// Raster States
 	NumBits_RenderTargetFormat = 6, //(x8=48),
 	NumBits_DepthFormat = 3, //(x1=3),
 	NumBits_SampleCount = 3, //(x1=3),
-
-	NumBits_BlendState = 7, //(x8=56),
 	NumBits_PrimitiveTopology = 2, //(x1=2)
 	NumBits_AlphaToCoverage = 1, //(x1=1)
 };
@@ -71,8 +73,7 @@ enum EMetalPipelineHashOffsets
 	Offset_BlendState5 = Offset_BlendState4 + NumBits_BlendState,
 	Offset_BlendState6 = Offset_BlendState5 + NumBits_BlendState,
 	Offset_BlendState7 = Offset_BlendState6 + NumBits_BlendState,
-	Offset_PrimitiveTopology = Offset_BlendState7 + NumBits_BlendState,
-	Offset_RasterEnd = Offset_PrimitiveTopology + NumBits_PrimitiveTopology,
+	Offset_BlendStateEnd = Offset_BlendState7 + NumBits_BlendState - 1, // 63
 
 	Offset_RenderTargetFormat0 = 64,
 	Offset_RenderTargetFormat1 = Offset_RenderTargetFormat0 + NumBits_RenderTargetFormat,
@@ -85,7 +86,8 @@ enum EMetalPipelineHashOffsets
 	Offset_DepthFormat = Offset_RenderTargetFormat7 + NumBits_RenderTargetFormat,
 	Offset_SampleCount = Offset_DepthFormat + NumBits_DepthFormat,
 	Offset_AlphaToCoverage = Offset_SampleCount + NumBits_SampleCount,
-	Offset_End = Offset_AlphaToCoverage + NumBits_AlphaToCoverage
+	Offset_PrimitiveTopology = Offset_AlphaToCoverage + NumBits_AlphaToCoverage,
+	Offset_End = Offset_PrimitiveTopology + NumBits_PrimitiveTopology
 };
 
 class FMetalDevice;
@@ -96,6 +98,8 @@ public:
 	~FMetalPipelineStateCacheManager();
 	
 private:
+	FDelegateHandle ApplicationWillDeactivateDelegateHandle;
+	FDelegateHandle ApplicationHasReactivatedDelegateHandle;
 	FDelegateHandle OnShaderPipelineCachePreOpenDelegate;
 	FDelegateHandle OnShaderPipelineCacheOpenedDelegate;
 	FDelegateHandle OnShaderPipelineCachePrecompilationCompleteDelegate;

@@ -25,7 +25,7 @@
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_SoundCueTemplate::GetAssetCategories() const
 {
 	static const auto Pinned_Categories = { EAssetCategoryPaths::Audio };
-	static const auto Categories = { EAssetCategoryPaths::Audio / LOCTEXT("AssetSoundCueSubMenu", "Source") };
+	static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Audio, LOCTEXT("AssetSoundCue_SubMenu", "Legacy")) };
 	
 	if (GetDefault<UAudioEditorSettings>()->bPinSoundCueTemplateInAssetMenu)
 	{

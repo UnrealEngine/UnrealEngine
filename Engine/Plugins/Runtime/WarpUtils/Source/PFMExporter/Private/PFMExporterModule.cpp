@@ -7,6 +7,7 @@
 
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
+#include "RenderingThread.h"
 #include "ShaderCore.h"
 #include "RHICommandList.h"
 
@@ -45,7 +46,7 @@ bool FPFMExporterModule::ExportPFM(const FStaticMeshLODResources* SrcMeshResourc
 		else
 		{
 			//! handle error
-			UE_LOG(LogPFMExporter, Error, TEXT("Fail to capture pfm mesh to file: %s"), *FilePath);
+			UE_LOGF(LogPFMExporter, Error, "Fail to capture pfm mesh to file: %ls", *FilePath);
 		}
 
 		// Release pfm data

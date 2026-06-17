@@ -227,7 +227,7 @@ bool FLoadAllMapsInEditorTest::RunTest(const FString& Parameters)
 	if (FEngineAnalytics::IsAvailable())
 	{
 		FEngineAnalytics::GetProvider().RecordEvent( TEXT("Editor.Usage.TestEvent"));
-		UE_LOG(LogEditorAutomationTests, Log, TEXT("AnayticsTest: Load All Maps automation triggered and Editor.Usage.TestEvent analytic event has been fired."));
+		UE_LOGF(LogEditorAutomationTests, Log, "AnayticsTest: Load All Maps automation triggered and Editor.Usage.TestEvent analytic event has been fired.");
 	}
 	
 
@@ -237,7 +237,7 @@ bool FLoadAllMapsInEditorTest::RunTest(const FString& Parameters)
 		FSlateApplication::Get().GetAllVisibleWindowsOrdered(AllWindows);
 		if( AllWindows.Num() == 0 )
 		{
-			UE_LOG(LogEditorAutomationTests, Error, TEXT("ERROR: Could not find the main editor window."));
+			UE_LOGF(LogEditorAutomationTests, Error, "ERROR: Could not find the main editor window.");
 			return false;
 		}
 		WindowScreenshotParameters WindowParameters;
@@ -256,7 +256,7 @@ bool FLoadAllMapsInEditorTest::RunTest(const FString& Parameters)
 		//Load the map
 		FAutomationEditorCommonUtils::LoadMap(MapName);
 		//Log how long it took to launch the map.
-		UE_LOG(LogEditorAutomationTests, Display, TEXT("Map '%s' took %.3f to load"), *MapName, FPlatformTime::Seconds() - MapLoadStartTime);
+		UE_LOGF(LogEditorAutomationTests, Display, "Map '%ls' took %.3f to load", *MapName, FPlatformTime::Seconds() - MapLoadStartTime);
 
 
 		//If we don't have NoTextureStreaming enabled, give the textures some time to load.
@@ -509,7 +509,7 @@ bool FConvertToValidation::RunTest(const FString& Parameters)
 		}
 		else
 		{
-			UE_LOG(LogEditorAutomationTests, Error, TEXT("Failed to save ConvertToBSPToStaticMesh."));
+			UE_LOGF(LogEditorAutomationTests, Error, "Failed to save ConvertToBSPToStaticMesh.");
 		}
 	}
 	
@@ -622,7 +622,7 @@ bool FStaticMeshPlacement::RunTest(const FString& Parameters)
 	}
 	else
 	{
-		UE_LOG(LogEditorAutomationTests, Error, TEXT("Failed to find material: %s"), *MaterialName);
+		UE_LOGF(LogEditorAutomationTests, Error, "Failed to find material: %ls", *MaterialName);
 	}
 
 	StaticMesh->TeleportTo(FVector(160.0f,448.0f, 608.0f), FRotator(0, 280, 0));
@@ -849,7 +849,7 @@ bool FTraceAllTimelinesAutomationTest::RunTest(const FString& BlueprintName)
 	UBlueprint* BlueprintObj = Cast<UBlueprint>(StaticLoadObject(UBlueprint::StaticClass(), NULL, *BlueprintName));
 	if (!BlueprintObj || !BlueprintObj->ParentClass )
 	{
-		UE_LOG(LogEditorAutomationTests, Error, TEXT("Failed to load invalid blueprint, or blueprint parent no longer exists."));
+		UE_LOGF(LogEditorAutomationTests, Error, "Failed to load invalid blueprint, or blueprint parent no longer exists.");
 		return false;
 	}
 
@@ -867,7 +867,7 @@ bool FTraceAllTimelinesAutomationTest::RunTest(const FString& BlueprintName)
 		for (auto TimelineIter = AllTimelines.CreateIterator(); TimelineIter; ++TimelineIter)
 		{
 			UK2Node_Timeline* TimelinePtr = *TimelineIter;
-			UE_LOG(LogEditorAutomationTests, Log, TEXT("TraceTimeline: %s [%s]"), *TimelinePtr->GetPathName(), *TimelinePtr->TimelineName.ToString());
+			UE_LOGF(LogEditorAutomationTests, Log, "TraceTimeline: %ls [%ls]", *TimelinePtr->GetPathName(), *TimelinePtr->TimelineName.ToString());
 
 			// Walk up the execution chain and find the list of events that can trigger the timeline
 			TraceHelper::TNodeScopeStack NodeScopeStack;
@@ -1090,16 +1090,16 @@ bool FTraceAllTimelinesAutomationTest::RunTest(const FString& BlueprintName)
 				if (bIsBadEvent)
 				{
 					// This is an error if we have not branched on a condition checking whether cosmetic events are allowed.
-					UE_LOG(LogEditorAutomationTests, Error, TEXT("%s"), *OutputText);
+					UE_LOGF(LogEditorAutomationTests, Error, "%ls", *OutputText);
 					bPassed = false;
 				}
 				else if (bIsWarningEvent)
 				{
-					UE_LOG(LogEditorAutomationTests, Warning, TEXT("%s"), *(OutputText + TEXT(" (could not find function calling this event)")));
+					UE_LOGF(LogEditorAutomationTests, Warning, "%ls", *(OutputText + TEXT(" (could not find function calling this event)")));
 				}
 
 				// I always want it in the log as well as the automation test log.
-				UE_LOG(LogEditorAutomationTests, Log, TEXT("%s"), *OutputText);
+				UE_LOGF(LogEditorAutomationTests, Log, "%ls", *OutputText);
 			}
 		}
 	}
@@ -1187,7 +1187,7 @@ void FLaunchOnTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray <FStrin
 						}
 						else
 						{
-							UE_LOG(LogEditorAutomationTests, Error, TEXT("Invalid asset path: %s."), *Filename);
+							UE_LOGF(LogEditorAutomationTests, Error, "Invalid asset path: %ls.", *Filename);
 						}
 					}
 					else
@@ -1207,7 +1207,7 @@ void FLaunchOnTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray <FStrin
 						}
 						else
 						{
-							UE_LOG(LogEditorAutomationTests, Error, TEXT("Invalid asset path: %s."), *Filename);
+							UE_LOGF(LogEditorAutomationTests, Error, "Invalid asset path: %ls.", *Filename);
 						}
 					}
 				}

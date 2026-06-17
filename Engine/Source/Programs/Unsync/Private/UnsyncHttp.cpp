@@ -286,7 +286,7 @@ HttpRequest(const FRemoteDesc& RemoteDesc,
 			std::string_view   BearerToken)
 {
 	FTlsClientSettings TlsSettings = RemoteDesc.GetTlsClientSettings();
-	FHttpConnection	   Connection(RemoteDesc.Host.Address, RemoteDesc.Host.Port, RemoteDesc.TlsRequirement, TlsSettings);
+	FHttpConnection	   Connection(RemoteDesc.Host.Address, RemoteDesc.Host.Port, RemoteDesc.TlsRequirement, TlsSettings, RemoteDesc.RecvTimeoutSeconds);
 
 	FHttpRequest Request;
 
@@ -520,10 +520,12 @@ HttpRequestEnd(FHttpConnection& Connection, FHttpChunkCallback ChunkCallback)
 FHttpConnection::FHttpConnection(const std::string_view	   InHostAddress,
 								 uint16					   InPort,
 								 ETlsRequirement		   InTlsRequirement,
-								 const FTlsClientSettings& InTlsSettings)
+								 const FTlsClientSettings& InTlsSettings,
+								 uint32					   InRecvTimeoutSeconds)
 : HostAddress(InHostAddress)
 , HostPort(InPort)
 , TlsRequirement(InTlsRequirement)
+, RecvTimeoutSeconds(InRecvTimeoutSeconds)
 {
 	if (InTlsSettings.Subject.empty())
 	{
@@ -552,28 +554,29 @@ FHttpConnection::FHttpConnection(const FHttpConnection& Other)
 , TlsSubject(Other.TlsSubject)
 , bTlsVerifyCertificate(Other.bTlsVerifyCertificate)
 , TlsCacert(Other.TlsCacert)
+, RecvTimeoutSeconds(Other.RecvTimeoutSeconds)
 {
 }
 
 FHttpConnection
-FHttpConnection::CreateDefaultHttp(const std::string_view InHostAddress, uint16 Port)
+FHttpConnection::CreateDefaultHttp(const std::string_view InHostAddress, uint16 Port, uint32 RecvTimeoutSeconds)
 {
-	return FHttpConnection(InHostAddress, Port);
+	return FHttpConnection(InHostAddress, Port, RecvTimeoutSeconds);
 }
 
 FHttpConnection
-FHttpConnection::CreateDefaultHttps(const std::string_view InHostAddress, uint16 Port)
+FHttpConnection::CreateDefaultHttps(const std::string_view InHostAddress, uint16 Port, uint32 RecvTimeoutSeconds)
 {
 	FTlsClientSettings TlsSettings;
 	TlsSettings.Subject = InHostAddress.data();
-	return FHttpConnection(InHostAddress, Port, ETlsRequirement::Required, TlsSettings);
+	return FHttpConnection(InHostAddress, Port, ETlsRequirement::Required, TlsSettings, RecvTimeoutSeconds);
 }
 
 FHttpConnection
 FHttpConnection::CreateDefaultHttps(const FRemoteDesc& RemoteDesc)
 {
 	FTlsClientSettings TlsSettings = RemoteDesc.GetTlsClientSettings();
-	return FHttpConnection(RemoteDesc.Host.Address, RemoteDesc.Host.Port, ETlsRequirement::Required, TlsSettings);
+	return FHttpConnection(RemoteDesc.Host.Address, RemoteDesc.Host.Port, ETlsRequirement::Required, TlsSettings, RemoteDesc.RecvTimeoutSeconds);
 }
 
 bool
@@ -594,6 +597,8 @@ FHttpConnection::Open()
 		{
 			return false;
 		}
+
+		SocketSetRecvTimeout(RawSocketHandle, RecvTimeoutSeconds);
 
 		FTlsClientSettings ClientSettings;
 		ClientSettings.bVerifyCertificate = bTlsVerifyCertificate;
@@ -625,6 +630,8 @@ FHttpConnection::Open()
 		{
 			return false;
 		}
+
+		SocketSetRecvTimeout(RawSocketHandle, RecvTimeoutSeconds);
 
 		Socket = std::unique_ptr<FSocketRaw>(new FSocketRaw(RawSocketHandle));
 	}

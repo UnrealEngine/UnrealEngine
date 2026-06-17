@@ -73,10 +73,6 @@
 #include "Windows/WindowsPlatformCrashContext.h"
 #endif
 
-#if WITH_EDITOR
-#include "PIEPreviewDeviceProfileSelectorModule.h"
-#endif
-
 #if !UE_SERVER
 	#include "IMediaModule.h"
 #endif
@@ -131,9 +127,9 @@ static void RunSynthBenchmark(const TArray<FString>& Args)
 }
 
 /** Helper function to generate a set of windowed resolutions which are convenient for the current primary display size */
-void GenerateConvenientWindowedResolutions(const struct FDisplayMetrics& InDisplayMetrics, TArray<FIntPoint>& OutResolutions)
+static void GenerateConvenientWindowedResolutions(int32 WorkAreaWidth, int32 WorkAreaHeight, TArray<FIntPoint>& OutResolutions)
 {
-	bool bInPortraitMode = InDisplayMetrics.PrimaryDisplayWidth < InDisplayMetrics.PrimaryDisplayHeight;
+	bool bInPortraitMode = WorkAreaWidth < WorkAreaHeight;
 
 	// Generate windowed resolutions as scaled versions of primary monitor size
 	static const float Scales[] = { 3.0f / 6.0f, 4.0f / 6.0f, 4.5f / 6.0f, 5.0f / 6.0f };
@@ -153,16 +149,16 @@ void GenerateConvenientWindowedResolutions(const struct FDisplayMetrics& InDispl
 
 			if (bInPortraitMode)
 			{
-				TargetHeight = FMath::RoundToFloat(InDisplayMetrics.PrimaryDisplayHeight * Scales[ScaleIndex]);
+				TargetHeight = FMath::RoundToFloat(WorkAreaHeight * Scales[ScaleIndex]);
 				TargetWidth = TargetHeight * Aspect;
 			}
 			else
 			{
-				TargetWidth = FMath::RoundToFloat(InDisplayMetrics.PrimaryDisplayWidth * Scales[ScaleIndex]);
+				TargetWidth = FMath::RoundToFloat(WorkAreaWidth * Scales[ScaleIndex]);
 				TargetHeight = TargetWidth * Aspect;
 			}
 
-			if (TargetWidth < InDisplayMetrics.PrimaryDisplayWidth && TargetHeight < InDisplayMetrics.PrimaryDisplayHeight && TargetWidth >= MinWidth && TargetHeight >= MinHeight)
+			if (TargetWidth < WorkAreaWidth && TargetHeight < WorkAreaHeight && TargetWidth >= MinWidth && TargetHeight >= MinHeight)
 			{
 				OutResolutions.Add(FIntPoint(TargetWidth, TargetHeight));
 			}
@@ -172,7 +168,7 @@ void GenerateConvenientWindowedResolutions(const struct FDisplayMetrics& InDispl
 	// if no convenient resolutions have been found, add a minimum one
 	if (OutResolutions.Num() == 0)
 	{
-		if (InDisplayMetrics.PrimaryDisplayHeight > MinHeight && InDisplayMetrics.PrimaryDisplayWidth > MinWidth)
+		if (WorkAreaHeight > MinHeight && WorkAreaWidth > MinWidth)
 		{
 			//Add the minimum size if it fit
 			OutResolutions.Add(FIntPoint(MinWidth, MinHeight));
@@ -181,11 +177,16 @@ void GenerateConvenientWindowedResolutions(const struct FDisplayMetrics& InDispl
 		{
 			//Force a resolution even if its smaller then the minimum height and width to avoid a bigger window then the desktop
 			// LWC_TODO: revisit. Seems like the round should be done after the multiply, otherwise the int was going to float and no rounding at all occured here.
-			float TargetWidth = FMath::RoundToFloat((float)InDisplayMetrics.PrimaryDisplayWidth) * Scales[NumScales - 1];
-			float TargetHeight = FMath::RoundToFloat((float)InDisplayMetrics.PrimaryDisplayHeight) * Scales[NumScales - 1];
+			float TargetWidth = FMath::RoundToFloat((float)WorkAreaWidth) * Scales[NumScales - 1];
+			float TargetHeight = FMath::RoundToFloat((float)WorkAreaHeight) * Scales[NumScales - 1];
 			OutResolutions.Add(FIntPoint(TargetWidth, TargetHeight));
 		}
 	}
+}
+
+void GenerateConvenientWindowedResolutions(const struct FDisplayMetrics& InDisplayMetrics, TArray<FIntPoint>& OutResolutions)
+{
+	GenerateConvenientWindowedResolutions(InDisplayMetrics.PrimaryDisplayWidth, InDisplayMetrics.PrimaryDisplayHeight, OutResolutions);
 }
 
 static FAutoConsoleCommand GSynthBenchmarkCmd(
@@ -209,59 +210,37 @@ UGameEngine::UGameEngine(const FObjectInitializer& ObjectInitializer)
 	cleanup!!
 -----------------------------------------------------------------------------*/
 
-void UGameEngine::CreateGameViewportWidget( UGameViewportClient* GameViewportClient )
+TSharedRef<SViewport> UGameEngine::CreateGameViewportWidget()
 {
 	bool bRenderDirectlyToWindow = (!StartupMovieCaptureHandle.IsValid() || IMovieSceneCaptureModule::Get().IsStereoAllowed()) && GIsDumpingMovie == 0;
 
-	TSharedRef<SOverlay> ViewportOverlayWidgetRef = SNew( SOverlay );
-
-	TSharedRef<SGameLayerManager> GameLayerManagerRef = SNew(SGameLayerManager)
-		.SceneViewport_UObject(this, &UGameEngine::GetGameSceneViewport, GameViewportClient)
-		[
-			ViewportOverlayWidgetRef
-		];
-
-	// when we're running in a "device simulation" window, render the scene to an intermediate texture
-	// in the mobile device "emulation" case this is needed to properly position the viewport (as a widget) inside its bezel
-#if WITH_EDITOR
-	auto PIEPreviewDeviceModule = FModuleManager::LoadModulePtr<IPIEPreviewDeviceModule>("PIEPreviewDeviceProfileSelector");
-	if (PIEPreviewDeviceModule && FPIEPreviewDeviceModule::IsRequestingPreviewDevice())
-	{
-		bRenderDirectlyToWindow = false;
-		PIEPreviewDeviceModule->SetGameLayerManagerWidget(GameLayerManagerRef);
-	}
-#endif
-
 	const bool bStereoAllowed = bRenderDirectlyToWindow;
 
-	TSharedRef<SViewport> GameViewportWidgetRef = 
-		SNew( SViewport )
+	return SNew(SViewport)
 			// Render directly to the window backbuffer unless capturing a movie or getting screenshots
 			// @todo TEMP
 			.RenderDirectlyToWindow(bRenderDirectlyToWindow)
 			//gamma handled by the scene renderer
 			.EnableGammaCorrection(false)
-			.EnableStereoRendering(bStereoAllowed)
-			[
-				GameLayerManagerRef
-			];
+			.EnableStereoRendering(bStereoAllowed);
+}
 
-	GameViewportWidget = GameViewportWidgetRef;
-
-	GameViewportClient->SetViewportOverlayWidget( GameViewportWindow.Pin(), ViewportOverlayWidgetRef );
-	GameViewportClient->SetGameLayerManager(GameLayerManagerRef);
+void UGameEngine::CreateGameViewportWidget( UGameViewportClient* GameViewportClient )
+{
+	GameViewportWidget = CreateGameViewportWidget();
 }
 
 void UGameEngine::CreateGameViewport( UGameViewportClient* GameViewportClient )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CreateGameViewport);
 	check(GameViewportWindow.IsValid());
+	check(!SceneViewport.IsValid());
 
 	if( !GameViewportWidget.IsValid() )
 	{
-		CreateGameViewportWidget( GameViewportClient );
+		GameViewportWidget = CreateGameViewportWidget();
 	}
-	TSharedRef<SViewport> GameViewportWidgetRef = GameViewportWidget.ToSharedRef();
+	SceneViewport = GameViewportClient->CreateViewport(GameViewportWidget);
 
 	auto Window = GameViewportWindow.Pin();
 
@@ -284,22 +263,12 @@ void UGameEngine::CreateGameViewport( UGameViewportClient* GameViewportClient )
 		}
 		else
 		{
-			UE_LOG(LogEngine, Warning, TEXT("SaveWinPos index %d exceeds the maximum of %d. See cvar GameUserSettings.WindowPositionsMaxSize. Window position won't be saved."), SaveWinPosIndex, MaxSlots - 1);
+			UE_LOGF(LogEngine, Warning, "SaveWinPos index %d exceeds the maximum of %d. See cvar GameUserSettings.WindowPositionsMaxSize. Window position won't be saved.", SaveWinPosIndex, MaxSlots - 1);
 		}
 	}
 
-	SceneViewport = MakeShareable( GameViewportClient->CreateGameViewport(GameViewportWidgetRef) );
-	GameViewportClient->Viewport = SceneViewport.Get();
+	RegisterViewport(SceneViewport.ToSharedRef());
 	//GameViewportClient->CreateHighresScreenshotCaptureRegionWidget(); //  Disabled until mouse based input system can be made to work correctly.
-
-	// The viewport widget needs an interface so it knows what should render
-	GameViewportWidgetRef->SetViewportInterface( SceneViewport.ToSharedRef() );
-
-	FSceneViewport* ViewportFrame = SceneViewport.Get();
-
-	GameViewport->SetViewportFrame(ViewportFrame);
-
-	GameViewport->GetGameLayerManager()->SetSceneViewport(ViewportFrame);
 
 	FViewport::ViewportResizedEvent.AddUObject(this, &UGameEngine::OnViewportResized);
 }
@@ -315,7 +284,7 @@ void UGameEngine::EnableGameWindowSettingsOverride(bool bEnabled)
 	bGameWindowSettingsOverrideEnabled = bEnabled;
 }
 
-void UGameEngine::ConditionallyOverrideSettings(int32& ResolutionX, int32& ResolutionY, EWindowMode::Type& WindowMode)
+void UGameEngine::ConditionallyOverrideSettings(int32& ResolutionX, int32& ResolutionY, EWindowMode::Type& WindowMode, int32 MonitorIndex)
 {
 	if (bGameWindowSettingsOverrideEnabled)
 	{
@@ -333,10 +302,10 @@ void UGameEngine::ConditionallyOverrideSettings(int32& ResolutionX, int32& Resol
 		}
 	}
 
-	DetermineGameWindowResolution(ResolutionX, ResolutionY, WindowMode);
+	DetermineGameWindowResolution(ResolutionX, ResolutionY, WindowMode, false, MonitorIndex);
 }
 
-void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& ResolutionY, EWindowMode::Type& WindowMode, bool bUseWorkAreaForWindowed )
+void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& ResolutionY, EWindowMode::Type& WindowMode, bool bUseWorkAreaForWindowed, int32 MonitorIndex )
 {
 	FString ResolutionStr;;
 	if (bGameWindowSettingsOverrideEnabled && FParse::Value(FCommandLine::Get(), TEXT("Res="), ResolutionStr))
@@ -357,7 +326,7 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 		bool UserSpecifiedWidth = bGameWindowSettingsOverrideEnabled && FParse::Value(FCommandLine::Get(), TEXT("ResX="), ResolutionX);
 		bool UserSpecifiedHeight = bGameWindowSettingsOverrideEnabled && FParse::Value(FCommandLine::Get(), TEXT("ResY="), ResolutionY);
 
-		const float AspectRatio = 16.0 / 9.0;
+		const float AspectRatio = 16.0f / 9.0f;
 
 		if (UserSpecifiedWidth && !UserSpecifiedHeight)
 		{
@@ -376,7 +345,7 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 	FDisplayMetrics DisplayMetrics;
 	if (FSlateApplication::IsInitialized())
 	{
-		FSlateApplication::Get().GetInitialDisplayMetrics(DisplayMetrics);
+		FSlateApplication::Get().GetCachedDisplayMetrics(DisplayMetrics);
 	}
 	else
 	{
@@ -387,7 +356,33 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 	// Use PrimaryDisplayWidth/Height in windowed mode
 	int32 MaxResolutionX = bUseWorkAreaForWindowed && WindowMode == EWindowMode::Windowed ? DisplayMetrics.PrimaryDisplayWorkAreaRect.Right - DisplayMetrics.PrimaryDisplayWorkAreaRect.Left : DisplayMetrics.PrimaryDisplayWidth;
 	int32 MaxResolutionY = bUseWorkAreaForWindowed && WindowMode == EWindowMode::Windowed ? DisplayMetrics.PrimaryDisplayWorkAreaRect.Bottom - DisplayMetrics.PrimaryDisplayWorkAreaRect.Top : DisplayMetrics.PrimaryDisplayHeight;
-	if (WindowMode == EWindowMode::Fullscreen && DisplayMetrics.MonitorInfo.Num() > 0)
+	float DisplayAspect = (float)DisplayMetrics.PrimaryDisplayWidth / (float)DisplayMetrics.PrimaryDisplayHeight;
+	if (DisplayMetrics.MonitorInfo.IsValidIndex(MonitorIndex))
+	{
+		// Fall back to the monitor's native width/height if there was no max width/height found.
+		const FMonitorInfo& Info = DisplayMetrics.MonitorInfo[MonitorIndex];
+		int32 MonitorWidth = Info.MaxResolution.X;
+		int32 MonitorHeight = Info.MaxResolution.Y;
+		if (MonitorWidth == 0 || MonitorHeight == 0)
+		{
+			MonitorWidth = Info.NativeWidth;
+			MonitorHeight = Info.NativeHeight;
+		}
+
+		DisplayAspect = (float)MonitorWidth / (float)MonitorHeight;
+
+		if (bUseWorkAreaForWindowed && WindowMode == EWindowMode::Windowed)
+		{
+			MaxResolutionX = Info.WorkArea.Right - Info.WorkArea.Left;
+			MaxResolutionY = Info.WorkArea.Bottom - Info.WorkArea.Top;
+		}
+		else
+		{
+			MaxResolutionX = MonitorWidth;
+			MaxResolutionY = MonitorHeight;
+		}
+	}
+	else if (WindowMode == EWindowMode::Fullscreen && !DisplayMetrics.MonitorInfo.IsEmpty())
 	{
 		// In fullscreen, PrimaryDisplayWidth/Height is equal to your current resolution, so we will use your max native resolution instead
 		// Since we have info for at least one monitor, default to that if the primary can not be found
@@ -428,7 +423,7 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 		if (WindowMode == EWindowMode::Windowed)
 		{
 			TArray<FIntPoint> WindowedResolutions;
-			GenerateConvenientWindowedResolutions(DisplayMetrics, WindowedResolutions);
+			GenerateConvenientWindowedResolutions(MaxResolutionX, MaxResolutionY, WindowedResolutions);
 
 			if (WindowedResolutions.Num() > 0)
 			{
@@ -437,7 +432,6 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 				ResolutionY = WindowedResolutions[WindowedResolutions.Num() - 1].Y;
 
 				// Attempt to find the largest one with the same aspect ratio
-				float DisplayAspect = (float)DisplayMetrics.PrimaryDisplayWidth / (float)DisplayMetrics.PrimaryDisplayHeight;
 				for (int32 i = WindowedResolutions.Num() - 1; i >= 0; --i)
 				{
 					float Aspect = (float)WindowedResolutions[i].X / (float)WindowedResolutions[i].Y;
@@ -461,7 +455,6 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 		FSystemResolution::RequestResolutionChange(ResolutionX, ResolutionY, EWindowMode::Fullscreen);
 	}
 
-
 	if (bGameWindowSettingsOverrideEnabled && FParse::Param(FCommandLine::Get(), TEXT("Portrait")))
 	{
 		Swap(ResolutionX, ResolutionY);
@@ -474,16 +467,9 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 	int32 ResX = GSystemResolution.ResX;
 	int32 ResY = GSystemResolution.ResY;
 	EWindowMode::Type WindowMode = GSystemResolution.WindowMode;
-	
-#if WITH_EDITOR
-	/**************************************************************/
-	/*****PIE Window Gets its Size from SETRES console variable****/
-	/**************************************************************/
-	if (!FPIEPreviewDeviceModule::IsRequestingPreviewDevice())
-#endif
-	
+	const int32 MonitorIndex = GSystemResolution.MonitorIndex;
 	{
-		ConditionallyOverrideSettings(ResX, ResY, WindowMode);
+		ConditionallyOverrideSettings(ResX, ResY, WindowMode, MonitorIndex);
 
 		// If the current settings have been overridden, apply them back into the system
 		if (ResX != GSystemResolution.ResX || ResY != GSystemResolution.ResY || WindowMode != GSystemResolution.WindowMode)
@@ -510,18 +496,38 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 	WindowDebugInfoComponent = WindowDebugInfoOverride.IsEmpty() ? NSLOCTEXT("UnrealEd", "GameWindowTitleDebugInfo", "({PlatformArchitecture}-bit {BuildConfiguration} {RHIName})") : WindowDebugInfoOverride;
 #endif
 
-#if PLATFORM_64BITS
 	//These are invariant strings so they don't need to be localized
 	const FText PlatformBits = FText::FromString( TEXT( "64" ) );
-#else	//PLATFORM_64BITS
-	const FText PlatformBits = FText::FromString( TEXT( "32" ) );
-#endif	//PLATFORM_64BITS
 
 	// Note: If these parameters are updated or renamed, please update the tooltip on the ProjectDisplayedTitle and ProjectDebugTitleInfo properties
 	FFormatNamedArguments Args;
 	Args.Add( TEXT("GameName"), FText::FromString( FApp::GetProjectName() ) );
 	Args.Add( TEXT("PlatformArchitecture"), PlatformBits );
-	Args.Add( TEXT("RHIName"), FText::FromName( LegacyShaderPlatformToShaderFormat( GMaxRHIShaderPlatform ) ) );
+
+	FText RHIName = FText::FromName(LegacyShaderPlatformToShaderFormat( GMaxRHIShaderPlatform ));
+#if WITH_EDITOR
+	FString ShaderPlatformName;
+	// If we are overriding the ShaderPlatform, update the RHIName
+	if (FParse::Value(FCommandLine::Get(), TEXT("OverrideSP="), ShaderPlatformName) && !ShaderPlatformName.IsEmpty())
+	{
+		EShaderPlatform OverrideShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(*ShaderPlatformName);
+		if (OverrideShaderPlatform != SP_NumPlatforms)
+		{
+			if (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(OverrideShaderPlatform))
+			{
+				FString DeviceProfileName;
+				FString FriendlyDeviceProfilePreviewName = FDataDrivenShaderPlatformInfo::GetFriendlyName(OverrideShaderPlatform).ToString();
+				// If we are overriding the DeviceProfile, append the DP name to the RHIName.
+				if(FParse::Value(FCommandLine::Get(), TEXT("dp.Override="), DeviceProfileName))
+				{
+					FriendlyDeviceProfilePreviewName += TEXT(" DeviceProfile: ") + DeviceProfileName;
+				}
+				RHIName = FText::FromName(FName(FriendlyDeviceProfilePreviewName));
+			}
+		}
+	}
+#endif
+	Args.Add( TEXT("RHIName"), RHIName);
 	Args.Add( TEXT("BuildConfiguration"), FText::FromString(LexToString(FApp::GetBuildConfiguration()) ) );
 
 	/************************************************************************/
@@ -568,8 +574,8 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 	if (FParse::Value(FCommandLine::Get(), TEXT("SAVEWINPOS="), SaveWinPos) && SaveWinPos > 0)
 	{
 		// Note GameUserSettings is not instantiated here yet, so we need to read directly from the configs
-		FString ScriptEngineCategory = TEXT("/Script/Engine.Engine");
-		FString GameUserSettingsCategory = TEXT("/Script/Engine.GameUserSettings");
+		FString ScriptEngineCategory = "/Script/Engine.Engine";
+		FString GameUserSettingsCategory = "/Script/Engine.GameUserSettings";
 		GConfig->GetString(*ScriptEngineCategory, TEXT("GameUserSettingsClassName"), GameUserSettingsCategory, GEngineIni);
 
 		// Backwards compatibility for the move from a single saved window position to an array to handle multiple instances.
@@ -600,7 +606,7 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 				}
 				else
 				{
-					UE_LOG(LogEngine, Warning, TEXT("Saved position for SaveWinPos=%d invalid, ignoring."), SaveWinPos);
+					UE_LOGF(LogEngine, Warning, "Saved position for SaveWinPos=%d invalid, ignoring.", SaveWinPos);
 				}
 			}
 		}
@@ -628,19 +634,45 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 		MaxWindowHeight = FMath::Max(DisplayMetrics.VirtualDisplayRect.Bottom - DisplayMetrics.VirtualDisplayRect.Top, ResY);
 	}
 
-	static FWindowStyle BorderlessStyle = FWindowStyle::GetDefault();
-	BorderlessStyle
-		.SetActiveTitleBrush(FSlateNoResource())
-		.SetInactiveTitleBrush(FSlateNoResource())
-		.SetFlashTitleBrush(FSlateNoResource())
-		.SetOutlineBrush(FSlateNoResource())
-		.SetBorderBrush(FSlateNoResource())
-		.SetBackgroundBrush(FSlateNoResource())
-		.SetChildBackgroundBrush(FSlateNoResource());
+	if ((MonitorIndex != -1) && (AutoCenterType == EAutoCenter::PrimaryWorkArea))
+	{
+		FDisplayMetrics DisplayMetrics;
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().GetInitialDisplayMetrics(DisplayMetrics);
+		}
+		else
+		{
+			FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
+		}
+
+		if (DisplayMetrics.MonitorInfo.IsValidIndex(MonitorIndex))
+		{
+			AutoCenterType = EAutoCenter::None;
+			WinX = DisplayMetrics.MonitorInfo[MonitorIndex].WorkArea.Left;
+			WinY = DisplayMetrics.MonitorInfo[MonitorIndex].WorkArea.Top;
+
+			if (WindowMode == EWindowMode::Windowed)
+			{
+				const FPlatformRect& WorkArea = DisplayMetrics.MonitorInfo[MonitorIndex].WorkArea;
+				const int32 WorkWidth = WorkArea.Right - WorkArea.Left;
+				const int32 WorkHeight = WorkArea.Bottom - WorkArea.Top;
+
+				if (ResX < WorkWidth)
+				{
+					WinX += (WorkWidth - ResX) / 2;
+				}
+
+				if (ResY < WorkHeight)
+				{
+					WinY += (WorkHeight - ResY) / 2;
+				}
+			}
+		}
+	}
 
 	TSharedRef<SWindow> Window = SNew(SWindow)
-	.Type(EWindowType::GameWindow)
-	.Style(bUseBorderlessWindow ? &BorderlessStyle : &FCoreStyle::Get().GetWidgetStyle<FWindowStyle>("Window"))
+	.Style(bUseBorderlessWindow ? &FWindowStyle::GetBorderless() : &FCoreStyle::Get().GetWidgetStyle<FWindowStyle>("Window"))
 	.ClientSize(FVector2D(ResX, ResY))
 	.AdjustInitialSizeAndPositionForDPIScale(false)
 	.Title(WindowTitle)
@@ -660,13 +692,6 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 	.HasCloseButton(bAllowClose)
 	.SupportsMinimize(bAllowMinimize)
 	.SupportsMaximize(bAllowMaximize);
-#if WITH_EDITOR
-	auto PIEPreviewDeviceModule = FModuleManager::LoadModulePtr<IPIEPreviewDeviceModule>("PIEPreviewDeviceProfileSelector");
-	if (PIEPreviewDeviceModule && FPIEPreviewDeviceModule::IsRequestingPreviewDevice())
-	{
-		Window = PIEPreviewDeviceModule->CreatePIEPreviewDeviceWindow(FVector2D(ResX, ResY), WindowTitle, AutoCenterType, FVector2D(WinX, WinY), MaxWindowWidth, MaxWindowHeight);
-	}
-#endif
 	Window->SetAllowFastUpdate(true);
 
 	const bool bShowImmediately = false;
@@ -695,13 +720,6 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 		Window->ShowWindow();
 	}
 
-#if WITH_EDITOR
-	if (PIEPreviewDeviceModule && FPIEPreviewDeviceModule::IsRequestingPreviewDevice())
-	{
-		PIEPreviewDeviceModule->OnWindowReady(Window);
-	}
-#endif
-
 	// Tick now to force a redraw of the window and ensure correct fullscreen application
 	FSlateApplication::Get().Tick();
 
@@ -726,14 +744,12 @@ void UGameEngine::SwitchGameWindowToUseGameViewport()
 			}
 			else
 			{
-				UE_LOG(LogEngine, Error, TEXT("The Game Viewport Widget is invalid."));
+				UE_LOGF(LogEngine, Error, "The Game Viewport Widget is invalid.");
 			}
 
 			// If Scene Viewport is not valid, the window was closed.
 			if (SceneViewport.IsValid() && FSlateApplication::IsInitialized())
 			{
-				SceneViewport->ResizeFrame((uint32)GSystemResolution.ResX, (uint32)GSystemResolution.ResY, GSystemResolution.WindowMode);
-
 				// Registration of the game viewport to that messages are correctly received.
 				// Could be a re-register, however it's necessary after the window is set.
 				if (GameViewportWidget.IsValid())
@@ -746,12 +762,19 @@ void UGameEngine::SwitchGameWindowToUseGameViewport()
 	}
 }
 
-void UGameEngine::OnGameWindowClosed( const TSharedRef<SWindow>& WindowBeingClosed )
+void UGameEngine::OnGameWindowClosed(const TSharedRef<SWindow>& WindowBeingClosed)
 {
 	FSlateApplication::Get().UnregisterGameViewport();
-	// This will shutdown the game
-	GameViewport->CloseRequested( SceneViewport->GetViewport() );
-	SceneViewport.Reset();
+#if UE_BUILD_SHIPPING || WITH_EDITOR
+	// Hide crash for users but not developers.
+	if (ensure(SceneViewport.IsValid()))
+#endif
+	{
+		// This will shutdown the game
+		GameViewport->CloseRequested(SceneViewport.Get());
+		UnregisterViewport(SceneViewport.ToSharedRef());
+		SceneViewport.Reset();
+	}
 }
 
 void UGameEngine::OnGameWindowMoved_SavePosition(const TSharedRef<SWindow>& WindowBeingMoved, int32 SaveWinPosIndex)
@@ -774,21 +797,11 @@ void UGameEngine::OnGameWindowMoved(const TSharedRef<SWindow>& WindowBeingMoved)
 
 void UGameEngine::RedrawViewports( bool bShouldPresent /*= true*/ )
 {
-	SCOPE_CYCLE_COUNTER(STAT_RedrawViewports);
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ViewportMisc);
 	if ( GameViewport != NULL )
 	{
 		GameViewport->LayoutPlayers();
-		if ( GameViewport->Viewport != NULL )
-		{
-			// Make sure we don't attempt to render a frame in parallel with the loading screen, which might deadlock because of interleaving two different frames.
-			// It could happen because the Game thread invokes RedrawViewports right after blocking loads when the loading thread is still spinning.
-			FSlateRenderer* SlateRenderer = FSlateApplication::Get().GetRenderer();
-			FScopeLock ScopeLock(SlateRenderer->GetResourceCriticalSection());
-
-			GameViewport->Viewport->Draw(bShouldPresent);
-		}
 	}
+	Super::RedrawViewports(bShouldPresent);
 }
 
 void UGameEngine::OnViewportResized(FViewport* Viewport, uint32 Unused)
@@ -850,7 +863,7 @@ void UGameEngine::OnGPUCrash()
 		}
 		else
 		{
-			UE_LOG(LogEngine, Warning, TEXT("Error saving crash screenshot to file: %s"), *ScreenshotPath);
+			UE_LOGF(LogEngine, Warning, "Error saving crash screenshot to file: %ls", *ScreenshotPath);
 		}
 	}
 #endif
@@ -1136,7 +1149,7 @@ public:
 		}
 		else if (FParse::Command(&Cmd, TEXT("DumpEmbedded")))
 		{
-			UE_LOG(LogEngine, Display, TEXT("Embedded state: %s"), *FEmbeddedCommunication::GetDebugInfo());
+			UE_LOGF(LogEngine, Display, "Embedded state: %ls", *FEmbeddedCommunication::GetDebugInfo());
 			return true;
 		}
 		else if (FParse::Command(&Cmd, TEXT("webcall")))
@@ -1182,7 +1195,7 @@ public:
 							}
 
 							// now put whatever string we made into the map
-							Helper.Parameters.Add(It.Key, ValueString);
+							Helper.Parameters.Add(FString(It.Key), ValueString);
 						}
 					}
 
@@ -1242,7 +1255,7 @@ void UGameEngine::Init(IEngineLoop* InEngineLoop)
 		
 		if (GameInstanceClass == nullptr)
 		{
-			UE_LOG(LogEngine, Error, TEXT("Unable to load GameInstance Class '%s'. Falling back to generic UGameInstance."), *GameInstanceClassName.ToString());
+			UE_LOGF(LogEngine, Error, "Unable to load GameInstance Class '%ls'. Falling back to generic UGameInstance.", *GameInstanceClassName.ToString());
 			GameInstanceClass = UGameInstance::StaticClass();
 		}
 
@@ -1287,7 +1300,7 @@ void UGameEngine::Init(IEngineLoop* InEngineLoop)
 		bool bWindowAlreadyExists = GameViewportWindow.IsValid();
 		if (!bWindowAlreadyExists)
 		{
-			UE_LOG(LogEngine, Log, TEXT("GameWindow did not exist.  Was created"));
+			UE_LOGF(LogEngine, Log, "GameWindow did not exist.  Was created");
 			GameViewportWindow = CreateGameWindow();
 		}
 
@@ -1301,14 +1314,14 @@ void UGameEngine::Init(IEngineLoop* InEngineLoop)
 		FString Error;
 		if(ViewportClient->SetupInitialLocalPlayer(Error) == NULL)
 		{
-			UE_LOG(LogEngine, Fatal,TEXT("%s"),*Error);
+			UE_LOGF(LogEngine, Fatal,"%ls",*Error);
 		}
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(BroadcastOnViewPortCreated);
 		UGameViewportClient::OnViewportCreated().Broadcast();
 	}
 
-	UE_LOG(LogInit, Display, TEXT("Game Engine Initialized.") );
+	UE_LOGF(LogInit, Display, "Game Engine Initialized." );
 
 	// for IsInitialized()
 	bIsInitialized = true;
@@ -1317,14 +1330,14 @@ void UGameEngine::Init(IEngineLoop* InEngineLoop)
 void UGameEngine::Start()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UGameEngine::Start);
-	UE_LOG(LogInit, Display, TEXT("Starting Game."));
+	UE_LOGF(LogInit, Display, "Starting Game.");
 
 	GameInstance->StartGameInstance();
 }
 
 void UGameEngine::PreExit()
 {
-	UE_LOG(LogInit, Display, TEXT("PreExit Game."));
+	UE_LOGF(LogInit, Display, "PreExit Game.");
 
 	GetGameUserSettings()->SaveSettings();
 
@@ -1363,6 +1376,18 @@ void UGameEngine::PreExit()
 
 			World->CleanupWorld();
 		}
+		else 
+		{
+			// A world may not be bound to the context in an early shutdown case such as the world failing to load. 
+			// Preserve the call to Shutdown to avoid introducing a different destruction order in an exceptional error 
+			// case.
+			CancelPending(WorldList[WorldIndex]);
+			
+			if (WorldList[WorldIndex].OwningGameInstance != nullptr)
+			{
+				WorldList[WorldIndex].OwningGameInstance->Shutdown();
+			}
+		}
 	}
 
 	Super::PreExit();
@@ -1373,7 +1398,7 @@ void UGameEngine::FinishDestroy()
 	if ( !HasAnyFlags(RF_ClassDefaultObject) )
 	{
 		// Game exit.
-		UE_LOG(LogExit, Log, TEXT("Game engine shut down") );
+		UE_LOGF(LogExit, Log, "Game engine shut down" );
 	}
 
 	Super::FinishDestroy();
@@ -1496,7 +1521,7 @@ bool UGameEngine::Exec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	if( FParse::Command( &Cmd,TEXT("REATTACHCOMPONENTS")) || FParse::Command( &Cmd,TEXT("REREGISTERCOMPONENTS")))
 	{
-		UE_LOG(LogConsoleResponse, Warning, TEXT("Deprectated command! Please use 'Reattach.Components' instead."));
+		UE_LOGF(LogConsoleResponse, Warning, "Deprectated command! Please use 'Reattach.Components' instead.");
 		return true;
 	}
 	else if( FParse::Command( &Cmd,TEXT("EXIT")) || FParse::Command(&Cmd,TEXT("QUIT")))
@@ -1753,16 +1778,16 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 #if (UE_BUILD_SHIPPING && WITH_EDITOR)
 		// End users don't have access to the secure parts of UDN.  Regardless, they won't
 		// need the warning because the game ships with AMD drivers that address the issue.
-		UE_LOG(LogEngine, Fatal,TEXT("Negative delta time!"));
+		UE_LOGF(LogEngine, Fatal,"Negative delta time!");
 #else
 		// Send developers to the support list thread.
-		UE_LOG(LogEngine, Fatal,TEXT("Negative delta time! Please see https://udn.epicgames.com/lists/showpost.php?list=ue3bugs&id=4364"));
+		UE_LOGF(LogEngine, Fatal,"Negative delta time! Please see https://udn.epicgames.com/lists/showpost.php?list=ue3bugs&id=4364");
 #endif
 	}
 
 	if ((GSlowFrameLoggingThreshold > 0.0f) && (DeltaSeconds > GSlowFrameLoggingThreshold))
 	{
-		UE_LOG(LogEngine, Log, TEXT("Slow GT frame detected (GT frame %u, delta time %f s)"), GFrameCounter - 1, DeltaSeconds);
+		UE_LOGF(LogEngine, Log, "Slow GT frame detected (GT frame %llu, delta time %f s)", GFrameCounter - 1, DeltaSeconds);
 	}
 
 	if (IsRunningDedicatedServer())
@@ -1785,21 +1810,14 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	// If all viewports closed, time to exit - unless we're running headless
 	if (GIsClient && (GameViewport == nullptr) && FApp::CanEverRender())
 	{
-		UE_LOG(LogEngine, Log,  TEXT("All Windows Closed") );
+		UE_LOGF(LogEngine, Log,  "All Windows Closed" );
 		FPlatformMisc::RequestExit(false, TEXT("UGameEngine::Tick.ViewportClosed"));
 		return;
 	}
 
-	if (GameViewport != NULL)
-	{
-		// Decide whether to drop high detail because of frame rate.
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_UGameEngine_Tick_SetDropDetail);
-		GameViewport->SetDropDetail(DeltaSeconds);
-	}
-
 #if !UE_SERVER
 	// Media module present?
-	static const FName MediaModuleName(TEXT("Media"));
+	static const FName MediaModuleName("Media");
 	IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>(MediaModuleName);
 	if (MediaModule != nullptr)
 	{
@@ -1883,15 +1901,20 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		if (!IsRunningDedicatedServer() && !IsRunningCommandlet())
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_UGameEngine_Tick_CheckCaptures);
-			// Only update reflection captures in game once all 'always loaded' levels have been loaded
-			// This won't work with actual level streaming though
-			if (Context.World()->AreAlwaysLoadedLevelsLoaded())
-			{
-				const bool bInsideTick = true;
 
-				// Update sky light first because it's considered direct lighting, sky diffuse will be visible in reflection capture indirect specular
-				USkyLightComponent::UpdateSkyCaptureContents(Context.World());
-				UReflectionCaptureComponent::UpdateReflectionCaptureContents(Context.World(), nullptr, false, false, bInsideTick);
+			// Checking AreAlwaysLoadedLevelsLoaded() is quite expensive. Check that we have captures to update first.
+			if (USkyLightComponent::HasSkyCapturesToUpdate() || UReflectionCaptureComponent::HasReflectionCapturesToUpdate())
+			{
+				// Only update reflection captures in game once all 'always loaded' levels have been loaded
+				// This won't work with actual level streaming though
+				if (Context.World()->AreAlwaysLoadedLevelsLoaded())
+				{
+					const bool bInsideTick = true;
+
+					// Update sky light first because it's considered direct lighting, sky diffuse will be visible in reflection capture indirect specular
+					USkyLightComponent::UpdateSkyCaptureContents(Context.World());
+					UReflectionCaptureComponent::UpdateReflectionCaptureContents(Context.World(), nullptr, false, false, bInsideTick);
+				}
 			}
 		}
 
@@ -1906,7 +1929,7 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 			ULocalPlayer* GamePlayer = Context.OwningGameInstance ? Context.OwningGameInstance->GetFirstGamePlayer() : NULL;
 			if( InitialExec && GamePlayer )
 			{
-				UE_LOG(LogEngine, Log, TEXT("Issuing initial cause event passed from URL: %s"), InitialExec);
+				UE_LOGF(LogEngine, Log, "Issuing initial cause event passed from URL: %ls", InitialExec);
 				GamePlayer->Exec( GamePlayer->GetWorld(), *(FString("CAUSEEVENT ") + InitialExec), *GLog );
 			}
 
@@ -2003,6 +2026,8 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 
 	if (bIsRenderingScene && !bRenderingSuspended)
 	{
+		SCOPE_CYCLE_COUNTER(STAT_RedrawViewports);
+		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ViewportMisc);
 		RedrawViewports();
 	}
 
@@ -2030,7 +2055,7 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 			{
 				ENQUEUE_RENDER_COMMAND(SubmitAndBlockUntilGPUIdle_MinimizedRealtime)([](FRHICommandListImmediate& RHICmdList)
 				{
-					RHICmdList.BlockUntilGPUIdle();
+					RHICmdList.SubmitAndBlockUntilGPUIdle();
 				});
 			}
 			else
@@ -2039,18 +2064,15 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 				GetRendererModule().PostRenderAllViewports();
 			}
 		}
-		else if (!GUseUnifiedTimeBudgetForStreaming)
+
+		if (!GUseUnifiedTimeBudgetForStreaming && !GIsServer && WorldList.Num() > 0)
 		{
-			// Still need to call UpdateLevelStreaming() even when not rendering
-			// unless we are using the unified streaming budget
-			if (GameViewport && GameViewport->Viewport)
+			SCOPE_CYCLE_COUNTER(STAT_UpdateLevelStreaming);
+			for (FWorldContext& Context : WorldList)
 			{
-				if (FViewportClient* ViewportClient = GameViewport->Viewport->GetClient())
+				if (Context.World())
 				{
-					if (UWorld* World = ViewportClient->GetWorld())
-					{
-						World->UpdateLevelStreaming();
-					}
+					Context.World()->UpdateLevelStreaming();
 				}
 			}
 		}
@@ -2071,27 +2093,16 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		GameAudioDeviceManager->UpdateActiveAudioDevices(bIsAnyNonPreviewWorldUnpaused);
 	}
 
-	// rendering thread commands
-	{
-		bool bPauseRenderingRealtimeClock = GPauseRenderingRealtimeClock;
-		ENQUEUE_RENDER_COMMAND(TickRenderingTimer)(
-			[bPauseRenderingRealtimeClock, DeltaSeconds](FRHICommandListImmediate& RHICmdList)
-		{
-			if(!bPauseRenderingRealtimeClock)
-			{
-				// Tick the GRenderingRealtimeClock, unless it's paused
-				GRenderingRealtimeClock.Tick(DeltaSeconds);
-			}
-			
-			GRenderTargetPool.TickPoolElements();
-			FRDGBuilder::TickPoolElements();
-			ICustomResourcePool::TickPoolElements(RHICmdList);
-		});
+	ENQUEUE_RENDER_COMMAND(TickPoolElements, LoopTick)([](FRHICommandListImmediate& RHICmdList)
+	{			
+		GRenderTargetPool.TickPoolElements();
+		FRDGBuilder::TickPoolElements();
+		ICustomResourcePool::TickPoolElements(RHICmdList);
+	});
 
-		if (bRenderingSuspended)
-		{
-			GetRendererModule().PerFrameCleanupIfSkipRenderer();
-		}
+	if (bRenderingSuspended)
+	{
+		GetRendererModule().PerFrameCleanupIfSkipRenderer();
 	}
 
 #if WITH_EDITOR

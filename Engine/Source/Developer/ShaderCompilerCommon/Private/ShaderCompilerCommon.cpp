@@ -8,7 +8,6 @@
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Modules/ModuleManager.h"
-#include "HlslccDefinitions.h"
 #include "HAL/FileManager.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -102,7 +101,9 @@ void UE::ShaderCompilerCommon::BuildShaderResourceTable(const FShaderCompilerRes
 
 static bool DoesUniformBufferNeedReflectedMembers(const TMap<FString, FUniformBufferEntry>& UniformBufferMap, FStringView UniformBufferName)
 {
-	if (const FUniformBufferEntry* Entry = UniformBufferMap.FindByHash(GetTypeHash(UniformBufferName), UniformBufferName))
+	FStringView AdjustedUniformBufferName(UE::ShaderCompilerCommon::RemoveConstantBufferPrefix(UniformBufferName));
+
+	if (const FUniformBufferEntry* Entry = UniformBufferMap.FindByHash(GetTypeHash(AdjustedUniformBufferName), AdjustedUniformBufferName))
 	{
 		return EnumHasAnyFlags(Entry->Flags, ERHIUniformBufferFlags::NeedsReflectedMembers);
 	}
@@ -435,21 +436,21 @@ bool UE::ShaderCompilerCommon::ValidatePackedResourceCounts(FShaderCompilerOutpu
 		if (EnumHasAnyFlags(PackedResourceCounts.UsageFlags, EShaderResourceUsageFlags::BindlessResources) && PackedResourceCounts.NumSRVs > 0)
 		{
 			const FString Names = GetAllResourcesOfType(EShaderParameterType::SRV);
-			Output.Errors.Add(FString::Printf(TEXT("Shader is mixing bindless resources with non-bindless resources. %d SRV slots were detected: %s"), PackedResourceCounts.NumSRVs, *Names));
+			Output.AddErrorf(TEXT("Shader is mixing bindless resources with non-bindless resources. %d SRV slots were detected: %s"), PackedResourceCounts.NumSRVs, *Names);
 			Output.bSucceeded = false;
 		}
 
 		if (EnumHasAnyFlags(PackedResourceCounts.UsageFlags, EShaderResourceUsageFlags::BindlessResources) && PackedResourceCounts.NumUAVs > 0)
 		{
 			const FString Names = GetAllResourcesOfType(EShaderParameterType::UAV);
-			Output.Errors.Add(FString::Printf(TEXT("Shader is mixing bindless resources with non-bindless resources. %d UAV slots were detected: %s"), PackedResourceCounts.NumUAVs, *Names));
+			Output.AddErrorf(TEXT("Shader is mixing bindless resources with non-bindless resources. %d UAV slots were detected: %s"), PackedResourceCounts.NumUAVs, *Names);
 			Output.bSucceeded = false;
 		}
 
 		if (EnumHasAnyFlags(PackedResourceCounts.UsageFlags, EShaderResourceUsageFlags::BindlessSamplers) && PackedResourceCounts.NumSamplers > 0)
 		{
 			const FString Names = GetAllResourcesOfType(EShaderParameterType::Sampler);
-			Output.Errors.Add(FString::Printf(TEXT("Shader is mixing bindless samplers with non-bindless samplers. %d sampler slots were detected: %s"), PackedResourceCounts.NumSamplers, *Names));
+			Output.AddErrorf(TEXT("Shader is mixing bindless samplers with non-bindless samplers. %d sampler slots were detected: %s"), PackedResourceCounts.NumSamplers, *Names);
 			Output.bSucceeded = false;
 		}
 	}
@@ -576,8 +577,44 @@ bool UE::ShaderCompilerCommon::RemoveDeadCode(FShaderSource& InOutPreprocessedSh
 	return UE::ShaderCompilerCommon::RemoveDeadCode(InOutPreprocessedShaderSource, RequiredSymbols, OutErrors);
 }
 
+inline bool IsDescriptorRangeParameter(const FShaderParameterParser& ShaderParameterParser, FStringView MemberName)
+{
+	if (const FShaderParameterParser::FParsedShaderParameter* ParsedParameter = ShaderParameterParser.FindParameterInfosUnsafe(MemberName))
+	{
+		return (ParsedParameter->BaseType == UBMT_DESCRIPTOR_RANGE);
+	}
+	return false;
+}
+
 void HandleReflectedGlobalConstantBufferMember(
-	const FString& InMemberName,
+	const FShaderCompilerInput& Input,
+	const FShaderParameterParser& ShaderParameterParser,
+	FStringView InMemberName,
+	uint32 ConstantBufferIndex,
+	int32 ReflectionOffset,
+	int32 ReflectionSize,
+	FShaderCompilerOutput& Output
+)
+{
+	FStringView MemberName = InMemberName;
+	EShaderParameterType ParameterType = FShaderParameterParser::ParseAndRemoveBindlessParameterPrefix(MemberName);
+
+	if (ParameterType == EShaderParameterType::LooseData && IsDescriptorRangeParameter(ShaderParameterParser, MemberName))
+	{
+		ParameterType = EShaderParameterType::DescriptorRange;
+	}
+
+	Output.ParameterMap.AddParameterAllocation(
+		MemberName,
+		ConstantBufferIndex,
+		ReflectionOffset,
+		ReflectionSize,
+		ParameterType
+	);
+}
+
+void HandleReflectedGlobalConstantBufferMember(
+	FStringView InMemberName,
 	uint32 ConstantBufferIndex,
 	int32 ReflectionOffset,
 	int32 ReflectionSize,
@@ -597,6 +634,7 @@ void HandleReflectedGlobalConstantBufferMember(
 }
 
 void HandleReflectedUniformBufferConstantBufferMember(
+	const FShaderCompilerInput& Input,
 	EUniformBufferMemberReflectionReason Reason,
 	FStringView UniformBufferName,
 	int32 UniformBufferSlot,
@@ -615,6 +653,18 @@ void HandleReflectedUniformBufferConstantBufferMember(
 		bAdd |= (ParameterType != EShaderParameterType::LooseData);
 	}
 
+	if (EnumHasAnyFlags(Reason, EUniformBufferMemberReflectionReason::MaterialUBBindError))
+	{
+#define SVARG(N) N.Len(), N.GetData()
+		Output.AddErrorf(TEXT("%s: Unauthorized to use %.*s from %.*s at frequency %s"),
+			*Input.GenerateShaderName(),
+			SVARG(InMemberName),
+			SVARG(UniformBufferName),
+			GetShaderFrequencyString(Output.Target.GetFrequency()));
+#undef SVARG
+		Output.bSucceeded = false;
+	}
+
 	if (bAdd)
 	{
 		Output.ParameterMap.AddParameterAllocation(
@@ -630,7 +680,7 @@ void HandleReflectedUniformBufferConstantBufferMember(
 void HandleReflectedRootConstantBufferMember(
 	const FShaderCompilerInput& Input,
 	const FShaderParameterParser& ShaderParameterParser,
-	const FString& InMemberName,
+	FStringView InMemberName,
 	int32 ReflectionOffset,
 	int32 ReflectionSize,
 	FShaderCompilerOutput& Output
@@ -639,8 +689,14 @@ void HandleReflectedRootConstantBufferMember(
 	ShaderParameterParser.ValidateShaderParameterType(Input, InMemberName, ReflectionOffset, ReflectionSize, Output);
 
 	FStringView MemberName = InMemberName;
-	const EShaderParameterType ParameterType = FShaderParameterParser::ParseAndRemoveBindlessParameterPrefix(MemberName);
+	EShaderParameterType ParameterType = FShaderParameterParser::ParseAndRemoveBindlessParameterPrefix(MemberName);
 
+	if (ParameterType == EShaderParameterType::LooseData && IsDescriptorRangeParameter(ShaderParameterParser, MemberName))
+	{
+		ParameterType = EShaderParameterType::DescriptorRange;
+	}
+
+	// Root constant buffer members only need reflection when they are specific to resources
 	if (ParameterType != EShaderParameterType::LooseData)
 	{
 		Output.ParameterMap.AddParameterAllocation(
@@ -666,15 +722,34 @@ void HandleReflectedRootConstantBuffer(
 		EShaderParameterType::LooseData);
 }
 
+bool VerifyBoundUniform(const FShaderCompilerInput& Input, FStringView UniformBufferName)
+{
+	EShaderFrequency ShaderFrequency = Input.Target.GetFrequency();
+	bool bUsesMaterialVSUB = (ShaderFrequency == SF_Vertex || ShaderFrequency == SF_Mesh);
+	if (!bUsesMaterialVSUB)
+	{
+		bUsesMaterialVSUB = Input.Environment.GetCompileArgument(TEXT("SHADER_USES_ONLY_VERTEX_DATA"), false) && Input.Environment.GetCompileArgument(TEXT("SHADER_SUPPORTS_MATERIAL_VS_UB"), false);
+	}
+
+	const TArray<FString>& DisallowedUniformBufferNames = (bUsesMaterialVSUB) ? Input.VSDisallowedUniformBufferNames : Input.NonVSDisallowedUniformBufferNames;
+	if (DisallowedUniformBufferNames.Contains(UniformBufferName))
+	{
+		return false;
+	}
+
+	return true;
+}
+
 void HandleReflectedUniformBuffer(
-	const FString& UniformBufferName,
+	const FShaderCompilerInput& Input,
+	FStringView UniformBufferName,
 	int32 ReflectionSlot,
 	int32 BaseIndex,
 	int32 BufferSize,
 	FShaderCompilerOutput& CompilerOutput
 )
 {
-	FString AdjustedUniformBufferName(UE::ShaderCompilerCommon::RemoveConstantBufferPrefix(UniformBufferName));
+	FStringView AdjustedUniformBufferName(UE::ShaderCompilerCommon::RemoveConstantBufferPrefix(UniformBufferName));
 
 	CompilerOutput.ParameterMap.AddParameterAllocation(
 		AdjustedUniformBufferName,
@@ -683,6 +758,21 @@ void HandleReflectedUniformBuffer(
 		BufferSize,
 		EShaderParameterType::UniformBuffer
 	);
+
+	if (!VerifyBoundUniform(Input, AdjustedUniformBufferName))
+	{
+#define SVARG(N) N.Len(), N.GetData()
+		FString ErrorMessage = FString::Printf(TEXT("%s: Unauthorized to use from %.*s at frequency %s"), 
+			*Input.GenerateShaderName(),
+			SVARG(AdjustedUniformBufferName),
+			GetShaderFrequencyString(CompilerOutput.Target.GetFrequency()));
+#undef SVARG
+
+		FShaderCompilerError Error(MoveTemp(ErrorMessage));
+		CompilerOutput.Errors.Add(Error);
+		CompilerOutput.bSucceeded = false;
+	}
+
 }
 
 EUniformBufferMemberReflectionReason ShouldReflectUniformBufferMembers(const FShaderCompilerInput& Input, FStringView UniformBufferName)
@@ -699,11 +789,16 @@ EUniformBufferMemberReflectionReason ShouldReflectUniformBufferMembers(const FSh
 		Reason |= EUniformBufferMemberReflectionReason::NeedsReflection;
 	}
 
+	if (!VerifyBoundUniform(Input, UniformBufferName))
+	{
+		Reason |= EUniformBufferMemberReflectionReason::MaterialUBBindError;
+	}
+
 	return Reason;
 }
 
 void HandleReflectedShaderResource(
-	const FString& ResourceName,
+	FStringView ResourceName,
 	int32 BindOffset,
 	int32 ReflectionSlot,
 	int32 BindCount,
@@ -721,7 +816,7 @@ void HandleReflectedShaderResource(
 
 void UpdateStructuredBufferStride(
 	const FShaderCompilerInput& Input,
-	const FString& ResourceName,
+	FStringView ResourceName,
 	uint16 BindPoint,
 	uint16 Stride,
 	FShaderCompilerOutput& CompilerOutput
@@ -733,7 +828,13 @@ void UpdateStructuredBufferStride(
 	}
 	else
 	{
-		FString ErrorMessage = FString::Printf(TEXT("%s: Failed to set stride on parameter %s: Bind point %d, Stride %d"), *Input.GenerateShaderName(), *ResourceName, BindPoint, Stride);
+		FString ErrorMessage =
+			FString::Printf(TEXT("%s: Failed to set stride on parameter %.*s: Bind point %d, Stride %d"),
+				*Input.GenerateShaderName(),
+				ResourceName.Len(), ResourceName.GetData(),
+				BindPoint,
+				Stride
+			);
 		CompilerOutput.Errors.Add(FShaderCompilerError(*ErrorMessage));
 	}
 }
@@ -769,7 +870,7 @@ void AddShaderValidationUBSize(uint16 BindPoint,
 }
  
 void HandleReflectedShaderUAV(
-	const FString& UAVName,
+	FStringView UAVName,
 	int32 BindOffset,
 	int32 ReflectionSlot,
 	int32 BindCount,
@@ -786,7 +887,7 @@ void HandleReflectedShaderUAV(
 }
 
 void HandleReflectedShaderSampler(
-	const FString& SamplerName,
+	FStringView SamplerName,
 	int32 BindOffset,
 	int32 ReflectionSlot,
 	int32 BindCount,
@@ -819,17 +920,17 @@ void AddNoteToDisplayShaderParameterStructureOnCppSide(
 void AddUnboundShaderParameterError(
 	const FShaderCompilerInput& CompilerInput,
 	const FShaderParameterParser& ShaderParameterParser,
-	const FString& ParameterBindingName,
+	FStringView ParameterBindingName,
 	FShaderCompilerOutput& CompilerOutput)
 {
 	check(CompilerInput.RootParametersStructure);
 
 	const FShaderParameterParser::FParsedShaderParameter& Member = ShaderParameterParser.FindParameterInfos(ParameterBindingName);
-	check(!Member.bIsBindable);
+	check(!EnumHasAnyFlags(Member.Flags, EParsedShaderParameterFlags::WasInRootParameters));
 
 	FShaderCompilerError Error(FString::Printf(
-		TEXT("Error: Shader parameter %s could not be bound to %s's shader parameter structure %s."),
-		*ParameterBindingName,
+		TEXT("Error: Shader parameter %.*s could not be bound to %s's shader parameter structure %s."),
+		ParameterBindingName.Len(), ParameterBindingName.GetData(),
 		*CompilerInput.ShaderName,
 		CompilerInput.RootParametersStructure->GetStructTypeName()));
 	ShaderParameterParser.GetParameterFileAndLine(Member, Error.ErrorVirtualFilePath, Error.ErrorLineString);
@@ -952,10 +1053,10 @@ const FShaderSource::CharType* ParseUniformBufferDefinition(const FShaderSource:
 		if (NextSeparator < NextSemicolon)
 		{
 			const FShaderSource::CharType* StructStart = CurrentParseStart;
-			const FShaderSource::CharType* StructEnd = NextSeparator - 1;
+			const FShaderSource::CharType* StructEnd = NextSeparator;
 
 			const FShaderSource::CharType* GlobalStart = NextSeparator + 1;
-			const FShaderSource::CharType* GlobalEnd = NextSemicolon - 1;
+			const FShaderSource::CharType* GlobalEnd = NextSemicolon;
 
 			while (IsSpaceOrTabOrEOL(*StructStart))
 			{
@@ -973,7 +1074,7 @@ const FShaderSource::CharType* ParseUniformBufferDefinition(const FShaderSource:
 			FShaderSource::FViewType GlobalName(GlobalStart, GlobalEnd - GlobalStart);
 
 			// Avoid unnecessary conversions
-			if (StructName.Len() == GlobalName.Len() && FShaderSource::FCStringType::Strncmp(StructName.GetData(), GlobalName.GetData(), StructName.Len()) != 0)
+			if (StructName.Len() != GlobalName.Len() || FShaderSource::FCStringType::Strncmp(StructName.GetData(), GlobalName.GetData(), StructName.Len()) != 0)
 			{
 				FUniformBufferMemberInfoNew NewMemberInfo;
 				NewMemberInfo.NameAsStructMember = StructName;
@@ -1441,25 +1542,29 @@ void CleanupUniformBufferCode(const FShaderCompilerEnvironment& Environment, FSh
 
 	} while (bUniformBufferFound);
 
-	// Compact commented out uniform buffers out of the output source.  This costs around 10x less to do here than later in the minifier.  Note that
-	// it's not necessary to add a line directive to fix up line numbers because uniform buffer declarations are always in generated files, and there
-	// will be a line directive already there for the transition from the generated file back to whatever file included it.  The destination offset
-	// for the first move is the start of the first uniform buffer declaration we are overwriting, then advances as characters are copied.
-	int32 DestOffset = UniformBufferSpans.Num() ? UniformBufferSpans[0].Offset : PreprocessedShaderSource.Len();
-
-	for (int32 SpanIndex = 0; SpanIndex < UniformBufferSpans.Num(); SpanIndex++)
+	// Uncomment this if to keep the UniformBuffer{} definitions in the preprocessed code.
+	//if (false)
 	{
-		// The source code we are compacting down is from the end of one span to the start of the next span, or end of the string.
-		// We do not need to account for null terminator as the ShrinkToLen call below will null terminate for us.
-		int32 SourceOffset = UniformBufferSpans[SpanIndex].Offset + UniformBufferSpans[SpanIndex].Length;
-		int32 MoveCount = (SpanIndex < UniformBufferSpans.Num() - 1 ? UniformBufferSpans[SpanIndex + 1].Offset : PreprocessedShaderSource.Len()) - SourceOffset;
+		// Compact commented out uniform buffers out of the output source.  This costs around 10x less to do here than later in the minifier.  Note that
+		// it's not necessary to add a line directive to fix up line numbers because uniform buffer declarations are always in generated files, and there
+		// will be a line directive already there for the transition from the generated file back to whatever file included it.  The destination offset
+		// for the first move is the start of the first uniform buffer declaration we are overwriting, then advances as characters are copied.
+		int32 DestOffset = UniformBufferSpans.Num() ? UniformBufferSpans[0].Offset : PreprocessedShaderSource.Len();
 
-		check(DestOffset >= 0 && DestOffset < SourceOffset && SourceOffset + MoveCount <= PreprocessedShaderSource.Len());
+		for (int32 SpanIndex = 0; SpanIndex < UniformBufferSpans.Num(); SpanIndex++)
+		{
+			// The source code we are compacting down is from the end of one span to the start of the next span, or end of the string.
+			// We do not need to account for null terminator as the ShrinkToLen call below will null terminate for us.
+			int32 SourceOffset = UniformBufferSpans[SpanIndex].Offset + UniformBufferSpans[SpanIndex].Length;
+			int32 MoveCount = (SpanIndex < UniformBufferSpans.Num() - 1 ? UniformBufferSpans[SpanIndex + 1].Offset : PreprocessedShaderSource.Len()) - SourceOffset;
 
-		memmove(SourceStart + DestOffset, SourceStart + SourceOffset, MoveCount * sizeof(FShaderSource::CharType));
-		DestOffset += MoveCount;
+			check(DestOffset >= 0 && DestOffset < SourceOffset && SourceOffset + MoveCount <= PreprocessedShaderSource.Len());
+
+			memmove(SourceStart + DestOffset, SourceStart + SourceOffset, MoveCount * sizeof(FShaderSource::CharType));
+			DestOffset += MoveCount;
+		}
+		PreprocessedShaderSource.ShrinkToLen(DestOffset, EAllowShrinking::No);
 	}
-	PreprocessedShaderSource.ShrinkToLen(DestOffset, EAllowShrinking::No);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2054,11 +2159,6 @@ namespace UE::ShaderCompilerCommon
 		Ctx.DebugSourceFiles.Add({ Input.Target.GetFrequency(), MoveTemp(DebugSourcePath) });
 	}
 
-	void DumpDebugShaderData(const FShaderCompilerInput& Input, const FString& PreprocessedSource, const FDebugShaderDataOptions& Options)
-	{
-		// deprecated
-	}
-
 	void FBaseShaderFormat::OutputDebugDataMinimal(const FShaderCompilerInput& Input, FShaderDebugDataContext& Ctx) const
 	{
 		const FStringView FailedSourceStr = TEXTVIEW(R"(
@@ -2286,7 +2386,7 @@ static void DumpDebugShaderDisassembled(const FShaderCompilerInput& Input, Cross
 		TArray<ANSICHAR> AssemblyText;
 		if (CrossCompiler::FShaderConductorContext::Disassemble(Language, InData, InDataByteSize, AssemblyText))
 		{
-			// Assembly text contains NUL terminator, so text lenght is |array|-1
+			// Assembly text contains NUL terminator, so text length is |array|-1
 			DumpDebugShaderText(Input, AssemblyText.GetData(), AssemblyText.Num() - 1, FileExtension);
 		}
 	}
@@ -2494,7 +2594,7 @@ namespace CrossCompiler
 				}
 			
 				//#todo-rco: Need a log here
-				//UE_LOG(ShaderCompilerCommon, Warning, TEXT("Invalid char '%c'"), *ShaderSource);
+				//UE_LOGF(ShaderCompilerCommon, Warning, "Invalid char '%c'", *ShaderSource);
 				return false;
 			}
 		}
@@ -2610,7 +2710,7 @@ namespace CrossCompiler
 				}
 
 				//#todo-rco: Need a log here
-				//UE_LOG(ShaderCompilerCommon, Warning, TEXT("Invalid char '%c'"), *ShaderSource);
+				//UE_LOGF(ShaderCompilerCommon, Warning, "Invalid char '%c'", *ShaderSource);
 				return false;
 			}
 		}
@@ -2697,7 +2797,7 @@ namespace CrossCompiler
 				}
 
 				//#todo-rco: Need a log here
-				//UE_LOG(ShaderCompilerCommon, Warning, TEXT("Invalid char '%c'"), *ShaderSource);
+				//UE_LOGF(ShaderCompilerCommon, Warning, "Invalid char '%c'", *ShaderSource);
 				return false;
 			}
 
@@ -2799,7 +2899,7 @@ namespace CrossCompiler
 				}
 
 				//#todo-rco: Need a log here
-				//UE_LOG(ShaderCompilerCommon, Warning, TEXT("Invalid char '%c'"), *ShaderSource);
+				//UE_LOGF(ShaderCompilerCommon, Warning, "Invalid char '%c'", *ShaderSource);
 				return false;
 			}
 		}
@@ -2857,7 +2957,7 @@ namespace CrossCompiler
 				}
 
 				//#todo-rco: Need a log here
-				//UE_LOG(ShaderCompilerCommon, Warning, TEXT("Invalid char '%c'"), *ShaderSource);
+				//UE_LOGF(ShaderCompilerCommon, Warning, "Invalid char '%c'", *ShaderSource);
 				return false;
 			}
 		}
@@ -2898,7 +2998,7 @@ namespace CrossCompiler
 				}
 
 				//#todo-rco: Need a log here
-				//UE_LOG(ShaderCompilerCommon, Warning, TEXT("Invalid char '%c'"), *ShaderSource);
+				//UE_LOGF(ShaderCompilerCommon, Warning, "Invalid char '%c'", *ShaderSource);
 				return false;
 			}
 		}
@@ -3065,7 +3165,7 @@ namespace CrossCompiler
 			}
 
 			//#todo-rco: Need a log here
-			//UE_LOG(ShaderCompilerCommon, Warning, TEXT("Invalid char '%c'"), *ShaderSource);
+			//UE_LOGF(ShaderCompilerCommon, Warning, "Invalid char '%c'", *ShaderSource);
 			return false;
 		}
 
@@ -3148,7 +3248,7 @@ namespace CrossCompiler
 			}
 
 			//#todo-rco: Need a log here
-			//UE_LOG(ShaderCompilerCommon, Warning, TEXT("Invalid char '%c'"), *ShaderSource);
+			//UE_LOGF(ShaderCompilerCommon, Warning, "Invalid char '%c'", *ShaderSource);
 			return false;
 		}
 

@@ -112,12 +112,6 @@ namespace UE
 		bool HasAPI(FName SchemaIdentifier) const;
 		bool HasAPI(FName SchemaIdentifier, FName InstanceName) const;
 
-		UE_DEPRECATED(
-			5.3,
-			"Please use the one FName overload for single apply API schemas, or the two FName overload for multiple apply API schemas."
-		)
-		bool HasAPI(FName SchemaType, TOptional<FName> InstanceName) const;
-
 		bool CanApplyAPI(FName SchemaIdentifier, FString* OutWhyNot = nullptr) const;
 		bool CanApplyAPI(FName SchemaIdentifier, FName InstanceName, FString* OutWhyNot = nullptr) const;
 
@@ -148,8 +142,6 @@ namespace UE
 
 		FUsdPayloads GetPayloads() const;
 		bool HasAuthoredPayloads() const;
-		UE_DEPRECATED(5.3, "Please use HasAuthoredPayloads() instead.")
-		bool HasPayload() const;
 		bool IsLoaded() const;
 		void Load(EUsdLoadPolicy Policy = EUsdLoadPolicy::UsdLoadWithDescendants);
 		void Unload();

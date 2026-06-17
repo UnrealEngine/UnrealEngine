@@ -519,7 +519,7 @@ bool FPolygroupsGenerator::FindSourceMeshPolygonPolygroups(
 
 			QuadAdjacencyWeight *= 1.1;
 
-			//UE_LOG(LogTemp, Warning, TEXT("Found %d quads, have %d tris remaining, %d isolated tris, %d isolated-adjacent quads"), FoundQuads.Num(), RemainingTriangles, NumIsolated, (FoundQuads.Num() - LastRoundQuads.Num()));
+			//UE_LOGF(LogTemp, Warning, "Found %d quads, have %d tris remaining, %d isolated tris, %d isolated-adjacent quads", FoundQuads.Num(), RemainingTriangles, NumIsolated, (FoundQuads.Num() - LastRoundQuads.Num()));
 		}
 #endif
 	}

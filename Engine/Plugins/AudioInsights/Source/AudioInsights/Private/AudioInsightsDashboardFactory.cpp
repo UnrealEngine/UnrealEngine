@@ -1,16 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "AudioInsightsDashboardFactory.h"
 
+#include "AudioInsightsComponent.h"
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
+#include "Cache/AudioInsightsCacheManager.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "IAudioInsightsModuleInterface.h"
 #include "Internationalization/Text.h"
+#include "Messages/BookmarkTraceMessages.h"
+#include "ProfilingDebugging/MiscTrace.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SSeparator.h"
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
@@ -27,8 +33,13 @@ namespace UE::Audio::Insights
 		static const FText EnableThemNowText = LOCTEXT("AudioDashboard_EnableNowText", "Enable them now?");
 		static const FText TraceControllerUnavailabledWarning = LOCTEXT("AudioDashboard_TraceControllerUnavailableWarning", "The Trace Controller API is currently unavailable.");
 		static const FText TryEnablingMessagingText = LOCTEXT("AudioDashboard_TryEnablingMessagingText", "Make sure you have launched this package with the -Messaging command line argument.");
-		static const FText SaveSnapshotText = LOCTEXT("AudioDashboard_SnapshotButton_Text", "Save Snapshot");
-		static const FText SaveSnapshotTooltipText = LOCTEXT("AudioDashboard_SnapshotButton_TooltipText", "Saves a snapshot of the most recent trace data to a .utrace file. By default snapshots are limited to 4MB and can be accessed in Unreal Insights. To specify a custom snapshot size (in MB) launch the game executable with the -tracetailmb=<size> option.");
+		static const FText SaveCacheSnapshotText = LOCTEXT("AudioDashboard_SaveCacheSnapshotButton_Text", "Save Cache Snapshot");
+		static const FText SaveCacheSnapshotTooltipText = LOCTEXT("AudioDashboard_SaveCacheSnapshotButton_TooltipText", "Saves a snapshot of the Audio Insights cached data to a .utrace file containing only audio trace events.");
+		static const FText SaveBookmarkText = LOCTEXT("AudioDashboard_BookmarkButton_Text", "Save Bookmark");
+		static const FText SaveBookmarkTooltipText = LOCTEXT("AudioDashboard_BookmarkButton_TooltipText", "Creates an 'Audio Insights' bookmark at the current cache timestamp.");
+		static const FText BookmarkLabelText = LOCTEXT("AudioDashboard_BookmarkLabelTitle_Text", "Audio Insights Bookmark");
+
+		static const FText DocumentationTooltipText = LOCTEXT("AudioDashboard_Documentation_TooltipText", "Opens Audio Insights documentation.");
 	}
 
 	::Audio::FDeviceId FDashboardFactory::GetDeviceId() const
@@ -44,6 +55,8 @@ namespace UE::Audio::Insights
 			.TabRole(ETabRole::NomadTab);
 
 		DashboardTabManager = FGlobalTabmanager::Get()->NewTabManager(DockTab);
+
+		ToolbarWidgets = MakeShared<FToolbarWidgets>();
 
 		TabLayout = GetDefaultTabLayout();
 
@@ -101,6 +114,7 @@ namespace UE::Audio::Insights
 		DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([this](TSharedRef<SDockTab> TabClosed)
 		{
 			UnregisterTabSpawners();
+			ToolbarWidgets.Reset();
 		}));
 
 		return DockTab;
@@ -143,25 +157,27 @@ namespace UE::Audio::Insights
 					const FName& FactoryName = KVP.Key;
 					const TSharedPtr<IDashboardViewFactory>& Factory = KVP.Value;
 
-					MenuBuilder.AddMenuEntry(Factory->GetDisplayName(),
+					MenuBuilder.AddMenuEntry(
+						Factory->GetDisplayName(),
 						FText::GetEmpty(),
-						FSlateStyle::Get().CreateIcon(Factory->GetIcon().GetStyleName()),
+						Factory->GetIcon(),
 						FUIAction(FExecuteAction::CreateLambda([this, FactoryName]()
 						{
 							if (DashboardTabManager.IsValid())
 							{
-								if (TSharedPtr<SDockTab> ViewportTab = DashboardTabManager->FindExistingLiveTab(FactoryName);
-									!ViewportTab.IsValid())
-								{
-									DashboardTabManager->TryInvokeTab(FactoryName);
+								const TSharedPtr<SDockTab> ViewportTab = DashboardTabManager->FindExistingLiveTab(FactoryName);
 
-									if (TSharedPtr<SDockTab> InvokedOutputMeterTab = DashboardTabManager->TryInvokeTab(FactoryName);
-										InvokedOutputMeterTab.IsValid() && DashboardViewFactories[FactoryName].IsValid())
+								if (!ViewportTab.IsValid())
+								{
+									const TSharedPtr<SDockTab> InvokedTab = DashboardTabManager->TryInvokeTab(FactoryName);
+
+									if (InvokedTab.IsValid() && DashboardViewFactories[FactoryName].IsValid())
 									{
-										if (const EDefaultDashboardTabStack DefaultTabStack = DashboardViewFactories[FactoryName]->GetDefaultTabStack();
-											DefaultTabStack == EDefaultDashboardTabStack::AudioAnalyzerRack)
+										const EDefaultDashboardTabStack DefaultTabStack = DashboardViewFactories[FactoryName]->GetDefaultTabStack();
+
+										if (DefaultTabStack == EDefaultDashboardTabStack::OutputMetering)
 										{
-											InvokedOutputMeterTab->SetParentDockTabStackTabWellHidden(true);
+											InvokedTab->SetParentDockTabStackTabWellHidden(true);
 										}
 									}
 								}
@@ -197,29 +213,216 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SWidget> FDashboardFactory::MakeMainToolbarWidget()
 	{
-		return SNew(SHorizontalBox)
-			// Save snapshot button
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			.Padding(12.0f, 0.0f, 0.0f, 0.0f)
+		return SNew(SVerticalBox)
+			// Top row: Snapshot, bookmark
+			+ SVerticalBox::Slot()
+			.AutoHeight()
 			[
-				MakeSnapshotButtonWidget()
+				SNew(SHorizontalBox)
+				// Save cache snapshot button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(12.0f, 0.0f, 0.0f, 0.0f)
+				[
+					MakeCacheSnapshotButtonWidget()
+				]
+				// Bookmark button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+				[
+					MakeBookmarkButtonWidget()
+				]
+
+				// Documentation
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.Padding(12.0f, 0.0f, 0.0f, 0.0f)
+				.HAlign(HAlign_Right)
+				[
+					CreateDocumentationButtonWidget()
+				]
+			]
+			// Bottom row: Cache controls
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				// Cache label
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(28.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheLabelWidget()
+				]
+				// Cache control: Pause button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(30.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCachePauseButtonWidget()
+				]
+				// Stop cache button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(1.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheStopButtonWidget()
+				]
+				// Resume cache button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(1.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheResumeButtonWidget()
+				]
+				// Current timestamp
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheCurrentTimestampWidget()
+				]
+				// Follow button
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheFollowButtonWidget()
+				]
+				// Begin timestamp
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheBeginTimestampWidget()
+				]
+				// Nudge back
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheNudgeBackButtonWidget()
+				]
+				// Timeline ruler
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.FillWidth(1.0f)
+				.Padding(4.0f, 0.0f, 4.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheTimelineRulerWidget()
+				]
+				// Nudge forward
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheNudgeForwardButtonWidget()
+				]
+				// End timestamp
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheEndTimestampWidget()
+				]
+				// Separator
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(8.0f, 0.0f, 8.0f, 0.0f)
+				[
+					SNew(SBox)
+					.HeightOverride(22.0f)
+					[
+						SNew(SSeparator)
+						.Orientation(Orient_Vertical)
+						.Thickness(3.0f)
+					]
+				]
+				// Cache size and duration
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheSizeAndDurationWidget()
+				]
+				// Cache settings
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.HAlign(HAlign_Right)
+				[
+					ToolbarWidgets->MakeCacheSettingsButtonWidget()
+				]
 			];
 	}
 
-	TSharedRef<SWidget> FDashboardFactory::MakeSnapshotButtonWidget()
+	TSharedRef<SWidget> FDashboardFactory::CreateDocumentationButtonWidget()
 	{
 		using namespace DashboardFactoryPrivate;
 
 		return SNew(SButton)
 			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
-			.ToolTipText(SaveSnapshotTooltipText)
+			.ToolTipText(DocumentationTooltipText)
+			.OnClicked_Lambda([]()
+			{
+				// Note: Intentionally using this URL to resolve to the latest Audio Insights documentation
+				// Found that using the Documentation module not only is not available in standalone, but was also resolving to the incorrect engine version
+				FPlatformProcess::LaunchURL(TEXT("https://dev.epicgames.com/documentation/unreal-engine/audio-insights-in-unreal-engine"), nullptr, nullptr);
+				return FReply::Handled();
+			})
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(5.0, 0.0f)
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Documentation"))
+					.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FDashboardFactory::MakeCacheSnapshotButtonWidget()
+	{
+		using namespace DashboardFactoryPrivate;
+
+		return SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+			.ToolTipText(SaveCacheSnapshotTooltipText)
+#if !WITH_EDITOR
+			.IsEnabled_Lambda([]()
+			{
+				return IAudioInsightsModule::IsLiveSession();
+			})
+#endif // !WITH_EDITOR
 			.OnClicked_Lambda([]()
 			{
 				FTraceModule& AudioInsightsTraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
-				AudioInsightsTraceModule.SaveTraceSnapshot();
+				AudioInsightsTraceModule.SaveCacheSnapshot();
 
 				return FReply::Handled();
 			})
@@ -228,16 +431,16 @@ namespace UE::Audio::Insights
 				.HeightOverride(16.0f)
 				[
 					SNew(SHorizontalBox)
-					// Trace snapshot icon
+					// Save cache snapshot icon
 					+ SHorizontalBox::Slot()
 					.VAlign(VAlign_Center)
 					.AutoWidth()
 					[
 						SNew(SImage)
-						.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Trace.Snapshot"))
+						.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Trace.CacheSnapshot"))
 						.ColorAndOpacity(FSlateColor::UseForeground())
 					]
-					// Trace snapshot text
+					// Save cache snapshot text
 					+ SHorizontalBox::Slot()
 					.VAlign(VAlign_Center)
 					.AutoWidth()
@@ -245,12 +448,58 @@ namespace UE::Audio::Insights
 					[
 						SNew(STextBlock)
 						.Justification(ETextJustify::Center)
-						.Text(SaveSnapshotText)
+						.Text(SaveCacheSnapshotText)
 					]
 				]
 			];
 	}
-	
+
+	TSharedRef<SWidget> FDashboardFactory::MakeBookmarkButtonWidget()
+	{
+		using namespace DashboardFactoryPrivate;
+
+		return SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+			.ToolTipText(SaveBookmarkTooltipText)
+#if !WITH_EDITOR
+			.IsEnabled_Lambda([]()
+			{
+				return IAudioInsightsModule::IsLiveSession();
+			})
+#endif // !WITH_EDITOR
+			.OnClicked_Lambda([this]()
+			{
+				CreateTraceBookmark();
+
+				return FReply::Handled();
+			})
+			[
+				SNew(SBox)
+				.HeightOverride(16.0f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(SImage)
+						.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Trace.Bookmark"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+					// Save bookmark text
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(6.0f, 1.0f, 0.0f, 0.0f)
+					[
+						SNew(STextBlock)
+						.Justification(ETextJustify::Center)
+						.Text(SaveBookmarkText)
+					]
+				]
+			];
+	}
+
 	TSharedPtr<FTabManager::FLayout> FDashboardFactory::GetDefaultTabLayout()
 	{
 		using namespace DashboardFactoryPrivate;
@@ -258,7 +507,7 @@ namespace UE::Audio::Insights
 		TSharedRef<FTabManager::FStack> LogTabStack = FTabManager::NewStack();
 		TSharedRef<FTabManager::FStack> AnalysisTabStack = FTabManager::NewStack();
 		TSharedRef<FTabManager::FStack> AudioMetersTabStack = FTabManager::NewStack();
-		TSharedRef<FTabManager::FStack> AudioAnalyzerRackTabStack = FTabManager::NewStack();
+		TSharedRef<FTabManager::FStack> OutputMeteringTabStack = FTabManager::NewStack()->SetHideTabWell(true);
 		TSharedRef<FTabManager::FStack> PlotsTabStack = FTabManager::NewStack();
 
 		for (const auto& [FactoryName, Factory] : DashboardViewFactories)
@@ -285,9 +534,9 @@ namespace UE::Audio::Insights
 				}
 				break;
 
-				case EDefaultDashboardTabStack::AudioAnalyzerRack:
+				case EDefaultDashboardTabStack::OutputMetering:
 				{
-					AudioAnalyzerRackTabStack->AddTab(FactoryName, ETabState::OpenedTab);
+					OutputMeteringTabStack->AddTab(FactoryName, ETabState::OpenedTab);
 				}
 				break;
 
@@ -304,7 +553,7 @@ namespace UE::Audio::Insights
 
 		AnalysisTabStack->SetForegroundTab(FName("Sounds"));
 
-		return FTabManager::NewLayout("AudioDashboard_Layout_v2")
+		return FTabManager::NewLayout("AudioDashboard_Layout_v3")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -362,7 +611,7 @@ namespace UE::Audio::Insights
 				// Right column
 				->Split
 				(
-					AudioAnalyzerRackTabStack
+					OutputMeteringTabStack
 					->SetSizeCoefficient(0.25f)
 				)
 			)
@@ -552,5 +801,20 @@ namespace UE::Audio::Insights
 	}
 #endif // !WITH_EDITOR
 
+	void FDashboardFactory::CreateTraceBookmark()
+	{
+		using namespace DashboardFactoryPrivate;
+
+		const FString BookmarkLabel = FString::Printf(TEXT("%s %d"), *BookmarkLabelText.ToString(), BookmarkIndex);
+
+		TRACE_BOOKMARK(TEXT("%s"), *BookmarkLabel);
+
+		FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+
+		const double CurrentTimestamp = CacheManager.GetCacheEndTimeStamp();
+		CacheManager.AddMessageToCache(MakeShared<FBookmarkTraceMessage>(CurrentTimestamp, FString(BookmarkLabel)));
+
+		BookmarkIndex++;
+	}
 } // namespace UE::Audio::Insights
 #undef LOCTEXT_NAMESPACE

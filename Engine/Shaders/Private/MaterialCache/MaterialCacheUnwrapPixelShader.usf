@@ -59,4 +59,6 @@ void Main(
 	clip(Top.Clipped ? -1 : 1);
 
 	StoreMaterialABufferPixel(Top, Flags, BinData.ABufferPhysicalPosition, PagePixelPos);
+	
+	MaterialCachePass.RWABuffer_R8Mask[BinData.ABufferPhysicalPosition + uint3(PagePixelPos, 0)] = 0xFF;
 }

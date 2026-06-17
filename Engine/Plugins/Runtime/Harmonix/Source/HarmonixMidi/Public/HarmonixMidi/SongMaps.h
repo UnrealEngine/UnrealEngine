@@ -25,7 +25,7 @@ namespace HarmonixMetasound
 	class FMidiClock;
 }
 
-UENUM()
+UENUM(BlueprintType)
 enum class EMidiFileQuantizeDirection : uint8
 {
 	Nearest = 0,
@@ -98,12 +98,12 @@ public:
 
 	// beats
 	UE_API const FBeatMapPoint* GetBeatAtMs(float Ms) const;
-	UE_API float GetMsAtBeat(float Beat) const;
+	UE_API float GetMsAtBeat(float Beat) const; // Beat is zero indexed.
 	UE_API const FBeatMapPoint* GetBeatAtTick(int32 Tick) const;
 	UE_API float GetMsPerBeatAtMs(float Ms) const;
 	UE_API float GetMsPerBeatAtTick(int32 Tick) const;
-	UE_API float GetFractionalBeatAtMs(float Ms) const;
-	UE_API float GetFractionalBeatAtTick(float Tick) const;
+	UE_API float GetFractionalBeatAtMs(float Ms) const; // Returns ONE indexed beat, beware.
+	UE_API float GetFractionalBeatAtTick(float Tick) const; // Returns ONE indexed beat, beware.
 	UE_API int32 GetBeatIndexAtMs(float Ms) const;
 	UE_API int32 GetBeatIndexAtTick(int32 Tick) const;
 	UE_API EMusicalBeatType GetBeatTypeAtMs(float Ms) const;
@@ -128,6 +128,7 @@ public:
 	UE_API int32 GetTimeSignatureChangePointTick(int32 PointIndex);
 	UE_API float GetBarIncludingCountInAtMs(float Ms) const;
 	UE_API float GetBarIncludingCountInAtTick(float Tick) const;
+	UE_API float GetMsAtFractionalBarIncludingCountIn(float BarIncludingCountIn) const; // BarIncludingCountIn is zero based
 	UE_API float GetMsPerBarAtMs(float Ms) const;
 	UE_API float GetMsPerBarAtTick(float Tick) const;
 	UE_API bool BarMapIsEmpty() const;
@@ -135,6 +136,7 @@ public:
 	UE_API int32 BarIncludingCountInToTick(int32 BarIndex, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
 	UE_API int32 BarBeatTickIncludingCountInToTick(int32 BarIndex, int32 BeatInBar, int32 TickInBeat) const;
 	UE_API float FractionalBarIncludingCountInToTick(float FractionalBarIndex) const;
+	UE_API float FractionalBeatIncludingCountInToTick(float FractionalBeatIndex) const;
 	UE_API int32 TickToBarIncludingCountIn(int32 Tick) const;
 	UE_API float TickToFractionalBarIncludingCountIn(float Tick) const;
 	UE_API void TickToBarBeatTickIncludingCountIn(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBar, int32& OutTickIndexInBeat, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;

@@ -11,9 +11,7 @@ template<typename TNiagaraStackEntry>
 class INiagaraStackEntryIterator
 {
 public:
-	virtual ~INiagaraStackEntryIterator()
-	{
-	}
+	virtual ~INiagaraStackEntryIterator() = default;
 
 	virtual bool IsValid() const = 0;
 	virtual void MoveNext() = 0;
@@ -286,6 +284,7 @@ public:
 	{
 		TArray<TNiagaraStackEntry*> Array;
 		Array.Append(*this);
+		return Array;
 	}
 
 private:

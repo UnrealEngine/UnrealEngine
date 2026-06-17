@@ -21,6 +21,7 @@ class UMeshVertexSculptTool;
 class FRecentAlphasProvider;
 class SToolInputAssetComboPanel;
 class IMeshLayersController;
+class UMeshSculptLayerProperties;
 
 
 // customization for USculptBrushProperties, creates two-column layout
@@ -103,10 +104,13 @@ class FMeshSculptLayerPropertiesDetails : public IDetailCustomization
 {
 public:
 	FMeshSculptLayerPropertiesDetails();
+	~FMeshSculptLayerPropertiesDetails();
 	
 	static TSharedRef<IDetailCustomization> MakeInstance();
 	void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 	
 private:
 	TSharedPtr<IMeshLayersController> Controller;
+	FDelegateHandle SculptUpdatesHandle;
+	TWeakObjectPtr<UMeshSculptLayerProperties> SculptProperties;
 };

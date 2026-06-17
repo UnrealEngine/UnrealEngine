@@ -14,6 +14,7 @@
 #include "Widgets/Layout/SScrollBorder.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SInvalidationPanel.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
@@ -122,7 +123,7 @@ namespace UE::Editor::ContentBrowser::Private
 			[this, HostSplitter = Splitter](const FSlot* InSlotAdded, int32 InSlotIdx)
 			{
 				// When the slot is added, also add it to the splitter
-				HostSplitter->AddSlot()
+				HostSplitter->AddSlot(InSlotIdx)
 				.Value(InSlotAdded->GetInitialSlotSize())
 				.SizeRule(this, &SContentBrowserSourceTree::GetExpandedSizeRule, InSlotAdded->GetEntryWidget())
 				.MinSize(this, &SContentBrowserSourceTree::GetMinHeight, InSlotAdded->GetEntryWidget())
@@ -149,6 +150,27 @@ namespace UE::Editor::ContentBrowser::Private
 			UpdateTotalHeaderHeight();
 
 			return RemovedIndex;
+		}
+
+		return INDEX_NONE;
+	}
+
+	int32 SContentBrowserSourceTree::RemoveSlotAt(int32 InIndex)
+	{
+		if (!Splitter.IsValid())
+		{
+			return INDEX_NONE;
+		}
+
+		if (Slots.IsValidIndex(InIndex))
+		{
+			Slots.RemoveAt(InIndex);
+
+			Splitter->RemoveAt(InIndex);
+
+			UpdateTotalHeaderHeight();
+
+			return InIndex;
 		}
 
 		return INDEX_NONE;
@@ -328,20 +350,19 @@ namespace UE::Editor::ContentBrowser::Private
 			SearchButtonWidget =
 				SAssignNew(SearchToggleButton, SSearchToggleButton, Search->GetWidget())
 				.Visibility(this, &SContentBrowserSourceTreeArea::GetHeaderSearchActionVisibility)
-				.OnSearchBoxShown_Lambda([this]() { SetExpanded(true); });
+				.OnSearchBoxShown(FOnSearchBoxShown::CreateSPLambda(this, [this]() { SetExpanded(true); }));
 		}
 
 		TAttribute<int32> BodyContentIndexAttribute;
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled()
 			&& (InArgs._IsEmpty.IsSet() || InArgs._IsEmpty.IsBound()))
 		{
-			BodyContentIndexAttribute = TAttribute<int32>::Create(
-			TAttribute<int32>::FGetter::CreateSPLambda(
+			BodyContentIndexAttribute = MakeAttributeSPLambda(
 				this,
-				[IsEmptyAttribute = InArgs._IsEmpty]()
-			{
-				return IsEmptyAttribute.Get() ? 1 : 0;
-			}));
+				[this]()
+				{
+					return IsEmpty() ? 1 : 0;
+				});
 		}
 		else
 		{
@@ -417,12 +438,20 @@ namespace UE::Editor::ContentBrowser::Private
 					+ SVerticalBox::Slot()
 					.Padding(FMargin(0, 1))
 					[
-						// Surround scrollable with a scrollbox (adds drop shadows)
-						SNew(SScrollBorder, InBody)
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+						SNew(SInvalidationPanel)
+						.UseDynamicInvalidation(true)
 						[
-							BodyScrollableWidget->GetScrollWidget()
+#endif
+							// Surround scrollable with a scrollbox (adds drop shadows)
+							SNew(SScrollBorder, InBody)
+							[
+								BodyScrollableWidget->GetScrollWidget()
+							]
+							.Style(InArgs._bEnableShadowBoxStyle ? InArgs._ShadowBoxStyle : &FCoreStyle::Get().GetWidgetStyle<FScrollBorderStyle>("ScrollBorder"))
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 						]
-						.Style(InArgs._bEnableShadowBoxStyle ? InArgs._ShadowBoxStyle : &FCoreStyle::Get().GetWidgetStyle<FScrollBorderStyle>("ScrollBorder"))
+#endif
 					]
 				]
 
@@ -494,6 +523,31 @@ namespace UE::Editor::ContentBrowser::Private
 			GConfig->GetBool(*InIniSection, *(InSettingsString + TEXT(".") + IdString + TEXT("SearchAreaExpanded")), bSearchAreaExpanded, InIniFilename);
 			SearchToggleButton->SetExpanded(bSearchAreaExpanded);
 		}
+	}
+
+	void SContentBrowserSourceTreeArea::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+	{
+		if (BodyScrollableWidget.IsValid())
+		{
+			BodyScrollableWidget->GetScrollWidget()->OnDragEnter(MyGeometry, DragDropEvent);
+		}
+	}
+
+	void SContentBrowserSourceTreeArea::OnDragLeave(const FDragDropEvent& DragDropEvent)
+	{
+		if (BodyScrollableWidget.IsValid())
+		{
+			BodyScrollableWidget->GetScrollWidget()->OnDragLeave(DragDropEvent);
+		}
+	}
+
+	FReply SContentBrowserSourceTreeArea::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+	{
+		if (BodyScrollableWidget.IsValid())
+		{
+			return BodyScrollableWidget->GetScrollWidget()->OnDrop(MyGeometry, DragDropEvent);
+		}
+		return FReply::Unhandled();
 	}
 
 	TSharedPtr<SSearchToggleButton> SContentBrowserSourceTreeArea::GetSearchToggleButton() const

@@ -8,6 +8,7 @@
 #include "Async/Async.h"
 #include "Tasks/Task.h"
 #include "Async/Fundamental/Task.h"
+#include "Async/Monitor.h"
 
 #include "ImageUtils.h"
 #include "ImgMediaSource.h"
@@ -365,9 +366,12 @@ void SMetaHumanCalibrationGeneratorWindow::RegisterCommandHandlers()
 									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::SaveConfig), nullptr);
 
 	ToolkitUICommandList->MapAction(Commands.RunAutoFrameSelection,
-									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::RunAutomaticFrameSelection), nullptr);
+									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::RunAutomaticFrameSelection), 
+									FCanExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::CanRunCalibration));
+
 	ToolkitUICommandList->MapAction(Commands.RunCalibration,
-									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::RunCalibration), nullptr);
+									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::RunCalibration),
+									FCanExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::CanRunCalibration));
 
 	ToolkitUICommandList->MapAction(Commands.OpenSettings,
 									FExecuteAction::CreateSP(this, &SMetaHumanCalibrationGeneratorWindow::OpenSettings), nullptr);
@@ -477,6 +481,8 @@ void SMetaHumanCalibrationGeneratorWindow::RunCalibration()
 		return;
 	}
 
+	bIsProcessing = true;
+
 	auto Task = [WeakPtr = AsWeakSubobject<SMetaHumanCalibrationGeneratorWindow>(this)]()
 		{
 			TSharedPtr<SMetaHumanCalibrationGeneratorWindow> This = WeakPtr.Pin();
@@ -490,7 +496,9 @@ void SMetaHumanCalibrationGeneratorWindow::RunCalibration()
 				Settings->LastConfigUsed = UE::MetaHuman::Private::ConfigToString(This->State->Config.Get());
 				Settings->SaveConfig();
 
-				This->ShowCalibrationRMS();
+				This->ShowCalibrationRMS(bSuccess);
+
+				This->bIsProcessing = false;
 			}
 		};
 
@@ -498,16 +506,39 @@ void SMetaHumanCalibrationGeneratorWindow::RunCalibration()
 	Launch(UE_SOURCE_LOCATION, MoveTemp(Task), ETaskPriority::BackgroundNormal);
 }
 
-void SMetaHumanCalibrationGeneratorWindow::ShowCalibrationRMS()
+bool SMetaHumanCalibrationGeneratorWindow::CanRunCalibration() const
+{
+	return !bIsProcessing;
+}
+
+void SMetaHumanCalibrationGeneratorWindow::ShowCalibrationRMS(bool bInSuccess)
 {
 	ExecuteOnGameThread(TEXT("CalibrationSuccessDialog"),
-			  [this]()
+			  [WeakPtr = AsWeakSubobject<SMetaHumanCalibrationGeneratorWindow>(this), bInSuccess]()
 			  {
-				  FTextBuilder TextBuilder;
-				  TextBuilder.AppendLineFormat(
-					  LOCTEXT("SuccessfullCalibration", "Calibration has completed with the RMS (Root Mean Squared) reprojection error of {0}."), Engine->GetLastRMSError());
+					TSharedPtr<SMetaHumanCalibrationGeneratorWindow> This = WeakPtr.Pin();
 
-				  FMessageDialog::Open(EAppMsgCategory::Success, EAppMsgType::Ok, TextBuilder.ToText());
+					if (!This)
+					{
+						return;
+					}
+
+					if (bInSuccess)
+					{
+						FTextBuilder TextBuilder;
+						TextBuilder.AppendLineFormat(
+							LOCTEXT("SuccessfullCalibration", "Calibration process has completed with the RMS (Root Mean Squared) reprojection error of {0}."), This->Engine->GetLastRMSError());
+
+						FMessageDialog::Open(EAppMsgCategory::Success, EAppMsgType::Ok, TextBuilder.ToText());
+					}
+					else
+					{
+						FTextBuilder TextBuilder;
+						TextBuilder.AppendLineFormat(
+							LOCTEXT("FailedCalibration", "Calibration process has failed to complete.\n\nReason: {0}."), FText::FromString(This->Engine->GetLastError()));
+
+						FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, TextBuilder.ToText());
+					}
 			  });
 }
 
@@ -521,103 +552,26 @@ void SMetaHumanCalibrationGeneratorWindow::RunAutomaticFrameSelection()
 	const UMetaHumanCalibrationGeneratorSettings* Settings =
 		GetDefault<UMetaHumanCalibrationGeneratorSettings>();
 
-	TArray<int32> FilteredFrameIndices = FilterFrameIndices(FramePaths, [SampleRate = Settings->AutomaticFrameSelectionSampleRate](int32 InFrame)
+	TArray<int32> FilteredFrameIndices;
+	
+	TPair<TArray<FString>, TArray<FString>> FilteredFramePaths = 
+		FilterFramePaths(FramePaths, [&FilteredFrameIndices, SampleRate = Settings->AutomaticFrameSelectionSampleRate](int32 InFrame)
 	{
-		return InFrame % SampleRate == 0;
+		if (InFrame % SampleRate == 0)
+		{
+			FilteredFrameIndices.Add(InFrame);
+			return true;
+		}
+
+		return false;
 	});
-
-	TMap<int32, FDetectedFrame> DetectedFrames;
-
-	FScopedSlowTask AutoFrameSelectionTask(FilteredFrameIndices.Num(), LOCTEXT("AutoFrameSelection_TaskMessage", "Running automatic frame selection process"));
-	AutoFrameSelectionTask.MakeDialog(true);
 
 	SMetaHumanCalibrationImageViewer::FPairString CameraNames = ImageViewer->GetCameraNames();
 	SMetaHumanCalibrationImageViewer::FPairVector Dimensions = ImageViewer->GetFrameDimensions();
-	TMap<FString, FIntVector2> Cameras;
-	Cameras.Add(CameraNames.Key, Dimensions.Key);
-	Cameras.Add(CameraNames.Value, Dimensions.Value);
 
-	for (int32 FrameIndex : FilteredFrameIndices)
-	{
-		if (AutoFrameSelectionTask.ShouldCancel())
-		{
-			return;
-		}
-
-		TPair<FString, FString> FramePair = ImageViewer->GetFramePath(FrameIndex);
-
-		TPromise<TPair<int32, FDetectedFrame>> Promise;
-		TFuture<TPair<int32, FDetectedFrame>> Future = Promise.GetFuture();
-
-		// Safe to capture this pointer because the Automatic Frame Selection process is a blocking process
-		// Note: Only 1 task in the queue because we are waiting for it to finish before kicking of the next one
-		auto Task = [this, &Promise, FramePair, Cameras, FrameIndex, FramePaths, FilteredFrameIndices]()
-			{
-				int32 FrameIndexToTry = FrameIndex;
-
-				FDetectedFrame DetectedFrame = DetectForFrame(Cameras, FramePair);
-
-				if (DetectedFrame.IsEmpty())
-				{
-					for (int32 TryAttempt = 1; TryAttempt < 5; ++TryAttempt)
-					{
-						FrameIndexToTry = FrameIndex + TryAttempt;
-
-						if (!FramePaths.Key.IsValidIndex(FrameIndexToTry) ||
-							!FramePaths.Value.IsValidIndex(FrameIndexToTry))
-						{
-							break;
-						}
-
-						if (FilteredFrameIndices.Contains(FrameIndexToTry))
-						{
-							break;
-						}
-
-						TPair<FString, FString> NewFramePair;
-						NewFramePair.Key = FramePaths.Key[FrameIndexToTry];
-						NewFramePair.Value = FramePaths.Value[FrameIndexToTry];
-
-						DetectedFrame = DetectForFrame(Cameras, NewFramePair);
-
-						if (!DetectedFrame.IsEmpty())
-						{
-							break;
-						}
-					}
-				}
-
-				Promise.SetValue({ FrameIndexToTry, DetectedFrame });
-			};
-
-		using namespace UE::Tasks;
-		Launch(UE_SOURCE_LOCATION, MoveTemp(Task), ETaskPriority::BackgroundNormal);
-
-		bool bCanceled = false;
-
-		while (!Future.WaitFor(FTimespan::FromMilliseconds(50)))
-		{
-			if (AutoFrameSelectionTask.ShouldCancel())
-			{
-				bCanceled = true;
-				break;
-			}
-		}
-
-		TPair<int32, FDetectedFrame> DetectedFrame = Future.Get();
-
-		if (!DetectedFrame.Value.IsEmpty())
-		{
-			DetectedFrames.Add(DetectedFrame.Key, MoveTemp(DetectedFrame.Value));
-		}
-
-		if (bCanceled)
-		{
-			return;
-		}
-
-		AutoFrameSelectionTask.EnterProgressFrame();
-	}
+	TArray<FMetaHumanCalibrationPatternDetector::FCameraInfo> Cameras;
+	Cameras.Add({ CameraNames.Key, Dimensions.Key });
+	Cameras.Add({ CameraNames.Value, Dimensions.Value });
 
 	FMetaHumanCalibrationPatternDetector::FPatternInfo PatternInfo =
 	{
@@ -625,6 +579,133 @@ void SMetaHumanCalibrationGeneratorWindow::RunAutomaticFrameSelection()
 		.Height = State->Config->BoardPatternHeight - 1,
 		.SquareSize = State->Config->BoardSquareSize
 	};
+
+	FScopedSlowTask AutoFrameSelectionTask(FilteredFrameIndices.Num(), LOCTEXT("AutoFrameSelection_TaskMessage", "Running automatic frame selection process"));
+	AutoFrameSelectionTask.MakeDialog(true);
+
+	TUniquePtr<FMetaHumanCalibrationPatternDetector> PatternDetector =
+		FMetaHumanCalibrationPatternDetector::CreateFromNew(PatternInfo, Cameras, GetDefault<UMetaHumanCalibrationGeneratorSettings>()->ScaleFactor);
+
+	using FFramePaths = FMetaHumanCalibrationPatternDetector::FFramePaths;
+
+	using namespace UE::CaptureManager;
+
+	// FilteredFrameIndices is accessed from multiple threads so we are protecting it using TMonitor
+	TMonitor<TArray<int32>> ScopedFrameIndicesMonitor(MoveTemp(FilteredFrameIndices));
+
+	auto FailureFrameProviderLambda =
+		[&FramePaths, FilteredFramePaths, &ScopedFrameIndicesMonitor](const FFramePaths& InFailedPaths, int32 InTry) -> TOptional<FFramePaths>
+		{
+			int32 FirstCameraPathIndex = FramePaths.Key.IndexOfByKey(InFailedPaths.Key);
+			int32 SecondCameraPathIndex = FramePaths.Value.IndexOfByKey(InFailedPaths.Value);
+
+			check(FirstCameraPathIndex == SecondCameraPathIndex);
+
+			int32 Index = FirstCameraPathIndex;
+
+			if (Index == INDEX_NONE)
+			{
+				return {};
+			}
+
+			const int32 PathIndex = Index + InTry;
+
+			FString NewFirstCameraPath;
+			FString NewSecondCameraPath;
+
+			if (FramePaths.Key.IsValidIndex(PathIndex) && FramePaths.Value.IsValidIndex(PathIndex))
+			{
+				NewFirstCameraPath = FramePaths.Key[PathIndex];
+				NewSecondCameraPath = FramePaths.Value[PathIndex];
+			}
+
+			if (NewFirstCameraPath.IsEmpty() || NewSecondCameraPath.IsEmpty())
+			{
+				return {};
+			}
+
+			if (FilteredFramePaths.Key.Contains(NewFirstCameraPath) ||
+				FilteredFramePaths.Value.Contains(NewSecondCameraPath))
+			{
+				return {};
+			}
+
+			{
+				TMonitor<TArray<int32>>::FHelper ScopeSelectedLock = ScopedFrameIndicesMonitor.Lock();
+
+				int32 IndexToFind = FirstCameraPathIndex + InTry - 1;
+
+				int32 IndexOfChanged = ScopeSelectedLock->Find(IndexToFind);
+				ScopeSelectedLock->operator[](IndexOfChanged) = PathIndex;
+			}
+
+			FMetaHumanCalibrationPatternDetector::FFramePaths NewFrame = { MoveTemp(NewFirstCameraPath), MoveTemp(NewSecondCameraPath) };
+			return NewFrame;
+		};
+
+	std::atomic_int Progress = 0;
+	auto ProgressReporter = [&Progress](double)
+		{
+			++Progress;
+		};
+
+	UE::CaptureManager::FStopRequester StopRequest;
+	static constexpr int32 NumberOfThreads = 8;
+	PatternDetector->SetMaximumNumberOfThreads(NumberOfThreads);
+	PatternDetector->SetOnProgressReporter(FMetaHumanCalibrationPatternDetector::FProgressReporter::CreateLambda(MoveTemp(ProgressReporter)));
+	PatternDetector->SetStopToken(StopRequest.CreateToken());
+
+	TPromise<FMetaHumanCalibrationPatternDetector::FDetectedFrames> Promise;
+	TFuture<FMetaHumanCalibrationPatternDetector::FDetectedFrames> Future = Promise.GetFuture();
+	auto Task = [this, 
+		CameraNames = MoveTemp(CameraNames), 
+		FilteredFramePaths = MoveTemp(FilteredFramePaths), 
+		FailureFrameProviderLambda = MoveTemp(FailureFrameProviderLambda), 
+		PatternDetector = MoveTemp(PatternDetector),
+		&Promise]() mutable
+		{
+			FMetaHumanCalibrationPatternDetector::FDetectedFrames DetectedFramesFromPattern =
+				PatternDetector->DetectPatterns(CameraNames,
+												FilteredFramePaths,
+												State->Options->SharpnessThreshold,
+												FMetaHumanCalibrationPatternDetector::FOnFailureFrameProvider::CreateLambda(MoveTemp(FailureFrameProviderLambda)));
+
+			Promise.SetValue(MoveTemp(DetectedFramesFromPattern));
+		};
+
+	using namespace UE::Tasks;
+	Launch(UE_SOURCE_LOCATION, MoveTemp(Task), ETaskPriority::BackgroundNormal);
+
+	while (!Future.WaitFor(FTimespan::FromMilliseconds(50)))
+	{
+		if (AutoFrameSelectionTask.ShouldCancel())
+		{
+			StopRequest.RequestStop();
+			break;
+		}
+
+		int32 CurrentProgress = Progress.exchange(0);
+		AutoFrameSelectionTask.EnterProgressFrame(CurrentProgress);
+	}
+
+	FMetaHumanCalibrationPatternDetector::FDetectedFrames DetectedFramesFromPattern = Future.Get();
+
+	// In case of leftovers
+	AutoFrameSelectionTask.EnterProgressFrame(Progress.load());
+
+	if (StopRequest.IsStopRequested())
+	{
+		return;
+	}
+
+	// Grabbing the frame indices back from protected array
+	FilteredFrameIndices = ScopedFrameIndicesMonitor.Claim();
+
+	TMap<int32, FDetectedFrame> DetectedFrames;
+	for (const auto& [Index, DetectedFrame] : DetectedFramesFromPattern)
+	{
+		DetectedFrames.Add(FilteredFrameIndices[Index], DetectedFrame);
+	}
 
 	TPair<FBox2D, FBox2D> AreaOfInterest =
 	{
@@ -681,14 +762,14 @@ SMetaHumanCalibrationGeneratorWindow::DetectForFrame(int32 InFrame)
 	SMetaHumanCalibrationImageViewer::FPairString CameraNames = ImageViewer->GetCameraNames();
 	SMetaHumanCalibrationImageViewer::FPairVector Dimensions = ImageViewer->GetFrameDimensions();
 
-	TMap<FString, FIntVector2> Cameras;
-	Cameras.Add(CameraNames.Key, Dimensions.Key);
-	Cameras.Add(CameraNames.Value, Dimensions.Value);
+	TArray<FMetaHumanCalibrationPatternDetector::FCameraInfo> Cameras;
+	Cameras.Add({ CameraNames.Key, Dimensions.Key });
+	Cameras.Add({ CameraNames.Value, Dimensions.Value});
 
 	TUniquePtr<FMetaHumanCalibrationPatternDetector> PatternDetector =
 		FMetaHumanCalibrationPatternDetector::CreateFromNew(PatternInfo, Cameras, GetDefault<UMetaHumanCalibrationGeneratorSettings>()->ScaleFactor);
 
-	TOptional< FMetaHumanCalibrationPatternDetector::FDetectedFrame> FrameOpt =
+	TOptional<FMetaHumanCalibrationPatternDetector::FDetectedFrame> FrameOpt =
 		PatternDetector->DetectPattern(CameraNames, ImageViewer->GetFramePath(InFrame), State->Options->SharpnessThreshold);
 
 	if (FrameOpt.IsSet())
@@ -699,8 +780,8 @@ SMetaHumanCalibrationGeneratorWindow::DetectForFrame(int32 InFrame)
 	return FMetaHumanCalibrationPatternDetector::FDetectedFrame();
 }
 
-FMetaHumanCalibrationPatternDetector::FDetectedFrame
-SMetaHumanCalibrationGeneratorWindow::DetectForFrame(const TMap<FString, FIntVector2>& InCameras, const TPair<FString, FString>& InPath)
+FMetaHumanCalibrationPatternDetector::FDetectedFrame 
+SMetaHumanCalibrationGeneratorWindow::DetectForFrame(const TArray<FMetaHumanCalibrationPatternDetector::FCameraInfo>& InCameras, const TPair<FString, FString>& InPath)
 {
 	FMetaHumanCalibrationPatternDetector::FPatternInfo PatternInfo =
 	{
@@ -712,14 +793,11 @@ SMetaHumanCalibrationGeneratorWindow::DetectForFrame(const TMap<FString, FIntVec
 	TUniquePtr<FMetaHumanCalibrationPatternDetector> PatternDetector =
 		FMetaHumanCalibrationPatternDetector::CreateFromNew(PatternInfo, InCameras, GetDefault<UMetaHumanCalibrationGeneratorSettings>()->ScaleFactor);
 
-	TArray<FString> CameraNamesArray;
-	InCameras.GetKeys(CameraNamesArray);
-
 	check(InCameras.Num() == 2);
 
 	TPair<FString, FString> CameraNames;
-	CameraNames.Key = CameraNamesArray[0];
-	CameraNames.Value = CameraNamesArray[1];
+	CameraNames.Key = InCameras[0].Name;
+	CameraNames.Value = InCameras[1].Name;
 
 	TOptional< FMetaHumanCalibrationPatternDetector::FDetectedFrame> FrameOpt =
 		PatternDetector->DetectPattern(CameraNames, InPath, State->Options->SharpnessThreshold);

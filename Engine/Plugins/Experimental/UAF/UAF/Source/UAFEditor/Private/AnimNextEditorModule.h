@@ -5,6 +5,8 @@
 #include "IAnimNextEditorModule.h"
 #include "Module/ModuleEventPropertyCustomization.h"
 #include "UObject/TopLevelAssetPath.h"
+#include "Variables/UAFAssetDataPropertyCustomization.h"
+#include "PIEAssetCompilationHandler.h"
 
 class UAnimNextWorkspaceSchema;
 class FAnimNextGraphPanelNodeFactory;
@@ -45,6 +47,8 @@ private:
 	virtual void UnregisterAssetCompilationHandler(const FTopLevelAssetPath& InClassPath) override;
 	virtual FDelegateHandle RegisterNodeDblClickHandler(const FNodeDblClickNotificationDelegate& InNodeDblClickNotificationDelegate) override;
 	virtual void UnregisterNodeDblClickHandler(const FDelegateHandle& InDelegateHandle) override;
+	virtual void EnableAssetWizard() override;
+	virtual void DisableAssetWizard() override;
 
 private:
 	void CollectGraphMenuActions(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, FGraphContextMenuBuilder& InContextMenuBuilder, const FActionMenuContextData& InActionMenuContextData);
@@ -70,6 +74,13 @@ private:
 
 	TSharedPtr<FAnimNextGraphPanelPinFactoryEditor> GraphPanelPinFactory;
 	TSharedPtr<FModuleEventPropertyTypeIdentifier> ModuleEventPropertyTypeIdentifier;
+	TSharedPtr<FUAFAssetDataPropertyIdentifier> UAFAssetDataPropertyIdentifier;
+
+	FTopLevelAssetPath UAFRigVMAssetTopLevelAssetPath;
+	FTopLevelAssetPath SystemTopLevelAssetPath;
+	FTopLevelAssetPath SharedVariablesTopLevelAssetPath;
+	
+	FOutOfDateAssetCompilation PIE_UAFCompilationHandler;
 
 	friend class FLocatorContext;
 };

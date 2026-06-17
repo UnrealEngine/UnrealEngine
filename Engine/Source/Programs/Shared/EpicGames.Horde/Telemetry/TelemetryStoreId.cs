@@ -42,7 +42,7 @@ namespace EpicGames.Horde.Telemetry
 	public class TelemetryStoreIdConverter : StringIdConverter<TelemetryStoreId>
 	{
 		/// <inheritdoc/>
-		public override TelemetryStoreId FromStringId(StringId id) => new TelemetryStoreId(id);
+		public override TelemetryStoreId FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(TelemetryStoreId value) => value.Id;

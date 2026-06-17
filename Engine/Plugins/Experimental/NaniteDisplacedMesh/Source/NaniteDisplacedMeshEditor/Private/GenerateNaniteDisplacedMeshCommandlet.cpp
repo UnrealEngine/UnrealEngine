@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CollectionManagerModule.h"
+#include "Dom/JsonObject.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "FileHelpers.h"
@@ -13,12 +14,17 @@
 #include "IAssetTools.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
+#include "Interfaces/IPluginManager.h"
+#include "Interfaces/IProjectManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
 #include "NaniteDisplacedMeshEditorModule.h"
 #include "NaniteDisplacedMeshLog.h"
 #include "PackageSourceControlHelper.h"
+#include "PluginReferenceDescriptor.h"
+#include "ProjectDescriptor.h"
+#include "Settings/ProjectPackagingSettings.h"
 #include "String/ParseTokens.h"
 #include "UObject/GCObjectScopeGuard.h"
 #include "UObject/LinkerLoad.h"
@@ -31,6 +37,142 @@
 
 namespace UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh
 {
+	// Mirrors UFortEditorValidatorSubsystem::GetAllEditorOnlyPlugins: a plugin is treated as
+	// editor-only if either (a) its .uplugin sets the non-canonical "EditorOnly": true field,
+	// or (b) the project's plugin reference has it enabled but disabled for both Client and
+	// Server build targets.
+	TArray<FString> GatherEditorOnlyPluginMounts()
+	{
+		TArray<FString> Mounts;
+	#if WITH_EDITOR
+		TSet<FString> EditorOnlyPluginNames;
+
+		for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPlugins())
+		{
+			bool bEditorOnly = false;
+			if (const TSharedPtr<FJsonObject>& DescriptorJson = Plugin->GetDescriptorJson())
+			{
+				DescriptorJson->TryGetBoolField(TEXT("EditorOnly"), bEditorOnly);
+			}
+			if (bEditorOnly)
+			{
+				EditorOnlyPluginNames.Add(Plugin->GetName());
+			}
+		}
+
+		if (const FProjectDescriptor* Project = IProjectManager::Get().GetCurrentProject())
+		{
+			for (const FPluginReferenceDescriptor& PluginRef : Project->Plugins)
+			{
+				if (PluginRef.bEnabled
+					&& !PluginRef.IsEnabledForTarget(EBuildTargetType::Client)
+					&& !PluginRef.IsEnabledForTarget(EBuildTargetType::Server))
+				{
+					EditorOnlyPluginNames.Add(PluginRef.Name);
+				}
+			}
+		}
+
+		Mounts.Reserve(EditorOnlyPluginNames.Num());
+		for (const FString& PluginName : EditorOnlyPluginNames)
+		{
+			if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName))
+			{
+				if (Plugin->CanContainContent())
+				{
+					// GetMountedAssetPath returns "/PluginName/"; strip trailing '/' for
+					// directory-boundary matching against package names.
+					FString Mount = Plugin->GetMountedAssetPath();
+					while (Mount.EndsWith(TEXT("/")))
+					{
+						Mount.LeftChopInline(1, EAllowShrinking::No);
+					}
+					if (!Mount.IsEmpty())
+					{
+						Mounts.Add(MoveTemp(Mount));
+					}
+				}
+			}
+		}
+	#endif
+		return Mounts;
+	}
+
+	// Expands UProjectPackagingSettings::DirectoriesToNeverCook into long-package-name
+	// prefixes ready for directory-boundary matching. Entries in that array are either a
+	// full package path (/Game/Foo, /Engine/Foo, /PluginName/Foo) or a path relative to
+	// /Game (Foo → /Game/Foo). See ProjectPackagingSettings.h for the documented convention.
+	TArray<FString> GatherNeverCookPackagePathPrefixes()
+	{
+		TArray<FString> Prefixes;
+		const UProjectPackagingSettings* PackagingSettings = GetDefault<UProjectPackagingSettings>();
+		if (!PackagingSettings)
+		{
+			return Prefixes;
+		}
+		Prefixes.Reserve(PackagingSettings->DirectoriesToNeverCook.Num());
+		for (const FDirectoryPath& Dir : PackagingSettings->DirectoriesToNeverCook)
+		{
+			if (Dir.Path.IsEmpty())
+			{
+				continue;
+			}
+			FString LongPackagePath = Dir.Path.StartsWith(TEXT("/"))
+				? Dir.Path
+				: FString(TEXT("/Game/")) + Dir.Path;
+			while (LongPackagePath.EndsWith(TEXT("/")))
+			{
+				LongPackagePath.LeftChopInline(1, EAllowShrinking::No);
+			}
+			if (!LongPackagePath.IsEmpty())
+			{
+				Prefixes.Add(MoveTemp(LongPackagePath));
+			}
+		}
+		return Prefixes;
+	}
+
+	// Directory-boundary StartsWith: matches only if PackagePath equals Prefix exactly
+	// or is immediately followed by '/'. Prevents /Game/FooBar from matching /Game/Foo.
+	bool PackagePathHasPrefix(const FString& PackagePath, const FString& Prefix)
+	{
+		if (PackagePath.Len() < Prefix.Len() || !PackagePath.StartsWith(Prefix, ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+		return PackagePath.Len() == Prefix.Len() || PackagePath[Prefix.Len()] == TEXT('/');
+	}
+
+	// Returns true when the package should be excluded from displaced-mesh scanning:
+	//   - Path is under a DirectoriesToNeverCook entry  (project-configured, never cooked)
+	//   - Path is under an editor-only plugin's mount   (plugin never cooked)
+	bool ShouldSkipPackage(
+		FName PackageName,
+		const TArray<FString>& EditorOnlyPluginMounts,
+		const TArray<FString>& NeverCookPackagePathPrefixes)
+	{
+		if (PackageName.IsNone())
+		{
+			return false;
+		}
+		const FString PackagePath = PackageName.ToString();
+		for (const FString& Prefix : NeverCookPackagePathPrefixes)
+		{
+			if (PackagePathHasPrefix(PackagePath, Prefix))
+			{
+				return true;
+			}
+		}
+		for (const FString& Mount : EditorOnlyPluginMounts)
+		{
+			if (PackagePathHasPrefix(PackagePath, Mount))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	bool ShouldLoadLevel(const FAssetData& LevelAssetData, const TSet<FTopLevelAssetPath>& ImportToLookFor)
 	{
 		if (ImportToLookFor.IsEmpty())
@@ -110,14 +252,14 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 	bSaveModifiedActor = Switches.Contains(TEXT("GNDMSaveModifiedActors"));
 
 	FPackageSourceControlHelper SourceControlHelper;
-	UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Revision control enabled: %s"), SourceControlHelper.UseSourceControl() ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogNaniteDisplacedMesh, Display, "Revision control enabled: %ls", SourceControlHelper.UseSourceControl() ? TEXT("true") : TEXT("false"));
 
 	FARFilter Filter;
 	Filter.ClassPaths.Add(UWorld::StaticClass()->GetClassPathName());
 	Filter.bIncludeOnlyOnDiskAssets = true;
 	if (!CollectionFilter.IsEmpty())
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Use collection filter: %s"), *CollectionFilter);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Use collection filter: %ls", *CollectionFilter);
 
 		ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
 		TSharedPtr<ICollectionContainer> CollectionContainer;
@@ -144,7 +286,7 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 	TArray<FTopLevelAssetPath> ClassesPathForActor;
 	if (!ActorClassPathFilterString.IsEmpty())
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Use actor class path filter: %s"), *ActorClassPathFilterString);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Use actor class path filter: %ls", *ActorClassPathFilterString);
 		FStringView Argument = ActorClassPathFilterString;
 		TArray<FStringView> ActorClassesString;
 		UE::String::ParseTokens(Argument, TEXT(","), ActorClassesString, UE::String::EParseTokensOptions::SkipEmpty | UE::String::EParseTokensOptions::Trim);
@@ -162,28 +304,28 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 	{
 		ValueInMB = FMath::Max(ValueInMB, 0);
 		MemoryMinFreeVirtual = ValueInMB * 1024ULL * 1024ULL;
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Loaded MemoryMinFreeVirtual from CookSettings (%d MiB)"), ValueInMB);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Loaded MemoryMinFreeVirtual from CookSettings (%d MiB)", ValueInMB);
 	}
 
 	if (GConfig->GetInt(TEXT("CookSettings"), TEXT("MemoryMaxUsedVirtual"), ValueInMB, GEditorIni))
 	{
 		ValueInMB = FMath::Max(ValueInMB, 0);
 		MemoryMaxUsedVirtual = ValueInMB * 1024ULL * 1024ULL;
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Loaded MemoryMaxUsedVirtual from CookSettings (%d MiB)"), ValueInMB);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Loaded MemoryMaxUsedVirtual from CookSettings (%d MiB)", ValueInMB);
 	}
 
 	if (GConfig->GetInt(TEXT("CookSettings"), TEXT("MemoryMinFreePhysical"), ValueInMB, GEditorIni))
 	{
 		ValueInMB = FMath::Max(ValueInMB, 0);
 		MemoryMinFreePhysical = ValueInMB * 1024ULL * 1024ULL;
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Loaded MemoryMinFreePhysical from CookSettings (%d MiB)"), ValueInMB);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Loaded MemoryMinFreePhysical from CookSettings (%d MiB)", ValueInMB);
 	}
 
 	if (GConfig->GetInt(TEXT("CookSettings"), TEXT("MemoryMaxUsedPhysical"), ValueInMB, GEditorIni))
 	{
 		ValueInMB = FMath::Max(ValueInMB, 0);
 		MemoryMaxUsedPhysical = ValueInMB * 1024ULL * 1024ULL;
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Loaded MemoryMaxUsedPhysical from CookSettings (%d MiB)"), ValueInMB);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Loaded MemoryMaxUsedPhysical from CookSettings (%d MiB)", ValueInMB);
 	}
 
 	IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
@@ -191,11 +333,11 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 	// Force the full scan has some recent change have broken the dependency graph if the class of the asset being scanned isn't know yet know by the asset registry
 	//if (UE::AssetRegistry::ShouldSearchAllAssetsAtStart())
 	//{
-	//	UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Searching the levels that need to be processed and their dependencies (this may take a while)..."));
+	//	UE_LOGF(LogNaniteDisplacedMesh, Display, "Searching the levels that need to be processed and their dependencies (this may take a while)...");
 	//}
 	//else
 	//{
-	UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Searching all assets (this may take a while)..."));
+	UE_LOGF(LogNaniteDisplacedMesh, Display, "Searching all assets (this may take a while)...");
 	// This is automatically called in the regular editor but not always when running a commandlet
 	// Must also search synchronously because AssetRegistry.IsLoadingAssets() won't account for this search
 	AssetRegistry.SearchAllAssets(true);
@@ -210,6 +352,35 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 	TArray<FAssetData> LevelAssets;
 	AssetRegistry.GetAssets(Filter, LevelAssets);
 
+	// Filter out content that can never be part of a cook: editor-only plugin mounts and
+	// project-configured DirectoriesToNeverCook entries.
+	const TArray<FString> EditorOnlyPluginMounts = UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh::GatherEditorOnlyPluginMounts();
+	const TArray<FString> NeverCookPackagePathPrefixes = UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh::GatherNeverCookPackagePathPrefixes();
+	if (EditorOnlyPluginMounts.Num() > 0)
+	{
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Excluding content from %d editor-only plugin(s):\n\t%ls", EditorOnlyPluginMounts.Num(), *FString::Join(EditorOnlyPluginMounts, TEXT("\n\t")));
+	}
+	if (NeverCookPackagePathPrefixes.Num() > 0)
+	{
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Excluding content from %d DirectoriesToNeverCook entry(ies):\n\t%ls", NeverCookPackagePathPrefixes.Num(), *FString::Join(NeverCookPackagePathPrefixes, TEXT("\n\t")));
+	}
+	{
+		const int32 PreFilterCount = LevelAssets.Num();
+		LevelAssets.RemoveAll([&EditorOnlyPluginMounts, &NeverCookPackagePathPrefixes](const FAssetData& LevelAsset)
+		{
+			if (UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh::ShouldSkipPackage(LevelAsset.PackageName, EditorOnlyPluginMounts, NeverCookPackagePathPrefixes))
+			{
+				UE_LOGF(LogNaniteDisplacedMesh, Verbose, "Skipping editor-only/NeverCook level: %ls", *LevelAsset.PackageName.ToString());
+				return true;
+			}
+			return false;
+		});
+		if (const int32 RemovedCount = PreFilterCount - LevelAssets.Num(); RemovedCount > 0)
+		{
+			UE_LOGF(LogNaniteDisplacedMesh, Display, "Excluded %d editor-only/NeverCook level(s) from the primary scan list", RemovedCount);
+		}
+	}
+
 	// Add dependencies of the levels to list of item that also need to be processed even if they are not in the original request list.
 	TArray<FAssetData> LevelAssetsAddedByDependencies;
 	{
@@ -219,7 +390,7 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 		{
 			StopSearchAt.Add(LevelAsset.PackageName);
 		}
-		
+
 		TSet<FName> DependenciesToProcess;
 		TArray<FName> CurrentDependencies;
 		UE::AssetRegistry::FDependencyQuery QueryFlags;
@@ -234,6 +405,13 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 				if (!StopSearchAt.Contains(DependendPackageName))
 				{
 					StopSearchAt.Add(DependendPackageName);
+					// Cut the dep walk at editor-only plugin / NeverCook boundaries — those
+					// assets can't be part of a cook so there's no point recursing through them.
+					if (UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh::ShouldSkipPackage(DependendPackageName, EditorOnlyPluginMounts, NeverCookPackagePathPrefixes))
+					{
+						UE_LOGF(LogNaniteDisplacedMesh, Verbose, "Skipping editor-only/NeverCook dependency: %ls", *DependendPackageName.ToString());
+						continue;
+					}
 					DependenciesToProcess.Add(DependendPackageName);
 					AssetRegistry.WaitForPackage(DependendPackageName.ToString());
 					AssetRegistry.GetDependencies(DependendPackageName, CurrentDependencies, UE::AssetRegistry::EDependencyCategory::Package, QueryFlags);
@@ -272,6 +450,10 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 			for (const FAssetData& LevelAsset : AllLevels)
 			{
 				if (StopSearchAt.Contains(LevelAsset.PackageName))
+				{
+					continue;
+				}
+				if (UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh::ShouldSkipPackage(LevelAsset.PackageName, EditorOnlyPluginMounts, NeverCookPackagePathPrefixes))
 				{
 					continue;
 				}
@@ -359,55 +541,55 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 	Module.OverrideNaniteDisplacedMeshLink.BindUObject(this, &UGenerateNaniteDisplacedMeshCommandlet::OnLinkDisplacedMesh);
 
 	const int32 LevelCount = LevelAssets.Num() + LevelAssetsAddedByDependencies.Num();
-	UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Processing %d level(s)..."), LevelCount);
+	UE_LOGF(LogNaniteDisplacedMesh, Display, "Processing %d level(s)...", LevelCount);
 
-	UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Processing %d level(s) from the original query..."), LevelAssets.Num());
+	UE_LOGF(LogNaniteDisplacedMesh, Display, "Processing %d level(s) from the original query...", LevelAssets.Num());
 	uint32 LevelIndex = 0;
 	for (const FAssetData& LevelAsset : LevelAssets)
 	{
 		++LevelIndex;
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("-------------------------------------------------------------------"));
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Process Level: %s (%d/%d)"), *LevelAsset.GetSoftObjectPath().ToString(), LevelIndex, LevelCount);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "-------------------------------------------------------------------");
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Process Level: %ls (%d/%d)", *LevelAsset.GetSoftObjectPath().ToString(), LevelIndex, LevelCount);
 		LoadLevel(LevelAsset);
 	}
 
-	UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Processing the %d dependencies of the level(s) ..."), LevelAssetsAddedByDependencies.Num());
+	UE_LOGF(LogNaniteDisplacedMesh, Display, "Processing the %d dependencies of the level(s) ...", LevelAssetsAddedByDependencies.Num());
 
 	for (const FAssetData& LevelAsset : LevelAssetsAddedByDependencies)
 	{
 		++LevelIndex;
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("-------------------------------------------------------------------"));
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Process Level: %s (%d/%d)"), *LevelAsset.GetSoftObjectPath().ToString(), LevelIndex, LevelCount);
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("This level was added because it's a dependency of one of the processed level(s)"));
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "-------------------------------------------------------------------");
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Process Level: %ls (%d/%d)", *LevelAsset.GetSoftObjectPath().ToString(), LevelIndex, LevelCount);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "This level was added because it's a dependency of one of the processed level(s)");
 		LoadLevel(LevelAsset);
 	}
 
 	Module.OverrideNaniteDisplacedMeshLink.Unbind();
 
-	UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("======================= All levels processed ======================"));
-	UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Linked %d unique mesh(es)"), LinkedPackageNames.Num());
+	UE_LOGF(LogNaniteDisplacedMesh, Display, "======================= All levels processed ======================");
+	UE_LOGF(LogNaniteDisplacedMesh, Display, "Linked %d unique mesh(es)", LinkedPackageNames.Num());
 
-	UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("-------------------------------------------------------------------"));
+	UE_LOGF(LogNaniteDisplacedMesh, Display, "-------------------------------------------------------------------");
 
 	if (LinkedPackageFolders.Num() > 0)
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Find existing meshes (with prefix %s) in %d folder(s):\n\t%s"), LinkedDisplacedMeshAssetNamePrefix, LinkedPackageFolders.Num(), *FString::Join(LinkedPackageFolders, TEXT("\n\t")));
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Find existing meshes (with prefix %ls) in %d folder(s):\n\t%ls", LinkedDisplacedMeshAssetNamePrefix, LinkedPackageFolders.Num(), *FString::Join(LinkedPackageFolders, TEXT("\n\t")));
 
 		const TSet<FString> ExistingPackageNames  = GetPackagesInFolders(LinkedPackageFolders, LinkedDisplacedMeshAssetNamePrefix);
 		const TSet<FString> UnusedPackageNames = ExistingPackageNames.Difference(LinkedPackageNames);
 
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("-------------------------------------------------------------------"));
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "-------------------------------------------------------------------");
 
 		if (ExistingPackageNames.Num() > 0)
 		{
-			UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Found %d existing mesh(es):\n\t%s"), ExistingPackageNames.Num(), *FString::Join(ExistingPackageNames, TEXT("\n\t")));
+			UE_LOGF(LogNaniteDisplacedMesh, Display, "Found %d existing mesh(es):\n\t%ls", ExistingPackageNames.Num(), *FString::Join(ExistingPackageNames, TEXT("\n\t")));
 		}
 		else
 		{
-			UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("No existing meshes found"));
+			UE_LOGF(LogNaniteDisplacedMesh, Display, "No existing meshes found");
 		}
 
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("-------------------------------------------------------------------"));
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "-------------------------------------------------------------------");
 
 
 		TArray<FString> AddedPackageNamesAsArray = AddedPackageNames.Array();
@@ -415,11 +597,11 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 		{
 			// Might be redundant, but not sure if we can rely on the auto check out on save
 			SourceControlHelper.AddToSourceControl(AddedPackageNamesAsArray);
-			UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Found %d added mesh(es):\n\t%s"), AddedPackageNames.Num(), *FString::Join(AddedPackageNames, TEXT("\n\t")));
+			UE_LOGF(LogNaniteDisplacedMesh, Display, "Found %d added mesh(es):\n\t%ls", AddedPackageNames.Num(), *FString::Join(AddedPackageNames, TEXT("\n\t")));
 		}
 		else
 		{
-			UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("No added meshes found"));
+			UE_LOGF(LogNaniteDisplacedMesh, Display, "No added meshes found");
 		}
 
 		TArray<FString> OtherAddedPackagesAsArray = AddedOtherPackages.Array();
@@ -427,21 +609,21 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 		{
 			// Might be redundant, but not sure if we can rely on the auto check out on save
 			SourceControlHelper.AddToSourceControl(OtherAddedPackagesAsArray);
-			UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Modified %d Actor(s) or Level(s):\n\t%s"), OtherAddedPackagesAsArray.Num(), *FString::Join(OtherAddedPackagesAsArray, TEXT("\n\t")));
+			UE_LOGF(LogNaniteDisplacedMesh, Display, "Modified %d Actor(s) or Level(s):\n\t%ls", OtherAddedPackagesAsArray.Num(), *FString::Join(OtherAddedPackagesAsArray, TEXT("\n\t")));
 		}
 
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("-------------------------------------------------------------------"));
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "-------------------------------------------------------------------");
 
 		if (UnusedPackageNames.Num() > 0)
 		{
-			UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Found %d unused mesh(es):\n\t%s"), UnusedPackageNames.Num(), *FString::Join(UnusedPackageNames, TEXT("\n\t")));
+			UE_LOGF(LogNaniteDisplacedMesh, Display, "Found %d unused mesh(es):\n\t%ls", UnusedPackageNames.Num(), *FString::Join(UnusedPackageNames, TEXT("\n\t")));
 		}
 		else
 		{
-			UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("No unused meshes found"));
+			UE_LOGF(LogNaniteDisplacedMesh, Display, "No unused meshes found");
 		}
 
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("-------------------------------------------------------------------"));
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "-------------------------------------------------------------------");
 
 		TArray<FString> DeletedFilenames;	
 		if (bDeleteUnused)
@@ -451,48 +633,48 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 
 			if (PackagesToDelete.Num() > 0)
 			{
-				UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Deleting %d unused mesh(es)..."), PackagesToDelete.Num());
+				UE_LOGF(LogNaniteDisplacedMesh, Display, "Deleting %d unused mesh(es)...", PackagesToDelete.Num());
 				if (!SourceControlHelper.Delete(PackagesToDelete))
 				{
-					UE_LOG(LogNaniteDisplacedMesh, Error, TEXT("Failed to delete unused meshes!"));
+					UE_LOGF(LogNaniteDisplacedMesh, Error, "Failed to delete unused meshes!");
 					bSuccess = false;
 				}
 			}
 			else
 			{
-				UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("No unused meshes to delete"));
+				UE_LOGF(LogNaniteDisplacedMesh, Display, "No unused meshes to delete");
 			}
 
-			UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("-------------------------------------------------------------------"));
+			UE_LOGF(LogNaniteDisplacedMesh, Display, "-------------------------------------------------------------------");
 		}
 
 		if (bSuccess && !SubmitWithDescription.IsEmpty())
 		{
-			UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Use submit description: %s"), *SubmitWithDescription);
+			UE_LOGF(LogNaniteDisplacedMesh, Display, "Use submit description: %ls", *SubmitWithDescription);
 
 			TArray<FString> SubmitFilenames = SourceControlHelpers::PackageFilenames(AddedPackageNamesAsArray);
 			SubmitFilenames.Append(DeletedFilenames);
 
 			if (SubmitFilenames.Num() > 0)
 			{
-				UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Submitting %d changed mesh(es)..."), SubmitFilenames.Num());
+				UE_LOGF(LogNaniteDisplacedMesh, Display, "Submitting %d changed mesh(es)...", SubmitFilenames.Num());
 				if (!SourceControlHelpers::CheckInFiles(SubmitFilenames, SubmitWithDescription))
 				{
-					UE_LOG(LogNaniteDisplacedMesh, Error, TEXT("Failed to submit changed meshes!"));
+					UE_LOGF(LogNaniteDisplacedMesh, Error, "Failed to submit changed meshes!");
 					bSuccess = false;
 				}
 			}
 			else
 			{
-				UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("No changed meshes to submit"));
+				UE_LOGF(LogNaniteDisplacedMesh, Display, "No changed meshes to submit");
 			}
 
-			UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("-------------------------------------------------------------------"));
+			UE_LOGF(LogNaniteDisplacedMesh, Display, "-------------------------------------------------------------------");
 		}
 	}
 	else
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("No meshes linked in processed levels"));
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "No meshes linked in processed levels");
 	}
 
 	CollectGarbage(RF_NoFlags);
@@ -526,7 +708,7 @@ UNaniteDisplacedMesh* UGenerateNaniteDisplacedMeshCommandlet::OnLinkDisplacedMes
 	if (NaniteDisplacedMesh != nullptr)
 	{
 		const FString PackageName = NaniteDisplacedMesh->GetPackage()->GetPathName();
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Linked mesh: %s"), *PackageName);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Linked mesh: %ls", *PackageName);
 
 		LinkedPackageNames.Add(PackageName);
 		LinkedPackageFolders.Emplace(InLinkParameters.DisplacedMeshFolder);
@@ -572,9 +754,9 @@ void UGenerateNaniteDisplacedMeshCommandlet::LoadLevel(const FAssetData& AssetDa
 	World->AddToRoot();
 
 	// Load the external actors (we should look with the open world team to see if there is a better way to do this)
-	if (const ULevel* PersistantLevel = World->PersistentLevel)
+	if (const ULevel* PersistentLevel = World->PersistentLevel)
 	{
-		if (PersistantLevel->bUseExternalActors)
+		if (PersistentLevel->bUseExternalActors)
 		{
 			const FString ExternalActorsPath = ULevel::GetExternalActorsPath(AssetData.PackageName.ToString());
 			
@@ -613,7 +795,7 @@ void UGenerateNaniteDisplacedMeshCommandlet::LoadLevel(const FAssetData& AssetDa
 		{
 			if (bSaveModifiedActor)
 			{
-				if (UPackage* LevelPackage = PersistantLevel->GetPackage())
+				if (UPackage* LevelPackage = PersistentLevel->GetPackage())
 				{
 					if (LevelPackage->IsDirty())
 					{
@@ -653,25 +835,25 @@ bool UGenerateNaniteDisplacedMeshCommandlet::ShouldFreeMemory() const
 	const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
 	if (MemoryMinFreeVirtual > 0 && MemoryStats.AvailableVirtual < MemoryMinFreeVirtual)
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Low virtual memory available (%d MiB). kicking GC."), MemoryStats.AvailableVirtual / 1024 / 1024);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Low virtual memory available (%lld MiB). kicking GC.", MemoryStats.AvailableVirtual / 1024 / 1024);
 		return true;
 	}
 
 	if (MemoryMinFreePhysical > 0 && MemoryStats.AvailablePhysical < MemoryMinFreePhysical)
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Low physical memory available (%d MiB). kicking GC."), MemoryStats.AvailablePhysical / 1024 / 1024);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Low physical memory available (%lld MiB). kicking GC.", MemoryStats.AvailablePhysical / 1024 / 1024);
 		return true;
 	}
 
 	if (MemoryMaxUsedVirtual > 0 && MemoryStats.UsedVirtual > MemoryMaxUsedVirtual)
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("High virtual memory usage (%d MiB). kicking GC."), MemoryStats.UsedVirtual / 1024 / 1024);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "High virtual memory usage (%lld MiB). kicking GC.", MemoryStats.UsedVirtual / 1024 / 1024);
 		return true;
 	}
 
 	if (MemoryMaxUsedPhysical > 0 && MemoryStats.UsedPhysical > MemoryMaxUsedPhysical)
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("High physical memory usage (% dMiB). kicking GC."), MemoryStats.UsedPhysical / 1024 / 1024);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "High physical memory usage (%lld MiB). kicking GC.", MemoryStats.UsedPhysical / 1024 / 1024);
 		return true;
 	}
 
@@ -709,7 +891,7 @@ namespace UE::GenerateNaniteDisplacedMesh::Private
 		if (Args.IsValidIndex(2)) CmdLineArgs.Add(FString::Printf(TEXT("-GNDMSubmitWithDescription=\"%s\""), *Args[2]));
 		const FString CmdLineParams = FString::Join(CmdLineArgs, TEXT(" "));
 
-		UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Run commandlet GenerateNaniteDisplacedMesh: %s"), *CmdLineParams);
+		UE_LOGF(LogNaniteDisplacedMesh, Display, "Run commandlet GenerateNaniteDisplacedMesh: %ls", *CmdLineParams);
 
 		UGenerateNaniteDisplacedMeshCommandlet* Commandlet = NewObject<UGenerateNaniteDisplacedMeshCommandlet>();
 		FGCObjectScopeGuard ScopeGuard(Commandlet);

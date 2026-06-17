@@ -62,7 +62,7 @@ bool FGameplayAbilityRepAnimMontage::NetSerialize(FArchive& Ar, class UPackageMa
 			// Emulate behavior of ForcePlayBit via PlayInstanceId when reading from older-revision data
 			PlayInstanceId = (bForcePlayBit ? 1 : 0);
 		}
-	}	
+	}
 
 	uint8 bSkipPositionCorrection = SkipPositionCorrection;
 	Ar.SerializeBits(&bSkipPositionCorrection, 1);
@@ -81,7 +81,7 @@ bool FGameplayAbilityRepAnimMontage::NetSerialize(FArchive& Ar, class UPackageMa
 	{
 		Ar << PlayInstanceId;
 	}
-	
+
 	PredictionKey.NetSerialize(Ar, Map, bOutSuccess);
 
 	if (!bIsMontage)
@@ -104,8 +104,12 @@ void FGameplayAbilityRepAnimMontage::SetRepAnimPositionMethod(ERepAnimPositionMe
 {
 	switch (InMethod)
 	{
-	case ERepAnimPositionMethod::Position: bRepPosition = true; break;
-	case ERepAnimPositionMethod::CurrentSectionId: bRepPosition = false; break;
+	case ERepAnimPositionMethod::Position:
+		bRepPosition = true;
+		break;
+	case ERepAnimPositionMethod::CurrentSectionId:
+		bRepPosition = false;
+		break;
 	}
 }
 

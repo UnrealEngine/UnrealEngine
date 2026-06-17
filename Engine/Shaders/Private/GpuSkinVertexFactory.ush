@@ -4,9 +4,9 @@
 	GpuSkinVertexFactory.hlsl: GPU skinned vertex factory shader code
 =============================================================================*/
 
-
+#include "Skinning/SkinningSceneDataDecode.ush"
 #include "VertexFactoryCommon.ush"
-#include "Skinning/SkinningDataDecode.ush"
+#include "GpuSkinCommon.ush"
 
 // Whether the material supports morph targets
 #ifndef GPUSKIN_MORPH_BLEND
@@ -15,9 +15,6 @@
 
 #ifndef GPUSKIN_APEX_CLOTH
 #define GPUSKIN_APEX_CLOTH 0
-#endif
-#ifndef GPUSKIN_APEX_CLOTH_PREVIOUS
-#define GPUSKIN_APEX_CLOTH_PREVIOUS 0
 #endif
 
 #ifndef GPUSKIN_LIMIT_2BONE_INFLUENCES
@@ -46,7 +43,7 @@ bool IsMorphTarget()
 	// When Morph targets are not supported on the material, always return false so the associated shader code can be compiled out.
 	return false;
 #endif
-}
+} 
 
 struct FVertexFactoryInput
 {
@@ -174,7 +171,8 @@ struct FVertexFactoryInterpolantsVSToPS
 #endif
 
 #if VF_USE_PRIMITIVE_SCENE_DATA
-	nointerpolation uint PrimitiveId : PRIMITIVE_ID;
+	// Note: SHADER_USES_PRIMITIVE_UBO pushes the DrawInstanceId through InstanceId.
+	nointerpolation uint InstanceId : INSTANCE_ID;
 #endif
 };
 
@@ -207,11 +205,6 @@ void SetUV(inout FVertexFactoryInterpolantsVSToPS Interpolants, int UVIndex, flo
 /** Converts from vertex factory specific interpolants to a FMaterialPixelParameters, which is used by material inputs. */
 FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVSToPS Interpolants, float4 SvPosition)
 {
-#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
-	// Hack to make pixel shader use 2021 features.
-	FSkinningHeader HackHeader = (FSkinningHeader)0;
-#endif
-
 	// GetMaterialPixelParameters is responsible for fully initializing the result
 	FMaterialPixelParameters Result = MakeInitializedMaterialPixelParameters();
 
@@ -238,7 +231,23 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 	Result.TwoSidedSign = 1;
 
 #if VF_USE_PRIMITIVE_SCENE_DATA
-	Result.PrimitiveId = Interpolants.PrimitiveId;
+	FInstanceSceneData InstanceData = GetInstanceSceneData(Interpolants.InstanceId);
+	Result.PrimitiveId = InstanceData.PrimitiveId;
+
+	#if USES_PER_INSTANCE_CUSTOM_DATA
+		Result.CustomDataOffset = InstanceData.CustomDataOffset;
+		Result.CustomDataCount  = InstanceData.CustomDataCount;
+	#endif
+		Result.PerInstanceRandom = InstanceData.RandomID;
+
+	#if HAS_INSTANCE_LOCAL_TO_WORLD_PS
+		Result.InstanceLocalToWorld = InstanceData.LocalToWorld;
+	#endif
+	#if HAS_INSTANCE_WORLD_TO_LOCAL_PS
+		Result.InstanceWorldToLocal = InstanceData.WorldToLocal;
+	#endif
+#else
+	Result.PrimitiveId = 0;
 #endif
 
 	return Result;
@@ -273,11 +282,14 @@ struct FVertexFactoryIntermediates
 	float4 SimulatedPosition;
 	// in world space (non translated)
 	float4 PreviousSimulatedPosition;
-	
+
 	FClothVertex ClothVertexInfluences[NUM_INFLUENCES_PER_VERTEX];
 #endif
 	/** Cached primitive and instance data */
 	FSceneDataIntermediates SceneData;
+
+	/** Whether World Position Offset should be evaluated for this draw (gated by WPO disable distance). */
+	bool bEvaluateWorldPositionOffset;
 };
 
 FPrimitiveSceneData GetPrimitiveData(FVertexFactoryIntermediates Intermediates)
@@ -303,7 +315,8 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 {
 	FMaterialVertexParameters Result = MakeInitializedMaterialVertexParameters();
 	Result.SceneData = Intermediates.SceneData;
-	
+	Result.PrimitiveId = Intermediates.SceneData.PrimitiveId;
+
 	Result.WorldPosition = WorldPosition;
 	if (bIsPreviousFrame)
 	{
@@ -325,9 +338,17 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 
 	Result.PreSkinnedPosition = Intermediates.UnpackedPosition.xyz;
 	Result.PreSkinnedNormal = Input.TangentZ.xyz;
-
-	// Assumes no instacing
+#if USE_INSTANCE_CULLING
+	Result.InstanceLocalToWorld = Intermediates.SceneData.InstanceData.LocalToWorld;
+	Result.InstanceWorldToLocal = Intermediates.SceneData.InstanceData.WorldToLocal;
+#endif
+#if USES_PER_INSTANCE_CUSTOM_DATA && VF_USE_PRIMITIVE_SCENE_DATA
+	Result.CustomDataOffset = Intermediates.SceneData.InstanceData.CustomDataOffset;
+	Result.CustomDataCount  = Intermediates.SceneData.InstanceData.CustomDataCount;
+#endif
+	Result.PerInstanceRandom = Intermediates.SceneData.InstanceData.RandomID;
 	Result.PrevFrameLocalToWorld = Intermediates.PrevLocalToWorld;
+	Result.bEvaluateWorldPositionOffset = Intermediates.bEvaluateWorldPositionOffset;
 
 #if NUM_MATERIAL_TEXCOORDS_VERTEX
 
@@ -346,11 +367,12 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 
 #endif
 
+	Result.LWCData = MakeMaterialLWCData(Result);
+
 #if ENABLE_NEW_HLSL_GENERATOR
+	// This needs to be called after MakeMaterialLWCData, so that GetWorldPosition can be used :
 	EvaluateVertexMaterialAttributes(Result);
 #endif
-
-	Result.LWCData = MakeMaterialLWCData(Result);
 
 	return Result;
 }
@@ -371,13 +393,11 @@ float GetClothSimulWeight(uint StaticAlpha)
 float3 GetClothSimulPosition(int Index, bool bPrevious)
 {
 	float3 Position;
-#if GPUSKIN_APEX_CLOTH_PREVIOUS
 	if(bPrevious)
 	{
 		return float3(GPUSkinAPEXClothVF.PreviousClothSimulVertsPositionsNormals[Index * 3], GPUSkinAPEXClothVF.PreviousClothSimulVertsPositionsNormals[Index * 3 + 1].x);
 	}
 	else
-#endif
 	{
 		return float3(GPUSkinAPEXClothVF.ClothSimulVertsPositionsNormals[Index * 3], GPUSkinAPEXClothVF.ClothSimulVertsPositionsNormals[Index * 3 + 1].x);
 	}
@@ -386,13 +406,11 @@ float3 GetClothSimulPosition(int Index, bool bPrevious)
 float3 GetClothSimulNormal(int Index, bool bPrevious)
 {
 	float3 Normal;
-#if GPUSKIN_APEX_CLOTH_PREVIOUS
 	if(bPrevious)
 	{
 		return float3(GPUSkinAPEXClothVF.PreviousClothSimulVertsPositionsNormals[Index * 3 + 1].y, GPUSkinAPEXClothVF.PreviousClothSimulVertsPositionsNormals[Index * 3 + 2]);
 	}
 	else
-#endif
 	{
 		return float3(GPUSkinAPEXClothVF.ClothSimulVertsPositionsNormals[Index * 3 + 1].y, GPUSkinAPEXClothVF.ClothSimulVertsPositionsNormals[Index * 3 + 2]);
 	}
@@ -492,7 +510,6 @@ float3 MorphPosition( FVertexFactoryInput Input, FVertexFactoryIntermediates Int
 
 float3 MorphPreviousPosition( FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates )
 {
-#if GPUSKIN_MORPH_USE_PREVIOUS
 	if (ResolvedView.FrameCounter == GPUSkinVF.MorphUpdatedFrameNumber && ResolvedView.WorldIsPaused == 0)
 	{
 		// 3 + 3 floats because of the format defined in FMorphGPUSkinVertex
@@ -505,27 +522,27 @@ float3 MorphPreviousPosition( FVertexFactoryInput Input, FVertexFactoryIntermedi
 
 		return Intermediates.UnpackedPosition + PreviousDeltaPosition;
 	}
-#endif
 	return Intermediates.UnpackedPosition + Input.DeltaPosition;
 }
 #endif // GPUSKIN_MORPH_BLEND
 
-FBoneMatrix GetBoneMatrix(int Index)
+FComputeBoneMatrixInputs GetComputeBoneMatrixInputs(FInstanceSceneData SceneData, FCompressedBoneTransformBuffer BoneMatrices, bool bPreviousTransform)
 {
-	float4 A = GPUSkinVF.BoneMatrices[Index * 3];
-	float4 B = GPUSkinVF.BoneMatrices[Index * 3 + 1];
-	float4 C = GPUSkinVF.BoneMatrices[Index * 3 + 2];
-	return FBoneMatrix(A,B,C);
+	FComputeBoneMatrixInputs Inputs;
+	Inputs.BoneMatrices = BoneMatrices;
+	Inputs.SectionBoneMap = GPUSkinVF.SectionBoneMap;
+	Inputs.BoneTransformOffset = GetSkinningBoneTransformOffset(GPUSkinVF.TransformBufferOffset, SceneData.SkinningData * (GPUSkinVF.bIsRefPose ? 0 : 1), GPUSkinVF.CurrentTransformSlot, GPUSkinVF.MaxTransformCount, bPreviousTransform);
+	Inputs.TransformStorageMode = GPUSkinVF.TransformStorageMode;
+	Inputs.SectionBoneOffset = GPUSkinVF.SectionBoneOffset;
+	return Inputs;
 }
 
 FBoneMatrix CalcBoneMatrix(FVertexFactoryInput Input, FInstanceSceneData SceneData)
 {
+	FComputeBoneMatrixInputs BoneMatrixInputs = GetComputeBoneMatrixInputs(SceneData, GPUSkinVF.BoneMatrices, false);
+
 #if GPUSKIN_UNLIMITED_BONE_INFLUENCE
-	#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
-		return ComputeBoneMatrixWithUnlimitedInfluences(SceneData, false, GPUSkinVF.BoneOffset, GPUSkinVF.InputWeightStream, GPUSkinVF.InputWeightIndexSize, Input.BlendOffsetCount);
-	#else
-		return ComputeBoneMatrixWithUnlimitedInfluences(GPUSkinVF.BoneMatrices, GPUSkinVF.InputWeightStream, GPUSkinVF.InputWeightIndexSize, Input.BlendOffsetCount);
-	#endif
+	return ComputeBoneMatrixWithUnlimitedInfluences(BoneMatrixInputs, GPUSkinVF.InputWeightStream, GPUSkinVF.InputWeightIndexSize, Input.BlendOffsetCount);
 #else
 	const bool bHasExtraInfluences = GPUSkinVF.NumBoneInfluencesParam > MAX_INFLUENCES_PER_STREAM;
 	FGPUSkinIndexAndWeight In = (FGPUSkinIndexAndWeight)0;
@@ -536,22 +553,16 @@ FBoneMatrix CalcBoneMatrix(FVertexFactoryInput Input, FInstanceSceneData SceneDa
 		In.BlendIndices2 = Input.BlendIndicesExtra;
 		In.BlendWeights2 = Input.BlendWeightsExtra;
 	}
-	#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
-		return ComputeBoneMatrixWithLimitedInfluences(SceneData, false, GPUSkinVF.BoneOffset, In, bHasExtraInfluences);
-	#else
-		return ComputeBoneMatrixWithLimitedInfluences(GPUSkinVF.BoneMatrices, In, bHasExtraInfluences);
-	#endif
+	return ComputeBoneMatrixWithLimitedInfluences(BoneMatrixInputs, In, bHasExtraInfluences);
 #endif
 }
 
 FBoneMatrix CalcPreviousBoneMatrix(FVertexFactoryInput Input, FInstanceSceneData SceneData)
 {
+	FComputeBoneMatrixInputs BoneMatrixInputs = GetComputeBoneMatrixInputs(SceneData, GPUSkinVF.PreviousBoneMatrices, true);
+
 #if GPUSKIN_UNLIMITED_BONE_INFLUENCE
-	#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
-		return ComputeBoneMatrixWithUnlimitedInfluences(SceneData, true, GPUSkinVF.BoneOffset, GPUSkinVF.InputWeightStream, GPUSkinVF.InputWeightIndexSize, Input.BlendOffsetCount);
-	#else
-		return ComputeBoneMatrixWithUnlimitedInfluences(GPUSkinVF.PreviousBoneMatrices, GPUSkinVF.InputWeightStream, GPUSkinVF.InputWeightIndexSize, Input.BlendOffsetCount);
-	#endif
+	return ComputeBoneMatrixWithUnlimitedInfluences(BoneMatrixInputs,  GPUSkinVF.InputWeightStream, GPUSkinVF.InputWeightIndexSize, Input.BlendOffsetCount);
 #else
 	const bool bHasExtraInfluences = GPUSkinVF.NumBoneInfluencesParam > MAX_INFLUENCES_PER_STREAM;
 	FGPUSkinIndexAndWeight In = (FGPUSkinIndexAndWeight)0;
@@ -562,11 +573,7 @@ FBoneMatrix CalcPreviousBoneMatrix(FVertexFactoryInput Input, FInstanceSceneData
 		In.BlendIndices2 = Input.BlendIndicesExtra;
 		In.BlendWeights2 = Input.BlendWeightsExtra;
 	}
-	#if USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
-		return ComputeBoneMatrixWithLimitedInfluences(SceneData, true, GPUSkinVF.BoneOffset, In, bHasExtraInfluences);
-	#else
-		return ComputeBoneMatrixWithLimitedInfluences(GPUSkinVF.PreviousBoneMatrices, In, bHasExtraInfluences);
-	#endif
+	return ComputeBoneMatrixWithLimitedInfluences(BoneMatrixInputs, In, bHasExtraInfluences);
 #endif
 }
 
@@ -610,12 +617,10 @@ float3 SkinPreviousPosition( FVertexFactoryInput Input, FVertexFactoryIntermedia
 	FBoneMatrix BlendMatrix = Intermediates.BlendMatrix;
 
 	// Previous Blend Matrix (used for position in velocity rendering)
-#if !USE_SKINNING_SCENE_EXTENSION_FOR_NON_NANITE
-	if (ResolvedView.FrameCounter == GPUSkinVF.BoneUpdatedFrameNumber && ResolvedView.WorldIsPaused == 0)
-#endif
+	if (GPUSkinVF.BoneUpdatedFrameNumber == ~0u || (ResolvedView.FrameCounter == GPUSkinVF.BoneUpdatedFrameNumber && ResolvedView.WorldIsPaused == 0))
 	{
 #if defined(IS_VELOCITY_SHADER) && STEREO_MOTION_VECTORS
-		FBoneMatrix PrevBlendMatrix = CalcPreviousBoneMatrix(Input);
+		FBoneMatrix PrevBlendMatrix = CalcPreviousBoneMatrix(Input, Intermediates.SceneData.InstanceData);
 		if (IsSmoothRotation(PrevBlendMatrix._11_21_31, PrevBlendMatrix._12_22_32, BlendMatrix._11_21_31, BlendMatrix._12_22_32))
 			BlendMatrix = PrevBlendMatrix;
 #else
@@ -773,6 +778,26 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	Intermediates.PrevLocalToWorld		= GetInstanceData(Intermediates).PrevLocalToWorld;
 	Intermediates.UnpackedPosition		= UnpackedPosition(Input);
 
+	// Evaluate WPO unless the primitive opted out or if the camera is past the WPO disable distance.
+	Intermediates.bEvaluateWorldPositionOffset = true;
+#if USE_INSTANCE_CULLING
+	Intermediates.bEvaluateWorldPositionOffset = (Intermediates.SceneData.CullingFlags & INSTANCE_CULLING_FLAG_EVALUATE_WPO) != 0;
+#elif USES_WORLD_POSITION_OFFSET && !ALWAYS_EVALUATE_WORLD_POSITION_OFFSET && (FEATURE_LEVEL > FEATURE_LEVEL_ES3_1)
+	{
+		FPrimitiveSceneData PrimitiveData = GetPrimitiveData(Intermediates);
+		const bool bPrimEvalWPO = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_EVALUATE_WORLD_POSITION_OFFSET) != 0;
+		const bool bWPODisableDistance = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_WPO_DISABLE_DISTANCE) != 0;
+
+		// View distance computed from primitive bounds center
+		const float InstanceViewDistSq = length2(DFFastToTranslatedWorld(PrimitiveData.ObjectWorldPosition, ResolvedView.PreViewTranslation));
+
+		if (!bPrimEvalWPO || (bWPODisableDistance && InstanceViewDistSq >= PrimitiveData.InstanceWPODisableDistanceSquared))
+		{
+			Intermediates.bEvaluateWorldPositionOffset = false;
+		}
+	}
+#endif
+
 #if GPUSKIN_APEX_CLOTH
 	if (GPUSkinAPEXClothVF.bEnabled)
 	{
@@ -780,11 +805,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 		if( IsSimulatedVertex(Intermediates.ClothVertexInfluences[0]) )
 		{
 			Intermediates.SimulatedPosition = ClothingPosition(Intermediates.ClothVertexInfluences, false);
-#if GPUSKIN_APEX_CLOTH_PREVIOUS
 			Intermediates.PreviousSimulatedPosition = ClothingPosition(Intermediates.ClothVertexInfluences, true);
-#else
-			Intermediates.PreviousSimulatedPosition = Intermediates.SimulatedPosition;
-#endif
 		}
 		else
 		{
@@ -901,7 +922,12 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 #endif
 
 #if VF_USE_PRIMITIVE_SCENE_DATA
-	Interpolants.PrimitiveId = Intermediates.SceneData.PrimitiveId;
+#if SHADER_USES_PRIMITIVE_UBO
+	// Note: SHADER_USES_PRIMITIVE_UBO pushes the DrawInstanceId through SceneData.PrimitiveId
+	Interpolants.InstanceId = Intermediates.SceneData.PrimitiveId;
+#else
+	Interpolants.InstanceId = Intermediates.SceneData.InstanceId;
+#endif
 #endif
 
 	return Interpolants;
@@ -912,14 +938,12 @@ float3 VertexFactoryGetPreviousInstanceSpacePosition(FVertexFactoryInput Input, 
 {
 	float3 PrevSkinnedPosition = SkinPreviousPosition(Input, Intermediates);
 #if GPUSKIN_APEX_CLOTH
-#if GPUSKIN_APEX_CLOTH_PREVIOUS
 	if (GPUSkinAPEXClothVF.bEnabled && IsSimulatedVertex(Intermediates.ClothVertexInfluences[0]))
 	{
 		// Transform simulated position from cloth space into local space and blend with skinned position
 		float4 PrevTransformedSimulatedPos = mul(float4(Intermediates.PreviousSimulatedPosition.xyz, 1), GPUSkinAPEXClothVF.PreviousClothToLocal);
 		PrevSkinnedPosition = lerp(PrevSkinnedPosition, PrevTransformedSimulatedPos.xyz, GPUSkinAPEXClothVF.ClothBlendWeight * Intermediates.PreviousSimulatedPosition.w);
 	}
-#endif // GPUSKIN_APEX_CLOTH_PREVIOUS
 #endif // GPUSKIN_APEX_CLOTH
 	return PrevSkinnedPosition;
 }
@@ -979,7 +1003,7 @@ FVertexFactoryRayTracingInterpolants VertexFactoryInterpolate(FVertexFactoryRayT
 #endif
 
 #if VF_USE_PRIMITIVE_SCENE_DATA
-	O.InterpolantsVSToPS.PrimitiveId = a.InterpolantsVSToPS.PrimitiveId;
+	O.InterpolantsVSToPS.InstanceId = a.InterpolantsVSToPS.InstanceId;
 #endif
 
 	return O;
@@ -994,7 +1018,13 @@ float4 VertexFactoryGetTranslatedPrimitiveVolumeBounds(FVertexFactoryInterpolant
 uint VertexFactoryGetPrimitiveId(FVertexFactoryInterpolantsVSToPS Interpolants)
 {
 #if VF_USE_PRIMITIVE_SCENE_DATA
-	return Interpolants.PrimitiveId;
+#if SHADER_USES_PRIMITIVE_UBO
+	// Note: SHADER_USES_PRIMITIVE_UBO pushes the DrawInstanceId through InstanceId
+	return Interpolants.InstanceId;
+#else
+	FInstanceSceneData InstanceData = GetInstanceSceneData(Interpolants.InstanceId);
+	return InstanceData.PrimitiveId;
+#endif
 #else // VF_USE_PRIMITIVE_SCENE_DATA
 	return 0;
 #endif // VF_USE_PRIMITIVE_SCENE_DATA

@@ -105,7 +105,7 @@ bool USoundscapeColorPointHashMap::AddColorPointToHash(const FVector& Location, 
 		|| FMath::Abs(GridCenter.Y + Location.Y) > HalfMaxGridWidth
 		|| FMath::Abs(GridCenter.Z + Location.Z) > HalfMaxGridWidth)
 	{
-		UE_LOG(LogSoundscapeSubsystem, Warning, TEXT("Location out of Hash Bounds"));
+		UE_LOGF(LogSoundscapeSubsystem, Warning, "Location out of Hash Bounds");
 
 		// Return false, unable to add Color Point to Hash
 		return false;
@@ -188,7 +188,7 @@ void USoundscapeColorPointHashMap::AddColorPointArrayToHash(const TArray<FVector
 			else
 			{
 				// If Location out of Hash Map Bounds, throw it away and spit out a warning
-				UE_LOG(LogSoundscapeSubsystem, Warning, TEXT("Location out of Hash Bounds"));
+				UE_LOGF(LogSoundscapeSubsystem, Warning, "Location out of Hash Bounds");
 			}
 		}
 
@@ -400,7 +400,7 @@ void USoundscapeColorPointHashMapCollection::CalculateTotalColorPointDensity(TMa
 
 void USoundscapeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
-	UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Subsystem Initializing"));
+	UE_LOGF(LogSoundscapeSubsystem, Verbose, "Subsystem Initializing");
 
 	// Get Subsystem World
 	UWorld* World = GetWorld();
@@ -430,13 +430,13 @@ void USoundscapeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 			PaletteCollectionToAdd.SoundscapePaletteCollection = ProjectSettings->SoundscapePaletteCollection;
 
-			UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Project settings Soundscape Palette Collection is valid"));
+			UE_LOGF(LogSoundscapeSubsystem, Verbose, "Project settings Soundscape Palette Collection is valid");
 
 			AddPaletteCollection(FName("GlobalPaletteCollection"), PaletteCollectionToAdd);			
 		}
 		else
 		{
-			UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Project settings Soundscape Palette Collection is empty"));
+			UE_LOGF(LogSoundscapeSubsystem, Verbose, "Project settings Soundscape Palette Collection is empty");
 		}
 
 		bDebugMode = ProjectSettings->bDebugDraw;
@@ -464,7 +464,7 @@ void USoundscapeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	else
 	{
-		UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Invalid Project Settings"));
+		UE_LOGF(LogSoundscapeSubsystem, Verbose, "Invalid Project Settings");
 	}
 
 	// Initialize LOD Hashes
@@ -486,7 +486,7 @@ void USoundscapeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void USoundscapeSubsystem::Deinitialize()
 {
-	UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Subsystem Deinitializing"));
+	UE_LOGF(LogSoundscapeSubsystem, Verbose, "Subsystem Deinitializing");
 
 	ActiveColorPointUpdateTimer.Invalidate();
 
@@ -507,7 +507,7 @@ bool USoundscapeSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 	// Check with parent first
 	if (Super::ShouldCreateSubsystem(Outer) == false)
 	{
-		UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Subsystem will not be created based on parent rules"));
+		UE_LOGF(LogSoundscapeSubsystem, Verbose, "Subsystem will not be created based on parent rules");
 
 		return false;
 	}
@@ -517,14 +517,14 @@ bool USoundscapeSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 	{
 		if (FAudioDevice* OuterAudioDevice = OuterWorld->GetAudioDeviceRaw())
 		{
-			UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Audio device valid, will create subsystem"));
+			UE_LOGF(LogSoundscapeSubsystem, Verbose, "Audio device valid, will create subsystem");
 
 			// If we do have an audio device, we can create this subsystem.
 			return true;
 		}
 	}
 
-	UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Subsystem will not be created"));
+	UE_LOGF(LogSoundscapeSubsystem, Verbose, "Subsystem will not be created");
 
 	// If we do not have an audio device, we do not need to create this subsystem.
 	return false;
@@ -537,13 +537,13 @@ void USoundscapeSubsystem::SetState(FGameplayTag SoundscapeState)
 		// Add new state to the container
 		SubsystemState.AddLeafTag(SoundscapeState);
 
-		UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Set State called"));
+		UE_LOGF(LogSoundscapeSubsystem, Verbose, "Set State called");
 
 		UpdateState();
 	}
 	else
 	{
-		UE_LOG(LogSoundscapeSubsystem, Warning, TEXT("Set State called with invalid State Tag"));
+		UE_LOGF(LogSoundscapeSubsystem, Warning, "Set State called with invalid State Tag");
 	}
 }
 
@@ -554,13 +554,13 @@ void USoundscapeSubsystem::ClearState(FGameplayTag SoundscapeState)
 		// Add new state to the container
 		SubsystemState.RemoveTag(SoundscapeState);
 
-		UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Clear State called"));
+		UE_LOGF(LogSoundscapeSubsystem, Verbose, "Clear State called");
 
 		UpdateState();
 	}
 	else
 	{
-		UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Clear State called with invalid State Tag"));
+		UE_LOGF(LogSoundscapeSubsystem, Verbose, "Clear State called with invalid State Tag");
 	}
 }
 
@@ -586,12 +586,12 @@ bool USoundscapeSubsystem::AddPaletteCollection(FName PaletteCollectionName, FSo
 	{
 		UnloadedPaletteCollections.Add(PaletteCollectionName, PaletteCollection);
 
-		UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Palette Collection %s added"), *PaletteCollectionName.ToString());
+		UE_LOGF(LogSoundscapeSubsystem, Verbose, "Palette Collection %ls added", *PaletteCollectionName.ToString());
 
 		return LoadPaletteCollection(PaletteCollectionName);
 	}
 
-	UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Add Palette Collection called with empty Palette Collection"));
+	UE_LOGF(LogSoundscapeSubsystem, Verbose, "Add Palette Collection called with empty Palette Collection");
 
 	return false;
 }
@@ -619,7 +619,7 @@ bool USoundscapeSubsystem::RemovePaletteCollection(FName PaletteCollectionName)
 			// Unloaded, now remove
 			UnloadedPaletteCollections.Remove(PaletteCollectionName);
 
-			UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Palette Collection %s removed"), *PaletteCollectionName.ToString());
+			UE_LOGF(LogSoundscapeSubsystem, Verbose, "Palette Collection %ls removed", *PaletteCollectionName.ToString());
 
 			UpdateState();
 
@@ -627,7 +627,7 @@ bool USoundscapeSubsystem::RemovePaletteCollection(FName PaletteCollectionName)
 		}
 	}
 
-	UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Remove Palette Collection called, but the name could not be found"));
+	UE_LOGF(LogSoundscapeSubsystem, Verbose, "Remove Palette Collection called, but the name could not be found");
 
 	return false;
 }
@@ -636,14 +636,14 @@ bool USoundscapeSubsystem::LoadPaletteCollection(FName PaletteCollectionName)
 {
 	if (UnloadedPaletteCollections.Contains(PaletteCollectionName))
 	{
-		UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Attempting to load Palette Collection %s"), *PaletteCollectionName.ToString());
+		UE_LOGF(LogSoundscapeSubsystem, Verbose, "Attempting to load Palette Collection %ls", *PaletteCollectionName.ToString());
 
 		FSoundscapePaletteCollection PaletteCollectionToLoad = UnloadedPaletteCollections.FindRef(PaletteCollectionName);
 
 		// Early out as false if Collection Empty
 		if (PaletteCollectionToLoad.SoundscapePaletteCollection.Num() <= 0)
 		{
-			UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Attempted to load Palette Collection %s but Collection Empty"), *PaletteCollectionName.ToString());
+			UE_LOGF(LogSoundscapeSubsystem, Verbose, "Attempted to load Palette Collection %ls but Collection Empty", *PaletteCollectionName.ToString());
 
 			return false;
 		}
@@ -672,7 +672,7 @@ bool USoundscapeSubsystem::LoadPaletteCollection(FName PaletteCollectionName)
 		return true;
 	}
 
-	UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Attempted to load Palette Collection %s but failed"), *PaletteCollectionName.ToString());
+	UE_LOGF(LogSoundscapeSubsystem, Verbose, "Attempted to load Palette Collection %ls but failed", *PaletteCollectionName.ToString());
 
 	return false;
 }
@@ -692,16 +692,16 @@ void USoundscapeSubsystem::CompleteAsyncLoading(FName PaletteCollectionName)
 				// If palette is valid, add it to the Subsystem Collection
 				LoadedPaletteCollectionSet.Add(SoundscapePalette);
 
-				UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Valid Soundscape Palette %s in Palette Collection %s"), *SoundscapePalette->GetFullName(), *PaletteCollectionName.ToString());
+				UE_LOGF(LogSoundscapeSubsystem, Verbose, "Valid Soundscape Palette %ls in Palette Collection %ls", *SoundscapePalette->GetFullName(), *PaletteCollectionName.ToString());
 			}
 			else
 			{
-				UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Invalid Soundscape Palette in Palette Collection %s"), *PaletteCollectionName.ToString());
+				UE_LOGF(LogSoundscapeSubsystem, Verbose, "Invalid Soundscape Palette in Palette Collection %ls", *PaletteCollectionName.ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Failed to load %s"), *ObjPath.ToString());
+			UE_LOGF(LogSoundscapeSubsystem, Verbose, "Failed to load %ls", *ObjPath.ToString());
 		}
 	}
 
@@ -726,7 +726,7 @@ bool USoundscapeSubsystem::UnloadPaletteCollection(FName PaletteCollectionName)
 {
 	if (UnloadedPaletteCollections.Find(PaletteCollectionName))
 	{
-		UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Attempting to unload Palette Collection %s"), *PaletteCollectionName.ToString());
+		UE_LOGF(LogSoundscapeSubsystem, Verbose, "Attempting to unload Palette Collection %ls", *PaletteCollectionName.ToString());
 
 		// Get unloaded set to remove from list
 		FSoundscapePaletteCollection PaletteCollectionToUnload = UnloadedPaletteCollections.FindRef(PaletteCollectionName);
@@ -775,7 +775,7 @@ bool USoundscapeSubsystem::UnloadPaletteCollection(FName PaletteCollectionName)
 
 					ActivePalettes.Remove(PaletteKeyToStop);
 
-					UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Soundscape Palette %s stopped"), *ActiveSoundscapePalette->GetFullName());
+					UE_LOGF(LogSoundscapeSubsystem, Verbose, "Soundscape Palette %ls stopped", *ActiveSoundscapePalette->GetFullName());
 				}
 			}
 		}
@@ -783,12 +783,12 @@ bool USoundscapeSubsystem::UnloadPaletteCollection(FName PaletteCollectionName)
 		// Remove from main list of loaded palettes
 		LoadedPaletteCollectionSet = LoadedPaletteCollectionSet.Difference(PalettesToUnloadStopAndRemove);
 
-		UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Palette Collection %s unloaded"), *PaletteCollectionName.ToString());
+		UE_LOGF(LogSoundscapeSubsystem, Verbose, "Palette Collection %ls unloaded", *PaletteCollectionName.ToString());
 
 		return true;
 	}
 
-	UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Attempted to unload Palette Collection %s but could not find matching collection"), *PaletteCollectionName.ToString());
+	UE_LOGF(LogSoundscapeSubsystem, Verbose, "Attempted to unload Palette Collection %ls but could not find matching collection", *PaletteCollectionName.ToString());
 
 	return false;
 }
@@ -1009,7 +1009,7 @@ void USoundscapeSubsystem::UpdateState()
 			{
 				ActiveSoundscapePalette->Stop();
 
-				UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Soundscape Palette %s stopped"), *ActiveSoundscapePalette->GetFullName());
+				UE_LOGF(LogSoundscapeSubsystem, Verbose, "Soundscape Palette %ls stopped", *ActiveSoundscapePalette->GetFullName());
 			}
 		}
 	}
@@ -1038,7 +1038,7 @@ void USoundscapeSubsystem::UpdateState()
 
 					ActiveSoundscapePalette->Play();
 
-					UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Soundscape Palette %s started"), *ActiveSoundscapePalette->GetFullName());
+					UE_LOGF(LogSoundscapeSubsystem, Verbose, "Soundscape Palette %ls started", *ActiveSoundscapePalette->GetFullName());
 
 					ActivePalettes.Add(SoundscapePalette, ActiveSoundscapePalette);
 

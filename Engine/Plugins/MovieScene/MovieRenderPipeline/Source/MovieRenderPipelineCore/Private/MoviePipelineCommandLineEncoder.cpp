@@ -14,6 +14,7 @@
 #include "MoviePipelineQueue.h"
 #include "MoviePipelineDebugSettings.h"
 #include "MoviePipelineBlueprintLibrary.h"
+#include "MoviePipelineTelemetry.h"
 #include "Misc/FileHelper.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -84,7 +85,7 @@ void UMoviePipelineCommandLineEncoder::StartEncodingProcess(TArray<FMoviePipelin
 		TArray<FText> ErrorTexts = UE::MoviePipeline::GetErrorTexts();
 		for (const FText& ErrorText : ErrorTexts)
 		{
-			UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("%s"), *ErrorText.ToString());
+			UE_LOGF(LogMovieRenderPipelineIO, Error, "%ls", *ErrorText.ToString());
 		}
 		if (ErrorTexts.Num() > 0)
 		{
@@ -211,7 +212,7 @@ void UMoviePipelineCommandLineEncoder::StartEncodingProcess(TArray<FMoviePipelin
 		IPlatformFile& FileManager = FPlatformFileManager::Get().GetPlatformFile();
 		if (!FileManager.CreateDirectoryTree(*FinalFileDirectory))
 		{
-			UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to create directory for output path '%s'"), *FinalFileDirectory);
+			UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to create directory for output path '%ls'", *FinalFileDirectory);
 		}
 
 		// Manipulate the in/out data in case scripting tries to get access to the files. It's not a perfect solution
@@ -259,7 +260,7 @@ void UMoviePipelineCommandLineEncoder::LaunchEncoder(const FEncoderParams& InPar
 		GetPipeline()->ResolveFilenameFormatArguments(FilePath, FormatOverrides, FinalFilePath, FinalFormatArgs);
 		
 
-		UE_LOG(LogMovieRenderPipelineIO, Log, TEXT("Generated Path '%s' for input data."), *FinalFilePath);
+		UE_LOGF(LogMovieRenderPipelineIO, Log, "Generated Path '%ls' for input data.", *FinalFilePath);
 		StringBuilder.Reset();
 		for (const FString& Path : Pair.Value)
 		{
@@ -313,7 +314,7 @@ void UMoviePipelineCommandLineEncoder::LaunchEncoder(const FEncoderParams& InPar
 	FinalNamedArgs.Add(TEXT("VideoInputs"), VideoInputArg);
 	FinalNamedArgs.Add(TEXT("AudioInputs"), AudioInputArg);
 	FString CommandLineArgs = FString::Format(*EncoderSettings->CommandLineFormat, FinalNamedArgs);
-	UE_LOG(LogMovieRenderPipelineIO, Log, TEXT("Final Command Line Arguments: %s"), *CommandLineArgs);
+	UE_LOGF(LogMovieRenderPipelineIO, Log, "Final Command Line Arguments: %ls", *CommandLineArgs);
 
 	const bool bLaunchDetached = false;
 	const bool bLaunchHidden = true;
@@ -360,7 +361,7 @@ void UMoviePipelineCommandLineEncoder::LaunchEncoder(const FEncoderParams& InPar
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to launch encoder process, see output log for more details."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to launch encoder process, see output log for more details.");
 		GetPipeline()->Shutdown(true);
 	}
 }
@@ -376,7 +377,7 @@ void UMoviePipelineCommandLineEncoder::OnTick()
 		{
 			// The default global arguments suppress everything but errors. We unfortunately can't tell stdout from stderr
 			// using a non-blocking platform process launch, so we'll just promote all the output as an error log.
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Command Line Encoder: %s"), *Results);
+			UE_LOGF(LogMovieRenderPipeline, Error, "Command Line Encoder: %ls", *Results);
 		}
 
 		// If they hit escape during  a render, (potentially) cancel the encode job
@@ -434,6 +435,11 @@ void UMoviePipelineCommandLineEncoder::SetupForPipelineImpl(UMoviePipeline* InPi
 
 	// Register a delegate so we can listen each frame for finished encode processes
 	FCoreDelegates::OnEndFrame.AddUObject(this, &UMoviePipelineCommandLineEncoder::OnTick);
+}
+
+void UMoviePipelineCommandLineEncoder::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesCommandLineEncoder = true;
 }
 
 FString UMoviePipelineCommandLineEncoder::GetQualitySettingString() const

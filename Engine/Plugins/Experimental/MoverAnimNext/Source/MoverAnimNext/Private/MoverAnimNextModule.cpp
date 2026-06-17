@@ -20,7 +20,7 @@ void FMoverAnimNextModule::StartupModule()
 		FTrajectorySampleInfo::StaticStruct(),			// Todo: remove
 		FPoseSearchTrajectoryData::StaticStruct(),
 		FTransformTrajectory::StaticStruct(),
-
+		TBaseStructure<FFrameRate>::Get()
 	};
 
 	static TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation> const AllowedObjectTypes[] =

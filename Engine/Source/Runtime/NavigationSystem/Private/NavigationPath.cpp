@@ -116,7 +116,7 @@ void FNavigationPath::SetGoalActorObservation(const AActor& ActorToObserve, floa
 	if (NavigationDataUsed.IsValid() == false)
 	{
 		// this mechanism is available only for navigation-generated paths
-		UE_LOG(LogNavigation, Warning, TEXT("Updating navigation path on goal actor's location change is available only for navigation-generated paths. Called for %s")
+		UE_LOGF(LogNavigation, Warning, "Updating navigation path on goal actor's location change is available only for navigation-generated paths. Called for %ls"
 			, *GetNameSafe(&ActorToObserve));
 		return;
 	}
@@ -537,6 +537,24 @@ double UNavigationPath::GetPathLength() const
 {
 	check((SharedPath.IsValid() && SharedPath->IsValid()) == !!bIsValid);
 	return !!bIsValid ? SharedPath->GetLength() : -1.;
+}
+
+double UNavigationPath::GetLengthFromPosition(FVector Position, int32 NextPathPointIndex) const
+{
+	check((SharedPath.IsValid() && SharedPath->IsValid()) == !!bIsValid);
+
+	if (!bIsValid)
+	{
+		return -1.;
+	}
+
+	if (NextPathPointIndex < 0)
+	{
+		UE_LOGF(LogNavigation, Warning, "Negative PathPointIndex passed in (%d).", NextPathPointIndex);
+		return 0.;
+	}
+
+	return SharedPath->GetLengthFromPosition(Position, NextPathPointIndex);
 }
 
 double UNavigationPath::GetPathCost() const

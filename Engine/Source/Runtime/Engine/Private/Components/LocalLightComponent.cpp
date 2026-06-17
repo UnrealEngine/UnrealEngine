@@ -1,9 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	PointLightComponent.cpp: PointLightComponent implementation.
-=============================================================================*/
-
 #include "Components/LocalLightComponent.h"
 #include "Engine/Scene.h"
 #include "LocalLightSceneProxy.h"
@@ -229,3 +225,12 @@ float ULocalLightComponent::GetUnitsConversionFactor(ELightUnits SrcUnits, ELigh
 	}
 }
 
+void ULocalLightComponent::BuildSceneProxyDesc(const ULocalLightComponent& InLightComponent, FLocalLightSceneProxyDesc& OutProxyDesc)
+{
+	ULightComponent::BuildSceneProxyDesc(InLightComponent, OutProxyDesc);
+
+	OutProxyDesc.MaxDrawDistance = InLightComponent.MaxDrawDistance;
+	OutProxyDesc.MaxDistanceFadeRange = InLightComponent.MaxDistanceFadeRange;
+	OutProxyDesc.InverseExposureBlend = InLightComponent.InverseExposureBlend;
+	OutProxyDesc.AttenuationRadius = InLightComponent.AttenuationRadius;
+}

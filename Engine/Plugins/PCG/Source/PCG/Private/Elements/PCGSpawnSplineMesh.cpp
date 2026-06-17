@@ -2,7 +2,6 @@
 
 #include "Elements/PCGSpawnSplineMesh.h"
 
-#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGManagedResource.h"
 #include "PCGPin.h"
@@ -16,6 +15,10 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
+
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSpawnSplineMesh)
 
@@ -101,7 +104,7 @@ bool FPCGSpawnSplineMeshElement::PrepareDataInternal(FPCGContext* InContext) con
 
 		EPCGTimeSliceInitResult ExecResult = Context->InitializePerExecutionState([Settings](ContextType* Context, FPCGSpawnSplineMeshPerExecutionState& OutState)
 		{
-			OutState.TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTargetActor(nullptr);
+			OutState.TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTypedExecutionTarget<AActor>();
 
 			if (!OutState.TargetActor)
 			{
@@ -178,13 +181,13 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	if (!SourceComponent)
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	if (!ExecutionSource)
 	{
 		return true;
 	}
 
-	return ExecuteSlice(Context, [this, Settings, SourceComponent](ContextType* Context, const ExecStateType& ExecState, IterStateType& IterState, const uint32 IterIndex)
+	return ExecuteSlice(Context, [this, Settings](ContextType* Context, const ExecStateType& ExecState, IterStateType& IterState, const uint32 IterIndex)
 	{
 		if (Context->GetIterationStateResult(IterIndex) != EPCGTimeSliceInitResult::Success)
 		{
@@ -246,6 +249,11 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 			SplineData->GetTangentsAtSegmentStart(IterState.ElementIndex, Dummy, LeaveTangent);
 			SplineData->GetTangentsAtSegmentStart(NextIndex, ArriveTangent, Dummy);
 
+			// Need to apply the transform to the tangents too, as we are working in world space (and tangents are in local space)
+			const FTransform SplineTransform = SplineData->GetTransform();
+			LeaveTangent = SplineTransform.TransformVector(LeaveTangent);
+			ArriveTangent = SplineTransform.TransformVector(ArriveTangent);
+
 			// Set Position
 			IterState.SMCBuilderParams.SplineMeshParams.StartPosition = Transform.GetLocation();
 			IterState.SMCBuilderParams.SplineMeshParams.StartTangent = LeaveTangent;
@@ -306,17 +314,39 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 			IterState.SMCBuilderParams.SettingsCrc = Settings->GetSettingsCrc();
 			ensure(IterState.SMCBuilderParams.SettingsCrc.IsValid());
 
-			USplineMeshComponent* SplineMeshComponent = UPCGActorHelpers::GetOrCreateSplineMeshComponent(ExecState.TargetActor, SourceComponent, IterState.SMCBuilderParams, Context);
+			IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+			check(ExecutionSource); // not likely to happen since it was tested at the beginning of the execute.
 
-			// Apply the overrides on the spawned component
-			if (IterState.ComponentOverrides.IsValid())
+#if WITH_EDITOR
+			FScopedTransaction Transaction(LOCTEXT("AddSplineMeshComponent", "Adding spline mesh component to actor from PCG"), ExecutionSource->GetExecutionState().UseTransactions());
+#endif
+
+			if (USplineMeshComponent* SplineMeshComponent = UPCGActorHelpers::GetOrCreateSplineMeshComponent(ExecState.TargetActor, ExecutionSource, IterState.SMCBuilderParams, Context))
 			{
-				IterState.ComponentOverrides.UpdateTemplateObject(SplineMeshComponent);
-				IterState.ComponentOverrides.Apply(IterState.ElementIndex);
-			}
+				// Apply the overrides on the spawned component
+				if (IterState.ComponentOverrides.IsValid())
+				{
+					IterState.ComponentOverrides.UpdateTemplateObject(SplineMeshComponent);
+					IterState.ComponentOverrides.Apply(IterState.ElementIndex);
 
-			// TODO: Write out the geometry to a dynamic mesh type.
-			//SplineMeshComponent->BodySetup->TriMeshGeometries
+					// Since the component overrides can override the component tags, we need to ensure that the default tags are still present
+					if (UObject* ExecutionSourceObject = Cast<UObject>(ExecutionSource))
+					{
+						SplineMeshComponent->ComponentTags.AddUnique(ExecutionSourceObject->GetFName());
+					}
+					
+					SplineMeshComponent->ComponentTags.AddUnique(PCGHelpers::DefaultPCGTag);
+				}
+
+				// Apply tags on the Spline Mesh Component
+				for (const FName& Tag : Settings->TagsToAddOnComponents)
+				{
+					SplineMeshComponent->ComponentTags.AddUnique(Tag);
+				}
+
+				// TODO: Write out the geometry to a dynamic mesh type.
+				//SplineMeshComponent->BodySetup->TriMeshGeometries
+			}
 
 			IterState.ElementIndex++;
 

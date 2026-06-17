@@ -4,8 +4,11 @@
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LandscapeComponent.h"
+#include "LandscapeGrassType.h"
 #include "LandscapeProxy.h"
 #include "LandscapeInfo.h"
+#include "LandscapeUtils.h"
+#include "RenderingThread.h"
 
 #if WITH_EDITOR
 #include "EditorDirectories.h"
@@ -179,4 +182,72 @@ int32 BlitWeightChannelsToUint8(uint8* DestBuffer, const FBlitBuffer2DDesc& Dest
 	return BlitRGChannelsToSingleTmpl(DestBuffer, Dest, SrcBuffer, Src, ClipRect, GetWeight);
 };
 
+void SubmitGPUCommands(bool bBlockUntilRTComplete, bool bBlockRTUntilGPUComplete)
+{
+	FEvent* ResultsReadyEvent = nullptr;
+	if (bBlockUntilRTComplete)
+	{
+		ResultsReadyEvent = FPlatformProcess::GetSynchEventFromPool(true);
+	}
+
+	ENQUEUE_RENDER_COMMAND(FFlushResourcesCommand)(
+		[ResultsReadyEvent, bBlockRTUntilGPUComplete](FRHICommandListImmediate& RHICmdList)
+		{
+			constexpr bool bFlushResources = true;
+			RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
+
+			if (ResultsReadyEvent)
+			{
+				if (bBlockRTUntilGPUComplete)
+				{
+					// Block render thread waiting for GPU to complete.  Note this can be very expensive on some platforms.
+					RHICmdList.SubmitAndBlockUntilGPUIdle();
+				}
+
+				ResultsReadyEvent->Trigger();
+			}
+		});
+
+	if (ResultsReadyEvent)
+	{
+		// block game thread waiting for render thread to tell us the GPU is complete
+		ResultsReadyEvent->Wait();
+		ResultsReadyEvent->Reset();
+		FPlatformProcess::ReturnSynchEventToPool(ResultsReadyEvent);
+	}
+
+	return;
+}
+
 } // end namespace UE::Landscape::Private
+
+
+// ----------------------------------------------------------------------------------
+
+namespace UE::Landscape::Grass::Private
+{
+
+uint32 ComputeNamedGrassTypesHash(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes)
+{
+	uint32 Hash = 0;
+
+	// Only keep the valid entries
+	TMap<FName, TObjectPtr<ULandscapeGrassType>> ValidNamedGrassTypes = FilterValidNamedGrassTypes(InNamedGrassTypes);
+	// Turn into an array  
+	const TArray<TPair<FName, TObjectPtr<ULandscapeGrassType>>> SortedNamedGrassTypes = ConvertToNamedGrassTypesList(ValidNamedGrassTypes);
+	// Then sort by grass name for hash stability
+	Algo::SortBy(SortedNamedGrassTypes, &TPair<FName, TObjectPtr<ULandscapeGrassType>>::Key, FNameLexicalLess());
+
+	// If anything changes in the grass types, that affects the grass instances
+	for (const TPair<FName, TObjectPtr<ULandscapeGrassType>>& ItPair : SortedNamedGrassTypes)
+	{
+		check(!ItPair.Key.IsNone() && (ItPair.Value != nullptr));
+
+		Hash = FCrc::TypeCrc32(GetTypeHash(ItPair.Key.ToString().ToLower()), Hash);
+		Hash = FCrc::TypeCrc32(ItPair.Value->StateHash, Hash);
+	}
+
+	return Hash;
+}
+
+} // namespace UE::Landscape::Grass::Private

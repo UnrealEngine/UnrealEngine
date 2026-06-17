@@ -468,7 +468,7 @@ void FHitResultNetSerializer::FNetSerializerRegistryDelegates::OnPostFreezeNetSe
 
 		if (Descriptor->MemberCount > 32U)
 		{
-			LowLevelFatalError(TEXT("%s Has more than 32 replicated members."), TEXT("FHitResult has changed. Need to update FHitResultNetSerializer."), Descriptor->MemberCount);
+			LowLevelFatalError(TEXT("FHitResultNetSerializer has more than 32 replicated members (%u) needs to be updated."), Descriptor->MemberCount);
 		}
 	
 		// Build property -> Member index lookup table

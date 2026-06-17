@@ -14,6 +14,8 @@
 #include "UObject/UObjectIterator.h"
 #endif
 
+#include "OutputObjectColumn.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Chooser)
 
 DEFINE_LOG_CATEGORY(LogChooser)
@@ -34,7 +36,6 @@ void UChooserTable::PostLoad()
 {
 	Super::PostLoad();
 
-#if WITH_EDITORONLY_DATA
 	for (FInstancedStruct& ColumnData : ColumnsStructs)
 	{
 		if (ColumnData.IsValid())
@@ -44,6 +45,7 @@ void UChooserTable::PostLoad()
 		}
 	}
 
+#if WITH_EDITORONLY_DATA
 	CachedPreviousOutputObjectType = OutputObjectType;
 	CachedPreviousResultType = ResultType;
 
@@ -63,28 +65,38 @@ void UChooserTable::PostLoad()
 			}
 		}
 
-		if(RootChooser == nullptr && NestedObjects.IsEmpty())
+		if (RootChooser == nullptr && NestedChoosers.IsEmpty() && NestedObjects.IsEmpty())
 		{
-			// data upgrade for root tables: add elements to NestedObjects list
+			// data upgrade for root tables: add elements to NestedTables list
 			TArray<UObject*> ChildObjects;
-			GetObjectsWithOuter(GetPackage(), ChildObjects, true);
-			for(UObject* ChildObject : ChildObjects)
+			GetObjectsWithOuter(GetPackage(), ChildObjects, EGetObjectsFlags::IncludeNestedObjects);
+			for (UObject* ChildObject : ChildObjects)
 			{
-				if(UChooserTable* Chooser = Cast<UChooserTable>(ChildObject))
+				if (UChooserTable* Chooser = Cast<UChooserTable>(ChildObject))
 				{
-					NestedObjects.Add(Chooser);
+					if (Chooser != this)
+					{
+						NestedChoosers.Add(Chooser);
+					}
 				}
 			}
 		}
-		Version = 2;
+		Version = 1;
 	}
-	if (Version < 2)
+	
+	if (Version < 2 && NestedObjects.IsEmpty())
 	{
 		for(UChooserTable* NestedChooser : NestedChoosers)
 		{
 			NestedObjects.Add(NestedChooser);
 		}
 		Version = 2;
+	}
+
+	if (Version < 3)
+	{
+		NestedChoosers.Reset();
+		Version = 3;
 	}
 #endif
 
@@ -96,6 +108,9 @@ void UChooserTable::BeginDestroy()
 	ColumnsStructs.Empty();
 #if WITH_EDITORONLY_DATA
 	ResultsStructs.Empty();
+
+	NestedChoosers.Empty();
+	NestedObjects.Empty();
 #endif
 	CookedResults.Empty();
 	Super::BeginDestroy();
@@ -195,9 +210,9 @@ void UChooserTable::Compile(bool bForce)
 void UChooserTable::Serialize(FArchive& Ar)
 {
 #if WITH_EDITORONLY_DATA
-	if (Ar.IsCooking())
+	if (Ar.IsSaving())
 	{
-		CookData();
+		PopulateCookedData(Ar.IsCooking());
 	}
 #endif
 	
@@ -246,6 +261,8 @@ void UChooserTable::Serialize(FArchive& Ar)
 			Results_DEPRECATED.SetNum(0);
 			Columns_DEPRECATED.SetNum(0);
 		}
+
+		bIsCookedPackage = Ar.IsLoadingFromCookedPackage();
 	}
 #endif
 }
@@ -260,7 +277,7 @@ void UChooserTable::RemoveDisabledData()
 	});
 	
 	// remove disabled rows and corresponding row data from columns
-	TArray<uint32> RowsToDelete;
+	TArray<int> RowsToDelete;
 	const int NumResults = ResultsStructs.Num();
 	for (int ResultIndex = NumResults - 1; ResultIndex>=0; ResultIndex--)
 	{
@@ -282,16 +299,170 @@ void UChooserTable::RemoveDisabledData()
 	}
 }
 
-void UChooserTable::CookData()
+void UChooserTable::PopulateCookedData(bool bCooking)
 {
-	RemoveDisabledData();
+	if (bCooking)
+	{
+		RemoveDisabledData();
 
-	// copy stripped results struct into CookedResults array
-	CookedResults = ResultsStructs;
+		// copy stripped results struct into CookedResults array
+		CookedResults = ResultsStructs;
+	}
+	else
+	{
+		// Build CookedResults array from stripped results struct.
+		// When we aren't cooking, this is used to make sure the actually cooked rows show up as non-editor-only in tools and packaging code.
+		CookedResults.Empty();
+		for (int32 ResultIndex = 0; ResultIndex < ResultsStructs.Num(); ++ResultIndex)
+		{
+			if (!IsRowDisabled(ResultIndex))
+			{
+				CookedResults.Add(ResultsStructs[ResultIndex]);
+			}
+		}
+	}
 }
+
+
+// Replace any references to a nested chooser, from either the Result column, or an OutputObject column
+static void ReplaceReferencesInTable(UChooserTable* ChooserToReplace, UChooserTable* ReplaceWith, UChooserTable* Table)
+{
+	Table->Modify();
+	
+	for(FInstancedStruct& ResultData : Table->ResultsStructs)
+	{
+		if (FNestedChooser* NestedChooserResult = ResultData.GetMutablePtr<FNestedChooser>())
+		{
+			if (NestedChooserResult->Chooser == ChooserToReplace)
+			{
+				NestedChooserResult->Chooser = ReplaceWith;
+			}
+		}
+
+		if (FNestedChooser* NestedChooserFallback = Table->FallbackResult.GetMutablePtr<FNestedChooser>())
+		{
+			if (NestedChooserFallback->Chooser == ChooserToReplace)
+			{
+				NestedChooserFallback->Chooser = ReplaceWith;
+			}
+		}
+	}
+	
+	for (FInstancedStruct& ColumnData : Table->ColumnsStructs)
+	{
+		if (FOutputObjectColumn* OutputObjectColumn = ColumnData.GetMutablePtr<FOutputObjectColumn>())
+		{
+			for(FChooserOutputObjectRowData& RowData : OutputObjectColumn->RowValues)
+			{
+				if (FNestedChooser* NestedChooserResult = RowData.Value.GetMutablePtr<FNestedChooser>())
+				{
+					if (NestedChooserResult->Chooser == ChooserToReplace)
+					{
+						NestedChooserResult->Chooser = ReplaceWith;
+					}
+				}	
+			}
+			
+			if (FNestedChooser* NestedChooserFallback = OutputObjectColumn->FallbackValue.Value.GetMutablePtr<FNestedChooser>())
+			{
+				if (NestedChooserFallback->Chooser == ChooserToReplace)
+				{
+					NestedChooserFallback->Chooser = ReplaceWith;
+				}
+			}
+			
+			if (FNestedChooser* NestedChooserDefault = OutputObjectColumn->DefaultRowValue.Value.GetMutablePtr<FNestedChooser>())
+			{
+				if (NestedChooserDefault->Chooser == ChooserToReplace)
+				{
+					NestedChooserDefault->Chooser = ReplaceWith;
+				}
+			}	
+		}
+	}
+
+	for (FInstancedStruct& ColumnData : Table->ColumnsStructs)
+	{
+		FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
+		Column.ReplaceReferences(ChooserToReplace, ReplaceWith);
+	}
+
+	Table->PostEditChange();
+}
+
+static void ReplaceReferences(UChooserTable* ChooserToReplace, UChooserTable* ReplaceWith, UChooserTable* RootTable)
+{
+	ReplaceReferencesInTable(ChooserToReplace, ReplaceWith, RootTable);
+
+	for(UObject* NestedObject : RootTable->NestedObjects)
+	{
+		if(UChooserTable* NestedChooser = Cast<UChooserTable>(NestedObject))
+		{
+			ReplaceReferencesInTable(ChooserToReplace, ReplaceWith, NestedChooser);
+
+			// reparent any child tables to the root
+			if (NestedChooser->GetOuter() == ChooserToReplace)
+			{
+				NestedChooser->Rename(nullptr, RootTable);
+			}
+		}
+	}
+}
+
+void UChooserTable::DeleteNestedChooser(UChooserTable* ChooserToDelete)
+{
+	static FName DeletedChooserName = "DeletedNestedChooser";
+	DeletedChooserName.SetNumber(DeletedChooserName.GetNumber() + 1);
+	ChooserToDelete->Rename(*DeletedChooserName.ToString());
+	Modify(true);
+	RemoveNestedChooser(ChooserToDelete);
+	ReplaceReferences(ChooserToDelete, nullptr, this);
+}
+
+static void RemoveReferencesFromColumns(UObject* ObjectToDelete, UChooserTable* ChooserTable)
+{
+	for (FInstancedStruct& ColumnData : ChooserTable->ColumnsStructs)
+	{
+		FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
+		Column.ReplaceReferences(ObjectToDelete, nullptr);
+	}
+
+	for (UObject* NestedObject : ChooserTable->NestedObjects)
+	{
+		if (UChooserTable* NestedChooser = Cast<UChooserTable>(NestedObject))
+		{
+			for (FInstancedStruct& ColumnData : NestedChooser->ColumnsStructs)
+			{
+				FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
+				Column.ReplaceReferences(ObjectToDelete, nullptr);
+			}
+		}
+	}
+}
+
+void UChooserTable::DeleteNestedObject(UObject* ObjectToDelete)
+{
+	static FName DeletedObjectName = "DeletedNestedObject";
+	DeletedObjectName.SetNumber(DeletedObjectName.GetNumber() + 1);
+	ObjectToDelete->Rename(*DeletedObjectName.ToString());
+	Modify(true);
+	RemoveNestedObject(ObjectToDelete);
+	RemoveReferencesFromColumns(ObjectToDelete, this);
+	PostEditChange();
+}
+
 #endif
 
 #if WITH_EDITOR
+
+EDataValidationResult UChooserTable::IsDataValid(FDataValidationContext& Context) const
+{
+	// todo: implement a const Compile which knows if it passed or failed
+	const_cast<UChooserTable*>(this)->Compile(true);
+	
+	return Super::IsDataValid(Context);
+}
+
 void UChooserTable::PostEditUndo()
 {
 	UObject::PostEditUndo();
@@ -425,7 +596,7 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 
 	if (Chooser == nullptr)
 	{
-		return FObjectChooserBase::EIteratorStatus::Continue;
+		return FObjectChooserBase::EIteratorStatus::Failed;
 	}
 	
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Chooser->GetName());
@@ -535,21 +706,17 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 	{
 		Algo::Sort(*IndicesOut);
 	}
-	
-	bool bSetOutputs = false;
+
+	bool bAnyRowSucceeded = false;
 	
 	// of the rows that passed all column filters, iterate through them calling the callback until it returns Stop
 	for (FChooserIndexArray::FIndexData& SelectedIndexData : *IndicesOut)
 	{
 		if (ResultsArray->IsValidIndex(SelectedIndexData.Index))
 		{
-			const FObjectChooserBase& SelectedResult = (*ResultsArray)[SelectedIndexData.Index].Get<FObjectChooserBase>();
-			FObjectChooserBase::EIteratorStatus Status = SelectedResult.ChooseMulti(Context, Callback);
-			if (Status != FObjectChooserBase::EIteratorStatus::Continue)
+			// Set output columns before calling child
+			/// this changes previous behavior, but enables both: child table output columns to override parent table output columns, and capturing multiple output struct values in mult-output mode
 			{
-				bSetOutputs = true;
-				// trigger all output columns
-			
 				ScratchAreaStart = 0;
 				for (const FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
 				{
@@ -569,42 +736,44 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 					Column.SetOutputs(Context, SelectedIndexData.Index, ColumnScratchArea);
 				}
 				check(ScratchAreaStart == TotalScratchAreaSize);
-
-				#if WITH_EDITOR
-				if (Context.DebuggingInfo.bCurrentDebugTarget)
-				{
-					Chooser->SetDebugSelectedRow(SelectedIndexData.Index);
-				}
-				#endif
-				TRACE_CHOOSER_EVALUATION(Chooser, Context, SelectedIndexData.Index);
 			}
-			if (Status == FObjectChooserBase::EIteratorStatus::Stop)
+
+			if (const FObjectChooserBase* SelectedResult = (*ResultsArray)[SelectedIndexData.Index].GetPtr<FObjectChooserBase>())
 			{
-				DeinitializeScratchAreas();
-				return FObjectChooserBase::EIteratorStatus::Stop;
+				FObjectChooserBase::EIteratorStatus Status = SelectedResult->ChooseMulti(Context, Callback);
+				
+				if (Status != FObjectChooserBase::EIteratorStatus::Failed)
+				{
+					bAnyRowSucceeded = true;
+				}
+	
+				if (Status == FObjectChooserBase::EIteratorStatus::Stop)
+				{
+					DeinitializeScratchAreas();
+					TRACE_CHOOSER_EVALUATION(Chooser, Context, SelectedIndexData.Index);
+	#if WITH_EDITOR
+					Chooser->SetDebugSelectedRow(SelectedIndexData.Index);
+	#endif
+					return FObjectChooserBase::EIteratorStatus::Stop;
+				}
 			}
 		}
 	}
 
-	// if no rows passed, or the ones which passed contained nested choosers which failed,
-	// then return the FallbackResult and output the FallbackValue from each output column
-	if (!bSetOutputs)
+	// if no rows passed output fallback result
+	if (!bAnyRowSucceeded)
 	{
-		#if WITH_EDITOR
-		if (Context.DebuggingInfo.bCurrentDebugTarget)
-		{
-			Chooser->SetDebugSelectedRow(ChooserColumn_SpecialIndex_Fallback);
-		}
-		#endif
 		TRACE_CHOOSER_EVALUATION(Chooser, Context, ChooserColumn_SpecialIndex_Fallback);
-	
+#if WITH_EDITOR
+		Chooser->SetDebugSelectedRow(ChooserColumn_SpecialIndex_Fallback);
+#endif
+		
 		if (Chooser->FallbackResult.IsValid())
 		{
 			const FObjectChooserBase& SelectedResult = Chooser->FallbackResult.Get<FObjectChooserBase>();
 			FObjectChooserBase::EIteratorStatus Status = SelectedResult.ChooseMulti(Context, Callback);
-			if (Status != FObjectChooserBase::EIteratorStatus::Continue)
+			if (Status != FObjectChooserBase::EIteratorStatus::Failed)
 			{
-				bSetOutputs = true;
 				// trigger all output columns to set their default output value
 				ScratchAreaStart = 0;
 				for (const FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
@@ -621,15 +790,38 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 			if (Status == FObjectChooserBase::EIteratorStatus::Stop)
 			{
 				DeinitializeScratchAreas();
+
 				return FObjectChooserBase::EIteratorStatus::Stop;
 			}
 		}
 	}
 
+#if WITH_EDITOR
+	if (Context.DebuggingInfo.bCurrentDebugTarget)
+	{
+		TArray<int32> SelectedIndices;
+		SelectedIndices.Reserve(FMath::Max(IndicesOut->Num(), 1u));
+		if (IndicesOut->Num() == 0)
+		{
+			SelectedIndices.Add(ChooserColumn_SpecialIndex_Fallback);
+		}
+		else
+		{
+			for(const FChooserIndexArray::FIndexData& IndexEntry : *IndicesOut)
+			{
+				SelectedIndices.Add(IndexEntry.Index);		
+			}
+		}
+		
+		Chooser->SetDebugSelectedRows(SelectedIndices);
+	}
+#endif
+			
+	TRACE_CHOOSER_EVALUATION(Chooser, Context, *IndicesOut);
+
 	DeinitializeScratchAreas();
 
-	// If this is a nested chooser make sure the parent also sets the output values from the row that contained this chooser
-	return bSetOutputs ? FObjectChooserBase::EIteratorStatus::ContinueWithOutputs : FObjectChooserBase::EIteratorStatus::Continue;
+	return bAnyRowSucceeded ? FObjectChooserBase::EIteratorStatus::Continue : FObjectChooserBase::EIteratorStatus::Failed;
 }
 
 FObjectChooserBase::EIteratorStatus UChooserTable::IterateChooser(const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserIteratorCallback Callback)
@@ -809,7 +1001,7 @@ namespace {
 	{
 		for (TObjectIterator<UChooserTable> It; It; ++It)
 		{
-			It->CookData();
+			It->PopulateCookedData(true);
 		}
 	}
 }
@@ -827,6 +1019,10 @@ void UChooserTable::AddNestedChooser(UChooserTable* Chooser)
 
 void UChooserTable::AddNestedObject(UObject* Object)
 {
+	check(Object);
+	ensure(!RootChooser);
+	ensure(!NestedObjects.Contains(Object));
+
 	FName NewObjectName = Object->GetFName();
 	FString NewChooserPlainName = NewObjectName.GetPlainNameString();
 	bool bNameConflict = false;
@@ -855,11 +1051,34 @@ void UChooserTable::AddNestedObject(UObject* Object)
 
 void UChooserTable::RemoveNestedChooser(UChooserTable* Chooser)
 {
+	// deleting the Chooser by removing all the rows and resetting ResultsStructs / DisabledRows / FallbackResult
+	// so columns are aware of dependencies being changed
+	TArray<int32> RowsToDelete;
+	RowsToDelete.Reserve(Chooser->ResultsStructs.Num() + 1);
+	for (int32 RowIndex = Chooser->ResultsStructs.Num() - 1; RowIndex >= 0; --RowIndex)
+	{
+		RowsToDelete.Add(RowIndex);
+	}
+	RowsToDelete.Add(ChooserColumn_SpecialIndex_Fallback);
+	
+	// calling DeleteRows on columns before removing them from FallbackResult / DisabledRows / ResultsStructs,
+	// so they are aware of what's gonna be deleted, and access those properties to remove references, etc.
+	for(FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
+	{
+		FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
+		Column.DeleteRows(RowsToDelete);
+	}
+
+	Chooser->ResultsStructs.Reset();
+	Chooser->DisabledRows.Reset();
+	Chooser->FallbackResult.Reset();
+
 	RemoveNestedObject(Chooser);
 }
 
 void UChooserTable::RemoveNestedObject(UObject* Object)
 {
+	ensure(NestedObjects.Contains(Object));
 	NestedObjects.Remove(Object);
 	NestedObjectsChanged.Broadcast();
 }

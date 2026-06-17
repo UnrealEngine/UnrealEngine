@@ -25,8 +25,21 @@ public:
 		Error
 	};
 
+	/**
+	 * The "pseudo threads" have a fixed
+	 * index in the thread stream array.
+	 */
+	enum class EThreadStreamIndex : uint32
+	{
+		Events = 0,
+		Importants = 1,
+		PseudoImportants = 2,
+		RealThreadsStart = 3,
+	};
+
+
 							FTidPacketTransport() {}
-	virtual					~FTidPacketTransport() {}
+	virtual					~FTidPacketTransport() = default;
 
 	virtual bool			IsEmpty() const override;
 	virtual void			DebugBegin() override;
@@ -35,8 +48,10 @@ public:
 	ETransportResult		Update();
 	uint32					GetThreadCount() const;
 	FStreamReader*			GetThreadStream(uint32 Index);
+	FStreamReader*			GetKnownStream(EThreadStreamIndex KnownThread);
 	uint32					GetThreadId(uint32 Index) const;
 	uint32					GetSyncCount() const;
+
 
 protected:
 	uint32					Synced = 0x7fff'ffff;
@@ -66,6 +81,7 @@ private:
 	TArray<FThreadStream>	Threads = {
 								{ {}, ETransportTid::Events },
 								{ {}, ETransportTid::Importants },
+								{ {}, ETransportTid::PseudoImportants }
 							};
 
 #if UE_TRACE_ANALYSIS_DEBUG
@@ -97,7 +113,7 @@ public:
 	{
 		Synced = 0;
 	}
-	virtual ~FTidPacketTransportSync() {}
+	virtual ~FTidPacketTransportSync() = default;
 };
 
 } // namespace Trace

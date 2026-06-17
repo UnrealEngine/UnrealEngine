@@ -35,6 +35,9 @@ public:
 	TSharedPtr<FUICommandInfo> ScaleUp;
 	TSharedPtr<FUICommandInfo> ScaleDown;
 
+	TSharedPtr<FUICommandInfo> ToggleAutoFiltering;
+	TSharedPtr<FUICommandInfo> TogglePixelGrid;
+
 	TSharedPtr<FUICommandInfo> ToggleMipOverride;
 	TSharedPtr<FUICommandInfo> IncreaseMipLevel;
 	TSharedPtr<FUICommandInfo> DecreaseMipLevel;
@@ -46,12 +49,17 @@ public:
 	TSharedPtr<FUICommandInfo> Scale200;
 	TSharedPtr<FUICommandInfo> Scale400;
 	TSharedPtr<FUICommandInfo> Scale800;
+	TSharedPtr<FUICommandInfo> Scale1000;
 	TSharedPtr<FUICommandInfo> ScaleToFit;
 
 	TSharedPtr<FUICommandInfo> CopyTransform;
 	TSharedPtr<FUICommandInfo> ResetTransform;
 	TSharedPtr<FUICommandInfo> ResetAllTransforms;
 	TSharedPtr<FUICommandInfo> ToggleLockedTransform;
+
+	TSharedPtr<FUICommandInfo> MirrorHorizonal;
+	TSharedPtr<FUICommandInfo> MirrorVertical;
+	TSharedPtr<FUICommandInfo> MirrorDepth;
 
 	TSharedPtr<FUICommandInfo> SecondImageOpacityMinus;
 	TSharedPtr<FUICommandInfo> SecondImageOpacityPlus;

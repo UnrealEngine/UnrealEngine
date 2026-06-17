@@ -30,7 +30,7 @@ void UMoviePipelinePythonHostExecutor::Execute_Implementation(UMoviePipelineQueu
 
 void UMoviePipelinePythonHostExecutor::CancelAllJobs_Implementation()
 {
-	UE_LOG(LogMovieRenderPipeline, Error, TEXT("Attempting to cancel jobs on a UMoviePipelinePythonHostExecutor with a python executor that has not implemented canceling jobs."));
+	UE_LOGF(LogMovieRenderPipeline, Error, "Attempting to cancel jobs on a UMoviePipelinePythonHostExecutor with a python executor that has not implemented canceling jobs.");
 }
 
 void UMoviePipelinePythonHostExecutor::OnMapLoadFinished(UWorld* NewWorld)

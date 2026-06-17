@@ -3,12 +3,10 @@
 #pragma once
 
 #include "IMediaTextureSample.h"
+#include "BaseMediaSourceColorSettings.h"
 #include "MediaIOCoreDefinitions.h"
 #include "IMediaTextureSampleConverter.h"
 #include "MediaObjectPool.h"
-
-
-#include "ColorManagement/ColorSpace.h"
 #include "Misc/FrameRate.h"
 #include "Templates/RefCounting.h"
 
@@ -20,7 +18,7 @@ class FRHITexture;
 
 namespace UE::MediaIOCore
 {
-	struct FColorFormatArgs
+	struct UE_DEPRECATED(5.8, "FColorFormatArgs is deprecated. Please use FNativeMediaSourceColorSettings instead.") FColorFormatArgs
 	{
 		FColorFormatArgs() = default;
 		
@@ -110,9 +108,9 @@ public:
 	 * @param InTime The sample time (in the player's own clock).
 	 * @param InFrameRate The framerate of the media that produce the sample.
 	 * @param InTimecode The sample timecode if available.
-	 * @param InColorFormatArgs Information about the texture color encoding and color space.
+	 * @param InSourceColorSettings Information about the texture color encoding and color space.
 	 */
-	UE_API bool Initialize(const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
+	UE_API bool Initialize(const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings);
 
 	/**
 	 * Initialize the sample.
@@ -125,9 +123,9 @@ public:
 	 * @param InTime The sample time (in the player's own clock).
 	 * @param InFrameRate The framerate of the media that produce the sample.
 	 * @param InTimecode The sample timecode if available.
-	 * @param InColorFormatArgs Information about the texture color encoding and color space.
+	 * @param InSourceColorSettings Information about the texture color encoding and color space.
 	 */
-	UE_API bool Initialize(const TArray<uint8>& InVideoBuffer, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
+	UE_API bool Initialize(const TArray<uint8>& InVideoBuffer, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings);
 
 	/**
 	 * Initialize the sample.
@@ -140,9 +138,9 @@ public:
 	 * @param InTime The sample time (in the player's own clock).
 	 * @param InFrameRate The framerate of the media that produce the sample.
 	 * @param InTimecode The sample timecode if available.
-	 * @param InColorFormatArgs Information about the texture color encoding and color space.
+	 * @param InSourceColorSettings Information about the texture color encoding and color space.
 	 */
-	UE_API bool Initialize(TArray<uint8>&& InVideoBuffer, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
+	UE_API bool Initialize(TArray<uint8>&& InVideoBuffer, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings);
 
 	/**
 	 * Initialize the sample.
@@ -170,15 +168,15 @@ public:
 	 * Set the sample properties.
 	 *
 	 * @param InStride The number of channel of the video buffer.
-	 * @param InWidth The sample rate of the video buffer.
-	 * @param InHeight The sample rate of the video buffer.
+	 * @param InWidth The width the video buffer.
+	 * @param InHeight The height of the video buffer.
 	 * @param InSampleFormat The sample format of the video buffer.
 	 * @param InTime The sample time (in the player's own clock).
 	 * @param InFrameRate The framerate of the media that produce the sample.
 	 * @param InTimecode The sample timecode if available.
-	 * @param InColorFormatArgs Information about the texture color encoding and color space.
+	 * @param InSourceColorSettings Information about the texture color encoding and color space.
 	 */
-	UE_API bool SetProperties(uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
+	UE_API bool SetProperties(uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings);
 
 	/**
 	 * Initialize the sample with half it's original height and take only the odd or even line.
@@ -186,15 +184,15 @@ public:
 	 * @param bUseEvenLine Should use the Even or the Odd line from the video buffer.
 	 * @param InVideoBuffer The video frame data.
 	 * @param InStride The number of channel of the video buffer.
-	 * @param InWidth The sample rate of the video buffer.
-	 * @param InHeight The sample rate of the video buffer.
+	 * @param InWidth The width of the video buffer.
+	 * @param InHeight The height of the video buffer.
 	 * @param InSampleFormat The sample format of the video buffer.
 	 * @param InTime The sample time (in the player's own clock).
 	 * @param InTimecode The sample timecode if available.
-	 * @param InColorFormatArgs Information about the texture color encoding and color space.
+	 * @param InSourceColorSettings Information about the texture color encoding and color space.
 	 */
-	UE_API bool InitializeWithEvenOddLine(bool bUseEvenLine, const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
-
+	UE_API bool InitializeWithEvenOddLine(bool bUseEvenLine, const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings);
+	
 	/**
 	 * Set the sample buffer with half it's original height and take only the odd or even line.
 	 *
@@ -202,7 +200,7 @@ public:
 	 * @param InVideoBuffer The video frame data.
 	 * @param InBufferSize The size of the video buffer.
 	 * @param InStride The number of channel of the video buffer.
-	 * @param InHeight The sample rate of the video buffer.
+	 * @param InHeight The height of the video buffer.
 	 */
 	UE_API bool SetBufferWithEvenOddLine(bool bUseEvenLine, const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InHeight);
 
@@ -251,6 +249,21 @@ public:
 
 	/** Copies all neccessary data from a source sample to render JIT */
 	UE_API virtual void CopyConfiguration(const TSharedPtr<FMediaIOCoreTextureSampleBase>& SourceSample);
+
+	//~ Deprecated methods
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Deprecated method. Please use method with FNativeMediaSourceColorSettings argument instead.")
+	UE_API bool Initialize(const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
+	UE_DEPRECATED(5.8, "Deprecated method. Please use method with FNativeMediaSourceColorSettings argument instead.")
+	UE_API bool Initialize(const TArray<uint8>& InVideoBuffer, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
+	UE_DEPRECATED(5.8, "Deprecated method. Please use method with FNativeMediaSourceColorSettings argument instead.")
+	UE_API bool Initialize(TArray<uint8>&& InVideoBuffer, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
+	UE_DEPRECATED(5.8, "Deprecated method. Please use method with FNativeMediaSourceColorSettings argument instead.")
+	UE_API bool SetProperties(uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
+	UE_DEPRECATED(5.8, "Deprecated method. Please use method with FNativeMediaSourceColorSettings argument instead.")
+	UE_API bool InitializeWithEvenOddLine(bool bUseEvenLine, const void* InVideoBuffer, uint32 InBufferSize, uint32 InStride, uint32 InWidth, uint32 InHeight, EMediaTextureSampleFormat InSampleFormat, FTimespan InTime, const FFrameRate& InFrameRate, const TOptional<FTimecode>& InTimecode, const UE::MediaIOCore::FColorFormatArgs& InColorFormatArgs);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 protected:
 	/**
 	* Method that caches color conversion settings on Game thread.
@@ -316,12 +329,15 @@ public:
 	}
 
 	UE_API virtual bool IsOutputSrgb() const override;
-	
+
+	UE_API virtual bool HasEncodingOverride() const;
+	UE_API virtual bool HasColorSpaceOverride() const;
 	UE_API virtual const UE::Color::FColorSpace& GetSourceColorSpace() const override;
 	UE_API virtual UE::Color::EEncoding GetEncodingType() const override;
+	UE_API virtual UE::Color::EChromaticAdaptationMethod GetChromaticAdapationMethod() const override;
 	UE_API virtual float GetHDRNitsNormalizationFactor() const override;
 	
-	/**Method that returns this sample's colorspace type.*/
+	UE_DEPRECATED(5.8, "GetColorSpaceType is deprecated, please use GetSourceColorSpace instead.")
 	UE_API virtual UE::Color::EColorSpace GetColorSpaceType() const;
 
 	virtual const void* GetBuffer() override
@@ -447,19 +463,15 @@ protected:
 	void* ExternalBuffer = nullptr;
 
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.3, "Please use Encoding instead.")
-	/** Whether the sample is in sRGB space and requires an explicit conversion to linear */
-	bool bIsSRGBInput = false;
-#endif
-
-	/** Color encoding of the incoming texture. */
+	UE_DEPRECATED(5.8, "Please use SourceColorSettings instead.")
 	UE::Color::EEncoding Encoding = UE::Color::EEncoding::Linear;
 
-	/** Color space enum of the incoming texture. */
+	UE_DEPRECATED(5.8, "Please use SourceColorSettings instead.")
 	UE::Color::EColorSpace ColorSpaceType = UE::Color::EColorSpace::sRGB;
 
-	/** Color space structure of the incoming texture. Used for retrieving chromaticities. */
+	UE_DEPRECATED(5.8, "Please use SourceColorSettings instead.")
 	UE::Color::FColorSpace ColorSpaceStruct = UE::Color::FColorSpace(UE::Color::EColorSpace::sRGB);
+#endif
 
 	/** The player that created this sample */
 	TWeakPtr<FMediaIOCorePlayerBase> Player;
@@ -481,6 +493,8 @@ private:
 	double EvaluationOffsetInSeconds = 0;
 
 private:
+	/** Manual source color space & encoding overrides. */
+	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> SourceColorSettings;
 	/** Settings used to apply an OCIO conversion to the sample. */
 	TSharedPtr<struct FOpenColorIOColorConversionSettings> ColorConversionSettings;
 	/** Cached rendering resources used for the color conversion pass when using OCIO. */

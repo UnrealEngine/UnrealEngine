@@ -136,87 +136,6 @@ namespace UE::Audio::Insights
 			}
 		};
 
-		TSharedRef<SBox> CreateButtonContentWidget(const FName& InIconName = FName(), const FText& InLabel = FText::GetEmpty(), const FName& InTextStyle = TEXT("ButtonText"))
-		{
-			TSharedRef<SHorizontalBox> ButtonContainerWidget = SNew(SHorizontalBox);
-
-			// Button icon (optional)
-			if (!InIconName.IsNone())
-			{
-				ButtonContainerWidget->AddSlot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-						SNew(SImage)
-							.ColorAndOpacity(FSlateColor::UseForeground())
-							.Image(FSlateStyle::Get().GetBrush(InIconName))
-					];
-			}
-
-			// Button text (optional)
-			if (!InLabel.IsEmpty())
-			{
-				const float LeftPadding = InIconName.IsNone() ? 0.0f : 4.0f;
-
-				ButtonContainerWidget->AddSlot()
-					.VAlign(VAlign_Center)
-					.Padding(LeftPadding, 0.0f, 0.0f, 0.0f)
-					.AutoWidth()
-					[
-						SNew(STextBlock)
-							.TextStyle(&FSlateStyle::Get().GetWidgetStyle<FTextBlockStyle>(InTextStyle))
-							.Justification(ETextJustify::Center)
-							.Text(InLabel)
-					];
-			}
-
-			return SNew(SBox)
-				.HeightOverride(16.0f)
-				[
-					ButtonContainerWidget
-				];
-		};
-
-		TSharedRef<SBox> CreateMuteSoloSelectedButtonContent(const FName& InIconName,
-			const FName& InTextStyle,
-			TFunction<FSlateColor()> InColorFunction,
-			TFunction<FText()> InTextFunction)
-		{
-			TSharedRef<SHorizontalBox> ButtonContainerWidget = SNew(SHorizontalBox);
-
-			if (!InIconName.IsNone())
-			{
-				ButtonContainerWidget->AddSlot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-						SNew(SImage)
-							.ColorAndOpacity_Lambda([InColorFunction]() { return InColorFunction(); })
-							.Image(FSlateStyle::Get().GetBrush(InIconName))
-					];
-			}
-
-			const float LeftPadding = InIconName.IsNone() ? 0.0f : 4.0f;
-
-			ButtonContainerWidget->AddSlot()
-				.VAlign(VAlign_Center)
-				.Padding(LeftPadding, 0.0f, 0.0f, 0.0f)
-				.AutoWidth()
-				[
-					SNew(STextBlock)
-						.TextStyle(&FSlateStyle::Get().GetWidgetStyle<FTextBlockStyle>(InTextStyle))
-						.Justification(ETextJustify::Center)
-						.Text_Lambda([InTextFunction]() { return InTextFunction(); })
-						.ColorAndOpacity_Lambda([InColorFunction]() { return InColorFunction(); })
-				];
-
-			return SNew(SBox)
-				.HeightOverride(16.0f)
-				[
-					ButtonContainerWidget
-				];
-		};
-
 		void RefreshInitExpandStateRecursive(FSoundDashboardEntry& SoundEntry)
 		{
 			SoundEntry.bHasSetInitExpansion = false;
@@ -432,13 +351,18 @@ namespace UE::Audio::Insights
 
 			const bool bIsSoundCueType = SoundEntry.EntryType == ESoundDashboardEntryType::SoundCue || SoundEntry.EntryType == ESoundDashboardEntryType::SoundCueTemplate;
 
-			if (!bIsSoundCueType)
+			if (!bIsSoundCueType && !SoundEntry.bIsCategory)
 			{
+				bool bIsMuted = false;
+				bool bIsSoloed = false;
+				FString Reason;
+				InAudioDebugger.QuerySoloMuteSoundWave(SoundEntry.GetDisplayNameStr(), bIsSoloed, bIsMuted, Reason);
+
 				switch (InMuteSoloMode)
 				{
 					case EMuteSoloMode::Mute:
 					{
-						if (InAudioDebugger.IsMuteSoundWave(SoundEntry.GetDisplayFName()))
+						if (bIsMuted)
 						{
 							return true;
 						}
@@ -448,7 +372,7 @@ namespace UE::Audio::Insights
 
 					case EMuteSoloMode::Solo:
 					{
-						if (InAudioDebugger.IsSoloSoundWave(SoundEntry.GetDisplayFName()))
+						if (bIsSoloed)
 						{
 							return true;
 						}
@@ -562,6 +486,10 @@ namespace UE::Audio::Insights
 		const FName ActorLabelColumnName = "ActorLabel";
 		const FText ActorLabelColumnDisplayName = LOCTEXT("SoundDashboard_ActorLabelColumnDisplayName", "Actor Label");
 		const FText ActorLabelColumnTooltip = LOCTEXT("SoundDashboard_ActorLabelColumnTooltip", "The label or name of the Actor this sound is playing on (if applicable).");
+
+		const FName AudioComponentNameColumnName = "AudioComponentName";
+		const FText AudioComponentNameColumnDisplayName = LOCTEXT("SoundDashboard_AudioComponentNameColumnDisplayName", "Audio Component");
+		const FText AudioComponentNameColumnTooltip = LOCTEXT("SoundDashboard_AudioComponentNameColumnTooltip", "The name of the Audio Component playing this sound (if applicable).");
 
 		const FName CategoryColumnName = "Category";
 		const FText CategoryColumnDisplayName = LOCTEXT("SoundDashboard_CategoryColumnDisplayName", "Category");
@@ -870,14 +798,14 @@ namespace UE::Audio::Insights
 			{
 				return FilteredList.IsValid() && bNotMuteSolo && FilteredList->GetNumItemsSelected() > 0 ?
 					LOCTEXT("SoundDashboard_MuteButtonTextSelect", "Mute Selected") :
-					LOCTEXT("SoundDashboard_MuteButtonTextFilter", "Mute Filtered");
+					LOCTEXT("SoundDashboard_MuteButtonTextFilter", "Mute by Text");
 			};
 		TFunction<FSlateColor()> SoloColorFunc = [this]() { return bIsSoloFilteredMode ? FSlateColor(FColor::Green) : FSlateColor::UseForeground(); };
 		TFunction<FText()> SoloTextFunc = [bNotMuteSolo = bIsNotFilteredMuteOrSolo, &FilteredList = FilteredEntriesListView]()
 			{
 				return FilteredList.IsValid() && bNotMuteSolo && FilteredList->GetNumItemsSelected() > 0 ?
 					LOCTEXT("SoundDashboard_SoloButtonTextSelect", "Solo Selected") :
-					LOCTEXT("SoundDashboard_SoloButtonTextFilter", "Solo Filtered");
+					LOCTEXT("SoundDashboard_SoloButtonTextFilter", "Solo by Text");
 			};
 
 		return SNew(SHorizontalBox)
@@ -907,7 +835,7 @@ namespace UE::Audio::Insights
 					return FReply::Handled();
 				})
 				[
-					CreateMuteSoloSelectedButtonContent("AudioInsights.Icon.SoundDashboard.Mute", "SmallButtonText", MuteColorFunc, MuteTextFunc)
+					FSlateStyle::Get().CreateToggleButtonContent("AudioInsights.Icon.SoundDashboard.Mute", "SmallButtonText", MuteColorFunc, MuteTextFunc)
 				]
 			]
 			// Solo button
@@ -936,7 +864,7 @@ namespace UE::Audio::Insights
 					return FReply::Handled();
 				})
 				[
-					CreateMuteSoloSelectedButtonContent("AudioInsights.Icon.SoundDashboard.Solo", "SmallButtonText", SoloColorFunc, SoloTextFunc)
+					FSlateStyle::Get().CreateToggleButtonContent("AudioInsights.Icon.SoundDashboard.Solo", "SmallButtonText", SoloColorFunc, SoloTextFunc)
 				]
 			]
 			// Clear Mutes/Solos button
@@ -956,7 +884,7 @@ namespace UE::Audio::Insights
 					return FReply::Handled();
 				})
 				[
-					CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearMutesAndSolosButtonText", "Clear All Mutes/Solos"), "SmallButtonText")
+					FSlateStyle::Get().FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearMutesAndSolosButtonText", "Clear All Mutes/Solos"), "SmallButtonText")
 				]
 			];
 	}
@@ -1073,6 +1001,28 @@ namespace UE::Audio::Insights
 		return SoundsFilterBarButton;
 	}
 
+	void FSoundDashboardViewFactory::SetSearchBoxFilterText(const FText& NewText)
+	{
+		FTraceTreeDashboardViewFactory::SetSearchBoxFilterText(NewText);
+
+#if WITH_EDITOR
+#if ENABLE_AUDIO_DEBUG
+		MuteSoloFilteredEntries();
+#endif // ENABLE_AUDIO_DEBUG
+#endif // WITH_EDITOR
+
+		if (bIsPlotFilteredMode)
+		{
+			FilterText(); // Sets the entry visibility, required for use within PlotFilteredEntries
+			ResetPlots();
+
+			if (!NewText.IsEmpty())
+			{
+				PlotFilteredEntries();
+			}
+		}
+	}
+
 	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
 #if WITH_EDITOR
@@ -1081,6 +1031,7 @@ namespace UE::Audio::Insights
 
 		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 		AudioInsightsModule.GetTimingViewExtender().OnTimingViewTimeMarkerChanged.AddSP(this, &FSoundDashboardViewFactory::OnTimingViewTimeMarkerChanged);
+		AudioInsightsModule.GetTimingViewExtender().OnTimeControlMethodReset.AddSP(this, &FSoundDashboardViewFactory::HandleOnTimeControlMethodReset);
 
 		const TSharedRef<SWidget> SoundDashboardWidget = SNew(SVerticalBox)
 #if WITH_EDITOR
@@ -1207,6 +1158,7 @@ namespace UE::Audio::Insights
 						return SoundDashboardEntry.bIsCategory ? FCoreStyle::Get().GetFontStyle("BoldFont") : FCoreStyle::Get().GetFontStyle("NormalFont");
 					})
 					.Text(InValueText)
+					.ToolTipText(InValueText)
 					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
 				// Number of children text
@@ -1342,6 +1294,7 @@ namespace UE::Audio::Insights
 				[
 					SNew(STextBlock)
 					.Text(ValueText)
+					.ToolTipText(ValueText)
 				]
 				// Number of children text (if it is not leaf item)
 				+ SHorizontalBox::Slot()
@@ -1381,6 +1334,10 @@ namespace UE::Audio::Insights
 					{
 						return ColumnData.GetDisplayValue(InRowData.Get());
 					})
+					.ToolTipText_Lambda([InRowData, ColumnData]()
+					{
+						return ColumnData.GetDisplayValue(InRowData.Get());
+					})
 				];
 		}
 	}
@@ -1390,13 +1347,6 @@ namespace UE::Audio::Insights
 		using namespace FSoundDashboardViewFactoryPrivate;
 
 		const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(*Item);
-
-#if WITH_EDITOR
-		if (bIsMuteFilteredMode || bIsSoloFilteredMode)
-		{
-			MuteSoloFilteredEntries();
-		}
-#endif //WITH_EDITOR
 
 		return SNew(SRowWidget, OwnerTable, Item, AsShared())
 			.RenderOpacity_Lambda([Item]
@@ -1495,6 +1445,7 @@ namespace UE::Audio::Insights
 			}
 #endif // WITH_EDITOR
 
+			PlotFilteredEntries();
 			ProcessPlotData();
 		}
 	}
@@ -1626,14 +1577,6 @@ namespace UE::Audio::Insights
 				SetFilteredVisibility(*CategoryEntry, FilterString);
 			}
 		}
-
-#if WITH_EDITOR
-		if (bIsMuteFilteredMode || bIsSoloFilteredMode)
-		{
-			ClearMutesAndSolos();
-			MuteSoloFilteredEntries();
-		}
-#endif // WITH_EDITOR
 	}
 
 	TSharedPtr<SWidget> FSoundDashboardViewFactory::OnConstructContextMenu()
@@ -1681,10 +1624,25 @@ namespace UE::Audio::Insights
 
 	void FSoundDashboardViewFactory::OnSelectionChanged(TSharedPtr<IDashboardDataTreeViewEntry> SelectedItem, ESelectInfo::Type SelectInfo)
 	{
-		if (FilteredEntriesListView.IsValid())
+		if (!FilteredEntriesListView.IsValid())
 		{
-			OnUpdatePlotSelection.Broadcast(FilteredEntriesListView->GetSelectedItems());
+			return;
 		}
+
+		OnUpdatePlotSelection.Broadcast(FilteredEntriesListView->GetSelectedItems());
+
+#if WITH_EDITOR
+		FAudioInsightsDetailsSelectionManager& SelectionManager = IAudioInsightsModule::GetChecked().GetDetailsSelectionManager();
+		const TArray<TObjectPtr<UObject>> Assets = GetSelectedEditableAssets();
+		if (Assets.Num() > 0)
+		{
+			SelectionManager.SetSelectedAsset(Assets[0]);
+		}
+		else if (SelectInfo != ESelectInfo::Type::Direct)
+		{
+			SelectionManager.ClearSelection();
+		}
+#endif // WITH_EDITOR
 	}
 
 	FReply FSoundDashboardViewFactory::OnDataRowKeyInput(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) const
@@ -1709,7 +1667,7 @@ namespace UE::Audio::Insights
 					.TooltipText	  = MuteColumnTooltip,
 					.bShowDisplayName = false,
 					.bDefaultHidden   = !VisibleColumns.GetIsVisible(MuteColumnName),
-					.FillWidth        = 0.05f,
+					.FixedWidth       = 30.0f,
 					.Alignment        = EHorizontalAlignment::HAlign_Center
 				}
 			},
@@ -1721,7 +1679,7 @@ namespace UE::Audio::Insights
 					.TooltipText	  = SoloColumnTooltip,
 					.bShowDisplayName = false,
 					.bDefaultHidden   = !VisibleColumns.GetIsVisible(SoloColumnName),
-					.FillWidth        = 0.05f,
+					.FixedWidth       = 30.0f,
 					.Alignment        = EHorizontalAlignment::HAlign_Center
 				}
 			},
@@ -1734,7 +1692,7 @@ namespace UE::Audio::Insights
 					.TooltipText	  = PlotColumnTooltip,
 					.bShowDisplayName = false,
 					.bDefaultHidden   = !VisibleColumns.GetIsVisible(PlotColumnName),
-					.FillWidth		  = 0.05f,
+					.FixedWidth		  = 30.0f,
 					.Alignment		  = EHorizontalAlignment::HAlign_Center
 				}
 			},
@@ -1883,6 +1841,18 @@ namespace UE::Audio::Insights
 				}
 			},
 			{
+				AudioComponentNameColumnName,
+				{
+					.DisplayName	  = AudioComponentNameColumnDisplayName,
+					.IconName		  = NAME_None,
+					.TooltipText	  = AudioComponentNameColumnTooltip,
+					.bShowDisplayName = true,
+					.bDefaultHidden   = !VisibleColumns.GetIsVisible(AudioComponentNameColumnName),
+					.FillWidth		  = 0.1f,
+					.Alignment		  = EHorizontalAlignment::HAlign_Left
+				}
+			},
+			{
 				CategoryColumnName,
 				{
 					.DisplayName	  = CategoryColumnDisplayName,
@@ -2011,10 +1981,7 @@ namespace UE::Audio::Insights
 
 						const float PriorityValue = SoundDashboardEntry.PriorityDataPoint;
 
-						// Max priority as defined in SoundWave.cpp
-						static constexpr float VolumeWeightedMaxPriority = TNumericLimits<float>::Max() / MAX_VOLUME;
-
-						return PriorityValue >= VolumeWeightedMaxPriority 
+						return SoundMessageUtils::IsPriorityValueSetToMax(PriorityValue)
 							? LOCTEXT("AudioDashboard_Sounds_Max", "MAX") 
 							: FText::AsNumber(PriorityValue, FSlateStyle::Get().GetLinearVolumeFloatFormat());
 					}
@@ -2031,7 +1998,7 @@ namespace UE::Audio::Insights
 							return FText::GetEmpty();
 						}
 
-						return FText::AsNumber(SoundDashboardEntry.DistanceDataPoint, FSlateStyle::Get().GetDefaultFloatFormat());
+						return FText::AsNumber(SoundDashboardEntry.DistanceDataPoint, FSlateStyle::Get().GetDistanceFloatFormat());
 					}
 				}
 			},
@@ -2152,6 +2119,17 @@ namespace UE::Audio::Insights
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
 
 						return SoundDashboardEntry.ActorLabel;
+					}
+				}
+			},
+			{
+				AudioComponentNameColumnName,
+				{
+					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+
+						return SoundDashboardEntry.AudioComponentName;
 					}
 				}
 			},
@@ -2310,6 +2288,17 @@ namespace UE::Audio::Insights
 			return Comparison < 0;
 		};
 
+		auto SortByAudioComponentName = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
+		{
+			const int32 Comparison = First.AudioComponentName.CompareToCaseIgnored(Second.AudioComponentName);
+			if (Comparison == 0)
+			{
+				return SortByPlayOrder(First, Second);
+			}
+
+			return Comparison < 0;
+		};
+
 		auto SortByCategory = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
 			const int32 Comparison = First.CategoryName.CompareToCaseIgnored(Second.CategoryName);
@@ -2368,6 +2357,10 @@ namespace UE::Audio::Insights
 		else if (SortByColumn == ActorLabelColumnName)
 		{
 			SortByPredicate(SortByActor);
+		}
+		else if (SortByColumn == AudioComponentNameColumnName)
+		{
+			SortByPredicate(SortByAudioComponentName);
 		}
 		else if (SortByColumn == CategoryColumnName)
 		{
@@ -2641,6 +2634,7 @@ namespace UE::Audio::Insights
 					.AllowWheel(true)
 					.WheelStep(0.1f)
 					.AllowSpin(true)
+					.BroadcastValueChangesPerKey(true)
 					.Value_Lambda([this]()
 					{
 						return RecentlyStoppedSoundTimeout;
@@ -2650,16 +2644,21 @@ namespace UE::Audio::Insights
 						RecentlyStoppedSoundTimeout = Value;
 						UpdateMaxStoppedSoundTimeout();
 
-#if WITH_EDITOR
-						FSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
-#else
+#if !WITH_EDITOR
 						const TSharedPtr<FSoundTraceProvider> Provider = FindProvider<FSoundTraceProvider>();
 						if (Provider.IsValid())
 						{
 							Provider->SetDashboardTimeoutTime(RecentlyStoppedSoundTimeout);
 						}
-#endif // WITH_EDITOR
+#endif // !WITH_EDITOR
 					})
+#if WITH_EDITOR
+					.OnValueCommitted_Lambda([](float /*Value*/, ETextCommit::Type)
+					{
+						// Persist the in-memory value (already updated per keystroke) to .ini on commit.
+						FSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
+					})
+#endif // WITH_EDITOR
 				],
 				NAME_None /*InExtensionHook*/,
 				LOCTEXT("SoundsDashboard_RecentlyStoppedSoundTimeoutTooltip", "How long recently stopped sounds stay greyed out in the Sounds Dashboard before being removed (in seconds)")
@@ -2676,6 +2675,16 @@ namespace UE::Audio::Insights
 		return SNew(SComboButton)
 			.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
 			.OnGetMenuContent(this, &FSoundDashboardViewFactory::OnGetSettingsMenuContent)
+#if WITH_EDITOR
+			.OnMenuOpenChanged_Lambda([](bool bIsOpen)
+			{
+				// Flush in-memory changes to .ini when the menu closes (covers click-outside where commit may not fire).
+				if (!bIsOpen)
+				{
+					FSoundDashboardSettings::OnRequestWriteSettings.Broadcast();
+				}
+			})
+#endif // WITH_EDITOR
 			.MenuPlacement(EMenuPlacement::MenuPlacement_ComboBoxRight)
 			.HasDownArrow(false)
 			.ToolTipText(LOCTEXT("SoundsDashboard_Settings_TooltipText", "Sound dashboard settings"))
@@ -2887,43 +2896,27 @@ namespace UE::Audio::Insights
 			return;
 		}
 
+		ClearMutesAndSolos();
+
 		if (!bIsMuteFilteredMode && !bIsSoloFilteredMode)
 		{
-			ClearMutesAndSolos();
 			return;
 		}
 
-		::Audio::FAudioDebugger& AudioDebugger = AudioDeviceManager->GetDebugger();
-
-		const EMuteSoloMode Mode = bIsSoloFilteredMode ? EMuteSoloMode::Solo : EMuteSoloMode::Mute;
-		bool bSomethingIsVisible = false;
-
-		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		const FText& FilterText = GetSearchFilterText();
+		if (!FilterText.IsEmpty())
 		{
-			const FSoundDashboardEntry& CategoryEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*Entry);
-			if (CategoryEntry.bIsCategory)
+			const EMuteSoloMode Mode = bIsSoloFilteredMode ? EMuteSoloMode::Solo : EMuteSoloMode::Mute;
+			::Audio::FAudioDebugger& AudioDebugger = AudioDeviceManager->GetDebugger();
+
+			if (Mode == EMuteSoloMode::Solo)
 			{
-				for (const TSharedPtr<IDashboardDataTreeViewEntry>& EntryChild : Entry->Children)
-				{
-					const FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*EntryChild);
-					if (SoundEntry.bIsVisible)
-					{
-						bSomethingIsVisible = true;
-						if (!FSoundDashboardViewFactoryPrivate::IsMuteSolo(AudioDebugger, *EntryChild, true /*bInCheckChildren*/, Mode))
-						{
-							SetMuteSolo(*EntryChild, Mode, true /*bInOnOff*/);
-						}
-					}
-				}
+				AudioDebugger.SetSoloSoundWave(FName(FilterText.ToString()), true);
 			}
-		}
-
-		// If you have filtered out everything but are soloing to listen things that do match the filter,
-		// we mute the rest of the mix at this moment. 
-		const bool bShouldMuteAll = !GetSearchFilterText().IsEmpty() && Mode == EMuteSoloMode::Solo && !bSomethingIsVisible;
-		if (bShouldMuteAll)
-		{
-			AudioDebugger.SetSoloSoundCue(NAME_None, true /*bInOnOff*/);
+			else
+			{
+				AudioDebugger.SetMuteSoundWave(FName(FilterText.ToString()), true);
+			}
 		}
 #endif //ENABLE_AUDIO_DEBUG
 	}
@@ -2975,6 +2968,52 @@ namespace UE::Audio::Insights
 		OnUpdatePlotVisibility.Broadcast(DataViewEntries);
 	}
 
+	void FSoundDashboardViewFactory::HandleOnTimeControlMethodReset()
+	{
+		bPinnedSectionNeedsRebuild = true;
+	}
+
+	void FSoundDashboardViewFactory::PlotFilteredEntries()
+	{
+		if (!bIsPlotFilteredMode)
+		{
+			return;
+		}
+
+		const FText& FilterText = GetSearchFilterText();
+		if (FilterText.IsEmpty())
+		{
+			return; // Intentionally don't plot everything when the filter is empty
+		}
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		{
+			SetShowPlotVisibleRecursive(Entry); // Plot what is visible via filter
+		}
+
+		BroadcastPlotUpdate();
+	}
+
+	void FSoundDashboardViewFactory::ResetPlots()
+	{
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		{
+			SetShowPlotRecursive(Entry, false);
+		}
+
+		BroadcastPlotUpdate();
+	}
+
+	void FSoundDashboardViewFactory::BroadcastPlotUpdate()
+	{
+		if (FilteredEntriesListView.IsValid())
+		{
+			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems(), true /*bForceUpdate*/);
+		}
+
+		OnUpdatePlotVisibility.Broadcast(DataViewEntries);
+	}
+
 	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeShowPlotWidget()
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
@@ -3016,7 +3055,35 @@ namespace UE::Audio::Insights
 					return FReply::Handled();
 				})
 				[
-					CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Plots", LOCTEXT("SoundDashboard_PlotsButtonText", "Plot Selected"), "SmallButtonText")
+					FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Plots", LOCTEXT("SoundDashboard_PlotsButtonText", "Plot Selected"), "SmallButtonText")
+				]
+			]
+			// Plot by Text button
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(8.0f, 6.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+				.ToolTipText(LOCTEXT("SoundDashboard_PlotByTextTooltipText", "Toggles plotting on entries matching the search text."))
+				.OnClicked_Lambda([this]()
+				{
+					bIsPlotFilteredMode = !bIsPlotFilteredMode;
+
+					ResetPlots(); // Clear plots when we change modes
+
+					if (bIsPlotFilteredMode)
+					{
+						PlotFilteredEntries(); // Since we might be paused, also plot filtered entries here
+					}
+
+					return FReply::Handled();
+				})
+				[
+					FSlateStyle::Get().CreateToggleButtonContent("AudioInsights.Icon.SoundDashboard.Plots",
+						"SmallButtonText",
+						[this]() { return bIsPlotFilteredMode ? FSlateColor(FColor::Green) : FSlateColor::UseForeground(); },
+						[]() { return LOCTEXT("SoundDashboard_PlotByTextButtonText", "Plot by Text"); })
 				]
 			]
 			// Clear All Plots button
@@ -3029,15 +3096,13 @@ namespace UE::Audio::Insights
 				.ToolTipText(LOCTEXT("SoundsDashboard_ClearPlotsTooltipText", "Clears all enabled plots."))
 				.OnClicked_Lambda([this]()
 				{
-					for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
-					{
-						SetShowPlotRecursive(Entry, false);
-					}
+					bIsPlotFilteredMode = false;
+					ResetPlots();
 
 					return FReply::Handled();
 				})
 				[
-					CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearAllPlotsButtonText", "Clear All Plots"), "SmallButtonText")
+					FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearAllPlotsButtonText", "Clear All Plots"), "SmallButtonText")
 				]
 			];
 	}
@@ -3116,13 +3181,7 @@ namespace UE::Audio::Insights
 			CleanUpParentPlotEnabledStates(ActiveSoundsToggledOff);
 		}
 
-		if (FilteredEntriesListView.IsValid())
-		{
-			// We want to force plot data to process even if the values have not changed when toggling visibility
-			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems(), true /*bForceUpdate*/);
-		}
-
-		OnUpdatePlotVisibility.Broadcast(DataViewEntries);
+		BroadcastPlotUpdate();
 	}
 
 	void FSoundDashboardViewFactory::SetShowPlotRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot)
@@ -3139,6 +3198,24 @@ namespace UE::Audio::Insights
 		for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
 		{
 			SetShowPlotRecursive(ChildEntry, bShowPlot);
+		}
+	}
+
+	void FSoundDashboardViewFactory::SetShowPlotVisibleRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		const FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+		SetShowPlot(Entry, SoundEntry.bIsVisible);
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
+		{
+			SetShowPlotVisibleRecursive(ChildEntry);
 		}
 	}
 
@@ -3781,6 +3858,36 @@ namespace UE::Audio::Insights
 
 	void FSoundDashboardViewFactory::UpdatePinnedSection()
 	{
+		if (bPinnedSectionNeedsRebuild)
+		{
+			if (!PinnedItemEntries.IsValid())
+			{
+				InitPinnedItemEntries();
+			}
+
+			RebuildPinnedSection();
+
+			const int32 RebuiltChildren = PinnedItemEntries.IsValid() ? PinnedItemEntries->PinnedWrapperChildren.Num() : 0;
+
+			// After OnTimeControlMethodReset, the provider re-creates entries asynchronously from the realtime trace stream.
+			// The first UpdatePinnedSection ticks may run with DataViewEntries containing only the parent category (no children yet), so RebuildPinnedSection finds nothing to pin.
+			// Keep the latch set across ticks until the rebuild actually produces PinnedWrapperChildren > 0, i.e. the restored entry has finally arrived in DataViewEntries.
+			// Also clear the latch if the provider has nothing cached to restore (e.g. after un-pin), so we don't loop on empty rebuilds.
+			if (RebuiltChildren > 0)
+			{
+				bPinnedSectionNeedsRebuild = false;
+			}
+			else if (const TSharedPtr<const FSoundTraceProvider> Provider = FindProvider<const FSoundTraceProvider>(false /*bEnsureIfMissing*/))
+			{
+				if (!Provider->HasCachedPinnedEntries())
+				{
+					bPinnedSectionNeedsRebuild = false;
+				}
+			}
+
+			return;
+		}
+
 		if (!PinnedItemEntries.IsValid())
 		{
 			return;
@@ -3796,6 +3903,16 @@ namespace UE::Audio::Insights
 		if (FPinnedSoundEntryWrapperPrivate::CanBeDeleted(PinnedItemEntries))
 		{
 			PinnedItemEntries.Reset();
+
+			// Scrub may have temporarily destroyed pinned entries that will reappear when the time marker moves back.
+			// Re-trigger the latch only if the provider still has cached pins to restore; otherwise (e.g. the user just un-pinned everything) leave it cleared.
+			if (const TSharedPtr<const FSoundTraceProvider> Provider = FindProvider<const FSoundTraceProvider>(false /*bEnsureIfMissing*/))
+			{
+				if (Provider->HasCachedPinnedEntries())
+				{
+					bPinnedSectionNeedsRebuild = true;
+				}
+			}
 		}
 		else
 		{

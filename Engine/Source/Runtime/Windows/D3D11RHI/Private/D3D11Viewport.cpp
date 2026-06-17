@@ -210,6 +210,13 @@ FD3D11Viewport::~FD3D11Viewport()
 {
 	check(IsInRHIThread() || IsInRenderingThread());
 
+#if UE_INPUT_LATENCY_TRACKING
+	if (SwapChain.IsValid())
+	{
+		FRHIFrameFlipStatTrackingRunnable::Release();
+	}
+#endif
+
 	// If the swap chain was in fullscreen mode, switch back to windowed before releasing the swap chain.
 	// DXGI throws an error otherwise.
 	if (SwapChain)
@@ -237,6 +244,17 @@ DXGI_MODE_DESC FD3D11Viewport::SetupDXGI_MODE_DESC() const
 
 void FD3D11Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat PreferredPixelFormat)
 {
+	if (bResizeInProgress)
+	{
+		return;
+	}
+
+	bResizeInProgress = true;
+	ON_SCOPE_EXIT
+	{
+		bResizeInProgress = false;
+	};
+
 	// Unbind any dangling references to resources
 	D3DRHI->SetRenderTargets(0, nullptr, nullptr);
 	D3DRHI->ClearState();
@@ -365,37 +383,21 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 	HRESULT Result = S_OK;
 	bool bNeedNativePresent = true;
 
-#if !UE_BUILD_SHIPPING && PLATFORM_SUPPORTS_FLIP_TRACKING
-	if (SwapChain.IsValid())
-	{
-		static FRHIFlipDetails LastFlipFrame;
-		static DXGI_FRAME_STATISTICS LastStats = { 0 };
-		HRESULT GetStatHR;
-		DXGI_FRAME_STATISTICS stats = { 0 };
-		while (SUCCEEDED(GetStatHR = SwapChain->GetFrameStatistics(&stats)) && (stats.PresentCount > LastFlipFrame.PresentIndex))
-		{
-			FRHIFlipDetails NewFlipFrame;
-			NewFlipFrame.PresentIndex = stats.PresentCount;
-			NewFlipFrame.VBlankTimeInCycles = stats.SyncQPCTime.QuadPart;
-
-			RHISetVsyncDebugInfo(NewFlipFrame);
-
-			LastFlipFrame = NewFlipFrame;
-			LastStats = stats;
-		}
-	}
-#endif
-
 	if (IsValidRef(CustomPresent))
 	{
 		SCOPE_CYCLE_COUNTER(STAT_D3D11CustomPresentTime);
-		bNeedNativePresent = CustomPresent->Present(RHICmdContext, SyncInterval);
+		bNeedNativePresent = CustomPresent->Present(this, RHICmdContext, SyncInterval);
 	}
 
 	if (bNeedNativePresent)
 	{
 		if (SwapChain.IsValid())
 		{
+			if (PresentBeginLatencyCallback)
+			{
+				PresentBeginLatencyCallback();
+			}
+
 			// Check if the viewport's swap chain has been invalidated by DXGI.
 			BOOL bSwapChainFullscreenState;
 			TRefCountPtr<IDXGIOutput> SwapChainOutput;
@@ -446,32 +448,37 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 		}
 	}
 
+	if (PresentEndLatencyCallback)
+	{
+		PresentEndLatencyCallback();
+	}
+
 	FThreadHeartBeat::Get().PresentFrame();
 	if (FAILED(Result))
 	{
 		PresentFailCount++;
-		UE_LOG(LogRHI, Error, TEXT("Present Fail Count %i"), PresentFailCount);
+		UE_LOGF(LogRHI, Error, "Present Fail Count %i", PresentFailCount);
 		DXGI_SWAP_CHAIN_DESC Desc;
-		UE_LOG(LogRHI, Error, TEXT("SyncInterval %i"), SyncInterval);
+		UE_LOGF(LogRHI, Error, "SyncInterval %i", SyncInterval);
 		if (SwapChain.IsValid())
 		{
 			if (!FAILED(SwapChain->GetDesc(&Desc)))
 			{
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferDesc.Width %i"), Desc.BufferDesc.Width);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferDesc.Height %i"), Desc.BufferDesc.Height);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferDesc.RefreshRate.Numerator %i"), Desc.BufferDesc.RefreshRate.Numerator);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferDesc.RefreshRate.Denominator %i"), Desc.BufferDesc.RefreshRate.Denominator);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferDesc.Format %i"), Desc.BufferDesc.Format);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferDesc.ScanlineOrdering %i"), Desc.BufferDesc.ScanlineOrdering);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferDesc.Scaling %i"), Desc.BufferDesc.Scaling);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.SampleDesc.Count %i"), Desc.SampleDesc.Count);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.SampleDesc.Quality %i"), Desc.SampleDesc.Quality);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferUsage %i"), Desc.BufferUsage);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferCount %i"), Desc.BufferCount);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.OutputWindow %p"), Desc.OutputWindow);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.Windowed %s"), Desc.Windowed ? TEXT("true") : TEXT("false"));
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.SwapEffect %u"), Desc.SwapEffect);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.Flags %u"), Desc.Flags);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferDesc.Width %i", Desc.BufferDesc.Width);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferDesc.Height %i", Desc.BufferDesc.Height);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferDesc.RefreshRate.Numerator %i", Desc.BufferDesc.RefreshRate.Numerator);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferDesc.RefreshRate.Denominator %i", Desc.BufferDesc.RefreshRate.Denominator);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferDesc.Format %i", Desc.BufferDesc.Format);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferDesc.ScanlineOrdering %i", Desc.BufferDesc.ScanlineOrdering);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferDesc.Scaling %i", Desc.BufferDesc.Scaling);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.SampleDesc.Count %i", Desc.SampleDesc.Count);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.SampleDesc.Quality %i", Desc.SampleDesc.Quality);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferUsage %i", Desc.BufferUsage);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferCount %i", Desc.BufferCount);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.OutputWindow %p", Desc.OutputWindow);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.Windowed %ls", Desc.Windowed ? TEXT("true") : TEXT("false"));
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.SwapEffect %u", Desc.SwapEffect);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.Flags %u", Desc.Flags);
 			}
 		}
 		if (PresentFailCount > 10)
@@ -495,7 +502,7 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 	UINT PresentID;
 	if ( (SwapChain.IsValid()) && (SUCCEEDED(SwapChain->GetLastPresentCount(&PresentID))) )
 	{
-		GRHIPresentCounter = PresentID;
+		GRHIPresentCounter = PresentID + 1;
 	}
 	else
 	{
@@ -619,7 +626,7 @@ void FD3D11Viewport::PresentWithVsyncDWM(IRHICommandContext& RHICmdContext)
 
 	if (bSync != bSyncedLastFrame || UE_LOG_ACTIVE(LogRHI,VeryVerbose))
 	{
-		UE_LOG(LogRHI,Verbose,TEXT("BlockForVsync[%d]: CPUTime:%.2fms GPUTime[%d]:%.2fms Blocked:%.2fms Pending/Complete:%d/%d"),
+		UE_LOGF(LogRHI,Verbose,"BlockForVsync[%d]: CPUTime:%.2fms GPUTime[%d]:%.2fms Blocked:%.2fms Pending/Complete:%lld/%lld",
 			bSync,
 			CPUTime,
 			bValidGPUTime,
@@ -639,6 +646,8 @@ void FD3D11Viewport::PresentWithVsyncDWM(IRHICommandContext& RHICmdContext)
 
 bool FD3D11Viewport::Present(IRHICommandContext& RHICmdContext, bool bLockToVsync)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D11Viewport::Present);
+
 	bool bNativelyPresented = true;
 #if	D3D11_WITH_DWMAPI
 	// We can't call Present if !bIsValid, as it waits a window message to be processed, but the main thread may not be pumping the message handler.
@@ -698,49 +707,39 @@ void* FD3D11Viewport::GetNativeBackBufferRT() const
 	return GetBackBuffer()->GetRenderTargetView(0, 0);
 }
 
+void FD3D11Viewport::WaitForFrameEventCompletion()
+{
+	if (FrameSyncEvent.IsValid() && !FrameSyncEvent->IsComplete())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(WaitForFrameEventCompletion);
+		FD3D11Sync::PollSyncsUntil(FrameSyncEvent);
+	}
+}
+
+void FD3D11Viewport::IssueFrameEvent()
+{
+	FrameSyncEvent = FGraphEvent::CreateGraphEvent();
+	FD3D11Sync::EnqueueSync(FrameSyncEvent);
+}
+
 /*=============================================================================
  *	The following RHI functions must be called from the main thread.
  *=============================================================================*/
-FViewportRHIRef FD3D11DynamicRHI::RHICreateViewport(void* WindowHandle,uint32 SizeX,uint32 SizeY,bool bIsFullscreen,EPixelFormat PreferredPixelFormat)
-{
-	check( IsInGameThread() );
-
-	// Use a default pixel format if none was specified	
-	if (PreferredPixelFormat == EPixelFormat::PF_Unknown)
-	{
-		static const auto CVarDefaultBackBufferPixelFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultBackBufferPixelFormat"));
-		PreferredPixelFormat = EDefaultBackBufferPixelFormat::Convert2PixelFormat(EDefaultBackBufferPixelFormat::FromInt(CVarDefaultBackBufferPixelFormat->GetValueOnGameThread()));
-	}
-
-	return new FD3D11Viewport(this,(HWND)WindowHandle,SizeX,SizeY,bIsFullscreen,PreferredPixelFormat);
-}
-
-void FD3D11DynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI,uint32 SizeX,uint32 SizeY,bool bIsFullscreen)
-{
-	FD3D11Viewport* Viewport = ResourceCast(ViewportRHI);
-
-	check( IsInGameThread() );
-	Viewport->Resize(SizeX,SizeY,bIsFullscreen, PF_Unknown);
-}
-
-void FD3D11DynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat)
+FViewportRHIRef FD3D11DynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
 	check(IsInGameThread());
-
-	// Use a default pixel format if none was specified	
-	if (PreferredPixelFormat == EPixelFormat::PF_Unknown)
-	{
-		static const auto CVarDefaultBackBufferPixelFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultBackBufferPixelFormat"));
-		PreferredPixelFormat = EDefaultBackBufferPixelFormat::Convert2PixelFormat(EDefaultBackBufferPixelFormat::FromInt(CVarDefaultBackBufferPixelFormat->GetValueOnGameThread()));
-	}
-
-	FD3D11Viewport* Viewport = ResourceCast(ViewportRHI);
-	Viewport->Resize(SizeX, SizeY, bIsFullscreen, PreferredPixelFormat);
+	return new FD3D11Viewport(this, (HWND)WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
 }
 
-void FD3D11DynamicRHI::RHITick( float DeltaTime )
+void FD3D11DynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
-	check( IsInGameThread() );
+	check(IsInGameThread());
+	ResourceCast(ViewportRHI)->Resize(SizeX, SizeY, bIsFullscreen, PixelFormat);
+}
+
+void FD3D11DynamicRHI::RHITick(float DeltaTime)
+{
+	check(IsInGameThread());
 	
 	// Check if any swap chains have been invalidated.
 	for(int32 ViewportIndex = 0; ViewportIndex < Viewports.Num(); ViewportIndex++)
@@ -753,82 +752,84 @@ void FD3D11DynamicRHI::RHITick( float DeltaTime )
  *	Viewport functions.
  *=============================================================================*/
 
-void FD3D11DynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bool bPresent,bool bLockToVsync)
+void FD3D11DynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* ViewportRHI, const FRHIPresentArgs& PresentArgs)
 {
-	++PresentCounter;
-	FD3D11Viewport* Viewport = ResourceCast(ViewportRHI);
-
-	SCOPE_CYCLE_COUNTER(STAT_D3D11PresentTime);
-
-	// Clear references the device might have to resources.
-	CurrentDepthTexture = NULL;
-	CurrentDepthStencilTarget = NULL;
-	CurrentDSVAccessType = FExclusiveDepthStencil::DepthWrite_StencilWrite;
-	CurrentRenderTargets[0] = NULL;
-	for(uint32 RenderTargetIndex = 1;RenderTargetIndex < D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT;++RenderTargetIndex)
+	//
+	// Since D3D11 RHI does not implement parallel translation, we can enqueue the present from within an RHI command lambda.
+	// This will run after all prior work that has already been recorded by the renderer, on the RHI thread.
+	//
+	RHICmdList.EnqueueLambda(TEXT("RHIEndDrawingViewport"), [this, ViewportRHI, PresentArgs](FRHICommandListImmediate&)
 	{
-		CurrentRenderTargets[RenderTargetIndex] = NULL;
-	}
+		FD3D11Viewport* Viewport = ResourceCast(ViewportRHI);
 
-	ClearAllShaderResources();
+		SCOPE_CYCLE_COUNTER(STAT_D3D11PresentTime);
+		
+		// Not all platforms have control on the Present Counter, correlate the information FrameCounter -> PresentCounter before Presenting the frame
+		RHIFrameInfoSetPresentCounter(PresentArgs.FrameCounter, GRHIPresentCounter);
 
-	CommitRenderTargetsAndUAVs();
+		// Clear references the device might have to resources.
+		CurrentDepthTexture = nullptr;
+		CurrentDepthStencilTarget = nullptr;
+		CurrentDSVAccessType = FExclusiveDepthStencil::DepthWrite_StencilWrite;
+		CurrentRenderTargets[0] = nullptr;
 
-	StateCache.SetVertexShader(nullptr);
-
-	uint16 NullStreamStrides[MaxVertexElementCount] = {0};
-	StateCache.SetStreamStrides(NullStreamStrides);
-	for (uint32 StreamIndex = 0; StreamIndex < MaxVertexElementCount; ++StreamIndex)
-	{
-		StateCache.SetStreamSource(nullptr, StreamIndex, 0, 0);
-	}
-
-	StateCache.SetIndexBuffer(nullptr, DXGI_FORMAT_R16_UINT, 0);
-	
-	CurrentResourceBoundAsIB = nullptr;
-	FMemory::Memzero(CurrentResourcesBoundAsVBs, sizeof(CurrentResourcesBoundAsVBs));
-	MaxBoundVertexBufferIndex = INDEX_NONE;
-	
-	StateCache.SetPixelShader(nullptr);
-	StateCache.SetGeometryShader(nullptr);
-	// Compute Shader is set to NULL after each Dispatch call, so no need to clear it here
-
-	bool bNativelyPresented = true;
-	if (bPresent)
-	{
-		bNativelyPresented = Viewport->Present(*this, bLockToVsync);
-	}
-
-	if (bNativelyPresented)
-	{ 
-		static const auto CFinishFrameVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FinishCurrentFrame"));
-		if (!CFinishFrameVar->GetValueOnRenderThread())
+		for (uint32 RenderTargetIndex = 1; RenderTargetIndex < D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT; ++RenderTargetIndex)
 		{
-			// Wait for the GPU to finish rendering the previous frame before finishing this frame.
-			Viewport->WaitForFrameEventCompletion();
-			Viewport->IssueFrameEvent();
+			CurrentRenderTargets[RenderTargetIndex] = nullptr;
 		}
-		else
+
+		ClearAllShaderResources();
+
+		CommitRenderTargetsAndUAVs();
+
+		StateCache.SetVertexShader(nullptr);
+
+		uint16 NullStreamStrides[MaxVertexElementCount] = {0};
+		StateCache.SetStreamStrides(NullStreamStrides);
+		for (uint32 StreamIndex = 0; StreamIndex < MaxVertexElementCount; ++StreamIndex)
 		{
-			// Finish current frame immediately to reduce latency
-			Viewport->IssueFrameEvent();
-			Viewport->WaitForFrameEventCompletion();
+			StateCache.SetStreamSource(nullptr, StreamIndex, 0, 0);
 		}
-	}
 
-	// If the input latency timer has been triggered, block until the GPU is completely
-	// finished displaying this frame and calculate the delta time.
-	if ( GInputLatencyTimer.RenderThreadTrigger )
-	{
-		Viewport->WaitForFrameEventCompletion();
-		uint32 EndTime = FPlatformTime::Cycles();
-		GInputLatencyTimer.DeltaTime = EndTime - GInputLatencyTimer.StartTime;
-		GInputLatencyTimer.RenderThreadTrigger = false;
-	}
-}
+		StateCache.SetIndexBuffer(nullptr, DXGI_FORMAT_R16_UINT, 0);
+	
+		CurrentResourceBoundAsIB = nullptr;
+		FMemory::Memzero(CurrentResourcesBoundAsVBs, sizeof(CurrentResourcesBoundAsVBs));
+		MaxBoundVertexBufferIndex = INDEX_NONE;
+	
+		StateCache.SetPixelShader(nullptr);
+		StateCache.SetGeometryShader(nullptr);
+		// Compute Shader is set to nullptr after each Dispatch call, so no need to clear it here
 
-void FD3D11DynamicRHI::RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport, bool bPresent)
-{
+		bool bNativelyPresented = true;
+		if (PresentArgs.bPresent)
+		{
+			bNativelyPresented = Viewport->Present(*this, PresentArgs.bLockToVsync);
+		}
+
+		if (bNativelyPresented)
+		{ 
+			static const auto CFinishFrameVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FinishCurrentFrame"));
+			int32 FinishCurrentFrame = CFinishFrameVar->GetValueOnRenderThread();
+
+			if (FinishCurrentFrame == 0)
+			{
+				// Wait for the GPU to finish rendering the previous frame before finishing this frame.
+				Viewport->WaitForFrameEventCompletion();
+				Viewport->IssueFrameEvent();
+			}
+			else if (FinishCurrentFrame > 0)
+			{
+				// Finish current frame immediately to reduce latency
+				Viewport->IssueFrameEvent();
+				Viewport->WaitForFrameEventCompletion();
+			}
+			else if (FinishCurrentFrame < 0)
+			{
+				//No frame wait
+			}
+		}
+	});
 }
 
 FTextureRHIRef FD3D11DynamicRHI::RHIGetViewportBackBuffer(FRHIViewport* ViewportRHI)

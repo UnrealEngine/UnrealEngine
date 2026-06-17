@@ -8,9 +8,6 @@
 #include "UObject/Object.h"
 #include "Templates/SubclassOf.h"
 #include "Engine/EngineTypes.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "NavFilters/NavigationQueryFilter.h"
-#endif
 #include "EnvironmentQuery/Items/EnvQueryItemType.h"
 #include "EnvironmentQuery/EnvQueryContext.h"
 #include "BehaviorTree/BehaviorTreeTypes.h"
@@ -1329,7 +1326,7 @@ public:
 
 namespace FEQSHelpers
 {
-	AIMODULE_API const ANavigationData* FindNavigationDataForQuery(FEnvQueryInstance& QueryInstance);
+	AIMODULE_API const ANavigationData* FindNavigationDataForQuery(FEnvQueryInstance& QueryInstance, TSubclassOf<UEnvQueryContext> NavDataOverrideContext = nullptr);
 }
 
 USTRUCT(BlueprintType)

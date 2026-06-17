@@ -4,6 +4,7 @@
 #include "Templates/ValueOrError.h"
 #include "BuildPatchManifest.h"
 #include "BuildPatchSettings.h"
+#include "UriProvider.h"
 
 namespace BuildPatchServices
 {
@@ -15,7 +16,7 @@ namespace BuildPatchServices
 	class IOptimisedDelta
 	{
 	public:
-		virtual ~IOptimisedDelta() {}
+		virtual ~IOptimisedDelta() = default;
 		typedef TValueOrError<FBuildPatchAppManifestPtr, FString> FResultValueOrError;
 
 		/**
@@ -31,6 +32,18 @@ namespace BuildPatchServices
 		 * @return the downloaded size in bytes.
 		 */
 		virtual int32 GetMetaDownloadSize() const = 0;
+
+		/**
+		 * Checks if manifest returned by GetResult() is ready to be provided immediately.
+		 * @return true if result can be obtained.
+		 */
+		virtual bool IsReady() const = 0;
+
+		/**
+		 * Gets the response code from the download of the optimised delta file.
+		 * @return the response code, or 0 if no download was attempted.
+		 */
+		virtual int32 GetDownloadResponseCode() const = 0;
 	};
 
 	/**
@@ -49,12 +62,16 @@ namespace BuildPatchServices
 		FBuildPatchAppManifestPtr SourceManifest;
 		// The installation provided destination manifest.
 		FBuildPatchAppManifestRef DestinationManifest;
-		// The list of cloud directory roots that will be used to pull patch data from.
-		TArray<FString> CloudDirectories;
 		// The policy to follow for requesting an optimised delta.
 		EDeltaPolicy DeltaPolicy;
 		// The mode for installation.
 		EInstallMode InstallMode;
+		// A minimal number of retries for delta file download.
+		int32_t RetriesNumber = 0;
+
+		// This is an identifier that we append to the optimized delta filename in order to
+		// facilitate multiple optimized deltas for the same build pairing.
+		FString DeltaFilenameTrailer;
 	};
 
 	/**
@@ -63,15 +80,23 @@ namespace BuildPatchServices
 	struct FOptimisedDeltaDependencies
 	{
 	public:
+		/**
+		 * Constructor setting up default values.
+		 */
+		FOptimisedDeltaDependencies(TSharedRef<IUriProvider, ESPMode::ThreadSafe> InUriProvider);
+	
+	public:
+		// A URI provider instance.
+		TSharedRef<IUriProvider, ESPMode::ThreadSafe> UriProvider;
 		// A download service instance.
 		IDownloadService* DownloadService = nullptr;
 		// Function to call once the destination manifest has been selected. Receives manifest or error.
-		TUniqueFunction<void(const IOptimisedDelta::FResultValueOrError&)> OnComplete;
+		TUniqueFunction<void(const IOptimisedDelta::FResultValueOrError&)> OnComplete = [](const IOptimisedDelta::FResultValueOrError&) {};
 	};
 
 	class FOptimisedDeltaFactory
 	{
 	public:
-		static IOptimisedDelta* Create(const FOptimisedDeltaConfiguration& Configuration, FOptimisedDeltaDependencies&& Dependencies);
+		static TSharedRef<IOptimisedDelta> Create(const FOptimisedDeltaConfiguration& Configuration, FOptimisedDeltaDependencies Dependencies);
 	};
 }

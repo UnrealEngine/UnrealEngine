@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -13,7 +13,7 @@ public:
 		return IsAImpl(TType::GetTypeId());
 	}
 
-	virtual ~ISlateIMTypeChecking() {}
+	virtual ~ISlateIMTypeChecking() = default;
 
 protected:
 	virtual bool IsAImpl(const FName&) const

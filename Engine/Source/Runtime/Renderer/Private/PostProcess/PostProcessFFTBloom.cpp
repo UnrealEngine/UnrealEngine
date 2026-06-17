@@ -6,10 +6,10 @@
 #include "PostProcess/PostProcessDownsample.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GPUFastFourierTransform.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "Rendering/Texture2DResource.h"
-#include "ScenePrivate.h"
 #include "PostProcessing.h"
+#include "SceneViewState.h"
 
 namespace
 {
@@ -644,14 +644,14 @@ void InitDomainAndGetKernel(
 
 			if (RecommendedKernelDownsscale > 1 && (CVarBloomWarnKernelResolution.GetValueOnRenderThread() > 1 || (CVarBloomWarnKernelResolution.GetValueOnRenderThread() == 1 && FDataDrivenShaderPlatformInfo::GetIsConsole(View.GetShaderPlatform()))))
 			{
-				FString WarningTexturePathName = "";
+				FString WarningTexturePathName;
 				if (View.FinalPostProcessSettings.BloomConvolutionTexture)
 				{
 					WarningTexturePathName = "(" + View.FinalPostProcessSettings.BloomConvolutionTexture.GetPathName() + ")";
 				}
 
 				static bool bLogged = false;
-				UE_CLOG(!bLogged, LogRenderer, Warning, TEXT("The FPostProcessSettings::BloomConvolutionTexture %s could have it's resolution lowered by a factor of %d to save memory."), *WarningTexturePathName, RecommendedKernelDownsscale);
+				UE_CLOGF(!bLogged, LogRenderer, Warning, "The FPostProcessSettings::BloomConvolutionTexture %ls could have it's resolution lowered by a factor of %d to save memory.", *WarningTexturePathName, RecommendedKernelDownsscale);
 				bLogged = true;
 			}
 		}

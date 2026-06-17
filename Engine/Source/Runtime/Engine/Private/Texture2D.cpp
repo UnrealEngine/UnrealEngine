@@ -320,7 +320,7 @@ const FTexturePlatformData* UTexture2D::GetPlatformData() const
 	if (PrivatePlatformData && !PrivatePlatformData->IsAsyncWorkComplete())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UTexture2D::GetPlatformDataStall);
-		UE_LOG(LogTexture, Log, TEXT("Call to GetPlatformData() is forcing a wait on data that is not yet ready."));
+		UE_LOGF(LogTexture, Log, "Call to GetPlatformData() is forcing a wait on data that is not yet ready.");
 
 		FText Msg = FText::Format(LOCTEXT("WaitOnTextureCompilation", "Waiting on texture compilation {0} ..."), FText::FromString(GetName()));
 		FScopedSlowTask Progress(1.f, Msg, true);
@@ -568,7 +568,7 @@ float UTexture2D::GetAverageBrightness(bool bIgnoreTrueBlack, bool bUseGrayscale
 	}
 	else
 	{
-		UE_LOG(LogTexture, Log, TEXT("No SourceArt available for %s"), *GetPathName());
+		UE_LOGF(LogTexture, Log, "No SourceArt available for %ls", *GetPathName());
 	}
 
 	if (RawData.Num() > 0)
@@ -724,9 +724,31 @@ void UTexture2D::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	//	it does not tell you if the texture actually has non-opaque alpha
 	Context.AddTag( FAssetRegistryTag("HasAlphaChannel", HasAlphaChannel() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical) );
 	Context.AddTag( FAssetRegistryTag("Format", GPixelFormats[GetPixelFormat()].Name, FAssetRegistryTag::TT_Alphabetical) );
-	
+
 	Super::GetAssetRegistryTags(Context);
 }
+
+#if WITH_EDITOR
+void UTexture2D::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("Dimensions",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture2D", "Dimensions_Label", "Dimensions"))
+		);
+
+	OutMetadata.Add("HasAlphaChannel",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture2D", "HasAlphaChannel_Label", "Has Alpha Channel"))
+		);
+
+	OutMetadata.Add("Format",
+		FAssetRegistryTagMetadata()
+			.SetDisplayName(NSLOCTEXT("UTexture2D", "Format_Label", "Format"))
+		);
+}
+#endif
 
 void UTexture2D::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 {
@@ -792,7 +814,7 @@ void UTexture2D::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 void UTexture2D::PostLinkerChange()
 {
 	// Changing the linker requires re-creating the resource to make sure streaming behavior is right.
-	if( !HasAnyFlags( RF_BeginDestroyed | RF_NeedLoad | RF_NeedPostLoad ) && !IsUnreachable() )
+	if( !HasAnyFlags( RF_BeginDestroyed | RF_NeedLoad | RF_NeedPostLoad ) && !IsUnreachable() && !HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading) )
 	{
 		// Update the resource. We have to complete any builds beforehand.
 		BlockOnAnyAsyncBuild();
@@ -972,7 +994,7 @@ bool UTexture2D::GetSourceArtCRC(uint32& OutSourceCRC)
 	}
 	else
 	{
-		UE_LOG(LogTexture, Log, TEXT("No SourceArt available for %s"), *GetPathName());
+		UE_LOGF(LogTexture, Log, "No SourceArt available for %ls", *GetPathName());
 	}
 
 	if (RawData.Num() > 0)
@@ -1097,24 +1119,24 @@ FTextureResource* UTexture2D::CreateResource()
 				if (bIsServerCookedPackage)
 				{
 					// reduce this to a log because we don't need no errors in this case
-					UE_LOG(LogTexture, Log, TEXT("%s contains no miplevels! Please delete. (Format: %d)"), *GetFullName(), (int)PixelFormat);
+					UE_LOGF(LogTexture, Log, "%ls contains no miplevels! Please delete. (Format: %d)", *GetFullName(), (int)PixelFormat);
 				}
 				else
 				{
-					UE_LOG(LogTexture, Warning, TEXT("%s contains no miplevels! This could happen if this texture is a thumbnail and hasn't been generated (Format: %d)"), *GetFullName(), (int)PixelFormat);
+					UE_LOGF(LogTexture, Warning, "%ls contains no miplevels! This could happen if this texture is a thumbnail and hasn't been generated (Format: %d)", *GetFullName(), (int)PixelFormat);
 				}
 #else
-				UE_LOG(LogTexture, Error, TEXT("%s contains no miplevels! Please delete. (Format: %d)"), *GetFullName(), (int)PixelFormat);
+				UE_LOGF(LogTexture, Error, "%ls contains no miplevels! Please delete. (Format: %d)", *GetFullName(), (int)PixelFormat);
 #endif
 				
 			}
 			else if (!GPixelFormats[PixelFormat].Supported)
 			{
-				UE_LOG(LogTexture, Error, TEXT("%s is %s [raw type %d] which is not supported."), *GetFullName(), GPixelFormats[PixelFormat].Name, static_cast<int32>(PixelFormat));
+				UE_LOGF(LogTexture, Error, "%ls is %ls [raw type %d] which is not supported.", *GetFullName(), GPixelFormats[PixelFormat].Name, static_cast<int32>(PixelFormat));
 			}
 			else if (NumMips == 1 && FMath::Max(GetSizeX(), GetSizeY()) > (int32)GetMax2DTextureDimension())
 			{
-				UE_LOG(LogTexture, Warning, TEXT("%s cannot be created, exceeds this rhi's maximum dimension (%d) and has no mip chain to fall back on."), *GetFullName(), GetMax2DTextureDimension());
+				UE_LOGF(LogTexture, Warning, "%ls cannot be created, exceeds this rhi's maximum dimension (%d) and has no mip chain to fall back on.", *GetFullName(), GetMax2DTextureDimension());
 			}
 			else
 			{
@@ -1249,7 +1271,7 @@ UTexture2D* UTexture2D::CreateTransientFromImage(const FImage* InImage, const FN
 		}
 	default:
 		{
-			UE_LOG(LogTexture, Error, TEXT("Invalid raw image format in UTexture2D::CreateTransientFromImage()"));
+			UE_LOGF(LogTexture, Error, "Invalid raw image format in UTexture2D::CreateTransientFromImage()");
 			return nullptr;
 		}
 	}
@@ -1275,21 +1297,21 @@ UTexture2D* UTexture2D::CreateTransient(int32 InSizeX, int32 InSizeY, EPixelForm
 
 	if (InSizeX <= 0 || InSizeY <= 0)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Negative size specified for UTexture2D::CreateTransient()"));
+		UE_LOGF(LogTexture, Warning, "Negative size specified for UTexture2D::CreateTransient()");
 		return nullptr;
 	}
 
 	if ((InSizeX % GPixelFormats[InFormat].BlockSizeX) ||
 		(InSizeY % GPixelFormats[InFormat].BlockSizeY))
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Size specified isn't valid for block-based pixel format in UTexture2D::CreateTransient()"));
+		UE_LOGF(LogTexture, Warning, "Size specified isn't valid for block-based pixel format in UTexture2D::CreateTransient()");
 		return nullptr;
 	}
 
 	FGuardedInt64 BytesForImageValidation = FGuardedInt64(NumBlocksX) * NumBlocksY * GPixelFormats[InFormat].BlockBytes;
 	if (BytesForImageValidation.IsValid() == false)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Size specified overflows in UTexture2D::CreateTransient()"));
+		UE_LOGF(LogTexture, Warning, "Size specified overflows in UTexture2D::CreateTransient()");
 		return nullptr;
 	}
 
@@ -1298,7 +1320,7 @@ UTexture2D* UTexture2D::CreateTransient(int32 InSizeX, int32 InSizeY, EPixelForm
 	// If they provided data, it needs to be the right size.
 	if (InImageData.Num() && InImageData.Num() != BytesForImage)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Image data provided is incorrect size (%llu provided, %llu wanted) in UTexture2D::CreateTransient()"), InImageData.Num(), BytesForImage);
+		UE_LOGF(LogTexture, Warning, "Image data provided is incorrect size (%llu provided, %llu wanted) in UTexture2D::CreateTransient()", InImageData.Num(), BytesForImage);
 		return nullptr;
 	}
 
@@ -1343,7 +1365,7 @@ int32 UTexture2D::Blueprint_GetSizeX() const
 		//	MaxTextureSize, PadForPow2, Downscale, etc. are not applied
 
 		const UTextureLODSettings* LODSettings = UDeviceProfileManager::Get().GetActiveProfile()->GetTextureLODSettings();
-		const int32 CookedLODBias = LODSettings->CalculateLODBias(Source.SizeX, Source.SizeY, MaxTextureSize, LODGroup, LODBias, 0, MipGenSettings, IsCurrentlyVirtualTextured());
+		const int32 CookedLODBias = LODSettings->CalculateLODBias(Source.SizeX, Source.SizeY, GetMinTextureSize(), GetMaxTextureSize(), LODGroup, LODBias, 0, MipGenSettings, IsCurrentlyVirtualTextured(), IsStreamable());
 		return FMath::Max<int32>(Source.SizeX >> CookedLODBias, 1);
 	}
 #endif
@@ -1406,7 +1428,7 @@ int32 UTexture2D::Blueprint_GetSizeY() const
 	if (!GetSizeY())
 	{
 		const UTextureLODSettings* LODSettings = UDeviceProfileManager::Get().GetActiveProfile()->GetTextureLODSettings();
-		const int32 CookedLODBias = LODSettings->CalculateLODBias(Source.SizeX, Source.SizeY, MaxTextureSize, LODGroup, LODBias, 0, MipGenSettings, IsCurrentlyVirtualTextured());
+		const int32 CookedLODBias = LODSettings->CalculateLODBias(Source.SizeX, Source.SizeY, GetMinTextureSize(), GetMaxTextureSize(), LODGroup, LODBias, 0, MipGenSettings, IsCurrentlyVirtualTextured(), IsStreamable());
 		return FMath::Max<int32>(Source.SizeY >> CookedLODBias, 1);
 	}
 #endif
@@ -1417,14 +1439,14 @@ void UTexture2D::UpdateTextureRegions(int32 MipIndex, uint32 NumRegions, const F
 {
 	if (IsCurrentlyVirtualTextured())
 	{
-		UE_LOG(LogTexture, Log, TEXT("UpdateTextureRegions called for %s which is virtual."), *GetPathName());
+		UE_LOGF(LogTexture, Log, "UpdateTextureRegions called for %ls which is virtual.", *GetPathName());
 		return;
 	}
 
 	FTexture2DResource* Texture2DResource = GetResource() ? GetResource()->GetTexture2DResource() : nullptr;
 	if (!bTemporarilyDisableStreaming && IsStreamable())
 	{
-		UE_LOG(LogTexture, Log, TEXT("UpdateTextureRegions called for %s without calling TemporarilyDisableStreaming"), *GetPathName());
+		UE_LOGF(LogTexture, Log, "UpdateTextureRegions called for %ls without calling TemporarilyDisableStreaming", *GetPathName());
 	}
 	else if (Texture2DResource)
 	{
@@ -1465,7 +1487,7 @@ void UTexture2D::UpdateTextureRegions(int32 MipIndex, uint32 NumRegions, const F
 						RegionCopy.SrcX = 0;
 						RegionCopy.SrcY = 0;
 
-						RHIUpdateTexture2D(
+						RHICmdList.UpdateTexture2D(
 							RegionData->Texture2DResource->TextureRHI->GetTexture2D(),
 							RegionData->MipIndex - CurrentFirstMip,
 							RegionCopy,
@@ -1595,7 +1617,8 @@ void FVirtualTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualTexture2DResource::InitRHI);
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(PackageName, ELLMTagSet::Assets);
-	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, NAME_None, PackageName);
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(FRHITextureCreateDesc().GetTraceClassName(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, FRHITextureCreateDesc().GetTraceClassName(), PackageName);
 
 	uint32 MaxAnisotropy = 0;
 	if (VirtualTextureScalability::IsAnisotropicFilteringEnabled())
@@ -1732,7 +1755,8 @@ void FVirtualTexture2DResource::InitializeEditorResources(FRHICommandListBase& R
 			const uint32 MipWidthInTiles = FMath::DivideAndRoundUp(GetNumTilesX(), MipScaleFactor);
 			const uint32 MipHeightInTiles = FMath::DivideAndRoundUp(GetNumTilesY(), MipScaleFactor);
 			const uint32 TileSizeInPixels = bCopyUnwantedBordersForAlignment ? GetTileSize() + 2 * GetBorderSize() : GetTileSize();
-			const uint32 LayerMask = 1u;
+			const uint32 LayerMask = 1u;			
+			const ETextureCreateFlags RHITexCreateFlags = ETextureCreateFlags::ShaderResource | (this->TexCreateFlags & TexCreate_SRGB);
 
 			// Get or create the target texture to composite tiles to.
 			// First try reusing the current referenced texture.
@@ -1740,7 +1764,8 @@ void FVirtualTexture2DResource::InitializeEditorResources(FRHICommandListBase& R
 			if (FRHITexture* ReferencedTexture = TextureReferenceRHI->GetReferencedTexture())
 			{
 				FRHITextureDesc const& ExistingDesc = ReferencedTexture->GetDesc();
-				if (ExistingDesc.Format == PixelFormat && ExistingDesc.GetSize() == FIntVector(MipWidthInTiles * TileSizeInPixels, MipHeightInTiles * TileSizeInPixels, 1))
+				if (ExistingDesc.Format == PixelFormat && ExistingDesc.GetSize() == FIntVector(MipWidthInTiles * TileSizeInPixels, MipHeightInTiles * TileSizeInPixels, 1) &&
+					ExistingDesc.Flags == RHITexCreateFlags )
 				{
 					Texture2DRHI = ReferencedTexture;
 				}
@@ -1751,7 +1776,7 @@ void FVirtualTexture2DResource::InitializeEditorResources(FRHICommandListBase& R
 			{
 				const FRHITextureCreateDesc Desc =
 					FRHITextureCreateDesc::Create2D(TEXT("VTEditorResource"), MipWidthInTiles * TileSizeInPixels, MipHeightInTiles * TileSizeInPixels, PixelFormat)
-					.SetFlags(ETextureCreateFlags::ShaderResource);
+					.SetFlags(RHITexCreateFlags);
 
 				Texture2DRHI = RHICmdList.CreateTexture(Desc);
 			}
@@ -1926,7 +1951,6 @@ FIntPoint FVirtualTexture2DResource::GetPhysicalTextureSize(uint32 LayerIndex) c
 static void StreamVirtualTextureMips(FVirtualTexture2DResource* VirtualTexture2DResource, FStreamableRenderResourceState& CachedSRRState, int32 NewMipCount)
 {
 	CachedSRRState.NumResidentLODs = CachedSRRState.NumRequestedLODs;
-	CachedSRRState.bHasPendingLODTransitionHint = false;
 
 	ENQUEUE_RENDER_COMMAND(RequestVTTiles)([VirtualTexture2DResource, NewMipCount](FRHICommandListImmediate& RHICmdList)
 	{

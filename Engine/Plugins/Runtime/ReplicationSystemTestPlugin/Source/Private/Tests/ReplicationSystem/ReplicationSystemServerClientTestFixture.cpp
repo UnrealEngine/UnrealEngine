@@ -160,6 +160,8 @@ void FReplicationSystemTestNode::Setup(bool bIsServer, const TCHAR* Name, const 
 		{
 			Params.bAllowMinimalUpdateIfNoConnections = ParamsOverride->bAllowMinimalUpdateIfNoConnections.GetValue();
 		}
+		Params.InitialNetRefHandleIndex = ParamsOverride->InitialNetRefHandleIndex;
+		Params.ProxyType = ParamsOverride->ProxyType;
 	}
 
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Error);
@@ -418,7 +420,7 @@ bool FReplicationSystemTestNode::SendUpdate(uint32 ConnectionId, const TCHAR* De
 	{
 		UE_NET_TRACE_FLUSH_COLLECTOR(Context.GetTraceCollector(), GetNetTraceId(), Connection.ConnectionId, ENetTracePacketType::Outgoing);
 		UE_NET_TRACE_PACKET_SEND(GetNetTraceId(), Connection.ConnectionId, Packet.PacketId, Packet.BitCount);
-		UE_LOG(LogIris, Verbose, TEXT("ReplicationSystemTestFixture: Conn: %u Send PacketId: %u %s"), ConnectionId, Packet.PacketId, *Packet.Desc);
+		UE_LOGF(LogIris, Verbose, "ReplicationSystemTestFixture: Conn: %u Send PacketId: %u %ls", ConnectionId, Packet.PacketId, *Packet.Desc);
 	}
 
 	UE_NET_TRACE_DESTROY_COLLECTOR(Context.GetTraceCollector());
@@ -437,7 +439,7 @@ void FReplicationSystemTestNode::DeliverTo(FReplicationSystemTestNode& Dest, uin
 	FConnectionInfo& Connection = GetConnectionInfo(LocalConnectionId);
 	if (Connection.WrittenPackets.IsEmpty())
 	{
-		UE_LOG(LogIris, Verbose, TEXT("ReplicationSystemTestFixture: Conn: %u Unable to %hs packet as there are no packets."), LocalConnectionId, (bDeliver ? "deliver" : "drop"));
+		UE_LOGF(LogIris, Verbose, "ReplicationSystemTestFixture: Conn: %u Unable to %s packet as there are no packets.", LocalConnectionId, (bDeliver ? "deliver" : "drop"));
 		return;
 	}
 
@@ -451,7 +453,7 @@ void FReplicationSystemTestNode::DeliverTo(FReplicationSystemTestNode& Dest, uin
 
 		Context.SetTraceCollector(UE_NET_TRACE_CREATE_COLLECTOR(ENetTraceVerbosity::Trace));
 
-		UE_LOG(LogIris, Verbose, TEXT("ReplicationSystemTestFixture: Conn: %u Deliver PacketId: %u %s"), LocalConnectionId, Packet.PacketId, *Packet.Desc);
+		UE_LOGF(LogIris, Verbose, "ReplicationSystemTestFixture: Conn: %u Deliver PacketId: %u %ls", LocalConnectionId, Packet.PacketId, *Packet.Desc);
 		Dest.RecvUpdate(RemoteConnectionId, Context);
 
 		UE_NET_TRACE_FLUSH_COLLECTOR(Context.GetTraceCollector(), Dest.GetNetTraceId(), RemoteConnectionId, ENetTracePacketType::Incoming);
@@ -460,7 +462,7 @@ void FReplicationSystemTestNode::DeliverTo(FReplicationSystemTestNode& Dest, uin
 	}
 	else
 	{
-		UE_LOG(LogIris, Verbose, TEXT("ReplicationSystemTestFixture: Conn: %u Dropped PacketId: %u %s"), LocalConnectionId, Packet.PacketId, *Packet.Desc);
+		UE_LOGF(LogIris, Verbose, "ReplicationSystemTestFixture: Conn: %u Dropped PacketId: %u %ls", LocalConnectionId, Packet.PacketId, *Packet.Desc);
 		UE_NET_TRACE_PACKET_DROPPED(Dest.GetNetTraceId(), RemoteConnectionId, Packet.PacketId, ENetTracePacketType::Incoming);
 		UE_NET_TRACE_PACKET_DROPPED(GetNetTraceId(), LocalConnectionId, Packet.PacketId, ENetTracePacketType::Outgoing);
 	}
@@ -496,8 +498,8 @@ float FReplicationSystemTestNode::ConvertPollPeriodIntoFrequency(uint32 PollPeri
 // Class FReplicationSystemTestClient
 //*****************************************************************************
 
-FReplicationSystemTestClient::FReplicationSystemTestClient(const TCHAR* Name)
-: FReplicationSystemTestNode(false, Name)
+FReplicationSystemTestClient::FReplicationSystemTestClient(const TCHAR* Name, const FReplicationSystemTestNode::FReplicationSystemParamsOverride* ParamsOverride)
+: FReplicationSystemTestNode(false, Name, ParamsOverride)
 , ConnectionIdOnServer(~0U)
 {
 }
@@ -507,15 +509,15 @@ bool FReplicationSystemTestClient::UpdateAndSend(FReplicationSystemTestServer* S
 	bool bSuccess = false;
 
 	NetUpdate();
+	const bool bSentPacket = SendUpdate(Desc);
+	PostSendUpdate();
 
-	if (SendUpdate(Desc))
+	if (bSentPacket)
 	{
 		constexpr uint32 ServerRemoteConnectionId = 0x01;
 		DeliverTo(*Server, LocalConnectionId, ServerRemoteConnectionId, bDeliver);
 		bSuccess = true;
 	}
-
-	PostSendUpdate();
 
 	return bSuccess;
 }
@@ -552,22 +554,42 @@ bool FReplicationSystemTestServer::SendTo(FReplicationSystemTestClient* Client, 
 void FReplicationSystemTestServer::DeliverTo(FReplicationSystemTestClient* Client, bool bDeliver)
 {
 	FReplicationSystemTestNode::DeliverTo(*Client, Client->ConnectionIdOnServer, Client->LocalConnectionId, bDeliver);
+	if (bUpdateClientOnDelivery)
+	{
+		Client->NetUpdate();
+		Client->PostSendUpdate();
+	}
 }
 
 bool FReplicationSystemTestServer::UpdateAndSend(const TArrayView<FReplicationSystemTestClient*const>& Clients, bool bDeliver /*= true*/, const TCHAR* Desc)
 {
-	bool bSuccess = true;
+	bool bSentPackets = false;
 
 	NetUpdate();
 
+	TArray<FReplicationSystemTestClient*> ClientsWithData;
+	ClientsWithData.Reserve(Clients.Num());
+
+	FNetBitArray SentPackets;
+	SentPackets.Init(Clients.Num());
+
 	for (FReplicationSystemTestClient* Client : Clients)
 	{
-		bSuccess &= SendAndDeliverTo(Client, bDeliver, Desc);
+		if (SendTo(Client, Desc))
+		{
+			ClientsWithData.Add(Client);
+		}
 	}
 	
 	PostSendUpdate();
 
-	return bSuccess;
+	for (FReplicationSystemTestClient* Client : ClientsWithData)
+	{
+		DeliverTo(Client, bDeliver);
+		bSentPackets = true;
+	}
+
+	return bSentPackets;
 }
 
 //*****************************************************************************
@@ -620,7 +642,7 @@ void FReplicationSystemServerClientTestFixture::DestroyClient(FReplicationSystem
 {
 	if (!Clients.Remove(Client))
 	{
-		UE_LOG(LogIris, Warning, TEXT("Unable to find FReplicationSystemTestClient %p for destroy. NOT destroying."), Client);
+		UE_LOGF(LogIris, Warning, "Unable to find FReplicationSystemTestClient %p for destroy. NOT destroying.", Client);
 		return;
 	}
 

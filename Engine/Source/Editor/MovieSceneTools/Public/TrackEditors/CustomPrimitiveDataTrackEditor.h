@@ -31,7 +31,7 @@ public:
 	UE_API FCustomPrimitiveDataTrackEditor(TSharedRef<ISequencer> InSequencer);
 
 	/** Virtual destructor. */
-	virtual ~FCustomPrimitiveDataTrackEditor() { }
+	virtual ~FCustomPrimitiveDataTrackEditor() = default;
 
 	static UE_API TSharedRef<ISequencerTrackEditor> CreateTrackEditor(TSharedRef<ISequencer> OwningSequencer);
 

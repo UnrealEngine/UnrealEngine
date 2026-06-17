@@ -10,6 +10,7 @@
 #include "UObject/StructOnScope.h"
 
 class FUICommandList;
+enum class EMediaImageMirrorPlane : uint8;
 enum class EMediaImageViewerActivePosition : uint8;
 enum EOrientation : int;
 struct FMediaViewerSettings;
@@ -43,6 +44,7 @@ struct FMediaViewerDelegates
 	DECLARE_DELEGATE_RetVal(FMediaViewerSettings*, FGetSettings)
 	DECLARE_DELEGATE_RetVal(TSharedRef<IMediaViewerLibrary>, FGetLibrary)
 	DECLARE_DELEGATE_RetVal(TSharedPtr<FUICommandList>, FGetCommandList)
+	DECLARE_DELEGATE_TwoParams(FSetAllMirrorPlaneFlags, EMediaImageMirrorPlane, bool /* bInSet */)
 
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<FMediaImageViewer>, FGetImageViewer, EMediaImageViewerPosition)
 	DECLARE_DELEGATE_TwoParams(FSetImageViewer, EMediaImageViewerPosition, const TSharedRef<FMediaImageViewer>&)
@@ -109,6 +111,9 @@ struct FMediaViewerDelegates
 
 	/** Resets the transform of all image viewers to 0,0,0; 0,0,0; 1. */
 	FSimpleDelegate ResetTransformToAll;
+
+	/** Set the mirror plane flag (on/off) to all image viewers. */
+	FSetAllMirrorPlaneFlags MirrorAll;
 
 	/** Gets the opacity of the second/B image viewer. */
 	FGetFloat GetSecondImageViewerOpacity;

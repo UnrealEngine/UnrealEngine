@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FileMediaSource.h"
-#include "Misc/Paths.h"
+#include "MediaAssetsPrivate.h"
+#include "MediaSourcePathValidation.h"
 #include "HAL/FileManager.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FileMediaSource)
 
@@ -39,7 +42,7 @@ void UFileMediaSource::SetFilePath(const FString& Path)
 		if (FullPath.StartsWith(FullGameContentDir))
 		{
 			FPaths::MakePathRelativeTo(FullPath, *FullGameContentDir);
-			FullPath = FString(TEXT("./")) + FullPath;
+			FullPath = FString("./") + FullPath;
 		}
 
 		FilePath = FullPath;
@@ -49,11 +52,19 @@ void UFileMediaSource::SetFilePath(const FString& Path)
 #if WITH_EDITOR
 void UFileMediaSource::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
+	// Update the full path before resuming the PostEditChangeProperty pipeline in case something else needs to consume the full path
+	// as part of the property update
+	bool bGenerateThumbnail = false;
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UFileMediaSource, FilePath))
 	{
 		ClearResolvedFullPath();
+		bGenerateThumbnail = true;
+	}
+	
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (bGenerateThumbnail)
+	{
 		GenerateThumbnail();
 	}
 }
@@ -70,6 +81,15 @@ void UFileMediaSource::ResolveFullPath() const
 	{
 		return;
 	}
+
+	ON_SCOPE_EXIT
+	{
+		if (!UE::MediaAssets::IsSourcePathAllowed(ResolvedFullPath))
+		{
+			UE_LOGF(LogMediaAssets, Warning, "Rejecting non-local file path: %ls", *ResolvedFullPath);
+			ResolvedFullPath.Empty();
+		}
+	};
 
 	ResolvedFullPath = FilePath;// prevent reentry on the fail case
 
@@ -146,14 +166,17 @@ bool UFileMediaSource::HasMediaOption(const FName& Key) const
 
 FString UFileMediaSource::GetUrl() const
 {
-	return FString(TEXT("file://")) + GetFullPath();
+	return FString("file://") + GetFullPath();
 }
 
 bool UFileMediaSource::Validate() const
 {
 	ResolveFullPath();
 
-	check( (ResolvedFullPath.IsEmpty() == false) || FilePath.IsEmpty() );
+	// ResolvedFullPath is empty when FilePath is empty or when resolution rejected a UNC.
+	check( !ResolvedFullPath.IsEmpty()
+		|| FilePath.IsEmpty()
+		|| !UE::MediaAssets::AreNetworkPathsAllowed() );
 
 	return FPaths::FileExists(ResolvedFullPath);
 }

@@ -51,7 +51,7 @@ void SConcertSessionRecovery::Construct(const FArguments& InArgs)
 	[
 		SNew(SBorder)
 		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-		.BorderBackgroundColor(FSlateColor(FLinearColor(0.6, 0.6, 0.6)))
+		.BorderBackgroundColor(FSlateColor(FLinearColor(0.6f, 0.6f, 0.6f)))
 		.Padding(0)
 		[
 			SNew(SVerticalBox)

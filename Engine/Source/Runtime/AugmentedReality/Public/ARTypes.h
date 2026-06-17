@@ -294,7 +294,7 @@ public:
 	virtual void AddRef() = 0;
 	virtual void RemoveRef() = 0;
 public:
-	virtual ~IARRef() {}
+	virtual ~IARRef() = default;
 
 };
 
@@ -422,7 +422,7 @@ private:
 class FARAsyncTask
 {
 public:
-	virtual ~FARAsyncTask() {}
+	virtual ~FARAsyncTask() = default;
 	
 	/** @return whether the task succeeded or not */
 	UE_API bool HadError() const;

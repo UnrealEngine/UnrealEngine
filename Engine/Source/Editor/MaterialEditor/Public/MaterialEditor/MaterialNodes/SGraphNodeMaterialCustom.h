@@ -4,9 +4,18 @@
 
 #include "MaterialEditor/MaterialNodes/SGraphNodeMaterialBase.h"
 #include "Text/HLSLSyntaxHighlighterMarshaller.h"
+#include "UObject/WeakObjectPtr.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 
+class UMaterialExpressionCustom;
+
 #define UE_API MATERIALEDITOR_API
+
+template <>
+struct TWidgetTypeTraits<class SGraphNodeMaterialCustom>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 class SGraphNodeMaterialCustom : public SGraphNodeMaterialBase
 {
@@ -33,11 +42,13 @@ protected:
 
 private:
 	UE_API EVisibility CodeVisibility() const;
+	UE_API EVisibility PixelDiscardVisibility() const;
 
 protected:
 	/** Shader text box */
 	TSharedPtr<FHLSLSyntaxHighlighterMarshaller> SyntaxHighlighter;
 	TSharedPtr<SMultiLineEditableTextBox> ShaderTextBox;
+	TWeakObjectPtr<UMaterialExpressionCustom> WeakCustomExpression;
 };
 
 #undef UE_API

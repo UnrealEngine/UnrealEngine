@@ -22,6 +22,7 @@
 #include "Editor/RigVMDetailsInspectorTabSummoner.h"
 #include "Editor/RigVMFindReferencesTabSummoner.h"
 #include "Editor/RigOverrideListTabSummoner.h"
+#include "Editor/RigVMGraphEditorTabSummoner.h"
 #include "RigDependencyGraph/RigDependencyGraphSummoner.h"
 
 #if WITH_RIGVMLEGACYEDITOR
@@ -162,7 +163,7 @@ FModularRigLegacyEditorMode::FModularRigLegacyEditorMode(const TSharedRef<FContr
 {
 
 	TabFactories.RegisterFactory(MakeShared<FModularRigModelTabSummoner>(InControlRigEditor));
-	TabFactories.RegisterFactory(MakeShared<FRigModuleAssetBrowserTabSummoner>(InControlRigEditor));
+	TabFactories.RegisterFactory(MakeShared<FRigModuleAssetBrowserTabSummoner>(InControlRigEditor->GetHostingApp()));
 	TabFactories.RegisterFactory(MakeShared<FModularRigEventQueueTabSummoner>(InControlRigEditor));
 
 	TabLayout = FTabManager::NewLayout("Standalone_ModularRigEditMode_Layout_v1.5")
@@ -289,7 +290,7 @@ FControlRigEditorMode::FControlRigEditorMode(const TSharedRef<FControlRigEditor>
 
 	if(bCreateDefaultLayout)
 	{
-		TabLayout = FTabManager::NewLayout("Standalone_ControlRigEditMode_Layout_v1.9")
+		TabLayout = FTabManager::NewLayout("Standalone_ControlRigEditMode_Layout_v1.10")
 			->AddArea
 			(
 				// Main application area
@@ -335,7 +336,7 @@ FControlRigEditorMode::FControlRigEditorMode(const TSharedRef<FControlRigEditor>
 							// Middle top - document edit area
 							FTabManager::NewStack()
 							->SetSizeCoefficient(0.8f)
-							->AddTab("GraphEditor", ETabState::ClosedTab)
+							->AddTab(FRigVMGraphEditorTabSummoner::TabID(), ETabState::ClosedTab)
 						)
 						->Split
 						(
@@ -381,7 +382,7 @@ FModularRigEditorMode::FModularRigEditorMode(const TSharedRef<FControlRigEditor>
 
 	TabFactories.RegisterFactory(MakeShared<FModularRigModelTabSummoner>(InControlRigEditor));
 	TabFactories.RegisterFactory(MakeShared<FRigModuleAssetBrowserTabSummoner>(InControlRigEditor));
-	TabFactories.RegisterFactory(MakeShared<FRigDependencyGraphSummoner>(InControlRigEditor));
+	TabFactories.RegisterFactory(MakeShared<FModularRigEventQueueTabSummoner>(InControlRigEditor));
 
 	TabLayout = FTabManager::NewLayout("Standalone_ModularRigEditMode_Layout_v1.3")
 		->AddArea

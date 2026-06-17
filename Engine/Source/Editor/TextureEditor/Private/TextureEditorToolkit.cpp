@@ -610,6 +610,8 @@ double FTextureEditorToolkit::GetCustomZoomLevel( ) const
 
 void FTextureEditorToolkit::PopulateQuickInfo( )
 {
+	check( Texture != nullptr );
+
 	if (Texture->IsDefaultTexture())
 	{
 		ImportedText->SetText(NSLOCTEXT("TextureEditor", "QuickInfo_Imported_NA", "Imported: Computing..."));
@@ -702,6 +704,11 @@ void FTextureEditorToolkit::PopulateQuickInfo( )
 								TArray<TArray<FTextureBuildSettings>> Settings;
 								Texture->GetTargetPlatformBuildSettings(TargetPlatform, Settings);
 
+								if ( Settings.IsEmpty() || Settings[0].IsEmpty() )
+								{
+									continue;
+								}
+
 								FTextureBuildSettings& BuildSettings = Settings[0][0];
 								FName TextureFormatName = UE::TextureBuildUtilities::TextureFormatRemovePlatformPrefixFromName(BuildSettings.TextureFormatName);
 					
@@ -747,10 +754,11 @@ void FTextureEditorToolkit::PopulateQuickInfo( )
 												TextureDescription.GetLinearMipSizesInBytes(TextureExtendedData.MipSizesInBytes);
 											}
 
-											const UTextureLODSettings* LODSettings = (UTextureLODSettings*)UDeviceProfileManager::Get().FindProfile(TargetPlatform->PlatformName());
+											const UTextureLODSettings* LODSettings = 
+												UDeviceProfileManager::Get().FindProfile(TargetPlatform->CookingDeviceProfileName())->GetTextureLODSettings();
 											int32 FirstMipToSerialize = LODSettings->CalculateLODBias(
-												TextureDescription.TopMipSizeX, TextureDescription.TopMipSizeY, Texture->MaxTextureSize, 
-												Texture->LODGroup, Texture->LODBias, 0, Texture->MipGenSettings, false);
+												TextureDescription.TopMipSizeX, TextureDescription.TopMipSizeY, Texture->GetMinTextureSize(), Texture->GetMaxTextureSize(),
+												Texture->LODGroup, Texture->LODBias, 0, Texture->MipGenSettings, false, Texture->IsStreamable());
 
 											int32 StrippedNumMips = TextureDescription.NumMips;
 											const int32 LastMip = FMath::Max(StrippedNumMips - 1, 0);
@@ -1172,11 +1180,17 @@ void FTextureEditorToolkit::PopulateQuickInfo( )
 		for (TObjectIterator<USceneCaptureComponent2D> It; It; ++It)
 		{
 			USceneCaptureComponent2D* SceneCaptureComponent = *It;
-			if (SceneCaptureComponent->TextureTarget == Texture && SceneCaptureComponent->CaptureMemorySize.IsValid())
+			check( SceneCaptureComponent != nullptr );
+			
+			if (SceneCaptureComponent->TextureTarget == Texture )
 			{
-				// Could have multiple scene captures blending to the same render target -- add them all up, but only show the name of the last one...
-				CaptureSize += SceneCaptureComponent->CaptureMemorySize->Size;
-				CaptureName = SceneCaptureComponent->GetOwner()->GetFName();
+				TRefCountPtr<FSceneCaptureMemorySize> CaptureMemorySize = SceneCaptureComponent->CaptureMemorySize;
+				if ( CaptureMemorySize.IsValid())
+				{
+					// Could have multiple scene captures blending to the same render target -- add them all up, but only show the name of the last one...
+					CaptureSize += CaptureMemorySize->Size;
+					CaptureName = SceneCaptureComponent->GetOwner() ? SceneCaptureComponent->GetOwner()->GetFName() : FName();
+				}
 			}
 		}
 	}
@@ -1708,7 +1722,7 @@ void FTextureEditorToolkit::CreateInternalWidgets()
 		}
 		else
 		{
-			UE_LOG(LogTextureEditor, Warning, TEXT("Project packaging settings not using Oodle? Failed to recognize compression: %s - using Kraken for estimation."), *LookupCompressor);
+			UE_LOGF(LogTextureEditor, Warning, "Project packaging settings not using Oodle? Failed to recognize compression: %ls - using Kraken for estimation.", *LookupCompressor);
 			OodleCompressor = FOodleDataCompression::ECompressor::Kraken;
 		}
 
@@ -1725,7 +1739,7 @@ void FTextureEditorToolkit::CreateInternalWidgets()
 		}
 		else
 		{
-			UE_LOG(LogTextureEditor, Warning, TEXT("PackageCompressionLevel_Distribution in Project Settings is an invalid value = %d, must be [-128, 127]"), ProjectSettings->PackageCompressionLevel_Distribution);
+			UE_LOGF(LogTextureEditor, Warning, "PackageCompressionLevel_Distribution in Project Settings is an invalid value = %d, must be [-128, 127]", ProjectSettings->PackageCompressionLevel_Distribution);
 		}
 		FOodleDataCompression::ECompressionLevelFromValue(PackageCompressionLevel_Distribution8, OodleCompressionLevel);
 		FOodleDataCompression::ECompressionLevelToString(OodleCompressionLevel, &LevelName);
@@ -1748,7 +1762,7 @@ void FTextureEditorToolkit::CreateInternalWidgets()
 		}
 		else
 		{
-			UE_LOG(LogTextureEditor, Verbose, TEXT("No compression block size found in settings - using 64KB"));
+			UE_LOGF(LogTextureEditor, Verbose, "No compression block size found in settings - using 64KB");
 			CompressionBlockSize = 64*1024;
 		}
 	}
@@ -3968,7 +3982,7 @@ void FTextureEditorToolkit::PackagingSettingsChanged(TSharedPtr<FString> Selecti
 
 		if (IntFitsIn<int8>(CompressionLevelFromSettings) == false)
 		{
-			UE_LOG(LogTextureEditor, Warning, TEXT("PackageCompressionLevel_%s in Project Settings is an invalid value = %d, must be [-128, 127]"), **Selection, CompressionLevelFromSettings);
+			UE_LOGF(LogTextureEditor, Warning, "PackageCompressionLevel_%ls in Project Settings is an invalid value = %d, must be [-128, 127]", **Selection, CompressionLevelFromSettings);
 			CompressionLevelFromSettings = (int32)FOodleDataCompression::ECompressionLevel::Optimal3;
 		}
 

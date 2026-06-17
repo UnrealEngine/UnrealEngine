@@ -79,7 +79,7 @@ class IXmppPubSub
 {
 public:
 
-	virtual ~IXmppPubSub() {}
+	virtual ~IXmppPubSub() = default;
 
 	virtual bool CreateNode(const FXmppPubSubId& NodeId, const FXmppPubSubConfig& NodeConfig) = 0;
 	virtual bool ConfigureNode(const FXmppPubSubId& NodeId, const FXmppPubSubConfig& NodeConfig) = 0;

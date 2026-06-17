@@ -19,7 +19,7 @@ public class OpenVDB : ModuleRules
 		bUseRTTI = false;
 		bEnableExceptions = false;
 
-		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "openvdb-12.0.0");
+		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "openvdb-13.0.0");
 
 		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include"));
 

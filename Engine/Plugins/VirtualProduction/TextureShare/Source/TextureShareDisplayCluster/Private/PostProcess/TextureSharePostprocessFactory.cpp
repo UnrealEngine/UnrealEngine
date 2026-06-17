@@ -15,12 +15,12 @@ TSharedPtr<IDisplayClusterPostProcess, ESPMode::ThreadSafe> FTextureSharePostpro
 
 	if (ExistsTextureSharePostprocess.IsValid())
 	{
-		UE_LOG(LogTextureShareDisplayClusterPostProcess, Error, TEXT("Can't Instantiating postprocess <%s> id='%s' : There can only be one TextureShare postprocess per application. "), *InConfigurationPostProcess->Type, *InPostProcessId);
+		UE_LOGF(LogTextureShareDisplayClusterPostProcess, Error, "Can't Instantiating postprocess <%ls> id='%ls' : There can only be one TextureShare postprocess per application. ", *InConfigurationPostProcess->Type, *InPostProcessId);
 
 		return nullptr;
 	}
 
-	UE_LOG(LogTextureShareDisplayClusterPostProcess, Verbose, TEXT("Instantiating postprocess <%s> id='%s'"), *InConfigurationPostProcess->Type, *InPostProcessId);
+	UE_LOGF(LogTextureShareDisplayClusterPostProcess, Verbose, "Instantiating postprocess <%ls> id='%ls'", *InConfigurationPostProcess->Type, *InPostProcessId);
 	TSharedPtr<IDisplayClusterPostProcess, ESPMode::ThreadSafe> Result = MakeShared<FTextureSharePostprocess, ESPMode::ThreadSafe>(InPostProcessId, InConfigurationPostProcess);
 
 	// Save weak ref to TS postprocess instance

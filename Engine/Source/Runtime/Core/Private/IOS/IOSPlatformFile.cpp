@@ -1,6 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IOS/IOSPlatformFile.h"
+
+#include "Apple/AppleStringUtils.h"
+#include "Apple/ScopeAutoreleasePool.h"
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
+
 #include "Apple/ApplePlatformMisc.h"
 #include "HAL/PlatformTLS.h"
 #include "Containers/StringConv.h"
@@ -14,6 +23,9 @@
 #include "Misc/App.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/ScopeExit.h"
+#include "ProfilingDebugging/PlatformFileTrace.h"
+#include "HAL/DiskUtilizationTracker.h"
 
 #include "Async/MappedFileHandle.h"
 
@@ -37,9 +49,9 @@ namespace
 		}
 
 		return FFileStatData(
-			IOSEpoch + FTimespan::FromSeconds(FileInfo.st_ctime), 
-			IOSEpoch + FTimespan::FromSeconds(FileInfo.st_atime), 
-			IOSEpoch + FTimespan::FromSeconds(FileInfo.st_mtime), 
+			IOSEpoch + FTimespan::FromSeconds(static_cast<double>(FileInfo.st_ctime)),
+			IOSEpoch + FTimespan::FromSeconds(static_cast<double>(FileInfo.st_atime)),
+			IOSEpoch + FTimespan::FromSeconds(static_cast<double>(FileInfo.st_mtime)), 
 			FileSize,
 			bIsDirectory,
 			!(FileInfo.st_mode & S_IWUSR)
@@ -146,6 +158,13 @@ public:
 	int64 InternalRead(uint8* Destination, int64 BytesToRead)
 	{
 		int64 TotalBytesRead = 0;
+		FScopedDiskUtilizationTracker Tracker(BytesToRead, FileOffset);
+		TRACE_PLATFORMFILE_BEGIN_READ(this, FileHandle, FileOffset, BytesToRead);
+		ON_SCOPE_EXIT
+		{
+			TRACE_PLATFORMFILE_END_READ(this, TotalBytesRead);
+		};
+
 		while (BytesToRead)
 		{
 			check(BytesToRead >= 0);
@@ -221,18 +240,32 @@ public:
 		}
 #endif //MANAGE_FILE_HANDLES_IOS
 
+		int64 TotalBytesRead = 0;
+		FScopedDiskUtilizationTracker Tracker(BytesToRead, Offset);
+		TRACE_PLATFORMFILE_BEGIN_READ(this, FileHandle, Offset, BytesToRead);
+		ON_SCOPE_EXIT
+		{
+			TRACE_PLATFORMFILE_END_READ(this, TotalBytesRead);
+		};
+
 		do
 		{
 			size_t BytesToRead32 = static_cast<size_t>(FMath::Min<int64>(READWRITE_SIZE, BytesToRead));
-			ssize_t BytesRead = pread(FileHandle, Destination, BytesToRead, Offset);
+			ssize_t BytesRead = pread(FileHandle, Destination, BytesToRead32, Offset);
 
-			if (BytesRead != BytesToRead32)
+			if (BytesRead == -1 && errno == EINTR)
+			{
+				continue;
+			}
+			if (BytesRead <= 0)
 			{
 				return false;
 			}
 
+			TotalBytesRead += BytesRead;
 			Offset += BytesRead;
-			BytesToRead -= BytesToRead32;
+			BytesToRead -= BytesRead;
+			Destination += BytesRead;
 
 		} while (BytesToRead > 0);
 
@@ -789,7 +822,7 @@ IFileHandle* FIOSPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, bo
 		Flags |= O_WRONLY;
 	}
 	FString IOSFilename = ConvertToPlatformPath(NormalizeFilename(Filename), true, bCreatePublicFiles);
-	int32 Handle = open(TCHAR_TO_UTF8(*IOSFilename), Flags, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH);
+	int32 Handle = open(TCHAR_TO_UTF8(*IOSFilename), Flags, GetModeFlagsForOpenWrite());
 
 	if (Handle != -1)
 	{
@@ -840,10 +873,11 @@ bool FIOSPlatformFile::DeleteDirectory(const TCHAR* Directory)
 	FString IOSPrivateWriteDirectory = ConvertToPlatformPath(NormalizeFilename(Directory), true, false);
 	FString IOSPublicWriteDirectory = ConvertToPlatformPath(NormalizeFilename(Directory), true, true);
 	
-	// Try to delete the directory in both the private and public write paths
-	bool bDeletedPrivate = rmdir(TCHAR_TO_UTF8(*IOSPrivateWriteDirectory));
-	bool bDeletedPublic = rmdir(TCHAR_TO_UTF8(*IOSPublicWriteDirectory));
-	
+	// Try to delete the directory in both the private and public write paths.
+	// rmdir returns 0 on success, -1 on failure.
+	bool bDeletedPrivate = rmdir(TCHAR_TO_UTF8(*IOSPrivateWriteDirectory)) == 0;
+	bool bDeletedPublic = rmdir(TCHAR_TO_UTF8(*IOSPublicWriteDirectory)) == 0;
+
 	return bDeletedPrivate || bDeletedPublic;
 }
 
@@ -964,10 +998,27 @@ bool FIOSPlatformFile::IterateDirectoryCommon(const TCHAR* Directory, const TFun
 FString FIOSPlatformFile::ConvertToPlatformPath(const FString& Filename, bool bForWrite, bool bIsPublicWrite)
 {
 	FString Result = Filename;
-	if (Result.Contains(TEXT("/OnDemandResources/")) || Result.StartsWith(TEXT("/var/")))
+	if (Result.Contains(TEXT("/OnDemandResources/")) || 
+		Result.StartsWith(TEXT("/private/var/")) || 
+		Result.StartsWith(TEXT("/var/")))
 	{
 		return Result;
 	}
+
+#if !UE_BUILD_SHIPPING
+	// My Mac (Designed for iPad) target in xcode: paths already resolved to the container
+	// should also be skipped
+	static bool bIsIOSAppOnMac = [[NSProcessInfo processInfo] isiOSAppOnMac];
+	if (bIsIOSAppOnMac)
+	{
+		static FString DocumentsBase = FString([NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) objectAtIndex:0]);
+		static FString LibraryBase = FString([NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES) objectAtIndex:0]);
+		if (Result.StartsWith(DocumentsBase) || Result.StartsWith(LibraryBase))
+		{
+			return Result;
+		}
+	}
+#endif
 
 	if (Result.StartsWith(TEXT("~/")))
 	{
@@ -1034,10 +1085,69 @@ FString FIOSPlatformFile::ConvertToPlatformPath(const FString& Filename, bool bF
             return ReadPathBase + Result.ToLower();
 		}
 	}
-
-	return Result;
 }
 
+int32 FIOSPlatformFile::OpenFileForMemMap(const FString& NormalizedFilename, EOpenMappedFlags OpenOptions, FString& OutFinalPath)
+{
+	int Flags = O_RDONLY;
+	if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
+	{
+		Flags = O_RDWR;
+		if (!EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenExisting))
+		{
+			Flags |= O_CREAT;
+			Flags |= O_TRUNC;
+		}
+	}
+
+	int32 Handle = -1;
+
+	if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
+	{
+		FString FinalPath = ConvertToPlatformPath(NormalizedFilename, true, bCreatePublicFiles);
+		Handle = open(TCHAR_TO_UTF8(*FinalPath), Flags, GetModeFlagsForOpenWrite());
+		OutFinalPath = MoveTemp(FinalPath);
+	}
+	else
+	{
+		// check the read path
+		FString FinalPath = ConvertToPlatformPath(NormalizedFilename, false, false);
+		Handle = open(TCHAR_TO_UTF8(*FinalPath), Flags);
+		if (Handle == -1)
+		{
+			// if not in the read path, check the private write path
+			FinalPath = ConvertToPlatformPath(NormalizedFilename, true, false);
+			Handle = open(TCHAR_TO_UTF8(*FinalPath), Flags);
+
+			if (Handle == -1)
+			{
+				// if not in the private write path, check the public write path
+				FinalPath = ConvertToPlatformPath(NormalizedFilename, true, true);
+				Handle = open(TCHAR_TO_UTF8(*FinalPath), Flags);
+			}
+		}
+		OutFinalPath = MoveTemp(FinalPath);
+	}
+
+	return Handle;
+}
+
+FString FIOSPlatformFile::GetSharedContainerPath(const TCHAR* AppGroupID)
+{
+	SCOPED_AUTORELEASE_POOL;
+	
+	NSString* GroupID = FString(AppGroupID).GetNSString();
+	NSURL *ContainerUrl = [[NSFileManager defaultManager]
+				  containerURLForSecurityApplicationGroupIdentifier:GroupID];
+	
+	if (ContainerUrl != nil)
+	{
+		return FString([ContainerUrl path]);
+	}
+	
+	NSLog(@"[IOSPlatformFile] No SharedContainer with AppGroupID:%@", GroupID);
+	return ""; 
+}
 
 /**
  * iOS platform file declaration

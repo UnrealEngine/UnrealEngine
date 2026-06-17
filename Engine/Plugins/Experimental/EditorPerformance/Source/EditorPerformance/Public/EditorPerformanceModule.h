@@ -8,7 +8,6 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
-#include "Templates/UniquePtr.h"
 #include "KPIValue.h"
 
 #define UE_API EDITORPERFORMANCE_API
@@ -46,21 +45,19 @@ public:
 	 */
 	UE_API virtual void ShutdownModule() override;
 
-	UE_API TSharedRef<SWidget>	CreateStatusBarWidget();
+	UE_API TSharedRef<SWidget> CreateStatusBarWidget();
 	UE_API void ShowPerformanceReportTab();
-
-	UE_API void UpdateKPIs(float DeltaTime);
 
 	UE_API const FKPIRegistry& GetKPIRegistry() const;
 	UE_API const FString& GetKPIProfileName() const;
 
-	UE_API bool RecordInsightsSnaphshot(const FKPIValue& Value);
+	UE_API bool RecordInsightsSnapshot(const FKPIValue& Value);
 	UE_API bool RecordTelemetryEvent(const FKPIValue& Value);
 	UE_API bool IsHotLocalCacheCase() const;
 	UE_API FEditorPerformanceModule::EEditorState GetEditorState() const;
 
 	DECLARE_EVENT(FEditorPerformanceModule, FPerformanceStateChangedEvent);
-	UE_API FPerformanceStateChangedEvent& GetOnPerformanceStateChanged() { return OnPerformanceStateChanged; }
+	FPerformanceStateChangedEvent& GetOnPerformanceStateChanged() { return OnPerformanceStateChanged; }
 
 private:
 	TSharedRef<SDockTab> CreatePerformanceReportTab(const FSpawnTabArgs& Args);	
@@ -72,12 +69,14 @@ private:
 	void InitializeKPIs();
 	void TerminateKPIs();
 
-	void HeartBeatCallback();
+	void UpdateKPIsHighFrequency();
+	void UpdateKPIsLowFrequency();
 	void HitchSamplerCallback();
 
 	void DebugForceKPIIntoBadStateIfNeeded();
 
 	FText GetMemoryPressureDisplayValue(const float) const;
+	FText GetDynamicInvalidationDisplayValue(const float) const;
 
 	FKPIRegistry					KPIRegistry;
 	TMap<FString,FKPIProfile>		KPIProfiles;
@@ -99,8 +98,12 @@ private:
 	float							EditorAssetRegistryScanTime = 0;
 	volatile int32					EditorAssetRegistryScanCount = 0;
 	FString							EditorMapName=TEXT("Boot");
-	FTimerHandle					HeartBeatTimerHandle;
-	const float						HeartBeatIntervalSeconds = 1.0f;
+
+	FTimerHandle					HighFrequencyUpdateTimerHandle;
+	const float						HighFrequencyUpdateIntervalSeconds = 1.0f;
+	FTimerHandle					LowFrequencyUpdateTimerHandle;
+	const float						LowFrequencyUpdateIntervalSeconds = 60.0f;
+
 	FTimerHandle					HitchSamplerTimerHandle;
 	const float						HitchSamplerIntervalSeconds = 0.1f;
 	const float						MinFPSForHitching = 15.0f;
@@ -131,6 +134,11 @@ private:
 	FGuid							VirtualAssetEfficiencyKPI;
 	FGuid							AvailableMemoryKPI;
 	FGuid							MemoryPressureKPI;
+	FGuid							DynamicInvalidationKPI;
+
+	FGuid							EngineDirFreeSpaceKPI;
+	FGuid							ProjectDirFreeSpaceKPI;
+	FGuid							UserDirFreeSpaceKPI;
 };
 
 

@@ -3,6 +3,7 @@
 #include "STimingDiagramWidget.h"
 
 #include "Engine/Engine.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
 #include "TimedDataMonitorEditorSettings.h"
 #include "TimedDataMonitorSubsystem.h"

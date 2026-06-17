@@ -1,19 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+using AutomationScripts;
+using AutomationTool;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.IO;
 using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
 using System.Text.Json;
-using System.Threading;
-using AutomationTool;
-using UnrealBuildTool;
-using Ionic.Zip;
-using EpicGames.Core;
-using UnrealBuildBase;
 using System.Text.RegularExpressions;
-using AutomationScripts;
-using Microsoft.Extensions.Logging;
+using System.Threading;
+using UnrealBuildBase;
+using UnrealBuildTool;
 
 public class AndroidPlatform : Platform
 {
@@ -186,11 +186,97 @@ public class AndroidPlatform : Platform
 			return base.InstallSDK(BuildCommand, TurnkeyContext, Device, bUnattended, bSdkAlreadyInstalled);
 		}
 
-		string SdkDir = GetSdkDir();
-		bool bIsInstalled = Directory.Exists(SdkDir);
-
-		if (!bIsInstalled)
+		bool InstallCommandlineTools()
 		{
+			string SdkDir = GetSdkDir();
+			if (Directory.Exists(SdkDir))
+			{
+				return true;
+			}
+
+			string OutputPath = TurnkeyContext.RetrieveFileSource("AndroidSDKCommandlineTools");
+			if (OutputPath != null)
+			{
+				string SdkManager = Path.Combine(OutputPath, "cmdline-tools", "bin", "sdkmanager");
+				if (!OperatingSystem.IsWindows())
+				{
+					// Mark executable before running
+					File.SetUnixFileMode(SdkManager, File.GetUnixFileMode(SdkManager) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
+				}
+				else
+				{
+					SdkManager += ".bat";
+				}
+
+				// Use the JBR from Android Studio for the initial call to sdkmanager, if JAVA_HOME doesn't exist
+				string JavaHome = Environment.GetEnvironmentVariable("JAVA_HOME");
+				if (JavaHome == null)
+				{
+					string StudioExe = GetAndroidStudioExe();
+					JavaHome = OperatingSystem.IsMacOS() ? Path.Combine(StudioExe, "Contents", "jbr", "Contents", "Home") : Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(StudioExe))!, "jbr");
+				}
+				
+				int ExitCode;
+				if (!OperatingSystem.IsWindows())
+				{
+					string BashCmd = $"export JAVA_HOME=\"{JavaHome}\" && \"{SdkManager}\" --sdk_root=\"{SdkDir}\" \"cmdline-tools;latest\"";
+					string Command;
+					string Arguments;
+					if (OperatingSystem.IsMacOS())
+					{
+						Command = "osascript";
+						Arguments = 
+							"-e \"tell application \\\"Terminal\\\"\" " +
+							"-e \"activate\" " +
+							$"-e \"do script \\\"{BashCmd.Replace("\"", "\\\\\\\"")}; exit\\\"\" " +
+							"-e \"set theTab to the result\" " +
+							"-e \"repeat\" " +
+							"-e \"delay 0.5\" " +
+							"-e \"if not busy of theTab then exit repeat\" " +
+							"-e \"end repeat\" " +
+							"-e \"close (every window whose selected tab is theTab)\" " +
+							"-e \"end tell\"";
+					}
+					else
+					{
+						Process Which;
+						try
+						{
+							Which = Process.Start(new ProcessStartInfo { FileName = "which", Arguments = "gnome-terminal", RedirectStandardOutput = true, UseShellExecute = false });
+							Which?.WaitForExit();
+						}
+						catch (Exception)
+						{
+							Which = null;
+						}
+
+						if (Which is { ExitCode: 0 })
+						{
+							Command = "gnome-terminal";
+							Arguments = $"--wait -- bash -c \"{BashCmd.Replace("\"", "\\\"")}\"";
+						}
+						else
+						{
+							Command = "x-terminal-emulator";
+							Arguments = $"-e bash -c \"{BashCmd.Replace("\"", "\\\"")}\"";
+						}
+					}
+					
+					ExitCode = TurnkeyContext.RunExternalCommand(Command, Arguments, false, bUnattended, false);
+				}
+				else
+				{
+					string BatchCmd = $"set \"JAVA_HOME={JavaHome}\" && \"{SdkManager}\" --sdk_root=\"{SdkDir}\" \"cmdline-tools;latest\"";
+					string Arguments = $"/c {BatchCmd}";
+					ExitCode = TurnkeyContext.RunExternalCommand("cmd.exe", Arguments, false, bUnattended, true);
+				}
+
+				if (ExitCode == 0)
+				{
+					return true;
+				}
+			}
+
 			int Option = 2;
 			while (Option == 2)
 			{
@@ -199,19 +285,18 @@ public class AndroidPlatform : Platform
 					"  - Wait for Android Studio to start, you will see an initial dialog asking how to proceed (called \"Welcome to Android Studio\")\n" +
 					"  - Click the \"Configure\" dropdown in the bottom right, and select \"SDK Manager\"\n" +
 					"  - Click on the \"SDK Tools\" tab near the top middle of the right pane\n" +
-					"  - Check the box next to Android SDK COmmand-line Tools (latest)\n" +
+					"  - Check the box next to Android SDK Command-line Tools (latest)\n" +
 					"  - Click OK in the bottom right\n" +
 					"  - It will probably ask for you to accept a license - you MUST do this\n" +
 					"  - Once installation has completed, close/quit Android Studio to continue\n";
 
-				List<string> Options = new()
-				{
+				List<string> Options =
+				[
 					"Run Android Studio to install the Command Line Tools",
-					"Get detailed step by step guide",
-				};
+					"Get detailed step by step guide"
+				];
 
 				Option = TurnkeyContext.ReadInputInt(Prompt, Options, true, 1);
-
 				if (Option == 0)
 				{
 					return false;
@@ -224,8 +309,6 @@ public class AndroidPlatform : Platform
 				}
 			}
 
-			string AndroidStudioExe = GetAndroidStudioExe();
-
 			if (HostPlatform.Platform == UnrealTargetPlatform.Mac)
 			{
 				TurnkeyContext.RunExternalCommand("open", $"-W \"{GetAndroidStudioExe()}\"", false, true, true);
@@ -234,6 +317,13 @@ public class AndroidPlatform : Platform
 			{
 				TurnkeyContext.RunExternalCommand(GetAndroidStudioExe(), "", false, true, false);
 			}
+
+			return true;
+		}
+
+		if (!InstallCommandlineTools())
+		{
+			return false;
 		}
 
 		// run the Setup.bat in the engine, not coming from a normal FileSource
@@ -392,7 +482,7 @@ public class AndroidPlatform : Platform
 
 		string DefaultSdkDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Android", "Sdk");
 		string RegValue = Microsoft.Win32.Registry.GetValue("HKEY_LOCAL_MACHINE\\SOFTWARE\\Android Studio", "SdkPath", null) as string;
-		return RegValue == null ? DefaultSdkDir : RegValue;
+		return string.IsNullOrEmpty(RegValue) ? DefaultSdkDir : RegValue;
 	}
 
 	public override bool UpdateHostPrerequisites(BuildCommand Command, ITurnkeyContext TurnkeyContext, bool bVerifyOnly)
@@ -415,7 +505,7 @@ public class AndroidPlatform : Platform
 
 		if (!bHaveAndroidStudio)
 		{
-			TurnkeyContext.PauseForUser("Android Studio was not found on this machine. Press Enter to download and install Android Studio which is required to use Android.");
+			TurnkeyContext.PauseForUser("Android Studio was not found on this machine, which is required to use Android. Download and install Android Studio?");
 
 			// get AS installer
 			string OutputPath = TurnkeyContext.RetrieveFileSource("AndroidStudio");
@@ -888,7 +978,20 @@ public class AndroidPlatform : Platform
 
 	private UnrealArchitectures GetDeploymentArchitectures(ProjectParams Params, DeploymentContext SC)
 	{
-		return Params.ClientArchitecture ?? SC.StageTargets[0].Receipt.Architectures;
+		if (Params.ClientArchitecture != null)
+		{
+			return Params.ClientArchitecture;
+		}
+
+		// use Receipt architectures if bIsCodeBasedProject (UnrealGame.target used if no code or plugin differences)
+		if (SC.StageTargets[0].Receipt.TargetName != "UnrealGame")
+		{
+			Logger.LogInformation("GetDeploymentArchitectures: not UnrealGame");
+			return SC.StageTargets[0].Receipt.Architectures;
+		}
+		
+		// otherwise figure it out from project ini
+		return UnrealArchitectureConfig.ForPlatform(UnrealTargetPlatform.Android).ActiveArchitectures(Params.RawProjectPath, null);
 	}
 
 	private List<string> CollectPluginDataPaths(DeploymentContext SC)
@@ -1084,41 +1187,23 @@ public class AndroidPlatform : Platform
 	private bool CreateOBBFile(DeploymentContext SC, string OutputFilename, List<FileReference> FilesForObb)
 	{
 		Logger.LogInformation("Creating {OutputFilename} from {Arg1}", OutputFilename, SC.StageDirectory);
-		using (ZipFile ObbFile = new ZipFile(OutputFilename))
+		try
 		{
-			ObbFile.CompressionMethod = CompressionMethod.None;
-			ObbFile.CompressionLevel = Ionic.Zlib.CompressionLevel.None;
-			ObbFile.UseZip64WhenSaving = Ionic.Zip.Zip64Option.Never;
-			ObbFile.Comment = String.Format("{0,10}", "1");
-
+			using ZipArchive ObbFile = ZipFile.Open(OutputFilename, ZipArchiveMode.Create);
+			ObbFile.Comment = $"{"1",10}";
 			int ObbFileCount = 0;
-			ObbFile.AddProgress +=
-				delegate (object sender, AddProgressEventArgs e)
-				{
-					if (e.EventType == ZipProgressEventType.Adding_AfterAddEntry)
-					{
-						ObbFileCount += 1;
-						Logger.LogInformation("[{Count}/{Total}] Adding {File} to OBB",
-							ObbFileCount, e.EntriesTotal,
-							e.CurrentEntry.FileName);
-					}
-				};
 
 			foreach (FileReference FileRef in FilesForObb)
 			{
-				string DestinationDirectoryPath = Path.GetRelativePath(SC.StageDirectory.FullName, Path.GetDirectoryName(FileRef.FullName));
-				ObbFile.AddFile(FileRef.FullName, DestinationDirectoryPath);
+				string RelativePath = FileRef.MakeRelativeTo(SC.StageDirectory).Replace("\\", "/");
+				ObbFile.CreateEntryFromFile_CrossPlatform(FileRef.FullName, RelativePath, CompressionLevel.NoCompression);
+				ObbFileCount += 1;
+				Logger.LogInformation("[{Count}/{Total}] Adding {File} to OBB", ObbFileCount, FilesForObb.Count, RelativePath);
 			}
-
-			// ObbFile.AddDirectory(SC.StageDirectory+"/"+SC.ShortProjectName, SC.ShortProjectName);
-			try
-			{
-				ObbFile.Save();
-			}
-			catch (Exception)
-			{
-				return false;
-			}
+		}
+		catch (Exception)
+		{
+			return false;
 		}
 		return true;
 	}
@@ -1127,18 +1212,15 @@ public class AndroidPlatform : Platform
 	{
 		string Version = Path.GetFileNameWithoutExtension(Filename).Split('.')[1];
 
-		using (ZipFile ObbFile = ZipFile.Read(Filename))
+		try
 		{
+			using ZipArchive ObbFile = ZipFile.Open(Filename, ZipArchiveMode.Update);
 			// Add the store version from the filename as a comment
-			ObbFile.Comment = String.Format("{0,10}", Version);
-			try
-			{
-				ObbFile.Save();
-			}
-			catch (Exception)
-			{
-				return false;
-			}
+			ObbFile.Comment = $"{Version,10}";
+		}
+		catch (Exception)
+		{
+			return false;
 		}
 		return true;
 	}
@@ -1202,202 +1284,206 @@ public class AndroidPlatform : Platform
 		string LocalObbName = SC.StageDirectory.FullName+".obb";
 		string LocalPatchName = SC.StageDirectory.FullName + ".patch.obb";
 		string LocalOverflowNameTemplate = SC.StageDirectory.FullName + ".overflow{0}.obb";
-
-		FileFilter ObbFileFilter = new FileFilter(FileFilterType.Include);
-		ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), UnrealTargetPlatform.Android);
-		List<string> ObbFilters;
-		EngineIni.GetArray("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "ObbFilters", out ObbFilters);
-		if (ObbFilters != null)
+		
+		if (!Deploy.bNoObbs)
 		{
-			ObbFileFilter.AddRules(ObbFilters);
-		}
-		// Filter out dynamic libraries from obb
-		ObbFileFilter.Exclude("*.so");
-
-		List<FileReference> FilesForObb = new List<FileReference>();
-		// Add staged Engine files
-		{
-			string EngineStageDirectoryPath = Path.Combine(SC.StageDirectory.FullName, "Engine");
-			FilesForObb.AddRange(ObbFileFilter.ApplyToDirectory(new DirectoryReference(EngineStageDirectoryPath), true));
-		}
-		// Add staged project files
-		{
-			string ProjectStageDirectoryPath = Path.Combine(SC.StageDirectory.FullName, SC.ShortProjectName);
-			FilesForObb.AddRange(ObbFileFilter.ApplyToDirectory(new DirectoryReference(ProjectStageDirectoryPath), true));
-		}
-
-		bool OBBNeedsUpdate = false;
-
-		if (File.Exists(LocalObbName))
-		{ 
-			System.DateTime OBBTimeStamp = File.GetLastWriteTimeUtc(LocalObbName);
-			foreach (FileReference FileToObb in FilesForObb)
+			FileFilter ObbFileFilter = new FileFilter(FileFilterType.Include);
+			ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), UnrealTargetPlatform.Android);
+			List<string> ObbFilters;
+			EngineIni.GetArray("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "ObbFilters", out ObbFilters);
+			if (ObbFilters != null)
 			{
-				System.DateTime FileTimeStamp = File.GetLastWriteTimeUtc(FileToObb.FullName);
-				if (FileTimeStamp > OBBTimeStamp)
+				ObbFileFilter.AddRules(ObbFilters);
+			}
+			// Filter out dynamic libraries from obb
+			ObbFileFilter.Exclude("*.so");
+
+			List<FileReference> FilesForObb = new List<FileReference>();
+			// Add staged Engine files
+			{
+				string EngineStageDirectoryPath = Path.Combine(SC.StageDirectory.FullName, "Engine");
+				FilesForObb.AddRange(ObbFileFilter.ApplyToDirectory(new DirectoryReference(EngineStageDirectoryPath), true));
+			}
+			// Add staged project files
+			{
+				string ProjectStageDirectoryPath = Path.Combine(SC.StageDirectory.FullName, SC.ShortProjectName);
+				FilesForObb.AddRange(ObbFileFilter.ApplyToDirectory(new DirectoryReference(ProjectStageDirectoryPath), true));
+			}
+
+			bool OBBNeedsUpdate = false;
+
+			if (File.Exists(LocalObbName))
+			{ 
+				System.DateTime OBBTimeStamp = File.GetLastWriteTimeUtc(LocalObbName);
+				foreach (FileReference FileToObb in FilesForObb)
 				{
-					OBBNeedsUpdate = true;
-					break;
+					System.DateTime FileTimeStamp = File.GetLastWriteTimeUtc(FileToObb.FullName);
+					if (FileTimeStamp > OBBTimeStamp)
+					{
+						OBBNeedsUpdate = true;
+						break;
+					}
 				}
 			}
-		}
-		else
-		{
-			OBBNeedsUpdate = true;
-		}
-		Int64 OBBSizeAllowed = GetMaxOBBSizeAllowed(SC);
-		string LimitString = (OBBSizeAllowed < NormalOBBSizeAllowed) ? "1 GiB" : ((OBBSizeAllowed < MaxOBBSizeAllowed) ? "2 GiB" : "4 GiB");
-
-		if (!OBBNeedsUpdate)
-		{
-			Logger.LogInformation("{Text}", "OBB is up to date: " + LocalObbName);
-		}
-		else
-		{
-			// Always delete the target OBB file if it exists
-			if (File.Exists(LocalObbName))
+			else
 			{
-				File.Delete(LocalObbName);
+				OBBNeedsUpdate = true;
 			}
+			Int64 OBBSizeAllowed = GetMaxOBBSizeAllowed(SC);
+			string LimitString = (OBBSizeAllowed < NormalOBBSizeAllowed) ? "1 GiB" : ((OBBSizeAllowed < MaxOBBSizeAllowed) ? "2 GiB" : "4 GiB");
 
-			// Always delete the target patch OBB file if it exists
-			if (File.Exists(LocalPatchName))
+			if (!OBBNeedsUpdate)
 			{
-				File.Delete(LocalPatchName);
+				Logger.LogInformation("{Text}", "OBB is up to date: " + LocalObbName);
 			}
-
-			// Always delete all target overflow OBB files if they exists
-			int OverflowIndex = 1;
-			while (File.Exists(string.Format(LocalOverflowNameTemplate, OverflowIndex)))
+			else
 			{
-				File.Delete(string.Format(LocalOverflowNameTemplate, OverflowIndex));
-				// move to next overflow
-				OverflowIndex++;
-			}
-
-			List<FileReference> FilesToObb = FilesForObb;
-			List<FileReference> FilesToPatch = new List<FileReference>();
-			List<OverflowFileInfo> OverflowInfos = new List<OverflowFileInfo>();
-
-			if (AllowPatchOBBFile(SC))
-			{
-				int AllowOverflowOBBLimit = AllowOverflowOBBFiles(SC);
-
-				FilesToObb = new List<FileReference>();
-
-				// Collect the filesize and place into Obb or Patch list
-				Int64 StagingDirLength = SC.StageDirectory.FullName.Length;
-				Int64 MinimumObbSize = 22 + 10;		// EOCD with comment (store version)
-				Int64 MainObbSize = MinimumObbSize;
-				Int64 PatchObbSize = MinimumObbSize;
-
-				foreach (FileReference FileRef in FilesForObb)
+				// Always delete the target OBB file if it exists
+				if (File.Exists(LocalObbName))
 				{
-					FileInfo LocalFileInfo = new FileInfo(FileRef.FullName);
-					Int64 LocalFileLength = LocalFileInfo.Length;
-					Int64 FilenameLength = FileRef.FullName.Length - StagingDirLength - 1;
+					File.Delete(LocalObbName);
+				}
 
-					Int64 LocalOverhead = (30 + FilenameLength + 36);       // local file descriptor
-					Int64 GlobalOverhead = (46 + FilenameLength + 36);      // central directory cost
-					Int64 FileRequirements = LocalFileLength + LocalOverhead + GlobalOverhead;
+				// Always delete the target patch OBB file if it exists
+				if (File.Exists(LocalPatchName))
+				{
+					File.Delete(LocalPatchName);
+				}
 
-					if (MainObbSize + FileRequirements < OBBSizeAllowed)
+				// Always delete all target overflow OBB files if they exists
+				int OverflowIndex = 1;
+				while (File.Exists(string.Format(LocalOverflowNameTemplate, OverflowIndex)))
+				{
+					File.Delete(string.Format(LocalOverflowNameTemplate, OverflowIndex));
+					// move to next overflow
+					OverflowIndex++;
+				}
+
+				List<FileReference> FilesToObb = FilesForObb;
+				List<FileReference> FilesToPatch = new List<FileReference>();
+				List<OverflowFileInfo> OverflowInfos = new List<OverflowFileInfo>();
+
+				if (AllowPatchOBBFile(SC))
+				{
+					int AllowOverflowOBBLimit = AllowOverflowOBBFiles(SC);
+
+					FilesToObb = new List<FileReference>();
+
+					// Collect the filesize and place into Obb or Patch list
+					Int64 StagingDirLength = SC.StageDirectory.FullName.Length;
+					Int64 MinimumObbSize = 22 + 10;		// EOCD with comment (store version)
+					Int64 MainObbSize = MinimumObbSize;
+					Int64 PatchObbSize = MinimumObbSize;
+
+					foreach (FileReference FileRef in FilesForObb)
 					{
-						FilesToObb.Add(FileRef);
-						MainObbSize += FileRequirements;
-					}
-					else if (PatchObbSize + FileRequirements < OBBSizeAllowed)
-					{
-						FilesToPatch.Add(FileRef);
-						PatchObbSize += FileRequirements;
-					}
-					else if (AllowOverflowOBBLimit > 0)
-					{
-						// find an overflow we can fit this file
-						bool bFoundOverflow = false;				
-						foreach (OverflowFileInfo OverflowRef in OverflowInfos)
+						FileInfo LocalFileInfo = new FileInfo(FileRef.FullName);
+						Int64 LocalFileLength = LocalFileInfo.Length;
+						Int64 FilenameLength = FileRef.FullName.Length - StagingDirLength - 1;
+
+						Int64 LocalOverhead = (30 + FilenameLength + 36);       // local file descriptor
+						Int64 GlobalOverhead = (46 + FilenameLength + 36);      // central directory cost
+						Int64 FileRequirements = LocalFileLength + LocalOverhead + GlobalOverhead;
+
+						if (MainObbSize + FileRequirements < OBBSizeAllowed)
 						{
-							if (OverflowRef.OverflowObbSize + FileRequirements < OBBSizeAllowed)
-							{
-								OverflowRef.FilesForOverflow.Add(FileRef);
-								OverflowRef.OverflowObbSize += FileRequirements;
-								bFoundOverflow = true;
-							}
+							FilesToObb.Add(FileRef);
+							MainObbSize += FileRequirements;
 						}
-
-						if (!bFoundOverflow)
+						else if (PatchObbSize + FileRequirements < OBBSizeAllowed)
 						{
-							if (AllowOverflowOBBLimit >= OverflowInfos.Count)
+							FilesToPatch.Add(FileRef);
+							PatchObbSize += FileRequirements;
+						}
+						else if (AllowOverflowOBBLimit > 0)
+						{
+							// find an overflow we can fit this file
+							bool bFoundOverflow = false;
+							foreach (OverflowFileInfo OverflowRef in OverflowInfos)
 							{
-								// create a new overflow obb
-								if (MinimumObbSize + FileRequirements < OBBSizeAllowed)
+								if (OverflowRef.OverflowObbSize + FileRequirements < OBBSizeAllowed)
 								{
-									List<FileReference> NewObb = new List<FileReference>();
-									NewObb.Add(FileRef);
-									OverflowInfos.Add(new OverflowFileInfo(NewObb, MinimumObbSize + FileRequirements));
+									OverflowRef.FilesForOverflow.Add(FileRef);
+									OverflowRef.OverflowObbSize += FileRequirements;
+									bFoundOverflow = true;
+									break;
+								}
+							}
+
+							if (!bFoundOverflow)
+							{
+								if (AllowOverflowOBBLimit >= OverflowInfos.Count)
+								{
+									// create a new overflow obb
+									if (MinimumObbSize + FileRequirements < OBBSizeAllowed)
+									{
+										List<FileReference> NewObb = new List<FileReference>();
+										NewObb.Add(FileRef);
+										OverflowInfos.Add(new OverflowFileInfo(NewObb, MinimumObbSize + FileRequirements));
+									}
+									else
+									{
+										Logger.LogInformation("{Text}", "Failed to add " + FileRef.FullName + " to a new overflow as it is bigger than the allowed OBB size ");
+										throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not add {1} ({0} bytes) to an OBB as OBBs are limited to {2} bytes.", FileRequirements, FileRef.FullName, OBBSizeAllowed);
+									}
 								}
 								else
 								{
-									Logger.LogInformation("{Text}", "Failed to add " + FileRef.FullName + " to a new overflow as it is bigger than the allowed OBB size ");
-									throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not add {1} ({0} bytes) to an OBB as OBBs are limited to {2} bytes.", FileRequirements, FileRef.FullName, OBBSizeAllowed);
+									Logger.LogInformation("{Text}", "Failed to add required overflow OBB: " + LocalObbName);
+									throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Overflow OBBs limited to a count of {0}. Contents are to big to fit.", OverflowInfos.Count);
 								}
 							}
-							else
-							{
-								Logger.LogInformation("{Text}", "Failed to add required overflow OBB: " + LocalObbName);
-								throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Overflow OBBs limited to a count of {0}. Contents are to big to fit.", OverflowInfos.Count);
-							}
+						}
+						else
+						{
+							// no room in either file and no overflows allowed
+							Logger.LogInformation("{Text}", "Failed to build OBB: " + LocalObbName);
+							throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not build OBB {0}. The file may be too big to fit in an OBB ({1} limit and no overflows are permitted)", LocalObbName, LimitString);
 						}
 					}
-					else
+				}
+
+				// Now create the main OBB as a ZIP archive.
+				if (!CreateOBBFile(SC, LocalObbName, FilesToObb))
+				{
+					Logger.LogInformation("{Text}", "Failed to build OBB: " + LocalObbName);
+					throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not build OBB {0}. The file may be too big to fit in an OBB ({1} limit)", LocalObbName, LimitString);
+				}
+
+				// Now create the patch OBB as a ZIP archive if required.
+				if (FilesToPatch.Count() > 0)
+				{
+					if (!CreateOBBFile(SC, LocalPatchName, FilesToPatch))
 					{
-						// no room in either file and no overflows allowed
-						Logger.LogInformation("{Text}", "Failed to build OBB: " + LocalObbName);
-						throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not build OBB {0}. The file may be too big to fit in an OBB ({1} limit and no overflows are permitted)", LocalObbName, LimitString);
+						Logger.LogInformation("{Text}", "Failed to build OBB: " + LocalPatchName);
+						throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not build OBB {0}. The file may be too big to fit in an OBB ({1} limit)", LocalPatchName, LimitString);
 					}
 				}
-			}
 
-			// Now create the main OBB as a ZIP archive.
-			if (!CreateOBBFile(SC, LocalObbName, FilesToObb))
-			{
-				Logger.LogInformation("{Text}", "Failed to build OBB: " + LocalObbName);
-				throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not build OBB {0}. The file may be too big to fit in an OBB ({1} limit)", LocalObbName, LimitString);
-			}
-
-			// Now create the patch OBB as a ZIP archive if required.
-			if (FilesToPatch.Count() > 0)
-			{
-				if (!CreateOBBFile(SC, LocalPatchName, FilesToPatch))
+				OverflowIndex = 1;
+				foreach (OverflowFileInfo OverflowRef in OverflowInfos)
 				{
-					Logger.LogInformation("{Text}", "Failed to build OBB: " + LocalPatchName);
-					throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not build OBB {0}. The file may be too big to fit in an OBB ({1} limit)", LocalPatchName, LimitString);
-				}
-			}
-
-			OverflowIndex = 1;
-			foreach (OverflowFileInfo OverflowRef in OverflowInfos)
-			{
-				if (OverflowRef.FilesForOverflow.Count() > 0)
-				{
-					string LocalOverflowName = string.Format(LocalOverflowNameTemplate, OverflowIndex);
-					if (!CreateOBBFile(SC, LocalOverflowName, OverflowRef.FilesForOverflow))
+					if (OverflowRef.FilesForOverflow.Count() > 0)
 					{
-						Logger.LogInformation("{Text}", "Failed to build OBB: " + LocalOverflowName);
-						throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not build OBB {0}. The file may be too big to fit in an OBB ({1} limit)", LocalOverflowName, LimitString);
+						string LocalOverflowName = string.Format(LocalOverflowNameTemplate, OverflowIndex);
+						if (!CreateOBBFile(SC, LocalOverflowName, OverflowRef.FilesForOverflow))
+						{
+							Logger.LogInformation("{Text}", "Failed to build OBB: " + LocalOverflowName);
+							throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. Could not build OBB {0}. The file may be too big to fit in an OBB ({1} limit)", LocalOverflowName, LimitString);
+						}
 					}
+					OverflowIndex++;
 				}
-				OverflowIndex++;
 			}
-		}
 
-		// make sure the OBB is <= 2GiB (or 4GiB if large OBB enabled)
-		FileInfo OBBFileInfo = new FileInfo(LocalObbName);
-		Int64 ObbFileLength = OBBFileInfo.Length;
-		if (ObbFileLength > OBBSizeAllowed)
-		{
-			Logger.LogInformation("{Text}", "OBB exceeds " + LimitString + " limit: " + ObbFileLength + " bytes");
-			throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. OBB {0} exceeds {1} limit)", LocalObbName, LimitString);
+			// make sure the OBB is <= 2GiB (or 4GiB if large OBB enabled)
+			FileInfo OBBFileInfo = new FileInfo(LocalObbName);
+			Int64 ObbFileLength = OBBFileInfo.Length;
+			if (ObbFileLength > OBBSizeAllowed)
+			{
+				Logger.LogInformation("{Text}", "OBB exceeds " + LimitString + " limit: " + ObbFileLength + " bytes");
+				throw new AutomationException(ExitCode.Error_AndroidOBBError, "Stage Failed. OBB {0} exceeds {1} limit)", LocalObbName, LimitString);
+			}
 		}
 
 		// collect plugin extra data paths from target receipts
@@ -1469,7 +1555,7 @@ public class AndroidPlatform : Platform
 
 			List<OverflowBatchInstallInfo> OverflowInfos = new List<OverflowBatchInstallInfo>();
 			
-			if (!bPackageDataInsideApk)
+			if (!Deploy.bNoObbs && !bPackageDataInsideApk)
 			{
 				DeviceObbName = GetDeviceObbName(ApkName, SC);
 				ObbName = GetFinalObbName(ApkName, SC);
@@ -1533,7 +1619,7 @@ public class AndroidPlatform : Platform
 			GetPlatformInstallOptions(SC, out bNeedsPCInstall, out bNeedsMacInstall, out bNeedsLinuxInstall);
 
 			//helper delegate to prevent code duplication but allow us access to all the local variables we need
-			var CreateInstallFilesAction = new Action<UnrealTargetPlatform>(Target =>
+			void CreateInstallFilesAction(UnrealTargetPlatform Target)
 			{
 				bool bIsPC = (Target == UnrealTargetPlatform.Win64);
 				string LineEnding = bIsPC ? "\r\n" : "\n";
@@ -1542,14 +1628,14 @@ public class AndroidPlatform : Platform
 				string BatchName = GetFinalBatchName(ApkName, SC, false, EBatchType.Install, Target);
 				List<string> InstallBatchLines = GenerateInstallBatchFile(bPackageDataInsideApk, PackageName, ApkName, Params, ObbName, DeviceObbName, false, PatchName, DevicePatchName, false, OverflowInfos,
 					bIsPC, Params.Distribution, TargetSDKVersion > 22, bDisablePerfHarden, bUseAFS, bUseAFSProject, AFSToken, Target);
-				if (bHaveAPK)
+				if (!Deploy.bNoObbs && bHaveAPK)
 				{
 					// make a batch file that can be used to install the .apk and .obb files
 					File.WriteAllText(BatchName, string.Join(LineEnding, InstallBatchLines) + LineEnding);
 				}
 				// make a batch file that can be used to uninstall the .apk and .obb files
 				string UninstallBatchName = GetFinalBatchName(ApkName, SC, false, EBatchType.Uninstall, Target);
-				string[] UninstallBatchLines = GenerateUninstallBatchFile(bPackageDataInsideApk, PackageName, ApkName, Params, bIsPC);
+				string[] UninstallBatchLines = GenerateUninstallBatchFile(bPackageDataInsideApk, PackageName, ApkName, Params, bIsPC, Target);
 				if (bHaveAPK || bHaveUniversal)
 				{
 					File.WriteAllText(UninstallBatchName, string.Join(LineEnding, UninstallBatchLines) + LineEnding);
@@ -1575,41 +1661,41 @@ public class AndroidPlatform : Platform
 
 				if (!OperatingSystem.IsWindows())
 				{
-					if (bHaveAPK)
+					if (!Deploy.bNoObbs && bHaveAPK)
 					{
-						CommandUtils.FixUnixFilePermissions(BatchName);
+						File.SetUnixFileMode(BatchName, File.GetUnixFileMode(BatchName) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
 					}
 					if (bHaveAPK || bHaveUniversal)
 					{
-						CommandUtils.FixUnixFilePermissions(UninstallBatchName);
+						File.SetUnixFileMode(UninstallBatchName, File.GetUnixFileMode(UninstallBatchName) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
 					}
 					if (bHaveUniversal)
 					{
-						CommandUtils.FixUnixFilePermissions(UniversalBatchName);
+						File.SetUnixFileMode(UniversalBatchName, File.GetUnixFileMode(UniversalBatchName) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
 					}
 					// Deprecated check of bBuildWithHiddenSymbolVisibility. Remove in 5.8+
 					if (bBuildWithHiddenSymbolVisibility || bSaveSymbols)
 					{
-						CommandUtils.FixUnixFilePermissions(SymbolizeBatchName);
+						File.SetUnixFileMode(SymbolizeBatchName, File.GetUnixFileMode(SymbolizeBatchName) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
 					}
 					//if(File.Exists(NoInstallBatchName)) 
 					//{
-					//    CommandUtils.FixUnixFilePermissions(NoInstallBatchName);
+					//    File.SetUnixFileMode(NoInstallBatchName, File.GetUnixFileMode(NoInstallBatchName) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
 					//}
 				}
-			});
+			}
 
 			if (bNeedsPCInstall)
 			{
-				CreateInstallFilesAction.Invoke(UnrealTargetPlatform.Win64);
+				CreateInstallFilesAction(UnrealTargetPlatform.Win64);
 			}
 			if (bNeedsMacInstall)
 			{
-				CreateInstallFilesAction.Invoke(UnrealTargetPlatform.Mac);
+				CreateInstallFilesAction(UnrealTargetPlatform.Mac);
 			}
 			if (bNeedsLinuxInstall)
 			{
-				CreateInstallFilesAction.Invoke(UnrealTargetPlatform.Linux);
+				CreateInstallFilesAction(UnrealTargetPlatform.Linux);
 			}
 
 			// If we aren't packaging data in the APK then lets write out a bat file to also let us test without the OBB
@@ -1729,8 +1815,18 @@ public class AndroidPlatform : Platform
 						"#!/bin/sh",
 						"cd \"`dirname \"$0\"`\"",
 						"AFS=./" + AFSExecutable,
-						"ADB=",
-						"if [ \"$ANDROID_HOME\" != \"\" ]; then ADB=$ANDROID_HOME/platform-tools/adb; else ADB=" +Environment.GetEnvironmentVariable("ANDROID_HOME") + "/platform-tools/adb; fi",
+						"ADB=adb",
+						"if ! command -v -- \"$ADB\" >/dev/null 2>&1; then",
+						"\tSTUDIO_SDK_PATH=$ANDROID_HOME",
+						"\tif [ ! -d \"$STUDIO_SDK_PATH\" ]; then",
+						"\t\tSTUDIO_SDK_PATH=" + (Target == UnrealTargetPlatform.Mac ? "~/Library/Android/sdk" : "$HOME/Android/Sdk"),
+						"\t\tif [ ! -d \"$STUDIO_SDK_PATH\" ]; then",
+						"\t\t\techo Unable to locate local Android SDK location.",
+						"\t\t\texit 1",
+						"\t\tfi",
+						"\tfi",
+						"\tADB=$STUDIO_SDK_PATH/platform-tools/adb",
+						"fi",
 						"DEVICE=",
 						"if [ \"$1\" != \"\" ]; then DEVICE=\"-s $1\"; fi",
 						"echo",
@@ -1836,11 +1932,26 @@ public class AndroidPlatform : Platform
 
 			Logger.LogInformation("Writing bat for install with {Arg0}", bPackageDataInsideApk ? "data in APK" : "separate OBB");
 			BatchLines.AddRange(new string[] {
-						"setlocal",
+						"setlocal ENABLEEXTENSIONS",
+						"setlocal ENABLEDELAYEDEXPANSION",
 						"if NOT \"%UE_SDKS_ROOT%\"==\"\" (call %UE_SDKS_ROOT%\\HostWin64\\Android\\SetupEnvironmentVars.bat)",
-						"set ANDROIDHOME=%ANDROID_HOME%",
-						"if \"%ANDROIDHOME%\"==\"\" set ANDROIDHOME="+Environment.GetEnvironmentVariable("ANDROID_HOME"),
-						"set ADB=%ANDROIDHOME%\\platform-tools\\adb.exe",
+						"set ADB=adb.exe",
+						"where.exe /q %ADB%",
+						"if /i \"%ERRORLEVEL%\" neq \"0\" (",
+						"\tset STUDIO_SDK_PATH=%ANDROID_HOME%",
+						"\tif not exist \"!STUDIO_SDK_PATH!\" (",
+						"\t\tset STUDIO_SDK_PATH=",
+						"\t\tfor /f \"tokens=2*\" %%A in ('reg.exe query \"HKLM\\SOFTWARE\\Android Studio\" /v \"SdkPath\"') do (set STUDIO_SDK_PATH=%%B)",
+						"\t\tif not exist \"!STUDIO_SDK_PATH!\" (",
+						"\t\t\tset STUDIO_SDK_PATH=%LOCALAPPDATA%\\Android\\Sdk",
+						"\t\t\tif not exist \"!STUDIO_SDK_PATH!\" (",
+						"\t\t\t\techo Unable to locate local Android SDK location.",
+						"\t\t\t\texit /b 1",
+						"\t\t\t)",
+						"\t\t)",
+						"\t)",
+						"\tset ADB=!STUDIO_SDK_PATH!\\platform-tools\\adb.exe",
+						")",
 						"set AFS=.\\" + AFSExecutable.Replace("/", "\\"),
 						"set DEVICE=",
 						"if not \"%1\"==\"\" set DEVICE=-s %1",
@@ -1900,7 +2011,7 @@ public class AndroidPlatform : Platform
 	}
 
 
-	private string[] GenerateUninstallBatchFile(bool bPackageDataInsideApk, string PackageName, string ApkName, ProjectParams Params, bool bIsPC)
+	private string[] GenerateUninstallBatchFile(bool bPackageDataInsideApk, string PackageName, string ApkName, ProjectParams Params, bool bIsPC, UnrealTargetPlatform Target)
 	{
 		string[] BatchLines = null;
 
@@ -1910,8 +2021,18 @@ public class AndroidPlatform : Platform
 			BatchLines = new string[] {
 						"#!/bin/sh",
 						"cd \"`dirname \"$0\"`\"",
-						"ADB=",
-						"if [ \"$ANDROID_HOME\" != \"\" ]; then ADB=$ANDROID_HOME/platform-tools/adb; else ADB=" +Environment.GetEnvironmentVariable("ANDROID_HOME") + "/platform-tools/adb; fi",
+						"ADB=adb",
+						"if ! command -v -- \"$ADB\" >/dev/null 2>&1; then",
+						"\tSTUDIO_SDK_PATH=$ANDROID_HOME",
+						"\tif [ ! -d \"$STUDIO_SDK_PATH\" ]; then",
+						"\t\tSTUDIO_SDK_PATH=" + (Target == UnrealTargetPlatform.Mac ? "~/Library/Android/sdk" : "$HOME/Android/Sdk"),
+						"\t\tif [ ! -d \"$STUDIO_SDK_PATH\" ]; then",
+						"\t\t\techo Unable to locate local Android SDK location.",
+						"\t\t\texit 1",
+						"\t\tfi",
+						"\tfi",
+						"\tADB=$STUDIO_SDK_PATH/platform-tools/adb",
+						"fi",
 						"DEVICE=",
 						"if [ \"$1\" != \"\" ]; then DEVICE=\"-s $1\"; fi",
 						"echo",
@@ -1932,11 +2053,26 @@ public class AndroidPlatform : Platform
 		{
 			Logger.LogInformation("Writing bat for uninstall with {Arg0}", bPackageDataInsideApk ? "data in APK" : "separate OBB");
 			BatchLines = new string[] {
-						"setlocal",
+						"setlocal ENABLEEXTENSIONS",
+						"setlocal ENABLEDELAYEDEXPANSION",
 						"if NOT \"%UE_SDKS_ROOT%\"==\"\" (call %UE_SDKS_ROOT%\\HostWin64\\Android\\SetupEnvironmentVars.bat)",
-						"set ANDROIDHOME=%ANDROID_HOME%",
-						"if \"%ANDROIDHOME%\"==\"\" set ANDROIDHOME="+Environment.GetEnvironmentVariable("ANDROID_HOME"),
-						"set ADB=%ANDROIDHOME%\\platform-tools\\adb.exe",
+						"set ADB=adb.exe",
+						"where.exe /q %ADB%",
+						"if /i \"%ERRORLEVEL%\" neq \"0\" (",
+						"\tset STUDIO_SDK_PATH=%ANDROID_HOME%",
+						"\tif not exist \"!STUDIO_SDK_PATH!\" (",
+						"\t\tset STUDIO_SDK_PATH=",
+						"\t\tfor /f \"tokens=2*\" %%A in ('reg.exe query \"HKLM\\SOFTWARE\\Android Studio\" /v \"SdkPath\"') do (set STUDIO_SDK_PATH=%%B)",
+						"\t\tif not exist \"!STUDIO_SDK_PATH!\" (",
+						"\t\t\tset STUDIO_SDK_PATH=%LOCALAPPDATA%\\Android\\Sdk",
+						"\t\t\tif not exist \"!STUDIO_SDK_PATH!\" (",
+						"\t\t\t\techo Unable to locate local Android SDK location.",
+						"\t\t\t\texit /b 1",
+						"\t\t\t)",
+						"\t\t)",
+						"\t)",
+						"\tset ADB=!STUDIO_SDK_PATH!\\platform-tools\\adb.exe",
+						")",
 						"set DEVICE=",
 						"if not \"%1\"==\"\" set DEVICE=-s %1",
 						"for /f \"delims=\" %%A in ('%ADB% %DEVICE% " + GetStorageQueryCommand(true) +"') do @set STORAGE=%%A",
@@ -1965,14 +2101,16 @@ public class AndroidPlatform : Platform
 			Logger.LogInformation("Writing shell script for symbolize with {Arg0}", "data in APK" );
 			BatchLines = new string[] {
 				"#!/bin/sh",
-				"if [ $? -ne 0]; then",
+				"if [ $# -eq 0 ]; then",
 				 "echo \"Required argument missing, pass a dump of adb crash log.\"",
 				 "exit 1",
 				"fi",
+				"if [ ! -d \"$NDKROOT\" ]; then",
+				 "echo Unable to locate local NDK location.",
+				 "exit 1",
+				"fi",
 				"cd \"`dirname \"$0\"`\"",
-				"NDKSTACK=",
-				"if [ \"$ANDROID_NDK_ROOT\" != \"\" ]; then NDKSTACK=$%ANDROID_NDK_ROOT/ndk-stack; else ADB=" + Environment.GetEnvironmentVariable("ANDROID_NDK_ROOT") + "/ndk-stack; fi",
-				"$NDKSTACK -sym " + GetFinalSymbolizedSODirectory(ApkName, SC, Architecture) + " -dump \"%1\" > " + Params.ShortProjectName + "_SymbolizedCallStackOutput.txt",
+				"$NDKROOT/ndk-stack -sym " + GetFinalSymbolizedSODirectory(ApkName, SC, Architecture) + " -dump \"$1\" > " + Params.ShortProjectName + "_SymbolizedCallStackOutput.txt",
 				"exit 0",
 				};
 		}
@@ -1982,12 +2120,10 @@ public class AndroidPlatform : Platform
 			BatchLines = new string[] {
 						"@echo off",
 						"IF %1.==. GOTO NoArgs",
+						"if \"%NDKROOT%\"==\"\" GOTO NoNDK",
 						"setlocal",
-						"set NDK_ROOT=%ANDROID_NDK_ROOT%",
-						"if \"%ANDROID_NDK_ROOT%\"==\"\" set NDK_ROOT=\""+Environment.GetEnvironmentVariable("ANDROID_NDK_ROOT")+"\"",
-						"set NDKSTACK=%NDK_ROOT%\\ndk-stack.cmd",
 						"",
-						"%NDKSTACK% -sym "+GetFinalSymbolizedSODirectory(ApkName, SC, Architecture)+" -dump \"%1\" > "+ Params.ShortProjectName+"_SymbolizedCallStackOutput.txt",
+						"%NDKROOT%\\ndk-stack.cmd -sym "+GetFinalSymbolizedSODirectory(ApkName, SC, Architecture)+" -dump \"%1\" > "+ Params.ShortProjectName+"_SymbolizedCallStackOutput.txt",
 						"",
 						"goto:eof",
 						"",
@@ -1995,6 +2131,13 @@ public class AndroidPlatform : Platform
 						":NoArgs",
 						"echo.",
 						"echo Required argument missing, pass a dump of adb crash log. (SymboliseCallStackDump C:\\adbcrashlog.txt)",
+						"pause",
+						"",
+						"goto:eof",
+						"",
+						":NoNDK",
+						"echo.",
+						"echo Unable to locate local NDK location.",
 						"pause"
 					};
 		}
@@ -2011,7 +2154,8 @@ public class AndroidPlatform : Platform
 		UnrealTargetConfiguration TargetConfiguration = SC.StageTargetConfigurations[0];
 		UnrealArchitectures Architectures = GetDeploymentArchitectures(Params, SC);
 		bool bMakeSeparateApks = UnrealBuildTool.AndroidExports.ShouldMakeSeparateApks();
-		bool bPackageDataInsideApk = UnrealBuildTool.AndroidExports.CreateDeploymentHandler(Params.RawProjectPath, Params.ForcePackageData).GetPackageDataInsideApk();
+		IAndroidDeploy Deploy = UnrealBuildTool.AndroidExports.CreateDeploymentHandler(Params.RawProjectPath, Params.ForcePackageData);
+		bool bPackageDataInsideApk = Deploy.GetPackageDataInsideApk();
 		bool bBundleEnabled = GetEnableBundle(SC);
 
 		bool bAFSEnablePlugin;
@@ -2124,7 +2268,7 @@ public class AndroidPlatform : Platform
 				SC.ArchiveFiles(Path.GetDirectoryName(ApkName), Path.GetFileName(ApkName));
 			}
 
-			if (!bPackageDataInsideApk && !FileExists(ObbName))
+			if (!Deploy.bNoObbs && !bPackageDataInsideApk && !FileExists(ObbName))
 			{
                 throw new AutomationException(ExitCode.Error_ObbNotFound, "ARCHIVE FAILED - {0} was not found", ObbName);
 			}
@@ -2150,7 +2294,7 @@ public class AndroidPlatform : Platform
 				}
 			}
 
-			if (!bPackageDataInsideApk)
+			if (!Deploy.bNoObbs && !bPackageDataInsideApk)
 			{
 				// only add if not already in archive list
 				if (!AddedObbFiles.Contains(ObbName))
@@ -2612,12 +2756,12 @@ public class AndroidPlatform : Platform
 			string FinalSOName = GetSOName(Params, SC.StageExecutables[0], DeviceArchitecture);
 
 			// make sure APK is up to date (this is fast if so)
-			if (!Params.Prebuilt && (Params.Build || !Deploy.bFastIterate))
+			if (!Params.Prebuilt && !Deploy.bFromMSBuild)
 			{
 				string CookFlavor = SC.FinalCookPlatform.IndexOf("_") > 0 ? SC.FinalCookPlatform.Substring(SC.FinalCookPlatform.IndexOf("_")) : "";
 				string SOName = GetSONameWithoutArchitecture(Params, SC.StageExecutables[0]);
 				Deploy.SetAndroidPluginData(GetDeploymentArchitectures(Params, SC), CollectPluginDataPaths(SC));
-				Deploy.PrepForUATPackageOrDeploy(Params.RawProjectPath, Params.ShortProjectName, SC.ProjectRoot, SOName, SC.LocalRoot + "/Engine", Params.Distribution, CookFlavor, SC.StageTargets[0].Receipt.Configuration, true, false, SC.Archive);
+				Deploy.PrepForUATPackageOrDeploy(Params.RawProjectPath, Params.ShortProjectName, SC.ProjectRoot, SOName, SC.LocalRoot + "/Engine", Params.Distribution, CookFlavor, SC.StageTargets[0].Receipt.Configuration, !SC.Archive, false, SC.Archive);
 			}
 
 			// now we can use the apk to get more info
@@ -3259,12 +3403,12 @@ public class AndroidPlatform : Platform
             string FinalSOName = GetSOName(Params, SC.StageExecutables[0], DeviceArchitecture);
 
             // make sure APK is up to date (this is fast if so)
-            if (!Params.Prebuilt && (Params.Build || !Deploy.bFastIterate))
+            if (!Params.Prebuilt && !Deploy.bFromMSBuild)
             {
                 string CookFlavor = SC.FinalCookPlatform.IndexOf("_") > 0 ? SC.FinalCookPlatform.Substring(SC.FinalCookPlatform.IndexOf("_")) : "";
 				string SOName = GetSONameWithoutArchitecture(Params, SC.StageExecutables[0]);
 				Deploy.SetAndroidPluginData(GetDeploymentArchitectures(Params, SC), CollectPluginDataPaths(SC));
-				Deploy.PrepForUATPackageOrDeploy(Params.RawProjectPath, Params.ShortProjectName, SC.ProjectRoot, SOName, SC.LocalRoot + "/Engine", Params.Distribution, CookFlavor, SC.StageTargets[0].Receipt.Configuration, true, false, SC.Archive);
+				Deploy.PrepForUATPackageOrDeploy(Params.RawProjectPath, Params.ShortProjectName, SC.ProjectRoot, SOName, SC.LocalRoot + "/Engine", Params.Distribution, CookFlavor, SC.StageTargets[0].Receipt.Configuration, !SC.Archive, false, SC.Archive);
             }
 
             // now we can use the apk to get more info
@@ -4449,6 +4593,11 @@ public class AndroidPlatform : Platform
 	public override void StripSymbols(FileReference SourceFile, FileReference TargetFile)
 	{
 		AndroidExports.StripSymbols(SourceFile, TargetFile, Log.Logger);
+	}
+
+	public override void StripAllSymbols(FileReference SourceFile, FileReference TargetFile)
+	{
+		AndroidExports.StripSymbols(SourceFile, TargetFile, Log.Logger, true);
 	}
 }
 

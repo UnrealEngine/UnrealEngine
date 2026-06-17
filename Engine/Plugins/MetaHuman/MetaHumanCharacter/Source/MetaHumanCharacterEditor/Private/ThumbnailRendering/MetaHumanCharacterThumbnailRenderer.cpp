@@ -17,6 +17,10 @@
 #include "SkeletalRenderPublic.h"
 #include "Engine/Level.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "AssetCompilingManager.h"
+#include "ShaderCompiler.h"
+#include "RenderingThread.h"
+#include "Engine/SkeletalMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacterThumbnailRenderer)
 
@@ -80,7 +84,6 @@ FMetaHumanCharacterThumbnailScene::FMetaHumanCharacterThumbnailScene()
 	{
 		TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/Studio.Studio"))),
 		TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/L_BaseEnvironment.L_BaseEnvironment"))),
-		TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/L_PostProcessing.L_PostProcessing"))),
 	};
 
 	UE::MetaHuman::Private::LoadLevelsInWorld(GetWorld(), LevelsToLoad);
@@ -127,12 +130,9 @@ void FMetaHumanCharacterThumbnailScene::CreatePreview(UMetaHumanCharacter* InCha
 
 	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
 
-	const bool bGetFaceMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures();
-	const bool bGetBodyMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures();
+	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(PreviewMode, /* bInWithVTSupport */ false);
 
-	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(PreviewMode, bGetFaceMaterialsWithVTSupport);
-
-	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(PreviewMode, bGetBodyMaterialsWithVTSupport);
+	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(PreviewMode, /* bInWithVTSupport */ false);
 	check(BodyPreviewMaterialInstance);
 
 	// Switch to clay preview material by updating the parameter on face and body skeletal meshes
@@ -167,17 +167,51 @@ void FMetaHumanCharacterThumbnailScene::CreatePreview(UMetaHumanCharacter* InCha
 	USkeletalMeshComponent* BodyComp = const_cast<USkeletalMeshComponent*>(static_cast<const USkeletalMeshComponent*>(PreviewActor->GetBodyComponent()));
 	BodyComp->SetMaterial(0, BodyPreviewMaterialInstance);
 
+	// Wait for any async-built skel mesh render data. Save Preset duplicates the character which
+	// triggers a fresh build of FaceMesh/BodyMesh; thumbnail draw can otherwise race the build
+	// and the scene proxy renders the world grid fallback.
+	{
+		TArray<UObject*> ObjectsToFinish;
+		if (USkeletalMesh* FaceMesh = FaceComp->GetSkeletalMeshAsset())
+		{
+			ObjectsToFinish.Add(FaceMesh);
+		}
+		if (USkeletalMesh* BodyMesh = BodyComp->GetSkeletalMeshAsset())
+		{
+			ObjectsToFinish.Add(BodyMesh);
+		}
+		FAssetCompilingManager::Get().FinishCompilationForObjects(ObjectsToFinish);
+	}
+
+	// Wait for parent material shaders. Fresh MIDs from GetHead/BodyPreviewMaterialInstance
+	// may have parents whose shaders are still compiling, which renders as world grid.
+	if (GShaderCompilingManager)
+	{
+		GShaderCompilingManager->FinishAllCompilation();
+	}
+
+	// Mirror UpdateActorsSkinPreviewMaterial behavior: mark dirty + bounds update so the
+	// proxy is recreated with the new override materials.
+	FaceComp->MarkRenderStateDirty();
+	FaceComp->UpdateBounds();
+	BodyComp->MarkRenderStateDirty();
+	BodyComp->UpdateBounds();
+
 	// Force render thread to pick up material changes at once - if we don't do this
 	// on the first run (when the scene is initiated) we'll end up with world grid
 	// materials on the skeletal meshes.
 	GetWorld()->SendAllEndOfFrameUpdates();
+
+	// Block until enqueued render commands flush so the thumbnail readback sees the
+	// updated proxies, not the previous-frame state.
+	FlushRenderingCommands();
 }
 
 void FMetaHumanCharacterThumbnailScene::DestroyPreview()
 {
-	if (AActor* PrevActor = Cast<AActor>(PreviewActor.GetObject()))
+	if (PreviewActor)
 	{
-		PrevActor->Destroy();
+		UMetaHumanCharacterEditorSubsystem::Get()->DestroyMetaHumanCharacterEditorActor(PreviewActor);
 	}
 	PreviewActor = nullptr;
 }
@@ -216,7 +250,7 @@ void FMetaHumanCharacterThumbnailScene::GetViewMatrixParameters(const float InFO
 		break;
 	}
 	default:
-		checkNoEntry()
+		checkNoEntry();
 	}
 
 	Bounds.Origin += Bounds.BoxExtent * Offset;

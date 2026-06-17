@@ -22,14 +22,14 @@ void ULiveLinkFaceSourceSettings::Init(FLiveLinkFaceSource* InSource, const FStr
 
 	if (!bSplitSuccess)
 	{
-		UE_LOG(LogLiveLinkFaceSource, Error, TEXT("Failed to extract address and port from connection string: '%s'"), *InConnectionString)
+		UE_LOGF(LogLiveLinkFaceSource, Error, "Failed to extract address and port from connection string: '%ls'", *InConnectionString)
 		return;
 	}
 
 	const bool bIsIntegerPortString = PortString.IsNumeric() && !PortString.Contains(".");
 	if (!bIsIntegerPortString)
 	{
-		UE_LOG(LogLiveLinkFaceSource, Error, TEXT("Port string '%s' contains non-integer characters."), *PortString)
+		UE_LOGF(LogLiveLinkFaceSource, Error, "Port string '%ls' contains non-integer characters.", *PortString)
 		return;
 	}
 

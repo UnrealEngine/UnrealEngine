@@ -96,6 +96,18 @@ public:
 	UPROPERTY(EditAnywhere, config, Category=UserInterface, meta=(DisplayName="Additional Viewport Selection Colors"))
 	FLinearColor AdditionalSelectionColors[6];
 
+	/** Size (in pixels) of the dithering pattern applied to occluded primitives. */
+	UPROPERTY(EditAnywhere, config, Category = UserInterface, meta = (ClampMin = 0.25, UIMin = 0.25))
+	float OccludedDitheringPatternSize = 2.0f;
+
+	/** The strength of the dithering applied to occluded primitives. */
+	UPROPERTY(EditAnywhere, config, Category = UserInterface, meta = (ClampMin = 0.0, UIMin = 0.0, ClampMax = 1.0, UIMax = 1.0, DisplayName = "Occluded Pattern Opacity"))
+	float OccludedDithering = 0.8f;
+
+	/** The brightness of occluded primitives. */
+	UPROPERTY(EditAnywhere, config, Category = UserInterface, meta = (ClampMin = 0.0, UIMin = 0.0, ClampMax = 1.0, UIMax = 1.0, DisplayName = "Occluded Primitive Brightness"))
+	float OccludedBrightness = 0.7f;
+
 	/** The color used for overlay tools inside of the viewport, like the measure tool */
 	UPROPERTY(EditAnywhere, config, Category = UserInterface)
 	FLinearColor ViewportToolOverlayColor;
@@ -212,6 +224,7 @@ protected:
 	UNREALED_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent ) override;
 
 private:
+	void OnPropertyChanged(FName InPropertyName);
 
 	// Holds an event delegate that is executed when a setting has changed.
 	FSettingChangedEvent SettingChangedEvent;

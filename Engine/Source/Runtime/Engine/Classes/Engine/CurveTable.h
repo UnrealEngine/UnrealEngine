@@ -43,7 +43,7 @@ class UCurveTable
 {
 	GENERATED_UCLASS_BODY()
 
-	DECLARE_MULTICAST_DELEGATE(FOnCurveTableChanged);
+	DECLARE_TS_MULTICAST_DELEGATE(FOnCurveTableChanged);
 
 	const TMap<FName, FRealCurve*>& GetRowMap() const { return RowMap; }
 	const TMap<FName, FRealCurve*>& GetRowMap() { return RowMap; }
@@ -62,10 +62,10 @@ class UCurveTable
 	ENGINE_API FSimpleCurve& AddSimpleCurve(FName RowName);
 
 	/** Move the curve to another FName in the table */
-	ENGINE_API void RenameRow(FName& CurveName, FName& NewCurveName);
+	ENGINE_API void RenameRow(const FName& CurveName, const FName& NewCurveName);
 
 	/** Remove a curve row from the table.  Note the associated curve will be deleted. */
-	ENGINE_API void DeleteRow(FName& CurveName);
+	ENGINE_API void DeleteRow(const FName& CurveName);
 
 protected:
 	/** 
@@ -84,8 +84,6 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	virtual void PostInitProperties() override;
 	virtual void PostLoad() override;
 
@@ -95,6 +93,10 @@ public:
 	/** The filename imported to create this object. Relative to this object's package, BaseDir() or absolute */
 	UPROPERTY()
 	FString ImportPath_DEPRECATED;
+
+	/** Interpolation mode persisted for reimport. */
+	UPROPERTY(VisibleAnywhere, Category=ImportSettings)
+	TEnumAsByte<ERichCurveInterpMode> ImportCurveInterpMode = RCIM_None;
 
 #endif	// WITH_EDITORONLY_DATA
 
@@ -130,7 +132,7 @@ public:
 	{
 		if (RowName.IsNone())
 		{
-			UE_CLOG(bWarnIfNotFound, LogCurveTable, Warning, TEXT("UCurveTable::FindCurve : NAME_None is invalid row name for CurveTable '%s' (%s)."), *GetPathName(), *ContextString);
+			UE_CLOGF(bWarnIfNotFound, LogCurveTable, Warning, "UCurveTable::FindCurve : NAME_None is invalid row name for CurveTable '%ls' (%ls).", *GetPathName(), *ContextString);
 			return nullptr;
 		}
 
@@ -138,7 +140,7 @@ public:
 
 		if (FoundCurve == nullptr)
 		{
-			UE_CLOG(bWarnIfNotFound, LogCurveTable, Warning, TEXT("UCurveTable::FindCurve : Row '%s' not found in CurveTable '%s' (%s)."), *RowName.ToString(), *GetPathName(), *ContextString);
+			UE_CLOGF(bWarnIfNotFound, LogCurveTable, Warning, "UCurveTable::FindCurve : Row '%ls' not found in CurveTable '%ls' (%ls).", *RowName.ToString(), *GetPathName(), *ContextString);
 			return nullptr;
 		}
 
@@ -149,7 +151,7 @@ public:
 	{
 		if (CurveTableMode == ECurveTableMode::SimpleCurves)
 		{
-			UE_LOG(LogCurveTable, Error, TEXT("UCurveTable::FindCurve : Using FindRichCurve on CurveTable '%s' (%s) that is storing simple curves."), *GetPathName(), *ContextString);
+			UE_LOGF(LogCurveTable, Error, "UCurveTable::FindCurve : Using FindRichCurve on CurveTable '%ls' (%ls) that is storing simple curves.", *GetPathName(), *ContextString);
 			return nullptr;
 		}
 
@@ -160,7 +162,7 @@ public:
 	{
 		if (CurveTableMode == ECurveTableMode::RichCurves)
 		{
-			UE_LOG(LogCurveTable, Error, TEXT("UCurveTable::FindCurve : Using FindSimpleCurve on CurveTable '%s' (%s) that is storing rich curves."), *GetPathName(), *ContextString);
+			UE_LOGF(LogCurveTable, Error, "UCurveTable::FindCurve : Using FindSimpleCurve on CurveTable '%ls' (%ls) that is storing rich curves.", *GetPathName(), *ContextString);
 			return nullptr;
 		}
 

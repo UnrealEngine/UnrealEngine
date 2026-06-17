@@ -35,6 +35,10 @@
 #include "RigEditor/IKRigStructViewer.h"
 #include "Styling/AppStyle.h"
 
+#include "Misc/ITransaction.h"
+#include "RetargetEditor/SIKRetargetOverrideManager.h"
+#include "RetargetEditor/SIKRetargetVariablesEditor.h"
+
 #define LOCTEXT_NAMESPACE "IKRetargetEditorController"
 
 
@@ -82,6 +86,23 @@ void FRetargetPlaybackManager::PlayAnimationAsset(UAnimationAsset* AssetToPlay)
 		AnimInstance->SetAnimationAsset(AssetToPlay);
 		AnimInstance->SetPlaying(true);
 		AnimThatWasPlaying = AssetToPlay;
+		
+		if (FIKRetargetEditorController* Controller = EditorController.Pin().Get())
+		{
+			if (UDebugSkelMeshComponent* SourceMesh = Controller->SourceSkelMeshComponent)
+			{
+				// reset root motion to avoid drawing previous trajectory
+				SourceMesh->ConsumeRootMotionPreviousPlaybackTime = 0.0f;
+				SourceMesh->SetProcessRootMotionMode(EProcessRootMotionMode::Ignore);
+				
+				// reset preview options on animation switch (mirrors UDebugSkelMeshComponent::EnablePreview).
+				if (!SourceMesh->DoesCurrentAssetHaveRootMotion())
+				{
+					SourceMesh->SetVisualizeRootMotionMode(EVisualizeRootMotionMode::None);
+				}
+			}
+		}
+
 		// ensure we are running the retargeter so you can see the animation
 		if (FIKRetargetEditorController* Controller = EditorController.Pin().Get())
 		{
@@ -177,6 +198,17 @@ void FIKRetargetEditorController::Initialize(TSharedPtr<FIKRetargetEditor> InEdi
 	{
 		RefreshOpStackView();
 	});
+	// bind callback when override sets are modified
+	OverrideSetsModifiedDelegateHandle = AssetController->OnOverrideSetsModified().AddLambda([this]()
+	{
+		RefreshOverrideSetView();
+	});
+	// bind callback when variables are modified
+	VariablesModifiedDelegateHandle = AssetController->OnVariablesModified().AddLambda([this]()
+	{
+		RefreshVariablesView();
+	});
+	
 	// bind callback when IK Rig asset is replaced with a different asset
 	IKRigReplacedDelegateHandle = AssetController->OnIKRigReplaced().AddSP(this, &FIKRetargetEditorController::HandleIKRigReplaced);
 	// bind callback when Preview Mesh asset is replaced with a different asset
@@ -186,6 +218,8 @@ void FIKRetargetEditorController::Initialize(TSharedPtr<FIKRetargetEditor> InEdi
 void FIKRetargetEditorController::Close()
 {
 	AssetController->OnRetargeterNeedsInitialized().Remove(RetargeterReInitDelegateHandle);
+	AssetController->OnOverrideSetsModified().Remove(OverrideSetsModifiedDelegateHandle);
+	AssetController->OnVariablesModified().Remove(VariablesModifiedDelegateHandle);
 	AssetController->OnOpStackModified().Remove(OpStackModifiedDelegateHandle);
 	AssetController->OnIKRigReplaced().Remove(IKRigReplacedDelegateHandle);
 	AssetController->OnPreviewMeshReplaced().Remove(PreviewMeshReplacedDelegateHandle);
@@ -195,6 +229,37 @@ void FIKRetargetEditorController::Close()
 	{
 		BoundIKRig.UnBind();
 	}
+}
+
+bool FIKRetargetEditorController::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
+{
+	auto TransactionIncludesObject = [&InContext, &TransactionObjectContexts](UObject * Object)
+	{
+		if (InContext.PrimaryObject == Object)
+		{
+			return true;		
+		}
+		for (const TPair<UObject*, FTransactionObjectEvent>& ObjectTransactionPair : TransactionObjectContexts)
+		{
+			if (ObjectTransactionPair.Get<0>() == Object)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	const UIKRetargeter* Asset = AssetController->GetAsset();
+	if (Asset)
+	{
+		const bool bIncludesAssetControllerObject = TransactionIncludesObject(AssetController) || TransactionIncludesObject(AssetController->GetAsset());
+		const bool bIncludesSourceRig = TransactionIncludesObject(Asset->GetIKRigWriteable(ERetargetSourceOrTarget::Source));
+		const bool bIncludesTargetRig = TransactionIncludesObject(Asset->GetIKRigWriteable(ERetargetSourceOrTarget::Target));
+
+		return bIncludesAssetControllerObject || bIncludesSourceRig || bIncludesTargetRig;
+	}
+		
+	return false;
 }
 
 void FIKRetargetEditorController::PostUndo(bool bSuccess)
@@ -547,11 +612,11 @@ bool FIKRetargetEditorController::IsBoneRetargeted(const FName& BoneName, ERetar
 		return false;
 	}
 
-	// return if it's a retargeted bone
-	return Processor->IsBoneInAMappedChain(BoneName, SourceOrTarget);
+	// return true if the bone is mapped to another bone on the source/target
+	return Processor->IsBoneMapped(BoneName, SourceOrTarget);
 }
 
-FName FIKRetargetEditorController::GetChainNameFromBone(const FName& BoneName, ERetargetSourceOrTarget SourceOrTarget) const
+FName FIKRetargetEditorController::GetChainDisplayNameForBone(const FName& BoneName, ERetargetSourceOrTarget SourceOrTarget) const
 {
 	// get an initialized processor
 	const FIKRetargetProcessor* Processor = GetRetargetProcessor();
@@ -559,8 +624,44 @@ FName FIKRetargetEditorController::GetChainNameFromBone(const FName& BoneName, E
 	{
 		return NAME_None;
 	}
+
+	// special case, retarget pelvis should always display as such
+	const FName RootBoneName = Processor->GetPelvisBone(SourceOrTarget, ERetargetOpsToSearch::AssetOps);
+	if (BoneName == RootBoneName)
+	{
+		return FName("Retarget Pelvis");
+	}
+
+	auto GetCombinedName = [](const TSet<FName>& Names) -> FName
+		{
+			if (Names.IsEmpty())
+			{
+				return NAME_None;
+			}
+    
+			if (Names.Num() == 1)
+			{
+				return *Names.begin();
+			}
+    
+			FString Result;
+			bool bFirst = true;
+    
+			for (const FName& Name : Names)
+			{
+				if (!bFirst)
+				{
+					Result += TEXT(", ");
+				}
+				Result += Name.ToString();
+				bFirst = false;
+			}
+    
+			return FName(Result);
+		};
 	
-	return Processor->GetChainNameForBone(BoneName, SourceOrTarget);
+	const TSet<FName> ChainsThatContainBone = Processor->GetAllChainNamesForBone(BoneName, SourceOrTarget);
+	return GetCombinedName(ChainsThatContainBone);
 }
 
 TObjectPtr<UIKRetargetBoneDetails> FIKRetargetEditorController::GetOrCreateBoneDetailsObject(const FName& BoneName)
@@ -727,6 +828,8 @@ void FIKRetargetEditorController::RefreshAllViews() const
 	RefreshDetailsView();
 	RefreshAssetBrowserView();
 	RefreshHierarchyView();
+	RefreshOverrideSetView();
+	RefreshVariablesView();
 }
 
 void FIKRetargetEditorController::RefreshDetailsView() const
@@ -760,6 +863,22 @@ void FIKRetargetEditorController::RefreshOpStackView() const
 	if (OpStackView.IsValid())
 	{
 		OpStackView->RefreshStackView();
+	}
+}
+
+void FIKRetargetEditorController::RefreshOverrideSetView() const
+{
+	if (OverrideSetView.IsValid())
+	{
+		OverrideSetView->RefreshTreeView();
+	}
+}
+
+void FIKRetargetEditorController::RefreshVariablesView() const
+{
+	if (VariablesView.IsValid())
+	{
+		VariablesView->RefreshList();
 	}
 }
 
@@ -815,7 +934,7 @@ void FIKRetargetEditorController::ShowDetailsForOp(const int32 OpIndex) const
 	StructToView.Owner = AssetController->GetAsset();
 	StructToView.UniqueName = Op->GetName();
 	
-	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer();
+	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer(ERetargetStructViewerMode::Settings);
 	StructViewer->SetStructToView(StructToView);
 	
 	constexpr bool bForceRefresh = true; // must forcibly refresh because struct viewer is a recycled UObject
@@ -1085,6 +1204,16 @@ int32 FIKRetargetEditorController::GetSelectedOpIndex() const
 	}
 	
 	return AssetController->GetIndexOfOpByName(Selection.LastSelectedOpName);
+}
+
+FName FIKRetargetEditorController::GetSelectedOverrideSet() const
+{
+	if (!OverrideSetView.IsValid())
+	{
+		return NAME_None;
+	}
+
+	return OverrideSetView.Get()->GetSelectedOverrideSetName();
 }
 
 void FIKRetargetEditorController::SetRetargeterMode(ERetargeterOutputMode Mode)

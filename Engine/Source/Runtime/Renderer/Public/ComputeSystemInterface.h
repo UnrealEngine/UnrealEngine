@@ -18,7 +18,7 @@ class IComputeTaskWorker;
 class IComputeSystem
 {
 public:
-	virtual ~IComputeSystem() {}
+	virtual ~IComputeSystem() = default;
 
 	/** Create compute workers and add to OutWorkers. The created compute workers will only be used by InScene. */
 	virtual void CreateWorkers(FSceneInterface const* InScene, TArray<IComputeTaskWorker*>& OutWorkers) = 0;

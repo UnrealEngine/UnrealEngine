@@ -63,6 +63,22 @@ struct FUIFrameworkGameLayerSlot : public FUIFrameworkSlotBase
 	EUIFrameworkGameLayerType Type = EUIFrameworkGameLayerType::Viewport;
 };
 
+/**
+ *
+ */
+USTRUCT()
+struct FUIFrameworkWidgetToFocus
+{
+	GENERATED_BODY()
+
+	//~ ID of the widget to focus on.
+	UPROPERTY()
+	FUIFrameworkWidgetId Id;
+
+	//~ Tracker to ensure widget ID is replicated even if it hasn't changed.
+	UPROPERTY()
+	int32 ReplicationCounter = 0;
+};
 
 /**
  *
@@ -190,7 +206,7 @@ private:
 
 	UFUNCTION()
 	UE_API void OnRep_WidgetToFocus();
-	UE_API bool TrySetFocus(float DeltaTime, FUIFrameworkWidgetId CurrentWidgetToFocus);
+	UE_API bool TrySetFocus(float DeltaTime, FUIFrameworkWidgetId CurrentWidgetToFocusId);
 
 	void HandleAddPending();
 
@@ -217,9 +233,11 @@ private:
 	//~ Once widgets are created and constructed, allow for actions such as focus to occur
 	FOnPendingReplicationProcessed OnPendingReplicationProcessed;
 
-	//~ Widget ID to focus on
+	//~ Widget to focus on
 	UPROPERTY(ReplicatedUsing=OnRep_WidgetToFocus, Transient)
-	FUIFrameworkWidgetId WidgetToFocus;
+	FUIFrameworkWidgetToFocus WidgetToFocus;
+
+	bool bIsPendingFocusCall = false;
 
 	struct FWidgetClassToLoad
 	{

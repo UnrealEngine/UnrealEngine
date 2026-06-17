@@ -51,7 +51,7 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~FFileManagerGeneric( ) { }
+	virtual ~FFileManagerGeneric( ) = default;
 
 public:
 
@@ -99,6 +99,7 @@ public:
 	CORE_API void GetTimeStampPair(const TCHAR* PathA, const TCHAR* PathB, FDateTime& OutTimeStampA, FDateTime& OutTimeStampB);
 	CORE_API bool SetTimeStamp( const TCHAR* Filename, FDateTime Timestamp ) override;
 	CORE_API virtual FString GetFilenameOnDisk(const TCHAR* Filename) override;
+	CORE_API virtual bool IsSymlink(const TCHAR* Filename) override;
 
 	CORE_API virtual uint32	Copy( const TCHAR* Dest, const TCHAR* Src, bool Replace = 1, bool EvenIfReadOnly = 0, bool Attributes = 0, FCopyProgress* Progress = nullptr, EFileRead ReadFlags = FILEREAD_None, EFileWrite WriteFlags = FILEWRITE_None ) override;
 	CORE_API virtual bool	MakeDirectory( const TCHAR* Path, bool Tree=0 ) override;
@@ -287,11 +288,6 @@ protected:
 	uint32 Flags;
 	bool bFirstReadAfterSeek;
 
-	enum
-	{
-		bPrecacheAsSoonAsPossible = 0 // Setting this to true makes it more likely bytes will be available without waiting due to external Precache calls, but at the cost of a larger number of read requests.
-	};
-
 	friend class FArchiveFileReaderGenericTest;
 };
 
@@ -346,8 +342,6 @@ protected:
 	**/
 	CORE_API virtual bool WriteLowLevel(const uint8* Src, int64 CountToWrite);
 
-	UE_DEPRECATED(5.6, "Pass in LastError from FPlatformMisc::GetLastError")
-	CORE_API void LogWriteError(const TCHAR* Message);
 	/**
 	 * Logs I/O error
 	 * It is important to not call any platform API functions after the error occurred and before 

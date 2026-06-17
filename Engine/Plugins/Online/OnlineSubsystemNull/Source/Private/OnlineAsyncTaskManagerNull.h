@@ -21,9 +21,7 @@ public:
 	{
 	}
 
-	~FOnlineAsyncTaskManagerNull() 
-	{
-	}
+	~FOnlineAsyncTaskManagerNull() = default; 
 
 	// FOnlineAsyncTaskManager
 	virtual void OnlineTick() override;

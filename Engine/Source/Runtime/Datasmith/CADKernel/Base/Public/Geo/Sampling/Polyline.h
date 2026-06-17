@@ -5,7 +5,6 @@
 
 #include "Geo/Sampling/PolylineTools.h"
 #include "Geo/Surfaces/Surface.h"
-#include "UI/Display.h"
 
 #include "Serialization/Archive.h"
 

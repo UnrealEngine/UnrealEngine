@@ -173,7 +173,7 @@ public:
 	SCHEMATICGRAPHNODE_BODY(FSchematicGraphGroupNode, FSchematicGraphNode)
 
 	ANIMATIONEDITORWIDGETS_API FSchematicGraphGroupNode();
-	virtual ~FSchematicGraphGroupNode() override {}
+	virtual ~FSchematicGraphGroupNode() override = default;
 
 	// FSchematicGraphNode interface
 	ANIMATIONEDITORWIDGETS_API virtual TOptional<ESchematicGraphVisibility::Type> GetVisibilityForChildNode(const FSchematicGraphNode* InChildNode) const override;

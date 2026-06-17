@@ -2,7 +2,7 @@
 
 #include "SubmitToolParametersBuilder.h"
 
-#include "SubmitToolUtils.h"
+#include "SubmitToolCoreUtils.h"
 #include "Configuration/Configuration.h"
 
 #include "CoreGlobals.h"
@@ -13,11 +13,16 @@
 #include "Misc/ConfigContext.h"
 #include "Misc/StringOutputDevice.h"
 
-FSubmitToolParametersBuilder::FSubmitToolParametersBuilder(const FString& InParametersXmlFile)
+FSubmitToolParametersBuilder::FSubmitToolParametersBuilder()
 {
 	ConfigHierarchy.Add({ TEXT("Base"), TEXT("{ENGINE}/Config/Base.ini") });
 	ConfigHierarchy.Add( { TEXT("SubmitToolBase"), TEXT("{PROJECT}/Config/{TYPE}.ini") } );
 	ConfigHierarchy.Add( { TEXT("Platform"), TEXT("{PROJECT}/Config/{PLATFORM}/{PLATFORM}{TYPE}.ini") } );
+
+#ifdef SUBMIT_TOOL_CONFIG_DEVOVERRIDE
+	ConfigHierarchy.Add({ TEXT("SubmitToolVersionDevOverride"), TEXT("{PROJECT}/Config/{TYPE}DevOverride.ini") });
+	ConfigHierarchy.Add({ TEXT("PlatformVersionDevOverride"), TEXT("{PROJECT}/Config/{PLATFORM}/{PLATFORM}{TYPE}DevOverride.ini") });
+#endif
 
 	FString RootDir;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::RootDir, RootDir);
@@ -32,6 +37,12 @@ FSubmitToolParametersBuilder::FSubmitToolParametersBuilder(const FString& InPara
 
 	if(!RootDir.IsEmpty())
 	{
+		FString* EngineBase = new FString(FPaths::Combine(RootDir, TEXT("/Engine/Restricted/NotForLicensees/Config/{TYPE}.ini")));
+		ConfigHierarchy.Add({ TEXT("EngineBase"), **EngineBase, EConfigLayerFlags::NoExpand });
+
+		FString* EnginePlatform = new FString(FPaths::Combine(RootDir, TEXT("Engine/Restricted/NotForLicensees/Config/{PLATFORM}/{PLATFORM}{TYPE}.ini")));
+		ConfigHierarchy.Add({ TEXT("EnginePlatform"), **EnginePlatform });
+
 		IFileManager::Get().IterateDirectory(*FConfiguration::Substitute(TEXT("$(root)")),
 			[this](const TCHAR* FileOrDir, bool bIsDir) -> bool
 			{
@@ -67,48 +78,68 @@ FSubmitToolParametersBuilder::FSubmitToolParametersBuilder(const FString& InPara
 	}
 		
 	// allocate a string since the FConfigLayer expects static TCHAR*, so we can't let the string go away
-	FString* UserIni = new FString(FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), "SubmitTool", "SubmitTool.ini"));
+	FString* UserIni = new FString(FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), "SubmitTool", "SubmitTool.ini"));
 	ConfigHierarchy.Add( { TEXT("User"), **UserIni, EConfigLayerFlags::NoExpand } );
 }
 
-FSubmitToolParameters FSubmitToolParametersBuilder::Build()
+FSubmitToolParameters FSubmitToolParametersBuilder::LoadConfigFromFiles()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolParametersBuilder::LoadConfigFromFiles);
 	FConfigContext Context = FConfigContext::ReadIntoGConfig();
 	Context.OverrideLayers = ConfigHierarchy;
 
 	FString IniFilename;
 	Context.Load(TEXT("SubmitTool"), IniFilename);
-	SubmitToolConfig = GConfig->FindConfigFile(IniFilename);
+	FConfigFile* SubmitToolConfig = GConfig->FindConfigFile(IniFilename);
 
-	UE_LOG(LogSubmitTool, Verbose, TEXT("Loading config from the following files:"));
-	for(const TPair<int32, FString>& OverrideLayer : Context.Branch->Hierarchy)
+	UE_LOGF(LogSubmitTool, Verbose, "Loading config from the following files:");
+	for(const TPair<int32, FUtf8String>& OverrideLayer : Context.Branch->Hierarchy)
 	{
-		if(IFileManager::Get().FileExists(*OverrideLayer.Value))
+		FString FullString(OverrideLayer.Value);
+		if(IFileManager::Get().FileExists(*FullString))
 		{
-			UE_LOG(LogSubmitTool, Verbose, TEXT("%s"), *FPaths::ConvertRelativePathToFull(OverrideLayer.Value));
+			UE_LOGF(LogSubmitTool, Verbose, "Priority: %d - File:%ls", OverrideLayer.Key, *FPaths::ConvertRelativePathToFull(FullString));
 		}
 	}
 
 	FSubmitToolParameters Parameters;
-	Parameters.GeneralParameters = BuildGeneralParameters();
-	Parameters.JiraParameters = BuildJiraParameters();
-	Parameters.Telemetry = GetTelemetryParameters();
-	Parameters.IntegrationParameters = BuildIntegrationParameters();
-	Parameters.AvailableTags = BuildAvailableTags();
-	Parameters.Validators = BuildValidators();
-	Parameters.PresubmitOperations = BuildPresubmitOperations();
-	Parameters.CopyLogParameters = BuildCopyLogParameters();
-	Parameters.P4LockdownParameters = BuildP4LockdownParameters();
-	Parameters.OAuthParameters = BuildOAuthParameters();
-	Parameters.IncompatibleFilesParams = BuildIncompatibleFilesParameters();
-	Parameters.HordeParameters = BuildHordeParameters();
-	Parameters.AutoUpdateParameters = BuildAutoUpdateParameters();
+
+	if (SubmitToolConfig == nullptr)
+	{
+		UE_LOGF(LogSubmitTool, Error, "Failed to load config file");
+		return Parameters;
+	}
+
+	Parameters.GeneralParameters = BuildGeneralParameters(*SubmitToolConfig);
+	Parameters.JiraParameters = BuildJiraParameters(*SubmitToolConfig);
+	Parameters.Telemetry = GetTelemetryParameters(*SubmitToolConfig);
+	Parameters.IntegrationParameters = BuildIntegrationParameters(*SubmitToolConfig);
+	Parameters.AvailableTags = BuildAvailableTags(*SubmitToolConfig);
+	Parameters.Validators = BuildValidators(*SubmitToolConfig);
+	Parameters.PresubmitOperations = BuildPresubmitOperations(*SubmitToolConfig);
+	Parameters.CopyLogParameters = BuildCopyLogParameters(*SubmitToolConfig);
+	Parameters.P4LockdownParameters = BuildP4LockdownParameters(*SubmitToolConfig);
+	Parameters.OAuthParameters = BuildOAuthParameters(*SubmitToolConfig);
+	Parameters.IncompatibleFilesParams = BuildIncompatibleFilesParameters(*SubmitToolConfig);
+	Parameters.HordeParameters = BuildHordeParameters(*SubmitToolConfig);
+	Parameters.AutoUpdateParameters = BuildAutoUpdateParameters(*SubmitToolConfig);
 	return Parameters;
 }
 
-FGeneralParameters FSubmitToolParametersBuilder::BuildGeneralParameters()
+FGeneralParameters FSubmitToolParametersBuilder::ReadGeneralParametersFromLocalConfig()
 {
-	const FConfigSection* Section = SubmitToolConfig->FindSection(TEXT("SubmitTool.General"));
+	FConfigFile LocalConfigFile;
+	FConfigContext Context = FConfigContext::ReadSingleIntoLocalFile(LocalConfigFile);
+
+	FString IniFilename;
+	Context.Load(TEXT("SubmitTool"), IniFilename);
+
+	return BuildGeneralParameters(LocalConfigFile);
+}
+
+FGeneralParameters FSubmitToolParametersBuilder::BuildGeneralParameters(const FConfigFile& InConfigFile)
+{
+	const FConfigSection* Section = InConfigFile.FindSection(TEXT("SubmitTool.General"));
 	FGeneralParameters Output;
 
 	if(Section != nullptr)
@@ -118,11 +149,24 @@ FGeneralParameters FSubmitToolParametersBuilder::BuildGeneralParameters()
 
 		if(!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
 		else
 		{
+			for(const TPair<FString,FString>& Pair : Output.PathOverrides)
+			{				
+				FConfiguration::AddOrUpdateEntry(Pair.Key, Pair.Value);
+			}
+
+			if (!FPaths::IsStaged())
+			{
+				for (const TPair<FString, FString>& Pair : Output.PathOverridesInSourceBuild)
+				{
+					FConfiguration::AddOrUpdateEntry(Pair.Key, Pair.Value);
+				}
+			}
+
 			Output.CacheFile = FConfiguration::SubstituteAndNormalizeFilename(Output.CacheFile);
 		}
 	}
@@ -130,9 +174,9 @@ FGeneralParameters FSubmitToolParametersBuilder::BuildGeneralParameters()
 	return Output;
 }
 
-FJiraParameters FSubmitToolParametersBuilder::BuildJiraParameters()
+FJiraParameters FSubmitToolParametersBuilder::BuildJiraParameters(const FConfigFile& InConfigFile)
 {
-	const FConfigSection* Section = SubmitToolConfig->FindSection(TEXT("SubmitTool.Jira"));
+	const FConfigSection* Section = InConfigFile.FindSection(TEXT("SubmitTool.Jira"));
 	FJiraParameters Output;
 
 	if(Section != nullptr)
@@ -142,7 +186,7 @@ FJiraParameters FSubmitToolParametersBuilder::BuildJiraParameters()
 
 		if(!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
 	}
@@ -150,32 +194,29 @@ FJiraParameters FSubmitToolParametersBuilder::BuildJiraParameters()
 	return Output;
 }
 
- FTelemetryParameters FSubmitToolParametersBuilder::GetTelemetryParameters()
+ FTelemetryParameters FSubmitToolParametersBuilder::GetTelemetryParameters(const FConfigFile& InConfigFile)
 {
-	static const TCHAR* Section = TEXT("SubmitTool.Telemetry");
-	static const TCHAR* UrlKey = TEXT("URL");
-	static const TCHAR* InstanceKey = TEXT("Instance");
+	 const FConfigSection* Section = InConfigFile.FindSection(TEXT("SubmitTool.Telemetry"));
+	 FTelemetryParameters Output;
 
-	FTelemetryParameters Output;
+	 if (Section != nullptr)
+	 {
+		 FStringOutputDevice Errors;
+		 FTelemetryParameters::StaticStruct()->ImportText(*SectionToText(*Section), &Output, nullptr, 0, &Errors, FTelemetryParameters::StaticStruct()->GetName());
 
-	FString Url;
-	if (SubmitToolConfig->GetString(Section, UrlKey, Url))
-	{
-		Output.Url = Url;
-	}
+		 if (!Errors.IsEmpty())
+		 {
+			 UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
+			 FModelInterface::SetErrorState();
+		 }
+	 }
 
-	FString Instance;
-	if (SubmitToolConfig->GetString(Section, InstanceKey, Instance))
-	{
-		Output.Instance = Instance;
-	}
-
-	return Output;
+	 return Output;
 }
 
- FIntegrationParameters FSubmitToolParametersBuilder::BuildIntegrationParameters()
+ FIntegrationParameters FSubmitToolParametersBuilder::BuildIntegrationParameters(const FConfigFile& InConfigFile)
  {
-	 const FConfigSection* Section = SubmitToolConfig->FindSection(TEXT("SubmitTool.FNIntegration"));
+	 const FConfigSection* Section = InConfigFile.FindSection(TEXT("SubmitTool.FNIntegration"));
 	 FIntegrationParameters Output;
 
 	 if(Section != nullptr)
@@ -185,7 +226,7 @@ FJiraParameters FSubmitToolParametersBuilder::BuildJiraParameters()
 
 		 if(!Errors.IsEmpty())
 		 {
-			 UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			 UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			 FModelInterface::SetErrorState();
 		 }
 	 }
@@ -193,12 +234,12 @@ FJiraParameters FSubmitToolParametersBuilder::BuildJiraParameters()
 	 return Output;
  }
 
-TArray<FTagDefinition> FSubmitToolParametersBuilder::BuildAvailableTags()
+TArray<FTagDefinition> FSubmitToolParametersBuilder::BuildAvailableTags(const FConfigFile& InConfigFile)
 {
 	static const TCHAR* TagsSectionName = TEXT("Tags.");
 	TArray<FTagDefinition> Output;
 
-	for(const TPair<FString, FConfigSection>& Section : AsConst(*SubmitToolConfig))
+	for(const TPair<FString, FConfigSection>& Section : InConfigFile)
 	{
 		if(Section.Key.StartsWith(TagsSectionName))
 		{
@@ -208,7 +249,7 @@ TArray<FTagDefinition> FSubmitToolParametersBuilder::BuildAvailableTags()
 
 			if (Definition.bIsDisabled)
 			{
-				UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Skipped tag due to it being disabled %s"), *Definition.TagId);
+				UE_LOGF(LogSubmitToolDebug, Verbose, "Skipped tag due to it being disabled %ls", *Definition.TagId);
 				continue;
 			}
 
@@ -219,12 +260,12 @@ TArray<FTagDefinition> FSubmitToolParametersBuilder::BuildAvailableTags()
 
 			if(!Errors.IsEmpty())
 			{
-				UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+				UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 				FModelInterface::SetErrorState();
 			}
 			else
 			{
-				UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Added Tag %s"), *Definition.TagId);
+				UE_LOGF(LogSubmitToolDebug, Verbose, "Added Tag %ls", *Definition.TagId);
 				Output.Add(Definition);
 			}
 		}
@@ -238,13 +279,13 @@ TArray<FTagDefinition> FSubmitToolParametersBuilder::BuildAvailableTags()
 	return Output;
 }
 
-TMap<FString, FString> FSubmitToolParametersBuilder::BuildValidators()
+TMap<FString, FString> FSubmitToolParametersBuilder::BuildValidators(const FConfigFile& InConfigFile)
 {
 	static const TCHAR* ValidatorsSectionName = TEXT("Validator.");
 
 	TMap<FString, FString> Output;
 
-	for(const TPair<FString, FConfigSection>& Section : AsConst(*SubmitToolConfig))
+	for(const TPair<FString, FConfigSection>& Section : InConfigFile)
 	{
 		if(Section.Key.StartsWith(ValidatorsSectionName))
 		{
@@ -255,13 +296,13 @@ TMap<FString, FString> FSubmitToolParametersBuilder::BuildValidators()
 	return Output;
 }
 
-TMap<FString, FString> FSubmitToolParametersBuilder::BuildPresubmitOperations()
+TMap<FString, FString> FSubmitToolParametersBuilder::BuildPresubmitOperations(const FConfigFile& InConfigFile)
 {
 	static const TCHAR* PresubmitOperationsSectionName = TEXT("PresubmitOperation.");
 
 	TMap<FString, FString> Output;
 
-	for(const TPair<FString, FConfigSection>& Section : AsConst(*SubmitToolConfig))
+	for(const TPair<FString, FConfigSection>& Section : InConfigFile)
 	{
 		if(Section.Key.StartsWith(PresubmitOperationsSectionName))
 		{
@@ -272,9 +313,9 @@ TMap<FString, FString> FSubmitToolParametersBuilder::BuildPresubmitOperations()
 	return Output;
 }
 
-FCopyLogParameters FSubmitToolParametersBuilder::BuildCopyLogParameters()
+FCopyLogParameters FSubmitToolParametersBuilder::BuildCopyLogParameters(const FConfigFile& InConfigFile)
 {
-	const FConfigSection* Section = SubmitToolConfig->FindSection(TEXT("SubmitTool.CopyLog"));
+	const FConfigSection* Section = InConfigFile.FindSection(TEXT("SubmitTool.CopyLog"));
 	FCopyLogParameters Output;
 	
 	if(Section != nullptr)
@@ -284,16 +325,16 @@ FCopyLogParameters FSubmitToolParametersBuilder::BuildCopyLogParameters()
 
 		if(!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
 	}
 
 	return Output;
 }
-FP4LockdownParameters FSubmitToolParametersBuilder::BuildP4LockdownParameters()
+FP4LockdownParameters FSubmitToolParametersBuilder::BuildP4LockdownParameters(const FConfigFile& InConfigFile)
 {
-	const FConfigSection* Section = SubmitToolConfig->FindSection(TEXT("SubmitTool.P4Lockdown"));
+	const FConfigSection* Section = InConfigFile.FindSection(TEXT("SubmitTool.P4Lockdown"));
 	FP4LockdownParameters Output;
 
 	if(Section != nullptr)
@@ -303,7 +344,7 @@ FP4LockdownParameters FSubmitToolParametersBuilder::BuildP4LockdownParameters()
 
 		if(!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
 	}
@@ -311,9 +352,9 @@ FP4LockdownParameters FSubmitToolParametersBuilder::BuildP4LockdownParameters()
 	return Output;
 }
 
-FOAuthTokenParams FSubmitToolParametersBuilder::BuildOAuthParameters()
+FOAuthTokenParams FSubmitToolParametersBuilder::BuildOAuthParameters(const FConfigFile& InConfigFile)
 {
-	const FConfigSection* Section = SubmitToolConfig->FindSection(TEXT("SubmitTool.OAuthToken"));
+	const FConfigSection* Section = InConfigFile.FindSection(TEXT("SubmitTool.OAuthToken"));
 	FOAuthTokenParams Output;
 
 	if(Section != nullptr)
@@ -323,7 +364,7 @@ FOAuthTokenParams FSubmitToolParametersBuilder::BuildOAuthParameters()
 
 		if(!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
 		else
@@ -338,9 +379,9 @@ FOAuthTokenParams FSubmitToolParametersBuilder::BuildOAuthParameters()
 }
 
 
-FIncompatibleFilesParams FSubmitToolParametersBuilder::BuildIncompatibleFilesParameters()
+FIncompatibleFilesParams FSubmitToolParametersBuilder::BuildIncompatibleFilesParameters(const FConfigFile& InConfigFile)
 {
-	const FConfigSection* Section = SubmitToolConfig->FindSection(TEXT("SubmitTool.IncompatibleFiles"));
+	const FConfigSection* Section = InConfigFile.FindSection(TEXT("SubmitTool.IncompatibleFiles"));
 	FIncompatibleFilesParams Output;
 
 	if(Section != nullptr)
@@ -350,7 +391,7 @@ FIncompatibleFilesParams FSubmitToolParametersBuilder::BuildIncompatibleFilesPar
 
 		if(!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
 	}
@@ -358,9 +399,9 @@ FIncompatibleFilesParams FSubmitToolParametersBuilder::BuildIncompatibleFilesPar
 	return Output;
 }
 
-FHordeParameters FSubmitToolParametersBuilder::BuildHordeParameters()
+FHordeParameters FSubmitToolParametersBuilder::BuildHordeParameters(const FConfigFile& InConfigFile)
 {
-	const FConfigSection* Section = SubmitToolConfig->FindSection(TEXT("SubmitTool.Horde"));
+	const FConfigSection* Section = InConfigFile.FindSection(TEXT("SubmitTool.Horde"));
 	FHordeParameters Output;
 
 	if(Section != nullptr)
@@ -370,16 +411,16 @@ FHordeParameters FSubmitToolParametersBuilder::BuildHordeParameters()
 
 		if (!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
 	}
 	return Output;
 }
 
-FAutoUpdateParameters FSubmitToolParametersBuilder::BuildAutoUpdateParameters()
+FAutoUpdateParameters FSubmitToolParametersBuilder::BuildAutoUpdateParameters(const FConfigFile& InConfigFile)
 {
-	const FConfigSection* Section = SubmitToolConfig->FindSection(TEXT("SubmitTool.AutoUpdate"));
+	const FConfigSection* Section = InConfigFile.FindSection(TEXT("SubmitTool.AutoUpdate"));
 	FAutoUpdateParameters Output;
 
 	if(Section != nullptr)
@@ -389,7 +430,7 @@ FAutoUpdateParameters FSubmitToolParametersBuilder::BuildAutoUpdateParameters()
 
 		if (!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
 		else

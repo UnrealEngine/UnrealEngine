@@ -11,6 +11,7 @@
 #include "NiagaraDataChannelManager.h"
 #include "NiagaraDataChannelData.h"
 
+#include "NiagaraTrace.h"
 #include "NiagaraWorldManager.h"
 #include "NiagaraDataChannelAccessorImpl.h"
 
@@ -174,7 +175,7 @@ bool UNiagaraDataChannelWriter::InitWrite(FNiagaraDataChannelSearchParameters Se
 
 	if (Count == 0)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Call to UNiagaraDataChannelWriter::InitWrite with Count == 0. Ignored."));
+		UE_LOGF(LogNiagara, Warning, "Call to UNiagaraDataChannelWriter::InitWrite with Count == 0. Ignored.");
 		return false;
 	}
 
@@ -201,9 +202,11 @@ bool UNiagaraDataChannelWriter::BeginWrite(FNDCAccessContextInst& AccessContext,
 {
 	check(IsInGameThread());
 
+	FNiagaraInsights::NotifyDataChannelWrite(Owner ? Owner->GetDataChannel() : nullptr, *DebugSource, Count, bVisibleToGame, bVisibleToCPU, bVisibleToGPU);
+
 	if (Count == 0)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Call to UNiagaraDataChannelWriter::InitWrite with Count == 0. Ignored."));
+		UE_LOGF(LogNiagara, Warning, "Call to UNiagaraDataChannelWriter::InitWrite with Count == 0. Ignored.");
 		return false;
 	}
 
@@ -342,6 +345,9 @@ void FNDCVarAccessorBase::Init(const UNiagaraDataChannel* DataChannel)
 void FNDCAccessorBase::Init(const UNiagaraDataChannel* DataChannel)
 {
 	check(DataChannel);
+	
+	CachedLayout = DataChannel->GetLayoutInfo();
+
 	TArray<FNiagaraVariableBase> MissingVars;
 	for (FNDCVarAccessorBase* Var : VariableAccessors)
 	{
@@ -362,7 +368,7 @@ void FNDCAccessorBase::Init(const UNiagaraDataChannel* DataChannel)
 		//This variable is not present in the NDC. If it was required then warn and/or ensure if appropriate.
 		if (NDCCVars::MissingNDCAccessorMode >= 1)
 		{
-			FStringBuilderBase ErrorBuilder;
+			TStringBuilder<0> ErrorBuilder;
 			ErrorBuilder.Appendf(TEXT("Niagara Data Channel being accessed from C++ is missing expected required variables.\nNDC:%s\nVariables:\n"), *GetNameSafe(DataChannel->GetAsset()));
 			for(FNiagaraVariableBase& MissingVar : MissingVars)
 			{
@@ -373,7 +379,7 @@ void FNDCAccessorBase::Init(const UNiagaraDataChannel* DataChannel)
 			{
 				ErrorBuilder << *NDCVar.GetType().GetName() << TEXT(" ") << NDCVar.GetName() << TEXT("\n");
 			}
-			UE_LOG(LogNiagara, Warning, TEXT("%s"), ErrorBuilder.ToString());
+			UE_LOGF(LogNiagara, Warning, "%ls", *ErrorBuilder);
 		}
 		
 		if (NDCCVars::MissingNDCAccessorMode == 2)
@@ -399,11 +405,15 @@ void FNDCWriterBase::EndWrite()
 
 bool FNDCWriterBase::BeginWrite(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, FNDCAccessContextInst& AccessContext, int32 InCount, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU)
 {
+	FNiagaraInsights::NotifyDataChannelWrite(DataChannel, *DebugSource, InCount, bVisibleToGame, bVisibleToCPU, bVisibleToGPU);
+
 	return BeginWrite_Internal(WorldContextObject, DataChannel, AccessContext, InCount, bVisibleToGame, bVisibleToCPU, bVisibleToGPU);
 }
 
 bool FNDCWriterBase::BeginWrite(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, FNiagaraDataChannelSearchParameters SearchParams, int32 InCount, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU)
 {
+	FNiagaraInsights::NotifyDataChannelWrite(DataChannel, *DebugSource, InCount, bVisibleToGame, bVisibleToCPU, bVisibleToGPU);
+
 	return BeginWrite_Internal(WorldContextObject, DataChannel, SearchParams, InCount, bVisibleToGame, bVisibleToCPU, bVisibleToGPU);
 }
 

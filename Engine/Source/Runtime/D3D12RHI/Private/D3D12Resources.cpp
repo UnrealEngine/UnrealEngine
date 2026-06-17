@@ -8,7 +8,6 @@ D3D12Resources.cpp: D3D RHI utility implementation.
 #include "D3D12RHIPrivate.h"
 #include "D3D12IntelExtensions.h"
 #include "D3D12RayTracing.h"
-#include "EngineModule.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "ProfilingDebugging/MemoryTrace.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
@@ -145,7 +144,8 @@ FD3D12Resource::FD3D12Resource(FD3D12Device* ParentDevice,
 	// Back buffers may be referenced outside of command lists (during presents), however D3DX12Residency.h library
 	// uses fences tied to command lists to detect when it's safe to evict a resource, which is wrong for back buffers.
 	// External/shared resources may be referenced by command buffers in third-party code.
-	bRequiresResidencyTracking = IsGPUOnly(InHeapType, HeapProps) && !Desc.bExternal && !Desc.bBackBuffer;
+	const bool bShouldTrackResource = (GNumExplicitGPUsForRendering == 1) || IsGPUOnly(InHeapType, HeapProps);
+	bRequiresResidencyTracking = !Desc.bExternal && !Desc.bBackBuffer && bShouldTrackResource;
 #endif
 
 	// On Windows it's sadly enough not possible to get the GPU virtual address from the resource directly
@@ -520,7 +520,7 @@ void FD3D12Resource::CommitReservedResource(ID3D12CommandQueue* D3DCommandQueue,
 
 				if (bHighPriorityResource)
 				{
-					Adapter->SetResidencyPriority(D3DHeap, D3D12_RESIDENCY_PRIORITY_HIGH, GPUIndex);
+					Adapter->SetResidencyPriority(D3DHeap, D3D12_RESIDENCY_PRIORITY_HIGH, GPUIndex, NewHeapDesc.SizeInBytes);
 				}
 
 				TRefCountPtr<FD3D12Heap> NewHeap = new FD3D12Heap(GetParentDevice(), GetVisibilityMask());
@@ -631,7 +631,6 @@ void FD3D12Resource::StartTrackingForResidency()
 		return;
 	}
 
-	checkf(IsGPUOnly(HeapType), TEXT("Residency tracking is not expected for CPU-accessible resources"));
 	checkf(!Desc.bBackBuffer, TEXT("Residency tracking is not expected for back buffers"));
 	checkf(!Desc.bExternal, TEXT("Residency tracking is not expected for externally-owned resources"));
 
@@ -711,7 +710,8 @@ void FD3D12Heap::SetHeap(ID3D12Heap* HeapIn, const TCHAR* const InName, bool bIn
 	SetD3D12ObjectName(HeapIn, InName);
 
 #if ENABLE_RESIDENCY_MANAGEMENT
-	bRequiresResidencyTracking = IsGPUOnly(HeapDesc.Properties.Type, &HeapDesc.Properties);
+	const bool bMultiGPUEnabled = (GNumExplicitGPUsForRendering > 1);
+	bRequiresResidencyTracking = !bMultiGPUEnabled || IsGPUOnly(HeapDesc.Properties.Type, &HeapDesc.Properties);
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 
 	// Create a buffer placed resource on the heap to extract the gpu virtual address
@@ -805,6 +805,17 @@ HRESULT FD3D12Adapter::CreateCommittedResource(
 	TRefCountPtr<ID3D12Resource> pResource;
 	const bool bRequiresInitialization = (InDesc.Flags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) != 0;
 	D3D12_HEAP_FLAGS HeapFlags = (bHeapNotZeroedSupported && !bRequiresInitialization) ? FD3D12_HEAP_FLAG_CREATE_NOT_ZEROED : D3D12_HEAP_FLAG_NONE;
+
+	CA_SUPPRESS(6286);
+	const bool bShouldTrackResource = (GNumExplicitGPUsForRendering == 1) || IsGPUOnly(HeapProps.Type);
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+	if (!GD3D12StartResourceResident && bShouldTrackResource)
+	{
+		HeapFlags |= D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT;
+	}
+#endif
+
 	FD3D12ResourceDesc LocalDesc = InDesc;
 	if (InDesc.Flags & D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS)
 	{
@@ -851,14 +862,17 @@ HRESULT FD3D12Adapter::CreateCommittedResource(
 		// Set a default name (can override later).
 		SetD3D12ResourceName(*ppOutResource, Name);
 
-		(*ppOutResource)->StartTrackingForResidency();
+		if (bShouldTrackResource)
+		{
+			(*ppOutResource)->StartTrackingForResidency();
+		}
 		
 
 		TraceMemoryAllocation(*ppOutResource);
 	}
 	else	
 	{
-		UE_LOG(LogD3D12RHI, Display, TEXT("D3D12 CreateCommittedResource failed with params:\n\tHeap Type: %d\n\tHeap Flags: %d\n\tResource Dimension: %d\n\tResource Width: %llu\n\tResource Height: %u\n\tArray Size: %u\n\tMip Levels: %u\n\tFormat: %d\n\tResource Flags: %d"),
+		UE_LOGF(LogD3D12RHI, Display, "D3D12 CreateCommittedResource failed with params:\n\tHeap Type: %d\n\tHeap Flags: %d\n\tResource Dimension: %d\n\tResource Width: %llu\n\tResource Height: %u\n\tArray Size: %u\n\tMip Levels: %u\n\tFormat: %d\n\tResource Flags: %d",
 			HeapProps.Type, HeapFlags, LocalDesc.Dimension, LocalDesc.Width, LocalDesc.Height, LocalDesc.DepthOrArraySize, LocalDesc.MipLevels, LocalDesc.PixelFormat, LocalDesc.Flags);
 
 		if (bVerifyHResult)
@@ -942,7 +956,7 @@ HRESULT FD3D12Adapter::CreateReservedResource(
 	}
 	else
 	{
-		UE_LOG(LogD3D12RHI, Display, TEXT("D3D12 CreateReservedResource failed with params:\n\tResource Dimension: %d\n\tResource Width: %llu\n\tResource Height: %u\n\tFormat: %d\n\tResource Flags: %d"),
+		UE_LOGF(LogD3D12RHI, Display, "D3D12 CreateReservedResource failed with params:\n\tResource Dimension: %d\n\tResource Width: %llu\n\tResource Height: %u\n\tFormat: %d\n\tResource Flags: %d",
 			LocalDesc.Dimension, LocalDesc.Width, LocalDesc.Height, LocalDesc.PixelFormat, LocalDesc.Flags);
 
 		if (bVerifyHResult)
@@ -1029,7 +1043,7 @@ HRESULT FD3D12Adapter::CreatePlacedResource(
 	}
 	else
 	{
-		UE_LOG(LogD3D12RHI, Display, TEXT("D3D12 CreatePlacedResource failed with params:\n\tHeap Type: %d\n\tHeap Flags: %d\n\tResource Dimension: %d\n\tResource Width: %llu\n\tResource Height: %u\n\tFormat: %d\n\tResource Flags: %d"),
+		UE_LOGF(LogD3D12RHI, Display, "D3D12 CreatePlacedResource failed with params:\n\tHeap Type: %d\n\tHeap Flags: %d\n\tResource Dimension: %d\n\tResource Width: %llu\n\tResource Height: %u\n\tFormat: %d\n\tResource Flags: %d",
 			BackingHeap->GetHeapDesc().Properties.Type, BackingHeap->GetHeapDesc().Flags, InDesc.Dimension, InDesc.Width, InDesc.Height, InDesc.PixelFormat, InDesc.Flags);
 
 		if (bVerifyHResult)
@@ -1217,16 +1231,19 @@ void FD3D12ResourceLocation::TransferOwnership(FD3D12ResourceLocation& Destinati
 	// Clear out the destination
 	Destination.Clear();
 
-	FMemory::Memmove(&Destination, &Source, sizeof(FD3D12ResourceLocation));
-
 	if (Source.GetAllocatorType() == FD3D12ResourceLocation::AT_Pool)
 	{
+		// Note: pool allocated locations handle the copy themselves to prevent data races when updating their linked list.
 		Source.GetPoolAllocator()->TransferOwnership(Source, Destination);
+	}
+	else
+	{
+		FMemory::Memmove(&Destination, &Source, sizeof(FD3D12ResourceLocation));
 	}
 
 	// update tracked allocation
 #if !PLATFORM_WINDOWS && ENABLE_LOW_LEVEL_MEM_TRACKER
-	if (Source.GetType() == ResourceLocationType::eSubAllocation && Source.AllocatorType != AT_SegList)
+	if (Source.GetType() == ResourceLocationType::eSubAllocation)
 	{
 		FLowLevelMemTracker::Get().OnLowLevelAllocMoved(ELLMTracker::Default, Destination.GetAddressForLLMTracking(), Source.GetAddressForLLMTracking());
 	}
@@ -1239,7 +1256,8 @@ void FD3D12ResourceLocation::TransferOwnership(FD3D12ResourceLocation& Destinati
 	Source.Owner = SrcOwner;
 }
 
-void FD3D12ResourceLocation::Alias(FD3D12ResourceLocation & Destination, FD3D12ResourceLocation & Source)
+#if D3D12RHI_SUPPORTS_ALIASED_RHI_RESOURCES
+void FD3D12ResourceLocation::Alias(FD3D12ResourceLocation& Destination, FD3D12ResourceLocation& Source)
 {
 	// Should not be linked list allocated - otherwise internal linked list data needs to be updated as well in a threadsafe way
 	check(Source.GetAllocatorType() != FD3D12ResourceLocation::AT_Pool);
@@ -1254,6 +1272,7 @@ void FD3D12ResourceLocation::Alias(FD3D12ResourceLocation & Destination, FD3D12R
 	// Addref the source as another resource location references it
 	Source.GetResource()->AddRef();
 }
+#endif
 
 void FD3D12ResourceLocation::ReferenceNode(FD3D12Device* DestinationDevice, FD3D12ResourceLocation& Destination, FD3D12ResourceLocation& Source)
 {
@@ -1322,14 +1341,7 @@ void FD3D12ResourceLocation::ReleaseResource()
 	case ResourceLocationType::eSubAllocation:
 	{
 		check(Allocator != nullptr);
-		if (AllocatorType == AT_SegList)
-		{
-			SegListAllocator->Deallocate(
-				GetResource(),
-				GetSegListAllocatorPrivateData().Offset,
-				GetSize());
-		}
-		else if (AllocatorType == AT_Pool)
+		if (AllocatorType == AT_Pool)
 		{
 			// Unlink any aliases -- the contents of aliases are cleaned up separately elsewhere via iteration over
 			// the FD3D12LinkedAdapterObject.
@@ -1500,7 +1512,7 @@ bool FD3D12ResourceLocation::OnAllocationMoved(
 	FD3D12Resource* CurrentResource = GetResource();
 	FD3D12PoolAllocator* NewAllocator = GetPoolAllocator();
 
-	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CurrentResource->GetName(), FName(TEXT("FD3D12ResourceLocation::OnAllocationMoved")), NAME_None);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CurrentResource->GetName(), FName("FD3D12ResourceLocation::OnAllocationMoved"), NAME_None);
 
 	// Textures don't have valid GPUVirtualAddress when IsTrackingAllAllocations() is false, so don't do memory trace in this case.
 	const bool bTrackingAllAllocations = GetParentDevice()->GetParentAdapter()->IsTrackingAllAllocations();
@@ -1681,4 +1693,38 @@ void FD3D12DynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TArr
 			}
 		}
 	);
+}
+
+void FD3D12DynamicRHI::RHIWriteResourceGPUAddresses(FRHICommandListBase& RHICmdList, uint32 GPUIndex, TConstArrayView<FRHIResource*> Resources, uint64* AddressesPtr)
+{
+	RHICmdList.EnqueueLambda([AddressesPtr, Resources, GPUIndex](FRHICommandListBase&)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(RHIWriteResourceGPUAddresses);
+
+			for (int32 ResourceIndex = 0; ResourceIndex < Resources.Num(); ++ResourceIndex)
+			{
+				const FRHIResource* Resource = Resources[ResourceIndex];
+
+				if (Resource->GetType() == RRT_Buffer)
+				{
+					const FD3D12Buffer* Buffer = ResourceCast(static_cast<const FRHIBuffer*>(Resource), GPUIndex);
+					AddressesPtr[ResourceIndex] = Buffer->GetGPUVirtualAddress();
+				}
+				else if (Resource->GetType() == RRT_Texture)
+				{
+					unimplemented();
+				}
+#if D3D12_RHI_RAYTRACING
+				else if (Resource->GetType() == RRT_RayTracingGeometry)
+				{
+					const FD3D12RayTracingGeometry* RayTracingGeometry = ResourceCast(static_cast<const FRHIRayTracingGeometry*>(Resource));
+					AddressesPtr[ResourceIndex] = RayTracingGeometry->GetGPUVirtualAddress(GPUIndex);
+				}
+#endif
+				else
+				{
+					checkNoEntry();
+				}
+			}
+		});
 }

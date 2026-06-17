@@ -2,6 +2,8 @@
 
 #include "BaseBehaviors/ClickDragBehavior.h"
 
+#include "InputBehaviorBindingComplexity.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClickDragBehavior)
 
 
@@ -17,6 +19,17 @@ void UClickDragInputBehavior::Initialize(IClickDragBehaviorTarget* TargetIn)
 	this->Target = TargetIn;
 }
 
+FInputCapturePriority UClickDragInputBehavior::GetPriority()
+{
+	const FInputCapturePriority BasePriority = Super::GetPriority();
+	
+	if (UE::ITF::Private::UseInputBindingComplexity())
+	{
+		return BasePriority.ApplyBindingComplexity(Modifiers.GetActiveModifierCount());
+	}
+	
+	return BasePriority;
+}
 
 FInputCaptureRequest UClickDragInputBehavior::WantsCapture(const FInputDeviceState& Input)
 {
@@ -27,6 +40,7 @@ FInputCaptureRequest UClickDragInputBehavior::WantsCapture(const FInputDeviceSta
 		FInputRayHit HitResult = Target->CanBeginClickDragSequence(GetDeviceRay(Input));
 		if (HitResult.bHit)
 		{
+			Modifiers.CacheModifierState(Input);
 			return FInputCaptureRequest::Begin(this, EInputCaptureSide::Any, HitResult.HitDepth);
 		}
 	}

@@ -60,14 +60,6 @@ namespace AudioModulation
 	};
 } // namespace AudioModulation
 
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-UE_TRACE_EVENT_BEGIN_EXTERN(Audio, ModulatingSourceDeactivate)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint32, SourceId)
-	UE_TRACE_EVENT_FIELD(double, Timestamp)
-UE_TRACE_EVENT_END()
-#endif
-
 #if WITH_AUDIOMODULATION
 namespace AudioModulation
 {
@@ -97,6 +89,7 @@ namespace AudioModulation
 
 		/** Deactivates given bus mix */
 		void DeactivateBusMix(const USoundControlBusMix& InBusMix);
+		void DeactivateBusMixByID(const uint32 ID);
 
 		/** Deactivates all bus mixes */
 		void DeactivateAllBusMixes();
@@ -163,8 +156,11 @@ namespace AudioModulation
 		/* Returns whether the given bus Mix is a Global Bus Mix, created using the SetGlobalBusMixValue function. */
 		bool IsBusMixGlobal(FBusMixId InBusMixId) const;
 		
-		/* Create a mix from an array of buses where a supplied default value and associated timing parameters are applied for each bus's stage */
-		USoundControlBusMix* CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime = -1.0f, float ReleaseTime = -1.0f);
+		/* Create a mix from an array of buses where a supplied default value and associated timing parameters are applied for each bus's stage.
+		 * InOuter, when supplied, is used as the new mix's outer object so its lifetime tracks the caller's scope (typically the supplied world);
+		 * the transient package is used otherwise.
+		 */
+		USoundControlBusMix* CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime = -1.0f, float ReleaseTime = -1.0f, UObject* InOuter = nullptr);
 
 		/*
 		 * Commits any changes from a modulator type applied to a UObject definition
@@ -183,8 +179,6 @@ namespace AudioModulation
 
 		/* Runs the provided command on the audio render thread (at the beginning of the ProcessModulators call) */
 		void RunCommandOnProcessingThread(TUniqueFunction<void()> Cmd);
-
-		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 
 		/* Template for register calls that move the modulator settings objects onto the Audio Processing Thread & create proxies.
 		 * If the proxy is already found, adds provided HandleId as reference to given proxy. Does *not* update the proxy with the
@@ -272,9 +266,71 @@ namespace AudioModulation
 
 		Audio::FDeviceId AudioDeviceId = INDEX_NONE;
 
-		// Registered Parameters
-		using FParameterRegistry = TMap<FName, Audio::FModulationParameter>;
-		FParameterRegistry ParameterRegistry;
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+
+		/*
+		* Note: The following mirrors data from Engine/Plugins/Runtime/AudioModulationInsights
+		*
+		* Duplication is required as AudioInsights cannot depend on any engine code
+		* As it must be able to run in standalone (where engine code is not available)
+		* 
+		* Caution: Since this means we no longer have a single source of truth
+		* We must ensure this data is kept in sync
+		*
+		* Intentionally not using the EModulatorType within AudioModulationSystem.cpp:
+		* 1. For the reasons above
+		* 2. To allow inclusion of Control Bus Mixes
+		* 3. To avoid being unintentionally stomped over by future engine changes to EModulatorType
+		*/
+
+		// Mirrors EModulatorTraceType: Engine/Plugins/Runtime/AudioModulationInsights/Source/AudioModulationInsights/Private/AudioModulationDataTypes.h
+		enum class EModulatorTraceType : Audio::FModulatorTypeId
+		{
+			ControlBus,
+			ControlBusMix,
+			Generator,
+			ParameterPatch,
+
+			COUNT
+		};
+
+		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+
+		void UpdateAudioInsightsTraceMessages(const double InElapsed);
+
+		void TraceActivateModulatorMessage(const Audio::FModulatorId InModulatorId,
+			const EModulatorTraceType InModulatorTraceType,
+			const FString& InModulatorName);
+
+		template <typename TModulatorProxy>
+		void TraceUpdateModulatorMessage(const Audio::FModulatorId InModulatorId,
+			const TModulatorProxy& InModulatorProxy,
+			const EModulatorTraceType InModulatorTraceType,
+			TArrayView<const Audio::FModulatorId> InContributingModulatorIds = TArrayView<const Audio::FModulatorId>(),
+			TArrayView<const float> InContributingModulatorValues = TArrayView<const float>());
+
+		void TraceDeactivateModulatorMessage(const Audio::FModulatorId InModulatorId);
+
+		bool bIsAudioModulationInsightsPluginEnabled { false };
+
+		float ModulatorActivePingTimeSec { 0.0f };
+		static constexpr float ModulatorActivePingIntervalTimeSec { 1.0f };
+
+		struct AudioInsightsControlBusMixData
+		{
+			Audio::FModulatorId ControlBusMixId;
+			Audio::FModulatorId ControlBusId;
+			float Value;
+		};
+
+		TArray<Audio::FModulatorId, TInlineAllocator<32>> CurrentlyActiveModulatorIds;
+		TArray<Audio::FModulatorId, TInlineAllocator<32>> PreviouslyActiveModulatorIds;
+		TMap<Audio::FModulatorId, FString> ActiveModulatorPaths;
+		
+		TArray<float, TInlineAllocator<32>> ContributingModulatorValues;
+		TArray<Audio::FModulatorId, TInlineAllocator<32>> ContributingModulatorIds;
+		TArray<AudioInsightsControlBusMixData, TInlineAllocator<32>> ControlBusMixContributingDataContainer;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 #if !UE_BUILD_SHIPPING
 	public:
@@ -336,6 +392,7 @@ namespace AudioModulation
 		void DeactivateAllBusMixes() { }
 		void DeactivateBus(const USoundControlBus& InBus) { }
 		void DeactivateBusMix(const USoundControlBusMix& InBusMix) { }
+		void DeactivateBusMixByID(const uint32 ID) {}
 		void DeactivateGenerator(const USoundModulationGenerator& InGenerator) { }
 
 		Audio::FDeviceId GetAudioDeviceId() const { return 0; }
@@ -349,7 +406,7 @@ namespace AudioModulation
 		void ClearGlobalBusMixValue(const USoundControlBus& InBus, float FadeTime) { }
 		void ClearAllGlobalBusMixValues(float FadeTime) { }
 
-		USoundControlBusMix* CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime = -1.0f, float ReleaseTime = -1.0f) { return nullptr; }
+		USoundControlBusMix* CreateBusMixFromValue(FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime = -1.0f, float ReleaseTime = -1.0f, UObject* InOuter = nullptr) { return nullptr; }
 
 		void ProcessModulators(const double InElapsed) { }
 		void SoloBusMix(const USoundControlBusMix& InBusMix) { }

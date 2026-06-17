@@ -6,7 +6,7 @@
 
 struct ICurveEditorBounds
 {
-	virtual ~ICurveEditorBounds(){}
+	virtual ~ICurveEditorBounds()= default;
 
 	virtual void GetInputBounds(double& OutMin, double& OutMax) const = 0;
 	virtual void SetInputBounds(double InMin, double InMax) = 0;

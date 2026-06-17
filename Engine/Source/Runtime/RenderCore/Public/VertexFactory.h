@@ -152,10 +152,11 @@ enum class EVertexFactoryFlags : uint32
 	DoesNotSupportNullPixelShader         = 1u << 15,
 	SupportsGPUSkinPassThrough            = 1u << 16,
 	SupportsComputeShading                = 1u << 17,
-	SupportsLumenMeshCards                = 1u << 18,
-	SupportsLandscape                     = 1u << 19,
-	IncludesFwdShader                     = 1u << 20,
-	SupportsTriangleSorting               = 1u << 21,
+	SupportsMeshShading                   = 1u << 18,
+	SupportsLumenMeshCards                = 1u << 19,
+	SupportsLandscape                     = 1u << 20,
+	IncludesFwdShader                     = 1u << 21,
+	SupportsTriangleSorting               = 1u << 22,
 };
 ENUM_CLASS_FLAGS(EVertexFactoryFlags);
 
@@ -418,6 +419,7 @@ public:
 	bool SupportsNullPixelShader() const               { return !HasFlags(EVertexFactoryFlags::DoesNotSupportNullPixelShader); }
 	bool SupportsGPUSkinPassThrough() const            { return HasFlags(EVertexFactoryFlags::SupportsGPUSkinPassThrough); }
 	bool SupportsComputeShading() const                { return HasFlags(EVertexFactoryFlags::SupportsComputeShading); }
+	bool SupportsMeshShading() const                   { return HasFlags(EVertexFactoryFlags::SupportsMeshShading); }
 	bool SupportsLumenMeshCards() const                { return HasFlags(EVertexFactoryFlags::SupportsLumenMeshCards); }
 	bool SupportsLandscape() const                     { return HasFlags(EVertexFactoryFlags::SupportsLandscape); }
 	bool IncludesFwdShaderFile() const                 { return HasFlags(EVertexFactoryFlags::IncludesFwdShader); }
@@ -481,13 +483,6 @@ public:
 
 	/** Adds include statements for uniform buffers that this shader type references, and builds a prefix for the shader file with the include statements. */
 	RENDERCORE_API void AddUniformBufferIncludesToEnvironment(FShaderCompilerEnvironment& OutEnvironment, EShaderPlatform Platform) const;
-
-	UE_DEPRECATED(5.5, "GetReferencedUniformBufferNames is deprecated; call GetReferencedUniformBuffers instead.")
-	inline const TSet<const TCHAR*, TStringPointerSetKeyFuncs_DEPRECATED<const TCHAR*>>& GetReferencedUniformBufferNames() const 
-	{
-		static TSet<const TCHAR*, TStringPointerSetKeyFuncs_DEPRECATED<const TCHAR*>> EmptySet;
-		return EmptySet; 
-	};
 
 	const TSet<const FShaderParametersMetadata*>& GetReferencedUniformBuffers() const
 	{
@@ -586,13 +581,13 @@ extern RENDERCORE_API FVertexFactoryType* FindVertexFactoryType(const FHashedNam
 * Templated macro to define a FVertexFactoryType. Can be used for templated Vertex Factories.
 */
 #define IMPLEMENT_TEMPLATE_VERTEX_FACTORY_TYPE(TemplatePrefix, FactoryClass, ShaderFilename, Flags) \
-	PREPROCESSOR_REMOVE_OPTIONAL_PARENS(TemplatePrefix) FVertexFactoryType FactoryClass::StaticType( \
+	UE_REMOVE_OPTIONAL_PARENS(TemplatePrefix) FVertexFactoryType FactoryClass::StaticType( \
 		TEXT(#FactoryClass), \
 		TEXT(ShaderFilename), \
 		Flags, \
 		IMPLEMENT_VERTEX_FACTORY_VTABLE(FactoryClass) \
 		); \
-		PREPROCESSOR_REMOVE_OPTIONAL_PARENS(TemplatePrefix) FVertexFactoryType* FactoryClass::GetType() const { return &StaticType; }
+		UE_REMOVE_OPTIONAL_PARENS(TemplatePrefix) FVertexFactoryType* FactoryClass::GetType() const { return &StaticType; }
 
 /** Encapsulates a dependency on a vertex factory type and saved state from that vertex factory type. */
 class FVertexFactoryTypeDependency
@@ -786,6 +781,14 @@ protected:
 	RENDERCORE_API FVertexElement AccessStreamComponent(const FVertexStreamComponent& Component, uint8 AttributeIndex, EVertexInputStreamType InputStreamType);
 	
 	/**
+	* Initializes the vertex declaration.
+	* @param Elements - The elements of the vertex declaration.
+		*/
+	RENDERCORE_API void InitDeclaration(const FVertexDeclarationElementList& Elements, EVertexInputStreamType StreamType = EVertexInputStreamType::Default);
+
+public:
+
+	/**
 	 * Creates a vertex element for a vertex stream components.  Adds a unique stream index for the vertex buffer used by the component.
 	 * @param Component - The vertex stream component.
 	 * @param AttributeIndex - The attribute index to which the stream component is bound.
@@ -795,20 +798,20 @@ protected:
 	template<typename VertexStreamListType>
 	static FVertexElement AccessStreamComponent(const FVertexStreamComponent& Component, uint8 AttributeIndex, VertexStreamListType& InOutStreams)
 	{
+		uint8 StreamIndex = AddVertexStream(Component, InOutStreams);
+		return FVertexElement(StreamIndex, Component.Offset, Component.Type, AttributeIndex, Component.Stride, EnumHasAnyFlags(EVertexStreamUsage::Instancing, Component.VertexStreamUsage));
+	}
+
+	template<typename VertexStreamListType>
+	static uint8 AddVertexStream(const FVertexStreamComponent& Component, VertexStreamListType& InOutStreams)
+	{
 		FVertexStream VertexStream;
 		VertexStream.VertexBuffer = Component.VertexBuffer;
 		VertexStream.Stride = Component.Stride;
 		VertexStream.Offset = Component.StreamOffset;
 		VertexStream.VertexStreamUsage = Component.VertexStreamUsage;
-		return FVertexElement((uint8)InOutStreams.AddUnique(VertexStream), Component.Offset, Component.Type, AttributeIndex, VertexStream.Stride, EnumHasAnyFlags(EVertexStreamUsage::Instancing, VertexStream.VertexStreamUsage));
+		return (uint8)InOutStreams.AddUnique(VertexStream);
 	}
-
-
-	/**
-	 * Initializes the vertex declaration.
-	 * @param Elements - The elements of the vertex declaration.
-	 */
-	RENDERCORE_API void InitDeclaration(const FVertexDeclarationElementList& Elements, EVertexInputStreamType StreamType = EVertexInputStreamType::Default);
 
 	/**
 	 * Information needed to set a vertex stream.
@@ -832,7 +835,9 @@ protected:
 	};
 
 	typedef TArray<FVertexStream, TInlineAllocator<8> > FVertexStreamList;
-		
+	
+protected:
+
 	/** The vertex streams used to render the factory. */
 	FVertexStreamList Streams;
 	

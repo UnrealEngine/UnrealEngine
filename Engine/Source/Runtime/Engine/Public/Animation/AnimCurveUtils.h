@@ -168,19 +168,18 @@ public:
 	inline static void BuildSorted(TBaseBlendedCurve<CurveAllocatorType, CurveElementType>& OutCurve, int32 InNumElements, NamePredicateType InNamePredicate, ValuePredicateType InValuePredicate, const FCurveFilter* InFilter = nullptr)
 	{
 		CURVE_PROFILE_CYCLE_COUNTER(FCurveUtils_BuildSorted);
-		
-		OutCurve.bSorted = true;
 
 		if(InFilter != nullptr && !InFilter->IsEmpty())
 		{
 			BuildSortedFiltered(OutCurve, InNumElements, InNamePredicate, InValuePredicate, *InFilter);
-			OutCurve.CheckSorted();
 		}
 		else
 		{
 			BuildLinearUnfiltered(OutCurve, InNumElements, InNamePredicate, InValuePredicate);
-			OutCurve.CheckSorted();
 		}
+
+		OutCurve.bSorted = true;
+		OutCurve.CheckSorted();
 	}
 
 	// Helper function for building curves
@@ -309,8 +308,8 @@ public:
 				return InValuePredicate(SortedIndices[InIndex]);
 			};
 			
-			OutCurve.bSorted = true;
 			BuildSortedFiltered(OutCurve, InNumElements, GetSortedName, GetSortedValue, *InFilter);
+			OutCurve.bSorted = true;
 			OutCurve.CheckSorted();
 		}
 		else

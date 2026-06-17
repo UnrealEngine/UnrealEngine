@@ -13,7 +13,7 @@
 #include "Units/Execution/RigUnit_DynamicHierarchy.h"
 #include "Widgets/SRigVMGraphPinNameListValueWidget.h"
 #include "ControlRig.h"
-#include "ControlRigAsset.h"
+#include "ControlRigEditorAsset.h"
 #include "ControlRigShapeNameList.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigCompilerDetails"
@@ -28,10 +28,18 @@ FControlRigShapeSettingsDetails::FControlRigShapeSettingsDetails()
 
 void FControlRigShapeSettingsDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InStructCustomizationUtils)
 {
+	InHeaderRow.NameContent()
+		[
+			InStructPropertyHandle->CreatePropertyNameWidget()
+		];
+}
+
+void FControlRigShapeSettingsDetails::CustomizeChildren(TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& InStructBuilder, IPropertyTypeCustomizationUtils& InStructCustomizationUtils)
+{
 	TArray<UObject*> Objects;
 	InStructPropertyHandle->GetOuterObjects(Objects);
 
-	ControlRigObjects.Reset();
+	TArray<TWeakObjectPtr<UControlRig>> ControlRigObjects;
 
 	// If one of the objects is either a Control Rig or a Control Rig Wrapper, we can generate the combo box for selection
 	// Else, a FName Text Box will be shown (the default property details)
@@ -51,14 +59,6 @@ void FControlRigShapeSettingsDetails::CustomizeHeader(TSharedRef<IPropertyHandle
 		}
 	}
 
-	InHeaderRow.NameContent()
-		[
-			InStructPropertyHandle->CreatePropertyNameWidget()
-		];
-}
-
-void FControlRigShapeSettingsDetails::CustomizeChildren(TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& InStructBuilder, IPropertyTypeCustomizationUtils& InStructCustomizationUtils)
-{
 	if (InStructPropertyHandle->IsValidHandle())
 	{
 		uint32 NumChildren = 0;
@@ -124,9 +124,19 @@ UControlRig* FControlRigShapeSettingsDetails::GetControlRig(UControlRigWrapperOb
 {
 	if (InControlRigWrapperObject)
 	{
+		// Modular Rig module-instance details path: the wrapper's subject is the live UControlRig
+		// directly. Used for BP-independent rigs where variables are stored in a UPropertyBag and
+		// wrapped by FRigModuleInstanceDetails::PerModuleWrappers.
+		if (UControlRig* ModuleSubjectRig = Cast<UControlRig>(InControlRigWrapperObject->GetSubject()))
+		{
+			return ModuleSubjectRig;
+		}
+
+		// RigVM node-editor path: subject is a URigVMUnitNode, resolve to the debugged rig
+		// through the asset interface.
 		if (URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(InControlRigWrapperObject->GetSubject()))
 		{
-			FControlRigAssetInterfacePtr AssetInterface = IControlRigAssetInterface::GetInterfaceOuter(UnitNode);
+			FControlRigAssetInterfacePtr AssetInterface = IControlRigEditorAssetInterface::GetInterfaceOuter(UnitNode);
 			if (AssetInterface)
 			{
 				if (UControlRig* ControlRig = AssetInterface->GetDebuggedControlRig())

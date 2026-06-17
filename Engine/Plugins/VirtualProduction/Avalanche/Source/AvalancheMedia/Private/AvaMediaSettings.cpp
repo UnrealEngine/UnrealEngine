@@ -3,6 +3,7 @@
 #include "AvaMediaSettings.h"
 #include "IAvaMediaModule.h"
 #include "Misc/MessageDialog.h"
+#include "UObject/UnrealType.h"
 
 #define LOCTEXT_NAMESPACE "AvaMediaSettings"
 
@@ -55,15 +56,76 @@ ELogVerbosity::Type UAvaMediaSettings::ToLogVerbosity(EAvaMediaLogVerbosity InAv
 	}
 }
 
+FString UAvaMediaSettings::GenerateLocalPlaybackServerCommandLine() const
+{
+	const FAvaMediaLocalPlaybackServerSettings& Settings = LocalPlaybackServerSettings;
+
+	FString CommandLine;
+	CommandLine += FString::Printf(TEXT("-game -windowed -ResX=%d -ResY=%d -messaging"), Settings.Resolution.X, Settings.Resolution.Y);
+	if (Settings.bEnableLogConsole)
+	{
+		CommandLine += TEXT(" -log");
+	}
+	if (Settings.bDisablePython)
+	{
+		CommandLine += TEXT(" -DisablePython");
+	}
+
+	// Motion Design arguments
+	CommandLine += FString::Printf(TEXT(" -MotionDesignPlaybackServerStart=\"%s\""), *Settings.ServerName);
+	CommandLine += TEXT(" -MotionDesignPlaybackClientSuppress");
+	CommandLine += FString::Printf(TEXT(" -MotionDesignPlaybackServerLogReplication=%s"), ToString(UAvaMediaSettings::ToLogVerbosity(PlaybackServerLogReplicationVerbosity)));
+
+	// Storm Sync arguments
+	CommandLine += TEXT(" -NoStormSyncServerAutoStart");
+
+	if (!Settings.ExtraCommandLineArguments.IsEmpty())
+	{
+		CommandLine += TEXT(" ");
+		CommandLine += Settings.ExtraCommandLineArguments;
+	}
+
+	FString LogCommands;
+	for (const FAvaPlaybackServerLoggingEntry& LoggingEntry : Settings.Logging)
+	{
+		if (!LoggingEntry.Category.IsNone())
+		{
+			LogCommands += FString::Printf(TEXT("%s%s %s"),
+				LogCommands.IsEmpty() ? TEXT("") : TEXT(", "), *LoggingEntry.Category.ToString(),
+				ToString(UAvaMediaSettings::ToLogVerbosity(LoggingEntry.VerbosityLevel)));
+		}
+	}
+
+	if (!LogCommands.IsEmpty())
+	{
+		CommandLine += FString::Printf(TEXT(" -LogCmds=\"%s\""), *LogCommands);
+	}
+	return CommandLine;
+}
+
+void UAvaMediaSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+#if WITH_EDITOR
+	UpdateLocalPlaybackServerCommandLinePreview();
+#endif
+}
+
+void UAvaMediaSettings::PostReloadConfig(FProperty* InPropertyThatWasLoaded)
+{
+	Super::PostReloadConfig(InPropertyThatWasLoaded);
+#if WITH_EDITOR
+	UpdateLocalPlaybackServerCommandLinePreview();
+#endif
+}
+
 #if WITH_EDITOR
 void UAvaMediaSettings::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 
 	// Check if playback client is auto-start.
-	static const FName AutoStartPlaybackClientPropertyName = GET_MEMBER_NAME_CHECKED(UAvaMediaSettings, bAutoStartPlaybackClient);
-
-	if (InPropertyChangedEvent.MemberProperty->GetFName() == AutoStartPlaybackClientPropertyName)
+	if (InPropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UAvaMediaSettings, bAutoStartPlaybackClient))
 	{
 		IAvaMediaModule& AvaMediaModule = IAvaMediaModule::Get();
 		if (bAutoStartPlaybackClient && !AvaMediaModule.IsPlaybackClientStarted())
@@ -87,7 +149,17 @@ void UAvaMediaSettings::PostEditChangeProperty(FPropertyChangedEvent& InProperty
 			}
 		}
 	}
+	// Update user-facing command line string if server settings has changed 
+	else if (InPropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UAvaMediaSettings, LocalPlaybackServerSettings))
+	{
+		UpdateLocalPlaybackServerCommandLinePreview();
+	}
 }
-#endif
+
+void UAvaMediaSettings::UpdateLocalPlaybackServerCommandLinePreview()
+{
+	LocalPlaybackServerCommandLinePreview = GenerateLocalPlaybackServerCommandLine();
+}
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

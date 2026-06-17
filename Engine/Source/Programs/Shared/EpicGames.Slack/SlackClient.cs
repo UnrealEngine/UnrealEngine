@@ -2,13 +2,18 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging;
+using Polly;
+using Polly.Extensions.Http;
 
 namespace EpicGames.Slack
 {
@@ -29,6 +34,24 @@ namespace EpicGames.Slack
 		{
 			Code = code;
 		}
+	}
+
+	/// <summary>
+	/// Specifies how to handle a Slack API error
+	/// </summary>
+	enum SlackErrorBehavior
+	{
+		/// <summary>Throw a SlackException (caller handles logging)</summary>
+		Throw,
+
+		/// <summary>Log at error level, don't throw</summary>
+		LogError,
+
+		/// <summary>Log at warning level, don't throw</summary>
+		LogWarning,
+
+		/// <summary>Don't log, don't throw</summary>
+		Ignore
 	}
 
 	/// <summary>
@@ -68,7 +91,7 @@ namespace EpicGames.Slack
 	/// <summary>
 	/// Wrapper around Slack client functionality
 	/// </summary>
-	public class SlackClient
+	public sealed class SlackClient : IDisposable
 	{
 		class SlackResponse
 		{
@@ -91,56 +114,112 @@ namespace EpicGames.Slack
 		public SlackClient(HttpClient httpClient, ILogger logger)
 		{
 			_httpClient = httpClient;
-
-			_serializerOptions = new JsonSerializerOptions();
-			_serializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
-
+			_serializerOptions = new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 			_logger = logger;
 		}
 
-		static bool ShouldLogError<TResponse>(TResponse response) where TResponse : SlackResponse => !response.Ok;
+		/// <inheritdoc/>
+		public void Dispose()
+		{
+			_httpClient.Dispose();
+		}
+
+		/// <summary>
+		/// Create a Slack client with a retry policy
+		/// </summary>
+		/// <param name="slackToken">Slack token to use</param>
+		/// <param name="logger">Logger</param>
+		[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Polly handler is disposed by HttpClient")]
+		public static SlackClient Create(string? slackToken, ILogger logger)
+		{
+			// Slack has tight rate limiting so respecting their returned retried intervals is useful to avoid TooManyRequests errors
+			Polly.Retry.AsyncRetryPolicy<HttpResponseMessage> retryPolicy = HttpPolicyExtensions
+				.HandleTransientHttpError()
+				.OrResult(r => r.StatusCode == HttpStatusCode.TooManyRequests)
+				.WaitAndRetryAsync(
+					retryCount: 5,
+					sleepDurationProvider: (retryAttempt, outcome, context) =>
+					{
+						if (outcome.Result?.Headers.RetryAfter?.Delta.HasValue == true)
+						{
+							return outcome.Result.Headers.RetryAfter.Delta.Value;
+						}
+						return TimeSpan.FromSeconds(15);
+					},
+					onRetryAsync: (outcome, timespan, retryCount, context) =>
+					{
+						logger.LogInformation("Slack HTTP request to {Uri} was rate limited. Retry {RetryCount}/5. Waiting {WaitTime}s...",
+							outcome.Result.RequestMessage?.RequestUri, retryCount, (int)timespan.TotalSeconds);
+
+						return Task.CompletedTask;
+					}
+				);
+			PolicyHttpMessageHandler pollyHandler = new(retryPolicy) { InnerHandler = new HttpClientHandler() };
+			HttpClient httpClient = new(pollyHandler, true); // SlackClient will dispose this
+			httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {slackToken ?? ""}");
+			return new SlackClient(httpClient, logger);
+		}
+
+		static SlackErrorBehavior GetErrorBehavior<TResponse>(TResponse response) where TResponse : SlackResponse
+		{
+			if (response.Ok)
+			{
+				return SlackErrorBehavior.Ignore;
+			}
+
+			return response.Error switch
+			{
+				"already_reacted" => SlackErrorBehavior.Ignore,
+				"no_reaction" => SlackErrorBehavior.Ignore,
+				"already_in_channel" => SlackErrorBehavior.Ignore,
+				"users_not_found" => SlackErrorBehavior.Ignore,
+				_ => SlackErrorBehavior.Throw
+			};
+		}
 
 		private Task<TResponse> SendRequestAsync<TResponse>(string requestUrl, object request, CancellationToken cancellationToken) where TResponse : SlackResponse
 		{
-			return SendRequestAsync<TResponse>(requestUrl, request, ShouldLogError, cancellationToken);
+			return SendRequestAsync<TResponse>(requestUrl, request, GetErrorBehavior, cancellationToken);
 		}
 
-		private async Task<TResponse> SendRequestAsync<TResponse>(string requestUrl, object request, Func<TResponse, bool> shouldLogError, CancellationToken cancellationToken) where TResponse : SlackResponse
+		private async Task<TResponse> SendRequestAsync<TResponse>(string requestUrl, object request, Func<TResponse, SlackErrorBehavior> getErrorBehavior, CancellationToken cancellationToken) where TResponse : SlackResponse
 		{
-			using (HttpRequestMessage sendMessageRequest = new HttpRequestMessage(HttpMethod.Post, requestUrl))
-			{
-				string requestJson = JsonSerializer.Serialize(request, _serializerOptions);
-				using (StringContent messageContent = new StringContent(requestJson, Encoding.UTF8, "application/json"))
-				{
-					sendMessageRequest.Content = messageContent;
-					return await SendRequestAsync<TResponse>(sendMessageRequest, requestJson, shouldLogError, cancellationToken);
-				}
-			}
+			using HttpRequestMessage sendMessageRequest = new(HttpMethod.Post, requestUrl);
+			string requestJson = JsonSerializer.Serialize(request, _serializerOptions);
+			using StringContent messageContent = new(requestJson, Encoding.UTF8, "application/json");
+			sendMessageRequest.Content = messageContent;
+			return await SendRequestAsync<TResponse>(sendMessageRequest, requestJson, getErrorBehavior, cancellationToken);
 		}
 
 		private Task<TResponse> SendRequestAsync<TResponse>(HttpRequestMessage request, string requestJson, CancellationToken cancellationToken) where TResponse : SlackResponse
 		{
-			return SendRequestAsync<TResponse>(request, requestJson, ShouldLogError, cancellationToken);
+			return SendRequestAsync<TResponse>(request, requestJson, GetErrorBehavior, cancellationToken);
 		}
 
-		private async Task<TResponse> SendRequestAsync<TResponse>(HttpRequestMessage request, string requestJson, Func<TResponse, bool> shouldLogError, CancellationToken cancellationToken) where TResponse : SlackResponse
+		private async Task<TResponse> SendRequestAsync<TResponse>(HttpRequestMessage request, string requestJson, Func<TResponse, SlackErrorBehavior> getErrorBehavior, CancellationToken cancellationToken) where TResponse : SlackResponse
 		{
 			HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken);
 			byte[] responseBytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
 
 			TResponse responseObject = JsonSerializer.Deserialize<TResponse>(responseBytes)!;
-			if (shouldLogError(responseObject))
+			SlackErrorBehavior behavior = getErrorBehavior(responseObject);
+
+			switch (behavior)
 			{
-				try
-				{
+				case SlackErrorBehavior.Throw:
 					throw new SlackException(responseObject.Error ?? "unknown");
-				}
-				catch (Exception ex)
-				{
-					_logger.LogWarning(ex, "Failed to send Slack message to {Url} ({Error}). Request: {Request}. Response: {Response}", request.RequestUri, responseObject.Error, requestJson, Encoding.UTF8.GetString(responseBytes));
-					throw;
-				}
+				case SlackErrorBehavior.Ignore:
+					break;
+				case SlackErrorBehavior.LogError:
+				case SlackErrorBehavior.LogWarning:
+					LogLevel level = behavior == SlackErrorBehavior.LogError ? LogLevel.Error : LogLevel.Warning;
+					_logger.Log(level, new SlackException(responseObject.Error ?? "unknown"), "Slack request to {Url} failed ({Error}). Request: {Request}. Response: {Response}",
+						request.RequestUri, responseObject.Error, requestJson, Encoding.UTF8.GetString(responseBytes));
+					break;
+				default:
+					throw new InvalidOperationException($"Unhandled error behavior: {behavior}");
 			}
+
 			return responseObject;
 		}
 
@@ -254,7 +333,7 @@ namespace EpicGames.Slack
 
 		async Task<SlackMessageId> PostOrUpdateMessageAsync(string recipient, string? ts, string? threadTs, SlackMessage message, bool replyBroadcast, CancellationToken cancellationToken)
 		{
-			PostMessageRequest request = new PostMessageRequest();
+			PostMessageRequest request = new();
 			request.Channel = recipient;
 			request.Ts = String.IsNullOrEmpty(ts) ? null : ts;
 			request.ThreadTs = String.IsNullOrEmpty(threadTs) ? null : threadTs;
@@ -315,7 +394,7 @@ namespace EpicGames.Slack
 		public async Task<string> GetPermalinkAsync(SlackMessageId id, CancellationToken cancellationToken = default)
 		{
 			string requestUrl = $"{GetPermalinkUrl}?channel={id.Channel}&message_ts={id.Ts}";
-			using (HttpRequestMessage sendMessageRequest = new HttpRequestMessage(HttpMethod.Get, requestUrl))
+			using (HttpRequestMessage sendMessageRequest = new(HttpMethod.Get, requestUrl))
 			{
 				GetPermalinkResponse response = await SendRequestAsync<GetPermalinkResponse>(sendMessageRequest, "", cancellationToken);
 				if (!response.Ok || response.Permalink == null)
@@ -345,6 +424,16 @@ namespace EpicGames.Slack
 			public string? Name { get; set; }
 		}
 
+		static SlackErrorBehavior GetReactionErrorBehavior<TResponse>(TResponse response) where TResponse : SlackResponse
+		{
+			if (response.Error == "not_in_channel")
+			{
+				return SlackErrorBehavior.LogWarning;
+			}
+
+			return GetErrorBehavior(response);
+		}
+
 		/// <summary>
 		/// Adds a reaction to a posted message
 		/// </summary>
@@ -353,14 +442,12 @@ namespace EpicGames.Slack
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task AddReactionAsync(SlackMessageId messageId, string name, CancellationToken cancellationToken = default)
 		{
-			ReactionMessage message = new ReactionMessage();
+			ReactionMessage message = new();
 			message.Channel = messageId.Channel;
 			message.Ts = messageId.Ts;
 			message.Name = name;
 
-			static bool ShouldLogError(SlackResponse response) => !response.Ok && !String.Equals(response.Error, "already_reacted", StringComparison.Ordinal);
-
-			await SendRequestAsync<SlackResponse>(AddReactionUrl, message, ShouldLogError, cancellationToken);
+			await SendRequestAsync<SlackResponse>(AddReactionUrl, message, GetReactionErrorBehavior, cancellationToken);
 		}
 
 		/// <summary>
@@ -371,14 +458,12 @@ namespace EpicGames.Slack
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task RemoveReactionAsync(SlackMessageId messageId, string name, CancellationToken cancellationToken = default)
 		{
-			ReactionMessage message = new ReactionMessage();
+			ReactionMessage message = new();
 			message.Channel = messageId.Channel;
 			message.Ts = messageId.Ts;
 			message.Name = name;
 
-			static bool ShouldLogError(SlackResponse response) => !response.Ok && !String.Equals(response.Error, "no_reaction", StringComparison.Ordinal);
-
-			await SendRequestAsync<SlackResponse>(RemoveReactionUrl, message, ShouldLogError, cancellationToken);
+			await SendRequestAsync<SlackResponse>(RemoveReactionUrl, message, GetReactionErrorBehavior, cancellationToken);
 		}
 
 		#endregion
@@ -386,6 +471,7 @@ namespace EpicGames.Slack
 		#region Conversations
 
 		const string ConversationsInviteUrl = "https://slack.com/api/conversations.invite";
+		const string ConversationsOpenUrl = "https://slack.com/api/conversations.open";
 
 		class InviteMessage
 		{
@@ -396,13 +482,31 @@ namespace EpicGames.Slack
 			public string? Users { get; set; } // Comma separated list of ids
 		}
 
+		class OpenDirectMessage
+		{
+			[JsonPropertyName("users")]
+			public string? Users { get; set; } // Comma separated list of ids
+		}
+
+		class GetChannelResponse : SlackResponse
+		{
+			[JsonPropertyName("channel")]
+			public SlackChannelObject? Channel { get; set; }
+		}
+
+		class SlackChannelObject
+		{
+			[JsonPropertyName("id")]
+			public string Id { get; set; } = String.Empty;
+		}
+
 		/// <summary>
 		/// Invite a user to a channel
 		/// </summary>
 		/// <param name="channel">Channel identifier to invite the user to</param>
 		/// <param name="userId">The user id</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public Task InviteUserAsync(string channel, string userId, CancellationToken cancellationToken = default) => InviteUsersAsync(channel, new[] { userId }, cancellationToken);
+		public Task InviteUserAsync(string channel, string userId, CancellationToken cancellationToken = default) => InviteUsersAsync(channel, [userId], cancellationToken);
 
 		/// <summary>
 		/// Invite a set of users to a channel
@@ -412,13 +516,11 @@ namespace EpicGames.Slack
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task InviteUsersAsync(string channel, IEnumerable<string> userIds, CancellationToken cancellationToken = default)
 		{
-			InviteMessage message = new InviteMessage();
+			InviteMessage message = new();
 			message.Channel = channel;
 			message.Users = String.Join(",", userIds);
 
-			static bool ShouldLogError(SlackResponse response) => !response.Ok && !String.Equals(response.Error, "already_in_channel", StringComparison.Ordinal);
-
-			await SendRequestAsync<SlackResponse>(ConversationsInviteUrl, message, ShouldLogError, cancellationToken);
+			await SendRequestAsync<SlackResponse>(ConversationsInviteUrl, message, cancellationToken);
 		}
 
 		/// <summary>
@@ -429,13 +531,12 @@ namespace EpicGames.Slack
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task<string?> TryInviteUsersAsync(string channel, IEnumerable<string> userIds, CancellationToken cancellationToken = default)
 		{
-			InviteMessage message = new InviteMessage();
+			InviteMessage message = new();
 			message.Channel = channel;
 			message.Users = String.Join(",", userIds);
 
-			static bool ShouldLogError(SlackResponse response) => false;
-
-			SlackResponse response = await SendRequestAsync<SlackResponse>(ConversationsInviteUrl, message, ShouldLogError, cancellationToken);
+			static SlackErrorBehavior IgnoreAllErrors(SlackResponse response) => SlackErrorBehavior.Ignore;
+			SlackResponse response = await SendRequestAsync<SlackResponse>(ConversationsInviteUrl, message, IgnoreAllErrors, cancellationToken);
 			return response.Ok ? null : response.Error;
 		}
 
@@ -451,9 +552,27 @@ namespace EpicGames.Slack
 		{
 			object message = new { channel_id = channel, user_ids = String.Join(",", userIds) };
 
-			static bool ShouldLogError(SlackResponse response) => !response.Ok && !String.Equals(response.Error, "already_in_channel", StringComparison.Ordinal);
+			await SendRequestAsync<SlackResponse>(AdminConversationsInviteUrl, message, cancellationToken);
+		}
 
-			await SendRequestAsync<SlackResponse>(AdminConversationsInviteUrl, message, ShouldLogError, cancellationToken);
+		/// <summary>
+		/// Open a direct message with multiple users
+		/// </summary>
+		/// <param name="userIds">The list of user ids</param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public async Task <string?> OpenDirectMessageAsync(IEnumerable<string> userIds, CancellationToken cancellationToken = default)
+		{
+			OpenDirectMessage message = new();
+			message.Users = String.Join(",", userIds);
+
+			GetChannelResponse response = await SendRequestAsync<GetChannelResponse>(ConversationsOpenUrl, message, cancellationToken);
+			if (response.Channel is null)
+			{
+				return null;
+			}
+
+			return response.Channel.Id;
 		}
 
 		#endregion
@@ -477,11 +596,13 @@ namespace EpicGames.Slack
 		/// <returns>User profile</returns>
 		public async Task<SlackUser> GetUserAsync(string userId, CancellationToken cancellationToken = default)
 		{
-			using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, $"{UsersInfoUrl}?user={userId}"))
+			using HttpRequestMessage request = new (HttpMethod.Post, $"{UsersInfoUrl}?user={userId}");
+			UserResponse response = await SendRequestAsync<UserResponse>(request, "", cancellationToken);
+			if (!response.Ok || response.User == null)
 			{
-				UserResponse response = await SendRequestAsync<UserResponse>(request, "", ShouldLogError, cancellationToken);
-				return response.User!;
+				throw new SlackException(response.Error ?? "unknown");
 			}
+			return response.User;
 		}
 
 		/// <summary>
@@ -494,19 +615,15 @@ namespace EpicGames.Slack
 		{
 			try
 			{
-				using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, $"{UsersLookupByEmailUrl}?email={email}"))
-				{
-					static bool ShouldLogError(UserResponse response) => !response.Ok && !String.Equals(response.Error, "users_not_found", StringComparison.Ordinal);
-
-					UserResponse response = await SendRequestAsync<UserResponse>(request, "", ShouldLogError, cancellationToken);
-					return response.User;
-				}
+				using HttpRequestMessage request = new (HttpMethod.Post, $"{UsersLookupByEmailUrl}?email={email}");
+				UserResponse response = await SendRequestAsync<UserResponse>(request, "", cancellationToken);
+				return response.User;
 			}
 			catch (Exception ex)
 			{
 				_logger.LogWarning(ex, "Failed to get Slack user email {Url} ({Error})", $"{UsersLookupByEmailUrl}?email={email}", ex.Message);
 				return null;
-			} 
+			}
 		}
 
 		#endregion
@@ -532,7 +649,7 @@ namespace EpicGames.Slack
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task OpenViewAsync(string triggerId, SlackView view, CancellationToken cancellationToken = default)
 		{
-			ViewsOpenRequest request = new ViewsOpenRequest();
+			ViewsOpenRequest request = new();
 			request.TriggerId = triggerId;
 			request.View = view;
 			await SendRequestAsync<PostMessageResponse>(ViewsOpenUrl, request, cancellationToken);

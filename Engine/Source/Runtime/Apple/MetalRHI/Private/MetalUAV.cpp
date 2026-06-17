@@ -2,6 +2,7 @@
 
 
 #include "MetalRHIPrivate.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalDynamicRHI.h"
 #include "MetalRHIContext.h"
 #include "MetalRHIStagingBuffer.h"
@@ -10,6 +11,13 @@
 #include "ClearReplacementShaders.h"
 #include "MetalTransitionData.h"
 #include "MetalBindlessDescriptors.h"
+
+static int32 GMetalUseEventForGPUFence = 1;
+static FAutoConsoleVariableRef CVarMetalUseEventForGPUFence(
+	TEXT("rhi.Metal.UseEventForGPUFence"),
+	GMetalUseEventForGPUFence,
+	TEXT("When enabled use an Event to signal GPUFence completion to save splitting command buffers default: on"));
+
 
 void FMetalViewableResource::UpdateLinkedViews(FMetalRHICommandContext* Context)
 {
@@ -132,30 +140,6 @@ FMetalViewableResource* FMetalShaderResourceView::GetBaseResource() const
 	return IsBuffer()
 		? static_cast<FMetalViewableResource*>(ResourceCast(GetBuffer()))
 		: static_cast<FMetalViewableResource*>(ResourceCast(GetTexture()));
-}
-
-// When using MSC Texture2D is mapped to Texture2DArray, the same with multisample and cube
-void ModifyTextureTypeForBindless(MTL::TextureType & TextureType)
-{
-	switch (TextureType)
-	{
-		case MTL::TextureType1D:
-		case MTL::TextureType2D:
-			TextureType = MTL::TextureType2DArray;
-			break;
-
-		//case mtlpp::TextureType::Texture1DMultisample:
-		case MTL::TextureType2DMultisample:
-			TextureType = MTL::TextureType2DMultisampleArray;
-			break;
-
-		case MTL::TextureTypeCube:
-			TextureType =  MTL::TextureTypeCubeArray;
-			break;
-
-		default:
-			break;
-	}
 }
 
 MTL::TextureType UAVDimensionToMetalTextureType(FRHIViewDesc::EDimension Dimension)
@@ -331,11 +315,7 @@ void FMetalShaderResourceView::UpdateView(FMetalRHICommandContext* Context, cons
                 TextureType = SRVDimensionToMetalTextureType(Device, Info.Dimension);
             }
 			
-			if(bIsBindless)
-			{
-				ModifyTextureTypeForBindless(TextureType);
-			}
-			else
+			if(!bIsBindless)
 			{
 				// We don't support Texture2DArray with atomic compatible so
 				// ensure we are creating a view on a Texture2D with the correct size
@@ -397,7 +377,10 @@ FMetalUnorderedAccessView::FMetalUnorderedAccessView(FMetalDevice& InDevice, FRH
 		UpdateView(&Context, true);
 	});
 	
-	RHICmdList.RHIThreadFence(true);
+	if (RHICmdList.IsTopOfPipe())
+	{
+		RHICmdList.RHIThreadFence(true);
+	}
 }
 
 FMetalUnorderedAccessView::~FMetalUnorderedAccessView()
@@ -551,11 +534,7 @@ void FMetalUnorderedAccessView::UpdateView(FMetalRHICommandContext* Context, con
             
             TextureType = UAVDimensionToMetalTextureType(Info.Dimension);
             
-			if(bIsBindless)
-			{
-				ModifyTextureTypeForBindless(TextureType);
-			}
-			else
+			if(!bIsBindless)
 			{
 				// Metal doesn't support atomic Texture2DArray
 				if(bIsAtomicCompatible && Info.Dimension == FRHIViewDesc::EDimension::Texture2DArray)
@@ -758,34 +737,67 @@ void FMetalRHICommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI
     CopyFromBufferToBuffer(SourceBuffer->GetCurrentBuffer(), Offset, ReadbackBuffer, 0, NumBytes);
 }
 
-FMetalGPUFence::FMetalGPUFence(FName InName)
-	: FRHIGPUFence(InName)
+FMetalGPUFence::FMetalGPUFence(FMetalDevice& InDevice, FName InName)
+	: FRHIGPUFence(InName),
+	  Device(&InDevice)
 {
+	if(GMetalUseEventForGPUFence)
+	{
+		SharedEvent = Device->CreateSharedEvent();
+	}
+}
+
+FMetalGPUFence::~FMetalGPUFence()
+{
+	if(GMetalUseEventForGPUFence)
+	{
+		FMetalDynamicRHI::Get().DeferredDelete([Event=SharedEvent]{});
+	}
 }
 
 void FMetalGPUFence::Clear()
 {
 	SyncPoint = nullptr;
+
+	if(GMetalUseEventForGPUFence)
+	{
+		FMetalDynamicRHI::Get().DeferredDelete([Event=SharedEvent]{});
+		SharedEvent = Device->CreateSharedEvent();
+	}
 }
 
 bool FMetalGPUFence::Poll() const
 {
 	bool bHasAnySyncPoint = false;
 	
-	if (!SyncPoint || !SyncPoint->IsComplete())
+	if (SyncPoint && SyncPoint->IsComplete())
 	{
-		return false;
+		return true;
 	}
 	
-	return true;
+	if (SharedEvent && SharedEvent->signaledValue() > 0)
+	{
+		return true;
+	}
+		
+	return false;
 }
 
 void FMetalGPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
 {
-	if (SyncPoint && !SyncPoint->IsComplete())
+	if(!Poll())
 	{
-		SyncPoint->Wait();
-	}
+		bool bSuccess = false;
+		if (SharedEvent)
+		{
+			static const uint64_t FENCE_EVENT_WAIT_TIMEOUT = 1000000;
+			bSuccess = SharedEvent->waitUntilSignaledValue(1, FENCE_EVENT_WAIT_TIMEOUT);
+		}
+		if(!bSuccess && SyncPoint)
+		{
+			SyncPoint->Wait();
+		}
+	}	
 }
 
 void FMetalDynamicRHI::RHIWriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList, FRHIGPUFence* FenceRHI)
@@ -794,14 +806,26 @@ void FMetalDynamicRHI::RHIWriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdLis
 	check(Fence);
 
 	checkf(Fence->SyncPoint == nullptr, TEXT("The fence for the current GPU node has already been issued."));
-	Fence->SyncPoint = FMetalSyncPoint::Create(EMetalSyncPointType::GPUAndCPU);
+	
+	if(!Fence->SharedEvent)
+	{
+		Fence->SyncPoint = FMetalSyncPoint::Create(EMetalSyncPointType::GPUAndCPU);
+	}
 
 	Fence->NumPendingWriteCommands.Increment();
 	RHICmdList.EnqueueLambda([Fence, SyncPoint = Fence->SyncPoint](FRHICommandListBase& CmdList)
 	{
 		FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(CmdList);
-		Context.SignalSyncPoint(SyncPoint);
-
+		
+		if(Fence->SharedEvent)
+		{
+			Context.SignalSharedEvent(Fence->SharedEvent, 1);
+		}
+		else
+		{
+			Context.SignalSyncPoint(SyncPoint);
+		}
+		
 		Fence->NumPendingWriteCommands.Decrement();
 	});
 }
@@ -814,5 +838,5 @@ void FMetalRHICommandContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
 FGPUFenceRHIRef FMetalDynamicRHI::RHICreateGPUFence(const FName &Name)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
-	return new FMetalGPUFence(Name);
+	return new FMetalGPUFence(*Device, Name);
 }

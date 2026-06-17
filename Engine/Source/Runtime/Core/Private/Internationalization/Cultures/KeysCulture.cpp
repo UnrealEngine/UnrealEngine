@@ -11,7 +11,7 @@ FKeysCulture::FKeysCulture(const FCultureRef& InInvariantCulture)
 
 const FString& FKeysCulture::StaticGetName()
 {
-	static const FString KeysCultureName = TEXT("keys");
+	static const FString KeysCultureName = "keys";
 	return KeysCultureName;
 }
 

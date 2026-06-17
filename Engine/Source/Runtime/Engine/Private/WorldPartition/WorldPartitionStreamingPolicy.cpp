@@ -23,6 +23,7 @@
 #include "WorldPartition/WorldPartitionReplay.h"
 #include "WorldPartition/WorldPartitionDebugHelper.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
+#include "WorldPartition/WorldPartitionStreamingTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionStreamingPolicy)
 
@@ -118,15 +119,8 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingSources(bool bCanOptimizeUpd
 	const uint32 NewUpdateStreamingSourcesHash = WorldPartitionSubsystem->GetStreamingSourcesHash();
 	if (bCanOptimizeUpdate && (UpdateStreamingSourcesHash == NewUpdateStreamingSourcesHash))
 	{
-		TArray<FWorldPartitionStreamingSource> LocalStreamingSources;
-		WorldPartitionSubsystem->GetStreamingSources(WorldPartition, LocalStreamingSources);
-		check(LocalStreamingSources.Num() == CurrentState.StreamingSources.Num());
-		const FTransform WorldToLocal = WorldPartition->GetInstanceTransform().Inverse();
-		for (int32 i=0; i<LocalStreamingSources.Num(); i++)
-		{
-			check(CurrentState.StreamingSources[i].Name == LocalStreamingSources[i].Name);
-			CurrentState.StreamingSources[i].Velocity = WorldToLocal.TransformVector(LocalStreamingSources[i].Velocity);
-		}
+		// Streaming Source Hash doesn't take velocity into account, we still need to update the streaming sources velocity
+		WorldPartitionSubsystem->UpdateStreamingSourcesVelocity(WorldPartition, CurrentState.StreamingSources);
 		return;
 	}
 
@@ -190,6 +184,10 @@ uint32 UWorldPartitionStreamingPolicy::ComputeUpdateStreamingHash(bool bCanOptim
 		{
 			HashBuilder << GetWorld()->GetSubsystem<UWorldPartitionSubsystem>()->GetServerClientsVisibleLevelsHash();
 		}
+
+#if WITH_EDITOR
+		HashBuilder << GetWorld()->GetSubsystem<UWorldPartitionSubsystem>()->GetDynamicLoadingRangeScales().LinearScale;
+#endif // WITH_EDITOR
 
 		return HashBuilder.GetHash();
 	}
@@ -258,7 +256,7 @@ const TSet<FName>& UWorldPartitionStreamingPolicy::GetServerDisallowedStreamingO
 				{
 					if (const UDataLayerInstance* DataLayerInstance = DataLayerManager->GetDataLayerInstanceFromAssetName(FName(DataLayerAssetName)))
 					{
-						ServerDisallowStreamingOutDataLayers.Add(DataLayerInstance->GetDataLayerFName());
+						ServerDisallowStreamingOutDataLayers.Add(DataLayerInstance->GetFName());
 					}
 				}
 			}
@@ -400,7 +398,11 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingStateInternal(const FUpdateS
 	check(InParams.FrameAnalysePerformanceCells.IsEmpty());
 	check(OutTargetState.IsEmpty());
 
-	FWorldPartitionStreamingContext Context(InParams.DataLayersLogicOperator, InParams.GetWorldDataLayersEffectiveStates(), InParams.PolicyUpdateStreamingStateEpoch);
+	FWorldPartitionStreamingContext Context(InParams.DataLayersLogicOperator, InParams.GetWorldDataLayersEffectiveStates(), InParams.PolicyUpdateStreamingStateEpoch
+#if WITH_EDITOR
+		, InParams.DynamicLoadingRangeScales
+#endif // WITH_EDITOR
+	);
 
 	ON_SCOPE_EXIT
 	{
@@ -526,7 +528,7 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingStateInternal(const FUpdateS
 			{
 				if (ServerClientsVisibleLevelNames.Contains(Level->GetPackage()->GetFName()))
 				{
-					UE_CLOG(OutTargetState.bUpdateServerEpoch, LogWorldPartition, Verbose, TEXT("Server epoch update delayed by client visibility"));
+					UE_CLOGF(OutTargetState.bUpdateServerEpoch, LogWorldPartition, Verbose, "Server epoch update delayed by client visibility");
 					OutTargetState.bUpdateServerEpoch = false;
 					return true;
 				}
@@ -644,17 +646,26 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingStateInternal(const FUpdateS
 	UE_SUPPRESS(LogWorldPartition, Verbose,
 	if ((InParams.bIsStreamingInEnabled && (OutTargetState.ToActivateCells.Num() > 0 || OutTargetState.ToLoadCells.Num() > 0)) || OutTargetState.ToUnloadCells.Num() > 0)
 	{
-		UE_LOG(LogWorldPartition, Verbose, TEXT("UWorldPartitionStreamingPolicy: CellsToActivate(%d), CellsToLoad(%d), CellsToUnload(%d)"), OutTargetState.ToActivateCells.Num(), OutTargetState.ToLoadCells.Num(), OutTargetState.ToUnloadCells.Num());
+		UE_LOGF(LogWorldPartition, Verbose, "UWorldPartitionStreamingPolicy: CellsToActivate(%d), CellsToLoad(%d), CellsToUnload(%d)", OutTargetState.ToActivateCells.Num(), OutTargetState.ToLoadCells.Num(), OutTargetState.ToUnloadCells.Num());
 		for (int i = 0; i < InParams.CurrentState.StreamingSources.Num(); ++i)
 		{
 			FVector ViewLocation = InParams.WorldPartitionInstanceTransform.TransformPosition(InParams.CurrentState.StreamingSources[i].Location);
 			FRotator ViewRotation = InParams.WorldPartitionInstanceTransform.TransformRotation(InParams.CurrentState.StreamingSources[i].Rotation.Quaternion()).Rotator();
-			UE_LOG(LogWorldPartition, Verbose, TEXT("UWorldPartitionStreamingPolicy: Sources[%d] = %s,%s"), i, *ViewLocation.ToString(), *ViewRotation.ToString());
+			UE_LOGF(LogWorldPartition, Verbose, "UWorldPartitionStreamingPolicy: Sources[%d] = %ls,%ls", i, *ViewLocation.ToString(), *ViewRotation.ToString());
 		}
 	});
 
-#if !UE_BUILD_SHIPPING
-	UWorldPartitionStreamingPolicy::UpdateDebugCellsStreamingPriority(InParams.FrameActivateCells, InParams.FrameLoadCells, InParams.bShouldMergeStreamingSourceInfo);
+#if !UE_BUILD_SHIPPING || UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+	{
+		TArray<TPair<FGuid, float>>* PriorityTraceData = nullptr;
+	#if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+		if (InParams.bShouldTraceContainerPriorities)
+		{
+			PriorityTraceData = &OutTargetState.DeferredPriorityTraceData;
+		}
+	#endif
+		UWorldPartitionStreamingPolicy::UpdateDebugCellsStreamingPriority(InParams.FrameActivateCells, InParams.FrameLoadCells, InParams.bShouldMergeStreamingSourceInfo, PriorityTraceData);
+	}
 #endif
 
 	if (InParams.RuntimeHash)
@@ -718,7 +729,7 @@ void UWorldPartitionStreamingPolicy::PostUpdateStreamingStateInternal_GameThread
 		{
 			ServerStreamingStateEpoch = WorldPartition->GetStreamingStateEpoch();
 			ServerStreamingEnabledEpoch = ComputeServerStreamingEnabledEpoch();
-			UE_LOG(LogWorldPartition, Verbose, TEXT("Server epoch updated"));
+			UE_LOGF(LogWorldPartition, Verbose, "Server epoch updated");
 		}
 		else
 		{
@@ -730,6 +741,9 @@ void UWorldPartitionStreamingPolicy::PostUpdateStreamingStateInternal_GameThread
 
 	// Evaluate streaming performance based on cells that should be activated
 	UpdateStreamingPerformance(InOutTargetState.StreamingPerformance, InOutTargetState.bBlockOnSlowStreaming);
+
+	// Emit deferred priority trace data (captured during UpdateStreamingStateInternal)
+	UE_TRACE_WP_STREAMING_CONTAINER_PRIORITIES(GetWorld(), InOutTargetState.DeferredPriorityTraceData);
 }
 
 void UWorldPartitionStreamingPolicy::OnPreChangeStreamingContent()
@@ -792,19 +806,23 @@ void UWorldPartitionStreamingPolicy::OnStreamingStateUpdated()
 			AsyncUpdateStreamingStateTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [InputParams = MoveTemp(InputParams), this]()
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(STAT_WorldPartitionStreamingPolicy_AsyncUpdateStreamingState);
+				
+				FGCScopeGuard GCGuard;
 				UWorldPartitionStreamingPolicy::UpdateStreamingStateInternal(InputParams, AsyncTaskTargetState);
+
 			}, UE::Tasks::ETaskPriority::Normal);
 			AsyncUpdateTaskState = EAsyncUpdateTaskState::Started;
 		}
 	}
 }
 
-#if !UE_BUILD_SHIPPING
-void UWorldPartitionStreamingPolicy::UpdateDebugCellsStreamingPriority(const TSet<const UWorldPartitionRuntimeCell*>& InActivateStreamingCells, const TSet<const UWorldPartitionRuntimeCell*>& InLoadStreamingCells, bool bInShouldMergeStreamingSourceInfo)
+#if !UE_BUILD_SHIPPING || UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+void UWorldPartitionStreamingPolicy::UpdateDebugCellsStreamingPriority(const TSet<const UWorldPartitionRuntimeCell*>& InActivateStreamingCells, const TSet<const UWorldPartitionRuntimeCell*>& InLoadStreamingCells, bool bInShouldMergeStreamingSourceInfo, TArray<TPair<FGuid, float>>* OutTraceData)
 {
 	// @todo_ow: This code generates debug priority values local to this partitioned world.
 	// To properly support multiple partitioned worlds, move the sorting pass and the priority update in the WorldPartitionSubsystem.
-	if (FWorldPartitionDebugHelper::IsRuntimeSpatialHashCellStreamingPriorityShown())
+	const bool bIsDebugStreamingPriorityShown = FWorldPartitionDebugHelper::IsRuntimeSpatialHashCellStreamingPriorityShown();
+	if (bIsDebugStreamingPriorityShown || OutTraceData)
 	{
 		TArray<const UWorldPartitionRuntimeCell*> Cells = InActivateStreamingCells.Array();
 		Cells.Append(InLoadStreamingCells.Array());
@@ -824,10 +842,24 @@ void UWorldPartitionStreamingPolicy::UpdateDebugCellsStreamingPriority(const TSe
 		}
 
 		const int32 CellCount = Cells.Num();
+		if (OutTraceData)
+		{
+			OutTraceData->Reset();
+			OutTraceData->Reserve(CellCount);
+		}
+
 		int32 CellPrio = 0;
 		for (const UWorldPartitionRuntimeCell* SortedCell : Cells)
 		{
-			const_cast<UWorldPartitionRuntimeCell*>(SortedCell)->SetDebugStreamingPriority(float(CellPrio++) / CellCount);
+			const float NormalizedPriority = float(CellPrio++) / CellCount;
+			if (bIsDebugStreamingPriorityShown)
+			{
+				const_cast<UWorldPartitionRuntimeCell*>(SortedCell)->SetDebugStreamingPriority(NormalizedPriority);
+			}
+			if (OutTraceData)
+			{
+				OutTraceData->Emplace(SortedCell->GetGuid(), NormalizedPriority);
+			}
 		}
 	}
 }
@@ -851,7 +883,7 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingPerformance(EWorldPartitionS
 	{
 		if (CurrentStreamingPerformance != NewStreamingPerformance)
 		{
-			UE_LOG(LogWorldPartition, Log, TEXT("Streaming performance changed: %s -> %s"),
+			UE_LOGF(LogWorldPartition, Log, "Streaming performance changed: %ls -> %ls",
 				*StaticEnum<EWorldPartitionStreamingPerformance>()->GetDisplayNameTextByValue((int64)CurrentStreamingPerformance).ToString(),
 				*StaticEnum<EWorldPartitionStreamingPerformance>()->GetDisplayNameTextByValue((int64)NewStreamingPerformance).ToString());
 
@@ -972,7 +1004,7 @@ void UWorldPartitionStreamingPolicy::SetCellStateToLoaded(const UWorldPartitionR
 
 	if (bLoadCell)
 	{
-		UE_LOG(LogWorldPartition, Verbose, TEXT("UWorldPartitionStreamingPolicy::SetCellStateToLoaded %s"), *InCell->GetName());
+		UE_LOGF(LogWorldPartition, Verbose, "UWorldPartitionStreamingPolicy::SetCellStateToLoaded %ls", *InCell->GetName());
 		CurrentState.LoadedCells.Add(InCell);
 		++ProcessedToLoadCells;
 	}
@@ -1004,7 +1036,7 @@ void UWorldPartitionStreamingPolicy::SetCellStateToActivated(const UWorldPartiti
 
 	if (bActivateCell)
 	{
-		UE_LOG(LogWorldPartition, Verbose, TEXT("UWorldPartitionStreamingPolicy::SetCellStateToActivated %s"), *InCell->GetName());
+		UE_LOGF(LogWorldPartition, Verbose, "UWorldPartitionStreamingPolicy::SetCellStateToActivated %ls", *InCell->GetName());
 		CurrentState.ActivatedCells.Add(InCell);
 		InCell->Activate();
 		++ProcessedToActivateCells;
@@ -1019,7 +1051,7 @@ void UWorldPartitionStreamingPolicy::SetCellsStateToUnloaded(const TArray<TObjec
 	{
 		if (Cell->CanUnload())
 		{
-			UE_LOG(LogWorldPartition, Verbose, TEXT("UWorldPartitionStreamingPolicy::UnloadCells %s"), *Cell->GetName());
+			UE_LOGF(LogWorldPartition, Verbose, "UWorldPartitionStreamingPolicy::UnloadCells %ls", *Cell->GetName());
 			Cell->Unload();
 			CurrentState.ActivatedCells.Remove(Cell);
 			CurrentState.LoadedCells.Remove(Cell);
@@ -1088,6 +1120,9 @@ bool UWorldPartitionStreamingPolicy::IsStreamingCompleted(const TArray<FWorldPar
 	}
 
 	// Test spatially loaded cells using streaming sources (or provided streaming source)
+	// Non-spatial cells were already queried above; skip them for each per-source spatial query.
+	check(WorldPartition->RuntimeHash->bQueryNonSpatialCells); // Flag future re-entrancy issues
+	TGuardValue<bool> QueryNonSpatialCells(WorldPartition->RuntimeHash->bQueryNonSpatialCells, false);
 	TArrayView<const FWorldPartitionStreamingSource> QueriedStreamingSources = bTestProvidedStreamingSource ? *InStreamingSources : CurrentState.StreamingSources;
 	for (const FWorldPartitionStreamingSource& StreamingSource : QueriedStreamingSources)
 	{
@@ -1103,7 +1138,12 @@ bool UWorldPartitionStreamingPolicy::IsStreamingCompleted(const TArray<FWorldPar
 		QuerySource.bUseGridLoadingRange = true;
 		QuerySource.Radius = 0.f;
 		QuerySource.bDataLayersOnly = false;
-		QuerySource.DataLayers = (StreamingSource.TargetState == EStreamingSourceTargetState::Loaded) ? DataLayerManager->GetEffectiveLoadedDataLayerNames().Array() : DataLayerManager->GetEffectiveActiveDataLayerNames().Array();
+		// Always include active Data Layers even when testing loaded because we are querrying in non-exact state
+		QuerySource.DataLayers = DataLayerManager->GetEffectiveActiveDataLayerNames().Array();
+		if (StreamingSource.TargetState == EStreamingSourceTargetState::Loaded)
+		{
+			QuerySource.DataLayers.Append(DataLayerManager->GetEffectiveLoadedDataLayerNames().Array());
+		}
 
 		// Execute query
 		const EWorldPartitionRuntimeCellState QueryState = (StreamingSource.TargetState == EStreamingSourceTargetState::Loaded) ? EWorldPartitionRuntimeCellState::Loaded : EWorldPartitionRuntimeCellState::Activated;
@@ -1125,7 +1165,19 @@ bool UWorldPartitionStreamingPolicy::IsStreamingCompleted(EWorldPartitionRuntime
 	bool bResult = true;
 	for (const FWorldPartitionStreamingQuerySource& QuerySource : QuerySources)
 	{
-		WorldPartition->RuntimeHash->ForEachStreamingCellsQuery(QuerySource, [QuerySource, QueryState, bExactState, bIsHLODEnabled, DataLayerManager, &StreamingContext, &bResult](const UWorldPartitionRuntimeCell* Cell)
+		// Verify that the state of the query data layers are in the query target state (or greater if not querying for exact state)
+		bool bAreQueryDLsInTargetState = true;
+		for (const FName& QueryDataLayer : QuerySource.DataLayers)
+		{
+			EDataLayerRuntimeState QueryDataLayerState = StreamingContext.GetDataLayerEffectiveRuntimeState(QueryDataLayer);
+			if ((QueryDataLayerState != QueryState) && (bExactState || QueryDataLayerState < QueryState))
+			{
+				bAreQueryDLsInTargetState = false;
+				break;
+			}
+		}
+
+		WorldPartition->RuntimeHash->ForEachStreamingCellsQuery(QuerySource, [QuerySource, QueryState, bExactState, bIsHLODEnabled, DataLayerManager, bAreQueryDLsInTargetState, &StreamingContext, &bResult](const UWorldPartitionRuntimeCell* Cell)
 		{
 			const EWorldPartitionRuntimeCellState CellState = Cell->GetCurrentState();
 
@@ -1139,30 +1191,27 @@ bool UWorldPartitionStreamingPolicy::IsStreamingCompleted(EWorldPartitionRuntime
 					bSkipCell = Cell->GetIsHLOD();
 				}
 
-				// Test if cell is already in the effective wanted state.
-				// Note that GetCellEffectiveWantedState always return Activated when the cell has no data layers.
-				// In this case, continue testing the QueryState with the CellState to respect bExactState.
-				if (!bSkipCell && Cell->HasDataLayers())
+				// Don't consider Custom HLOD Placeholder cells as they have no level streaming object
+				if (!bSkipCell && Cell->GetIsCustomHLODPlaceholderCell())
 				{
-					const EDataLayerRuntimeState CellWantedState = Cell->GetCellEffectiveWantedState(StreamingContext);
-					bSkipCell = (CellState == EWorldPartitionRuntimeCellState::Unloaded && CellWantedState == EDataLayerRuntimeState::Unloaded) || 
-								(CellState == EWorldPartitionRuntimeCellState::Loaded && CellWantedState == EDataLayerRuntimeState::Loaded) || 
-								(CellState == EWorldPartitionRuntimeCellState::Activated && CellWantedState == EDataLayerRuntimeState::Activated);
+					bSkipCell = true;
 				}
 
-				// If we are querying for Unloaded/Loaded but a Cell is part of a data layer outside of the query that is activated do not consider it
-				if (!bSkipCell && QueryState < CellState)
+				if (!bSkipCell && Cell->HasDataLayers())
 				{
-					for (const FName& CellDataLayer : Cell->GetDataLayers())
+					if (!bAreQueryDLsInTargetState)
 					{
-						if (!QuerySource.DataLayers.Contains(CellDataLayer) && DataLayerManager->GetDataLayerInstanceEffectiveRuntimeState(DataLayerManager->GetDataLayerInstanceFromName(CellDataLayer)) > EDataLayerRuntimeState::Unloaded)
-						{
-							bSkipCell = true;
-							break;
-						}
+						bResult = false;
+						return false;
 					}
+
+					// Because we already validated that the queried data layers are in the proper effective state
+					// if the cell wanted state is not in the proper queried state, it's because of unquerried cell data layer states.
+					// In this case, we must ignore the cell.
+					const EDataLayerRuntimeState CellWantedState = Cell->GetCellEffectiveWantedState(StreamingContext);
+					bSkipCell = ((CellWantedState != QueryState) && (bExactState || CellWantedState < QueryState));
 				}
-								
+
 				if (!bSkipCell && (bExactState || CellState < QueryState))
 				{
 					bResult = false;
@@ -1266,6 +1315,9 @@ void FWorldPartitionUpdateStreamingTargetState::Reset()
 	ToDeactivateCells.Reset();
 	ToUnloadCells.Reset();
 	StreamingPerformance = EWorldPartitionStreamingPerformance::Good;
+#if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+	DeferredPriorityTraceData.Reset();
+#endif
 }
 
 UWorldPartitionStreamingPolicy::FUpdateStreamingStateParams::FUpdateStreamingStateParams(UWorldPartitionStreamingPolicy* InPolicy, const FWorldPartitionUpdateStreamingCurrentState& InCurrentState)
@@ -1280,6 +1332,9 @@ UWorldPartitionStreamingPolicy::FUpdateStreamingStateParams::FUpdateStreamingSta
 	, bIsPlaybackEnabled(AWorldPartitionReplay::IsPlaybackEnabled(InPolicy->GetWorld()))
 	, bMatchStarted(InPolicy->GetWorld()->bMatchStarted)
 	, bShouldMergeStreamingSourceInfo(InPolicy->bShouldMergeStreamingSourceInfo)
+#if UE_TRACE_WORLD_STREAMING_PRIORITY_ENABLED
+	, bShouldTraceContainerPriorities(UWorldStreamingTraceSubsystem::ShouldTraceContainerPriorityThisFrame(InPolicy->GetWorld()))
+#endif
 	, PolicyUpdateStreamingStateEpoch(InPolicy->UpdateStreamingStateCounter)
 	, DataLayersLogicOperator(InPolicy->GetOuterUWorldPartition()->GetDataLayersLogicOperator())
 	, WorldPartitionInstanceTransform(InPolicy->GetOuterUWorldPartition()->GetInstanceTransform())
@@ -1288,6 +1343,14 @@ UWorldPartitionStreamingPolicy::FUpdateStreamingStateParams::FUpdateStreamingSta
 	, FrameActivateCells(InPolicy->FrameActivateCells)
 	, FrameLoadCells(InPolicy->FrameLoadCells)
 	, FrameAnalysePerformanceCells(InPolicy->FrameAnalysePerformanceCells)
+#if WITH_EDITOR
+	, DynamicLoadingRangeScales(
+		[InPolicy]()
+		{
+			const UWorldPartitionSubsystem* Subsystem = UWorld::GetSubsystem<UWorldPartitionSubsystem>(InPolicy->GetWorld());
+			return (Subsystem) ? Subsystem->GetDynamicLoadingRangeScales() : FDynamicLoadingRangeScales{};
+		}())
+#endif // WITH_EDITOR
 	, WorldDataLayersEffectiveStatesRef(FWorldDataLayersEffectiveStatesAccessor::Get(InPolicy->GetOuterUWorldPartition()->GetTypedOuter<UWorld>()->GetWorldDataLayers()))
 {
 	check(IsInGameThread());

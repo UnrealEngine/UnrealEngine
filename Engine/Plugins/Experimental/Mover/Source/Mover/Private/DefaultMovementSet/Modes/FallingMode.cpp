@@ -33,7 +33,7 @@ UFallingMode::UFallingMode(const FObjectInitializer& ObjectInitializer)
 }
 
 
-void UFallingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UFallingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	const UMoverComponent* MoverComp = GetMoverComponent();
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
@@ -181,13 +181,19 @@ void UFallingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 
 	const FVector UpDirection = MoverComponent->GetUpDirection();
 
+	FFloorCheckSettings FloorCheckSettings;
+	FloorCheckSettings.FloorSweepDistance = CommonLegacySettings->FloorSweepDistance;
+	FloorCheckSettings.MaxWalkSlopeCosine = CommonLegacySettings->MaxWalkSlopeCosine;
+	FloorCheckSettings.bUseFlatBaseForFloorChecks = CommonLegacySettings->bUseFlatBaseForFloorChecks;
+	FloorCheckSettings.PerchRadiusThreshold = CommonLegacySettings->PerchRadiusThreshold;
+
 	// If we're just starting to fall downwards, check for a floor first
 	if (FMath::IsNearlyZero(StartingFallingVelocity.Dot(UpDirection)) && !ProposedMove.LinearVelocity.IsNearlyZero() &&
 		ProposedMove.LinearVelocity.Dot(MoverComponent->GetUpDirection()) < 0.0)
 	{
 		// If we are very close to a walkable floor, make sure we're maintaining the correct distance from it
 		FFloorCheckResult FloorUnderActor;
-		UFloorQueryUtils::FindFloor(Params.MovingComps, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, UpdatedComponent->GetComponentLocation(), OUT FloorUnderActor);
+		UFloorQueryUtils::FindFloor(Params.MovingComps, FloorCheckSettings, UpdatedComponent->GetComponentLocation(), OUT FloorUnderActor);
 
 		if (FloorUnderActor.IsWalkableFloor())
 		{
@@ -222,7 +228,7 @@ void UFallingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 
 		// Check for hitting a landing surface
 		if (UAirMovementUtils::IsValidLandingSpot(Params.MovingComps, UpdatedComponent->GetComponentLocation(),
-			Hit, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, OUT LandingFloor))
+			Hit, FloorCheckSettings, OUT LandingFloor))
 		{
 			UGroundMovementUtils::TryMoveToKeepMinHeightAboveFloor(MoverComponent, LandingFloor, CommonLegacySettings->MaxWalkSlopeCosine, MoveRecord); // make sure we maintain a small gap over walking surfaces
 			CaptureFinalState(UpdatedComponent, *StartingSyncState, LandingFloor, DeltaSeconds, DeltaSeconds * PctTimeApplied, ProposedMove.AngularVelocityDegrees, OutputSyncState, OutputState, MoveRecord);
@@ -238,7 +244,7 @@ void UFallingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 		// We didn't land on a walkable surface, so let's try to slide along it
 		UAirMovementUtils::TryMoveToFallAlongSurface(Params.MovingComps, MoveDelta,
 			(1.f - Hit.Time), TargetOrientQuat, Hit.Normal, Hit, true,
-			CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, CommonLegacySettings->bUseFlatBaseForFloorChecks, LandingFloor, MoveRecord);
+			FloorCheckSettings, LandingFloor, MoveRecord);
 
 		PctTimeApplied += Hit.Time * (1.f - PctTimeApplied);
 
@@ -259,26 +265,28 @@ void UFallingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 }
 
 
-void UFallingMode::OnRegistered(const FName ModeName)
+void UFallingMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
-	Super::OnRegistered(ModeName);
+	Super::OnRegistered(ModeName, SimContext);
 
 	CommonLegacySettings = GetMoverComponent()->FindSharedSettings<UCommonLegacyMovementSettings>();
 	ensureMsgf(CommonLegacySettings, TEXT("Failed to find instance of CommonLegacyMovementSettings on %s. Movement may not function properly."), *GetPathNameSafe(this));
 }
 
 
-void UFallingMode::OnUnregistered()
+void UFallingMode::OnUnregistered(const FMoverSimContext& SimContext)
 {
 	CommonLegacySettings = nullptr;
 
-	Super::OnUnregistered();
+	Super::OnUnregistered(SimContext);
 }
 
-void UFallingMode::ProcessLanded(const FFloorCheckResult& FloorResult, FVector& Velocity, FRelativeBaseInfo& BaseInfo, FMoverTickEndData& TickEndData) const
+void UFallingMode::ProcessLanded(const FFloorCheckResult& FloorResult, FVector Location, FVector& Velocity, FRelativeBaseInfo& BaseInfo, FMoverTickEndData& TickEndData) const
 {
 	const UMoverComponent* MoverComp = GetMoverComponent();
 	UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable();
+
+	const FVector UpDir = MoverComp->GetUpDirection();
 
 	FName NextMovementMode = NAME_None; 
 	// if we can walk on the floor we landed on
@@ -286,7 +294,7 @@ void UFallingMode::ProcessLanded(const FFloorCheckResult& FloorResult, FVector& 
 	{
 		if (bCancelVerticalSpeedOnLanding)
 		{
-			const FPlane MovementPlane(FVector::ZeroVector, MoverComp->GetUpDirection());
+			const FPlane MovementPlane(FVector::ZeroVector, UpDir);
 			Velocity = UMovementUtils::ConstrainToPlane(Velocity, MovementPlane, false);
 		}
 		else
@@ -301,7 +309,7 @@ void UFallingMode::ProcessLanded(const FFloorCheckResult& FloorResult, FVector& 
 
 		if (UBasedMovementUtils::IsADynamicBase(FloorResult.HitResult.GetComponent()))
 		{
-			BaseInfo.SetFromFloorResult(FloorResult);
+			BaseInfo.SetFromFloorResult(FloorResult, Location, UpDir);
 		}
 	}
 	// we could check for other surfaces here (i.e. when swimming is implemented we can check the floor hit here and see if we need to go into swimming)
@@ -342,7 +350,7 @@ void UFallingMode::CaptureFinalState(USceneComponent* UpdatedComponent, const FM
 	// TODO: Update Main/large movement record with substeps from our local record
 
 	FRelativeBaseInfo MovementBaseInfo;
-	ProcessLanded(FloorResult, EffectiveVelocity, MovementBaseInfo, TickEndData);
+	ProcessLanded(FloorResult, FinalLocation, EffectiveVelocity, MovementBaseInfo, TickEndData);
 
 	if (MovementBaseInfo.HasRelativeInfo())
 	{

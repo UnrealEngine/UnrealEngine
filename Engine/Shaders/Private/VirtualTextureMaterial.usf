@@ -2,6 +2,12 @@
 
 // Material shader for runtime virtual texture
 
+// Remove Instanced Stereo support not needed for writing virtual texture pages.
+#ifdef INSTANCED_STEREO
+#undef INSTANCED_STEREO
+#endif
+#define INSTANCED_STEREO 0
+
 #include "Common.ush"
 #include "GammaCorrectionCommon.ush"
 #include "VirtualTextureMaterial.ush"

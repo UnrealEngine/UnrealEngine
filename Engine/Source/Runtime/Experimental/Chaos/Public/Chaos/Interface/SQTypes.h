@@ -227,7 +227,7 @@ namespace ChaosInterface
 			// The Hits array is preallocated through its InlineAllocator, no need to reserve.
 		}
 
-		virtual ~FSQHitBuffer() {}
+		virtual ~FSQHitBuffer() = default;
 
 		//Called 
 		void IncFlushCount()

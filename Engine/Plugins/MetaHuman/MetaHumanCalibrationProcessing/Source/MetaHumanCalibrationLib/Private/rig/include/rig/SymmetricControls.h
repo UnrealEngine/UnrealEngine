@@ -36,6 +36,12 @@ public:
     const std::vector<int> GetSymmetryMapping() const;
     const std::vector<std::string>& GetControlNames() const;
 
+    std::vector<int> GuiIndicesToSymmetricIndices(const std::vector<int>& guiIndices) const;
+
+    std::vector<int> GetSymmetricGuiIndices() const;
+
+    std::vector<int> GetNonSymmetricGuiIndices() const;
+
     const Eigen::SparseMatrix<T, Eigen::RowMajor>& SymmetricToGuiControlsMatrix() const;
 
 private:

@@ -121,6 +121,7 @@ protected:
 	void ResolveChannels();
 	
 protected:
+	UPROPERTY(Transient)
 	TWeakObjectPtr<UAvaBroadcast> ParentBroadcastWeak;
 
 	UPROPERTY(Transient)

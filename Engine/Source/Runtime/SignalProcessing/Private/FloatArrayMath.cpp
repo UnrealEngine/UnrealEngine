@@ -5,6 +5,7 @@
 #include "SignalProcessingModule.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "DSP/Dsp.h"
+#include "DSP/InterpolatedOnePole.h"
 
 #if INTEL_ISPC && !UE_BUILD_SHIPPING
 #include "HAL/IConsoleManager.h"
@@ -2413,6 +2414,58 @@ namespace Audio
 				OutPtr[i] += (float)InputPtr[i] * ConversionValue;
 			}
 		}
+	}
+
+	void ArrayFilterAndMixIn(TArrayView<const float> InFloatBuffer, TArrayView<float> BufferToSumTo, const float Gain, const int32 InNumChannels, bool bEnableLPF, float InLpfCutoff, bool bEnableHPF, float InHpfCutoff, FInterpolatedLPF& InLpf, FInterpolatedHPF& InHpf, FAlignedFloatBuffer& ScratchBuffer)
+	{
+		CSV_SCOPED_TIMING_STAT(Audio_Dsp, ArrayFilterAndMixIn);
+
+		if (!ensureMsgf(InFloatBuffer.Num() == BufferToSumTo.Num(), TEXT("ArrayFilterAndMixIn: input (%d) and output (%d) buffers must be equal size"), InFloatBuffer.Num(), BufferToSumTo.Num()))
+		{
+			return;
+		}
+		
+		if (!ensureMsgf(InNumChannels > 0, TEXT("ArrayFilterAndMixIn: InNumChannels must be > 0")))
+		{
+			return;
+		}
+		checkf(InNumChannels <= 1 || InFloatBuffer.Num() % InNumChannels == 0, TEXT("NumSamples must be frame-aligned (multiple of InNumChannels)"));
+
+		const int32 NumSamples = InFloatBuffer.Num();
+
+		const bool bBypassLPF = !bEnableLPF;
+		const bool bBypassHPF = !bEnableHPF;
+
+		if (bBypassLPF && bBypassHPF)
+		{
+			ArrayMixIn(InFloatBuffer, BufferToSumTo, Gain);
+			return;
+		}
+
+		// Copy source into scratch and filter in place.
+		ScratchBuffer.SetNumUninitialized(NumSamples);
+		FMemory::Memcpy(ScratchBuffer.GetData(), InFloatBuffer.GetData(), NumSamples * sizeof(float));
+
+		// Coefficient steps once per frame across all SIMD paths, so InterpLength must be NumFrames not NumSamples.
+		// StartFrequencyInterpolation + Process + StopFrequencyInterpolation must always be called as a matched set -
+		// failing to Stop after exactly InterpLength frames causes the coefficient to drift and the filter to become unstable.
+		const int32 NumFrames = NumSamples / FMath::Max(InNumChannels, 1);
+
+		if (!bBypassLPF)
+		{
+			InLpf.StartFrequencyInterpolation(InLpfCutoff, NumFrames);
+			InLpf.ProcessBufferInPlace(ScratchBuffer.GetData(), NumSamples);
+			InLpf.StopFrequencyInterpolation();
+		}
+
+		if (!bBypassHPF)
+		{
+			InHpf.StartFrequencyInterpolation(InHpfCutoff, NumFrames);
+			InHpf.ProcessBufferInPlace(ScratchBuffer.GetData(), NumSamples);
+			InHpf.StopFrequencyInterpolation();
+		}
+
+		ArrayMixIn(ScratchBuffer, BufferToSumTo, Gain);
 	}
 
 	void ArrayFloatToPcm16(TArrayView<const float> InView, TArrayView<int16> OutView)

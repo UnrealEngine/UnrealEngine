@@ -37,7 +37,7 @@ static int32 GStrandHairShadowMaskKernelType = 4;
 static FAutoConsoleVariableRef GVarDeepShadowShadowMaskKernelType(TEXT("r.HairStrands.DeepShadow.ShadowMaskKernelType"), GStrandHairShadowMaskKernelType, TEXT("Set the kernel type for filtering shadow cast by hair on opaque geometry (0:2x2, 1:4x4, 2:Gaussian8, 3:Gaussian16, 4:Gaussian8 with transmittance. Default is 4"));
 
 static float GDeepShadowDensityScale = 2;	// Default is arbitrary, based on Mike asset
-static float GDeepShadowDepthBiasScale = 0.05;
+static float GDeepShadowDepthBiasScale = 0.05f;
 static FAutoConsoleVariableRef CVarDeepShadowDensityScale(TEXT("r.HairStrands.DeepShadow.DensityScale"), GDeepShadowDensityScale, TEXT("Set density scale for compensating the lack of hair fiber in an asset"));
 static FAutoConsoleVariableRef CVarDeepShadowDepthBiasScale(TEXT("r.HairStrands.DeepShadow.DepthBiasScale"), GDeepShadowDepthBiasScale, TEXT("Set depth bias scale for transmittance computation"));
 
@@ -785,7 +785,6 @@ static FHairStrandsTransmittanceMaskData InternalRenderHairStrandsTransmittanceM
 
 	DECLARE_GPU_STAT(HairStrandsTransmittanceMask);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsTransmittanceMask, "HairStrands::TransmittanceMask");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, HairStrandsTransmittanceMask);
 
 	// Note: GbufferB.a store the shading model on the 4 lower bits (MATERIAL_SHADINGMODEL_HAIR)
 	FSceneTextureParameters SceneTextures = GetSceneTextureParameters(GraphBuilder, View);
@@ -877,7 +876,6 @@ FHairStrandsTransmittanceMaskData RenderHairStrandsOnePassTransmittanceMask(
 	{
 		DECLARE_GPU_STAT(HairStrandsOnePassTransmittanceMask);
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsOnePassTransmittanceMask, "HairStrands::TransmittanceMask(OnePass)");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, HairStrandsOnePassTransmittanceMask);
 
 		if (HairStrands::HasViewHairStrandsVoxelData(View))
 		{
@@ -931,7 +929,7 @@ static void InternalRenderHairStrandsShadowMask(
 	const FViewInfo& View,
 	const uint32 ViewIndex,
 	const FLightSceneInfo* LightSceneInfo,
-	const TArrayView<FVisibleLightInfo>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const FHairStrandsVisibilityData& InVisibilityData,
 	const FHairStrandsMacroGroupDatas& InMacroGroupDatas,
 	const FHairStrandsDeepShadowResources& DeepShadowResources,
@@ -947,7 +945,7 @@ static void InternalRenderHairStrandsShadowMask(
 
 	DECLARE_GPU_STAT(HairStrandsOpaqueMask);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsOpaqueMask, "HairStrands::OpaqueShadowMask");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, HairStrandsOpaqueMask);
+
 	const FMinimalSceneTextures& SceneTextures = View.GetSceneTextures();
 
 	const TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& ShadowInfos = VisibleLightInfos[LightSceneInfo->Id].AllProjectedShadows;
@@ -1041,7 +1039,7 @@ void RenderHairStrandsShadowMask(
 	FRDGBuilder& GraphBuilder,
 	const TArray<FViewInfo>& Views,
 	const FLightSceneInfo* LightSceneInfo,
-	const TArrayView<FVisibleLightInfo>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	const bool bProjectingForForwardShading,
 	FRDGTextureRef OutShadowMask)
 {
@@ -1076,7 +1074,7 @@ void RenderHairStrandsDeepShadowMask(
 	FRDGBuilder& GraphBuilder,
 	const TArray<FViewInfo>& Views,
 	const FLightSceneInfo* LightSceneInfo,
-	const TArrayView<FVisibleLightInfo>& VisibleLightInfos,
+	const FVisibleLightInfoArray& VisibleLightInfos,
 	FRDGTextureRef OutShadowMask)
 {
 	if (Views.Num() == 0 || OutShadowMask == nullptr)

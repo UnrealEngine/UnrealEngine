@@ -96,6 +96,7 @@ void SCustomLaunchCustomProfileSelector::Construct(const FArguments& InArgs, con
 	Model->GetProfileManager()->OnProfileRemoved().AddSP(this, &SCustomLaunchCustomProfileSelector::OnCustomProfileRemoved);
 
 	Model->OnProfileSelected().AddSP(this, &SCustomLaunchCustomProfileSelector::OnProfileSelected);
+	OnProfileSelected(Model->GetSelectedProfile(), nullptr);
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -205,7 +206,6 @@ TSharedRef<ITableRow> SCustomLaunchCustomProfileSelector::GenerateCustomProfileR
 			.VAlign(VAlign_Center)
 			[
 				SNew(SCustomLaunchDeviceCombo)
-				.OnDeviceRemoved(this, &SCustomLaunchCustomProfileSelector::OnDeviceRemoved, Profile)
 				.OnSelectionChanged(this, &SCustomLaunchCustomProfileSelector::SetSelectedDevices, Profile)
 				.SelectedDevices(this, &SCustomLaunchCustomProfileSelector::GetSelectedDevices, Profile)
 				.AllPlatforms(true)
@@ -331,8 +331,8 @@ const FSlateBrush* SCustomLaunchCustomProfileSelector::GetProfileImage(ILauncher
 	}
 	else
 	{
-		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = Model->GetPlatformInfo(Profile);
-		return FProjectLauncherStyle::GetProfileBrushForPlatform(PlatformInfo, EPlatformIconSize::Large);
+		TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos = Model->GetPlatformInfosForAllCommands(Profile);
+		return FProjectLauncherStyle::GetProfileBrushForPlatforms(PlatformInfos, EPlatformIconSize::Large);
 	}
 }
 
@@ -523,26 +523,21 @@ void SCustomLaunchCustomProfileSelector::OnCustomProfileEditDescriptionClicked(I
 	OnProfileEditDescription.ExecuteIfBound(Profile);
 }
 
-void SCustomLaunchCustomProfileSelector::OnDeviceRemoved( const FString DeviceID, ILauncherProfilePtr Profile)
-{
-	if (ensure(Profile->GetDeployedDeviceGroup() != nullptr) && Profile->GetDeployedDeviceGroup()->GetDeviceIDs().Contains(DeviceID))
-	{
-		Profile->GetDeployedDeviceGroup()->RemoveDevice(DeviceID);
-
-		OnProfileModified.ExecuteIfBound(Profile);
-	}
-}
-
 void SCustomLaunchCustomProfileSelector::SetSelectedDevices( const TArray<FString> DeviceIDs, ILauncherProfilePtr Profile)
 {
-	if (ensure(Profile->GetDeployedDeviceGroup() != nullptr))
+	check(Model->IsBasicLaunchProfile(Profile));
+
+	ILauncherProfileBuildCookRunPtr BuildCookRun = Profile->GetFirstBuildCookRun();
+	check(BuildCookRun.IsValid());
+
+	if (ensure(BuildCookRun->GetDeployedDeviceGroup() != nullptr))
 	{
-		Profile->GetDeployedDeviceGroup()->RemoveAllDevices();
+		BuildCookRun->GetDeployedDeviceGroup()->RemoveAllDevices();
 		for (const FString& DeviceID : DeviceIDs)
 		{
-			Profile->GetDeployedDeviceGroup()->AddDevice(DeviceID);
+			BuildCookRun->GetDeployedDeviceGroup()->AddDevice(DeviceID);
 		}
-		Model->UpdatedCookedPlatformsFromDeployDeviceProxy(Profile.ToSharedRef());
+		Model->UpdatedCookedPlatformsFromDeployDeviceProxy(Profile.ToSharedRef(), BuildCookRun.ToSharedRef());
 
 		OnProfileModified.ExecuteIfBound(Profile);
 	}
@@ -550,9 +545,14 @@ void SCustomLaunchCustomProfileSelector::SetSelectedDevices( const TArray<FStrin
 
 TArray<FString> SCustomLaunchCustomProfileSelector::GetSelectedDevices(const ILauncherProfilePtr Profile) const
 {
-	if (ensure(Profile->GetDeployedDeviceGroup() != nullptr))
+	check(Model->IsBasicLaunchProfile(Profile));
+
+	ILauncherProfileBuildCookRunPtr BuildCookRun = Profile->GetFirstBuildCookRun();
+	check(BuildCookRun.IsValid());
+
+	if (ensure(BuildCookRun->GetDeployedDeviceGroup() != nullptr))
 	{
-		return Profile->GetDeployedDeviceGroup()->GetDeviceIDs();
+		return BuildCookRun->GetDeployedDeviceGroup()->GetDeviceIDs();
 	}
 
 	return TArray<FString>();

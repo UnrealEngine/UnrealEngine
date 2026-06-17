@@ -43,7 +43,7 @@ ID3D11Texture2D* FWmfMediaHardwareVideoDecodingTextureSample::InitializeSourceTe
 	HRESULT res = InD3D11Device->CreateTexture2D(&TextureDesc, nullptr, &SourceTexture);
 	if (res != S_OK)
 	{
-		UE_LOG(LogWmfMedia, Warning, TEXT("InD3D11Device->CreateTexture2D() for media source texture failed. (HR=%x)"), res);
+		UE_LOGF(LogWmfMedia, Warning, "InD3D11Device->CreateTexture2D() for media source texture failed. (HR=%x)", res);
 	}
 
 	D3D11Device = InD3D11Device;

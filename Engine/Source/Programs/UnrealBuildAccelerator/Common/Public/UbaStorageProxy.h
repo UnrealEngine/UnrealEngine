@@ -2,9 +2,10 @@
 
 #pragma once
 
-#include "UbaFileMapping.h"
+#include "UbaHash.h"
 #include "UbaLogger.h"
 #include "UbaNetwork.h"
+#include "UbaUnorderedMap.h"
 
 namespace uba
 {
@@ -73,14 +74,14 @@ namespace uba
 
 		TString m_name;
 
-		Atomic<u32> m_inProcessClientId;
+		Atomic<u32> m_inProcessClientId = 0;
 
 		struct FileEntry
 		{
 			Futex lock;
 			u8* memory = nullptr;
 			u64 size = 0;
-			Atomic<u64> received;
+			Atomic<u64> received = 0;
 			CasKey casKey;
 			u32 trackId = 0;
 			u16 fetchId = 0;

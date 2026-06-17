@@ -20,6 +20,7 @@
 #include "IPythonScriptPlugin.h"
 #include "NiagaraAnalytics.h"
 #include "NiagaraClipboard.h"
+#include "NiagaraConvertInPlaceUtilityBase.h"
 #include "NiagaraEditorSettings.h"
 #include "NiagaraEditorStyle.h"
 #include "NiagaraGraph.h"
@@ -36,6 +37,7 @@
 #include "NiagaraParameterDefinitions.h"
 #include "NiagaraRecentAndFavoritesManager.h"
 #include "NiagaraScript.h"
+#include "NiagaraScriptRuntimeData.h"
 #include "ViewModels/NiagaraScriptGraphViewModel.h"
 #include "NiagaraScriptMergeManager.h"
 #include "NiagaraScriptSource.h"
@@ -53,7 +55,7 @@
 #include "ViewModels/Stack/NiagaraStackNote.h"
 #include "Widgets/SNiagaraParameterName.h"
 
-
+#include "Logging/StructuredLog.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Editor/EditorEngine.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -63,6 +65,8 @@
 #include "Logging/StructuredLog.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemEditorData.h"
+#include "NiagaraVersionUpgradeBase.h"
+
 #include "Toolkits/NiagaraSystemToolkit.h"
 #include "ScopedTransaction.h"
 #include "Selection.h"
@@ -394,7 +398,7 @@ void FNiagaraEditorUtilities::WriteTextFileToDisk(FString SaveDirectory, FString
 		{
 			if (FFileHelper::SaveStringToFile(TextToSave, *AbsoluteFilePath))
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Wrote file to %s"), *AbsoluteFilePath);
+				UE_LOGF(LogNiagaraEditor, Log, "Wrote file to %ls", *AbsoluteFilePath);
 				return;
 			}
 
@@ -605,7 +609,7 @@ bool FNiagaraEditorUtilities::NestedPropertiesAppendCompileHash(const void* Cont
 							InVisitor->UpdateString(*FString::Printf(TEXT("Key[%d]"), It.GetLogicalIndex()), Names[It.GetLogicalIndex()].ToString());
 							if (!NestedPropertiesAppendCompileHash(MapHelper.GetValuePtr(It), StructProp->Struct, EFieldIteratorFlags::IncludeSuper, FString::Printf(TEXT("Value[%d]"), It.GetLogicalIndex()), InVisitor))
 							{
-								UE_LOG(LogNiagaraEditor, Warning, TEXT("Skipping %s because it is a map value property of unsupported underlying type, please add \"meta = (SkipForCompileHash=\"true\")\" to avoid this warning in the future or handle it yourself in NestedPropertiesAppendCompileHash!"), *Property->GetName());
+								UE_LOGF(LogNiagaraEditor, Warning, "Skipping %ls because it is a map value property of unsupported underlying type, please add \"meta = (SkipForCompileHash=\"true\")\" to avoid this warning in the future or handle it yourself in NestedPropertiesAppendCompileHash!", *Property->GetName());
 							}
 						}
 					}
@@ -616,14 +620,14 @@ bool FNiagaraEditorUtilities::NestedPropertiesAppendCompileHash(const void* Cont
 							InVisitor->UpdateString(*FString::Printf(TEXT("Key[%d]"), It.GetLogicalIndex()), Names[It.GetLogicalIndex()].ToString());
 							if (!PODPropertyAppendCompileHash(MapHelper.GetPairPtr(It), MapHelper.GetValueProperty(), FString::Printf(TEXT("Value[%d]"), It.GetLogicalIndex()), InVisitor))
 							{
-								UE_LOG(LogNiagaraEditor, Warning, TEXT("Skipping %s because it is a map value property of unsupported underlying type, please add \"meta = (SkipForCompileHash=\"true\")\" to avoid this warning in the future or handle it yourself in PODPropertyAppendCompileHash!"), *Property->GetName());
+								UE_LOGF(LogNiagaraEditor, Warning, "Skipping %ls because it is a map value property of unsupported underlying type, please add \"meta = (SkipForCompileHash=\"true\")\" to avoid this warning in the future or handle it yourself in PODPropertyAppendCompileHash!", *Property->GetName());
 							}
 						}
 					}
 				}
 				else
 				{
-					UE_LOG(LogNiagaraEditor, Warning, TEXT("Skipping %s because it is a map property of unsupported key type, please add \"meta = (SkipForCompileHash=\"true\")\" to avoid this warning in the future or handle it yourself in NestedPropertiesAppendCompileHash!"), *Property->GetName());
+					UE_LOGF(LogNiagaraEditor, Warning, "Skipping %ls because it is a map property of unsupported key type, please add \"meta = (SkipForCompileHash=\"true\")\" to avoid this warning in the future or handle it yourself in NestedPropertiesAppendCompileHash!", *Property->GetName());
 				}
 			}
 		}
@@ -646,7 +650,7 @@ bool FNiagaraEditorUtilities::NestedPropertiesAppendCompileHash(const void* Cont
 				{
 					if (!NestedPropertiesAppendCompileHash(ArrayHelper.GetRawPtr(ArrayIdx), StructProp->Struct, EFieldIteratorFlags::IncludeSuper, *PropertyName, InVisitor))
 					{
-						UE_LOG(LogNiagaraEditor, Warning, TEXT("Skipping %s because it is an array property of unsupported underlying type, please add \"meta = (SkipForCompileHash=\"true\")\" to avoid this warning in the future or handle it yourself in NestedPropertiesAppendCompileHash!"), *Property->GetName());
+						UE_LOGF(LogNiagaraEditor, Warning, "Skipping %ls because it is an array property of unsupported underlying type, please add \"meta = (SkipForCompileHash=\"true\")\" to avoid this warning in the future or handle it yourself in NestedPropertiesAppendCompileHash!", *Property->GetName());
 					}
 				}
 			}
@@ -656,14 +660,14 @@ bool FNiagaraEditorUtilities::NestedPropertiesAppendCompileHash(const void* Cont
 				{
 					if (!PODPropertyAppendCompileHash(ArrayHelper.GetRawPtr(ArrayIdx), CastProp->Inner, *PropertyName, InVisitor))
 					{
-						UE_LOG(LogNiagaraEditor, Warning, TEXT("Skipping %s because it is an array property of unsupported underlying type, please add \"meta = (SkipForCompileHash=\"true\")\" to avoid this warning in the future or handle it yourself in NestedPropertiesAppendCompileHash!"), *Property->GetName());
+						UE_LOGF(LogNiagaraEditor, Warning, "Skipping %ls because it is an array property of unsupported underlying type, please add \"meta = (SkipForCompileHash=\"true\")\" to avoid this warning in the future or handle it yourself in NestedPropertiesAppendCompileHash!", *Property->GetName());
 					}
 				}
 			}
 		}
 		else if (Property->IsA(FTextProperty::StaticClass()))
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("Skipping %s because it is a UText property, please add \"meta = (SkipForCompileHash=\"true\")\" to avoid this warning in the future or handle it yourself in NestedPropertiesAppendCompileHash!"), *Property->GetName());
+			UE_LOGF(LogNiagaraEditor, Warning, "Skipping %ls because it is a UText property, please add \"meta = (SkipForCompileHash=\"true\")\" to avoid this warning in the future or handle it yourself in NestedPropertiesAppendCompileHash!", *Property->GetName());
 			return true;
 		}
 		else
@@ -1083,7 +1087,7 @@ void FixUpNumericPinsVisitor(const UEdGraphSchema_Niagara* Schema, UNiagaraNode*
 
 void FNiagaraEditorUtilities::FixUpNumericPins(const UEdGraphSchema_Niagara* Schema, UNiagaraNode* Node)
 {
-	if (ensureMsgf(Node->GetOutermost() == GetTransientPackage(), TEXT("Can not fix up numerics on non-transient node {0}"), *Node->GetPathName()) == false)
+	if (ensureMsgf(Node->GetOutermost() == GetTransientPackage(), TEXT("Can not fix up numerics on non-transient node %s"), *Node->GetPathName()) == false)
 	{
 		return;
 	}
@@ -1323,7 +1327,7 @@ void FNiagaraEditorUtilities::ResolveNumerics(UNiagaraGraph* SourceGraph, bool b
 void FNiagaraEditorUtilities::PreprocessFunctionGraph(const UEdGraphSchema_Niagara* Schema, UNiagaraGraph* Graph, TArrayView<UEdGraphPin* const> CallInputs, TArrayView<UEdGraphPin* const> CallOutputs,
 	ENiagaraScriptUsage ScriptUsage, const FCompileConstantResolver& ConstantResolver)
 {
-	if (ensureMsgf(Graph->GetOutermost() == GetTransientPackage(), TEXT("Can not preprocess non-transient function graph {0}"), *Graph->GetPathName()) == false)
+	if (ensureMsgf(Graph->GetOutermost() == GetTransientPackage(), TEXT("Can not preprocess non-transient function graph %s"), *Graph->GetPathName()) == false)
 	{
 		return;
 	}
@@ -1958,39 +1962,62 @@ bool FNiagaraEditorUtilities::DoesItemMatchFilterText(const FText& FilterText, c
 
 TTuple<EScriptSource, FText> FNiagaraEditorUtilities::GetScriptSource(const FAssetData& ScriptAssetData)
 {
-	FString PackagePathLocal ="";
+	FString PackagePathLocal;
 	FPackageName::TryConvertGameRelativePackagePathToLocalPath(ScriptAssetData.PackagePath.ToString(), PackagePathLocal);
+
+	const auto ResolvePluginName =
+		[PackagePathLocal]() -> TOptional<FText>
+		{
+			int32 ContentFoundIndex = PackagePathLocal.Find(TEXT("/Content"));
+			if (ContentFoundIndex != INDEX_NONE)
+			{
+				const FString LeftPart = PackagePathLocal.Left(ContentFoundIndex);
+				const bool bFound = LeftPart.FindLastChar('/', ContentFoundIndex);
+
+				if (bFound)
+				{
+					const FString PluginName = LeftPart.RightChop(ContentFoundIndex + 1);
+
+					return FText::FromString(PluginName);
+				}
+			}
+			return {};
+		};
 
 	if(FPaths::IsUnderDirectory(PackagePathLocal, FPaths::EnginePluginsDir() / TEXT("FX")))
 	{
-		int32 ContentFoundIndex = PackagePathLocal.Find(TEXT("/Content"));
-
-		if(ContentFoundIndex != INDEX_NONE)
+		TOptional<FText> PluginName = ResolvePluginName();
+		if (PluginName.IsSet())
 		{
-			FString LeftPart = PackagePathLocal.Left(ContentFoundIndex);
-			bool bFound = LeftPart.FindLastChar('/', ContentFoundIndex);
-
-			if(bFound)
-			{
-				FString PluginName = LeftPart.RightChop(ContentFoundIndex + 1);
-				return TTuple<EScriptSource, FText>(EScriptSource::Niagara, FText::FromString(PluginName));
-			}
+			return TTuple<EScriptSource, FText>(EScriptSource::Niagara, PluginName.GetValue());
 		}
 	}
 	
 	if(FPaths::IsUnderDirectory(PackagePathLocal, FPaths::EnginePluginsDir()) || FPaths::IsUnderDirectory(PackagePathLocal, FPaths::ProjectPluginsDir()))
 	{
-		int32 ContentFoundIndex = PackagePathLocal.Find(TEXT("/Content"));
-
-		if(ContentFoundIndex != INDEX_NONE)
+		TOptional<FText> PluginName = ResolvePluginName();
+		if (PluginName.IsSet())
 		{
-			FString LeftPart = PackagePathLocal.Left(ContentFoundIndex);
-			bool bFound = LeftPart.FindLastChar('/', ContentFoundIndex);
+			return TTuple<EScriptSource, FText>(EScriptSource::Plugins, PluginName.GetValue());
+		}
+	}
 
-			if(bFound)
+	if (FPaths::IsRestrictedPath(PackagePathLocal))
+	{
+		const TArray<FString> PluginSourcePaths = { FPaths::ProjectDir(), FPaths::EngineDir() };
+		for (const FString& RestrictedPath : FPaths::GetRestrictedFolderNames())
+		{
+			for (const FString& PluginSourcePath : PluginSourcePaths)
 			{
-				FString PluginName = LeftPart.RightChop(ContentFoundIndex + 1);
-				return TTuple<EScriptSource, FText>(EScriptSource::Plugins, FText::FromString(PluginName));
+				const FString& RestrictedPluginPath = FPaths::Combine(PluginSourcePath, TEXT("Restricted/"), RestrictedPath, TEXT("Plugins/"));
+				if (FPaths::IsUnderDirectory(PackagePathLocal, RestrictedPluginPath))
+				{
+					TOptional<FText> PluginName = ResolvePluginName();
+					if (PluginName.IsSet())
+					{
+						return TTuple<EScriptSource, FText>(EScriptSource::Plugins, PluginName.GetValue());
+					}
+				}
 			}
 		}
 	}
@@ -2626,6 +2653,11 @@ const UNiagaraScriptVariable* FNiagaraEditorUtilities::UserParameters::FindScrip
 	return Cast<UNiagaraSystemEditorData>(System.GetEditorData())->FindUserScriptVariable(UserParameterGuid);
 }
 
+ const UNiagaraScriptVariable* FNiagaraEditorUtilities::UserParameters::FindScriptVariableForUserParameter(const FNiagaraVariable& UserParameter, const UNiagaraSystem& System)
+ {
+	return Cast<UNiagaraSystemEditorData>(System.GetEditorData())->FindUserScriptVariable(UserParameter, System);
+ }
+
 void FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable OldUserParameter, FNiagaraVariable NewUserParameter, const FNiagaraActionScopeConfig& Config)
 {
 	using namespace FNiagaraEditorUtilities::UserParameters;
@@ -3067,7 +3099,7 @@ void FNiagaraEditorUtilities::WarnWithToastAndLog(FText WarningMessage)
 	WarningNotification.bUseLargeFont = false;
 	WarningNotification.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Warning"));
 	FSlateNotificationManager::Get().AddNotification(WarningNotification);
-	UE_LOG(LogNiagaraEditor, Warning, TEXT("%s"), *WarningMessage.ToString());
+	UE_LOGF(LogNiagaraEditor, Warning, "%ls", *WarningMessage.ToString());
 }
 
 void FNiagaraEditorUtilities::InfoWithToastAndLog(FText InfoMessage, float ToastDuration)
@@ -3078,7 +3110,7 @@ void FNiagaraEditorUtilities::InfoWithToastAndLog(FText InfoMessage, float Toast
 	WarningNotification.bUseLargeFont = false;
 	WarningNotification.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Note"));
 	FSlateNotificationManager::Get().AddNotification(WarningNotification);
-	UE_LOG(LogNiagaraEditor, Log, TEXT("%s"), *InfoMessage.ToString());
+	UE_LOGF(LogNiagaraEditor, Log, "%ls", *InfoMessage.ToString());
 }
 
 FName FNiagaraEditorUtilities::GetUniqueObjectName(UObject* Outer, UClass* ObjectClass, const FString& CandidateName)
@@ -3617,7 +3649,7 @@ UNiagaraClipboardContent* FNiagaraEditorUtilities::RunPythonConversionScript(FVe
 	};
 	if (!FFileHelper::SaveStringToFile(FString::Format(*PythonUpgradeScriptStub, {Results->GetPathName(), PythonScript}), *TempScriptFile))
 	{
-		UE_LOG(LogNiagaraEditor, Error, TEXT("Unable to save python script to file %s"), *TempScriptFile);
+		UE_LOGF(LogNiagaraEditor, Error, "Unable to save python script to file %ls", *TempScriptFile);
 		AddStackWarning(LOCTEXT("CreatePythonError", "Cannot create python script file!"), bLoggedWarning, OutWarnings);
 		return nullptr;
 	}
@@ -3633,7 +3665,7 @@ UNiagaraClipboardContent* FNiagaraEditorUtilities::RunPythonConversionScript(FVe
 	UNiagaraClipboardContent* ResultClipboard = UNiagaraClipboardContent::Create();
 	if (Results->bCancelledByPythonError)
 	{
-		UE_LOG(LogNiagaraEditor, Error, TEXT("%s\n\nPython script:\n%s\nTo keep the intermediate script around, set fx.Niagara.DeletePythonFilesOnError to 0."), *PythonCommand.CommandResult, *PythonCommand.Command);
+		UE_LOGF(LogNiagaraEditor, Error, "%ls\n\nPython script:\n%ls\nTo keep the intermediate script around, set fx.Niagara.DeletePythonFilesOnError to 0.", *PythonCommand.CommandResult, *PythonCommand.Command);
 		AddStackWarning(LOCTEXT("PythonExecutionError", "Python script ended with error, check the log!"), bLoggedWarning, OutWarnings);
 	}
 	else
@@ -3681,15 +3713,17 @@ void FNiagaraEditorUtilities::RunPythonUpgradeScripts(UNiagaraNodeFunctionCall* 
 			FFileHelper::LoadFileToString(PythonScript, *NewData->ScriptAsset.FilePath);
 		}
 
-		if (PythonScript.IsEmpty())
+		UNiagaraVersionUpgradeBase* VersionUpdateUtility = NewData->UpdateUtilityClass.GetDefaultObject();
+		if (PythonScript.IsEmpty() && VersionUpdateUtility == nullptr)
 		{
 			continue;
 		}
 
 		bool bLoggedWarning = false;
-		if (!IPythonScriptPlugin::Get()->IsPythonAvailable())
+		bool bIsPythonAvailable = IPythonScriptPlugin::Get()->IsPythonAvailable() && !PythonScript.IsEmpty();
+		if (!bIsPythonAvailable && VersionUpdateUtility == nullptr)
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Python is not available update script skipped"));
+			UE_LOGF(LogNiagaraEditor, Log, "Python is not available update script skipped");
 			AddStackWarning(PreviousData->Version, NewData->Version, "Python is not available, upgrade script ignored!", bLoggedWarning, OutWarnings);
 			continue;
 		}
@@ -3705,60 +3739,97 @@ void FNiagaraEditorUtilities::RunPythonUpgradeScripts(UNiagaraNodeFunctionCall* 
 		SourceNode->RefreshFromExternalChanges();
 		Results->NewInputs = GetFunctionCallInputs(UpgradeContext);
 		Results->Init();
-			
-		// save python script to a temp file to execute
-		FString TempScriptFile = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("VersionUpgrade-"), TEXT(".py"));
-		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-		ON_SCOPE_EXIT
-		{
-			// Delete temp script file
-			if (GNiagaraDeletePythonFilesOnError || !Results->bCancelledByPythonError)
-			{
-				PlatformFile.DeleteFile(*TempScriptFile);
-			}
-		};
-		if (!FFileHelper::SaveStringToFile(FString::Format(*PythonUpgradeScriptStub, {Results->GetPathName(), PythonScript}), *TempScriptFile))
-		{
-			UE_LOG(LogNiagaraEditor, Error, TEXT("Unable to save python script to file %s"), *TempScriptFile);
-			AddStackWarning(PreviousData->Version, NewData->Version, "Cannot create python script file!", bLoggedWarning, OutWarnings);
-			continue;
-		}
 
-		Results->bCancelledByPythonError = true;
-		FPythonCommandEx PythonCommand = FPythonCommandEx();
-		PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
-		PythonCommand.Command = TempScriptFile;
-
-		// execute python script
-		IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand);
-
-		if (Results->bCancelledByPythonError)
+		if (bIsPythonAvailable)
 		{
-			UE_LOG(LogNiagaraEditor, Error, TEXT("%s\n\nPython script:\n%s\nTo keep the intermediate script around, set fx.Niagara.DeletePythonFilesOnError to 0."), *PythonCommand.CommandResult, *PythonCommand.Command);
-			AddStackWarning(PreviousData->Version, NewData->Version, "Python script ended with error!", bLoggedWarning, OutWarnings);
-		}
-		else
-		{
-			UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
-			for (UNiagaraPythonScriptModuleInput* ModuleInput : Results->NewInputs)
+			// save python script to a temp file to execute
+			FString TempScriptFile = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("VersionUpgrade-"), TEXT(".py"));
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			ON_SCOPE_EXIT
 			{
-				ClipboardContent->FunctionInputs.Add(ModuleInput->Input);	
-			}
-			if (ClipboardContent->FunctionInputs.Num() > 0)
-			{
-				FText Warnings;
-				UpgradeContext.ApplyClipboardCallback(ClipboardContent, Warnings);
-				if (!Warnings.IsEmpty())
+				// Delete temp script file
+				if (GNiagaraDeletePythonFilesOnError || !Results->bCancelledByPythonError)
 				{
-					AddStackWarning(PreviousData->Version, NewData->Version, Warnings.ToString(), bLoggedWarning, OutWarnings);
+					PlatformFile.DeleteFile(*TempScriptFile);
+				}
+			};
+			if (!FFileHelper::SaveStringToFile(FString::Format(*PythonUpgradeScriptStub, {Results->GetPathName(), PythonScript}), *TempScriptFile))
+			{
+				UE_LOGF(LogNiagaraEditor, Error, "Unable to save python script to file %ls", *TempScriptFile);
+				AddStackWarning(PreviousData->Version, NewData->Version, "Cannot create python script file!", bLoggedWarning, OutWarnings);
+				continue;
+			}
+
+			Results->bCancelledByPythonError = true;
+			FPythonCommandEx PythonCommand = FPythonCommandEx();
+			PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
+			PythonCommand.Command = TempScriptFile;
+
+			// execute python script
+			IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand);
+
+			if (Results->bCancelledByPythonError)
+			{
+				UE_LOGF(LogNiagaraEditor, Error, "%ls\n\nPython script:\n%ls\nTo keep the intermediate script around, set fx.Niagara.DeletePythonFilesOnError to 0.", *PythonCommand.CommandResult, *PythonCommand.Command);
+				AddStackWarning(PreviousData->Version, NewData->Version, "Python script ended with error!", bLoggedWarning, OutWarnings);
+			}
+			else
+			{
+				UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
+				for (UNiagaraPythonScriptModuleInput* ModuleInput : Results->NewInputs)
+				{
+					ClipboardContent->FunctionInputs.Add(ModuleInput->Input);	
+				}
+				if (ClipboardContent->FunctionInputs.Num() > 0)
+				{
+					FText Warnings;
+					UpgradeContext.ApplyClipboardCallback(ClipboardContent, Warnings);
+					if (!Warnings.IsEmpty())
+					{
+						AddStackWarning(PreviousData->Version, NewData->Version, Warnings.ToString(), bLoggedWarning, OutWarnings);
+					}
+				}
+			}
+			if (PythonCommand.LogOutput.Num() > 0)
+			{
+				for (FPythonLogOutputEntry& Entry : PythonCommand.LogOutput)
+				{
+					AddStackWarning(PreviousData->Version, NewData->Version, Entry.Output, bLoggedWarning, OutWarnings);
 				}
 			}
 		}
-		if (PythonCommand.LogOutput.Num() > 0)
+		else
 		{
-			for (FPythonLogOutputEntry& Entry : PythonCommand.LogOutput)
+			NiagaraVersionUpgrade::ScriptInputs OldInputs;
+			OldInputs.Version = PreviousData->Version;
+			OldInputs.FunctionInputs = Results->CopyOldInputs();
+			
+			NiagaraVersionUpgrade::ScriptInputs NewInputs;
+			NewInputs.Version = NewData->Version;
+			NewInputs.FunctionInputs = Results->CopyNewInputs();
+			
+			FText OutMessage;
+			if (VersionUpdateUtility->ConvertScript(OldInputs, NewInputs, OutMessage))
 			{
-				AddStackWarning(PreviousData->Version, NewData->Version, Entry.Output, bLoggedWarning, OutWarnings);
+				UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
+				for (UNiagaraClipboardFunctionInput* ModuleInput : NewInputs.FunctionInputs)
+				{
+					ClipboardContent->FunctionInputs.Add(ModuleInput);
+				}
+				if (ClipboardContent->FunctionInputs.Num() > 0)
+				{
+					FText Warnings;
+					UpgradeContext.ApplyClipboardCallback(ClipboardContent, Warnings);
+					if (!Warnings.IsEmpty())
+					{
+						AddStackWarning(PreviousData->Version, NewData->Version, Warnings.ToString(), bLoggedWarning, OutWarnings);
+					}
+				}
+			}
+			else
+			{
+				UE_LOGFMT(LogNiagaraEditor, Error, "Script upgrade ended with error! {ErrorMessage}", OutMessage.ToString());
+				AddStackWarning(PreviousData->Version, NewData->Version, OutMessage.ToString(), bLoggedWarning, OutWarnings);
 			}
 		}
 	}
@@ -3803,7 +3874,7 @@ void FNiagaraEditorUtilities::RunPythonUpgradeScripts(UUpgradeNiagaraEmitterCont
 		bool bLoggedWarning = false;
 		if (!IPythonScriptPlugin::Get()->IsPythonAvailable())
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Python is not available update script skipped"));
+			UE_LOGF(LogNiagaraEditor, Log, "Python is not available update script skipped");
 			AddStackWarning(PreviousData->Version, NewData->Version, "Python is not available, upgrade script ignored!", bLoggedWarning, Warnings);
 			continue;
 		}
@@ -3821,7 +3892,7 @@ void FNiagaraEditorUtilities::RunPythonUpgradeScripts(UUpgradeNiagaraEmitterCont
 		};
 		if (!FFileHelper::SaveStringToFile(FString::Format(*PythonUpgradeScriptStub, {UpgradeContext->GetPathName(), PythonScript}), *TempScriptFile))
 		{
-			UE_LOG(LogNiagaraEditor, Error, TEXT("Unable to save python script to file %s"), *TempScriptFile);
+			UE_LOGF(LogNiagaraEditor, Error, "Unable to save python script to file %ls", *TempScriptFile);
 			AddStackWarning(PreviousData->Version, NewData->Version, "Cannot create python script file!", bLoggedWarning, Warnings);
 			continue;
 		}
@@ -3836,7 +3907,7 @@ void FNiagaraEditorUtilities::RunPythonUpgradeScripts(UUpgradeNiagaraEmitterCont
 
 		if (UpgradeContext->bCancelledByPythonError)
 		{
-			UE_LOG(LogNiagaraEditor, Error, TEXT("%s\n\nPython script:\n%s\nTo keep the intermediate script around, set fx.Niagara.DeletePythonFilesOnError to 0."), *PythonCommand.CommandResult, *PythonCommand.Command);
+			UE_LOGF(LogNiagaraEditor, Error, "%ls\n\nPython script:\n%ls\nTo keep the intermediate script around, set fx.Niagara.DeletePythonFilesOnError to 0.", *PythonCommand.CommandResult, *PythonCommand.Command);
 			AddStackWarning(PreviousData->Version, NewData->Version, "Python script ended with error!", bLoggedWarning, Warnings);
 		}
 		else
@@ -4882,11 +4953,17 @@ UNiagaraDataInterface* FNiagaraEditorUtilities::GetResolvedRuntimeInstanceForEdi
 				FString EmitterName = EmitterHandle != nullptr ? EmitterHandle->GetUniqueInstanceName() : FString();
 				bool bIsParameterMapDataInterface = false;
 				FName DataInterfaceName = FNiagaraHlslTranslator::GetDataInterfaceName(OuterInputNode->Input.GetName(), EmitterName, bIsParameterMapDataInterface);
-				for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : CompiledScript->GetResolvedDataInterfaces())
+				
+				const FNiagaraEmitterHandle* EmitterHandleForScript = UNiagaraScript::IsSystemScript(CompiledScript->GetUsage()) ? nullptr : EmitterHandle;
+				const FNiagaraScriptRuntimeData* ScriptRuntimeData = OwningSystem.GetScriptRuntimeData(EmitterHandleForScript, *CompiledScript).Get();
+				if (ScriptRuntimeData != nullptr)
 				{
-					if (ResolvedDI.Name == DataInterfaceName)
+					for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : ScriptRuntimeData->GetResolvedDataInterfaces())
 					{
-						return ResolvedDI.ResolvedDataInterface;
+						if (ResolvedDI.Name == DataInterfaceName)
+						{
+							return ResolvedDI.ResolvedDataInterface;
+						}
 					}
 				}
 			}
@@ -5017,6 +5094,92 @@ TSharedRef<SToolTip> FNiagaraEditorUtilities::Tooltips::CreateTooltipForScript(U
 	}
 
 	return CreateTooltip(ScriptData->Description, PreviewMoviePath, CreateTooltipArguments);
+}
+
+namespace FNiagaraEditorUtilities::UserParameters::Internal
+{
+	TSharedRef<FNiagaraSystemViewModel> CreateDataProcessingOnlyViewModel(UNiagaraSystem& InSystem)
+	{
+		TSharedRef<FNiagaraSystemViewModel> SystemViewModel = MakeShared<FNiagaraSystemViewModel>();
+		FNiagaraSystemViewModelOptions Options;
+		Options.bCanAutoCompile = false;
+		Options.bCanModifyEmittersFromTimeline = false;
+		Options.bCanSimulate = false;
+		Options.bCompileForEdit = false;
+		Options.bIsForDataProcessingOnly = true;
+		Options.EditMode = ENiagaraSystemViewModelEditMode::SystemAsset;
+		SystemViewModel->Initialize(InSystem, Options);
+		return SystemViewModel;
+	}
+}
+
+void FNiagaraEditorUtilities::UserParameters::AddUserParameterToSystem(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter)
+{
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetExistingViewModelForObject(&System);
+	if (SystemViewModel.IsValid() == false)
+	{
+		SystemViewModel = Internal::CreateDataProcessingOnlyViewModel(System);
+	}
+	SystemViewModel->AddParameter(UserParameter);
+}
+
+void FNiagaraEditorUtilities::UserParameters::RemoveUserParameterFromSystem(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter)
+{
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetExistingViewModelForObject(&System);
+	if (SystemViewModel.IsValid() == false)
+	{
+		SystemViewModel = Internal::CreateDataProcessingOnlyViewModel(System);
+	}
+	SystemViewModel->DeleteParameter(UserParameter);
+}
+
+void FNiagaraEditorUtilities::UserParameters::RenameUserParameterForSystem(UNiagaraSystem& System, const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter)
+{
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetExistingViewModelForObject(&System);
+	if (SystemViewModel.IsValid() == false)
+	{
+		SystemViewModel = Internal::CreateDataProcessingOnlyViewModel(System);
+	}
+	SystemViewModel->RenameParameter(OldParameter, NewParameter.GetName(), ENiagaraGetGraphParameterReferencesMode::AllGraphs);
+}
+
+void FNiagaraEditorUtilities::UserParameters::GetUserParameterDefaultForSystem(const UNiagaraSystem& System, const FNiagaraVariableWithOffset& UserParameterWithOffset, FNiagaraVariant& OutDefault)
+{
+	if (UserParameterWithOffset.IsDataInterface())
+	{
+		OutDefault.SetDataInterface(System.GetExposedParameters().GetDataInterface(UserParameterWithOffset));
+	}
+	else if (UserParameterWithOffset.IsUObject())
+	{
+		OutDefault.SetUObject(System.GetExposedParameters().GetUObject(UserParameterWithOffset));
+	}
+	else
+	{
+		OutDefault.SetBytes(System.GetExposedParameters().GetParameterData(UserParameterWithOffset), UserParameterWithOffset.GetType().GetSize());
+	}
+}
+
+TOptional<FNiagaraVariant> FNiagaraEditorUtilities::UserParameters::FindUserParameterDefaultForSystem(const UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter)
+{
+	int32 ParameterIndex = System.GetExposedParameters().IndexOf(UserParameter);
+	if (ParameterIndex != INDEX_NONE)
+	{
+		FNiagaraVariableWithOffset UserParameterWithOffset = FNiagaraVariableWithOffset(UserParameter, ParameterIndex, FNiagaraLwcStructConverter());
+		FNiagaraVariant Default;
+		GetUserParameterDefaultForSystem(System, UserParameterWithOffset, Default);
+		return Default;
+	}
+	return TOptional<FNiagaraVariant>();
+}
+
+void FNiagaraEditorUtilities::UserParameters::SetUserParameterDefaultForSystem(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, const FNiagaraVariant& Default)
+{
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetExistingViewModelForObject(&System);
+	if (SystemViewModel.IsValid() == false)
+	{
+		SystemViewModel = Internal::CreateDataProcessingOnlyViewModel(System);
+	}
+	SystemViewModel->SetParameterDefaultValue(UserParameter, Default);
 }
 
 FNiagaraVariable FNiagaraEditorUtilities::UserParameters::DuplicateUserParameter(FNiagaraVariable ParameterToDuplicate, UNiagaraSystem& System)
@@ -5209,7 +5372,7 @@ TMap<FGuid, TArray<FNiagaraVariableBase>> FNiagaraEditorUtilities::Scripts::Vali
 
 		if(bReturnResults)
 		{
-			UE_LOG(LogNiagaraEditor, Error, TEXT("---- Duplicate variable guids found in script %s, Version %s ---- :"), *Script->GetName(), *VersionGuid.ToString());
+			UE_LOGF(LogNiagaraEditor, Error, "---- Duplicate variable guids found in script %ls, Version %ls ---- :", *Script->GetName(), *VersionGuid.ToString());
 			for(const auto& Result : Results)
 			{
 				if(Result.Value.Num() > 1)
@@ -5220,7 +5383,7 @@ TMap<FGuid, TArray<FNiagaraVariableBase>> FNiagaraEditorUtilities::Scripts::Vali
 						ResultString.Appendf(TEXT("%s, "), *Result.Value[StringConstructorIndex].GetName().ToString());
 					}
 			
-					UE_LOG(LogNiagaraEditor, Error, TEXT("%s"), *ResultString);
+					UE_LOGF(LogNiagaraEditor, Error, "%ls", *ResultString);
 				}
 			}
 	
@@ -5228,7 +5391,7 @@ TMap<FGuid, TArray<FNiagaraVariableBase>> FNiagaraEditorUtilities::Scripts::Vali
 		}
 	}
 
-	UE_LOG(LogNiagaraEditor, Log, TEXT("---- No duplicate variable guids in script %s, version %s ----"), *Script->GetName(), *VersionGuid.ToString());
+	UE_LOGF(LogNiagaraEditor, Log, "---- No duplicate variable guids in script %ls, version %ls ----", *Script->GetName(), *VersionGuid.ToString());
 	return {};
 }
 
@@ -5272,12 +5435,12 @@ TMap<FNiagaraVariableBase, FGuid> FNiagaraEditorUtilities::Scripts::Validation::
 
 	if(RemappedGuids.Num() > 0)
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("----------- Variables with new guids in script %s ---------"), *Script->GetName());
+		UE_LOGF(LogNiagaraEditor, Log, "----------- Variables with new guids in script %ls ---------", *Script->GetName());
 	}
 	
 	for(const auto& RemappedGuid : RemappedGuids)
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Variable: %s. Guid: %s -> %s"), *RemappedGuid.Key.GetName().ToString(), *OldGuids[RemappedGuid.Key].ToString(), *RemappedGuids[RemappedGuid.Key].ToString())
+		UE_LOGF(LogNiagaraEditor, Log, "Variable: %ls. Guid: %ls -> %ls", *RemappedGuid.Key.GetName().ToString(), *OldGuids[RemappedGuid.Key].ToString(), *RemappedGuids[RemappedGuid.Key].ToString())
 	}
 
 	return RemappedGuids;

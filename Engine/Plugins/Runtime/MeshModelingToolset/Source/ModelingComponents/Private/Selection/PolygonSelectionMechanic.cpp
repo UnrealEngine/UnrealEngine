@@ -32,6 +32,42 @@ namespace PolygonSelectionMechanicLocals
 	}
 }
 
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void UPolygonSelectionMechanicProperties::GrowSelection()
+{
+	if (UPolygonSelectionMechanic* PolygonMechanic = Cast<UPolygonSelectionMechanic>(Mechanic.Get()))
+	{
+		PolygonMechanic->GrowSelection(/*bAsTriangleTopology*/ true);
+	}
+}
+
+void UPolygonSelectionMechanicProperties::ShrinkSelection()
+{
+	if (UPolygonSelectionMechanic* PolygonMechanic = Cast<UPolygonSelectionMechanic>(Mechanic.Get()))
+	{
+		PolygonMechanic->ShrinkSelection(/*bAsTriangleTopology*/ true);
+	}
+}
+
+void UPolygonSelectionMechanicProperties::FloodSelection()
+{
+	if (UPolygonSelectionMechanic* PolygonMechanic = Cast<UPolygonSelectionMechanic>(Mechanic.Get()))
+	{
+		PolygonMechanic->FloodSelection();
+	}
+}
+
+void UPolygonSelectionMechanicProperties::ConvertToBorder()
+{
+	if (UPolygonSelectionMechanic* PolygonMechanic = Cast<UPolygonSelectionMechanic>(Mechanic.Get()))
+	{
+		PolygonMechanic->ConvertSelectionToBorderVertices(/*bAsTriangleTopology*/ true);
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void UPolygonSelectionMechanic::Initialize(
 	const FDynamicMesh3* MeshIn,
 	FTransform3d TargetTransformIn,
@@ -57,6 +93,10 @@ void UPolygonSelectionMechanic::Initialize(
 		GetSpatialSourceFuncIn);
 }
 
+UMeshTopologySelectionMechanicProperties* UPolygonSelectionMechanic::CreateProperties()
+{
+	return NewObject<UPolygonSelectionMechanicProperties>(this);
+}
 
 void UPolygonSelectionMechanic::GetSelection_AsGroupTopology(UE::Geometry::FGeometrySelection& SelectionOut, const FCompactMaps* CompactMapsToApply) const
 {
@@ -187,12 +227,20 @@ void UPolygonSelectionMechanic::GetSelection_AsTriangleTopology(UE::Geometry::FG
 }
 
 
-void UPolygonSelectionMechanic::SetSelection_AsGroupTopology(const UE::Geometry::FGeometrySelection& Selection)
+void UPolygonSelectionMechanic::SetSelection_AsGroupTopology(const UE::Geometry::FGeometrySelection& Selection, const bool bBroadcastSelectionChanged)
 {
 	if (Selection.TopologyType != EGeometryTopologyType::Polygroup)
 	{
 		return;
 	}
+	
+	TOptional<FGroupTopologySelection> PreviousSelection;
+	if (bBroadcastSelectionChanged)
+	{
+		// Only remember the previous selection when broadcasting the change
+		PreviousSelection = PersistentSelection;
+	}
+	
 	PersistentSelection.Clear();
 
 	if (Selection.ElementType == EGeometryElementType::Vertex)
@@ -231,14 +279,30 @@ void UPolygonSelectionMechanic::SetSelection_AsGroupTopology(const UE::Geometry:
 			}
 		}
 	}
+	
+	if (bBroadcastSelectionChanged &&
+		ensure(PreviousSelection.IsSet()) &&
+		PersistentSelection != PreviousSelection.GetValue())
+	{
+		SelectionTimestamp++;
+		OnSelectionChanged.Broadcast();
+	}
 }
 
-void UPolygonSelectionMechanic::SetSelection_AsTriangleTopology(const UE::Geometry::FGeometrySelection& Selection)
+void UPolygonSelectionMechanic::SetSelection_AsTriangleTopology(const UE::Geometry::FGeometrySelection& Selection, const bool bBroadcastSelectionChanged)
 {
 	if (Selection.TopologyType != EGeometryTopologyType::Triangle)
 	{
 		return;
 	}
+
+	TOptional<FGroupTopologySelection> PreviousSelection;
+	if (bBroadcastSelectionChanged)
+	{
+		// Only remember the previous selection when broadcasting the change
+		PreviousSelection = PersistentSelection;
+	}
+
 	PersistentSelection.Clear();
 	
 	if (Selection.ElementType == EGeometryElementType::Vertex)
@@ -276,6 +340,14 @@ void UPolygonSelectionMechanic::SetSelection_AsTriangleTopology(const UE::Geomet
 				PersistentSelection.SelectedGroupIDs.Add(GroupID);
 			}
 		}
+	}
+	
+	if (bBroadcastSelectionChanged &&
+		ensure(PreviousSelection.IsSet()) &&
+		PersistentSelection != PreviousSelection.GetValue())
+	{
+		SelectionTimestamp++;
+		OnSelectionChanged.Broadcast();
 	}
 }
 
@@ -365,6 +437,30 @@ void UPolygonSelectionMechanic::ShrinkSelection(bool bAsTriangleTopology)
 
 		return bSuccess;
 	});
+}
+
+void UPolygonSelectionMechanic::InvertSelection(bool bAsTriangleTopology)
+{
+	using namespace UE::Geometry;
+
+	ExecuteActionThroughGeometrySelection(bAsTriangleTopology, LOCTEXT("InvertSelectionChange", "Invert Selection"),
+		[this](FGeometrySelection& GeometrySelection)
+		{
+			FGeometrySelection NewSelection;
+			NewSelection.InitializeTypes(GeometrySelection);
+
+			bool bSuccess = MakeSelectAllSelection(
+				*Topology->GetMesh(), Topology,
+				[](FGeoSelectionID) { return true; },
+				NewSelection);
+
+			bSuccess = bSuccess && CombineSelectionInPlace(NewSelection, GeometrySelection,
+				UE::Geometry::EGeometrySelectionCombineModes::Subtract);
+
+			GeometrySelection = MoveTemp(NewSelection);
+
+			return bSuccess;
+		});
 }
 
 void UPolygonSelectionMechanic::ConvertSelectionToBorderVertices(bool bAsTriangleTopology)

@@ -66,7 +66,7 @@ bool FExternalTextureRegistry::GetExternalTexture(const FMaterialRenderProxy* Ma
 
 	if ((MaterialRenderProxy != nullptr) && MaterialRenderProxy->IsMarkedForGarbageCollection())
 	{
-		UE_LOG(LogMaterial, Fatal, TEXT("FMaterialRenderProxy was already marked for garbage collection"));
+		UE_LOGF(LogMaterial, Fatal, "FMaterialRenderProxy was already marked for garbage collection");
 	}
 
 	// register material proxy if already initialized

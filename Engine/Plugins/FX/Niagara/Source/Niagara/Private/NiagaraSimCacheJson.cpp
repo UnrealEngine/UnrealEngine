@@ -20,7 +20,7 @@ bool FNiagaraSimCacheJson::DumpToFile(const UNiagaraSimCache& SimCache, const FS
 		TSharedPtr<FJsonObject> JsonObject = ToJson(SimCache);
 		if (JsonObject.IsValid())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Writing file to %s"), *FullPath);
+			UE_LOGF(LogNiagara, Warning, "Writing file to %ls", *FullPath);
 
 			FString OutputString;
 			TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
@@ -204,7 +204,7 @@ bool FNiagaraSimCacheJson::DumpFramesToFolder(const UNiagaraSimCache& SimCache, 
 	IFileManager& FileManager = IFileManager::Get();
 	if (!FileManager.DirectoryExists(*TargetFolder))
 	{
-		UE_LOG(LogNiagaraSimCacheJson, Warning, TEXT("Unable to save to folder %s"), *TargetFolder);
+		UE_LOGF(LogNiagaraSimCacheJson, Warning, "Unable to save to folder %ls", *TargetFolder);
 		return false;
 	}
 
@@ -217,7 +217,7 @@ bool FNiagaraSimCacheJson::DumpFramesToFolder(const UNiagaraSimCache& SimCache, 
 		TSharedPtr<FJsonObject> SystemJson = SystemDataToJson(SimCache);
 		if (!SystemJson.IsValid())
 		{
-			UE_LOG(LogNiagaraSimCacheJson, Warning, TEXT("Unable to export system data for cache %s"), *SimCache.GetName());
+			UE_LOGF(LogNiagaraSimCacheJson, Warning, "Unable to export system data for cache %ls", *SimCache.GetName());
 			return false;
 		}
 		FString SystemFile = FPaths::Combine(TargetFolder, FPaths::MakeValidFileName(SimCache.GetName() + ".json", '_'));
@@ -232,7 +232,7 @@ bool FNiagaraSimCacheJson::DumpFramesToFolder(const UNiagaraSimCache& SimCache, 
 		SlowTask.EnterProgressFrame();
 		if (SlowTask.ShouldCancel())
 		{
-			UE_LOG(LogNiagaraSimCacheJson, Warning, TEXT("Export cancelled by user"));
+			UE_LOGF(LogNiagaraSimCacheJson, Warning, "Export cancelled by user");
 			return false;
 		}
 		
@@ -247,7 +247,7 @@ bool FNiagaraSimCacheJson::DumpFramesToFolder(const UNiagaraSimCache& SimCache, 
 			TSharedPtr<FJsonObject> SystemJson = EmitterFrameToJson(SimCache, INDEX_NONE, FrameIndex);
 			if (!SystemJson.IsValid())
 			{
-				UE_LOG(LogNiagaraSimCacheJson, Warning, TEXT("Unable to export system data for cache %s"), *SimCache.GetName());
+				UE_LOGF(LogNiagaraSimCacheJson, Warning, "Unable to export system data for cache %ls", *SimCache.GetName());
 				return false;
 			}
 			FString SystemFile = FPaths::Combine(FrameFolder, "_SystemAttributes_.json");
@@ -265,7 +265,7 @@ bool FNiagaraSimCacheJson::DumpFramesToFolder(const UNiagaraSimCache& SimCache, 
 			TSharedPtr<FJsonObject> EmitterJson = EmitterFrameToJson(SimCache, EmitterIndex, FrameIndex);
 			if (!EmitterJson.IsValid())
 			{
-				UE_LOG(LogNiagaraSimCacheJson, Warning, TEXT("Unable to export data for emitter %s"), *SimCache.GetEmitterName(EmitterIndex).ToString());
+				UE_LOGF(LogNiagaraSimCacheJson, Warning, "Unable to export data for emitter %ls", *SimCache.GetEmitterName(EmitterIndex).ToString());
 				return false;
 			}
 			FString EmitterFile = FPaths::Combine(FrameFolder, FPaths::MakeValidFileName(SimCache.GetEmitterName(EmitterIndex).ToString() + ".json", '_'));

@@ -313,7 +313,7 @@ static void ReleaseAnyLocksForCopies(const TArray<FString>& InFilesToCommit, con
 
 		if(FilesToUnlock.Num() > 0)
 		{
-			UE_LOG(LogSourceControl, Log, TEXT("Unlocking %d files that were copied before commit"), FilesToUnlock.Num());
+			UE_LOGF(LogSourceControl, Log, "Unlocking %d files that were copied before commit", FilesToUnlock.Num());
 
 			TArray<FString> Results;
 			TArray<FString> ErrorMessages;

@@ -3,7 +3,7 @@
 #include "MetaHumanDefaultEditorPipelineLog.h"
 #include "MetaHumanDefaultEditorPipelineBase.h"
 
-#include "Customizations/MetaHumanMaterialBakingOptionsDetailCustomization.h"
+#include "Customizations/MetaHumanMaterialBakingPropertiesDetailCustomization.h"
 
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
@@ -15,19 +15,24 @@ public:
 
 	virtual void StartupModule() override
 	{
+		MetaHumanMaterialBakingPropertiesName = FMetaHumanMaterialBakingProperties::StaticStruct()->GetFName();
+
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 
-		PropertyModule.RegisterCustomPropertyTypeLayout(FMetaHumanMaterialBakingOptions::StaticStruct()->GetFName(),
-														FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMetaHumanMaterialBakingOptionsDetailCustomziation::MakeInstance));
+		PropertyModule.RegisterCustomPropertyTypeLayout(MetaHumanMaterialBakingPropertiesName,
+														FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMetaHumanMaterialBakingPropertiesDetailCustomization::MakeInstance));
 	}
 
 	virtual void ShutdownModule() override
 	{
 		if (FPropertyEditorModule* PropertyModulePtr = FModuleManager::GetModulePtr<FPropertyEditorModule>(TEXT("PropertyEditor")))
 		{
-			PropertyModulePtr->UnregisterCustomPropertyTypeLayout(FMetaHumanMaterialBakingOptions::StaticStruct()->GetFName());
+			PropertyModulePtr->UnregisterCustomPropertyTypeLayout(MetaHumanMaterialBakingPropertiesName);
 		}
 	}
+
+private:
+	FName MetaHumanMaterialBakingPropertiesName;
 };
 
 IMPLEMENT_MODULE(FMetaHumanDefaultEditorPipelineModule, MetaHumanDefaultEditorPipeline);

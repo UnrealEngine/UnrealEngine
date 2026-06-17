@@ -17,11 +17,11 @@ UDeveloperSettings::UDeveloperSettings(const FObjectInitializer& ObjectInitializ
 
 FName UDeveloperSettings::GetContainerName() const
 {
-	static const FName ProjectName(TEXT("Project"));
-	static const FName EditorName(TEXT("Editor"));
+	static const FName ProjectName("Project");
+	static const FName EditorName("Editor");
 
-	static const FName EditorSettingsName(TEXT("EditorSettings"));
-	static const FName EditorPerProjectUserSettingsName(TEXT("EditorPerProjectUserSettings"));
+	static const FName EditorSettingsName("EditorSettings");
+	static const FName EditorPerProjectUserSettingsName("EditorPerProjectUserSettings");
 
 	FName ConfigName = GetClass()->ClassConfigName;
 
@@ -35,9 +35,9 @@ FName UDeveloperSettings::GetContainerName() const
 
 FName UDeveloperSettings::GetCategoryName() const
 {
-	static const FName GeneralName(TEXT("General"));
-	static const FName EditorSettingsName(TEXT("EditorSettings"));
-	static const FName EditorPerProjectUserSettingsName(TEXT("EditorPerProjectUserSettings"));
+	static const FName GeneralName("General");
+	static const FName EditorSettingsName("EditorSettings");
+	static const FName EditorPerProjectUserSettingsName("EditorPerProjectUserSettings");
 
 	if ( CategoryName != NAME_None )
 	{
@@ -105,7 +105,7 @@ TSharedPtr<SWidget> UDeveloperSettings::GetCustomSettingsWidget() const
 
 #if WITH_EDITOR
 
-static FName DeveloperSettingsConsoleVariableMetaFName(TEXT("ConsoleVariable"));
+static FName DeveloperSettingsConsoleVariableMetaFName("ConsoleVariable");
 
 void UDeveloperSettings::ImportConsoleVariableValues()
 {
@@ -124,12 +124,12 @@ void UDeveloperSettings::ImportConsoleVariableValues()
 			{
 				if (Property->ImportText_InContainer(*CVar->GetString(), this, this, PPF_ConsoleVariable) == NULL)
 				{
-					UE_LOG(LogTemp, Error, TEXT("%s import failed for %s on console variable %s (=%s)"), *GetClass()->GetName(), *Property->GetName(), *CVarName, *CVar->GetString());
+					UE_LOGF(LogInit, Error, "%ls import failed for %ls on console variable %ls (=%ls)", *GetClass()->GetName(), *Property->GetName(), *CVarName, *CVar->GetString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogTemp, Fatal, TEXT("%s failed to find console variable %s for %s"), *GetClass()->GetName(), *CVarName, *Property->GetName());
+				UE_LOGF(LogInit, Error, "%ls failed to find console variable %ls for %ls", *GetClass()->GetName(), *CVarName, *Property->GetName());
 			}
 		}
 	}
@@ -182,10 +182,10 @@ void UDeveloperSettings::ExportValuesToConsoleVariables(FProperty* PropertyThatC
 			{
 				// Reduce the amount of log spam for read-only properties. 
 				// We assume that if property requires restart it is very likely it needs to stay read-only and therefore no need to log a warning.
-				static const FName ConfigRestartRequiredKey = TEXT("ConfigRestartRequired");
+				static const FName ConfigRestartRequiredKey = "ConfigRestartRequired";
 				if (!PropertyThatChanged->GetBoolMetaData(ConfigRestartRequiredKey))
 				{
-					UE_LOG(LogInit, Warning, TEXT("CVar named '%s' marked up in %s was not found or is set to read-only"), *CVarName, *GetClass()->GetName());
+					UE_LOGF(LogInit, Warning, "CVar named '%ls' marked up in %ls was not found or is set to read-only", *CVarName, *GetClass()->GetName());
 				}
 			}
 		}

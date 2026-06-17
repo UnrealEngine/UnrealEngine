@@ -163,6 +163,7 @@ public:
 	UE_API virtual FString GetPIELoginCommandLineArgs(int32 Index) override;
 	UE_API virtual void SetForceDedicated(FName OnlineIdentifier, bool bForce) override;
 	UE_API virtual void LoginPIEInstance(FName OnlineIdentifier, int32 LocalUserNum, int32 PIELoginNum, FOnPIELoginComplete& CompletionDelegate) override;
+	UE_API virtual void PIEEndCleanup(FName OnlineIdentifier) override;
 #endif
 
 private:

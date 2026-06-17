@@ -9,8 +9,10 @@
 #include "StructUtils/UserDefinedStruct.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/StructureEditorUtils.h"
+#include "Logging/StructuredLog.h"
 #include "MVVMBlueprintView.h"
 #include "MVVMBlueprintViewModelContext.h"
+#include "MVVMMessageLog.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
 #include "Types/MVVMFieldVariant.h"
 #include "UIComponentWidgetBlueprintExtension.h"
@@ -360,12 +362,19 @@ TArray<UE::MVVM::FMVVMConstFieldVariant> FMVVMBlueprintPropertyPath::GetComponen
 
 	for (const FMVVMBlueprintFieldPath& Path : Paths)
 	{
-		if (const FProperty* PropertyPtr = Path.GetField(InSelfContext).GetProperty())
+		const UE::MVVM::FMVVMConstFieldVariant Field = Path.GetField(InSelfContext);
+		if (!Field.IsProperty())
+		{
+			// Pass functions through directly
+			Result.Add(Field);
+			continue;
+		}
+		if (const FProperty* PropertyPtr = Field.GetProperty())
 		{
 			const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(PropertyPtr);
 			if (!ObjectProperty)
 			{
-				Result.Add(Path.GetField(InSelfContext));
+				Result.Add(Field);
 				continue;
 			}
 
@@ -377,7 +386,7 @@ TArray<UE::MVVM::FMVVMConstFieldVariant> FMVVMBlueprintPropertyPath::GetComponen
 			{
 				if (!OwningWidget)
 				{
-					Result.Add(Path.GetField(InSelfContext));
+					Result.Add(Field);
 					continue;
 				}
 
@@ -403,7 +412,7 @@ TArray<UE::MVVM::FMVVMConstFieldVariant> FMVVMBlueprintPropertyPath::GetComponen
 				}
 			}
 		}					
-		Result.Add(Path.GetField(InSelfContext));		
+		Result.Add(Field);		
 	}
 
 	return Result;
@@ -574,11 +583,25 @@ bool FMVVMBlueprintPropertyPath::OnFieldRenamed(const UBlueprint* InContext, UCl
 			{
 				if (!Path.IsFieldSelfContext() && OwnerStruct)
 				{
+					FName FieldName = Path.GetFieldName(nullptr);
 					// We need to update the stored parent in the path in case the parent changed type
-					FProperty* UpdatedProperty = OwnerStruct->FindPropertyByName(Path.GetFieldName(nullptr));
-					if (ensure(UpdatedProperty))
+					FProperty* UpdatedProperty = OwnerStruct->FindPropertyByName(FieldName);
+					if (UpdatedProperty)
 					{
 						Path = { InContext, UE::MVVM::FMVVMConstFieldVariant(UpdatedProperty) };
+					}
+					else if (const UClass* OwnerClass = Cast<UClass>(OwnerStruct))
+					{
+						if (UFunction* UpdatedFunction = OwnerClass->FindFunctionByName(FieldName))
+						{
+							Path = { InContext, UE::MVVM::FMVVMConstFieldVariant(UpdatedFunction) };
+						}
+					}
+					else
+					{
+						UE_LOGFMT(LogMVVM, Error, "OnFieldRenamed: Field name '{Field}' does not exist in class '{Struct}'. Binding won't compile.",
+							("Field", FieldName.ToString()),
+							("Struct", OwnerStruct->GetName()));
 					}
 				}
 				

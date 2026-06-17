@@ -2,10 +2,13 @@
 
 #include "ActorTakeRecorderDropHandler.h"
 
+#if WITH_EDITOR
 #include "DragAndDrop/ActorDragDropOp.h"
 #include "DragAndDrop/CompositeDragDropOp.h"
 #include "DragAndDrop/FolderDragDropOp.h"
 #include "EditorActorFolders.h"
+#endif // WITH_EDITOR
+
 #include "TakeRecorderSourceHelpers.h"
 #include "TakeRecorderSourcesUtils.h"
 
@@ -19,6 +22,7 @@ void FActorTakeRecorderDropHandler::HandleOperation(TSharedPtr<FDragDropOperatio
 
 bool FActorTakeRecorderDropHandler::CanHandleOperation(TSharedPtr<FDragDropOperation> InOperation, UTakeRecorderSources* Sources)
 {
+#if WITH_EDITOR
 	bool bCanHandle = false;
 	if (InOperation)
 	{		
@@ -78,10 +82,14 @@ bool FActorTakeRecorderDropHandler::CanHandleOperation(TSharedPtr<FDragDropOpera
 	}
 
 	return bCanHandle;
+#else // WITH_EDITOR
+	return false;
+#endif // WITH_EDITOR
 }
 
 TArray<AActor*> FActorTakeRecorderDropHandler::GetValidDropActors(TSharedPtr<FDragDropOperation> InOperation, UTakeRecorderSources* Sources)
 {
+#if WITH_EDITOR
 	TSharedPtr<FActorDragDropOp>  ActorDrag = nullptr;
 	TSharedPtr<FFolderDragDropOp> FolderDrag = nullptr;
 
@@ -178,5 +186,8 @@ TArray<AActor*> FActorTakeRecorderDropHandler::GetValidDropActors(TSharedPtr<FDr
 	}
 
 	return DraggedActors;
+#else // WITH_EDITOR
+	return TArray<AActor*>();
+#endif // WITH_EDITOR
 }
 }

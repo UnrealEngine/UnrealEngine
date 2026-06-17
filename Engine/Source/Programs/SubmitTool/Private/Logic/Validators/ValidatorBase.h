@@ -9,31 +9,15 @@
 #include "Logic/ProcessWrapper.h"
 #include "Parameters/SubmitToolParameters.h" 
 
+#include "Models/SCFile.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
-#include "ISourceControlState.h"
-#include "ValidatorDefinition.h"
+#include "Logic/Validators/ValidatorDefinition.h"
 #include "ValidatorOptionsProvider.h"
 
 #include "ValidatorBase.generated.h"
 
 class FTag;
 struct FAnalyticsEventAttribute;
-
-namespace SubmitToolParseConstants
-{
-	const FString TagValidator = TEXT("TagValidator");
-	const FString UBTValidator = TEXT("UBTValidator");
-	const FString EditorValidator = TEXT("EditorValidator");
-	const FString ShaderValidator = TEXT("ShaderValidator");
-	const FString CustomValidator = TEXT("CustomValidator");
-	const FString CrossChangelistValidator = TEXT("CrossChangelistValidator");
-	const FString PreflightValidator = TEXT("PreflightValidator");
-	const FString PackageDataValidator = TEXT("PackageDataValidator");
-	const FString JsonValidator = TEXT("JsonValidator");
-	const FString InvalidateNode = TEXT("Invalidated");
-	const FString VirtualizationToolOp = TEXT("VirtualizationTool");
-	const FString CoreRedirectsValidator = TEXT("CoreRedirectsValidator");
-};
 
 UENUM()
 enum class EValidationStates : uint8
@@ -49,11 +33,27 @@ enum class EValidationStates : uint8
 	Disabled
 };
 
+
+UENUM()
+enum class EFailureReason : uint8
+{
+	None,
+	InvalidSetup,
+	OutOfMemory,
+	SkippedOOM,
+	Cancelled,
+	InvalidExitCode,
+	Errors,
+	UnspecifiedFailure
+};
+
+
 template<class T>
 concept DerivedFromDefinition = std::is_base_of<FValidatorDefinition, T>::value;
 
 class FValidatorBase;
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnValidatorFinished, const FValidatorBase& /*Validator*/)
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnLockdownIdsChanged, const FValidatorBase& /*Validator*/)
 
 /**
  * @brief Base class for validator.
@@ -62,6 +62,7 @@ class FValidatorBase
 {
 public:
 	FValidatorBase() = delete;
+	// if signature changes, need to update FValidatorFactory
 	FValidatorBase(const FName& InNameId, const FSubmitToolParameters& InParameters, const TWeakPtr<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition);
 	virtual ~FValidatorBase();
 
@@ -103,6 +104,11 @@ public:
 		return State == EValidationStates::Valid || State == EValidationStates::Skipped || State == EValidationStates::Not_Applicable || State == EValidationStates::Disabled;
 	}
 
+	EValidationStates GetStealthState() const
+	{
+		return StealthState;
+	}
+
 	bool GetIsRunningOrQueued() const
 	{
 		return GetIsRunning() || GetIsQueued();
@@ -123,27 +129,19 @@ public:
 		return RunTime;
 	}
 
-	const EValidationStates& GetState()
+	EValidationStates GetState() const
 	{
 		return State;
 	}
 
+	EFailureReason GetFailureReason() const
+	{
+		return FailureReason;
+	}
+
 	virtual void Tick(float InDeltaTime);
 
-	virtual void CancelValidation(bool InbAsFailed = false)
-	{
-		if (State == EValidationStates::Disabled)
-		{
-			return;
-		}
-
-		if(State == EValidationStates::Running)
-		{
-			StopInternalValidations();
-		}
-
-		State = InbAsFailed ? EValidationStates::Failed : EValidationStates::Not_Run;
-	}
+	virtual void CancelValidation(const bool bInAsFailed = false);
 
 	virtual void SetQueued(bool InbForceRun = false)
 	{
@@ -161,12 +159,27 @@ public:
 		State = EValidationStates::Not_Applicable;
 	}
 
+	virtual bool CanStartTask() const;
+
 	virtual bool Activate();
 
 	virtual void InvalidateLocalFileModifications();
 	virtual bool EvaluateTagSkip();
 	virtual bool IsRelevantToCL() const;
+	virtual const FString GetPopupMessageWhenFailedText() const
+	{
+		return Definition->PopupMessageWhenFailed;
+	}
 
+	virtual bool IsEnabled() const
+	{
+		return !Definition->bIsDisabled;
+	}
+
+	virtual const TSet<FString>& GetLockdownIds() const
+	{
+		return LockdownIds;
+	}
 
 	const FString GetStatusText() const;
 	const EValidationStates GetValidatorState() const
@@ -208,19 +221,26 @@ public:
 	TUniquePtr<const FValidatorDefinition> Definition;
 	TMap<FString, TArray<FString>> PathsPerExtension; // Digested from Definition->IncludeFilesInDirectoryPerExtension
 	FOnValidatorFinished OnValidationFinished;
+	FOnLockdownIdsChanged OnLockdownIdsChanged;
+
+	FGuid CorrelationId; // Automatically set to a new GUID each time before Validate is called
 
 protected:
 	FName ValidatorNameID;
 	FString ValidatorName;
+	EFailureReason FailureReason;
 	FValidatorOptionsProvider OptionsProvider;
 	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
-	TArray<FSourceControlStateRef> FilteredFiles;
+	TArray<FSCFileRef> FilteredFiles;
 	TArray<FString> ActivationErrors;
 	mutable TArray<FString> ErrorListCache;
+	mutable TArray<FString> WarningListCache;
 	bool bIsValidSetup = false;
+	TSet<FString> LockdownIds;
 	bool bForceRun = false;
 	const FSubmitToolParameters& SubmitToolParameters;
-
+	bool bStealthFailure = false;
+	EValidationStates StealthState = EValidationStates::Not_Run;
 	FDateTime Start;
 	float RunTime = 0;
 
@@ -229,41 +249,30 @@ protected:
 	 * @param SubmitSettings The submit settings to use for this validation cycle.
 	 * @return Returns true if validation has started successfully, false if validation failed.
 	 */
-	virtual bool Validate(const FString& CLDescription, const TArray<FSourceControlStateRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) = 0;
+	virtual bool Validate(const FString& CLDescription, const TArray<FSCFileRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) = 0;
 
-	virtual bool AppliesToFile(const FSourceControlStateRef InFile, bool InbAllowIncremental, bool& OutbIsIncrementalSkip) const;
-	virtual bool AppliesToCL(const FString& CLDescription, const TArray<FSourceControlStateRef>& FilesInCL, const TArray<const FTag*>& Tags, TArray<FSourceControlStateRef>& OutFilteredFiles, TArray<FSourceControlStateRef>& OutIncrementalSkips, bool InbAllowIncremental) const;
+	virtual bool AppliesToFile(const FSCFileRef InFile, bool InbAllowIncremental, bool& OutbIsIncrementalSkip) const;
+	virtual bool AppliesToCL(const FString& CLDescription, const TArray<FSCFileRef>& FilesInCL, const TArray<const FTag*>& Tags, TArray<FSCFileRef>& OutFilteredFiles, TArray<FSCFileRef>& OutIncrementalSkips, bool InbAllowIncremental) const;
 	virtual void StopInternalValidations()
 	{};
 	virtual void ValidationFinished(const bool bHasPassed);
 
-	virtual void LogFailure(const FString& FormattedMsg) const
-	{
-		if (Definition->IsRequired)
-		{
-			UE_LOG(LogValidators, Error, TEXT("%s"), *FormattedMsg);
-			UE_LOG(LogValidatorsResult, Error, TEXT("%s"), *FormattedMsg);
-		}
-		else
-		{
-			UE_LOG(LogValidators, Warning, TEXT("%s"), *FormattedMsg);
-			UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *FormattedMsg);
-		}
+	virtual void LogFailure(const FString& FormattedMsg) const;
 
-		FScopeLock Lock(&Mutex);
-		ErrorListCache.Add(FormattedMsg);
-	}
+	virtual void Skip();
+	virtual TArray<FString> ProcessMessagesForTelemetry(const TArray<FString>& InMessages) const;
+	virtual void ProcessSingleMessageForTelemetry(FString& InOutMessage) const;
+	virtual TArray<FAnalyticsEventAttribute> GetSingleMessageTelemetryAttributes(const FString& InMessage) const;
 
-	virtual void Skip()
-	{
-		State = EValidationStates::Skipped; OnValidationFinished.Broadcast(*this);
-	}
-private:
+
 	EValidationStates State = EValidationStates::Not_Run;
 
 
 	mutable TMap<uint32, bool> FileHashes;
-	mutable FCriticalSection Mutex;
+	mutable FCriticalSection ErrorLogsMutex;
+
+private:
+	void SetValidationFinished(EValidationStates NewState);
 };
 
 template<DerivedFromDefinition T>

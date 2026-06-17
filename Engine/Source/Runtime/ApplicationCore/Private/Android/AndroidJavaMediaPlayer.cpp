@@ -558,7 +558,7 @@ FName FJavaAndroidMediaPlayer::GetClassName()
 	}
 	else
 	{
-		return FName("");
+		return FName();
 	}
 }
 

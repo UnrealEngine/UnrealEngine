@@ -10,9 +10,10 @@
 #include "PCGModule.h"
 #include "PCGParamData.h"
 #include "PCGPin.h"
+#include "PCGProfilingLog.h"
 #include "PCGSubsystem.h"
 #include "PCGWorldActor.h"
-#include "Compute/Elements/PCGComputeGraphElement.h"
+#include "Data/PCGUserParametersData.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGAsync.h"
@@ -44,23 +45,39 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGraphExecutor)
 
-static TAutoConsoleVariable<int32> CVarMaxNumTasks(
-	TEXT("pcg.MaxConcurrentTasks"),
-	4096,
-	TEXT("Maximum number of concurrent tasks for PCG processing"));
-
-static TAutoConsoleVariable<float> CVarMaxPercentageOfThreadsToUse(
-	TEXT("pcg.MaxPercentageOfThreadsToUse"),
-	0.9f,
-	TEXT("Maximum percentage of number of threads for concurrent PCG processing"));
-
-static TAutoConsoleVariable<float> CVarMaxPercentageOfExecutingThreads(
-	TEXT("pcg.MaxPercentageOfExecutingThreads"),
-	0.3f,
-	TEXT("Maximum percentage of number of threads for processing scheduled pcg elements (percentage of pcg.MaxPercentageOfThreadsToUse)"));
-
 namespace PCGGraphExecutor
 {
+	TAutoConsoleVariable<int32> CVarRuntimeMaxNumProcessingTasks(
+		TEXT("pcg.Runtime.MaxProcessingTasks"),
+		4096,
+		TEXT("Runtime: Maximum number of concurrent tasks for PCG Async processing"));
+
+	TAutoConsoleVariable<float> CVarRuntimeMaxPercentageOfThreadsToUse(
+		TEXT("pcg.Runtime.MaxPercentageOfThreadsToUse"),
+		0.9f,
+		TEXT("Runtime: Maximum percentage of number of threads for all concurrent PCG processing/execution"));
+
+	TAutoConsoleVariable<float> CVarRuntimeMaxPercentageOfExecutingThreads(
+		TEXT("pcg.Runtime.MaxPercentageOfExecutingThreads"),
+		0.3f,
+		TEXT("Runtime: Maximum percentage of number of threads for processing scheduled pcg elements (percentage of pcg.Runtime.MaxPercentageOfThreadsToUse)"));
+
+	TAutoConsoleVariable<int32> CVarRuntimeMaxExecutingThreads(
+		TEXT("pcg.Runtime.MaxExecutingThreads"),
+		8,
+		TEXT("Runtime: Hard cap on number of threads for processing scheduled pcg elements calculated from pcg.Runtime.MaxPercentageOfExecutingThreads"));
+
+	// Disabled by default because on lower end platforms it is a performance choice (adding a dedicated thread considering lower number of cores might cause less scheduling contention which this consumer thread tries to alleviate)
+	TAutoConsoleVariable<bool> CVarRuntimeEnablePostExecuteConsumerThread(
+		TEXT("pcg.Runtime.EnablePostExecuteConsumerThread"),
+		false,
+		TEXT("Runtime: When enabled, a single thread will process all post executes and scheduling, instead of doing it directly in the async the executing threads"));
+
+	TAutoConsoleVariable<float> CVarRuntimePostExecuteConsumerThreadTime(
+		TEXT("pcg.Runtime.PostExecuteConsumerThreadTime"),
+		5.0f,
+		TEXT("Runtime: Allocated time the consumer thread will use before yielding (when pcg.Runtime.EnablePostExecuteConsumerThread is enabled)"));
+
 	TAutoConsoleVariable<float> CVarTimePerFrame(
 		TEXT("pcg.FrameTime"),
 		5.0f,
@@ -72,6 +89,36 @@ namespace PCGGraphExecutor
 		TEXT("Controls whether the graph can dispatch multiple tasks at the same time"));
 
 #if WITH_EDITOR
+	TAutoConsoleVariable<int32> CVarEditorMaxNumProcessingTasks(
+		TEXT("pcg.Editor.MaxProcessingTasks"),
+		4096,
+		TEXT("Editor: Maximum number of concurrent tasks for PCG Async processing"));
+
+	TAutoConsoleVariable<float> CVarEditorMaxPercentageOfThreadsToUse(
+		TEXT("pcg.Editor.MaxPercentageOfThreadsToUse"),
+		0.9f,
+		TEXT("Editor: Maximum percentage of number of threads for all concurrent PCG processing/execution"));
+
+	TAutoConsoleVariable<float> CVarEditorMaxPercentageOfExecutingThreads(
+		TEXT("pcg.Editor.MaxPercentageOfExecutingThreads"),
+		0.3f,
+		TEXT("Editor: Maximum percentage of number of threads for processing scheduled pcg elements (percentage of pcg.Editor.MaxPercentageOfThreadsToUse)"));
+
+	TAutoConsoleVariable<int32> CVarEditorMaxExecutingThreads(
+		TEXT("pcg.Editor.MaxExecutingThreads"),
+		8,
+		TEXT("Editor: Hard cap on number of threads for processing scheduled pcg elements calculated from pcg.Editor.MaxPercentageOfExecutingThreads"));
+
+	TAutoConsoleVariable<bool> CVarEditorEnablePostExecuteConsumerThread(
+		TEXT("pcg.Editor.EnablePostExecuteConsumerThread"),
+		false,
+		TEXT("Editor: When enabled, a single thread will process all post executes and scheduling, instead of doing it directly in the async the executing threads"));
+
+	TAutoConsoleVariable<float> CVarEditorPostExecuteConsumerThreadTime(
+		TEXT("pcg.Editor.PostExecuteConsumerThreadTime"),
+		15.0f,
+		TEXT("Editor: Allocated time the consumer thread will use before yielding (when pcg.Editor.EnablePostExecuteConsumerThread is enabled)"));
+
 	TAutoConsoleVariable<float> CVarEditorTimePerFrame(
 		TEXT("pcg.EditorFrameTime"),
 		15.0f,
@@ -87,6 +134,134 @@ namespace PCGGraphExecutor
 		true,
 		TEXT("Pauses all execution of PCG while user transactions are active"));
 #endif
+
+	TAutoConsoleVariable<int32> CVarMaxNumTasks_DEPRECATED(
+		TEXT("pcg.MaxConcurrentTasks"),
+		4096,
+		TEXT("DEPRECATED(5.8): use pcg.Editor.MaxProcessingTasks or pcg.Runtime.MaxProcessingTasks instead."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+		{
+			// Called when user sets cvar from console, or when this cvar is set when launching standalone build. Pushes value to new cvars.
+			UE_LOGF(LogPCG, Warning, "pcg.MaxConcurrentTasks is deprecated in 5.8. use pcg.Editor.MaxProcessingTasks or pcg.Runtime.MaxProcessingTasks instead.");
+			check(InVariable);
+			int32 NewValue = 0;
+			InVariable->GetValue(NewValue);
+
+			CVarRuntimeMaxNumProcessingTasks->Set(NewValue, ECVF_SetByCode);
+#if WITH_EDITOR
+			CVarEditorMaxNumProcessingTasks->Set(NewValue, ECVF_SetByCode);
+#endif
+		}));
+
+	TAutoConsoleVariable<float> CVarMaxPercentageOfThreadsToUse_DEPRECATED(
+		TEXT("pcg.MaxPercentageOfThreadsToUse"),
+		0.9f,
+		TEXT("DEPRECATED(5.8) : use pcg.Editor.MaxPercentageOfThreadsToUse or pcg.Runtime.MaxPercentageOfThreadsToUse instead."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+		{
+			// Called when user sets cvar from console, or when this cvar is set when launching standalone build. Pushes value to new cvars.
+			UE_LOGF(LogPCG, Warning, "pcg.MaxPercentageOfThreadsToUse is deprecated in 5.8. use pcg.Editor.MaxPercentageOfThreadsToUse or pcg.Runtime.MaxPercentageOfThreadsToUse instead.");
+			check(InVariable);
+			float NewValue = 0.f;
+			InVariable->GetValue(NewValue);
+
+			CVarRuntimeMaxPercentageOfThreadsToUse->Set(NewValue, ECVF_SetByCode);
+#if WITH_EDITOR
+			CVarEditorMaxPercentageOfThreadsToUse->Set(NewValue, ECVF_SetByCode);
+#endif
+			}));
+
+	TAutoConsoleVariable<float> CVarMaxPercentageOfExecutingThreads_DEPRECATED(
+		TEXT("pcg.MaxPercentageOfExecutingThreads"),
+		0.3f,
+		TEXT("DEPRECATED(5.8) : use pcg.Editor.MaxPercentageOfExecutingThreads or pcg.Runtime.MaxPercentageOfExecutingThreads instead."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+		{
+			// Called when user sets cvar from console, or when this cvar is set when launching standalone build. Pushes value to new cvars.
+			UE_LOGF(LogPCG, Warning, "pcg.MaxPercentageOfExecutingThreads is deprecated in 5.8. use pcg.Editor.MaxPercentageOfExecutingThreads or pcg.Runtime.MaxPercentageOfExecutingThreads instead.");
+			check(InVariable);
+			float NewValue = 0.f;
+			InVariable->GetValue(NewValue);
+
+			CVarRuntimeMaxPercentageOfExecutingThreads->Set(NewValue, ECVF_SetByCode);
+#if WITH_EDITOR
+			CVarEditorMaxPercentageOfExecutingThreads->Set(NewValue, ECVF_SetByCode);
+#endif
+		}));
+
+#if WITH_EDITOR
+	// Cvar deprecation. One-shot migration: runs after ini loading / user input via a cvar sink. Only required with editor, in standalone
+	// it appears the pcg.Cache.Enabled change delegate fires which handles driving the new cvars.
+	static void MigrateCVarsIfNeeded()
+	{
+		static bool bDone = false;
+		if (bDone)
+		{
+			return;
+		}
+		bDone = true;
+
+		auto SetFromIni = [](uint32 InFlags, uint32 InSetBy)
+		{
+			// Treat any of these as "user set in ini" (covers typical places users put CVars)
+			return InSetBy == ECVF_SetBySystemSettingsIni || // [SystemSettings] sections in *Engine.ini
+				InSetBy == ECVF_SetByConsoleVariablesIni || // ConsoleVariables.ini
+				InSetBy == ECVF_SetByDeviceProfile || // DeviceProfiles.ini
+				(InFlags & ECVF_CreatedFromIni) != 0; // Created by ini before registration
+		};
+
+		{
+			const uint32 MaxNumTasks_Flags = CVarMaxNumTasks_DEPRECATED->GetFlags();
+			const uint32 MaxNumTasks_SetBy = (MaxNumTasks_Flags & ECVF_SetByMask);
+
+			if (SetFromIni(MaxNumTasks_Flags, MaxNumTasks_SetBy))
+			{
+				const int32 Value = CVarMaxNumTasks_DEPRECATED->GetInt();
+
+				// Copy with the same SetBy priority so behavior matches the user's source of truth.
+				CVarRuntimeMaxNumProcessingTasks->Set(Value, (EConsoleVariableFlags)MaxNumTasks_SetBy);
+				CVarEditorMaxNumProcessingTasks->Set(Value, (EConsoleVariableFlags)MaxNumTasks_SetBy);
+
+				UE_LOGF(LogPCG, Warning, "Cvar 'pcg.MaxConcurrentTasks' was set from ini but is deprecated in 5.8. Migrated value to pcg.Runtime.MaxProcessingTasks=%d, pcg.Editor.MaxProcessingTasks=%d (SetBy=0x%x).", Value, Value, MaxNumTasks_SetBy);
+			}
+		}
+
+		{
+			const uint32 MaxPercentage_Flags = CVarMaxPercentageOfThreadsToUse_DEPRECATED->GetFlags();
+			const uint32 MaxPercentage_SetBy = (MaxPercentage_Flags & ECVF_SetByMask);
+
+			if (SetFromIni(MaxPercentage_Flags, MaxPercentage_SetBy))
+			{
+				const float Value = CVarMaxPercentageOfThreadsToUse_DEPRECATED->GetFloat();
+
+				// Copy with the same SetBy priority so behavior matches the user's source of truth.
+				CVarRuntimeMaxPercentageOfThreadsToUse->Set(Value, (EConsoleVariableFlags)MaxPercentage_SetBy);
+				CVarEditorMaxPercentageOfThreadsToUse->Set(Value, (EConsoleVariableFlags)MaxPercentage_SetBy);
+
+				UE_LOGF(LogPCG, Warning, "Cvar 'pcg.MaxPercentageOfThreadsToUse' was set from ini but is deprecated in 5.8. Migrated value to pcg.Runtime.MaxPercentageOfThreadsToUse=%f, pcg.Editor.MaxPercentageOfThreadsToUse=%f (SetBy=0x%x).", Value, Value, MaxPercentage_SetBy);
+			}
+		}
+
+		{
+			const uint32 MaxExecutePercentage_Flags = CVarMaxPercentageOfExecutingThreads_DEPRECATED->GetFlags();
+			const uint32 MaxExecutePercentage_SetBy = (MaxExecutePercentage_Flags & ECVF_SetByMask);
+
+			if (SetFromIni(MaxExecutePercentage_Flags, MaxExecutePercentage_SetBy))
+			{
+				const float Value = CVarMaxPercentageOfExecutingThreads_DEPRECATED->GetFloat();
+
+				// Copy with the same SetBy priority so behavior matches the user's source of truth.
+				CVarRuntimeMaxPercentageOfExecutingThreads->Set(Value, (EConsoleVariableFlags)MaxExecutePercentage_SetBy);
+				CVarEditorMaxPercentageOfExecutingThreads->Set(Value, (EConsoleVariableFlags)MaxExecutePercentage_SetBy);
+
+				UE_LOGF(LogPCG, Warning, "Cvar 'pcg.MaxPercentageOfExecutingThreads' was set from ini but is deprecated in 5.8. Migrated value to pcg.Runtime.MaxPercentageOfExecutingThreads=%f, pcg.Editor.MaxPercentageOfExecutingThreads=%f (SetBy=0x%x).", Value, Value, MaxExecutePercentage_SetBy);
+			}
+		}
+	}
+
+	// Register a sink so this runs at the right time (after ini load / on first cvar change tick).
+	static FAutoConsoleVariableSink GCVarMigrationSink(FConsoleCommandDelegate::CreateStatic(&MigrateCVarsIfNeeded));
+#endif // WITH_EDITOR
 
 	TAutoConsoleVariable<bool> CVarDynamicTaskCulling(
 		TEXT("pcg.Graph.DynamicTaskCulling"),
@@ -129,7 +304,7 @@ namespace PCGGraphExecutor
 					}
 					
 					SubObject->ClearInternalFlags(EInternalObjectFlags::Async);
-				}, true);
+				}, EGetObjectsFlags::IncludeNestedObjects);
 			}
 		}
 	}
@@ -164,49 +339,19 @@ namespace PCGGraphExecutor
 			}
 		}
 	}
-		
-	// Similar to existing UE::TScopeLock but allows optional TryLock in which case caller is responsible to 
-	// check if Lock succeeded or not with IsLocked(). This allows execution code to be skipped if non main thread
-	// tasks fail to get the lock instead of spinning for nothing
-	template<typename MutexType>
-	class TScopeLock
+
+	template<class T>
+	T GetCVarValueForWorld(const UWorld* World, const TAutoConsoleVariable<T>& RuntimeValue, const TAutoConsoleVariable<T>& EditorValue)
 	{
-	public:
-		UE_NONCOPYABLE(TScopeLock);
-
-		UE_NODISCARD_CTOR TScopeLock(MutexType& InMutex, bool bTryLock=false)
-			: Mutex(&InMutex), bLocked(false)
+#if WITH_EDITOR
+		if (!World || !World->IsGameWorld())
 		{
-			check(Mutex);
-			if (bTryLock)
-			{
-				bLocked = Mutex->TryLock();
-			}
-			else
-			{
-				Mutex->Lock();
-				bLocked = true;
-			}
+			return EditorValue.GetValueOnAnyThread();
 		}
+#endif
 
-		~TScopeLock()
-		{
-			if (bLocked && Mutex)
-			{
-				Mutex->Unlock();
-				Mutex = nullptr;
-			}
-		}
-			
-		bool IsLocked() const
-		{
-			return bLocked;
-		}
-
-	private:
-		MutexType* Mutex;
-		bool bLocked;
-	};
+		return RuntimeValue.GetValueOnAnyThread();
+	}
 }
 
 FPCGGraphExecutor::FPCGGraphExecutor()
@@ -234,6 +379,9 @@ FPCGGraphExecutor::~FPCGGraphExecutor()
 	ClearAllTasks();
 	ReleaseGenerationNotification();
 #endif
+
+	// Shutdown thread
+	PostTaskExecuteConsumerThread.Reset();
 }
 
 void FPCGGraphExecutor::Compile(UPCGGraph* Graph)
@@ -263,6 +411,7 @@ FPCGTaskId FPCGGraphExecutor::Schedule(
 
 FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InParams)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::ScheduleGraph);
 	check(InParams.ExecutionSource);
 
 	PCGGraphExecutionLogging::LogGraphSchedule(InParams.ExecutionSource, InParams.Graph);
@@ -272,12 +421,11 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InPar
 	uint32 GenerationGridSize = PCGHiGenGrid::UninitializedGridSize();
 	if (InParams.bAllowHierarchicalGeneration && InParams.Graph->IsHierarchicalGenerationEnabled())
 	{
-		if (const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InParams.ExecutionSource))
+		const IPCGGraphExecutionState& ExecutionState = InParams.ExecutionSource->GetExecutionState();
+
+		if (ExecutionState.IsLocalSource() || ExecutionState.IsPartitioned())
 		{
-			if (PCGComponent->IsLocalComponent() || PCGComponent->IsPartitioned())
-			{
-				GenerationGridSize = PCGComponent->GetGenerationGridSize();
-			}
+			GenerationGridSize = ExecutionState.GetGenerationGridSize();
 		}
 	}
 
@@ -328,7 +476,7 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InPar
 		// Setup fetch task on input node
 		CompiledTasks[0].Element = InParams.InputElement;
 
-		PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock);
+		PCG::TScopeLock ScopeLock(ScheduleLock);
 
 		FPCGGraphScheduleTask& ScheduledTask = ScheduledTasks.Emplace_GetRef();
 		ScheduledTask.Tasks = MoveTemp(CompiledTasks);
@@ -347,9 +495,27 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InPar
 		check(ScheduledTask.Tasks.Num() >= 2 && ScheduledTask.Tasks[ScheduledTask.Tasks.Num() - 2].Node == nullptr);
 		FPCGGraphTask& PreGraphTask = ScheduledTask.Tasks[ScheduledTask.Tasks.Num() - 2];
 
-		if(InParams.PreGraphElement.IsValid())
+		if (InParams.PreGraphElement.IsValid())
 		{
 			PreGraphTask.Element = InParams.PreGraphElement;
+		}
+		else if (InParams.ExecutionSource->GetExecutionState().GetGraph() != InParams.Graph)
+		{
+			const UPCGGraphInterface* OverrideGraph = InParams.ExecutionSource->GetExecutionState().GetGraphInstance();
+			if (!OverrideGraph)
+			{
+				OverrideGraph = InParams.ExecutionSource->GetExecutionState().GetGraph();
+			}
+
+			if (OverrideGraph)
+			{
+				PreGraphTask.Element = MakeShared<FPCGPreGraphElement>(OverrideGraph);
+			}
+		}
+
+		if (!PreGraphTask.Element)
+		{
+			PreGraphTask.Element = GetPreGraphElement();
 		}
 
 		for (FPCGTaskId ExternalDependency : InParams.ExternalDependencies)
@@ -409,7 +575,7 @@ TSet<IPCGGraphExecutionSource*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWea
 
 	// Visit scheduled tasks
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock);
+		PCG::TScopeLock ScopeLock(ScheduleLock);
 		for (const FPCGGraphScheduleTask& ScheduledTask : ScheduledTasks)
 		{
 			if (CancelFilter(ScheduledTask.ExecutionSource))
@@ -418,10 +584,10 @@ TSet<IPCGGraphExecutionSource*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWea
 			}
 		}
 	}
-		
+
 	{
 		// Visit ready tasks
-		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
+		PCG::TScopeLock ScopeLock(LiveTasksLock);
 		for (const FPCGGraphTask& Task : ReadyTasks)
 		{
 			if (CancelFilter(Task.ExecutionSource))
@@ -483,7 +649,7 @@ TSet<IPCGGraphExecutionSource*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWea
 
 		// Remove from scheduled tasks
 		{
-			PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock);
+			PCG::TScopeLock ScopeLock(ScheduleLock);
 			for (int32 ScheduledTaskIndex = ScheduledTasks.Num() - 1; ScheduledTaskIndex >= 0; --ScheduledTaskIndex)
 			{
 				FPCGGraphScheduleTask& ScheduledTask = ScheduledTasks[ScheduledTaskIndex];
@@ -550,7 +716,7 @@ TSet<IPCGGraphExecutionSource*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWea
 					}
 				};
 				
-				PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
+				PCG::TScopeLock ScopeLock(LiveTasksLock);
 				CancelActiveTasks(ActiveTasks);
 				CancelActiveTasks(ActiveTasksGameThreadOnly);
 			}
@@ -560,11 +726,20 @@ TSet<IPCGGraphExecutionSource*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWea
 				// Wait for Task (if any) to complete
 				UE::Tasks::TTask<bool> TaskHandle = CancelledActiveTask.Get<UE::Tasks::TTask<bool>>();
 				TaskHandle.Wait();
-				
-				TSharedPtr<FPCGGraphActiveTask> ActiveTask = CancelledActiveTask.Get<TSharedPtr<FPCGGraphActiveTask>>();			
+
+				TSharedPtr<FPCGGraphActiveTask> ActiveTask = CancelledActiveTask.Get<TSharedPtr<FPCGGraphActiveTask>>();
 				check(ActiveTask->Element);
+
+				// Even if we've set SchedulingDisabled = true, it is possible some tasks slipped into the queue and will get PostTaskExecute called through consumer thread
+				// if this is the case the bIsExecutingTask would be true and we can wait for the consumer thread to process.
+				while (PostTaskExecuteConsumerThread.IsValid() && ActiveTask->bIsExecutingTask)
+				{
+					// Wait for consumer thread to process...
+					FPlatformProcess::YieldThread();
+				}
+
 				ActiveTask->Element->Abort(ActiveTask->Context.Get());
-												
+
 				bStableCancellationSet &= !CancelNextTasks(ActiveTask->NodeId, CancelledExecutionSources);
 			}
 		}
@@ -573,7 +748,7 @@ TSet<IPCGGraphExecutionSource*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWea
 		{
 			TArray<FPCGGraphTask> CancelledReadyTasks;
 			{
-				PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
+				PCG::TScopeLock ScopeLock(LiveTasksLock);
 				for (int32 ReadyTaskIndex = ReadyTasks.Num() - 1; ReadyTaskIndex >= 0; --ReadyTaskIndex)
 				{
 					FPCGGraphTask& Task = ReadyTasks[ReadyTaskIndex];
@@ -605,8 +780,8 @@ TSet<IPCGGraphExecutionSource*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWea
 		{
 			TArray<TSharedPtr<FPCGGraphActiveTask>> CancelledPausedTasks;
 			{
-				PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
-				PCGGraphExecutor::TScopeLock PauseScopeLock(PausedTaskSuccessorsLock);
+				PCG::TScopeLock ScopeLock(LiveTasksLock);
+				PCG::TScopeLock PauseScopeLock(PausedTaskSuccessorsLock);
 				for (int32 PausedTaskIndex = PausedTasks.Num() - 1; PausedTaskIndex >= 0; --PausedTaskIndex)
 				{
 					TSharedPtr<FPCGGraphActiveTask> Task = PausedTasks[PausedTaskIndex];
@@ -783,7 +958,7 @@ FPCGTaskId FPCGGraphExecutor::ScheduleSingleElement(TSharedRef<IPCGElement> Elem
 	Task.Element = Element;
 
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock);
+		PCG::TScopeLock ScopeLock(ScheduleLock);
 
 		// Assign task id
 		Task.NodeId = NextTaskId++;
@@ -808,7 +983,7 @@ void FPCGGraphExecutor::MarkInputResults(TArrayView<const FPCGTaskId> InInputRes
 
 	if (InInputResults.Num() > 0)
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(TaskOutputsLock);
+		PCG::TUniqueScopeLock WriteLock(TaskOutputsLock);
 		for (FPCGTaskId TaskId : InInputResults)
 		{
 			FOutputDataInfo& OutputDataInfo = TaskOutputs[TaskId];
@@ -825,7 +1000,7 @@ void FPCGGraphExecutor::MarkInputResults(TArrayView<const FPCGTaskId> InInputRes
 bool FPCGGraphExecutor::GetOutputData(FPCGTaskId TaskId, FPCGDataCollection& OutData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::GetOutputData);
-	PCGGraphExecutor::TScopeLock ScopeLock(TaskOutputsLock);
+	PCG::TSharedScopeLock ReadLock(TaskOutputsLock);
 	if (FOutputDataInfo* OutputDataInfo = TaskOutputs.Find(TaskId))
 	{
 		ensure(!OutputDataInfo->bCulled);
@@ -841,7 +1016,7 @@ bool FPCGGraphExecutor::GetOutputData(FPCGTaskId TaskId, FPCGDataCollection& Out
 void FPCGGraphExecutor::ClearOutputData(FPCGTaskId TaskId)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::ClearOutputData);
-	PCGGraphExecutor::TScopeLock ScopeLock(TaskOutputsLock);
+	PCG::TUniqueScopeLock WriteLock(TaskOutputsLock);
 	if (FOutputDataInfo* OutputDataInfo = TaskOutputs.Find(TaskId); OutputDataInfo && ensure(OutputDataInfo->bNeedsManualClear))
 	{
 		TaskOutputs.Remove(TaskId);
@@ -871,7 +1046,7 @@ void FPCGGraphExecutor::CheckState(bool bIsInGameThread)
 	}
 
 	// Since this is for an error case avoid locking if lock is already taken, we can comeback later but if we haven't checked in more than 3 seconds actually lock
-	PCGGraphExecutor::TScopeLock ScheduleScopeLock(ScheduleLock, /*bTryLock=*/ ElapsedTimeSinceLastCheck < 3.0);
+	PCG::TScopeLock ScheduleScopeLock(ScheduleLock, /*bTryLock=*/ ElapsedTimeSinceLastCheck < 3.0);
 	if (!ScheduleScopeLock.IsLocked())
 	{
 		return;
@@ -885,15 +1060,15 @@ void FPCGGraphExecutor::CheckState(bool bIsInGameThread)
 		return;
 	}
 		
-	PCGGraphExecutor::TScopeLock ScopeLock(TasksLock);
-	PCGGraphExecutor::TScopeLock ChildScopeLock(LiveTasksLock);
-	PCGGraphExecutor::TScopeLock PausedLock(PausedTaskSuccessorsLock);
-	PCGGraphExecutor::TScopeLock CachingResultsScopeLock(CachingResultsLock);
+	PCG::TScopeLock ScopeLock(TasksLock);
+	PCG::TScopeLock ChildScopeLock(LiveTasksLock);
+	PCG::TScopeLock PausedLock(PausedTaskSuccessorsLock);
+	PCG::TScopeLock CachingResultsScopeLock(CachingResultsLock);
 
 	// This is a safeguard to check if we're in a stuck state
 	if (CachingResultsForGC.Num() == 0 && ReadyTasks.Num() == 0 && ActiveTasks.Num() == 0 && ActiveTasksGameThreadOnly.Num() == 0 && PausedTasks.Num() == 0 && Tasks.Num() > 0)
 	{
-		UE_LOG(LogPCG, Error, TEXT("PCG Graph executor error: tasks are in a deadlocked state. Will drop all tasks."));
+		UE_LOGF(LogPCG, Error, "PCG Graph executor error: tasks are in a deadlocked state. Will drop all tasks.");
 		ClearAllTasks();
 	}
 }
@@ -903,11 +1078,11 @@ bool FPCGGraphExecutor::ProcessScheduledTasks(double EndTime)
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::ProcessScheduledTasks);
 	bool bProcessedNewTasks = false;
 	const bool bIsInGameThread = IsInGameThread();
-	TArray<FCachedResult*> CachedResults;
+	FCachedResults CachedResults;
 
 	{
 		// Process any newly scheduled graphs to execute
-		PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock, !bIsInGameThread);
+		PCG::TScopeLock ScopeLock(ScheduleLock, !bIsInGameThread);
 		if (ScopeLock.IsLocked())
 		{
 			if (ScheduledTasks.Num() > 0)
@@ -917,8 +1092,8 @@ bool FPCGGraphExecutor::ProcessScheduledTasks(double EndTime)
 				{
 					TArray<FPCGGraphTask, TInlineAllocator<16>> NewReadyTasks;
 					{
-						PCGGraphExecutor::TScopeLock ChildScopeLock(TasksLock);
-						PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
+						PCG::TScopeLock ChildScopeLock(TasksLock);
+						PCG::TSharedScopeLock ReadLock(TaskOutputsLock);
 
 						// Every X ScheduledTasks, we want to check the frame budget and early out if we consumed it.
 						const int32 MaxScheduledTasksPerBudgetCheck = 32;
@@ -963,10 +1138,10 @@ bool FPCGGraphExecutor::ProcessScheduledTasks(double EndTime)
 					}
 
 					// Process ready tasks
-					for (FPCGGraphTask& ReadyTask : NewReadyTasks)
+					if (NewReadyTasks.Num() > 0)
 					{
-						OnTaskInputsReady(ReadyTask, CachedResults, bIsInGameThread);
-						--NewReadyTaskCount;
+						OnTaskInputsReady(NewReadyTasks, CachedResults, bIsInGameThread);
+						NewReadyTaskCount -= NewReadyTasks.Num();
 					}
 
 					if (FPlatformTime::Seconds() > EndTime)
@@ -977,6 +1152,7 @@ bool FPCGGraphExecutor::ProcessScheduledTasks(double EndTime)
 
 				if (PCGGraphExecutionLogging::CullingLogEnabled())
 				{
+					PCG::TScopeLock ChildScopeLock(TasksLock);
 					PCGGraphExecutionLogging::LogGraphPostSchedule(Tasks, TaskSuccessors);
 				}
 
@@ -993,7 +1169,7 @@ bool FPCGGraphExecutor::ProcessScheduledTasks(double EndTime)
 		}
 	}
 
-	ProcessCachedResults(MoveTemp(CachedResults));
+	ProcessCachedResults(CachedResults);
 
 	CheckState(bIsInGameThread);
 
@@ -1015,11 +1191,11 @@ void FPCGGraphExecutor::ExecuteTasksEnded()
 	if (GetNonScheduledRemainingTaskCount() == 0)
 	{
 		// Make sure no scheduling can happen here (and check condition again)
-		PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock);
+		PCG::TScopeLock ScopeLock(ScheduleLock);
 		if (GetNonScheduledRemainingTaskCount() == 0)
 		{
 			{
-				PCGGraphExecutor::TScopeLock ScopeChildLock(TasksLock);
+				PCG::TScopeLock ScopeChildLock(TasksLock);
 				if (!ensure(TaskSuccessors.IsEmpty()))
 				{
 					TaskSuccessors.Reset();
@@ -1076,7 +1252,7 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 	// If input data collection was modified (for example replacing proxies with full data), add any new references.
 	if (ActiveTask.Context->bInputDataModified)
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
+		PCG::TScopeLock ScopeLock(LiveTasksLock);
 
 		for (const FPCGTaggedData& Data : ActiveTask.Context->InputData.TaggedData)
 		{
@@ -1092,7 +1268,7 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 	if (!bIsDone || !ActiveTask.Context->DynamicDependencies.IsEmpty())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::PostTaskExecute::NotDone);
-		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
+		PCG::TScopeLock ScopeLock(LiveTasksLock);
 		
 		// Once we get the lock check for cancellation again in case task was cancelled while executing
 		if (!ActiveTaskPtr->bWasCancelled)
@@ -1122,8 +1298,8 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 				// This could be supported but for now we have no use for this added complexity.
 				if (bHasPausedDependencies)
 				{
-					PCGGraphExecutor::TScopeLock PauseLock(PausedTaskSuccessorsLock);
-					PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
+					PCG::TScopeLock PauseLock(PausedTaskSuccessorsLock);
+					PCG::TSharedScopeLock ReadLock(TaskOutputsLock);
 					for (TSet<FPCGTaskId>::TIterator It = ActiveTask.Context->DynamicDependencies.CreateIterator(); It; ++It)
 					{
 						FPCGTaskId DependencyId = *It;
@@ -1204,7 +1380,7 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 			// Debug display can span multiple frames so hold onto reference to task.
 			// TODO: Investigate scheduling an additional task to perform the debug display rather than manually holding onto references here.
 			{
-				PCGGraphExecutor::TScopeLock ScopeLock(CollectGCReferenceTasksLock);
+				PCG::TScopeLock ScopeLock(CollectGCReferenceTasksLock);
 				CollectGCReferenceTasks.Add(ActiveTaskPtr);
 			}
 
@@ -1215,45 +1391,39 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 				DebugDisplayTask(WeakHandler, ActiveTaskPtr);
 			});
 		}
-		
-		if (IPCGGraphExecutionSource* ExecutionSource = ActiveTask.Context->ExecutionSource.Get())
-		{
-			if (ActiveTask.StackIndex != INDEX_NONE)
-			{
-				const FPCGStack* Stack = ActiveTask.StackContext->GetStack(ActiveTask.StackIndex);
-				ExecutionSource->GetExecutionState().GetInspection().StoreInspectionData(Stack, ActiveTask.Context->Node, &ActiveTask.Context->Timer, ActiveTask.Context->InputData, ActiveTask.Context->OutputData, /*bUsedCache=*/false);
-			}
-		}
 #endif // WITH_EDITOR
-
-		// If the task is a post execute, then we can safely clear the data after getting it from the results.
-		bool bNeedsManualClear = (ActiveTask.Element == GraphCompiler.GetSharedTrivialPostGraphElement());
-
-		// Data holding transient resources needed originally to be released late (at the end of the generation)
-		// because we had no way to assess input usage. With the cvar here (if it's true), it's not the case anymore.
-		if (!bNeedsManualClear && !PCGSystemSwitches::CVarReleaseTransientResourcesEarly.GetValueOnAnyThread())
+		
+#if PCG_PROFILING_ENABLED
+		// Outside of editor, only collect this information if profiling is enabled. In editor inspection data is always collected.
+#if !WITH_EDITOR
+		if (PCGProfilingLog::IsEnabled())
+#endif
 		{
-			for (const FPCGTaggedData& TaggedData : ActiveTask.Context->OutputData.TaggedData)
+			if (IPCGGraphExecutionSource* ExecutionSource = ActiveTask.Context->ExecutionSource.Get())
 			{
-				// Don't release any data that holds onto transient resources mid-execution. Clear these at the end.
-				if (TaggedData.Data && TaggedData.Data->HoldsTransientResources())
+				if (ActiveTask.StackIndex != INDEX_NONE)
 				{
-					bNeedsManualClear = true;
-					break;
+					const FPCGStack* Stack = ActiveTask.StackContext->GetStack(ActiveTask.StackIndex);
+					ExecutionSource->GetExecutionState().GetInspection().StoreInspectionData(Stack, ActiveTask.Context->Node, &ActiveTask.Context->Timer, ActiveTask.Context->InputData, ActiveTask.Context->OutputData, /*bUsedCache=*/false);
 				}
 			}
-		}
+	}
+#endif // PCG_PROFILING_ENABLED
+
+		// If the task is a post execute, then we can safely clear the data after getting it from the results.
+		const bool bNeedsManualClear = (ActiveTask.Element == GraphCompiler.GetSharedTrivialPostGraphElement());
 
 		// Store output in data map.
-		StoreResults(ActiveTask.NodeId, ActiveTask.Context->OutputData, bNeedsManualClear);
+		FTaskResult NewResult{ ActiveTask.NodeId, &ActiveTask.Context->OutputData, bNeedsManualClear };
+		StoreResults(MakeArrayView(&NewResult, 1));
 
 		// Book-keeping
-		QueueNextTasks(ActiveTask.NodeId);
+		QueueNextTasks(MakeArrayView(&ActiveTask.NodeId, 1));
 	}
 
 	// Erase from ActiveTasks
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
+		PCG::TScopeLock ScopeLock(LiveTasksLock);
 		TArray<TSharedPtr<FPCGGraphActiveTask>>& ActiveTaskArray = ActiveTask.bIsGameThreadOnly ? ActiveTasksGameThreadOnly : ActiveTasks;
 		const int32 TaskIndex = ActiveTask.TaskIndex >= 0 ? ActiveTask.TaskIndex : ActiveTaskArray.Find(ActiveTaskPtr);
 		if (ActiveTaskArray.IsValidIndex(TaskIndex))
@@ -1272,38 +1442,56 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 	}
 }
 
-void FPCGGraphExecutor::OnTaskInputsReady(FPCGGraphTask& Task, TArray<FCachedResult*>& OutCachedResults, bool bIsInGameThread)
+void FPCGGraphExecutor::OnTaskInputsReady(TArrayView<FPCGGraphTask> InNewReadyTasks, FCachedResults& OutCachedResults, bool bIsInGameThread)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::OnTaskInputsReady);
-	TArray<FPCGTaskId> ResultsToMarkAsRead;
-	if (SetupTask(Task, ResultsToMarkAsRead))
+	FTaskIds ResultsToMarkAsRead;
+	TArray<FPCGGraphTask, TInlineAllocator<16>> UncachedReadyTasks;
+
+	for (FPCGGraphTask& Task : InNewReadyTasks)
 	{
-		check(Task.Element);
-
-		FCachedResult* CachedResult = nullptr;
-
-		// Query Cache if we can here, if not the Task will be pushed to ReadyTasks and PrepareForExecute will be called on MainThread if needed
-		if (bIsInGameThread || !Task.CanExecuteOnlyOnMainThread())
+		// LocalResultsToMarkAsRead does not contain duplicates
+		FTaskIds LocalResultsToMarkAsRead;
+		if (SetupTask(Task, LocalResultsToMarkAsRead))
 		{
-			PrepareForExecute(Task, CachedResult, /*bLiveTasksLockAlreadyLocked=*/false);
+			check(Task.Element);
+
+			FCachedResult* CachedResult = nullptr;
+
+			// Query Cache if we can here, if not the Task will be pushed to ReadyTasks and PrepareForExecute will be called on MainThread if needed
+			if (bIsInGameThread || !Task.CanExecuteOnlyOnMainThread())
+			{
+				PrepareForExecute(Task, CachedResult, /*bLiveTasksLockAlreadyLocked=*/false);
+			}
+
+			if (CachedResult)
+			{
+				check(CachedResult->TaskId != InvalidPCGTaskId);
+				OutCachedResults.Add(CachedResult);
+			}
+			else
+			{
+				UncachedReadyTasks.Emplace(MoveTemp(Task));
+			}
 		}
 
-		PCGGraphExecutor::TScopeLock ChildScopeLock(LiveTasksLock);
-		if (CachedResult)
-		{
-			check(CachedResult->TaskId != InvalidPCGTaskId);
-			OutCachedResults.Add(CachedResult);
-		}
-		else 
-		{
-			ReadyTasks.Emplace(MoveTemp(Task));
-		}
+		// ResultsToMarkAsRead can contain duplicates as we want to mark the same input as read multiple times if multiple tasks depend on it
+		ResultsToMarkAsRead.Append(LocalResultsToMarkAsRead);
 	}
 
-	MarkInputResults(ResultsToMarkAsRead);
+	if (UncachedReadyTasks.Num() > 0)
+	{
+		PCG::TScopeLock ChildScopeLock(LiveTasksLock);
+		ReadyTasks.Append(MoveTemp(UncachedReadyTasks));
+	}
+
+	if (ResultsToMarkAsRead.Num() > 0)
+	{
+		MarkInputResults(ResultsToMarkAsRead);
+	}
 }
 
-bool FPCGGraphExecutor::SetupTask(FPCGGraphTask& Task, TArray<FPCGTaskId>& ResultsToMarkAsRead)
+bool FPCGGraphExecutor::SetupTask(FPCGGraphTask& Task, FTaskIds& ResultsToMarkAsRead)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::SetupTask);
 	if (Task.bHasDoneSetup)
@@ -1383,24 +1571,35 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 	const UPCGSettings* TaskSettings = TaskSettingsInterface ? TaskSettingsInterface->GetSettings() : nullptr;
 
 	// Calculate Crc of dependencies (input data Crcs, settings) and use this as the key in the cache lookup
-	FPCGCrc DependenciesCrc;
+	FPCGGetFromCacheParams CacheParam;
 	EPCGCachingStatus CacheStatus = EPCGCachingStatus::NotInCache;
 	bool bResultAlreadyInCache = false;
 
-	// This section requires the lock on the caching results to prevent interaction between different tasks and the GC.
-	{
-		PCGGraphExecutor::TScopeLock ScopeLock(CachingResultsLock);
-		FCachedResult LocalCachedResult;
-		CacheStatus = Task.Element->RetrieveResultsFromCache(&GraphCache, Task.Node, Task.TaskInput, Task.ExecutionSource.Get(), LocalCachedResult.Output, &DependenciesCrc);
+	IPCGGraphExecutionSource* ExecutionSource = Task.ExecutionSource.Get();
 
-		bResultAlreadyInCache = (CacheStatus == EPCGCachingStatus::Cached);
-		if (bResultAlreadyInCache)
+	// This section requires the lock on the caching results to prevent interaction between different tasks and the GC so we avoid locking if cache is disabled.
+	if(GraphCache.IsEnabled() && (!ExecutionSource || ExecutionSource->GetExecutionState().IsCacheEnabled()))
+	{
+		// Build cache param outside of lock
+		if (Task.Element->BuildCacheParams(&GraphCache, Task.Node, Task.TaskInput, ExecutionSource, CacheParam))
 		{
-			check(!CachingResultsForGC.Contains(Task.NodeId));
-			TUniquePtr<FCachedResult>& CachingResultPtr = CachingResultsForGC.Add(Task.NodeId, MakeUnique<FCachedResult>());
-			OutCachedResult = CachingResultPtr.Get();
-			OutCachedResult->TaskId = Task.NodeId;
-			OutCachedResult->Output = MoveTemp(LocalCachedResult.Output);
+			// Check that we have a valid cache param to avoid locking for nothing
+			if (CacheParam.Crc.IsValid())
+			{
+				PCG::TScopeLock ScopeLock(CachingResultsLock);
+				FCachedResult LocalCachedResult;
+				CacheStatus = Task.Element->RetrieveResultsFromCache(&GraphCache, CacheParam, LocalCachedResult.Output);
+
+				bResultAlreadyInCache = (CacheStatus == EPCGCachingStatus::Cached);
+				if (bResultAlreadyInCache)
+				{
+					check(!CachingResultsForGC.Contains(Task.NodeId));
+					TUniquePtr<FCachedResult>& CachingResultPtr = CachingResultsForGC.Add(Task.NodeId, MakeUnique<FCachedResult>());
+					OutCachedResult = CachingResultPtr.Get();
+					OutCachedResult->TaskId = Task.NodeId;
+					OutCachedResult->Output = MoveTemp(LocalCachedResult.Output);
+				}
+			}
 		}
 	}
 
@@ -1418,22 +1617,28 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 	if (!bNeedsToCreateActiveTask)
 	{
 		check(OutCachedResult);
-#if WITH_EDITOR
+#if PCG_PROFILING_ENABLED
 		// Doing this now since we're about to modify ReadyTasks potentially reallocating while Task is a reference. 
-		if (IPCGGraphExecutionSource* ExecutionSource = Task.ExecutionSource.Get())
+#if !WITH_EDITOR
+		// Outside of editor, only collect this information if profiling is enabled. In editor inspection data is always collected.
+		if (PCGProfilingLog::IsEnabled())
+#endif
 		{
-			if (Task.StackIndex != INDEX_NONE)
+			if (ExecutionSource)
 			{
-				const FPCGStack* Stack = Task.GetStack();
-				ExecutionSource->GetExecutionState().GetInspection().StoreInspectionData(Stack, Task.Node, nullptr, Task.TaskInput, OutCachedResult->Output, /*bUsedCache=*/true);
+				if (Task.StackIndex != INDEX_NONE)
+				{
+					const FPCGStack* Stack = Task.GetStack();
+					ExecutionSource->GetExecutionState().GetInspection().StoreInspectionData(Stack, Task.Node, nullptr, Task.TaskInput, OutCachedResult->Output, /*bUsedCache=*/true);
+				}
 			}
 		}
-#endif
+#endif // PCG_PROFILING_ENABLED
 
 		if (PCGGraphExecutor::CVarDynamicTaskCulling.GetValueOnAnyThread() && TaskSettings && TaskSettings->OutputPinsCanBeDeactivated() && OutCachedResult->Output.InactiveOutputPinBitmask != 0)
 		{
 			OutCachedResult->bDoDynamicTaskCulling = true;
-			OutCachedResult->Stack = Task.GetStack();
+			OutCachedResult->Stack = Task.GetStackHandle();
 			OutCachedResult->Node = Task.Node;
 		}
 
@@ -1449,7 +1654,7 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 	check(!Task.Context);
 	
 	{
-		Task.Context = Task.Element->Initialize(FPCGInitializeElementParams(&Task.TaskInput, Task.ExecutionSource.Get(), Task.Node));
+		Task.Context = Task.Element->Initialize(FPCGInitializeElementParams(&Task.TaskInput, ExecutionSource, Task.Node));
 		Task.Context->GraphExecutor = this->AsWeak();
 
 		// Skip PostLoad only when not on GameThread
@@ -1461,7 +1666,7 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 		
 		Task.Context->TaskId = Task.NodeId;
 		Task.Context->CompiledTaskId = Task.CompiledTaskId;
-		Task.Context->DependenciesCrc = DependenciesCrc;
+		Task.Context->DependenciesCrc = CacheParam.Crc;
 		Task.Context->StackHandle = Task.GetStackHandle();
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Task.Context->Stack = Task.GetStack();
@@ -1478,7 +1683,7 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 		Task.bIsBypassed = true;
 
 		// Directly transfer Cache result for debugged tasks to Context output
-		PCGGraphExecutor::TScopeLock ScopeLock(CachingResultsLock);
+		PCG::TScopeLock ScopeLock(CachingResultsLock);
 		Task.Context->OutputData = MoveTemp(OutCachedResult->Output);
 		OutCachedResult = nullptr;
 		CachingResultsForGC.Remove(Task.NodeId);
@@ -1507,21 +1712,146 @@ void FPCGGraphExecutor::DebugDisplayTask(TWeakPtr<FPCGGraphExecutor::FGameThread
 	}
 
 	// If we fall through to here, debug display completed. Cleanup.
-	PCGGraphExecutor::TScopeLock ScopeLock(Handler->GetExecutor()->CollectGCReferenceTasksLock);
+	PCG::TScopeLock ScopeLock(Handler->GetExecutor()->CollectGCReferenceTasksLock);
 	Handler->GetExecutor()->CollectGCReferenceTasks.Remove(ActiveTaskPtr);
 }
 #endif // WITH_EDITOR
 
-double FPCGGraphExecutor::GetTickBudgetInSeconds()
+double FPCGGraphExecutor::GetTickBudgetInSeconds() const
 {
 #if WITH_EDITOR
-	if (GEditor && !GEditor->IsPlaySessionInProgress())
-	{
-		return PCGGraphExecutor::CVarEditorTimePerFrame.GetValueOnAnyThread() / 1000.0;
-	}
-#endif
-
+	return PCGGraphExecutor::GetCVarValueForWorld(World, PCGGraphExecutor::CVarTimePerFrame, PCGGraphExecutor::CVarEditorTimePerFrame) / 1000.0;
+#else
 	return PCGGraphExecutor::CVarTimePerFrame.GetValueOnAnyThread() / 1000.0;
+#endif
+}
+
+double FPCGGraphExecutor::GetPostExecuteConsumerThreadBudgetInSeconds() const
+{
+#if WITH_EDITOR
+	return PCGGraphExecutor::GetCVarValueForWorld(World, PCGGraphExecutor::CVarRuntimePostExecuteConsumerThreadTime, PCGGraphExecutor::CVarEditorPostExecuteConsumerThreadTime) / 1000.0;
+#else
+	return PCGGraphExecutor::CVarRuntimePostExecuteConsumerThreadTime.GetValueOnAnyThread() / 1000.0;
+#endif
+}
+
+int32 FPCGGraphExecutor::GetMaxNumProcessingTasks() const
+{
+#if WITH_EDITOR
+	return PCGGraphExecutor::GetCVarValueForWorld(World, PCGGraphExecutor::CVarRuntimeMaxNumProcessingTasks, PCGGraphExecutor::CVarEditorMaxNumProcessingTasks);
+#else
+	return PCGGraphExecutor::CVarRuntimeMaxNumProcessingTasks.GetValueOnAnyThread();
+#endif
+}
+
+float FPCGGraphExecutor::GetMaxPercentageOfThreadsToUse() const
+{
+#if WITH_EDITOR
+	return PCGGraphExecutor::GetCVarValueForWorld(World, PCGGraphExecutor::CVarRuntimeMaxPercentageOfThreadsToUse, PCGGraphExecutor::CVarEditorMaxPercentageOfThreadsToUse);
+#else
+	return PCGGraphExecutor::CVarRuntimeMaxPercentageOfThreadsToUse.GetValueOnAnyThread();
+#endif
+}
+
+float FPCGGraphExecutor::GetMaxPercentageOfExecutingThreads() const
+{
+#if WITH_EDITOR
+	return PCGGraphExecutor::GetCVarValueForWorld(World, PCGGraphExecutor::CVarRuntimeMaxPercentageOfExecutingThreads, PCGGraphExecutor::CVarEditorMaxPercentageOfExecutingThreads);
+#else
+	return PCGGraphExecutor::CVarRuntimeMaxPercentageOfExecutingThreads.GetValueOnAnyThread();
+#endif
+}
+
+int32 FPCGGraphExecutor::GetMaxExecutingThreads() const
+{
+#if WITH_EDITOR
+	return PCGGraphExecutor::GetCVarValueForWorld(World, PCGGraphExecutor::CVarRuntimeMaxExecutingThreads, PCGGraphExecutor::CVarEditorMaxExecutingThreads);
+#else
+	return PCGGraphExecutor::CVarRuntimeMaxExecutingThreads.GetValueOnAnyThread();
+#endif
+}
+
+bool FPCGGraphExecutor::IsPostExecuteConsumerThreadEnabled() const
+{
+	if (!FApp::ShouldUseThreadingForPerformance())
+	{
+		return false;
+	}
+
+#if WITH_EDITOR
+	return PCGGraphExecutor::GetCVarValueForWorld(World, PCGGraphExecutor::CVarRuntimeEnablePostExecuteConsumerThread, PCGGraphExecutor::CVarEditorEnablePostExecuteConsumerThread);
+#else
+	return PCGGraphExecutor::CVarRuntimeEnablePostExecuteConsumerThread.GetValueOnAnyThread();
+#endif
+}
+
+void FPCGGraphExecutor::ProcessAsyncExecuteResult(TSharedPtr<FPCGGraphActiveTask> Task, bool bIsDone, bool bIsPaused, double EndTime)
+{
+	PostTaskExecute(Task, bIsDone);
+
+	if (bIsDone || bIsPaused)
+	{
+		// If this task is paused it is possible it scheduled some new tasks, process those new tasks before calling ExecuteScheduling (so we are not one frame behind)
+		if (bIsPaused)
+		{
+			ProcessScheduledTasks(EndTime);
+		}
+
+		if (FPlatformTime::Seconds() < EndTime)
+		{
+			// Budget is provided by CVarAsyncOutOfTickBudgetInMilliseconds
+			ExecuteScheduling(EndTime, nullptr,  /*bForceCheckPausedTasks=*/bIsPaused);
+		}
+	}
+}
+
+uint32 FPCGGraphExecutor::FPostTaskExecuteConsumerThread::Run()
+{
+	check(Owner);
+	while (Event->Wait() && !bQuit)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::FPostTaskExecuteConsumerThread::Run);
+		const double EndTime = FPlatformTime::Seconds() + Owner->GetPostExecuteConsumerThreadBudgetInSeconds();
+
+		FPostTaskExecuteItem Item;
+		while (Queue.Dequeue(Item))
+		{
+			Owner->ProcessAsyncExecuteResult(Item.Task, Item.bIsDone, Item.bIsPaused, EndTime);
+
+			// Yield everytime we've exhausted our budget
+			if (FPlatformTime::Seconds() > EndTime)
+			{
+				FPlatformProcess::YieldThread();
+			}
+		}
+	}
+
+	return 0;
+}
+
+FPCGGraphExecutor::FPostTaskExecuteConsumerThread::FPostTaskExecuteConsumerThread(FPCGGraphExecutor* InOwner)
+	: Owner(InOwner)
+{
+	Thread = FRunnableThread::Create(this, TEXT("FPostTaskExecuteConsumerThread"));
+}
+
+FPCGGraphExecutor::FPostTaskExecuteConsumerThread::~FPostTaskExecuteConsumerThread()
+{
+	bQuit = true;
+	Event->Trigger();
+	Thread->Kill(true);
+	delete Thread;
+	Thread = nullptr;
+}
+
+void FPCGGraphExecutor::StartPostExecuteConsumerThread()
+{
+	if (PostTaskExecuteConsumerThread.IsValid() || !IsPostExecuteConsumerThreadEnabled())
+	{
+		return;
+	}
+
+	PostTaskExecuteConsumerThread = MakeUnique<FPostTaskExecuteConsumerThread>(this);
 }
 
 bool FPCGGraphExecutor::ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphActiveTask>* OutMainThreadTask, bool bForceCheckPausedTasks)
@@ -1539,25 +1869,28 @@ bool FPCGGraphExecutor::ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphAc
 	const bool bIsInGameThread = IsInGameThread();
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::ExecuteScheduling);
 	
-	const float MaxPercentageOfThreadsToUse = FMath::Clamp(CVarMaxPercentageOfThreadsToUse.GetValueOnAnyThread(), 0.0f, 1.0f);
+	const float MaxPercentageOfThreadsToUse = FMath::Clamp(GetMaxPercentageOfThreadsToUse(), 0.0f, 1.0f);
 
 	// Clamp to 0.8 to never allow starving of PCGAsync Tasks
-	const float MaxPercentageOfExecutingThreads = FMath::Clamp(CVarMaxPercentageOfExecutingThreads.GetValueOnAnyThread(), 0.0f, 0.8f);
+	const float MaxPercentageOfExecutingThreads = FMath::Clamp(GetMaxPercentageOfExecutingThreads(), 0.0f, 0.8f);
 
 	// Number of threads to use across PCG
 	const int32 MaxNumThreads = FApp::ShouldUseThreadingForPerformance() ? FMath::Max(0, (int32)(LowLevelTasks::FScheduler::Get().GetNumWorkers() * MaxPercentageOfThreadsToUse)) : 0;
 
 	// Number of threads to use for PCG Element execution (outside of main thread tick)
-	const int32 MaxExecutingThreads = PCGGraphExecutor::CVarGraphMultithreading.GetValueOnAnyThread() ? FMath::Max(0, (int32)(MaxNumThreads * MaxPercentageOfExecutingThreads)) : 0;
+	const int32 MaxExecutingThreadsPriorHardCap = PCGGraphExecutor::CVarGraphMultithreading.GetValueOnAnyThread() ? FMath::Max(0, (int32)(MaxNumThreads * MaxPercentageOfExecutingThreads)) : 0;
+
+	// Final number of threads to use for PCG Element execution (outside of main thread tick)
+	const int32 MaxExecutingThreads = FMath::Min(MaxExecutingThreadsPriorHardCap, FMath::Max(0, GetMaxExecutingThreads()));
 
 	// Number of threads to use for PCG Async operations 
-	const int32 MaxPCGAsyncThreads = FMath::Min(MaxNumThreads - MaxExecutingThreads, CVarMaxNumTasks.GetValueOnAnyThread());
+	const int32 MaxPCGAsyncThreads = FMath::Min(MaxNumThreads - MaxExecutingThreads, GetMaxNumProcessingTasks());
 
-	TArray<FCachedResult*> CachedResults;
+	FCachedResults CachedResults;
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::ExecuteScheduling::ReadyTasks);
 		const bool bTryLock = (OutMainThreadTask == nullptr);
-		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock, bTryLock);
+		PCG::TScopeLock ScopeLock(LiveTasksLock, bTryLock);
 		if (ScopeLock.IsLocked())
 		{
 			if (bNeedToCheckPausedTasks || bForceCheckPausedTasks)
@@ -1658,11 +1991,11 @@ bool FPCGGraphExecutor::ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphAc
 		}
 	}
 
-	ProcessCachedResults(MoveTemp(CachedResults));
+	ProcessCachedResults(CachedResults);
 
 	// Dispatch Tasks
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock, !bIsInGameThread);
+		PCG::TScopeLock ScopeLock(LiveTasksLock, !bIsInGameThread);
 		if (ScopeLock.IsLocked())
 		{
 			if (bIsInGameThread && OutMainThreadTask)
@@ -1752,24 +2085,18 @@ bool FPCGGraphExecutor::ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphAc
 							const bool bIsDone = ActiveTask->bWasCancelled || ActiveTask->Element->Execute(ActiveTask->Context.Get());
 							const bool bIsPaused = ActiveTask->Context->bIsPaused;
 
-							PostTaskExecute(ActiveTask, bIsDone);
-
-							if (bIsDone || bIsPaused)
+							// If Scheduling is disabled it means we are cancelling tasks so in that case avoid using the consumer thread so that the Wait calls in Cancel
+							// can rely on the task having been fully executed (PostTaskExecute included)
+							if (!SchedulingDisabled && PostTaskExecuteConsumerThread.IsValid())
+							{
+								PostTaskExecuteConsumerThread->Queue.Enqueue(ActiveTask, bIsDone, bIsPaused);
+								PostTaskExecuteConsumerThread->Event->Trigger();
+							}
+							else
 							{
 								const double EndTime = FPlatformTime::Seconds() + SchedulingBudgetInSeconds;
-								// If this task is paused it is possible it scheduled some new tasks, process those new tasks before calling ExecuteScheduling (so we are not one frame behind)
-								if (bIsPaused)
-								{
-									ProcessScheduledTasks(EndTime);
-								}
-
-								if (FPlatformTime::Seconds() < EndTime)
-								{
-									// Budget is provided by CVarAsyncOutOfTickBudgetInMilliseconds
-									ExecuteScheduling(EndTime, nullptr,  /*bForceCheckPausedTasks=*/bIsPaused);
-								}
+								ProcessAsyncExecuteResult(ActiveTask, bIsDone, bIsPaused, EndTime);
 							}
-
 							return bIsDone;
 						});
 						bStateChanged = true;
@@ -1861,6 +2188,9 @@ void FPCGGraphExecutor::Execute(double& InOutEndTime)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::Execute);
 
+	// Start Thread if enabled
+	StartPostExecuteConsumerThread();
+
 #if WITH_EDITOR
 
 	{
@@ -1951,102 +2281,115 @@ void FPCGGraphExecutor::ClearAllTasks()
 	PausedTaskSuccessors.Reset();
 }
 
-TArray<FPCGGraphExecutor::FCachedResult*> FPCGGraphExecutor::QueueNextTasksInternal(FPCGTaskId FinishedTask)
+void FPCGGraphExecutor::QueueNextTasksInternal(TConstArrayView<FPCGTaskId> FinishedTasks, FCachedResults& OutCachedResults)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::QueueNextTasks);
-	TArray<FCachedResult*> CachedResults;
 	const bool bIsInGameThread = IsInGameThread();
 
-	
 	TSet<FPCGTaskId> Successors;
 	TArray<FPCGGraphTask, TInlineAllocator<16>> NewReadyTasks;
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(TasksLock);
-		PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
-
-		if (TaskSuccessors.RemoveAndCopyValue(FinishedTask, Successors))
+		PCG::TScopeLock ScopeLock(TasksLock);
+		PCG::TSharedScopeLock ReadLock(TaskOutputsLock);
+		for (FPCGTaskId FinishedTask : FinishedTasks)
 		{
-			for (FPCGTaskId Successor : Successors)
+			if (TaskSuccessors.RemoveAndCopyValue(FinishedTask, Successors))
 			{
-				bool bAllPrerequisitesMet = true;
-
-				// When running multithreaded it is possible for the Successor to already have been moved to ReadyTask after the current task stored its results
-				if (FPCGGraphTask* SuccessorTaskPtr = Tasks.Find(Successor))
+				for (FPCGTaskId Successor : Successors)
 				{
-					FPCGGraphTask& SuccessorTask = *SuccessorTaskPtr;
+					bool bAllPrerequisitesMet = true;
 
-					if (SuccessorTask.Inputs.Num() > 0)
+					// When running multithreaded it is possible for the Successor to already have been moved to ReadyTask after the current task stored its results
+					if (FPCGGraphTask* SuccessorTaskPtr = Tasks.Find(Successor))
 					{
-						for (const FPCGGraphTaskInput& Input : SuccessorTask.Inputs)
+						FPCGGraphTask& SuccessorTask = *SuccessorTaskPtr;
+
+						if (SuccessorTask.Inputs.Num() > 0)
 						{
-							bAllPrerequisitesMet &= TaskOutputs.Contains(Input.TaskId);
+							for (const FPCGGraphTaskInput& Input : SuccessorTask.Inputs)
+							{
+								bAllPrerequisitesMet &= TaskOutputs.Contains(Input.TaskId);
+							}
+						}
+
+						if (bAllPrerequisitesMet)
+						{
+							NewReadyTasks.Add(MoveTemp(SuccessorTask));
+							++NewReadyTaskCount;
+							Tasks.Remove(Successor);
 						}
 					}
+				}
+			}
+		}
+	}
 
-					if (bAllPrerequisitesMet)
+	if (NewReadyTasks.Num() > 0)
+	{
+		OnTaskInputsReady(NewReadyTasks, OutCachedResults, bIsInGameThread);
+		NewReadyTaskCount -= NewReadyTasks.Num();
+	}
+
+	{
+		PCG::TScopeLock PauseScopeLock(PausedTaskSuccessorsLock);
+		for (FPCGTaskId FinishedTask : FinishedTasks)
+		{
+			TArray<TSharedPtr<FPCGGraphActiveTask>> ActiveTaskSuccessors;
+
+			if (PausedTaskSuccessors.RemoveAndCopyValue(FinishedTask, ActiveTaskSuccessors))
+			{
+				for (const TSharedPtr<FPCGGraphActiveTask>& ActiveTask : ActiveTaskSuccessors)
+				{
+					ActiveTask->Context->DynamicDependencies.Remove(FinishedTask);
+					if (ActiveTask->Context->DynamicDependencies.IsEmpty())
 					{
-						NewReadyTasks.Add(MoveTemp(SuccessorTask));
-						++NewReadyTaskCount;
-						Tasks.Remove(Successor);
+						ActiveTask->Context->bIsPaused = false;
 					}
 				}
 			}
 		}
 	}
+}
 
-	for (FPCGGraphTask& NewReadyTask : NewReadyTasks)
+void FPCGGraphExecutor::QueueNextTasks(TConstArrayView<FPCGTaskId> FinishedTasks)
+{
+	FCachedResults CachedResults;
+	QueueNextTasksInternal(FinishedTasks, CachedResults);
+
+	if (CachedResults.Num() > 0)
 	{
-		OnTaskInputsReady(NewReadyTask, CachedResults, bIsInGameThread);
-		--NewReadyTaskCount;
+		ProcessCachedResults(CachedResults);
+	}
+}
+
+void FPCGGraphExecutor::ProcessCachedResults(TConstArrayView<FCachedResult*> CachedResults)
+{
+	if (CachedResults.IsEmpty())
+	{
+		return;
 	}
 
-	{
-		PCGGraphExecutor::TScopeLock PauseScopeLock(PausedTaskSuccessorsLock);
-
-		TArray<TSharedPtr<FPCGGraphActiveTask>> ActiveTaskSuccessors;
-
-		if (PausedTaskSuccessors.RemoveAndCopyValue(FinishedTask, ActiveTaskSuccessors))
-		{
-			for (const TSharedPtr<FPCGGraphActiveTask>& ActiveTask : ActiveTaskSuccessors)
-			{
-				ActiveTask->Context->DynamicDependencies.Remove(FinishedTask);
-				if (ActiveTask->Context->DynamicDependencies.IsEmpty())
-				{
-					ActiveTask->Context->bIsPaused = false;
-				}
-			}
-		}
-	}
+	FTaskIds NextTasks;
+	ProcessCachedResultsInternal(CachedResults, NextTasks);
 	
-	return CachedResults;
-}
+	FCachedResults NewCachedResults;
+	QueueNextTasksInternal(NextTasks, NewCachedResults);
 
-void FPCGGraphExecutor::QueueNextTasks(FPCGTaskId FinishedTask)
-{
-	TArray<FCachedResult*> CachedResults = QueueNextTasksInternal(FinishedTask);
-
-	ProcessCachedResults(MoveTemp(CachedResults));
-}
-
-void FPCGGraphExecutor::ProcessCachedResults(TArray<FCachedResult*> CachedResults)
-{
-	while (CachedResults.Num() > 0)
+	while (NewCachedResults.Num() > 0)
 	{
-		TArray<FPCGTaskId> NextTasks = ProcessCachedResultsInternal(MoveTemp(CachedResults));
-		check(CachedResults.IsEmpty());
-
-		for (const FPCGTaskId& NextTask : NextTasks)
-		{
-			CachedResults.Append(QueueNextTasksInternal(NextTask));
-		}
+		NextTasks.Reset();
+		ProcessCachedResultsInternal(NewCachedResults, NextTasks);
+		
+		NewCachedResults.Reset();
+		QueueNextTasksInternal(NextTasks, NewCachedResults);
 	}
 }
 
-TArray<FPCGTaskId> FPCGGraphExecutor::ProcessCachedResultsInternal(TArray<FCachedResult*> CachedResults)
+void FPCGGraphExecutor::ProcessCachedResultsInternal(TConstArrayView<FCachedResult*> CachedResults, FTaskIds& OutNextTasks)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::ProcessCachedResults);
-	TArray<FPCGTaskId> NextTasks;
-	NextTasks.Reserve(CachedResults.Num());
+	
+	TArray<FTaskResult, TInlineAllocator<16>> NewResults;
 
 	for (FCachedResult* CachedResult : CachedResults)
 	{
@@ -2055,17 +2398,20 @@ TArray<FPCGTaskId> FPCGGraphExecutor::ProcessCachedResultsInternal(TArray<FCache
 		{
 			CullInactiveDownstreamNodes(CachedResult->TaskId, CachedResult->Output.InactiveOutputPinBitmask);
 #if WITH_EDITOR
-			SendInactivePinNotification(CachedResult->Node, CachedResult->Stack, CachedResult->Output.InactiveOutputPinBitmask);
+			SendInactivePinNotification(CachedResult->Node, CachedResult->Stack.GetStack(), CachedResult->Output.InactiveOutputPinBitmask);
 #endif
 		}
 
-		StoreResults(CachedResult->TaskId, CachedResult->Output, CachedResult->bIsPostGraphTask);
-		NextTasks.Add(CachedResult->TaskId);
+		
+		NewResults.Add({ CachedResult->TaskId, &CachedResult->Output, CachedResult->bIsPostGraphTask });
+		OutNextTasks.Add(CachedResult->TaskId);
 	}
+
+	StoreResults(NewResults);
 
 	if (CachedResults.Num() > 0)
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(CachingResultsLock);
+		PCG::TScopeLock ScopeLock(CachingResultsLock);
 		for (const FCachedResult* CachedResult : CachedResults)
 		{
 			check(CachingResultsForGC.Contains(CachedResult->TaskId));
@@ -2075,8 +2421,6 @@ TArray<FPCGTaskId> FPCGGraphExecutor::ProcessCachedResultsInternal(TArray<FCache
 		// Next Scheduling call needs to check if this task completion unblocked some paused task(s)
 		bNeedToCheckPausedTasks = true;
 	}
-
-	return NextTasks;
 }
 
 bool FPCGGraphExecutor::CancelNextTasks(FPCGTaskId CancelledTask, TSet<IPCGGraphExecutionSource*>& OutCancelledExecutionSources)
@@ -2087,7 +2431,7 @@ bool FPCGGraphExecutor::CancelNextTasks(FPCGTaskId CancelledTask, TSet<IPCGGraph
 
 	TSet<FPCGTaskId> LocalSuccessors;
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(TasksLock);
+		PCG::TScopeLock ScopeLock(TasksLock);
 		if (TSet<FPCGTaskId>* Successors = TaskSuccessors.Find(CancelledTask))
 		{
 			LocalSuccessors = MoveTemp(*Successors);
@@ -2121,7 +2465,7 @@ bool FPCGGraphExecutor::CancelNextTasks(FPCGTaskId CancelledTask, TSet<IPCGGraph
 	}
 
 	{
-		PCGGraphExecutor::TScopeLock PauseScopeLock(PausedTaskSuccessorsLock);
+		PCG::TScopeLock PauseScopeLock(PausedTaskSuccessorsLock);
 
 		TArray<TSharedPtr<FPCGGraphActiveTask>> ActiveTaskSuccessors;
 
@@ -2142,7 +2486,7 @@ bool FPCGGraphExecutor::CancelNextTasks(FPCGTaskId CancelledTask, TSet<IPCGGraph
 
 	// Tasks cancelled might have an impact on scheduled-but-not-processed tasks
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock);
+		PCG::TScopeLock ScopeLock(ScheduleLock);
 		for (FPCGGraphScheduleTask& ScheduledTask : ScheduledTasks)
 		{
 			if (!OutCancelledExecutionSources.Contains(ScheduledTask.ExecutionSource.Get()) &&
@@ -2158,7 +2502,7 @@ bool FPCGGraphExecutor::CancelNextTasks(FPCGTaskId CancelledTask, TSet<IPCGGraph
 
 void FPCGGraphExecutor::RemoveTaskFromInputSuccessors(FPCGTaskId CancelledTask, const TArray<FPCGGraphTaskInput>& CancelledTaskInputs)
 {
-	PCGGraphExecutor::TScopeLock ScopeLock(TasksLock);
+	PCG::TScopeLock ScopeLock(TasksLock);
 	RemoveTaskFromInputSuccessorsNoLock(CancelledTask, CancelledTaskInputs);
 }
 
@@ -2177,7 +2521,7 @@ void FPCGGraphExecutor::RemoveTaskFromInputSuccessorsNoLock(FPCGTaskId Cancelled
 	}
 }
 
-void FPCGGraphExecutor::BuildTaskInput(FPCGGraphTask& Task, TArray<FPCGTaskId>& ResultsToMarkAsRead)
+void FPCGGraphExecutor::BuildTaskInput(FPCGGraphTask& Task, FTaskIds& ResultsToMarkAsRead)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::BuildTaskInput);
 
@@ -2201,7 +2545,7 @@ void FPCGGraphExecutor::BuildTaskInput(FPCGGraphTask& Task, TArray<FPCGTaskId>& 
 		Task.LogVisual(ELogVerbosity::Warning, FText::FromString(Message));
 #endif // WITH_EDITOR
 
-		UE_LOG(LogPCG, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogPCG, Warning, "%ls", *Message);
 #endif
 	};
 
@@ -2219,7 +2563,7 @@ void FPCGGraphExecutor::BuildTaskInput(FPCGGraphTask& Task, TArray<FPCGTaskId>& 
 	
 	if(Task.Inputs.Num() > 0)
 	{
-		PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
+		PCG::TSharedScopeLock ReadLock(TaskOutputsLock);
 		for (const FPCGGraphTaskInput& Input : Task.Inputs)
 		{
 			const FOutputDataInfo& TaskOutput = TaskOutputs.FindChecked(Input.TaskId);
@@ -2266,16 +2610,13 @@ void FPCGGraphExecutor::BuildTaskInput(FPCGGraphTask& Task, TArray<FPCGTaskId>& 
 				if (!InputDataOnPin.IsEmpty())
 				{
 					// Proceed carefully when adding data items - if pin is single-data, only add first item.
-					if (!ensure(InputDataOnPin.Num() == InputDataCrcsOnPin.Num()))
-					{
-						InputDataCrcsOnPin.SetNumZeroed(InputDataOnPin.Num());
-					}
+					check(InputDataCrcsOnPin.IsEmpty() || InputDataOnPin.Num() == InputDataCrcsOnPin.Num());
 
 					const int NumberDataItemsToTake = bAllowMultipleData ? InputDataOnPin.Num() : 1;
 
 					Task.TaskInput.AddDataForPin(
 						MakeArrayView(InputDataOnPin.GetData(), NumberDataItemsToTake),
-						MakeArrayView(InputDataCrcsOnPin.GetData(), NumberDataItemsToTake),
+						MakeArrayView(InputDataCrcsOnPin.GetData(), FMath::Min(NumberDataItemsToTake, InputDataCrcsOnPin.Num())),
 						InputPinLabelCrc);
 
 					if (NumberDataItemsToTake < InputDataOnPin.Num())
@@ -2409,28 +2750,39 @@ void FPCGGraphExecutor::CombineParams(FPCGGraphTask& Task)
 	}
 }
 
-void FPCGGraphExecutor::StoreResults(FPCGTaskId InTaskId, const FPCGDataCollection& InTaskOutput, bool bNeedsManualClear)
+void FPCGGraphExecutor::StoreResults(TConstArrayView<FTaskResult> InResults)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::StoreResults);
 
-	FOutputDataInfo OutputDataInfo;
-	OutputDataInfo.DataCollection = InTaskOutput;
-	OutputDataInfo.bNeedsManualClear = bNeedsManualClear;
-
-	OutputDataInfo.DataCollection.MarkUsage(EPCGDataUsage::GraphExecutorTaskOutput);
+	TArray<TPair<FPCGTaskId, FOutputDataInfo>, TInlineAllocator<16>> NewOutputs;
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::StoreResults::Successors);
-		PCGGraphExecutor::TScopeLock ScopeLock(TasksLock);
-		if (TSet<FPCGTaskId>* Successors = TaskSuccessors.Find(InTaskId))
+		PCG::TScopeLock ScopeLock(TasksLock);
+		for (const FTaskResult& Result : InResults)
 		{
-			OutputDataInfo.RemainingSuccessorCount = Successors->Num();
+			FOutputDataInfo OutputDataInfo;
+			check(Result.TaskOutput);
+			OutputDataInfo.DataCollection = *Result.TaskOutput;
+			OutputDataInfo.bNeedsManualClear = Result.bNeedsManualClear;
+			OutputDataInfo.DataCollection.MarkUsage(EPCGDataUsage::GraphExecutorTaskOutput);
+
+			if (TSet<FPCGTaskId>* Successors = TaskSuccessors.Find(Result.TaskId))
+			{
+				OutputDataInfo.RemainingSuccessorCount = Successors->Num();
+			}
+
+			NewOutputs.Add({ Result.TaskId, MoveTemp(OutputDataInfo) });
 		}
 	}
 
 	// Store output in map
-	PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
-	TaskOutputs.Add(InTaskId, MoveTemp(OutputDataInfo));
+	PCG::TUniqueScopeLock WriteLock(TaskOutputsLock);
+
+	for (auto& Pair : NewOutputs)
+	{
+		TaskOutputs.Add(Pair.Key, MoveTemp(Pair.Value));
+	}
 }
 
 void FPCGGraphExecutor::ClearResults()
@@ -2452,7 +2804,7 @@ void FPCGGraphExecutor::ClearResults()
 		}
 	}
 
-	PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
+	PCG::TUniqueScopeLock WriteLock(TaskOutputsLock);
 
 	for (const TPair<FPCGTaskId, FOutputDataInfo>& TaskOutput : TaskOutputs)
 	{
@@ -2464,7 +2816,7 @@ void FPCGGraphExecutor::ClearResults()
 
 void FPCGGraphExecutor::GetPinIdsToDeactivate(FPCGTaskId TaskId, uint64 InactiveOutputPinBitmask, TArray<FPCGPinId>& InOutPinIds)
 {
-	InOutPinIds.Reserve(InOutPinIds.Num() + FMath::CountBits(InactiveOutputPinBitmask));
+	InOutPinIds.Reserve(InOutPinIds.Num() + FMath::CountBits64(InactiveOutputPinBitmask));
 
 	int OutputPinIndex = 0;
 
@@ -2493,11 +2845,11 @@ void FPCGGraphExecutor::CullInactiveDownstreamNodes(FPCGTaskId InCompletedTaskId
 	TSet<FPCGTaskId> AllRemovedTasks;
 
 	// Hoisted out of loop for performance reasons.
-	TArray<FPCGTaskId, TInlineAllocator<64>> TasksToRemove;
+	FTaskIds TasksToRemove;
 
 	if (PinIdsToDeactivate.Num() > 0)
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(TasksLock);
+		PCG::TScopeLock ScopeLock(TasksLock);
 		while (!PinIdsToDeactivate.IsEmpty())
 		{
 			const FPCGPinId PinId = PinIdsToDeactivate.Pop(EAllowShrinking::No);
@@ -2542,6 +2894,12 @@ void FPCGGraphExecutor::CullInactiveDownstreamNodes(FPCGTaskId InCompletedTaskId
 
 					const UPCGNode* Node = RemovedTask.Node;
 					const int PinCount = Node ? Node->GetOutputPins().Num() : 0;
+
+					// Dynamically culled grid linkage tasks must do special processing to prevent downstream tasks from never finishing execution
+					if (RemovedTask.Element && RemovedTask.Element->IsGridLinkage())
+					{
+						static_cast<PCGGraphExecutor::FPCGGridLinkageElement*>(RemovedTask.Element.Get())->OnUpstreamLinkCulled(RemovedTask.ExecutionSource.Get());
+					}
 
 					if (PinCount > 0)
 					{
@@ -2594,7 +2952,7 @@ void FPCGGraphExecutor::CullInactiveDownstreamNodes(FPCGTaskId InCompletedTaskId
 	{
 		{
 			// Store culled output
-			PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
+			PCG::TUniqueScopeLock WriteLock(TaskOutputsLock);
 			for (const FPCGTaskId TaskId : AllRemovedTasks)
 			{
 				FOutputDataInfo CullDataInfo;
@@ -2607,10 +2965,7 @@ void FPCGGraphExecutor::CullInactiveDownstreamNodes(FPCGTaskId InCompletedTaskId
 		// Queue downstream tasks in a similar manner to when a task draws from the cache and is skipped.
 		// Some downstream tasks will have been culled which we don't care about (hence the ignore flag),
 		// but some may not be queued and may be ready for queuing.
-		for (const FPCGTaskId TaskId : AllRemovedTasks)
-		{
-			QueueNextTasks(TaskId);
-		}
+		QueueNextTasks(AllRemovedTasks.Array());
 	}
 }
 
@@ -2627,13 +2982,13 @@ void FPCGGraphExecutor::SendInactivePinNotification(const UPCGNode* InNode, cons
 
 void FPCGGraphExecutor::AddReleasedContextForGC(FPCGContext* InContext)
 {
-	PCGGraphExecutor::TScopeLock ScopeLock(ReleasedContextLock);
+	PCG::TScopeLock ScopeLock(ReleasedContextLock);
 	ReleasedContextsForGC.Add(InContext);
 }
 
 void FPCGGraphExecutor::RemoveReleasedContextForGC(FPCGContext* InContext)
 {
-	PCGGraphExecutor::TScopeLock ScopeLock(ReleasedContextLock);
+	PCG::TScopeLock ScopeLock(ReleasedContextLock);
 	ensure(ReleasedContextsForGC.Remove(InContext) > 0);
 }
 
@@ -2643,7 +2998,7 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 
 	// Go through all data in the cached output map
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(TaskOutputsLock);
+		PCG::TSharedScopeLock ReadLock(TaskOutputsLock);
 		for (auto& OutputDataEntry : TaskOutputs)
 		{
 			OutputDataEntry.Value.DataCollection.AddReferences(Collector);
@@ -2651,7 +3006,7 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 	}
 
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
+		PCG::TScopeLock ScopeLock(LiveTasksLock);
 		Algo::ForEach(ReadyTasks, [&Collector](auto& Task)
 		{
 			if (!Task.bHasDonePrepareForExecute)
@@ -2688,7 +3043,7 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 	}
 
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(CachingResultsLock);
+		PCG::TScopeLock ScopeLock(CachingResultsLock);
 		Algo::ForEach(CachingResultsForGC, [&Collector](auto& CachingResult)
 		{
 			CachingResult.Value->Output.AddReferences(Collector);
@@ -2698,7 +3053,7 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 	// Some task might have been delayed to the game thread and we are no longer referencing them through (Ready/Paused/Active)
 	// but we still want their UObject references to stay valid
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(CollectGCReferenceTasksLock);
+		PCG::TScopeLock ScopeLock(CollectGCReferenceTasksLock);
 		Algo::ForEach(CollectGCReferenceTasks, [&Collector](auto& Task)
 		{
 			if (Task->Context)
@@ -2711,7 +3066,7 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 	PerExecutionCache.AddStructReferencedObjects(Collector);
 
 	{
-		PCGGraphExecutor::TScopeLock ScopeLock(ReleasedContextLock);
+		PCG::TScopeLock ScopeLock(ReleasedContextLock);
 		Algo::ForEach(ReleasedContextsForGC, [&Collector](FPCGContext* InContext)
 		{
 			if(ensure(InContext))
@@ -2726,6 +3081,8 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 
 FPCGElementPtr FPCGGraphExecutor::GetFetchInputElement()
 {
+	PCG::TScopeLock Lock(DefaultElementsLock);
+	
 	if (!FetchInputElementPtr)
 	{
 		FetchInputElementPtr = MakeShared<FPCGFetchInputElement>();
@@ -2736,6 +3093,8 @@ FPCGElementPtr FPCGGraphExecutor::GetFetchInputElement()
 
 FPCGElementPtr FPCGGraphExecutor::GetPreGraphElement()
 {
+	PCG::TScopeLock Lock(DefaultElementsLock);
+	
 	if (!PreGraphElementPtr)
 	{
 		PreGraphElementPtr = MakeShared<FPCGPreGraphElement>();
@@ -2749,7 +3108,7 @@ void FPCGGraphExecutor::LogTaskStateNoLock() const
 #if WITH_EDITOR
 	if (PCGGraphExecutionLogging::CullingLogEnabled())
 	{
-		UE_LOG(LogPCG, Log, TEXT("\tDORMANT (FPCGGraphExecutor::Tasks):"));
+		UE_LOGF(LogPCG, Log, "\tDORMANT (FPCGGraphExecutor::Tasks):");
 		PCGGraphExecutionLogging::LogGraphTasks(Tasks, &TaskSuccessors);
 	}
 #endif
@@ -2782,6 +3141,16 @@ FPCGTaskId FPCGGraphExecutor::ScheduleDebugWithTaskCallback(UPCGComponent* InCom
 		// Schedule the output capture hooks
 		FPCGTaskId CaptureTaskId = ScheduleGeneric([this, TaskCompleteCallback, CompiledTask]
 		{
+			// If the task was dynamically culled it produced no output — skip the callback.
+			{
+				PCG::TSharedScopeLock ReadLock(TaskOutputsLock);
+				const FOutputDataInfo* OutputDataInfo = TaskOutputs.Find(CompiledTask.NodeId);
+				if (OutputDataInfo && OutputDataInfo->bCulled)
+				{
+					return true;
+				}
+			}
+
 			FPCGDataCollection TaskOutputData;
 			if (CompiledTask.Node && GetOutputData(CompiledTask.NodeId, TaskOutputData))
 			{
@@ -2925,7 +3294,32 @@ bool FPCGPreGraphElement::ExecuteInternal(FPCGContext* Context) const
 		return true;
 	}
 
-	ExecutionSource->GetExecutionState().ExecutePreGraph(Context);
+	{
+		PCG_EXECUTION_CACHE_VALIDATION_CREATE_SCOPE(ExecutionSource);
+		ExecutionSource->GetExecutionState().ExecutePreGraph(Context);
+	}
+	
+	// Also emplace in the output a copy of the user parameters. Check in priority: Graph override, graph instance on the execution source and graph on the execution source.
+	const UPCGGraphInterface* Graph = GraphOverride.Get();
+
+	if (!Graph)
+	{
+		Graph = ExecutionSource->GetExecutionState().GetGraphInstance();
+	}
+	
+	if (!Graph)
+	{
+		Graph = ExecutionSource->GetExecutionState().GetGraph();
+	}
+	
+	if (const UPCGUserParametersData* UserParametersData = Graph ? Graph->ConstructUserParametersData(Context) : nullptr)
+	{
+		FPCGTaggedData& TaggedData = Context->OutputData.TaggedData.Emplace_GetRef();
+		TaggedData.Data = UserParametersData;
+		TaggedData.Tags.Add(PCG::Private::UserParameterTagData);
+		// Mark this data pinless, since it is internal data, not meant to be shown in the graph editor.
+		TaggedData.bPinlessData = true;
+	}
 
 	return true;
 }
@@ -3026,6 +3420,11 @@ bool FPCGFetchInputElement::ExecuteInternal(FPCGContext* Context) const
 	return true;
 }
 
+FPCGPreGraphElement::FPCGPreGraphElement(const UPCGGraphInterface* InGraphOverride)
+	: GraphOverride(InGraphOverride)
+{
+}
+
 FPCGGenericElement::FPCGGenericElement(TFunction<bool(FPCGContext*)> InOperation, const FContextAllocator& InContextAllocator)
 	: Operation(InOperation)
 	, ContextAllocator(InContextAllocator)
@@ -3094,10 +3493,24 @@ namespace PCGGraphExecutor
 		return PCGSystemSwitches::CVarPassGPUDataThroughGridLinks.GetValueOnAnyThread();
 	}
 
+	bool FPCGGridLinkageElement::ExecuteInternal(FPCGContext* InContext) const
+	{
+		check(InContext);
+		FPCGGridLinkageContext* Context = static_cast<FPCGGridLinkageContext*>(InContext);
+
+		return ExecuteGridLinkage(
+			GenerationGrid,
+			FromGrid,
+			ToGrid,
+			ResourceKey,
+			UpstreamPinLabel,
+			Context);
+	}
+
 	bool ExecuteGridLinkage(
-		EPCGHiGenGrid InGenerationGrid,
-		EPCGHiGenGrid InFromGrid,
-		EPCGHiGenGrid InToGrid,
+		uint32 InGenerationGrid,
+		uint32 InFromGrid,
+		uint32 InToGrid,
 		const FString& InResourceKey,
 		FName InUpstreamPinLabel,
 		FPCGGridLinkageContext* InContext)
@@ -3116,32 +3529,29 @@ namespace PCGGraphExecutor
 
 		// Non-hierarchical generation - no linkage required - data should just pass through.
 		if (!ExecutionState.GetGraph()->IsHierarchicalGenerationEnabled()
-			|| !ensure(PCGHiGenGrid::IsValidGrid(InFromGrid) || InFromGrid == EPCGHiGenGrid::Unbounded))
+			|| !ensure(PCGHiGenGrid::IsValidGridSize(InFromGrid) || InFromGrid == PCGHiGenGrid::UnboundedGridSize()))
 		{
 			InContext->OutputData = InContext->InputData;
 			return true;
 		}
 
-		const uint32 FromGridSize = PCGHiGenGrid::IsValidGrid(InFromGrid) ? PCGHiGenGrid::GridToGridSize(InFromGrid) : PCGHiGenGrid::UnboundedGridSize();
-		const uint32 ToGridSize = PCGHiGenGrid::IsValidGrid(InToGrid) ? PCGHiGenGrid::GridToGridSize(InToGrid) : PCGHiGenGrid::UnboundedGridSize();
-
 		// Never allow a large grid to read data from small grid - this violates hierarchy.
-		if (FromGridSize < ToGridSize)
+		if (InFromGrid < InToGrid)
 		{
 #if WITH_EDITOR
 			if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 			{
 				// Using the low level logging call because we have only a node pointer for the downstream node. Note that InContext
 				// is the context for the linkage element/task, which is not represented on the graph and cannot receive graph warnings/errors.
-				if (ToGridSize == PCGHiGenGrid::UnboundedGridSize())
+				if (InToGrid == PCGHiGenGrid::UnboundedGridSize())
 				{
 					PCGEditorModule->GetNodeVisualLogsMutable().Log(
 						*InContext->GetStack(),
 						ELogVerbosity::Error,
 						FText::Format(
 							NSLOCTEXT("PCGGraphCompiler", "InvalidLinkageToUnbounded", "Could not read data across grid levels - cannot read from grid size {0} to Unbounded domain."),
-							FromGridSize,
-							ToGridSize));
+							InFromGrid,
+							InToGrid));
 				}
 				else
 				{
@@ -3150,8 +3560,8 @@ namespace PCGGraphExecutor
 						ELogVerbosity::Error,
 						FText::Format(
 							NSLOCTEXT("PCGGraphCompiler", "InvalidLinkageInvalidGridSizes", "Could not read data across grid levels - origin grid size {0} must be greater than destination grid size {1}. Graph default grid size may need increasing."),
-							FromGridSize,
-							ToGridSize));
+							InFromGrid,
+							InToGrid));
 				}
 			}
 #endif
@@ -3159,28 +3569,26 @@ namespace PCGGraphExecutor
 			return true;
 		}
 
-		if (!!(InFromGrid & InGenerationGrid) && FromGridSize != ToGridSize)
+		if (InFromGrid == InGenerationGrid && InFromGrid != InToGrid)
 		{
 			FPCGDataCollection Data;
 
 			// Grid linkages have a single virtual input pin with the label matching the upstream pin. A grid linkage is created for each edge.
 			Data.TaggedData = InContext->InputData.GetInputsByPin(InUpstreamPinLabel);
 
-			PCGGraphExecutionLogging::LogGridLinkageTaskExecuteStore(InContext, InGenerationGrid, FromGridSize, ToGridSize, InResourceKey, Data.TaggedData.Num());
+			PCGGraphExecutionLogging::LogGridLinkageTaskExecuteStore(InContext, InGenerationGrid, InFromGrid, InToGrid, InResourceKey, Data.TaggedData.Num());
 			
 			ExecutionState.StoreOutputDataForPin(InResourceKey, Data);
 		}
-		else if (InToGrid == InGenerationGrid && FromGridSize != ToGridSize)
+		else if (InToGrid == InGenerationGrid && InFromGrid != InToGrid)
 		{
-			PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieve(InContext, InGenerationGrid, FromGridSize, ToGridSize, InResourceKey);
+			PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieve(InContext, InGenerationGrid, InFromGrid, InToGrid, InResourceKey);
 
 			IPCGGraphExecutionSource* ExecSourceWithData = nullptr;
-			bool bExecSourceWithDataIsOriginal = false;
 
-			if (FromGridSize == PCGHiGenGrid::UnboundedGridSize())
+			if (InFromGrid == PCGHiGenGrid::UnboundedGridSize())
 			{
 				ExecSourceWithData = ExecutionState.GetOriginalSource();
-				bExecSourceWithDataIsOriginal = true;
 			}
 			else
 			{
@@ -3190,9 +3598,9 @@ namespace PCGGraphExecutor
 					return false;
 				}
 
-				const FPCGGridDescriptor GridDescriptor = OriginalSource->GetExecutionState().GetGridDescriptor(FromGridSize);
+				const FPCGGridDescriptor GridDescriptor = OriginalSource->GetExecutionState().GetGridDescriptor(InFromGrid);
 
-				// Get grid coords using the parent grid (FromGridSize).
+				// Get grid coords using the parent grid (InFromGrid).
 				const FIntVector CellCoords = UPCGActorHelpers::GetCellCoord(ExecutionState.GetTransform().GetLocation(), GridDescriptor.GetGridSize(), GridDescriptor.Is2DGrid());
 
 				ExecSourceWithData = ExecutionState.GetLocalSource(GridDescriptor, CellCoords);
@@ -3225,11 +3633,8 @@ namespace PCGGraphExecutor
 			}
 
 			// At this point we could not get to the data, so we'll try executing the graph if we did not do that already.
-			// If we need data from a local execution source but the local execution source is still generating, then we'll wait for it. On the other hand
-			// if we need data from the original execution source we assume the generation has already happened because it is always scheduled before
-			// the local execution source.
-			const bool bWaitForGeneration = bExecSourceWithDataIsOriginal ? false : ExecSourceWithData->GetExecutionState().IsGenerating();
-			if (bWaitForGeneration)
+			// If we need data from a higher execution source but it's still generating, then we'll wait for it.
+			if (ExecSourceWithData->GetExecutionState().IsGenerating())
 			{
 				PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveWaitOnScheduledGraph(InContext, ExecSourceWithData, InResourceKey);
 
@@ -3248,13 +3653,14 @@ namespace PCGGraphExecutor
 			}
 
 			// Graph is not currently generating. If we have not already tried generating, try it once now.
-			// But don't do this for the original execution source as this will always be scheduled before the local execution source.
-			if (!InContext->bScheduledGraph && !bExecSourceWithDataIsOriginal)
+			if (!InContext->bScheduledGraph)
 			{
 				PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveScheduleGraph(InContext, ExecSourceWithData, InResourceKey);
 
 				// Wake up this task after graph has generated.
-				const FPCGTaskId GraphTaskId = ExecSourceWithData->GetExecutionState().GenerateLocalGetTaskId();
+				IPCGGraphExecutionState::FGenerateParams Params;
+				Params.bEvenIfAlreadyGenerated = true;
+				const FPCGTaskId GraphTaskId = ExecSourceWithData->GetExecutionState().Generate(Params);
 
 				// Update state and go to paused.
 				InContext->DynamicDependencies.Add(GraphTaskId);
@@ -3277,6 +3683,31 @@ namespace PCGGraphExecutor
 
 		return true;
 	}
+
+	void FPCGGridLinkageElement::OnUpstreamLinkCulled(IPCGGraphExecutionSource* InExecutionSource) const
+	{
+		if (!InExecutionSource)
+		{
+			return;
+		}
+
+		const IPCGGraphExecutionState& ExecutionState = InExecutionSource->GetExecutionState();
+
+		// Non-hierarchical generation - no linkage required - data should just pass through.
+		if (!ExecutionState.GetGraph()->IsHierarchicalGenerationEnabled()
+			|| !ensure(PCGHiGenGrid::IsValidGridSize(FromGrid) || FromGrid == PCGHiGenGrid::UnboundedGridSize()))
+		{
+			return;
+		}
+
+		if (FromGrid == GenerationGrid && FromGrid != ToGrid)
+		{
+			FPCGDataCollection EmptyData;
+			PCGGraphExecutionLogging::LogGridLinkageTaskStoreNullDataOnCulled(InExecutionSource, GenerationGrid, FromGrid, ToGrid, ResourceKey);
+
+			ExecutionState.StoreOutputDataForPin(ResourceKey, EmptyData);
+		}
+	}
 }
 
 UPCGGridLinkageSettings::UPCGGridLinkageSettings()
@@ -3294,23 +3725,5 @@ FPCGElementPtr UPCGGridLinkageSettings::CreateElement() const
 		ResolvedUpstreamPin = UpstreamPin.Get();
 	}
 
-	const FName UpstreamPinLabel = ResolvedUpstreamPin ? ResolvedUpstreamPin->Properties.Label : NAME_None;
-
-	auto GridLinkageOperation = [this, UpstreamPinLabel](FPCGContext* InContext)
-	{
-		return PCGGraphExecutor::ExecuteGridLinkage(
-			GenerationGrid,
-			FromGrid,
-			ToGrid,
-			ResourceKey,
-			UpstreamPinLabel,
-			static_cast<FPCGGridLinkageContext*>(InContext));
-	};
-
-	FPCGGenericElement::FContextAllocator ContextAllocator = [](const FPCGInitializeElementParams&)
-	{
-		return new FPCGGridLinkageContext();
-	};
-
-	return MakeShared<PCGGraphExecutor::FPCGGridLinkageElement>(GridLinkageOperation, ContextAllocator, FromGrid, ToGrid, GenerationGrid, ResourceKey, ResolvedUpstreamPin);
+	return MakeShared<PCGGraphExecutor::FPCGGridLinkageElement>(FromGrid, ToGrid, GenerationGrid, ResourceKey, ResolvedUpstreamPin);
 }

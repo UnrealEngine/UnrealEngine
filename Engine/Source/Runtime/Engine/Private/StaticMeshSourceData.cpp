@@ -223,9 +223,9 @@ bool FStaticMeshSourceModel::LoadMeshDescription(FMeshDescription& OutMeshDescri
 	// If we have valid MeshDescriptionBulkData, unpack it and return it...
 	if (StaticMeshDescriptionBulkData->IsBulkDataValid())
 	{
-		// Unpack MeshDescription from the bulk data which was deserialized
+		// Unpack MeshDescription from the bulk data which was deserialized. If there is an error deserializing, then the mesh description will be empty.
 		StaticMeshDescriptionBulkData->GetBulkData().LoadMeshDescription(OutMeshDescription);
-		return true;
+		return !OutMeshDescription.IsEmpty();
 	}
 
 	// RawMeshBulkData should always be empty now (soon to be deprecated)
@@ -453,7 +453,7 @@ void FStaticMeshSourceModel::FillMaterialName(TMap<int32, FName>& OutMaterialMap
 // This is the key which is used for DDC data when legacy RawMesh is converted to MeshDescription.
 // If static mesh derived data needs to be rebuilt (new format, serialization differences, etc.) replace the version GUID below with a new one.
 // In case of merge conflicts with DDC versions, you MUST generate a new GUID and set this new GUID as the version.
-#define MESHDATAKEY_STATICMESH_DERIVEDDATA_VER TEXT("EACA97B8341141EA92DE0231AC534A71")
+#define MESHDATAKEY_STATICMESH_DERIVEDDATA_VER TEXT("FF50B08BF5961A71C7C1BD9D2AA6BD34")
 
 static bool GetMeshDataKey(FString& OutKey, const FRawMeshBulkData* RawMeshBulkData, int LodIndex)
 {

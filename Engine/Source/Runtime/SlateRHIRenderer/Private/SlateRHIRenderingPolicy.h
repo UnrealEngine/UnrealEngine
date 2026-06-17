@@ -66,6 +66,7 @@ struct FSlateDrawElementsPassInputs
 	FIntPoint CursorPosition = FIntPoint::ZeroValue;
 	FGameTime Time;
 	EDisplayColorGamut HDRDisplayColorGamut = EDisplayColorGamut::sRGB_D65;
+	float HDRPaperWhiteInNits = 203.f;
 	ESlatePostRT UsedSlatePostBuffers = ESlatePostRT::None;
 	float ViewportScaleUI = 1.0f;
 	bool bWireframe = false;
@@ -79,4 +80,5 @@ void AddSlateDrawElementsPass(
 	const FSlateRHIRenderingPolicy& RenderingPolicy,
 	const FSlateDrawElementsPassInputs& Inputs,
 	TConstArrayView<FSlateRenderBatch> RenderBatches,
-	int32 FirstBatchIndex);
+	int32 FirstBatchIndex,
+    TInterval<int32> LayerRange = TInterval<int32>(std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max()));

@@ -9,6 +9,7 @@
 namespace UE::UAF
 {
 	const FEvaluationVMStackName KEYFRAME_STACK_NAME = FName(TEXT("KeyframeStack"));
+	const FEvaluationVMStackName ATTRIBUTE_STACK_NAME = FName(TEXT("AttributeStack"));
 
 	FEvaluationVMStack::~FEvaluationVMStack()
 	{
@@ -33,38 +34,45 @@ namespace UE::UAF
 		, CurrentLOD(InCurrentLOD)
 		, EvaluationFlags(InEvaluationFlags)
 	{
-		//const UE::Anim::FCurveFilterSettings CurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll);
-		//if(USkeleton* Skeleton = const_cast<USkeleton*>(InReferencePose.Skeleton.Get())) // const_cast because the bone container takes a mutable reference
+		// Push an invalid context
+		EvaluationContextStack.Push(FEvaluationTaskContext());
+	}
+
+	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, TNonNullPtr<const UAbstractSkeletonSetBinding> InSetBinding, const USkeletalMesh* InSkeletalMesh, FName InSetName, int32 InCurrentLOD)
+		: ValueTransformerMap(FValueRuntimeRegistry::Get().GetTransformerMap())
+		, CurrentLOD(InCurrentLOD)
+		, EvaluationFlags(InEvaluationFlags)
+	{
+		EvaluationContextStack.Push(FEvaluationTaskContext(InSetBinding, InSkeletalMesh, InSetName));
+	}
+
+	// REMOVE ME: Exclusively for testing that before/after yields the same results
+	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, const FReferencePose& InReferencePose, const UAbstractSkeletonSetBinding* InSetBinding, const USkeletalMesh* InSkeletalMesh, FName InSetName, int32 InCurrentLOD)
+		: ReferencePose(&InReferencePose)
+		, ValueTransformerMap(FValueRuntimeRegistry::Get().GetTransformerMap())
+		, CurrentLOD(InCurrentLOD)
+		, EvaluationFlags(InEvaluationFlags)
+	{
+		if (InSetBinding != nullptr)
 		{
-			//BoneContainer.InitializeTo(InReferencePose.GetLODBoneIndexToMeshBoneIndexMap(InCurrentLOD), CurveFilterSettings, *Skeleton);
-
-			// TODO: In AnimInstanceProxy this is how we initialize the bone container, we need to get the component somehow or we
-			// gotta figure out how to support ref pose overrides
-#if 0
-			// Use the shared bone container
-			RequiredBones = Component->GetSharedRequiredBones();
-
-			// The first anim instance will initialize the required bones, all others will re-use it
-			if (!RequiredBones->IsValid())
-			{
-				RequiredBones->InitializeTo(Component->RequiredBones, Component->GetCurveFilterSettings(), *Asset);
-
-				// If there is a ref pose override, we want to replace ref pose in RequiredBones
-				// Update ref pose in required bones structure (either set it, or clear it, depending on if one is set on the Component)
-				RequiredBones->SetRefPoseOverride(Component->GetRefPoseOverride());
-			}
-#endif
+			EvaluationContextStack.Push(FEvaluationTaskContext(InSetBinding, InSkeletalMesh, InSetName));
+		}
+		else
+		{
+			// Push an invalid context
+			EvaluationContextStack.Push(FEvaluationTaskContext());
 		}
 	}
 
 	bool FEvaluationVM::IsValid() const
 	{
-		return ReferencePose != nullptr;
+		return ReferencePose != nullptr || EvaluationContextStack.Last().IsValid();
 	}
 
 	void FEvaluationVM::Shrink()
 	{
 		InternalStacks.Shrink();
+		EvaluationContextStack.Shrink();
 	}
 
 	FKeyframeState FEvaluationVM::MakeReferenceKeyframe(bool bAdditiveKeyframe) const
@@ -77,7 +85,7 @@ namespace UE::UAF
 
 		FKeyframeState Keyframe;
 
-		if (EnumHasAnyFlags(EvaluationFlags, EEvaluationFlags::Bones))
+		if (EnumHasAnyFlags(EvaluationFlags, EEvaluationFlags::Bones) && ReferencePose != nullptr)
 		{
 			const bool bInitWithRefPose = true;
 
@@ -96,7 +104,7 @@ namespace UE::UAF
 	{
 		FKeyframeState Keyframe;
 
-		if (EnumHasAnyFlags(EvaluationFlags, EEvaluationFlags::Bones))
+		if (EnumHasAnyFlags(EvaluationFlags, EEvaluationFlags::Bones) && ReferencePose != nullptr)
 		{
 			const bool bInitWithRefPose = false;
 
@@ -109,6 +117,60 @@ namespace UE::UAF
 		}
 
 		return Keyframe;
+	}
+
+	const FEvaluationTaskContext& FEvaluationVM::GetActiveEvaluationContext() const
+	{
+		return EvaluationContextStack.Last();
+	}
+
+	const FAttributeNamedSetPtr& FEvaluationVM::GetActiveNamedSet() const
+	{
+		return EvaluationContextStack.Last().GetNamedSet();
+	}
+
+	bool FEvaluationVM::PushEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName)
+	{
+		FEvaluationTaskContext NewContext(SetBinding, SkeletalMesh, SetName);
+		if (NewContext.IsValid())
+		{
+			EvaluationContextStack.Push(MoveTemp(NewContext));
+			return true;
+		}
+
+		// New evaluation context isn't valid
+		return false;
+	}
+
+	bool FEvaluationVM::PushEvaluationContext(FName SetName)
+	{
+		// Copy the currently active context
+		FEvaluationTaskContext NewContext = EvaluationContextStack.Last();
+		if (NewContext.SetNamedSet(SetName))
+		{
+			EvaluationContextStack.Push(MoveTemp(NewContext));
+			return true;
+		}
+
+		// Failed to find the named set in our currently active binding
+		return false;
+	}
+
+	bool FEvaluationVM::PopEvaluationContext()
+	{
+		if (EvaluationContextStack.Num() > 1)
+		{
+			EvaluationContextStack.Pop(EAllowShrinking::No);
+			return true;
+		}
+
+		// Cannot pop an entry from an empty stack or the last entry
+		return false;
+	}
+
+	const FValueTransformerMapPtr& FEvaluationVM::GetTransformerMap() const
+	{
+		return ValueTransformerMap;
 	}
 
 	FEvaluationVMStack& FEvaluationVM::GetOrCreateStack(const FEvaluationVMStackName& StackName, uint32 TypeID)
@@ -180,14 +242,12 @@ namespace UE::UAF
 			Count++;
 		}
 
-		if (Count != Offset)
+		if (EntryPtr == nullptr)
 		{
 			// Offset is too far, not enough entries
-			check(EntryPtr == nullptr);
 			return nullptr;
 		}
 
-		check(EntryPtr != nullptr);
 		return EntryPtr->GetValuePtr();
 	}
 }

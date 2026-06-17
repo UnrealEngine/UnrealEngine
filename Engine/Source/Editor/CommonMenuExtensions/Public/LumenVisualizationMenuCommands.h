@@ -25,7 +25,8 @@ public:
 	enum class FLumenVisualizationType : uint8
 	{
 		Overview,
-		Standard
+		General,
+		Performance
 	};
 
 	struct FLumenVisualizationRecord

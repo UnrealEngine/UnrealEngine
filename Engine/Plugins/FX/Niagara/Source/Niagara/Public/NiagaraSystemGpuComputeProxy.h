@@ -25,7 +25,7 @@ public:
 
 	FNiagaraSystemInstanceID GetSystemInstanceID() const { return SystemInstanceID; }
 	ENiagaraGpuComputeTickStage::Type GetComputeTickStage() const { return ComputeTickStage; }
-	void QueueTick(const FNiagaraGPUSystemTick& Tick);
+	void QueueTick(FNiagaraGPUSystemTick& Tick);
 	void ReleaseTicks(int32 NumTicksToRelease, bool bLastViewFamily);
 
 	bool RequiresGlobalDistanceField() const { return bRequiresGlobalDistanceField; }

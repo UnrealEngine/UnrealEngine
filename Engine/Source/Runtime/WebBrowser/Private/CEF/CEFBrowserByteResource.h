@@ -25,13 +25,7 @@ public:
 	
 	// CefResourceHandler interface
 	virtual void Cancel() override;
-	virtual void GetResponseHeaders(CefRefPtr<CefResponse> Response,
-#if CEF_VERSION_MAJOR < 128
-		int64& ResponseLength,
-#else
-		int64_t& ResponseLength,
-#endif
-		CefString& RedirectUrl) override;
+	virtual void GetResponseHeaders(CefRefPtr<CefResponse> Response, int64_t& ResponseLength, CefString& RedirectUrl) override;
 	virtual bool ProcessRequest(CefRefPtr<CefRequest> Request, CefRefPtr<CefCallback> Callback) override;
 	virtual bool ReadResponse(void* DataOut, int BytesToRead, int& BytesRead, CefRefPtr<CefCallback> Callback) override;
 	

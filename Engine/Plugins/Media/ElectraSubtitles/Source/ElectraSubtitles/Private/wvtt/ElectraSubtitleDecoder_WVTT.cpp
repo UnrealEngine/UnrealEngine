@@ -92,7 +92,7 @@ namespace OptionKeys
 				// Check for UTF16 BOM
 				if (NumBytes >= 2 && ((Buf[0] == 0xff && Buf[1] == 0xfe) || (Buf[0] == 0xfe && Buf[1] == 0xff)))
 				{
-					UE_LOG(LogElectraSubtitles, Error, TEXT("WVTT uses UTF16 which is not supported"));
+					UE_LOGF(LogElectraSubtitles, Error, "WVTT uses UTF16 which is not supported");
 					return false;
 				}
 				FUTF8ToTCHAR cnv((const ANSICHAR*)Buf.GetData(), NumBytes);
@@ -282,7 +282,7 @@ bool FElectraSubtitleDecoderWVTT::InitializeStreamWithCSD(const TArray<uint8>& I
 		#define RETURN_IF_ERROR(expr)																				\
 			if (!expr)																								\
 			{																										\
-				UE_LOG(LogElectraSubtitles, Error, TEXT("Not enough CSD bytes to parse WVTT text sample entry"));	\
+				UE_LOGF(LogElectraSubtitles, Error, "Not enough CSD bytes to parse WVTT text sample entry");	\
 				return false;																						\
 			}
 		ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4 r(InCSD);
@@ -303,12 +303,12 @@ bool FElectraSubtitleDecoderWVTT::InitializeStreamWithCSD(const TArray<uint8>& I
 			uint32 BoxLen, BoxType;
 			if (!r.Read(BoxLen) || !r.Read(BoxType))
 			{
-				UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT box in CSD, ignoring."));
+				UE_LOGF(LogElectraSubtitles, Error, "Bad WVTT box in CSD, ignoring.");
 				break;
 			}
 			if (BoxLen < 8 || (int32)(BoxLen-8 )> r.GetNumBytesRemaining())
 			{
-				UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT box in CSD, ignoring."));
+				UE_LOGF(LogElectraSubtitles, Error, "Bad WVTT box in CSD, ignoring.");
 				break;
 			}
 
@@ -333,7 +333,7 @@ bool FElectraSubtitleDecoderWVTT::InitializeStreamWithCSD(const TArray<uint8>& I
 		// The "configuration" is everything up to the first cue, so at least the string "WEBVTT".
 		if (Configuration.IsEmpty() || !Configuration.StartsWith(TEXT("WEBVTT")))
 		{
-			UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT configuration box 'vttC'!"));
+			UE_LOGF(LogElectraSubtitles, Error, "Bad WVTT configuration box 'vttC'!");
 			return false;
 		}
 		#undef RETURN_IF_ERROR
@@ -390,7 +390,7 @@ void FElectraSubtitleDecoderWVTT::AddStreamedSubtitleData(const TArray<uint8>& I
 		}
 		else
 		{
-			UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WebVTT document, ignoring."));
+			UE_LOGF(LogElectraSubtitles, Error, "Bad WebVTT document, ignoring.");
 			return;
 		}
 	}
@@ -399,7 +399,7 @@ void FElectraSubtitleDecoderWVTT::AddStreamedSubtitleData(const TArray<uint8>& I
 		#define RETURN_IF_ERROR(expr)																\
 			if (!expr)																				\
 			{																						\
-				UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT text sample box, ignoring."));	\
+				UE_LOGF(LogElectraSubtitles, Error, "Bad WVTT text sample box, ignoring.");	\
 				return;																				\
 			}
 
@@ -426,12 +426,12 @@ void FElectraSubtitleDecoderWVTT::AddStreamedSubtitleData(const TArray<uint8>& I
 			uint32 BoxLen, BoxType;
 			if (!r.Read(BoxLen) || !r.Read(BoxType))
 			{
-				UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT text sample box, ignoring."));
+				UE_LOGF(LogElectraSubtitles, Error, "Bad WVTT text sample box, ignoring.");
 				break;
 			}
 			if (BoxLen < 8 || (int32)(BoxLen-8 )> r.GetNumBytesRemaining())
 			{
-				UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT text sample box, ignoring."));
+				UE_LOGF(LogElectraSubtitles, Error, "Bad WVTT text sample box, ignoring.");
 				break;
 			}
 

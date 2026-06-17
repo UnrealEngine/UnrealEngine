@@ -99,6 +99,8 @@ void SProjectLauncherPackagePage::Construct(const FArguments& InArgs, const TSha
 /* SProjectLauncherLaunchPage callbacks
  *****************************************************************************/
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FText SProjectLauncherPackagePage::HandlePackagingModeComboButtonContentText() const
 {
 	ILauncherProfilePtr SelectedProfile = Model->GetSelectedProfile();
@@ -166,5 +168,6 @@ void SProjectLauncherPackagePage::HandleProfileManagerProfileSelected(const ILau
 
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

@@ -48,8 +48,6 @@ void FAvaOutlinerImporter::ImportText(FStringView InPastedData, const TMap<FName
 		break;
 	}
 
-	Algo::Reverse(ActorNames);
-
 	// Do not ignore Spawn here
 	Outliner->SetIgnoreNotify(EAvaOutlinerIgnoreNotifyFlags::Spawn, false);
 	for (const FName& ActorName : ActorNames)

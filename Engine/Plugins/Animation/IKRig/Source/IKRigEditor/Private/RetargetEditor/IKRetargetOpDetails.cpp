@@ -198,6 +198,13 @@ void FIKRetargetOpBaseSettingsCustomization::AddBaseOpProperties(
 	for (TFieldIterator<FProperty> It(OpBaseStructType); It; ++It)
 	{
 		FProperty* BaseProp = *It;
+
+		// the enabled property is displayed as a checkbox on the op itself
+		if (BaseProp->GetFName() == GET_MEMBER_NAME_CHECKED(FIKRetargetOpSettingsBase, bEnabled))
+		{
+			continue;
+		}
+		
 		TSharedPtr<IPropertyHandle> BasePropHandle = StructPropertyHandle->GetChildHandle(BaseProp->GetFName());
 		if (BasePropHandle.IsValid())
 		{
@@ -227,38 +234,10 @@ void FChainsFKOpCustomization::CustomizeChildren(
 	ChainListConfig.Controller = AssetController;
 	ChainListConfig.bEnableGoalColumn = false;
 	ChainListConfig.bEnableChainMapping = true;
-	ChainListConfig.ChainSettingsGetterFunc = [this](const FName InTargetChainName) -> UObject*
-	{
-		// this lambda fetches the FK chain settings struct for the given target chain in the given op (by name)
-		auto MemoryProvider = [this, InTargetChainName]() -> uint8*
-		{
-			if (FIKRetargetOpBase* Op = AssetController->GetRetargetOpByName(OpName))
-			{
-				FIKRetargetFKChainsOpSettings* OpSettings = reinterpret_cast<FIKRetargetFKChainsOpSettings*>(Op->GetSettings());
-				for (FRetargetFKChainSettings& ChainToRetarget : OpSettings->ChainsToRetarget)
-				{
-					if (ChainToRetarget.TargetChainName == InTargetChainName)
-					{
-						return reinterpret_cast<uint8*>(&ChainToRetarget);
-					}
-				}
-					
-			}
-			return nullptr;
-		};
-			
-		FIKRigStructToView StructToView;
-		StructToView.Owner = AssetController->GetAsset();
-		StructToView.Type = FRetargetFKChainSettings::StaticStruct();
-		StructToView.MemoryProvider = MemoryProvider;
-		StructToView.UniqueName = OpName;
-		
-		URetargetFKChainSettingsWrapper* Wrapper = NewObject<URetargetFKChainSettingsWrapper>(GetTransientPackage(), NAME_None, RF_Standalone);
-		const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(URetargetFKChainSettingsWrapper, Settings);
-		Wrapper->InitializeWithRetargeter(StructToView, SettingsPropertyName, AssetController);
-		Wrapper->SetPropertyHidden(GET_MEMBER_NAME_CHECKED(FRetargetFKChainSettings, TargetChainName), true);
-		return Wrapper;
-	};
+	const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(URetargetFKChainSettingsWrapper, Settings);
+	const TArray<FName> HiddenSettings = {GET_MEMBER_NAME_CHECKED(FRetargetFKChainSettings, TargetChainName)};
+	ChainListConfig.ChainSettingsGetterFunc =
+		TMakeChainSettingsGetter<FRetargetFKChainSettings,URetargetFKChainSettingsWrapper>(OpName, SettingsPropertyName, HiddenSettings);
 
 	// add the chain mapping list
 	const FText ChainMapRowName = FText::FromString("Chain Map");
@@ -294,14 +273,17 @@ void FRunIKRigOpCustomization::CustomizeChildren(
 	ShowOnlyIKFilter.bNeverShowChainsWithoutIK = true;
 
 	// configure chain map list for the IK op
-	// NOTE: no settings memory provider because this op only maps chains, it doesn't store any settings for them
 	FChainMapListConfig ChainListConfig;
-	ChainListConfig.OpWithChainSettings = NAME_None;
+	ChainListConfig.OpWithChainSettings = OpName;
 	ChainListConfig.OpWithChainMapping = OpName;
 	ChainListConfig.Controller = AssetController;
 	ChainListConfig.bEnableGoalColumn = true;
 	ChainListConfig.bEnableChainMapping = true;
 	ChainListConfig.Filter = ShowOnlyIKFilter;
+	const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(URunIKRigSettingsWrapper, Settings);
+	const TArray<FName> HiddenSettings = {GET_MEMBER_NAME_CHECKED(FIKRetargetRunIKRigChainSettings, TargetChainName)};
+	ChainListConfig.ChainSettingsGetterFunc =
+		TMakeChainSettingsGetter<FIKRetargetRunIKRigChainSettings,URunIKRigSettingsWrapper>(OpName, SettingsPropertyName, HiddenSettings);
 
 	// add the chain mapping list
 	FText ChainMapRowName = FText::FromString("Chain Map");
@@ -311,7 +293,7 @@ void FRunIKRigOpCustomization::CustomizeChildren(
 		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
 	];
 
-	// add the debug properties
+	// add the extra properties
 	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Debug"));
 
 	// add the properties from the base op
@@ -340,37 +322,10 @@ void FIKChainOpCustomization::CustomizeChildren(
 	ChainListConfig.bEnableGoalColumn = true;
 	ChainListConfig.bEnableChainMapping = false;
 	ChainListConfig.Filter = ShowOnlyIKFilter;
-	ChainListConfig.ChainSettingsGetterFunc = [this](const FName InTargetChainName) -> UObject*
-	{
-		// this lambda fetches the chain settings struct for the given target chain in the given op (by name)
-		auto MemoryProvider = [this, InTargetChainName]() -> uint8*
-		{
-			if (FIKRetargetOpBase* Op = AssetController->GetRetargetOpByName(OpName))
-			{
-				FIKRetargetIKChainsOpSettings* OpSettings = reinterpret_cast<FIKRetargetIKChainsOpSettings*>(Op->GetSettings());
-				for (FRetargetIKChainSettings& ChainToRetarget : OpSettings->ChainsToRetarget)
-				{
-					if (ChainToRetarget.TargetChainName == InTargetChainName)
-					{
-						return reinterpret_cast<uint8*>(&ChainToRetarget);
-					}
-				}
-			}
-			return nullptr;
-		};
-			
-		FIKRigStructToView StructToView;
-		StructToView.Owner = AssetController->GetAsset();
-		StructToView.Type = FRetargetIKChainSettings::StaticStruct();
-		StructToView.MemoryProvider = MemoryProvider;
-		StructToView.UniqueName = OpName;
-		
-		URetargetIKChainSettingsWrapper* Wrapper = NewObject<URetargetIKChainSettingsWrapper>(GetTransientPackage(), NAME_None, RF_Standalone);
-		const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(URetargetIKChainSettingsWrapper, Settings);
-		Wrapper->InitializeWithRetargeter(StructToView, SettingsPropertyName, AssetController);
-		Wrapper->SetPropertyHidden(GET_MEMBER_NAME_CHECKED(FRetargetIKChainSettings, TargetChainName), true);
-		return Wrapper;
-	};
+	const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(URetargetIKChainSettingsWrapper, Settings);
+	const TArray<FName> HiddenSettings = {GET_MEMBER_NAME_CHECKED(FRetargetIKChainSettings, TargetChainName)};
+	ChainListConfig.ChainSettingsGetterFunc =
+		TMakeChainSettingsGetter<FRetargetIKChainSettings,URetargetIKChainSettingsWrapper>(OpName, SettingsPropertyName, HiddenSettings);
 
 	// add the chain mapping list
 	FText ChainMapRowName = FText::FromString("Chain Map");
@@ -409,37 +364,10 @@ void FStrideWarpOpCustomization::CustomizeChildren(
 	ChainListConfig.bEnableGoalColumn = true;
 	ChainListConfig.bEnableChainMapping = false;
 	ChainListConfig.Filter = ShowOnlyIKFilter;
-	ChainListConfig.ChainSettingsGetterFunc = [this](const FName InTargetChainName) -> UObject*
-	{
-		// this lambda fetches the chain settings struct for the given target chain in the given op (by name)
-		auto MemoryProvider = [this, InTargetChainName]() -> uint8*
-		{
-			if (FIKRetargetOpBase* Op = AssetController->GetRetargetOpByName(OpName))
-			{
-				FIKRetargetStrideWarpingOpSettings* OpSettings = reinterpret_cast<FIKRetargetStrideWarpingOpSettings*>(Op->GetSettings());
-				for (FRetargetStrideWarpChainSettings& ChainToWarp : OpSettings->ChainSettings)
-				{
-					if (ChainToWarp.TargetChainName == InTargetChainName)
-					{
-						return reinterpret_cast<uint8*>(&ChainToWarp);
-					}
-				}
-			}
-			return nullptr;
-		};
-			
-		FIKRigStructToView StructToView;
-		StructToView.Owner = AssetController->GetAsset();
-		StructToView.Type = FRetargetStrideWarpChainSettings::StaticStruct();
-		StructToView.MemoryProvider = MemoryProvider;
-		StructToView.UniqueName = OpName;
-		
-		URetargetStrideWarpSettingsWrapper* Wrapper = NewObject<URetargetStrideWarpSettingsWrapper>(GetTransientPackage(), NAME_None, RF_Standalone);
-		const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(URetargetStrideWarpSettingsWrapper, Settings);
-		Wrapper->InitializeWithRetargeter(StructToView, SettingsPropertyName, AssetController);
-		Wrapper->SetPropertyHidden(GET_MEMBER_NAME_CHECKED(FRetargetStrideWarpChainSettings, TargetChainName), true);
-		return Wrapper;
-	};
+	const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(URetargetStrideWarpSettingsWrapper, Settings);
+	const TArray<FName> HiddenSettings = {GET_MEMBER_NAME_CHECKED(FRetargetStrideWarpChainSettings, TargetChainName)};
+	ChainListConfig.ChainSettingsGetterFunc =
+		TMakeChainSettingsGetter<FRetargetStrideWarpChainSettings,URetargetStrideWarpSettingsWrapper>(OpName, SettingsPropertyName, HiddenSettings);
 
 	// add the chain mapping list
 	FText ChainMapRowName = FText::FromString("Chain Map");
@@ -449,11 +377,8 @@ void FStrideWarpOpCustomization::CustomizeChildren(
 		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
 	];
 
-	// add the warping properties
-	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Warping"));
-	// add the debug properties
+	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Op Settings"));
 	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Debug"));
-	// add the properties from the base op
 	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
@@ -479,37 +404,10 @@ void FSpeedPlantOpCustomization::CustomizeChildren(
 	ChainListConfig.bEnableGoalColumn = true;
 	ChainListConfig.bEnableChainMapping = false;
 	ChainListConfig.Filter = ShowOnlyIKFilter;
-	ChainListConfig.ChainSettingsGetterFunc = [this](const FName InTargetChainName) -> UObject*
-	{
-		// this lambda fetches the chain settings struct for the given target chain in the given op (by name)
-		auto MemoryProvider = [this, InTargetChainName]() -> uint8*
-		{
-			if (FIKRetargetOpBase* Op = AssetController->GetRetargetOpByName(OpName))
-			{
-				FIKRetargetSpeedPlantingOpSettings* OpSettings = reinterpret_cast<FIKRetargetSpeedPlantingOpSettings*>(Op->GetSettings());
-				for (FRetargetSpeedPlantingSettings& ChainToWarp : OpSettings->ChainsToSpeedPlant)
-				{
-					if (ChainToWarp.TargetChainName == InTargetChainName)
-					{
-						return reinterpret_cast<uint8*>(&ChainToWarp);
-					}
-				}
-			}
-			return nullptr;
-		};
-			
-		FIKRigStructToView StructToView;
-		StructToView.Owner = AssetController->GetAsset();
-		StructToView.Type = FRetargetSpeedPlantingSettings::StaticStruct();
-		StructToView.MemoryProvider = MemoryProvider;
-		StructToView.UniqueName = OpName;
-		
-		URetargetSpeedPlantSettingsWrapper* Wrapper = NewObject<URetargetSpeedPlantSettingsWrapper>(GetTransientPackage(), NAME_None, RF_Standalone);
-		const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(URetargetSpeedPlantSettingsWrapper, Settings);
-		Wrapper->InitializeWithRetargeter(StructToView, SettingsPropertyName, AssetController);
-		Wrapper->SetPropertyHidden(GET_MEMBER_NAME_CHECKED(FRetargetSpeedPlantingSettings, TargetChainName), true);
-		return Wrapper;
-	};
+	const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(URetargetSpeedPlantSettingsWrapper, Settings);
+	const TArray<FName> HiddenSettings = {GET_MEMBER_NAME_CHECKED(FRetargetSpeedPlantingSettings, TargetChainName)};
+	ChainListConfig.ChainSettingsGetterFunc =
+		TMakeChainSettingsGetter<FRetargetSpeedPlantingSettings,URetargetSpeedPlantSettingsWrapper>(OpName, SettingsPropertyName, HiddenSettings);
 
 	// add the chain mapping list
 	FText ChainMapRowName = FText::FromString("Chain Map");
@@ -518,10 +416,8 @@ void FSpeedPlantOpCustomization::CustomizeChildren(
 	[
 		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
 	];
-
-	// add speed planting properties
-	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Speed Planting"));
-	// add the properties from the base op
+	
+	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Op Settings"));
 	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
@@ -545,38 +441,11 @@ void FPoleVectorOpCustomization::CustomizeChildren(
 	ChainListConfig.OpWithChainMapping = OpName;
 	ChainListConfig.Controller = AssetController;
 	ChainListConfig.bEnableGoalColumn = true;
-	ChainListConfig.bEnableChainMapping = true;
-	ChainListConfig.ChainSettingsGetterFunc = [this](const FName InTargetChainName) -> UObject*
-	{
-		// this lambda fetches the chain settings struct for the given target chain in the given op (by name)
-		auto MemoryProvider = [this, InTargetChainName]() -> uint8*
-		{
-			if (FIKRetargetOpBase* Op = AssetController->GetRetargetOpByName(OpName))
-			{
-				FIKRetargetAlignPoleVectorOpSettings* OpSettings = reinterpret_cast<FIKRetargetAlignPoleVectorOpSettings*>(Op->GetSettings());
-				for (FRetargetPoleVectorSettings& ChainToAlign : OpSettings->ChainsToAlign)
-				{
-					if (ChainToAlign.TargetChainName == InTargetChainName)
-					{
-						return reinterpret_cast<uint8*>(&ChainToAlign);
-					}
-				}
-			}
-			return nullptr;
-		};
-			
-		FIKRigStructToView StructToView;
-		StructToView.Owner = AssetController->GetAsset();
-		StructToView.Type = FRetargetPoleVectorSettings::StaticStruct();
-		StructToView.MemoryProvider = MemoryProvider;
-		StructToView.UniqueName = OpName;
-		
-		UPoleVectorSettingsWrapper* Wrapper = NewObject<UPoleVectorSettingsWrapper>(GetTransientPackage(), NAME_None, RF_Standalone);
-		const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(UPoleVectorSettingsWrapper, Settings);
-		Wrapper->InitializeWithRetargeter(StructToView, SettingsPropertyName, AssetController);
-		Wrapper->SetPropertyHidden(GET_MEMBER_NAME_CHECKED(FRetargetPoleVectorSettings, TargetChainName), true);
-		return Wrapper;
-	};
+	ChainListConfig.bEnableChainMapping = false;
+	const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(UPoleVectorSettingsWrapper, Settings);
+	const TArray<FName> HiddenSettings = {GET_MEMBER_NAME_CHECKED(FRetargetPoleVectorSettings, TargetChainName)};
+	ChainListConfig.ChainSettingsGetterFunc =
+		TMakeChainSettingsGetter<FRetargetPoleVectorSettings,UPoleVectorSettingsWrapper>(OpName, SettingsPropertyName, HiddenSettings);
 
 	// add the chain mapping list
 	FText ChainMapRowName = FText::FromString("Chain Map");
@@ -586,7 +455,7 @@ void FPoleVectorOpCustomization::CustomizeChildren(
 		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
 	];
 
-	// add the properties from the base op
+	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Op Settings"));
 	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
@@ -699,37 +568,10 @@ void FStretchChainOpCustomization::CustomizeChildren(
 	ChainListConfig.Controller = AssetController;
 	ChainListConfig.bEnableGoalColumn = true;
 	ChainListConfig.bEnableChainMapping = true;
-	ChainListConfig.ChainSettingsGetterFunc = [this](const FName InTargetChainName) -> UObject*
-	{
-		// this lambda fetches the chain settings struct for the given target chain in the given op (by name)
-		auto MemoryProvider = [this, InTargetChainName]() -> uint8*
-		{
-			if (FIKRetargetOpBase* Op = AssetController->GetRetargetOpByName(OpName))
-			{
-				FIKRetargetStretchChainOpSettings* OpSettings = reinterpret_cast<FIKRetargetStretchChainOpSettings*>(Op->GetSettings());
-				for (FRetargetStretchChainSettings& ChainToStretch : OpSettings->ChainsToStretch)
-				{
-					if (ChainToStretch.TargetChainName == InTargetChainName)
-					{
-						return reinterpret_cast<uint8*>(&ChainToStretch);
-					}
-				}
-			}
-			return nullptr;
-		};
-			
-		FIKRigStructToView StructToView;
-		StructToView.Owner = AssetController->GetAsset();
-		StructToView.Type = FRetargetStretchChainSettings::StaticStruct();
-		StructToView.MemoryProvider = MemoryProvider;
-		StructToView.UniqueName = OpName;
-		
-		UStretchChainSettingsWrapper* Wrapper = NewObject<UStretchChainSettingsWrapper>(GetTransientPackage(), NAME_None, RF_Standalone);
-		const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(UStretchChainSettingsWrapper, Settings);
-		Wrapper->InitializeWithRetargeter(StructToView, SettingsPropertyName, AssetController);
-		Wrapper->SetPropertyHidden(GET_MEMBER_NAME_CHECKED(FRetargetStretchChainSettings, TargetChainName), true);
-		return Wrapper;
-	};
+	const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(UStretchChainSettingsWrapper, Settings);
+	const TArray<FName> HiddenSettings = {GET_MEMBER_NAME_CHECKED(FRetargetStretchChainSettings, TargetChainName)};
+	ChainListConfig.ChainSettingsGetterFunc =
+		TMakeChainSettingsGetter<FRetargetStretchChainSettings,UStretchChainSettingsWrapper>(OpName, SettingsPropertyName, HiddenSettings);
 
 	// add the chain mapping list
 	FText ChainMapRowName = FText::FromString("Chain Map");
@@ -739,7 +581,7 @@ void FStretchChainOpCustomization::CustomizeChildren(
 		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
 	];
 
-	// add the properties from the base op
+	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Op Settings"));
 	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
 
@@ -765,38 +607,50 @@ void FFloorConstraintOpCustomization::CustomizeChildren(
 	ChainListConfig.bEnableGoalColumn = true;
 	ChainListConfig.bEnableChainMapping = false;
 	ChainListConfig.Filter = ShowOnlyIKFilter;
-	ChainListConfig.ChainSettingsGetterFunc = [this](const FName InTargetChainName) -> UObject*
-	{
-		// this lambda fetches the chain settings struct for the given target chain in the given op (by name)
-		auto MemoryProvider = [this, InTargetChainName]() -> uint8*
-		{
-			if (FIKRetargetOpBase* Op = AssetController->GetRetargetOpByName(OpName))
-			{
-				FIKRetargetFloorConstraintOpSettings* OpSettings = reinterpret_cast<FIKRetargetFloorConstraintOpSettings*>(Op->GetSettings());
-				for (FFloorConstraintChainSettings& ChainSettings : OpSettings->ChainsToAffect)
-				{
-					if (ChainSettings.TargetChainName == InTargetChainName)
-					{
-						return reinterpret_cast<uint8*>(&ChainSettings);
-					}
-				}
-			}
-			return nullptr;
-		};
-			
-		FIKRigStructToView StructToView;
-		StructToView.Owner = AssetController->GetAsset();
-		StructToView.Type = FFloorConstraintChainSettings::StaticStruct();
-		StructToView.MemoryProvider = MemoryProvider;
-		StructToView.UniqueName = OpName;
-		
-		UFloorConstraintSettingsWrapper* Wrapper = NewObject<UFloorConstraintSettingsWrapper>(GetTransientPackage(), NAME_None, RF_Standalone);
-		const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(UFloorConstraintSettingsWrapper, Settings);
-		Wrapper->InitializeWithRetargeter(StructToView, SettingsPropertyName, AssetController);
-		Wrapper->SetPropertyHidden(GET_MEMBER_NAME_CHECKED(FFloorConstraintChainSettings, TargetChainName), true);
-		return Wrapper;
-	};
+	const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(UFloorConstraintSettingsWrapper, Settings);
+	const TArray<FName> HiddenSettings = {GET_MEMBER_NAME_CHECKED(FFloorConstraintChainSettings, TargetChainName)};
+	ChainListConfig.ChainSettingsGetterFunc =
+		TMakeChainSettingsGetter<FFloorConstraintChainSettings,UFloorConstraintSettingsWrapper>(OpName, SettingsPropertyName, HiddenSettings);
+	
+	// add the chain mapping list
+	FText ChainMapRowName = FText::FromString("Chain Map");
+	ChildBuilder.AddCustomRow(ChainMapRowName)
+	.WholeRowContent()
+	[
+		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
+	];
 
+	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Op Settings"));
+	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
+}
+
+void FBlendToSourceOpCustomization::CustomizeChildren(
+	TSharedRef<IPropertyHandle> StructPropertyHandle,
+	IDetailChildrenBuilder& ChildBuilder,
+	IPropertyTypeCustomizationUtils& StructCustomizationUtils)
+{
+	if (!LoadAndValidateStructToCustomize(StructPropertyHandle, StructCustomizationUtils))
+	{
+		return;
+	}
+	
+	// show only IK chains
+	FChainMapFilterOptions ShowOnlyIKFilter;
+	ShowOnlyIKFilter.bNeverShowChainsWithoutIK = true;
+
+	// configure chain map list for the IK op
+	FChainMapListConfig ChainListConfig;
+	ChainListConfig.OpWithChainSettings = OpName;
+	ChainListConfig.OpWithChainMapping = AssetController->GetParentOpByName(OpName); // use chain mapping from parent
+	ChainListConfig.Controller = AssetController;
+	ChainListConfig.bEnableGoalColumn = true;
+	ChainListConfig.bEnableChainMapping = false;
+	ChainListConfig.Filter = ShowOnlyIKFilter;
+	const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(UBlendToSourceSettingsWrapper, Settings);
+	const TArray<FName> HiddenSettings = {GET_MEMBER_NAME_CHECKED(FIKRetargetBlendToSourceChainSettings, TargetChainName)};
+	ChainListConfig.ChainSettingsGetterFunc =
+		TMakeChainSettingsGetter<FIKRetargetBlendToSourceChainSettings,UBlendToSourceSettingsWrapper>(OpName, SettingsPropertyName, HiddenSettings);
+	
 	// add the chain mapping list
 	FText ChainMapRowName = FText::FromString("Chain Map");
 	ChildBuilder.AddCustomRow(ChainMapRowName)
@@ -806,10 +660,90 @@ void FFloorConstraintOpCustomization::CustomizeChildren(
 	];
 
 	// add op properties
-	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Floor Constraint Op Settings"));
+	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Op Settings"));
+	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Debug"));
 	
 	// add the properties from the base op
 	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
 }
+
+void FOffsetGoalsOpCustomization::CustomizeChildren(
+	TSharedRef<IPropertyHandle> StructPropertyHandle,
+	IDetailChildrenBuilder& ChildBuilder,
+	IPropertyTypeCustomizationUtils& StructCustomizationUtils)
+{
+	if (!LoadAndValidateStructToCustomize(StructPropertyHandle, StructCustomizationUtils))
+	{
+		return;
+	}
+	
+	// show only IK chains
+	FChainMapFilterOptions ShowOnlyIKFilter;
+	ShowOnlyIKFilter.bNeverShowChainsWithoutIK = true;
+
+	// configure chain map list for the IK op
+	FChainMapListConfig ChainListConfig;
+	ChainListConfig.OpWithChainSettings = OpName;
+	ChainListConfig.OpWithChainMapping = AssetController->GetParentOpByName(OpName); // use chain mapping from parent
+	ChainListConfig.Controller = AssetController;
+	ChainListConfig.bEnableGoalColumn = true;
+	ChainListConfig.bEnableChainMapping = false;
+	ChainListConfig.Filter = ShowOnlyIKFilter;
+	const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(UOffsetGoalsSettingsWrapper, Settings);
+	const TArray<FName> HiddenSettings = {GET_MEMBER_NAME_CHECKED(FIKRetargetOffsetGoalsChainSettings, TargetChainName)};
+	ChainListConfig.ChainSettingsGetterFunc =
+		TMakeChainSettingsGetter<FIKRetargetOffsetGoalsChainSettings,UOffsetGoalsSettingsWrapper>(OpName, SettingsPropertyName, HiddenSettings);
+	
+	// add the chain mapping list
+	FText ChainMapRowName = FText::FromString("Chain Map");
+	ChildBuilder.AddCustomRow(ChainMapRowName)
+	.WholeRowContent()
+	[
+		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
+	];
+
+	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Op Settings"));
+	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
+}
+
+void FScaleGoalsOpCustomization::CustomizeChildren(
+	TSharedRef<IPropertyHandle> StructPropertyHandle,
+	IDetailChildrenBuilder& ChildBuilder,
+	IPropertyTypeCustomizationUtils& StructCustomizationUtils)
+{
+	if (!LoadAndValidateStructToCustomize(StructPropertyHandle, StructCustomizationUtils))
+	{
+		return;
+	}
+	
+	// show only IK chains
+	FChainMapFilterOptions ShowOnlyIKFilter;
+	ShowOnlyIKFilter.bNeverShowChainsWithoutIK = true;
+
+	// configure chain map list for the IK op
+	FChainMapListConfig ChainListConfig;
+	ChainListConfig.OpWithChainSettings = OpName;
+	ChainListConfig.OpWithChainMapping = AssetController->GetParentOpByName(OpName); // use chain mapping from parent
+	ChainListConfig.Controller = AssetController;
+	ChainListConfig.bEnableGoalColumn = true;
+	ChainListConfig.bEnableChainMapping = false;
+	ChainListConfig.Filter = ShowOnlyIKFilter;
+	const FName SettingsPropertyName = GET_MEMBER_NAME_CHECKED(UScaleGoalsSettingsWrapper, Settings);
+	const TArray<FName> HiddenSettings = {GET_MEMBER_NAME_CHECKED(FIKRetargetScaleGoalsChainSettings, TargetChainName)};
+	ChainListConfig.ChainSettingsGetterFunc =
+		TMakeChainSettingsGetter<FIKRetargetScaleGoalsChainSettings,UScaleGoalsSettingsWrapper>(OpName, SettingsPropertyName, HiddenSettings);
+	
+	// add the chain mapping list
+	FText ChainMapRowName = FText::FromString("Chain Map");
+	ChildBuilder.AddCustomRow(ChainMapRowName)
+	.WholeRowContent()
+	[
+		SNew(SIKRetargetChainMapList).InChainMapListConfig(ChainListConfig)
+	];
+
+	AddChildPropertiesInCategory(StructPropertyHandle, ChildBuilder, FName("Op Settings"));
+	AddBaseOpProperties(StructPropertyHandle, ChildBuilder);
+}
+
 
 #undef LOCTEXT_NAMESPACE

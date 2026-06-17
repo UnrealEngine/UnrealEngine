@@ -25,6 +25,131 @@ namespace
 #endif
 }
 
+static FString GetParentIniFromDDPI(const FString& DDPIPath)
+{
+	FString IniParent;
+	FString IniContents;
+	if (FFileHelper::LoadFileToString(IniContents, *DDPIPath))
+	{
+		FConfigFile IniFile;
+		IniFile.ProcessInputFileContents(IniContents, DDPIPath);
+
+		IniFile.GetString(TEXT("DataDrivenPlatformInfo"), TEXT("IniParent"), IniParent);
+	}
+	return IniParent;
+}
+
+static const TArray<FString> GetAllDataDrivenIniFilenames()
+{
+	TArray<FString> DataDrivenIniFilenames;
+
+	// look for the special files in any config subdirectories
+	IFileManager::Get().FindFilesRecursive(DataDrivenIniFilenames, *FPaths::EngineConfigDir(), TEXT("DataDrivenPlatformInfo.ini"), true, false);
+
+	// manually look through the platform directories - we can't use GetExtensionDirs(), since that function uses the results of this function 
+	TArray<FString> PlatformDirs;
+	IFileManager::Get().FindFiles(PlatformDirs, *FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms"), TEXT("*")), false, true);
+
+	for (const FString& PlatformDir : PlatformDirs)
+	{
+		FString IniPath = FPaths::Combine(FPaths::EnginePlatformExtensionDir(*PlatformDir), TEXT("Config/DataDrivenPlatformInfo.ini"));
+		if (IFileManager::Get().FileExists(*IniPath))
+		{
+			DataDrivenIniFilenames.Add(IniPath);
+		}
+	}
+
+	// look for the special files in any project config subdirectories
+	TArray<FString> ProjectPlatformDirs;
+	IFileManager::Get().FindFiles(ProjectPlatformDirs, *FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("*")), false, true);
+	for (const FString& PlatformDir : ProjectPlatformDirs)
+	{
+		FString IniPath = FPaths::Combine(FPaths::ProjectPlatformExtensionDir(*PlatformDir), TEXT("Config/DataDrivenPlatformInfo.ini"));
+		if (IFileManager::Get().FileExists(*IniPath))
+		{
+			DataDrivenIniFilenames.AddUnique(IniPath); // need AddUnique because if there's no project specified then ProjectConfigDir will be EngineConfigDir
+		}
+	}
+
+	return DataDrivenIniFilenames;
+}
+
+static const TArray<FString> GetHostAndTargetDataDrivenIniFilenames()
+{
+	// grab all we find on disk, and filter only the Host/Target, likely a better way to only search on disk for our host/target but start with easier for now
+	TArray<FString> DataDrivenIniFilenames = GetAllDataDrivenIniFilenames();
+
+	FString TargetPlatformCmdLine;
+	if (FParse::Value(FCommandLine::Get(), TEXT("TargetPlatform="), TargetPlatformCmdLine) && TargetPlatformCmdLine != TEXT("All"))
+	{
+		TSet<FString> HostAndTargetPlatforms;
+		HostAndTargetPlatforms.Add(FString::Printf(TEXT("/%s/"), ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName()))); // always add Host
+
+		TArray<FString> TargetPlatformNames;
+		TargetPlatformCmdLine.ParseIntoArray(TargetPlatformNames, TEXT("+"), true);
+
+		for (const FString& TargetPlatformName : TargetPlatformNames)
+		{
+			FString Stripped = TargetPlatformName;
+			Stripped.RemoveFromEnd("Client");
+			Stripped.RemoveFromEnd("Server");
+			Stripped.RemoveFromEnd("Editor");
+			// Cook flavours, for e.g. Android, are defined as Android_ASTC etc.
+			int32 UnderscoreIdx = INDEX_NONE;
+			if (Stripped.FindChar(TEXT('_'), UnderscoreIdx))
+			{
+				Stripped.LeftInline(UnderscoreIdx);
+			}
+
+			// add any TargetPlatforms
+			HostAndTargetPlatforms.Add(FString::Printf(TEXT("/%s/"), *Stripped));
+		}
+
+		TSet<FString> AllPlatforms(HostAndTargetPlatforms);
+		TSet<FString> PlatformsToCheck = HostAndTargetPlatforms;
+
+		while (PlatformsToCheck.Num() > 0)
+		{
+			TSet<FString> NewParentPlatforms;
+
+			for (const FString& DataDrivenIniFilename : DataDrivenIniFilenames)
+			{
+				for (const FString& Platform : PlatformsToCheck)
+				{
+					if (DataDrivenIniFilename.Contains(Platform))
+					{
+						FString ParentIniPlatform = GetParentIniFromDDPI(DataDrivenIniFilename);
+						if (!ParentIniPlatform.IsEmpty() && !AllPlatforms.Contains(ParentIniPlatform))
+						{
+							FString ParentIniWithSlash = FString(TEXT("/") + ParentIniPlatform + TEXT("/"));
+							AllPlatforms.Add(ParentIniWithSlash);
+							NewParentPlatforms.Add(ParentIniWithSlash);
+						}
+						break;
+					}
+				}
+			}
+
+			PlatformsToCheck = MoveTemp(NewParentPlatforms);
+		}
+
+		// remove any paths that are not part our Host or TargetPlatform list
+		DataDrivenIniFilenames.RemoveAll([&AllPlatforms](const FString& Filename)
+		{
+			for (const FString& Component : AllPlatforms)
+			{
+				if (Filename.Contains(Component))
+				{
+					return false;
+				}
+			}
+			return true;
+		});
+	}
+
+	return DataDrivenIniFilenames;
+}
+
 static const TArray<FString>& GetDataDrivenIniFilenames()
 {
 	static bool bHasSearchedForFiles = false;
@@ -34,32 +159,13 @@ static const TArray<FString>& GetDataDrivenIniFilenames()
 	{
 		bHasSearchedForFiles = true;
 
-		// look for the special files in any config subdirectories
-		IFileManager::Get().FindFilesRecursive(DataDrivenIniFilenames, *FPaths::EngineConfigDir(), TEXT("DataDrivenPlatformInfo.ini"), true, false);
-
-		// manually look through the platform directories - we can't use GetExtensionDirs(), since that function uses the results of this function 
-		TArray<FString> PlatformDirs;
-		IFileManager::Get().FindFiles(PlatformDirs, *FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms"), TEXT("*")), false, true);
-
-		for (const FString& PlatformDir : PlatformDirs)
+		if (FParse::Param(FCommandLine::Get(), TEXT("-LoadOnlyHostAndTargetPlatformModules")))
 		{
-			FString IniPath = FPaths::Combine(FPaths::EnginePlatformExtensionDir(*PlatformDir), TEXT("Config/DataDrivenPlatformInfo.ini"));
-			if (IFileManager::Get().FileExists(*IniPath))
-			{
-				DataDrivenIniFilenames.Add(IniPath);
-			}
+			DataDrivenIniFilenames = GetHostAndTargetDataDrivenIniFilenames();
 		}
-
-		// look for the special files in any project config subdirectories
-		TArray<FString> ProjectPlatformDirs;
-		IFileManager::Get().FindFiles(ProjectPlatformDirs, *FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("*")), false, true);
-		for (const FString& PlatformDir : ProjectPlatformDirs)
+		else
 		{
-			FString IniPath = FPaths::Combine(FPaths::ProjectPlatformExtensionDir(*PlatformDir), TEXT("Config/DataDrivenPlatformInfo.ini"));
-			if (IFileManager::Get().FileExists(*IniPath))
-			{
-				DataDrivenIniFilenames.AddUnique(IniPath); // need AddUnique because if there's no project specified then ProjectConfigDir will be EngineConfigDir
-			}
+			DataDrivenIniFilenames = GetAllDataDrivenIniFilenames();
 		}
 	}
 
@@ -140,7 +246,7 @@ static FString DDPITryRedirect(const FConfigFile& IniFile, const TCHAR* Key, boo
 		FString CmdLineValue;
 		if (FParse::Value(FCommandLine::Get(), *(GCommandLinePrefix + Key + TEXT("=")), CmdLineValue))
 		{
-			UE_LOG(LogTemp, Display, TEXT("--> Overriding DDPI setting %s for to %s (via prefix %s)"), Key, *CmdLineValue, *GCommandLinePrefix);
+			UE_LOGF(LogTemp, Display, "--> Overriding DDPI setting %ls for to %ls (via prefix %ls)", Key, *CmdLineValue, *GCommandLinePrefix);
 			return CmdLineValue;
 		}
 	}
@@ -258,6 +364,7 @@ static inline FName GetSectionString(const FConfigSection& Section, FName Key, F
 #if DDPI_HAS_EXTENDED_PLATFORMINFO_DATA
 static void ParsePreviewPlatforms(const FConfigFile& IniFile)
 {
+#if UE_ENABLE_CONFIG_SYSTEM
 	if (!FParse::Param(FCommandLine::Get(), TEXT("NoPreviewPlatforms")))
 	{
 		// walk over the file looking for PreviewPlatform sections
@@ -348,8 +455,9 @@ static void ParsePreviewPlatforms(const FConfigFile& IniFile)
 			}
 		}
 	}
+#endif // UE_ENABLE_CONFIG_SYSTEM
 }
-#endif
+#endif // DDPI_HAS_EXTENDED_PLATFORMINFO_DATA
 
 static void LoadDDPIIniSettings(const FConfigFile& IniFile, FDataDrivenPlatformInfo& Info, FName PlatformName)
 {
@@ -364,6 +472,7 @@ static void LoadDDPIIniSettings(const FConfigFile& IniFile, FDataDrivenPlatformI
 	DDPIGetBool(IniFile, TEXT("bIsFakePlatform"), Info.bIsFakePlatform);
 	DDPIGetString(IniFile, TEXT("TargetSettingsIniSectionName"), Info.TargetSettingsIniSectionName);
 	DDPIGetString(IniFile, TEXT("HardwareCompressionFormat"), Info.HardwareCompressionFormat);
+	DDPIGetString(IniFile, TEXT("ICUDataVersion"), Info.ICUDataVersion);
 	DDPIGetStringArray(IniFile, TEXT("AdditionalRestrictedFolders"), Info.AdditionalRestrictedFolders);
 
 	DDPIGetBool(IniFile, TEXT("Freezing_b32Bit"), Info.Freezing_b32Bit);
@@ -428,7 +537,24 @@ static void LoadDDPIIniSettings(const FConfigFile& IniFile, FDataDrivenPlatformI
 	// we could look for Platform*, but then platforms that are a substring of another one could return a false positive (Windows* would find Windows31TargetPlatform)
 	Info.bHasCompiledTargetSupport = FDataDrivenPlatformInfoRegistry::HasCompiledSupportForPlatform(PlatformName, FDataDrivenPlatformInfoRegistry::EPlatformNameType::TargetPlatform);
 
-	ParsePreviewPlatforms(IniFile);
+	// Skip Preview Platform parsing if the Platforms are disabled
+	// Exception: Fake Platforms that have no real ShaderPlatform and only PreviewShaderPlatform for previewing or fake Platforms (e.g. VulkanPC).
+	auto IniHasRealShaderPlatforms = [&IniFile]()
+	{
+		for (const auto& Section : IniFile)
+		{
+			if (Section.Key.StartsWith(TEXT("ShaderPlatform ")))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	if (Info.bEnabledForUse || Info.bIsFakePlatform || !IniHasRealShaderPlatforms())
+	{
+		ParsePreviewPlatforms(IniFile);
+	}
 #endif
 }
 
@@ -437,6 +563,8 @@ static void LoadDDPIIniSettings(const FConfigFile& IniFile, FDataDrivenPlatformI
 */
 const TMap<FName, FDataDrivenPlatformInfo>& FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos);
+
 	static bool bHasSearchedForPlatforms = false;
 
 	// look on disk for special files

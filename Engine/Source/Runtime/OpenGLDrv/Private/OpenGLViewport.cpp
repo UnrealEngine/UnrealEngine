@@ -7,9 +7,13 @@
 #include "CoreMinimal.h"
 #include "Stats/Stats.h"
 #include "HAL/IConsoleManager.h"
+#include "RenderingThread.h"
 #include "RHI.h"
 #include "OpenGLDrv.h"
 #include "OpenGLDrvPrivate.h"
+#if PLATFORM_ANDROID
+#include "Android/AndroidPlatformMisc.h"
+#endif
 
 static int32 GOpenGLPerFrameErrorCheck = 1;
 static FAutoConsoleVariableRef CVarPerFrameGLErrorCheck(
@@ -34,11 +38,11 @@ static void CheckForGLErrors()
 			switch (GOpenGLPerFrameErrorCheck)
 			{
 			case 1:
-				UE_LOG(LogRHI, Error, TEXT("GL Error encountered during frame %d, glerror=0x%x. Set command line arg -OpenGLDebugLevel=1 for detailed debugging."), GFrameNumber, Error);
+				UE_LOGF(LogRHI, Error, "GL Error encountered during frame %d, glerror=0x%x. Set command line arg -OpenGLDebugLevel=1 for detailed debugging.", GFrameNumber, Error);
 				break;
 			default: checkNoEntry(); [[fallthrough]];
 			case 2:
-				UE_LOG(LogRHI, Fatal, TEXT("GL Error encountered during frame %d, glerror=0x%x. Set command line arg -OpenGLDebugLevel=1 for detailed debugging."), GFrameNumber, Error);
+				UE_LOGF(LogRHI, Fatal, "GL Error encountered during frame %d, glerror=0x%x. Set command line arg -OpenGLDebugLevel=1 for detailed debugging.", GFrameNumber, Error);
 				break;
 			}
 		}
@@ -78,30 +82,19 @@ bool FOpenGLDynamicRHI::RHIGetAvailableResolutions(FScreenResolutionArray& Resol
 /*=============================================================================
  *	The following RHI functions must be called from the main thread.
  *=============================================================================*/
-FViewportRHIRef FOpenGLDynamicRHI::RHICreateViewport(void* WindowHandle,uint32 SizeX,uint32 SizeY,bool bIsFullscreen,EPixelFormat PreferredPixelFormat)
+FViewportRHIRef FOpenGLDynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
 	check(IsInGameThread());
-
-	// Use a default pixel format if none was specified	
-	PreferredPixelFormat = RHIPreferredPixelFormatHint(PreferredPixelFormat);
-
-	return new FOpenGLViewport(this,WindowHandle,SizeX,SizeY,bIsFullscreen,PreferredPixelFormat);
+	return new FOpenGLViewport(this, WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
 }
 
-void FOpenGLDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI,uint32 SizeX,uint32 SizeY,bool bIsFullscreen)
+void FOpenGLDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat /* PixelFormat */)
 {
-	FOpenGLViewport* Viewport = ResourceCast(ViewportRHI);
-	check( IsInGameThread() );
-
-	Viewport->Resize(SizeX,SizeY,bIsFullscreen);
+	check(IsInGameThread());
+	ResourceCast(ViewportRHI)->Resize(SizeX, SizeY, bIsFullscreen);
 }
 
-EPixelFormat FOpenGLDynamicRHI::RHIPreferredPixelFormatHint(EPixelFormat PreferredPixelFormat)
-{
-	return FOpenGL::PreferredPixelFormatHint(PreferredPixelFormat);
-}
-
-void FOpenGLDynamicRHI::RHITick( float DeltaTime )
+void FOpenGLDynamicRHI::RHITick(float DeltaTime)
 {
 }
 
@@ -109,77 +102,75 @@ void FOpenGLDynamicRHI::RHITick( float DeltaTime )
  *	Viewport functions.
  *=============================================================================*/
 
-void FOpenGLDynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bool bPresent,bool bLockToVsync)
+void FOpenGLDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* ViewportRHI, const FRHIPresentArgs& PresentArgs)
 {
-	VERIFY_GL_SCOPE();
-
-	FOpenGLViewport* Viewport = ResourceCast(ViewportRHI);
-
-	SCOPE_CYCLE_COUNTER(STAT_OpenGLPresentTime);
+	//
+	// Since OpenGL RHI does not implement parallel translation, we can enqueue the present from within an RHI command lambda.
+	// This will run after all prior work that has already been recorded by the renderer, on the RHI thread.
+	//
+	RHICmdList.EnqueueLambda(TEXT("RHIEndDrawingViewport"), [this, ViewportRHI, PresentArgs](FRHICommandListImmediate&)
 	{
-		FRenderThreadIdleScope IdleScope(ERenderThreadIdleTypes::WaitingForGPUPresent);
+		VERIFY_GL_SCOPE();
 
-		FOpenGLTexture* BackBuffer = Viewport->GetBackBuffer();
+		FOpenGLViewport* Viewport = ResourceCast(ViewportRHI);
 
-		if (ContextState.bScissorEnabled)
+		SCOPE_CYCLE_COUNTER(STAT_OpenGLPresentTime);
 		{
-			ContextState.bScissorEnabled = false;
-			glDisable(GL_SCISSOR_TEST);
-		}
+			FRenderThreadIdleScope IdleScope(ERenderThreadIdleTypes::WaitingForGPUPresent);
 
-		bool bNeedFinishFrame = PlatformBlitToViewport(*this, PlatformDevice,
-			*Viewport, 
-			BackBuffer->GetSizeX(),
-			BackBuffer->GetSizeY(),
-			bPresent,
-			bLockToVsync
-		);
+			FOpenGLTexture* BackBuffer = Viewport->GetBackBuffer();
 
-		// Always consider the Framebuffer in the rendering context dirty after the blit
-		ContextState.Framebuffer = -1;
-
-		if (bNeedFinishFrame)
-		{
-			static const auto CFinishFrameVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FinishCurrentFrame"));
-			if (!CFinishFrameVar->GetValueOnRenderThread())
+			if (ContextState.bScissorEnabled)
 			{
-				// Wait for the GPU to finish rendering the previous frame before finishing this frame.
-				Viewport->WaitForFrameEventCompletion();
-				Viewport->IssueFrameEvent();
+				ContextState.bScissorEnabled = false;
+				glDisable(GL_SCISSOR_TEST);
 			}
-			else
+
+			bool bNeedFinishFrame = PlatformBlitToViewport(*this, PlatformDevice,
+				*Viewport, 
+				BackBuffer->GetSizeX(),
+				BackBuffer->GetSizeY(),
+				PresentArgs.bPresent,
+				PresentArgs.bLockToVsync
+			);
+
+			// Always consider the Framebuffer in the rendering context dirty after the blit
+			ContextState.Framebuffer = -1;
+
+			if (bNeedFinishFrame)
 			{
-				// Finish current frame immediately to reduce latency
-				Viewport->IssueFrameEvent();
-				Viewport->WaitForFrameEventCompletion();
+				static const auto CFinishFrameVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FinishCurrentFrame"));
+				int32 FinishCurrentFrame = CFinishFrameVar->GetValueOnRenderThread();
+
+				if (FinishCurrentFrame == 0)
+				{
+					// Wait for the GPU to finish rendering the previous frame before finishing this frame.
+					Viewport->WaitForFrameEventCompletion();
+					Viewport->IssueFrameEvent();
+				}
+				else if (FinishCurrentFrame > 0)
+				{
+					// Finish current frame immediately to reduce latency
+					Viewport->IssueFrameEvent();
+					Viewport->WaitForFrameEventCompletion();
+				}
+				else if (FinishCurrentFrame < 0)
+				{
+					//No frame wait
+				}
 			}
 		}
-		
-		// If the input latency timer has been triggered, block until the GPU is completely
-		// finished displaying this frame and calculate the delta time.
-		if ( GInputLatencyTimer.RenderThreadTrigger )
-		{
-			Viewport->WaitForFrameEventCompletion();
-			uint32 EndTime = FPlatformTime::Cycles();
-			GInputLatencyTimer.DeltaTime = EndTime - GInputLatencyTimer.StartTime;
-			GInputLatencyTimer.RenderThreadTrigger = false;
-		}
-	}
 
-	EndFrameTick();
+		EndFrameTick();
 
-	CheckForGLErrors();
+		CheckForGLErrors();
+	});
 }
-
 
 FTextureRHIRef FOpenGLDynamicRHI::RHIGetViewportBackBuffer(FRHIViewport* ViewportRHI)
 {
 	FOpenGLViewport* Viewport = ResourceCast(ViewportRHI);
 	return Viewport->GetBackBuffer();
-}
-
-void FOpenGLDynamicRHI::RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport, bool bPresent)
-{
 }
 
 
@@ -191,6 +182,7 @@ FOpenGLViewport::FOpenGLViewport(FOpenGLDynamicRHI* InOpenGLRHI,void* InWindowHa
 	, bIsFullscreen(false)
 	, PixelFormat(PreferredPixelFormat)
 	, bIsValid(true)
+	, WindowHandle(InWindowHandle)
 {
 	check(OpenGLRHI);
 #if !PLATFORM_ANDROID
@@ -199,12 +191,34 @@ FOpenGLViewport::FOpenGLViewport(FOpenGLDynamicRHI* InOpenGLRHI,void* InWindowHa
 	check(IsInGameThread());
 
 	// flush out old errors.
-	PlatformGlGetError();	
+	PlatformGlGetError();
 
-	OpenGLRHI->Viewports.Add(this);
+	OpenGLContext = PlatformCreateOpenGLContext(OpenGLRHI->PlatformDevice, WindowHandle);
 
-	OpenGLContext = PlatformCreateOpenGLContext(OpenGLRHI->PlatformDevice, InWindowHandle);
+#if PLATFORM_ANDROID
+	if (!FAndroidMisc::UseNewWindowBehavior())
+	{
+		WindowHandle = nullptr; // The original window behaviour received a null handle.
+		OpenGLSurfaceContext = AndroidEGL::GetInstance()->FindSurfaceContextFromWindow(nullptr); // there's only one window in this mode.
+#if DO_CHECK
+		FOpenGLDynamicRHI::FGLViewportContainer Viewports = FOpenGLDynamicRHI::Get().GetViewportContainer();
+		// multiple viewports are not supported..
+		check(Viewports.Get().IsEmpty());
+#endif
+	}
+	else
+#endif
+	{
+		check(WindowHandle);
+		OpenGLSurfaceContext = PlatformCreateOpenGLSurfaceContext(OpenGLContext, WindowHandle);
+	}
+
 	Resize(InSizeX, InSizeY, bInIsFullscreen);
+
+	{
+		FOpenGLDynamicRHI::FGLViewportContainer Viewports = FOpenGLDynamicRHI::Get().GetViewportContainer();
+		Viewports.Get().Add(this);
+	}
 
 	ENQUEUE_RENDER_COMMAND(CreateFrameSyncEvent)([this](FRHICommandListImmediate& RHICmdList)
 	{
@@ -219,6 +233,11 @@ FOpenGLViewport::~FOpenGLViewport()
 {
 	VERIFY_GL_SCOPE();
 
+	{
+		FOpenGLDynamicRHI::FGLViewportContainer Viewports = FOpenGLDynamicRHI::Get().GetViewportContainer();
+		Viewports.Get().Remove(this);
+	}
+
 	if (bIsFullscreen)
 	{
 		PlatformRestoreDesktopDisplayMode();
@@ -229,10 +248,10 @@ FOpenGLViewport::~FOpenGLViewport()
 	check(!IsValidRef(BackBuffer));
 
 	FrameSyncEvent = nullptr;
+	PlatformDestroyOpenGLSurfaceContext(OpenGLRHI->PlatformDevice, OpenGLContext, OpenGLSurfaceContext);
 	PlatformDestroyOpenGLContext(OpenGLRHI->PlatformDevice, OpenGLContext);
 
 	OpenGLContext = NULL;
-	OpenGLRHI->Viewports.Remove(this);
 }
 
 void FOpenGLViewport::WaitForFrameEventCompletion()
@@ -269,7 +288,7 @@ void FOpenGLViewport::Resize(uint32 InSizeX,uint32 InSizeY,bool bInIsFullscreen)
 
 		BackBuffer.SafeRelease();	// when the rest of the engine releases it, its framebuffers will be released too (those the engine knows about)
 
-		BackBuffer = PlatformCreateBuiltinBackBuffer(OpenGLRHI, InSizeX, InSizeY);
+		BackBuffer = PlatformCreateBuiltinBackBuffer(OpenGLRHI, OpenGLSurfaceContext, InSizeX, InSizeY);
 		if (!BackBuffer)
 		{
 			const FRHITextureCreateDesc Desc =
@@ -284,7 +303,7 @@ void FOpenGLViewport::Resize(uint32 InSizeX,uint32 InSizeY,bool bInIsFullscreen)
 
 		RHICmdList.EnqueueLambda([this, InSizeX, InSizeY, bInIsFullscreen, bWasFullscreen](FRHICommandListImmediate&)
 		{
-			PlatformResizeGLContext(OpenGLRHI->PlatformDevice, OpenGLContext, InSizeX, InSizeY, bInIsFullscreen, bWasFullscreen, BackBuffer->Target, BackBuffer->GetResource());
+			PlatformResizeGLContext(OpenGLRHI->PlatformDevice, OpenGLContext, OpenGLSurfaceContext, InSizeX, InSizeY, bInIsFullscreen, bWasFullscreen, BackBuffer->Target, BackBuffer->GetResource());
 		});
 	});	
 }

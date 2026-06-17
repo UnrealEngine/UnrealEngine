@@ -16,15 +16,11 @@ namespace Shader
 struct FPreshaderType
 {
 	FPreshaderType() = default;
-	FPreshaderType(const FType& InType);
 	FPreshaderType(EValueType InType);
 
-	bool IsStruct() const { return StructTypeHash != 0u; }
-	int32 GetNumComponents() const { return StructTypeHash != 0u ? StructComponentTypes.Num() : GetValueTypeDescription(ValueType).NumComponents; }
+	int32 GetNumComponents() const { return GetValueTypeDescription(ValueType).NumComponents; }
 	EValueComponentType GetComponentType(int32 Index) const;
 
-	uint64 StructTypeHash = 0u;
-	TArrayView<const EValueComponentType> StructComponentTypes;
 	EValueType ValueType = EValueType::Void;
 };
 
@@ -75,7 +71,6 @@ public:
 	/** Override top value type (after an in place unary operation) */
 	inline void OverrideTopType(EValueType ValueType)
 	{
-		check(!Values.Last().IsStruct());
 		Values.Last().ValueType = ValueType;
 	}
 

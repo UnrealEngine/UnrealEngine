@@ -1,10 +1,10 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using EpicGames.Core;
 using System.Collections.Generic;
-using System.Linq;
 using System.IO;
+using System.Linq;
+using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
@@ -15,9 +15,16 @@ namespace UnrealBuildTool
 	/// </summary>
 	public static class AppleExports
 	{
-		private static bool bForceModernXcode = Environment.CommandLine.Contains("-modernxcode", StringComparison.OrdinalIgnoreCase);
-		private static bool bForceLegacyXcode = Environment.CommandLine.Contains("-legacyxcode", StringComparison.OrdinalIgnoreCase);
-		private static bool bNoEntitlements = Environment.CommandLine.Contains("-noEntitlements", StringComparison.OrdinalIgnoreCase);
+#pragma warning disable CA1823 // unused private fields - This will be removed in a future version
+#pragma warning disable IDE0052 //  unused private member - This will be removed in a future version
+		[Obsolete("Deprecated in UE5.8. Modern Xcode is now the only option")]
+		private static readonly bool bForceModernXcode = Environment.CommandLine.Contains("-modernxcode", StringComparison.OrdinalIgnoreCase);
+		[Obsolete("Deprecated in UE5.8. Legacy Xcode is no longer supported")]
+		private static readonly bool bForceLegacyXcode = Environment.CommandLine.Contains("-legacy xcode", StringComparison.OrdinalIgnoreCase);
+#pragma warning restore IDE0052
+#pragma warning restore CA1823
+
+		private static readonly bool bNoEntitlements = Environment.CommandLine.Contains("-noEntitlements", StringComparison.OrdinalIgnoreCase);
 
 		private static DirectoryReference? _MobileProvisionDir;
 
@@ -35,36 +42,27 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="ProjectFile"></param>
 		/// <returns></returns>
+		[Obsolete("Deprecated in UE5.8. Use !CreatingAppOnWindows")]
 		public static bool UseModernXcode(FileReference? ProjectFile)
 		{
-			if (bForceModernXcode)
+			return !CreatingAppOnWindows(ProjectFile);
+		}
+
+		/// <summary>
+		/// Is the current project being built in Apple on Windows mode?
+		/// </summary>
+		/// <param name="ProjectFile"></param>
+		/// <returns></returns>
+		public static bool CreatingAppOnWindows(FileReference? ProjectFile)
+		{
+			if (OperatingSystem.IsWindows())
 			{
-				if (bForceLegacyXcode)
-				{
-					throw new BuildException("Both -modernxcode and -legacyxcode were specified, please use one or the other.");
-				}
-				Log.TraceInformationOnce("Forcing MODERN XCODE with -modernxcode");
+				Log.TraceInformationOnce("Building in Apple on Windows mode because the host machine is running Windows...");
 				return true;
 			}
-			if (bForceLegacyXcode)
-			{
-				Log.TraceInformationOnce("Forcing LEGACY XCODE with -legacyxcode");
-				return false;
-			}
-
-			// Modern Xcode mode does this now
-			bool bUseModernXcode = false;
-			if (OperatingSystem.IsMacOS())
-			{
-				ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, UnrealTargetPlatform.Mac);
-				Ini.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseModernXcode", out bUseModernXcode);
-				Log.TraceInformationOnce("Choosing {0} XCODE based on .ini settings", bUseModernXcode ? "MODERN" : "LEGACY");
-			}
-			else
-			{
-				Log.TraceInformationOnce("Forcing LEGACY XCODE because host OS is not Mac");
-			}
-			return bUseModernXcode;
+			
+			Log.TraceVerboseOnce("Building in Xcode Mode...");
+			return false;
 		}
 
 		/// <summary>
@@ -101,7 +99,13 @@ namespace UnrealBuildTool
 			// for FilePath params, pull the path out of the struct
 			if (FilePath.StartsWith("(FilePath=", StringComparison.OrdinalIgnoreCase))
 			{
-				FilePath = ConfigHierarchy.GetStructEntry(FilePath, "FilePath", false)!;
+				string? ReadPath = ConfigHierarchy.GetStructEntry(FilePath, "FilePath", false);
+				if (ReadPath == null)
+				{
+					throw new Exception(" Failed to read file path from config");
+				}
+	
+				FilePath = ReadPath;
 			}
 
 			if (FilePath.StartsWith("/Engine/", StringComparison.OrdinalIgnoreCase))
@@ -248,7 +252,7 @@ namespace UnrealBuildTool
 				SharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAutomaticCodeSigning", out bUseAutomaticCodeSigning);
 
 				// disable automatic signing, if some extra options imply manual
-				if (ExtraOptions.Contains("CODE_SIGN_IDENTITY"))
+				if (ExtraOptions.Contains("CODE_SIGN_IDENTITY", StringComparison.Ordinal))
 				{
 					bUseAutomaticCodeSigning = false;
 				}
@@ -374,16 +378,14 @@ namespace UnrealBuildTool
 					$"-c 'plutil -extract CFBundleShortVersionString raw $(xcode-select -p)/../Info.plist'", out ExitCode);
 				if (ExitCode == 0 && XcodeVersion != null)
 				{
-					// parse it into Major/Minor version numbers
+					// Parse the major version, we don't need the minor version.
 					int Major = 15;
-					int Minor = 0;
 					try
 					{
 						string[] Tokens = XcodeVersion!.Split(".".ToCharArray());
 						if (Tokens.Length >= 2)
 						{
 							Major = Int32.Parse(Tokens[0]);
-							Minor = Int32.Parse(Tokens[1]);
 						}
 					}
 					catch (Exception)
@@ -397,13 +399,13 @@ namespace UnrealBuildTool
 				}
 
 				_MobileProvisionDir = new DirectoryReference(Environment.GetEnvironmentVariable("HOME") + MobileProvisionDir);
-				Console.WriteLine(" Setting Mobile Provision Profile Dir: {0}", _MobileProvisionDir?.FullName ?? "Not set");
+				Console.WriteLine(" Setting Mobile Provision Profile Dir: {0}", _MobileProvisionDir.FullName ?? "Not set");
 				return _MobileProvisionDir!;
 			}
 			else
 			{
 				_MobileProvisionDir = new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + "/Apple Computer/MobileDevice/Provisioning Profiles/");
-				Console.WriteLine(" Setting Mobile Provision Profile Dir: {0}", _MobileProvisionDir?.FullName ?? "Not set");
+				Console.WriteLine(" Setting Mobile Provision Profile Dir: {0}", _MobileProvisionDir.FullName ?? "Not set");
 				return _MobileProvisionDir!;
 			}
 		}

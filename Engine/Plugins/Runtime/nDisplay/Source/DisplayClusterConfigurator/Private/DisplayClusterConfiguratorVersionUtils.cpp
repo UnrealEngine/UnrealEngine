@@ -154,7 +154,7 @@ void FDisplayClusterConfiguratorVersionUtils::UpdateBlueprintsToNewVersion()
 			}
 			else
 			{
-				UE_LOG(DisplayClusterConfiguratorLog, Error, TEXT("Could not update asset: %s"), *Asset.AssetName.ToString());
+				UE_LOGF(DisplayClusterConfiguratorLog, Error, "Could not update asset: %ls", *Asset.AssetName.ToString());
 				bHasErrors = true;
 			}
 			

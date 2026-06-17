@@ -141,39 +141,25 @@ public:
 
 public:
 	/** Initialization constructor for the stats node. */
-	FStatsNode(uint32 InCounterId, const FName InName, const FName InMetaGroupName, EStatsNodeType InType, EStatsNodeDataType InDataType)
-		: FBaseTreeNode(InName, InType == EStatsNodeType::Group)
-		, CounterId(InCounterId)
-		, MetaGroupName(InMetaGroupName)
-		, Type(InType)
-		, DataType(InDataType)
-		, bIsAddedToGraph(false)
-	{
-		const uint32 HashColor = GetCounterId() * 0x2c2c57ed;
-		Color.R = ((HashColor >> 16) & 0xFF) / 255.0f;
-		Color.G = ((HashColor >> 8) & 0xFF) / 255.0f;
-		Color.B = ((HashColor) & 0xFF) / 255.0f;
-		Color.A = 1.0;
-
-		ResetAggregatedStats();
-	}
+	FStatsNode(uint32 InCounterId, const FText& InDisplayName, const FName InMetaGroupName, EStatsNodeType InType, EStatsNodeDataType InDataType);
 
 	/** Initialization constructor for the group node. */
-	explicit FStatsNode(const FName InGroupName)
-		: FBaseTreeNode(InGroupName, true)
-		, CounterId(InvalidCounterId)
-		, Type(EStatsNodeType::Group)
-		, DataType(EStatsNodeDataType::InvalidOrMax)
-		, Color(0.0, 0.0, 0.0, 1.0)
-		, bIsAddedToGraph(false)
+	explicit FStatsNode(const FText& InDisplayName);
+
+	virtual ~FStatsNode();
+
+	virtual const FText GetDisplayName() const override
 	{
-		ResetAggregatedStats();
+		return DisplayName;
 	}
 
 	/**
 	 * @return the counter id as provided by analyzer.
 	 */
-	uint32 GetCounterId() const { return CounterId; }
+	uint32 GetCounterId() const
+	{
+		return CounterId;
+	}
 
 	/**
 	 * @return the name of the meta group that this stats node belongs to, taken from the metadata.
@@ -209,12 +195,20 @@ public:
 	/**
 	 * @return color of the node. Used when showing a graph series for a stats counter.
 	 */
-	FLinearColor GetColor() const
+	virtual FLinearColor GetColor() const override
 	{
 		return Color;
 	}
 
-	void SetColor(const FLinearColor& InColor);
+	void SetColor(const FLinearColor& InColor)
+	{
+		Color = InColor;
+	}
+
+	virtual uint32 GetDefaultSortOrder() const override
+	{
+		return CounterId;
+	}
 
 	bool IsAddedToGraph() const
 	{
@@ -252,6 +246,9 @@ public:
 	const FText GetTextForAggregatedStatsDiff(bool bForTooltip = false) const;
 
 private:
+	/** The display name of the node. */
+	FText DisplayName;
+
 	/** The counter id provided by the analyzer. */
 	uint32 CounterId;
 

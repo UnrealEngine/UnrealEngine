@@ -18,8 +18,10 @@ class UGameInstanceSubsystem : public USubsystem
 	GENERATED_BODY()
 
 public:
-	ENGINE_API UGameInstanceSubsystem();
-
+	/**
+	 * Returns a pointer to the UGameInstance this subsystem is contained within.
+	 * @note This will return null for default objects
+	 */
 	ENGINE_API UGameInstance* GetGameInstance() const;
 
 };

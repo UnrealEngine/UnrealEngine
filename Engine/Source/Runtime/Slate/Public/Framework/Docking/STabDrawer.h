@@ -34,6 +34,8 @@ DECLARE_DELEGATE_OneParam(FOnDrawerClosed, TSharedRef<STabDrawer>);
  */
 class STabDrawer : public SCompoundWidget
 {
+	SLATE_DECLARE_WIDGET(STabDrawer, SCompoundWidget)
+
 	SLATE_BEGIN_ARGS(STabDrawer)
 	{
 		_Clipping = EWidgetClipping::ClipToBounds;

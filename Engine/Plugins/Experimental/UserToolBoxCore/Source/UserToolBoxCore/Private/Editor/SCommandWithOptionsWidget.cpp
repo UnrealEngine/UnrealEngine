@@ -46,7 +46,7 @@ FReply SButtonCommandWidget::OnMouseButtonDown(const FGeometry& MyGeometry, cons
 {
 	if (MouseEvent.GetPressedButtons().Contains(EKeys::RightMouseButton))
 	{
-		UE_LOG(LogTemp, Display, TEXT("test"));
+		UE_LOGF(LogTemp, Display, "test");
 		return FReply::Handled();
 	}
 	return SButton::OnMouseButtonDown(MyGeometry, MouseEvent).DetectDrag(SharedThis(this),EKeys::LeftMouseButton);
@@ -335,12 +335,12 @@ FReply SCommandWidget::OnMouseButtonUp(const FGeometry& MyGeometry, const FPoint
 {
 	if ( MouseEvent.GetEffectingButton() == EKeys::RightMouseButton && OnContextMenuOpening.IsBound() )
 	{
-		UE_LOG(LogTemp,Display,TEXT("MouseUp" ));
+		UE_LOGF(LogTemp,Display,"MouseUp");
 		TSharedPtr<SWidget> ContextMenu = OnContextMenuOpening.Execute();
 		if ( ContextMenu )
 		{ 
 			FWidgetPath WidgetPath = MouseEvent.GetEventPath() ? *MouseEvent.GetEventPath() : FWidgetPath();
-			UE_LOG(LogTemp,Display,TEXT("Pushing Menu" ));
+			UE_LOGF(LogTemp,Display,"Pushing Menu");
 			FSlateApplication::Get().PushMenu(
 				AsShared(),
 				WidgetPath,

@@ -3,7 +3,7 @@
 #include "MuT/ASTOpConstantProjector.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 
 
@@ -19,11 +19,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpConstantProjector::Hash() const
+	uint32 ASTOpConstantProjector::Hash() const
 	{
-		uint64 res = std::hash<float>()(value.position[0]);
-		hash_combine(res, value.direction[0]);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(value.position));
+		Result = HashCombineFast(Result, GetTypeHash(value.direction));
+		
+		return Result;
 	}
 
 
@@ -46,19 +49,19 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpConstantProjector::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpConstantProjector::Link(FProgram& Program, FLinkerOptions*)
 	{
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::ResourceConstantArgs Args;
+			FOperation::ResourceConstantArgs Args;
 			FMemory::Memzero(Args);
-			Args.value = program.AddConstant(value);
+			Args.value = Program.AddConstant(value);
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			//program.m_code.push_back(op);
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::PR_CONSTANT);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 

@@ -147,6 +147,23 @@ private:
 	}
 };
 
+bool UMetaHumanCharacterEditorHeadModelToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
+{
+	if (!Super::CanBuildTool(InSceneState))
+	{
+		return false;
+	}
+
+	// The Materials sub-tool only edits head materials, which is safe to do on a rigged character.
+	// All other sub-tools require the character to not be rigged.
+	if (ToolType == EMetaHumanCharacterHeadModelTool::Materials)
+	{
+		return true;
+	}
+
+	return !IsCharacterRigged(InSceneState);
+}
+
 UInteractiveTool* UMetaHumanCharacterEditorHeadModelToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
 {
 	UToolTarget* Target = InSceneState.TargetManager->BuildFirstSelectedTargetable(InSceneState, GetTargetRequirements());
@@ -177,18 +194,6 @@ UInteractiveTool* UMetaHumanCharacterEditorHeadModelToolBuilder::BuildTool(const
 	}
 
 	return nullptr;
-}
-
-const FToolTargetTypeRequirements& UMetaHumanCharacterEditorHeadModelToolBuilder::GetTargetRequirements() const
-{
-	static FToolTargetTypeRequirements TypeRequirements(
-		TArray<const UClass*>
-		{
-			UPrimitiveComponentBackedTarget::StaticClass(),
-		}
-	);
-
-	return TypeRequirements;
 }
 
 void UMetaHumanCharacterHeadModelEyelashesProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -394,6 +399,10 @@ void UMetaHumanCharacterEditorHeadModelTool::ProcessPending()
 		{
 			FMetaHumanCharacterHeadModelSettings NewHeadModelSettings;
 			TeethProperties->CopyTo(NewHeadModelSettings);
+			// When applying the first prop change after opening teeth tool, prev show teeth would be false and new show teeth would be true.
+			// To avoid show teeth becoming part of transaction & ending up closing mouth on undo, set prev show teeth to new show teeth.
+			// New show teeth will always be true for teeth tool.
+			PreviousHeadModelSettings.Teeth.EnableShowTeethExpression = NewHeadModelSettings.Teeth.EnableShowTeethExpression;
 			TUniquePtr<FMetaHumanCharacterEditorHeadModelToolCommandChange> CommandChange =
 				MakeUnique<FMetaHumanCharacterEditorHeadModelToolCommandChange>(PreviousHeadModelSettings, NewHeadModelSettings, GetToolManager());
 			GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("HeadModelToolCommandChange", "Edit Head Model"));
@@ -451,8 +460,8 @@ void UMetaHumanCharacterEditorHeadMaterialsTool::RegisterSubTools()
 	const FMetaHumanCharacterEditorToolCommands& Commands = FMetaHumanCharacterEditorToolCommands::Get();
 	SubTools->RegisterSubTools(
 		{
-			{ Commands.BeginHeadMaterialsEyelashesTool, EyelashesProperties },
 			{ Commands.BeginHeadMaterialsTeethTool, TeethProperties },
+			{ Commands.BeginHeadMaterialsEyelashesTool, EyelashesProperties },
 		}, Commands.BeginHeadMaterialsTeethTool);
 }
 

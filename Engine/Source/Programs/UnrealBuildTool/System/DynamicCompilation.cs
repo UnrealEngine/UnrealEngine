@@ -1,20 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using EpicGames.Core;
+using EpicGames.LogMatchers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.Extensions.Logging;
 using OpenTracing.Util;
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Reflection;
-using System.Runtime.InteropServices;
-using System.Threading;
-using System.Threading.Tasks;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -22,7 +24,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Methods for dynamically compiling C# source files
 	/// </summary>
-	public class DynamicCompilation
+	public static class DynamicCompilation
 	{
 		/// <summary>
 		/// Checks to see if the assembly needs compilation
@@ -138,7 +140,7 @@ namespace UnrealBuildTool
 		private static void LogDiagnostics(IEnumerable<Diagnostic> Diagnostics, ILogger Logger)
 		{
 			using LogEventParser Parser = new LogEventParser(Logger);
-			Parser.AddMatchersFromAssembly(Assembly.GetExecutingAssembly());
+			Parser.AddMatchers(LogMatcherCollections.UBTMatchers);
 
 			foreach (Diagnostic Diag in Diagnostics)
 			{
@@ -168,23 +170,31 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static async Task<SyntaxTree> ParseSyntaxTreeAsync(FileReference sourceFileName, CSharpParseOptions parseOptions, CancellationToken cancellationToken)
+		private static SyntaxTree ParseSyntaxTree(FileReference sourceFileName, CSharpParseOptions parseOptions, CancellationToken cancellationToken)
 		{
-			byte[] bytes = await FileReference.ReadAllBytesAsync(sourceFileName, cancellationToken);
-			SourceText source = SourceText.From(bytes, bytes.Length, FileUtils.GetEncoding(bytes));
-			return CSharpSyntaxTree.ParseText(source, parseOptions, sourceFileName.FullName, cancellationToken);
+			using FileStream fs = File.OpenRead(sourceFileName.FullName);
+			SourceText text = SourceText.From(fs, encoding: Encoding.UTF8, canBeEmbedded: true);
+			return CSharpSyntaxTree.ParseText(text, parseOptions, path: sourceFileName.FullName, cancellationToken: cancellationToken);
 		}
 
 		private static async Task<IEnumerable<SyntaxTree>> ParseSyntaxTreesAsync(IEnumerable<FileReference> sourceFileNames, IEnumerable<string>? preprocessorDefines, CancellationToken cancellationToken)
 		{
 			CSharpParseOptions parseOptions = new(
-				languageVersion: LanguageVersion.Latest,
-				kind: SourceCodeKind.Regular,
-				preprocessorSymbols: preprocessorDefines
-			);
+				 languageVersion: LanguageVersion.CSharp12, // Prefer specific version, faster than using Latest due to version probing
+				 kind: SourceCodeKind.Regular,
+				 preprocessorSymbols: preprocessorDefines,
+				 documentationMode: DocumentationMode.None);
 
-			IEnumerable<Task<SyntaxTree>> tasks = sourceFileNames.Select(sourceFileName => ParseSyntaxTreeAsync(sourceFileName, parseOptions, cancellationToken));
-			return (await Task.WhenAll(tasks)).OrderBy(x => x.FilePath);
+			ConcurrentBag<SyntaxTree> trees = new();
+			int dop = Math.Max(1, Environment.ProcessorCount - 1);
+
+			await Parallel.ForEachAsync(sourceFileNames, new ParallelOptions { MaxDegreeOfParallelism = dop, CancellationToken = cancellationToken },
+				(f, token) =>
+				{
+					trees.Add(ParseSyntaxTree(f, parseOptions, token));
+					return ValueTask.CompletedTask;
+				});
+			return trees.OrderBy(t => t.FilePath).ToArray();
 		}
 
 		private static async Task<Assembly?> CompileAssemblyAsync(FileReference OutputAssemblyPath, IEnumerable<FileReference> SourceFileNames, ILogger Logger, IEnumerable<string>? ReferencedAssembies, IEnumerable<string>? PreprocessorDefines = null, bool TreatWarningsAsErrors = false)
@@ -234,6 +244,7 @@ namespace UnrealBuildTool
 				"System.Threading.Tasks",
 				"System.Threading.Tasks.Parallel",
 				"System.Collections.Concurrent",
+				"System.Private.Uri",
 				"System.Private.Xml",
 				"System.Private.Xml.Linq",
 				"System.Text.RegularExpressions",
@@ -271,6 +282,7 @@ namespace UnrealBuildTool
 				optimizationLevel: OptimizationLevel.Release,
 #endif
 				warningLevel: 4,
+				deterministic: true,
 				assemblyIdentityComparer: DesktopAssemblyIdentityComparer.Default,
 				reportSuppressedDiagnostics: true
 			);
@@ -284,10 +296,11 @@ namespace UnrealBuildTool
 
 			{
 				using FileStream AssemblyStream = FileReference.Open(OutputAssemblyPath, FileMode.Create);
-				using FileStream? PdbStream = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? FileReference.Open(OutputAssemblyPath.ChangeExtension(".pdb"), FileMode.Create) : null;
+				using FileStream PdbStream = FileReference.Open(OutputAssemblyPath.ChangeExtension(".pdb"), FileMode.Create);
 
 				EmitOptions EmitOptions = new(
-					includePrivateMembers: true
+					includePrivateMembers: true,
+					debugInformationFormat: DebugInformationFormat.PortablePdb
 				);
 
 				EmitResult Result = Compilation.Emit(
@@ -302,7 +315,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			return Assembly.LoadFile(OutputAssemblyPath.FullName);
+			return Assembly.LoadFrom(OutputAssemblyPath.FullName);
 		}
 
 		/// <summary>
@@ -337,7 +350,7 @@ namespace UnrealBuildTool
 				try
 				{
 					// Load the previously-compiled assembly from disk
-					CompiledAssembly = Assembly.LoadFile(OutputAssemblyPath.FullName);
+					CompiledAssembly = Assembly.LoadFrom(OutputAssemblyPath.FullName);
 				}
 				catch (FileLoadException Ex)
 				{

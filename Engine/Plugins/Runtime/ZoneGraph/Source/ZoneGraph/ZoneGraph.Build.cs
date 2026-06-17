@@ -18,6 +18,7 @@ namespace UnrealBuildTool.Rules
 					"RHI",
 					"RenderCore",
 					"DeveloperSettings",
+					"MassCore",
 					"MassEntity"
 				}
 			);

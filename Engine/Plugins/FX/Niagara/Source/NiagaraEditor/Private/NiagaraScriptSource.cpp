@@ -23,6 +23,7 @@
 #include "Logging/LogMacros.h"
 #include "ViewModels/HierarchyEditor/NiagaraScriptParametersHierarchyViewModel.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
+#include "ShaderCompilerCore.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraScriptSource)
 
@@ -54,7 +55,7 @@ void UNiagaraScriptSource::RegisterVMCompilationIdDependencies(FNiagaraScriptHas
 			}
 			else
 			{
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("Failed to get a valid referenced data hash back! %s"), *GetPathNameSafe(this));
+				UE_LOGF(LogNiagaraEditor, Warning, "Failed to get a valid referenced data hash back! %ls", *GetPathNameSafe(this));
 			}
 		}
 	}
@@ -282,7 +283,7 @@ void FindObjectNamesRecursive(UNiagaraGraph* InGraph, ENiagaraScriptUsage Usage,
 					FName DIName = FNiagaraHlslTranslator::GetDataInterfaceName(InputNode->Input.GetName(), EmitterUniqueName, bIsParameterMapDataInterface);
 					if (Result.Contains(DIName) && Result[DIName] != DataInterface)
 					{
-						UE_LOG(LogNiagaraEditor, Verbose, TEXT("Duplicate data interface name %s in graph %s. One of the data interfaces will override the other when resolving the name."), *DIName.ToString(), *InGraph->GetPathName());
+						UE_LOGF(LogNiagaraEditor, Verbose, "Duplicate data interface name %ls in graph %ls. One of the data interfaces will override the other when resolving the name.", *DIName.ToString(), *InGraph->GetPathName());
 					}
 					Result.Add(DIName, DataInterface);
 				}
@@ -510,7 +511,7 @@ void UNiagaraScriptSource::InitializeNewParameters(UNiagaraNodeFunctionCall* Fun
 		const FNiagaraVariable& ModuleInputVariable = ModuleInputVariables[FunctionInputPinIt];
 		if (ModuleInputVariable.GetType().IsValid() == false)
 		{
-			UE_LOG(LogNiagaraEditor, Error, TEXT("Invalid input type found while attempting initialize new rapid iteration parameters. Function Node: %s %s Input Name: %s"),
+			UE_LOGF(LogNiagaraEditor, Error, "Invalid input type found while attempting initialize new rapid iteration parameters. Function Node: %ls %ls Input Name: %ls",
 				*FunctionCallNode->GetPathName(), *FunctionCallNode->GetFunctionName(), *ModuleInputVariable.GetName().ToString());
 			continue;
 		}

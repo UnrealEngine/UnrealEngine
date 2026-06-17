@@ -16,11 +16,9 @@
 #include "RHI.h"
 #include "RHICommandList.h"
 #include "SceneUtils.h"
-#include "ScenePrivate.h"
 #include "ScreenPass.h"
 #include "GPUScene.h"
 #include "ClearQuad.h"
-#include "RendererModule.h"
 #include "PixelShaderUtils.h"
 #include "Lumen/LumenSceneCardCapture.h"
 #include "Substrate/Substrate.h"
@@ -52,6 +50,7 @@ TRDGUniformBufferRef<FNaniteShadingUniformParameters> CreateDebugNaniteShadingUn
 	UniformParameters->VisibleClustersSWHW			= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
 
 	UniformParameters->ShadingBinData				= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder), PF_R32_UINT);
+	UniformParameters->ThreadGroupData				= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
 
 	const FRDGSystemTextures& SystemTextures		= FRDGSystemTextures::Get(GraphBuilder);
 	UniformParameters->VisBuffer64					= SystemTextures.Black;
@@ -79,6 +78,8 @@ TRDGUniformBufferRef<FNaniteRasterUniformParameters> CreateDebugNaniteRasterUnif
 	UniformParameters->InvDiceRate						= 1.0f;
 	UniformParameters->RenderFlags						= 0u;
 	UniformParameters->DebugFlags						= 0u;
+	UniformParameters->CurveSubdivisionThreshold		= Nanite::FGlobalResources::GetCurveSubdivisionThreshold();
+	UniformParameters->CurveSubdivisionMaxSegments		= Nanite::FGlobalResources::GetCurveSubdivisionMaxSegments();
 	
 	return GraphBuilder.CreateUniformBuffer(UniformParameters);
 }

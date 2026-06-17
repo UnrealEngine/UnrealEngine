@@ -126,7 +126,7 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin(UEdGraphPin* In
 
 FName FControlRigGraphPanelPinFactory::GetFactoryName() const
 {
-	return IControlRigAssetInterface::ControlRigPanelNodeFactoryName;
+	return IControlRigEditorAssetInterface::ControlRigPanelNodeFactoryName;
 }
 
 TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGraphPin* InPin) const
@@ -248,7 +248,7 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 						.ModelPin(ModelPin)
 						.OnGetNameListContent_Lambda([RigGraph](const URigVMPin* InPin)
 						{
-							if (FControlRigAssetInterfacePtr Asset = IControlRigAssetInterface::GetInterfaceOuter(RigGraph))
+							if (FControlRigAssetInterfacePtr Asset = IControlRigEditorAssetInterface::GetInterfaceOuter(RigGraph))
 							{
 								FRigElementKey ElementKey;
 
@@ -342,7 +342,7 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 						.ModelPin(ModelPin)
 						.OnGetNameListContent_Lambda([RigGraph](const URigVMPin* InPin)
 						{
-							if (FControlRigAssetInterfacePtr Asset = IControlRigAssetInterface::GetInterfaceOuter(RigGraph))
+							if (FControlRigAssetInterfacePtr Asset = IControlRigEditorAssetInterface::GetInterfaceOuter(RigGraph))
 							{
 								FRigElementKey ControlKey;
 
@@ -449,7 +449,7 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 						.EnableNameListCache(false)
 						.OnGetNameListContent_Lambda([RigGraph](const URigVMPin* InPin)
 						{
-							if (FControlRigAssetInterfacePtr Asset = IControlRigAssetInterface::GetInterfaceOuter(RigGraph))
+							if (FControlRigAssetInterfacePtr Asset = IControlRigEditorAssetInterface::GetInterfaceOuter(RigGraph))
 							{
 								if(UControlRig* ControlRig = Cast<UControlRig>(Asset->GetObjectBeingDebugged()))
 								{
@@ -542,7 +542,7 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 						.EnableNameListCache(false)
 						.OnGetNameListContent_Lambda([RigGraph](const URigVMPin* InPin)
 						{
-							if (FControlRigAssetInterfacePtr Asset = IControlRigAssetInterface::GetInterfaceOuter(RigGraph))
+							if (FControlRigAssetInterfacePtr Asset = IControlRigEditorAssetInterface::GetInterfaceOuter(RigGraph))
 							{
 								if(UControlRig* ControlRig = Cast<UControlRig>(Asset->GetObjectBeingDebugged()))
 								{

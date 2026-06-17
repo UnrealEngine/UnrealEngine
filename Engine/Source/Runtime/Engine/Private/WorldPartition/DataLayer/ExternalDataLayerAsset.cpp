@@ -29,7 +29,7 @@ void UExternalDataLayerAsset::PostDuplicate(bool bDuplicateForPIE)
 
 namespace ExternalDataLayerAsset
 {
-	static const FName NAME_ExternalDataLayerUID(TEXT("ExternalDataLayerUID"));
+	static const FName NAME_ExternalDataLayerUID("ExternalDataLayerUID");
 };
 
 void UExternalDataLayerAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const

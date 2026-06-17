@@ -110,7 +110,7 @@ void FUnrealEndpointManager::FImpl::Start()
 
 	if (!DiscoveryRequester)
 	{
-		UE_LOG(LogCaptureManagerUnrealEndpoint, Warning, TEXT("Endpoint manager failed to start (Discovery is disabled)"));
+		UE_LOGF(LogCaptureManagerUnrealEndpoint, Warning, "Endpoint manager failed to start (Discovery is disabled)");
 		return;
 	}
 

@@ -16,6 +16,11 @@ private:
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
+
+public:
+	// Gets all allowed asset classes that users can reference that map via GetGraphFromObject
+	UFUNCTION()
+	static UE_API TArray<UClass*> GetAllowedAssetClasses();
 };
 
 #undef UE_API

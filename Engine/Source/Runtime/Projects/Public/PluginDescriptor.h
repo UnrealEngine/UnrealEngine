@@ -98,21 +98,27 @@ struct FPluginDescriptor
 	/** Set when a plugin is loaded that has the DeprecatedEngineVersion set. */
 	FString DeprecatedEngineVersion; 
 
-	/** Origin/visibility of Verse code in this plugin's Content/Verse folder */
-	EVerseScope::Type VerseScope = EVerseScope::PublicUser;
-
 	/** The version of the Verse language that this plugin targets.
 		If no value is specified, the latest stable version is used. */
 	TOptional<uint32> VerseVersion;
 
+	/** Origin/visibility of Verse code in this plugin's Content/Verse folder */
+	EVerseScope::Type VerseScope = EVerseScope::PublicUser;
+
 	/** Whether this plugin has SceneGraph enabled, which impacts the generated Verse Asset Digest. */
 	bool bEnableSceneGraph = false;
+
+	/** Whether this plugin has SceneGraph Animation enabled, which impacts the generated Verse Asset Digest. */
+	bool bEnableSceneGraphAnimation = false;
 
 	/** If to generate Verse source code definitions from assets contained in this plugin */
 	bool bEnableVerseAssetReflection = false;
 
 	/** Use IAD for this plugin */
 	bool bEnableIAD = false;
+
+	/** Use IAS for this plugin. This is likely to be removed in the near future. */
+	bool bEnableIAS = true;
 
 	/** Whether this plugin should be enabled by default for all projects */
 	EPluginEnabledByDefault EnabledByDefault;
@@ -153,11 +159,16 @@ struct FPluginDescriptor
 	/** If true, this plugin from a platform extension extending another plugin */
 	bool bIsPluginExtension;
 
+	/** If true, the GameFeaturePlugin this is on should have no content other than the GameFeatureData asset. */
+	bool bNoGameFeatureContent = false;
+
+#if WITH_EDITOR || IS_PROGRAM
 	/** Pre-build steps for each host platform */
 	FCustomBuildSteps PreBuildSteps;
 
 	/** Post-build steps for each host platform */
 	FCustomBuildSteps PostBuildSteps;
+#endif
 
 	/** Plugins used by this plugin */
 	TArray<FPluginReferenceDescriptor> Plugins;

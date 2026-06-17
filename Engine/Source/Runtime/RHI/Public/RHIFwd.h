@@ -58,6 +58,7 @@ class FRHIComputePipelineState;
 class FRHIComputeShader;
 class FRHICustomPresent;
 class FRHIDepthStencilState;
+class FRHIDescriptorRange;
 class FRHIGeometryShader;
 class FRHIGPUFence;
 class FRHIGraphicsPipelineState;
@@ -82,9 +83,6 @@ class FRHIShaderBundle;
 class FRHIStagingBuffer;
 class FRHITexture;
 class FRHITextureReference;
-#if !defined(RHI_NEW_GPU_PROFILER) || (RHI_NEW_GPU_PROFILER == 0)
-class FRHITimestampCalibrationQuery;
-#endif
 class FRHIUniformBuffer;
 class FRHIUnorderedAccessView;
 class FRHIVertexDeclaration;
@@ -107,6 +105,7 @@ using FComputePipelineStateRHIRef      = TRefCountPtr<FRHIComputePipelineState>;
 using FComputeShaderRHIRef             = TRefCountPtr<FRHIComputeShader>;
 using FCustomPresentRHIRef             = TRefCountPtr<FRHICustomPresent>;
 using FDepthStencilStateRHIRef         = TRefCountPtr<FRHIDepthStencilState>;
+using FDescriptorRangeRHIRef           = TRefCountPtr<FRHIDescriptorRange>;
 using FGeometryShaderRHIRef            = TRefCountPtr<FRHIGeometryShader>;
 using FGPUFenceRHIRef                  = TRefCountPtr<FRHIGPUFence>;
 using FGraphicsPipelineStateRHIRef     = TRefCountPtr<FRHIGraphicsPipelineState>;
@@ -129,9 +128,6 @@ using FShaderBundleRHIRef              = TRefCountPtr<FRHIShaderBundle>;
 using FStagingBufferRHIRef             = TRefCountPtr<FRHIStagingBuffer>;
 using FTextureReferenceRHIRef          = TRefCountPtr<FRHITextureReference>;
 using FTextureRHIRef                   = TRefCountPtr<FRHITexture>;
-#if !defined(RHI_NEW_GPU_PROFILER) || (RHI_NEW_GPU_PROFILER == 0)
-using FTimestampCalibrationQueryRHIRef = TRefCountPtr<FRHITimestampCalibrationQuery>;
-#endif
 using FUniformBufferLayoutRHIRef       = TRefCountPtr<const FRHIUniformBufferLayout>;
 using FUniformBufferRHIRef             = TRefCountPtr<FRHIUniformBuffer>;
 using FUnorderedAccessViewRHIRef       = TRefCountPtr<FRHIUnorderedAccessView>;

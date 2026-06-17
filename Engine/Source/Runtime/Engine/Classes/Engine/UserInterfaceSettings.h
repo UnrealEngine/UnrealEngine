@@ -223,6 +223,15 @@ public:
 	/** Gets the current scale of the UI based on the size of a viewport */
 	ENGINE_API float GetDPIScaleBasedOnSize(FIntPoint Size) const;
 
+	/** Convert font size from the editor render DPI to the project FontResolution DPI */
+	ENGINE_API float ConvertFontSizeFromNativeToDisplay(float FontSize) const;
+
+	/** Convert font size from the project FontResolution DPI to the editor render DPI */
+	ENGINE_API float ConvertFontSizeFromDisplayToNative(float FontSize) const;
+
+	/** Gets the Font DPI that should be used for display */
+	ENGINE_API uint32 GetFontDisplayDPI() const;
+
 #if WITH_EDITOR
 	/**
 	 * Gets the string to use when we need detailed info about the DPI.
@@ -230,23 +239,20 @@ public:
 	 */
 	ENGINE_API FText GetFontDPIDisplayString() const;
 
-	/** Gets the Font DPI that should be used for display */
-	ENGINE_API uint32 GetFontDisplayDPI() const;
-
 	ENGINE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 private:
 	float CalculateScale(FIntPoint Size, bool& bError) const;
 
+	/** Convert from an entry in the EFontDPI enum to an int */
+	static constexpr uint32 ConvertToFontDPI(EFontDPI inFontDPIEntry);
+
 #if WITH_EDITOR
 	/** Convert from an int to an entry in the EFontDPI enum. Will return the 'Unset' entry if no match is found */
 	static constexpr EFontDPI ConvertToEFontDPI(uint32 inFontDPI);
-	/** Convert from an entry in the EFontDPI enum to an int */
-	static constexpr uint32 ConvertToFontDPI(EFontDPI inFontDPIEntry);
 #endif
 
-#if WITH_EDITORONLY_DATA
 	/**
 	 * Controls the relationship between UMG font size and pixel height.
 	 */
@@ -264,7 +270,6 @@ private:
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "UMG Fonts", meta = (DisplayName = "Use Custom DPI"))
 	bool bUseCustomFontDPI;
-#endif
 
 	UFUNCTION()
 	static bool ShouldDisplayDistanceFieldFontSettings();

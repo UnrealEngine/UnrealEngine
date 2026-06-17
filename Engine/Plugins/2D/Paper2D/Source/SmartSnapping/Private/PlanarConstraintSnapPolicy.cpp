@@ -41,6 +41,21 @@ void FPlanarConstraintSnapPolicy::DrawSnappingHelpers(const FSceneView* View, FP
 {
 }
 
+bool FPlanarConstraintSnapPolicy::IsTranslationSnappingEnabled() const
+{
+	return IsEnabled();
+}
+
+bool FPlanarConstraintSnapPolicy::IsRotationSnappingEnabled() const
+{
+	return false; // rotation snapping not supported
+}
+
+bool FPlanarConstraintSnapPolicy::IsScaleSnappingEnabled() const
+{
+	return false; // scale snapping not supported
+}
+
 bool FPlanarConstraintSnapPolicy::IsEnabled() const
 {
 	return bIsEnabled;

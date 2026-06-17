@@ -77,12 +77,17 @@ namespace HordeServer.Server
 		[Route("/api/v1/admin/token")]
 		public async Task<ActionResult<string>> GetTokenAsync(CancellationToken cancellationToken)
 		{
-			if (!_globalConfig.Value.Authorize(ServerAclAction.IssueBearerToken, User))
+			bool issueBearerToken = _globalConfig.Value.Authorize(ServerAclAction.IssueBearerToken, User);
+			bool issueExtendedBearer = _globalConfig.Value.Authorize(ServerAclAction.IssueExtendedBearerToken, User); 
+
+			if (!issueBearerToken && !issueExtendedBearer)
 			{
 				return Forbid(ServerAclAction.IssueBearerToken);
 			}
 
-			return await _aclService.IssueBearerTokenAsync(User.Claims, GetDefaultExpiryTime(), cancellationToken);
+			TimeSpan? expires = GetDefaultExpiryTime(issueExtendedBearer);
+
+			return await _aclService.IssueBearerTokenAsync(User.Claims, expires, cancellationToken);
 		}
 
 		/// <summary>
@@ -213,16 +218,19 @@ namespace HordeServer.Server
 
 		/// <summary>
 		/// Gets the default expiry time for a token
-		/// </summary>
+		/// </summary>		
+		/// <param name="extended">Whether to use the extended bearer expiryTime</param>
 		/// <returns></returns>
-		private TimeSpan? GetDefaultExpiryTime()
+		private TimeSpan? GetDefaultExpiryTime(bool extended = false)
 		{
 			ServerSettings serverSettings = _serverSettings.Value;
 
+			int expireyHours = extended ? serverSettings.ExtendedJwtExpiryTimeHours : serverSettings.JwtExpiryTimeHours;
+
 			TimeSpan? expiryTime = null;
-			if (serverSettings.JwtExpiryTimeHours != -1)
+			if (expireyHours != -1)
 			{
-				expiryTime = TimeSpan.FromHours(serverSettings.JwtExpiryTimeHours);
+				expiryTime = TimeSpan.FromHours(expireyHours);
 			}
 			return expiryTime;
 		}

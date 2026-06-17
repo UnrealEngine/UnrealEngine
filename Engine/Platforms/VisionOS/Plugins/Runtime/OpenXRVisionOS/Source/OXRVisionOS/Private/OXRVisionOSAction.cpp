@@ -50,7 +50,7 @@ FOXRVisionOSAction::~FOXRVisionOSAction()
 {
 	if (bCreateFailed)
 	{
-		UE_LOG(LogOXRVisionOS, Warning, TEXT("Destructing FOXRVisionOSAction because create failed."));
+		UE_LOGF(LogOXRVisionOS, Warning, "Destructing FOXRVisionOSAction because create failed.");
 	}
 }
 
@@ -259,7 +259,7 @@ void FOXRVisionOSAction::SyncPathsBoolean(TSharedPtr<FOXRVisionOSController, ESP
 
 	//if (OutActionState.changedSinceLastSync)
 	//{
-	//	UE_LOG(LogOXRVisionOS, Log, TEXT("SyncPathsBool %s Value: %i Timestamp: %lld"), ANSI_TO_TCHAR(ActionName), OutActionState.currentState, OutActionState.lastChangeTime);
+	//	UE_LOGF(LogOXRVisionOS, Log, "SyncPathsBool %ls Value: %i Timestamp: %lld", ANSI_TO_TCHAR(ActionName), OutActionState.currentState, OutActionState.lastChangeTime);
 	//}
 }
 
@@ -301,7 +301,7 @@ void FOXRVisionOSAction::SyncPathsFloat(TSharedPtr<FOXRVisionOSController, ESPMo
 
 	//if (OutActionState.changedSinceLastSync)
 	//{
-	//	UE_LOG(LogOXRVisionOS, Log, TEXT("SyncPathsFloat %s Value: %0.2f Timestamp: %lld"), ANSI_TO_TCHAR(ActionName), OutActionState.currentState, OutActionState.lastChangeTime);
+	//	UE_LOGF(LogOXRVisionOS, Log, "SyncPathsFloat %ls Value: %0.2f Timestamp: %lld", ANSI_TO_TCHAR(ActionName), OutActionState.currentState, OutActionState.lastChangeTime);
 	//}
 }
 
@@ -346,7 +346,7 @@ void FOXRVisionOSAction::SyncPathsVector2f(TSharedPtr<FOXRVisionOSController, ES
 
 	//if (OutActionState.changedSinceLastSync)
 	//{
-	//	UE_LOG(LogOXRVisionOS, Log, TEXT("SyncPathsVector2f %s Value: %0.2f,%0.2f Timestamp: %lld"), ANSI_TO_TCHAR(ActionName), OutActionState.currentState.x, OutActionState.currentState.y, OutActionState.lastChangeTime);
+	//	UE_LOGF(LogOXRVisionOS, Log, "SyncPathsVector2f %ls Value: %0.2f,%0.2f Timestamp: %lld", ANSI_TO_TCHAR(ActionName), OutActionState.currentState.x, OutActionState.currentState.y, OutActionState.lastChangeTime);
 	//}
 
 }

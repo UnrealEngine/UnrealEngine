@@ -13,7 +13,7 @@ enum class EAutoFBIKResult
 	MissingMesh,
 	UnknownSkeletonType,
 	MissingChains,
-	MissingRootBone
+	MissingPelvisBone
 };
 
 

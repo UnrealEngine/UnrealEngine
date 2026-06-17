@@ -6,6 +6,8 @@ public class UnrealMultiUserServer : ModuleRules
 {
 	public UnrealMultiUserServer(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {

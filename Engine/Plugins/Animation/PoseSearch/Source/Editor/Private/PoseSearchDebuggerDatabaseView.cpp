@@ -6,6 +6,7 @@
 #include "Animation/AnimComposite.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "Common/ProviderLock.h"
 #include "IGameplayProvider.h"
 #include "Internationalization/Regex.h"
 #include "IRewindDebugger.h"
@@ -35,12 +36,20 @@ UPoseSearchDatabase* ResolveDatabaseFromId(uint64 DatabaseId)
 	UPoseSearchDatabase* Database = nullptr;
 	if (const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 		if (const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider"))
 		{
-			if (const FObjectInfo* DatabaseInfo = GameplayProvider->FindObjectInfo(DatabaseId))
+			FString PathName;
 			{
-				Database = TSoftObjectPtr<UPoseSearchDatabase>(FSoftObjectPath(DatabaseInfo->PathName)).LoadSynchronous();
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+				if (const FObjectInfo* DatabaseInfo = GameplayProvider->FindObjectInfo(DatabaseId))
+				{
+					PathName = DatabaseInfo->PathName;
+				}
+			}
+
+			if (!PathName.IsEmpty())
+			{
+				Database = TSoftObjectPtr<UPoseSearchDatabase>(FSoftObjectPath(PathName)).LoadSynchronous();
 			}
 		}
 	}
@@ -211,10 +220,11 @@ static void AddUnfilteredDatabaseRow(const UPoseSearchDatabase* Database, TConst
 		}
 		else
 		{
-			// @todo: gather ContinuingPoseCostAddend, ContinuingInteractionCostAddend properly to reconstruct the real FPoseSearchCost
+			// @todo: gather ContinuingPoseCostAddend, ContinuingInteractionCostAddend, and ContinuingContextInteractionCostAddend properly to reconstruct the real FPoseSearchCost
 			const float ContinuingPoseCostAddend = 0.f;
 			const float ContinuingInteractionCostAddend = 0.f;
-			Row->PoseCost = FPoseSearchCost(ArraySum(Row->CostVector, 0, Database->Schema->SchemaCardinality), SearchIndex.PoseMetadata[DbPoseIdx].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend);
+			const float ContinuingContextInteractionCostAddend = 0.f;
+			Row->PoseCost = FPoseSearchCost(ArraySum(Row->CostVector, 0, Database->Schema->SchemaCardinality), SearchIndex.PoseMetadata[DbPoseIdx].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend, ContinuingContextInteractionCostAddend);
 		}
 
 		if (!SharedData->PCAQueryVector.IsEmpty())
@@ -230,7 +240,7 @@ static void AddUnfilteredDatabaseRow(const UPoseSearchDatabase* Database, TConst
 			}
 		}
 
-		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = Database->GetDatabaseAnimationAsset(*SearchIndexAsset))
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx()))
 		{
 			const FVector BlendParameters = SearchIndexAsset->GetBlendParameters();
 			const float PlayLength = DatabaseAsset->GetPlayLength(BlendParameters);
@@ -272,6 +282,9 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 	bool bAddPCACost = false;
 	TArray<uint32> PoseToPCAValuesVectorIndexes;
 	TAlignedArray<float> DynamicWeightsSqrtBuffer;
+
+	InvalidDatabaseRows.Reset();
+	InvalidDatabaseRows.Add(MakeShared<FDebuggerDatabaseRowData>(MakeShared<FDebuggerDatabaseSharedData>()));
 
 	FAsyncPoseSearchDatabasesManagementCache DatabasesManagementCache;
 	for (const FTraceMotionMatchingStateDatabaseEntry& DbEntry : State.DatabaseEntries)
@@ -440,6 +453,7 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 			AddColumn(MakeShared<FContinuingPoseCost>(ColumnIdx++));
 			AddColumn(MakeShared<FNotifyCost>(ColumnIdx++));
 			AddColumn(MakeShared<FContinuingInteractionCost>(ColumnIdx++));
+			AddColumn(MakeShared<FContinuingContextInteractionCost>(ColumnIdx++));
 		}
 		else
 		{
@@ -736,7 +750,14 @@ void SDebuggerDatabaseView::PopulateViewRows()
 
 				if (RowDataA.DbAssetIdx == RowDataB.DbAssetIdx)
 				{
-					return RowDataA.PoseCost < RowDataB.PoseCost;
+					const bool bIsRowDataAValid = EnumHasAnyFlags(RowDataA.PoseCandidateFlags, EPoseCandidateFlags::AnyValidMask);
+					const bool bIsRowDataBValid = EnumHasAnyFlags(RowDataB.PoseCandidateFlags, EPoseCandidateFlags::AnyValidMask);
+
+					if (bIsRowDataAValid == bIsRowDataBValid)
+					{
+						return RowDataA.PoseCost < RowDataB.PoseCost;
+					}
+					return bIsRowDataAValid;
 				}
 				return RowDataA.DbAssetIdx < RowDataB.DbAssetIdx;
 			});
@@ -815,39 +836,14 @@ void SDebuggerDatabaseView::PopulateViewRows()
 	ContinuingPoseView.ListView->RequestListRefresh();
 	FilteredDatabaseView.ListView->RequestListRefresh();
 
-	if (ActiveView.Rows.Num() > 0)
+	if (ActiveView.Rows.IsEmpty())
 	{
-		ReasonForNoActivePose = FText::GetEmpty();
-	}
-	else
-	{
-		ReasonForNoActivePose = LOCTEXT("ReasonForNoActivePose", "Database search didn't find any candidates, or the search has not been performed");
+		ActiveView.Rows.Add(InvalidDatabaseRows[0]);
 	}
 
-	if (ContinuingPoseView.Rows.Num() > 0)
+	if (ContinuingPoseView.Rows.IsEmpty())
 	{
-		ReasonForNoContinuingPose = FText::GetEmpty();
-	}
-	else
-	{
-		ReasonForNoContinuingPose = LOCTEXT("ReasonForNoContinuingPose", "Invalid continuing pose");
-	}
-
-	if (FilteredDatabaseView.Rows.Num() > 0)
-	{
-		ReasonForNoCandidates = FText::GetEmpty();
-	}
-	else if (UnfilteredDatabaseRows.Num() == 0)
-	{
-		ReasonForNoCandidates = LOCTEXT("ReasonForNoCandidates_NoSearch", "Database search didn't find any candidates, or the search has not been performed");
-	}
-	else if (UnfilteredDatabaseRows.Num() == 1)
-	{
-		ReasonForNoCandidates = LOCTEXT("ReasonForNoCandidates_OnlyContinuingPose", "The continuing pose cost cannot be lowered by searching the databases, so the search has been skipped");
-	}
-	else
-	{
-		ReasonForNoCandidates = FText::Format(LOCTEXT("ReasonForNoCandidates_AllFilteredOut", "All {0} databases poses have been filtered out"), UnfilteredDatabaseRows.Num());
+		ContinuingPoseView.Rows.Add(InvalidDatabaseRows[0]);
 	}
 }
 
@@ -973,7 +969,7 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 						.VAlign(VAlign_Fill)
 						[
 							SNew(STextBlock)
-							.Text(FText::FromString("Active Pose"))	
+							.Text(LOCTEXT("ActivePoseLabel", "Active Pose"))
 						]
 					]
 				]
@@ -990,35 +986,11 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 					.VAlign(VAlign_Fill)
 					.Padding(0.0f)
 					[
-						SNew(SOverlay)
-						+ SOverlay::Slot()
+						SNew(SBorder)
+						.BorderImage(FAppStyle::GetBrush("NoBorder"))
+						.Padding(0.0f)
 						[
-							SNew(SBorder)
-							.BorderImage(FAppStyle::GetBrush("NoBorder"))
-							.Padding(0.0f)
-							[
-								ActiveView.ListView.ToSharedRef()
-							]
-						]
-						+ SOverlay::Slot()
-						[
-							SNew(SBorder)
-							.Visibility(EVisibility::SelfHitTestInvisible)
-							.Padding(FMargin(5.f, 5.f, 5.f, 5.f))
-							.HAlign(HAlign_Center)
-							.VAlign(VAlign_Fill)
-							[
-								SNew(STextBlock)
-								.Visibility_Lambda([this]()
-								{
-									return ReasonForNoActivePose.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
-								})
-								.Margin(FMargin(5.f, 5.f, 5.f, 5.f))
-								.Text_Lambda([this]()
-								{
-									return ReasonForNoActivePose;
-								})
-							]
+							ActiveView.ListView.ToSharedRef()
 						]
 					]
 
@@ -1055,7 +1027,7 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 						.VAlign(VAlign_Fill)
 						[
 							SNew(STextBlock)
-							.Text(FText::FromString("Continuing Pose"))	
+							.Text(LOCTEXT("ContinuingPoseLabel", "Continuing Pose"))
 						]
 					]
 				]
@@ -1072,35 +1044,12 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 					.VAlign(VAlign_Fill)
 					.Padding(0.0f)
 					[
-						SNew(SOverlay)
-						+ SOverlay::Slot()
+						
+						SNew(SBorder)
+						.BorderImage(FAppStyle::GetBrush("NoBorder"))
+						.Padding(0.0f)
 						[
-							SNew(SBorder)
-							.BorderImage(FAppStyle::GetBrush("NoBorder"))
-							.Padding(0.0f)
-							[
-								ContinuingPoseView.ListView.ToSharedRef()
-							]
-						]
-						+ SOverlay::Slot()
-						[
-							SNew(SBorder)
-							.Visibility(EVisibility::SelfHitTestInvisible)
-							.Padding(FMargin(5.f, 5.f, 5.f, 5.f))
-							.HAlign(HAlign_Center)
-							.VAlign(VAlign_Fill)
-							[
-								SNew(STextBlock)
-								.Visibility_Lambda([this]()
-								{
-									return ReasonForNoContinuingPose.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
-								})
-								.Margin(FMargin(5.f, 5.f, 5.f, 5.f))
-								.Text_Lambda([this]()
-								{
-									return ReasonForNoContinuingPose;
-								})
-							]
+							ContinuingPoseView.ListView.ToSharedRef()
 						]
 					]
 
@@ -1132,7 +1081,7 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 						.VAlign(VAlign_Fill)
 						[
 							SNew(STextBlock)
-							.Text(FText::FromString("Pose Candidates"))
+							.Text(LOCTEXT("PoseCandidatesLabel", "Pose Candidates"))
 						]
 					]
 					.AutoWidth()
@@ -1249,35 +1198,11 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 					+ SHorizontalBox::Slot()
 					.Padding(0.0f)
 					[
-						SNew(SOverlay)
-						+SOverlay::Slot()
+						SNew(SBorder)
+						.BorderImage(FAppStyle::GetBrush("NoBorder"))
+						.Padding(0.0f)
 						[
-							SNew(SBorder)
-							.BorderImage(FAppStyle::GetBrush("NoBorder"))
-							.Padding(0.0f)
-							[
-								FilteredDatabaseView.ListView.ToSharedRef()
-							]
-						]
-						+ SOverlay::Slot()
-						[
-							SNew(SBorder)
-							.Visibility(EVisibility::SelfHitTestInvisible)
-							.Padding(FMargin(5.f, 5.f, 5.f, 5.f))
-							.HAlign(HAlign_Center)
-							.VAlign(VAlign_Fill)
-							[
-								SNew(STextBlock)
-								.Visibility_Lambda([this]()
-								{
-									return ReasonForNoCandidates.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
-								})
-								.Margin(FMargin(5.f, 5.f, 5.f, 5.f))
-								.Text_Lambda([this]()
-								{
-									return ReasonForNoCandidates;
-								})
-							]
+							FilteredDatabaseView.ListView.ToSharedRef()
 						]
 					]
 				

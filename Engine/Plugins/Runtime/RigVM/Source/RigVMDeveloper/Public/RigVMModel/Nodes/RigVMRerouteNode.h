@@ -33,6 +33,8 @@ public:
 
 	// Has no source connections
 	UE_API bool IsLiteral() const;
+	
+	virtual bool IsPure() const override { return true; }
 
 private:
 
@@ -43,6 +45,7 @@ private:
 	friend class URigVMCompiler;
 	friend class FRigVMParserAST;
 	friend class FRigVMDeveloperModule;
+	friend class URigVMPin;
 };
 
 #undef UE_API

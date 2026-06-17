@@ -219,9 +219,7 @@ public:
 	FAssetTableRow()
 	{
 	}
-	~FAssetTableRow()
-	{
-	}
+	~FAssetTableRow() = default;
 
 	FName GetNodeName() const { return FName(Name, 0); }
 

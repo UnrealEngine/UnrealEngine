@@ -87,13 +87,6 @@ public:
 		Clear_();
 	}
 
-	/** Constructor that allows initializing by assignment from 0 */
-	UE_DEPRECATED(5.4, "Implicitly constructing a TStaticBitArray from 0 has been deprecated - please use the default constructor instead")
-	[[nodiscard]] UE_FORCEINLINE_HINT TStaticBitArray(UnspecifiedZeroType)
-	{
-		Clear_();
-	}
-
 	/**
 	 * Constructor to initialize to a single bit
 	 */
@@ -269,22 +262,9 @@ public:
 		}
 		return true;
 	}
-	/** This operator only exists to disambiguate == in statements of the form (flags == 0) */
-	UE_DEPRECATED(5.4, "Comparing a TStaticBitArray to zero has been deprecated - please use !BitArray.HasAnyBitsSet() instead")
-	[[nodiscard]] friend UE_FORCEINLINE_HINT bool operator==(const TStaticBitArray<NumBits>& A, UnspecifiedBoolType Value)
-	{
-		return (UnspecifiedBoolType)A == Value;
-	}
-	/** != simple maps to == */
 	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TStaticBitArray<NumBits>& B) const
 	{
 		return !(*this == B);
-	}
-	/** != simple maps to == */
-	UE_DEPRECATED(5.4, "Comparing a TStaticBitArray to zero has been deprecated - please use BitArray.HasAnyBitsSet() instead")
-	[[nodiscard]] friend UE_FORCEINLINE_HINT bool operator!=(const TStaticBitArray<NumBits>& A, UnspecifiedBoolType Value)
-	{
-		return !(A == Value);
 	}
 	
 	/**
@@ -417,7 +397,7 @@ private:
 	 */
 	void Trim_()
 	{
-		constexpr uint32 NumOverflowBits = NumBits % NumBitsPerWord; //-V1064 The 'NumBits' operand of the modulo operation is less than the 'NumBitsPerWord' operand. The result is always equal to the left operand.
+		constexpr uint32 NumOverflowBits = NumBits % NumBitsPerWord;
 		if constexpr (NumOverflowBits != 0)
 		{
 			Words[NumWords-1] &= (WordType(1) << NumOverflowBits) - 1;

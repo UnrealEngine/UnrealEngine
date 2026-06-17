@@ -31,14 +31,9 @@ public:
 	UE_API UAutomatedProfileGoTest(const FObjectInitializer& ObjectInitializer);
 
 	UE_API virtual void OnInit() override;
-	UE_API virtual FString GetTestID() override;
+	UE_API virtual FString GetPerfTestTypeID() const override;
 	UE_API virtual void SetupTest() override;
 	UE_API virtual void OnTick(float TimeDelta) override;
-
-	UFUNCTION()
-	UE_API virtual void RunTest() override;
-	UE_API virtual void TeardownTest(bool bExitAfterTeardown = true) override;
-	UE_API virtual void Exit() override;
 
 protected:
 	UE_API virtual void OnRequestFailed();
@@ -59,7 +54,6 @@ protected:
 	bool	bRequestedProfileGo;
 	bool	bStartedProfileGo;
 	bool	bShouldTick;
-	float	TimeInCorrectState;
 	FString ProfileGoStatus;
 	FString ProfileGoConfigFile;
 

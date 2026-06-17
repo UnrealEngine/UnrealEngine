@@ -40,7 +40,7 @@ FReply SRigVMGraphNodeComment::OnMouseButtonUp(const FGeometry& MyGeometry, cons
 			UEdGraphNode_Comment* CommentNode = CastChecked<UEdGraphNode_Comment>(GraphNode);
 			if (URigVMEdGraph* Graph = Cast<URigVMEdGraph>(CommentNode->GetOuter()))
 			{
-				if (FRigVMAssetInterfacePtr Blueprint = Graph->GetOuter())
+				if (FRigVMEditorAssetInterfacePtr Blueprint = Graph->GetOuter())
 				{
 					FVector2D Position(CommentNode->NodePosX, CommentNode->NodePosY);
 					FVector2D Size(CommentNode->NodeWidth, CommentNode->NodeHeight);
@@ -104,7 +104,7 @@ void SRigVMGraphNodeComment::Tick(const FGeometry& AllottedGeometry, const doubl
 		{
 			if (URigVMEdGraph* Graph = Cast<URigVMEdGraph>(CommentNode->GetOuter()))
 			{
-				if (FRigVMAssetInterfacePtr Blueprint = Graph->GetOuter())
+				if (FRigVMEditorAssetInterfacePtr Blueprint = Graph->GetOuter())
 				{
 					if (URigVMController* Controller = Blueprint->GetController(Graph))
 					{
@@ -126,7 +126,7 @@ void SRigVMGraphNodeComment::Tick(const FGeometry& AllottedGeometry, const doubl
 			{
 				if (URigVMEdGraph* Graph = Cast<URigVMEdGraph>(CommentNode->GetOuter()))
 				{
-					if (FRigVMAssetInterfacePtr Blueprint = Graph->GetOuter())
+					if (FRigVMEditorAssetInterfacePtr Blueprint = Graph->GetOuter())
 					{
 						if (URigVMController* Controller = Blueprint->GetController(Graph))
 						{

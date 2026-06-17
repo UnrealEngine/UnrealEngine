@@ -21,6 +21,8 @@ public class ConsoleVariablesEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"ApplicationCore",
+				"AssetDefinition",
 				"AssetRegistry",
 				"AssetTools",
 				"CoreUObject",

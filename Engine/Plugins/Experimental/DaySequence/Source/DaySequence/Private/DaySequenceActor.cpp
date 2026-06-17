@@ -34,8 +34,6 @@
 
 #include "Engine/World.h"
 
-#include <limits>
-
 #if WITH_EDITOR
 #include "PropertyHandle.h"
 #endif
@@ -49,9 +47,10 @@ ADaySequenceActor::FOnSubSectionRemovedEvent ADaySequenceActor::OnSubSectionRemo
 namespace UE::DaySequence
 {
 #if DAY_SEQUENCE_ENABLE_DRAW_DEBUG
-	FDaySequenceDebugEntry::FDaySequenceDebugEntry(FShowDebugDataConditionFunction InShowCondition, FGetDebugDataFunction InGetData)
+	FDaySequenceDebugEntry::FDaySequenceDebugEntry(FShowDebugDataConditionFunction InShowCondition, FGetDebugDataFunction InGetData, FGetNumericValue InGetNumericValue)
 	: ShowCondition(InShowCondition)
 	, GetData(InGetData)
+	, GetNumericValue(InGetNumericValue)
 	{}
 	
 	int32 GDaySequenceDebugLevel = 2;
@@ -917,12 +916,12 @@ UMovieSceneSubSection* ADaySequenceActor::InitializeDaySequence(const FDaySequen
 		}
 		else
 		{
-			UE_LOG(LogDaySequence, Warning, TEXT("Failed to create UMovieSceneSubSection in ADaySequenceActor::InitializeDaySequence"));
+			UE_LOGF(LogDaySequence, Warning, "Failed to create UMovieSceneSubSection in ADaySequenceActor::InitializeDaySequence");
 		}
 	}
 	else
 	{
-		UE_LOG(LogDaySequence, Warning, TEXT("Failed to create UDaySequenceTrack in ADaySequenceActor::InitializeDaySequence"));
+		UE_LOGF(LogDaySequence, Warning, "Failed to create UDaySequenceTrack in ADaySequenceActor::InitializeDaySequence");
 	}
 
 #if DAY_SEQUENCE_ENABLE_DRAW_DEBUG
@@ -935,15 +934,17 @@ UMovieSceneSubSection* ADaySequenceActor::InitializeDaySequence(const FDaySequen
         {
         	if (IsValid(SubSection))
         	{
-        		(*DebugData).FindOrAdd("Actor") = GetFName().ToString();
-        		(*DebugData).FindOrAdd("Local Role") = StaticEnum<ENetRole>()->GetNameStringByValue(GetLocalRole());
-        		(*DebugData).FindOrAdd("Remote Role") = StaticEnum<ENetRole>()->GetNameStringByValue(GetRemoteRole());
+        		(*DebugData).FindOrAdd("Name") = GetPathName(GetOwner() ? GetOwner()->GetOuter() : nullptr);
         		(*DebugData).FindOrAdd("Authority") = HasAuthority() ? "True" : "False";
         		(*DebugData).FindOrAdd("Sequence Name") = SubSection->GetSequence() ? SubSection->GetSequence()->GetFName().ToString() : "None";
         		(*DebugData).FindOrAdd("Mute State") = SubSection->IsActive() ? "Active" : "Muted";
         		(*DebugData).FindOrAdd("Hierarchical Bias") = FString::Printf(TEXT("%d"), SubSection->Parameters.HierarchicalBias);
         	}
         	return DebugData;
+        },
+        [SubSection]()
+        {
+			return IsValid(SubSection) ? SubSection->Parameters.HierarchicalBias : 0;
         }));
 	}
 #endif
@@ -1295,9 +1296,36 @@ float ADaySequenceActor::GetTimeOfDay() const
 
 float ADaySequenceActor::GetApparentTimeOfDay() const
 {
-	float Time = HasStaticTimeOfDay() ? GetStaticTimeOfDay() : GetTimeOfDay();
-	const bool bUseCurve = bUseInterpCurve && DayInterpCurve && !bForceDisableDayInterpCurve;
-	Time = bUseCurve ? DayInterpCurve->FloatCurve.Eval(Time, Time) : Time;
+	using namespace UE::DaySequence;
+
+	// Query both FixedTime and LocalFixedTime channels for Apparent time of day.
+	constexpr EStaticTimeChannel ApparentChannels = EStaticTimeChannel::FixedTime | EStaticTimeChannel::LocalFixedTime;
+	float Time;
+	if (StaticTimeManager && StaticTimeManager->HasStaticTime(ApparentChannels))
+	{
+		Time = StaticTimeManager->GetStaticTime(GetTimeOfDay(), DayLength.ToHours(), ApparentChannels);
+	}
+	else
+	{
+		Time = GetTimeOfDay();
+	}
+	return GetInterpCurveTimeOfDay(Time);
+}
+
+float ADaySequenceActor::GetTargetApparentTimeOfDay() const
+{
+	using namespace UE::DaySequence;
+	
+	constexpr EStaticTimeChannel ApparentChannels = EStaticTimeChannel::FixedTime | EStaticTimeChannel::LocalFixedTime;
+	float Time;
+	if (StaticTimeManager && StaticTimeManager->HasStaticTime(ApparentChannels))
+	{
+		Time = StaticTimeManager->GetTargetStaticTime(GetTimeOfDay(), ApparentChannels);
+	}
+	else
+	{
+		Time = GetTimeOfDay();
+	}
 	return Time;
 }
 
@@ -1340,12 +1368,18 @@ bool ADaySequenceActor::HasStaticTimeOfDay() const
 
 float ADaySequenceActor::GetStaticTimeOfDay() const
 {
-	if (StaticTimeManager && HasStaticTimeOfDay())
-	{
-		return StaticTimeManager->GetStaticTime(GetTimeOfDay(), DayLength.ToHours());
-	}
+	using namespace UE::DaySequence;
 	
-	return std::numeric_limits<float>::lowest();
+	float Time;
+	if (HasStaticTimeOfDay())
+	{
+		Time = StaticTimeManager->GetStaticTime(GetTimeOfDay(), DayLength.ToHours(), EStaticTimeChannel::FixedTime);
+	}
+	else
+	{
+		Time = GetTimeOfDay();
+	}
+	return Time;
 }
 
 void ADaySequenceActor::RegisterStaticTimeContributor(const UE::DaySequence::FStaticTimeContributor& NewContributor) const
@@ -1366,6 +1400,12 @@ void ADaySequenceActor::UnregisterStaticTimeContributor(const UObject* InUserObj
 	}
 	
 	StaticTimeManager->RemoveStaticTimeContributor(InUserObject);
+}
+
+float ADaySequenceActor::GetInterpCurveTimeOfDay(float Time) const
+{
+	const bool bUseCurve = bUseInterpCurve && DayInterpCurve && !bForceDisableDayInterpCurve;
+	return bUseCurve ? DayInterpCurve->FloatCurve.Eval(Time, Time) : Time;
 }
 
 void ADaySequenceActor::RegisterBindingResolveFunction(FMovieSceneSequenceID SequenceID, FGuid Guid, TFunction<bool(TArray<UObject*, TInlineAllocator<1>>&)> InFunction)
@@ -1397,7 +1437,7 @@ void ADaySequenceActor::Play()
 {
 	if (!bRunDayCycle)
 	{
-		UE_LOG(LogDaySequence, Warning, TEXT("Cannot begin/resume playback while bRunDayCycle is false."));
+		UE_LOGF(LogDaySequence, Warning, "Cannot begin/resume playback while bRunDayCycle is false.");
 		return;
 	}
 
@@ -1696,7 +1736,7 @@ void ADaySequenceActor::OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDebug
 {
 	using namespace UE::DaySequence;
 	
-	if (!Canvas || !GEngine || GetNetMode() == NM_DedicatedServer)
+	if (!Canvas || !GEngine || GetNetMode() == NM_DedicatedServer || !HUD || GetWorld() != HUD->GetWorld())
 	{
 		return;
 	}
@@ -1726,6 +1766,37 @@ void ADaySequenceActor::OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDebug
 		auto TransformFunction = [](const TWeakPtr<FDaySequenceDebugEntry>& Entry){ return Entry.Pin()->GetData(); };
 		Algo::TransformIf(InWeakArray, OutSharedArray, TransformPredicate, TransformFunction);
 	};
+
+	class FDebugEntriesLessThan
+	{
+	public:
+
+		bool operator()(const TWeakPtr<FDaySequenceDebugEntry>& LHS, const TWeakPtr<FDaySequenceDebugEntry>& RHS) const
+		{
+			const TSharedPtr<FDaySequenceDebugEntry> PinnedLHS = LHS.Pin();
+			const TSharedPtr<FDaySequenceDebugEntry> PinnedRHS = RHS.Pin();
+
+			if (PinnedLHS && PinnedRHS)
+			{
+				return (PinnedLHS->GetNumericValue ? PinnedLHS->GetNumericValue() : 0) < (PinnedRHS->GetNumericValue ? PinnedRHS->GetNumericValue() : 0);
+			}
+
+			// LHS is expired & RHS is valid, expired elements are always less than valid elements.
+			if (PinnedLHS)
+			{
+				return false;
+			}
+
+			// LHS is valid & RHS is expired, expired elements are always less than valid elements.
+			if (PinnedRHS)
+			{
+				return true;
+			}
+
+			// If both are expired, then we consider the values equal (so LHS is not less than RHS).
+			return false;
+		}
+	};
 	
 	TArray<TSharedPtr<TMap<FString, FString>>> EntriesToDraw;
 	for (TPair<FName, TPair<FDebugEntryArray, FDebugCategoryDrawFunction>>& Category : DebugEntries)
@@ -1737,6 +1808,8 @@ void ADaySequenceActor::OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDebug
 			FDebugEntryArray& Entries = Category.Value.Key;
 			FDebugCategoryDrawFunction& DrawFunction = Category.Value.Value;
 
+			Entries.StableSort(FDebugEntriesLessThan());
+			
 			RemoveStaleEntriesAndGetPinnedArray(Entries, EntriesToDraw);
 
 			DrawFunction(Canvas, EntriesToDraw, Category.Key.ToString());

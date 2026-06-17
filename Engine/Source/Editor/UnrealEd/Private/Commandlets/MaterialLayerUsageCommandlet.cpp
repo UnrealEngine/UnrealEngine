@@ -59,10 +59,10 @@ int32 UMaterialLayerUsageCommandlet::Main(const FString& Params)
 	// Display help
 	if (Switches.Contains("help"))
 	{
-		UE_LOG(LogMaterialLayerUsageCommandlet, Log, TEXT("MaterialLayerUsageCommandlet"));
-		UE_LOG(LogMaterialLayerUsageCommandlet, Log, TEXT("This commandlet searches for all materials using material layers (i.e. materials containing the MaterialExpressionMaterialAttributeLayers node)."));
-		UE_LOG(LogMaterialLayerUsageCommandlet, Log, TEXT(" Optional: -collection=<name>                (You can also specify a collection of assets to narrow down the results e.g. if you maintain a collection that represents the actually used in-game assets)."));
-		UE_LOG(LogMaterialLayerUsageCommandlet, Log, TEXT(" Optional: -materials=<path1>+<path2>        (You can also specify a list of material asset paths separated by a '+' to narrow down the results."));
+		UE_LOGF(LogMaterialLayerUsageCommandlet, Log, "MaterialLayerUsageCommandlet");
+		UE_LOGF(LogMaterialLayerUsageCommandlet, Log, "This commandlet searches for all materials using material layers (i.e. materials containing the MaterialExpressionMaterialAttributeLayers node).");
+		UE_LOGF(LogMaterialLayerUsageCommandlet, Log, " Optional: -collection=<name>                (You can also specify a collection of assets to narrow down the results e.g. if you maintain a collection that represents the actually used in-game assets).");
+		UE_LOGF(LogMaterialLayerUsageCommandlet, Log, " Optional: -materials=<path1>+<path2>        (You can also specify a list of material asset paths separated by a '+' to narrow down the results.");
 		return 0;
 	}
 
@@ -107,7 +107,7 @@ int32 UMaterialLayerUsageCommandlet::Main(const FString& Params)
 		AssetRegistry.GetAssets(Filter, MaterialList);
 	}
 
-	UE_LOG(LogMaterialLayerUsageCommandlet, Log, TEXT("Found %d/%d Materials."), MaterialList.Num(), Filter.SoftObjectPaths.Num());
+	UE_LOGF(LogMaterialLayerUsageCommandlet, Log, "Found %d/%d Materials.", MaterialList.Num(), Filter.SoftObjectPaths.Num());
 
 	// Process -materials= switches separated by a '+'
 	TArray<FString> CmdLineMaterialEntries;
@@ -135,7 +135,7 @@ int32 UMaterialLayerUsageCommandlet::Main(const FString& Params)
 	}
 
 	// Look for materials containing UMaterialExpressionMaterialAttributeLayers nodes
-	UE_LOG(LogMaterialLayerUsageCommandlet, Display, TEXT("%d input materials found."), MaterialList.Num());
+	UE_LOGF(LogMaterialLayerUsageCommandlet, Display, "%d input materials found.", MaterialList.Num());
 
 	TArray<UMaterial*> PositiveMaterials;
 	for (int i = 0; i < MaterialList.Num(); ++i)
@@ -151,18 +151,18 @@ int32 UMaterialLayerUsageCommandlet::Main(const FString& Params)
 		// Report an update message
 		if ((i + 1) % 50 == 0)
 		{
-			UE_LOG(LogMaterialLayerUsageCommandlet, Display, TEXT("Inspected %d/%d materials (%d positives)."), i + 1, MaterialList.Num(), PositiveMaterials.Num());
+			UE_LOGF(LogMaterialLayerUsageCommandlet, Display, "Inspected %d/%d materials (%d positives).", i + 1, MaterialList.Num(), PositiveMaterials.Num());
 		}
 	}
 
 	// Done. Report which materials containing layers were found.
-	UE_LOG(LogMaterialLayerUsageCommandlet, Display, TEXT("The following Materials contain MaterialExpressionMaterialAttributeLayers:"));
+	UE_LOGF(LogMaterialLayerUsageCommandlet, Display, "The following Materials contain MaterialExpressionMaterialAttributeLayers:");
 	for (UMaterial* Material : PositiveMaterials)
 	{
-		UE_LOG(LogMaterialLayerUsageCommandlet, Display, TEXT("%s"), *Material->GetFullName());
+		UE_LOGF(LogMaterialLayerUsageCommandlet, Display, "%ls", *Material->GetFullName());
 	}
 
-	UE_LOG(LogMaterialLayerUsageCommandlet, Display, TEXT("(Total count: %d materials)"), PositiveMaterials.Num());
+	UE_LOGF(LogMaterialLayerUsageCommandlet, Display, "(Total count: %d materials)", PositiveMaterials.Num());
 
 	return 0;
 }

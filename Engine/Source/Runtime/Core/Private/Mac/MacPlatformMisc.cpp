@@ -13,7 +13,9 @@
 #include "Misc/EngineVersion.h"
 #include "Mac/MacMallocZone.h"
 #include "Apple/ApplePlatformSymbolication.h"
+#include "Mac/MacGPUDescriptor.h"
 #include "Mac/MacPlatformCrashContext.h"
+#include "Mac/MacPlatformMiscEx.h"
 #include "GenericPlatform/GenericPlatformDriver.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "HAL/PlatformOutputDevices.h"
@@ -48,6 +50,9 @@
 #include <notify.h>
 #include <uuid/uuid.h>
 #include <spawn.h>
+
+#include "Apple/ScopeAutoreleasePool.h"
+#include "Apple/AppleStringUtils.h"
 #include "Apple/PostAppleSystemHeaders.h"
 
 extern CORE_API bool GIsGPUCrashed;
@@ -171,7 +176,7 @@ static const char* GetClassCode()
 // e.g. 13.2.1
 static void MacPlatformGetOSProductVersion(FString &OutOSVersion)
 {
-	static FString OSVersion = TEXT("");
+	static FString OSVersion;
 	if (OSVersion.IsEmpty())
 	{
 		SIZE_T OSProductVersionStringSize = 0;
@@ -191,7 +196,7 @@ static void MacPlatformGetOSProductVersion(FString &OutOSVersion)
 // e.g. 22D68
 static void MacPlatformGetOSVersion(FString &OutOSBuild)
 {
-	static FString OSBuild = TEXT("");
+	static FString OSBuild;
 	if (OSBuild.IsEmpty())
 	{
 		SIZE_T OSVersionStringSize = 0;
@@ -255,7 +260,7 @@ struct FMacApplicationInfo
 		
 		MacPlatformGetOSVersion(OSBuild);
 
-		OSXVersion = FMacPlatformMisc::GetNSOperatingSystemVersion();
+		OSXVersion = FMacPlatformMiscEx::GetNSOperatingSystemVersion();
 
 		XcodeVersion.majorVersion = XcodeVersion.minorVersion = XcodeVersion.patchVersion = 0;
 
@@ -411,21 +416,21 @@ struct FMacApplicationInfo
 							if (FileData.length > 0)
 							{
 								NSString* NewString = (NSString*)[[[NSString alloc] initWithData:FileData encoding:NSUTF8StringEncoding] autorelease];
-								UE_LOG(LogMac, Error, TEXT("NSLog: %s"), *FString(NewString));
+								UE_LOGF(LogMac, Error, "NSLog: %ls", *FString(NewString));
 							}
 						};
 					}
 				}
 				@catch (NSException* Exc)
 				{
-					UE_LOG(LogMac, Warning, TEXT("Exception redirecting stderr to capture NSLog messages: %s"), *FString([Exc description]));
+					UE_LOGF(LogMac, Warning, "Exception redirecting stderr to capture NSLog messages: %ls", *FString([Exc description]));
 					[StdErrPipe release];
 					StdErrPipe = nil;
 				}
 			}
 			else
 			{
-				UE_LOG(LogMac, Warning, TEXT("Failed to redirect stderr in order to capture NSLog messages."));
+				UE_LOGF(LogMac, Warning, "Failed to redirect stderr in order to capture NSLog messages.");
 				[StdErrPipe release];
 				StdErrPipe = nil;
 			}
@@ -575,12 +580,12 @@ void FMacPlatformMisc::PlatformPreInit()
 	}
 	if (Limit.rlim_cur < OPEN_MAX)
 	{
-		UE_LOG(LogInit, Warning, TEXT("Open files limit too small: %llu, should be at least OPEN_MAX (%llu). rlim_max is %llu, kern.maxfilesperproc is %u. UE may be unstable."), Limit.rlim_cur, OPEN_MAX, Limit.rlim_max, MaxFilesPerProc);
+		UE_LOGF(LogInit, Warning, "Open files limit too small: %llu, should be at least OPEN_MAX (%u). rlim_max is %llu, kern.maxfilesperproc is %u. UE may be unstable.", Limit.rlim_cur, OPEN_MAX, Limit.rlim_max, MaxFilesPerProc);
 	}
 	Result = setrlimit(RLIMIT_NOFILE, &Limit);
 	if (Result != 0)
 	{
-		UE_LOG(LogInit, Warning, TEXT("Failed to change open file limit, UE may be unstable."));
+		UE_LOGF(LogInit, Warning, "Failed to change open file limit, UE may be unstable.");
 	}
 
 	FApplePlatformSymbolication::EnableCoreSymbolication(!FPlatformProcess::IsSandboxedApplication() && IS_PROGRAM);
@@ -588,36 +593,38 @@ void FMacPlatformMisc::PlatformPreInit()
 
 void FMacPlatformMisc::PlatformInit()
 {
-	UE_LOG(LogInit, Log, TEXT("macOS %s (%s)"), *GMacAppInfo.OSVersion, *GMacAppInfo.OSBuild);
-	UE_LOG(LogInit, Log, TEXT("Model: %s"), *GMacAppInfo.MachineModel);
-	UE_LOG(LogInit, Log, TEXT("CPU: %s"), UTF8_TO_TCHAR(GMacAppInfo.MachineCPUString));
+	UE_LOGF(LogInit, Log, "macOS %ls (%ls)", *GMacAppInfo.OSVersion, *GMacAppInfo.OSBuild);
+	UE_LOGF(LogInit, Log, "Model: %ls", *GMacAppInfo.MachineModel);
+	UE_LOGF(LogInit, Log, "CPU: %ls", UTF8_TO_TCHAR(GMacAppInfo.MachineCPUString));
 
 	// At the point, the log system is booted and the log file is likely created and the actual pathname used set. (Until the file is opened for writing, the name is subject to change)
 	FString LogPath = FGenericPlatformOutputDevices::GetAbsoluteLogFilename();
 	FCStringAnsi::Strncpy(GMacAppInfo.AppLogPath, TCHAR_TO_UTF8(*LogPath), PATH_MAX + 1);
 
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-	UE_LOG(LogInit, Log, TEXT("CPU Page size=%i, Cores=%i, HT=%i"), MemoryConstants.PageSize, FPlatformMisc::NumberOfCores(), FPlatformMisc::NumberOfCoresIncludingHyperthreads() );
+	UE_LOGF(LogInit, Log, "CPU Page size=%zu, Cores=%i, HT=%i", MemoryConstants.PageSize, FPlatformMisc::NumberOfCores(), FPlatformMisc::NumberOfCoresIncludingHyperthreads() );
 
 	// Identity.
-	UE_LOG(LogInit, Log, TEXT("Computer: %s"), FPlatformProcess::ComputerName() );
-	UE_LOG(LogInit, Log, TEXT("User: %s"), FPlatformProcess::UserName() );
+	UE_LOGF(LogInit, Log, "Computer: %ls", FPlatformProcess::ComputerName() );
+	UE_LOGF(LogInit, Log, "User: %ls", FPlatformProcess::UserName() );
 
 	// Timer resolution.
-	UE_LOG(LogInit, Log, TEXT("High frequency timer resolution =%f MHz"), 0.000001 / FPlatformTime::GetSecondsPerCycle() );
+	UE_LOGF(LogInit, Log, "High frequency timer resolution =%f MHz", 0.000001 / FPlatformTime::GetSecondsPerCycle() );
 	
-	UE_LOG(LogInit, Log, TEXT("Power Source: %s"), GMacAppInfo.RunningOnBattery ? TEXT(kIOPSBatteryPowerValue) : TEXT(kIOPSACPowerValue) );
+	UE_LOGF(LogInit, Log, "Power Source: %ls", GMacAppInfo.RunningOnBattery ? TEXT(kIOPSBatteryPowerValue) : TEXT(kIOPSACPowerValue) );
 
 #if WITH_EDITOR
 	if (GMacAppInfo.XcodePath.Len())
 	{
-		UE_LOG(LogInit, Log, TEXT("Xcode developer folder path: %s, version %d.%d.%d"), *GMacAppInfo.XcodePath, GMacAppInfo.XcodeVersion.majorVersion, GMacAppInfo.XcodeVersion.minorVersion, GMacAppInfo.XcodeVersion.patchVersion);
+		UE_LOGF(LogInit, Log, "Xcode developer folder path: %ls, version %lld.%lld.%lld", *GMacAppInfo.XcodePath, GMacAppInfo.XcodeVersion.majorVersion, GMacAppInfo.XcodeVersion.minorVersion, GMacAppInfo.XcodeVersion.patchVersion);
 	}
 	else
 	{
-		UE_LOG(LogInit, Log, TEXT("No Xcode installed"));
+		UE_LOGF(LogInit, Log, "No Xcode installed");
 	}
 #endif
+	
+	FApplePlatformMisc::PlatformInit();
 }
 
 void FMacPlatformMisc::PostInitMacAppInfoUpdate()
@@ -640,6 +647,7 @@ void FMacPlatformMisc::PlatformTearDown()
 		[GMacAppInfo.StdErrPipe release];
 	}
 	FPlatformProcess::CeaseBeingFirstInstance();
+	FApplePlatformMisc::PlatformTearDown();
 }
 
 TArray<uint8> FMacPlatformMisc::GetMacAddress()
@@ -652,7 +660,7 @@ TArray<uint8> FMacPlatformMisc::GetMacAddress()
 
 		if (!MatchingDict)
 		{
-			UE_LOG(LogMac, Warning, TEXT("GetMacAddress failed - no Ethernet interfaces"));
+			UE_LOGF(LogMac, Warning, "GetMacAddress failed - no Ethernet interfaces");
 			return Result;
 		}
 
@@ -662,7 +670,7 @@ TArray<uint8> FMacPlatformMisc::GetMacAddress()
 
 		if (!PropertyMatchDict)
 		{
-			UE_LOG(LogMac, Warning, TEXT("GetMacAddress failed - can't create CoreFoundation mutable dictionary!"));
+			UE_LOGF(LogMac, Warning, "GetMacAddress failed - can't create CoreFoundation mutable dictionary!");
 			return Result;
 		}
 
@@ -672,7 +680,7 @@ TArray<uint8> FMacPlatformMisc::GetMacAddress()
 
 		if (IOServiceGetMatchingServices(kIOMainPortDefault, MatchingDict, &InterfaceIterator) != KERN_SUCCESS)
 		{
-			UE_LOG(LogMac, Warning, TEXT("GetMacAddress failed - error getting matching services"));
+			UE_LOGF(LogMac, Warning, "GetMacAddress failed - error getting matching services");
 			return Result;
 		}
 	}
@@ -703,7 +711,7 @@ TArray<uint8> FMacPlatformMisc::GetMacAddress()
 
 void FMacPlatformMisc::RequestExit( bool Force, const TCHAR* CallSite)
 {
-	UE_LOG(LogMac, Log,  TEXT("FPlatformMisc::RequestExit(%i, %s)"), Force,
+	UE_LOGF(LogMac, Log,  "FPlatformMisc::RequestExit(%i, %ls)", Force,
 		CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
 
 	if (!UE::IsGCLocked())
@@ -794,7 +802,7 @@ int32 FMacPlatformMisc::NumberOfCores()
 		
 			if (Result != 0)
 			{
-				UE_LOG(LogMac, Error,  TEXT("sysctlbyname(hw.physicalcpu...) failed with error %d. Defaulting to one core"), Result);
+				UE_LOGF(LogMac, Error,  "sysctlbyname(hw.physicalcpu...) failed with error %d. Defaulting to one core", Result);
 				NumberOfCores = 1;
 			}
 		}
@@ -812,7 +820,7 @@ int32 FMacPlatformMisc::NumberOfCoresIncludingHyperthreads()
 		
 		if (Result != 0)
 		{
-			UE_LOG(LogMac, Error,  TEXT("sysctlbyname(hw.logicalcpu...) failed with error %d. Defaulting to one core"), Result);
+			UE_LOGF(LogMac, Error,  "sysctlbyname(hw.logicalcpu...) failed with error %d. Defaulting to one core", Result);
 			NumberOfCores = 1;
 		}
 	}
@@ -838,7 +846,7 @@ void FMacPlatformMisc::NormalizePath(FStringBuilderBase& InPath)
 }
 
 template<typename T>
-FMacPlatformMisc::FGPUDescriptorCommon<T>::~FGPUDescriptorCommon()
+FMacGPUDescriptorCommon<T>::~FMacGPUDescriptorCommon()
 {
 	[GPUName release];
 	[GPUMetalBundle release];
@@ -847,7 +855,7 @@ FMacPlatformMisc::FGPUDescriptorCommon<T>::~FGPUDescriptorCommon()
 }
 
 template<typename T>
-void FMacPlatformMisc::FGPUDescriptorCommon<T>::CopyFrom(FMacPlatformMisc::FGPUDescriptorCommon<T> const& Other)
+void FMacGPUDescriptorCommon<T>::CopyFrom(FMacGPUDescriptorCommon<T> const& Other)
 {
 	if (this != &Other)
 	{
@@ -877,25 +885,25 @@ void FMacPlatformMisc::FGPUDescriptorCommon<T>::CopyFrom(FMacPlatformMisc::FGPUD
 }
 
 template<typename T>
-FMacPlatformMisc::FGPUDescriptorCommon<T>& FMacPlatformMisc::FGPUDescriptorCommon<T>::operator=(FGPUDescriptorCommon<T> const& Other)
+FMacGPUDescriptorCommon<T>& FMacGPUDescriptorCommon<T>::operator=(FMacGPUDescriptorCommon<T> const& Other)
 {
 	CopyFrom(Other);
 	return *this;
 }
 
 template<typename T>
-TMap<FString, float> FMacPlatformMisc::FGPUDescriptorCommon<T>::GetPerformanceStatistics() const
+TMap<FString, float> FMacGPUDescriptorCommon<T>::GetPerformanceStatistics() const
 {
 	return static_cast<T const*>(this)->GetPerformanceStatisticsImpl();
 }
 
 #if PLATFORM_MAC_X86
-FMacPlatformMisc::FGPUDescriptorX86_64::FGPUDescriptorX86_64(FGPUDescriptorX86_64 const& Other)
+FMacGPUDescriptor::FMacGPUDescriptor(FMacGPUDescriptor const& Other)
 {
 	CopyFrom(Other);
 }
 
-FMacPlatformMisc::FGPUDescriptorX86_64::~FGPUDescriptorX86_64()
+FMacGPUDescriptor::~FMacGPUDescriptor()
 {
 	if (PCIDevice)
 	{
@@ -903,9 +911,9 @@ FMacPlatformMisc::FGPUDescriptorX86_64::~FGPUDescriptorX86_64()
 	}
 }
 
-void FMacPlatformMisc::FGPUDescriptorX86_64::CopyFromImpl(FGPUDescriptorCommon<FMacPlatformMisc::FGPUDescriptorX86_64> const& Other)
+void FMacGPUDescriptor::CopyFromImpl(FMacGPUDescriptorCommon<FMacGPUDescriptor> const& Other)
 {
-	FMacPlatformMisc::FGPUDescriptorX86_64 const& ConcreteOther = static_cast<FMacPlatformMisc::FGPUDescriptorX86_64 const&>(Other);
+	FMacGPUDescriptor const& ConcreteOther = static_cast<FMacGPUDescriptor const&>(Other);
 
 	RegistryID = ConcreteOther.RegistryID;
 
@@ -920,7 +928,7 @@ void FMacPlatformMisc::FGPUDescriptorX86_64::CopyFromImpl(FGPUDescriptorCommon<F
 	PCIDevice = ConcreteOther.PCIDevice;
 }
 
-TMap<FString, float> FMacPlatformMisc::FGPUDescriptorX86_64::GetPerformanceStatisticsImpl() const
+TMap<FString, float> FMacGPUDescriptor::GetPerformanceStatisticsImpl() const
 {
 	SCOPED_AUTORELEASE_POOL;
 
@@ -946,23 +954,23 @@ TMap<FString, float> FMacPlatformMisc::FGPUDescriptorX86_64::GetPerformanceStati
 }
 
 #elif PLATFORM_MAC_ARM64
-FMacPlatformMisc::FGPUDescriptorARM64::FGPUDescriptorARM64(FGPUDescriptorARM64 const& Other)
+FMacGPUDescriptor::FMacGPUDescriptor(FMacGPUDescriptor const& Other)
 {
 	CopyFrom(Other);
 }
 
-FMacPlatformMisc::FGPUDescriptorARM64::~FGPUDescriptorARM64()
+FMacGPUDescriptor::~FMacGPUDescriptor()
 {
 }
 
-void FMacPlatformMisc::FGPUDescriptorARM64::CopyFromImpl(FGPUDescriptorCommon<FMacPlatformMisc::FGPUDescriptorARM64> const& Other)
+void FMacGPUDescriptor::CopyFromImpl(FMacGPUDescriptorCommon<FMacGPUDescriptor> const& Other)
 {
-	FMacPlatformMisc::FGPUDescriptorARM64 const& ConcreteOther = static_cast<FMacPlatformMisc::FGPUDescriptorARM64 const&>(Other);
+	FMacGPUDescriptor const& ConcreteOther = static_cast<FMacGPUDescriptor const&>(Other);
 
 	RegistryID = ConcreteOther.RegistryID;
 }
 
-TMap<FString, float> FMacPlatformMisc::FGPUDescriptorARM64::GetPerformanceStatisticsImpl() const
+TMap<FString, float> FMacGPUDescriptor::GetPerformanceStatisticsImpl() const
 {
 	return TMap<FString, float>();
 }
@@ -975,11 +983,11 @@ TMap<FString, float> FMacPlatformMisc::FGPUDescriptorARM64::GetPerformanceStatis
 class FMacPlatformGPUManager
 {
 	FCriticalSection Mutex;
-	TArray<FMacPlatformMisc::FGPUDescriptor> CurrentGPUs;
-	TArray<FMacPlatformMisc::FGPUDescriptor> UpdatedGPUs;
+	TArray<FMacGPUDescriptor> CurrentGPUs;
+	TArray<FMacGPUDescriptor> UpdatedGPUs;
 	TAtomic<bool> bRequiresUpdate;
 
-	void InitializeDescriptorFromDeviceEntryM(FMacPlatformMisc::FGPUDescriptor& Desc, io_registry_entry_t ServiceEntry, CFMutableDictionaryRef ServiceInfo)
+	void InitializeDescriptorFromDeviceEntryM(FMacGPUDescriptor& Desc, io_registry_entry_t ServiceEntry, CFMutableDictionaryRef ServiceInfo)
 	{
 		static CFStringRef IOMatchCategoryRef	= CFSTR("IOMatchCategory");
 		static CFStringRef IOAcceleratorRef		= CFSTR("IOAccelerator");
@@ -1074,7 +1082,7 @@ class FMacPlatformGPUManager
 	}
 
 #if PLATFORM_MAC_X86
-	void InitializeDescriptorFromDeviceEntry(FMacPlatformMisc::FGPUDescriptor& Desc, io_registry_entry_t ServiceEntry, CFMutableDictionaryRef ServiceInfo)
+	void InitializeDescriptorFromDeviceEntry(FMacGPUDescriptor& Desc, io_registry_entry_t ServiceEntry, CFMutableDictionaryRef ServiceInfo)
 	{
 		IOObjectRetain(ServiceEntry);
 		Desc.PCIDevice = (uint32)ServiceEntry;
@@ -1231,7 +1239,7 @@ public:
 							const char* ClassCodeValue = reinterpret_cast<const char*>(CFDataGetBytePtr(ClassCode));
 							if (!strncasecmp(ClassCodeValue, "sgx", 3))
 							{
-								FMacPlatformMisc::FGPUDescriptor Desc;
+								FMacGPUDescriptor Desc;
 #if PLATFORM_MAC_X86
 								// Default initialized to 0 on ARM64, but initialized here for X86 due to
 								// 4.26.0 compatibility requirements.
@@ -1253,7 +1261,7 @@ public:
 							// GPUs are class-code 0x30000 || 0x38000
 							if (ClassCodeValue && (*ClassCodeValue == 0x30000 || *ClassCodeValue == 0x38000))
 							{
-								FMacPlatformMisc::FGPUDescriptor Desc;
+								FMacGPUDescriptor Desc;
 
 								InitializeDescriptorFromDeviceEntry(Desc, ServiceEntry, ServiceInfo);
 
@@ -1279,7 +1287,7 @@ public:
 		UpdatedGPUs = CurrentGPUs;
 	}
 	
-	TArray<FMacPlatformMisc::FGPUDescriptor> const& GetCurrentGPUs()
+	TArray<FMacGPUDescriptor> const& GetCurrentGPUs()
 	{
 		if (bRequiresUpdate)
 		{
@@ -1322,7 +1330,7 @@ public:
 										{
 											FScopeLock Lock(&Mutex);
 											
-											FMacPlatformMisc::FGPUDescriptor Desc;
+											FMacGPUDescriptor Desc;
 											
                                             InitializeDescriptorFromDeviceEntry(Desc, ServiceEntry, ServiceInfo);
 											
@@ -1354,7 +1362,7 @@ public:
 				FScopeLock Lock(&Mutex);
 				for (int32 i = 0; i < UpdatedGPUs.Num(); i++)
 				{
-					FMacPlatformMisc::FGPUDescriptor& Desc = UpdatedGPUs[i];
+					FMacGPUDescriptor& Desc = UpdatedGPUs[i];
 					if (Desc.RegistryID == DeviceRegistryID)
 					{
 						if (Desc.GPUIndex == GMacExplicitRendererID)
@@ -1367,7 +1375,7 @@ public:
 				}
 				for (int32 i = 0; i < UpdatedGPUs.Num(); i++)
 				{
-					FMacPlatformMisc::FGPUDescriptor& Desc = UpdatedGPUs[i];
+					FMacGPUDescriptor& Desc = UpdatedGPUs[i];
 					Desc.GPUIndex = (uint32)i;
 				}
 				bRequiresUpdate = true;
@@ -1387,7 +1395,7 @@ void FMacPlatformMisc::GPUChangeNotification(uint64_t DeviceRegistryID, EMacGPUN
 	FMacPlatformGPUManager::Get().Notify(DeviceRegistryID, Notification);
 }
 
-TArray<FMacPlatformMisc::FGPUDescriptor> const& FMacPlatformMisc::GetGPUDescriptors()
+TArray<FMacGPUDescriptor> const& FMacPlatformMisc::GetGPUDescriptors()
 {
 	return FMacPlatformGPUManager::Get().GetCurrentGPUs();
 }
@@ -1414,11 +1422,11 @@ FString FMacPlatformMisc::GetPrimaryGPUBrand()
 	static FString PrimaryGPU;
 	if(PrimaryGPU.IsEmpty())
 	{
-		TArray<FMacPlatformMisc::FGPUDescriptor> const& GPUs = GetGPUDescriptors();
+		TArray<FMacGPUDescriptor> const& GPUs = GetGPUDescriptors();
 		
 		if(GPUs.Num() > 1)
 		{
-			for(FMacPlatformMisc::FGPUDescriptor const& GPU : GPUs)
+			for(FMacGPUDescriptor const& GPU : GPUs)
 			{
 				if(!GPU.GPUHeadless && GPU.GPUVendorId != 0x8086)
 				{
@@ -1448,7 +1456,7 @@ FGPUDriverInfo FMacPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescripti
 	if (bVerbose)
 	{
 		// Also report monitor information here, for lack of a better place.
-		UE_LOG(LogMac, Log, TEXT("Attached monitors:"));
+		UE_LOGF(LogMac, Log, "Attached monitors:");
 		int NumMonitors = 0;
 		
 		for (NSScreen* Screen in NSScreen.screens)
@@ -1459,7 +1467,7 @@ FGPUDriverInfo FMacPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescripti
 			NSRect WorkArea = Screen.visibleFrame;
 			NSNumber* Scale = ScreenDescription[NSDeviceResolution];
 			
-			UE_LOG(LogMac, Log, TEXT("Screen: %s, Resolution: %.0fx%.0f, Points: %.0fx%.0f, WorkArea: (%.0f, %.0f) -> (%.0f, %.0f), Scale: %.2f")
+			UE_LOGF(LogMac, Log, "Screen: %ls, Resolution: %.0fx%.0f, Points: %.0fx%.0f, WorkArea: (%.0f, %.0f) -> (%.0f, %.0f), Scale: %.2f"
 				   , Screen.localizedName ? *FString((__bridge CFStringRef)Screen.localizedName) : TEXT("(Unnamed)")
 				   , PixelSize.width, PixelSize.height
 				   , PointSize.width, PointSize.height
@@ -1468,14 +1476,14 @@ FGPUDriverInfo FMacPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescripti
 			NumMonitors++;
 		}
 		
-		UE_LOG(LogMac, Log, TEXT("Found %d attached monitors."), NumMonitors);
+		UE_LOGF(LogMac, Log, "Found %d attached monitors.", NumMonitors);
 	}
 
 	FGPUDriverInfo Info;
 	TArray<FString> NameComponents;
-	TArray<FMacPlatformMisc::FGPUDescriptor> const& GPUs = GetGPUDescriptors();
+	TArray<FMacGPUDescriptor> const& GPUs = GetGPUDescriptors();
 	
-	for(FMacPlatformMisc::FGPUDescriptor const& GPU : GPUs)
+	for(FMacGPUDescriptor const& GPU : GPUs)
 	{
 		NameComponents.Empty();
 		bool bMatchesName = FString(GPU.GPUName).TrimStart().ParseIntoArray(NameComponents, TEXT(" ")) > 0;
@@ -1663,7 +1671,7 @@ FString FMacPlatformMisc::GetOSVersion()
 	return OSVersion;
 }
 
-NSOperatingSystemVersion FMacPlatformMisc::GetNSOperatingSystemVersion()
+NSOperatingSystemVersion FMacPlatformMiscEx::GetNSOperatingSystemVersion()
 {
 	FString OSVersionString;
 	NSOperatingSystemVersion SystemVersion = {};
@@ -1691,7 +1699,7 @@ bool FMacPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& T
 	else
 	{
 		int ErrNo = errno;
-		UE_LOG(LogMac, Warning, TEXT("Unable to statfs('%s'): errno=%d (%s)"), *InPath, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+		UE_LOGF(LogMac, Warning, "Unable to statfs('%ls'): errno=%d (%ls)", *InPath, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 	}
 	return (Err == 0);
 }
@@ -1703,7 +1711,7 @@ bool FMacPlatformMisc::HasSeparateChannelForDebugOutput()
 
 FString FMacPlatformMisc::GetBonjourName()
 {
-	static FString BonjourName = TEXT("");
+	static FString BonjourName;
 	if (BonjourName.IsEmpty())
 	{
 		CFStringRef LocalHostNameRef = SCDynamicStoreCopyLocalHostName(NULL);
@@ -1818,7 +1826,7 @@ bool FMacPlatformMisc::IsRunningOnBattery()
 	return GMacAppInfo.RunningOnBattery;
 }
 
-int32 FMacPlatformMisc::VersionCompare(const NSOperatingSystemVersion& VersionA, const NSOperatingSystemVersion& VersionB)
+int32 FMacPlatformMiscEx::VersionCompare(const NSOperatingSystemVersion& VersionA, const NSOperatingSystemVersion& VersionB)
 {
 	NSInteger ValuesA[3] = { VersionA.majorVersion, VersionA.minorVersion, VersionA.patchVersion };
 	NSInteger ValuesB[3] = { VersionB.majorVersion, VersionB.minorVersion, VersionB.patchVersion };
@@ -1840,7 +1848,7 @@ int32 FMacPlatformMisc::VersionCompare(const NSOperatingSystemVersion& VersionA,
 
 int32 FMacPlatformMisc::MacOSXVersionCompare(uint8 Major, uint8 Minor, uint8 Revision)
 {
-	return VersionCompare(GMacAppInfo.OSXVersion, {Major, Minor, Revision});
+	return FMacPlatformMiscEx::VersionCompare(GMacAppInfo.OSXVersion, {Major, Minor, Revision});
 }
 
 FString FMacPlatformMisc::GetOperatingSystemId()
@@ -1856,7 +1864,7 @@ FString FMacPlatformMisc::GetOperatingSystemId()
 	}
 	else
 	{
-		UE_LOG(LogMac, Warning, TEXT("GetOperatingSystemId() failed"));
+		UE_LOGF(LogMac, Warning, "GetOperatingSystemId() failed");
 	}
 	return Result;
 }
@@ -1868,7 +1876,7 @@ FString FMacPlatformMisc::GetXcodePath()
 
 int32 FMacPlatformMisc::XCodeVersionCompare(uint8 Major, uint8 Minor, uint8 Revision)
 {
-	return VersionCompare(GMacAppInfo.XcodeVersion, {Major, Minor, Revision});
+	return FMacPlatformMiscEx::VersionCompare(GMacAppInfo.XcodeVersion, {Major, Minor, Revision});
 }
 
 bool FMacPlatformMisc::IsSupportedXcodeVersionInstalled()
@@ -1957,7 +1965,7 @@ bool FMacPlatformMisc::IsRunningOnRecommendedMinSpecHardware()
 }
 #endif // WITH_EDITOR
 
-CGDisplayModeRef FMacPlatformMisc::GetSupportedDisplayMode(CGDirectDisplayID DisplayID, uint32 Width, uint32 Height)
+CGDisplayModeRef FMacPlatformMiscEx::GetSupportedDisplayMode(CGDirectDisplayID DisplayID, uint32 Width, uint32 Height)
 {
 	CGDisplayModeRef BestMatchingMode = nullptr;
 	uint32 BestWidth = 0;
@@ -2191,9 +2199,9 @@ void FMacPlatformMisc::SetCrashHandler(void (* CrashHandler)(const FGenericCrash
 		}
 		else
 		{
-			UE_LOG(LogMac, Log,  TEXT("Failed to enable PLCrashReporter: %s"), *FString([Error localizedDescription]) );
+			UE_LOGF(LogMac, Log,  "Failed to enable PLCrashReporter: %ls", *FString([Error localizedDescription]) );
 			
-			UE_LOG(LogMac, Log,  TEXT("Falling back to native signal handlers."));
+			UE_LOGF(LogMac, Log,  "Falling back to native signal handlers.");
 			
 			struct sigaction Action;
 			FMemory::Memzero(&Action, sizeof(struct sigaction));
@@ -2249,7 +2257,11 @@ void FMacCrashContext::GenerateInfoInFolder(char const* const InfoFolder) const
 		char FilePath[PATH_MAX] = {};
 		
 		// generate additional files from providers.
-		DumpAdditionalContext(*FString(CrashInfoFolder));
+		FAdditionalCrashContextParams Params =
+		{
+			.CrashedThreadId = GetCrashedThreadId()
+		};
+		DumpAdditionalContext(*FString(CrashInfoFolder), Params);
 		
 		// generate "minidump" (Apple crash log format)
 		FCStringAnsi::Strncpy(FilePath, CrashInfoFolder, PATH_MAX);
@@ -2393,7 +2405,7 @@ void FMacCrashContext::GenerateInfoInFolder(char const* const InfoFolder) const
 	}
 }
 
-void FMacCrashContext::GenerateCrashInfoAndLaunchReporter() const
+void FMacCrashContext::GenerateInfoAndLaunchCrashReporter(bool IsCrash /* false means ensure */) const
 {
 	// Prevent CrashReportClient from spawning another CrashReportClient.
 	bool bCanRunCrashReportClient = FCString::Stristr( *(GMacAppInfo.ExecutableName), TEXT( "CrashReportClient" ) ) == nullptr;
@@ -2426,7 +2438,8 @@ void FMacCrashContext::GenerateCrashInfoAndLaunchReporter() const
 		bSendUsageData = false;
 	}
 
-	const bool bUnattended = GMacAppInfo.bIsUnattended || IsRunningDedicatedServer();
+	// A non-interactive ensure is unattended: gate it on the Bug Reports opt-out, matching Windows/Unix.
+	const bool bUnattended = GMacAppInfo.bIsUnattended || (!IsCrash && !IsInteractiveEnsureMode()) || IsRunningDedicatedServer();
 	if (bUnattended && !bSendUnattendedBugReports)
 	{
 		bCanRunCrashReportClient = false;
@@ -2435,7 +2448,7 @@ void FMacCrashContext::GenerateCrashInfoAndLaunchReporter() const
 	if(bCanRunCrashReportClient)
 	{
 		// create a crash-specific directory
-		FString CrashInfoFolder = FString::Printf(TEXT("%s/CrashReport-UE-%s-pid-%d-%s"), UTF8_TO_TCHAR(GMacAppInfo.CrashReportPath), UTF8_TO_TCHAR(GMacAppInfo.AppNameUTF8), (int32)getpid(), *GMacAppInfo.RunUUID.ToString());
+		FString CrashInfoFolder = FString::Printf(TEXT("%s/%s-UE-%s-pid-%d-%s"), UTF8_TO_TCHAR(GMacAppInfo.CrashReportPath), IsCrash ? TEXT("CrashReport") : TEXT("EnsureReport"), UTF8_TO_TCHAR(GMacAppInfo.AppNameUTF8), (int32)getpid(), *GMacAppInfo.RunUUID.ToString());
 
 		// Do not inline this! The lifetime of this object needs to extend over the usage of Argv in posix_spawn() call below.
 		auto CrashInfoFolderUTF8 = TStringConversion<FTCHARToUTF8_Convert>(*CrashInfoFolder);
@@ -2453,17 +2466,31 @@ void FMacCrashContext::GenerateCrashInfoAndLaunchReporter() const
 		Argv[Argc++] = "CrashReportClient";
 		Argv[Argc++] = CrashInfoFolderUTF8.Get();
 
-		if (bImplicitSend)
+		if (IsCrash)
 		{
-			Argv[Argc++] = "-Unattended";
-			Argv[Argc++] = "-ImplicitSend";
+			if (bImplicitSend)
+			{
+				Argv[Argc++] = "-Unattended";
+				Argv[Argc++] = "-ImplicitSend";
+			}
+			else if(GMacAppInfo.bIsUnattended)
+			{
+				Argv[Argc++] ="-Unattended";
+			}
+			else
+			{
+				if (!bSendUsageData)
+				{
+					Argv[Argc++] = "-NoAnalytics";
+				}
+			}
 		}
-		else if(GMacAppInfo.bIsUnattended)
+		else	/* ensure */
 		{
-			Argv[Argc++] ="-Unattended";
-		}
-		else
-		{
+			if (!IsInteractiveEnsureMode())
+			{
+				Argv[Argc++] = "-Unattended";
+			}
 			if (!bSendUsageData)
 			{
 				Argv[Argc++] = "-NoAnalytics";
@@ -2477,11 +2504,11 @@ void FMacCrashContext::GenerateCrashInfoAndLaunchReporter() const
 		stat(GMacAppInfo.CrashReportClient, &Stat);
 		if (!S_ISREG(Stat.st_mode))
 		{
-			UE_LOG(LogMac, Error, TEXT("Unable to locate CrashReporterClient: %s"), UTF8_TO_TCHAR(GMacAppInfo.CrashReportClient));
+			UE_LOGF(LogMac, Error, "Unable to locate CrashReporterClient: %ls", UTF8_TO_TCHAR(GMacAppInfo.CrashReportClient));
 		}
 		else if ((Stat.st_mode & S_IXUSR) == 0)
 		{
-			UE_LOG(LogMac, Error, TEXT("Unable to execute CrashReporterClient, please run: chmod u+x %s"), UTF8_TO_TCHAR(GMacAppInfo.CrashReportClient));
+			UE_LOGF(LogMac, Error, "Unable to execute CrashReporterClient, please run: chmod u+x %ls", UTF8_TO_TCHAR(GMacAppInfo.CrashReportClient));
 		}
 		else
 		{
@@ -2506,102 +2533,46 @@ void FMacCrashContext::GenerateCrashInfoAndLaunchReporter() const
 
 			if (Status != 0)
 			{
-				UE_LOG(LogMac, Error, TEXT("FMacPlatformMisc::GenerateCrashInfoAndLaunchReporter: posix_spawn() failed (%d, %s)"), Status, UTF8_TO_TCHAR(strerror(Status)));
+				UE_LOGF(LogMac, Error, "FMacPlatformMisc::GenerateCrashInfoAndLaunchReporter: posix_spawn() failed (%d, %ls)", Status, UTF8_TO_TCHAR(strerror(Status)));
 			}
 		}
 	}
 
-	// Sandboxed applications re-raise the signal to trampoline into the system crash reporter as suppressing it may fall foul of Apple's Mac App Store rules.
-	// @todo Submit an application to the MAS & see whether Apple's reviewers highlight our crash reporting or trampolining to the system reporter.
-	if(GMacAppInfo.bIsSandboxed)
+	if(IsCrash)
 	{
-		struct sigaction Action;
-		FMemory::Memzero(&Action, sizeof(struct sigaction));
-		Action.sa_handler = SIG_DFL;
-		sigemptyset(&Action.sa_mask);
-		sigaction(SIGQUIT, &Action, NULL);
-		sigaction(SIGILL, &Action, NULL);
-		sigaction(SIGEMT, &Action, NULL);
-		sigaction(SIGFPE, &Action, NULL);
-		sigaction(SIGBUS, &Action, NULL);
-		sigaction(SIGSEGV, &Action, NULL);
-		sigaction(SIGSYS, &Action, NULL);
-		sigaction(SIGABRT, &Action, NULL);
-		sigaction(SIGTRAP, &Action, NULL);
+		// Sandboxed applications re-raise the signal to trampoline into the system crash reporter as suppressing it may fall foul of Apple's Mac App Store rules.
+		// @todo Submit an application to the MAS & see whether Apple's reviewers highlight our crash reporting or trampolining to the system reporter.
+		if (GMacAppInfo.bIsSandboxed)
+		{
+			struct sigaction Action;
+			FMemory::Memzero(&Action, sizeof(struct sigaction));
+			Action.sa_handler = SIG_DFL;
+			sigemptyset(&Action.sa_mask);
+			sigaction(SIGQUIT, &Action, NULL);
+			sigaction(SIGILL, &Action, NULL);
+			sigaction(SIGEMT, &Action, NULL);
+			sigaction(SIGFPE, &Action, NULL);
+			sigaction(SIGBUS, &Action, NULL);
+			sigaction(SIGSEGV, &Action, NULL);
+			sigaction(SIGSYS, &Action, NULL);
+			sigaction(SIGABRT, &Action, NULL);
+			sigaction(SIGTRAP, &Action, NULL);
+			
+			raise(Signal);
+		}
 		
-		raise(Signal);
-	}
-	
-	_Exit(1);
+		_Exit(1);
+	} 
+}
+
+void FMacCrashContext::GenerateCrashInfoAndLaunchReporter() const
+{
+	GenerateInfoAndLaunchCrashReporter(true);
 }
 
 void FMacCrashContext::GenerateEnsureInfoAndLaunchReporter() const
 {
-	// Prevent CrashReportClient from spawning another CrashReportClient.
-	bool bCanRunCrashReportClient = FCString::Stristr( *(GMacAppInfo.ExecutableName), TEXT( "CrashReportClient" ) ) == nullptr;
-	
-	bool bSendUnattendedBugReports = true;
-	if (GConfig)
-	{
-		GConfig->GetBool(TEXT("/Script/UnrealEd.CrashReportsPrivacySettings"), TEXT("bSendUnattendedBugReports"), bSendUnattendedBugReports, GEditorSettingsIni);
-	}
-
-	bool bSendUsageData = true;
-	if (GConfig)
-	{
-		GConfig->GetBool(TEXT("/Script/UnrealEd.AnalyticsPrivacySettings"), TEXT("bSendUsageData"), bSendUsageData, GEditorSettingsIni);
-	}
-
-	// NOTE: A blueprint-only game packaged from a vanilla engine downloaded from Epic Game Store isn't considered a 'Licensee' version because the engine was built by Epic.
-	//       There is no way at the moment do distinguish this case properly.
-	if (BuildSettings::IsLicenseeVersion() && !UE_EDITOR)
-	{
-		// do not send unattended reports in licensees' builds except for the editor, where it is governed by the above setting
-		bSendUnattendedBugReports = false;
-		bSendUsageData = false;
-	}
-
-	const bool bUnattended = GMacAppInfo.bIsUnattended || !IsInteractiveEnsureMode() || IsRunningDedicatedServer();
-	if (bUnattended && !bSendUnattendedBugReports)
-	{
-		bCanRunCrashReportClient = false;
-	}
-
-	if(bCanRunCrashReportClient)
-	{
-		SCOPED_AUTORELEASE_POOL;
-		
-		// Write the PLCrashReporter report to the expected location
-		NSData* CrashReport = [FMacApplicationInfo::CrashReporter generateLiveReport];
-		[CrashReport writeToFile:[NSString stringWithUTF8String:GMacAppInfo.PLCrashReportPath] atomically:YES];
-
-		// Use a slightly different output folder name to not conflict with a subequent crash
-		const FGuid Guid = FGuid::NewGuid();
-		FString GameName = FApp::GetProjectName();
-		FString EnsureLogFolder = FString(GMacAppInfo.CrashReportPath) / FString::Printf(TEXT("EnsureReport-%s-%s"), *GameName, *Guid.ToString(EGuidFormats::Digits));
-		
-		CaptureAllThreadContext(0);
-		GenerateInfoInFolder(TCHAR_TO_UTF8(*EnsureLogFolder));
-		
-		FString Arguments;
-		if (IsInteractiveEnsureMode())
-		{
-			Arguments = FString::Printf(TEXT("\"%s/\""), *EnsureLogFolder);
-		}
-		else
-		{
-			Arguments = FString::Printf(TEXT("\"%s/\" -Unattended"), *EnsureLogFolder);
-		}
-
-		// If the editor setting has been disabled to not send analytics extend this to the CRC
-		if (!bSendUsageData)
-		{
-			Arguments += TEXT(" -NoAnalytics");
-		}
-
-		FString ReportClient = FPaths::ConvertRelativePathToFull(FPlatformProcess::GenerateApplicationPath(TEXT("CrashReportClient"), EBuildConfiguration::Development));
-		FPlatformProcess::ExecProcess(*ReportClient, *Arguments, nullptr, nullptr, nullptr);
-	}
+	GenerateInfoAndLaunchCrashReporter(false);
 }
 
 static FString AllThreadContexts;
@@ -2771,16 +2742,16 @@ bool FMacPlatformMisc::HasPlatformFeature(const TCHAR* FeatureName)
                 void* DLLHandle = FPlatformProcess::GetDllHandle(TEXT("/System/Library/Frameworks/Metal.framework/Metal"));
                 if (DLLHandle)
                 {
-                    TArray<FMacPlatformMisc::FGPUDescriptor> const& GPUs = FPlatformMisc::GetGPUDescriptors();
+                    TArray<FMacGPUDescriptor> const& GPUs = FPlatformMisc::GetGPUDescriptors();
                     
                     if (GPUs.Num() > 0)
                     {
-                        for (FMacPlatformMisc::FGPUDescriptor const& GPU : GPUs)
+                        for (FMacGPUDescriptor const& GPU : GPUs)
                         {
                             NSString* GPUName = [GPU.GPUName length] > 0 ? GPU.GPUName : @"Unnamed GPU";
                             NSString* GPUMetalBundle = [GPU.GPUMetalBundle length] > 0 ? GPU.GPUMetalBundle : @"null";
                             
-                            UE_LOG(LogMac, Display, TEXT("Checking GPU: %s (MetalBundle: %s)"), *FString(GPUName), *FString(GPUMetalBundle));
+                            UE_LOGF(LogMac, Display, "Checking GPU: %ls (MetalBundle: %ls)", *FString(GPUName), *FString(GPUMetalBundle));
 
                             if ([GPU.GPUMetalBundle length] > 0)
                             {
@@ -2791,19 +2762,19 @@ bool FMacPlatformMisc::HasPlatformFeature(const TCHAR* FeatureName)
                     }
                     else
                     {
-                        UE_LOG(LogMac, Error, TEXT("No GPUs found!"));
+                        UE_LOGF(LogMac, Error, "No GPUs found!");
                     }
                     
                     FPlatformProcess::FreeDllHandle(DLLHandle);
                 }
                 else
                 {
-                    UE_LOG(LogMac, Error, TEXT("Could not get handle to Metal.Framework"));
+                    UE_LOGF(LogMac, Error, "Could not get handle to Metal.Framework");
                 }
             }
             else
             {
-                UE_LOG(LogMac, Error, TEXT("No MetalRHI Module"));
+                UE_LOGF(LogMac, Error, "No MetalRHI Module");
             }
         }
         
@@ -2939,10 +2910,10 @@ void FMacPlatformMisc::UpdateDriverMonitorStatistics(int32 DeviceIndex)
 {
 	if (DeviceIndex >= 0)
 	{
-		TArray<FMacPlatformMisc::FGPUDescriptor> const& GPUs = FPlatformMisc::GetGPUDescriptors();
+		TArray<FMacGPUDescriptor> const& GPUs = FPlatformMisc::GetGPUDescriptors();
 		if (DeviceIndex < GPUs.Num())
 		{
-			FMacPlatformMisc::FGPUDescriptor const& GPU = GPUs[DeviceIndex];
+			FMacGPUDescriptor const& GPU = GPUs[DeviceIndex];
 			TMap<FString, float> Stats = GPU.GetPerformanceStatistics();
 			
 			float DeviceUtil = GetMacGPUStat<float>(Stats, TEXT("Device Utilization %"));

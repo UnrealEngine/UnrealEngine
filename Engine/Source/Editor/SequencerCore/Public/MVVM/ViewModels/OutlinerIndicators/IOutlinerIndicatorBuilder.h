@@ -34,7 +34,7 @@ public:
 public:
 
 	/** Virtual destructor. */
-	virtual ~IOutlinerIndicatorBuilder() { }
+	virtual ~IOutlinerIndicatorBuilder() = default;
 
 };
 

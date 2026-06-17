@@ -141,7 +141,7 @@ TArray<FString> UCurveBase::CreateCurveFromCSVString(const FString& InString)
 
 	if (Rows.Num() == 0)
 	{
-		OutProblems.Add(FString(TEXT("No data.")));
+		OutProblems.Add(FString("No data."));
 		return OutProblems;
 	}
 
@@ -203,7 +203,7 @@ void UCurveBase::ImportFromJSONString(const FString& InString, TArray<FString>& 
 	}
 
 	const TSharedRef<FJsonObject> BackupJSONObject = MakeShared<FJsonObject>();
-	if (!FJsonObjectConverter::UStructToJsonAttributes(GetClass(), this, BackupJSONObject->Values))
+	if (!FJsonObjectConverter::UStructToJsonAttributes(GetClass(), this, BackupJSONObject))
 	{
 		OutProblems.Add(FString::Printf(TEXT("Failed to backup existing data before import.")));
 		return;
@@ -225,7 +225,7 @@ FString UCurveBase::ExportAsJSONString() const
 {
 	FString Result;
 	const TSharedRef<FJsonObject> JSONObject = MakeShared<FJsonObject>();
-	if (FJsonObjectConverter::UStructToJsonAttributes(GetClass(), this, JSONObject->Values, 0, CPF_Deprecated | CPF_Transient))
+	if (FJsonObjectConverter::UStructToJsonAttributes(GetClass(), this, JSONObject, 0, CPF_Deprecated | CPF_Transient))
 	{
 		const TSharedRef<TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>> JsonWriter = TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&Result);
 		FJsonSerializer::Serialize(JSONObject, JsonWriter);
@@ -237,14 +237,6 @@ FString UCurveBase::ExportAsJSONString() const
  *****************************************************************************/
 
 #if WITH_EDITORONLY_DATA
-
-void UCurveBase::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UCurveBase::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	if (AssetImportData)

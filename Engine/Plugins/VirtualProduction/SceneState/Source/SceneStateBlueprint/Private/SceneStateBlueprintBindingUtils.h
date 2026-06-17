@@ -20,6 +20,14 @@ template<typename BaseStructT> struct TInstancedStruct;
 namespace UE::SceneState::Graph
 {
 	/**
+	 * Finds the state node with id that matches the given struct id.
+	 * @param InBlueprint the blueprint to look into
+	 * @param InStructId the struct id to look for
+	 * @return the found state node matching the given struct id, or null if not found
+	 */
+	USceneStateMachineStateNode* FindStateMatchingId(const USceneStateBlueprint& InBlueprint, const FGuid& InStructId);
+
+	/**
 	 * Gathers the Binding Descs for a State Node
 	 * @param InStateNode the state to find binding descs for
 	 * @param OutBindingDescs the returned binding descs
@@ -32,6 +40,9 @@ namespace UE::SceneState::Graph
 
 	/** Creates the Binding Struct Desc for the Parameters in the given State Machine Graph */
 	FSceneStateBindingDesc CreateBindingDesc(const USceneStateMachineGraph& InGraph);
+
+	/** Creates the Binding Struct Desc for the Parameters in the given State Node */
+	FSceneStateBindingDesc CreateBindingDesc(const USceneStateMachineStateNode& InStateNode);
 
 	/** Creates the Binding Struct Desc for the Parameters in the given Transition Node */
 	FSceneStateBindingDesc CreateBindingDesc(const USceneStateMachineTransitionNode& InTransitionNode);

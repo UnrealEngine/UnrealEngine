@@ -7,6 +7,8 @@
 #include "ISourceControlModule.h"
 #include "Misc/ConfigCacheIni.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
+#include "SourceControlCVars.h"
+#include "SourceControlProviders.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -30,15 +32,14 @@ FOnClicked SSourceControlControls::OnRestoreAsLatestClicked;
 
 static bool DisplaySyncStatus()
 {
-	bool bDisplaySourceControlSyncStatus = false;
-	GConfig->GetBool(TEXT("SourceControlSettings"), TEXT("DisplaySourceControlSyncStatus"), bDisplaySourceControlSyncStatus, GEditorIni);
+	const bool bDisplaySourceControlSyncStatus = SourceControlCVars::CVarSourceControlDisplaySyncStatus.GetValueOnAnyThread();
 
 	if (bDisplaySourceControlSyncStatus)
 	{
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 		if (SourceControlModule.IsEnabled() &&
 			SourceControlModule.GetProvider().IsAvailable() &&
-			SourceControlModule.GetProvider().IsAtLatestRevision().IsSet()) // Only providers that implement IsAtLatestRevision are supported.
+			SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
 		{
 			return true;
 		}
@@ -49,15 +50,14 @@ static bool DisplaySyncStatus()
 
 static bool DisplayCheckInStatus()
 {
-	bool bDisplaySourceControlCheckInStatus = false;
-	GConfig->GetBool(TEXT("SourceControlSettings"), TEXT("DisplaySourceControlCheckInStatus"), bDisplaySourceControlCheckInStatus, GEditorIni);
+	const bool bDisplaySourceControlCheckInStatus = SourceControlCVars::CVarSourceControlDisplayCheckInStatus.GetValueOnAnyThread();
 
 	if (bDisplaySourceControlCheckInStatus)
 	{
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 		if (SourceControlModule.IsEnabled() &&
 			SourceControlModule.GetProvider().IsAvailable() &&
-			SourceControlModule.GetProvider().GetNumLocalChanges().IsSet()) // Only providers that implement GetNumLocalChanges are supported.
+			SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
 		{
 			return true;
 		}
@@ -86,12 +86,11 @@ void SSourceControlControls::Construct(const FArguments& InArgs)
 	[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot() // Check In Changes Button
-		.VAlign(VAlign_Center)
 		.Padding(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
 		.AutoWidth()
 		[
 			SNew(SButton)
-			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton"))
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 			.ToolTipText_Static(&SSourceControlControls::GetSourceControlCheckInStatusToolTipText)
 			.Visibility_Static(&SSourceControlControls::GetSourceControlCheckInStatusVisibility)
 			.IsEnabled_Static(&SSourceControlControls::IsSourceControlCheckInEnabled)
@@ -118,12 +117,11 @@ void SSourceControlControls::Construct(const FArguments& InArgs)
 			.OnClicked_Static(&SSourceControlControls::OnSourceControlCheckInChangesClicked)
 		]
 		+ SHorizontalBox::Slot() // Restore as Latest button
-		.VAlign(VAlign_Center)
 		.Padding(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
 		.AutoWidth()
 		[
 			SNew(SButton)
-			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton"))
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 			.ToolTipText_Static(&SSourceControlControls::GetSourceControlRestoreAsLatestToolTipText)
 			.Visibility_Static(&SSourceControlControls::GetSourceControlRestoreAsLatestVisibility)
 			.IsEnabled_Static(&SSourceControlControls::IsSourceControlRestoreAsLatestEnabled)
@@ -150,7 +148,6 @@ void SSourceControlControls::Construct(const FArguments& InArgs)
 			.OnClicked_Static(&SSourceControlControls::OnSourceControlRestoreAsLatestClicked)
 		]
 		+SHorizontalBox::Slot() // Check In Kebab Combo button
-		.VAlign(VAlign_Center)
 		.AutoWidth()
 		[
 			SNew(SComboButton)
@@ -161,7 +158,6 @@ void SSourceControlControls::Construct(const FArguments& InArgs)
 			.OnGetMenuContent(InArgs._OnGenerateKebabMenu)
 		]
 		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
 		.AutoWidth()
 		[
 			SNew(SSeparator)
@@ -170,11 +166,10 @@ void SSourceControlControls::Construct(const FArguments& InArgs)
 			.Orientation(EOrientation::Orient_Vertical)
 		]
 		+ SHorizontalBox::Slot() // Sync Latest Button
-		.VAlign(VAlign_Center)
 		.AutoWidth()
 		[
 			SNew(SButton)
-			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton"))
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 			.ToolTipText_Static(&SSourceControlControls::GetSourceControlSyncStatusToolTipText)
 			.Visibility_Static(&SSourceControlControls::GetSourceControlSyncStatusVisibility)
 			.IsEnabled_Static(&SSourceControlControls::IsSourceControlSyncEnabled)
@@ -201,7 +196,6 @@ void SSourceControlControls::Construct(const FArguments& InArgs)
 			.OnClicked_Static(&SSourceControlControls::OnSourceControlSyncClicked)
 		]
 		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
 		.AutoWidth()
 		[
 			SNew(SSeparator)
@@ -224,13 +218,13 @@ int32 SSourceControlControls::GetNumConflictsUpcoming()
 
 /** Sync Status */
 
-bool SSourceControlControls::IsAtLatestRevision()
+bool SSourceControlControls::HasSourceControlChangesToSync()
 {
 	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 	return SourceControlModule.IsEnabled() &&
 		SourceControlModule.GetProvider().IsAvailable() &&
-		SourceControlModule.GetProvider().IsAtLatestRevision().IsSet() &&
-		SourceControlModule.GetProvider().IsAtLatestRevision().GetValue();
+		SourceControlModule.GetProvider().HasChangesToSync().IsSet() &&
+		SourceControlModule.GetProvider().HasChangesToSync().GetValue();
 }
 
 bool SSourceControlControls::IsSourceControlSyncEnabled()
@@ -246,11 +240,6 @@ bool SSourceControlControls::IsSourceControlSyncEnabled()
 	}
 
 	return false;
-}
-
-bool SSourceControlControls::HasSourceControlChangesToSync()
-{
-	return !IsAtLatestRevision();
 }
 
 EVisibility SSourceControlControls::GetSourceControlSyncStatusVisibility()
@@ -301,18 +290,18 @@ FText SSourceControlControls::GetSourceControlSyncStatusToolTipText()
 {
 	if (GetNumConflictsRemaining() > 0)
 	{
-		return LOCTEXT("SyncLatestButtonNotAtHeadTooltipTextConflict", "Some of your local changes conflict with the latest snapshot of the project. Click here to review these conflicts.");
+		return LOCTEXT("SyncLatestButtonNotAtHeadTooltipTextConflict", "Some of your local changes are still in conflict. Click here to review these conflicts.");
 	}
 	if (GetNumConflictsUpcoming() > 0)
 	{
-		return LOCTEXT("SyncLatestButtonNotAtHeadTooltipTextConflictUpcoming", "Some of your local changes conflict with later snapshots on the project. Sync Latest or Check-in Changes to review and address these issues.");
+		return LOCTEXT("SyncLatestButtonNotAtHeadTooltipTextConflictUpcoming", "Some of your local changes conflict with later revisions on the project. Sync Latest or Check In Changes to review and address these issues.");
 	}
 	if (HasSourceControlChangesToSync())
 	{
-		return LOCTEXT("SyncLatestButtonNotAtHeadTooltipText", "Sync to the latest Snapshot for this project");
+		return LOCTEXT("SyncLatestButtonNotAtHeadTooltipText", "Sync to the latest revision for this project.");
 	}
 
-	return LOCTEXT("SyncLatestButtonAtHeadTooltipText", "Currently at the latest Snapshot for this project");
+	return LOCTEXT("SyncLatestButtonAtHeadTooltipText", "Currently at the latest revision for this project.");
 }
 
 const FSlateBrush* SSourceControlControls::GetSourceControlSyncStatusIcon()
@@ -360,17 +349,18 @@ FReply SSourceControlControls::OnSourceControlSyncClicked()
 
 /** Check-in Status */
 
-int SSourceControlControls::GetNumLocalChanges()
+bool SSourceControlControls::HasSourceControlChangesToCheckIn()
 {
 	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
-	if (SourceControlModule.IsEnabled() &&
-		SourceControlModule.GetProvider().IsAvailable() &&
-		SourceControlModule.GetProvider().GetNumLocalChanges().IsSet())
+	if (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable())
 	{
-		return SourceControlModule.GetProvider().GetNumLocalChanges().GetValue();
+		TOptional<bool> Result = SourceControlModule.GetProvider().HasChangesToCheckIn();
+		if (Result.IsSet())
+		{
+			return Result.GetValue();
+		}
 	}
-
-	return 0;
+	return false;
 }
 
 bool SSourceControlControls::IsSourceControlCheckInEnabled()
@@ -386,11 +376,6 @@ bool SSourceControlControls::IsSourceControlCheckInEnabled()
 	}
 
 	return false;
-}
-
-bool SSourceControlControls::HasSourceControlChangesToCheckIn()
-{
-	return (GetNumLocalChanges() > 0);
 }
 
 EVisibility SSourceControlControls::GetSourceControlCheckInStatusVisibility()
@@ -431,7 +416,7 @@ FText SSourceControlControls::GetSourceControlCheckInStatusText()
 {
 	if (HasSourceControlChangesToCheckIn())
 	{
-		return LOCTEXT("CheckInButtonChangesText", "Check-in Changes");
+		return LOCTEXT("CheckInButtonChangesText", "Check In Changes");
 	}
 
 	return LOCTEXT("CheckInButtonNoChangesText", "No Changes");
@@ -441,18 +426,18 @@ FText SSourceControlControls::GetSourceControlCheckInStatusToolTipText()
 {
 	if (GetNumConflictsRemaining() > 0)
 	{
-		return LOCTEXT("CheckInButtonChangesTooltipTextConflict", "Some of your local changes conflict with the latest snapshot of the project. Click here to review these conflicts.");
+		return LOCTEXT("CheckInButtonChangesTooltipTextConflict", "Some of your local changes are still in conflict. Click here to review these conflicts.");
 	}
 	if (GetNumConflictsUpcoming() > 0)
 	{
-		return LOCTEXT("CheckInButtonChangesTooltipTextConflictUpcoming", "Some of your local changes conflict with later snapshots on the project. Sync Latest or Check-in Changes to review and address these issues.");
+		return LOCTEXT("CheckInButtonChangesTooltipTextConflictUpcoming", "Some of your local changes conflict with later revisions on the project. Sync Latest or Check In Changes to review and address these issues.");
 	}
 	if (HasSourceControlChangesToCheckIn())
 	{
-		return FText::Format(LOCTEXT("CheckInButtonChangesTooltipText", "Check-in {0} change(s) to this project"), GetNumLocalChanges());
+		return LOCTEXT("CheckInButtonChangesTooltipText", "Check in change(s) to this project.");
 	}
 
-	return LOCTEXT("CheckInButtonNoChangesTooltipText", "No Changes to check in for this project");
+	return LOCTEXT("CheckInButtonNoChangesTooltipText", "No changes to check in for this project.");
 }
 
 const FSlateBrush* SSourceControlControls::GetSourceControlCheckInStatusIcon()
@@ -534,19 +519,42 @@ FText SSourceControlControls::GetSourceControlRestoreAsLatestText()
 
 FText SSourceControlControls::GetSourceControlRestoreAsLatestToolTipText()
 {
-	return LOCTEXT("RestoreAsLatestTooltipText", "Restore this snapshot to be the latest version of the project for all team members.");
+	if (GetNumConflictsRemaining() > 0)
+	{
+		return LOCTEXT("RestoreAsLatestTooltipTextConflict", "Some of your local changes are still in conflict. Click here to review these conflicts.");
+	}
+	
+	return LOCTEXT("RestoreAsLatestTooltipText", "Restore this revision to be the latest version of the project for all team members.");
 }
 
 const FSlateBrush* SSourceControlControls::GetSourceControlRestoreAsLatestStatusIcon()
 {
-	return FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.Promote");
+	static const FSlateBrush* ConflictBrush = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.Conflict");
+	static const FSlateBrush* PromoteBrush = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.Promote");
+
+	if (GetNumConflictsRemaining() > 0)
+	{
+		return ConflictBrush;
+	}
+
+	return PromoteBrush;
 }
 
 FReply SSourceControlControls::OnSourceControlRestoreAsLatestClicked()
 {
-	if (OnRestoreAsLatestClicked.IsBound())
+	if (GetNumConflictsRemaining() > 0)
 	{
-		OnRestoreAsLatestClicked.Execute();
+		if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusConflictResolution")))
+		{
+			CObj->AsCommand()->Execute(/*Args=*/TArray<FString>(), /*InWorld=*/nullptr, *GLog);
+		}
+	}
+	else
+	{
+		if (OnRestoreAsLatestClicked.IsBound())
+		{
+			OnRestoreAsLatestClicked.Execute();
+		}
 	}
 
 	return FReply::Handled();

@@ -8,13 +8,13 @@
 
 UViewportCameraSpeedMouseWheelInteraction::UViewportCameraSpeedMouseWheelInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::CameraTranslate;
-	InteractionName = TEXT("Camera Speed");
+	InteractionName	= TEXT("Mouse Wheel Camera Speed");
+	Groups = { UE::Editor::ViewportInteractions::CameraFly };
 
 	// Set camera speed using mouse wheel
 	UMouseWheelInputBehavior* MouseWheelInputBehavior = NewObject<UMouseWheelModifierInputBehavior>();
 	MouseWheelInputBehavior->Initialize(this);
-	MouseWheelInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_HIGH_PRIORITY);
+	MouseWheelInputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
 
 	RegisterInputBehavior(MouseWheelInputBehavior);
 }
@@ -39,7 +39,7 @@ void UViewportCameraSpeedMouseWheelInteraction::OnMouseWheelScrollUp(const FInpu
 		}
 	}
 
-	UE::Editor::ViewportInteractions::LOG(TEXT("INCREASE CAMERA SPEED"));
+	UE_LOGF(LogITFViewportInteractions, Verbose, "INCREASE CAMERA SPEED");
 	UpdateCameraSpeed(0.1f);
 }
 
@@ -58,7 +58,7 @@ void UViewportCameraSpeedMouseWheelInteraction::OnMouseWheelScrollDown(const FIn
 		}
 	}
 
-	UE::Editor::ViewportInteractions::LOG(TEXT("DECREASE CAMERA SPEED"));
+	UE_LOGF(LogITFViewportInteractions, Verbose, "DECREASE CAMERA SPEED");
 	UpdateCameraSpeed(-0.1f);
 }
 

@@ -4,10 +4,14 @@
 #include "Framework/Commands/Commands.h"
 #include "Insights/ITimingViewExtender.h"
 #include "Insights/ViewModels/TimingEventsTrack.h"
-#include "MassInsightsAnalysis/Model/MassInsights.h"
 #include "Templates/SharedPointer.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+namespace UE::Mass::Trace
+{
+struct FRegion;
+}
 
 namespace MassInsightsUI
 {
@@ -68,7 +72,7 @@ public:
 	virtual void SetFilterConfigurator(TSharedPtr<UE::Insights::FFilterConfigurator> InFilterConfigurator) override;
 
 protected:
-	bool FindRegionEvent(const FTimingEventSearchParameters& InParameters, TFunctionRef<void(double, double, uint32, const MassInsightsAnalysis::FMassInsights&)> InFoundPredicate) const;
+	bool FindRegionEvent(const FTimingEventSearchParameters& InParameters, TFunctionRef<void(double, double, uint32, const UE::Mass::Trace::FRegion&)> InFoundPredicate) const;
 
 private:
 	TSharedPtr<UE::Insights::FFilterConfigurator> FilterConfigurator;

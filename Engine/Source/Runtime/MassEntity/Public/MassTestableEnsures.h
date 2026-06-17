@@ -1,11 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
 #pragma once
-
-#ifdef WITH_AITESTSUITE
-#include "TestableEnsures.h"
-#else
-#define testableEnsureMsgf ensureMsgf
-#define testableCheckf checkf
-#define testableCheckfReturn(InExpression, ReturnValue, InFormat, ... ) checkf(InExpression, InFormat, ##__VA_ARGS__)
-#endif 
+// HEADER_UNIT_SKIP - Deprecated
+#include "Misc/CoreMiscDefines.h"
+UE_DEPRECATED_HEADER(5.8, "MassTestableEnsures.h has moved to the MassCore module and been renamed to Mass/TestableEnsures.h. "
+    "Include Mass/TestableEnsures.h from MassCore and add a MassCore dependency to your .Build.cs.")
+#include "Mass/TestableEnsures.h"

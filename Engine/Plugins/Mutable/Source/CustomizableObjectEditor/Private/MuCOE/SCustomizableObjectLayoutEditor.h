@@ -250,4 +250,6 @@ private:
 	EVisibility AutoBlocksMergeStrategyVisibility() const;
 	EVisibility FixedStrategyOptionsVisibility() const;
 	EVisibility WarningOptionsVisibility() const;
+	
+	const static int32 MaxPossibleGridSize = 128;
 };

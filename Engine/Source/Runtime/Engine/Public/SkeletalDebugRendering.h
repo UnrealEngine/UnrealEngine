@@ -46,6 +46,12 @@ public:
 	FLinearColor SelectedBoneColor;
 	FLinearColor ParentOfSelectedBoneColor;
 	FBoneAxisDrawConfig AxisConfig;
+	
+	/** 
+	 * For methods that draw multiple bones, draws local rotation axes for all when set to true.
+	 * For methods that draw a single bone this option has no effect.
+	 */
+	bool bDrawAllLocalRotationAxes = false;
 };
 
 namespace SkeletalDebugRendering

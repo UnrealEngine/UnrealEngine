@@ -105,13 +105,13 @@ bool FWebMMovieStreamer::StartNextMovie()
 		}
 		else
 		{
-			UE_LOG(LogWebMMoviePlayer, Error, TEXT("Movie '%s' not found."), *MoviePath);
-			
+			UE_LOGF(LogWebMMoviePlayer, Error, "Movie '%ls' not found.", *MoviePath);
+
 			MovieName = FString();
 			return false;
 		}
 
-		UE_LOG(LogWebMMoviePlayer, Log, TEXT("Starting '%s'"), *MoviePath);
+		UE_LOGF(LogWebMMoviePlayer, Log, "Starting '%ls'", *MoviePath);
 
 		if (!Container->Open(MoviePath))
 		{
@@ -141,7 +141,7 @@ bool FWebMMovieStreamer::StartNextMovie()
 	}
 	else
 	{
-		UE_LOG(LogWebMMoviePlayer, Log, TEXT("No Movie to start."));
+		UE_LOGF(LogWebMMoviePlayer, Log, "No Movie to start.");
 		return false;
 	}
 }
@@ -269,7 +269,7 @@ bool FWebMMovieStreamer::DisplayFrames(float InDeltaTime)
 bool FWebMMovieStreamer::SendAudio(float InDeltaTime)
 {
 	// Just send all available audio for processing
-	
+
 	TSharedPtr<IMediaAudioSample, ESPMode::ThreadSafe> AudioSample;
 	TRange<FTimespan> TimeRange(FTimespan::Zero(), FTimespan::MaxValue());
 	bool bFoundSample = Samples->FetchAudio(TimeRange, AudioSample);
@@ -289,8 +289,8 @@ bool FWebMMovieStreamer::ReadMoreFrames()
 {
 	FTimespan ReadBufferLength = FTimespan::FromSeconds(1.0 / 30.0);
 
-	TArray<TSharedPtr<FWebMFrame>> AudioFrames;
-	TArray<TSharedPtr<FWebMFrame>> VideoFrames;
+	TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>> AudioFrames;
+	TArray<TSharedPtr<FWebMFrame, ESPMode::ThreadSafe>> VideoFrames;
 
 	Container->ReadFrames(ReadBufferLength, AudioFrames, VideoFrames);
 
@@ -327,7 +327,7 @@ void FWebMMovieStreamer::AddAudioSampleFromDecodingThread(TSharedRef<FWebMMediaA
 
 void FWebMMovieStreamer::HandleApplicationWillEnterBackground()
 {
-	UE_LOG(LogWebMMoviePlayer, Log, TEXT("FWebMMovieStreamer::HandleApplicationWillEnterBackground, pausing - we were %s"), bPaused ? TEXT("paused") : TEXT("not paused"));
+	UE_LOGF(LogWebMMoviePlayer, Log, "FWebMMovieStreamer::HandleApplicationWillEnterBackground, pausing - we were %ls", bPaused ? TEXT("paused") : TEXT("not paused"));
 
 	if (!bPaused)
 	{
@@ -339,7 +339,7 @@ void FWebMMovieStreamer::HandleApplicationWillEnterBackground()
 
 void FWebMMovieStreamer::HandleApplicationHasEnteredForeground()
 {
-	UE_LOG(LogWebMMoviePlayer, Log, TEXT("FWebMMovieStreamer::HandleApplicationHasEnteredForeground, unpausing - we were %s"), bPaused ? TEXT("paused") : TEXT("not paused"));
+	UE_LOGF(LogWebMMoviePlayer, Log, "FWebMMovieStreamer::HandleApplicationHasEnteredForeground, unpausing - we were %ls", bPaused ? TEXT("paused") : TEXT("not paused"));
 
 	if (bPaused)
 	{
@@ -348,7 +348,7 @@ void FWebMMovieStreamer::HandleApplicationHasEnteredForeground()
 		StartTime += TimeSpentInBackground;
 		AudioBackend->Pause(false);
 		bPaused = false;
-		UE_LOG(LogWebMMoviePlayer, Log, TEXT("Spent %f seconds in background, adjusting start time from %f to %f"), TimeSpentInBackground, PrevStartTimeForLog, StartTime);
+		UE_LOGF(LogWebMMoviePlayer, Log, "Spent %f seconds in background, adjusting start time from %f to %f", TimeSpentInBackground, PrevStartTimeForLog, StartTime);
 	}
 }
 

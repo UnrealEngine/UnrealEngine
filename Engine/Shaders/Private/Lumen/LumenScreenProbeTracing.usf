@@ -48,6 +48,7 @@ float NumThicknessStepsToDetermineCertainty;
 uint MinimumTracingThreadOccupancy;
 uint SkipFoliageHits;
 uint SkipHairHits;
+uint SkipUnlitHits;
 uint bSupportsHairScreenTraces;
 float BiasForTracesFromHairPixels;
 #ifdef ScreenProbeTraceScreenTexturesCS
@@ -102,28 +103,16 @@ void ScreenProbeTraceScreenTexturesCS(
 				return;
 			}
 
-			float NormalBias = 0;
+			float3 TranslatedRayOrigin = TranslatedWorldPosition;
+			ApplyScreenSpaceRayBias(TranslatedRayOrigin, ScreenProbeNormal, ScreenUV, SceneDepth);
 
-			// Bias along the normal to avoid self-intersecting camera facing scene depth texels
-			// HZB traversal uses point filtering, so scene depth texels stick out from the plane they are representing
-			{
-				float2 CornerScreenUV = ScreenUV + .5f * View.BufferSizeAndInvSize.zw;
-				float2 CornerScreenPosition = (CornerScreenUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
-				float3 CornerTranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(CornerScreenPosition, SceneDepth), SceneDepth, 1), View.ScreenToTranslatedWorld).xyz;
-
-				// Project texel corner onto normal
-				NormalBias = abs(dot(CornerTranslatedWorldPosition - TranslatedWorldPosition, ScreenProbeNormal)) * 2;
-			}
-
-			float3 TranslatedRayOrigin = TranslatedWorldPosition + NormalBias * ScreenProbeNormal;
 			if (GetScreenProbeIsHair(ScreenProbeAtlasCoord))
 			{
 				TranslatedRayOrigin += BiasForTracesFromHairPixels * RayWorldDirection;
 			}
 
-			float4 RayStartClip = mul(float4(TranslatedRayOrigin, 1.0f), View.TranslatedWorldToClip);
-
 			// Skip screen traces if the normal bias pushed our starting point off-screen, as TraceScreen() doesn't handle this
+			float4 RayStartClip = mul(float4(TranslatedRayOrigin, 1.0f), View.TranslatedWorldToClip);
 			if (any(RayStartClip.xy < -RayStartClip.w) || any(RayStartClip.xy > RayStartClip.w))
 			{
 				return;
@@ -135,7 +124,7 @@ void ScreenProbeTraceScreenTexturesCS(
 				bool bValidRadianceCacheCoverage = false;
 				#if RADIANCE_CACHE
 				{
-					FRadianceCacheCoverage Coverage = GetRadianceCacheCoverage(TranslatedWorldPosition - DFHackToFloat(PrimaryView.PreViewTranslation), RayWorldDirection, 0);
+					FRadianceCacheCoverage Coverage = GetRadianceCacheCoverage(TranslatedWorldPosition, RayWorldDirection, 0);
 					if (Coverage.bValid)
 					{
 						TraceDistance = min(TraceDistance, Coverage.MinTraceDistanceBeforeInterpolation);
@@ -322,12 +311,21 @@ void ScreenProbeTraceScreenTexturesCS(
 						bHit = abs(HistoryDeviceZ - PrevDeviceZ) < HistoryDepthTestRelativeThickness * lerp(.5f, 2.0f, Noise);
 					}
 
-					if (bHit && (SkipFoliageHits > 0 || SkipHairHits > 0))
+					if (bHit && (SkipFoliageHits != 0 || SkipHairHits != 0 || SkipUnlitHits != 0))
 					{
 						FLumenMaterialData LumenMaterial = ReadMaterialDataFromSceneTextures(HitScreenUV * View.BufferSizeAndInvSize.xy, HitScreenUV);
-						const bool bSkipFoliage = LumenMaterial.bHasBackfaceDiffuse && SkipFoliageHits > 0;
-						const bool bSkipHair = IsHair(LumenMaterial) && SkipHairHits > 0;
-						if (bSkipFoliage || bSkipHair)
+
+						if (LumenMaterial.bHasBackfaceDiffuse && SkipFoliageHits != 0)
+						{
+							bHit = false;
+						}
+
+						if (IsHair(LumenMaterial) && SkipHairHits != 0)
+						{
+							bHit = false;
+						}
+
+						if (!LumenMaterial.bIsValid && SkipUnlitHits != 0)
 						{
 							bHit = false;
 						}
@@ -651,7 +649,6 @@ void TraceMeshSDFs(
 			float DistanceFromViewpoint = GetDistanceToCameraFromViewVector(DFHackToFloat(PrimaryView.WorldCameraOrigin) - WorldPosition);
 			float DistanceFade = saturate(6 * DistanceFromViewpoint / CardTraceEndDistanceFromCamera - 5);
 
-			float CoverageForFog = saturate(1.0 - Transparency);	// LUMEN_TODO single evaluation for now even if we can hit translucent hair above.
 			Transparency = lerp(Transparency, 1, DistanceFade);
 
 			if (Transparency < InterleavedGradientNoise(TraceBufferCoord + 0.5f, 0))
@@ -665,10 +662,9 @@ void TraceMeshSDFs(
 				Lighting += GetSkylightLeaking(RayWorldDirection, OpaqueHitDistance);
 				Lighting *= View.PreExposure;
 
-				if (SampleHeightFog > 0)
+				if (SampleHeightFogOnGI > 0)
 				{
-					float3 OriginToCollider = RayWorldDirection * OpaqueHitDistance;
-					Lighting.rgb = GetFogOnLuminance(Lighting.rgb, CoverageForFog, SamplePosition, RayWorldDirection, OpaqueHitDistance);
+					Lighting.rgb = GetFogOnLuminance(Lighting.rgb, SamplePosition, RayWorldDirection, OpaqueHitDistance, bHit);
 				}
 
 				#if DEBUG_VISUALIZE_TRACE_TYPES
@@ -726,6 +722,7 @@ void TraceVoxels(
 	uint2 TraceBufferCoord = GetTraceBufferCoord(ScreenProbeAtlasCoord, TraceTexelCoord);
 
 	float TraceHitDistance = DecodeProbeRayDistance(RWTraceHit[TraceBufferCoord]).HitDistance;
+	float TraceHitDistanceForSpatialFiltering = TraceHitDistance;
 
 	{
 		float2 ScreenUV = GetScreenUVFromScreenProbePosition(ScreenProbeScreenPosition);
@@ -735,7 +732,6 @@ void TraceVoxels(
 
 		{
 			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
-			float3 WorldPosition = TranslatedWorldPosition - DFHackToFloat(PrimaryView.PreViewTranslation);
 
 			float3 RayWorldDirection = 0;
 			float TraceDistance = MaxTraceDistance;
@@ -758,7 +754,7 @@ void TraceVoxels(
 			FRadianceCacheCoverage Coverage;
 			Coverage.bValid = false;
 #if RADIANCE_CACHE
-			Coverage = GetRadianceCacheCoverage(WorldPosition, RayWorldDirection, 0);
+			Coverage = GetRadianceCacheCoverage(TranslatedWorldPosition, RayWorldDirection, 0);
 
 			if (Coverage.bValid)
 			{
@@ -812,76 +808,66 @@ void TraceVoxels(
 			}
 			#endif
 
-			float TraceHitDistanceForSkyLeaking = TraceHitDistance;
-
 			if (TraceResult.Transparency <= .5f)
 			{
 				// Self intersection from grazing angle traces causes noise that can't be removed by the spatial filter
 				#define USE_VOXEL_TRACE_HIT_DISTANCE 0
 				#if USE_VOXEL_TRACE_HIT_DISTANCE
-					TraceHitDistance = TraceResult.OpaqueHitDistance;
+					TraceHitDistanceForSpatialFiltering = TraceResult.OpaqueHitDistance;
 				#else
-					TraceHitDistance = TraceDistance;
+					TraceHitDistanceForSpatialFiltering = TraceDistance;
 				#endif
 
-				TraceHitDistanceForSkyLeaking = TraceResult.OpaqueHitDistance;
+				TraceHitDistance = TraceResult.OpaqueHitDistance;
 				bHit = true;
 			}
-
-			float CoverageForFog = bHit ? 1.0f - TraceResult.Transparency : 0.0f;
 
 #if RADIANCE_CACHE
 			if (Coverage.bValid)
 			{
-				if (TraceResult.Transparency > .5f)
-				{
-					// We don't store depth of Radiance Cache hits
-					TraceHitDistance = MaxTraceDistance;
-					TraceHitDistanceForSkyLeaking = MaxTraceDistance;
-				}
+				float TransparencyBeforeRadianceCache = TraceResult.Transparency;
+				// Extra AO, Skylight Leaking and fogging need hit distances further than what screen probes trace
+				float RadianceCacheHitDistance = TraceHitDistance;
+				SampleRadianceCacheAndApply(Coverage, TranslatedWorldPosition, RayWorldDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceResult.Lighting, TraceResult.Transparency, RadianceCacheHitDistance);
 
-				#if SCREEN_PROBE_EXTRA_AO
-					// AO may need hit distances further than what screen probes trace
-					SampleRadianceCacheAndApply(Coverage, WorldPosition, RayWorldDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceResult.Lighting, TraceResult.Transparency, TraceHitDistance);
-				#else
-					SampleRadianceCacheAndApply(Coverage, WorldPosition, RayWorldDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceResult.Lighting, TraceResult.Transparency);
-				#endif
+				if (TransparencyBeforeRadianceCache > 0.0f)
+				{
+					TraceHitDistance = TraceHitDistanceForSpatialFiltering = RadianceCacheHitDistance;
+				}
 			}
 			else
 #endif
 			{
 				if (TraceResult.Transparency > .5f)
 				{
-					TraceHitDistance = MaxTraceDistance;
-					TraceHitDistanceForSkyLeaking = MaxTraceDistance;
+					TraceHitDistance = TraceHitDistanceForSpatialFiltering = MaxTraceDistance;
 				}
 
 				ApplySkylightToTraceResult(RayWorldDirection, TraceResult);
-
-				if (TraceHitDistance >= GetProbeMaxHitDistance())
-				{
-					TraceHitDistance = MaxTraceDistance;
-				}
 			}
 
-			TraceResult.Lighting += GetSkylightLeaking(RayWorldDirection, TraceHitDistanceForSkyLeaking);
+			TraceResult.Lighting += GetSkylightLeaking(RayWorldDirection, TraceHitDistance);
 
 			TraceResult.Lighting *= View.PreExposure;
 
-			if (SampleHeightFog > 0)
+			if (SampleHeightFogOnGI > 0)
 			{
-				float3 OriginToCollider = RayWorldDirection * TraceHitDistance;
-				TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, CoverageForFog, TranslatedWorldPosition, RayWorldDirection, TraceHitDistance);
+				TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TranslatedWorldPosition, RayWorldDirection, TraceHitDistance, bHit);
 			}
 
 			#if DEBUG_VISUALIZE_TRACE_TYPES
 				RWTraceRadiance[TraceBufferCoord] = float3(0, 0, .5f) * View.PreExposure;
 			#else
-				RWTraceRadiance[TraceBufferCoord] = TraceResult.Lighting;
+				RWTraceRadiance[TraceBufferCoord] = QuantizeForFloatRenderTarget(TraceResult.Lighting, int3(TraceBufferCoord, View.StateFrameIndexMod8));
 			#endif
 		}
 
-		WriteTraceHit(TraceBufferCoord, TraceHitDistance, bHit, false, /*bReachedRadianceCache*/ false);
+		if (TraceHitDistanceForSpatialFiltering >= GetProbeMaxHitDistance())
+		{
+			TraceHitDistanceForSpatialFiltering = MaxTraceDistance;
+		}
+
+		WriteTraceHit(TraceBufferCoord, TraceHitDistanceForSpatialFiltering, bHit, false, /*bReachedRadianceCache*/ false);
 	}
 }
 

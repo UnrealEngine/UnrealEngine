@@ -6,6 +6,12 @@
 #include "ARTrackable.h"
 #include "AppleARKitTrackable.generated.h"
 
+#if PLATFORM_IOS
+
+@protocol MTLTexture;
+
+#endif
+
 class UAppleARKitEnvironmentCaptureProbeTexture;
 
 UCLASS(NotBlueprintType)

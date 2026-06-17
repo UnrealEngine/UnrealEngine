@@ -40,7 +40,7 @@ class FJacobianSolverBase
 {
 public:
 	UE_API FJacobianSolverBase();
-	virtual ~FJacobianSolverBase() {};
+	virtual ~FJacobianSolverBase() = default;
 
 	void SetPostProcessDelegateForIteration(FPostProcessDelegateForIteration InDelegate)
 	{

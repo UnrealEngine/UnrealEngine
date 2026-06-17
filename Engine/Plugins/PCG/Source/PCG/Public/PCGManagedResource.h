@@ -10,6 +10,10 @@
 #include "ISMPartition/ISMComponentDescriptor.h"
 #include "Animation/AnimBank.h"
 
+#if WITH_EDITOR
+#include "WorldPartition/WorldPartitionHandle.h"
+#endif
+
 #include "PCGManagedResource.generated.h"
 
 #define UE_API PCG_API
@@ -18,6 +22,56 @@ class UActorComponent;
 class UInstancedSkinnedMeshComponent;
 class UInstancedStaticMeshComponent;
 class USplineMeshComponent;
+struct FPCGDataCollection;
+struct FPCGTaggedData;
+
+struct FPCGMoveResourceParams
+{
+	/** Class of the object that needs to be created as part of moving the resources. */
+	UClass* TemplateTargetClass = nullptr;
+	/** Target object to move resources to. Can be null, in which case we'll create one from the TemplateTargetClass. */
+	UObject* Target = nullptr;
+	/** Additional validation object owner. */
+	const UObject* ExpectedPreviousOwner = nullptr;
+	/** Conjunction of tags required to move a resource to the target. */
+	TArray<FName> RequiredTags;
+	/** Disjunction of tags that would disqualify moving a resource to the target. */
+	TArray<FName> ExcludedTags;
+	/** If there is generated data on the source objects, it will be moved using the same requirements, into the target collection. */
+	FPCGDataCollection* TargetDataCollection = nullptr;
+	/** Controls whether the created target should be 'attached' to the original object. */
+	bool bAttachToParent = false;
+	/** Name Override, can be left empty. */
+	FName DefaultName = NAME_None;
+
+	template<typename ObjectType>
+	TSubclassOf<ObjectType> GetTemplateClass() const
+	{
+		if (TemplateTargetClass && TemplateTargetClass->IsChildOf(ObjectType::StaticClass()))
+		{
+			return TSubclassOf<ObjectType>(TemplateTargetClass);
+		}
+		else
+		{
+			return nullptr;
+		}
+	}
+
+	template<typename ObjectType>
+	ObjectType* GetTarget() const
+	{
+		return Cast<ObjectType>(Target);
+	}
+
+	template<typename ObjectType>
+	const ObjectType* GetExpectedPreviousOwner() const
+	{
+		return Cast<ObjectType>(ExpectedPreviousOwner);
+	}
+
+	bool Accepts(const UObject* InObject) const;
+	bool Accepts(const FPCGTaggedData& InData) const;
+};
 
 /** 
 * This class is used to hold resources and their mechanism to delete them on demand.
@@ -46,14 +100,13 @@ public:
 	virtual bool ReleaseOnTeardown() const { return false; }
 
 	/** Marks the resources as being kept and changed through generation */
-	virtual void MarkAsUsed() { ensure(CanBeUsed()); bIsMarkedUnused = false; }
+	UE_API virtual void MarkAsUsed();
 	/** Marks the resource as being reused as-is during the generation */
 	virtual void MarkAsReused() { bIsMarkedUnused = false; }
 	bool IsMarkedUnused() const { return bIsMarkedUnused; }
 
-	/** Move the given resource to a new actor. Return true if it has succeeded */
-	virtual bool MoveResourceToNewActor(AActor* NewActor) { return false; };
-	virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner) { return MoveResourceToNewActor(NewActor); }
+	/** Moves a part or the full resource contents to another target as dictated by the params. Returns true if it has succeeded. */
+	UE_API virtual bool MoveResource(const FPCGMoveResourceParams& Params);
 
 	static UE_API bool DebugForcePurgeAllResourcesOnGenerate();
 
@@ -91,6 +144,29 @@ protected:
 	UPROPERTY(Transient)
 	bool bIsPreview = false;
 #endif
+
+	// Deprecated calls section
+public:
+	/** Move the given resource to a new actor. Return true if it has succeeded */
+	UE_DEPRECATED(5.8, "Implement or use MoveResource instead.")
+	virtual bool MoveResourceToNewActor(AActor* NewActor) { return false; };
+
+	UE_DEPRECATED(5.8, "Implement or use MoveResource instead.")
+	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner);
+};
+
+struct FPCGManagedActorLoadingScope
+{
+	FPCGManagedActorLoadingScope();
+	FPCGManagedActorLoadingScope(bool bInShouldLoadActors);
+	virtual ~FPCGManagedActorLoadingScope() = default;
+
+	void AddResources(IPCGGraphExecutionSource* InExecutionSource, const TArray<UPCGManagedResource*>& InManagedResources);
+
+#if WITH_EDITOR
+	TSet<FWorldPartitionReference> LoadedActors;
+	bool bShouldLoadActors;
+#endif
 };
 
 UCLASS(MinimalAPI, BlueprintType)
@@ -107,7 +183,7 @@ public:
 	//~Begin UPCGManagedResource interface
 	UE_API virtual bool Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
 	UE_API virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
-	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor) override;
+	UE_API virtual bool MoveResource(const FPCGMoveResourceParams& Params) override;
 	UE_API virtual void MarkAsUsed() override;
 	UE_API virtual void MarkAsReused() override;
 
@@ -116,6 +192,9 @@ public:
 #if WITH_EDITOR
 	UE_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;
 #endif
+
+	UE_DEPRECATED(5.8, "Use MoveResource instead.")
+	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor) override;
 	//~End UPCGManagedResource interface
 
 	const TArray<TSoftObjectPtr<AActor>>& GetConstGeneratedActors() const { return GeneratedActorsArray; }
@@ -151,12 +230,15 @@ public:
 	//~Begin UPCGManagedResource interface
 	UE_API virtual void MarkAsUsed() override;
 	UE_API virtual void MarkAsReused() override;
-	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner) override;
+	UE_API virtual bool MoveResource(const FPCGMoveResourceParams& Params) override;
 	UE_API virtual bool IsManaging(const UObject* InObject) const override;
 
 #if WITH_EDITOR
 	UE_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;
 #endif
+
+	UE_DEPRECATED(5.8, "Implement or use MoveResource instead.")
+	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner) override;
 	//~End UPCGManagedResource interface
 
 public:
@@ -300,6 +382,12 @@ public:
 	FPCGCrc GetDataCrc() const { return DataCrc; }
 	void SetDataCrc(const FPCGCrc& InDataCrc) { DataCrc = InDataCrc; }
 
+	void SetCrcReuseCount(int32 InCount) { CrcReuseCount = InCount; }
+	int32 GetCrcReuseCount() const { return CrcReuseCount; }
+
+	UE_API void SetDataCrcReuseCount(int32 InCount) { DataCrcReuseCount = InCount; }
+	UE_API int32 GetDataCrcReuseCount() const { return DataCrcReuseCount; }
+
 	UE_DEPRECATED(5.6, "Use GetSettingsCrc instead")
 	uint64 GetSettingsUID() const { return -1; }
 	
@@ -324,6 +412,12 @@ protected:
 	
 	UPROPERTY()
 	FPCGCrc DataCrc;
+
+	UPROPERTY()
+	int32 CrcReuseCount = INDEX_NONE;
+
+	UPROPERTY()
+	int32 DataCrcReuseCount = INDEX_NONE;
 };
 
 UCLASS(MinimalAPI, BlueprintType)
@@ -381,7 +475,12 @@ class UPCGManagedSplineMeshComponent : public UPCGManagedComponent
 	GENERATED_BODY()
 
 public:
+	//~Begin UObject interface
+	UE_API virtual void PostLoad() override;
+	//~End UObject interface
+
 	//~Begin UPCGManagedComponents interface
+	UE_API virtual void ForgetComponent() override;
 	virtual void ResetComponent() override { /* Does nothing, but implementation is required to support reuse. */ }
 	virtual bool SupportsComponentReset() const override { return true; }
 	//~End UPCGManagedComponents interface
@@ -413,6 +512,14 @@ protected:
 
 	UPROPERTY()
 	FPCGCrc SettingsCrc;
+	
+private:
+	USplineMeshComponent* CacheAndGetComponent() const;
+	
+	UPROPERTY(Transient)
+	mutable TWeakObjectPtr<USplineMeshComponent> CachedGeneratedComponent;
+
+	mutable PCG::FSharedLock CachedLock;
 };
 
 #undef UE_API

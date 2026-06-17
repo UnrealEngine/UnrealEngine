@@ -3,42 +3,12 @@
 //
 
 #include "ResonanceAudioReverbPluginPresetFactory.h"
-#include "ResonanceAudioConstants.h"
+#include "AssetTypeCategories.h"
 #include "ResonanceAudioReverb.h"
 
 #include "AudioAnalytics.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ResonanceAudioReverbPluginPresetFactory)
-
-FText FAssetTypeActions_ResonanceAudioReverbPluginPreset::GetName() const
-{
-	return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_ResonanceAudioReverbPluginPreset", "Resonance Audio Reverb Settings");
-}
-
-FColor FAssetTypeActions_ResonanceAudioReverbPluginPreset::GetTypeColor() const
-{
-	return ResonanceAudio::ASSET_COLOR;
-}
-
-UClass* FAssetTypeActions_ResonanceAudioReverbPluginPreset::GetSupportedClass() const
-{
-	return UResonanceAudioReverbPluginPreset::StaticClass();
-}
-
-uint32 FAssetTypeActions_ResonanceAudioReverbPluginPreset::GetCategories()
-{
-	return EAssetTypeCategories::Sounds;
-}
-
-const TArray<FText>& FAssetTypeActions_ResonanceAudioReverbPluginPreset::GetSubMenus() const
-{
-	static const TArray<FText> SubMenus
-	{
-		NSLOCTEXT("AssetTypeActions", "AssetTypeActions_AssetSoundResonanceSubMenu", "Resonance")
-	};
-
-	return SubMenus;
-}
 
 UResonanceAudioReverbPluginPresetFactory::UResonanceAudioReverbPluginPresetFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

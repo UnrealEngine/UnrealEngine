@@ -64,7 +64,7 @@ struct FMovieSceneCaptureBase : TSharedFromThis<FMovieSceneCaptureBase>
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FCaptureStateStopped, bool);
 
-	virtual ~FMovieSceneCaptureBase() {}
+	virtual ~FMovieSceneCaptureBase() = default;
 	virtual void OnCaptureStarted() {}
 	UE_API virtual void OnCaptureFinished(bool bSuccess);
 	virtual UWorld* GetWorld() const { return nullptr; }

@@ -5,6 +5,7 @@
 #include "GenericPlatform/ICursor.h"
 #include "Math/IntRect.h"
 #include "Math/IntVector.h"
+#include "Mac/MacSystemIncludes.h"
 
 @class FCocoaWindow;
 

@@ -29,7 +29,7 @@ public:
 
 	/**
 	 * Adds a set of files to the processor. This should only be called once per job, otherwise duplicate data may be added.
-	 * Only graph-related output data is added.
+	 * Both graph and preset output data is supported.
 	 */
 	void AddFiles(const FMoviePipelineOutputData& InRenderOutputData);
 
@@ -76,6 +76,20 @@ private:
 
 	/** Group all pipeline output data by shot (and additionally extension within each shot) for three categories: images, frame-templated images, and movies. */
 	void GroupFilesByShot(
+		FMoviePipelineOutputData& InPipelineOutputData,
+		TArray<TMap<FString, TArray<FString>>>& InImagesGroupedByShot,
+		TArray<TMap<FString, TArray<FString>>>& InFrameTemplateImagesGroupedByShot,
+		TArray<TMap<FString, TArray<FString>>>& InVideosGroupedByShot) const;
+
+	/** Helper that implements graph-based logic for GroupFilesByShot(). */
+	void GroupFilesByShot_Graph(
+		FMoviePipelineOutputData& InPipelineOutputData,
+		TArray<TMap<FString, TArray<FString>>>& InImagesGroupedByShot,
+		TArray<TMap<FString, TArray<FString>>>& InFrameTemplateImagesGroupedByShot,
+		TArray<TMap<FString, TArray<FString>>>& InVideosGroupedByShot) const;
+
+	/** Helper that implements preset-based logic for GroupFilesByShot(). */
+	void GroupFilesByShot_Preset(
 		FMoviePipelineOutputData& InPipelineOutputData,
 		TArray<TMap<FString, TArray<FString>>>& InImagesGroupedByShot,
 		TArray<TMap<FString, TArray<FString>>>& InFrameTemplateImagesGroupedByShot,

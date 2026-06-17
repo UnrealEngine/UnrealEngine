@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "HAL/IConsoleManager.h"
 #include "Delegates/Delegate.h"
+#include "Tools/TrailCategory.h"
 #include "MotionTrailOptions.generated.h"
 
 #define UE_API SEQUENCER_API
@@ -24,6 +25,15 @@ enum class EMotionTrailTrailStyle : uint8
 	HeatMap = 3
 };
 
+UENUM(BlueprintType)
+enum class EMotionTrailRange : uint8
+{
+	PlaybackRange = 0,
+	SelectionRange = 1,
+	SpecifiedRange = 2,
+	//to do TimeBookmark = 3
+};
+
 
 // TODO: option to make tick size proportional to distance from camera to get a sense of perspective and scale
 UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
@@ -36,12 +46,15 @@ public:
 		: bShowTrails(false)
 		, bShowSelectedTrails(false)
 		, TrailStyle(EMotionTrailTrailStyle::Default)
-		, DefaultColor(.22,0.15,1.0)
-		, TimePreColor(.22, 0.35, 0.8)
-		, TimePostColor(.85, 0.25, 0.1)
-		, DashPreColor(0.2, 0.9, 0.3)
-		, DashPostColor(0.7, 0.2, 0.7)
-		, bShowFullTrail(true)
+		, DefaultColor(.22f, 0.15f, 1.0f)
+		, TimePreColor(.22f, 0.35f, 0.8f)
+		, TimePostColor(.85f, 0.25f, 0.1f)
+		, DashPreColor(0.2f, 0.9f, 0.3f)
+		, DashPostColor(0.7f, 0.2f, 0.7f)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		, bShowFullTrail(false) //deprecrated 5.8
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		, MotionTrailRange(EMotionTrailRange::PlaybackRange)
 		, TrailThickness(0.0f)
 		, FramesBefore(10)
 		, FramesAfter(10)
@@ -49,10 +62,11 @@ public:
 		, bShowKeys(true)
 		, bShowFrameNumber_DEPRECATED(false)
 		, KeyColor(1.0, 1.0, 1.0)
-		, SelectedKeyColor(0.8,0.8,0.0)
+		, SelectedKeyColor(0.8f, 0.8f, 0.0f)
 		, KeySize(3.0f)
 		, bShowMarks(false)
-		, MarkColor(0.25,1.0,0.15)
+		, MarkColor(0.25f, 1.0f, 0.15f)
+		, CurrentFrameMarkColor(0.4f, 0.9f, 0.1f)
 		, MarkSize(5.0)
 		, MaxNumberPinned(10)
 		, bLockMarksToFrames_DEPRECATED(true)
@@ -91,20 +105,23 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = AdvancedDisplay)
 	FLinearColor DashPostColor;
 
-	/** Whether or not to show the full motion trail */
-	UPROPERTY(EditAnywhere, Category = Trail);
+	UE_DEPRECATED(5.8, "Use Motion Trail Range")
 	bool bShowFullTrail;
+
+	/** The time range to draw the trail */
+	UPROPERTY(EditAnywhere, Config, Category = Trail);
+	EMotionTrailRange MotionTrailRange;
 
 	/* The thickness of the motion trail */
 	UPROPERTY(EditAnywhere, Config, Category = Trail, Meta = (ClampMin = "0.0"))
 	double TrailThickness;
 
 	/** The number of frames to draw before the start of the trail. Requires not showing the full trail */
-	UPROPERTY(EditAnywhere, Config, Category = Trail, Meta = (EditCondition = "!bShowFullTrail", ClampMin = "0"))
+	UPROPERTY(EditAnywhere, Config, Category = Trail, Meta = (EditCondition = "MotionTrailRange == EMotionTrailRange::SpecifiedRange", ClampMin = "0"))
 	int32 FramesBefore;
 
 	/** The number of frames to draw after the end of the trail. Requires not showing the full trail */
-	UPROPERTY(EditAnywhere, Config, Category = Trail, Meta = (EditCondition = "!bShowFullTrail", ClampMin = "0"))
+	UPROPERTY(EditAnywhere, Config, Category = Trail, Meta = (EditCondition = "MotionTrailRange == EMotionTrailRange::SpecifiedRange", ClampMin = "0"))
 	int32 FramesAfter;
 
 	/** No longer exposed and clamped to 1 The number of evaluations per frame */
@@ -137,6 +154,10 @@ public:
 	/** The color of the marks */
 	UPROPERTY(EditAnywhere, Config, Category = Marks)
 	FLinearColor MarkColor;
+
+	/** The color of the Current Frame mark color */
+	UPROPERTY(EditAnywhere, Config, Category = Marks)
+	FLinearColor CurrentFrameMarkColor;
 
 	/** The size of the marks */
 	UPROPERTY(EditAnywhere, Config, Category = Marks, Meta = (ClampMin = "0.0"))
@@ -174,6 +195,7 @@ public:
 		bool bHasOffset = false;
 		TOptional<FText> SpaceName;
 		FGuid TrailGuid;
+		ETrailCategory Category = ETrailCategory::All;
 
 		bool operator==(const FGuid& InId) const { return TrailGuid == InId; }
 
@@ -183,12 +205,12 @@ public:
 	UE_API FPinnedTrail* GetPinnedTrail(int32 Index);
 
 	UE_API int32 GetIndexFromGuid(FGuid InGuid) const;
-	UE_API void PinSelection() const;
-	UE_API void UnPinSelection();
+	UE_API void PinSelection(ETrailCategory Category = ETrailCategory::All) const;
+	UE_API void UnPinSelection(ETrailCategory Category = ETrailCategory::All);
 	UE_API void AddPinned(const FPinnedTrail& InPinnedTrail);
 	UE_API void PinComponent(USceneComponent* InSceneComponent, const FName& InSocketName) const;
 	UE_API void DeletePinned(int32 Index);
-	UE_API void DeleteAllPinned();
+	UE_API void DeleteAllPinned(ETrailCategory Category = ETrailCategory::All);
 	UE_API void PutPinnnedInSpace(int32 Index, AActor* InActor, const FName& InComponentName);
 	UE_API void SetLinearColor(int32 Index, const FLinearColor& Color);
 	UE_API void SetHasOffset(int32 Index, bool bHasOffset);
@@ -197,10 +219,10 @@ public:
 	UE_API void SetTrailStyle(int32 Index);
 	UE_API int32 GetTrailStyleIndex() const;
 
-	DECLARE_MULTICAST_DELEGATE(FOnPinSelection);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPinSelection, ETrailCategory);
 	FOnPinSelection OnPinSelection;
 
-	DECLARE_MULTICAST_DELEGATE(FOnUnPinSelection);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnUnPinSelection, ETrailCategory);
 	FOnUnPinSelection OnUnPinSelection;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnAddPinned, FGuid);
@@ -212,7 +234,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDeletePinned, FGuid);
 	FOnDeletePinned OnDeletePinned;
 
-	DECLARE_MULTICAST_DELEGATE(FOnDeleteAllPinned);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDeleteAllPinned, ETrailCategory);
 	FOnDeleteAllPinned OnDeleteAllPinned;
 
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnPutPinnedInSpace, FGuid, AActor*, FName);

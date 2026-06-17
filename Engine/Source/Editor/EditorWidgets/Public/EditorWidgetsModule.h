@@ -21,6 +21,7 @@ struct FTransportControlArgs;
 namespace UE::EditorWidgets
 {
 class FObjectNameEditSinkRegistry;
+class FDetailNameAreaObjectFilterRegistry;
 }
 
 /** Interface for the widget that wraps an editable text box for viewing the names of objects or editing the labels of actors */
@@ -77,10 +78,14 @@ public:
 	 */
 	virtual TSharedRef<UE::EditorWidgets::FObjectNameEditSinkRegistry> GetObjectNameEditSinkRegistry() const;
 
+	virtual TSharedRef<UE::EditorWidgets::FDetailNameAreaObjectFilterRegistry> GetDetailNameAreaObjectFilterRegistry() const;
+
 	/** Editor Widgets app identifier string */
 	static const FName EditorWidgetsAppIdentifier;
 
 private:
 	/** Registry for name interfaces */
 	TSharedPtr<UE::EditorWidgets::FObjectNameEditSinkRegistry> ObjectNameEditSinkRegistry;
+
+	TSharedPtr<UE::EditorWidgets::FDetailNameAreaObjectFilterRegistry> DetailNameAreaObjectFilterRegistry;
 };

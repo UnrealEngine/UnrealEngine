@@ -165,7 +165,7 @@ class FTextureFormatUncompressed : public ITextureFormat
 			return PF_B5G5R5A1_UNORM;
 		}
 
-		UE_LOG(LogTextureFormatUncompressed, Fatal, TEXT("Unhandled texture format '%s' given to FTextureFormatUncompressed::GetEncodedPixelFormat()"), *BuildSettings.TextureFormatName.ToString());
+		UE_LOGF(LogTextureFormatUncompressed, Fatal, "Unhandled texture format '%ls' given to FTextureFormatUncompressed::GetEncodedPixelFormat()", *BuildSettings.TextureFormatName.ToString());
 		return PF_Unknown;
 	}
 	
@@ -381,8 +381,8 @@ class FTextureFormatUncompressed : public ITextureFormat
 		}
 		else
 		{
-			UE_LOG(LogTextureFormatUncompressed, Warning,
-				TEXT("Cannot convert uncompressed image to format '%s'."),
+			UE_LOGF(LogTextureFormatUncompressed, Warning,
+				"Cannot convert uncompressed image to format '%ls'.",
 				*BuildSettings.TextureFormatName.ToString()
 				);
 

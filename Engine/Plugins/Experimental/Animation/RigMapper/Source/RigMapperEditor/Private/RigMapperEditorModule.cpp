@@ -22,10 +22,28 @@
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "ToolMenus.h"
 #include "Logging/MessageLog.h"
+#include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
+#include "RigMapperGraph/RigMapperGraphCommands.h"
+#include "RigMapperGraph/SRigMapperDefinitionGraphEditor.h"
+#include "RigMapperGraph/SRigMapperValidationBanner.h"
+#include "RigMapperDefinitionEditorToolkit.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "ScopedTransaction.h"
+#include "IContentBrowserSingleton.h"
+#include "ContentBrowserModule.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/AnimCurveMetadata.h"
+#include "ControlRig.h"
+#include "ControlRigBlueprintLegacy.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/SBoxPanel.h"
 
 const FName FRigMapperEditorModule::AppIdentifier("RigMapperEditorApp");
 
@@ -54,6 +72,8 @@ void FRigMapperEditorModule::StartupModule()
 	RegisterRigMapperLinkedDefinitionsContextMenuEntries();
 	RegisterRigMapperLinkedDefinitionsToolbarEntries();
 
+	FRigMapperGraphCommands::Register();
+
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.RegisterLogListing(MessageLogIdentifier, LOCTEXT("RigMapperEditorMessageLog", "Rig Mapper"));
 
@@ -78,6 +98,8 @@ void FRigMapperEditorModule::ShutdownModule()
 	{
 		FEdGraphUtilities::UnregisterVisualNodeFactory(RigMapperDefinitionGraphEditorNodeFactory);
 	}
+
+	FRigMapperGraphCommands::Unregister();
 }
 
 void FRigMapperEditorModule::RegisterSlateStyle()
@@ -158,6 +180,20 @@ void FRigMapperEditorModule::RegisterRigMapperDefinitionToolbarEntries()
 		LOCTEXT("RigMapperDefinitionToolbar_Validate_Tooltip", "Check if the definition has any noticable issue"),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Validate"),
 		FToolMenuExecuteAction::CreateStatic(&FRigMapperEditorModule::ValidateDefinition, true)
+	);
+	Section.AddMenuEntry(
+		"RigMapperDefinition_PopulateInputsFromMesh",
+		LOCTEXT("RigMapperDefinitionToolbar_InputImport_Label", "Populate Inputs from Mesh"),
+		LOCTEXT("RigMapperDefinitionToolbar_InputImport_Tooltip", "Pick a Skeletal Mesh and auto-create Input nodes from its curves and controls"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
+		FToolMenuExecuteAction::CreateStatic(&FRigMapperEditorModule::PopulateInputNodesFromMesh, true)
+	);
+	Section.AddMenuEntry(
+		"RigMapperDefinition_PopulateOutputsFromMesh",
+		LOCTEXT("RigMapperDefinitionToolbar_OutputImport_Label", "Populate Outputs from Mesh"),
+		LOCTEXT("RigMapperDefinitionToolbar_OutputImport_Tooltip", "Pick a Skeletal Mesh and auto-create Output nodes from its curves and controls"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
+		FToolMenuExecuteAction::CreateStatic(&FRigMapperEditorModule::PopulateOutputNodesFromMesh, true)
 	);
 }
 
@@ -364,13 +400,44 @@ void FRigMapperEditorModule::ValidateDefinition(const FToolMenuContext& ToolMenu
 
 	for (URigMapperDefinition* Definition : Definitions)
 	{
-		if (!Definition->Validate())
+		FRigMapperValidationContext Context;
+		const bool bValid = Definition->Validate(&Context);
+
+		// Log to output log
+		Definition->LogAll(Context);
+
+		// Update the validation banner
+		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		IAssetEditorInstance* EditorInstance = AssetEditorSubsystem->FindEditorForAsset(Definition, false);
+		FRigMapperDefinitionEditorToolkit* Toolkit = static_cast<FRigMapperDefinitionEditorToolkit*>(EditorInstance);
+		if (Toolkit)
+		{
+			if (TSharedPtr<SRigMapperDefinitionGraphEditor> GraphEditor = Toolkit->GetGraphEditorWidget())
+			{
+				if (TSharedPtr<SRigMapperValidationBanner> Banner = GraphEditor->GetValidationBanner())
+				{
+					Banner->SetValidationResult(Context);
+				}
+			}
+		}
+
+		// Open MessageLog for errors, if any
+		if (Context.HasErrors())
 		{
 			FMessageLog MessageLog(MessageLogIdentifier);
-
+			for (const FRigMapperValidationMessage& Msg : Context.Messages)
+			{
+				if (Msg.Severity == ERigMapperValidationSeverity::Error)
+				{
+					MessageLog.Error(FText::FromString(Msg.Message));
+				}
+				else
+				{
+					MessageLog.Warning(FText::FromString(Msg.Message));
+				}
+			}
 			FFormatNamedArguments Arguments;
 			Arguments.Add(TEXT("ObjectName"), FText::FromString(Definition->GetName()));
-	
 			MessageLog.Error(FText::Format(LOCTEXT("RigMapperEditorActions_ValidateFailed", "Failed to validate definition \"{ObjectName}\". See output log for more details"), Arguments));
 			MessageLog.Open(EMessageSeverity::Error);
 		}
@@ -383,14 +450,64 @@ void FRigMapperEditorModule::BakeDefinitions(const FToolMenuContext& ToolMenuCon
 	
 	for (URigMapperLinkedDefinitions* LinkedDefinition : Definitions)
 	{
-		if (!LinkedDefinition->BakeDefinitions())
+		FRigMapperValidationContext Context;
+		const bool bValid = LinkedDefinition->BakeDefinitions(&Context);
+
+		// Log to output log
+		LinkedDefinition->LogAll(Context);
+
+		FNotificationInfo Info(FText::GetEmpty());
+		Info.bFireAndForget = false;  // Persists until dismissed
+		Info.FadeOutDuration = 0.0f;
+		Info.ExpireDuration = 0.0f;
+
+		if (Context.HasErrors())
+		{
+			Info.Text = FText::Format(LOCTEXT("LinkedDefBakingFailed", "Baking linked definitions failed: {0} error(s), {1} warning(s)"),
+				FText::AsNumber(Context.GetErrorCount()), FText::AsNumber(Context.GetWarningCount()));
+			Info.Image = FAppStyle::GetBrush("Icons.ErrorWithColor");
+		}
+		else if (Context.HasWarnings())
+		{
+			Info.Text = FText::Format(LOCTEXT("LinkedDefBakingWarnings", "Baking linked definitions passed with {0} warning(s)"),
+				FText::AsNumber(Context.GetWarningCount()));
+			Info.Image = FAppStyle::GetBrush("Icons.WarningWithColor");
+		}
+		else
+		{
+			Info.Text = LOCTEXT("LinkedDefBakingSuccess", "Baking linked definitions successful");
+			Info.Image = FAppStyle::GetBrush("Icons.SuccessWithColor");
+			Info.bFireAndForget = true;
+			Info.ExpireDuration = 5.0f;  // Auto-dismiss success after 5s
+		}
+
+		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (Notification)
+		{
+			Notification->SetCompletionState(Context.HasErrors() ? SNotificationItem::CS_Fail :
+				Context.HasWarnings() ? SNotificationItem::CS_None :
+				SNotificationItem::CS_Success);
+		}
+
+		// Open MessageLog for errors, if any
+		if (Context.HasErrors())
 		{
 			FMessageLog MessageLog(MessageLogIdentifier);
-
+			for (const FRigMapperValidationMessage& Msg : Context.Messages)
+			{
+				if (Msg.Severity == ERigMapperValidationSeverity::Error)
+				{
+					MessageLog.Error(FText::FromString(Msg.Message));
+				}
+				else
+				{
+					MessageLog.Warning(FText::FromString(Msg.Message));
+				}
+			}
 			FFormatNamedArguments Arguments;
 			Arguments.Add(TEXT("ObjectName"), FText::FromString(LinkedDefinition->GetName()));
-	
-			MessageLog.Error(FText::Format(LOCTEXT("RigMapperEditorActions_BakeFailed", "Failed to bake definitions from Linked Defintion \"{ObjectName}\". See output log for more details"), Arguments));
+
+			MessageLog.Error(FText::Format(LOCTEXT("RigMapperEditorActions_BakeFailed", "Failed to bake definitions from Linked Definition \"{ObjectName}\". See output log for more details"), Arguments));
 			MessageLog.Open(EMessageSeverity::Error);
 		}
 	}
@@ -402,15 +519,327 @@ void FRigMapperEditorModule::ValidateLinkedDefinitions(const FToolMenuContext& T
 
 	for (URigMapperLinkedDefinitions* LinkedDefinition : Definitions)
 	{
-		if (!LinkedDefinition->Validate())
+		FRigMapperValidationContext Context;
+		const bool bValid = LinkedDefinition->Validate(&Context);
+
+		// Log to output log
+		LinkedDefinition->LogAll(Context);
+
+		FNotificationInfo Info(FText::GetEmpty());
+		Info.bFireAndForget = false;  // Persists until dismissed
+		Info.FadeOutDuration = 0.0f;
+		Info.ExpireDuration = 0.0f;
+
+		if (Context.HasErrors())
+		{
+			Info.Text = FText::Format(LOCTEXT("LinkedDefValidationFailed", "Validation failed: {0} error(s), {1} warning(s)"),
+				FText::AsNumber(Context.GetErrorCount()), FText::AsNumber(Context.GetWarningCount()));
+			Info.Image = FAppStyle::GetBrush("Icons.ErrorWithColor");
+		}
+		else if (Context.HasWarnings())
+		{
+			Info.Text = FText::Format(LOCTEXT("LinkedDefValidationWarnings", "Validation passed with {0} warning(s)"),
+				FText::AsNumber(Context.GetWarningCount()));
+			Info.Image = FAppStyle::GetBrush("Icons.WarningWithColor");
+		}
+		else
+		{
+			Info.Text = LOCTEXT("LinkedDefValidationSuccess", "Validation successful");
+			Info.Image = FAppStyle::GetBrush("Icons.SuccessWithColor");
+			Info.bFireAndForget = true;
+			Info.ExpireDuration = 5.0f;  // Auto-dismiss success after 5s
+		}
+
+		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (Notification)
+		{
+			Notification->SetCompletionState(Context.HasErrors() ? SNotificationItem::CS_Fail :
+				Context.HasWarnings() ? SNotificationItem::CS_None :
+				SNotificationItem::CS_Success);
+		}
+
+		// Open MessageLog for errors, if any
+		if (Context.HasErrors())
 		{
 			FMessageLog MessageLog(MessageLogIdentifier);
-
+			for (const FRigMapperValidationMessage& Msg : Context.Messages)
+			{
+				if (Msg.Severity == ERigMapperValidationSeverity::Error)
+				{
+					MessageLog.Error(FText::FromString(Msg.Message));
+				}
+				else
+				{
+					MessageLog.Warning(FText::FromString(Msg.Message));
+				}
+			}
 			FFormatNamedArguments Arguments;
 			Arguments.Add(TEXT("ObjectName"), FText::FromString(LinkedDefinition->GetName()));
-	
-			MessageLog.Error(FText::Format(LOCTEXT("RigMapperEditorActions_ValidateLinkFailed", "Failed to validate definitions from Linked Defintion \"{ObjectName}\". See output log for more details"), Arguments));
+
+			MessageLog.Error(FText::Format(LOCTEXT("RigMapperEditorActions_ValidateLinkFailed", "Failed to validate definitions from Linked Definition \"{ObjectName}\". See output log for more details"), Arguments));
 			MessageLog.Open(EMessageSeverity::Error);
+		}
+	}
+}
+
+static void OpenImportCurvesDialogue(TArray<FName>& OutCurveNames)
+{
+	TSharedPtr<SWindow> PickerWindow;
+	USkeletalMesh* SelectedMesh = nullptr;
+	bool bImportControls = false;
+	bool bUserConfirmed = false;
+
+	FContentBrowserModule& ContentBrowserModule =
+		FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+
+	FAssetPickerConfig AssetPickerConfig;
+	AssetPickerConfig.SelectionMode = ESelectionMode::Single;
+	AssetPickerConfig.Filter.ClassPaths.Add(USkeletalMesh::StaticClass()->GetClassPathName());
+	AssetPickerConfig.Filter.bRecursiveClasses = false;
+	AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
+
+	// Just store the selection — don't close the window
+	AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda(
+		[&SelectedMesh](const FAssetData& AssetData)
+		{
+			SelectedMesh = Cast<USkeletalMesh>(AssetData.GetAsset());
+		});
+
+	// Double-click confirms the selection (common UX pattern)
+	AssetPickerConfig.OnAssetDoubleClicked = FOnAssetDoubleClicked::CreateLambda(
+		[&SelectedMesh, &bUserConfirmed, &PickerWindow](const FAssetData& AssetData)
+		{
+			SelectedMesh = Cast<USkeletalMesh>(AssetData.GetAsset());
+			if (SelectedMesh)
+			{
+				bUserConfirmed = true;
+				PickerWindow->RequestDestroyWindow();
+			}
+		});
+
+	TSharedRef<SCheckBox> ImportControlsCheckBox = SNew(SCheckBox)
+		.IsChecked(ECheckBoxState::Unchecked)
+		.OnCheckStateChanged_Lambda(
+			[&bImportControls](ECheckBoxState NewState)
+			{
+				bImportControls = (NewState == ECheckBoxState::Checked);
+			})
+		[
+			SNew(STextBlock)
+				.Text(LOCTEXT("RigMapperEditor_IncludeControlRigCurves", "Include curves from attached Control Rig"))
+				.ToolTipText(LOCTEXT("RigMapperEditor_IncludeControlRigCurvesTooltip",
+					"If enabled, also imports float controls and curves from the mesh's default animating rig."))
+		];
+
+	PickerWindow = SNew(SWindow)
+		.Title(LOCTEXT("RigMapperEditorActions_PickSourceMesh", "Select Skeletal Mesh"))
+		.ClientSize(FVector2D(500, 650))
+		.SupportsMinimize(false).SupportsMaximize(false)
+		[
+			SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+				.Padding(8)
+				[
+					SNew(SVerticalBox)
+
+						// Asset picker
+						+ SVerticalBox::Slot()
+						.FillHeight(1.0f)
+						[
+							ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
+						]
+
+						// Checkbox
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(0, 8)
+						[
+							ImportControlsCheckBox
+						]
+
+						// OK / Cancel buttons
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.HAlign(HAlign_Right)
+						[
+							SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.Padding(0, 0, 4, 0)
+								[
+									SNew(SButton)
+										.Text(LOCTEXT("RigMapperEditor_OK", "OK"))
+										.IsEnabled_Lambda([&SelectedMesh]() { return SelectedMesh != nullptr; })
+										.OnClicked_Lambda(
+											[&bUserConfirmed, &PickerWindow]()
+											{
+												bUserConfirmed = true;
+												PickerWindow->RequestDestroyWindow();
+												return FReply::Handled();
+											})
+								]
+							+ SHorizontalBox::Slot()
+								.AutoWidth()
+								[
+									SNew(SButton)
+										.Text(LOCTEXT("RigMapperEditor_Cancel", "Cancel"))
+										.OnClicked_Lambda(
+											[&PickerWindow]()
+											{
+												PickerWindow->RequestDestroyWindow();
+												return FReply::Handled();
+											})
+								]
+						]
+				]
+		];
+
+	GEditor->EditorAddModalWindow(PickerWindow.ToSharedRef());
+
+	if (!bUserConfirmed || !SelectedMesh)
+	{
+		return;
+	}
+
+	// Skeleton-level curves
+	if (USkeleton* Skeleton = SelectedMesh->GetSkeleton())
+	{
+		if (UAnimCurveMetaData* SkeletonCurveData = Skeleton->GetAssetUserData<UAnimCurveMetaData>())
+		{
+			SkeletonCurveData->ForEachCurveMetaData(
+				[&OutCurveNames](const FName& CurveName, const FCurveMetaData& MetaData)
+				{
+					OutCurveNames.Add(CurveName);
+				});
+		}
+	}
+
+	// Mesh-level curves
+	if (UAnimCurveMetaData* MeshCurveData = SelectedMesh->GetAssetUserData<UAnimCurveMetaData>())
+	{
+		MeshCurveData->ForEachCurveMetaData(
+			[&OutCurveNames](const FName& CurveName, const FCurveMetaData& MetaData)
+			{
+				OutCurveNames.Add(CurveName);
+			});
+	}
+
+	// Control Rig curves (only if user opted in)
+	if (bImportControls)
+	{
+		if (UObject* DefaultAnimatingRig = SelectedMesh->GetDefaultAnimatingRig().LoadSynchronous())
+		{
+			if (UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(DefaultAnimatingRig))
+			{
+				URigHierarchy* Hierarchy = ControlRigBlueprint->GetHierarchy();
+
+				for (FRigControlElement* Control : Hierarchy->GetControls())
+				{
+					if (Control->Settings.ControlType == ERigControlType::Float)
+					{
+						OutCurveNames.Add(Control->GetFName());
+					}
+				}
+
+				for (FRigCurveElement* Curve : Hierarchy->GetCurves())
+				{
+					OutCurveNames.Add(Curve->GetFName());
+				}
+			}
+		}
+	}
+}
+
+void FRigMapperEditorModule::PopulateOutputNodesFromMesh(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor)
+{
+	TArray<FName> CurveNames;
+	OpenImportCurvesDialogue(CurveNames);
+
+	if (CurveNames.Num() > 0)
+	{
+		TArray<URigMapperDefinition*> Definitions = GetDefinitionsFromContext(ToolMenuContext, bFromAssetEditor);
+		FScopedTransaction Transaction(LOCTEXT("PopulateOutputNodesFromMesh", "Import output nodes from Skeletal Mesh"));
+
+		for (URigMapperDefinition* Definition : Definitions)
+		{
+			// Get the live graph from the definition
+			URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph);
+			Definition->Modify();
+			if (!Graph)
+			{
+				// Create graph at this point if it does not exist.
+				Graph = NewObject<URigMapperDefinitionEditorGraph>(Definition, NAME_None, RF_Transactional);
+				Definition->EditorGraph = Graph;
+				Graph->Initialize(Definition);
+				Graph->RebuildGraph();
+				Graph->LayoutNodes();
+			}
+			else if (!Graph->GetDefinition())
+			{
+				// Existing graph is loaded from context but not yet opened in editor. Initialize it.
+				Graph->Initialize(Definition);
+				Graph->RebuildNodeMaps();
+				Graph->NotifyGraphChanged();
+			}
+
+			Graph->Modify();
+			FVector2D LastInputPos = Graph->GetNextNodeSlotPosition(ERigMapperFeatureType::Output);
+			for (const FName& CurveName : CurveNames)
+			{
+				const FString NameStr = CurveName.ToString();
+
+				if (URigMapperDefinitionEditorGraphNode* NewNode = Graph->CreateGraphNode(ERigMapperFeatureType::Output, nullptr, FVector2f(LastInputPos), false, NameStr))
+				{
+					LastInputPos = Graph->GetNextNodeSlotPositionFromNode(NewNode);
+				}
+			}
+		}
+	}
+}
+
+void FRigMapperEditorModule::PopulateInputNodesFromMesh(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor)
+{
+	TArray<FName> CurveNames;
+	OpenImportCurvesDialogue(CurveNames);
+
+	if (CurveNames.Num() > 0)
+	{
+		TArray<URigMapperDefinition*> Definitions = GetDefinitionsFromContext(ToolMenuContext, bFromAssetEditor);
+		FScopedTransaction Transaction(LOCTEXT("PopulateInputNodesFromMesh", "Import input nodes from Skeletal Mesh"));
+
+		for (URigMapperDefinition* Definition : Definitions)
+		{
+			// Get the live graph from the definition
+			URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph);
+			Definition->Modify();
+			if (!Graph)
+			{ 
+				// Create graph at this point if it does not exist.
+				Graph = NewObject<URigMapperDefinitionEditorGraph>(Definition, NAME_None, RF_Transactional);
+				Definition->EditorGraph = Graph;
+				Graph->Initialize(Definition);
+				Graph->RebuildGraph();
+				Graph->LayoutNodes();
+			}
+			else if (!Graph->GetDefinition())
+			{
+				// Existing graph is loaded from context but not yet opened in editor. Initialize it.
+				Graph->Initialize(Definition);
+				Graph->RebuildNodeMaps();
+				Graph->NotifyGraphChanged();
+			}
+
+			Graph->Modify();
+			FVector2D LastInputPos = Graph->GetNextNodeSlotPosition(ERigMapperFeatureType::Input);
+			for (const FName& CurveName : CurveNames)
+			{
+				const FString NameStr = CurveName.ToString();
+
+				if (URigMapperDefinitionEditorGraphNode* NewNode = Graph->CreateGraphNode(ERigMapperFeatureType::Input, nullptr, FVector2f(LastInputPos), false, NameStr))
+				{
+					LastInputPos = Graph->GetNextNodeSlotPositionFromNode(NewNode);
+				}
+			}
 		}
 	}
 }

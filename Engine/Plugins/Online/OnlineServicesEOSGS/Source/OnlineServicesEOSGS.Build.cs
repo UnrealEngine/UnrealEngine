@@ -7,6 +7,7 @@ public class OnlineServicesEOSGS : ModuleRules
 {
 	public OnlineServicesEOSGS(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",

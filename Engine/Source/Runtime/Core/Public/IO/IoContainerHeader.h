@@ -10,7 +10,7 @@
 #include "UObject/NameBatchSerialization.h"
 
 class FArchive;
-class FSHAHash;
+struct FShaderHash;
 
 /**
  * Package store entry array view.
@@ -43,7 +43,7 @@ public:
 struct FFilePackageStoreEntry
 {
 	TFilePackageStoreEntryCArrayView<FPackageId> ImportedPackages;
-	TFilePackageStoreEntryCArrayView<FSHAHash> ShaderMapHashes;
+	TFilePackageStoreEntryCArrayView<FShaderHash> ShaderMapHashes;
 };
 
 struct FIoContainerHeaderPackageRedirect

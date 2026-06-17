@@ -122,10 +122,6 @@ FSplineMeshInstanceData::FSplineMeshInstanceData(const USplineMeshComponent* Sou
 //////////////////////////////////////////////////////////////////////////
 // FSplineMeshVertexFactoryShaderParameters
 
-void FSplineMeshVertexFactoryShaderParameters::Bind(const FShaderParameterMap& ParameterMap)
-{
-	SplineMeshParams.Bind(ParameterMap, TEXT("SplineParams"), SPF_Optional);
-}
 
 void FSplineMeshVertexFactoryShaderParameters::GetElementShaderBindings(
 	const class FSceneInterface* Scene,
@@ -142,7 +138,7 @@ void FSplineMeshVertexFactoryShaderParameters::GetElementShaderBindings(
 	const EShaderPlatform ShaderPlatform = Scene ?
 		Scene->GetShaderPlatform() :
 		(View ? View->GetShaderPlatform() : GetFeatureLevelShaderPlatform(FeatureLevel));
-	const bool bUseGPUScene = UseGPUScene(ShaderPlatform, FeatureLevel);
+	const bool bUseGPUScene = UseGPUScene(ShaderPlatform);
 	const auto* LocalVertexFactory = static_cast<const FLocalVertexFactory*>(VertexFactory);
 	
 	if (BatchElement.bUserDataIsColorVertexBuffer)
@@ -155,26 +151,20 @@ void FSplineMeshVertexFactoryShaderParameters::GetElementShaderBindings(
 			LocalVertexFactory->GetColorOverrideStream(OverrideColorVertexBuffer, VertexStreams);
 		}
 	}
-	if (LocalVertexFactory->SupportsManualVertexFetch(FeatureLevel) || bUseGPUScene)
+	
+	if (bUseGPUScene)
 	{
 		FRHIUniformBuffer* VertexFactoryUniformBuffer = static_cast<FRHIUniformBuffer*>(BatchElement.VertexFactoryUserData);
 
 		ShaderBindings.Add(Shader->GetUniformBufferParameter<FLocalVertexFactoryUniformShaderParameters>(), VertexFactoryUniformBuffer != nullptr ? VertexFactoryUniformBuffer : LocalVertexFactory->GetUniformBuffer());
 	}
 
-	// If we can't use GPU Scene instance data, we have to bind the params to the VS loosely
-	// NOTE: Mobile GPU scene can't support loading the spline params from instance data in VS
-	if (!bUseGPUScene || FeatureLevel == ERHIFeatureLevel::ES3_1)
+	if (BatchElement.LooseParametersUniformBuffer)
 	{
-		checkSlow(BatchElement.bIsSplineProxy);
-		const FSplineMeshSceneProxy* SplineProxy = BatchElement.SplineMeshSceneProxy;
-
-		FVector4f ParamData[SPLINE_MESH_PARAMS_FLOAT4_SIZE];
-		PackSplineMeshParams(SplineProxy->GetSplineMeshParams(), TArrayView<FVector4f>(ParamData, SPLINE_MESH_PARAMS_FLOAT4_SIZE));
-
-		ShaderBindings.Add(SplineMeshParams, ParamData);
+		ShaderBindings.Add(Shader->GetUniformBufferParameter<FSplineMeshVFPrimitiveShaderParameters>(), BatchElement.LooseParametersUniformBuffer);
 	}
-}
+
+	}
 
 //////////////////////////////////////////////////////////////////////////
 // SplineMeshVertexFactory
@@ -196,6 +186,7 @@ IMPLEMENT_VERTEX_FACTORY_TYPE(FSplineMeshVertexFactory, "/Engine/Private/LocalVe
 	| EVertexFactoryFlags::SupportsRayTracing
 	| EVertexFactoryFlags::SupportsRayTracingDynamicGeometry
 	| EVertexFactoryFlags::SupportsManualVertexFetch
+	| EVertexFactoryFlags::SupportsCachingMeshDrawCommands
 );
 
 void InitSplineMeshVertexFactoryComponents(
@@ -635,6 +626,21 @@ bool USplineMeshComponent::IsRelevantForSplinePartitioning() const
 	return true;
 }
 
+UHLODLayer* USplineMeshComponent::GetHLODLayerForSplinePartitioning() const
+{
+	if (HLODLayerOverrideForSplinePartitioning)
+	{
+		return HLODLayerOverrideForSplinePartitioning;
+	}
+	
+	if (GetOwner())
+	{
+		return GetOwner()->GetHLODLayer();
+	}
+
+	return nullptr;
+}
+
 bool USplineMeshComponent::IsEditorOnly() const
 {
 	if (Super::IsEditorOnly())
@@ -767,6 +773,14 @@ void USplineMeshComponent::ComputeVisualMeshSplineTRange(float& MinT, float& Max
 FBox USplineMeshComponent::ComputeDistortedBounds(const FTransform& InLocalToWorld, const FBoxSphereBounds& InMeshBounds, const FBoxSphereBounds* InBoundsToDistort) const
 {
 	return FSplineMeshSceneProxyDesc(this).ComputeDistortedBounds(InLocalToWorld, InMeshBounds, InBoundsToDistort);
+}
+
+bool USplineMeshComponent::SupportsDefaultCollision()
+{
+	// For Spline Mesh, if we have a Body Setup, we support the default collision, because the body setup is only initialized if the static mesh
+	// has a body setup. But because the spline mesh body setup is different from the static mesh body setup (because of the deformation of the mesh)
+	// the UStaticMeshComponent::SupportsDefaultCollision will always return false.
+	return GetBodySetup() != nullptr;
 }
 
 FTransform USplineMeshComponent::GetSocketTransform(FName InSocketName, ERelativeTransformSpace TransformSpace) const
@@ -960,6 +974,13 @@ void USplineMeshComponent::GetMeshId(FString& OutMeshId) const
 
 void USplineMeshComponent::OnCreatePhysicsState()
 {
+#if WITH_EDITOR
+	if (IsVisualizationComponent())
+	{
+		return Super::OnCreatePhysicsState();
+	}
+#endif
+
 	// With editor code we can recreate the collision if the mesh changes
 	const FGuid MeshBodySetupGuid = (GetStaticMesh() != nullptr ? GetStaticMesh()->GetBodySetup()->BodySetupGuid : FGuid());
 	if (CachedMeshBodySetupGuid != MeshBodySetupGuid)
@@ -1145,6 +1166,10 @@ void USplineMeshComponent::RecreateCollision()
 		}
 
 		BodySetup->CreatePhysicsMeshes();
+
+		// After the BodySetup is created/updated, we need to make sure the default collision is respected
+		// This function is called in the OnRegister, and at that point for Spline Meshes, BodySetup is null.
+		UpdateCollisionFromStaticMesh();
 	}
 	else
 	{

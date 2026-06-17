@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "gstests/Defs.h"
 #include "genesplicer/splicedata/RegionAffiliation.h"
 #include "genesplicer/types/Aliases.h"
+#include "gstests/Defs.h"
 
 #include <gtest/gtest.h>
 
@@ -56,9 +56,7 @@ TEST(RegionAffiliation, ConstructorIndicesValues) {
 
 TEST(RegionAffiliation, ConstructorIndicesValuesEmpty) {
     AlignedMemoryResource memRes;
-    RegionAffiliation<> regionAffiliation{ConstArrayView<std::uint16_t>{},
-                                          ConstArrayView<float>{},
-                                          &memRes};
+    RegionAffiliation<> regionAffiliation{ConstArrayView<std::uint16_t>{}, ConstArrayView<float>{}, &memRes};
 
     ASSERT_EQ(0u, regionAffiliation.rest.size());
     for (std::size_t i = 0u; i < regionAffiliation.firstNSize(); i++) {
@@ -67,4 +65,4 @@ TEST(RegionAffiliation, ConstructorIndicesValuesEmpty) {
     }
 }
 
-}  // namespace g4
+}  // namespace gs4

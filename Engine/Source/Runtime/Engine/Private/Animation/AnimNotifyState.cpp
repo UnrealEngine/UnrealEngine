@@ -23,41 +23,21 @@ UAnimNotifyState::UAnimNotifyState(const FObjectInitializer& ObjectInitializer)
 #endif // WITH_EDITORONLY_DATA
 
 	bIsNativeBranchingPoint = false;
-}
-
-void UAnimNotifyState::NotifyBegin(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation, float TotalDuration)
-{
-}
-
-void UAnimNotifyState::NotifyTick(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation, float FrameDeltaTime)
-{
-}
-
-void UAnimNotifyState::NotifyEnd(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation)
-{
+	NotifyStateBehaviorFlags = 0;
 }
 
 void UAnimNotifyState::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	NotifyBegin(MeshComp, Animation, TotalDuration);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Received_NotifyBegin(MeshComp, Animation, TotalDuration, EventReference);
 }
 
 void UAnimNotifyState::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	NotifyTick(MeshComp, Animation, FrameDeltaTime);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Received_NotifyTick(MeshComp, Animation, FrameDeltaTime, EventReference);
 }
 
 void UAnimNotifyState::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	NotifyEnd(MeshComp, Animation);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Received_NotifyEnd(MeshComp, Animation, EventReference);
 }
 
@@ -144,4 +124,3 @@ UObject* UAnimNotifyState::GetContainingAsset() const
 	}
 	return ContainingAsset;
 }
-

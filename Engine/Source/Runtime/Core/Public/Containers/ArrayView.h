@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
 #include "Containers/ContainersFwd.h" // IWYU pragma: export
 #include "Misc/AssertionMacros.h"
 #include "Misc/ReverseIterate.h"
@@ -25,14 +26,6 @@ namespace UE::Core::ArrayView::Private
 	 */
 	template <typename T, typename ElementType>
 	constexpr bool TIsCompatibleElementType_V =std::is_convertible_v<T**, ElementType* const*>;
-
-	// Simply forwards to an unqualified GetData(), but can be called from within TArrayView
-	// where GetData() is already a member and so hides any others.
-	template <typename T>
-	UE_FORCEINLINE_HINT constexpr auto GetDataHelper(T&& Arg) -> decltype(GetData(Forward<T>(Arg)))
-	{
-		return GetData(Forward<T>(Arg));
-	}
 
 	// Gets the data from the passed argument and proceeds to reinterpret the resulting elements
 	template <typename T>
@@ -59,7 +52,7 @@ namespace UE::Core::ArrayView::Private
 		template <typename T>
 		static constexpr decltype(auto) GetData(T&& Arg)
 		{
-			return UE::Core::ArrayView::Private::GetDataHelper(Forward<T>(Arg));
+			return GetDataHelper(Forward<T>(Arg));
 		}
 	};
 
@@ -260,11 +253,79 @@ public:
 	 * The caller is responsible for ensuring that the view does not outlive the initializer list.
 	 */
 	[[nodiscard]] constexpr TArrayView(std::initializer_list<ElementType> List UE_LIFETIMEBOUND)
-		: DataPtr(UE::Core::ArrayView::Private::GetDataHelper(List))
+		requires UE::CConst<ElementType>
+		: DataPtr(GetDataHelper(List))
 		, ArrayNum(GetNum(List))
 	{
-		static_assert(std::is_const_v<ElementType>, "Only views of const elements can bind to initializer lists");
 	}
+
+	//////////////////////////////////
+	// Start - assignment operators //
+	//////////////////////////////////
+
+	/**
+	 * We need to explicitly implement assignment operators, even though they're equivalent to copying an implicitly-
+	 * constructed temporary, because UE_LIFETIMEBOUND isn't transitive across implicit construction.
+	 */
+
+	 /**
+	 * Assign from another range
+	 *
+	 * @param Other The source range to copy
+	 */
+	template <
+		typename OtherRangeType,
+		typename CVUnqualifiedOtherRangeType = std::remove_cv_t<std::remove_reference_t<OtherRangeType>>
+		UE_REQUIRES(
+			TAnd<
+				TIsContiguousContainer<CVUnqualifiedOtherRangeType>,
+				TOr<
+					TIsCompatibleRangeType<OtherRangeType>,
+					TIsReinterpretableRangeType<OtherRangeType>
+				>
+			>::Value &&
+			TIsTArrayView_V<CVUnqualifiedOtherRangeType> &&
+			!std::is_same_v<CVUnqualifiedOtherRangeType, TArrayView>
+		)
+	>
+	UE_REWRITE constexpr TArrayView& operator=(OtherRangeType&& Other)
+	{
+		return *this = TArrayView(Forward<OtherRangeType>(Other));
+	}
+	template <
+		typename OtherRangeType,
+		typename CVUnqualifiedOtherRangeType = std::remove_cv_t<std::remove_reference_t<OtherRangeType>>
+		UE_REQUIRES(
+			TAnd<
+				TIsContiguousContainer<CVUnqualifiedOtherRangeType>,
+				TOr<
+					TIsCompatibleRangeType<OtherRangeType>,
+					TIsReinterpretableRangeType<OtherRangeType>
+				>
+			>::Value &&
+			!TIsTArrayView_V<CVUnqualifiedOtherRangeType>
+		)
+	>
+	UE_REWRITE constexpr TArrayView& operator=(OtherRangeType&& Other UE_LIFETIMEBOUND)
+	{
+		return *this = TArrayView(Forward<OtherRangeType>(Other));
+	}
+
+	/**
+	 * Assign from an initializer list.
+	 *
+	 * The caller is responsible for ensuring that the view does not outlive the initializer list.
+	 */
+	UE_REWRITE constexpr TArrayView& operator=(std::initializer_list<ElementType> List UE_LIFETIMEBOUND)
+		requires UE::CConst<ElementType>
+	{
+		return *this = TArrayView(List);
+	}
+
+	////////////////////////////////
+	// End - assignment operators //
+	////////////////////////////////
+
 
 	///////////////////////////////////////////////////
 	// Start - intrusive TOptional<TArrayView> state //
@@ -836,11 +897,11 @@ public:
 	 * @returns True if this array view's contents and the other ranged type match. False otherwise.
 	 */
 	template <typename RangeType>
-		requires (std::is_convertible_v<decltype(UE::Core::ArrayView::Private::GetDataHelper(std::declval<RangeType&>())), const ElementType*>)
+		requires (std::is_convertible_v<decltype(GetDataHelper(std::declval<RangeType&>())), const ElementType*>)
 	[[nodiscard]] bool UEOpEquals(RangeType&& Rhs) const
 	{
 		auto Count = GetNum(Rhs);
-		return Count == ArrayNum && CompareItems(DataPtr, UE::Core::ArrayView::Private::GetDataHelper(Rhs), Count);
+		return Count == ArrayNum && CompareItems(DataPtr, GetDataHelper(Rhs), Count);
 	}
 
 private:
@@ -874,6 +935,17 @@ template <
 {
 	return TArrayView<std::remove_pointer_t<decltype(GetData(DeclVal<OtherRangeType&>()))>>(Forward<OtherRangeType>(Other));
 }
+
+template <
+	typename OtherRangeType,
+	typename CVUnqualifiedOtherRangeType = std::remove_cv_t<std::remove_reference_t<OtherRangeType>>
+	UE_REQUIRES(TIsContiguousContainer<CVUnqualifiedOtherRangeType>::Value && TIsTArrayView_V<CVUnqualifiedOtherRangeType>)
+>
+[[nodiscard]] constexpr auto MakeArrayView64(OtherRangeType&& Other)
+{
+	return TArrayView64<std::remove_pointer_t<decltype(GetData(DeclVal<OtherRangeType&>()))>>(Forward<OtherRangeType>(Other));
+}
+
 template <
 	typename OtherRangeType,
 	typename CVUnqualifiedOtherRangeType = std::remove_cv_t<std::remove_reference_t<OtherRangeType>>
@@ -884,16 +956,38 @@ template <
 	return TArrayView<std::remove_pointer_t<decltype(GetData(DeclVal<OtherRangeType&>()))>>(Forward<OtherRangeType>(Other));
 }
 
+template <
+	typename OtherRangeType,
+	typename CVUnqualifiedOtherRangeType = std::remove_cv_t<std::remove_reference_t<OtherRangeType>>
+	UE_REQUIRES(TIsContiguousContainer<CVUnqualifiedOtherRangeType>::Value && !TIsTArrayView_V<CVUnqualifiedOtherRangeType>)
+>
+[[nodiscard]] constexpr auto MakeArrayView64(OtherRangeType&& Other UE_LIFETIMEBOUND)
+{
+	return TArrayView64<std::remove_pointer_t<decltype(GetData(DeclVal<OtherRangeType&>()))>>(Forward<OtherRangeType>(Other));
+}
+
 template<typename ElementType>
 [[nodiscard]] constexpr TArrayView<ElementType> MakeArrayView(ElementType* Pointer UE_LIFETIMEBOUND, int32 Size)
 {
 	return TArrayView<ElementType>(Pointer, Size);
 }
 
+template<typename ElementType>
+[[nodiscard]] constexpr TArrayView64<ElementType> MakeArrayView64(ElementType* Pointer UE_LIFETIMEBOUND, int64 Size)
+{
+	return TArrayView64<ElementType>(Pointer, Size);
+}
+
 template <typename ElementType>
 [[nodiscard]] constexpr TArrayView<const ElementType> MakeArrayView(std::initializer_list<ElementType> List UE_LIFETIMEBOUND)
 {
 	return TArrayView<const ElementType>(List.begin(), List.size());
+}
+
+template <typename ElementType>
+[[nodiscard]] constexpr TArrayView64<const ElementType> MakeArrayView64(std::initializer_list<ElementType> List UE_LIFETIMEBOUND)
+{
+	return TArrayView64<const ElementType>(List.begin(), List.size());
 }
 
 template <
@@ -905,6 +999,17 @@ template <
 {
 	return TArrayView<const std::remove_pointer_t<decltype(GetData(DeclVal<OtherRangeType&>()))>>(Forward<OtherRangeType>(Other));
 }
+
+template <
+	typename OtherRangeType,
+	typename CVUnqualifiedOtherRangeType = std::remove_cv_t<std::remove_reference_t<OtherRangeType>>
+	UE_REQUIRES(TIsContiguousContainer<CVUnqualifiedOtherRangeType>::Value && TIsTArrayView_V<CVUnqualifiedOtherRangeType>)
+>
+[[nodiscard]] constexpr auto MakeConstArrayView64(OtherRangeType&& Other)
+{
+	return TArrayView64<const std::remove_pointer_t<decltype(GetData(DeclVal<OtherRangeType&>()))>>(Forward<OtherRangeType>(Other));
+}
+
 template <
 	typename OtherRangeType,
 	typename CVUnqualifiedOtherRangeType = std::remove_cv_t<std::remove_reference_t<OtherRangeType>>
@@ -915,10 +1020,26 @@ template <
 	return TArrayView<const std::remove_pointer_t<decltype(GetData(DeclVal<OtherRangeType&>()))>>(Forward<OtherRangeType>(Other));
 }
 
+template <
+	typename OtherRangeType,
+	typename CVUnqualifiedOtherRangeType = std::remove_cv_t<std::remove_reference_t<OtherRangeType>>
+	UE_REQUIRES(TIsContiguousContainer<CVUnqualifiedOtherRangeType>::Value && !TIsTArrayView_V<CVUnqualifiedOtherRangeType>)
+>
+[[nodiscard]] constexpr auto MakeConstArrayView64(OtherRangeType&& Other UE_LIFETIMEBOUND)
+{
+	return TArrayView64<const std::remove_pointer_t<decltype(GetData(DeclVal<OtherRangeType&>()))>>(Forward<OtherRangeType>(Other));
+}
+
 template<typename ElementType>
 [[nodiscard]] constexpr TArrayView<const ElementType> MakeConstArrayView(const ElementType* Pointer UE_LIFETIMEBOUND, int32 Size)
 {
 	return TArrayView<const ElementType>(Pointer, Size);
+}
+
+template<typename ElementType>
+[[nodiscard]] constexpr TArrayView64<const ElementType> MakeConstArrayView64(const ElementType* Pointer UE_LIFETIMEBOUND, int64 Size)
+{
+	return TArrayView64<const ElementType>(Pointer, Size);
 }
 
 template <typename ElementType>
@@ -927,12 +1048,27 @@ template <typename ElementType>
 	return TArrayView<const ElementType>(List.begin(), List.size());
 }
 
+template <typename ElementType>
+[[nodiscard]] constexpr TArrayView64<const ElementType> MakeConstArrayView64(std::initializer_list<ElementType> List UE_LIFETIMEBOUND)
+{
+	return TArrayView64<const ElementType>(List.begin(), List.size());
+}
+
 //////////////////////////////////////////////////////////////////////////
 
 template<typename InElementType, typename InAllocatorType>
 template<typename OtherElementType, typename OtherSizeType>
 [[nodiscard]] UE_FORCEINLINE_HINT TArray<InElementType, InAllocatorType>::TArray(const TArrayView<OtherElementType, OtherSizeType>& Other)
 {
+	CopyToEmpty(Other.GetData(), Other.Num(), 0);
+}
+
+template<typename InElementType, typename InAllocatorType>
+template<typename OtherElementType, typename OtherSizeType>
+[[nodiscard]] UE_FORCEINLINE_HINT TArray<InElementType, InAllocatorType>::TArray(ElementAllocatorType&& InAllocatorInstance, const TArrayView<OtherElementType, OtherSizeType>& Other)
+	: AllocatorInstance(MoveTemp(InAllocatorInstance))
+{
+	check(!AllocatorInstance.HasAllocation());
 	CopyToEmpty(Other.GetData(), Other.Num(), 0);
 }
 

@@ -60,7 +60,7 @@ TEST_CASE("Core::IO::IoChunk", "[Core][IO]")
 		};
 
 		const FAES::FAESKey Key = GenerateEncryptionKey();
-		const FName Method = TEXT("Oodle");
+		const FName Method = "Oodle";
 		constexpr uint64 BlockSize = 64 * sizeof(uint64);
 		constexpr int32 N = 5000;
 		const TArray<uint64> ExpectedValues = GenerateData(N);

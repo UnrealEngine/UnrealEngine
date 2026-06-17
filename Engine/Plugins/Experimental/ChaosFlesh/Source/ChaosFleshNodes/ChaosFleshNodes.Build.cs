@@ -27,8 +27,7 @@ namespace UnrealBuildTool.Rules
 					"MeshConversion",
 					"MeshConversionEngineTypes",
 					"MeshDescription",
-					"TetMeshing", 
-					"DataflowNodes",
+					"TetMeshing",
 					"SkeletalMeshDescription",
 				}
 			);

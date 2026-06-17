@@ -48,6 +48,9 @@ namespace UE::ToolTarget::Internal
 	TEXT("modeling.CapturePostEditChangeInTransactions"),
 	true,
 	TEXT("When true, PostEditChange will be included in tool-target based tool transactions."));
+
+	// Scoped override toggled by FScopedSuppressPostEditChangeCapture.
+	static bool bSuppressPostEditChangeCapture = false;
 }
 
 AActor* UE::ToolTarget::GetTargetActor(UToolTarget* Target)
@@ -689,7 +692,7 @@ USkeletalMesh* UE::ToolTarget::GetSkeletalMeshFromTargetIfAvailable(UToolTarget*
 #if WITH_EDITOR
 void UE::ToolTarget::Internal::PostEditChangeWithConditionalUndo(UObject* Object)
 {
-	if (CVarCapturePostEditChangeInTransactions->GetBool())
+	if (CVarCapturePostEditChangeInTransactions->GetBool() && !bSuppressPostEditChangeCapture)
 	{
 		Object->PostEditChange();
 	}
@@ -711,6 +714,17 @@ void UE::ToolTarget::Internal::PostEditChangeWithConditionalUndo(UObject* Object
 			FSkinnedAssetCompilingManager::Get().FinishCompilation({SkinnedAsset});
 		}
 	}
+}
+
+UE::ToolTarget::Internal::FScopedSuppressPostEditChangeCapture::FScopedSuppressPostEditChangeCapture()
+	: bSavedValue(bSuppressPostEditChangeCapture)
+{
+	bSuppressPostEditChangeCapture = true;
+}
+
+UE::ToolTarget::Internal::FScopedSuppressPostEditChangeCapture::~FScopedSuppressPostEditChangeCapture()
+{
+	bSuppressPostEditChangeCapture = bSavedValue;
 }
 #endif
 

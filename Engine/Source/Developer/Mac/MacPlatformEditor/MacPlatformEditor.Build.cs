@@ -27,7 +27,8 @@ public class MacPlatformEditor : ModuleRules
 				"SettingsEditor",
 				"AudioSettingsEditor",
 				"RHI",
-				"UnrealEd"
+				"UnrealEd",
+				"ShaderPlatformConfigEditor",
 			}
 		);
 

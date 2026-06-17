@@ -9,6 +9,7 @@
 #include "Containers/UnrealString.h"
 #include "Containers/Map.h"
 #include "ColorManagement/ColorSpace.h"
+#include "ColorManagement/TransferFunctions.h"
 #include "Engine/TextureDefines.h"
 #include "ImageCore.h"
 #include "ImageParallelFor.h"
@@ -185,7 +186,7 @@ FOpenColorIOWrapperConfig::FOpenColorIOWrapperConfig(FStringView InFilePath, EAd
 			}
 			else
 			{
-				UE_LOG(LogOpenColorIOWrapper, Log, TEXT("Could not add the working color space since the config does not define \"aces_interchange\"."))
+				UE_LOGF(LogOpenColorIOWrapper, Log, "Could not add the working color space since the config does not define \"aces_interchange\".")
 			}
 		}
 
@@ -436,6 +437,41 @@ FString FOpenColorIOWrapperConfig::GetDebugString() const
 	return DebugStringBuilder.ToString();
 }
 
+TMap<FString, FString> FOpenColorIOWrapperConfig::GetBuiltInConfigNames(bool bRecommendedOnly, bool bShortenUIName) const
+{
+	TMap<FString, FString> Names;
+	
+	const OCIO_NAMESPACE::BuiltinConfigRegistry& Registry = OCIO_NAMESPACE::BuiltinConfigRegistry::Get();
+	const int32 NumBuiltIns = Registry.getNumBuiltinConfigs();
+	Names.Reserve(NumBuiltIns);
+
+	for (size_t Index = 0; Index < NumBuiltIns; ++Index)
+	{		
+		if (bRecommendedOnly && !Registry.isBuiltinConfigRecommended(Index))
+		{
+			continue;
+		}
+
+		const ANSICHAR* Name = Registry.getBuiltinConfigName(Index);
+		FString UIName = Registry.getBuiltinConfigUIName(Index);
+		
+		if (bShortenUIName)
+		{
+			UIName.RemoveFromStart(TEXT("Academy Color Encoding System - "));
+		}
+
+		Names.Emplace(Name, MoveTemp(UIName));
+	}
+
+
+	return Names;
+}
+
+FString FOpenColorIOWrapperConfig::ResolveConfigPath(const TCHAR* InOriginalPath) noexcept
+{
+	return OCIO_NAMESPACE::ResolveConfigPath(TCHAR_TO_ANSI(InOriginalPath));
+}
+
 
 FOpenColorIOWrapperEngineConfig::FOpenColorIOWrapperEngineConfig()
 	: FOpenColorIOWrapperConfig()
@@ -628,11 +664,14 @@ FOpenColorIOWrapperProcessor FOpenColorIOWrapperProcessor::CreateTransformToWork
 		break;
 		case EEncoding::ST2084:
 		{
+			/**
+			 * Spec-literal ST2084 / PQ: output is display-referred linear light in cd/m2 (nits).
+			 * OCIO's built-in CURVE emits nits/100, so we rescale by 100 to recover full nits.
+			 */
 			BuiltinTransformRcPtr ChildTransform = BuiltinTransform::Create();
 			ChildTransform->setStyle("CURVE - ST-2084_to_LINEAR");
 			TransformToWCS->appendTransform(ChildTransform);
 
-			// By default ocio returns nits/100
 			MatrixTransformRcPtr RescaleTransform = MatrixTransform::Create();
 			FMatrix44d ScaleMatrix = FMatrix44d::Identity.ApplyScale(100.0);
 			RescaleTransform->setMatrix(&ScaleMatrix.M[0][0]);
@@ -883,6 +922,25 @@ FOpenColorIOWrapperProcessor FOpenColorIOWrapperProcessor::CreateTransformToWork
 			ParentTransform->setEncoding("log");
 		}
 		break;
+		case EEncoding::HLG:
+		{
+			/**
+			 * Spec-literal BT.2100 inverse OETF via OCIO's built-in CURVE - HLG-OETF-INVERSE,
+			 * which emits values in [0, 3] (i.e. 3 * BT.2100 literal). Post-multiply by 1/3
+			 * to land at the BT.2100 literal [0, 1] form.
+			 */
+			BuiltinTransformRcPtr ChildTransform = BuiltinTransform::Create();
+			ChildTransform->setStyle("CURVE - HLG-OETF-INVERSE");
+			TransformToWCS->appendTransform(ChildTransform);
+
+			MatrixTransformRcPtr MatrixTransform = MatrixTransform::Create();
+			FMatrix44d ScaleMat = FMatrix44d::Identity * (1.0 / 3.0);
+			ScaleMat.M[3][3] = 1.0;
+			MatrixTransform->setMatrix(&ScaleMat.M[0][0]);
+			TransformToWCS->appendTransform(MatrixTransform);
+			ParentTransform->setEncoding("hdr-video");
+		}
+		break;
 
 		default:
 			checkNoEntry();
@@ -1015,7 +1073,7 @@ bool FOpenColorIOWrapperProcessor::TransformImage(const FImageView& InOutImage) 
 			}
 			else
 			{
-				UE_LOG(LogOpenColorIOWrapper, Warning, TEXT("Unsupported texture format."));
+				UE_LOGF(LogOpenColorIOWrapper, Warning, "Unsupported texture format.");
 			}
 		}
 	OCIO_EXCEPTION_HANDLING_CATCH(Error, TEXT("Failed to transform image. Error message: %s"));
@@ -1046,7 +1104,7 @@ bool FOpenColorIOWrapperProcessor::TransformImage(const FImageView& SrcImage, co
 			}
 			else
 			{
-				UE_LOG(LogOpenColorIOWrapper, Warning, TEXT("Unsupported texture format(s)."));
+				UE_LOGF(LogOpenColorIOWrapper, Warning, "Unsupported texture format(s).");
 			}
 		}
 	OCIO_EXCEPTION_HANDLING_CATCH(Error, TEXT("Failed to transform image. Error message: %s"));

@@ -39,7 +39,7 @@ namespace DatasmithRuntime
 		const int MinSinceOrigin = int(SecondsSinceOrigin / 60.);
 		SecondsSinceOrigin -= 60.0 * (double)MinSinceOrigin;
 
-		UE_LOG(LogDatasmithRuntime, Log, TEXT("%s in [%.3f ms] ( since beginning [%d min %.3f s] )"), *Text, ElapsedMilliSeconds, MinSinceOrigin, SecondsSinceOrigin);
+		UE_LOGF(LogDatasmithRuntime, Log, "%ls in [%.3f ms] ( since beginning [%d min %.3f s] )", *Text, ElapsedMilliSeconds, MinSinceOrigin, SecondsSinceOrigin);
 	}
 #endif
 
@@ -596,7 +596,7 @@ namespace DatasmithRuntime
 			int ElapsedMin = int(ElapsedSeconds / 60.0);
 			ElapsedSeconds -= 60.0 * (double)ElapsedMin;
 
-			UE_LOG(LogDatasmithRuntime, Log, TEXT("Total load time is [%d min %.3f s]"), ElapsedMin, ElapsedSeconds);
+			UE_LOGF(LogDatasmithRuntime, Log, "Total load time is [%d min %.3f s]", ElapsedMin, ElapsedSeconds);
 #endif
 		}
 	}
@@ -646,7 +646,7 @@ namespace DatasmithRuntime
 #ifdef LIVEUPDATE_TIME_LOGGING
 		GlobalStartTime = FPlatformTime::Seconds();
 #endif
-		UE_LOG(LogDatasmithRuntime, Log, TEXT("Incremental update..."));
+		UE_LOGF(LogDatasmithRuntime, Log, "Incremental update...");
 
 		SceneElement = InSceneElement;
 		ensure(SceneElement.IsValid());
@@ -686,7 +686,7 @@ namespace DatasmithRuntime
 					const EDataType DataType = AssetDataList[ElementId].Type;
 					const FString& Prefix = DataType == EDataType::Texture ? TexturePrefix : (DataType == EDataType::Material ? MaterialPrefix : MeshPrefix);
 
-					UE_LOG(LogDatasmithRuntime, Log, TEXT("IncrementalModifications: %s %s (%d)"), *Prefix, ElementPtr->GetName(), ElementPtr->GetNodeId());
+					UE_LOGF(LogDatasmithRuntime, Log, "IncrementalModifications: %ls %ls (%d)", *Prefix, ElementPtr->GetName(), ElementPtr->GetNodeId());
 
 					const FString PrefixedName = Prefix + ElementPtr->GetName();
 
@@ -763,7 +763,7 @@ namespace DatasmithRuntime
 				{
 					FActorData& ActorData = ActorDataList[ElementId];
 
-					UE_LOG(LogDatasmithRuntime, Log, TEXT("IncrementalModifications: Actor %s (%d)"), ElementPtr->GetName(), ElementPtr->GetNodeId());
+					UE_LOGF(LogDatasmithRuntime, Log, "IncrementalModifications: Actor %ls (%d)", ElementPtr->GetName(), ElementPtr->GetNodeId());
 
 					ActorData.SetState(EAssetState::Unknown);
 				}
@@ -810,14 +810,14 @@ namespace DatasmithRuntime
 					const EDataType DataType = AssetDataList[ElementId].Type;
 					const FString& Prefix = DataType == EDataType::Texture ? TexturePrefix : (DataType == EDataType::Material ? MaterialPrefix : MeshPrefix);
 
-					UE_LOG(LogDatasmithRuntime, Log, TEXT("IncrementalDeletions: %s %d"), *Prefix, ElementId);
+					UE_LOGF(LogDatasmithRuntime, Log, "IncrementalDeletions: %ls %d", *Prefix, ElementId);
 
 					AddToQueue(EQueueTask::DeleteAssetQueue, { TaskFunc, FReferencer(ElementId) } );
 					TasksToComplete |= EWorkerTask::DeleteAsset;
 				}
 				else if (ActorDataList.Contains(ElementId))
 				{
-					UE_LOG(LogDatasmithRuntime, Log, TEXT("IncrementalDeletions: actor %s (%d)"), Elements[ElementId]->GetLabel(), ElementId);
+					UE_LOGF(LogDatasmithRuntime, Log, "IncrementalDeletions: actor %ls (%d)", Elements[ElementId]->GetLabel(), ElementId);
 
 					HideSceneComponent(ActorDataList[ElementId].GetObject<USceneComponent>());
 
@@ -834,7 +834,7 @@ namespace DatasmithRuntime
 				}
 				else
 				{
-					UE_LOG(LogDatasmithRuntime, Error, TEXT("Element %d (%s) was not found"), ElementId, Elements[ElementId]->GetName());
+					UE_LOGF(LogDatasmithRuntime, Error, "Element %d (%ls) was not found", ElementId, Elements[ElementId]->GetName());
 					ensure(false);
 				}
 			}
@@ -960,7 +960,7 @@ namespace DatasmithRuntime
 
 				if (!ExistingAssetData.HasState(EAssetState::PendingDelete))
 				{
-					UE_LOG(LogDatasmithRuntime, Error, TEXT("Found a new %s (%d) with the same name, %s, as an existing one (%d)."), *Prefix, ElementId, this->Elements[ExistingElementId]->GetName(), ExistingElementId);
+					UE_LOGF(LogDatasmithRuntime, Error, "Found a new %ls (%d) with the same name, %ls, as an existing one (%d).", *Prefix, ElementId, this->Elements[ExistingElementId]->GetName(), ExistingElementId);
 				}
 
 				// Add all referencers to the list of elements to update
@@ -1001,12 +1001,12 @@ namespace DatasmithRuntime
 		{
 			if (ElementPtr->IsA(EDatasmithElementType::BaseMaterial))
 			{
-				UE_LOG(LogDatasmithRuntime, Log, TEXT("IncrementalAdditions: Material %s (%d)"), ElementPtr->GetName(), ElementPtr->GetNodeId());
+				UE_LOGF(LogDatasmithRuntime, Log, "IncrementalAdditions: Material %ls (%d)", ElementPtr->GetName(), ElementPtr->GetNodeId());
 				LocalAddAsset(MoveTemp(ElementPtr), EDataType::Material);
 			}
 			else if (ElementPtr->IsA(EDatasmithElementType::StaticMesh))
 			{
-				UE_LOG(LogDatasmithRuntime, Log, TEXT("IncrementalAdditions: StaticMesh %s (%d)"), ElementPtr->GetName(), ElementPtr->GetNodeId());
+				UE_LOGF(LogDatasmithRuntime, Log, "IncrementalAdditions: StaticMesh %ls (%d)", ElementPtr->GetName(), ElementPtr->GetNodeId());
 				if (IDatasmithMeshElement* MeshElement = static_cast<IDatasmithMeshElement*>(ElementPtr.Get()))
 				{
 					// If resource file does not exist, add scene's resource path if valid
@@ -1024,7 +1024,7 @@ namespace DatasmithRuntime
 			}
 			else if (ElementPtr->IsA(EDatasmithElementType::Texture))
 			{
-				UE_LOG(LogDatasmithRuntime, Log, TEXT("IncrementalAdditions: Texture %s (%d)"), ElementPtr->GetName(), ElementPtr->GetNodeId());
+				UE_LOGF(LogDatasmithRuntime, Log, "IncrementalAdditions: Texture %ls (%d)", ElementPtr->GetName(), ElementPtr->GetNodeId());
 				if (IDatasmithTextureElement* TextureElement = static_cast<IDatasmithTextureElement*>(ElementPtr.Get()))
 				{
 					// If resource file does not exist, add scene's resource path if valid
@@ -1045,7 +1045,7 @@ namespace DatasmithRuntime
 			}
 			else if (ElementPtr->IsA(EDatasmithElementType::Actor))
 			{
-				UE_LOG(LogDatasmithRuntime, Log, TEXT("IncrementalAdditions: Actor %s (%d)"), ElementPtr->GetName(), ElementPtr->GetNodeId());
+				UE_LOGF(LogDatasmithRuntime, Log, "IncrementalAdditions: Actor %ls (%d)", ElementPtr->GetName(), ElementPtr->GetNodeId());
 			}
 		}
 
@@ -1151,7 +1151,7 @@ namespace DatasmithRuntime
 						{
 							const TCHAR* ElementName = Elements[ElementId]->GetName();
 							const TCHAR*  ReferencerName = Elements[Referencer.ElementId]->GetName();
-							UE_LOG(LogDatasmithRuntime, Error, TEXT("Element %s (%d) marked for deletion but referencer %s (%d) is neither marked for deletion or for update"), ElementName, ElementId, ReferencerName, Referencer.ElementId);
+							UE_LOGF(LogDatasmithRuntime, Error, "Element %ls (%d) marked for deletion but referencer %ls (%d) is neither marked for deletion or for update", ElementName, ElementId, ReferencerName, Referencer.ElementId);
 							AssetData.ClearState(EAssetState::Processed);
 							UpdateContext.Updates.Add(Elements[Referencer.ElementId]);
 						}

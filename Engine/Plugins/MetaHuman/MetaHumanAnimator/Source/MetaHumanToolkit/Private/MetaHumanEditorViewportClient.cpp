@@ -110,7 +110,6 @@ void FMetaHumanEditorViewportClient::ProcessClick(FSceneView& InView, HHitProxy*
 				OnPrimitiveComponentClickedDelegate.ExecuteIfBound(ActorProxy->PrimComponent);
 			}
 		}
-		check(InHitProxy->GetRefCount() > 0);
 	}
 
 	FEditorViewportClient::ProcessClick(InView, InHitProxy, InKey, InEvent, InHitX, InHitY);

@@ -93,7 +93,7 @@ void FNavAgentSelectorCustomization::CustomizeChildren(TSharedRef<class IPropert
 		return;
 	}
 
-	const int32 NumAgents = FMath::Min(NavSysCDO->GetSupportedAgents().Num(), 16);
+	const int32 NumAgents = FMath::Min(NavSysCDO->GetSupportedAgents().Num(), FNavAgentSelector::AgentsMaxCount);
 
 	for (uint32 Idx = 0; Idx < NumChildren; Idx++)
 	{
@@ -231,7 +231,7 @@ bool FNavAgentSelectorCustomization::ComputeSupportedAgentCount(const UNavigatio
 		return false;
 	}
 
-	const int32 NumAgents = FMath::Min(NavSysCDO->GetSupportedAgents().Num(), 16);
+	const int32 NumAgents = FMath::Min(NavSysCDO->GetSupportedAgents().Num(), FNavAgentSelector::AgentsMaxCount);
 
 	uint32 NumChildren = 0;
 	StructHandle->GetNumChildren(NumChildren);

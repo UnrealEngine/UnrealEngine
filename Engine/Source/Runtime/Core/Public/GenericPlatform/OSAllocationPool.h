@@ -251,20 +251,20 @@ public:
 		uint8* BitmaskEnd = Bitmask + BitmaskSizeInBytes;
 		while(CurPtr < BitmaskEnd - sizeof(uint64))
 		{
-			NumFree += FMath::CountBits(*reinterpret_cast<uint64*>(CurPtr));
+			NumFree += FMath::CountBits64(*reinterpret_cast<uint64*>(CurPtr));
 			CurPtr += sizeof(uint64);
 		}
 
 		while(CurPtr < BitmaskEnd - 1)
 		{
-			NumFree += FMath::CountBits(static_cast<uint64>(*CurPtr));
+			NumFree += FMath::CountBits(*CurPtr);
 			CurPtr ++;
 		}
 
 		// handle last byte manually
 		if ((NumBlocks & 0x7) == 0)
 		{
-			NumFree += FMath::CountBits(static_cast<uint64>(*CurPtr));
+			NumFree += FMath::CountBits(*CurPtr);
 		}
 		else
 		{

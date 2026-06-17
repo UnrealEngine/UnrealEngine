@@ -30,8 +30,7 @@ namespace gs4 {
 using TestGenePool = TestPool;
 
 TEST_F(TestGenePool, Constructor) {
-    GenePoolImpl genePool
-    {arch.get(), {readers.data(), readers.size()}, gs4::GenePoolMask::All, &memRes};
+    GenePoolImpl genePool{arch.get(), {readers.data(), readers.size()}, gs4::GenePoolMask::All, &memRes};
 
     ASSERT_EQ(genePool.getDNACount(), readers.size());
     std::uint16_t meshCount = genePool.getMeshCount();
@@ -109,8 +108,7 @@ TEST_F(TestGenePool, DNAMismatchError) {
     ASSERT_TRUE(genePoolImpl->getIsNullGenePool());
 
     readers.pop_back();
-    genePool =
-        GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size()), gs4::GenePoolMask::All, &memRes};
+    genePool = GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size()), gs4::GenePoolMask::All, &memRes};
     ASSERT_EQ(Status::isOk(), true);
 
     genePoolImpl = PImplExtractor<GenePool>::get(genePool);
@@ -120,15 +118,14 @@ TEST_F(TestGenePool, DNAMismatchError) {
 TEST_F(TestGenePool, DNAsEmpty) {
     auto otherReader = MockedArchetypeReader{};
     readers.push_back(&otherReader);
-    auto genePool = GenePool{arch.get(), nullptr, 0u, gs4::GenePoolMask::All, & memRes};
+    auto genePool = GenePool{arch.get(), nullptr, 0u, gs4::GenePoolMask::All, &memRes};
 
     ASSERT_EQ(Status::get(), GenePool::DNAsEmpty);
     auto genePoolImpl = PImplExtractor<GenePool>::get(genePool);
     ASSERT_TRUE(genePoolImpl->getIsNullGenePool());
 
     readers.pop_back();
-    genePool =
-        GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size()), gs4::GenePoolMask::All, &memRes};
+    genePool = GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size()), gs4::GenePoolMask::All, &memRes};
     ASSERT_EQ(Status::isOk(), true);
     genePoolImpl = PImplExtractor<GenePool>::get(genePool);
     ASSERT_FALSE(genePoolImpl->getIsNullGenePool());
@@ -136,8 +133,7 @@ TEST_F(TestGenePool, DNAsEmpty) {
 
 TEST_F(TestGenePool, GenePoolMaskNeutralMeshes) {
     auto mask = gs4::GenePoolMask::NeutralMeshes;
-    auto genePool =
-        GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size()), mask, &memRes};
+    auto genePool = GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size()), mask, &memRes};
     auto genePoolImpl = PImplExtractor<GenePool>::get(genePool);
 
     auto neutralMesh = genePoolImpl->getNeutralMeshes();
@@ -174,8 +170,7 @@ TEST_F(TestGenePool, GenePoolMaskNeutralMeshes) {
 
 TEST_F(TestGenePool, GenePoolMaskBlendShapes) {
     auto mask = gs4::GenePoolMask::BlendShapes;
-    auto genePool =
-        GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size()), mask, &memRes};
+    auto genePool = GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size()), mask, &memRes};
     auto genePoolImpl = PImplExtractor<GenePool>::get(genePool);
 
     auto blendShapeIndices = genePoolImpl->getBlendShapeTargetVertexIndices();
@@ -215,8 +210,7 @@ TEST_F(TestGenePool, GenePoolMaskBlendShapes) {
 
 TEST_F(TestGenePool, GenePoolMaskSkinWeights) {
     auto mask = gs4::GenePoolMask::SkinWeights;
-    auto genePool =
-        GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size()), mask, &memRes};
+    auto genePool = GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size()), mask, &memRes};
     auto genePoolImpl = PImplExtractor<GenePool>::get(genePool);
 
     auto skinWeightIndices = genePoolImpl->getSkinWeightJointIndices();
@@ -252,11 +246,9 @@ TEST_F(TestGenePool, GenePoolMaskSkinWeights) {
     ASSERT_EQ(genePoolImpl->getJointBehaviorValues().size(), 0u);
 }
 
-
 TEST_F(TestGenePool, GenePoolMaskNeutralJoint) {
     auto mask = gs4::GenePoolMask::NeutralJoints;
-    auto genePool =
-        GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size()), mask, &memRes};
+    auto genePool = GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size()), mask, &memRes};
     auto genePoolImpl = PImplExtractor<GenePool>::get(genePool);
 
     const auto& translations = genePoolImpl->getNeutralJoints(JointAttribute::Translation);
@@ -296,8 +288,7 @@ TEST_F(TestGenePool, GenePoolMaskNeutralJoint) {
 
 TEST_F(TestGenePool, GenePoolMaskJointBehavior) {
     auto mask = gs4::GenePoolMask::JointBehavior;
-    auto genePool =
-        GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size()), mask, &memRes};
+    auto genePool = GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size()), mask, &memRes};
     auto genePoolImpl = PImplExtractor<GenePool>::get(genePool);
 
     const auto& jointBehaviorInputIndices = genePoolImpl->getJointBehaviorInputIndices();
@@ -342,8 +333,7 @@ TEST_F(TestGenePool, GenePoolMaskJointBehavior) {
 
 TEST_F(TestGenePool, GenePoolFromToStream) {
     auto stream = pma::makeScoped<trio::MemoryStream>();
-    GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size())}.dump(
-        stream.get());
+    GenePool{arch.get(), readers.data(), static_cast<std::uint16_t>(readers.size())}.dump(stream.get());
     stream->seek(0u);
     auto genePool = GenePool{stream.get()};
     auto genePoolImpl = PImplExtractor<GenePool>::get(genePool);
@@ -400,7 +390,6 @@ TEST_F(TestGenePool, GenePoolFromToStream) {
     const auto& expectedJointBehaviorValues = canonical::expectedJBPoolBlock;
     auto actualJointBehaviorValues = genePoolImpl->getJointBehaviorValues();
     assertJointBehaviorValues(actualJointBehaviorValues, expectedJointBehaviorValues);
-
 }
 
 }  // namespace gs4

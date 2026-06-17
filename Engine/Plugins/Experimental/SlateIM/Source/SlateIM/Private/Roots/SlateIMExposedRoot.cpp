@@ -3,11 +3,13 @@
 #include "SlateIMExposedRoot.h"
 
 #include "Misc/SlateIMSlotData.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SImWrapper.h"
 
 
 FSlateIMExposedRoot::FSlateIMExposedRoot()
 	: ExposedWidget(SNew(SImWrapper))
+	, RootTab(SNew(SDockTab))
 {
 }
 
@@ -27,6 +29,11 @@ void FSlateIMExposedRoot::UpdateChild(TSharedRef<SWidget> Child, const FSlateIMS
 FSlateIMInputState& FSlateIMExposedRoot::GetInputState()
 {
 	return ExposedWidget->InputState;
+}
+
+TSharedRef<SDockTab> FSlateIMExposedRoot::GetRootTab() const
+{
+	return RootTab;
 }
 
 TSharedRef<SWidget> FSlateIMExposedRoot::GetExposedWidget() const

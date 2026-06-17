@@ -18,7 +18,11 @@ public:
 	virtual bool LoadDNA(const FString& InDNAFile) = 0;
 	
 	/** Load the DNA from a UDNAAsset.@returns True if the DNA could be loaded. */
+	UE_DEPRECATED(5.8, "Use LoadDNA function that accepts the reader instead, UDNAAsset has been deprecated.")
 	virtual bool LoadDNA(class UDNAAsset* InDNAAsset) = 0;
+
+	/** Load the DNA from a IDNAReader.@returns True if the DNA could be loaded. */
+	virtual bool LoadDNA(TSharedPtr<class IDNAReader> InDNAReader) = 0;
 
 	/** Set up the cameras for tracking. Returns: True if successful, False upon any error. */
 	virtual bool SetCameras(const TArray<struct FCameraCalibration>& InCalibration) = 0;
@@ -181,7 +185,17 @@ public:
 	 * @param[in] InSolverDefinitionsJson: the string containing the solver definitions as json; a different config will be used for the standard solve than for the hierarchical solve
 	 * @returns True if the DNA could be loaded.
 	 */
+	UE_DEPRECATED(5.8, "Use LoadDNA function that accepts the reader instead, UDNAAsset has been deprecated.")
 	virtual bool LoadDNA(UDNAAsset* InDNAAsset, const FString& InSolverDefinitionsJson) = 0;
+
+	/**
+	 * Load the DNA from a IDNAReader.
+	 *
+	 * @param[in] InDNAReader the DNA reader
+	 * @param[in] InSolverDefinitionsJson: the string containing the solver definitions as json; a different config will be used for the standard solve than for the hierarchical solve
+	 * @returns True if the DNA could be loaded.
+	 */
+	virtual bool LoadDNA(TSharedPtr<IDNAReader> InDNAReader, const FString& InSolverDefinitionsJson) = 0;
 
 	/*
 	 * Set the global teeth predictive solver from a memory buffer (this allows the data to be set from within a UE asset)
@@ -280,7 +294,17 @@ public:
 	 * @param[in] InSolverDefinitions: the json string containing the solver definitions (may be from solver_definitions.json or hierarchical_solver_definitions.json)
 	 * @returns True if the DNA could be loaded.
 	 */
+	UE_DEPRECATED(5.8, "Use LoadDNA function that accepts the reader instead, UDNAAsset has been deprecated.")
 	virtual bool LoadDNA(UDNAAsset* InDNAAsset, const FString& InSolverDefinitions) = 0;
+
+	/**
+	 * Load the DNA from a IDNAReader.
+	 *
+	 * @param[in] InDNAReader the DNA reader
+	 * @param[in] InSolverDefinitions: the json string containing the solver definitions (may be from solver_definitions.json or hierarchical_solver_definitions.json)
+	 * @returns True if the DNA could be loaded.
+	 */
+	virtual bool LoadDNA(TSharedPtr<IDNAReader> InDNAReader, const FString& InSolverDefinitions) = 0;
 
 	/**
 	 * Perform offline filtering

@@ -205,12 +205,14 @@ namespace uba
 
 		auto consumeIdentifier = [&](StringBufferBase& out) -> char
 			{
+				const char* first = i;
 				while (i != e)
 				{
 					tchar c = *i;
 					bool validChar = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-';
 					if (!validChar)
-						return *i;
+						if (first == i || c < '0' || c > '9')
+							return *i;
 					out.Append(*i);
 					++i;
 				}
@@ -272,7 +274,7 @@ namespace uba
 				consumeIdentifier(key);
 				token = consumeEmpty();
 				if (token != '=')
-					return logger.Error(TC("Unexpected equals sign after key name %s"), key);
+					return logger.Error(TC("Unexpected equals sign after key name %s"), key.data);
 				++i;
 				token = consumeEmpty();
 

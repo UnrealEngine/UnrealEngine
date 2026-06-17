@@ -11,8 +11,8 @@
 
 FMulticastScriptDelegate FMulticastDelegateProperty::EmptyDelegate;
 
-FMulticastDelegateProperty::FMulticastDelegateProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FMulticastDelegateProperty::FMulticastDelegateProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, SignatureFunction(nullptr)
 {
 }
@@ -20,7 +20,7 @@ FMulticastDelegateProperty::FMulticastDelegateProperty(FFieldVariant InOwner, co
 FMulticastDelegateProperty::FMulticastDelegateProperty(FFieldVariant InOwner, const UECodeGen_Private::FMulticastDelegatePropertyParams& Prop, EPropertyFlags AdditionalPropertyFlags /*= CPF_None*/)
 	: Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop, AdditionalPropertyFlags)
 {
-	SignatureFunction = Prop.SignatureFunctionFunc ? Prop.SignatureFunctionFunc() : nullptr;
+	SignatureFunction = Prop.SignatureFunctionFunc ? Prop.SignatureFunctionFunc(ETypeConstructPhase::Outer) : nullptr;
 }
 
 #if WITH_EDITORONLY_DATA
@@ -118,9 +118,9 @@ void FMulticastDelegateProperty::InstanceSubobjects(void* Data, void const* Defa
 	}
 }
 
-bool FMulticastDelegateProperty::Identical( const void* A, const void* B, uint32 PortFlags ) const
+bool FMulticastDelegateProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
-	if (!A || !B)
+	if (!B)
 	{
 		return A == B;
 	}
@@ -152,19 +152,22 @@ bool FMulticastDelegateProperty::Identical( const void* A, const void* B, uint32
 		if ((PortFlags & PPF_AvoidRemoteObjectMigration) != 0)
 		{
 			// Before comparing the actual object pointers, compare their remote ids to prevent dereferencing objects that may be remote
-			if (BindingA.GetUObjectRef().GetRemoteId() != BindingB.GetUObjectRef().GetRemoteId())
+			if (BindingA.GetRemoteId() != BindingB.GetRemoteId())
 			{
 				return false;
 			}
 		}
 		else
 #endif
-		if (BindingA.GetUObject() != BindingB.GetUObject())
+
+		if (BindingA.GetFunctionName() != BindingB.GetFunctionName())
 		{
 			return false;
 		}
 
-		if (BindingA.GetFunctionName() != BindingB.GetFunctionName())
+		// Check UObject pointer comparison last.  This is to avoid unnecessary resolution of the
+		// delegates' weak bindings back to pointers, particularly when objects are remote.
+		if (BindingA.GetUObject() != BindingB.GetUObject())
 		{
 			return false;
 		}
@@ -173,7 +176,7 @@ bool FMulticastDelegateProperty::Identical( const void* A, const void* B, uint32
 	return true;
 }
 
-bool FMulticastDelegateProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData ) const
+bool FMulticastDelegateProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData) const
 {
 	// Do not allow replication of delegates, as there is no way to make this secure (it allows the execution of any function in any object, on the remote client/server)
 	return 1;
@@ -186,7 +189,7 @@ FString FMulticastDelegateProperty::GetCPPType( FString* ExtendedTypeText/*=NULL
 	// we need the type for an error message.  We deliberately format it so that it's unambiguously not CPP code, but is still human-readable.
 	if (!SignatureFunction)
 	{
-		return FString(TEXT("{multicast delegate type}"));
+		return FString("{multicast delegate type}");
 	}
 
 	FString UnmangledFunctionName = SignatureFunction->GetName().LeftChop( FString( HEADER_GENERATED_DELEGATE_SIGNATURE_SUFFIX ).Len() );
@@ -221,11 +224,11 @@ FString FMulticastDelegateProperty::GetCPPType( FString* ExtendedTypeText/*=NULL
 			UnmangledFunctionName += TEXT("__MulticastDelegate");
 		}
 	}
-	return FString(TEXT("F")) + UnmangledFunctionName;
+	return FString("F") + UnmangledFunctionName;
 }
 
 
-void FMulticastDelegateProperty::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void FMulticastDelegateProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	FMulticastScriptDelegate DelegateInContainer;
 	FMulticastScriptDelegate* Delegate;
@@ -384,18 +387,6 @@ void FMulticastDelegateProperty::Serialize( FArchive& Ar )
 #endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 }
 
-void FMulticastDelegateProperty::BeginDestroy()
-{
-#if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-	if (auto PlaceholderFunc = Cast<ULinkerPlaceholderFunction>(SignatureFunction))
-	{
-		PlaceholderFunc->RemoveReferencingProperty(this);
-	}
-#endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-
-	Super::BeginDestroy();
-}
-
 bool FMulticastDelegateProperty::SameType(const FProperty* Other) const
 {
 	return Super::SameType(Other) && (SignatureFunction == ((FMulticastDelegateProperty*)Other)->SignatureFunction);
@@ -449,7 +440,7 @@ FMulticastScriptDelegate& FMulticastInlineDelegateProperty::GetMulticastScriptDe
 	return (PropertyValue ? *((FMulticastScriptDelegate*)PropertyValue + Index) : EmptyDelegate);
 }
 
-void FMulticastInlineDelegateProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const
+void FMulticastInlineDelegateProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	FArchiveUObjectFromStructuredArchive Adapter(Slot);
 	FArchive& Ar = Adapter.GetArchive();
@@ -457,7 +448,7 @@ void FMulticastInlineDelegateProperty::SerializeItem(FStructuredArchive::FSlot S
 	Adapter.Close();
 }
 
-const TCHAR* FMulticastInlineDelegateProperty::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FMulticastInlineDelegateProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	const TCHAR* Result = nullptr;
 	if (PropertyPointerType == EPropertyPointerType::Container && HasSetter())
@@ -573,7 +564,7 @@ FMulticastScriptDelegate& FMulticastSparseDelegateProperty::GetMulticastScriptDe
 	return EmptyDelegate;
 }
 
-void FMulticastSparseDelegateProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const
+void FMulticastSparseDelegateProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	FArchiveUObjectFromStructuredArchive Adapter(Slot);
 	SerializeItemInternal(Adapter.GetArchive(), Value, Defaults);
@@ -628,7 +619,7 @@ void FMulticastSparseDelegateProperty::SerializeItemInternal(FArchive& Ar, void*
 	}
 }
 
-const TCHAR* FMulticastSparseDelegateProperty::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
+const TCHAR* FMulticastSparseDelegateProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	FMulticastScriptDelegate Delegate;
 	const TCHAR* Result = ImportDelegateFromText(Delegate, Buffer, Parent, ErrorText);

@@ -94,11 +94,11 @@ namespace InternalEditorPythonRunner
 						{
 							if (bErrorsAreFatal)
 							{
-								UE_LOG(LogEditorPythonExecuter, Fatal, TEXT("Python script executed with errors"));
+								UE_LOGF(LogEditorPythonExecuter, Fatal, "Python script executed with errors");
 							}
 							else
 							{
-								UE_LOG(LogEditorPythonExecuter, Error, TEXT("Python script executed with errors"));
+								UE_LOGF(LogEditorPythonExecuter, Error, "Python script executed with errors");
 							}
 						}
 					}
@@ -181,11 +181,11 @@ void FEditorPythonExecuter::OnStartupModule()
 	{
 		if (!GIsEditor)
 		{
-			UE_LOG(LogEditorPythonExecuter, Error, TEXT("-ExecutePythonScript cannot be used outside of the editor."));
+			UE_LOGF(LogEditorPythonExecuter, Error, "-ExecutePythonScript cannot be used outside of the editor.");
 		}
 		else if (IsRunningCommandlet())
 		{
-			UE_LOG(LogEditorPythonExecuter, Error, TEXT("-ExecutePythonScript cannot be used by a commandlet. Use -run=PythonScript instead?"));
+			UE_LOGF(LogEditorPythonExecuter, Error, "-ExecutePythonScript cannot be used by a commandlet. Use -run=PythonScript instead?");
 		}
 		else
 		{
@@ -204,7 +204,7 @@ void FEditorPythonExecuter::OnStartupModule()
 				}
 				else
 				{
-					UE_LOG(LogEditorPythonExecuter, Error, TEXT("-ExecutePythonScript cannot be used when Python support is disabled."));
+					UE_LOGF(LogEditorPythonExecuter, Error, "-ExecutePythonScript cannot be used when Python support is disabled.");
 				}
 			}));
 		}

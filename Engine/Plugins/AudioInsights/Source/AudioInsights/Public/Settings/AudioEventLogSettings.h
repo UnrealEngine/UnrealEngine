@@ -58,6 +58,9 @@ struct FAudioEventLogVisibleColumns : public FVisibleColumnsSettings
 	bool bActor = true;
 
 	UPROPERTY(EditAnywhere, config, Category = EventLog)
+	bool bAudioComponent = false;
+
+	UPROPERTY(EditAnywhere, config, Category = EventLog)
 	bool bCategory = true;
 
 	virtual const FProperty* FindProperty(const FName& PropertyName) const override

@@ -76,7 +76,7 @@ struct FFunctionExpressionOutput
 
 };
 
-UCLASS(hidecategories=object, MinimalAPI)
+UCLASS(hidecategories=object, MinimalAPI, meta=(MIR_OnDemandInputRequest))
 class UMaterialExpressionMaterialFunctionCall : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
@@ -120,6 +120,7 @@ class UMaterialExpressionMaterialFunctionCall : public UMaterialExpression
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
+	ENGINE_API virtual void Build(MIR::FEmitter& Emitter) override;
 	ENGINE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	ENGINE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	ENGINE_API virtual TArrayView<FExpressionInput*> GetInputsView() override;
@@ -134,7 +135,7 @@ class UMaterialExpressionMaterialFunctionCall : public UMaterialExpression
 	ENGINE_API virtual bool IsResultMaterialAttributes(int32 OutputIndex) override;
 	ENGINE_API virtual bool IsResultSubstrateMaterial(int32 OutputIndex) override;
 	ENGINE_API virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
-	ENGINE_API virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex) override;
+	ENGINE_API virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex) override;
 	ENGINE_API virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 	ENGINE_API virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	//~ End UMaterialExpression Interface

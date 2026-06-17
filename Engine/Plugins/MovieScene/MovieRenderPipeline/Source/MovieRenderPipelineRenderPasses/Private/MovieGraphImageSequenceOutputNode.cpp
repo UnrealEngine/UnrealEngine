@@ -142,6 +142,10 @@ FString UMovieGraphImageSequenceOutputNode::CreateFileName(
 	}
 
 	const UE::MovieGraph::FMovieGraphSampleState* Payload = InRenderData.Value->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
+	if (!ensureMsgf(Payload, TEXT("Image data is missing the expected FMovieGraphSampleState payload.")))
+	{
+		return FString();
+	}
 
 	// The file name format usually comes from the output node directly, but the payload has a chance to override it.
 	const FString FinalFileNameFormat = !Payload->FilenameFormatOverride.IsEmpty() ? Payload->FilenameFormatOverride : InParentNode->FileNameFormat;
@@ -167,7 +171,8 @@ FString UMovieGraphImageSequenceOutputNode::CreateFileName(
 		InPipeline,
 		InRawFrameData->EvaluatedConfig.Get(),
 		Payload->TraversalContext,
-		AdditionalFormatArgs);
+		AdditionalFormatArgs,
+		Payload);
 
 	// Take our string path from the Output Setting and resolve it.
 	const FString ResolvedFileName = UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FileNameFormatString, Params, OutMergedFormatArgs);
@@ -180,25 +185,7 @@ FString UMovieGraphImageSequenceOutputNode::CreateFileName(
 FString UMovieGraphImageSequenceOutputNode::GetFrameTemplatedFileName(
 	const FMovieGraphFilenameResolveParams& InParams, const FString& InFileNameFormatString, FMovieGraphResolveArgs& OutMergedFormatArgs) const
 {
-	const FString FramePlaceholder = TEXT("{frame_placeholder}");
-
-	FString FrameTemplatedFormatString = InFileNameFormatString;
-	if (FrameTemplatedFormatString.Contains(TEXT("{frame_number}")))
-	{
-		FrameTemplatedFormatString = InFileNameFormatString.Replace(TEXT("{frame_number}"), *FramePlaceholder);
-	}
-	else if (FrameTemplatedFormatString.Contains(TEXT("{frame_number_rel}")))
-	{
-		FrameTemplatedFormatString = InFileNameFormatString.Replace(TEXT("{frame_number_rel}"), *FramePlaceholder);
-	}
-	else if (FrameTemplatedFormatString.Contains(TEXT("{frame_number_shot}")))
-	{
-		FrameTemplatedFormatString = InFileNameFormatString.Replace(TEXT("{frame_number_shot}"), *FramePlaceholder);
-	}
-	else if (FrameTemplatedFormatString.Contains(TEXT("{frame_number_shot_rel}")))
-	{
-		FrameTemplatedFormatString = InFileNameFormatString.Replace(TEXT("{frame_number_shot_rel}"), *FramePlaceholder);
-	}
+	const FString FrameTemplatedFormatString = MoviePipeline::GetFrameTemplatedFilePath(InFileNameFormatString);
 
 	// If time dilation is being used, the parameters will ask ResolveFilenameFormatArguments to warn the user if there's no _rel frame number
 	// found, but we're intentionally overriding them above to be able to replace them with a completely unrelated token, so we don't actually
@@ -238,13 +225,17 @@ void UMovieGraphImageSequenceOutputNode::OnReceiveImageDataImpl(UMovieGraphPipel
 	{
 		checkf(RenderData.Value.IsValid(), TEXT("Unexpected empty image data: incorrectly moved or its production failed?"));
 		UE::MovieGraph::FMovieGraphSampleState* Payload = RenderData.Value->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
+		if (!ensureMsgf(Payload, TEXT("Image data is missing the expected FMovieGraphSampleState payload.")))
+		{
+			continue;
+		}
 
 		// This payload may have opted out of being written by this output type.
 		if (!Payload->OutputTypeRestrictions.IsEmpty() && !Payload->OutputTypeRestrictions.Contains(FSoftClassPath(GetClass())))
 		{
 			continue;
 		}
-		
+
 		// If this pass is composited, skip it for now
 		if (CompositedPasses.ContainsByPredicate([&RenderData](const TPair<FMovieGraphRenderDataIdentifier, TUniquePtr<FImagePixelData>>& CompositedPass)
 			{
@@ -292,11 +283,16 @@ void UMovieGraphImageSequenceOutputNode::OnReceiveImageDataImpl(UMovieGraphPipel
 
 		// Only write payloads that have been vetted by the prior loop and placed in NodeInstanceToPayloads.
 		UE::MovieGraph::FMovieGraphSampleState* Payload = RenderData.Value->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
+		if (!ensureMsgf(Payload, TEXT("Image data is missing the expected FMovieGraphSampleState payload.")))
+		{
+			continue;
+		}
+
 		if (!EligiblePayloads->Contains(Payload))
 		{
 			continue;
 		}
-		
+
 		FMovieGraphResolveArgs FinalResolvedKVPs;
 		FString FrameTemplatedFileName;
 		FString FileName = CreateFileName(InRawFrameData, ParentNode, InPipeline, RenderData, OutputFormat, FinalResolvedKVPs, FrameTemplatedFileName);
@@ -379,6 +375,10 @@ void UMovieGraphImageSequenceOutputNode::OnReceiveImageDataImpl(UMovieGraphPipel
 			}
 			
 			UE::MovieGraph::FMovieGraphSampleState* CompositePayload = CompositedPass.Value->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
+			if (!ensureMsgf(CompositePayload, TEXT("Image data is missing the expected FMovieGraphSampleState payload.")))
+			{
+				continue;
+			}
 
 			// This composite may have opted out of being written by this output type.
 			if (!CompositePayload->OutputTypeRestrictions.IsEmpty() && !CompositePayload->OutputTypeRestrictions.Contains(FSoftClassPath(GetClass())))
@@ -416,7 +416,7 @@ void UMovieGraphImageSequenceOutputNode::OnReceiveImageDataImpl(UMovieGraphPipel
 }
 
 #if WITH_UNREALEXR
-TUniquePtr<FEXRImageWriteTask> UMovieGraphImageSequenceOutputNode_EXR::CreateImageWriteTask(FString InFileName, EEXRCompressionFormat InCompression, bool bMultiPart) const
+TUniquePtr<FEXRImageWriteTask> UMovieGraphImageSequenceOutputNode_EXR::CreateImageWriteTask(FString InFileName, EEXRCompressionFormat InCompression, bool bMultiPart, int32 InCompressionLevel) const
 {
 	// Ensure our OpenExrRTTI module gets loaded.
 	UE_CALL_ONCE([]
@@ -434,7 +434,7 @@ TUniquePtr<FEXRImageWriteTask> UMovieGraphImageSequenceOutputNode_EXR::CreateIma
 	ImageWriteTask->bMultipart = bMultiPart;
 	ImageWriteTask->bPadToDataWindowSize = bPadToDataWindowSize;
 	ImageWriteTask->Compression = InCompression;
-	// ImageWriteTask->CompressionLevel is intentionally skipped and not exposed ("dwaCompressionLevel" is deprecated)
+	ImageWriteTask->CompressionLevel = InCompressionLevel;
 
 	return MoveTemp(ImageWriteTask);
 }
@@ -468,6 +468,10 @@ void UMovieGraphImageSequenceOutputNode_EXR::UpdateTaskPerLayer(
 	const TMap<FString, FString>& InResolvedOCIOContext) const
 {
 	const UE::MovieGraph::FMovieGraphSampleState* Payload = InImageData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
+	if (!ensureMsgf(Payload, TEXT("Image data is missing the expected FMovieGraphSampleState payload.")))
+	{
+		return;
+	}
 
 	bool bEnabledOCIO = false;
 #if WITH_OCIO
@@ -526,13 +530,17 @@ void UMovieGraphImageSequenceOutputNode_EXR::OnReceiveImageDataImpl(UMovieGraphP
 	{
 		checkf(RenderData.Value.IsValid(), TEXT("Unexpected empty image data: incorrectly moved or its production failed?"));
 		UE::MovieGraph::FMovieGraphSampleState* Payload = RenderData.Value->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
+		if (!ensureMsgf(Payload, TEXT("Image data is missing the expected FMovieGraphSampleState payload.")))
+		{
+			continue;
+		}
 
 		// This payload may have opted out of being written by this output type.
 		if (!Payload->OutputTypeRestrictions.IsEmpty() && !Payload->OutputTypeRestrictions.Contains(FSoftClassPath(GetClass())))
 		{
 			continue;
 		}
-		
+
 		// If this pass is composited, skip it for now
 		if (CompositedPasses.ContainsByPredicate([&RenderData](const TPair<FMovieGraphRenderDataIdentifier, TUniquePtr<FImagePixelData>>& CompositedPass)
 			{
@@ -579,6 +587,11 @@ void UMovieGraphImageSequenceOutputNode_EXR::OnReceiveImageDataImpl(UMovieGraphP
 
 		// Only write payloads that have been vetted by the prior loop and placed in NodeInstanceToPayloads.
 		UE::MovieGraph::FMovieGraphSampleState* Payload = RenderData.Value->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
+		if (!ensureMsgf(Payload, TEXT("Image data is missing the expected FMovieGraphSampleState payload.")))
+		{
+			continue;
+		}
+
 		if (!EligiblePayloads->Contains(Payload))
 		{
 			continue;
@@ -595,7 +608,8 @@ void UMovieGraphImageSequenceOutputNode_EXR::OnReceiveImageDataImpl(UMovieGraphP
 		// The pass may be need to be written out with lossless compression (eg, Object ID forces this on).
 		const EEXRCompressionFormat CompressionType = Payload->bForceLosslessCompression ? ParentNode->LosslessCompression : ParentNode->Compression;
 		
-		TUniquePtr<FEXRImageWriteTask> ImageWriteTask = CreateImageWriteTask(FileName, CompressionType);
+		constexpr bool bMultiPart = false;
+		TUniquePtr<FEXRImageWriteTask> ImageWriteTask = CreateImageWriteTask(FileName, CompressionType, bMultiPart, ParentNode->CompressionLevel);
 		
 		PrepareTaskGlobalMetadata(*ImageWriteTask, InRawFrameData, ResolvedFormatArgs.FileMetadata);
 
@@ -634,6 +648,10 @@ void UMovieGraphImageSequenceOutputNode_EXR::OnReceiveImageDataImpl(UMovieGraphP
 			}
 
 			UE::MovieGraph::FMovieGraphSampleState* CompositePayload = CompositedPass.Value->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
+			if (!ensureMsgf(CompositePayload, TEXT("Image data is missing the expected FMovieGraphSampleState payload.")))
+			{
+				continue;
+			}
 
 			// This composite may have opted out of being written by this output type.
 			if (!CompositePayload->OutputTypeRestrictions.IsEmpty() && !CompositePayload->OutputTypeRestrictions.Contains(FSoftClassPath(GetClass())))
@@ -731,6 +749,11 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 				checkf(ImageData.IsValid(), TEXT("Unexpected empty image data: incorrectly moved or its production failed?"));
 
 				const UE::MovieGraph::FMovieGraphSampleState* Payload = ImageData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
+				if (!ensureMsgf(Payload, TEXT("Image data is missing the expected FMovieGraphSampleState payload.")))
+				{
+					continue;
+				}
+
 				const EEXRCompressionFormat CompressionType = GetPayloadCompressionType(Payload, ParentNode);
 				if (LastCompressionType == EEXRCompressionFormat::Max)
 				{
@@ -745,7 +768,7 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 			}
 		}
 		
-		TUniquePtr<FEXRImageWriteTask> MultiLayerImageTask = CreateImageWriteTask(Filename, ParentNode->Compression, bUseMultipart);
+		TUniquePtr<FEXRImageWriteTask> MultiLayerImageTask = CreateImageWriteTask(Filename, ParentNode->Compression, bUseMultipart, ParentNode->CompressionLevel);
 		PrepareTaskGlobalMetadata(*MultiLayerImageTask, InRawFrameData, RenderConfig.ResolveArgs.FileMetadata);
 
 		// Keep track of the lowest render layer index found among the layers that are included. This will be used as the index provided to the output
@@ -763,6 +786,10 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 			checkf(ImageData.IsValid(), TEXT("Unexpected empty image data: incorrectly moved or its production failed?"));
 
 			const UE::MovieGraph::FMovieGraphSampleState* Payload = ImageData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
+			if (!ensureMsgf(Payload, TEXT("Image data is missing the expected FMovieGraphSampleState payload.")))
+			{
+				continue;
+			}
 
 			// This payload may have opted out of being written by this output type.
 			if (!Payload->OutputTypeRestrictions.IsEmpty() && !Payload->OutputTypeRestrictions.Contains(FSoftClassPath(GetClass())))
@@ -819,7 +846,8 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 					Tokens.Add(RenderID.SubResourceName);
 				}
 
-				if (NumCameras > 1)
+				const bool bTreatAsMultiCamera = !Payload->CameraNameTokenOverrides.IsEmpty();
+				if (NumCameras > 1 || bTreatAsMultiCamera)
 				{
 					Tokens.Add(RenderID.CameraName);
 				}
@@ -870,6 +898,11 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 			UE::MovieGraph::UpdateMetadataLayerNamesToMatchExrLayerNames(RenderID, LayerName, MultiLayerImageTask->FileMetadata);
 
 			LayerIndex++;
+		}
+
+		if (MultiLayerImageTask->Layers.IsEmpty())
+		{
+			continue;
 		}
 
 		UE::MovieGraph::FMovieGraphOutputFutureData OutputFutureData;
@@ -964,6 +997,12 @@ FString UMovieGraphImageSequenceOutputNode_MultiLayerEXR::ResolveOutputFilename(
 	FMovieGraphResolveArgs& OutResolveArgs,
 	FString& OutFrameTemplatedFilename) const
 {
+	if (!ensure(InRawFrameData))
+	{
+		return FString();
+	}
+	CA_ASSUME(InRawFrameData != nullptr);
+
 	const TCHAR* Extension = TEXT("exr");
 
 	constexpr bool bIncludeCDOs = true;
@@ -981,6 +1020,9 @@ FString UMovieGraphImageSequenceOutputNode_MultiLayerEXR::ResolveOutputFilename(
 	constexpr bool bTestFrameNumber = true;
 	constexpr bool bIncludeCameraName = false;
 	UE::MoviePipeline::ValidateOutputFormatString(FileNameFormatString, bIncludeRenderPass, bTestFrameNumber, bIncludeCameraName);
+
+	const TUniquePtr<FImagePixelData>* ImageData = InRawFrameData->ImageOutputData.Find(InRenderDataIdentifier);
+	const UE::MovieGraph::FMovieGraphSampleState* Payload = ImageData ? (*ImageData)->GetPayload<UE::MovieGraph::FMovieGraphSampleState>() : nullptr;
 	
 	// Create specific data that needs to override 
 	TMap<FString, FString> FormatOverrides;
@@ -993,7 +1035,7 @@ FString UMovieGraphImageSequenceOutputNode_MultiLayerEXR::ResolveOutputFilename(
 	// a bit strange. Including the full identifier here is important so all custom metadata is resolved correctly (see
 	// UMovieGraphSetMetadataAttributesNode) when ResolveFilenameFormatArguments() is called.
 	const FMovieGraphFilenameResolveParams Params = FMovieGraphFilenameResolveParams::MakeResolveParams(
-		InRenderDataIdentifier, InPipeline, InRawFrameData->EvaluatedConfig.Get(), InRawFrameData->TraversalContext, FormatOverrides);
+		InRenderDataIdentifier, InPipeline, InRawFrameData->EvaluatedConfig.Get(), InRawFrameData->TraversalContext, FormatOverrides, Payload);
 	
 	const FString FilePathFormatString = OutputSettings->OutputDirectory.Path / FileNameFormatString;
 

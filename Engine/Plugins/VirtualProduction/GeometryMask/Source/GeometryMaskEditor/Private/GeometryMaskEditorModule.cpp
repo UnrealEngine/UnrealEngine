@@ -10,10 +10,8 @@
 #include "Materials/Material.h"
 #include "Styling/SlateIconFinder.h"
 #include "ViewModels/GMECanvasListViewModel.h"
-#include "ViewModels/GMEResourceListViewModel.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SGMECanvasList.h"
-#include "Widgets/SGMEResourceList.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 
@@ -32,25 +30,12 @@ void FGeometryMaskEditorModule::StartupModule()
 				[this](const FSpawnTabArgs&)
 				{
 					TSharedRef<FGMECanvasListViewModel> CanvasListViewModel = FGMECanvasListViewModel::Create();
-					TSharedRef<FGMEResourceListViewModel> ResourceListViewModel = FGMEResourceListViewModel::Create();
-
 					TSharedRef<SDockTab> DockTab =
 						SNew(SDockTab)
 						.TabRole(ETabRole::NomadTab)
 						.Content()
 						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							.FillWidth(0.5)
-							[
-								SNew(SGMECanvasList, CanvasListViewModel)
-							]
-							
-							+ SHorizontalBox::Slot()
-							.FillWidth(0.5)
-							[
-								SNew(SGMEResourceList, ResourceListViewModel)
-							]
+							SNew(SGMECanvasList, CanvasListViewModel)
 						];
 
 					return DockTab;
@@ -157,7 +142,7 @@ void FGeometryMaskEditorModule::ExecuteFlush(const TArray<FString>& InArgs)
 				{
 					ActiveCanvasNum += GeometryMaskSubsystem->GetCanvasNames(Level).Num();
 				}
-				UE_LOG(LogGeometryMaskEditor, Display, TEXT("%u canvas's removed because they had no writers - %u canvas's remaining."), RemovedCanvasNum, ActiveCanvasNum);
+				UE_LOGF(LogGeometryMaskEditor, Display, "%u canvas's removed because they had no writers - %u canvas's remaining.", RemovedCanvasNum, ActiveCanvasNum);
 			}
 		}
 	}

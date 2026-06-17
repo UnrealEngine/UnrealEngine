@@ -60,4 +60,6 @@ void UMoviePipelineAntiAliasingSetting::UpdateTelemetry(FMoviePipelineShotRender
 {
 	InTelemetry->TemporalSampleCount = FMath::Max(InTelemetry->TemporalSampleCount, TemporalSampleCount);
 	InTelemetry->SpatialSampleCount = FMath::Max(InTelemetry->SpatialSampleCount, SpatialSampleCount);
+	InTelemetry->WarmUpFrames = FMath::Max(InTelemetry->WarmUpFrames, FMath::Max(EngineWarmUpCount, 0));
+	InTelemetry->AntiAliasingType = UEnum::GetValueAsString(UE::MovieRenderPipeline::GetEffectiveAntiAliasingMethod(this));
 }

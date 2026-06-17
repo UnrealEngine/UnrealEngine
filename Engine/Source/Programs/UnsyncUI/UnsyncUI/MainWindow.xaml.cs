@@ -70,6 +70,62 @@ namespace UnsyncUI
 				: CustomTemplate;
 	}
 
+	public sealed class AnnouncementItem : BaseModel
+	{
+		public string Message { get; }
+		public ConsoleColor Color { get; }
+
+		public AnnouncementItem(string message, string level)
+		{
+			Message = (message ?? "").Replace("\r\n", " ").Replace("\n", " ").Replace("\r", " ");
+			Color = level switch
+			{
+				"error" => ConsoleColor.Red,
+				"warning" => ConsoleColor.DarkYellow,
+				_ => ConsoleColor.Black,
+			};
+		}
+	}
+
+	public sealed class AnnouncementBannerModel : BaseModel
+	{
+		private HashSet<string> seenIds = new HashSet<string>();
+
+		public ObservableCollection<AnnouncementItem> Announcements { get; } = new ObservableCollection<AnnouncementItem>();
+
+		private bool isVisible = false;
+		public bool IsVisible
+		{
+			get => isVisible;
+			set => SetProperty(ref isVisible, value);
+		}
+
+		public Command OnDismissClicked { get; }
+
+		public AnnouncementBannerModel()
+		{
+			OnDismissClicked = new Command(() => IsVisible = false) { Enabled = true };
+		}
+
+		public void AddAnnouncements(IEnumerable<HelloAnnouncement> announcements)
+		{
+			foreach (var a in announcements)
+			{
+				if (a.id != null && !seenIds.Add(a.id))
+				{
+					continue;
+				}
+
+				Announcements.Add(new AnnouncementItem(a.message, a.level));
+			}
+
+			if (Announcements.Count > 0)
+			{
+				IsVisible = true;
+			}
+		}
+	}
+
 	public abstract class TabModel : BaseModel
 	{
 		public virtual void OnSelected() { }
@@ -154,7 +210,9 @@ namespace UnsyncUI
 
 	public sealed class MainWindowModel : BaseModel
 	{
-		private Config.Proxy selectedProxy = 
+		public AnnouncementBannerModel AnnouncementBanner { get; } = new AnnouncementBannerModel();
+
+		private Config.Proxy selectedProxy =
 			App.Current.Config?.Proxies?.Where(p => p.Name.Equals(App.Current.UserConfig.Proxy, StringComparison.InvariantCultureIgnoreCase))?.FirstOrDefault() ??
 			App.Current.Config?.Proxies?.Where(p => p.Path != null).FirstOrDefault();
 
@@ -317,6 +375,37 @@ namespace UnsyncUI
 			Tabs.Add(new CustomModel(OnBuildsSelected));
 
 			SelectedTab = Tabs.FirstOrDefault();
+
+			FetchAnnouncements();
+		}
+
+		private void FetchAnnouncements()
+		{
+			if (Config?.RootProxy?.Path == null || Config?.UnsyncPath == null)
+			{
+				return;
+			}
+
+			System.Threading.Tasks.Task.Run(() =>
+			{
+				try
+				{
+					var queryUtil = new UnsyncQueryUtil(Config.UnsyncPath, Config.RootProxy.GetServerConfig());
+					var announcements = queryUtil.Hello();
+
+					if (announcements.Count > 0)
+					{
+						App.Current.Dispatcher.InvokeAsync(() =>
+						{
+							AnnouncementBanner.AddAnnouncements(announcements);
+						});
+					}
+				}
+				catch (Exception ex)
+				{
+					App.Current.LogDebug($"Failed to fetch announcements: {ex.Message}");
+				}
+			});
 		}
 
 		private void ClearQueue()

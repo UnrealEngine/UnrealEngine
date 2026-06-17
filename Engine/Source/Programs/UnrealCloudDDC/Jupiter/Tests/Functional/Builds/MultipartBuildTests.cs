@@ -11,16 +11,17 @@ using System.Net.Http.Json;
 using System.Net.Mime;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
+using EpicGames.Compression;
 using EpicGames.Core;
-using EpicGames.Horde.Storage;
 using EpicGames.Serialization;
+using Jupiter.Common;
 using Jupiter.Controllers;
 using Jupiter.Implementation;
 using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Serilog;
 using Serilog.Core;
@@ -33,6 +34,7 @@ namespace Jupiter.FunctionalTests.Builds
 		protected MultipartBuildTests(string namespaceSuffix)
 		{
 			TestNamespace = new NamespaceId($"test-builds-{namespaceSuffix}");
+			LocalTestDir = Path.Combine(Path.GetTempPath(), "MultipartBuildTests", Path.GetRandomFileName());
 		}
 		
 		private TestServer? _server;
@@ -45,6 +47,7 @@ namespace Jupiter.FunctionalTests.Builds
 
 		private BlobId _looseFileHash = null!;
 		private BlobId _largeFileHash = null!;
+		protected string LocalTestDir { get; init; }
 
 		[TestInitialize]
 		public async Task SetupAsync()
@@ -60,14 +63,19 @@ namespace Jupiter.FunctionalTests.Builds
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			TestServer server = new TestServer(new WebHostBuilder()
-				.UseConfiguration(configuration)
-				.UseEnvironment("Testing")
-				.ConfigureServices(collection => collection.AddSerilog(logger))
-				.UseStartup<JupiterStartup>()
-			);
-			_httpClient = server.CreateClient();
-			_server = server;
+			IHost host = new HostBuilder()
+				.ConfigureWebHost(webHostBuilder =>
+				{
+					webHostBuilder.UseTestServer()
+						.UseConfiguration(configuration)
+						.UseEnvironment("Testing")
+						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.UseStartup<JupiterStartup>();
+				}).Build();
+			
+			await host.StartAsync();
+			_server = host.GetTestServer();
+			_httpClient = _server.CreateClient();
 
 			// Seed storage
 			await SeedAsync(_server.Services);
@@ -77,8 +85,6 @@ namespace Jupiter.FunctionalTests.Builds
 
 		protected virtual async Task SeedAsync(IServiceProvider services)
 		{
-			CompressedBufferUtils compressedBufferUtils = services.GetService<CompressedBufferUtils>()!;
-
 			// read the raw contents
 			byte[] looseFileContents = await File.ReadAllBytesAsync("Builds/TestData/SampleBuild/loose-file.bin");
 			byte[] largeFileContents = await File.ReadAllBytesAsync("Builds/TestData/SampleBuild/large-file-multipart.bin");
@@ -90,13 +96,13 @@ namespace Jupiter.FunctionalTests.Builds
 			// compress the content and use that
 			{
 				using MemoryStream ms = new MemoryStream();
-				compressedBufferUtils.CompressContent(ms, OoodleCompressorMethod.Kraken, OoodleCompressionLevel.Fast, looseFileContents);
+				CompressedBuffer.CompressContent(ms, OodleCompressorType.Kraken, OodleCompressionLevel.Fast, looseFileContents);
 				_looseFileContents = ms.ToArray();
 			}
 
 			{
 				using MemoryStream ms = new MemoryStream();
-				compressedBufferUtils.CompressContent(ms, OoodleCompressorMethod.Kraken, OoodleCompressionLevel.Fast, largeFileContents);
+				CompressedBuffer.CompressContent(ms, OodleCompressorType.Kraken, OodleCompressionLevel.Fast, largeFileContents);
 				_largeFileContents = ms.ToArray();
 			}
 		}
@@ -582,8 +588,13 @@ namespace Jupiter.FunctionalTests.Builds
 				new KeyValuePair<string, string?>("UnrealCloudDDC:ContentIdStoreImplementation", UnrealCloudDDCSettings.ContentIdStoreImplementations.Memory.ToString()),
 				new KeyValuePair<string, string?>("UnrealCloudDDC:ReferencesDbImplementation", UnrealCloudDDCSettings.ReferencesDbImplementations.Memory.ToString()),
 				new KeyValuePair<string, string?>("UnrealCloudDDC:BuildStoreImplementation", UnrealCloudDDCSettings.ReferencesDbImplementations.Memory.ToString()),
-				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:0", UnrealCloudDDCSettings.StorageBackendImplementations.S3.ToString()),
-				new KeyValuePair<string, string?>("S3:BucketName", TestNamespace.ToString())
+				// Use a filesystem cache layer to enable more realistic deployment including testing of the file buffered payload move
+				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:0", UnrealCloudDDCSettings.StorageBackendImplementations.FileSystem.ToString()), 
+				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:1", UnrealCloudDDCSettings.StorageBackendImplementations.S3.ToString()),
+				new KeyValuePair<string, string?>("Filesystem:RootDir", LocalTestDir),
+				new KeyValuePair<string, string?>("S3:BucketName", TestNamespace.ToString()),
+				// reduce the size at which we only buffer into memory to trigger filesystem buffering and thus test the file buffered payload move
+				new KeyValuePair<string, string?>("S3:MultiPartMaxMemoryBufferSize", "10")
 			};
 		}
 

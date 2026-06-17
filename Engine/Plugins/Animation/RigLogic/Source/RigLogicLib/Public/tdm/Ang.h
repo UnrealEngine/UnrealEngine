@@ -3,7 +3,6 @@
 #pragma once
 
 #include "tdm/Types.h"
-#include "tdm/Transforms.h"
 
 #ifdef _MSC_VER
     #pragma warning(push)
@@ -21,19 +20,38 @@ namespace tdm {
     #pragma warning(disable : 4521)
 #endif
 
+inline constexpr double pi() {
+    return 3.14159265358979323846;
+}
+
+template<typename T>
+inline typename std::enable_if<std::is_floating_point<T>::value, T>::type degrees(T radians) {
+    static constexpr const auto c = static_cast<T>(180.0 / pi());
+    return c * radians;
+}
+
+template<typename T>
+inline typename std::enable_if<std::is_floating_point<T>::value, T>::type radians(T degrees) {
+    static constexpr const auto c = static_cast<T>(pi() / 180.0);
+    return c * degrees;
+}
+
 template<typename T, typename TUnit>
 struct ang {
     using value_type = T;
 
     value_type value;
 
-    ang() : value{} {
+    ang() :
+        value{} {
     }
 
-    explicit constexpr ang(value_type val) : value{val} {
+    explicit constexpr ang(value_type val) :
+        value{val} {
     }
 
-    constexpr ang(const ang<value_type, TUnit>& other) : value{other.value} {
+    constexpr ang(const ang<value_type, TUnit>& other) :
+        value{other.value} {
     }
 
     ang<value_type, TUnit>& operator=(const ang<value_type, TUnit>& other) {
@@ -41,14 +59,16 @@ struct ang {
         return *this;
     }
 
-    template<typename U, typename TTUnit = TUnit, typename std::enable_if<std::is_same<TTUnit,
-                                                                                       impl::degrees>::value>::type* = nullptr>
+    template<typename U,
+             typename TTUnit = TUnit,
+             typename std::enable_if<std::is_same<TTUnit, impl::degrees>::value>::type* = nullptr>
     explicit ang(const ang<U, impl::radians>& other) :
         value{static_cast<value_type>(180.0 / tdm::pi()) * static_cast<value_type>(other.value)} {
     }
 
-    template<typename U, typename TTUnit = TUnit, typename std::enable_if<std::is_same<TTUnit,
-                                                                                       impl::radians>::value>::type* = nullptr>
+    template<typename U,
+             typename TTUnit = TUnit,
+             typename std::enable_if<std::is_same<TTUnit, impl::radians>::value>::type* = nullptr>
     explicit ang(const ang<U, impl::degrees>& other) :
         value{static_cast<value_type>(tdm::pi() / 180.0) * static_cast<value_type>(other.value)} {
     }
@@ -76,7 +96,6 @@ struct ang {
     ang operator-() const {
         return ang{-value};
     }
-
 };
 
 #ifdef _MSC_VER

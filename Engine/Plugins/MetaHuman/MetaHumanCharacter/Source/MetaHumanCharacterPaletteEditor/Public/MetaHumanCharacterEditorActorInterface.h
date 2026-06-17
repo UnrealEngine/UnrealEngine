@@ -9,7 +9,7 @@
 
 class UMaterialInterface;
 class UMetaHumanCharacter;
-class UMetaHumanCharacterInstance;
+class UMetaHumanInstance;
 class USkeletalMesh;
 
 UENUM(BlueprintType)
@@ -51,7 +51,7 @@ class METAHUMANCHARACTERPALETTEEDITOR_API UMetaHumanCharacterEditorActorInterfac
 	GENERATED_BODY()
 };
 
-class METAHUMANCHARACTERPALETTEEDITOR_API IMetaHumanCharacterEditorActorInterface : public IInterface
+class IMetaHumanCharacterEditorActorInterface : public IInterface
 {
 	GENERATED_BODY()
 
@@ -84,7 +84,7 @@ public:
 	 * 	component and assign InFaceLODMapping to it. See AMetaHumanCharacterEditorActor for reference.
 	 */
 	virtual void InitializeMetaHumanCharacterEditorActor(
-		TNotNull<const UMetaHumanCharacterInstance*> InCharacterInstance,
+		TNotNull<const UMetaHumanInstance*> InCharacterInstance,
 		TNotNull<UMetaHumanCharacter*> InCharacter,
 		TNotNull<USkeletalMesh*> InFaceMesh,
 		TNotNull<USkeletalMesh*> InBodyMesh,
@@ -198,4 +198,5 @@ public:
 
 	virtual void SetShowBinormalsOnFace(const bool InShowBinormals) = 0;
 	virtual void SetShowBinormalsOnBody(const bool InShowBinormals) = 0;
+
 };

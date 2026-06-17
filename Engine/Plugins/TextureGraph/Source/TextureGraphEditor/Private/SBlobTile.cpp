@@ -87,12 +87,12 @@ void SBlobTile::Construct(const FArguments& InArgs)
 			}
 			else
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Buffer is not an FXBuffer"));
+				UE_LOGF(LogTemp, Warning, "Buffer is not an FXBuffer");
 			}
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("BlobTexture failed to find the buffer ?"));
+			UE_LOGF(LogTemp, Warning, "BlobTexture failed to find the buffer ?");
 			// no buffer ?
 		}
 	}

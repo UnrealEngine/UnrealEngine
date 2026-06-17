@@ -42,18 +42,12 @@
 		{
 			"Name": "MetaHumanLocalLiveLinkSource",
 			"Type": "Runtime",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "MetaHumanLocalLiveLinkSourceEditor",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
@@ -80,23 +74,6 @@
 		{
 			"Name": "NNERuntimeORT",
 			"Enabled": true
-		}
-	],
-	"LocalizationTargets": [
-		{
-			"Name": "MetaHumanLiveLink",
-			"LoadingPolicy": "Editor",
-			"ConfigGenerationPolicy": "Auto"
-		},
-		{
-			"Name": "MetaHumanLiveLink_Properties",
-			"LoadingPolicy": "PropertyNames",
-			"ConfigGenerationPolicy": "Auto"
-		},
-		{
-			"Name": "MetaHumanLiveLink_Tooltips",
-			"LoadingPolicy": "ToolTips",
-			"ConfigGenerationPolicy": "Auto"
 		}
 	]
 }

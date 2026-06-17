@@ -6,12 +6,18 @@
 #include "RigVMMathLibrary.h"
 #include "RigVMFunction_MathVector.generated.h"
 
+/*
+ * The base class for all pure vector math nodes
+ */
 USTRUCT(meta=(Abstract, Category="Math|Vector", MenuDescSuffix="(Vector)"))
 struct FRigVMFunction_MathVectorBase : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
 
+/*
+ * The base class for all unary vector math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathVectorUnaryOp : public FRigVMFunction_MathVectorBase
 {
@@ -22,13 +28,18 @@ struct FRigVMFunction_MathVectorUnaryOp : public FRigVMFunction_MathVectorBase
 		Value = Result = FVector::ZeroVector;
 	}
 
+	// The input value
 	UPROPERTY(meta=(Input))
 	FVector Value;
 
+	// The result of the operation
 	UPROPERTY(meta=(Output))
 	FVector Result;
 };
 
+/*
+ * The base class for all binary vector math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathVectorBinaryOp : public FRigVMFunction_MathVectorBase
 {
@@ -39,16 +50,22 @@ struct FRigVMFunction_MathVectorBinaryOp : public FRigVMFunction_MathVectorBase
 		A = B = Result = FVector::ZeroVector;
 	}
 
+	// The first value for the operation
 	UPROPERTY(meta=(Input))
 	FVector A;
 
+	// The second value for the operation
 	UPROPERTY(meta=(Input))
 	FVector B;
 
+	// The resulting value
 	UPROPERTY(meta=(Output))
 	FVector Result;
 };
 
+/*
+ * The base class for all aggregational vector math operations
+ */
 USTRUCT(meta=(Abstract))
 struct FRigVMFunction_MathVectorBinaryAggregateOp : public FRigVMFunction_MathVectorBase
 {
@@ -59,12 +76,15 @@ struct FRigVMFunction_MathVectorBinaryAggregateOp : public FRigVMFunction_MathVe
 		A = B = Result = FVector::ZeroVector;
 	}
 
+	// The first value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	FVector A;
 
+	// The second value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	FVector B;
 
+	// The resulting value
 	UPROPERTY(meta=(Output, Aggregate))
 	FVector Result;
 };
@@ -117,9 +137,11 @@ struct FRigVMFunction_MathVectorFromFloat : public FRigVMFunction_MathVectorBase
 		Result = FVector::ZeroVector;
 	}
 
+	// The input float value to use for all vector components 
 	UPROPERTY(meta=(Input))
 	float Value;
 
+	// The resulting (Value,Value,Value) vector
 	UPROPERTY(meta=(Output))
 	FVector Result;
 };
@@ -127,7 +149,7 @@ struct FRigVMFunction_MathVectorFromFloat : public FRigVMFunction_MathVectorBase
 /**
  * Makes a vector from a single double
  */
-USTRUCT(meta=(DisplayName="From Float", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext", Keywords="Make,Construct"))
+USTRUCT(meta=(DisplayName="From Double", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext", Keywords="Make,Construct"))
 struct FRigVMFunction_MathVectorFromDouble : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
@@ -140,9 +162,11 @@ struct FRigVMFunction_MathVectorFromDouble : public FRigVMFunction_MathVectorBas
 		Result = FVector::ZeroVector;
 	}
 
+	// The input value to use for all vector components
 	UPROPERTY(meta=(Input))
 	double Value;
 
+	// The resulting (Value,Value,Value) vector
 	UPROPERTY(meta=(Output))
 	FVector Result;
 };
@@ -163,7 +187,7 @@ struct FRigVMFunction_MathVectorAdd : public FRigVMFunction_MathVectorBinaryAggr
  * Returns the difference of the two values
  */
 USTRUCT(meta=(DisplayName="Subtract", TemplateName="Subtract", Keywords="-"))
-struct FRigVMFunction_MathVectorSub : public FRigVMFunction_MathVectorBinaryOp
+struct FRigVMFunction_MathVectorSub : public FRigVMFunction_MathVectorBinaryAggregateOp
 {
 	GENERATED_BODY()
 
@@ -189,7 +213,7 @@ struct FRigVMFunction_MathVectorMul : public FRigVMFunction_MathVectorBinaryAggr
 };
 
 /**
- * Returns the product of the the vector and the float value
+ * Returns the product of the vector and the float value
  */
 USTRUCT(meta = (DisplayName = "Scale", TemplateName="Scale", Keywords = "Multiply,Product,*,ByScalar,ByFloat"))
 struct FRigVMFunction_MathVectorScale : public FRigVMFunction_MathVectorBase
@@ -205,12 +229,15 @@ struct FRigVMFunction_MathVectorScale : public FRigVMFunction_MathVectorBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input vector to scale
 	UPROPERTY(meta = (Input))
 	FVector Value;
 
+	// The factor to scale the input vector by
 	UPROPERTY(meta = (Input))
 	float Factor;
 
+	// The resulting scaled vector
 	UPROPERTY(meta = (Output))
 	FVector Result;
 };
@@ -323,7 +350,7 @@ struct FRigVMFunction_MathVectorCeil : public FRigVMFunction_MathVectorUnaryOp
 };
 
 /**
- * Returns the closest higher full number (integer) of the value for each component
+ * Returns the closest full number (integer) of the value for each component
  */
 USTRUCT(meta=(DisplayName="Round"))
 struct FRigVMFunction_MathVectorRound : public FRigVMFunction_MathVectorUnaryOp
@@ -363,15 +390,19 @@ struct FRigVMFunction_MathVectorClamp : public FRigVMFunction_MathVectorBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input vector to clamp
 	UPROPERTY(meta=(Input))
 	FVector Value;
 
+	// The Minimum vector to clamp the input by
 	UPROPERTY(meta=(Input))
 	FVector Minimum;
 
+	// The Maximum vector to clamp the input by
 	UPROPERTY(meta=(Input))
 	FVector Maximum;
 
+	// The resulting clamped vector
 	UPROPERTY(meta=(Output))
 	FVector Result;
 };
@@ -394,15 +425,19 @@ struct FRigVMFunction_MathVectorLerp : public FRigVMFunction_MathVectorBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first vector to interpolate from
 	UPROPERTY(meta=(Input))
 	FVector A;
 
+	// The second vector to interpolate to
 	UPROPERTY(meta=(Input))
 	FVector B;
 
-	UPROPERTY(meta=(Input))
+	// The blend value for the interpolation
+	UPROPERTY(meta=(Input, UIMin = "0", UIMax = "1"))
 	float T;
 
+	// The resulting interpolated vector
 	UPROPERTY(meta=(Output))
 	FVector Result;
 };
@@ -425,18 +460,23 @@ struct FRigVMFunction_MathVectorRemap : public FRigVMFunction_MathVectorBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input vector to remap
 	UPROPERTY(meta=(Input))
 	FVector Value;
 
+	// The minimum of the input vector for each component
 	UPROPERTY(meta=(Input))
 	FVector SourceMinimum;
 
+	// The maximum of the input vector for each component
 	UPROPERTY(meta=(Input))
 	FVector SourceMaximum;
 
+	// The minimum for the output vector for each component
 	UPROPERTY(meta=(Input))
 	FVector TargetMinimum;
 
+	// The maximum for the output vector for each component
 	UPROPERTY(meta=(Input))
 	FVector TargetMaximum;
 
@@ -444,6 +484,7 @@ struct FRigVMFunction_MathVectorRemap : public FRigVMFunction_MathVectorBase
 	UPROPERTY(meta=(Input))
 	bool bClamp;
 
+	// The resulting remapped vector
 	UPROPERTY(meta=(Output))
 	FVector Result;
 };
@@ -509,7 +550,7 @@ struct FRigVMFunction_MathVectorNotEquals : public FRigVMFunction_MathVectorBase
 };
 
 /**
- * Returns true if the value is nearly zero
+ * Returns true if each component of the value is within a tolerance of zero
  */
 USTRUCT(meta=(DisplayName="Is Nearly Zero", TemplateName="IsNearlyZero", Keywords="AlmostZero,0"))
 struct FRigVMFunction_MathVectorIsNearlyZero : public FRigVMFunction_MathVectorBase
@@ -526,18 +567,21 @@ struct FRigVMFunction_MathVectorIsNearlyZero : public FRigVMFunction_MathVectorB
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input vector to check
 	UPROPERTY(meta=(Input))
 	FVector Value;
 
+	// The tolerance to use when comparing each component with zero
 	UPROPERTY(meta=(Input))
 	float Tolerance;
 
+	// True if the input vector is within Tolerance of zero in each component
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
 
 /**
- * Returns true if the value A is almost equal to B
+ * Returns true if value A is within a tolerance (in each component) of B
  */
 USTRUCT(meta=(DisplayName="Is Nearly Equal", TemplateName="IsNearlyEqual", Keywords="AlmostEqual,=="))
 struct FRigVMFunction_MathVectorIsNearlyEqual : public FRigVMFunction_MathVectorBase
@@ -554,15 +598,19 @@ struct FRigVMFunction_MathVectorIsNearlyEqual : public FRigVMFunction_MathVector
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first vector to compare
 	UPROPERTY(meta=(Input))
 	FVector A;
 
+	// The second vector to compare
 	UPROPERTY(meta=(Input))
 	FVector B;
 
+	// The tolerance to use for the comparison
 	UPROPERTY(meta=(Input))
 	float Tolerance;
 
+	// True if every component of A is within Tolerance of the corresponding component of B
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -641,9 +689,11 @@ struct FRigVMFunction_MathVectorLengthSquared : public FRigVMFunction_MathVector
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input vector to compute the squared length of
 	UPROPERTY(meta=(Input))
 	FVector Value;
 
+	// The resulting squared length of the vector
 	UPROPERTY(meta=(Output))
 	float Result;
 };
@@ -665,9 +715,11 @@ struct FRigVMFunction_MathVectorLength : public FRigVMFunction_MathVectorBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input vector to compute the length for
 	UPROPERTY(meta=(Input))
 	FVector Value;
 
+	// The resulting length of the vector
 	UPROPERTY(meta=(Output))
 	float Result;
 };
@@ -689,12 +741,15 @@ struct FRigVMFunction_MathVectorDistance : public FRigVMFunction_MathVectorBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first vector to measure the distance between
 	UPROPERTY(meta=(Input))
 	FVector A;
 
+	// The second vector to measure the distance between
 	UPROPERTY(meta=(Input))
 	FVector B;
 
+	// The distance between the two vectors A and B
 	UPROPERTY(meta=(Output))
 	float Result;
 };
@@ -713,7 +768,7 @@ struct FRigVMFunction_MathVectorCross : public FRigVMFunction_MathVectorBinaryOp
 /**
  * Returns the dot product between two vectors
  */
-USTRUCT(meta=(DisplayName="Dot", TemplateName="Dot,|"))
+USTRUCT(meta=(DisplayName="Dot", Keywords="Dot,|"))
 struct FRigVMFunction_MathVectorDot : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
@@ -727,12 +782,15 @@ struct FRigVMFunction_MathVectorDot : public FRigVMFunction_MathVectorBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first vector to compute the dot product for
 	UPROPERTY(meta=(Input))
 	FVector A;
 
+	// The second vector to compute the dot product for
 	UPROPERTY(meta=(Input))
 	FVector B;
 
+	// The resulting dot product between A and B
 	UPROPERTY(meta=(Output))
 	float Result;
 };
@@ -766,12 +824,18 @@ struct FRigVMFunction_MathVectorSetLength: public FRigVMFunction_MathVectorBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input vector to set the length of
 	UPROPERTY(meta = (Input))
 	FVector Value;
 
+	// The desired length of the vector
 	UPROPERTY(meta = (Input))
 	float Length;
 
+	/* 
+	 * The resulting scaled input vector
+	 * (or 0,0,0 in case the input was also 0,0,0)
+	 */
 	UPROPERTY(meta = (Output))
 	FVector Result;
 };
@@ -795,15 +859,22 @@ struct FRigVMFunction_MathVectorClampLength: public FRigVMFunction_MathVectorBas
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input vector to clamp the length of 
 	UPROPERTY(meta = (Input))
 	FVector Value;
 
+	// The minimum length to clamp by
 	UPROPERTY(meta = (Input))
 	float MinimumLength;
 
+	// The maximum length to clamp by
 	UPROPERTY(meta = (Input))
 	float MaximumLength;
 
+	/* 
+	 * The resulting clamped input vector
+	 * (or 0,0,0 in case the input was also 0,0,0)
+	 */
 	UPROPERTY(meta = (Output))
 	FVector Result;
 };
@@ -825,12 +896,15 @@ struct FRigVMFunction_MathVectorMirror : public FRigVMFunction_MathVectorBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input vector to mirror
 	UPROPERTY(meta=(Input))
 	FVector Value;
 
+	// The normal to mirror the vector by
 	UPROPERTY(meta=(Input))
 	FVector Normal;
 
+	// The resulting mirrored vector
 	UPROPERTY(meta=(Output))
 	FVector Result;
 };
@@ -852,12 +926,15 @@ struct FRigVMFunction_MathVectorAngle : public FRigVMFunction_MathVectorBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first vector to measure the angle between
 	UPROPERTY(meta=(Input))
 	FVector A;
 
+	// The second vector to measure the angle between
 	UPROPERTY(meta=(Input))
 	FVector B;
 
+	// The angle between A and B in radians
 	UPROPERTY(meta=(Output))
 	float Result;
 };
@@ -879,12 +956,15 @@ struct FRigVMFunction_MathVectorParallel : public FRigVMFunction_MathVectorBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first vector to compare
 	UPROPERTY(meta=(Input))
 	FVector A;
 
+	// The second vector to compare
 	UPROPERTY(meta=(Input))
 	FVector B;
 
+	// True if the two vectors A and B are parallel
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -907,12 +987,15 @@ struct FRigVMFunction_MathVectorOrthogonal : public FRigVMFunction_MathVectorBas
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The first vector to compare
 	UPROPERTY(meta=(Input))
 	FVector A;
 
+	// The second vector to compare
 	UPROPERTY(meta=(Input))
 	FVector B;
 
+	// True if the two vectors A and B are orthogonal
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
@@ -935,15 +1018,19 @@ struct FRigVMFunction_MathVectorBezierFourPoint : public FRigVMFunction_MathVect
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input four point structure
 	UPROPERTY(meta=(Input))
 	FRigVMFourPointBezier Bezier;
 
+	// The interpolation T value along the bezier to compute
 	UPROPERTY(meta=(Input))
 	float T;
 
+	// The resulting position at value T on the bezier
 	UPROPERTY(meta=(Output))
 	FVector Result;
 
+	// The resulting tangent at value T on the bezier
 	UPROPERTY(meta=(Output))
 	FVector Tangent;
 
@@ -1000,12 +1087,15 @@ struct FRigVMFunction_MathVectorClampSpatially: public FRigVMFunction_MathVector
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input position to clamp
 	UPROPERTY(meta = (Input))
 	FVector Value;
 
+	// The axis to use for the filter
 	UPROPERTY(meta = (Input))
 	TEnumAsByte<EAxis::Type> Axis;
 
+	// The type of filter / mode to apply
 	UPROPERTY(meta = (Input))
 	TEnumAsByte<ERigVMClampSpatialMode::Type> Type;
 
@@ -1027,15 +1117,19 @@ struct FRigVMFunction_MathVectorClampSpatially: public FRigVMFunction_MathVector
 	UPROPERTY(meta = (Input))
 	FTransform Space;
 
+	// Draws debug information if True
 	UPROPERTY(meta = (Input))
 	bool bDrawDebug;
 
+	// The color to use for the debug draw
 	UPROPERTY(meta = (Input))
 	FLinearColor DebugColor;
 
+	// The thickness to use for the debug draw
 	UPROPERTY(meta = (Input))
 	float DebugThickness;
 
+	// The resulting clamped position
 	UPROPERTY(meta = (Output))
 	FVector Result;
 };
@@ -1058,21 +1152,27 @@ struct FRigVMFunction_MathIntersectPlane : public FRigVMFunction_MathVectorBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The start of the ray to intersect with the plane
 	UPROPERTY(meta = (Input))
 	FVector Start;
 
+	// The direction of the ray to intersect with the plane
 	UPROPERTY(meta = (Input))
 	FVector Direction;
 
+	// The point on the plane to intersect with
 	UPROPERTY(meta = (Input))
 	FVector PlanePoint;
 
+	// The normal of the plane to intersect with
 	UPROPERTY(meta = (Input))
 	FVector PlaneNormal;
 
+	// The resulting position on the plane
 	UPROPERTY(meta = (Output))
 	FVector Result;
 
+	// The distance along the ray to the intersection 
 	UPROPERTY(meta = (Output))
 	float Distance;
 };
@@ -1095,18 +1195,23 @@ struct FRigVMFunction_MathDistanceToPlane : public FRigVMFunction_MathVectorBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The point to measure against the plane
 	UPROPERTY(meta = (Input))
 	FVector Point;
 
+	// A point on the plane to measure against
 	UPROPERTY(meta = (Input))
 	FVector PlanePoint;
 
+	// The normal of the plane to measure against
 	UPROPERTY(meta = (Input))
 	FVector PlaneNormal;
 
+	// The resulting closest point on the plane
 	UPROPERTY(meta = (Output))
 	FVector ClosestPointOnPlane;
 
+	// The distance to the plane as a signed (positive or negative) value
 	UPROPERTY(meta = (Output))
 	float SignedDistance;
 };
@@ -1126,13 +1231,16 @@ struct FRigVMFunction_MathVectorMakeRelative : public FRigVMFunction_MathVectorB
 
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
-
+	
+	// The global position to make relative
 	UPROPERTY(meta=(Input))
 	FVector Global;
 
+	// The parent global position to make the input relative to
 	UPROPERTY(meta=(Input))
 	FVector Parent;
 
+	// The resulting relative position
 	UPROPERTY(meta=(Output))
 	FVector Local;
 };
@@ -1153,12 +1261,15 @@ struct FRigVMFunction_MathVectorMakeAbsolute : public FRigVMFunction_MathVectorB
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input local position to make absolute
 	UPROPERTY(meta = (Input))
 	FVector Local;
 
+	// The parent global position to make the local absolute to
 	UPROPERTY(meta = (Input))
 	FVector Parent;
 
+	// The resulting global position
 	UPROPERTY(meta = (Output))
 	FVector Global;
 };
@@ -1182,6 +1293,7 @@ struct FRigVMFunction_MathVectorMirrorTransform : public FRigVMFunction_MathVect
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The input vector to mirror
 	UPROPERTY(meta=(Input))
 	FVector Value;
 
@@ -1197,6 +1309,7 @@ struct FRigVMFunction_MathVectorMirrorTransform : public FRigVMFunction_MathVect
 	UPROPERTY(meta=(Input))
 	FTransform CentralTransform;
 
+	// The resulting mirrored vector
 	UPROPERTY(meta=(Output))
 	FVector Result;
 };
@@ -1218,9 +1331,11 @@ struct FRigVMFunction_MathVectorArraySum : public FRigVMFunction_MathVectorBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The array of vector to add up
 	UPROPERTY(meta = (Input))
 	TArray<FVector> Array;
 
+	// The sum of all vectors in the input array
 	UPROPERTY(meta = (Output))
 	FVector Sum;
 };
@@ -1243,9 +1358,11 @@ struct FRigVMFunction_MathVectorArrayAverage : public FRigVMFunction_MathVectorB
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
+	// The array of vectors to average
 	UPROPERTY(meta = (Input))
 	TArray<FVector> Array;
 
+	// The resulting average vector of the input array
 	UPROPERTY(meta = (Output))
 	FVector Average;
 };

@@ -189,6 +189,7 @@ FRigVMGraphFunctionData* FRigVMGraphFunctionStore::UpdateFunctionInterface(const
 				NewData->Header.Variant = Header.Variant;
 				NewData->Header.Dependencies = Dependencies;
 				NewData->Header.ExternalVariables = ExternalVariables;
+				NewData->PatchExternalVariablesToArguments();
 				return NewData;
 			}
 		}
@@ -234,27 +235,27 @@ bool FRigVMGraphFunctionStore::UpdateDependencies(const FRigVMGraphFunctionIdent
 	return false;
 }
 
-bool FRigVMGraphFunctionStore::UpdateExternalVariables(const FRigVMGraphFunctionIdentifier& InLibraryPointer, TArray<FRigVMExternalVariable> ExternalVariables)
+bool FRigVMGraphFunctionStore::UpdateExternalVariables(const FRigVMGraphFunctionIdentifier& InLibraryPointer, TArray<FRigVMExternalVariable> InExternalVariables)
 {
 	if (FRigVMGraphFunctionData* Data = FindFunction(InLibraryPointer))
 	{
+		Data->PatchExternalVariablesToArguments();
+		
 		FRigVMGraphFunctionHeader& Header = Data->Header;
 
 		// Check if they are the same
-		if (Header.ExternalVariables.Num() == ExternalVariables.Num())
+		const TArray<FRigVMExternalVariable>& HeaderExternalVariables = Header.GetExternalVariables();
+		if (HeaderExternalVariables.Num() == InExternalVariables.Num())
 		{
 			bool bFoundDifference = false;
-			for (const FRigVMExternalVariable& Variable : ExternalVariables)
+			for (const FRigVMExternalVariable& Variable : InExternalVariables)
 			{
-				if (!Header.ExternalVariables.ContainsByPredicate([Variable](const FRigVMExternalVariable& ExternalVariable)
+				if (!HeaderExternalVariables.ContainsByPredicate([Variable](const FRigVMExternalVariable& ExternalVariable)
 				{
-					return Variable.Name == ExternalVariable.Name &&
-							Variable.TypeName == ExternalVariable.TypeName &&
-							Variable.TypeObject == ExternalVariable.TypeObject &&
-							Variable.bIsArray == ExternalVariable.bIsArray &&
-							Variable.bIsPublic == ExternalVariable.bIsPublic &&
-							Variable.bIsReadOnly == ExternalVariable.bIsReadOnly &&
-							Variable.Size == ExternalVariable.Size;
+					return Variable.GetName() == ExternalVariable.GetName() &&
+							Variable.IsSameType(ExternalVariable) &&
+							Variable.IsPublic() == ExternalVariable.IsPublic() &&
+							Variable.IsReadOnly() == ExternalVariable.IsReadOnly();
 				}))
 				{
 					bFoundDifference = true;
@@ -266,8 +267,73 @@ bool FRigVMGraphFunctionStore::UpdateExternalVariables(const FRigVMGraphFunction
 				return false;
 			}
 		}
+
+		if (!IsFunctionPublic(InLibraryPointer))
+		{
+			bool bFoundDifference = false;
+			Header.ExternalVariables.Reset();
+			// add missing variable based arguments
+			for (const FRigVMExternalVariable& ExternalVariable : InExternalVariables)
+			{
+				if (Header.Arguments.ContainsByPredicate([&ExternalVariable](const FRigVMGraphFunctionArgument& Argument) -> bool
+				{
+					return Argument.Name == ExternalVariable.GetName();
+				}))
+				{
+					continue;
+				}
+				FRigVMExternalVariable::MergeExternalVariable(Header.ExternalVariables, ExternalVariable);
+				bFoundDifference = true;
+			}
+			return bFoundDifference;
+		}
 		
-		Header.ExternalVariables = ExternalVariables;
+		// remove obsolete variable based arguments
+		Header.Arguments.RemoveAll([InExternalVariables](const FRigVMGraphFunctionArgument& Argument)
+		{
+			if (!Argument.bIsInputVariable)
+			{
+				return false;
+			}
+			if(Argument.Direction != ERigVMPinDirection::Input)
+			{
+				return false;
+			}
+			// remove arguments for which we can't find the matching variable 
+			return !InExternalVariables.ContainsByPredicate([&Argument](const FRigVMExternalVariable& ExternalVariable) -> bool
+			{
+				return Argument.Name == ExternalVariable.GetName();
+			});
+		});
+		
+		// add missing variable based arguments
+		for (const FRigVMExternalVariable& ExternalVariable : InExternalVariables)
+		{
+			if (Header.Arguments.ContainsByPredicate([&ExternalVariable](const FRigVMGraphFunctionArgument& Argument) -> bool
+			{
+				return Argument.Name == ExternalVariable.GetName();
+			}))
+			{
+				continue;
+			}
+			Header.Arguments.Emplace(ExternalVariable);
+		}
+		
+		// update existing variables
+		for (const FRigVMExternalVariable& ExternalVariable : InExternalVariables)
+		{
+			FRigVMGraphFunctionArgument* Argument = Header.Arguments.FindByPredicate([&ExternalVariable](const FRigVMGraphFunctionArgument& Argument) -> bool
+			{
+				return Argument.Name == ExternalVariable.GetName();
+			});
+			if (!Argument)
+			{
+				continue;
+			}
+			// update the content of the argument
+			*Argument = FRigVMGraphFunctionArgument(ExternalVariable);
+		}
+		
 		return true;
 	}
 	return false;

@@ -13,6 +13,7 @@
 #include "Modules/ModuleManager.h"
 #include "SLevelViewport.h"
 #include "Trace/CameraSystemTraceProvider.h"
+#include "TraceServices/Model/Frames.h"
 
 #if UE_GAMEPLAY_CAMERAS_TRACE
 
@@ -26,11 +27,6 @@ FCameraSystemRewindDebuggerExtension::FCameraSystemRewindDebuggerExtension()
 FCameraSystemRewindDebuggerExtension::~FCameraSystemRewindDebuggerExtension()
 {
 	EnsureDebugDrawDelegate(false);
-}
-
-void FCameraSystemRewindDebuggerExtension::RecordingStarted(IRewindDebugger* RewindDebugger)
-{
-	UE::Trace::ToggleChannel(*FCameraSystemTrace::ChannelName, true);
 }
 
 void FCameraSystemRewindDebuggerExtension::Update(float DeltaTime, IRewindDebugger* RewindDebugger)
@@ -82,11 +78,6 @@ void FCameraSystemRewindDebuggerExtension::Update(float DeltaTime, IRewindDebugg
 			RootDebugBlock = ReadBlock->CastThisChecked<FRootCameraDebugBlock>();
 		}
 	}
-}
-
-void FCameraSystemRewindDebuggerExtension::RecordingStopped(IRewindDebugger* RewindDebugger)
-{
-	UE::Trace::ToggleChannel(*FCameraSystemTrace::ChannelName, false);
 }
 
 void FCameraSystemRewindDebuggerExtension::Clear(IRewindDebugger* RewindDebugger)

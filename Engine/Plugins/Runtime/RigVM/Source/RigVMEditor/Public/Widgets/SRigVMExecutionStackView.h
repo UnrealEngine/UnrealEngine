@@ -21,10 +21,12 @@ namespace ERigStackEntry
 {
 	enum Type
 	{
-		Operator,
-		Info,
-		Warning,
 		Error,
+		Warning,
+		Info,
+		Callable,
+		Instruction,
+		Block,
 	};
 }
 
@@ -32,21 +34,35 @@ namespace ERigStackEntry
 class FRigStackEntry : public TSharedFromThis<FRigStackEntry>
 {
 public:
-	UE_API FRigStackEntry(int32 InEntryIndex, ERigStackEntry::Type InEntryType, int32 InInstructionIndex, ERigVMOpCode InOpCode, const FString& InLabel, const FRigVMASTProxy& InProxy);
+	UE_API FRigStackEntry(int32 InEntryIndex, ERigStackEntry::Type InEntryType, int32 InSubjectIndex, ERigVMOpCode InOpCode, const FString& InLabel, const FRigVMASTProxy& InProxy);
 
-	UE_DEPRECATED(5.7, "Use TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FRigStackEntry> InEntry, TSharedRef<FUICommandList> InCommandList, TSharedPtr<SRigVMExecutionStackView> InStackView, TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint); instead")
+	UE_DEPRECATED(5.7, "Use TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FRigStackEntry> InEntry, TSharedRef<FUICommandList> InCommandList, TSharedPtr<SRigVMExecutionStackView> InStackView, TWeakInterfacePtr<IRigVMEditorAssetInterface> InBlueprint); instead")
 	UE_API TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FRigStackEntry> InEntry, TSharedRef<FUICommandList> InCommandList, TSharedPtr<SRigVMExecutionStackView> InStackView, TWeakObjectPtr<UObject> InBlueprint);
 	UE_API TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FRigStackEntry> InEntry, TSharedRef<FUICommandList>
-	                                               InCommandList, TSharedPtr<SRigVMExecutionStackView> InStackView, TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint);
+	                                               InCommandList, TSharedPtr<SRigVMExecutionStackView> InStackView, TWeakInterfacePtr<IRigVMEditorAssetInterface> InBlueprint);
+
+	friend uint32 GetTypeHash(const FRigStackEntry& InEntry)
+	{
+		return HashCombine(
+			GetTypeHash(InEntry.EntryType),
+			GetTypeHash(InEntry.SubjectIndex),
+			GetTypeHash(InEntry.OpCode),
+			GetTypeHash(InEntry.Label)
+		);
+	}
+
+	void FilterChildren(const FString& InSearchText);
+	bool MatchesFilter(const FString& InSearchText);
 
 	int32 EntryIndex;
 	ERigStackEntry::Type EntryType;
-	int32 InstructionIndex;
+	int32 SubjectIndex;
 	FString CallPath;
 	FRigVMCallstack Callstack;
 	ERigVMOpCode OpCode;
 	FString Label;
 	TArray<TSharedPtr<FRigStackEntry>> Children;
+	TOptional<TArray<TSharedPtr<FRigStackEntry>>> FilteredChildren;
 	mutable TOptional<bool> ShowAsFadedOut;
 	mutable TOptional<FText> VisitedCountText;
 	mutable TOptional<FText> DurationText;
@@ -59,11 +75,11 @@ class SRigStackItem : public STableRow<TSharedPtr<FRigStackEntry>>
 	SLATE_BEGIN_ARGS(SRigStackItem) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FRigStackEntry> InStackEntry, TSharedRef<FUICommandList> InCommandList, TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint);
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FRigStackEntry> InStackEntry, TSharedRef<FUICommandList> InCommandList, TWeakInterfacePtr<IRigVMEditorAssetInterface> InBlueprint);
 
 private:
 	TWeakPtr<FRigStackEntry> WeakStackEntry;
-	TWeakInterfacePtr<IRigVMAssetInterface> WeakBlueprint;
+	TWeakInterfacePtr<IRigVMEditorAssetInterface> WeakBlueprint;
 	TWeakPtr<FUICommandList> WeakCommandList;
 
 	FText GetIndexText() const;
@@ -72,6 +88,52 @@ private:
 	FText GetTooltip() const;
 	FText GetVisitedCountText() const;
 	FText GetDurationText() const;
+};
+
+class SRigVMExecutionStackTreeView : public STreeView<TSharedPtr<FRigStackEntry>>
+{
+	typedef STreeView<TSharedPtr<FRigStackEntry>> BaseView;
+	
+public:
+	
+	/** Save a snapshot of the internal map that tracks item expansion before tree reconstruction */
+	void SaveAndClearSparseItemInfos()
+	{
+		// Only save the info if there is something to save (do not overwrite info with an empty map)
+		if (!BaseView::SparseItemInfos.IsEmpty())
+		{
+			OldSparseItemInfos = BaseView::SparseItemInfos;
+			// Pre-build a hash-keyed map so RestoreSparseItemInfos can do O(1) lookup
+			// instead of an O(N) linear scan per entry (avoid O(N^2) on large rigs).
+			OldSparseItemInfosByHash.Reset();
+			OldSparseItemInfosByHash.Reserve(OldSparseItemInfos.Num());
+			for (const auto& Pair : OldSparseItemInfos)
+			{
+				OldSparseItemInfosByHash.Add(GetTypeHash(*Pair.Key.Get()), Pair.Value);
+			}
+		}
+		ClearExpandedItems();
+	}
+
+	/** Restore the expansion infos map from the saved snapshot after tree reconstruction */
+	void RestoreSparseItemInfos(TSharedPtr<FRigStackEntry> EntryPtr)
+	{
+		const uint32 NewHash = GetTypeHash(*EntryPtr.Get());
+		if (const FSparseItemInfo* Found = OldSparseItemInfosByHash.Find(NewHash))
+		{
+			// the SparseItemInfos now reference the new element, but keep the same expansion state
+			BaseView::SparseItemInfos.Add(EntryPtr, *Found);
+		}
+		else
+		{
+			// set default state as expanded if not found
+			BaseView::SparseItemInfos.Add(EntryPtr, FSparseItemInfo(true, false));
+		}
+	}
+
+private:
+	TSparseItemMap OldSparseItemInfos;
+	TMap<uint32, FSparseItemInfo> OldSparseItemInfosByHash;
 };
 
 class SRigVMExecutionStackView : public SCompoundWidget
@@ -87,12 +149,14 @@ public:
 	/** Set Selection Changed */
 	UE_API void OnSelectionChanged(TSharedPtr<FRigStackEntry> Selection, ESelectInfo::Type SelectInfo);
 
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
 	UE_API TSharedPtr< SWidget > CreateContextMenu();
 
 protected:
 
 	/** Rebuild the tree view */
-	UE_API void RefreshTreeView(URigVM* InVM, FRigVMExtendedExecuteContext* InVMContext);
+	UE_API void RefreshTreeView(URigVM* InVM, FRigVMExtendedExecuteContext* InVMContext, bool bRebuildEntries);
 
 private:
 
@@ -100,7 +164,7 @@ private:
 	UE_API void BindCommands();
 
 	/** Make a row widget for the table */
-	UE_API TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FRigStackEntry> InItem, const TSharedRef<STableViewBase>& OwnerTable, TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint);
+	UE_API TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FRigStackEntry> InItem, const TSharedRef<STableViewBase>& OwnerTable, TWeakInterfacePtr<IRigVMEditorAssetInterface> InBlueprint);
 
 	/** Get children for the tree */
 	UE_API void HandleGetChildrenForTree(TSharedPtr<FRigStackEntry> InItem, TArray<TSharedPtr<FRigStackEntry>>& OutChildren);
@@ -113,6 +177,12 @@ private:
 
 	/** Selects the target instructions for the current selection */
 	UE_API void HandleSelectTargetInstructions();
+
+	/** Sets or unsets the preview here early exit instruction */
+	UE_API void HandleToggleEarlyExitInstruction();
+	
+	/** Steps to the next early exist instruction */
+	UE_API void HandleStepEarlyExitInstruction();
 
 	UE_API TArray<TSharedPtr<FRigStackEntry>> GetTargetItems(const TArray<TSharedPtr<FRigStackEntry>>& InItems) const;
 
@@ -143,15 +213,23 @@ private:
 	void UnbindHostDelegates();
 	void UnbindAssetDelegates();
 
-	TSharedPtr<STreeView<TSharedPtr<FRigStackEntry>>> TreeView;
+	TSharedPtr<FRigStackEntry> MakeEntry(ERigStackEntry::Type InEntryType, int32 InSubjectIndex, ERigVMOpCode InOpCode, const FString& InLabel, const FRigVMASTProxy& InProxy);
+
+	TSharedPtr<SRigVMExecutionStackTreeView> TreeView;
 
 	/** Command list we bind to */
 	TSharedPtr<FUICommandList> CommandList;
 
 	TWeakPtr<IRigVMEditor> WeakEditor;
-	TWeakInterfacePtr<IRigVMAssetInterface> WeakRigVMBlueprint;
+	TWeakInterfacePtr<IRigVMEditorAssetInterface> WeakRigVMBlueprint;
 
-	TArray<TSharedPtr<FRigStackEntry>> Operators;
+	TArray<TSharedPtr<FRigStackEntry>> RootEntries;
+	TArray<TSharedPtr<FRigStackEntry>> FilteredRootEntries;
+	TArray<TSharedPtr<FRigStackEntry>> AllEntries;
+	TMap<int32, TSharedPtr<FRigStackEntry>> InstructionToEntry;
+	TMap<int32, TSharedPtr<FRigStackEntry>> CallableToEntry;
+	TArray<TTuple<int32,int32>> Blocks;
+	TMap<TTuple<int32,int32>, TSharedPtr<FRigStackEntry>> BlockToEntry;
 
 	FDelegateHandle OnModelModified;
 	FDelegateHandle OnHostInitializedHandle;

@@ -12,7 +12,7 @@ class FDragDropOperation;
 class IDetailDragDropHandler
 {
 public:
-	virtual ~IDetailDragDropHandler() {}
+	virtual ~IDetailDragDropHandler() = default;
 
 	/** Create a drag operation with the current widget row as the source. */
 	virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation() const = 0;

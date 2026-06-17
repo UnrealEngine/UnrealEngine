@@ -54,7 +54,7 @@ int64 FLiveLinkStructPropertyBindings::GetCurrentValueForEnumAt(int32 InIndex, c
 			}
 			else
 			{
-				UE_LOG(LogLiveLinkMovieScene, Error, TEXT("Mismatch in property binding evaluation. %s is not of type: %s"), *Property->GetName(), *FEnumProperty::StaticClass()->GetName());
+				UE_LOGF(LogLiveLinkMovieScene, Error, "Mismatch in property binding evaluation. %ls is not of type: %ls", *Property->GetName(), *FEnumProperty::StaticClass()->GetName());
 			}
 			}
 		else
@@ -67,7 +67,7 @@ int64 FLiveLinkStructPropertyBindings::GetCurrentValueForEnumAt(int32 InIndex, c
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkMovieScene, Error, TEXT("Mismatch in property binding evaluation. %s is not of type: %s"), *Property->GetName(), *FEnumProperty::StaticClass()->GetName());
+			UE_LOGF(LogLiveLinkMovieScene, Error, "Mismatch in property binding evaluation. %ls is not of type: %ls", *Property->GetName(), *FEnumProperty::StaticClass()->GetName());
 		}
 
 		
@@ -97,7 +97,7 @@ void FLiveLinkStructPropertyBindings::SetCurrentValueForEnumAt(int32 InIndex, co
 			}
 			else
 			{
-				UE_LOG(LogLiveLinkMovieScene, Error, TEXT("Mismatch in property binding evaluation. %s is not of type: %s"), *Property->GetName(), *FEnumProperty::StaticClass()->GetName());
+				UE_LOGF(LogLiveLinkMovieScene, Error, "Mismatch in property binding evaluation. %ls is not of type: %ls", *Property->GetName(), *FEnumProperty::StaticClass()->GetName());
 			}
 		}
 		else
@@ -110,7 +110,7 @@ void FLiveLinkStructPropertyBindings::SetCurrentValueForEnumAt(int32 InIndex, co
 			}
 			else
 			{
-				UE_LOG(LogLiveLinkMovieScene, Error, TEXT("Mismatch in property binding evaluation. %s is not of type: %s"), *Property->GetName(), *FEnumProperty::StaticClass()->GetName());
+				UE_LOGF(LogLiveLinkMovieScene, Error, "Mismatch in property binding evaluation. %ls is not of type: %ls", *Property->GetName(), *FEnumProperty::StaticClass()->GetName());
 			}
 		}
 	}
@@ -138,7 +138,7 @@ template<> bool FLiveLinkStructPropertyBindings::GetCurrentValueAt<bool>(int32 I
 			}
 			else
 			{
-				UE_LOG(LogLiveLinkMovieScene, Error, TEXT("Mismatch in property binding evaluation. %s is not of type: %s"), *Property->GetName(), *FBoolProperty::StaticClass()->GetName());
+				UE_LOGF(LogLiveLinkMovieScene, Error, "Mismatch in property binding evaluation. %ls is not of type: %ls", *Property->GetName(), *FBoolProperty::StaticClass()->GetName());
 			}
 		}
 		else
@@ -150,7 +150,7 @@ template<> bool FLiveLinkStructPropertyBindings::GetCurrentValueAt<bool>(int32 I
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkMovieScene, Error, TEXT("Mismatch in property binding evaluation. %s is not of type: %s"), *Property->GetName(), *FBoolProperty::StaticClass()->GetName());
+			UE_LOGF(LogLiveLinkMovieScene, Error, "Mismatch in property binding evaluation. %ls is not of type: %ls", *Property->GetName(), *FBoolProperty::StaticClass()->GetName());
 		}
 	}
 	}

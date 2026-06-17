@@ -92,7 +92,7 @@ namespace ChaosTest
 
 		for (int32 TimeIndex = 0; TimeIndex < 1000; ++TimeIndex)
 		{
-			//UE_LOG(LogChaos, Warning, TEXT("%d: %f %f %f - %f %f %f"), TimeIndex, Particles[0]->X().X, Particles[0]->X().Y, Particles[0]->X().Z, Particles[1]->X().X, Particles[1]->X().Y, Particles[1]->X().Z);
+			//UE_LOGF(LogChaos, Warning, "%d: %f %f %f - %f %f %f", TimeIndex, Particles[0]->X().X, Particles[0]->X().Y, Particles[0]->X().Z, Particles[1]->X().X, Particles[1]->X().Y, Particles[1]->X().Z);
 			Evolution.Advance(Dt, 1, 0.0f);
 		}
 

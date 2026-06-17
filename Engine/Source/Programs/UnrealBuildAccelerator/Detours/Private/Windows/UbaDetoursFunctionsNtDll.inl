@@ -1,15 +1,30 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-struct FILE_NETWORK_OPEN_INFORMATION
+StringBuffer<64> ToString(FILE_INFORMATION_CLASS c)
 {
-	LARGE_INTEGER CreationTime;
-	LARGE_INTEGER LastAccessTime;
-	LARGE_INTEGER LastWriteTime;
-	LARGE_INTEGER ChangeTime;
-	LARGE_INTEGER AllocationSize;
-	LARGE_INTEGER EndOfFile;
-	ULONG FileAttributes;
-};
+	switch (u32(c))
+	{
+		#define FILE_INFO_CLASS(name, value) case value: return StringBuffer<64>(TCV(#name));
+		FILE_INFO_CLASSES
+		#undef FILE_INFO_CLASS
+	default:
+		return StringBuffer<64>(TCV("class ")).AppendValue(u32(c));
+	}
+}
+
+#if UBA_DEBUG_LOG_ENABLED
+StringBuffer<64> ToString(FS_INFORMATION_CLASS c)
+{
+	switch (u32(c))
+	{
+	case FileFsVolumeInformation: return StringBuffer<64>(TCV("FileFsVolumeInformation"));
+	case FileFsDeviceInformation: return StringBuffer<64>(TCV("FileFsDeviceInformation"));
+	case FileFsAttributeInformation: return StringBuffer<64>(TCV("FileFsAttributeInformation"));
+	default:
+		return StringBuffer<64>(TCV("class ")).AppendValue(u32(c));
+	}
+}
+#endif
 
 bool IsContentWrite(u32 desiredAccess, u32 createDisposition)
 {
@@ -32,7 +47,7 @@ bool IsContentUse(u32 desiredAccess, u32 createDisposition)
 
 bool IsWrite(u32 desiredAccess, u32 createDisposition)
 {
-	return IsContentWrite(desiredAccess, createDisposition) || (desiredAccess & (FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA)) != 0;
+	return IsContentWrite(desiredAccess, createDisposition);
 }
 
 u8 GetFileAccessFlags(DWORD desiredAccess, u32 createDisposition)
@@ -43,6 +58,17 @@ u8 GetFileAccessFlags(DWORD desiredAccess, u32 createDisposition)
 	if (IsWrite(desiredAccess, createDisposition))
 		access |= AccessFlag_Write;
 	return access;
+}
+
+const tchar* StdToString(DWORD stdHandle)
+{
+	if (stdHandle == STD_OUTPUT_HANDLE)
+		return L"StdOut";
+	if (stdHandle == STD_INPUT_HANDLE)
+		return L"StdIn";
+	if (stdHandle == STD_ERROR_HANDLE)
+		return L"StdErr";
+	return L"StdINVALID";
 }
 
 #if UBA_DEBUG_LOG_ENABLED
@@ -61,26 +87,137 @@ StringBuffer<32> ToString(NTSTATUS s)
 		return res.Append(L"STATUS_SHARING_VIOLATION");
 	if (s == STATUS_ACCESS_DENIED)
 		return res.Append(L"STATUS_ACCESS_DENIED");
+	if (s == STATUS_DIRECTORY_NOT_EMPTY)
+		return res.Append(L"STATUS_DIRECTORY_NOT_EMPTY");
 	return res.Appendf(L"Error (0x%x)", u32(s));
 }
 #endif
 
-struct FILE_FS_DEVICE_INFORMATION
-{
-	DEVICE_TYPE DeviceType;
-	ULONG Characteristics;
-};
+extern "C" RTL_PATH_TYPE NTAPI RtlDetermineDosPathNameType_U(PCWSTR DosFileName);
+extern "C" ULONG NTAPI RtlIsDosDeviceName_U(PCWSTR DosFileName);
 
-struct FILE_FS_ATTRIBUTE_INFORMATION
+static void FixupDosPath(PCWSTR& dosPath, StringBufferBase& temp)
 {
-	ULONG FileSystemAttributes;
-	LONG  MaximumComponentNameLength;
-	ULONG FileSystemNameLength;
-	WCHAR FileSystemName[1];
-};
+	if (!dosPath)
+		return;
+
+	if (RtlIsDosDeviceName_U(dosPath) != 0)
+		return;
+
+	switch (RtlDetermineDosPathNameType_U(dosPath))
+	{
+	case RtlPathTypeRelative:
+		if (TStrchr(dosPath, ':')) // There was a colon somewhere later in the path
+			break;
+		temp.Append(g_virtualWorkingDir).EnsureEndsWithSlash().Append(dosPath);
+		dosPath = temp.data;
+		break;
+	case RtlPathTypeRooted:
+		temp.Append(g_virtualWorkingDir[0]).Append(':').Append(dosPath);
+		dosPath = temp.data;
+		break;
+	case RtlPathTypeDriveRelative:
+		wchar_t envVar[4] = { L'=', dosPath[0], L':', L'\0' };
+		temp.count = GetEnvironmentVariableW(envVar, temp.data, temp.capacity);
+		if (temp.count == 0)
+			temp.Append(dosPath[0]).Append(TCV(":\\"));
+		temp.EnsureEndsWithSlash().Append(dosPath + 2);
+		dosPath = temp.data;
+		break;
+	}
+}
+
+NTSTATUS Detoured_RtlDosPathNameToNtPathName_U_WithStatus(PCWSTR dosPath, PUNICODE_STRING ntPath, PWSTR* filePart, VOID* reserved)
+{
+	const tchar* original = dosPath;(void)original;
+	StringBuffer<> temp;
+	FixupDosPath(dosPath, temp);
+	auto res = True_RtlDosPathNameToNtPathName_U_WithStatus(dosPath, ntPath, filePart, reserved);
+	//DEBUG_LOG(L"RtlDosPathNameToNtPathName_U_WithStatus:           %s -> %.*s", original, ntPath->Length/2, ntPath->Buffer);
+	return res;
+}
+
+NTSTATUS Detoured_RtlDosPathNameToRelativeNtPathName_U_WithStatus(PCWSTR dosPath, PUNICODE_STRING ntPath, PWSTR* filePart, RTL_RELATIVE_NAME_U* relativeName)
+{
+	const tchar* original = dosPath;(void)original;
+	StringBuffer<> temp;
+	FixupDosPath(dosPath, temp);
+	auto res = True_RtlDosPathNameToRelativeNtPathName_U_WithStatus(dosPath, ntPath, filePart, relativeName);
+	//DEBUG_LOG(L"RtlDosPathNameToRelativeNtPathName_U_WithStatus:   %s -> %.*s", original, ntPath->Length/2, ntPath->Buffer);
+	return res;
+}
+
+DWORD WINAPI Detoured_RtlGetFullPathName_U(const WCHAR* name, ULONG size, WCHAR* buffer, WCHAR** file_part)
+{
+	const tchar* original = name;(void)original;
+	StringBuffer<> temp;
+	FixupDosPath(name, temp);
+	auto res = True_RtlGetFullPathName_U(name, size, buffer, file_part);
+	//DEBUG_LOG(L"RtlGetFullPathName_U:                              %s -> %s", original, buffer);
+	return res;
+}
+
+ULONG WINAPI Detoured_RtlGetFullPathName_UEx(const WCHAR* name, ULONG size, WCHAR* buffer, WCHAR** file_part, RTL_PATH_TYPE* type)
+{
+	const tchar* original = name;(void)original;
+	StringBuffer<> temp;
+	FixupDosPath(name, temp);
+	auto res = True_RtlGetFullPathName_UEx(name, size, buffer, file_part, type);
+	//DEBUG_LOG(L"RtlGetFullPathName_UEx:                            %s -> %s", original, buffer);
+	return res;
+}
+
+BOOLEAN NTAPI Detoured_RtlDosPathNameToRelativeNtPathName_U(PCWSTR dosPath, PUNICODE_STRING ntPath, PWSTR* filePart, RTL_RELATIVE_NAME_U* relativeName)
+{
+	const tchar* original = dosPath;(void)original;
+	StringBuffer<> temp;
+	FixupDosPath(dosPath, temp);
+	auto res = True_RtlDosPathNameToRelativeNtPathName_U(dosPath, ntPath, filePart, relativeName);
+	//DEBUG_LOG(L"RtlDosPathNameToRelativeNtPathName_U:              %s -> %.*s", original, ntPath->Length/2, ntPath->Buffer);
+	return res;
+}
 
 NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FsInformation, ULONG Length, FS_INFORMATION_CLASS FsInformationClass)
 {
+	IoStatusBlock->Status = STATUS_SUCCESS;
+	IoStatusBlock->Information = 0;
+
+	auto runDefaultFsDeviceInfo = [&]()
+		{
+			auto& info = *(FILE_FS_DEVICE_INFORMATION*)FsInformation;
+			info.DeviceType = FILE_DEVICE_DISK;
+			info.Characteristics = FILE_DEVICE_IS_MOUNTED; // | FILE_REMOTE_DEVICE; // Use remote device to turn off some optimizations
+			IoStatusBlock->Information = sizeof(FILE_FS_DEVICE_INFORMATION);
+			DEBUG_LOG_DETOURED(L"NtQueryVolumeInformationFile", L"%llu (FileFsDeviceInformation) (%ls) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
+			return STATUS_SUCCESS;
+		};
+
+	auto runDefaultFsVolumeInfo = [&](DirTableOffset entryOffset)
+		{
+			ULONG required = offsetof(FILE_FS_VOLUME_INFORMATION, VolumeLabel);
+			if (Length < required)
+			{
+				IoStatusBlock->Status = STATUS_BUFFER_TOO_SMALL;
+				IoStatusBlock->Information = 0;
+				DEBUG_LOG_DETOURED(L"NtQueryVolumeInformationFile", L"%llu (FileFsVolumeInformation) (%ls) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_BUFFER_TOO_SMALL).data);
+				return STATUS_BUFFER_TOO_SMALL;
+			}
+
+			auto& info = *(FILE_FS_VOLUME_INFORMATION*)FsInformation;
+			UBA_ASSERT(IsValidEntry(entryOffset));
+			DirectoryTable::EntryInformation entryInfo;
+			g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
+			UBA_ASSERT(entryInfo.attributes != 0);
+			info.VolumeCreationTime.QuadPart = 123;
+			info.VolumeSerialNumber = entryInfo.volumeSerial;
+			info.VolumeLabelLength = 0;
+			info.SupportsObjects = true;
+			info.VolumeLabel[0] = 0;
+			IoStatusBlock->Information = offsetof(FILE_FS_VOLUME_INFORMATION, VolumeLabel) + info.VolumeLabelLength;
+			DEBUG_LOG_DETOURED(L"NtQueryVolumeInformationFile", L"%llu (FileFsVolumeInformation) (%ls) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
+			return STATUS_SUCCESS;
+		};
+
 	DETOURED_CALL(NtQueryVolumeInformationFile);
 	HANDLE TrueHandle = FileHandle;
 	if (isDetouredHandle(FileHandle))
@@ -88,71 +225,61 @@ NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLO
 		auto& dh = asDetouredHandle(FileHandle);
 		if (dh.fileObject->fileInfo->memoryFile)
 		{
-			if (FsInformationClass == 4) // FileFsDeviceInformation
-			{
-				auto& info = *(FILE_FS_DEVICE_INFORMATION*)FsInformation;
-				info.DeviceType = FILE_DEVICE_FILE_SYSTEM;
-				info.Characteristics = 0;
-				return STATUS_SUCCESS;
-			}
+			if (FsInformationClass == FileFsDeviceInformation)
+				return runDefaultFsDeviceInfo();
 		}
 		TrueHandle = dh.trueHandle;
 		if (TrueHandle == INVALID_HANDLE_VALUE)
 		{
-			if (FsInformationClass == 1) // FileFsVolumeInformation
-			{
-				// TODO This code path is here to handle nodejs queries..
-				
-				auto& info = *(FILE_FS_VOLUME_INFORMATION*)FsInformation;
-				UBA_ASSERT(dh.dirTableOffset != ~0u);
-				DirectoryTable::EntryInformation entryInfo;
-				g_directoryTable.GetEntryInformation(entryInfo, dh.dirTableOffset);
-				UBA_ASSERT(entryInfo.attributes != 0);
-				info.VolumeCreationTime.QuadPart = 0;
-				info.VolumeSerialNumber = entryInfo.volumeSerial;
-				info.VolumeLabelLength = 0;
-				info.SupportsObjects = false;
-				info.VolumeLabel[0] = 0;
-				return STATUS_SUCCESS;
-			}
+			if (FsInformationClass == FileFsVolumeInformation)
+				return runDefaultFsVolumeInfo(dh.dirTableOffset);
+			if (FsInformationClass == FileFsDeviceInformation)
+				return runDefaultFsDeviceInfo();
 			UBA_ASSERTF(false, L"NtQueryVolumeInformationFile using class %u not handled %ls (%ls)", FsInformationClass, dh.fileObject->fileInfo->name, dh.fileObject->fileInfo->originalName);
 		}
 	}
 	else if (isListDirectoryHandle(FileHandle))
 	{
-		if (FsInformationClass == 4) // FileFsDeviceInformation
+		auto& listHandle = asListDirectoryHandle(FileHandle);
+
+		if (FsInformationClass == FileFsDeviceInformation)
+			return runDefaultFsDeviceInfo();
+		if (FsInformationClass == FileFsVolumeInformation)
 		{
-			auto& info = *(FILE_FS_DEVICE_INFORMATION*)FsInformation;
-			info.DeviceType = FILE_DEVICE_FILE_SYSTEM;
-			info.Characteristics = 0;
-			return STATUS_SUCCESS;
+			DirTableOffset tableOffset;
+			g_directoryTable.GetLatestOffset(tableOffset, listHandle.dir);
+			return runDefaultFsVolumeInfo(tableOffset);
 		}
 		UBA_ASSERTF(false, L"NtQueryVolumeInformationFile called in ListDirectoryHandle using class %u which is not implemented (%ls)", FsInformationClass, HandleToName(FileHandle));
 	}
 	auto res = True_NtQueryVolumeInformationFile(TrueHandle, IoStatusBlock, FsInformation, Length, FsInformationClass);
-	DEBUG_LOG_TRUE(L"NtQueryVolumeInformationFile", L"%llu (%ls) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+	DEBUG_LOG_TRUE(L"NtQueryVolumeInformationFile", L"%llu (%s) (%ls) -> %ls", uintptr_t(FileHandle), ToString(FsInformationClass).data, HandleToName(FileHandle), ToString(res).data);
 	return res;
 }
 
 NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation, ULONG Length, FILE_INFORMATION_CLASS FileInformationClass)
 {
+	IoStatusBlock->Information = 0;
+	IoStatusBlock->Status = STATUS_SUCCESS;
+
 	DETOURED_CALL(NtQueryInformationFile);
 	if (isListDirectoryHandle(FileHandle))
 	{
 		auto& listHandle = asListDirectoryHandle(FileHandle);
-		if (FileInformationClass == 51) // FileIsRemoteDeviceInformation
+		if (FileInformationClass == FileIsRemoteDeviceInformation)
 		{
 			auto& info = *(FILE_IS_REMOTE_DEVICE_INFORMATION*)FileInformation;
 			info.IsRemote = FALSE;
 			DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileIsRemoteDeviceInformation) %llu (%ls) -> Success", uintptr_t(FileHandle), HandleToName(FileHandle));
 			return STATUS_SUCCESS;
 		}
-		else if (FileInformationClass == 59) // FileIdInformation
+		else if (FileInformationClass == FileIdInformation)
 		{
 			auto& info = *(FILE_ID_INFORMATION*)FileInformation;
-			if (listHandle.dir.tableOffset != InvalidTableOffset)
+			if (listHandle.dir.latestOffset != InvalidTableOffset || listHandle.dir.latestOverlayOffset != InvalidTableOffset)
 			{
-				u32 entryOffset = listHandle.dir.tableOffset | 0x80000000;
+				DirTableOffset entryOffset;
+				g_directoryTable.GetLatestOffset(entryOffset, listHandle.dir);
 				DirectoryTable::EntryInformation entryInfo;
 				g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
 				info.VolumeSerialNumber = entryInfo.volumeSerial;
@@ -170,7 +297,7 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 			return STATUS_SUCCESS;
 		}
 		/*
-		else if (FileInformationClass == 9) // FileNameInformation
+		else if (FileInformationClass == FileNameInformation)
 		{
 			auto& info = *(FILE_NAME_INFORMATION*)FileInformation;
 			u32 nameLen = u32(wcslen(listHandle.name));
@@ -188,85 +315,227 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 		*/
 		else
 		{
-			FatalError(1348, L"NtQueryInformationFile with class %u not implemented", FileInformationClass);
+			FatalError(1348, L"NtQueryInformationFile (%s) not implemented", ToString(FileInformationClass).data);
 		}
 	}
 
-	HANDLE TrueHandle = FileHandle;
-	if (isDetouredHandle(FileHandle))
-	{
-		auto& dh = asDetouredHandle(FileHandle);
-		TrueHandle = dh.trueHandle;
-
-		if (TrueHandle == INVALID_HANDLE_VALUE)
+	HANDLE trueHandle = FileHandle;
+	auto runTrue = [&]()
 		{
-			if (FileInformationClass == 18) // FileAllInformation 
+			UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
+			TimerScope ts(g_kernelStats.getFileInfo);
+			auto res = True_NtQueryInformationFile(trueHandle, IoStatusBlock, FileInformation, Length, FileInformationClass);
+			DEBUG_LOG_TRUE(L"NtQueryInformationFile", L"(%s) %llu (%ls) -> %ls", ToString(FileInformationClass).data, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+			return res;
+		};
+
+	if (!isDetouredHandle(FileHandle))
+		return runTrue();
+
+	auto& dh = asDetouredHandle(FileHandle);
+	trueHandle = dh.trueHandle;
+
+	auto setBasicInformation = [](FILE_BASIC_INFORMATION& out, DirectoryTable::EntryInformation& entryInfo)
+		{
+			out.CreationTime.QuadPart = entryInfo.lastWrite;
+			out.LastAccessTime.QuadPart = entryInfo.lastWrite;
+			out.LastWriteTime.QuadPart = entryInfo.lastWrite;
+			out.ChangeTime.QuadPart = entryInfo.lastWrite;
+			out.FileAttributes = entryInfo.attributes;
+			return STATUS_SUCCESS;
+		};
+
+	auto getFileSizeAndAllocation = [&](u64& outSize, u64& outAllocationSize, FileInfo& fi, DirectoryTable::EntryInformation* entryInfo)
+		{
+			if (fi.memoryFile)
 			{
-				UBA_ASSERT(dh.dirTableOffset != ~0u);
-				DirectoryTable::EntryInformation entryInfo;
-				g_directoryTable.GetEntryInformation(entryInfo, dh.dirTableOffset);
-				UBA_ASSERT(entryInfo.attributes != 0);
-
-				// TODO This code path is here to handle nodejs queries.. Is not properly implemented and miss things
-				auto& info = *(FILE_ALL_INFORMATION*)FileInformation;
-				info.BasicInformation.CreationTime.QuadPart = entryInfo.lastWrite;
-				info.BasicInformation.LastAccessTime.QuadPart = entryInfo.lastWrite;
-				info.BasicInformation.LastWriteTime.QuadPart = entryInfo.lastWrite;
-				info.BasicInformation.ChangeTime.QuadPart = entryInfo.lastWrite;
-				info.BasicInformation.FileAttributes = entryInfo.attributes;
-				info.StandardInformation.AllocationSize.QuadPart = entryInfo.size;
-				info.StandardInformation.EndOfFile.QuadPart = entryInfo.size;
-				info.StandardInformation.NumberOfLinks = 0;
-				info.StandardInformation.DeletePending = false;
-				info.StandardInformation.Directory = false;
-				info.InternalInformation.IndexNumber.QuadPart = entryInfo.fileIndex;
-				return STATUS_SUCCESS;
+				outSize = fi.memoryFile->writtenSize;
+				outAllocationSize = fi.memoryFile->committedSize;
 			}
-			if (FileInformationClass == 34) // FileNetworkOpenInformation
+			else if (fi.fileMapMem)
 			{
-				UBA_ASSERT(dh.dirTableOffset != ~0u);
-				DirectoryTable::EntryInformation entryInfo;
-				g_directoryTable.GetEntryInformation(entryInfo, dh.dirTableOffset);
-				UBA_ASSERT(entryInfo.attributes != 0);
-
-				// TODO This code path is here to handle nodejs queries.. Is not properly implemented and miss things
-				auto& info = *(FILE_NETWORK_OPEN_INFORMATION*)FileInformation;
-				info.CreationTime.QuadPart = entryInfo.lastWrite;
-				info.LastAccessTime.QuadPart = entryInfo.lastWrite;
-				info.LastWriteTime.QuadPart = entryInfo.lastWrite;
-				info.ChangeTime.QuadPart = entryInfo.lastWrite;
-				info.AllocationSize.QuadPart = entryInfo.size;
-				u64 fileSize = dh.fileObject->fileInfo->size;
-				if (fileSize == InvalidValue)
-					fileSize = entryInfo.size;
-				info.EndOfFile.QuadPart = fileSize;
-				info.FileAttributes = entryInfo.attributes;
-				return STATUS_SUCCESS;
+				outSize = fi.fileMapMemSize;
+				outAllocationSize = outSize;
 			}
+			else if (fi.size != InvalidValue)
+			{
+				outSize = fi.size;
+				outAllocationSize = outSize;
+			}
+			else if (entryInfo)
+			{
+				outSize = entryInfo->size;
+				outAllocationSize = outSize;
+			}
+			else
+				return false;
+			return true;
+		};
 
-			//if (FileInformationClass == 9) // FileNameInformation
-			//{
-			//	const wchar_t* name = dh.fileObject->fileInfo->originalName;
-			//	auto& info = *(FILE_NAME_INFORMATION*)FileInformation;
-			//	info.FileName[0] = '\\';
-			//	info.FileNameLength = 2;
-			//	//return STATUS_SUCCESS;
-			//	u32 nameLen = u32(wcslen(name));
-			//	//UBA_ASSERT(info.FileNameLength/2 > nameLen);
-			//	//memcpy(info.FileName, name, nameLen*2+2);
-			//	//info.FileNameLength = nameLen;
-			//	memcpy(info.FileName, L"\\\\", 4);
-			//	info.FileNameLength = 2;
-			//	return STATUS_SUCCESS;
-			//}
-			UBA_ASSERTF(false, L"NtQueryInformationFile (%u) failed using detoured handle %ls (%ls)", FileInformationClass, dh.fileObject->fileInfo->name, dh.fileObject->fileInfo->originalName);
+	auto setStandardInformation = [&](FILE_STANDARD_INFORMATION& out, FileInfo& fi, DirectoryTable::EntryInformation* entryInfo)
+		{
+			u64 size = 0;
+			u64 allocationSize = 0;
+			if (!getFileSizeAndAllocation(size, allocationSize, fi, entryInfo))
+				return STATUS_INVALID_HANDLE;
+			out.EndOfFile.QuadPart = size;
+			out.AllocationSize.QuadPart = allocationSize;
+			out.DeletePending = FALSE;
+			out.NumberOfLinks = 0;
+			out.Directory = FALSE;
+			return STATUS_SUCCESS;
+		};
+
+	auto setNameInformation = [&](FILE_NAME_INFORMATION& out, FileInfo& fi, u32 offset)
+		{
+			UBA_ASSERT(fi.originalName[1] == ':');
+			const wchar_t* fileName = fi.originalName + 2; // skip drive letter and colon
+			ULONG nameBytes = (ULONG)(wcslen(fileName) * sizeof(WCHAR));
+			ULONG required = offset + nameBytes;
+			if (Length < offset)
+			{
+				IoStatusBlock->Status = STATUS_INFO_LENGTH_MISMATCH;
+				return STATUS_INFO_LENGTH_MISMATCH;
+			}
+			ULONG copy = Min(nameBytes, Length - offset);
+			out.FileNameLength = nameBytes;
+			if (copy)
+				memcpy(out.FileName, fileName, copy);
+			IoStatusBlock->Information = Min(Length, required);
+			return STATUS_SUCCESS;
+		};
+
+	if (FileInformationClass == FileStandardInformation)
+	{
+		if (dh.type != HandleType_File)
+		{
+			if (dh.type == HandleType_StdOut || dh.type == HandleType_StdErr)
+			{
+				if (trueHandle == INVALID_HANDLE_VALUE)
+					trueHandle = True_GetStdHandle(dh.type == HandleType_StdOut ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE);
+				return runTrue();
+			}
+			UBA_ASSERTF(false, TC("NtQueryInformationFile is called on unsupported detoured handle: %u"), u32(dh.type));
 		}
+		FileInfo& fi = *dh.fileObject->fileInfo;
+		if (!fi.memoryFile && !fi.isFileMap && fi.created) // fi.created means that it was created in process hierarchy and other fields might be outdated when it comes to size
+			return runTrue();
+		if (setStandardInformation(*(FILE_STANDARD_INFORMATION*)FileInformation, fi, nullptr) != STATUS_SUCCESS)
+			return runTrue();
+		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileStandardInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
+		return STATUS_SUCCESS;
+	}
+	if (FileInformationClass == FilePositionInformation)
+	{
+		if (dh.type >= HandleType_StdErr)
+		{
+			if (dh.trueHandle != INVALID_HANDLE_VALUE)
+				return runTrue();
+			return STATUS_SUCCESS;
+		}
+		UBA_ASSERT(dh.type == HandleType_File);
+		FileInfo& fi = *dh.fileObject->fileInfo;
+		if (!fi.memoryFile && !fi.isFileMap)
+			return runTrue();
+		auto& info =  *(FILE_POSITION_INFORMATION*)FileInformation;
+		info.CurrentByteOffset.QuadPart = dh.pos;
+		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FilePositionInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
+		return STATUS_SUCCESS;
+	}
+	if (FileInformationClass == FileBasicInformation)
+	{
+		if (!IsValidEntry(dh.dirTableOffset))
+			return runTrue();
+		DirectoryTable::EntryInformation entryInfo;
+		g_directoryTable.GetEntryInformation(entryInfo, dh.dirTableOffset);
+		UBA_ASSERT(entryInfo.attributes != 0);
+		setBasicInformation(*(FILE_BASIC_INFORMATION*)FileInformation, entryInfo);
+		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileBasicInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
+		return STATUS_SUCCESS;
+	}
+	if (FileInformationClass == FileAllInformation)
+	{
+		if (!IsValidEntry(dh.dirTableOffset))
+			return runTrue();
+		if (dh.trueHandle != INVALID_HANDLE_VALUE)
+			return runTrue();
+		UBA_ASSERT(dh.type == HandleType_File);
+
+		DirectoryTable::EntryInformation entryInfo;
+		g_directoryTable.GetEntryInformation(entryInfo, dh.dirTableOffset);
+		UBA_ASSERT(entryInfo.attributes != 0);
+		FileInfo& fi = *dh.fileObject->fileInfo;
+
+		// TODO This code path is here to handle nodejs queries.. Is not properly implemented and miss things
+		auto& info = *(FILE_ALL_INFORMATION*)FileInformation;
+		NTSTATUS res = STATUS_SUCCESS;
+		
+		res = res == STATUS_SUCCESS ? setBasicInformation(info.BasicInformation, entryInfo) : res;
+		res = res == STATUS_SUCCESS ? setStandardInformation(info.StandardInformation, fi, &entryInfo) : res;
+		res = res == STATUS_SUCCESS ? setNameInformation(info.NameInformation, fi, FIELD_OFFSET(FILE_ALL_INFORMATION, NameInformation.FileName)) : res;
+		info.InternalInformation.IndexNumber.QuadPart = entryInfo.fileIndex;
+		info.EaInformation.EaSize = 0;
+		info.AccessInformation.AccessFlags = dh.fileObject->desiredAccess;
+		info.PositionInformation.CurrentByteOffset.QuadPart = 0;
+		info.ModeInformation.Mode = 0;
+		info.AlignmentInformation.AlignmentRequirement = 0;
+		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileAllInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+		return res;
+	}
+	if (FileInformationClass == FileNetworkOpenInformation)
+	{
+		if (!IsValidEntry(dh.dirTableOffset))
+			return runTrue();
+		DirectoryTable::EntryInformation entryInfo;
+		g_directoryTable.GetEntryInformation(entryInfo, dh.dirTableOffset);
+		UBA_ASSERT(entryInfo.attributes != 0);
+		FileInfo& fi = *dh.fileObject->fileInfo;
+
+		u64 size = 0;
+		u64 allocationSize = 0;
+		getFileSizeAndAllocation(size, allocationSize, fi, &entryInfo);
+
+		auto& info = *(FILE_NETWORK_OPEN_INFORMATION*)FileInformation;
+		info.CreationTime.QuadPart = entryInfo.lastWrite;
+		info.LastAccessTime.QuadPart = entryInfo.lastWrite;
+		info.LastWriteTime.QuadPart = entryInfo.lastWrite;
+		info.ChangeTime.QuadPart = entryInfo.lastWrite;
+		info.EndOfFile.QuadPart = size;
+		info.AllocationSize.QuadPart = allocationSize;
+		info.FileAttributes = entryInfo.attributes;
+		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileNetworkOpenInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
+		return STATUS_SUCCESS;
+	}
+	if (FileInformationClass == FileNormalizedNameInformation)
+	{
+		if (dh.trueHandle != INVALID_HANDLE_VALUE)
+			return runTrue();
+		const tchar* src = TC("");//dh.fileObject->fileInfo->originalName;
+		if (Length < sizeof(ULONG))
+			return STATUS_INFO_LENGTH_MISMATCH;
+		auto& info = *(FILE_NAME_INFORMATION*)FileInformation;
+		u64 destLen = Length - FIELD_OFFSET(FILE_NAME_INFORMATION, FileName);
+		u64 srcLen = TStrlen(src)*sizeof(tchar);
+		u64 toWrite = Min(srcLen, destLen);
+		info.FileNameLength = (ULONG)srcLen;
+		memcpy(info.FileName, src, toWrite);
+		NTSTATUS res = destLen >= srcLen ? STATUS_SUCCESS : STATUS_BUFFER_OVERFLOW;
+		IoStatusBlock->Information = FIELD_OFFSET(FILE_NAME_INFORMATION, FileName) + toWrite;
+		IoStatusBlock->Status = res;
+		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileNormalizedNameInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+		return res;
+	}
+	if (FileInformationClass == FileNameInformation)
+	{
+		if (dh.trueHandle != INVALID_HANDLE_VALUE)
+			return runTrue();
+		NTSTATUS res = setNameInformation(*(FILE_NAME_INFORMATION*)FileInformation, *dh.fileObject->fileInfo, FIELD_OFFSET(FILE_NAME_INFORMATION, FileName));
+		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileNameInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+		return res;
 	}
 
-	TimerScope ts(g_kernelStats.getFileInfo);
-	auto res = True_NtQueryInformationFile(TrueHandle, IoStatusBlock, FileInformation, Length, FileInformationClass);
-	DEBUG_LOG_TRUE(L"NtQueryInformationFile", L"(%u) %llu (%ls) -> %ls", FileInformationClass, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
-	return res;
+	UBA_ASSERTF(false, L"NtQueryInformationFile (%u) failed using detoured handle %ls (%ls)", FileInformationClass, dh.fileObject->fileInfo->name, dh.fileObject->fileInfo->originalName);
+	return runTrue();
 }
 
 NTSTATUS NTAPI Detoured_NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation, ULONG Length,
@@ -276,6 +545,12 @@ NTSTATUS NTAPI Detoured_NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PI
 
 	if (isListDirectoryHandle(FileHandle))
 	{
+		auto returnFunc = [&](NTSTATUS res)
+			{
+				DEBUG_LOG_DETOURED(L"NtQueryDirectoryFile", L"%llu %s -> %s", u64(FileHandle), HandleToName(FileHandle), ToString(res).data);
+				return res;
+			};
+
 		IoStatusBlock->Information = 0;
 
 		auto& listHandle = asListDirectoryHandle(FileHandle);
@@ -284,18 +559,59 @@ NTSTATUS NTAPI Detoured_NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PI
 		UBA_ASSERT(Event == 0 && ApcRoutine == nullptr && ApcContext == nullptr);
 
 		if (RestartScan)
+		{
+			// Check so directory has not changed since this handle was opened.. RestartScan means that it needs to be up-to-date
+			auto& dir = listHandle.dir;
+			if (!g_directoryTable.IsDirectoryUpToDate(dir))
+			{
+				StringBuffer<> fileNameLower(listHandle.originalName);
+				fileNameLower.MakeLower();
+				DirHash hash(fileNameLower);
+				SCOPED_READ_LOCK(dir.lock, lock);
+				g_directoryTable.PopulateDirectoryNoLock(hash.open, dir);
+				listHandle.fileTableOffsets.resize(dir.files.size());
+				u32 it = 0;
+				for (auto& pair : dir.files)
+					listHandle.fileTableOffsets[it++] = pair.second;
+				lock.Leave();
+			}
 			listHandle.it = 0;
-
+		}
 		u8* prevInformation = nullptr;
 		u8* it = (u8*)FileInformation;
 		u8* bufferEnd = it + Length;
+
+		u32 structSize = 0;
+		u32 fileNameOffset = 0;
+		if (FileInformationClass == FileDirectoryInformation)
+		{
+			structSize = sizeof(FILE_DIRECTORY_INFORMATION);
+			fileNameOffset = FIELD_OFFSET(FILE_DIRECTORY_INFORMATION, FileName);
+		}
+		else if (FileInformationClass == FileIdBothDirectoryInformation)
+		{
+			structSize = sizeof(FILE_ID_BOTH_DIR_INFORMATION);
+			fileNameOffset = FIELD_OFFSET(FILE_ID_BOTH_DIR_INFORMATION, FileName);
+		}
+		else
+		{
+			UBA_ASSERT(false);
+			IoStatusBlock->Status = STATUS_OBJECT_NAME_NOT_FOUND;
+			return returnFunc(STATUS_OBJECT_NAME_NOT_FOUND);
+		}
+
+		if (Length < structSize)
+			return returnFunc(STATUS_BUFFER_OVERFLOW);
+
+		// Fix for buggy program (rustc.exe). even if there are zero entries they still seem to check this variable
+		memset(FileInformation, 0, structSize);
 
 		while (true)
 		{
 			if (listHandle.it == listHandle.fileTableOffsets.size())
 				break;
 
-			u32 fileOffset = listHandle.fileTableOffsets[listHandle.it++];
+			DirTableOffset fileOffset = listHandle.fileTableOffsets[listHandle.it++];
 
 			DirectoryTable::EntryInformation entryInfo;
 			wchar_t fileName[512];
@@ -303,30 +619,12 @@ NTSTATUS NTAPI Detoured_NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PI
 			if (entryInfo.attributes == 0) // File was deleted
 				continue;
 
-			if (FileName && wcsncmp(FileName->Buffer, fileName, FileName->Length / 2) != 0)
+			if (FileName && !StringView(FileName->Buffer, FileName->Length / 2).Equals(fileName))
 				continue;
 
 			u32 fileNameBytes = u32(wcslen(fileName) * 2);
 
-			wchar_t* fileNamePos = nullptr;
-			u32 structSize = 0;
-			if (FileInformationClass == FileDirectoryInformation)
-			{
-				structSize = sizeof(FILE_DIRECTORY_INFORMATION);
-				fileNamePos = ((FILE_DIRECTORY_INFORMATION*)it)->FileName;
-			}
-			else if (FileInformationClass == 2)//FileFullDirectoryInformation)
-			{
-				structSize = sizeof(FILE_FULL_DIR_INFORMATION);
-				fileNamePos = ((FILE_FULL_DIR_INFORMATION*)it)->FileName;
-			}
-			else
-			{
-				UBA_ASSERT(false);
-				IoStatusBlock->Status = STATUS_OBJECT_NAME_NOT_FOUND;
-				return STATUS_OBJECT_NAME_NOT_FOUND;
-			}
-
+			wchar_t* fileNamePos = (wchar_t*)((u8*)it + fileNameOffset);
 			u8* writeEnd = (u8*)fileNamePos + fileNameBytes;
 			if (writeEnd > bufferEnd)
 			{
@@ -357,7 +655,8 @@ NTSTATUS NTAPI Detoured_NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PI
 			prevInformation = it;
 			it = (u8*)fileNamePos + info.FileNameLength + 2;
 
-			DEBUG_LOG_DETOURED(L"NtQueryDirectoryFile", L"%llu %ls", u64(FileHandle), fileNamePos);
+			// Very spammy
+			//DEBUG_LOG_DETOURED(L"NtQueryDirectoryFile", L"%llu %.*s", u64(FileHandle), int(fileNameBytes/sizeof(tchar)), fileNamePos);
 
 			res = STATUS_SUCCESS;
 
@@ -388,7 +687,7 @@ NTSTATUS NTAPI Detoured_NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PI
 			UBA_ASSERT(res < 0 || wcscmp(info.FileName, info2.FileName) == 0);
 		}
 #endif
-		return res;
+		return returnFunc(res);
 	}
 
 	HANDLE trueHandle = FileHandle;
@@ -396,7 +695,7 @@ NTSTATUS NTAPI Detoured_NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PI
 	{
 		DetouredHandle& h = asDetouredHandle(FileHandle);
 		trueHandle = h.trueHandle;
-		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, L"NtQueryDirectoryFile for using class %u not implemented for detoured handles (%ls)", FileInformationClass, HandleToName(FileHandle));
+		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, L"NtQueryDirectoryFile (%s) not implemented for detoured handles (%ls)", ToString(FileInformationClass).data, HandleToName(FileHandle));
 	}
 
 	NTSTATUS res = True_NtQueryDirectoryFile(trueHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, FileInformation, Length, FileInformationClass, ReturnSingleEntry, FileName, RestartScan);
@@ -427,46 +726,31 @@ NTSTATUS NTAPI Detoured_NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PI
 		//DEBUG_LOG_TRUE(L"NtQueryDirectoryFile", L"(%u) %llu (%ls) -> %ls", FileInformationClass, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res));
 	}
 #endif
+
+	DEBUG_LOG_TRUE(L"NtQueryDirectoryFile", L"%llu -> %s", u64(FileHandle), ToString(res).data);
 	return res;
 }
 
 NTSTATUS Detoured_NtQueryFullAttributesFile(POBJECT_ATTRIBUTES ObjectAttributes, PVOID Attributes)
 {
-	auto fileName = (const wchar_t*)ObjectAttributes->ObjectName->Buffer;
-	u32 fileNameLen = ObjectAttributes->ObjectName->Length/sizeof(tchar);(void)fileNameLen;
-	UBA_ASSERT(fileName[fileNameLen] == 0);
+	StringView fileName(ObjectAttributes->ObjectName->Buffer, ObjectAttributes->ObjectName->Length/sizeof(tchar));
 
-	if (!CanDetour(fileName) || Contains(fileName, L"::")) // Some weird .net path used by dotnet.exe ... ignore for now!
+	if (!g_rules->CanDetour(fileName, g_runningRemote) || fileName.Contains(L"::")) // Some weird .net path used by dotnet.exe ... ignore for now!
 	{
 		TimerScope ts(g_kernelStats.getFileInfo);
 		auto res = True_NtQueryFullAttributesFile(ObjectAttributes, Attributes);
-		DEBUG_LOG_TRUE(L"NtQueryFullAttributesFile", L"(%.*s) -> %s", fileNameLen, fileName, ToString(res).data);
+		DEBUG_LOG_TRUE(L"NtQueryFullAttributesFile", L"(%.*s) -> %s", fileName.count, fileName.data, ToString(res).data);
 		return res;
 	}
 
 
 	StringBuffer<MaxPath> fixedName;
 	FixPath(fixedName, fileName);
-	/*
-	if (fixedName.StartsWith(g_systemTemp.data))
-	{
-		auto res = True_NtQueryFullAttributesFile(ObjectAttributes, Attributes);
-		DEBUG_LOG_TRUE(L"NtQueryFullAttributesFile", L"(%.*s) -> %s", fileNameLen, fileName, ToString(res).data);
-		return res;
-	}
-	*/
 
 	DevirtualizePath(fixedName);
 
 	FileAttributes attr;
 	Shared_GetFileAttributes(attr, fixedName);
-
-	if (!attr.useCache)
-	{
-		auto res = True_NtQueryFullAttributesFile(ObjectAttributes, Attributes);
-		DEBUG_LOG_TRUE(L"NtQueryFullAttributesFile", L"(%.*s) -> %s", fileNameLen, fileName, ToString(res).data);
-		return res;
-	}
 
 	UBA_ASSERT(!ObjectAttributes->RootDirectory);
 
@@ -485,7 +769,7 @@ NTSTATUS Detoured_NtQueryFullAttributesFile(POBJECT_ATTRIBUTES ObjectAttributes,
 		info.FileAttributes = data.dwFileAttributes;
 	}
 
-	DEBUG_LOG_DETOURED(L"NtQueryFullAttributesFile", L"(%.*s) -> %s (Size: %llu)", fileNameLen, fileName, ToString(res).data, ToLargeInteger(attr.data.nFileSizeHigh, attr.data.nFileSizeLow).QuadPart);
+	DEBUG_LOG_DETOURED(L"NtQueryFullAttributesFile", L"(%.*s) -> %s (Size: %llu)", fileName.count, fileName.data, ToString(res).data, ToLargeInteger(attr.data.nFileSizeHigh, attr.data.nFileSizeLow).QuadPart);
 	return res;
 }
 
@@ -493,119 +777,167 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 {
 	DETOURED_CALL(NtSetInformationFile);
 
-
-	u8 tempBuffer[sizeof(FILE_RENAME_INFORMATION) + 512];
+	IoStatusBlock->Information = 1;
+	IoStatusBlock->Status = STATUS_SUCCESS;
 
 	HANDLE trueHandle = FileHandle;
-	if (isDetouredHandle(FileHandle))
-	{
-		DetouredHandle& h = asDetouredHandle(FileHandle);
 
-		if (FileInformationClass == 10) // FileRenameInformation 
+	auto runTrue = [&]()
 		{
-			// We can end up in here through MoveFileEx
-			auto& info = *(FILE_RENAME_INFORMATION*)FileInformation;
-			const wchar_t* newNamePtr = t_renameFileNewName;
-			StringBuffer<> newNameTemp;
-			if (!newNamePtr)
-			{
-				newNameTemp.Append(info.FileName, info.FileNameLength / 2);
-				newNamePtr = newNameTemp.data;
-			}
-			if (StartsWith(newNamePtr, L"\\??\\"))
-				newNamePtr += 4;
-			StringBuffer<> newName;
-			FixPath(newName, newNamePtr);
-			DevirtualizePath(newName);
-			FileObject& fo = *h.fileObject;
-			fo.newName = newName.data;
+			UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
+			TimerScope ts(g_kernelStats.setFileInfo);
+			auto res = True_NtSetInformationFile(trueHandle, IoStatusBlock, FileInformation, Length, FileInformationClass);
+			DEBUG_LOG_TRUE(L"NtSetInformationFile", L"(%s) %llu (%s) -> %s", ToString(FileInformationClass).data, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+			return res;
+		};
 
-			StringKey newFileNameKey = ToStringKeyLower(newName);
+	if (!isDetouredHandle(FileHandle))
+	{
+		UBA_ASSERT(!isListDirectoryHandle(FileHandle));
+		return runTrue();
+	}
 
-			// TODO: Revisit this.. don't know what could go wrong with this
-#if 0
-			FileInfo* newFileInfo = nullptr;
-			{
-				SCOPED_READ_LOCK(g_mappedFileTable.m_lookupLock, _);
-				auto findIt = g_mappedFileTable.m_lookup.find(newFileNameKey);
-				if (findIt != g_mappedFileTable.m_lookup.end())
-					newFileInfo = &findIt->second;
-			}
+	DetouredHandle& h = asDetouredHandle(FileHandle);
+	trueHandle = h.trueHandle;
 
-			UBA_ASSERTF(newFileInfo, L"File info already exists for the rename we are doing from %ls to %ls", fo.fileInfo->originalName, newName.data); // TODO: Implement when we find a test case
-#endif
-
-			if (!fo.closeId)
-			{
-				wchar_t temp[1024];
-				u64 size;
-				StringBuffer<> fixedPath;
-				FixPath(fixedPath, newName.data);
-				Rpc_CreateFileW(fixedPath, newFileNameKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo.closeId, true);
-			}
-			DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"File is set to be renamed on close (from %ls to %ls)", HandleToName(FileHandle), fo.newName.c_str());
-
-			if (auto memoryFile = fo.fileInfo->memoryFile)
-			{
-				memoryFile->isReported = false;
-				return STATUS_SUCCESS;
-			}
-
-			UBA_ASSERT(!fo.fileInfo->isFileMap);
-
-#if 0
-			// This is for the odd rename logic in clang.. foo.so -> foo.so123123.tmp
-			// Clang first create a tmp file, to see if it exists..
-			// It then renames the old file to that file..
-			// ..and finally opens it again with attributes only and deleteonclose flag.. and closes it.
-			// TODO: This is wrong.. we just delete the file.. but what we should do is copy it over in memory to the memory file before setting it to delete
-			SCOPED_READ_LOCK(g_mappedFileTable.m_lookupLock, _);
-			auto findIt = g_mappedFileTable.m_lookup.find(newFileNameKey);
-			if (findIt != g_mappedFileTable.m_lookup.end())
-			{
-				FileInfo& info = findIt->second;
-				if (info.memoryFile)
-				{
-					Rpc_WriteLogf(L"HNNMMMM");
-					FILE_DISPOSITION_INFO info;
-					info.DeleteFileW = true;
-					True_SetFileInformationByHandle(FileHandle, FileDispositionInfo, &info, sizeof(info));
-					return STATUS_SUCCESS;
-				}
-			}
-#endif
-
-			if (g_runningRemote) // This needs a proper solution as the comments above.
-				return STATUS_SUCCESS;
-
-			// In case we are using vfs we need to replace the information before calling the true NtSetInformationFile
-			auto& info2 = *(FILE_RENAME_INFORMATION*)tempBuffer;
-			memcpy(&info2, &info, sizeof(FILE_RENAME_INFORMATION));
-			memcpy(info2.FileName, TC("\\??\\"), 8);
-			memcpy(info2.FileName + 4, newName.data, newName.count * 2);
-			info2.FileNameLength = (newName.count+4) * 2;
-			
-			FileInformation = &info2;
-			Length = sizeof(FILE_RENAME_INFORMATION) + info2.FileNameLength + 2;
+	if (FileInformationClass == FileBasicInformation)
+	{
+		auto& info = *(FILE_BASIC_INFORMATION*)FileInformation;
+		u32 attr = info.FileAttributes;
+		bool attrUnchanged = attr == (g_isRunningWine ? 0 : 0xFFFFFFFF);
+		if (attrUnchanged && info.CreationTime.QuadPart == -1 && info.LastWriteTime.QuadPart == -1)
+		{
+			DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"(FileBasic) %llu IGNORE (%ls)", uintptr_t(FileHandle), HandleToName(FileHandle));
+			return TRUE;
+		}
+		return runTrue();
+	}
+	if (FileInformationClass == FilePositionInformation)
+	{
+		auto& info = *(FILE_POSITION_INFORMATION*)FileInformation;
+		if (h.type >= HandleType_StdErr)
+		{
+			info.CurrentByteOffset.QuadPart = 0;
+			return STATUS_SUCCESS;
+		}
+		UBA_ASSERT(h.type == HandleType_File);
+		if (h.type >= HandleType_StdErr)
+		{
+			UBA_ASSERT(false); // TODO: What should we do with this?
+			return STATUS_SUCCESS;
 		}
 
-		trueHandle = h.trueHandle;
-		if (trueHandle == INVALID_HANDLE_VALUE)
+		FileInfo& fi = *h.fileObject->fileInfo;
+		if (fi.memoryFile || fi.isFileMap)
 		{
-			//UBA_ASSERT(!g_runningRemote);
-			// TODO: This needs to be sent back to Session.. so session can set whatever needs to be set.
-			DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"(%u) SKIPPED!!!!!!!!! %llu (%ls) -> Skipped", FileInformationClass, uintptr_t(FileHandle), HandleToName(FileHandle));
+			h.pos = info.CurrentByteOffset.QuadPart;
+			DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"(FilePosition MEMORY) %llu %s -> Success", uintptr_t(FileHandle), HandleToName(FileHandle));
+			return STATUS_SUCCESS;
+		}
+		return runTrue();
+	}
+	if (FileInformationClass == FileEndOfFileInformation)
+	{
+		UBA_ASSERT(h.type == HandleType_File);
+		FileInfo& fi = *h.fileObject->fileInfo;
+		if (MemoryFile* mf = fi.memoryFile)
+		{
+			DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"(FileEndOfFile MEMORY) %llu NewSize: %llu (%ls) -> Success", uintptr_t(FileHandle), mf->writtenSize, HandleToName(FileHandle));
+			mf->writtenSize = h.pos;
+			mf->isReported = false;
+			mf->EnsureCommitted(h, mf->writtenSize);
+
+			auto& info = *(FILE_END_OF_FILE_INFORMATION*)FileInformation;
+			info.EndOfFile.QuadPart = h.pos;
+			return STATUS_SUCCESS;
+		}
+		return runTrue();
+	}
+	if (FileInformationClass == FileRenameInformation || FileInformationClass == FileRenameInformationEx)
+	{
+		// We can end up in here through MoveFileEx and SetFileInformationByHandle
+		auto& info = *(FILE_RENAME_INFORMATION*)FileInformation;
+		StringView nameView(info.FileName, info.FileNameLength / 2);
+		if (nameView.StartsWith(L"\\??\\"))
+			nameView = nameView.Skip(4);
+		StringBuffer<> newName;
+		FixPath(newName, nameView.data, nameView.count);
+		DevirtualizePath(newName);
+		FileObject& fo = *h.fileObject;
+		fo.newName = newName.ToString();
+
+		StringKey newFileNameKey = ToStringKeyLower(newName);
+
+		DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"File is set to be renamed on close (from %ls to %ls)", HandleToName(FileHandle), fo.newName.c_str());
+
+		if (auto memoryFile = fo.fileInfo->memoryFile)
+		{
+			memoryFile->isReported = false;
+			return STATUS_SUCCESS;
+		}
+
+		UBA_ASSERT(!fo.fileInfo->isFileMap);
+
+		if (g_runningRemote) // This needs a proper solution as the comments above.
+			return STATUS_SUCCESS;
+
+		// In case we are using vfs we need to replace the information before calling the true NtSetInformationFile
+		u8 tempBuffer[sizeof(FILE_RENAME_INFORMATION) + 512];
+		auto& info2 = *(FILE_RENAME_INFORMATION*)tempBuffer;
+		memcpy(&info2, &info, sizeof(FILE_RENAME_INFORMATION));
+		memcpy(info2.FileName, TC("\\??\\"), 8);
+		memcpy(info2.FileName + 4, newName.data, newName.count * 2);
+		info2.FileNameLength = (newName.count+4) * 2;
+			
+		FileInformation = &info2;
+		Length = sizeof(FILE_RENAME_INFORMATION) + info2.FileNameLength + 2;
+		return runTrue();
+	}
+	if (FileInformationClass == FileDispositionInformation)
+	{
+		auto& info = *(FILE_DISPOSITION_INFORMATION*)FileInformation;
+		FileObject& fo = *h.fileObject;
+		if (info.DeleteFile)
+		{
+			DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"File is set to be deleted on close (%ls)", HandleToName(FileHandle));
+			fo.deleteOnClose = true;
+		}
+		else if (fo.deleteOnClose)
+		{
+			DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"File is set to NOT be deleted on close (%ls)", HandleToName(FileHandle));
+			fo.deleteOnClose = false;
+		}
+		else
+		{
+			DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"%llu (FileDispositionInfo %u)", uintptr_t(FileHandle), info.DeleteFileW);
+		}
+		if (fo.fileInfo->memoryFile)
+			return true;
+	}
+	if (FileInformationClass == FileAllocationInformation)
+	{
+		FileObject& fo = *h.fileObject;
+		FileInfo& fi = *fo.fileInfo;
+		if (MemoryFile* mf = fi.memoryFile)
+		{
+			auto& info = *(FILE_ALLOCATION_INFORMATION*)FileInformation;
+			mf->EnsureCommitted(h, info.AllocationSize.QuadPart);
+			DEBUG_LOG_TRUE(L"NtSetInformationFile", L"%llu (FileAllocationInfo) Size: %llu", uintptr_t(FileHandle), info.AllocationSize.QuadPart);
 			return STATUS_SUCCESS;
 		}
 	}
 
-	TimerScope ts(g_kernelStats.setFileInfo);
-	auto res = True_NtSetInformationFile(trueHandle, IoStatusBlock, FileInformation, Length, FileInformationClass);
-	DEBUG_LOG_TRUE(L"NtSetInformationFile", L"(%u) %llu (%ls) -> %ls", FileInformationClass, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
-	return res;
+	if (trueHandle == INVALID_HANDLE_VALUE)
+	{
+		//UBA_ASSERT(!g_runningRemote);
+		// TODO: This needs to be sent back to Session.. so session can set whatever needs to be set.
+		DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"(%s) SKIPPED!!!!!!!!! %llu (%ls) -> Skipped", ToString(FileInformationClass).data, uintptr_t(FileHandle), HandleToName(FileHandle));
+		return STATUS_SUCCESS;
+	}
+	return runTrue();
 }
 
-NTSTATUS NTAPI Detoured_NtSetInformationObject(HANDLE ObjectHandle, OBJECT_INFORMATION_CLASS ObjectInformationClass, PVOID ObjectInformation, ULONG Length)
+NTSTATUS Detoured_NtSetInformationObject(HANDLE ObjectHandle, OBJECT_INFORMATION_CLASS ObjectInformationClass, PVOID ObjectInformation, ULONG Length)
 {
 	if (isDetouredHandle(ObjectHandle))
 	{
@@ -618,6 +950,162 @@ NTSTATUS NTAPI Detoured_NtSetInformationObject(HANDLE ObjectHandle, OBJECT_INFOR
 	return res;
 }
 
+NTSTATUS Detoured_NtRemoveIoCompletionEx(HANDLE IoCompletionHandle, FILE_IO_COMPLETION_INFORMATION *info, ULONG count, ULONG *written, LARGE_INTEGER* timeout, BOOLEAN alertable)
+{
+	auto res = True_NtRemoveIoCompletionEx(IoCompletionHandle, info, count, written, timeout, alertable);
+	DEBUG_LOG_TRUE(L"NtRemoveIoCompletionEx", L"%llu (Count: %u Key: %llu Timeout: %lluns) -> %s (%u)", u64(IoCompletionHandle), count, (written && *written) ? u64((ULONG_PTR)info[0].KeyContext) : 0ull, timeout ? u64(timeout->QuadPart) : 0ull, ToString(res).data, *written);
+	if (res == STATUS_SUCCESS)
+		Rpc_UpdateTables(); // This is a bit ugly but we know this is how msbuild worker nodes sync with each other..
+	return res;
+}
+
+struct JobInfo { Vector<HANDLE> processes; bool shouldKill = false; };
+auto& g_jobsLock = *new ReaderWriterLock();
+auto& g_jobs = *new UnorderedMap<FileObject*, JobInfo>();
+
+void TerminateProcessesInJob(JobInfo&& info, u32 exitCode)
+{
+	for (auto& process : info.processes)
+	{
+		DWORD pid = GetProcessId(process);
+		DEBUG_LOG(L"PROCESS %u WILL BE TERMINATED by job", pid);
+		RPC_MESSAGE(ExitChildProcess, detach) // Let it be part of detach timer for now
+			writer.WriteU32(pid);
+		writer.WriteU32(exitCode);
+		writer.Flush();
+	}
+}
+
+void CloseProcess(u32 exitStatus)
+{
+	{
+		SCOPED_WRITE_LOCK(g_jobsLock, lock);
+		for (auto& kv : g_jobs)
+			if (kv.second.shouldKill)
+				TerminateProcessesInJob(std::move(kv.second), exitStatus);
+	}
+	CloseCaches();
+	SendExitMessage(exitStatus, GetTime());
+	PostDeinit();
+	#if UBA_DEBUG_LOG_ENABLED
+	FlushDebugLog();
+	#endif
+}
+
+NTSTATUS NTAPI Detoured_NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus)
+{
+	// NtTerminateProcess can be reached in three ways.. one is through ExitProcess, TerminateProcess and NtTerminateProcess
+	// If called through ExitMessage we don't want to do anymore work here.
+	DETOURED_CALL(TerminateProcess);
+	DEBUG_LOG_DETOURED(L"NtTerminateProcess", L"%llu (%ls) ExitCode: %u", u64(ProcessHandle), HandleToName(ProcessHandle), ExitStatus);
+
+	HANDLE trueProcess = ProcessHandle;
+	bool isSelf = trueProcess == NtCurrentProcess() || trueProcess == NULL;
+	if (!isSelf)
+		if (isDetouredHandle(trueProcess))
+			trueProcess = asDetouredHandle(trueProcess).trueHandle;
+
+	DWORD pid = GetProcessId(trueProcess);
+	if (!isSelf)
+		isSelf = pid == GetCurrentProcessId();
+
+	if (isSelf)
+	{
+		// Not called through ExitProcess
+		if (!g_exitMessageSent)
+			CloseProcess((DWORD)ExitStatus);
+	}
+	else
+	{
+		DEBUG_LOG(L"PROCESS %u WILL BE TERMINATED", pid);
+		RPC_MESSAGE(ExitChildProcess, detach) // Let it be part of detach timer for now
+		writer.WriteU32(pid);
+		writer.WriteU32(ExitStatus);
+		writer.Flush();
+	}
+
+	return True_NtTerminateProcess(trueProcess, ExitStatus);
+}
+
+NTSTATUS Detoured_NtCreateJobObject(HANDLE* handle, ACCESS_MASK access, const OBJECT_ATTRIBUTES* attr)
+{
+	NTSTATUS res = True_NtCreateJobObject(handle, access, attr);
+	auto g = MakeGuard([&]() { DEBUG_LOG_TRUE(L"NtCreateJobObject", L"%llu -> %s", u64(*handle), ToString(res).data); });
+	if (res != STATUS_SUCCESS)
+		return res;
+
+	auto fo = new FileObject();
+	auto dh = new DetouredHandle(HandleType_Job, *handle);
+	dh->fileObject = fo;
+	*handle = makeDetouredHandle(dh);
+	return STATUS_SUCCESS;
+}
+
+NTSTATUS Detoured_NtSetInformationJobObject(HANDLE handle, JOBOBJECTINFOCLASS infoClass, void* info, ULONG len)
+{
+	UBA_ASSERT(isDetouredHandle(handle));
+	DetouredHandle& dh = asDetouredHandle(handle);
+	HANDLE trueHandle = dh.trueHandle;
+
+	NTSTATUS res = True_NtSetInformationJobObject(trueHandle, infoClass, info, len);
+	
+	const tchar* prefix = TC("");(void)prefix;
+	auto g = MakeGuard([&]() { DEBUG_LOG_TRUE(L"NtSetInformationJobObject", L"%s(%u) -> %s", prefix, infoClass, ToString(res).data); });
+	
+	if (res != STATUS_SUCCESS)
+		return res;
+
+	bool killOnJobClose = false;
+	if (infoClass == JobObjectBasicLimitInformation)
+	{
+		auto info2 = *(JOBOBJECT_BASIC_LIMIT_INFORMATION*)info;
+		killOnJobClose = (info2.LimitFlags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) != 0;
+	}
+	if (infoClass == JobObjectExtendedLimitInformation)
+	{
+		auto info2 = *(JOBOBJECT_EXTENDED_LIMIT_INFORMATION*)info;
+		killOnJobClose = (info2.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) != 0;
+	}
+	if (!killOnJobClose)
+		return res;
+
+	SCOPED_WRITE_LOCK(g_jobsLock, lock);
+	JobInfo& jobInfo = g_jobs[dh.fileObject];
+	jobInfo.shouldKill = true;
+	prefix = TC("(KillOnClose) ");
+	return res;
+}
+
+NTSTATUS Detoured_NtAssignProcessToJobObject(HANDLE job, HANDLE process)
+{
+	UBA_ASSERT(isDetouredHandle(job));
+	DetouredHandle& dh = asDetouredHandle(job);
+	HANDLE trueJobHandle = dh.trueHandle;
+
+	HANDLE processHandle = process;
+	if (isDetouredHandle(process))
+		processHandle = asDetouredHandle(process).trueHandle;
+
+	NTSTATUS res = True_NtAssignProcessToJobObject(trueJobHandle, processHandle);
+	DEBUG_LOG_DETOURED(L"NtAssignProcessToJobObject", L"Process %llu assigned to %llu -> %s", u64(process), u64(job), ToString(res).data);
+	if (res != STATUS_SUCCESS)
+		return res;
+
+	SCOPED_WRITE_LOCK(g_jobsLock, lock);
+	JobInfo& jobInfo = g_jobs[dh.fileObject];
+	jobInfo.processes.push_back(process);
+	return res;
+}
+
+NTSTATUS Detoured_NtTerminateJobObject(HANDLE handle, NTSTATUS status)
+{
+	UBA_ASSERT(!isDetouredHandle(handle));
+	auto res = True_NtTerminateJobObject(handle, status);
+	DEBUG_LOG_DETOURED(L"NtTerminateJobObject", L"%llu -> %s", u64(handle), ToString(res).data);
+	return res;
+}
+
+
 NTSTATUS NTAPI Detoured_NtCreateSection(PHANDLE SectionHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, PLARGE_INTEGER MaximumSize, ULONG SectionPageProtection, ULONG AllocationAttributes, HANDLE FileHandle)
 {
 	DETOURED_CALL(NtCreateSection);
@@ -625,9 +1113,19 @@ NTSTATUS NTAPI Detoured_NtCreateSection(PHANDLE SectionHandle, ACCESS_MASK Desir
 	{
 		DetouredHandle& h = asDetouredHandle(FileHandle);
 		FileHandle = h.trueHandle;
-		UBA_ASSERT(FileHandle != INVALID_HANDLE_VALUE);
+		UBA_ASSERTF(FileHandle != INVALID_HANDLE_VALUE, L"NtCreateSection does not support detoured handles without backing file (%s)", HandleToName(FileHandle));
 	}
 	return True_NtCreateSection(SectionHandle, DesiredAccess, ObjectAttributes, MaximumSize, SectionPageProtection, AllocationAttributes, FileHandle);
+}
+
+VOID NTAPI Detoured_RtlExitUserProcess(NTSTATUS ExitStatus)
+{
+	// Can't log this one
+	DETOURED_CALL(ExitProcess);
+	//DEBUG_LOG_TRUE(L"RtlExitUserProcess", L"(%u)", uExitCode);
+
+	CloseProcess(u32(ExitStatus));
+	True_RtlExitUserProcess(ExitStatus);
 }
 
 bool g_checkRtlHeap = true;
@@ -658,7 +1156,7 @@ NTSTATUS Detoured_RtlAnsiStringToUnicodeString(PUNICODE_STRING DestinationString
 #if UBA_USE_MIMALLOC
 	if (AllocateDestinationString && g_useMiMalloc)
 	{
-		DestinationString->MaximumLength = SourceString->MaximumLength * 2;
+		DestinationString->MaximumLength = (USHORT)((SourceString->Length+1) * 2);
 		DestinationString->Buffer = (wchar_t*)mi_malloc(DestinationString->MaximumLength);
 		AllocateDestinationString = false;
 	}
@@ -672,12 +1170,41 @@ NTSTATUS Detoured_RtlUnicodeStringToAnsiString(PANSI_STRING DestinationString, P
 #if UBA_USE_MIMALLOC
 	if (AllocateDestinationString && g_useMiMalloc)
 	{
-		DestinationString->MaximumLength = SourceString->MaximumLength / 2;
-		DestinationString->Buffer = (char*)mi_malloc(DestinationString->MaximumLength);
+		DWORD ret;
+		RtlUnicodeToMultiByteSize( &ret, SourceString->Buffer, SourceString->Length );
+		DWORD len = ret + 1;
+		DestinationString->MaximumLength = (USHORT)len;
+		DestinationString->Buffer = (char*)mi_malloc(len);
 		AllocateDestinationString = false;
 	}
 #endif
 	return True_RtlUnicodeStringToAnsiString(DestinationString, SourceString, AllocateDestinationString);
+}
+
+VOID Detoured_RtlFreeAnsiString(PANSI_STRING AnsiString)
+{
+#if UBA_USE_MIMALLOC
+	if (AnsiString && AnsiString->Buffer && g_checkRtlHeap && IsInMiMalloc(AnsiString->Buffer))
+	{
+		mi_free(AnsiString->Buffer);
+		return;
+	}
+#endif
+	return True_RtlFreeAnsiString(AnsiString);
+}
+
+BOOLEAN Detoured_RtlIsPackageSid(PSID Sid)
+{
+	DETOURED_CALL(RtlIsPackageSid);
+	DEBUG_LOG_TRUE(L"RtlIsPackageSid", L"");
+	return FALSE;//True_RtlIsPackageSid(Sid);
+}
+
+BOOLEAN Detoured_RtlIsCapabilitySid(PSID sid)
+{
+	DETOURED_CALL(RtlIsCapabilitySid);
+	DEBUG_LOG_TRUE(L"RtlIsCapabilitySid", L"");
+	return FALSE;
 }
 
 NTSTATUS NTAPI Local_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, PIO_STATUS_BLOCK IoStatusBlock, PLARGE_INTEGER AllocationSize, ULONG FileAttributes,
@@ -703,7 +1230,7 @@ NTSTATUS NTAPI Local_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCESS
 		//Rpc_WriteLogf(L"NtCreateFile: %ls", ObjectAttributes->ObjectName->Buffer);
 		auto res = True_NtCreateFile(hFileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock, AllocationSize, FileAttributes, ShareAccess, CreateDisposition, CreateOptions, EaBuffer, EaLength);
 
-		UBA_ASSERTF(res != STATUS_SUCCESS || u64(*hFileHandle) < DetouredHandleStart - 10000, L"Normal handle range is closing in on detoured. Bump detour range (normal: %llu, detour start: %llu)", u64(*hFileHandle), DetouredHandleStart);
+		UBA_ASSERTF(res != STATUS_SUCCESS || u64(*hFileHandle) < DetouredHandleStart - 10000, L"Normal handle range is closing in on detoured. Bump detour range (normal: %llu, detour start: %llu) (%.*s)", u64(*hFileHandle), DetouredHandleStart, ObjectAttributes->ObjectName->Length / 2, ObjectAttributes->ObjectName->Buffer);
 
 		// I have no idea why we get this sometimes when trying to open pch for read after recently being written..
 		// All scenarios I've seen this succeeds after 1 second.
@@ -744,114 +1271,122 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 {
 	*hFileHandle = INVALID_HANDLE_VALUE;
 
-#if UBA_DEBUG_LOG_ENABLED
+	#if UBA_DEBUG_LOG_ENABLED
 	const wchar_t* funcName = IsCreateFunc ? L"NtCreateFile" : L"NtOpenFile"; (void)funcName;
-#endif
+	#endif
 
-	const wchar_t* createFileName = t_createFileFileName;
+	StringView ntPath(ObjectAttributes->ObjectName->Buffer, ObjectAttributes->ObjectName->Length / 2);
+	bool allowLocal = true;(void)allowLocal;
 
-	// NOTE - ObjectAttributes->ObjectName->Buffer might not be null terminated, so we need to copy over to another buffer
-	StringBuffer<> fileName;
-	bool suppressCreateFileDetour = t_disallowCreateFileDetour || t_disallowDetour;
+	auto trueFunc = [&]()
+		{
+			UBA_ASSERT(allowLocal);
+			NTSTATUS res = Local_NtCreateFile(IsCreateFunc, hFileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock, AllocationSize, FileAttributes, ShareAccess, CreateDisposition, CreateOptions, EaBuffer, EaLength);
+			DEBUG_LOG_TRUE(funcName, L"(SUPPRESSDETOUR) %llu (%.*s) -> %s", uintptr_t(*hFileHandle), ntPath.count, ntPath.data, ToString(res).data);
+			return res;
+		};
+
+	
+	if (t_disallowCreateFileDetour || t_disallowDetour)
+		return trueFunc();
+	if (ntPath.count && ntPath[1] != '?') // we can have an empty ntPath but RootDirectory set
+		return trueFunc();
+
 	HANDLE rootDir = ObjectAttributes->RootDirectory;
+	StringBuffer<> fileName;
+
+	if (ntPath.StartsWith(TCV("\\??\\")))
 	{
-		const wchar_t* buf = ObjectAttributes->ObjectName->Buffer;
-		u32 bufChars = ObjectAttributes->ObjectName->Length / 2;
+		UBA_ASSERT(!ObjectAttributes->RootDirectory);
+		StringView dosPath = ntPath.Skip(4);
 
-		if (suppressCreateFileDetour)
+		if (dosPath.count < 2)
+			return trueFunc();
+
+		if (dosPath[1] != ':') // No ':' means it is a device
 		{
-		}
-		else if (!buf)
-		{
-			suppressCreateFileDetour = true;
-		}
-		else if ((bufChars >= 7u && wcsncmp(buf, L"\\Device", 7u) == 0) || (bufChars >= 10u && wcsncmp(buf, L"\\Global??\\", 10u) == 0)) // \Global is for FilterConnectCommunicationPort and friends
-		{
-			suppressCreateFileDetour = true;
-		}
-		else if (createFileName)
-		{
-			if (!CanDetour(createFileName))
-				suppressCreateFileDetour = true;
-			else if (!FixPath(fileName, createFileName))
+			if (dosPath.Equals(TCV("NUL")))
 			{
-				DEBUG_LOG(L"FixPath failed for string '%ls'", createFileName);
-				suppressCreateFileDetour = true;
+				auto res = trueFunc();
+				g_nullFile = *hFileHandle;
+				return res;
 			}
-
-			// TODO: Instead of using t_createFileFileName.. should we just resolve the path from ObjectAttributes->RootDirectory?
-			ObjectAttributes->RootDirectory = nullptr;
+			if (dosPath.StartsWith(TCV("pipe\\")))
+			{
+				if (g_rules->IsThrowAway(dosPath, g_runningRemote))
+				{
+					//allowDirectoryCache = false;
+					//fileName.Append(TCV("\\\\.\\")).Append(dosPath);
+					DEBUG_LOG_DETOURED(funcName, L"(THROWAWAY) (%.*s) -> STATUS_OBJECT_NAME_NOT_FOUND", dosPath.count, dosPath.data);
+					return STATUS_OBJECT_NAME_NOT_FOUND;
+				}
+			}
+			else if (dosPath[dosPath.count - 1] == '$')
+			{
+				constexpr const StringView stdStr[] = { TCV("conerr$"), TCV("conout$"), TCV("conin$") };
+				for (u32 i = 0; i != 3; ++i)
+				{
+					if (!dosPath.EndsWith(stdStr[i]))
+						continue;
+					if (g_isDetachedProcess)
+					{
+						IoStatusBlock->Status = STATUS_SUCCESS;
+						IoStatusBlock->Status = FILE_OPENED;
+						*hFileHandle = g_stdHandle[i];
+						DEBUG_LOG_DETOURED(funcName, L"(STD) %llu (%.*s) -> %s", uintptr_t(*hFileHandle), dosPath.count, dosPath.data, ToString(STATUS_SUCCESS).data);
+						return STATUS_SUCCESS;
+					}
+					break;
+				}
+			}
+			return trueFunc();
 		}
-		else if (bufChars >= 8 && memcmp(buf, L"\\??\\", 8) == 0)
+
+		if (!g_rules->CanDetour(dosPath, g_runningRemote))
+			return trueFunc();
+
+		if (!FixPath(fileName, dosPath))
 		{
-			if (!CanDetour(buf))
-				suppressCreateFileDetour = true;
-			else if (!FixPath(fileName, buf))
-				UBA_ASSERTF(false, L"FixPath failed for string '%ls'", buf + 4);
+			DEBUG_LOG_DETOURED(funcName, L"(INVALID) (%.*s) -> STATUS_OBJECT_NAME_INVALID", dosPath.count, dosPath.data);
+			return STATUS_OBJECT_NAME_INVALID;
+		}
+	}
+	else if (ObjectAttributes->RootDirectory)
+	{
+		if (isDetouredHandle(ObjectAttributes->RootDirectory))
+		{
+			auto& dh = asDetouredHandle(ObjectAttributes->RootDirectory);
+			fileName.Append(dh.fileObject->fileInfo->originalName);
+			rootDir = dh.trueHandle;
+		}
+		else if (isListDirectoryHandle(ObjectAttributes->RootDirectory))
+		{
+			auto& lh = asListDirectoryHandle(ObjectAttributes->RootDirectory);
+			fileName.Append(lh.originalName);
+			allowLocal = false;
 		}
 		else
 		{
-			if (ObjectAttributes->RootDirectory)
-			{
-				if (isDetouredHandle(ObjectAttributes->RootDirectory))
-				{
-					auto& dh = asDetouredHandle(ObjectAttributes->RootDirectory);
-					fileName.Append(dh.fileObject->fileInfo->originalName).EnsureEndsWithSlash().Append(buf, bufChars);
-					rootDir = dh.trueHandle;
-					ObjectAttributes->RootDirectory = nullptr;
-				}
-				else if (isListDirectoryHandle(ObjectAttributes->RootDirectory))
-				{
-					auto& lh = asListDirectoryHandle(ObjectAttributes->RootDirectory);
-					fileName.Append(lh.originalName).EnsureEndsWithSlash().Append(buf, bufChars);
-					ObjectAttributes->RootDirectory = nullptr;
-				}
-				else
-				{
-					// TODO: Revisit!
-					//UBA_ASSERT(false);
-					suppressCreateFileDetour = true;
-				}
-			}
-			else
-			{
-				fileName.Append(buf, bufChars);
-				if (fileName.StartsWith(L"\\DosDevices")) // Something used in msbuild.. 
-					suppressCreateFileDetour = true;
-			}
+			if (!ntPath.count)
+				return trueFunc();
+			tchar rootDirPath[1024];
+			u32 rootDirLen = True_GetFinalPathNameByHandleW(rootDir, rootDirPath, 1024, 0);
+			UBA_ASSERT(rootDirLen != 0 && rootDirLen < sizeof(rootDirPath));
+			UBA_ASSERT(StartsWith(rootDirPath, TC("\\\\?\\")));
+			fileName.Append(rootDirPath + 4, rootDirLen - 4);
 		}
+		if (ntPath.count)
+			fileName.EnsureEndsWithSlash().Append(ntPath);
+		ObjectAttributes->RootDirectory = nullptr;
 	}
-
-	if (!suppressCreateFileDetour && fileName[fileName.count - 1] == '$')
+	else
 	{
-		constexpr const wchar_t* stdStr[] = { L"conerr$", L"conout$", L"conin$" };
-		for (u32 i = 0; i != 3; ++i)
-		{
-			if (!fileName.EndsWith(stdStr[i]))
-				continue;
-			if (g_isDetachedProcess)
-			{
-				*hFileHandle = g_stdHandle[i];
-				return STATUS_SUCCESS;
-			}
-
-			suppressCreateFileDetour = true;
-			break;
-		}
+		UBA_ASSERT(false);
+		return trueFunc();
 	}
 
-	if (suppressCreateFileDetour)
-	{
-		NTSTATUS res = Local_NtCreateFile(IsCreateFunc, hFileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock, AllocationSize, FileAttributes, ShareAccess, CreateDisposition, CreateOptions, EaBuffer, EaLength);
-		DEBUG_LOG_TRUE(funcName, L"(SUPPRESSDETOUR) %llu (%ls) -> %ls", uintptr_t(*hFileHandle), ObjectAttributes->ObjectName->Buffer, ToString(res).data);
-		if (createFileName && Equals(createFileName, L"NUL"))
-			g_nullFile = *hFileHandle;
-		return res;
-	}
 
 	DevirtualizePath(fileName);
-
-	u32 dirTableOffset = ~u32(0);
 
 	//UBA_ASSERT(CreateDisposition != FILE_SUPERSEDE);
 	bool isDeleteOnClose = (CreateOptions & FILE_DELETE_ON_CLOSE) != 0; // clang is using CreateFile with DeleteOnClose to delete files after build errors
@@ -863,35 +1398,42 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	
 	keepInMemory = keepInMemory || ((isWrite || isDeleteOnClose) && g_rules->IsOutputFile(fileName, g_systemTemp) && g_allowKeepFilesInMemory) || (isWrite && isThrowAway);
 
-#if UBA_DEBUG_LOG_ENABLED
-	const wchar_t* isWriteStr = isWrite ? L" WRITE" : L""; (void)isWriteStr;
-#endif
+	#if UBA_DEBUG_LOG_ENABLED
+	const wchar_t* isWriteStr = isWrite ? L"WRITE " : L""; (void)isWriteStr;
+	#endif
 
-	bool isSystemFile = fileName.StartsWith(g_systemRoot.data);
-	bool checkIfDir = false;
+	bool isSystemFile = g_systemRoot.count && fileName.StartsWith(g_systemRoot.data);
+	if (g_runningRemote)
+	{
+		if (fileName.EndsWith(TCV(".tlb")))  // We want the tbl files to be detoured
+			isSystemFile = false;
+		if (fileName.StartsWith(g_exeDir))
+			isSystemFile = true;
+	}
+
+	//bool checkIfDir = false;
 	// This is here just to avoid getting a NtQueryVolumeInformationFile to get volume information 
 	if (fileName[3] == 0 && fileName[1] == ':')
 	{
-		isSystemFile = ToLower(fileName[0]) == g_systemRoot[0];
-		checkIfDir = true;
+		isSystemFile = true;
+		if (g_runningRemote)
+		{
+			UBA_ASSERT(g_systemRoot.count);
+			// TODO: Should we create a detoured handle so name calls are correct?
+			ObjectAttributes->ObjectName->Buffer[4] = g_systemRoot[0];
+		}
 	}
 
-	bool isSystemOrTempFile = isSystemFile || fileName.StartsWith(g_systemTemp.data);
-
-	if (isSystemFile || (isSystemOrTempFile && !keepInMemory))
+	if (isSystemFile)
 	{
 		ObjectAttributes->RootDirectory = rootDir;
 		NTSTATUS res = Local_NtCreateFile(IsCreateFunc, hFileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock, AllocationSize, FileAttributes, ShareAccess, CreateDisposition, CreateOptions, EaBuffer, EaLength);
 		if (NT_ERROR(res))
 			*hFileHandle = INVALID_HANDLE_VALUE;
-		DEBUG_LOG_TRUE(funcName, L"(NODETOUR)%ls %llu (%.*ls) -> %ls", isWriteStr, uintptr_t(*hFileHandle), ObjectAttributes->ObjectName->Length / 2, ObjectAttributes->ObjectName->Buffer, ToString(res).data);
+		DEBUG_LOG_TRUE(funcName, L"(NODETOUR) %s%llu (%.*ls) -> %ls", isWriteStr, uintptr_t(*hFileHandle), ObjectAttributes->ObjectName->Length / 2, ObjectAttributes->ObjectName->Buffer, ToString(res).data);
 		if (NT_ERROR(res))
 			return res;
-
-		if (!isSystemOrTempFile && !isWrite && !t_disallowDetour && fileName[fileName.count-1] != ':')
-			TrackInput(fileName.data);
-		else
-			SkipTrackInput(fileName.data);
+		SkipTrackInput(fileName);
 		return res;
 	}
 
@@ -899,170 +1441,179 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	fileNameLower.MakeLower();
 	StringKey fileNameKey = ToStringKey(fileNameLower);
 
-	if (createFileName)// && (keepInMemory || canDetour))
+	DirTableOffset dirTableOffset;
+
+	// All NtCreateFile that needs existing file is checked first
+	if (CreateDisposition == FILE_OPEN || CreateDisposition == FILE_OVERWRITE)
 	{
-		if (g_allowDirectoryCache)
+		DirectoryTable::EntryInformation entryInfo;
+		if (Rpc_GetEntryOffset(dirTableOffset, fileNameKey, fileName, false))
+			g_directoryTable.GetEntryInformation(entryInfo, dirTableOffset);
+		if (!entryInfo.attributes)
 		{
-			// This is an optimization where we populate directory table and use that to figure out if file exists or not..
-			// .. in msvc's case it doesn't matter much because these tables are already up to date when msvc use CreateFile.
-			// .. clang otoh is using CreateFile with tooons of different paths trying to open files.. in remote worker case this becomes super expensive
-			if (!isWrite && !isSystemOrTempFile) // We need to skip SystemTemp.. lots of stuff going on there.
-			{
-				CHECK_PATH(fileNameLower);
-				dirTableOffset = Rpc_GetEntryOffset(fileNameKey, fileName, checkIfDir);
-
-				bool allowEarlyOut = true;
-				if (dirTableOffset == ~u32(0))
-				{
-					// This could be a written file not reported to server yet
-					{
-						SCOPED_READ_LOCK(g_mappedFileTable.m_lookupLock, lock);
-						auto findIt = g_mappedFileTable.m_lookup.find(fileNameKey);
-						if (findIt != g_mappedFileTable.m_lookup.end())
-							allowEarlyOut = findIt->second.deleted;
-					}
-					if (allowEarlyOut)
-					{
-						//SetLastError(ERROR_FILE_NOT_FOUND); // Don't think this is needed
-						*hFileHandle = INVALID_HANDLE_VALUE;
-						DEBUG_LOG_DETOURED(funcName, L"NOTFOUND_USINGTABLE (%ls) -> Error", fileName.data);
-
-#if UBA_DEBUG_VALIDATE
-						if (g_validateFileAccess)
-						{
-							SuppressDetourScope _;
-							UBA_ASSERTF(True_GetFileAttributesW(fileName.data) == INVALID_FILE_ATTRIBUTES, L"DIRTABLE claims file %ls does not exist but it does", fileName.data);
-						}
-#endif
-
-						return STATUS_OBJECT_NAME_NOT_FOUND;
-					}
-				}
-				else if (!checkIfDir)
-				{
-					// File could have been deleted.
-					DirectoryTable::EntryInformation entryInfo;
-					g_directoryTable.GetEntryInformation(entryInfo, dirTableOffset);
-					if (entryInfo.attributes == 0)
-					{
-						DEBUG_LOG_DETOURED(funcName, L"DELETED %llu, (%ls) -> Success", uintptr_t(*hFileHandle), fileName.data);
-						return STATUS_OBJECT_NAME_NOT_FOUND;
-					}
-					else if (useContent && IsDirectory(entryInfo.attributes))
-					{
-						DEBUG_LOG_DETOURED(funcName, L"%llu, (%ls) -> STATUS_FILE_IS_A_DIRECTORY", uintptr_t(*hFileHandle), fileName.data);
-						return STATUS_FILE_IS_A_DIRECTORY;
-					}
-				}
-
-				bool isWriteAttributes = (DesiredAccess & FILE_WRITE_ATTRIBUTES) != 0;
-
-				// If file is an output file we still allllow this path and accept wrong (compressed) size.
-				// This is a bit hacky but we don't want to transfer and decompress file just to get the size
-				if (allowEarlyOut && !useContent && !isWriteAttributes && (!CouldBeCompressedFile(fileName) || g_rules->IsOutputFile(fileName, g_systemTemp)))
-				{
-					auto dh = new DetouredHandle(HandleType_File);
-					dh->fileObject = new FileObject();
-					dh->fileObject->desiredAccess = DesiredAccess;
-					dh->dirTableOffset = dirTableOffset;
-
-					FileInfo* tempFileInfo = new FileInfo();
-					dh->fileObject->fileInfo = tempFileInfo;
-					dh->fileObject->ownsFileInfo = true;
-					dh->fileObject->deleteOnClose = isDeleteOnClose;
-					tempFileInfo->originalName = _wcsdup(fileName.data);
-					tempFileInfo->name = L"GETATTRIBUTES";
-					tempFileInfo->refCount = 1;
-					*hFileHandle = makeDetouredHandle(dh);
-					//SetLastError(ERROR_SUCCESS); // Don't think this is needed
-					DEBUG_LOG_DETOURED(funcName, L"GETATTRIBUTES %llu, (%ls) -> Success", uintptr_t(*hFileHandle), fileName.data);
-					return STATUS_SUCCESS;
-				}
-			}
+			IoStatusBlock->Status = STATUS_OBJECT_NAME_NOT_FOUND;
+			IoStatusBlock->Information = FILE_DOES_NOT_EXIST;
+			DEBUG_LOG_DETOURED(funcName, L"(DIRTABLE) %llu, (%ls) -> STATUS_OBJECT_NAME_NOT_FOUND", uintptr_t(*hFileHandle), fileName.data);
+			return STATUS_OBJECT_NAME_NOT_FOUND;
 		}
 	}
-
-	if (isSystemOrTempFile)
+	else if (const tchar* lastSeparator = fileNameLower.Last(PathSeparator))
 	{
-	}
-	else if ((DesiredAccess & FILE_LIST_DIRECTORY) != 0 && (CreateOptions & FILE_DIRECTORY_FILE) != 0)
-	{
-		if (isWrite || !g_allowListDirectoryHandle)
-		{
-			TimerScope ts(g_kernelStats.createFile);
-			UBA_ASSERT(!g_runningRemote);
-			NTSTATUS res = True_NtCreateFile(hFileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock, AllocationSize, FileAttributes, ShareAccess, CreateDisposition, CreateOptions, EaBuffer, EaLength);
-
-			DEBUG_LOG_DETOURED(funcName, L"(CREATE_DIR) %llu, (%ls) -> %ls", uintptr_t(*hFileHandle), fileName.data, ToString(res).data);
-			return res;
-		}
-
-		UBA_ASSERT(fileNameLower.data[fileNameLower.count - 1] != '\\');
-		DirHash hash(fileNameLower);
+		StringView dirName(fileNameLower.data, u32(lastSeparator - fileNameLower.data));
+		DirHash hash(dirName);
 
 		SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookupLock);
 		auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
 		DirectoryTable::Directory& dir = insres.first->second;
 		if (insres.second)
+			if (g_directoryTable.EntryExistsNoLock(hash.key, dirName) != DirectoryTable::Exists_No)
+				Rpc_UpdateDirectory(hash.key, dirName.data, dirName.count, false);
+		DirTableOffset parentDirTableOffset;
+
+		DirectoryTable::EntryInformation parentEntryInfo;
+		if (g_directoryTable.GetLatestOffset(parentDirTableOffset, dir))
+			g_directoryTable.GetEntryInformation(parentEntryInfo, parentDirTableOffset);
+		if (parentEntryInfo.attributes == 0)
 		{
-			auto existsResult = g_directoryTable.EntryExistsNoLock(hash.key, fileNameLower);
-			if (existsResult != DirectoryTable::Exists_No)
-				Rpc_UpdateDirectory(hash.key, fileNameLower.data, fileNameLower.count, false);
+			IoStatusBlock->Status = STATUS_OBJECT_PATH_NOT_FOUND;
+			IoStatusBlock->Information = FILE_DOES_NOT_EXIST;
+			DEBUG_LOG_DETOURED(funcName, L"(DIRTABLE) %llu, (%s) -> STATUS_OBJECT_PATH_NOT_FOUND", uintptr_t(*hFileHandle), fileName.data);
+			return STATUS_OBJECT_PATH_NOT_FOUND;
 		}
 
-		bool exists = false;
-		if (dir.tableOffset != InvalidTableOffset)
+		if (CreateDisposition == FILE_CREATE && g_directoryTable.ContainsFile(hash.open, dir, fileNameKey))
 		{
-			u32 entryOffset = dir.tableOffset | 0x80000000;
-			DirectoryTable::EntryInformation entryInfo;
-			g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
-			exists = entryInfo.attributes != 0;
+			IoStatusBlock->Information = FILE_EXISTS;
+			IoStatusBlock->Status = STATUS_OBJECT_NAME_COLLISION;
+			DEBUG_LOG_DETOURED(funcName, L"(DIRTABLE) %llu, (%s) -> STATUS_OBJECT_NAME_COLLISION", uintptr_t(*hFileHandle), fileName.data);
+			return STATUS_OBJECT_NAME_COLLISION;
 		}
+	}
+	else
+	{
+		UBA_ASSERT(CreateDisposition != FILE_CREATE); // It is extremely unlikely we end up here.
+	}
 
-#if UBA_DEBUG_VALIDATE
-		NTSTATUS res = exists ? 0 : -1; (void)res;
-		HANDLE validateHandle = INVALID_HANDLE_VALUE;
-		if (g_validateFileAccess && !isListDirectoryHandle(rootDir))
-		{
-			IO_STATUS_BLOCK IoStatusBlock2;
-			ObjectAttributes->RootDirectory = rootDir;
-			NTSTATUS res2 = True_NtCreateFile(&validateHandle, DesiredAccess, ObjectAttributes, &IoStatusBlock2, AllocationSize, FileAttributes, ShareAccess, CreateDisposition, CreateOptions, EaBuffer, EaLength); (void)res2;
-			UBA_ASSERT(res < 0 && res2 < 0 || res >= 0 && res2 >= 0);
-			ObjectAttributes->RootDirectory = nullptr;
-		}
-#endif
+	static constexpr GENERIC_MAPPING genericMapping = { FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS };
+	ACCESS_MASK desiredAccess = DesiredAccess;
+	if (desiredAccess & MAXIMUM_ALLOWED)
+		desiredAccess = FILE_ALL_ACCESS | SYNCHRONIZE;
+	else
+		RtlMapGenericMask(&desiredAccess, &genericMapping);
 
-		if (!exists)
+	//bool wantsWrite = (desiredAccess & (FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA | DELETE | WRITE_DAC | WRITE_OWNER)) != 0;
+	//bool wantsRead  = (desiredAccess & (FILE_READ_DATA | FILE_READ_ATTRIBUTES | FILE_READ_EA)) != 0;
+
+
+	// Almost all non-writes end up here except the weird FILE_OPEN_IF with read-only
+	if (!isWrite && CreateDisposition != FILE_OPEN_IF)
+	{
+		UBA_ASSERT(IsValidEntry(dirTableOffset));
+		DirectoryTable::EntryInformation entryInfo;
+		g_directoryTable.GetEntryInformation(entryInfo, dirTableOffset);
+
+		// File/directory has been deleted
+		if (entryInfo.attributes == 0)
 		{
-			DEBUG_LOG_DETOURED(funcName, L"(AS_DIRECTORY) (%ls) -> NOT EXISTS", fileName.data);
+			IoStatusBlock->Status = STATUS_OBJECT_NAME_NOT_FOUND;
+			IoStatusBlock->Information = FILE_DOES_NOT_EXIST;
+			DEBUG_LOG_DETOURED(funcName, L"DELETED %llu, (%ls) -> STATUS_OBJECT_NAME_NOT_FOUND", uintptr_t(*hFileHandle), fileName.data);
 			return STATUS_OBJECT_NAME_NOT_FOUND;
 		}
-		g_directoryTable.PopulateDirectory(hash.open, dir);
 
-		auto listHandle = new ListDirectoryHandle{ hash.key, insres.first->second };
-		listHandle->it = 0;
 
-		SCOPED_READ_LOCK(dir.lock, lock);
-		listHandle->fileTableOffsets.resize(dir.files.size());
-		u32 it = 0;
-		for (auto& pair : dir.files)
-			listHandle->fileTableOffsets[it++] = pair.second;
-		lock.Leave();
+		bool isDirectory = IsDirectory(entryInfo.attributes);
 
-#if UBA_DEBUG_VALIDATE
-		if (g_validateFileAccess)
-			listHandle->validateHandle = validateHandle;
-#endif
-		*hFileHandle = makeListDirectoryHandle(listHandle);
+		if (isDirectory && (CreateOptions & FILE_NON_DIRECTORY_FILE) != 0)
+		{
+			IoStatusBlock->Information = 0;
+			IoStatusBlock->Status = STATUS_FILE_IS_A_DIRECTORY;
+			DEBUG_LOG_DETOURED(funcName, L"%llu, (%ls) -> STATUS_FILE_IS_A_DIRECTORY", uintptr_t(*hFileHandle), fileName.data);
+			return STATUS_FILE_IS_A_DIRECTORY;
+		}
 
-		listHandle->originalName = g_memoryBlock.Strdup(fileName).data;
+		if (!isDirectory && (CreateOptions & FILE_DIRECTORY_FILE) != 0)
+		{
+			IoStatusBlock->Information = 0;
+			IoStatusBlock->Status = STATUS_NOT_A_DIRECTORY;
+			DEBUG_LOG_DETOURED(funcName, L"%llu, (%ls) -> STATUS_NOT_A_DIRECTORY", uintptr_t(*hFileHandle), fileName.data);
+			return STATUS_NOT_A_DIRECTORY;
+		}
 
-		IoStatusBlock->Information = 1;
-		IoStatusBlock->Pointer = nullptr;
-		IoStatusBlock->Status = 0;
-		DEBUG_LOG_DETOURED(funcName, L"(AS_DIRECTORY) (%ls) -> %llu", fileName.data, uintptr_t(*hFileHandle));
+		// Only meta data, no content.
+		if ((desiredAccess & (FILE_READ_DATA | FILE_WRITE_DATA | FILE_APPEND_DATA)) == 0)
+		{
+			// If file is an output file we still allow this path and accept wrong (compressed) size.
+			// This is a bit hacky but we don't want to transfer and decompress file just to get the size
+			if (!CouldBeCompressedFile(fileName) || g_rules->IsOutputFile(fileName, g_systemTemp))
+			{
+				auto dh = new DetouredHandle(HandleType_File);
+				dh->fileObject = new FileObject();
+				dh->fileObject->desiredAccess = DesiredAccess;
+				dh->dirTableOffset = dirTableOffset;
 
-		return STATUS_SUCCESS;
+				FileInfo* tempFileInfo = new FileInfo();
+				dh->fileObject->fileInfo = tempFileInfo;
+				dh->fileObject->ownsFileInfo = true;
+				dh->fileObject->deleteOnClose = isDeleteOnClose;
+				tempFileInfo->originalName = _wcsdup(fileName.data);
+				tempFileInfo->name = L"GETATTRIBUTES";
+				tempFileInfo->refCount = 1;
+				*hFileHandle = makeDetouredHandle(dh);
+				//SetLastError(ERROR_SUCCESS); // Don't think this is needed
+				DEBUG_LOG_DETOURED(funcName, L"GETATTRIBUTES %llu, (%ls) -> Success", uintptr_t(*hFileHandle), fileName.data);
+				return STATUS_SUCCESS;
+			}
+		}
+
+		// We can't fail desiredAccess & FILE_LIST_DIRECTORY here, this needs to be set with the handle (FILE_READ_DATA is the same as FILE_LIST_DIRECTORY)
+		if (isDirectory && (desiredAccess & FILE_LIST_DIRECTORY) != 0)
+		{
+			// I want to defer this because it doesn't mean that it will access the directory content
+			UBA_ASSERT(fileNameLower.data[fileNameLower.count - 1] != '\\');
+			DirHash hash(fileNameLower);
+			UBA_ASSERT(!isDeleteOnClose);
+			SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookupLock);
+			auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+			DirectoryTable::Directory& dir = insres.first->second;
+			if (insres.second)
+			{
+				auto existsResult = g_directoryTable.EntryExistsNoLock(hash.key, fileNameLower);
+				if (existsResult != DirectoryTable::Exists_No)
+					Rpc_UpdateDirectory(hash.key, fileNameLower.data, fileNameLower.count, false);
+			}
+			g_directoryTable.PopulateDirectory(hash.open, dir);
+
+			auto listHandle = new ListDirectoryHandle{ hash.key, dir };
+			listHandle->dirTableOffset = dirTableOffset;
+			listHandle->it = 0;
+
+			SCOPED_READ_LOCK(dir.lock, lock);
+			listHandle->fileTableOffsets.resize(dir.files.size());
+			u32 it = 0;
+			for (auto& pair : dir.files)
+				listHandle->fileTableOffsets[it++] = pair.second;
+			lock.Leave();
+
+			#if UBA_DEBUG_VALIDATE
+			if (g_validateFileAccess)
+				listHandle->validateHandle = validateHandle;
+			#endif
+
+			*hFileHandle = makeListDirectoryHandle(listHandle);
+
+			listHandle->originalName = g_memoryBlock.Strdup(fileName).data;
+
+			IoStatusBlock->Information = 1;
+			IoStatusBlock->Pointer = nullptr;
+			IoStatusBlock->Status = 0;
+			DEBUG_LOG_DETOURED(funcName, L"(AS_DIRECTORY) (%ls) -> %llu", fileName.data, uintptr_t(*hFileHandle));
+			return STATUS_SUCCESS;
+		}
+	}
+	else
+	{
+		UBA_ASSERT((CreateOptions & FILE_DIRECTORY_FILE) == 0); // Create directory not supported atm.. will implement if needed
 	}
 
 	if (!keepInMemory || !isWrite) // we might get \\pipe\ here... 
@@ -1074,20 +1625,19 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, lookupLock);
 	auto insres = g_mappedFileTable.m_lookup.try_emplace(fileNameKey);
 	FileInfo& info = insres.first->second;
-	u32 lastDesiredAccess = info.lastDesiredAccess;
-	if (insres.second)
+	UBA_ASSERT(!info.recursiveCall || !isWrite);
+	u32 lastDesiredAccess = info.lastDesiredAccess; // TODO: REVISIT lastDesiredAccess.. I don't like this one.. with overlays maybe it should simply be removed
+	if (insres.second || info.recursiveCall)
 	{
 		u64 size = InvalidValue;
 		info.originalName = g_memoryBlock.Strdup(fileName).data;
 		info.name = info.originalName;
-		if (!keepInMemory && !isSystemOrTempFile)
-		{
-			u8 access = GetFileAccessFlags(DesiredAccess, CreateDisposition);
-			wchar_t newFileName[512];
-			Rpc_CreateFileW(fileName, fileNameKey, access, newFileName, sizeof_array(newFileName), size, closeId, false);
-			info.name = g_memoryBlock.Strdup(newFileName);
-			lpFileName = info.name;
-		}
+
+		u8 access = GetFileAccessFlags(DesiredAccess, CreateDisposition);
+		wchar_t newFileName[512];
+		Rpc_CreateFileW(fileName, fileNameKey, access, newFileName, sizeof_array(newFileName), size, closeId, false);
+		info.name = g_memoryBlock.Strdup(newFileName);
+		lpFileName = info.name;
 
 		info.size = size;
 		info.fileNameKey = fileNameKey;
@@ -1099,14 +1649,26 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			info.originalName = g_memoryBlock.Strdup(fileName).data;
 		if (isWrite)
 		{
-			bool lastWasWrite = IsContentWrite(info.lastDesiredAccess, 0);
-			UBA_ASSERT(!info.isFileMap);
-			bool shouldReport = !lastWasWrite || info.deleted || isDeleteOnClose;
+			// THIS IS MEGA HACKY.. the whole KeepInMemory does not work well in process hierarchies with different rules.
+			// We should probably change so all files that are written are in memory or something
+			if (info.name[0] == WrittenMemoryHandleChar)
+				keepInMemory = true;
+
+			//bool lastWasWrite = IsContentWrite(info.lastDesiredAccess, 0);
+			bool shouldReport = true;//!lastWasWrite || isDeleteOnClose;
 			shouldReport = shouldReport && !keepInMemory;
+
+			if (info.isFileMap)
+			{
+				info.fileMapMem = nullptr;
+				info.fileMapMemSize = 0;
+				info.isFileMap = false;
+				shouldReport = true;
+			}
+
 			if (shouldReport)
 			{
 				u64 size = InvalidValue;
-				info.deleted = false;
 				wchar_t newFileName[1024];
 				u8 access = GetFileAccessFlags(DesiredAccess, CreateDisposition);
 				Rpc_CreateFileW(fileName, fileNameKey, access, newFileName, sizeof_array(newFileName), size, closeId, false);
@@ -1119,48 +1681,36 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 				lpFileName = info.name;
 			info.lastDesiredAccess |= DesiredAccess;
 		}
-		else if (info.deleted)
-		{
-			lpFileName = L"";
-		}
 		else
 		{
-			if (!info.mappingChecked && info.name[0] == '^' && !g_runningRemote && CouldBeCompressedFile(fileName))
-			{
+			if (IsFreeableMemoryHandle(info.name))
 				Rpc_CheckRemapping(fileName, fileNameKey);
-				info.mappingChecked = true;
-			}
 			lpFileName = info.name;
 		}
 	}
 
-	if (!*lpFileName)
-	{
-		DEBUG_LOG_DETOURED(funcName, L"(deleted) not found (%ls)", fileName.data);
-		//UBA_ASSERTF(dwFlagsAndAttributes != FILE_FLAG_BACKUP_SEMANTICS, L"Not finding %ls", fileName);
-		//SetLastError(ERROR_FILE_NOT_FOUND);
-		return STATUS_OBJECT_NAME_NOT_FOUND;
-	}
-
+	UBA_ASSERT(*lpFileName);
 
 	auto TrackFileInput = [&]()
 		{
 			if (!keepInMemory && useContent && !isWrite)
 			{
-				if (!info.tracked)
+				if (!info.tracked && !IsOverlayOffset(dirTableOffset))
 				{
 					info.tracked = true;
-					TrackInput(fileName.data);
+					TrackInput(fileName);
 				}
 			}
 			else
 			{
-				SkipTrackInput(fileName.data);
+				SkipTrackInput(fileName);
 			}
 		};
 
 	auto CreateFileHandle = [&](HANDLE th = INVALID_HANDLE_VALUE)
 		{
+			IoStatusBlock->Status = STATUS_SUCCESS;
+			IoStatusBlock->Information = 1;
 			auto fo = new FileObject();
 			fo->desiredAccess = DesiredAccess;
 			fo->closeId = closeId;
@@ -1170,6 +1720,8 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			auto dh = new DetouredHandle(HandleType_File, th);
 			dh->dirTableOffset = dirTableOffset;
 			dh->fileObject = fo;
+			if (isWrite)
+				Rpc_RegisterFileForWrite(fileName, fileNameKey);
 			return makeDetouredHandle(dh);
 		};
 
@@ -1181,8 +1733,10 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 		bool isDir = lpFileName[1] == 'd';
 		if (isDir && useContent)
+		{
+			DEBUG_LOG_DETOURED(funcName, L"%s (%s) -> Error (STATUS_FILE_IS_A_DIRECTORY)", lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
 			return STATUS_FILE_IS_A_DIRECTORY;
-
+		}
 		MemoryFile& mf = g_emptyMemoryFile;
 		info.memoryFile = &mf;
 
@@ -1195,73 +1749,94 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		return STATUS_SUCCESS;
 	}
 
-	if (lpFileName[0] == '^') // It is a HANDLE from session process
+	if (IsMemoryHandle(lpFileName)) // It is a HANDLE from session process
 	{
-		if (isWrite)
+		u64 mappingHandle;
+		u64 mappingOffset;
+		GetMappingHandleAndOffset(lpFileName, mappingHandle, mappingOffset);
+
+		if (mappingHandle & 0x8000'0000'0000'0000)
 		{
-			Rpc_WriteLogf(TC("Mapped file %s cant be open for write (%s)"), lpFileName, info.originalName);
-			UBA_ASSERTF(false, TC("Mapped file %s cant be open for write (%s)"), lpFileName, info.originalName);
-			return STATUS_ACCESS_DENIED;
+			mappingHandle &= ~0x8000'0000'0000'0000;
+
+			HANDLE fileMapHandle;
+			if (!True_DuplicateHandle(g_hostProcess, (HANDLE)mappingHandle, GetCurrentProcess(), &fileMapHandle, 0, FALSE, DUPLICATE_SAME_ACCESS))
+			{
+				Rpc_WriteLogf(L"Can't duplicate handle 0x%llx (%ls) for file %ls (Error %u)", uintptr_t(mappingHandle), lpFileName, info.originalName, GetLastError());
+				UBA_ASSERTF(fileMapHandle, L"Can't duplicate handle 0x%llx (%ls) for file %ls (Error %u)", uintptr_t(mappingHandle), lpFileName, info.originalName, GetLastError());
+				return STATUS_ACCESS_DENIED;
+			}
+
+			u64 alignedOffsetStart = AlignUp(mappingOffset - (PageSize - 1), PageSize);
+			u64 mapSize = (mappingOffset - alignedOffsetStart) + info.size;
+
+			LARGE_INTEGER li = ToLargeInteger(alignedOffsetStart);
+			u8* mem = (u8*)True_MapViewOfFile(fileMapHandle, FILE_MAP_READ, li.HighPart, li.LowPart, mapSize); // We will leak the mapping until process end
+			UBA_ASSERTF(mem, TC("MapViewOfFile failed for %s (%s)"), info.originalName, LastErrorToText().data);
+
+			info.fileMapMem = mem + mappingOffset - alignedOffsetStart;
+			info.fileMapMemSize = info.size;
+			info.isFileMap = true;
+
+			CloseHandle(fileMapHandle);
+
+			lookupLock.Leave();
+			*hFileHandle = CreateFileHandle();
+			TrackFileInput();
+
+			DEBUG_LOG_DETOURED(funcName, L"(SHAREDMEMFILE) %ls%llu (%ls) (%ls) -> Success", isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
+			return STATUS_SUCCESS;
 		}
 
-		const wchar_t* handleStr = lpFileName + 1;
-		const wchar_t* handleStrEnd = wcschr(handleStr, '-');
-		u64 mappingOffset = 0;
-		if (!handleStrEnd)
+		SharedMemoryHandle memoryHandle = SharedMemoryHandle::FromU64(mappingHandle);
+
+		if (g_permanentFilesMemory && memoryHandle == g_permanentFilesHandle)
 		{
-			handleStrEnd = handleStr + wcslen(handleStr);
+			info.fileMapMem = g_permanentFilesMemory + mappingOffset;
+			info.fileMapMemSize = info.size;
 		}
-		else
+		else if (info.trueFileMapHandle.IsValid() && (info.trueFileMapHandle != memoryHandle || info.trueFileMapOffset != mappingOffset))
 		{
-			const wchar_t* mappingOffsetStr = handleStrEnd + 1;
-			mappingOffset = StringToValueBase62(mappingOffsetStr, wcslen(mappingOffsetStr));
+			// File has changed (should probably close previous)
+			info.fileMapMem = nullptr;
 		}
-		HANDLE mappingHandle = FileMappingHandle::FromU64(StringToValueBase62(handleStr, handleStrEnd - handleStr)).mh;
+
+		info.trueFileMapHandle = memoryHandle;
 		info.trueFileMapOffset = mappingOffset;
-
 		info.isFileMap = true;
-		if (!True_DuplicateHandle(g_hostProcess, mappingHandle, GetCurrentProcess(), &info.trueFileMapHandle, 0, FALSE, DUPLICATE_SAME_ACCESS))
-		{
-			Rpc_WriteLogf(L"Can't duplicate handle 0x%llx (%ls) for file %ls (Error %u)", uintptr_t(mappingHandle), lpFileName, info.originalName, GetLastError());
-			UBA_ASSERTF(info.trueFileMapHandle, L"Can't duplicate handle 0x%llx (%ls) for file %ls (Error %u)", uintptr_t(mappingHandle), lpFileName, info.originalName, GetLastError());
-			return STATUS_ACCESS_DENIED;
-		}
 
 		lookupLock.Leave();
-
-		UBA_ASSERT(info.size != InvalidValue);
-		UBA_ASSERTF(!isDeleteOnClose, TC("Creating file mapping %s that has delete on close"), info.originalName);
 		*hFileHandle = CreateFileHandle();
-
 		TrackFileInput();
 
-		DEBUG_LOG_DETOURED(funcName, L"(MAPPED)%ls %llu (%ls) (%ls) -> Success", isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
+		DEBUG_LOG_DETOURED(funcName, L"(SHAREDMEMFILE) %ls%llu (%ls) (%ls) -> Success", isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
 		return STATUS_SUCCESS;
 	}
 
-	if (lpFileName[0] == ':') // It is a HANDLE from session process. A written file that is writable
+	if (lpFileName[0] == WrittenMemoryHandleChar) // It is a HANDLE from session process. A written file that is writable
 	{
 		if (!info.memoryFile)
 		{
-			const wchar_t* handleStr = lpFileName + 1;
-			UBA_ASSERT(!wcschr(handleStr, '-'));
-			auto mappingHandle = FileMappingHandle::FromU64(StringToValueBase62(handleStr, wcslen(handleStr)));
+			u64 mappingHandle;
+			u64 mappingOffset;
+			GetMappingHandleAndOffset(lpFileName, mappingHandle, mappingOffset);
+			UBA_ASSERT(mappingOffset == 0);
+			auto memoryHandle = SharedMemoryHandle::FromU64(mappingHandle);
 			UBA_ASSERT(info.size != InvalidValue);
 			u64 mappingHandleSize = info.size;
 
 			info.memoryFile = new MemoryFile(nullptr, false);
 			MemoryFile& mf = *info.memoryFile;
-			HANDLE newHandle = 0;
-			True_DuplicateHandle(g_hostProcess, mappingHandle.mh, GetCurrentProcess(), &newHandle, 0, FALSE, DUPLICATE_SAME_ACCESS);
-			UBA_ASSERTF(newHandle, L"DuplicateHandle failed when opening temp file %ls (%u)", fileName.data, GetLastError());
 			mf.writtenSize = mappingHandleSize;
 			mf.committedSize = AlignUp(mappingHandleSize, g_pageSize);
 			mf.mappedSize = mf.committedSize;
+			mf.reserveSize = FileTypeMaxSize(fileName);
+
 			TimerScope ts2(g_kernelStats.mapViewOfFile);
-			mf.baseAddress = (u8*)True_MapViewOfFile(newHandle, FILE_MAP_READ | FILE_MAP_ALL_ACCESS, 0, 0, mf.mappedSize);
-			UBA_ASSERTF(mf.baseAddress, L"MapViewOfFile failed when opening temp file %ls (%u)", fileName.data, GetLastError());
-			mf.reserveSize = FileTypeMaxSize(fileName, isSystemOrTempFile);
-			mf.mappingHandle.mh = newHandle;
+
+			mf.memoryHandle = memoryHandle;
+			Rpc_UpdateSharedMemory(mf.memoryView, g_sharedMemoryAllocator, memoryHandle, mf.reserveSize);
+			mf.baseAddress = mf.memoryView.GetMemory();
 		}
 
 		if (CreateDisposition != FILE_OPEN && CreateDisposition != FILE_OPEN_IF)
@@ -1270,7 +1845,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		lookupLock.Leave();
 		*hFileHandle = CreateFileHandle();
 		TrackFileInput();
-		DEBUG_LOG_DETOURED(funcName, L"(WRITTENFILE)%ls %llu (%ls) (%ls) -> Success", isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
+		DEBUG_LOG_DETOURED(funcName, L"(WRITTENFILE) %ls%llu (%ls) (%ls) -> Success", isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
 		return STATUS_SUCCESS;
 	}
 	
@@ -1284,7 +1859,8 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		{
 			bool isOutput = (isWrite || isDeleteOnClose) && g_rules->IsOutputFile(fileName, g_systemTemp);
 			bool isLocal = !isOutput;
-			MemoryFile* mf = new MemoryFile(isLocal, FileTypeMaxSize(fileName, isSystemOrTempFile), isThrowAway, fileName.data);
+			MemoryFile* mf = new MemoryFile(isLocal, FileTypeMaxSize(fileName), isThrowAway, FileTypeCommitSize(fileName), fileName.data);
+			auto mfg = MakeGuard([mf](){ delete mf; });
 
 			if (!isThrowAway && CreateDisposition == FILE_OPEN)
 			{
@@ -1299,12 +1875,16 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 				// (We end up in this code path is used for incremental linking)
 
 				DEBUG_LOG_DETOURED(funcName, L"INTERNAL READ FOR MEMORYWRITE (%ls) (%u %u)", fileName.data, CreateDisposition, CreateOptions);
-
+				UBA_ASSERT(!info.recursiveCall);
+				FileInfo temp = info;
+				info.recursiveCall = true;
+				lookupLock.Leave();
 				HANDLE fileHandle;
 				IO_STATUS_BLOCK ioStatusBlock;
-				lookupLock.Leave();
 				NTSTATUS res2 = Shared_NtCreateFile(IsCreateFunc, &fileHandle, FILE_GENERIC_READ, ObjectAttributes, &ioStatusBlock, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OPEN, FILE_SEQUENTIAL_ONLY|FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
 				lookupLock.Enter();
+				info = temp;
+
 				if (res2 != STATUS_SUCCESS)
 				{
 					*hFileHandle = INVALID_HANDLE_VALUE;
@@ -1360,6 +1940,8 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 				mf->fileIndex = InterlockedDecrement(&g_memoryFileIndexCounter);
 			}
 
+			mfg.Cancel();
+
 			info.created = true;
 			info.memoryFile = mf;
 		}
@@ -1377,7 +1959,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 		TrackFileInput();
 
-		DEBUG_LOG_DETOURED(funcName, L"(%s)%ls %llu (%ls) (%ls) -> Success", memoryType, isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
+		DEBUG_LOG_DETOURED(funcName, L"(%s) %ls%llu (%ls) (%ls) -> Success", memoryType, isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
 		return STATUS_SUCCESS;
 	}
 
@@ -1414,18 +1996,20 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	{
 		if (closeId)
 		{
+			UBA_ASSERTF(false, TC("We should never end up here.. previous directory table checking should prevent that: %s (CreateDisposition: %u CreateOptions: %u DesiredAccess: %u). This would likely be a race condition between multiple processes (%s)"), tempFileName.data, CreateDisposition, CreateOptions, DesiredAccess, ToString(res).data);
 			info.lastDesiredAccess = lastDesiredAccess;
-			Rpc_UpdateCloseHandle(L"", closeId, false, L"", {}, 0, false);
+			Rpc_UpdateCloseHandle(L"", closeId, false, L"", {}, 0, 0, 0, false);
 		}
-		DEBUG_LOG_TRUE(funcName, L"%ls (%ls) (%ls) -> %ls", isWriteStr, lpFileName, (fileName.data != lpFileName ? fileName.data : L""), ToString(res).data);
+		DEBUG_LOG_TRUE(funcName, L"%ls(%ls) (%ls) -> %ls", isWriteStr, lpFileName, (fileName.data != lpFileName ? fileName.data : L""), ToString(res).data);
 		return res;
 	}
 
 	TrackFileInput();
 
+	HANDLE trueHandle = *hFileHandle;
 	UBA_ASSERT(info.originalName);
-	*hFileHandle = CreateFileHandle(*hFileHandle);
-	DEBUG_LOG_TRUE(funcName, L"%ls %llu (%ls)%s (%u %u) -> %ls", isWriteStr, uintptr_t(*hFileHandle), tempFileName.data, isDeleteOnClose ? TC(" DeleteOnClose") : TC(""), CreateDisposition, CreateOptions, ToString(res).data);
+	*hFileHandle = CreateFileHandle(trueHandle);
+	DEBUG_LOG_TRUE(funcName, L"%ls%llu/%llu (%ls)%s (%u %u) -> %ls", isWriteStr, uintptr_t(*hFileHandle), u64(trueHandle), tempFileName.data, isDeleteOnClose ? TC(" DeleteOnClose") : TC(""), CreateDisposition, CreateOptions, ToString(res).data);
 	return res;
 }
 
@@ -1441,12 +2025,239 @@ thread_local bool t_ntOpenFileDisallowed;
 NTSTATUS NTAPI Detoured_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, PIO_STATUS_BLOCK IoStatusBlock, ULONG ShareAccess, ULONG OpenOptions)
 {
 	DETOURED_CALL(NtOpenFile);
-	if (t_ntOpenFileDisallowed)
+	if (t_ntOpenFileDisallowed && !IsKnownSystemFile(ObjectAttributes->ObjectName->Buffer))
 	{
 		DEBUG_LOG_DETOURED(L"NtOpenFile", L"(DISALLOWED)(%.*s) -> STATUS_OBJECT_NAME_NOT_FOUND", ObjectAttributes->ObjectName->Length / 2, ObjectAttributes->ObjectName->Buffer);
 		return STATUS_OBJECT_NAME_NOT_FOUND;
 	}
 	return Shared_NtCreateFile(false, FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock, (PLARGE_INTEGER)NULL, 0L, ShareAccess, FILE_OPEN, OpenOptions, (PVOID)NULL, 0L);
+}
+
+#if DETOURED_INCLUDE_DEBUG
+thread_local bool t_ntReadFileCalled;
+#endif
+
+NTSTATUS NTAPI Detoured_NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length, PLARGE_INTEGER ByteOffset, PULONG Key)
+{
+	DETOURED_CALL(NtReadFile);
+
+	#if DETOURED_INCLUDE_DEBUG
+	t_ntReadFileCalled = true;
+	#endif
+
+	auto trueRun = [&](HANDLE fileHandle, const tchar* prefix)
+		{
+			(void)prefix;
+			TimerScope ts(g_kernelStats.readFile);
+			NTSTATUS status = True_NtReadFile(fileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key);
+			DEBUG_LOG_TRUE(L"NtReadFile", L"%s%llu (%ls) (%llu/%llu) -> %s", prefix, uintptr_t(FileHandle), HandleToName(FileHandle), IoStatusBlock->Information, u64(Length), ToString(status).data);
+			return status;
+		};
+
+	UBA_ASSERT(!isListDirectoryHandle(FileHandle));
+	if (!isDetouredHandle(FileHandle))
+		return trueRun(FileHandle, TC(""));
+
+	auto& dh = asDetouredHandle(FileHandle);
+
+	if (dh.type == HandleType_StdIn)
+		return trueRun(True_GetStdHandle(STD_INPUT_HANDLE), TC("(STDIN)"));
+
+	UBA_ASSERT(dh.type != HandleType_StdIn);
+	auto& fo = *dh.fileObject;
+	fo.wasUsed = true;
+
+	FileInfo& fi = *fo.fileInfo;
+	if (!fi.isFileMap && !fi.memoryFile)
+		return trueRun(dh.trueHandle, TC(""));
+
+	// TODO: Handle lpOverlapped - If a read happen and there is 0 left it should return 0 with SetLastError(ERROR_HANDLE_EOF)
+	if (!EnsureMapped(dh))
+	{
+		DEBUG_LOG_DETOURED(L"FileHandle", L"%llu %u (%ls) -> FAILED TO MAP", uintptr_t(FileHandle), Length, HandleToName(FileHandle));
+		return FALSE;
+	}
+	UBA_ASSERTF(fi.fileMapMem || !fi.memoryFile->isThrowAway, TC("Trying to read throw-away file %s"), HandleToName(FileHandle));
+
+	u8* mem = fi.fileMapMem ? fi.fileMapMem : fi.memoryFile->baseAddress;
+	u64 size = fi.fileMapMem ? fi.fileMapMemSize : fi.memoryFile->writtenSize;
+	u64 readPos = dh.pos;
+
+	NTSTATUS status = STATUS_SUCCESS;
+	u64 bytesRead = 0;
+
+	if (ByteOffset != nullptr)
+		readPos = ByteOffset->QuadPart;
+
+	if (readPos < 0)
+		status = STATUS_INVALID_PARAMETER;
+	else if (readPos >= size)
+	{
+		status = STATUS_END_OF_FILE;
+		bytesRead = 0;
+	}
+	else
+	{
+		u64 availableBytes = size - readPos;
+		bytesRead = Min((u64)Length, availableBytes);
+		memcpy(Buffer, (u8*)mem + readPos, bytesRead);
+		if (ByteOffset == nullptr)
+			dh.pos = readPos + bytesRead;
+	}
+
+	if (IoStatusBlock != nullptr)
+	{
+		IoStatusBlock->Status = status;
+		IoStatusBlock->Information = bytesRead;
+	}
+
+	if (Event != nullptr)
+		SetEvent(Event);
+
+	if (ApcRoutine != nullptr)
+		ApcRoutine(ApcContext, IoStatusBlock, 0);
+
+	DEBUG_LOG_DETOURED(L"NtReadFile", L"(MemoryFile) %llu (%ls) %llu length=%u -> %s", uintptr_t(FileHandle), HandleToName(FileHandle), readPos, Length, ToString(status).data);
+	return status;
+}
+
+#if DETOURED_INCLUDE_DEBUG
+thread_local bool t_ntWriteFileCalled;
+#endif
+
+StringBuffer<32 * 1024> g_stdFile;
+ReaderWriterLock& g_stdFileLock = *new ReaderWriterLock();
+
+void WriteStdFile(LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, bool isError)
+{
+	if (!g_conEnabled[isError?0:1] || g_suppressLogging)
+		return;
+
+	SCOPED_WRITE_LOCK(g_stdFileLock, lock);
+	u32 start = 0;
+	u32 i = 0;
+	auto bufferStr = (const char*)lpBuffer;
+	while (i != nNumberOfBytesToWrite)
+	{
+		if (bufferStr[i] == '\n')
+		{
+			int len = i - start;
+			if (len > 0 && bufferStr[i - 1] == '\r')
+				--len;
+			if (len)
+				g_stdFile.Appendf(L"%.*hs", len, bufferStr + start);
+			Rpc_WriteLog(g_stdFile.data, g_stdFile.count, false, isError);
+			g_stdFile.Clear();
+			start = i + 1;
+		}
+		++i;
+	}
+	if (u32 left = nNumberOfBytesToWrite - start)
+		g_stdFile.Appendf(L"%.*hs", left, bufferStr + start);
+}
+
+int WriteFileAccessViolation(PEXCEPTION_POINTERS ep)
+{
+	// This likely is OOM in the file mapping system on wine (tmpfs running out of space or something).
+	// We need to improve how uba tracks memory usage on wine to catch these before it is too late. but for now, just terminate
+	if (g_isRunningWine && ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION)
+		TerminateProcess(GetCurrentProcess(), EmergencyShutdownExitCode);
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
+NTSTATUS NTAPI Detoured_NtWriteFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length, PLARGE_INTEGER ByteOffset, PULONG Key)
+{
+	DETOURED_CALL(NtWriteFile);
+	
+	#if DETOURED_INCLUDE_DEBUG
+	t_ntWriteFileCalled = true;
+	#endif
+
+	auto trueRun = [&](HANDLE fileHandle, const tchar* prefix)
+		{
+			(void)prefix;
+			TimerScope ts(g_kernelStats.writeFile);
+			NTSTATUS status = True_NtWriteFile(fileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key);
+			DEBUG_LOG_TRUE(L"NtWriteFile", L"%s%llu (%llu/%llu) (%ls) -> %s", prefix, uintptr_t(FileHandle), u64(IoStatusBlock->Information), u64(Length), HandleToName(FileHandle), ToString(status).data);
+			g_kernelStats.writeFile.bytes += IoStatusBlock->Information;
+			return status;
+		};
+
+	UBA_ASSERT(!isListDirectoryHandle(FileHandle));
+
+	if (FileHandle == PseudoHandle)
+		return trueRun(FileHandle, TC("(PseudoHandle)"));
+
+	auto successRun = [&](const tchar* prefix)
+		{
+			IoStatusBlock->Information = Length;
+			IoStatusBlock->Status = STATUS_SUCCESS;
+			if (Event)
+				SetEvent(Event);
+			if (ApcRoutine != nullptr)
+				ApcRoutine(ApcContext, IoStatusBlock, 0);
+			DEBUG_LOG_DETOURED(L"NtWriteFile", L"%s%llu (%llu/%llu) (%ls) -> %s", prefix, uintptr_t(FileHandle), u64(IoStatusBlock->Information), u64(Length), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
+			return STATUS_SUCCESS;
+		};
+
+	if (FileHandle == g_stdHandle[1] || FileHandle == g_stdHandle[0])
+	{
+		//DEBUG_LOG_DETOURED(L"WriteStdFile2", L"%llu", uintptr_t(hFile));
+		WriteStdFile(Buffer, Length, FileHandle == g_stdHandle[0]);
+		return successRun(TC("(StdOut1)"));
+	}
+
+	if (!isDetouredHandle(FileHandle))
+		return trueRun(FileHandle, TC(""));
+
+	auto& dh = asDetouredHandle(FileHandle);
+
+	if (dh.type >= HandleType_StdErr)
+	{
+		if (dh.type != HandleType_StdIn)
+		{
+			//DEBUG_LOG_DETOURED(L"WriteStdFile1", L"%llu", uintptr_t(hFile));
+			WriteStdFile(Buffer, Length, dh.type == HandleType_StdErr);
+		}
+		return successRun(TC("(StdOut2)"));
+	}
+
+	auto& fo = *dh.fileObject;
+	auto& fi = *fo.fileInfo;
+
+	if (!fi.memoryFile)
+	{
+		UBA_ASSERTF(!fi.isFileMap, L"Trying to write to file %ls which is a filemap. This is not supported (%s)", HandleToName(FileHandle), fi.originalName);
+		UBA_ASSERTF(dh.trueHandle != INVALID_HANDLE_VALUE, L"Trying to write to file %ls which does not have a valid handle (%s)", HandleToName(FileHandle), fi.originalName);
+		return trueRun(dh.trueHandle, TC(""));
+	}
+	MemoryFile& mf = *fi.memoryFile;
+
+	u64 offset = ByteOffset ? ByteOffset->QuadPart : dh.pos;
+	u64 offsetAfterWrite = offset + Length;
+	dh.pos = offsetAfterWrite;
+
+	SCOPED_WRITE_LOCK(mf.lock, lock);
+	u64 newSize = Max(mf.writtenSize, offsetAfterWrite);
+	if (mf.isThrowAway)
+	{
+		mf.writtenSize = newSize;
+		return successRun(TC("(ThrowAway)"));
+	}
+	mf.EnsureCommitted(dh, newSize);
+	mf.writtenSize = newSize;
+	mf.isReported = false;
+	lock.Leave();
+
+	__try
+	{
+		memcpy(mf.baseAddress + offset, Buffer, Length);
+	}
+	__except(WriteFileAccessViolation(GetExceptionInformation()))
+	{
+	}
+
+	return successRun(TC("(Memory)"));
 }
 
 NTSTATUS NTAPI Detoured_NtFsControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, ULONG FsControlCode, PVOID InputBuffer, ULONG InputBufferLength, PVOID OutputBuffer, ULONG OutputBufferLength)
@@ -1457,15 +2268,95 @@ NTSTATUS NTAPI Detoured_NtFsControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC
 	{
 		auto& dh = asDetouredHandle(FileHandle);
 		trueHandle = dh.trueHandle;
-		//if (trueHandle == INVALID_HANDLE_VALUE)
-		//{
-		//	return STATUS_UNSUCCESSFUL;
-		//}
-		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, L"NtFsControlFile code %u (%ls)", FsControlCode, HandleToName(FileHandle));
+
+		if (dh.type >= HandleType_StdOut)
+			trueHandle = True_GetStdHandle(STD_OUTPUT_HANDLE);
+		else if (dh.type >= HandleType_StdErr)
+			trueHandle = True_GetStdHandle(STD_ERROR_HANDLE);
+		else if (trueHandle == INVALID_HANDLE_VALUE)
+		{
+			if (FsControlCode == FSCTL_GET_REPARSE_POINT)
+			{
+				DEBUG_LOG_DETOURED(L"NtFsControlFile", L"(FSCTL_GET_REPARSE_POINT) %llu (%s) -> %s", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_NOT_A_REPARSE_POINT).data);
+				return STATUS_NOT_A_REPARSE_POINT;
+			}
+			else
+			{
+				UBA_ASSERTF(false, L"NtFsControlFile code 0x%x not handled (%s)", FsControlCode, HandleToName(FileHandle));
+			}
+		}
 	}
 	UBA_ASSERT(!isListDirectoryHandle(FileHandle));
 
-	return True_NtFsControlFile(trueHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, FsControlCode, InputBuffer, InputBufferLength, OutputBuffer, OutputBufferLength);
+	auto res = True_NtFsControlFile(trueHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, FsControlCode, InputBuffer, InputBufferLength, OutputBuffer, OutputBufferLength);
+	DEBUG_LOG_TRUE(L"NtFsControlFile", L"(0x%x) %llu (%s) -> %s", FsControlCode, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+	return res;
+}
+
+NTSTATUS Detoured_NtDeviceIoControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, ULONG IoControlCode, PVOID InputBuffer, ULONG InputBufferLength, PVOID OutputBuffer, ULONG OutputBufferLength)
+{
+	HANDLE trueHandle = FileHandle;
+	if (isDetouredHandle(FileHandle))
+	{
+		DetouredHandle& dh = asDetouredHandle(FileHandle);
+		trueHandle = dh.trueHandle;
+
+		if (dh.type >= HandleType_StdOut)
+			trueHandle = True_GetStdHandle(STD_OUTPUT_HANDLE);
+		else if (dh.type >= HandleType_StdErr)
+			trueHandle = True_GetStdHandle(STD_ERROR_HANDLE);
+		else if (dh.trueHandle == INVALID_HANDLE_VALUE)
+		{
+			if (IoControlCode == FSCTL_GET_REPARSE_POINT)
+			{
+				DEBUG_LOG_DETOURED(L"NtDeviceIoControlFile", L"(FSCTL_GET_REPARSE_POINT) %llu (%ls) -> STATUS_NOT_A_REPARSE_POINT", uintptr_t(FileHandle), HandleToName(FileHandle));
+				return STATUS_NOT_A_REPARSE_POINT;
+			}
+			else if (IoControlCode == FSCTL_SET_SPARSE)
+			{
+				UBA_ASSERTF(false, TC("FSCTL_SET_SPARSE"));
+			}
+			else if (IoControlCode == IOCTL_STORAGE_GET_DEVICE_NUMBER)
+			{
+				const wchar_t* originalName = dh.fileObject->fileInfo->originalName;
+				UBA_ASSERT(originalName && originalName[0]);
+				DWORD deviceNumber = originalName[0] % 32u;
+
+				auto& number = *(STORAGE_DEVICE_NUMBER*)OutputBuffer;
+				number.DeviceType = FILE_DEVICE_DISK;
+				number.DeviceNumber = deviceNumber;
+				number.PartitionNumber = 0;
+				if (IoStatusBlock)
+					IoStatusBlock->Information = sizeof(STORAGE_DEVICE_NUMBER);
+				DEBUG_LOG_DETOURED(L"NtDeviceIoControlFile", L"(IOCTL_STORAGE_GET_DEVICE_NUMBER) %llu (%ls) -> Success", uintptr_t(FileHandle), HandleToName(FileHandle));
+				if (IoStatusBlock)
+					IoStatusBlock->Status = STATUS_SUCCESS;
+				return STATUS_SUCCESS;
+			}
+			else
+			{
+				UBA_ASSERTF(false, TC("NtDeviceIoControlFile on detoured handle with code %u not handled (%s)"), IoControlCode, HandleToName(FileHandle));
+			}
+		}
+	}
+	else if (isListDirectoryHandle(FileHandle))
+	{
+		if (IoControlCode == FSCTL_GET_REPARSE_POINT)
+		{
+			DEBUG_LOG_DETOURED(L"NtDeviceIoControlFile", L"(FSCTL_GET_REPARSE_POINT) %llu (%ls) -> STATUS_NOT_A_REPARSE_POINT", uintptr_t(FileHandle), HandleToName(FileHandle));
+			return STATUS_NOT_A_REPARSE_POINT;
+		}
+		if (IoControlCode == 0x504000) // IOCTL_CONDRV_GET_MODE
+		{
+			DEBUG_LOG_DETOURED(L"NtDeviceIoControlFile", L"(FSCTL_GET_REPARSE_POINT) %llu (%ls) -> STATUS_NOT_A_REPARSE_POINT", uintptr_t(FileHandle), HandleToName(FileHandle));
+			return STATUS_INVALID_DEVICE_REQUEST;
+		}
+		UBA_ASSERTF(false, TC("NtDeviceIoControlFile on detoured list handle with code %u not handled (%s)"), IoControlCode, HandleToName(FileHandle));
+	}
+
+	auto res = True_NtDeviceIoControlFile(trueHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, IoControlCode, InputBuffer, InputBufferLength, OutputBuffer, OutputBufferLength);
+	DEBUG_LOG_TRUE(L"NtDeviceIoControlFile", L"(0x%x) %llu (%s) -> %s", IoControlCode, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+	return res;
 }
 
 NTSTATUS NTAPI Detoured_NtCopyFileChunk(HANDLE Source, HANDLE Dest, HANDLE Event, PIO_STATUS_BLOCK IoStatusBlock, ULONG Length, PULONG SourceOffset, PULONG DestOffset, PULONG SourceKey, PULONG DestKey, ULONG Flags)
@@ -1487,6 +2378,7 @@ NTSTATUS NTAPI Detoured_NtCopyFileChunk(HANDLE Source, HANDLE Dest, HANDLE Event
 	}
 	return True_NtCopyFileChunk(trueSourceHandle, trueDestHandle, Event, IoStatusBlock, Length, SourceOffset, DestOffset, SourceKey, DestKey, Flags);
 }
+
 NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 {
 	DETOURED_CALL(NtClose);
@@ -1510,6 +2402,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 		}
 #endif
 
+		DEBUG_LOG_DETOURED(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(STATUS_SUCCESS).data);
 		delete& listHandle;
 		return STATUS_SUCCESS;
 	}
@@ -1526,21 +2419,31 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 
 	DetouredHandle& dh = asDetouredHandle(handle);
 
-	NTSTATUS res = STATUS_SUCCESS;
-
-	if (dh.trueHandle != INVALID_HANDLE_VALUE)
-	{
-		TimerScope ts(g_kernelStats.closeFile);
-		res = True_NtClose(dh.trueHandle);
-	}
+	HANDLE trueHandle = dh.trueHandle;
+	auto closeTrueHandle = [&](bool log)
+		{
+			if (trueHandle == INVALID_HANDLE_VALUE)
+			{
+				if (!log)
+					return STATUS_SUCCESS;
+				DEBUG_LOG_TRUE(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(STATUS_SUCCESS).data);
+				return STATUS_SUCCESS;
+			}
+			TimerScope ts(g_kernelStats.closeFile);
+			auto res = True_NtClose(trueHandle);
+			ts.Leave();
+			if (!log)
+				return res;
+			DEBUG_LOG_TRUE(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);
+			return res;
+		};
 
 	FileObject* fo = dh.fileObject;
 	if (!fo)
 	{
-		if (dh.type >= HandleType_StdErr) // TODO: This might leak if handle is duplicated.. but ignore for now
-			return res;
-		DEBUG_LOG_TRUE(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);
-		delete& dh;
+		auto res = closeTrueHandle(true);
+		if (dh.type < HandleType_StdErr) // TODO: We leak std handles if duplicated.. but ignore for now
+			delete& dh;
 		return res;
 	}
 
@@ -1548,22 +2451,55 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 	UBA_ASSERT(foRefCount != ~u64(0));
 	if (foRefCount)
 	{
-		DEBUG_LOG_TRUE(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);
+		auto res = closeTrueHandle(true);
 		delete& dh;
 		return res;
 	}
 
-	FileMappingHandle mappingHandle;
-	u64 mappingWritten = 0;
+	if (dh.type == HandleType_Job)
+	{
+		SCOPED_WRITE_LOCK(g_jobsLock, lock);
+		auto findIt = g_jobs.find(dh.fileObject);
+		if (findIt != g_jobs.end())
+		{
+			JobInfo jobInfo = std::move(findIt->second);
+			g_jobs.erase(findIt);
+			lock.Leave();
+			TerminateProcessesInJob(std::move(jobInfo), 0xC000010A);
+		}
+		DEBUG_LOG_TRUE(L"NtClose", L"%llu (Job) (%ls)", uintptr_t(handle), HandleToName(handle));
+		return closeTrueHandle(false);
+	}
+
+	SharedMemoryHandle memoryHandle;
 	FileInfo& fi = *fo->fileInfo;
 	const wchar_t* path = fi.name;
 	wchar_t temp[512];
+
+	u64 fileSize = InvalidValue;
+	u64 lastWriteTime = 0;
+	u32 attributes = FILE_ATTRIBUTE_NORMAL;
+
+	// TODO: We can track file size outside of kernel calls
+	if (trueHandle != INVALID_HANDLE_VALUE && (fo->closeId || !fo->newName.empty()) && !fo->deleteOnClose)
+	{
+		IO_STATUS_BLOCK b;
+		FILE_NETWORK_OPEN_INFORMATION info;
+		NTSTATUS res = True_NtQueryInformationFile(trueHandle, &b, &info, sizeof(info), FileNetworkOpenInformation);(void)res;
+		UBA_ASSERTF(res == STATUS_SUCCESS, TC("Failed to get size of file %s"), path);
+		attributes = info.FileAttributes;
+		lastWriteTime = info.LastWriteTime.QuadPart;
+		fileSize = info.EndOfFile.QuadPart;
+	}
+
+	NTSTATUS res = closeTrueHandle(false);
+		
 	if (MemoryFile* mf = fi.memoryFile)
 	{
 		if (IsWrite(fo->desiredAccess, 0))
 		{
-			// TODO: There are race conditions in this code. There could be other file handles accessing the same piece of memory (allthough unlikely)
-			u64 alignedWritten = AlignUp(mf->writtenSize, 64 * 1024);
+			// TODO: There are race conditions in this code. There could be other file handles accessing the same piece of memory (although unlikely)
+			u64 alignedWritten = AlignUp(mf->writtenSize, PageSize);
 			if (alignedWritten < mf->committedSize)
 			{
 				u64 decommitSize = u64(mf->committedSize - alignedWritten);
@@ -1575,20 +2511,16 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 						ToInvestigate(L"Failed to decommit memory (%u)", GetLastError());
 #pragma warning(pop)
 				}
-				else
-				{
-					// Speculative change. According to stackoverflow (I know) this can hint the system that this memory is not needed anymore.
-					// Building UnrealEditor and friends put huge pressure on committed space and anything that can reduce that is valuable
-					if (!::VirtualUnlock(mf->baseAddress + alignedWritten, decommitSize))
-						if (GetLastError() != ERROR_NOT_LOCKED)
-							ToInvestigate(L"Failed to unlock memory (%u)", GetLastError());
-				}
 				mf->committedSize = alignedWritten;
 			}
 		}
 
-		mappingHandle = mf->mappingHandle;
-		mappingWritten = mf->writtenSize;
+		memoryHandle = mf->memoryHandle;
+		fileSize = mf->writtenSize;
+
+		FILETIME ft;
+		::GetSystemTimeAsFileTime(&ft);
+		lastWriteTime = u64(ToLargeInteger(ft.dwHighDateTime, ft.dwLowDateTime).QuadPart);
 
 		u32 orginalNameLen = TStrlen(fi.originalName);
 		if ((fo->deleteOnClose || IsWrite(fo->desiredAccess, 0)) && g_rules->IsOutputFile({fi.originalName, orginalNameLen}, g_systemTemp) && !g_rules->IsThrowAway(StringView(fi.originalName, orginalNameLen), g_runningRemote))
@@ -1631,31 +2563,71 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 				newInfo.name = newInfo.originalName;
 				newInfo.fileNameKey = fileNameKey;
 				UBA_ASSERT(!fo->deleteOnClose);
+				u32 refCount = fi.refCount;
 				fi = {};
-				fi.deleted = true;
+				fi.refCount = refCount;
 				fo->ownsFileInfo = false;
 				fo->newName.clear();
 			}
 		}
 	}
-	else if (fo->deleteOnClose && dh.trueHandle == INVALID_HANDLE_VALUE) // We have used an optimized handle that actually never opens the file so we need to delete it manually
+	else if (fo->deleteOnClose) // We have used an optimized handle that actually never opens the file so we need to delete it manually
 	{
-		DeleteFileW(fi.originalName);
+		fileSize = 0;
+
+		if (dh.trueHandle == INVALID_HANDLE_VALUE)
+			DeleteFileW(fi.originalName);
+		else if (!fo->closeId && !g_exitMessageSent)
+		{
+			// If file was DeleteOnClose but never got a closeId we need to create one so we can delete the file on session side.
+			u64 size;
+			Rpc_CreateFileW(ToView(fi.originalName), fi.fileNameKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo->closeId, true);
+		}
+		fo->newName.clear();
 	}
 
-	if (fo->closeId)
+	if (!fo->newName.empty())
 	{
-		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), mappingHandle, mappingWritten, true);
+		if (!fo->closeId)
+		{
+			// If file was DeleteOnClose but never got a closeId we need to create one so we can delete the file on session side.
+			u64 size;
+			Rpc_CreateFileW(ToView(fi.originalName), fi.fileNameKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo->closeId, true);
+		}
+
+		UBA_ASSERTF(!fo->deleteOnClose, TC("DeleteOnClose for file rename not implemented (%s -> %s)"), fi.originalName, fo->newName.c_str());
+		// It might be that same process will open it again, so we will need to update the mapping table
+		StringBuffer<> fixedNewName;
+		FixPath(fixedNewName, fo->newName.c_str());
+		fixedNewName.MakeLower();
+		StringKey fileNameKey = ToStringKey(fixedNewName);
+		SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, _);
+		auto insres = g_mappedFileTable.m_lookup.try_emplace(fileNameKey);
+		FileInfo& newInfo = insres.first->second;
+		newInfo = fi;
+		newInfo.originalName = g_memoryBlock.Strdup(fo->newName).data;
+		UBA_ASSERT(Equals(newInfo.name, fi.name));
+		if (!g_runningRemote)
+			newInfo.name = newInfo.originalName;
+		newInfo.fileNameKey = fileNameKey;
+		u32 refCount = fi.refCount;
+		fi = {};
+		fi.refCount = refCount;
+		fo->ownsFileInfo = false;
+		//fo->newName.clear(); // Don't remove newName here since we might want to enter the update close
+	}
+
+	if (fo->closeId && !g_exitMessageSent)
+	{
+		DEBUG_LOG_DETOURED(L"NtClose", L"%llu (%ls) CloseId:%u, Size:%llu -> %ls", uintptr_t(handle), HandleToName(handle), fo->closeId, fileSize, ToString(res).data);
+		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), memoryHandle, fileSize, lastWriteTime, attributes, true);
 	}
 	else
 	{
-		// TODO: Update g_mappedFileTable.m_lookup?
-		//UBA_ASSERTF(fo->newName.empty(), L"Got close of file that was renamed but had no closeId. Old: %ls New: %ls", fi.originalName, fo->newName.c_str());
+		DEBUG_LOG_DETOURED(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);
 	}
 
 	InterlockedDecrement(&fi.refCount);
-
-	DEBUG_LOG_DETOURED(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);
 
 	if (fo->ownsFileInfo)
 	{
@@ -1705,20 +2677,16 @@ NTSTATUS Detoured_NtQueryObject(HANDLE Handle, OBJECT_INFORMATION_CLASS ObjectIn
 				g_directoryTable.GetFinalPath(buffer, fixedPath.data);
 				VirtualizePath(buffer);
 
-				if (g_runningRemote || buffer[0] != fixedPath[0])
-				{
-					// It was remote or virtualized.. let's make up device drive.
-					// TODO: Maybe we need to replicate device drive names to remotes
-					buffer.Prepend(AsView(L"\\Device\\HarddiskVolume100"), 2);
-				}
-				else
-				{
-					wchar_t drive[3] = { buffer[0], ':', 0 };
-					wchar_t device[256];
-					DWORD deviceLen = QueryDosDeviceW(drive, device, sizeof_array(device));
-					UBA_ASSERT(deviceLen);
-					buffer.Prepend(StringView(device, deviceLen), 2);
-				}
+				// Remote machines will just use the native exe dir drive information
+				// Since there are no better options. This will make it so we don't have to implement detouring for all kinds of queries about volume information etc.
+				if (g_runningRemote)
+					buffer[0] = g_exeDir[0];
+
+				wchar_t drive[3] = { buffer[0], ':', 0 };
+				wchar_t device[256];
+				DWORD deviceLen = QueryDosDeviceW(drive, device, sizeof_array(device));
+				UBA_ASSERT(deviceLen);
+				buffer.Prepend(StringView(device, deviceLen), 2);
 
 				u64 bufferSize = (buffer.count+1)*sizeof(tchar);
 				u64 totalSize = sizeof(UNICODE_STRING) + bufferSize;
@@ -1755,31 +2723,199 @@ NTSTATUS Detoured_NtQueryInformationProcess(HANDLE ProcessHandle, PROCESSINFOCLA
 		ProcessHandle = asDetouredHandle(ProcessHandle).trueHandle;
 	}
 
+	if (g_isRunningWine)
+	{
+		if (ProcessInformationClass == (PROCESSINFOCLASS)49) // ProcessConsoleHostProcess
+		{
+			struct PROCESS_CONSOLE_HOST_PROCESS_INFORMATION
+			{
+				ULONG_PTR ConsoleHostProcess;
+			};
+
+			if (ProcessInformationLength < sizeof(PROCESS_CONSOLE_HOST_PROCESS_INFORMATION))
+			{
+				DEBUG_LOG_TRUE(L"NtQueryInformationProcess", L"(ProcessConsoleHostProcess) %llu -> %s", uintptr_t(ProcessHandle), ToString(STATUS_INFO_LENGTH_MISMATCH).data);
+				return STATUS_INFO_LENGTH_MISMATCH;
+			}
+			((PROCESS_CONSOLE_HOST_PROCESS_INFORMATION*)ProcessInformation)->ConsoleHostProcess = 0;
+			if (ReturnLength)
+				*ReturnLength = sizeof(PROCESS_CONSOLE_HOST_PROCESS_INFORMATION);
+			DEBUG_LOG_TRUE(L"NtQueryInformationProcess", L"(ProcessConsoleHostProcess) %llu -> %s", uintptr_t(ProcessHandle), ToString(STATUS_SUCCESS).data);
+			return STATUS_SUCCESS;
+		}
+	}
+
 	NTSTATUS res = True_NtQueryInformationProcess(ProcessHandle, ProcessInformationClass, ProcessInformation, ProcessInformationLength, ReturnLength);
 	DEBUG_LOG_TRUE(L"NtQueryInformationProcess", L"(class %u) %llu -> %ls", ProcessInformationClass, uintptr_t(ProcessHandle), ToString(res).data);
 	return res;
 }
 
-#if defined(DETOURED_INCLUDE_DEBUG)
+#if DETOURED_INCLUDE_DEBUG
+thread_local bool t_ntQuerySecurityObjectCalled;
+#endif
 
-NTSTATUS NTAPI Detoured_NtCreateIoCompletion(PHANDLE IoCompletionHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, ULONG Count)
+NTSTATUS Detoured_NtQuerySecurityObject(HANDLE Handle, SECURITY_INFORMATION SecurityInformation, PSECURITY_DESCRIPTOR SecurityDescriptor, ULONG Length, PULONG LengthNeeded)
+{
+	DETOURED_CALL(NtQuerySecurityObject);
+	
+	#if DETOURED_INCLUDE_DEBUG
+	t_ntQuerySecurityObjectCalled = true;
+	#endif
+
+	auto callTrue = [&](HANDLE handle)
+		{
+			NTSTATUS res = True_NtQuerySecurityObject(handle, SecurityInformation, SecurityDescriptor, Length, LengthNeeded);
+			DEBUG_LOG_TRUE(L"NtQuerySecurityObject", L"%llu -> %ls", uintptr_t(Handle), ToString(res).data);
+			return res;
+		};
+
+	if (!isDetouredHandle(Handle))
+		return callTrue(Handle);
+
+	HANDLE trueHandle = asDetouredHandle(Handle).trueHandle;
+	if (trueHandle != INVALID_HANDLE_VALUE)
+		return callTrue(trueHandle);
+
+	BYTE sys[SECURITY_MAX_SID_SIZE], adm[SECURITY_MAX_SID_SIZE], app[SECURITY_MAX_SID_SIZE], res[SECURITY_MAX_SID_SIZE];
+	DWORD s=sizeof(sys);
+	CreateWellKnownSid(WinLocalSystemSid,0,sys,&s);
+	s=sizeof(adm);
+	CreateWellKnownSid(WinBuiltinAdministratorsSid,0,adm,&s);
+
+	SID_IDENTIFIER_AUTHORITY auth = SECURITY_APP_PACKAGE_AUTHORITY;
+	InitializeSid((PSID)app,&auth,2);
+	*GetSidSubAuthority((PSID)app,0)=2;
+	*GetSidSubAuthority((PSID)app,1)=1;
+	InitializeSid((PSID)res,&auth,2);
+	*GetSidSubAuthority((PSID)res,0)=2;
+	*GetSidSubAuthority((PSID)res,1)=2;
+
+	// get current user SID
+	BYTE userSid[SECURITY_MAX_SID_SIZE];
+	//DWORD userSidLen = sizeof(userSid);
+	HANDLE token;
+	OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token);
+	DWORD len;
+	GetTokenInformation(token, TokenUser, nullptr, 0, &len);
+	BYTE* tokenBuf = (BYTE*)_alloca(len);
+	GetTokenInformation(token, TokenUser, tokenBuf, len, &len);
+	PSID srcUser = ((TOKEN_USER*)tokenBuf)->User.Sid;
+	CopySid(sizeof(userSid), userSid, srcUser);
+	CloseHandle(token);
+
+	ULONG aclSz = sizeof(ACL) +
+		sizeof(ACCESS_ALLOWED_ACE)-sizeof(DWORD)+GetLengthSid(app) +
+		sizeof(ACCESS_ALLOWED_ACE)-sizeof(DWORD)+GetLengthSid(res) +
+		sizeof(ACCESS_ALLOWED_ACE)-sizeof(DWORD)+GetLengthSid(userSid) +
+		sizeof(ACCESS_ALLOWED_ACE)-sizeof(DWORD)+GetLengthSid(adm) +
+		sizeof(ACCESS_ALLOWED_ACE)-sizeof(DWORD)+GetLengthSid(adm) +
+		sizeof(ACCESS_ALLOWED_ACE)-sizeof(DWORD)+GetLengthSid(sys) +
+		sizeof(ACCESS_ALLOWED_ACE)-sizeof(DWORD)+GetLengthSid(sys);
+
+	ULONG sdSz = sizeof(SECURITY_DESCRIPTOR_RELATIVE) +
+		GetLengthSid(userSid) + GetLengthSid(sys) + aclSz;
+
+	if(LengthNeeded)*LengthNeeded=sdSz;
+	if(Length<sdSz) return STATUS_BUFFER_TOO_SMALL;
+
+	BYTE* p=(BYTE*)SecurityDescriptor;
+	auto sd=(SECURITY_DESCRIPTOR_RELATIVE*)p;
+	p+=sizeof(*sd);
+
+	// owner = current user
+	BYTE* owner=p;
+	CopySid(GetLengthSid(userSid),owner,userSid);
+	p+=GetLengthSid(userSid);
+
+	// group = SYSTEM (same as before)
+	BYTE* group=p;
+	CopySid(GetLengthSid(sys),group,sys);
+	p+=GetLengthSid(sys);
+
+	ACL* acl=(ACL*)p;
+	InitializeAcl(acl,aclSz,ACL_REVISION);
+
+	AddAccessAllowedAceEx(acl,ACL_REVISION,OBJECT_INHERIT_ACE|CONTAINER_INHERIT_ACE,FILE_GENERIC_READ|FILE_GENERIC_EXECUTE,app);
+	AddAccessAllowedAceEx(acl,ACL_REVISION,OBJECT_INHERIT_ACE|CONTAINER_INHERIT_ACE,FILE_GENERIC_READ|FILE_GENERIC_EXECUTE,res);
+
+	// current user full access
+	AddAccessAllowedAceEx(acl,ACL_REVISION,0,FILE_ALL_ACCESS,userSid);
+
+	AddAccessAllowedAceEx(acl,ACL_REVISION,INHERITED_ACE,FILE_ALL_ACCESS,adm);
+	AddAccessAllowedAceEx(acl,ACL_REVISION,INHERITED_ACE|OBJECT_INHERIT_ACE|CONTAINER_INHERIT_ACE|INHERIT_ONLY_ACE,FILE_ALL_ACCESS,adm);
+
+	AddAccessAllowedAceEx(acl,ACL_REVISION,INHERITED_ACE,FILE_ALL_ACCESS,sys);
+	AddAccessAllowedAceEx(acl,ACL_REVISION,INHERITED_ACE|OBJECT_INHERIT_ACE|CONTAINER_INHERIT_ACE|INHERIT_ONLY_ACE,FILE_ALL_ACCESS,sys);
+
+	sd->Revision=SECURITY_DESCRIPTOR_REVISION;
+	sd->Control=SE_SELF_RELATIVE|SE_DACL_PRESENT;
+	sd->Owner=(ULONG)(owner-(BYTE*)sd);
+	sd->Group=(ULONG)(group-(BYTE*)sd);
+	sd->Dacl =(ULONG)((BYTE*)acl-(BYTE*)sd);
+
+	DEBUG_LOG_DETOURED(L"NtQuerySecurityObject", L"%llu -> %ls", uintptr_t(Handle), ToString(STATUS_SUCCESS).data);
+	return STATUS_SUCCESS;
+}
+
+
+#if DETOURED_INCLUDE_DEBUG
+
+NTSTATUS Detoured_RtlCreateUserThread(HANDLE process, SECURITY_DESCRIPTOR* descr, BOOLEAN suspended, ULONG zero_bits, SIZE_T stack_reserve, SIZE_T stack_commit, void* start, void *param, HANDLE *handle_ptr, CLIENT_ID* id)
+{
+	DEBUG_LOG_TRUE(L"RtlCreateUserThread", L"");
+	auto res = True_RtlCreateUserThread(process, descr, suspended, zero_bits, stack_reserve, stack_commit, start, param, handle_ptr, id);
+	return res;
+}
+
+NTSTATUS Detoured_NtCreateThreadEx(PHANDLE ThreadHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, HANDLE ProcessHandle, USER_THREAD_START_ROUTINE* StartRoutine, PVOID Argument, ULONG CreateFlags, SIZE_T ZeroBits, SIZE_T StackSize, SIZE_T MaximumStackSize, PS_ATTRIBUTE_LIST* AttributeList)
+{
+	auto res = True_NtCreateThreadEx(ThreadHandle, DesiredAccess, ObjectAttributes, ProcessHandle, StartRoutine, Argument, CreateFlags, ZeroBits, StackSize, MaximumStackSize, AttributeList);
+	DEBUG_LOG_TRUE(L"NtCreateThreadEx", L"(%llu) -> %s", ThreadHandle?u64(*ThreadHandle):0ull, ToString(res).data);
+	return res;
+}
+
+NTSTATUS Detoured_NtOpenJobObject(HANDLE* handle, ACCESS_MASK access, const OBJECT_ATTRIBUTES *attr)
+{
+	UBA_ASSERT(!isDetouredHandle(handle));
+	DEBUG_LOG_TRUE(L"NtOpenJobObject", L"");
+	return True_NtOpenJobObject(handle, access, attr);
+}
+
+NTSTATUS Detoured_NtAllocateVirtualMemoryEx(HANDLE ProcessHandle, PVOID *BaseAddress, SIZE_T *RegionSize, ULONG AllocationType, ULONG Protect, PMEM_EXTENDED_PARAMETER ExtendedParameters, ULONG ExtendedParameterCount)
+{
+	UBA_ASSERT(!isDetouredHandle(ProcessHandle));
+	//DEBUG_LOG_TRUE(L"NtAllocateVirtualMemoryEx", L"");
+	return True_NtAllocateVirtualMemoryEx(ProcessHandle, BaseAddress, RegionSize, AllocationType, Protect, ExtendedParameters, ExtendedParameterCount);
+}
+
+NTSTATUS Detoured_NtQueryInformationJobObject(HANDLE handle, JOBOBJECTINFOCLASS infoClass, void* info, ULONG len, ULONG* retLen)
+{
+	UBA_ASSERT(!isDetouredHandle(handle));
+	DEBUG_LOG_TRUE(L"NtQueryInformationJobObject", L"");
+	return True_NtQueryInformationJobObject(handle, infoClass, info, len, retLen);
+}
+
+NTSTATUS Detoured_NtCreateIoCompletion(PHANDLE IoCompletionHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, ULONG Count)
 {
 	UBA_ASSERT(!isDetouredHandle(*IoCompletionHandle));
-	return True_NtCreateIoCompletion(IoCompletionHandle, DesiredAccess, ObjectAttributes, Count);
+	auto res = True_NtCreateIoCompletion(IoCompletionHandle, DesiredAccess, ObjectAttributes, Count);
+	DEBUG_LOG_TRUE(L"NtCreateIoCompletion", L"%llu -> %s", IoCompletionHandle ? u64(*IoCompletionHandle) : 0ull, ToString(res).data);
+	return res;
+}
+
+NTSTATUS Detoured_NtRemoveIoCompletion(HANDLE IoCompletionHandle, PULONG_PTR CompletionKey, PULONG_PTR CompletionValue, PIO_STATUS_BLOCK IoStatusBlock, PLARGE_INTEGER Timeout)
+{
+	auto res = True_NtRemoveIoCompletion(IoCompletionHandle, CompletionKey, CompletionValue, IoStatusBlock, Timeout);
+	DEBUG_LOG_TRUE(L"NtRemoveIoCompletion", L"%llu -> %s", u64(IoCompletionHandle), ToString(res).data);
+	return res;
 }
 
 NTSTATUS NTAPI Detoured_NtFlushBuffersFileEx(HANDLE FileHandle, ULONG Flags, PVOID Parameters, ULONG ParametersSize, PIO_STATUS_BLOCK IoStatusBlock)
 {
 	DETOURED_CALL(NtFlushBuffersFileEx);
 	UBA_ASSERT(!isDetouredHandle(FileHandle));
+	DEBUG_LOG_TRUE(L"NtFlushBuffersFileEx", L"");
 	return True_NtFlushBuffersFileEx(FileHandle, Flags, Parameters, ParametersSize, IoStatusBlock);
-}
-
-NTSTATUS NTAPI Detoured_NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length, PLARGE_INTEGER ByteOffset, PULONG Key)
-{
-	DETOURED_CALL(NtReadFile);
-	UBA_ASSERT(!isDetouredHandle(FileHandle));
-	return True_NtReadFile(FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key);
 }
 
 NTSTATUS NTAPI Detoured_NtAlpcCreatePort(PHANDLE PortHandle, POBJECT_ATTRIBUTES ObjectAttributes, PALPC_PORT_ATTRIBUTES PortAttributes)
@@ -1849,6 +2985,14 @@ NTSTATUS NTAPI Detoured_ZwSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK
 	return True_ZwSetInformationFile(FileHandle, IoStatusBlock, FileInformation, Length, FileInformationClass);
 }
 
+NTSTATUS Detoured_RtlGetVersion(PRTL_OSVERSIONINFOW lpVersionInformation)
+{
+	NTSTATUS res = True_RtlGetVersion(lpVersionInformation);
+	DEBUG_LOG_TRUE(L"RtlGetVersion", L"%u.%u.%u -> %s", lpVersionInformation->dwMajorVersion, lpVersionInformation->dwMinorVersion, lpVersionInformation->dwBuildNumber, ToString(res).data);
+	//lpVersionInformation->dwBuildNumber = 26052;
+	return res;
+}
+
 PVOID Detoured_RtlAllocateHeap(PVOID HeapHandle, ULONG Flags, SIZE_T Size)
 {
 	//if (Flags & HEAP_ZERO_MEMORY)
@@ -1880,13 +3024,5 @@ BOOLEAN Detoured_RtlValidateHeap(HANDLE HeapPtr, ULONG Flags, PVOID Block)
 	//return true;
 	return True_RtlValidateHeap(HeapPtr, Flags, Block);
 }
-
-NTSTATUS Detoured_RtlDosPathNameToNtPathName_U_WithStatus(PCWSTR dos_path, PUNICODE_STRING ntpath, PWSTR* file_part, VOID* reserved)
-{
-	auto res = True_RtlDosPathNameToNtPathName_U_WithStatus(dos_path, ntpath, file_part, reserved);
-	//DEBUG_LOG_TRUE(L"Detoured_RtlDosPathNameToNtPathName_U_WithStatus", L"-> %s", ToString(res).data);
-	return res;
-}
-
 
 #endif

@@ -6,7 +6,7 @@
 
 #include "Templates/Function.h"
 #include "Internationalization/Text.h"
-
+#include "TransformGizmoInterfaces.h"
 #include "UObject/Object.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -37,6 +37,11 @@ public:
 	 * EndUpdate is called after the gizmo finished modifying the transform.
 	 */
 	virtual void EndUpdate() override;
+	
+	/*
+	 * CancelUpdate is called if a gizmo cancels a modification.
+	 */
+	virtual void CancelUpdate() override;
 
 	/**
 	 * TWeakPtr to mode manager to interface with
@@ -70,6 +75,10 @@ public:
 	 * Sets the transform gizmo from which we can get data if required.
 	 */
 	void SetTransformGizmo(UTransformGizmo* InGizmo);
+	
+protected:
+	/** Gets the current TransformMode, from the associated TransformGizmo (if available). */
+	EGizmoTransformMode GetTransformMode() const;
 	
 protected:
 	/**

@@ -17,10 +17,11 @@ namespace Gauntlet
 		private Dictionary<string, object> Params;
 		private HashSet<string> NonOptionParams;
 
+		public static readonly Regex CommandLineRegex = new Regex("(?:\"[^\"]*\"|[^\\s\"])+", RegexOptions.Compiled);
 		public static readonly Regex CommandlineOptionRegex = new Regex(@"-(?<option>-?[\w\d.:!\[\]\/\\?-]+)(=(?<value>(""(?:(?:\\""|[^""])+)"")|(?:\S+)))?", RegexOptions.Compiled);
 
 		// Give external people read-only access
-		public IReadOnlyDictionary<string, object> Arguments {  get { return Params;  } }
+		public IReadOnlyDictionary<string, object> Arguments { get { return Params; } }
 
 		/// <summary>
 		/// String containing extra commandline args that do not conform to UE commandline arg specs.
@@ -99,7 +100,7 @@ namespace Gauntlet
 		{
 			if (Params.ContainsKey(ParamName))
 			{
-				if (ParamName.ToLower() == "execcmds" && ParamVal != null)
+				if ((ParamName.ToLower() == "execcmds" || ParamName.ToLower() == "dpcvars") && ParamVal != null)
 				{
 					AddOrAppendParamValue(ParamName, ParamVal.ToString());
 					return true;
@@ -136,7 +137,7 @@ namespace Gauntlet
 
 			if (Params.ContainsKey(ParamName))
 			{
-				if (ParamName.ToLower() == "execcmds" && ParamVal != null)
+				if ((ParamName.ToLower() == "execcmds" || ParamName.ToLower() == "dpcvars") && ParamVal != null)
 				{
 					AddOrAppendParamValue(ParamName, ParamVal.ToString());
 					return;
@@ -324,6 +325,43 @@ namespace Gauntlet
 			}
 			return FinalCommandline;
 		}
+
+		public static List<string> GetArgumentList(string Args)
+		{
+			List<string> ArgList = CommandLineRegex.Matches(Args).Select(Match => Match.Value).ToList();
+			for (int Index = 0; Index < ArgList.Count; Index++)
+			{
+				bool bJsonScope = false;
+				int ScopeEndIndex = -1;
+				for (int CharIndex = 0; CharIndex < ArgList[Index].Length; CharIndex++)
+				{
+					// Strip quotes as long as they're not embedded in json
+					if (!bJsonScope)
+					{
+						if (ArgList[Index][CharIndex] == '{')
+						{
+							ScopeEndIndex = ArgList[Index].LastIndexOf('}');
+							if (ScopeEndIndex != -1 && ScopeEndIndex > CharIndex)
+							{
+								bJsonScope = true;
+							}
+						}
+
+						if (ArgList[Index][CharIndex] == '"')
+						{
+							ArgList[Index] = ArgList[Index].Remove(CharIndex, 1);
+							CharIndex--;
+						}
+					}
+					else if (CharIndex == ScopeEndIndex)
+					{
+						bJsonScope = false;
+					}
+				}
+			}
+
+			return ArgList;
+		}
 	}
 
 	public enum EWindowMode
@@ -383,6 +421,12 @@ namespace Gauntlet
 	public delegate void ConfigureDeviceHandler(ITargetDevice Device);
 
 	/// <summary>
+	/// Delegate to fire when a process exits unexpectedly.
+	/// We pass in the Role Instance instead of the Role so we can get all of the instantiated data.
+	/// </summary>
+	public delegate void OnTryToRestoreProcessDelegate(UnrealSessionInstance.RoleInstance InRole);
+
+	/// <summary>
 	/// This class represents a process-role in a test and defines the type, command line,
 	/// and controllers that are needed.
 	///
@@ -413,6 +457,7 @@ namespace Gauntlet
 			DeferredLaunch = false;
 			CommandLineParams = new GauntletCommandLine();
 			CompressScreenshots = true;
+			RespawnProcessOnUnexpectedExit = false;
 		}
 
 		public ERoleModifier RoleType { get; set; }
@@ -528,6 +573,17 @@ namespace Gauntlet
 		/// These can be huge, so be cautious with using this.
 		/// </summary>
 		public bool ArchiveDevArtifacts { get; set; }
+
+		/// <summary>
+		/// Whether to respawn this process automatically if it fails unexpectedly
+		/// </summary>
+		public bool RespawnProcessOnUnexpectedExit { get; set; }
+
+		/// <summary>
+		/// What to do if this role exits unexpectedly and we try to restore it
+		/// </summary>
+		public OnTryToRestoreProcessDelegate OnTryToRestoreProcess;
+
 	}
 
 	/// <summary>
@@ -566,7 +622,7 @@ namespace Gauntlet
 		/// The minimum time interval between retrieval of heartbeat logs
 		/// </summary>
 		public float LogHeartbeatInterval;
-		
+
 		public UnrealHeartbeatOptions(float InHeartbeatPeriod = 30f, bool bShouldExpectHeartbeats = false, float InTimeoutBeforeFirstActiveHeartbeat = 0f, float InTimeoutBetweenActiveHeartbeats = 0f, float InTimeoutBetweenAnyHeartbeats = 90f, float InLogHeartbeatInterval = 0f)
 		{
 			HeartbeatPeriod = InHeartbeatPeriod;
@@ -611,7 +667,7 @@ namespace Gauntlet
 		/// </summary>
 		/// 
 		[AutoParam(false)]
-		protected bool Nullrhi { get; set; }
+		public bool NullRHI { get; protected set; }
 
 		// Public options that tests can configure
 
@@ -786,6 +842,11 @@ namespace Gauntlet
 		[AutoParam]
 		public string TagFilter { get; set; }
 
+		/// <summary>
+		/// If true, an individual process role failing (i.e. crash) does not flag the test as a failure
+		/// </summary>
+		public bool IgnoreRoleFailures { get; set; }
+
 		// Member variables 
 
 		/// <summary>
@@ -836,7 +897,7 @@ namespace Gauntlet
 		/// <returns></returns>
 		public UnrealTestRole RequireRole(UnrealTargetRole InRole)
 		{
-			if(InRole.IsEditor())
+			if (InRole.IsEditor())
 			{
 				return GetEditorRole();
 			}
@@ -864,7 +925,7 @@ namespace Gauntlet
 		/// <param name="InRole"></param>
 		/// <param name="Count"></param>
 		/// <returns></returns>
-		public IEnumerable<UnrealTestRole> RequireRoles(UnrealTargetRole InRole, int Count)
+		public List<UnrealTestRole> RequireRoles(UnrealTargetRole InRole, int Count)
 		{
 			return RequireRoles(InRole, null, Count);
 		}
@@ -877,7 +938,7 @@ namespace Gauntlet
 			RequiredRoles.Clear();
 		}
 
-		public IEnumerable<UnrealTestRole> RequireRoles(UnrealTargetRole InRole, UnrealTargetPlatform? PlatformOverride, int Count, ERoleModifier roleType = ERoleModifier.None)
+		public List<UnrealTestRole> RequireRoles(UnrealTargetRole InRole, UnrealTargetPlatform? PlatformOverride, int Count, ERoleModifier roleType = ERoleModifier.None)
 		{
 			if (RequiredRoles.ContainsKey(InRole) == false)
 			{
@@ -921,7 +982,7 @@ namespace Gauntlet
 		/// </summary>
 		/// <param name="InRole"></param>
 		/// <returns></returns>
-		public IEnumerable<UnrealTestRole> GetRequiredRoles(UnrealTargetRole InRole)
+		public List<UnrealTestRole> GetRequiredRoles(UnrealTargetRole InRole)
 		{
 			if (RequiredRoles.ContainsKey(InRole))
 			{
@@ -982,7 +1043,7 @@ namespace Gauntlet
 		/// <returns></returns>
 		public virtual void ApplyToConfig(UnrealAppConfig AppConfig, UnrealSessionRole ConfigRole, IEnumerable<UnrealSessionRole> OtherRoles)
 		{
-			if (Nullrhi)
+			if (NullRHI)
 			{
 				AppConfig.CommandLine += " -nullrhi";
 			}
@@ -1021,7 +1082,7 @@ namespace Gauntlet
 					}
 				}
 
-				if (ScreenshotPeriod > 0 && Nullrhi == false)
+				if (ScreenshotPeriod > 0 && NullRHI == false)
 				{
 					AppConfig.CommandLine += string.Format(" -gauntlet.screenshotperiod={0}", ScreenshotPeriod);
 				}
@@ -1053,7 +1114,7 @@ namespace Gauntlet
 				// Disable cef as it seems to want to talk to an X11 server so unlikely its even working
 				if (AppConfig.Platform == UnrealTargetPlatform.Linux)
 				{
-					AppConfig.CommandLine += " -renderoffscreen";
+					AppConfig.CommandLine += " -renderoffscreen -nocef";
 				}
 			}
 

@@ -44,21 +44,21 @@ namespace AudioWidgets
 	{
 		if (!InAudioBus)
 		{
-			UE_LOG(LogAudioWidgets, Error, TEXT("Unable to obtain audio samples for visualization without a valid audio bus."));
+			UE_LOGF(LogAudioWidgets, Error, "Unable to obtain audio samples for visualization without a valid audio bus.");
 			return;
 		}
 
 		const FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get();
 		if (!AudioDeviceManager)
 		{
-			UE_LOG(LogAudioWidgets, Error, TEXT("Unable to obtain audio samples for visualization without a valid audio device manager."));
+			UE_LOGF(LogAudioWidgets, Error, "Unable to obtain audio samples for visualization without a valid audio device manager.");
 			return;
 		}
 
 		MixerDevice = static_cast<const Audio::FMixerDevice*>(AudioDeviceManager->GetAudioDeviceRaw(InAudioDeviceId));
 		if (!MixerDevice)
 		{
-			UE_LOG(LogAudioWidgets, Error, TEXT("Unable to obtain audio samples for visualization without a valid audio mixer."));
+			UE_LOGF(LogAudioWidgets, Error, "Unable to obtain audio samples for visualization without a valid audio mixer.");
 			return;
 		}
 

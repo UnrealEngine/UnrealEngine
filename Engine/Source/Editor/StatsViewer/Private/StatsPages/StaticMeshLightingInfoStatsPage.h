@@ -45,7 +45,7 @@ public:
 	virtual void OnHide() override;
 	/** End IStatsPage interface */
 
-	virtual ~FStaticMeshLightingInfoStatsPage() {}
+	virtual ~FStaticMeshLightingInfoStatsPage() = default;
 
 private:
 

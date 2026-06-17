@@ -29,6 +29,7 @@
 #include "ClearQuad.h"
 #include "VisualizeTexture.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "SceneViewState.h"
 
 /** Number of cone traced directions. */
 static const int32 NumConeSampleDirections = 9;
@@ -70,7 +71,7 @@ extern bool DistanceFieldAOUseHistory(const FViewInfo& View);
 
 bool ShouldCompileDFScreenGridLightingShaders(EShaderPlatform ShaderPlatform)
 {
-	return ShouldCompileDistanceFieldShaders(ShaderPlatform);
+	return ShouldCompileDistanceFieldAOShaders(ShaderPlatform);
 }
 
 FVector2f GetJitterOffset(const FViewInfo& View)

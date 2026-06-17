@@ -126,13 +126,13 @@ namespace UE::Private
 		return Property && Type->IsChildOf(Property->PropertyClass);
 	}
 	template<>
-	bool DoesReferencePropertyMatch<FClassProperty>(const FClassProperty* Property, UClass* Type)
+	inline bool DoesReferencePropertyMatch<FClassProperty>(const FClassProperty* Property, UClass* Type)
 	{
 		check(Type);
 		return Property && Type->IsChildOf(Property->MetaClass);
 	}
 	template<>
-	bool DoesReferencePropertyMatch<FSoftClassProperty>(const FSoftClassProperty* Property, UClass* Type)
+	inline bool DoesReferencePropertyMatch<FSoftClassProperty>(const FSoftClassProperty* Property, UClass* Type)
 	{
 		check(Type);
 		return Property && Type->IsChildOf(Property->MetaClass);

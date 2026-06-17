@@ -386,7 +386,7 @@ float UAISense_Sight::Update()
 			}
 			else
 			{
-				UE_CLOG(VisibilityResult != EVisibilityResult::Visible && VisibilityResult != EVisibilityResult::NotVisible, LogAIPerception, Error, TEXT("UAISense_Sight::Update received invalid Visibility result [%d] for query between Listener %s and Target %s. We'll consider it as NotVisible"), int(VisibilityResult), *GetNameSafe(ListenerBodyActor), *GetNameSafe(TargetActor));
+				UE_CLOGF(VisibilityResult != EVisibilityResult::Visible && VisibilityResult != EVisibilityResult::NotVisible, LogAIPerception, Error, "UAISense_Sight::Update received invalid Visibility result [%d] for query between Listener %ls and Target %ls. We'll consider it as NotVisible", int(VisibilityResult), *GetNameSafe(ListenerBodyActor), *GetNameSafe(TargetActor));
 
 				const bool bIsVisible = VisibilityResult == EVisibilityResult::Visible;
 				const bool bWasVisible = SightQuery->GetLastResult();
@@ -419,9 +419,9 @@ float UAISense_Sight::Update()
 
 #if AISENSE_SIGHT_TIMESLICING_DEBUG
 	SlicingInfo.Stop();
-	UE_LOG(LogAIPerception, VeryVerbose, TEXT("UAISense_Sight::Update processed %d sources %s [time slice limited? %d]"), NumQueriesProcessed, *SlicingInfo.ToString(), bHitTimeSliceLimit ? 1 : 0);
+	UE_LOGF(LogAIPerception, VeryVerbose, "UAISense_Sight::Update processed %d sources %ls [time slice limited? %d]", NumQueriesProcessed, *SlicingInfo.ToString(), bHitTimeSliceLimit ? 1 : 0);
 #else
-	UE_LOG(LogAIPerception, VeryVerbose, TEXT("UAISense_Sight::Update processed %d sources [time slice limited? %d]"), NumQueriesProcessed, bHitTimeSliceLimit ? 1 : 0);
+	UE_LOGF(LogAIPerception, VeryVerbose, "UAISense_Sight::Update processed %d sources [time slice limited? %d]", NumQueriesProcessed, bHitTimeSliceLimit ? 1 : 0);
 #endif // AISENSE_SIGHT_TIMESLICING_DEBUG
 
 	if (QueryOperations.Num() > 0)

@@ -9,7 +9,7 @@ struct FNiagaraPlatformSet;
 class INiagaraStackObjectIssueGenerator
 {
 public:
-	virtual ~INiagaraStackObjectIssueGenerator(){}
+	virtual ~INiagaraStackObjectIssueGenerator()= default;
 	virtual void GenerateIssues(void* Object, UNiagaraStackObject* StackObject, TArray<UNiagaraStackEntry::FStackIssue>& NewIssues) = 0;
 };
 

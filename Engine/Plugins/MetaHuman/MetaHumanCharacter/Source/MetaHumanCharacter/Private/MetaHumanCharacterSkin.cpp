@@ -6,6 +6,51 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacterSkin)
 
+bool FMetaHumanCharacterSkinProperties::EqualForTextureSynthesis(const FMetaHumanCharacterSkinProperties& InOther) const
+{
+	return U == InOther.U &&
+		V == InOther.V &&
+		FaceTextureIndex == InOther.FaceTextureIndex &&
+		BodyTextureIndex == InOther.BodyTextureIndex;
+}
+
+bool FMetaHumanCharacterSkinProperties::operator==(const FMetaHumanCharacterSkinProperties& InOther) const
+{
+	return U == InOther.U &&
+		V == InOther.V &&
+		BodyTextureIndex == InOther.BodyTextureIndex &&
+		FaceTextureIndex == InOther.FaceTextureIndex &&
+		Roughness == InOther.Roughness &&
+		PalmLightness == InOther.PalmLightness &&
+		PalmTint == InOther.PalmTint &&
+		PalmCavityDarkness == InOther.PalmCavityDarkness &&
+		FingernailTintColor == InOther.FingernailTintColor &&
+		FingernailTintIntensity == InOther.FingernailTintIntensity &&
+		FingernailMetallic == InOther.FingernailMetallic &&
+		FingernailRoughness == InOther.FingernailRoughness &&
+		ToenailTintColor == InOther.ToenailTintColor &&
+		ToenailTintIntensity == InOther.ToenailTintIntensity &&
+		ToenailMetallic == InOther.ToenailMetallic &&
+		ToenailRoughness == InOther.ToenailRoughness;
+}
+
+bool FMetaHumanCharacterSkinProperties::operator!=(const FMetaHumanCharacterSkinProperties& InOther) const
+{
+	return !(*this == InOther);
+}
+
+bool FMetaHumanCharacterMaterialOverrideSet::operator==(const FMetaHumanCharacterMaterialOverrideSet& InOther) const
+{
+	return Skin.OrderIndependentCompareEqual(InOther.Skin)
+		&& TeethAndEyes.OrderIndependentCompareEqual(InOther.TeethAndEyes)
+		&& Body == InOther.Body;
+}
+
+bool FMetaHumanCharacterMaterialOverrideSet::operator!=(const FMetaHumanCharacterMaterialOverrideSet& InOther) const
+{
+	return !(*this == InOther);
+}
+
 namespace UE::MetaHuman
 {
 	template<typename TEnum>
@@ -48,15 +93,37 @@ FMetaHumanCharacterSkinTextureSet FMetaHumanCharacterSkinSettings::GetFinalSkinT
 {
 	FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet = InSkinTextureSet;
 
-	if (bEnableTextureOverrides)
+	if (TextureMaterialOverrides.bEnableTextureOverrides)
 	{
-		FMetaHumanCharacterSkinTextureSet LoadedOverrides = TextureOverrides.LoadTextureSet();
+		FMetaHumanCharacterSkinTextureSet LoadedOverrides = TextureMaterialOverrides.TextureOverrides.LoadTextureSet();
 
 		FinalSkinTextureSet.Append(LoadedOverrides);
 	}
 
 	return FinalSkinTextureSet;
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void FMetaHumanCharacterSkinSettings::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		// Migrate deprecated bEnableTextureOverrides to TextureMaterialOverrides
+		if (bEnableTextureOverrides)
+		{
+			TextureMaterialOverrides.bEnableTextureOverrides = true;
+			bEnableTextureOverrides = false;
+		}
+
+		// Migrate deprecated TextureOverrides to TextureMaterialOverrides
+		if (TextureOverrides.Face.Num() > 0 || TextureOverrides.Body.Num() > 0)
+		{
+			TextureMaterialOverrides.TextureOverrides = MoveTemp(TextureOverrides);
+			TextureOverrides = FMetaHumanCharacterSkinTextureSoftSet();
+		}
+	}
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FMetaHumanCharacterTextureSourceResolutions::SetAllResolutionsTo(ERequestTextureResolution InResolution)
 {

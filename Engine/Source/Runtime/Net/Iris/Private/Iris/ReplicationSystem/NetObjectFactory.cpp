@@ -11,12 +11,19 @@
 #include "Iris/Serialization/NetBitStreamUtil.h"
 #include "Iris/Serialization/NetSerializationContext.h"
 
+#include "UObject/RemoteExecutor.h"
+
 // Define this on both client and server to add extra header information and quickly detect errors in the header serialization/deserialization code
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetObjectFactory)
 #ifndef IRIS_CREATIONHEADER_BITGUARD
 	#define IRIS_CREATIONHEADER_BITGUARD 0
 #endif
+
+namespace UE::Net::Private
+{
+	static const FName CreateAndFillHeaderTransactionName("UNetObjectFactory::CreateAndFillHeader");
+}
 
 
 //------------------------------------------------------------------------
@@ -55,7 +62,20 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetObjectFactory::CreateHeader(UE
 	}
 
 	// Ask the derived class to allocate and fill the header
-	TUniquePtr<FNetObjectCreationHeader> Header = CreateAndFillHeader(Handle);
+	TUniquePtr<FNetObjectCreationHeader> Header;
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+	if (UE::Net::Private::FBridgeSerialization::IsReplicatingTransactionally(Bridge) && !AutoRTFM::IsTransactional())
+	{
+		UE::RemoteExecutor::ExecuteTransactional(UE::Net::Private::CreateAndFillHeaderTransactionName, [this, &Header, Handle]()
+			{
+				Header = CreateAndFillHeader(Handle);
+			});
+	}
+	else
+#endif
+	{
+		Header = CreateAndFillHeader(Handle);
+	}
 
 	if (LIKELY(Header.IsValid()))
 	{
@@ -126,7 +146,7 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetObjectFactory::ReadHeader(UE::
 	if (ActualReadBits != ExpectedReadBits)
 	{
 		Reader->DoOverflow();
-		UE_LOG(LogIris, Error, TEXT("Found deserialization error in %s for %s. Header: %s. Source wrote %u bits but we read %u bits (delta: %d)"), *GetName(), *Handle.ToString(), Header.IsValid() ? *Header->ToString() : TEXT("invalid"), ExpectedReadBits, ActualReadBits, (ActualReadBits-ExpectedReadBits));
+		UE_LOGF(LogIris, Error, "Found deserialization error in %ls for %ls. Header: %ls. Source wrote %u bits but we read %u bits (delta: %d)", *GetName(), *Handle.ToString(), Header.IsValid() ? *Header->ToString() : TEXT("invalid"), ExpectedReadBits, ActualReadBits, (ActualReadBits-ExpectedReadBits));
 		ensureMsgf(ActualReadBits == ExpectedReadBits, TEXT("Found deserialization error in %s for %s"), *GetName(), *Handle.ToString());
 		return nullptr;
 	}
@@ -142,3 +162,43 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetObjectFactory::ReadHeader(UE::
 	return nullptr;
 }
 
+//------------------------------------------------------------------------
+
+const TCHAR* LexToString(UE::Net::EDetachReason Reason)
+{
+	using namespace UE::Net;
+
+	switch (Reason)
+	{
+		case EDetachReason::Stopped:
+		{
+			return TEXT("Stopped");
+		}
+
+		case EDetachReason::NoLongerRelevant:
+		{
+			return TEXT("NoLongerRelevant");
+		}
+
+		case EDetachReason::StaticDestroyed:
+		{
+			return TEXT("StaticDestroyed");
+		}
+
+		case EDetachReason::TornOff:
+		{
+			return TEXT("TornOff");
+		}
+
+		case EDetachReason::RootObjectStillRelevant:
+		{
+			return TEXT("RootObjectStillRelevant");
+		}
+
+		default:
+		{
+			ensure(false);
+			return TEXT("Missing");
+		}
+	}
+}

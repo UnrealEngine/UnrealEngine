@@ -4,14 +4,21 @@
 
 #include "UObject/Object.h"
 #include "UObject/StrongObjectPtr.h"
-#include "ISequencer.h"
 #include "Recorder/TakeRecorderParameters.h"
 #include "Serializers/MovieSceneManifestSerialization.h"
+
+#if WITH_EDITOR
+#include "ISequencer.h"
+#endif // WITH_EDITOR
+
 #include "TakeRecorder.generated.h"
 
 #define UE_API TAKERECORDER_API
 
+#if WITH_EDITOR
 class ISequencer;
+#endif // WITH_EDITOR
+
 class UTakePreset;
 class UTakeMetaData;
 class UTakeRecorder;
@@ -46,6 +53,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnTakeRecordingFinished, UTakeRecorder*);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnTakeRecordingCancelled, UTakeRecorder*);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStartPlayFrameModified, UTakeRecorder*, const FFrameNumber& StartFrame);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnTickRecording, UTakeRecorder*, const FQualifiedFrameTime&);
+DECLARE_MULTICAST_DELEGATE(FOnPendingTakeCleared);
 
 DECLARE_DELEGATE_RetVal_OneParam(FTakeRecorderParameters, FTakeRecorderParameterDelegate,const FTakeRecorderParameters&);
 
@@ -207,10 +215,12 @@ private:
 	 */
 	UE_API void Tick(float DeltaTime);
 
+#if WITH_EDITOR
 	/**
 	 * Called if we're currently recording a PIE world that has been shut down or if we start PIE in a non-PIE world. Bound in Initialize, and unbound in Stop.
 	 */
 	UE_API void HandlePIE(bool bIsSimulating);
+#endif // WITH_EDITOR
 
 	/**
 	 * Create a new destination asset to record into based on the parameters
@@ -305,8 +315,10 @@ private:
 	/** Triggered when this recorder ticks */
 	FOnTickRecording OnTickRecordingEvent;
 
+#if WITH_EDITOR
 	/** Sequencer ptr that controls playback of the destination asset during the recording */
 	TWeakPtr<ISequencer> WeakSequencer;
+#endif // WITH_EDITOR
 
 	/** Due a few ticks after the pre so we are set up with asset creation */
 	int32 NumberOfTicksAfterPre;
@@ -327,8 +339,11 @@ private:
 
 	FManifestSerializer ManifestSerializer;
 
+#if WITH_EDITOR
 	EAllowEditsMode CachedAllowEditsMode;
 	EAutoChangeMode CachedAutoChangeMode;
+#endif // WITH_EDITOR
+
 	EUpdateClockSource CachedClockSource;
 	
 	TRange<FFrameNumber> CachedPlaybackRange;

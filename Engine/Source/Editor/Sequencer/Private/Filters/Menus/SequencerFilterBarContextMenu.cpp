@@ -6,6 +6,7 @@
 #include "ToolMenus.h"
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/SequencerTrackFilterCommands.h"
+#include "Filters/Utils/FilterViewUtils.h"
 #include "Filters/Widgets/SSequencerFilterBar.h"
 
 #define LOCTEXT_NAMESPACE "SequencerFilterBarContextMenu"
@@ -68,17 +69,20 @@ void FSequencerFilterBarContextMenu::PopulateOptionsSection(UToolMenu& InMenu)
 
 	Section.AddMenuEntry(TrackFilterCommands.ToggleFilterBarVisibility);
 
-	if (const TSharedPtr<SSequencerFilterBar> FilterBarWidget = FilterBar->GetWidget())
-	{
-		Section.AddSeparator(NAME_Name);
-
-		Section.AddMenuEntry(TEXT("SaveCurrentFilterSetAsCustomTextFilter"),
-			LOCTEXT("SaveCurrentFilterSetAsCustomTextFilter", "Save Current as New Filter"),
-			LOCTEXT("SaveCurrentFilterSetAsCustomTextFilterTooltip", "Saves the enabled and active set of common filters as a custom text filter"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LevelEditor.SaveAs")),
-			FUIAction(FExecuteAction::CreateSP(FilterBarWidget.ToSharedRef(), &SSequencerFilterBar::SaveCurrentFilterSetAsCustomTextFilter)));
-	}
-
+	Section.AddSeparator(NAME_Name);
+	Section.AddMenuEntry(
+		TEXT("SaveCurrentFilterSetAsCustomTextFilter"),
+		LOCTEXT("SaveCurrentFilterSetAsCustomTextFilter", "Save Current as New Filter"),
+		LOCTEXT("SaveCurrentFilterSetAsCustomTextFilterTooltip", "Saves the enabled and active set of common filters as a custom text filter"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LevelEditor.SaveAs")),
+		FUIAction(FExecuteAction::CreateLambda([WeakFilterBar = FilterBar.ToWeakPtr()]()
+			{
+				if (const TSharedPtr<FSequencerFilterBar> FilterBarPin = WeakFilterBar.Pin())
+				{
+					UE::Sequencer::OpenDialog_SaveCurrentFilterSetAsCustomTextFilter(FilterBarPin.ToSharedRef());
+				}
+			}))
+		);
 	Section.AddSeparator(NAME_Name);
 
 	PopulateFilterBulkOptionsSection(InMenu);

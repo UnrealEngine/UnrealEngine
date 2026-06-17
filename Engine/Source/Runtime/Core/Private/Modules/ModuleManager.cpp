@@ -42,7 +42,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogModuleManager, Log, All);
 		ECVF_Default);
 
 	// Off switch for unloading specific merged libraries
-	static FString GPersistentMergedLibraries = "";
+	static FString GPersistentMergedLibraries;
 	static FAutoConsoleVariableRef PersistentMergedLibrariesCVar(
 		TEXT("Modules.PersistentMergedLibraries"),
 		GPersistentMergedLibraries,
@@ -158,7 +158,7 @@ void FModuleManager::WarnIfItWasntSafeToLoadHere(const FName InModuleName)
 {
 	if ( !IsInGameThread() )
 	{
-		UE_LOG(LogModuleManager, Warning, TEXT("ModuleManager: Attempting to load '%s' outside the main thread.  This module was already loaded - so we didn't crash but this isn't safe.  Please call LoadModule on the main/game thread only.  You can use GetModule or GetModuleChecked instead, those are safe to call outside the game thread."), *InModuleName.ToString());
+		UE_LOGF(LogModuleManager, Warning, "ModuleManager: Attempting to load '%ls' outside the main thread.  This module was already loaded - so we didn't crash but this isn't safe.  Please call LoadModule on the main/game thread only.  You can use GetModule or GetModuleChecked instead, those are safe to call outside the game thread.", *InModuleName.ToString());
 	}
 }
 
@@ -224,7 +224,7 @@ FModuleManager::FModuleManager(FPrivateToken)
 		}
 		else
 		{
-			UE_LOG(LogModuleManager, Display, TEXT("Unable to bootstrap from archive %s, will fallback on normal initialization"), *ModulesBootstrapFilename);
+			UE_LOGF(LogModuleManager, Display, "Unable to bootstrap from archive %ls, will fallback on normal initialization", *ModulesBootstrapFilename);
 		}
 	}
 #endif
@@ -543,7 +543,9 @@ void FModuleManager::RefreshModuleFilenameFromManifest(const FName InModuleName)
 
 void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& LibraryToLoad)
 {
-	UE_LOG(LogModuleManager, Verbose, TEXT("InternalLoadLibrary: '%s' ('%s')"), *ModuleName.ToString(), *LibraryToLoad);
+	UE_LOGF(LogModuleManager, Log, "InternalLoadLibrary: '%ls' ('%ls')", *ModuleName.ToString(), *LibraryToLoad);
+
+	LLM_SCOPE_BYNAME(TEXT("Modules"));
 
 	void* Handle = nullptr;
 
@@ -555,15 +557,13 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 #if UE_MERGED_MODULES
 
 	// Stop any delay unload for that library, and match the handle for the code module to the library path.
+	DelayUnloadLibraries.Remove(LibraryToLoad);
 	if (void** ExistingHandle = LibraryHandles.Find(LibraryToLoad))
 	{
-		UE_LOG(LogModuleManager, Verbose, TEXT("InternalLoadLibrary: already loaded library '%s'"), *LibraryToLoad);
-
-		DelayUnloadLibraries.Remove(LibraryToLoad);
+		UE_LOGF(LogModuleManager, Log, "InternalLoadLibrary: already loaded library '%ls'", *LibraryToLoad);
 
 		return ExistingHandle;
 	}
-	DelayUnloadLibraries.Remove(LibraryToLoad);
 
 	// The plugin manager normally handles dependencies, but merged libraries introduce indirect dependencies.
 	// If we load plugin A that's merged with B, and B depends on C in another library...
@@ -573,7 +573,7 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 	{
 		if (LibraryHandles.Find(Dependency.ToString()) == nullptr)
 		{
-			UE_LOG(LogModuleManager, Verbose, TEXT("InternalLoadLibrary: loading dependency '%s'"), *Dependency.ToString());
+			UE_LOGF(LogModuleManager, Log, "InternalLoadLibrary: loading dependency '%ls'", *Dependency.ToString());
 			InternalLoadLibrary(NAME_None, Dependency.ToString());
 		}
 	}
@@ -591,19 +591,18 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 #if UE_MERGED_MODULES
 
 	// Stop any delay unload for that library, and match the handle for the code module to the library path.
-	DelayUnloadLibraries.Remove(LibraryToLoad);
 	LibraryHandles.Add(LibraryToLoad, Handle);
 
 #endif // UE_MERGED_MODULES
 
-	UE_LOG(LogModuleManager, Verbose, TEXT("InternalLoadLibrary: used about %llu KB"), (FinalMemUsed - InitialMemUsed) / 1024);
+	UE_LOGF(LogModuleManager, Verbose, "InternalLoadLibrary: used about %llu KB", (FinalMemUsed - InitialMemUsed) / 1024);
 
 	return Handle;
 }
 
 void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 {
-	UE_LOG(LogModuleManager, Verbose, TEXT("InternalFreeLibrary: '%s'"), *ModuleName.ToString());
+	UE_LOGF(LogModuleManager, Verbose, "InternalFreeLibrary: '%ls'", *ModuleName.ToString());
 
 #if UE_MERGED_MODULES
 
@@ -625,7 +624,7 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 		ModuleInfoRef ModuleInfo = Modules[ModuleName];
 		LibraryToUnload = FPaths::ConvertRelativePathToFull(ModuleInfo->Filename);
 		ModuleCount = GetLoadedModulesForLibrary(LibraryToUnload).Num();
-		UE_LOG(LogModuleManager, Verbose, TEXT("InternalFreeLibrary: library '%s' has %d users"), *LibraryToUnload, ModuleCount);
+		UE_LOGF(LogModuleManager, Verbose, "InternalFreeLibrary: library '%ls' has %d users", *LibraryToUnload, ModuleCount);
 	}
 
 	// Full library unload, when a shared library goes unused
@@ -636,20 +635,25 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 			if (LibraryNameAndHandle.Value == Handle)
 			{
 				LibraryToUnload = LibraryNameAndHandle.Key;
-				UE_LOG(LogModuleManager, Verbose, TEXT("InternalFreeLibrary: library '%s' was explicitly requested"), *LibraryToUnload);
+				UE_LOGF(LogModuleManager, Verbose, "InternalFreeLibrary: library '%ls' was explicitly requested", *LibraryToUnload);
 				break;
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogModuleManager, Fatal, TEXT("InternalFreeLibrary: no module name or valid handle was passed"))
+		UE_LOGF(LogModuleManager, Fatal, "InternalFreeLibrary: no module name or valid handle was passed")
 	}
 
 	// Safety feature: allow disabling of merged library unloading, either wholly, or for specific libraries
-	const auto CanUnloadLibrary = [&LibraryToUnload]()
+	const auto CanUnloadLibrary = [&LibraryToUnload, this]()
 	{
 		if (!GEnableMergedLibraryUnloading)
+		{
+			return false;
+		}
+
+		if (DelayUnloadLibraries.Contains(LibraryToUnload))
 		{
 			return false;
 		}
@@ -673,7 +677,7 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 
 	if (ModuleCount == 0 && CanUnloadLibrary())
 	{
-		UE_LOG(LogModuleManager, Log, TEXT("InternalFreeLibrary: preparing unload for library '%s'"), *LibraryToUnload);
+		UE_LOGF(LogModuleManager, Log, "InternalFreeLibrary: preparing unload for library '%ls'", *LibraryToUnload);
 
 		TArray<FName> UnloadedModules;
 
@@ -687,13 +691,16 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 
 			if (OtherModuleLibraryNamePtr && *OtherModuleLibraryNamePtr == LibraryToUnload)
 			{
-				UE_LOG(LogModuleManager, Verbose, TEXT("InternalFreeLibrary: cleaning up for module '%s'"),
+				UE_LOGF(LogModuleManager, Verbose, "InternalFreeLibrary: cleaning up for module '%ls'",
 					*OtherModuleNameAndInfo.Key.ToString());
-
-				StaticallyLinkedModuleInitializers.Remove(OtherModuleNameAndInfo.Key);
 
 				UnloadedModules.Add(OtherModuleNameAndInfo.Key);
 			}
+		}
+
+		for (FName UnloadedModule : UnloadedModules)
+		{
+			StaticallyLinkedModuleInitializers.Remove(UnloadedModule);
 		}
 
 		// Mark for delay unload to run after GC is done.
@@ -716,7 +723,7 @@ void FModuleManager::InternalFreeLibrary(FName ModuleName, void* Handle)
 
 			if (LoadedModules.IsEmpty() && LoadedLibraries.IsEmpty())
 			{
-				UE_LOG(LogModuleManager, Verbose, TEXT("InternalFreeLibrary: '%s' is now unused"), *LibraryName);
+				UE_LOGF(LogModuleManager, Log, "InternalFreeLibrary: '%ls' is now unused", *LibraryName);
 
 				InternalFreeLibrary(NAME_None, LibraryNameAndHandle.Value);
 			}
@@ -816,32 +823,32 @@ void FModuleManager::LogMergedLibraryUsage()
 		const TArray<FName> SharedLibraries = GetAllSharedLibrariesForLibrary(LibraryName);
 		const TArray<FName> LoadedLibraries = GetLoadedLibrariesForSharedLibrary(LibraryName);
 
-		UE_LOG(LogModuleManager, Log, TEXT("Merged library usage for '%s'"), *LibraryName);
+		UE_LOGF(LogModuleManager, Log, "Merged library usage for '%ls'", *LibraryName);
 
 		if (LoadedModules.Num())
 		{
-			UE_LOG(LogModuleManager, Log, TEXT("  %d modules loaded for this library"), LoadedModules.Num());
+			UE_LOGF(LogModuleManager, Log, "  %d modules loaded for this library", LoadedModules.Num());
 			for (const FName& Module : LoadedModules)
 			{
-				UE_LOG(LogModuleManager, Log, TEXT("    '%s'"), *Module.ToString());
+				UE_LOGF(LogModuleManager, Log, "    '%ls'", *Module.ToString());
 			}
 		}
 
 		if (SharedLibraries.Num())
 		{
-			UE_LOG(LogModuleManager, Log, TEXT("  depends on %d other libraries"), SharedLibraries.Num());
+			UE_LOGF(LogModuleManager, Log, "  depends on %d other libraries", SharedLibraries.Num());
 			for (const FName& Library : SharedLibraries)
 			{
-				UE_LOG(LogModuleManager, Log, TEXT("    '%s'"), *Library.ToString());
+				UE_LOGF(LogModuleManager, Log, "    '%ls'", *Library.ToString());
 			}
 		}
 
 		if (LoadedLibraries.Num())
 		{
-			UE_LOG(LogModuleManager, Log, TEXT("  %d other libraries depend on this library"), LoadedLibraries.Num());
+			UE_LOGF(LogModuleManager, Log, "  %d other libraries depend on this library", LoadedLibraries.Num());
 			for (const FName& Library : LoadedLibraries)
 			{
-				UE_LOG(LogModuleManager, Log, TEXT("    '%s'"), *Library.ToString());
+				UE_LOGF(LogModuleManager, Log, "    '%ls'", *Library.ToString());
 			}
 		}
 	}
@@ -888,13 +895,22 @@ void FModuleManager::OnObjectCleanup()
 			void** HandlePtr = LibraryHandles.Find(LibraryAndModulesIterator.Key());
 			if (HandlePtr)
 			{
-				UE_LOG(LogModuleManager, Log, TEXT("OnObjectCleanup: unloading dynamic library '%s'"), *LibraryAndModulesIterator.Key());
+				UE_LOGF(LogModuleManager, Log, "OnObjectCleanup: unloading dynamic library '%ls'", *LibraryAndModulesIterator.Key());
+
+				AutoRTFM::UnreachableIfClosed();
+
+				// Give various systems a last chance to clean up before removal
+				OnLibraryUnmountCallback.Broadcast();
+
+#if UE_DELEGATE_CHECK_LIFETIME
+				FMulticastDelegateTracker::CheckForStaleDelegatesInModules(LibraryAndModulesIterator.Value());
+#endif // UE_DELEGATE_CHECK_LIFETIME
 
 				const uint64_t InitialMemUsed = FPlatformMemory::GetMemoryUsedFast();
 				FPlatformProcess::FreeDllHandle(*HandlePtr);
 				const uint64_t FinalMemUsed = FPlatformMemory::GetMemoryUsedFast();
 
-				UE_LOG(LogModuleManager, Verbose, TEXT("OnObjectCleanup: freed about %llu KB"), (InitialMemUsed - FinalMemUsed) / 1024);
+				UE_LOGF(LogModuleManager, Verbose, "OnObjectCleanup: freed about %llu KB", (InitialMemUsed - FinalMemUsed) / 1024);
 				LibraryHandles.Remove(LibraryAndModulesIterator.Key());
 			}
 
@@ -1008,7 +1024,7 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 		}
 	}
 
-	UE_LOG(LogModuleManager, Verbose, TEXT("LoadModuleWithFailureReason %s"), *InModuleName.ToString());
+	UE_LOGF(LogModuleManager, Verbose, "LoadModuleWithFailureReason %ls", *InModuleName.ToString());
 
 	// doing LoadModule off GameThread should not be done
 	// already warned above
@@ -1025,7 +1041,7 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 
 #if	STATS
 	// This is fine here, we only load a handful of modules.
-	static FString Module = TEXT( "Module" );
+	static FString Module = "Module";
 	const FString LongName = Module / InModuleName.GetPlainNameString();
 	const TStatId StatId = FDynamicStats::CreateStatId<FStatGroup_STATGROUP_UObjects>( LongName );
 	FScopeCycleCounter CycleCounter( StatId );
@@ -1102,8 +1118,8 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 		}
 		else
 		{
-			UE_CLOG((InLoadModuleFlags & ELoadModuleFlags::LogFailures) != ELoadModuleFlags::None,
-				LogModuleManager, Warning, TEXT("ModuleManager: Unable to load module '%s' because InitializeModule function failed (returned nullptr.)"), *InModuleName.ToString());
+			UE_CLOGF((InLoadModuleFlags & ELoadModuleFlags::LogFailures) != ELoadModuleFlags::None,
+				LogModuleManager, Warning, "ModuleManager: Unable to load module '%ls' because InitializeModule function failed (returned nullptr.)", *InModuleName.ToString());
 
 			OutFailureReason = EModuleLoadResult::FailedToInitialize;
 		}
@@ -1120,8 +1136,8 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 	{
 		// Monolithic builds that do not have the initializer were *not found* during the build step, so return FileNotFound
 		// (FileNotFound is an acceptable error in some case - ie loading a content only project)
-		UE_CLOG((InLoadModuleFlags & ELoadModuleFlags::LogFailures) != ELoadModuleFlags::None,
-			LogModuleManager, Warning, TEXT("ModuleManager: Module '%s' not found - its StaticallyLinkedModuleInitializers function is null."), *InModuleName.ToString());
+		UE_CLOGF((InLoadModuleFlags & ELoadModuleFlags::LogFailures) != ELoadModuleFlags::None,
+			LogModuleManager, Warning, "ModuleManager: Module '%ls' not found - its StaticallyLinkedModuleInitializers function is null.", *InModuleName.ToString());
 
 		OutFailureReason = EModuleLoadResult::FileNotFound;
 	}
@@ -1142,7 +1158,7 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 
 		// Try to dynamically load the DLL
 
-		UE_LOG(LogModuleManager, Verbose, TEXT("ModuleManager: Load Module '%s' DLL '%s'"), *InModuleName.ToString(), *ModuleInfo->Filename);
+		UE_LOGF(LogModuleManager, Verbose, "ModuleManager: Load Module '%ls' DLL '%ls'", *InModuleName.ToString(), *ModuleInfo->Filename);
 
 		if (ModuleInfo->Filename.IsEmpty() || !FPlatformProcess::ModuleExists(ModuleInfo->Filename))
 		{
@@ -1151,8 +1167,8 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 
 			if (ModulePathMap.Num() != 1)
 			{
-				UE_CLOG((InLoadModuleFlags & ELoadModuleFlags::LogFailures) != ELoadModuleFlags::None,
-					LogModuleManager, Warning, TEXT("ModuleManager: Unable to load module '%s'  - %d instances of that module name found."), *InModuleName.ToString(), ModulePathMap.Num());
+				UE_CLOGF((InLoadModuleFlags & ELoadModuleFlags::LogFailures) != ELoadModuleFlags::None,
+					LogModuleManager, Warning, "ModuleManager: Unable to load module '%ls'  - %d instances of that module name found.", *InModuleName.ToString(), ModulePathMap.Num());
 
 				OutFailureReason = EModuleLoadResult::FileNotFound;
 				return nullptr;
@@ -1251,8 +1267,8 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 						}
 						else
 						{
-							UE_CLOG((InLoadModuleFlags & ELoadModuleFlags::LogFailures) != ELoadModuleFlags::None,
-								LogModuleManager, Warning, TEXT("ModuleManager: Unable to load module '%s' because InitializeModule function failed (returned nullptr.)"), *ModuleFileToLoad);
+							UE_CLOGF((InLoadModuleFlags & ELoadModuleFlags::LogFailures) != ELoadModuleFlags::None,
+								LogModuleManager, Warning, "ModuleManager: Unable to load module '%ls' because InitializeModule function failed (returned nullptr.)", *ModuleFileToLoad);
 
 							InternalFreeLibrary(InModuleName, ModuleInfo->Handle);
 							ModuleInfo->Handle = nullptr;
@@ -1266,8 +1282,8 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 				// This is normal with merged modules, as we don't have a single module for each library
 				else
 				{
-					UE_CLOG((InLoadModuleFlags & ELoadModuleFlags::LogFailures) != ELoadModuleFlags::None,
-						LogModuleManager, Warning, TEXT("ModuleManager: Unable to load module '%s' because InitializeModule function was not found."), *ModuleFileToLoad);
+					UE_CLOGF((InLoadModuleFlags & ELoadModuleFlags::LogFailures) != ELoadModuleFlags::None,
+						LogModuleManager, Warning, "ModuleManager: Unable to load module '%ls' because InitializeModule function was not found.", *ModuleFileToLoad);
 
 					InternalFreeLibrary(InModuleName, ModuleInfo->Handle);
 					ModuleInfo->Handle = nullptr;
@@ -1279,16 +1295,16 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 			}
 			else
 			{
-				UE_CLOG((InLoadModuleFlags & ELoadModuleFlags::LogFailures) != ELoadModuleFlags::None,
-					LogModuleManager, Warning, TEXT("ModuleManager: Unable to load module '%s' because the file couldn't be loaded by the OS."), *ModuleFileToLoad);
+				UE_CLOGF((InLoadModuleFlags & ELoadModuleFlags::LogFailures) != ELoadModuleFlags::None,
+					LogModuleManager, Warning, "ModuleManager: Unable to load module '%ls' because the file couldn't be loaded by the OS.", *ModuleFileToLoad);
 
 				OutFailureReason = EModuleLoadResult::CouldNotBeLoadedByOS;
 			}
 		}
 		else
 		{
-			UE_CLOG((InLoadModuleFlags & ELoadModuleFlags::LogFailures) != ELoadModuleFlags::None,
-				LogModuleManager, Warning, TEXT("ModuleManager: Unable to load module '%s' because the file '%s' was not found."), *InModuleName.ToString(), *ModuleFileToLoad);
+			UE_CLOGF((InLoadModuleFlags & ELoadModuleFlags::LogFailures) != ELoadModuleFlags::None,
+				LogModuleManager, Warning, "ModuleManager: Unable to load module '%ls' because the file '%ls' was not found.", *InModuleName.ToString(), *ModuleFileToLoad);
 
 			OutFailureReason = EModuleLoadResult::FileNotFound;
 		}
@@ -1298,10 +1314,9 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 	return LoadedModule;
 }
 
-
 bool FModuleManager::UnloadModule( const FName InModuleName, bool bIsShutdown, bool bAllowUnloadCode)
 {
-	UE_LOG(LogModuleManager, Verbose, TEXT("UnloadModule %s %d"), *InModuleName.ToString(), bAllowUnloadCode);
+	UE_LOGF(LogModuleManager, Verbose, "UnloadModule %ls %d", *InModuleName.ToString(), bAllowUnloadCode);
 
 	// Do we even know about this module?
 	ModuleInfoPtr ModuleInfoPtr = FindModule(InModuleName);
@@ -1332,7 +1347,13 @@ bool FModuleManager::UnloadModule( const FName InModuleName, bool bIsShutdown, b
 			// Release reference to module interface.  This will actually destroy the module object.
 			ModuleInfo.Module.Reset();
 
-#if !IS_MONOLITHIC
+#if IS_MONOLITHIC
+
+#if UE_DELEGATE_CHECK_LIFETIME
+			FMulticastDelegateTracker::CheckForStaleDelegatesInModules({ InModuleName });
+#endif // UE_DELEGATE_CHECK_LIFETIME
+
+#else
 
 #if UE_MERGED_MODULES
 			// Double-check that we don't have a valid handle for this...
@@ -1359,7 +1380,7 @@ bool FModuleManager::UnloadModule( const FName InModuleName, bool bIsShutdown, b
 				}
 				ModuleInfo.Handle = nullptr;
 			}
-#endif
+#endif // IS_MONOLITHIC
 
 			// If we're shutting down, then we never want this module to be "resurrected" in this session.
 			// It's gone for good!  So we'll mark it as such so that we can catch cases where a routine is
@@ -1384,7 +1405,6 @@ bool FModuleManager::UnloadModule( const FName InModuleName, bool bIsShutdown, b
 
 	return false;
 }
-
 
 void FModuleManager::AbandonModule( const FName InModuleName )
 {
@@ -1414,7 +1434,6 @@ void FModuleManager::AbandonModule( const FName InModuleName )
 		}
 	}
 }
-
 
 void FModuleManager::UnloadModulesAtShutdown()
 {
@@ -1458,20 +1477,21 @@ void FModuleManager::UnloadModulesAtShutdown()
 	}
 
 	ModulesToUnload.Sort();
-	
+
 	// Call PreUnloadCallback on all modules first
 	for (FModulePair& ModuleToUnload : ModulesToUnload)
 	{
 		ModuleToUnload.Module->PreUnloadCallback();
 		ModuleToUnload.Module = nullptr;
 	}
+
 	// Now actually unload all modules
 	for (FModulePair& ModuleToUnload : ModulesToUnload)
 	{
-		UE_LOG(LogModuleManager, Verbose, TEXT("Shutting down and abandoning module %s (%d)"), *ModuleToUnload.ModuleName.ToString(), ModuleToUnload.LoadOrder);
+		UE_LOGF(LogModuleManager, Verbose, "Shutting down and abandoning module %ls (%d)", *ModuleToUnload.ModuleName.ToString(), ModuleToUnload.LoadOrder);
 		const bool bIsShutdown = true;
 		UnloadModule(ModuleToUnload.ModuleName, bIsShutdown);
-		UE_LOG(LogModuleManager, Verbose, TEXT( "Returned from UnloadModule." ));
+		UE_LOGF(LogModuleManager, Verbose, "Returned from UnloadModule.");
 	}
 }
 
@@ -1496,7 +1516,7 @@ IModuleInterface* FModuleManager::GetModule( const FName InModuleName )
 	// if you hit this it's almost always a bug
 	// it means your call to GetModule() is running at the same time that module is loading
 	// so you will see null or not depending on timing
-	UE_LOG(LogModuleManager, Warning, TEXT("GetModule racing against IsReady: %s"), *InModuleName.ToString());
+	UE_LOGF(LogModuleManager, Warning, "GetModule racing against IsReady: %ls", *InModuleName.ToString());
 #endif
 
 	return nullptr;
@@ -1518,27 +1538,24 @@ bool FModuleManager::IsModuleSafeToUse(const FName InModuleName) const
 		return true;
 	}
 
-	else
-	{
 #if UE_MERGED_MODULES
-
-		const FString& ModuleLibrary = ModulePathsCache[InModuleName];
-		if (LibraryHandles.Contains(ModuleLibrary))
-		{
-			// The merged library for this module is currently live
-			return true;
-		}
-
-#else
-
-		// Just check if the module is loaded
-		return IsModuleLoaded(InModuleName);
-
-#endif // UE_MERGED_MODULES
+	const FString& ModuleLibrary = ModulePathsCache[InModuleName];
+	if (LibraryHandles.Contains(ModuleLibrary))
+	{
+		// The merged library for this module is currently live
+		return true;
 	}
 
 	// Module is neither compiled-in, nor currently loaded
 	return false;
+
+#else
+
+	// Just check if the module is loaded
+	return IsModuleLoaded(InModuleName);
+
+#endif // UE_MERGED_MODULES
+
 }
 
 bool FModuleManager::Exec_Dev( UWorld* Inworld, const TCHAR* Cmd, FOutputDevice& Ar )
@@ -1668,7 +1685,6 @@ bool FModuleManager::Exec_Dev( UWorld* Inworld, const TCHAR* Cmd, FOutputDevice&
 	return false;
 }
 
-
 bool FModuleManager::QueryModule( const FName InModuleName, FModuleStatus& OutModuleStatus ) const
 {
 	// Do we even know about this module?
@@ -1691,7 +1707,6 @@ bool FModuleManager::QueryModule( const FName InModuleName, FModuleStatus& OutMo
 
 	return true;
 }
-
 
 void FModuleManager::QueryModules( TArray< FModuleStatus >& OutModuleStatuses ) const
 {
@@ -1824,7 +1839,7 @@ void FModuleManager::FindModulePaths(const TCHAR* NamePattern, TMap<FName, FStri
 			FModuleManifest Manifest;
 			if (!FModuleManifest::TryRead(FileName, Manifest))
 			{
-				UE_LOG(LogModuleManager, Fatal, TEXT("Unable to read module manifest from '%s'. Module manifests are generated at build time, and must be present to locate modules at runtime."), *FileName)
+				UE_LOGF(LogModuleManager, Fatal, "Unable to read module manifest from '%ls'. Module manifests are generated at build time, and must be present to locate modules at runtime.", *FileName)
 			}
 
 			BuildId = Manifest.BuildId;
@@ -1960,7 +1975,7 @@ void FModuleManager::ProcessPendingStaticallyLinkedModuleInitializers() const
 
 	for (TPair<FLazyName, FInitializeStaticallyLinkedModule>& Module : PendingStaticallyLinkedModuleInitializers)
 	{
-		UE_LOG(LogModuleManager, VeryVerbose, TEXT("ProcessPendingStaticallyLinkedModuleInitializers: '%s'"),
+		UE_LOGF(LogModuleManager, VeryVerbose, "ProcessPendingStaticallyLinkedModuleInitializers: '%ls'",
 			*FName(Module.Key).ToString());
 
 		FName NameKey = FName(Module.Key);
@@ -2088,6 +2103,7 @@ void FModuleManager::RegisterStaticallyLinkedModule(const FLazyName InModuleName
 
 void FModuleManager::StartProcessingNewlyLoadedObjects()
 {
+	UE_LOGFMT(LogModuleManager, Log, "StartProcessingNewlyLoadedObjects");
 	// Only supposed to be called once
 	ensure( bCanProcessNewlyLoadedObjects == false );	
 	bCanProcessNewlyLoadedObjects = true;
@@ -2162,7 +2178,7 @@ bool FModuleManager::DoesLoadedModuleHaveUObjects( const FName ModuleName ) cons
 {
 	if (IsModuleLoaded(ModuleName) && IsPackageLoaded.IsBound())
 	{
-		return IsPackageLoaded.Execute(*FString(FString(TEXT("/Script/")) + ModuleName.ToString()));
+		return IsPackageLoaded.Execute(*FString(FString("/Script/") + ModuleName.ToString()));
 	}
 
 	return false;

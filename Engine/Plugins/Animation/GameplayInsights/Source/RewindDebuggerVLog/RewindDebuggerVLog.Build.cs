@@ -11,20 +11,21 @@ namespace UnrealBuildTool.Rules
 			{
 				"Core",
 				"CoreUObject",
+				"DeveloperSettings",
 				"Engine",
-				"InputCore",
-				"UnrealEd",
-				"LogVisualizer",
-				"TraceAnalysis",
-				"TraceServices",
-				"TraceInsights",
-				"RewindDebuggerInterface",
 				"GameplayInsights",
+				"InputCore",
+				"LogVisualizer",
+				"RewindDebuggerInterface",
+				"RewindDebuggerRuntime",
+				"RewindDebuggerVLogRuntime",
 				"Slate",
 				"SlateCore",
-				"ToolWidgets",
 				"ToolMenus",
-				"DeveloperSettings",
+				"TraceAnalysis",
+				"TraceBasedDebuggers",
+				"TraceServices",
+				"UnrealEd"
 			});
 		}
 	}

@@ -8,6 +8,8 @@ using System.Linq;
 using System.Reflection;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
+using EpicGames.UHT.Types;
+using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace EpicGames.UHT.Utils
@@ -92,6 +94,11 @@ namespace EpicGames.UHT.Utils
 		/// Table for VModules
 		/// </summary>
 		public const string VModule = "VModule";
+
+		/// <summary>
+		/// Table for UPARTIAL
+		/// </summary>
+		public const string Partial = "Partial";
 	}
 
 	/// <summary>
@@ -232,7 +239,7 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Collection of named tables
 		/// </summary>
-		public Dictionary<string, TTable> Tables { get; } = new Dictionary<string, TTable>();
+		public Dictionary<string, TTable> Tables { get; } = [];
 
 		/// <summary>
 		/// The name of the group of tables
@@ -294,7 +301,7 @@ namespace EpicGames.UHT.Utils
 		{
 			List<TTable> orderedList = new(Tables.Count);
 			List<TTable> remainingList = new(Tables.Count);
-			HashSet<UhtLookupTableBase> doneTables = new();
+			HashSet<UhtLookupTableBase> doneTables = [];
 
 			// Collect all of the tables
 			foreach (KeyValuePair<string, TTable> kvp in Tables)
@@ -387,6 +394,7 @@ namespace EpicGames.UHT.Utils
 			CreateTables(tables, UhtTableNames.Function, "Function", EUhtCreateTablesFlags.Specifiers | EUhtCreateTablesFlags.Keyword, UhtTableNames.Struct, false);
 			CreateTables(tables, UhtTableNames.ScriptStruct, "Struct", EUhtCreateTablesFlags.Specifiers | EUhtCreateTablesFlags.Keyword, UhtTableNames.Struct, false);
 			CreateTables(tables, UhtTableNames.VModule, "VModule", EUhtCreateTablesFlags.Specifiers | EUhtCreateTablesFlags.Keyword, UhtTableNames.Field, false);
+			CreateTables(tables, UhtTableNames.Partial, "Partial", EUhtCreateTablesFlags.Specifiers | EUhtCreateTablesFlags.Keyword, UhtTableNames.ScriptStruct, false);
 		}
 
 		/// <summary>
@@ -496,10 +504,16 @@ namespace EpicGames.UHT.Utils
 		public UhtLocTextDefaultValueTable LocTextDefaultValueTable { get; } = new UhtLocTextDefaultValueTable();
 
 		/// <summary>
-		/// 
+		/// Collection of methods used to inject code into the code generator
 		/// </summary>
 		public UhtCodeGeneratorInjectorTable CodeGeneratorInjectorTable { get; } = new UhtCodeGeneratorInjectorTable();
-		
+
+		/// <summary>
+		/// Collection of all known UhtTypes
+		/// </summary>
+		public IReadOnlyList<Type> KnownTypes => _knownTypes;
+		private readonly List<Type> _knownTypes = [];
+
 		/// <summary>
 		/// Construct a new table collection
 		/// </summary>
@@ -597,7 +611,43 @@ namespace EpicGames.UHT.Utils
 				foreach (Type type in assembly.SafeGetLoadedTypes())
 				{
 					CheckForAttributes(type);
+					if (type == typeof(UhtType) || type.IsSubclassOf(typeof(UhtType)))
+					{
+						_knownTypes.Add(type);
+					}
 				}
+			}
+		}
+
+		/// <summary>
+		/// Verify that all the known types support caching
+		/// </summary>
+		/// <param name="logger"></param>
+		/// <exception cref="UhtException"></exception>
+		public void ValidateCacheableTypes(ILogger logger)
+		{
+			bool hasBadType = false;
+			foreach (Type type in _knownTypes)
+			{
+				if (type != typeof(UhtPackage) && !type.IsAbstract)
+				{
+					ConstructorInfo? constructor = type.GetConstructor([typeof(UhtInputCacheReader), typeof(UhtType)]);
+					if (constructor == null)
+					{
+						logger.LogError("The UhtType '{TypeName}' must defined the constructor '{ConstructorName}(UhtInputCacheReader reader, UhtType outer)'", type.Name, type.Name);
+						hasBadType = true;
+					}
+					MethodInfo? method = type.GetMethod("Write", [typeof(UhtInputCacheWriter)]);
+					if (method == null || method.DeclaringType != type)
+					{
+						logger.LogError("The UhtType '{TypeName}' must defined the method 'public override void Write(UhtInputCacheWriter writer)'", type.Name);
+						hasBadType = true;
+					}
+				}
+			}
+			if (hasBadType)
+			{
+				throw new UhtIceException("Not all types implement the expect input cache methods");
 			}
 		}
 
@@ -645,7 +695,7 @@ namespace EpicGames.UHT.Utils
 				{
 					throw new Exception($"Unable to find UnrealHeaderTool attribute InitMethod {parserAttribute.InitMethod}");
 				}
-				initInfo.Invoke(null, Array.Empty<object>());
+				initInfo.Invoke(null, []);
 			}
 
 			// Scan the methods for things we are interested in
@@ -689,7 +739,7 @@ namespace EpicGames.UHT.Utils
 					}
 					else if (methodAttribute is UhtCodeGeneratorInjectorAttribute codeGeneratorInjectorAttribute)
 					{
-						CodeGeneratorInjectorTable.OnUhtCodeGeneratorInjectorAttribute(type, methodInfo, codeGeneratorInjectorAttribute);
+						CodeGeneratorInjectorTable.OnUhtCodeGeneratorInjectorAttribute(methodInfo, codeGeneratorInjectorAttribute);
 					}
 				}
 			}

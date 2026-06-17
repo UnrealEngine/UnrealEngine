@@ -201,7 +201,7 @@ namespace EpicGames.Core
 		public void Write(Utf8JsonWriter writer)
 		{
 			// Determine reference counts for each type. Any type referenced at least twice will be split off into a separate definition.
-			JsonTypeRefCollector refCollector = new JsonTypeRefCollector();
+			JsonTypeRefCollector refCollector = new();
 			refCollector.WriteType(RootType);
 
 			// Assign names to each type definition
@@ -231,7 +231,7 @@ namespace EpicGames.Core
 				writer.WriteString("$id", Id);
 			}
 
-			JsonSchemaWriter schemaWriter = new JsonSchemaWriter(writer, typeToDefinition);
+			JsonSchemaWriter schemaWriter = new(writer, typeToDefinition);
 			RootType.Write(schemaWriter);
 
 			if (typeToDefinition.Count > 0)
@@ -255,7 +255,7 @@ namespace EpicGames.Core
 		/// <param name="stream">The output stream</param>
 		public void Write(Stream stream)
 		{
-			using (Utf8JsonWriter writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
+			using (Utf8JsonWriter writer = new(stream, new JsonWriterOptions { Indented = true }))
 			{
 				Write(writer);
 			}
@@ -281,7 +281,7 @@ namespace EpicGames.Core
 		/// <returns>New schema object</returns>
 		public static JsonSchema FromType(Type type, XmlDocReader? xmlDocReader)
 		{
-			JsonSchemaFactory factory = new JsonSchemaFactory(xmlDocReader);
+			JsonSchemaFactory factory = new(xmlDocReader);
 			return factory.CreateSchema(type);
 		}
 
@@ -290,7 +290,7 @@ namespace EpicGames.Core
 		/// </summary>
 		public static JsonSchema CreateSchema(Type type, XmlDocReader? xmlDocReader)
 		{
-			JsonSchemaFactory factory = new JsonSchemaFactory(xmlDocReader);
+			JsonSchemaFactory factory = new(xmlDocReader);
 			return factory.CreateSchema(type);
 		}
 	}

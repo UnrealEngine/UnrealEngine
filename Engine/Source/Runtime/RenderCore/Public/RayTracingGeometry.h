@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RayTracingGeometryManagerTypes.h"
 #include "Containers/DynamicRHIResourceArray.h"
 #include "RenderResource.h"
 #include "RHI.h"
@@ -11,9 +12,6 @@ class FRHICommandListBase;
 
 namespace RayTracing
 {
-	using FGeometryGroupHandle = int32;
-	using GeometryGroupHandle UE_DEPRECATED(5.6, "Use FGeometryGroupHandle instead.") = FGeometryGroupHandle;
-
 	RENDERCORE_API bool ShouldForceRuntimeBLAS();
 }
 
@@ -51,6 +49,7 @@ public:
 	// How many updates since the last build (only dynamic geometry)
 	uint32 NumUpdatesSinceLastBuild = 0;
 
+	UE_DEPRECATED(5.8, "Use SetInitializer(...) / GetInitializer() instead.")
 	FRayTracingGeometryInitializer Initializer;
 
 	FRHIRayTracingGeometry* GetRHI() const
@@ -58,7 +57,13 @@ public:
 		return RayTracingGeometryRHI;
 	}
 
-	RayTracing::FGeometryGroupHandle GroupHandle = INDEX_NONE;
+	/**
+	When LODIndex is set to AdditionalGeometryLODIndex, the geometry is added to the group as an "additional geometry".
+	"Additional geometries" skips LOD-based streaming/eviction logic but still contribute to reference tracking and invalidation of cached ray tracing state in proxies.
+	*/
+	static constexpr int8 AdditionalGeometryLODIndex = INT8_MIN;
+
+	RayTracing::FGeometryGroupHandle GroupHandle;
 
 	/** LOD of the mesh associated with this ray tracing geometry object (-1 if unknown) */
 	int8 LODIndex = -1;
@@ -88,6 +93,12 @@ public:
 	FRIEND_ENUM_CLASS_FLAGS(EGeometryStateFlags);
 
 	RENDERCORE_API void SetInitializer(FRayTracingGeometryInitializer InInitializer);
+	const FRayTracingGeometryInitializer& GetInitializer() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Initializer;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	RENDERCORE_API bool HasValidInitializer() const;
 	RENDERCORE_API bool IsValid() const;
@@ -161,16 +172,19 @@ public:
 	RENDERCORE_API virtual void InitResource(FRHICommandListBase& RHICmdList) override;
 	RENDERCORE_API virtual void ReleaseResource() override;
 
-	int32 GetGeometryHandle() const { return RayTracingGeometryHandle; }
+	RayTracing::FGeometryHandle GetGeometryHandle() const { return RayTracingGeometryHandle; }
+
 protected:
 	RENDERCORE_API void RemoveBuildRequest();
 
 	FRayTracingGeometryRHIRef RayTracingGeometryRHI;
 
-	friend class FRayTracingGeometryManager;
 	EGeometryStateFlags GeometryState = EGeometryStateFlags::Invalid;
-	int32 RayTracingBuildRequestIndex = INDEX_NONE;
-	int32 RayTracingGeometryHandle = INDEX_NONE; // Only valid when ray tracing is dynamic
+
+	RayTracing::FBuildRequestHandle RayTracingBuildRequestIndex;
+	RayTracing::FGeometryHandle RayTracingGeometryHandle; // Only valid when ray tracing is dynamic
+
+	friend class FRayTracingGeometryManager;
 #endif
 };
 

@@ -36,21 +36,9 @@ struct TContainerElementTypeCompatibility
 template <typename ElementType>
 constexpr bool TIsContainerElementTypeReinterpretable_V = !std::is_same_v<typename TContainerElementTypeCompatibility<ElementType>::ReinterpretType, ElementType>;
 
-template <typename ElementType>
-struct UE_DEPRECATED(5.4, "TIsContainerElementTypeReinterpretable has been deprecated - please use TIsContainerElementTypeReinterpretable_V instead") TIsContainerElementTypeReinterpretable
-{
-	enum { Value = TIsContainerElementTypeReinterpretable_V<ElementType> };
-};
-
 /**
  * Temporary compatibility mechanism to be used solely for the purpose of raw pointers to wrapped pointers.
  * These types and the container methods that leverage them will be removed in a future release.
  */
 template <typename ElementType>
 constexpr bool TIsContainerElementTypeCopyable_V = !std::is_same_v<typename TContainerElementTypeCompatibility<ElementType>::CopyFromOtherType, ElementType>;
-
-template <typename ElementType>
-struct UE_DEPRECATED(5.4, "TIsContainerElementTypeCopyable has been deprecated - please use TIsContainerElementTypeCopyable_V instead") TIsContainerElementTypeCopyable
-{
-	enum { Value = TIsContainerElementTypeCopyable_V<ElementType> };
-};

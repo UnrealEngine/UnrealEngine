@@ -17,12 +17,12 @@ static inline int32 HexToBytesImpl(TStringView<CharType> Hex, uint8* const OutBy
 	uint8* OutPos = OutBytes;
 	if (const bool bPadNibble = (HexCount % 2) == 1)
 	{
-		*OutPos++ = TCharToNibble(*HexPos++);
+		*OutPos++ = TCharToNibble(static_cast<TCHAR>(*HexPos++));
 	}
 	while (HexPos != HexEnd)
 	{
-		const uint8 HiNibble = uint8(TCharToNibble(*HexPos++) << 4);
-		*OutPos++ = HiNibble | TCharToNibble(*HexPos++);
+		const uint8 HiNibble = uint8(TCharToNibble(static_cast<TCHAR>(*HexPos++)) << 4);
+		*OutPos++ = HiNibble | TCharToNibble(static_cast<TCHAR>(*HexPos++));
 	}
 	return static_cast<int32>(OutPos - OutBytes);
 }

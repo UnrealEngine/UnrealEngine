@@ -4,8 +4,8 @@
 
 #include "genesplicer/TypeDefs.h"
 #include "genesplicer/types/Aliases.h"
-#include "genesplicer/types/Vec3.h"
 #include "genesplicer/types/VariableWidthMatrix.h"
+#include "genesplicer/types/Vec3.h"
 #include "genesplicer/utils/Algorithm.h"
 
 #include <cstddef>
@@ -32,11 +32,9 @@ void BlendShapeRawGenes::set(const Reader* dna) {
             blendShapeTarget.deltas.resize(vertexCount);
 
             auto dnaIndices = dna->getBlendShapeTargetVertexIndices(meshIdx, bsIdx);
-            ConstVec3VectorView dnaDenseView{
-                dna->getBlendShapeTargetDeltaXs(meshIdx, bsIdx),
-                dna->getBlendShapeTargetDeltaYs(meshIdx, bsIdx),
-                dna->getBlendShapeTargetDeltaZs(meshIdx, bsIdx)
-            };
+            ConstVec3VectorView dnaDenseView{dna->getBlendShapeTargetDeltaXs(meshIdx, bsIdx),
+                                             dna->getBlendShapeTargetDeltaYs(meshIdx, bsIdx),
+                                             dna->getBlendShapeTargetDeltaZs(meshIdx, bsIdx)};
             for (std::size_t i = 0u; i < dnaIndices.size(); i++) {
                 std::uint32_t idx = dnaIndices[i];
                 blendShapeTarget.deltas.xs[idx] = dnaDenseView.Xs[i];
@@ -49,10 +47,9 @@ void BlendShapeRawGenes::set(const Reader* dna) {
     }
 }
 
-void BlendShapeRawGenes::accustomize(ConstArrayView<const VariableWidthMatrix<std::uint32_t> > blendShapeIndicesOther) {
+void BlendShapeRawGenes::accustomize(ConstArrayView<const VariableWidthMatrix<std::uint32_t>> blendShapeIndicesOther) {
     if (blendShapeTargets.size() == 0u) {
         return;
-
     }
     for (std::uint16_t meshIdx = 0u; meshIdx < blendShapeIndicesOther.size(); meshIdx++) {
         std::size_t bsCount = blendShapeIndicesOther[meshIdx].rowCount();
@@ -81,4 +78,4 @@ const VariableWidthMatrix<RawBlendShapeTarget>& BlendShapeRawGenes::getBlendShap
     return blendShapeTargets;
 }
 
-}
+}  // namespace gs4

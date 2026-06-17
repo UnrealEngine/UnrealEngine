@@ -3,17 +3,17 @@
 
 #include "MediaFrameworkUtilitiesEditorModule.h"
 
+#include "IMediaProfileEditorModule.h"
 #include "LevelEditor.h"
 #include "PropertyEditorModule.h"
 
 #include "AssetEditor/MediaProfileCommands.h"
-#include "AssetTypeActions/AssetTypeActions_MediaBundle.h"
-#include "AssetTypeActions/AssetTypeActions_MediaProfile.h"
 #include "CaptureTab/SMediaFrameworkCapture.h"
 #include "MediaBundleActorDetails.h"
 #include "MediaBundleActorBase.h"
 #include "MediaBundleFactoryNew.h"
 #include "MediaFrameworkUtilitiesPlacement.h"
+#include "MediaProfileCaptureMenuExtension.h"
 #include "Profile/MediaProfileCustomization.h"
 #include "Profile/MediaProfile.h"
 #include "Profile/MediaProfileBlueprintLibrary.h"
@@ -57,18 +57,6 @@ public:
 
 			FMediaFrameworkUtilitiesPlacement::RegisterPlacement();
 
-			// Register AssetTypeActions
-			auto RegisterAssetTypeAction = [this](const TSharedRef<IAssetTypeActions>& InAssetTypeAction)
-			{
-				IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-				RegisteredAssetTypeActions.Add(InAssetTypeAction);
-				AssetTools.RegisterAssetTypeActions(InAssetTypeAction);
-			};
-
-			// register asset type actions
-			RegisterAssetTypeAction(MakeShared<FAssetTypeActions_MediaBundle>());
-			RegisterAssetTypeAction(MakeShared<FAssetTypeActions_MediaProfile>());
-
 			// register detail panel customization
 			FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 			PropertyModule.RegisterCustomClassLayout(AMediaBundleActorBase::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FMediaBundleActorDetails::MakeInstance));
@@ -89,10 +77,7 @@ public:
 			
 			{
 				const IWorkspaceMenuStructure& MenuStructure = WorkspaceMenu::GetMenuStructure();
-				TSharedRef<FWorkspaceItem> MediaBrowserGroup = MenuStructure.GetLevelEditorVirtualProductionCategory()->AddGroup(
-					LOCTEXT("WorkspaceMenu_MediaCategory", "Media"),
-					FSlateIcon(),
-					true);
+				TSharedRef<FWorkspaceItem> MediaBrowserGroup = MenuStructure.GetLevelEditorMediaCategory();
 
 				SMediaFrameworkCapture::RegisterNomadTabSpawner(MediaBrowserGroup);
 				SMediaFrameworkVideoInput::RegisterNomadTabSpawner(MediaBrowserGroup);
@@ -110,6 +95,8 @@ public:
 					LevelEditorModule->AddTitleBarItem(NotificationBarIdentifier, Item);
 				}
 			}
+
+			UE::MediaFrameworkUtilities::Menus::ExtendMediaProfileDropdownMenu();
 		}
 	}
 
@@ -131,19 +118,6 @@ public:
 			PropertyModule.UnregisterCustomClassLayout(UMediaProfileSettings::StaticClass()->GetFName());
 			PropertyModule.UnregisterCustomClassLayout(UMediaProfile::StaticClass()->GetFName());
 			PropertyModule.UnregisterCustomClassLayout(AMediaBundleActorBase::StaticClass()->GetFName());
-
-			// Unregister AssetTypeActions
-			FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools");
-
-			if (AssetToolsModule != nullptr)
-			{
-				IAssetTools& AssetTools = AssetToolsModule->Get();
-
-				for (auto Action : RegisteredAssetTypeActions)
-				{
-					AssetTools.UnregisterAssetTypeActions(Action);
-				}
-			}
 
 			FMediaFrameworkUtilitiesPlacement::UnregisterPlacement();
 
@@ -171,7 +145,6 @@ private:
 	
 private:
 
-	TArray<TSharedRef<IAssetTypeActions>> RegisteredAssetTypeActions;
 	TStrongObjectPtr<UActorFactoryMediaBundle> ActorFactoryMediaBundle;
 };
 

@@ -7,6 +7,7 @@
 #include "Windows/WindowsApplication.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
 #include "Misc/ConfigCacheIni.h"
 
 #pragma pack (push,8)
@@ -142,6 +143,14 @@ void XInputInterface::GetPlatformUserAndDevice(int32 InControllerId, EInputDevic
 		// If the controller is connected now but was not before, refresh the information
 		if (InDeviceState == EInputDeviceConnectionState::Connected)
 		{
+			// Registering this device with FInputDeviceRegistry so that systems can look up metadata about this device if they
+			// desire, such as icons specific to this controller type.
+			FInputDeviceDescriptor Desc;
+			Desc.InputDeviceName          = XInputInterfaceName;
+			Desc.HardwareDeviceHandle     = OutDeviceId;
+			Desc.HardwareDeviceIdentifier = FName(*XInputControllerIdentifier);
+			FInputDeviceRegistry::RegisterDevice(Desc);
+			
 			DeviceMapper.Internal_MapInputDeviceToUser(OutDeviceId, OutPlatformUserId, InDeviceState);
 		}
 	}
@@ -225,9 +234,11 @@ void XInputInterface::SendControllerEvents()
 		
 	for ( int32 ControllerIndex = 0; ControllerIndex < MAX_NUM_XINPUT_CONTROLLERS; ++ControllerIndex )
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Set input scope, there doesn't seem to be a reliable way to differentiate 360 vs Xbox one controllers so use generic name
 		FInputDeviceScope InputScope(this, XInputInterfaceName, ControllerIndex, XInputControllerIdentifier);
-
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		
 		FControllerState& ControllerState = ControllerStates[ControllerIndex];
 
 		const bool bWasConnected = bWereConnected[ControllerIndex];
@@ -297,7 +308,7 @@ void XInputInterface::SendControllerEvents()
 				{
 					MessageHandler->OnControllerAnalog(GamePadKey, PlatformUser, InputDevice, NewAxisValueNormalized);
 
-					UE_LOG(LogXInput, VeryVerbose, TEXT("[%hs] PlatUser: %d DeviceId %d Key: '%s'     Value: %.3f"),
+					UE_LOGF(LogXInput, VeryVerbose, "[%s] PlatUser: %d DeviceId %d Key: '%ls'     Value: %.3f",
 						__func__, PlatformUser.GetInternalId(), InputDevice.GetId(), *GamePadKey.ToString(), NewAxisValueNormalized);
 				}
 				OldAxisValue = NewAxisValue;
@@ -325,14 +336,14 @@ void XInputInterface::SendControllerEvents()
 					{
 						MessageHandler->OnControllerButtonPressed( Buttons[ButtonIndex], PlatformUser, InputDevice, false );
 						
-						UE_LOG(LogXInput, Verbose, TEXT("[%hs] OnControllerButtonPressed PlatUser: %d DeviceId %d Key: '%s' bIsRepeat: false"),
+						UE_LOGF(LogXInput, Verbose, "[%s] OnControllerButtonPressed PlatUser: %d DeviceId %d Key: '%ls' bIsRepeat: false",
 							__func__, PlatformUser.GetInternalId(), InputDevice.GetId(), *Buttons[ButtonIndex].ToString());
 					}
 					else
 					{
 						MessageHandler->OnControllerButtonReleased( Buttons[ButtonIndex], PlatformUser, InputDevice, false );
 						
-						UE_LOG(LogXInput, Verbose, TEXT("[%hs] OnControllerButtonReleased PlatUser: %d DeviceId %d Key: '%s' bIsRepeat: false"),
+						UE_LOGF(LogXInput, Verbose, "[%s] OnControllerButtonReleased PlatUser: %d DeviceId %d Key: '%ls' bIsRepeat: false",
 							__func__, PlatformUser.GetInternalId(), InputDevice.GetId(), *Buttons[ButtonIndex].ToString());
 					}
 
@@ -346,7 +357,7 @@ void XInputInterface::SendControllerEvents()
 				{
 					MessageHandler->OnControllerButtonPressed( Buttons[ButtonIndex], PlatformUser, InputDevice, true );
 					
-					UE_LOG(LogXInput, Verbose, TEXT("[%hs] OnControllerButtonPressed PlatUser: %d DeviceId %d Key: '%s' bIsRepeat: true"),
+					UE_LOGF(LogXInput, Verbose, "[%s] OnControllerButtonPressed PlatUser: %d DeviceId %d Key: '%ls' bIsRepeat: true",
 						__func__, PlatformUser.GetInternalId(), InputDevice.GetId(), *Buttons[ButtonIndex].ToString());
 
 					// set the button's NextRepeatTime to the ButtonRepeatDelay

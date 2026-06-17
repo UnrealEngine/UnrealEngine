@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
-#include "AutoRTFMDefines.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Defines.h"
+#include "AutoRTFM/Testing.h"
 #include "Context.h"
 #include "ContextInlines.h"
 #include "Transaction.h"
@@ -17,7 +17,7 @@
 
 TEST_CASE("Statics.Int")
 {
-	auto GetAndIncrement = []
+	auto GetAndIncrement = [] AUTORTFM_ENABLE
 		{
 			static int Thing = 42;
 			return Thing++;
@@ -38,7 +38,7 @@ TEST_CASE("Statics.Int")
 
 TEST_CASE("Statics.IntAbort")
 {
-	auto GetAndIncrement = []
+	auto GetAndIncrement = [] AUTORTFM_ENABLE
 		{
 			static int Thing = 42;
 			return Thing++;
@@ -67,7 +67,7 @@ struct SomeStruct
 
 TEST_CASE("Statics.Struct")
 {
-	auto GetSlot = []
+	auto GetSlot = [] AUTORTFM_ENABLE
 		{
 			static SomeStruct S;
 			int* const Result = &S.Payload[S.Current];
@@ -94,7 +94,7 @@ TEST_CASE("Statics.Struct")
 
 TEST_CASE("Statics.StructAbort")
 {
-	auto GetSlot = []
+	auto GetSlot = [] AUTORTFM_ENABLE
 		{
 			static SomeStruct S;
 			int* const Result = &S.Payload[S.Current];
@@ -135,7 +135,7 @@ TEST_CASE("Static.IsClosed")
 {
 	SECTION("Normal")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			bool bWasClosedAtConstruction = AutoRTFM::IsClosed();
 		};
@@ -149,7 +149,7 @@ TEST_CASE("Static.IsClosed")
 
 	SECTION("FromGlobal")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			bool bWasClosedAtConstruction = GIsClosed();
 		};
@@ -163,7 +163,7 @@ TEST_CASE("Static.IsClosed")
 
 	SECTION("InNoInlineCall")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			bool bWasClosedAtConstruction = GetIsClosed();
 		};
@@ -177,7 +177,7 @@ TEST_CASE("Static.IsClosed")
 
 	SECTION("InNestedStaticLocalInitializer")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			struct MyInner final
 			{
@@ -202,7 +202,7 @@ TEST_CASE("Static.IsClosed")
 
 	SECTION("InOpenStaticLocalInitializer")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			bool bWasClosedAtConstruction = AutoRTFM::IsClosed();
 		};
@@ -222,7 +222,7 @@ TEST_CASE("Static.IsTransactional")
 {
 	SECTION("Normal")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			bool bWasTransactionalAtConstruction = AutoRTFM::IsTransactional();
 		};
@@ -236,7 +236,7 @@ TEST_CASE("Static.IsTransactional")
 
 	SECTION("FromGlobal")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			bool bWasTransactionalAtConstruction = GIsTransactional();
 		};
@@ -250,7 +250,7 @@ TEST_CASE("Static.IsTransactional")
 
 	SECTION("InNoInlineCall")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			bool bWasTransactionalAtConstruction = GetIsTransactional();
 		};
@@ -264,7 +264,7 @@ TEST_CASE("Static.IsTransactional")
 
 	SECTION("InNestedStaticLocalInitializer")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			struct MyInner final
 			{
@@ -289,7 +289,7 @@ TEST_CASE("Static.IsTransactional")
 
 	SECTION("InOpenStaticLocalInitializer")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			bool bWasTransactionalAtConstruction = AutoRTFM::IsTransactional();
 		};
@@ -303,99 +303,6 @@ TEST_CASE("Static.IsTransactional")
 			});
 		});
 	}
-}
-
-// Test case for SOL-7360
-TEST_CASE("Static.Concurrent")
-{
-	// Helper for inspecting the current transaction's state without changing it.
-	struct FTransactionState
-	{
-		AUTORTFM_INTERNAL static AutoRTFM::FTransaction::EState Get()
-		{
-			return AutoRTFM::FContext::Get()->GetCurrentTransaction()->State();
-		}
-	};
-	
-	// A simple Signal() / Wait() event.
-	class FEvent
-	{
-	public:
-		UE_AUTORTFM_ALWAYS_OPEN void Signal()
-		{
-			{
-				std::unique_lock<std::mutex> Lock{Mutex};
-				Signalled = true;
-			}
-			CondVar.notify_all();
-		}
-
-		UE_AUTORTFM_ALWAYS_OPEN void Wait()
-		{
-			std::unique_lock<std::mutex> Lock{Mutex};
-			CondVar.wait(Lock, [&]{ return Signalled; });
-		}
-	private:
-		std::mutex Mutex;
-		std::condition_variable CondVar;
-		bool Signalled = false;
-	};
-
-	// Signalled just before the TransactionalThread waits on UnblockTransactionThread
-	FEvent TransactionThreadReady;
-	// Signalled when the main thread enters the static initializer for StaticInitFn::MyStatic
-	FEvent UnblockTransactionThread;
-
-	// A lambda function that holds a static local, which is called from the main thread
-	// and then the TransactionalThread.
-	auto StaticInitFn = [&]
-	{
-		// While StaticInitFn is called from both the main thread and the TransactionalThread,
-		// the initializer is only called on the main thread (the first invoker).
-		static bool MyStatic = [&]
-		{
-			// Wait until the TransactionalThread is ready.
-			TransactionThreadReady.Wait();
-			// Unblock the TransactionalThread.
-			UnblockTransactionThread.Signal();
-			// Pause the main thread for a short duration so that the 
-			// TransactionalThread can reach the static initializer guard.
-			std::this_thread::sleep_for(std::chrono::milliseconds(10));
-			return true;
-		}();
-	};
-
-	// A separate thread used to execute a static local initializer under a transaction.
-	std::thread TransactionalThread = std::thread([&]
-	{
-		AutoRTFM::UnreachableIfTransactional();
-		AutoRTFM::Transact([&]
-		{
-			REQUIRE(FTransactionState::Get() == AutoRTFM::FTransaction::EState::ClosedActive);
-			
-			// Signal to the main thread that this thread is about to wait on
-			// UnblockTransactionThread. This attempts to keep the threads
-			// tightly synchronized.
-			TransactionThreadReady.Signal();
-
-			// In order to trigger SOL-7360 we need the code in this block to
-			// execute quickly (within the main thread sleep duration):
-			{
-				// Wait until the main thread is in the static initializer.
-				UnblockTransactionThread.Wait();
-				// While the main thread is in the static initializer, attempt
-				// to lock the static initializer guard on this thread.
-				StaticInitFn();
-			}
-
-			// If SOL-7360 is not fixed, then the transaction state will be incorrect.
-			// (An assert would have likely been hit already too)
-			REQUIRE(FTransactionState::Get() == AutoRTFM::FTransaction::EState::ClosedActive);
-		});
-	});
-
-	StaticInitFn();
-	TransactionalThread.join();
 }
 
 // The following code is a reduced version of the bug which would trigger SOL-7447.

@@ -64,12 +64,6 @@ void UAbilityTask_PlayMontageAndWait::OnMontageBlendedIn(UAnimMontage* Montage)
 	}
 }
 
-void UAbilityTask_PlayMontageAndWait::OnMontageInterrupted()
-{
-	// Call the new function
-	OnGameplayAbilityCancelled();
-}
-
 void UAbilityTask_PlayMontageAndWait::OnGameplayAbilityCancelled()
 {
 	if (StopPlayingMontage() || bAllowInterruptAfterBlendOut)

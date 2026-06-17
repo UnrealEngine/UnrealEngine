@@ -5,7 +5,7 @@
 #include "Internationalization/Text.h"
 #include "Framework/SlateDelegates.h"
 #include "Widgets/SCompoundWidget.h"
-#include "Widgets/SSegmentedProgressBar.h"
+#include "SSegmentedProgressBar.h"
 #include "Widgets/Output/CustomLaunchOutputLogMarshaller.h"
 #include "Model/ProjectLauncherModel.h"
 #include "ILauncherWorker.h"

@@ -24,7 +24,7 @@ public class NoticeControllerTests : ControllerIntegrationTest
 		response.EnsureSuccessStatusCode();
 		List<GetNoticeResponse> notices = await HordeHttpRequest.GetAsync<List<GetNoticeResponse>>(Client, "api/v1/notices");
 		GetNoticeResponse result = notices[0];
-		Assert.AreEqual(result.Message, "Hello, World!");
+		Assert.AreEqual("Hello, World!", result.Message);
 		Assert.IsNull(result.StartTime);
 		Assert.IsNull(result.FinishTime);
 		Assert.IsTrue(result.Active);

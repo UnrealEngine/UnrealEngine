@@ -14,29 +14,6 @@
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 
-namespace UE::DisplayClusterProjection::EasyBlend
-{
-	static inline ID3D12Device2* GetD3D12Device2_RenderThread(FRHICommandList& RHICmdList)
-	{
-		// Always use device 0 for EasyBlend
-		const uint32 DevIndex = 0;
-
-		if (ID3D12Device* D3D12Device = GetID3D12DynamicRHI()->RHIGetDevice(DevIndex))
-		{
-			TRefCountPtr<ID3D12Device2> D3D12Device2 = nullptr;
-			HRESULT Result = D3D12Device->QueryInterface(IID_PPV_ARGS(D3D12Device2.GetInitReference()));
-			if (SUCCEEDED(Result))
-			{
-				return D3D12Device2;
-			}
-
-			UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("Couldn't initialize ID3D12Device2"));
-		}
-
-		return nullptr;
-	}
-};
-
 //------------------------------------------------------------------------------
 // FDisplayClusterProjectionEasyBlendPolicyViewDataDX12
 //------------------------------------------------------------------------------
@@ -90,7 +67,7 @@ bool FDisplayClusterProjectionEasyBlendPolicyViewDataDX12::Initialize(const FDis
 	const EasyBlendSDKError Result = EasyBlendAPI->EasyBlendSDK_Initialize(FileName.Get(), EasyBlendMeshData.Get(), EasyBlendSDK_SDKMODE_DX12, nullptr, nullptr);
 	if (EasyBlendSDK_FAILED(Result))
 	{
-		UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("Couldn't initialize EasyBlend internals from file '%s'"), *InEasyBlendConfiguration.CalibrationFile);
+		UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "Couldn't initialize EasyBlend internals from file '%ls'", *InEasyBlendConfiguration.CalibrationFile);
 		ImplRelease();
 
 		return false;
@@ -102,7 +79,7 @@ bool FDisplayClusterProjectionEasyBlendPolicyViewDataDX12::Initialize(const FDis
 	// Only perspective projection is supported so far
 	if (EasyBlendMeshData->Projection != EasyBlendSDK_PROJECTION_Perspective)
 	{
-		UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("EasyBlend mesh data from file '%s' has projection value %d. Only perspective projection is allowed at this version."), *InEasyBlendConfiguration.CalibrationFile, EasyBlendMeshData->Projection);
+		UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "EasyBlend mesh data from file '%ls' has projection value %d. Only perspective projection is allowed at this version.", *InEasyBlendConfiguration.CalibrationFile, EasyBlendMeshData->Projection);
 		ImplRelease();
 
 		return false;

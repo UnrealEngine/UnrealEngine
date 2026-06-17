@@ -2,60 +2,18 @@
 
 #include "Nodes/Common/BoomArmCameraNode.h"
 
-#include "Core/CameraEvaluationContext.h"
-#include "Core/CameraOperation.h"
-#include "Core/CameraParameterReader.h"
 #include "Core/CameraRigJoints.h"
 #include "Core/CameraValueInterpolator.h"
 #include "Debug/CameraDebugBlock.h"
 #include "Debug/CameraDebugBlockBuilder.h"
 #include "Debug/CameraDebugRenderer.h"
-#include "GameFramework/Pawn.h"
-#include "GameFramework/PlayerController.h"
+#include "Nodes/Input/DrivenControlRotationCameraNode.h"
 #include "Nodes/Input/Input2DCameraNode.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BoomArmCameraNode)
 
 namespace UE::Cameras
 {
-
-class FBoomArmCameraNodeEvaluator : public FCameraNodeEvaluator
-{
-	UE_DECLARE_CAMERA_NODE_EVALUATOR(GAMEPLAYCAMERAS_API, FBoomArmCameraNodeEvaluator)
-
-protected:
-
-	// FCameraNodeEvaluator interface.
-	virtual void OnBuild(const FCameraNodeEvaluatorBuildParams& Params) override;
-	virtual void OnInitialize(const FCameraNodeEvaluatorInitializeParams& Params, FCameraNodeEvaluationResult& OutResult) override;
-	virtual FCameraNodeEvaluatorChildrenView OnGetChildren() override;
-	virtual void OnRun(const FCameraNodeEvaluationParams& Params, FCameraNodeEvaluationResult& OutResult) override;
-	virtual void OnExecuteOperation(const FCameraOperationParams& Params, FCameraOperation& Operation) override;
-
-#if UE_GAMEPLAY_CAMERAS_DEBUG
-	virtual void OnBuildDebugBlocks(const FCameraDebugBlockBuildParams& Params, FCameraDebugBlockBuilder& Builder) override;
-#endif  // UE_GAMEPLAY_CAMERAS_DEBUG
-
-private:
-
-	APlayerController* GetPlayerController(TSharedPtr<const FCameraEvaluationContext> EvaluationContext) const;
-
-private:
-
-	TCameraParameterReader<FVector3d> BoomOffsetReader;
-	FInput2DCameraNodeEvaluator* InputSlotEvaluator = nullptr;
-	
-	TUniquePtr<TCameraValueInterpolator<double>> BoomLengthInterpolator;
-	TCameraParameterReader<double> MaxForwardInterpolationFactorReader;
-	TCameraParameterReader<double> MaxBackwardInterpolationFactorReader;
-	FVector3d LastPivotLocation;
-	double CumulativePull;
-
-#if UE_GAMEPLAY_CAMERAS_DEBUG
-	FVector2d DebugYawPitch;
-	bool bDebugDidClampPull;
-#endif  // UE_GAMEPLAY_CAMERAS_DEBUG
-};
 
 UE_DEFINE_CAMERA_NODE_EVALUATOR(FBoomArmCameraNodeEvaluator)
 
@@ -71,7 +29,15 @@ UE_DEFINE_CAMERA_DEBUG_BLOCK_WITH_FIELDS(FBoomArmCameraDebugBlock)
 void FBoomArmCameraNodeEvaluator::OnBuild(const FCameraNodeEvaluatorBuildParams& Params)
 {
 	const UBoomArmCameraNode* BoomArmNode = GetCameraNodeAs<UBoomArmCameraNode>();
-	InputSlotEvaluator = Params.BuildEvaluatorAs<FInput2DCameraNodeEvaluator>(BoomArmNode->InputSlot);
+	if (BoomArmNode->InputSlot)
+	{
+		InputSlotEvaluator = Params.BuildEvaluatorAs<FInput2DCameraNodeEvaluator>(BoomArmNode->InputSlot);
+	}
+	else
+	{
+		const UDrivenControlRotationCameraNode* PlaceholderInput = NewObject<UDrivenControlRotationCameraNode>();
+		InputSlotEvaluator = Params.BuildEvaluatorAs<FInput2DCameraNodeEvaluator>(PlaceholderInput);
+	}
 	if (BoomArmNode->BoomLengthInterpolator)
 	{
 		BoomLengthInterpolator = BoomArmNode->BoomLengthInterpolator->BuildDoubleInterpolator();
@@ -80,7 +46,7 @@ void FBoomArmCameraNodeEvaluator::OnBuild(const FCameraNodeEvaluatorBuildParams&
 
 void FBoomArmCameraNodeEvaluator::OnInitialize(const FCameraNodeEvaluatorInitializeParams& Params, FCameraNodeEvaluationResult& OutResult)
 {
-	SetNodeEvaluatorFlags(ECameraNodeEvaluatorFlags::SupportsOperations);
+	SetNodeEvaluatorFlags(ECameraNodeEvaluatorFlags::NeedsSerialize);
 
 	const UBoomArmCameraNode* BoomArmNode = GetCameraNodeAs<UBoomArmCameraNode>();
 	BoomOffsetReader.Initialize(BoomArmNode->BoomOffset);
@@ -96,22 +62,27 @@ FCameraNodeEvaluatorChildrenView FBoomArmCameraNodeEvaluator::OnGetChildren()
 	return FCameraNodeEvaluatorChildrenView({ InputSlotEvaluator });
 }
 
-void FBoomArmCameraNodeEvaluator::OnRun(const FCameraNodeEvaluationParams& Params, FCameraNodeEvaluationResult& OutResult)
+FRotator FBoomArmCameraNodeEvaluator::ComputeBoomRotation(const FCameraNodeEvaluationParams& Params, FCameraNodeEvaluationResult& OutResult)
 {
 	FRotator3d BoomRotation = FRotator3d::ZeroRotator;
-	if (InputSlotEvaluator)
+	if (ensure(InputSlotEvaluator))
 	{
 		InputSlotEvaluator->Run(Params, OutResult);
 		const FVector2d YawPitch = InputSlotEvaluator->GetInputValue();
 		BoomRotation = FRotator3d(YawPitch.Y, YawPitch.X, 0);
 	}
-	else if (APlayerController* PlayerController = GetPlayerController(Params.EvaluationContext))
-	{
-		const FRotator3d ControlRotation = PlayerController->GetControlRotation();
-		BoomRotation = ControlRotation;
-	}
+	return BoomRotation;
+}
+
+void FBoomArmCameraNodeEvaluator::OnRun(const FCameraNodeEvaluationParams& Params, FCameraNodeEvaluationResult& OutResult)
+{
+	FRotator3d BoomRotation = ComputeBoomRotation(Params, OutResult);
 
 	const UBoomArmCameraNode* BoomArmNode = GetCameraNodeAs<UBoomArmCameraNode>();
+	if (BoomArmNode->bAdditiveRotation)
+	{
+		BoomRotation = OutResult.CameraPose.GetRotation() + BoomRotation;
+	}
 
 	// Here we want to logically apply transform in this order:
 	//
@@ -209,32 +180,16 @@ void FBoomArmCameraNodeEvaluator::OnRun(const FCameraNodeEvaluationParams& Param
 	OutResult.CameraRigJoints.AddYawPitchJoint(BoomPivot);
 }
 
-void FBoomArmCameraNodeEvaluator::OnExecuteOperation(const FCameraOperationParams& Params, FCameraOperation& Operation)
+void FBoomArmCameraNodeEvaluator::OnSerialize(const FCameraNodeEvaluatorSerializeParams& Params, FArchive& Ar)
 {
-	if (!InputSlotEvaluator)
+	if (BoomLengthInterpolator)
 	{
-		// If we don't have an input slot, we use the pawn rotation directly in OnRun. So let's handle
-		// some operations by affecting that pawn rotation ourselves.
-		if (FYawPitchCameraOperation* Op = Operation.CastOperation<FYawPitchCameraOperation>())
-		{
-			if (APlayerController* PlayerController = GetPlayerController(Params.EvaluationContext))
-			{
-				FRotator3d ControlRotation = PlayerController->GetControlRotation();
-				ControlRotation.Yaw = Op->Yaw.Apply(ControlRotation.Yaw);
-				ControlRotation.Pitch = Op->Pitch.Apply(ControlRotation.Pitch);
-				PlayerController->SetControlRotation(ControlRotation);
-			}
-		}
+		FCameraValueInterpolatorSerializeParams InterpolatorParams;
+		BoomLengthInterpolator->Serialize(InterpolatorParams, Ar);
 	}
-}
 
-APlayerController* FBoomArmCameraNodeEvaluator::GetPlayerController(TSharedPtr<const FCameraEvaluationContext> EvaluationContext) const
-{
-	if (EvaluationContext)
-	{
-		return EvaluationContext->GetPlayerController();
-	}
-	return nullptr;
+	Ar << LastPivotLocation;
+	Ar << CumulativePull;
 }
 
 #if UE_GAMEPLAY_CAMERAS_DEBUG

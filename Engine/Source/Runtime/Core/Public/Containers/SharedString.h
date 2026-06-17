@@ -2,12 +2,14 @@
 
 #pragma once
 
+#include "Async/AtomicRefCount.h"
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
 #include "CoreTypes.h"
 #include "HAL/MemoryBase.h"
 #include "HAL/UnrealMemory.h"
 #include "Misc/CString.h"
+#include "Misc/UEOps.h"
 
 #include <atomic>
 
@@ -15,15 +17,15 @@ namespace UE
 {
 
 /**
-* A reference to an immutable, shared, reference-counted string.
-*
-* Prefer TStringView when there is a clear single point of ownership with a longer lifetime than
-* the references to the string. This type is meant for cases where a shared string does not have
-* an obvious owner or where the lifetime is not easy to manage.
-*
-* The string is stored as a pointer to the start of the null-terminated string which is preceded
-* by a 4-byte reference count and a 4-byte size.
-*/
+ * A reference to an immutable, shared, reference-counted string.
+ *
+ * Prefer TStringView when there is a clear single point of ownership with a longer lifetime than
+ * the references to the string. This type is meant for cases where a shared string does not have
+ * an obvious owner or where the lifetime is not easy to manage.
+ *
+ * The string is stored as a pointer to the start of the null-terminated string which is preceded
+ * by a 4-byte reference count and a 4-byte size.
+ */
 template <typename CharType>
 class TSharedString
 {
@@ -38,9 +40,17 @@ public:
 
 	/** Allocates a copy of the string and constructs this as a reference to it. */
 	[[nodiscard]] TSharedString(TStringView<CharType> String);
+	[[nodiscard]] UE_REWRITE TSharedString(const CharType* String)
+		: TSharedString(TStringView<CharType>(String)) 
+	{
+	}
 
 	/** Allocates a copy of the string and assigns this as a reference to it. */
 	TSharedString& operator=(TStringView<CharType> String);
+	UE_REWRITE TSharedString& operator=(const CharType* String)
+	{ 
+		return operator=(TStringView<CharType>(String)); 
+	}
 
 	inline ~TSharedString()
 	{
@@ -72,8 +82,41 @@ public:
 		return Chars ? Chars : &NullChar;
 	}
 
+	/** Returns the amount of allocated bytes for this TSharedString. */
+	inline SIZE_T GetAllocatedSize() const
+	{
+		return sizeof(int32) + sizeof(int32) + sizeof(CharType) + sizeof(CharType) * Len();
+	}
+
+	/** Returns a TStringView on this TSharedString. */
+	inline TStringView<CharType> ToView() const 
+	{
+		return {operator*(), Len()};
+	}
+
 	/** An empty string provided mainly for returning a reference to an empty TSharedString. */
 	static const TSharedString Empty;
+
+	[[nodiscard]] inline bool UEOpEquals(const TSharedString& Rhs) const
+	{
+		return MakeStringView(*this).Equals(MakeStringView(Rhs), ESearchCase::IgnoreCase);
+	}
+	[[nodiscard]] inline bool UEOpEquals(const CharType* Rhs) const
+	{
+		return MakeStringView(*this).Equals(Rhs, ESearchCase::IgnoreCase);
+	}
+	[[nodiscard]] inline bool UEOpLessThan(const TSharedString& Rhs) const
+	{
+		return MakeStringView(*this).Compare(MakeStringView(Rhs), ESearchCase::IgnoreCase) < 0;
+	}
+	[[nodiscard]] inline bool UEOpLessThan(const CharType* Rhs) const
+	{
+		return MakeStringView(*this).Compare(Rhs, ESearchCase::IgnoreCase) < 0;
+	}
+	[[nodiscard]] inline bool UEOpGreaterThan(const CharType* Rhs) const
+	{
+		return MakeStringView(*this).Compare(Rhs, ESearchCase::IgnoreCase) > 0;
+	}
 
 private:
 	[[nodiscard]] friend constexpr inline const CharType* GetData(const TSharedString String)
@@ -91,22 +134,15 @@ private:
 		return GetTypeHash(MakeStringView(String));
 	}
 
-	[[nodiscard]] friend inline bool operator==(const TSharedString& Lhs, const TSharedString& Rhs)
-	{
-		return MakeStringView(Lhs).Equals(MakeStringView(Rhs), ESearchCase::IgnoreCase);
-	}
-
-	[[nodiscard]] friend inline bool operator<(const TSharedString& Lhs, const TSharedString& Rhs)
-	{
-		return MakeStringView(Lhs).Compare(MakeStringView(Rhs), ESearchCase::IgnoreCase) < 0;
-	}
-
 	static inline void AddRef(CharType* Chars);
 	static inline void Release(CharType* Chars);
 
 	CharType* Chars = nullptr;
 
 	static constexpr inline CharType NullChar{};
+
+	using FRefCountType = Private::TAtomicRefCount<int32, Private::ERefCountIsQueryable::No>;
+	static_assert(sizeof(FRefCountType) == sizeof(int32));
 };
 
 template <typename CharType>
@@ -156,10 +192,10 @@ template <typename CharType>
 	{
 		static_assert(alignof(int32) <= MIN_ALIGNMENT);
 		static_assert(alignof(int32) >= alignof(CharType));
-		static_assert(sizeof(int32) == sizeof(std::atomic<int32>));
 		const SIZE_T Size = sizeof(int32) + sizeof(int32) + sizeof(CharType) + sizeof(CharType) * Length;
 		int32* const Header = static_cast<int32*>(FMemory::Malloc(Size));
-		new((void*)&Header[0]) std::atomic<int32>(1); // Ref Count
+		// RefCount needs to be at the same address as the allocation to make FMemory::Free work as the DeleteFn.
+		new((void*)&Header[0]) FRefCountType(1);
 		new((void*)&Header[1]) int32(Length);
 		Chars = reinterpret_cast<CharType*>(&Header[2]);
 		String.CopyString(Chars, Length);
@@ -180,8 +216,8 @@ void TSharedString<CharType>::AddRef(CharType* const MaybeNullChars)
 	{
 		static_assert(sizeof(int32) == sizeof(std::atomic<int32>));
 		int32* const Header = reinterpret_cast<int32*>(MaybeNullChars) - 2;
-		std::atomic<int32>& RefCount = reinterpret_cast<std::atomic<int32>&>(Header[0]);
-		RefCount.fetch_add(1, std::memory_order_relaxed);
+		FRefCountType& RefCount = reinterpret_cast<FRefCountType&>(Header[0]);
+		RefCount.AddRef<FMemory::Free>();
 	}
 }
 
@@ -192,12 +228,14 @@ void TSharedString<CharType>::Release(CharType* const MaybeNullChars)
 	{
 		static_assert(sizeof(int32) == sizeof(std::atomic<int32>));
 		int32* const Header = reinterpret_cast<int32*>(MaybeNullChars) - 2;
-		std::atomic<int32>& RefCount = reinterpret_cast<std::atomic<int32>&>(Header[0]);
-		if (RefCount.fetch_sub(1, std::memory_order_acq_rel) == 1)
-		{
-			FMemory::Free(Header);
-		}
+		FRefCountType& RefCount = reinterpret_cast<FRefCountType&>(Header[0]);
+		RefCount.Release<FMemory::Free>();
 	}
 }
+
+UE_OPS_NAMESPACE_VISIBLE(FSharedString);
+UE_OPS_NAMESPACE_VISIBLE(FAnsiSharedString);
+UE_OPS_NAMESPACE_VISIBLE(FWideSharedString);
+UE_OPS_NAMESPACE_VISIBLE(FUtf8SharedString);
 
 } // UE

@@ -5,6 +5,8 @@
 #include "DepthMapDiagnosticsResult.h"
 #include "Pipeline/Log.h"
 
+#include "Nodes/FaceTrackerNode.h"
+
 #include "MetaHumanFaceTrackerInterface.h"
 #include "Features/IModularFeatures.h"
 
@@ -15,6 +17,7 @@ FDepthMapDiagnosticsNode::FDepthMapDiagnosticsNode(const FString& InName) : FNod
 	Pins.Add(FPin("UE Image In", EPinDirection::Input, EPinType::UE_Image));
 	Pins.Add(FPin("Contours In", EPinDirection::Input, EPinType::Contours));
 	Pins.Add(FPin("Depth In", EPinDirection::Input, EPinType::Depth));
+	Pins.Add(FPin("Depth Calib In", EPinDirection::Input, EPinType::Calibration, 0, true /* bPassthrough */, true /* bOptional */));
 	Pins.Add(FPin("DepthMap Diagnostics Out", EPinDirection::Output, EPinType::DepthMapDiagnostics));
 }
 
@@ -53,6 +56,36 @@ bool FDepthMapDiagnosticsNode::Start(const TSharedPtr<FPipelineData>& InPipeline
 
 bool FDepthMapDiagnosticsNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 {
+	if (!Pins[3].Address.IsEmpty() && InPipelineData->HasData<FCalibrationDataType>(Pins[3].Address))
+	{
+		if (!Calibrations.ContainsByPredicate([](const FCameraCalibration& InCalib)
+											  {
+												  return InCalib.CameraType == FCameraCalibration::Depth;
+											  }))
+		{
+
+			FCalibrationDataType CalibrationDataType = InPipelineData->GetData<FCalibrationDataType>(Pins[3].Address);
+
+			if (CalibrationDataType.CameraType == FCalibrationDataType::Depth)
+			{
+				Calibrations.Add(FDepthGenerateNode::ConvertCalibrationDataType(CalibrationDataType));
+			}
+			else
+			{
+				InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
+				InPipelineData->SetErrorNodeMessage("Provided calibration must be a depth calibration");
+				return false;
+			}
+
+			if (!Diagnostics->Init(Calibrations))
+			{
+				InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
+				InPipelineData->SetErrorNodeMessage("Failed to initialize depthmap diagnostics");
+				return false;
+			}
+		}
+	}
+
 	const FCameraCalibration* DepthCalibrationPtr = Calibrations.FindByPredicate([](const FCameraCalibration& InCalibration)
 	{
 		return InCalibration.CameraType == FCameraCalibration::Depth;
@@ -87,11 +120,11 @@ bool FDepthMapDiagnosticsNode::Process(const TSharedPtr<FPipelineData>& InPipeli
 		// we don't want the pipeline to fail completely due to a failure in calculating diagnostics, so in this case just create
 		// a default diagnostics result which indicates a failure for that frame and log this as a warning
 		int32 FrameNumber = InPipelineData->GetFrameNumber();
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to calculate depthmap diagnostics for frame %d"), FrameNumber);
+		UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to calculate depthmap diagnostics for frame %d", FrameNumber);
 		OutputDiagnostics.Add(DepthCalibration.CameraId, {});
 	}
 
-	InPipelineData->SetData<TMap<FString, FDepthMapDiagnosticsResult>>(Pins[3], MoveTemp(OutputDiagnostics));
+	InPipelineData->SetData<TMap<FString, FDepthMapDiagnosticsResult>>(Pins[4], MoveTemp(OutputDiagnostics));
 
 	return true;
 }

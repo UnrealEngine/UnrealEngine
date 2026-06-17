@@ -61,11 +61,11 @@ protected:
 
 	/** Inner visualizer color for effectors */
 	UPROPERTY(Config, EditAnywhere, Category="Effector")
-	FLinearColor VisualizerInnerColor = FLinearColor(255, 0, 0, 0.1);
+	FLinearColor VisualizerInnerColor = FLinearColor(255, 0, 0, 0.1f);
 
 	/** Outer visualizer color for effectors */
 	UPROPERTY(Config, EditAnywhere, Category="Effector")
-	FLinearColor VisualizerOuterColor = FLinearColor(0, 0, 255, 0.1);
+	FLinearColor VisualizerOuterColor = FLinearColor(0, 0, 255, 0.1f);
 
 	/** Spawns a default actor attached to the cloner on spawn */
 	UPROPERTY(Config, EditAnywhere, Category="Cloner")

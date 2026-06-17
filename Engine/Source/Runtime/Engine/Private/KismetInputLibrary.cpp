@@ -304,7 +304,9 @@ int32 UKismetInputLibrary::PointerEvent_GetPointerIndex(const FPointerEvent& Inp
 
 int32 UKismetInputLibrary::PointerEvent_GetTouchpadIndex(const FPointerEvent& Input)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return Input.GetTouchpadIndex();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UKismetInputLibrary::PointerEvent_IsTouchEvent(const FPointerEvent& Input)
@@ -320,6 +322,9 @@ ESlateGesture UKismetInputLibrary::PointerEvent_GetGestureType(const FPointerEve
 	static_assert( (int32)EGestureEvent::Swipe == (int32)ESlateGesture::Swipe, "EGestureEvent == ESlateGesture" );
 	static_assert( (int32)EGestureEvent::Rotate == (int32)ESlateGesture::Rotate, "EGestureEvent == ESlateGesture" );
 	static_assert( (int32)EGestureEvent::LongPress == (int32)ESlateGesture::LongPress, "EGestureEvent == ESlateGesture" );
+	static_assert( (int32)EGestureEvent::Pan == (int32)ESlateGesture::Pan, "EGestureEvent == ESlateGesture" );
+	static_assert( (int32)EGestureEvent::Tap == (int32)ESlateGesture::Tap, "EGestureEvent == ESlateGesture" );
+	static_assert( (int32)EGestureEvent::Flick == (int32)ESlateGesture::Flick, "EGestureEvent == ESlateGesture" );
 
 	switch ( Input.GetGestureType() )
 	{
@@ -333,6 +338,12 @@ ESlateGesture UKismetInputLibrary::PointerEvent_GetGestureType(const FPointerEve
 		return ESlateGesture::Rotate;
 	case EGestureEvent::LongPress:
 		return ESlateGesture::LongPress;
+	case EGestureEvent::Pan:
+		return ESlateGesture::Pan;
+	case EGestureEvent::Tap:
+		return ESlateGesture::Tap;
+	case EGestureEvent::Flick:
+		return ESlateGesture::Flick;
 	case EGestureEvent::None:
 	default:
 		return ESlateGesture::None;

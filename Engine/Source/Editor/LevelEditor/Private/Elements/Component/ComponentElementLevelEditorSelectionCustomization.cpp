@@ -92,7 +92,12 @@ FTypedElementHandle FComponentElementLevelEditorSelectionCustomization::GetSelec
 
 void FComponentElementLevelEditorSelectionCustomization::GetNormalizedElements(const TTypedElement<ITypedElementSelectionInterface>& InElementSelectionHandle, FTypedElementListConstRef InSelectionSet, const FTypedElementSelectionNormalizationOptions& InNormalizationOptions, FTypedElementListRef OutNormalizedElements)
 {
-	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandleChecked(InElementSelectionHandle);
+	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InElementSelectionHandle);
+	if (!Component)
+	{
+		UE_LOGF(LogComponentLevelEditorSelection, Warning, "GetNormalizedElements: Failed to resolve component from element handle");
+		return;
+	}
 
 	if (USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
 	{
@@ -135,7 +140,12 @@ void FComponentElementLevelEditorSelectionCustomization::GetNormalizedElements(c
 
 bool FComponentElementLevelEditorSelectionCustomization::CanSelectComponentElement(const TTypedElement<ITypedElementSelectionInterface>& InComponentSelectionHandle, const FTypedElementSelectionOptions& InSelectionOptions) const
 {
-	const UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandleChecked(InComponentSelectionHandle);
+	const UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InComponentSelectionHandle);
+	if (!Component)
+	{
+		UE_LOGF(LogComponentLevelEditorSelection, Warning, "CanSelectComponentElement: Failed to resolve component from element handle");
+		return false;
+	}
 
 	// Bail if global selection is locked
 	return !GEdSelectionLock;
@@ -143,7 +153,12 @@ bool FComponentElementLevelEditorSelectionCustomization::CanSelectComponentEleme
 
 bool FComponentElementLevelEditorSelectionCustomization::CanDeselectComponentElement(const TTypedElement<ITypedElementSelectionInterface>& InComponentSelectionHandle, const FTypedElementSelectionOptions& InSelectionOptions) const
 {
-	const UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandleChecked(InComponentSelectionHandle);
+	const UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InComponentSelectionHandle);
+	if (!Component)
+	{
+		UE_LOGF(LogComponentLevelEditorSelection, Warning, "CanDeselectComponentElement: Failed to resolve component from element handle");
+		return true;
+	}
 
 	// Bail if global selection is locked
 	return !GEdSelectionLock;
@@ -151,14 +166,19 @@ bool FComponentElementLevelEditorSelectionCustomization::CanDeselectComponentEle
 
 bool FComponentElementLevelEditorSelectionCustomization::SelectComponentElement(const TTypedElement<ITypedElementSelectionInterface>& InComponentSelectionHandle, FTypedElementListRef InSelectionSet, const FTypedElementSelectionOptions& InSelectionOptions)
 {
-	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandleChecked(InComponentSelectionHandle);
+	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InComponentSelectionHandle);
+	if (!Component)
+	{
+		UE_LOGF(LogComponentLevelEditorSelection, Warning, "SelectComponentElement: Failed to resolve component from element handle");
+		return false;
+	}
 
 	if (!InComponentSelectionHandle.SelectElement(InSelectionSet, InSelectionOptions))
 	{
 		return false;
 	}
 
-	UE_LOG(LogComponentLevelEditorSelection, Verbose, TEXT("Selected Component: %s (%s)"), *Component->GetPathName(), *Component->GetClass()->GetName());
+	UE_LOGF(LogComponentLevelEditorSelection, Verbose, "Selected Component: %ls (%ls)", *Component->GetPathName(), *Component->GetClass()->GetName());
 	
 	// Make sure the override delegate is bound properly
 	if (USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
@@ -187,14 +207,19 @@ bool FComponentElementLevelEditorSelectionCustomization::SelectComponentElement(
 
 bool FComponentElementLevelEditorSelectionCustomization::DeselectComponentElement(const TTypedElement<ITypedElementSelectionInterface>& InComponentSelectionHandle, FTypedElementListRef InSelectionSet, const FTypedElementSelectionOptions& InSelectionOptions)
 {
-	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandleChecked(InComponentSelectionHandle);
+	UActorComponent* Component = ComponentElementDataUtil::GetComponentFromHandle(InComponentSelectionHandle);
+	if (!Component)
+	{
+		UE_LOGF(LogComponentLevelEditorSelection, Warning, "DeselectComponentElement: Failed to resolve component from element handle");
+		return false;
+	}
 
 	if (!InComponentSelectionHandle.DeselectElement(InSelectionSet, InSelectionOptions))
 	{
 		return false;
 	}
 
-	UE_LOG(LogComponentLevelEditorSelection, Verbose, TEXT("Deselected Component: %s (%s)"), *Component->GetPathName(), *Component->GetClass()->GetName());
+	UE_LOGF(LogComponentLevelEditorSelection, Verbose, "Deselected Component: %ls (%ls)", *Component->GetPathName(), *Component->GetClass()->GetName());
 	
 	// Update the selection visualization
 	if (AActor* ComponentOwner = Component->GetOwner())

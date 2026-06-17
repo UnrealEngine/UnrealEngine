@@ -29,7 +29,7 @@ TMap<EAccessibleWidgetType, FText> FWindowsUIAManager::WidgetTypeToTextMap;
  */
 void EmitPropertyChangedEvent(FWindowsUIAWidgetProvider* Provider, PROPERTYID Property, const FVariant& OldValue, const FVariant& NewValue)
 {
-	UE_LOG(LogAccessibility, VeryVerbose, TEXT("UIA Property Changed: %i"), Property);
+	UE_LOGF(LogAccessibility, VeryVerbose, "UIA Property Changed: %i", Property);
 	UiaRaiseAutomationPropertyChangedEvent(static_cast<IRawElementProviderSimple*>(Provider), Property,
 										   WindowsUIAPropertyGetters::FVariantToWindowsVariant(OldValue),
 										   WindowsUIAPropertyGetters::FVariantToWindowsVariant(NewValue));
@@ -318,9 +318,9 @@ void FWindowsUIAManager::DumpAccessibilityStats() const
 	const SIZE_T SizeOfProviderList = ProviderList.GetAllocatedSize();
 	const SIZE_T CacheSize = NumWidgetProviders * SizeOfWidgetProvider + NumControlProviders * SizeOfControlProvider + SizeOfCachedWidgetProviders + SizeOfProviderList;
 
-	UE_LOG(LogAccessibility, Log, TEXT("Dumping Windows accessibility stats:"));
-	UE_LOG(LogAccessibility, Log, TEXT("Number of Widget Providers: %i"), NumWidgetProviders);
-	UE_LOG(LogAccessibility, Log, TEXT("Number of non-Widget Providers: %i"), NumControlProviders);
+	UE_LOGF(LogAccessibility, Log, "Dumping Windows accessibility stats:");
+	UE_LOGF(LogAccessibility, Log, "Number of Widget Providers: %i", NumWidgetProviders);
+	UE_LOGF(LogAccessibility, Log, "Number of non-Widget Providers: %i", NumControlProviders);
 	UE_LOG(LogAccessibility, Log, TEXT("Size of FWindowsUIAWidgetProvider: %" SIZE_T_FMT), SizeOfWidgetProvider);
 	UE_LOG(LogAccessibility, Log, TEXT("Size of FWindowsUIAControlProvider: %" SIZE_T_FMT), SizeOfControlProvider);
 	UE_LOG(LogAccessibility, Log, TEXT("Size of WidgetProvider* map: %" SIZE_T_FMT), SizeOfCachedWidgetProviders);

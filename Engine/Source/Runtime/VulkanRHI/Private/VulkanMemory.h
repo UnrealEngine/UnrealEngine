@@ -130,11 +130,6 @@ extern int32 GVulkanUseBufferBinning;
 
 namespace VulkanRHI
 {
-	enum
-	{
-		NUM_FRAMES_TO_WAIT_BEFORE_RELEASING_TO_OS = 3,
-	};
-
 	enum EVulkanAllocationType : uint8 {
 		EVulkanAllocationEmpty,
 		EVulkanAllocationPooledBuffer,
@@ -287,7 +282,7 @@ namespace VulkanRHI
 	class FDeviceMemoryManager
 	{
 		TMap<FDeviceMemoryBlockKey, FDeviceMemoryBlock> Allocations;
-		void UpdateMemoryProperties();
+		FRHIMemoryStats MemoryStats;
 	public:
 		FDeviceMemoryManager();
 		~FDeviceMemoryManager();
@@ -331,6 +326,9 @@ namespace VulkanRHI
 		uint64 GetTotalMemory(bool bGPU) const;
 		VkDeviceSize GetBaseHeapSize(uint32 HeapIndex) const;
 		uint32 GetHeapIndex(uint32 MemoryTypeIndex);
+
+		void UpdateMemoryProperties();
+		FRHIMemoryStats GetRHIMemoryStats() const { return MemoryStats; }
 
 	protected:
 		void FreeInternal(FDeviceMemoryAllocation* Allocation);
@@ -436,11 +434,12 @@ namespace VulkanRHI
 		uint32 AllocationIndex = 0;
 		uint16 AllocatorIndex = 0;
 		EVulkanAllocationMetaType MetaType = EVulkanAllocationMetaUnknown;
-		uint8 Type : 6;
+		uint8 Type : 5;
 		uint8 bHasOwnership : 1;
 		uint8 bTransient : 1;
+		uint8 bTempBlockAllocator : 1;
 
-		static_assert(EVulkanAllocationSize < 128, "Not enough bits to hold EVulkanAllocationType");
+		static_assert(EVulkanAllocationSize < 32, "Not enough bits to hold EVulkanAllocationType");
 		inline EVulkanAllocationType GetType() const
 		{
 			return (EVulkanAllocationType)Type;
@@ -458,6 +457,7 @@ namespace VulkanRHI
 		uint32 GetBufferAlignment(FVulkanDevice* Device) const;
 		VkDeviceMemory GetDeviceMemoryHandle(FVulkanDevice* Device) const;
 		FVulkanSubresourceAllocator* GetSubresourceAllocator(FVulkanDevice* Device) const;
+		VkMemoryPropertyFlags GetMemoryPropertyFlags(FVulkanDevice* Device) const;
 		void BindBuffer(FVulkanDevice* Device, VkBuffer Buffer);
 		void BindImage(FVulkanDevice* Device, VkImage Image);
 	};
@@ -520,12 +520,12 @@ namespace VulkanRHI
 		bool TryAllocate2(FVulkanAllocation& OutAllocation, FVulkanEvictable* Owner, uint32 InSize, uint32 InAlignment, EVulkanAllocationMetaType InMetaType, const char* File, uint32 Line);
 		void Free(FVulkanAllocation& Allocation);
 
-		inline uint32 GetAlignment() const
+		uint32 GetAlignment() const
 		{
 			return Alignment;
 		}
 
-		inline void* GetMappedPointer()
+		void* GetMappedPointer()
 		{
 			return MemoryAllocation->GetMappedPointer();
 		}
@@ -535,7 +535,12 @@ namespace VulkanRHI
 		uint32 GetMaxSize() const { return MaxSize; }
 		uint32 GetUsedSize() const { return UsedSize; }
 
-		inline uint32 GetHandleId() const
+		uint32 GetMemoryTypeIndex() const
+		{
+			return MemoryTypeIndex;
+		}
+
+		uint32 GetHandleId() const
 		{
 			return BufferId;
 		}
@@ -548,16 +553,18 @@ namespace VulkanRHI
 		TArrayView<uint32> GetMemoryUsed();
 		uint32 GetNumSubAllocations();
 
-		uint8 GetSubresourceAllocatorFlags()
+		uint8 GetSubresourceAllocatorFlags() const
 		{
 			return SubresourceAllocatorFlags;
 		}
-		uint32 GetId()
+		uint32 GetId() const
 		{
 			return BufferId;
 		}
-		bool GetIsDefragging() { return bIsDefragging; }
-
+		bool GetIsDefragging() const
+		{
+			return bIsDefragging;
+		}
 
 	protected:
 		void SetIsDefragging(bool bInIsDefragging){ bIsDefragging = bInIsDefragging; }
@@ -573,7 +580,7 @@ namespace VulkanRHI
 
 		EVulkanAllocationType Type;
 		FMemoryManager* Owner;
-		uint32 MemoryTypeIndex;
+		const uint32 MemoryTypeIndex;
 		VkMemoryPropertyFlags MemoryPropertyFlags;
 		FDeviceMemoryAllocation* MemoryAllocation;
 		uint32 MaxSize;
@@ -662,7 +669,7 @@ namespace VulkanRHI
 		TArray<FVulkanPageSizeBucket, TFixedAllocator<MAX_BUCKETS> > PageSizeBuckets;
 		uint32 GetPageSize();
 		FMemoryManager* Owner;
-		uint16 MemoryTypeIndex;
+		const uint16 MemoryTypeIndex;
 		const uint16 HeapIndex;
 
 		bool bIsHostCachedSupported;
@@ -706,9 +713,10 @@ namespace VulkanRHI
 		Dedicated    = 0x0008,	  // Will not share a memory block with other resources
 		External     = 0x0010,    // To be used with VK_KHR_external_memory
 		Memoryless   = 0x0020,	  // Will use LAZILY_ALLOCATED
+		Protected    = 0x0040,	  // Will use PROTECTED
 
-		NoError      = 0x0040,    // OOM is not fatal, return an invalid allocation
-		AutoBind     = 0x0080,	  // Will automatically bind the allocation to the supplied VkBuffer/VkImage, avoids an extra lock to bind separately
+		NoError      = 0x0080,    // OOM is not fatal, return an invalid allocation
+		AutoBind     = 0x0100,	  // Will automatically bind the allocation to the supplied VkBuffer/VkImage, avoids an extra lock to bind separately
 	};
 	ENUM_CLASS_FLAGS(EVulkanAllocationFlags);
 
@@ -741,7 +749,7 @@ namespace VulkanRHI
 		// Legacy calls
 		bool AllocateBufferPooled(FVulkanAllocation& Allocation, FVulkanEvictable* AllocationOwner, uint32 Size, uint32 MinAlignment, VkBufferUsageFlags BufferUsageFlags, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, const char* File, uint32 Line);
 		bool AllocateImageMemory(FVulkanAllocation& Allocation, FVulkanEvictable* AllocationOwner, const VkMemoryRequirements& MemoryReqs, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line);
-		bool AllocateDedicatedImageMemory(FVulkanAllocation& Allocation, FVulkanEvictable* AllocationOwner, VkImage Image, const VkMemoryRequirements& MemoryReqs, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line);
+		bool AllocateDedicatedImageMemory(FVulkanAllocation& Allocation, FVulkanEvictable* AllocationOwner, VkImage Image, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, bool bForceDedicatedAllocation, const char* File, uint32 Line);
 	private:
 		bool AllocateBufferMemory(FVulkanAllocation& Allocation, FVulkanEvictable* AllocationOwner, const VkMemoryRequirements& MemoryReqs, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, bool bForceSeparateAllocation, const char* File, uint32 Line);
 
@@ -873,7 +881,7 @@ namespace VulkanRHI
 		void ProcessPendingUBFrees(bool bForce);
 	};
 
-	class FStagingBuffer : public FThreadSafeRefCountedObject
+	class FStagingBuffer : public FRefCountedObject
 	{
 	public:
 		FStagingBuffer(FVulkanDevice* InDevice);
@@ -963,6 +971,7 @@ namespace VulkanRHI
 
 			// Used by owners to suballocate
 			TArray<FVulkanSyncPointRef> SyncPoints;
+			std::atomic<uint32> References = 0;
 			std::atomic<uint32> CurrentOffset = 0;
 		};
 
@@ -976,14 +985,21 @@ namespace VulkanRHI
 		virtual ~FTempBlockAllocator();
 
 		uint8* Alloc(uint32 InSize, FVulkanContextCommon& Context, VkDescriptorBufferBindingInfoEXT& OutBindingInfo, VkDeviceSize& OutOffset);
-		uint8* Alloc(uint32 InSize, uint32 InAlignment, FVulkanContextCommon& Context, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo = nullptr);
+		uint8* Alloc(uint32 InSize, uint32 InAlignment, FVulkanContextCommon* Context, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo = nullptr);
 		uint8* Alloc(uint32 InSize, FVulkanContextCommon& Context, VkStridedDeviceAddressRegionKHR* OutStridedDeviceAddressRegion);
+
+		uint8* Alloc(uint32 InSize, uint32 InAlignment, FVulkanContextCommon& Context, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo = nullptr)
+		{
+			return Alloc(InSize, InAlignment, &Context, OutAllocation, OutDescriptorAddressInfo);
+		}
+
+		void FreeReference(const FVulkanAllocation& InAllocation);
 
 		void UpdateBlocks();
 
 	protected:
 		FTempMemoryBlock* AllocBlock();
-		FInternalAlloc InternalAlloc(uint32 InSize, FVulkanContextCommon& Context);
+		FInternalAlloc InternalAlloc(uint32 InSize, FVulkanContextCommon* Context);
 
 		FVulkanDevice& Device;
 

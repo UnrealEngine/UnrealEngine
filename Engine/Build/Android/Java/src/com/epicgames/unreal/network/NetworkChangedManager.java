@@ -2,14 +2,10 @@
 
 package com.epicgames.unreal.network;
 
-import android.annotation.TargetApi;
 import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
-import android.net.NetworkInfo;
-import android.net.NetworkRequest;
-import android.os.Build;
 import android.os.Handler;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -21,9 +17,7 @@ import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
 import java.net.URL;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -47,7 +41,7 @@ public final class NetworkChangedManager implements NetworkConnectivityClient {
 
 	private static NetworkChangedManager instance;
 	@NonNull
-	public static synchronized NetworkConnectivityClient getInstance() {
+	public static synchronized NetworkChangedManager getInstance() {
 		if (instance == null) {
 			instance = new NetworkChangedManager();
 		}
@@ -60,12 +54,14 @@ public final class NetworkChangedManager implements NetworkConnectivityClient {
 	private ConnectivityManager connectivityManager;
 
 	@NonNull
-	private Set<WeakReference<Listener>> networkChangedListeners = new HashSet<>();
+	private final CopyOnWriteArrayList<WeakReference<Listener>> networkChangedListeners = new CopyOnWriteArrayList<>();
 
 	/*
 	 * Data
 	 */
-	private Set<String> networks = new HashSet<>();
+	private boolean isNetworkAvailable;
+	private boolean isNetworkMetered;
+	private boolean isNetworkBlocked;
 	@Nullable
 	private ConnectivityState currentState = null;
 	@Nullable
@@ -82,80 +78,53 @@ public final class NetworkChangedManager implements NetworkConnectivityClient {
 
 	@Override
 	public void initNetworkCallback(@NonNull Context context) {
-		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-			// unsupported before Lollipop
-			return;
-		}
-
 		connectivityManager = (ConnectivityManager) context.getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
 		if (connectivityManager == null) {
 			Log.error("Unable to start connectivityManager");
 			return;
 		}
-		NetworkRequest.Builder builder = new NetworkRequest.Builder();
-		builder.addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
-		builder.addTransportType(NetworkCapabilities.TRANSPORT_WIFI);
-		builder.addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET);
-		builder.addTransportType(NetworkCapabilities.TRANSPORT_VPN);
-		builder.addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR);
-		builder.addTransportType(NetworkCapabilities.TRANSPORT_BLUETOOTH);
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-			builder.addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
-		}
-		connectivityManager.registerNetworkCallback(builder.build(), connectivityListener);
+		connectivityManager.registerDefaultNetworkCallback(connectivityListener);
 	}
 
-	@TargetApi(Build.VERSION_CODES.LOLLIPOP)
 	private ConnectivityManager.NetworkCallback connectivityListener = new ConnectivityManager.NetworkCallback() {
 		@Override
-		public void onAvailable(Network network) {
-			networks.add(network.toString());
-			Log.verbose("Network Available: " + network.toString());
-			checkNetworkConnectivity();
-		}
-
-		@Override
 		public void onLost(Network network) {
-			networks.remove(network.toString());
+			isNetworkAvailable = false;
 			Log.verbose("Network Lost callback: " + network.toString());
-
-			if (networks.isEmpty()) {
-				Log.verbose("All Networks Lost");
-			} else {
-				Log.verbose("Not All Networks Lost");
-			}
 			checkNetworkConnectivity();
 		}
 
 		@Override
 		public void onCapabilitiesChanged(Network network, NetworkCapabilities networkCapabilities) {
-			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-					&& !networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+			if (!networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+				isNetworkAvailable = false;
 				Log.verbose("Network Capabilities changed, doesn't have validated net_capability");
-				networks.remove(network.toString());
-			} else if (!networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-				Log.verbose("Network Capabilities changed, has Internet: " + false);
-				networks.remove(network.toString());
 			} else {
-				Log.verbose("Network Capabilities changed, has Internet: " + true);
-				networks.add(network.toString());
+				isNetworkAvailable = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+				Log.verbose("Network Capabilities changed, has Internet: " + isNetworkAvailable);
 			}
 			checkNetworkConnectivity();
 		}
-	};
 
-	private Runnable retryRunnable = new Runnable() {
 		@Override
-		public void run() {
-			Log.verbose("Attempting to check for network connectivity again.");
-			retryCount++;
-			retryScheduled = false;
+		public void onBlockedStatusChanged(@NonNull Network network, boolean blocked)
+		{
+			isNetworkBlocked = blocked;
+			Log.verbose("Network Blocked Status changed, Blocked: " + isNetworkBlocked);
 			checkNetworkConnectivity();
 		}
 	};
 
+	private Runnable retryRunnable = () ->
+	{
+		Log.verbose("Attempting to check for network connectivity again.");
+		retryCount++;
+		retryScheduled = false;
+		checkNetworkConnectivity();
+	};
+
 	private void scheduleRetry() {
-		if (networkChangedListeners.size() == 0) {
+		if (networkChangedListeners.isEmpty()) {
 			Log.verbose("No listeners so not retrying. When a listener is added the connection will be checked.");
 			return;
 		}
@@ -183,7 +152,8 @@ public final class NetworkChangedManager implements NetworkConnectivityClient {
 
 	private void setNetworkState(ConnectivityState state) {
         NetworkTransportType updatedNetworkTransportType = calculateNetworkTransport(connectivityManager);
-        if (currentState == state && currentNetworkTransport == updatedNetworkTransportType) {
+		boolean updateIsNetworkMetered = connectivityManager.isActiveNetworkMetered();
+        if (currentState == state && currentNetworkTransport == updatedNetworkTransportType && isNetworkMetered == updateIsNetworkMetered) {
 			Log.verbose("Connectivity hasn't changed. Current state: " + currentState);
 			if (currentState != ConnectivityState.CONNECTION_AVAILABLE) {
 				scheduleRetry();
@@ -192,7 +162,8 @@ public final class NetworkChangedManager implements NetworkConnectivityClient {
 		}
 		currentState = state;
         currentNetworkTransport = updatedNetworkTransportType;
-		fireNetworkChangeListeners(state, currentNetworkTransport);
+		isNetworkMetered = updateIsNetworkMetered;
+		fireNetworkChangeListeners(state, currentNetworkTransport, isNetworkMetered);
 		Log.verbose("Network connectivity changed. New connectivity state: " + state);
 
 		if (currentState != ConnectivityState.CONNECTION_AVAILABLE) {
@@ -218,88 +189,74 @@ public final class NetworkChangedManager implements NetworkConnectivityClient {
 
 		networkCheckInProgress = true;
 		final ExecutorService executor = Executors.newSingleThreadExecutor();
-		final Runnable timeoutRunnable = new Runnable() {
-			@Override
-			public void run() {
-				Log.verbose("Unable to connect to: " + getCurrentHostResolutionAddress());
-				networkCheckInProgress = false;
-				executor.shutdownNow();
+		final Runnable timeoutRunnable = () ->
+		{
+			Log.verbose("Unable to connect to: " + getCurrentHostResolutionAddress());
+			networkCheckInProgress = false;
+			executor.shutdownNow();
+			setNetworkState(ConnectivityState.NO_CONNECTION);
+			scheduleRetry();
+		};
+		internalScheduler.postDelayed(timeoutRunnable, HOSTNAME_RESOLUTION_TIMEOUT_MS * HOST_RESOLUTION_ADDRESSES.length + 100);
+		executor.execute(() ->
+		{
+			android.net.TrafficStats.setThreadStatsTag(1);
+			HttpURLConnection urlConnection = null;
+			boolean connectedSuccessfully = false;
+			// Attempt to connect to any of the hostnames. If any succeed we are connected to
+			// the internet.
+			for (int i = 0; i < HOST_RESOLUTION_ADDRESSES.length; i++) {
+				try {
+					Log.verbose("Verifying internet connection with host: " + getCurrentHostResolutionAddress());
+					URL url = new URL(getCurrentHostResolutionAddress());
+					urlConnection = (HttpURLConnection) url.openConnection();
+					urlConnection.setUseCaches(false);
+					urlConnection.setRequestMethod("HEAD");
+					urlConnection.setConnectTimeout((int) HOSTNAME_RESOLUTION_TIMEOUT_MS);
+					urlConnection.setReadTimeout((int) HOSTNAME_RESOLUTION_TIMEOUT_MS);
+					urlConnection.getInputStream().close();
+					connectedSuccessfully = true;
+					break;
+				} catch (MalformedURLException e) {
+					Log.error("Malformed URL, this should never happen. Please fix, url: " + getCurrentHostResolutionAddress());
+				} catch (IOException e) {
+					Log.verbose("Unable to connect to: " + getCurrentHostResolutionAddress());
+				} catch (Exception e) {
+					Log.verbose("Unable to connect to: " + getCurrentHostResolutionAddress() + ", exception: " + e.toString());
+				} finally {
+					if (urlConnection != null) {
+						urlConnection.disconnect();
+					}
+					if (!connectedSuccessfully) {
+						/*
+						 * Move to the next resolution address.
+						 * When we try again we should do it with the next available URL. For
+						 * some reason on some networks we've had issues with
+						 * https://example.com so using https://google.com and others will give
+						 * us more redundancy
+						 */
+						nextHostResolutionAddress();
+					}
+				}
+			}
+
+			internalScheduler.removeCallbacks(timeoutRunnable);
+			networkCheckInProgress = false;
+			if (connectedSuccessfully) {
+				setNetworkState(ConnectivityState.CONNECTION_AVAILABLE);
+			} else {
 				setNetworkState(ConnectivityState.NO_CONNECTION);
 				scheduleRetry();
 			}
-		};
-		internalScheduler.postDelayed(timeoutRunnable, HOSTNAME_RESOLUTION_TIMEOUT_MS * HOST_RESOLUTION_ADDRESSES.length + 100);
-		executor.execute(new Runnable() {
-			@Override
-			public void run() {
-				android.net.TrafficStats.setThreadStatsTag(1);
-				HttpURLConnection urlConnection = null;
-				boolean connectedSuccessfully = false;
-				// Attempt to connect to any of the hostnames. If any succeed we are connected to
-				// the internet.
-				for (int i = 0; i < HOST_RESOLUTION_ADDRESSES.length; i++) {
-					try {
-						Log.verbose("Verifying internet connection with host: " + getCurrentHostResolutionAddress());
-						URL url = new URL(getCurrentHostResolutionAddress());
-						urlConnection = (HttpURLConnection) url.openConnection();
-						urlConnection.setUseCaches(false);
-						urlConnection.setRequestMethod("HEAD");
-						urlConnection.setConnectTimeout((int) HOSTNAME_RESOLUTION_TIMEOUT_MS);
-						urlConnection.setReadTimeout((int) HOSTNAME_RESOLUTION_TIMEOUT_MS);
-						urlConnection.getInputStream().close();
-						connectedSuccessfully = true;
-						break;
-					} catch (MalformedURLException e) {
-						Log.error("Malformed URL, this should never happen. Please fix, url: " + getCurrentHostResolutionAddress());
-					} catch (IOException e) {
-						Log.verbose("Unable to connect to: " + getCurrentHostResolutionAddress());
-					} catch (Exception e) {
-						Log.verbose("Unable to connect to: " + getCurrentHostResolutionAddress() + ", exception: " + e.toString());
-					} finally {
-						if (urlConnection != null) {
-							urlConnection.disconnect();
-						}
-						if (!connectedSuccessfully) {
-							/*
-							 * Move to the next resolution address.
-							 * When we try again we should do it with the next available URL. For
-							 * some reason on some networks we've had issues with
-							 * https://example.com so using https://google.com and others will give
-							 * us more redundancy
-							 */
-							nextHostResolutionAddress();
-						}
-					}
-				}
+			Log.verbose("Full network check complete. State: " + currentState);
 
-				internalScheduler.removeCallbacks(timeoutRunnable);
-				networkCheckInProgress = false;
-				if (connectedSuccessfully) {
-					setNetworkState(ConnectivityState.CONNECTION_AVAILABLE);
-				} else {
-					setNetworkState(ConnectivityState.NO_CONNECTION);
-					scheduleRetry();
-				}
-				Log.verbose("Full network check complete. State: " + currentState);
-
-				executor.shutdownNow();
-			}
+			executor.shutdownNow();
 		});
 	}
 
 	@NonNull
 	private ConnectivityState calculateNetworkConnectivityNaively() {
-		if (networks.isEmpty() || connectivityManager == null) {
-			return ConnectivityState.NO_CONNECTION;
-		} else {
-			NetworkInfo activeNetworkInfo = connectivityManager.getActiveNetworkInfo();
-
-			if (activeNetworkInfo != null && activeNetworkInfo.isAvailable() && activeNetworkInfo.isConnected()) {
-				return ConnectivityState.CONNECTION_AVAILABLE;
-			} else {
-				return ConnectivityState.NO_CONNECTION;
-			}
-		}
+		return isNetworkAvailable && !isNetworkBlocked ? ConnectivityState.CONNECTION_AVAILABLE : ConnectivityState.NO_CONNECTION;
 	}
 
 	private String getCurrentHostResolutionAddress() {
@@ -321,11 +278,6 @@ public final class NetworkChangedManager implements NetworkConnectivityClient {
 
 	@Override
 	public boolean addListener(Listener listener, boolean fireImmediately) {
-		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-			// unsupported before Lollipop
-			return false;
-		}
-
 		for (WeakReference<Listener> currentListener : networkChangedListeners) {
 			if (currentListener.get() == listener) {
 				return false;
@@ -341,64 +293,69 @@ public final class NetworkChangedManager implements NetworkConnectivityClient {
 		}
 		// Current state will never be null after calling checkNetworkConnectivity
 		if (fireImmediately && currentState != null) {
-			fireNetworkChangeListenerInternal(listener, currentState, currentNetworkTransport);
+			fireNetworkChangeListenerInternal(listener, currentState, currentNetworkTransport, isNetworkMetered);
 		}
 		return true;
 	}
 
 	@Override
 	public boolean removeListener(Listener listener) {
-		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-			// unsupported before Lollipop
+		if (!networkChangedListeners.removeIf(reference ->
+			{
+				Listener item = reference.get();
+				return item == listener || item == null;
+			}))
+		{
 			return false;
 		}
 
-		Iterator<WeakReference<Listener>> changeListenersIterator = networkChangedListeners.iterator();
-		while (changeListenersIterator.hasNext()) {
-			WeakReference<Listener> currentListener = changeListenersIterator.next();
-			if (currentListener.get() == listener) {
-				changeListenersIterator.remove();
-				return true;
-			}
-		}
-		/*
-		 * If there are no listeners, clear any retries. When a listener is added we'll check the
-		 * connection again.
-		 */
-		if (networkChangedListeners.size() == 0) {
+		if (networkChangedListeners.isEmpty())
+		{
 			clearRetry();
 		}
-		return false;
+
+		return true;
 	}
 
-	private void fireNetworkChangeListeners(ConnectivityState state, NetworkTransportType networkTransportType) {
+	private void fireNetworkChangeListeners(ConnectivityState state, NetworkTransportType networkTransportType, boolean isNetworkMetered) {
 		// can be called from callbacks that should return quickly
 		final ExecutorService executor = Executors.newSingleThreadExecutor();
-		executor.execute(new Runnable() {
-			@Override
-			public void run() {
-				Iterator<WeakReference<Listener>> changeListenersIterator = networkChangedListeners.iterator();
-				while (changeListenersIterator.hasNext()) {
-					WeakReference<Listener> listenerWeakReference = changeListenersIterator.next();
-					Listener listener = listenerWeakReference.get();
-					if (listener == null) {
-						changeListenersIterator.remove();
-					} else {
-						fireNetworkChangeListenerInternal(listener, state, networkTransportType);
-					}
+		executor.execute(() ->
+		{
+			boolean needsCleanup = false;
+
+			for (WeakReference<Listener> reference : networkChangedListeners)
+			{
+				Listener listener = reference.get();
+				if (listener == null)
+				{
+					needsCleanup = true;
 				}
-				executor.shutdownNow();
+				else
+				{
+					fireNetworkChangeListenerInternal(listener, state, networkTransportType, isNetworkMetered);
+				}
 			}
+
+			if (needsCleanup)
+			{
+				if (networkChangedListeners.removeIf(reference -> reference.get() == null) && networkChangedListeners.isEmpty())
+				{
+					clearRetry();
+				}
+			}
+
+			executor.shutdownNow();
 		});
 	}
 
-	private void fireNetworkChangeListenerInternal(Listener listener, ConnectivityState state, NetworkTransportType networkTransportType) {
+	private void fireNetworkChangeListenerInternal(Listener listener, ConnectivityState state, NetworkTransportType networkTransportType, boolean isNetworkMetered) {
 		switch (state) {
 			case NO_CONNECTION:
 				listener.onNetworkLost();
 				break;
 			case CONNECTION_AVAILABLE:
-				listener.onNetworkAvailable(networkTransportType);
+				listener.onNetworkAvailable(networkTransportType, isNetworkMetered);
 				break;
 		}
 	}
@@ -408,56 +365,34 @@ public final class NetworkChangedManager implements NetworkConnectivityClient {
 	{
 		return calculateNetworkTransport(connectivityManager);
 	}
-	
+
 	@Override
 	public void checkConnectivity() {
 		checkNetworkConnectivity();
 	}
 
     private NetworkTransportType calculateNetworkTransport(@NonNull ConnectivityManager connectivityManager) {
-       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-           NetworkInfo networkInfo = connectivityManager.getActiveNetworkInfo();
-           if (networkInfo == null) {
-               return NetworkTransportType.UNKNOWN;
-           }
+		Network activeNetwork = connectivityManager.getActiveNetwork();
+		if (activeNetwork == null) {
+			return NetworkTransportType.UNKNOWN;
+		}
+		NetworkCapabilities capabilities = connectivityManager.getNetworkCapabilities(activeNetwork);
+		if (capabilities == null) {
+			return NetworkTransportType.UNKNOWN;
+		}
 
-           switch (networkInfo.getType()) {
-               case ConnectivityManager.TYPE_WIFI:
-                   return NetworkTransportType.WIFI;
-               case ConnectivityManager.TYPE_MOBILE:
-                   return NetworkTransportType.CELLULAR;
-               case ConnectivityManager.TYPE_ETHERNET:
-                   return NetworkTransportType.ETHERNET;
-               case ConnectivityManager.TYPE_BLUETOOTH:
-                   return NetworkTransportType.BLUETOOTH;
-               case ConnectivityManager.TYPE_VPN:
-                   return NetworkTransportType.VPN;
-               default:
-                   return NetworkTransportType.UNKNOWN;
-           }
-       } else {
-           Network activeNetwork = connectivityManager.getActiveNetwork();
-           if (activeNetwork == null) {
-               return NetworkTransportType.UNKNOWN;
-           }
-           NetworkCapabilities capabilities = connectivityManager.getNetworkCapabilities(activeNetwork);
-           if (capabilities == null) {
-               return NetworkTransportType.UNKNOWN;
-           }
-
-           if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-               return NetworkTransportType.WIFI;
-           } else if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
-               return NetworkTransportType.CELLULAR;
-           } else if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
-               return NetworkTransportType.ETHERNET;
-           } else if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH)) {
-               return NetworkTransportType.BLUETOOTH;
-           } else if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-               return NetworkTransportType.VPN;
-           } else {
-               return NetworkTransportType.UNKNOWN;
-           }
-       }
-   }
+		if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+			return NetworkTransportType.WIFI;
+		} else if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+			return NetworkTransportType.CELLULAR;
+		} else if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
+			return NetworkTransportType.ETHERNET;
+		} else if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH)) {
+			return NetworkTransportType.BLUETOOTH;
+		} else if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+			return NetworkTransportType.VPN;
+		} else {
+			return NetworkTransportType.UNKNOWN;
+		}
+	}
 }

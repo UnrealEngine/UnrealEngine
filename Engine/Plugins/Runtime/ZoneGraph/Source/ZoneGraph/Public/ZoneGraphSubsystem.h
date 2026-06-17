@@ -5,7 +5,7 @@
 #include "ZoneGraphTypes.h"
 #include "ZoneGraphData.h"
 #include "Subsystems/WorldSubsystem.h"
-#include "MassExternalSubsystemTraits.h"
+#include "Mass/ExternalSubsystemTraits.h"
 #if WITH_EDITOR
 #include "ZoneGraphBuilder.h"
 #endif

@@ -3,39 +3,16 @@
 
 #include "Async/ParallelFor.h"
 #include "AudioInsightsModule.h"
+#include "Cache/AudioInsightsCacheManager.h"
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
 
-#if WITH_EDITOR
-#include "Cache/AudioInsightsCacheManager.h"
-#else
+#if !WITH_EDITOR
 #include "Common/PagedArray.h"
-#endif // WITH_EDITOR
+#endif // !WITH_EDITOR
 
 namespace UE::Audio::Insights
 {
-	namespace FVirtualLoopTraceProviderPrivate
-	{
-#if !WITH_EDITOR
-		template<typename T>
-		const T* FindClosestMessageToTimestamp(const TraceServices::TPagedArray<T>& InCachedMessages, const double InTimeMarker, const uint32 InPlayOrder)
-		{
-			const int32 ClosestMessageToTimeStampIndex = TraceServices::PagedArrayAlgo::BinarySearchClosestBy(InCachedMessages, InTimeMarker, [](const T& Msg) { return Msg.Timestamp; });
-
-			// Iterate backwards from TimeMarker until we find the matching PlayOrder
-			for (auto It = InCachedMessages.GetIteratorFromItem(ClosestMessageToTimeStampIndex); It; --It)
-			{
-				if (It->PlayOrder == InPlayOrder)
-				{
-					return &(*It);
-				}
-			}
-
-			return nullptr;
-		}
-#endif // !WITH_EDITOR
-	}
-
 	FName FVirtualLoopTraceProvider::GetName_Static()
 	{
 		return "AudioVirtualLoopProvider";
@@ -43,13 +20,6 @@ namespace UE::Audio::Insights
 
 	void FVirtualLoopTraceProvider::OnTimingViewTimeMarkerChanged(double TimeMarker)
 	{
-#if !WITH_EDITOR
-		if (!SessionCachedMessages.IsValid())
-		{
-			return;
-		}
-#endif // !WITH_EDITOR
-
 		// Helper lambdas
 		auto ProcessVirtualizeMessage = [this](const FVirtualLoopVirtualizeMessage& VirtualizeCachedMessage)
 		{
@@ -82,43 +52,24 @@ namespace UE::Audio::Insights
 		// Process cached messages
 		DeviceDataMap.Empty();
 
-#if WITH_EDITOR
 		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
 
+		// IsAlive pings are sent every second - therefore we should only need to check for alive nodes from the last second
+		// Double this to 2s to ensure we do catch all alive sounds
+		constexpr double MaxLookbackTime = 2.0;
+		const double RangeCheckStart = FMath::Max(TimeMarker - MaxLookbackTime, 0.0);
+
 		// Virtualize cached messages
-		CacheManager.IterateTo<FVirtualLoopVirtualizeMessage>(VirtualLoopMessageNames::Virtualize, TimeMarker, [&ProcessVirtualizeMessage](const FVirtualLoopVirtualizeMessage& VirtualizeCachedMessage)
+		CacheManager.IterateOverRange<FVirtualLoopVirtualizeMessage>(VirtualLoopMessageNames::Virtualize, RangeCheckStart, TimeMarker, [&ProcessVirtualizeMessage](const FVirtualLoopVirtualizeMessage& VirtualizeCachedMessage)
 		{
 			ProcessVirtualizeMessage(VirtualizeCachedMessage);
 		});
 
 		// Stop or realize cached messages
-		CacheManager.IterateTo<FVirtualLoopStopOrRealizeMessage>(VirtualLoopMessageNames::StopOrRealize, TimeMarker, [&ProcessStopOrRealizeMessage](const FVirtualLoopStopOrRealizeMessage& StopOrRealizeCachedMessage)
+		CacheManager.IterateOverRange<FVirtualLoopStopOrRealizeMessage>(VirtualLoopMessageNames::StopOrRealize, RangeCheckStart, TimeMarker, [&ProcessStopOrRealizeMessage](const FVirtualLoopStopOrRealizeMessage& StopOrRealizeCachedMessage)
 		{
 			ProcessStopOrRealizeMessage(StopOrRealizeCachedMessage);
 		});
-#else
-		// Virtualize cached messages
-		for (const FVirtualLoopVirtualizeMessage& VirtualizeCachedMessage : SessionCachedMessages->VirtualizeCachedMessages)
-		{
-			if (VirtualizeCachedMessage.Timestamp > TimeMarker)
-			{
-				break;
-			}
-
-			ProcessVirtualizeMessage(VirtualizeCachedMessage);
-		}
-
-		// Stop or realize cached messages
-		for (const FVirtualLoopStopOrRealizeMessage& StopOrRealizeCachedMessage : SessionCachedMessages->StopOrRealizeCachedMessages)
-		{
-			if (StopOrRealizeCachedMessage.Timestamp > TimeMarker)
-			{
-				break;
-			}
-
-			ProcessStopOrRealizeMessage(StopOrRealizeCachedMessage);
-		}
-#endif // WITH_EDITOR
 
 		CollectParamsForTimestamp(TimeMarker);
 
@@ -128,8 +79,6 @@ namespace UE::Audio::Insights
 
 	void FVirtualLoopTraceProvider::CollectParamsForTimestamp(const double InTimeMarker)
 	{
-		using namespace FVirtualLoopTraceProviderPrivate;
-
 		const FDeviceData* DeviceData = FindFilteredDeviceData();
 		if (DeviceData == nullptr)
 		{
@@ -148,22 +97,13 @@ namespace UE::Audio::Insights
 		TArray<CachedEntryInfo> CachedEntryInfos;
 		CachedEntryInfos.SetNum(PlayOrderArray.Num());
 
-#if WITH_EDITOR
 		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
 
 		ParallelFor(PlayOrderArray.Num(), [&PlayOrderArray, &CachedEntryInfos, &CacheManager, InTimeMarker, this](const int32 Index)
-#else
-		ParallelFor(PlayOrderArray.Num(), [&PlayOrderArray, &CachedEntryInfos, InTimeMarker, this](const int32 Index)
-#endif // WITH_EDITOR
 		{
 			const uint32 PlayOrder = PlayOrderArray[Index];
 
-#if WITH_EDITOR
 			const FVirtualLoopUpdateMessage* FoundUpdateCachedMessage = CacheManager.FindClosestMessage<FVirtualLoopUpdateMessage>(VirtualLoopMessageNames::Update, InTimeMarker, PlayOrder);
-#else
-			const FVirtualLoopUpdateMessage* FoundUpdateCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->UpdateCachedMessages, InTimeMarker, PlayOrder);
-#endif // WITH_EDITOR
-
 			if (FoundUpdateCachedMessage)
 			{
 				CachedEntryInfos[Index].UpdateMessage = *FoundUpdateCachedMessage;
@@ -198,13 +138,6 @@ namespace UE::Audio::Insights
 	{
 		auto RemoveEntryFunc = [this](const FVirtualLoopStopOrRealizeMessage& Msg, TSharedPtr<FVirtualLoopDashboardEntry>* OutEntry)
 		{
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				SessionCachedMessages->StopOrRealizeCachedMessages.EmplaceBack(Msg);
-			}
-#endif // !WITH_EDITOR
-
 			if (OutEntry && (*OutEntry)->Timestamp < Msg.Timestamp)
 			{
 				RemoveDeviceEntry(Msg.DeviceId, Msg.PlayOrder);
@@ -239,13 +172,6 @@ namespace UE::Audio::Insights
 		BumpEntryFunc,
 		[this](const FVirtualLoopVirtualizeMessage& Msg, TSharedPtr<FVirtualLoopDashboardEntry>* OutEntry)
 		{
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				SessionCachedMessages->VirtualizeCachedMessages.EmplaceBack(Msg);
-			}
-#endif // !WITH_EDITOR
-
 			FVirtualLoopDashboardEntry& EntryRef = *OutEntry->Get();
 			EntryRef.Name = Msg.Name;
 			EntryRef.ComponentId = Msg.ComponentId;
@@ -255,16 +181,12 @@ namespace UE::Audio::Insights
 		GetEntryFunc,
 		[this](const FVirtualLoopUpdateMessage& Msg, TSharedPtr<FVirtualLoopDashboardEntry>* OutEntry)
 		{
-#if !WITH_EDITOR
-			if (SessionCachedMessages.IsValid())
-			{
-				SessionCachedMessages->UpdateCachedMessages.EmplaceBack(Msg);
-			}
-#endif // !WITH_EDITOR
-
 			if (OutEntry)
 			{
 				FVirtualLoopDashboardEntry& EntryRef = *OutEntry->Get();
+
+				EntryRef.Timestamp = Msg.Timestamp;
+
 				EntryRef.PlaybackTime = Msg.PlaybackTime;
 				EntryRef.TimeVirtualized = Msg.TimeVirtualized;
 				EntryRef.UpdateInterval = Msg.UpdateInterval;
@@ -277,13 +199,6 @@ namespace UE::Audio::Insights
 
 		return true;
 	}
-
-#if !WITH_EDITOR
-	void FVirtualLoopTraceProvider::InitSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
-	{
-		SessionCachedMessages = MakeUnique<FVirtualLoopSessionCachedMessages>(InSession);
-	}
-#endif // !WITH_EDITOR
 
 	UE::Trace::IAnalyzer* FVirtualLoopTraceProvider::ConstructAnalyzer(TraceServices::IAnalysisSession& InSession)
 	{
@@ -317,31 +232,19 @@ namespace UE::Audio::Insights
 					case RouteId_Virtualize:
 					case RouteId_IsStillVirtualizedPing:
 					{
-#if WITH_EDITOR
 						CacheMessage<FVirtualLoopVirtualizeMessage>(Context, Messages.VirtualizeMessages);
-#else
-						Messages.VirtualizeMessages.Enqueue(FVirtualLoopVirtualizeMessage{ Context });
-#endif // WITH_EDITOR
 						break;
 					}
 
 					case RouteId_Stop:
 					{
-#if WITH_EDITOR
 						CacheMessage<FVirtualLoopStopOrRealizeMessage>(Context, Messages.StopOrRealizeMessages);
-#else
-						Messages.StopOrRealizeMessages.Enqueue(FVirtualLoopStopOrRealizeMessage{ Context });
-#endif // WITH_EDITOR
 						break;
 					}
 
 					case RouteId_Update:
 					{
-#if WITH_EDITOR
 						CacheMessage<FVirtualLoopUpdateMessage>(Context, Messages.UpdateMessages);
-#else
-						Messages.UpdateMessages.Enqueue(FVirtualLoopUpdateMessage{ Context });
-#endif // WITH_EDITOR
 						break;
 					}
 

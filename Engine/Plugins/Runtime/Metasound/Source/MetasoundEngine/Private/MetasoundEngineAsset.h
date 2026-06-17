@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DocumentTemplates/MetasoundFrontendDocumentTemplate.h"
 #include "Metasound.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundAssetSubsystem.h"
@@ -16,11 +17,13 @@
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/Archive.h"
+#include "StructUtils/StructView.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Algo/Transform.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundFrontendRegistryContainer.h"
 #include "Misc/DataValidation.h"
 #include "Serialization/JsonWriter.h"
@@ -41,11 +44,6 @@ namespace Metasound::Engine
 	 */
 	struct FAssetHelper
 	{
-		static bool SerializationRequiresDeterminism(bool bIsCooking)
-		{
-			return bIsCooking || IsRunningCookCommandlet();
-		}
-
 #if WITH_EDITOR
 		static void PreDuplicate(TScriptInterface<IMetaSoundDocumentInterface> MetaSound, FObjectDuplicationParameters& DupParams)
 		{
@@ -75,15 +73,25 @@ namespace Metasound::Engine
 			}
 		}
 
-		template <typename TMetaSoundObject>
-		static void PostEditUndo(TMetaSoundObject& InMetaSound)
+		static void PostEditUndo(TScriptInterface<IMetaSoundDocumentInterface>& InDocInterface)
 		{
-			InMetaSound.GetModifyContext().SetForceRefreshViews();
+			using namespace Frontend;
 
-			const FMetasoundFrontendClassName& ClassName = InMetaSound.GetConstDocument().RootGraph.Metadata.GetClassName();
-			Frontend::IDocumentBuilderRegistry::GetChecked().ReloadBuilder(ClassName);
+			InDocInterface->GetConstDocument().Metadata.ModifyContext.SetForceRefreshViews();
 
-			if (UMetasoundEditorGraphBase* Graph = Cast<UMetasoundEditorGraphBase>(InMetaSound.GetGraph()))
+			const FMetasoundFrontendClassName& ClassName = InDocInterface->GetConstDocument().RootGraph.Metadata.GetClassName();
+			IDocumentBuilderRegistry& BuilderRegistry = IDocumentBuilderRegistry::GetChecked();
+			
+			BuilderRegistry.ReloadBuilder(ClassName);
+
+			FMetaSoundFrontendDocumentBuilder& Builder = BuilderRegistry.FindOrBeginBuilding(InDocInterface);
+
+#if WITH_EDITORONLY_DATA
+			Builder.GetDocumentDelegates().OnDocumentTemplateChanged.Broadcast({ EDocumentTemplateChangeType::UndoRedo });
+			Builder.ConfigureDocument();
+#endif // WITH_EDITORONLY_DATA
+
+			if (UMetasoundEditorGraphBase* Graph = Cast<UMetasoundEditorGraphBase>(Builder.GetMetasoundAsset().GetGraph()))
 			{
 				Graph->RegisterGraphWithFrontend();
 			}
@@ -107,7 +115,7 @@ namespace Metasound::Engine
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Failed to load referenced asset %s from asset %s"), *AssetRef.Path.ToString(), *InMetaSound.GetPathName());
+					UE_LOGF(LogMetaSound, Error, "Failed to load referenced asset %ls from asset %ls", *AssetRef.Path.ToString(), *InMetaSound.GetPathName());
 				}
 			}
 		}
@@ -134,7 +142,9 @@ namespace Metasound::Engine
 				TArray<FText> PathStrings;
 				Algo::Transform(AssetPaths, PathStrings, [](const FTopLevelAssetPath& Path) { return FText::FromString(Path.ToString()); });
 				InOutContext.AddError(FText::Format(LOCTEXT("UniqueClassNameValidation",
-					"Multiple assets use the same class name which may result in unintended behavior. This may happen when an asset is moved, then the move is reverted in revision control without removing the newly created asset. Please remove the offending asset or duplicate it to automatically generate a new class name." \
+					"Multiple assets use the same class name which may result in unintended behavior. This may happen when an asset is moved, "
+					"then the move is reverted in revision control without removing the newly created asset. Please remove the offending asset "
+					"or duplicate it to automatically generate a new class name." \
 					"\nConflicting Asset Paths:\n{0}"), FText::Join(FText::FromString(TEXT("\n")), PathStrings)));
 			}
 
@@ -194,6 +204,15 @@ namespace Metasound::Engine
 					ErrorIfMissing(PageID, FText::Format(LOCTEXT("InputPageDefaultDescriptorFormat", "input '{0}' default value"), FText::FromName(ClassInput.Name)));
 				});
 			}
+
+			if (const FMetaSoundFrontendDocumentTemplate* DocTemplate = Document.Template.GetPtr())
+			{
+				FDocumentBuilderRegistry& BuilderRegistry = FDocumentBuilderRegistry::GetChecked();
+				UObject* MetaSoundObject = FAssetData(&MetaSound).GetAsset();
+				check(MetaSoundObject);
+				const UMetaSoundBuilderBase& Builder = BuilderRegistry.FindOrBeginBuilding(*MetaSoundObject);
+				CombineDataValidationResults(Result, DocTemplate->IsDataValid(Builder.GetConstBuilder(), InOutContext));
+			}
 			return Result;
 		}
 
@@ -205,6 +224,11 @@ namespace Metasound::Engine
 
 			const UObject* MetaSound = DocInterface.GetObject();
 			check(MetaSound);
+
+#if WITH_EDITORONLY_DATA
+			FVersioningManager::Get().WaitUntilVersioningComplete(*MetaSound);
+#endif // WITH_EDITORONLY_DATA
+
 			if (MetaSound->GetFlags() & (RF_Transient | RF_ClassDefaultObject))
 			{
 				return;
@@ -224,21 +248,23 @@ namespace Metasound::Engine
 		}
 
 		template <typename TMetaSoundObject>
-		static TArray<FMetasoundAssetBase*> GetReferencedAssets(TMetaSoundObject& InMetaSound)
+		static TArray<FMetasoundAssetBase*> GetReferencedAssets(const TMetaSoundObject& InMetaSound)
 		{
 			TArray<FMetasoundAssetBase*> ReferencedAssets;
 
 			IMetasoundUObjectRegistry& UObjectRegistry = IMetasoundUObjectRegistry::Get();
 
-			for (TObjectPtr<UObject>& Object : InMetaSound.ReferencedAssetClassObjects)
+			for (const TObjectPtr<UObject>& Object : InMetaSound.ReferencedAssetClassObjects)
 			{
-				if (FMetasoundAssetBase* Asset = UObjectRegistry.GetObjectAsAssetBase(Object))
+				if (Object.Get() != nullptr)
 				{
-					ReferencedAssets.Add(Asset);
-				}
-				else
-				{
-					UE_LOG(LogMetaSound, Error, TEXT("Referenced asset \"%s\", referenced from \"%s\", is not convertible to FMetasoundAssetBase"), *Object->GetPathName(), *InMetaSound.GetPathName());
+					if (FMetasoundAssetBase* Asset = UObjectRegistry.GetObjectAsAssetBase(Object))
+					{
+						ReferencedAssets.Add(Asset);
+						continue;
+					}
+
+					UE_LOGF(LogMetaSound, Error, "Referenced asset \"%ls\", referenced from \"%ls\", is not convertible to FMetasoundAssetBase", *Object->GetPathName(), *InMetaSound.GetPathName());
 				}
 			}
 
@@ -250,11 +276,6 @@ namespace Metasound::Engine
 #if WITH_EDITORONLY_DATA
 			using namespace Frontend;
 
-			if (IMetaSoundAssetManager* AssetManager = IMetaSoundAssetManager::Get())
-			{
-				AssetManager->WaitUntilAsyncLoadReferencedAssetsComplete(InMetaSound);
-			}
-
 			const bool bIsCooking = InSaveContext.IsCooking();
 			const bool bCanEverExecute = Metasound::CanEverExecuteGraph(bIsCooking);
 			if (!bCanEverExecute)
@@ -264,9 +285,9 @@ namespace Metasound::Engine
 				{
 					PlatformName = *TargetPlatform->IniPlatformName();
 				}
-				const bool bIsDeterministic = SerializationRequiresDeterminism(bIsCooking);
-				FDocumentIDGenerator::FScopeDeterminism DeterminismScope(bIsDeterministic);
 
+				const bool bIsDeterministic = bIsCooking || IsRunningCookCommandlet();
+				FDocumentIDGenerator::FScopeDeterminism DeterminismScope(bIsDeterministic);
 
 				FMetaSoundAssetCookOptions CookOptions;
 				if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>(); ensure(Settings))
@@ -302,66 +323,63 @@ namespace Metasound::Engine
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("PreSaveAsset for MetaSound: (%s) is doing nothing because InSaveContext.IsCooking, IsRunningCommandlet, and FApp::CanEverRenderAudio were all false")
+				UE_LOGF(LogMetaSound, Warning, "PreSaveAsset for MetaSound: (%ls) is doing nothing because InSaveContext.IsCooking, IsRunningCommandlet, and FApp::CanEverRenderAudio were all false"
 					, *InMetaSound.GetOwningAssetName());
 			}
 #endif // WITH_EDITORONLY_DATA
 		}
 
-		template <typename TMetaSoundObject>
-		static void SerializeToArchive(TMetaSoundObject& InMetaSound, FArchive& InArchive)
+		static void SerializeToArchive(FMetasoundAssetBase& InMetaSound, FArchive& InArchive)
 		{
-#if WITH_EDITORONLY_DATA
-			using namespace Frontend;
-
-			bool bVersionedAsset = false;
-
-			if (InArchive.IsLoading() && !InArchive.IsTransacting())
-			{
-				const bool bIsTransacting = InArchive.IsTransacting();
-				TStrongObjectPtr<UMetaSoundBuilderBase> Builder;
-				{
-					FGCScopeGuard ScopeGuard;
-					Builder.Reset(&FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(InMetaSound, bIsTransacting));
-				}
-
-				{
-					const bool bIsCooking = InArchive.IsCooking();
-					const bool bIsDeterministic = SerializationRequiresDeterminism(bIsCooking);
-					FDocumentIDGenerator::FScopeDeterminism DeterminismScope(bIsDeterministic);
-					check(Builder.IsValid());
-					bVersionedAsset = InMetaSound.VersionAsset(Builder->GetBuilder());
-				}
-
-				Builder->ClearInternalFlags(EInternalObjectFlags::Async);
-			}
-
-			if (bVersionedAsset)
-			{
-				InMetaSound.SetVersionedOnLoad();
-			}
-#endif // WITH_EDITORONLY_DATA
 		}
 
-		template<typename TMetaSoundObject>
-		static void PostLoad(TMetaSoundObject& InMetaSound)
+#if WITH_EDITORONLY_DATA
+		static void PostLoad(FMetasoundAssetBase& InMetaSound, TSet<FSoftObjectPath>& ReferenceAssetClassCache)
 		{
 			using namespace Frontend;
+
+			UObject* OwningObject = InMetaSound.GetOwningAsset();
+			check(OwningObject);
+
 			// Do not call asset manager on CDO objects which may be loaded before asset 
 			// manager is set.
-			const bool bIsCDO = InMetaSound.HasAnyFlags(RF_ClassDefaultObject);
+			const bool bIsCDO = OwningObject->HasAnyFlags(RF_ClassDefaultObject);
 			if (!bIsCDO)
 			{
-				if (InMetaSound.GetAsyncReferencedAssetClassPaths().Num() > 0)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				if (ReferenceAssetClassCache.IsEmpty())
 				{
-					IMetaSoundAssetManager::GetChecked().RequestAsyncLoadReferencedAssets(InMetaSound);
+					const bool bIsDeterministic = IsRunningCookCommandlet();
+					FVersioningManager::Get().VersionAssetAsync(*OwningObject, bIsDeterministic);
+				}
+				else
+				{
+					// Versioning asset is applied after async load of soft object
+					// references to ensure document properties are ready for versioning.
+					UE_LOGF(LogMetaSound, Display, "Delaying asset versioning due to need to async load soft references for MetaSound %ls", *InMetaSound.GetOwningAssetName());
+					IMetaSoundAssetManager::GetChecked().RequestAsyncLoadReferencedAssets(InMetaSound, &ReferenceAssetClassCache); 
+				}
+
+				// There is no way to determine if a commandlet is going to read directly from a MetaSound object
+				// immediately after post load to perform tasks such as serialization diffing, reference scrubbing,
+				// etc. outside of the MetaSound Builder/Asset Manager API. Therefore, its best to just immediately
+				// wait until versioning is complete in this context.
+				if (IsRunningCommandlet())
+				{
+					using namespace Frontend;
+					FVersioningManager::Get().WaitUntilVersioningComplete(*OwningObject);
 				}
 			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		template<typename TMetaSoundObject>
 		static void OnAsyncReferencedAssetsLoaded(TMetaSoundObject& InMetaSound, const TArray<FMetasoundAssetBase*>& InAsyncReferences)
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			const bool bVersioningDeferred = !InMetaSound.ReferenceAssetClassCache.IsEmpty();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 			for (FMetasoundAssetBase* AssetBase : InAsyncReferences)
 			{
 				if (AssetBase)
@@ -369,11 +387,21 @@ namespace Metasound::Engine
 					if (UObject* OwningAsset = AssetBase->GetOwningAsset())
 					{
 						InMetaSound.ReferencedAssetClassObjects.Add(OwningAsset);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						InMetaSound.ReferenceAssetClassCache.Remove(FSoftObjectPath(OwningAsset));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 				}
 			}
+
+			if (bVersioningDeferred)
+			{
+				const bool bIsDeterministic = IsRunningCookCommandlet();
+				Frontend::FVersioningManager::Get().VersionAssetAsync(InMetaSound, bIsDeterministic);
+			}
 		}
+#endif // WITH_EDITORONLY_DATA
 	};
 } // namespace Metasound::Engine
 #undef LOCTEXT_NAMESPACE // MetasoundEngine

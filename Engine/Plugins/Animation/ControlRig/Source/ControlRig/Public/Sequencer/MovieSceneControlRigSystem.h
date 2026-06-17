@@ -50,6 +50,7 @@ namespace UE::MovieScene
 	{
 		FSkeletalMeshRestoreState SkeletalMeshRestoreState;
 		EAnimationMode::Type AnimationMode;
+		bool bAnimMixerPoseProducer = false;
 		void SetSkelMesh(USkeletalMeshComponent* InComponent)
 		{
 			SkeletalMeshRestoreState.SaveState(InComponent);
@@ -139,7 +140,7 @@ namespace UE::MovieScene
 
 	/** Preanimated storage that manages unbinding the rig from the target component */
 	struct FPreAnimatedControlRigStorage
-		: public TPreAnimatedStateStorage<FPreAnimatedControlRigTraits>
+		: public TPreAnimatedStateStorage_ObjectTraits<FPreAnimatedControlRigTraits>
 	{
 		static CONTROLRIG_API TAutoRegisterPreAnimatedStorageID<FPreAnimatedControlRigStorage> StorageID;
 	};
@@ -161,7 +162,7 @@ namespace UE::MovieScene
  * 
  * Instantiation:
  *   - Initializes rigs by ensuring the anim instance set up and bound to the correct rig
- *   - Tracks contriguting control rig parameters by rg
+ *   - Tracks contributing control rig parameters by rig
  *   - Caches pre-animated state
  *   - Assigns accumulation indices for each parameter
  *   - Caches initial values if necessary
@@ -206,10 +207,19 @@ private:
 		UE::MovieScene::FRootInstanceHandle RootInstanceHandle,
 		bool bWantsRestoreState,
 		bool bHasWeight,
+		bool bAnimMixerPoseProducer,
 		UE::MovieScene::FControlRigSourceData ControlRigSource,
 		UE::MovieScene::FBaseControlRigEvalData& OutBaseData,
 		TMap<UControlRig*, UE::MovieScene::FBaseControlRigEvalData*>& OutBaseComponentTracker
 	);
+
+	/**
+	 * Checks for parameter entities whose sections have been reconstructed since import
+	 * (due to procedural rigs adding controls during binding). Repairs stale entities by
+	 * updating their channel pointers to the newly-allocated arrays. If a channel no longer
+	 * exists, marks the entity with NeedsUnlink so it is removed.
+	 */
+	void RepairOrInvalidateStaleParameterEntities();
 
 private:
 

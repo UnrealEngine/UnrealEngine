@@ -30,9 +30,7 @@ public:
 		ResultMesh = MakeUnique<FDynamicMesh3>();
 		ResultTransform = FTransformSRT3d::Identity();
 	}
-	virtual ~FDynamicMeshOperator()
-	{
-	}
+	virtual ~FDynamicMeshOperator() = default;
 
 	/**
 	 * Set the output transform
@@ -92,7 +90,7 @@ public:
 class IDynamicMeshOperatorFactory
 {
 public:
-	virtual ~IDynamicMeshOperatorFactory() {}
+	virtual ~IDynamicMeshOperatorFactory() = default;
 
 	virtual TUniquePtr<FDynamicMeshOperator> MakeNewOperator() = 0;
 };
@@ -127,9 +125,7 @@ public:
 		}
 	}
 
-	virtual ~TGenericDataOperator()
-	{
-	}
+	virtual ~TGenericDataOperator() = default;
 
 	/**
 	 * Set the result of the Operator (generally called by CalculateResult() implementation)
@@ -166,7 +162,7 @@ template<typename ResultType>
 class IGenericDataOperatorFactory
 {
 public:
-	virtual ~IGenericDataOperatorFactory() {}
+	virtual ~IGenericDataOperatorFactory() = default;
 
 	virtual TUniquePtr<TGenericDataOperator<ResultType>> MakeNewOperator() = 0;
 };

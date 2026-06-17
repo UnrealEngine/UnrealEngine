@@ -8,7 +8,18 @@ namespace UnrealBuildTool.Rules
 	{
 		public RenderDocPlugin(ReadOnlyTargetRules Target) : base(Target)
         {
-            PrivateDependencyModuleNames.AddRange(new string[] { });            
+			PrivateIncludePathModuleNames.AddRange([
+				"VulkanRHI",
+			]);
+
+			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
+			{
+				PrivateIncludePathModuleNames.AddRange([
+					"D3D11RHI",
+					"D3D12RHI"
+				]);
+			}
+
 			PublicDependencyModuleNames.AddRange(new string[]
 			{
 				"Core"

@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class DataHierarchyEditor : ModuleRules
 {
     public DataHierarchyEditor(ReadOnlyTargetRules Target) : base(Target)

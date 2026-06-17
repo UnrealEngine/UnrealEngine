@@ -13,9 +13,9 @@
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Views/SListView.h"
 
-#define LOCTEXT_NAMESPACE "UE::UAF::Labels::SLabelCollection"
+#define LOCTEXT_NAMESPACE "UE::UAF::Editor::SLabelCollection"
 
-namespace UE::UAF::Labels
+namespace UE::UAF::Editor
 {
 	class FLabelCollectionDragDropOp : public FDecoratedDragDropOp
 	{

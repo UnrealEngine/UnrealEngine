@@ -319,7 +319,7 @@ void FUsdObjectFieldsViewModel::Refresh(const UE::FUsdStageWeak& InUsdStage, con
 
 		if (Value.IsArrayValued())
 		{
-			Stringified = FString::Printf(TEXT("%d elements: "), Value.GetArraySize());
+			Stringified = FString::Printf(TEXT("%zu elements: "), Value.GetArraySize());
 		}
 
 		// This array it's too large to even stringify fast enough, so for now just show the element count

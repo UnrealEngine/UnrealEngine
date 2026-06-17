@@ -29,12 +29,12 @@ void UMovieSceneObjectPropertySection::PostLoad()
 		UClass* ObjectChannelPropertyClass = ObjectChannel.GetPropertyClass();
 		if (PropertyTrackPropertyClass != nullptr && ObjectChannelPropertyClass == nullptr)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("Mismatch in property track's property class %s and object channel's property class (null). Setting object channel's property class to %s."), *PropertyTrackPropertyClass->GetName(), *PropertyTrackPropertyClass->GetName());
+			UE_LOGF(LogMovieScene, Warning, "Mismatch in property track's property class %ls and object channel's property class (null). Setting object channel's property class to %ls.", *PropertyTrackPropertyClass->GetName(), *PropertyTrackPropertyClass->GetName());
 			ObjectChannel.SetPropertyClass(PropertyTrackPropertyClass);
 		}
 		else if (ObjectChannelPropertyClass != nullptr && PropertyTrackPropertyClass == nullptr)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("Mismatch in object channel's property class %s and property track's property class (null). Setting property track's property class to %s."), *ObjectChannelPropertyClass->GetName(), *ObjectChannelPropertyClass->GetName());
+			UE_LOGF(LogMovieScene, Warning, "Mismatch in object channel's property class %ls and property track's property class (null). Setting property track's property class to %ls.", *ObjectChannelPropertyClass->GetName(), *ObjectChannelPropertyClass->GetName());
 			PropertyTrack->PropertyClass = ObjectChannelPropertyClass;
 		}
 		else if (PropertyTrackPropertyClass != nullptr && ObjectChannelPropertyClass != nullptr)

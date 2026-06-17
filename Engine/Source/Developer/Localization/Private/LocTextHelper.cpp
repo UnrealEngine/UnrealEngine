@@ -5,6 +5,7 @@
 #include "Dom/JsonObject.h"
 #include "Internationalization/BreakIterator.h"
 #include "Internationalization/IBreakIterator.h"
+#include "LocalizationFileUtil.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Misc/EnumClassFlags.h"
@@ -497,6 +498,19 @@ FLocTextHelper::FLocTextHelper(FString InTargetPath, FString InManifestName, FSt
 	{
 		ForeignCultures.Remove(NativeCulture);
 	}
+}
+
+FLocTextHelper::FLocTextHelper(TSharedPtr<FInternationalizationManifest> InLoadedManifest, FString InTargetName, FString InTargetPath, FString InNativeCulture, TArray<FString> InForeignCultures, TSharedPtr<ILocFileNotifies> InLocFileNotifies, const ELocTextPlatformSplitMode InPlatformSplitMode)
+	: FLocTextHelper(MoveTemp(InTargetPath),
+		InTargetName + TEXT(".manifest"),
+		InTargetName + TEXT(".archive"),
+		MoveTemp(InNativeCulture),
+		MoveTemp(InForeignCultures),
+		MoveTemp(InLocFileNotifies),
+		InPlatformSplitMode)
+{
+	TargetName = MoveTemp(InTargetName);
+	Manifest = MoveTemp(InLoadedManifest);
 }
 
 bool FLocTextHelper::ShouldSplitPlatformData() const
@@ -1254,12 +1268,6 @@ FString FLocTextHelper::GetConflictReport() const
 
 bool FLocTextHelper::SaveConflictReport(const FString& InReportFilePath, EConflictReportFormat InConflictReportFormat, FText* OutError) const
 {
-	bool bSaved = false;
-
-	if (LocFileNotifies.IsValid())
-	{
-		LocFileNotifies->PreFileWrite(InReportFilePath);
-	}
 	FString ConflictReport;
 	switch (InConflictReportFormat)
 	{
@@ -1283,21 +1291,15 @@ bool FLocTextHelper::SaveConflictReport(const FString& InReportFilePath, EConfli
 		}
 	}
 	
-	if (FFileHelper::SaveStringToFile(ConflictReport, *InReportFilePath))
-	{
-		bSaved = true;
-	}
-	else
-	{
-		if (OutError)
+	const bool bSaved = UE::Localization::FileUtil::WriteFileIfModified(InReportFilePath,
+		[&ConflictReport](const FString& Filename)
 		{
-			*OutError = FText::Format(LOCTEXT("Error_SaveConflictReport_SaveStringToFile", "Failed to save conflict report '{0}'."), FText::FromString(InReportFilePath));
-		}
-	}
+			return FFileHelper::SaveStringToFile(ConflictReport, *Filename);
+		}, &UE::Localization::FileUtil::TextHash, LocFileNotifies);
 
-	if (LocFileNotifies.IsValid())
+	if (!bSaved && OutError)
 	{
-		LocFileNotifies->PostFileWrite(InReportFilePath);
+		*OutError = FText::Format(LOCTEXT("Error_SaveConflictReport_SaveStringToFile", "Failed to save conflict report '{0}'."), FText::FromString(InReportFilePath));
 	}
 
 	return bSaved;
@@ -1446,32 +1448,18 @@ FLocTextWordCounts FLocTextHelper::GetWordCountReport(const FDateTime& InTimesta
 
 bool FLocTextHelper::SaveWordCountReport(const FDateTime& InTimestamp, const FString& InReportFilePath, FText* OutError) const
 {
-	bool bSaved = false;
-
-	if (LocFileNotifies.IsValid())
-	{
-		LocFileNotifies->PreFileWrite(InReportFilePath);
-	}
-
 	FLocTextWordCounts WordCounts = GetWordCountReport(InTimestamp, *InReportFilePath);
 	WordCounts.TrimReport();
 
-	const FString WordCountReportCSV = WordCounts.ToCSV();
-	if (FFileHelper::SaveStringToFile(WordCountReportCSV, *InReportFilePath))
-	{
-		bSaved = true;
-	}
-	else
-	{
-		if (OutError)
+	const bool bSaved = UE::Localization::FileUtil::WriteFileIfModified(InReportFilePath,
+		[&WordCounts](const FString& Filename)
 		{
-			*OutError = FText::Format(LOCTEXT("Error_SaveWordCountReport_SaveStringToFile", "Failed to save word count report '{0}'."), FText::FromString(InReportFilePath));
-		}
-	}
+			return FFileHelper::SaveStringToFile(WordCounts.ToCSV(), *Filename);
+		}, &UE::Localization::FileUtil::TextHash, LocFileNotifies);
 
-	if (LocFileNotifies.IsValid())
+	if (!bSaved && OutError)
 	{
-		LocFileNotifies->PostFileWrite(InReportFilePath);
+		*OutError = FText::Format(LOCTEXT("Error_SaveWordCountReport_SaveStringToFile", "Failed to save word count report '{0}'."), FText::FromString(InReportFilePath));
 	}
 
 	return bSaved;
@@ -1719,28 +1707,15 @@ bool FLocTextHelper::SaveManifestImpl(const TSharedRef<const FInternationalizati
 {
 	auto SaveSingleManifest = [this, &OutError](const TSharedRef<const FInternationalizationManifest>& InManifestToSave, const FString& InManifestFilePathToSave) -> bool
 	{
-		bool bSaved = false;
-
-		if (LocFileNotifies.IsValid())
-		{
-			LocFileNotifies->PreFileWrite(InManifestFilePathToSave);
-		}
-
-		if (FJsonInternationalizationManifestSerializer::SerializeManifestToFile(InManifestToSave, InManifestFilePathToSave))
-		{
-			bSaved = true;
-		}
-		else
-		{
-			if (OutError)
+		const bool bSaved = UE::Localization::FileUtil::WriteFileIfModified(InManifestFilePathToSave,
+			[&InManifestToSave](const FString& Filename)
 			{
-				*OutError = FText::Format(LOCTEXT("Error_SaveManifest_SerializeFile", "Failed to serialize manifest '{0}'."), FText::FromString(InManifestFilePathToSave));
-			}
-		}
+				return FJsonInternationalizationManifestSerializer::SerializeManifestToFile(InManifestToSave, Filename);
+			}, &UE::Localization::FileUtil::TextHash, LocFileNotifies);
 
-		if (LocFileNotifies.IsValid())
+		if (!bSaved && OutError)
 		{
-			LocFileNotifies->PostFileWrite(InManifestFilePathToSave);
+			*OutError = FText::Format(LOCTEXT("Error_SaveManifest_SerializeFile", "Failed to serialize manifest '{0}'."), FText::FromString(InManifestFilePathToSave));
 		}
 
 		return bSaved;
@@ -1913,28 +1888,15 @@ bool FLocTextHelper::SaveArchiveImpl(const TSharedRef<const FInternationalizatio
 {
 	auto SaveSingleArchive = [this, &OutError](const TSharedRef<const FInternationalizationArchive>& InArchiveToSave, const FString& InArchiveFilePathToSave) -> bool
 	{
-		bool bSaved = false;
-
-		if (LocFileNotifies.IsValid())
-		{
-			LocFileNotifies->PreFileWrite(InArchiveFilePathToSave);
-		}
-
-		if (FJsonInternationalizationArchiveSerializer::SerializeArchiveToFile(InArchiveToSave, InArchiveFilePathToSave))
-		{
-			bSaved = true;
-		}
-		else
-		{
-			if (OutError)
+		const bool bSaved = UE::Localization::FileUtil::WriteFileIfModified(InArchiveFilePathToSave,
+			[&InArchiveToSave](const FString& Filename)
 			{
-				*OutError = FText::Format(LOCTEXT("Error_SaveArchive_SerializeFile", "Failed to serialize archive '{0}'."), FText::FromString(InArchiveFilePathToSave));
-			}
-		}
+				return FJsonInternationalizationArchiveSerializer::SerializeArchiveToFile(InArchiveToSave, Filename);
+			}, &UE::Localization::FileUtil::TextHash, LocFileNotifies);
 
-		if (LocFileNotifies.IsValid())
+		if (!bSaved && OutError)
 		{
-			LocFileNotifies->PostFileWrite(InArchiveFilePathToSave);
+			*OutError = FText::Format(LOCTEXT("Error_SaveArchive_SerializeFile", "Failed to serialize archive '{0}'."), FText::FromString(InArchiveFilePathToSave));
 		}
 
 		return bSaved;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "FilePackageStore.h"
 #include "Algo/Find.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "IO/IoContainerId.h"
 #include "IO/IoContainerHeader.h"
 #include "Internationalization/PackageLocalizationManager.h"
@@ -362,7 +363,7 @@ bool FFilePackageStoreBackend::GetPackageRedirectInfo(FPackageId PackageId, FNam
 	{
 		OutSourcePackageName = FindRedirect->Get<0>();
 		OutRedirectedToPackageId = FindRedirect->Get<1>();
-		UE_LOG(LogFilePackageStore, Verbose, TEXT("Redirecting from %s to 0x%s"), *OutSourcePackageName.ToString(), *LexToString(OutRedirectedToPackageId));
+		UE_LOGF(LogFilePackageStore, Verbose, "Redirecting from %ls to 0x%ls", *OutSourcePackageName.ToString(), *LexToString(OutRedirectedToPackageId));
 		return true;
 	}
 	
@@ -379,7 +380,7 @@ bool FFilePackageStoreBackend::GetPackageRedirectInfo(FPackageId PackageId, FNam
 				{
 					OutSourcePackageName = *FindLocalizedPackageSourceName;
 					OutRedirectedToPackageId = LocalizedPackageId;
-					UE_LOG(LogFilePackageStore, Verbose, TEXT("Redirecting from localized package %s to 0x%s"), *OutSourcePackageName.ToString(), *LexToString(OutRedirectedToPackageId));
+					UE_LOGF(LogFilePackageStore, Verbose, "Redirecting from localized package %ls to 0x%ls", *OutSourcePackageName.ToString(), *LexToString(OutRedirectedToPackageId));
 					return true;
 				}
 			}
@@ -392,6 +393,12 @@ TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferences(FPackageId P
 {
 	if (const FEntryHandle* Entry = PackageEntries.Find(PackageId); Entry != nullptr)
 	{
+		if (IsEmpty(*Entry))
+		{
+			OutPackageIds = TConstArrayView<FPackageId>();
+			return TConstArrayView<uint32>();
+		}
+
 		if (Entry->HasSoftRefs)
 		{
 			FMountedContainer* Container = Algo::FindByPredicate(
@@ -403,14 +410,14 @@ TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferences(FPackageId P
 				// to do: figure out a better way to make sure softreference information wasn't loaded for this container, also this should make the outer request fail completely and error with appropriate information
 				if (!Container->ContainerHeader->SoftPackageReferences.bLoadedSoftPackageReferences)
 				{
-					UE_LOG(LogFilePackageStore, Error, TEXT("Attempting to read softreference information for package %s but container %s never loaded softreference information"), *LexToString(PackageId), *LexToString(Container->ContainerHeader->ContainerId));
+					UE_LOGF(LogFilePackageStore, Error, "Attempting to read softreference information for package %ls but container %ls never loaded softreference information", *LexToString(PackageId), *LexToString(Container->ContainerHeader->ContainerId));
 				}
 				OutPackageIds = Container->ContainerHeader->SoftPackageReferences.PackageIds;
 				return GetSoftReferenceIndices(*Entry);
 			}
 			else
 			{
-				UE_LOG(LogFilePackageStore, Warning, TEXT("Failed to find container with soft references for package ID '%s'"), *LexToString(PackageId));
+				UE_LOGF(LogFilePackageStore, Warning, "Failed to find container with soft references for package ID '%ls'", *LexToString(PackageId));
 			}
 		}
 		else
@@ -426,7 +433,7 @@ TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferences(FPackageId P
 //				// to do: figure out a better way to make sure softreference information wasn't loaded for this container, also this should make the outer request fail completely and error with appropriate information
 //				if (!Container->ContainerHeader->SoftPackageReferences.bLoadedSoftPackageReferences)
 //				{
-//					UE_LOG(LogFilePackageStore, Error, TEXT("Attempting to read softreference information for package %s but container %s never loaded softreference information"), *LexToString(PackageId), *LexToString(Container->ContainerHeader->ContainerId));
+//					UE_LOGF(LogFilePackageStore, Error, "Attempting to read softreference information for package %ls but container %ls never loaded softreference information", *LexToString(PackageId), *LexToString(Container->ContainerHeader->ContainerId));
 //				}
 //			}
 //#endif
@@ -438,7 +445,7 @@ TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferences(FPackageId P
 
 void FFilePackageStoreBackend::Mount(FIoContainerHeader* ContainerHeader, uint32 Order)
 {
-	LLM_SCOPE(ELLMTag::AsyncLoading);
+	LLM_SCOPE_BYNAME(TEXT("Filesystem/FilePackageStore"));
 	FWriteScopeLock _(EntriesLock);
 	MountedContainers.Add({ ContainerHeader, Order, NextSequence++ });
 	// Update() relies on stable sorting to efficiently drop unmounted package -> entry ranges, see OldIt
@@ -452,7 +459,7 @@ void FFilePackageStoreBackend::Mount(FIoContainerHeader* ContainerHeader, uint32
 		});
 	bNeedsContainerUpdate = true;
 
-	UE_LOG(LogFilePackageStore, Log, TEXT("Mounting container: Id=%s, Order=%u, NumPackages=%d"),
+	UE_LOGF(LogFilePackageStore, Log, "Mounting container: Id=%ls, Order=%u, NumPackages=%d",
 		*LexToString(ContainerHeader->ContainerId), Order, ContainerHeader->PackageIds.Num());
 }
 
@@ -537,7 +544,7 @@ FFilePackageStoreBackend::FEntryHandle FFilePackageStoreBackend::AddOldEntryData
 
 		It += NumPackageWords;
 
-		uint32 NumShaderWords = OldHandle.HasShaderMaps ? 1 + GetNumWords<FSHAHash>(*It)  : 0;
+		uint32 NumShaderWords = OldHandle.HasShaderMaps ? 1 + GetNumWords<FShaderHash>(*It)  : 0;
 		check(It + NumShaderWords <= OldEntryData.end())
 		EntryData.Append(It, NumShaderWords);
 
@@ -572,7 +579,7 @@ TConstArrayView<FPackageId> FFilePackageStoreBackend::GetImportedPackages(FEntry
 	return MakeEntryDataSlice<FPackageId>(&EntryData[Handle.Offset], EntryData);
 }
 
-TConstArrayView<FSHAHash> FFilePackageStoreBackend::GetShaderHashes(FEntryHandle Handle)
+TConstArrayView<FShaderHash> FFilePackageStoreBackend::GetShaderHashes(FEntryHandle Handle)
 {
 	if (Handle.HasShaderMaps == 0)
 	{
@@ -581,7 +588,7 @@ TConstArrayView<FSHAHash> FFilePackageStoreBackend::GetShaderHashes(FEntryHandle
 
 	const uint32* Data = &EntryData[Handle.Offset];
 	uint32 NumPackageIdWords = Handle.HasPackageIds ? 1 + GetNumWords<FPackageId>(*Data) : 0;
-	return MakeEntryDataSlice<FSHAHash>(Data + NumPackageIdWords, EntryData);
+	return MakeEntryDataSlice<FShaderHash>(Data + NumPackageIdWords, EntryData);
 }
 
 TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferenceIndices(FEntryHandle Handle)
@@ -595,7 +602,7 @@ TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferenceIndices(FEntry
 	uint32 NumPackageIdAndHashWords = Handle.HasPackageIds ? 1 + GetNumWords<FPackageId>(*Data) : 0;
 	if (Handle.HasShaderMaps)
 	{
-		NumPackageIdAndHashWords += (1 + GetNumWords<FSHAHash>(*(Data + NumPackageIdAndHashWords)));
+		NumPackageIdAndHashWords += (1 + GetNumWords<FShaderHash>(*(Data + NumPackageIdAndHashWords)));
 	}
 	return MakeEntryDataSlice<uint32>(Data + NumPackageIdAndHashWords, EntryData);
 }
@@ -635,9 +642,9 @@ struct FFilePackageStoreEntryRef
 			Out = HashCombineFast(Out, static_cast<uint32>(PID.Value()));
 		}
 
-		for (const FSHAHash& SHA1 : Ref.Entry->ShaderMapHashes)
+		for (const FShaderHash& ShaderMapHash : Ref.Entry->ShaderMapHashes)
 		{
-			Out = HashCombineFast(Out, *reinterpret_cast<const uint32*>(SHA1.Hash));
+			Out = HashCombineFast(Out, static_cast<uint32>(ShaderMapHash.Hash));
 		}
 
 		if (Ref.SoftReferences != nullptr)
@@ -654,7 +661,7 @@ struct FFilePackageStoreEntryRef
 
 void FFilePackageStoreBackend::Update()
 {
-	LLM_SCOPE(ELLMTag::AsyncLoading);
+	LLM_SCOPE_BYNAME(TEXT("Filesystem/FilePackageStore"));
 	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateFilePackageStore);
 
 	FScopeLock Lock(&UpdateLock);
@@ -725,10 +732,11 @@ void FFilePackageStoreBackend::Update()
 				}
 			}
 			else if (int32 NumNewPackages = ContainerHeader->PackageIds.Num())
-			{	
+			{
+				check(UniqueEntriesPerNewContainer.IsEmpty());
+
 				// Add an empty entry per mounted container to allow inverse mapping handle offset -> container,
 				// which in turn allows releasing FIoContainerHeader::PackageIds after first Update()
-				UniqueEntriesPerNewContainer.Reset();
 				UniqueEntriesPerNewContainer.Add({&EmptyEntry}, AddNewEntryData(EmptyEntry, nullptr));
 
 				TConstArrayView<FFilePackageStoreEntrySoftReferences> AllSoftReferences;
@@ -752,6 +760,9 @@ void FFilePackageStoreBackend::Update()
 					const FPackageId& PackageId = ContainerHeader->PackageIds[Idx++];
 					Pairs.Add({PackageId, Handle});
 				}
+
+				// Clear container for next use before clearing the referenced data to avoid use-after-free
+				UniqueEntriesPerNewContainer.Reset();
 
 				MountedContainer.NumMountedPackages = NumNewPackages;
 				ContainerHeader->PackageIds.Empty();
@@ -818,7 +829,7 @@ void FFilePackageStoreBackend::Update()
 
 		bNeedsContainerUpdate = false;	
 
-		UE_LOG(LogFilePackageStore, Log, TEXT("Updated: NewPackages=%u, OldPackages=%u, TotalPackages=%u"),
+		UE_LOGF(LogFilePackageStore, Log, "Updated: NewPackages=%u, OldPackages=%u, TotalPackages=%u",
 			TotalNewPackages, TotalOldPackages, PackageEntries.GetCapacity());
 	}
 }

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
@@ -37,7 +38,7 @@ namespace UnrealBuildTool
 				if (!IsRunningUnderRosettaVar.HasValue)
 				{
 					string TranslatedOutput = Utils.RunLocalProcessAndReturnStdOut("/usr/sbin/sysctl", "sysctl", null);
-					IsRunningUnderRosettaVar = TranslatedOutput.Contains("sysctl.proc_translated: 1");
+					IsRunningUnderRosettaVar = TranslatedOutput.Contains("sysctl.proc_translated: 1", StringComparison.Ordinal);
 				}
 
 				return IsRunningUnderRosettaVar.Value;
@@ -56,7 +57,7 @@ namespace UnrealBuildTool
 				{
 					// On an m1 mac this appears to be where the brand is.
 					string BrandOutput = Utils.RunLocalProcessAndReturnStdOut("/usr/sbin/sysctl", "-n machdep.cpu.brand_string", null);
-					IsRunningOnAppleArchitectureVar = BrandOutput.Contains("Apple") || IsRunningUnderRosetta;
+					IsRunningOnAppleArchitectureVar = BrandOutput.Contains("Apple", StringComparison.Ordinal) || IsRunningUnderRosetta;
 				}
 
 				return IsRunningOnAppleArchitectureVar.Value;

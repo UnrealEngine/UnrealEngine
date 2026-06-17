@@ -33,21 +33,24 @@ void FPropertyAnimatorCoreEditorModule::StartupModule()
 
 void FPropertyAnimatorCoreEditorModule::ShutdownModule()
 {
-	if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	if (UObjectInitialized() && !IsEngineExitRequested())
 	{
-		for (const FName& RegisteredCustomization : RegisteredCustomizations)
+		if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 		{
-			PropertyModule->UnregisterCustomPropertyTypeLayout(RegisteredCustomization);
-			PropertyModule->UnregisterCustomClassLayout(RegisteredCustomization);
+			for (const FName& RegisteredCustomization : RegisteredCustomizations)
+			{
+				PropertyModule->UnregisterCustomPropertyTypeLayout(RegisteredCustomization);
+				PropertyModule->UnregisterCustomClassLayout(RegisteredCustomization);
+			}
 		}
-	}
 
-	RegisteredCustomizations.Empty();
-
-	if (ISequencerModule* SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>("Sequencer"))
-	{
-		SequencerModule->UnRegisterTrackEditor(AnimatorTrackCreateEditorHandle);
-		AnimatorTrackCreateEditorHandle.Reset();
+		RegisteredCustomizations.Empty();
+		
+		if (ISequencerModule* SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>("Sequencer"))
+		{
+			SequencerModule->UnRegisterTrackEditor(AnimatorTrackCreateEditorHandle);
+			AnimatorTrackCreateEditorHandle.Reset();
+		}
 	}
 }
 

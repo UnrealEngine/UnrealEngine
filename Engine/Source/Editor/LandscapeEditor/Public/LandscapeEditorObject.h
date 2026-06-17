@@ -156,10 +156,10 @@ struct FGizmoImportLayer
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY(Category="Import", EditAnywhere)
+	UPROPERTY(Category="Import", EditAnywhere, meta = (DisplayName = "Target Layer Filename"))
 	FString LayerFilename;
 
-	UPROPERTY(Category="Import", EditAnywhere)
+	UPROPERTY(Category="Import", EditAnywhere, meta = (DisplayName = "Target Layer Name", ToolTip = "Layer Name must match an existing target layer on the Landscape or the import will fail."))
 	FString LayerName;
 
 	UPROPERTY(Category="Import", EditAnywhere)
@@ -288,6 +288,28 @@ enum class ELandscapeImportExportMode
 	All,		
 	// Import and export regions selected in the WP editor loading & unloading as required.
 	// Selected, // TODO: don.boogert   
+};
+
+UENUM()
+enum class ELandscapeWeightBlendPaintMode
+{
+	/** 
+	 * Exclusive Mode for weight-blended layers will be active only when the Ctrl key is held. Non-Exclusive Mode is used otherwise.
+	 * Note : this mode is incompatible with LandscapeEditorControlType "RequireCtrl" since the Ctrl key is then reserved for activating the landscape tools in that case. Use one of the manual modes in that case. 
+	 */
+	ExclusiveRequiresCtrl UMETA(DisplayName = "Hold Ctrl"),
+
+	/** 
+	 * Exclusive Mode for weight-blended layers will be active only when the Ctrl key is not held. Non-Exclusive Mode is used otherwise.
+	 * Note : this mode is incompatible with LandscapeEditorControlType "RequireNoCtrl" since the Ctrl key is then reserved for activating the landscape tools in that case. Use one of the manual modes in that case. 
+	 */
+	ExclusiveRequiresNoCtrl UMETA(DisplayName = "Don't Hold Ctrl"),
+
+	/** Force use Exclusive Mode for weight-blended layers. The Ctrl key is ineffective in that mode. */
+	ForceExclusive UMETA(DisplayName = "Exclusive"),
+
+	/** Force use Non-Exclusive Mode for weight-blended layers. The Ctrl key is ineffective in that mode. */
+	ForceNonExclusive UMETA(DisplayName = "Non-Exclusive"),
 };
 
 
@@ -486,6 +508,7 @@ class ULandscapeEditorObject : public UObject
 	UPROPERTY(Category="Tool Settings", EditAnywhere, NonTransactional, Transient, meta=(ShowForTools="ImportExport,CopyPaste"))
 	TWeakObjectPtr<ALandscapeGizmoActiveActor> CurrentGizmoActor;
 
+	// Allows to snap the copied/imported data to a grid
 	UPROPERTY(Category="Tool Settings", EditAnywhere, NonTransactional, meta=(DisplayName="Snap Gizmo to Landscape grid", ShowForTools="CopyPaste,ImportExport"))
 	ELandscapeGizmoSnapType SnapMode;
 
@@ -499,7 +522,7 @@ class ULandscapeEditorObject : public UObject
 	UPROPERTY(Category="Tool Settings", EditAnywhere, NonTransactional, AdvancedDisplay, meta=(DisplayName="Heightmap Size", ShowForTools="CopyPaste"))
 	FIntPoint GizmoImportSize;
 
-	UPROPERTY(Category="Tool Settings", EditAnywhere, NonTransactional, AdvancedDisplay, meta=(DisplayName="Layers", ShowForTools="CopyPaste"))
+	UPROPERTY(Category="Tool Settings", EditAnywhere, NonTransactional, AdvancedDisplay, meta=(DisplayName="Target Layers", ShowForTools="CopyPaste"))
 	TArray<FGizmoImportLayer> GizmoImportLayers;
 
 	// Mirror Tool
@@ -598,6 +621,7 @@ class ULandscapeEditorObject : public UObject
 	UPROPERTY(NonTransactional)
 	FIntPoint ImportLandscape_GizmoLocalPosition;
 
+	// Describes the transform that should be applied to the import data 
 	UPROPERTY(Category = "Import / Export", EditAnywhere, NonTransactional, meta =(ShowForTools = "ImportExport"))
 	ELandscapeImportTransformType ImportType;
 		
@@ -733,9 +757,22 @@ public:
 
 	// Target Layer Settings:
 
-	// Limits painting to only the components that already have the selected layer
+	/**
+	 * Limits painting to only the components that already have the selected layer.
+	 * Use the '=' key and activate the landscape brush to add the selected layer to the painted components' allow list. 
+	 * Use the '-' key and activate the landscape brush to remove the selected layer from the painted components' allow list. 
+	 */ 
 	UPROPERTY(Category = "Target Layers", EditAnywhere, NonTransactional, meta=(ShowForTargetTypes="Weightmap,Visibility"))
 	ELandscapeLayerPaintingRestriction PaintingRestriction;
+
+	/*
+	 * Defines how to activate the Exclusive Paint mode for weight-blended target layers.
+	 * Exclusive Paint mode allows all weight-blended target layers from the same blend group to be painted in the same brush stroke. 
+	 * The selected target layer is painted while the unselected ones are "inversely" painted (erased). 
+	 * This allows the painted target layer to "override" the other ones instead of being merely being "blended" with them. It therefore (destructively) removes the weight from the other target layers. 
+	 */
+	UPROPERTY(Category = "Target Layers", EditAnywhere, NonTransactional, meta = (DisplayName = "Exclusive Paint Mode", ShowForTools="Paint", ShowForTargetTypes = "Weightmap"))
+	ELandscapeWeightBlendPaintMode WeightBlendedTargetLayerPaintMode = ELandscapeWeightBlendPaintMode::ExclusiveRequiresNoCtrl;
 
 	UPROPERTY(Category = "Target Layers", EditAnywhere, NonTransactional, meta = (ShowForTargetTypes = "Weightmap"))
 	FLandscapeTargetLayerAssetFilePath TargetLayerAssetFilePath;

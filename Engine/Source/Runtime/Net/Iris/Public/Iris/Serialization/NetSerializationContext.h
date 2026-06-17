@@ -51,9 +51,19 @@ public:
 	void SetError(const FName Error, bool bDoOverFlow = true);
 	FName GetError() const { return ErrorContext.GetError(); }
 
+	void SetErrorDiagnostic(FString InDiagnostic) { ErrorContext.SetErrorDiagnostic(MoveTemp(InDiagnostic)); }
+	const FString& GetErrorDiagnostic() const { return ErrorContext.GetErrorDiagnostic(); }
+
 	/** Store extra information regarding the object that triggered an error. */
 	void SetErrorHandleContext(const FNetRefHandle& HandleContext);
 	const FNetRefHandle& GetErrorHandleContext() const { return ErrorContext.GetObjectHandle(); }
+
+	/** Store the replication protocol id associated with an error. Used to dedupe diagnostic messages per protocol. */
+	void SetErrorProtocolId(FReplicationProtocolIdentifier InProtocolId) { ErrorContext.SetErrorProtocolId(InProtocolId); }
+	FReplicationProtocolIdentifier GetErrorProtocolId() const { return ErrorContext.GetErrorProtocolId(); }
+
+	/** Direct access to the underlying error context for callers that need to forward both the diagnostic and the protocol id. */
+	const FNetErrorContext& GetErrorContext() const { return ErrorContext; }
 
 	/** There are cases where an error is handled and reported where we want to stay calm, reset the error context and carry on */
 	void ResetErrorContext() { ErrorContext = FNetErrorContext(); }
@@ -88,7 +98,7 @@ public:
 	 * @param ConnectionId Local connection ID.
 	 * @return The user data object associated with the connection.
 	 */
-	IRISCORE_API UObject* GetLocalConnectionUserData(uint32 ConnectionId);
+	IRISCORE_API UObject* GetLocalConnectionUserData(uint32 ConnectionId) const;
 
 	IRISCORE_API const UE::Net::FNetTokenStore* GetNetTokenStore() const;
 	IRISCORE_API UE::Net::FNetTokenStore* GetNetTokenStore();

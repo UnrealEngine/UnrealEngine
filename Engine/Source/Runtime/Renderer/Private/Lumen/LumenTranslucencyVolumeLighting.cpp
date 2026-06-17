@@ -5,7 +5,6 @@
 =============================================================================*/
 
 #include "LumenTranslucencyVolumeLighting.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -17,6 +16,9 @@
 #include "DistanceFieldAmbientOcclusion.h"
 #include "LumenTracingUtils.h"
 #include "LumenRadianceCache.h"
+#include "TextureFallbacksRDG.h"
+#include "SceneViewState.h"
+#include "DeferredShadingRenderer.h"
 
 #if RHI_RAYTRACING
 
@@ -112,7 +114,7 @@ static TAutoConsoleVariable<int32> CVarTranslucencyVolumeJitter(
 
 static TAutoConsoleVariable<float> CVarTranslucencyVolumeHistoryWeight(
 	TEXT("r.Lumen.TranslucencyVolume.Temporal.HistoryWeight"),
-	0.9,
+	0.9f,
 	TEXT("How much the history value should be weighted each frame.  This is a tradeoff between visible jittering and responsiveness."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
@@ -242,6 +244,20 @@ static TAutoConsoleVariable<float> CVarTranslucencyVolumeOffsetThresholdToAccept
 	ECVF_RenderThreadSafe
 );
 
+TAutoConsoleVariable<int32> CVarLumenTranslucencyVolumeShareRadianceCacheWithOpaque(
+	TEXT("r.Lumen.TranslucencyVolume.ShareRadianceCacheWithOpaque"),
+	0,
+	TEXT("Whether to reuse the same Radiance Cache as the opaque final gather, instead of creating a new one just for translucency GI. Costs less but gives less control over probe spacing."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<int32> CVarLumenTranslucencyVolumeShareRadianceCacheWithOpaqueClipmapBias(
+	TEXT("r.Lumen.TranslucencyVolume.ShareRadianceCacheWithOpaque.ClipmapBias"),
+	3,
+	TEXT("Bias applied to the Radiance Cache clipmap that would have been used for opaque surfaces. This is needed to avoid overflowing the opaque Radiance Cache, since the Translucency Volume GI will mark everywhere inside the camera frustum, not just near surfaces."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 namespace LumenTranslucencyVolume
 {
 	float GetEndDistanceFromCamera(const FViewInfo& View)
@@ -285,17 +301,12 @@ namespace LumenTranslucencyVolumeRadianceCache
 
 	int32 GetNumMipmaps()
 	{
-		return CVarTranslucencyVolumeRadianceCacheNumMipmaps.GetValueOnRenderThread();
+		return FMath::Clamp(CVarTranslucencyVolumeRadianceCacheNumMipmaps.GetValueOnRenderThread(), 1, LumenRadianceCache::MaxMipmaps);
 	}
 
 	int32 GetFinalProbeResolution()
 	{
 		return GetProbeResolution() + 2 * (1 << (GetNumMipmaps() - 1));
-	}
-
-	int32 GetProbeAtlasResolutionInProbes()
-	{
-		return FMath::RoundUpToPowerOfTwo(FMath::Clamp(CVarTranslucencyVolumeRadianceCacheProbeAtlasResolutionInProbes.GetValueOnRenderThread(), 1, 1024));
 	}
 
 	LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs(const FViewInfo& View)
@@ -305,7 +316,7 @@ namespace LumenTranslucencyVolumeRadianceCache
 		Parameters.ClipmapWorldExtent = CVarLumenTranslucencyVolumeRadianceCacheClipmapWorldExtent.GetValueOnRenderThread();
 		Parameters.ClipmapDistributionBase = CVarLumenTranslucencyVolumeRadianceCacheClipmapDistributionBase.GetValueOnRenderThread();
 		Parameters.RadianceProbeClipmapResolution = GetClipmapGridResolution();
-		Parameters.ProbeAtlasResolutionInProbes = FIntPoint(GetProbeAtlasResolutionInProbes(), GetProbeAtlasResolutionInProbes());
+		Parameters.ProbeAtlasResolutionInProbes = LumenRadianceCache::GetProbeAtlasResolutionInProbes(CVarTranslucencyVolumeRadianceCacheProbeAtlasResolutionInProbes.GetValueOnRenderThread());
 		Parameters.NumRadianceProbeClipmaps = GetNumClipmaps(LumenTranslucencyVolume::GetEndDistanceFromCamera(View));
 		Parameters.RadianceProbeResolution = FMath::Max(GetProbeResolution(), LumenRadianceCache::MinRadianceProbeResolution);
 		Parameters.FinalProbeResolution = GetFinalProbeResolution();
@@ -317,39 +328,33 @@ namespace LumenTranslucencyVolumeRadianceCache
 		// For translucent probes, we want to trace as close to the center as possible to get better GI in translucent and volumetric fog. Note that GLumenDiffuseMinTraceDistance is still applied.
 		// So we reduce the probe TMin to a tiny value in order for the GI to better connect. Only done when TraceFromVolume is off since this one is connecting properly.
 		Parameters.ProbeTMinScale = CVarLumenTranslucencyVolumeTraceFromVolume.GetValueOnRenderThread() != 0 ? 1 : 0.1;
-
+		Parameters.NumFramesToKeepCachedProbes = 8;
 		return Parameters;
+	}
+
+	int32 GetClipmapBias()
+	{
+		if (CVarLumenTranslucencyVolumeShareRadianceCacheWithOpaque.GetValueOnRenderThread() > 0)
+		{
+			return CVarLumenTranslucencyVolumeShareRadianceCacheWithOpaqueClipmapBias.GetValueOnRenderThread();
+		}
+
+		return 0;
+	}
+
+	bool ShareWithOpaque()
+	{
+		return CVarLumenTranslucencyVolumeShareRadianceCacheWithOpaque.GetValueOnRenderThread() != 0;
 	}
 };
 
 const static uint32 MaxTranslucencyVolumeConeDirections = 64;
 
-FRDGTextureRef OrDefault2dTextureIfNull(FRDGBuilder& GraphBuilder, FRDGTextureRef Texture)
-{
-	return Texture ? Texture : GSystemTextures.GetBlackDummy(GraphBuilder);
-}
-
-FRDGTextureRef OrDefault2dArrayTextureIfNull(FRDGBuilder& GraphBuilder, FRDGTextureRef Texture)
-{
-    return Texture ? Texture : GSystemTextures.GetBlackArrayDummy(GraphBuilder);
-}
-
-FRDGTextureRef OrDefault3dTextureIfNull(FRDGBuilder& GraphBuilder, FRDGTextureRef Texture)
-{
-	return Texture ? Texture : GSystemTextures.GetVolumetricBlackDummy(GraphBuilder);
-}
-
-FRDGTextureRef OrDefault3dUintTextureIfNull(FRDGBuilder& GraphBuilder, FRDGTextureRef Texture)
-{
-	return Texture ? Texture: GSystemTextures.GetVolumetricBlackUintDummy(GraphBuilder);
-}
-
 float GetLumenReflectionSpecularScale();
 float GetLumenReflectionContrast();
 FLumenTranslucencyLightingParameters GetLumenTranslucencyLightingParameters(
 	FRDGBuilder& GraphBuilder, 
-	const FLumenTranslucencyGIVolume& LumenTranslucencyGIVolume,
-	const FLumenFrontLayerTranslucency& LumenFrontLayerTranslucency)
+	const FLumenTranslucencyGIVolume& LumenTranslucencyGIVolume)
 {
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 
@@ -361,25 +366,18 @@ FLumenTranslucencyLightingParameters GetLumenTranslucencyLightingParameters(
 		Parameters.RadianceCacheInterpolationParameters.RadianceCacheInputs.FinalProbeResolution = 0;
 	}
 
-	Parameters.RadianceCacheInterpolationParameters.RadianceProbeIndirectionTexture = OrDefault3dUintTextureIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceProbeIndirectionTexture);
-	Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalRadianceAtlas = OrDefault2dTextureIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalRadianceAtlas);
-	Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalSkyVisibilityAtlas = OrDefault2dTextureIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalSkyVisibilityAtlas);
-	Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalIrradianceAtlas = OrDefault2dTextureIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalIrradianceAtlas);
-	Parameters.RadianceCacheInterpolationParameters.RadianceCacheProbeOcclusionAtlas = OrDefault2dTextureIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheProbeOcclusionAtlas);
-	Parameters.RadianceCacheInterpolationParameters.RadianceCacheDepthAtlas = OrDefault2dTextureIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheDepthAtlas);
+	Parameters.RadianceCacheInterpolationParameters.RadianceProbeIndirectionTexture = OrBlack3DUintIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceProbeIndirectionTexture);
+	Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalRadianceAtlas = OrBlack2DIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalRadianceAtlas);
+	Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalSkyVisibilityAtlas = OrBlack2DIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalSkyVisibilityAtlas);
+	Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalIrradianceAtlas = OrBlack2DIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalIrradianceAtlas);
+	Parameters.RadianceCacheInterpolationParameters.RadianceCacheProbeOcclusionAtlas = OrBlack2DIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheProbeOcclusionAtlas);
+	Parameters.RadianceCacheInterpolationParameters.RadianceCacheProbeValidAtlas = OrBlack2DIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheProbeValidAtlas);
+	Parameters.RadianceCacheInterpolationParameters.RadianceCacheDepthAtlas = OrBlack2DIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheDepthAtlas);
 	
 	if (!Parameters.RadianceCacheInterpolationParameters.ProbeWorldOffset)
 	{
-		Parameters.RadianceCacheInterpolationParameters.ProbeWorldOffset = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f))));
+		Parameters.RadianceCacheInterpolationParameters.ProbeWorldOffset = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(FVector4f)), PF_A32B32G32R32F);
 	}
-
-	Parameters.FrontLayerTranslucencyReflectionParameters.Enabled = LumenFrontLayerTranslucency.bEnabled ? 1 : 0;
-	Parameters.FrontLayerTranslucencyReflectionParameters.RelativeDepthThreshold = LumenFrontLayerTranslucency.RelativeDepthThreshold;
-	Parameters.FrontLayerTranslucencyReflectionParameters.Radiance = OrDefault2dArrayTextureIfNull(GraphBuilder, LumenFrontLayerTranslucency.Radiance);
-	Parameters.FrontLayerTranslucencyReflectionParameters.Normal = OrDefault2dTextureIfNull(GraphBuilder, LumenFrontLayerTranslucency.Normal);
-	Parameters.FrontLayerTranslucencyReflectionParameters.SceneDepth = OrDefault2dTextureIfNull(GraphBuilder, LumenFrontLayerTranslucency.SceneDepth);
-	Parameters.FrontLayerTranslucencyReflectionParameters.SpecularScale = GetLumenReflectionSpecularScale();
-	Parameters.FrontLayerTranslucencyReflectionParameters.Contrast = GetLumenReflectionContrast();
 
 	Parameters.TranslucencyGIVolume0            = LumenTranslucencyGIVolume.Texture0        ? LumenTranslucencyGIVolume.Texture0        : SystemTextures.VolumetricBlack;
 	Parameters.TranslucencyGIVolume1            = LumenTranslucencyGIVolume.Texture1        ? LumenTranslucencyGIVolume.Texture1        : SystemTextures.VolumetricBlack;
@@ -389,6 +387,11 @@ FLumenTranslucencyLightingParameters GetLumenTranslucencyLightingParameters(
 	Parameters.TranslucencyGIGridZParams        = (FVector3f)LumenTranslucencyGIVolume.GridZParams;
 	Parameters.TranslucencyGIGridPixelSizeShift = LumenTranslucencyGIVolume.GridPixelSizeShift;
 	Parameters.TranslucencyGIGridSize           = LumenTranslucencyGIVolume.GridSize;
+
+	// UV scaling parameters for dynamic resolution support
+	Parameters.TranslucencyGIScreenToResourceUV = LumenTranslucencyGIVolume.ScreenToResourceUV;
+	Parameters.TranslucencyGIScreenToResourceMaxUV = LumenTranslucencyGIVolume.ScreenToResourceMaxUV;
+
 	return Parameters;
 }
 
@@ -411,7 +414,6 @@ FVector TranslucencyVolumeTemporalRandom(uint32 FrameNumber)
 	return RandomOffsetValue;
 }
 
-
 class FMarkRadianceProbesUsedByTranslucencyVolumeCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FMarkRadianceProbesUsedByTranslucencyVolumeCS)
@@ -421,6 +423,7 @@ class FMarkRadianceProbesUsedByTranslucencyVolumeCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheMarkParameters, RadianceCacheMarkParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenTranslucencyLightingVolumeParameters, VolumeParameters)
+		SHADER_PARAMETER(uint32, RadianceCacheClipmapBias)
 	END_SHADER_PARAMETER_STRUCT()
 
 	using FPermutationDomain = TShaderPermutationDomain<>;
@@ -459,6 +462,7 @@ class FTranslucencyVolumeTraceVoxelsCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenTranslucencyLightingVolumeParameters, VolumeParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenTranslucencyLightingVolumeTraceSetupParameters, TraceSetupParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
+		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FDynamicSkyLight : SHADER_PERMUTATION_BOOL("ENABLE_DYNAMIC_SKY_LIGHT");
@@ -512,6 +516,7 @@ class FTranslucencyVolumeSpatialSeparableFilterCS : public FGlobalShader
 		SHADER_PARAMETER(FIntVector3, SpatialFilterDirection)
 		SHADER_PARAMETER(FVector3f, SpatialFilterGaussParams)
 		SHADER_PARAMETER(int32, SpatialFilterSampleCount)
+		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
 	END_SHADER_PARAMETER_STRUCT()
 
 	using FPermutationDomain = TShaderPermutationDomain<>;
@@ -553,6 +558,7 @@ class FTranslucencyVolumeIntegrateCS : public FGlobalShader
 		SHADER_PARAMETER(float, HistoryWeight)
 		SHADER_PARAMETER(FVector3f, PreviousFrameJitterOffset)
 		SHADER_PARAMETER(FMatrix44f, UnjitteredPrevWorldToClip)
+		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyGIHistory0)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyGIHistory1)
 		SHADER_PARAMETER_SAMPLER(SamplerState, TranslucencyGIHistorySampler)
@@ -581,10 +587,11 @@ class FTranslucencyVolumeIntegrateCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FTranslucencyVolumeIntegrateCS, "/Engine/Private/Lumen/LumenTranslucencyVolumeLighting.usf", "TranslucencyVolumeIntegrateCS", SF_Compute);
 
-static FLumenTranslucencyLightingVolumeParameters GetTranslucencyLightingVolumeParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View)
+FLumenTranslucencyLightingVolumeParameters GetTranslucencyLightingVolumeParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 {
 	const int32 TranslucencyFroxelGridPixelSize = FMath::Max(1, CVarTranslucencyFroxelGridPixelSize.GetValueOnRenderThread());
 	const FIntPoint GridSizeXY = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), TranslucencyFroxelGridPixelSize);
+	const FIntPoint GridResourceSizeXY = FIntPoint::DivideAndRoundUp(View.GetSceneTexturesConfig().Extent, TranslucencyFroxelGridPixelSize);
 	const float FarPlane = LumenTranslucencyVolume::GetEndDistanceFromCamera(View);
 	const uint32 ViewStateFrameIndex = View.ViewState ? View.ViewState->GetFrameIndex() : 0;
 
@@ -598,6 +605,11 @@ static FLumenTranslucencyLightingVolumeParameters GetTranslucencyLightingVolumeP
 	Parameters.TranslucencyGIGridZParams = (FVector3f)ZParams;
 	Parameters.TranslucencyGIGridPixelSizeShift = FMath::FloorLog2(TranslucencyFroxelGridPixelSize);
 	Parameters.TranslucencyGIGridSize = TranslucencyGridSize;
+	Parameters.TranslucencyGIGridResourceSize = FIntVector(GridResourceSizeXY.X, GridResourceSizeXY.Y, FMath::Max(GridSizeZ, 1));
+
+	// UV scaling parameters for dynamic resolution support
+	Parameters.TranslucencyGIScreenToResourceUV = FVector2f(Parameters.TranslucencyGIGridSize.X, Parameters.TranslucencyGIGridSize.Y) / FVector2f(Parameters.TranslucencyGIGridResourceSize.X, Parameters.TranslucencyGIGridResourceSize.Y);
+	Parameters.TranslucencyGIScreenToResourceMaxUV = (FVector2f(Parameters.TranslucencyGIGridSize.X, Parameters.TranslucencyGIGridSize.Y) - FVector2f(0.5f, 0.5f)) / FVector2f(Parameters.TranslucencyGIGridResourceSize.X, Parameters.TranslucencyGIGridResourceSize.Y);
 
 	Parameters.FrameJitterOffset = (FVector3f)TranslucencyVolumeTemporalRandom(ViewStateFrameIndex);
 	Parameters.UnjitteredClipToTranslatedWorld = FMatrix44f(View.ViewMatrices.ComputeInvProjectionNoAAMatrix() * View.ViewMatrices.GetTranslatedViewMatrix().GetTransposed());		// LWC_TODO: Precision loss?
@@ -615,20 +627,20 @@ static FLumenTranslucencyLightingVolumeParameters GetTranslucencyLightingVolumeP
 	return Parameters;
 }
 
-static void MarkRadianceProbesUsedByTranslucencyVolume(
+void MarkRadianceProbesUsedByTranslucencyVolume(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	FLumenTranslucencyLightingVolumeParameters VolumeParameters,
 	const LumenRadianceCache::FRadianceCacheMarkParameters& RadianceCacheMarkParameters,
+	uint32 ClipmapBias,
 	ERDGPassFlags ComputePassFlags)
 {
 	FMarkRadianceProbesUsedByTranslucencyVolumeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMarkRadianceProbesUsedByTranslucencyVolumeCS::FParameters>();
 	PassParameters->View = View.ViewUniformBuffer;
 	PassParameters->RadianceCacheMarkParameters = RadianceCacheMarkParameters;
-
 	PassParameters->VolumeParameters = VolumeParameters;
+	PassParameters->RadianceCacheClipmapBias = ClipmapBias;
 
-	FMarkRadianceProbesUsedByTranslucencyVolumeCS::FPermutationDomain PermutationVector;
 	auto ComputeShader = View.ShaderMap->GetShader<FMarkRadianceProbesUsedByTranslucencyVolumeCS>();
 
 	const FIntVector GroupSize = FComputeShaderUtils::GetGroupCount(VolumeParameters.TranslucencyGIGridSize, FMarkRadianceProbesUsedByTranslucencyVolumeCS::GetGroupSize());
@@ -662,6 +674,7 @@ void TraceVoxelsTranslucencyVolume(
 	PassParameters->RadianceCacheParameters = RadianceCacheParameters;
 	PassParameters->VolumeParameters = VolumeParameters;
 	PassParameters->TraceSetupParameters = TraceSetupParameters;
+	PassParameters->TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
 
 	PassParameters->SceneTexturesStruct = View.GetSceneTextures().UniformBuffer;
 
@@ -679,7 +692,7 @@ void TraceVoxelsTranslucencyVolume(
 	const int32 TranslucencyVolumeTracingOctahedronResolution= CVarTranslucencyVolumeTracingOctahedronResolution.GetValueOnRenderThread();
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
-		RDG_EVENT_NAME("%s %ux%u", bTraceFromVolume ? TEXT("TraceVoxels") : TEXT("RadianceCacheInterpolate"), TranslucencyVolumeTracingOctahedronResolution, TranslucencyVolumeTracingOctahedronResolution),
+		RDG_EVENT_NAME("%s %ux%u", bTraceFromVolume ? TEXT("TraceGlobalSDFAndInterpolateRadianceCache") : TEXT("InterpolateRadianceCache"), TranslucencyVolumeTracingOctahedronResolution, TranslucencyVolumeTracingOctahedronResolution),
 		ComputePassFlags,
 		ComputeShader,
 		PassParameters,
@@ -712,6 +725,7 @@ LumenRadianceCache::FUpdateInputs FDeferredShadingSceneRenderer::GetLumenTranslu
 					View,
 					VolumeParameters,
 					RadianceCacheMarkParameters,
+					0,
 					ComputePassFlags);
 			});
 	}
@@ -731,6 +745,7 @@ LumenRadianceCache::FUpdateInputs FDeferredShadingSceneRenderer::GetLumenTranslu
 void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View, 
+	const FSceneTextures& SceneTextures,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
 	ERDGPassFlags ComputePassFlags)
@@ -739,7 +754,7 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "TranslucencyVolumeLighting");
 
-		const FMatrix44f UnjitteredPrevWorldToClip = FMatrix44f(View.PrevViewInfo.ViewMatrices.GetViewMatrix() * View.PrevViewInfo.ViewMatrices.ComputeProjectionNoAAMatrix());		// LWC_TODO: Precision loss?
+		const FMatrix44f UnjitteredPrevWorldToClip = FMatrix44f(View.PrevViewInfo.ViewMatrices.GetWorldToView() * View.PrevViewInfo.ViewMatrices.ComputeProjectionNoAAMatrix());		// LWC_TODO: Precision loss?
 		const EPixelFormat LightingDataFormat = Lumen::GetLightingDataFormat();
 
 		if (CVarLumenTranslucencyVolumeRadianceCache.GetValueOnRenderThread() && !RadianceCacheParameters.RadianceProbeIndirectionTexture)
@@ -767,6 +782,7 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 					OutputArray,
 					Scene,
 					ViewFamily,
+					SceneTextures,
 					LumenCardRenderer.bPropagateGlobalLightingChange,
 					ComputePassFlags);
 			}
@@ -785,6 +801,7 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 				TraceSetupParameters.MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
 				TraceSetupParameters.VoxelTraceStartDistanceScale = CVarTranslucencyVolumeVoxelTraceStartDistanceScale.GetValueOnRenderThread();
 				TraceSetupParameters.MaxRayIntensity = CVarTranslucencyVolumeMaxRayIntensity.GetValueOnRenderThread();
+				TraceSetupParameters.RadianceCacheClipmapBias = LumenTranslucencyVolumeRadianceCache::GetClipmapBias();
 			}
 
 			const FIntVector OctahedralAtlasSize(
@@ -850,6 +867,8 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 
 					const float GaussianFilterStandardDev = FMath::Max(0.1, CVarTranslucencyVolumeSpatialFilterStandardDeviation.GetValueOnRenderThread());
 					PassParameters->SpatialFilterGaussParams = FVector3f(GaussianFilterStandardDev, 1.0f/(2.0f*GaussianFilterStandardDev*GaussianFilterStandardDev), 1.0/(GaussianFilterStandardDev*FMath::Sqrt(2.0f*PI)));
+					
+					PassParameters->TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
 
 					FTranslucencyVolumeSpatialSeparableFilterCS::FPermutationDomain PermutationVector;
 					auto ComputeShader = View.ShaderMap->GetShader<FTranslucencyVolumeSpatialSeparableFilterCS>(PermutationVector);
@@ -871,14 +890,29 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 			FRDGTextureRef TranslucencyGIVolumeHistory0 = nullptr;
 			FRDGTextureRef TranslucencyGIVolumeHistory1 = nullptr;
 
+			FIntVector PrevTranslucencyGridSize(TranslucencyGridSize);
+			FIntVector PrevTranslucencyGridResourceSize(TranslucencyGridSize);
+
 			if (View.ViewState && View.ViewState->Lumen.TranslucencyVolume0)
 			{
+				if (View.ViewState->Lumen.PrevTranslucencyGridSize != FIntVector::ZeroValue)
+				{
+					PrevTranslucencyGridSize = View.ViewState->Lumen.PrevTranslucencyGridSize;
+				}
+
+				PrevTranslucencyGridResourceSize.X = View.ViewState->Lumen.TranslucencyVolume0->GetDesc().Extent.X;
+				PrevTranslucencyGridResourceSize.Y = View.ViewState->Lumen.TranslucencyVolume0->GetDesc().Extent.Y;
+				PrevTranslucencyGridResourceSize.Z = View.ViewState->Lumen.TranslucencyVolume0->GetDesc().Depth;
+
 				TranslucencyGIVolumeHistory0 = GraphBuilder.RegisterExternalTexture(View.ViewState->Lumen.TranslucencyVolume0);
 				TranslucencyGIVolumeHistory1 = GraphBuilder.RegisterExternalTexture(View.ViewState->Lumen.TranslucencyVolume1);
 			}
 
-			FRDGTextureDesc LumenTranslucencyGIDesc0(FRDGTextureDesc::Create3D(TranslucencyGridSize, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling));
-			FRDGTextureDesc LumenTranslucencyGIDesc1(FRDGTextureDesc::Create3D(TranslucencyGridSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling));
+			//Using a pessimistic Resource Size (View.GetSceneTexturesConfig().Extent) only to create the textures, in order to avoid engine low level reallocation when dynamic resolution is used
+			const FIntVector TranslucencyGridResourceSize = VolumeParameters.TranslucencyGIGridResourceSize;
+
+			FRDGTextureDesc LumenTranslucencyGIDesc0(FRDGTextureDesc::Create3D(TranslucencyGridResourceSize, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling));
+			FRDGTextureDesc LumenTranslucencyGIDesc1(FRDGTextureDesc::Create3D(TranslucencyGridResourceSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling));
 	
 			FRDGTextureRef TranslucencyGIVolume0 = GraphBuilder.CreateTexture(LumenTranslucencyGIDesc0, TEXT("Lumen.TranslucencyVolume.SHLighting0"));
 			FRDGTextureRef TranslucencyGIVolume1 = GraphBuilder.CreateTexture(LumenTranslucencyGIDesc1, TEXT("Lumen.TranslucencyVolume.SHLighting1"));
@@ -886,7 +920,7 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 			FRDGTextureUAVRef TranslucencyGIVolume1UAV = GraphBuilder.CreateUAV(TranslucencyGIVolume1);
 
 			FRDGTextureRef TranslucencyGIVolumeNewHistory0 = GraphBuilder.CreateTexture(LumenTranslucencyGIDesc0, TEXT("Lumen.TranslucencyVolume.SHLightingNewHistory0"));
-			FRDGTextureRef TranslucencyGIVolumeNewHistory1 = GraphBuilder.CreateTexture(LumenTranslucencyGIDesc1, TEXT("Lumen.TranslucencyVolume.SHLightingNewHistory0"));
+			FRDGTextureRef TranslucencyGIVolumeNewHistory1 = GraphBuilder.CreateTexture(LumenTranslucencyGIDesc1, TEXT("Lumen.TranslucencyVolume.SHLightingNewHistory1"));
 			FRDGTextureUAVRef TranslucencyGIVolumeNewHistory0UAV = GraphBuilder.CreateUAV(TranslucencyGIVolumeNewHistory0);
 			FRDGTextureUAVRef TranslucencyGIVolumeNewHistory1UAV = GraphBuilder.CreateUAV(TranslucencyGIVolumeNewHistory1);
 
@@ -908,13 +942,16 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 					&& !View.bCameraCut
 					&& !View.bPrevTransformsReset
 					&& ViewFamily.bRealtimeUpdate
+					&& PrevTranslucencyGridResourceSize == VolumeParameters.TranslucencyGIGridResourceSize
+					&& PrevTranslucencyGridSize == TranslucencyGridSize
 					&& TranslucencyGIVolumeHistory0
-					&& TranslucencyGIVolumeHistory0->Desc == LumenTranslucencyGIDesc0;
+					&& TranslucencyGIVolumeHistory0->Desc.Format == LightingDataFormat;
 
 				PassParameters->HistoryWeight = CVarTranslucencyVolumeHistoryWeight.GetValueOnRenderThread();
 				const int32 PreviousFrameIndexOffset = View.bStatePrevViewInfoIsReadOnly ? 0 : 1;
 				PassParameters->PreviousFrameJitterOffset = (FVector3f)TranslucencyVolumeTemporalRandom(View.ViewState ? View.ViewState->GetFrameIndex() - PreviousFrameIndexOffset : 0);
 				PassParameters->UnjitteredPrevWorldToClip = UnjitteredPrevWorldToClip;
+				PassParameters->TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
 				PassParameters->TranslucencyGIHistory0 = TranslucencyGIVolumeHistory0;
 				PassParameters->TranslucencyGIHistory1 = TranslucencyGIVolumeHistory1;
 				PassParameters->TranslucencyGIHistorySampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -938,6 +975,7 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 			{
 				View.ViewState->Lumen.TranslucencyVolume0 = GraphBuilder.ConvertToExternalTexture(TranslucencyGIVolumeNewHistory0);
 				View.ViewState->Lumen.TranslucencyVolume1 = GraphBuilder.ConvertToExternalTexture(TranslucencyGIVolumeNewHistory1);
+				View.ViewState->Lumen.PrevTranslucencyGridSize = TranslucencyGridSize;
 			}
 
 			View.GetOwnLumenTranslucencyGIVolume().Texture0 = TranslucencyGIVolume0;
@@ -949,6 +987,9 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 			View.GetOwnLumenTranslucencyGIVolume().GridZParams = (FVector)VolumeParameters.TranslucencyGIGridZParams;
 			View.GetOwnLumenTranslucencyGIVolume().GridPixelSizeShift = FMath::FloorLog2(CVarTranslucencyFroxelGridPixelSize.GetValueOnRenderThread());
 			View.GetOwnLumenTranslucencyGIVolume().GridSize = TranslucencyGridSize;
+
+			View.GetOwnLumenTranslucencyGIVolume().ScreenToResourceUV = VolumeParameters.TranslucencyGIScreenToResourceUV;
+			View.GetOwnLumenTranslucencyGIVolume().ScreenToResourceMaxUV = VolumeParameters.TranslucencyGIScreenToResourceMaxUV;
 		}
 	}
 }

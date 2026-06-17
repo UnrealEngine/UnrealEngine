@@ -91,7 +91,7 @@ namespace Chaos
 			PitchMaxAngle = 0.f;
 
 			RotationStiffness = 0.f;
-			RotationDamping = 0.2;
+			RotationDamping = 0.2f;
 			MaxAccel = 0.f;
 
 			AutoCentreRollStrength = 0.f;

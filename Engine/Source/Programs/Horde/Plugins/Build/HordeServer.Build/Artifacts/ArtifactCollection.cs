@@ -356,6 +356,11 @@ namespace HordeServer.Artifacts
 			{
 				foreach (StreamConfig streamConfig in projectConfig.Streams)
 				{
+					if (streamConfig.RetentionOptions.EnableArtifactExpiration == false)
+					{
+						continue;
+					}
+
 					foreach (ArtifactTypeConfig artifactTypeConfig in streamConfig.GetAllArtifactTypes())
 					{
 						await AddExpiryRecordAsync(streamConfig.Id, artifactTypeConfig.Type, utcNow, cancellationToken);

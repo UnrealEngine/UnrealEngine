@@ -23,6 +23,8 @@
 	#include "IMetalDynamicRHI.h"
 	#import <Metal/Metal.h>
 	#import <MetalPerformanceShaders/MetalPerformanceShaders.h>
+	#include "Apple/ScopeAutoreleasePool.h"
+
 #endif
 
 DECLARE_CYCLE_STAT(TEXT("Scale Image"), STAT_ScaleImage, STATGROUP_ARKIT);
@@ -273,7 +275,7 @@ protected:
 		{
 			if (!ImageFilter)
 			{
-				id<MTLDevice> MetalDevice = (__bridge id<MTLDevice>)GDynamicRHI->RHIGetNativeDevice();
+				id<MTLDevice> MetalDevice = (__bridge id<MTLDevice>)GetIMetalDynamicRHI()->RHIGetDevice();
 				ImageFilter = MakeShared<FAppleImageFilter, ESPMode::ThreadSafe>(MetalDevice);
 			}
 			
@@ -645,8 +647,9 @@ FTextureResource* UAppleARKitEnvironmentCaptureProbeTexture::CreateResource()
 {
 #if PLATFORM_APPLE
 	return new FARMetalResource(this);
-#endif
+#else
 	return nullptr;
+#endif
 }
 
 void UAppleARKitEnvironmentCaptureProbeTexture::BeginDestroy()

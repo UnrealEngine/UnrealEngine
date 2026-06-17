@@ -30,7 +30,7 @@ FAutoConsoleVariableRef FWorldPartitionStreamingSource::CVarDebugDisplaySpeedUni
 
 FString FStreamingSourceShape::ToString() const
 {
-	FStringBuilderBase StringBuilder;
+	TStringBuilder<128> StringBuilder;
 	if (bIsSector)
 	{
 		StringBuilder += TEXT("IsSector ");
@@ -47,12 +47,12 @@ FString FStreamingSourceShape::ToString() const
 	{
 		StringBuilder.Appendf(TEXT("Radius: %d"), (int32)Radius);
 	}
-	return StringBuilder.ToString();
+	return FString(StringBuilder);
 }
 
 FString FWorldPartitionStreamingSource::ToString() const
 {
-	FStringBuilderBase StringBuilder;
+	TStringBuilder<256> StringBuilder;
 
 	static EUnit SupportedUnits[] = { EUnit::CentimetersPerSecond, EUnit::MetersPerSecond, EUnit::KilometersPerHour, EUnit::MilesPerHour };
 	const EUnit VelocityUnitEnum = SupportedUnits[FMath::Min<int32>(DebugDisplaySpeedUnit, (sizeof(SupportedUnits) / sizeof((SupportedUnits)[0])) - 1)];
@@ -60,8 +60,8 @@ FString FWorldPartitionStreamingSource::ToString() const
 	const TCHAR* VelocityUnitStr = FUnitConversion::GetUnitDisplayString(VelocityUnitEnum);
 
 	StringBuilder.Appendf(
-		TEXT("Priority: %d | %s | %s | %s | Pos: X=%lld,Y=%lld,Z=%lld | Rot: %s | Vel: %d %s"),
-		Priority,
+		TEXT("Priority: %u | %s | %s | %s | Pos: X=%lld,Y=%lld,Z=%lld | Rot: %s | Vel: %d %s"),
+		uint32{EnumToUnderlyingType(Priority)},
 		bRemote ? TEXT("Remote") : TEXT("Local"),
 		GetStreamingSourceTargetStateName(TargetState),
 		bBlockOnSlowLoading ? TEXT("Blocking") : TEXT("NonBlocking"),
@@ -107,7 +107,7 @@ FString FWorldPartitionStreamingSource::ToString() const
 		StringBuilder.RemoveSuffix(2);
 	}
 
-	return StringBuilder.ToString();
+	return FString(StringBuilder);
 }
 
 void FWorldPartitionStreamingSource::UpdateHash()

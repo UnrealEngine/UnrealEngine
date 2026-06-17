@@ -45,6 +45,27 @@ namespace HordeServer.Jobs
 	/// </summary>
 	public class JobCollection : IJobCollection
 	{
+		/// <summary>
+		/// Ease of use struct used to pass telemetry context for job telemetry.
+		/// </summary>
+		internal struct TelemetryContext
+		{
+			/// <summary>
+			/// The job that relates to the telemetry.
+			/// </summary>
+			internal IJob? Job { get; set; }
+
+			/// <summary>
+			/// The build config object to use when deriving telemetry sinks.
+			/// </summary>
+			internal IOptionsMonitor<BuildConfig> BuildConfig { get; set; }
+
+			/// <summary>
+			/// The telemetry writer used to publish telemetry.
+			/// </summary>
+			internal ITelemetryWriter TelemetryWriter { get; set; }
+		}
+
 		class Job : IJob
 		{
 			readonly JobCollection _collection;
@@ -300,10 +321,16 @@ namespace HordeServer.Jobs
 			List<JobStepOutputRef>? _inputs;
 			IReadOnlyList<JobStepOutputRef> IJobStep.Inputs => _inputs ??= CreateInputDependencyList();
 
+			List<JobStepOutputRef>? _optionalInputs;
+			IReadOnlyList<JobStepOutputRef> IJobStep.OptionalInputs => _optionalInputs ??= CreateOptionalInputDependencyList();
+
 			IReadOnlyList<string> IJobStep.OutputNames => Node.OutputNames;
 
 			List<JobStepId>? _inputDependencies;
 			IReadOnlyList<JobStepId> IJobStep.InputDependencies => _inputDependencies ??= CreateInputDependenciesList();
+
+			List<JobStepId>? _optionalInputDependencies;
+			IReadOnlyList<JobStepId> IJobStep.OptionalInputDependencies => _optionalInputDependencies ??= CreateOptionalInputDependenciesList();
 
 			List<JobStepId>? _orderDependencies;
 			IReadOnlyList<JobStepId> IJobStep.OrderDependencies => _orderDependencies ??= CreateOrderDependenciesList();
@@ -375,6 +402,40 @@ namespace HordeServer.Jobs
 				return dependencies;
 			}
 
+			List<JobStepOutputRef> CreateOptionalInputDependencyList()
+			{
+				List<JobStepOutputRef> dependencies = [];
+				foreach (NodeOutputRef optionalInput in Node.OptionalInputs)
+				{
+					if (Job.NodeRefToStepId.TryGetValue(optionalInput.NodeRef, out JobStepId jobStepId))
+					{
+						dependencies.Add(new JobStepOutputRef(jobStepId, optionalInput.OutputIdx));
+					}
+					else
+					{
+						MissingNodeRef(optionalInput.NodeRef);
+					}
+				}
+				return dependencies;
+			}
+
+			List<JobStepId> CreateOptionalInputDependenciesList()
+			{
+				List<JobStepId> dependencies = [];
+				foreach (NodeRef nodeRef in Node.OptionalInputDependencies)
+				{
+					if (Job.NodeRefToStepId.TryGetValue(nodeRef, out JobStepId jobStepId))
+					{
+						dependencies.Add(jobStepId);
+					}
+					else
+					{
+						MissingNodeRef(nodeRef);
+					}
+				}
+				return dependencies;
+			}
+
 			List<JobStepId> CreateOrderDependenciesList()
 			{
 				List<JobStepId> dependencies = new List<JobStepId>();
@@ -432,7 +493,7 @@ namespace HordeServer.Jobs
 			[BsonIgnore]
 			public CommitIdWithOrder CommitId
 			{
-				get => (CommitName != null)? new CommitIdWithOrder(CommitName, CommitOrder) : CommitIdWithOrder.FromPerforceChange(CommitOrder);
+				get => (CommitName != null) ? new CommitIdWithOrder(CommitName, CommitOrder) : CommitIdWithOrder.FromPerforceChange(CommitOrder);
 				set => (CommitName, CommitOrder) = (value.Name, value.Order);
 			}
 
@@ -783,6 +844,8 @@ namespace HordeServer.Jobs
 		const int MaxRetries = 2;
 
 		readonly IMongoCollection<JobDocument> _jobs;
+
+		[SuppressMessage("CodeQuality", "IDE0052:Remove unread private members")]
 		readonly MongoIndex<JobDocument> _streamThenTemplateThenCreationTimeIndex;
 		readonly MongoIndex<JobDocument> _startedByBisectTaskIdIndex;
 		readonly ITelemetryWriter _telemetryWriter;
@@ -822,7 +885,7 @@ namespace HordeServer.Jobs
 			indexes.Add(keys => keys.Descending(x => x.SchedulePriority));
 			indexes.Add(_startedByBisectTaskIdIndex = MongoIndex.Create<JobDocument>(keys => keys.Descending(x => x.StartedByBisectTaskId), sparse: true));
 			_jobs = mongoService.GetCollection<JobDocument>("Jobs", indexes);
-		}		
+		}
 
 		/// <summary>
 		/// Get Job Logger
@@ -912,30 +975,13 @@ namespace HordeServer.Jobs
 
 			JobAudit(jobId, "Job {JobId} added, stream {StreamId}, templateRefId {TemplateId}, name {Name}, commitId {CommitId}", jobId, streamId.Id, templateRefId, name, commitId);
 
-			CreateBatches(newJob, graph, _logger, GetJobLogger(jobId));
+			CreateBatchesInternal(newJob, graph, _logger, GetJobLogger(jobId));
 
 			await _jobs.InsertOneAsync(newJob, null, cancellationToken);
 
 			if (_buildConfig.CurrentValue.TryGetStream(streamId, out StreamConfig? streamConfig) && !streamConfig.TelemetryStoreId.IsEmpty)
 			{
-				_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new
-				{
-					EventName = "State.Job",
-					Id = newJob.Id,
-					StreamId = newJob.StreamId,
-					Args = newJob.Arguments,
-					AutoSubmit = newJob.AutoSubmit,
-					Change = newJob.CommitId.Name,
-					CodeChange = newJob.CodeCommitId?.Name,
-					CreateTimeUtc = newJob.CreateTimeUtc,
-					GraphHash = newJob.GraphHash,
-					Name = newJob.Name,
-					PreflightChange = newJob.PreflightCommitId,
-					PreflightDescription = newJob.PreflightDescription,
-					Priority = newJob.Priority,
-					StartedByUserId = newJob.StartedByUserId,
-					TemplateId = newJob.TemplateId
-				});
+				_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new JobCreatedTelemetry(CreateJobObject(newJob, graph)));
 			}
 
 			return CreateJobObject(newJob, graph);
@@ -956,7 +1002,7 @@ namespace HordeServer.Jobs
 
 		/// <inheritdoc/>
 		async Task<bool> TryDeleteAsync(JobDocument job, CancellationToken cancellationToken)
-		{			
+		{
 			DeleteResult result = await _jobs.DeleteOneAsync(x => x.Id == job.Id && x.UpdateIndex == job.UpdateIndex, null, cancellationToken);
 			foreach (JobStepDocument step in job.Batches.SelectMany(x => x.Steps))
 			{
@@ -1240,20 +1286,17 @@ namespace HordeServer.Jobs
 			span.SetAttribute("Index", index);
 			span.SetAttribute("Count", count);
 
-			string indexHint = _streamThenTemplateThenCreationTimeIndex.Name;
-
 			// This find call uses an index hint. Modifying the parameter passed to FindAsync can affect execution time a lot as the query planner is forced to use the specified index.
 			return await FindInternalAsync(
 				new FindJobOptions(
-					StreamId: streamId, 
-					Templates: templates, 
-					PreflightStartedByUser: preflightStartedByUser, 
-					ModifiedAfter: modifiedAfter, 
+					StreamId: streamId,
+					Templates: templates,
+					PreflightStartedByUser: preflightStartedByUser,
+					ModifiedAfter: modifiedAfter,
 					MaxCreateTime: maxCreateTime),
 				index: index,
 				count: count,
-				indexHint: indexHint,
-				consistentRead: consistentRead, 
+				consistentRead: consistentRead,
 				cancellationToken: cancellationToken);
 		}
 
@@ -1271,7 +1314,7 @@ namespace HordeServer.Jobs
 
 			// Build the update list
 			jobDocument = Clone(jobDocument);
-			
+
 			if (name != null)
 			{
 				jobDocument.Name = name;
@@ -1330,7 +1373,7 @@ namespace HordeServer.Jobs
 					throw new ArgumentException("Cannot update label trigger that already exists");
 				}
 				jobDocument._labelNotifications.Add(new LabelNotificationDocument { _labelIdx = labelIdxToTriggerId.Value.Key, _triggerId = labelIdxToTriggerId.Value.Value });
-				updates.Add(updateBuilder.Set(x => x._labelNotifications, jobDocument._labelNotifications));				
+				updates.Add(updateBuilder.Set(x => x._labelNotifications, jobDocument._labelNotifications));
 			}
 			if (jobTrigger != null)
 			{
@@ -1348,7 +1391,7 @@ namespace HordeServer.Jobs
 						}
 						catch (Exception)
 						{
-						}						
+						}
 					}
 				}
 			}
@@ -1383,7 +1426,7 @@ namespace HordeServer.Jobs
 			// Update the batches
 			if (updateBatches)
 			{
-				UpdateBatches(jobDocument, graph, updates, _logger, GetJobLogger(jobId));
+				UpdateBatchesInternal(jobDocument, graph, updates, _logger, GetJobLogger(jobId));
 			}
 
 			// Update the new list of job steps
@@ -1469,7 +1512,7 @@ namespace HordeServer.Jobs
 
 				// Force an update of all batches in the job. This will fail or reschedule any nodes that can no longer be executed in this batch.
 				updates.Clear();
-				UpdateBatches(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+				UpdateBatchesInternal(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
 
 				if (retriedNodes.Count > 0)
 				{
@@ -1506,6 +1549,8 @@ namespace HordeServer.Jobs
 							// Add all the dependencies to be retried
 							NodeRef[] dependencies = graph.GetNode(nodeRef).InputDependencies;
 							retryNodes.UnionWith(dependencies);
+							NodeRef[] optionalDependencies = graph.GetNode(nodeRef).OptionalInputDependencies;
+							retryNodes.UnionWith(optionalDependencies);
 						}
 						else
 						{
@@ -1518,6 +1563,20 @@ namespace HordeServer.Jobs
 
 							step.RetriedByUserId = retryByUserId;
 							updates.Add(updateBuilder.Set(x => x.Batches[lambdaBatchIdx].Steps[lambdaStepIdx].RetriedByUserId, step.RetriedByUserId));
+
+							// If the step is currently running, abort it and mark the batch as no longer needed
+							// This ensures the agent stops executing the old step and the lease is cancelled
+							if (step is { State: JobStepState.Running, AbortRequested: false })
+							{
+								step.AbortRequested = true;
+								updates.Add(updateBuilder.Set(x => x.Batches[lambdaBatchIdx].Steps[lambdaStepIdx].AbortRequested, true));
+
+								if (batch.Error == JobStepBatchError.None)
+								{
+									batch.Error = JobStepBatchError.NoLongerNeeded;
+									updates.Add(updateBuilder.Set(x => x.Batches[lambdaBatchIdx].Error, JobStepBatchError.NoLongerNeeded));
+								}
+							}
 						}
 					}
 				}
@@ -1559,6 +1618,12 @@ namespace HordeServer.Jobs
 								{
 									newState = JobStepState.Aborted;
 									newOutcome = JobStepOutcome.Failure;
+								}
+								// If the step IS running, mark the batch for cancellation to trigger lease cancellation
+								else if (step.State == JobStepState.Running && batch.Error == JobStepBatchError.None)
+								{
+									batch.Error = JobStepBatchError.Cancelled;
+									updates.Add(updateBuilder.Set(x => x.Batches[batchIdx].Error, JobStepBatchError.Cancelled));
 								}
 
 								refreshDependentJobSteps = true;
@@ -1720,13 +1785,14 @@ namespace HordeServer.Jobs
 			if (refreshBatches)
 			{
 				updates.Clear(); // UpdateBatches will update the entire batches list. We need to remove all the individual step updates to avoid an exception.
-				UpdateBatches(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+				UpdateBatchesInternal(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
 			}
 
 			// Update the state of dependent jobsteps
 			if (refreshDependentJobSteps)
 			{
-				RefreshDependentJobSteps(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+				IJob? jobObject = CreateJobObject(jobDocument, graph);
+				RefreshDependentJobSteps(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id), new TelemetryContext() { BuildConfig = _buildConfig, TelemetryWriter = _telemetryWriter, Job = jobObject });
 				RefreshJobPriority(jobDocument, updates, _logger, GetJobLogger(jobDocument.Id));
 			}
 
@@ -1863,7 +1929,7 @@ namespace HordeServer.Jobs
 			jobDocument.GraphHash = newGraph.Id;
 			updates.Add(updateBuilder.Set(x => x.GraphHash, jobDocument.GraphHash));
 
-			UpdateBatches(jobDocument, newGraph, updates, _logger, GetJobLogger(jobDocument.Id));
+			UpdateBatchesInternal(jobDocument, newGraph, updates, _logger, GetJobLogger(jobDocument.Id));
 
 			// Update the new list of job steps
 			return await TryUpdateAsync(jobDocument, updates, cancellationToken);
@@ -1878,9 +1944,23 @@ namespace HordeServer.Jobs
 				return false;
 			}
 
+			IEnumerable<string> oldOptionalInputDependencies = oldNode.OptionalInputDependencies.Select(x => oldGraph.GetNode(x).Name);
+			IEnumerable<string> newOptionalInputDependencies = newNode.OptionalInputDependencies.Select(x => newGraph.GetNode(x).Name);
+			if (!CompareListsIgnoreOrder(oldOptionalInputDependencies, newOptionalInputDependencies))
+			{
+				return false;
+			}
+
 			IEnumerable<string> oldInputs = oldNode.Inputs.Select(x => oldGraph.GetNode(x.NodeRef).OutputNames[x.OutputIdx]);
 			IEnumerable<string> newInputs = newNode.Inputs.Select(x => newGraph.GetNode(x.NodeRef).OutputNames[x.OutputIdx]);
 			if (!CompareListsIgnoreOrder(oldInputs, newInputs))
+			{
+				return false;
+			}
+
+			IEnumerable<string> oldOptionalInputs = oldNode.OptionalInputs.Select(x => oldGraph.GetNode(x.NodeRef).OutputNames[x.OutputIdx]);
+			IEnumerable<string> newOptionalInputs = newNode.OptionalInputs.Select(x => newGraph.GetNode(x.NodeRef).OutputNames[x.OutputIdx]);
+			if (!CompareListsIgnoreOrder(oldOptionalInputs, newOptionalInputs))
 			{
 				return false;
 			}
@@ -1943,7 +2023,7 @@ namespace HordeServer.Jobs
 			}
 
 			List<UpdateDefinition<JobDocument>> updates = new List<UpdateDefinition<JobDocument>>();
-			UpdateBatches(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+			UpdateBatchesInternal(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
 
 			return await TryUpdateAsync(jobDocument, updates, cancellationToken);
 		}
@@ -1974,7 +2054,7 @@ namespace HordeServer.Jobs
 			}
 
 			List<UpdateDefinition<JobDocument>> updates = new List<UpdateDefinition<JobDocument>>();
-			UpdateBatches(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+			UpdateBatchesInternal(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
 
 			return await TryUpdateAsync(jobDocument, updates, cancellationToken);
 		}
@@ -2079,10 +2159,25 @@ namespace HordeServer.Jobs
 				}
 			}
 
-			RefreshDependentJobSteps(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+			IJob? jobObject = CreateJobObject(jobDocument, graph);
+			RefreshDependentJobSteps(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id), new TelemetryContext() { BuildConfig = _buildConfig, TelemetryWriter = _telemetryWriter, Job = jobObject });
 			RefreshJobPriority(jobDocument, updates, _logger, GetJobLogger(jobDocument.Id));
 
 			return await TryUpdateAsync(jobDocument, updateBuilder.Combine(updates), cancellationToken);
+		}
+
+#pragma warning disable CA1822 // Mark members as static
+		private void UpdateBatchesInternal(JobDocument job, IGraph graph, List<UpdateDefinition<JobDocument>> updates, ILogger logger, IAuditLogChannel<JobId> jobAudit)
+#pragma warning restore CA1822 // Mark members as static
+		{
+			UpdateBatches(job, graph, updates, logger, jobAudit);
+		}
+
+#pragma warning disable CA1822 // Mark members as static
+		private void CreateBatchesInternal(JobDocument job, IGraph graph, ILogger logger, IAuditLogChannel<JobId> jobAudit)
+#pragma warning restore CA1822 // Mark members as static
+		{
+			CreateBatches(job, graph, logger, jobAudit);
 		}
 
 		/// <summary>
@@ -2092,7 +2187,7 @@ namespace HordeServer.Jobs
 		/// <param name="graph">The graph definition for this job</param>
 		/// <param name="logger">Logger for output messages</param>
 		/// <param name="jobAudit"></param>
-		private static void CreateBatches(JobDocument job, IGraph graph, ILogger logger, IAuditLogChannel<JobId> jobAudit)
+		private void CreateBatches(JobDocument job, IGraph graph, ILogger logger, IAuditLogChannel<JobId> jobAudit)
 		{
 			UpdateBatches(job, graph, new List<UpdateDefinition<JobDocument>>(), logger, jobAudit);
 		}
@@ -2105,7 +2200,7 @@ namespace HordeServer.Jobs
 		/// <param name="updates">List of updates for the job</param>
 		/// <param name="logger">Logger for updates</param>
 		/// <param name="jobAudit"></param>
-		static void UpdateBatches(JobDocument job, IGraph graph, List<UpdateDefinition<JobDocument>> updates, ILogger logger, IAuditLogChannel<JobId> jobAudit)
+		void UpdateBatches(JobDocument job, IGraph graph, List<UpdateDefinition<JobDocument>> updates, ILogger logger, IAuditLogChannel<JobId> jobAudit)
 		{
 			UpdateDefinitionBuilder<JobDocument> updateBuilder = Builders<JobDocument>.Update;
 
@@ -2115,7 +2210,8 @@ namespace HordeServer.Jobs
 			updates.Add(updateBuilder.Set(x => x.NextSubResourceId, job.NextSubResourceId));
 
 			// Update all the dependencies
-			RefreshDependentJobSteps(job, graph, new List<UpdateDefinition<JobDocument>>(), logger, jobAudit);
+			IJob? jobObject = CreateJobObject(job, graph);
+			RefreshDependentJobSteps(job, graph, new List<UpdateDefinition<JobDocument>>(), logger, jobAudit, new TelemetryContext() { BuildConfig = _buildConfig, TelemetryWriter = _telemetryWriter, Job = jobObject });
 			RefreshJobPriority(job, updates, logger, jobAudit);
 		}
 
@@ -2195,7 +2291,7 @@ namespace HordeServer.Jobs
 					{
 						if (JobStepExtensions.IsPendingState(step.State))
 						{
-							step.State = JobStepState.Skipped;							
+							step.State = JobStepState.Skipped;
 							JobAudit(job.Id, logger, jobAudit, "Setting batch {BatchId}, step {StepId} to Skipped", batch.Id, step.Id);
 						}
 					}
@@ -2228,6 +2324,8 @@ namespace HordeServer.Jobs
 						{
 							failedNodes.Remove(node);
 						}
+
+						// Optional input dependencies are not checked here, failing optional dependencies do not cause the node to be skipped
 					}
 					else if (step.Outcome == JobStepOutcome.Failure)
 					{
@@ -2273,7 +2371,7 @@ namespace HordeServer.Jobs
 				{
 					newNodesToExecute.UnionWith(aggregate.Nodes.Select(x => graph.GetNode(x)));
 				}
-			}			
+			}
 
 			// Add any individual nodes
 			foreach (INode node in graph.Groups.SelectMany(x => x.Nodes))
@@ -2294,6 +2392,10 @@ namespace HordeServer.Jobs
 					if (newNodesToExecute.Contains(node))
 					{
 						foreach (NodeRef dependency in node.InputDependencies)
+						{
+							newNodesToExecute.Add(graph.GetNode(dependency));
+						}
+						foreach (NodeRef dependency in node.OptionalInputDependencies)
 						{
 							newNodesToExecute.Add(graph.GetNode(dependency));
 						}
@@ -2354,6 +2456,13 @@ namespace HordeServer.Jobs
 								newNodesToExecute.Add(group.Nodes[dependency.NodeIdx]);
 							}
 						}
+						foreach (NodeRef dependency in node.OptionalInputDependencies)
+						{
+							if (dependency.GroupIdx == groupIdx)
+							{
+								newNodesToExecute.Add(group.Nodes[dependency.NodeIdx]);
+							}
+						}
 					}
 				}
 			}
@@ -2381,7 +2490,7 @@ namespace HordeServer.Jobs
 			if (newNodesToExecute.Count > 0)
 			{
 				JobAudit(job.Id, logger, jobAudit, "New Nodes to execute {Nodes}", String.Join(',', newNodesToExecute.Select(x => x.Name)));
-			}				
+			}
 
 			// Figure out the existing batch for each group
 			JobStepBatchDocument?[] appendToBatches = new JobStepBatchDocument?[graph.Groups.Count];
@@ -2439,7 +2548,7 @@ namespace HordeServer.Jobs
 							job.Batches.Add(batch);
 							appendToBatches[groupIdx] = batch;
 
-							JobAudit(job.Id, logger, jobAudit, "Created new batch {BatchId} for {NodeName}", batchId, node.Name);							
+							JobAudit(job.Id, logger, jobAudit, "Created new batch {BatchId} for {NodeName}", batchId, node.Name);
 						}
 
 						// Don't re-add nodes that have already executed in this batch. If we were missing a dependency, we would have already nulled out the entry in appendToBatches above; anything else
@@ -2560,13 +2669,28 @@ namespace HordeServer.Jobs
 		/// <param name="updates">List of updates to the job</param>
 		/// <param name="logger">Logger instance</param>
 		/// <param name="jobAudit"></param>
-		static void RefreshDependentJobSteps(JobDocument job, IGraph graph, List<UpdateDefinition<JobDocument>> updates, ILogger logger, IAuditLogChannel<JobId> jobAudit)
+		/// <param name="telemetryContext">Context object used in telemetry constuction, and emissions.</param>
+		static void RefreshDependentJobSteps(JobDocument job, IGraph graph, List<UpdateDefinition<JobDocument>> updates, ILogger logger, IAuditLogChannel<JobId> jobAudit, TelemetryContext? telemetryContext = null)
 		{
 			// Update the batches
 			UpdateDefinitionBuilder<JobDocument> updateBuilder = Builders<JobDocument>.Update;
 			if (job.Batches != null)
 			{
+				// First pass: build a complete mapping of nodes to steps so that dependency lookups
+				// are not affected by the order batches appear in the list. This fixes a bug where
+				// steps in earlier batches could have their dependencies missed when those dependencies
+				// were in batches appended later (e.g. during a graph update while a batch is Running).
 				Dictionary<INode, JobStepDocument> stepForNode = new Dictionary<INode, JobStepDocument>();
+				foreach (JobStepBatchDocument batch in job.Batches)
+				{
+					foreach (JobStepDocument step in batch.Steps)
+					{
+						INode node = graph.Groups[batch.GroupIdx].Nodes[step.NodeIdx];
+						stepForNode[node] = step;
+					}
+				}
+
+				// Second pass: evaluate dependencies and update step/batch states
 				for (int loopBatchIdx = 0; loopBatchIdx < job.Batches.Count; loopBatchIdx++)
 				{
 					int batchIdx = loopBatchIdx; // For lambda capture
@@ -2584,13 +2708,47 @@ namespace HordeServer.Jobs
 						if (newState == JobStepState.Waiting)
 						{
 							List<JobStepDocument> steps = GetDependentSteps(graph, node, stepForNode);
-							if (steps.Any(x => x.AbortRequested || x.State == JobStepState.Skipped || x.Outcome == JobStepOutcome.Failure))
+							HashSet<JobStepDocument> requiredSteps = new(steps);
+							List<JobStepDocument> optionalSteps = GetOptionalInputDependentSteps(graph, node, stepForNode);
+							requiredSteps.ExceptWith(optionalSteps);
+							// An optional input step aborted by the driver (not user requested) still allows the step to move to ready.
+							// A skipped optional input step does not allow continuation; only allow continuation when the dependency ran to
+							// completion and failed, not when it was skipped entirely.
+							// Check all dependencies for skipped, including optional ones.
+							// A skipped optional dependency means its required subgraph failed, which is different from ran and failed.
+							// An optional dependency that ran and failed is tolerated but one that was skipped entirely is not.
+							if (steps.Any(x => x.AbortRequested || x.State == JobStepState.Skipped) || requiredSteps.Any(x => x.Outcome == JobStepOutcome.Failure))
 							{
 								newState = JobStepState.Skipped;
 								newOutcome = JobStepOutcome.Failure;
+
+								// [TEMPORARY][START] This explicit emission of a skipped job step ref should be removed upon UE-357024.
+								try
+								{
+									if (telemetryContext != null && telemetryContext.Value.BuildConfig.CurrentValue.TryGetStream(job.StreamId, out StreamConfig? streamConfig) && !streamConfig.TelemetryStoreId.IsEmpty)
+									{
+										JobStepRefTelemetry? telemetry = JobStepRefTelemetry.ConstructJobStepRefTelemetryFromJob(telemetryContext.Value.Job, batchIdx, stepIdx, newOutcome, newState);
+
+										if (telemetry != null)
+										{
+											telemetryContext.Value.TelemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, telemetry);
+										}
+									}
+								}
+								catch (Exception ex)
+								{
+									logger.LogError(ex, "Unable to create synthesized job step ref telemetry.");
+								}
+								// [TEMPORARY][END] This explicit emission of a skipped job step ref should be removed upon UE-357024.
 							}
 							else if (!steps.Any(x => !x.AbortRequested && JobStepExtensions.IsPendingState(x.State)))
 							{
+								if (optionalSteps.Any(x => x.Outcome == JobStepOutcome.Failure))
+								{
+									logger.LogInformation("Allowing job {JobId}, batch {BatchId}, step {StepId} to transition to ready state when optional dependencies failed ({Dependencies})", job.Id, batch.Id, step.Id, String.Join(", ", optionalSteps.Select(x => x.Id.ToString())));
+									JobAudit(job.Id, logger, jobAudit, "Allowing job {JobId}, batch {BatchId}, step {StepId} to transition to ready state when optional dependencies failed ({Dependencies})", job.Id, batch.Id, step.Id, String.Join(", ", optionalSteps.Select(x => x.Id.ToString())));
+								}
+
 								logger.LogInformation("Transitioning job {JobId}, batch {BatchId}, step {StepId} to ready state ({Dependencies})", job.Id, batch.Id, step.Id, String.Join(", ", steps.Select(x => x.Id.ToString())));
 								JobAudit(job.Id, logger, jobAudit, "Transitioning job {JobId}, batch {BatchId}, step {StepId} to ready state ({Dependencies})", job.Id, batch.Id, step.Id, String.Join(", ", steps.Select(x => x.Id.ToString())));
 								newState = JobStepState.Ready;
@@ -2610,8 +2768,6 @@ namespace HordeServer.Jobs
 							updates.Add(updateBuilder.Set(x => x.Batches[batchIdx].Steps[stepIdx].Outcome, newOutcome));
 							JobAudit(job.Id, logger, jobAudit, "Setting step {StepId} outcome to {StepOutcome}", step.Id, newOutcome);
 						}
-
-						stepForNode[node] = step;
 					}
 
 					if (batch.State == JobStepBatchState.Waiting || batch.State == JobStepBatchState.Ready)
@@ -2670,6 +2826,19 @@ namespace HordeServer.Jobs
 			{
 				JobStepDocument? step;
 				if (stepForNode.TryGetValue(graph.GetNode(orderDependencyRef), out step))
+				{
+					steps.Add(step);
+				}
+			}
+			return steps;
+		}
+
+		static List<JobStepDocument> GetOptionalInputDependentSteps(IGraph graph, INode node, Dictionary<INode, JobStepDocument> stepForNode)
+		{
+			List<JobStepDocument> steps = [];
+			foreach (NodeRef optionalInputRef in node.OptionalInputDependencies)
+			{
+				if (stepForNode.TryGetValue(graph.GetNode(optionalInputRef), out JobStepDocument? step))
 				{
 					steps.Add(step);
 				}
@@ -2748,14 +2917,14 @@ namespace HordeServer.Jobs
 				if (stepMetadata != null)
 				{
 					foreach (KeyValuePair<JobStepId, List<string>> entry in stepMetadata)
-					{						
+					{
 						int batchIdx = job.Batches.FindIndex(x => x.Steps.FirstOrDefault(y => y.Id == entry.Key) != null);
 						if (batchIdx >= 0)
 						{
 							int stepIdx = job.Batches[batchIdx].Steps.FindIndex(x => x.Id == entry.Key);
 							updates.Add(updateBuilder.AddToSetEach(x => x.Batches[batchIdx].Steps[stepIdx].Metadata, entry.Value));
 						}
-					}						
+					}
 				}
 
 				job = await TryUpdateAsync(job, updates, cancellationToken);
@@ -2766,7 +2935,7 @@ namespace HordeServer.Jobs
 			{
 				_logger.LogError(ex, "Failed to update job {JobId} meta data", jobId);
 				return null;
-			}			
+			}
 		}
 
 		/// <inheritdoc/>

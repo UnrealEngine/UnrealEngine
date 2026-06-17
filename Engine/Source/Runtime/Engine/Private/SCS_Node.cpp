@@ -194,12 +194,12 @@ UActorComponent* USCS_Node::ExecuteNodeOnActor(AActor* Actor, USceneComponent* P
 				}
 				else
 				{
-					UE_LOG(LogBlueprint, Log, TEXT("ExecuteNodeOnActor: Property '%s' on '%s' is of type '%s'. Could not assign '%s' to it."), *VarName.ToString(), *Actor->GetName(), *Prop->PropertyClass->GetName(), *NewActorComp->GetName());
+					UE_LOGF(LogBlueprint, Log, "ExecuteNodeOnActor: Property '%ls' on '%ls' is of type '%ls'. Could not assign '%ls' to it.", *VarName.ToString(), *Actor->GetName(), *Prop->PropertyClass->GetName(), *NewActorComp->GetName());
 				}
 			}
 			else
 			{
-				UE_LOG(LogBlueprint, Log, TEXT("ExecuteNodeOnActor: Couldn't find property '%s' on '%s'"), *VarName.ToString(), *Actor->GetName());
+				UE_LOGF(LogBlueprint, Log, "ExecuteNodeOnActor: Couldn't find property '%ls' on '%ls'", *VarName.ToString(), *Actor->GetName());
 #if WITH_EDITOR
 				// If we're constructing editable components in the SCS editor, set the component instance corresponding to this node for editing purposes
 				USimpleConstructionScript* SCS = GetSCS();
@@ -350,7 +350,7 @@ void USCS_Node::PreloadChain()
 		ComponentTemplate->ConditionalPreload();
 
 		TArray<UObject*> Children;
-		GetObjectsWithOuter(ComponentTemplate, Children, true);
+		GetObjectsWithOuter(ComponentTemplate, Children, EGetObjectsFlags::IncludeNestedObjects);
 
 		for (UObject* Obj : Children)
 		{
@@ -384,7 +384,7 @@ void USCS_Node::RenameComponentTemplate(UActorComponent* ComponentTemplate, cons
 
 		// Rename the component template (archetype) - note that this can be called during compile-on-load, so we include the flag not to reset the BPGC's package loader.
 		const FString NewComponentName = NewName.ToString();
-		ComponentTemplate->Rename(*(NewComponentName + USimpleConstructionScript::ComponentTemplateNameSuffix), nullptr, REN_DontCreateRedirectors);
+		ComponentTemplate->Rename(*(NewComponentName + USimpleConstructionScript::ComponentTemplateNameSuffix), nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 		// Rename all component instances to match the updated variable name
 		for (UObject* ArchetypeInstance : ArchetypeInstances)
@@ -402,7 +402,7 @@ void USCS_Node::RenameComponentTemplate(UActorComponent* ComponentTemplate, cons
 					Actor->CheckComponentInstanceName(NewName);
 				}
 
-				ArchetypeInstance->Rename(*NewComponentName, nullptr, REN_DontCreateRedirectors);
+				ArchetypeInstance->Rename(*NewComponentName, nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 			}
 		}
 	}

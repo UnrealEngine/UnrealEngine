@@ -6,6 +6,7 @@
 #include "RenderGraphPass.h"
 #include "RenderResource.h"
 #include "Containers/List.h"
+#include "DynamicRenderScaling.h"
 
 /* Full frame of timestamp queries in flight. */
 class FRDGTimingFrame

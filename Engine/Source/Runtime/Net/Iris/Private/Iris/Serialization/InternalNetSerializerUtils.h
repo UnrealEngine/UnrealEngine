@@ -27,4 +27,10 @@ inline bool IsArrayPropertyNetSerializer(const FNetSerializer* Serializer)
 	return Serializer == &UE_NET_GET_SERIALIZER(FArrayPropertyNetSerializer);
 }
 
+inline bool IsOptionalPropertyNetSerializer(const FNetSerializer* Serializer)
+{
+	return Serializer == &UE_NET_GET_SERIALIZER(FOptionalPropertyNetSerializer);
+}
+
+
 }

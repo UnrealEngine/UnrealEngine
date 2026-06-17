@@ -32,6 +32,7 @@ class UNiagaraParameterCollectionInstance;
 class UNiagaraComponentPool;
 struct FNiagaraScalabilityState;
 class UNiagaraDataChannelHandler;
+class UNiagaraDataManager;
 
 enum class ENiagaraWorldManagerTickPass : int
 {
@@ -316,6 +317,9 @@ public:
 	NIAGARA_API static void SetScalabilityCullingMode(ENiagaraScalabilityCullingMode NewMode);
 	static ENiagaraScalabilityCullingMode GetScalabilityCullingMode() { return ScalabilityCullingMode; }
 
+	template<typename T>
+	T& GetOrCreateDataManager();
+
 	FNiagaraDataChannelManager& GetDataChannelManager(){ return *DataChannelManager; }
 	NIAGARA_API void InitDataChannel(const UNiagaraDataChannel* Channel, bool bForce);
 	NIAGARA_API void RemoveDataChannel(const UNiagaraDataChannel* Channel);
@@ -438,6 +442,8 @@ private:
 #endif
 
 	TMap<TObjectPtr<UNiagaraEffectType>, FNiagaraScalabilityManager> ScalabilityManagers;
+
+	TMap<FName, TObjectPtr<UNiagaraDataManager>> DataManagers;
 
 	FNiagaraDeferredMethodQueue DeferredMethods;
 

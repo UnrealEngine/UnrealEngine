@@ -545,11 +545,11 @@ void FPropertyReplicationState::CallRepNotifies(void* RESTRICT DstData, const FC
 					const bool bIsRepNotifyAlways = EnumHasAnyFlags(Descriptor->MemberTraitsDescriptors[MemberIt].Traits, EReplicationStateMemberTraits::HasRepNotifyAlways);
 					if (bShouldCallRepNotify)
 					{
-						UE_LOG(LogIrisRepNotify, Verbose, TEXT("Calling RepNotify. Object: %s, Function: %s IsInit: %d IsRepAlways: %d"), *Object->GetFullName(), ToCStr(RepNotifyFunction->GetName()), Params.bIsInit, bIsRepNotifyAlways);
+						UE_LOGF(LogIrisRepNotify, Verbose, "Calling RepNotify. Object: %ls, Function: %ls IsInit: %d IsRepAlways: %d", *Object->GetFullName(), ToCStr(RepNotifyFunction->GetName()), Params.bIsInit, bIsRepNotifyAlways);
 					}
 					else
 					{
-						UE_LOG(LogIrisRepNotify, VeryVerbose, TEXT("Skipping RepNotify. Object: %s, Function: %s IsInit: %d IsRepAlways: %d"), *Object->GetFullName(), ToCStr(RepNotifyFunction->GetName()), Params.bIsInit, bIsRepNotifyAlways);
+						UE_LOGF(LogIrisRepNotify, VeryVerbose, "Skipping RepNotify. Object: %ls, Function: %ls IsInit: %d IsRepAlways: %d", *Object->GetFullName(), ToCStr(RepNotifyFunction->GetName()), Params.bIsInit, bIsRepNotifyAlways);
 					}					
 				}
 #endif

@@ -2,6 +2,10 @@
 
 #include "Control/Messages/ControlRequest.h"
 #include "Control/Messages/Constants.h"
+#include "Control/Messages/ProtocolConstants.h"
+
+#include "Misc/Paths.h"
+#include "Control/Capabilities/Utils.h"
 
 namespace UE::CaptureManager
 {
@@ -193,4 +197,81 @@ TSharedPtr<FJsonObject> FStopStreamingRequest::GetBody() const
 	return Body;
 }
 
+FListAllCapabilitiesRequest::FListAllCapabilitiesRequest()
+	: FControlRequest(FPaths::Combine(CPS::AddressPaths::GCapabilitiesRoot, CPS::AddressPaths::GCapabilitiesListAll))
+{
 }
+
+FGetCapabilityPropertyRequest::FGetCapabilityPropertyRequest(FString InCapabilityId, FString InPropertyId)
+	: FControlRequest(FPaths::Combine(CPS::AddressPaths::GCapabilitiesRoot,
+									  MoveTemp(InCapabilityId),
+									  CPS::AddressPaths::GCapabilityProperties,
+									  MoveTemp(InPropertyId),
+									  CPS::AddressPaths::GCapabilityPropertyGet))
+{
+}
+
+FSetCapabilityPropertyRequest::FSetCapabilityPropertyRequest(FString InCapabilityId,
+															 FString InPropertyId,
+															 FCapabilityValue InValue)
+	: FControlRequest(FPaths::Combine(CPS::AddressPaths::GCapabilitiesRoot,
+									  MoveTemp(InCapabilityId),
+									  CPS::AddressPaths::GCapabilityProperties,
+									  MoveTemp(InPropertyId),
+									  CPS::AddressPaths::GCapabilityPropertySet))
+{
+	Value = MoveTemp(InValue);
+}
+
+TSharedPtr<FJsonObject> FSetCapabilityPropertyRequest::GetBody() const
+{
+	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
+	FCapabilityUtilities::SetProperJsonFieldType(CPS::Capabilities::GValue, Value, Body);
+	return Body;
+}
+
+FExecuteCapabilityCommandRequest::FExecuteCapabilityCommandRequest(FString InCapabilityId,
+																   FString InCommandId,
+																   FCapabilityValues InArguments)
+	: FControlRequest(FPaths::Combine(CPS::AddressPaths::GCapabilitiesRoot,
+									  MoveTemp(InCapabilityId),
+									  CPS::AddressPaths::GCapabilityCommands,
+									  MoveTemp(InCommandId),
+									  CPS::AddressPaths::GCapabilityCommandExecute))
+{
+	Arguments = MoveTemp(InArguments);
+}
+
+TSharedPtr<FJsonObject> FExecuteCapabilityCommandRequest::GetBody() const
+{
+	if (Arguments.Num() > 0)
+	{
+		TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
+		TSharedPtr<FJsonObject> JsonArguments = MakeShared<FJsonObject>();
+		for (const TPair<FString, FCapabilityValue>& Argument : Arguments)
+		{
+			FCapabilityUtilities::SetProperJsonFieldType(Argument.Key, Argument.Value, JsonArguments);
+		}
+		Body->SetObjectField(CPS::Capabilities::GArguments, JsonArguments);
+		return Body;
+	}
+	return nullptr;
+}
+
+FCapabilitySubscribeRequest::FCapabilitySubscribeRequest(FString InCapabilityId)
+	: FControlRequest(FPaths::Combine(CPS::AddressPaths::GCapabilitiesRoot,
+									  InCapabilityId,
+									  CPS::AddressPaths::GCapabilityEvents,
+									  CPS::AddressPaths::GCapabilityEventSubscribe))
+{
+}
+
+FCapabilityUnsubscribeRequest::FCapabilityUnsubscribeRequest(FString InCapabilityId)
+	: FControlRequest(FPaths::Combine(CPS::AddressPaths::GCapabilitiesRoot,
+									  InCapabilityId,
+									  CPS::AddressPaths::GCapabilityEvents,
+									  CPS::AddressPaths::GCapabilityEventUnsubscribe))
+{
+}
+
+} // namespace UE::CaptureManager

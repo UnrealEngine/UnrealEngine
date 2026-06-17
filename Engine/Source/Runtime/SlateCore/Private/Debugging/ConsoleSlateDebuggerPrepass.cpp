@@ -46,11 +46,21 @@ FConsoleSlateDebuggerPrepass::FConsoleSlateDebuggerPrepass()
 		, MaxNumberOfWidgetInList
 		, TEXT("The max number of widgets that will be displayed when DisplayWidgetNameList is active.")
 		, FConsoleVariableDelegate::CreateRaw(this, &FConsoleSlateDebuggerPrepass::SaveConfigOnVariableChanged))
-	, OnlyGameWindowRefCVar(
-		TEXT("SlateDebugger.Prepass.OnlyGameWindow")
-		, bDebugGameWindowOnly
-		, TEXT("Option to only debug the game window")
-		, FConsoleVariableDelegate::CreateRaw(this, &FConsoleSlateDebuggerPrepass::HandleDebugGameWindowOnlyChanged))
+	, OnlyProjectContentRefCVar(
+		TEXT("SlateDebugger.Prepass.OnlyProjectContent")
+		, bDebugProjectContentOnly
+		, TEXT("Only debug the project's contents (exclude editor, chrome, diagnostic output)")
+		, FConsoleVariableDelegate::CreateRaw(this, &FConsoleSlateDebuggerPrepass::RebuildWidgetListOnVariableChanged))
+	, OnlyGameWindowDepCVar(
+		TEXT("SlateDebugger.Prepass.OnlyGameWindow"),
+		TEXT("SlateDebugger.Prepass.OnlyProjectContent"),
+		TEXT("5.8"),
+		EShadowCVarBehavior::Warn)
+	, OnlyInvalidationRootRefCVar(
+		TEXT("SlateDebugger.Prepass.OnlyInvalidationRoot")
+		, bInvalidationRootOnly
+		, TEXT("Option to only debug widgets within an Invalidation Root")
+		, FConsoleVariableDelegate::CreateRaw(this, &FConsoleSlateDebuggerPrepass::RebuildWidgetListOnVariableChanged))
 	, DrawBorderEnabledRefCVar(
 		TEXT("SlateDebugger.Prepass.DrawBorder")
 		, bDrawBorder
@@ -75,7 +85,8 @@ void FConsoleSlateDebuggerPrepass::LoadConfig()
 {
 	FConsoleSlateDebuggerPassBase::LoadConfig();
 	
-	OnlyGameWindowRefCVar->Set(bDebugGameWindowOnly, ECVF_SetByProjectSetting);
+	OnlyProjectContentRefCVar->Set(bDebugProjectContentOnly, ECVF_SetByProjectSetting);
+	OnlyInvalidationRootRefCVar->Set(bInvalidationRootOnly, ECVF_SetByProjectSetting);
 	EnableWidgetsNameListRefCVar->Set(bDisplayWidgetsNameList, ECVF_SetByProjectSetting);
 	DrawFillEnabledRefCVar->Set(bDrawBox, ECVF_SetByProjectSetting);
 	DrawBorderEnabledRefCVar->Set(bDrawBorder, ECVF_SetByProjectSetting);
@@ -107,9 +118,9 @@ void FConsoleSlateDebuggerPrepass::AddUpdatedWidget(const SWidget& Widget, const
 
 void FConsoleSlateDebuggerPrepass::HandleEndWidgetPrepass(const SWidget* Widget)
 {
-	// Exclude all windows but the game window
 	const TSharedPtr<SWindow> WindowToDrawIn = FSlateApplicationBase::Get().FindWidgetWindow(Widget->AsShared());
-	if (!WindowToDrawIn || (bDebugGameWindowOnly && (WindowToDrawIn->GetType() != EWindowType::GameWindow && WindowToDrawIn->GetTag() != PIEWindowTag)))
+
+	if (!WindowToDrawIn || (bDebugProjectContentOnly && !Widget->IsProjectContent()))
 	{
 		return;
 	}

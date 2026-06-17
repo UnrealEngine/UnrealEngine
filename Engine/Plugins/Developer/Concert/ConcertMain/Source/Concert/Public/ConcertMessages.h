@@ -272,6 +272,9 @@ struct FConcertAdmin_CreateSessionRequest : public FConcertRequestData
 
 	UPROPERTY(VisibleAnywhere, Category="Concert Message")
 	FConcertSessionVersionInfo VersionInfo;
+
+	UPROPERTY(VisibleAnywhere, Category="Concert Message")
+	FConcertSessionFileShare FileShare;
 };
 
 USTRUCT()
@@ -290,6 +293,9 @@ struct FConcertAdmin_FindSessionRequest : public FConcertRequestData
 
 	UPROPERTY(VisibleAnywhere, Category="Concert Message")
 	FConcertSessionVersionInfo VersionInfo;
+
+	UPROPERTY(VisibleAnywhere, Category="Concert Message")
+	FConcertSessionFileShare FileShare;
 };
 
 /** Used to copy a live session or restore an archived one. */
@@ -332,7 +338,10 @@ struct FConcertAdmin_SessionInfoResponse : public FConcertResponseData
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, Category="Concert Message")
-	FConcertSessionInfo SessionInfo; // TODO: Split session Id out of session info
+	FConcertSessionInfo SessionInfo;
+
+	UPROPERTY(VisibleAnywhere, Category = "Concert Message")
+	FConcertSessionFileShare FileShare;
 };
 
 /** Create an archived copy of a live session. */
@@ -639,7 +648,7 @@ struct FConcertSession_CustomEvent : public FConcertEventData
 
 	virtual bool IsSafeToHandle() const override
 	{
-		return !(GIsSavingPackage || IsGarbageCollecting());
+		return !(UE::IsSavingPackage() || IsGarbageCollecting());
 	}
 
 	UPROPERTY(VisibleAnywhere, Category="Concert Custom Message")
@@ -660,7 +669,7 @@ struct FConcertSession_CustomRequest : public FConcertRequestData
 
 	virtual bool IsSafeToHandle() const override
 	{
-		return !(GIsSavingPackage || IsGarbageCollecting());
+		return !(UE::IsSavingPackage() || IsGarbageCollecting());
 	}
 
 	UPROPERTY(VisibleAnywhere, Category="Concert Custom Message")
@@ -681,7 +690,7 @@ struct FConcertSession_CustomResponse : public FConcertResponseData
 
 	virtual bool IsSafeToHandle() const override
 	{
-		return !(GIsSavingPackage || IsGarbageCollecting());
+		return !(UE::IsSavingPackage() || IsGarbageCollecting());
 	}
 
 	/** Set the internal Concert response code from the custom response code from the request handler */

@@ -140,6 +140,9 @@ struct FDiceTask
 
 void FDiceTask::RunChild( inout FDiceTask ParentTask, bool bActive, uint LocalItemIndex )
 {
+	if( !bActive )
+		LocalItemIndex = 0u;
+
 	uint PatchIndex = PatchData >> 24;
 
 	uint3 VertIndexes = TessellatedPatch.GetIndexes( LocalItemIndex );
@@ -296,7 +299,7 @@ struct FClusterSplitTask
 
 void FClusterSplitTask::Init( float3 TessFactors, uint VisibleClusterIndex, uint TriIndex )
 {
-	Encoded.x = ( VisibleClusterIndex << 7 ) | TriIndex;
+	Encoded.x = PackClusterIndexAndTriIndex(VisibleClusterIndex, TriIndex);
 	Encoded.y = BarycentricMax;
 	Encoded.z = BarycentricMax << 16;
 	Encoded.w = 0;

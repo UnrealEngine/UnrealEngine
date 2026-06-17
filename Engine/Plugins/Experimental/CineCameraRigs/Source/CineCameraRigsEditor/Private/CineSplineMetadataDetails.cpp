@@ -58,6 +58,7 @@ void FCineSplineMetadataDetails::Update(USplineComponent* InSplineComponent, con
 	ApertureValue.Reset();
 	FocusDistanceValue.Reset();
 	PointRotationValue.Reset();
+	InterpTypeValue.Reset();
 
 	if (!IsValid(InSplineComponent))
 	{
@@ -74,6 +75,7 @@ void FCineSplineMetadataDetails::Update(USplineComponent* InSplineComponent, con
 	bool bUpdateAperture = true;
 	bool bUpdateFocusDistance = true;
 	bool bUpdatePointRotation = true;
+	bool bUpdateInterpType = true;
 
 	for (const int32 Index : InSelectedKeys)
 	{
@@ -82,6 +84,7 @@ void FCineSplineMetadataDetails::Update(USplineComponent* InSplineComponent, con
 		bUpdateAperture = bUpdateAperture ? UpdateMultipleValue(ApertureValue, Metadata->Aperture.Points[Index].OutVal) : false;
 		bUpdateFocusDistance = bUpdateFocusDistance ? UpdateMultipleValue(FocusDistanceValue, Metadata->FocusDistance.Points[Index].OutVal) : false;
 		bUpdatePointRotation = bUpdatePointRotation ? UpdateMultipleValue(PointRotationValue, Metadata->PointRotation.Points[Index].OutVal) : false;
+		bUpdateInterpType = bUpdateInterpType ? UpdateMultipleValue(InterpTypeValue, ConvertInterpCurveModeToCineSplineMetadataTangentType(Metadata->PointRotation.Points[Index].InterpMode)) : false;
 	}
 }
 
@@ -190,6 +193,77 @@ void FCineSplineMetadataDetails::OnSetRotation(float NewValue, ETextCommit::Type
 		}
 		SetValues<FQuat>(*this, Metadata->PointRotation.Points, CurrentRotator.Quaternion());
 	}
+}
+
+FText FCineSplineMetadataDetails::GetInterpType() const
+{
+	if (InterpTypeValue.IsSet())
+	{
+		const UEnum* InterpTypeEnum = StaticEnum<ECineSplineMetadataTangentType>();
+		return InterpTypeEnum->GetDisplayNameTextByValue((int64)InterpTypeValue.GetValue());
+	}
+	return LOCTEXT("MultipleTypes", "Multiple Types");
+}
+
+void FCineSplineMetadataDetails::OnInterpTypeChanged(TSharedPtr<FString> NewValue, ESelectInfo::Type SelectInfo)
+{
+	if (SelectInfo == ESelectInfo::Direct)
+	{
+		return;
+	}
+
+	if (UCineSplineMetadata* Metadata = GetMetadata())
+	{
+		const UEnum* InterpTypeEnum = StaticEnum<ECineSplineMetadataTangentType>();
+		const int64 InterpType =InterpTypeEnum->GetValueByNameString(*NewValue);
+		if (InterpType != INDEX_NONE)
+		{
+			EInterpCurveMode Mode = ConvertCineSplineMetadataTangentTypeToInterpCurveMode(static_cast<ECineSplineMetadataTangentType>(InterpType));
+
+			const FScopedTransaction Transaction(LOCTEXT("SetSplineMetadataInterpType", "Set spline metadata interp type"));
+			Metadata->Modify();
+			for (int32 Index : SelectedKeys)
+			{
+				Metadata->SetTangentType(Index, static_cast<ECineSplineMetadataTangentType>(InterpType));
+			}
+			Metadata->AutoSetTangents();
+
+			if (GEditor)
+			{
+				GEditor->RedrawLevelEditingViewports(true);
+			}
+		}
+	}
+}
+
+void FCineSplineMetadataDetails::UpdateInterpTypes()
+{
+	const UEnum* InterpTypeEnum = StaticEnum<ECineSplineMetadataTangentType>();
+	InterpTypes.Reset();
+	for (int32 Index = 0; Index < InterpTypeEnum->NumEnums() - 1; ++Index)
+	{
+		InterpTypes.Add(MakeShareable(new FString(InterpTypeEnum->GetNameStringByIndex(Index))));
+	}
+}
+
+TSharedRef<SWidget> FCineSplineMetadataDetails::OnGenerateInterpTypeComboWidget(TSharedPtr<FString> InComboString)
+{
+	return SNew(STextBlock)
+		.Text(FText::FromString(*InComboString))
+		.Font(IDetailLayoutBuilder::GetDetailFont());
+}
+
+void FCineSplineMetadataDetails::OnInterpTypeComboWidgetOpened()
+{
+	TSharedPtr<FString> SelectedItem;
+	for (TSharedPtr<FString> Item : InterpTypes)
+	{
+		if (Item->Equals(GetInterpType().ToString()))
+		{
+			SelectedItem = Item;
+		}
+	}
+	InterpTypeComboBox->SetSelectedItem(SelectedItem);
 }
 
 void FCineSplineMetadataDetails::GenerateChildContent(IDetailGroup& DetailGroup)
@@ -347,7 +421,34 @@ void FCineSplineMetadataDetails::GenerateChildContent(IDetailGroup& DetailGroup)
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
 
+	UpdateInterpTypes();
 
+	DetailGroup.AddWidgetRow()
+		.RowTag("InterpType")
+		.Visibility(TAttribute<EVisibility>(this, &FCineSplineMetadataDetails::IsEnabled))
+		.NameContent()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+				.Text(LOCTEXT("InterpType", "Interp Type"))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+		]
+		.ValueContent()
+		.MinDesiredWidth(125.0f)
+		.MaxDesiredWidth(125.0f)
+		[
+			SAssignNew(InterpTypeComboBox, SComboBox<TSharedPtr<FString>>)
+				.OptionsSource(&InterpTypes)
+				.OnGenerateWidget(this, &FCineSplineMetadataDetails::OnGenerateInterpTypeComboWidget)
+				.OnSelectionChanged(this, &FCineSplineMetadataDetails::OnInterpTypeChanged)
+				.OnComboBoxOpening(this, &FCineSplineMetadataDetails::OnInterpTypeComboWidgetOpened)
+				[
+					SNew(STextBlock)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.Text(this, &FCineSplineMetadataDetails::GetInterpType)
+				]
+		];
 }
 
 #undef LOCTEXT_NAMESPACE

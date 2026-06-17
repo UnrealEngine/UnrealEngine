@@ -189,7 +189,10 @@ public:
 	/** @return true if the window is in the foreground */
 	APPLICATIONCORE_API virtual bool IsForegroundWindow() const;
 
-	/** @return true if the window is in the foreground */
+	/** @return true if the window supports dynamic cursor locking */
+	APPLICATIONCORE_API virtual bool SupportsDynamicCursorLock() const;
+
+	/** @return true if the window supports fullscreen */
 	APPLICATIONCORE_API virtual bool IsFullscreenSupported() const;
 
 	/**
@@ -235,6 +238,9 @@ public:
 
 	/** Shows or hides native window buttons on platforms that use them */
 	APPLICATIONCORE_API virtual void SetNativeWindowButtonsVisibility(bool bVisible);
+
+	/** Returns true if this window will not be used for presenting rendered frames to a display. */
+	APPLICATIONCORE_API virtual bool IsRenderingOffScreen() const;
 
 protected:
 

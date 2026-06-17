@@ -2,10 +2,8 @@
 
 #include "MuCOE/PinViewer/SPinViewer.h"
 
-#include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
-#include "Framework/Views/TableViewMetadata.h"
-#include "IDetailsView.h"
+#include "GraphEditAction.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "MuCOE/PinViewer/SPinViewerListRow.h"
 #include "ScopedTransaction.h"
@@ -24,19 +22,25 @@ const FName SPinViewer::COLUMN_NAME(TEXT("Name"));
 
 const FName SPinViewer::COLUMN_TYPE(TEXT("Type"));
 
+const FName SPinViewer::COLUMN_SUBTYPE(TEXT("Subtype"));
+
 const FName SPinViewer::COLUMN_VISIBILITY(TEXT("Visible"));
 
 
 FText SPinViewer::GetPinName(const UEdGraphPin& Pin)
 {
+	FString PinComposedName;
+	
 	if (!Pin.PinFriendlyName.IsEmpty())
 	{
-		return Pin.PinFriendlyName;
+		PinComposedName = Pin.PinFriendlyName.ToString();
 	}
 	else
 	{
-		return FText::FromName(Pin.PinName);
+		PinComposedName =  Pin.PinName.ToString();
 	}
+	
+	return FText::FromString(PinComposedName);
 }
 
 
@@ -101,6 +105,45 @@ void Sort(const FName& Method, const EColumnSortMode::Type& SortMode, TArray<TSh
 						return SortPinsByNameAsc(PinReferenceA, PinReferenceB);
 					}
 					else if (PinReferenceA->Get()->PinType.PinCategory.FastLess(PinReferenceB->Get()->PinType.PinCategory))
+					{
+						return true;
+					}
+					else
+					{
+						return false;
+					}
+				});
+		}
+	}
+	else if (Method == SPinViewer::COLUMN_SUBTYPE)
+	{
+		if (SortMode == EColumnSortMode::Descending)
+		{
+			Pins.Sort([](const TSharedPtr<FEdGraphPinReference>& PinReferenceA, const TSharedPtr<FEdGraphPinReference>& PinReferenceB)
+				{
+					if (PinReferenceA->Get()->PinType.PinSubCategory == PinReferenceB->Get()->PinType.PinSubCategory)
+					{
+						return SortPinsByNameDesc(PinReferenceA, PinReferenceB);
+					}
+					else if (PinReferenceA->Get()->PinType.PinSubCategory.FastLess(PinReferenceB->Get()->PinType.PinSubCategory))
+					{
+						return false;
+					}
+					else
+					{
+						return true;
+					}
+				});
+		}
+		else
+		{
+			Pins.Sort([](const TSharedPtr<FEdGraphPinReference>& PinReferenceA, const TSharedPtr<FEdGraphPinReference>& PinReferenceB)
+				{
+					if (PinReferenceA->Get()->PinType.PinSubCategory == PinReferenceB->Get()->PinType.PinSubCategory)
+					{
+						return SortPinsByNameAsc(PinReferenceA, PinReferenceB);
+					}
+					else if (PinReferenceA->Get()->PinType.PinSubCategory.FastLess(PinReferenceB->Get()->PinType.PinSubCategory))
 					{
 						return true;
 					}
@@ -186,11 +229,20 @@ void SPinViewer::PinsRemapped(const TMap<UEdGraphPin*, UEdGraphPin*>& PinsToRema
 
 void SPinViewer::Construct(const FArguments& InArgs)
 {
-	Node = InArgs._Node;
-	Node->PostReconstructNodeDelegate.AddSP(this, &SPinViewer::UpdateWidget);
-	Node->NodeConnectionListChangedDelegate.AddSP(this, &SPinViewer::UpdateWidget);
+	Node = TStrongObjectPtr<UCustomizableObjectNode>{InArgs._Node};
+	check(Node)
+	
 	Node->RemapPinsDelegate.AddSP(this, &SPinViewer::PinsRemapped);
+	Node->NodeConnectionListChangedDelegate.AddSP(this, &SPinViewer::UpdateWidget);
+	Node->PinEditableNameChangedDelegate.AddSP(this, &SPinViewer::OnPinEditableNameChange);
 	GeneratePinInfoList();
+
+	Graph = TStrongObjectPtr(Node->GetGraph());
+	if (Graph)
+	{
+		// bind the node refresh to a change in the graph
+		Graph->AddOnGraphChangedHandler(FOnGraphChanged::FDelegate::CreateSP(this, &SPinViewer::OnGraphChanged));
+	}
 	
 	ChildSlot
 	[
@@ -224,7 +276,7 @@ void SPinViewer::Construct(const FArguments& InArgs)
 				SNew(SButton)
 				.Text(LOCTEXT("HideAllText", "Hide All"))
 				.HAlign(HAlign_Center)
-				.ToolTipText(LOCTEXT("ShowLinkedTooltip", "Hide all non connnected pins"))
+				.ToolTipText(LOCTEXT("ShowLinkedTooltip", "Hide all non connected pins"))
 				.OnClicked(this, &SPinViewer::OnHideAllPressed)
 			]
 		]
@@ -249,13 +301,20 @@ void SPinViewer::Construct(const FArguments& InArgs)
 				.DefaultLabel(LOCTEXT("TypeLabel", "Type"))
 				.SortMode(this, &SPinViewer::GetColumnSortMode, COLUMN_TYPE)
 				.OnSort(this, &SPinViewer::SortListView)
-				.FillWidth(0.25)
+				.FillWidth(0.20)
+				
+				// todo: since it is not the norm having a pin with a SubCategory set, maybe hide this column is no pin has a subcategory set.
+				+ SHeaderRow::Column(COLUMN_SUBTYPE)
+				.DefaultLabel(LOCTEXT("SubTypeLabel", "Subtype"))
+				.SortMode(this, &SPinViewer::GetColumnSortMode, COLUMN_SUBTYPE)
+				.OnSort(this, &SPinViewer::SortListView)
+				.FillWidth(0.20)
 
 				+ SHeaderRow::Column(COLUMN_VISIBILITY)
 				.DefaultLabel(LOCTEXT("VisibilityLabel", "Visibility"))
 				.SortMode(this, &SPinViewer::GetColumnSortMode, COLUMN_VISIBILITY)
 				.OnSort(this, &SPinViewer::SortListView)
-				.FillWidth(0.25)
+				.FillWidth(0.10)
 			)
 		]
 	];
@@ -264,16 +323,26 @@ void SPinViewer::Construct(const FArguments& InArgs)
 }
 
 
-void SPinViewer::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	Collector.AddReferencedObject(Node);
-}
-
-
 void SPinViewer::UpdateWidget()
 {
 	GeneratePinInfoList();
 	ListView->RequestListRefresh();
+}
+
+
+void SPinViewer::OnPinEditableNameChange(const UEdGraphPin& EdGraphPin, FText Text)
+{
+	// TODO: OPTIMIZATION : it would be nice to take into consideration what pin has changed so we do not update the whole widget but only the affected row.
+	UpdateWidget();
+}
+
+
+void SPinViewer::OnGraphChanged(const FEdGraphEditAction& EdGraphEditAction)
+{
+	if (EdGraphEditAction.Action == GRAPHACTION_EditNode && EdGraphEditAction.Nodes.Contains(Node.Get()))
+	{
+		UpdateWidget();
+	}
 }
 
 
@@ -294,20 +363,14 @@ void SPinViewer::OnFilterTextChanged(const FText& SearchText)
 
 FReply SPinViewer::OnShowAllPressed() const
 {
-	FScopedTransaction Transaction(LOCTEXT("ShowAllPinsTransaction", "Show All Pins"));
-	Node->Modify();
 	Node->SetPinHidden(Node->GetAllNonOrphanPins(), false);
-
 	return FReply::Handled();
 }
 
 
 FReply SPinViewer::OnHideAllPressed() const
 {
-	FScopedTransaction Transaction(LOCTEXT("HideAllPinsTransaction", "Hide All Pins"));
-	Node->Modify();
 	Node->SetPinHidden(Node->GetAllNonOrphanPins(), true);
-
 	return FReply::Handled();
 }
 

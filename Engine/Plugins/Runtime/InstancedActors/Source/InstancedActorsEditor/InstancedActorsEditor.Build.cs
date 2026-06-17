@@ -24,7 +24,9 @@ namespace UnrealBuildTool.Rules
 					"Slate",
 					"LevelEditor",
 					"InstancedActors",
-					"MassEntity"
+					"MassCore",
+					"MassEntity",
+					"EditorSubsystem"
 				}
 			);
 		}

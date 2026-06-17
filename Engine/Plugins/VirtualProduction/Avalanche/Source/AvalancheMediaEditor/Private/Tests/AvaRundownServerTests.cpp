@@ -68,10 +68,10 @@ namespace UE::AvaRundownServerTests
 		{
 			ReceivedRequestIds.Add(InMessage.RequestId);
 			
-			UE_LOG(LogAvaRundownServerTests, Log, TEXT("Received Rundown Channel Image successfully."));
+			UE_LOGF(LogAvaRundownServerTests, Log, "Received Rundown Channel Image successfully.");
 
 			const FString SaveName = FString::Printf(TEXT("%s%s"), *FPaths::ProjectSavedDir(), TEXT("ChannelImageTest.jpeg"));
-			UE_LOG(LogAvaRundownServerTests, Display, TEXT("Saving Image to %s"), *SaveName);
+			UE_LOGF(LogAvaRundownServerTests, Display, "Saving Image to %ls", *SaveName);
 
 			FFileHelper::SaveArrayToFile(InMessage.ImageData, *SaveName);
 		}
@@ -94,7 +94,7 @@ namespace UE::AvaRundownServerTests
 		TSharedPtr<IAvaRundownServer> RundownServer = IAvaMediaModule::Get().GetRundownServer();
 		if (!RundownServer)
 		{
-			UE_LOG(LogAvaRundownServerTests, Log, TEXT("Rundown Server not started. Starting one temporarily for the test."));
+			UE_LOGF(LogAvaRundownServerTests, Log, "Rundown Server not started. Starting one temporarily for the test.");
 
 			// Start a temporary server. It will be deleted when the last latent command is finished.
 			RundownServer = IAvaMediaModule::Get().MakeDetachedRundownServer(TEXT(""));
@@ -108,7 +108,7 @@ namespace UE::AvaRundownServerTests
 		const FString SaveFilepath = Broadcast.GetBroadcastSaveFilepath();
 		const FString BackupFilepath = SaveFilepath + TEXT(".tests.backup");
 		IFileManager::Get().Copy(*BackupFilepath, *SaveFilepath);
-		UE_LOG(LogAvaRundownServerTests, Log, TEXT("Broadcast config backed up."));
+		UE_LOGF(LogAvaRundownServerTests, Log, "Broadcast config backed up.");
 	}
 
 	void RestoreBroadcastConfig()
@@ -118,7 +118,7 @@ namespace UE::AvaRundownServerTests
 		const FString BackupFilepath = SaveFilepath + TEXT(".tests.backup");
 		if (!IFileManager::Get().FileExists(*BackupFilepath))
 		{
-			UE_LOG(LogAvaRundownServerTests, Error, TEXT("Failed to restore broadcast config: backup file \"%s\" doesn't exist."), *BackupFilepath);
+			UE_LOGF(LogAvaRundownServerTests, Error, "Failed to restore broadcast config: backup file \"%ls\" doesn't exist.", *BackupFilepath);
 			return;
 		}
 
@@ -129,7 +129,7 @@ namespace UE::AvaRundownServerTests
 		Broadcast.StopBroadcast();
 		Broadcast.LoadBroadcast();
 
-		UE_LOG(LogAvaRundownServerTests, Log, TEXT("Broadcast config restored."));
+		UE_LOGF(LogAvaRundownServerTests, Log, "Broadcast config restored.");
 	}
 }
 
@@ -138,7 +138,7 @@ bool FRundownServerWaitForResponse::Update()
 {
 	if (!TestClient.IsValid())
 	{
-		UE_LOG(LogAvaRundownServerTests, Error, TEXT("Test Client is not valid."));
+		UE_LOGF(LogAvaRundownServerTests, Error, "Test Client is not valid.");
 		return true;
 	}
 	
@@ -211,7 +211,7 @@ bool FRundownServerAddChannelDevice::RunTest(const FString& Parameters)
 		if (ExistingOutput.IsValid())
 		{
 			Request->MediaOutputName = ExistingOutput->GetDisplayName().ToString();
-			UE_LOG(LogAvaRundownServerTests, Log, TEXT("Selected media output for test: \"%s\"."), *Request->MediaOutputName);
+			UE_LOGF(LogAvaRundownServerTests, Log, "Selected media output for test: \"%ls\".", *Request->MediaOutputName);
 		}
 	}
 	
@@ -238,7 +238,7 @@ bool FRundownServerMediaOutputSerialization::RunTest(const FString& Parameters)
 			FString MediaOutputJson = FAvaRundownServerMediaOutputUtils::SerializeMediaOutput(MediaOutput);
 
 			const FString SaveName = FString::Printf(TEXT("%sSerializationTest_%s.json"), *FPaths::ProjectSavedDir(), *Class->GetName());
-			UE_LOG(LogAvaRundownServerTests, Display, TEXT("Serializing Media Output \"%s\" to \"%s\""), *Class->GetName(), *SaveName);
+			UE_LOGF(LogAvaRundownServerTests, Display, "Serializing Media Output \"%ls\" to \"%ls\"", *Class->GetName(), *SaveName);
 
 			TUniquePtr<FArchive> Archive(IFileManager::Get().CreateFileWriter(*SaveName));
 			*Archive << MediaOutputJson;

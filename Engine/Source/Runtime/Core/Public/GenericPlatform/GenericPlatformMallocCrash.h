@@ -17,11 +17,6 @@ struct FPtrInfo
 	/** Address of the allocation. */
 	uint8* Ptr;
 
-#if PLATFORM_32BITS
-	/** Explicit padding for 32 bit builds */
-	uint8 Padding[4];
-#endif
-
 	FPtrInfo():
 		Size(0),
 		Ptr(0)
@@ -139,7 +134,7 @@ protected:
 	FCriticalSection InternalLock;
 
 	/** The id of the thread that crashed. */
-	int32 CrashedThreadId = 0;
+	TSAN_ATOMIC(int32) CrashedThreadId = 0;
 
 	/** Preallocated memory pool for large allocations. */
 	uint8* LargeMemoryPool = nullptr;

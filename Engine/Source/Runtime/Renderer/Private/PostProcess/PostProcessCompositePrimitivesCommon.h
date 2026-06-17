@@ -6,6 +6,7 @@
 #include "OverridePassSequence.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "PostProcess/LensDistortion.h"
+#include "SceneView.h"
 
 //UE_ENABLE_DEBUG_DRAWING i.e. !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || WITH_EDITOR
 //Only available in Debug/Development/Editor builds due to current use cases, but can be extended in future
@@ -77,6 +78,15 @@ struct FCompositePrimitiveInputs
 	// [Optional] Lens distortion applied on the scene color.
 	FLensDistortionLUT LensDistortionLUT;
 
+	// [Optional] Size (in pixels) of the dithering pattern applied to occluded primitives.
+	float OccludedDitheringPatternSize = 2.0f;
+
+	// [Optional] The strength of the dithering applied to occluded primitives.
+	float OccludedDithering = 0.8f;
+
+	// [Optional] The brightness of occluded primitives.
+	float OccludedBrightness = 0.7f;
+
 	bool bUseMetalMSAAHDRDecode = false;
 };
 
@@ -96,6 +106,7 @@ void PopulateDepthPass(FRDGBuilder& GraphBuilder,
 	const FScreenPassTexture& InSceneDepth, 
 	FRDGTextureRef OutPopColor, 
 	FRDGTextureRef OutPopDepth, 
+	const FIntRect& OutputViewRect,
 	const FVector2f& SceneDepthJitter,
 	uint32 NumMSAASamples,
 	bool bForceDrawColor = false,
@@ -121,7 +132,8 @@ public:
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, UndistortingDisplacementTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState,  UndistortingDisplacementSampler)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EditorPrimitivesDepth)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float>, EditorPrimitivesDepth)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<uint2>, EditorPrimitivesStencil)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EditorPrimitivesColor)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ColorTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState,  ColorSampler)
@@ -136,10 +148,15 @@ public:
 		SHADER_PARAMETER(uint32, bCompositeAnyNonNullDepth)
 		SHADER_PARAMETER(FVector2f, DepthTextureJitter)
 		SHADER_PARAMETER(uint32, bProcessAlpha)
+		SHADER_PARAMETER(float, OccludedDitheringPatternSize)
 		SHADER_PARAMETER(float, OccludedDithering)
 		SHADER_PARAMETER(float, OccludedBrightness)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
+
+	// SDPG_World means "with occlusion", SDPG_Foreground means "without occlusion". But, SDPG_Foreground can be drawn fully opaque, or with dithering on 'occluded' areas (e.g. gizmos).
+	// The stencil flag marks which areas should *not* receive dithering.
+	static constexpr uint32 EditorStencilFlagForegroundNoDithering = 0x1;
 
 	static bool ShouldCompilePermutation(const FPermutationDomain& PermutationVector, const EShaderPlatform Platform)
 	{
@@ -168,6 +185,8 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FCompositePrimitiveShaderBase::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		OutEnvironment.SetDefine(TEXT("EDITOR_STENCIL_FLAG_FOREGROUND_NO_DITHERING"), EditorStencilFlagForegroundNoDithering);
 	}
 };
 

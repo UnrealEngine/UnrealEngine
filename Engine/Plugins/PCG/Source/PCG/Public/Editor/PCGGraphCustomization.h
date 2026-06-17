@@ -28,10 +28,6 @@ struct FPCGGraphEditorCustomization
 {
 	GENERATED_BODY()
 
-	// Pointer to graph so we can have hierarchical behavior
-	UPROPERTY(Transient)
-	TObjectPtr<const UPCGGraph> Graph;
-
 	UPROPERTY(EditAnywhere, Category = Filtering)
 	bool bFilterNodesByCategory = false;
 

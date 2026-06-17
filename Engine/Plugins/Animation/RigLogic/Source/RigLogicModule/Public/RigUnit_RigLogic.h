@@ -41,6 +41,17 @@ struct FRigUnit_RigLogic_IntArray
 	TArray<int32> Values;
 };
 
+/* A helper struct used inside of the RigUnit_RigLogic to store arrays of arrays of integers. */
+USTRUCT(meta = (DocumentationPolicy = "Strict"))
+struct FRigUnit_RigLogic_IntMatrix
+{
+	GENERATED_BODY()
+
+	// The values stored within this array.
+	UPROPERTY(transient)
+	TArray<FRigUnit_RigLogic_IntArray> Values;
+};
+
 /* The work data used by the FRigUnit_RigLogic */
 USTRUCT(meta = (DocumentationPolicy = "Strict"))
 struct FRigUnit_RigLogic_Data
@@ -75,7 +86,7 @@ struct FRigUnit_RigLogic_Data
 
 	/** RL neural network mask index to ControlRig's input curve index **/
 	UPROPERTY(transient)
-	TArray<int32> NeuralNetMaskCurveIndices;
+	TArray<int32> MLMaskCurveIndices;
 
 	/** RL joint index to ControlRig's hierarchy bone index **/
 	UPROPERTY(transient)
@@ -113,7 +124,7 @@ struct FRigUnit_RigLogic_Data
 	/** Makes a map of input curve indices from DNA file to the control rig curves **/
 	void MapInputCurveIndices(const URigHierarchy* InHierarchy);
 	/** Makes a map of neural net mask indices from DNA file to the control rig curves **/
-	void MapNeuralNetMaskCurveIndices(const URigHierarchy* InHierarchy);
+	void MapMLMaskCurveIndices(const URigHierarchy* InHierarchy);
 	/** Uses names to map joint indices from DNA file to the indices of bones in control rig hierarchy **/
 	void MapJoints(const URigHierarchy* Hierarchy);
 	void MapDriverJoints(const URigHierarchy* Hierarchy);

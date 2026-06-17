@@ -3,6 +3,7 @@
 #pragma once
 
 #include "LearningAgentsManagerListener.h"
+#include "LearningAgentsRecording.h"
 
 #include "LearningAction.h"
 #include "LearningArray.h"
@@ -14,6 +15,9 @@
 #include "LearningAgentsRecorder.generated.h"
 
 #define UE_API LEARNINGAGENTSTRAINING_API
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnRecordingBeginSignature);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnRecordingEndSignature);
 
 struct FLearningAgentsRecord;
 class ULearningAgentsRecording;
@@ -120,6 +124,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
 	UE_API bool IsRecording() const;
 
+	/** Called after the recording has started */
+	UPROPERTY(BlueprintAssignable, Category = "LearningAgents")
+	FOnRecordingBeginSignature OnRecordingBegin;
+
+	/** Called after the recording has stopped */
+	UPROPERTY(BlueprintAssignable, Category = "LearningAgents")
+	FOnRecordingEndSignature OnRecordingEnd;
+	
 	/**
 	 * While recording, adds the current buffered observations and actions of the added agents to the internal buffer. Call this after 
 	 * GatherObservations and either EvaluateAgentController (if recording a human/AI demonstration) or DecodeAndSampleActions (if recording from 
@@ -136,7 +148,14 @@ protected:
 	UFUNCTION(BlueprintPure, Category="LearningAgents")
 	UE_API ULearningAgentsInteractor* GetInteractor() const;
 
-// ----- Private Data ----- 
+	/**
+	 * Saves the schema config JSON to the recording directory with the given filename.
+	 * Defaults to "schema-config.json".
+	 */
+	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
+	UE_API FLearningAgentsSchema SaveSchemaConfig(const FString& FileName = TEXT("schema-config.json"));
+
+// ----- Private -----
 private:
 
 	/** The agent interactor this recorder is associated with. */
@@ -150,11 +169,6 @@ private:
 	/** True if recording is currently in-progress. Otherwise, false. */
 	UPROPERTY(VisibleAnywhere, Transient, Category = "LearningAgents")
 	bool bIsRecording = false;
-
-// ----- Private Functions -----
-private:
-	
-	UE_API void SaveSchemaConfig();
 
 // ----- Private Data ----- 
 private:

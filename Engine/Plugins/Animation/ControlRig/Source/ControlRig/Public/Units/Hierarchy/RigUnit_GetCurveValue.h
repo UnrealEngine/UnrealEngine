@@ -30,11 +30,12 @@ struct FRigUnit_GetCurveValue : public FRigUnit
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "CurveName"))
 	FName Curve;
-	
+
+	// True if the retrieved curve value is valid
 	UPROPERTY(meta=(Output)) 
 	bool Valid;
 
-	// The current transform of the given Curve - or identity in case it wasn't found.
+	// The current value of the given Curve - or identity in case it wasn't found.
 	UPROPERTY(meta=(Output, UIMin = 0.f, UIMax = 1.f))
 	float Value;
 

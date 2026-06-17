@@ -20,12 +20,6 @@ TSharedRef<IPropertyTypeCustomization> FGameplayTagContainerCustomizationPublic:
 	return MakeShareable(new FGameplayTagContainerCustomization());
 }
 
-// Deprecated version.
-TSharedRef<IPropertyTypeCustomization> FGameplayTagContainerCustomizationPublic::MakeInstanceWithOptions(const FGameplayTagContainerCustomizationOptions& Options)
-{
-	return MakeShareable(new FGameplayTagContainerCustomization());
-}
-
 FGameplayTagContainerCustomization::FGameplayTagContainerCustomization()
 	: CreatorBP(nullptr)
 {
@@ -37,10 +31,10 @@ void FGameplayTagContainerCustomization::CustomizeHeader(TSharedRef<IPropertyHan
 	FString CurrentValue;
 	StructPropertyHandle->GetValueAsFormattedString(CurrentValue);
 
-	if (StructPropertyHandle->HasMetaData("Categories"))
+	const FString CategoriesString = UGameplayTagsManager::Get().GetCategoriesMetaFromPropertyHandle(StructPropertyHandle);
+	if (!CategoriesString.IsEmpty())
 	{
 		TArray<FString> CategoriesStringList;
-		const FString CategoriesString = UGameplayTagsManager::Get().GetCategoriesMetaFromPropertyHandle(StructPropertyHandle);
 
 		if (CategoriesString.ParseIntoArray(CategoriesStringList, TEXT(","), true) > 0)
 		{
@@ -53,6 +47,7 @@ void FGameplayTagContainerCustomization::CustomizeHeader(TSharedRef<IPropertyHan
 	bool bHasValidCategories = CurrentTagContainer.IsEmpty() || MetaDataCategories.IsEmpty() || CurrentTagContainer.HasAll(MetaDataCategories);
 
 	HeaderRow
+		.FilterString(FText::AsCultureInvariant(CurrentTagContainer.ToStringSimple()))
 		.NameContent()
 		[
 			SNew(SHorizontalBox)

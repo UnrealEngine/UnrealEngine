@@ -21,7 +21,7 @@ class  USequencerTimeChangeUndoRedoProxy : public UObject
 public:
 	GENERATED_BODY()
 	USequencerTimeChangeUndoRedoProxy() :bTimeWasSet(false), WeakSequencer(nullptr) {  };
-	~USequencerTimeChangeUndoRedoProxy() {};
+	~USequencerTimeChangeUndoRedoProxy() = default;
 
 	/*~ UObject */
 	virtual void PostEditUndo() override;

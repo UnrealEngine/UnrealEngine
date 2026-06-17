@@ -4,5 +4,5 @@
 class IElectraPlayerResourceDelegate
 {
 public:
-	virtual ~IElectraPlayerResourceDelegate() {}
+	virtual ~IElectraPlayerResourceDelegate() = default;
 };

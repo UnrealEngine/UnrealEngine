@@ -37,6 +37,8 @@
 #include "Templates/UnrealTemplate.h"
 #include "Templates/IsTObjectPtr.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
+#include "UObject/CompiledInObjectPtr.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 #include "UObject/FindObjectFlags.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
@@ -64,6 +66,7 @@ class UObjectBase;
 class UPackage;
 class UPackageMap;
 class UScriptStruct;
+class UVerseClass;
 class UWorld;
 struct FCustomPropertyListNode;
 struct FGuid;
@@ -73,6 +76,7 @@ struct FObjectPtr;
 struct FPrimaryAssetId;
 struct FStaticConstructObjectParameters;
 struct FUObjectSerializeContext;
+struct FVniTypeDesc;
 struct FWorldContext;
 template <typename T>
 struct TObjectPtr;
@@ -114,7 +118,7 @@ DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("FindObjectFast"),STAT_FindObjectFast,STA
  * Deprecated, use `IsSavingPackage` instead
  * @see IsSavingPackage()
  */
-//UE_DEPRECATED(5.0, "Use the IsSavingPackage() function instead.")
+UE_DEPRECATED(5.8, "Use the IsSavingPackage() function instead.")
 extern COREUOBJECT_API bool					GIsSavingPackage;
 /** This allows loading unversioned cooked content in the editor */
 extern COREUOBJECT_API int32				GAllowUnversionedContentInEditor;
@@ -235,12 +239,27 @@ struct FObjectDuplicationParameters
 namespace UE
 {
 	/**
-	 * Return if the passed in package is currently saving,
-	 * or if any packages are saving if no parameter is passed.
-	 * @param InOuter The object which we want to check if its package is saving
-	 * @returns true if the package is saving, or if any packages are saving if no parameter is passed in.
+	 * Return if the current thread is in a saving scope.
+	 * @returns true the current thread is inside a saving scope.
 	 */
-	COREUOBJECT_API bool IsSavingPackage(UObject* InOuter = nullptr);
+	COREUOBJECT_API bool IsSavingPackage();
+
+	/**
+	 * Return if the passed in package is currently saving,
+	 * or if if the current thread is in a saving scope if InOuter == nullptr.
+	 * @param InOuter The object which we want to check if its package is saving
+	 * @returns true if the package is saving, or if the current thread is in a saving scope if InOuter == nullptr.
+	 */
+	COREUOBJECT_API bool IsSavingPackage(UObject* InOuter);
+
+	/**
+	 * Used to toggle the value which is needed is some rare circumstance.
+	 *
+	 * @param bIsSavingPackage The value we want to set for the current thread.
+	 * 
+	 * @note Should be used with TGuardValueAccessors for RAII style restore of the old flag.
+	 */
+	COREUOBJECT_API void SetIsSavingPackage(bool bIsSavingPackage);
 
 } // namespace UE
 
@@ -320,7 +339,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectFast(UClass* Class, UObj
 
 /**
  * Fast and safe version of StaticFindObject that relies on the passed in FName being the object name without any group/package qualifiers.
- * It will not assert on GIsSavingPackage or IsGarbageCollectingAndLockingUObjectHashTables(). If called from within package saving code or GC, will return nullptr
+ * It will not assert on UE::IsSavingPackage() or IsGarbageCollectingAndLockingUObjectHashTables(). If called from within package saving code or GC, will return nullptr
  * This will only find top level packages or subobjects nested directly within a passed in outer.
  *
  * @param	Class			The to be found object's class
@@ -384,7 +403,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectChecked( UClass* Class, 
 	return StaticFindObjectChecked(Class, InOuter, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
 
-/** Internal version of StaticFindObject that will not assert on GIsSavingPackage or IsGarbageCollectingAndLockingUObjectHashTables() */
+/** Internal version of StaticFindObject that will not assert on UE::IsSavingPackage() or IsGarbageCollectingAndLockingUObjectHashTables() */
 COREUOBJECT_API UObject* StaticFindObjectSafe( UClass* Class, UObject* InOuter, FStringView Name, EFindObjectFlags Flags = EFindObjectFlags::None );
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectSafe")
@@ -395,7 +414,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectSafe( UClass* Class, UOb
 
 /**
  * Tries to find an object in memory. This version uses FTopLevelAssetPath to find the object.
- * Version of StaticFindObject that will not assert on GIsSavingPackage or IsGarbageCollectingAndLockingUObjectHashTables()
+ * Version of StaticFindObject that will not assert on UE::IsSavingPackage() or IsGarbageCollectingAndLockingUObjectHashTables()
  *
  * @param	Class			The to be found object's class
  * @param	ObjectPath		FName pair representing the outer package object and the inner top level object (asset)
@@ -435,7 +454,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT bool StaticFindAllObjectsFast(TArray<UObject*>& O
 /**
  * Fast version of StaticFindAllObjects that relies on the passed in FName being the object name without any group/package qualifiers.
  * This will find all objects matching the specified name and class.
- * This version of StaticFindAllObjectsFast will not assert on GIsSavingPackage or IsGarbageCollecting()
+ * This version of StaticFindAllObjectsFast will not assert on UE::IsSavingPackage() or IsGarbageCollecting()
  * 
  * @param	OutFoundObjects	Array of objects matching the search parameters
  * @param	ObjectClass		The to be found object's class
@@ -474,7 +493,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT bool StaticFindAllObjects(TArray<UObject*>& OutFo
 
 /**
  * Tries to find all objects matching the search parameters in memory. This will handle fully qualified paths of the form /path/packagename.object:subobject and resolve references for you.
- * This version of StaticFindAllObjects will not assert on GIsSavingPackage or IsGarbageCollecting()
+ * This version of StaticFindAllObjects will not assert on UE::IsSavingPackage() or IsGarbageCollecting()
  * 
  * @param	OutFoundObjects	Array of objects matching the search parameters
  * @param	Class			The to be found object's class
@@ -518,7 +537,7 @@ COREUOBJECT_API UObject* StaticFindFirstObject(UClass* Class, FStringView Name, 
 
 /**
  * Tries to find the first objects matching the search parameters in memory. This will handle fully qualified paths of the form /path/packagename.object:subobject and resolve references for you.
- * This version of StaticFindFirstObject will not assert on GIsSavingPackage or IsGarbageCollecting()
+ * This version of StaticFindFirstObject will not assert on UE::IsSavingPackage() or IsGarbageCollecting()
  * If multiple objects share the same name the returned object is random and not based on its time of creation unless otherwise specified in Options (see EFindFirstObjectOptions::NativeFirst)
  * This function is slow and should not be used in performance critical situations.
  * 
@@ -755,7 +774,7 @@ public:
 	using DelegateType = TTSDelegate<void(FLoadPackageAsyncProgressParams& Params)>;
 
 	FLoadPackageAsyncProgressDelegate(DelegateType&& InDelegate, uint32 InMask = MAX_uint32)
-		: Delegate(InDelegate)
+		: Delegate(Forward<DelegateType>(InDelegate))
 		, Mask(InMask)
 	{}
 
@@ -905,11 +924,13 @@ COREUOBJECT_API int32 LoadAssetAsync(FTopLevelAssetPath InAssetPath, FLoadAssetA
 /**
 * Cancels all async package loading requests.
 */
+UE_DEPRECATED(5.8, "This function is deprecated and will be removed. Do not use.")
 COREUOBJECT_API void CancelAsyncLoading();
 
 /**
 * Returns true if the event driven loader is enabled in the current build
 */
+UE_DEPRECATED(5.8, "This function is deprecated and will be removed. Use FPlatformProperties::RequiresCookedData() directly if appropriate.")
 COREUOBJECT_API bool IsEventDrivenLoaderEnabled();
 
 /**
@@ -968,7 +989,7 @@ COREUOBJECT_API bool IsIncrementalPurgePending();
  *
  * @param bForceSingleThreaded true to force the process to just one thread
  */
-COREUOBJECT_API void GatherUnreachableObjects(bool bForceSingleThreaded);
+AUTORTFM_DISABLE COREUOBJECT_API void GatherUnreachableObjects(bool bForceSingleThreaded);
 
 /**
  * Returns whether an incremental reachability analysis is still pending/ in progress.
@@ -1042,7 +1063,7 @@ COREUOBJECT_API FName MakeUniqueObjectName( UObject* Outer, const UClass* Class,
 /**
  * Generator class that can be used as a session to generate universally unique object names.
  */
-struct FUniversallyUniqueObjectNameGenerator
+struct AUTORTFM_OPEN FUniversallyUniqueObjectNameGenerator
 {
 	COREUOBJECT_API FUniversallyUniqueObjectNameGenerator(const FGuid& Seed);
 	COREUOBJECT_API uint32 GetNewValue() const;
@@ -1529,6 +1550,22 @@ public:
 	}
 
 	/**
+	 * Adds a member variable property that should not be instanced for this object. Not intended for use outside of engine code.
+	 */
+	UE_INTERNAL void AddPropertyToSubobjectExclusionList(const FProperty* Property)
+	{
+		SubobjectInstantiationExclusionList.Add(Property);
+	}
+
+	/**
+	 * Checks if a member variable property should not be instanced for this object. Not intended for use outside of engine code.
+	 */
+	UE_INTERNAL bool IsPropertyInSubobjectExclusionList(const FProperty* Property) const
+	{
+		return SubobjectInstantiationExclusionList.Contains(Property);
+	}
+
+	/**
 	 * Asserts with the specified message if code is executed inside UObject constructor
 	 **/
 	static COREUOBJECT_API void AssertIfInConstructor(UObject* Outer, const TCHAR* ErrorMessage);
@@ -1715,6 +1752,8 @@ private:
 	struct FObjectInstancingGraph* InstanceGraph;
 	/**  List of component classes to override from derived classes **/
 	mutable FOverrides SubobjectOverrides;
+	/**  List of member variable properties that should not instantiate subobjects */
+	TSet<const FProperty*> SubobjectInstantiationExclusionList;
 	/**  List of component classes to initialize after the C++ constructors **/
 	mutable FSubobjectsToInit ComponentInits;
 #if !UE_BUILD_SHIPPING
@@ -2076,7 +2115,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT T* FindObjectChecked( UObject* Outer, FStringView
 }
 
 /**
- * Find an object without asserting on GIsSavingPackage or IsGarbageCollectingAndLockingUObjectHashTables()
+ * Find an object without asserting on UE::IsSavingPackage() or IsGarbageCollectingAndLockingUObjectHashTables()
  * @see StaticFindObjectSafe()
  */
 template< class T > 
@@ -2118,7 +2157,7 @@ inline T* FindFirstObject(FStringView Name, EFindFirstObjectOptions Options = EF
 }
 
 /**
- * Find an optional object with proper handling of potential ambiguity without asserting on GIsSavingPackage or IsGarbageCollecting()
+ * Find an optional object with proper handling of potential ambiguity without asserting on UE::IsSavingPackage() or IsGarbageCollecting()
  * @see StaticFindFirstObject()
  */
 template< class T >
@@ -2295,7 +2334,7 @@ class TObjectArrayIterator
 	// test iterator, all items
 	for ( TObjectArrayIterator<APawn> It(TestPawns); It; ++It )
 	{
-		UE_LOG(LogUObjectGlobals, Log, TEXT("Item %s"),*It->GetFullName());
+		UE_LOGF(LogUObjectGlobals, Log, "Item %ls",*It->GetFullName());
 	}
 	*/
 public:
@@ -3278,9 +3317,12 @@ struct FCoreUObjectDelegates
 		}
 	}
 
-	/** Called when an object is renamed this gets called in both the editor and standalone game editor builds, for every object renamed */
 	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnObjectRenamed, UObject*, UObject*, FName);
+	/** Called when an object is renamed. This gets called in both the editor and standalone game editor builds, for every object renamed */
 	static COREUOBJECT_API FOnObjectRenamed OnObjectRenamed;
+
+	/** Called when an object that was loaded is renamed. This gets called in both the editor and standalone game editor builds, for every renamed loaded object */
+	static COREUOBJECT_API FOnObjectRenamed OnLoadedObjectRenamed;
 
 	/** Broadcast OnObjectRenamed event */
 	static void BroadcastOnObjectRenamed(UObject* Object, UObject* OldOuter, FName OldName)
@@ -3298,7 +3340,7 @@ struct FCoreUObjectDelegates
 	 * objects are fixed up in other objects (i.e. other objects can still be pointing to old data)
 	 */
 	using FReplacementObjectMap = TMap<UObject*, UObject*>; // Alias for use in the macro
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnObjectsReplaced, const FReplacementObjectMap&);
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnObjectsReplaced, const FReplacementObjectMap&);
 	static COREUOBJECT_API FOnObjectsReplaced OnObjectsReplaced;
 
 	/**
@@ -3306,7 +3348,7 @@ struct FCoreUObjectDelegates
 	 * Note that this is called after references to replacement objects are fixed up in other objects (i.e. all object
 	 * references should be self-consistent).
 	 */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnObjectsReinstanced, const FReplacementObjectMap&);
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnObjectsReinstanced, const FReplacementObjectMap&);
 	static COREUOBJECT_API FOnObjectsReinstanced OnObjectsReinstanced;
 
 	/**
@@ -3339,8 +3381,30 @@ struct FCoreUObjectDelegates
 	static COREUOBJECT_API FOnEndLoadPackage OnEndLoadPackage;
 #endif // WITH_EDITOR
 
+	/** Callback when a package finishes loading via the async loader. Available in all builds (including shipping).
+	 *  This fires for each package that completes loading, providing the loaded UPackage.
+	 *  Note: This is called from the game thread after the package is fully loaded and post-loaded. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPackageLoadCompleted, UPackage*);
+	static COREUOBJECT_API FOnPackageLoadCompleted OnPackageLoadCompleted;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnHotfixableAssetLoaded, UObject*);
+	/** Fired after an asset of a registered hotfixable class finishes loading. */
+	static COREUOBJECT_API FOnHotfixableAssetLoaded OnHotfixableAssetLoaded;
+	/**
+	 * Registers a class whose instances should trigger OnHotfixableAssetLoaded when loaded.
+	 * Only the exact class is matched; derived and parent classes are not included.
+	 * Register each concrete class separately. Reference-counted to support multiple callers.
+	 */
+	static COREUOBJECT_API void RegisterHotfixableAssetClass(UClass* Class);
+	/**
+	 * Unregisters a previously registered hotfixable class. Only affects the exact class passed.
+	 */
+	static COREUOBJECT_API void UnregisterHotfixableAssetClass(UClass* Class);
+	/** Returns whether the exact class (not parents or subclasses) is registered as hotfixable. */
+	static COREUOBJECT_API bool IsHotfixableAssetClass(UClass* Class);
+
 	/** Called when new sparse class data has been created (and the base data initialized) for the given class */
-	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnPostInitSparseClassData, UClass*, UScriptStruct*, void*);
+	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnPostInitSparseClassData, UClass*, UScriptStruct*, void*);
 	static COREUOBJECT_API FOnPostInitSparseClassData OnPostInitSparseClassData;
 
 	/** Called by ReloadPackage during package reloading. It will be called several times for different phases of fix-up to allow custom code to handle updating objects as needed */
@@ -3540,7 +3604,7 @@ struct FAssetMsg
 		static_assert((ELogVerbosity::Verbosity & ELogVerbosity::VerbosityMask) < ELogVerbosity::NumVerbosity && ELogVerbosity::Verbosity > 0, "Verbosity must be constant and in range."); \
 		CA_CONSTANT_IF((ELogVerbosity::Verbosity & ELogVerbosity::VerbosityMask) <= ELogVerbosity::COMPILED_IN_MINIMUM_VERBOSITY && (ELogVerbosity::Warning & ELogVerbosity::VerbosityMask) <= FLogCategory##CategoryName::CompileTimeVerbosity) \
 		{ \
-			UE_LOG_EXPAND_IS_FATAL(Verbosity, PREPROCESSOR_NOTHING, if (!CategoryName.IsSuppressed(ELogVerbosity::Verbosity))) \
+			UE_LOG_EXPAND_IS_FATAL(Verbosity, UE_EMPTY, if (!CategoryName.IsSuppressed(ELogVerbosity::Verbosity))) \
 			{ \
 				::UE::Core::Private::RecordAssetLog(CategoryName.GetCategoryName(), ELogVerbosity::Verbosity, ::UE::FAssetLog(Asset), FString::Printf(Format, ##__VA_ARGS__), __FILE__, __LINE__); \
 				UE_LOG_EXPAND_IS_FATAL(Verbosity, \
@@ -3549,7 +3613,7 @@ struct FAssetMsg
 						FDebug::AssertFailed("", __FILE__, __LINE__, TEXT("%s: %s"), *FAssetMsg::FormatPathForAssetLog(Asset), *FString::Printf(Format, ##__VA_ARGS__)); \
 						CA_ASSUME(false); \
 					}, \
-					PREPROCESSOR_NOTHING \
+					UE_EMPTY \
 				) \
 			} \
 		} \
@@ -3642,6 +3706,7 @@ namespace UECodeGen_Private
 		VerseString       = 0x25,
 		VerseCell         = 0x26,
 		VerseType         = 0x27,
+		VerseLegacyValue  = 0x28, // FVRestValueProperty with a legacy property
 
 		// Property-specific flags
 		NativeBool        = 0x40,
@@ -3671,352 +3736,156 @@ namespace UECodeGen_Private
 		int64                     Value;
 	};
 
+// Macros with the standard field layouts
+#define UE_PROPERTY_PARAMS_BASE_FIELDS \
+	const char*					NameUTF8; \
+	const char*					RepNotifyFuncUTF8; \
+	EPropertyFlags				PropertyFlags; \
+	EPropertyGenFlags			Flags; \
+	SetterFuncPtr				SetterFunc; \
+	GetterFuncPtr				GetterFunc; \
+	uint16						ArrayDim;
+
+#define UE_PROPERTY_PARAMS_BASE_WITHOUT_OFFSET_FIELDS \
+	UE_PROPERTY_PARAMS_BASE_FIELDS
+
+#define UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS \
+	UE_PROPERTY_PARAMS_BASE_FIELDS \
+	uint16						Offset;
+
+#if WITH_METADATA
+#define UE_PROPERTY_PARAMS_METADATA_FIELDS \
+	uint16						NumMetaData; \
+	const FMetaDataPairParam*	MetaDataArray;
+#else
+#define UE_PROPERTY_PARAMS_METADATA_FIELDS
+#endif
+
 	// This is not a base class but is just a common initial sequence of all of the F*PropertyParams types below.
 	// We don't want to use actual inheritance because we want to construct aggregated compile-time tables of these things.
 	struct FPropertyParamsBase
 	{
-		const char*    NameUTF8;
-		const char*       RepNotifyFuncUTF8;
-		EPropertyFlags    PropertyFlags;
-		EPropertyGenFlags Flags;
-		EObjectFlags   ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16         ArrayDim;
+		UE_PROPERTY_PARAMS_BASE_FIELDS;
 	};
 
 	struct FPropertyParamsBaseWithoutOffset // : FPropertyParamsBase
 	{
-		const char* NameUTF8;
-		const char* RepNotifyFuncUTF8;
-		EPropertyFlags    PropertyFlags;
-		EPropertyGenFlags Flags;
-		EObjectFlags   ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16         ArrayDim;
+		UE_PROPERTY_PARAMS_BASE_WITHOUT_OFFSET_FIELDS;
 	};
 
 	struct FPropertyParamsBaseWithOffset // : FPropertyParamsBase
 	{
-		const char*    NameUTF8;
-		const char*       RepNotifyFuncUTF8;
-		EPropertyFlags    PropertyFlags;
-		EPropertyGenFlags Flags;
-		EObjectFlags   ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16         ArrayDim;
-		uint16         Offset;
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
 	};
 
 	struct FGenericPropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*      NameUTF8;
-		const char*       RepNotifyFuncUTF8;
-		EPropertyFlags    PropertyFlags;
-		EPropertyGenFlags Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FBytePropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UEnum*         (*EnumFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UEnum*					(*EnumFunc)(ETypeConstructPhase);
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FBoolPropertyParams // : FPropertyParamsBaseWithoutOffset
 	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           ElementSize;
-		uint16           SizeOfOuter;
-		void           (*SetBitFunc)(void* Obj);
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITHOUT_OFFSET_FIELDS;
+		uint16					ElementSize;
+		uint16					SizeOfOuter;
+		void					(*SetBitFunc)(void* Obj);
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
-	struct FObjectPropertyParamsWithoutClass // : FPropertyParamsBaseWithOffset
+	struct FObjectPropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char* NameUTF8;
-		const char* RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
-	};
-
-	struct FObjectPropertyParamsWithClass // : FPropertyParamsBaseWithOffset
-	{
-		const char* NameUTF8;
-		const char* RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UClass*        (*ClassFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
-	};
-
-	struct FObjectPropertyParams // : FObjectPropertyParamsWithClass
-	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UClass*        (*ClassFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UClass*					(*ClassFunc)(ETypeConstructPhase);
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FClassPropertyParams // : FObjectPropertyParams
 	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UClass*        (*ClassFunc)();
-		UClass*        (*MetaClassFunc)();		
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UClass*					(*ClassFunc)(ETypeConstructPhase);
+		UClass*					(*MetaClassFunc)(ETypeConstructPhase);		
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FVerseClassPropertyParams // : FClassPropertyParams
 	{
-		const char* NameUTF8;
-		const char* RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UClass* (*ClassFunc)();
-		UClass* (*MetaClassFunc)();
-		bool			bRequiresConcrete;
-		bool			bRequiresCastable;
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam* MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UClass*					(*ClassFunc)(ETypeConstructPhase);
+		UClass*					(*MetaClassFunc)(ETypeConstructPhase);
+		bool					bRequiresConcrete;
+		bool					bRequiresCastable;
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FSoftClassPropertyParams // : FObjectPropertyParamsWithoutClass
 	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UClass*        (*MetaClassFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UClass*					(*MetaClassFunc)(ETypeConstructPhase);
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FInterfacePropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UClass*        (*InterfaceClassFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UClass*					(*InterfaceClassFunc)(ETypeConstructPhase);
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FStructPropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UScriptStruct* (*ScriptStructFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UScriptStruct*			(*ScriptStructFunc)(ETypeConstructPhase);
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FDelegatePropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UFunction*     (*SignatureFunctionFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UFunction*				(*SignatureFunctionFunc)(ETypeConstructPhase);
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FMulticastDelegatePropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*      NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UFunction*     (*SignatureFunctionFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UFunction*				(*SignatureFunctionFunc)(ETypeConstructPhase);
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FEnumPropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*      NameUTF8;
-		const char*        RepNotifyFuncUTF8;
-		EPropertyFlags     PropertyFlags;
-		EPropertyGenFlags  Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		UEnum*         (*EnumFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		UEnum*					(*EnumFunc)(ETypeConstructPhase);
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FFieldPathPropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*      NameUTF8;
-		const char*        RepNotifyFuncUTF8;
-		EPropertyFlags     PropertyFlags;
-		EPropertyGenFlags  Flags;
-		EObjectFlags     ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16           ArrayDim;
-		uint16           Offset;
-		FFieldClass*     (*PropertyClassFunc)();
-#if WITH_METADATA
-		uint16                              NumMetaData;
-		const FMetaDataPairParam*           MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		FFieldClass*			(*PropertyClassFunc)();
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FArrayPropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*         NameUTF8;
-		const char*         RepNotifyFuncUTF8;
-		EPropertyFlags      PropertyFlags;
-		EPropertyGenFlags   Flags;
-		EObjectFlags        ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16              ArrayDim;
-		uint16              Offset;
-		EArrayPropertyFlags ArrayFlags;
-#if WITH_METADATA
-		uint16                    NumMetaData;
-		const FMetaDataPairParam* MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		EArrayPropertyFlags		ArrayFlags;
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	struct FMapPropertyParams // : FPropertyParamsBaseWithOffset
 	{
-		const char*       NameUTF8;
-		const char*       RepNotifyFuncUTF8;
-		EPropertyFlags    PropertyFlags;
-		EPropertyGenFlags Flags;
-		EObjectFlags      ObjectFlags;
-		SetterFuncPtr  SetterFunc;
-		GetterFuncPtr  GetterFunc;
-		uint16            ArrayDim;
-		uint16            Offset;
-		EMapPropertyFlags MapFlags;
-#if WITH_METADATA
-		uint16                    NumMetaData;
-		const FMetaDataPairParam* MetaDataArray;
-#endif
+		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
+		EMapPropertyFlags		MapFlags;
+		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
 	// These property types don't add new any construction parameters to their base property
@@ -4034,20 +3903,27 @@ namespace UECodeGen_Private
 	typedef FGenericPropertyParams FStrPropertyParams;
 	typedef FGenericPropertyParams FSetPropertyParams;
 	typedef FGenericPropertyParams FTextPropertyParams;
+	typedef FGenericPropertyParams FObjectPropertyParamsWithoutClass;
 	typedef FObjectPropertyParams  FWeakObjectPropertyParams;
 	typedef FObjectPropertyParams  FLazyObjectPropertyParams;
 	typedef FObjectPropertyParams  FObjectPtrPropertyParams;
 	typedef FClassPropertyParams   FClassPtrPropertyParams;
 	typedef FObjectPropertyParams  FSoftObjectPropertyParams;
-	typedef FGenericPropertyParams FVerseValuePropertyParams;
 	typedef FGenericPropertyParams FUtf8StrPropertyParams;
 	typedef FGenericPropertyParams FAnsiStrPropertyParams;
+	typedef FGenericPropertyParams FVerseValuePropertyParams;
+	typedef FGenericPropertyParams FVerseCellValuePropertyParams;
 	typedef FGenericPropertyParams FVerseStringPropertyParams;
+
+#undef UE_PROPERTY_PARAMS_BASE_FIELDS
+#undef UE_PROPERTY_PARAMS_BASE_WITHOUT_OFFSET_FIELDS
+#undef UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS
+#undef UE_PROPERTY_PARAMS_METADATA_FIELDS
 
 	struct FFunctionBaseParams
 	{
-		UObject*                          (*OuterFunc)();
-		UFunction*                        (*SuperFunc)();
+		FTypeConstructFunc*					OuterFunc;
+		UFunction*                        (*SuperFunc)(ETypeConstructPhase);
 		const char*                         NameUTF8;
 		const FPropertyParamsBase* const*   PropertyArray;
 		uint16                              NumProperties;
@@ -4083,7 +3959,7 @@ namespace UECodeGen_Private
 
 	struct FEnumParams
 	{
-		UObject*                  (*OuterFunc)();
+		FTypeConstructFunc*			OuterFunc;
 		FText                     (*DisplayNameFunc)(int32);
 		const char*                 NameUTF8;
 		const char*                 CppTypeUTF8;
@@ -4092,6 +3968,7 @@ namespace UECodeGen_Private
 		int16                       NumEnumerators;
 		EEnumFlags                  EnumFlags;
 		uint8                       CppForm; // this is of type UEnum::ECppForm
+		uint8                       UnderlyingType; // this is of type UEnum::EUnderlyingType
 #if WITH_METADATA
 		uint16                      NumMetaData;
 		const FMetaDataPairParam*   MetaDataArray;
@@ -4101,12 +3978,13 @@ namespace UECodeGen_Private
 	struct FVerseEnumParams : FEnumParams
 	{
 		const char*					QaulifiedName;
+		const FVniTypeDesc*			NativeTypeDesc;
 	};
 
 	struct FStructParams
 	{
-		UObject*                          (*OuterFunc)();
-		UScriptStruct*                    (*SuperFunc)();
+		FTypeConstructFunc*					OuterFunc;
+		UScriptStruct*                    (*SuperFunc)(ETypeConstructPhase);
 		void*                             (*StructOpsFunc)(); // really returns UScriptStruct::ICppStructOps*
 		const char*                         NameUTF8;
 		const FPropertyParamsBase* const*   PropertyArray;
@@ -4124,12 +4002,14 @@ namespace UECodeGen_Private
 	struct FVerseStructParams : FStructParams
 	{
 		const char*							QaulifiedName;
+		const FVniTypeDesc*					NativeTypeDesc;
+		uint32								VerseClassFlags;
 	};
 
 	struct FPackageParams
 	{
 		const char*                        NameUTF8;
-		UObject*                  (*const *SingletonFuncArray)();
+		FTypeConstructFunc* const*		   SingletonFuncArray;
 		int32                              NumSingletons;
 		uint32                             PackageFlags; // EPackageFlags
 		uint32                             BodyCRC;
@@ -4142,7 +4022,7 @@ namespace UECodeGen_Private
 
 	struct FImplementedInterfaceParams
 	{
-		UClass* (*ClassFunc)();
+		UClass* (*ClassFunc)(ETypeConstructPhase);
 		int32     Offset;
 		bool      bImplementedByK2;
 		bool      bDirectInterface = false; // Used by verse
@@ -4150,10 +4030,10 @@ namespace UECodeGen_Private
 
 	struct FClassParams
 	{
-		UClass*                                   (*ClassNoRegisterFunc)();
+		UClass*                                   (*ClassNoRegisterFunc)(ETypeConstructPhase);
 		const char*                                 ClassConfigNameUTF8;
 		const FCppClassTypeInfoStatic*              CppClassInfo;
-		UObject*                           (*const *DependencySingletonFuncArray)();
+		FTypeConstructFunc* const*					DependencySingletonFuncArray;
 		const FClassFunctionLinkInfo*               FunctionLinkArray;
 		const FPropertyParamsBase* const*           PropertyArray;
 		const FImplementedInterfaceParams*          ImplementedInterfaceArray;
@@ -4172,6 +4052,7 @@ namespace UECodeGen_Private
 	{
 		const char*									PackageRelativeVersePath;
 		const char*									MangledPackageVersePath;
+		const FVniTypeDesc*							NativeTypeDesc;
 		uint32										VerseClassFlags;
 	};
 
@@ -4215,9 +4096,9 @@ namespace UECodeGen_Private
 
 // IF_WITH_VERSE_VM(x, y) expands to x if WITH_VERSE_VM is set, otherwise expands to y
 #if WITH_VERSE_VM
-	#define IF_WITH_VERSE_VM(x, y) x
+#define IF_WITH_VERSE_VM(x, y) UE_REMOVE_OPTIONAL_PARENS(x)
 #else
-	#define IF_WITH_VERSE_VM(x, y) y
+#define IF_WITH_VERSE_VM(x, y) UE_REMOVE_OPTIONAL_PARENS(y)
 #endif
 
 /** Enum used by DataValidation plugin to see if an asset has been validated for correctness */
@@ -4230,6 +4111,8 @@ enum class EDataValidationResult : uint8
 	/** Asset has not yet been validated */
 	NotValidated
 };
+
+template<> COREUOBJECT_API UEnum* StaticEnum<EDataValidationResult>();
 
 /**
  * Combines two different data validation results and returns the combined result.
@@ -4258,15 +4141,23 @@ struct FVerseCallableThunk;
 
 namespace UE::CodeGen::ConstInit
 {
+	// Special tags for constructing classes such as UClass that are self-referential
+	// i.e. the class of class is class
+	enum class EClass { Class };
+	enum class EObject { Object };
+
 #if WITH_METADATA
 	struct FMetaData
 	{
-		const UTF8CHAR* NameUTF8;
-		const UTF8CHAR* ValueUTF8;
+		// NOTE: These should be changed to UTF8CHAR when UHT is modified to emit \u and \U
+		// for unicode characters rather than \x
+		const char* NameUTF8;
+		const char* ValueUTF8;
 	};
 #endif
 
 	// Parameter wrapper for FField* or UObject* which can be used as a parameter in a constexpr context
+	// FFieldOwner cannot be used directly because we can't use the tagged pointer/union code in constexpr
 	struct FFieldOwnerParam
 	{
 		union FValue
@@ -4295,16 +4186,73 @@ namespace UE::CodeGen::ConstInit
 		}
 	};
 
+	// Parameter wrapper for either an object pointer or an encoded reference to an object in another module to be linked
+	// TCompiledInObjectPtr cannot be used directly because we can't use the tagged pointer/union code in constexpr
+	template<typename T>
+	struct TObjectRefParam
+	{
+		T* ObjectPtr = nullptr;
+#if !IS_MONOLITHIC
+		FCompiledInObjectPtr CompiledInPtr;
+#endif // !IS_MONOLITHIC
+
+		constexpr TObjectRefParam() = default;
+		constexpr TObjectRefParam(const TObjectRefParam&) = default;
+		constexpr TObjectRefParam& operator=(const TObjectRefParam&) = default;
+
+		// These constructors are not explicit to simplify UHT generated code 
+		constexpr TObjectRefParam(T* InPtr)
+			: ObjectPtr(InPtr)
+		{
+		}
+
+#if IS_MONOLITHIC
+		constexpr bool IsUnset() const
+		{
+			return ObjectPtr == nullptr;
+		}
+#else // IS_MONOLITHIC
+		constexpr TObjectRefParam(uint32 InModuleId, uint32 InObjectId)
+			: CompiledInPtr(FCompiledInObjectReference{InModuleId, InObjectId})
+		{
+		}
+
+		constexpr TObjectRefParam(FCompiledInObjectReference InRef)
+			: CompiledInPtr(InRef)
+		{
+		}
+		constexpr bool IsUnset() const
+		{
+			return ObjectPtr == nullptr && CompiledInPtr.IsUnset();
+		}
+#endif // IS_MONOLITHIC
+
+		constexpr explicit operator bool() const 
+		{
+			return !IsUnset();
+		}
+
+		constexpr bool operator==(TYPE_OF_NULLPTR)
+		{
+			return IsUnset();
+		}
+		
+		constexpr bool operator!=(TYPE_OF_NULLPTR)
+		{
+			return !IsUnset();
+		}
+	};
+
+	using FObjectRefParam = TObjectRefParam<UObject>;
+
 	// Shared parameters for all properties for constant-initialization
 	struct FPropertyParams
 	{
-		FFieldClass*		FieldClass;
 		FFieldOwnerParam 	Owner;
 		FProperty* 	    	NextProperty; // Next property in this exact struct, no link to inherited properties
 		const UTF8CHAR* NameUTF8;
 		const UTF8CHAR* RepNotifyFuncUTF8;
 		EPropertyFlags 		PropertyFlags;
-		EObjectFlags   		ObjectFlags;
 		uint16         		ArrayDim;
 		uint16         		Offset;
 		int32				ElementSize;
@@ -4329,13 +4277,13 @@ namespace UE::CodeGen::ConstInit
 		EObjectFlags Flags 		= RF_NoFlags;
 		// UObject* rather than UClass* because consteval constructors must be inlined and TObjectPtr
 		// cannot see inheritance hierarchy in definition of UObjectBase
-		UObject* Class 			= nullptr; 
+		FObjectRefParam Class;
 		const UTF8CHAR* NameUTF8 = nullptr;
-		UObject* Outer 			= nullptr;
+		FObjectRefParam Outer;
 
-		consteval FObjectParams& SetClassIfUnset(UObject* InClass)
+		consteval FObjectParams& SetClass(UObject* InClass)
 		{ 
-			Class = InClass;
+			Class.ObjectPtr = InClass;
 			return *this;
 		}
 	};
@@ -4353,14 +4301,14 @@ namespace UE::CodeGen::ConstInit
 
 	struct FUFieldParams
 	{
-		UField* Next;
+		TObjectRefParam<UField> Next;
 	};
 
 	struct FStructParams
 	{
-		UStruct* Super;
-		UField* FirstChild;
-		TArrayView<const FStructBaseChain*> BaseChain;
+		TObjectRefParam<UStruct> Super;
+		UField* FirstChild; // No cross-module linking necessary 
+		TArrayView<TCompiledInObjectPtr<const FStructBaseChain>> BaseChain;
 		FField* ChildProperties;
 		int32 PropertiesSize;
 		int16 MinAlignment;
@@ -4371,7 +4319,7 @@ namespace UE::CodeGen::ConstInit
 
 	struct FClassImplementedInterface
 	{
-		UClass* Class;
+		TCompiledInObjectPtr<UClass> Class;
 		int32 PointerOffset;
 		bool bImplementedByK2;
 		bool bVerseDirectInterface;
@@ -4387,18 +4335,26 @@ namespace UE::CodeGen::ConstInit
 		EClassCastFlags ClassCastFlags;
 		const FCppClassTypeInfoStatic* CppClassTypeInfo;
 		TConstArrayView<FClassNativeFunction> NativeFunctions;
-		UClass* ClassWithin;
-		TConstArrayView<FClassImplementedInterface> Interfaces;
-		UScriptStruct* SparseClassDataStruct;
+		TObjectRefParam<UClass> ClassWithin;
+		TArrayView<FClassImplementedInterface> Interfaces;
+		TObjectRefParam<UScriptStruct> SparseClassDataStruct;
+
+		consteval FClassParams& SetWithin(UClass* WithinClass)
+		{ 
+			ClassWithin.ObjectPtr = WithinClass;
+			return *this;
+		}
 	};
 
 	struct FVerseClassParams
 	{
 		const UTF8CHAR*	PackageRelativeVersePath;
 		const UTF8CHAR*	MangledPackageVersePath;
+		const FVniTypeDesc* NativeTypeDesc;
 #if WITH_VERSE_VM
 		TConstArrayView<FVerseCallableThunk> VerseCallableThunks;
 #endif
+		uint32 VerseClassFlags;
 	};
 
 	struct FVerseStructParams
@@ -4408,6 +4364,8 @@ namespace UE::CodeGen::ConstInit
 		uint32 GuidC;
 		uint32 GuidD;
 		const UTF8CHAR* QualifiedName;
+		const FVniTypeDesc* NativeTypeDesc;
+		uint32 VerseClassFlags;
 	};
 
 	struct FEnumParams
@@ -4416,6 +4374,7 @@ namespace UE::CodeGen::ConstInit
 		TConstArrayView<const UTF8CHAR*> StaticNamesUTF8;
 		TArrayView<int64> EnumValues;
 		uint8 CppForm;
+		uint8 UnderlyingType; // this is of type UEnum::EUnderlyingType
 		EEnumFlags EnumFlags;
 		FText (*DisplayNameFn)(int32);
 #if WITH_METADATA
@@ -4426,6 +4385,7 @@ namespace UE::CodeGen::ConstInit
 	struct FVerseEnumParams
 	{
 		const UTF8CHAR* QualifiedName;
+		const FVniTypeDesc* NativeTypeDesc;
 	};
 
 	struct FFunctionParams

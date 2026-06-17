@@ -26,11 +26,26 @@ struct FPrimitiveBounds;
  */
 struct FCullingVolume
 {
-	// Negative translation to add to the tested location prior to testing the ConvexVolume.
-	FVector3d WorldToVolumeTranslation; 
+	FCullingVolume() = default;
+	explicit FCullingVolume(const FConvexVolume& InConvexVolume) 
+		: ConvexVolume(InConvexVolume)
+	{
+	}
+
 	FConvexVolume ConvexVolume;
+	// Negative translation to add to the tested location prior to testing the ConvexVolume.
+	FVector3d WorldToVolumeTranslation = FVector3d::ZeroVector; 
 	// Bounding sphere in world space, if radius is zero OR the footprint is <= r.SceneCulling.SmallFootprintSideThreshold, the ConvexVolume is used
 	FSphere3d Sphere = FSphere(ForceInit);
+
+	bool IntersectBox(const FVector& Origin, const FVector& BoxExtent) const
+	{
+		if (ConvexVolume.Planes.IsEmpty())
+		{
+			return FMath::SphereAABBIntersection(Sphere, FBox(Origin - BoxExtent, Origin + BoxExtent));
+		}
+		return ConvexVolume.IntersectBox(Origin + WorldToVolumeTranslation, BoxExtent);
+	}
 };
 
 
@@ -41,6 +56,7 @@ class FSceneCulling : public ISceneExtension
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FSceneCulling);
 public:
 	friend class FSceneCullingRenderer;
+	friend class FSceneCullingRendererHierarchicalCullingQuery;
 
 	FSceneCulling(FScene& InScene);
 
@@ -55,7 +71,7 @@ public:
 
 		FUpdater(FSceneCulling& InSceneCulling) : SceneCulling(InSceneCulling) {}
 
-		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms) override;
+		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 
 		~FUpdater();
@@ -83,7 +99,7 @@ public:
 	 * Finalize update of hierarchy, should be done as late as possible, also performs update of RDG resources. 
 	 * May be called multiple times, the first call does the work.
 	 */
-	void EndUpdate(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, bool bPublishStats);
+	void EndUpdate(FRDGBuilder& GraphBuilder, bool bPublishStats);
 
 	UE::Tasks::FTask GetUpdateTaskHandle() const;
 
@@ -159,11 +175,47 @@ public:
 	using FFootprint8 = FSpatialHash::FFootprint8;
 	using FFootprint32 = FSpatialHash::FFootprint32;
 	using FFootprint64 = FSpatialHash::FFootprint64;	
+
+	/**
+	 * Provides info to build cpu-side instance culling structures.
+	 */
+	class FPrimitiveCullingInfo
+	{
+	private:
+		// Offset into a semi-compact range of bits (aligned to full word boundaries to avoid race conditions during async updates.
+		uint32 HashGroupVisibilityOffset = 0u;
+		uint32 HashGroupLODOffset = 0u;
+		uint32 NumItems = 0u;
+		float MaxInstanceDrawDistance = -1.0f;
+		FPersistentPrimitiveIndex PersistentPrimitiveId;
+		TSharedPtr<FInstanceSceneDataImmutable, ESPMode::ThreadSafe> InstanceSceneDataImmutable;
+	public:
+		friend class FSceneCulling;
+		friend class FSceneCullingRenderer;
+		friend class FSceneCullingRendererHierarchicalCullingQuery;
+
+		TArrayView<const FInstanceSceneDataBuffers::FCompressedSpatialHashItem> Items;
+		uint32 GetNumWords() const { return FMath::DivideAndRoundUp(NumItems, uint32(NumBitsPerDWORD));}
+	};
+
+	/**
+	 * Scene culling info for a given primitive for CPU-side culling.
+	 */
+	FPrimitiveCullingInfo* GetCullingInfo(FPersistentPrimitiveIndex PersistentPrimitiveIndex)
+	{
+		return CPUCullingInfos.Find(PersistentPrimitiveIndex);			
+	}
 private:
+
+	// Returns the number of bits required to store the state for all hierarchical culling ranges.
+	int32 GetMaxHashGroupVisibilityOffset() const { return MaxHashGroupVisibilityWord * NumBitsPerDWORD; }
+
+	// Returns the number of bits required to store the state for all hierarchical culling ranges.
+	int32 GetMaxHashGroupLODOffset() const { return MaxHashGroupLODOffset; }
 
 	bool IsSmallCullingVolume(const FCullingVolume& CullingVolume) const;
 
-	void FinalizeUpdateAndClear(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, bool bPublishStats);
+	void FinalizeUpdateAndClear(FRDGBuilder& GraphBuilder, bool bPublishStats);
 
 	/**
 	 * Set up update driver that can collect change sets and initiate async update. The updater (internals) has RDG scope.
@@ -297,6 +349,7 @@ private:
 	friend class FSceneInstanceCullingQuery;
 
 	bool bIsEnabled = false;
+	bool bHierarchicalCPUCullingEnabled = false;
 	bool bForceFullExplictBoundsBuild = false;
 
 	FSpatialHash SpatialHash;
@@ -347,4 +400,9 @@ private:
 	TRefCountPtr<FRDGPooledBuffer> UsedChunkIdMaskBuffer;
 
 	UE::Tasks::FTask PostUpdateTaskHandle;
+
+	// Used to allocate ranges of bits for the cpu-side instance culling state.
+	int32 MaxHashGroupVisibilityWord = -1;
+	int32 MaxHashGroupLODOffset = -1;
+	Experimental::TRobinHoodHashMap<FPersistentPrimitiveIndex, FPrimitiveCullingInfo> CPUCullingInfos;
 };

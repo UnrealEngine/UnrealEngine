@@ -11,7 +11,6 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/WorldPartition.h"
-#include "WorldPartition/DataLayer/DataLayer.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "EditorSupportDelegates.h"
 #include "Logging/MessageLog.h"
@@ -27,7 +26,6 @@
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "WorldPartition/DataLayer/IDataLayerEditorModule.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
-#include "WorldPartition/DataLayer/DeprecatedDataLayerInstance.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerInstance.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
@@ -349,14 +347,14 @@ void AActor::DebugShowComponentHierarchy(  const TCHAR* Info, bool bShowPosition
 	GetAttachedActors( ParentedActors );
 	if( Info  )
 	{
-		UE_LOG( LogActor, Warning, TEXT("--%s--"), Info );
+		UE_LOGF( LogActor, Warning, "--%ls--", Info );
 	}
 	else
 	{
-		UE_LOG( LogActor, Warning, TEXT("--------------------------------------------------") );
+		UE_LOGF( LogActor, Warning, "--------------------------------------------------" );
 	}
-	UE_LOG( LogActor, Warning, TEXT("--------------------------------------------------") );
-	UE_LOG( LogActor, Warning, TEXT("Actor [%p] (%s)"), this, *GetFName().ToString() );
+	UE_LOGF( LogActor, Warning, "--------------------------------------------------" );
+	UE_LOGF( LogActor, Warning, "Actor [%p] (%ls)", this, *GetFName().ToString() );
 	USceneComponent* SceneComp = GetRootComponent();
 	if( SceneComp )
 	{
@@ -365,14 +363,14 @@ void AActor::DebugShowComponentHierarchy(  const TCHAR* Info, bool bShowPosition
 	}
 	else
 	{
-		UE_LOG( LogActor, Warning, TEXT("Actor has no root.") );		
+		UE_LOGF( LogActor, Warning, "Actor has no root." );		
 	}
-	UE_LOG( LogActor, Warning, TEXT("--------------------------------------------------") );
+	UE_LOGF( LogActor, Warning, "--------------------------------------------------" );
 }
 
 void AActor::DebugShowOneComponentHierarchy( USceneComponent* SceneComp, int32& NestLevel, bool bShowPosition )
 {
-	FString Nest = "";
+	FString Nest;
 	for (int32 iNest = 0; iNest < NestLevel ; iNest++)
 	{
 		Nest = Nest + "---->";	
@@ -392,11 +390,11 @@ void AActor::DebugShowOneComponentHierarchy( USceneComponent* SceneComp, int32& 
 	AActor* OwnerActor = SceneComp->GetOwner();
 	if( OwnerActor )
 	{
-		UE_LOG(LogActor, Warning, TEXT("%sSceneComp [%p] (%s) Owned by %s %s"), *Nest, SceneComp, *SceneComp->GetFName().ToString(), *OwnerActor->GetFName().ToString(), *PosString );
+		UE_LOGF(LogActor, Warning, "%lsSceneComp [%p] (%ls) Owned by %ls %ls", *Nest, SceneComp, *SceneComp->GetFName().ToString(), *OwnerActor->GetFName().ToString(), *PosString );
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("%sSceneComp [%p] (%s) No Owner"), *Nest, SceneComp, *SceneComp->GetFName().ToString() );
+		UE_LOGF(LogActor, Warning, "%lsSceneComp [%p] (%ls) No Owner", *Nest, SceneComp, *SceneComp->GetFName().ToString() );
 	}
 	if( SceneComp->GetAttachParent())
 	{
@@ -410,11 +408,11 @@ void AActor::DebugShowOneComponentHierarchy( USceneComponent* SceneComp, int32& 
 		{
 			PosString = "";
 		}
-		UE_LOG(LogActor, Warning, TEXT("%sAttachParent [%p] (%s) %s"), *Nest, SceneComp->GetAttachParent(), *SceneComp->GetAttachParent()->GetFName().ToString(), *PosString );
+		UE_LOGF(LogActor, Warning, "%lsAttachParent [%p] (%ls) %ls", *Nest, SceneComp->GetAttachParent(), *SceneComp->GetAttachParent()->GetFName().ToString(), *PosString );
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("%s[NO PARENT]"), *Nest );
+		UE_LOGF(LogActor, Warning, "%ls[NO PARENT]", *Nest );
 	}
 
 	if( SceneComp->GetAttachChildren().Num() != 0 )
@@ -426,7 +424,7 @@ void AActor::DebugShowOneComponentHierarchy( USceneComponent* SceneComp, int32& 
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("%s[NO CHILDREN]"), *Nest );
+		UE_LOGF(LogActor, Warning, "%ls[NO CHILDREN]", *Nest );
 	}
 }
 
@@ -753,7 +751,7 @@ bool AActor::InternalPostEditUndo()
 		UClass* NewClass = OldClass->GetAuthoritativeClass();
 		if (!ensure(NewClass != OldClass))
 		{
-			UE_LOG(LogActor, Warning, TEXT("WARNING: %s is out of date and is the same as its AuthoritativeClass during PostEditUndo!"), *OldClass->GetName());
+			UE_LOGF(LogActor, Warning, "WARNING: %ls is out of date and is the same as its AuthoritativeClass during PostEditUndo!", *OldClass->GetName());
 		};
 
 		// Early exit, letting anything more occur would be invalid due to the REINST_ class
@@ -845,7 +843,7 @@ void AActor::EditorApplyTranslation(const FVector& DeltaTranslation, bool bAltDo
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("WARNING: EditorApplyTranslation %s has no root component"), *GetName() );
+		UE_LOGF(LogActor, Warning, "WARNING: EditorApplyTranslation %ls has no root component", *GetName() );
 	}
 }
 
@@ -887,7 +885,7 @@ void AActor::EditorApplyRotation(const FRotator& DeltaRotation, bool bAltDown, b
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("WARNING: EditorApplyRotation %s has no root component"), *GetName() );
+		UE_LOGF(LogActor, Warning, "WARNING: EditorApplyRotation %ls has no root component", *GetName() );
 	}
 }
 
@@ -929,7 +927,7 @@ void AActor::EditorApplyScale( const FVector& DeltaScale, const FVector* PivotLo
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("WARNING: EditorApplyTranslation %s has no root component"), *GetName() );
+		UE_LOGF(LogActor, Warning, "WARNING: EditorApplyTranslation %ls has no root component", *GetName() );
 	}
 
 	FEditorSupportDelegates::UpdateUI.Broadcast();
@@ -948,12 +946,12 @@ void AActor::EditorApplyMirror(const FVector& MirrorScale, const FVector& PivotL
 
 	if( RootComponent != NULL )
 	{
-		GetRootComponent()->SetRelativeRotationExact( NewRot.Rotator() );
+		GetRootComponent()->SetWorldRotation(NewRot.Rotator());
 		FVector Loc = GetActorLocation();
 		Loc -= PivotLocation;
 		Loc *= MirrorScale;
 		Loc += PivotLocation;
-		GetRootComponent()->SetRelativeLocation( Loc );
+		GetRootComponent()->SetWorldLocation(Loc);
 
 		FVector Scale3D = GetRootComponent()->GetRelativeScale3D();
 		Scale3D.X = -Scale3D.X;
@@ -961,7 +959,7 @@ void AActor::EditorApplyMirror(const FVector& MirrorScale, const FVector& PivotL
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("WARNING: EditorApplyMirror %s has no root component"), *GetName() );
+		UE_LOGF(LogActor, Warning, "WARNING: EditorApplyMirror %ls has no root component", *GetName() );
 	}
 }
 
@@ -1094,12 +1092,14 @@ AActor* AActor::GetSceneOutlinerParent() const
 	return GetAttachParentActor();
 }
 
+#if !UE_STRIP_DEPRECATED_PROPERTIES 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UPackage* AActor::GetSceneOutlinerPackage() const
 {
 	return GetSceneOutlinerItemPackage();
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
 
 UPackage* AActor::GetSceneOutlinerItemPackage() const
 {
@@ -1298,7 +1298,7 @@ void AActor::SetActorLabel(const FString& NewActorLabelDirty, bool bMarkDirty)
 	if (!FActorEditorUtils::ValidateActorName(FText::FromString(NewActorLabel), OutErrorMessage))
 	{
 		//Invalid actor name
-		UE_LOG(LogActor, Warning, TEXT("SetActorLabel failed: %s"), *OutErrorMessage.ToString());
+		UE_LOGF(LogActor, Warning, "SetActorLabel failed: %ls", *OutErrorMessage.ToString());
 	}
 	// Only update the label if it has actually changed. We pass 'false' to GetActorLabel to prevent it
 	//    creating a redundant name and broadcasting PostEditChangeProperty and OnActorLabelChanged unnecessarily
@@ -1325,7 +1325,7 @@ void AActor::SetInitialActorLabel(FStringView InitialLabel)
 	FText OutErrorMessage;
 	if (!FActorEditorUtils::ValidateActorLabel(InitialLabel, OutErrorMessage))
 	{
-		UE_LOG(LogActor, Warning, TEXT("SetActorLabel failed: %s"), *OutErrorMessage.ToString());
+		UE_LOGF(LogActor, Warning, "SetActorLabel failed: %ls", *OutErrorMessage.ToString());
 	}
 	else
 	{
@@ -1455,7 +1455,7 @@ void AActor::FixupActorFolder()
 	{
 		if (FolderGuid.IsValid())
 		{
-			UE_LOG(LogActor, Warning, TEXT("Actor folder %s for actor %s encountered when not using actor folders"), *FolderGuid.ToString(), *GetName());
+			UE_LOGF(LogActor, Warning, "Actor folder %ls for actor %ls encountered when not using actor folders", *FolderGuid.ToString(), *GetName());
 			FolderGuid = FGuid();
 		}
 	}
@@ -1488,7 +1488,7 @@ void AActor::FixupActorFolder()
 
 		if (!FolderPath.IsNone())
 		{
-			UE_LOG(LogActor, Warning, TEXT("Actor folder path %s for actor %s encountered when using actor folders"), *FolderPath.ToString(), *GetName());
+			UE_LOGF(LogActor, Warning, "Actor folder path %ls for actor %ls encountered when using actor folders", *FolderPath.ToString(), *GetName());
 			FolderPath = NAME_None;
 		}
 	}
@@ -1740,6 +1740,28 @@ EDataValidationResult AActor::IsDataValid(FDataValidationContext& Context) const
 	return Result;
 }
 
+ELevelInstanceType AActor::GetLevelInstanceType() const
+{
+	// ChildActorComponent Actors forward the call their ParentActor 
+	if (AActor* ParentActor = GetParentActor())
+	{
+		return ParentActor->GetLevelInstanceType();
+	}
+
+	return LevelInstanceType;
+}
+
+ELevelInstanceFlags AActor::GetLevelInstanceFlags() const
+{
+	// ChildActorComponent Actors forward the call their ParentActor 
+	if (AActor* ParentActor = GetParentActor())
+	{
+		return ParentActor->GetLevelInstanceFlags();
+	}
+
+	return LevelInstanceFlags;
+}
+
 //---------------------------------------------------------------------------
 // DataLayers (begin)
 
@@ -1774,6 +1796,14 @@ TArray<const UDataLayerAsset*> AActor::ResolveDataLayerAssets(const TArray<TSoft
 	return ResolvedAssets;
 }
 
+void AActor::ForceLoadDataLayerAssets() const
+{
+	for (const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset : DataLayerAssets)
+	{
+		DataLayerAsset.LoadSynchronous();
+	}
+}
+
 TArray<const UDataLayerAsset*> AActor::GetDataLayerAssets(bool bIncludeExternalDataLayerAsset) const
 {
 	TArray<const UDataLayerAsset*> ResolveDataLayerAsset = ResolveDataLayerAssets(DataLayerAssets);
@@ -1791,7 +1821,7 @@ TArray<FName> AActor::GetDataLayerInstanceNames() const
 	DataLayerInstanceNames.Reserve(DataLayerInstances.Num());
 	for (const UDataLayerInstance* DataLayerInstance : DataLayerInstances)
 	{
-		DataLayerInstanceNames.Add(DataLayerInstance->GetDataLayerFName());
+		DataLayerInstanceNames.Add(DataLayerInstance->GetFName());
 	}
 	return DataLayerInstanceNames;
 }
@@ -1815,12 +1845,13 @@ void AActor::FixupDataLayers(bool bRevertChangesOnLockedDataLayer /*= false*/)
 
 	if (IsTemplate())
 	{
+		// Fixup old data: Template actors should never have an ExternalDataLayerAsset
+		ExternalDataLayerAsset = nullptr;
 		return;
 	}
 
 	if (!SupportsDataLayerType(UDataLayerInstance::StaticClass()))
 	{
-		DataLayers.Empty();
 		DataLayerAssets.Empty();
 	}
 
@@ -1829,7 +1860,7 @@ void AActor::FixupDataLayers(bool bRevertChangesOnLockedDataLayer /*= false*/)
 		ExternalDataLayerAsset = nullptr;
 	}
 
-	if (DataLayers.IsEmpty() && DataLayerAssets.IsEmpty())
+	if (DataLayerAssets.IsEmpty())
 	{
 		return;
 	}
@@ -1910,7 +1941,6 @@ void AActor::FixupDataLayers(bool bRevertChangesOnLockedDataLayer /*= false*/)
 		}
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	auto CleanupDataLayers = [this, DataLayerManager](auto& DataLayerArray)
 	{
 		using ArrayType = typename TRemoveReference<decltype(DataLayerArray)>::Type;
@@ -1938,10 +1968,8 @@ void AActor::FixupDataLayers(bool bRevertChangesOnLockedDataLayer /*= false*/)
 		TArray<const UDataLayerAsset*> CleanedUpDataLayers = ResolveDataLayerAssets(DataLayerAssets);
 		CleanupDataLayers(CleanedUpDataLayers);
 		DataLayerAssets.Empty(CleanedUpDataLayers.Num());
-		Algo::Transform(CleanedUpDataLayers, DataLayerAssets, [](const UDataLayerAsset* DataLayerAsset) { return TSoftObjectPtr<UDataLayerAsset>(DataLayerAsset); });
+		Algo::Transform(CleanedUpDataLayers, DataLayerAssets, [](const UDataLayerAsset* DataLayerAsset) { return TSoftObjectPtr<UDataLayerAsset>(const_cast<UDataLayerAsset*>(DataLayerAsset)); });
 	}
-	CleanupDataLayers(DataLayers);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool AActor::IsPropertyChangedAffectingDataLayers(FPropertyChangedEvent& PropertyChangedEvent) const
@@ -2065,26 +2093,11 @@ bool AActor::CanAddDataLayer(const UDataLayerInstance* InDataLayerInstance, FTex
 	}
 	else
 	{
-		if (const UDeprecatedDataLayerInstance* DataLayerInstance = Cast<UDeprecatedDataLayerInstance>(InDataLayerInstance))
+		if (OutReason)
 		{
-			if (DataLayers.Contains(DataLayerInstance->GetActorDataLayer()))
-			{
-				if (OutReason)
-				{
-					*OutReason = LOCTEXT("CantAddDataLayerActorAlreadyAssignedToDataLayer", "Actor is already assigned to this data layer.");
-				}
-				return false;
-			}
-			return true;
+			*OutReason = LOCTEXT("CantAddDataLayerInvalidDataLayerAsset", "Invalid data layer asset.");
 		}
-		else
-		{
-			if (OutReason)
-			{
-				*OutReason = LOCTEXT("CantAddDataLayerInvalidDataLayerAsset", "Invalid data layer asset.");
-			}
-			return false;
-		}
+		return false;
 	}
 
 	return true;
@@ -2103,7 +2116,7 @@ bool FAssignActorDataLayer::AddDataLayerAsset(AActor* InActor, const UDataLayerA
 			return true;
 		}
 
-		UE_CLOG(InActor->ExternalDataLayerAsset != ExternalDataLayerAsset, LogActor, Warning, TEXT("Trying to assign external data layer %s on actor %s while %s is already assigned."), 
+		UE_CLOGF(InActor->ExternalDataLayerAsset != ExternalDataLayerAsset, LogActor, Warning, "Trying to assign external data layer %ls on actor %ls while %ls is already assigned.", 
 			*ExternalDataLayerAsset->GetPathName(), *InActor->GetActorNameOrLabel(), *InActor->ExternalDataLayerAsset->GetPathName());
 	}
 	else if (!InActor->DataLayerAssets.Contains(InDataLayerAsset))
@@ -2135,61 +2148,6 @@ bool FAssignActorDataLayer::RemoveDataLayerAsset(AActor* InActor, const UDataLay
 
 	return false;
 }
-
-//~ Begin Deprecated
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-bool AActor::AddDataLayer(const FActorDataLayer& ActorDataLayer)
-{
-	if (SupportsDataLayerType(UDataLayerInstance::StaticClass()) && !DataLayers.Contains(ActorDataLayer))
-	{
-		Modify();
-		DataLayers.Add(ActorDataLayer);
-		return true;
-	}
-
-	return false;
-}
-
-bool AActor::RemoveDataLayer(const FActorDataLayer& ActorDataLayer)
-{
-	if (DataLayers.Contains(ActorDataLayer))
-	{
-		Modify();
-		DataLayers.Remove(ActorDataLayer);
-		return true;
-	}
-
-	return false;
-}
-
-bool AActor::AddDataLayer(const UDEPRECATED_DataLayer* DataLayer)
-{
-	if (SupportsDataLayerType(UDataLayerInstance::StaticClass()) && DataLayer)
-	{
-		return AddDataLayer(FActorDataLayer(DataLayer->GetFName()));
-	}
-	return false;
-}
-
-bool AActor::RemoveDataLayer(const UDEPRECATED_DataLayer* DataLayer)
-{
-	if (DataLayer)
-	{
-		return RemoveDataLayer(FActorDataLayer(DataLayer->GetFName()));
-	}
-	return false;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-bool AActor::ContainsDataLayer(const FActorDataLayer& ActorDataLayer) const
-{
-	return DataLayers.Contains(ActorDataLayer);
-}
-
-//~ End Deprecated
 
 // DataLayers (end)
 //---------------------------------------------------------------------------

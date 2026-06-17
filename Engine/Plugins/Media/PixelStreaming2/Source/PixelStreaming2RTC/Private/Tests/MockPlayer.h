@@ -17,7 +17,7 @@
 #include "EpicRtcRoomObserver.h"
 #include "EpicRtcSessionObserver.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_TESTS
 
 class EpicRtcPlatformInterface;
 
@@ -137,7 +137,7 @@ namespace UE::PixelStreaming2
 
 		// Begin IPixelStreaming2DataTrackObserver
 		virtual void OnDataTrackState(EpicRtcDataTrackInterface* DataTrack, const EpicRtcTrackState State) override;
-		virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack) override;
+		virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack, const EpicRtcDataFrame& DataFrame) override;
 		virtual void OnDataTrackError(EpicRtcDataTrackInterface* DataTrack, const EpicRtcErrorCode Error) override;
 		// End IPixelStreaming2DataTrackObserver
 
@@ -184,4 +184,4 @@ namespace UE::PixelStreaming2
 	};
 } // namespace UE::PixelStreaming2
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_TESTS

@@ -10,7 +10,7 @@ namespace UE::PixelCapture
 	{
 		if (!OutputBuffer)
 		{
-			UE_LOG(LogPixelCapture, Warning, TEXT("Unable to update metadata on a null output buffer!"));
+			UE_LOGF(LogPixelCapture, Warning, "Unable to update metadata on a null output buffer!");
 			return;
 		}
 
@@ -21,7 +21,7 @@ namespace UE::PixelCapture
 	{
 		if (!OutputBuffer)
 		{
-			UE_LOG(LogPixelCapture, Warning, TEXT("Unable to update metadata on a null output buffer!"));
+			UE_LOGF(LogPixelCapture, Warning, "Unable to update metadata on a null output buffer!");
 			return;
 		}
 
@@ -40,7 +40,7 @@ namespace UE::PixelCapture
 	{
 		if (!OutputBuffer)
 		{
-			UE_LOG(LogPixelCapture, Warning, TEXT("Unable to update metadata on a null output buffer!"));
+			UE_LOGF(LogPixelCapture, Warning, "Unable to update metadata on a null output buffer!");
 			return;
 		}
 
@@ -59,7 +59,7 @@ namespace UE::PixelCapture
 	{
 		if (!OutputBuffer)
 		{
-			UE_LOG(LogPixelCapture, Warning, TEXT("Unable to update metadata on a null output buffer!"));
+			UE_LOGF(LogPixelCapture, Warning, "Unable to update metadata on a null output buffer!");
 			return;
 		}
 
@@ -109,7 +109,7 @@ void FPixelCaptureCapturer::Capture(const IPixelCaptureInputFrame& InputFrame)
 	TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer = Buffer->LockProduceBuffer();
 	if (!OutputBuffer)
 	{
-		UE_LOG(LogPixelCapture, Error, TEXT("Failed to obtain a produce buffer."));
+		UE_LOGF(LogPixelCapture, Error, "Failed to obtain a produce buffer.");
 		return;
 	}
 
@@ -132,7 +132,7 @@ void FPixelCaptureCapturer::InitMetadata(FPixelCaptureFrameMetadata Metadata, TS
 {
 	if (!OutputBuffer)
 	{
-		UE_LOG(LogPixelCapture, Warning, TEXT("Unable to update metadata on a null output buffer!"));
+		UE_LOGF(LogPixelCapture, Warning, "Unable to update metadata on a null output buffer!");
 		return;
 	}
 
@@ -162,7 +162,7 @@ void FPixelCaptureCapturer::FinalizeMetadata(TSharedPtr<IPixelCaptureOutputFrame
 {
 	if (!OutputBuffer)
 	{
-		UE_LOG(LogPixelCapture, Warning, TEXT("Unable to update metadata on a null output buffer!"));
+		UE_LOGF(LogPixelCapture, Warning, "Unable to update metadata on a null output buffer!");
 		return;
 	}
 
@@ -180,7 +180,7 @@ void FPixelCaptureCapturer::EndProcess(TSharedPtr<IPixelCaptureOutputFrame> Outp
 {
 	if (!OutputBuffer)
 	{
-		UE_LOG(LogPixelCapture, Warning, TEXT("Unable to end process on a null output buffer!"));
+		UE_LOGF(LogPixelCapture, Warning, "Unable to end process on a null output buffer!");
 		return;
 	}
 

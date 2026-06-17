@@ -6,11 +6,13 @@
 #include "AssetToolsModule.h"
 #include "ClassViewerFilter.h"
 #include "Editor.h"
-#include "Factories/MediaProfileFactoryNew.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UICommandList.h"
 #include "IAssetTools.h"
+#include "MediaOutput.h"
+#include "MediaProfileMenus.h"
 #include "Kismet2/SClassPickerDialog.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/FeedbackContext.h"
 #include "Profile/IMediaProfileManager.h"
 #include "Profile/MediaProfile.h"
@@ -20,8 +22,7 @@
 #include "ToolMenuEntry.h"
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
-
-#include "Subsystems/AssetEditorSubsystem.h"
+#include "AssetEditor/MediaProfileEditorUserSettings.h"
 
 #define LOCTEXT_NAMESPACE "MediaProfileEditor"
 
@@ -32,25 +33,46 @@ struct FMediaProfileMenuEntryImpl
 		TSharedPtr<FUICommandList> Actions = MakeShared<FUICommandList>();
 
 		// Action to edit the current selected media profile
-		Actions->MapAction(FMediaProfileCommands::Get().Edit,
-			FExecuteAction::CreateLambda([this]()
-			{
-				if (UMediaProfile* MediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile())
-				{
-					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(MediaProfile);
-				}
-				else
-				{
-					CreateNewProfile();
-				}
-			})
-		);
+		Actions->MapAction(FMediaProfileCommands::Get().Edit, FExecuteAction::CreateStatic(&UE::MediaProfile::Menus::OpenExistingOrCreateNewMediaProfile));
 
-		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.LevelEditorToolBar.User");
+
+		FString ButtonAlignmentString;
+
+		/** 
+		 * These settings aren't meant to be user-configurable, they're meant to allow an application (Currently LiveLinkHub)
+		 * to provide an override to the default location and alignment of the widget. This ultimately allows hosting the MediaProfile toolbar button
+		 * in a different asset editor than the Level Editor.
+		 */
+		GConfig->GetString(TEXT("MediaProfile"), TEXT("ButtonMenu"), ToolbarMenu, GEngineIni);
+		GConfig->GetString(TEXT("MediaProfile"), TEXT("ButtonAlignment"), ButtonAlignmentString, GEngineIni);
+
+		if (ToolbarMenu.IsEmpty())
+		{
+			ToolbarMenu = TEXT("LevelEditor.LevelEditorToolBar.User");
+		}
+
+		EToolMenuSectionAlign ButtonAlignment = EToolMenuSectionAlign::Default;
+		if (!ButtonAlignmentString.IsEmpty())
+		{
+			ButtonAlignment = static_cast<EToolMenuSectionAlign>(StaticEnum<EToolMenuSectionAlign>()->GetValueByName(*ButtonAlignmentString));
+		}
+
+		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(*ToolbarMenu);
 		FToolMenuSection& Section = Menu->FindOrAddSection("MediaProfile");
+		Section.Alignment = ButtonAlignment;
 
 		auto ButtonTooltipLambda = [this]() -> FText
 		{
+			bool bUseTransientProfile = false;
+			GConfig->GetBool(TEXT("MediaProfile"), TEXT("bUseTransientProfile"), bUseTransientProfile, GEngineIni);
+
+			// In transient mode (e.g. LLH) always show a generic tooltip since the
+			// internal object name (MediaProfile_0) is meaningless to the user.
+			if (bUseTransientProfile)
+			{
+				return LOCTEXT("TransientMediaProfile_ToolTip", "Open the Media Profile editor");
+			}
+
 			UMediaProfile* MediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
 			if (MediaProfile == nullptr)
 			{
@@ -68,11 +90,12 @@ struct FMediaProfileMenuEntryImpl
 			FSlateIcon(FMediaFrameworkUtilitiesEditorStyle::GetStyleSetName(), TEXT("ToolbarIcon.Edit"))
 		);
 		MediaProfileButtonEntry.SetCommandList(Actions);
+		MediaProfileButtonEntry.ToolBarData.LabelOverride = FText::GetEmpty();
 
 		FToolMenuEntry MediaProfileMenuEntry = FToolMenuEntry::InitComboButton(
 		"MediaProfileMenu",
 		FUIAction(),
-		FOnGetContent::CreateRaw(this, &FMediaProfileMenuEntryImpl::GenerateMenuContent),
+		FOnGetContent::CreateStatic(&UE::MediaProfile::Menus::GenerateMediaProfileDropdownMenu),
 		LOCTEXT("LevelEditorToolbarMediaProfileButtonLabel", "MediaProfile"),
 		LOCTEXT("LevelEditorToolbarMediaProfileButtonTooltip", "Configure current MediaProfile"),
 		FSlateIcon(),
@@ -88,108 +111,13 @@ struct FMediaProfileMenuEntryImpl
 	{
 		if (!IsEngineExitRequested() && UObjectInitialized())
 		{
-			UToolMenus::Get()->RemoveSection("LevelEditor.LevelEditorToolBar.User", "MediaProfile");
+			UToolMenus::Get()->RemoveSection(*ToolbarMenu, "MediaProfile");
 		}
-	}
-
-	UMediaProfile* GetCurrentProfile()
-	{
-		return IMediaProfileManager::Get().GetCurrentMediaProfile();
-	}
-
-	void CreateNewProfile()
-	{
-		UMediaProfileFactoryNew* FactoryInstance = DuplicateObject<UMediaProfileFactoryNew>(GetDefault<UMediaProfileFactoryNew>(), GetTransientPackage());
-		FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-		UMediaProfile* NewAsset = Cast<UMediaProfile>(FAssetToolsModule::GetModule().Get().CreateAssetWithDialog(UMediaProfile::StaticClass(), FactoryInstance));
-		if (NewAsset != nullptr)
-		{
-			GetMutableDefault<UMediaProfileEditorSettings>()->SetUserMediaProfile(NewAsset);
-			IMediaProfileManager::Get().SetCurrentMediaProfile(NewAsset);
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(NewAsset);
-		}
-	}
-
-	void NewProfileSelected(const FAssetData& AssetData)
-	{
-		FSlateApplication::Get().DismissAllMenus();
-
-		GWarn->BeginSlowTask(LOCTEXT("MediaProfileLoadPackage", "Loading Media Profile"), true, false);
-		UMediaProfile* Asset = Cast<UMediaProfile>(AssetData.GetAsset());
-		GWarn->EndSlowTask();
-
-		GetMutableDefault<UMediaProfileEditorSettings>()->SetUserMediaProfile(Asset);
-		IMediaProfileManager::Get().SetCurrentMediaProfile(Asset);
-	}
-
-	TSharedRef<SWidget> GenerateMenuContent()
-	{
-		const bool bShouldCloseWindowAfterMenuSelection = true;
-		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
-
-		MenuBuilder.BeginSection("Profile", LOCTEXT("NewMediaProfileSection", "New"));
-		{
-			MenuBuilder.AddMenuEntry(
-				LOCTEXT("CreateMenuLabel", "New Empty Media Profile"),
-				LOCTEXT("CreateMenuTooltip", "Create a new Media Profile asset."),
-				FSlateIcon(FMediaFrameworkUtilitiesEditorStyle::GetStyleSetName(), TEXT("ClassIcon.MediaProfile")),
-				FUIAction(
-					FExecuteAction::CreateRaw(this, &FMediaProfileMenuEntryImpl::CreateNewProfile)
-				)
-			);
-		}
-		MenuBuilder.EndSection();
-
-		MenuBuilder.BeginSection("Profile", LOCTEXT("MediaProfileSection", "Media Profile"));
-		{
-			UMediaProfile* Profile = GetCurrentProfile();
-			const bool bIsProfileValid = Profile != nullptr;
-
-			MenuBuilder.AddSubMenu(
-				bIsProfileValid ? FText::FromName(Profile->GetFName()) : LOCTEXT("SelectMenuLabel", "Select a Media Profile"),
-				LOCTEXT("SelectMenuTooltip", "Select the current profile for this editor."),
-				FNewMenuDelegate::CreateRaw(this, &FMediaProfileMenuEntryImpl::AddObjectSubMenu),
-				FUIAction(),
-				NAME_None,
-				EUserInterfaceActionType::RadioButton
-			);
-		}
-		MenuBuilder.EndSection();
-
-		return MenuBuilder.MakeWidget();
-	}
-
-	void AddObjectSubMenu(FMenuBuilder& MenuBuilder)
-	{
-		// The contents of this menu are added as a custom widget with its own search field so we
-		// disable searching in this parent menu to avoid displaying two search fields to the user.
-		MenuBuilder.SetSearchable(false);
-
-		UMediaProfile* CurrentMediaProfile = GetCurrentProfile();
-		FAssetData CurrentAssetData = CurrentMediaProfile ? FAssetData(CurrentMediaProfile) : FAssetData();
-
-		TArray<const UClass*> ClassFilters;
-		ClassFilters.Add(UMediaProfile::StaticClass());
-
-		MenuBuilder.AddWidget(
-			PropertyCustomizationHelpers::MakeAssetPickerWithMenu(
-				CurrentAssetData,
-				CurrentMediaProfile != nullptr,
-				false,
-				ClassFilters,
-				TArray<UFactory*>(),
-				FOnShouldFilterAsset::CreateLambda([CurrentAssetData](const FAssetData& InAssetData){ return InAssetData == CurrentAssetData; }),
-				FOnAssetSelected::CreateRaw(this, &FMediaProfileMenuEntryImpl::NewProfileSelected),
-				FSimpleDelegate()
-			),
-			FText::GetEmpty(),
-			true,
-			false
-		);
 	}
 
 public:
-
+	/** Path of the toolbar that should host the MediaProfile toolbar button. If unspecified by the config, it will default to the Level Editor's toolbar. */
+	FString ToolbarMenu;
 	static TUniquePtr<FMediaProfileMenuEntryImpl> Implementation;
 };
 

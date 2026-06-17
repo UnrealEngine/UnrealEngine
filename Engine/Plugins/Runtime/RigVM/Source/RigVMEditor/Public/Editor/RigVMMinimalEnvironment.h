@@ -15,7 +15,8 @@
 class FRigVMMinimalEnvironment : public TSharedFromThis<FRigVMMinimalEnvironment>
 {
 public:
-	UE_API FRigVMMinimalEnvironment(const UClass* InRigVMBlueprintClass = nullptr);
+	UE_API FRigVMMinimalEnvironment(const IRigVMAssetInterface* InAssetInterface = nullptr);
+	UE_API FRigVMMinimalEnvironment(IRigVMClientHost* InRigVMClientHost, UObject* InAssetObject);
 
 	UE_API URigVMGraph* GetModel() const;
 	UE_API URigVMController* GetController() const;
@@ -23,17 +24,23 @@ public:
 	UE_API URigVMEdGraph* GetEdGraph() const;
 	UE_API URigVMEdGraphNode* GetEdGraphNode() const;
 
-	UE_API void SetSchemata(const UClass* InRigVMBlueprintClass);
+	UE_API void SetSchemata(const IRigVMAssetInterface* InAssetInterface);
+	UE_API void SetSchemata(const IRigVMClientHost* InRigVMClientHost, const UObject* InAssetObject);
 	UE_API void SetNode(URigVMNode* InModelNode);
+	UE_API URigVMNode* SetFunctionReference(URigVMLibraryNode* InFunctionDefinition, const FString& InNodeName);
+	UE_API URigVMNode* SetEmptyCollapseNode(URigVMCollapseNode* InSourceCollapseNode, const FString& InNodeName);
 	UE_API void SetFunctionNode(const FRigVMGraphFunctionIdentifier& InIdentifier);
 	
 	UE_API FSimpleDelegate& OnChanged();
 	UE_API void Tick_GameThead(float InDeltaTime);
 
-private:
-
-	UE_API void HandleModified(ERigVMGraphNotifType InNotification, URigVMGraph* InGraph, UObject* InSubject);
+	UE_API void SynchronizeCollapseNode(URigVMCollapseNode* InSource);
 	
+private:
+	UE_API void HandleModified(ERigVMGraphNotifType InNotification, URigVMGraph* InGraph, UObject* InSubject);
+	void InitGraphData(UObject* InOuter);
+
+	TWeakInterfacePtr<IRigVMClientHost> WeakRigVMClientHost;
 	TStrongObjectPtr<URigVMGraph> ModelGraph;
 	TStrongObjectPtr<URigVMController> ModelController;
 	UClass* EdGraphClass;

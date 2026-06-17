@@ -70,6 +70,12 @@ private:
 	/** Helper function to access name registry and retrieve display name */
 	FText GetObjectDisplayName(TWeakObjectPtr<UObject> Object) const;
 
+	/** Helper function to access name registry and determine if the name has a suffix */
+	EVisibility GetNameSuffixVisibility() const;
+
+	/** Access name registry and retrieve the name suffix, if there is one */
+	FText GetObjectDisplayNameSuffix() const;
+
 	/** The list of objects whose names are edited by the widget */
 	TArray<TWeakObjectPtr<UObject>> Objects;
 

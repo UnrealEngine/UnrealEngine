@@ -109,7 +109,7 @@ static UObject* LoadAssetFromExternalPath(FString Path)
 		Path = FPaths::ConvertRelativePathToFull(Path);
 		if (!FPlatformFileManager::Get().GetPlatformFile().CopyFile(*Path, *SourcePath))
 		{
-			UE_LOG(LogEngine, Display, TEXT("Failed to Copy %s"), *SourcePath);
+			UE_LOGF(LogEngine, Display, "Failed to Copy %ls", *SourcePath);
 			return nullptr;
 		}
 		// load the temp package
@@ -117,7 +117,7 @@ static UObject* LoadAssetFromExternalPath(FString Path)
 	}
 	if (PackagePath.IsEmpty())
 	{
-		UE_LOG(LogEngine, Display, TEXT("Invalid Path: %s"), *Path);
+		UE_LOGF(LogEngine, Display, "Invalid Path: %ls", *Path);
 		return nullptr;
 	}
 	if (const UPackage* TempPackage = DiffUtils::LoadPackageForDiff(PackagePath, {}))
@@ -127,7 +127,7 @@ static UObject* LoadAssetFromExternalPath(FString Path)
 			return Object;
 		}
 	}
-	UE_LOG(LogEngine, Display, TEXT("Failed to load: %s"), *Path);
+	UE_LOGF(LogEngine, Display, "Failed to load: %ls", *Path);
 	return nullptr;
 }
 
@@ -135,7 +135,7 @@ static void UEDiffUtils_Private::RunDiffCommand(const TArray<FString>& Args)
 {
 	if (Args.Num() != 2)
 	{
-		UE_LOG(LogEngine, Display, TEXT("%s"), *DiffSyntaxHelp);
+		UE_LOGF(LogEngine, Display, "%ls", *DiffSyntaxHelp);
 		return;
 	}
 	
@@ -207,7 +207,7 @@ static void UEDiffUtils_Private::RunMergeCommand(const TArray<FString>& Args)
 	if (bInvalidSyntax)
 	{
 		// invalid syntax. display help.
-		UE_LOG(LogEngine, Display, TEXT("%s"), *MergeSyntaxHelp);
+		UE_LOGF(LogEngine, Display, "%ls", *MergeSyntaxHelp);
 		return;
 	}
 
@@ -240,7 +240,7 @@ static void UEDiffUtils_Private::RunMergeCommand(const TArray<FString>& Args)
 			const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(Local->GetClass());
 			if (!AssetDefinition->CanMerge())
 			{
-				UE_LOG(LogEngine, Error, TEXT("%s of class type %s does not support merging"), *Local->GetName(), *Local->GetClass()->GetName());
+				UE_LOGF(LogEngine, Error, "%ls of class type %ls does not support merging", *Local->GetName(), *Local->GetClass()->GetName());
 				return;
 			}
 			UE::CmdLink::GBeginAsyncCommand(TEXT("merge"), Args);
@@ -259,7 +259,7 @@ static void UEDiffUtils_Private::RunMergeCommand(const TArray<FString>& Args)
 			const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(Local->GetClass());
 			if (!AssetDefinition->CanMerge())
 			{
-				UE_LOG(LogEngine, Error, TEXT("%s does not support merging"), *Local->GetName());
+				UE_LOGF(LogEngine, Error, "%ls does not support merging", *Local->GetName());
 				return;
 			}
 			UE::CmdLink::GBeginAsyncCommand(TEXT("merge"), Args);

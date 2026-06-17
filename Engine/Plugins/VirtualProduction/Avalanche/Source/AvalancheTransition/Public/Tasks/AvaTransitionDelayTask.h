@@ -36,22 +36,12 @@ struct AVALANCHETRANSITION_API FAvaTransitionDelayTask : public FAvaTransitionTa
 
 	using FInstanceDataType = FAvaTransitionDelayTaskInstanceData;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FAvaTransitionDelayTask() = default;
-	virtual ~FAvaTransitionDelayTask() override = default;
-	FAvaTransitionDelayTask(const FAvaTransitionDelayTask&) = default;
-	FAvaTransitionDelayTask(FAvaTransitionDelayTask&&) = default;
-	FAvaTransitionDelayTask& operator=(const FAvaTransitionDelayTask&) = default;
-	FAvaTransitionDelayTask& operator=(FAvaTransitionDelayTask&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	//~ Begin FStateTreeNodeBase
 #if WITH_EDITOR
 	virtual FText GetDescription(const FGuid& InId, FStateTreeDataView InInstanceDataView, const IStateTreeBindingLookup& InBindingLookup, EStateTreeNodeFormatting InFormatting) const override;
 #endif
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual bool Link(FStateTreeLinker& InLinker) override;
-	virtual void PostLoad(FStateTreeDataView InInstanceDataView) override;
 	//~ End FStateTreeNodeBase
 
 	//~ Begin FStateTreeTaskBase
@@ -62,10 +52,6 @@ struct AVALANCHETRANSITION_API FAvaTransitionDelayTask : public FAvaTransitionTa
 	EStateTreeRunStatus WaitForDelayCompletion(FStateTreeExecutionContext& InContext, FInstanceDataType& InInstanceData) const;
 
 	bool ShouldHideLevel(const FStateTreeExecutionContext& InContext, const FInstanceDataType& InInstanceData) const;
-
-	UE_DEPRECATED(5.5, "Duration has been moved to Instance Data")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the Instance Data Duration instead"))
-	float Duration_DEPRECATED = -1.f;
 
 	TStateTreeExternalDataHandle<UAvaTransitionRenderingSubsystem> RenderingSubsystemHandle;
 };

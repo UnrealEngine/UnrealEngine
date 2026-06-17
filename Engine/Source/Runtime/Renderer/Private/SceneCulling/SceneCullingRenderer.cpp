@@ -8,6 +8,9 @@
 #include "SystemTextures.h"
 #include "SceneRendering.h"
 #include "ShaderPrintParameters.h"
+#include "ScenePrivate.h"
+#include "UnrealEngine.h"
+#include "SceneManagement.h"
 
 static TAutoConsoleVariable<int32> CVarSceneCullingDebugRenderMode(
 	TEXT("r.SceneCulling.DebugRenderMode"), 
@@ -24,10 +27,49 @@ static TAutoConsoleVariable<bool> CvarSceneCullingCullChunkViewDistance(
 	TEXT("  For some scenes it may increase overhead due to poor load balancing in the cell culling. This may be mitigated by lowering r.SceneCulling.MinCellSize"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CVarUseExplicitBoundsForCulling(
+	TEXT("r.SceneCulling.UseExplicitBoundsForCulling"),
+	true,
+	TEXT("When true, use explicit per cell bounds (if available) for CPU scene culling instead of implicit spatial hash cell bounds."),
+	ECVF_RenderThreadSafe);
+
+void FSceneCullingRenderer::PreVisibilityTasks(FRDGBuilder& GraphBuilder)
+{
+	bIsHierarchicalCPUCullingActive = SceneCulling.bHierarchicalCPUCullingEnabled && SceneCulling.GetMaxHashGroupLODOffset() > 0;
+	bUseExplicitBounds = CVarUseExplicitBoundsForCulling.GetValueOnRenderThread();
+
+	// Don't create anything if there's no work to do
+	if (bIsHierarchicalCPUCullingActive)
+	{
+		FSceneRendererBase& SceneRenderer = GetSceneRenderer();
+		// By definition the primary view culling queries are first in the array
+		PrimaryCullingQueries.Reserve(SceneRenderer.Views.Num());
+		for (const FViewInfo& View : SceneRenderer.Views)
+		{
+			PrimaryCullingQueries.Add(CreateHierarchicalCullingQuery(FCullingVolume(View.GetCullingFrustum())));
+		}
+
+		// Mark all primitives (using the compact ID so we don't have to translate before looking up in the culling loop).
+		FScene& Scene = SceneCulling.Scene;
+		PrimitivesWithHierachicalCullingInfoMap.SetNum(Scene.Primitives.Num(), false);
+
+		for (const auto& InfoItem : SceneCulling.CPUCullingInfos)
+		{
+			FPersistentPrimitiveIndex PersistentPrimitiveIndex = InfoItem.Key;
+
+			int32 Index = Scene.GetPrimitiveIndex(PersistentPrimitiveIndex);
+			if (Scene.Primitives.IsValidIndex(Index) && !InfoItem.Value.Items.IsEmpty())
+			{
+				PrimitivesWithHierachicalCullingInfoMap[Index] = true;
+			}
+		}
+	}
+}
+
 FInstanceHierarchyParameters& FSceneCullingRenderer::GetShaderParameters(FRDGBuilder& GraphBuilder) 
 { 
 	// Sync any update that is in progress.
-	SceneCulling.EndUpdate(GraphBuilder, GetSceneRenderer().GetSceneUniforms(), true);
+	SceneCulling.EndUpdate(GraphBuilder, true);
 
 	// This should not need to be done more than once per frame
 	if (CellHeadersRDG == nullptr)
@@ -325,3 +367,132 @@ FSceneInstanceCullingQuery::FSceneInstanceCullingQuery(FSceneCullingRenderer& In
 {
 }
 
+TOptional<FLODMask> FSceneCullingRendererHierarchicalCullingQuery::ComputeCulling(int32 ScenePrimitiveIndex, const FBoxSphereBounds& PrimitiveBounds, const FSceneView& View, int32 ForcedLODLevel, const FDesiredLODLevel& DesiredLODLevel, float LODScale)
+{
+	const FScene& Scene = SceneCullingRenderer.SceneCulling.Scene;
+	check(Scene.Primitives.IsValidIndex(ScenePrimitiveIndex));
+	if (!SceneCullingRenderer.PrimitivesWithHierachicalCullingInfoMap[ScenePrimitiveIndex])
+	{
+		return TOptional<FLODMask>{};
+	}
+
+	// This ensures consistent view origin for LOD wrt ComputeLODForMeshes
+	const FSceneView& LODView = GetLODView(View);
+	// LODScale already incorporates static mesh lod scale 
+	const FMatrix& ProjMatrix = LODView.ViewMatrices.GetViewToClip();
+	const float ScreenMultipleForLOD = FMath::Max(ProjMatrix.M[0][0], ProjMatrix.M[1][1]) / LODScale;
+	const FVector ViewOriginForLOD = LODView.ViewMatrices.GetViewOrigin();
+
+	const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.Primitives[ScenePrimitiveIndex];
+	const float InstanceSphereRadius = PrimitiveSceneInfo->GpuLodInstanceRadius;
+	
+	// This is guaranteed by the setup, there should never be a culling info set up for a primitive without instance radius.
+	check(InstanceSphereRadius > 0.0f);
+
+	// Run per-cell frustum + distance culling: populates HashGroupVisibilityMask and HashGroupMinMaxFootprints.
+	const FSceneCulling::FPrimitiveCullingInfo* CullingInfoPtr = GetCullingInfo(PrimitiveSceneInfo->GetPersistentIndex());
+	check(CullingInfoPtr != nullptr);
+	const FSceneCulling::FPrimitiveCullingInfo& CullingInfo = *CullingInfoPtr;
+	check(!CullingInfo.Items.IsEmpty());
+
+	bool bHasMinMaxDist = CullingInfo.MaxInstanceDrawDistance >= 0.0f;
+	// NOTE: must match the GPU side instance distace cull, which is currently baking the ViewDistanceScale into the GPU scene data(!), so it only works if the primitives are uploaded after the scale is changed.
+	const float MaxDrawDistSquared = bHasMinMaxDist ? FMath::Square(CullingInfo.MaxInstanceDrawDistance * GetCachedScalabilityCVars().ViewDistanceScale) : std::numeric_limits<float>::max();
+
+	const bool bUseExplicit = SceneCullingRenderer.bUseExplicitBounds && CullingInfo.Items[0].ExplicitBounds.Min.X < CullingInfo.Items[0].ExplicitBounds.Max.X;
+	float NearDist = std::numeric_limits<float>::max();
+	float FarDist  = 0.0f;
+	for (int32 ItemIndex = 0; ItemIndex < CullingInfo.Items.Num(); ++ItemIndex)
+	{
+		const auto& Item = CullingInfo.Items[ItemIndex];
+
+		FVector3d CullCenter = FSceneCulling::FSpatialHash::CalcCellCenter(Item.Location);
+		FVector3d CullExtent;
+		float CullBaseRadius;
+
+		if (bUseExplicit && Item.ExplicitBounds.Min.X < Item.ExplicitBounds.Max.X)
+		{
+			// Offset to explicit, relative location
+			CullCenter += FVector3d(Item.ExplicitBounds.GetCenter());
+			CullExtent = FVector3d(Item.ExplicitBounds.GetExtent());
+			CullBaseRadius = Item.ExplicitBounds.GetExtent().Length();
+		}
+		else
+		{
+			// NOTE: We don't use the loose cell bounds as we have access to the instance radius, which means the max size for culling purposes is the base cell size + instance radius.
+			// Note: can be relatively easily converted to single-precision if we rebase to e.g. primitive location. However, frustums are in world space.
+			const float CellSize = float(FSceneCulling::FSpatialHash::GetCellSize(Item.Location.Level - 1));
+			CullExtent = FVector(CellSize + InstanceSphereRadius);
+			CullBaseRadius = CellSize * UE_SQRT_3;
+		}
+
+		// Min distance is if instance is positioned at the near edge of the bounding region
+		float MinDistanceSquared = FMath::Max(1.0f, ComputeSquaredDistanceFromBoxToPoint(CullCenter - CullExtent, CullCenter + CullExtent, ViewOriginForLOD));
+
+		bool bWithinMaxDrawDistance = MinDistanceSquared <= MaxDrawDistSquared;
+		if (bWithinMaxDrawDistance && CullingVolume.IntersectBox(CullCenter, CullExtent))
+		{
+			HashGroupVisibilityMask[CullingInfo.HashGroupVisibilityOffset * NumBitsPerDWORD + ItemIndex] = true;
+
+			// Compute conservative min/max instance screen-space radius for LOD pruning
+			float MinDistance = FMath::Sqrt(MinDistanceSquared);
+			float MaxDistance = MinDistance + CullBaseRadius * 2.0f;
+
+			FVector2f Footprint = FVector2f(
+				ScreenMultipleForLOD * InstanceSphereRadius / MaxDistance,
+				ScreenMultipleForLOD * InstanceSphereRadius / MinDistance);
+
+			HashGroupMinMaxFootprints[CullingInfo.HashGroupLODOffset + ItemIndex] = Footprint;
+
+			NearDist = FMath::Min(NearDist, MinDistance);
+			FarDist  = FMath::Max(FarDist,  MaxDistance);
+		}
+	}
+
+	// No cells passed culling: suppress all draw calls for this primitive.
+	if (FarDist <= 0.0f)
+	{
+		return FLODMask();
+	}
+
+	// TODO: This does not support the dithered LOD transition because that needs to take into account both potential origins to figure out the conservative min/max footprint.
+	// TODO: Refactor the LOD compute functions to be more modular and pass footprint directly.
+	const FVector ToPrimNorm = (PrimitiveBounds.Origin - ViewOriginForLOD).GetSafeNormal(UE_SMALL_NUMBER, /*return arbitrary direction since it is only used to compute a distance in the end. */ FVector(0.0, 0.0, 1.0));
+	const FVector VirtualNearOrigin = ViewOriginForLOD + ToPrimNorm * NearDist;
+	const FVector VirtualFarOrigin  = ViewOriginForLOD + ToPrimNorm * FarDist;
+
+	// Compute LOD at each virtual origin and combine into a range covering all visible cells.
+	float MeshScreenSizeSquared = 0.0f;
+	const FLODMask MinLod = ComputeLODForMeshes(PrimitiveSceneInfo->StaticMeshRelevances, View, VirtualNearOrigin, InstanceSphereRadius, ForcedLODLevel, MeshScreenSizeSquared, DesiredLODLevel.LOD, LODScale);
+	const FLODMask MaxLod = ComputeLODForMeshes(PrimitiveSceneInfo->StaticMeshRelevances, View, VirtualFarOrigin,  InstanceSphereRadius, ForcedLODLevel, MeshScreenSizeSquared, DesiredLODLevel.LOD, LODScale);
+	FLODMask Result;
+	Result.SetLODRange(MinLod.LODIndex0, MaxLod.LODIndex0);
+
+	return Result;
+}
+
+FSceneCullingRendererHierarchicalCullingQuery* FSceneCullingRenderer::CreateHierarchicalCullingQuery(const FCullingVolume& InCullingVolume)
+{
+	if (UseHierarchicalCPUCulling())
+	{
+		check(SceneCulling.GetMaxHashGroupVisibilityOffset() > 0);
+		return GetSceneRenderer().Allocator.Create<FSceneCullingRendererHierarchicalCullingQuery>(
+			InCullingVolume, 
+			*this
+		);
+	}
+	return nullptr;
+}
+
+FSceneCullingRendererHierarchicalCullingQuery::FSceneCullingRendererHierarchicalCullingQuery(const FCullingVolume& InCullingVolume, FSceneCullingRenderer& InSceneCullingRenderer)
+	: CullingVolume(InCullingVolume)
+	, SceneCullingRenderer(InSceneCullingRenderer)
+	, HashGroupVisibilityMask(false, SceneCullingRenderer.SceneCulling.GetMaxHashGroupVisibilityOffset())
+{
+	HashGroupMinMaxFootprints.SetNum(SceneCullingRenderer.SceneCulling.GetMaxHashGroupLODOffset());
+}
+
+const FSceneCulling::FPrimitiveCullingInfo* FSceneCullingRendererHierarchicalCullingQuery::GetCullingInfo(FPersistentPrimitiveIndex PersistentPrimitiveIndex)
+{
+	return SceneCullingRenderer.SceneCulling.GetCullingInfo(PersistentPrimitiveIndex);
+}

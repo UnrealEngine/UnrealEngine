@@ -4,5 +4,5 @@
 
 UVCamOutputViewport::UVCamOutputViewport()
 {
-	DisplayType = EVPWidgetDisplayType::Viewport;
+	DisplayType = EViewportWidgetOverlay_DisplayType::Viewport;
 }

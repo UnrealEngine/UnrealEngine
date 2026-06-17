@@ -2085,7 +2085,7 @@ void SRemoteControlPanel::SaveAsset() const
 		if (!Preset->IsAsset())
 		{
 			// Log an invalid object but don't try to save it
-			UE_LOG(LogRemoteControl, Log, TEXT("Invalid object to save: %s. Preset is not an asset"), *Preset->GetFullName());
+			UE_LOGF(LogRemoteControl, Log, "Invalid object to save: %ls. Preset is not an asset", *Preset->GetFullName());
 		}
 		else
 		{

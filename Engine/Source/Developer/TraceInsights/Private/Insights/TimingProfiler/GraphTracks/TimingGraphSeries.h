@@ -24,7 +24,7 @@ class FTimingGraphSeries : public FGraphSeries
 
 public:
 	FTimingGraphSeries() {}
-	virtual ~FTimingGraphSeries() {}
+	virtual ~FTimingGraphSeries() = default;
 
 	virtual bool IsTimer(uint32 TimerId) const { return false; }
 	virtual bool IsTimeUnit() const { return false; }

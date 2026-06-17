@@ -70,7 +70,7 @@ public:
 	{
 		FLinkerInstancingContextReadLock ScopeLock(Lock);
 		LLM_SCOPE_BYTAG(Loading_LinkerInstancingContext);
-		if (const FName* InstancedPtr = InstancedPackageMap.InstancedPackageMapping.Find(Original))
+		if (const FName* InstancedPtr = InstancedPackageMap.InstancedPackageMapping.Find(FPackageId::FromName(Original)))
 		{
 			Instanced = *InstancedPtr;
 			return true;
@@ -87,11 +87,11 @@ public:
 		return false;
 	}
 
-	void FixupSoftObjectPath(FSoftObjectPath& InOutSoftObjectPath) const
+	bool FixupSoftObjectPath(FSoftObjectPath& InOutSoftObjectPath) const
 	{
 		FLinkerInstancingContextReadLock ScopeLock(Lock);
 		LLM_SCOPE_BYTAG(Loading_LinkerInstancingContext);
-		InstancedPackageMap.FixupSoftObjectPath(InOutSoftObjectPath);
+		return InstancedPackageMap.FixupSoftObjectPath(InOutSoftObjectPath);
 	}
 
 	FSoftObjectPath RemapPath(const FSoftObjectPath& Path) const
@@ -102,6 +102,19 @@ public:
 			return FSoftObjectPath(*Remapped, Path.GetSubPathString());
 		}
 		return Path;
+	}
+
+	bool RemapPath(const FSoftObjectPath& Path, FSoftObjectPath& OutRemappedPath) const
+	{
+		FLinkerInstancingContextReadLock ScopeLock(Lock);
+		if (const FTopLevelAssetPath* Remapped = PathMapping.Find(Path.GetAssetPath()))
+		{
+			OutRemappedPath = FSoftObjectPath(*Remapped, Path.GetSubPathString());
+			return true;
+		}
+
+		OutRemappedPath = Path;
+		return false;
 	}
 
 	bool IsInstanced() const
@@ -121,6 +134,14 @@ public:
 		FLinkerInstancingContextWriteLock ScopeLock(Lock);
 		LLM_SCOPE_BYTAG(Loading_LinkerInstancingContext);
 		InstancedPackageMap.BuildPackageMapping(Original, Instanced, bInSoftObjectPathRemappingEnabled);
+	}
+
+	bool ValidatePackageMappingAgainst(FSharedLinkerInstancingContextData& Other)
+	{
+		FLinkerInstancingContextReadLock ScopeLock(Lock);
+		FLinkerInstancingContextReadLock OtherScopeLock(Other.Lock);
+	
+		return InstancedPackageMap.ValidateAgainst(Other.InstancedPackageMap);
 	}
 
 	void AddTag(FName NewTag)
@@ -180,7 +201,7 @@ public:
 			if (!bWasFound && InstancedPackageMapFunc)
 			{
 				RemappedPackageName = InstancedPackageMapFunc(PackageName);
-				bAddPackageMapping = true; 
+				bAddPackageMapping = RemappedPackageName != PackageName; 
 			}
 		}
 
@@ -192,6 +213,16 @@ public:
 		}
 
 		return RemappedPackageName;
+	}
+
+	FPackageId RemapPackageId(const FPackageId& PackageId)
+	{
+		FPackageId RemappedPackageId;
+		{
+			FLinkerInstancingContextReadLock ScopeLock(Lock);
+			RemappedPackageId = InstancedPackageMap.RemapPackageId(PackageId);
+		}
+		return RemappedPackageId;
 	}
 };
 
@@ -213,37 +244,120 @@ FLinkerInstancingContext::FLinkerInstancingContext(bool bInSoftObjectPathRemappi
 	SharedData = MakeShared<FSharedLinkerInstancingContextData>(bInSoftObjectPathRemappingEnabled);
 }
 
+FLinkerInstancingContext::FLinkerInstancingContext(const FLinkerInstancingContext& InOther, EContextSharingMode Mode)
+{
+	LLM_SCOPE_BYTAG(Loading_LinkerInstancingContext);
+
+	switch (Mode)
+	{
+		case EContextSharingMode::Share:
+		{	
+			// Share all the data
+			ImmutableData = InOther.ImmutableData;
+			SharedData = InOther.SharedData;
+		}
+		break;
+		case EContextSharingMode::Link:
+		{
+			if (InOther.ImmutableData.IsValid())
+			{
+				check(InOther.SharedData.IsValid());
+				
+				// other context already has shared immutable data, so we share all the data
+				ImmutableData = InOther.ImmutableData;
+				SharedData = InOther.SharedData;
+			}
+			else
+			{
+				// promote source shared data to immutable data for this context
+				ImmutableData = InOther.SharedData;
+				// create a new shared data object to store mappings added in this context
+				SharedData = MakeShared<FSharedLinkerInstancingContextData>();
+				// copy relevant settings from LinkedImmutableData
+				SharedData->SetSoftObjectPathRemappingEnabled(InOther.GetSoftObjectPathRemappingEnabled());
+			}
+		}
+		break;
+		case EContextSharingMode::Copy:
+		{
+			// copy the shared data
+			SharedData = MakeShared<FSharedLinkerInstancingContextData>(*InOther.SharedData.Get());
+			// keep sharing the immtuable data
+			ImmutableData = InOther.ImmutableData;
+		} 
+		break;
+	}	
+}
+
+FLinkerInstancingContext::FLinkerInstancingContext(const FLinkerInstancingContext& Other)	
+	: FLinkerInstancingContext(Other, EContextSharingMode::Share)
+{
+	
+}
+
 FLinkerInstancingContext FLinkerInstancingContext::DuplicateContext(const FLinkerInstancingContext& InLinkerInstancingContext)
 {
-	FLinkerInstancingContext OutLinkerInstancingContext = InLinkerInstancingContext;
-	OutLinkerInstancingContext.SharedData = MakeShared<FSharedLinkerInstancingContextData>(*OutLinkerInstancingContext.SharedData.Get());
-	return OutLinkerInstancingContext;
+	return FLinkerInstancingContext(InLinkerInstancingContext, EContextSharingMode::Copy);
 }
 
 void FLinkerInstancingContext::EnableAutomationTest() 
 { 
+	check(!ImmutableData.IsValid());
 	SharedData->EnableAutomationTest();
 }
 
 void FLinkerInstancingContext::BuildPackageMapping(FName Original, FName Instanced)
 {
 	SharedData->BuildPackageMapping(Original, Instanced, GetSoftObjectPathRemappingEnabled());
+
+#if DO_ENSURE
+	if (ImmutableData.IsValid())
+	{
+		// check we didn't already built a package mapping on it 
+		ensureAlwaysMsgf(SharedData->ValidatePackageMappingAgainst(*ImmutableData), TEXT("Validate against ImmutableData failed after building PackageMapping for Original: %s, Instanced: %s"), *Original.ToString(), *Instanced.ToString());
+	}
+#endif
 }
 
 bool FLinkerInstancingContext::FindPackageMapping(FName Original, FName& Instanced) const
 {
-	return SharedData->FindPackageMapping(Original, Instanced);
+	bool bFound = SharedData->FindPackageMapping(Original, Instanced);
+
+	if (!bFound && ImmutableData.IsValid())
+	{
+		bFound = ImmutableData->FindPackageMapping(Original, Instanced);
+	}
+	return bFound;
 }
 
 bool FLinkerInstancingContext::IsInstanced() const
 {
-	return SharedData->IsInstanced();
+	return SharedData->IsInstanced() || (ImmutableData.IsValid() && ImmutableData->IsInstanced());
 }
 
 /** Remap the package name from the import table to its instanced counterpart, otherwise return the name unmodified. */
 FName FLinkerInstancingContext::RemapPackage(const FName& PackageName) const
 {
-	return SharedData->RemapPackage(PackageName);
+	FName RemappedName = SharedData->RemapPackage(PackageName);
+		
+	if (ImmutableData.IsValid() && RemappedName == PackageName)
+	{
+		RemappedName = ImmutableData->RemapPackage(PackageName);
+	}
+	
+	return RemappedName;
+}
+
+FPackageId FLinkerInstancingContext::RemapPackageId(const FPackageId& PackageId) const
+{
+	FPackageId RemappedId = SharedData->RemapPackageId(PackageId);
+		
+	if (ImmutableData.IsValid() && RemappedId == PackageId)
+	{
+		RemappedId = ImmutableData->RemapPackageId(PackageId);
+	}
+	
+	return RemappedId;
 }
 
 /**
@@ -252,28 +366,61 @@ FName FLinkerInstancingContext::RemapPackage(const FName& PackageName) const
  */
 FSoftObjectPath FLinkerInstancingContext::RemapPath(const FSoftObjectPath& Path) const
 {
-	return SharedData->RemapPath(Path);
+	FSoftObjectPath RemappedPath;
+	bool bRemapped = SharedData->RemapPath(Path, RemappedPath);
+		
+	if (ImmutableData.IsValid() && !bRemapped)
+	{
+		RemappedPath = ImmutableData->RemapPath(Path);
+	}
+
+	return RemappedPath;
 }
 
 /** Add a mapping from a package name to a new package name. There should be no separators (. or :) in these strings. */
 void FLinkerInstancingContext::AddPackageMapping(FName Original, FName Instanced)
 {
+#if DO_ENSURE
+	if (ImmutableData.IsValid())
+	{
+		// validate immutable package mapping doesn't contain this mapping or maps to the same package
+		FName AlreadyMapped;
+		if (ImmutableData->FindPackageMapping(Original, AlreadyMapped))
+		{
+			ensureAlwaysMsgf(Instanced == AlreadyMapped, TEXT("Trying to add duplicate package mapping, this add is masked by the previous one (present in the Immutable linked InstancingContext) Original: %s, Instanced: %s, InMapping: %s"), *Original.ToString(), *Instanced.ToString(), *AlreadyMapped.ToString());
+		}
+	}
+#endif
+
 	SharedData->AddPackageMapping(Original, Instanced);
 }
 
 /** Add a mapping function from a package name to a new package name. This function should be thread-safe, as it can be invoked from ALT. */
 void FLinkerInstancingContext::AddPackageMappingFunc(TFunction<FName(FName)> InInstancedPackageMapFunc)
 {
+	check(!ImmutableData.IsValid());
 	SharedData->SetPackageMappingFunc(InInstancedPackageMapFunc);
 }
 
 /** Add a mapping from a top level asset path (/Path/To/Package.AssetName) to another. */
 void FLinkerInstancingContext::AddPathMapping(FSoftObjectPath Original, FSoftObjectPath Instanced)
 {
+#if DO_ENSURE
 	ensureAlwaysMsgf(Original.GetSubPathString().IsEmpty(),
 		TEXT("Linker instance remap paths should be top-level assets only: %s->"), *Original.ToString());
 	ensureAlwaysMsgf(Instanced.GetSubPathString().IsEmpty(),
 		TEXT("Linker instance remap paths should be top-level assets only: ->%s"), *Instanced.ToString());
+
+	if (ImmutableData.IsValid())
+	{
+		// validate immutable path mapping doesn't contain this mapping or maps to the same package
+		FSoftObjectPath AlreadyMapped;
+		if (ImmutableData->RemapPath(Original, AlreadyMapped))
+		{
+			ensureAlwaysMsgf(Instanced == AlreadyMapped, TEXT("Trying to add duplicate path mapping, this add is masked by the previous one (present in the Immutable linked InstancingContext) Original: %s, Instanced: %s, InMapping: %s"), *Original.ToString(), *Instanced.ToString(), *AlreadyMapped.ToString());
+		}	
+	}
+#endif
 
 	SharedData->AddPathMapping(Original, Instanced);
 }
@@ -290,53 +437,52 @@ void FLinkerInstancingContext::AppendTags(const TSet<FName>& NewTags)
 
 bool FLinkerInstancingContext::HasTag(FName Tag) const
 {
-	return SharedData->HasTag(Tag);
+	return SharedData->HasTag(Tag) || (ImmutableData.IsValid() && ImmutableData->HasTag(Tag));
 }
 
 void FLinkerInstancingContext::SetSoftObjectPathRemappingEnabled(bool bInSoftObjectPathRemappingEnabled)
 {
+	check(!ImmutableData.IsValid());
 	SharedData->SetSoftObjectPathRemappingEnabled(bInSoftObjectPathRemappingEnabled);
 }
 
 bool FLinkerInstancingContext::GetSoftObjectPathRemappingEnabled() const
 {
-	return SharedData->GetSoftObjectPathRemappingEnabled();
+	return SharedData->GetSoftObjectPathRemappingEnabled() || (ImmutableData.IsValid() && ImmutableData->GetSoftObjectPathRemappingEnabled());
 }
 
 void FLinkerInstancingContext::FixupSoftObjectPath(FSoftObjectPath& InOutSoftObjectPath) const
 {
 	if (IsInstanced() && GetSoftObjectPathRemappingEnabled())
 	{
-		// Try remapping AssetPathName before remapping LongPackageName
+		// Try remapping AssetPathName before remapping LongPackageName. RemapPath looks into both SharedData & ImmutableData
 		if (FSoftObjectPath RemappedAssetPath = RemapPath(InOutSoftObjectPath); RemappedAssetPath != InOutSoftObjectPath)
 		{
 			InOutSoftObjectPath = RemappedAssetPath;
 		}
 		else
 		{
-			SharedData->FixupSoftObjectPath(InOutSoftObjectPath);
+			if (!SharedData->FixupSoftObjectPath(InOutSoftObjectPath) && ImmutableData)
+			{
+				ImmutableData->FixupSoftObjectPath(InOutSoftObjectPath);
+			}
 		}
 	}
 }
 
 void FLinkerInstancedPackageMap::AddPackageMapping(FName Original, FName Instanced)
 {
-	if (InstanceMappingDirection == EInstanceMappingDirection::OriginalToInstanced)
+	FName Key = InstanceMappingDirection == EInstanceMappingDirection::OriginalToInstanced ? Original : Instanced;
+	FName Value = InstanceMappingDirection == EInstanceMappingDirection::OriginalToInstanced ? Instanced : Original;
+
+	const FName& StoredValue = InstancedPackageMapping.FindOrAdd(FPackageId::FromName(Key), Value);
+	if (StoredValue == Value)
 	{
-		if (!InstancedPackageMapping.Contains(Original))
-		{
-			InstancedPackageMapping.Add(Original, Instanced);
-			bIsInstanced |= !Instanced.IsNone();
-		}
+		bIsInstanced |= !Value.IsNone();
 	}
 	else
 	{
-		check(InstanceMappingDirection == EInstanceMappingDirection::InstancedToOriginal);
-		if (!InstancedPackageMapping.Contains(Instanced))
-		{
-			InstancedPackageMapping.Add(Instanced, Original);
-			bIsInstanced |= !Original.IsNone();
-		}
+		ensureAlwaysMsgf(StoredValue == Value, TEXT("Trying to add duplicate package mapping, this add is masked by the previous one. Original: %s, Instanced: %s, InMapping: %s"), *Original.ToString(), *Instanced.ToString(), *StoredValue.ToString());
 	}
 }
 
@@ -400,6 +546,29 @@ void FLinkerInstancedPackageMap::BuildPackageMapping(FName Original, FName Insta
 			}
 		}
 	}
+}
+
+bool FLinkerInstancedPackageMap::ValidateAgainst(FLinkerInstancedPackageMap& OtherPackageMap) const
+{
+	// This method ensures the object passed as a parameter doesn't contain any mapping that diverge from us
+	bool bResult = true;
+
+	for (TPair<FPackageId, FName> It : InstancedPackageMapping)
+	{
+		FName* OtherInstanced = OtherPackageMap.InstancedPackageMapping.Find(It.Key);
+
+		bool bThisResult = (!OtherInstanced || (*OtherInstanced == It.Value));
+		
+		ensureAlwaysMsgf(bThisResult, TEXT("Discrepancy in instance package mapping for 0x%llx, maps to %s and %s"), It.Key.Value(), *It.Value.ToString(), *OtherInstanced->ToString());
+
+		bResult &= bThisResult;
+	}
+	
+	bResult &= (GeneratedPackagesFolder == OtherPackageMap.GeneratedPackagesFolder || OtherPackageMap.GeneratedPackagesFolder.IsEmpty());
+	bResult &= (InstancedPackageSuffix == OtherPackageMap.InstancedPackageSuffix || OtherPackageMap.InstancedPackageSuffix.IsEmpty());
+	bResult &= (InstancedPackagePrefix == OtherPackageMap.InstancedPackagePrefix || OtherPackageMap.InstancedPackagePrefix.IsEmpty());
+	
+	return bResult;
 }
 
 bool FLinkerInstancedPackageMap::FixupSoftObjectPath(FSoftObjectPath& InOutSoftObjectPath) const
@@ -470,12 +639,12 @@ bool FLinkerInstancingContextTests::RunTest(const FString& Parameters)
 {
 	// Disabled SoftObjectPath Remapping
 	{
-		FName MappedSourcePackage(TEXT("/Game/PathA/PathB/PackageName"));
-		FName UnmappedSourcePackage(TEXT("/Game/PathA/PathB/PackageNameOther"));
-		FName InstancedPackage(TEXT("/Game/PathA/PathB/PackageName_Instance"));
+		FName MappedSourcePackage("/Game/PathA/PathB/PackageName");
+		FName UnmappedSourcePackage("/Game/PathA/PathB/PackageNameOther");
+		FName InstancedPackage("/Game/PathA/PathB/PackageName_Instance");
 
-		const FSoftObjectPath MappedSourcePackagePath(FTopLevelAssetPath(MappedSourcePackage, FName(TEXT("PackageName"))));
-		const FSoftObjectPath MappedSourceObjectPath(FTopLevelAssetPath(MappedSourcePackage, FName(TEXT("PackageName"))), "PersistentLevel.Actor.Component");
+		const FSoftObjectPath MappedSourcePackagePath(FTopLevelAssetPath(MappedSourcePackage, FName("PackageName")));
+		const FSoftObjectPath MappedSourceObjectPath(FTopLevelAssetPath(MappedSourcePackage, FName("PackageName")), "PersistentLevel.Actor.Component");
 
 		const bool bSoftObjectPathRemappingEnabled = false;
 		FLinkerInstancingContext LinkerInstancingContext(bSoftObjectPathRemappingEnabled);
@@ -496,13 +665,13 @@ bool FLinkerInstancingContextTests::RunTest(const FString& Parameters)
 
 	// Enabled SoftObjectPath Remapping
 	{
-		FName MappedSourcePackage(TEXT("/Game/PathA/PathB/PackageName"));
-		FName UnmappedSourcePackage(TEXT("/Game/PathA/PathB/PackageNameOther"));
-		FName InstancedPackage(TEXT("/Game/PathA/PathB/PackageName_Instance"));
+		FName MappedSourcePackage("/Game/PathA/PathB/PackageName");
+		FName UnmappedSourcePackage("/Game/PathA/PathB/PackageNameOther");
+		FName InstancedPackage("/Game/PathA/PathB/PackageName_Instance");
 
-		const FSoftObjectPath MappedSourcePackagePath(FTopLevelAssetPath(MappedSourcePackage, FName(TEXT("PackageName"))));
+		const FSoftObjectPath MappedSourcePackagePath(FTopLevelAssetPath(MappedSourcePackage, FName("PackageName")));
 		const FSoftObjectPath RemappedPackagePath(FTopLevelAssetPath(InstancedPackage, MappedSourcePackagePath.GetAssetFName()));
-		const FSoftObjectPath MappedSourceObjectPath(FTopLevelAssetPath(MappedSourcePackage, FName(TEXT("PackageName"))), "PersistentLevel.Actor.Component");
+		const FSoftObjectPath MappedSourceObjectPath(FTopLevelAssetPath(MappedSourcePackage, FName("PackageName")), "PersistentLevel.Actor.Component");
 		const FSoftObjectPath RemappedObjectPath(FTopLevelAssetPath(InstancedPackage, MappedSourceObjectPath.GetAssetFName()), MappedSourceObjectPath.GetSubPathString());
 
 		const bool bSoftObjectPathRemappingEnabled = true;
@@ -549,49 +718,49 @@ bool FLinkerInstancingContextTests::RunTest(const FString& Parameters)
 			TestEqual(FString::Format(TEXT("{0} - Reverse FixupSoftObjectPath"), { Description }), CopySource, InSource);
 		};
 
-		const FSoftObjectPath SourcePackagePath(FTopLevelAssetPath(InSourceGeneratorPackage, FName(TEXT("PackageName"))));
+		const FSoftObjectPath SourcePackagePath(FTopLevelAssetPath(InSourceGeneratorPackage, FName("PackageName")));
 		const FSoftObjectPath RemappedPackagePath(FTopLevelAssetPath(InInstancedGeneratorPackage, SourcePackagePath.GetAssetFName()));
 		TestSoftObjectPathFixup(SourcePackagePath, RemappedPackagePath, Description);
 
-		const FSoftObjectPath SourceObjectPath(FTopLevelAssetPath(InSourceGeneratorPackage, FName(TEXT("PackageName"))), "PersistentLevel.Actor.Component");
+		const FSoftObjectPath SourceObjectPath(FTopLevelAssetPath(InSourceGeneratorPackage, FName("PackageName")), "PersistentLevel.Actor.Component");
 		const FSoftObjectPath RemappedSourceObjectPath(FTopLevelAssetPath(InInstancedGeneratorPackage, SourceObjectPath.GetAssetFName()), SourceObjectPath.GetSubPathString());
 		TestSoftObjectPathFixup(SourceObjectPath, RemappedSourceObjectPath, Description);
 
-		const FSoftObjectPath SourceGeneratedPackagePath(FTopLevelAssetPath(InSourceGeneratedPackage, FName(TEXT("PackageName"))));
+		const FSoftObjectPath SourceGeneratedPackagePath(FTopLevelAssetPath(InSourceGeneratedPackage, FName("PackageName")));
 		const FSoftObjectPath RemappedGeneratedPackagePath(FTopLevelAssetPath(InInstancedGeneratedPackage, SourceGeneratedPackagePath.GetAssetFName()));
 		TestSoftObjectPathFixup(SourceGeneratedPackagePath, RemappedGeneratedPackagePath, Description);
 
-		const FSoftObjectPath SourceGeneratedObjectPath(FTopLevelAssetPath(InSourceGeneratedPackage, FName(TEXT("PackageName"))), "PersistentLevel.Actor.Component");
+		const FSoftObjectPath SourceGeneratedObjectPath(FTopLevelAssetPath(InSourceGeneratedPackage, FName("PackageName")), "PersistentLevel.Actor.Component");
 		const FSoftObjectPath RemappedSourceGeneratedObjectPath(FTopLevelAssetPath(InInstancedGeneratedPackage, SourceGeneratedObjectPath.GetAssetFName()), SourceGeneratedObjectPath.GetSubPathString());
 		TestSoftObjectPathFixup(SourceGeneratedObjectPath, RemappedSourceGeneratedObjectPath, Description);
 	};
 
 	{
 		// Generated Package Mapping (Suffix)
-		FName SourcePackage(TEXT("/Game/PathA/PathB/PackageName"));
-		FName InstancedPackage(TEXT("/Game/PathA/PathB/PackageName_LevelInstance1"));
-		FName SourceGeneratedPackage(TEXT("/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X"));
-		FName InstancedGeneratedPackage(TEXT("/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X_LevelInstance1"));
+		FName SourcePackage("/Game/PathA/PathB/PackageName");
+		FName InstancedPackage("/Game/PathA/PathB/PackageName_LevelInstance1");
+		FName SourceGeneratedPackage("/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X");
+		FName InstancedGeneratedPackage("/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X_LevelInstance1");
 
 		TestGeneratedPathFixup(SourcePackage, InstancedPackage, SourceGeneratedPackage, InstancedGeneratedPackage, TEXT("Suffix"));
 	}
 
 	{
 		// Generated Package Mapping (Prefix)
-		FName SourcePackage(TEXT("/Game/PathA/PathB/PackageName"));
-		FName InstancedPackage(TEXT("/Temp/Game/PathA/PathB/PackageName"));
-		FName SourceGeneratedPackage(TEXT("/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X"));
-		FName InstancedGeneratedPackage(TEXT("/Temp/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X"));
+		FName SourcePackage("/Game/PathA/PathB/PackageName");
+		FName InstancedPackage("/Temp/Game/PathA/PathB/PackageName");
+		FName SourceGeneratedPackage("/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X");
+		FName InstancedGeneratedPackage("/Temp/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X");
 
 		TestGeneratedPathFixup(SourcePackage, InstancedPackage, SourceGeneratedPackage, InstancedGeneratedPackage, TEXT("Prefix"));
 	}
 
 	{
 		// Generated Package Mapping (Prefix + Suffix)
-		FName SourcePackage(TEXT("/Game/PathA/PathB/PackageName"));
-		FName InstancedPackage(TEXT("/Temp/Game/PathA/PathB/PackageName_LevelInstance1"));
-		FName SourceGeneratedPackage(TEXT("/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X"));
-		FName InstancedGeneratedPackage(TEXT("/Temp/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X_LevelInstance1"));
+		FName SourcePackage("/Game/PathA/PathB/PackageName");
+		FName InstancedPackage("/Temp/Game/PathA/PathB/PackageName_LevelInstance1");
+		FName SourceGeneratedPackage("/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X");
+		FName InstancedGeneratedPackage("/Temp/Game/PathA/PathB/PackageName/_Generated_/1AEHCD0PRR98XVM12PU4N1D8X_LevelInstance1");
 
 		TestGeneratedPathFixup(SourcePackage, InstancedPackage, SourceGeneratedPackage, InstancedGeneratedPackage, TEXT("Suffix+Prefix"));
 	}

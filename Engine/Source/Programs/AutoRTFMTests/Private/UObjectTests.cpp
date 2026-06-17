@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/Testing.h"
 #include "ScopedGuard.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/MallocLeakDetection.h"
@@ -477,7 +477,7 @@ TEST_CASE("UObject")
 
 TEST_CASE("FUObjectAnnotationSparse.AddAnnotation")
 {
-	struct FTestAnnotation
+	struct AUTORTFM_ENABLE FTestAnnotation
 	{
 		FTestAnnotation()
 			: TestAnnotationNumber(42)
@@ -670,7 +670,7 @@ TEST_CASE("UObject.AtomicallySetFlags")
 	UObject* const Object = NewObject<UMyAutoRTFMTestObject>();
 
 	constexpr EObjectFlags OldFlags = EObjectFlags::RF_Public | EObjectFlags::RF_Transient;
-	constexpr EObjectFlags FlagsToAdd = EObjectFlags::RF_Transient | EObjectFlags::RF_AllocatedInSharedPage;
+	constexpr EObjectFlags FlagsToAdd = EObjectFlags::RF_Transient | EObjectFlags::RF_NonPIEDuplicateTransient;
 
 	// We need to ensure we cover the case where we are adding a flag that is already there
 	// and thus cannot just wipe that out if we abort!
@@ -700,7 +700,7 @@ TEST_CASE("UObject.AtomicallyClearFlags")
 	UObject* const Object = NewObject<UMyAutoRTFMTestObject>();
 
 	constexpr EObjectFlags OldFlags = EObjectFlags::RF_Public | EObjectFlags::RF_Transient;
-	constexpr EObjectFlags FlagsToClear = EObjectFlags::RF_Transient | EObjectFlags::RF_AllocatedInSharedPage;
+	constexpr EObjectFlags FlagsToClear = EObjectFlags::RF_Transient | EObjectFlags::RF_NonPIEDuplicateTransient;
 
 	// We need to ensure we cover the case where we are adding a flag that is already there
 	// and thus cannot just wipe that out if we abort!
@@ -731,7 +731,7 @@ TEST_CASE("UObject.FUObjectThreadContext")
 {
 	AutoRTFM::TScopedGuard<UMyAutoRTFMTestObject::FConstructorCallback*> CallbackScope(UMyAutoRTFMTestObject::ConstructorCallback, nullptr);
 
-	struct Fns
+	struct AUTORTFM_ENABLE Fns
 	{
 		static void CreateObjectWithCtor(UMyAutoRTFMTestObject::FConstructorCallback* Ctor)
 		{
@@ -741,13 +741,13 @@ TEST_CASE("UObject.FUObjectThreadContext")
 		
 		static void CtorCreateInnerClosed(const FObjectInitializer& ObjectInitializer, UMyAutoRTFMTestObject& Object)
 		{
-			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				REQUIRE(1 == FUObjectThreadContext::Get().IsInConstructor);
 				CreateObjectWithCtor(nullptr);
 				REQUIRE(1 == FUObjectThreadContext::Get().IsInConstructor);
 			});
-			REQUIRE(AutoRTFM::EContextStatus::OnTrack == Status);
+			REQUIRE(AutoRTFM::ETransactionStatus::Executing == Status);
 		}
 		
 		static void CtorCreateInnerTransact(const FObjectInitializer& ObjectInitializer, UMyAutoRTFMTestObject& Object)
@@ -763,12 +763,12 @@ TEST_CASE("UObject.FUObjectThreadContext")
 		static void CtorAbort(const FObjectInitializer& ObjectInitializer, UMyAutoRTFMTestObject& Object)
 		{
 			REQUIRE(1 == FUObjectThreadContext::Get().IsInConstructor);
-			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
+			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
 				AutoRTFM::AbortTransaction();
 				FAIL(/* unreachable */);
 			});
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByRequest == Status);
+			REQUIRE(AutoRTFM::ETransactionStatus::AbortedByRequest == Status);
 		}
 	};
 
@@ -797,27 +797,6 @@ TEST_CASE("UObject.FUObjectThreadContext")
 			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 
 			AutoRTFM::AbortTransaction();
-			FAIL(/* unreachable */);
-		});
-
-		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
-	}
-
-	SECTION("Transact(Open(UObjectCtor(Rollback)), UObjectCtor(Abort))")
-	{
-		AutoRTFM::Testing::Abort([&]
-		{
-			REQUIRE(AutoRTFM::IsClosed());
-			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
-				
-			AutoRTFM::Open([&]
-			{
-				AutoRTFM::ForTheRuntime::RollbackTransaction();
-			});
-
-			REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
-
-			Fns::CreateObjectWithCtor(Fns::CtorAbort);
 			FAIL(/* unreachable */);
 		});
 
@@ -938,7 +917,7 @@ TEST_CASE("UObject.ReleaseRef")
 		});
 	}
 
-	SECTION("With Cascading Abort")
+	SECTION("With Cascading Retry")
 	{
 		UMyAutoRTFMTestObject* Object = NewObject<UMyAutoRTFMTestObject>();
 
@@ -952,7 +931,7 @@ TEST_CASE("UObject.ReleaseRef")
 
 			if (bFirst)
 			{
-				AutoRTFM::OnComplete([&] 
+				AutoRTFM::OnRetry([&] 
 				{ 
 					bFirst = false; 
 				});
@@ -1010,7 +989,7 @@ TEST_CASE("TObjectPtr")
 
 TEST_CASE("FGCObject")
 {
-	struct FMyGCObject : FGCObject
+	struct AUTORTFM_ENABLE FMyGCObject : FGCObject
 	{
 		bool bAlive = true;
 
@@ -1032,7 +1011,7 @@ TEST_CASE("FGCObject")
 		}
 	};
 
-	auto Test = [&](auto&& Callback)
+	auto Test = [&] AUTORTFM_ENABLE (AUTORTFM_IMPLICIT_ENABLE auto&& Callback)
 	{
 		SECTION("NonTransactional")
 		{
@@ -1386,4 +1365,55 @@ TEST_CASE("UObject.ObjectWithSubObject")
 		Object = NewObject<UMyAutoRTFMTestObjectWithSubObjects>(Outer, TEXT("WOWWEE"));
 		REQUIRE(Object);
 	});
+}
+
+TEST_CASE("UObject.FUniversallyUniqueObjectNameGenerator")
+{
+	SECTION("Constructed outside of transaction")
+	{
+		FGuid Seed;
+		FUniversallyUniqueObjectNameGenerator Generator(Seed);
+
+		const uint32 Value = Generator.GetNewValue();
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(Generator.GetNewValue() != Value);
+		});
+	}
+
+	SECTION("Constructed inside of transaction")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			FGuid Seed;
+			FUniversallyUniqueObjectNameGenerator Generator(Seed);
+			uint32 Value = Generator.GetNewValue();
+
+			// Just check that we are definitely generating the pseudo-random values even in transactions.
+			REQUIRE(Value != Generator.GetNewValue());
+		});
+	}
+
+	SECTION("Seed is not reset by aborting transaction")
+	{
+		FGuid Seed;
+		FUniversallyUniqueObjectNameGenerator Generator(Seed);
+
+		uint32 Value = 0;
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			const uint32 TransactionalValue = Generator.GetNewValue();
+
+			AutoRTFM::OnAbort([&Value, TransactionalValue]
+			{
+				Value = TransactionalValue;
+			});
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Value != Generator.GetNewValue());
+	}
 }

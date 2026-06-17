@@ -5,11 +5,15 @@
 
 #include "UnrealMultiUserServerRun.h"
 #include "RequiredProgramMainCPPInclude.h"
+
 DEFINE_LOG_CATEGORY_STATIC(LogMultiUserServer, Log, All)
 
 IMPLEMENT_APPLICATION(UnrealMultiUserServer, "UnrealMultiUserServer");
 
 #if PLATFORM_MAC // On Mac, to get a properly logging console that play nice, we need to build a mac application (.app) rather than a console application.
+
+#include "Mac/MacSystemIncludes.h"
+#include "Apple/ScopeAutoreleasePool.h"
 
 class CommandLineArguments
 {
@@ -96,8 +100,8 @@ static CommandLineArguments GSavedCommandLine;
 			Reason = TEXT("User Quitting (CMD-Q/Quit Menu)");
 		}
 
-		UE_LOG(LogMultiUserServer, Warning, TEXT("*** INTERRUPTED *** : SHUTTING DOWN"));
-		UE_LOG(LogMultiUserServer, Warning, TEXT("*** INTERRUPTED *** : %s"), *Reason);
+		UE_LOGF(LogMultiUserServer, Warning, "*** INTERRUPTED *** : SHUTTING DOWN");
+		UE_LOGF(LogMultiUserServer, Warning, "*** INTERRUPTED *** : %ls", *Reason);
 		RequestEngineExit(*FString::Printf(TEXT("UnrealMultiUserServer Requesting Exit: %s"), *Reason));
 		
 		return NSTerminateLater;

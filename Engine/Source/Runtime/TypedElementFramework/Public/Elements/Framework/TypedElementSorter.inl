@@ -391,7 +391,7 @@ namespace UE::Editor::DataStorage
 		{
 			if constexpr (bIsById)
 			{
-				Cache = View->GetNumber();
+				Cache = View->GetComparisonIndex().ToUnstableInt();
 			}
 			else
 			{

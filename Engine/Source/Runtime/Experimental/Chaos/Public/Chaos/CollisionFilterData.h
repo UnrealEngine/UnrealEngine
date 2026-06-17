@@ -77,30 +77,47 @@ namespace Chaos::Filter
 	struct FCombinedShapeFilterData;
 	struct FQueryFilterData;
 
+	enum class ENarrowFilterResult
+	{
+		None = 0,
+		Overlap = 1,
+		Block = 2,
+	};
+	enum class EBroadFilterResult
+	{
+		// The object should be skipped from further processing.
+		Reject,
+		// The object should go through the rest of the detection pipeline.
+		Accept,
+	};
+
 	struct FInstanceData
 	{
 		FInstanceData() = default;
-		CHAOS_API FInstanceData(const uint32 ActorId, const uint32 ComponentId);
+		CHAOS_API FInstanceData(const uint32 InOwnerId, const uint32 ComponentId);
 
 		bool operator==(const FInstanceData&) const = default;
 		bool operator!=(const FInstanceData&) const = default;
 
 		CHAOS_API bool IsValid() const;
 
-		CHAOS_API uint32 GetActorId() const;
-		CHAOS_API void SetActorId(const uint32 InActorId);
+		UE_DEPRECATED(5.8, "Use GetOwnerId instead") CHAOS_API uint32 GetActorId() const;
+		UE_DEPRECATED(5.8, "Use SetOwnerId instead") CHAOS_API void SetActorId(const uint32 InActorId);
+		CHAOS_API uint32 GetOwnerId() const;
+		CHAOS_API void SetOwnerId(const uint32 InOwnerId);
 
 		UE_INTERNAL CHAOS_API uint32 GetComponentId() const;
 		UE_INTERNAL CHAOS_API void SetComponentId(const uint32 InComponentId);
+
+		CHAOS_API void Serialize(FChaosArchive& Ar);
+		CHAOS_API FString ToString() const;
 
 	private:
 		friend class FShapeFilterBuilder;
 		friend FCombinedShapeFilterData;
 
-		uint32 ActorId = 0;
+		uint32 OwnerId = 0;
 		uint32 ComponentId = 0;
-		// TODO @ JoshD: Remove if possible
-		uint32 BodyIndex = 0;
 	};
 
 	struct FShapeFilterData
@@ -111,6 +128,7 @@ namespace Chaos::Filter
 		bool operator!=(const FShapeFilterData&) const = default;
 
 		CHAOS_API bool IsValid() const;
+		CHAOS_API bool IsSimValid() const;
 
 		CHAOS_API EFilterFlags GetFlags() const;
 		CHAOS_API void SetFlags(EFilterFlags InFlags);
@@ -121,22 +139,58 @@ namespace Chaos::Filter
 
 		CHAOS_API uint8 GetCollisionChannelIndex() const;
 		CHAOS_API uint64 GetCollisionChannelMask() const;
+		CHAOS_API bool IsCollisionChannelSet(const uint32 ChannelIndex) const;
 
+		CHAOS_API uint64 GetBlockChannels() const;
+		CHAOS_API uint64 GetOverlapChannels() const;
+		UE_DEPRECATED(5.8, "Use GetBlockChannels")
 		CHAOS_API uint64 GetQueryBlockChannels() const;
+		UE_DEPRECATED(5.8, "Use GetOverlapChannels")
 		CHAOS_API uint64 GetQueryOverlapChannels() const;
+		UE_DEPRECATED(5.8, "Use GetBlockChannels")
 		CHAOS_API uint64 GetSimBlockChannels() const;
+
+		// Filter API
+		CHAOS_API ENarrowFilterResult NarrowFilter(const FShapeFilterData& OtherShape) const;
+
+		CHAOS_API void Serialize(FChaosArchive& Ar);
+		CHAOS_API FString ToString() const;
+
+		UE_INTERNAL uint32 GetLegacyWord3() const;
+
+		UE_INTERNAL void Store(FCollisionFilterData& QueryData, FCollisionFilterData& SimData) const;
+		UE_INTERNAL void Load(const FCollisionFilterData& QueryData, const FCollisionFilterData& SimData);
 
 	private:
 		friend class FShapeFilterBuilder;
 		friend FQueryFilterData;
 		friend FCombinedShapeFilterData;
+		friend struct FShapeUnionFilterData;
 
-		uint32 QueryBlockChannels = 0;
-		uint32 QueryOverlapChannels = 0;
-		uint32 SimBlockChannels = 0;
+		uint64 BlockChannels = 0;
+		uint64 OverlapChannels = 0;
 		uint32 Word3 = 0;
-		// TODO @ JoshD: Remove this eventually. This is kept here for legacy conversions until usage is cleaned up.
-		uint32 SimWord3 = 0;
+	};
+
+	struct FShapeUnionFilterData
+	{
+		FShapeUnionFilterData() = default;
+
+		bool operator==(const FShapeUnionFilterData&) const = default;
+		bool operator!=(const FShapeUnionFilterData&) const = default;
+
+		CHAOS_API void Combine(const FShapeFilterData& ShapeFilter, bool bQueryEnabled = true, bool bSimEnabled = true);
+
+		// Filter API
+		CHAOS_API EBroadFilterResult BroadFilter(const FShapeUnionFilterData& OtherFilter) const;
+		CHAOS_API EBroadFilterResult BroadFilter(const FQueryFilterData& QueryFilter) const;
+
+	private:
+		friend class FShapeFilterBuilder;
+		uint64 QueryBlockChannels = 0;
+		uint64 QueryOverlapChannels = 0;
+		uint64 SimBlockChannels = 0;
+		uint64 SimChannelMask = 0;
 	};
 
 	struct FQueryFilterData
@@ -165,6 +219,7 @@ namespace Chaos::Filter
 		// Channel API
 		CHAOS_API uint8 GetCollisionChannelIndex() const;
 		CHAOS_API uint64 GetCollisionChannelMask() const;
+		CHAOS_API bool IsCollisionChannelSet(const uint32 ChannelIndex) const;
 		CHAOS_API uint64 GetBlockChannels() const;
 		CHAOS_API uint64 GetOverlapChannels() const;
 
@@ -172,15 +227,24 @@ namespace Chaos::Filter
 		CHAOS_API uint64 GetObjectTypesToQueryMask() const;
 		CHAOS_API bool IsMultiQuery() const;
 
+		// Filter API
+		CHAOS_API ENarrowFilterResult NarrowFilter(const FShapeFilterData& ShapeFilter) const;
+
+		CHAOS_API FString ToString() const;
+
 	private:
 		friend class FQueryFilterBuilder;
+		friend class FQueryObjectFilterBuilder;
+		friend class FQueryTraceFilterBuilder;
 
-		void SetMaskChannelAndFlags(const uint8 IgnoreMask, const uint8 ChannelIndex, const EFilterFlags FilterFlags);
+		ENarrowFilterResult ChannelTypeNarrowFilter(const FShapeFilterData& ShapeFilter) const;
+		ENarrowFilterResult ObjectTypeNarrowFilter(const FShapeFilterData& ShapeFilter) const;
 
 		uint32 Word0 = 0;
-		uint32 Word1 = 0;
-		uint32 Word2 = 0;
 		uint32 Word3 = 0;
+		// Note: These are the old word names, but they're arranged for memory packing
+		uint64 Word1 = 0;
+		uint64 Word2 = 0;
 	};
 
 	struct FCombinedShapeFilterData
@@ -198,6 +262,7 @@ namespace Chaos::Filter
 		CHAOS_API void SetShapeFilterData(const FShapeFilterData& InData);
 
 		CHAOS_API bool IsValid() const;
+		UE_INTERNAL CHAOS_API bool IsSimValid() const;
 
 	private:
 		friend class FShapeFilterBuilder;
@@ -208,10 +273,20 @@ namespace Chaos::Filter
 	class UE_INTERNAL FShapeFilterBuilder
 	{
 	public:
-		UE_INTERNAL CHAOS_API static FShapeFilterData BuildLegacyShapeFilter(const uint8 InChannelIndex, const uint32 InQueryOverlapChannels, const uint32 InQueryBlockChannels, const uint32 InSimBlockChannels, const uint8 InMaskFilter = 0, const EFilterFlags InFilterFlags = EFilterFlags::None);
-		UE_INTERNAL CHAOS_API static FShapeFilterData BuildLegacyBlockAllSimShapeFilter(const uint8 InChannelIndex = 0, const uint8 InMaskFilter = 0, const EFilterFlags InFilterFlags = EFilterFlags::All);
+		FShapeFilterBuilder() = default;
+		CHAOS_API FShapeFilterBuilder(const FShapeFilterData& InFilterData);
 
-		UE_INTERNAL CHAOS_API static FShapeFilterData BuildFromLegacyQueryFilter(const FCollisionFilterData& QueryFilter);
+		// TODO @ JoshD: Eventually deprecated and replace with SetChannelMask
+		CHAOS_API FShapeFilterBuilder& SetCollisionChannelIndex(const uint8 ChannelIndex);
+		CHAOS_API FShapeFilterBuilder& SetBlockChannelMask(const uint64 BlockMask);
+		CHAOS_API FShapeFilterBuilder& SetOverlapChannelMask(const uint64 OverlapMask);
+		CHAOS_API FShapeFilterBuilder& SetMaskFilter(const uint8 InMaskFilter);
+		CHAOS_API FShapeFilterBuilder& SetFilterFlags(const EFilterFlags InFilterFlags);
+		CHAOS_API FShapeFilterBuilder& SetFilterFlags(const EFilterFlags InFilterFlags, bool bEnabled);
+
+		CHAOS_API FShapeFilterData Build() const;
+		CHAOS_API static FShapeFilterData BuildBlockAll(const EFilterFlags InFilterFlags = EFilterFlags::None);
+
 		UE_INTERNAL CHAOS_API static FShapeFilterData BuildFromLegacySimFilter(const FCollisionFilterData& SimFilter);
 		UE_INTERNAL CHAOS_API static FCombinedShapeFilterData BuildFromLegacyShapeFilter(const FCollisionFilterData& QueryFilterData, const FCollisionFilterData& SimFilterData);
 
@@ -221,17 +296,75 @@ namespace Chaos::Filter
 		UE_INTERNAL CHAOS_API static void GetLegacyShapeFilter(const FCombinedShapeFilterData& CombinedShapeFilterData, FCollisionFilterData& OutQueryFilterData, FCollisionFilterData& OutSimFilterData);
 		UE_INTERNAL CHAOS_API static FCollisionFilterData GetLegacyShapeQueryFilter(const FCombinedShapeFilterData& CombinedShapeFilterData);
 		UE_INTERNAL CHAOS_API static FCollisionFilterData GetLegacyShapeSimFilter(const FCombinedShapeFilterData& CombinedShapeFilterData);
+
+		UE_INTERNAL static uint32 GetWord3FromNewSimFilter(const uint32 SimWord3, const uint32 QueryWord3);
+		UE_INTERNAL static uint32 GetWord3FromNewQueryFilter(const uint32 QueryWord3, const uint32 SimWord3);
+
+		UE_INTERNAL CHAOS_API static FCombinedShapeFilterData LoadFromLegacySerialization(const FCollisionFilterData& QueryFilterData, const FCollisionFilterData& SimFilterData);
+
 	private:
+		static void BuildFromLegacyShapeFilter(const FCollisionFilterData& QueryFilterData, const FCollisionFilterData& SimFilterData, const uint32 BlockChannels, const uint32 Word3, FCombinedShapeFilterData& OutCombinedShapeFilterData);
+
+		FShapeFilterData ShapeFilterData;
 	};
 
 	class UE_INTERNAL FQueryFilterBuilder
 	{
 	public:
-		UE_INTERNAL CHAOS_API static FQueryFilterData CreateLegacyObjectTypeFilter(const uint32 ObjectTypesToQuery, const bool bMultiTrace, const uint8 IgnoreMask = 0, const EFilterFlags FilterFlags = EFilterFlags::None);
-		UE_INTERNAL CHAOS_API static FQueryFilterData CreateLegacyTraceFilter(const uint8 ChannelIndex, const uint32 BlockChannelMask, const uint32 OverlapChannelMask, const uint8 IgnoreMask = 0, const EFilterFlags FilterFlags = EFilterFlags::None);
-
 		UE_INTERNAL CHAOS_API static FQueryFilterData BuildFromLegacyQueryFilter(const FCollisionFilterData& QueryFilterData);
 		UE_INTERNAL CHAOS_API static FCollisionFilterData GetLegacyQueryFilter(const FQueryFilterData& QueryFilterData);
 	private:
 	};
+
+	class UE_INTERNAL FQueryObjectFilterBuilder
+	{
+	public:
+		CHAOS_API FQueryObjectFilterBuilder();
+		CHAOS_API FQueryObjectFilterBuilder(const FQueryFilterData& InFilter);
+
+		CHAOS_API FQueryObjectFilterBuilder& SetObjectTypes(uint64 ObjectTypes);
+		CHAOS_API FQueryObjectFilterBuilder& SetMultiQuery(bool bMultiQuery);
+		CHAOS_API FQueryObjectFilterBuilder& SetMaskFilter(const uint8 InMaskFilter);
+		CHAOS_API FQueryObjectFilterBuilder& SetFilterFlags(const EFilterFlags InFilterFlags);
+		CHAOS_API FQueryObjectFilterBuilder& SetFilterFlags(const EFilterFlags InFilterFlags, bool bEnabled);
+
+		CHAOS_API FQueryFilterData Build() const;
+		CHAOS_API static FQueryFilterData BuildBlockAll();
+
+	private:
+		FQueryFilterData QueryFilterData;
+	};
+
+	class UE_INTERNAL FQueryTraceFilterBuilder
+	{
+	public:
+		CHAOS_API FQueryTraceFilterBuilder();
+		CHAOS_API FQueryTraceFilterBuilder(const FQueryFilterData& InFilter);
+
+		// TODO @ JoshD: Eventually deprecated and replace with SetChannelMask
+		CHAOS_API FQueryTraceFilterBuilder& SetCollisionChannelIndex(const uint8 CollisionChannelIndex);
+		CHAOS_API FQueryTraceFilterBuilder& SetBlockChannelMask(const uint64 BlockChannelMask);
+		CHAOS_API FQueryTraceFilterBuilder& SetOverlapChannelMask(const uint64 OverlapChannelMask);
+		CHAOS_API FQueryTraceFilterBuilder& SetMaskFilter(const uint8 InMaskFilter);
+		CHAOS_API FQueryTraceFilterBuilder& SetFilterFlags(const EFilterFlags InFilterFlags);
+		CHAOS_API FQueryTraceFilterBuilder& SetFilterFlags(const EFilterFlags InFilterFlags, bool bEnabled);
+
+		CHAOS_API FQueryFilterData Build() const;
+		CHAOS_API static FQueryFilterData BuildOverlapAll(const EFilterFlags InFilterFlags = EFilterFlags::None);
+
+	private:
+		FQueryFilterData QueryFilterData;
+	};
 } // namespace Chaos::Filter
+
+inline Chaos::FChaosArchive& operator<<(Chaos::FChaosArchive& Ar, Chaos::Filter::FInstanceData& Data)
+{
+	Data.Serialize(Ar);
+	return Ar;
+}
+
+inline Chaos::FChaosArchive& operator<<(Chaos::FChaosArchive& Ar, Chaos::Filter::FShapeFilterData& Data)
+{
+	Data.Serialize(Ar);
+	return Ar;
+}

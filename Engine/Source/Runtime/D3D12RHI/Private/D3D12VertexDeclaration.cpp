@@ -55,7 +55,7 @@ struct FD3D12VertexDeclarationKey
 			case VET_UShort4N:		D3DElement.Format = DXGI_FORMAT_R16G16B16A16_UNORM; break;
 			case VET_URGB10A2N:		D3DElement.Format = DXGI_FORMAT_R10G10B10A2_UNORM; break;
 			case VET_UInt:			D3DElement.Format = DXGI_FORMAT_R32_UINT; break;
-			default: UE_LOG(LogD3D12RHI, Fatal, TEXT("Unknown RHI vertex element type %u"), (uint8)InElements[ElementIndex].Type);
+			default: UE_LOGF(LogD3D12RHI, Fatal, "Unknown RHI vertex element type %u", (uint8)InElements[ElementIndex].Type);
 			};
 
 			// We don't assign D3DElement.SemanticName here, because it's a constant string and we don't want to hash pointers. For best debugging experience,
@@ -211,7 +211,7 @@ bool FD3D12VertexDeclaration::GetInitializer(FVertexDeclarationElementList& Init
 		case DXGI_FORMAT_R10G10B10A2_UNORM:  Out.Type = VET_URGB10A2N;    break;
 		case DXGI_FORMAT_R32_UINT:           Out.Type = VET_UInt;         break;
 		default:
-			UE_LOG(LogD3D12RHI, Fatal, TEXT("Unknown D3D vertex element type %u"), Elem.Format);
+			UE_LOGF(LogD3D12RHI, Fatal, "Unknown D3D vertex element type %u", Elem.Format);
 		}
 		Out.AttributeIndex = Elem.SemanticIndex;
 		Out.Stride = StreamStrides[Elem.InputSlot];

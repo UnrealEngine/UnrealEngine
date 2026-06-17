@@ -98,6 +98,34 @@ namespace UE::NNERuntimeIREE
 			}
 		}
 
+		static bool ShapeEqualDims(const UE::NNE::FTensorShape& Shape, const iree_hal_dim_t* Dims, iree_host_size_t Rank)
+		{
+			if (Shape.Rank() != Rank)
+			{
+				return false;
+			}
+			TConstArrayView<uint32> ShapeData = Shape.GetData();
+			for (int i = 0; i < Rank; i++)
+			{
+				if (ShapeData[i] != Dims[i])
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		static UE::NNE::FTensorShape DimsToShape(const iree_hal_dim_t* Dims, iree_host_size_t Rank)
+		{
+			uint32 Shape[UE::NNE::FTensorShape::MaxRank];
+			int32 ShapeRank = FMath::Min((int32)Rank, UE::NNE::FTensorShape::MaxRank);
+			for (int32 ShapeIndex = 0; ShapeIndex < ShapeRank; ShapeIndex++)
+			{
+				Shape[ShapeIndex] = (uint32)Dims[ShapeIndex];
+			}
+			return UE::NNE::FTensorShape::Make(TConstArrayView<uint32>(Shape, ShapeRank));
+		}
+
 		class FInstance
 		{
 		private:
@@ -171,7 +199,7 @@ namespace UE::NNERuntimeIREE
 				const iree_const_byte_span_t ModuleData = iree_make_const_byte_span(InVmfbDataView.GetData(), InVmfbDataView.Num());
 
 				iree_vm_module_t* Module = nullptr;
-				Status = iree_vm_bytecode_module_create(iree_runtime_instance_vm_instance(Instance), ModuleData, iree_allocator_null(), GetHostAllocator(), &Module);
+				Status = iree_vm_bytecode_module_create(iree_runtime_instance_vm_instance(Instance), IREE_VM_BYTECODE_MODULE_FLAG_NONE, ModuleData, iree_allocator_null(), GetHostAllocator(), &Module);
 				if (!iree_status_is_ok(Status))
 				{
 					Private::PrintIREEError("CPU instance: Failed to create the module", Status);
@@ -342,7 +370,7 @@ namespace UE::NNERuntimeIREE
 				Status = iree_runtime_session_create_with_device(Instance, &SessionOptions, InDevice, GetHostAllocator(), &Session);
 				if (!iree_status_is_ok(Status))
 				{
-					Private::PrintIREEError("CPU instance: Failed to create the session", Status);
+					Private::PrintIREEError("Failed to create the session", Status);
 
 					if (Session)
 					{
@@ -398,13 +426,13 @@ namespace UE::NNERuntimeIREE
 				TUniquePtr<FArchive> Reader = TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*InVmfbPath));
 				if (!Reader)
 				{
-					UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU module: Failed to open the vmfb data file '%s'"), *InVmfbPath);
+					UE_LOGF(LogNNERuntimeIREE, Error, "CPU module: Failed to open the vmfb data file '%ls'", *InVmfbPath);
 					return {};
 				}
 				int64 DataSize = Reader->TotalSize();
 				if (DataSize < 1)
 				{
-					UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU module: vmfb data file '%s' is empty"), *InVmfbPath);
+					UE_LOGF(LogNNERuntimeIREE, Error, "CPU module: vmfb data file '%ls' is empty", *InVmfbPath);
 					return {};
 				}
 
@@ -414,7 +442,7 @@ namespace UE::NNERuntimeIREE
 				return MakeShared<UE::NNE::FSharedModelData>(FSharedBuffer::TakeOwnership(Data, DataSize, FMemory::Free), IREE_HAL_HEAP_BUFFER_ALIGNMENT);
 			}
 
-			static TSharedPtr<FModule> Make(const FString& InVmfbPath, TSharedRef<UE::NNE::FSharedModelData> ModelData, const UNNERuntimeIREEModuleMetaData& InModuleMetaData)
+			static TSharedPtr<FModule> Make(const FString& InVmfbPath, TSharedRef<UE::NNE::FSharedModelData> ModelData, const FModuleMetaData& InModuleMetaData)
 			{
 				check(!InVmfbPath.IsEmpty());
 				check(!InModuleMetaData.FunctionMetaData.IsEmpty());
@@ -490,7 +518,7 @@ namespace UE::NNERuntimeIREE
 
 				if (!bFound)
 				{
-					UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU module: Failed to find the module function %s"), *InFunctionName);
+					UE_LOGF(LogNNERuntimeIREE, Error, "CPU module: Failed to find the module function %ls", *InFunctionName);
 					iree_status_free(Status);
 					return false;
 				}
@@ -537,7 +565,7 @@ namespace UE::NNERuntimeIREE
 					void* Library = FPlatformProcess::GetDllHandle(*CombinedPath);
 					if (!Library)
 					{
-						UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU library: Failed to load the shared library '%s'"), *CombinedPath);
+						UE_LOGF(LogNNERuntimeIREE, Error, "CPU library: Failed to load the shared library '%ls'", *CombinedPath);
 						return TSharedPtr<FLibrary>();
 					}
 #else
@@ -546,7 +574,7 @@ namespace UE::NNERuntimeIREE
 					FPlatformProcess::PopDllDirectory(*InLibraryPath);
 					if (!Library)
 					{
-						UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU library: Failed to load the shared library '%s' from '%s'"), *InLibraryName, *InLibraryPath);
+						UE_LOGF(LogNNERuntimeIREE, Error, "CPU library: Failed to load the shared library '%ls' from '%ls'", *InLibraryName, *InLibraryPath);
 						return TSharedPtr<FLibrary>();
 					}
 #endif
@@ -564,7 +592,7 @@ namespace UE::NNERuntimeIREE
 						*OutFunctionPointer = Result;
 						return true;
 					}
-					UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU library: Failed to get the function %s"), *InFunctionName);
+					UE_LOGF(LogNNERuntimeIREE, Error, "CPU library: Failed to get the function %ls", *InFunctionName);
 					return false;
 				}
 			};
@@ -732,7 +760,7 @@ namespace UE::NNERuntimeIREE
 					TConstArrayView<UE::NNE::FTensorDesc> OutputTensorDescs = InModule->GetFunctionMetaDataView()[0].OutputDescs;
 					if (!iree_status_is_ok(Status) || NumInputs != InputTensorDescs.Num() || NumOutputs != OutputTensorDescs.Num())
 					{
-						UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU session: Function signature mismatch in function %s"), *MainFunctionName);
+						UE_LOGF(LogNNERuntimeIREE, Error, "CPU session: Function signature mismatch in function %ls", *MainFunctionName);
 						iree_runtime_session_release(Session);
 						iree_status_free(Status);
 						return TSharedPtr<FSession>();
@@ -793,7 +821,7 @@ namespace UE::NNERuntimeIREE
 					InputTensorShapes.Reset(InInputShapes.Num());
 					if (InInputShapes.Num() != InputTensorDescs.Num())
 					{
-						UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU session: Number of input shapes does not match number of input tensors"));
+						UE_LOGF(LogNNERuntimeIREE, Error, "CPU session: Number of input shapes does not match number of input tensors");
 						return ESetInputTensorShapesStatus::Fail;
 					}
 
@@ -802,7 +830,7 @@ namespace UE::NNERuntimeIREE
 						const UE::NNE::FTensorDesc SymbolicDesc = InputTensorDescs[i];
 						if (!InInputShapes[i].IsCompatibleWith(SymbolicDesc.GetShape()))
 						{
-							UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU session: Input shape does not match input tensor %s of index %d"), *SymbolicDesc.GetName(), i);
+							UE_LOGF(LogNNERuntimeIREE, Error, "CPU session: Input shape does not match input tensor %ls of index %d", *SymbolicDesc.GetName(), i);
 							return ESetInputTensorShapesStatus::Fail;
 						}
 					}
@@ -818,17 +846,17 @@ namespace UE::NNERuntimeIREE
 					// Verify the model inputs were prepared
 					if (InputTensorShapes.IsEmpty())
 					{
-						UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU session: Input shapes are not set, please call SetInputTensorShapes."));
+						UE_LOGF(LogNNERuntimeIREE, Error, "CPU session: Input shapes are not set, please call SetInputTensorShapes.");
 						return ERunSyncStatus::Fail;
 					}
 					if (InInputBindings.Num() != InputTensorShapes.Num())
 					{
-						UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU session: Input bindings need to match input tensor descriptor count (got %d, expected %d)."), InInputBindings.Num(), InputTensorShapes.Num());
+						UE_LOGF(LogNNERuntimeIREE, Error, "CPU session: Input bindings need to match input tensor descriptor count (got %d, expected %d).", InInputBindings.Num(), InputTensorShapes.Num());
 						return ERunSyncStatus::Fail;
 					}
 					if (!InOutputBindings.IsEmpty() && InOutputBindings.Num() != OutputTensorDescs.Num())
 					{
-						UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU session: Output binding can be empty or needs to match output tensor descriptor count (got %d, expected %d)."), InOutputBindings.Num(), OutputTensorDescs.Num());
+						UE_LOGF(LogNNERuntimeIREE, Error, "CPU session: Output binding can be empty or needs to match output tensor descriptor count (got %d, expected %d).", InOutputBindings.Num(), OutputTensorDescs.Num());
 						return ERunSyncStatus::Fail;
 					}
 					
@@ -836,17 +864,17 @@ namespace UE::NNERuntimeIREE
 					{
 						if (!InInputBindings[i].Data && InInputBindings[i].SizeInBytes != 0)
 						{
-							UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU session: Binding input tensor %d is not set but given size is non-zero %d."), i, InInputBindings[i].SizeInBytes);
+							UE_LOGF(LogNNERuntimeIREE, Error, "CPU session: Binding input tensor %d is not set but given size is non-zero %lld.", i, InInputBindings[i].SizeInBytes);
 							return ERunSyncStatus::Fail;
 						}
 						if (InInputBindings[i].SizeInBytes != (InputTensorShapes[i].Volume() * InputTensorDescs[i].GetElementByteSize()))
 						{
-							UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU session: Binding input tensor %d size does not match size given by tensor descriptor (got %d, expected %d)."), i, InInputBindings[i].SizeInBytes, InputTensorShapes[i].Volume() * InputTensorDescs[i].GetElementByteSize());
+							UE_LOGF(LogNNERuntimeIREE, Error, "CPU session: Binding input tensor %d size does not match size given by tensor descriptor (got %lld, expected %lld).", i, InInputBindings[i].SizeInBytes, InputTensorShapes[i].Volume() * InputTensorDescs[i].GetElementByteSize());
 							return ERunSyncStatus::Fail;
 						}
 						if (FMath::Modulo<uint64>((uint64)InInputBindings[i].Data, IREE_HAL_HEAP_BUFFER_ALIGNMENT) != 0)
 						{
-							UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU session: Input bindings memory need to be aligned with %d bytes"), IREE_HAL_HEAP_BUFFER_ALIGNMENT);
+							UE_LOGF(LogNNERuntimeIREE, Error, "CPU session: Input bindings memory need to be aligned with %d bytes", IREE_HAL_HEAP_BUFFER_ALIGNMENT);
 							return ERunSyncStatus::Fail;
 						}
 					}
@@ -855,7 +883,7 @@ namespace UE::NNERuntimeIREE
 					{
 						if (InOutputBindings[i].Data && FMath::Modulo<uint64>((uint64)InOutputBindings[i].Data, IREE_HAL_HEAP_BUFFER_ALIGNMENT) != 0)
 						{
-							UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU session: Output bindings memory need to be aligned with %d bytes"), IREE_HAL_HEAP_BUFFER_ALIGNMENT);
+							UE_LOGF(LogNNERuntimeIREE, Error, "CPU session: Output bindings memory need to be aligned with %d bytes", IREE_HAL_HEAP_BUFFER_ALIGNMENT);
 							return ERunSyncStatus::Fail;
 						}
 					}
@@ -872,22 +900,6 @@ namespace UE::NNERuntimeIREE
 				}
 
 			private:
-				bool ShapeEqualDims(const UE::NNE::FTensorShape &Shape, const iree_hal_dim_t *Dims, iree_host_size_t Rank)
-				{
-					if (Shape.Rank() != Rank)
-					{
-						return false;
-					}
-					TConstArrayView<uint32> ShapeData = Shape.GetData();
-					for (int i = 0; i < Rank; i++)
-					{
-						if (ShapeData[i] != Dims[i])
-						{
-							return false;
-						}
-					}
-					return true;
-				}
 
 				iree_status_t RunSyncCPUInternal(TConstArrayView<UE::NNE::FTensorBindingCPU> InInputBindings, TConstArrayView<UE::NNE::FTensorBindingCPU> InOutputBindings)
 				{
@@ -980,34 +992,29 @@ namespace UE::NNERuntimeIREE
 							"failed to get output at index %d", i);
 						iree_host_size_t Rank = iree_hal_buffer_view_shape_rank(BufferView);
 						const iree_hal_dim_t* Dims = iree_hal_buffer_view_shape_dims(BufferView);
-						if (!ShapeEqualDims(OutputTensorShapes[i], Dims, Rank))
+						if (!UE::NNERuntimeIREE::Private::ShapeEqualDims(OutputTensorShapes[i], Dims, Rank))
 						{
-							uint32 Shape[UE::NNE::FTensorShape::MaxRank];
-							int32 ShapeRank = FMath::Min((int32)Rank, UE::NNE::FTensorShape::MaxRank);
-							for (int32 ShapeIndex = 0; ShapeIndex < ShapeRank; ShapeIndex++)
-							{
-								Shape[ShapeIndex] = (uint32)Dims[ShapeIndex];
-							}
-							OutputTensorShapes[i] = UE::NNE::FTensorShape::Make(TConstArrayView<uint32>(Shape, ShapeRank));
+							OutputTensorShapes[i] = UE::NNERuntimeIREE::Private::DimsToShape(Dims, Rank);
 						}
-						if (!InOutputBindings.IsEmpty() && InOutputBindings[i].Data)
-						{
-							int32 DataSizeInBytes = iree_hal_buffer_view_byte_length(BufferView); 
-							if (InOutputBindings[i].SizeInBytes <= DataSizeInBytes)
-							{
-								iree_hal_buffer_t* Buffer = iree_hal_buffer_view_buffer(BufferView);
-								if (!Buffer)
-								{
-									iree_hal_buffer_view_destroy(BufferView);
-									return iree_make_status(IREE_STATUS_UNKNOWN, "Failed to get the result buffer");
-								}
 
-								IREE_RETURN_AND_EVAL_IF_ERROR(iree_hal_buffer_view_destroy(BufferView),
-									Device->CopyFromBuffer(Buffer, InOutputBindings[i].Data, DataSizeInBytes),
-									"Copy to the output buffer failed");
+						const uint64 DataSizeInBytes = iree_hal_buffer_view_byte_length(BufferView);
+
+						// Copy result to output binding if present and buffer big enough
+						// note: by design silently skip if output buffer is undersized.
+						if (!InOutputBindings.IsEmpty() && InOutputBindings[i].Data && DataSizeInBytes <= InOutputBindings[i].SizeInBytes)
+						{
+							iree_hal_buffer_t* Buffer = iree_hal_buffer_view_buffer(BufferView);
+							if (!Buffer)
+							{
+								iree_hal_buffer_view_release(BufferView);
+								return iree_make_status(IREE_STATUS_UNKNOWN, "Failed to get the result buffer");
 							}
+
+							IREE_RETURN_AND_EVAL_IF_ERROR(iree_hal_buffer_view_release(BufferView),
+								Device->CopyFromBuffer(Buffer, InOutputBindings[i].Data, DataSizeInBytes),
+								"Copy to the output buffer failed");
 						}
-						iree_hal_buffer_view_destroy(BufferView);
+						iree_hal_buffer_view_release(BufferView);
 					}
 					return iree_ok_status();
 				}
@@ -1065,7 +1072,7 @@ namespace UE::NNERuntimeIREE
 
 		}
 
-		TSharedPtr<FModel> FModel::Make(UE::NNERuntimeIREE::Private::FEnvironment& InEnvironment, const FString& InDirPath, const FString& InSharedLibraryFileName, const FString& InVmfbFileName, const FString& InLibraryQueryFunctionName, const UNNERuntimeIREEModuleMetaData& InModuleMetaData)
+		TSharedPtr<FModel> FModel::Make(UE::NNERuntimeIREE::Private::FEnvironment& InEnvironment, const FString& InDirPath, const FString& InSharedLibraryFileName, const FString& InVmfbFileName, const FString& InLibraryQueryFunctionName, const FModuleMetaData& InModuleMetaData)
 		{
 			check(!InSharedLibraryFileName.IsEmpty());
 			check(!InVmfbFileName.IsEmpty());
@@ -1132,7 +1139,7 @@ namespace UE::NNERuntimeIREE
 					iree_status_t Status = IREE::HAL::RDG::DeviceCreate(Identifier, Instance->GetHostAllocator(), Executables, &Device);
 					if (!iree_status_is_ok(Status))
 					{
-						UE_LOG(LogNNERuntimeIREE, Error, TEXT("Could not create IREE RDG device!"));
+						UE_LOGF(LogNNERuntimeIREE, Error, "Could not create IREE RDG device!");
 						iree_status_free(Status);
 						return {};
 					}
@@ -1226,7 +1233,7 @@ namespace UE::NNERuntimeIREE
 
 								GraphBuilder.Execute();
 
-								RHICmdList.BlockUntilGPUIdle();
+								RHICmdList.SubmitAndBlockUntilGPUIdle();
 								Signal->Trigger();
 							}
 						);
@@ -1255,7 +1262,7 @@ namespace UE::NNERuntimeIREE
 					TConstArrayView<UE::NNE::FTensorDesc> OutputTensorDescs = InModule->GetFunctionMetaDataView()[0].OutputDescs;
 					if (!iree_status_is_ok(Status) || NumInputs != InputTensorDescs.Num() || NumOutputs != OutputTensorDescs.Num())
 					{
-						UE_LOG(LogNNERuntimeIREE, Error, TEXT("RDG session: Function signature mismatch in function %s"), *MainFunctionName);
+						UE_LOGF(LogNNERuntimeIREE, Error, "RDG session: Function signature mismatch in function %ls", *MainFunctionName);
 						iree_runtime_session_release(Session);
 						iree_status_free(Status);
 						return {};
@@ -1299,10 +1306,8 @@ namespace UE::NNERuntimeIREE
 				ESetInputTensorShapesStatus SetInputTensorShapes(TConstArrayView<UE::NNE::FTensorShape> InInputShapes)
 				{
 					// OutputTensorShapes will be made available only if all shapes are concretes.
-					InputTensors.Reset();
 					OutputTensors.Reset();
 					OutputTensorShapes.Reset();
-					
 					bool bAllOutputShapeAreConcrete = true;
 					for (int32 i = 0; i < OutputTensorDescs.Num(); i++)
 					{
@@ -1318,10 +1323,11 @@ namespace UE::NNERuntimeIREE
 						}
 					}
 
+					InputTensors.Reset();
 					InputTensorShapes.Reset(InInputShapes.Num());
 					if (InInputShapes.Num() != InputTensorDescs.Num())
 					{
-						UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU session: Number of input shapes does not match number of input tensors"));
+						UE_LOGF(LogNNERuntimeIREE, Error, "RDG session: Number of input shapes does not match number of input tensors");
 						return ESetInputTensorShapesStatus::Fail;
 					}
 
@@ -1330,7 +1336,7 @@ namespace UE::NNERuntimeIREE
 						const UE::NNE::FTensorDesc SymbolicDesc = InputTensorDescs[i];
 						if (!InInputShapes[i].IsCompatibleWith(SymbolicDesc.GetShape()))
 						{
-							UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU session: Input shape does not match input tensor %s of index %d"), *SymbolicDesc.GetName(), i);
+							UE_LOGF(LogNNERuntimeIREE, Error, "RDG session: Input shape does not match input tensor %ls of index %d", *SymbolicDesc.GetName(), i);
 							return ESetInputTensorShapesStatus::Fail;
 						}
 
@@ -1347,50 +1353,38 @@ namespace UE::NNERuntimeIREE
 					SCOPED_NAMED_EVENT_TEXT("NNERuntimeIREE::RDG::EnqueueRDG", FColor::Magenta);
 
 					RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNERuntimeIREERDGEnqueue, "NNERuntimeIREERdg.EnqueueRDG");
-					RDG_GPU_STAT_SCOPE(GraphBuilder, FNNERuntimeIREERDGEnqueue);
 
 					// Verify the model inputs were prepared
 					if (InputTensorShapes.IsEmpty())
 					{
-						UE_LOG(LogNNERuntimeIREE, Error, TEXT("RDG session: Input shapes are not set, please call SetInputTensorShapes."));
+						UE_LOGF(LogNNERuntimeIREE, Error, "RDG session: Input shapes are not set, please call SetInputTensorShapes.");
 						return EEnqueueRDGStatus::Fail;
 					}
 
 					if (InInputBindings.Num() != InputTensorShapes.Num())
 					{
-						UE_LOG(LogNNERuntimeIREE, Error, TEXT("RDG session: Input bindings need to match input tensor descriptor count (got %d, expected %d)."), InInputBindings.Num(), InputTensorShapes.Num());
+						UE_LOGF(LogNNERuntimeIREE, Error, "RDG session: Input bindings need to match input tensor descriptor count (got %d, expected %d).", InInputBindings.Num(), InputTensorShapes.Num());
 						return EEnqueueRDGStatus::Fail;
 					}
 
-					if (!InOutputBindings.IsEmpty() && InOutputBindings.Num() != OutputTensorShapes.Num())
+					if (!InOutputBindings.IsEmpty() && InOutputBindings.Num() != OutputTensorDescs.Num())
 					{
-						UE_LOG(LogNNERuntimeIREE, Error, TEXT("RDG session: Output binding can be empty or needs to match output tensor descriptor count (got %d, expected %d)."), InOutputBindings.Num(), OutputTensorShapes.Num());
+						UE_LOGF(LogNNERuntimeIREE, Error, "RDG session: Output binding can be empty or needs to match output tensor descriptor count (got %d, expected %d).", InOutputBindings.Num(), OutputTensorDescs.Num());
 						return EEnqueueRDGStatus::Fail;
 					}
 
 					for (int32 i = 0; i < InInputBindings.Num(); i++)
 					{
 						const NNE::FTensorBindingRDG& Binding = InInputBindings[i];
-						if (!Binding.Buffer && InputTensors[i].GetDataSize() != 0)
+						if (!Binding.Buffer)
 						{
-							UE_LOG(LogNNERuntimeIREE, Error, TEXT("RDG session: Binding input tensor %d is not set but given size by tensor descriptor is non-zero %d."), i, InputTensors[i].GetDataSize());
+							UE_LOGF(LogNNERuntimeIREE, Error, "RDG session: Binding input tensor %d is null.", i);
 							return EEnqueueRDGStatus::Fail;
 						}
 
-						if (Binding.Buffer && Binding.Buffer->Desc.GetSize() != InputTensors[i].GetDataSize())
+						if (Binding.Buffer->Desc.GetSize() < InputTensors[i].GetDataSize())
 						{
-							UE_LOG(LogNNERuntimeIREE, Error, TEXT("RDG session: Binding input tensor %d size does not match size given by tensor descriptor (got %d, expected %d)."), i, Binding.Buffer->Desc.GetSize(), InputTensorShapes[i].Volume() * InputTensorDescs[i].GetElementByteSize());
-							return EEnqueueRDGStatus::Fail;
-						}
-					}
-
-					for (int32 i = 0; i < InOutputBindings.Num(); i++)
-					{
-						const NNE::FTensorBindingRDG& Binding = InOutputBindings[i];
-
-						if (Binding.Buffer && Binding.Buffer->Desc.GetSize() != OutputTensors[i].GetDataSize())
-						{
-							UE_LOG(LogNNERuntimeIREE, Error, TEXT("Binding output tensor %d size does not match tensor buffer size required (got %d, expected %d)."), i, Binding.Buffer->Desc.GetSize(), OutputTensors[i].GetDataSize());
+							UE_LOGF(LogNNERuntimeIREE, Error, "RDG session: Binding input tensor %d size (%d) is smaller than the size (%lld) given by tensor descriptor.", i, Binding.Buffer->Desc.GetSize(), InputTensorShapes[i].Volume() * InputTensorDescs[i].GetElementByteSize());
 							return EEnqueueRDGStatus::Fail;
 						}
 					}
@@ -1470,39 +1464,68 @@ namespace UE::NNERuntimeIREE
 					if (iree_status_is_ok(Status))
 					{
 						RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNERuntimeIREERDGCall, "NNERuntimeIREERdg.EnqueueRDG.Call");
-						RDG_GPU_STAT_SCOPE(GraphBuilder, FNNERuntimeIREERDGCall);
 
-						UE_LOG(LogNNERuntimeIREE, Verbose, TEXT("NNERuntimeIREERDG::FSession::EnqueueRDG: synchronous invocation of IREE call."));
+						UE_LOGF(LogNNERuntimeIREE, Verbose, "NNERuntimeIREERDG::FSession::EnqueueRDG: synchronous invocation of IREE call.");
 
 						Status = iree_runtime_call_invoke(&Call, 0);
 					}
 
 					if (iree_status_is_ok(Status))
 					{
-						for (int i = 0; i < InOutputBindings.Num(); i++)
+						check(OutputTensorShapes.Num() == 0 || OutputTensorShapes.Num() == OutputTensorDescs.Num());
+						bool bSetOutputTensorShapes = false;
+						if (OutputTensorShapes.Num() == 0 && OutputTensorDescs.Num() > 0)
 						{
-							iree_hal_buffer_view_t* IREEBufferView = NULL;
+							bSetOutputTensorShapes = true;
+							OutputTensorShapes.SetNum(OutputTensorDescs.Num());
+						}
+						check(OutputTensorShapes.Num() == OutputTensorDescs.Num());
+						check(InOutputBindings.IsEmpty() || InOutputBindings.Num() == OutputTensorDescs.Num());
 
-							if (iree_status_is_ok(Status))
-							{
-								Status = iree_runtime_call_outputs_pop_front_buffer_view(&Call, &IREEBufferView);
-							}
-							
+						for (int32 i = 0; i < OutputTensorDescs.Num(); i++)
+						{
+							iree_hal_buffer_view_t* IREEBufferView = nullptr;
+							Status = iree_runtime_call_outputs_pop_front_buffer_view(&Call, &IREEBufferView);
 							if (!iree_status_is_ok(Status))
 							{
+								if (bSetOutputTensorShapes)
+								{
+									OutputTensorShapes.Reset();
+								}
 								break;
+							}
+							iree_host_size_t Rank = iree_hal_buffer_view_shape_rank(IREEBufferView);
+							const iree_hal_dim_t* Dims = iree_hal_buffer_view_shape_dims(IREEBufferView);
+							if (!UE::NNERuntimeIREE::Private::ShapeEqualDims(OutputTensorShapes[i], Dims, Rank))
+							{
+								OutputTensorShapes[i] = UE::NNERuntimeIREE::Private::DimsToShape(Dims, Rank);
+							}
+
+							if (InOutputBindings.IsEmpty() || !InOutputBindings[i].Buffer)
+							{
+								iree_hal_buffer_view_release(IREEBufferView);
+								continue;
 							}
 
 							iree_hal_buffer_t* IREEBuffer = iree_hal_buffer_view_buffer(IREEBufferView);
-							iree_device_size_t Offset = iree_hal_buffer_byte_offset(IREEBuffer);
-							iree_device_size_t Length = iree_hal_buffer_byte_length(IREEBuffer);
+							if (!IREEBuffer)
+							{
+								Status = iree_make_status(IREE_STATUS_UNKNOWN, "Failed to get the result buffer");
+								iree_hal_buffer_view_release(IREEBufferView);
+								break;
+							}
 
-							iree_hal_buffer_t* IREEAllocatingBuffer = iree_hal_buffer_allocated_buffer(IREEBuffer); //??
+							const uint64 Length = (uint64)iree_hal_buffer_view_byte_length(IREEBufferView);
+							const uint64 Offset = (uint64)iree_hal_buffer_byte_offset(IREEBuffer);
 
-							FRDGBufferRef RDGBuffer = IREE::HAL::RDG::BufferRDGBuffer(IREEAllocatingBuffer, &GraphBuilder);
+							FRDGBufferRef RDGBuffer = IREE::HAL::RDG::BufferRDGBuffer(IREEBuffer, &GraphBuilder);
+							check(Length <= RDGBuffer->Desc.GetSize() - Offset);
 
-							check(InOutputBindings[i].Buffer);
-							AddCopyBufferPass(GraphBuilder, InOutputBindings[i].Buffer, 0, RDGBuffer, Offset, Length);
+							// note: by design silently skip if output buffer is undersized.
+							if (Length <= (uint64)InOutputBindings[i].Buffer->Desc.GetSize())
+							{
+								AddCopyBufferPass(GraphBuilder, InOutputBindings[i].Buffer, 0, RDGBuffer, Offset, Length);
+							}
 
 							iree_hal_buffer_view_release(IREEBufferView);
 						}
@@ -1590,7 +1613,7 @@ namespace UE::NNERuntimeIREE
 
 		}
 
-		TSharedPtr<FModel> FModel::Make(const FString& InDirPath, TConstArrayView64<uint8> VmfbData, const UNNERuntimeIREEModuleMetaData& InModuleMetaData, const TMap<FString, TConstArrayView<uint8>>& Executables)
+		TSharedPtr<FModel> FModel::Make(const FString& InDirPath, TConstArrayView64<uint8> VmfbData, const FModuleMetaData& InModuleMetaData, const TMap<FString, TConstArrayView<uint8>>& Executables)
 		{
 			check(!InDirPath.IsEmpty());
 			check(!VmfbData.IsEmpty());

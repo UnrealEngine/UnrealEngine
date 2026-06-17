@@ -124,8 +124,8 @@ void FAssetDragDropCustomOp::Construct()
 
 void FAssetDragDropCustomOp::OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent)
 {
-	// UE_LOG(LogTemp, Error, TEXT("On Drop Action"));
-	// UE_LOG(LogTemp, Error, TEXT("bWasSwitchDragOp: %s"), FBridgeUIManager::BrowserBinding->bWasSwitchDragOperation ? TEXT("true") : TEXT("false"));
+	// UE_LOGF(LogTemp, Error, "On Drop Action");
+	// UE_LOGF(LogTemp, Error, "bWasSwitchDragOp: %ls", FBridgeUIManager::BrowserBinding->bWasSwitchDragOperation ? TEXT("true") : TEXT("false"));
 
 	FBridgeUIManager::BrowserBinding->bIsDragging = false;
 	
@@ -133,7 +133,7 @@ void FAssetDragDropCustomOp::OnDrop(bool bDropWasHandled, const FPointerEvent& M
 	{
 		if (FBridgeUIManager::BrowserBinding->bWasSwitchDragOperation) return;
 
-		// UE_LOG(LogTemp, Error, TEXT("Drag discarded"));
+		// UE_LOGF(LogTemp, Error, "Drag discarded");
 		FBridgeUIManager::BrowserBinding->OnDropDiscardedDelegate.ExecuteIfBound(TEXT("dropped-discarded"));
 		return;
 	} 
@@ -279,6 +279,11 @@ void UBrowserBinding::ShowLoginDialog(FString LoginUrl, FString ResponseCodeUrl)
 			.Title(FText::FromString(TEXT("Login")))
 			.ClientSize(FVector2D(450, 700))
 			.SupportsMaximize(false)
+#if PLATFORM_MAC && ALPHA_BLENDED_WINDOWS
+			// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
+			// and for multi-view rendering to function properly
+			.SupportsTransparency(EWindowTransparency::PerPixel)
+#endif
 			.SupportsMinimize(false)		
 			[
 				SNew(SVerticalBox)
@@ -530,7 +535,7 @@ bool IsAssetFoundInDragOperation(FString AssetId, TArray<FString> IDs)
 		if (AssetsInOperation[i] == AssetId) return true;
 	}
 
-	UE_LOG(LogTemp, Error, TEXT("AssetId not found in Drag operation: %s"), *AssetId);
+	UE_LOGF(LogTemp, Error, "AssetId not found in Drag operation: %ls", *AssetId);
 
 	return false;
 }
@@ -602,7 +607,7 @@ void UBrowserBinding::DragStarted(TArray<FString> ImageUrls, TArray<FString> IDs
 		FBridgeDragDropHelper::Instance->SetOnAddProgressiveStageData(FOnAddProgressiveStageDataCallbackInternal::CreateLambda(
 			[this, ImageUrls, IDs](FAssetData AssetData, FString AssetId, FString AssetType, AStaticMeshActor* SpawnedActor) 
 			{
-				// UE_LOG(LogTemp, Error, TEXT("Processing AssetId: %s"), *AssetId);
+				// UE_LOGF(LogTemp, Error, "Processing AssetId: %ls", *AssetId);
 				if (AssetType == "decal-stage-4" && !FBridgeUIManager::BrowserBinding->bIsDragging)
 				{
 					HandleDecalHighInstance(AssetId, AssetData);
@@ -647,7 +652,7 @@ void UBrowserBinding::DragStarted(TArray<FString> ImageUrls, TArray<FString> IDs
 						AActor* FoundSphereActor = FBridgeUIManager::BrowserBinding->AssetToSphereMap[AssetId];
 						if (FoundSphereActor == nullptr)
 						{
-							// UE_LOG(LogTemp, Error, TEXT("FoundSphereActor is null"));
+							// UE_LOGF(LogTemp, Error, "FoundSphereActor is null");
 							return;
 						}
 
@@ -701,7 +706,7 @@ void UBrowserBinding::DragStarted(TArray<FString> ImageUrls, TArray<FString> IDs
 					AStaticMeshActor* SMActor;
 					if (SpawnedActor == nullptr)
 					{
-						// UE_LOG(LogTemp, Error, TEXT("SpawnedActor is null"));
+						// UE_LOGF(LogTemp, Error, "SpawnedActor is null");
 						SMActor = Cast<AStaticMeshActor>(CurrentWorld->SpawnActor(AStaticMeshActor::StaticClass(), &InitialTransform));
 						SMActor->GetStaticMeshComponent()->SetStaticMesh(SourceMesh);
 						SMActor->SetActorLabel(AssetData.AssetName.ToString());

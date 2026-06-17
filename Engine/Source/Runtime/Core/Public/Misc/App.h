@@ -10,6 +10,7 @@
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/AppTime.h"
 #include "Misc/Build.h"
 #include "Misc/CString.h"
 #include "Misc/CommandLine.h"
@@ -164,18 +165,18 @@ public:
 	}
 
 	/**
-	 * Checks whether this application is a game.
+	 * Checks whether this application is currently running as a game or other packaged application, and is not acting like an editor.
+	 * In an editor build, this changes based on what the game thread is doing for Play In Editor so cannot be reliably accessed from worker threads.
 	 *
-	 * Returns true if a normal or PIE game is active (basically !GIsEdit or || GIsPlayInEditorWorld)
-	 * This must NOT be accessed on threads other than the game thread!
-	 * Use View->Family->EnginShowFlags.Game on the rendering thread.
+	 * Returns true if a normal or PIE game is active, including a dedicated server.
+	 * Use IsRunningGame if you want to check what the process was launched as and not the current state.
 	 *
-	 * @return true if the application is a game, false otherwise.
+	 * @return true if the application is currently acting like a game, false otherwise.
 	 */
 	FORCEINLINE static bool IsGame()
 	{
 #if WITH_EDITOR
-		return !GIsEditor || GIsPlayInEditorWorld || IsRunningGame();
+		return !GIsEditor || GIsPlayInEditorWorld;
 #else
 		return true;
 #endif
@@ -203,8 +204,6 @@ public:
 		// And make sure the ProjectName string is null terminated.
 		GInternalProjectName[UE_ARRAY_COUNT(GInternalProjectName) - 1] = TEXT('\0');
 	}
-
-public:
 
 	/**
 	 * Add the specified user to the list of authorized session users.
@@ -346,10 +345,10 @@ public:
 	}
 
 	/**
-	 * Checks whether this is a standalone application.
+	 * Checks whether this is a standalone application, where no session id is specified on the commandline.
 	 *
-	 * An application is standalone if it has not been launched as part of a session from UFE.
-	 * If an application was launched from UFE, it is part of a session and not considered standalone.
+	 * An application is standalone if it has not been launched as part of a session from UFE or another tool.
+	 * This is not related to the networking or Play in Editor settings of the same name.
 	 *
 	 * @return true if this application is standalone, false otherwise.
 	 */
@@ -391,16 +390,6 @@ public:
 		SessionOwner = NewOwner;
 	}
 
-public:
-
-// MSVC 16.4 (1924) has a bug that does not properly handle the local static bool in CanEverRender. This will be fixed in 16.5. Working around by using FORCENOINLINE.
-// MSVC 16.6 (1926) fixes the problem so inlning can be enabled again from that point onwards.
-#if !UE_SERVER && defined(_MSC_VER) && _MSC_VER >= 1924 && _MSC_VER <= 1925
-#define INLINE_CANEVERRENDER FORCENOINLINE
-#else
-#define INLINE_CANEVERRENDER FORCEINLINE
-#endif
-
 	/**
 	 * Checks whether this application can render anything.
 	 * Certain application types never render, while for others this behavior may be controlled by switching to NullRHI.
@@ -408,7 +397,7 @@ public:
 	 *
 	 * @return true if the application can render, false otherwise.
 	 */
-	INLINE_CANEVERRENDER static bool CanEverRender()
+	FORCEINLINE static bool CanEverRender()
 	{
 #if UE_SERVER
 		return false;
@@ -427,7 +416,7 @@ public:
 	 *
 	 * @return true if the application can render, false otherwise.
 	 */
-	INLINE_CANEVERRENDER static bool CanEverRenderOrProduceRenderData()
+	FORCEINLINE static bool CanEverRenderOrProduceRenderData()
 	{
 		return !FPlatformProperties::RequiresCookedData() || FApp::CanEverRender();
 	}
@@ -439,7 +428,7 @@ public:
 	 *
 	 * @return true if the application can render audio, false otherwise.
 	 */
-	INLINE_CANEVERRENDER static bool CanEverRenderAudio()
+	FORCEINLINE static bool CanEverRenderAudio()
 	{
 #if UE_SERVER
 		return false;
@@ -461,7 +450,7 @@ public:
 	 * 
 	 * @return true if the application will mute audio, false otherwise.
 	 */
-	INLINE_CANEVERRENDER static bool IsAudioMuted()
+	FORCEINLINE static bool IsAudioMuted()
 	{
 		static bool bMuteAudio = FParse::Param(FCommandLine::Get(), TEXT("muteaudio"));
 		return bMuteAudio;
@@ -555,21 +544,11 @@ public:
 	 *
 	 * @return Time step in seconds for fixed delta time.
 	 */
-	FORCEINLINE static double GetFixedDeltaTime()
+	static double GetFixedDeltaTime()
 	{
-		return FixedDeltaTime.load(std::memory_order_relaxed);
+		return FAppTime::GetFixedDeltaTime();
 	}
-
-	/**
-	 * Sets time step in seconds if a fixed delta time is wanted.
-	 *
-	 * @param seconds Time step in seconds for fixed delta time.
-	 */
-	static void SetFixedDeltaTime(double Seconds)
-	{
-		FixedDeltaTime.store(Seconds, std::memory_order_relaxed);
-	}
-
+	
 	/**
 	 * Gets whether we want to use a fixed time step or not.
 	 *
@@ -577,21 +556,7 @@ public:
 	 */
 	static bool UseFixedTimeStep()
 	{
-#if WITH_FIXED_TIME_STEP_SUPPORT
-		return bUseFixedTimeStep;
-#else
-		return false;
-#endif
-	}
-
-	/**
-	 * Enables or disabled usage of fixed time step.
-	 *
-	 * @param whether to use fixed time step or not
-	 */
-	static void SetUseFixedTimeStep(bool bVal)
-	{
-		bUseFixedTimeStep = bVal;
+		return FAppTime::UseFixedTimeStep();
 	}
 
 	/**
@@ -599,19 +564,9 @@ public:
 	 *
 	 * @return Current time in seconds.
 	 */
-	FORCEINLINE static double GetCurrentTime()
+	static double GetCurrentTime()
 	{
-		return CurrentTime.load(std::memory_order_relaxed);
-	}
-
-	/**
-	 * Sets current time in seconds.
-	 *
-	 * @param seconds - Time in seconds.
-	 */
-	static void SetCurrentTime(double Seconds)
-	{
-		CurrentTime.store(Seconds, std::memory_order_relaxed);
+		return FAppTime::GetCurrentTime();
 	}
 
 	/**
@@ -619,16 +574,9 @@ public:
 	 *
 	 * @return Previous value of CurrentTime.
 	 */
-	FORCEINLINE static double GetLastTime()
+	static double GetLastTime()
 	{
-		return LastTime.load(std::memory_order_relaxed);
-	}
-
-	/** Updates Last time to CurrentTime. */
-	static void UpdateLastTime()
-	{
-		// Not an atomic operation, but preferred to a compare and swap
-		LastTime.store(CurrentTime.load(std::memory_order_relaxed), std::memory_order_relaxed);
+		return FAppTime::GetLastTime();
 	}
 
 	/**
@@ -636,19 +584,9 @@ public:
 	 *
 	 * @return Time delta in seconds.
 	 */
-	FORCEINLINE static double GetDeltaTime()
+	static double GetDeltaTime()
 	{
-		return DeltaTime.load(std::memory_order_relaxed);
-	}
-
-	/**
-	 * Sets time delta in seconds.
-	 *
-	 * @param seconds Time in seconds.
-	 */
-	static void SetDeltaTime(double Seconds)
-	{
-		DeltaTime.store(Seconds, std::memory_order_relaxed);
+		return FAppTime::GetDeltaTime();
 	}
 
 	/**
@@ -656,19 +594,9 @@ public:
 	 *
 	 * @return Idle time in seconds.
 	 */
-	FORCEINLINE static double GetIdleTime()
+	static double GetIdleTime()
 	{
-		return IdleTime.load(std::memory_order_relaxed);
-	}
-
-	/**
-	 * Sets idle time in seconds.
-	 *
-	 * @param seconds - Idle time in seconds.
-	 */
-	static void SetIdleTime(double Seconds)
-	{
-		IdleTime.store(Seconds, std::memory_order_relaxed);
+		return FAppTime::GetIdleTime();
 	}
 
 	/**
@@ -676,19 +604,9 @@ public:
 	 *
 	 * @return Overall game time in seconds.
 	 */
-	FORCEINLINE static double GetGameTime()
+	static double GetGameTime()
 	{
-		return GameTime.load(std::memory_order_relaxed);
-	}
-
-	/**
-	 * Sets overall game time in seconds.
-	 *
-	* @param seconds - Overall game time in seconds.
-	 */
-	static void SetGameTime(double Seconds)
-	{
-		GameTime.store(Seconds, std::memory_order_relaxed);
+		return FAppTime::GetGameTime();
 	}
 
 	/**
@@ -696,19 +614,9 @@ public:
 	 *
 	 * @return Idle time in seconds.
 	 */
-	FORCEINLINE static double GetIdleTimeOvershoot()
+	static double GetIdleTimeOvershoot()
 	{
-		return IdleTimeOvershoot.load(std::memory_order_relaxed);
-	}
-
-	/**
-	 * Sets idle time overshoot in seconds (the time beyond the wait time we requested for the frame). Only valid when IdleTime is > 0.
-	 *
-	 * @param seconds - Idle time in seconds.
-	 */
-	static void SetIdleTimeOvershoot(double Seconds)
-	{
-		IdleTimeOvershoot.store(Seconds, std::memory_order_relaxed);
+		return FAppTime::GetIdleTimeOvershoot();
 	}
 
 	/**
@@ -717,7 +625,10 @@ public:
 	 *
 	 * @return the current timecode.
 	 */
-	static CORE_API FTimecode GetTimecode();
+	static FTimecode GetTimecode()
+	{
+		return FAppTime::GetTimecode();
+	}
 
 	/**
 	 * Get the frame rate of the current frame time.
@@ -725,7 +636,10 @@ public:
 	 *
 	 * @return the current timecode frame rate.
 	 */
-	static CORE_API FFrameRate GetTimecodeFrameRate();
+	static FFrameRate GetTimecodeFrameRate()
+	{
+		return FAppTime::GetTimecodeFrameRate();
+	}
 
 	/**
 	 * Gets a frame number generated by the engine's timecode provider.
@@ -734,21 +648,93 @@ public:
 	 *
 	 * @return the current frame time.
 	 */
-	FORCEINLINE static TOptional<FQualifiedFrameTime> GetCurrentFrameTime()
+	static TOptional<FQualifiedFrameTime> GetCurrentFrameTime()
 	{
-		return CurrentFrameTime;
+		return FAppTime::GetCurrentFrameTime();
 	}
 
 	/**
-	 * Sets the current timecode, and the frame rate to which it's relative.
+	 * Sets time step in seconds if a fixed delta time is wanted.
 	 *
-	 * @param InTimecode - current timecode.
-	 * @param InTimecodeFrameRate - current timecode framerate.
+	 * @param seconds Time step in seconds for fixed delta time.
 	 */
-	UE_DEPRECATED(4.25, "Please use SetQualifiedFrameTime")
-	static void SetTimecodeAndFrameRate(FTimecode InTimecode, FFrameRate InTimecodeFrameRate)
+	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
+	static void SetFixedDeltaTime(double Seconds)
 	{
-		CurrentFrameTime = FQualifiedFrameTime(InTimecode, InTimecodeFrameRate);
+		FAppTime::SetFixedDeltaTime(Seconds);
+	}
+
+	/**
+	 * Enables or disabled usage of fixed time step.
+	 *
+	 * @param whether to use fixed time step or not
+	 */
+	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
+	static void SetUseFixedTimeStep(bool bVal)
+	{
+		FAppTime::SetUseFixedTimeStep(bVal);
+	}
+
+	/**
+	 * Sets current time in seconds.
+	 *
+	 * @param seconds - Time in seconds.
+	 */
+	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
+	static void SetCurrentTime(double Seconds)
+	{
+		FAppTime::SetCurrentTime(Seconds);
+	}
+
+	/** Updates Last time to CurrentTime. */
+	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
+	static void UpdateLastTime()
+	{
+		FAppTime::UpdateLastTime();
+	}
+
+	/**
+	 * Sets time delta in seconds.
+	 *
+	 * @param seconds Time in seconds.
+	 */
+	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
+	static void SetDeltaTime(double Seconds)
+	{
+		FAppTime::SetDeltaTime(Seconds);
+	}
+
+	/**
+	 * Sets idle time in seconds.
+	 *
+	 * @param seconds - Idle time in seconds.
+	 */
+	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
+	static void SetIdleTime(double Seconds)
+	{
+		FAppTime::SetIdleTime(Seconds);
+	}
+
+	/**
+	 * Sets overall game time in seconds.
+	 *
+	 * @param seconds - Overall game time in seconds.
+	 */
+	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
+	static void SetGameTime(double Seconds)
+	{
+		FAppTime::SetGameTime(Seconds);
+	}
+
+	/**
+	 * Sets idle time overshoot in seconds (the time beyond the wait time we requested for the frame). Only valid when IdleTime is > 0.
+	 *
+	 * @param seconds - Idle time in seconds.
+	 */
+	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
+	static void SetIdleTimeOvershoot(double Seconds)
+	{
+		FAppTime::SetIdleTimeOvershoot(Seconds);
 	}
 
 	/**
@@ -756,15 +742,17 @@ public:
 	 *
 	 * @param InFrameTime - current frame time and frame rate.
 	 */
+	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
 	static void SetCurrentFrameTime(FQualifiedFrameTime InFrameTime)
 	{
-		CurrentFrameTime = InFrameTime;
+		FAppTime::SetCurrentFrameTime(InFrameTime);
 	}
 
 	/** Invalidate the current frame time. It will reset the TOptional. */
+	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
 	static void InvalidateCurrentFrameTime()
 	{
-		CurrentFrameTime.Reset();
+		FAppTime::InvalidateCurrentFrameTime();
 	}
 
 	/**
@@ -856,6 +844,9 @@ private:
 	static CORE_API bool bIsDebugGame;
 #endif
 
+	/** Holds the instance identifier. */
+	static CORE_API FGuid InstanceId;
+
 	/** Holds the session identifier. */
 	static CORE_API FGuid SessionId;
 
@@ -876,33 +867,6 @@ private:
 
 	/** Holds a flag Whether we are in benchmark mode or not. */
 	static CORE_API bool bIsBenchmarking;
-
-	/** Holds a flag whether we want to use a fixed time step or not. */
-	static CORE_API bool bUseFixedTimeStep;
-
-	/** Holds time step if a fixed delta time is wanted. */
-	static CORE_API std::atomic<double> FixedDeltaTime;
-
-	/** Holds current time. */
-	static CORE_API std::atomic<double> CurrentTime;
-
-	/** Holds previous value of CurrentTime. */
-	static CORE_API std::atomic<double> LastTime;
-
-	/** Holds current delta time in seconds. */
-	static CORE_API std::atomic<double> DeltaTime;
-
-	/** Holds time we spent sleeping in UpdateTimeAndHandleMaxTickRate() if our frame time was smaller than one allowed by target FPS. */
-	static CORE_API std::atomic<double> IdleTime;
-
-	/** Holds the amount of IdleTime that was LONGER than we tried to sleep. The OS can't sleep the exact amount of time, so this measures that overshoot. */
-	static CORE_API std::atomic<double> IdleTimeOvershoot;
-
-	/** Holds overall game time. */
-	static CORE_API std::atomic<double> GameTime;
-
-	/** Holds the current frame time and framerate. */
-	static CORE_API TOptional<FQualifiedFrameTime> CurrentFrameTime;
 
 	/** Use to affect the app volume when it loses focus */
 	static CORE_API float VolumeMultiplier;

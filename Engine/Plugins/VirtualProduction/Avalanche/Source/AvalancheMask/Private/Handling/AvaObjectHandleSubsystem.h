@@ -61,7 +61,7 @@ public:
 	{
 		if (!InInstance)
 		{
-			UE_LOG(LogAvaMask, Warning, TEXT("Invalid or null instance object provided to MakeHandle"));
+			UE_LOGF(LogAvaMask, Warning, "Invalid or null instance object provided to MakeHandle");
 			return nullptr;
 		}
 

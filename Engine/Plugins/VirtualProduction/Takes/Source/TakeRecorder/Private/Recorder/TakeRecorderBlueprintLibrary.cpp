@@ -3,13 +3,15 @@
 #include "Recorder/TakeRecorderBlueprintLibrary.h"
 #include "Recorder/TakeRecorder.h"
 #include "Recorder/TakeRecorderPanel.h"
-#include "Widgets/STakeRecorderTabContent.h"
 #include "ITakeRecorderModule.h"
 #include "TakeRecorderSettings.h"
 #include "UObject/Package.h"
 
 #include "Modules/ModuleManager.h"
+
+#if WITH_EDITOR
 #include "LevelEditor.h"
+#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderBlueprintLibrary)
 
@@ -78,8 +80,9 @@ FTakeRecorderParameters UTakeRecorderBlueprintLibrary::GetDefaultParameters()
 {
 	FTakeRecorderParameters DefaultParams;
 
-	DefaultParams.User    = GetDefault<UTakeRecorderUserSettings>()->Settings;
-	DefaultParams.Project = GetDefault<UTakeRecorderProjectSettings>()->Settings;
+	DefaultParams.User            = GetDefault<UTakeRecorderUserSettings>()->Settings;
+	DefaultParams.Project         = GetDefault<UTakeRecorderProjectSettings>()->Settings;
+	DefaultParams.HitchProtection = GetDefault<UTakeRecorderProjectSettings>()->HitchProtectionSettings;
 
 	return DefaultParams;
 }
@@ -88,6 +91,7 @@ void UTakeRecorderBlueprintLibrary::SetDefaultParameters(const FTakeRecorderPara
 {
 	GetMutableDefault<UTakeRecorderUserSettings>()->Settings = InDefaultParameters.User;
 	GetMutableDefault<UTakeRecorderProjectSettings>()->Settings = InDefaultParameters.Project;
+	GetMutableDefault<UTakeRecorderProjectSettings>()->HitchProtectionSettings = InDefaultParameters.HitchProtection;
 }
 
 bool UTakeRecorderBlueprintLibrary::IsRecording()
@@ -126,12 +130,14 @@ UTakeRecorderPanel* UTakeRecorderBlueprintLibrary::OpenTakeRecorderPanel()
 		return Existing;
 	}
 
+#if WITH_EDITOR
 	if (!IsRunningGame())
 	{
 		FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
 		LevelEditorModule.GetLevelEditorTabManager()->TryInvokeTab(ITakeRecorderModule::TakeRecorderTabName);
 	}
 	else
+#endif // WITH_EDITOR
 	{
 		FFrame::KismetExecutionMessage(TEXT("The Take Recorder Panel will not open because the game is running."), ELogVerbosity::Log);
 	}

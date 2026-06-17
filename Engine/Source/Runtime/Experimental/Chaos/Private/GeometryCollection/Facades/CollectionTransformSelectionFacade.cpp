@@ -378,7 +378,7 @@ namespace GeometryCollection::Facades
 		InOutSelection = NewSelection;
 	}
 
-	TArray<int32> FCollectionTransformSelectionFacade::SelectRandom(bool bDeterministic, float RandomSeed, float RandomThresholdVal) const
+	TArray<int32> FCollectionTransformSelectionFacade::SelectRandom(bool bDeterministic, int32 RandomSeed, float RandomThresholdVal) const
 	{
 		TArray<int32> OutSelection;
 
@@ -387,7 +387,7 @@ namespace GeometryCollection::Facades
 			const TManagedArray<int32>& Parents = ParentAttribute.Get();
 			const int32 NumTransforms = ParentAttribute.Num();
 
-			FRandomStream Stream((int32)RandomSeed);
+			FRandomStream Stream(RandomSeed);
 
 			for (int32 Idx = 0; Idx < NumTransforms; ++Idx)
 			{
@@ -395,7 +395,7 @@ namespace GeometryCollection::Facades
 				{
 					float RandomVal = (float)Stream.FRandRange(0.f, 1.f);
 
-					if (RandomVal > RandomThresholdVal)
+					if (RandomVal < RandomThresholdVal)
 					{
 						OutSelection.Add(Idx);
 					}
@@ -404,10 +404,41 @@ namespace GeometryCollection::Facades
 				{
 					float RandomVal = FMath::FRandRange(0.f, 1.f);
 
-					if (RandomVal > RandomThresholdVal)
+					if (RandomVal < RandomThresholdVal)
 					{
 						OutSelection.Add(Idx);
 					}
+				}
+			}
+		}
+
+		return OutSelection;
+	}
+
+	TArray<int32> FCollectionTransformSelectionFacade::SelectRandom(const int32 NumElems, const bool bDeterministic, const int32 RandomSeed, const float RandomThresholdVal) const
+	{
+		TArray<int32> OutSelection;
+
+		FRandomStream Stream(RandomSeed);
+
+		for (int32 Idx = 0; Idx < NumElems; ++Idx)
+		{
+			if (bDeterministic)
+			{
+				float RandomVal = (float)Stream.FRandRange(0.f, 1.f);
+
+				if (RandomVal < RandomThresholdVal)
+				{
+					OutSelection.Add(Idx);
+				}
+			}
+			else
+			{
+				float RandomVal = FMath::FRandRange(0.f, 1.f);
+
+				if (RandomVal < RandomThresholdVal)
+				{
+					OutSelection.Add(Idx);
 				}
 			}
 		}
@@ -585,9 +616,9 @@ namespace GeometryCollection::Facades
 		InOutSelection = NewSelection.Array();
 	}
 
-	static void RandomShuffleArray(TArray<int32>& InArray, bool Deterministic, float RandomSeed)
+	static void RandomShuffleArray(TArray<int32>& InArray, bool Deterministic, int32 RandomSeed)
 	{
-		FRandomStream Stream((int32)RandomSeed);
+		FRandomStream Stream(RandomSeed);
 
 		int32 LastIndex = InArray.Num() - 1;
 
@@ -618,9 +649,14 @@ namespace GeometryCollection::Facades
 		}
 	}
 
-	void FCollectionTransformSelectionFacade::SelectByPercentage(TArray<int32>& InOutSelection, int32 InPercentage, bool Deterministic, float RandomSeed)
+	void FCollectionTransformSelectionFacade::SelectByPercentage(TArray<int32>& InOutSelection, int32 InPercentage, bool Deterministic, int32 RandomSeed)
 	{
 		RandomShuffleArray(InOutSelection, Deterministic, RandomSeed);
+
+		if (!FMath::IsWithinInclusive<int32>(InPercentage, 0, 100))
+		{
+			InPercentage = 100;
+		}
 
 		float Percentage = (float)InPercentage * 0.01f;
 		int32 NewNumElements = FMath::RoundToInt32((float)InOutSelection.Num() * Percentage);
@@ -771,6 +807,225 @@ namespace GeometryCollection::Facades
 		return SiblingGroups;
 	}
 
+	/* --------------------------------------------------------------------------------------------------------------------------- */
+
+	void FCollectionTransformSelectionFacade::SelectVerticesInTransformedBox(const FBox& InBox, const FTransform& InBoxTransform, TArray<bool>& OutVertexSelection) const
+	{
+		const FCollectionMeshFacade MeshFacade(ConstCollection);
+		const FCollectionTransformFacade TransformFacade(ConstCollection);
+
+		OutVertexSelection.Reset();
+		if (!MeshFacade.IsValid() || !TransformFacade.IsValid())
+		{
+			return;
+		}
+		const int32 NumVertices = MeshFacade.VertexAttribute.Num();
+		OutVertexSelection.Reserve(NumVertices);
+
+		const TArray<FTransform> CollectionSpaceTransforms = TransformFacade.ComputeCollectionSpaceTransforms();
+
+		const FVector BoxCenter = InBox.GetCenter();
+		const FVector BoxExtentsScaled = InBox.GetExtent() * InBoxTransform.GetScale3D();
+		const FBox ScaledBoxCenterAtZero(-BoxExtentsScaled, BoxExtentsScaled);
+
+		for (int32 VertexIdx = 0; VertexIdx < NumVertices; ++VertexIdx)
+		{
+			const int32 TransformIdx = MeshFacade.BoneMapAttribute.IsValidIndex(VertexIdx) ? MeshFacade.BoneMapAttribute[VertexIdx] : INDEX_NONE;
+
+			bool bIsSelected = false;
+			if (CollectionSpaceTransforms.IsValidIndex(TransformIdx))
+			{
+				const FVector VertexInBoneSpace = FVector(MeshFacade.VertexAttribute[VertexIdx]);
+				const FVector VertexInCollectionSpace = CollectionSpaceTransforms[TransformIdx].TransformPosition(VertexInBoneSpace);
+				const FVector VertexInBoxSpace = InBoxTransform.InverseTransformPositionNoScale(VertexInCollectionSpace - BoxCenter);
+
+				bIsSelected = ScaledBoxCenterAtZero.IsInside(VertexInBoxSpace);
+			}
+			OutVertexSelection.Add(bIsSelected);
+		}
+	}
+	
+	/* --------------------------------------------------------------------------------------------------------------------------- */
+
+	void FCollectionTransformSelectionFacade::SelectVerticesInTransformedBox(const FBox& InBox, const FTransform& InBoxTransform, TBitArray<>& OutVertexSelection) const
+	{
+		const FCollectionMeshFacade MeshFacade(ConstCollection);
+		const FCollectionTransformFacade TransformFacade(ConstCollection);
+
+		OutVertexSelection.Reset();
+		if (!MeshFacade.IsValid() || !TransformFacade.IsValid())
+		{
+			return;
+		}
+		const int32 NumVertices = MeshFacade.VertexAttribute.Num();
+		OutVertexSelection.Reserve(NumVertices);
+		OutVertexSelection.SetNum(NumVertices, false);
+
+		const TArray<FTransform> CollectionSpaceTransforms = TransformFacade.ComputeCollectionSpaceTransforms();
+
+		const FVector BoxCenter = InBox.GetCenter();
+		const FVector BoxExtentsScaled = InBox.GetExtent() * InBoxTransform.GetScale3D();
+		const FBox ScaledBoxCenterAtZero(-BoxExtentsScaled, BoxExtentsScaled);
+
+		for (int32 VertexIdx = 0; VertexIdx < NumVertices; ++VertexIdx)
+		{
+			const int32 TransformIdx = MeshFacade.BoneMapAttribute.IsValidIndex(VertexIdx) ? MeshFacade.BoneMapAttribute[VertexIdx] : INDEX_NONE;
+
+			bool bIsSelected = false;
+			if (CollectionSpaceTransforms.IsValidIndex(TransformIdx))
+			{
+				const FVector VertexInBoneSpace = FVector(MeshFacade.VertexAttribute[VertexIdx]);
+				const FVector VertexInCollectionSpace = CollectionSpaceTransforms[TransformIdx].TransformPosition(VertexInBoneSpace);
+				const FVector VertexInBoxSpace = InBoxTransform.InverseTransformPositionNoScale(VertexInCollectionSpace - BoxCenter);
+
+				bIsSelected = ScaledBoxCenterAtZero.IsInside(VertexInBoxSpace);
+			}
+			OutVertexSelection[VertexIdx] = bIsSelected;
+		}
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------------------- */
+
+	void FCollectionTransformSelectionFacade::SelectVerticesInSphere(const FSphere& InSphere, TArray<bool>& OutVertexSelection) const
+	{
+		const FCollectionMeshFacade MeshFacade(ConstCollection);
+		const FCollectionTransformFacade TransformFacade(ConstCollection);
+
+		OutVertexSelection.Reset();
+		if (!MeshFacade.IsValid() || !TransformFacade.IsValid())
+		{
+			return;
+		}
+		const int32 NumVertices = MeshFacade.VertexAttribute.Num();
+		OutVertexSelection.Reserve(NumVertices);
+
+		const TArray<FTransform> CollectionSpaceTransforms = TransformFacade.ComputeCollectionSpaceTransforms();
+
+		for (int32 VertexIdx = 0; VertexIdx < NumVertices; ++VertexIdx)
+		{
+			const int32 TransformIdx = MeshFacade.BoneMapAttribute.IsValidIndex(VertexIdx) ? MeshFacade.BoneMapAttribute[VertexIdx] : INDEX_NONE;
+
+			bool bIsSelected = false;
+			if (CollectionSpaceTransforms.IsValidIndex(TransformIdx))
+			{
+				const FVector VertexInBoneSpace = FVector(MeshFacade.VertexAttribute[VertexIdx]);
+				const FVector VertexInCollectionSpace = CollectionSpaceTransforms[TransformIdx].TransformPosition(VertexInBoneSpace);
+
+				bIsSelected = InSphere.IsInside(VertexInCollectionSpace);
+			}
+			OutVertexSelection.Add(bIsSelected);
+		}
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------------------- */
+
+	void FCollectionTransformSelectionFacade::SelectVerticesInSphere(const FSphere& InSphere, TBitArray<>& OutVertexSelection) const
+	{
+		const FCollectionMeshFacade MeshFacade(ConstCollection);
+		const FCollectionTransformFacade TransformFacade(ConstCollection);
+
+		OutVertexSelection.Reset();
+		if (!MeshFacade.IsValid() || !TransformFacade.IsValid())
+		{
+			return;
+		}
+		const int32 NumVertices = MeshFacade.VertexAttribute.Num();
+		OutVertexSelection.Reserve(NumVertices);
+		OutVertexSelection.SetNum(NumVertices, false);
+
+		const TArray<FTransform> CollectionSpaceTransforms = TransformFacade.ComputeCollectionSpaceTransforms();
+
+		for (int32 VertexIdx = 0; VertexIdx < NumVertices; ++VertexIdx)
+		{
+			const int32 TransformIdx = MeshFacade.BoneMapAttribute.IsValidIndex(VertexIdx) ? MeshFacade.BoneMapAttribute[VertexIdx] : INDEX_NONE;
+
+			bool bIsSelected = false;
+			if (CollectionSpaceTransforms.IsValidIndex(TransformIdx))
+			{
+				const FVector VertexInBoneSpace = FVector(MeshFacade.VertexAttribute[VertexIdx]);
+				const FVector VertexInCollectionSpace = CollectionSpaceTransforms[TransformIdx].TransformPosition(VertexInBoneSpace);
+
+				bIsSelected = InSphere.IsInside(VertexInCollectionSpace);
+			}
+			OutVertexSelection[VertexIdx] = bIsSelected;
+		}
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------------------- */
+
+	void FCollectionTransformSelectionFacade::SelectVerticesOnPlaneSide(const FPlane& InPlane, bool bUsePositiveSide, TArray<bool>& OutVertexSelection) const
+	{
+		const FCollectionMeshFacade MeshFacade(ConstCollection);
+		const FCollectionTransformFacade TransformFacade(ConstCollection);
+
+		OutVertexSelection.Reset();
+		if (!MeshFacade.IsValid() || !TransformFacade.IsValid())
+		{
+			return;
+		}
+		const int32 NumVertices = MeshFacade.VertexAttribute.Num();
+		OutVertexSelection.Reserve(NumVertices);
+
+		const TArray<FTransform> CollectionSpaceTransforms = TransformFacade.ComputeCollectionSpaceTransforms();
+
+		for (int32 VertexIdx = 0; VertexIdx < NumVertices; ++VertexIdx)
+		{
+			const int32 TransformIdx = MeshFacade.BoneMapAttribute.IsValidIndex(VertexIdx)? MeshFacade.BoneMapAttribute[VertexIdx]: INDEX_NONE;
+
+			bool bIsSelected = false;
+			if (CollectionSpaceTransforms.IsValidIndex(TransformIdx))
+			{
+				const FVector VertexInBoneSpace = FVector(MeshFacade.VertexAttribute[VertexIdx]);
+				const FVector VertexInCollectionSpace = CollectionSpaceTransforms[TransformIdx].TransformPosition(VertexInBoneSpace);
+
+				const double DistanceFromPlane = InPlane.PlaneDot(VertexInCollectionSpace);
+				bIsSelected = bUsePositiveSide
+					? (DistanceFromPlane >= 0)
+					: (DistanceFromPlane <= 0);
+			}
+			OutVertexSelection.Add(bIsSelected);
+		}
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------------------- */
+
+	void FCollectionTransformSelectionFacade::SelectVerticesOnPlaneSide(const FPlane& InPlane, bool bUsePositiveSide, TBitArray<>& OutVertexSelection) const
+	{
+		const FCollectionMeshFacade MeshFacade(ConstCollection);
+		const FCollectionTransformFacade TransformFacade(ConstCollection);
+
+		OutVertexSelection.Reset();
+		if (!MeshFacade.IsValid() || !TransformFacade.IsValid())
+		{
+			return;
+		}
+		const int32 NumVertices = MeshFacade.VertexAttribute.Num();
+		OutVertexSelection.Reserve(NumVertices);
+		OutVertexSelection.SetNum(NumVertices, false);
+
+		const TArray<FTransform> CollectionSpaceTransforms = TransformFacade.ComputeCollectionSpaceTransforms();
+
+		for (int32 VertexIdx = 0; VertexIdx < NumVertices; ++VertexIdx)
+		{
+			const int32 TransformIdx = MeshFacade.BoneMapAttribute.IsValidIndex(VertexIdx) ? MeshFacade.BoneMapAttribute[VertexIdx] : INDEX_NONE;
+
+			bool bIsSelected = false;
+			if (CollectionSpaceTransforms.IsValidIndex(TransformIdx))
+			{
+				const FVector VertexInBoneSpace = FVector(MeshFacade.VertexAttribute[VertexIdx]);
+				const FVector VertexInCollectionSpace = CollectionSpaceTransforms[TransformIdx].TransformPosition(VertexInBoneSpace);
+
+				const double DistanceFromPlane = InPlane.PlaneDot(VertexInCollectionSpace);
+				bIsSelected = bUsePositiveSide
+					? (DistanceFromPlane >= 0)
+					: (DistanceFromPlane <= 0);
+			}
+			OutVertexSelection[VertexIdx] = bIsSelected;
+		}
+	}
+
+	/* --------------------------------------------------------------------------------------------------------------------------- */
+
 	TArray<int32> FCollectionTransformSelectionFacade::SelectVerticesInBox(const FBox& InBox, const FTransform& InBoxTransform, bool bAllVerticesInBox) const
 	{
 		TArray<int32> OutSelection;
@@ -784,6 +1039,8 @@ namespace GeometryCollection::Facades
 
 			for (int32 TransformIdx = 0; TransformIdx < NumTransforms; ++TransformIdx)
 			{
+				const FTransform CollectionSpaceTransform = TransformFacade.ComputeCollectionSpaceTransform(TransformIdx);
+
 				int32 NumVerticesInsideBox = 0;
 
 				const TArrayView<const FVector3f> VertexPositions = MeshFacade.GetVertexPositions(TransformIdx);
@@ -792,10 +1049,9 @@ namespace GeometryCollection::Facades
 					const FVector VertexInBoneSpace(Vertex);
 
 					// Transform from BoneSpace to CollectionSpace
-					const FTransform CollectionSpaceTransform = TransformFacade.ComputeCollectionSpaceTransform(TransformIdx);
 					const FVector VertexInCollectionSpace = CollectionSpaceTransform.TransformPosition(VertexInBoneSpace);
 
-					// Transform with specified transform
+					// Transform in Box space 
 					const FVector VertexInBoxSpace = InBoxTransform.InverseTransformPosition(VertexInCollectionSpace);
 
 					if (!InBox.IsInside(VertexInBoxSpace))
@@ -1311,6 +1567,31 @@ namespace GeometryCollection::Facades
 		return OutSelection;
 	}
 
+	void FCollectionTransformSelectionFacade::GetVertexToFaceIndicesArray(TArray<TArray<int32>>& VertexToFaceIndices) const
+	{
+		if (IndicesAttribute.IsValid())
+		{
+			// Build VertexToFaceIndices inverse lookup
+			const int32 NumFaces = ConstCollection.NumElements(FGeometryCollection::FacesGroup);
+			const int32 NumVertices = ConstCollection.NumElements(FGeometryCollection::VerticesGroup);
+
+			VertexToFaceIndices.Empty();
+			VertexToFaceIndices.SetNum(NumVertices);
+
+			const TManagedArray<FIntVector>& Indices = IndicesAttribute.Get();
+
+			for (int32 FaceIdx = 0; FaceIdx < NumFaces; ++FaceIdx)
+			{
+				if (Indices.IsValidIndex(FaceIdx))
+				{
+					VertexToFaceIndices[Indices[FaceIdx].X].AddUnique(FaceIdx);
+					VertexToFaceIndices[Indices[FaceIdx].Y].AddUnique(FaceIdx);
+					VertexToFaceIndices[Indices[FaceIdx].Z].AddUnique(FaceIdx);
+				}
+			}
+		}
+	}
+
 	TArray<int32> FCollectionTransformSelectionFacade::ConvertTransformSelectionToFaceSelection(const TArray<int32>& InTransformSelection) const
 	{
 		TArray<int32> OutSelection;
@@ -1711,48 +1992,131 @@ namespace GeometryCollection::Facades
 
 	TArray<int32> FCollectionTransformSelectionFacade::ConvertVertexSelectionToCurveSelection(const TArray<int32>& InVertexSelection, bool bAllElementsMustBeSelected) const
 	{
-		TArray<int32> OutSelection;
+		TArray<int32> OutSelectedCurves;
 
 		GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
 		if (CurveFacade.IsValid())
 		{
 			const int32 NumCurves = CurveFacade.GetNumCurves();
-			for (int32 CurveIdx = 0; CurveIdx < NumCurves; ++CurveIdx)
+
+			TBitArray<> SelectedCurves;
+			SelectedCurves.Init(false, NumCurves);
+			const TArray<int32>& CurveIndicesByPoint = CurveFacade.GetPointCurveIndices();
+
+			for (const int32& VertexIndex : InVertexSelection)
 			{
-				const int32 PointIndexStart = CurveIdx == 0 ? 0 :CurveFacade.GetCurvePointOffsets()[CurveIdx-1];
-				const int32 PointIndexEnd = CurveFacade.GetCurvePointOffsets()[CurveIdx];
-
-				const int32 VertexIndexStart = PointIndexStart * 2;
-				const int32 VertexIndexEnd = PointIndexEnd * 2;
-
-				bool bAllIncluded = true;
-				for (int32 VertexIdx = VertexIndexStart; VertexIdx < VertexIndexEnd; ++VertexIdx)
+				// there's two vertices for each point
+				const int32 PointIndex = (VertexIndex >> 1);
+				if (CurveIndicesByPoint.IsValidIndex(PointIndex))
 				{
-					if(InVertexSelection.Contains(VertexIdx))
+					const int32 CurveIndex = CurveIndicesByPoint[PointIndex];
+					if (SelectedCurves.IsValidIndex(CurveIndex) && !SelectedCurves[CurveIndex])
 					{
-						if(!bAllElementsMustBeSelected)
-						{
-							OutSelection.Add(CurveIdx);
-							break;
-						}
-					}
-					else
-					{
-						bAllIncluded = false;
-						if(bAllElementsMustBeSelected)
-						{
-							break;
-						}
+						OutSelectedCurves.Add(CurveIndex);
+						SelectedCurves[CurveIndex] = true;
 					}
 				}
-				if(bAllElementsMustBeSelected && bAllIncluded)
+			}
+
+			// let's filter the selected curves further with a more expensive check if needed
+			if (bAllElementsMustBeSelected)
+			{
+				// Convert vertex index array into an O(1) addressable storage
+				TBitArray<> SelectedVertices;
+				SelectedVertices.Init(false, CurveFacade.GetPointRestOrientations().Num() * 2);
+				for (const int32& VertexIndex : InVertexSelection)
 				{
-					OutSelection.Add(CurveIdx);
+					if (SelectedVertices.IsValidIndex(VertexIndex))
+					{
+						SelectedVertices[VertexIndex] = true;
+					}
+				}
+
+				TArray<int32> PotentiallySelectedCurves = MoveTemp(OutSelectedCurves);
+				OutSelectedCurves.Reserve(PotentiallySelectedCurves.Num());
+				for (int32 CurveIdx : PotentiallySelectedCurves)
+				{
+					const int32 PointIndexStart = CurveIdx == 0 ? 0 : CurveFacade.GetCurvePointOffsets()[CurveIdx - 1];
+					const int32 PointIndexEnd = CurveFacade.GetCurvePointOffsets()[CurveIdx];
+
+					const int32 VertexIndexStart = PointIndexStart * 2;
+					const int32 VertexIndexEnd = PointIndexEnd * 2;
+
+					bool bAllIncluded = true;
+					for (int32 VertexIdx = VertexIndexStart; VertexIdx < VertexIndexEnd; ++VertexIdx)
+					{
+						if (SelectedVertices.IsValidIndex(VertexIdx))
+						{
+							if (!SelectedVertices[VertexIdx])
+							{
+								bAllIncluded = false;
+								break;
+							}
+						}
+					}
+					if (bAllIncluded)
+					{
+						OutSelectedCurves.Add(CurveIdx);
+					}
 				}
 			}
 		}
+		return OutSelectedCurves;
+	}
 
-		return OutSelection;
+	void FCollectionTransformSelectionFacade::ConvertVertexSelectionToCurveSelection(const TBitArray<>& InVertexSelection, bool bAllElementsMustBeSelected, TBitArray<>& OutCurveSelection) const
+	{
+		GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(ConstCollection);
+		if (CurveFacade.IsValid())
+		{
+			const int32 NumCurves = CurveFacade.GetNumCurves();
+			OutCurveSelection.Init(false, NumCurves);
+
+			const TArray<int32>& CurveIndicesByPoint = CurveFacade.GetPointCurveIndices();
+
+			const int32 NumVertices = InVertexSelection.Num();
+			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+			{
+				if (InVertexSelection[VertexIndex])
+				{
+					// there's two vertices for each point
+					const int32 PointIndex = (VertexIndex >> 1);
+					if (CurveIndicesByPoint.IsValidIndex(PointIndex))
+					{
+						const int32 CurveIndex = CurveIndicesByPoint[PointIndex];
+						if (OutCurveSelection.IsValidIndex(CurveIndex) && !OutCurveSelection[CurveIndex])
+						{
+							OutCurveSelection[CurveIndex] = true;
+						}
+					}
+				}
+			}
+
+			// let's filter the selected curves further with a more expensive check if needed
+			if (bAllElementsMustBeSelected)
+			{
+				for (int32 CurveIdx = 0; CurveIdx < NumCurves; ++CurveIdx)
+				{
+					const int32 PointIndexStart = CurveIdx == 0 ? 0 : CurveFacade.GetCurvePointOffsets()[CurveIdx - 1];
+					const int32 PointIndexEnd = CurveFacade.GetCurvePointOffsets()[CurveIdx];
+
+					const int32 VertexIndexStart = PointIndexStart * 2;
+					const int32 VertexIndexEnd = PointIndexEnd * 2;
+
+					for (int32 VertexIdx = VertexIndexStart; VertexIdx < VertexIndexEnd; ++VertexIdx)
+					{
+						if (InVertexSelection.IsValidIndex(VertexIdx))
+						{
+							if (!InVertexSelection[VertexIdx])
+							{
+								OutCurveSelection[CurveIdx] = false;
+								break;
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 
 	TArray<int32> FCollectionTransformSelectionFacade::ConvertCurveSelectionToVertexSelection(const TArray<int32>& InCurveSelection) const

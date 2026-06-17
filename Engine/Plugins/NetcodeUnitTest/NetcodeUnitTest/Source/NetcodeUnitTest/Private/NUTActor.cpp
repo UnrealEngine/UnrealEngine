@@ -102,7 +102,7 @@ bool ANUTActor::NotifyControlMessage(UNetConnection* Connection, uint8 MessageTy
 			// Console command
 			if (CmdType == ENUTControlCommand::Command_NoResult || CmdType == ENUTControlCommand::Command_SendResult)
 			{
-				UE_LOG(LogUnitTest, Log, TEXT("NMT_NUTControl: Executing command: %s"), *Command);
+				UE_LOGF(LogUnitTest, Log, "NMT_NUTControl: Executing command: %ls", *Command);
 
 				FStringOutputDevice CmdResult;
 				CmdResult.SetAutoEmitLineTerminator(true);
@@ -111,7 +111,7 @@ bool ANUTActor::NotifyControlMessage(UNetConnection* Connection, uint8 MessageTy
 
 				bCmdSuccess = GEngine->Exec(GetWorld(), *Command, CmdResult);
 
-				UE_LOG(LogUnitTest, Log, TEXT("NMT_NUTControl: Command result: %s"), *CmdResult);
+				UE_LOGF(LogUnitTest, Log, "NMT_NUTControl: Command result: %ls", *CmdResult);
 
 
 				bool bSendResult = CmdType == ENUTControlCommand::Command_SendResult;
@@ -131,12 +131,12 @@ bool ANUTActor::NotifyControlMessage(UNetConnection* Connection, uint8 MessageTy
 
 				if (bCmdSuccess)
 				{
-					UE_LOG(LogUnitTest, Log, TEXT("NMT_NUTControl: Got command result:"));
-					UE_LOG(LogUnitTest, Log, TEXT("%s"), *Command);
+					UE_LOGF(LogUnitTest, Log, "NMT_NUTControl: Got command result:");
+					UE_LOGF(LogUnitTest, Log, "%ls", *Command);
 				}
 				else
 				{
-					UE_LOG(LogUnitTest, Log, TEXT("NMT_NUTControl: Failed to execute command"));
+					UE_LOGF(LogUnitTest, Log, "NMT_NUTControl: Failed to execute command");
 				}
 			}
 			// Ping request
@@ -190,11 +190,11 @@ bool ANUTActor::NotifyControlMessage(UNetConnection* Connection, uint8 MessageTy
 
 					if (NewActor != nullptr)
 					{
-						UE_LOG(LogUnitTest, Log, TEXT("Successfully summoned actor of class '%s'"), *SpawnClassName);
+						UE_LOGF(LogUnitTest, Log, "Successfully summoned actor of class '%ls'", *SpawnClassName);
 
 						if (bForceBeginPlay && !NewActor->HasActorBegunPlay())
 						{
-							UE_LOG(LogUnitTest, Log, TEXT("Forcing call to 'BeginPlay' on newly spawned actor."));
+							UE_LOGF(LogUnitTest, Log, "Forcing call to 'BeginPlay' on newly spawned actor.");
 
 							NewActor->DispatchBeginPlay();
 						}
@@ -212,7 +212,7 @@ bool ANUTActor::NotifyControlMessage(UNetConnection* Connection, uint8 MessageTy
 							}
 							else
 							{
-								UE_LOG(LogUnitTest, Log, TEXT("WARNING: Failed to find 'LocalPlayerOwner'. Unit test broken."));
+								UE_LOGF(LogUnitTest, Log, "WARNING: Failed to find 'LocalPlayerOwner'. Unit test broken.");
 							}
 
 							// Also hack-disable ticking, so that the replicator doesn't spawn a second replicator
@@ -221,19 +221,19 @@ bool ANUTActor::NotifyControlMessage(UNetConnection* Connection, uint8 MessageTy
 					}
 					else
 					{
-						UE_LOG(LogUnitTest, Log, TEXT("SpawnActor failed for class '%s'"), *Command);
+						UE_LOGF(LogUnitTest, Log, "SpawnActor failed for class '%ls'", *Command);
 					}
 				}
 				else
 				{
-					UE_LOG(LogUnitTest, Log, TEXT("Could not find actor class '%s'"), *Command);
+					UE_LOGF(LogUnitTest, Log, "Could not find actor class '%ls'", *Command);
 				}
 			}
 			// Suspend the game, until a resume request is received (used for giving time, to attach a debugger)
 			else if (CmdType == ENUTControlCommand::SuspendProcess)
 			{
 #if PLATFORM_WINDOWS
-				UE_LOG(LogUnitTest, Log, TEXT("Suspend start."));
+				UE_LOGF(LogUnitTest, Log, "Suspend start.");
 
 
 				// Setup a named pipe, to monitor for the resume request
@@ -245,12 +245,12 @@ bool ANUTActor::NotifyControlMessage(UNetConnection* Connection, uint8 MessageTy
 				{
 					if (!ResumePipe.OpenConnection())
 					{
-						UE_LOG(LogUnitTest, Log, TEXT("WARNING: Failed to open pipe connection."));
+						UE_LOGF(LogUnitTest, Log, "WARNING: Failed to open pipe connection.");
 					}
 				}
 				else
 				{
-					UE_LOG(LogUnitTest, Log, TEXT("WARNING: Failed to create resume pipe."));
+					UE_LOGF(LogUnitTest, Log, "WARNING: Failed to create resume pipe.");
 				}
 
 
@@ -264,7 +264,7 @@ bool ANUTActor::NotifyControlMessage(UNetConnection* Connection, uint8 MessageTy
 
 						if (ResumePipe.ReadInt32(ResumeVal) && !!ResumeVal)
 						{
-							UE_LOG(LogUnitTest, Log, TEXT("Got resume request."));
+							UE_LOGF(LogUnitTest, Log, "Got resume request.");
 							break;
 						}
 					}
@@ -276,9 +276,9 @@ bool ANUTActor::NotifyControlMessage(UNetConnection* Connection, uint8 MessageTy
 
 				ResumePipe.Destroy();
 
-				UE_LOG(LogUnitTest, Log, TEXT("Suspend end."));
+				UE_LOGF(LogUnitTest, Log, "Suspend end.");
 #else
-				UE_LOG(LogUnitTest, Log, TEXT("Suspend/Resume is only supported in Windows."));
+				UE_LOGF(LogUnitTest, Log, "Suspend/Resume is only supported in Windows.");
 #endif
 			}
 		}
@@ -376,7 +376,7 @@ void ANUTActor::Tick(float DeltaSeconds)
 			{
 				HookNetDriver(BeaconDriver);
 
-				UE_LOG(LogUnitTest, Log, TEXT("Hooked beacon net driver"));
+				UE_LOGF(LogUnitTest, Log, "Hooked beacon net driver");
 
 
 				// Also switch over replication to the beacon net driver
@@ -429,7 +429,7 @@ void ANUTActor::UpdateOwner()
 
 			if (PC != NULL && PC != GetOwner() && Cast<UNetConnection>(PC->Player) != NULL)
 			{
-				UE_LOG(LogUnitTest, Log, TEXT("Setting NUTActor owner to: %s (%s)"), *PC->GetName(),
+				UE_LOGF(LogUnitTest, Log, "Setting NUTActor owner to: %ls (%ls)", *PC->GetName(),
 					*GameState->PlayerArray[i]->GetPlayerName());
 
 				// Reset LastAliveTime, to give client a chance to send initial 'alive' RPC
@@ -458,7 +458,7 @@ void ANUTActor::HookNetDriver(UNetDriver* TargetNetDriver)
 
 		if (FParse::Value(FCommandLine::Get(), TEXT("NUTConnectionTimeout="), CustomTimeout))
 		{
-			UE_LOG(LogUnitTest, Log, TEXT("Setting %s InitialConnectTimeout/ConnectionTimeout to '%i'"), *TargetNetDriver->GetFullName(),
+			UE_LOGF(LogUnitTest, Log, "Setting %ls InitialConnectTimeout/ConnectionTimeout to '%i'", *TargetNetDriver->GetFullName(),
 					CustomTimeout);
 
 			TargetNetDriver->InitialConnectTimeout = static_cast<float>(CustomTimeout);
@@ -496,7 +496,7 @@ bool ANUTActor::ServerAdmin_Validate(const FString& Command)
 
 void ANUTActor::ServerAdmin_Implementation(const FString& Command)
 {
-	UE_LOG(LogUnitTest, Log, TEXT("Executing command: %s"), *Command);
+	UE_LOGF(LogUnitTest, Log, "Executing command: %ls", *Command);
 
 	GEngine->Exec(GetWorld(), *Command);
 }
@@ -508,7 +508,7 @@ void ANUTActor::UnitSeamlessTravel(FString Dest/*=TEXT(" ")*/)
 
 	if (GameMode != NULL)
 	{
-		UE_LOG(LogUnitTest, Log, TEXT("Executing seamless travel"));
+		UE_LOGF(LogUnitTest, Log, "Executing seamless travel");
 
 		bool bOldUseSeamlessTravel = GameMode->bUseSeamlessTravel;
 		GameMode->bUseSeamlessTravel = true;
@@ -532,7 +532,7 @@ void ANUTActor::UnitTravel(FString Dest/*=TEXT(" ")*/)
 
 	if (GameMode != NULL)
 	{
-		UE_LOG(LogUnitTest, Log, TEXT("Executing normal travel"));
+		UE_LOGF(LogUnitTest, Log, "Executing normal travel");
 
 		bool bOldUseSeamlessTravel = GameMode->bUseSeamlessTravel;
 		GameMode->bUseSeamlessTravel = false;
@@ -560,12 +560,12 @@ void ANUTActor::NetFlush()
 
 		if (ServerConn != nullptr)
 		{
-			UE_LOG(LogUnitTest, Log, TEXT("Flushing ServerConnection"));
+			UE_LOGF(LogUnitTest, Log, "Flushing ServerConnection");
 			ServerConn->FlushNet();
 		}
 		else
 		{
-			UE_LOG(LogUnitTest, Log, TEXT("Flushing ClientConnections"));
+			UE_LOGF(LogUnitTest, Log, "Flushing ClientConnections");
 
 			for (UNetConnection* CurConn : CurNetDriver->ClientConnections)
 			{
@@ -578,13 +578,13 @@ void ANUTActor::Wait(uint16 Seconds)
 {
 	if (Seconds > 0)
 	{
-		UE_LOG(LogUnitTest, Log, TEXT("Sleeping for '%i' seconds"), Seconds);
+		UE_LOGF(LogUnitTest, Log, "Sleeping for '%i' seconds", Seconds);
 
 		FPlatformProcess::Sleep(Seconds);
 	}
 	else
 	{
-		UE_LOG(LogUnitTest, Log, TEXT("Bad 'Wait' command value '%i'"), Seconds);
+		UE_LOGF(LogUnitTest, Log, "Bad 'Wait' command value '%i'", Seconds);
 	}
 }
 
@@ -606,7 +606,7 @@ bool ANUTActor::ServerReceiveText_Validate(const FText& InText)
 
 void ANUTActor::ServerReceiveText_Implementation(const FText& InText)
 {
-	UE_LOG(LogUnitTest, Log, TEXT("ServerReceiveText: InText: %s"), *InText.ToString());
+	UE_LOGF(LogUnitTest, Log, "ServerReceiveText: InText: %ls", *InText.ToString());
 }
 
 bool ANUTActor::ServerClientPing_Validate()
@@ -656,7 +656,7 @@ void ANUTActor::NetMulticastPing_Implementation()
 
 	if (CurWorld->GetNetMode() == NM_Client && !NUTNet::IsUnitTestWorld(CurWorld))
 	{
-		UE_LOG(LogUnitTest, Log, TEXT("Unit Test Client Ping."));
+		UE_LOGF(LogUnitTest, Log, "Unit Test Client Ping.");
 	}
 }
 
@@ -692,22 +692,22 @@ void ANUTActor::ExecuteOnServer(UObject* InTargetObj, FString InTargetFunc)
 				}
 				else
 				{
-					UE_LOG(LogUnitTest, Log, TEXT("ExecuteOnServer: Only static functions can be passed to the server."));
+					UE_LOGF(LogUnitTest, Log, "ExecuteOnServer: Only static functions can be passed to the server.");
 				}
 			}
 			else
 			{
-				UE_LOG(LogUnitTest, Log, TEXT("ExecuteOnServer: Could not locate InTarget function."));
+				UE_LOGF(LogUnitTest, Log, "ExecuteOnServer: Could not locate InTarget function.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogUnitTest, Log, TEXT("ExecuteOnServer: Target functions must be prefixed 'UnitTestServer_FuncName'"));
+			UE_LOGF(LogUnitTest, Log, "ExecuteOnServer: Target functions must be prefixed 'UnitTestServer_FuncName'");
 		}
 	}
 	else
 	{
-		UE_LOG(LogUnitTest, Log, TEXT("ExecuteOnServer: Target not specified"));
+		UE_LOGF(LogUnitTest, Log, "ExecuteOnServer: Target not specified");
 	}
 }
 
@@ -728,13 +728,13 @@ void ANUTActor::ServerExecute_Implementation(const FString& InDelegate)
 
 	if (TempDelegate.IsBound())
 	{
-		UE_LOG(LogUnitTest, Log, TEXT("Executing serverside unit test function '%s::%s'"),
+		UE_LOGF(LogUnitTest, Log, "Executing serverside unit test function '%ls::%ls'",
 				*TempDelegate.GetUObject()->GetClass()->GetName(), *TempDelegate.GetFunctionName().ToString());
 
 		TempDelegate.Execute(this);
 	}
 	else
 	{
-		UE_LOG(LogUnitTest, Log, TEXT("ServerExecute: Failed to find function '%s'"), InDelText);
+		UE_LOGF(LogUnitTest, Log, "ServerExecute: Failed to find function '%ls'", InDelText);
 	}
 }

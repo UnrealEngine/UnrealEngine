@@ -41,7 +41,7 @@ class SNetEventTableRowToolTip : public IToolTip
 {
 public:
 	SNetEventTableRowToolTip(const TSharedPtr<FNetEventNode> InTreeNodePtr) : TreeNodePtr(InTreeNodePtr) {}
-	virtual ~SNetEventTableRowToolTip() { }
+	virtual ~SNetEventTableRowToolTip() = default;
 
 	virtual TSharedRef<class SWidget> AsWidget()
 	{

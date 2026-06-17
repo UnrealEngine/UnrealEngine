@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelEditorSubsystem.h"
+#include "EditorActorFolders.h"
 
 #include "Editor.h"
 #include "Editor/UnrealEdEngine.h"
@@ -341,6 +342,70 @@ bool ULevelEditorSubsystem::GetAllowsCinematicControl(FName ViewportConfigKey)
 	return false;
 }
 
+bool ULevelEditorSubsystem::GetLevelViewportCameraInfo(FVector& CameraLocation, FRotator& CameraRotation, FName ViewportConfigKey)
+{
+	CameraLocation = FVector::ZeroVector;
+	CameraRotation = FRotator::ZeroRotator;
+	
+	TSharedPtr<SLevelViewport> LevelViewport = InternalEditorLevelLibrary::GetLevelViewport(ViewportConfigKey);
+	if (LevelViewport.IsValid())
+	{
+		FLevelEditorViewportClient* LevelVC = &LevelViewport->GetLevelViewportClient();
+		if (LevelVC)
+		{
+			CameraLocation = LevelVC->GetViewLocation();
+			CameraRotation = LevelVC->GetViewRotation();
+			return true;
+		}
+	}
+	return false;
+}
+
+void ULevelEditorSubsystem::SetLevelViewportCameraInfo(FVector CameraLocation, FRotator CameraRotation, FName ViewportConfigKey)
+{
+	TSharedPtr<SLevelViewport> LevelViewport = InternalEditorLevelLibrary::GetLevelViewport(ViewportConfigKey);
+	if (LevelViewport.IsValid())
+	{
+		FLevelEditorViewportClient* LevelVC = &LevelViewport->GetLevelViewportClient();
+		if (LevelVC)
+		{
+			LevelVC->SetViewLocationForOrbiting(CameraLocation);
+			LevelVC->SetViewLocation(CameraLocation);
+			LevelVC->SetViewRotation(CameraRotation);
+		}
+	}
+}
+
+bool ULevelEditorSubsystem::GetLevelViewportFOV(float& FOV, FName ViewportConfigKey)
+{
+	FOV = 0.f;
+	TSharedPtr<SLevelViewport> LevelViewport = InternalEditorLevelLibrary::GetLevelViewport(ViewportConfigKey);
+	if (LevelViewport.IsValid())
+	{
+		FLevelEditorViewportClient* LevelVC = &LevelViewport->GetLevelViewportClient();
+		if (LevelVC)
+		{
+			FOV = LevelVC->ViewFOV;
+			return true;
+		}
+	}
+	
+	return false;
+}
+
+void ULevelEditorSubsystem::SetLevelViewportFOV(float FOV, FName ViewportConfigKey)
+{
+	TSharedPtr<SLevelViewport> LevelViewport = InternalEditorLevelLibrary::GetLevelViewport(ViewportConfigKey);
+	if (LevelViewport.IsValid())
+	{
+		FLevelEditorViewportClient* LevelVC = &LevelViewport->GetLevelViewportClient();
+		if (LevelVC)
+		{
+			LevelVC->ViewFOV = FMath::Clamp(FOV, 5.f, 170.f);
+		}
+	}
+}
+
 /**
  *
  * Editor Scripting | Level
@@ -367,33 +432,33 @@ bool ULevelEditorSubsystem::NewLevel(const FString& AssetPath, bool bIsPartition
 	FString ObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(AssetPath, FailureReason);
 	if (ObjectPath.IsEmpty())
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("NewLevel. Failed to create the level. %s"), *FailureReason);
+		UE_LOGF(LevelEditorSubsystem, Error, "NewLevel. Failed to create the level. %ls", *FailureReason);
 		return false;
 	}
 
 	if (!EditorScriptingHelpers::IsAValidPathForCreateNewAsset(ObjectPath, FailureReason))
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("NewLevel. Failed to validate the destination. %s"), *FailureReason);
+		UE_LOGF(LevelEditorSubsystem, Error, "NewLevel. Failed to validate the destination. %ls", *FailureReason);
 		return false;
 	}
 
 	if (FPackageName::DoesPackageExist(ObjectPath))
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("NewLevel. Failed to validate the destination '%s'. There's alreay an asset at the destination."), *ObjectPath);
+		UE_LOGF(LevelEditorSubsystem, Error, "NewLevel. Failed to validate the destination '%ls'. There's alreay an asset at the destination.", *ObjectPath);
 		return false;
 	}
 
 	UWorld* World = GEditor->NewMap(bIsPartitionedWorld);
 	if (!World)
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("NewLevel. Failed to create the new level."));
+		UE_LOGF(LevelEditorSubsystem, Error, "NewLevel. Failed to create the new level.");
 		return false;
 	}
 
 	FString DestinationLongPackagePath = FPackageName::ObjectPathToPackageName(ObjectPath);
 	if (!UEditorLoadingAndSavingUtils::SaveMap(World, DestinationLongPackagePath))
 	{
-		UE_LOG(LevelEditorSubsystem, Warning, TEXT("NewLevel. Failed to save the new level."));
+		UE_LOGF(LevelEditorSubsystem, Warning, "NewLevel. Failed to save the new level.");
 		return false;
 	}
 
@@ -420,27 +485,27 @@ bool ULevelEditorSubsystem::NewLevelFromTemplate(const FString& AssetPath, const
 	FString ObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(AssetPath, FailureReason);
 	if (ObjectPath.IsEmpty())
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("NewLevelFromTemplate. Failed to create the level. %s"), *FailureReason);
+		UE_LOGF(LevelEditorSubsystem, Error, "NewLevelFromTemplate. Failed to create the level. %ls", *FailureReason);
 		return false;
 	}
 
 	if (!EditorScriptingHelpers::IsAValidPathForCreateNewAsset(ObjectPath, FailureReason))
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("NewLevelFromTemplate. Failed to validate the destination. %s"), *FailureReason);
+		UE_LOGF(LevelEditorSubsystem, Error, "NewLevelFromTemplate. Failed to validate the destination. %ls", *FailureReason);
 		return false;
 	}
 
 	// DuplicateAsset does it, but failed with a Modal
 	if (FPackageName::DoesPackageExist(ObjectPath))
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("NewLevelFromTemplate. Failed to validate the destination '%s'. There's alreay an asset at the destination."), *ObjectPath);
+		UE_LOGF(LevelEditorSubsystem, Error, "NewLevelFromTemplate. Failed to validate the destination '%ls'. There's alreay an asset at the destination.", *ObjectPath);
 		return false;
 	}
 
 	FString TemplateObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(TemplateAssetPath, FailureReason);
 	if (TemplateObjectPath.IsEmpty())
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("NewLevelFromTemplate. Failed to create the level. %s"), *FailureReason);
+		UE_LOGF(LevelEditorSubsystem, Error, "NewLevelFromTemplate. Failed to create the level. %ls", *FailureReason);
 		return false;
 	}
 
@@ -449,21 +514,21 @@ bool ULevelEditorSubsystem::NewLevelFromTemplate(const FString& AssetPath, const
 	// level load into an untitled package that won't save over the template
 	if (!FEditorFileUtils::LoadMap(*TemplateObjectPath, bLoadAsTemplate))
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("NewLevelFromTemplate. Failed to create the new level from template."));
+		UE_LOGF(LevelEditorSubsystem, Error, "NewLevelFromTemplate. Failed to create the new level from template.");
 		return false;
 	}
 
 	UWorld* World = GEditor->GetEditorWorldContext().World();
 	if (!World)
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("NewLevelFromTemplate. Failed to find the new created world."));
+		UE_LOGF(LevelEditorSubsystem, Error, "NewLevelFromTemplate. Failed to find the new created world.");
 		return false;
 	}
 
 	FString DestinationLongPackagePath = FPackageName::ObjectPathToPackageName(ObjectPath);
 	if (!UEditorLoadingAndSavingUtils::SaveMap(World, DestinationLongPackagePath))
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("NewLevelFromTemplate. Failed to save the new level."));
+		UE_LOGF(LevelEditorSubsystem, Error, "NewLevelFromTemplate. Failed to save the new level.");
 		return false;
 	}
 
@@ -490,7 +555,7 @@ bool ULevelEditorSubsystem::LoadLevel(const FString& AssetPath)
 	FString ObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(AssetPath, FailureReason);
 	if (ObjectPath.IsEmpty())
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("LoadLevel. Failed to load level: %s"), *FailureReason);
+		UE_LOGF(LevelEditorSubsystem, Error, "LoadLevel. Failed to load level: %ls", *FailureReason);
 		return false;
 	}
 
@@ -516,21 +581,21 @@ bool ULevelEditorSubsystem::SaveCurrentLevel()
 	UWorld* World = UnrealEditorSubsystem->GetEditorWorld();
 	if (!World)
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("SaveCurrentLevel. Can't save the current level because there is no world."));
+		UE_LOGF(LevelEditorSubsystem, Error, "SaveCurrentLevel. Can't save the current level because there is no world.");
 		return false;
 	}
 
 	ULevel* Level = World->GetCurrentLevel();
 	if (!Level)
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("SaveCurrentLevel. Can't save the level because there is no current level."));
+		UE_LOGF(LevelEditorSubsystem, Error, "SaveCurrentLevel. Can't save the level because there is no current level.");
 		return false;
 	}
 
 	FString Filename = FEditorFileUtils::GetFilename(Level->OwningWorld);
 	if (Filename.Len() == 0)
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("SaveCurrentLevel. Can't save the level because it doesn't have a filename. Use EditorLoadingAndSavingUtils."));
+		UE_LOGF(LevelEditorSubsystem, Error, "SaveCurrentLevel. Can't save the level because it doesn't have a filename. Use EditorLoadingAndSavingUtils.");
 		return false;
 	}
 
@@ -569,7 +634,7 @@ bool ULevelEditorSubsystem::SaveAllDirtyLevels()
 	UWorld* World = UnrealEditorSubsystem->GetEditorWorld();
 	if (!World)
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("SaveAllDirtyLevels. Can't save the current level because there is no world."));
+		UE_LOGF(LevelEditorSubsystem, Error, "SaveAllDirtyLevels. Can't save the current level because there is no world.");
 		return false;
 	}
 
@@ -585,7 +650,7 @@ bool ULevelEditorSubsystem::SaveAllDirtyLevels()
 				FString Filename = FEditorFileUtils::GetFilename(Level->OwningWorld);
 				if (Filename.Len() == 0)
 				{
-					UE_LOG(LevelEditorSubsystem, Warning, TEXT("SaveAllDirtyLevels. Can't save the level '%s' because it doesn't have a filename. Use EditorLoadingAndSavingUtils."), *OutermostPackage->GetName());
+					UE_LOGF(LevelEditorSubsystem, Warning, "SaveAllDirtyLevels. Can't save the level '%ls' because it doesn't have a filename. Use EditorLoadingAndSavingUtils.", *OutermostPackage->GetName());
 					continue;
 				}
 
@@ -617,14 +682,14 @@ bool ULevelEditorSubsystem::SaveAllDirtyLevels()
 			bool bSaved = FEditorFileUtils::SaveLevel(Level);
 			if (!bSaved)
 			{
-				UE_LOG(LevelEditorSubsystem, Warning, TEXT("SaveAllDirtyLevels. Can't save the level '%s'."), *World->GetOutermost()->GetName());
+				UE_LOGF(LevelEditorSubsystem, Warning, "SaveAllDirtyLevels. Can't save the level '%ls'.", *World->GetOutermost()->GetName());
 				bAllSaved = false;
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LevelEditorSubsystem, Log, TEXT("SaveAllDirtyLevels. There is no dirty level."));
+		UE_LOGF(LevelEditorSubsystem, Log, "SaveAllDirtyLevels. There is no dirty level.");
 	}
 
 	return bAllSaved;
@@ -641,7 +706,7 @@ bool ULevelEditorSubsystem::SetCurrentLevelByName(FName LevelName)
 
 	if (LevelName == NAME_None)
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("SetCurrentLevel. LevelName is invalid."));
+		UE_LOGF(LevelEditorSubsystem, Error, "SetCurrentLevel. LevelName is invalid.");
 		return false;
 	}
 
@@ -655,7 +720,7 @@ bool ULevelEditorSubsystem::SetCurrentLevelByName(FName LevelName)
 	UWorld* World = UnrealEditorSubsystem->GetEditorWorld();
 	if (!World)
 	{
-		UE_LOG(LevelEditorSubsystem, Warning, TEXT("SetCurrentLevel. Can't set the current level because there is no world."));
+		UE_LOGF(LevelEditorSubsystem, Warning, "SetCurrentLevel. Can't set the current level because there is no world.");
 		return false;
 	}
 
@@ -680,6 +745,39 @@ bool ULevelEditorSubsystem::SetCurrentLevelByName(FName LevelName)
 	return bLevelFound;
 }
 
+bool ULevelEditorSubsystem::DeleteActorFolder(FName FolderPath)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	{
+		return false;
+	}
+
+	UUnrealEditorSubsystem* UnrealEditorSubsystem = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>();
+	if (!UnrealEditorSubsystem)
+	{
+		return false;
+	}
+
+	UWorld* World = UnrealEditorSubsystem->GetEditorWorld();
+	if (!World)
+	{
+		UE_LOGF(LevelEditorSubsystem, Error, "DeleteActorFolder. Can't delete folder because there is no world.");
+		return false;
+	}
+
+	FActorFolders& ActorFolders = FActorFolders::Get();
+	FFolder Folder(FFolder::GetWorldRootFolder(World).GetRootObject(), FolderPath);
+	if (!ActorFolders.ContainsFolder(*World, Folder))
+	{
+		return false;
+	}
+
+	ActorFolders.DeleteFolder(*World, Folder);
+	return true;
+}
+
 ULevel* ULevelEditorSubsystem::GetCurrentLevel()
 {
 	UUnrealEditorSubsystem* UnrealEditorSubsystem = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>();
@@ -693,7 +791,7 @@ ULevel* ULevelEditorSubsystem::GetCurrentLevel()
 
 	if (!World)
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("GetCurrentLevel. Can't Get the current level because there is no world."));
+		UE_LOGF(LevelEditorSubsystem, Error, "GetCurrentLevel. Can't Get the current level because there is no world.");
 		return nullptr;
 	}
 
@@ -726,25 +824,25 @@ bool ULevelEditorSubsystem::BuildLightMaps(ELightingBuildQuality Quality, bool b
 	UWorld* World = UnrealEditorSubsystem->GetEditorWorld();
 	if (!World)
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("BuildLightMaps. Can't build the light maps of the current level because there is no world."));
+		UE_LOGF(LevelEditorSubsystem, Error, "BuildLightMaps. Can't build the light maps of the current level because there is no world.");
 		return false;
 	}
 
 	bool Success = false;
 
 	auto BuildFailedDelegate = [&World, &Success]() {
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("BuildLightMaps. Failed building lighting for %s"), *World->GetOutermost()->GetName());
+		UE_LOGF(LevelEditorSubsystem, Error, "BuildLightMaps. Failed building lighting for %ls", *World->GetOutermost()->GetName());
 		Success = false;
 	};
 	FDelegateHandle BuildFailedDelegateHandle = FEditorDelegates::OnLightingBuildFailed.AddLambda(BuildFailedDelegate);
 
 	auto BuildSucceededDelegate = [&World, &Success]() {
-		UE_LOG(LevelEditorSubsystem, Log, TEXT("BuildLightMaps. Successfully built lighting for %s"), *World->GetOutermost()->GetName());
+		UE_LOGF(LevelEditorSubsystem, Log, "BuildLightMaps. Successfully built lighting for %ls", *World->GetOutermost()->GetName());
 		Success = true;
 	};
 	FDelegateHandle BuildSucceededDelegateHandle = FEditorDelegates::OnLightingBuildSucceeded.AddLambda(BuildSucceededDelegate);
 
-	UE_LOG(LevelEditorSubsystem, Log, TEXT("BuildLightMaps. Start building lighting for %s"), *World->GetOutermost()->GetName());
+	UE_LOGF(LevelEditorSubsystem, Log, "BuildLightMaps. Start building lighting for %ls", *World->GetOutermost()->GetName());
 	GEditor->BuildLighting(LightingOptions);
 	while (GEditor->IsLightingBuildCurrentlyRunning())
 	{

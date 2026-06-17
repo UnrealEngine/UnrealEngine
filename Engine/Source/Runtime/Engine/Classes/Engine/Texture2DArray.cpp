@@ -80,7 +80,7 @@ UTexture2DArray* UTexture2DArray::CreateTransient(int32 InSizeX, int32 InSizeY, 
 	}
 	else
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Invalid parameters specified for UTexture2DArray::CreateTransient()"));
+		UE_LOGF(LogTexture, Warning, "Invalid parameters specified for UTexture2DArray::CreateTransient()");
 	}
 	return NewTexture;
 }
@@ -134,7 +134,7 @@ const FTexturePlatformData* UTexture2DArray::GetPlatformData() const
 	if (PrivatePlatformData && !PrivatePlatformData->IsAsyncWorkComplete())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UTexture2DArray::GetPlatformDataStall);
-		UE_LOG(LogTexture, Log, TEXT("Call to GetPlatformData() is forcing a wait on data that is not yet ready."));
+		UE_LOGF(LogTexture, Log, "Call to GetPlatformData() is forcing a wait on data that is not yet ready.");
 
 		FText Msg = FText::Format(LOCTEXT("WaitOnTextureCompilation", "Waiting on texture compilation {0} ..."), FText::FromString(GetName()));
 		FScopedSlowTask Progress(1.f, Msg, true);
@@ -189,11 +189,11 @@ FTextureResource* UTexture2DArray::CreateResource()
 #endif
 	else if (GetNumMips() == 0)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("%s contains no miplevels! Please delete."), *GetFullName());
+		UE_LOGF(LogTexture, Warning, "%ls contains no miplevels! Please delete.", *GetFullName());
 	}
 	else if (!FormatInfo.Supported)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("%s cannot be created, rhi does not support format %s."), *GetFullName(), FormatInfo.Name);
+		UE_LOGF(LogTexture, Warning, "%ls cannot be created, rhi does not support format %ls.", *GetFullName(), FormatInfo.Name);
 	}
 	return nullptr;
 }
@@ -416,17 +416,17 @@ ENGINE_API bool UTexture2DArray::UpdateSourceFromSourceTextures(bool bCreatingNe
 
 		if (bMismatchedSize)
 		{
-			UE_LOG(LogTexture, Log, TEXT("Mismatched sizes of the source textures, resizing all the array elements to %dx%d%s ..."),
+			UE_LOGF(LogTexture, Log, "Mismatched sizes of the source textures, resizing all the array elements to %dx%d%ls ...",
 				SizeX, SizeY, bMismatchedAspectRatio ? TEXT(" (this will also affect aspect ratio of some source textures)") : TEXT(""));
 		}
 
 		if (bMismatchedGammaSpace)
 		{
-			UE_LOG(LogTexture, Log, TEXT("Mismatched source gamma spaces, converting all to RGBA32F/Linear ..."));
+			UE_LOGF(LogTexture, Log, "Mismatched source gamma spaces, converting all to RGBA32F/Linear ...");
 		}
 		else if (bMismatchedFormats)
 		{
-			UE_LOG(LogTexture, Log, TEXT("Mismatched source pixel formats, converting all to %s/%s ..."),
+			UE_LOGF(LogTexture, Log, "Mismatched source pixel formats, converting all to %ls/%ls ...",
 				ERawImageFormat::GetName(FImageCoreUtils::ConvertToRawImageFormat(Format)), bSRGB ? TEXT("sRGB") : TEXT("Linear"));
 		}
 
@@ -615,7 +615,7 @@ ENGINE_API void UTexture2DArray::PostEditChangeProperty(FPropertyChangedEvent & 
 			UTexture2D * SourceTexture = SourceTextures[i];
 			if (SourceTexture && !SourceTexture->Source.IsValid())
 			{
-				UE_LOG(LogTexture, Warning, TEXT("Texture has no Source, cannot be used [%s]"), *SourceTexture->GetFullName());
+				UE_LOGF(LogTexture, Warning, "Texture has no Source, cannot be used [%ls]", *SourceTexture->GetFullName());
 				SourceTextures[i] = nullptr;
 			}
 		}		

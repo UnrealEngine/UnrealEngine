@@ -194,7 +194,7 @@ namespace DatasmithSceneElementUtil
 		TSharedPtr<FExternalSource> ExternalSource = IExternalSourceModule::GetOrCreateExternalSource(FSourceUri::FromFilePath(PlmXmlFileName));
 		if (!ExternalSource)
 		{
-			UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith import error: cannot resolve the external source from Source file or URI. Abort import"));
+			UE_LOGF(LogDatasmithImport, Warning, "Datasmith import error: cannot resolve the external source from Source file or URI. Abort import");
 			return false;
 		}
 
@@ -205,7 +205,7 @@ namespace DatasmithSceneElementUtil
 		const TCHAR* OutFailureReason = TEXT("");
 		if (!DatasmithBlueprintLibraryImpl::ValidatePackage(DestinationFolder, DestinationPackage, OutFailureReason))
 		{
-			UE_LOG(LogDatasmithImport, Error, TEXT("Invalid Destination '%s': %s"), *DestinationFolder, OutFailureReason);
+			UE_LOGF(LogDatasmithImport, Error, "Invalid Destination '%ls': %ls", *DestinationFolder, OutFailureReason);
 			return false;
 		}
 
@@ -260,7 +260,7 @@ namespace DatasmithSceneElementUtil
 		const TCHAR* OutFailureReason = TEXT("");
 		if (!DatasmithBlueprintLibraryImpl::ValidatePackage(DestinationFolder, DestinationPackage, OutFailureReason))
 		{
-			UE_LOG(LogDatasmithImport, Error, TEXT("Invalid Destination '%s': %s"), *DestinationFolder, OutFailureReason);
+			UE_LOGF(LogDatasmithImport, Error, "Invalid Destination '%ls': %ls", *DestinationFolder, OutFailureReason);
 			return Result;
 		}
 
@@ -563,7 +563,7 @@ UDatasmithSceneElement* UDatasmithSceneElement::ConstructDatasmithSceneFromSourc
 	TSharedPtr<FExternalSource> ExternalSource = IExternalSourceModule::GetOrCreateExternalSource(SourceUri);
 	if (!ExternalSource)
 	{
-		UE_LOG(LogDatasmithImport, Error, TEXT("Datasmith import error: source uri could not be resolved to an external source. Abort import."));
+		UE_LOGF(LogDatasmithImport, Error, "Datasmith import error: source uri could not be resolved to an external source. Abort import.");
 		return nullptr;
 	}
 
@@ -610,7 +610,7 @@ UDatasmithSceneElement* UDatasmithSceneElement::GetExistingDatasmithScene(const 
 	{
 		if (!SceneAsset->AssetImportData)
 		{
-			UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith ReimportScene error: no import data."));
+			UE_LOGF(LogDatasmithImport, Warning, "Datasmith ReimportScene error: no import data.");
 			return nullptr;
 		}
 
@@ -620,7 +620,7 @@ UDatasmithSceneElement* UDatasmithSceneElement::GetExistingDatasmithScene(const 
 		TSharedPtr<FExternalSource> ExternalSource = IExternalSourceModule::GetOrCreateExternalSource(SourceUri);
 		if (!ExternalSource)
 		{
-			UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith import error: file name could not be resolved to an external source. Abort import."));
+			UE_LOGF(LogDatasmithImport, Warning, "Datasmith import error: file name could not be resolved to an external source. Abort import.");
 			return nullptr;
 		}
 
@@ -654,7 +654,7 @@ bool UDatasmithSceneElement::TranslateScene()
 {
 	if (!ImportContextPtr.IsValid() || !ExternalSourcePtr.IsValid())
 	{
-		UE_LOG(LogDatasmithImport, Error, TEXT("Invalid State. Ensure ConstructDatasmithSceneFromFile has been called."));
+		UE_LOGF(LogDatasmithImport, Error, "Invalid State. Ensure ConstructDatasmithSceneFromFile has been called.");
 		return false;
 	}
 
@@ -668,7 +668,7 @@ bool UDatasmithSceneElement::TranslateScene()
 	}
 	else
 	{
-		UE_LOG(LogDatasmithImport, Error, TEXT("Datasmith import error: Scene translation failure. Abort import."));
+		UE_LOGF(LogDatasmithImport, Error, "Datasmith import error: Scene translation failure. Abort import.");
 		return false;
 	}
 
@@ -689,10 +689,10 @@ FDatasmithImportFactoryCreateFileResult UDatasmithSceneElement::ImportScene(cons
 		}
 		if (FilesNotProcessed.Num() > 0)
 		{
-			UE_LOG(LogDatasmithImport, Warning, TEXT("ImportScene - not all files were imported into the scene(try construct_datasmith_scene_from_file to import each file separately):"));
+			UE_LOGF(LogDatasmithImport, Warning, "ImportScene - not all files were imported into the scene(try construct_datasmith_scene_from_file to import each file separately):");
 			for (FString FileName : FilesNotProcessed)
 			{
-				UE_LOG(LogDatasmithImport, Warning, TEXT("  '%s' wasn't imported"), *FileName);
+				UE_LOGF(LogDatasmithImport, Warning, "  '%ls' wasn't imported", *FileName);
 			}
 		}
 
@@ -701,7 +701,7 @@ FDatasmithImportFactoryCreateFileResult UDatasmithSceneElement::ImportScene(cons
 
 	if (!ImportContextPtr.IsValid() || !ExternalSourcePtr.IsValid())
 	{
-		UE_LOG(LogDatasmithImport, Error, TEXT("Invalid State. Ensure ConstructDatasmithSceneFromFile has been called."));
+		UE_LOGF(LogDatasmithImport, Error, "Invalid State. Ensure ConstructDatasmithSceneFromFile has been called.");
 		return Result;
 	}
 
@@ -709,7 +709,7 @@ FDatasmithImportFactoryCreateFileResult UDatasmithSceneElement::ImportScene(cons
 	const TCHAR* OutFailureReason = TEXT("");
 	if (!DatasmithBlueprintLibraryImpl::ValidatePackage(DestinationFolder, DestinationPackage, OutFailureReason))
 	{
-		UE_LOG(LogDatasmithImport, Error, TEXT("Invalid Destination '%s': %s"), *DestinationFolder, OutFailureReason);
+		UE_LOGF(LogDatasmithImport, Error, "Invalid Destination '%ls': %ls", *DestinationFolder, OutFailureReason);
 		return Result;
 	}
 
@@ -748,7 +748,7 @@ FDatasmithImportFactoryCreateFileResult UDatasmithSceneElement::ReimportScene()
 
 	if (!ImportContextPtr.IsValid() || !ImportContextPtr->Options || !ExternalSourcePtr.IsValid())
 	{
-		UE_LOG(LogDatasmithImport, Error, TEXT("Invalid State. Ensure GetExistingDatasmithScene has been called."));
+		UE_LOGF(LogDatasmithImport, Error, "Invalid State. Ensure GetExistingDatasmithScene has been called.");
 		return Result;
 	}
 
@@ -759,7 +759,7 @@ FDatasmithImportFactoryCreateFileResult UDatasmithSceneElement::ReimportScene()
 	const TCHAR* OutFailureReason = TEXT("");
 	if (!DatasmithBlueprintLibraryImpl::ValidatePackage(ImportPath, DestinationPackage, OutFailureReason))
 	{
-		UE_LOG(LogDatasmithImport, Error, TEXT("Invalid Destination '%s': %s"), *ImportPath, OutFailureReason);
+		UE_LOGF(LogDatasmithImport, Error, "Invalid Destination '%ls': %ls", *ImportPath, OutFailureReason);
 		return Result;
 	}
 
@@ -779,7 +779,7 @@ FDatasmithImportFactoryCreateFileResult UDatasmithSceneElement::ReimportScene()
 	}
 	else
 	{
-		UE_LOG(LogDatasmithImport, Error, TEXT("Datasmith import error: Scene translation failure. Abort import."));
+		UE_LOGF(LogDatasmithImport, Error, "Datasmith import error: Scene translation failure. Abort import.");
 		return Result;
 	}
 
@@ -795,7 +795,7 @@ FDatasmithImportFactoryCreateFileResult UDatasmithSceneElement::ReimportScene()
 	// Copy over the changes the user may have done on the options
 	if (!ImportContext.SceneAsset->AssetImportData)
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith import error: Missing scene asset import data. Abort import."));
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith import error: Missing scene asset import data. Abort import.");
 		return Result;
 	}
 
@@ -922,7 +922,7 @@ void UDatasmithStaticMeshBlueprintLibrary::SetupStaticLighting(const TArray< UOb
 					}
 					else
 					{
-						UE_LOG(LogSetupStaticLighting, Warning, TEXT("Could not complete the static lighting setup for static mesh %s as the generated lightmap UV is set to be in channel #%i while the maximum lightmap channel is %i"), *StaticMesh->GetName(), GeneratedLightmapChannel, Lightmass::MAX_TEXCOORDS);
+						UE_LOGF(LogSetupStaticLighting, Warning, "Could not complete the static lighting setup for static mesh %ls as the generated lightmap UV is set to be in channel #%i while the maximum lightmap channel is %i", *StaticMesh->GetName(), GeneratedLightmapChannel, Lightmass::MAX_TEXCOORDS);
 						break;
 					}
 				}

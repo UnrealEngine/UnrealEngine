@@ -215,7 +215,7 @@ namespace EpicGames.Core
 	sealed class Sha1HashJsonConverter : JsonConverter<Sha1Hash>
 	{
 		/// <inheritdoc/>
-		public override Sha1Hash Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => Sha1Hash.Parse(reader.ValueSpan);
+		public override Sha1Hash Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => Sha1Hash.Parse(reader.GetUtf8String());
 
 		/// <inheritdoc/>
 		public override void Write(Utf8JsonWriter writer, Sha1Hash value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToUtf8String().Span);

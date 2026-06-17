@@ -11,10 +11,6 @@
 #include "Mesh/Structure/GridBase.h"
 #include "Mesh/Structure/ThinZone2D.h"
 
-#ifdef CADKERNEL_DEBUG
-#include "UI/DefineForDebug.h"
-#endif
-
 namespace UE::CADKernel
 {
 	class FTopologicalLoop;
@@ -23,21 +19,9 @@ namespace UE::CADKernel
 	class FThinZone2D;
 	class FThinZone2DFinder;
 
-	struct FThinZoneChronos
-	{
-		FDuration BuildLoopSegmentsTime;
-		FDuration DisplayBoundarySegmentTime;
-		FDuration FindCloseSegmentTime;
-		FDuration LinkCloseSegmentTime;
-		FDuration BuildThinZoneTime;
-	};
-
 	class FThinZone2DFinder
 	{
 		friend class FThinZone2D;
-
-	public:
-		FThinZoneChronos Chronos;
 
 	protected:
 		const FGridBase& Grid;
@@ -105,8 +89,8 @@ namespace UE::CADKernel
 		 * Two adjacent sides can be separated by a small chain of segments slightly too far to another side be considered as thin side. If this kind of chain is find, the three chains are merged.
 		 * E.g. Side(n-1) and Side(n) are close from Side(k)
 		 *                           _
-		 *                          / \ <-- a small chain of segments slightly too far                          / \ 
-		 *                         /   \												                       /   \                 
+		 *                          / \ <-- a small chain of segments slightly too far                          / \
+		 *                         /   \												                       /   \
 		 *    #-------------------#     #-----------------#              ====>		      #-------------------/     \-----------------#
 		 *          Side(n-1)                  Side(n)									                      Side(n)                  
 		 *    #-------------------------------------------#								  #-------------------------------------------#

@@ -20,7 +20,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IObjectModelExtension)
 
-	virtual ~IObjectModelExtension(){}
+	virtual ~IObjectModelExtension()= default;
 
 	virtual void InitializeObject(TWeakObjectPtr<> InWeakObject) = 0;
 	virtual UObject* GetObject() const = 0;

@@ -19,10 +19,6 @@
 #include "LightFunctionAtlas/LightFunctionAtlasCommon.usf"
 #endif
 
-#ifndef ALLOW_LOCAL_LIGHT_DISTANCE_ATTENUATION
-#define ALLOW_LOCAL_LIGHT_DISTANCE_ATTENUATION 0
-#endif
-
 // This Substrate include assumes that if inline shading is required, it needs to 
 // be defined prior to DeferredLightingCommong.ush
 // SubstrateStruct.MaterialTextureArray is only available to translucent materials or global shaders computing contact shadows.
@@ -102,9 +98,13 @@ void GetShadowTermsBase(
 	if (LightData.ShadowedBits)
 	{
 		// Remapping the light attenuation buffer (see ShadowRendering.cpp)
-
-		// LightAttenuation: Light function + per-object shadows in z, per-object SSS shadowing in w, 
-		// Whole scene directional light shadows in x, whole scene directional light SSS shadows in y
+		//
+		// LightAttenuation is decoded unprocessed ShadowMask for this pixel: (GetPerPixelLightAttenuation from GetLightAttenuationFromShadow) 
+		// X - Whole scene directional light shadows
+		// Y - Whole scene directional light SSS shadows
+		// Z - Light function + per-object shadows
+		// W - per-object SSS shadows
+		//
 		// Get static shadowing from the appropriate GBuffer channel
 #if ALLOW_STATIC_LIGHTING
 		half UsesStaticShadowMap = dot(LightData.ShadowMapChannelMask, half4(1, 1, 1, 1));
@@ -122,7 +122,7 @@ void GetShadowTermsBase(
 			//@todo - how to do static shadowing of SSS correctly?
 			OutShadow.TransmissionShadow = LightAttenuation.w * StaticShadowing;
 
-			OutShadow.TransmissionThickness = LightAttenuation.w;
+			OutShadow.TransmittanceOrOpticalThickness = LightAttenuation.w;
 		}
 		else
 		{
@@ -140,7 +140,7 @@ void GetShadowTermsBase(
 			OutShadow.TransmissionShadow *= LightAttenuation.z;
 
 			// Need this min or backscattering will leak when in shadow which cast by non perobject shadow(Only for directional light)
-			OutShadow.TransmissionThickness = min(LightAttenuation.y, LightAttenuation.w);
+			OutShadow.TransmittanceOrOpticalThickness = min(LightAttenuation.y, LightAttenuation.w);
 		}
 	}
 
@@ -258,9 +258,8 @@ float GetLocalLightAttenuation(
 	if (LightData.bInverseSquared)
 	{
 		LightMask = Square( saturate( 1 - Square( DistanceSqr * Square(LightData.InvRadius) ) ) );
-		// This extra attenuation has been added for supporting existing 'legacy' shading model on mobile. 
-		// This is not needed for Substrate which unifies all lighting paths
-		#if SHADING_PATH_MOBILE && (!SUBSTRATE_ENABLED || ALLOW_LOCAL_LIGHT_DISTANCE_ATTENUATION)
+		// This extra attenuation has been added for supporting existing translucent shading model and merged local lights on mobile
+		#if SHADING_PATH_MOBILE && TRANSLUCENCY_SH_LIGHTING
 		if (!LightData.bRectLight)
 		{ 
 			LightMask *= 1.0f / (DistanceSqr + 1.0f);
@@ -347,7 +346,7 @@ FLightAccumulator AccumulateDynamicLighting(
 		FShadowTerms Shadow;
 		Shadow.SurfaceShadow = AmbientOcclusion;
 		Shadow.TransmissionShadow = 1;
-		Shadow.TransmissionThickness = 1;
+		Shadow.TransmittanceOrOpticalThickness = 1;
 		Shadow.HairTransmittance.OpaqueVisibility = 1;
 		const float ContactShadowOpacity = GBuffer.CustomData.a;
 		GetShadowTerms(GBuffer.Depth, GBuffer.PrecomputedShadowFactors, GBuffer.ShadingModelID, ContactShadowOpacity,
@@ -355,49 +354,6 @@ FLightAccumulator AccumulateDynamicLighting(
 		SurfaceShadow = Shadow.SurfaceShadow;
 
 		LightAccumulator.EstimatedCost += 0.3f;		// add the cost of getting the shadow terms
-
-#if SHADING_PATH_MOBILE
-		const bool bNeedsSeparateSubsurfaceLightAccumulation = UseSubsurfaceProfile(GBuffer.ShadingModelID);
-		
-		FDirectLighting Lighting = (FDirectLighting)0;
-
-		half NoL = max(0, dot(GBuffer.WorldNormal, L));
-	#if TRANSLUCENCY_NON_DIRECTIONAL
-		NoL = 1.0f;
-	#endif
-		BRANCH
-		if (LightData.bRectLight)
-		{
-			FRect Rect = GetRect( ToLight, LightData );
-			const FRectTexture SourceTexture = ConvertToRectTexture(LightData);
-
-		#if REFERENCE_QUALITY
-			Lighting = IntegrateBxDF( GBuffer, N, V, Rect, Shadow, SourceTexture, SVPos );
-		#else
-			Lighting = IntegrateBxDF( GBuffer, N, V, Rect, Shadow, SourceTexture);
-		#endif		
-		}
-		else
-		{
-		#if MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
-			FCapsuleLight Capsule = GetCapsule( ToLight, LightData );
-
-			#if REFERENCE_QUALITY
-				Lighting = IntegrateBxDF( GBuffer, N, V, Capsule, Shadow, SVPos );
-			#else
-				Lighting = IntegrateBxDF( GBuffer, N, V, Capsule, Shadow, LightData.bInverseSquared );
-			#endif
-		#else 
-			Lighting = EvaluateBxDF(GBuffer, N, V, L, NoL, Shadow);
-		#endif
-		}
-
-		Lighting.Specular *= LightData.SpecularScale;
-		Lighting.Diffuse *= LightData.DiffuseScale;
-				
-		LightAccumulator_AddSplit( LightAccumulator, Lighting.Diffuse, Lighting.Specular, Lighting.Diffuse, MaskedLightColor * Shadow.SurfaceShadow, bNeedsSeparateSubsurfaceLightAccumulation );
-		LightAccumulator_AddSplit( LightAccumulator, Lighting.Transmission, 0.0f, Lighting.Transmission, MaskedLightColor * Shadow.TransmissionShadow, bNeedsSeparateSubsurfaceLightAccumulation );
-#else // SHADING_PATH_MOBILE
 
 	#if !COMPILER_FXC // Work around "error X3524: duplicate attribute branch" in cases where this branch is constant
 		BRANCH
@@ -451,18 +407,31 @@ FLightAccumulator AccumulateDynamicLighting(
 
 			Lighting.Specular *= LightData.SpecularScale;
 			Lighting.Diffuse  *= LightData.DiffuseScale;
+			Lighting.Transmission *= LightData.DiffuseScale;
 
 		#if USE_LIGHT_FUNCTION_ATLAS
 			MaskedLightColor *= GetLocalLightFunctionCommon(TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex);
 		#endif
 
 			LightAccumulator_AddSplit( LightAccumulator, Lighting.Diffuse, Lighting.Specular, Lighting.Diffuse, MaskedLightColor * Shadow.SurfaceShadow, bNeedsSeparateSubsurfaceLightAccumulation );
-			LightAccumulator_AddSplit( LightAccumulator, Lighting.Transmission, 0.0f, Lighting.Transmission, MaskedLightColor * Shadow.TransmissionShadow, bNeedsSeparateSubsurfaceLightAccumulation );
+			
+			// SubsurfaceProfileBxDF can return non-zero transmission lighting even if this is a specular only pixel so we need to skip tranmission explicitly
+			bool bOutputSpecularOnly = false;
+		#if USE_TRANSMISSION && ALLOW_SSS_MATERIAL_OVERRIDE && ALLOW_SSS_MATERIAL_CHECKERBOARD_OVERRIDE
+			if (View.bSubsurfacePostprocessEnabled > 0 && View.bCheckerboardSubsurfaceProfileRendering > 0 && bNeedsSeparateSubsurfaceLightAccumulation)
+			{
+				bOutputSpecularOnly = !CheckerFromPixelPos(SVPos);
+			}
+		#endif
+
+			if (!bOutputSpecularOnly)
+			{
+				LightAccumulator_AddSplit( LightAccumulator, Lighting.Transmission, 0.0f, Lighting.Transmission, MaskedLightColor * Shadow.TransmissionShadow, bNeedsSeparateSubsurfaceLightAccumulation );
+			}
 
 			LightAccumulator.EstimatedCost += 0.4f;		// add the cost of the lighting computations (should sum up to 1 form one light)
 		#endif
 		}
-#endif // SHADING_PATH_MOBILE
 	}
 	return LightAccumulator;
 }

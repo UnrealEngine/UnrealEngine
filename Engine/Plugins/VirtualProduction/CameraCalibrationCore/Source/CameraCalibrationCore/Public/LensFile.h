@@ -31,6 +31,10 @@ class UTextureRenderTarget2D;
 struct FBaseLensTable;
 struct FDisplacementMapBlendingParams;
 
+#if WITH_EDITORONLY_DATA
+class UAssetImportData;
+#endif
+
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnLensFileModelChanged, const TSubclassOf<ULensModel>&);
 
 

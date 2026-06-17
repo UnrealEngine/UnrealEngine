@@ -12,6 +12,7 @@
 #include "Engine/World.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/Texture2D.h"
+#include "RenderingThread.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LocalFogVolumeComponent)
 
@@ -119,6 +120,7 @@ LFV_BLUEPRINT_SETFUNCTION(float, HeightFogExtinction);
 LFV_BLUEPRINT_SETFUNCTION(float, HeightFogFalloff);
 LFV_BLUEPRINT_SETFUNCTION(float, HeightFogOffset);
 LFV_BLUEPRINT_SETFUNCTION(float, FogPhaseG);
+LFV_BLUEPRINT_SETFUNCTION(float, FogStartDistance);
 LFV_BLUEPRINT_SETFUNCTION_LINEARCOLOR01(FogAlbedo);
 LFV_BLUEPRINT_SETFUNCTION_LINEARCOLOR(FogEmissive);
 

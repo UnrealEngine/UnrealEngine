@@ -16,25 +16,25 @@
 	TSharedPtr<TIElementType> Element = functionName.Pin(); \
 	if (!Element.IsValid()) \
 	{ \
-		UE_LOG(LogDatasmithImport, Error, TEXT("The '%s' Object Element is not valid anymore"), *GetName()); \
+		UE_LOGF(LogDatasmithImport, Error, "The '%ls' Object Element is not valid anymore", *GetName()); \
 		return returnCode; \
 	}
 
 #define DATASMITHOBJECTELEMENT_GETARGUMENT_AND_EARLYREATURN(TIElementType, functionName, returnCode, InArg, TypeForMessage) \
 	if (!InArg) \
 	{ \
-		UE_LOG(LogDatasmithImport, Error, TEXT("Can't remove invalid %s"), TypeForMessage); \
+		UE_LOGF(LogDatasmithImport, Error, "Can't remove invalid %ls", TypeForMessage); \
 		return returnCode; \
 	} \
 	if (!InArg->IsElementValid()) \
 	{ \
-		UE_LOG(LogDatasmithImport, Error, TEXT("The %s is not from this Scene"), TypeForMessage); \
+		UE_LOGF(LogDatasmithImport, Error, "The %ls is not from this Scene", TypeForMessage); \
 		return returnCode; \
 	} \
 	TSharedPtr<TIElementType> ArgElement = InArg->functionName.Pin(); \
 	if (!ArgElement.IsValid()) \
 	{ \
-		UE_LOG(LogDatasmithImport, Error, TEXT("The '%s' Object Element is not valid anymore"), *InArg->GetName()); \
+		UE_LOGF(LogDatasmithImport, Error, "The '%ls' Object Element is not valid anymore", *InArg->GetName()); \
 		return returnCode; \
 	}
 
@@ -400,7 +400,7 @@ FVector UDatasmithMeshActorElement::GetBoundingBoxSize() const
 
 	if (!bFound)
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("The MeshPart was not found."));
+		UE_LOGF(LogDatasmithImport, Warning, "The MeshPart was not found.");
 		return FVector::ZeroVector;
 	}
 

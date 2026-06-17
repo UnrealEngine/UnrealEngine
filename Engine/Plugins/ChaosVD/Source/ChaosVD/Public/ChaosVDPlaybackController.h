@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -13,15 +13,20 @@
 struct FChaosVDPlaybackEngineSnapshot;
 class IChaosVDPlaybackControllerInstigator;
 class UChaosVDCoreSettings;
-struct FChaosVDTraceSessionDescriptor;
 struct FChaosVDTrackInfo;
 class FChaosVDScene;
 struct FChaosVDRecording;
 class FChaosVDPlaybackController;
 class FString;
 
+namespace UE::TraceBasedDebuggers
+{
+struct FTraceSessionDescriptor;
+}
+
 enum class EChaosVDPlaybackButtonsID : uint8;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDInitialFirstFramePlayed, TWeakPtr<FChaosVDPlaybackController>)
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDPlaybackControllerUpdated, TWeakPtr<FChaosVDPlaybackController>)
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FChaosVDPlaybackControllerFrameUpdated, TWeakPtr<FChaosVDPlaybackController>, TWeakPtr<const FChaosVDTrackInfo>, FGuid);
 
@@ -119,8 +124,16 @@ public:
 	FChaosVDPlaybackController(const TWeakPtr<FChaosVDScene>& InSceneToControl);
 	virtual ~FChaosVDPlaybackController() override;
 
+	void Initialize();
+	void DeInitialize();
+
 	/** Loads a recording using a CVD Trace Session Descriptor */
-	bool LoadChaosVDRecordingFromTraceSession(const FChaosVDTraceSessionDescriptor& InSessionDescriptor);
+	bool LoadChaosVDRecordingFromTraceSession(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& InSessionDescriptor);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use the version taking UE::TraceBasedDebuggers::FTraceSessionDescriptor in parameter")
+	bool LoadChaosVDRecordingFromTraceSession(const struct FChaosVDTraceSessionDescriptor& InSessionDescriptor);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Unloads the currently loaded recording
 	 * @param UnloadOptions Options flags to change the steps performed during the unload
@@ -285,6 +298,11 @@ public:
 	FChaosVDPlaybackControllerFrameUpdated& OnTrackFrameUpdated()
 	{
 		return ControllerFrameUpdatedDelegate;
+	}
+
+	FChaosVDInitialFirstFramePlayed& OnFirstFramePlayed()
+	{
+		return ControllerFirstFramePlayedDelegate;
 	}
 	
 	CHAOSVD_API virtual bool Tick(float DeltaTime) override;
@@ -489,6 +507,8 @@ protected:
 
 	TSharedRef<FChaosVDTrackInfo> CreateTrackInfo(int32 SlotIndex = INDEX_NONE);
 
+	void HandleGeneralSettingsUpdated(UObject* SettingsObject);
+
 	bool bIsScrubbingTimeline = false;
 
 	/** Map containing all track info, by track type*/
@@ -505,6 +525,9 @@ protected:
 
 	/** Delegate called when the data in a track changes */
 	FChaosVDPlaybackControllerFrameUpdated ControllerFrameUpdatedDelegate;
+
+	/** Delegate called when the first frame is played on recording load */
+	FChaosVDInitialFirstFramePlayed ControllerFirstFramePlayedDelegate;
 
 	/** Set to true when the recording data controlled by this Playback Controller is updated, the update delegate will be called on the GT */
 	std::atomic<bool> bHasPendingGTUpdateBroadcast;
@@ -536,6 +559,10 @@ protected:
 	int32 LastAssignedTrackSlot = 0;
 
 	EChaosVDSyncTimelinesMode CurrentSyncMode = EChaosVDSyncTimelinesMode::RecordedTimestamp;
+
+	bool bStartLiveSessionPlaybackAutomatically = true;
+
+	bool bInitialized = false;
 };
 
 template <typename TVisitorCallback>

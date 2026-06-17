@@ -149,7 +149,7 @@ TArray<FMetaHumanTake> UMetaHumanCaptureSourceSync::GetTakes(const TArray<TakeId
 	{
 		if (!InResult.Result.bIsValid)
 		{
-			UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to import a take(%d): %s"), InResult.TakeId, *InResult.Result.Message);
+			UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to import a take(%d): %ls", InResult.TakeId, *InResult.Result.Message);
 		}
 	}, EDelegateExecutionThread::InternalThread);
 

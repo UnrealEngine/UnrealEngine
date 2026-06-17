@@ -37,7 +37,35 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		Statics = 3,
 	}
-	
+
+	/// <summary>
+	/// Mirror of UhtSingletonType as flags for storing sets of singleton types
+	/// </summary>
+	[Flags]
+	public enum UhtSingletonTypeFlag
+	{
+		/// <summary>
+		/// Flag matching nothing
+		/// </summary>
+		None = 0,
+		/// <summary>
+		/// Flag for UhtSingletonType.Registered
+		/// </summary>
+		Registered = 1 << UhtSingletonType.Registered,
+		/// <summary>
+		/// Flag for UhtSingletonType.Unregistered
+		/// </summary>
+		Unregistered = 1 << UhtSingletonType.Unregistered,
+		/// <summary>
+		/// Flag for UhtSingletonType.ConstInit
+		/// </summary>
+		ConstInit = 1 << UhtSingletonType.ConstInit,
+		/// <summary>
+		/// Flag for UhtSingletonType.Statics
+		/// </summary>
+		Statics = 1 << UhtSingletonType.Statics,
+	}
+
 	/// <summary>
 	/// Interface to provide singleton names during code generation. 
 	/// </summary>
@@ -53,26 +81,35 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	}
 
 	/// <summary>
-	/// Interface to provide global settings during code generation. 
+	/// Interface to link objects together in generated code by initialization expressions such as
+	/// address-of or initializing encoded pointers for runtime linking
 	/// </summary>
-	public interface IUhtSessionSettingsProvider
+	public interface IUhtObjectLinker : IUhtSingletonNameProvider
 	{
 		/// <summary>
-		/// Returns whether UHT should generate a certain type of code for compiled-in object instances
+		/// Used by code generation to determine how a reference should be linked, i.e. by direct pointer or by encoded pointe requiring runtime fixup.
 		/// </summary>
-		/// <param name="format">Format to test for</param>
-		/// <returns>Whether the given format is active - multiple formats may be active in certain development modes</returns>
-		public bool IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat format);
+		/// <param name="obj"></param>
+		/// <returns>True if the object should be linked as a cross-module reference</returns>
+		public bool IsCrossModuleRef(UhtObject obj);
 
 		/// <summary>
-		/// Returns whether UHT is emitting code for multiple compiled-in object formats, and therefore such
-		/// code should be surrounded by preprocessor checks
+		/// 
 		/// </summary>
-		public bool IsUsingMultipleCompiledInObjectFormats { get; }
+		/// <param name="obj"></param>
+		/// <returns></returns>
+		public int GetModuleIndex(UhtModule obj);
+
+		/// <summary>
+		/// 
+		/// </summary>
+		/// <param name="obj"></param>
+		/// <returns></returns>
+		public int GetObjectIndex(UhtObject obj);
 	}
 
 	[UnrealHeaderTool]
-	class UhtCodeGenerator : IUhtSingletonNameProvider, IUhtSessionSettingsProvider
+	sealed class UhtCodeGenerator : IUhtSingletonNameProvider
 	{
 		[UhtExporter(Name = "CodeGen", Description = "Standard UnrealEngine code generation", Options = UhtExporterOptions.Default,
 			CppFilters = new string[] { "*.generated.cpp", "*.generated.*.cpp", "*.gen.cpp", "*.gen.*.cpp" },
@@ -94,7 +131,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			public Task? Task { get; set; }
 			public string IncludePath { get; set; }
 			public string FileId { get; set; }
-			public uint BodyHash { get; set; }
+			public IoHash BodyHash { get; set; }
 			public bool NeedsPushModelHeaders { get; set; }
 			public bool NeedsFastArrayHeaders { get; set; }
 			public bool NeedsVerseValue { get; set; }
@@ -111,24 +148,21 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			// e.g. Z_Construct_UClass_UObject
 			public string RegisteredSingletonName { get; set; }
-			// e.g. Z_Construct_UClass_UObject_NoRegister
-			public string UnregisteredSingletonName { get; set; }
-			// e.g. COREUOBJECT_API* UClass* Z_Construct_UClass_UObject();
+			// e.g. COREUOBJECT_API* UClass* Z_Construct_UClass_UObject(ETypeConstructPhase);
 			public string RegisteredExternalDecl { get; set; }
-			// e.g. COREUOBJECT_API* UClass* Z_Construct_UClass_UObject_NoRegister();
-			public string UnregisteredExternalDecl { get; set; }
 			// Fully qualified name of variable containing const-initialized object 
 			// e.g. Z_ConstInit_UClass_UObject
 			public string ConstInitSingletonName { get; set; }
 			// Full declaration to import variable containing const-initialized object
-			// e.g. COREUOBJECT_API extern UE_CONSTINIT_UOBJECT_DECL UClass Z_ConstInit_UClass_UObject
+			// e.g. extern UE_CONSTINIT_UOBJECT_DECL UClass Z_ConstInit_UClass_UObject
+			// Note lack of API macro 
 			public string ConstInitExternalDecl { get; set; }
 			// Name of statics struct in generated cpp containing construction parameters
 			// e.g. Z_Construct_UClass_UObject_Statics
 			public string StaticsName { get; set; }
 			public UhtClass? NativeInterface { get; set; }
 			public UhtProperty? FastArrayProperty { get; set; }
-			public uint Hash { get; set; }
+			public IoHash Hash { get; set; }
 		}
 		public ObjectInfo[] ObjectInfos { get; set; }
 
@@ -146,12 +180,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private void Generate()
 		{
-			List<Task?> prereqs = new();
+			List<Task?> prereqs = [];
 
 			FastArraySerializer = Session.FindType(null, UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, "FFastArraySerializer") as UhtScriptStruct;
 
 			// Perform some startup initialization to compute things we need over and over again
-			
+
 			if (Session.GoWide)
 			{
 				Parallel.ForEach(Factory.Session.Modules, module =>
@@ -182,7 +216,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 
 					HeaderInfos[headerFile.HeaderFileTypeIndex].Task = Factory.CreateTask(prereqs,
-						(IUhtExportFactory factory) =>
+						factory =>
+						{
+							new UhtHeaderCodeGeneratorHFile(this, headerFile).Generate(factory);
+							new UhtHeaderCodeGeneratorCppFile(this, headerFile).Generate(factory);
+						});
+				}
+				else
+				{
+					// Still needs to write cpp file since UBT expects it to exist (there are very few of these)
+					HeaderInfos[headerFile.HeaderFileTypeIndex].Task = Factory.CreateTask(prereqs,
+						factory =>
 						{
 							new UhtHeaderCodeGeneratorHFile(this, headerFile).Generate(factory);
 							new UhtHeaderCodeGeneratorCppFile(this, headerFile).Generate(factory);
@@ -218,7 +262,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 
 				generatedModules.Add(Factory.CreateTask(prereqs,
-					(IUhtExportFactory factory) =>
+					factory =>
 					{
 						List<UhtHeaderFile> moduleSortedHeaders = GetSortedHeaderFiles(module);
 						if (writeHeader)
@@ -238,7 +282,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					moduleTasks.Add(output);
 				}
 			}
-			Task.WaitAll(moduleTasks.ToArray());
+			Task.WaitAll([.. moduleTasks]);
 		}
 
 		#region Utility functions
@@ -259,9 +303,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				case UhtSingletonType.Statics:
 					return ObjectInfos[obj.ObjectTypeIndex].StaticsName;
 				case UhtSingletonType.Registered:
-					return ObjectInfos[obj.ObjectTypeIndex].RegisteredSingletonName;
 				case UhtSingletonType.Unregistered:
-					return ObjectInfos[obj.ObjectTypeIndex].UnregisteredSingletonName;
+					return ObjectInfos[obj.ObjectTypeIndex].RegisteredSingletonName;
 				case UhtSingletonType.ConstInit:
 					return ObjectInfos[obj.ObjectTypeIndex].ConstInitSingletonName;
 			}
@@ -290,9 +333,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			switch (type)
 			{
 				case UhtSingletonType.Registered:
-					return ObjectInfos[objectIndex].RegisteredExternalDecl;
 				case UhtSingletonType.Unregistered:
-					return ObjectInfos[objectIndex].UnregisteredExternalDecl;
+					return ObjectInfos[objectIndex].RegisteredExternalDecl;
 				case UhtSingletonType.ConstInit:
 					return ObjectInfos[objectIndex].ConstInitExternalDecl;
 				case UhtSingletonType.Statics:
@@ -300,14 +342,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			throw new UhtIceException($"Invalid UhtSingletonType value {type}");
 		}
-
-		public bool IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat format) => Session.IsUsingCompiledInObjectFormat(format);
-
-		/// <summary>
-		/// Returns whether UHT is emitting code for multiple compiled-in object formats, and therefore such
-		/// code should be surrounded by preprocessor checks
-		/// </summary>
-		public bool IsUsingMultipleCompiledInObjectFormats => Session.IsUsingMultipleCompiledInObjectFormats;
 		#endregion
 
 		#region Information initialization
@@ -335,9 +369,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Clear();
 			builder.Append("Z_Construct_UPackage_");
 			builder.Append(packageInfo.StrippedName);
-			objectInfo.UnregisteredSingletonName = objectInfo.RegisteredSingletonName = builder.ToString();
+			objectInfo.RegisteredSingletonName = builder.ToString();
 			objectInfo.StaticsName = $"{objectInfo.RegisteredSingletonName}_Statics";
-			objectInfo.UnregisteredExternalDecl = objectInfo.RegisteredExternalDecl = $"\tUPackage* {objectInfo.RegisteredSingletonName}();\r\n";
+			objectInfo.RegisteredExternalDecl = $"\tUPackage* {objectInfo.RegisteredSingletonName}(ETypeConstructPhase);\r\n";
 			objectInfo.ConstInitSingletonName = $"Z_ConstInit_UPackage_{packageInfo.StrippedName}";
 			objectInfo.ConstInitExternalDecl = $"\textern UE_CONSTINIT_UOBJECT_DECL UPackage {objectInfo.ConstInitSingletonName};\r\n";
 		}
@@ -411,16 +445,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Clear();
 
 			// Construct the names used commonly during export
-			bool isNonIntrinsicClass = false;
 			builder.Append("Z_Construct_U").Append(obj.EngineClassName).AppendOuterNames(obj);
 
 			string api = obj.Module.Api;
 			if (obj is UhtClass classObj)
 			{
-				if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic))
-				{
-					isNonIntrinsicClass = true;
-				}
 				if (classObj.ClassExportFlags.HasExactFlags(UhtClassExportFlags.HasReplciatedProperties, UhtClassExportFlags.SelfHasReplicatedProperties))
 				{
 					headerInfo.NeedsPushModelHeaders = true;
@@ -478,21 +507,19 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 			}
 
-			if (isNonIntrinsicClass)
+			objectInfo.RegisteredSingletonName = builder.ToString();
+			objectInfo.StaticsName = $"{objectInfo.RegisteredSingletonName}_Statics";
+			objectInfo.RegisteredExternalDecl = $"\t{api}U{obj.EngineLinkClassName}* {objectInfo.RegisteredSingletonName}(ETypeConstructPhase);\r\n";
+			if (obj is UhtPartial)
 			{
-				objectInfo.RegisteredSingletonName = builder.ToString();
-				builder.Append("_NoRegister");
-				objectInfo.UnregisteredSingletonName = builder.ToString();
+				objectInfo.ConstInitSingletonName = $"{objectInfo.RegisteredSingletonName}_PartialParams";
+				objectInfo.ConstInitExternalDecl = $"\textern UE_CONSTINIT_UOBJECT_DECL UE::CoreUObject::Private::FPartialClass {objectInfo.ConstInitSingletonName};\r\n";
 			}
 			else
 			{
-				objectInfo.UnregisteredSingletonName = objectInfo.RegisteredSingletonName = builder.ToString();
+				objectInfo.ConstInitSingletonName = objectInfo.RegisteredSingletonName.Replace("Z_Construct_", "Z_ConstInit_", StringComparison.InvariantCultureIgnoreCase);
+				objectInfo.ConstInitExternalDecl = $"\textern UE_CONSTINIT_UOBJECT_DECL TNoDestroy<U{obj.EngineClassName}> {objectInfo.ConstInitSingletonName};\r\n";
 			}
-			objectInfo.StaticsName = $"{objectInfo.RegisteredSingletonName}_Statics";
-			objectInfo.UnregisteredExternalDecl = $"\t{api}U{obj.EngineLinkClassName}* {objectInfo.UnregisteredSingletonName}();\r\n";
-			objectInfo.RegisteredExternalDecl = $"\t{api}U{obj.EngineLinkClassName}* {objectInfo.RegisteredSingletonName}();\r\n";
-			objectInfo.ConstInitSingletonName = objectInfo.RegisteredSingletonName.Replace("Z_Construct_", "Z_ConstInit_", StringComparison.InvariantCultureIgnoreCase);
-			objectInfo.ConstInitExternalDecl = $"\t{api}extern UE_CONSTINIT_UOBJECT_DECL TNoDestroy<U{obj.EngineClassName}> {objectInfo.ConstInitSingletonName};\r\n";
 
 			// Init the children
 			foreach (UhtType child in obj.Children)
@@ -568,5 +595,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return sortedHeaders;
 		}
 		#endregion
+	}
+
+	static class UhtCodeGeneratorExtensions
+	{
+		/// <summary>
+		/// Convenience function so allow use of ?. operator on objects to determine if they are cross-module references according to the given linker.
+		/// </summary>
+		/// <param name="obj"></param>
+		/// <param name="linker"></param>
+		/// <returns></returns>
+		public static bool IsCrossModuleRef(this UhtObject obj, IUhtObjectLinker linker) => linker.IsCrossModuleRef(obj);
 	}
 }

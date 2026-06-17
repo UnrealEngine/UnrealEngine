@@ -21,6 +21,7 @@ FSceneInterface::IPrimitiveTransformUpdater* FSceneInterface::IPrimitiveTransfor
 
 FSceneInterface::FSceneInterface(ERHIFeatureLevel::Type InFeatureLevel)
 	: FeatureLevel(InFeatureLevel)
+	, ShaderPlatform(GShaderPlatformForFeatureLevel[InFeatureLevel])
 {
 }
 
@@ -31,15 +32,6 @@ void FSceneInterface::UpdateAllPrimitiveSceneInfos(FRHICommandListImmediate& RHI
 	GraphBuilder.Execute();
 }
 
-void FSceneInterface::ProcessAndRenderIlluminanceMeter(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, FRDGTextureRef SceneColorTexture)
-{
-	// Deprecated
-}
-
-EShaderPlatform FSceneInterface::GetShaderPlatform() const
-{
-	return GShaderPlatformForFeatureLevel[GetFeatureLevel()];
-}
 
 EShadingPath FSceneInterface::GetShadingPath(ERHIFeatureLevel::Type InFeatureLevel)
 {

@@ -27,7 +27,6 @@ public class MovieRenderPipelineCore : ModuleRules
 				"ImageCore",
 				"ChaosClothAssetEngine",
 				"Renderer",
-				"NamingTokens",
 			}
 		);
 
@@ -41,6 +40,7 @@ public class MovieRenderPipelineCore : ModuleRules
 				"ImageWriteQueue", // For debug tile writing
 				"OpenColorIO",
 				"CinematicCamera",
+				"NamingTokens",
 			}
 		);
 

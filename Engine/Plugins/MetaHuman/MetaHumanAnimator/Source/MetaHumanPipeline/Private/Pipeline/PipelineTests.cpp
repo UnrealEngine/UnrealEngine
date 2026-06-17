@@ -301,15 +301,19 @@ void FPipelineTestAdvancedNodes::GetTests(TArray<FString>& OutBeautifiedNames, T
 	// TODO commenting out refinement tracker tests until upgraded to match the new HyprFace tracker
 	Tests.Add("JsonTracker");
 	Tests.Add("DepthMapDiagnostics");
-	Tests.Add("RealtimeMono-None");
-	Tests.Add("RealtimeMono-Input");
-	Tests.Add("RealtimeMono-FaceDetect");
-	Tests.Add("RealtimeMono-Headpose");
-	Tests.Add("RealtimeMono-Trackers");
-	Tests.Add("RealtimeMono-Solver");
+	Tests.Add("RealtimeMono-None-NNERuntimeORTDml-Default");
+	Tests.Add("RealtimeMono-None-NNERuntimeORTDml-StereoHMC");
+	Tests.Add("RealtimeMono-Input-NNERuntimeORTDml-Default");
+	Tests.Add("RealtimeMono-FaceDetect-NNERuntimeORTDml-Default");
+	Tests.Add("RealtimeMono-Headpose-NNERuntimeORTDml-Default");
+	Tests.Add("RealtimeMono-Trackers-NNERuntimeORTDml-Default");
+	Tests.Add("RealtimeMono-Trackers-NNERuntimeORTCpu-Default"); // Add IREE when models support it
+	Tests.Add("RealtimeMono-Solver-NNERuntimeORTDml-Default");
 	Tests.Add("RealtimeMonoSmoothing");
 	Tests.Add("Audio");
-	Tests.Add("RealtimeAudio");
+	Tests.Add("RealtimeAudio-NNERuntimeORTDml");
+	Tests.Add("RealtimeAudio-NNERuntimeORTCpu");
+	Tests.Add("RealtimeAudio-NNERuntimeIREECpu");
 
 	for (const FString& Test : Tests)
 	{
@@ -1350,6 +1354,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					TSharedPtr<FUEImageLoadNode> Load = TestHelper->Pipeline.MakeNode<FUEImageLoadNode>("Load");
 					TSharedPtr<FNeutralFrameNode> NeutralFrame = TestHelper->Pipeline.MakeNode<FNeutralFrameNode>("Neutral Frame");
 					TSharedPtr<FHyprsenseRealtimeNode> Realtime = TestHelper->Pipeline.MakeNode<FHyprsenseRealtimeNode>("Realtime");
+					check(Params.Num() == 3);
 
 					Load->FramePathResolver = MakeUnique<FFramePathResolver>(TestDataDir + "Color/%04d.png");
 
@@ -1381,6 +1386,24 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					{
 						check(false);
 					}
+
+					FMonocularAnimationPipelineModels MonocularAnimationPipelineModels;
+					MonocularAnimationPipelineModels.NNEBackend = Params[1];
+					
+					if (Params[2] == "Default")
+					{
+						MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::Default);
+					}
+					else if (Params[2] == "StereoHMC")
+					{
+						MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::StereoHMC);
+					}
+					else
+					{
+						check(false);
+					}
+
+					Realtime->SetModels(MonocularAnimationPipelineModels);
 					Realtime->LoadModels();
 
 					TestHelper->Pipeline.MakeConnection(Load, NeutralFrame);
@@ -1390,7 +1413,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					{
 						TSharedPtr<FUEImageSaveNode> Save = TestHelper->Pipeline.MakeNode<FUEImageSaveNode>("Save");
 
-						Save->FilePath = OutputDir + "/Realtime/" + Params[0] + "/%04d.png";
+						Save->FilePath = OutputDir + "/Realtime/" + Params[0] + "/" + Params[1] + "/%04d.png";
 						Save->FrameNumberOffset = 0;
 
 						TestHelper->Pipeline.MakeConnection(Realtime, Save);
@@ -1468,6 +1491,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					Convert->SampleRate = 16000;
 
 					TSharedPtr<FRealtimeSpeechToAnimNode> Realtime = TestHelper->Pipeline.MakeNode<FRealtimeSpeechToAnimNode>("Realtime");
+					Realtime->SetNNEBackend(Params[0]);
 					Realtime->LoadModels();
 
 					TestHelper->Pipeline.MakeConnection(Load, Convert);
@@ -1607,6 +1631,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					PostProcessing->ConfigData = DeviceConfig->GetSolverConfigData();
 					PostProcessing->DefinitionsData = DeviceConfig->GetSolverDefinitionsData();
 					PostProcessing->HierarchicalDefinitionsData = DeviceConfig->GetSolverHierarchicalDefinitionsData();
+					PostProcessing->HierarchicalDefinitionsPlusChinCompressData = DeviceConfig->GetSolverHierarchicalDefinitionsPlusChinCompressData();
 
 					PostProcessing->PredictiveWithoutTeethSolver = PredictiveWithoutTeethSolver;
 					PostProcessing->TrackingData = TrackingData;
@@ -1641,6 +1666,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					PostProcessingFilter->ConfigData = DeviceConfig->GetSolverConfigData();
 					PostProcessingFilter->DefinitionsData = DeviceConfig->GetSolverDefinitionsData();
 					PostProcessingFilter->HierarchicalDefinitionsData = DeviceConfig->GetSolverHierarchicalDefinitionsData();
+					PostProcessingFilter->HierarchicalDefinitionsPlusChinCompressData = DeviceConfig->GetSolverHierarchicalDefinitionsPlusChinCompressData();
 
 					PostProcessingFilter->FrameData = FrameData;
 
@@ -2431,11 +2457,11 @@ bool FPipelineTestBenchmarks::RunTest(const FString& InTestCommand)
 
 					if (bIsOK)
 					{
-						UE_LOG(LogMHABenchmark, Display, TEXT("%s: Average = %.2fms, SD = %.2fms"), *Test, AvgTime, StdDev);
+						UE_LOGF(LogMHABenchmark, Display, "%ls: Average = %.2fms, SD = %.2fms", *Test, AvgTime, StdDev);
 					}
 					else
 					{
-						UE_LOG(LogMHABenchmark, Warning, TEXT("Failed"));
+						UE_LOGF(LogMHABenchmark, Warning, "Failed");
 					}
 				}
 				else

@@ -4,11 +4,17 @@
 
 #include "DefaultInstallBundleManagerPrivate.h"
 #include "InstallBundleManagerInterface.h"
+#include "InstallBundleSourcePlatformDLC.h"
+#include "InstallBundleSourcePlatformChunkInstall.h"
 #include "Misc/ConfigCacheIni.h"
 
 #include "InstallBundleSourceBulk.h"
 
 #include "IAnalyticsProviderET.h"
+
+#if WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE
+class IPlatformDLC;
+#endif
 
 #if !defined(WITH_PLATFORM_INSTALL_BUNDLE_SOURCE)
 	#define WITH_PLATFORM_INSTALL_BUNDLE_SOURCE 0
@@ -38,12 +44,24 @@ namespace InstallBundleManagerUtil
 #if WITH_PLATFORM_INSTALL_BUNDLE_SOURCE
 		if (Type.GetName() == TEXTVIEW("Platform"))
 		{
-			if (TSharedPtr<IInstallBundleSource> PlatformSource = MakePlatformBundleSource())
+			IPlatformChunkInstall* PlatformChunkInstall = InstallBundleManagerUtil::GetPlatformChunkInstall();
+			if (PlatformChunkInstall)
 			{
-				return PlatformSource;
+				return MakeShared<FInstallBundleSourcePlatformChunkInstall>(PlatformChunkInstall);
 			}
 		}
 #endif // WITH_PLATFORM_INSTALL_BUNDLE_SOURCE
+
+#if WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE
+		if (Type.GetName() == TEXTVIEW("PlatformDLC"))
+		{
+			TSharedPtr<IPlatformDLC> PlatformDLC = InstallBundleManagerUtil::GetPlatformDLC();
+			if (PlatformDLC.IsValid())
+			{
+				return MakeShared<FInstallBundleSourcePlatformDLC>(PlatformDLC);
+			}
+		}
+#endif // WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE
 
 		LOG_INSTALL_BUNDLE_MAN(Fatal, TEXT("Can't make InstallBundleSourceType %.*s"), Type.GetName().Len(), Type.GetName().GetData());
 		return nullptr;
@@ -698,6 +716,17 @@ namespace InstallBundleManagerAnalytics
 			TEXT("InitResultString"), InitResultString));
 	}
 
+	void FireEvent_InitBundleSourcePlatformDLCComplete(IAnalyticsProviderET* AnalyticsProvider, const FString InitResultString)
+	{
+		if (AnalyticsProvider == nullptr || InstallBundleUtil::FInstallBundleSuppressAnalytics::IsEnabled())
+		{
+			return;
+		}
+
+		AnalyticsProvider->RecordEvent(TEXT("InstallBundleManager.InitBundleSourcePlatformDLCComplete"), MakeAnalyticsEventAttributeArray(
+			TEXT("InitResultString"), InitResultString));
+	}
+
 	void FireEvent_BundleLatestClientCheckComplete(IAnalyticsProviderET* AnalyticsProvider, 
 		const FString& BundleName, 
 		bool bSkippedCheck, 
@@ -818,7 +847,24 @@ namespace InstallBundleManagerAnalytics
 		Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalDownloadedBytes"), RequestCompleteInfo.TotalDownloadedBytes));
 		Attributes.Add(FAnalyticsEventAttribute(TEXT("EstimatedFullDownloadBytes"), RequestCompleteInfo.EstimatedFullDownloadBytes));
 		Attributes.Add(FAnalyticsEventAttribute(TEXT("BPTErrorCode"), RequestCompleteInfo.BPTErrorCode));
-		
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("DownloadType"), RequestCompleteInfo.DownloadType));
+
+		// Only add attributes if they're not all 0, and 'TotalCompressedBytes' is a good indicator.
+		if (RequestCompleteInfo.BundleDecompressionInfo.TotalCompressedBytes > 0)
+		{
+			Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalCompressedBytes"), RequestCompleteInfo.BundleDecompressionInfo.TotalCompressedBytes));
+			Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalDecompressedBytes"), RequestCompleteInfo.BundleDecompressionInfo.TotalDecompressedBytes));
+			Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalActuallyReadBytes"), RequestCompleteInfo.BundleDecompressionInfo.TotalActuallyReadBytes));
+			Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalActuallyWrittenBytes"), RequestCompleteInfo.BundleDecompressionInfo.TotalActuallyWrittenBytes));
+			Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalDecompressionReadTime"), RequestCompleteInfo.BundleDecompressionInfo.TotalDecompressionReadTime));
+			Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalDecompressionDecompressTime"), RequestCompleteInfo.BundleDecompressionInfo.TotalDecompressionDecompressTime));
+			Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalDecompressionWriteTime"), RequestCompleteInfo.BundleDecompressionInfo.TotalDecompressionWriteTime));
+		}
+
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("AsyncStartupDelay"), RequestCompleteInfo.AsyncStartupDelay));
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("AsyncExitDelay"), RequestCompleteInfo.AsyncExitDelay));
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("AsyncPlacedInBackground"), RequestCompleteInfo.AsyncPlacedInBackground));
+
 		FString ChunckDonwloadInfoString;
 		FInstallBundleManagerUtilJsonWriter JsonWriter(&ChunckDonwloadInfoString);
 		JsonWriter.WriteArrayStart();

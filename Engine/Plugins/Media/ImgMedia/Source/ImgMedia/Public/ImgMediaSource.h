@@ -10,15 +10,13 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/ScriptMacros.h"
 #include "BaseMediaSource.h"
-
-#include "ImgMediaSourceColorSettings.h"
+#include "BaseMediaSourceColorSettings.h"
 
 #include "ImgMediaSource.generated.h"
 
 #define UE_API IMGMEDIA_API
 
 class AActor;
-class FImgMediaMipMapInfo;
 
 /** This provides customized editing of SequencePath. */
 USTRUCT()
@@ -67,6 +65,10 @@ public:
 	/** Name of the proxy directory to use. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Sequence, AdvancedDisplay)
 	FString ProxyOverride;
+
+	/** (EXR only) Name of the layer to read. Empty reads the default (un-prefixed) channels. Supports wildcards (* and ?). */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Sequence, AdvancedDisplay, meta=(DisplayName="Layer Name (EXR)"))
+	FString LayerName;
 
 	/** If true, then any gaps in the sequence will be filled with blank frames. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Sequence)
@@ -127,27 +129,25 @@ public:
 	UE_API void SetTokenizedSequencePath(const FString& Path);
 
 	/**
-	 * This object is using our img sequence.
+	 * Deprecated. Tile-visibility registration has moved to FMediaTextureTracker; consumers
+	 * populate FMediaTextureTrackerObject::TileVisibilityProvider (or the legacy enum fields)
+	 * directly instead of registering actors against the source. This function is now a no-op.
 	 *
-	 * @param InActor Object using our img sequence.
+	 * @param InActor Ignored.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "ImgMedia|ImgMediaSource")
+	UFUNCTION(BlueprintCallable, Category = "ImgMedia|ImgMediaSource", meta = (DeprecatedFunction, DeprecationMessage = "AddTargetObject is no longer needed. Tile-visibility consumers register through FMediaTextureTracker."))
+	UE_DEPRECATED(5.8, "AddTargetObject is no longer needed. Tile-visibility consumers register through FMediaTextureTracker.")
 	UE_API void AddTargetObject(AActor* InActor);
 
 	/**
-	 * This object is no longer using our img sequence.
+	 * Deprecated. Pair to AddTargetObject; now a no-op for the same reason.
 	 *
-	 * @param InActor Object no longer using our img sequence.
+	 * @param InActor Ignored.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "ImgMedia|ImgMediaSource")
+	UFUNCTION(BlueprintCallable, Category = "ImgMedia|ImgMediaSource", meta = (DeprecatedFunction, DeprecationMessage = "RemoveTargetObject is no longer needed. Tile-visibility consumers register through FMediaTextureTracker."))
+	UE_DEPRECATED(5.8, "RemoveTargetObject is no longer needed. Tile-visibility consumers register through FMediaTextureTracker.")
 	UE_API void RemoveTargetObject(AActor* InActor);
 
-	/**
-	 * Get our mipmap info object.
-	 *
-	 * @return	Mipmap info object.
-	 */
-	const FImgMediaMipMapInfo* GetMipMapInfo() const { return MipMapInfo.Get(); }
 
 public:
 
@@ -203,9 +203,6 @@ protected:
 	 */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category=Sequence, meta = (EditCondition = "false", EditConditionHides))
 	FDirectoryPath SequencePath;
-
-	/** MipMapInfo object to handle mip maps. */
-	TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe> MipMapInfo;
 
 	/** Native source color settings. */
 	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> NativeSourceColorSettings;

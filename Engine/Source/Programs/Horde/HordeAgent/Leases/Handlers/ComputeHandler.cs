@@ -101,7 +101,7 @@ namespace HordeAgent.Leases.Handlers
 				catch (OperationCanceledException ex) when (cts.IsCancellationRequested && idleTimeoutTransport.TimeSinceActivity > idleTimeoutTransport.NoDataTimeout)
 				{
 					logger.LogError(ex, "Lease was terminated due to no data being received for {Time} seconds", (int)idleTimeoutTransport.NoDataTimeout.TotalSeconds);
-					return LeaseResult.Failed;
+					return new LeaseResult(LeaseOutcome.Failed, LeaseOutcomeReason.TimedOut);
 				}
 			}
 			catch (OperationCanceledException)
@@ -111,7 +111,7 @@ namespace HordeAgent.Leases.Handlers
 			catch (Exception ex)
 			{
 				logger.LogError(ex, "Exception while executing compute task: {Message}", ex.Message);
-				return LeaseResult.Failed;
+				return new LeaseResult(LeaseOutcome.Failed, LeaseOutcomeReason.UnexpectedError);
 			}
 			finally
 			{

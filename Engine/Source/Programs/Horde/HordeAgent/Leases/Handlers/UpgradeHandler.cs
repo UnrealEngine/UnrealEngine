@@ -56,7 +56,7 @@ namespace HordeAgent.Leases.Handlers
 				// Extract it to a temporary directory
 				DirectoryReference extractedDir = DirectoryReference.Combine(upgradeDir, "Extracted");
 				DirectoryReference.CreateDirectory(extractedDir);
-				ZipFile.ExtractToDirectory(outputFile.FullName, extractedDir.FullName);
+				await ZipFile.ExtractToDirectoryAsync(outputFile.FullName, extractedDir.FullName, cancellationToken);
 
 				//				// Debug code for updating an agent with the local version
 				//				foreach (FileInfo SourceFile in new FileInfo(Assembly.GetExecutingAssembly().Location).Directory.EnumerateFiles())
@@ -83,7 +83,7 @@ namespace HordeAgent.Leases.Handlers
 					if (!isUpdateSelfContained)
 					{
 						logger.LogError("Current running agent is packaged as a self-contained app, but incoming update is not");
-						return LeaseResult.Failed;
+						return new LeaseResult(LeaseOutcome.Failed, LeaseOutcomeReason.UnexpectedError);
 					}
 
 					executable = "HordeAgent";
@@ -96,7 +96,7 @@ namespace HordeAgent.Leases.Handlers
 					if (!File.Exists(executable))
 					{
 						logger.LogError("Unable to find self-contained {AgentExe} in extracted archive", executable);
-						return LeaseResult.Failed;
+						return new LeaseResult(LeaseOutcome.Failed, LeaseOutcomeReason.UnexpectedError);
 					}
 				}
 				else
@@ -111,7 +111,7 @@ namespace HordeAgent.Leases.Handlers
 					if (!FileReference.Exists(newAssemblyFileName))
 					{
 						logger.LogError("Unable to find {AgentExe} in extracted archive", newAssemblyFileName);
-						return LeaseResult.Failed;
+						return new LeaseResult(LeaseOutcome.Failed, LeaseOutcomeReason.UnexpectedError);
 					}
 
 					arguments.AppendArgument(newAssemblyFileName.FullName);

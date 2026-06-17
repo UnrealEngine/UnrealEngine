@@ -31,7 +31,8 @@ public:
 	virtual bool IsRuntimeRelevant() const override { return ActorDescInstance->IsRuntimeRelevant(); }
 	virtual bool IsEditorRelevant() const override { return ActorDescInstance->IsEditorRelevant(); }
 
-	virtual bool IsUsingDataLayerAsset() const override { return ActorDescInstance->IsUsingDataLayerAsset(); }
+	UE_DEPRECATED(5.8, "Actors no longer contain data layers without assets")
+	virtual bool IsUsingDataLayerAsset() const override { return true; }
 	virtual TArray<FName> GetDataLayers() const override { return ActorDescInstance->GetDataLayers(); }
 
 	virtual bool GetActorIsHLODRelevant() const override { return ActorDescInstance->GetActorIsHLODRelevant(); }

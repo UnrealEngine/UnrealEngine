@@ -41,7 +41,7 @@ public:
 protected:
 
 	/**
-	 * Function implements the default behaviour for conversion and upload to the UE of the take data
+	 * Function implements the default behavior for conversion and upload to the UE of the take data
 	 * @params ProcessHandle Pointer to the process handle created for this process
 	 * @params IngestOptions Ingest options used for conversion process
 	 * @params TaskProgress Helper class that accumulates progress and reports the progress to the user
@@ -73,6 +73,13 @@ protected:
 	 */
 	virtual void RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions) override PURE_VIRTUAL(UBaseIngestLiveLinkDevice::RunConvertAndUploadTake);
 
+	/**
+	 * Inherited function from the ILiveLinkDeviceCapability_Ingest. The function is required to be implemented.
+	 * @note Runs update take list in the current thread
+	 * @param Callback to be run
+	 */
+	virtual void RunUpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback) override PURE_VIRTUAL(UBaseIngestLiveLinkDevice::RunUpdateTakeList);
+
 	//~ End ULiveLinkDeviceCapability_Ingest interface
 
 	/**
@@ -90,3 +97,4 @@ private:
 	class FImpl;
 	TSharedPtr<FImpl> Impl;
 };
+

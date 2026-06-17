@@ -2,7 +2,9 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "VisualLogger/VisualLoggerDefines.h"
+
+#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 #include "Widgets/SWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Framework/Commands/UICommandList.h"
@@ -41,3 +43,4 @@ protected:
 
 	TSharedRef<SWidget> MakeClippingDistanceWidget();
 };
+#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

@@ -75,5 +75,5 @@ public:
 	virtual UObject* CreateMediaSourceRenderer() = 0;
 
 	/** Virtual destructor. */
-	virtual ~IMediaAssetsModule() { }
+	virtual ~IMediaAssetsModule() = default;
 };

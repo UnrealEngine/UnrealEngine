@@ -61,7 +61,7 @@ namespace EpicGames.Core
 		/// </summary>
 		public bool IsMatch(string token)
 		{
-			if(Pattern.EndsWith('.'))
+			if (Pattern.EndsWith('.'))
 			{
 				return !token.Contains('.', StringComparison.Ordinal) && IsMatch(token, 0, Pattern.Substring(0, Pattern.Length - 1), 0);
 			}

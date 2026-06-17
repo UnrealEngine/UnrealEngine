@@ -37,14 +37,7 @@ namespace UE::Audio::Insights
 	{
 	public:
 		UE_API FTraceTreeDashboardViewFactory();
-		UE_API virtual ~FTraceTreeDashboardViewFactory();
-
-		enum class EProcessReason : uint8
-		{
-			None,
-			FilterUpdated,
-			EntriesUpdated
-		};
+		virtual ~FTraceTreeDashboardViewFactory() = default;
 
 	protected:
 		struct SRowWidget : public SMultiColumnTableRow<TSharedPtr<IDashboardDataTreeViewEntry>>
@@ -72,6 +65,7 @@ namespace UE::Audio::Insights
 			const bool bShowDisplayName = true;
 			const bool bDefaultHidden = false;
 			const float FillWidth = 1.0f;
+			const TOptional<float> FixedWidth;
 			const EHorizontalAlignment Alignment = HAlign_Left;
 		};
 
@@ -97,14 +91,14 @@ namespace UE::Audio::Insights
 		UE_API virtual FReply OnDataRowKeyInput(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const;
 
 		UE_API const FText& GetSearchFilterText() const;
+		UE_API virtual void SetSearchBoxFilterText(const FText& NewText);
 
-		UE_API virtual void RefreshFilteredEntriesListView();
+		UE_API virtual void RefreshFilteredEntriesListView() override;
 
 		virtual const TMap<FName, FHeaderRowColumnData>& GetHeaderRowColumns() const = 0;
 		virtual void OnHiddenColumnsListChanged() {};
 		virtual const TMap<FName, FColumnData>& GetColumns() const = 0;
 
-		virtual void ProcessEntries(EProcessReason Reason) = 0;
 		virtual void SortTable() = 0;
 		virtual bool IsColumnSortable(const FName& ColumnId) const { return true; }
 
@@ -124,8 +118,6 @@ namespace UE::Audio::Insights
 
 			return false;
 		}
-
-		UE_API void Tick(float InElapsed);
 
 #if WITH_EDITOR
 		virtual bool IsDebugDrawEnabled() const { return false; }
@@ -180,11 +172,7 @@ namespace UE::Audio::Insights
 			return false;
 		}
 
-		EProcessReason UpdateFilterReason = EProcessReason::None;
-		FTSTicker::FDelegateHandle TickerHandle;
-
 		TArray<TSharedPtr<IDashboardDataTreeViewEntry>> DataViewEntries;
-		TMap<FName, uint64> UpdateIds;
 
 		TSharedPtr<SWidget> DashboardWidget;
 		TSharedPtr<SHeaderRow> HeaderRowWidget;
@@ -194,8 +182,11 @@ namespace UE::Audio::Insights
 		EColumnSortMode::Type SortMode = EColumnSortMode::None;
 
 	private:
+#if WITH_EDITOR
+		virtual void UpdateDebugDraw(const float DeltaTime) override;
+#endif // WITH_EDITOR
+
 		UE_API TSharedRef<SHeaderRow> MakeHeaderRowWidget();
-		UE_API void SetSearchBoxFilterText(const FText& NewText);
 
 		UE_API EColumnSortMode::Type GetColumnSortMode(const FName InColumnId) const;
 		UE_API void RequestSort();

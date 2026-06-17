@@ -18,7 +18,7 @@ struct FColorGradingPanelState;
 class IColorGradingEditorDataModelGenerator : public TSharedFromThis<IColorGradingEditorDataModelGenerator>
 {
 public:
-	virtual ~IColorGradingEditorDataModelGenerator() {}
+	virtual ~IColorGradingEditorDataModelGenerator() = default;
 
 	virtual void Initialize(const TSharedRef<class FColorGradingEditorDataModel>& ColorGradingDataModel, const TSharedRef<IPropertyRowGenerator>& PropertyRowGenerator) = 0;
 	virtual void Destroy(const TSharedRef<class FColorGradingEditorDataModel>& ColorGradingDataModel, const TSharedRef<IPropertyRowGenerator>& PropertyRowGenerator) = 0;

@@ -16,7 +16,9 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"CoreUObject",
 					"PlacementMode", 
-					"PCG"
+					"PCG",
+					"StructUtilsEditor",
+					"DataHierarchyEditor"
 				});
 
 			if (Target.WithAutomationTests)
@@ -38,6 +40,8 @@ namespace UnrealBuildTool.Rules
 					"AssetRegistry",
 					"AssetTools",
 					"BlueprintGraph",
+					"ClassViewer",
+					"ComponentVisualizers",
 					"ContentBrowser",
 					"ContentBrowserData",
 					"DesktopWidgets",
@@ -59,11 +63,11 @@ namespace UnrealBuildTool.Rules
 					"RHI",
 					"RenderCore",
 					"SceneOutliner",
+					"ScriptableEditorWidgets",
 					"Slate",
 					"SlateCore",
 					"SourceControl",
-					"StatusBar",
-					"StructUtilsEditor",
+					"StatusBar", 
 					"SubobjectEditor",
 					"SubobjectDataInterface",
 					"ToolMenus",
@@ -78,6 +82,10 @@ namespace UnrealBuildTool.Rules
 					"GeometryCore",
 					"GeometryFramework"
 				});
+
+			// This module needs AutoRTFM so disable the auto disable since its in a plugin.
+			// The call to the delegate `OnObjectModified` calls into here.
+			bDisableAutoRTFMInstrumentation = false;
 		}
 	}
 }

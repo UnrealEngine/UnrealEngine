@@ -54,7 +54,7 @@ void UCurveEditorBakeFilter::InitializeFilter_Impl(TSharedRef<FCurveEditor> InCu
 
 bool UCurveEditorBakeFilter::CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor)
 {
-	return bCustomRangeOverride || InCurveEditor->GetSelection().Count() > 0;
+	return bCustomRangeOverride || InCurveEditor->GetSelection().Count() > 0 || InCurveEditor->GetCurves().Num() > 0;
 }
 
 void UCurveEditorBakeFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor, const TMap<FCurveModelID, FKeyHandleSet>& InKeysToOperateOn, TMap<FCurveModelID, FKeyHandleSet>& OutKeysToSelect)

@@ -9,7 +9,9 @@
 
 class IRemoteSessionRole;
 class IRemoteSessionUnmanagedRole;
+class IAnalyticsProviderET;
 enum class ERemoteSessionChannelMode : int32;
+enum class EAnalyticsRecordEventMode : uint8;
 struct FRemoteSessionChannelInfo;
 
 
@@ -46,7 +48,7 @@ public:
 	/** Client implementation */
 	
 	/** Returns a reference to the client role (if any) */
-	virtual TSharedPtr<IRemoteSessionRole> CreateClient(const TCHAR* RemoteAddress, bool bUsingPixelStreaming = false) = 0;
+	virtual TSharedPtr<IRemoteSessionRole> CreateClient(const TCHAR* RemoteAddress) = 0;
 
 	/** Stops the client. After this CreateClient() must be called if a new connection is desired */
 	virtual void StopClient(TSharedPtr<IRemoteSessionRole> Client, const FString& InReason) = 0;
@@ -54,6 +56,14 @@ public:
 	static UE_API FString 		GetLocalVersion();
 
 	static UE_API FString		GetLastSupportedVersion();
+
+	/** Opaque build identifier sent in the Hello handshake; surfaced to the peer as "BuildInfo". */
+	static UE_API void			SetClientBuildInfo(const FString& BuildInfo);
+
+	static UE_API FString		GetClientBuildInfo();
+
+	/** Analytics provider for RemoteSession events; falls back to FEngineAnalytics when unset. */
+	static UE_API void			SetAnalyticsProvider(TSharedPtr<IAnalyticsProviderET> Provider);
     
 public:
 	/** Server implementation */
@@ -75,6 +85,12 @@ public:
 
 	/** Returns host that is not controlled by the module */
 	virtual TSharedPtr<IRemoteSessionUnmanagedRole> CreateHost(TArray<FRemoteSessionChannelInfo> SupportedChannels, int32 Port) const = 0;
+
+	/** Event name for the host connection-established analytics event. Resets on StopHost. */
+	virtual void SetHostAnalyticsEventName(const FString& EventName) = 0;
+
+	/** Record mode for the host connection-established analytics event. Resets to Cached on StopHost. */
+	virtual void SetHostAnalyticsEventMode(EAnalyticsRecordEventMode Mode) = 0;
 };
 
 #undef UE_API

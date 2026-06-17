@@ -22,7 +22,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ITrackAreaViewSpaceProviderExtension)
 
-	virtual ~ITrackAreaViewSpaceProviderExtension(){}
+	virtual ~ITrackAreaViewSpaceProviderExtension()= default;
 
 	virtual void UpdateViewSpaces(FTrackAreaViewModel& TrackAreaViewModel) = 0;
 };

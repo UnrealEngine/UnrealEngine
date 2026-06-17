@@ -17,7 +17,7 @@ namespace EpicGames.Horde.Tests.Utilities
 			public TimeSpan Time { get; set; }
 		}
 
-		readonly JsonSerializerOptions _options = new JsonSerializerOptions();
+		readonly JsonSerializerOptions _options = new();
 
 		[TestMethod]
 		public void Test()
@@ -61,7 +61,7 @@ namespace EpicGames.Horde.Tests.Utilities
 
 		void TestInvalid(string text)
 		{
-			Assert.ThrowsException<JsonException>(() => JsonSerializer.Deserialize<TestClass>(text, _options));
+			Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<TestClass>(text, _options));
 		}
 	}
 }

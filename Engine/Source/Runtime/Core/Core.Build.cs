@@ -3,11 +3,14 @@
 using UnrealBuildTool;
 using System;
 using System.IO;
+using System.Linq;
 
 public class Core : ModuleRules
 {
 	public Core(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+
 		NumIncludedBytesPerUnityCPPOverride = 491520; // best unity size found from using UBT ProfileUnitySizes mode
 
 		PrivatePCHHeaderFile = "Private/CorePrivatePCH.h";
@@ -31,33 +34,30 @@ public class Core : ModuleRules
 			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModulePath, "Core_APL.xml"));
 		}
 
-		PrivateDependencyModuleNames.Add("AtomicQueue");
-		PrivateDependencyModuleNames.Add("AutoRTFM");
-		PrivateDependencyModuleNames.Add("BLAKE3");
-		PrivateDependencyModuleNames.Add("OodleDataCompression");
-		PrivateDependencyModuleNames.Add("xxhash");
+		PublicDefinitions.Add(string.Format("USE_ANDROID_JNI={0}", System.Convert.ToInt32(Target.bUseAndroidJni)));
+
+		PrivateDependencyModuleNames.AddRange([
+			"AtomicQueue",
+			"AutoRTFM",
+			"BLAKE3",
+			"OodleDataCompression",
+			"xxhash",
+		]);
 
 		PublicDependencyModuleNames.Add("GuidelinesSupportLibrary");
 		PublicDependencyModuleNames.Add("TraceLog");
 		PublicDependencyModuleNames.Add("AtomicQueue");
 
-		PrivateIncludePathModuleNames.AddRange(
-			new string[] {
+		PrivateIncludePathModuleNames.AddRange([
 				"DerivedDataCache",
 				"TargetPlatform",
-
 				"Json",
 				"RSA"
+			]);
 
-			}
-			);
-
-		PublicIncludePathModuleNames.AddRange(
-			new string[] {
+		PublicIncludePathModuleNames.AddRange([
 				"AutoRTFM",
-				"ImageCore"
-			}
-			);
+			]);
 
 		if (Target.bBuildEditor == true)
 		{
@@ -113,6 +113,11 @@ public class Core : ModuleRules
 			if (Target.Configuration != UnrealTargetConfiguration.Shipping && Target.Type != TargetType.Program)
 			{
 				PublicDefinitions.Add("UE_MEMORY_TAGS_TRACE_ENABLED=1");
+			}
+			
+			if (Target.bCompileAgainstApplicationCore)
+			{
+				PrivateIncludePathModuleNames.Add("ApplicationCore");
 			}
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
@@ -204,24 +209,45 @@ public class Core : ModuleRules
 			// Core uses dlopen()
 			PublicSystemLibraries.Add("dl");
 
-			PrivateDependencyModuleNames.Add("mimalloc");
-			PrivateDefinitions.Add("PLATFORM_BUILDS_MIMALLOC=1");
-
+			// Mimalloc falls foul of the memory sanitizer via startup constructors that run
+			// pre main. So when using the memory sanitizer we disable use of mimalloc.
+			if (!Target.LinuxPlatform.bEnableMemorySanitizer)
+			{
+				PrivateDependencyModuleNames.Add("mimalloc");
+				PrivateDefinitions.Add("PLATFORM_BUILDS_MIMALLOC=1");
+			}
+			
 			if (Target.Configuration != UnrealTargetConfiguration.Shipping && Target.Type != TargetType.Program)
 			{
 				PublicDefinitions.Add("UE_MEMORY_TRACE_AVAILABLE=1");
 				PublicDefinitions.Add("UE_MEMORY_TAGS_TRACE_ENABLED=1");
 				PublicDefinitions.Add("UE_CALLSTACK_TRACE_ENABLED=1");
+				PrivateDefinitions.Add("UE_CALLSTACK_TRACE_UNIX_USE_STACK_FRAMES_WALKING=1");
+			}
+		}
+
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS) || Target.IsInPlatformGroup(UnrealPlatformGroup.Android) || Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
+		{
+			// For MB3 we can reduce memory retained in the allocator by limiting the size of allocations coming from bins
+			// In this case if an allocation is above 14KB - it might be cached by MB3's large allocations cache, if it is enabled
+			PrivateDefinitions.Add("UE_MB3_MAX_SMALL_POOL_SIZE=14336");
+			PrivateDefinitions.Add("UE_MBC_MAX_LISTED_SMALL_POOL_SIZE=14336");
+			PrivateDefinitions.Add("UE_MBC_NUM_LISTED_SMALL_POOLS=48");
+		}
+
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
+		{
+			// Support for Linux Kernel tools
+			if (Target.GlobalDefinitions.Contains("ENABLE_LINUX_UE_KERNEL_TOOLS=1"))
+			{
+				PrivateIncludePaths.Add(Path.Combine(EngineDirectory, "Source", "Programs", "LinuxUEKernelTools"));
 			}
 		}
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS) || Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
 		{
-			// For MB3 we can reduce memory retained in the allocator by limiting the size of allocations coming from bins
-			// In this case if an allocation is above 14KB - we'll use page cache which is shared with other allocators and is pretty fast to allocate from
-			PrivateDefinitions.Add("UE_MB3_MAX_SMALL_POOL_SIZE=14336");
-			PrivateDefinitions.Add("UE_MBC_MAX_LISTED_SMALL_POOL_SIZE=14336");
-			PrivateDefinitions.Add("UE_MBC_NUM_LISTED_SMALL_POOLS=48");
+			PrivateDependencyModuleNames.Add("mimalloc212");
+			PrivateDefinitions.Add("PLATFORM_BUILDS_MIMALLOC=1");
 		}
 
 		if (Target.bCompileICU == true)
@@ -229,6 +255,8 @@ public class Core : ModuleRules
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "ICU");
 		}
 		PublicDefinitions.Add("UE_ENABLE_ICU=" + (Target.bCompileICU ? "1" : "0")); // Enable/disable (=1/=0) ICU usage in the codebase. NOTE: This flag is for use while integrating ICU and will be removed afterward.
+
+		PublicDefinitions.Add($"UE_ENABLE_CONFIG_SYSTEM={(Target.bEnableConfigSystem ? 1 : 0)}");
 
 		// If we're compiling with the engine, then add Core's engine dependencies
 		if (Target.bCompileAgainstEngine && !Target.bBuildRequiresCookedData)
@@ -302,12 +330,31 @@ public class Core : ModuleRules
 
 		IWYUSupport = IWYUSupport.KeepAsIs;
 
-		if (Target.WindowsPlatform.bEnableInstrumentation)
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
-			PrivateDependencyModuleNames.Add("Detours");
+			// WindowsMemoryTrace.cpp uses Detours in all non-shipping builds. bEnableInstrumentation is used by
+			// RaceDetectorWindows.cpp, and is allowed in Shipping builds.
+			if (Target.Configuration != UnrealTargetConfiguration.Shipping || Target.WindowsPlatform.bEnableInstrumentation)
+			{
+				PrivateDependencyModuleNames.Add("Detours");
+			}
 		}
 
 		PublicDefinitions.Add("UE_DELEGATE_CHECK_LIFETIME=" + (Target.bCheckDelegateLifetime ? "1" : "0"));
+		
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Apple) && Target.Platform != UnrealTargetPlatform.TVOS)
+		{
+			bool bEnableContactsManager = 
+				Target.Platform == UnrealTargetPlatform.Mac ? (Target.bBuildEditor || Target.MacPlatform.bEnableContactsManager) : 
+				Target.IOSPlatform.bEnableContactsManager;
+
+			if(bEnableContactsManager)
+			{
+				PublicFrameworks.Add("Contacts");
+			}
+
+			PublicDefinitions.Add("WITH_APPLE_CONTACTS=" + (bEnableContactsManager ? "1" : "0"));
+		}
 	}
 
 	protected virtual bool SupportsBinaryConfig(ReadOnlyTargetRules Target)

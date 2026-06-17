@@ -71,7 +71,7 @@ public:
 				.HAlign(HAlign_Right)
 				.VAlign(VAlign_Top)
 				[
-					SNew(SButton)
+					SAssignNew(CancelButton, SButton)
 					.Text(InArgs._ButtonText)
 					.IsEnabled(InArgs._HasButton)
 					.ToolTipText(InArgs._ButtonToolTip)
@@ -88,6 +88,11 @@ public:
 		PercentText->SetColorAndOpacity(Percent <= 55.0f ? FLinearColor::White : FLinearColor::Black);
 	}
 
+	void DisableCancel()
+	{
+		CancelButton->SetEnabled(false);
+	}
+
 	/** INotificationWidget interface */
 	virtual void OnSetCompletionState(SNotificationItem::ECompletionState) override
 	{}
@@ -100,4 +105,5 @@ public:
 private:
 	TSharedPtr<SProgressBar> ProgressBar;
 	TSharedPtr<STextBlock> PercentText;
+	TSharedPtr<SButton> CancelButton;
 };

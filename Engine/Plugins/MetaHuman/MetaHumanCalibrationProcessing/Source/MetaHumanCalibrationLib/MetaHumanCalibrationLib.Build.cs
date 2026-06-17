@@ -38,7 +38,8 @@ public class MetaHumanCalibrationLib : ModuleRules
 			Path.Combine(ModuleDirectory, "Private/nls/include"),
 			Path.Combine(ModuleDirectory, "Private/calib/include"),
 			Path.Combine(ModuleDirectory, "Private/rig/include"),
-			Path.Combine(ModuleDirectory, "Private/robustfeaturematcher/include")
+			Path.Combine(ModuleDirectory, "Private/robustfeaturematcher/include"),
+			Path.Combine(ModuleDirectory, "Private/resourceloader/include")
 		});
 
 		PrivateDefinitions.Add("TITAN_DYNAMIC_API");
@@ -47,18 +48,13 @@ public class MetaHumanCalibrationLib : ModuleRules
 		PrivateDefinitions.Add("TITAN_NAMESPACE=calibrationlib::epic::nls");
 		PrivateDefinitions.Add("TITAN_API_NAMESPACE=calibrationlib::titan::api");
 
-		if (Target.Architecture == UnrealArch.X64)
-		{
-			PrivateDefinitions.Add("CARBON_ENABLE_SSE=0");
-			PrivateDefinitions.Add("CARBON_ENABLE_AVX=0"); // CARBON_ENABLE_AVX does not work with Windows clang build
-		}
+		PrivateDefinitions.Add("CARBON_ENABLE_SSE=0");
+		PrivateDefinitions.Add("CARBON_ENABLE_AVX=0"); // CARBON_ENABLE_AVX does not work with Windows clang build
 
 		// This module uses exceptions in the core tech libs, so they must be enabled here
 		bEnableExceptions = true;
 
 		// AutoRTFM cannot be used with exceptions.
 		bDisableAutoRTFMInstrumentation = true;
-
-		bUseRTTI = true;
 	}
 }

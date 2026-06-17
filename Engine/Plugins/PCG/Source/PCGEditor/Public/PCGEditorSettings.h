@@ -22,6 +22,14 @@ enum class EPCGEditorDoubleClickAction : uint8
 	JumpToSourceFile UMETA(DisplayName = "View Source File (C++)")
 };
 
+UENUM()
+enum class EPCGTreatViewportAsGenerationSource : uint8
+{
+	PCGWorldActor UMETA(DisplayName = "Use PCG World Actor flag"),
+	Always,
+	Never,
+};
+
 UCLASS(MinimalAPI, config=Editor, meta=(DisplayName="PCG"))
 class UPCGEditorProjectSettings : public UDeveloperSettings
 {
@@ -34,11 +42,13 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Builder)
 	TSoftObjectPtr<UPCGBuilderSettings> DefaultBuilderSetting;
 
-	/** [EXPERIMENTAL] Whether to automatically refresh components that use GPU Static Mesh Spawners when materials are modified. Temporary workaround for
-	* issues where instances can be lost.
-	* Note: This setting is subject to change/removal without deprecation.
-	*/
-	UPROPERTY(EditAnywhere, Config, Category = Workflow)
+	/** Actor classes to ignore for the PCG Level to Asset export */
+	UPROPERTY(EditAnywhere, config, Category = "PCG Level to Asset", meta=(DisplayName = "Excluded Actor Classes"))
+	TArray<TSubclassOf<AActor>> PCGLevelToAssetExcludedActorClasses;
+
+	/** Deprecated. Replaced by per-graph UPCGGraph::bAutoRefreshOnRenderStateRefresh (and bAutoRefreshOnQualitySettingsChanged for quality events). */
+	UE_DEPRECATED(5.8, "Use UPCGGraph::bAutoRefreshOnRenderStateRefresh / bAutoRefreshOnQualitySettingsChanged on each graph instead.")
+	UPROPERTY(Config)
 	bool bAutoRefreshGPUStaticMeshSpawners = true;
 };
 
@@ -125,6 +135,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
 	FLinearColor SubgraphNodeColor;
 
+	/** Color used for embedded subgraph-like operations */
+	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
+	FLinearColor EmbeddedSubgraphNodeColor;
+
 	/** Color used for Attribute Set operations */
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel, DisplayName = "Attribute Set Node Color"))
 	FLinearColor ParamDataNodeColor;
@@ -201,6 +215,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
 	FLinearColor TextureDataPinColor;
 
+	/** Color used for data pins of type Data View */
+	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
+	FLinearColor DataViewPinColor;
+
 	/** Color used for data pins of type Render Target */
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
 	FLinearColor RenderTargetDataPinColor;
@@ -228,6 +246,10 @@ public:
 	/** Color used for data pins of type Static Mesh Resource */
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
 	FLinearColor StaticMeshResourcePinColor;
+
+	/** Color used for data pins of type Raw Buffer */
+	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
+	FLinearColor RawBufferPinColor;
 
 	/** Color used for other/unknown data types */
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
@@ -264,6 +286,10 @@ public:
 	/** Allow selecting PCG partition actors in the viewport/outliner. */
 	UPROPERTY(EditAnywhere, config, Category = "Workflow")
 	bool bCanSelectPartitionActors = true;
+
+	/** Controls if we want to treat the viewport as a runtime generation source */
+	UPROPERTY(EditAnywhere, config, Category = "Editor Performance")
+	EPCGTreatViewportAsGenerationSource TreatViewportAsGenerationSource = EPCGTreatViewportAsGenerationSource::PCGWorldActor;
 
 	/** Specify if we want to disable CPU Throttling when a PCG Graph is executing, this will improve execution time when app is out of focus/minimized */
 	UPROPERTY(EditAnywhere, config, Category = "Editor Performance", meta = (DisplayName = "Disable CPU throttling during graph execution"))
@@ -320,6 +346,10 @@ public:
 	/** When inspection updates the viewport will re-focus to the data. */
 	UPROPERTY(EditAnywhere, config, Category = "Viewport")
 	bool bAutoFocusViewport = true;
+
+	/** Font size used in the HLSL Code Editor. */
+	UPROPERTY(EditAnywhere, config, Category = "Code Editor", meta = (ClampMin = 6, ClampMax = 32))
+	int32 CodeEditorFontSize = 9;
 
 	// Begin deprecated properties
 	UE_DEPRECATED(5.6, "bEnableNavigateToNativeNodes has been replaced by NodeDoubleClickAction.")

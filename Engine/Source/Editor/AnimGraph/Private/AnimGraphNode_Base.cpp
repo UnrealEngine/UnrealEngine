@@ -359,16 +359,6 @@ void UAnimGraphNode_Base::CopyTermDefaultsToDefaultObject(IAnimBlueprintCopyTerm
 
 void UAnimGraphNode_Base::OverrideAssets(IAnimBlueprintNodeOverrideAssetsContext& InContext) const
 {
-	if(InContext.GetAssets().Num() > 0)
-	{
-		if(UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(InContext.GetAssets()[0]))
-		{
-			// Call the legacy implementation
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			InContext.GetAnimNode<FAnimNode_Base>().OverrideAsset(AnimationAsset);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		}
-	}
 	OnOverrideAssets(InContext);
 }
 

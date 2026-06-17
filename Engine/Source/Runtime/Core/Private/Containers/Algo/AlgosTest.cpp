@@ -720,9 +720,9 @@ public:
 			};
 
 			FString Empty;
-			FString DataA = TEXT("HeLlO wOrLd");
-			FString DataB = TEXT("HELLO GOODBYE");
-			FString DataC = TEXT("hello");
+			FString DataA = "HeLlO wOrLd";
+			FString DataB = "HELLO GOODBYE";
+			FString DataC = "hello";
 
 			// Test empty ranges with custom equality
 			check(Algo::Mismatch(Empty, Empty, CompareCaseInsensitive) == 0);

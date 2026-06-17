@@ -57,6 +57,8 @@ void UPoseSearchDatabaseEditorClipboardContent::PasteToDatabase(UPoseSearchDatab
 		FPoseSearchDatabaseAnimationAsset::StaticStruct()->ImportText(*Item->Content, &NewAsset, nullptr, PPF_None, GLog, FPoseSearchDatabaseAnimationAsset::StaticStruct()->GetName());
 		InTargetDatabase->AddAnimationAsset(NewAsset);
 	}
+
+	InTargetDatabase->PostEditChange();
 }
 
 class FPoseSearchDatabaseEditorClipboardContentTextFactory : public FCustomizableTextObjectFactory

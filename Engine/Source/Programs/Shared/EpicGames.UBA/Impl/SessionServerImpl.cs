@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using EpicGames.Core;
 
 namespace EpicGames.UBA.Impl
 {
@@ -30,7 +31,7 @@ namespace EpicGames.UBA.Impl
 			_storage = storage;
 			_client = client;
 			_logger = logger;
-			_handle = SessionServerCreateInfo_Create(_storage.GetHandle(), _client.GetHandle(), _logger.GetHandle(), info.RootDirectory, info.TraceOutputFile, (byte)(info.DisableCustomAllocator?1:0), (byte)(info.LaunchVisualizer?1:0), (byte)(info.ResetCas?1:0), (byte)(info.WriteToDisk?1:0), (byte)(info.DetailedTrace?1:0), (byte)(info.AllowWaitOnMem?1:0), (byte)(info.AllowKillOnMem?1:0), (byte)(info.StoreObjFilesCompressed?1:0));
+			_handle = SessionServerCreateInfo_Create(_storage.GetHandle(), _client.GetHandle(), _logger.GetHandle(), info.RootDirectory, info.TraceOutputFile, (byte)(info.DisableCustomAllocator ? 1 : 0), (byte)(info.LaunchVisualizer ? 1 : 0), (byte)(info.ResetCas ? 1 : 0), (byte)(info.WriteToDisk ? 1 : 0), (byte)(info.DetailedTrace ? 1 : 0), (byte)(info.AllowWaitOnMem ? 1 : 0), (byte)(info.AllowKillOnMem ? 1 : 0), (byte)(info.StoreObjFilesCompressed ? 1 : 0));
 		}
 
 		#region IDisposable
@@ -120,6 +121,9 @@ namespace EpicGames.UBA.Impl
 		static extern void SessionServer_DisableRemoteExecution(nint server);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern byte SessionServer_DisableRemoteExecutionOnAgent(nint server, string agentName);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void SessionServer_SetCustomCasKeyFromTrackedInputs(nint server, nint process, string filename, string workingdir);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
@@ -163,11 +167,18 @@ namespace EpicGames.UBA.Impl
 			SessionServer_SetRemoteProcessAvailable(_handle, _remoteProcessSlotAvailableCallbackDelegate, 0);
 			SessionServer_SetRemoteProcessReturned(_handle, _remoteProcessReturnedCallbackDelegate);
 
-			_trace = new TraceImpl(SessionServer_GetTrace(_handle));
-
-			foreach (KeyValuePair<string, string> kv in Utils.CrossArchitecturePaths)
+			if (ITrace.GlobalTrace != null)
 			{
-				SessionServer_RegisterCrossArchitectureMapping(_handle, kv.Key, kv.Value);
+				_trace = ITrace.GlobalTrace;
+			}
+			else
+			{
+				_trace = new TraceImpl(SessionServer_GetTrace(_handle));
+			}
+
+			foreach (KeyValuePair<DirectoryReference, DirectoryReference> kv in Utils.CrossArchitecturePaths)
+			{
+				SessionServer_RegisterCrossArchitectureMapping(_handle, kv.Key.FullName, kv.Value.FullName);
 			}
 		}
 
@@ -186,8 +197,11 @@ namespace EpicGames.UBA.Impl
 			{
 			}
 
-			_trace.Dispose();
-			
+			if (ITrace.GlobalTrace == null)
+			{
+				_trace.Dispose();
+			}
+
 			if (_handle != IntPtr.Zero)
 			{
 				SessionServer_Destroy(_handle);
@@ -223,6 +237,8 @@ namespace EpicGames.UBA.Impl
 		public ulong RegisterRoots(byte[] rootsData, uint rootsDataSize) => SessionServer_RegisterRoots(_handle, rootsData, rootsDataSize);
 
 		public void DisableRemoteExecution() => SessionServer_DisableRemoteExecution(_handle);
+
+		public bool DisableRemoteExecutionOnAgent(string agentName) => SessionServer_DisableRemoteExecutionOnAgent(_handle, agentName) != 0;
 
 		public void AddInfo(string info) => SessionServer_AddInfo(_handle, info);
 

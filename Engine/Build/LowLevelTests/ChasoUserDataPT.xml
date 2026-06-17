@@ -3,6 +3,6 @@
   <Option Name="RunChasoUserDataPTTests" DefaultValue="" Description="Run Chaos User Data PT Tests" />
   <Property Name="TestNames" Value="$(TestNames);ChasoUserDataPT" />
   <Extend Name="RunAllTests">
-    <Expand Name="DeployAndTest" Platform="Win64" TestName="ChasoUserDataPT" ShortName="Chaos User Data PT" TargetName="ChaosUserDataPTTests" BinaryRelativePath="Engine\Binaries" ReportType="console" />
+    <Expand Name="DeployAndTest" Platform="Win64" TestName="ChasoUserDataPT" ShortName="Chaos User Data PT" TargetName="ChaosUserDataPTTests" BinaryRelativePath="Engine\Binaries" ReportType="testdata" />
   </Extend>
 </BuildGraph>

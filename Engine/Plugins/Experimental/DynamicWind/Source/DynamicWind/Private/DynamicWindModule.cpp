@@ -12,7 +12,7 @@ class FDynamicWindModule : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FDynamicWindModule::OnPostEngineInit);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FDynamicWindModule::OnPostEngineInit);
 		FCoreDelegates::OnEnginePreExit.AddRaw(this, &FDynamicWindModule::OnEnginePreExit);
 
 		const FString PluginShaderDir = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("DynamicWind"))->GetBaseDir(), TEXT("Shaders"));
@@ -22,7 +22,7 @@ public:
 	virtual void ShutdownModule() override
 	{
 		FCoreDelegates::OnEnginePreExit.RemoveAll(this);
-		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	}
 
 private:

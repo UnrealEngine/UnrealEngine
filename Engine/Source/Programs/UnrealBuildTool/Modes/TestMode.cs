@@ -15,14 +15,17 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Builds low level tests on one or more targets.
 	/// </summary>
-	[ToolMode("Test", ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.ShowExecutionTime)]
-	class TestMode : ToolMode
+	internal sealed class TestMode : IToolMode<TestMode>
 	{
+		public static string Name => "Test";
+		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.ShowExecutionTime;
+
 		private readonly string ENGINE_MODULE = "Engine";
 		private readonly string APPLICATION_CORE_MODULE = "ApplicationCore";
 		private readonly string COREUOBJECT_MODULE = "CoreUObject";
 		private readonly string EDITOR_MODULE = "UnrealEd";
 
+#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Whether we're building implicit tests (default is explicit)
 		/// </summary>
@@ -54,11 +57,18 @@ namespace UnrealBuildTool
         FileReference? ProjectFile = null;
 
 		/// <summary>
+		/// Specific modules to be selected as the only test bearers, as a comma separated string
+		/// </summary>
+		[CommandLine("-SelectModules")]
+		string SelectModules = String.Empty;
+#pragma warning restore IDE0044
+
+		/// <summary>
 		/// Main entry point
 		/// </summary>
 		/// <param name="Arguments">Command-line arguments</param>
 		/// <param name="Logger"></param>
-		public override async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
 
@@ -101,17 +111,23 @@ namespace UnrealBuildTool
 
 			TargetDescriptor TestTargetDescriptor = TargetDescriptors.First();
 
+			// Analyzing dependency graph before any build commands to automatically set compilation flags.
+			AnalyzeDependencyGraph(TestTargetDescriptor, BuildConfiguration, Logger);
+
+			// Reset arguments and add a dummy argument that will invalidate the makefile if a build had been done outside of test mode
+			List<string> AdditionalArgs = [.. TestTargetDescriptor.AdditionalArguments.AsEnumerable(), "-TestMode"];
+			if (!String.IsNullOrWhiteSpace(SelectModules))
+			{
+				AdditionalArgs.Add($"-SelectModules={SelectModules}");
+			}
+			TestTargetDescriptor.AdditionalArguments = new(AdditionalArgs.ToArray());
+			
+
 			if (bImplicit)
 			{
 				TestTargetDescriptor.Name += "Tests";
 				TestTargetDescriptor.IsTestsTarget = true;
 			}
-
-			// Analyzing dependency graph before any build commands to automatically set compilation flags.
-			AnalyzeDependencyGraph(TestTargetDescriptor, BuildConfiguration, Logger);
-
-			// Reset arguments and add a dummy argument that will invalidate the makefile if a build had been done outside of test mode
-			TestTargetDescriptor.AdditionalArguments = new([.. TestTargetDescriptor.AdditionalArguments.AsEnumerable(), "-TestMode"]);
 
 			using (ISourceFileWorkingSet WorkingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, new HashSet<DirectoryReference>(), Logger))
 			{
@@ -122,17 +138,17 @@ namespace UnrealBuildTool
 				else if (bRebuildTests)
 				{
 					new CleanMode().Clean(TargetDescriptors, BuildConfiguration, Logger);
-					await BuildMode.BuildAsync(TargetDescriptors, BuildConfiguration, WorkingSet, BuildOptions.None, null, Logger);
+					await BuildMode.BuildAsync(TargetDescriptors, BuildConfiguration, WorkingSet, BuildOptions.None, null, new(), Logger);
 				}
 				else
 				{
-					await BuildMode.BuildAsync(TargetDescriptors, BuildConfiguration, WorkingSet, BuildOptions.None, null, Logger);
+					await BuildMode.BuildAsync(TargetDescriptors, BuildConfiguration, WorkingSet, BuildOptions.None, null, new(), Logger);
 				}
 			}
 			return 0;
 		}
 
-		private void GenerateMetadataForTestsInAssembly(RulesAssembly Assembly, ILogger Logger)
+		private static void GenerateMetadataForTestsInAssembly(RulesAssembly Assembly, ILogger Logger)
 		{
 			Type ModuleRulesType = typeof(TestModuleRules);
 			Dictionary<Type, HashSet<Type>> InheritedGroups = new Dictionary<Type, HashSet<Type>>();
@@ -201,7 +217,7 @@ namespace UnrealBuildTool
 						}
 					}
 					FieldInfo? TestMetadataField = FindFieldUpwards(TestModuleType, "TestMetadata", BindingFlags.Static | BindingFlags.NonPublic);
-					if (UpdateBuildGraphMetadata != null && TestMetadataField != null)
+					if (TestMetadataField != null)
 					{
 						TestModuleRules.Metadata MetadataValue = (TestModuleRules.Metadata)TestMetadataField.GetValue(null)!;
 						if (MetadataValue != null && !String.IsNullOrEmpty(MetadataValue.TestName))
@@ -219,7 +235,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private MethodInfo? FindMethodUpwards(Type TestType, string MethodName, BindingFlags Flags)
+		private static MethodInfo? FindMethodUpwards(Type TestType, string MethodName, BindingFlags Flags)
 		{
 			Type CurrentLevelType = TestType;
 			MethodInfo? FindMethod;
@@ -231,12 +247,14 @@ namespace UnrealBuildTool
 					CurrentLevelType = CurrentLevelType.BaseType!;
 				}
 				else
+				{
 					return FindMethod;
+				}
 			}
 			return null;
 		}
 
-		private FieldInfo? FindFieldUpwards(Type TestType, string FieldName, BindingFlags Flags)
+		private static FieldInfo? FindFieldUpwards(Type TestType, string FieldName, BindingFlags Flags)
 		{
 			Type CurrentLevelType = TestType;
 			FieldInfo? FindField;
@@ -248,7 +266,9 @@ namespace UnrealBuildTool
 					CurrentLevelType = CurrentLevelType.BaseType!;
 				}
 				else
+				{
 					return FindField;
+				}
 			}
 			return null;
 		}
@@ -261,7 +281,7 @@ namespace UnrealBuildTool
 			HashSet<string> moduleNames = [.. target.Binaries.SelectMany(x => x.Modules).Select(x => x.Name)];
 
 			bool updated = false;
-			if (moduleNames.Contains(ENGINE_MODULE) && !TestTargetRules.bTestsRequireEngine)
+			if (moduleNames.Contains(ENGINE_MODULE) && TestTargetRules.bTestsRequireEngine == false)
 			{
 				TestTargetRules.bTestsRequireEngine = true;
 				Logger.LogInformation("{Module} module found in dependency graph, will compile against it.", ENGINE_MODULE);

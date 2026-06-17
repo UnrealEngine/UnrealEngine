@@ -13,11 +13,6 @@
 class UMaterialExpressionComment;
 class UMaterialExpressionComposite;
 
-namespace UE::Shader
-{
-enum class EValueType : uint8;
-}
-
 DECLARE_DELEGATE_RetVal( bool, FRealtimeStateGetter );
 DECLARE_DELEGATE( FSetMaterialDirty );
 DECLARE_DELEGATE_OneParam( FToggleExpressionCollapsed, UMaterialExpression* );
@@ -254,6 +249,15 @@ public:
 	 * @param	UnusedNodes	Array to contain nodes representing unused expressions
 	 */
 	UNREALED_API void GetUnusedExpressions(TArray<class UEdGraphNode*>& UnusedNodes) const;
+
+	/**
+	 * Get a list of expressions not reachable from any material output. Does not require an
+	 * open editor and can be called headlessly via UMaterialEditingLibrary.
+	 *
+	 * @param	Material	The Material to query.
+	 * @param	OutUnused	Array to contain unused expressions.
+	 */
+	UNREALED_API static void GetUnusedMaterialExpressions(UMaterial* Material, TArray<UMaterialExpression*>& OutUnused);
 
 	UNREALED_API void UpdatePinTypes();
 

@@ -37,12 +37,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	int32 TextureSizeY = 0;
 
+	UPROPERTY()
+	FEdGraphPinReference PassthroughPin;
+	
 	// UCustomizableObjectNode interface
-	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	UE_API virtual bool IsExperimental() const override;
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// CustomizableObjectNodeParameter interface
-	UE_API virtual FName GetCategory() const override;
+	virtual FName GetCategory() const override;
 };
 
 #undef UE_API

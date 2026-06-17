@@ -296,6 +296,18 @@ void SAvaRundownInstancedPageList::BindCommands()
 			FExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::PlaySelectedPage),
 			FCanExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::CanPlaySelectedPage));
 
+		CommandList->MapAction(RundownCommands.LoadAllPages,
+			FExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::LoadAllPages),
+			FCanExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::CanLoadAllPages));
+
+		CommandList->MapAction(RundownCommands.LoadNextPages,
+			FExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::LoadNextPages),
+			FCanExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::CanLoadNextPages));
+
+		CommandList->MapAction(RundownCommands.LoadSelectedPages,
+			FExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::LoadSelectedPages),
+			FCanExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::CanLoadSelectedPages));
+
 		CommandList->MapAction(RundownCommands.UpdateValues,
 			FExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::UpdateValuesOnSelectedPage),
 			FCanExecuteAction::CreateSP(this, &SAvaRundownInstancedPageList::CanUpdateValuesOnSelectedPage));
@@ -658,22 +670,22 @@ bool SAvaRundownInstancedPageList::HandleDropExternalFiles(const TArray<FString>
 					}
 					else
 					{
-						UE_LOG(LogAvaRundown, Error, TEXT("Failed to merge %s in current rundown."), *File);	
+						UE_LOGF(LogAvaRundown, Error, "Failed to merge %ls in current rundown.", *File);	
 					}
 				}
 				else
 				{
-					UE_LOG(LogAvaRundown, Warning, TEXT("Merging %s has no instanced pages to merge."), *File);
+					UE_LOGF(LogAvaRundown, Warning, "Merging %ls has no instanced pages to merge.", *File);
 				}
 			}
 			else
 			{
-				UE_LOG(LogAvaRundown, Error, TEXT("Failed to load rundown from file \"%s\". Reason: %s."), *File, *ErrorMessage.ToString());
+				UE_LOGF(LogAvaRundown, Error, "Failed to load rundown from file \"%ls\". Reason: %ls.", *File, *ErrorMessage.ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogAvaRundown, Error, TEXT("%s is not a supported file type. Only rundowns in \"json\" format are supported."), *File);
+			UE_LOGF(LogAvaRundown, Error, "%ls is not a supported file type. Only rundowns in \"json\" format are supported.", *File);
 		}
 	}
 	
@@ -1118,7 +1130,7 @@ void SAvaRundownInstancedPageList::PlaySelectedPage() const
 	if (UAvaRundown* Rundown = GetRundown())
 	{
 		const TArray<int32> PageIds = GetPagesToTakeIn();
-		Rundown->PlayPages(PageIds, EAvaRundownPagePlayType::PlayFromStart);
+		Rundown->PlayPages(PageIds, EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Editor);
 	}
 }
 
@@ -1126,6 +1138,79 @@ bool SAvaRundownInstancedPageList::CanPlaySelectedPage() const
 {
 	const TArray<int32> PageIds = GetPagesToTakeIn();
 	return !PageIds.IsEmpty();
+}
+
+bool SAvaRundownInstancedPageList::CanLoadAllPages() const
+{
+	return CanLoadPages(GetAllPageIds());
+}
+
+void SAvaRundownInstancedPageList::LoadAllPages()
+{
+	LoadPages(GetAllPageIds());
+}
+
+bool SAvaRundownInstancedPageList::CanLoadNextPages() const
+{
+	const int32 NextPageId = GetNextPageIdToLoad();
+	return CanLoadPages(MakeArrayView(&NextPageId, 1));
+}
+
+void SAvaRundownInstancedPageList::LoadNextPages()
+{
+	const int32 NextPageId = GetNextPageIdToLoad();
+	LoadPages(MakeArrayView(&NextPageId, 1));
+}
+
+bool SAvaRundownInstancedPageList::CanLoadSelectedPages() const
+{
+	return CanLoadPages(SelectedPageIds);
+}
+
+void SAvaRundownInstancedPageList::LoadSelectedPages()
+{
+	LoadPages(SelectedPageIds);
+}
+
+bool SAvaRundownInstancedPageList::CanLoadPages(TConstArrayView<int32> InPageIds) const
+{
+	const UAvaRundown* const Rundown = GetRundown();
+	if (!Rundown)
+	{
+		return false;
+	}
+
+	constexpr bool bIsPreview = false;
+
+	for (int32 PageId : InPageIds)
+	{
+		if (Rundown->CanPlayPage(PageId, bIsPreview))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void SAvaRundownInstancedPageList::LoadPages(TConstArrayView<int32> InPageIds)
+{
+	UAvaRundown* const Rundown = GetRundown();
+	if (!Rundown)
+	{
+		return;
+	}
+
+	constexpr bool bIsPreview = false;
+	const FName PreviewChannel = NAME_None;
+
+	IAvaRundownPageLoadingManager& PageLoadingManager = Rundown->GetPageLoadingManager();
+	for (int32 PageId : InPageIds)
+	{
+		if (Rundown->CanPlayPage(PageId, bIsPreview))
+		{
+			PageLoadingManager.RequestLoadPage(PageId, bIsPreview, PreviewChannel);
+		}
+	}
 }
 
 bool SAvaRundownInstancedPageList::CanUpdateValuesOnSelectedPage() const
@@ -1188,7 +1273,7 @@ TArray<int32> SAvaRundownInstancedPageList::PlayNextPage() const
 		const int32 PageIdToTakeNext = GetPageIdToTakeNext();
 		if (IsPageIdValid(PageIdToTakeNext))
 		{
-			Rundown->PlayPage(PageIdToTakeNext, EAvaRundownPagePlayType::PlayFromStart);
+			Rundown->PlayPage(PageIdToTakeNext, EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Editor);
 			NextPageIds.Add(PageIdToTakeNext);
 		}
 	}
@@ -1394,6 +1479,20 @@ TArray<int32> SAvaRundownInstancedPageList::FilterPageSetForProgram(FFilterPageF
 	}
 }
 
+TArray<int32> SAvaRundownInstancedPageList::GetAllPageIds() const
+{
+	TArray<int32> PageIds;
+	PageIds.Reserve(PageViews.Num());
+	for (const FAvaRundownPageViewPtr& PageView : PageViews)
+	{
+		if (PageView.IsValid())
+		{
+			PageIds.Add(PageView->GetPageId());
+		}
+	}
+	return PageIds;
+}
+
 TArray<int32> SAvaRundownInstancedPageList::GetPagesToTakeIn() const
 {
 	auto KeepPagesToPlay = [](const UAvaRundown* InRundown, const TArray<int32>& InPageIds)
@@ -1474,6 +1573,21 @@ TArray<int32> SAvaRundownInstancedPageList::GetPagesToUpdate() const
 	const UAvaRundownEditorSettings* RundownEditorSettings = UAvaRundownEditorSettings::Get();
 	const EAvaRundownPageSet PageSet = RundownEditorSettings ? RundownEditorSettings->UpdateValuesActionPageSet : EAvaRundownPageSet::SelectedOrPlaying;
 	return FilterPageSetForProgram(KeepPagesToUpdate, PageSet);
+}
+
+int32 SAvaRundownInstancedPageList::GetNextPageIdToLoad() const
+{
+	const UAvaRundown* const Rundown = GetRundown();
+	if (!Rundown)
+	{
+		return FAvaRundownPage::InvalidPageId;
+	}
+
+	// Try to use the program context if available. If not playing program, use preview loading
+	const FAvaRundownPageListPlaybackContextCollection* const ContextCollection = Rundown->GetPageListPlaybackContextCollection();
+	const bool bUseProgramContext = ContextCollection && ContextCollection->GetContext(/*bPreview*/false, /*PreviewChannel*/NAME_None).IsValid();
+
+	return bUseProgramContext ? GetPageIdToTakeNext() : GetPageIdToPreviewNext();
 }
 
 int32 SAvaRundownInstancedPageList::GetPageIdToTakeNext() const

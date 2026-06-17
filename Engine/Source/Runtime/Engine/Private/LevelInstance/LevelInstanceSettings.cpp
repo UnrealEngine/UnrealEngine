@@ -14,9 +14,19 @@ ULevelInstanceSettings::ULevelInstanceSettings()
 }
 
 #if WITH_EDITOR
+bool ULevelInstanceSettings::IsLevelInstancePropertyOverrideSettingEnabled() const
+{
+	return GetDefault<UEditorExperimentalSettings>()->bEnableLevelInstancePropertyOverrides;
+}
+
+bool ULevelInstanceSettings::IsPropertyOverridePolicyDefined() const
+{
+	return !!PropertyOverridePolicy;
+}
+
 bool ULevelInstanceSettings::IsPropertyOverrideEnabled() const
 {
-	return GetDefault<UEditorExperimentalSettings>()->bEnableLevelInstancePropertyOverrides && !!PropertyOverridePolicy;
+	return IsLevelInstancePropertyOverrideSettingEnabled() && IsPropertyOverridePolicyDefined();
 }
 
 bool ULevelInstanceSettings::IsLevelInstanceEditCompatibleWithLandscapeEdit() const

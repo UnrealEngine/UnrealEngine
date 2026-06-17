@@ -19,16 +19,14 @@ namespace gs4 {
 using TestBlendShapePool = TestPool;
 
 TEST_F(TestBlendShapePool, VertexIndices) {
-    auto blendShapePool =
-        BlendShapePool{arch.get(), ConstArrayView<const dna::Reader*>{readers}, &memRes};
+    auto blendShapePool = BlendShapePool{arch.get(), ConstArrayView<const dna::Reader*>{readers}, &memRes};
     const auto& indices = blendShapePool.getVertexIndices();
     const auto& expectedIndices = canonical::expectedBlendShapePoolVertexIndices;
     assertBlendShapePoolVertexIndices(indices, expectedIndices);
 }
 
 TEST_F(TestBlendShapePool, Deltas) {
-    auto blendShapePool =
-        BlendShapePool{arch.get(), ConstArrayView<const dna::Reader*>{readers}, &memRes};
+    auto blendShapePool = BlendShapePool{arch.get(), ConstArrayView<const dna::Reader*>{readers}, &memRes};
     const auto deltas = blendShapePool.getBlendShapeTargetDeltas();
     ASSERT_EQ(canonical::expectedBlendShapePoolBucketOffsets.size(), deltas.bucketOffsets.rowCount());
     for (std::size_t mi = 0u; mi < deltas.bucketOffsets.rowCount(); mi++) {

@@ -9,33 +9,20 @@
 #include "InterchangeMaterialFactoryNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeFactoryBaseNode.h"
+#include "InterchangeGenericAssetsPipelineSharedSettings.h"
 
 #include "InterchangePipelineMeshesUtilities.generated.h"
 
 #define UE_API INTERCHANGEPIPELINES_API
+
+DECLARE_LOG_CATEGORY_EXTERN(LogInterchangePipelineMeshesUtilities, Log, All);
 
 class UInterchangeBaseNodeContainer;
 class UInterchangeMeshNode;
 class UInterchangeSceneNode;
 
 /*
-* This container exists only because UPROPERTY cannot support nested container. See FInterchangeMeshInstance.
-*/
-USTRUCT(BlueprintType)
-struct FInterchangeLodSceneNodeContainer
-{
-	GENERATED_BODY()
-
-	/**
-	 * Each scene node here represents a mesh scene/component node. If it represents a LOD group, there may be more then one mesh scene node for a specific LOD index.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
-	TArray<TObjectPtr<const UInterchangeBaseNode>> BaseNodes;
-};
-
-/*
 * A mesh instance is a description of a translated scene node that points to a translated mesh asset.
-* A mesh instance that points to an LOD group can have many LODs and many scene mesh nodes per LOD index.
 * A mesh instance that points to a mesh node will have only LOD 0 and will point to one scene mesh node.
 */
 USTRUCT(BlueprintType)
@@ -44,24 +31,15 @@ struct FInterchangeMeshInstance
 	GENERATED_BODY()
 
 	FInterchangeMeshInstance()
+		: bReferenceSkinnedMesh(false)
+		, bReferenceMorphTarget(false)
+		, bHasMorphTargets(false)
+		, bIsGeometryCache(false)
+		, bHasTransformAnimationTrack(false)
+		, bIsVisible(false)
+		, InstancingNode(nullptr)
 	{
-		LodGroupNode = nullptr;
-		bReferenceSkinnedMesh = false;
-		bReferenceMorphTarget = false;
-		bHasMorphTargets = false;
-		bIsAnimated = false;
 	}
-	/**
-	 * This ID represents either a LOD group scene node UID or a mesh scene node UID.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
-	FString MeshInstanceUid;
-
-	/**
-	 * This member is null unless the mesh instance represents a LOD group.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
-	TObjectPtr<const UInterchangeBaseNode> LodGroupNode;
 
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
 	bool bReferenceSkinnedMesh;
@@ -73,19 +51,33 @@ struct FInterchangeMeshInstance
 	bool bHasMorphTargets;
 
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
-	bool bIsAnimated;
+	bool bIsGeometryCache;
 
-	/**
-	 * Each scene node here represents a mesh scene node. If it represents a LOD group, there may be more then one mesh scene node for a specific LOD index.
-	 */
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
-	TMap<int32, FInterchangeLodSceneNodeContainer> SceneNodePerLodIndex;
+	bool bHasTransformAnimationTrack;
+
+	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
+	bool bIsVisible;
+
+	//It is the node that is instantiating a Mesh, for which the FInterchangeMeshInstance 'instance' is created.
+	//Instancing node can be:
+	//	- UInterchangeSceneNode
+	//	- UInterchangeGeometryCacheNode
+	//	- UInterchangeInstancedStaticMeshComponentNode
+	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
+	TObjectPtr<const UInterchangeBaseNode> InstancingNode; 
 
 	/**
 	 * All mesh geometry referenced by this MeshInstance.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
+	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
 	TArray<FString> ReferencingMeshGeometryUids;
+
+	//Returns true if this mesh instance is instanced from a Joint node (i.e. part of a skeleton)
+	bool IsNestedInSkeleton() const;
+
+	//Returns true if the associated SceneNode is flagged as DoNotInstantiateInLevel.
+	bool DoNotInstantiateInLevel() const;
 };
 
 /*
@@ -97,33 +89,92 @@ struct FInterchangeMeshGeometry
 	GENERATED_BODY()
 
 	FInterchangeMeshGeometry()
+		: BaseNode(nullptr)
+		, bIsReferencedBySkeleton(false)
+		, bHasTransformAnimationTrack(false)
+		, bIsMorphTarget(false)
+		, bIsSkinnedMesh(false)
+		, bHasMorphTargetDependencies(false)
+		, bHasSkeletonDependencies(false)
+		, bHasAssemblyPartDependencies(false)
+		, AssemblyPartDependenciesArray()
+		, AllUnderlyingMeshNodeUidsArray()
 	{
-		MeshNode = nullptr;
 	}
 
 	/**
-	 * The unique ID of the UInterchangeMeshNode represented by this structure.
+	 * The UInterchangeMeshNode or UInterchangeMeshLODContainerNode pointer represented by this structure.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
-	FString MeshUid;
+	TObjectPtr<const UInterchangeBaseNode> BaseNode = nullptr;
 
 	/**
-	 * The UInterchangeMeshNode pointer represented by this structure.
+	 * All instancing Node Uids.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
-	TObjectPtr<const UInterchangeMeshNode> MeshNode = nullptr;
-
-	/**
-	 * All mesh instances that refer to this UInterchangeMeshNode pointer.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
-	TArray<FString> ReferencingMeshInstanceUids;
+	TArray<FString> UidsOfInstancingNodes; //That also identified the FInterchangeMeshInstance.
 
 	/**
 	 * A list of all scene nodes that represent sockets attached to this mesh.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
 	TArray<FString> AttachedSocketUids;
+
+	/*
+	* Indicates that at least 1 of the Instancing Node Uids is a Joint (aka part of a skeleton) or not.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
+	bool bIsReferencedBySkeleton;
+
+	/*
+	* Indicates that at least 1 of the Instancing Node Uids has a transform animation.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
+	bool bHasTransformAnimationTrack;
+
+	void SetupMeshGeometry(const UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeBaseNode* InBaseNode);
+
+	bool IsMorphTarget() const;
+	bool IsSkinnedMesh() const { return bIsSkinnedMesh; };
+	bool HasMorphTargetDependencies() const { return bHasMorphTargetDependencies; };
+	bool HasSkeletonDependecies() const { return bHasSkeletonDependencies; };
+	bool HasAssemblyPartDependencies() const { return bHasAssemblyPartDependencies; };
+	void GetAssemblyPartDependencies(TArray<FString>& AssemblyPartDependencies) const { AssemblyPartDependencies = AssemblyPartDependenciesArray; };
+	
+	FString GetSkeletonRootUid(const UInterchangeBaseNodeContainer& BaseNodeContainer, const TArray<FString>& SkeletonRootNodeUids) const;
+
+private:
+
+	/**
+	* Helper function to parse/process the above public functions on a UInterchangeMeshnode or UInterchangeMeshLODContainerNode.
+	*/
+	template <class T>
+	T ParseMeshOrLODContainerNode(const UInterchangeBaseNodeContainer& BaseNodeContainer, T DefaultValue, TFunctionRef<T(T, T)> HandleConflictFunction, TFunctionRef<T(const UInterchangeMeshNode* MeshNode)> MeshFunction) const;
+
+	static bool BoolConflictHandler(bool bLeft, bool bRight);
+	/*
+	* Used for handling SkeletonRootUid conflicts, which shouldn't happen.
+	*/
+	static FString StringConflictHandler(const FString& Left, const FString& Right);
+
+
+	/**
+	* Helper functions to set values
+	*/
+	void SetIsSkinnedMesh(const UInterchangeBaseNodeContainer& BaseNodeContainer);
+	void SetHasMorphTargetDependencies(const UInterchangeBaseNodeContainer& BaseNodeContainer);
+	void SetHasSkeletonDependecies(const UInterchangeBaseNodeContainer& BaseNodeContainer);
+	void SetHasAssemblyPartDependencies(const UInterchangeBaseNodeContainer& BaseNodeContainer);
+	void SetAssemblyPartDependencies(const UInterchangeBaseNodeContainer& BaseNodeContainer);
+
+	//Values:
+	bool bIsMorphTarget;
+	bool bIsSkinnedMesh;
+	bool bHasMorphTargetDependencies;
+	bool bHasSkeletonDependencies;
+	bool bHasAssemblyPartDependencies;
+	TArray<FString> AssemblyPartDependenciesArray;
+	TArray<FString> AllUnderlyingMeshNodeUidsArray;
 };
 
 /*
@@ -134,17 +185,25 @@ struct FInterchangePipelineMeshesUtilitiesContext
 {
 	GENERATED_BODY()
 
-	/**
-	 * If enabled, all static meshes are converted to skeletal meshes.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Pipeline | MeshesContext")
-	bool bConvertStaticMeshToSkeletalMesh = false;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FInterchangePipelineMeshesUtilitiesContext() = default;
+	FInterchangePipelineMeshesUtilitiesContext(const FInterchangePipelineMeshesUtilitiesContext&) = default;
+	FInterchangePipelineMeshesUtilitiesContext(FInterchangePipelineMeshesUtilitiesContext&&) = default;
+	FInterchangePipelineMeshesUtilitiesContext& operator=(const FInterchangePipelineMeshesUtilitiesContext&) = default;
+	FInterchangePipelineMeshesUtilitiesContext& operator=(FInterchangePipelineMeshesUtilitiesContext&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
-	 * If enabled, all skeletal meshes are converted to static meshes.
+	 * Whether to force import all meshes as Static Meshes or Skeletal Meshes.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Pipeline | MeshesContext")
-	bool bConvertSkeletalMeshToStaticMesh = false;
+	EInterchangeForceMeshType ForceMeshType = EInterchangeForceMeshType::IFMT_None;
+
+	/**
+	 * If enabled, all static meshes that have a transform animation will be imported as skeletal meshes instead.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Pipeline | MeshesContext")
+	bool bConvertStaticsWithAnimatedTransformToSkeletals = false;
 
 	/**
 	 * If enabled, all static meshes that have morph targets will be imported as skeletal meshes instead.
@@ -153,11 +212,10 @@ struct FInterchangePipelineMeshesUtilitiesContext
 	bool bConvertStaticsWithMorphTargetsToSkeletals = false;
 
 	/**
-	 * If enabled, meshes nested in bone hierarchies are imported as meshes instead of being converted to bones. If the meshes are not skinned, they are
-	 * added to the skeletal mesh and removed from the list of static meshes.
-	 */
+	* If enabled, all static meshes nested in bone hierarchies will be imported as skeletal meshes instead.
+	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Pipeline | MeshesContext")
-	bool bImportMeshesInBoneHierarchy = true;
+	bool bConvertStaticsInBoneHierarchyToSkeletals = true;
 
 	/**
 	 * When querying geometry, this flag will not add MeshGeometry if there is a scene node that points to a geometry.
@@ -166,24 +224,40 @@ struct FInterchangePipelineMeshesUtilitiesContext
 	bool bQueryGeometryOnlyIfNoInstance = true;
 
 	/**
-	 * If enabled, all static meshes will be ignored. The mesh utility will not return any static meshes.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Pipeline | MeshesContext")
-	bool bIgnoreStaticMeshes = false;
-
-	/**
 	 * If enabled, all geometry caches will be ignored. The mesh utility will not return any geometry caches.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Pipeline | MeshesContext")
 	bool bIgnoreGeometryCaches = false;
 
+	UE_DEPRECATED(5.8, "Use bConvertStaticsInBoneHierarchyToSkeletals instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use bConvertStaticsInBoneHierarchyToSkeletals instead."))
+	bool bImportMeshesInBoneHierarchy_DEPRECATED = true;
+
+	UE_DEPRECATED(5.8, "Use ForceMeshType instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use ForceMeshType instead."))
+	bool bConvertStaticMeshToSkeletalMesh_DEPRECATED = false;
+
+	UE_DEPRECATED(5.8, "Use ForceMeshType instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use ForceMeshType instead."))
+	bool bConvertSkeletalMeshToStaticMesh_DEPRECATED = false;
+
+	UE_DEPRECATED(5.8, "Use ForceMeshType instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use ForceMeshType instead."))
+	bool bIgnoreStaticMeshes_DEPRECATED = false;
+
 	bool IsStaticMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer);
 	bool IsSkeletalMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer);
-	bool IsSkeletalMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer, bool& bOutIsStaticMeshNestedInSkeleton);
 	bool IsGeometryCacheInstance(const FInterchangeMeshInstance& MeshInstance);
 	bool IsStaticMeshGeometry(const FInterchangeMeshGeometry& MeshGeometry);
 	bool IsSkeletalMeshGeometry(const FInterchangeMeshGeometry& MeshGeometry);
 	bool IsGeometryCacheGeometry(const FInterchangeMeshGeometry& MeshGeometry);
+
+	UE_DEPRECATED(5.8, "Use IsSkeletalMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer) instead.")
+	inline bool IsSkeletalMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer, bool& bOutIsStaticMeshNestedInSkeleton)
+	{
+		bOutIsStaticMeshNestedInSkeleton = false;
+		return IsSkeletalMeshInstance(MeshInstance, BaseNodeContainer);
+	}
 };
 
 /**/
@@ -224,7 +298,7 @@ public:
 	* Get the unique IDs of all static mesh instances.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	UE_API void GetAllStaticMeshInstance(TArray<FString>& MeshInstanceUids) const;
+	UE_API void GetAllStaticMeshInstance(TArray<FString>& MeshInstanceUids, const bool bAllowNotVisibles = true) const;
 
 	/**
 	* Iterate over all static mesh instances.
@@ -337,8 +411,10 @@ public:
 	* We cannot create a skinned mesh that has multiple skeleton root nodes. This function returns a combined MeshInstance per skeleton roots.
 	* 
 	* @Param bUseSingleBoneForConvertedMeshes - If true, the skeleton roots assigned to non-skinned meshes will be using a single bone. Otherwise, the skeleton will follow the hierarchy scene node hierarchy.
+	* @Param bVisibleOnly - If true, invisible meshes will be ignored
 	*/
-	UE_API void GetCombinedSkinnedMeshInstances(TMap<FString, TArray<FString>>& OutMeshInstanceUidsPerSkeletonRootUid, bool bUseSingleBoneForConvertedMeshes = false) const;
+	UE_API void GetCombinedSkinnedMeshInstances(TMap<FString, TArray<FString>>& OutMeshInstanceUidsPerSkeletonRootUid,
+		bool bUseSingleBoneForConvertedMeshes = false, bool bVisibleOnly = false) const;
 	
 	/**
 	* Return the skeleton root node UID. This is the UID for a UInterchangeSceneNode that has a "Joint" specialized type.
@@ -399,6 +475,8 @@ namespace UE::Interchange::MeshesUtilities
 		, const UInterchangeBaseNodeContainer& NodeContainer
 		, TMap<FString, FString> *ExistingSlotMaterialDependenciesPtr)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Interchange::MeshesUtilities::ApplySlotMaterialDependencies);
+
 		bool bKeepSectionsSeparate = false;
 		int32 IndexCounter = 0; //Only use when bKeepSectionsSeparate is true
 		if (ExistingSlotMaterialDependenciesPtr)
@@ -418,21 +496,35 @@ namespace UE::Interchange::MeshesUtilities
 				ExistingSlotMaterialDependenciesPtr->Add(NewSlotName, SlotMaterialDependency.Value);
 				IndexCounter++;
 			}
-			const FString MaterialFactoryNodeUid = UInterchangeBaseMaterialFactoryNode::GetMaterialFactoryNodeUidFromMaterialNodeUid(SlotMaterialDependency.Value);
-			FactoryNode.SetSlotMaterialDependencyUid(NewSlotName, MaterialFactoryNodeUid);
-			if (UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode = Cast<UInterchangeBaseMaterialFactoryNode>(NodeContainer.GetFactoryNode(MaterialFactoryNodeUid)))
+			// If the dependency value corresponds to a translated node, convert it to the matching factory node UID.
+			// Otherwise pass it through as-is (it may be a content path to an existing material)
+			if (NodeContainer.GetNode(SlotMaterialDependency.Value))
 			{
-				bool IsMaterialImportEnabled = true;
-				MaterialFactoryNode->GetCustomIsMaterialImportEnabled(IsMaterialImportEnabled);
-				MaterialFactoryNode->SetEnabled(IsMaterialImportEnabled);
-
-				// Create a factory dependency so Material asset are imported before the static mesh asset
-				TArray<FString> FactoryDependencies;
-				FactoryNode.GetFactoryDependencies(FactoryDependencies);
-				if (!FactoryDependencies.Contains(MaterialFactoryNodeUid))
+				const FString MaterialFactoryNodeUid = UInterchangeBaseMaterialFactoryNode::GetMaterialFactoryNodeUidFromMaterialNodeUid(SlotMaterialDependency.Value);
+				FactoryNode.SetSlotMaterialDependencyUid(NewSlotName, MaterialFactoryNodeUid);
+				if (UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode = Cast<UInterchangeBaseMaterialFactoryNode>(NodeContainer.GetFactoryNode(MaterialFactoryNodeUid)))
 				{
+					bool IsMaterialImportEnabled = true;
+					MaterialFactoryNode->GetCustomIsMaterialImportEnabled(IsMaterialImportEnabled);
+					MaterialFactoryNode->SetEnabled(IsMaterialImportEnabled);
+
+					// Create a factory dependency so Material asset are imported before the static mesh asset
 					FactoryNode.AddFactoryDependencyUid(MaterialFactoryNodeUid);
 				}
+			}
+			else
+			{
+				// Content path to an existing material.
+				// Preload it so that it can be found via ResolveObject from background threads later
+				if (IsInGameThread())
+				{
+					FSoftObjectPath ContentPath{SlotMaterialDependency.Value};
+					if (ContentPath.IsValid())
+					{
+						ContentPath.TryLoad();
+					}
+				}
+				FactoryNode.SetSlotMaterialDependencyUid(NewSlotName, SlotMaterialDependency.Value);
 			}
 		}
 

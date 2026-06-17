@@ -4,8 +4,12 @@
 
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
+#include "Engine/TextureRenderTarget2DArray.h"
 #include "Engine/World.h"
+#include "GeometryMaskCanvasSharedData.h"
+#include "GeometryMaskCanvasUtils.h"
 #include "GeometryMaskSVE.h"
+#include "IGeometryMaskClient.h"
 #include "SceneViewExtension.h"
 
 void UGeometryMaskWorldSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -25,73 +29,175 @@ void UGeometryMaskWorldSubsystem::Deinitialize()
 	{
 		for (const TPair<FName, TObjectPtr<UGeometryMaskCanvas>>& NamedCanvas : LevelState.Value.NamedCanvases)
 		{
-			if (IsValid(NamedCanvas.Value))
+			if (NamedCanvas.Value)
 			{
-				NamedCanvas.Value->Free();	
+				NamedCanvas.Value->Free();
+				OnGeometryMaskCanvasDestroyedDelegate.Broadcast(NamedCanvas.Value->GetCanvasId());
 			}
 		}
 	}
 
 	LevelStates.Empty();
-
-	if (UGeometryMaskSubsystem* EngineSubsystem = GEngine->GetEngineSubsystem<UGeometryMaskSubsystem>())
-	{
-		EngineSubsystem->OnWorldDestroyed(GetWorld());
-	}
 }
 
 const FGeometryMaskLevelState* UGeometryMaskWorldSubsystem::FindLevelState(const ULevel* InLevel) const
 {
-	if (IsValid(InLevel))
-	{
-		return LevelStates.Find(InLevel);
-	}
-	return nullptr;
+	return InLevel ? LevelStates.Find(InLevel) : nullptr;
 }
 
 FGeometryMaskLevelState& UGeometryMaskWorldSubsystem::FindOrAddLevelState(const ULevel* InLevel)
 {
 	check(IsValid(InLevel));
-	return LevelStates.FindOrAdd(InLevel);
+
+	FGeometryMaskLevelState* LevelState = LevelStates.Find(InLevel);
+	if (!LevelState)
+	{
+		LevelState = &LevelStates.Add(InLevel);
+
+		const FName ObjectName = MakeUniqueObjectName(this, UTextureRenderTarget2DArray::StaticClass(), FName(FString::Printf(TEXT("GeometryMaskRenderTarget"))));
+		LevelState->RenderTarget = NewObject<UTextureRenderTarget2DArray>(this, ObjectName);
+
+		LevelState->RenderTarget->ClearColor = FLinearColor::Black;
+		LevelState->RenderTarget->bForceLinearGamma = false;
+		LevelState->RenderTarget->bCanCreateUAV = true;
+		LevelState->RenderTarget->bTargetArraySlicesIndependently = true;
+
+		constexpr int32 Slices = 1;
+		LevelState->RenderTarget->Init(FMath::Max(1, SharedData->TextureSize.X), FMath::Max(1, SharedData->TextureSize.Y), Slices, PF_R16F);
+	}
+	return *LevelState;
+}
+
+int32 FGeometryMaskLevelState::AcquireAvailableSliceIndex()
+{
+	if (!RenderTarget)
+	{
+		return INDEX_NONE;
+	}
+
+	CleanupUnusedCanvases();
+
+	// amount of slices that should never be reached for a single level.
+	constexpr int32 MaxSlices = 128;
+
+	for (int32 SliceIndex = 0; SliceIndex < MaxSlices; ++SliceIndex)
+	{
+		bool bSliceIndexAvailable = true;
+
+		for (const TWeakInterfacePtr<const IGeometryMaskClient>& MaskClientWeak : MaskClients)
+		{
+			if (const IGeometryMaskClient* MaskClient = MaskClientWeak.Get())
+			{
+				MaskClient->ForEachUsedCanvasName(
+					[This=this, SliceIndex, &bSliceIndexAvailable](FName InCanvasName)
+					{
+						const UGeometryMaskCanvas* const Canvas = This->NamedCanvases.FindRef(InCanvasName);
+						if (Canvas && SliceIndex == Canvas->GetRenderTargetSliceIndex())
+						{
+							bSliceIndexAvailable = false;
+							return false; // break
+						}
+						return true; // continue
+					});
+			}
+		}
+
+		if (bSliceIndexAvailable)
+		{
+			// Update slices and render target if slice index requires a larger number of slices to be present
+			if (SliceIndex >= RenderTarget->Slices)
+			{
+				RenderTarget->Slices = SliceIndex + 1;
+				UE::GeometryMask::UpdateRenderTarget(RenderTarget);
+			}
+			return SliceIndex;
+		}
+	}
+
+	ensureMsgf(0, TEXT("Unexpectedly found no index available below %d"), MaxSlices);
+	return INDEX_NONE;
+}
+
+void FGeometryMaskLevelState::CleanupUnusedCanvases()
+{
+	TSet<FName> UsedCanvasNames;
+	for (const TWeakInterfacePtr<const IGeometryMaskClient>& MaskClientWeak : MaskClients)
+	{
+		if (const IGeometryMaskClient* MaskClient = MaskClientWeak.Get())
+		{
+			MaskClient->ForEachUsedCanvasName(
+				[&UsedCanvasNames](FName InCanvasName)
+				{
+					UsedCanvasNames.Add(InCanvasName);
+					return true; // continue
+				});
+		}
+	}
+
+	for (TMap<FName, TObjectPtr<UGeometryMaskCanvas>>::TIterator Iter(NamedCanvases); Iter; ++Iter)
+	{
+		if (!UsedCanvasNames.Contains(Iter->Key))
+		{
+			if (Iter->Value)
+			{
+				Iter->Value->Free();
+			}
+			Iter.RemoveCurrent();
+		}
+	}
+}
+
+UGeometryMaskWorldSubsystem::UGeometryMaskWorldSubsystem()
+{
+	SharedData = MakeShared<FGeometryMaskCanvasSharedData>();
 }
 
 UGeometryMaskCanvas* UGeometryMaskWorldSubsystem::GetNamedCanvas(const ULevel* InLevel, FName InName)
 {
-	if (!IsValid(InLevel))
+	return GetNamedCanvas(InLevel, InName, /*MaskClient*/nullptr);
+}
+
+UGeometryMaskCanvas* UGeometryMaskWorldSubsystem::GetNamedCanvas(const ULevel* InLevel, FName InName, const IGeometryMaskClient* InMaskClient)
+{
+	if (InName.IsNone() || !InLevel)
 	{
 		return nullptr;
 	}
 
-	UGeometryMaskSubsystem* EngineSubsystem = GEngine->GetEngineSubsystem<UGeometryMaskSubsystem>();
-	if (!ensureAlwaysMsgf(EngineSubsystem, TEXT("UGeometryMaskSubsystem not resolved.")))
-	{
-		return nullptr;
-	}
-
-	if (InName.IsNone())
-	{
-		return EngineSubsystem->GetDefaultCanvas();
-	}
-
-	if (const FGeometryMaskLevelState* LevelState = FindLevelState(InLevel))
-	{
-		if (const TObjectPtr<UGeometryMaskCanvas>* FoundCanvas = LevelState->NamedCanvases.Find(InName))
+	// Registers the mask client to the level state
+	auto RegisterMaskClient = [InMaskClient](FGeometryMaskLevelState& InLevelState)
 		{
-			return *FoundCanvas;
+			if (InMaskClient)
+			{
+				InLevelState.MaskClients.AddUnique(InMaskClient);
+				InLevelState.CleanupUnusedCanvases();
+			}
+		};
+
+	if (FGeometryMaskLevelState* LevelState = LevelStates.Find(InLevel))
+	{
+		if (UGeometryMaskCanvas* FoundCanvas = LevelState->NamedCanvases.FindRef(InName))
+		{
+			RegisterMaskClient(*LevelState);
+			return FoundCanvas;
 		}
 	}
 
 	const FName ObjectName = MakeUniqueObjectName(this, UGeometryMaskCanvas::StaticClass(), FName(FString::Printf(TEXT("GeometryMaskCanvas_%s_"), *InName.ToString())));
 
 	FGeometryMaskLevelState& LevelState = FindOrAddLevelState(InLevel);
+	RegisterMaskClient(LevelState);
+
 	const TObjectPtr<UGeometryMaskCanvas>& NewCanvas = LevelState.NamedCanvases.Emplace(InName, NewObject<UGeometryMaskCanvas>(this, ObjectName));
 
-	NewCanvas->Initialize(InLevel, InName);
-	EngineSubsystem->AssignResourceToCanvas(NewCanvas);
+	UGeometryMaskCanvas::FInitParams InitParams;
+	InitParams.Level = InLevel;
+	InitParams.CanvasName = InName;
+	InitParams.RenderTarget = LevelState.RenderTarget;
+	InitParams.SliceIndex = LevelState.AcquireAvailableSliceIndex();
+	InitParams.SharedData = SharedData;
 
-	NewCanvas->OnActivated().BindUObject(this, &UGeometryMaskWorldSubsystem::OnCanvasActivated, NewCanvas.Get());
-	NewCanvas->OnDeactivated().BindUObject(this, &UGeometryMaskWorldSubsystem::OnCanvasDeactivated, NewCanvas.Get());
-	
+	NewCanvas->Initialize(InitParams);
 	OnGeometryMaskCanvasCreatedDelegate.Broadcast(NewCanvas);
 
 	return NewCanvas;
@@ -125,8 +231,7 @@ int32 UGeometryMaskWorldSubsystem::RemoveWithoutWriters()
 			{
 				if (NamedCanvas->GetWriters().IsEmpty())
 				{
-					OnGeometryMaskCanvasDestroyed().Broadcast(NamedCanvas->GetCanvasId());
-					NamedCanvas->FreeResource();
+					OnGeometryMaskCanvasDestroyedDelegate.Broadcast(NamedCanvas->GetCanvasId());
 				}
 
 				CanvasIter.RemoveCurrent();
@@ -141,44 +246,4 @@ int32 UGeometryMaskWorldSubsystem::RemoveWithoutWriters()
 	}
 
 	return NumRemoved;
-}
-
-void UGeometryMaskWorldSubsystem::OnCanvasActivated(UGeometryMaskCanvas* InCanvas)
-{
-	check(InCanvas);
-	
-	if (InCanvas->IsDefaultCanvas())
-	{
-		return;
-	}
-
-	// Already has a resource
-	if (InCanvas->GetResource())
-	{
-		return;
-	}
-
-	UGeometryMaskSubsystem* EngineSubsystem = GEngine->GetEngineSubsystem<UGeometryMaskSubsystem>();
-	if (!ensureAlwaysMsgf(EngineSubsystem, TEXT("UGeometryMaskSubsystem not resolved.")))
-	{
-		return;
-	}
-
-	// Provide a new resource for the canvas to write to
-	EngineSubsystem->AssignResourceToCanvas(InCanvas);
-}
-
-void UGeometryMaskWorldSubsystem::OnCanvasDeactivated(UGeometryMaskCanvas* InCanvas)
-{
-	if (!InCanvas || !IsValid(InCanvas) || InCanvas->IsDefaultCanvas())
-	{
-		return;
-	}
-
-	if (const UGeometryMaskCanvasResource* CanvasResource = InCanvas->GetResource())
-	{
-		// Resource assigned, so free it up
-		OnGeometryMaskCanvasDestroyed().Broadcast(InCanvas->GetCanvasId());
-		InCanvas->FreeResource();
-	}
 }

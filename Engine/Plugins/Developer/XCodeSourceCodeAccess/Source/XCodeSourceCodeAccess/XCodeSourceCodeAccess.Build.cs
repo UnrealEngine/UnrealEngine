@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
         public XCodeSourceCodeAccess(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+			
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{

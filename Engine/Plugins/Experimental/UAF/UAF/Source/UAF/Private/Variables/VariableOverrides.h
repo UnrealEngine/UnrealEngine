@@ -5,7 +5,8 @@
 #include "UObject/NameTypes.h"
 #include "Param/ParamType.h"
 
-class UAnimNextRigVMAsset;
+class IRigVMRuntimeAssetInterface;
+class UUAFRigVMAsset;
 struct FUAFInstanceVariableContainer;
 struct FUAFInstanceVariableData;
 struct FAnimNextRigVMAssetStructData;
@@ -40,14 +41,17 @@ struct FVariableOverrides
 	};
 
 	// Construct a set of overrides for an asset
-	FVariableOverrides(const UAnimNextRigVMAsset* InAsset, TArray<FOverride>&& InOverrides);
+	FVariableOverrides(const UUAFRigVMAsset* InAsset, TArray<FOverride>&& InOverrides);
 
 	// Construct a set of overrides for a struct
 	FVariableOverrides(const UScriptStruct* InStruct, TArray<FOverride>&& InOverrides);
 
-	bool IsOverrideFor(const UAnimNextRigVMAsset* InAsset) const
+	// Construct a set of overrides for a IRigVMRuntimeAssetInterface 
+	FVariableOverrides(const IRigVMRuntimeAssetInterface* InRigVMAsset, TArray<FOverride>&& InOverrides);
+
+	bool IsOverrideFor(const UUAFRigVMAsset* InAsset) const
 	{
-		const TObjectPtr<const UAnimNextRigVMAsset>* AssetPtr = AssetOrStructData.TryGet<FAssetType>();
+		const TObjectPtr<const UUAFRigVMAsset>* AssetPtr = AssetOrStructData.TryGet<FAssetType>();
 		return AssetPtr && *AssetPtr == InAsset;
 	}
 
@@ -57,15 +61,22 @@ struct FVariableOverrides
 		return StructDataPtr && *StructDataPtr == InStruct;
 	}
 
+	bool IsOverrideFor(const IRigVMRuntimeAssetInterface* InRigVMAsset) const
+	{
+		const FRigVMAssetType* AssetPtr = AssetOrStructData.TryGet<FRigVMAssetType>();
+		return AssetPtr && *AssetPtr == InRigVMAsset;
+	}
+
 private:
 	friend FUAFInstanceVariableContainer;
 	friend FUAFInstanceVariableData;
 	friend FAnimNextVariableOverridesCollection;
 
 	// Asset or struct to override variables for
-	using FAssetType = TObjectPtr<const UAnimNextRigVMAsset>;
+	using FAssetType = TObjectPtr<const UUAFRigVMAsset>;
 	using FStructType = TObjectPtr<const UScriptStruct>;
-	using FAssetOrStructType = TVariant<FAssetType, FStructType>;
+	using FRigVMAssetType = TScriptInterface<const IRigVMRuntimeAssetInterface>;
+	using FAssetOrStructType = TVariant<FAssetType, FStructType, FRigVMAssetType>;
 	FAssetOrStructType AssetOrStructData;
 
 	// Individual variable overrides

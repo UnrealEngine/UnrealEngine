@@ -233,9 +233,6 @@ public:
 	double SequenceLength;
 
 	/** Number of keys within the (non-uniform) RawAnimationData tracks */
-	
-	UE_DEPRECATED(5.0, "NumberOfFrames has been replaced with NumberOfKeys and GetNumberOfFrames")
-	int32 NumberOfFrames;
 	int32 NumberOfKeys;
 
 	int32 GetNumberOfFrames() const { return FMath::Max(NumberOfKeys - 1, 1); }
@@ -305,7 +302,7 @@ public:
 		return MemUsage;
 	}
 
-	ENGINE_API void FetchData(const ITargetPlatform* InPlatform);
+	ENGINE_API bool FetchData(const ITargetPlatform* InPlatform);
 	
 	ENGINE_API void Update(struct FCompressedAnimSequence& CompressedData) const;
 
@@ -319,6 +316,8 @@ public:
 	{
 		return IsCancelledSignal.IsCancelled();
 	}
+	
+	static int32 GUseHighFidelityAdditiveCurveCompression;
 
 protected:
 	ENGINE_API void BakeOutAdditiveIntoRawData(const FFrameRate& SampleRate, TArray<FBoneAnimationTrack>& ResampledTrackData, TArray<FFloatCurve>& FloatCurves);
@@ -433,9 +432,6 @@ struct ICompressedAnimData
 	int32 CompressedNumberOfKeys;
 
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.0, "CompressedNumberOfFrames has been replaced with CompressedNumberOfKeys")
-    int32 CompressedNumberOfFrames;
-	
 	/** The error stats from the current bone compression codec. */
 	FAnimationErrorStats BoneCompressionErrorStats;
 #endif
@@ -445,7 +441,7 @@ struct ICompressedAnimData
 	ENGINE_API ICompressedAnimData& operator=(const ICompressedAnimData&);
 	
 	/* Virtual interface codecs must implement */
-	virtual ~ICompressedAnimData() {}
+	virtual ~ICompressedAnimData() = default;
 
 	UE_DEPRECATED(5.5, "SerializeCompressedData now accepts the DataOwner as an argument")
 	ENGINE_API virtual void SerializeCompressedData(class FArchive& Ar);
@@ -783,9 +779,6 @@ public:
 	 */
 	TArray<struct FTrackToSkeletonMap> CompressedTrackToSkeletonMapTable;
 
-	UE_DEPRECATED(5.3, "Please use IndexedCurveNames.")
-	TArray<struct FSmartName> CompressedCurveNames;
-
 	/** Curve names for each compressed curve track, indices sorted by FName */
 	TArray<FAnimCompressedCurveIndexedName> IndexedCurveNames;
 
@@ -821,6 +814,11 @@ public:
 	FName OwnerName;
 #endif
 
+#if WITH_EDITOR
+	// Whether compressed data has been populated via DDC fetch or local compression.
+	bool bHasValidCompressedData = false;
+#endif
+
 	FCompressedAnimSequence()
 		: BoneCompressionCodec(nullptr)
 		, CurveCompressionCodec(nullptr)
@@ -845,7 +843,9 @@ public:
 	ENGINE_API SIZE_T GetMemorySize() const;
 
 	ENGINE_API void Reset();
+	UE_DEPRECATED(5.8, "ClearCompressedBoneData is not intended for external use and will become private. Use Reset() to clear all compressed data.")
 	ENGINE_API void ClearCompressedBoneData();
+	UE_DEPRECATED(5.8, "ClearCompressedCurveData is not intended for external use and will become private. Use Reset() to clear all compressed data.")
 	ENGINE_API void ClearCompressedCurveData();
 
 	ENGINE_API bool IsValid(const UAnimSequence* AnimSequence, bool bLogInformation=false) const;
@@ -913,31 +913,6 @@ namespace UE::Anim::Compression {
 }
 #endif // WITH_EDITORONLY_DATA
 
-UE_DEPRECATED(5.1, "Signature of DecompressPose has been deprecated, use UE::Anim::Decompression::DecompressPose instead")
-extern void DecompressPose(FCompactPose& OutPose,
-							const FCompressedAnimSequence& CompressedData,
-							const FAnimExtractContext& ExtractionContext,
-							USkeleton* Skeleton,
-							float SequenceLength,
-							EAnimInterpolationType Interpolation,
-							bool bIsBakedAdditive,
-							const TArray<FTransform>& RetargetTransforms,
-							FName SourceName,
-							const FRootMotionReset& RootMotionReset);
-
-UE_DEPRECATED(5.1, "Signature of DecompressPose has been deprecated, use UE::Anim::Decompression::DecompressPose instead")
-extern void DecompressPose(	FCompactPose& OutPose,
-							const FCompressedAnimSequence& CompressedData,
-							const FAnimExtractContext& ExtractionContext,
-							USkeleton* SourceSkeleton,
-							float SequenceLength,
-							EAnimInterpolationType Interpolation,
-							bool bIsBakedAdditive,
-							FName RetargetSource,
-							FName SourceName,
-							const FRootMotionReset& RootMotionReset);
-
-
 #if WITH_EDITOR
 extern FGuid GenerateGuidFromRawAnimData(const TArray<FRawAnimSequenceTrack>& RawAnimationData, const FRawCurveTracks& RawCurveData);
-#endif 
+#endif

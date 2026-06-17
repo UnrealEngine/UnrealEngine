@@ -40,11 +40,15 @@ class SActorDetails : public SCompoundWidget, public FEditorUndoClient, public F
 {
 public:
 	SLATE_BEGIN_ARGS(SActorDetails) {}
-		SLATE_ARGUMENT(TSharedPtr<ISCSEditorUICustomization>, SCSEditorUICustomization)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UTypedElementSelectionSet* InSelectionSet, const FName TabIdentifier, TSharedPtr<FUICommandList> InCommandList, TSharedPtr<FTabManager> InTabManager);
-	~SActorDetails();
+	void Construct(const FArguments& InArgs,
+		UTypedElementSelectionSet* InSelectionSet,
+		const FName TabIdentifier,
+		TSharedPtr<FUICommandList> InCommandList,
+		TSharedPtr<FTabManager> InTabManager,
+		TWeakPtr<FActorDetailsSCSEditorUICustomization> InLevelEditorSubobjectEditorCustomization);
+	virtual ~SActorDetails() override;
 
 	/**
 	 * Return true if this details panel is observing the given selection set.
@@ -76,13 +80,18 @@ public:
 	 */
 	void SetActorDetailsRootCustomization(TSharedPtr<FDetailsViewObjectFilter> InActorDetailsObjectFilter, TSharedPtr<class IDetailRootObjectCustomization> ActorDetailsRootCustomization);
 
-	UE_DEPRECATED(5.0, "SetSCSEditorUICustomization is deprecated, please use SetSubobjectEditorUICustomization instead.")
-	void SetSCSEditorUICustomization(TSharedPtr<ISCSEditorUICustomization> ActorDetailsSCSEditorUICustomization) { SetSubobjectEditorUICustomization(ActorDetailsSCSEditorUICustomization); }
-	
-	/** Sets the UI customization of the Suobject inside this details panel. */
-	void SetSubobjectEditorUICustomization(TSharedPtr<ISCSEditorUICustomization> ActorDetailsSCSEditorUICustomization);
+protected:
+	//~ Begin SWidget
+	virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	//~ End SWidget
 
 private:
+	/**
+	 * A customization that the ActorDetails widget manages that maintains the visibility of the
+	 * add component and convert to blueprint buttons.
+	 */
+	class FInternalSubobjectCustomization;
+	
 	void RefreshTopLevelElements(TArrayView<const TTypedElement<ITypedElementDetailsInterface>> InDetailsElements, const bool bForceRefresh, const bool bOverrideLock);
 	void RefreshSubobjectTreeElements(TArrayView<const TSharedPtr<FSubobjectEditorTreeNode>> InSelectedNodes, const bool bForceRefresh, const bool bOverrideLock);
 	void SetElementDetailsObjects(TArrayView<const TUniquePtr<ITypedElementDetailsObject>> InElementDetailsObjects, const bool bForceRefresh, const bool bOverrideLock, TArrayView<const TTypedElement<ITypedElementDetailsInterface>>* InDetailsElementsPtr = nullptr);
@@ -113,14 +122,18 @@ private:
 	void AddBPComponentCompileEventDelegate(UBlueprint* ComponentBlueprint);
 	void RemoveBPComponentCompileEventDelegate();
 	void OnBlueprintComponentCompiled(UBlueprint* ComponentBlueprint);
-	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementObjects);
+	void OnObjectsReinstanced(const TMap<UObject*, UObject*>& InReinstancedObjects);
 	void OnObjectPropertyChanged(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent);
 
-private:
 	TSharedPtr<SSplitter> DetailsSplitter;
 	TSharedPtr<class IDetailsView> DetailsView;
 	TSharedPtr<SBox> ComponentsBox;
 
+	// Subobject Editor customization that hosts other customizations. Scoped to the level editor
+	TSharedPtr<FActorDetailsSCSEditorUICustomization> LevelEditorSubobjectEditorCustomization;
+	// Subobject Editor customization that is maintained as last priority in the LevelEditorCustomization
+	// and is specific to the SActorDetails
+	TSharedPtr<FInternalSubobjectCustomization> InternalSubobjectEditorCustomization;
 	/** The subobject editor provides a tree widget that allows for editing of subobjects */
 	TSharedPtr<SSubobjectEditor> SubobjectEditor;
 

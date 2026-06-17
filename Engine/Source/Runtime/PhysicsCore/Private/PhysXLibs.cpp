@@ -27,67 +27,51 @@ namespace PhysDLLHelper
 
 #if PLATFORM_WINDOWS
 
-	FString PhysXBinariesRoot = TEXT("Binaries/ThirdParty/PhysX3/");
-	FString APEXBinariesRoot = TEXT("Binaries/ThirdParty/PhysX3/");
-	FString SharedBinariesRoot = TEXT("Binaries/ThirdParty/PhysX3/");
+	FString PhysXBinariesRoot = "Binaries/ThirdParty/PhysX3/";
+	FString APEXBinariesRoot = "Binaries/ThirdParty/PhysX3/";
+	FString SharedBinariesRoot = "Binaries/ThirdParty/PhysX3/";
 
 #if _MSC_VER >= 1900
-	FString VSDirectory(TEXT("VS2015/"));
+	FString VSDirectory("VS2015/");
 #else
 #error "Unrecognized Visual Studio version."
 #endif
 
-#if PLATFORM_64BITS
 	FString RootPhysXPath(PhysXBinariesRoot + TEXT("Win64/") + VSDirectory);
 	FString RootAPEXPath(APEXBinariesRoot + TEXT("Win64/") + VSDirectory);
 	FString RootSharedPath(SharedBinariesRoot + TEXT("Win64/") + VSDirectory);
 
 #if PLATFORM_CPU_X86_FAMILY
-	FString ArchName(TEXT("_x64"));
-	FString ArchBits(TEXT("64"));
+	FString ArchName("_x64");
+	FString ArchBits("64");
 #elif PLATFORM_CPU_ARM_FAMILY
-	FString ArchName(TEXT("_arm64"));
-	FString ArchBits(TEXT("arm64"));
-#endif
-
-#else
-	FString RootPhysXPath(PhysXBinariesRoot + TEXT("Win32/") + VSDirectory);
-	FString RootAPEXPath(APEXBinariesRoot + TEXT("Win32/") + VSDirectory);
-	FString RootSharedPath(SharedBinariesRoot + TEXT("Win32/") + VSDirectory);
-
-#if PLATFORM_CPU_X86_FAMILY
-	FString ArchName(TEXT("_x86"));
-	FString ArchBits(TEXT("32"));
-#elif PLATFORM_CPU_ARM_FAMILY
-	FString ArchName(TEXT("_arm"));
-	FString ArchBits(TEXT("arm"));
-#endif
-
+	FString ArchName("_arm64");
+	FString ArchBits("arm64");
 #endif
 
 #ifdef UE_PHYSX_SUFFIX
-	FString PhysXSuffix(TEXT(PREPROCESSOR_TO_STRING(UE_PHYSX_SUFFIX)) + ArchName + TEXT(".dll"));
+	FString PhysXSuffix(TEXT(UE_STRINGIZE(UE_PHYSX_SUFFIX)) + ArchName + TEXT(".dll"));
 #else
 	FString PhysXSuffix(ArchName + TEXT(".dll"));
 #endif
 
 #ifdef UE_APEX_SUFFIX
-	FString APEXSuffix(TEXT(PREPROCESSOR_TO_STRING(UE_APEX_SUFFIX)) + ArchName + TEXT(".dll"));
+	FString APEXSuffix(TEXT(UE_STRINGIZE(UE_APEX_SUFFIX)) + ArchName + TEXT(".dll"));
 #else
 	FString APEXSuffix(ArchName + TEXT(".dll"));
 #endif
 #elif PLATFORM_MAC
-	FString PhysXBinariesRoot = TEXT("Binaries/ThirdParty/PhysX3/Mac/");
+	FString PhysXBinariesRoot = "Binaries/ThirdParty/PhysX3/Mac/";
 #ifdef UE_PHYSX_SUFFIX
-	FString PhysXSuffix = FString(TEXT(PREPROCESSOR_TO_STRING(UE_PHYSX_SUFFIX))) + TEXT(".dylib");
+	FString PhysXSuffix = FString(TEXT(UE_STRINGIZE(UE_PHYSX_SUFFIX))) + TEXT(".dylib");
 #else
-	FString PhysXSuffix(TEXT(".dylib"));
+	FString PhysXSuffix(".dylib");
 #endif
 
 #ifdef UE_APEX_SUFFIX
-	FString APEXSuffix = FString(TEXT(PREPROCESSOR_TO_STRING(UE_APEX_SUFFIX))) + TEXT(".dylib");
+	FString APEXSuffix = FString(TEXT(UE_STRINGIZE(UE_APEX_SUFFIX))) + TEXT(".dylib");
 #else
-	FString APEXSuffix(TEXT(".dylib"));
+	FString APEXSuffix(".dylib");
 #endif
 #endif
 
@@ -125,20 +109,20 @@ void* LoadPhysicsLibrary(const FString& PathEnd)
 				bCouldRead = true;
 			}
 
-			UE_LOG(LogPhysicsCore, Warning, TEXT("Failed to load module '%s'"), *Path);
-			UE_LOG(LogPhysicsCore, Warning, TEXT("\tExists: %s"), bExists ? TEXT("true") : TEXT("false"));
-			UE_LOG(LogPhysicsCore, Warning, TEXT("\tFileSize: %d"), ModuleFileSize);
-			UE_LOG(LogPhysicsCore, Warning, TEXT("\tAble to read: %s"), bCouldRead ? TEXT("true") : TEXT("false"));
+			UE_LOGF(LogPhysicsCore, Warning, "Failed to load module '%ls'", *Path);
+			UE_LOGF(LogPhysicsCore, Warning, "\tExists: %ls", bExists ? TEXT("true") : TEXT("false"));
+			UE_LOGF(LogPhysicsCore, Warning, "\tFileSize: %lld", ModuleFileSize);
+			UE_LOGF(LogPhysicsCore, Warning, "\tAble to read: %ls", bCouldRead ? TEXT("true") : TEXT("false"));
 
 			if(!bExists)
 			{
 				// No library
-				UE_LOG(LogPhysicsCore, Warning, TEXT("\tLibrary does not exist."));
+				UE_LOGF(LogPhysicsCore, Warning, "\tLibrary does not exist.");
 			}
 			else if(!bCouldRead)
 			{
 				// No read access to library
-				UE_LOG(LogPhysicsCore, Warning, TEXT("\tLibrary exists, but read access could not be gained. It is possible the user does not have read permission for this file."));
+				UE_LOGF(LogPhysicsCore, Warning, "\tLibrary exists, but read access could not be gained. It is possible the user does not have read permission for this file.");
 			}
 		}
 	}

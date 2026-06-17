@@ -16,10 +16,25 @@ enum class EPCGSplitSplineMode
 	ByPredicateOnControlPoints,
 };
 
+UENUM()
+enum class EPCGSplitSplineDataBehavior
+{
+	KeepAllSplines,
+	KeepCutSplines,
+	KeepInteriorSplinesOnly
+};
+
 namespace PCGSplitSpline
 {
-	void SplitSpline(const UPCGSplineData* Spline, UPCGSplineData* SplitSpline, double StartKey, double EndKey);
-	void SplitSpline(const UPCGSplineData* Spline, UPCGSplineData* SplitSpline, TConstArrayView<FSplinePoint> SplinePoints, TConstArrayView<PCGMetadataEntryKey> SplinePointsEntryKeys, double StartKey, double EndKey);
+	enum class EStatus
+	{
+		Split,
+		Skipped,
+		Error
+	};
+
+	EStatus SplitSpline(const UPCGSplineData* Spline, UPCGSplineData* SplitSpline, double StartKey, double EndKey);
+	EStatus SplitSpline(const UPCGSplineData* Spline, UPCGSplineData* SplitSpline, TConstArrayView<FSplinePoint> SplinePoints, TConstArrayView<PCGMetadataEntryKey> SplinePointsEntryKeys, double StartKey, double EndKey);
 }
 
 /** Splits spline at a specific distance(s), key(s) or at certain values. */
@@ -49,6 +64,10 @@ public:
 	/** Split criteria. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	EPCGSplitSplineMode Mode = EPCGSplitSplineMode::ByAlpha;
+
+	/** Behavior of whether we'll keep uncut, cut on one side or only interior splines. Note that for closed splines, all cut splines are interior splines. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	EPCGSplitSplineDataBehavior CutDataBehavior = EPCGSplitSplineDataBehavior::KeepAllSplines;
 
 	/** Controls whether the input splines will be cut using a single constant or values driven either by an additional input or based on a predicate on the spline control points. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition ="Mode != EPCGSplitSplineMode::ByPredicateOnControlPoints"))

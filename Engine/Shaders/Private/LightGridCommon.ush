@@ -155,8 +155,9 @@ FDirectionalLightData GetDirectionalLightData()
 	Result.DirectionalLightSoftSourceRadius			= ForwardLightStruct.DirectionalLightSoftSourceRadius;
 	Result.DirectionalLightSpecularScale			= ForwardLightStruct.DirectionalLightSpecularScale;
 	Result.DirectionalLightDiffuseScale				= ForwardLightStruct.DirectionalLightDiffuseScale;
-	Result.LightFunctionAtlasLightIndex				= ForwardLightStruct.LightFunctionAtlasLightIndex;
-	Result.bAffectsTranslucentLighting				= ForwardLightStruct.bAffectsTranslucentLighting;
+	Result.LightFunctionAtlasLightIndex				= ForwardLightStruct.DirectionalLightLightFunctionAtlasLightIndex;
+	Result.bAffectsTranslucentLighting				= ForwardLightStruct.DirectionalLightAffectsTranslucentLighting;
+	Result.bHandledByMegaLights                     = ForwardLightStruct.DirectionalLightHandledByMegaLights;
 	return Result;
 }
 

@@ -299,6 +299,7 @@ void MainPS(
 							SubstrateAddressing,
 							SubstratePixelHeader
 							#else
+							PixelPos,
 							GBufferBSDF.BSDF,
 							GBufferBSDF.BSDFTangentBasis,
 							GBufferBSDF.BSDFAO

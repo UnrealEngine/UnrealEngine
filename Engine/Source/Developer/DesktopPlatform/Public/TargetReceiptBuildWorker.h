@@ -2,83 +2,61 @@
 
 #pragma once
 
-#include "Async/TaskGraphInterfaces.h"
-#include "Containers/Array.h"
-#include "Containers/Map.h"
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
-#include "Containers/UnrealString.h"
-#include "HAL/Platform.h"
-#include "IO/IoHash.h"
-#include "Misc/Guid.h"
-#include "Templates/Tuple.h"
-#include "Templates/TypeCompatibleBytes.h"
-
-#include <atomic>
+#include "Misc/OptionalFwd.h"
+#include "Templates/FunctionWithContext.h"
+#include "Templates/PimplPtr.h"
 
 #define UE_API DESKTOPPLATFORM_API
 
 class FTargetReceiptBuildWorkerFactory;
-struct FIoHash;
-struct FTargetReceipt;
+
+namespace UE::DerivedData { class FBuildWorker; }
+namespace UE::DerivedData { class IBuildWorkerRegistry; }
+
+struct FTargetReceiptBuildWorkerParams
+{
+	/** When provided, override the default saved builder worker package path with this path. */
+	FStringView WorkerPackagePath;
+	/** When provided, called periodically to check if build worker creation should abort early. */
+	UE::TFunctionWithContext<bool ()> ShouldAbort = nullptr;
+	/** When true, skip timestamp checks and unconditionally create the build worker package. */
+	bool bAlwaysBuild = false;
+	/** When true, include symbol files in the build worker package. */
+	bool bIncludeSymbols = false;
+	/** When true, skips compression of the build worker package attachments. */
+	bool bSkipCompression = false;
+};
+
+/**
+ * Creates a build worker package from the target receipt.
+ *
+ * @param TargetReceiptPath   Path to load the target receipt from.
+ * @param Registry   Registry provided to avoid DesktopPlatform requiring a link dependency on DerivedDataCache.
+ * @param Params   Optional parameters to configure build worker package creation.
+ * @return A build worker for a package saved to the path, or unset on error.
+ */
+[[nodiscard]] UE_API TOptional<UE::DerivedData::FBuildWorker> CreateBuildWorkerFromTargetReceipt(
+	FStringView TargetReceiptPath,
+	UE::DerivedData::IBuildWorkerRegistry& Registry,
+	const FTargetReceiptBuildWorkerParams& Params = {});
 
 /**
  * Globally registers a UE::DerivedData::IBuildWorkerFactory instance that runs an executable built by UnrealBuildTool.
  * UnrealBuildTool provides the executable information through a TargetReceipt file.
-*/
-class FTargetReceiptBuildWorker
+ */
+class FTargetReceiptBuildWorker final
 {
 public:
-	UE_API FTargetReceiptBuildWorker(const TCHAR* TargetReceiptFilePath);
-	UE_API virtual ~FTargetReceiptBuildWorker();
+	UE_API FTargetReceiptBuildWorker(FStringView TargetReceiptFilePath);
+	UE_API ~FTargetReceiptBuildWorker();
+
+	FTargetReceiptBuildWorker(const FTargetReceiptBuildWorker&) = delete;
+	FTargetReceiptBuildWorker& operator=(const FTargetReceiptBuildWorker&) = delete;
 
 private:
-	/**
-	 * Encapsulates a path used by the worker that has both a local and remote representation.
-	*/
-	class FWorkerPath
-	{
-	public:
-		FWorkerPath(FStringView InLocalPathRoot, FStringView InLocalPathSuffix, FStringView InRemotePathRoot = FString(), FStringView InRemotePathSuffix = FString());
-
-		FString GetLocalPath() const { return LocalPath; }
-		FString GetRemotePath() const { return RemotePath; }
-	private:
-		FString LocalPath;
-		FString RemotePath;
-	};
-
-	friend class FPopulateWorkerFromTargetReceiptTask;
-	friend class FTargetReceiptBuildWorkerFactory;
-
-	UE_API FTargetReceiptBuildWorkerFactory* GetWorkerFactory();
-	UE_API bool TryAddExecutablePath(FStringView Path);
-	UE_API void PopulateWorkerFromReceipt(const FString& TargetReceiptFilePath);
-
-	/**
-	 * Dummy type used to indicate the size of an empty class (no members) with virtual functions (contains a virtual function table).
-	 * The FTargetReceiptBuildWorkerFactory type will be created and stored in the space of one of these.
-	 * Size matching is enforced with a static_assert.  The purpose of this is to avoid exposing DerivedDataCache types to
-	 * modules that specify a target receipt worker.
-	*/
-	class IPureVirtual
-	{
-		virtual void Dummy();
-	};
-
-	static UE_API const FGuid WorkerReceiptVersion;
-	TTypeCompatibleBytes<IPureVirtual> InternalFactory;
-	FGraphEventRef PopulateTaskRef;
-	FString Name;
-	FString Platform;
-	TMap<FString, FString> EnvironmentVariables;
-	TArray<FWorkerPath> ExecutablePaths;
-	using FWorkerPathMeta = TTuple<FIoHash, uint64>;
-	TArray<FWorkerPathMeta> ExecutableMeta;
-	FGuid BuildSystemVersion;
-	TArray<TPair<FString, FGuid>> FunctionVersions;
-	std::atomic<bool> bAbortRequested;
-	bool bEnabled;
+	TPimplPtr<FTargetReceiptBuildWorkerFactory> Factory;
 };
 
 #undef UE_API

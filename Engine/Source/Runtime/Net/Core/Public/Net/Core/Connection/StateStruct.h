@@ -139,9 +139,7 @@ private:
 
 
 public:
-	virtual ~FStateStruct()
-	{
-	}
+	virtual ~FStateStruct() = default;
 
 	/**
 	 * Returns the name of this state

@@ -82,21 +82,21 @@ FAutoConsoleCommand GDumpTemplateSizesCommand(
 		});
 
 		uint32 TotalSizeBytes = 0;
-		UE_LOG(LogUMG, Display, TEXT("%-60s %-15s"), TEXT("Template Class"), TEXT("Size (bytes)"));
+		UE_LOGF(LogUMG, Display, "%-60ls %-15ls", TEXT("Template Class"), TEXT("Size (bytes)"));
 		for (const FClassAndSize& Entry : TemplateSizes)
 		{
 			TotalSizeBytes += Entry.TemplateSize;
 			if (Entry.TemplateSize > 0)
 			{
-				UE_LOG(LogUMG, Display, TEXT("%-60s %-15d"), *Entry.ClassName, Entry.TemplateSize);
+				UE_LOGF(LogUMG, Display, "%-60ls %-15d", *Entry.ClassName, Entry.TemplateSize);
 			}
 			else
 			{
-				UE_LOG(LogUMG, Display, TEXT("%-60s %-15s"), *Entry.ClassName, TEXT("0 - (No Template)"));
+				UE_LOGF(LogUMG, Display, "%-60ls %-15ls", *Entry.ClassName, TEXT("0 - (No Template)"));
 			}
 		}
 
-		UE_LOG(LogUMG, Display, TEXT("Total size of templates %.3f MB"), TotalSizeBytes/(1024.f*1024.f));
+		UE_LOGF(LogUMG, Display, "Total size of templates %.3f MB", TotalSizeBytes/(1024.f*1024.f));
 	}), ECVF_Cheat);
 
 #if WITH_EDITOR
@@ -367,8 +367,8 @@ void UWidgetBlueprintGeneratedClass::PostLoad()
 #if WITH_EDITOR
 	if ( GetLinkerUEVersion() < VER_UE4_RENAME_WIDGET_VISIBILITY )
 	{
-		static const FName Visiblity(TEXT("Visiblity"));
-		static const FName Visibility(TEXT("Visibility"));
+		static const FName Visiblity("Visiblity");
+		static const FName Visibility("Visibility");
 
 		for ( FDelegateRuntimeBinding& Binding : Bindings )
 		{
@@ -543,12 +543,6 @@ void UWidgetBlueprintGeneratedClass::GetExtensions(TArray<UWidgetBlueprintGenera
 }
 
 #if WITH_EDITOR
-void UWidgetBlueprintGeneratedClass::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
 
 void UWidgetBlueprintGeneratedClass::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {

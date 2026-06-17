@@ -12,7 +12,7 @@
 	"SupportURL" : "",
 	"EnabledByDefault" : false,
 	"CanContainContent" : true,
-	"IsBetaVersion" : true,
+	"IsBetaVersion" : false,
 	"Installed" : false,
 	"Modules" :
 	[
@@ -34,6 +34,10 @@
 	],
 	"Plugins":
 	[
+		{
+			"Name": "EngineAssetDefinitions",
+			"Enabled": true
+		},
 		{
 			"Name": "GameplayTagsEditor",
 			"Enabled": true

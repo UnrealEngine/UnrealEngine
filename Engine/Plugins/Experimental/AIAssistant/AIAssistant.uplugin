@@ -5,6 +5,7 @@
 	"FriendlyName": "AI Assistant",
 	"Description": "",
 	"Category": "Other",
+	"EditorOnly": true,
 	"CreatedBy": "",
 	"CreatedByURL": "",
 	"DocsURL": "",
@@ -19,8 +20,9 @@
 	"Modules": [
 		{
 			"Name": "AIAssistant",
-			"Type": "EditorNoCommandlet",
-			"LoadingPhase": "Default"
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"TargetAllowList": ["Editor"]
 		}
 	],
 	"Plugins": [
@@ -30,6 +32,10 @@
 		},
 		{
 			"Name": "EditorScriptingUtilities",
+			"Enabled": true
+		},
+		{
+			"Name": "ToolsetRegistry",
 			"Enabled": true
 		}
 	]

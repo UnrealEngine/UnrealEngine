@@ -326,7 +326,7 @@ void UDynamicMaterialModelDynamic::EnsureComponents()
 		else
 		{
 			--RequiredComponentCount;
-			UE_LOG(LogDynamicMaterial, Error, TEXT("Invalid Component type while creating Material Designer Instance [%s]"), *RuntimeComponent->GetName());
+			UE_LOGF(LogDynamicMaterial, Error, "Invalid Component type while creating Material Designer Instance [%ls]", *RuntimeComponent->GetName());
 		}
 	}
 

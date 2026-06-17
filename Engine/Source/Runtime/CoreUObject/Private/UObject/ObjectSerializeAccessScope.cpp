@@ -62,11 +62,11 @@ namespace UE::CoreUObject::Private
 					FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 3);
 					if (ReadObject.Num() == 1)
 					{
-						UE_LOG(LogLinker, Warning, TEXT("%s trying to access referenced object %s during serialize\n%s"), *CurrentObject.GetClass()->GetFullName(), (ReadObject[0] ? *ReadObject[0]->GetFullName() : TEXT("None")), ANSI_TO_TCHAR(StackTrace));
+						UE_LOGF(LogLinker, Warning, "%ls trying to access referenced object %ls during serialize\n%ls", *CurrentObject.GetClass()->GetFullName(), (ReadObject[0] ? *ReadObject[0]->GetFullName() : TEXT("None")), ANSI_TO_TCHAR(StackTrace));
 					}
 					else
 					{
-						UE_LOG(LogLinker, Warning, TEXT("%s trying to access an array of referenced objects during serialize\n%s"), *CurrentObject.GetClass()->GetFullName(), ANSI_TO_TCHAR(StackTrace));
+						UE_LOGF(LogLinker, Warning, "%ls trying to access an array of referenced objects during serialize\n%ls", *CurrentObject.GetClass()->GetFullName(), ANSI_TO_TCHAR(StackTrace));
 					}
 				};
 

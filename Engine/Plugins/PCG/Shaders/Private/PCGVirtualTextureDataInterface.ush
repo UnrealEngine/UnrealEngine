@@ -6,12 +6,8 @@
 	Texture2D {DataInterfaceName}_VirtualTexture0_##DataIndex; \
 	Texture2D {DataInterfaceName}_VirtualTexture1_##DataIndex; \
 	Texture2D {DataInterfaceName}_VirtualTexture2_##DataIndex; \
-	Texture2D<uint4> {DataInterfaceName}_PageTable0_##DataIndex; \
-	Texture2D<uint4> {DataInterfaceName}_PageTable1_##DataIndex; \
-	Texture2D<uint4> {DataInterfaceName}_PageTable2_##DataIndex; \
-	Texture2D<uint> {DataInterfaceName}_PageTableIndirection0_##DataIndex; \
-	Texture2D<uint> {DataInterfaceName}_PageTableIndirection1_##DataIndex; \
-	Texture2D<uint> {DataInterfaceName}_PageTableIndirection2_##DataIndex;
+	Texture2D<uint4> {DataInterfaceName}_PageTable_##DataIndex; \
+	Texture2D<uint> {DataInterfaceName}_PageTableIndirection_##DataIndex;
 
 PCG_VIRTUAL_TEXTURE_DECLARATION(0)
 PCG_VIRTUAL_TEXTURE_DECLARATION(1)
@@ -20,28 +16,28 @@ PCG_VIRTUAL_TEXTURE_DECLARATION(3)
 
 #undef PCG_VIRTUAL_TEXTURE_DECLARATION
 
-// Layer infos
-uint4 {DataInterfaceName}_MaterialTypes[PCG_MAX_NUM_BINDINGS];
-uint4 {DataInterfaceName}_ValidLayerMasks[PCG_MAX_NUM_BINDINGS];
+// Binding infos
+uint4 {DataInterfaceName}_PageTableUniforms[PCG_MAX_NUM_BINDINGS * 2];
+uint4 {DataInterfaceName}_PageTableInfo[PCG_MAX_NUM_BINDINGS];
 float4 {DataInterfaceName}_LWCTiles[PCG_MAX_NUM_BINDINGS];
 float4x4 {DataInterfaceName}_WorldToUVTransforms[PCG_MAX_NUM_BINDINGS];
-uint4 {DataInterfaceName}_Adaptive[PCG_MAX_NUM_BINDINGS * PCG_MAX_NUM_LAYERS];
+
+// Layer infos
 uint4 {DataInterfaceName}_Uniforms[PCG_MAX_NUM_BINDINGS * PCG_MAX_NUM_LAYERS];
-uint4 {DataInterfaceName}_PageTableUniforms[PCG_MAX_NUM_BINDINGS * 2];
+uint4 {DataInterfaceName}_ValidLayerMasks[PCG_MAX_NUM_BINDINGS];
 
 // Shared
 uint {DataInterfaceName}_NumVirtualTextures;
 SamplerState {DataInterfaceName}_Sampler;
 
-float4 SampleLayer_{DataInterfaceName}(
+// Sample the page table
+VTPageTableResult SamplePageTable_{DataInterfaceName}(
 	uint InDataIndex,
 	float2 InSampleUV,
-	Texture2D InTexture,
 	Texture2D<uint4> InPageTable,
 	Texture2D<uint> InPageTableIndirection,
-	uint InAdaptive,
-	uint4 InUniforms,
-	uint4 PageTableUniforms[2])
+	uint4 PageTableUniforms[2],
+	bool InAdaptive)
 {
 	VTPageTableResult PageTable;
 
@@ -67,23 +63,32 @@ float4 SampleLayer_{DataInterfaceName}(
 			0.0f);
 	}
 
-	return TextureVirtualSample(InTexture, {DataInterfaceName}_Sampler, PageTable, 0, VTUniform_Unpack(InUniforms));
+	return PageTable;
+}
+
+// Sample the physical texture
+float4 SampleLayer_{DataInterfaceName}(
+	VTPageTableResult InPageTableResult,
+	Texture2D InTexture,
+	uint4 InUniforms,
+	uint InLayerIndex)
+{
+	return TextureVirtualSample(InTexture, {DataInterfaceName}_Sampler, InPageTableResult, InLayerIndex, VTUniform_Unpack(InUniforms));
 }
 
 #define PCG_CONDITIONAL_VIRTUAL_TEXTURE_SAMPLE(DataIndex) \
 	if (InDataIndex == DataIndex) \
 	{ \
+		VTPageTableResult PageTableResult = SamplePageTable_{DataInterfaceName}( \
+			InDataIndex, \
+			SampleUV, \
+			{DataInterfaceName}_PageTable_##DataIndex, \
+			{DataInterfaceName}_PageTableIndirection_##DataIndex, \
+			PageTableUniforms, \
+			bAdaptive); \
 		if (ValidLayerMask & 0x1) \
 		{ \
-			LayerSample[0] = SampleLayer_{DataInterfaceName}( \
-				InDataIndex, \
-				SampleUV, \
-				{DataInterfaceName}_VirtualTexture0_##DataIndex, \
-				{DataInterfaceName}_PageTable0_##DataIndex, \
-				{DataInterfaceName}_PageTableIndirection0_##DataIndex, \
-				Adaptive0, \
-				Uniforms0, \
-				PageTableUniforms); \
+			LayerSample[0] = SampleLayer_{DataInterfaceName}(PageTableResult, {DataInterfaceName}_VirtualTexture0_##DataIndex, Uniforms0, 0); \
 		} \
 		else \
 		{ \
@@ -91,15 +96,7 @@ float4 SampleLayer_{DataInterfaceName}(
 		} \
 		if (ValidLayerMask & 0x2) \
 		{ \
-			LayerSample[1] = SampleLayer_{DataInterfaceName}( \
-				InDataIndex, \
-				SampleUV, \
-				{DataInterfaceName}_VirtualTexture1_##DataIndex, \
-				{DataInterfaceName}_PageTable1_##DataIndex, \
-				{DataInterfaceName}_PageTableIndirection1_##DataIndex, \
-				Adaptive1, \
-				Uniforms1, \
-				PageTableUniforms); \
+			LayerSample[1] = SampleLayer_{DataInterfaceName}(PageTableResult, {DataInterfaceName}_VirtualTexture1_##DataIndex, Uniforms1, bSinglePhysicalSpace ? 0 : 1); \
 		} \
 		else \
 		{ \
@@ -107,15 +104,7 @@ float4 SampleLayer_{DataInterfaceName}(
 		} \
 		if (ValidLayerMask & 0x4) \
 		{ \
-			LayerSample[2] = SampleLayer_{DataInterfaceName}( \
-				InDataIndex, \
-				SampleUV, \
-				{DataInterfaceName}_VirtualTexture2_##DataIndex, \
-				{DataInterfaceName}_PageTable2_##DataIndex, \
-				{DataInterfaceName}_PageTableIndirection2_##DataIndex, \
-				Adaptive2, \
-				Uniforms2, \
-				PageTableUniforms); \
+			LayerSample[2] = SampleLayer_{DataInterfaceName}(PageTableResult, {DataInterfaceName}_VirtualTexture2_##DataIndex, Uniforms2, bSinglePhysicalSpace ? 0 : 2); \
 		} \
 		else \
 		{ \
@@ -170,21 +159,20 @@ void SampleVirtualTexture_{DataInterfaceName}(
 	const uint ValidLayerMask = {DataInterfaceName}_ValidLayerMasks[InDataIndex].x;
 
 	{
-		const uint PackedLayerIndex = InDataIndex * PCG_MAX_NUM_LAYERS;
-
-		uint Adaptive0 = {DataInterfaceName}_Adaptive[PackedLayerIndex + 0].x;
-		uint Adaptive1 = {DataInterfaceName}_Adaptive[PackedLayerIndex + 1].x;
-		uint Adaptive2 = {DataInterfaceName}_Adaptive[PackedLayerIndex + 2].x;
-
-		uint4 Uniforms0 = {DataInterfaceName}_Uniforms[PackedLayerIndex + 0];
-		uint4 Uniforms1 = {DataInterfaceName}_Uniforms[PackedLayerIndex + 1];
-		uint4 Uniforms2 = {DataInterfaceName}_Uniforms[PackedLayerIndex + 2];
-
 		uint4 PageTableUniforms[2] =
 		{
 			{DataInterfaceName}_PageTableUniforms[InDataIndex * 2 + 0],
 			{DataInterfaceName}_PageTableUniforms[InDataIndex * 2 + 1],
 		};
+
+		bool bAdaptive = {DataInterfaceName}_PageTableInfo[InDataIndex].y != 0;
+		bool bSinglePhysicalSpace = {DataInterfaceName}_PageTableInfo[InDataIndex].z != 0;
+
+		const uint PackedLayerIndex = InDataIndex * PCG_MAX_NUM_LAYERS;
+
+		uint4 Uniforms0 = {DataInterfaceName}_Uniforms[PackedLayerIndex + 0];
+		uint4 Uniforms1 = {DataInterfaceName}_Uniforms[PackedLayerIndex + 1];
+		uint4 Uniforms2 = {DataInterfaceName}_Uniforms[PackedLayerIndex + 2];
 
 		PCG_CONDITIONAL_VIRTUAL_TEXTURE_SAMPLE(0)
 #if ENABLE_MULTIPLE_VIRTUAL_TEXTURES
@@ -195,7 +183,7 @@ void SampleVirtualTexture_{DataInterfaceName}(
 	}
 
 	// Unpack layer samples based on material type.
-	const uint MaterialType = {DataInterfaceName}_MaterialTypes[InDataIndex].x;
+	const uint MaterialType = {DataInterfaceName}_PageTableInfo[InDataIndex].x;
 
 	switch (MaterialType)
 	{

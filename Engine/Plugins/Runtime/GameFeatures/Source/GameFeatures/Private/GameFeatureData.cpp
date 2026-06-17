@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Engine/AssetManager.h"
 #include "GameFeaturesSubsystem.h"
+#include "HAL/FileManager.h"
 #include "InstallBundleUtils.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigContext.h"
@@ -15,6 +16,7 @@
 #include "DeviceProfiles/DeviceProfileFragment.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "Interfaces/IPluginManager.h"
+#include "Logging/MessageLog.h"
 
 #if WITH_EDITOR
 #include "Settings/EditorExperimentalSettings.h"
@@ -86,6 +88,88 @@ static TAutoConsoleVariable<bool> CVarAllowRuntimeDeviceProfiles(
 	TEXT("Allow game feature plugins to generate device profiles from config based on existing parents"),
 	ECVF_Default);
 
+namespace GameFeatureData
+{
+#if WITH_EDITOR
+	class FScopeGlobalCoreRedirectAdded
+	{
+	public:
+		FScopeGlobalCoreRedirectAdded(const FString& PluginName, const FString& PluginConfigFilename)
+		{
+			if (!IsRunningCookCommandlet())
+			{
+				return;
+			}
+
+			FCoreRedirects::FGlobalCoreRedirectAddedEvent* Event = FCoreRedirects::GetOnGlobalCoreRedirectAdded();
+			if (!Event)
+			{
+				return;
+			}
+
+			OnGlobalCoreRedirectAddedHandle = Event->AddLambda([&PluginName, &PluginConfigFilename](const FCoreRedirect& CoreRedirect)
+				{
+					UE_LOGF(LogGameFeatures, Warning, "Plugin %ls added global core redirect defined in file %ls (%ls -> %ls). This will trigger useless recooks.",
+						*PluginName, *PluginConfigFilename, *CoreRedirect.OldName.ToString(), *CoreRedirect.NewName.ToString());
+				});
+		}
+
+		~FScopeGlobalCoreRedirectAdded()
+		{
+			if (OnGlobalCoreRedirectAddedHandle.IsValid())
+			{
+				FCoreRedirects::GetOnGlobalCoreRedirectAdded()->Remove(OnGlobalCoreRedirectAddedHandle);
+			}
+		}
+
+	private:
+		FDelegateHandle OnGlobalCoreRedirectAddedHandle;
+	};
+#else // #if WITH_EDITOR
+	class FScopeGlobalCoreRedirectAdded
+	{
+	public:
+		FScopeGlobalCoreRedirectAdded(const FString& PluginName, const FString& PluginConfigFilename) {}
+		~FScopeGlobalCoreRedirectAdded(){}
+	};
+#endif // #if WITH_EDITOR
+}
+
+// either show an editor warning, or just write to log for non-editor
+// NOTE: For tirst checkin, it will just log a warning, then once we have settled, we can checkin
+// more in-your-face behavior
+static void ProcessDeprecation(const FString& File)
+{
+	if (!IsInGameThread())
+	{
+		AsyncTask(ENamedThreads::GameThread, [File]() { ProcessDeprecation(File); });
+		return;
+	}
+
+	FFormatNamedArguments Arguments;
+	Arguments.Add(TEXT("File"), FText::FromString(File));
+	FText Msg = FText::Format(LOCTEXT("DeprecatedGFPConfig", "Found a deprecated, old-style, GFP config file '{File}'. Rename if to the new Default<PluginName>.ini style, and MAKE SURE to add + tokens before array properties (like other ini files would have). In the future, this file will not be loaded."), Arguments);
+
+	//if (GIsEditor)
+	//{
+	//	static TSet<FString> AlreadyWarnedKeys;
+
+	//	FString AbsPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*File);
+
+	//	FMessageLog EditorErrors("EditorErrors");
+	//	TSharedRef<FTokenizedMessage> Message = EditorErrors.Message(EMessageSeverity::Warning);
+	//	if (File.EndsWith(TEXT(".ini")))
+	//	{
+	//		Message->AddToken(FURLToken::Create(FString::Printf(TEXT("file://%s"), *AbsPath), LOCTEXT("DeprecatedGFPConfig_URLCLick", "Click to open file")));
+	//	}
+	//	Message->AddToken(FTextToken::Create(Msg));
+	//	EditorErrors.Notify();
+	//}
+
+	UE_LOGF(LogConfig, Warning, "%ls", *Msg.ToString());
+	//	ensureAlwaysMsgf(false, TEXT("%s"), *Msg.ToString());
+}
+
 void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalledFilename)
 {
 	const FString PluginName = FPaths::GetBaseFilename(PluginInstalledFilename);
@@ -93,8 +177,9 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 	static bool bUseNewDynamicLayers = IConsoleManager::Get().FindConsoleVariable(TEXT("ini.UseNewDynamicLayers"))->GetInt() != 0;
 	bool bIncludePluginNameInBranchName = true;
 
-	// DEPRECATED NAMING PATH - must keep because these files are read in as a single file, not in a hierarchical way, so 
-	// they don't have the + syntax for arrays
+	// UE_DEPRECATED(5.8, "Handle old-style named GFP .ini files - keeping for a bit to tell licensees, as well as any straggling merges of streams into Main")
+	// (Using the UE_DEPRECATED tag above just so we can find this later to delete the whole block)
+	// This old path will be removed. See ProcessDeprecation() has the error messaging
 	{
 		const FString PluginConfigDir = FPaths::GetPath(PluginInstalledFilename) / TEXT("Config/");
 		const FString EngineConfigDir = FPaths::EngineConfigDir();
@@ -110,8 +195,7 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 		FConfigFile& PluginConfig = GConfig->Add(PluginConfigFilename, FConfigFile());
 		if (FConfigCacheIni::LoadExternalIniFile(PluginConfig, *PluginName, *EngineConfigDir, *PluginConfigDir, bIsBaseIniName, nullptr, bForceReloadFromDisk, bWriteDestIni))
 		{
-			// This is the deprecated loading path that doesn't handle cases like + in arrays
-			UE_LOG(LogGameFeatures, Log, TEXT("Loaded deprecated config %s, rename to start with Default for normal parsing"), *PluginConfigFilename);
+			ProcessDeprecation(PluginConfigFilename);
 
 			// register this plugin, so the ConfigContext.Load, and future loads, know about it
 			if (bUseNewDynamicLayers)
@@ -120,11 +204,16 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 				FConfigCacheIni::RegisterPlugin(*Plugin->GetName(), Plugin->GetBaseDir(), Plugin->GetExtensionBaseDirs(), DynamicLayerPriority::GameFeature, bIncludePluginNameInBranchName);
 			}
 
+			GameFeatureData::FScopeGlobalCoreRedirectAdded ScopeWarnOnDlcAddingGlobalCoreRedirect(PluginName, PluginConfigFilename);
+
 			FCoreRedirects::ReadRedirectsFromIni(PluginConfigFilename);
 			ReloadConfigs(PluginConfig);
 
 			return;
 		}
+
+		// remove the branch so we don't dirty it up with empty branches
+		GConfig->Remove(PluginConfigFilename);
 	}
 
 	if (bUseNewDynamicLayers)
@@ -133,7 +222,7 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 
 		// attempt to load config branch named for the plugin
 
-		UE_LOG(LogGameFeatures, Verbose, TEXT("Loading GameFeature base plugin hierarchy for %s"), *PluginName);
+		UE_LOGF(LogGameFeatures, Verbose, "Loading GameFeature base plugin hierarchy for %ls", *PluginName);
 
 		// register this plugin, so the ConfigContext.Load, and future loads, know about it
 		FConfigCacheIni::RegisterPlugin(*Plugin->GetName(), Plugin->GetBaseDir(), Plugin->GetExtensionBaseDirs(), DynamicLayerPriority::GameFeature, bIncludePluginNameInBranchName);
@@ -149,6 +238,8 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 		{
 			ReloadConfigs(*PluginConfig);
 		}
+
+		GameFeatureData::FScopeGlobalCoreRedirectAdded ScopeWarnOnDlcAddingGlobalCoreRedirect(PluginName, PluginConfigFilename);
 
 		// @todo move this into ReloadObjectsFromModifiedConfigSections?
 		FCoreRedirects::ReadRedirectsFromIni(PluginConfigFilename);
@@ -170,6 +261,7 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 		}
 		else
 		{
+			GameFeatureData::FScopeGlobalCoreRedirectAdded ScopeWarnOnDlcAddingGlobalCoreRedirect(PluginName, PluginConfigFilename);
 			FCoreRedirects::ReadRedirectsFromIni(PluginConfigFilename);
 			ReloadConfigs(PluginConfig);
 		}
@@ -185,24 +277,37 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 		//TSharedPtr<IPlugin> PluginSystemPlugin = IPluginManager::Get().FindPlugin(PluginName);
 		//	checkf(FPaths::GetPath(PluginInstalledStandardFilename) == PluginSystemPlugin->GetBaseDir(), TEXT("Expected plugin system to have matching BaseDir to GFD plugin"));
 
-		UE_LOG(LogGameFeatures, Verbose, TEXT("Loading GameFeature config modification for %s"), *PluginName.ToString());
+		UE_LOGF(LogGameFeatures, Verbose, "Loading GameFeature config modification for %ls", *PluginName.ToString());
 		
 		UE::DynamicConfig::PerformDynamicConfig(PluginName, [PluginName](FConfigModificationTracker* ChangeTracker)
 			{
 				// set which sections to track for cvars, with their priority
-				ChangeTracker->CVars.Add(TEXT("ConsoleVariables")).CVarPriority = (int)ECVF_SetByPluginLowPriority;
-				ChangeTracker->CVars.Add(TEXT("ConsoleVariables_HighPriority")).CVarPriority = (int)ECVF_SetByPluginHighPriority;
+				ChangeTracker->CVars.Add(TEXT("PluginCVars_LowPriority")).CVarPriority = (int)ECVF_SetByPluginLowPriority;
+				ChangeTracker->CVars.Add(TEXT("PluginCVars_HighPriority")).CVarPriority = (int)ECVF_SetByPluginHighPriority;
+
+#if !UE_BUILD_SHIPPING
+				// track the loaded files so we can log potential filenames below in the ensure
+				ChangeTracker->bTrackLoadedFiles = true;
+#endif
 
 				// apply plugin modifications from this plugin to the everything
 				FConfigCacheIni::AddPluginToAllBranches(PluginName, ChangeTracker);
-			});
 
+#if !UE_BUILD_SHIPPING
+				for (const TPair<FName, TSet<FString>>& Pair : ChangeTracker->ModifiedSectionsPerBranch)
+				{
+					ensureAlwaysMsgf(!Pair.Value.Contains(TEXT("ConsoleVariables")) && !Pair.Value.Contains(TEXT("ConsoleVariables_HighPriority")),
+						TEXT("GameFeaturePlugins .ini files should no longer use [ConsoleVariables] or [ConsoleVariables_HighPriority] sections. Instead, use [PluginCVars_LowPriority] and [PluginCVars_HighPriority]. The old naming is in one or more of: '%s'."),
+						*FString::Join(ChangeTracker->LoadedFiles, TEXT(", ")));
+				}
+#endif
+			});
 		UE::DynamicConfig::PerformDynamicConfig(PluginName, [PluginName](FConfigModificationTracker* ChangeTracker)
 			{
 				{
-					// set which sections to track for cvars, with their priority
+					// Hotfixes still use [ConsoleVariables], not PluginCVars_Low/HighPriority - since these are set at Hotfix priority, 
+					// we use the HF style naming
 					ChangeTracker->CVars.Add(TEXT("ConsoleVariables")).CVarPriority = (int)ECVF_SetByHotfix;
-					ChangeTracker->CVars.Add(TEXT("ConsoleVariables_HighPriority")).CVarPriority = (int)ECVF_SetByHotfix;
 
 					// give hotfix a chance to run at that point
 #define HOTFIX_BRANCH(Ini) UE::DynamicConfig::HotfixPluginForBranch.Broadcast(PluginName, #Ini, ChangeTracker);
@@ -210,6 +315,7 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 #undef HOTFIX_BRANCH
 				}
 			});
+
 
 		return;
 	}
@@ -335,7 +441,7 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 				// Process new runtime device profile
 				if (bIsRuntimeDeviceProfileRule)
 				{
-					UE_LOG(LogGameFeatures, Log, TEXT("Game feature '%s' found runtime device profile rule %s"), *PluginName, *RuleName);
+					UE_LOGF(LogGameFeatures, Log, "Game feature '%ls' found runtime device profile rule %ls", *PluginName, *RuleName);
 
 					// Extract metadata
 					const FConfigValue* ParentProfileName = Section.Value.Find("ParentProfileName");
@@ -368,7 +474,7 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 								const FString FinalProfileName = Profile->GetName() + ProfileSuffix->GetValue();
 								if (ResultingProfiles.Contains(FinalProfileName))
 								{
-									UE_LOG(LogGameFeatures, Log, TEXT("Ignoring profile %s that has already been overriden as %s"), *Profile->GetName(), *FinalProfileName);
+									UE_LOGF(LogGameFeatures, Log, "Ignoring profile %ls that has already been overriden as %ls", *Profile->GetName(), *FinalProfileName);
 									continue;
 								}
 
@@ -376,7 +482,7 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 								RuntimeProfile.Add("DeviceType", PlatformName);
 								RuntimeProfile.Add("BaseProfileName", FConfigValue(Profile->GetName()));
 
-								UE_LOG(LogGameFeatures, Log, TEXT("Creating override for base profile %s"), *Profile->GetName());
+								UE_LOGF(LogGameFeatures, Log, "Creating override for base profile %ls", *Profile->GetName());
 
 								// Inject the parent's matched fragments into the config, if any
 								if (Profile->GetName().Contains("MatchedFragments"))
@@ -392,7 +498,7 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 #endif
 
 									PlatformConfigSystem->GetArray(*MatchingRulesSectionName, *MatchingRulesArrayName, MatchingRulesArray, GDeviceProfilesIni);
-									UE_LOG(LogGameFeatures, Log, TEXT("Found %d fragment matching rules"), MatchingRulesArray.Num());
+									UE_LOGF(LogGameFeatures, Log, "Found %d fragment matching rules", MatchingRulesArray.Num());
 
 									for (const FString& Rule : MatchingRulesArray)
 									{
@@ -412,7 +518,7 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 									FString CVarKey, CVarValue;
 									if (CVar.Value.GetValue().Split(TEXT("="), &CVarKey, &CVarValue) && ShouldKeepCVar(CVarKey, CVarValue))
 									{
-										UE_LOG(LogGameFeatures, Log, TEXT(" Found CVar: %s=%s"), *CVarKey, *CVarValue);
+										UE_LOGF(LogGameFeatures, Log, " Found CVar: %ls=%ls", *CVarKey, *CVarValue);
 										RuntimeProfile.Add(CVar.Key, FConfigValue(CVarKey + "=" + CVarValue));
 									}
 								}
@@ -423,7 +529,7 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 									FString CVarKey, CVarValue;
 									if (CVar.GetValue().Split(TEXT("="), &CVarKey, &CVarValue) && !PluginCVars.Contains(FName(*CVarKey)))
 									{
-										UE_LOG(LogGameFeatures, Log, TEXT(" Added CVar: %s=%s"), *CVarKey, *CVarValue);
+										UE_LOGF(LogGameFeatures, Log, " Added CVar: %ls=%ls", *CVarKey, *CVarValue);
 										RuntimeProfile.Add("+CVars", FConfigValue(CVarKey + "=" + CVarValue));
 									}
 								}
@@ -435,7 +541,7 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 					}
 					else
 					{
-						UE_LOG(LogGameFeatures, Warning, TEXT("Game feature '%s' has invalid runtime device profile with parent %s, suffix %s, %d CVars, %d fragments"),
+						UE_LOGF(LogGameFeatures, Warning, "Game feature '%ls' has invalid runtime device profile with parent %ls, suffix %ls, %d CVars, %d fragments",
 							*PluginName, ParentProfileName ? *ParentProfileName->GetValue() : TEXT("null"), ProfileSuffix ? *ProfileSuffix->GetValue() : TEXT("null"),
 							FragmentIncludes.Num(), PluginCVars.Num());
 					}
@@ -444,7 +550,7 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 				// Hotfix device profile fragments
 				else if (bIsDeviceProfileFragment)
 				{
-					UE_LOG(LogGameFeatures, Log, TEXT("Game feature '%s' found device profile fragment %s"), *PluginName, *RuleName);
+					UE_LOGF(LogGameFeatures, Log, "Game feature '%ls' found device profile fragment %ls", *PluginName, *RuleName);
 
 					if (HotfixCVars.Num() > 0)
 					{
@@ -454,12 +560,12 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 							FString PluginCVarKey, PluginCVarValue;
 							if (CVar.Value.GetValue().Split(TEXT("="), &PluginCVarKey, &PluginCVarValue) && !ShouldKeepCVar(PluginCVarKey, PluginCVarValue))
 							{
-								UE_LOG(LogGameFeatures, Log, TEXT(" Removed CVar: %s"), *CVar.Value.GetValue());
+								UE_LOGF(LogGameFeatures, Log, " Removed CVar: %ls", *CVar.Value.GetValue());
 								PluginConfig.RemoveFromSection(*Section.Key, CVar.Key, CVar.Value.GetValue());
 							}
 							else
 							{
-								UE_LOG(LogGameFeatures, Log, TEXT(" Kept CVar: %s=%s"), *PluginCVarKey, *PluginCVarValue);
+								UE_LOGF(LogGameFeatures, Log, " Kept CVar: %ls=%ls", *PluginCVarKey, *PluginCVarValue);
 							}
 						}
 
@@ -469,7 +575,7 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 							FString HotfixCVarKey, HotfixCVarValue;
 							if (CVar.GetValue().Split(TEXT("="), &HotfixCVarKey, &HotfixCVarValue) && !PluginCVars.Contains(FName(*HotfixCVarKey)))
 							{
-								UE_LOG(LogGameFeatures, Log, TEXT(" Added CVar: %s=%s"), *HotfixCVarKey, *HotfixCVarValue);
+								UE_LOGF(LogGameFeatures, Log, " Added CVar: %ls=%ls", *HotfixCVarKey, *HotfixCVarValue);
 								PluginConfig.AddToSection(*Section.Key, "+CVars", HotfixCVarKey + "=" + HotfixCVarValue);
 							}
 						}
@@ -493,7 +599,7 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 				const FConfigValue* DeviceType = Section.Value.Find("DeviceType");
 				if (DeviceType)
 				{
-					UE_LOG(LogGameFeatures, Log, TEXT("Game feature '%s' adding new device profile %s"), *PluginName, *ProfileName);
+					UE_LOGF(LogGameFeatures, Log, "Game feature '%ls' adding new device profile %ls", *PluginName, *ProfileName);
 					DeviceProfileManager.CreateProfile(ProfileName, DeviceType->GetValue(), FString(), *PlatformName);
 				}
 			}
@@ -531,7 +637,7 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 		FConfigFile Config;
 		if (FConfigCacheIni::LoadExternalIniFile(Config, *PluginIniName, *EngineConfigDir, *ConfigDirectory, bIsBaseIniName, nullptr, bForceReloadFromDisk, bWriteDestIni) && (Config.Num() > 0))
 		{
-			UE_LOG(LogGameFeatures, Log, TEXT("Game feature '%s' loaded config file %s"), *PluginName, *PluginIniName);
+			UE_LOGF(LogGameFeatures, Log, "Game feature '%ls' loaded config file %ls", *PluginName, *PluginIniName);
 
 			// Need to get the in-memory config filename, the on disk one is likely not up to date
 			FString IniFile = GConfig->GetConfigFilename(*Ini.Name);
@@ -594,6 +700,7 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const TArrayView<FSt
 			PluginNames.Emplace(*FPaths::GetBaseFilename(PluginInstalledFilename));
 		}
 
+#if !NO_LOGGING
 		if (UE_GET_LOG_VERBOSITY(LogGameFeatures) >= ELogVerbosity::Verbose)
 		{
 			FString PluginList = FString::Printf(TEXT("[%s]"), *Algo::Accumulate(PluginInstalledFilenames, FString(), [](FString InResult, const FString& InName)
@@ -601,25 +708,40 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const TArrayView<FSt
 				InResult = InResult.IsEmpty() ? InName : InResult + "," + InName;
 				return InResult;
 			}));
-			UE_LOG(LogGameFeatures, Verbose, TEXT("Loading GameFeature config modification for %s"), *PluginList);
+			UE_LOGF(LogGameFeatures, Verbose, "Loading GameFeature config modification for %ls", *PluginList);
 		}
+#endif
 
 		UE::DynamicConfig::PerformDynamicConfig("InitializeHierarchicalPluginIniFiles", [&PluginNames](FConfigModificationTracker* ChangeTracker)
 			{
 				// set which sections to track for cvars, with their priority
-				ChangeTracker->CVars.Add(TEXT("ConsoleVariables")).CVarPriority = (int)ECVF_SetByPluginLowPriority;
-				ChangeTracker->CVars.Add(TEXT("ConsoleVariables_HighPriority")).CVarPriority = (int)ECVF_SetByPluginHighPriority;
+				ChangeTracker->CVars.Add(TEXT("PluginCVars_LowPriority")).CVarPriority = (int)ECVF_SetByPluginLowPriority;
+				ChangeTracker->CVars.Add(TEXT("PluginCVars_HighPriority")).CVarPriority = (int)ECVF_SetByPluginHighPriority;
+
+#if !UE_BUILD_SHIPPING
+				// track the loaded files so we can log potential filenames below in the ensure
+				ChangeTracker->bTrackLoadedFiles = true;
+#endif
 
 				// apply plugin modifications from this plugin to the everything
 				FConfigCacheIni::AddMultiplePluginsToAllBranches(PluginNames, ChangeTracker);
+
+#if !UE_BUILD_SHIPPING
+				for (const TPair<FName, TSet<FString>>& Pair : ChangeTracker->ModifiedSectionsPerBranch)
+				{
+					ensureAlwaysMsgf(!Pair.Value.Contains(TEXT("ConsoleVariables")) && !Pair.Value.Contains(TEXT("ConsoleVariables_HighPriority")),
+						TEXT("GameFeaturePlugins .ini files should no longer use [ConsoleVariables] or [ConsoleVariables_HighPriority] sections. Instead, use [PluginCVars_LowPriority] and [PluginCVars_HighPriority]. The old naming is in one or more of: '%s'."),
+						*FString::Join(ChangeTracker->LoadedFiles, TEXT(", ")));
+				}
+#endif
 			});
 
 		UE::DynamicConfig::PerformDynamicConfig("InitializeHierarchicalPluginIniFiles", [&PluginNames](FConfigModificationTracker* ChangeTracker)
 			{
 				{
-					// set which sections to track for cvars, with their priority
+					// Hotfixes still use [ConsoleVariables], not PluginCVars_Low/HighPriority - since these are set at Hotfix priority, 
+					// we use the HF style naming
 					ChangeTracker->CVars.Add(TEXT("ConsoleVariables")).CVarPriority = (int)ECVF_SetByHotfix;
-					ChangeTracker->CVars.Add(TEXT("ConsoleVariables_HighPriority")).CVarPriority = (int)ECVF_SetByHotfix;
 
 					for (const FName PluginName : PluginNames)
 					{
@@ -678,7 +800,7 @@ void UGameFeatureData::ReloadConfigs(FConfigFile& PluginConfig)
 			}
 			else
 			{
-				UE_LOG(LogGameFeatures, Warning, TEXT("Couldn't find PerObjectConfig class %s for %s while processing %s, config changes won't be reloaded."), *ClassName, *ObjectName, *PluginConfig.Name.ToString());
+				UE_LOGF(LogGameFeatures, Warning, "Couldn't find PerObjectConfig class %ls for %ls while processing %ls, config changes won't be reloaded.", *ClassName, *ObjectName, *PluginConfig.Name.ToString());
 			}
 		}
 		// Standard INI section case
@@ -745,13 +867,6 @@ void UGameFeatureData::GetDependencyDirectoriesFromAssetData(const FAssetData& A
 			OutDependencyDirectories.Add(ExternalActorsPath);
 		}
 	}
-}
-
-void UGameFeatureData::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 }
 
 void UGameFeatureData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const

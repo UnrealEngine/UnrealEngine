@@ -209,10 +209,9 @@ bool FSourceControlCheckInPrompter::IsPromptAllowed() const
 	}
 
 	// Ensure it has something to check-in.
-	if (SourceControlProvider.GetNumLocalChanges().IsSet())
+	if (SourceControlProvider.HasChangesToCheckIn().IsSet())
 	{
-		int NumLocalChanges = SourceControlProvider.GetNumLocalChanges().GetValue();
-		if (NumLocalChanges == 0)
+		if (!SourceControlProvider.HasChangesToCheckIn().GetValue())
 		{
 			return false;
 		}

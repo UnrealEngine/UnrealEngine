@@ -42,7 +42,7 @@ struct FContextBatchInfoPacked
 	uint PayloadOffset;
 	uint CompactionDataOffset;
 	uint ViewIdsOffset;
-	uint NumViewIds_bAllowOcclusionCulling;
+	uint NumViewIds_Flags;
 	uint DynamicInstanceIdOffset;
 	uint DynamicInstanceIdMax;
 	// Must be equal to ItemDataOffset[BATCH_PROCESSING_MODE_NUM]
@@ -60,6 +60,7 @@ struct FContextBatchInfo
 	uint ViewIdsOffset;
 	uint NumViewIds;
 	bool bAllowOcclusionCulling;
+	bool bDrawOnlySelected;
 	uint DynamicInstanceIdOffset;
 	uint DynamicInstanceIdMax;
 	// Must be equal to ItemDataOffset[BATCH_PROCESSING_MODE_NUM]
@@ -89,8 +90,9 @@ FContextBatchInfo LoadBatchInfo(uint GroupIndex)
 	ContextBatchInfo.PayloadOffset = ContextBatchInfoPacked.PayloadOffset;
 	ContextBatchInfo.CompactionDataOffset = ContextBatchInfoPacked.CompactionDataOffset;
 	ContextBatchInfo.ViewIdsOffset = ContextBatchInfoPacked.ViewIdsOffset;
-	ContextBatchInfo.NumViewIds = ContextBatchInfoPacked.NumViewIds_bAllowOcclusionCulling >> 1u;
-	ContextBatchInfo.bAllowOcclusionCulling = (ContextBatchInfoPacked.NumViewIds_bAllowOcclusionCulling & 1u) != 0u;
+	ContextBatchInfo.NumViewIds = ContextBatchInfoPacked.NumViewIds_Flags >> INSTANCE_CULLING_FLAGS_BITS;
+	ContextBatchInfo.bAllowOcclusionCulling = (ContextBatchInfoPacked.NumViewIds_Flags & INSTANCE_CULLING_FLAGS_ALLOW_OCCLUSION_CULLING) != 0u;
+	ContextBatchInfo.bDrawOnlySelected		= (ContextBatchInfoPacked.NumViewIds_Flags & INSTANCE_CULLING_FLAGS_DRAW_ONLY_SELECTED) != 0u;
 	ContextBatchInfo.DynamicInstanceIdOffset = ContextBatchInfoPacked.DynamicInstanceIdOffset;
 	ContextBatchInfo.DynamicInstanceIdMax = ContextBatchInfoPacked.DynamicInstanceIdMax;
 	ContextBatchInfo.ItemDataOffset0 = ContextBatchInfoPacked.ItemDataOffset0;

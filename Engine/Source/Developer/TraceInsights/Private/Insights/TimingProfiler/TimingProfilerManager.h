@@ -6,31 +6,38 @@
 
 #include "Containers/Ticker.h"
 #include "Framework/Commands/UICommandList.h"
+#include "Templates/SharedPointer.h"
+
+// TraceInsightsCore
+#include "InsightsCore/Common/AvailabilityCheck.h"
 
 // TraceInsights
-#include "Insights/InsightsManager.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "Insights/TimingProfiler/TimingProfilerCommands.h"
-#include "Insights/TimingProfiler/ViewModels/TimerNode.h"
-#include "Insights/ViewModels/LogFilter.h"
+#include "Insights/TimingProfilerCommon.h"
 
 namespace UE::Insights
 {
 	enum class ETimingEventsColoringMode : uint32
 	{
 		ByTimerName,
+		ByTimerNameAndMetadata,
 		ByTimerId,
 		BySourceFile,
 		ByDuration,
 
 		Count
 	};
+
+	class FLogFilter;
 }
 
 namespace UE::Insights::TimingProfiler
 {
 
+class FTimerNode;
 class FTimerButterflyAggregator;
+class FUserAnnotationsTimingViewExtender;
 class STimingProfilerWindow;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -42,6 +49,7 @@ class FTimingProfilerManager : public TSharedFromThis<FTimingProfilerManager>, p
 	friend class FTimingProfilerActionManager;
 
 public:
+	inline static constexpr uint32 MaxEventDepthLimitMin = 100; // maximum value for the EventDepthLimitMin
 	inline static constexpr uint32 UnlimitedEventDepth = 1000;
 
 public:
@@ -62,6 +70,8 @@ public:
 	 *     Module.GetTimingProfiler();
 	 */
 	static TSharedPtr<FTimingProfilerManager> Get();
+
+	bool IsAvailable() const { return bIsAvailable; }
 
 	//////////////////////////////////////////////////
 	// IInsightsComponent
@@ -92,6 +102,9 @@ public:
 	{
 		return ProfilerWindowWeakPtr.Pin();
 	}
+
+	const FName& GetMajorTabId() const { return MajorTabId; }
+	const FName& GetLogListingName() const { return LogListingName; }
 
 	const TSharedRef<FLogFilter>& GetLogFilter() const { return Filter; }
 
@@ -138,7 +151,15 @@ public:
 	void SetModulesViewVisible(const bool bIsVisible) { bIsModulesViewVisible = bIsVisible; }
 	void ShowHideModulesView(const bool bIsVisible);
 
+	/** @return true, if the User Annotations view is visible */
+	const bool IsUserAnnotationsViewVisible() const { return bIsUserAnnotationsViewVisible; }
+	void SetUserAnnotationsViewVisible(const bool bIsVisible) { bIsUserAnnotationsViewVisible = bIsVisible; }
+	void ShowHideUserAnnotationsView(const bool bIsVisible);
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	void ActivateMajorTab();
+	void ActivateView();
 
 	void OnSessionChanged();
 
@@ -147,7 +168,7 @@ public:
 	double GetSelectionEndTime() const { return SelectionEndTime; }
 	void SetSelectedTimeRange(double StartTime, double EndTime);
 
-	FTimerNodePtr GetTimerNode(uint32 TimerId) const;
+	TSharedPtr<FTimerNode> GetTimerNode(uint32 TimerId) const;
 	static constexpr uint32 GetInvalidTimerId() { return InvalidTimerId; }
 	bool IsValidSelectedTimer() const { return SelectedTimerId != InvalidTimerId; }
 	uint32 GetSelectedTimer() const { return SelectedTimerId; }
@@ -163,13 +184,19 @@ public:
 	void UpdateAggregatedTimerStats();
 	void UpdateAggregatedCounterStats();
 
-	const FName& GetLogListingName() const { return LogListingName; }
-
 	ETimingEventsColoringMode GetColoringMode() const { return ColoringMode; }
 	void SetColoringMode(ETimingEventsColoringMode InColoringMode) { ColoringMode = InColoringMode; }
 
-	uint32 GetEventDepthLimit() const { return EventDepthLimit; }
-	void SetEventDepthLimit(uint32 InEventDepthLimit) { EventDepthLimit = InEventDepthLimit; }
+	uint32 GetEventDepthLimitMin() const { return EventDepthLimitMin; }
+	void SetEventDepthLimitMin(uint32 InEventDepthLimit);
+
+	uint32 GetEventDepthLimitMax() const { return EventDepthLimitMax; }
+	uint32 GetEventDepthLimit() const { return EventDepthLimitMax; } // for backward compatibility
+	void SetEventDepthLimitMax(uint32 InEventDepthLimit);
+
+	/** Cached accessor for the annotations extender. Lookup happens once; pointer is stable
+	 *  for process lifetime (same assumption as STimingView::CachedAnnotationExtender). */
+	UE::Insights::TimingProfiler::FUserAnnotationsTimingViewExtender* GetUserAnnotationsExtender();
 
 private:
 	/** Binds our UI commands to delegates. */
@@ -199,8 +226,12 @@ private:
 	}
 
 private:
-	bool bIsInitialized;
-	bool bIsAvailable;
+	bool bIsInitialized = false;
+	bool bIsAvailable = false;
+
+	/** If the tab is registered in the tab manager. */
+	bool bIsTabRegistered = false;
+
 	FAvailabilityCheck AvailabilityCheck;
 
 	/** The delegate to be invoked when this manager ticks. */
@@ -222,50 +253,57 @@ private:
 	TSharedRef<FLogFilter> Filter;
 
 	/** If the Frames Track is visible or hidden. */
-	bool bIsFramesTrackVisible;
+	bool bIsFramesTrackVisible = false;
 
 	/** If the Timing View is visible or hidden. */
-	bool bIsTimingViewVisible;
+	bool bIsTimingViewVisible = false;
 
 	/** If the Timers View is visible or hidden. */
-	bool bIsTimersViewVisible;
+	bool bIsTimersViewVisible = false;
 
 	/** If the Callers Tree View is visible or hidden. */
-	bool bIsCallersTreeViewVisible;
+	bool bIsCallersTreeViewVisible = false;
 
 	/** If the Callees Tree View is visible or hidden. */
-	bool bIsCalleesTreeViewVisible;
+	bool bIsCalleesTreeViewVisible = false;
 
 	/** If the Stats Counters View is visible or hidden. */
-	bool bIsStatsCountersViewVisible;
+	bool bIsStatsCountersViewVisible = false;
 
 	/** If the Log View is visible or hidden. */
-	bool bIsLogViewVisible;
+	bool bIsLogViewVisible = false;
 
 	/** If the Modules View is visible or hidden. */
-	bool bIsModulesViewVisible;
+	bool bIsModulesViewVisible = false;
+
+	/** If the User Annotations View is visible or hidden. */
+	bool bIsUserAnnotationsViewVisible = false;
 
 	//////////////////////////////////////////////////
 
-	double SelectionStartTime;
-	double SelectionEndTime;
+	double SelectionStartTime = 0.0;
+	double SelectionEndTime = 0.0;
 
 	static constexpr uint32 InvalidTimerId = uint32(-1);
-	uint32 SelectedTimerId;
+	uint32 SelectedTimerId = InvalidTimerId;
 
 	TSharedRef<FTimerButterflyAggregator> TimerButterflyAggregator;
 
-	/** The name of the Timing Insights log listing. */
+	/** The id of the Timing Insights major tab. */
+	FName MajorTabId;
+
+	/** The name of the Timing Profiler log listing. */
 	FName LogListingName;
 
 	ETimingEventsColoringMode ColoringMode = ETimingEventsColoringMode::ByTimerName;
-	uint32 EventDepthLimit = UnlimitedEventDepth;
+	uint32 EventDepthLimitMin = 0;
+	uint32 EventDepthLimitMax = UnlimitedEventDepth;
+
+	/** Cached process-lifetime extender pointer. See GetUserAnnotationsExtender(). */
+	UE::Insights::TimingProfiler::FUserAnnotationsTimingViewExtender* CachedUserAnnotationsExtender = nullptr;
 
 	/** A shared pointer to the global instance of the Timing Profiler manager. */
 	static TSharedPtr<FTimingProfilerManager> Instance;
-
-	/** If the tab is registered in the tab manager. */
-	bool bIsTabRegistered = false;
 };
 
 } // namespace UE::Insights::TimingProfiler

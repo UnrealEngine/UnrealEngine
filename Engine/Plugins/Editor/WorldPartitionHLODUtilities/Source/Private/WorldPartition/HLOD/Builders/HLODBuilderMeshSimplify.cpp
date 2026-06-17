@@ -113,12 +113,13 @@ TArray<UActorComponent*> UHLODBuilderMeshSimplify::Build(const FHLODBuildContext
 
 	TArray<UActorComponent*> Components;
 
-	Algo::ForEach(Assets, [this, &Components](UObject* Asset)
+	Algo::ForEach(Assets, [this, &Components, &InHLODBuildContext](UObject* Asset)
 	{
 		Asset->ClearFlags(RF_Public | RF_Standalone);
 
 		if (Cast<UStaticMesh>(Asset))
 		{
+			Asset->SetFlags(InHLODBuildContext.AssetsObjectFlags);
 			UStaticMeshComponent* SMComponent = NewObject<UStaticMeshComponent>();
 			SMComponent->SetStaticMesh(static_cast<UStaticMesh*>(Asset));
 

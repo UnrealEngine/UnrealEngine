@@ -223,10 +223,10 @@ public:
 	ENGINE_API void UpdateUnmappedObjects(bool& bOutHasMoreUnmapped);
 
 	/**
-	 * Execute any pending RPCs meant to be done within an AutoRTFM transaction.
+	 * Enqueue any pending RPCs meant to be done within an AutoRTFM transaction.
 	 * @see UNetDriver::PostTickDispatch
 	 */
-	ENGINE_API void ExecutePendingTransactionalRPCs();
+	ENGINE_API void EnqueuePendingTransactionalRPCs();
 
 	inline TWeakObjectPtr<UObject>	GetWeakObjectPtr() const
 	{
@@ -363,7 +363,7 @@ private:
 
 	/**
 	 * These are RPCs that are saved so that they may be executed transactionally at a later time
-	 * @see ExecutePendingTransactionalRPCs
+	 * @see EnqueuePendingTransactionalRPCs
 	 */
 	TArray<FRPCPendingLocalCall> PendingTransactionalRPCs;
 

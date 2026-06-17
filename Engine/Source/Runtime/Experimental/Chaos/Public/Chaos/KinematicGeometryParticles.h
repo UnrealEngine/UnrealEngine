@@ -29,7 +29,7 @@ class TKinematicGeometryParticlesImp : public TGeometryParticlesImp<T, d, SimTyp
 		TArrayCollection::AddArray(&MW);
 		TArrayCollection::AddArray(&KinematicTargets);
 	}
-	virtual ~TKinematicGeometryParticlesImp() {};
+	virtual ~TKinematicGeometryParticlesImp() = default;
 
 	UE_DEPRECATED(5.4, "Use GetV instead")
 	const TVector<T, d> V(const int32 Index) const { return TVector<T, d>(MV[Index]); }

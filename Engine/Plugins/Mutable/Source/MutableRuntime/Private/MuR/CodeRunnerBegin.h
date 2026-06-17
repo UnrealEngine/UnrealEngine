@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuR/SystemPrivate.h"
+#include "MuR/System.h"
 
 
 namespace UE::Mutable::Private
@@ -18,32 +18,43 @@ namespace UE::Mutable::Private
 
 	struct FScheduledOpInline
 	{
-		explicit FScheduledOpInline(OP::ADDRESS InAt = 0, const uint16 InStage = 0, const uint16 InExecutionIndex = 0) :
+		explicit FScheduledOpInline(FOperation::ADDRESS InAt = 0, const uint16 InStage = 0, const uint16 InExecutionIndex = 0, bool bInEvaluate = true) :
 			At(InAt),
 			Stage(InStage),
-		 	ExecutionIndex(InExecutionIndex)
+			bEvaluate(bInEvaluate),
+			ExecutionIndex(InExecutionIndex)
+		{
+		}
+
+		explicit FScheduledOpInline(FOperation::ADDRESS InAt, const FScheduledOpInline& InOpTemplate) :
+			At(InAt),
+			bEvaluate(InOpTemplate.bEvaluate),
+			ExecutionIndex(InOpTemplate.ExecutionIndex)
 		{
 		}
 		
-		explicit FScheduledOpInline(OP::ADDRESS InAt, const FScheduledOpInline& InOpTemplate) :
+		explicit FScheduledOpInline(FOperation::ADDRESS InAt, const FScheduledOpInline& InOpTemplate, bool bInEvaluate) :
 			At(InAt),
-     		ExecutionIndex(InOpTemplate.ExecutionIndex)
+			bEvaluate(bInEvaluate),
+			ExecutionIndex(InOpTemplate.ExecutionIndex)
 		{
 		}
 		
 		FScheduledOpInline(const FScheduledOpInline& InOpTemplate, uint16 InStage) :
 			At(InOpTemplate.At),
          	Stage(InStage),
-            ExecutionIndex(InOpTemplate.ExecutionIndex)
+			bEvaluate(InOpTemplate.bEvaluate),
+			ExecutionIndex(InOpTemplate.ExecutionIndex)
 		{
 		}
 
 		bool operator==(const FScheduledOpInline& Other) const;
 
-		OP::ADDRESS At = 0;
-		uint16 Stage = 0;
+		FOperation::ADDRESS At = 0;
+		uint8 Stage = 0;
+		uint8 bEvaluate = 0;
 		uint16 ExecutionIndex = 0;
-		OP::ADDRESS CustomState = 0;
+		FOperation::ADDRESS CustomState = 0;
 	};
 
 
@@ -52,7 +63,7 @@ namespace UE::Mutable::Private
 
 	struct FCacheAddressInline
 	{
-		FCacheAddressInline(const OP::ADDRESS& InAt)
+		FCacheAddressInline(const FOperation::ADDRESS& InAt)
 		{
 			At = InAt;
 		}
@@ -63,7 +74,7 @@ namespace UE::Mutable::Private
 			ExecutionIndex = Item.ExecutionIndex;
 		}
 		
-		OP::ADDRESS At = 0;
+		FOperation::ADDRESS At = 0;
 		uint16 ExecutionIndex = 0;
 
 		bool operator==(const FCacheAddressInline&) const = default;
@@ -83,11 +94,11 @@ namespace UE::Mutable::Private
 		void Add(const FCacheAddressInline& Item);
 
 	private:
-		TBitArray<> Index0;
+		//TBitArray<> Index0;
 		TSet<FCacheAddressInline> IndexOther;
 	};
 	
-	using FStackValue = TVariant<bool, int32, float, TSharedPtr<const String>, TSharedPtr<const FExtensionData>, TSharedPtr<const FInstance>>;
+	using FStackValue = TVariant<bool, int32, float, TManagedPtr<const String>, TManagedPtr<const FInstance>, TManagedPtr<const FMaterial>>;
 
 	class FStack : public TArray<FStackValue, TInlineAllocator<32>>
 	{
@@ -98,67 +109,51 @@ namespace UE::Mutable::Private
 	class CodeRunnerBegin
 	{
 	public:
-		CodeRunnerBegin(FSystem& InSystem, const TSharedPtr<const FModel>& InModel, const TSharedPtr<const FParameters>& InParams, uint32 InLodMask);
+		MUTABLERUNTIME_API CodeRunnerBegin(
+			const TSharedRef<FLiveInstance>& InLiveInstance,
+			uint32 InLodMask);
 
-		TSharedPtr<const FInstance> RunCode(const FScheduledOpInline& Root);
-
-		FProgramCache& GetMemory() const;
+		void RunCode(const FScheduledOpInline& Root);
 		
+	private:
 		FScheduledOpInline PopOp();
-		
 		void PushOp(const FScheduledOpInline& Item);
 		
+		void StoreNone(const FCacheAddressInline& To);
+		
 		void StoreInt(const FCacheAddressInline& To, int32 Value);
-		
 		void StoreFloat(const FCacheAddressInline& To, float Value);
-		
 		void StoreBool(const FCacheAddressInline& To, bool Value);
 		
-		void StoreInstance(const FCacheAddressInline& To, const TSharedPtr<const FInstance>& Value);
-		
-		void StoreString(const FCacheAddressInline& To, const TSharedPtr<const String>& Value);
-		
-		void StoreExtensionData(const FCacheAddressInline& To, const TSharedPtr<const FExtensionData>& Value);
-
-		void StoreNone(const FCacheAddressInline& To);
-
 		int32 LoadInt(const FCacheAddressInline& To);
-
 		float LoadFloat(const FCacheAddressInline& To);
-
 		bool LoadBool(const FCacheAddressInline& To);
-		
-		TSharedPtr<const FInstance> LoadInstance(const FCacheAddressInline& To);
-
-		TSharedPtr<const String> LoadString(const FCacheAddressInline& To);
-
-		TSharedPtr<const FExtensionData> LoadExtensionData(const FCacheAddressInline& To);
 		
 		TSharedPtr<const FModel> Model;
 		TSharedPtr<const FParameters> Params;
 
-		FSystem& System;
-		FProgram& Program;
+		const FProgram& Program;
 		
 		uint32 LodMask;
 
+		/** Operations we have yet to process.*/
 		TArray<FScheduledOpInline, TInlineAllocator<256, TAlignedHeapAllocator<PLATFORM_CACHE_LINE_SIZE>>> Items;
 
+		/** Stack of data objects generated during the evaluation of the mutable tree. Can be used to pass data from one stage/op to another during the tree
+		 * evaluation process
+		 */
 		FStack Stack;
 		
+		/** Collection of operations already processed. */
 		FOpSet Executed;
 
+		/** Data caches with the already resolved data. Used to prevent the reevaluation of branches that have already been evaluated.*/
 		TMap<FCacheAddressInline, float> ResultsFloat;
 		TMap<FCacheAddressInline, bool> ResultsBool;
 		TMap<FCacheAddressInline, int32> ResultsInt;
-		TMap<FCacheAddressInline, TSharedPtr<const FInstance>> ResultsInstance;
-		TMap<FCacheAddressInline, TSharedPtr<const String>> ResultsString;
-		TMap<FCacheAddressInline, TSharedPtr<const FExtensionData>> ResultsExtensionData;
-		
-		TArray<int32> MI_REFERENCE_ID;
-		TArray<int32> IM_REFERENCE_ID;
-		TArray<int32> ME_REFERENCE_ID;
-    	
-		TArray<int32> ME_SKELETON_ID;
+
+		TSharedPtr<FProgramCache> ProgramCache;
+
+		TSharedPtr<FPassthroughObjectLoader> PassthroughObjectLoader;
 	};
 }

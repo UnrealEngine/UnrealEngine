@@ -16,18 +16,26 @@ class FCounterGraphSeries : public FTimingGraphSeries
 
 public:
 	FCounterGraphSeries(uint32 InCounterId) : CounterId(InCounterId) {}
-	virtual ~FCounterGraphSeries() {}
+	virtual ~FCounterGraphSeries() = default;
 
 	void InitFromProvider();
 	virtual FString FormatValue(double Value) const override;
 	uint32 GetCounterId() const { return CounterId; }
-	virtual bool IsTimeUnit() const { return bIsTime; }
+	virtual bool IsTimeUnit() const { return Type == EGraphType::Time; }
 	virtual void Update(FTimingGraphTrack& GraphTrack, const FTimingTrackViewport& Viewport) override;
 
 private:
+	enum class EGraphType : uint8
+	{
+		Dimensionless,
+		Time,
+		Memory,
+		Percent,
+		Bandwidth,
+	};
+	
 	uint32 CounterId = 0;
-	bool bIsTime = false; // the unit for values is [second]
-	bool bIsMemory = false; // the unit for value is [byte]
+	EGraphType Type = EGraphType::Dimensionless;
 	bool bIsFloatingPoint = false; // for stats counters
 };
 

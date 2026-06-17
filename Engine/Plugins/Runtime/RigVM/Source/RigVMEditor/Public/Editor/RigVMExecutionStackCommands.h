@@ -26,6 +26,12 @@ public:
 	/** Selects the target instruction(s) of an instruction */
 	TSharedPtr< FUICommandInfo > SelectTargetInstructions;
 
+	/** Sets or unsets the preview here early exit instruction */
+	TSharedPtr< FUICommandInfo > ToggleEarlyExitInstruction;
+
+	/** Steps to the next early exist instruction */
+	TSharedPtr< FUICommandInfo > StepEarlyExitInstruction;
+
 	/**
 	 * Initialize commands
 	 */

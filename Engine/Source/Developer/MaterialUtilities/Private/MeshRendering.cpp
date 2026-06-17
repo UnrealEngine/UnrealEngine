@@ -36,6 +36,7 @@
 #include "Async/ParallelFor.h"
 #include "DynamicMeshBuilder.h"
 #include "MaterialBakingHelpers.h"
+#include "MaterialShared.h"
 
 #define SHOW_WIREFRAME_MESH 0
 #define SAVE_INTERMEDIATE_TEXTURES 0

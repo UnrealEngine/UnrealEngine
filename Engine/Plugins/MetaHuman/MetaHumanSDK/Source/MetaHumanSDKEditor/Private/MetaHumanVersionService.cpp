@@ -94,9 +94,9 @@ namespace UE::MetaHuman
 			void ParseReleaseNotesFromJson(const FJsonValue* Data)
 			{
 				ReleaseNotes.Reset();
-				for (const TTuple<FString, TSharedPtr<FJsonValue>>& ReleaseNoteEntry : Data->AsObject()->Values)
+				for (const TTuple<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& ReleaseNoteEntry : Data->AsObject()->Values)
 				{
-					const FString& MHCVersion = ReleaseNoteEntry.Key;
+					const FString MHCVersion(ReleaseNoteEntry.Key);
 					const TSharedPtr<FJsonObject>& ReleaseNote = ReleaseNoteEntry.Value->AsObject();
 					ReleaseNotes.Add(MakeShared<FReleaseNoteData>(FReleaseNoteData{
 						FText::FromString(ReleaseNote->GetStringField(TEXT("title"))),
@@ -116,7 +116,7 @@ namespace UE::MetaHuman
 					{
 						if (!bSucceeded || !HttpResponse.IsValid())
 						{
-							UE_LOG(LogMetaHumanVersionService, Warning, TEXT("%s: No response"), *RequestName);
+							UE_LOGF(LogMetaHumanVersionService, Warning, "%ls: No response", *RequestName);
 							return;
 						}
 
@@ -124,7 +124,7 @@ namespace UE::MetaHuman
 						TSharedPtr<FJsonValue> Data;
 						if (!EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ResponseStr), Data))
 						{
-							UE_LOG(LogMetaHumanVersionService, Warning, TEXT("%s"), *FString::Format(TEXT("{0}: Invalid response. code={1} response={2}"), {RequestName, HttpResponse->GetResponseCode(), ResponseStr}));
+							UE_LOGF(LogMetaHumanVersionService, Warning, "%ls", *FString::Format(TEXT("{0}: Invalid response. code={1} response={2}"), {RequestName, HttpResponse->GetResponseCode(), ResponseStr}));
 							return;
 						}
 
@@ -147,8 +147,8 @@ namespace UE::MetaHuman
 				// This loop is bounded by the timeout on the request.
 				while (Request.IsValid() && !IsFinished(Request->GetStatus()))
 				{
-					FPlatformProcess::Sleep(0.1);
-					FHttpModule::Get().GetHttpManager().Tick(0.1);
+					FPlatformProcess::Sleep(0.1f);
+					FHttpModule::Get().GetHttpManager().Tick(0.1f);
 				}
 				// Request is completed, now clean up.
 				TerminateRequest(Request);

@@ -67,13 +67,12 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Revision;
 	}
 
-	void FRowSortNode::Update()
+	void FRowSortNode::Update(FTimespan AllottedTime)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE("[TEDS Sorting] Sort node update");
 
 		uint64 StartTime = FPlatformTime::Cycles64();
 
-		Parent->Update();
 		if (Parent->GetRevision() != LastUpdatedRevision)
 		{
 			LastUpdatedRevision = Parent->GetRevision();
@@ -112,7 +111,11 @@ namespace UE::Editor::DataStorage::QueryStack
 		{
 			if (SortContext->Tasks.HasRemainingTasks())
 			{
-				SortContext->Tasks.Update(MaxFrameDuration);
+				// If the update is uncapped then limit to the requested upper limit as otherwise the editor can lock up
+				// for a long time. If there's explicit time assigned, use as much of it as needed, even if it exceeds
+				// the maximum duration that's specified because TEDS is telling this function that's the amount of
+				// time that's available.
+				SortContext->Tasks.Update(AllottedTime == INode::UnlimitedTime ? MaxFrameDuration : AllottedTime);
 			}
 
 			// Check remaining tasks again as the update above could have added new tasks.
@@ -123,6 +126,11 @@ namespace UE::Editor::DataStorage::QueryStack
 				SortContext.Reset();
 			}
 		}
+	}
+
+	void FRowSortNode::VisitParents(ParentListCallback Callback)
+	{
+		Callback(Parent);
 	}
 
 	void FRowSortNode::SetupFixedSize64()

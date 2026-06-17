@@ -1,17 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using AutomationTool;
+using EpicGames.Core;
+using Microsoft.Build.Framework;
+using OpenQA.Selenium;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
-using AutomationTool;
-using UnrealBuildTool;
-using System.Text.RegularExpressions;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
-using EpicGames.Core;
-using System.Diagnostics;
+using UnrealBuildBase;
+using UnrealBuildTool;
 using static AutomationTool.CommandUtils;
+using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace Gauntlet
 {
@@ -116,6 +120,12 @@ namespace Gauntlet
 		private AndroidAppInstall InstallCache = null;
 
 		private bool bUseAFSWithoutToken;
+
+		private string ParsedAFSToken;
+
+		private Thread ScreenshotThread = null;
+
+		private AutoResetEvent ScreenshotTrigger = null;
 
 		public TargetDeviceAndroid(string InDeviceName = "", AndroidDeviceData DeviceData = null, string InCachePath = null)
 		{
@@ -245,6 +255,14 @@ namespace Gauntlet
 
 						Log.Info("Disconnected {0}", DeviceName);
 					}
+
+					if (ScreenshotThread != null)
+					{
+						ScreenshotTrigger.Set();
+						ScreenshotThread.Join();
+						ScreenshotThread = null;
+						ScreenshotTrigger = null;
+					}
 				}
 				catch (Exception Ex)
 				{
@@ -367,15 +385,29 @@ namespace Gauntlet
 			}
 
 			bUseAFSWithoutToken = Build.UseAFSWithoutToken;
+			ParsedAFSToken = Build.ParsedAFSToken;
 
-			string ExternalStoragePath = StoragePath + "/UnrealGame/" + AppConfig.ProjectName;
-			string ExternalFilesPath = StoragePath + "/Android/data/" + Build.AndroidPackageName + "/files/UnrealGame/" + AppConfig.ProjectName;
+			Log.Info("Cleaning up artifacts for {PackageName}...", Build.AndroidPackageName);
 
-			string ExternalAppStorage = string.Format("{0}/{1}/Saved", ExternalStoragePath, AppConfig.ProjectName);
-			string ExternalAppFiles = string.Format("{0}/{1}/Saved", ExternalFilesPath, AppConfig.ProjectName);
+			string PackageOutput = RunAdbDeviceCommandAndGetOutput("shell pm list packages -3");
 
-			RunAdbDeviceCommand(string.Format("shell rm -r {0}/*", ExternalAppStorage));
-			RunAdbDeviceCommand(string.Format("shell rm -r {0}/*", ExternalAppFiles));
+			bool bIsPackageInstalled = PackageOutput.Contains($"package:{Build.AndroidPackageName}");
+
+			if (bIsPackageInstalled && UsingAndroidFileServer(AppConfig.ProjectFile, AppConfig.Configuration, out _, out string AFSToken, out _, out _, out _, bUseAFSWithoutToken, ParsedAFSToken))
+			{
+				RunAFSDeviceCommand(string.Format("-p \"{0}\" -k \"{1}\" rmdir -r \"^saved/\"", Build.AndroidPackageName, AFSToken));
+			}
+			else
+			{
+				string ExternalStoragePath = StoragePath + "/UnrealGame/" + AppConfig.ProjectName;
+				string ExternalFilesPath = StoragePath + "/Android/data/" + Build.AndroidPackageName + "/files/UnrealGame/" + AppConfig.ProjectName;
+
+				string ExternalAppStorage = string.Format("{0}/{1}/Saved", ExternalStoragePath, AppConfig.ProjectName);
+				string ExternalAppFiles = string.Format("{0}/{1}/Saved", ExternalFilesPath, AppConfig.ProjectName);
+
+				RunAdbDeviceCommand(string.Format("shell rm -r {0}/*", ExternalAppStorage));
+				RunAdbDeviceCommand(string.Format("shell rm -r {0}/*", ExternalAppFiles));
+			}
 		}
 
 		public void InstallBuild(UnrealAppConfig AppConfig)
@@ -387,6 +419,7 @@ namespace Gauntlet
 			}
 
 			bUseAFSWithoutToken = Build.UseAFSWithoutToken;
+			ParsedAFSToken = Build.ParsedAFSToken;
 
 			string Package = Build.AndroidPackageName;
 			KillRunningProcess(Package);
@@ -401,7 +434,7 @@ namespace Gauntlet
 
 			// Copy obbs from bulk builds
 			bool bSkipOBBInstall = Globals.Params.ParseParam("SkipOBBCopy"); // useful when iterating on dev executables
-			if(Build.FilesToInstall != null && Build.FilesToInstall.Any() && !bSkipOBBInstall)
+			if (Build.FilesToInstall != null && Build.FilesToInstall.Any() && !bSkipOBBInstall)
 			{
 				CopyOBBFiles(AppConfig, Build.FilesToInstall, Package);
 			}
@@ -409,12 +442,13 @@ namespace Gauntlet
 
 		public IAppInstall CreateAppInstall(UnrealAppConfig AppConfig)
 		{
-			if(AppConfig.Build is not AndroidBuild Build)
+			if (AppConfig.Build is not AndroidBuild Build)
 			{
 				throw new AutomationException("Unsupported build type {0} for Android!", AppConfig.Build.GetType());
 			}
 
 			bUseAFSWithoutToken = Build.UseAFSWithoutToken;
+			ParsedAFSToken = Build.ParsedAFSToken;
 
 			string ExternalStoragePath = StoragePath + "/UnrealGame/" + AppConfig.ProjectName;
 			string ExternalFilesPath = StoragePath + "/Android/data/" + Build.AndroidPackageName + "/files/UnrealGame/" + AppConfig.ProjectName;
@@ -465,7 +499,7 @@ namespace Gauntlet
 				throw new AutomationException("AppInstall is of incorrect type {0}! Must be of type AndroidAppInstall", App.GetType().Name);
 			}
 
-			if(!IsOn)
+			if (!IsOn)
 			{
 				PowerOn();
 			}
@@ -473,6 +507,7 @@ namespace Gauntlet
 			// Now, create and push the UECommandline.txt file
 			bool bUseExternalFileDirectory = (Install.AppConfig.Build as AndroidBuild)?.UsesExternalFilesDir ?? false;
 			bUseAFSWithoutToken = (Install.AppConfig.Build as AndroidBuild)?.UseAFSWithoutToken ?? false;
+			ParsedAFSToken = (Install.AppConfig.Build as AndroidBuild)?.ParsedAFSToken;
 			CopyCommandlineFile(Install.AppConfig, Install.AppConfig.CommandLine, Install.AndroidPackageName, Install.AppConfig.ProjectName, bUseExternalFileDirectory);
 
 			// kill any currently running instance:
@@ -487,7 +522,7 @@ namespace Gauntlet
 			RunAdbDeviceCommand("logcat --clear");
 
 			// Ensure artifact directories exist
-			if (UsingAndroidFileServer(Install.ProjectFile, Install.Configuration, out _, out string AFSToken, out _, out _, out _, bUseAFSWithoutToken))
+			if (UsingAndroidFileServer(Install.ProjectFile, Install.Configuration, out _, out string AFSToken, out _, out _, out _, bUseAFSWithoutToken, ParsedAFSToken))
 			{
 				RunAFSDeviceCommand(string.Format("-p \"{0}\" -k \"{1}\" mkdir \"^saved\"", Install.AndroidPackageName, AFSToken));
 			}
@@ -495,6 +530,12 @@ namespace Gauntlet
 			{
 				RunAdbDeviceCommand(string.Format("shell mkdir -p {0}/", DeviceExternalStorageSavedPath));
 				RunAdbDeviceCommand(string.Format("shell mkdir -p {0}/", DeviceExternalFilesSavedPath));
+			}
+
+			if (!Globals.Params.ParseParam("NoAndroidScreenshots"))
+			{
+				ScreenshotThread = new Thread(StartScreenshotLoop);
+				ScreenshotThread.Start();
 			}
 
 			if (!Globals.IsRunningDev && UseAFS(Install.AppConfig))
@@ -515,6 +556,45 @@ namespace Gauntlet
 					{
 						throw new DeviceException("Failed to install non-AFS APK {0}. Error {1}", QuotedSourcePath, AdbResult.Output);
 					}
+				}
+			}
+
+			// disable samsung game optimisation service, when -enableSamsungGOS not present.
+			// log the attempt but ignore failure if not found etc.
+			// we disable this to prevent GOS's 'touch protection' from down clocking the device.
+			if (Globals.Params.ParseParam("enableSamsungGOS"))
+			{
+				IProcessResult AdbResult = RunAdbDeviceCommand("shell pm enable --user 0 com.samsung.android.game.gos", true, true);
+				if (AdbResult.ExitCode != 0)
+				{
+					Log.Info("Failed to enable Samsung GOS");
+				}
+			}
+			else
+			{
+				IProcessResult AdbResult = RunAdbDeviceCommand("shell pm disable-user --user 0 com.samsung.android.game.gos", true, true);
+				if (AdbResult.ExitCode != 0)
+				{
+					Log.Info("Failed to disable Samsung GOS");
+				}
+			}
+
+			// disable other popups that take focus away from the running app.
+			// GMS will display 'google play is required'
+			if (Globals.Params.ParseParam("disableAndroidGMS"))
+			{
+				IProcessResult AdbResult = RunAdbDeviceCommand("shell pm disable-user --user 0 com.google.android.gms", true, true);
+				if (AdbResult.ExitCode != 0)
+				{
+					Log.Info("Failed to disable Google Mobile Services");
+				}
+			}
+			else
+			{
+				IProcessResult AdbResult = RunAdbDeviceCommand("shell pm enable --user 0 com.google.android.gms", true, true);
+				if (AdbResult.ExitCode != 0)
+				{
+					Log.Info("Failed to enable Google Mobile Services");
 				}
 			}
 
@@ -549,7 +629,7 @@ namespace Gauntlet
 				{
 					ProjectDir += '/';
 				}
-				
+
 				LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Build, ProjectDir + "Build");
 				LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Binaries, ProjectDir + "Binaries");
 				LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Config, ProjectDir + "Saved/Config");
@@ -561,7 +641,7 @@ namespace Gauntlet
 			}
 		}
 
-		public static bool UsingAndroidFileServer(FileReference RawProjectPath, UnrealTargetConfiguration TargetConfiguration, out bool bEnablePlugin, out string AFSToken, out bool bIsShipping, out bool bIncludeInShipping, out bool bAllowExternalStartInShipping, bool bUseAFSWithoutToken = false)
+		public static bool UsingAndroidFileServer(FileReference RawProjectPath, UnrealTargetConfiguration TargetConfiguration, out bool bEnablePlugin, out string AFSToken, out bool bIsShipping, out bool bIncludeInShipping, out bool bAllowExternalStartInShipping, bool bUseAFSWithoutToken = false, string ParsedAFSToken = null)
 		{
 			if (bUseAFSWithoutToken)
 			{
@@ -572,7 +652,16 @@ namespace Gauntlet
 				bAllowExternalStartInShipping = false;
 				return true;
 			}
-			if(RawProjectPath == null || !FileReference.Exists(RawProjectPath) || TargetConfiguration == UnrealTargetConfiguration.Unknown)
+			if (!string.IsNullOrEmpty(ParsedAFSToken))
+			{
+				bEnablePlugin = true;
+				AFSToken = ParsedAFSToken;
+				bIsShipping = false;
+				bIncludeInShipping = false;
+				bAllowExternalStartInShipping = false;
+				return true;
+			}
+			if (RawProjectPath == null || !FileReference.Exists(RawProjectPath) || TargetConfiguration == UnrealTargetConfiguration.Unknown)
 			{
 				bEnablePlugin = false;
 				AFSToken = string.Empty;
@@ -619,8 +708,9 @@ namespace Gauntlet
 			}
 
 			bUseAFSWithoutToken = Build.UseAFSWithoutToken;
+			ParsedAFSToken = Build.ParsedAFSToken;
 
-			return UsingAndroidFileServer(AppConfig.ProjectFile, Build.Configuration, out _, out _, out _, out _, out _, bUseAFSWithoutToken);
+			return UsingAndroidFileServer(AppConfig.ProjectFile, Build.Configuration, out _, out _, out _, out _, out _, bUseAFSWithoutToken, ParsedAFSToken);
 		}
 
 		/// <summary>
@@ -686,7 +776,7 @@ namespace Gauntlet
 		public static IProcessResult RunAdbGlobalCommand(string Args, bool Wait = true, bool bShouldLogCommand = false, bool bPauseErrorParsing = false, int TimeoutSec = 60 * 15)
 		{
 			CommandUtils.ERunOptions RunOptions = CommandUtils.ERunOptions.AppMustExist | CommandUtils.ERunOptions.NoWaitForExit | CommandUtils.ERunOptions.SpewIsVerbose;
-			RunOptions |= Log.IsVeryVerbose? ERunOptions.AllowSpew : ERunOptions.NoLoggingOfRunCommand;
+			RunOptions |= Log.IsVeryVerbose ? ERunOptions.AllowSpew : ERunOptions.NoLoggingOfRunCommand;
 
 			if (bShouldLogCommand)
 			{
@@ -734,7 +824,7 @@ namespace Gauntlet
 			return new LongProcessResult(AdbCommand, Args, RunOptions, LocalCache: LocalCache);
 		}
 
-		public static IProcessResult RunAFSGlobalCommand(string Args, bool Wait = true, bool bShouldLogCommand = false, bool bPauseErrorParsing = false, int TimeoutSec = 60 * 15 )
+		public static IProcessResult RunAFSGlobalCommand(string Args, bool Wait = true, bool bShouldLogCommand = false, bool bPauseErrorParsing = false, int TimeoutSec = 60 * 15)
 		{
 			CommandUtils.ERunOptions RunOptions = CommandUtils.ERunOptions.AppMustExist | CommandUtils.ERunOptions.NoWaitForExit | CommandUtils.ERunOptions.SpewIsVerbose;
 
@@ -864,14 +954,14 @@ namespace Gauntlet
 			FileReference ProjectFile = null, UnrealTargetConfiguration Configuration = UnrealTargetConfiguration.Unknown, bool IgnoreDependencies = false)
 		{
 			string AFSToken;
-			bool UseAFS = UsingAndroidFileServer(ProjectFile, Configuration, out _, out AFSToken, out _, out _, out _, bUseAFSWithoutToken);
+			bool UseAFS = UsingAndroidFileServer(ProjectFile, Configuration, out _, out AFSToken, out _, out _, out _, bUseAFSWithoutToken, ParsedAFSToken);
 			bool IsAPK = string.Equals(Path.GetExtension(SourcePath), ".apk", StringComparison.OrdinalIgnoreCase);
 
 			// for the APK there's no easy/reliable way to get the date of the version installed, so
 			// we write this out to a dependency file in the demote dir and check it each time.
 			// current file time
 			DateTime LocalModifiedTime = File.GetLastWriteTime(SourcePath);
-			
+
 			// If not using AFS and the APK starts with AFS_, rename to use the normal one
 			if (!Globals.IsRunningDev && IsAPK && !UseAFS)
 			{
@@ -1106,8 +1196,9 @@ namespace Gauntlet
 				}
 
 				bUseAFSWithoutToken = Build.UseAFSWithoutToken;
+				ParsedAFSToken = Build.ParsedAFSToken;
 
-				if (UsingAndroidFileServer(AppConfig.ProjectFile, Build.Configuration, out bAFSEnablePlugin, out AFSToken, out bIsShipping, out bAFSIncludeInShipping, out bAFSAllowExternalStartInShipping, bUseAFSWithoutToken))
+				if (UsingAndroidFileServer(AppConfig.ProjectFile, Build.Configuration, out bAFSEnablePlugin, out AFSToken, out bIsShipping, out bAFSIncludeInShipping, out bAFSAllowExternalStartInShipping, bUseAFSWithoutToken, ParsedAFSToken))
 				{
 					useADB = false;
 				}
@@ -1125,7 +1216,7 @@ namespace Gauntlet
 			{
 				RunAFSDeviceCommand(string.Format("-p {0} -k {1} rm {2}", Package, AFSToken, "^mainobb"));
 				RunAFSDeviceCommand(string.Format("-p {0} -k {1} rm {2}", Package, AFSToken, "^patchobb"));
-				for(int i = 1; i <= 32; i++)
+				for (int i = 1; i <= 32; i++)
 				{
 					string overflowobb = string.Format("^overflow{0}obb", i);
 					RunAFSDeviceCommand(string.Format("-p {0} -k {1} rm {2}", Package, AFSToken, overflowobb));
@@ -1210,7 +1301,7 @@ namespace Gauntlet
 			FileReference ProjectFile = null, UnrealTargetConfiguration Configuration = UnrealTargetConfiguration.Unknown)
 		{
 			string AFSToken;
-			bool UseAFS = UsingAndroidFileServer(ProjectFile, Configuration, out _, out AFSToken, out _, out _, out _, bUseAFSWithoutToken);
+			bool UseAFS = UsingAndroidFileServer(ProjectFile, Configuration, out _, out AFSToken, out _, out _, out _, bUseAFSWithoutToken, ParsedAFSToken);
 
 			IProcessResult AdbResult;
 			if (UseAFS)
@@ -1248,6 +1339,81 @@ namespace Gauntlet
 			return AllDevices.Keys.Where(D => AllDevices[D] == "device");
 		}
 
+		private void StartScreenshotLoop()
+		{
+			TimeSpan Period = TimeSpan.FromSeconds(30);
+			ScreenshotTrigger = new AutoResetEvent(false);
+
+			while (!ScreenshotTrigger.WaitOne(Period))
+			{
+				TakeScreenshot(string.Empty);
+			}
+		}
+		/// <summary>
+		/// Stops Screenshot thread, pulls screenshots from sdcard, and cleans up temp dir on the phone. 
+		/// </summary>
+		/// <param name="OutputDirectory"></param>
+		public void StopScreenshotLoop(string OutputDirectory = "")
+		{
+			if (ScreenshotThread == null || ScreenshotTrigger == null)
+			{
+				Log.Verbose("Attempted to end the screenshot loop before it started. Ignoring.");
+				return;
+			}
+
+			ScreenshotTrigger.Set();
+			ScreenshotThread.Join();
+			ScreenshotThread = null;
+			ScreenshotTrigger = null;
+
+			if (!string.IsNullOrEmpty(OutputDirectory))
+			{
+				try
+				{
+					if (!DirectoryExists(OutputDirectory))
+					{
+						CreateDirectory(OutputDirectory);
+					}
+
+					RunAdbDeviceCommand(string.Format($"pull /sdcard/Screenshots {OutputDirectory}"));
+					var files = Directory.GetFiles(OutputDirectory);
+					foreach (var file in files)
+					{
+						Log.Info("{0}", file);
+					}
+					Log.Info("Pulling Screenshots from phone to {OutputDirectory}", OutputDirectory);
+					RunAdbDeviceCommand("shell rm -r /sdcard/Screenshots");
+
+				}
+				catch (Exception Ex)
+				{
+					Log.Info("Encountered an {ExceptionType} when trying to copy screenshots to requested output directory. " +
+						"Screenshots will not be available: {ExceptionMessage}", Ex.GetType().Name, Ex.Message);
+				}
+			}
+		}
+		/// <summary>
+		/// Takes a screenshot using adb and saves to the phone's sdcard in a temp directory. 
+		/// </summary>
+		public void TakeScreenshot(string ScreenshotName)
+		{
+			if (string.IsNullOrEmpty(ScreenshotName))
+			{
+				ScreenshotName = $"{DateTime.Now.ToString("yy-MM-dd-HH-mm-ss-ff")}.png";
+			}
+			try
+			{
+				RunAdbDeviceCommand("shell mkdir -p /sdcard/Screenshots/");
+				RunAdbDeviceCommand(string.Format($"shell screencap -p /sdcard/Screenshots/{ScreenshotName}"));
+
+				Log.Verbose("Saved screenshot: {ScreenshotFile}", ScreenshotName);
+			}
+			catch (Exception Ex)
+			{
+				Log.Info("Encountered an {ExceptionType} when trying to capture a screenshot: {ExceptionMessage}", Ex.GetType().Name, Ex.Message);
+			}
+		}
+
 		#region Legacy Implementations
 		public IAppInstall InstallApplication(UnrealAppConfig AppConfig)
 		{
@@ -1268,9 +1434,10 @@ namespace Gauntlet
 			bool useADB = true;
 
 			bUseAFSWithoutToken = Build.UseAFSWithoutToken;
+			ParsedAFSToken = Build.ParsedAFSToken;
 			if (AppConfig != null)
 			{
-				if (UsingAndroidFileServer(AppConfig.ProjectFile, Build.Configuration, out bAFSEnablePlugin, out AFSToken, out bIsShipping, out bAFSIncludeInShipping, out bAFSAllowExternalStartInShipping, bUseAFSWithoutToken))
+				if (UsingAndroidFileServer(AppConfig.ProjectFile, Build.Configuration, out bAFSEnablePlugin, out AFSToken, out bIsShipping, out bAFSIncludeInShipping, out bAFSAllowExternalStartInShipping, bUseAFSWithoutToken, ParsedAFSToken))
 				{
 					useADB = false;
 				}
@@ -1280,7 +1447,7 @@ namespace Gauntlet
 			KillRunningProcess(Build.AndroidPackageName);
 
 			// "/mnt/sdcard";
-																	   // remote dir used to save things
+			// remote dir used to save things
 			string ExternalStoragePath = StoragePath + "/UnrealGame/" + AppConfig.ProjectName;
 			string ExternalFilesPath = StoragePath + "/Android/data/" + Build.AndroidPackageName + "/files/UnrealGame/" + AppConfig.ProjectName;
 			string DeviceBaseDir = Build.UsesExternalFilesDir ? ExternalFilesPath : ExternalStoragePath;
@@ -1537,7 +1704,7 @@ namespace Gauntlet
 		public FileReference ProjectFile { get; protected set; }
 
 		public UnrealTargetConfiguration Configuration { get; protected set; }
-		
+
 		public UnrealAppConfig AppConfig { get; protected set; }
 
 		public AndroidAppInstall(UnrealAppConfig InAppConfig, TargetDeviceAndroid InDevice, string InName, string InAndroidPackageName, string InCommandLine, FileReference InProjectFile, UnrealTargetConfiguration InConfiguration, string InAppTag = "UE")
@@ -1625,11 +1792,16 @@ namespace Gauntlet
 		{
 			get
 			{
+				CheckGeneratedCrashLog();
 				return LogProcess.Output;
 			}
 		}
 
-		public ILogStreamReader GetLogReader() => LogProcess.GetLogReader();
+		public ILogStreamReader GetLogReader()
+		{
+			CheckGeneratedCrashLog();
+			return LogProcess.GetLogReader();
+		}
 
 		public ILogStreamReader GetLogBufferReader() => LogProcess.GetLogBufferReader();
 
@@ -1652,10 +1824,14 @@ namespace Gauntlet
 		protected AndroidAppInstall Install;
 
 		protected bool bHaveSavedArtifacts;
+		protected bool bWasCheckedForCrash = false;
 
 		private bool ActivityExited = false;
 
 		public AdbScreenRecorder Recorder;
+
+		private System.Threading.Timer DiagnosticPingTimer;
+
 
 		public AndroidAppInstance(TargetDeviceAndroid InDevice, AndroidAppInstall InInstall, IProcessResult InProcess)
 		{
@@ -1667,6 +1843,12 @@ namespace Gauntlet
 			if (Globals.Params.ParseParam("screenrecord"))
 			{
 				StartRecording();
+			}
+
+			// Start ping timer - runs every 5 seconds to monitor network connectivity
+			if (Globals.Params.ParseParam("androiddiagnostics"))
+			{
+				DiagnosticPingTimer = new Timer(PingGoogle, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
 			}
 		}
 
@@ -1689,18 +1871,25 @@ namespace Gauntlet
 				Install.AndroidDevice.KillRunningProcess(Install.AndroidPackageName);
 				LogProcess.StopProcess();
 				StopRecording();
+
+				if (DiagnosticPingTimer != null)
+				{
+					DiagnosticPingTimer.Dispose();
+					DiagnosticPingTimer = null;
+				}
 			}
 		}
 		public void StartRecording()
 		{
 			bool bAlwaysUseAFS = (Install.AppConfig.Build as AndroidBuild)?.UseAFSWithoutToken ?? false;
+			string RecordingParsedAFSToken = (Install.AppConfig.Build as AndroidBuild)?.ParsedAFSToken;
 			// Ensure artifact directories exist
-			if (TargetDeviceAndroid.UsingAndroidFileServer(Install.ProjectFile, Install.Configuration, out _, out string AFSToken, out _, out _, out _, bAlwaysUseAFS))
+			if (TargetDeviceAndroid.UsingAndroidFileServer(Install.ProjectFile, Install.Configuration, out _, out string AFSToken, out _, out _, out _, bAlwaysUseAFS, RecordingParsedAFSToken))
 			{
 				Install.AndroidDevice.RunAFSDeviceCommand(string.Format("-p \"{0}\" -k \"{1}\" mkdir \"^saved/Logs\"", Install.AndroidPackageName, AFSToken));
 			}
 			else
-			{ 
+			{
 				Install.AndroidDevice.RunAdbDeviceCommand($"shell mkdir -p {Install.AndroidDevice.DeviceArtifactPath}/Logs/");
 			}
 			Recorder = new AdbScreenRecorder();
@@ -1720,6 +1909,12 @@ namespace Gauntlet
 		protected void SaveArtifacts()
 		{
 			StopRecording();
+
+			if (DiagnosticPingTimer != null)
+			{
+				DiagnosticPingTimer.Dispose();
+				DiagnosticPingTimer = null;
+			}
 
 			// Pull all the artifacts
 			string ArtifactPullCommand = string.Format("pull {0} \"{1}\"", Install.AndroidDevice.DeviceArtifactPath, Install.AndroidDevice.LocalCachePath);
@@ -1742,6 +1937,24 @@ namespace Gauntlet
 			}
 			File.WriteAllText(Path.Combine(SavedDirectory, LogcatFilename), LogcatResult.Output);
 			bHaveSavedArtifacts = true;
+			if (!Globals.Params.ParseParam("NoAndroidScreenshots"))
+			{
+				AndroidDevice.StopScreenshotLoop(SavedDirectory);
+			}
+		}
+
+		private void CheckGeneratedCrashLog()
+		{
+			// Parse Android native crash dumps from logcat and convert to Unreal crash format
+			if (HasExited && !bWasCheckedForCrash)
+			{
+				bWasCheckedForCrash = true;
+				string CrashLog = AndroidCrashParser.GenerateCrashLog(LogProcess.GetLogReader());
+				if (!string.IsNullOrEmpty(CrashLog))
+				{
+					LogProcess.AppendToOutput(CrashLog, false);
+				}
+			}
 		}
 
 		/// <summary>
@@ -1774,6 +1987,151 @@ namespace Gauntlet
 			}
 
 			return !bHasExited;
+		}
+		private void PingGoogle(object State)
+		{
+			try
+			{
+				IProcessResult PingResult = AndroidDevice.RunAdbDeviceCommand("shell ping -c 1 -W 3 www.google.com", bShouldLogCommand: false);
+				if (PingResult.ExitCode == 0 && !string.IsNullOrWhiteSpace(PingResult.Output))
+				{
+					int TimeIndex = PingResult.Output.IndexOf("time=", StringComparison.Ordinal);
+					if (TimeIndex >= 0)
+					{
+						string AfterTime = PingResult.Output.Substring(TimeIndex + 5);
+						int EndIndex = AfterTime.IndexOf(' ');
+						string Rtt = EndIndex >= 0 ? AfterTime.Substring(0, EndIndex) : AfterTime.Trim();
+						Log.Info("Android Diagnostics: Ping google.com: {0}ms", Rtt);
+					}
+					else
+					{
+						Log.Info("Android Diagnostics: Ping google.com: no response");
+					}
+				}
+				else
+				{
+					Log.Info("Android Diagnostics: Ping google.com: FAILED (exit={0})", PingResult.ExitCode);
+				}
+			}
+			catch (Exception Ex)
+			{
+				Log.Verbose("Android Diagnostics: Exception in ping: {0}", Ex.Message);
+			}
+		}
+	}
+
+	/// <summary>
+	/// Helper class to parse Android native crash tombstones and generate Unreal compatible log callstack
+	/// </summary>
+	static class AndroidCrashParser
+	{
+		/// <summary>
+		/// Parse Android native crash tombstone format to Unreal log format
+		/// </summary>
+		public static string GenerateCrashLog(ILogStreamReader LogReader)
+		{
+			try
+			{
+				string SignalInfo;
+				List<string> Callstack = ParseTombstone(LogReader, out SignalInfo);
+				if (Callstack == null || Callstack.Count == 0)
+				{
+					return null;
+				}
+
+				StringBuilder CrashLog = new StringBuilder();
+				CrashLog.Append(string.Format("LogCore: Error: === Fatal Error: ===\n"));
+				CrashLog.Append(string.Format("LogCore: Error: {0}\n", SignalInfo));
+				CrashLog.Append(string.Join("\n", Callstack));
+
+				return CrashLog.ToString();
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Exception parsing Android crash tombstone {Exception}", Ex.Message);
+			}
+
+			return null;
+		}
+
+		private static List<string> ParseTombstone(ILogStreamReader LogReader, out string SignalInfo)
+		{
+			SignalInfo = "Android Native Crash";
+
+			Regex TombstonePattern = new Regex(@"\*\*\* \*\*\* \*\*\* \*\*\* \*\*\* \*\*\* \*\*\* \*\*\*");
+			Regex SignalPattern = new Regex(@"signal (\d+) \((\w+)\)");
+			Regex BacktraceStartPattern = new Regex(@"^\s*backtrace:\s*$", RegexOptions.IgnoreCase);
+			Regex BacktraceLinePattern = new Regex(@"^\s*#(\d+)\s+pc\s+([0-9a-fA-F]+)\s+(.+?)(?:\s+\((.+?)\))?(?:\s+\(BuildId:\s*([0-9a-fA-F]+)\))?$");
+
+			List<string> Callstack = null;
+			bool InCrash = false;
+			bool InBacktrace = false;
+
+			LogReader.SetLineIndex(0);
+			foreach (string Line in LogReader.EnumerateNextLines())
+			{
+				// Look for tombstone start marker
+				if (!InCrash && TombstonePattern.IsMatch(Line))
+				{
+					InCrash = true;
+					Callstack = new List<string>();
+					continue;
+				}
+
+				if (!InCrash) continue;
+
+				// Extract signal information
+				if (!InBacktrace)
+				{
+					Match SignalMatch = SignalPattern.Match(Line);
+					if (SignalMatch.Success)
+					{
+						string SignalNumber = SignalMatch.Groups[1].Value;
+						string SignalName = SignalMatch.Groups[2].Value;
+						SignalInfo = string.Format("Android Native Crash: signal {0} ({1})", SignalNumber, SignalName);
+					}
+
+					// Check for backtrace start
+					if (BacktraceStartPattern.IsMatch(Line))
+					{
+						InBacktrace = true;
+					}
+				}
+				else
+				{
+					// Parse backtrace lines
+					Match BacktraceMatch = BacktraceLinePattern.Match(Line);
+					if (BacktraceMatch.Success)
+					{
+						string Address = BacktraceMatch.Groups[2].Value;
+						string Path = BacktraceMatch.Groups[3].Value;
+						string Function = BacktraceMatch.Groups[4].Success ? BacktraceMatch.Groups[4].Value : "";
+
+						// Extract module name from path
+						string Module = System.IO.Path.GetFileName(Path.Split('!')[0].Trim());
+
+						// Format as Unreal callstack: LogCore: Error: [Callstack] 0xaddress module!function [file]
+						string FormattedFrame;
+						if (!string.IsNullOrEmpty(Function))
+						{
+							FormattedFrame = string.Format("LogCore: Error: [Callstack] 0x{0} {1}!{2} [{3}]", Address, Module, Function, Path);
+						}
+						else
+						{
+							FormattedFrame = string.Format("LogCore: Error: [Callstack] 0x{0} {1} [{2}]", Address, Module, Path);
+						}
+
+						Callstack.Add(FormattedFrame);
+					}
+					else if (!string.IsNullOrWhiteSpace(Line) && !Line.StartsWith(" ") && !Line.StartsWith("\t"))
+					{
+						// End of backtrace - non-indented line found
+						break;
+					}
+				}
+			}
+
+			return Callstack;
 		}
 	}
 
@@ -2045,13 +2403,13 @@ namespace Gauntlet
 
 				}
 
-				if (InstanceCount == 0 && !String.IsNullOrEmpty(KeyPath))
+				if (InstanceCount == 0 && !System.String.IsNullOrEmpty(KeyPath))
 				{
 
 					Log.Info("Using adb keys at {0}", KeyPath);
 
 					string LocalKeyPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".android");
-					if(!Directory.Exists(LocalKeyPath))
+					if (!Directory.Exists(LocalKeyPath))
 					{
 						Directory.CreateDirectory(LocalKeyPath);
 					}

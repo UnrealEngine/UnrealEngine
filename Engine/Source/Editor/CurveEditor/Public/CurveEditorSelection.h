@@ -18,10 +18,15 @@
 #define UE_API CURVEEDITOR_API
 
 class FCurveEditor;
-namespace UE::CurveEditor::KeySelection { class FAddInternal; }
-namespace UE::CurveEditor::KeySelection { class FSetSerialNumber; }
-namespace UE::CurveEditor::KeySelection { class FIncrementOnSelectionChangedSuppressionCount; }
-namespace UE::CurveEditor::KeySelection { class FDecrementOnSelectionChangedSuppressionCount; }
+struct FCurveEditorSelection;
+
+namespace UE::CurveEditor::KeySelection
+{
+	class FAddInternal;
+	class FSetSerialNumber;
+	class FIncrementOnSelectionChangedSuppressionCount;
+	class FDecrementOnSelectionChangedSuppressionCount;
+}
 
 struct FCurvePointHandle;
 
@@ -45,6 +50,14 @@ struct FKeyHandleSet
 	 * Remove a handle from this set
 	 */
 	UE_API void Remove(FKeyHandle Handle, ECurvePointType PointType);
+
+	/**
+	 * Replace this set with exactly these keys and assign them this point type
+	 *
+	 * @param InKeys The array of key handles to reset the set with.
+	 * @param InPointType The point type to associate with the keys.
+	 */
+	UE_API void Replace(const TArrayView<const FKeyHandle>& InKeys, const ECurvePointType InPointType);
 
 	/**
 	 * Check whether the specified handle exists in this set
@@ -85,6 +98,15 @@ private:
 	TMap<FKeyHandle, ECurvePointType> HandleToPointType;
 };
 
+class FScopedSelectionChangedEventSuppressor
+{
+public:
+	UE_API explicit FScopedSelectionChangedEventSuppressor(FCurveEditorSelection& InSelection);
+	UE_API ~FScopedSelectionChangedEventSuppressor();
+
+private:
+	FCurveEditorSelection& Selection;
+};
 
 /**
  * Class responsible for tracking selections of keys.
@@ -96,7 +118,7 @@ struct FCurveEditorSelection
 	friend UE::CurveEditor::KeySelection::FSetSerialNumber;
 	friend UE::CurveEditor::KeySelection::FIncrementOnSelectionChangedSuppressionCount;
 	friend UE::CurveEditor::KeySelection::FDecrementOnSelectionChangedSuppressionCount;
-	
+	friend FScopedSelectionChangedEventSuppressor;
 	/**
 	 * Default constructor
 	 */
@@ -162,6 +184,25 @@ public:
 	 * Add key handles to this selection, changing the selection type if necessary.
 	 */
 	UE_API void Add(FCurveModelID CurveID, ECurvePointType PointType, TArrayView<const FKeyHandle> Keys);
+
+	/**
+	 * Replaces the current key selection in one batched update using prebuilt per-curve key-handle sets.
+	 * Curves that are invalid or read-only are skipped using the same validation rules as Add(...).
+	 *
+	 * @param InCurveToSelectedKeys Map of curve IDs to the exact selected keys to apply for each curve.
+	 */
+	UE_API void Replace(const TMap<FCurveModelID, FKeyHandleSet>& InCurveToSelectedKeys);
+
+	/**
+	 * Replaces the current key selection in one batched update using raw per-curve key-handle arrays.
+	 * Curves that are invalid or read-only are skipped using the same validation rules as Add(...).
+	 * All keys supplied for a given curve are associated with InPointType.
+	 *
+	 * @param InCurveToSelectedKeys Map of curve IDs to the selected key handles to apply for each curve.
+	 * @param InPointType Point type to assign to every supplied key handle.
+	 */
+	UE_API void Replace(const TMap<FCurveModelID, TArray<FKeyHandle>>& InCurveToSelectedKeys, const ECurvePointType InPointType);
+
 public:
 
 	/**

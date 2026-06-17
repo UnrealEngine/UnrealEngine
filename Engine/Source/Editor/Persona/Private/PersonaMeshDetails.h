@@ -93,7 +93,7 @@ class FSkeletalMeshReductionSettingsLayout : public IDetailCustomNodeBuilder, pu
 {
 public:
 	FSkeletalMeshReductionSettingsLayout(FSkeletalMeshOptimizationSettings& InReductionettings, bool InbIsLODModelbuildDataAvailable, int32 InLODIndex, FIsLODSettingsEnabledDelegate InIsLODSettingsEnabledDelegate, FModifyMeshLODSettingsDelegate InModifyMeshLODSettingsDelegate);
-	virtual ~FSkeletalMeshReductionSettingsLayout() {};
+	virtual ~FSkeletalMeshReductionSettingsLayout() = default;
 
 	enum EImportanceType
 	{
@@ -254,7 +254,7 @@ class FSkeletalMeshBuildSettingsLayout : public IDetailCustomNodeBuilder, public
 {
 public:
 	FSkeletalMeshBuildSettingsLayout(FSkeletalMeshBuildSettings& InBuildSettings, int32 InLODIndex, FIsLODSettingsEnabledDelegate InIsBuildSettingsEnabledDelegate, FModifyMeshLODSettingsDelegate InModifyMeshLODSettingsDelegate);
-	virtual ~FSkeletalMeshBuildSettingsLayout() {};
+	virtual ~FSkeletalMeshBuildSettingsLayout() = default;
 
 
 	DECLARE_DELEGATE_RetVal(float, FGetFloatDelegate);
@@ -317,6 +317,7 @@ private:
 	ECheckBoxState ShouldUseHighPrecisionSkinWeights() const;
 	ECheckBoxState ShouldUseFullPrecisionUVs() const;
 	ECheckBoxState ShouldUseBackwardsCompatibleF16TruncUVs() const;
+	ECheckBoxState ShouldOptimizeForInstancing() const;
 
 	void OnRecomputeNormalsChanged(ECheckBoxState NewState);
 	void OnRecomputeTangentsChanged(ECheckBoxState NewState);
@@ -327,6 +328,7 @@ private:
 	void OnUseHighPrecisionSkinWeightsChanged(ECheckBoxState NewState);
 	void OnUseFullPrecisionUVsChanged(ECheckBoxState NewState);
 	void OnUseBackwardsCompatibleF16TruncUVsChanged(ECheckBoxState NewState);
+	void OnOptimizeForInstancingChanged(ECheckBoxState NewState);
 
 private:
 	FSkeletalMeshBuildSettings& BuildSettings;

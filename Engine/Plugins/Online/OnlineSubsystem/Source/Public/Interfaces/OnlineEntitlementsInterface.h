@@ -9,12 +9,12 @@ ONLINESUBSYSTEM_API DECLARE_LOG_CATEGORY_EXTERN(LogOnlineEntitlement, Log, All);
 
 #define UE_LOG_ONLINE_ENTITLEMENT(Verbosity, Format, ...) \
 { \
-	UE_LOG(LogOnlineEntitlement, Verbosity, TEXT("%s%s"), ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
+	UE_LOGF(LogOnlineEntitlement, Verbosity, "%ls%ls", ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
 }
 
 #define UE_CLOG_ONLINE_ENTITLEMENT(Conditional, Verbosity, Format, ...) \
 { \
-	UE_CLOG(Conditional, LogOnlineEntitlement, Verbosity, TEXT("%s%s"), ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
+	UE_CLOGF(Conditional, LogOnlineEntitlement, Verbosity, "%ls%ls", ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
 }
 
 /** 
@@ -54,8 +54,7 @@ struct FOnlineEntitlement
 		, ConsumedCount(0)
 	{}
 
-	virtual ~FOnlineEntitlement()
-	{}
+	virtual ~FOnlineEntitlement() = default;
 
 	/**
 	 * @return Any additional data associated with the entitlement
@@ -92,7 +91,7 @@ typedef FOnQueryEntitlementsComplete::FDelegate FOnQueryEntitlementsCompleteDele
 class IOnlineEntitlements
 {
 public:
-	virtual ~IOnlineEntitlements() { }
+	virtual ~IOnlineEntitlements() = default;
 
 	/**
 	 * Checks for and retrieves a single cached entitlement for a user

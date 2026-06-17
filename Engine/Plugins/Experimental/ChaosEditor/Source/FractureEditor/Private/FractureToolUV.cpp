@@ -558,11 +558,11 @@ void UFractureToolAutoUV::BakeTextureForComponent(UGeometryCollectionComponent* 
 	TArray<int32> EmptyMaterialIDs;
 	BakeOp->MaterialIDs = !TargetsMaterialIDs(AutoUVSettings->TargetFaces) ? EmptyMaterialIDs : AutoUVSettings->MaterialIDs;
 
+	int32 OutputRes = (int32)AutoUVSettings->Resolution;
 	BakeOp->UVLayer = AutoUVSettings->GetSelectedChannelIndex();
-	BakeOp->GutterSize = AutoUVSettings->GutterSize;
+	BakeOp->GutterSize = AutoUVSettings->GutterSize + (AutoUVSettings->bFullyPadGutterOnBake ? OutputRes : AutoUVSettings->GutterPaddingOnBake);
 	BakeOp->TargetFaces = ConvertTargetFacesEnum(AutoUVSettings->TargetFaces);
 
-	int32 OutputRes = (int32)AutoUVSettings->Resolution;
 	FImageDimensions Dimensions(OutputRes, OutputRes);
 	BakeOp->ImageBuilder = MakeUnique<FImageType>();
 	BakeOp->ImageBuilder->SetDimensions(Dimensions);
@@ -606,7 +606,7 @@ void UFractureToolAutoUV::BakeTextureForComponent(UGeometryCollectionComponent* 
 	BakeOp->AttribSettings.Curvature_VoxelRes = AutoUVSettings->VoxelResolution;
 	BakeOp->AttribSettings.Curvature_ThicknessFactor = AutoUVSettings->ThicknessFactor;
 	BakeOp->AttribSettings.Curvature_MaxValue = AutoUVSettings->MaxCurvature;
-	BakeOp->AttribSettings.ClearGutterChannel = 3; // default clear the gutters for the alpha channel, so it shows more clearly the island boundaries
+	BakeOp->AttribSettings.ClearGutterChannel = AutoUVSettings->bClearGutterAlpha ? 3 : INDEX_NONE;
 
 	FImageType ImageResult;
 	int Result = RunCancellableGeometryCollectionOpGeneric<FBakeTextureOp, FImageType>(

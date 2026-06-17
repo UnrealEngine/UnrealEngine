@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualLoggerDatabase.h"
+
+#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 #include "Engine/EngineTypes.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -483,3 +485,4 @@ bool FVisualLoggerEditorInterface::MatchCategoryFilters(const FString& String, E
 {
 	return FVisualLoggerFilters::Get().ShouldDisplayCategoryByString(String, Verbosity);
 }
+#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

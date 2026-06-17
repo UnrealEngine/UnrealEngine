@@ -51,8 +51,8 @@ public:
 	/** Get the first binding index, which uniquely identifies a kernel pin to the compute graph. */
 	int32 GetBindingIndex(const FPCGKernelPin& InKernelPin) const;
 
-	/** Get the virtual label associated with a binding index/kernel pin. This only exists if the kernel pin is an input pin on the border of the compute graph. */
-	const FName* GetVirtualPinLabelFromBindingIndex(int32 InBindingIndex) const { return CPUDataBindingToVirtualPinLabel.Find(InBindingIndex); }
+	/** Get the virtual label associated with a kernel pin. This only exists if the kernel pin is an input pin on the border of the compute graph. */
+	const FName* GetVirtualPinLabelFromKernelInputPin(const FPCGKernelPin& InKernelPin) const { return KernelPinToVirtualPinLabel.Find(InKernelPin); }
 
 	/** Get the PCG data type associated with the virtual input pin label. */
 	const FPCGDataTypeIdentifier* GetVirtualInputPinType(FName InVirtualInputPinLabel) const { return VirtualInputPinToType.Find(InVirtualInputPinLabel); }
@@ -67,7 +67,7 @@ public:
 	bool AreGraphSettingsValid(FPCGContext* InContext) const;
 
 	/** Validates and logs information about incoming data to the compute graph. */
-	bool IsGraphDataValid(FPCGContext* InContext) const;
+	bool IsGraphDataValid(const UPCGDataBinding* InDataBinding, FPCGContext* InContext = nullptr) const;
 
 	/** Logs detailed data descriptions for all the kernels in the compute graph. */
 	void DebugLogDataDescriptions(const UPCGDataBinding* InBinding) const;
@@ -78,6 +78,9 @@ public:
 	/** Whether to repeatedly dispatch every frame. Helpful for profiling. */
 	bool ShouldRepeatDispatch() const;
 #endif
+
+	/** Returns the execution group required by this compute graph based on its kernels' requirements. */
+	FName GetRequiredExecutionGroup() const;
 
 private:
 	/** Compute the data description on a pin external to the compute graph. */
@@ -131,6 +134,10 @@ protected:
 	/** Binding index to virtual label for bindings that are that receive data from external nodes (executing on the CPU or in separate compute graphs). */
 	UPROPERTY()
 	TMap</*BindingIndex*/int32, /*VirtualPinLabel*/FName> CPUDataBindingToVirtualPinLabel;
+
+	/** Kernel input pin to virtual pin label, populated for pins that receive data from external output pins. */
+	UPROPERTY()
+	TMap<FPCGKernelPin, /*VirtualPinLabel*/FName> KernelPinToVirtualPinLabel;
 
 	/** Maps virtual input pins to their PCG data type. */
 	UPROPERTY()

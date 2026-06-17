@@ -172,8 +172,8 @@ bool FHTNBuilder_Domain::Compile()
 				FHTNPolicy::FTaskID TaskID = Domain.FindTaskID(TaskName);
 				Method.Tasks[TaskIndex] = TaskID;
 				bIssuesFound = (TaskID == FHTNPolicy::InvalidTaskID);
-				UE_CLOG(bIssuesFound && !GIsAutomationTesting, LogHTNPlanner, Warning
-					, TEXT("Task %s of %s[%d] not found! Make sure it's defined in your domain. Domain compilation aborted.")
+				UE_CLOGF(bIssuesFound && !GIsAutomationTesting, LogHTNPlanner, Warning
+					, "Task %ls of %ls[%d] not found! Make sure it's defined in your domain. Domain compilation aborted."
 					, *TaskName.ToString(), *It->Key.ToString(), MethodIndex);
 
 			}
@@ -196,8 +196,8 @@ bool FHTNBuilder_Domain::Compile()
 		}
 		else
 		{
-			UE_CLOG(!GIsAutomationTesting, LogHTNPlanner, Warning
-				, TEXT("Unable to find root task under the name %s. Falling back to the first compound task, or first primitive task")
+			UE_CLOGF(!GIsAutomationTesting, LogHTNPlanner, Warning
+				, "Unable to find root task under the name %ls. Falling back to the first compound task, or first primitive task"
 				, *RootTaskName.ToString());
 			if (Domain.FirstCompositeTaskID != FHTNPolicy::InvalidTaskID)
 			{

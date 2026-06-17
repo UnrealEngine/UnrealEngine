@@ -12,9 +12,9 @@ FMaterialSample Lambert_SampleMaterial(
 	const float3 N_World = Payload.WorldNormal;
 	const float3 BaseColor = Payload.GetBaseColor();
 
-	float4 SampledValue = CosineSampleHemisphere(RandSample.xy);
+	float4 SampledValue = CosineSampleHemisphereWorld(RandSample.xy, N_World);
 
-	float3 L_World = TangentToWorld(SampledValue.xyz, N_World);
+	float3 L_World = SampledValue.xyz;
 #if SIMPLIFIED_MATERIAL_SHADER
 	float ShadowTerminator = 1;
 #else
@@ -54,16 +54,15 @@ FMaterialSample Simplified_SampleMaterial(
 	float3 FrontColor = Payload.BaseColor;
 	float3 BackColor = Payload.SubsurfaceColor;
 
-	float4 SampledValue = CosineSampleHemisphere(RandSample.xy);
-
 	float TransmissionProb = LobeSelectionProb(BackColor, FrontColor);
 	bool bDoTransmission = RandSample.z < TransmissionProb;
 	float3 Weight = bDoTransmission ? BackColor / TransmissionProb : FrontColor / (1 - TransmissionProb);
+	float Sign = bDoTransmission ? -1.0 : 1.0;
+	float4 SampledValue = CosineSampleHemisphereWorld(RandSample.xy, Sign * N_World);
 	float Pdf = SampledValue.w * (bDoTransmission ? TransmissionProb : 1.0 - TransmissionProb);
 
 	Weight *= Payload.BSDFOpacity;
-	float Sign = bDoTransmission ? -1.0 : 1.0;
-	return CreateMaterialSample(TangentToWorld(SampledValue.xyz, N_World * Sign), Weight, Pdf, Sign, 1.0, PATHTRACER_SCATTER_DIFFUSE);
+	return CreateMaterialSample(SampledValue.xyz, Weight, Pdf, Sign, 1.0, PATHTRACER_SCATTER_DIFFUSE);
 }
 
 FMaterialEval Simplified_EvalMaterial(

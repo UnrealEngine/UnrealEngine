@@ -33,18 +33,17 @@
 #include "Components/ModelComponent.h"
 #include "Kismet2/ComponentEditorUtils.h"
 #include "Engine/Selection.h"
-#include "UObject/GCObjectScopeGuard.h"
 #include "UObject/UObjectIterator.h"
 #include "EngineUtils.h"
 #include "Editor.h"
 #include "EditorDirectories.h"
-#include "EditorModeRegistry.h"
 #include "EditorModes.h"
-#include "PhysicsManipulationMode.h"
 #include "UnrealEdGlobals.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "EditorSupportDelegates.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "DataStorage/Features.h"
+#include "Elements/Actor/ActorElementData.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementCommonActions.h"
@@ -95,7 +94,7 @@
 #include "EditorInteractiveGizmoManager.h"
 #include "EditorWorldExtension.h"
 #include "VREditorMode.h"
-#include "EditorWorldExtension.h"
+#include "ViewportClientNavigationHelper.h"
 #include "ViewportWorldInteraction.h"
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "Engine/VolumeTexture.h"
@@ -103,7 +102,6 @@
 #include "Materials/MaterialExpressionDivide.h"
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialExpressionTransformPosition.h"
-#include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionReflectionVectorWS.h"
 #include "Materials/MaterialExpressionBounds.h"
@@ -113,10 +111,10 @@
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Rendering/StaticLightingSystemInterface.h"
 #include "TextureResource.h"
-#include "EditorDragTools/EditorDragToolBehaviorTarget.h"
 #include "Subsystems/PlacementSubsystem.h"
 #include "Subsystems/EditorElementSubsystem.h"
-#include "ViewportSelectionUtilities.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "ViewportInteractions/ViewportInteractionsUtilities.h"
 
 DEFINE_LOG_CATEGORY(LogEditorViewport);
 
@@ -151,12 +149,12 @@ namespace LevelEditorViewportLocals
 
 		for (const FTypedElementHandle& Element : ElementArray)
 		{
-			ITypedElementObjectInterface* ObjectInterface = Registry->GetElementInterface<ITypedElementObjectInterface>(Element);
+			TTypedElement<ITypedElementObjectInterface> ObjectInterface = Registry->GetElement<ITypedElementObjectInterface>(Element);
 			if (!ObjectInterface)
 			{
 				continue;
 			}
-			AActor* Actor = ObjectInterface->GetObjectAs<AActor>(Element);
+			AActor* Actor = ObjectInterface.GetObjectAs<AActor>();
 			if (!Actor)
 			{
 				continue;
@@ -706,7 +704,7 @@ UObject* FLevelEditorViewportClient::GetOrCreateMaterialFromTexture(UTexture* Un
 		{
 			return FoundAsset;
 		}
-		UE_LOG(LogEditorViewport, Warning, TEXT("Failed to create material %s from texture because a non-material asset already exists with that name"), *NewPackageName);
+		UE_LOGFMT(LogEditorViewport, Warning, "Failed to create material {NewPackageName} from texture because a non-material asset already exists with that name", NewPackageName);
 		return nullptr;
 	}
 
@@ -766,7 +764,7 @@ UObject* FLevelEditorViewportClient::GetOrCreateMaterialFromTexture(UTexture* Un
 			}
 			else
 			{
-				UE_LOG(LogEditorViewport, Warning, TEXT("Dropped texture not assigned to material instance %s because no material parameter name was defined for Unknown or Base in LevelEditorViewportSettings"), *MaterialFullName);
+				UE_LOGFMT(LogEditorViewport, Warning, "Dropped texture not assigned to material instance {MaterialFullName} because no material parameter name was defined for Unknown or Base in LevelEditorViewportSettings", MaterialFullName);
 			}
 		}
 		else
@@ -794,7 +792,7 @@ UObject* FLevelEditorViewportClient::GetOrCreateMaterialFromTexture(UTexture* Un
 			bAssignedInputTexture |= AssignParam(EMaterialKind::Emissive, EmissiveSuffixes) && MaterialKind == EMaterialKind::Emissive;
 			if (!bAssignedInputTexture)
 			{
-				UE_LOG(LogEditorViewport, Warning, TEXT("Dropped texture not assigned to material instance %s because no material parameter name was defined in LevelEditorViewportSettings"), *MaterialFullName);
+				UE_LOGFMT(LogEditorViewport, Warning, "Dropped texture not assigned to material instance {MaterialFullName} because no material parameter name was defined in LevelEditorViewportSettings", MaterialFullName);
 			}
 		}
 	}
@@ -1558,7 +1556,7 @@ bool FLevelEditorViewportClient::UpdateDropPreviewElements(int32 MouseX, int32 M
 	DropPreviewElements->ForEachElement<ITypedElementWorldInterface>(
 	[&CollisionQueryParams](const TTypedElement<ITypedElementWorldInterface>& InElement)
 	{
-		InElement.AddIgnoredElementToCollisionQueryParams(InElement, CollisionQueryParams);
+		InElement.AddIgnoredElementToCollisionQueryParams(CollisionQueryParams);
 
 		// true means continue
 		return true;
@@ -1609,11 +1607,11 @@ bool FLevelEditorViewportClient::UpdateDropPreviewElements(int32 MouseX, int32 M
 		}
 
 		// Used for the actual location update
-		ITypedElementWorldInterface* WorldInterface = Registry->GetElementInterface<ITypedElementWorldInterface>(Element);
+		TTypedElement<ITypedElementWorldInterface> WorldInterface = Registry->GetElement<ITypedElementWorldInterface>(Element);
 
 		// Used for some legacy updates if we're dealing with actors
-		ITypedElementObjectInterface* ObjectInterface = Registry->GetElementInterface<ITypedElementObjectInterface>(Element);
-		AActor* Actor = ObjectInterface ? ObjectInterface->GetObjectAs<AActor>(Element) : nullptr;
+		TTypedElement<ITypedElementObjectInterface> ObjectInterface = Registry->GetElement<ITypedElementObjectInterface>(Element);
+		AActor* Actor = ObjectInterface ? ObjectInterface.GetObjectAs<AActor>() : nullptr;
 
 		if (WorldInterface)
 		{
@@ -1632,7 +1630,7 @@ bool FLevelEditorViewportClient::UpdateDropPreviewElements(int32 MouseX, int32 M
 			FTransform DestinationTransform = FActorPositioning::GetSnappedSurfaceAlignedTransform(PositioningData);
 			DestinationTransform.SetScale3D(PreviousTransform.GetScale3D());		// preserve scaling
 
-			WorldInterface->SetWorldTransform(Element, DestinationTransform);
+			WorldInterface.SetWorldTransform(DestinationTransform);
 		}
 
 		if (Actor)
@@ -1690,8 +1688,8 @@ void FLevelEditorViewportClient::DestroyDropPreviewElements()
 		// Don't delete the BSP builder brush, which legacy code uses for previews and expects to always exist.
 		if (DefaultBrush)
 		{
-			ITypedElementObjectInterface* ObjectInterface = UTypedElementRegistry::GetInstance()->GetElementInterface<ITypedElementObjectInterface>(InElement);
-			const UObject* Object = ObjectInterface ? ObjectInterface->GetObject(InElement) : nullptr;
+			TTypedElement<ITypedElementObjectInterface> ObjectInterface = UTypedElementRegistry::GetInstance()->GetElement<ITypedElementObjectInterface>(InElement);
+			const UObject* Object = ObjectInterface ? ObjectInterface.GetObject() : nullptr;
 			if (Object && Object == DefaultBrush)
 			{
 				// true means continue - don't fall through to the deletion.
@@ -1711,8 +1709,8 @@ void FLevelEditorViewportClient::DestroyDropPreviewElements()
 			// return true even if deletion does not go through because it calls UUnrealEdEngine::DeleteActors,
 			// and that function returns true for many failed deletions. It would be nice to make edits to make
 			// the check more reliable.
-			ITypedElementObjectInterface* ObjectInterface = UTypedElementRegistry::GetInstance()->GetElementInterface<ITypedElementObjectInterface>(InElement);
-			AActor* Actor = ObjectInterface ? ObjectInterface->GetObjectAs<AActor>(InElement) : nullptr;
+			TTypedElement<ITypedElementObjectInterface> ObjectInterface = UTypedElementRegistry::GetInstance()->GetElement<ITypedElementObjectInterface>(InElement);
+			AActor* Actor = ObjectInterface ? ObjectInterface.GetObjectAs<AActor>() : nullptr;
 			if (Actor)
 			{
 				GetWorld()->DestroyActor(Actor);
@@ -2017,7 +2015,7 @@ bool FLevelEditorViewportClient::DropObjectsAtCoordinates(int32 MouseX, int32 Mo
 						return;
 					}
 
-					ITypedElementWorldInterface* WorldInterface = Registry->GetElementInterface<ITypedElementWorldInterface>(Element);
+					TTypedElement<ITypedElementWorldInterface> WorldInterface = Registry->GetElement<ITypedElementWorldInterface>(Element);
 
 					// Don't store preview element if it doesn't have a world interface, because we would need it 
 					// to delete the preview element or to move it around
@@ -2040,7 +2038,7 @@ bool FLevelEditorViewportClient::DropObjectsAtCoordinates(int32 MouseX, int32 Mo
 					[this](const TTypedElement<ITypedElementWorldInterface>& InElement)
 				{
 					FTransform Transform;
-					if (InElement.GetWorldTransform(Transform))
+					if (ensure(InElement.GetWorldTransform(Transform)))
 					{
 						PreDragElementTransforms.Add(InElement, Transform);
 					}
@@ -2057,8 +2055,6 @@ bool FLevelEditorViewportClient::DropObjectsAtCoordinates(int32 MouseX, int32 Mo
 					{
 						return true; // true means continue
 					}
-
-					PreDragActorTransforms.Add(NewActor, NewActor->GetTransform());
 
 					NewActor->SetActorEnableCollision(false);
 
@@ -2658,9 +2654,32 @@ void FLevelEditorViewportClient::BeginCameraMovement(bool bHasMovement)
 			bIsCameraMoving = true;
 		}
 	}
-	else if (bIsUsingLegacyMovementNotify || !bIsTracking)
+	else
 	{
-		bIsCameraMoving = false;
+		const bool bDisableCameraMovement = [&]
+		{
+			if (bIsUsingLegacyMovementNotify)
+			{
+				return true;
+			}
+			if (ModeTools->UsesViewportITF())
+			{
+				if (UModeManagerInteractiveToolsContext* Context = ModeTools->GetInteractiveToolsContext())
+				{
+					if (const UViewportInteractionsBehaviorSource* Source = Context->GetViewportInteractionsBehaviorSource())
+					{
+						return !Source->IsMouseLooking();
+					}
+				}
+				return true;
+			}
+			return !bIsTracking;
+		}();
+	
+		if (bDisableCameraMovement)
+		{
+			bIsCameraMoving = false;
+		}
 	}
 }
 
@@ -2690,11 +2709,19 @@ void FLevelEditorViewportClient::PerspectiveCameraMoved()
 	// If any other viewports have this actor locked too, we need to update them
 	if( GetActiveActorLock().IsValid() )
 	{
-		UpdateLockedActorViewports(GetActiveActorLock().Get(), false);
+		// Skip hit proxy invalidation during mouse-look rotation since the user is not clicking on anything
+		constexpr bool bCheckRealtime = false;
+		const bool bInvalidateHitProxies = !(ViewportNavigationHelper && ViewportNavigationHelper->bIsMouseLooking);
+		UpdateLockedActorViewports(GetActiveActorLock().Get(), bCheckRealtime, bInvalidateHitProxies);
 	}
 
 	// Broadcast 'camera moved' delegate
 	FEditorDelegates::OnEditorCameraMoved.Broadcast(GetViewLocation(), GetViewRotation(), ViewportType, ViewIndex);
+	
+	if (bHasAudioFocus)
+	{
+		UpdateAudioListener();
+	}
 }
 
 /**
@@ -2775,6 +2802,9 @@ void FLevelEditorViewportClient::ReceivedFocus(FViewport* InViewport)
 	}
 
 	FEditorViewportClient::ReceivedFocus(InViewport);
+	
+	UpdateAudioListener();
+	SetAudioFocus();
 }
 
 void FLevelEditorViewportClient::LostFocus(FViewport* InViewport)
@@ -2793,6 +2823,7 @@ void FLevelEditorViewportClient::LostFocus(FViewport* InViewport)
 	}
 
 	GEditor->SetPreviewMeshMode(false);
+	ClearAudioFocus();
 }
 
 
@@ -3007,7 +3038,7 @@ void FLevelEditorViewportClient::Tick(float DeltaTime)
 			EngineShowFlags)
 			.SetRealtimeUpdate( IsRealtime() ) );
 		FSceneView* View = CalcSceneView(&ViewFamily);
-		GPerspViewMatrix = View->ViewMatrices.GetViewMatrix();
+		GPerspViewMatrix = View->ViewMatrices.GetWorldToView();
 	}
 
 	UpdateViewForLockedActor(DeltaTime);
@@ -3133,9 +3164,8 @@ static void GetAttachedActorsRecursive(const AActor* InActor, TArray<AActor*>& O
 	OutActors.Append(AttachedActors);
 };
 
-void FLevelEditorViewportClient::ProjectActorsIntoWorld(const TArray<AActor*>& Actors, FViewport* InViewport, const FVector& Drag, const FRotator& Rot)
+void FLevelEditorViewportClient::ProjectSelectedElementsIntoWorld(FViewport* InViewport, const FVector& Drag, const FRotator& Rot)
 {
-	// Compile an array of selected actors
 	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
 		InViewport, 
 		GetScene(),
@@ -3146,32 +3176,42 @@ void FLevelEditorViewportClient::ProjectActorsIntoWorld(const TArray<AActor*>& A
 
 	// Calculate the frustum so we can trim rays to it
 	const FConvexVolume Frustum;
-	GetViewFrustumBounds(const_cast<FConvexVolume&>(Frustum), SceneView->ViewMatrices.GetViewProjectionMatrix(), true);
+	GetViewFrustumBounds(const_cast<FConvexVolume&>(Frustum), SceneView->ViewMatrices.GetWorldToClip(), true);
 
 	const FMatrix InputCoordSystem = GetWidgetCoordSystem();
 	const EAxisList::Type CurrentAxis = GetCurrentWidgetAxis();
 	
 	const FVector DeltaTranslation = (ModeTools->PivotLocation - ModeTools->CachedLocation) + Drag;
 
+	FTypedElementListConstRef ElementsToManipulate = GetElementsToManipulate();
+	FCollisionQueryParams CollisionQueryParams;
+	ElementsToManipulate->ForEachElement<ITypedElementWorldInterface>(
+		[&CollisionQueryParams](const TTypedElement<ITypedElementWorldInterface>& InElement)
+	{
+		InElement.AddIgnoredElementToCollisionQueryParams(CollisionQueryParams, /*bAlsoIgnoreSubElements*/ true);
+		return true; // continue iterating
+	});
 
-	// Loop over all the actors and attempt to snap them along the drag axis normal
-	for (AActor* Actor : Actors)
+	// Loop over all the elements and attempt to snap them along the drag axis normal
+	ElementsToManipulate->ForEachElement<ITypedElementWorldInterface>([&](const TTypedElement<ITypedElementWorldInterface>& InElement) -> bool
 	{
 		// Use the Delta of the Mode tool with the actor pre drag location to avoid accumulating snapping offsets
-		FVector NewActorPosition;
-		if (const FTransform* PreDragTransform = PreDragActorTransforms.Find(Actor))
+		FVector NewPosition;
+		if (const FTransform* PreDragTransform = PreDragElementTransforms.Find(InElement))
 		{
-			NewActorPosition = PreDragTransform->GetLocation() + DeltaTranslation;
+			NewPosition = PreDragTransform->GetLocation() + DeltaTranslation;
 		}
 		else
 		{
-			const FTransform& ActorTransform = PreDragActorTransforms.Add(Actor, Actor->GetTransform());
-			NewActorPosition = ActorTransform.GetLocation() + DeltaTranslation;
+			FTransform ElementTransform;
+			ensure(InElement.GetWorldTransform(ElementTransform));
+			PreDragElementTransforms.Add(InElement, ElementTransform);
+			NewPosition = ElementTransform.GetLocation() + DeltaTranslation;
 		}
 
 		FViewportCursorLocation Cursor(SceneView, this, 0, 0);
 
-		FActorPositionTraceResult TraceResult;
+		UE::Positioning::FObjectPositioningTraceResult TraceResult;
 		bool bSnapped = false;
 
 		bool bIsOnScreen = false;
@@ -3179,7 +3219,7 @@ void FLevelEditorViewportClient::ProjectActorsIntoWorld(const TArray<AActor*>& A
 			// We only snap things that are on screen
 			FVector2D ScreenPos;
 			FIntPoint ViewportSize = InViewport->GetSizeXY();
-			if (SceneView->WorldToPixel(NewActorPosition, ScreenPos) && FMath::IsWithin(ScreenPos.X, 0, ViewportSize.X) && FMath::IsWithin(ScreenPos.Y, 0, ViewportSize.Y))
+			if (SceneView->WorldToPixel(NewPosition, ScreenPos) && FMath::IsWithin(ScreenPos.X, 0, ViewportSize.X) && FMath::IsWithin(ScreenPos.Y, 0, ViewportSize.Y))
 			{
 				bIsOnScreen = true;
 				Cursor = FViewportCursorLocation(SceneView, this, static_cast<int32>(ScreenPos.X), static_cast<int32>(ScreenPos.Y));
@@ -3188,10 +3228,6 @@ void FLevelEditorViewportClient::ProjectActorsIntoWorld(const TArray<AActor*>& A
 
 		if (bIsOnScreen)
 		{
-			TArray<AActor*> IgnoreActors; 
-			IgnoreActors.Append(Actors);  // Add the whole list of actors so you can't hit the moving set with the ray
-			GetAttachedActorsRecursive(Actor, IgnoreActors);
-
 			// Determine how we're going to attempt to project the object onto the world
 			if (CurrentAxis == EAxisList::XY || CurrentAxis == EAxisList::XZ || CurrentAxis == EAxisList::YZ)
 			{
@@ -3205,51 +3241,67 @@ void FLevelEditorViewportClient::ProjectActorsIntoWorld(const TArray<AActor*>& A
 					TraceDirection = -TraceDirection;
 				}
 
-				FVector RayStart	= NewActorPosition - (TraceDirection * HALF_WORLD_MAX/2);
-				FVector RayEnd		= NewActorPosition + (TraceDirection * HALF_WORLD_MAX/2);
+				FVector RayStart	= NewPosition - (TraceDirection * HALF_WORLD_MAX/2);
+				FVector RayEnd		= NewPosition + (TraceDirection * HALF_WORLD_MAX/2);
 
 				TrimLineToFrustum(Frustum, RayStart, RayEnd);
 
-				TraceResult = FActorPositioning::TraceWorldForPosition(*GetWorld(), *SceneView, RayStart, RayEnd, &IgnoreActors);
+				TraceResult = UE::Positioning::TraceWorldForPosition(*GetWorld(), *SceneView, RayStart, RayEnd, &CollisionQueryParams);
 			}
 			else
 			{
-				TraceResult = FActorPositioning::TraceWorldForPosition(Cursor, *SceneView, &IgnoreActors);
+				TraceResult = UE::Positioning::TraceWorldForPosition(Cursor, *SceneView, &CollisionQueryParams);
 			}
 		}
 				
-		if (TraceResult.State == FActorPositionTraceResult::HitSuccess)
+		if (TraceResult.State == UE::Positioning::FObjectPositioningTraceResult::HitSuccess)
 		{
-			// Move the actor to the position of the trace hit using the spawn offset rules
-			// We only do this if we found a valid hit (we don't want to move the actor in front of the camera by default)
+			// Move the element to the position of the trace hit using the spawn offset rules
+			// We only do this if we found a valid hit (we don't want to move the element in front of the camera by default)
 
-			const UActorFactory* Factory = GEditor->FindActorFactoryForActorClass(Actor->GetClass());
+			// Actors have a few snapping options set for them in their actor factory.
+			const UActorFactory* ActorFactory = nullptr;
+			AActor* Actor = ActorElementDataUtil::GetActorFromHandle(InElement);
+			if (Actor)
+			{
+				ActorFactory = GEditor->FindActorFactoryForActorClass(Actor->GetClass());
+			}
 			
-			const FTransform* PreDragActorTransform = PreDragActorTransforms.Find(Actor);
-			check(PreDragActorTransform);
+			const FTransform* PreDragTransform = PreDragElementTransforms.Find(InElement);
+			if (!ensure(PreDragTransform))
+			{
+				return true; // continue to next element
+			}
 
 			// Compute the surface aligned transform. Note we do not use the snapped version here as our DragDelta is already snapped
 
 			const FPositioningData PositioningData = FPositioningData(TraceResult.Location, TraceResult.SurfaceNormal)
-				.UseStartTransform(*PreDragActorTransform)
-				.UsePlacementExtent(Actor->GetPlacementExtent())
-				.UseFactory(Factory);
+				.UseStartTransform(*PreDragTransform)
+				.UsePlacementExtent(Actor ? Actor->GetPlacementExtent() : FVector::ZeroVector)
+				// It is ok for this to be null if we're not dealing with non-actors
+				.UseFactory(ActorFactory);
+			FTransform NewTransform = FActorPositioning::GetSurfaceAlignedTransform(PositioningData);
 
-			FTransform ActorTransform = FActorPositioning::GetSurfaceAlignedTransform(PositioningData);
-			
-			ActorTransform.SetScale3D(Actor->GetActorScale3D());
-			if (USceneComponent* RootComponent = Actor->GetRootComponent())
+			FTransform CurrentTransform;
+			InElement.GetWorldTransform(CurrentTransform);
+
+			NewTransform.SetScale3D(CurrentTransform.GetScale3D());
+
+			InElement.SetWorldTransform(NewTransform);
+			if (Actor)
 			{
-				RootComponent->SetWorldTransform(ActorTransform);
-				Actor->PostEditMove(false);
+				Actor->PostEditMove(/*bFinished*/ false);
 			}
 		}
 		else
 		{
 			// Didn't find a valid surface snapping candidate, just apply the deltas directly
-			ApplyDeltaToActor(Actor, NewActorPosition - Actor->GetActorLocation(), Rot, FVector(0.f, 0.f, 0.f));
+			FTransform CurrentTransform;
+			InElement.GetWorldTransform(CurrentTransform);
+			ApplyDeltaToElement(InElement, FTransform(Rot, NewPosition - CurrentTransform.GetLocation(), FVector(0.f, 0.f, 0.f)));
 		}
-	}
+		return true; // continue iterating
+	});
 }
 
 bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisList::Type InCurrentAxis, FVector& Drag, FRotator& Rot, FVector& Scale)
@@ -3273,17 +3325,16 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 		{
 			// Skip actors transformation routine in case if any of the selected actors locked
 			// but still pretend that we have handled the input
-			if (!GEditor->HasLockedActors())
+			if (!GEditor->HasSelectedMovementLockedItems())
 			{
 				const bool LeftMouseButtonDown = InViewport->KeyState(EKeys::LeftMouseButton);
 				const bool RightMouseButtonDown = InViewport->KeyState(EKeys::RightMouseButton);
 				const bool MiddleMouseButtonDown = InViewport->KeyState(EKeys::MiddleMouseButton);
 
-				// Some functionality can be skipped if new gizmos and ITF drag tools are active
-				const bool bUseLegacyGizmoDragTools = !(UEditorInteractiveGizmoManager::UsesNewTRSGizmos() && UE::Editor::DragTools::UseEditorDragTools());
+				const bool bUsesViewportITF = ModeTools->UsesViewportITF();
 
-				// If duplicate dragging . . .
-				if (IsAltPressed() && (LeftMouseButtonDown || RightMouseButtonDown) && bUseLegacyGizmoDragTools)
+				// If duplicate dragging and using legacy viewport interaction behavior 
+				if (IsAltPressed() && (LeftMouseButtonDown || RightMouseButtonDown) && !bUsesViewportITF)
 				{
 					// The widget has been offset, so check if we should duplicate the selection.
 					if ( bDuplicateOnNextDrag )
@@ -3292,66 +3343,44 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 						if ( !Drag.IsNearlyZero() || !Rot.IsZero() )
 						{
 							bDuplicateOnNextDrag = false;
-							
-							TSharedPtr<ILevelEditor> LevelEditor = ParentLevelEditor.Pin();
-							UTypedElementCommonActions* CommonActions = LevelEditor ? LevelEditor->GetCommonActions() : nullptr;
-							if (CommonActions)
-							{
-								FTypedElementListConstRef ElementsToManipulate = GetElementsToManipulate();
-								TArray<FTypedElementHandle> DuplicatedElements;
-								{
-									// Do not used the cached manipulation list here here, as it will have removed attachments, and we do want to duplicate those
-									DuplicatedElements = CommonActions->DuplicateSelectedElements(GetSelectionSet(), GetWorld(), FVector::ZeroVector);
-								}
 
-								// Exclusively select the new elements, so that future gizmo interaction manipulates those items instead
-								if (DuplicatedElements.Num() > 0)
-								{
-									// We need to end the gizmo manipulation on the current selection, as they won't be moved again this drag...
-									if (bHasBegunGizmoManipulation)
-									{
-										ViewportInteraction->EndGizmoManipulation(ElementsToManipulate, GetWidgetMode(), ETypedElementViewportInteractionGizmoManipulationType::Click);
-										// Note: We don't reset bHasBegunGizmoManipulation here, as we test it again below to begin manipulating the duplicated selection
-									}
-
-									UTypedElementSelectionSet* SelectionSet = GetMutableSelectionSet();
-
-									const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
-										.SetAllowLegacyNotifications(false); // Old drag duplicate code didn't used to notify about this selection change
-
-									SelectionSet->SetSelection(DuplicatedElements, SelectionOptions);
-
-									// Selected actors are the same as the selection set at this point, send the legacy mode tools update
-									{
-										TArray<AActor*> SelectedActors = SelectionSet->GetSelectedObjects<AActor>();
-										constexpr bool bDidOffsetDuplicate = false;
-										ModeTools->ActorsDuplicatedNotify(SelectedActors, SelectedActors, bDidOffsetDuplicate);
-									}
-
-									// Force the cached manipulation list to update, as we don't notify about the change above
-									ResetElementsToManipulate();
-
-									// We need to start gizmo manipulation on the duplicated selection, as they may continue to move as part of this drag duplicate
-									if (bHasBegunGizmoManipulation)
-									{
-										ElementsToManipulate = GetElementsToManipulate();
-										ViewportInteraction->BeginGizmoManipulation(ElementsToManipulate, GetWidgetMode());
-									}
-								}
-
-								RedrawAllViewportsIntoThisScene();
-							}
+							constexpr bool bSelectNewElements = true;
+							DuplicateSelection(bSelectNewElements);
 						}
 					}
 				}
 
 				// We do not want actors updated if we are holding down the middle mouse button.
 				// enable MMB for New TRS Gizmos
-				const bool bEnableMMB = UEditorInteractiveGizmoManager::UsesNewTRSGizmos() ? !bDraggingByHandle : false;
-				
-				if(!MiddleMouseButtonDown || bEnableMMB)
+				const bool bModifyTransform = [this, MiddleMouseButtonDown]() -> bool
 				{
-					bool bSnapped = FSnappingUtils::SnapActorsToNearestActor( Drag, this );
+					if (!UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(ModeTools.Get()))
+					{
+						return !MiddleMouseButtonDown;
+					}
+					
+					if (const UEditorTransformGizmoContextObject* GizmoContext = ModeTools->GetGizmoContext())
+					{
+						if (GizmoContext->bIsManipulatingPivot)
+						{
+							return false; 
+						}
+					}
+					
+					// Falling back to this value is here because that was the logic previously.
+					// This value is only ever true when the legacy gizmos are dragged.
+					return !bDraggingByHandle;
+				}();
+				
+				if(bModifyTransform)
+				{
+					bool bSnapped = false;
+					// Only perform snapping for legacy gizmos
+					if (!bUsesViewportITF)
+					{
+						bSnapped = FSnappingUtils::SnapActorsToNearestActor( Drag, this );
+					}
+
 					bSnapped = bSnapped || FSnappingUtils::SnapDraggedActorsToNearestVertex( Drag, this );
 
 					// If we are only changing position, project the actors onto the world
@@ -3361,16 +3390,7 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 					const bool bSingleAxisDrag = CurrentAxis == EAxisList::X || CurrentAxis == EAxisList::Y || CurrentAxis == EAxisList::Z;
 					if (!bSnapped && !bSingleAxisDrag && GetDefault<ULevelEditorViewportSettings>()->SnapToSurface.bEnabled && bOnlyTranslation)
 					{
-						TArray<AActor*> SelectedActors;
-						for (FSelectionIterator It(GEditor->GetSelectedActorIterator()); It; ++It)
-						{
-							if (AActor* Actor = Cast<AActor>(*It))
-							{
-								SelectedActors.Add(Actor);
-							}
-						}
-
-						ProjectActorsIntoWorld(SelectedActors, InViewport, Drag, Rot);
+						ProjectSelectedElementsIntoWorld(InViewport, Drag, Rot);
 					}
 					else
 					{
@@ -3391,7 +3411,7 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 				ModeTools->PivotLocation += Drag;
 				ModeTools->SnappedLocation += Drag;
 
-				if (IsShiftPressed() && !UEditorInteractiveGizmoManager::UsesNewTRSGizmos())
+				if (IsShiftPressed() && !ModeTools->UsesViewportITF())
 				{
 					bApplyCameraSpeedScaleByDistance = false;
 					FVector CameraDelta( Drag );
@@ -3615,28 +3635,8 @@ bool FLevelEditorViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs)
 	// Stamp a duplicate at the current position during a drag when ALT is pressed and we're dragging with a transaction open, and there is no component visualizer
 	else if ( bAltIsBeingPressed && bDraggingByHandle && TrackingTransaction.IsActive() && GUnrealEd->ComponentVisManager.GetActiveComponentVis() == nullptr )
 	{
-		TSharedPtr<ILevelEditor> LevelEditor = ParentLevelEditor.Pin();
-		UTypedElementCommonActions* CommonActions = LevelEditor ? LevelEditor->GetCommonActions() : nullptr;
-		if (CommonActions)
-		{
-			FTypedElementListConstRef ElementsToManipulate = GetElementsToManipulate();
-			TArray<FTypedElementHandle> DuplicatedElements;
-			{
-				// Do not used the cached manipulation list here here, as it will have removed attachments, and we do want to duplicate those
-				DuplicatedElements = CommonActions->DuplicateSelectedElements(GetSelectionSet(), GetWorld(), FVector::ZeroVector);
-			}
-
-			// Do not select the duplicate actors so that the drag operation can continue freely
-			if (DuplicatedElements.Num() > 0)
-			{
-				// Although we did not change the selection, we still need to notify legacy mode tools of the duplication
-				TArray<AActor*> SelectedActors = GetSelectionSet()->GetSelectedObjects<AActor>();
-				constexpr bool bDidOffsetDuplicate = false;
-				ModeTools->ActorsDuplicatedNotify(SelectedActors, SelectedActors, bDidOffsetDuplicate);
-			}
-
-			RedrawAllViewportsIntoThisScene();
-		}
+		constexpr bool bSelectNewElements = false;
+		DuplicateSelection(bSelectNewElements);
 	}
 
 	
@@ -3686,7 +3686,6 @@ void FLevelEditorViewportClient::TrackingStarted( const FInputEventState& InInpu
 	bNeedToRestoreComponentBeingMovedFlag = false;
 	bHasBegunGizmoManipulation = false;
 
-	PreDragActorTransforms.Empty();
 	PreDragElementTransforms.Empty();
 
 	// Track BSP changes
@@ -3815,6 +3814,8 @@ void FLevelEditorViewportClient::TrackingStopped()
 		bIsTrackingBrushModification = false;
 		if ( bDidAnythingActuallyChange && bWidgetAxisControlledByDrag )
 		{
+			// Note that while the brush is now rebuilt in FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationStopped,
+			// we still call it here as the call above has different conditions to this one. There's a re-entrant guard in RebuildAlteredBSP to prevent a second rebuild. 
 			GEditor->RebuildAlteredBSP();
 		}
 	}
@@ -3877,7 +3878,6 @@ void FLevelEditorViewportClient::TrackingStopped()
 		RedrawAllViewportsIntoThisScene();
 	}
 
-	PreDragActorTransforms.Empty();
 	PreDragElementTransforms.Empty();
 }
 
@@ -3911,6 +3911,16 @@ void FLevelEditorViewportClient::OnMapChanged(UWorld* InWorld, EMapChangeType Ma
 	}
 
 	bDisableInput = (MapChangeType == EMapChangeType::TearDownWorld);
+
+	if (MapChangeType == EMapChangeType::TearDownWorld)
+	{
+		// Clear pilot state before the world's actors are destroyed. Reset
+		// CachedPilotTransform first so SetActorLock won't attempt transform
+		// restoration or open an undo transaction against a world being torn down.
+		CachedPilotTransform.Reset();
+		SetCinematicActorLock(nullptr);
+		SetActorLock(nullptr);
+	}
 }
 
 void FLevelEditorViewportClient::OnActorMoved(AActor* InActor)
@@ -4230,6 +4240,15 @@ void FLevelEditorViewportClient::MoveLockedActorToCamera()
 				ActiveActorLock->SetActorRotation(GetViewRotation());
 			}
 
+			// If Selected actor is the piloted one, have the pivot follow it.
+			if (USelection* const SelectedActors = GEditor->GetSelectedActors())
+			{
+				if (ActiveActorLock == SelectedActors->GetBottom<AActor>())
+				{
+					GEditor->SetPivot(ActiveActorLock->GetActorLocation(), false, true);
+				}
+			}
+
 			if (ActiveActorLockComponent)
 			{
 				const FRotator Rot = PreviousRotator.GetValue();
@@ -4253,7 +4272,9 @@ void FLevelEditorViewportClient::MoveLockedActorToCamera()
 		FScopedLevelDirtied LevelDirtyCallback;
 		LevelDirtyCallback.Request();
 
-		RedrawAllViewportsIntoThisScene();
+		// Skip hit proxy invalidation during mouse-look rotation since the user is not clicking on anything
+		const bool bInvalidateHitProxies = !(ViewportNavigationHelper && ViewportNavigationHelper->bIsMouseLooking);
+		GEditor->RedrawLevelEditingViewports(bInvalidateHitProxies);
 	}
 }
 
@@ -4323,7 +4344,7 @@ UTypedElementSelectionSet* FLevelEditorViewportClient::GetMutableSelectionSet() 
 	return LevelEditor ? LevelEditor->GetMutableElementSelectionSet() : GEditor->GetSelectedActors()->GetElementSelectionSet();
 }
 
-void FLevelEditorViewportClient::MoveCameraToLockedActor()
+void FLevelEditorViewportClient::MoveCameraToLockedActor(const bool bInvalidateHitProxies)
 {
 	// Do a slightly shorter version of the code in UpdateViewForLockedActor where we don't care about
 	// post-process settings.
@@ -4366,7 +4387,8 @@ void FLevelEditorViewportClient::MoveCameraToLockedActor()
 			}
 		}
 
-		Invalidate();
+		constexpr bool bInvalidateChildViews = true;
+		Invalidate(bInvalidateChildViews, bInvalidateHitProxies);
 	}
 }
 
@@ -4519,24 +4541,24 @@ bool FLevelEditorViewportClient::IsAnyActorLocked() const
 	return GetActiveActorLock().IsValid();
 }
 
-void FLevelEditorViewportClient::UpdateLockedActorViewports(const AActor* InActor, const bool bCheckRealtime)
+void FLevelEditorViewportClient::UpdateLockedActorViewports(const AActor* InActor, const bool bCheckRealtime, const bool bInvalidateHitProxies)
 {
 	// Loop through all the other viewports, checking to see if the camera needs updating based on the locked actor
 	for (FLevelEditorViewportClient* Client : GEditor->GetLevelViewportClients())
 	{
 		if( Client && Client != this )
 		{
-			Client->UpdateLockedActorViewport(InActor, bCheckRealtime);
+			Client->UpdateLockedActorViewport(InActor, bCheckRealtime, bInvalidateHitProxies);
 		}
 	}
 }
 
-void FLevelEditorViewportClient::UpdateLockedActorViewport(const AActor* InActor, const bool bCheckRealtime)
+void FLevelEditorViewportClient::UpdateLockedActorViewport(const AActor* InActor, const bool bCheckRealtime, const bool bInvalidateHitProxies)
 {
 	// If this viewport has the actor locked and we need to update the camera, then do so
 	if( IsActorLocked(InActor) && ( !bCheckRealtime || IsRealtime() ) )
 	{
-		MoveCameraToLockedActor();
+		MoveCameraToLockedActor(bInvalidateHitProxies);
 	}
 }
 
@@ -4581,6 +4603,24 @@ void FLevelEditorViewportClient::ApplyDeltaToSelectedElements(const FTransform& 
 	InputState.SetModifierKeyStates(IsShiftPressed(), IsAltPressed(), IsCtrlPressed(), IsCmdPressed());
 
 	FTypedElementListConstRef ElementsToManipulate = GetElementsToManipulate();
+
+	// Making sure manipulated elements have Modify called on them
+	if (GUndo)
+	{
+		ElementsToManipulate->ForEachElement<ITypedElementObjectInterface>([](const TTypedElement<ITypedElementObjectInterface>& ObjectInterface)
+		{
+			if (UObject* const Object = ObjectInterface.GetObject())
+			{
+				if (!GUndo->ContainsObject(Object))
+				{
+					Object->Modify();
+				}
+			}
+
+			return true;
+		});
+	}
+
 	ViewportInteraction->UpdateGizmoManipulation(ElementsToManipulate, GetWidgetMode(), Widget ? Widget->GetCurrentAxis() : EAxisList::None, InputState, ModifiedDeltaTransform);
 }
 
@@ -4637,13 +4677,19 @@ bool FLevelEditorViewportClient::GetFocusBounds(FTypedElementListConstRef InElem
 	return ViewportInteraction->GetFocusBounds(InElements, OutBounds);
 }
 
-FTransform FLevelEditorViewportClient::CachePreDragActorTransform(const AActor* InActor)
+FTransform FLevelEditorViewportClient::GetPreDragActorTransform(const AActor* InActor) const
 {
-	if (const FTransform* PreDragTransform = PreDragActorTransforms.Find(InActor))
+	FTypedElementHandle Handle = UEngineElementsLibrary::AcquireEditorActorElementHandle(InActor, /*bAllowCreate*/ false);
+	if (const FTransform* PreDragTransform = Handle ? PreDragElementTransforms.Find(Handle) : nullptr)
 	{
 		return *PreDragTransform;
 	}
-	return PreDragActorTransforms.Add(InActor, InActor->GetTransform());
+	
+	FTransform Transform = InActor->GetTransform();
+	// Scale manipulation and delta calculation are always based off of the relative scale.
+	// Provide that information here.
+	Transform.SetScale3D(InActor->GetActorRelativeScale3D());
+	return Transform;
 }
 
 EMouseCursor::Type FLevelEditorViewportClient::GetCursor(FViewport* InViewport,int32 X,int32 Y)
@@ -5198,7 +5244,7 @@ void FLevelEditorViewportClient::DrawBrushDetails(const FSceneView* View, FPrimi
 							const FVector WorldLocation = FVector(BrushTransform.TransformPosition((FVector)PolyVertex));
 
 							const float Scale =
-								static_cast<float>(View->WorldToScreen(WorldLocation).W * (4.0f / View->UnscaledViewRect.Width() / View->ViewMatrices.GetProjectionMatrix().M[0][0]));
+								static_cast<float>(View->WorldToScreen(WorldLocation).W * (4.0f / View->UnscaledViewRect.Width() / View->ViewMatrices.GetViewToClip().M[0][0]));
 
 							const FColor Color(Brush->GetWireColor());
 							PDI->SetHitProxy(new HBSPBrushVert(Brush, &poly->Vertices[VertexIndex]));
@@ -5215,6 +5261,11 @@ void FLevelEditorViewportClient::DrawBrushDetails(const FSceneView* View, FPrimi
 }
 
 void FLevelEditorViewportClient::UpdateAudioListener(const FSceneView& View)
+{
+	UpdateAudioListener();
+}
+
+void FLevelEditorViewportClient::UpdateAudioListener()
 {
 	UWorld* ViewportWorld = GetWorld();
 
@@ -5317,12 +5368,6 @@ void FLevelEditorViewportClient::SetupViewForRendering( FSceneViewFamily& ViewFa
 	{
 		// Hide the builder brush when not in geometry mode
 		ViewFamily.EngineShowFlags.SetBuilderBrush(false);
-	}
-
-	// Update the listener.
-	if (bHasAudioFocus)
-	{
-		UpdateAudioListener(View);
 	}
 }
 
@@ -5534,7 +5579,7 @@ bool FLevelEditorViewportClient::BeginTransform(const FGizmoState& InState)
 	bNeedToRestoreComponentBeingMovedFlag = false;
 	MouseDeltaTracker->SetExternalMovement(true);
 
-	PreDragActorTransforms.Empty();
+	PreDragElementTransforms.Empty();
 
 	Widget->SetSnapEnabled(true);
 
@@ -5649,9 +5694,15 @@ bool FLevelEditorViewportClient::EndTransform(const FGizmoState& InState)
 		RedrawAllViewportsIntoThisScene();
 	}
 
-	PreDragActorTransforms.Empty();
+	PreDragElementTransforms.Empty();
 	MouseDeltaTracker->SetExternalMovement(false);
 
+	return true;
+}
+
+bool FLevelEditorViewportClient::OnTransformCanceled(const FGizmoState& InState)
+{
+	GUnrealEd->UpdatePivotLocationForSelection();
 	return true;
 }
 
@@ -5912,5 +5963,71 @@ void FLevelEditorViewportClient::SetEditingThroughMovementWidget()
 	bCurrentlyEditingThroughMovementWidget = true;
 }
 
+void FLevelEditorViewportClient::DuplicateSelection(bool bInSelectNewElements)
+{
+	TSharedPtr<ILevelEditor> LevelEditor = ParentLevelEditor.Pin();
+	if (!LevelEditor)
+	{
+		return;
+	}
+
+	if (UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions())
+	{
+		FToolBuilderState State;
+		if (UTypedElementSelectionSet* MutableSelectionSet = GetMutableSelectionSet())
+		{
+			// Do not use the cached manipulation list here, as it will have removed attachments, and we do want to duplicate those
+			const TArray<FTypedElementHandle> DuplicatedElements = CommonActions->DuplicateSelectedElements(
+				GetSelectionSet(), LevelEditor->GetWorld(), FVector::ZeroVector
+			);
+
+			if (DuplicatedElements.Num() > 0)
+			{
+				// (assuming chosen modifier key is Alt)
+				// Alt Duplicate has 2 modes:
+				// 1 - with Alt pressed, dragging will create and select a copy, then drag it
+				// 2 - while dragging, hitting Alt will crate a copy, NOT selecting it
+
+				// Select newly created elements: Alt + Drag only
+				if (bInSelectNewElements)
+				{
+					// We need to end the gizmo manipulation on the current selection, as they won't be moved again this drag...
+					if (bHasBegunGizmoManipulation)
+					{
+						ViewportInteraction->EndGizmoManipulation(GetElementsToManipulate(), GetWidgetMode(), ETypedElementViewportInteractionGizmoManipulationType::Click);
+						// Note: We don't reset bHasBegunGizmoManipulation here, as we test it again below to begin manipulating the duplicated selection
+					}
+
+					// Select the newly created elements
+					const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
+										.SetAllowLegacyNotifications(false); // Old drag duplicate code didn't used to notify about this selection change
+
+					MutableSelectionSet->SetSelection(DuplicatedElements, SelectionOptions);
+					MutableSelectionSet->NotifyPendingChanges();
+
+					// Force the cached manipulation list to update, as we don't notify about the change above
+					ResetElementsToManipulate();
+
+					// We need to start gizmo manipulation on the duplicated selection, as they may continue to move as part of this drag duplicate
+					if (bHasBegunGizmoManipulation)
+					{
+						ViewportInteraction->BeginGizmoManipulation(GetElementsToManipulate(), GetWidgetMode());
+					}
+				}
+
+				// Notify the global mode tools, the selection set should be identical to the new actors at this point
+				TArray<AActor*> SelectedActors = MutableSelectionSet->GetSelectedObjects<AActor>();
+				constexpr bool bDidOffsetDuplicate = false;
+				GLevelEditorModeTools().ActorsDuplicatedNotify(SelectedActors, SelectedActors, bDidOffsetDuplicate);
+			}
+
+			// Invalidate all viewports, so the new gizmo is rendered in each one
+			RedrawAllViewportsIntoThisScene();
+
+			// Prevent issues with dragged elements sometimes being set back to their starting position after stamping the duplicate
+			PreDragElementTransforms.Empty();
+		}
+	}
+}
 
 #undef LOCTEXT_NAMESPACE

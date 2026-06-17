@@ -4,6 +4,7 @@
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothAssetInteractor.h"
 #include "ChaosClothAsset/ClothAssetPrivate.h"
+#include "ChaosClothAsset/ClothComponentInstanceData.h"
 #include "ChaosClothAsset/CollisionSources.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/ClothSimulationProxy.h"
@@ -63,6 +64,13 @@ UChaosClothComponent::UChaosClothComponent(const FObjectInitializer& ObjectIniti
 	, CollisionSources(MakeUnique<UE::Chaos::ClothAsset::FCollisionSources>(this, (bool)bCollideWithEnvironment))
 {
 	PrimaryComponentTick.EndTickGroup = TG_PostPhysics;
+
+	// End tick runs after every other tick group to wait on the parallel cloth task without pumping the EOF queue.
+	EndTickFunction.TickGroup = TG_LastDemotable;
+	EndTickFunction.EndTickGroup = TG_LastDemotable;
+	EndTickFunction.bCanEverTick = true;
+	EndTickFunction.bStartWithTickEnabled = true;
+
 	PrevRootBoneMatrix = GetBoneMatrix(0);
 }
 
@@ -130,7 +138,7 @@ void UChaosClothComponent::ResetConfigProperties()
 	}
 	else
 	{
-		UE_LOG(LogChaosClothAsset, Warning, TEXT("Chaos Cloth Component [%s]: Trying to reset runtime config properties without being registered."), *GetName());
+		UE_LOGF(LogChaosClothAsset, Warning, "Chaos Cloth Component [%ls]: Trying to reset runtime config properties without being registered.", *GetName());
 	}
 }
 
@@ -180,7 +188,7 @@ void UChaosClothComponent::RecreateClothSimulationProxy()
 	}
 	else
 	{
-		UE_LOG(LogChaosClothAsset, Warning, TEXT("Chaos Cloth Component [%s]: Trying to recreate the simulation proxy without being registered."), *GetName());
+		UE_LOGF(LogChaosClothAsset, Warning, "Chaos Cloth Component [%ls]: Trying to recreate the simulation proxy without being registered.", *GetName());
 	}
 }
 
@@ -188,6 +196,18 @@ void UChaosClothComponent::PostLoad()
 {
 	Super::PostLoad();
 
+	RefreshAsset();
+}
+
+void UChaosClothComponent::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	RefreshAsset();
+}
+
+void UChaosClothComponent::RefreshAsset()
+{
 #if WITH_EDITORONLY_DATA
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Asset = GetAsset();
@@ -198,19 +218,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 void UChaosClothComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	// Set the skinned asset pointer with the alias pointer (must happen before the call to Super::PostEditChangeProperty)
 	if (const FProperty* const Property = PropertyChangedEvent.Property)
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, Asset))
 		{
-			SetAsset(Asset);
+			SetAsset(Asset);  // Do not remove, ImportText_Direct skips the UPROPERTY Setter
 		}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, bSimulateInEditor))
-		{
-			bTickInEditor = bSimulateInEditor;
-		}
 		if(Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, bCollideWithEnvironment))
 		{
 			CollisionSources->SetCollideWithEnvironment(bCollideWithEnvironment);
@@ -226,6 +241,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void UChaosClothComponent::PostEditImport()
+{
+	Super::PostEditImport();
+
+	// Sync the alias after a duplicate or paste (PostDuplicate is not called on actor components)
+	RefreshAsset();
 }
 
 bool UChaosClothComponent::CanEditChange(const FProperty* InProperty) const
@@ -244,6 +267,11 @@ bool UChaosClothComponent::CanEditChange(const FProperty* InProperty) const
 	}
 
 	return true;
+}
+
+TStructOnScope<FActorComponentInstanceData> UChaosClothComponent::GetComponentInstanceData() const
+{
+	return MakeStructOnScope<FActorComponentInstanceData, FChaosClothComponentInstanceData>(this);
 }
 #endif // WITH_EDITOR
 
@@ -275,10 +303,26 @@ void UChaosClothComponent::OnRegister()
 	// Update teleport thresholds.
 	ClothTeleportDistThresholdSquared = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold);
 	ClothTeleportCosineThresholdInRad = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold);
+
+	// Register the TG_LastDemotable wait tick when neither the in-tick wait nor the EOF-sync fallback is active.
+	RegisterEndTick(ShouldUseEndTickWait() && !IsSimulationSuspended() && !ShouldWaitForParallelSimulationInTickComponent());
+}
+
+void UChaosClothComponent::SetComponentTickEnabled(bool bEnabled)
+{
+	Super::SetComponentTickEnabled(bEnabled);
+
+	// Unregister the end tick when the component's tick is being disabled (it will be re-enabled on the next TickComponent / OnRegister once the component ticks again).
+	if (!bEnabled)
+	{
+		RegisterEndTick(false);
+	}
 }
 
 void UChaosClothComponent::OnUnregister()
 {
+	RegisterEndTick(false);
+
 	Super::OnUnregister();
 
 	// Release cloth simulation
@@ -308,7 +352,10 @@ void UChaosClothComponent::TickComponent(float DeltaTime, enum ELevelTick TickTy
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Physics);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_ClothComponentTick);
-	
+
+	// Re-evaluate the end-tick registration so p.ClothPhysics.WaitForParallelClothTask and p.ClothPhysics.UseEndTickWait toggles take effect at runtime (no-op when state matches).
+	RegisterEndTick(ShouldUseEndTickWait() && !IsSimulationSuspended() && !ShouldWaitForParallelSimulationInTickComponent());
+
 	// Tick USkinnedMeshComponent first so it will update the predicted lod
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	
@@ -345,11 +392,8 @@ void UChaosClothComponent::TickComponent(float DeltaTime, enum ELevelTick TickTy
 
 bool UChaosClothComponent::RequiresPreEndOfFrameSync() const
 {
-	if (!IsSimulationSuspended() && !ShouldWaitForParallelSimulationInTickComponent())
+	if (!ShouldUseEndTickWait() && !IsSimulationSuspended() && !ShouldWaitForParallelSimulationInTickComponent())
 	{
-		// By default we await the cloth task in TickComponent, but...
-		// If we have cloth and have no game-thread dependencies on the cloth output, 
-		// then we will wait for the cloth task in SendAllEndOfFrameUpdates.
 		return true;
 	}
 	if (bBindToLeaderComponent)
@@ -366,7 +410,63 @@ void UChaosClothComponent::OnPreEndOfFrameSync()
 {
 	Super::OnPreEndOfFrameSync();
 
-	HandleExistingParallelSimulation();
+	if (!ShouldUseEndTickWait())
+	{
+		HandleExistingParallelSimulation();
+	}
+}
+
+bool UChaosClothComponent::ShouldUseEndTickWait() const
+{
+	// Not cached as a function-local static: FindConsoleVariable can return null if it runs before the engine CVar registers (different module init order), and a static would lock that null in. Defaults to true so the end-tick path stays active when the CVar can't be located.
+	if (const IConsoleVariable* const CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.ClothPhysics.UseEndTickWait")))
+	{
+		return CVar->GetBool();
+	}
+	return true;
+}
+
+void FChaosClothComponentEndTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(FChaosClothComponentEndTickFunction_ExecuteTick);
+	if (Target)
+	{
+		Target->HandleExistingParallelSimulation();
+	}
+}
+
+FString FChaosClothComponentEndTickFunction::DiagnosticMessage()
+{
+	if (Target)
+	{
+		return Target->GetFullName() + TEXT("[ClothEndTick]");
+	}
+	return TEXT("<NULL>[ClothEndTick]");
+}
+
+FName FChaosClothComponentEndTickFunction::DiagnosticContext(bool bDetailed)
+{
+	return FName("ChaosClothComponentEndTick");
+}
+
+void UChaosClothComponent::RegisterEndTick(bool bRegister)
+{
+	if (bRegister != EndTickFunction.IsTickFunctionRegistered())
+	{
+		if (bRegister)
+		{
+			if (SetupActorComponentTickFunction(&EndTickFunction))
+			{
+				EndTickFunction.Target = this;
+				// Cloth simulation is dispatched from TickComponent, so PrimaryComponentTick is the correct prerequisite. USkeletalMeshComponent has a separate ClothTickFunction and pairs its end tick with that one.
+				EndTickFunction.AddPrerequisite(this, PrimaryComponentTick);
+			}
+		}
+		else
+		{
+			EndTickFunction.UnRegisterTickFunction();
+		}
+	}
 }
 
 FBoxSphereBounds UChaosClothComponent::CalcBounds(const FTransform& LocalToWorld) const
@@ -575,9 +675,9 @@ void UChaosClothComponent::GetAdditionalRequiredBonesForLeader(int32 LeaderLODIn
 
 			for (const FBoneIndexType RequiredBone : SkeletalMeshRenderData->LODRenderData[LODIndex].RequiredBones)
 			{
-				if (LeaderBoneMap.IsValidIndex(RequiredBone))
+				if (GetLeaderBoneMap().IsValidIndex(RequiredBone))
 				{
-					const int32 FollowerRequiredLeaderBone = LeaderBoneMap[RequiredBone];
+					const int32 FollowerRequiredLeaderBone = GetLeaderBoneMap()[RequiredBone];
 					if (FollowerRequiredLeaderBone != INDEX_NONE)
 					{
 						RequiredBones.Add((FBoneIndexType)FollowerRequiredLeaderBone);
@@ -695,29 +795,33 @@ void UChaosClothComponent::SetCollideWithEnvironment(bool bCollide)
 	CollisionSources->SetCollideWithEnvironment(bCollideWithEnvironment);
 }
 
-void UChaosClothComponent::SetSimulateInEditor(const bool bNewSimulateState)
+void UChaosClothComponent::SetSimulateInEditor(const bool bInSimulateInEditor)
 {
 #if WITH_EDITOR
-	bSimulateInEditor = bNewSimulateState;
+	bSimulateInEditor = bInSimulateInEditor;
+	// Editor-only tick gate must follow bSimulateInEditor so the simulation actually runs when toggled on.
+	bTickInEditor = bInSimulateInEditor;
 #endif
 }
 
 void UChaosClothComponent::StartNewParallelSimulation(float DeltaTime)
 {
-	using namespace ::Chaos::Softs;
 	if (ClothSimulationProxy.IsValid())
 	{
 		CSV_SCOPED_TIMING_STAT(Animation, Cloth);
-		const bool bIsSimulating = ClothSimulationProxy->Tick_GameThread(DeltaTime);
-		const int32 CurrentLOD = GetPredictedLODLevel();
+		ClothSimulationProxy->Tick_GameThread(DeltaTime);
+	}
+}
 
-		for (int32 ModelIndex = 0; ModelIndex < ClothSimulationProperties.Num(); ++ModelIndex)
+void UChaosClothComponent::ClearPropertyCollectionsDirtyFlags(int32 LODIndex) const
+{
+	using namespace ::Chaos::Softs;
+	for (int32 ModelIndex = 0; ModelIndex < ClothSimulationProperties.Num(); ++ModelIndex)
+	{
+		const TArray<TSharedPtr<FCollectionPropertyFacade>>& CollectionPropertyFacades = ClothSimulationProperties[ModelIndex].CollectionPropertyFacades;
+		if (CollectionPropertyFacades.IsValidIndex(LODIndex) && CollectionPropertyFacades[LODIndex].IsValid())
 		{
-			TArray<TSharedPtr<FCollectionPropertyFacade>>& CollectionPropertyFacades = ClothSimulationProperties[ModelIndex].CollectionPropertyFacades;
-			if (bIsSimulating && CollectionPropertyFacades.IsValidIndex(CurrentLOD) && CollectionPropertyFacades[CurrentLOD].IsValid())
-			{
-				CollectionPropertyFacades[CurrentLOD]->ClearDirtyFlags();
-			}
+			CollectionPropertyFacades[LODIndex]->ClearDirtyFlags();
 		}
 	}
 }
@@ -826,23 +930,7 @@ void UChaosClothComponent::WriteToSimulation(const float DeltaTime, const bool b
 	using namespace ::Chaos::Softs;
 	if (ClothSimulationProxy.IsValid())
 	{
-		const bool bIsSimulating = ClothSimulationProxy->PreSimulate_GameThread(DeltaTime);
-
-		if (bIsSimulating)
-		{
-			// Clear property dirty flags
-			const int32 CurrentLOD = GetPredictedLODLevel();
-
-			for (int32 ModelIndex = 0; ModelIndex < ClothSimulationProperties.Num(); ++ModelIndex)
-			{
-				TArray<TSharedPtr<FCollectionPropertyFacade>>& CollectionPropertyFacades = ClothSimulationProperties[ModelIndex].CollectionPropertyFacades;
-
-				if (CollectionPropertyFacades.IsValidIndex(CurrentLOD) && CollectionPropertyFacades[CurrentLOD].IsValid())
-				{
-					CollectionPropertyFacades[CurrentLOD]->ClearDirtyFlags();
-				}
-			}
-		}
+		ClothSimulationProxy->PreSimulate_GameThread(DeltaTime);
 	}
 }
 

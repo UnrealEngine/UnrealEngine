@@ -35,7 +35,7 @@ protected:
 	void OnAddTag(const FName& InTagName);
 	void OnRemoveTag(const FName& InTagName);
 
-	FRigVMAssetInterfacePtr BlueprintBeingCustomized = nullptr;
+	FRigVMEditorAssetInterfacePtr BlueprintBeingCustomized = nullptr;
 
 	/** The log widget used for function variants */
 	TSharedPtr<SRigVMLogWidget> VariantLog;

@@ -6,6 +6,7 @@
 #include "Delegates/Delegate.h"
 #include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "TedsQueryStackExecutor.h"
 #include "TedsQueryStackInterfaces.h"
 #include "Templates/SharedPointer.h"
 #include "TypedElementUITypes.h"
@@ -37,12 +38,20 @@ namespace UE::Editor::DataStorage
 		DECLARE_DELEGATE_RetVal_OneParam(bool, FIsItemVisible, TableViewerItemPtr);
 		DECLARE_MULTICAST_DELEGATE(FOnModelChanged);
 
-		TEDSTABLEVIEWER_API FTedsTableViewerModel(
-			const TSharedPtr<QueryStack::IRowNode>& RowQueryStack,
-			const TArray<TWeakObjectPtr<const UScriptStruct>>& RequestedColumns,
-			const IUiProvider::FPurposeID& CellWidgetPurpose, 
-			const IUiProvider::FPurposeID& HeaderWidgetPurpose, 
-			const FIsItemVisible& InIsItemVisibleDelegate);
+		struct FArguments
+		{
+			TSharedPtr<QueryStack::IRowNode> RowQueryStack;
+			TArray<TWeakObjectPtr<const UScriptStruct>> RequestedColumns;
+			TSharedPtr<FMetaData> GenericMetaData;
+			TArray<TSharedPtr<FColumnMetaData>> ColumnMetaData;
+			IUiProvider::FPurposeID CellWidgetPurpose; 
+			IUiProvider::FPurposeID HeaderWidgetPurpose;
+			FIsItemVisible IsItemVisibleDelegate;
+			TWeakObjectPtr<const UScriptStruct> PrimaryColumn;
+			bool bShowHiddenRows = false;
+		};
+
+		TEDSTABLEVIEWER_API FTedsTableViewerModel(const FArguments& Args);
 
 		~FTedsTableViewerModel();
 
@@ -68,7 +77,7 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API FOnModelChanged& GetOnModelChanged();
 
 		// Clear the current QueryStack being displayed, set it to the given node, and recreate the sorting nodes 
-		TEDSTABLEVIEWER_API void SetQueryStack(const TSharedPtr<QueryStack::IRowNode>& InRowQueryStack);
+		TEDSTABLEVIEWER_API void SetQueryStack(const TSharedPtr<QueryStack::IRowNode>& InRowQueryStack, bool bUpdateExecutor = true);
 		
 		// Clear the current list of columns being displayed and set it to the given list
 		TEDSTABLEVIEWER_API void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns);
@@ -80,11 +89,11 @@ namespace UE::Editor::DataStorage
 
 		TEDSTABLEVIEWER_API IUiProvider* GetDataStorageUiProvider() const;
 
-		// Check whether a row is allowed to be displayed in the table viewer
-		TEDSTABLEVIEWER_API bool IsRowDisplayable(RowHandle InRowHandle) const;
-
 		// Get the bottom-most row node used in the query stack for this model
 		TEDSTABLEVIEWER_API TSharedPtr<QueryStack::IRowNode> GetRowNode() const;
+
+		// The FName of the primary UI column (matches the column name in the underlying slate widgets)
+		TEDSTABLEVIEWER_API FName GetPrimaryColumnName() const;
 		
 	protected:
 
@@ -108,6 +117,9 @@ namespace UE::Editor::DataStorage
 
 		// The row query stack used to supply the rows to display
 		TSharedPtr<QueryStack::IRowNode> RowQueryStack;
+
+		// The executor used to update the RowQueryStack.
+		QueryStack::FExplicitUpdateExecutor QueryStackExecutor;
 
 		// Row node used to sort the rows in the query stack.
 		TSharedPtr<QueryStack::FRowSortNode> RowPrimarySortingNode;
@@ -134,12 +146,18 @@ namespace UE::Editor::DataStorage
 		// The initial TEDS columns the widget was requested to display
 		TArray<TWeakObjectPtr<const UScriptStruct>> RequestedTedsColumns;
 
+		// Generic Metadata for all widgets
+		TSharedPtr<FMetaData> GenericMetaData;
+
+		// Metadata for RequestedTedsColumns
+		TArray<TSharedPtr<FColumnMetaData>> ColumnMetaData;
+
 		// The widget purposes used to create widgets in this table viewer
 		IUiProvider::FPurposeID CellWidgetPurpose;
 		IUiProvider::FPurposeID HeaderWidgetPurpose;
 
 		// Cached revision ID for the query stack used to check when the table viewer needs a refresh
-		uint32 CachedRowQueryStackRevision = 0;
+		uint32 CachedRowQueryStackRevision = QueryStack::INode::UninitializedRevisionId;
 
 		// Delegate supplied by the widget to check if an item is visible in the UI currently
 		FIsItemVisible IsItemVisible;
@@ -152,5 +170,18 @@ namespace UE::Editor::DataStorage
 		// Teds Constructs
 		ICoreProvider* Storage = nullptr;
 		IUiProvider* StorageUi = nullptr;
+
+		// The TEDS column that was requested as primary for this viewer
+		TWeakObjectPtr<const UScriptStruct> PrimaryColumn;
+
+		// If true, rows tagged with FHideRowFromUITag will still be displayed
+		bool bShowHiddenRows = false;
+
+		// TEDS -> UI columns is not a 1:1 mapping, so we cache the name of the UI column so widgets can query it easily
+		FName PrimaryUIColumnName;
+
+		// Store the Instance count and the created name for use by the executor (so it can avoid recreation)
+		inline static int InstanceCounter = 0;
+		FName ExecutorInstanceName;
 	};
 } // namespace UE::Editor::DataStorage

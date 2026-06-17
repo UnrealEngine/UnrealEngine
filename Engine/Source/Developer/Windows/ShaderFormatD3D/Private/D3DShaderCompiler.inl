@@ -91,7 +91,7 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 	// Add parameters for shader resources (constant buffers, textures, samplers, etc. */
 	for (uint32 ResourceIndex = 0; ResourceIndex < ShaderDesc.BoundResources; ResourceIndex++)
 	{
-		D3D1x_SHADER_INPUT_BIND_DESC BindDesc;
+		D3D1x_SHADER_INPUT_BIND_DESC BindDesc{};
 		Reflector->GetResourceBindingDesc(ResourceIndex, &BindDesc);
 
 		if (!IsCompatibleBinding(BindDesc, BindingSpace))
@@ -99,11 +99,14 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 			continue;
 		}
 
+		const FString BindDescName(BindDesc.Name);
+
 		if (BindDesc.Type == D3D_SIT_CBUFFER || BindDesc.Type == D3D_SIT_TBUFFER)
 		{
 			const uint32 CBIndex = BindDesc.BindPoint;
 			ID3D1xShaderReflectionConstantBuffer* ConstantBuffer = Reflector->GetConstantBufferByName(BindDesc.Name);
-			D3D1x_SHADER_BUFFER_DESC CBDesc;
+
+			D3D1x_SHADER_BUFFER_DESC CBDesc{};
 			ConstantBuffer->GetDesc(&CBDesc);
 
 			const FString ConstantBufferName(CBDesc.Name);
@@ -121,14 +124,18 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 					for (uint32 ConstantIndex = 0; ConstantIndex < CBDesc.Variables; ConstantIndex++)
 					{
 						ID3D1xShaderReflectionVariable* Variable = ConstantBuffer->GetVariableByIndex(ConstantIndex);
-						D3D1x_SHADER_VARIABLE_DESC VariableDesc;
+
+						D3D1x_SHADER_VARIABLE_DESC VariableDesc{};
 						Variable->GetDesc(&VariableDesc);
+
 						if (VariableDesc.uFlags & D3D_SVF_USED)
 						{
+							const FString VariableName(VariableDesc.Name);
+
 							AddUnboundShaderParameterError(
 								Input,
 								ShaderParameterParser,
-								ANSI_TO_TCHAR(VariableDesc.Name),
+								VariableName,
 								Output);
 						}
 					}
@@ -139,20 +146,25 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 					for (uint32 ConstantIndex = 0; ConstantIndex < CBDesc.Variables; ConstantIndex++)
 					{
 						ID3D1xShaderReflectionVariable* Variable = ConstantBuffer->GetVariableByIndex(ConstantIndex);
-						D3D1x_SHADER_VARIABLE_DESC VariableDesc;
+
+						D3D1x_SHADER_VARIABLE_DESC VariableDesc{};
 						Variable->GetDesc(&VariableDesc);
+
 						if (VariableDesc.uFlags & D3D_SVF_USED)
 						{
-							CompileData.bGlobalUniformBufferUsed = true;
+							const FString VariableName(VariableDesc.Name);
 
 							HandleReflectedGlobalConstantBufferMember(
-								FString(VariableDesc.Name),
+								Input,
+								ShaderParameterParser,
+								VariableName,
 								CBIndex,
 								VariableDesc.StartOffset,
 								VariableDesc.Size,
 								Output
 							);
 
+							CompileData.bGlobalUniformBufferUsed = true;
 							CompileData.UsedUniformBufferSlots[CBIndex] = true;
 						}
 					}
@@ -173,14 +185,18 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 					for (uint32 ConstantIndex = 0; ConstantIndex < CBDesc.Variables; ConstantIndex++)
 					{
 						ID3D1xShaderReflectionVariable* Variable = ConstantBuffer->GetVariableByIndex(ConstantIndex);
-						D3D1x_SHADER_VARIABLE_DESC VariableDesc;
+
+						D3D1x_SHADER_VARIABLE_DESC VariableDesc{};
 						Variable->GetDesc(&VariableDesc);
+
 						if (VariableDesc.uFlags & D3D_SVF_USED)
 						{
+							const FString VariableName(VariableDesc.Name);
+
 							HandleReflectedRootConstantBufferMember(
 								Input,
 								ShaderParameterParser,
-								FString(VariableDesc.Name),
+								VariableName,
 								VariableDesc.StartOffset,
 								VariableDesc.Size,
 								Output
@@ -200,12 +216,12 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 				}
 				else
 				{
-					FString ErrorMessage = FString::Printf(
+					Output.AddErrorf(
 						TEXT("Error: %s is expected to always be in the API slot %d, but is actually in slot %d."),
 						FShaderParametersMetadata::kRootUniformBufferBindingName,
 						FShaderParametersMetadata::kRootCBufferBindingIndex,
-						CBIndex);
-					Output.Errors.Add(FShaderCompilerError(*ErrorMessage));
+						CBIndex
+					);
 					Output.bSucceeded = false;
 				}
 			}
@@ -213,7 +229,7 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 			{
 				// Track just the constant buffer itself.
 				AddShaderValidationUBSize(CBIndex, CBDesc.Size, Output);
-				HandleReflectedUniformBuffer(ConstantBufferName, CBIndex, Output);
+				HandleReflectedUniformBuffer(Input, ConstantBufferName, CBIndex, Output);
 				
 				CompileData.UsedUniformBufferSlots[CBIndex] = true;
 
@@ -224,18 +240,19 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 					{
 						ID3D1xShaderReflectionVariable* Variable = ConstantBuffer->GetVariableByIndex(ConstantIndex);
 
-						D3D1x_SHADER_VARIABLE_DESC VariableDesc;
+						D3D1x_SHADER_VARIABLE_DESC VariableDesc{};
 						Variable->GetDesc(&VariableDesc);
 
 						if (VariableDesc.uFlags & D3D_SVF_USED)
 						{
-							const FString MemberName(VariableDesc.Name);
+							const FString VariableName(VariableDesc.Name);
 
 							HandleReflectedUniformBufferConstantBufferMember(
+								Input,
 								Reason,
 								ConstantBufferName,
 								CBIndex,
-								MemberName,
+								VariableName,
 								VariableDesc.StartOffset,
 								VariableDesc.Size,
 								Output
@@ -271,7 +288,7 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 			}
 			else if (ParameterType == EShaderParameterType::Sampler)
 			{
-				HandleReflectedShaderSampler(FString(BindDesc.Name), BindDesc.BindPoint, Output);
+				HandleReflectedShaderSampler(BindDescName, BindDesc.BindPoint, Output);
 				CompileData.NumSamplers = FMath::Max(CompileData.NumSamplers, BindDesc.BindPoint + BindCount);
 			}
 			else
@@ -279,7 +296,7 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 				EShaderCodeResourceBindingType ResourceBindingType = D3DBindDescToShaderCodeResourceBinding(BindDesc);
 				AddShaderValidationSRVType(BindDesc.BindPoint, ResourceBindingType, Output);
 
-				HandleReflectedShaderResource(FString(BindDesc.Name), BindDesc.BindPoint, Output);
+				HandleReflectedShaderResource(BindDescName, BindDesc.BindPoint, Output);
 				CompileData.NumSRVs = FMath::Max(CompileData.NumSRVs, BindDesc.BindPoint + BindCount);
 			}
 		}
@@ -314,7 +331,13 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 					(bIsAMDExtensionDX11 || bIsAMDExtensionDX12) ? EGpuVendorId::Amd :
 					bIsIntelExtension ? EGpuVendorId::Intel :
 					EGpuVendorId::Unknown;
-				CompileData.VendorExtensions.Emplace(VendorId, 0, BindDesc.BindPoint, BindCount, EShaderParameterType::UAV);
+
+				// g_NvidiaExt can be included in shaders compiled for different vendors due to usage of dynamic branches (e.g. UsingCLAS) to avoid extra shader permutations.
+				// Mark it optional so the shader can be created on non-NVIDIA GPUs.
+				// TODO: This could be removed once CLAS is part of the DXR spec.
+				const bool bIsOptional = bIsNVExtension;
+
+				CompileData.VendorExtensions.Emplace(VendorId, 0, BindDesc.BindPoint, BindCount, EShaderParameterType::UAV, bIsOptional);
 			}
 			else if (bIsDiagnosticBufferParameter)
 			{
@@ -325,14 +348,13 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 				EShaderCodeResourceBindingType ResourceBindingType = D3DBindDescToShaderCodeResourceBinding(BindDesc);
 				AddShaderValidationUAVType(BindDesc.BindPoint, ResourceBindingType, Output);
 
-				HandleReflectedShaderUAV(FString(BindDesc.Name), BindDesc.BindPoint, Output);
+				HandleReflectedShaderUAV(BindDescName, BindDesc.BindPoint, Output);
 				CompileData.NumUAVs = FMath::Max(CompileData.NumUAVs, BindDesc.BindPoint + BindCount);
 			}
 		}
 		else if (BindDesc.Type == D3D_SIT_STRUCTURED || BindDesc.Type == D3D_SIT_BYTEADDRESS)
 		{
 			check(BindDesc.BindCount == 1);
-			FString BindDescName(BindDesc.Name);
 
 			EShaderCodeResourceBindingType ResourceBindingType = D3DBindDescToShaderCodeResourceBinding(BindDesc);
 			AddShaderValidationSRVType(BindDesc.BindPoint, ResourceBindingType, Output);
@@ -341,7 +363,7 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 
 			// https://learn.microsoft.com/en-us/windows/win32/api/d3d12shader/ns-d3d12shader-d3d12_shader_input_bind_desc
 			// If the shader resource is a structured buffer, the field contains the stride of the type in bytes
-			if ( BindDesc.Type == D3D_SIT_STRUCTURED)
+			if (BindDesc.Type == D3D_SIT_STRUCTURED)
 			{
 				UpdateStructuredBufferStride(Input, BindDescName, BindDesc.BindPoint, BindDesc.NumSamples, Output);
 			}
@@ -356,7 +378,7 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 			EShaderCodeResourceBindingType ResourceBindingType = D3DBindDescToShaderCodeResourceBinding(BindDesc);
 			AddShaderValidationSRVType(BindDesc.BindPoint, ResourceBindingType, Output);
 
-			HandleReflectedShaderResource(FString(BindDesc.Name), BindDesc.BindPoint, Output);
+			HandleReflectedShaderResource(BindDescName, BindDesc.BindPoint, Output);
 			CompileData.NumSRVs = FMath::Max(CompileData.NumSRVs, BindDesc.BindPoint + 1);
 		}
 	}
@@ -625,7 +647,7 @@ bool RemoveUnusedInterpolators(
 				{
 					if (ParamDesc.ReadWriteMask != 0)
 					{
-						FString SemanticName = ANSI_TO_TCHAR(ParamDesc.SemanticName);
+						FString SemanticName(ParamDesc.SemanticName);
 
 						CompileData.ShaderInputs.AddUnique(SemanticName);
 
@@ -647,7 +669,7 @@ bool RemoveUnusedInterpolators(
 					// if (ParamDesc.ReadWriteMask != 0)
 					{
 						// Keep system values
-						CompileData.ShaderInputs.AddUnique(FString(ANSI_TO_TCHAR(ParamDesc.SemanticName)));
+						CompileData.ShaderInputs.AddUnique(FString(ParamDesc.SemanticName));
 					}
 				}
 			}
@@ -671,18 +693,13 @@ bool RemoveUnusedInterpolators(
 				// Since unused inputs are passed to the next stage, that will cause us to generate a vertex shader that does not output B, but our pixel shader will still be expecting B on input,
 				// as it was rewritten based on the pass1 results.
 
-				FShaderCompilerOutput OriginalOutput = Output;
+				const FShaderCompilerOutput OriginalOutput = Output;
 				const int kMaxReasonableAttempts = 64;
 				for (int32 Attempt = 0; Attempt < kMaxReasonableAttempts; ++Attempt)
 				{
-					TArray<FString> RemoveErrors;
-					FString ModifiedShaderSource = PreprocessedShaderSource;
-					FString ModifiedEntryPointName = Input.EntryPointName;
-					if (UE::HlslParser::RemoveUnusedInputs(ModifiedShaderSource, CompileData.ShaderInputs, ModifiedEntryPointName, RemoveErrors))
+					if (UE::ShaderCompilerCommon::RemoveUnusedInputs(Input, Output, PreprocessedShaderSource, Input.EntryPointName, CompileData.ShaderInputs))
 					{
-						Output = OriginalOutput;
-						
-						CompileResult = ShaderCompileLambda(Input, ModifiedShaderSource, ModifiedEntryPointName, ShaderParameterParser, ShaderProfile, ShaderModel, true, Output);
+						CompileResult = ShaderCompileLambda(Input, Output.ModifiedShaderSource, Output.ModifiedEntryPointName, ShaderParameterParser, ShaderProfile, ShaderModel, true, Output);
 						if (!CompileResult)
 						{
 							// if we failed to compile the shader, propagate the error up
@@ -692,55 +709,38 @@ bool RemoveUnusedInterpolators(
 						// check if the ShaderInputs changed - if not, we're done here
 						if (Output.UsedAttributes.Num() == CompileData.ShaderInputs.Num())
 						{
-							Output.ModifiedShaderSource = MoveTemp(ModifiedShaderSource);
-							Output.ModifiedEntryPointName = MoveTemp(ModifiedEntryPointName);
-
 							return true;
 						}
 
 						// second pass cannot use more attributes than previously
 						if (Output.UsedAttributes.Num() > CompileData.ShaderInputs.Num())
 						{
-							UE_LOG(LogD3DShaderCompiler, Warning, TEXT("Second pass had more used attributes (%d) than first pass (%d)"), Output.UsedAttributes.Num(), CompileData.ShaderInputs.Num());
-							FShaderCompilerError NewError;
-							NewError.StrippedErrorMessage = FString::Printf(TEXT("Second pass had more used attributes (%d) than first pass (%d)"), Output.UsedAttributes.Num(), CompileData.ShaderInputs.Num());
+							UE_LOGF(LogD3DShaderCompiler, Warning, "Second pass had more used attributes (%d) than first pass (%d)", Output.UsedAttributes.Num(), CompileData.ShaderInputs.Num());
+							FShaderCompilerError NewError(FString::Printf(TEXT("Second pass had more used attributes (%d) than first pass (%d)"), Output.UsedAttributes.Num(), CompileData.ShaderInputs.Num()));
 							Output = OriginalOutput;
-							Output.Errors.Add(NewError);
+							Output.Errors.Emplace(MoveTemp(NewError));
 							break;
 						}
 
 						// if we're about to run out of attempts, report
 						if (Attempt >= kMaxReasonableAttempts - 1)
 						{
-							UE_LOG(LogD3DShaderCompiler, Warning, TEXT("Unable to determine unused inputs after %d attempts (last number of used attributes: %d, previous step:%d)!"),
+							UE_LOGF(LogD3DShaderCompiler, Warning, "Unable to determine unused inputs after %d attempts (last number of used attributes: %d, previous step:%d)!",
 								Attempt + 1,
 								Output.UsedAttributes.Num(),
 								CompileData.ShaderInputs.Num());
-							FShaderCompilerError NewError;
-							NewError.StrippedErrorMessage = FString::Printf(TEXT("Unable to determine unused inputs after %d attempts (last number of used attributes: %d, previous step:%d)!"),
+							FShaderCompilerError NewError(FString::Printf(TEXT("Unable to determine unused inputs after %d attempts (last number of used attributes: %d, previous step:%d)!"),
 								Attempt + 1,
 								Output.UsedAttributes.Num(),
-								CompileData.ShaderInputs.Num());
+								CompileData.ShaderInputs.Num()));
 							Output = OriginalOutput;
-							Output.Errors.Add(NewError);
+							Output.Errors.Emplace(MoveTemp(NewError));
 							break;
 						}
 
 						CompileData.ShaderInputs = Output.UsedAttributes;
+						Output = OriginalOutput;
 						// go around to remove newly identified unused inputs
-					}
-					else
-					{
-						UE_LOG(LogD3DShaderCompiler, Warning, TEXT("Failed to remove unused inputs from shader: %s"), *Input.GenerateShaderName());
-						for (const FString& ErrorMessage : RemoveErrors)
-						{
-							// Add error to shader output but also make sure the error shows up on build farm by emitting a log entry
-							UE_LOG(LogD3DShaderCompiler, Warning, TEXT("%s"), *ErrorMessage);
-							FShaderCompilerError NewError;
-							NewError.StrippedErrorMessage = ErrorMessage;
-							Output.Errors.Add(NewError);
-						}
-						break;
 					}
 				}
 			}

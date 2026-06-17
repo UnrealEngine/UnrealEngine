@@ -32,7 +32,7 @@ namespace UnrealBuildTool
 	internal class WarningLevelResolverRegistry
 	{
 		private readonly ILogger? _logger = Log.Logger;
-		private static Lazy<WarningLevelResolverRegistry> s_resolverRegistry = new(() => new());
+		private static readonly Lazy<WarningLevelResolverRegistry> s_resolverRegistry = new(() => new());
 		private readonly Dictionary<string, IWarningLevelResolver> _attributeNameToBehaviour = [];
 
 		/// <summary>

@@ -145,6 +145,16 @@ bool UInterchangePointLightNode::SetCustomLightFalloffExponent(float AttributeVa
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(LightFalloffExponent, float)
 }
 
+bool UInterchangePointLightNode::GetCustomSourceRadius(float& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(SourceRadius, float)
+}
+
+bool UInterchangePointLightNode::SetCustomSourceRadius(float AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(SourceRadius, float)
+}
+
 FString UInterchangeSpotLightNode::GetTypeName() const
 {
 	return TEXT("SpotLightNode");
@@ -198,6 +208,16 @@ bool UInterchangeRectLightNode::SetCustomSourceHeight(float AttributeValue)
 FString UInterchangeDirectionalLightNode::GetTypeName() const
 {
 	return TEXT("DirectionalLightNode");
+}
+
+bool UInterchangeDirectionalLightNode::GetCustomLightSourceAngle(float& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(LightSourceAngle, float)
+}
+
+bool UInterchangeDirectionalLightNode::SetCustomLightSourceAngle(float AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(LightSourceAngle, float)
 }
 
 FString UInterchangeSkyLightNode::GetTypeName() const

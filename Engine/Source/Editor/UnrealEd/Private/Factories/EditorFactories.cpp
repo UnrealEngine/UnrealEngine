@@ -87,6 +87,7 @@
 #include "Factories/HapticFeedbackEffectSoundWaveFactory.h"
 #include "Factories/LevelFactory.h"
 #include "Factories/MaterialFactoryNew.h"
+#include "Factories/UIMaterialFactoryNew.h"
 #include "Factories/MaterialFunctionFactoryNew.h"
 #include "Factories/MaterialFunctionMaterialLayerFactory.h"
 #include "Factories/MaterialFunctionMaterialLayerBlendFactory.h"
@@ -112,6 +113,7 @@
 #include "Factories/SubsurfaceProfileFactory.h"
 #include "Factories/SpecularProfileFactory.h"
 #include "Factories/NeuralProfileFactory.h"
+#include "Factories/ToonProfileFactory.h"
 #include "Factories/Texture2dFactoryNew.h"
 #include "Engine/Texture.h"
 #include "Factories/TextureFactory.h"
@@ -148,6 +150,7 @@
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/SpecularProfile.h"
 #include "Engine/NeuralProfile.h"
+#include "Engine/ToonProfile.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FeedbackContext.h"
 #include "GameFramework/WorldSettings.h"
@@ -283,6 +286,7 @@
 #include "TextureReferenceResolver.h"
 #include "UDIMUtilities.h"
 #include "FileHelpers.h"
+#include "MaterialEditorSettings.h"
 #include "StaticMeshOperations.h"
 #include "UObject/OverridableManager.h"
 
@@ -489,6 +493,11 @@ UObject* UMaterialInstanceConstantFactoryNew::FactoryCreateNew(UClass* Class,UOb
 	return MIC;
 }
 
+bool UMaterialInstanceConstantFactoryNew::ShouldShowInNewMenu() const
+{
+	return Super::ShouldShowInNewMenu() && GetDefault<UMaterialEditorSettings>()->MaterialInstanceWizardConfiguration == nullptr;
+}
+
 /*------------------------------------------------------------------------------
 	UMaterialFactoryNew implementation.
 ------------------------------------------------------------------------------*/
@@ -540,6 +549,57 @@ UObject* UMaterialFactoryNew::FactoryCreateNew(UClass* Class,UObject* InParent,F
 	return NewMaterial;
 }
 
+bool UMaterialFactoryNew::ShouldShowInNewMenu() const
+{
+	return Super::ShouldShowInNewMenu() && GetDefault<UMaterialEditorSettings>()->MaterialWizardConfiguration == nullptr;
+}
+
+/*------------------------------------------------------------------------------
+	UUIMaterialFactoryNew implementation.
+------------------------------------------------------------------------------*/
+UUIMaterialFactoryNew::UUIMaterialFactoryNew(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	SupportedClass = UMaterial::StaticClass();
+	bCreateNew = true;
+	bEditAfterNew = true;
+}
+
+FText UUIMaterialFactoryNew::GetDisplayName() const
+{
+	return LOCTEXT("UIMaterialFactoryDescription", "UI Material");
+}
+
+uint32 UUIMaterialFactoryNew::GetMenuCategories() const
+{
+	return EAssetTypeCategories::Type::Materials;
+}
+
+FText UUIMaterialFactoryNew::GetToolTip() const
+{
+	return LOCTEXT("UIMaterialFactoryTooltip", "Creates a new Material with the UI Material Domain and turns off Used With Static Mesh usage flag.");
+}
+
+UObject* UUIMaterialFactoryNew::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
+{
+	UMaterial* NewMaterial = NewObject<UMaterial>(InParent, Class, Name, Flags);
+	NewMaterial->bAutomaticallySetUsageInEditor = false;
+	NewMaterial->MaterialDomain = EMaterialDomain::MD_UI;
+	NewMaterial->SetUsageByFlag(MATUSAGE_StaticMesh, false);
+	NewMaterial->CacheShaders(EMaterialShaderPrecompileMode::Background);
+
+	return NewMaterial;
+}
+
+bool UUIMaterialFactoryNew::ShouldShowInNewMenu() const
+{
+	return true;
+}
+
+FString UUIMaterialFactoryNew::GetDefaultNewAssetName() const
+{
+	return FString(TEXT("M_UI_Material"));
+}
 
 /*------------------------------------------------------------------------------
 	UMaterialFunctionFactoryNew implementation.
@@ -708,7 +768,13 @@ ULevelFactory::ULevelFactory(const FObjectInitializer& ObjectInitializer)
 	bEditorImport = false;
 }
 
-UObject* ULevelFactory::FactoryCreateText
+UObject* ULevelFactory::FactoryCreateText(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, const TCHAR* Type,
+	const TCHAR*& Buffer, const TCHAR* BufferEnd, FFeedbackContext* Warn)
+{
+	return LevelFactoryCreateText(Class, InParent, Name, Flags, Context, Type, Buffer, BufferEnd, Warn, nullptr);
+}
+
+UObject* ULevelFactory::LevelFactoryCreateText
 (
 	UClass*				Class,
 	UObject*			InParent,
@@ -718,9 +784,14 @@ UObject* ULevelFactory::FactoryCreateText
 	const TCHAR*		Type,
 	const TCHAR*&		Buffer,
 	const TCHAR*		BufferEnd,
-	FFeedbackContext*	Warn
+	FFeedbackContext*	Warn,
+	TArray<AActor*>*    OutActors
 )
 {
+	if (OutActors)
+	{
+		OutActors->Reset();
+	}
 	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, Class, InParent, Name, Type);
 
 	UWorld* World = GWorld;
@@ -751,10 +822,10 @@ UObject* ULevelFactory::FactoryCreateText
 				Buffer += FCString::Strlen(TEXT("Name="));
 				Buffer += MapName.Len();
 				// Check to make sure that there are no naming conflicts
-				if( RootMapPackage->Rename(*MapName, nullptr, REN_Test) )
+				if( RootMapPackage->Rename(*MapName, nullptr, REN_Test | REN_AllowPackageLinkerMismatch) )
 				{
 					// Rename it!
-					RootMapPackage->Rename(*MapName, nullptr);
+					RootMapPackage->Rename(*MapName, nullptr, REN_AllowPackageLinkerMismatch);
 				}
 				else
 				{
@@ -983,7 +1054,7 @@ UObject* ULevelFactory::FactoryCreateText
 				// at this point, we already know that we have a WorldSettings and BuilderBrush in the .t3d.
 				if ( FLevelUtils::IsLevelLocked(World->GetCurrentLevel()) )
 				{
-					UE_LOG(LogEditorFactories, Warning, TEXT("Import actor: The requested operation could not be completed because the level is locked."));
+					UE_LOGF(LogEditorFactories, Warning, "Import actor: The requested operation could not be completed because the level is locked.");
 					GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr );
 					return nullptr;
 				}
@@ -1440,6 +1511,17 @@ UObject* ULevelFactory::FactoryCreateText
 		GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, World );
 	}
 
+	if (OutActors)
+	{
+		OutActors->SetNumUninitialized(NewActorMap.Num());
+		
+		int32 Index = 0;
+		for (const TPair<AActor*, FString>& Pair : NewActorMap)
+		{
+			(*OutActors)[Index++] = Pair.Key;
+		}
+	}
+
 	return World;
 }
 
@@ -1520,7 +1602,7 @@ UObject* UPackageFactory::FactoryCreateText( UClass* Class, UObject* InParent, F
 
 				if (FindObject<UPackage>(nullptr, *(PackageName.ToString())))
 				{
-					UE_LOG(LogEditorFactories, Warning, TEXT("Package factory can only handle the map package or new packages!"));
+					UE_LOGF(LogEditorFactories, Warning, "Package factory can only handle the map package or new packages!");
 					return nullptr;
 				}
 				TopLevelPackage = CreatePackage( *(PackageName.ToString()));
@@ -1684,7 +1766,7 @@ UObject* UPolysFactory::FactoryCreateText
 		//
 		else if( FCString::Strstr(Str,TEXT("ENTITIES")) && First )
 		{
-			UE_LOG(LogEditorFactories, Log, TEXT("Reading Autocad DXF file"));
+			UE_LOGF(LogEditorFactories, Log, "Reading Autocad DXF file");
 			int32 Started=0, IsFace=0;
 			FPoly NewPoly; NewPoly.Init();
 			NumPoints = 0;
@@ -1785,7 +1867,7 @@ UObject* UPolysFactory::FactoryCreateText
 						{
 							NewPoly.Vertices.Emplace(PointPool[iPoint - 1]);
 						}
-						else UE_LOG(LogEditorFactories, Warning, TEXT("DXF: Invalid point index %i/%i"), iPoint, NumPoints );
+						else UE_LOGF(LogEditorFactories, Warning, "DXF: Invalid point index %i/%i", iPoint, NumPoints );
 					}
 				}
 			}
@@ -1797,7 +1879,7 @@ UObject* UPolysFactory::FactoryCreateText
 		//
 		else if( FCString::Strstr(Str,TEXT("Tri-mesh,")) && First )
 		{
-			UE_LOG(LogEditorFactories, Log,  TEXT("Reading 3D Studio ASC file") );
+			UE_LOGF(LogEditorFactories, Log,  "Reading 3D Studio ASC file" );
 			NumPoints = 0;
 
 			AscReloop:
@@ -1830,7 +1912,7 @@ UObject* UPolysFactory::FactoryCreateText
 				else if( FCString::Strstr(Str,TEXT("Tri-mesh,")) )
 					goto AscReloop;
 			}
-			UE_LOG(LogEditorFactories, Log,  TEXT("Imported %i vertices, %i faces"), TempVerts, Polys->Element.Num() );
+			UE_LOGF(LogEditorFactories, Log,  "Imported %i vertices, %i faces", TempVerts, Polys->Element.Num() );
 		}
 		//
 		//
@@ -2284,11 +2366,6 @@ UCurveLinearColorAtlasFactory::UCurveLinearColorAtlasFactory(const FObjectInitia
 FText UCurveLinearColorAtlasFactory::GetDisplayName() const
 {
 	return LOCTEXT("CurveAtlas", "Curve Atlas");
-}
-
-uint32 UCurveLinearColorAtlasFactory::GetMenuCategories() const
-{
-	return EAssetTypeCategories::Misc;
 }
 
 UObject* UCurveLinearColorAtlasFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
@@ -2918,12 +2995,12 @@ bool UTextureFactory::ImportImage(const uint8* Buffer, int64 Length, FFeedbackCo
 						if (ImageFormat == EImageFormat::JPEG) 
 						{
 							OutImage.RawDataCompressionFormat = ETextureSourceCompressionFormat::TSCF_JPEG;
-							UE_LOG(LogEditorFactories,Display,TEXT("JPEG imported and retained as JPEG in uasset."));
+							UE_LOGF(LogEditorFactories,Display,"JPEG imported and retained as JPEG in uasset.");
 						}
 						else
 						{
 							OutImage.RawDataCompressionFormat = ETextureSourceCompressionFormat::TSCF_UEJPEG;
-							UE_LOG(LogEditorFactories,Display,TEXT("UEJPEG imported and retained as UEJPEG in uasset."));
+							UE_LOGF(LogEditorFactories,Display,"UEJPEG imported and retained as UEJPEG in uasset.");
 						}
 
 						return true;
@@ -2934,7 +3011,7 @@ bool UTextureFactory::ImportImage(const uint8* Buffer, int64 Length, FFeedbackCo
 
 			if ( UE::TextureUtilitiesCommon::AutoDetectAndChangeGrayScale(LoadedImage) )
 			{
-				UE_LOG(LogEditorFactories,Display,TEXT("Auto-detected grayscale, image changed to G8"));
+				UE_LOGF(LogEditorFactories,Display,"Auto-detected grayscale, image changed to G8");
 			}
 
 			ETextureSourceFormat TextureFormat = FImageCoreUtils::ConvertToTextureSourceFormat(LoadedImage.Format);
@@ -3220,7 +3297,7 @@ UTexture * UTextureFactory::ImportDDS(const uint8* Buffer,int64 Length,UObject* 
 		check( Error != UE::DDS::EDDSError::OK ); 
 		if ( Error != UE::DDS::EDDSError::NotADds && Error != UE::DDS::EDDSError::IoError )
 		{
-			UE_LOG(LogEditorFactories,Warning,TEXT("Failed to load DDS (Error=%d)"),(int)Error);			
+			UE_LOGF(LogEditorFactories,Warning,"Failed to load DDS (Error=%d)",(int)Error);			
 		}
 		return nullptr;
 	}
@@ -3254,7 +3331,7 @@ UTexture * UTextureFactory::ImportDDS(const uint8* Buffer,int64 Length,UObject* 
 		Texture = CreateTexture2D(InParent, Name, Flags);
 		NumSlices = 1;
 
-		UE_LOG(LogEditorFactories,Display,TEXT("DDS imported as 2d Texture"));
+		UE_LOGF(LogEditorFactories,Display,"DDS imported as 2d Texture");
 	}
 	else if ( DDS->IsValidTextureCube() )
 	{
@@ -3263,13 +3340,13 @@ UTexture * UTextureFactory::ImportDDS(const uint8* Buffer,int64 Length,UObject* 
 			UObject* NewObject = CreateOrOverwriteAsset(UTextureCubeArray::StaticClass(), InParent, Name, Flags);
 			Texture = NewObject ? CastChecked<UTextureCubeArray>(NewObject) : nullptr;
 			
-			UE_LOG(LogEditorFactories,Display,TEXT("DDS imported as Cube Texture Array"));
+			UE_LOGF(LogEditorFactories,Display,"DDS imported as Cube Texture Array");
 		}
 		else
 		{
 			Texture = CreateTextureCube(InParent, Name, Flags);
 			
-			UE_LOG(LogEditorFactories,Display,TEXT("DDS imported as Cube Texture"));
+			UE_LOGF(LogEditorFactories,Display,"DDS imported as Cube Texture");
 		}
 
 		NumSlices = DDS->ArraySize;
@@ -3279,7 +3356,7 @@ UTexture * UTextureFactory::ImportDDS(const uint8* Buffer,int64 Length,UObject* 
 		Texture = CreateTexture2DArray(InParent, Name, Flags);
 		NumSlices = DDS->ArraySize;
 
-		UE_LOG(LogEditorFactories,Display,TEXT("DDS imported as Texture Array"));
+		UE_LOGF(LogEditorFactories,Display,"DDS imported as Texture Array");
 	}
 	else if ( DDS->IsValidTextureVolume() )
 	{
@@ -3287,16 +3364,16 @@ UTexture * UTextureFactory::ImportDDS(const uint8* Buffer,int64 Length,UObject* 
 		Texture = NewObject ? CastChecked<UVolumeTexture>(NewObject) : nullptr;
 		NumSlices = DDS->Depth;
 
-		UE_LOG(LogEditorFactories,Display,TEXT("DDS imported as Volume"));
+		UE_LOGF(LogEditorFactories,Display,"DDS imported as Volume");
 	}
 	else
 	{
-		UE_LOG(LogEditorFactories,Error,TEXT("DDS is not a valid Unreal type"));
+		UE_LOGF(LogEditorFactories,Error,"DDS is not a valid Unreal type");
 		return nullptr;
 	}
 	if ( Texture == nullptr )
 	{
-		UE_LOG(LogEditorFactories,Error,TEXT("DDS could not create texture"));
+		UE_LOGF(LogEditorFactories,Error,"DDS could not create texture");
 		return nullptr;
 	}
 
@@ -3307,7 +3384,7 @@ UTexture * UTextureFactory::ImportDDS(const uint8* Buffer,int64 Length,UObject* 
 	if ( MipCount > MAX_TEXTURE_MIP_COUNT )
 	{
 		// resolution can be above MAX_TEXTURE_MIP_COUNT for VT
-		UE_LOG(LogEditorFactories,Warning,TEXT("DDS exceeds MAX_TEXTURE_MIP_COUNT"));
+		UE_LOGF(LogEditorFactories,Warning,"DDS exceeds MAX_TEXTURE_MIP_COUNT");
 		MipCount = MAX_TEXTURE_MIP_COUNT;
 	}
 
@@ -3326,7 +3403,7 @@ UTexture * UTextureFactory::ImportDDS(const uint8* Buffer,int64 Length,UObject* 
 			{
 				// Texture is not returned; it will be deleted by GC
 				Texture->MarkAsGarbage();
-				UE_LOG(LogEditorFactories,Error,TEXT("DDS could not convert pixel format"));
+				UE_LOGF(LogEditorFactories,Error,"DDS could not convert pixel format");
 				return nullptr;
 			}
 		}
@@ -3347,7 +3424,7 @@ UTexture * UTextureFactory::ImportDDS(const uint8* Buffer,int64 Length,UObject* 
 				{
 					// Texture is not returned; it will be deleted by GC
 					Texture->MarkAsGarbage();
-					UE_LOG(LogEditorFactories,Error,TEXT("DDS could not convert pixel format"));
+					UE_LOGF(LogEditorFactories,Error,"DDS could not convert pixel format");
 					return nullptr;
 				}
 			}
@@ -3504,7 +3581,7 @@ UTexture* UTextureFactory::ImportTexture(UClass* Class, UObject* InParent, FName
 						TextureCube->CompressionSettings = TC_HDR;
 						TextureCube->SRGB = false;
 						
-						UE_LOG(LogEditorFactories,Display,TEXT("HDR Image imported as LongLat cube map.") );
+						UE_LOGF(LogEditorFactories,Display,"HDR Image imported as LongLat cube map." );
 
 						return TextureCube;
 					}
@@ -3583,7 +3660,7 @@ UTexture* UTextureFactory::ImportTexture(UClass* Class, UObject* InParent, FName
 		UTexture2D* Texture = CreateTexture2D(InParent, Name, Flags);
 		if (Texture)
 		{
-			UE_LOG(LogEditorFactories,Display,TEXT("Image imported as : %s"), *(StaticEnum<ETextureSourceFormat>()->GetDisplayNameTextByValue(Image.Format).ToString()) );
+			UE_LOGF(LogEditorFactories,Display,"Image imported as : %ls", *(StaticEnum<ETextureSourceFormat>()->GetDisplayNameTextByValue(Image.Format).ToString()) );
 
 			if (Image.RawDataCompressionFormat == ETextureSourceCompressionFormat::TSCF_None)
 			{
@@ -3740,7 +3817,7 @@ UObject* UTextureFactory::FactoryCreateBinary
 							}
 							else
 							{
-								verify(InParent->Rename(*PackageUDIMName, nullptr, REN_DontCreateRedirectors));
+								verify(InParent->Rename(*PackageUDIMName, nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch));
 							}
 						}
 					}
@@ -4009,7 +4086,7 @@ UObject* UTextureFactory::FactoryCreateBinary
 		}
 		else
 		{
-			UE_LOG(LogEditorFactories, Warning, TEXT("Texture [%s] is too large for non-VT (%d x %d) but is not a UTexture2D."),
+			UE_LOGF(LogEditorFactories, Warning, "Texture [%ls] is too large for non-VT (%lld x %lld) but is not a UTexture2D.",
 				*Texture->GetName(),
 				Texture->Source.GetSizeX() , Texture->Source.GetSizeY());
 		}
@@ -4026,12 +4103,12 @@ UObject* UTextureFactory::FactoryCreateBinary
 			bool bLargeTextureMustBeVT = MaxDimension > UTexture::GetMaximumDimensionOfNonVT();
 			if ( bLargeTextureMustBeVT )
 			{
-				UE_LOG(LogEditorFactories, Warning, TEXT("Texture is too large for non-VT (%d x %d) but VT is not enabled in this project."),
+				UE_LOGF(LogEditorFactories, Warning, "Texture is too large for non-VT (%lld x %lld) but VT is not enabled in this project.",
 					Texture->Source.GetSizeX() , Texture->Source.GetSizeY());
 			}
 			else if ( Texture->Source.GetNumBlocks() > 1 )
 			{
-				UE_LOG(LogEditorFactories, Warning, TEXT("Texture has blocks which requires VT but VT is not enabled in this project."));
+				UE_LOGF(LogEditorFactories, Warning, "Texture has blocks which requires VT but VT is not enabled in this project.");
 			}
 		}
 	}
@@ -4087,7 +4164,7 @@ UObject* UTextureFactory::FactoryCreateBinary
 		FTextureSource::FMipLock LockedMip(FTextureSource::ELockState::ReadOnly, &Texture->Source, 0);
 		if (LockedMip.IsValid() && UE::NormalMapIdentification::HandleAssetPostImport(Texture, LockedMip.Image))
 		{
-			UE_LOG(LogEditorFactories,Display,TEXT("Auto-detected normal map"));
+			UE_LOGF(LogEditorFactories,Display,"Auto-detected normal map");
 
 			Texture->bFlipGreenChannel = bFlipNormalMapGreenChannel;
 		}
@@ -4419,7 +4496,7 @@ bool UTextureExporterDDS::ExportBinary( UObject* Object, const TCHAR* Type, FArc
 		int BlockIndex = FileIndex / NumLayers;
 		int LayerIndex = FileIndex % NumLayers; 
 
-		UE_LOG(LogEditorFactories, Display, TEXT("Exporting DDS from Layer %d/%d Block %d/%d"), LayerIndex,NumLayers, BlockIndex,NumBlocks);
+		UE_LOGF(LogEditorFactories, Display, "Exporting DDS from Layer %d/%d Block %d/%d", LayerIndex,NumLayers, BlockIndex,NumBlocks);
 
 		// Type == Image extension
 	
@@ -4475,7 +4552,7 @@ static bool ExportTextureSourceGeneric( UObject* Object,FArchive& Ar, const TCHA
 	int BlockIndex = FileIndex / NumLayers;
 	int LayerIndex = FileIndex % NumLayers; 
 
-	UE_LOG(LogEditorFactories, Display, TEXT("Exporting Texture as %s Layer %d/%d Block %d/%d"), ImageFormat, LayerIndex,NumLayers, BlockIndex,NumBlocks);
+	UE_LOGF(LogEditorFactories, Display, "Exporting Texture as %ls Layer %d/%d Block %d/%d", ImageFormat, LayerIndex,NumLayers, BlockIndex,NumBlocks);
 
 	FImage Image;
 	if ( ! Texture->Source.GetMipImage(Image,BlockIndex,LayerIndex,0) )
@@ -4928,7 +5005,7 @@ bool UTextureExporterJPEG::ExportBinary(UObject* Object, const TCHAR* Type, FArc
 
 	// just write the JPEG data we already have :
 	
-	UE_LOG(LogEditorFactories, Display, TEXT("Exporting Texture as JPEG stored bits (no lossy decompress or recompress)."));
+	UE_LOGF(LogEditorFactories, Display, "Exporting Texture as JPEG stored bits (no lossy decompress or recompress).");
 
 	Texture->Source.OperateOnLoadedBulkData( [&](const FSharedBuffer& BulkDataBuffer) {
 		if (Texture->Source.GetSourceCompression() == TSCF_JPEG)
@@ -5001,7 +5078,7 @@ bool UTextureExporterUEJPEG::ExportBinary(UObject* Object, const TCHAR* Type, FA
 
 	// just write the JPEG data we already have :
 	
-	UE_LOG(LogEditorFactories, Display, TEXT("Exporting Texture as UE-JPEG stored bits (no lossy decompress or recompress)."));
+	UE_LOGF(LogEditorFactories, Display, "Exporting Texture as UE-JPEG stored bits (no lossy decompress or recompress).");
 
 	Texture->Source.OperateOnLoadedBulkData( [&](const FSharedBuffer& BulkDataBuffer) {
 		Ar.Serialize(const_cast<void*>(BulkDataBuffer.GetData()), BulkDataBuffer.GetSize());
@@ -5076,6 +5153,8 @@ bool UFontFileImportFactory::ConfigureProperties()
 
 UObject* UFontFileImportFactory::FactoryCreateBinary(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* InContext, const TCHAR* InType, const uint8*& InBuffer, const uint8* InBufferEnd, FFeedbackContext* InWarn)
 {
+	const FString CreatedFontPackageName = FString::Printf(TEXT("%s/%s_Font"), *FPackageName::GetLongPackagePath(InParent->GetOutermost()->GetName()), *InName.ToString());
+
 	// Should we create a font asset alongside our font face?
 	bool bCreateFontAsset = false;
 	{
@@ -5107,6 +5186,15 @@ UObject* UFontFileImportFactory::FactoryCreateBinary(UClass* InClass, UObject* I
 		else
 		{
 			bCreateFontAsset = BatchCreateFontAsset == EBatchCreateFontAsset::Yes;
+			if (BatchCreateFontAsset == EBatchCreateFontAsset::CreateIfNoFontExists)
+			{
+				FAssetData Unused;
+				const FString CreatedFontObjectName = FString::Printf(TEXT("%s.%s_Font"), *CreatedFontPackageName, *InName.ToString());
+				if (IAssetRegistryInterface::GetPtr()->TryGetAssetByObjectPath(FSoftObjectPath(CreatedFontObjectName), Unused) != UE::AssetRegistry::EExists::Exists)
+				{
+					bCreateFontAsset = true;
+				}
+			}
 		}
 	}
 
@@ -5139,7 +5227,7 @@ UObject* UFontFileImportFactory::FactoryCreateBinary(UClass* InClass, UObject* I
 
 		FString FontPackageName;
 		FString FontAssetName;
-		AssetToolsModule.Get().CreateUniqueAssetName(FString::Printf(TEXT("%s/%s_Font"), *FPackageName::GetLongPackagePath(InParent->GetOutermost()->GetName()), *InName.ToString()), FString(), FontPackageName, FontAssetName);
+		AssetToolsModule.Get().CreateUniqueAssetName(CreatedFontPackageName, FString(), FontPackageName, FontAssetName);
 
 		UFontFactory* FontFactory = NewObject<UFontFactory>();
 		FontFactory->bEditAfterNew = false;
@@ -5266,6 +5354,9 @@ void FCustomizableTextObjectFactory::ProcessBuffer(UObject* InParent, EObjectFla
 
 	const bool bT3DOverrideEnabled = FOverridableSerializationLogic::HasCapabilities(FOverridableSerializationLogic::ECapabilities::T3DSerialization);
 
+	// Local graphs to use for objects that require dedicated instancing graphs.
+	TMap<UObject*, FObjectInstancingGraph> DedicatedGraphs;
+
 	FString StrLine;
 	while( FParse::Line(&Buffer,StrLine) )
 	{
@@ -5329,7 +5420,17 @@ void FCustomizableTextObjectFactory::ProcessBuffer(UObject* InParent, EObjectFla
 				ClearObjectNameUsage(ObjectParent, ObjName);
 
 				// Spawn the object and reset it's archetype
-				UObject* CreatedObject = NewObject<UObject>(ObjectParent, ObjClass, ObjName, Flags, ObjArchetype, !!ObjectParent, &InstanceGraph);
+				FObjectInstancingGraph TempGraph;
+				bool bUseDedicatedInstancingGraph = FOverridableSerializationLogic::ShouldUseDedicatedInstancingGraphForNewObject(ObjClass, Flags, ObjArchetype, bT3DOverrideEnabled && OverriddenOperation);
+				UObject* CreatedObject = NewObject<UObject>(ObjectParent, ObjClass, ObjName, Flags, ObjArchetype, !!ObjectParent, bUseDedicatedInstancingGraph ? &TempGraph : &InstanceGraph);
+				if (bUseDedicatedInstancingGraph)
+				{
+					if (!TempGraph.HasDestinationRoot())
+					{
+						TempGraph.SetDestinationRoot(CreatedObject);
+					}
+					DedicatedGraphs.Emplace(CreatedObject, MoveTemp(TempGraph));
+				}
 
 				// Overridable handling
 				if (bT3DOverrideEnabled)
@@ -5399,8 +5500,14 @@ void FCustomizableTextObjectFactory::ProcessBuffer(UObject* InParent, EObjectFla
 		UObject* CreatedObject = NewObjects[i];
 		const FString& PropText = PropMap.FindChecked(CreatedObject);
 
+		FObjectInstancingGraph* InstanceGraphToUse = DedicatedGraphs.Find(CreatedObject);
+		if (!InstanceGraphToUse)
+		{
+			InstanceGraphToUse = &InstanceGraph;
+		}
+
 		// Import the properties and give the derived factory a shot at it
-		if (ImportObjectProperties((uint8*)CreatedObject, *PropText, CreatedObject->GetClass(), CreatedObject, CreatedObject, WarningContext, 0, 0, &InstanceGraph))
+		if (ImportObjectProperties((uint8*)CreatedObject, *PropText, CreatedObject->GetClass(), CreatedObject, CreatedObject, WarningContext, 0, 0, InstanceGraphToUse))
 		{
 			ProcessConstructedObject(CreatedObject);
 		}
@@ -5566,7 +5673,7 @@ EReimportResult::Type UReimportTextureFactory::Reimport( UObject* Obj )
 	if (!ResolvedSourceFilePath.Len())
 	{
 		// Since this is a new system most textures don't have paths, so logging has been commented out
-		//UE_LOG(LogEditorFactories, Warning, TEXT("-- cannot reimport: texture resource does not have path stored."));
+		//UE_LOGF(LogEditorFactories, Warning, "-- cannot reimport: texture resource does not have path stored.");
 		return EReimportResult::Failed;
 	}
 
@@ -5580,12 +5687,12 @@ EReimportResult::Type UReimportTextureFactory::Reimport( UObject* Obj )
 		return EReimportResult::Failed;
 	}
 
-	UE_LOG(LogEditorFactories, Log, TEXT("Performing atomic reimport of [%s]"),*ResolvedSourceFilePath);
+	UE_LOGF(LogEditorFactories, Log, "Performing atomic reimport of [%ls]",*ResolvedSourceFilePath);
 
 	// Ensure that the file provided by the path exists
 	if (IFileManager::Get().FileSize(*ResolvedSourceFilePath) == INDEX_NONE)
 	{
-		UE_LOG(LogEditorFactories, Warning, TEXT("-- cannot reimport: source file cannot be found."));
+		UE_LOGF(LogEditorFactories, Warning, "-- cannot reimport: source file cannot be found.");
 		return EReimportResult::Failed;
 	}
 
@@ -5625,7 +5732,7 @@ EReimportResult::Type UReimportTextureFactory::Reimport( UObject* Obj )
 			pTexLightProfile->TextureMultiplier = TextureMultiplier;
 		}
 
-		UE_LOG(LogEditorFactories, Log, TEXT("-- imported successfully") );
+		UE_LOGF(LogEditorFactories, Log, "-- imported successfully" );
 
 		pTex->AssetImportData->Update(ResolvedSourceFilePath);
 
@@ -5641,12 +5748,12 @@ EReimportResult::Type UReimportTextureFactory::Reimport( UObject* Obj )
 	}
 	else if (OutCanceled)
 	{
-		UE_LOG(LogEditorFactories, Warning, TEXT("-- import canceled"));
+		UE_LOGF(LogEditorFactories, Warning, "-- import canceled");
 		return EReimportResult::Cancelled;
 	}
 	else
 	{
-		UE_LOG(LogEditorFactories, Warning, TEXT("-- import failed"));
+		UE_LOGF(LogEditorFactories, Warning, "-- import failed");
 		return EReimportResult::Failed;
 	}
 	
@@ -5771,7 +5878,7 @@ EReimportResult::Type UReimportFbxStaticMeshFactory::Reimport( UObject* Obj )
 	{
 		if (AssetImportTask && AssetImportTask->Options)
 		{
-			UE_LOG(LogFbx, Display, TEXT("The options set in the Asset Import Task are not of type UFbxImportUI and will be ignored"));
+			UE_LOGF(LogFbx, Display, "The options set in the Asset Import Task are not of type UFbxImportUI and will be ignored");
 		}
 		ReimportUI = NewObject<UFbxImportUI>();
 	}
@@ -5807,13 +5914,13 @@ EReimportResult::Type UReimportFbxStaticMeshFactory::Reimport( UObject* Obj )
 	if (!(Filename.Len()))
 	{
 		// Since this is a new system most static meshes don't have paths, so logging has been commented out
-		//UE_LOG(LogEditorFactories, Warning, TEXT("-- cannot reimport: static mesh resource does not have path stored."));
+		//UE_LOGF(LogEditorFactories, Warning, "-- cannot reimport: static mesh resource does not have path stored.");
 		return EReimportResult::Failed;
 	}
 	// Ensure that the file provided by the path exists
 	if (IFileManager::Get().FileSize(*Filename) == INDEX_NONE)
 	{
-		UE_LOG(LogEditorFactories, Warning, TEXT("-- cannot reimport: source file cannot be found."));
+		UE_LOGF(LogEditorFactories, Warning, "-- cannot reimport: source file cannot be found.");
 		return EReimportResult::Failed;
 	}
 	CurrentFilename = Filename;
@@ -5879,7 +5986,7 @@ EReimportResult::Type UReimportFbxStaticMeshFactory::Reimport( UObject* Obj )
 
 	if( !bOperationCanceled && ensure(ImportData) )
 	{
-		UE_LOG(LogEditorFactories, Log, TEXT("Performing atomic reimport of [%s]"), *Filename);
+		UE_LOGF(LogEditorFactories, Log, "Performing atomic reimport of [%ls]", *Filename);
 
 		bool bImportSucceed = true;
 		if ( FFbxImporter->ImportFromFile( *Filename, FPaths::GetExtension( Filename ), true ) )
@@ -5924,7 +6031,7 @@ EReimportResult::Type UReimportFbxStaticMeshFactory::Reimport( UObject* Obj )
 
 			if (FFbxImporter->ReimportStaticMesh(Mesh, ImportData))
 			{
-				UE_LOG(LogEditorFactories, Log, TEXT("-- imported successfully") );
+				UE_LOGF(LogEditorFactories, Log, "-- imported successfully" );
 
 				// Copy user data to newly created mesh
 				for (auto Kvp : UserDataCopy)
@@ -5984,13 +6091,13 @@ EReimportResult::Type UReimportFbxStaticMeshFactory::Reimport( UObject* Obj )
 			}
 			else
 			{
-				UE_LOG(LogEditorFactories, Warning, TEXT("-- import failed") );
+				UE_LOGF(LogEditorFactories, Warning, "-- import failed" );
 				bImportSucceed = false;
 			}
 		}
 		else
 		{
-			UE_LOG(LogEditorFactories, Warning, TEXT("-- import failed") );
+			UE_LOGF(LogEditorFactories, Warning, "-- import failed" );
 			bImportSucceed = false;
 		}
 
@@ -6143,7 +6250,7 @@ EReimportResult::Type UReimportFbxSkeletalMeshFactory::Reimport( UObject* Obj, i
 	{
 		if (AssetImportTask && AssetImportTask->Options)
 		{
-			UE_LOG(LogFbx, Display, TEXT("The options set in the Asset Import Task are not of type UFbxImportUI and will be ignored"));
+			UE_LOGF(LogFbx, Display, "The options set in the Asset Import Task are not of type UFbxImportUI and will be ignored");
 		}
 		ReimportUI = NewObject<UFbxImportUI>();
 	}
@@ -6308,7 +6415,7 @@ EReimportResult::Type UReimportFbxSkeletalMeshFactory::Reimport( UObject* Obj, i
 
 		if (!GetSourceFileName(ImportData, Filename, true))
 		{
-			UE_LOG(LogEditorFactories, Warning, TEXT("-- cannot reimport: source file cannot be found."));
+			UE_LOGF(LogEditorFactories, Warning, "-- cannot reimport: source file cannot be found.");
 			return EReimportResult::Failed;
 		}
 
@@ -6351,7 +6458,7 @@ EReimportResult::Type UReimportFbxSkeletalMeshFactory::Reimport( UObject* Obj, i
 
 		if (!GetSourceFileName(ImportData, Filename, false))
 		{
-			UE_LOG(LogEditorFactories, Warning, TEXT("-- cannot reimport: source file cannot be found."));
+			UE_LOGF(LogEditorFactories, Warning, "-- cannot reimport: source file cannot be found.");
 			return EReimportResult::Failed;
 		}
 	}
@@ -6380,7 +6487,7 @@ EReimportResult::Type UReimportFbxSkeletalMeshFactory::Reimport( UObject* Obj, i
 		}
 	}
 
-	UE_LOG(LogEditorFactories, Log, TEXT("Performing atomic reimport of [%s]"), *Filename);
+	UE_LOGF(LogEditorFactories, Log, "Performing atomic reimport of [%ls]", *Filename);
 	CurrentFilename = Filename;
 
 	if (!bOperationCanceled)
@@ -6425,7 +6532,7 @@ EReimportResult::Type UReimportFbxSkeletalMeshFactory::Reimport( UObject* Obj, i
 			{
 				if (FFbxImporter->ReimportSkeletalMesh(SkeletalMesh, ImportData))
 				{
-					UE_LOG(LogEditorFactories, Log, TEXT("-- imported successfully"));
+					UE_LOGF(LogEditorFactories, Log, "-- imported successfully");
 
 					// Try to find the outer package so we can dirty it up
 					if (SkeletalMesh->GetOuter())
@@ -6441,12 +6548,12 @@ EReimportResult::Type UReimportFbxSkeletalMeshFactory::Reimport( UObject* Obj, i
 				}
 				else
 				{
-					UE_LOG(LogEditorFactories, Warning, TEXT("-- import failed"));
+					UE_LOGF(LogEditorFactories, Warning, "-- import failed");
 				}
 			}
 			else
 			{
-				UE_LOG(LogEditorFactories, Warning, TEXT("-- import failed"));
+				UE_LOGF(LogEditorFactories, Warning, "-- import failed");
 			}
 			FFbxImporter->ReleaseScene();
 
@@ -6606,12 +6713,12 @@ EReimportResult::Type UReimportFbxAnimSequenceFactory::Reimport( UObject* Obj )
 		return EReimportResult::Failed;
 	}
 
-	UE_LOG(LogEditorFactories, Log, TEXT("Performing atomic reimport of [%s]"), *Filename);
+	UE_LOGF(LogEditorFactories, Log, "Performing atomic reimport of [%ls]", *Filename);
 
 	// Ensure that the file provided by the path exists
 	if (IFileManager::Get().FileSize(*Filename) == INDEX_NONE)
 	{
-		UE_LOG(LogEditorFactories, Warning, TEXT("-- cannot reimport: source file cannot be found.") );
+		UE_LOGF(LogEditorFactories, Warning, "-- cannot reimport: source file cannot be found." );
 		return EReimportResult::Failed;
 	}
 
@@ -6631,7 +6738,7 @@ EReimportResult::Type UReimportFbxAnimSequenceFactory::Reimport( UObject* Obj )
 		{
 			// If skeleton wasn't found or the user canceled out of the dialog, we cannot proceed, but this reimport factory 
 			// has still technically "handled" the reimport, so return true instead of false
-			UE_LOG(LogEditorFactories, Warning, TEXT("-- import failed") );
+			UE_LOGF(LogEditorFactories, Warning, "-- import failed" );
 			Importer->AddTokenizedErrorMessage(FTokenizedMessage::Create(EMessageSeverity::Error, LOCTEXT("Error_CouldNotFindSkeleton", "Cannot re-import animation with no skeleton.\nImport failed.")), FFbxErrors::SkeletalMesh_NoBoneFound);
 			Importer->ReleaseScene();
 			return EReimportResult::Succeeded;
@@ -6643,7 +6750,7 @@ EReimportResult::Type UReimportFbxAnimSequenceFactory::Reimport( UObject* Obj )
 	UFbxImportUI* OverrideImportUI = AssetImportTask ? Cast<UFbxImportUI>(AssetImportTask->Options) : nullptr;
 	if (!OverrideImportUI && AssetImportTask && AssetImportTask->Options)
 	{
-		UE_LOG(LogFbx, Display, TEXT("The options set in the Asset Import Task are not of type UFbxImportUI and will be ignored"));
+		UE_LOGF(LogFbx, Display, "The options set in the Asset Import Task are not of type UFbxImportUI and will be ignored");
 	}
 
 	bool bOutImportAll = false;
@@ -6654,7 +6761,7 @@ EReimportResult::Type UReimportFbxAnimSequenceFactory::Reimport( UObject* Obj )
 			// If the user chose to import all, we don't show the dialog again and use the same settings for each object until importing another set of files
 			bShowOption = false;
 		}
-		UE_LOG(LogEditorFactories, Log, TEXT("-- imported successfully") );
+		UE_LOGF(LogEditorFactories, Log, "-- imported successfully" );
 		// update the data in case the file source has changed
 		ImportData->Update(UFactory::CurrentFilename);
 		AnimSequence->ImportFileFramerate = Importer->GetOriginalFbxFramerate();
@@ -6671,7 +6778,7 @@ EReimportResult::Type UReimportFbxAnimSequenceFactory::Reimport( UObject* Obj )
 	}
 	else
 	{
-		UE_LOG(LogEditorFactories, Warning, TEXT("-- import failed") );
+		UE_LOGF(LogEditorFactories, Warning, "-- import failed" );
 		Importer->AddTokenizedErrorMessage(FTokenizedMessage::Create(EMessageSeverity::Error, LOCTEXT("Error_CouldNotReimportAnimation", "Cannot re-import animation.")), FFbxErrors::Generic_ReimportingObjectFailed);
 		Importer->ReleaseScene();
 		return EReimportResult::Failed;
@@ -7714,6 +7821,26 @@ UObject* UNeuralProfileFactory::FactoryCreateNew(UClass* Class, UObject* InParen
 	return Object;
 }
 
+
+/*-----------------------------------------------------------------------------
+	UToonProfileFactory implementation.
+-----------------------------------------------------------------------------*/
+UToonProfileFactory::UToonProfileFactory(const FObjectInitializer& ObjectInitializer)
+: Super(ObjectInitializer)
+{
+	SupportedClass = UToonProfile::StaticClass();
+	bCreateNew = true;
+	bEditorImport = false;
+	bEditAfterNew = true;
+}
+
+UObject* UToonProfileFactory::FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
+{
+	UToonProfile* Object = NewObject<UToonProfile>(InParent, InName, Flags);	
+	Object->Guid = FGuid::NewGuid();
+	return Object;
+}
+
 /*-----------------------------------------------------------------------------
 	UTouchInterfaceFactory implementation.
 -----------------------------------------------------------------------------*/
@@ -7853,7 +7980,7 @@ struct FScopedTextureSourceExtracts
 
 		if (bMismatchedFormat)
 		{
-			UE_LOG(LogBlueprintUserMessages, Error, TEXT("Cannot create a UDIM texture from Texture2Ds with different formats."));
+			UE_LOGF(LogBlueprintUserMessages, Error, "Cannot create a UDIM texture from Texture2Ds with different formats.");
 			DataArray.Empty();
 			Blocks.Empty();
 		}
@@ -7884,17 +8011,17 @@ UTexture2D* UUDIMTextureFunctionLibrary::MakeUDIMVirtualTextureFromTexture2Ds(FS
 
 	if (!CVarVirtualTexturesEnabled || !CVarVirtualTexturesEnabled->GetValueOnAnyThread())
 	{
-		UE_LOG(LogBlueprintUserMessages, Error, TEXT("Cannot create virtual textures when virtual texture support (r.VirtualTextures) is disabled."));
+		UE_LOGF(LogBlueprintUserMessages, Error, "Cannot create virtual textures when virtual texture support (r.VirtualTextures) is disabled.");
 		return nullptr;
 	}
 	if (SourceTextures.Num() <= 1)
 	{
-		UE_LOG(LogBlueprintUserMessages, Error, TEXT("Not enough source textures to create a UDIM texture."));
+		UE_LOGF(LogBlueprintUserMessages, Error, "Not enough source textures to create a UDIM texture.");
 		return nullptr;
 	}
 	if (SourceTextures.Num() != BlockCoords.Num())
 	{
-		UE_LOG(LogBlueprintUserMessages, Error, TEXT("The numbers of source textures and block coordinates don't match."));
+		UE_LOGF(LogBlueprintUserMessages, Error, "The numbers of source textures and block coordinates don't match.");
 		return nullptr;
 	}
 #if DO_CHECK
@@ -7904,7 +8031,7 @@ UTexture2D* UUDIMTextureFunctionLibrary::MakeUDIMVirtualTextureFromTexture2Ds(FS
 		const FIntPoint& Coords = BlockCoords[Index];
 		if (Texture && (Coords.X < 0 || Coords.Y < 0))
 		{
-			UE_LOG(LogBlueprintUserMessages, Error, TEXT("BlockCoords[%d] contains negative coordinate(s)."), Index);
+			UE_LOGF(LogBlueprintUserMessages, Error, "BlockCoords[%d] contains negative coordinate(s).", Index);
 			return nullptr;
 		}
 	}

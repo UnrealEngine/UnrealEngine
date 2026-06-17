@@ -7,9 +7,11 @@
 namespace UE::SceneState::Graph
 {
 
-FStateMachineAction_NewTask::FStateMachineAction_NewTask(const UScriptStruct* InTaskStruct, int32 InGrouping)
+FStateMachineAction_NewTask::FStateMachineAction_NewTask(const UScriptStruct* InTaskStruct, int32 InSectionId)
 	: TaskStruct(InTaskStruct)
 {
+	SectionID = InSectionId;
+
 	UpdateSearchData(InTaskStruct->GetDisplayNameText()
 		, InTaskStruct->GetToolTipText()
 		, FText::FromString(InTaskStruct->GetMetaData(TEXT("Category")))

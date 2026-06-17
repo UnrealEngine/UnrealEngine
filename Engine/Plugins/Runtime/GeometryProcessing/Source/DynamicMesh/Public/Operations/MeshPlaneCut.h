@@ -127,7 +127,7 @@ public:
 
 	// Note: deprecation warnings disabled on destructor due to deprecated member variables
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual ~FMeshPlaneCut() {}
+	virtual ~FMeshPlaneCut() = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	/**

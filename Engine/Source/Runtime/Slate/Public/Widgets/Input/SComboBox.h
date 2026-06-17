@@ -32,6 +32,10 @@
 
 DECLARE_DELEGATE( FOnComboBoxOpening )
 
+namespace SlateComboRow
+{
+	extern SLATE_API bool bMouseButtonHandlingV2;
+}
 
 template<typename OptionType>
 class SComboRow : public STableRow< OptionType >
@@ -59,6 +63,7 @@ public:
 			typename STableRow<OptionType>::FArguments()
 			.Style(InArgs._Style)
 			.Padding(InArgs._Padding)
+			.bAllowPreselectedItemActivation(SlateComboRow::bMouseButtonHandlingV2)
 			.Content()
 			[
 				InArgs._Content.Widget
@@ -70,18 +75,21 @@ public:
 	// handle case where user clicks on an existing selected item
 	virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 	{
-		if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton )
+		if (!STableRow<OptionType>::bAllowPreselectedItemActivation)
 		{
-			TSharedPtr< ITypedTableView<OptionType> > OwnerWidget = this->OwnerTablePtr.Pin();
-
-			const TObjectPtrWrapTypeOf<OptionType>* MyItem = OwnerWidget->Private_ItemFromWidget( this );
-			const bool bIsSelected = OwnerWidget->Private_IsItemSelected( *MyItem );
-				
-			if (bIsSelected)
+			if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton )
 			{
-				// Reselect content to ensure selection is taken
-				OwnerWidget->Private_SignalSelectionChanged(ESelectInfo::OnMouseClick);
-				return FReply::Handled();
+				TSharedPtr< ITypedTableView<OptionType> > OwnerWidget = this->OwnerTablePtr.Pin();
+
+				const TObjectPtrWrapTypeOf<OptionType>* MyItem = OwnerWidget->Private_ItemFromWidget( this );
+				const bool bIsSelected = OwnerWidget->Private_IsItemSelected( *MyItem );
+
+				if (bIsSelected)
+				{
+					// Reselect content to ensure selection is taken
+					OwnerWidget->Private_SignalSelectionChanged(ESelectInfo::OnMouseClick);
+					return FReply::Handled();
+				}
 			}
 		}
 		return STableRow<OptionType>::OnMouseButtonDown(MyGeometry, MouseEvent);
@@ -122,6 +130,7 @@ public:
 		, _HasDownArrow( true )
 		, _EnableGamepadNavigationMode(false)
 		, _IsFocusable( true )
+		, _ReselectionTriggersOnSelectionChanged(false)
 		{}
 		
 		/** Slot for this button's content (optional) */
@@ -180,7 +189,10 @@ public:
 
 		/** True if this combo's menu should be collapsed when our parent receives focus, false (default) otherwise */
 		SLATE_ARGUMENT(bool, CollapseMenuOnParentFocus)
-				
+
+		/** Whether OnSelectionChanged event gets triggered when selecting the item that's already selected */
+		SLATE_ARGUMENT(bool, ReselectionTriggersOnSelectionChanged)
+
 	SLATE_END_ARGS()
 
 	/**
@@ -195,7 +207,6 @@ public:
 		ItemStyle = InArgs._ItemStyle;
 		ComboBoxStyle = InArgs._ComboBoxStyle;
 		MenuRowPadding = ComboBoxStyle->MenuRowPadding;
-		bShowMenuBackground = false;
 
 		// Work out which values we should use based on whether we were given an override, or should use the style's version
 		const FComboButtonStyle& OurComboButtonStyle = ComboBoxStyle->ComboButtonStyle;
@@ -208,6 +219,7 @@ public:
 		this->OnGenerateWidget = InArgs._OnGenerateWidget;
 		this->EnableGamepadNavigationMode = InArgs._EnableGamepadNavigationMode;
 		this->bControllerInputCaptured = false;
+		this->bReselectionTriggersOnSelectionChanged = InArgs._ReselectionTriggersOnSelectionChanged;
 
 		CustomScrollbar = InArgs._CustomScrollbar;
 
@@ -225,6 +237,9 @@ public:
 				.ExternalScrollbar(InArgs._CustomScrollbar)
 				
 			];
+		
+		// Repel tooltips from appearing on the list item we are hovering...
+		ComboListView->EnableToolTipForceField(true);
 
 		// Set up content
 		TSharedPtr<SWidget> ButtonContent = InArgs._Content.Widget;
@@ -256,6 +271,8 @@ public:
 			.CollapseMenuOnParentFocus(InArgs._CollapseMenuOnParentFocus)
 		);
 		SetMenuContentWidgetToFocus(ComboListView);
+
+		bShowMenuBackground = false;
 
 		// Need to establish the selected item at point of construction so its available for querying
 		// NB: If you need a selection to fire use SetItemSelection rather than setting an IntiallySelectedItem
@@ -341,7 +358,7 @@ public:
 			// current behaviour will red out the  templated type of the combo box which is verbose and unhelpful 
 			// This coupled with UIA type will announce Combo Box twice, but it's the best we can do for now if there's no label
 			//@TODOAccessibility: Give a better name
-			static FString Name(TEXT("Combo Box"));
+			static FString Name("Combo Box");
 			return FText::FromString(Name);
 		}
 #endif
@@ -607,7 +624,7 @@ private:
 		if(SelectInfo != ESelectInfo::OnNavigation)
 		{
 			// Ensure that the proposed selection is different from selected
-			if ( ProposedSelection != SelectedItem )
+			if (bReselectionTriggersOnSelectionChanged || ProposedSelection != SelectedItem)
 			{
 				PlaySelectionChangeSound();
 				SelectedItem = ProposedSelection;
@@ -702,6 +719,8 @@ private:
 	// Holds a flag indicating whether a controller/keyboard is manipulating the combobox's value. 
 	// When true, navigation away from the widget is prevented until a new value has been accepted or canceled. 
 	bool bControllerInputCaptured;
+	// Whether OnSelectionChanged event gets triggered when selecting the item that's already selected
+	bool bReselectionTriggersOnSelectionChanged;
 
 	TSharedPtr<SBox> ComboBoxMenuContent;
 };

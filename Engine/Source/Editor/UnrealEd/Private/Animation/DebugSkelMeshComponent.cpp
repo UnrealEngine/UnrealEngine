@@ -505,6 +505,11 @@ void UDebugSkelMeshComponent::ResetRootTransform()
 	}
 
 	SetRelativeTransform(RootMotionTransform);
+
+	// Discard any runtime-extracted root motion still pending on the anim instances. RootMotionTransform
+	// already represents the analytical position for the current playback time, so a pending delta would
+	// be added on top of it by the next AddLocalTransform in ConsumeRootMotion, double-counting the span.
+	ConsumeRootMotion_Internal(1.0f);
 }
 
 bool UDebugSkelMeshComponent::IsTrackingAttachedLOD() const
@@ -693,6 +698,12 @@ void UDebugSkelMeshComponent::EnablePreview(bool bEnable, UAnimationAsset* Previ
 				SavedAnimScriptInstance = AnimScriptInstance;
 			}
 
+			// When this code path gets hit during undo/redo calls and we are previewing the same asset as before 
+			// we want to restore playback position and play state after SetAnimationAsset to avoid transacting actions reseting the state of anim editors
+			const bool bRestoreState = GIsTransacting && IsPreviewOn() && PreviewInstance->GetCurrentAsset() == PreviewAsset;
+			const bool bWasPlaying = PreviewInstance->IsPlaying();
+			const float PrevTime = PreviewInstance->GetCurrentTime();
+			
 			AnimScriptInstance = PreviewInstance;
 		    // restore previous state
 		    bDisableClothSimulation = bPrevDisableClothSimulation;
@@ -700,12 +711,24 @@ void UDebugSkelMeshComponent::EnablePreview(bool bEnable, UAnimationAsset* Previ
 			const bool bWasLooping = PreviewInstance->IsLooping();
 			PreviewInstance->SetAnimationAsset(PreviewAsset, bWasLooping);
 			
+			if (bRestoreState)
+			{
+				PreviewInstance->SetPosition(PrevTime, false);
+				PreviewInstance->SetPlaying(bWasPlaying);
+			}
+
 			// Reset to previous animation asset's root motion playback time to prevent this from influencing the new animation asset previewing during root motion consumption.
 			ConsumeRootMotionPreviousPlaybackTime = 0.0f;
 			
 			// Update requested process root motion mode, the new asset might support requested processing mode.
 			// Note: This might further reset the transform.
 			SetProcessRootMotionModeInternal(CanUseProcessRootMotionMode(RequestedProcessRootMotionMode) ? RequestedProcessRootMotionMode : EProcessRootMotionMode::Ignore);
+
+			// clear trajectory visualization when the new asset has no root motion
+			if (!DoesCurrentAssetHaveRootMotion())
+			{
+				VisualizeRootMotionMode = EVisualizeRootMotionMode::None;
+			}
 		}
 		else if (IsPreviewOn())
 		{
@@ -909,6 +932,7 @@ void UDebugSkelMeshComponent::GenSpaceBases(TArray<FTransform>& OutSpaceBases)
 	DoInstancePreEvaluation();
 	PerformAnimationEvaluation(GetSkeletalMeshAsset(), AnimScriptInstance, OutSpaceBases, TempBoneSpaceTransforms, TempRootBoneTranslation, TempCurve, TempAtttributes);
 	DoInstancePostEvaluation();
+	DoInstanceFinalizeAnimation(true);
 }
 
 void UDebugSkelMeshComponent::RefreshBoneTransforms(FActorComponentTickFunction* TickFunction)

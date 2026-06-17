@@ -2,9 +2,10 @@
 
 #pragma once
 
-#include "ContextualAnimTypes.h"
 #include "ActorComponents/IKRigInterface.h"
 #include "Components/ActorComponent.h"
+#include "ContextualAnimTypes.h"
+
 #include "ContextualAnimSceneActorComponent.generated.h"
 
 #define UE_API CONTEXTUALANIMATION_API
@@ -18,6 +19,7 @@ class UAnimSequenceBase;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FContextualAnimSceneActorCompDelegate, class UContextualAnimSceneActorComponent*, SceneActorComponent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FContextualAnimPlayMontageNotifyBeginDelegate, class UContextualAnimSceneActorComponent*, SceneActorComponent, FName, NotifyName);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FContextualAnimOnMontageBlendingOutDelegate, class UContextualAnimSceneActorComponent*, SceneComponent, UAnimMontage* const, BlendingOutMontage, bool, bInterrupted);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FContextualAnimOnMontageReachedEndDelegate, class UContextualAnimSceneActorComponent*, SceneComponent, UAnimMontage* const, Montage, int32, LoopCounter);
 
 USTRUCT(BlueprintType)
 struct FContextualAnimWarpTarget
@@ -75,12 +77,16 @@ struct FContextualAnimRepBindingsData : public FContextualAnimRepData
 	UPROPERTY()
 	TArray<FContextualAnimWarpTarget> ExternalWarpTargets;
 
+	UPROPERTY()
+	float StartTime = 0.f;
+
 	void Reset()
 	{
 		RepCounter = 0;
 		Bindings.Reset();
 		WarpPoints.Reset();
 		ExternalWarpTargets.Reset();
+		StartTime = 0.f;
 	}
 };
 
@@ -170,6 +176,10 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Events")
 	FContextualAnimOnMontageBlendingOutDelegate OnMontageBlendingOutDelegate;
+
+	/** Delegate called when the currently playing montage reaches the end but does not blends out */
+	UPROPERTY(BlueprintAssignable, Category = "Events")
+	FContextualAnimOnMontageReachedEndDelegate OnMontageReachedEndDelegate;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
 	TObjectPtr<class UContextualAnimSceneAsset> SceneAsset;
@@ -292,6 +302,7 @@ protected:
 		TOptional<EMovementMode> MovementMode;
 		uint8 CustomMovementMode = 0;
 		TArray<TTuple<ECollisionChannel, ECollisionResponse>> CollisionResponses;
+		TOptional<struct FCollisionResponseContainer> CollisionProfileResponses;
 	};
 	FCharacterProperties CharacterPropertiesBackup;
 
@@ -334,7 +345,7 @@ protected:
 	// @TODO: These two functions are going to replace OnJoinedScene and OnLeftScene
 	// main different is that these new functions are taking care of animation playback too
 
-	UE_API void JoinScene(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint> WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+	UE_API void JoinScene(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint> WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets, float StartTime = 0.f);
 
 	UE_API virtual void OnJoinScene(const FContextualAnimSceneBinding& Binding);
 
@@ -371,9 +382,17 @@ protected:
 
 	UE_API virtual void OtherActorLeftScene(AActor& Actor);
 
+	/** 
+	 * Finds ideal start time for the interaction based on the distance from the actor to the warp target in the animation and the actual distance in game. 
+	 * Effectively skipping the portion of the 'approach-motion' the actor doesn't need.
+     * Returns 0 if the actor is far enough to play the full animation from the beginning.
+	 */
+	float FindIdealStartTime(const FContextualAnimSceneBindings& InBindings, const FContextualAnimSceneBinding& Binding, const TArray<FContextualAnimWarpPoint>& WarpPoints) const;
+
 private:
 
 	TArray<TWeakObjectPtr<const UAnimMontage>, TInlineAllocator<5>> AnimsPlayed;
+	int32 LoopCounter = 0;
 };
 
 #undef UE_API

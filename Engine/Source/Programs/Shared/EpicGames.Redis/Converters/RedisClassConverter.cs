@@ -138,7 +138,7 @@ namespace EpicGames.Redis.Converters
 		/// <inheritdoc/>
 		public RedisValue ToRedisValue(T value)
 		{
-			Utf8StringBuilder builder = new Utf8StringBuilder();
+			Utf8StringBuilder builder = new();
 			if (_properties.Length > 0)
 			{
 				AppendProperty(value, 0, builder);

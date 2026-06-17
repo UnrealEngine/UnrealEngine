@@ -27,6 +27,12 @@ public:
 			.Args(InArgs);
 	}
 
+	
+	virtual void FillPropertyMenu(FMenuBuilder& MenuBuilder, const FPropertyBindingWidgetArgs& InArgs, FName InPropertyName, UStruct* InOwnerStruct, TArray<TSharedPtr<FBindingChainElement>> InBindingChain) const override
+	{
+		SPropertyBinding::FillPropertyMenu(MenuBuilder, InArgs, nullptr, InPropertyName, InOwnerStruct, InBindingChain);
+	}
+	
 	virtual TSharedRef<SWidget> MakePropertyBindingWidget(const TArray<FBindingContextStruct>& InBindingContextStructs, const FPropertyBindingWidgetArgs& InArgs) const override
 	{
 		return SNew(SPropertyBinding, nullptr, InBindingContextStructs)

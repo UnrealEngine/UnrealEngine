@@ -224,7 +224,7 @@ static FAutoConsoleCommand CVarCreateRow(
 
 		const RowHandle RowHandle = DataStorage->AddRow(Table);
 
-		UE_LOG(LogEditorDataStorage, Warning, TEXT("Added Row %llu"), static_cast<uint64>(RowHandle));
+		UE_LOGF(LogEditorDataStorage, Warning, "Added Row %llu", static_cast<uint64>(RowHandle));
 	}));
 
 static FAutoConsoleCommand CVarAddDynamicColumnTag(
@@ -237,7 +237,7 @@ static FAutoConsoleCommand CVarAddDynamicColumnTag(
 		
 		if (Args.Num() != 2)
 		{
-			UE_LOG(LogEditorDataStorage, Error, TEXT("Invalid number of arguments. Must be 2"));
+			UE_LOGF(LogEditorDataStorage, Error, "Invalid number of arguments. Must be 2");
 			return;
 		}
 
@@ -260,7 +260,7 @@ static FAutoConsoleCommand CVarAddDynamicColumn(
 		
 		if (Args.Num() != 2)
 		{
-			UE_LOG(LogEditorDataStorage, Error, TEXT("Invalid number of arguments. Row, TagId"));
+			UE_LOGF(LogEditorDataStorage, Error, "Invalid number of arguments. Row, TagId");
 			return;
 		}
 
@@ -292,7 +292,7 @@ static FAutoConsoleCommand CVarRemoveDynamicColumn(
 		
 		if (Args.Num() != 2)
 		{
-			UE_LOG(LogEditorDataStorage, Error, TEXT("Invalid number of arguments. Row, TagId, [optional] default=true/false"));
+			UE_LOGF(LogEditorDataStorage, Error, "Invalid number of arguments. Row, TagId, [optional] default=true/false");
 			return;
 		}
 
@@ -315,7 +315,7 @@ static FAutoConsoleCommand CVarAddToDynamicColumn(
 		
 		if (Args.Num() < 3 || Args.Num() > 4)
 		{
-			UE_LOG(LogEditorDataStorage, Error, TEXT("Invalid number of arguments. Row, TagId, Value"));
+			UE_LOGF(LogEditorDataStorage, Error, "Invalid number of arguments. Row, TagId, Value");
 			return;
 		}
 
@@ -332,7 +332,7 @@ static FAutoConsoleCommand CVarAddToDynamicColumn(
 			FTestDynamicColumn* Column = DataStorage->GetColumn<FTestDynamicColumn>(Row, TagId);
 			if (!Column)
 			{
-				UE_LOG(LogEditorDataStorage, Warning, TEXT("Row does not contain dynamic column"));
+				UE_LOGF(LogEditorDataStorage, Warning, "Row does not contain dynamic column");
 				return;
 			}
 			Column->IntArray.Add(Value);
@@ -342,7 +342,7 @@ static FAutoConsoleCommand CVarAddToDynamicColumn(
 			FTestDynamicColumn* Column = DataStorage->GetColumn<FTestDynamicColumn>(Row, TagId);
 			if (!Column)
 			{
-				UE_LOG(LogEditorDataStorage, Warning, TEXT("Row does not contain dynamic column. Creating one."));
+				UE_LOGF(LogEditorDataStorage, Warning, "Row does not contain dynamic column. Creating one.");
 				FTestDynamicColumn TemplateColumn;
 				TemplateColumn.IntArray.Add(Value);
 				DataStorage->AddColumn(Row, TagId, MoveTemp(TemplateColumn));
@@ -368,7 +368,7 @@ static FAutoConsoleCommand CVarPrintDynamicColumn(
 		
 		if (Args.Num() != 2)
 		{
-			UE_LOG(LogEditorDataStorage, Error, TEXT("Invalid number of arguments. Row, TagId"));
+			UE_LOGF(LogEditorDataStorage, Error, "Invalid number of arguments. Row, TagId");
 			return;
 		}
 		const uint64 RowAsU64 = FCString::Strtoui64(*Args[0], nullptr, 10);
@@ -378,7 +378,7 @@ static FAutoConsoleCommand CVarPrintDynamicColumn(
 		FTestDynamicColumn* Column = DataStorage->GetColumn<FTestDynamicColumn>(Row, TagId);
 		if (!Column)
 		{
-			UE_LOG(LogEditorDataStorage, Warning, TEXT("Row does not contain dynamic column"));
+			UE_LOGF(LogEditorDataStorage, Warning, "Row does not contain dynamic column");
 			return;
 		}
 
@@ -398,7 +398,7 @@ static FAutoConsoleCommand CVarPrintDynamicColumn(
 			StringBuilder.Append(TEXT("Empty"));
 		}
 
-		UE_LOG(LogEditorDataStorage, Warning, TEXT("%s"), StringBuilder.ToString());
+		UE_LOGF(LogEditorDataStorage, Warning, "%ls", StringBuilder.ToString());
 		
 	}),
 	ECVF_Default);
@@ -416,7 +416,7 @@ static FAutoConsoleCommand CVarPrintDynamicColumnWithQuery(
 		// Print column using query
 		if (Args.Num() != 1)
 		{
-			UE_LOG(LogEditorDataStorage, Error, TEXT("Invalid number of arguments. Identifier"));
+			UE_LOGF(LogEditorDataStorage, Error, "Invalid number of arguments. Identifier");
 			return;
 		}
 		
@@ -461,7 +461,7 @@ static FAutoConsoleCommand CVarPrintDynamicColumnWithQuery(
 		
 		DataStorage->UnregisterQuery(Query);
 
-		UE_LOG(LogEditorDataStorage, Warning, TEXT("%s"), StringBuilder.ToString());
+		UE_LOGF(LogEditorDataStorage, Warning, "%ls", StringBuilder.ToString());
 		
 	}),
 	ECVF_Default);
@@ -476,7 +476,7 @@ static FAutoConsoleCommand CVarCountDynamicTagWithQuery(
 		// Print column using query
 		if (Args.Num() != 1)
 		{
-			UE_LOG(LogEditorDataStorage, Error, TEXT("Invalid number of arguments. Identifier"));
+			UE_LOGF(LogEditorDataStorage, Error, "Invalid number of arguments. Identifier");
 			return;
 		}
 				
@@ -499,7 +499,7 @@ static FAutoConsoleCommand CVarCountDynamicTagWithQuery(
 
 		DataStorage->UnregisterQuery(Query);
 		
-		UE_LOG(LogEditorDataStorage, Warning, TEXT("Processed '%d' items."), Count);
+		UE_LOGF(LogEditorDataStorage, Warning, "Processed '%d' items.", Count);
 		
 	}),
 	ECVF_Default);
@@ -519,7 +519,7 @@ static FAutoConsoleCommand CVarRegisterListDynamicColumnQuery(
 		// Print column using query
 		if (Args.Num() < 1 || Args.Num() > 2)
 		{
-			UE_LOG(LogEditorDataStorage, Error, TEXT("Invalid number of arguments. ActivationGroup [Identifer]"));
+			UE_LOGF(LogEditorDataStorage, Error, "Invalid number of arguments. ActivationGroup [Identifer]");
 			return;
 		}
 				
@@ -543,7 +543,7 @@ static FAutoConsoleCommand CVarRegisterListDynamicColumnQuery(
 					auto RowView = MakeConstArrayView(Rows, Context.GetRowCount());
 					for (RowHandle Row : RowView)
 					{
-						UE_LOG(LogEditorDataStorage, Log, TEXT("- '%llu'\n"), Row);
+						UE_LOGF(LogEditorDataStorage, Log, "- '%llu'\n", Row);
 					}
 				})
 			.Where(TColumn<FTestDynamicTag>(Identifier))
@@ -551,7 +551,7 @@ static FAutoConsoleCommand CVarRegisterListDynamicColumnQuery(
 
 		DynamicColumnQueries.Add(Handle);
 
-		UE_LOG(LogEditorDataStorage, Log, TEXT("Query registered for Dynamic Column FTestDynamicTag::%s with activation group '%s'"), *Identifier.ToString(), *ActivationGroup.ToString());
+		UE_LOGF(LogEditorDataStorage, Log, "Query registered for Dynamic Column FTestDynamicTag::%ls with activation group '%ls'", *Identifier.ToString(), *ActivationGroup.ToString());
 	}),
 	ECVF_Default);
 
@@ -583,7 +583,7 @@ static FAutoConsoleCommand CVarActivateListDynamicColumnQuery(
 		// Print column using query
 		if (Args.Num() != 1)
 		{
-			UE_LOG(LogEditorDataStorage, Error, TEXT("Invalid number of arguments. ActivationGroup"));
+			UE_LOGF(LogEditorDataStorage, Error, "Invalid number of arguments. ActivationGroup");
 			return;
 		}
 
@@ -712,7 +712,7 @@ static FAutoConsoleCommand CVarMatchValueTag(
 			}));
 		DataStorage->UnregisterQuery(Query);
 
-		UE_LOG(LogEditorDataStorage, Warning, TEXT("Processed %llu rows"), static_cast<uint64>(Count));
+		UE_LOGF(LogEditorDataStorage, Warning, "Processed %llu rows", static_cast<uint64>(Count));
 	}),
 	ECVF_Default);
 
@@ -787,7 +787,7 @@ static FAutoConsoleCommand CVarMatchValueTagFromEnum(
 
 		if (Args.Num() > 1)
 		{
-			UE_LOG(LogEditorDataStorage, Error, TEXT("Invalid number of arguments"));
+			UE_LOGF(LogEditorDataStorage, Error, "Invalid number of arguments");
 			return;
 		}
 
@@ -836,7 +836,7 @@ static FAutoConsoleCommand CVarMatchValueTagFromEnum(
 		}();
 		if (Query == InvalidQueryHandle)
 		{
-			UE_LOG(LogEditorDataStorage, Error, TEXT("Invalid number of arguments"));
+			UE_LOGF(LogEditorDataStorage, Error, "Invalid number of arguments");
 			return;
 		}
 		
@@ -849,7 +849,7 @@ static FAutoConsoleCommand CVarMatchValueTagFromEnum(
 			}));
 		DataStorage->UnregisterQuery(Query);
 
-		UE_LOG(LogEditorDataStorage, Warning, TEXT("Processed %llu rows"), static_cast<uint64>(Count));
+		UE_LOGF(LogEditorDataStorage, Warning, "Processed %llu rows", static_cast<uint64>(Count));
 		
 	}),
 	ECVF_Default);

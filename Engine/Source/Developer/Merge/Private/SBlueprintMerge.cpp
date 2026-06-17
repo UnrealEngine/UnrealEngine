@@ -495,7 +495,7 @@ void SBlueprintMerge::ResolveMerge(UBlueprint* ResultantBlueprint)
 {
 	UPackage* Package = ResultantBlueprint->GetOutermost();
 	
-	UE_LOG(LogUObjectGlobals, Log, TEXT("Merging Blueprint: %s"), *Package->GetName());
+	UE_LOGF(LogUObjectGlobals, Log, "Merging Blueprint: %ls", *Package->GetName());
 
 	TArray<UPackage*> PackagesToSave;
 	PackagesToSave.Add(Package);

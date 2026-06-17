@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
+#include "UObject/WeakObjectPtr.h"
 
 class FControlRigEditMode;
 class UControlRig;
@@ -13,16 +15,15 @@ namespace UE::ControlRigEditor
 {
 struct FInitialSpacePickerSelection
 {
-	/** The controls selected on the rig. */
-	TArray<FRigElementKey> SelectedControls;
-	/** The selected rig */
-	UControlRig* RuntimeRig = nullptr;
-	/** Hierarchy of RuntimeRig */
-	URigHierarchy* Hierarchy = nullptr;
-	
-	bool IsValid() const { return Hierarchy && !SelectedControls.IsEmpty(); }  
+	/** 
+	 * All selected controls per rig, covering every selected rig. Used by the
+	 * floating space picker so multi-rig selections are represented correctly. 
+	 */
+	TMap<TWeakObjectPtr<URigHierarchy>, TArray<FRigElementKey>> WeakHierarchyToControlsMap;
+
+	bool IsValid() const { return !WeakHierarchyToControlsMap.IsEmpty(); }
 };
 
-/** @return The initial hierarchy and controls to select when constructing SRigSpacePickerWidget. */
+/** @return The initial hierarchy and controls to select when constructing SRigSpaceEditor. */
 FInitialSpacePickerSelection DetermineInitialSpacePickerSelection(FControlRigEditMode& InEditMode);
 }

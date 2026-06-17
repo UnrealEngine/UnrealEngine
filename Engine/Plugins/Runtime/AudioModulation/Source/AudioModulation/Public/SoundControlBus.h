@@ -34,6 +34,9 @@ public:
 	/** If true, Address field is used in place of object name for address used when applying mix changes using filtering. */
 	UPROPERTY(EditAnywhere, Category = "Advanced|Mix", BlueprintReadWrite)
 	bool bOverrideAddress;
+	
+	UPROPERTY(EditAnywhere, Category = General, meta=(MultiLine=true))
+	FString Description;
 #endif // WITH_EDITORONLY_DATA
 
 	/** Address to use when applying mix changes. */

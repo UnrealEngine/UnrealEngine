@@ -20,6 +20,7 @@
 #include "RHIDefinitions.h"
 #include "GBufferInfo.h"
 #include "ShaderMaterial.h"
+#include "Math/Interval.h"
 #include "Misc/ScopeRWLock.h"
 #include "IAssetCompilingManager.h"
 #include "Containers/HashTable.h"
@@ -45,18 +46,15 @@ class FShaderPipelineCompileJob;
 class UMaterialInterface;
 class FJsonObject;
 struct FAnalyticsEventAttribute;
-struct FShaderCompilerMemoryLimits;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogShaderCompilers, Log, All);
 
 bool AreShaderErrorsFatal();
 bool CreateShadersOnLoad();
+bool UseMaterialVSUniformBuffer();
 
 extern ENGINE_API bool IsShaderJobCacheDDCEnabled();
 extern ENGINE_API bool IsMaterialMapDDCEnabled();
-
-extern ENGINE_API void GetShaderCompilerCurrentMemoryLimits(FShaderCompilerMemoryLimits& limits);
-extern ENGINE_API void SetShaderCompilerTargetMemoryLimitInMiB(int32 NewLimit);
 
 /**
  * Returns true if we should compile shaders that are only compiled in on demand shader compilation
@@ -81,6 +79,7 @@ public:
 	int32 RemoveAllPendingJobsWithId(uint32 InId);
 
 	void SubmitJobs(const TArray<FShaderCommonCompileJobPtr>& InJobs);
+	void TransferJobsToLocalWorker(const TArray<FShaderCommonCompileJobPtr>& InJobs);
 	
 	/** Called for all completed jobs, including those that were cache hits, duplicates of other in flight jobs, or skipped due to failed preprocessing.
 	 * Can be called from multiple threads.
@@ -142,6 +141,16 @@ struct FShaderCompileMemoryUsage
 	* The amount of physical memory used.
 	*/
 	uint64 PhysicalMemory;
+
+	/**
+	 * The max memory currently used across workers
+	 */
+	uint64 MaxWorkerMemory;
+
+	/**
+	 * The number of active shader compiler workers
+	 */
+	int32 ActiveWorkerCount;
 };
 
 /** Function signature to iterate over shader compile jobs (single and pipeline jobs). */
@@ -157,14 +166,15 @@ class FShaderCompileThreadRunnableBase : public FRunnable
 	/** Timestamp of the last point in time the worker states have changed. */
 	double WorkerStateChangeTimestamp;
 
+	/** Priority index range is RW lock protected so that we can change it for all threads when the distributed compiling thread is shutting down and transfers its jobs to local workers. */
+	mutable FRWLock PriorityRangeLock;
+	TInterval<int32> PriorityIndexRange;
+
 protected:
 	/** The manager for this thread */
 	class FShaderCompilingManager* Manager;
 	/** The runnable thread */
 	FRunnableThread* Thread;
-
-	int32 MinPriorityIndex;
-	int32 MaxPriorityIndex;
 	
 	TAtomic<bool> bForceFinish;
 
@@ -191,10 +201,10 @@ protected:
 
 public:
 	FShaderCompileThreadRunnableBase(class FShaderCompilingManager* InManager);
-	virtual ~FShaderCompileThreadRunnableBase()
-	{}
+	virtual ~FShaderCompileThreadRunnableBase() = default;
 
 	void SetPriorityRange(EShaderCompileJobPriority MinPriority, EShaderCompileJobPriority MaxPriority);
+	TInterval<int32> GetPriorityRange() const;
 
 	void StartThread();
 
@@ -227,6 +237,18 @@ public:
 	virtual void ForEachPendingJob(const FShaderCompileJobCallback& PendingJobCallback) const {}
 };
 
+struct FWorkerMemoryUsage
+{
+	// The index of the worker in the pool
+	int32 WorkerIndex;
+
+	// The amount of virtual memory used (committed on Windows)
+	uint64 VirtualMemory;
+
+	// The amount of physical memory used
+	uint64 PhysicalMemory;
+};
+
 /** 
  * Shader compiling thread
  * This runs in the background while UE is running, launches shader compile worker processes when necessary, and feeds them inputs and reads back the outputs.
@@ -239,9 +261,13 @@ private:
 	/** Information about the active workers that this thread is tracking. */
 	TArray<TUniquePtr<struct FShaderCompileWorkerInfo>> WorkerInfos;
 	mutable FCriticalSection WorkerInfosLock;
+	mutable FCriticalSection PerWorkerMemUsageLock;
 
 	/** Tracks the last time that this thread checked if the workers were still active. */
 	double LastCheckForWorkersTime = 0.0;
+
+	/** Tracks the last time the per worker memory usage was checked. This is expensive to query, so if recent enough not queried again. */
+	double LastCheckForWorkersMemoryUsageTime = 0.0;
 
 	/** Whether to read/write files for SCW in parallel (can help situations when this takes too long for a number of reasons) */
 	bool bParallelizeIO = false;
@@ -249,14 +275,23 @@ private:
 	/** List of jobs that have been backlogged when workers had to be closed due to reaching memory limits. These jobs will be picked up first before new jobs are pulled from the manager job queue. */
 	TArray<FShaderCommonCompileJobPtr> BackloggedJobs;
 
+	/** Is dynamic SCW budget enabled? When enabled, the SCW budget is adjusted based on current memory needs */
+	bool bDynamicSCWBudgetEnabled;
+	/** Memory to reserve in MiB when running the dynamic budget */
+	int32 DynamicSCWBudgetReserveInMiB;
+	/** Granularity of SCW budget. This is to reduce the frequency of changes, limiting it to significant changes */
+	int32 DynamicSCWBudgetGranularityInMiB;
+
 	struct FMemoryMonitoringState
 	{
 		double LastTimeOfMemoryLimitPoll = 0.0;
-		double LastTimeOfSuspeningOrResumingWorkers = 0.0;
+		double LastTimeOfSuspendingOrResumingWorkers = 0.0;
 		bool bHasFailedToSuspendWorkers = false;
-		bool bHasSuspendedWorkers = false;
 	}
 	MemoryMonitoringState;
+
+	/** Most recent capture of per-worker memory usage. Note: Not updated every tick. */
+	TArray<FWorkerMemoryUsage> PerWorkerMemoryUsage;
 
 public:
 	/** Initialization constructor. */
@@ -267,6 +302,13 @@ public:
 	{
 		return EShaderCompilerWorkerType::LocalThread;
 	}
+
+	/** Returns most recent capture of per-worker memory usage */
+	TArray<FWorkerMemoryUsage> GetRecentPerWorkerMemoryUsage() const
+	{
+		FScopeLock PerWorkerMemScopeLock(&PerWorkerMemUsageLock);
+		return PerWorkerMemoryUsage;
+	};
 
 protected:
 	virtual bool PrintWorkerMemoryUsage(bool bAllowToWaitForLock = true) override;
@@ -315,6 +357,15 @@ private:
 	/** Returns the number of suspended workers. Only call inside the critical section WorkerInfosLock. */
 	int32 GetNumberOfSuspendedWorkersUnsafe() const;
 
+	/** Caches memory usage of each individual worker into PerWorkerMemoryUsage if stale */
+	void CachePerWorkerMemoryUsage();
+
+	/** Calculates median virtual memory usage from worker memory list */
+	uint64 GetPerWorkerVirtualMemoryMedian(const TArray<FWorkerMemoryUsage>& InWorkerMemoryUsage) const;
+
+	/** Writes per-worker summary to insights and log */
+	void TracePerWorkerSummary(const TArray<FWorkerMemoryUsage>& InPerWorkerMemoryUsage, const bool bInHasMemoryViolation) const;
+
 	/**
 	 * Suspends the specified number of workers and moves all their compile jobs to the backlog queue.
 	 * Returns the number of workers that have been suspended. The last worker cannot be suspended.
@@ -333,14 +384,20 @@ private:
 	/** Returns the working directory for the specified shader compile worker. */
 	FString GetWorkingDirectoryForWorker(int32 WorkerIndex, bool bRelativePath = false) const;
 
+	/** Calculates memory totals from per-worker memory usage array */
+	FShaderCompileMemoryUsage CalcPerWorkerMemoryUsageTotal(const TArray<FWorkerMemoryUsage>& InPerWorkerMemoryUsage) const;
+
 	/** Checks it the memory limit for shader compile workers has been exceeded and suspend workers as needed. */
 	void CheckMemoryLimitViolation();
 
-	/** Queries the memory status of all worker processes. Uses FResourceProcessTreeMemory. */
-	bool QueryMemoryStatus(FShaderCompilerJobMemoryLimitInfo& OutInfo);
+	/** Return an estimate for how much memory is required for a single worker. Used for both suspension and resumption */
+	int64 GetEstimatedMemoryRequiredPerWorker(const FShaderCompileMemoryUsage& LimitInfo);
 
-	/** Queries the status if the worker processes have violated the memory limitation. Either uses FResourceProcessTreeMemory. */
-	bool QueryMemoryLimitViolationStatus(FShaderCompilerJobMemoryLimitInfo& OutInfo);
+	/** Queries the status if the worker processes have violated the memory limitation. */
+	bool QueryMemoryLimitViolationStatus(const FShaderCompileMemoryUsage& InSCMemoryUsage, FShaderCompilerJobMemoryLimitInfo& OutInfo);
+
+	/** Dynamically adapts the SCW memory budget to fit within current memory constraints. */
+	void UpdateDynamicSCWMemoryBudget(const FShaderCompileMemoryUsage& InSCMemoryUsage);
 };
 
 class FShaderCompileUtilities
@@ -375,10 +432,7 @@ class FShaderCompileDistributedThreadRunnable_Interface : public FShaderCompileT
 {
 	uint32 NumDispatchedJobs;
 
-	TSparseArray<class FDistributedShaderCompilerTask*> DispatchedTasks;
-
-	/** Whether we consider this controller hung / out of order. */
-	bool bIsHung;
+	TSparseArray<TUniquePtr<class FDistributedShaderCompilerTask>> DispatchedTasks;
 
 public:
 	/** Initialization constructor. */
@@ -404,7 +458,6 @@ protected:
 
 private:
 
-	TArray<FString> GetDependencyFilesForJobs(TArray<FShaderCommonCompileJobPtr>& Jobs);
 	void DispatchShaderCompileJobsBatch(TArray<FShaderCommonCompileJobPtr>& JobsToSerialize);
 
 	virtual const TCHAR* GetThreadName() const override;
@@ -461,12 +514,6 @@ struct FShaderCompilerCounters
 	/** Max amount of time any single job spent being processed overall. */
 	UPROPERTY()
 	double MaxJobLifeTime = 0;
-
-	/** Time spent in tasks generated in FShaderJobCache::SubmitJobs, plus stall time on mutex locks in those tasks */
-	UPROPERTY()
-	double AccumulatedTaskSubmitJobs = 0.0;
-	UPROPERTY()
-	double AccumulatedTaskSubmitJobsStall = 0.0;
 
 	/** Number of local job batches seen. */
 	UPROPERTY()
@@ -554,6 +601,14 @@ struct FShaderCompilerCounters
 	UPROPERTY()
 	uint32 MaxActiveAgentCores = 0;
 
+	/** Largest violation of shader compiler memory. */
+	UPROPERTY()
+	int64 LargestViolationMemorySizeInBytes = 0;
+
+	/** Largest violation of shader compiler memory - worker count */
+	UPROPERTY()
+	int32 LargestViolationWorkerCount = 0;
+
 	FShaderCompilerCounters& operator+=(const FShaderCompilerCounters& Other)
 	{
 		AccumulatedLocalWorkerIdleTime += Other.AccumulatedLocalWorkerIdleTime;
@@ -566,8 +621,6 @@ struct FShaderCompilerCounters
 		MaxJobExecutionTime = FMath::Max(Other.MaxJobExecutionTime, MaxJobExecutionTime);
 		AccumulatedJobLifeTime += Other.AccumulatedJobLifeTime;
 		MaxJobLifeTime = FMath::Max(Other.MaxJobLifeTime, MaxJobLifeTime);
-		AccumulatedTaskSubmitJobs += Other.AccumulatedTaskSubmitJobs;
-		AccumulatedTaskSubmitJobsStall += Other.AccumulatedTaskSubmitJobsStall;
 		LocalJobBatchesSeen += Other.LocalJobBatchesSeen;
 		TotalJobsReportedInLocalJobBatches += Other.TotalJobsReportedInLocalJobBatches;
 		DistributedJobBatchesSeen += Other.DistributedJobBatchesSeen;
@@ -592,6 +645,11 @@ struct FShaderCompilerCounters
 		CacheMemBudget += Other.CacheMemBudget;
 		MaxRemoteAgents += Other.MaxRemoteAgents;
 		MaxActiveAgentCores += Other.MaxActiveAgentCores;
+		if (Other.LargestViolationMemorySizeInBytes > LargestViolationMemorySizeInBytes)
+		{
+			LargestViolationMemorySizeInBytes = Other.LargestViolationMemorySizeInBytes;
+			LargestViolationWorkerCount = Other.LargestViolationWorkerCount;
+		}
 
 		return *this;
 	}
@@ -688,17 +746,6 @@ struct FShaderCompilerSinglePermutationStat
 		, CookedDouble(0)
 	{}
 
-	UE_DEPRECATED(5.6, "Use constructor accepting a u64 permutationstring hash instead of a string")
-	FShaderCompilerSinglePermutationStat(FString PermutationString, uint32 Compiled, uint32 Cooked)
-		: Compiled(Compiled)
-		, Cooked(Cooked)
-		, CompiledDouble(0)
-		, CookedDouble(0)
-
-	{
-		PermutationHash = GetPermutationHash(PermutationString);
-	}
-
 	FShaderCompilerSinglePermutationStat(uint64 PermutationHash, uint32 Compiled, uint32 Cooked)
 		: PermutationHash(PermutationHash)
 		, Compiled(Compiled)
@@ -708,15 +755,6 @@ struct FShaderCompilerSinglePermutationStat
 
 	{}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Explicitly-defaulted ctors & assignment operators are needed temporarily due to deprecation
-	// of PermutationString field. Can be removed once the deprecation window for said field ends.
-	FShaderCompilerSinglePermutationStat(FShaderCompilerSinglePermutationStat&&) = default;
-	FShaderCompilerSinglePermutationStat(const FShaderCompilerSinglePermutationStat&) = default;
-	FShaderCompilerSinglePermutationStat& operator=(FShaderCompilerSinglePermutationStat&&) = default;
-	FShaderCompilerSinglePermutationStat& operator=(const FShaderCompilerSinglePermutationStat&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	static uint64 GetPermutationHash(const FString& PermutationString)
 	{
 		return CityHash64(reinterpret_cast<const char*>(*PermutationString), PermutationString.Len() * sizeof(TCHAR));
@@ -724,10 +762,6 @@ struct FShaderCompilerSinglePermutationStat
 
 	UPROPERTY()
 	uint64 PermutationHash;
-
-	UE_DEPRECATED(5.6, "PermutationString is no longer stored due to memory overhead; use PermutationHash to uniquely identify permutation stats")
-	UPROPERTY()
-	uint32 PermutationString = 0u;
 
 	UPROPERTY()
 	uint32 Compiled = 0u;
@@ -804,8 +838,8 @@ public:
 	void IncrementMaterialTranslated(double InTotalTime, double InTranslationOnlyTime, double InSerializeTime);
 	void IncrementMaterialCacheHit();
 
-	ENGINE_API void RegisterCookedShaders(uint32 NumCooked, float CompileTime, EShaderPlatform Platform, const FString MaterialPath, FString PermutationString = FString(""));
-	ENGINE_API void RegisterCompiledShaders(uint32 NumPermutations, EShaderPlatform Platform, const FString MaterialPath, FString PermutationString = FString(""));
+	ENGINE_API void RegisterCookedShaders(uint32 NumCooked, float CompileTime, EShaderPlatform Platform, const FString MaterialPath, FString PermutationString = FString());
+	ENGINE_API void RegisterCompiledShaders(uint32 NumPermutations, EShaderPlatform Platform, const FString MaterialPath, FString PermutationString = FString());
 	const TSparseArray<ShaderCompilerStats>& GetShaderCompilerStats() { return CompileStats; }
 	ENGINE_API void WriteStats(class FOutputDevice* Ar = nullptr);
 	ENGINE_API void WriteStatSummary();
@@ -858,6 +892,9 @@ public:
 	/** Informs statistics about a new worker diagnostics for a finished job batch. */
 	void RegisterWorkerDiagnostics(const FShaderCompileWorkerDiagnostics& InDiagnostics, FString&& InBatchLabel, int32 InBatchSize, uint32 InWorkerId);
 
+	/** Informs statistics about shader memory violation */
+	void RegisterMemoryViolation(const int64 InMemorySizeInBytes, const int32 InWorkerCount);
+
 	ENGINE_API void GatherAnalytics(const FString& BaseName, TArray<FAnalyticsEventAttribute>& Attributes);
 
 private:
@@ -882,9 +919,13 @@ private:
 
 struct FShaderCompilerMemoryLimits
 {
-	uint64 CurrentLimit;
-	uint64 BaseLimit;
+	int64 CurrentLimit;
+	int64 BaseLimit;
 };
+
+extern ENGINE_API FShaderCompilerMemoryLimits GetShaderCompilerCurrentMemoryLimits();
+extern ENGINE_API void SetShaderCompilerTargetMemoryLimitInMiB(int32 NewLimit);
+extern ENGINE_API void SetShaderCompilerAssetMemoryLoanInMiB(int32 NewLoan);
 
 /**  
  * Manager of asynchronous and parallel shader compilation.
@@ -985,6 +1026,8 @@ private:
 	int32 LastNumRemainingAssets = 0;
 	/** If dumping crash logs for workers is enabled and an absolute path is used (i.e. -AbsLog), this contains the base directory path. */
 	FString WorkerCrashLogBaseDirectory;
+	/** When the shader compiling manager is shutting down, don't respond to notifications from the compiling threads anymore. */
+	bool bIsManagerShuttingDown = false;
 
 	/** 
 	 * Tracks the total time that shader compile workers have been busy since startup.  
@@ -1069,6 +1112,21 @@ private:
 
 	/** Returns the shader compiling thread of the specified kind or null if there is none. */
 	FShaderCompileThreadRunnableBase* FindShaderCompilingThread(EShaderCompilerWorkerType InWorkerType);
+
+	/**
+	 * Notifies the manager that one of the shader compiling thread has started.
+	 * This updates the job priority range for all threads depending on how many threads the manager handles.
+	 */
+	void OnShaderCompilingThreadStarted(FShaderCompileThreadRunnableBase* Thread);
+
+	/**
+	 * Notifies the manager that one of the shader compiling thread has stopped and must be removed from the list.
+	 * This updates the job priority range for all threads depending on how many threads the manager handles.
+	 */
+	void OnShaderCompilingThreadStopped(FShaderCompileThreadRunnableBase* Thread);
+
+	/** Assigns the job priorities each shader compiling thread is responsible for depending on how many threads there are. */
+	void AssignShaderCompilingThreadJobPriorities();
 
 public:
 	
@@ -1224,6 +1282,11 @@ public:
 		bAllowForIncompleteShaderMaps = toggle;
 	}
 
+	bool AllowForIncompleteShaderMaps() const
+	{
+		return bAllowForIncompleteShaderMaps;
+	}
+
 	ENGINE_API bool IsCompilingShaderMap(uint32 Id);
 
 	/** Prepares a job of the given type for compilation.  If a job with the given Id/Key already exists, it will attempt to adjust to the higher priority if possible, and nullptr will be returned.
@@ -1232,10 +1295,6 @@ public:
 	ENGINE_API FShaderCompileJob* PrepareShaderCompileJob(uint32 Id, const FShaderCompileJobKey& Key, EShaderCompileJobPriority Priority);
 	ENGINE_API FShaderPipelineCompileJob* PreparePipelineCompileJob(uint32 Id, const FShaderPipelineCompileJobKey& Key, EShaderCompileJobPriority Priority);
 
-
-	UE_DEPRECATED(5.6, "ProcessFinishedJob must now be passed an EShaderCompileJobStatus")
-	void ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob) {}
-
 	/** This is an entry point for all jobs that have finished the compilation. Can be called from multiple threads.*/
 	ENGINE_API void ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status);
 
@@ -1243,7 +1302,12 @@ public:
 	 * Adds shader jobs to be asynchronously compiled. 
 	 * FinishCompilation or ProcessAsyncResults must be used to get the results.
 	 */
-	ENGINE_API void SubmitJobs(TArray<FShaderCommonCompileJobPtr>& NewJobs, const FString MaterialBasePath, FString PermutationString = FString(""));
+	ENGINE_API void SubmitJobs(TArray<FShaderCommonCompileJobPtr>& NewJobs, const FString MaterialBasePath, FString PermutationString = FString());
+
+	/**
+	 * Transfers the specified jobs to local workers. If no local shader compiling thread exists, it will be launched now.
+	 */
+	ENGINE_API void TransferJobsToLocalWorker(TArray<FShaderCommonCompileJobPtr>& JobsToTransfer);
 
 	/**
 	* Removes all outstanding compile jobs for the passed shader maps.

@@ -8,18 +8,14 @@
 #define UE_API INTERCHANGEIMPORT_API
 
 class UInterchangeResultsContainer;
-
-namespace UE::Interchange
-{
-	struct FAnalyticsHelper;
-}
+class UInterchangeAnalyticsHandlerBase;
 
 namespace UE::Interchange::Private
 {
 	struct FScopedTranslator
 	{
 	public:
-		UE_API FScopedTranslator(const FString& PayLoadKey, UInterchangeResultsContainer* Results, TSharedPtr<UE::Interchange::FAnalyticsHelper> AnalyticsHelper);
+		UE_API FScopedTranslator(const FString& PayLoadKey, UInterchangeResultsContainer* Results, TObjectPtr<UInterchangeAnalyticsHandlerBase> AnalyticsHandler);
 		UE_API ~FScopedTranslator();
 
 		template <class T>

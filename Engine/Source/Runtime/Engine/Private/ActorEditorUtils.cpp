@@ -2,11 +2,13 @@
 
 #include "ActorEditorUtils.h"
 #include "Engine/Level.h"
-#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Engine/Brush.h"
+#include "LevelUtils.h"
 
 #if WITH_EDITOR
+#include "GameFramework/Actor.h"
+#include "GameFramework/WorldSettings.h"
 #include "Kismet2/ComponentEditorUtils.h"
 #endif
 
@@ -149,6 +151,19 @@ namespace FActorEditorUtils
 
 		return true;
 	}
+#if WITH_EDITOR
+	bool IsActorDisplayable(const AActor* Actor)
+	{
+		return Actor &&
+			   IsValid(Actor) &&										// We don't want to show actors that are about to go away
+			   Actor->IsEditable() &&									// Only show actors that are allowed to be selected and drawn in editor
+			   Actor->IsListedInSceneOutliner() &&
+			   !Actor->IsTemplate() &&									// Should never happen, but we never want CDOs displayed
+			   !IsABuilderBrush(Actor) &&								// Don't show the builder brush
+			   !Actor->IsA(AWorldSettings::StaticClass()) &&	// Don't show the WorldSettings actor, even though it is technically editable
+			   FLevelUtils::IsLevelVisible(Actor->GetLevel());			// Only show Actors whose level is visible
+	}
+#endif // WITH_EDITOR
 
 }
 

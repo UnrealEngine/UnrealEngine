@@ -10,6 +10,7 @@
 #include "AssetTypeCategories.h"
 #include "IAssetTools.h"
 #include "Delegates/Delegate.h"
+#include "Experimental/ContentBrowserSearchOverride.h"
 #include "Experimental/ContentBrowserViewExtender.h"
 #include "HAL/PlatformCrt.h"
 #include "MRUFavoritesList.h"
@@ -196,6 +197,7 @@ public:
 	FOnAssetPathChanged& GetOnAssetPathChanged() { return OnAssetPathChanged; }
 	FOnContentBrowserSettingChanged& GetOnContentBrowserSettingChanged() { return OnContentBrowserSettingChanged; }
 	FOnDeleteFolders& GetOnDeleteFolders() { return OnDeleteFolders; }
+	FOnContentBrowserCanShowSetAssetAccessMenu& GetOnContentBrowserCanShowSetAssetAccessMenu() { return OnContentBrowserCanShowSetAssetAccessMenu; }
 
 	/** Override list of paths to select by default */
 	FDefaultSelectedPathsDelegate& GetDefaultSelectedPathsDelegate() { return DefaultSelectedPathsDelegate; }
@@ -207,22 +209,17 @@ public:
 
 	static const FName NumberOfRecentAssetsName;
 
-	void AddDynamicTagAssetClass(const FName& InName) 
-	{
-		AssetClassesRequiringDynamicTags.AddUnique(InName);
-	}
-
-
-	void RemoveDynamicTagAssetClass(const FName& InName)
-	{
-		AssetClassesRequiringDynamicTags.Remove(InName);
-	}
-		
-	bool IsDynamicTagAssetClass(const FName& InName)
-	{
-		return AssetClassesRequiringDynamicTags.Contains(InName);
-	}
+	CONTENTBROWSER_API void RegisterDynamicTagAssetClass(const FTopLevelAssetPath& InClassPathName);
+	CONTENTBROWSER_API void UnregisterDynamicTagAssetClass(const FTopLevelAssetPath& InClassPathName);
+	CONTENTBROWSER_API bool IsDynamicTagAssetClass(const FTopLevelAssetPath& InClassPathName) const;
 	
+	UE_DEPRECATED(5.8, "Use the new version of this function, which uses a FTopLevelAssetPath")
+	void AddDynamicTagAssetClass(const FName& InName) {}
+	UE_DEPRECATED(5.8, "Use the new version of this function, which uses a FTopLevelAssetPath")
+	void RemoveDynamicTagAssetClass(const FName& InName) {}
+	UE_DEPRECATED(5.8, "Use the new version of this function, which uses a FTopLevelAssetPath")
+	bool IsDynamicTagAssetClass(const FName& InName) { return false; }
+
 	FOnSetFolderColor& GetOnSetFolderColor()
 	{
 		return OnSetFolderColor;
@@ -242,6 +239,22 @@ public:
 	CONTENTBROWSER_API void UnregisterWizard(const FName WizardIdentifier);
 	CONTENTBROWSER_API const TArray<FWizard>& GetWizards() const;
 
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.8, "Asset Search Override is experimental.")
+	CONTENTBROWSER_API bool RegisterAssetSearchOverride(TUniquePtr<UE::Editor::ContentBrowser::Extension::IAssetSearchOverride>&& InOverride);
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.8, "Asset Search Override is experimental.")
+	CONTENTBROWSER_API void UnregisterAssetSearchOverride();
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.8, "Asset Search Override is experimental.")
+	CONTENTBROWSER_API UE::Editor::ContentBrowser::Extension::IAssetSearchOverride* GetActiveAssetSearchOverride() const;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 private:
 	TArray<FWizard> Wizards;
 	
@@ -249,7 +262,7 @@ private:
 	void ContentBrowserSettingChanged(FName InName);
 	
 	/** List of asset classes whose tags are dynamic and therefore we should union all asset's tags rather than grabbing the first available. */
-	TArray<FName> AssetClassesRequiringDynamicTags;
+	TArray<FTopLevelAssetPath> AssetClassesRequiringDynamicTags;
 
 	/** Called when a custom folder color is set on a folder */
 	FOnSetFolderColor OnSetFolderColor;
@@ -295,4 +308,10 @@ private:
 
 	/** Extension used to provide a custom view to the Content Browser */
 	FCreateViewExtender ContentBrowserViewExtender;
+
+	/** The currently active asset search override, if any. Only one may be registered at a time. */
+	TUniquePtr<UE::Editor::ContentBrowser::Extension::IAssetSearchOverride> ActiveAssetSearchOverride = nullptr;
+
+	/** Override to selectively hide menu entries for viewing and setting asset as Public/Private */
+	FOnContentBrowserCanShowSetAssetAccessMenu OnContentBrowserCanShowSetAssetAccessMenu;
 };

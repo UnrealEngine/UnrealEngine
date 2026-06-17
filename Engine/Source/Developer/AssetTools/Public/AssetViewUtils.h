@@ -104,6 +104,14 @@ namespace AssetViewUtils
 
 	/** Attempts to delete the specified folders and all assets inside them. Returns true if the operation succeeded. */
 	ASSETTOOLS_API bool DeleteFolders(const TArray<FString>& PathsToDelete);
+	
+	/** Attempts to delete the specified folders and all assets inside them. Returns true if the operation succeeded. */
+	struct FDeleteFolderParameters
+	{
+		TArray<FString> PathsToDelete;
+		bool bShowConfirmationBeforeLoadingAssets = true;
+	};
+	ASSETTOOLS_API bool DeleteFolders(const FDeleteFolderParameters& InOptions);
 
 	/** Gets an array of assets inside the specified folders */
 	ASSETTOOLS_API void GetAssetsInPaths(const TArray<FString>& InPaths, TArray<FAssetData>& OutAssetDataList);
@@ -282,6 +290,7 @@ namespace AssetViewUtils
 
 	/** Called when a sync from AssetViewUtils starts */
 	DECLARE_MULTICAST_DELEGATE(FOnSyncStart);
+	UE_DEPRECATED(5.8, "This is no longer supported")
 	ASSETTOOLS_API FOnSyncStart& OnSyncStart();
 
 	/** 
@@ -290,5 +299,6 @@ namespace AssetViewUtils
 	 * If Files is nullptr, assume any file might have been changed by the sync.
 	 */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSyncFinish, bool /*bSucceeded*/, const TArray<FString>* /*Files*/);
+	UE_DEPRECATED(5.8, "This is no longer supported")
 	ASSETTOOLS_API FOnSyncFinish& OnSyncFinish();
 }

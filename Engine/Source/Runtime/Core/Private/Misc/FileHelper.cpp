@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/FileHelper.h"
+
+#include "Async/AsyncFileHandle.h"
 #include "AutoRTFM.h"
 #include "Containers/StringConv.h"
 #include "Logging/LogMacros.h"
 #include "CoreGlobals.h"
 #include "HAL/PlatformMath.h"
+#include "Math/NumericLimits.h"
 #include "Memory/MemoryView.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/ByteSwap.h"
@@ -18,6 +21,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/SecureHash.h"
 #include "HAL/FileManagerGeneric.h"
+#include "Tasks/Pipe.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 
@@ -45,7 +49,7 @@ bool FFileHelper::LoadFileToArray( TArray<uint8>& Result, const TCHAR* Filename,
 	{
 		if (!(Flags & FILEREAD_Silent))
 		{
-			UE_LOG(LogStreaming,Warning,TEXT("Failed to read file '%s' error."),Filename);
+			UE_LOGF(LogStreaming,Warning,"Failed to read file '%ls' error.",Filename);
 		}
 		return false;
 	}
@@ -54,7 +58,7 @@ bool FFileHelper::LoadFileToArray( TArray<uint8>& Result, const TCHAR* Filename,
 	{
 		if (!(Flags & FILEREAD_Silent))
 		{
-			UE_LOG(LogStreaming,Error,TEXT("File '%s' is too large for 32-bit reader (%lld), use TArray64."),Filename,TotalSize64);
+			UE_LOGF(LogStreaming,Error,"File '%ls' is too large for 32-bit reader (%lld), use TArray64.",Filename,TotalSize64);
 		}
 		return false;
 	}
@@ -81,7 +85,7 @@ bool FFileHelper::LoadFileToArray(TArray64<uint8>& Result, const TCHAR* Filename
 	{
 		if (!(Flags & FILEREAD_Silent))
 		{
-			UE_LOG(LogStreaming, Warning, TEXT("Failed to read file '%s' error."), Filename);
+			UE_LOGF(LogStreaming, Warning, "Failed to read file '%ls' error.", Filename);
 		}
 		return false;
 	}
@@ -145,7 +149,6 @@ void FFileHelper::BufferToString( FString& Result, const uint8* Buffer, int32 Si
 	TArray<TCHAR, FString::AllocatorType>& ResultArray = Result.GetCharArray();
 	ResultArray.Empty();
 
-	bool bIsUnicode = false;
 	if( Size >= 2 && !( Size & 1 ) && Buffer[0] == 0xff && Buffer[1] == 0xfe )
 	{
 		// Unicode Intel byte order. Less 1 for the FFFE header, additional 1 for null terminator.
@@ -154,7 +157,6 @@ void FFileHelper::BufferToString( FString& Result, const uint8* Buffer, int32 Si
 		{
 			ResultArray[ i ] = CharCast<TCHAR>( (UCS2CHAR)(( uint16 )Buffer[i * 2 + 2] + ( uint16 )Buffer[i * 2 + 3] * 256) );
 		}
-		bIsUnicode = true;
 	}
 	else if( Size >= 2 && !( Size & 1 ) && Buffer[0] == 0xfe && Buffer[1] == 0xff )
 	{
@@ -164,7 +166,6 @@ void FFileHelper::BufferToString( FString& Result, const uint8* Buffer, int32 Si
 		{
 			ResultArray[ i ] = CharCast<TCHAR>( (UCS2CHAR)(( uint16 )Buffer[i * 2 + 3] + ( uint16 )Buffer[i * 2 + 2] * 256) );
 		}
-		bIsUnicode = true;
 	}
 	else
 	{
@@ -190,12 +191,6 @@ void FFileHelper::BufferToString( FString& Result, const uint8* Buffer, int32 Si
 	{
 		// Else ensure null terminator is present
 		ResultArray.Last() = TCHAR('\0');
-
-		if (bIsUnicode)
-		{
-			// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-			StringConv::InlineCombineSurrogates(Result);
-		}
 	}
 }
 
@@ -212,7 +207,7 @@ bool FFileHelper::LoadFileToString(FString& Result, FArchive& Reader, EHashOptio
 
 	if (Reader.Tell() != 0)
 	{
-		UE_LOG(LogStreaming, Warning, TEXT("Archive '%s' has already been read from."), *Reader.GetArchiveName());
+		UE_LOGF(LogStreaming, Warning, "Archive '%ls' has already been read from.", *Reader.GetArchiveName());
 		return false;
 	}
 
@@ -282,12 +277,12 @@ bool FFileHelper::LoadFileToString(FString& Result, IPlatformFile* PlatformFile,
 			{
 				if (ReadFlags & FILEREAD_NoFail)
 				{
-					UE_LOG(LogStreaming, Fatal, TEXT("Failed to read file: %s"), Filename);
+					UE_LOGF(LogStreaming, Fatal, "Failed to read file: %ls", Filename);
 				}
 
 				if (!(ReadFlags & FILEREAD_Silent))
 				{
-					UE_LOG(LogStreaming, Warning, TEXT("Failed to read file '%s' error."), Filename);
+					UE_LOGF(LogStreaming, Warning, "Failed to read file '%ls' error.", Filename);
 				}
 			}
 
@@ -299,15 +294,132 @@ bool FFileHelper::LoadFileToString(FString& Result, IPlatformFile* PlatformFile,
 	return bSuccess;
 }
 
+namespace UE::Core::Private
+{
+static UE::Tasks::FPipe CloseHandlePipe(TEXT("CloseFileHandlesAndRequests"));
+}
+
+UE::Tasks::TTask<TValueOrError<FString, FFileSystemError>> FFileHelper::LoadFileToStringAsync(const TCHAR* Filename, FLoadFileAsyncOptions Options)
+{
+	IPlatformFile& PlatformFile = Options.OverridePlatformFile ? *Options.OverridePlatformFile : FPlatformFileManager::Get().GetPlatformFile();
+	FFileOpenAsyncResult Result = PlatformFile.OpenAsyncRead(Filename, IPlatformFile::EOpenReadFlags::None);
+	if (Result.HasError())
+	{
+		return UE::Tasks::MakeCompletedTask<TValueOrError<FString, FFileSystemError>>(MakeError(Result.StealError()));
+	}
+
+	// Requests must be deleted before the handle, and cannot be deleted in their own callbacks
+	struct FState
+	{
+		TUniquePtr<IAsyncReadFileHandle> Handle;
+		// The size and data requests must be deleted after their callback has finished executing
+		// The callbacks may nest in the callstack if ReadRequest returns instantly with cached data so the SizeRequest cannot be deleted in the read callback.
+		TUniquePtr<IAsyncReadRequest> SizeRequest;
+		TUniquePtr<IAsyncReadRequest> DataRequest;
+		UE::Tasks::FTaskEvent DataEvent{TEXT("LoadFileToStringAsync_DataEvent")};
+		int64 Size = 0;
+		TUniquePtr<uint8[]> Data;
+		FString HashFilename;
+		EAsyncIOPriorityAndFlags PriorityAndFlags;
+		EHashOptions VerifyFlags;
+	};
+	TSharedPtr<FState> State = MakeShared<FState>(FState
+	{
+		.Handle = Result.StealValue(),
+		.HashFilename = EnumHasAnyFlags(Options.VerifyFlags, EHashOptions::EnableVerify) ? FString(Filename) : FString(),
+		.PriorityAndFlags = Options.PriorityAndFlags,
+		.VerifyFlags = Options.VerifyFlags
+	});
+
+	// Note that callbacks are passed by ptr because they are optional.
+	// The API doesn't require the supplied pointer to live past the function call, just that the copy remain safely callable.
+	TFunction<void(bool, IAsyncReadRequest*)> SizeCallback = [State](bool bCancelled, IAsyncReadRequest* Request) mutable
+	{
+		State->SizeRequest.Reset(Request);
+		State->Size = Request->GetSizeResults();
+		if (State->Size <= 0 || State->Size > (int64)MAX_int32) // Result is -1 on cancellation or error
+		{
+			// Trigger final task without reading
+			State->DataEvent.Trigger();
+			return;
+		}
+		TFunction<void(bool, IAsyncReadRequest*)> ReadCallback = [State](bool bCancelled, IAsyncReadRequest* Request) mutable
+		{
+			State->DataRequest.Reset(Request);
+			State->DataEvent.Trigger();
+		};
+		State->Data = MakeUnique<uint8[]>(State->Size);
+		State->Handle->ReadRequest(0, State->Size, State->PriorityAndFlags, &ReadCallback, State->Data.Get());
+	};
+	State->Handle->SizeRequest(&SizeCallback);
+	
+	if (EnumHasAnyFlags(Options.VerifyFlags, EHashOptions::EnableVerify))
+	{
+		State->HashFilename = Filename;
+	}
+
+	return UE::Tasks::Launch(TEXT("LoadFileToStringAsync"), [State]() -> TValueOrError<FString, FFileSystemError>
+		{
+			// The start of this task can race with the IAsyncReadRequest code which calls the callback for us so that the completion flag is not properly set yet
+			// Possibly overkill, but if the handles can't be released immediately, let a task do it
+			// Put these tasks into a pipe so that an uncooperative API can only block a single worker
+			// The file handle also shouldn't be closed until the requests are deleted
+			UE::Core::Private::CloseHandlePipe.Launch(TEXT("DeleteReadRequests"), 
+				[SizeRequest=MoveTemp(State->SizeRequest),DataRequest=MoveTemp(State->DataRequest),Handle=MoveTemp(State->Handle)]() mutable
+				{
+					SizeRequest->EnsureCompletion();
+					SizeRequest.Reset();
+					if (DataRequest)
+					{
+						DataRequest->EnsureCompletion();
+						DataRequest.Reset();
+					}
+					Handle.Reset();
+				});
+
+			if (State->Size < 0)
+			{
+				// Async read handle doesn't provide detailed errors at this point
+				return MakeError(FFileSystemError(TEXT("Unknown error")));
+			}
+			else if (State->Size == 0)
+			{
+				return MakeValue(FString());
+			}
+			else if (State->Size > (int64)MAX_int32)
+			{
+				return MakeError(FFileSystemError(FString::Printf(TEXT("File too large (%lld) for FString"), State->Size)));
+			}
+
+			FString String;
+			if (State->Data.IsValid())
+			{
+				FFileHelper::BufferToString(String, State->Data.Get(), (int32)State->Size);
+			}
+
+			// Handle SHA verification of the file.
+			if (EnumHasAnyFlags(State->VerifyFlags, EHashOptions::EnableVerify) 
+			&& (EnumHasAnyFlags(State->VerifyFlags, EHashOptions::ErrorMissingHash) || FSHA1::GetFileSHAHash(*State->HashFilename, nullptr)))
+			{
+				// Buffer will be freed after async verification is finished
+				FBufferReaderWithSHA Ar(
+					(void*)State->Data.Release(),
+					State->Size, 
+					/* free buffer on close */ true, 
+					*State->HashFilename, 
+					/* bIsPersistent */ false, 
+					/* bIsUnfoundHashAnError */ true);
+			}
+
+			return MakeValue(MoveTemp(String));
+		},
+		UE::Tasks::Prerequisites(State->DataEvent)
+	);
+}
+
 bool FFileHelper::LoadFileToStringArray( TArray<FString>& Result, const TCHAR* Filename )
 {
 	return LoadFileToStringArrayWithPredicate(Result, Filename, [](const FString&) { return true;  });
-}
-
-// DEPRECATED
-bool FFileHelper::LoadFileToStringArray(TArray<FString>& Result, const TCHAR* Filename, EHashOptions VerifyFlags)
-{
-	return LoadFileToStringArray(Result, Filename);
 }
 
 bool FFileHelper::LoadFileToStringArrayWithPredicate(TArray<FString>& Result, const TCHAR* Filename, TFunctionRef<bool(const FString&)> Predicate)
@@ -329,7 +441,7 @@ bool FFileHelper::LoadFileToStringArrayWithPredicate(TArray<FString>& Result, co
 		// make sure we can use 32-bit algorithm
 		if (RawBuffer.Num() > MAX_int32)
 		{
-			UE_LOG(LogStreaming, Error, TEXT("A widechar format file used in LoadFileToStringArray[WithPredicate], but it's too large to be processed. File: %s"), Filename);
+			UE_LOGF(LogStreaming, Error, "A widechar format file used in LoadFileToStringArray[WithPredicate], but it's too large to be processed. File: %ls", Filename);
 			return false;
 		}
 
@@ -376,7 +488,7 @@ bool FFileHelper::LoadFileToStringArrayWithPredicate(TArray<FString>& Result, co
 
 		if (Pos - LineStart > MAX_int32)
 		{
-			UE_LOG(LogStreaming, Error, TEXT("Single line too long found in LoadFileToStringArrayWithPredicate, File: %s"), Filename);
+			UE_LOGF(LogStreaming, Error, "Single line too long found in LoadFileToStringArrayWithPredicate, File: %ls", Filename);
 			return false;
 		}
 
@@ -401,12 +513,6 @@ bool FFileHelper::LoadFileToStringArrayWithPredicate(TArray<FString>& Result, co
 	}
 
 	return true;
-}
-
-// DEPRECATED
-bool FFileHelper::LoadFileToStringArrayWithPredicate(TArray<FString>& Result, const TCHAR* Filename, TFunctionRef<bool(const FString&)> Predicate, EHashOptions VerifyFlags)
-{
-	return LoadFileToStringArrayWithPredicate(Result, Filename, Predicate);
 }
 
 namespace UE::FileHelper::Private
@@ -672,7 +778,7 @@ bool FFileHelper::SaveStringToFile( FStringView String, const TCHAR* Filename,  
 	TUniquePtr<FArchive> Ar = TUniquePtr<FArchive>( FileManager->CreateFileWriter( Filename, WriteFlags ) );
 	if (!Ar)
 	{
-		//UE_LOG(LogStreaming, Warning, TEXT("SaveStringToFile: Failed to open writer. File:%s"), Filename);
+		//UE_LOGF(LogStreaming, Warning, "SaveStringToFile: Failed to open writer. File:%ls", Filename);
 		return false;
 	}
 
@@ -713,11 +819,11 @@ bool FFileHelper::SaveStringToFile( FStringView String, const TCHAR* Filename,  
 
 	if (Ar->IsError())
 	{
-		UE_LOG(LogStreaming, Warning, TEXT("SaveStringToFile: Ar->IsError() == true. File:%s"), Filename);
+		UE_LOGF(LogStreaming, Warning, "SaveStringToFile: Ar->IsError() == true. File:%ls", Filename);
 	}
 	if (Ar->IsCriticalError())
 	{
-		UE_LOG(LogStreaming, Warning, TEXT("SaveStringToFile: Ar->IsCriticalError() == true. File:%s"), Filename);
+		UE_LOGF(LogStreaming, Warning, "SaveStringToFile: Ar->IsCriticalError() == true. File:%ls", Filename);
 	}
 	return !Ar->IsError() && !Ar->IsCriticalError();
 }
@@ -810,39 +916,6 @@ void FFileHelper::GenerateDateTimeBasedBitmapFilename(const FString& Pattern, co
 
 	OutFilename = FString::Printf(TEXT("%s_%s.%s"), *Pattern, *FDateTime::Now().ToString(), *Extension);
 }
-
-/**
- * Saves a 24Bit BMP file to disk
- * 
- * @param Pattern filename with path, must not be 0, if with "bmp" extension (e.g. "out.bmp") the filename stays like this, if without (e.g. "out") automatic index numbers are addended (e.g. "out00002.bmp")
- * @param DataWidth - Width of the bitmap supplied in Data >0
- * @param DataHeight - Height of the bitmap supplied in Data >0
- * @param Data must not be 0
- * @param SubRectangle optional, specifies a sub-rectangle of the source image to save out. If NULL, the whole bitmap is saved
- * @param FileManager must not be 0
- * @param OutFilename optional, if specified filename will be output
- * @param ChannelMask optional, specifies a specific channel to write out (will be written out to all channels gray scale).
- *
- * @return true if success
- */
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FFileHelper::CreateBitmap(const TCHAR* Pattern, int32 SourceWidth, int32 SourceHeight, const FColor* Data, FIntRect* SubRectangle, IFileManager* FileManager /*= &IFileManager::Get()*/, FString* OutFilename /*= NULL*/, bool bInWriteAlpha /*= false*/, EChannelMask ChannelMask /*= All */)
-{
-	EColorChannel ColorChannel = EColorChannel::All;
-	if (ChannelMask != EChannelMask::All)
-	{
-		switch (ChannelMask)
-		{
-		case EChannelMask::R:	ColorChannel = EColorChannel::R;	break;
-		case EChannelMask::G:	ColorChannel = EColorChannel::G;	break;
-		case EChannelMask::B:	ColorChannel = EColorChannel::B;	break;
-		case EChannelMask::A:	ColorChannel = EColorChannel::A;	break;
-		}
-	}
-
-	return CreateBitmap(Pattern, SourceWidth, SourceHeight, Data, SubRectangle, FileManager, OutFilename, bInWriteAlpha, ColorChannel);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FFileHelper::CreateBitmap( const TCHAR* Pattern, int32 SourceWidth, int32 SourceHeight, const FColor* Data, FIntRect* SubRectangle, IFileManager* FileManager, FString* OutFilename, bool bInWriteAlpha, EColorChannel ColorChannel)
 {
@@ -1124,7 +1197,7 @@ bool FFileHelper::LoadANSITextFileToStrings(const TCHAR* InFilename, IFileManage
 	}
 	else
 	{
-		UE_LOG(LogStreaming, Warning, TEXT("Failed to open ANSI TEXT file %s"), InFilename);
+		UE_LOGF(LogStreaming, Warning, "Failed to open ANSI TEXT file %ls", InFilename);
 		return false;
 	}
 }
@@ -1265,7 +1338,7 @@ void FMaintenance::DeleteOldLogs()
 
 				if (IFileManager::Get().GetFileAgeSeconds(*FilePath) > MaxFileAgeSeconds)
 				{
-					UE_LOG(LogStreaming, Log, TEXT("Deleting old log file %s"), *FilePath);
+					UE_LOGF(LogStreaming, Log, "Deleting old log file %ls", *FilePath);
 					IFileManager::Get().Delete(*FilePath);
 					FilePaths.RemoveAt(PathIndex);
 				}

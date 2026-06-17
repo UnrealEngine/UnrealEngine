@@ -4,10 +4,12 @@
 
 #include "HAL/Platform.h"
 #include "Engine/NetDriver.h"
+#include "UObject/UObjectIterator.h"
 
 #include "Containers/Array.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Tests/EnsureScope.h"
 
 class IConsoleVariable;
 class UGameInstance;
@@ -16,10 +18,26 @@ class UObjectReplicationBridge;
 
 struct FGameInstancePIEParameters;
 
-#if WITH_EDITOR
-
 namespace UE::Net
 {
+
+/**
+ * Temporarily overrides network emulation settings for a specific NetDriver while in scope.
+ * Only works when DO_ENABLE_NET_TEST is true.
+ */
+class [[nodiscard]] FScopedNetEmulationOverride
+{
+public:
+	ENGINE_API FScopedNetEmulationOverride(UNetDriver* InNetDriver, const FPacketSimulationSettings& InSettings);
+	ENGINE_API ~FScopedNetEmulationOverride();
+
+private:
+	TWeakObjectPtr<UNetDriver> WeakNetDriver;
+	FPacketSimulationSettings SavedSettings;
+};
+
+
+#if WITH_EDITOR
 
 template<class T>
 int32 NumActors(UWorld* World)
@@ -27,6 +45,21 @@ int32 NumActors(UWorld* World)
 	TArray<AActor*> Actors;
 	UGameplayStatics::GetAllActorsOfClass(Cast<UObject>(World), T::StaticClass(), Actors);
 	return Actors.Num();
+}
+
+template<class T>
+int32 NumObjects(UWorld* World)
+{
+	int32 Count = 0;
+	for (TObjectIterator<T> It; It; ++It)
+	{
+		if (IsValid(*It) && It->GetWorld() == World)
+		{
+			Count++;
+		}
+	}
+
+	return Count;
 }
 
 /*
@@ -85,6 +118,11 @@ private:
 	FScopedCVarOverrideInt RepGraphBandwidthThrottlingDisabled;
 	FScopedCVarOverrideInt RandomNetUpdateDelayDisabled;
 	FScopedCVarOverrideInt GameplayDebuggerDisabled;
+#if WITH_EDITOR
+	FScopedCVarOverrideInt ClientsShareAudioDevice;
+#endif
+
+	FDelegateHandle NetDriverCreatedHandle;
 };
 
 /**
@@ -110,6 +148,37 @@ private:
 	bool OldGIsPlayInEditorWorld = false;
 };
 
+/** 
+ * Scope used when a test is expected to trigger an ensure. 
+ * Prevents the ensure from triggering a DEBUG_BREAK when running with a debugger attached.
+ */
+
+class FNetTestEnsureScope : public FEnsureScope
+{
+public:
+#if !UE_BUILD_SHIPPING
+	FNetTestEnsureScope()	
+		: FEnsureScope()
+		, bIgnoreDebugger(GIgnoreDebugger)
+	{
+		GIgnoreDebugger = true;
+	}
+
+	~FNetTestEnsureScope()
+	{
+		GIgnoreDebugger = bIgnoreDebugger;
+	}
+
+private:
+	bool bIgnoreDebugger;
+#else
+public:
+	FNetTestEnsureScope() = default;
+	~FNetTestEnsureScope() = default;
+#endif //!UE_BUILD_SHIPPING
+};
+
+
 /**
  * Properly scoped/RAII wrapper around a GameInstance/WorldContext/World that makes it easier to write tests
  * involving full UWorld functionality within the scope of one function.
@@ -128,9 +197,19 @@ public:
 	FTestWorldInstance(const FTestWorldInstance&) = delete;
 	FTestWorldInstance& operator=(const FTestWorldInstance&) = delete;
 
-	explicit FTestWorldInstance(bool bDelayedInit) : GameInstance(nullptr) {}
+	explicit FTestWorldInstance(bool bDelayedInit)
+	{
+		// GameInstance will be created manually later
+	}
 	
-	ENGINE_API FTestWorldInstance(FTestWorldInstance&& Other);
+	FTestWorldInstance(FTestWorldInstance&& Other)	
+		: GameInstance(Other.GameInstance)
+		, bIsLoaded(Other.bIsLoaded)
+	{
+		Other.GameInstance = nullptr;
+		Other.bIsLoaded = false;
+	}
+
 	ENGINE_API FTestWorldInstance& operator=(FTestWorldInstance&& Other);
 
 	ENGINE_API FWorldContext* GetWorldContext() const;	
@@ -140,12 +219,18 @@ public:
 	ENGINE_API UWorld* GetWorld() const;
 	ENGINE_API UNetDriver* GetNetDriver() const;
 
-	ENGINE_API int32 GetPort();
+	ENGINE_API int32 GetPort() const;
 
 	ENGINE_API void Tick(float DeltaSeconds = 0.0166f);
 
 	ENGINE_API void LoadStreamingLevel(FName LevelName);
 	ENGINE_API void UnloadStreamingLevel(FName LevelName);
+
+	/** Returns true if the world was correctly loaded and ready to play. */
+	bool IsLoaded() const
+	{
+		return bIsLoaded;
+	}
 
 public:
 
@@ -165,6 +250,7 @@ public:
 public:
 
 	UGameInstance* GameInstance = nullptr;
+	bool bIsLoaded = false;
 
 private:
 	explicit FTestWorldInstance(const FGameInstancePIEParameters& InstanceParams);
@@ -197,6 +283,9 @@ struct FTestWorlds
 
 	ENGINE_API ~FTestWorlds();
 
+	ENGINE_API void SetDescription(const FString& Description);
+	FString GetDescription() const { return Description; }
+
 	ENGINE_API void SetTickInSeconds(float TickInSeconds);
 	float GetTickDeltaSeconds() const { return TickDeltaSeconds; }
 	
@@ -205,6 +294,12 @@ struct FTestWorlds
 
 	/** Create a new client and connect it to the server. Returns the ClientID of the new client or INDEX_NONE if it failed to connect. */
 	ENGINE_API int32 ConnectNewClient();
+
+	/** Returns the ClientId associated with the passed world or INDEX_NONE if it's not a known client world. */
+	ENGINE_API int32 FindClientIdFromWorld(const UWorld* ClientWorld) const;
+
+	/** Returns the world context data for an existing client. */
+	ENGINE_API FTestWorldInstance::FContext GetClientContext(int32 ClientId) const;
 
 	/** Ticks all server & client worlds NumTick times synchronously. */
 	ENGINE_API void TickAll(int32 NumTicks=1);
@@ -226,32 +321,42 @@ struct FTestWorlds
 	template<class PredicateT>
 	bool TickAllUntil(const PredicateT& Predicate, float DeltaSeconds = 0.0166f, int32 MaxTicks = 60);
 
+	/**
+	 * Ticks all server & client worlds until Predicate returns true, or MaxTicks is reached using the default Delta
+	 * Returns true if Predicate did, false if it didn't within MaxTicks.
+	 */
+	template<class PredicateT>
+	bool TickUntil(const PredicateT& Predicate, int32 MaxTicks = 60);
+
 	/** Ticks all server & client worlds until the passed in client world has a valid client PlayerController. */
 	ENGINE_API bool WaitForClientConnect(FTestWorldInstance& Client);
 
 	/** Return the Server's player state corresponding to a specific client */
 	ENGINE_API APlayerController* GetServerPlayerControllerOfClient(uint32 ClientIndex);
 
+	/** Move a client's PlayerController to a location on the server */
+	ENGINE_API void MovePlayerToLocation(uint32 ClientIndex, const FVector& Location);
+
 	/**
 	 * Find the remote instance of a replicated object and ensures if it can't find it
 	 * @param ServerObject The server object that you want the remote version of.
-	 * @param ClientIndex The client you want a remote instance of
+	 * @param ClientIndex The client you want a remote instance of. If not set the function will use the first client available.
 	 * @return Return the remote (client) instance of the same object if it exists.
 	 */
-	ENGINE_API UObject* FindReplicatedObjectOnClient(UObject* ServerObject, uint32 ClientIndex) const;
+	ENGINE_API UObject* FindReplicatedObjectOnClient(UObject* ServerObject, uint32 ClientIndex = UINT32_MAX) const;
 
 	template<typename T>
-	T* FindReplicatedObjectOnClient(UObject* ServerObject, uint32 ClientIndex) const
+	T* FindReplicatedObjectOnClient(T* ServerObject, uint32 ClientIndex = UINT32_MAX) const
 	{
-		return Cast<T>(FindReplicatedObjectOnClient(ServerObject, ClientIndex));
+		return Cast<T>(FindReplicatedObjectOnClient(Cast<UObject>(ServerObject), ClientIndex));
 	}
 
 	/**
 	 * Returns if the remote instance of a replicated object exists on the client or not.
 	 * @param ServerObject The server object you want to see if it is replicated
-	 * @param ClientIndex The client you want to test on
+	 * @param ClientIndex The client you want to test on. If not set the function will use the first client available.
 	 */
-	ENGINE_API bool DoesReplicatedObjectExistOnClient(UObject* ServerObject, uint32 ClientIndex) const;
+	ENGINE_API bool DoesReplicatedObjectExistOnClient(UObject* ServerObject, uint32 ClientIndex = UINT32_MAX) const;
 
 	/**
 	 * Returns if the object is registered for replication on the server.
@@ -277,13 +382,6 @@ public:
 
 private:
 
-	void InitDelegates();
-
-	void OnNetDriverCreated(UWorld* InWorld, UNetDriver* InNetDriver);
-	FDelegateHandle NetDriverCreatedHandle;
-
-private:
-
 	float TickDeltaSeconds = 0.0166f;
 
 	// Sets up important settings for the networking system to run optimally
@@ -291,6 +389,9 @@ private:
 
 	// Restore GWorld and other PIE settings
 	FScopedNetTestPIERestoration PIERestoration;
+
+	// Testworld description.
+	FString Description;
 };
 
 //------------------------------------------------------------------------
@@ -320,9 +421,29 @@ inline bool FTestWorlds::TickAllUntil(const PredicateT& Predicate, float DeltaSe
 	return bPredicateResult;
 }
 
+template<class PredicateT>
+inline bool FTestWorlds::TickUntil(const PredicateT& Predicate, int32 MaxTicks)
+{
+	PreTickAllDelegate.Broadcast();
+
+	int32 TickCount = 0;
+	bool bPredicateResult = Predicate();
+
+	while (!bPredicateResult && TickCount < MaxTicks)
+	{
+		TickServer();
+		TickClients();
+		TickCount++;
+		GFrameCounter++;
+		bPredicateResult = Predicate();
+	}
+
+	return bPredicateResult;
+}
+
 ENGINE_API bool IsClientConnected(FTestWorldInstance& Instance);
 ENGINE_API bool IsServerConnected(FTestWorldInstance& Instance);
 
-} // end namespace UE::Net
-
 #endif //WITH_EDITOR
+
+} // end namespace UE::Net

@@ -230,7 +230,7 @@ namespace EpicGames.Serialization
 		/// Convert a hash to a binary attachment 
 		/// </summary>
 		/// <param name="hash">The attachment to convert</param>
-		public static implicit operator CbBinaryAttachment(IoHash hash) => new CbBinaryAttachment(hash);
+		public static implicit operator CbBinaryAttachment(IoHash hash) => new(hash);
 
 		/// <summary>
 		/// Use a binary attachment as a hash
@@ -245,7 +245,7 @@ namespace EpicGames.Serialization
 	sealed class CbBinaryAttachmentJsonConverter : JsonConverter<CbBinaryAttachment>
 	{
 		/// <inheritdoc/>
-		public override CbBinaryAttachment Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => IoHash.Parse(reader.ValueSpan);
+		public override CbBinaryAttachment Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => IoHash.Parse(reader.GetUtf8String());
 
 		/// <inheritdoc/>
 		public override void Write(Utf8JsonWriter writer, CbBinaryAttachment value, JsonSerializerOptions options) => writer.WriteStringValue(value.Hash.ToUtf8String().Span);
@@ -304,7 +304,7 @@ namespace EpicGames.Serialization
 		/// Use an object attachment as a hash
 		/// </summary>
 		/// <param name="hash">The attachment to convert</param>
-		public static implicit operator CbObjectAttachment(IoHash hash) => new CbObjectAttachment(hash);
+		public static implicit operator CbObjectAttachment(IoHash hash) => new(hash);
 
 		/// <summary>
 		/// Use an object attachment as a hash
@@ -319,7 +319,7 @@ namespace EpicGames.Serialization
 	sealed class CbObjectAttachmentJsonConverter : JsonConverter<CbObjectAttachment>
 	{
 		/// <inheritdoc/>
-		public override CbObjectAttachment Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => IoHash.Parse(reader.ValueSpan);
+		public override CbObjectAttachment Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => IoHash.Parse(reader.GetUtf8String());
 
 		/// <inheritdoc/>
 		public override void Write(Utf8JsonWriter writer, CbObjectAttachment value, JsonSerializerOptions options) => writer.WriteStringValue(value.Hash.ToUtf8String().Span);
@@ -768,7 +768,7 @@ namespace EpicGames.Serialization
 		/// <summary>
 		/// Returns the name of the field if it has a name, otherwise an empty view.
 		/// </summary>
-		public Utf8String Name => new Utf8String(Memory.Slice(_payloadOffset - _nameLen, _nameLen));
+		public Utf8String Name => new(Memory.Slice(_payloadOffset - _nameLen, _nameLen));
 
 		/// <summary>
 		/// Gets the value of this field
@@ -1318,7 +1318,7 @@ namespace EpicGames.Serialization
 				return defaultValue;
 			}
 		}
-		
+
 		/// <summary>
 		/// Access the field as a UUID. Returns a nil UUID on error.
 		/// </summary>
@@ -1387,7 +1387,7 @@ namespace EpicGames.Serialization
 		/// </summary>
 		/// <param name="defaultValue"></param>
 		/// <returns></returns>
-		public TimeSpan AsTimeSpan(TimeSpan defaultValue = default) => new TimeSpan(AsTimeSpanTicks(defaultValue.Ticks));
+		public TimeSpan AsTimeSpan(TimeSpan defaultValue = default) => new(AsTimeSpanTicks(defaultValue.Ticks));
 
 		/// <summary>
 		/// Access the field as a object id
@@ -1606,7 +1606,7 @@ namespace EpicGames.Serialization
 		/// <param name="name"></param>
 		/// <returns></returns>
 #pragma warning disable CA1043 // Use Integral Or String Argument For Indexers
-		public CbField this[CbFieldName name] => this.FirstOrDefault(field => field.Name == name.Text) ?? CbField.Empty;
+		public CbField this[CbFieldName name] => this.FirstOrDefault(field => field.Name == name.Text) ?? Empty;
 #pragma warning restore CA1043 // Use Integral Or String Argument For Indexers
 
 		/// <summary>
@@ -1930,7 +1930,7 @@ namespace EpicGames.Serialization
 					}
 					break;
 				default:
-					throw new NotImplementedException($"Unhandled type '{field.GetType().ToString()}' in cb-json converter");
+					throw new NotImplementedException($"Unhandled type '{field.GetType()}' in cb-json converter");
 			}
 		}
 	}
@@ -1943,7 +1943,7 @@ namespace EpicGames.Serialization
 		/// <inheritdoc/>
 		public override CbObject Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 
 			using JsonDocument doc = JsonDocument.ParseValue(ref reader);
 			CbJsonReader.ReadJsonField(doc.RootElement, null, writer);
@@ -2122,7 +2122,7 @@ namespace EpicGames.Serialization
 			// Always iterate over non-uniform ranges because we do not know if they contain an attachment.
 			if (CbFieldUtils.HasFieldType(Current.GetTypeWithFlags()))
 			{
-				for (CbFieldIterator it = new CbFieldIterator(this); it; ++it)
+				for (CbFieldIterator it = new(this); it; ++it)
 				{
 					if (CbFieldUtils.MayContainAttachments(it.Current.GetTypeWithFlags()))
 					{
@@ -2135,7 +2135,7 @@ namespace EpicGames.Serialization
 			{
 				if (CbFieldUtils.MayContainAttachments(Current.GetTypeWithFlags()))
 				{
-					for (CbFieldIterator it = new CbFieldIterator(this); it; ++it)
+					for (CbFieldIterator it = new(this); it; ++it)
 					{
 						it.Current.IterateAttachments(visitor);
 					}
@@ -2212,7 +2212,7 @@ namespace EpicGames.Serialization
 	class CbArrayDebugView(CbArray array)
 	{
 		[DebuggerBrowsable(DebuggerBrowsableState.RootHidden)]
-		public object?[] Value => array.Select(x => x.Value).ToArray();
+		public object?[] Value => [.. array.Select(x => x.Value)];
 	}
 
 	/// <summary>
@@ -2286,7 +2286,7 @@ namespace EpicGames.Serialization
 		/// </summary>
 		/// <param name="field"></param>
 		/// <returns></returns>
-		public static CbArray FromFieldNoCheck(CbField field) => new CbArray(field);
+		public static CbArray FromFieldNoCheck(CbField field) => new(field);
 
 		/// <summary>
 		/// Returns the size of the array in bytes if serialized by itself with no name.
@@ -2408,7 +2408,7 @@ namespace EpicGames.Serialization
 		}
 
 		[DebuggerBrowsable(DebuggerBrowsableState.RootHidden)]
-		public Property[] Properties => obj.Select(x => new Property { Name = x.Name.ToString(), Value = x.Value }).ToArray();
+		public Property[] Properties => [.. obj.Select(x => new Property { Name = x.Name.ToString(), Value = x.Value })];
 	}
 
 	/// <summary>
@@ -2426,7 +2426,7 @@ namespace EpicGames.Serialization
 		/// <summary>
 		/// Empty array constant
 		/// </summary>
-		public static CbObject Empty { get; } = CbObject.FromFieldNoCheck(new CbField(new byte[] { (byte)CbFieldType.Object, 0 }));
+		public static CbObject Empty { get; } = FromFieldNoCheck(new CbField(new byte[] { (byte)CbFieldType.Object, 0 }));
 
 		/// <summary>
 		/// The inner field object
@@ -2459,7 +2459,7 @@ namespace EpicGames.Serialization
 		/// <returns></returns>
 		public static CbObject Build(Action<CbWriter> build)
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginObject();
 			build(writer);
 			writer.EndObject();
@@ -2503,7 +2503,7 @@ namespace EpicGames.Serialization
 		/// </summary>
 		/// <param name="field"></param>
 		/// <returns></returns>
-		public static CbObject FromFieldNoCheck(CbField field) => new CbObject(field);
+		public static CbObject FromFieldNoCheck(CbField field) => new(field);
 
 		/// <summary>
 		/// Returns the size of the object in bytes if serialized by itself with no name.
@@ -2637,8 +2637,8 @@ namespace EpicGames.Serialization
 		/// <returns></returns>
 		public string ToJson()
 		{
-			ArrayBufferWriter<byte> buffer = new ArrayBufferWriter<byte>();
-			using (Utf8JsonWriter jsonWriter = new Utf8JsonWriter(buffer))
+			ArrayBufferWriter<byte> buffer = new();
+			using (Utf8JsonWriter jsonWriter = new(buffer))
 			{
 				ToJson(jsonWriter, JsonSerializerOptions.Default);
 			}
@@ -2659,7 +2659,6 @@ namespace EpicGames.Serialization
 			writer.WriteEndObject();
 		}
 
-		
 		/// <summary>
 		/// Write this object to JSON
 		/// </summary>
@@ -2740,18 +2739,18 @@ namespace EpicGames.Serialization
 		{
 			if (!StringUtils.TryParseHexString(text, out byte[]? bytes))
 			{
-				objectId = CbObjectId.Zero;
+				objectId = Zero;
 				return false;
 			}
 			if (bytes.Length != 12)
 			{
-				objectId = CbObjectId.Zero;
+				objectId = Zero;
 				return false;
 			}
 			objectId = new CbObjectId(bytes);
 			return true;
 		}
-		
+
 		/// <summary>
 		/// Generates a new object id
 		/// </summary>
@@ -2791,9 +2790,9 @@ namespace EpicGames.Serialization
 		/// <returns></returns>
 		public byte[] ToByteArray()
 		{
-			byte[] b = new byte[12];
-			CopyTo(b);
-			return b;
+			byte[] bytes = new byte[12];
+			CopyTo(bytes);
+			return bytes;
 		}
 
 		/// <summary>

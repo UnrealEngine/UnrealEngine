@@ -61,7 +61,7 @@ namespace EpicGames.Perforce.Managed
 			EncodeChildren(writeTree);
 
 			// Find the common base path for all items in this tree.
-			Dictionary<Utf8String, int> basePathToCount = new Dictionary<Utf8String, int>();
+			Dictionary<Utf8String, int> basePathToCount = [];
 			foreach ((Utf8String name, StreamFile file) in NameToFile)
 			{
 				AddBasePath(basePathToCount, file.Path, name);
@@ -146,7 +146,7 @@ namespace EpicGames.Perforce.Managed
 			for (int i = 0; i < pathFragments.Length - 1; i++)
 			{
 				string pathFragment = pathFragments[i];
-				Utf8String unescapedFragment = new Utf8String(PerforceUtils.UnescapePath(pathFragment));
+				Utf8String unescapedFragment = new(PerforceUtils.UnescapePath(pathFragment));
 
 				if (!currentStreamDirectory.NameToTreeBuilder.TryGetValue(unescapedFragment, out StreamTreeBuilder? nextStreamDirectory))
 				{
@@ -156,7 +156,7 @@ namespace EpicGames.Perforce.Managed
 				currentStreamDirectory = nextStreamDirectory;
 			}
 
-			Utf8String filename = new Utf8String(PerforceUtils.UnescapePath(pathFragments[^1])); // Last fragment is filename
+			Utf8String filename = new(PerforceUtils.UnescapePath(pathFragments[^1])); // Last fragment is filename
 			currentStreamDirectory.NameToFile[filename] = depotFile;
 		}
 	}

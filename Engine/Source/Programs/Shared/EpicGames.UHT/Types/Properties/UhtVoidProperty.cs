@@ -33,28 +33,22 @@ namespace EpicGames.UHT.Types
 		{
 		}
 
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		/// <summary>
+		/// Construct a type from the cache
+		/// </summary>
+		/// <param name="reader">Reader</param>
+		/// <param name="outer">Outer type</param>
+		public UhtVoidProperty(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
 		{
-			throw new NotImplementedException();
 		}
 
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		/// <summary>
+		/// Write the output type
+		/// </summary>
+		/// <param name="writer"></param>
+		public override void Write(UhtInputCacheWriter writer)
 		{
-			throw new NotImplementedException();
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
-		{
-			throw new NotImplementedException();
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
-		{
-			throw new NotImplementedException();
+			base.Write(writer);
 		}
 
 		/// <inheritdoc/>
@@ -85,7 +79,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "void", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? VoidProperty(UhtPropertyResolveArgs args)
+		private static UhtVoidProperty? VoidProperty(UhtPropertyResolveArgs args)
 		{
 			if (args.PropertySettings.PropertyCategory != UhtPropertyCategory.Return && !args.PropertySettings.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseCall))
 			{

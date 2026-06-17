@@ -14,7 +14,7 @@ public class UEOpenExr : ModuleRules
 
 		bool bDebug = (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT);
 
-		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "openexr-3.3.2");
+		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "openexr-3.4.3");
 
 		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include"));
 
@@ -30,7 +30,8 @@ public class UEOpenExr : ModuleRules
 			"OpenEXRUtil"
 		};
 
-		string LibPostfix = bDebug ? "-3_3_d" : "-3_3";
+		string DebugLibPostfix = bDebug ? "_d" : "";
+		string ExrLibPostfix = "-3_4" + DebugLibPostfix;
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
@@ -43,8 +44,11 @@ public class UEOpenExr : ModuleRules
 			foreach (string OpenEXRLibrary in OpenEXRLibraries)
 			{
 				PublicAdditionalLibraries.Add(
-					Path.Combine(LibDirectory, OpenEXRLibrary + LibPostfix + ".lib"));
+					Path.Combine(LibDirectory, OpenEXRLibrary + ExrLibPostfix + ".lib"));
 			}
+
+			PublicAdditionalLibraries.Add(
+				Path.Combine(LibDirectory, "openjph.0.24" + DebugLibPostfix + ".lib"));
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
@@ -56,8 +60,11 @@ public class UEOpenExr : ModuleRules
 			foreach (string OpenEXRLibrary in OpenEXRLibraries)
 			{
 				PublicAdditionalLibraries.Add(
-					Path.Combine(LibDirectory, "lib" + OpenEXRLibrary + LibPostfix + ".a"));
+					Path.Combine(LibDirectory, "lib" + OpenEXRLibrary + ExrLibPostfix + ".a"));
 			}
+
+			PublicAdditionalLibraries.Add(
+				Path.Combine(LibDirectory, "libopenjph" + DebugLibPostfix + ".a"));
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
@@ -70,8 +77,11 @@ public class UEOpenExr : ModuleRules
 			foreach (string OpenEXRLibrary in OpenEXRLibraries)
 			{
 				PublicAdditionalLibraries.Add(
-					Path.Combine(LibDirectory, "lib" + OpenEXRLibrary + LibPostfix + ".a"));
+					Path.Combine(LibDirectory, "lib" + OpenEXRLibrary + ExrLibPostfix + ".a"));
 			}
+
+			PublicAdditionalLibraries.Add(
+				Path.Combine(LibDirectory, "libopenjph" + DebugLibPostfix + ".a"));
 		}
 	}
 }

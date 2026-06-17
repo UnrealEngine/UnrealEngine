@@ -62,22 +62,18 @@ FLightSceneInfo::FLightSceneInfo(FLightSceneProxy* InProxy, bool InbVisible)
 	, DynamicInteractionStaticPrimitiveList(NULL)
 	, Proxy(InProxy)
 	, Type((ELightComponentType)InProxy->GetLightType())
-	, Id(INDEX_NONE)
 	, DynamicShadowMapChannel(-1)
-	, bPrecomputedLightingIsValid(InProxy->GetLightComponent()->IsPrecomputedLightingValid())
+	, bPrecomputedLightingIsValid(InProxy->IsPrecomputedLightingValid())
 	, bVisible(InbVisible)
-	, bEnableLightShaftBloom(InProxy->GetLightComponent()->bEnableLightShaftBloom)
-	, BloomScale(InProxy->GetLightComponent()->BloomScale)
-	, BloomThreshold(InProxy->GetLightComponent()->BloomThreshold)
-	, BloomMaxBrightness(InProxy->GetLightComponent()->BloomMaxBrightness)
-	, BloomTint(InProxy->GetLightComponent()->BloomTint)
+	, bEnableLightShaftBloom(InProxy->IsLightShaftBloomEnabled())
+	, BloomScale(InProxy->GetBloomScale())
+	, BloomThreshold(InProxy->GetBloomThreshold())
+	, BloomMaxBrightness(InProxy->GetBloomMaxBrightness())
+	, BloomTint(InProxy->GetBloomTint())
 	, NumUnbuiltInteractions(0)
 	, bCreatePerObjectShadowsForDynamicObjects(Proxy->ShouldCreatePerObjectShadowsForDynamicObjects())
-	, Scene(InProxy->GetLightComponent()->GetScene()->GetRenderScene())
+	, Scene(static_cast<FScene*>(InProxy->GetSceneInterface()))
 {
-	// Only visible lights can be added in game
-	check(bVisible || GIsEditor);
-
 }
 
 void FLightSceneInfo::AddToScene()
@@ -157,8 +153,6 @@ void FLightSceneInfo::RemoveFromScene()
 		Scene->DirectionalShadowCastingLightIDs.RemoveSwap(Id);
 	}
 
-	Scene->CachedShadowMaps.Remove(Id);
-
 	// Detach the light from the primitives it affects.
 	Detach();
 }
@@ -209,35 +203,36 @@ bool FLightSceneInfo::ShouldRenderLight(const FViewInfo& View, bool bOffscreen) 
 	// Only render the light if it is in the view frustum
 	bool bLocalVisible = bVisible && (bOffscreen ? View.VisibleLightInfos[Id].bInDrawRange : View.VisibleLightInfos[Id].bInViewFrustum);
 
-#if !UE_BUILD_SHIPPING
-	switch(Type)
+	if (bLocalVisible)
 	{
-		case LightType_Directional:
-			if(!View.Family->EngineShowFlags.DirectionalLights) 
-			{
-				bLocalVisible = false;
-			}
-			break;
-		case LightType_Point:
-			if(!View.Family->EngineShowFlags.PointLights) 
-			{
-				bLocalVisible = false;
-			}
-			break;
-		case LightType_Spot:
-			if(!View.Family->EngineShowFlags.SpotLights)
-			{
-				bLocalVisible = false;
-			}
-			break;
-		case LightType_Rect:
-			if(!View.Family->EngineShowFlags.RectLights)
-			{
-				bLocalVisible = false;
-			}
-			break;
+		switch(Type)
+		{
+			case LightType_Directional:
+				if (!View.Family->EngineShowFlags.DirectionalLights) 
+				{
+					bLocalVisible = false;
+				}
+				break;
+			case LightType_Point:
+				if (!View.Family->EngineShowFlags.PointLights) 
+				{
+					bLocalVisible = false;
+				}
+				break;
+			case LightType_Spot:
+				if (!View.Family->EngineShowFlags.SpotLights)
+				{
+					bLocalVisible = false;
+				}
+				break;
+			case LightType_Rect:
+				if (!View.Family->EngineShowFlags.RectLights)
+				{
+					bLocalVisible = false;
+				}
+				break;
+		}
 	}
-#endif
 
 	return bLocalVisible
 		// Only render lights with static shadowing for reflection captures, since they are only captured at edit time
@@ -314,15 +309,32 @@ FLightPrimitiveInteraction* FLightSceneInfo::GetDynamicInteractionStaticPrimitiv
 	return DynamicInteractionStaticPrimitiveList;
 }
 
-bool FLightSceneInfo::SetupMobileMovableLocalLightShadowParameters(const FViewInfo& View, TConstArrayView<FVisibleLightInfo> VisibleLightInfos, FMobileMovableLocalLightShadowParameters& MobileMovableLocalLightShadowParameters) const
+bool FLightSceneInfo::IsAValidShadowPointLight(const FViewInfo& View, const FVisibleLightInfoArray& VisibleLightInfos, EShaderPlatform ShaderPlatform) const
+{
+	if (Proxy->GetLightType() != LightType_Point)
+	{
+		return false;
+	}
+
+	if (!FReadOnlyCVARCache::EnablePointLightShadows(ShaderPlatform))
+	{
+		return false;
+	}
+
+	bool bShouldCastPointShadow = View.Family->EngineShowFlags.DynamicShadows
+		&& GetShadowQuality() > 0
+		&& VisibleLightInfos[GetPersistentIndex()].AllProjectedShadows.Num() > 0
+		&& VisibleLightInfos[GetPersistentIndex()].AllProjectedShadows.Last()->bAllocated;
+
+	return bShouldCastPointShadow;
+}
+
+bool FLightSceneInfo::SetupMobileMovableLocalSpotLightShadowParameters(const FViewInfo& View, const FVisibleLightInfoArray& VisibleLightInfos, FMobileMovableLocalLightShadowParameters& MobileMovableLocalLightShadowParameters) const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FLightSceneProxy_SetupMobileMovableLocalLightShadowParameters);
 
 	check(Proxy->IsLocalLight());
 	const uint8 LightType = Proxy->GetLightType();
-
-	FLightRenderParameters LightParameters;
-	Proxy->GetLightShaderParameters(LightParameters);
 
 	bool bShouldCastShadow = View.Family->EngineShowFlags.DynamicShadows
 		&& GetShadowQuality() > 0
@@ -344,6 +356,9 @@ bool FLightSceneInfo::SetupMobileMovableLocalLightShadowParameters(const FViewIn
 		MobileMovableLocalLightShadowParameters.SpotLightShadowSharpenAndFadeFractionAndReceiverDepthBiasAndSoftTransitionScale = FVector4f(Proxy->GetShadowSharpen() * 7.0f + 1.0f, ShadowFadeFraction, ProjectedShadowInfo->GetShaderReceiverDepthBias(), SoftTransitionScale);
 
 		const FMatrix WorldToShadowMatrix = ProjectedShadowInfo->GetWorldToShadowMatrix(MobileMovableLocalLightShadowParameters.SpotLightShadowmapMinMax);
+		FLightRenderParameters LightParameters;
+		Proxy->GetLightShaderParameters(LightParameters);
+
 		MobileMovableLocalLightShadowParameters.SpotLightShadowWorldToShadowMatrix = FMatrix44f(FTranslationMatrix(LightParameters.WorldPosition) * WorldToShadowMatrix);
 
 		const FIntPoint ShadowBufferResolution = ProjectedShadowInfo->GetShadowBufferResolution();
@@ -434,6 +449,9 @@ uint32 FLightSceneInfo::PackExtraData(bool bAllowStaticLighting, bool bLightFunc
 
 	const uint32 CastVolumetricShadows = Proxy->CastsVolumetricShadow() ? 1 : 0;
 	Result |= CastVolumetricShadows << LIGHT_EXTRA_DATA_BIT_OFFSET_CAST_VOLUMETRIC_SHADOWS;
+
+	const uint32 UseTransmission = Proxy->Transmission() ? 1 : 0;
+	Result |= UseTransmission << LIGHT_EXTRA_DATA_BIT_OFFSET_USE_TRANSMISSION;
 
 	return Result;
 }

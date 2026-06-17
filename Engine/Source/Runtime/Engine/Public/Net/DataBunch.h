@@ -91,7 +91,7 @@ public:
 	{
 		// String cating like this is super slow! Only enable in non shipping builds
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		FString Str(TEXT("FOutBunch: "));
+		FString Str("FOutBunch: ");
 		Str += FString::Printf(TEXT("Channel[%d] "), ChIndex);
 		Str += FString::Printf(TEXT("ChSequence: %d "), ChSequence);
 		Str += FString::Printf(TEXT("NumBits: %lld "), GetNumBits());
@@ -152,7 +152,7 @@ public:
 	{
 		// String cating like this is super slow! Only enable in non shipping builds
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		FString Str(TEXT("FInBunch: "));
+		FString Str("FInBunch: ");
 		Str += FString::Printf(TEXT("Channel[%d] "), ChIndex);
 		Str += FString::Printf(TEXT("ChSequence: %d "), ChSequence);
 		Str += FString::Printf(TEXT("NumBits: %lld "), GetNumBits());
@@ -204,13 +204,13 @@ struct FControlChannelOutBunch : public FOutBunch
 
 	FArchive& operator<<(FName& Name)
 	{
-		UE_LOG(LogNet, Fatal,TEXT("Cannot send Names on the control channel"));
+		UE_LOGF(LogNet, Fatal,"Cannot send Names on the control channel");
 		SetError();
 		return *this;
 	}
 	FArchive& operator<<(UObject*& Object)
 	{
-		UE_LOG(LogNet, Fatal,TEXT("Cannot send Objects on the control channel"));
+		UE_LOGF(LogNet, Fatal,"Cannot send Objects on the control channel");
 		SetError();
 		return *this;
 	}

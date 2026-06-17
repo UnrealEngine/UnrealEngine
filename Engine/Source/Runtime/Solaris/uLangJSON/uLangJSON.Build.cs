@@ -15,6 +15,7 @@ public class uLangJSON : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
+				"Core",
 				"RapidJSON",
 				"uLangCore",
 			}

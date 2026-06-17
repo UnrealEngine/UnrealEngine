@@ -17,7 +17,7 @@ bool UMouseCursorBinding::IsSupportedSource(FProperty* Property) const
 
 bool UMouseCursorBinding::IsSupportedDestination(FProperty* Property) const
 {
-	static const FName MouseCursorEnum(TEXT("EMouseCursor"));
+	static const FName MouseCursorEnum("EMouseCursor");
 	
 	if ( FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property) )
 	{

@@ -2,6 +2,7 @@
 
 #include "Data/Registry/PCGDataTypeIdentifier.h"
 
+#include "Containers/StaticArray.h"
 #include "PCGContext.h"
 #include "PCGData.h"
 #include "PCGModule.h"

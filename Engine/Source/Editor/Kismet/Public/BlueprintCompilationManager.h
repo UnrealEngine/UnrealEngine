@@ -95,6 +95,9 @@ struct FBlueprintCompilationManager
 	 * care has been taken.
 	 */
 	static UE_API void RegisterCompilerExtension(TSubclassOf<UBlueprint> BlueprintType, UBlueprintCompilerExtension* Extension);
+	
+	/** Safely updates all instances using the provided UUserDefinedStruct so that it can be mutated (inc. deletion) */
+	static UE_API void ReinstanceStruct(class UUserDefinedStruct* Struct);
 private:
 	UE_API FBlueprintCompilationManager();
 };

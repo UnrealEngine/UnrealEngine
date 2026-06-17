@@ -6,14 +6,11 @@
 #include "Modules/ModuleManager.h"
 #include "ITakeRecorderModule.h"
 #include "ITakeRecorderDropHandler.h"
-#include "TakeRecorderLevelSequenceSource.h"
-#include "Input/DragAndDrop.h"
 #include "Recorder/TakeRecorder.h"
 #include "Recorder/TakeRecorderBlueprintLibrary.h"
 #include "Recorder/TakeRecorderPanel.h"
 #include "Recorder/TakeRecorderParameters.h"
 #include "TakesCoreBlueprintLibrary.h"
-#include "TakesCoreLog.h"
 #include "TakeMetaData.h"
 #include "TakeRecorderSourceHelpers.h"
 #include "TakeRecorderActorSource.h"
@@ -23,43 +20,47 @@
 #include "TakeRecorderSettings.h"
 #include "TakeRecorderSourcesUtils.h"
 #include "Features/IModularFeatures.h"
-#include "DragAndDrop/ActorDragDropOp.h"
-#include "DragAndDrop/FolderDragDropOp.h"
-#include "DragAndDrop/CompositeDragDropOp.h"
-#include "EngineUtils.h"
-#include "Algo/Sort.h"
-#include "ScopedTransaction.h"
+
 #include "LevelSequenceActor.h"
-#include "LevelSequenceEditorBlueprintLibrary.h"
+#include "LevelSequence.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
+#include "Engine/Level.h"
+#include "Engine/GameInstance.h"
 #include "Widgets/Layout/SBox.h"
-#include "Dialogs/Dialogs.h"
+#include "Styling/SlateIconFinder.h"
 
 #include "Engine/LevelScriptActor.h"
-#include "Engine/Selection.h"
-#include "Editor.h"
-#include "LevelEditor.h"
-#include "SceneOutlinerModule.h"
-#include "SceneOutlinerPublicTypes.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "Subsystems/AssetEditorSubsystem.h"
-#include "ActorTreeItem.h"
-#include "EditorActorFolders.h"
 
 #include "TakeRecorderMicrophoneAudioSource.h"
 #include "TakeRecorderWorldSource.h"
 #include "TrackRecorders/MovieSceneAnimationTrackRecorderSettings.h"
 
-#include "ISequencer.h"
-#include "ISequencerModule.h"
-#include "ILevelSequenceEditorToolkit.h"
 #include "ITakeRecorderSourcesModule.h"
 
+#include "Bindings/MovieSceneCustomBinding.h"
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
+
+#if WITH_EDITOR
+#include "LevelSequenceEditorBlueprintLibrary.h"
+
+#include "Dialogs/Dialogs.h"
+#include "Engine/Selection.h"
+
+#include "Editor.h"
+#include "LevelEditor.h"
+#include "SceneOutlinerModule.h"
+#include "SceneOutlinerPublicTypes.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "ActorTreeItem.h"
+
+#include "ISequencer.h"
+#include "ISequencerModule.h"
+#endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "TakeRecorderSources"
 
@@ -73,6 +74,8 @@ namespace UE::TakeRecorderSources
 
 namespace
 {
+#if WITH_EDITOR
+	// ActorLabel is an editor time only concept.
 	static AActor* FindActorByLabel(const FString& ActorNameStr, UWorld* InWorld, bool bFuzzy = false)
 	{
 		// search for the actor by name
@@ -117,6 +120,7 @@ namespace
 
 		return nullptr;
 	}
+#endif // WITH_EDITOR
 
 	static void FindActorsOfClass(UClass* Class, UWorld* InWorld, TArray<AActor*>& OutActors)
 	{
@@ -150,7 +154,9 @@ void FTakeRecorderSourcesModule::StartupModule()
 
 	ITakeRecorderModule& TakeRecorderModule = FModuleManager::Get().LoadModuleChecked<ITakeRecorderModule>("TakeRecorder");
 
+#if WITH_EDITOR
 	SourcesMenuExtension = TakeRecorderModule.RegisterSourcesMenuExtension(FOnExtendSourcesMenu::CreateStatic(ExtendSourcesMenu));
+#endif // WITH_EDITOR
 
 	ITakeRecorderModule::FSourceExtensionData ExtensionData;
 	ExtensionData.OnAddActorSource = ITakeRecorderModule::FSourceExtensionData::FAddActorSource::CreateStatic(TakeRecorderSourceHelpers::AddActorSources);
@@ -163,19 +169,25 @@ void FTakeRecorderSourcesModule::StartupModule()
 	TakeRecorderModule.RegisterSettingsObject(GetMutableDefault<UMovieSceneAnimationTrackRecorderEditorSettings>());
 	TakeRecorderModule.RegisterSettingsObject(GetMutableDefault<UTakeRecorderWorldSourceSettings>());
 
+#if WITH_EDITOR
 	ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
 	OnSequencerCreatedHandle = SequencerModule.RegisterOnSequencerCreated(FOnSequencerCreated::FDelegate::CreateRaw(this, &FTakeRecorderSourcesModule::OnSequencerCreated));
+#endif // WITH_EDITOR
+	
+	UTakeRecorderSources::OnAddSourceForActorBinding().BindRaw(this, &FTakeRecorderSourcesModule::OnNewActorReferenceBindingAdded);
 }
 
 void FTakeRecorderSourcesModule::ShutdownModule()
 {
 	IModularFeatures::Get().UnregisterModularFeature(ITakeRecorderDropHandler::ModularFeatureName, &ActorDropHandler);
 
+#if WITH_EDITOR
 	ISequencerModule* SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>("Sequencer");
 	if (SequencerModule)
 	{
 		SequencerModule->UnregisterOnSequencerCreated(OnSequencerCreatedHandle);
 	}
+#endif // WITH_EDITOR
 	
 	ITakeRecorderModule* TakeRecorderModule = FModuleManager::Get().GetModulePtr<ITakeRecorderModule>("TakeRecorder");
 	if (TakeRecorderModule)
@@ -187,6 +199,8 @@ void FTakeRecorderSourcesModule::ShutdownModule()
 	FTakeRecorderSourcesCommands::Unregister();
 
 	UnregisterMenuExtensions();
+	
+	UTakeRecorderSources::OnAddSourceForActorBinding().Unbind();
 }
 
 void FTakeRecorderSourcesModule::RegisterCanRecordDelegate(FName HandleId, FCanRecordDelegate InDelegate)
@@ -223,6 +237,7 @@ void FTakeRecorderSourcesModule::RegisterMenuExtensions()
 
 void FTakeRecorderSourcesModule::UnregisterMenuExtensions()
 {
+#if WITH_EDITOR
 	// Unregister level editor menu extender
 	if (FModuleManager::Get().IsModuleLoaded(TEXT("LevelEditor")))
 	{
@@ -231,6 +246,7 @@ void FTakeRecorderSourcesModule::UnregisterMenuExtensions()
 			return Delegate.GetHandle() == LevelEditorExtenderDelegateHandle;
 		});
 	}
+#endif // WITH_EDITOR
 }
 
 void FTakeRecorderSourcesModule::BindCommands()
@@ -260,7 +276,11 @@ TSharedRef<FExtender> FTakeRecorderSourcesModule::ExtendLevelViewportContextMenu
 			FText RecordText;
 			if (SelectedActors.Num() == 1)
 			{
+			#if WITH_EDITOR
 				RecordText = FText::Format(LOCTEXT("RecordSingleSelectedActorText", "Record {0} with Take Recorder"), FText::FromString(SelectedActors[0]->GetActorLabel()));
+			#else // WITH_EDITOR
+				RecordText = FText::Format(LOCTEXT("RecordSingleSelectedActorText", "Record {0} with Take Recorder"), FText::FromString(SelectedActors[0]->GetName()));
+			#endif // WITH_EDITOR
 			}
 			else
 			{
@@ -276,6 +296,7 @@ TSharedRef<FExtender> FTakeRecorderSourcesModule::ExtendLevelViewportContextMenu
 	return Extender;
 }
 
+#if WITH_EDITOR
 void FTakeRecorderSourcesModule::ExtendSourcesMenu(TSharedRef<FExtender> Extender, UTakeRecorderSources* Sources)
 {
 	Extender->AddMenuExtension("Sources", EExtensionHook::Before, nullptr, FMenuExtensionDelegate::CreateStatic(PopulateSourcesMenu, Sources));
@@ -382,6 +403,7 @@ void FTakeRecorderSourcesModule::PopulateActorSubMenu(FMenuBuilder& MenuBuilder,
 	}
 	MenuBuilder.EndSection();
 }
+#endif // WITH_EDITOR
 
 bool FTakeRecorderSourcesModule::Exec_Editor(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 {
@@ -652,6 +674,7 @@ void FTakeRecorderSourcesModule::RecordActors(const TArray<AActor*>& ActorsToRec
 
 void FTakeRecorderSourcesModule::RecordSelectedActors()
 {
+#if WITH_EDITOR
 	TArray<AActor*> SelectedActors;
 	GEditor->GetSelectedActors()->GetSelectedObjects(SelectedActors);
 
@@ -667,8 +690,10 @@ void FTakeRecorderSourcesModule::RecordSelectedActors()
 	ULevelSequence* LevelSequence = ULevelSequenceEditorBlueprintLibrary::GetFocusedLevelSequence();
 
 	RecordActors(SelectedActors, LevelSequence, RootLevelSequence);
+#endif // WITH_EDITOR
 }
 
+#if WITH_EDITOR
 void FTakeRecorderSourcesModule::OnSequencerCreated(TSharedRef<ISequencer> Sequencer)
 {
 	bool bSupportsSpawnableActorBinding = false;
@@ -725,30 +750,45 @@ void FTakeRecorderSourcesModule::OnSequencerCreated(TSharedRef<ISequencer> Seque
 		return UTakeRecorderBlueprintLibrary::GetActiveRecorder() || UTakeRecorderBlueprintLibrary::IsRecording();
 	} );
 
-	Sequencer->OnRecordEvent().AddLambda([this] 
-	{ 
+	Sequencer->OnRecordEvent().AddLambda([this]
+	{
 		if (UTakeRecorderBlueprintLibrary::GetActiveRecorder() != nullptr || UTakeRecorderBlueprintLibrary::IsRecording())
 		{
-			UTakeRecorderBlueprintLibrary::StopRecording();
-		}
-		else
-		{
-			// Pop open a dialog asking whether to record
-			FSuppressableWarningDialog::FSetupInfo Info( 
-				LOCTEXT("ShouldRecordPrompt", "Are you sure you want to start recording?"), 
-				LOCTEXT("ShouldRecordTitle", "Record Actors?"), 
-				TEXT("RecordActors") );
-			Info.ConfirmText = LOCTEXT("ShouldRecord_ConfirmText", "Record");
-			Info.CancelText = LOCTEXT("ShouldRecord_CancelText", "Cancel");
-			Info.CheckBoxText = LOCTEXT("ShouldRecord_CheckBoxText", "Don't Ask Again");
-
-			FSuppressableWarningDialog ShouldRecordDialog( Info );
-
-			if (ShouldRecordDialog.ShowModal() == FSuppressableWarningDialog::EResult::Cancel)
+			// StopRecording finalizes the take and closes the editor for the recording sequence
+			// (and may open the finalized take), which tears down the current sequencer toolkit.
+			// Defer for the same reason as the StartRecording branch below: avoid running the
+			// teardown while Slate's in-flight FWidgetPath from the Record button click is still
+			// holding SSequencer strongly.
+			GEditor->GetTimerManager()->SetTimerForNextTick([]()
 			{
-				return;
-			}
+				UTakeRecorderBlueprintLibrary::StopRecording();
+			});
+			return;
+		}
 
+		// Pop open a dialog asking whether to record
+		FSuppressableWarningDialog::FSetupInfo Info(
+			LOCTEXT("ShouldRecordPrompt", "Are you sure you want to start recording?"),
+			LOCTEXT("ShouldRecordTitle", "Record Actors?"),
+			TEXT("RecordActors") );
+		Info.ConfirmText = LOCTEXT("ShouldRecord_ConfirmText", "Record");
+		Info.CancelText = LOCTEXT("ShouldRecord_CancelText", "Cancel");
+		Info.CheckBoxText = LOCTEXT("ShouldRecord_CheckBoxText", "Don't Ask Again");
+
+		FSuppressableWarningDialog ShouldRecordDialog( Info );
+
+		if (ShouldRecordDialog.ShowModal() == FSuppressableWarningDialog::EResult::Cancel)
+		{
+			return;
+		}
+
+		// StartRecording opens a new level sequence, which closes the existing sequencer toolkit
+		// and destroys SSequencer. Doing that synchronously from inside the Record button's click
+		// handler trips the ensure in FSequencer::DestroySequencerWidget, because Slate's in-flight
+		// FWidgetPath is still holding SSequencer strongly until the event-routing call unwinds.
+		// Defer to next tick so the routing path has dropped before the teardown runs.
+		GEditor->GetTimerManager()->SetTimerForNextTick([this]()
+		{
 			if (UTakeRecorderPanel* TakeRecorderPanel = UTakeRecorderBlueprintLibrary::GetTakeRecorderPanel())
 			{
 				FText ErrorText;
@@ -757,7 +797,7 @@ void FTakeRecorderSourcesModule::OnSequencerCreated(TSharedRef<ISequencer> Seque
 					ULevelSequence* LevelSequence = TakeRecorderPanel->GetLevelSequence();
 					UTakeRecorderSources* Sources = TakeRecorderPanel->GetSources();
 					UTakeMetaData* MetaData = TakeRecorderPanel->GetTakeMetaData();
-	
+
 					FTakeRecorderParameters Parameters;
 					Parameters.User    = GetDefault<UTakeRecorderUserSettings>()->Settings;
 					Parameters.Project = GetDefault<UTakeRecorderProjectSettings>()->Settings;
@@ -767,12 +807,24 @@ void FTakeRecorderSourcesModule::OnSequencerCreated(TSharedRef<ISequencer> Seque
 					return;
 				}
 			}
-				
-			RecordSelectedActors(); 
-		}
+
+			RecordSelectedActors();
+		});
 	});
 }
+#endif // WITH_EDITOR
+
+UTakeRecorderSource* FTakeRecorderSourcesModule::OnNewActorReferenceBindingAdded(AActor* InActor, ULevelSequence* InLevelSequence)
+{	
+	if (UTakeRecorderActorSource* ActorSource = TakeRecorderSourcesUtils::StartRecordingActorDuringSession(InActor, InLevelSequence))
+	{
+		ActorSource->SetIsTemporarySource(true);
+		return ActorSource;
+	}
 	
+	return nullptr;
+}
+
 IMPLEMENT_MODULE(FTakeRecorderSourcesModule, TakeRecorderSources);
 }
 

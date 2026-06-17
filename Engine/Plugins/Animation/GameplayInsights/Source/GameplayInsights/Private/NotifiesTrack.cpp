@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NotifiesTrack.h"
+#include "Common/ProviderLock.h"
 #include "SCurveTimelineView.h"
 #include "IRewindDebugger.h"
 #include "GameplayProvider.h"
 #include "AnimationProvider.h"
 #include "SNotifiesView.h"
+#if WITH_ENGINE
+#include "Animation/AnimInstance.h"
+#endif // WITH_ENGINE
 
 #define LOCTEXT_NAMESPACE "NotifiesTrack"
 
@@ -69,19 +73,18 @@ bool FNotifyTrack::UpdateInternal()
 	double EndTime = TraceTimeRange.GetUpperBoundValue();
 	
 	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
-	const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
 	const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
 	
-	if(EventUpdateRequested > 10 && GameplayProvider && AnimationProvider)
+	if (EventUpdateRequested > 10 && AnimationProvider)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FNotifiesTrack::UpdateEventPointsInternal);
 		EventUpdateRequested = 0;
 		
-		auto& EventPoints = EventData->Points;
+		auto& EventPoints = EventData->EventPoints;
 		EventPoints.SetNum(0,EAllowShrinking::No);
-		EventData->Windows.SetNum(0);
+		EventData->EventWindows.SetNum(0);
 
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
 
 		AnimationProvider->ReadNotifyTimeline(ObjectId, [this, StartTime, EndTime, AnimationProvider, AnalysisSession, &EventPoints](const FAnimationProvider::AnimNotifyTimeline& InTimeline)
 		{
@@ -91,7 +94,7 @@ bool FNotifyTrack::UpdateInternal()
 				{
 					if (InMessage.NameId == NotifyTrackId.NameId && MakeTrackType(InMessage.NotifyEventType) == NotifyTrackId.Type)
 					{
-						SEventTimelineView::FTimelineEventData::EventPoint Point;
+						SEventTimelineView::FTimelineEventData::FEventPoint Point;
 						Point.Time = InMessage.RecordingTime;
 						Point.Color = MakeNotifyColor(InMessage.NameId);
 						EventPoints.Add(Point);
@@ -109,11 +112,11 @@ bool FNotifyTrack::UpdateInternal()
 				{
 					if (InMessage.NameId == NotifyTrackId.NameId && MakeTrackType(InMessage.NotifyEventType) == NotifyTrackId.Type)
 					{
-						SEventTimelineView::FTimelineEventData::EventWindow Window;
+						SEventTimelineView::FTimelineEventData::FEventWindow Window;
 						Window.TimeStart = InMessage.RecordingTime;
 						Window.TimeEnd = InMessage.RecordingTime + InMessage.Duration;
 						Window.Color = MakeNotifyColor(InMessage.NameId);
-						EventData->Windows.Add(Window);
+						EventData->EventWindows.Add(Window);
 					}
 				}
 				
@@ -151,11 +154,10 @@ TSharedPtr<SWidget> FNotifyTrack::GetTimelineViewInternal()
 }
 
 static const FName NotifiesName("Notifies");
-
+#if WITH_ENGINE
 FName FNotifiesTrackCreator::GetTargetTypeNameInternal() const
 {
-	static const FName AnimInstanceName("AnimInstance");
-	return AnimInstanceName;
+	return UAnimInstance::StaticClass()->GetFName();
 }
 	
 FName FNotifiesTrackCreator::GetNameInternal() const
@@ -168,12 +170,11 @@ void FNotifiesTrackCreator::GetTrackTypesInternal(TArray<FRewindDebuggerTrackTyp
 	Types.Add({ NotifiesName, LOCTEXT("Notifies", "Notifies") });
 }
 
-
 TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FNotifiesTrackCreator::CreateTrackInternal(const FObjectId& InObjectId) const
 {
 	return MakeShared<RewindDebugger::FNotifiesTrack>(InObjectId.GetMainId());
 }
-
+#endif // WITH_ENGINE
 		
 FNotifiesTrack::FNotifiesTrack(uint64 InObjectId) :
 	ObjectId(InObjectId)
@@ -192,16 +193,15 @@ bool FNotifiesTrack::UpdateInternal()
 	double EndTime = TraceTimeRange.GetUpperBoundValue();
 	
 	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
-	const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
 	const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName);
 	
 	bool bChanged = false;
 	
-	if(GameplayProvider && AnimationProvider)
+	if (AnimationProvider)
 	{
 		TArray<FNotifyTrack::FNotifyTrackId> UniqueTrackIds;
 		
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
 
 		AnimationProvider->ReadNotifyTimeline(ObjectId, [this, StartTime, EndTime, AnimationProvider, AnalysisSession, &UniqueTrackIds](const FAnimationProvider::AnimNotifyTimeline& InTimeline)
 		{
@@ -261,15 +261,16 @@ TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> FNotifiesTrack::GetChildrenInt
 	return MakeConstArrayView<TSharedPtr<FRewindDebuggerTrack>>(reinterpret_cast<const TSharedPtr<FRewindDebuggerTrack>*>(Children.GetData()), Children.Num());
 }
 
+#if WITH_ENGINE
 bool FNotifiesTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FNotifiesTrack::HasDebugInfoInternal);
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
-	
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+
 	bool bHasData = false;
 	if (const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName))
 	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*AnimationProvider);
 		AnimationProvider->ReadNotifyTimeline(InObjectId.GetMainId(), [&bHasData](const FAnimationProvider::AnimNotifyTimeline& InTimeline)
 		{
 			bHasData = true;
@@ -277,7 +278,7 @@ bool FNotifiesTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) co
 	}
 	return bHasData;
 }
-
+#endif // WITH_ENGINE
 	
 }
 

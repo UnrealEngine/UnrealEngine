@@ -291,12 +291,12 @@ void FAnimModel_AnimMontage::RestartPreviewFromSection(int32 FromSectionIdx)
 	}
 }
 
-bool FAnimModel_AnimMontage::IsTimingElementDisplayEnabled(ETimingElementType::Type ElementType) const
+bool FAnimModel_AnimMontage::IsTimingElementDisplayEnabled(ENotifyTimingElementType::Type ElementType) const
 {
 	return TimingElementNodeDisplayFlags[ElementType];
 }
 
-void FAnimModel_AnimMontage::ToggleTimingElementDisplayEnabled(ETimingElementType::Type ElementType)
+void FAnimModel_AnimMontage::ToggleTimingElementDisplayEnabled(ENotifyTimingElementType::Type ElementType)
 {
 	TimingElementNodeDisplayFlags[ElementType] = !TimingElementNodeDisplayFlags[ElementType];
 }

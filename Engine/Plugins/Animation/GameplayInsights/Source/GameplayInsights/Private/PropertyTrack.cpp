@@ -2,6 +2,7 @@
 
 #include "PropertyTrack.h"
 
+#include "Common/ProviderLock.h"
 #include "PropertyHelpers.h"
 #include "AnimationProvider.h"
 #include "GameplayProvider.h"
@@ -48,7 +49,7 @@ namespace RewindDebugger
 				
 				if (!PropertyWatchManager->UnwatchProperty(ObjectId, ObjectProperty->Property.NameId))
 				{
-					UE_LOG(LogRewindDebugger, Warning, TEXT("Failed to unwatch property with id {%d}"), ObjectProperty->Property.NameId);
+					UE_LOGF(LogRewindDebugger, Warning, "Failed to unwatch property with id {%d}", ObjectProperty->Property.NameId);
 				}
 			})));
 #endif
@@ -148,10 +149,9 @@ namespace RewindDebugger
 		
 		if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
-			
 			if (const FGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName))
 			{
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 				// Query properties timeline
 				GameplayProvider->ReadObjectPropertiesTimeline(ObjectId, [this, &InCallback, InStartTime, InEndTime, GameplayProvider](const IGameplayProvider::ObjectPropertiesTimeline & InObjPropsTimeline)
 				{

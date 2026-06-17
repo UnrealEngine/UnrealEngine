@@ -21,12 +21,16 @@ public class TedsOutliner : ModuleRules
 				{
 					"Core",
 					"CoreUObject",
+					"EditorConfig",
 					"EditorFramework",
+					"EditorWidgets",
 					"Engine",
 					"SceneOutliner",
 					"Slate",
 					"SlateCore",
-					"TypedElementFramework"
+					"TedsTableViewer",
+					"TypedElementFramework",
+					"TypedElementRuntime"
 				});
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
@@ -41,7 +45,12 @@ public class TedsOutliner : ModuleRules
 					"InputCore",
 					"LevelEditor",
 					"TedsQueryStack",
-					"TedsActorCompatibility"
+					"TedsActorCompatibility",
+					"TedsAssetData",
+					"TedsOperations",
+					"LevelInstanceEditor",
+					"TedsEditorCompatibility",
+					"TedsEverythingPicker"
 				});
 
 			DynamicallyLoadedModuleNames.AddRange(new string[] {});

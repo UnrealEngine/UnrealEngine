@@ -14,6 +14,7 @@
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "Chaos/ImplicitObject.h"
 #include "Collision/CollisionConversions.h"
+#include "SceneView.h"
 
 using namespace PhysicsInterfaceTypes;
 
@@ -127,6 +128,17 @@ bool UWorld::LineTraceTestByChannel(const FVector& Start,const FVector& End,ECol
 bool UWorld::LineTraceSingleByChannel(struct FHitResult& OutHit,const FVector& Start,const FVector& End,ECollisionChannel TraceChannel,const FCollisionQueryParams& Params /* = FCollisionQueryParams::DefaultQueryParam */, const FCollisionResponseParams& ResponseParam /* = FCollisionResponseParams::DefaultResponseParam */) const
 {
 	return FPhysicsInterface::RaycastSingle(this, OutHit, Start, End, TraceChannel, Params, ResponseParam, FCollisionObjectQueryParams::DefaultObjectQueryParam);
+}
+
+bool UWorld::LineTraceFromScreenProjection(FHitResult& OutHit, const FSceneViewProjectionData& ProjectionData, const FVector2D& ScreenPosition, const ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const float TraceDistance) const
+{
+	const FMatrix InvViewProjMatrix = ProjectionData.ComputeViewProjectionMatrix().InverseFast();
+
+	FVector WorldOrigin;
+	FVector WorldDirection;
+	FSceneView::DeprojectScreenToWorld(ScreenPosition, ProjectionData.GetConstrainedViewRect(), InvViewProjMatrix, WorldOrigin, WorldDirection);
+
+	return LineTraceSingleByChannel(OutHit, WorldOrigin, WorldOrigin + WorldDirection * TraceDistance, TraceChannel, Params);
 }
 
 bool UWorld::LineTraceMultiByChannel(TArray<struct FHitResult>& OutHits,const FVector& Start,const FVector& End,ECollisionChannel TraceChannel,const FCollisionQueryParams& Params /* = FCollisionQueryParams::DefaultQueryParam */, const FCollisionResponseParams& ResponseParam /* = FCollisionResponseParams::DefaultResponseParam */) const
@@ -364,7 +376,7 @@ bool UWorld::ComponentOverlapMulti(TArray<struct FOverlapResult>& OutOverlaps, c
 	}
 	else
 	{
-		UE_LOG(LogCollision, Log, TEXT("ComponentOverlapMulti : No PrimComp"));
+		UE_LOGF(LogCollision, Log, "ComponentOverlapMulti : No PrimComp");
 		return false;
 	}
 }
@@ -378,7 +390,7 @@ bool UWorld::ComponentOverlapMultiByChannel(TArray<struct FOverlapResult>& OutOv
 
 	if (!PrimComp)
 	{
-		UE_LOG(LogCollision, Log, TEXT("ComponentOverlapMultiByChannel : No PrimComp"));
+		UE_LOGF(LogCollision, Log, "ComponentOverlapMultiByChannel : No PrimComp");
 		return false;
 	}
 
@@ -408,7 +420,7 @@ bool UWorld::ComponentOverlapMultiByChannel(TArray<struct FOverlapResult>& OutOv
 
 	if (PhysicsObjects.IsEmpty())
 	{
-		UE_LOG(LogCollision, Log, TEXT("UWorld::ComponentOverlapMultiByChannel : (%s) No physics data"), *PrimComp->GetName());
+		UE_LOGF(LogCollision, Log, "UWorld::ComponentOverlapMultiByChannel : (%ls) No physics data", *PrimComp->GetName());
 		return false;
 	}
 
@@ -465,7 +477,7 @@ bool UWorld::ComponentSweepMulti(TArray<struct FHitResult>& OutHits, class UPrim
 	}
 	else
 	{
-		UE_LOG(LogCollision, Log, TEXT("ComponentSweepMulti : No PrimComp"));
+		UE_LOGF(LogCollision, Log, "ComponentSweepMulti : No PrimComp");
 		return false;
 	}
 }
@@ -481,7 +493,7 @@ bool UWorld::ComponentSweepMultiByChannel(TArray<struct FHitResult>& OutHits, cl
 
 	if (PrimComp == NULL)
 	{
-		UE_LOG(LogCollision, Log, TEXT("ComponentSweepMultiByChannel : No PrimComp"));
+		UE_LOGF(LogCollision, Log, "ComponentSweepMultiByChannel : No PrimComp");
 		return false;
 	}
 
@@ -521,7 +533,7 @@ bool UWorld::ComponentSweepMultiByChannel(TArray<struct FHitResult>& OutHits, cl
 		for (Chaos::FShapeInstanceProxy* Shape : Shapes)
 		{
 			const Chaos::Filter::FInstanceData InstanceData = ChaosInterface::GetFilterInstanceData(*Shape);
-			uint32 ShapeActorID = InstanceData.GetActorId();
+			uint32 ShapeActorID = InstanceData.GetOwnerId();
 			ActorsToExclude.Add(ShapeActorID);
 		}
 
@@ -569,7 +581,7 @@ protected:
 #if ENABLE_COLLISION_ANALYZER
 		if (FParse::Command(&Cmd, TEXT("CANALYZER")))
 		{
-			FGlobalTabmanager::Get()->TryInvokeTab(FName(TEXT("CollisionAnalyzerApp")));
+			FGlobalTabmanager::Get()->TryInvokeTab(FName("CollisionAnalyzerApp"));
 			return true;
 		}
 #endif // ENABLE_COLLISION_ANALYZER

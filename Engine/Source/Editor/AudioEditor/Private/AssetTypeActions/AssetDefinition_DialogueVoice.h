@@ -2,14 +2,14 @@
 
 #pragma once
 
+#include "AssetTypeActions/AssetDefinitionDefault_AudioDiffable.h"
 #include "CoreMinimal.h"
 #include "Sound/DialogueVoice.h"
-#include "AssetDefinitionDefault.h"
 
 #include "AssetDefinition_DialogueVoice.generated.h"
 
 UCLASS()
-class UAssetDefinition_DialogueVoice : public UAssetDefinitionDefault
+class UAssetDefinition_DialogueVoice : public UAssetDefinitionDefault_AudioDiffable
 {
 	GENERATED_BODY()
 
@@ -20,7 +20,13 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UDialogueVoice::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Audio, NSLOCTEXT("AssetTypeActions", "AssetDialogueSubMenu", "Dialogue")) };
+		static const auto Categories = 
+			{
+				FAssetCategoryPath(EAssetCategoryPaths::Audio,
+					NSLOCTEXT("AssetDefinition", "AssetDefinition_DialogueVoiceSubMenu", "Advanced"),
+					FCategoryPath(NSLOCTEXT("AssetDefinition", "AssetDefinition_DialogueVoiceSubMenuSection", "Dialogue"), ECategoryMenuType::Section))
+			};
+
 		return Categories;
 	}
 	// UAssetDefinition End

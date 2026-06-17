@@ -12,12 +12,18 @@
 DEFINE_LOG_CATEGORY(LogClothingAsset)
 
 #if WITH_EDITOR
+void UClothingAssetBase::PostInitProperties()
+{
+	Super::PostInitProperties();
+	SetFlags(RF_Transactional);
+}
+
 void UClothingAssetBase::WarningNotification(const FText& Text)
 {
 	FNotificationInfo* const NotificationInfo = new FNotificationInfo(Text);
 	NotificationInfo->ExpireDuration = 5.0f;
 	FSlateNotificationManager::Get().QueueNotification(NotificationInfo);
 
-	UE_LOG(LogClothingAsset, Warning, TEXT("%s"), *Text.ToString());
+	UE_LOGF(LogClothingAsset, Warning, "%ls", *Text.ToString());
 }
 #endif

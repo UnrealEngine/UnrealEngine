@@ -153,7 +153,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IOutlinerExtension)
 
-	virtual ~IOutlinerExtension(){}
+	virtual ~IOutlinerExtension()= default;
 
 	/** Return the identifier of the owning model */
 	virtual FName GetIdentifier() const = 0;
@@ -189,6 +189,10 @@ public:
 
 	/** Create the visual outliner widget for the specified column */
 	UE_API virtual TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName);
+
+	/** Whether this outliner item supports the given column. Default is true for all columns.
+	 *  Override to suppress specific columns (e.g. mute/solo on transition sections). */
+	virtual bool SupportsOutlinerColumn(const FName& InColumnName) const { return true; }
 
 	/** Build the context menu widget for this outliner item */
 	virtual TSharedPtr<SWidget> CreateContextMenuWidget(const FCreateOutlinerContextMenuWidgetParams& InParams) = 0;
@@ -263,7 +267,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, IOutlinerDropTargetOutlinerExtension)
 
-	virtual ~IOutlinerDropTargetOutlinerExtension(){}
+	virtual ~IOutlinerDropTargetOutlinerExtension()= default;
 
 	virtual TOptional<EItemDropZone> CanAcceptDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone) = 0;
 	virtual void PerformDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone) = 0;
@@ -278,7 +282,7 @@ public:
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(UE_API, ICompoundOutlinerExtension)
 
-	virtual ~ICompoundOutlinerExtension(){}
+	virtual ~ICompoundOutlinerExtension()= default;
 
 	virtual FOutlinerSizing RecomputeSizing() = 0;
 };

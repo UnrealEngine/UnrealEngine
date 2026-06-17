@@ -28,7 +28,7 @@ void UE::LevelSnapshots::Private::FApplySnapshotToEditorArchive::ApplyToExisting
 		return;
 	}
 
-	UE_LOG(LogLevelSnapshots, Verbose, TEXT("Applying to existing object %s (class %s)"), *InOriginalObject->GetPathName(), *InOriginalObject->GetClass()->GetPathName());
+	UE_LOGF(LogLevelSnapshots, Verbose, "Applying to existing object %ls (class %ls)", *InOriginalObject->GetPathName(), *InOriginalObject->GetClass()->GetPathName());
 	const FApplySnapshotPropertiesScope NotifySnapshotListeners({ InOriginalObject, InSelectionMapForResolvingSubobjects, Selection, true });
 #if WITH_EDITOR
 	InOriginalObject->Modify();
@@ -58,7 +58,7 @@ void UE::LevelSnapshots::Private::FApplySnapshotToEditorArchive::ApplyToEditorWo
 	UObject* InOriginalObject,
 	const FPropertySelectionMap& InSelectionMapForResolvingSubobjects)
 {
-	UE_LOG(LogLevelSnapshots, Verbose, TEXT("Applying to recreated object %s (class %s)"), *InOriginalObject->GetPathName(), *InOriginalObject->GetClass()->GetPathName());
+	UE_LOGF(LogLevelSnapshots, Verbose, "Applying to recreated object %ls (class %ls)", *InOriginalObject->GetPathName(), *InOriginalObject->GetClass()->GetPathName());
 	const FApplySnapshotPropertiesScope NotifySnapshotListeners({ InOriginalObject, InSelectionMapForResolvingSubobjects, {}, true });
 	
 	// Apply all properties that we saved into the target actor.
@@ -119,7 +119,7 @@ UE::LevelSnapshots::Private::FApplySnapshotToEditorArchive::FApplySnapshotToEdit
 		, Cache(Cache)
 {
 #if UE_BUILD_DEBUG
-	UE_LOG(LogLevelSnapshots, VeryVerbose, TEXT("FApplySnapshotToEditorArchive: %s (%s)"), *InOriginalObject->GetPathName(), *InOriginalObject->GetClass()->GetPathName());
+	UE_LOGF(LogLevelSnapshots, VeryVerbose, "FApplySnapshotToEditorArchive: %ls (%ls)", *InOriginalObject->GetPathName(), *InOriginalObject->GetClass()->GetPathName());
 #endif
 }
 

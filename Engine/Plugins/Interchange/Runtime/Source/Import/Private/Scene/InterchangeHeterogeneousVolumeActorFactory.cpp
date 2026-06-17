@@ -58,10 +58,10 @@ UObject* UInterchangeHeterogeneousVolumeActorFactory::ProcessActor(
 			ReferencedMaterial = Cast<UMaterialInterface>(ReferencedObject.TryLoad());
 			if (!ReferencedMaterial)
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogInterchangeImport,
 					Warning,
-					TEXT("Failed to find material '%s' referenced by heterogeneous volume actor factory node '%s' ('%s')"),
+					"Failed to find material '%ls' referenced by heterogeneous volume actor factory node '%ls' ('%ls')",
 					*ReferencedObject.ToString(),
 					*ActorFactoryNode->GetUniqueID(),
 					*ActorFactoryNode->GetDisplayLabel()

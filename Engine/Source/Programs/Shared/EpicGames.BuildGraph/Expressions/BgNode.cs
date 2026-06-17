@@ -82,6 +82,11 @@ namespace EpicGames.BuildGraph.Expressions
 		public BgList<BgFileSet> Inputs { get; private set; } = BgList.Empty<BgFileSet>();
 
 		/// <summary>
+		/// Tokens for optional inputs of this node
+		/// </summary>
+		public BgList<BgFileSet> OptionalInputs { get; private set; } = BgList.Empty<BgFileSet>();
+
+		/// <summary>
 		/// Weak dependency on outputs that must be generated for the node to run, without making those dependencies inputs.
 		/// </summary>
 		public BgList<BgNode> Fences { get; private set; } = BgList.Empty<BgNode>();
@@ -95,14 +100,19 @@ namespace EpicGames.BuildGraph.Expressions
 		/// Labels that this node contributes to
 		/// </summary>
 		public BgList<BgLabel> Labels { get; private set; } = BgList.Empty<BgLabel>();
+		
+		/// <summary>
+		/// Custom annotations for this node
+		/// </summary>
+		public BgList<BgAnnotation> Annotations { get; private set; } = BgList.Empty<BgAnnotation>();
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BgNode(BgThunk thunk, BgAgent agent)
+		public BgNode(BgThunk thunk, BgAgent agent, BgString? name = null)
 			: base(BgExprFlags.ForceFragment)
 		{
-			Name = GetDefaultNodeName(thunk);
+			Name = name ?? GetDefaultNodeName(thunk);
 			Thunk = thunk;
 			Agent = agent;
 			DefaultOutput = new BgFileSetFromNodeOutputExpr(this, 0);
@@ -120,9 +130,11 @@ namespace EpicGames.BuildGraph.Expressions
 			Agent = node.Agent;
 			DefaultOutput = new BgFileSetFromNodeOutputExpr(this, 0);
 			Inputs = node.Inputs;
+			OptionalInputs = node.OptionalInputs;
 			Fences = node.Fences;
 			RunEarly = node.RunEarly;
 			Labels = node.Labels;
+			Annotations = node.Annotations;
 		}
 
 		/// <inheritdoc/>
@@ -134,9 +146,12 @@ namespace EpicGames.BuildGraph.Expressions
 			obj = obj.Set(x => x.Thunk, Thunk);
 			obj = obj.Set(x => x.OutputCount, (BgInt)OutputCount);
 			obj = obj.Set(x => x.InputExprs, Inputs);
+			obj = obj.Set(x => x.OptionalInputExprs, OptionalInputs);
+			obj = obj.Set(x => x.OrderExprs, Fences);
 			obj = obj.Set(x => x.OrderDependencies, Fences);
 			obj = obj.Set(x => x.RunEarly, RunEarly);
 			obj = obj.Set(x => x.Labels, Labels);
+			obj = obj.Set(x => x.Annotations, Annotations);
 			writer.WriteExpr(obj);
 		}
 
@@ -144,16 +159,29 @@ namespace EpicGames.BuildGraph.Expressions
 		/// Creates a copy of this node and updates the given parameters
 		/// </summary>
 		/// <param name="inputs"></param>
+		/// <param name="optionalInputs"></param>
 		/// <param name="fences"></param>
 		/// <param name="runEarly"></param>
 		/// <param name="labels"></param>
+		/// <param name="annotations"></param>
 		/// <returns></returns>
-		internal BgNode Modify(BgList<BgFileSet>? inputs = null, BgList<BgNode>? fences = null, BgBool? runEarly = null, BgList<BgLabel>? labels = null)
+		internal BgNode Modify(
+			BgList<BgFileSet>? inputs = null,
+			BgList<BgFileSet>? optionalInputs = null,
+			BgList<BgNode>? fences = null,
+			BgBool? runEarly = null,
+			BgList<BgLabel>? labels = null,
+			BgList<BgAnnotation>? annotations = null
+		)
 		{
 			BgNode node = Clone();
 			if (inputs is not null)
 			{
 				node.Inputs = inputs;
+			}
+			if (optionalInputs is not null)
+			{
+				node.OptionalInputs = optionalInputs;
 			}
 			if (fences is not null)
 			{
@@ -167,6 +195,10 @@ namespace EpicGames.BuildGraph.Expressions
 			{
 				node.Labels = labels;
 			}
+			if (annotations is not null)
+			{
+				node.Annotations = annotations;
+			}
 			return node;
 		}
 
@@ -174,7 +206,7 @@ namespace EpicGames.BuildGraph.Expressions
 		/// Clone this node
 		/// </summary>
 		/// <returns>Clone of this node</returns>
-		protected virtual BgNode Clone() => new BgNode(this);
+		protected virtual BgNode Clone() => new(this);
 
 		/// <summary>
 		/// Gets the default tag name for the numbered output index
@@ -204,7 +236,7 @@ namespace EpicGames.BuildGraph.Expressions
 		static BgString GetNodeNameFromTemplate(string template, ParameterInfo[] parameters, IReadOnlyList<object?> arguments)
 		{
 			// Create a list of lazily computed string fragments which comprise the evaluated name
-			List<BgString> fragments = new List<BgString>();
+			List<BgString> fragments = [];
 
 			int lastIdx = 0;
 			for (int nextIdx = 0; nextIdx < template.Length; nextIdx++)
@@ -227,7 +259,7 @@ namespace EpicGames.BuildGraph.Expressions
 							throw new BgNodeException($"Unterminated parameter expression for {nameof(BgNodeNameAttribute)} in {template}");
 						}
 
-						StringView paramName = new StringView(template, nextIdx, endIdx - nextIdx);
+						StringView paramName = new(template, nextIdx, endIdx - nextIdx);
 
 						int paramIdx = Array.FindIndex(parameters, x => x.Name != null && paramName.Equals(x.Name, StringComparison.Ordinal));
 						if (paramIdx == -1)
@@ -274,7 +306,7 @@ namespace EpicGames.BuildGraph.Expressions
 		/// </summary>
 		public static string GetNodeNameFromMethodName(string methodName)
 		{
-			StringBuilder name = new StringBuilder();
+			StringBuilder name = new();
 			name.Append(methodName[0]);
 
 			int length = methodName.Length;
@@ -343,8 +375,8 @@ namespace EpicGames.BuildGraph.Expressions
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BgNode(BgThunk<T> thunk, BgAgent agent)
-			: base(thunk, agent)
+		public BgNode(BgThunk<T> thunk, BgAgent agent, BgString? name = null)
+			: base(thunk, agent, name)
 		{
 			Output = CreateOutput();
 		}
@@ -375,7 +407,7 @@ namespace EpicGames.BuildGraph.Expressions
 			}
 			else
 			{
-				BgExpr[] outputs = CreateOutputExprs(new[] { type });
+				BgExpr[] outputs = CreateOutputExprs([type]);
 				OutputCount = outputs.Length;
 				return (T)(object)outputs[0];
 			}
@@ -395,7 +427,14 @@ namespace EpicGames.BuildGraph.Expressions
 		{
 			if (type == typeof(BgFileSet))
 			{
-				return new BgFileSetFromNodeOutputExpr(this, index);
+				// When BgNodeDef is loaded it automatically inserts another
+				// output into index 0 that represents all outputs. The actual
+				// outputs from the node are inserted after this automatically
+				// generated output. That means that what is index 0 here will
+				// map to the automatically generated output. To compensate for
+				// this we need to increment all output indexes by 1 to match
+				// the index they will actually be once BgNodeDef loads them.
+				return new BgFileSetFromNodeOutputExpr(this, index + 1);
 			}
 			else
 			{
@@ -433,6 +472,20 @@ namespace EpicGames.BuildGraph.Expressions
 			BgThunk thunk = BgThunk.Create(func);
 			return new BgNode(thunk, agent);
 		}
+		
+
+		/// <summary>
+		/// Creates a node builder for the given agent
+		/// </summary>
+		/// <param name="agent">Agent to run the node</param>
+		/// <param name="name"></param>
+		/// <param name="func">Function to execute</param>
+		/// <returns>Node builder</returns>
+		public static BgNode AddNode(this BgAgent agent, BgString name, Expression<Func<BgContext, Task>> func)
+		{
+			BgThunk thunk = BgThunk.Create(func);
+			return new BgNode(thunk, agent, name);
+		}
 
 		/// <summary>
 		/// Creates a node builder for the given agent
@@ -444,6 +497,19 @@ namespace EpicGames.BuildGraph.Expressions
 		{
 			BgThunk<T> thunk = BgThunk.Create(func);
 			return new BgNode<T>(thunk, agent);
+		}
+		
+		/// <summary>
+		/// Creates a node builder for the given agent
+		/// </summary>
+		/// <param name="agent">Agent to run the node</param>
+		/// <param name="name"></param>
+		/// <param name="func">Function to execute</param>
+		/// <returns>Node builder</returns>
+		public static BgNode<T> AddNode<T>(this BgAgent agent, BgString name, Expression<Func<BgContext, Task<T>>> func)
+		{
+			BgThunk<T> thunk = BgThunk.Create(func);
+			return new BgNode<T>(thunk, agent, name);
 		}
 
 		/// <summary>
@@ -458,6 +524,17 @@ namespace EpicGames.BuildGraph.Expressions
 		}
 
 		/// <summary>
+		/// Add optional dependencies onto other nodes or outputs. Outputs from the given tokens will be copied to the current machine before execution of the node.
+		/// </summary>
+		/// <param name="node">The node to modify</param>
+		/// <param name="inputs">Files to add as optional inputs</param>
+		/// <returns>The current node spec, to allow chaining calls</returns>
+		public static T OptionalRequires<T>(this T node, params BgNode[] inputs) where T : BgNode
+		{
+			return (T)node.Modify(optionalInputs: node.OptionalInputs.Add(inputs.Select(x => (BgFileSet)x)));
+		}
+
+		/// <summary>
 		/// Add dependencies onto other nodes or outputs. Outputs from the given tokens will be copied to the current machine before execution of the node.
 		/// </summary>
 		/// <param name="node">The node to modify</param>
@@ -466,6 +543,17 @@ namespace EpicGames.BuildGraph.Expressions
 		public static T Requires<T>(this T node, params BgFileSet[] inputs) where T : BgNode
 		{
 			return (T)node.Modify(inputs: node.Inputs.Add(inputs));
+		}
+
+		/// <summary>
+		/// Add optional dependencies onto other nodes or outputs. Outputs from the given tokens will be copied to the current machine before execution of the node.
+		/// </summary>
+		/// <param name="node">The node to modify</param>
+		/// <param name="inputs">Files to add as optional inputs</param>
+		/// <returns>The current node spec, to allow chaining calls</returns>
+		public static T OptionalRequires<T>(this T node, params BgFileSet[] inputs) where T : BgNode
+		{
+			return (T)node.Modify(optionalInputs: node.OptionalInputs.Add(inputs));
 		}
 
 		/// <summary>
@@ -480,6 +568,17 @@ namespace EpicGames.BuildGraph.Expressions
 		}
 
 		/// <summary>
+		/// Add optional dependencies onto other nodes or outputs. Outputs from the given tokens will be copied to the current machine before execution of the node.
+		/// </summary>
+		/// <param name="node">The node to modify</param>
+		/// <param name="inputs">Files to add as optional inputs</param>
+		/// <returns>The current node spec, to allow chaining calls</returns>
+		public static T OptionalRequires<T>(this T node, BgList<BgFileSet> inputs) where T : BgNode
+		{
+			return (T)node.Modify(optionalInputs: node.OptionalInputs.Add(inputs));
+		}
+
+		/// <summary>
 		/// Add weak dependencies onto other nodes or outputs. The producing nodes must complete successfully if they are part of the graph, but outputs from them will not be 
 		/// transferred to the machine running this node.
 		/// </summary>
@@ -490,7 +589,7 @@ namespace EpicGames.BuildGraph.Expressions
 		{
 			return (T)node.Modify(fences: node.Fences.Add(inputs));
 		}
-		
+
 		/// <summary>
 		/// Add a label to the node.
 		/// </summary>
@@ -500,6 +599,25 @@ namespace EpicGames.BuildGraph.Expressions
 		public static T AddLabel<T>(this T node, BgLabel label) where T : BgNode
 		{
 			return (T)node.Modify(labels: node.Labels.Add(label));
+		}
+		
+		/// <summary>
+		/// Allows the node to run early.
+		/// </summary>
+		public static T RunEarly<T>(this T node) where T : BgNode
+		{
+			return (T)node.Modify(runEarly: true);
+		}
+		
+		/// <summary>
+		/// Add an annotation to the node.
+		/// </summary>
+		/// <param name="node">The node to modify</param>
+		/// <param name="annotation"></param>
+		/// <returns>The current node spec, to allow chaining calls</returns>
+		public static T AddAnnotation<T>(this T node, BgAnnotation annotation) where T : BgNode
+		{
+			return (T)node.Modify(annotations: node.Annotations.Add(annotation));
 		}
 	}
 }

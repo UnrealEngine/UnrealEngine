@@ -91,9 +91,13 @@ void FAvaTransitionToolbar::ExtendEditorToolbar(UToolMenu* InToolbarMenu)
 			return InSection.AddSeparator(FName(TEXT("Separator"), SeparatorIndex++));
 		};
 
+	UAvaTransitionTree* const TransitionTree = Owner.GetTransitionTree();
+
+	IAvaTransitionBehavior* const TransitionBehavior = TransitionTree ? TransitionTree->GetImplementingOuter<IAvaTransitionBehavior>() : nullptr;
+
 	// Tree Status
+	if (TSharedPtr<SWidget> TreeStatusWidget = CreateTransitionStatusWidget(TransitionBehavior))
 	{
-		TSharedRef<SWidget> TreeStatusWidget = SNew(SAvaTransitionTreeStatus, Owner.GetTransitionTree());
 		TreeStatusWidget->SetEnabled(!bReadOnly);
 
 		AllowInReadOnly(MakeSeparator(Section));
@@ -101,12 +105,12 @@ void FAvaTransitionToolbar::ExtendEditorToolbar(UToolMenu* InToolbarMenu)
 		AllowInReadOnly(Private::AddLabelEntry(Section, TEXT("TreeStatusLabel"), LOCTEXT("StatusLabel", "Status")));
 
 		AllowInReadOnly(Section.AddEntry(FToolMenuEntry::InitWidget(TEXT("TreeStatusWidget")
-			, TreeStatusWidget
+			, TreeStatusWidget.ToSharedRef()
 			, FText::GetEmpty())));
 	}
 
 	// Layer Picker
-	if (TSharedPtr<SWidget> LayerPicker = CreateTransitionLayerPicker(Owner.GetEditorData(), /*bInCompileOnLayerPicked*/false))
+	if (TSharedPtr<SWidget> LayerPicker = CreateTransitionLayerPicker(TransitionBehavior))
 	{
 		LayerPicker->SetEnabled(!bReadOnly);
 
@@ -119,7 +123,7 @@ void FAvaTransitionToolbar::ExtendEditorToolbar(UToolMenu* InToolbarMenu)
 			, FText::GetEmpty())));
 	}
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	AllowInReadOnly(MakeSeparator(Section));
 	AllowInReadOnly(Section.AddEntry(FToolMenuEntry::InitToolBarButton(Commands.ToggleDebug)));
 #endif

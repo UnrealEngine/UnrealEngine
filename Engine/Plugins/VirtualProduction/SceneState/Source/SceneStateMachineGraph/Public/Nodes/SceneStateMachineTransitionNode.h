@@ -7,6 +7,8 @@
 #include "StructUtils/PropertyBag.h"
 #include "SceneStateMachineTransitionNode.generated.h"
 
+#define UE_API SCENESTATEMACHINEGRAPH_API
+
 UCLASS(MinimalAPI)
 class USceneStateMachineTransitionNode : public USceneStateMachineNode, public ISceneStateTransitionGraphProvider
 {
@@ -21,13 +23,13 @@ public:
 
 	void NotifyParametersChanged();
 
-	SCENESTATEMACHINEGRAPH_API static TArray<USceneStateMachineTransitionNode*> GetTransitionsToRelink(UEdGraphPin* InSourcePin
+	UE_API static TArray<USceneStateMachineTransitionNode*> GetTransitionsToRelink(UEdGraphPin* InSourcePin
 		, UEdGraphPin* InOldTargetPin
 		, TConstArrayView<UEdGraphNode*> InSelectedGraphNodes);
 
-	SCENESTATEMACHINEGRAPH_API USceneStateMachineNode* GetSourceNode() const;
+	UE_API USceneStateMachineNode* GetSourceNode() const;
 
-	SCENESTATEMACHINEGRAPH_API USceneStateMachineNode* GetTargetNode() const;
+	UE_API USceneStateMachineNode* GetTargetNode() const;
 
 	int32 GetPriority() const
 	{
@@ -128,3 +130,5 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	FInstancedPropertyBag Parameters;
 };
+
+#undef UE_API

@@ -123,8 +123,6 @@ protected:
 	FVector LinearAcceleration;
 
 	/** If true, the Position and Orientation args will contain the most recent controller state */
-	UE_DEPRECATED(5.3, "PollControllerState has been deprecated.  Please update to use PollControllerState_GameThread or PollControllerState_RenderThread, as appropriate.")
-	HEADMOUNTEDDISPLAY_API bool PollControllerState(FVector& Position, FRotator& Orientation, float WorldToMetersScale);
 	HEADMOUNTEDDISPLAY_API bool PollControllerState_GameThread(FVector& Position, FRotator& Orientation, bool& OutbProvidedLinearVelocity, FVector& OutLinearVelocity, bool& OutbProvidedAngularVelocity, FVector& OutAngularVelocityAsAxisAndLength, bool& OutbProvidedLinearAcceleration, FVector& OutLinearAcceleration, float WorldToMetersScale);
 	HEADMOUNTEDDISPLAY_API bool PollControllerState_RenderThread(FVector& Position, FRotator& Orientation, float WorldToMetersScale);
 
@@ -144,7 +142,7 @@ protected:
 	{
 	public:
 		FViewExtension(const FAutoRegister& AutoRegister, UMotionControllerComponent* InMotionControllerComponent);
-		virtual ~FViewExtension() {}
+		virtual ~FViewExtension() = default;
 
 		/** ISceneViewExtension interface */
 		virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;

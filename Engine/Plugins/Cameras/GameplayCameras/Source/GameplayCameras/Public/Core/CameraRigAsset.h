@@ -22,8 +22,8 @@ class UCameraVariableAsset;
 
 namespace UE::Cameras
 {
-	class FCameraBuildLog;
 	class FCameraRigAssetBuilder;
+	struct FCameraBuildContext;
 
 	/**
 	 * Interface for listening to changes on a camera rig asset.
@@ -31,7 +31,7 @@ namespace UE::Cameras
 	class ICameraRigAssetEventHandler
 	{
 	public:
-		virtual ~ICameraRigAssetEventHandler() {}
+		virtual ~ICameraRigAssetEventHandler() = default;
 
 		/** Called when the camera rig asset has been built. */
 		virtual void OnCameraRigBuilt(const UCameraRigAsset* CameraRigAsset) {}
@@ -91,9 +91,6 @@ public:
 	UPROPERTY(EditAnywhere, Category="Transition")
 	ECameraRigInitialOrientation InitialOrientation = ECameraRigInitialOrientation::None;
 
-	/** Gets the camera rig's unique ID. */
-	const FGuid& GetGuid() const { return Guid; }
-
 public:
 
 	/** The current build state of this camera rig. */
@@ -108,9 +105,9 @@ public:
 	GAMEPLAYCAMERAS_API void BuildCameraRig();
 
 	/**
-	 * Builds this camera rig, similar to BuildCameraRig() but using a given build log.
+	 * Builds this camera rig, similar to BuildCameraRig() but using a given build context.
 	 */
-	GAMEPLAYCAMERAS_API void BuildCameraRig(UE::Cameras::FCameraBuildLog& InBuildLog);
+	GAMEPLAYCAMERAS_API void BuildCameraRig(UE::Cameras::FCameraBuildContext& InBuildContext);
 
 public:
 
@@ -154,8 +151,6 @@ protected:
 
 	// UObject interface
 	virtual void PostLoad() override;
-	virtual void PostInitProperties() override;
-	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #if WITH_EDITOR
@@ -163,10 +158,6 @@ protected:
 #endif
 
 private:
-
-	/** The camera rig's unique ID. */
-	UPROPERTY()
-	FGuid Guid;
 
 #if WITH_EDITORONLY_DATA
 

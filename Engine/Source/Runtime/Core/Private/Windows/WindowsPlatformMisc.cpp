@@ -34,13 +34,18 @@
 #include "Misc/EngineVersion.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "Windows/WindowsPlatformCrashContext.h"
+#include "HAL/Platform.h"
 #include "HAL/PlatformOutputDevices.h"
 #include "AutoRTFM.h"
+#if WITH_APPLICATION_CORE
+#include "Windows/WindowsConfigRules.h"
+#endif // WITH_APPLICATION_CORE
 
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
 #include "GenericPlatform/GenericPlatformDriver.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "ProfilingDebugging/ExternalProfiler.h"
+#include "Async/TaskGraphInterfaces.h"
 
 // Resource includes.
 #include "Runtime/Launch/Resources/Windows/resource.h"
@@ -57,6 +62,7 @@ THIRD_PARTY_INCLUDES_START
 	#include <shlwapi.h>
 	#include <IPHlpApi.h>
 	#include <VersionHelpers.h>
+	#include <netlistmgr.h>
 #include "Windows/AllowWindowsPlatformAtomics.h"
 	#include <comdef.h>
 	#include <Wbemidl.h>
@@ -91,6 +97,14 @@ THIRD_PARTY_INCLUDES_END
 #define ALLOW_COLLECT_STORAGE_INFORMATION 0
 #endif
 
+// Collect extended storage information asynchronously. A Sync call can take in the order of 1 second on the calling thread
+bool GCollectStorageInformationAsync = false;
+static FAutoConsoleVariableRef CVarCollectStorageInformationAsync(
+	TEXT("g.CollectStorageInformationAsync"),
+	GCollectStorageInformationAsync,
+	TEXT("Collects extended storage information async"),
+	ECVF_ReadOnly);
+
 // This might not be defined by Windows when maintaining backwards-compatibility to pre-Win8 builds
 #ifndef SM_CONVERTIBLESLATEMODE
 #define SM_CONVERTIBLESLATEMODE			0x2003
@@ -115,25 +129,33 @@ static TAutoConsoleVariable<int32> CVarDriverDetectionMethod(
 	#define UE_CPUID(Info, FunctionID) __cpuid(Info, FunctionID);
 #endif //PLATFORM_COMPILER_CLANG
 
+namespace UE::Core::Private
+{
+	static TAutoConsoleVariable<bool> CVarDisableWindowsMessageBox(
+		TEXT("WindowsPlatform.DisableMessageBox"),
+		false,
+		TEXT("If this is true, no MessageBox will be displayed and calls to MessageBoxExt will return EAppReturnType::Cancel by default."),
+		ECVF_Default);
+	
+	static TAutoConsoleVariable<bool> CVarWindowsRaiseExceptionsOnFaultTermination(
+		TEXT("WindowsPlatform.RaiseExceptionOnFaultTermination"),
+		false,
+		TEXT("If true, regular faults will raise an exception (1) prior to terminating the process, useful for external crash handlers"),
+		ECVF_Default);
+}
+
 int32 GetOSVersionsHelper( TCHAR* OutOSVersionLabel, int32 OSVersionLabelLength, TCHAR* OutOSSubVersionLabel, int32 OSSubVersionLabelLength )
 {
 	int32 ErrorCode = (int32)FWindowsOSVersionHelper::SUCCEEDED;
 
 	// Get system info
 	SYSTEM_INFO SystemInfo;
-	if( FPlatformMisc::Is64bitOperatingSystem() )
-	{
-		GetNativeSystemInfo( &SystemInfo );
-	}
-	else
-	{
-		GetSystemInfo( &SystemInfo );
-	}
+	GetNativeSystemInfo( &SystemInfo );
 
 	OSVERSIONINFOEX OsVersionInfo = {0};
 	OsVersionInfo.dwOSVersionInfoSize = sizeof( OSVERSIONINFOEX );
-	FString OSVersionLabel = TEXT("Windows (unknown version)");
-	FString OSSubVersionLabel = TEXT("");
+	FString OSVersionLabel = "Windows (unknown version)";
+	FString OSSubVersionLabel;
 #ifdef __clang__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -263,11 +285,10 @@ int32 GetOSVersionsHelper( TCHAR* OutOSVersionLabel, int32 OSVersionLabelLength,
 
 		if(OsVersionInfo.dwMajorVersion >= 6)
 		{
-#pragma warning( push )
-#pragma warning( disable: 4191 )	// unsafe conversion from 'type of expression' to 'type required'
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 			typedef BOOL( WINAPI *LPFN_GETPRODUCTINFO )(DWORD, DWORD, DWORD, DWORD, PDWORD);
 			LPFN_GETPRODUCTINFO fnGetProductInfo = (LPFN_GETPRODUCTINFO)GetProcAddress( GetModuleHandle( TEXT( "kernel32.dll" ) ), "GetProductInfo" );
-#pragma warning( pop )
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 			if( fnGetProductInfo != NULL )
 			{
 				DWORD Type;
@@ -385,17 +406,7 @@ namespace
 
 		// Get system info
 		SYSTEM_INFO SystemInfo;
-		const TCHAR* Architecture;
-		if (FPlatformMisc::Is64bitOperatingSystem())
-		{
-			Architecture = TEXT("64bit");
-			GetNativeSystemInfo(&SystemInfo);
-		}
-		else
-		{
-			Architecture = TEXT("32bit");
-			GetSystemInfo(&SystemInfo);
-		}
+		GetNativeSystemInfo(&SystemInfo);
 
 		OSVERSIONINFOEX OsVersionInfo = { 0 };
 		OsVersionInfo.dwOSVersionInfoSize = sizeof(OSVERSIONINFOEX);
@@ -414,7 +425,7 @@ namespace
 	#pragma warning(pop)
 	#endif
 		{
-			FCString::Snprintf(OutString, Length, TEXT("%d.%d.%d.%d.%d.%s"), OsVersionInfo.dwMajorVersion, OsVersionInfo.dwMinorVersion, OsVersionInfo.dwBuildNumber, OsVersionInfo.wProductType, OsVersionInfo.wSuiteMask, Architecture);
+			FCString::Snprintf(OutString, Length, TEXT("%d.%d.%d.%d.%d.64bit"), OsVersionInfo.dwMajorVersion, OsVersionInfo.dwMinorVersion, OsVersionInfo.dwBuildNumber, OsVersionInfo.wProductType, OsVersionInfo.wSuiteMask);
 			return true;
 		}
 		return false;
@@ -435,6 +446,8 @@ namespace
 		}
 	};
 
+	// NOTE: This is populated async (if GCollectStorageInformationAsync)
+	// Usage must be synchronized with WaitOnCollectStorageInformationAsync
 	TArray<FStorageDevice> StorageDevices;
 
 	static void LogStorageInformationWarning(HRESULT HRes,  const TCHAR* message)
@@ -447,45 +460,44 @@ namespace
 			ErrorInfo->GetDescription(&ErrorMessage);
 			if (ErrorMessage && *ErrorMessage)
 			{
-				UE_LOG(LogWindows, Log, TEXT("%s [%s]"), message, ErrorMessage);
+				UE_LOGF(LogWindows, Log, "%ls [%ls]", message, ErrorMessage);
 			}
 			else
 			{
-				UE_LOG(LogWindows, Log, TEXT("%s [error code %x]"), message, HRes);
+				UE_LOGF(LogWindows, Log, "%ls [error code %x]", message, HRes);
 			}
 			::SysFreeString(ErrorMessage);
 			ErrorInfo->Release();
 		}
 		else
 		{
-			UE_LOG(LogWindows, Log, TEXT("%s [error code %x]"), message, HRes);
+			UE_LOGF(LogWindows, Log, "%ls [error code %x]", message, HRes);
 		}
 	}
-
-	static bool CollectStorageInformation()
-	{
+	
 #if ALLOW_COLLECT_STORAGE_INFORMATION
-
+	static void CollectStorageInformationImpl()
+	{
 		IWbemLocator* WbemLocator = nullptr;
 		IWbemServices* WbemServices = nullptr;
 
 		if (!FWindowsPlatformMisc::CoInitialize())
 		{
-			return false;
+			return;
 		}
 		HRESULT hres = CoInitializeSecurity(NULL, -1, NULL, NULL, RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_IMPERSONATE, NULL, EOAC_NONE, NULL);
 		if (FAILED(hres))
 		{
 			LogStorageInformationWarning(hres, TEXT("Error initializing COM"));
 			FWindowsPlatformMisc::CoUninitialize();
-			return false;
+			return;
 		}
 		hres = CoCreateInstance(CLSID_WbemLocator, 0, CLSCTX_INPROC_SERVER, IID_IWbemLocator, (LPVOID*)&WbemLocator);
 		if (FAILED(hres))
 		{
 			LogStorageInformationWarning(hres, TEXT("Error creating Wbem instance"));
 			FWindowsPlatformMisc::CoUninitialize();
-			return false;
+			return;
 		}
 		hres = WbemLocator->ConnectServer(_bstr_t(L"ROOT\\microsoft\\windows\\storage"), NULL, NULL, 0, NULL, 0, 0, &WbemServices);
 		if (FAILED(hres))
@@ -493,7 +505,7 @@ namespace
 			LogStorageInformationWarning(hres, TEXT("Error connecting to storage service"));
 			WbemLocator->Release();
 			FWindowsPlatformMisc::CoUninitialize();
-			return false;
+			return;
 		}
 		hres = CoSetProxyBlanket(
 			WbemServices,
@@ -511,7 +523,7 @@ namespace
 			WbemServices->Release();
 			WbemLocator->Release();
 			FWindowsPlatformMisc::CoUninitialize();
-			return false;
+			return;
 		}
 
 
@@ -529,7 +541,7 @@ namespace
 			WbemServices->Release();
 			WbemLocator->Release();
 			FWindowsPlatformMisc::CoUninitialize();
-			return false;
+			return;
 		}
 
 		// Enumerate all partitions, and store disk information
@@ -630,7 +642,7 @@ namespace
 			WbemServices->Release();
 			WbemLocator->Release();
 			FWindowsPlatformMisc::CoUninitialize();
-			return false;
+			return;
 		}
 
 		while (StorageEnumerator)
@@ -704,10 +716,72 @@ namespace
 		WbemLocator->Release();
 		FWindowsPlatformMisc::CoUninitialize();
 		FWindowsPlatformMisc::UpdateDriveFreeSpace();
+	}
 
+	struct FCollectStorageInformationAsyncThread
+	{
+		HANDLE HThread;
+		DWORD HThreadId;
+
+		FCollectStorageInformationAsyncThread()
+			: HThread(NULL)
+			, HThreadId(0)
+		{
+		}
+
+		~FCollectStorageInformationAsyncThread()
+		{
+			if (HThread)
+			{
+				if (::WaitForSingleObject(HThread, 1000) == WAIT_OBJECT_0)
+				{
+					::CloseHandle(HThread);
+				}
+				HThread = NULL;
+			}
+		}
+	};
+	static FCollectStorageInformationAsyncThread GCollectStorageInformationAsyncThread;
+	
+	static DWORD WINAPI CollectStorageInformationAsyncProc(LPVOID Arg)
+	{
+		CollectStorageInformationImpl();
+		return 0;
+	}
+
+	static void CollectStorageInformationAsync()
+	{
+		GCollectStorageInformationAsyncThread.HThread = ::CreateThread(NULL, 0, CollectStorageInformationAsyncProc, NULL, 0, &GCollectStorageInformationAsyncThread.HThreadId);
+		if (GCollectStorageInformationAsyncThread.HThread == NULL)
+		{
+			UE_LOGF(LogWindows, Error, "Unable to create thread for CollectStorageInformationAsync, running synchronous...");
+			CollectStorageInformationImpl();
+		}
+	}
 #endif // ALLOW_COLLECT_STORAGE_INFORMATION
 
-		return true;
+	static void WaitOnCollectStorageInformationAsync()
+	{
+#if ALLOW_COLLECT_STORAGE_INFORMATION
+		if (GCollectStorageInformationAsync && ::GetCurrentThreadId() != GCollectStorageInformationAsyncThread.HThreadId)
+		{
+			::WaitForSingleObject(GCollectStorageInformationAsyncThread.HThread, INFINITE);
+		}
+#endif
+	}
+
+	static void CollectStorageInformation()
+	{
+#if ALLOW_COLLECT_STORAGE_INFORMATION
+		if (GCollectStorageInformationAsync)
+		{
+			CollectStorageInformationAsync();
+		}
+		else
+		{
+			CollectStorageInformationImpl();
+		}
+#endif
 	}
 }
 
@@ -729,6 +803,25 @@ const TCHAR* LexToString(EStorageDeviceType StorageType)
 		[[fallthrough]];
 	default:
 		return TEXT("Unknown");
+	}
+}
+
+const TCHAR* LexToString(ETDRLevel TDRLevel)
+{
+	switch (TDRLevel)
+	{
+	case ETDRLevel::Disabled:
+		return TEXT("Disabled");
+	case ETDRLevel::BugCheck:
+		return TEXT("BugCheck");
+	case ETDRLevel::RecoverVGA:
+		return TEXT("RecoverVGA");
+	case ETDRLevel::Recover:
+		return TEXT("Recover");
+	case ETDRLevel::Invalid:
+		[[fallthrough]];
+	default:
+		return TEXT("Invalid");
 	}
 }
 
@@ -771,7 +864,7 @@ static void PureCallHandler()
 		{
 			FMessageDialog::Open( EAppMsgType::Ok, NSLOCTEXT("Core", "PureVirtualFunctionCalledWhileRunningApp", "Pure virtual function being called while application was running (GIsRunning == 1).") );
 		}
-		UE_LOG(LogWindows, Fatal,TEXT("Pure virtual function being called") );
+		UE_LOGF(LogWindows, Fatal,"Pure virtual function being called" );
 	}
 }
 
@@ -804,18 +897,34 @@ void PGO_WriteFile()
 	} while (GetFileAttributesW(*OutputFilePath) != INVALID_FILE_ATTRIBUTES);
 
 	// Launch PGOSweep & wait for it to finish
+#if PLATFORM_WINDOWS_ARM64EC
+	FString PGOSweepPath = FPaths::Combine(ExeFolder, TEXT("arm64ec"), TEXT("pgosweep.exe"));
+#elif PLATFORM_CPU_ARM_FAMILY
+	FString PGOSweepPath = FPaths::Combine(ExeFolder, TEXT("arm64"), TEXT("pgosweep.exe"));
+#else
 	FString PGOSweepPath = FPaths::Combine(ExeFolder, TEXT("pgosweep.exe"));
+#endif
+	
 	FString CommandLine = FString::Printf(TEXT("/pid:%d \"%s\" \"%s\""), ::GetCurrentProcessId(), ExeFilePath, *OutputFilePath);
 
 	const bool bLaunchDetached = true;
 	const bool bLaunchHidden = true;
 	const bool bLaunchReallyHidden = bLaunchHidden;
 	FProcHandle ProcHandle = FPlatformProcess::CreateProc(*PGOSweepPath, *CommandLine, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, nullptr, nullptr);
-	FPlatformProcess::WaitForProc(ProcHandle);
-	int32 ExitCode = 0;
-	if (FPlatformProcess::GetProcReturnCode(ProcHandle, &ExitCode))
+
+	if (ProcHandle.IsValid())
 	{
-		UE_LOG(LogWindows, Log, TEXT("pgosweep.exe exit code %d"), ExitCode);
+		FPlatformProcess::WaitForProc(ProcHandle);
+		int32 ExitCode = 0;
+		if (FPlatformProcess::GetProcReturnCode(ProcHandle, &ExitCode))
+		{
+			UE_LOGF(LogWindows, Log, "pgosweep.exe exit code %d", ExitCode);
+		}
+		FPlatformProcess::CloseProc(ProcHandle);
+	}
+	else
+	{
+		UE_LOGF(LogWindows, Error, "Failed to launch pgosweep.exe");
 	}
 }
 #endif //ENABLE_PGO_PROFILE && !__clang__ && !__INTEL_LLVM_COMPILER
@@ -899,6 +1008,18 @@ void FWindowsPlatformMisc::PlatformPreInit()
 
 	FGenericPlatformMisc::PlatformPreInit();
 
+#if WITH_APPLICATION_CORE && WITH_WINDOWS_CONFIGRULES
+	{
+		SCOPED_BOOT_TIMING("FWindowsConfigRules::Init");
+		FWindowsConfigRules::Init();
+	}
+	{
+		SCOPED_BOOT_TIMING("FWindowsConfigRules::Parse");
+		FWindowsConfigRules::SetStandardPredefinedVars();
+		FWindowsConfigRules::Parse();
+	}
+#endif // WITH_APPLICATION_CORE && WITH_WINDOWS_CONFIGRULES
+
 	FThreadHeartBeat::Get().GetOnThreadStuck().BindStatic(&FGenericCrashContext::OnThreadStuck);
 	FThreadHeartBeat::Get().GetOnThreadUnstuck().BindStatic(&FGenericCrashContext::OnThreadUnstuck);
 
@@ -942,12 +1063,11 @@ void FWindowsPlatformMisc::PlatformPreInit()
 #endif
 }
 
-
 void FWindowsPlatformMisc::PlatformInit()
 {
 	FGenericPlatformMisc::LogNameEventStatsInit();
 
-#if defined(_MSC_VER) && _MSC_VER == 1800 && PLATFORM_64BITS
+#if defined(_MSC_VER) && _MSC_VER == 1800
 	// Work around bug in the VS 2013 math libraries in 64bit on certain windows versions. http://connect.microsoft.com/VisualStudio/feedback/details/811093 has details, remove this when runtime libraries are fixed
 	_set_FMA3_enable(0);
 #endif
@@ -956,28 +1076,32 @@ void FWindowsPlatformMisc::PlatformInit()
 	timeBeginPeriod( 1 );
 
 	// Identity.
-	UE_LOG(LogInit, Log, TEXT("Computer: %s"), FPlatformProcess::ComputerName() );
-	UE_LOG(LogInit, Log, TEXT("User: %s"), FPlatformProcess::UserName() );
+	UE_LOGF(LogInit, Log, "Computer: %ls", FPlatformProcess::ComputerName() );
+	UE_LOGF(LogInit, Log, "User: %ls", FPlatformProcess::UserName() );
 
 	// Get CPU info.
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
 	UE_LOG(LogInit, Log, TEXT("CPU Page size=%" SIZE_T_FMT ", Cores=%i"), MemoryConstants.PageSize, FPlatformMisc::NumberOfCores() );
 
 	// Timer resolution.
-	UE_LOG(LogInit, Log, TEXT("High frequency timer resolution =%f MHz"), 0.000001 / FPlatformTime::GetSecondsPerCycle() );
+	UE_LOGF(LogInit, Log, "High frequency timer resolution =%f MHz", 0.000001 / FPlatformTime::GetSecondsPerCycle() );
 
 	// If the Device has been identified as a Handheld device
-	UE_LOG(LogInit, Log, TEXT("Handheld Device: %d"), FWindowsPlatformMisc::IsDeviceHandheld() ? 1 : 0);
+	UE_LOGF(LogInit, Log, "Gaming Handheld Device: %d", FPlatformMisc::IsDeviceGamingHandheld() ? 1 : 0);
 
 	// Register on the game thread.
 	FWindowsPlatformStackWalk::RegisterOnModulesChanged();
 
 	// Collecting storage information using dcom services.
 	CollectStorageInformation();
+
+	// Start listening for network connectivity changes via NLM events.
+	StartNetworkConnectionMonitoring();
 }
 
 void FWindowsPlatformMisc::PlatformTearDown()
 {
+	// StopNetworkConnectionMonitoring is now called via FCoreDelegates::OnEnginePreExit as this function is called too late in the exit sequence
 	FPlatformProcess::CeaseBeingFirstInstance();
 }
 
@@ -1009,8 +1133,8 @@ static BOOL WINAPI ConsoleCtrlHandler(DWORD CtrlType)
 
 	if (!IsRequestingExit)
 	{
-		UE_LOG(LogCore, Warning, TEXT("*** INTERRUPTED *** : SHUTTING DOWN"));
-		UE_LOG(LogCore, Warning, TEXT("*** INTERRUPTED *** : CTRL-C TO FORCE QUIT"));
+		UE_LOGF(LogCore, Warning, "*** INTERRUPTED *** : SHUTTING DOWN");
+		UE_LOGF(LogCore, Warning, "*** INTERRUPTED *** : CTRL-C TO FORCE QUIT");
 	}
 
 	// make sure as much data is written to disk as possible
@@ -1064,15 +1188,9 @@ void FWindowsPlatformMisc::SetGracefulTerminationHandler()
 	auto* SetCtrlCProc = (uint8*)SetConsoleCtrlHandler;
 	if (SetCtrlCProc[0] == 0xff && SetCtrlCProc[1] == 0x25)
 	{
-#if PLATFORM_64BITS
 		// Follow a possible "jmp [eip] + disp32" instruction to get to the actual
 		// implementation of the SetConsoleCtrlHandler function.
 		SetCtrlCProc = *(uint8**)(SetCtrlCProc + 6 + *(uint32*)(SetCtrlCProc + 2));
-#else
-		// Follow "jmp [disp32]"
-		uintptr_t Disp32 = *(uintptr_t*)(SetCtrlCProc + 2);
-		SetCtrlCProc = *(uint8**)(Disp32);
-#endif
 	}
 
 	// Patch the start of the SetConsoleCtrlHandler function.
@@ -1148,15 +1266,6 @@ int32 FWindowsPlatformMisc::GetExternalAppMaxPathLength()
 	return MAX_PATH;
 }
 
-void FWindowsPlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName, TCHAR* Result, int32 ResultLength)
-{
-	uint32 Error = ::GetEnvironmentVariableW(VariableName, Result, ResultLength);
-	if (Error <= 0)
-	{		
-		*Result = TEXT('\0');
-	}
-}
-
 FString FWindowsPlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName)
 {
 	// Allocate the data for the string. Loop in case the variable happens to change while running, or the buffer isn't large enough.
@@ -1191,7 +1300,7 @@ void FWindowsPlatformMisc::SetEnvironmentVar(const TCHAR* VariableName, const TC
 	uint32 Error = ::SetEnvironmentVariable(VariableName, Value);
 	if (Error == 0)
 	{
-		UE_LOG(LogWindows, Warning, TEXT("Failed to set EnvironmentVariable: %s to : %s"), VariableName, Value);
+		UE_LOGF(LogWindows, Warning, "Failed to set EnvironmentVariable: %ls to : %ls", VariableName, Value);
 	}
 }
 
@@ -1235,7 +1344,7 @@ static void HardKillIfAutomatedTesting()
 	if(( FApp::IsUnattended() == true ) && ( FromCommandLine != 0 ) && ( FParse::Param(FCommandLine::Get(), TEXT("KillAllPopUpBlockingWindows")) == true ))
 	{
 
-		UE_LOG(LogWindows, Warning, TEXT("Attempting to run KillAllPopUpBlockingWindows"));
+		UE_LOGF(LogWindows, Warning, "Attempting to run KillAllPopUpBlockingWindows");
 
 		// .bat files never seem to launch correctly with FPlatformProcess::CreateProc so we just use the FPlatformProcess::LaunchURL which will call ShellExecute
 		// we don't really care about the return code in this case 
@@ -1319,8 +1428,7 @@ void FWindowsPlatformMisc::LocalPrint(const TCHAR* Message)
 {
 #if USE_DEBUG_LOGGING
 	// Use SRWLOCK directly until we have a trivially destructible FSharedMutex.
-	static SRWLOCK PrivateLock;
-	static PSRWLOCK Lock = (InitializeSRWLock(&PrivateLock), &PrivateLock);
+	static SRWLOCK Lock = SRWLOCK_INIT;
 
 	// OutputDebugString has no documented maximum length but the OUTPUT_DEBUG_STRING_INFO
 	// type that receives debug strings in debuggers has a WORD count of bytes including
@@ -1329,27 +1437,27 @@ void FWindowsPlatformMisc::LocalPrint(const TCHAR* Message)
 	constexpr int32 MaxOutputDebugStringLength = WORD_MAX / sizeof(TCHAR) - 1;
 	if (const int32 Len = FCString::Strlen(Message); LIKELY(Len <= MaxOutputDebugStringLength))
 	{
-		AcquireSRWLockShared(Lock);
+		AcquireSRWLockShared(&Lock);
 		OutputDebugString(Message);
-		ReleaseSRWLockShared(Lock);
+		ReleaseSRWLockShared(&Lock);
 	}
 	else
 	{
-		AcquireSRWLockExclusive(Lock);
+		AcquireSRWLockExclusive(&Lock);
 		FStringView MessageView(Message, Len);
 		for (FString Part; !MessageView.IsEmpty(); MessageView.RightChopInline(MaxOutputDebugStringLength))
 		{
 			Part = MessageView.Left(MaxOutputDebugStringLength);
 			OutputDebugString(*Part);
 		}
-		ReleaseSRWLockExclusive(Lock);
+		ReleaseSRWLockExclusive(&Lock);
 	}
 #endif
 }
 
 void FWindowsPlatformMisc::RequestExit( bool Force, const TCHAR* CallSite )
 {
-	UE_LOG(LogWindows, Log,  TEXT("FPlatformMisc::RequestExit(%i, %s)"),
+	UE_LOGF(LogWindows, Log,  "FPlatformMisc::RequestExit(%i, %ls)",
 		Force, CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
 
 	// Legacy behavior that now calls through to RequestExitWithStatus
@@ -1365,7 +1473,7 @@ void FWindowsPlatformMisc::RequestExit( bool Force, const TCHAR* CallSite )
 
 void FWindowsPlatformMisc::RequestExitWithStatus(bool Force, uint8 ReturnCode, const TCHAR* CallSite)
 {
-	UE_LOG(LogWindows, Log, TEXT("FPlatformMisc::RequestExitWithStatus(%i, %i, %s)"), Force, ReturnCode,
+	UE_LOGF(LogWindows, Log, "FPlatformMisc::RequestExitWithStatus(%i, %i, %ls)", Force, ReturnCode,
 		CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
 
 #if ENABLE_PGO_PROFILE && !defined(__clang__) && !defined(__INTEL_LLVM_COMPILER)
@@ -1394,6 +1502,14 @@ void FWindowsPlatformMisc::RequestExitWithStatus(bool Force, uint8 ReturnCode, c
 		if (GLog)
 		{
 			GLog->Flush();
+		}
+	
+		if (UE::Core::Private::CVarWindowsRaiseExceptionsOnFaultTermination->GetBool())
+		{
+			if (ReturnCode != 0)
+			{
+				RaiseException(1);
+			}
 		}
 
 		TerminateProcess(GetCurrentProcess(), ReturnCode);
@@ -1729,7 +1845,6 @@ private:
 						SetDialogTextInClipboard(HandleWnd);
 						break;
 					}
-					break;
 					default:
 						return false;
 				}
@@ -1747,7 +1862,6 @@ private:
 					return false;
 				}
 			}
-			break;
 			case WM_PAINT:
 			{
 				PAINTSTRUCT Paint;
@@ -1905,7 +2019,7 @@ private:
 			DWORD LastError = GetLastError();
 			TCHAR ErrorBuffer[1024];
 			FWindowsPlatformMisc::GetSystemErrorMessage(ErrorBuffer, UE_ARRAY_COUNT(ErrorBuffer), LastError);
-			UE_LOG(LogWindows, Error, TEXT("Failed to create dialog. %s Error: 0x%X (%u)"), ErrorBuffer, LastError, LastError);
+			UE_LOGF(LogWindows, Error, "Failed to create dialog. %ls Error: 0x%X (%u)", ErrorBuffer, LastError, LastError);
 			return Result;
 		}
 
@@ -2002,6 +2116,12 @@ public:
 
 EAppReturnType::Type FWindowsPlatformMisc::MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption )
 {
+	if (UE::Core::Private::CVarDisableWindowsMessageBox.GetValueOnAnyThread() == true)
+	{
+		UE_LOGF(LogWindows, Warning, "FWindowsPlatformMisc::MessageBoxExt: A popup creation was auto-cancelled (%ls)", Caption);
+		return EAppReturnType::Cancel;
+	}
+
 	FSlowHeartBeatScope SuspendHeartBeat;
 
 	HWND ParentWindow = (HWND)NULL;
@@ -2319,33 +2439,6 @@ bool FWindowsPlatformMisc::CommandLineCommands()
 	return HandleFirstInstall() && HandleGameExplorerIntegration() && HandleFirewallIntegration();
 }
 
-/**
- * Detects whether we're running in a 64-bit operating system.
- *
- * @return	true if we're running in a 64-bit operating system
- */
-bool FWindowsPlatformMisc::Is64bitOperatingSystem()
-{
-#if PLATFORM_64BITS
-	return true;
-#else
-	#pragma warning( push )
-	#pragma warning( disable: 4191 )	// unsafe conversion from 'type of expression' to 'type required'
-	typedef BOOL (WINAPI *LPFN_ISWOW64PROCESS)(HANDLE, PBOOL);
-	LPFN_ISWOW64PROCESS fnIsWow64Process = (LPFN_ISWOW64PROCESS) GetProcAddress( GetModuleHandle(TEXT("kernel32")), "IsWow64Process" );
-	BOOL bIsWoW64Process = 0;
-	if ( fnIsWow64Process != NULL )
-	{
-		if ( fnIsWow64Process(GetCurrentProcess(), &bIsWoW64Process) == 0 )
-		{
-			bIsWoW64Process = 0;
-		}
-	}
-	#pragma warning( pop )
-	return bIsWoW64Process == 1;
-#endif
-}
-
 bool FWindowsPlatformMisc::VerifyWindowsVersion(uint32 MajorVersion, uint32 MinorVersion, uint32 BuildNumber)
 {
 	OSVERSIONINFOEX Version;
@@ -2480,7 +2573,7 @@ static void QueryCpuInformation(FProcessorGroupDesc& OutGroupDesc, uint32& OutNu
 									{
 										OutCoreCount++;
 
-										OutLogicalProcessorCount += FMath::CountBits(Intersection);
+										OutLogicalProcessorCount += FMath::CountBits64(Intersection);
 									}
 								}
 							}
@@ -2491,7 +2584,7 @@ static void QueryCpuInformation(FProcessorGroupDesc& OutGroupDesc, uint32& OutNu
 
 							for (int GroupIdx = 0; GroupIdx < ProcessorInfo->Processor.GroupCount; ++GroupIdx)
 							{
-								OutLogicalProcessorCount += FMath::CountBits(ProcessorInfo->Processor.GroupMask[GroupIdx].Mask);
+								OutLogicalProcessorCount += FMath::CountBits64(ProcessorInfo->Processor.GroupMask[GroupIdx].Mask);
 							}
 						}
 					}
@@ -2603,7 +2696,7 @@ const TCHAR* FWindowsPlatformMisc::GetPlatformFeaturesModuleName()
 	// If running a dedicated server then we use the default PlatformFeatures
 	if (!IsRunningDedicatedServer())
 	{
-		static FString PlatformFeaturesName = TEXT("WindowsPlatformFeatures");
+		static FString PlatformFeaturesName = "WindowsPlatformFeatures";
 		static bool bIniChecked = false;
 		if (!bIniChecked && !GEngineIni.IsEmpty())
 		{
@@ -2614,12 +2707,12 @@ const TCHAR* FWindowsPlatformMisc::GetPlatformFeaturesModuleName()
 		bool bModuleExists = FModuleManager::Get().ModuleExists(*PlatformFeaturesName);
 		if (bModuleExists && !PlatformFeaturesName.IsEmpty())
 		{
-			UE_LOG(LogWindows, Log, TEXT("%s enabled"), *PlatformFeaturesName);
+			UE_LOGF(LogWindows, Log, "%ls enabled", *PlatformFeaturesName);
 			return *PlatformFeaturesName;
 		}
 	}
 
-	UE_LOG(LogWindows, Log, TEXT("WindowsPlatformFeatures disabled or dedicated server build"));
+	UE_LOGF(LogWindows, Log, "WindowsPlatformFeatures disabled or dedicated server build");
 	return nullptr;
 }
 
@@ -2710,7 +2803,7 @@ bool FWindowsPlatformMisc::SetStoredValue(const FString& InStoreId, const FStrin
 	check(!InSectionName.IsEmpty());
 	check(!InKeyName.IsEmpty());
 
-	FString FullRegistryKey = FString(TEXT("Software")) / InStoreId / InSectionName;
+	FString FullRegistryKey = FString("Software") / InStoreId / InSectionName;
 	FullRegistryKey = FullRegistryKey.Replace(TEXT("/"), TEXT("\\")); // we use forward slashes, but the registry needs back slashes
 
 	HKEY hKey;
@@ -2738,7 +2831,7 @@ bool FWindowsPlatformMisc::GetStoredValue(const FString& InStoreId, const FStrin
 	check(!InSectionName.IsEmpty());
 	check(!InKeyName.IsEmpty());
 
-	FString FullRegistryKey = FString(TEXT("Software")) / InStoreId / InSectionName;
+	FString FullRegistryKey = FString("Software") / InStoreId / InSectionName;
 	FullRegistryKey = FullRegistryKey.Replace(TEXT("/"), TEXT("\\")); // we use forward slashes, but the registry needs back slashes
 
 	return QueryRegKey(HKEY_CURRENT_USER, *FullRegistryKey, *InKeyName, OutValue);
@@ -2752,7 +2845,7 @@ bool FWindowsPlatformMisc::DeleteStoredValue(const FString& InStoreId, const FSt
 	check(!InSectionName.IsEmpty());
 	check(!InKeyName.IsEmpty());
 
-	FString FullRegistryKey = FString(TEXT("Software")) / InStoreId / InSectionName;
+	FString FullRegistryKey = FString("Software") / InStoreId / InSectionName;
 	FullRegistryKey = FullRegistryKey.Replace(TEXT("/"), TEXT("\\")); // we use forward slashes, but the registry needs back slashes
 
 	HKEY hKey;
@@ -2790,7 +2883,7 @@ bool FWindowsPlatformMisc::DeleteStoredSection(const FString& InStoreId, const F
 	check(!InStoreId.IsEmpty());
 	check(!InSectionName.IsEmpty());
 
-	FString FullRegistryKey = FString(TEXT("Software")) / InStoreId / InSectionName;
+	FString FullRegistryKey = FString("Software") / InStoreId / InSectionName;
 	FullRegistryKey = FullRegistryKey.Replace(TEXT("/"), TEXT("\\")); // we use forward slashes, but the registry needs back slashes
 
 	return ::RegDeleteTree(HKEY_CURRENT_USER, *FullRegistryKey) == ERROR_SUCCESS;
@@ -2918,7 +3011,7 @@ public:
 			CPUInfo2 = Info[2];
 			CacheLineSize = QueryCacheLineSize();
 			bHasTimedPauseInstruction = CheckForTimedPauseInstruction();
-			UE_CLOG(bHasTimedPauseInstruction, LogWindows, Log, TEXT("Enabling Tpause support"));
+			UE_CLOGF(bHasTimedPauseInstruction, LogWindows, Log, "Enabling Tpause support");
 		}
 	}
 
@@ -2982,16 +3075,6 @@ public:
 		return CPUIDStaticCache.CPUInfo2;
 	}
 
-	/**
-	 * Gets cache line size.
-	 *
-	 * @returns Cache line size.
-	 */
-	static int32 GetCacheLineSize()
-	{
-		return CPUIDStaticCache.CacheLineSize;
-	}
-
 private:
 
 #if !PLATFORM_CPU_ARM_FAMILY
@@ -3003,7 +3086,7 @@ private:
 	static bool CheckForCPUIDInstruction()
 	{
 		// all x86 64-bit CPUs support CPUID, no check required
-#if PLATFORM_HAS_CPUID && PLATFORM_64BITS
+#if PLATFORM_HAS_CPUID
 		return true;
 #else
 	#if PLATFORM_SEH_EXCEPTIONS_DISABLED
@@ -3270,163 +3353,6 @@ uint32 FWindowsPlatformMisc::GetCPUMicrocodeRevision()
 	return MicrocodeVersion;
 }
 
-#if PLATFORM_CPU_X86_FAMILY
-
-#ifdef _MSC_VER
-	#define CpuIdEx __cpuidex
-	#define CpuId __cpuid
-#else
-	// GCC/Clang
-
-	// 64-bit: GCC/Clang won't let us use "=b" constraint on Mac64, and we need to preserve RBX
-	// (PIC/PIE base)
-	#define CpuIdEx(out, leaf_id, subleaf_id)\
-			asm("xchgq %%rbx,%q1\n" \
-				"cpuid\n" \
-				"xchgq %%rbx,%q1\n" \
-				: "=a" (out[0]), "=&r" (out[1]), "=c" (out[2]), "=d" (out[3]): "0" (leaf_id), "2"(subleaf_id));
-
-	#define CpuId(out, leaf_id) CpuIdEx(out, leaf_id, 0)
-
-#endif // if not msc
-
-static std::atomic_uint32_t CachedX86FeatureBits = 0;
-uint32 FWindowsPlatformMisc::GetFeatureBits_X86()
-{
-	//
-	// Note we are 64bit+ now so we know we have cpuid.
-	//
-
-	uint32 FeatureBits = CachedX86FeatureBits.load(std::memory_order_relaxed);
-	if (FeatureBits)
-	{
-		return FeatureBits;
-	}
-
-	int CpuInfo[4];
-	uint32 MaxLeaf;
-
-	// Basic CPUID information
-	UE_CPUID(CpuInfo, 0);
-	MaxLeaf = CpuInfo[0];
-
-	// Basic feature flags
-	UE_CPUID(CpuInfo, 1);
-
-	FeatureBits |= (CpuInfo[3] & (1u << 26)) ? ECPUFeatureBits_X86::SSE2 : 0;
-	FeatureBits |= (CpuInfo[2] & (1u << 9)) ? ECPUFeatureBits_X86::SSSE3 : 0;
-	FeatureBits |= (CpuInfo[2] & (1u << 20)) ? ECPUFeatureBits_X86::SSE42 : 0;
-
-	// Feature flags we don't report directly (because they need further checks), but use internally
-	bool bHasPopcnt = (CpuInfo[2] & (1u << 23)) != 0;
-	bool bHasOsXsave = (CpuInfo[2] & (1u << 27)) != 0;
-	bool bHasAVX = (CpuInfo[2] & (1u << 28)) != 0;
-	bool bHasF16C = (CpuInfo[2] & (1u << 29)) != 0;
-
-	// Get XCR0 if available (context save bits) - required for AVX and other extensions
-	// to test this, on Admin command prompt: (WARNING: this can brick your machine
-	// depending on your drivers. You might need to boot from a recovery/install USB
-	// image to undo if that's the case!)
-	//     bcdedit /set xsavedisable 1
-	// (be sure to "/set xsavedisable 0" again once you're done testing)
-	uint64 Xcr0 = 0;
-	if (bHasOsXsave)
-	{
-		Xcr0 = _xgetbv(0);
-	}
-
-	// Required context save bits to use AVX and AVX-512, respectively
-	bool bAVXContextSupport = (Xcr0 & 0x6) == 0x6;
-	bool bAVX512ContextSupport = (Xcr0 & 0xe6) == 0xe6;
-
-	// Combine these to determine effective AVX support
-	if (bAVXContextSupport)
-	{
-		if (bHasAVX)
-		{
-			FeatureBits |= ECPUFeatureBits_X86::AVX;
-		}
-
-		// Even though F16C does not require using AVX registers, the relevant instructions
-		// fault if XSAVE support is disabled
-		if (bHasF16C)
-		{
-			FeatureBits |= ECPUFeatureBits_X86::F16C;
-		}
-	}
-
-	if (MaxLeaf >= 7)
-	{
-		// "Structured extended feature flags enumeration"
-		CpuIdEx(CpuInfo, 7, 0);
-
-		// Some (Celeron) Skylakes erroneously report BMI1/BMI2 even though they don't have it.
-		// These Celerons also don't have AVX.
-		//
-		// All CPUs that actually have BMI1/BMI2 (as of this writing, 2016-05-11) have AVX.
-		// (The ones we care about, anyway.) So only report BMI1/BMI2 if AVX is present.
-		// Also only report AVX or the BMIs if POPCNT is present; all processors I know of
-		// have either both or neither, and it's convenient for us to be able to assume
-		// that either BMI1/BMI2 or AVX2 implies POPCNT.
-		if (bAVXContextSupport && bHasAVX && bHasPopcnt)
-		{
-			// These don't actually require XSAVE support to use, but let's not increase
-			// the size of the testing matrix further.
-			FeatureBits |= (CpuInfo[1] & (1u << 3)) ? ECPUFeatureBits_X86::BMI1 : 0;
-			FeatureBits |= (CpuInfo[1] & (1u << 8)) ? ECPUFeatureBits_X86::BMI2 : 0;
-
-			// In addition to the above, only report AVX2 if BMI1 (and thus LZCNT/TZCNT)
-			// are also reported present; finally VC++ with /arch:AVX2 will emit BMI2
-			// instructions for things like variable shifts so we require BMI2 for AVX2
-			// as well.
-			//
-			// In practice this is not a limitation, AVX2 and BMI2 are a package deal on
-			// all uArchs I'm aware of.
-			const uint32 Avx2Bits = (1u << 3) /* BMI1 */ | (1u << 5) /* AVX2 */ | (1u << 8) /* BMI2 */;
-			if ((CpuInfo[1] & Avx2Bits) == Avx2Bits)
-			{
-				FeatureBits |= ECPUFeatureBits_X86::AVX2;
-			}
-
-			if (bAVX512ContextSupport)
-			{
-				// For us to report AVX512, we want the Skylake feature set
-				const uint32 Avx512Bits = (1u << 31) /* AVX512VL */ | (1u << 30) /* AVX512BW */ | (1u << 17) /* AVX512DQ */ | (1u << 16) /* AVX512F */;
-				if ((CpuInfo[1] & Avx512Bits) == Avx512Bits)
-				{
-					FeatureBits |= ECPUFeatureBits_X86::AVX512;
-				}
-
-				// Use the VBMI2 bit (set on ICL+) to set the NOCAVEATS flag. This is available
-				// on a generation of cores where AVX-512 has no major clock penalty anymore so
-				// whether to use AVX-512 or not is a much more straightforward calculation,
-				// and not so dependent on what else is running at the same time.
-				if (CpuInfo[2] & (1u << 6))
-				{
-					FeatureBits |= ECPUFeatureBits_X86::AVX512_NOCAVEATS;
-				}
-			}
-		}
-	}
-
-	// write detected features
-	// only write value once at end of the function!
-	FeatureBits |= 1; // initialized flag
-
-	CachedX86FeatureBits.store(FeatureBits, std::memory_order_release);
-	return FeatureBits;
-}
-#endif
-
-bool FWindowsPlatformMisc::HasAVX2InstructionSupport()
-{
-#if PLATFORM_CPU_ARM_FAMILY
-	return false;
-#else
-	return CheckFeatureBit_X86(ECPUFeatureBits_X86::AVX2);
-#endif
-}
-
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <tbs.h>
 bool FWindowsPlatformMisc::HasTPM2Support()
@@ -3463,17 +3389,17 @@ bool FWindowsPlatformMisc::HasTPM2Support()
 					FPlatformProcess::FreeDllHandle(hTbs);
 					return TpmInfo.tpmVersion == 2;
 				}
-				UE_LOG(LogWindows, Warning, TEXT("Failed to retrieve TPM device information"));
+				UE_LOGF(LogWindows, Warning, "Failed to retrieve TPM device information");
 			}
 			else
 			{
-				UE_LOG(LogWindows, Warning, TEXT("Failed to load proc address for Tbsi_GetDeviceInfo"));
+				UE_LOGF(LogWindows, Warning, "Failed to load proc address for Tbsi_GetDeviceInfo");
 			}
 			FPlatformProcess::FreeDllHandle(hTbs);
 		}
 		else
 		{
-			UE_LOG(LogWindows, Warning, TEXT("Failed to load tbs.dll"));
+			UE_LOGF(LogWindows, Warning, "Failed to load tbs.dll");
 		}
 #endif
 		return false;
@@ -3508,17 +3434,17 @@ bool FWindowsPlatformMisc::HasSecureBootSupport()
 					FPlatformProcess::FreeDllHandle(hNtDll);
 					return SecureBootInfo.bSecureBootCapable;
 				}
-				UE_LOG(LogWindows, Warning, TEXT("Failed to retrieve secure boot information"));
+				UE_LOGF(LogWindows, Warning, "Failed to retrieve secure boot information");
 			}
 			else
 			{
-				UE_LOG(LogWindows, Warning, TEXT("Failed to load proc address for NtQuerySystemInformation"));
+				UE_LOGF(LogWindows, Warning, "Failed to load proc address for NtQuerySystemInformation");
 			}
 			FPlatformProcess::FreeDllHandle(hNtDll);
 		}
 		else
 		{
-			UE_LOG(LogWindows, Warning, TEXT("Failed to load ntdll.dll"));
+			UE_LOGF(LogWindows, Warning, "Failed to load ntdll.dll");
 		}
 		return false;
 	};
@@ -3599,7 +3525,7 @@ static void GetVideoDriverDetailsFromSetup(const FString& DeviceName, bool bVerb
 	
 	HDEVINFO hDevInfo = SetupDiGetClassDevs(&GUID_DEVCLASS_DISPLAY, NULL, NULL, DIGCF_PRESENT);
 
-	FString RegistryKey = "";
+	FString RegistryKey;
 	
 	if (hDevInfo != INVALID_HANDLE_VALUE)
 	{
@@ -3633,7 +3559,7 @@ static void GetVideoDriverDetailsFromSetup(const FString& DeviceName, bool bVerb
 					}
 					else
 					{
-						UE_CLOG(bVerbose, LogWindows, Log, TEXT("Failed to retrieve driver registry key for device %d"), Idx);
+						UE_CLOGF(bVerbose, LogWindows, Log, "Failed to retrieve driver registry key for device %d", Idx);
 					}
 					
 					break;
@@ -3642,7 +3568,7 @@ static void GetVideoDriverDetailsFromSetup(const FString& DeviceName, bool bVerb
 			}
 			else
 			{
-				UE_CLOG(bVerbose, LogWindows, Log, TEXT("Failed to retrieve driver description for device %d"), Idx);
+				UE_CLOGF(bVerbose, LogWindows, Log, "Failed to retrieve driver description for device %d", Idx);
 			}
 		}
 
@@ -3657,7 +3583,7 @@ static void GetVideoDriverDetailsFromSetup(const FString& DeviceName, bool bVerb
 			}
 			else
 			{
-				UE_CLOG(bVerbose, LogWindows, Log, TEXT("Failed to find provider name"));
+				UE_CLOGF(bVerbose, LogWindows, Log, "Failed to find provider name");
 			}
 			// Get the internal driver version
 			if (SetupDiGetDeviceProperty(hDevInfo, &DeviceInfoData, &DEVPKEY_Device_DriverVersion, &DataType,
@@ -3668,7 +3594,7 @@ static void GetVideoDriverDetailsFromSetup(const FString& DeviceName, bool bVerb
 			}
 			else
 			{
-				UE_CLOG(bVerbose, LogWindows, Log, TEXT("Failed to find internal driver version"));
+				UE_CLOGF(bVerbose, LogWindows, Log, "Failed to find internal driver version");
 			}
 			// Get the driver date
 			FILETIME FileTime;
@@ -3681,19 +3607,19 @@ static void GetVideoDriverDetailsFromSetup(const FString& DeviceName, bool bVerb
 			}
 			else
 			{
-				UE_CLOG(bVerbose, LogWindows, Log, TEXT("Failed to find driver date"));
+				UE_CLOGF(bVerbose, LogWindows, Log, "Failed to find driver date");
 			}
 		}
 		else
 		{
-			UE_CLOG(bVerbose, LogWindows, Log, TEXT("Unable to find requested device '%s' using Setup API."), *DeviceName);
+			UE_CLOGF(bVerbose, LogWindows, Log, "Unable to find requested device '%ls' using Setup API.", *DeviceName);
 		}
 		
 		SetupDiDestroyDeviceInfoList(hDevInfo);
 	}
 	else
 	{
-		UE_CLOG(bVerbose, LogWindows, Log, TEXT("Failed to initialize Setup API"));
+		UE_CLOGF(bVerbose, LogWindows, Log, "Failed to initialize Setup API");
 	}
 
 	if (!Out.ProviderName.IsEmpty())
@@ -3732,7 +3658,7 @@ static void GetVideoDriverDetailsFromSetup(const FString& DeviceName, bool bVerb
 		
 		if(FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, *Key, TEXT("Catalyst_Version"), Out.UserDriverVersion))
 		{
-			Out.UserDriverVersion = FString(TEXT("Catalyst ")) + Out.UserDriverVersion;
+			Out.UserDriverVersion = FString("Catalyst ") + Out.UserDriverVersion;
 		}
 
 		FString Edition;
@@ -3818,7 +3744,7 @@ static void GetVideoDriverDetails(const FString& Key, FGPUDriverInfo& Out)
 	{
 		if(FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, *Key, TEXT("Catalyst_Version"), Out.UserDriverVersion))
 		{
-			Out.UserDriverVersion = FString(TEXT("Catalyst ")) + Out.UserDriverVersion;
+			Out.UserDriverVersion = FString("Catalyst ") + Out.UserDriverVersion;
 		}
 
 		FString Edition;
@@ -3846,7 +3772,7 @@ static BOOL CALLBACK MonitorEnumProc(HMONITOR Monitor, HDC MonitorDC, LPRECT Rec
 	MonitorInfoEx.cbSize = sizeof(MonitorInfoEx);
 	GetMonitorInfo(Monitor, &MonitorInfoEx);
 
-	UE_LOG(LogWindows, Log, TEXT("    resolution: %dx%d, work area: (%d, %d) -> (%d, %d), device: '%s'%s"),
+	UE_LOGF(LogWindows, Log, "    resolution: %dx%d, work area: (%d, %d) -> (%d, %d), device: '%ls'%ls",
 		MonitorInfoEx.rcMonitor.right - MonitorInfoEx.rcMonitor.left, MonitorInfoEx.rcMonitor.bottom - MonitorInfoEx.rcMonitor.top,
 		MonitorInfoEx.rcWork.left, MonitorInfoEx.rcWork.top, MonitorInfoEx.rcWork.right, MonitorInfoEx.rcWork.bottom,
 		MonitorInfoEx.szDevice,
@@ -3861,10 +3787,10 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 	if (bVerbose)
 	{
 		// Also report monitor information here, for lack of a better place.
-		UE_LOG(LogWindows, Log, TEXT("Attached monitors:"));
+		UE_LOGF(LogWindows, Log, "Attached monitors:");
 		int NumMonitors = 0;
 		EnumDisplayMonitors(nullptr, nullptr, MonitorEnumProc, (LPARAM)&NumMonitors);
-		UE_LOG(LogWindows, Log, TEXT("Found %d attached monitors."), NumMonitors);
+		UE_LOGF(LogWindows, Log, "Found %d attached monitors.", NumMonitors);
 	}
 
 	// to distinguish failed GetGPUDriverInfo() from call to GetGPUDriverInfo()
@@ -3883,7 +3809,7 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 
 	if (Method == 5)
 	{
-		UE_CLOG(bVerbose, LogWindows, Log, TEXT("Gathering driver information using Windows Setup API"));
+		UE_CLOGF(bVerbose, LogWindows, Log, "Gathering driver information using Windows Setup API");
 		FGPUDriverInfo Local;
 		GetVideoDriverDetailsFromSetup(DeviceDescription, bVerbose, Local);
 
@@ -3892,13 +3818,13 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 			return Local;
 		}
 
-		UE_CLOG(bVerbose, LogWindows, Log, TEXT("Failed to get driver data for device '%s' using Setup API. Switching to fallback method."), *DeviceDescription);
+		UE_CLOGF(bVerbose, LogWindows, Log, "Failed to get driver data for device '%ls' using Setup API. Switching to fallback method.", *DeviceDescription);
 		Method = 4; // Switch to method 4 as a fallback if method 5 fails
 	}
 	
 	if(Method == 3 || Method == 4)
 	{
-		UE_CLOG(bVerbose, LogWindows, Log, TEXT("EnumDisplayDevices:"));
+		UE_CLOGF(bVerbose, LogWindows, Log, "EnumDisplayDevices:");
 
 		for(uint32 i = 0; i < 256; ++i)
 		{
@@ -3914,7 +3840,7 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 				break;
 			}
 
-			UE_CLOG(bVerbose, LogWindows, Log, TEXT("   %d. '%s' (P:%d D:%d), name: '%s'"),
+			UE_CLOGF(bVerbose, LogWindows, Log, "   %d. '%ls' (P:%d D:%d), name: '%ls'",
 				i,
 				Device.DeviceString,
 				(Device.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0,
@@ -3937,7 +3863,7 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 
 			if(DriverLocation.Left(18) == TEXT("\\Registry\\Machine\\"))		// not case sensitive
 			{
-				DriverLocation = FString(TEXT("\\HKEY_LOCAL_MACHINE\\")) + DriverLocation.RightChop(18);
+				DriverLocation = FString("\\HKEY_LOCAL_MACHINE\\") + DriverLocation.RightChop(18);
 			}
 			if(DriverLocation.Left(20) == TEXT("\\HKEY_LOCAL_MACHINE\\"))		// not case sensitive
 			{
@@ -3978,7 +3904,7 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 
 		if(!DebugString.IsEmpty())
 		{
-			UE_CLOG(bVerbose, LogWindows, Log, TEXT("DebugString: %s"), *DebugString);
+			UE_CLOGF(bVerbose, LogWindows, Log, "DebugString: %ls", *DebugString);
 		}
 
 		return Ret;
@@ -4038,7 +3964,7 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 		{
 			if(DriverLocation.Left(18) == TEXT("\\Registry\\Machine\\"))		// not case sensitive
 			{
-				DriverLocation = FString(TEXT("\\HKEY_LOCAL_MACHINE\\")) + DriverLocation.RightChop(18);
+				DriverLocation = FString("\\HKEY_LOCAL_MACHINE\\") + DriverLocation.RightChop(18);
 			}
 			if(DriverLocation.Left(20) == TEXT("\\HKEY_LOCAL_MACHINE\\"))		// not case sensitive
 			{
@@ -4075,10 +4001,41 @@ FGPUDriverInfo FWindowsPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescr
 
 	if(!DebugString.IsEmpty())
 	{
-		UE_CLOG(bVerbose, LogWindows, Log, TEXT("DebugString: %s"), *DebugString);
+		UE_CLOGF(bVerbose, LogWindows, Log, "DebugString: %ls", *DebugString);
 	}
 
 	return Ret;
+}
+
+FTDRInfo FWindowsPlatformMisc::GetTDRInfo()
+{
+	FTDRInfo TDRInfo;
+	TDRInfo.Level = ETDRLevel::Recover;
+	TDRInfo.Delay = FTDRInfo::DefaultDelay;
+	TDRInfo.DdiDelay = FTDRInfo::DefaultDdiDelay;
+
+	const TCHAR* GraphicsDriverKey = TEXT("System\\CurrentControlSet\\Control\\GraphicsDrivers");
+
+	FString TDRLevel;
+	if (FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, GraphicsDriverKey, TEXT("TdrLevel"), TDRLevel))
+	{
+		int32 Value = FCString::Atoi(*TDRLevel);
+		TDRInfo.Level = (Value >= 0 && Value < int32(ETDRLevel::Invalid)) ? ETDRLevel(Value) : ETDRLevel::Invalid;
+	}
+
+	FString TDRDelay;
+	if (FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, GraphicsDriverKey, TEXT("TdrDelay"), TDRDelay))
+	{
+		LexFromString(TDRInfo.Delay, *TDRDelay);
+	}
+
+	FString TDRDdiDelay;
+	if (FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, GraphicsDriverKey, TEXT("TdrDdiDelay"), TDRDdiDelay))
+	{
+		LexFromString(TDRInfo.DdiDelay, *TDRDdiDelay);
+	}
+
+	return TDRInfo;
 }
 
 #include "Windows/HideWindowsPlatformTypes.h"
@@ -4181,26 +4138,9 @@ uint32 FWindowsPlatformMisc::GetCPUInfo()
 	return FCPUIDQueriedData::GetCPUInfo();
 }
 
-bool FWindowsPlatformMisc::HasNonoptionalCPUFeatures()
-{
-	// Check for popcnt is bit 23
-	return (FCPUIDQueriedData::GetCPUInfo2() & (1 << 23)) != 0;
-}
-
-bool FWindowsPlatformMisc::NeedsNonoptionalCPUFeaturesCheck()
-{
-	// popcnt is 64bit
-	return PLATFORM_ENABLE_POPCNT_INTRINSIC;
-}
-
 bool FWindowsPlatformMisc::HasTimedPauseCPUFeature()
 {
 	return FCPUIDQueriedData::HasTimedPauseInstruction();
-}
-
-int32 FWindowsPlatformMisc::GetCacheLineSize()
-{
-	return FCPUIDQueriedData::GetCacheLineSize();
 }
 
 bool FWindowsPlatformMisc::QueryRegKey( const Windows::HKEY InKey, const TCHAR* InSubKey, const TCHAR* InValueName, FString& OutData )
@@ -4301,7 +4241,7 @@ FText FWindowsPlatformMisc::GetFileManagerName()
 	return NSLOCTEXT("WindowsPlatform", "FileManagerName", "Explorer");
 }
 
-bool FWindowsPlatformMisc::IsDeviceHandheld()
+bool FWindowsPlatformMisc::IsDeviceGamingHandheld()
 {
 #ifndef DEVICEFAMILYDEVICEFORM_GAMING_HANDHELD
 	#define DEVICEFAMILYDEVICEFORM_GAMING_HANDHELD    0x0000002E 
@@ -4422,10 +4362,11 @@ FString FWindowsPlatformMisc::GetHostArchitecture()
 
 	// try to find new Windows 10+ API
 #pragma warning( push )
-#pragma warning( disable: 4191 )	// unsafe conversion from 'type of expression' to 'type required'
 #pragma warning( disable: 6387 )	// 'GetModuleHandleW("kernel32")' could be '0'
+PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	typedef BOOL( WINAPI *LPFN_IsWow64Process2)(HANDLE, USHORT*, USHORT*);
 	LPFN_IsWow64Process2 fnIsWow64Process2 = (LPFN_IsWow64Process2)GetProcAddress( GetModuleHandle(TEXT("kernel32")), "IsWow64Process2" );
+PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 #pragma warning( pop )
 
 	USHORT ProcessMachine, NativeMachine;
@@ -4546,6 +4487,7 @@ int32 FWindowsPlatformMisc::GetMaxRefreshRate()
 
 void FWindowsPlatformMisc::UpdateDriveFreeSpace()
 {
+	WaitOnCollectStorageInformationAsync();
 	for (auto& StorageDevice : StorageDevices)
 	{
 		ULARGE_INTEGER TotalNumberOfBytes, TotalNumberOfFreeBytes;
@@ -4560,6 +4502,7 @@ void FWindowsPlatformMisc::UpdateDriveFreeSpace()
 
 const FPlatformDriveStats* FWindowsPlatformMisc::GetDriveStats(WIDECHAR DriveLetter)
 {
+	WaitOnCollectStorageInformationAsync();
 	for (auto& StorageDevice : StorageDevices)
 	{
 		if (StorageDevice.Stats.DriveName == DriveLetter)
@@ -4568,6 +4511,382 @@ const FPlatformDriveStats* FWindowsPlatformMisc::GetDriveStats(WIDECHAR DriveLet
 		}
 	}
 	return nullptr;
+}
+
+void FWindowsPlatformMisc::ApplyWindowsCompatConfigRules(void)
+{
+#if WITH_APPLICATION_CORE && WITH_WINDOWS_CONFIGRULES
+
+	bool bSkipAllowList = false;
+#if !UE_BUILD_SHIPPING
+	bSkipAllowList = FParse::Param(FCommandLine::Get(), TEXT("SkipConfigRulesAllowList"));
+#endif
+
+	TArray<FString> WindowsCompatCVars;
+	if (bSkipAllowList || GConfig->GetArray(TEXT("WindowsCompatCVars"), TEXT("CVars"), WindowsCompatCVars, GEngineIni))
+	{
+		TSet<FString> AllowedCompatCVars(WindowsCompatCVars);
+		const TMap<FString, FString>& ConfigRuleVars = FPlatformMisc::GetConfigRuleVars();
+		for (const TTuple<FString, FString>& Pair : ConfigRuleVars)
+		{
+			const FString& Key = Pair.Key;
+			const FString& Value = Pair.Value;
+			static const TCHAR WindowsCompat[] = TEXT("WindowsCompat.");
+			if (Key.StartsWith(WindowsCompat))
+			{
+				FString CVarName = Key.Mid(UE_ARRAY_COUNT(WindowsCompat) - 1);
+				if (bSkipAllowList || AllowedCompatCVars.Contains(CVarName))
+				{
+					auto* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName);
+					if (CVar)
+					{
+						// set with HF priority
+						// configrules are therefore higher priority than deviceprofiles. (e.g. -dpcvars)
+						CVar->Set(*Value, ECVF_SetByHotfix);
+						UE_LOGF(LogConfigRules, Log, "Compat Setting %ls = %ls", *CVarName, *Value);
+					}
+				}
+			}
+		}
+	}
+#endif // WITH_APPLICATION_CORE && WITH_WINDOWS_CONFIGRULES
+}
+
+const class TMap<FString, FString>& FWindowsPlatformMisc::GetConfigRuleVars()
+{
+#if WITH_APPLICATION_CORE && WITH_WINDOWS_CONFIGRULES
+	return FWindowsConfigRules::GetConfigRulesMap();
+#else 
+	return FGenericPlatformMisc::GetConfigRuleVars();
+#endif // WITH_APPLICATION_CORE && WITH_WINDOWS_CONFIGRULES
+}
+
+static INetworkListManager* GNetworkListManager = nullptr;
+static bool GNetworkMonitoringInitializedCOM = false;
+
+/** Cached network connection type, updated by NLM events and initial query.
+  * Under the current STA apartment model, both the ConnectivityChanged callback and all reads are serialized on the game thread via window message marshaling. */
+static ENetworkConnectionType GCachedNetworkConnectionType = ENetworkConnectionType::Unknown;
+
+/**
+ * Queries NLM network connections to determine if the active connection is WiFi or wired Ethernet
+ */
+static ENetworkConnectionType DetermineConnectionTypeFromNLM(INetworkListManager* NetworkListManager)
+{
+	// Get an enumerator over all NLM network connections
+	IEnumNetworkConnections* EnumConnections = nullptr;
+	HRESULT Result = NetworkListManager->GetNetworkConnections(&EnumConnections);
+	if (FAILED(Result) || EnumConnections == nullptr)
+	{
+		return ENetworkConnectionType::Unknown;
+	}
+
+	bool bHasWiFi = false;
+	bool bHasEthernet = false;
+
+	// Iterate each connection and check only those that are currently connected
+	INetworkConnection* Connection = nullptr;
+	while (EnumConnections->Next(1, &Connection, nullptr) == S_OK)
+	{
+		VARIANT_BOOL IsConnected = VARIANT_FALSE;
+		if (SUCCEEDED(Connection->get_IsConnected(&IsConnected)) && IsConnected != VARIANT_FALSE)
+		{
+			// Get the adapter GUID that backs this NLM connection
+			GUID AdapterId;
+			if (SUCCEEDED(Connection->GetAdapterId(&AdapterId)))
+			{
+				// Convert adapter GUID -> LUID -> interface index.
+				// We need the index because MIB_IFROW (used by GetIfEntry) is keyed by dwIndex
+				
+				NET_LUID Luid;
+				NET_IFINDEX IfIndex;
+
+				if (ConvertInterfaceGuidToLuid(&AdapterId, &Luid) == NO_ERROR &&
+					ConvertInterfaceLuidToIndex(&Luid, &IfIndex) == NO_ERROR)
+				{
+					// Query the interface row to read the physical adapter type
+					
+					MIB_IFROW IfRow = {};
+					IfRow.dwIndex = IfIndex;
+
+					if (GetIfEntry(&IfRow) == NO_ERROR)
+					{
+						if (IfRow.dwType == IF_TYPE_IEEE80211)
+						{
+							bHasWiFi = true;
+						}
+						else if (IfRow.dwType == IF_TYPE_ETHERNET_CSMACD)
+						{
+							bHasEthernet = true;
+						}
+					}
+				}
+			}
+		}
+
+		Connection->Release();
+	}
+
+	EnumConnections->Release();
+
+	// When both WiFi and Ethernet are active (e.g. docked laptop), prefer Ethernet, as the wired connection is typically the primary route
+	
+	if (bHasEthernet)
+	{
+		return ENetworkConnectionType::Ethernet;
+	}
+
+	if (bHasWiFi)
+	{
+		return ENetworkConnectionType::WiFi;
+	}
+
+	// Fallback: no recognized adapter type was found (e.g. VPN or cellular)
+	return ENetworkConnectionType::Unknown;
+}
+
+/**
+ * Queries NLM for the current network connection type. Expensive as it involves COM calls and interface enumeration.
+ * Should only be called during init and from NLM event callbacks, not per-frame.
+ * The result is stored in GCachedNetworkConnectionType.
+ */
+static ENetworkConnectionType QueryNetworkConnectionTypeFromNLM()
+{
+	if (GNetworkListManager == nullptr)
+	{
+		return ENetworkConnectionType::Unknown;
+	}
+
+	NLM_CONNECTIVITY Connectivity;
+	HRESULT GetConnectivityResult = GNetworkListManager->GetConnectivity(&Connectivity);
+	if (SUCCEEDED(GetConnectivityResult))
+	{
+		if (Connectivity & (NLM_CONNECTIVITY_IPV4_INTERNET | NLM_CONNECTIVITY_IPV6_INTERNET |
+			NLM_CONNECTIVITY_IPV4_LOCALNETWORK | NLM_CONNECTIVITY_IPV6_LOCALNETWORK))
+		{
+			return DetermineConnectionTypeFromNLM(GNetworkListManager);
+		}
+		else
+		{
+			return ENetworkConnectionType::None;
+		}
+	}
+
+	return ENetworkConnectionType::Unknown;
+}
+
+/**
+ * COM event listener that receives network connectivity change notifications from NLM.
+ * Registered in StartNetworkConnectionMonitoring, unregistered in StopNetworkConnectionMonitoring.
+ */
+class FNLMEventListener : public INetworkListManagerEvents
+{
+public:
+	FNLMEventListener() : RefCount(1), Cookie(0), ConnectionPoint(nullptr) {}
+	virtual ~FNLMEventListener() = default;
+
+	// IUnknown interface
+
+	HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override
+	{
+		if (riid == IID_IUnknown || riid == IID_INetworkListManagerEvents)
+		{
+			*ppvObject = this;
+			AddRef();
+			return S_OK;
+		}
+		*ppvObject = nullptr;
+		return E_NOINTERFACE;
+	}
+
+	ULONG STDMETHODCALLTYPE AddRef() override
+	{
+		// We use the PlatformAtomics methods to avoid having to add this to AllowWindowsPlatformTypes
+		return FPlatformAtomics::InterlockedIncrement(&RefCount);
+	}
+
+	ULONG STDMETHODCALLTYPE Release() override
+	{
+		// We use the PlatformAtomics methods to avoid having to add this to AllowWindowsPlatformTypes
+		int32 Ref = FPlatformAtomics::InterlockedDecrement(&RefCount);
+		if (Ref == 0)
+		{
+			delete this;
+		}
+		return Ref;
+	}
+
+	// ~ IUnknown interface
+
+	// INetworkListManagerEvents
+
+	HRESULT STDMETHODCALLTYPE ConnectivityChanged(NLM_CONNECTIVITY /*NewConnectivity*/) override
+	{
+		// We ignore the raw NLM_CONNECTIVITY bitmask and re-query NLM to also resolve adapter types.
+		const ENetworkConnectionType ConnectionType = QueryNetworkConnectionTypeFromNLM();
+		const ENetworkConnectionType PreviousType = GCachedNetworkConnectionType;
+		GCachedNetworkConnectionType = ConnectionType;
+
+		// NLM can fire ConnectivityChanged for events that don't affect the resolved type (e.g. a VPN connecting while Ethernet stays primary). Skip redundant broadcasts.
+		if (ConnectionType == PreviousType)
+		{
+			return S_OK;
+		}
+
+		UE_LOGF(LogInit, Verbose, "Network connectivity changed (ConnectionType=%d)", static_cast<int32>(ConnectionType));
+
+		if (FTaskGraphInterface::IsRunning())
+		{
+			FFunctionGraphTask::CreateAndDispatchWhenReady([ConnectionType]()
+			{
+				FCoreDelegates::OnNetworkConnectionChanged.Broadcast(ConnectionType);
+				FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(ConnectionType));
+			}, TStatId(), nullptr, ENamedThreads::GameThread);
+		}
+		else
+		{
+			// Task graph not running yet (early startup). Set the status synchronously.
+			FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(ConnectionType));
+		}
+		return S_OK;
+	}
+
+	// ~ INetworkListManagerEvents
+
+	/** Subscribe to NLM connectivity events. Returns true on success. */
+	bool Advise(INetworkListManager* NetworkListManager)
+	{
+		IConnectionPointContainer* Container = nullptr;
+		HRESULT Result = NetworkListManager->QueryInterface(IID_IConnectionPointContainer, (void**)&Container);
+		if (FAILED(Result) || Container == nullptr)
+		{
+			return false;
+		}
+
+		Result = Container->FindConnectionPoint(IID_INetworkListManagerEvents, &ConnectionPoint);
+		Container->Release();
+		if (FAILED(Result) || ConnectionPoint == nullptr)
+		{
+			return false;
+		}
+
+		Result = ConnectionPoint->Advise(this, &Cookie);
+		if (FAILED(Result))
+		{
+			ConnectionPoint->Release();
+			ConnectionPoint = nullptr;
+			return false;
+		}
+
+		return true;
+	}
+
+	/** Unsubscribe from NLM connectivity events. */
+	void Unadvise()
+	{
+		if (ConnectionPoint != nullptr)
+		{
+			if (Cookie != 0)
+			{
+				ConnectionPoint->Unadvise(Cookie);
+				Cookie = 0;
+			}
+			ConnectionPoint->Release();
+			ConnectionPoint = nullptr;
+		}
+	}
+
+private:
+	// Used by the IUnknown interface, type required by InterlockedIncrement/Decrement methods
+	volatile int32 RefCount;
+
+	// Token returned by Advise which identifies our registration
+	DWORD Cookie;
+
+	// Intermediary between the event source (INetworkListManager) and this listener
+	IConnectionPoint* ConnectionPoint;
+};
+
+static FNLMEventListener* GNLMEventListener = nullptr;
+
+ENetworkConnectionType FWindowsPlatformMisc::GetNetworkConnectionType()
+{
+	return GCachedNetworkConnectionType;
+}
+
+void FWindowsPlatformMisc::StartNetworkConnectionMonitoring()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FWindowsPlatformMisc::StartNetworkConnectionMonitoring);
+
+	check(GNetworkListManager == nullptr && GNLMEventListener == nullptr);
+
+	// COM must be initialized on this thread before we can create COM objects.
+	// This defaults to a single-threaded apartment (COINIT_APARTMENTTHREADED), which means NLM callbacks are marshaled to this thread via window messages.
+	// Callbacks will only fire when the game thread pumps messages (FWindowsPlatformApplicationMisc::PumpMessages), so there may be latency under heavy game-thread load.
+	// This also guarantees that callbacks and teardown are serialized on the same thread, avoiding races.
+	if (!FWindowsPlatformMisc::CoInitialize())
+	{
+		UE_LOGF(LogInit, Log, "Failed to initialize COM for network monitoring");
+		return;
+	}
+	
+	GNetworkMonitoringInitializedCOM = true;
+
+	HRESULT CoCreateInstanceResult = CoCreateInstance(CLSID_NetworkListManager, nullptr, CLSCTX_ALL, IID_INetworkListManager, (void**)&GNetworkListManager);
+	if (FAILED(CoCreateInstanceResult) || GNetworkListManager == nullptr)
+	{
+		UE_LOGF(LogInit, Log, "Failed to create INetworkListManager for network monitoring (HRESULT=0x%08X)", CoCreateInstanceResult);
+		GNetworkListManager = nullptr;
+		FWindowsPlatformMisc::CoUninitialize();
+		GNetworkMonitoringInitializedCOM = false;
+		return;
+	}
+
+	GNLMEventListener = new FNLMEventListener();
+	if (!GNLMEventListener->Advise(GNetworkListManager))
+	{
+		UE_LOGF(LogInit, Log, "Failed to subscribe to INetworkListManagerEvents");
+		GNLMEventListener->Release();
+		GNLMEventListener = nullptr;
+		GNetworkListManager->Release();
+		GNetworkListManager = nullptr;
+		FWindowsPlatformMisc::CoUninitialize();
+		GNetworkMonitoringInitializedCOM = false;
+		return;
+	}
+
+	// Set the initial network connection status.
+	const ENetworkConnectionType InitialConnectionType = QueryNetworkConnectionTypeFromNLM();
+	GCachedNetworkConnectionType = InitialConnectionType;
+	SetNetworkConnectionStatus(NetworkConnectionTypeToStatus(InitialConnectionType));
+
+	// Register cleanup on OnEnginePreExit - this fires before OnPreExit and OnExit.
+	// We must clean it up earlier than PlatformTearDown because its callbacks can crash at that point
+	FCoreDelegates::OnEnginePreExit.AddStatic(StopNetworkConnectionMonitoring);
+}
+
+void FWindowsPlatformMisc::StopNetworkConnectionMonitoring()
+{
+	// Safe to access GNetworkListManager without a lock here: under the single-threaded COM apartment (COINIT_APARTMENTTHREADED), both the ConnectivityChanged callback and this teardown run on the same thread (the game thread), so they are serialized.
+	// If the apartment model is ever changed to multithreaded (COINIT_MULTITHREADED), a mutex or ref-counting guard would be needed.
+	if (GNLMEventListener != nullptr)
+	{
+		GNLMEventListener->Unadvise();
+		GNLMEventListener->Release();
+		GNLMEventListener = nullptr;
+	}
+
+	if (GNetworkListManager != nullptr)
+	{
+		GNetworkListManager->Release();
+		GNetworkListManager = nullptr;
+	}
+
+	if (GNetworkMonitoringInitializedCOM)
+	{
+		FWindowsPlatformMisc::CoUninitialize();
+		GNetworkMonitoringInitializedCOM = false;
+	}
 }
 
 #undef UE_CPUID

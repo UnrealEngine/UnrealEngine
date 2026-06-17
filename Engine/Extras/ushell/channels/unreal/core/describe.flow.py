@@ -1,6 +1,7 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 import flow.describe
+import sys
 
 #-------------------------------------------------------------------------------
 fzf = flow.describe.Tool()
@@ -194,16 +195,35 @@ sln_generate.source("cmds/sln.py", "Generate")
 sln_generate.invoke("sln", "generate")
 
 sln_open = flow.describe.Command()
-sln_open.source("cmds/sln.py", "Open")
+if sys.platform == "darwin":
+    sln_open.source("cmds/sln.py", "OpenXcode")
+else:
+    sln_open.source("cmds/sln.py", "Open")
 sln_open.invoke("sln", "open")
 
 sln_10x = flow.describe.Command()
 sln_10x.source("cmds/sln.py", "Open10x")
 sln_10x.invoke("sln", "open", "10x")
 
+sln_vscode = flow.describe.Command()
+sln_vscode.source("cmds/sln.py", "OpenVSCode")
+sln_vscode.invoke("sln", "open", "code")
+
 sln_tiny = flow.describe.Command()
 sln_tiny.source("cmds/sln.py", "Tiny")
 sln_tiny.invoke("sln", "open", "tiny")
+
+sln_file = flow.describe.Command()
+sln_file.source("cmds/sln.py", "File")
+sln_file.invoke("sln", "open", "file")
+
+sln_vs = flow.describe.Command()
+sln_vs.source("cmds/sln.py", "OpenVS")
+sln_vs.invoke("sln", "open", "vs")
+
+sln_rider = flow.describe.Command()
+sln_rider.source("cmds/sln.py", "OpenRider")
+sln_rider.invoke("sln", "open", "rider")
 
 #-------------------------------------------------------------------------------
 uat = flow.describe.Command()
@@ -301,6 +321,11 @@ snapshot_find_cmd.invoke("zen", "snapshot", "get")
 snapshot_list_cmd = flow.describe.Command()
 snapshot_list_cmd.source("cmds/snapshot.py", "List")
 snapshot_list_cmd.invoke("zen", "snapshot", "list")
+
+#-------------------------------------------------------------------------------
+ai = flow.describe.Command()
+ai.source("cmds/ai/cmd.py", "Ai")
+ai.invoke("ai")
 
 
 

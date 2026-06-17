@@ -141,8 +141,8 @@ void UBlueprintGameplayTagLibrary::GetAllActorsOfClassMatchingTagQuery(UObject* 
 				{
 					if (!bHasLoggedMissingInterface)
 					{
-						UE_LOG(LogGameplayTags, Warning,
-							TEXT("At least one actor (%s) of class %s does not implement IGameplTagAssetInterface.  Unable to find owned tags, so cannot determine if actor matches gameplay tag query.  Presuming it does not."),
+						UE_LOGF(LogGameplayTags, Warning,
+							"At least one actor (%ls) of class %ls does not implement IGameplTagAssetInterface.  Unable to find owned tags, so cannot determine if actor matches gameplay tag query.  Presuming it does not.",
 							*Actor->GetName(), *ActorClass->GetName());
 						bHasLoggedMissingInterface = true;
 					}
@@ -253,8 +253,8 @@ bool UBlueprintGameplayTagLibrary::NotEqual_TagContainerTagContainer(FGameplayTa
 {
 	FGameplayTagContainer TagContainer;
 
-	const FString OpenParenthesesStr(TEXT("("));
-	const FString CloseParenthesesStr(TEXT(")"));
+	const FString OpenParenthesesStr("(");
+	const FString CloseParenthesesStr(")");
 
 	// Convert string to Tag Container before compare
 	FString TagString = MoveTemp(B);
@@ -263,7 +263,7 @@ bool UBlueprintGameplayTagLibrary::NotEqual_TagContainerTagContainer(FGameplayTa
 		TagString.LeftChopInline(1, EAllowShrinking::No);
 		TagString.RightChopInline(1, EAllowShrinking::No);
 
-		const FString EqualStr(TEXT("="));
+		const FString EqualStr("=");
 
 		TagString.Split(EqualStr, nullptr, &TagString, ESearchCase::CaseSensitive);
 
@@ -273,8 +273,8 @@ bool UBlueprintGameplayTagLibrary::NotEqual_TagContainerTagContainer(FGameplayTa
 		FString ReadTag;
 		FString Remainder;
 
-		const FString CommaStr(TEXT(","));
-		const FString QuoteStr(TEXT("\""));
+		const FString CommaStr(",");
+		const FString QuoteStr("\"");
 
 		while (TagString.Split(CommaStr, &ReadTag, &Remainder, ESearchCase::CaseSensitive))
 		{

@@ -27,7 +27,7 @@ static TAutoConsoleVariable<bool> CVarLogUndoKeyChangeSize(
 	);
 
 static TAutoConsoleVariable<bool> CVarUseNewUndoSystem(
-	TEXT("CurveEditor.UseNewUndoSystem"), false, TEXT("Whether to use the new undo system. Warning: There may still be some bugs.")
+	TEXT("CurveEditor.UseNewUndoSystem"), true, TEXT("Whether to use the new undo system. Warning: There may still be some bugs.")
 	);
 
 static TAutoConsoleVariable<int32> CVarModifyDetectionLevel(
@@ -137,7 +137,7 @@ void FScopedCurveChange::FinalizeChangesForNewUndoSystem()
 	FAutoScopedDurationTimer TimeMeasurement;
 	const auto LogPerfData = [this, &TimeMeasurement](SIZE_T InAllocationSize)
 	{
-		UE_CLOG(CVarLogUndoKeyChangeSize.GetValueOnAnyThread(), LogCurveEditor, Log, TEXT("Change'%s' --- Undo size: %s ---\t Diff: Time %f ms, %s"),
+		UE_CLOGF(CVarLogUndoKeyChangeSize.GetValueOnAnyThread(), LogCurveEditor, Log, "Change'%ls' --- Undo size: %ls ---\t Diff: Time %f ms, %ls",
 			GUndo ? *GUndo->GetContext().Title.ToString() : *Description.ToString(),
 			*FText::AsMemory(InAllocationSize).ToString(),
 			FTimespan::FromSeconds(TimeMeasurement.GetTime()).GetTotalMilliseconds(),

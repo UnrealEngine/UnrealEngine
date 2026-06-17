@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameplayEffectComponents/AssetTagsGameplayEffectComponent.h"
+#include "AbilitySystemLog.h"
+#include "Logging/StructuredLog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetTagsGameplayEffectComponent)
 
@@ -10,10 +12,34 @@ void UAssetTagsGameplayEffectComponent::PostInitProperties()
 {
 	Super::PostInitProperties();
 
+#if WITH_EDITORONLY_DATA
+	EditorFriendlyName = LOCTEXT("AssetTagsOnGE", "Asset Tags (on Gameplay Effect)").ToString();
+#endif
+
+	// This code is meant to catch the case of newly constructed Components (not loaded Components).
+	// With asynchronous loading, we are not guaranteed the Parent object is loaded at this point.
+	// During loading, we'll call OnGameplayEffectChanged from UGameplayEffect::PostLoad().
+	if (IsInAsyncLoadingThread() || IsInParallelLoadingThread())
+	{
+		return;
+	}
+
 	// Try to find the parent and update the inherited tags.  We do this 'early' because this is the only function
 	// we can use for creation of the object (and this runs post-constructor).
 	const UAssetTagsGameplayEffectComponent* Parent = FindParentComponent(*this);
-	InheritableAssetTags.UpdateInheritedTagProperties(Parent ? &Parent->InheritableAssetTags : nullptr);
+	if (Parent == this)
+	{
+		UE_LOGFMT(LogAbilitySystem, Warning, "UAssetTagsGameplayEffectComponent got self for parent component when trying to update inherited tag container. {Component}", FSoftObjectPath(this));
+	}
+	else 
+	{
+		InheritableAssetTags.UpdateInheritedTagProperties(Parent ? &Parent->InheritableAssetTags : nullptr);
+	}
+}
+
+void UAssetTagsGameplayEffectComponent::OnGameplayEffectChanged()
+{
+	Super::OnGameplayEffectChanged();
 
 #if WITH_EDITORONLY_DATA
 	if (GetOwner())
@@ -25,11 +51,7 @@ void UAssetTagsGameplayEffectComponent::PostInitProperties()
 		EditorFriendlyName = LOCTEXT("AssetTagsOnGE", "Asset Tags (on Gameplay Effect)").ToString();
 	}
 #endif // WITH_EDITORONLY_DATA
-}
 
-void UAssetTagsGameplayEffectComponent::OnGameplayEffectChanged()
-{
-	Super::OnGameplayEffectChanged();
 	SetAndApplyAssetTagChanges(InheritableAssetTags);
 }
 

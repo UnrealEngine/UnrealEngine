@@ -17,7 +17,7 @@ bool UMultiUserTakesFunctionLibrary::GetRecordOnClientLocal()
 	const TSharedPtr<IConcertSyncClient> ConcertSyncClient = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser"));
 	const TSharedPtr<IConcertClientSession> Session = ConcertSyncClient ? ConcertSyncClient->GetConcertClient()->GetCurrentSession() : nullptr;
 	
-	UE_CLOG(!Session, LogConcert, Warning, TEXT("MultiUserTakes: Cannot change local RecordOnClient state because this editor is nott in any session!"));
+	UE_CLOGF(!Session, LogConcert, Warning, "MultiUserTakes: Cannot change local RecordOnClient state because this editor is nott in any session!");
 	return Session && GetRecordOnClient(Session->GetSessionClientEndpointId());
 }
 
@@ -31,7 +31,7 @@ void UMultiUserTakesFunctionLibrary::SetRecordOnClientLocal(bool bNewValue)
 	}
 	else
 	{
-		UE_LOG(LogConcert, Warning, TEXT("MultiUserTakes: Cannot change local RecordOnClient state because this editor is nott in any session!"));
+		UE_LOGF(LogConcert, Warning, "MultiUserTakes: Cannot change local RecordOnClient state because this editor is nott in any session!");
 	}
 }
 

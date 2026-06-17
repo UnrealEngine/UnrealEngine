@@ -18,8 +18,7 @@ class MemOpOffsets
 public:
 	MemOpOffsets() : mCurrentPitch(0)
 	{}
-	~MemOpOffsets()
-	{}
+	~MemOpOffsets() = default;
 
 	void init(int32 pitch);
 

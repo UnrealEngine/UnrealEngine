@@ -2,34 +2,27 @@
 
 #pragma once
 
+#include "ARLoader.h"
+#include "ARTypes.h"
 #include "AssetDataGatherer.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryState.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/PathTree.h"
-#include "Containers/RingBuffer.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
+#include "Containers/Queue.h"
+#include "Containers/RingBuffer.h"
 #include "Containers/Set.h"
 #include "HAL/CriticalSection.h"
 #include "Math/NumericLimits.h"
 #include "Misc/Optional.h"
-#include "Misc/TransactionallySafeRWLock.h"
-#include "Misc/ScopeRWLock.h"
 #include "ModuleDescriptor.h"
 #include "PackageDependencyData.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 
 #include <atomic>
-
-// Disable premade asset registry until the target specifies it in UBT
-#ifdef ASSETREGISTRY_ENABLE_PREMADE_REGISTRY_IN_EDITOR
-#error "Please use ASSETREGISTRY_FORCE_PREMADE_REGISTRY_IN_EDITOR instead of ASSETREGISTRY_ENABLE_PREMADE_REGISTRY_IN_EDITOR"
-#endif
-
-#ifndef ASSETREGISTRY_FORCE_PREMADE_REGISTRY_IN_EDITOR
-#define ASSETREGISTRY_FORCE_PREMADE_REGISTRY_IN_EDITOR 0
-#endif
 
 class ITargetPlatform;
 class FDependsNode;
@@ -38,207 +31,22 @@ class FAssetDataGatherer;
 struct FFileChangeData;
 class FPackageReader;
 class UAssetRegistryImpl;
-namespace UE::AssetRegistry::Impl { struct FEventContext; }
+namespace UE::AssetRegistry::DependsNode { struct FGatherDependencyDataScratchpad; }
 namespace UE::AssetRegistry::Premade { enum class ELoadResult : uint8; }
 namespace UE::AssetRegistry::Premade { struct FAsyncConsumer; }
+namespace UE::AssetRegistry::Impl { class FActiveMountEvents; }
+namespace UE::AssetRegistry::Impl { class FActiveMountsLoader; }
+namespace UE::AssetRegistry::Impl { struct FEventContext; }
 namespace UE::AssetRegistry::Impl { struct FInitializeContext; }
 namespace UE::AssetRegistry::Impl { struct FScanPathContext; }
 namespace UE::AssetRegistry::Impl { struct FTickContext; }
 namespace UE::AssetRegistry::Impl { struct FClassInheritanceContext; }
-namespace UE::AssetRegistry::Private { class FRWLockWithPriority; }
-namespace UE::AssetRegistry::Private { using FInterfaceRWLock = FRWLockWithPriority; }
-namespace UE::AssetRegistry::DependsNode { struct FGatherDependencyDataScratchpad; }
-namespace UE::AssetRegistry { template <typename TScopeLockType> class TRWScopeLockWithPriority; }
-namespace UE::AssetRegistry { using FInterfaceReadScopeLock = TRWScopeLockWithPriority<UE::TReadScopeLock<Private::FRWLockWithPriority>>; }
-namespace UE::AssetRegistry { using FInterfaceWriteScopeLock = TRWScopeLockWithPriority<UE::TWriteScopeLock<Private::FRWLockWithPriority>>; }
-namespace UE::AssetRegistry { using FInterfaceRWScopeLock = class FRWScopeLockWithPriority; }
-
 #if WITH_EDITOR
 namespace UE::AssetDependencyGatherer::Private { class FRegisteredAssetDependencyGatherer; }
 #endif
 
 namespace UE::AssetRegistry
 {
-namespace Premade
-{
-/**
-* A struct to consume a Premade asset registry on an async thread. It supports a cheap Wait() call so that it can be Waited on
-* by frequent AssetRegistry interface calls for the rest of the process.
-*/
-struct FAsyncConsumer
-{
-	~FAsyncConsumer();
-	/** Sets the Consumer into need-to-wait mode; Wait will block until Consume is called. */
-	void PrepareForConsume();
-	/**
-	* Does not return until after the Premade AssetRegistryState has been added into the target AssetRegistry, or it has
-	* been decided not to be used. For performance reasons, this must be called within the WriteScopeLock, and the caller
-	* must handle the possibility that it leaves and reenters the lock.
-	*/
-	void Wait(FInterfaceWriteScopeLock& ScopeLock);
-	/** Callback from the async thread to consume the Premade ARState */
-	void Consume(UAssetRegistryImpl& UARI, UE::AssetRegistry::Impl::FEventContext& EventContext, ELoadResult LoadResult, FAssetRegistryState&& ARState);
-
-private:
-	/**
-	* ReferenceCounter for the Consumed event. Also used to decide whether Waiting is necessary. Read/Write only inside the lock.
-	*/
-	int32 ReferenceCount = 0;
-	/** Event used to Wait for Consume. Allocated/deallocated within the lock. Can be waited on outside the lock if RefCount is held. */
-	FEvent* Consumed = nullptr;
-};
-} // namespace Premade within UE::AssetRegistry
-
-namespace Private
-{
-/** Custom lock class that can prioritize waiters upon request. This is used to allow threads with critical requests
-*  to request that the gatherer thread pause its work and allow the higher pri threads to jump in. Note that for this
-*  to work correctly it must be used with the associated TPriorityScopeLock types
-*  (TScopeLockWithPriority and FRWScopeLockWithPriority)
-*/
-class FRWLockWithPriority
-{
-public:
-	FORCEINLINE void WriteLock()
-	{
-		Mutex.WriteLock();
-	}
-
-	FORCEINLINE void WriteUnlock()
-	{
-		Mutex.WriteUnlock();
-	}
-
-	FORCEINLINE void ReadLock()
-	{
-		Mutex.ReadLock();
-	}
-
-	FORCEINLINE void ReadUnlock()
-	{
-		Mutex.ReadUnlock();
-	}
-
-	bool HasWaiters() const
-	{
-		bool Result;
-		UE_AUTORTFM_OPEN
-		{
-			Result = HighPriorityWaitersCount.load(std::memory_order_relaxed) > 0;
-		};
-		return Result;
-	}
-
-private:
-	friend FInterfaceReadScopeLock;
-	friend FInterfaceWriteScopeLock;
-	friend FInterfaceRWScopeLock;
-	FTransactionallySafeRWLock Mutex;
-	std::atomic<int32> HighPriorityWaitersCount;
-};
-
-enum ELockPriority : uint8
-{
-	PriorityLow,
-	PriorityHigh
-};
-} // namespace Private within namespace UE::AssetRegistry
-
-/**
-* Tracks high-priority waiters on a lock, in an thread- and transactionally-safe manner.
-*/
-class FScopedHighPriorityWaitTracker
-{
-public:
-	FScopedHighPriorityWaitTracker(std::atomic<int32>* InCounter, Private::ELockPriority InPriority)
-		: Counter((InPriority == Private::PriorityHigh) ? InCounter : nullptr)
-	{
-		if (Counter)
-		{
-			UE_AUTORTFM_OPEN
-			{
-				Counter->fetch_add(1, std::memory_order_relaxed);
-			};
-			AutoRTFM::PushOnAbortHandler(this, [this]
-				{
-					Counter->fetch_sub(1, std::memory_order_relaxed);
-				});
-		}
-	}
-
-	~FScopedHighPriorityWaitTracker()
-	{
-		if (Counter)
-		{
-			UE_AUTORTFM_OPEN
-			{
-				Counter->fetch_sub(1, std::memory_order_relaxed);
-			};
-			AutoRTFM::PopOnAbortHandler(this);
-		}
-	}
-
-private:
-	std::atomic<int32>* Counter = nullptr;
-};
-
-/** Keeps a FRWLock read-locked while this scope lives */
-/** This is almost a clone of the existing FReadScopeLock and similar types
-	however this adds an extra flag to help the background processing thread
-	know when a higher priority thread would like to gain access to the protected
-	data */
-template <typename TScopeLockType> class TRWScopeLockWithPriority
-{
-public:
-	UE_NODISCARD_CTOR explicit TRWScopeLockWithPriority(Private::FRWLockWithPriority& InLock,
-		Private::ELockPriority InPriority = Private::PriorityHigh)
-		: Lock(InLock)
-		, Priority(InPriority)
-	{
-		FScopedHighPriorityWaitTracker Tracker(&Lock.HighPriorityWaitersCount, Priority);
-		GuardWrapper.Emplace(Lock);
-	}
-
-	TOptional<TScopeLockType> GuardWrapper;
-	UE::AssetRegistry::Private::FRWLockWithPriority& Lock;
-	UE::AssetRegistry::Private::ELockPriority Priority;
-};
-
-class FRWScopeLockWithPriority
-{
-public:
-	UE_NODISCARD_CTOR explicit FRWScopeLockWithPriority(Private::FRWLockWithPriority& InLockObject,
-		FRWScopeLockType InLockType, Private::ELockPriority InPriority = Private::PriorityHigh)
-		: Lock(InLockObject)
-		, Priority(InPriority)
-		, LockType(InLockType)
-	{
-		FScopedHighPriorityWaitTracker Tracker(&Lock.HighPriorityWaitersCount, Priority);
-		GuardWrapper.Emplace(Lock, LockType);
-	}
-
-	// NOTE: As the name suggests, this function should be used with caution. 
-	// It releases the read lock _before_ acquiring a new write lock. This is not an atomic operation and the caller should 
-	// not treat it as such. 
-	// E.g. Pointers read from protected data structures prior to this call may be invalid after the function is called. 
-	void ReleaseReadOnlyLockAndAcquireWriteLock_USE_WITH_CAUTION()
-	{
-		if (LockType == SLT_ReadOnly)
-		{
-			GuardWrapper.Reset();
-			{
-				FScopedHighPriorityWaitTracker Tracker(&Lock.HighPriorityWaitersCount, Priority);
-				GuardWrapper.Emplace(Lock, SLT_Write);
-			}
-			LockType = SLT_Write;
-		}
-	}
-
-	Private::FRWLockWithPriority& Lock;
-	TOptional<TRWScopeLock<Private::FRWLockWithPriority>> GuardWrapper;
-	Private::ELockPriority Priority;
-	FRWScopeLockType LockType;
-};
 
 namespace Impl
 {
@@ -437,6 +245,8 @@ public:
 	void Serialize(FArchive& Ar, Impl::FEventContext& EventContext);
 	void AppendState(Impl::FEventContext& EventContext, const FAssetRegistryState& InState,
 		FAssetRegistryState::EInitializationMode Mode = FAssetRegistryState::EInitializationMode::Append, bool bEmitAssetEvents = false);
+	/** Similar to AppendState, but it moves rather than copies. @see FAssetRegistryState::ConsumeExisting. */
+	void ConsumeState(Impl::FEventContext& EventContext, FAssetRegistryState&& InState, bool bEmitAssetEvents = false);
 	void GetAllocatedSize(bool bLogDetailed, SIZE_T& StateSize, SIZE_T& StaticSize, SIZE_T& SearchSize) const;
 	bool IsLoadingAssets() const;
 	bool IsGathering() const;
@@ -449,13 +259,15 @@ public:
 		TArray<FFileChangeData>& FileChangesProcessed);
 	void OnDirectoryRescanRequired(FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext,
 		Impl::FClassInheritanceContext& InheritanceContext, FString& DirPath, int64 BeforeTimeStamp);
-	void AddLoadedAssetToProcess(const UObject& AssetLoaded);
 #endif
-	void OnContentPathMounted(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext, Impl::FClassInheritanceContext& InheritanceContext,
-		const FString& InAssetPath, const FString& AssetPathWithTrailingSlash, const FString& FileSystemPath);
-	void OnContentPathDismounted(Impl::FEventContext& EventContext, const FString& InAssetPath,
-		const FString& AssetPathNoTrailingSlash, const FString& FileSystemPath);
-
+	void OnMultipleMountPointsMounted(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
+		Impl::FActiveMountEvents& ActiveMountEvents,
+		Impl::FClassInheritanceContext& InheritanceContext,
+		UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock,
+		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> MountedMountPoints);
+	void OnMultipleMountPointsDismounted(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
+		Impl::FActiveMountEvents& ActiveMountEvents, UE::AssetRegistry::FInterfaceWriteScopeLock& ProofOfWriteLock,
+		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> DismountedMountPoints);
 
 	// Other helper functions called by UAssetRegistryImpl
 
@@ -505,15 +317,16 @@ public:
 	/** Send a log message with the search statistics. 
 	 *  StartTime is used to report wall clock search time in the case of background scan
 	 */
-	void LogSearchDiagnostics(double StartTime);
+	void LogSearchDiagnostics(double StartTime, bool bInitialScan);
 	/** Look for and load a single AssetData result from the gatherer. */
 	void TickGatherPackage(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext, const FString& PackageName, const FString& LocalPath);
 	void ClearGathererCache();
 #if WITH_EDITOR
 	void AssetsSaved(UE::AssetRegistry::Impl::FEventContext& EventContext, TArray<FAssetData>&& Assets);
-	void GetProcessLoadedAssetsBatch(TArray<const UObject*>& OutLoadedAssets, uint32 BatchSize,
-		bool bUpdateDiskCacheAfterLoad);
+	void GetProcessLoadedAssetsBatch(TQueue<TWeakObjectPtr<const UObject>, EQueueMode::Mpsc>& LoadedAssetsToProcess,
+		TArray<const UObject*>& OutLoadedAssets, uint32 BatchSize, bool bUpdateDiskCacheAfterLoad);
 	void PushProcessLoadedAssetsBatch(Impl::FEventContext& EventContext,
+		TQueue<TWeakObjectPtr<const UObject>, EQueueMode::Mpsc>& LoadedAssetsToProcess,
 		TArrayView<FAssetData> LoadedAssetDatas, TArrayView<const UObject*> UnprocessedFromBatch);
 	bool IsLoadedAndTrackedAsset(const FSoftObjectPath& InObjectPath) const;
 	/** Call LoadCalculatedDependencies on each Package updated after the last LoadCalculatedDependencies. */
@@ -601,7 +414,12 @@ public:
 	 * For performance reasons, this must be called within the WriteScopeLock, and the caller 
 	 * must handle the possibility that it leaves and reenters the lock.
 	 */
-	void ConditionalLoadPremadeAssetRegistry(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, UE::AssetRegistry::Impl::FEventContext& EventContext);
+	void ConditionalLoadPremadeAssetRegistry(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock,
+		UE::AssetRegistry::Impl::FEventContext& EventContext);
+
+	/** Unload specified MountPoints, helper for OnMultipleMountPointsDismounted and others. */
+	void UnloadMountPoints(Impl::FEventContext& EventContext,
+		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> MountPoints);
 
 #if WITH_EDITOR
 	/** Request to pause or resume background processing of scan results.
@@ -715,7 +533,8 @@ private:
 		TSet<FTopLevelAssetPath>& SubClassNames, TSet<FTopLevelAssetPath>& ProcessedClassNames, const TSet<FTopLevelAssetPath>& ExcludedClassNames) const;
 
 	/** Internal helper which processes a given state and adds its contents to the current registry */
-	void CachePathsFromState(Impl::FEventContext& EventContext, const FAssetRegistryState& InState);
+	void CachePathsFromState(Impl::FEventContext& EventContext, const FAssetRegistryState& InState,
+		const FAssetRegistrySerializationOptions* Options = nullptr);
 
 	/** Adds ClassPath-> ParentPath to CachedBPInheritanceMap. Applies CoreRedirects to NotYetRedirectedParentPath. */
 	void AddCachedBPClassParent(const FTopLevelAssetPath& ClassPath, const FTopLevelAssetPath& NotYetRedirectedParentPath);
@@ -724,10 +543,12 @@ private:
 	void UpdateInheritanceBuffer(Impl::FClassInheritanceBuffer& OutBuffer) const;
 
 	/** Conditionally loads the Premade AssetRegistry from disk, or queues it for asynchronous loading if not yet loaded. */
-	void ConsumeOrDeferPreloadedPremade(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext);
+	void ConsumeOrDeferPreloadedPremade(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
+		Impl::FActiveMountEvents& ActiveMountEvents, FInterfaceWriteScopeLock& ProofOfWriteLock);
 	/** Moves a premade asset registry state into this AR */
-	void LoadPremadeAssetRegistry(Impl::FEventContext& Context,
-		Premade::ELoadResult LoadResult, FAssetRegistryState&& ARState);
+	void LoadPremadeAssetRegistry(UAssetRegistryImpl& UARI, Impl::FEventContext& Context,
+		Impl::FActiveMountEvents& ActiveMountEvents, FInterfaceWriteScopeLock& ProofOfWriteLock,
+		Premade::ELoadResult LoadResult, Impl::FAssetProviderInitData&& StateInitData);
 	/** Add MountPoints of all AssetDatas currently registered in this->State to the list of PersistentMountPoints. */
 	void UpdatePersistentMountPoints();
 	void OnInitialSearchCompleted(Impl::FEventContext& EventContext);
@@ -886,9 +707,6 @@ private:
 	TSet<FName> PackagesNeedingDependencyCalculation;
 	TSet<FName> PackagesNeedingDependencyCalculationOnGameThread;
 
-	/** List of objects that need to be processed because they were loaded or saved */
-	TRingBuffer<TWeakObjectPtr<const UObject>> LoadedAssetsToProcess;
-
 	/** The set of object paths that have had their disk cache updated from the in memory version */
 	TSet<FSoftObjectPath> AssetDataObjectPathsUpdatedOnLoad;
 
@@ -923,6 +741,7 @@ private:
 #endif
 	UE::AssetRegistry::Premade::FAsyncConsumer AsyncConsumer;
 	friend UE::AssetRegistry::Premade::FAsyncConsumer;
+	friend UE::AssetRegistry::Impl::FActiveMountsLoader;
 	friend UE::AssetRegistry::Impl::FClassInheritanceContext;
 	friend UE::AssetRegistry::Impl::FTickContext;
 
@@ -1007,7 +826,7 @@ struct FScanPathContext
 
 	TArray<FString> PackageDirs;
 	TArray<FString> LocalDirs;
-	TArray<FString> PackageFiles;
+	TSet<FString> PackageFiles;
 	TArray<FString> LocalFiles;
 	TArray<FString> LocalPaths;
 	FEventContext& EventContext;
@@ -1208,7 +1027,12 @@ void EnumerateMemoryAssets(const FARCompiledFilter& InFilter, TSet<FName>& OutPa
 // Normalization functions for paths. We require that normalized paths are case-insensitively string-identical for the same input
 // path specification. e.g. all slashes must be replaced with forward-slashes. Special case: a leading \\ is left unreplaced,
 // so //share will be seen as different than \\share.
+FString CreateStandardFilename(FStringView InPath);
 FString CreateStandardFilename(const FString& InFilename);
+// Normalization for LongPackageNames that identify a directory. Ensures it ends with a trailing forward-slash.
+FString CreateStandardLongPackageNameDirectory(FStringView LongPackageName);
+// Normalization for LongPackageNames that should not end in a trailing slash.
+FName CreateStandardLongPackageFNameNoTrailingSlash(FStringView LongPackageName);
 
 } // namespace UE::AssetRegistry
 

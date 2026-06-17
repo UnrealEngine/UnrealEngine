@@ -23,7 +23,7 @@ UAISubsystem::UAISubsystem(const FObjectInitializer& ObjectInitializer)
 			AISystem = UAISystem::GetCurrentSafe(GetWorld());
 		}
 
-		UE_CLOG(AISystem == nullptr, LogAISub, Error, TEXT("%s is an invalid outer for UAISubsystem instance %s")
+		UE_CLOGF(AISystem == nullptr, LogAISub, Error, "%ls is an invalid outer for UAISubsystem instance %ls"
 			, *GetName(), *GetNameSafe(GetOuter()));
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (AISystem == nullptr 

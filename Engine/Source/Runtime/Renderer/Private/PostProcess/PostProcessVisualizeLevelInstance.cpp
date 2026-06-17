@@ -3,12 +3,33 @@
 #if WITH_EDITOR
 
 #include "PostProcess/PostProcessVisualizeLevelInstance.h"
+#include "CoreMinimal.h"
+#include "Containers/StaticArray.h"
+#include "GlobalShader.h"
+#include "InstanceCulling/InstanceCullingContext.h"
+#include "Logging/LogMacros.h"
+#include "MeshDrawCommands.h"
+#include "MeshPassProcessor.h"
+#include "Nanite/NaniteCullRaster.h"
+#include "Nanite/NaniteEditor.h"
 #include "PostProcess/PostProcessCompositePrimitivesCommon.h"
-#include "SceneRendering.h"
-#include "SceneTextureParameters.h"
-#include "CanvasTypes.h"
-#include "ClearQuad.h"
+#include "RenderGraphBuilder.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "SceneInterface.h"
 #include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneTexturesConfig.h"
+#include "SceneUniformBuffer.h"
+#include "SceneView.h"
+#include "ScreenPass.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "Stats/Stats.h"
 
 namespace
 {
@@ -78,7 +99,7 @@ FScreenPassTexture AddVisualizeLevelInstancePass(
 			DepthStencilDesc.Reset();
 			DepthStencilDesc.Format = PF_DepthStencil;
 			// This is a reversed Z depth surface, so 0.0f is the far plane.
-			DepthStencilDesc.ClearValue = FClearValueBinding((float)ERHIZBuffer::FarPlane, 0);
+			DepthStencilDesc.ClearValue = FClearValueBinding(0.f, 0);
 			DepthStencilDesc.Flags = TexCreate_DepthStencilTargetable | TexCreate_ShaderResource;
 			DepthStencilDesc.NumSamples = NumSamples;
 			DepthStencilDesc.AliasableFormats.Add(PF_X24_G8);

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AudioDefines.h"
+#include "AudioInsightsToolbarWidgets.h"
 #include "Containers/Map.h"
 #include "Engine/World.h"
 #include "Framework/Docking/TabManager.h"
@@ -39,6 +40,12 @@ namespace UE::Audio::Insights
 		void OnDeviceDestroyed(::Audio::FDeviceId InDeviceId);
 
 		void OnTraceStarted(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination);
+
+		void OnOnlyTraceAudioChannelsPropertyChanged(const bool bInOnlyTraceAudioChannels);
+
+		void OnPIEStarted(bool bSimulating);
+		void OnPIEStopped(bool bSimulating);
+
 		void CreateTraceBookmark();
 
 		void RefreshDeviceSelector();
@@ -51,6 +58,12 @@ namespace UE::Audio::Insights
 
 		TSharedRef<SWidget> MakeTraceModeButton(const ETraceMode InTraceButtonMode);
 
+		TSharedRef<SWidget> MakeEnableTracesOverlay();
+		TSharedRef<SWidget> MakeEnableTracesButton();
+		FReply OnEnableTracesClicked();
+
+		TSharedRef<SWidget> CreateEditorPreferencesButtonWidget();
+
 		void SetActiveDeviceId(const ::Audio::FDeviceId InDeviceId);
 		void InitDelegates();
 		TSharedRef<FTabManager::FLayout> GetDefaultTabLayout();
@@ -61,6 +74,8 @@ namespace UE::Audio::Insights
 		TSharedRef<FTabManager::FLayout> LoadLayoutFromConfig();
 		void SaveLayoutToConfig();
 
+		bool ShouldOnlyTraceAudioChannels() const;
+
 		FDelegateHandle OnWorldRegisteredToAudioDeviceHandle;
 		FDelegateHandle OnWorldUnregisteredFromAudioDeviceHandle;
 
@@ -69,8 +84,14 @@ namespace UE::Audio::Insights
 
 		FDelegateHandle OnTraceStartedHandle;
 
-		bool bOnlyTraceAudioChannels = false;
+		FDelegateHandle OnPIEStartedHandle;
+		FDelegateHandle OnPIEStoppedHandle;
+
+		FDelegateHandle OnOnlyTraceAudioChannelsPropertyChangedHandle;
+
 		bool bIsLayoutReseting = false;
+
+		TSharedPtr<FToolbarWidgets> ToolbarWidgets;
 
 		TSharedPtr<FTabManager> DashboardTabManager;
 		TSharedPtr<FWorkspaceItem> DashboardWorkspace;

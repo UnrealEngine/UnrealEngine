@@ -5,6 +5,18 @@
 #include "AudioGameplayVolumeSubsystem.h"
 #include "Misc/App.h"
 
+namespace AudioGameplayVolumeListenerCVars
+{
+	int32 bFilterListenerMutatorsByPriority = 1;
+	FAutoConsoleVariableRef CVarFilterListenerMutatorsByPriority(
+		TEXT("au.AudioGameplayVolumes.FilterListenerMutatorsByPriority"),
+		bFilterListenerMutatorsByPriority,
+		TEXT("When non-zero, listener-applied mutators respect priority (only mutators with the highest priority level of each type are applied).\n")
+		TEXT("When zero, uses legacy behavior where all mutators are applied regardless of priority.\n")
+		TEXT("0: Disable (legacy), 1: Enable (default)"),
+		ECVF_Default);
+} // namespace AudioGameplayVolumeListenerCVars
+
 void FInterpolatedInteriorSettings::Apply(const FInteriorSettings& NewSettings)
 {
 	if (InteriorSettings != NewSettings)
@@ -82,11 +94,38 @@ void FAudioGameplayVolumeListener::Update(const FAudioProxyMutatorSearchResult& 
 			Mutator->Remove(*this);
 		}
 
-		// Now cache and apply the currently matching mutators
+		// Now cache and apply the currently matching mutators.
+		// Mutators are sorted by type (name) and descending priority, so we can quickly apply the highest priority mutators.
 		ActiveMutators = Result.MatchingMutators;
-		for (const TSharedPtr<FProxyVolumeMutator>& Mutator : ActiveMutators)
+		if (AudioGameplayVolumeListenerCVars::bFilterListenerMutatorsByPriority)
 		{
-			Mutator->Apply(*this);
+			FName MutatorGroup;
+			int32 CurrentPriority = INDEX_NONE;
+			for (const TSharedPtr<FProxyVolumeMutator>& Mutator : ActiveMutators)
+			{
+				// If we encounter a new name, it's a new type - with the highest priority for that group
+				if (!Mutator->MutatorName.IsEqual(MutatorGroup))
+				{
+					MutatorGroup = Mutator->MutatorName;
+					CurrentPriority = Mutator->Priority;
+				}
+
+				// Lower priority mutators are ignored, we need to advance to the next named group
+				if (Mutator->Priority < CurrentPriority)
+				{
+					continue;
+				}
+
+				Mutator->Apply(*this);
+			}
+		}
+		else
+		{
+			// Legacy behavior which will be removed -- apply all mutators in reverse priority order.
+			for (const TSharedPtr<FProxyVolumeMutator>& Mutator : ActiveMutators)
+			{
+				Mutator->Apply(*this);
+			}
 		}
 
 		// Reapply interior from mutators

@@ -27,6 +27,7 @@ public class MediaViewer : ModuleRules
 				"EditorWidgets",
 				"Engine",
 				"ImageCore",
+				"ImgMedia",
 				"InputCore",
 				"LevelEditor",
 				"MediaAssets",
@@ -39,11 +40,19 @@ public class MediaViewer : ModuleRules
 				"RHI",
 				"SlateCore",
 				"Slate",
+				"TimeManagement",
 				"ToolWidgets",
 				"WorkspaceMenuStructure",
 				"UMG",
 				"UnrealEd"
 			}
 		);
+
+		// CQTest is a Developer module; only link it when developer/editor tools are being built
+		// so that it is never pulled into shipping or game-client binaries.
+		if (Target.bBuildEditor && Target.bBuildDeveloperTools)
+		{
+			PrivateDependencyModuleNames.Add("CQTest");
+		}
 	}
 }

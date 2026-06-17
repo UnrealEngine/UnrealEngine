@@ -644,17 +644,17 @@ bool PLANARCUT_API UVLayout(
 	// TargetUVLayer must be valid for the collection
 	if (TargetUVLayer < 0 || TargetUVLayer >= GeometryCollectionUV::MAX_NUM_UV_CHANNELS || !Collection.FindUVLayer(TargetUVLayer))
 	{
-		UE_LOG(LogPlanarCut, Error, TEXT("UV Layout failed: Target UV Channel (%d) not found on collection"), TargetUVLayer);
+		UE_LOGF(LogPlanarCut, Error, "UV Layout failed: Target UV Channel (%d) not found on collection", TargetUVLayer);
 		return false;
 	}
 	// Face selection array size must match the collection face count
 	if (Collection.Indices.Num() != FaceSelection.Num())
 	{
-		UE_LOG(LogPlanarCut, Error, TEXT("UV Layout failed: Mismatch between collection face count (%d) and selection face count (%d)"), Collection.Indices.Num(), FaceSelection.Num());
+		UE_LOGF(LogPlanarCut, Error, "UV Layout failed: Mismatch between collection face count (%d) and selection face count (%d)", Collection.Indices.Num(), FaceSelection.Num());
 		return false;
 	}
 
-	FProgressCancel::FProgressScope InitScope = FProgressCancel::CreateScopeTo(Progress, .2);
+	FProgressCancel::FProgressScope InitScope = FProgressCancel::CreateScopeTo(Progress, .2f);
 
 	int32 NumActive = 0;
 	for (const bool& bSelected : FaceSelection)
@@ -938,6 +938,11 @@ bool TextureSpecifiedFaces(
 		return false;
 	}
 
+	// Gutter for separate bakes used for curvature / AO / etc -- we shouldn't need the full gutter step for these,
+	//  because we do a post-process later to fill the gutter for the whole image.
+	// But we still need a positive gutter size for the bakes to work, so we use a size of 1.
+	const int32 PartialBakeGutterSize = 1;
+
 	TArray64<float> CurvatureValues; // buffer to fill with curvature values
 	if (CurvatureIdx > -1)
 	{
@@ -987,7 +992,7 @@ bool TextureSpecifiedFaces(
 			FDynamicMeshAABBTree3 SolidSpatial(&SolidMesh);
 
 			FMeshImageBakingCache BakeCache;
-			BakeCache.SetGutterSize(GutterSize);
+			BakeCache.SetGutterSize(PartialBakeGutterSize);
 			BakeCache.SetDetailMesh(&SolidMesh, &SolidSpatial);
 			BakeCache.SetBakeTargetMesh(&Mesh);
 			BakeCache.SetDimensions(Dimensions);
@@ -1037,7 +1042,7 @@ bool TextureSpecifiedFaces(
 			FDynamicMeshAABBTree3 Spatial(&Mesh);
 
 			FMeshImageBakingCache BakeCache;
-			BakeCache.SetGutterSize(GutterSize);
+			BakeCache.SetGutterSize(PartialBakeGutterSize);
 			BakeCache.SetDetailMesh(&Mesh, &Spatial);
 			BakeCache.SetBakeTargetMesh(&Mesh);
 			BakeCache.SetDimensions(Dimensions);

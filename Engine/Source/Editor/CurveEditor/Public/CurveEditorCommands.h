@@ -43,6 +43,9 @@ public:
 
 	TSharedPtr<FUICommandInfo> ToggleExpandCollapseNodes;
 	TSharedPtr<FUICommandInfo> ToggleExpandCollapseNodesAndDescendants;
+	TSharedPtr<FUICommandInfo> ExpandAllNodes;
+	TSharedPtr<FUICommandInfo> CollapseAllNodes;
+	TSharedPtr<FUICommandInfo> SortAllNodes;
 
 	TSharedPtr<FUICommandInfo> InterpolationConstant;
 	TSharedPtr<FUICommandInfo> InterpolationLinear;
@@ -85,6 +88,7 @@ public:
 	TSharedPtr<FUICommandInfo> ToggleSnapTimeToSelection;
 	TSharedPtr<FUICommandInfo> ToggleShowBufferedCurves;
 	TSharedPtr<FUICommandInfo> ToggleShowCurveEditorCurveToolTips;
+	TSharedPtr<FUICommandInfo> ToggleShowTransportControls;
 	TSharedPtr<FUICommandInfo> ToggleShowBars;
 	TSharedPtr<FUICommandInfo> ToggleShowValueIndicatorLines;
 
@@ -97,6 +101,9 @@ public:
 	TSharedPtr<FUICommandInfo> PasteRelative;
 
 	TSharedPtr<FUICommandInfo> AddKeyToAllCurves;
+	TSharedPtr<FUICommandInfo> AddKeyToSelectedCurves;
+	TSharedPtr<FUICommandInfo> ResetKeysToDefaultValues;
+
 
 	TSharedPtr<FUICommandInfo> SetViewModeAbsolute;
 	TSharedPtr<FUICommandInfo> SetViewModeStacked;
@@ -130,11 +137,6 @@ public:
 
 	// Time Management
 	TSharedPtr<FUICommandInfo> ScrubTime;
-
-	// Selection Range
-	TSharedPtr< FUICommandInfo > SetSelectionRangeStart;
-	TSharedPtr< FUICommandInfo > SetSelectionRangeEnd;
-	TSharedPtr< FUICommandInfo > ClearSelectionRange;
 
 public:
 	CURVEEDITOR_API virtual void RegisterCommands() override;

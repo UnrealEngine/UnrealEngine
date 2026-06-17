@@ -27,6 +27,14 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	UBodySetup* BodySetup = nullptr;
 	UObject* LODParentPrimitive = nullptr;
 	UTexture* MeshPaintTexture = nullptr;
+
+	// Optional pre-resolved resource pointer for MeshPaintTexture. Populated GT-side by callers
+	// that build the desc on a thread where UTexture::GetResource() is not safe to call (e.g.
+	// FastGeo's cooked async render-state worker). When non-null, GetMeshPaintTextureResource()
+	// returns this directly and skips the live GetResource() call. Stays null for callers that
+	// don't pre-resolve, preserving the original behavior.
+	FTextureResource* CachedMeshPaintTextureResource = nullptr;
+
 	const Nanite::FResources* NaniteResources = nullptr;
 
 	TObjectPtr<UMaterialInterface> OverlayMaterial;
@@ -43,6 +51,8 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	int32 WorldPositionOffsetDisableDistance = 0;
 	int32 StaticLightMapResolution = 0;
 	int32 MeshPaintTextureCoordinateIndex = 0;
+	
+	FBox2f MaterialCacheUVRegion = FBox2f(FVector2f::Zero(), FVector2f::One());
 	int32 MaterialCacheTextureCoordinateIndex = 0;
 
 	//@todo: share color selection logic according to mobility with USMC?
@@ -107,6 +117,21 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	int32 GetForcedLodModel() const
 	{
 		return ForcedLodModel;
+	}
+
+	int32 GetWorldPositionOffsetDisableDistance() const
+	{
+		return WorldPositionOffsetDisableDistance;
+	}
+
+	float GetNanitePixelProgrammableDistance() const
+	{
+		return NanitePixelProgrammableDistance;
+	}
+
+	bool EvaluateWorldPositionOffsetInRayTracing() const
+	{
+		return bEvaluateWorldPositionOffsetInRayTracing;
 	}
 
 	bool IsDisplayNaniteFallbackMesh() const

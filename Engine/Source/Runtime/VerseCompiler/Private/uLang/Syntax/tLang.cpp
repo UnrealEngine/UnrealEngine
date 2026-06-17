@@ -36,6 +36,17 @@ namespace Verse
             do_indent();
         }
 
+        // Called when done printing to process any pending newlines.
+        void CleanUp()
+        {
+            if (os.LastByte() != '\n' && (bSpacingNewlinePending || bNewlinePending))
+            {
+                os.Append('\n');
+                bSpacingNewlinePending = false;
+                bNewlinePending = false;
+            }
+        }
+
         void PrintCommaSeparatedChildren(const Vst::Node& parent)
         {
             const int32_t NumChildren = parent.GetChildCount();
@@ -49,20 +60,20 @@ namespace Verse
             }
         }
 
-        void PrintAuxAfter(const TSPtr<Vst::Clause>& Aux)
+        void PrintAuxAfter(const Vst::TNodePtr<Vst::Clause>& Aux)
         {
             if (!Aux)
             {
                 return;
             }
 
-            for (const TSRef<Vst::Node>& CurrentChild : Aux->AccessChildren())
+            for (const Vst::TNodeRef<Vst::Node>& CurrentChild : Aux->AccessChildren())
             {                    
                 // the actual attribute node is wrapped in a dummy Clause (used to preserve comments in the VST)
                 ULANG_ASSERTF(CurrentChild->IsA<Vst::Clause>(), "attribute nodes are expected to be wrapped in a dummy Clause node with a single child");
                 ULANG_ASSERTF(CurrentChild->GetChildCount() == 1, "attribute nodes are expected to be wrapped in a dummy Clause node with a single child");
 
-                for (const TSRef<Vst::Node>& PreCommentNode : CurrentChild->GetPrefixComments())
+                for (const Vst::TNodeRef<Vst::Node>& PreCommentNode : CurrentChild->GetPrefixComments())
                 {
                     Vst::Node::VisitWith(PreCommentNode, *this);
                 }
@@ -82,14 +93,14 @@ namespace Verse
                 PrintElement(CurrentChild->GetChildren()[0]);
                 os.Append('>');
 
-                for (const TSRef<Vst::Node>& PostCommentNode : CurrentChild->GetPostfixComments())
+                for (const Vst::TNodeRef<Vst::Node>& PostCommentNode : CurrentChild->GetPostfixComments())
                 {
                     Vst::Node::VisitWith(PostCommentNode, *this);
                 }
             }
         }
 
-        void PrintNodeNewLinesBefore(const TSRef<Vst::Node>& InNode)
+        void PrintNodeNewLinesBefore(const Vst::TNodeRef<Vst::Node>& InNode)
         {
             if (InNode->HasNewLinesBefore())
             {
@@ -102,9 +113,9 @@ namespace Verse
             }
         }
 
-        void PrintNodeNewLinesAfter(const TSRef<Vst::Node>& InNode)
+        void PrintNodeNewLinesAfter(const Vst::TNodeRef<Vst::Node>& InNode)
         {
-            if (bNewlinePending && InNode->HasNewLineAfter())
+            if (bNewlinePending && InNode->HasNewLinesAfter())
             {
                 for (int32_t Index = 0; Index < InNode->NumNewLinesAfter(); ++Index)
                 {
@@ -114,7 +125,7 @@ namespace Verse
             }
         }
 
-        void PrintElement(const TSRef<Vst::Node>& InNode)
+        void PrintElement(const Vst::TNodeRef<Vst::Node>& InNode)
         {
             PrintNodeNewLinesBefore(InNode);
             // NOTE: (yiliang.siew) We indent when needed, which means after there is a line break.
@@ -125,7 +136,7 @@ namespace Verse
             {
                 do_indent();
             }
-            const TSPtr<Vst::Clause>& Aux = InNode->GetAux();
+            const Vst::TNodePtr<Vst::Clause>& Aux = InNode->GetAux();
             bool bPrintAuxAfter = InNode->IsA<Vst::Identifier>() || InNode->IsA<Vst::PrePostCall>();
             bool bPrintAnyAux = Aux.IsValid() && !InNode->IsA<Vst::Mutation>();
             bool bCanHaveLineBreak = true;
@@ -149,7 +160,7 @@ namespace Verse
             }
             if (bPrintAnyAux && !bPrintAuxAfter)
             {
-                for (const TSRef<Vst::Node>& CurrentChild : Aux->AccessChildren())
+                for (const Vst::TNodeRef<Vst::Node>& CurrentChild : Aux->AccessChildren())
                 {
                     if (bNewlinePending)
                     {
@@ -168,23 +179,29 @@ namespace Verse
                     ULANG_ASSERTF(CurrentChild->IsA<Vst::Clause>(), "attribute nodes are expected to be wrapped in a dummy Clause node with a single child");
                     ULANG_ASSERTF(CurrentChild->GetChildCount() == 1, "attribute nodes are expected to be wrapped in a dummy Clause node with a single child");
 
-                    for (const TSRef<Vst::Node>& PreCommentNode : CurrentChild->GetPrefixComments())
+                    for (const Vst::TNodeRef<Vst::Node>& PreCommentNode : CurrentChild->GetPrefixComments())
                     {
                         Vst::Node::VisitWith(PreCommentNode, *this);
                     }
 
+                    if (bNewlinePending)
+                    {
+                        bNewlinePending = false;
+                        os.Append('\n');
+                        do_indent();
+                    }
                     os.Append('@');
-                    const TSRef<Vst::Node> AttributeNode = CurrentChild->GetChildren()[0];
+                    const Vst::TNodeRef<Vst::Node> AttributeNode = CurrentChild->GetChildren()[0];
                     PrintElement(AttributeNode);
                     // NOTE: (yiliang.siew) Force spaces between attributes or newlines, depending on the context.
-                    if (!AttributeNode->HasNewLineAfter()
+                    if (!AttributeNode->HasNewLinesAfter()
                         // If there is already a newline, do not add a space. This newline could have been printed by a postfix comment.
                         && bCanHaveLineBreak && !HasTrailingNewLine(this->os))
                     {
                         os.Append(' ');
                     }
 
-                    for (const TSRef<Vst::Node>& PostCommentNode : CurrentChild->GetPostfixComments())
+                    for (const Vst::TNodeRef<Vst::Node>& PostCommentNode : CurrentChild->GetPostfixComments())
                     {
                         Vst::Node::VisitWith(PostCommentNode, *this);
                     }
@@ -198,7 +215,7 @@ namespace Verse
             const bool bIsQualifiedIdentifier = InNode->IsA<Vst::Identifier>() && InNode->GetChildCount() != 0;
             if (!bIsQualifiedIdentifier)
             {
-                for (const TSRef<Vst::Node>& PreCommentNode : InNode->GetPrefixComments())
+                for (const Vst::TNodeRef<Vst::Node>& PreCommentNode : InNode->GetPrefixComments())
                 {
                     PrintElement(PreCommentNode);
                 }
@@ -222,12 +239,12 @@ namespace Verse
             {
                 PrintAuxAfter(Aux);
             }
-            for (const TSRef<Vst::Node>& PostCommentNode : InNode->GetPostfixComments())
+            for (const Vst::TNodeRef<Vst::Node>& PostCommentNode : InNode->GetPostfixComments())
             {
                 PrintElement(PostCommentNode);
             }
 
-            bNewlinePending = bNewlinePending || InNode->HasNewLineAfter();
+            bNewlinePending = bNewlinePending || InNode->HasNewLinesAfter();
             PrintNodeNewLinesAfter(InNode);
         }
 
@@ -236,13 +253,13 @@ namespace Verse
             const int32_t NumExpressions = Expressions.Num();
             for (int32_t Idx = 0; Idx < NumExpressions; ++Idx)
             {
-                const TSRef<Vst::Node>& Expression = Expressions[Idx];
+                const Vst::TNodeRef<Vst::Node>& Expression = Expressions[Idx];
                 ULANG_ASSERT(Expression.IsValid());
                 PrintElement(Expression);
                 bool bCommentFollowsCurrentComment = false;
                 if (Expression->IsA<Vst::Comment>() && Idx < NumExpressions - 1)
                 {
-                    const TSRef<Vst::Node>& NextExpression = Expressions[Idx + 1];
+                    const Vst::TNodeRef<Vst::Node>& NextExpression = Expressions[Idx + 1];
                     if (NextExpression.IsValid() && NextExpression->IsA<Vst::Comment>())
                     {
                         bCommentFollowsCurrentComment = true;
@@ -258,12 +275,12 @@ namespace Verse
             }
         }
 
-        void VisitClause(const TSRef<Vst::Clause>& Node, const CUTF8StringView& Separator)
+        void VisitClause(const Vst::TNodeRef<Vst::Clause>& Node, const CUTF8StringView& Separator)
         {
             VisitExpressionList(Node->GetChildren(), Separator);
         }
 
-        void VisitBinaryOp(const TSRef<Vst::Node>& Operand1, const char* OperandCstr, const TSRef<Vst::Node>& Operand2)
+        void VisitBinaryOp(const Vst::TNodeRef<Vst::Node>& Operand1, const char* OperandCstr, const Vst::TNodeRef<Vst::Node>& Operand2)
         {
             // NOTE: (yiliang.siew) Because for syntax such as:
             //
@@ -275,7 +292,7 @@ namespace Verse
             // We do not want the printing of the `f():void` typespec to print a newline before printing the `=` operand,
             // if we notice that the typespec expression has a newline after, we manually remove it and print that newline here
             // _after_ printing the operand. However, it is forced to be limited to 1 newline, as any other value would be invalid.
-            if (Operand1->HasNewLineAfter())
+            if (Operand1->HasNewLinesAfter())
             {
                 ULANG_ENSUREF(Operand1->NumNewLinesAfter() == 1, "A typespec definition had more than 1 newline set after it, which would result in an invalid parse; this was forced to a single newline instead!");
                 Operand1->SetNewLineAfter(false);    // So that we don't print a newline before the operand in this pretty-printing.
@@ -291,25 +308,37 @@ namespace Verse
 
             int32_t SavedIndentAmount = indent_amount;
             const bool bIsRhsIndentedBlock = bNewlinePending;
-            if (bNewlinePending)
-            {
-                os.Append('\n');
-                ++indent_amount;
-                do_indent();
-                bNewlinePending = false;
-            }
 
             if (Operand2->GetElementType() == Vst::NodeType::Clause)
             {
-                const TSRef<Vst::Clause>& RhsClause = Operand2.As<Vst::Clause>();
+                const Vst::TNodeRef<Vst::Clause>& RhsClause = Operand2.As<Vst::Clause>();
+                bool bUseBraces = RhsClause->GetPunctuation() == Vst::Clause::EPunctuation::Braces;
+
+                for (const Vst::TNodeRef<Vst::Node>& CommentNode : RhsClause->GetPrefixComments())
+                {
+                    Vst::Node::VisitWith(CommentNode, *this);
+                }
+                if (bNewlinePending)
+                {
+                    os.Append('\n');
+                    if (bUseBraces)
+                    {
+                        do_indent();
+                        os.Append("{\n");
+                    }
+                    bNewlinePending = false;
+                    ++indent_amount;
+                    do_indent();
+                }
+                else if (bUseBraces)
+                {
+                    os.Append('{');
+                }
+
                 if (bIsRhsIndentedBlock)
                 {
-                    for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPrefixComments())
-                    {
-                        Vst::Node::VisitWith(CommentNode, *this);
-                    }
-                    VisitClause(RhsClause, "");
-                    for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPostfixComments())
+                    VisitClause(RhsClause, "; ");
+                    for (const Vst::TNodeRef<Vst::Node>& CommentNode : RhsClause->GetPostfixComments())
                     {
                         Vst::Node::VisitWith(CommentNode, *this);
                     }
@@ -318,49 +347,15 @@ namespace Verse
                 {
                     if (RhsClause->GetChildCount() == 0)
                     {
-                        for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPrefixComments())
-                        {
-                            Vst::Node::VisitWith(CommentNode, *this);
-                        }
-                        os.Append('{');
-                        for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPostfixComments())
-                        {
-                            Vst::Node::VisitWith(CommentNode, *this);
-                        }
-                        os.Append('}');
-                    }
-                    else if (RhsClause->GetChildCount() == 1)
-                    {
-                        for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPrefixComments())
-                        {
-                            Vst::Node::VisitWith(CommentNode, *this);
-                        }
-                        const Vst::Clause::EPunctuation RhsClausePunctuation = RhsClause->GetPunctuation();
-                        if (RhsClausePunctuation == Vst::Clause::EPunctuation::Braces)
-                        {
-                            os.Append('{');
-                            VisitClause(RhsClause, ", ");
-                            os.Append('}');
-                        }
-                        else
-                        {
-                            VisitClause(RhsClause, ", ");
-                        }
-                        for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPostfixComments())
+                        for (const Vst::TNodeRef<Vst::Node>& CommentNode : RhsClause->GetPostfixComments())
                         {
                             Vst::Node::VisitWith(CommentNode, *this);
                         }
                     }
                     else
                     {
-                        for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPrefixComments())
-                        {
-                            Vst::Node::VisitWith(CommentNode, *this);
-                        }
-                        os.Append('{');
                         VisitClause(RhsClause, ", ");
-                        os.Append('}');
-                        for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPostfixComments())
+                        for (const Vst::TNodeRef<Vst::Node>& CommentNode : RhsClause->GetPostfixComments())
                         {
                             Vst::Node::VisitWith(CommentNode, *this);
                         }
@@ -368,14 +363,12 @@ namespace Verse
                 }
                 else
                 {
-                    for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPrefixComments())
+                    for (const Vst::TNodeRef<Vst::Node>& CommentNode : RhsClause->GetPrefixComments())
                     {
                         Vst::Node::VisitWith(CommentNode, *this);
                     }
-                    os.Append('{');
                     VisitClause(RhsClause, "; ");
-                    os.Append(";}");
-                    for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPostfixComments())
+                    for (const Vst::TNodeRef<Vst::Node>& CommentNode : RhsClause->GetPostfixComments())
                     {
                         Vst::Node::VisitWith(CommentNode, *this);
                     }
@@ -385,9 +378,9 @@ namespace Verse
                     // // This is a stopgap measure; if all the nodes in the clause have newlines, then we'll infer that curly
                     // // braces are not required.
                     // bool bUsingCurlyBraces = false;
-                    // for (const TSRef<Vst::Node>& Node : RhsClause->GetChildren())
+                    // for (const Vst::TNodeRef<Vst::Node>& Node : RhsClause->GetChildren())
                     // {
-                    //     if (!Node->HasNewLineAfter())
+                    //     if (!Node->HasNewLinesAfter())
                     //     {
                     //         bUsingCurlyBraces = true;
                     //         break;
@@ -408,7 +401,7 @@ namespace Verse
                     //     VisitClause(RhsClause, "; ");
                     //     os.Append(';');
                     // }
-                    // for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPostfixComments())
+                    // for (const Vst::TNodeRef<Vst::Node>& CommentNode : RhsClause->GetPostfixComments())
                     // {
                     //     Vst::Node::VisitWith(CommentNode, *this);
                     // }
@@ -417,9 +410,41 @@ namespace Verse
                     //     os.Append('}');
                     // }
                 }
+                if (bUseBraces)
+                {
+                    if (bIsRhsIndentedBlock)
+                    {
+                        if (os.LastByte() != '\n')
+                        {
+                            os.Append('\n');
+                        }
+                        --indent_amount;
+                        do_indent();
+                        os.Append('}');
+                        bNewlinePending = true;
+                    }
+                    else
+                    {
+                        if (os.LastByte() == '\n')
+                        {
+                            do_indent();
+                        }
+                        os.Append('}');
+                    }
+                }
             }
             else
             {
+                if (bIsRhsIndentedBlock || Operand2->HasNewLinesBefore())
+                {
+                    ++indent_amount;
+                }
+                if (bNewlinePending)
+                {
+                    os.Append('\n');
+                    do_indent();
+                    bNewlinePending = false;
+                }
                 PrintElement(Operand2);
             }
 
@@ -428,14 +453,16 @@ namespace Verse
 
         void visit(const Vst::Comment& node)
         {
-            if (this->bNewlinePending)
+            if (this->bNewlinePending || node.HasNewLinesBefore())
             {
                 os.Append("\n");
+                do_indent();
                 this->bNewlinePending = false;
             }
             if (node._Type == Vst::Comment::EType::block)
             {
                 os.Append(node.GetSourceText());
+                bNewlinePending = node.HasNewLinesAfter();
             }
             else if(node._Type == Vst::Comment::EType::line)
             {
@@ -456,7 +483,7 @@ namespace Verse
 
         void visit(const Vst::Project& node)
         {
-            for (const TSRef<Vst::Node>& child : node.GetChildren())
+            for (const Vst::TNodeRef<Vst::Node>& child : node.GetChildren())
             {
                 PrintElement(child);
             }
@@ -464,7 +491,7 @@ namespace Verse
 
         void visit(const Vst::Package& node)
         {
-            for (const TSRef<Vst::Node>& child : node.GetChildren())
+            for (const Vst::TNodeRef<Vst::Node>& child : node.GetChildren())
             {
                 PrintElement(child);
             }
@@ -472,7 +499,7 @@ namespace Verse
 
         void visit(const Vst::Module& node)
         {
-            for (const TSRef<Vst::Node>& child : node.GetChildren())
+            for (const Vst::TNodeRef<Vst::Node>& child : node.GetChildren())
             {
                 PrintElement(child);
             }
@@ -487,7 +514,7 @@ namespace Verse
         {
             os.Append("not");
 
-            const TSRef<Vst::Node>& Operand = node.GetInnerNode();
+            const Vst::TNodeRef<Vst::Node>& Operand = node.GetInnerNode();
 
             if (node.Whence().EndRow() < Operand->Whence().BeginRow())
             {
@@ -506,7 +533,7 @@ namespace Verse
 
         void visit(const Vst::Definition& Node)
         {
-            const TSRef<Vst::Node>& LeftOperand = Node.GetOperandLeft();
+            const Vst::TNodeRef<Vst::Node>& LeftOperand = Node.GetOperandLeft();
 
             const char* OpCStr;
             if (LeftOperand->IsA<Vst::TypeSpec>())
@@ -521,17 +548,17 @@ namespace Verse
                 OpCStr = " := ";
             }
 
-            const TSRef<Vst::Node>& RightOperand = Node.GetOperandRight();
+            const Vst::TNodeRef<Vst::Node>& RightOperand = Node.GetOperandRight();
 
             VisitBinaryOp(LeftOperand, OpCStr, RightOperand);
 
             // Adding a newline between declarations
             // Search RHS child[0][0][0][0]... for a newline
-            bool bEncounteredNewline = LeftOperand->HasNewLineAfter();
+            bool bEncounteredNewline = LeftOperand->HasNewLinesAfter();
             auto CurrentNode = RightOperand;
-            while (CurrentNode || !bEncounteredNewline)
+            while (CurrentNode && !bEncounteredNewline)
             {
-                if (CurrentNode->HasNewLineAfter())
+                if (CurrentNode->HasNewLinesAfter())
                 {
                     bEncounteredNewline = true;
                     break;
@@ -861,7 +888,7 @@ namespace Verse
                 if (LhsNeedsParens) os.Append(')');
                 os.Append(':');
 
-                for (const TSRef<Vst::Node>& CommentNode : node._TypeSpecComments)
+                for (const Vst::TNodeRef<Vst::Node>& CommentNode : node._TypeSpecComments)
                 {
                     Vst::Node::VisitWith(CommentNode, *this);
                 }
@@ -874,7 +901,7 @@ namespace Verse
             {
                 os.Append(':');
 
-                for (const TSRef<Vst::Node>& CommentNode : node._TypeSpecComments)
+                for (const Vst::TNodeRef<Vst::Node>& CommentNode : node._TypeSpecComments)
                 {
                     Vst::Node::VisitWith(CommentNode, *this);
                 }
@@ -888,8 +915,13 @@ namespace Verse
             }
         }
 
+        enum class EVariant { Colon, Braces, Parenthesis, Keyword};
+
         void visit(const Vst::FlowIf& node)
         {
+            // Not enough information to recrerate the input
+            // if (a). b   => if (a) then b
+            
             // if any children have a trailing newline we are vertical form.                 
             struct CheckChildrenForNewLine
             {
@@ -897,7 +929,7 @@ namespace Verse
                 {
                     for (auto& curNode : NodeArray)
                     {
-                        if (curNode->HasNewLineAfter())
+                        if (curNode->HasNewLinesAfter())
                         {
                             return true;
                         }
@@ -917,183 +949,153 @@ namespace Verse
             const int32_t NumChildren = node.GetChildCount();
 
             bool bIsVerticalForm = CheckChildrenForNewLine::Do(NodeChildren);
-            bool bCStyleIf = (NumChildren >= 1) && (NodeChildren[1]->As<Vst::Clause>().GetChildCount() == 1);
+            EVariant Variant = EVariant::Colon;
 
             for (int32_t idx = 0; idx < NumChildren; idx += 1)
             {
                 const auto& IfClause = NodeChildren[idx]->As<Vst::Clause>();
                 const bool bIsFirstEntry = (idx == 0);
-                const bool bMoreThanOneChild = IfClause.GetChildCount() > 1; 
-                const bool bNoChildren = IfClause.GetChildCount() == 0; 
-                const bool bOneChild = IfClause.GetChildCount() == 1; 
-                const bool bSingleChildIsComment = bOneChild && IfClause.GetChildren()[0]->IsA< Vst::Comment>();
-
-                bool bUseBraces = false;
-                bool bDoIndent = false; // indent after tag
-
-                // TODO: (yiliang.siew) Maybe not needed?
-                if (bIsVerticalForm && (idx != 0) && (IfClause.GetTag<EOp>() != EOp::condition) && (IfClause.GetTag<EOp>() != EOp::then_body || !bCStyleIf))
-                {
-                    if (os.LastByte() != '\n')
-                    {
-                        os.Append('\n');
-                    }
-                    // NOTE: (YiLiangSiew) If we already added a newline, doesn't matter which node prior has a pending newline anymore;
-                    // it's no longer relevant. This way, we avoid "doubling up" on newline formattting.
-                    this->bNewlinePending = false;
-                    do_indent();
-                }
+                bool bDoIndent = false;
 
                 if (IfClause.GetTag<EOp>() == EOp::if_identifier)
                 {
-                    if (!bIsFirstEntry)
-                    {
-                        if (bIsVerticalForm && !bCStyleIf)
-                        {
-                            bNewlinePending = true;
-                        }
-                        else
-                        {
-                            bUseBraces = true;
-                        }
-                    }
-
-                    for (const TSRef<Vst::Node>& CommentNode : IfClause.GetPrefixComments())
+                    for (const Vst::TNodeRef<Vst::Node>& CommentNode : IfClause.GetPrefixComments())
                     {
                         Vst::Node::VisitWith(CommentNode, *this);
                     }
 
-                    if(!bIsFirstEntry)
+                    if (bNewlinePending)
                     {
+                        bNewlinePending = false;
+                        os.Append('\n');
+                        do_indent();
+                    }
+
+                    if (!bIsFirstEntry)
+                    {
+                        if (os.LastByte() == '\n')
+                        {
+                            do_indent();
+                        }
+                        else if (!bIsVerticalForm)
+                        {
+                            os.Append(' ');
+                        }
                         os.Append("else ");
                     }
 
                     os.Append("if");
 
-                    for (const TSRef<Vst::Node>& CommentNode : IfClause.GetPostfixComments())
+                    for (const Vst::TNodeRef<Vst::Node>& CommentNode : IfClause.GetPostfixComments())
                     {
                         Vst::Node::VisitWith(CommentNode, *this);
                     }
+                    continue;
                 }
 
-                if (IfClause.GetTag<EOp>() == EOp::condition)
+                const char* Keyword = "";
+                if (IfClause.GetTag<EOp>() == EOp::then_body) { Keyword = "then"; }
+                if (IfClause.GetTag<EOp>() == EOp::else_body) { Keyword = "else"; }
+
+                bool bWasParenthesis = Variant == EVariant::Parenthesis;
+                switch (IfClause.GetPunctuation())
                 {
-                    // For printing an if with a conditional, but no body
-                    if (NumChildren == 1 && bOneChild)
+                case Vst::Clause::EPunctuation::Unknown:
+                    Variant = IfClause.GetTag<EOp>() == EOp::condition ? EVariant::Parenthesis : EVariant::Keyword;
+                    if (Variant == EVariant::Parenthesis)
                     {
-                        os.Append(":");
-                        bIsVerticalForm = true;
-                        bUseBraces = false; 
-                        bDoIndent = true;
+                        bIsVerticalForm = false;
                     }
-                    else if (bIsVerticalForm)
-                    {
-                        if (bCStyleIf)
-                        {
-                            os.Append(" ");
-                            bDoIndent = false;
-                            bUseBraces = true;
-                        }
-                        else
-                        {
-                            bNewlinePending = true;
-                            bDoIndent = true;
-                            os.Append(':');
-                        }
-                    }
-                    else
-                    {
-                        bUseBraces = true;
-                    }
+                    break;
+                case Vst::Clause::EPunctuation::Braces:
+                    Variant = EVariant::Braces;
+                    break;
+                case Vst::Clause::EPunctuation::Colon:
+                    Variant = EVariant::Colon;
+                    break;
+                case Vst::Clause::EPunctuation::Indentation:
+                    printf("Ignore unexpected Indentation when printing FlowIf\n");
+                    break;
                 }
 
-                if (IfClause.GetTag<EOp>() == EOp::then_body)
+                // Special code of "if (xxx):"
+                bool bIfBraces = bWasParenthesis && IfClause.GetTag<EOp>() == EOp::then_body
+                    && Variant == EVariant::Colon;
+                if (!bIfBraces && bNewlinePending)
                 {
+                    bNewlinePending = false;
+                    os.Append('\n');
+                    do_indent();
+                }
+                switch (Variant)
+                {
+                case EVariant::Colon:
+                    if (!bIfBraces) { os.Append(Keyword); }
+                    os.Append(":");
+                    bNewlinePending = true;
+                    bIsVerticalForm = true;
+                    bDoIndent = true;
+                    break;
+                case EVariant::Braces:
                     if (bIsVerticalForm)
                     {
-                        if (bCStyleIf)
-                        {
-                            bDoIndent = true;
-                        }
-                        else
-                        {
-                            os.Append("then:");
-
-                            bNewlinePending = true;
-                            bDoIndent = true;
-                        }
+                        if (!bIfBraces) { os.Append(Keyword); }
+                        os.Append('\n');
+                        do_indent();
+                        os.Append("{");
+                        bNewlinePending = true;
+                        bDoIndent = true;
                     }
                     else
                     {
-                        os.Append("then ");
+                        os.Append(' ');
+                        os.Append(Keyword);
+                        os.Append(' ');
                     }
-                }
-
-                if (IfClause.GetTag<EOp>() == EOp::else_body)
-                {
+                    break;
+                case EVariant::Parenthesis:
+                    os.Append(" (");
                     if (bIsVerticalForm)
                     {
                         bNewlinePending = true;
+                        bDoIndent = true;
                     }
-                    for (const TSRef<Vst::Node>& CurComment : IfClause.GetPrefixComments())
+                    break;
+                case EVariant::Keyword:
+                    if (os.LastByte() == '\n')
                     {
-                        Vst::Node::VisitWith(CurComment, *this);
-                    }
-                    os.Append("else");
-
-                    if (bIsVerticalForm)
-                    {
-                        os.Append(':');
+                        do_indent();
                     }
                     else
                     {
                         os.Append(" ");
                     }
+                    os.Append(Keyword);
+                    os.Append(" ");
+                    bIsVerticalForm = false;
+                    break;
+                }
 
-                    if (bCStyleIf)
-                    {
-                        if (bIsVerticalForm)
-                        {
-                            bDoIndent = true;
-                        }
-                    }
-                    else
-                    {
-                        if (bIsVerticalForm)
-                            bDoIndent = true;
-                    }
+                for (const Vst::TNodeRef<Vst::Node>& CurComment : IfClause.GetPrefixComments())
+                {
+                    Vst::Node::VisitWith(CurComment, *this);
+                }
+
+                // Add starting '{' after the prefix comments
+                if (Variant == EVariant::Braces && !bIsVerticalForm)
+                {
+                    os.Append('{');
                 }
 
                 const int32_t ConditionalChildCount = IfClause.GetChildCount();
                 bool bWasIndented = false;
-                if (bIsVerticalForm && bDoIndent)
+                if (bDoIndent)
                 {
                     // TODO: (yiliang.siew) Maybe not required?
                     ++indent_amount;
                     bWasIndented = true;
-                    if (bCStyleIf)
-                    {
-                        bNewlinePending = true;
-                    }
                 }
-
-                if (IfClause.GetTag<EOp>() != EOp::if_identifier)
-                {
-                    // NOTE: (yiliang.siew) We can skip this for `else` clauses because we already printed it above.
-                    if (IfClause.GetTag<EOp>() != EOp::else_body)
-                    {
-                        for (const TSRef<Vst::Node>& CommentNode : IfClause.GetPrefixComments())
-                        {
-                            Vst::Node::VisitWith(CommentNode, *this);
-                        }
-                    }
-
-                    if (bUseBraces)
-                        os.Append("(");
-                    else if ((bMoreThanOneChild || bNoChildren || bSingleChildIsComment) && !bIsVerticalForm)
-                        os.Append("{");
-                }
-
+                char Separator = IfClause.GetForm() == Vst::Clause::EForm::NoSemicolonOrNewline ? ',' : ';';
                 for (int32_t ConditionalIdx = 0; ConditionalIdx < ConditionalChildCount; ConditionalIdx += 1)
                 {
                     if (!bIsVerticalForm)
@@ -1103,50 +1105,72 @@ namespace Verse
 
                     PrintElement(IfClause.GetChildren()[ConditionalIdx]);
 
-                    if (bIsVerticalForm)
+                    if (ConditionalIdx != ConditionalChildCount - 1)
                     {
-                        if (!IfClause.GetChildren()[ConditionalIdx]->HasNewLineAfter())
+                        if (bIsVerticalForm)
                         {
-                            if (ConditionalIdx != ConditionalChildCount - 1)
-                            {
-                                os.Append(", ");
+                            if (os.LastByte() != '\n') {
+                                os.Append(Separator);
+                                os.Append(' ');
                             }
                         }
-                    }
-                    else
-                    {
-                        if (ConditionalIdx != ConditionalChildCount - 1)
+                        else
                         {
-                            os.Append("; ");
+                            os.Append(Separator);
+                            os.Append(' ');
                         }
                     }
                 }
 
-                if (IfClause.GetTag<EOp>() != EOp::if_identifier)
+                if (bWasIndented) { --indent_amount; }
+
+                switch (Variant)
                 {
-                    if (bUseBraces)
+                case EVariant::Colon:
+                    bNewlinePending = os.LastByte() != '\n';
+                    if (!bNewlinePending && idx != NumChildren - 1) do_indent();
+                    break;
+                case EVariant::Braces:
+                    if (bIsVerticalForm)
                     {
-                        os.Append(")");
+                        if (os.LastByte() != '\n') os.Append('\n');
+                        do_indent();
+                        os.Append("}");
+                        bNewlinePending = true;
                     }
-                    else if ((bMoreThanOneChild || bNoChildren || bSingleChildIsComment) && !bIsVerticalForm)
+                    else
                     {
+                        if (os.LastByte() == '\n')
+                        {
+                            do_indent();
+                        }
                         os.Append("}");
                     }
-
-                    for (const TSRef<Vst::Node>& CommentNode : IfClause.GetPostfixComments())
+                    break;
+                case EVariant::Parenthesis:
+                    if (bIsVerticalForm)
                     {
-                        Vst::Node::VisitWith(CommentNode, *this);
+                        if (os.LastByte() != '\n') os.Append('\n');
+                        do_indent();
+                        os.Append(")");
+                        bNewlinePending = true;
                     }
-
-                    if (bCStyleIf && IfClause.GetTag<EOp>() == EOp::condition && bIsVerticalForm && NumChildren != 1)
+                    else
                     {
-                        os.Append(':');
+                        if (os.LastByte() == '\n')
+                        {
+                            do_indent();
+                        }
+                        os.Append(")");
                     }
+                    break;
+                case EVariant::Keyword:
+                    break;
+                }
 
-                    // TODO: (yiliang.siew) Maybe not required anymore?
-                    if (bWasIndented){ --indent_amount; }
-
-                    if (!bIsVerticalForm && idx != NumChildren-1) { os.Append(' '); }
+                for (const Vst::TNodeRef<Vst::Node>& CommentNode : IfClause.GetPostfixComments())
+                {
+                    Vst::Node::VisitWith(CommentNode, *this);
                 }
             }
         }
@@ -1176,12 +1200,12 @@ namespace Verse
                 else if (thisOp == Op::FailCall || thisOp == Op::SureCall)
                 {
                     os.Append(thisOp == Op::SureCall ? "(" : "[");
-                    for (const TSRef<Vst::Node>& CommentNode : child->GetPrefixComments())
+                    for (const Vst::TNodeRef<Vst::Node>& CommentNode : child->GetPrefixComments())
                     {
                         Vst::Node::VisitWith(CommentNode, *this);
                     }
                     VisitClause(child.As<Vst::Clause>(), ", ");
-                    for (const TSRef<Vst::Node>& CommentNode : child->GetPostfixComments())
+                    for (const Vst::TNodeRef<Vst::Node>& CommentNode : child->GetPostfixComments())
                     {
                         Vst::Node::VisitWith(CommentNode, *this);
                     }
@@ -1199,7 +1223,7 @@ namespace Verse
 
                 if (bPrintPostComments)
                 {
-                    for (const TSRef<Vst::Node>& PostCommentNode : child->GetPostfixComments())
+                    for (const Vst::TNodeRef<Vst::Node>& PostCommentNode : child->GetPostfixComments())
                     {
                         Vst::Node::VisitWith(PostCommentNode, *this);
                     }
@@ -1217,22 +1241,34 @@ namespace Verse
         {
             if (node.GetChildCount())
             {
-                for (const TSRef<Vst::Node>& CurComment : node._QualifierPreComments)
+                for (const Vst::TNodeRef<Vst::Node>& CurComment : node._QualifierPreComments)
                 {
                     Vst::Node::VisitWith(CurComment, *this);
+                }
+                if (bNewlinePending)
+                {
+                    os.Append('\n');
+                    do_indent();
+                    bNewlinePending = false;
                 }
                 os.Append('(');
                 PrintCommaSeparatedChildren(node);
                 os.Append(":)");
 
-                for (const TSRef<Vst::Node>& CurComment : node.GetPrefixComments())
+                for (const Vst::TNodeRef<Vst::Node>& CurComment : node.GetPrefixComments())
                 {
                     Vst::Node::VisitWith(CurComment, *this);
                 }
-                for (const TSRef<Vst::Node>& PostCommentNode : node._QualifierPostComments)
+                for (const Vst::TNodeRef<Vst::Node>& PostCommentNode : node._QualifierPostComments)
                 {
                     Vst::Node::VisitWith(PostCommentNode, *this);
                 }
+            }
+            if (bNewlinePending)
+            {
+                os.Append('\n');
+                bNewlinePending = false;
+                do_indent();
             }
             os.Append(node.GetStringValue());
         }
@@ -1254,9 +1290,7 @@ namespace Verse
 
         void visit(const Vst::CharLiteral& node)
         {
-            os.Append("\'");
-            os.Append(node.GetStringValue());
-            os.Append("\'");
+            os.Append(node.ToString());
         }
 
         void visit(const Vst::StringLiteral& node)
@@ -1271,12 +1305,19 @@ namespace Verse
             os.Append(node.GetStringValue());
         }
 
-        void PrintClause(const Vst::Clause& Clause)
+        // bHideEmptyBraces is used in string interpolation where there is "nothing" betwen the {}.
+        //     "This is sometimes used for writing {
+        //     } long strings on multiple lines"
+        // The parser does not accept
+        //     "This is sometimes used for writing {{}} long strings on multiple lines"
+        void PrintClause(const Vst::Clause& Clause, bool bHideEmptyBraces = false)
         {
             if (Clause.GetChildCount() == 0
                 || Clause.GetForm() == Vst::Clause::EForm::NoSemicolonOrNewline)
             {
-                const bool bNeedsBraces = Clause.GetChildCount() != 1;
+                const bool bNeedsBraces = bHideEmptyBraces
+                    ? Clause.GetChildCount() > 1
+                    : Clause.GetChildCount() != 1;
                 if (bNeedsBraces)
                 {
                     os.Append('{');
@@ -1294,12 +1335,11 @@ namespace Verse
                 {
                     os.Append('{');
                 }
-                ++indent_amount;
 
                 const int32_t NumChildren = Clause.GetChildCount(); 
                 for (int32_t ChildIndex = 0; ChildIndex < NumChildren; ChildIndex += 1)
                 {
-                    const TSRef<Vst::Node>& Child = Clause.GetChildren()[ChildIndex];
+                    const Vst::TNodeRef<Vst::Node>& Child = Clause.GetChildren()[ChildIndex];
                     PrintElement(Child);
                     // NOTE: (yiliang.siew) Do not add a semicolon to the start of an expression which already has a newline in front of it.
                     if (!bNewlinePending && ChildIndex + 1 < NumChildren && !HasTrailingNewLine(os))
@@ -1324,7 +1364,7 @@ namespace Verse
         void visit(const Vst::InterpolatedString& node)
         {
             os.Append("\"");
-            for (const TSRef<Vst::Node>& Child : node.GetChildren())
+            for (const Vst::TNodeRef<Vst::Node>& Child : node.GetChildren())
             {
                 if (const Vst::StringLiteral* StringLiteral = Child->AsNullable<Vst::StringLiteral>())
                 {
@@ -1333,7 +1373,7 @@ namespace Verse
                 else if (const Vst::Interpolant* Interpolant = Child->AsNullable<Vst::Interpolant>())
                 {
                     os.Append("{");
-                    PrintClause(Interpolant->GetChildren()[0]->As<Vst::Clause>());
+                    PrintClause(Interpolant->GetChildren()[0]->As<Vst::Clause>(), /*bHideEmptyBraces*/true);
                     os.Append("}");
                 }
                 else
@@ -1361,7 +1401,13 @@ namespace Verse
                     }
                 }
                 os.Append(bNewlinePending ? " =>" : " => ");
+                int32_t SavedIndentAmount = indent_amount;
+                if (bNewlinePending)
+                {
+                    ++indent_amount;
+                }
                 PrintClause(*node.GetRange());
+                indent_amount = SavedIndentAmount;
             }
         }
 
@@ -1396,7 +1442,7 @@ namespace Verse
 
             if (bPrintReturnExpression)
             {
-                const TSRef<Vst::Node>& ReturnExpr = node.GetReturnExpression();
+                const Vst::TNodeRef<Vst::Node>& ReturnExpr = node.GetReturnExpression();
                 if (ReturnExpr.IsValid())
                 {
                     // Append a space after the `return` token.
@@ -1408,40 +1454,96 @@ namespace Verse
 
         void visit(const Vst::Macro& node)
         {
+            const Vst::TNodeRef<Vst::Node>& Name = node.GetName();
+
+            // A workaround to make asserts and auto qualification work together.
+            // If auto qualification is on then the assert processing code wraps all asserts in "assert keep" before calling the semantic analyzer the first time.
+            // The "assert keep" are treated as Noop in the semantic analyzer. This is needed since asserts might contain broken code.
+            // The VST is then auto qualified, and converted to text where "assert keep" prints as the wrapped assert.
+            // The asserts are then processed as usual before the semantic analyzer is called the second time.
+            // Note that this means that auto qualification isn't done for code inside asserts.
+            if (Vst::Identifier* Identifier = Name->AsNullable<Vst::Identifier>(); Identifier && Identifier->GetStringValue() == "assert keep")
+            {
+                if (Vst::Clause* Clause = node.GetChildren()[1]->AsNullable<Vst::Clause>()) 
+                {
+                    if (Vst::StringLiteral* String = Clause->GetChildren()[0]->AsNullable<Vst::StringLiteral>())
+                    {
+                        os.Append(String->GetStringValue());
+                        return;
+                    }
+                }
+            }
+
             PrintElement(node.GetName());
 
             ULANG_ENSUREF(node.GetChildCount() > 1, "Malformed macro");
 
-            const TSRef<Vst::Identifier>& LeftChild = node.GetChildren()[0].As<Vst::Identifier>();
-            TSPtr<Vst::Clause> SecondChild;
+            const Vst::TNodeRef<Vst::Identifier>& LeftChild = node.GetChildren()[0].As<Vst::Identifier>();
+            Vst::TNodePtr<Vst::Clause> SecondChild;
             if (node.GetChildCount() > 1)
             {
                 SecondChild = node.GetChildren()[1].As<Vst::Clause>();
             }
             bool bIsVerticalForm = false;
+            bool bUseRoundBrackets = false;
             for (int ChildIndex = 1; ChildIndex < node.GetChildCount(); ++ChildIndex)
             {
-                const TSRef<Vst::Clause>& Child = node.GetChildren()[ChildIndex].As<Vst::Clause>();
-                if ((SecondChild && SecondChild->HasNewLineAfter() && SecondChild->GetChildCount() > 0 &&    // If the clause has no children, there's no point giving it a vertical form.
-                        ChildIndex == node.GetChildCount() - 1) ||
-                    LeftChild->HasNewLineAfter() ||    // If there is a newline after, it has to be a vertical form.
-                    Child->HasNewLineAfter())
-                {
-                    bIsVerticalForm = true;
-                }
-                else
-                {
-                    bIsVerticalForm = false;
-                }
-                const auto Keyword = Child->GetTag<vsyntax::res_t>();
+                const Vst::TNodeRef<Vst::Clause>& Child = node.GetChildren()[ChildIndex].As<Vst::Clause>();
 
-                const bool bUseRoundBrackets = Keyword == vsyntax::res_of && ChildIndex == 1;
+                Vst::Clause::EForm Form = Child->GetForm();
+                bool bSeparatorIsComma = Form == Vst::Clause::EForm::NoSemicolonOrNewline;
+
+                vsyntax::res_t Keyword = Child->GetTag<vsyntax::res_t>();
+
+                Vst::Clause::EPunctuation Punctation = Child->GetPunctuation();
+                switch (Punctation)
+                {
+                case Vst::Clause::EPunctuation::Unknown:
+                {
+                    if ((SecondChild && SecondChild->HasNewLinesAfter() && SecondChild->GetChildCount() > 0 &&    // If the clause has no children, there's no point giving it a vertical form.
+                        ChildIndex == node.GetChildCount() - 1) ||
+                        LeftChild->HasNewLinesAfter() ||    // If there is a newline after, it has to be a vertical form.
+                        Child->HasNewLinesAfter())
+                    {
+                        bIsVerticalForm = true;
+                    }
+                    else
+                    {
+                        bIsVerticalForm = false;
+                    }
+
+                    bUseRoundBrackets = Keyword == vsyntax::res_of && ChildIndex == 1;
+                    break;
+                }
+                case Vst::Clause::EPunctuation::Braces:
+                    bIsVerticalForm = false;
+                    bUseRoundBrackets = false;
+                    break;
+                case Vst::Clause::EPunctuation::Colon:
+                    bIsVerticalForm = true;
+                    bUseRoundBrackets = false;
+                    break;
+                case Vst::Clause::EPunctuation::Indentation:
+                    bIsVerticalForm = true;
+                    bUseRoundBrackets = false;
+                    break;
+                }
+
                 if (bUseRoundBrackets)
                 {
                     os.Append("(");
                 }
                 else
                 {
+                    if (Keyword != vsyntax::res_t::res_none)
+                    {
+                        if (os.LastByte() == '\n')
+                        {
+                            do_indent();
+                        }
+                        os.Append(vsyntax::scan_reserved_t()[Keyword]);
+                    }
+
                     if (bIsVerticalForm)
                     {
                         os.Append(':');
@@ -1452,8 +1554,6 @@ namespace Verse
                         os.Append(" ");
                     }
 
-                    os.Append(vsyntax::scan_reserved_t()[Keyword]);
-
                     if (!bIsVerticalForm && Keyword != '\0')
                         os.Append(" ");
                     
@@ -1461,7 +1561,7 @@ namespace Verse
                         os.Append("{");
                 }
 
-                if (bIsVerticalForm )
+                if (bIsVerticalForm)
                 {
                     ++indent_amount;
                 }
@@ -1469,12 +1569,12 @@ namespace Verse
                 const int32_t NumDescendants = Child->GetChildCount();
                 for (int DescendantIndex = 0; DescendantIndex < NumDescendants; ++DescendantIndex)
                 {
-                    const uLang::TSRef<Vst::Node> CurChild = Child->GetChildren()[DescendantIndex];
+                    const Vst::TNodeRef<Vst::Node> CurChild = Child->GetChildren()[DescendantIndex];
                     PrintElement(CurChild);
                     // Always print the newlines regardless of whether it is the final element, since
                     // that best respects the attribute set on the VST node.
                     bool bIndentationMaybeNeeded = false;
-                    if (bNewlinePending && CurChild->HasNewLineAfter())
+                    if (bNewlinePending && CurChild->HasNewLinesAfter())
                     {
                         for (int32_t Index = 0; Index < CurChild->NumNewLinesAfter(); ++Index)
                         {
@@ -1494,11 +1594,21 @@ namespace Verse
                         }
                         VERSE_SUPPRESS_UNUSED(PrettyFlags);
 
-                        // We do not add commas after comments since it actually changes their text.
-                        // We also do not add commas if there is already a trailing newline separator or a newline about to be printed.
-                        if (!bNewlinePending && !CurChild->HasNewLineAfter() && !CurChild->IsA<Vst::Comment>() && !HasTrailingNewLine(this->os))
+                        // We do not add comma/semicolons after comments since it actually changes their text.
+                        if (!CurChild->IsA<Vst::Comment>())
                         {
-                            os.Append(", ");
+                            if (bSeparatorIsComma && (!bIsVerticalForm || bUseRoundBrackets))
+                            {
+                                os.Append(", ");
+                            }
+                            else
+                            {
+                                // We also do not add semicolons if there is already a trailing newline separator or a newline about to be printed.
+                                if (!bNewlinePending && !CurChild->HasNewLinesAfter() && !HasTrailingNewLine(this->os))
+                                {
+                                    os.Append("; ");
+                                }
+                            }
                         }
                     }
                 }
@@ -1519,11 +1629,15 @@ namespace Verse
                     }
                     else
                     {
+                        if (os.LastByte() == '\n')
+                        {
+                            do_indent();
+                        }
                         os.Append('}');
                     }
                 }
 
-                for (const TSRef<Vst::Node>& PostCommentNode : Child->GetPostfixComments())
+                for (const Vst::TNodeRef<Vst::Node>& PostCommentNode : Child->GetPostfixComments())
                 {
                     Vst::Node::VisitWith(PostCommentNode, *this);
                 }
@@ -1531,7 +1645,7 @@ namespace Verse
                 // Account for clauses that have newlines after themselves set, even if their children do not.
                 // NOTE: (yiliang.siew) We print the comments first before setting this attribute so that trailing
                 // block comments do not have newlines inserted _before_ they get printed.
-                if (Child->HasNewLineAfter())
+                if (Child->HasNewLinesAfter())
                 {
                     PrintNodeNewLinesAfter(Child);
                 }
@@ -1555,9 +1669,25 @@ namespace Verse
 
                 for (int32_t i = 1; i < ChildCount; ++i)
                 {
-                    os.Append(", ");
+                    if (node.GetForm() == Vst::Clause::EForm::NoSemicolonOrNewline)
+                    {
+                        os.Append(',');
+                        if (!node.GetChildren()[i]->HasNewLinesBefore())
+                        {
+                            os.Append(' ');
+                        }
+                    }
+                    else if (!node.GetChildren()[i-1]->HasNewLinesAfter() && !node.GetChildren()[i]->HasNewLinesBefore())
+                    {
+                        os.Append("; ");
+                    }
+
                     PrintElement(node.GetChildren()[i]);
                 }
+            }
+            if (os.LastByte() == '\n')
+            {
+                do_indent();
             }
             os.Append(')');
         }
@@ -1623,39 +1753,40 @@ namespace Verse
 
     };    // PrettyPrintVisitor
 
-    void VstAsCodeSourceAppend(const TSRef<Vst::Node>& VstNode, uLang::CUTF8StringBuilder& Source)
+    void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::Node>& VstNode, uLang::CUTF8StringBuilder& Source)
     {
         PrettyPrintVisitor prettyPrinter(Source);
         Vst::Node::VisitWith(VstNode, prettyPrinter);
     }
 
-    void VstAsCodeSourceAppend(const TSRef<Vst::Node>& VstNode, const EPrettyPrintBehaviour Flags, uLang::CUTF8StringBuilder& Source)
+    void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::Node>& VstNode, const EPrettyPrintBehaviour Flags, uLang::CUTF8StringBuilder& Source)
     {
         PrettyPrintVisitor prettyPrinter(Source, Flags);
         Vst::Node::VisitWith(VstNode, prettyPrinter);
     }
 
-    void VstAsCodeSourceAppend(const TSRef<Vst::PrePostCall>& VstNode, uLang::CUTF8StringBuilder& Source, int32_t First, int32_t Last)
+    void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::PrePostCall>& VstNode, uLang::CUTF8StringBuilder& Source, int32_t First, int32_t Last)
     {
         PrettyPrintVisitor prettyPrinter(Source);
         prettyPrinter.VisitPrePostCall(*VstNode.Get(), First, Last);
     }
 
-    void VstAsCodeSourceAppend(const TSRef<Vst::Clause>& VstClause, CUTF8StringBuilder& Source, int32_t InitialIndent, CUTF8String const& Separator)
+    void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::Clause>& VstClause, CUTF8StringBuilder& Source, int32_t InitialIndent, CUTF8String const& Separator)
     {
         PrettyPrintVisitor prettyPrinter(Source, InitialIndent);
-        for (const TSRef<Vst::Node>& CommentNode : VstClause->GetPrefixComments())
+        for (const Vst::TNodeRef<Vst::Node>& CommentNode : VstClause->GetPrefixComments())
         {
             Vst::Node::VisitWith(CommentNode, prettyPrinter);
         }
         prettyPrinter.VisitClause(VstClause, Separator);
-        for (const TSRef<Vst::Node>& CommentNode : VstClause->GetPostfixComments())
+        for (const Vst::TNodeRef<Vst::Node>& CommentNode : VstClause->GetPostfixComments())
         {
             Vst::Node::VisitWith(CommentNode, prettyPrinter);
         }
+        prettyPrinter.CleanUp();
     }
 
-    bool GeneratePathToPostfixComment(const TSRef<Vst::Node>& Target, const TSRef<Vst::Node>& Node, int32_t& CommentIndex)
+    bool GeneratePathToPostfixComment(const Vst::TNodeRef<Vst::Node>& Target, const Vst::TNodeRef<Vst::Node>& Node, int32_t& CommentIndex)
     {
         for (int idx = 0; idx < Node->GetPostfixComments().Num(); idx++)
         {
@@ -1669,7 +1800,7 @@ namespace Verse
         return false;
     }
 
-    bool GeneratePathToPrefixComment(const TSRef<Vst::Node>& Target, const TSRef<Vst::Node>& Node, int32_t& CommentIndex)
+    bool GeneratePathToPrefixComment(const Vst::TNodeRef<Vst::Node>& Target, const Vst::TNodeRef<Vst::Node>& Node, int32_t& CommentIndex)
     {
         for (int idx = 0; idx < Node->GetPrefixComments().Num(); idx++)
         {
@@ -1683,7 +1814,7 @@ namespace Verse
         return false;
     }
 
-    bool GeneratePathToAuxNode(const TSRef<Vst::Node>& Target, const TSRef<Vst::Node>& Node, LArray<int32_t>& AuxPath)
+    bool GeneratePathToAuxNode(const Vst::TNodeRef<Vst::Node>& Target, const Vst::TNodeRef<Vst::Node>& Node, LArray<int32_t>& AuxPath)
     {
         //special case where the Aux node is what were looking for
         if (Target == Node)
@@ -1694,7 +1825,7 @@ namespace Verse
 
         for (int idx = 0; idx < Node->GetChildCount(); idx++)
         {
-            TSRef<Vst::Node> Child = Node->GetChildren()[idx];
+            Vst::TNodeRef<Vst::Node> Child = Node->GetChildren()[idx];
             if (Child == Target || GeneratePathToAuxNode(Target, Child, AuxPath))
             {
                 AuxPath.Add(idx);
@@ -1705,11 +1836,11 @@ namespace Verse
         return false;
     }
 
-    bool GeneratePathToNode_Internal(const TSRef<Vst::Node>& Node, const Vst::NodeArray& Snippet, SPathToNode& PathToNode)
+    bool GeneratePathToNode_Internal(const Vst::TNodeRef<Vst::Node>& Node, const Vst::NodeArray& Snippet, SPathToNode& PathToNode)
     {
         for (int idx = 0; idx < Snippet.Num(); idx++)
         {
-            TSRef<Vst::Node> Child = Snippet[idx];
+            Vst::TNodeRef<Vst::Node> Child = Snippet[idx];
             if (Child == Node
                 || GeneratePathToNode_Internal(Node, Child->GetChildren(), PathToNode)
                 || (Child->GetAux() && GeneratePathToAuxNode(Node, Child->GetAux().AsRef(), PathToNode.AuxPath))
@@ -1724,7 +1855,7 @@ namespace Verse
         return false;
     }
 
-    bool GeneratePathToNode(const TSRef<Vst::Node>& Node, const TSRef<Vst::Snippet>& VstSnippet, SPathToNode& PathToNode)
+    bool GeneratePathToNode(const Vst::TNodeRef<Vst::Node>& Node, const Vst::TNodeRef<Vst::Snippet>& VstSnippet, SPathToNode& PathToNode)
     {
         PathToNode.Path.Empty(); 
         PathToNode.AuxPath.Empty();
@@ -1734,14 +1865,14 @@ namespace Verse
     }
 
     // Returns null if path does not return a node
-    TSPtr<Vst::Node> GetNodeFromPath(const TSRef<Vst::Snippet>& VstSnippet, const SPathToNode& PathData, bool bReturnParent)
+    Vst::TNodePtr<Vst::Node> GetNodeFromPath(const Vst::TNodeRef<Vst::Snippet>& VstSnippet, const SPathToNode& PathData, bool bReturnParent)
     {
         if (PathData.Path.IsEmpty())
         {
             return nullptr;
         }
 
-        TSPtr<Vst::Node> CurrNode = VstSnippet;
+        Vst::TNodePtr<Vst::Node> CurrNode = VstSnippet;
         for (int idx = PathData.Path.Num() - 1; idx >= 0; idx--)
         {
             if (!(bReturnParent && idx == 0 && PathData.AuxPath.IsEmpty()) && CurrNode->GetChildren().IsValidIndex(PathData.Path[idx]))
@@ -1785,6 +1916,7 @@ namespace Verse
     {
         Node::~Node()
         {
+            ULANG_ASSERTF(_RefCount == 0, "Shared pointer being destructed still has references!");
             Empty();
 
             if (_MappedAstNode)
@@ -1796,10 +1928,10 @@ namespace Verse
             }
         }
 
-        void Node::ReplaceSelfWith(const TSRef<Node>& replacement)
+        void Node::ReplaceSelfWith(const TNodeRef<Node>& replacement)
         {
             ULANG_ASSERTF(_Parent, "Must have parent to be removed from.");
-            int32_t idx = _Parent->AccessChildren().Find(SharedThis(this));
+            int32_t idx = _Parent->AccessChildren().Find(GetSharedSelf());
             // @nicka, @sree : seems like we could use an "IsOperator()" functionality here? or "CaresAboutTag()?"
             if (idx >= 1 && (
                 _Parent->GetElementType() == NodeType::BinaryOpCompare 
@@ -1899,9 +2031,9 @@ namespace Verse
             }
         }
 
-        const TSRef<Node> MakeStub(const SLocus& Whence)
+        const TNodeRef<Node> MakeStub(const SLocus& Whence)
         {
-            return TSRef<Placeholder>::New(Whence);
+            return TNodeRef<Placeholder>::New(Whence);
         }
 
         bool Node::HasAttributes() const
@@ -1967,12 +2099,12 @@ namespace Verse
         {
             if (!_Aux.IsValid())
             {
-                _Aux = TSPtr<Clause>::New(Whence(), Clause::EForm::Synthetic);
+                _Aux = TNodePtr<Clause>::New(Whence(), Clause::EForm::Synthetic);
                 _Aux->_Parent = this;
             }
         }
 
-        void Node::PrependAux(const TSRef<Node>& AuxChild)
+        void Node::PrependAux(const TNodeRef<Node>& AuxChild)
         {
             EnsureAuxAllocated();
             _Aux->AppendChildAt(AuxChild, 0);
@@ -1984,7 +2116,7 @@ namespace Verse
             _Aux->PrependChildren(AuxChildren);
         }
 
-        void Node::AppendAux(const TSRef<Node>& AuxChild)
+        void Node::AppendAux(const TNodeRef<Node>& AuxChild)
         {
             EnsureAuxAllocated();
             _Aux->AppendChild(AuxChild);
@@ -1996,13 +2128,13 @@ namespace Verse
             _Aux->AppendChildren(AuxChildren);
         }
 
-        void Node::AppendAuxAt(const TSRef<Node>& AuxChild, int32_t Idx)
+        void Node::AppendAuxAt(const TNodeRef<Node>& AuxChild, int32_t Idx)
         {
             EnsureAuxAllocated();
             _Aux->AppendChildAt(AuxChild, Idx);
         }
 
-        void Node::SetAux(const TSRef<Clause>& Aux) 
+        void Node::SetAux(const TNodeRef<Clause>& Aux) 
         { 
             if (ULANG_ENSUREF(!Aux->GetParent(), "Aux Node already has a parent!"))
             {
@@ -2011,13 +2143,13 @@ namespace Verse
             } 
         }
 
-        void Node::AppendPrefixComment(const TSRef<Node>& CommentNode)
+        void Node::AppendPrefixComment(const TNodeRef<Node>& CommentNode)
         {
             CommentNode->_Parent = this;
             _PreComments.Add(CommentNode);
         }
         
-        void Node::AppendPrefixComment(TSRef<Node>&& CommentNode)
+        void Node::AppendPrefixComment(TNodeRef<Node>&& CommentNode)
         {
             CommentNode->_Parent = this;
             _PreComments.Add(CommentNode);
@@ -2033,13 +2165,13 @@ namespace Verse
             _PreComments.Append(CommentNodes);
         }
 
-        void Node::AppendPostfixComment(const TSRef<Node>& CommentNode)
+        void Node::AppendPostfixComment(const TNodeRef<Node>& CommentNode)
         {
             CommentNode->_Parent = this;
             _PostComments.Add(CommentNode);
         }
 
-        void Node::AppendPostfixComment(TSRef<Node>&& CommentNode)
+        void Node::AppendPostfixComment(TNodeRef<Node>&& CommentNode)
         {
             CommentNode->_Parent = this;
             _PostComments.Add(CommentNode);
@@ -2087,7 +2219,7 @@ namespace Verse
             }
 
             // Is it any of the children?
-            for (const TSRef<Vst::Node>& child : _Children)
+            for (const Vst::TNodeRef<Vst::Node>& child : _Children)
             {
                 const Snippet* FoundSnippet = child->FindSnippetByFilePath(FilePath);
                 if (FoundSnippet)
@@ -2103,7 +2235,7 @@ namespace Verse
         const Node* Node::FindChildByPosition(const SPosition& TextPosition) const
         {
             // Is it any of the children?
-            for (const TSRef<Vst::Node>& child : _Children)
+            for (const Vst::TNodeRef<Vst::Node>& child : _Children)
             {
                 const Node* FoundNode = child->FindChildByPosition(TextPosition);
                 if (FoundNode)
@@ -2122,7 +2254,7 @@ namespace Verse
             return nullptr;
         }
 
-        const TSRef<Node> Node::FindChildClosestToPosition(const SPosition& TextPosition, const uLang::SIndexedSourceText& SourceText) const
+        const TNodeRef<Node> Node::FindChildClosestToPosition(const SPosition& TextPosition, const uLang::SIndexedSourceText& SourceText) const
         {
             ULANG_ASSERTF(TextPosition.IsValid(), "An invalid text position was passed in as a parameter!");
             // NOTE: (yiliang.siew) We DFS the VST and at each traversal, we store the signed distance between the node and
@@ -2130,14 +2262,14 @@ namespace Verse
             constexpr uint32_t DefaultArraySize = 64;
             LArray<uLang::LocusDistanceResult> AbsDistances;
             AbsDistances.Reserve(DefaultArraySize);
-            LArray<TSRef<Node>> Stack;
+            LArray<TNodeRef<Node>> Stack;
             Stack.Reserve(DefaultArraySize);
             Stack.Add(this->GetSharedSelf());
             while (!Stack.IsEmpty())
             {
                 // TODO: (yiliang.siew) Comments/Aux nodes are technically also nodes that could be desired to be found.
                 // However, because `VerseAssist` doesn't yet handle those node types gracefully, we defer getting their distances here as well.
-                const TSRef<Node> CurrentNode = Stack.Pop();
+                const TNodeRef<Node> CurrentNode = Stack.Pop();
                 // Since we're just finding the closest node regardless of prefix/suffix, we can rely on the absolute distance.
                 const int32_t AbsDistance = abs(GetSignedDistanceBetweenPositionAndLocus(CurrentNode->Whence(), TextPosition, SourceText));
                 AbsDistances.Add({
@@ -2162,9 +2294,9 @@ namespace Verse
             return NodeInfos[static_cast<uint8_t>(GetElementType())].bIsCAtom ? static_cast<const CAtom*>(this) : nullptr;
         }
 
-        TSRef<Node> Node::CloneNode() const
+        TNodeRef<Node> Node::CloneNode() const
         {
-            TSRef<Node> NewNode = TSRef<Node>::New();
+            TNodeRef<Node> NewNode = TNodeRef<Node>::New();
             CloneNodeFields(NewNode);
 
             return NewNode;
@@ -2227,22 +2359,21 @@ namespace Verse
             }
 
             ULANG_UNREACHABLE();
-            return nullptr;
         }
 
-        TSRef<Module> Package::FindOrAddModule(const CUTF8StringView& ModuleName, const CUTF8StringView& ParentModuleName)
+        TNodeRef<Module> Package::FindOrAddModule(const CUTF8StringView& ModuleName, const CUTF8StringView& ParentModuleName)
         {
-            uLang::TOptional<TSRef<Module>> FoundModule = FindModule(*this, ModuleName);
+            uLang::TOptional<TNodeRef<Module>> FoundModule = FindModule(*this, ModuleName);
             if (FoundModule)
             {
                 return *FoundModule;
             }
 
-            TSRef<Module> NewModule = TSRef<Module>::New(ModuleName);
+            TNodeRef<Module> NewModule = TNodeRef<Module>::New(ModuleName);
             Node* ModuleContainer = this;
             if (!ParentModuleName.IsEmpty())
             {
-                uLang::TOptional<TSRef<Module>> FoundParent = FindModule(*this, ParentModuleName);
+                uLang::TOptional<TNodeRef<Module>> FoundParent = FindModule(*this, ParentModuleName);
                 if (ULANG_ENSUREF(FoundParent, "Parent module does not exist!"))
                 {
                     ModuleContainer = &**FoundParent;
@@ -2251,19 +2382,19 @@ namespace Verse
             return ModuleContainer->AppendChild(NewModule).As<Module>();
         }
 
-        uLang::TOptional<TSRef<Module>> Package::FindModule(const Node& ModuleContainer, const CUTF8StringView& ModuleName)
+        uLang::TOptional<TNodeRef<Module>> Package::FindModule(const Node& ModuleContainer, const CUTF8StringView& ModuleName)
         {
-            for (const TSRef<Verse::Vst::Node>& Child : ModuleContainer.GetChildren())
+            for (const Vst::TNodeRef<Vst::Node>& Child : ModuleContainer.GetChildren())
             {
                 if (Child->GetElementType() == NodeType::Module)
                 {
-                    TSRef<Module> FoundModule = Child.As<Module>();
+                    TNodeRef<Module> FoundModule = Child.As<Module>();
                     if (FoundModule->_Name == ModuleName)
                     {
                         return FoundModule;
                     }
 
-                    uLang::TOptional<TSRef<Module>> FoundSubmodule = FindModule(*FoundModule, ModuleName);
+                    uLang::TOptional<TNodeRef<Module>> FoundSubmodule = FindModule(*FoundModule, ModuleName);
                     if (FoundSubmodule)
                     {
                         return *FoundSubmodule;
@@ -2274,65 +2405,65 @@ namespace Verse
             return EResult::Unspecified;
         }
 
-        TSRef<Node> Package::CloneNode() const
+        TNodeRef<Node> Package::CloneNode() const
         {
-            TSRef<Package> NewNode = TSRef<Package>::New(_Name);
+            TNodeRef<Package> NewNode = TNodeRef<Package>::New(_Name);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        void BinaryOpAddSub::AppendAddOperation(const SLocus& AddWhence, const TSRef<Node>& RhsOperand)
+        void BinaryOpAddSub::AppendAddOperation(const SLocus& AddWhence, const TNodeRef<Node>& RhsOperand)
         {
-            AppendOperation_Internal(TSRef<Operator>::New("+", AddWhence), RhsOperand);
+            AppendOperation_Internal(TNodeRef<Operator>::New("+", AddWhence), RhsOperand);
         }
 
-        void BinaryOpAddSub::AppendSubOperation(const SLocus& SubWhence, const TSRef<Node>& RhsOperand)
+        void BinaryOpAddSub::AppendSubOperation(const SLocus& SubWhence, const TNodeRef<Node>& RhsOperand)
         {
-            AppendOperation_Internal(TSRef<Operator>::New("-", SubWhence), RhsOperand);
+            AppendOperation_Internal(TNodeRef<Operator>::New("-", SubWhence), RhsOperand);
         }
 
-        TSRef<Node> BinaryOpAddSub::CloneNode() const
+        TNodeRef<Node> BinaryOpAddSub::CloneNode() const
         {
-            TSRef<BinaryOpAddSub> NewNode = TSRef<BinaryOpAddSub>::New(_Whence);
+            TNodeRef<BinaryOpAddSub> NewNode = TNodeRef<BinaryOpAddSub>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        void BinaryOpMulDivInfix::AppendMulOperation(const SLocus& MulWhence, const TSRef<Node>& RhsOperand)
+        void BinaryOpMulDivInfix::AppendMulOperation(const SLocus& MulWhence, const TNodeRef<Node>& RhsOperand)
         {
-            AppendOperation_Internal(TSRef<Operator>::New("*", MulWhence), RhsOperand);
+            AppendOperation_Internal(TNodeRef<Operator>::New("*", MulWhence), RhsOperand);
         }
 
-        void BinaryOpMulDivInfix::AppendDivOperation(const SLocus& DivWhence, const TSRef<Node>& RhsOperand)
+        void BinaryOpMulDivInfix::AppendDivOperation(const SLocus& DivWhence, const TNodeRef<Node>& RhsOperand)
         {
-            AppendOperation_Internal(TSRef<Operator>::New("/", DivWhence), RhsOperand);
+            AppendOperation_Internal(TNodeRef<Operator>::New("/", DivWhence), RhsOperand);
         }
 
-        TSRef<Node> BinaryOpMulDivInfix::CloneNode() const
+        TNodeRef<Node> BinaryOpMulDivInfix::CloneNode() const
         {
-            TSRef<BinaryOpMulDivInfix> NewNode = TSRef<BinaryOpMulDivInfix>::New(_Whence);
+            TNodeRef<BinaryOpMulDivInfix> NewNode = TNodeRef<BinaryOpMulDivInfix>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Clause> PrePostCall::PrependQMark(const SLocus& Whence)
+        TNodeRef<Clause> PrePostCall::PrependQMark(const SLocus& Whence)
         {
-            TSRef<Clause> QMarkClause(TSRef<Clause>::New(static_cast<uint8_t>(Op::Option), Whence, Clause::EForm::Synthetic));
+            TNodeRef<Clause> QMarkClause(TNodeRef<Clause>::New(static_cast<uint8_t>(Op::Option), Whence, Clause::EForm::Synthetic));
             AppendChildAt(QMarkClause, 0);
             return QMarkClause;
         }
 
-        TSRef<Clause> PrePostCall::PrependHat(const SLocus& Whence)
+        TNodeRef<Clause> PrePostCall::PrependHat(const SLocus& Whence)
         {
-            TSRef<Clause> HatClause(TSRef<Clause>::New(static_cast<uint8_t>(Op::Pointer), Whence, Clause::EForm::Synthetic));
+            TNodeRef<Clause> HatClause(TNodeRef<Clause>::New(static_cast<uint8_t>(Op::Pointer), Whence, Clause::EForm::Synthetic));
             AppendChildAt(HatClause, 0);
             return HatClause;
         }
 
-        void PrePostCall::PrependCallArgs(bool bCanFail, const TSRef<Clause>& Args)
+        void PrePostCall::PrependCallArgs(bool bCanFail, const TNodeRef<Clause>& Args)
         {
             Args->SetTag<Op>(bCanFail ? FailCall : SureCall);
             AppendChildAt(Args, 0);
@@ -2340,27 +2471,27 @@ namespace Verse
 
         void PrePostCall::AppendQMark(const SLocus& Whence)
         {
-            AppendChild(TSRef<Clause>::New(static_cast<uint8_t>(Op::Option), Whence, Clause::EForm::Synthetic));
+            AppendChild(TNodeRef<Clause>::New(static_cast<uint8_t>(Op::Option), Whence, Clause::EForm::Synthetic));
         }
 
         void PrePostCall::AppendHat(const SLocus& Whence)
         {
-            AppendChild(TSRef<Clause>::New(static_cast<uint8_t>(Op::Pointer), Whence, Clause::EForm::Synthetic));
+            AppendChild(TNodeRef<Clause>::New(static_cast<uint8_t>(Op::Pointer), Whence, Clause::EForm::Synthetic));
         }
 
-        void PrePostCall::AppendCallArgs(bool bCanFail, const TSRef<Clause>& Args)
+        void PrePostCall::AppendCallArgs(bool bCanFail, const TNodeRef<Clause>& Args)
         {
             Args->SetTag<Op>(bCanFail ? FailCall : SureCall);
             AppendChild(Args);
         }
 
-        void PrePostCall::AppendDotIdent(const SLocus& Whence, const TSRef<Identifier>& Ident)
+        void PrePostCall::AppendDotIdent(const SLocus& Whence, const TNodeRef<Identifier>& Ident)
         {
             Ident->SetTag<Op>(Op::DotIdentifier);
             AppendChild(Ident);
         }
 
-        TSPtr<Clause> PrePostCall::TakeLastArgs()
+        TNodePtr<Clause> PrePostCall::TakeLastArgs()
         {
             if (GetChildCount() > 1)
             {
@@ -2372,12 +2503,12 @@ namespace Verse
                 }
             }
 
-            return TSPtr<Clause>();
+            return TNodePtr<Clause>();
         }
 
-        TSRef<Node> PrePostCall::CloneNode() const
+        TNodeRef<Node> PrePostCall::CloneNode() const
         {
-            TSRef<PrePostCall> NewNode = TSRef<PrePostCall>::New(_Whence);
+            TNodeRef<PrePostCall> NewNode = TNodeRef<PrePostCall>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
@@ -2390,6 +2521,10 @@ namespace Verse
                 return false;
             }
 
+            // Move all pre comments to be in front of the new qualifier
+            NodeArray& PrefixComments = AccessPrefixComments();
+            _QualifierPreComments = Move(PrefixComments);
+
             // TODO: (yiliang.siew) This is a brittle assumption we're making here about the format of a Verse path literal,
             // but there doesn't seem to be a better way to ascertain this, nor can we somehow change this during semantic
             // analysis later on.
@@ -2397,21 +2532,21 @@ namespace Verse
             // in the VST following this change are now affected.
             if (InQualifier.FirstByte() == '/')
             {
-                TSRef<PathLiteral> NewPathLiteral = TSRef<PathLiteral>::New(InQualifier, NullWhence());
+                TNodeRef<PathLiteral> NewPathLiteral = TNodeRef<PathLiteral>::New(InQualifier, NullWhence());
                 AppendChild(NewPathLiteral);
             }
             else
             {
-                TSRef<Identifier> NewQualifier = TSRef<Identifier>::New(InQualifier, NullWhence());
+                TNodeRef<Identifier> NewQualifier = TNodeRef<Identifier>::New(InQualifier, NullWhence());
                 AppendChild(NewQualifier);
             }
 
             return true;
         }
 
-        TSRef<Node> Identifier::CloneNode() const
+        TNodeRef<Node> Identifier::CloneNode() const
         {
-            TSRef<Identifier> NewNode = TSRef<Identifier>::New(GetSourceText(), _Whence);
+            TNodeRef<Identifier> NewNode = TNodeRef<Identifier>::New(GetSourceText(), _Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
@@ -2422,13 +2557,13 @@ namespace Verse
             CAtom::CloneNodeFields(DestNode);
 
             DestNode->_QualifierPostComments.Reserve(_QualifierPostComments.Num());
-            for (const TSRef<Node>& PostComment : _QualifierPostComments)
+            for (const TNodeRef<Node>& PostComment : _QualifierPostComments)
             {
                 DestNode->_QualifierPostComments.Emplace(PostComment->CloneNode());
             }
 
             DestNode->_QualifierPreComments.Reserve(_QualifierPreComments.Num());
-            for (const TSRef<Node>& PreComment : _QualifierPreComments)
+            for (const TNodeRef<Node>& PreComment : _QualifierPreComments)
             {
                 DestNode->_QualifierPreComments.Emplace(PreComment->CloneNode());
             }
@@ -2436,9 +2571,9 @@ namespace Verse
             DestNode->_bCanBeQualified = _bCanBeQualified;
         }
 
-        TSRef<Node> Clause::CloneNode() const
+        TNodeRef<Node> Clause::CloneNode() const
         {
-            TSRef<Clause> NewNode = TSRef<Clause>::New(_Whence, _Form, _Punctuation);
+            TNodeRef<Clause> NewNode = TNodeRef<Clause>::New(_Whence, _Form, _Punctuation);
             CloneNodeFields(NewNode);
 
             return NewNode;
@@ -2459,11 +2594,12 @@ namespace Verse
             DestNode->_bTreatModulesAsImplicit = _bTreatModulesAsImplicit;
             DestNode->_bAllowExperimental = _bAllowExperimental;
             DestNode->_bEnableSceneGraph = _bEnableSceneGraph;
+            DestNode->_bEnableSceneGraphAnimation = _bEnableSceneGraphAnimation;
         }
 
-        TSRef<Node> Project::CloneNode() const
+        TNodeRef<Node> Project::CloneNode() const
         {
-            TSRef<Project> NewNode = TSRef<Project>::New(_Name);
+            TNodeRef<Project> NewNode = TNodeRef<Project>::New(_Name);
             CloneNodeFields(NewNode);
 
             return NewNode;
@@ -2475,25 +2611,25 @@ namespace Verse
             DestNode->_FilePath = _FilePath;
         }
 
-        TSRef<Node> Placeholder::CloneNode() const
+        TNodeRef<Node> Placeholder::CloneNode() const
         {
-            TSRef<Placeholder> NewNode = TSRef<Placeholder>::New(GetSourceText(), _Whence);
+            TNodeRef<Placeholder> NewNode = TNodeRef<Placeholder>::New(GetSourceText(), _Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> ParseError::CloneNode() const
+        TNodeRef<Node> ParseError::CloneNode() const
         {
-            TSRef<ParseError> NewNode = TSRef<ParseError>::New(_Error, _Whence);
+            TNodeRef<ParseError> NewNode = TNodeRef<ParseError>::New(_Error, _Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> Module::CloneNode() const
+        TNodeRef<Node> Module::CloneNode() const
         {
-            TSRef<Module> NewNode = TSRef<Module>::New(_Name);
+            TNodeRef<Module> NewNode = TNodeRef<Module>::New(_Name);
             CloneNodeFields(NewNode);
 
             return NewNode;
@@ -2506,25 +2642,25 @@ namespace Verse
             DestNode->_FilePath = _FilePath;
         }
 
-        TSRef<Node> Operator::CloneNode() const
+        TNodeRef<Node> Operator::CloneNode() const
         {
-            TSRef<Operator> NewNode = TSRef<Operator>::New(GetSourceText(), _Whence);
+            TNodeRef<Operator> NewNode = TNodeRef<Operator>::New(GetSourceText(), _Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> PathLiteral::CloneNode() const
+        TNodeRef<Node> PathLiteral::CloneNode() const
         {
-            TSRef<PathLiteral> NewNode = TSRef<PathLiteral>::New(GetSourceText(), _Whence);
+            TNodeRef<PathLiteral> NewNode = TNodeRef<PathLiteral>::New(GetSourceText(), _Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> Snippet::CloneNode() const
+        TNodeRef<Node> Snippet::CloneNode() const
         {
-            TSRef<Snippet> NewNode = TSRef<Snippet>::New();
+            TNodeRef<Snippet> NewNode = TNodeRef<Snippet>::New();
             CloneNodeFields(NewNode);
 
             return NewNode;
@@ -2538,90 +2674,90 @@ namespace Verse
             DestNode->_Form = _Form;
         }
 
-        TSRef<Node> IntLiteral::CloneNode() const
+        TNodeRef<Node> IntLiteral::CloneNode() const
         {
-            TSRef<IntLiteral> NewNode = TSRef<IntLiteral>::New(GetSourceText(), _Whence);
+            TNodeRef<IntLiteral> NewNode = TNodeRef<IntLiteral>::New(GetSourceText(), _Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> FloatLiteral::CloneNode() const
+        TNodeRef<Node> FloatLiteral::CloneNode() const
         {
-            TSRef<FloatLiteral> NewNode = TSRef<FloatLiteral>::New(GetSourceText(), _Format, _Whence);
+            TNodeRef<FloatLiteral> NewNode = TNodeRef<FloatLiteral>::New(GetSourceText(), _Format, _Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> Macro::CloneNode() const
+        TNodeRef<Node> Macro::CloneNode() const
         {
-            TSRef<Macro> NewNode = TSRef<Macro>::New(_Whence);
+            TNodeRef<Macro> NewNode = TNodeRef<Macro>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> FlowIf::CloneNode() const
+        TNodeRef<Node> FlowIf::CloneNode() const
         {
-            TSRef<FlowIf> NewNode = TSRef<FlowIf>::New(_Whence);
+            TNodeRef<FlowIf> NewNode = TNodeRef<FlowIf>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
 
-        TSRef<Node> CharLiteral::CloneNode() const
+        TNodeRef<Node> CharLiteral::CloneNode() const
         {
-            TSRef<CharLiteral> NewNode = TSRef<CharLiteral>::New(GetSourceText(), _Format, _Whence);
+            TNodeRef<CharLiteral> NewNode = TNodeRef<CharLiteral>::New(_Format, _Value, _Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> Escape::CloneNode() const
+        TNodeRef<Node> Escape::CloneNode() const
         {
-            TSRef<Escape> NewNode = TSRef<Escape>::New(_Whence);
+            TNodeRef<Escape> NewNode = TNodeRef<Escape>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> StringLiteral::CloneNode() const
+        TNodeRef<Node> StringLiteral::CloneNode() const
         {
-            TSRef<StringLiteral> NewNode = TSRef<StringLiteral>::New(_Whence, GetSourceText().ToStringView());
+            TNodeRef<StringLiteral> NewNode = TNodeRef<StringLiteral>::New(_Whence, GetSourceText().ToStringView());
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> InterpolatedString::CloneNode() const
+        TNodeRef<Node> InterpolatedString::CloneNode() const
         {
-            TSRef<InterpolatedString> NewNode = TSRef<InterpolatedString>::New(_Whence, GetSourceText().ToStringView());
+            TNodeRef<InterpolatedString> NewNode = TNodeRef<InterpolatedString>::New(_Whence, GetSourceText().ToStringView());
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> Interpolant::CloneNode() const
+        TNodeRef<Node> Interpolant::CloneNode() const
         {
-            TSRef<Interpolant> NewNode = TSRef<Interpolant>::New(_Whence, GetSourceText().ToStringView());
+            TNodeRef<Interpolant> NewNode = TNodeRef<Interpolant>::New(_Whence, GetSourceText().ToStringView());
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> Control::CloneNode() const
+        TNodeRef<Node> Control::CloneNode() const
         {
-            TSRef<Control> NewNode = TSRef<Control>::New(_Whence, _Keyword);
+            TNodeRef<Control> NewNode = TNodeRef<Control>::New(_Whence, _Keyword);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> TypeSpec::CloneNode() const
+        TNodeRef<Node> TypeSpec::CloneNode() const
         {
-            TSRef<TypeSpec> NewNode = TSRef<TypeSpec>::New(_Whence);
+            TNodeRef<TypeSpec> NewNode = TNodeRef<TypeSpec>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
@@ -2631,152 +2767,193 @@ namespace Verse
         {
             Node::CloneNodeFields(DestNode);
             DestNode->_TypeSpecComments.Reserve(_TypeSpecComments.Num());
-            for (const TSRef<Node>& TypeSpecComment : _TypeSpecComments)
+            for (const TNodeRef<Node>& TypeSpecComment : _TypeSpecComments)
             {
                 DestNode->AppendTypeSpecComment(TypeSpecComment->CloneNode());
             }
         }
 
-        TSRef<Node> PrefixOpLogicalNot::CloneNode() const
+        TNodeRef<Node> PrefixOpLogicalNot::CloneNode() const
         {
-            TSRef<PrefixOpLogicalNot> NewNode = TSRef<PrefixOpLogicalNot>::New(_Whence);
+            TNodeRef<PrefixOpLogicalNot> NewNode = TNodeRef<PrefixOpLogicalNot>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> Mutation::CloneNode() const
+        TNodeRef<Node> Mutation::CloneNode() const
         {
-            TSRef<Mutation> NewNode = TSRef<Mutation>::New(_Whence, _Keyword, _bLive);
+            TNodeRef<Mutation> NewNode = TNodeRef<Mutation>::New(_Whence, _Keyword, _bLive);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> BinaryOpCompare::CloneNode() const
+        TNodeRef<Node> BinaryOpCompare::CloneNode() const
         {
-            TSRef<BinaryOpCompare> NewNode = TSRef<BinaryOpCompare>::New(_Whence);
+            TNodeRef<BinaryOpCompare> NewNode = TNodeRef<BinaryOpCompare>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
 
-        TSRef<Node> BinaryOpLogicalAnd::CloneNode() const
+        TNodeRef<Node> BinaryOpLogicalAnd::CloneNode() const
         {
-            TSRef<BinaryOpLogicalAnd> NewNode = TSRef<BinaryOpLogicalAnd>::New(_Whence);
+            TNodeRef<BinaryOpLogicalAnd> NewNode = TNodeRef<BinaryOpLogicalAnd>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> BinaryOpLogicalOr::CloneNode() const
+        TNodeRef<Node> BinaryOpLogicalOr::CloneNode() const
         {
-            TSRef<BinaryOpLogicalOr> NewNode = TSRef<BinaryOpLogicalOr>::New(_Whence);
+            TNodeRef<BinaryOpLogicalOr> NewNode = TNodeRef<BinaryOpLogicalOr>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> BinaryOpRange::CloneNode() const
+        TNodeRef<Node> BinaryOpRange::CloneNode() const
         {
-            TSRef<BinaryOpRange> NewNode = TSRef<BinaryOpRange>::New(_Whence);
+            TNodeRef<BinaryOpRange> NewNode = TNodeRef<BinaryOpRange>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> BinaryOpArrow::CloneNode() const
+        TNodeRef<Node> BinaryOpArrow::CloneNode() const
         {
-            TSRef<BinaryOpArrow> NewNode = TSRef<BinaryOpArrow>::New(_Whence);
+            TNodeRef<BinaryOpArrow> NewNode = TNodeRef<BinaryOpArrow>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> Definition::CloneNode() const
+        TNodeRef<Node> Definition::CloneNode() const
         {
-            TSRef<Definition> NewNode = TSRef<Definition>::New(_Whence);
+            TNodeRef<Definition> NewNode = TNodeRef<Definition>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> Lambda::CloneNode() const
+        TNodeRef<Node> Lambda::CloneNode() const
         {
-            TSRef<Lambda> NewNode = TSRef<Lambda>::New(_Whence);
+            TNodeRef<Lambda> NewNode = TNodeRef<Lambda>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> Where::CloneNode() const
+        TNodeRef<Node> Where::CloneNode() const
         {
-            TSRef<Where> NewNode = TSRef<Where>::New(_Whence);
+            TNodeRef<Where> NewNode = TNodeRef<Where>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> Assignment::CloneNode() const
+        TNodeRef<Node> Assignment::CloneNode() const
         {
-            TSRef<Assignment> NewNode = TSRef<Assignment>::New(_Whence);
+            TNodeRef<Assignment> NewNode = TNodeRef<Assignment>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> Comment::CloneNode() const
+        TNodeRef<Node> Comment::CloneNode() const
         {
-            TSRef<Comment> NewNode = TSRef<Comment>::New(_Type, GetSourceText().ToStringView(), _Whence);
+            TNodeRef<Comment> NewNode = TNodeRef<Comment>::New(_Type, GetSourceText().ToStringView(), _Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> Parens::CloneNode() const
+        TNodeRef<Node> Parens::CloneNode() const
         {
-            TSRef<Parens> NewNode = TSRef<Parens>::New(_Whence, _Form);
+            TNodeRef<Parens> NewNode = TNodeRef<Parens>::New(_Whence, _Form);
             CloneNodeFields(NewNode);
 
             return NewNode;
         }
 
-        TSRef<Node> Commas::CloneNode() const
+        TNodeRef<Node> Commas::CloneNode() const
         {
-            TSRef<Commas> NewNode = TSRef<Commas>::New(_Whence);
+            TNodeRef<Commas> NewNode = TNodeRef<Commas>::New(_Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
+        }
+
+        CUTF8String CharLiteral::ToString() const
+        {
+            CUTF8StringBuilder Result;
+            switch (_Format)
+            {
+            case Vst::CharLiteral::EFormat::ASCII:
+                Result.Append('\'');
+                Result.Append(static_cast<char8_t>(_Value));
+                Result.Append('\'');
+                break;
+            case Vst::CharLiteral::EFormat::UnicodeScalar:
+            {
+                uLang::SUTF8CodePoint CodePoint = uLang::CUnicode::EncodeUTF8(_Value);
+                Result.Append('\'');
+                Result.Append(uLang::CUTF8StringView(CodePoint.Units, CodePoint.Units + CodePoint.NumUnits));
+                Result.Append('\'');
+                break;
+            }
+            case Vst::CharLiteral::EFormat::EscapedCode:
+                Result.Append("'\\");
+                switch (char32_t Char = _Value)
+                {
+                case '\t': Result.Append('t'); break;
+                case '\n': Result.Append('n'); break;
+                case '\r': Result.Append('r'); break;
+                default: Result.Append(static_cast<char8_t>(_Value)); break; // All other escape codes are 1:1 with an escaped ASCII character.
+                }
+                Result.Append('\'');
+                break;
+            case Vst::CharLiteral::EFormat::UTF8CodeUnit:
+                Result.Append(uLang::CUTF8String("0o%02X", static_cast<uint32_t>(_Value)));
+                break;
+            case Vst::CharLiteral::EFormat::UnicodeScalarCode:
+                Result.Append(uLang::CUTF8String("0u%05X", static_cast<uint32_t>(_Value)));
+                break;
+            default:
+                ULANG_UNREACHABLE();
+            }
+            return Result.MoveToString();
         }
 
         // If any of these types change size, we should be sure to update the
         // cloning functions to do the appropriate things.
-        static_assert(sizeof(Node) == 168);
-        static_assert(sizeof(Clause) == 176);
-        static_assert(sizeof(CAtom) == 184);
-        static_assert(sizeof(Snippet) == 200);
-        static_assert(sizeof(Module) == 200);
-        static_assert(sizeof(Package) == 304);
-        static_assert(sizeof(Project) == 200);
-        static_assert(sizeof(Definition) == 168);
-        static_assert(sizeof(Assignment) == 168);
-        static_assert(sizeof(FlowIf) == 168);
-        static_assert(sizeof(BinaryOpLogicalOr) == 168);
-        static_assert(sizeof(BinaryOpLogicalAnd) == 168);
-        static_assert(sizeof(PrefixOpLogicalNot) == 168);
-        static_assert(sizeof(BinaryOpCompare) == 168);
-        static_assert(sizeof(TypeSpec) == 192);
-        static_assert(sizeof(BinaryOp) == 168);
-        static_assert(sizeof(BinaryOpRange) == 168);
-        static_assert(sizeof(BinaryOpArrow) == 168);
-        static_assert(sizeof(PrePostCall) == 168);
-        static_assert(sizeof(Lambda) == 168);
-        static_assert(sizeof(Control) == 176);
-        static_assert(sizeof(Macro) == 168);
-        static_assert(sizeof(Parens) == 176);
-        static_assert(sizeof(ParseError) == 176);
-        static_assert(sizeof(Escape) == 168);
+        static_assert(sizeof(Node) == 144);
+        static_assert(sizeof(Clause) == 152);
+        static_assert(sizeof(CAtom) == 160);
+        static_assert(sizeof(Snippet) == 176);
+        static_assert(sizeof(Module) == 176);
+        static_assert(sizeof(Package) == 280);
+        static_assert(sizeof(Project) == 176);
+        static_assert(sizeof(Definition) == 144);
+        static_assert(sizeof(Assignment) == 144);
+        static_assert(sizeof(FlowIf) == 144);
+        static_assert(sizeof(BinaryOpLogicalOr) == 144);
+        static_assert(sizeof(BinaryOpLogicalAnd) == 144);
+        static_assert(sizeof(PrefixOpLogicalNot) == 144);
+        static_assert(sizeof(BinaryOpCompare) == 144);
+        static_assert(sizeof(TypeSpec) == 168);
+        static_assert(sizeof(BinaryOp) == 144);
+        static_assert(sizeof(BinaryOpRange) == 144);
+        static_assert(sizeof(BinaryOpArrow) == 144);
+        static_assert(sizeof(PrePostCall) == 144);
+        static_assert(sizeof(Lambda) == 144);
+        static_assert(sizeof(Control) == 152);
+        static_assert(sizeof(Macro) == 144);
+        static_assert(sizeof(Parens) == 152);
+        static_assert(sizeof(ParseError) == 152);
+        static_assert(sizeof(Escape) == 144);
 
     } // namespace Vst
 

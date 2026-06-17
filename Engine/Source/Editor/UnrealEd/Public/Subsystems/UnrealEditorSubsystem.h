@@ -7,6 +7,8 @@
 
 #include "UnrealEditorSubsystem.generated.h"
 
+class FLevelEditorViewportClient;
+
 /**
 * UUnrealEditorSubsystem 
 * Subsystem for exposing editor functionality to scripts
@@ -48,4 +50,35 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
 	UNREALED_API UWorld* GetGameWorld();
+
+	/**
+	 * Transforms the given 2D screen space coordinate into a 3D world-space point and direction using the primary level editor viewport.	 
+	 * @param ScreenPosition	2D screen space to deproject. (in pixels)
+	 * @param WorldPosition		(out) Corresponding 3D position in world space.
+	 * @param WorldDirection	(out) World space direction vector away from the camera at the given 2d point.
+	 * @return					True if the position was able to be projected. False otherwise.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Development|Editor")
+	UNREALED_API bool ScreenToWorld(const FVector2D& ScreenPosition, FVector& WorldPosition, FVector& WorldDirection) const;
+
+	/**
+	 * Transforms the given 3D world-space point into a its 2D screen space coordinate using the primary level editor viewport.	 
+	 * @param WorldPosition		World position to project.
+	 * @param ScreenPosition	(out) Corresponding 2D position in screen space (in pixels)	 
+	 * @return					True if the position was able to be projected. False otherwise.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Development|Editor")	
+	UNREALED_API bool WorldToScreen(const FVector& WorldPosition, FVector2D& ScreenPosition) const;
+
+	/**
+	 * Returns the size of the primary level editor viewport.
+	 * @param Size	(out)	The dimensions of the viewport (in pixels).
+	 * @return				True if there is a primary level editor viewport.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Development|Editor")
+	UNREALED_API bool GetLevelViewportSize(FIntPoint& Size) const;
+
+
+private:
+	FLevelEditorViewportClient* GetViewportClient() const;
 };

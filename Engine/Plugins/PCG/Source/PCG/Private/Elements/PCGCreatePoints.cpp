@@ -2,7 +2,6 @@
 
 #include "Elements/PCGCreatePoints.h"
 
-#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGBlueprintHelpers.h"
@@ -89,16 +88,14 @@ bool FPCGCreatePointsElement::ExecuteInternal(FPCGContext* Context) const
 		return true;
 	}
 
-	FTransform LocalTransform = Settings->CoordinateSpace == EPCGCoordinateSpace::World ? FTransform::Identity : Context->ExecutionSource->GetExecutionState().GetTransform();
-
-	if (Settings->CoordinateSpace == EPCGCoordinateSpace::OriginalComponent)
+	FTransform LocalTransform = FTransform::Identity;
+	if (Settings->CoordinateSpace == EPCGCoordinateSpace::LocalComponent)
 	{
-		UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-		if (SourceComponent)
-		{
-			check(SourceComponent->GetOriginalComponent() && SourceComponent->GetOriginalComponent()->GetOwner());
-			LocalTransform = SourceComponent->GetOriginalComponent()->GetOwner()->GetActorTransform();
-		}
+		LocalTransform = Context->ExecutionSource->GetExecutionState().GetTransform();
+	}
+	else if (Settings->CoordinateSpace == EPCGCoordinateSpace::OriginalComponent)
+	{
+		LocalTransform = Context->ExecutionSource->GetExecutionState().GetOriginalTransform();
 	}
 
 	// Reset scale as we are not going to derive the points size from it
@@ -229,10 +226,9 @@ namespace PCGCreatePointsHelper
 			}
 			else if (InCoordinateSpace == EPCGCoordinateSpace::OriginalComponent)
 			{
-				const UPCGComponent* SourceComponent = Cast<UPCGComponent>(InExecutionSource);
-				if (SourceComponent)
+				if (IPCGGraphExecutionSource* OriginalExecutionSource = InExecutionSource ? InExecutionSource->GetExecutionState().GetOriginalSource() : nullptr)
 				{
-					return SourceComponent->GetOriginalActorPCGData();
+					return OriginalExecutionSource->GetExecutionState().GetSelfData();
 				}
 				else
 				{

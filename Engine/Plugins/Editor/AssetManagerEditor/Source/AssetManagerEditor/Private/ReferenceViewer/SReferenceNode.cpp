@@ -86,7 +86,7 @@ void SReferenceNode::UpdateGraphNode()
 	UEdGraphNode_Reference* RefGraphNode = CastChecked<UEdGraphNode_Reference>(GraphNode);
 	bool bIsADuplicate = RefGraphNode->IsADuplicate();
 
-	FLinearColor OpacityColor = RefGraphNode->GetIsFiltered() ? FLinearColor(1.0, 1.0, 1.0, 0.4) : FLinearColor::White;
+	FLinearColor OpacityColor = RefGraphNode->GetIsFiltered() ? FLinearColor(1.0f, 1.0f, 1.0f, 0.4f) : FLinearColor::White;
 
 	if (bIsCollapsed)
 	{
@@ -130,7 +130,6 @@ void SReferenceNode::UpdateGraphNode()
 			];
 	}
 
-	ContentScale.Bind( this, &SReferenceNode::GetContentScale );
 	GetOrAddSlot( ENodeZone::Center )
 	.HAlign(HAlign_Center)
 	.VAlign(VAlign_Center)

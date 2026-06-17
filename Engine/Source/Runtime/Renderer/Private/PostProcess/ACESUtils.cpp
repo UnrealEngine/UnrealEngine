@@ -2,7 +2,6 @@
 
 #include "ACESUtils.h"
 
-#include "ColorManagement/ColorSpace.h"
 #include "GlobalRenderResources.h"
 #include "RenderGraphBuilder.h"
 #include "RenderResource.h"
@@ -855,38 +854,47 @@ public:
 	}
 };
 
-void GetTransformResources(FRDGBuilder& GraphBuilder, float InPeakLuminance, FRHIShaderResourceView*& OutReachMTable, FRHIShaderResourceView*& OutGamutCuspTable, FRHIShaderResourceView*& OutUpperHullGammaTable)
+struct AcesContext
+{
+	FTextureLookupBase* ReachMTable = new TGlobalResource<FReachMTable>;
+	FTextureLookupBase* GamutCuspTable = new TGlobalResource<FGamutCuspTable>;
+	FTextureLookupBase* UpperHullGammaTable = new TGlobalResource<FUpperHullGammaTable>;
+	float CachedPeakLuminance = 0.0f;
+	UE::Color::FColorSpace CachedLimitingColorSpace;
+};
+
+static void GetTransformResourcesInternal(
+	FRDGBuilder& GraphBuilder,
+	float InPeakLuminance,
+	const UE::Color::FColorSpace& LimitingColorSpace,
+	AcesContext& Context,
+	FRHIShaderResourceView*& OutReachMTable,
+	FRHIShaderResourceView*& OutGamutCuspTable,
+	FRHIShaderResourceView*& OutUpperHullGammaTable)
 {
 	static const auto CVarAcesVersion = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Aces.Version"));
 	
 	if (CVarAcesVersion->GetValueOnRenderThread() > 1)
 	{
-		// ACES 2.0 transform resources
+		// ACES 2.0
 
-		static FTextureLookupBase* ReachMTable = new TGlobalResource<FReachMTable>;
-		static FTextureLookupBase* GamutCuspTable = new TGlobalResource<FGamutCuspTable>;
-		static FTextureLookupBase* UpperHullGammaTable = new TGlobalResource<FUpperHullGammaTable>;
-
-		static float CachedPeakLuminance = 0.0f;
-
-		if (!FMath::IsNearlyEqual(CachedPeakLuminance, InPeakLuminance))
+		if (!FMath::IsNearlyEqual(Context.CachedPeakLuminance, InPeakLuminance) ||
+			(Context.CachedLimitingColorSpace != LimitingColorSpace))
 		{
-			// TODO: The display limiting color space should be user-exposed as part of display characterization.
-			static UE::Color::FColorSpace LimitingColorSpace = UE::Color::FColorSpace(UE::Color::EColorSpace::ACESAP1);
-
 			FRHICommandListImmediate& RHICmdListImmediate = GraphBuilder.RHICmdList.GetAsImmediate();
 
-			ReachMTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
-			GamutCuspTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
-			UpperHullGammaTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
+			Context.ReachMTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
+			Context.GamutCuspTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
+			Context.UpperHullGammaTable->Update(RHICmdListImmediate, LimitingColorSpace, InPeakLuminance);
 
-			// Update static cached peak luminance.
-			CachedPeakLuminance = InPeakLuminance;
+			// Update static cached info.
+			Context.CachedPeakLuminance = InPeakLuminance;
+			Context.CachedLimitingColorSpace = LimitingColorSpace;
 		}
 
-		OutReachMTable = ReachMTable->ShaderResourceViewRHI;
-		OutGamutCuspTable = GamutCuspTable->ShaderResourceViewRHI;
-		OutUpperHullGammaTable = UpperHullGammaTable->ShaderResourceViewRHI;
+		OutReachMTable = Context.ReachMTable->ShaderResourceViewRHI;
+		OutGamutCuspTable = Context.GamutCuspTable->ShaderResourceViewRHI;
+		OutUpperHullGammaTable = Context.UpperHullGammaTable->ShaderResourceViewRHI;
 	}
 	else
 	{
@@ -896,6 +904,18 @@ void GetTransformResources(FRDGBuilder& GraphBuilder, float InPeakLuminance, FRH
 		OutGamutCuspTable = GBlackTextureWithSRV->ShaderResourceViewRHI;
 		OutUpperHullGammaTable = GBlackTextureWithSRV->ShaderResourceViewRHI;
 	}
+}
+
+void GetTransformResources(FRDGBuilder& GraphBuilder, float InPeakLuminance, const UE::Color::FColorSpace& LimitingColorSpace, FRHIShaderResourceView*& OutReachMTable, FRHIShaderResourceView*& OutGamutCuspTable, FRHIShaderResourceView*& OutUpperHullGammaTable)
+{
+	static AcesContext Context;
+	GetTransformResourcesInternal(GraphBuilder, InPeakLuminance, LimitingColorSpace, Context, OutReachMTable, OutGamutCuspTable, OutUpperHullGammaTable);
+}
+
+void GetTransformResourcesSDR(FRDGBuilder& GraphBuilder, FRHIShaderResourceView*& OutReachMTable, FRHIShaderResourceView*& OutGamutCuspTable, FRHIShaderResourceView*& OutUpperHullGammaTable)
+{
+	static AcesContext Context;
+	GetTransformResourcesInternal(GraphBuilder, 100.f, UE::Color::FColorSpace::GetWorking(), Context, OutReachMTable, OutGamutCuspTable, OutUpperHullGammaTable);
 }
 
 }  // namespace UE::Color::ACES

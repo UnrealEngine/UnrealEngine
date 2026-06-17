@@ -4,6 +4,7 @@
 
 #include "MeshPassProcessor.h"
 #include "RenderGraphUtils.h"
+#include "MeshMaterialShader.h"
 
 namespace UE::MeshPassUtils
 {

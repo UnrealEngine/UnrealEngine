@@ -45,10 +45,10 @@ public:
 	UE_API virtual void UpdatePreviewInstance(const Metasound::FVertexName& InParameterName, TScriptInterface<IAudioParameterControllerInterface>& InParameterInterface) const;
 	UE_API virtual FMetasoundFrontendClassName GetClassName() const;
 
-	UE_API FText GetDisplayName() const override;
+	UE_API virtual FText GetDisplayName() const override;
 	UE_API virtual FGuid GetNodeID() const override;
-	UE_API virtual FLinearColor GetNodeTitleColor() const override;
-	UE_API virtual FSlateIcon GetNodeTitleIcon() const override;
+	UE_API virtual FLinearColor GetNodeTitleTextColor() const override;
+	UE_API virtual const FSlateBrush* GetNodeTitleIconBrush() const override;
 	UE_API virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& OutHoverText) const override;
 	UE_API virtual void Validate(const FMetaSoundFrontendDocumentBuilder& InBuilder, Metasound::Editor::FGraphNodeValidationResult& OutResult) const override;
 	UE_API virtual bool EnableInteractWidgets() const override;

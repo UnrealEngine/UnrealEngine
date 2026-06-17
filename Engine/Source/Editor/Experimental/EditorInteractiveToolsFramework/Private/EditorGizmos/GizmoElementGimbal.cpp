@@ -70,6 +70,7 @@ FInputRayHit UGizmoElementGimbal::LineTrace(const UGizmoViewContext* ViewContext
 			FInputRayHit NewHit = Element->LineTrace(ViewContext, CurrentLineTraceState, RayOrigin, RayDirection, NewLineTraceOutput);
 			if (!Hit.bHit || NewHit.HitDepth < Hit.HitDepth)
 			{
+				OutLineTraceOutput = NewLineTraceOutput;
 				Hit = NewHit;
 			}
 		}

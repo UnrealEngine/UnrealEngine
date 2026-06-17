@@ -28,9 +28,7 @@ int bUseAVSM;
 float SampleTransmittance(uint2 ViewPixelCoord)
 {
 	float DeviceZ = SceneDepthTexture.Load(int3(ViewPixelCoord, 0)).r;
-#if HAS_INVERTED_Z_BUFFER
 	DeviceZ = max(0.000000000001, DeviceZ);
-#endif // HAS_INVERTED_Z_BUFFER
 
 	float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(float4(ViewPixelCoord + View.TemporalAAJitter.xy, DeviceZ, 1));
 	return AVSM_SampleTransmittance(TranslatedWorldPosition, ResolvedView.TranslatedWorldCameraOrigin);

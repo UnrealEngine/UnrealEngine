@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "EpicRtcVideoCommon.h"
+#include "EpicRtcContainers.h"
 #include "Video/VideoConfig.h"
 
 #include "epic_rtc/core/video/video_decoder.h"

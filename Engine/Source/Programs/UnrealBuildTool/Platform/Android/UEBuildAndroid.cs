@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -72,7 +73,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The private mutable settings object
 		/// </summary>
-		private AndroidTargetRules Inner;
+		private readonly AndroidTargetRules Inner;
 
 		/// <summary>
 		/// Constructor
@@ -119,7 +120,7 @@ namespace UnrealBuildTool
 
 		}
 
-		public override UnrealArchitectures ActiveArchitectures(FileReference? ProjectFile, string? TargetName) => GetProjectArchitectures(ProjectFile, false);
+		public override UnrealArchitectures ActiveArchitectures(FileReference? ProjectFile, string? TargetName) => GetProjectArchitectures(ProjectFile);
 
 		public override string GetFolderNameForArchitecture(UnrealArch Architecture)
 		{
@@ -128,7 +129,7 @@ namespace UnrealBuildTool
 
 		private static UnrealArchitectures? CachedActiveArchitectures = null;
 		private static FileReference? CachedActiveArchesProject = null;
-		private UnrealArchitectures GetProjectArchitectures(FileReference? ProjectFile, bool bGetAllSupported)
+		private static UnrealArchitectures GetProjectArchitectures(FileReference? ProjectFile)
 		{
 			if (CachedActiveArchitectures == null || ProjectFile != CachedActiveArchesProject)
 			{
@@ -170,7 +171,7 @@ namespace UnrealBuildTool
 
 	class AndroidPlatform : UEBuildPlatform
 	{
-		UEBuildPlatformSDK SDK;
+		readonly UEBuildPlatformSDK SDK;
 
 		public AndroidPlatform(UnrealTargetPlatform InTargetPlatform, UEBuildPlatformSDK InSDK, ILogger InLogger)
 			: base(InTargetPlatform, InSDK, new AndroidArchitectureConfig(), InLogger)
@@ -243,6 +244,31 @@ namespace UnrealBuildTool
 			return BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Linux;
 		}
 
+		/// <inheritdoc/>
+		public override VCProjectFileFormat GetRequiredVisualStudioVersion()
+		{
+			IEnumerable<VisualStudioInstallation> Installations = MicrosoftPlatformSDK.FindVisualStudioInstallations(Logger);
+
+			Version? version = Installations
+				.SelectMany(x => x.Packages.Where(x => x.Key.StartsWith("Component.GoogleAndroid", StringComparison.Ordinal)).Select(x => x.Value.Version))
+				.Max();
+
+			if (version != null && version < GetVersionRequiredForVisualStudio(VCProjectFileFormat.VisualStudio2026))
+			{
+				return VCProjectFileFormat.VisualStudio2022;
+			}
+
+			return VCProjectFileFormat.Default;
+		}
+
+		/// <inheritdoc/>
+		public override Version GetVersionRequiredForVisualStudio(VCProjectFileFormat Format)
+		{
+			return Format >= VCProjectFileFormat.VisualStudio2026
+				? new Version(26, 1, 102)
+				: new Version();
+		}
+
 		public override bool IsBuildProduct(string FileName, string[] NamePrefixes, string[] NameSuffixes)
 		{
 			return IsBuildProductWithArch(FileName, NamePrefixes, NameSuffixes, ".so")
@@ -259,7 +285,7 @@ namespace UnrealBuildTool
 				foreach (string CpuSuffix in AndroidToolChain.AllCpuSuffixes.Values)
 				{
 					int CpuIdx = ExtensionEndIdx - CpuSuffix.Length;
-					if (CpuIdx > 0 && String.Compare(Name, CpuIdx, CpuSuffix, 0, CpuSuffix.Length, StringComparison.InvariantCultureIgnoreCase) == 0)
+					if (CpuIdx > 0 && String.Compare(Name, CpuIdx, CpuSuffix, 0, CpuSuffix.Length, StringComparison.OrdinalIgnoreCase) == 0)
 					{
 						return IsBuildProductName(Name, 0, CpuIdx, NamePrefixes, NameSuffixes);
 					}
@@ -309,7 +335,7 @@ namespace UnrealBuildTool
 
 			// look up Android specific settings
 			if (!DoProjectSettingsMatchDefault(Platform, ProjectPath, "/Script/AndroidRuntimeSettings.AndroidRuntimeSettings",
-				BoolKeys, null, StringKeys, Logger))
+				BoolKeys, null, StringKeys))
 			{
 				return false;
 			}
@@ -343,27 +369,21 @@ namespace UnrealBuildTool
 			if ((Target.Platform == UnrealTargetPlatform.Win64) || (Target.Platform == UnrealTargetPlatform.Mac) || (Target.Platform == UnrealTargetPlatform.Linux))
 			{
 				bool bBuildShaderFormats = Target.bForceBuildShaderFormats;
-				if (!Target.bBuildRequiresCookedData)
+				if (!Target.bBuildRequiresCookedData && Target.bBuildDeveloperTools)
 				{
 					if (ModuleName == "Engine")
 					{
-						if (Target.bBuildDeveloperTools)
-						{
-							Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatform");
-							Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformSettings");
-							Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformControls");
-						}
+						Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatform");
+						Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformSettings");
+						Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformControls");
 					}
 					else if (ModuleName == "TargetPlatform")
 					{
 						bBuildShaderFormats = true;
-						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatDXT");
+						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatOodle");
 						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatASTC");
 						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatETC2");  // ETC2 
-						if (Target.bBuildDeveloperTools)
-						{
-							//Rules.DynamicallyLoadedModuleNames.Add("AudioFormatADPCM");	//@todo android: android audio
-						}
+						//Rules.DynamicallyLoadedModuleNames.Add("AudioFormatADPCM");	//@todo android: android audio
 					}
 				}
 
@@ -429,6 +449,10 @@ namespace UnrealBuildTool
 		/// <param name="Target">The target being build</param>
 		public override void ModifyModuleRulesForActivePlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
 		{
+			if (Target.StaticAnalyzer == StaticAnalyzer.Default)
+			{
+				Rules.StaticAnalyzerDisabledCheckers.UnionWith(["nullability.NullPassedToNonnull"]);
+			}
 		}
 
 		public static bool IsAsisEnabled(ReadOnlyTargetRules Target)
@@ -439,9 +463,10 @@ namespace UnrealBuildTool
 		public virtual void SetUpSpecificEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment, ILogger Logger)
 		{
 			string NDKPath = Environment.GetEnvironmentVariable("NDKROOT")!;
-			NDKPath = NDKPath.Replace("\"", "");
+			NDKPath = NDKPath.Replace("\"", "", StringComparison.Ordinal);
 
-			AndroidToolChain ToolChain = new AndroidToolChain(Target.ProjectFile, Logger);
+			// There's some conspicuous static initialization that sets the Clang version
+			_ = new AndroidToolChain(Target.ProjectFile, Logger);
 
 			// figure out the NDK version
 			string? NDKToolchainVersion = SDK.GetInstalledVersion();
@@ -451,7 +476,7 @@ namespace UnrealBuildTool
 			// PLATFORM_ANDROID_NDK_VERSION is in the form 150100, where 15 is major version, 01 is the letter (1 is 'a'), 00 indicates beta revision if letter is 00
 			CompileEnvironment.Definitions.Add(String.Format("PLATFORM_ANDROID_NDK_VERSION={0}", NDKVersionInt));
 
-			Logger.LogInformation("NDK toolchain: {Version}, NDK version: {NdkVersion}, ClangVersion: {ClangVersion}", NDKToolchainVersion, NDKVersionInt, ToolChain.GetClangVersionString());
+			Logger.LogInformation("NDK toolchain: {Version}, NDK version: {NdkVersion}, ClangVersion: {ClangVersion}", NDKToolchainVersion, NDKVersionInt, AndroidToolChain.GetClangVersionString());
 
 			CompileEnvironment.Definitions.Add("PLATFORM_DESKTOP=0");
 			CompileEnvironment.Definitions.Add("PLATFORM_CAN_SUPPORT_EDITORONLY_DATA=0");
@@ -462,11 +487,11 @@ namespace UnrealBuildTool
 			CompileEnvironment.Definitions.Add("_UNICODE");
 
 			CompileEnvironment.Definitions.Add("PLATFORM_ANDROID=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_ANDROID=1");
 			CompileEnvironment.Definitions.Add("ANDROID=1");
 
 			CompileEnvironment.Definitions.Add("WITH_EDITOR=0");
 			CompileEnvironment.Definitions.Add("USE_NULL_RHI=0");
-
 
 			DirectoryReference NdkDir = new DirectoryReference(NDKPath);
 			//CompileEnvironment.SystemIncludePaths.Add(DirectoryReference.Combine(NdkDir, "sources/cxx-stl/llvm-libc++/include"));
@@ -507,6 +532,7 @@ namespace UnrealBuildTool
 			CompileEnvironment.Definitions.Add("_UNICODE");
 
 			CompileEnvironment.Definitions.Add("PLATFORM_ANDROID=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_ANDROID=1");
 			CompileEnvironment.Definitions.Add("ANDROID=1");
 
 			CompileEnvironment.Definitions.Add("WITH_EDITOR=0");
@@ -556,7 +582,7 @@ namespace UnrealBuildTool
 			LinkEnvironment.SystemLibraries.Add("atomic");
 		}
 
-		private bool UseTegraGraphicsDebugger(ReadOnlyTargetRules Target)
+		private static bool UseTegraGraphicsDebugger(ReadOnlyTargetRules _)
 		{
 			// Disable for now
 			return false;
@@ -622,8 +648,18 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public override void Deploy(TargetReceipt Receipt)
 		{
-			// do not package data if building via UBT
-			new UEDeployAndroid(Receipt.ProjectFile, false, Logger).PrepTargetForDeployment(Receipt);
+			// do not package data if building via UBT.
+			FileReference? ProjectFile = Receipt.ProjectFile;
+			if (ProjectFile == null)
+			{
+				Utils.TryParseProjectFileArgument(new CommandLineArguments(Environment.GetCommandLineArgs()), Logger, out ProjectFile, MarkArgumentAsUsed: false);
+				if (ProjectFile != null)
+				{
+					Logger.LogInformation("Deploy: receipt has no ProjectFile; recovered {ProjectFile} from command line.", ProjectFile);
+				}
+			}
+
+			new UEDeployAndroid(ProjectFile, false, Logger).PrepTargetForDeployment(Receipt);
 		}
 	}
 

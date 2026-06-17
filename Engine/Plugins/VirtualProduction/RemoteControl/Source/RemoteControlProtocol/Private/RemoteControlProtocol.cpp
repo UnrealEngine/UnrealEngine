@@ -104,7 +104,7 @@ FProperty* IRemoteControlProtocol::GetRangeInputTemplateProperty() const
 
 	if(!ensure(RangeInputTemplateProperty))
 	{
-		UE_LOG(LogRemoteControlProtocol, Warning, TEXT("Could not find RangeInputTemplate Property for this Protocol. Please either add this named property to the ProtocolScriptStruct implementation, or override IRemoteControlProtocol::GetRangeTemplateType."));
+		UE_LOGF(LogRemoteControlProtocol, Warning, "Could not find RangeInputTemplate Property for this Protocol. Please either add this named property to the ProtocolScriptStruct implementation, or override IRemoteControlProtocol::GetRangeTemplateType.");
 	}
 	
 	return RangeInputTemplateProperty;

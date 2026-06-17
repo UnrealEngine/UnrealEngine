@@ -26,6 +26,8 @@ void SAudioMaterialSlider::Construct(const FArguments& InArgs)
 
 	OnValueChanged = InArgs._OnValueChanged;
 	OnValueCommitted = InArgs._OnValueCommitted;
+	OnMouseCaptureBegin = InArgs._OnMouseCaptureBegin;
+	OnMouseCaptureEnd = InArgs._OnMouseCaptureEnd;
 
 	ApplyNewMaterial();
 
@@ -171,6 +173,7 @@ FReply SAudioMaterialSlider::OnMouseButtonDown(const FGeometry& MyGeometry, cons
 
 		MouseDownStartPosition = MouseEvent.GetScreenSpacePosition();
 		MouseDownValue = ValueAttribute.Get();
+		OnMouseCaptureBegin.ExecuteIfBound();
 		return FReply::Handled().CaptureMouse(SharedThis(this));
 	}
 
@@ -181,7 +184,6 @@ FReply SAudioMaterialSlider::OnMouseButtonUp(const FGeometry& MyGeometry, const 
 {
 	if ((MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton) && HasMouseCapture())
 	{
-		SetCursor(CachedCursor);
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 
@@ -218,7 +220,9 @@ FReply SAudioMaterialSlider::OnMouseMove(const FGeometry& MyGeometry, const FPoi
 
 void SAudioMaterialSlider::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
 {
+	SetCursor(CachedCursor);
 	OnValueCommitted.ExecuteIfBound(ValueAttribute.Get());
+	OnMouseCaptureEnd.ExecuteIfBound();
 	SLeafWidget::OnMouseCaptureLost(CaptureLostEvent);
 }
 

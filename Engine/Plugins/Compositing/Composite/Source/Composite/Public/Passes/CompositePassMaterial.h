@@ -10,8 +10,11 @@
 
 class UMaterialInterface;
 
-/** Post-process material holdout composite pass. */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Post-Process Material Pass"))
+/**
+ * Runs a post-process material on the layer input.
+ * Input0 is mapped to the material's PostprocessInput0 SceneTexture.
+ */
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Post-Process Material"))
 class UCompositePassMaterial : public UCompositePassBase
 {
 	GENERATED_BODY()
@@ -23,15 +26,13 @@ public:
 	/** Destructor */
 	UE_API ~UCompositePassMaterial();
 
-	UE_API virtual bool IsActive() const override;
+	UE_API virtual bool GetIsActive() const override;
 
-	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
-
-	UE_API virtual bool NeedsSceneTextures() const override;
+	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 public:
 	/** Post-process material to execute. Input0 is connected to SceneTexture's PostprocessInput0. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
 	TObjectPtr<UMaterialInterface> PostProcessMaterial;
 };
 

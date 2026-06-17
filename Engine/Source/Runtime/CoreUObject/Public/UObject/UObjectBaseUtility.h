@@ -46,7 +46,6 @@ class UObjectBaseUtility : public UObjectBase
 	/** If true references to objects marked as Garbage will be automatically eliminated by Garbage Collector*/
 	static COREUOBJECT_API bool bGarbageEliminationEnabled;
 
-	friend void InitGarbageElimination();
 	friend struct FInternalUObjectBaseUtilityIsValidFlagsChecker;
 
 public:
@@ -97,6 +96,19 @@ public:
 	}
 
 	/**
+	 * Used to safely check whether any of the passed in flags are set. 
+	 *
+	 * @param FlagsToCheck	Object flags to check for.
+	 * @param MemoryOrder	Memory ordering to apply when reading the flags from memory
+	 * @return true if any of the passed in flags are set, false otherwise  (including no flags passed in).
+	 */
+	inline bool HasAnyFlags( EObjectFlags FlagsToCheck, std::memory_order InMemoryOrder) const
+	{
+		checkSlow(!(FlagsToCheck & (RF_MarkAsNative | RF_MarkAsRootSet)) || FlagsToCheck == RF_AllFlags); // These flags can't be used outside of constructors / internal code
+		return (GetFlags(InMemoryOrder) & FlagsToCheck) != 0;
+	}
+
+	/**
 	 * Used to safely check whether all of the passed in flags are set. 
 	 *
 	 * @param FlagsToCheck	Object flags to check for
@@ -106,6 +118,19 @@ public:
 	{
 		checkSlow(!(FlagsToCheck & (RF_MarkAsNative | RF_MarkAsRootSet)) || FlagsToCheck == RF_AllFlags); // These flags can't be used outside of constructors / internal code
 		return ((GetFlags() & FlagsToCheck) == FlagsToCheck);
+	}
+
+	/**
+	 * Used to safely check whether all of the passed in flags are set. 
+	 *
+	 * @param FlagsToCheck	Object flags to check for
+	 * @param MemoryOrder	Memory ordering to apply when reading the flags from memory
+	 * @return true if all of the passed in flags are set (including no flags passed in), false otherwise
+	 */
+	inline bool HasAllFlags( EObjectFlags FlagsToCheck, std::memory_order InMemoryOrder) const
+	{
+		checkSlow(!(FlagsToCheck & (RF_MarkAsNative | RF_MarkAsRootSet)) || FlagsToCheck == RF_AllFlags); // These flags can't be used outside of constructors / internal code
+		return ((GetFlags(InMemoryOrder) & FlagsToCheck) == FlagsToCheck);
 	}
 
 	/**
@@ -233,14 +258,6 @@ public:
 	{
 		return GUObjectArray.IndexToObject(InternalIndex)->GetRefCount();
 	}
-
-	 /**
-	 * Atomically clear the unreachable flag
-	 *
-	 * @return true if we are the thread that cleared RF_Unreachable
-	 */
-	UE_DEPRECATED(5.5, "ThisThreadAtomicallyClearedRFUnreachable() should no longer be used. Reachability flags can only be modified by the garbage collector.")
-	bool ThisThreadAtomicallyClearedRFUnreachable();
 
 	/** Checks if the object is unreachable. */
 	UE_FORCEINLINE_HINT bool IsUnreachable() const
@@ -375,14 +392,11 @@ public:
 		return bGarbageEliminationEnabled;
 	}
 
-	UE_DEPRECATED(5.4, "Use IsGarbageEliminationEnabled()")
-	static inline bool IsPendingKillEnabled()
-	{
-		return IsGarbageEliminationEnabled();
-	}
+	/** Helper function to try to set the private bGarbageEliminationEnabled variable. */
+	static COREUOBJECT_API void SetGarbageEliminationEnabled(bool bEnabled);
 
-	/** Helper function to set the private bGarbageEliminationEnabled variable. */
-	static inline void SetGarbageEliminationEnabled(bool bEnabled)
+	/** Helper function to set the private bGarbageEliminationEnabled variable for testing purposes only as garbage elimination may not be available for general use based on compile settings. */
+	static inline void ForceSetGarbageEliminationEnabledForTest(bool bEnabled)
 	{
 		bGarbageEliminationEnabled = bEnabled;
 	}
@@ -727,15 +741,6 @@ public:
 	 */
 	COREUOBJECT_API FPackageFileVersion GetLinkerUEVersion() const;
 		
-	UE_DEPRECATED(5.0, "Use GetLinkerUEVersion instead which returns the version as a FPackageFileVersion. See the @FPackageFileVersion documentation for further details")
-	inline int32 GetLinkerUE4Version() const 
-	{ 
-		// Existing code calling GetLinkerUE4Version will be testing against UE4 version numbers so 
-		// we can just return the UE4 version number.
-		// All new code that might actually need the UE5 version as well should be calling ::GetLinkerUEVersion
-		return GetLinkerUEVersion().FileVersionUE4;
-	}
-
 	/**
 	 * Returns the licensee version of the linker for this object.
 	 *
@@ -746,10 +751,6 @@ public:
 	 *			b) this object's linker has been detached, in which case it is already fully loaded
 	 */
 	COREUOBJECT_API int32 GetLinkerLicenseeUEVersion() const;
-
-	UE_DEPRECATED(5.0, "Use GetLinkerLicenseeUEVersion instead")
-	inline int32 GetLinkerLicenseeUE4Version() const { return GetLinkerLicenseeUEVersion(); }
-
 
 	/**
 	 * Returns the custom version of the linker for this object corresponding to the given custom version key.
@@ -900,6 +901,26 @@ inline FString GetNameSafe(const UObjectBaseUtility* Object)
 		return Object->GetName();
 	}
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+/**
+ * Returns the name of this object (with no path information). This version can avoid migrations for remote objects.
+ * @param Object object to retrieve the name for; null gives "None".
+ * @return Name of the object.
+ */
+template<class T UE_REQUIRES(TIsDerivedFrom<T, UObjectBase>::Value)>
+inline FString GetNameSafe(const TObjectPtr<T>& ObjectPtr)
+{
+	if (ObjectPtr)
+	{
+		return ObjectPtr.GetName();
+	}
+	else
+	{
+		return TEXT("None");
+	}
+}
+#endif
 
 /**
  * Returns the path name of this object.

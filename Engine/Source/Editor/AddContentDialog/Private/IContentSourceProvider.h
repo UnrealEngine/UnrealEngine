@@ -18,5 +18,5 @@ public:
 	/** Sets the delegate which will be executed when the avaialble content sources change */
 	virtual void SetContentSourcesChanged(FOnContentSourcesChanged OnContentSourcesChangedIn) = 0;
 
-	virtual ~IContentSourceProvider() { }
+	virtual ~IContentSourceProvider() = default;
 };

@@ -168,7 +168,7 @@ void FGenerateTetrahedralCollectionDataflowNodes::EvaluateIsoStuffing(
 			return FVector3d::Distance(Nearest, Pos) * FMathd::SignNonZero(WindingSign);
 		};
 
-		UE_LOG(LogChaosFlesh, Display, TEXT("Generating tet mesh via IsoStuffing..."));
+		UE_LOGF(LogChaosFlesh, Display, "Generating tet mesh via IsoStuffing...");
 		IsosurfaceStuffing.Generate();
 		if (IsosurfaceStuffing.Tets.Num() > 0)
 		{
@@ -188,12 +188,12 @@ void FGenerateTetrahedralCollectionDataflowNodes::EvaluateIsoStuffing(
 			TUniquePtr<FTetrahedralCollection> TetCollection(FTetrahedralCollection::NewTetrahedralCollection(Vertices, SurfaceElements, Elements));
 			InCollection->AppendGeometry(*TetCollection.Get());
 
-			UE_LOG(LogChaosFlesh, Display,
-				TEXT("Generated tet mesh via IsoStuffing, num vertices: %d num tets: %d"), Vertices.Num(), Elements.Num());
+			UE_LOGF(LogChaosFlesh, Display,
+				"Generated tet mesh via IsoStuffing, num vertices: %d num tets: %d", Vertices.Num(), Elements.Num());
 		}
 		else
 		{
-			UE_LOG(LogChaosFlesh, Warning, TEXT("IsoStuffing produced 0 tetrahedra."));
+			UE_LOGF(LogChaosFlesh, Warning, "IsoStuffing produced 0 tetrahedra.");
 		}
 	}
 #else
@@ -237,20 +237,20 @@ void FGenerateTetrahedralCollectionDataflowNodes::EvaluateTetWild(
 		TArray<FVector> TetVerts;
 		TArray<FIntVector4> Tets;
 		FProgressCancel Progress;
-		UE_LOG(LogChaosFlesh, Display,TEXT("Generating tet mesh via TetWild..."));
+		UE_LOGF(LogChaosFlesh, Display,"Generating tet mesh via TetWild...");
 		if (UE::Geometry::FTetWild::ComputeTetMesh(Params, Verts, Tris, TetVerts, Tets, &Progress))
 		{
 			TArray<FIntVector3> SurfaceElements = UE::Dataflow::GetSurfaceTriangles(Tets, !bDiscardInteriorTriangles);
 			TUniquePtr<FTetrahedralCollection> TetCollection(FTetrahedralCollection::NewTetrahedralCollection(TetVerts, SurfaceElements, Tets));
 			InCollection->AppendGeometry(*TetCollection.Get());
 
-			UE_LOG(LogChaosFlesh, Display,
-				TEXT("Generated tet mesh via TetWild, num vertices: %d num tets: %d"), TetVerts.Num(), Tets.Num());
+			UE_LOGF(LogChaosFlesh, Display,
+				"Generated tet mesh via TetWild, num vertices: %d num tets: %d", TetVerts.Num(), Tets.Num());
 		}
 		else
 		{
-			UE_LOG(LogChaosFlesh, Error,
-				TEXT("TetWild tetrahedral mesh generation failed."));
+			UE_LOGF(LogChaosFlesh, Error,
+				"TetWild tetrahedral mesh generation failed.");
 		}
 	}
 #else

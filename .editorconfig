@@ -21,7 +21,7 @@ resharper_cpp_keep_user_linebreaks = true
 resharper_cpp_wrap_lines = true
 resharper_cpp_wrap_before_colon = true
 resharper_cpp_line_break_before_comma_in_member_initializer_lists = true
-resharper_cpp_wrap_ternary_expr_style = chop_always
+resharper_cpp_wrap_ternary_expr_style = chop_if_long
 resharper_simple_block_style = line_break
 resharper_line_break_after_deref_in_trailing_return_types = on_single_line
 

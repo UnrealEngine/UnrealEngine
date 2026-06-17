@@ -99,9 +99,15 @@ struct FStateTreeCompilerLog
 	/** Appends StateTree log to log listing. */
 	UE_API void AppendToLog(class IMessageLogListing* LogListing) const;
 
-	/** Dumps StateTree log to log */
+	/** Dumps StateTree log to log. */
 	UE_API void DumpToLog(const FLogCategoryBase& Category) const;
-	
+
+	/**
+	 * Dumps StateTree log to log.
+	 * Append the asset to the log if there are any messages.
+	 */
+	UE_API void DumpToLog(const UStateTree* Asset, const FLogCategoryBase& Category) const;
+
 protected:
 	UPROPERTY()
 	TArray<TObjectPtr<const UStateTreeState>> StateStack;

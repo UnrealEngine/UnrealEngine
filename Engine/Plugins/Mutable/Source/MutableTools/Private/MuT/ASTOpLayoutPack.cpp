@@ -6,7 +6,7 @@
 #include "Misc/AssertionMacros.h"
 #include "MuR/Mesh.h"
 #include "MuR/MeshBufferSet.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/RefCounted.h"
 #include "MuR/System.h"
@@ -46,10 +46,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpLayoutPack::Hash() const
+	uint32 ASTOpLayoutPack::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Source.child().get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		
+		return Result;
 	}
 
 
@@ -67,20 +70,24 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpLayoutPack::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpLayoutPack::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::LayoutRemoveBlocksArgs Args;
+			FOperation::LayoutRemoveBlocksArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Source) Args.Source = Source->linkedAddress;
+			if (Source)
+			{
+				Args.Source = Source->LinkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
-			AppendCode(program.ByteCode, GetOpType());
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 
 	}

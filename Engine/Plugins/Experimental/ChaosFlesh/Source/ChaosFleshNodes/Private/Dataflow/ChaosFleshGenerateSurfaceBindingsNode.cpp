@@ -192,7 +192,7 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 	auto DoubleVert = [](FVector3f V) { return FVector3d(V.X, V.Y, V.Z); };
 	auto TVec3Vert = [](FVector3f V) { return Chaos::TVec3<Chaos::FRealDouble>(V.X, V.Y, V.Z); };
 	
-	if (Out->IsA(&Collection))
+	if (Out->IsA(&Collection) || Out->IsA(&SKMDynamicMesh))
 	{
 		TUniquePtr<FTetrahedralCollection> InCollection(GetValue(Context, &Collection).NewCopy<FTetrahedralCollection>());
 		const TManagedArray<FIntVector4>* Tetrahedron = 
@@ -352,8 +352,8 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 				}
 				else
 				{
-					UE_LOG(LogMeshBindings, Error,
-						TEXT("TransformSelection size: %d is different from Collection Transform group size: %d"),
+					UE_LOGF(LogMeshBindings, Error,
+						"TransformSelection size: %d is different from Collection Transform group size: %d",
 						InTransformSelection.Num(),
 						InCollection->NumElements(FGeometryCollection::TransformGroup));
 					return;
@@ -410,8 +410,8 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 			}
 			if (GeometryGroupGuidsLocal.Num() && NumGuidHit == 0)
 			{
-				UE_LOG(LogMeshBindings, Error,
-					TEXT("GeometryGroupGuids contains %d guids but none was matched (empty guids are ignored)."),
+				UE_LOGF(LogMeshBindings, Error,
+					"GeometryGroupGuids contains %d guids but none was matched (empty guids are ignored).",
 					GeometryGroupGuidsLocal.Num());
 				return;
 			}
@@ -516,8 +516,8 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 								NumTetNotCollocated++;
 								if (NumTetNotCollocated == 1)
 								{
-									UE_LOG(LogMeshBindings, Error,
-										TEXT("Vertex position does not collocate with interpolated position, for example LOD %d, SKM vertex %d, tetrahedron %d, distance = %.4f)"),
+									UE_LOGF(LogMeshBindings, Error,
+										"Vertex position does not collocate with interpolated position, for example LOD %d, SKM vertex %d, tetrahedron %d, distance = %.4f)",
 										LOD,
 										i,
 										TetIdx,
@@ -541,8 +541,9 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 								},
 								Result))
 							{
-								for (const Chaos::TTriangleCollisionPoint<Chaos::FRealDouble>& CollisionPoint : Result)
+								if (Result.Num() > 0)
 								{
+									const Chaos::TTriangleCollisionPoint<Chaos::FRealDouble>& CollisionPoint = Result[0];
 									const FIntVector& Tri = Triangles[CollisionPoint.Indices[1]];
 									TriHits++;
 									Parents[LOD][i][0] = Tri[0];
@@ -562,7 +563,6 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 									Offsets[LOD][i] = EmbeddedPos - Pos;
 									Masks[LOD][i] = 1.0; // Shader does sim for this vertex
 									bSuccess = true;
-									break;
 								}
 							}
 						}
@@ -726,13 +726,13 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 
 				if (Orphans.Num() > 0)
 				{
-					UE_LOG(LogMeshBindings, Error,
-						TEXT("'%s' - Generated mesh bindings between tet mesh and %s mesh of '%s' LOD %d - stats:\n"
+					UE_LOGF(LogMeshBindings, Error,
+						"'%ls' - Generated mesh bindings between tet mesh and %ls mesh of '%ls' LOD %d - stats:\n"
 							"    Render vertices num: %d\n"
 							"    Vertices in tetrahedra: %d\n"
 							"    Vertices bound to tet surface: %d\n"
 							"    Orphaned vertices reparented: %d\n"
-							"    Vertices orphaned: %d"),
+							"    Vertices orphaned: %d",
 						*GetName().ToString(),
 						bUseSkeletalMeshImportModel ? TEXT("import") : TEXT("render"),
 						*MeshId, LOD,
@@ -744,13 +744,13 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 				}
 				else
 				{
-					UE_LOG(LogMeshBindings, Display,
-						TEXT("'%s' - Generated mesh bindings between tet mesh and %s mesh of '%s' LOD %d - stats:\n"
+					UE_LOGF(LogMeshBindings, Display,
+						"'%ls' - Generated mesh bindings between tet mesh and %ls mesh of '%ls' LOD %d - stats:\n"
 							"    Render vertices num: %d\n"
 							"    Vertices in tetrahedra: %d\n"
 							"    Vertices bound to tet surface: %d\n"
 							"    Orphaned vertices reparented: %d\n"
-							"    Vertices orphaned: %d"),
+							"    Vertices orphaned: %d",
 						*GetName().ToString(),
 						bUseSkeletalMeshImportModel ? TEXT("import") : TEXT("render"),
 						* MeshId, LOD,
@@ -758,8 +758,8 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 				}
 				if (NumTetNotCollocated)
 				{
-					UE_LOG(LogMeshBindings, Error,
-						TEXT("%d vertex positions do not collocate with interpolated position for LOD %d"),
+					UE_LOGF(LogMeshBindings, Error,
+						"%d vertex positions do not collocate with interpolated position for LOD %d",
 						NumTetNotCollocated,
 						LOD);
 				}

@@ -13,6 +13,8 @@ class FPerformanceCaptureCoreEditorModule : public IModuleInterface
 {
 	void StartupModule() override
 	{
+		CaptureCharacterName = ACaptureCharacter::StaticClass()->GetFName();
+
 		FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyEditorModule.RegisterCustomClassLayout(
 			ACaptureCharacter::StaticClass()->GetFName(),
@@ -22,9 +24,13 @@ class FPerformanceCaptureCoreEditorModule : public IModuleInterface
 
 	void ShutdownModule() override
 	{
-		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		PropertyEditorModule.UnregisterCustomClassLayout(ACaptureCharacter::StaticClass()->GetFName());
+		if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+		{
+			PropertyModule->UnregisterCustomClassLayout(CaptureCharacterName);
+		}
 	}
+
+	FName CaptureCharacterName;
 };
 
 IMPLEMENT_MODULE(FPerformanceCaptureCoreEditorModule, PerformanceCaptureCoreEditor)

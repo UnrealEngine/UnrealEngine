@@ -161,19 +161,6 @@ FAnimTimelineTrack_Curve::FAnimTimelineTrack_Curve(const FText& InCurveName, con
 	SetHeight(32.0f);
 }
 
-FAnimTimelineTrack_Curve::FAnimTimelineTrack_Curve(const FRichCurve* InCurve, const FSmartName& InName, int32 InCurveIndex, ERawCurveTrackTypes InType, const FText& InCurveName, const FText& InFullCurveName, const FLinearColor& InColor, const FLinearColor& InBackgroundColor, const TSharedRef<FAnimModel>& InModel)
-	: FAnimTimelineTrack(InCurveName, InCurveName, InModel)
-	, Color(InColor)
-	, BackgroundColor(InBackgroundColor)
-	, FullCurveName(InFullCurveName)
-	, OuterCurveName(InName.DisplayName)
-	, OuterCurveIndex(InCurveIndex)
-	, OuterType(InType)
-{
-	Curves.Add(InCurve);
-	SetHeight(32.0f);
-}
-
 FAnimTimelineTrack_Curve::FAnimTimelineTrack_Curve(const FRichCurve* InCurve, const FName& InName, int32 InCurveIndex, ERawCurveTrackTypes InType, const FText& InCurveName, const FText& InFullCurveName, const FLinearColor& InColor, const FLinearColor& InBackgroundColor, const TSharedRef<FAnimModel>& InModel)
 	: FAnimTimelineTrack(InCurveName, InCurveName, InModel)
 	, Color(InColor)
@@ -393,7 +380,7 @@ void FAnimTimelineTrack_Curve::Copy(UAnimTimelineClipboardContent* InOutClipboar
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Copying multiple curves from a FAnimTimelineTrack_Curve not supported. Curve: %s"), *FullCurveName.ToString())
+		UE_LOGF(LogAnimation, Warning, "Copying multiple curves from a FAnimTimelineTrack_Curve not supported. Curve: %ls", *FullCurveName.ToString())
 	}
 }
 

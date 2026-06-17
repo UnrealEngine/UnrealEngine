@@ -39,6 +39,16 @@ public:
 	virtual void ReportSaveDependency(UE::Cook::FCookDependency CookDependency) const override;
 	ICookPackageSplitter::FPopulateContext* PopulateContext = nullptr;
 
+	inline void RegisterGeneratedPackage(const FString& GeneratedPackageName) const
+	{
+		CookGeneratedPackages.Add(GeneratedPackageName);
+	}
+
+	inline bool IsGeneratingPackage(const UPackage* Package) const
+	{
+		return CookGeneratedPackages.Contains(Package->GetName());
+	}
+
 private:
 	const FWorldPartitionCookPackage* AddLevelStreamingPackageToGenerate(IWorldPartitionCookPackageGenerator* CookPackageGenerator, const FString& Root, const FString& RelativePath);
 	const FWorldPartitionCookPackage* AddGenericPackageToGenerate(IWorldPartitionCookPackageGenerator* CookPackageGenerator, const FString& Root, const FString& RelativePath);
@@ -49,6 +59,7 @@ private:
 	TMap<FWorldPartitionCookPackage::IDType, IWorldPartitionCookPackageGenerator*> CookGeneratorByPackageId;
 	TMap<IWorldPartitionCookPackageGenerator*, TArray<FWorldPartitionCookPackage*>> PackagesToCookByGenerator;
 	TMap<FObjectKey, FWorldPartitionCookPackage::IDType> PackageObjectToPackageId;
+	mutable TSet<FString> CookGeneratedPackages;
 	FWorldPartitionCookPackageContextParams Params;
 };
 

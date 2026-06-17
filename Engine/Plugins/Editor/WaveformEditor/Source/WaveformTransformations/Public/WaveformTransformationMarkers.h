@@ -90,7 +90,7 @@ private:
 };
 
 UCLASS(MinimalAPI)
-class UWaveformTransformationMarkers : public UWaveformTransformationBase
+class UWaveformTransformationMarkers final : public UWaveformTransformationBase
 {
 	GENERATED_BODY()
 public:
@@ -130,8 +130,8 @@ public:
 	// Set SelectedCue by cycling through cues and loops with toolkit commands bound in the waveform editor
 	UE_API void CycleMarkerLoopRegion(ELoopModificationControls Modification);
 
-	UE_API int64 GetFramesToNextZeroCrossing(int64 StartFrame, int64 EndFrame, const TArray<float>& PCMArray, bool bCheckIncrementing, float NoiseThreshold) const;
-	UE_API int64 CheckZeroCrossingFrame(int64 CurrentFrame, const TArray<float>& PCMArray, bool& bAllFramesPositiveLastFrame, bool& bAllFramesNegativeLastFrame, bool& bAllFramesLowNoiseLastFrame, float NoiseThreshold) const;
+	static UE_API int64 GetFramesToNextZeroCrossing(int64 StartFrame, int64 EndFrame, const TArray<float>& PCMArray, bool bCheckIncrementing, float NoiseThreshold, int ChannelCount);
+	static UE_API int64 CheckZeroCrossingFrame(int64 CurrentSample, const TArray<float>& PCMArray, bool& bAllSamplesPositiveLastHighNoise, bool& bAllSamplesNegativeLastHighNoise, float NoiseThreshold, int ChannelCount);
 
 	UE_API bool IsLoopRegionActive() const;
 	UE_API void SetLoopPreviewing();
@@ -142,8 +142,9 @@ public:
 	UE_API bool AdjustLoopPreviewIfNotAligned();
 
 #if WITH_EDITOR
-	UE_API void OverwriteSoundWaveData(USoundWave& InOutSoundWave) override;
-	UE_API void GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const override;
+	UE_API virtual void OverwriteSoundWaveData(USoundWave& InOutSoundWave) override;
+	UE_API virtual void GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const override;
+	UE_API virtual FString GetTransformationHash() const override;
 #endif //WITH_EDITOR
 
 	UE_API FSoundWaveCuePoint* GetSelectedMarker() const;

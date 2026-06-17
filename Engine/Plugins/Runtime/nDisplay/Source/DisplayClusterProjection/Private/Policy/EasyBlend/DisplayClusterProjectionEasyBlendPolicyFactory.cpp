@@ -14,14 +14,24 @@
 //////////////////////////////////////////////////////////////////////////////////////////////
 TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> FDisplayClusterProjectionEasyBlendPolicyFactory::Create(const FString& ProjectionPolicyId, const FDisplayClusterConfigurationProjection* InConfigurationProjectionPolicy)
 {
-	check(InConfigurationProjectionPolicy != nullptr);
+	if(!InConfigurationProjectionPolicy)
+	{
+		if (CanShowMsgOnce(ProjectionPolicyId))
+		{
+			UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "EasyBlend policy '%ls': null configuration", *ProjectionPolicyId);
+		}
+		return nullptr;
+	}
 
 	if (FDisplayClusterProjectionEasyBlendPolicy::IsEasyBlendSupported())
 	{
 		return MakeShared<FDisplayClusterProjectionEasyBlendPolicy, ESPMode::ThreadSafe>(ProjectionPolicyId, InConfigurationProjectionPolicy);
 	}
 
-	UE_LOG(LogDisplayClusterProjectionEasyBlend, Warning, TEXT("There is no implementation of '%s' projection policy for RHI %s"), *InConfigurationProjectionPolicy->Type, GDynamicRHI->GetName());
+	if (CanShowMsgOnce(GDynamicRHI->GetName()))
+	{
+		UE_LOGF(LogDisplayClusterProjectionEasyBlend, Warning, "There is no implementation of '%ls' projection policy for RHI %ls", *InConfigurationProjectionPolicy->Type, GDynamicRHI->GetName());
+	}
 	
 	return nullptr;
 }

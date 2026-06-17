@@ -139,7 +139,8 @@ FAsyncCardRepresentationTask* BeginCacheMeshCardRepresentationInternal(
 	FStaticMeshRenderData& RenderData,
 	const FString& DistanceFieldKey,
 	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData,
-	TArray<FSignedDistanceFieldBuildPartData>&& OptionalPartData);
+	TArray<FSignedDistanceFieldBuildPartData>&& OptionalPartData,
+	FDistanceFieldVolumeData* DistanceFieldData);
 
 // DDC key for distance field data, must be changed when modifying the generation code or data format
 #define DISTANCEFIELD_DERIVEDDATA_VER TEXT("DC2427EE-AD20-4226-ADAD-15CAEB4FC9AB")
@@ -332,7 +333,7 @@ void FDistanceFieldVolumeData::CacheDerivedData(UStaticMesh* Mesh, UStaticMesh* 
 					return;
 				}
 
-				UE_LOG(LogStaticMesh, Error, TEXT("Failed to build static mesh. See previous line(s) for details."));
+				UE_LOGF(LogStaticMesh, Error, "Failed to build static mesh. See previous line(s) for details.");
 			}
 
 			if (Mesh->IsNaniteAssembly())
@@ -355,12 +356,12 @@ void FDistanceFieldVolumeData::CacheDerivedData(UStaticMesh* Mesh, UStaticMesh* 
 
 						if (!MeshBuilderModule.BuildMeshVertexPositions(Ref, SourceMeshData.TriangleIndices, SourceMeshData.VertexPositions, SourceMeshData.Sections))
 						{
-							UE_LOG(LogStaticMesh, Error, TEXT("Failed to build static mesh. See previous line(s) for details."));
+							UE_LOGF(LogStaticMesh, Error, "Failed to build static mesh. See previous line(s) for details.");
 						}
 					}
 					else
 					{
-						UE_LOG(LogStaticMesh, Warning, TEXT("Nanite Assembly doesn't have a valid part reference. See previous line(s) for details."));
+						UE_LOGF(LogStaticMesh, Warning, "Nanite Assembly doesn't have a valid part reference. See previous line(s) for details.");
 					}
 				}
 
@@ -414,11 +415,96 @@ void FDistanceFieldAsyncQueue::OnAssetPostCompile(const TArray<FAssetCompileData
 	{
 		if (CompileData.Asset.IsValid() && CompileData.Asset.Get()->IsA<UStaticMesh>())
 		{
-			ProcessPendingTasks();
-			return;
+			const UStaticMesh* StaticMesh = Cast<UStaticMesh>(CompileData.Asset.Get());
+			ProcessPendingTasksForMesh(StaticMesh);
 		}
 	}
 }
+
+#if WITH_EDITOR
+void FDistanceFieldAsyncQueue::FinalizeAsyncTask(FAsyncDistanceFieldTask* InTask, FObjectCacheContextScope& InObjectCacheScope) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDistanceFieldAsyncQueue::FinalizeAsyncTask);
+
+	check(InTask);
+	check(IsInGameThread()); // Timer wont work properly outside of gamethread.
+
+	// We want to count each resource built from a DDC miss, so count each iteration of the loop separately.
+	COOK_STAT(auto Timer = DistanceFieldCookStats::UsageStats.TimeSyncWork());
+
+	if (InTask->AsyncTask)
+	{
+		InTask->AsyncTask->EnsureCompletion();
+		InTask->AsyncTask.Reset();
+	}
+
+	// Editor 'force delete' can null any UObject pointers which are seen by reference collecting (eg FProperty or serialized)
+	if (InTask->StaticMesh)
+	{
+		check(!InTask->StaticMesh->IsCompiling());
+
+		InTask->GeneratedVolumeData->bAsyncBuilding = false;
+
+		FStaticMeshRenderData* RenderData = InTask->StaticMesh->GetRenderData();
+		FDistanceFieldVolumeData* OldVolumeData = RenderData->LODResources[0].DistanceFieldData;
+
+		// Assign the new volume data, this is safe because the render thread makes a copy of the pointer at scene proxy creation time.
+		RenderData->LODResources[0].DistanceFieldData = InTask->GeneratedVolumeData;
+
+		// Renderstates are not initialized between UStaticMesh::PreEditChange() and UStaticMesh::PostEditChange()
+		if (RenderData->IsInitialized())
+		{
+			for (IStaticMeshComponent* Component : InObjectCacheScope.GetContext().GetStaticMeshComponents(InTask->StaticMesh))
+			{
+				IPrimitiveComponent* PrimitiveComponent = Component->GetPrimitiveComponentInterface();
+
+				if (PrimitiveComponent->IsRegistered() && PrimitiveComponent->IsRenderStateCreated())
+				{
+					PrimitiveComponent->MarkRenderStateDirty();
+				}
+			}
+		}
+
+		if (OldVolumeData)
+		{
+			// Rendering thread may still be referencing the old one, use the deferred cleanup interface to delete it next frame when it is safe
+			BeginCleanup(OldVolumeData);
+		}
+
+		// Need also to update platform render data if it's being cached
+		FStaticMeshRenderData* PlatformRenderData = RenderData->NextCachedRenderData.Get();
+		while (PlatformRenderData)
+		{
+			if (PlatformRenderData->LODResources[0].DistanceFieldData)
+			{
+				*PlatformRenderData->LODResources[0].DistanceFieldData = *InTask->GeneratedVolumeData;
+				// The old bulk data assignment operator doesn't copy over flags
+				PlatformRenderData->LODResources[0].DistanceFieldData->StreamableMips.ResetBulkDataFlags(InTask->GeneratedVolumeData->StreamableMips.GetBulkDataFlags());
+			}
+			PlatformRenderData = PlatformRenderData->NextCachedRenderData.Get();
+		}
+
+		{
+			TArray<uint8> DerivedData;
+			// Save built distance field volume to DDC
+			FMemoryWriter Ar(DerivedData, /*bIsPersistent=*/ true);
+			InTask->StaticMesh->GetRenderData()->LODResources[0].DistanceFieldData->Serialize(Ar, InTask->StaticMesh);
+			GetDerivedDataCacheRef().Put(*InTask->DDCKey, DerivedData, InTask->StaticMesh->GetPathName());
+			COOK_STAT(Timer.AddMiss(DerivedData.Num()));
+		}
+
+		if (!InTask->bGeneratedCardRepresentation)
+		{
+			BeginCacheMeshCardRepresentation(
+				InTask->StaticMesh,
+				InTask->StaticMesh->GetPlatformStaticMeshRenderData(InTask->StaticMesh, InTask->TargetPlatform),
+				InTask->DDCKey,
+				MoveTemp(InTask->SourceMeshData),
+				MoveTemp(InTask->PartData));
+		}
+	}
+}
+#endif
 
 FDistanceFieldAsyncQueue::FDistanceFieldAsyncQueue() 
 	: Notification(MakeUnique<FAsyncCompilationNotification>(GetAssetNameFormat()))
@@ -460,9 +546,7 @@ void FDistanceFieldAsyncQueue::OnPostReachabilityAnalysis()
 
 void FAsyncDistanceFieldTaskWorker::DoWork()
 {
-	// Put on background thread to avoid interfering with game-thread bound tasks
-	FQueuedThreadPoolTaskGraphWrapper TaskGraphWrapper(ENamedThreads::AnyBackgroundThreadNormalTask);
-	GDistanceFieldAsyncQueue->Build(&Task, TaskGraphWrapper);
+	GDistanceFieldAsyncQueue->Build(&Task);
 }
 
 FName FDistanceFieldAsyncQueue::GetStaticAssetTypeName()
@@ -681,7 +765,26 @@ void FDistanceFieldAsyncQueue::ProcessPendingTasks()
 	for (auto It = PendingTasks.CreateIterator(); It; ++It)
 	{
 		FAsyncDistanceFieldTask* Task = *It;
-		if ((Task->GenerateSource == nullptr || !Task->GenerateSource->IsCompiling()) && (Task->StaticMesh == nullptr || !Task->StaticMesh ->IsCompiling()))
+		if ((Task->GenerateSource == nullptr || !Task->GenerateSource->IsCompiling()) && (Task->StaticMesh == nullptr || !Task->StaticMesh->IsCompiling()))
+		{
+			StartBackgroundTask(Task);
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void FDistanceFieldAsyncQueue::ProcessPendingTasksForMesh(const UStaticMesh *InStaticMesh)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDistanceFieldAsyncQueue::ProcessPendingTasksForMesh);
+
+	FScopeLock Lock(&CriticalSection);
+
+	for (auto It = PendingTasks.CreateIterator(); It; ++It)
+	{
+		FAsyncDistanceFieldTask* Task = *It;
+		if ((Task->StaticMesh == InStaticMesh || Task->GenerateSource == InStaticMesh) &&
+			(Task->GenerateSource == nullptr || !Task->GenerateSource->IsCompiling()) && 
+			(Task->StaticMesh == nullptr || !Task->StaticMesh->IsCompiling()))
 		{
 			StartBackgroundTask(Task);
 			It.RemoveCurrent();
@@ -730,13 +833,10 @@ void FDistanceFieldAsyncQueue::AddTask(FAsyncDistanceFieldTask* Task)
 	
 	if (!bIsCompiling && !bUseAsyncBuild)
 	{
-		// To avoid deadlocks, we must queue the inner build tasks on another thread pool, so use the task graph.
-		// Put on background thread to avoid interfering with game-thread bound tasks
-		FQueuedThreadPoolTaskGraphWrapper TaskGraphWrapper(ENamedThreads::AnyBackgroundThreadNormalTask);
-		Build(Task, TaskGraphWrapper);
+		Build(Task);
 	}
 #else
-	UE_LOG(LogStaticMesh,Fatal,TEXT("Tried to build a distance field without editor support (this should have been done during cooking)"));
+	UE_LOGF(LogStaticMesh,Fatal,"Tried to build a distance field without editor support (this should have been done during cooking)");
 #endif
 }
 
@@ -779,6 +879,29 @@ void FDistanceFieldAsyncQueue::RescheduleBackgroundTask(FAsyncDistanceFieldTask*
 	}
 }
 
+int32 FDistanceFieldAsyncQueue::GetNumOutstandingTasks(const UStaticMesh* InStaticMesh) const
+{
+	FScopeLock Lock(&CriticalSection);
+
+	// Pending tasks are already included in referenced tasks
+	if (!ReferencedTasks.Num())
+	{
+		return 0;
+	}
+
+	int32 Count = 0;
+	for (auto It = ReferencedTasks.CreateConstIterator(); It; ++It)
+	{
+		const FAsyncDistanceFieldTask* Task = *It;
+		if (InStaticMesh == Task->GenerateSource || InStaticMesh == Task->StaticMesh)
+		{
+			++Count;
+		}
+	}
+
+	return Count;
+}
+
 void FDistanceFieldAsyncQueue::BlockUntilBuildComplete(UStaticMesh* StaticMesh, bool bWarnIfBlocked)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDistanceFieldAsyncQueue::BlockUntilBuildComplete)
@@ -795,7 +918,7 @@ void FDistanceFieldAsyncQueue::BlockUntilBuildComplete(UStaticMesh* StaticMesh, 
 	TSet<UStaticMesh*> RequiredFinishCompilation;
 	do 
 	{
-		ProcessAsyncTasks();
+		ProcessAsyncTasksForMesh(StaticMesh);
 
 		bReferenced = false;
 		RequiredFinishCompilation.Reset();
@@ -861,7 +984,7 @@ void FDistanceFieldAsyncQueue::BlockUntilBuildComplete(UStaticMesh* StaticMesh, 
 #endif
 		)
 	{
-		UE_LOG(LogStaticMesh, Display, TEXT("Main thread blocked for %.3fs for async distance field build of %s to complete!  This can happen if the mesh is rebuilt excessively."),
+		UE_LOGF(LogStaticMesh, Display, "Main thread blocked for %.3fs for async distance field build of %ls to complete!  This can happen if the mesh is rebuilt excessively.",
 			(float)(FPlatformTime::Seconds() - StartTime), 
 			*StaticMesh->GetName());
 	}
@@ -895,7 +1018,7 @@ void FDistanceFieldAsyncQueue::BlockUntilAllBuildsComplete()
 	} 
 }
 
-void FDistanceFieldAsyncQueue::Build(FAsyncDistanceFieldTask* Task, FQueuedThreadPool& BuildThreadPool)
+void FDistanceFieldAsyncQueue::Build(FAsyncDistanceFieldTask* Task)
 {
 #if WITH_EDITOR
 	// Editor 'force delete' can null any UObject pointers which are seen by reference collecting (eg FProperty or serialized)
@@ -929,7 +1052,8 @@ void FDistanceFieldAsyncQueue::Build(FAsyncDistanceFieldTask* Task, FQueuedThrea
 			*Task->StaticMesh->GetRenderData(),
 			Task->DDCKey,
 			MoveTemp(Task->SourceMeshData),
-			MoveTemp(Task->PartData));
+			MoveTemp(Task->PartData),
+			Task->GeneratedVolumeData);
 
 		if (CardTask)
 		{
@@ -955,7 +1079,6 @@ void FDistanceFieldAsyncQueue::Build(FAsyncDistanceFieldTask* Task, FQueuedThrea
 			CompletedTasks.Add(Task);
 		}
 	}
-
 #endif
 }
 
@@ -966,7 +1089,7 @@ void FDistanceFieldAsyncQueue::ProcessAsyncTasks(bool bLimitExecutionTime)
 
 	ProcessPendingTasks();
 
-	FObjectCacheContextScope ObjectCacheScope;
+	FObjectCacheContextScope ObjectCacheScope; // Declared here for caching optimization purposes
 	const double MaxProcessingTime = 0.016f;
 	double StartTime = FPlatformTime::Seconds();
 	bool bMadeProgress = false;
@@ -992,80 +1115,56 @@ void FDistanceFieldAsyncQueue::ProcessAsyncTasks(bool bLimitExecutionTime)
 		}
 		bMadeProgress = true;
 
-		// We want to count each resource built from a DDC miss, so count each iteration of the loop separately.
-		COOK_STAT(auto Timer = DistanceFieldCookStats::UsageStats.TimeSyncWork());
+		FinalizeAsyncTask(Task, ObjectCacheScope);
 
-		if (Task->AsyncTask)
+		delete Task;
+	}
+
+	if (bMadeProgress)
+	{
+		Notification->Update(GetNumRemainingAssets());
+	}
+#endif
+}
+
+void FDistanceFieldAsyncQueue::ProcessAsyncTasksForMesh(const UStaticMesh* InStaticMesh, bool bLimitExecutionTime)
+{
+#if WITH_EDITOR
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDistanceFieldAsyncQueue::ProcessAsyncTasksForMesh);
+
+	ProcessPendingTasksForMesh(InStaticMesh);
+
+	FObjectCacheContextScope ObjectCacheScope;  // Declared here for mem/caching optimization purposes
+	const double MaxProcessingTime = 0.016f;
+	double StartTime = FPlatformTime::Seconds();
+	bool bMadeProgress = false;
+	while (!bLimitExecutionTime || (FPlatformTime::Seconds() - StartTime) < MaxProcessingTime)
+	{
+		FAsyncDistanceFieldTask* Task = nullptr;
 		{
-			Task->AsyncTask->EnsureCompletion();
-			Task->AsyncTask.Reset();
-		}
-
-		// Editor 'force delete' can null any UObject pointers which are seen by reference collecting (eg FProperty or serialized)
-		if (Task->StaticMesh)
-		{
-			check(!Task->StaticMesh->IsCompiling());
-
-			Task->GeneratedVolumeData->bAsyncBuilding = false;
-
-			FStaticMeshRenderData* RenderData = Task->StaticMesh->GetRenderData();
-			FDistanceFieldVolumeData* OldVolumeData = RenderData->LODResources[0].DistanceFieldData;
-
-			// Assign the new volume data, this is safe because the render thread makes a copy of the pointer at scene proxy creation time.
-			RenderData->LODResources[0].DistanceFieldData = Task->GeneratedVolumeData;
-
-			// Renderstates are not initialized between UStaticMesh::PreEditChange() and UStaticMesh::PostEditChange()
-			if (RenderData->IsInitialized())
+			// Try and find a task that matches the static mesh
+			FScopeLock Lock(&CriticalSection);
+			for (auto CompletedTaskIt = CompletedTasks.CreateIterator(); CompletedTaskIt; ++CompletedTaskIt)
 			{
-				for (IStaticMeshComponent* Component : ObjectCacheScope.GetContext().GetStaticMeshComponents(Task->StaticMesh))
+				FAsyncDistanceFieldTask* TaskToCheck = *CompletedTaskIt;
+				
+				if (TaskToCheck != nullptr && (TaskToCheck->StaticMesh == InStaticMesh || TaskToCheck->GenerateSource == InStaticMesh))
 				{
-					IPrimitiveComponent* PrimitiveComponent = Component->GetPrimitiveComponentInterface();
-
-					if (PrimitiveComponent->IsRegistered() && PrimitiveComponent->IsRenderStateCreated())
-					{
-						PrimitiveComponent->MarkRenderStateDirty();
-					}
+					Task = TaskToCheck;
+					CompletedTaskIt.RemoveCurrent();
+					verify(ReferencedTasks.Remove(Task));
+					break;
 				}
 			}
-
-			if (OldVolumeData)
-			{
-				// Rendering thread may still be referencing the old one, use the deferred cleanup interface to delete it next frame when it is safe
-				BeginCleanup(OldVolumeData);
-			}
-
-			// Need also to update platform render data if it's being cached
-			FStaticMeshRenderData* PlatformRenderData = RenderData->NextCachedRenderData.Get();
-			while (PlatformRenderData)
-			{
-				if (PlatformRenderData->LODResources[0].DistanceFieldData)
-				{
-					*PlatformRenderData->LODResources[0].DistanceFieldData = *Task->GeneratedVolumeData;
-					// The old bulk data assignment operator doesn't copy over flags
-					PlatformRenderData->LODResources[0].DistanceFieldData->StreamableMips.ResetBulkDataFlags(Task->GeneratedVolumeData->StreamableMips.GetBulkDataFlags());
-				}
-				PlatformRenderData = PlatformRenderData->NextCachedRenderData.Get();
-			}
-
-			{
-				TArray<uint8> DerivedData;
-				// Save built distance field volume to DDC
-				FMemoryWriter Ar(DerivedData, /*bIsPersistent=*/ true);
-				Task->StaticMesh->GetRenderData()->LODResources[0].DistanceFieldData->Serialize(Ar, Task->StaticMesh);
-				GetDerivedDataCacheRef().Put(*Task->DDCKey, DerivedData, Task->StaticMesh->GetPathName());
-				COOK_STAT(Timer.AddMiss(DerivedData.Num()));
-			}
-
-			if (!Task->bGeneratedCardRepresentation)
-			{
-				BeginCacheMeshCardRepresentation(
-					Task->StaticMesh,
-					Task->StaticMesh->GetPlatformStaticMeshRenderData(Task->StaticMesh, Task->TargetPlatform),
-					Task->DDCKey,
-					MoveTemp(Task->SourceMeshData),
-					MoveTemp(Task->PartData));
-			}
 		}
+
+		if (Task == nullptr)
+		{
+			break;
+		}
+		bMadeProgress = true;
+
+		FinalizeAsyncTask(Task, ObjectCacheScope);
 
 		delete Task;
 	}
@@ -1081,7 +1180,7 @@ void FDistanceFieldAsyncQueue::Shutdown()
 {
 	CancelAllOutstandingBuilds();
 
-	UE_LOG(LogStaticMesh, Log, TEXT("Abandoning remaining async distance field tasks for shutdown"));
+	UE_LOGF(LogStaticMesh, Log, "Abandoning remaining async distance field tasks for shutdown");
 	ThreadPool.Reset();
 }
 
@@ -1221,7 +1320,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) && DoesPlatformSupportDistanceFieldShadowing(Parameters.Platform);
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) && ShouldCompileDistanceFieldShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)

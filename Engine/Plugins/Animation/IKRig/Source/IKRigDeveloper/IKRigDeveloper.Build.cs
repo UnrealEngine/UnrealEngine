@@ -32,7 +32,8 @@ namespace UnrealBuildTool.Rules
                         "BlueprintGraph",
                         "Slate",
                         "SlateCore",
-                        "Persona"
+                        "Persona",
+                        "StructUtilsEditor",
                     }
                 );
             }

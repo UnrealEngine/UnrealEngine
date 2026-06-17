@@ -9,6 +9,11 @@
 #include "BaseGizmos/TransformProxy.h"
 #include "GizmoElementHitTargets.generated.h"
 
+namespace UE::GizmoRenderingUtil
+{
+	class IViewBasedTransformAdjuster;
+}
+
 class UGizmoElementBase;
 
 /**
@@ -54,11 +59,21 @@ public:
 
 	INTERACTIVETOOLSFRAMEWORK_API virtual void UpdateSubdueState(bool bSubdued) override;
 
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetTransformAdjuster(const TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster>& InAdjuster) override;
+	INTERACTIVETOOLSFRAMEWORK_API virtual TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster> GetTransformAdjuster() const override;
+
 public:
 	static INTERACTIVETOOLSFRAMEWORK_API UGizmoElementHitTarget* Construct(
 		UGizmoElementBase* InGizmoElement,
 		UGizmoViewContext* InGizmoViewContext,
 		UObject* Outer = (UObject*)GetTransientPackage());
+
+protected:
+	/**
+	 * An optional transform adjuster to apply when testing hit geometry.
+	 * Note that while the name indicates it's view-based, it may also be used to apply any transform.
+	 */
+	TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster> TransformAdjuster = nullptr;
 };
 
 /**
@@ -120,10 +135,19 @@ public:
 
 	INTERACTIVETOOLSFRAMEWORK_API virtual void UpdateHittableState(bool bHittable, uint32 PartIdentifier, bool bInAllowMultipleElements);
 
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetTransformAdjuster(const TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster>& InAdjuster) override;
+	INTERACTIVETOOLSFRAMEWORK_API virtual TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster> GetTransformAdjuster() const override;
+
 public:
 	static INTERACTIVETOOLSFRAMEWORK_API UGizmoElementHitMultiTarget* Construct(
 		UGizmoElementBase* InGizmoElement,
 		UGizmoViewContext* InGizmoViewContext,
 		UObject* Outer = (UObject*)GetTransientPackage());
 
+protected:
+	/**
+	 * An optional transform adjuster to apply when testing hit geometry.
+	 * Note that while the name indicates it's view-based, it may also be used to apply any transform.
+	 */
+	TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster> TransformAdjuster = nullptr;
 };

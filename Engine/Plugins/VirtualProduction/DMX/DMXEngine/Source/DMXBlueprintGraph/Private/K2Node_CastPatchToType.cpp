@@ -101,7 +101,7 @@ void UDEPRECATED_K2Node_CastPatchToType::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FFrameworkObjectVersion::GUID);
 
 	// Check if it not SavingPackage
-	if (Ar.IsSaving() && !GIsSavingPackage)
+	if (Ar.IsSaving() && !UE::IsSavingPackage())
 	{
 		if (Ar.IsObjectReferenceCollector() || Ar.Tell() < 0)
 		{

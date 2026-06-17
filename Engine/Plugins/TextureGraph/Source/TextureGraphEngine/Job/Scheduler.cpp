@@ -83,7 +83,7 @@ void Scheduler::Update(float dt)
 
 			if (delta > timeoutLimit)
 			{
-				UE_LOG(LogBatch, Verbose, TEXT("Current Batch: %llu been running for %f ms [Max threshold: %f, Jobs: %u/%u]!"), 
+				UE_LOGF(LogBatch, Verbose, "Current Batch: %llu been running for %f ms [Max threshold: %f, Jobs: %u/%u]!", 
 					CurrentBatch->GetBatchId(), (float)delta, (float)CurrentBatchWarningLimit, CurrentBatch->GetNumJobsRunning(), 
 					(uint32)CurrentBatch->NumJobs());
 				CurrentBatch->DebugDumpUnfinishedJobs();
@@ -156,7 +156,7 @@ void Scheduler::Update(float dt)
 		CurrentBatch = BatchToRun;
 		CurrentBatchStartTime = Util::Time();
 
-		//UE_LOG(LogBatch, Log, TEXT("Next Batch: %llu [Prev: %llu]"), CurrentBatch->GetBatchId(), PreviousBatch ? PreviousBatch->GetBatchId() : 0);
+		//UE_LOGF(LogBatch, Log, "Next Batch: %llu [Prev: %llu]", CurrentBatch->GetBatchId(), PreviousBatch ? PreviousBatch->GetBatchId() : 0);
 
 		if (!CurrentBatch->WasGeneratedFromIdleService())
 			TimeSinceIdle = Util::Time();
@@ -179,14 +179,14 @@ void Scheduler::Update(float dt)
 				if (PreviousBatch && !PreviousBatch->WasGeneratedFromIdleService())
 					TimeSinceIdle = Util::Time();
 
-				UE_LOG(LogBatch, Verbose, TEXT("Scheduler, Batch fully queued: %llu. Triggering Observer::BatchJobsDone ..."), PreviousBatch ? PreviousBatch->GetBatchId() : -1);
+				UE_LOGF(LogBatch, Verbose, "Scheduler, Batch fully queued: %llu. Triggering Observer::BatchJobsDone ...", PreviousBatch ? PreviousBatch->GetBatchId() : -1);
 
 				ObserverSource->BatchJobsDone(PreviousBatch);
 
 				/// Mark the current batch as done
 				PreviousBatch->GetCycle()->GetDetails().BroadcastOnDone();
 
-				UE_LOG(LogBatch, Verbose, TEXT("Scheduler Observer::BatchJobsDone finished for Batch: %llu"), PreviousBatch ? PreviousBatch->GetBatchId() : -1);
+				UE_LOGF(LogBatch, Verbose, "Scheduler Observer::BatchJobsDone finished for Batch: %llu", PreviousBatch ? PreviousBatch->GetBatchId() : -1);
 				PreviousBatch = nullptr;
 			})
 			.then([this]()
@@ -194,11 +194,11 @@ void Scheduler::Update(float dt)
 					if (PreviousBatch && !PreviousBatch->WasGeneratedFromIdleService())
 						TimeSinceIdle = Util::Time();
 
-					UE_LOG(LogBatch, Verbose, TEXT("Scheduler triggering Observer::BatchDone for Batch: %llu ..."), PreviousBatch ? PreviousBatch->GetBatchId() : -1);
+					UE_LOGF(LogBatch, Verbose, "Scheduler triggering Observer::BatchDone for Batch: %llu ...", PreviousBatch ? PreviousBatch->GetBatchId() : -1);
 
 					ObserverSource->BatchDone(CurrentBatch);
 
-					UE_LOG(LogBatch, Verbose, TEXT("Scheduler Observer::BatchDone finished for Batch: %llu"), PreviousBatch ? PreviousBatch->GetBatchId() : -1);
+					UE_LOGF(LogBatch, Verbose, "Scheduler Observer::BatchDone finished for Batch: %llu", PreviousBatch ? PreviousBatch->GetBatchId() : -1);
 				});
 	}
 	else
@@ -236,7 +236,7 @@ AsyncJobResultPtr Scheduler::UpdateIdleBatch(size_t Index, bool bIsBusyUpdate)
 			if (Duration > IdleBatchTimeLimit)
 			{
 				bDidOffendTimeLimit = true;
-				UE_LOG(LogBatch, Verbose, TEXT("Idle Batch [%s] time limit offense @ %0.2f ms [Max: %0.2f ms]"), *Batch->GetName(), (float)Duration, IdleBatchTimeLimit);
+				UE_LOGF(LogBatch, Verbose, "Idle Batch [%ls] time limit offense @ %0.2f ms [Max: %0.2f ms]", *Batch->GetName(), (float)Duration, IdleBatchTimeLimit);
 			}
 
 			Batch->UpdateStats(EndTime, StartTime, bDidOffendTimeLimit);
@@ -280,7 +280,7 @@ void Scheduler::UpdateIdle(bool bForce, bool bIsBusyUpdate)
 			return;
 	}
 
-	UE_LOG(LogIdle_Svc, VeryVerbose, TEXT("Scheduler::UpdateIdle"));
+	UE_LOGF(LogIdle_Svc, VeryVerbose, "Scheduler::UpdateIdle");
 
 	if (TextureGraphEngine::IsDestroying())
 		return;
@@ -355,7 +355,7 @@ void Scheduler::AddBatch(JobBatchPtr Batch)
 	}
 
 	check(Batch->GetFrameId())
-		UE_LOG(LogBatch, Verbose, TEXT("Adding Batch: %llu [FrameId: %llu, Num batches: %llu]"), Batch->GetBatchId(), Batch->GetFrameId(), Batches.size());
+		UE_LOGF(LogBatch, Verbose, "Adding Batch: %llu [FrameId: %llu, Num batches: %llu]", Batch->GetBatchId(), Batch->GetFrameId(), Batches.size());
 #endif 
 
 	Batches.push_back(Batch);

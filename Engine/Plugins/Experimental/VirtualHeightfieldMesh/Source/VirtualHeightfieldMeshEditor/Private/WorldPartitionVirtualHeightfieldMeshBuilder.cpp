@@ -45,7 +45,7 @@ bool UWorldPartitionVirtualHeightfieldMeshBuilder::RunInternal(UWorld* World, co
 		{
 			if (!PackageHelper.Checkout(Package))
 			{
-				UE_LOG(LogWorldPartitionVirtualHeightfieldMeshBuilder, Error, TEXT("Error checking out package %s."), *Package->GetName());
+				UE_LOGF(LogWorldPartitionVirtualHeightfieldMeshBuilder, Error, "Error checking out package %ls.", *Package->GetName());
 				return false;
 			}
 
@@ -55,13 +55,13 @@ bool UWorldPartitionVirtualHeightfieldMeshBuilder::RunInternal(UWorld* World, co
 			SaveArgs.SaveFlags = SAVE_None;
 			if (!UPackage::SavePackage(Package, nullptr, *PackageFileName, SaveArgs))
 			{
-				UE_LOG(LogWorldPartitionVirtualHeightfieldMeshBuilder, Error, TEXT("Error saving package %s."), *Package->GetName());
+				UE_LOGF(LogWorldPartitionVirtualHeightfieldMeshBuilder, Error, "Error saving package %ls.", *Package->GetName());
 				return false;
 			}
 
 			if (!PackageHelper.AddToSourceControl(Package))
 			{
-				UE_LOG(LogWorldPartitionVirtualHeightfieldMeshBuilder, Error, TEXT("Error adding package %s to revision control."), *Package->GetName());
+				UE_LOGF(LogWorldPartitionVirtualHeightfieldMeshBuilder, Error, "Error adding package %ls to revision control.", *Package->GetName());
 				return false;
 			}
 		}

@@ -70,7 +70,7 @@ namespace UE::Core::Private::Function
 	};
 
 	template <typename T, bool bUnique, bool bOnHeap>
-	struct AUTORTFM_INFER TFunction_OwnedObject : public IFunction_OwnedObject
+	struct TFunction_OwnedObject : public IFunction_OwnedObject
 	{
 		template <typename ArgType>
 		explicit TFunction_OwnedObject(ArgType&& Arg)
@@ -111,7 +111,7 @@ namespace UE::Core::Private::Function
 	template <typename T>
 	FORCEINLINE bool IsBound(const T& Func)
 	{
-		if constexpr (std::is_pointer_v<T> || std::is_member_pointer_v<T> || TIsTFunction<T>::Value)
+		if constexpr (std::is_pointer_v<T> || std::is_member_pointer_v<T> || ::TIsTFunction<T>::Value)
 		{
 			// Function pointers, data member pointers, member function pointers and TFunctions
 			// can all be null/unbound, so test them using their boolean state.
@@ -200,7 +200,7 @@ namespace UE::Core::Private::Function
 	};
 
 	template <bool bUnique>
-	struct AUTORTFM_INFER TFunctionStorage : FFunctionStorage
+	struct TFunctionStorage : FFunctionStorage
 	{
 		TFunctionStorage() = default;
 
@@ -283,7 +283,7 @@ namespace UE::Core::Private::Function
 	 * A class which is used to instantiate the code needed to call a bound function.
 	 */
 	template <typename Functor, typename Ret, typename... ParamTypes>
-	struct AUTORTFM_INFER TFunctionRefCaller
+	struct TFunctionRefCaller
 	{
 		static Ret Call(void* Obj, ParamTypes&... Params)
 		{
@@ -312,7 +312,7 @@ namespace UE::Core::Private::Function
 	struct TFunctionRefBase;
 
 	template <typename StorageType, typename Ret, typename... ParamTypes>
-	struct AUTORTFM_INFER TFunctionRefBase<StorageType, Ret (ParamTypes...)>
+	struct TFunctionRefBase<StorageType, Ret (ParamTypes...)>
 	{
 		template <typename OtherStorageType, typename OtherFuncType>
 		friend struct TFunctionRefBase;
@@ -389,7 +389,7 @@ namespace UE::Core::Private::Function
 				}
 			}
 
-			using DecayedFunctorType = typename TRemovePointer<decltype(Binding)>::Type;
+			using DecayedFunctorType = typename ::TRemovePointer<decltype(Binding)>::Type;
 
 			Callable = &TFunctionRefCaller<DecayedFunctorType, Ret, ParamTypes...>::Call;
 		}
@@ -553,7 +553,7 @@ namespace UE::Core::Private::Function
  * }
  */
 template <typename Ret, typename... ParamTypes>
-class AUTORTFM_INFER TFunctionRef<Ret(ParamTypes...)> final : public UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::FFunctionRefStoragePolicy, Ret(ParamTypes...)>
+class TFunctionRef<Ret(ParamTypes...)> final : public UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::FFunctionRefStoragePolicy, Ret(ParamTypes...)>
 {
 	using Super = UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::FFunctionRefStoragePolicy, Ret(ParamTypes...)>;
 
@@ -562,7 +562,7 @@ public:
 	 * Constructor which binds a TFunctionRef to a callable object.
 	 */
 	template <typename FunctorType>
-		requires (!TIsTFunctionRef<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<Ret, std::decay_t<FunctorType>, ParamTypes...>)
+		requires (!::TIsTFunctionRef<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<Ret, std::decay_t<FunctorType>, ParamTypes...>)
 	TFunctionRef(FunctorType&& InFunc UE_LIFETIMEBOUND)
 		: Super(Forward<FunctorType>(InFunc))
 	{
@@ -636,7 +636,7 @@ public:
  * }
  */
 template <typename Ret, typename... ParamTypes>
-class AUTORTFM_INFER TFunction<Ret(ParamTypes...)> final : public UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::TFunctionStorage<false>, Ret(ParamTypes...)>
+class TFunction<Ret(ParamTypes...)> final : public UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::TFunctionStorage<false>, Ret(ParamTypes...)>
 {
 	using Super = UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::TFunctionStorage<false>, Ret(ParamTypes...)>;
 
@@ -652,7 +652,7 @@ public:
 	 * Constructor which binds a TFunction to any function object.
 	 */
 	template <typename FunctorType>
-		requires (!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<Ret, std::decay_t<FunctorType>, ParamTypes...>)
+		requires (!::TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<Ret, std::decay_t<FunctorType>, ParamTypes...>)
 	TFunction(FunctorType&& InFunc)
 		: Super(static_cast<UE::Core::Private::Function::TFuncPtrTypeIfPossible_T<FunctorType>>(InFunc))
 	{
@@ -666,7 +666,7 @@ public:
 		// reference):
 		//
 		// TFunction<int32(float)> MyFunction = [MyFunctionRef](float F) { return MyFunctionRef(F); };
-		static_assert(!TIsTFunctionRef<std::decay_t<FunctorType>>::Value, "Cannot construct a TFunction from a TFunctionRef");
+		static_assert(!::TIsTFunctionRef<std::decay_t<FunctorType>>::Value, "Cannot construct a TFunction from a TFunctionRef");
 	}
 
 	TFunction(TFunction&&) = default;
@@ -751,7 +751,7 @@ public:
  * Foo(MoveTemp(MovableFunc)); // ok
  */
 template <typename Ret, typename... ParamTypes>
-class AUTORTFM_INFER TUniqueFunction<Ret(ParamTypes...)> final : public UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::TFunctionStorage<true>, Ret(ParamTypes...)>
+class TUniqueFunction<Ret(ParamTypes...)> final : public UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::TFunctionStorage<true>, Ret(ParamTypes...)>
 {
 	using Super = UE::Core::Private::Function::TFunctionRefBase<UE::Core::Private::Function::TFunctionStorage<true>, Ret(ParamTypes...)>;
 
@@ -767,7 +767,7 @@ public:
 	 * Constructor which binds a TFunction to any function object.
 	 */
 	template <typename FunctorType>
-		requires(!TIsTUniqueFunction<std::decay_t<FunctorType>>::Value && !TIsTFunction      <std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<Ret, std::decay_t<FunctorType>, ParamTypes...>)
+		requires(!::TIsTUniqueFunction<std::decay_t<FunctorType>>::Value && !::TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<Ret, std::decay_t<FunctorType>, ParamTypes...>)
 	TUniqueFunction(FunctorType&& InFunc)
 		: Super(static_cast<UE::Core::Private::Function::TFuncPtrTypeIfPossible_T<FunctorType>>(InFunc))
 	{
@@ -781,7 +781,7 @@ public:
 		// reference):
 		//
 		// TUniqueFunction<int32(float)> MyFunction = [MyFunctionRef](float F) { return MyFunctionRef(F); };
-		static_assert(!TIsTFunctionRef<std::decay_t<FunctorType>>::Value, "Cannot construct a TUniqueFunction from a TFunctionRef");
+		static_assert(!::TIsTFunctionRef<std::decay_t<FunctorType>>::Value, "Cannot construct a TUniqueFunction from a TFunctionRef");
 	}
 
 	/**
@@ -858,14 +858,4 @@ FORCEINLINE bool operator!=(TYPE_OF_NULLPTR, const TFunction<FuncType>& Func)
 {
 	return (bool)Func;
 }
-#endif
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Templates/AndOrNot.h"
-#include "Templates/Decay.h"
-#include "Templates/IsConstructible.h"
-#include "Templates/IsInvocable.h"
-#include "Templates/IsPointer.h"
-#include "Templates/IsMemberPointer.h"
-#include "Templates/RemoveReference.h"
 #endif

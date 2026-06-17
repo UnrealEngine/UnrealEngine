@@ -3,15 +3,24 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/SMediaImage.h"
 
 class UMediaPlayer;
 class UMediaSoundComponent;
 class UMediaTexture;
 
 enum class EMediaEvent;
+
+struct FMediaTextureTrackerObject;
+
+namespace UE::MediaPlayerEditor
+{
+	class FViewportTileVisibilityProvider;
+}
 
 
 /**
@@ -46,6 +55,20 @@ public:
 	void Construct(const FArguments& InArgs, UMediaPlayer& InMediaPlayer,
 		UMediaTexture* InMediaTexture, bool  bInIsSoundEnabled);
 
+	/**
+	 * Returns the active mask.
+	 */
+	MediaPlayerEditor::MediaImage::ETextureChannelMask GetChannelMask() const;
+
+	/**
+	 * Sets a channel-based mask for the image.
+	 *
+	 * If only a single channel is displayed, it will show in greyscale.
+	 *
+	 * @param InMask to display.
+	 */
+	void SetChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InMask);
+
 public:
 
 	//~ SWidget interface
@@ -70,4 +93,17 @@ private:
 
 	/** If true then we created MediaTexture and need to clean it up when we are done. */
 	bool bIsOurMediaTexture;
+
+	/** The image widget displaying the media. */
+	TSharedPtr<SMediaImage> MediaImage;
+
+	/**
+	 * Tile-visibility provider that tells tiled-media readers (e.g. ImgMedia EXR sequences)
+	 * to load only the tiles needed for this widget's on-screen pixel area. Owned here, held
+	 * weakly by the per-loader resolver. Reset in the destructor before unregistering.
+	 */
+	TSharedPtr<UE::MediaPlayerEditor::FViewportTileVisibilityProvider, ESPMode::ThreadSafe> TileVisibilityProvider;
+
+	/** FMediaTextureTracker bookkeeping for our provider. Registered against MediaTexture. */
+	TSharedPtr<FMediaTextureTrackerObject, ESPMode::ThreadSafe> TextureTrackerObject;
 };

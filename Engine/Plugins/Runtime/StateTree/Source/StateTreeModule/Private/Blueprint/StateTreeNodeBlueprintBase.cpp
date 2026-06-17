@@ -60,21 +60,27 @@ void* UStateTreeNodeBlueprintBase::GetMutablePtrToProperty(const FStateTreeBluep
 {
 	using namespace UE::StateTree;
 	const FStateTreeStrongExecutionContext StrongContext = WeakExecutionContext.MakeStrongExecutionContext();
-
-	const Async::FActivePathInfo ActivePath = StrongContext.GetActivePathInfo();
-	if (!ActivePath.IsValid())
+	if (StrongContext.IsValid())
 	{
-		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Trying to GetMutablePtrToProperty while node is not active."));
-		return nullptr;
-	}
+		const Async::FActivePathInfo ActivePath = StrongContext.GetActivePathInfo();
+		if (!ActivePath.IsValid())
+		{
+			UE_VLOG_UELOG(this, LogStateTree, Verbose, TEXT("Trying to GetMutablePtrToProperty while node is not active."));
+			return nullptr;
+		}
 
-	check(StrongContext.IsValid());
-	const FProperty* SourceProperty = nullptr;
-	void* PropertyAddress = PropertyRefHelpers::GetMutablePtrToProperty<void>(PropertyRef, *const_cast<FStateTreeInstanceStorage*>(StrongContext.GetStorage().Get()), *ActivePath.Frame, ActivePath.ParentFrame, &SourceProperty);
-	if (PropertyAddress && PropertyRefHelpers::IsBlueprintPropertyRefCompatibleWithProperty(*SourceProperty, &PropertyRef))
-	{
-		OutSourceProperty = const_cast<FProperty*>(SourceProperty);
-		return PropertyAddress;
+		const FProperty* SourceProperty = nullptr;
+		void* PropertyAddress = PropertyRefHelpers::GetMutablePtrToProperty<void>(PropertyRef,
+			*const_cast<FStateTreeInstanceStorage*>(StrongContext.GetStorage().Get()),
+			StrongContext.GetTemporaryStorage().Get(),
+			*ActivePath.Frame,
+			&SourceProperty);
+
+		if (PropertyAddress && PropertyRefHelpers::IsBlueprintPropertyRefCompatibleWithProperty(*SourceProperty, &PropertyRef))
+		{
+			OutSourceProperty = const_cast<FProperty*>(SourceProperty);
+			return PropertyAddress;
+		}
 	}
 
 	OutSourceProperty = nullptr;

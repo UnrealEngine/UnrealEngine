@@ -156,6 +156,25 @@ void STrackAreaView::Empty()
 	Children.Empty();
 }
 
+void STrackAreaView::PurgeDeadTrackSlots()
+{
+	for (auto It = TrackSlots.CreateIterator(); It; ++It)
+	{
+		if (!It.Value().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	for (int32 ChildIndex = Children.Num() - 1; ChildIndex >= 0; --ChildIndex)
+	{
+		if (!Children[ChildIndex].TrackLane.IsValid())
+		{
+			Children.RemoveAt(ChildIndex);
+		}
+	}
+}
+
 void STrackAreaView::AddTrackSlot(const TViewModelPtr<IOutlinerExtension>& InModel, const TSharedPtr<STrackLane>& InSlot)
 {
 	TrackSlots.Add(InModel, InSlot);
@@ -199,6 +218,7 @@ void STrackAreaView::OnArrangeChildren( const FGeometry& AllottedGeometry, FArra
 		{
 			continue;
 		}
+
 
 		const float PhysicalPosition = PinnedTrackLane->GetVerticalPosition();
 		const FMargin Padding(0, PhysicalPosition, 0, 0);
@@ -426,7 +446,28 @@ void STrackAreaView::UpdateHoverStates( const FGeometry& MyGeometry, const FPoin
 
 	// Set the node that we are hovering
 	TViewModelPtr<IOutlinerExtension> NewHoveredItem = PinnedOutliner->HitTestNode(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()).Y);
+
 	TSharedPtr<FOutlinerViewModel> OutlinerModel = PinnedOutliner->GetOutlinerModel();
+
+	bool bHoveredItemChanging = OutlinerModel && (NewHoveredItem != OutlinerModel->GetHoveredItem());
+	// Suppress hover for items outside the drag owner's track during section drag
+	if (bHoveredItemChanging && NewHoveredItem && ViewModel)
+	{
+		if (ISequencerEditTool* EditTool = ViewModel->GetEditTool())
+		{
+			if (ISequencerEditToolDragOperation* DragOp = EditTool->GetCurrentDragOperation())
+			{
+				if (TSharedPtr<FViewModel> DragOwner = DragOp->GetDragOwnerTrackModel())
+				{
+					if (!DragOwner->IsAncestorOf(NewHoveredItem.AsModel(), /*bIncludeThis*/ true))
+					{
+						NewHoveredItem = nullptr;
+					}
+				}
+			}
+		}
+	}
+
 	if (OutlinerModel)
 	{
 		OutlinerModel->SetHoveredItem(NewHoveredItem);
@@ -459,7 +500,10 @@ FReply STrackAreaView::OnMouseMove( const FGeometry& MyGeometry, const FPointerE
 	{
 		if (MouseEvent.IsMouseButtonDown(EKeys::RightMouseButton) && HasMouseCapture())
 		{
-			WeakOutliner.Pin()->ScrollByDelta(-MouseEvent.GetCursorDelta().Y);
+			if (const TSharedPtr<SOutlinerView> Outliner = WeakOutliner.Pin())
+			{
+				Outliner->ScrollByDelta(-MouseEvent.GetCursorDelta().Y);
+			}
 		}
 	}
 
@@ -484,8 +528,11 @@ FReply STrackAreaView::OnMouseWheel( const FGeometry& MyGeometry, const FPointer
 		return EditToolHandle;
 	}
 
-	const float ScrollAmount = -MouseEvent.GetWheelDelta() * GetGlobalScrollAmount();
-	WeakOutliner.Pin()->ScrollByDelta(ScrollAmount);
+	if (const TSharedPtr<SOutlinerView> Outliner = WeakOutliner.Pin())
+	{
+		const float ScrollAmount = -MouseEvent.GetWheelDelta() * GetGlobalScrollAmount();
+		Outliner->ScrollByDelta(ScrollAmount);
+	}
 
 	return FReply::Handled();
 }
@@ -498,11 +545,11 @@ void STrackAreaView::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEve
 	DropFrameRange.Reset();
 
 	TSharedPtr<FTrackAreaViewModel> TrackArea = WeakViewModel.Pin();
-	ISequencerEditTool*             EditTool  = TrackArea ? TrackArea->GetEditTool() : nullptr;
+	ISequencerEditTool* const EditTool = TrackArea ? TrackArea->GetEditTool() : nullptr;
 
-	if (EditTool)
+	if (ISequencerInputHandler* const InputHandler = EditTool)
 	{
-		EditTool->OnMouseEnter(*this, MyGeometry, MouseEvent);
+		InputHandler->OnMouseEnter(*this, MyGeometry, MouseEvent);
 	}
 }
 
@@ -520,9 +567,9 @@ void STrackAreaView::OnMouseLeave(const FPointerEvent& MouseEvent)
 
 	if (TSharedPtr<FTrackAreaViewModel> TrackArea = WeakViewModel.Pin())
 	{
-		if (ISequencerEditTool* EditTool  = TrackArea->GetEditTool())
+		if (ISequencerInputHandler* const ToolInputHandler = TrackArea->GetEditTool())
 		{
-			EditTool->OnMouseLeave(*this, MouseEvent);
+			ToolInputHandler->OnMouseLeave(*this, MouseEvent);
 		}
 	}
 }
@@ -532,9 +579,9 @@ void STrackAreaView::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEven
 {
 	if (TSharedPtr<FTrackAreaViewModel> TrackArea = WeakViewModel.Pin())
 	{
-		if (ISequencerEditTool* EditTool  = TrackArea->GetEditTool())
+		if (ISequencerInputHandler* const ToolInputHandler = TrackArea->GetEditTool())
 		{
-			EditTool->OnMouseCaptureLost();
+			ToolInputHandler->OnMouseCaptureLost();
 		}
 	}
 }
@@ -558,9 +605,9 @@ FCursorReply STrackAreaView::OnCursorQuery( const FGeometry& MyGeometry, const F
 			}
 		}
 
-		if (ISequencerEditTool* EditTool  = TrackArea->GetEditTool())
+		if (ISequencerInputHandler* const ToolInputHandler = TrackArea->GetEditTool())
 		{
-			return EditTool->OnCursorQuery(MyGeometry, CursorEvent);
+			return ToolInputHandler->OnCursorQuery(*this, MyGeometry, CursorEvent);
 		}
 	}
 
@@ -598,7 +645,7 @@ void STrackAreaView::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEve
 {
 	SPanel::OnDragEnter(MyGeometry, DragDropEvent);
 }
-	
+
 void STrackAreaView::OnDragLeave(const FDragDropEvent& DragDropEvent)
 {
 	WeakDroppedItem = nullptr;

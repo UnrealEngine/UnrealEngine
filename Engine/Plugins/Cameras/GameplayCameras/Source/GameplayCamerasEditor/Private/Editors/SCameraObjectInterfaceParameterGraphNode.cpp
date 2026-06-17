@@ -37,8 +37,6 @@ void SCameraObjectInterfaceParameterGraphNode::UpdateGraphNode()
 
 	SetupErrorReporting();
 
-	ContentScale.Bind(this, &SGraphNode::GetContentScale);
-
 	GetOrAddSlot(ENodeZone::Center)
 	.HAlign(HAlign_Center)
 	.VAlign(VAlign_Center)
@@ -132,9 +130,9 @@ TSharedPtr<SGraphPin> SCameraObjectInterfaceParameterGraphNode::CreatePinWidget(
 
 FText SCameraObjectInterfaceParameterGraphNode::GetInterfaceParameterName() const
 {
-	if (UCameraObjectInterfaceParameterBase* InterfaceParameter = GetObjectGraphNode()->CastObject<UCameraObjectInterfaceParameterBase>())
+	if (UCameraObjectInterfaceParameterGetter* GetterNode = GetObjectGraphNode()->CastObject<UCameraObjectInterfaceParameterGetter>())
 	{
-		return FText::FromString(InterfaceParameter->InterfaceParameterName);
+		return FText::FromString(GetterNode->GetInterfaceParameterName());
 	}
 	return LOCTEXT("InvalidParameterName", "Invalid");
 }

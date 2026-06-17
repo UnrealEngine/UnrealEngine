@@ -8,6 +8,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public AppleProResDecoderElectra(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bRequiresPlatformSDK = true;
+			
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
@@ -15,7 +17,8 @@ namespace UnrealBuildTool.Rules
 					"ElectraBase",
                     "ElectraSamples",
 					"ElectraCodecFactory",
-					"ElectraDecoders"
+					"ElectraDecoders",
+                    "MP4Utilities"
                 });
 
             if (Target.Platform == UnrealTargetPlatform.Win64)

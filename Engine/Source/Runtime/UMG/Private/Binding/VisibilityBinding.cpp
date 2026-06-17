@@ -18,7 +18,7 @@ bool UVisibilityBinding::IsSupportedSource(FProperty* Property) const
 
 bool UVisibilityBinding::IsSupportedDestination(FProperty* Property) const
 {
-	static const FName VisibilityEnum(TEXT("ESlateVisibility"));
+	static const FName VisibilityEnum("ESlateVisibility");
 
 	if ( FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property) )
 	{

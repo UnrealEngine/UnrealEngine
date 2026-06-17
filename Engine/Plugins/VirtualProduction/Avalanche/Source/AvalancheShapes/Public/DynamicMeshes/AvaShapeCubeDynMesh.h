@@ -85,6 +85,7 @@ protected:
 	virtual void RegisterMeshes() override;
 	virtual bool IsMeshVisible(int32 MeshIndex) override;
 	virtual void OnSizeChanged() override;
+	virtual bool CanUpdateMeshInAnyThread() const override;
 
 	virtual bool GenerateBottomMeshSections(FAvaShapeMesh& BottomMesh);
 

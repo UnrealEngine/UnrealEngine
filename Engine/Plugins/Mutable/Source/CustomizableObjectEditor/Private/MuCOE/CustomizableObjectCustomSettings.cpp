@@ -11,6 +11,7 @@
 #include "MuCOE/CustomizableObjectEditorViewportLights.h"
 #include "MuCOE/SCustomizableObjectEditorViewport.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
+#include "ObjectTools.h"
 #include "PropertyCustomizationHelpers.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
@@ -539,7 +540,7 @@ FReply SCustomizableObjectCustomSettings::OnSaveViewportLightsAsset() const
 		return FReply::Unhandled();
 	}
 
-	RemoveRestrictedChars(ObjName);
+	ObjName = ObjectTools::SanitizeObjectName(ObjName);
 	FString PackageName = LightPackagePath + ObjName;
 
 

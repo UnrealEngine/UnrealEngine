@@ -1,16 +1,63 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CustomDepthRendering.h"
+#include "CoreMinimal.h"
+#include "CanvasTypes.h"
+#include "Containers/ArrayView.h"
+#include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "SceneUtils.h"
 #include "DepthRendering.h"
-#include "SceneRendering.h"
-#include "SceneCore.h"
-#include "ScenePrivate.h"
+#include "Engine/EngineBaseTypes.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
+#include "GlobalShader.h"
+#include "HAL/IConsoleManager.h"
+#include "InstanceCulling/InstanceCullingContext.h"
+#include "Logging/LogMacros.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "MaterialShader.h"
+#include "MaterialShared.h"
+#include "Math/MathFwd.h"
+#include "MeshBatch.h"
+#include "MeshDrawCommands.h"
+#include "MeshMaterialShader.h"
 #include "MeshPassProcessor.inl"
-#include "UnrealEngine.h"
+#include "Misc/LargeWorldCoordinates.h"
 #include "Nanite/NaniteComposition.h"
+#include "Nanite/NaniteCullRaster.h"
+#include "Nanite/NaniteShared.h"
+#include "Nanite/NaniteVisibility.h"
+#include "PrimitiveSceneInfo.h"
+#include "PrimitiveSceneProxy.h"
+#include "PSOPrecache.h"
+#include "PSOPrecacheMaterial.h"
+#include "PSOPrecacheSettings.h"
+#include "RendererInterface.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "Rendering/NaniteResources.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "SceneInterface.h"
+#include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneTexturesConfig.h"
+#include "SceneTypes.h"
+#include "SceneUniformBuffer.h"
+#include "SceneUtils.h"
+#include "SceneView.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterMetadata.h"
+#include "Stats/Stats.h"
+#include "StereoRenderUtils.h"
+#include "UnrealEngine.h"
+#include "VertexFactory.h"
+
 
 static TAutoConsoleVariable<int32> CVarCustomDepthOrder(
 	TEXT("r.CustomDepth.Order"),
@@ -31,16 +78,6 @@ static TAutoConsoleVariable<bool> CVarCustomDepthEnableFastClear(
 	TEXT("r.CustomDepthEnableFastClear"), false,
 	TEXT("Enable HTile on the custom depth buffer (default:false).\n"),
 	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarPSOPrecacheCustomDepth(
-	TEXT("r.PSOPrecache.CustomDepth"),
-	1,
-	TEXT("Also Precache PSOs with for custom depth pass.")  \
-	TEXT(" 0: No PSOs are compiled for this pass.\n") \
-	TEXT(" 1: PSOs are compiled for all primitives which explicitly request custom depth rendering (default).\n") \
-	TEXT(" 2: PSOs are compiled for all primitives which also request regular depth rendering.\n"),
-	ECVF_ReadOnly
-);
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("Nanite Custom Depth Instances"), STAT_NaniteCustomDepthInstances, STATGROUP_Nanite);
 
@@ -251,7 +288,6 @@ bool FSceneRenderer::RenderCustomDepthPass(
 
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderCustomDepthPass);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, CustomDepth, "CustomDepth");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, CustomDepth);
 
 	// Render non-Nanite Custom Depth primitives
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
@@ -276,7 +312,7 @@ bool FSceneRenderer::RenderCustomDepthPass(
 				DepthLoadAction,
 				StencilLoadAction,
 				FExclusiveDepthStencil::DepthWrite_StencilWrite);
-			PassParameters->RenderTargets.MultiViewCount = (View.bIsMobileMultiViewEnabled) ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
+			PassParameters->RenderTargets.MultiViewCount = View.GetMultiViewCount();
 			Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 
 			GraphBuilder.AddPass(
@@ -309,22 +345,21 @@ bool FSceneRenderer::RenderCustomDepthPass(
 		Nanite::FSharedContext SharedContext{};
 		SharedContext.FeatureLevel = Scene->GetFeatureLevel();
 		SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
-		SharedContext.Pipeline = Nanite::EPipeline::Primary;
+		SharedContext.Pipeline = Nanite::ERasterPipeline::Primary;
 
 		// TODO: If !bWriteCustomStencil, we could copy off the depth and rasterize depth-only (probable optimization)
+		const Nanite::FRasterContextInitParams RasterInitParams =
+		{
+			.TextureSize = RasterTextureSize,
+			.TextureRect = RasterTextureRect,
+			.RasterMode = Nanite::EOutputBufferMode::VisBuffer,
+			.bCustomPass = true
+		};
 		Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(
 			GraphBuilder,
 			SharedContext,
 			ViewFamily,
-			RasterTextureSize,
-			RasterTextureRect,
-			Nanite::EOutputBufferMode::VisBuffer,
-			true, // bClearTarget
-			true, // bAsyncCompute
-			nullptr, // RectMinMaxBufferSRV
-			0, // NumRects
-			nullptr, // ExternalDepthBuffer
-			true // bCustomPass
+			RasterInitParams
 		);
 
 		Nanite::FCustomDepthContext CustomDepthContext = Nanite::InitCustomDepthStencilContext(
@@ -349,7 +384,9 @@ bool FSceneRenderer::RenderCustomDepthPass(
 			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1 && bDrawSceneViewsInOneNanitePass, "View%d (together with %d more)", ViewIndex, Views.Num() - 1);
 			
 			FViewInfo& View = Views[ViewIndex];
-			FIntRect ViewRect = bDrawSceneViewsInOneNanitePass ? FIntRect(0, 0, FamilySize.X, FamilySize.Y) : View.ViewRect;
+
+			const FIntRect HZBViewRect = bDrawSceneViewsInOneNanitePass ? FIntRect(0, 0, FamilySize.X, FamilySize.Y) : GetHZBViewRect(View);
+
 			auto NaniteRenderer = Nanite::IRenderer::Create(
 				GraphBuilder,
 				*Scene,
@@ -358,7 +395,7 @@ bool FSceneRenderer::RenderCustomDepthPass(
 				SharedContext,
 				RasterContext,
 				CullingConfig,
-				ViewRect,
+				HZBViewRect,
 				/* PrevHZB = */ nullptr
 			);
 
@@ -451,6 +488,7 @@ private:
 		const FSceneTexturesConfig& SceneTexturesConfig,
 		const FMaterial& Material,
 		const FPSOPrecacheVertexFactoryData& VertexFactoryData,
+		EPrimitiveType PrimitiveType,
 		TArray<FPSOPrecacheData>& PSOInitializers);
 
 	template<bool bPositionOnly>
@@ -661,8 +699,8 @@ bool FCustomDepthPassMeshProcessor::Process(
 
 void FCustomDepthPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& SceneTexturesConfig, const FMaterial& Material, const FPSOPrecacheVertexFactoryData& VertexFactoryData, const FPSOPrecacheParams& PreCacheParams, TArray<FPSOPrecacheData>& PSOInitializers)
 {
-	int32 CustomDepthPrecacheMode = CVarPSOPrecacheCustomDepth.GetValueOnAnyThread();
-	if (CustomDepthPrecacheMode == 0)
+	int32 CustomDepthPrecacheMode = UPSOPrecacheSettingsManager::GetSettings().CustomDepthMode;
+	if (CustomDepthPrecacheMode <= 0)
 	{
 		return;
 	}
@@ -674,7 +712,7 @@ void FCustomDepthPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesC
 	// Are we currently collecting PSO's for the default material
 	if (PreCacheParams.bDefaultMaterial)
 	{		
-		CollectDefaultMaterialPSOInitializers(SceneTexturesConfig, Material, VertexFactoryData, PSOInitializers);
+		CollectDefaultMaterialPSOInitializers(SceneTexturesConfig, Material, VertexFactoryData, (EPrimitiveType)PreCacheParams.PrimitiveType, PSOInitializers);
 		return;
 	}
 
@@ -720,6 +758,7 @@ void FCustomDepthPassMeshProcessor::CollectDefaultMaterialPSOInitializers(
 	const FSceneTexturesConfig& SceneTexturesConfig, 
 	const FMaterial& Material, 
 	const FPSOPrecacheVertexFactoryData& VertexFactoryData,
+	EPrimitiveType PrimitiveType,
 	TArray<FPSOPrecacheData>& PSOInitializers)
 {
 	const ERasterizerFillMode MeshFillMode = FM_Solid;
@@ -729,18 +768,18 @@ void FCustomDepthPassMeshProcessor::CollectDefaultMaterialPSOInitializers(
 	// Collect PSOs for all possible default material combinations
 	{
 		ERasterizerCullMode MeshCullMode = CM_None;
-		CollectPSOInitializersInternal<true>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PT_TriangleList, PSOInitializers);
-		CollectPSOInitializersInternal<false>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PT_TriangleList, PSOInitializers);
+		CollectPSOInitializersInternal<true>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PrimitiveType, PSOInitializers);
+		CollectPSOInitializersInternal<false>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PrimitiveType, PSOInitializers);
 	}
 	{
 		ERasterizerCullMode MeshCullMode = CM_CW;
-		CollectPSOInitializersInternal<true>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PT_TriangleList, PSOInitializers);
-		CollectPSOInitializersInternal<false>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PT_TriangleList, PSOInitializers);
+		CollectPSOInitializersInternal<true>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PrimitiveType, PSOInitializers);
+		CollectPSOInitializersInternal<false>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PrimitiveType, PSOInitializers);
 	}
 	{
 		ERasterizerCullMode MeshCullMode = CM_CCW;
-		CollectPSOInitializersInternal<true>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PT_TriangleList, PSOInitializers);
-		CollectPSOInitializersInternal<false>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PT_TriangleList, PSOInitializers);
+		CollectPSOInitializersInternal<true>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PrimitiveType, PSOInitializers);
+		CollectPSOInitializersInternal<false>(VertexFactoryData, Material, MeshFillMode, MeshCullMode, PrimitiveType, PSOInitializers);
 	}
 }
 

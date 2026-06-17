@@ -583,6 +583,9 @@ public:
 	virtual FPropertyAccess::Result GetValue(int64& OutValue) const override;
 	virtual FPropertyAccess::Result SetValue(const int64& InValue, EPropertyValueSetFlags::Type Flags = EPropertyValueSetFlags::DefaultFlags) override;
 
+	virtual FPropertyAccess::Result GetValue(uint8& OutValue) const override;
+	virtual FPropertyAccess::Result SetValue(const uint8& InValue, EPropertyValueSetFlags::Type Flags = EPropertyValueSetFlags::DefaultFlags) override;
+
 	virtual FPropertyAccess::Result GetValue(uint16& OutValue) const override;
 	virtual FPropertyAccess::Result SetValue(const uint16& InValue, EPropertyValueSetFlags::Type Flags = EPropertyValueSetFlags::DefaultFlags) override;
 

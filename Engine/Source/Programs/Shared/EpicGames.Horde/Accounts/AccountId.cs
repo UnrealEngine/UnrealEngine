@@ -17,7 +17,7 @@ namespace EpicGames.Horde.Accounts
 	public readonly record struct AccountId(BinaryId Id)
 	{
 		/// <inheritdoc cref="BinaryId.Parse(System.String)"/>
-		public static AccountId Parse(string text) => new AccountId(BinaryId.Parse(text));
+		public static AccountId Parse(string text) => new(BinaryId.Parse(text));
 
 		/// <inheritdoc cref="BinaryId.TryParse(ReadOnlySpan{Char}, out BinaryId)"/>
 		public static bool TryParse(ReadOnlySpan<char> text, out AccountId result)
@@ -45,7 +45,7 @@ namespace EpicGames.Horde.Accounts
 	class AccountIdConverter : BinaryIdConverter<AccountId>
 	{
 		/// <inheritdoc/>
-		public override AccountId FromBinaryId(BinaryId id) => new AccountId(id);
+		public override AccountId FromBinaryId(BinaryId id) => new(id);
 
 		/// <inheritdoc/>
 		public override BinaryId ToBinaryId(AccountId value) => value.Id;

@@ -70,13 +70,13 @@ public:
 
 	/** Creates Dynamic Mesh components for each object within the provided Implicit object
 	 *	@param InImplicitObject : Implicit object to process
-	 *	@param Owner Actor who will own the generated components
-	 *	@param OutMeshDataHandles Array containing all the generated components
+	 *	@param OutMeshDataHandles Array containing all the generated components paired with their corresponding implicit objects
+	 *  @param Root ImplicitObjectView to attach children to
 	 *	@param DesiredLODCount Number of LODs to generate for the mesh.
 	 *	@param MeshIndex Index of the current component being processed. This is useful when this method is called recursively
 	 *	@param InTransform to apply to the generated components/geometry
 	 */
-	void CreateMeshesFromImplicitObject(const Chaos::FImplicitObject* InImplicitObject, TArray<TSharedPtr<FChaosVDExtractedGeometryDataHandle>>& OutMeshDataHandles, int32 AvailableShapeDataNum = 0, const int32 DesiredLODCount = 0, const Chaos::FRigidTransform3& InTransform = Chaos::FRigidTransform3(), const int32 MeshIndex = 0);
+	void CreateMeshesFromImplicitObject(const Chaos::FImplicitObject* InImplicitObject, TArray<TPair<TSharedPtr<FChaosVDExtractedGeometryDataHandle>, TSharedPtr<Chaos::VD::FChaosVDImplicitObjectView>>>& OutMeshDataHandles, Chaos::VD::FChaosVDImplicitObjectView* Root, int32 AvailableShapeDataNum = 0, const int32 DesiredLODCount = 0, const Chaos::FRigidTransform3& InTransform = Chaos::FRigidTransform3(), const int32 MeshIndex = 0);
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
@@ -100,7 +100,7 @@ public:
 
 private:
 	
-	void CreateMeshesFromImplicit_Internal(const Chaos::FImplicitObject* InRootImplicitObject,const Chaos::FImplicitObject* InLeafImplicitObject, TArray<TSharedPtr<FChaosVDExtractedGeometryDataHandle>>& OutMeshDataHandles, const int32 DesiredLODCount = 0, const Chaos::FRigidTransform3& InTransform = Chaos::FRigidTransform3(), const int32 ParentShapeInstanceIndex = 0, int32 AvailableShapeDataNum = 0);
+	void CreateMeshesFromImplicit_Internal(const Chaos::FImplicitObject* InRootImplicitObject,const Chaos::FImplicitObject* InLeafImplicitObject, TArray<TPair<TSharedPtr<FChaosVDExtractedGeometryDataHandle>, TSharedPtr<Chaos::VD::FChaosVDImplicitObjectView>>>& OutMeshDataHandles, Chaos::VD::FChaosVDImplicitObjectView* Root, const int32 DesiredLODCount = 0, const Chaos::FRigidTransform3& InTransform = Chaos::FRigidTransform3(), const int32 ParentShapeInstanceIndex = 0, int32 AvailableShapeDataNum = 0);
 	
 public:
 	/**
@@ -439,7 +439,7 @@ bool FChaosVDGeometryBuilder::InitializeMeshComponent(AActor* Owner, ComponentTy
 {
 	if (!ensure(MeshComponent))
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed To Create mesh component | Component Is Null. "), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed To Create mesh component | Component Is Null. ", ANSI_TO_TCHAR(__FUNCTION__));
 		return false;
 	}
 
@@ -458,7 +458,7 @@ bool FChaosVDGeometryBuilder::InitializeMeshComponent(AActor* Owner, ComponentTy
 	}
 	else
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed To Register Component | Owner Is Null. "), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed To Register Component | Owner Is Null. ", ANSI_TO_TCHAR(__FUNCTION__));
 		return false;
 	}
 

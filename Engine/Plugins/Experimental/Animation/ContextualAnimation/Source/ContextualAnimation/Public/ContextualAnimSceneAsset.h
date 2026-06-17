@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "Engine/CollisionProfile.h"
 #include "Engine/DataAsset.h"
 #include "ContextualAnimTypes.h"
+#include "GameplayTagContainer.h"
 #include "ContextualAnimSceneAsset.generated.h"
 
 #define UE_API CONTEXTUALANIMATION_API
@@ -16,7 +18,8 @@ enum class EContextualAnimCollisionBehavior : uint8
 {
 	None,
 	IgnoreActorWhenMoving,
-	IgnoreChannels
+	IgnoreChannels,
+	CollisionProfile
 };
 
 USTRUCT(BlueprintType)
@@ -29,6 +32,61 @@ struct FContextualAnimIgnoreChannelsParam
 
 	UPROPERTY(EditAnywhere, Category = "Defaults")
 	TArray<TEnumAsByte<ECollisionChannel>> Channels;
+};
+
+USTRUCT(BlueprintType)
+struct FContextualAnimCollisionProfileParam
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Defaults", meta = (GetOptions = "GetRoles"))
+	FName Role = NAME_None;
+
+	UPROPERTY(EditAnywhere, Category = "Defaults")
+	FCollisionProfileName Profile;
+};
+
+USTRUCT(BlueprintType)
+struct FContextualAnimCollisionBehaviorParams
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	EContextualAnimCollisionBehavior CollisionBehavior = EContextualAnimCollisionBehavior::None;
+
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "CollisionBehavior==EContextualAnimCollisionBehavior::IgnoreChannels", EditConditionHides))
+	TArray<FContextualAnimIgnoreChannelsParam> CollisionChannelsToIgnoreParams;
+
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "CollisionBehavior==EContextualAnimCollisionBehavior::CollisionProfile", EditConditionHides))
+	TArray<FContextualAnimCollisionProfileParam> CollisionProfileParams;
+
+	const TArray<TEnumAsByte<ECollisionChannel>>& GetCollisionChannelsToIgnoreForRole(FName Role) const
+	{
+		if (CollisionBehavior == EContextualAnimCollisionBehavior::IgnoreChannels)
+		{
+			if (const FContextualAnimIgnoreChannelsParam* Param = CollisionChannelsToIgnoreParams.FindByPredicate([Role](const FContextualAnimIgnoreChannelsParam& Item) { return Item.Role == Role; }))
+			{
+				return Param->Channels;
+			}
+		}
+
+		static const TArray<TEnumAsByte<ECollisionChannel>> EmptyArray;
+		return EmptyArray;
+	}
+
+	FCollisionProfileName GetCollisionProfileNameForRole(FName Role) const
+	{
+		if (CollisionBehavior == EContextualAnimCollisionBehavior::CollisionProfile)
+		{
+			if (const FContextualAnimCollisionProfileParam* Param = CollisionProfileParams.FindByPredicate([Role](const FContextualAnimCollisionProfileParam& Item) { return Item.Role == Role; }))
+			{
+				return Param->Profile;
+			}
+		}
+
+		return FCollisionProfileName();
+	}
+
 };
 
 USTRUCT()
@@ -184,6 +242,8 @@ enum class EContextualAnimCriterionToConsider : uint8
 	Other
 };
 
+#if WITH_EDITORONLY_DATA
+
 UENUM(BlueprintType)
 enum class EContextualAnimActorPreviewType : uint8
 {
@@ -217,6 +277,27 @@ struct FContextualAnimActorPreviewData
 	TSoftClassPtr<class AActor> PreviewActorClass;
 };
 
+/** Entry in a preview sequence that defines which section to play and how many times */
+USTRUCT(BlueprintType)
+struct FContextualAnimPreviewSequenceEntry
+{
+	GENERATED_BODY()
+
+	/** Which section to play */
+	UPROPERTY(EditAnywhere, Category = "Defaults", meta = (GetOptions = "GetSectionNames"))
+	FName SectionName;
+
+	/** How many times to play this section (1 = play once, 2 = repeat twice, etc.) */
+	UPROPERTY(EditAnywhere, Category = "Defaults", meta = (ClampMin = "1", ClampMax = "100"))
+	int32 LoopCount = 1;
+
+	/** Which anim set to use. INDEX_NONE = use the editor's active anim set for that section */
+	UPROPERTY(EditAnywhere, Category = "Defaults")
+	int32 AnimSetIdx = INDEX_NONE;
+};
+
+#endif  // WITH_EDITORONLY_DATA
+
 UCLASS(MinimalAPI, Blueprintable)
 class UContextualAnimSceneAsset : public UDataAsset
 {
@@ -227,6 +308,9 @@ public:
 	typedef TFunctionRef<UE::ContextualAnim::EForEachResult(const FContextualAnimTrack& AnimTrack)> FForEachAnimTrackFunction;
 
 	UE_API UContextualAnimSceneAsset(const FObjectInitializer& ObjectInitializer);
+	
+	/** Migrate deprecated objects. */
+	UE_API virtual void PostLoad() override;
 
 	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 
@@ -234,16 +318,20 @@ public:
 	
 	UE_API void ForEachAnimTrack(FForEachAnimTrackFunction Function) const;
 
+	inline const FGameplayTag& GetTag() const { return Tag; }
 	inline const FName& GetPrimaryRole() const { return PrimaryRole; }
-	inline EContextualAnimCollisionBehavior GetCollisionBehavior() const { return CollisionBehavior; }
+	UE_DEPRECATED(5.9, "Direct access has been deprecated, Please use CollisionBehaviors array version instead")
+	inline EContextualAnimCollisionBehavior GetCollisionBehavior() const { return CollisionBehaviors.Num() > 0 ? CollisionBehaviors[0].CollisionBehavior : EContextualAnimCollisionBehavior::None; }
+
+	inline const TArray<FContextualAnimCollisionBehaviorParams>&  GetCollisionBehaviors() const { return CollisionBehaviors; }
 	inline int32 GetSampleRate() const { return SampleRate; }
 	inline float GetRadius() const { return Radius; }
 	inline bool ShouldPrecomputeAlignmentTracks() const { return bPrecomputeAlignmentTracks; }
 	inline bool ShouldIgnoreClientMovementErrorChecksAndCorrection() const { return bIgnoreClientMovementErrorChecksAndCorrection; }
 	inline bool ShouldDisableMovementReplicationForSimulatedProxy() const { return bDisableMovementReplicationForSimulatedProxy; }
+	inline bool ShouldFindIdealAnimStartTime() const { return bFindIdealAnimStartTime; }
+	inline float GetFindIdealStartTimeMargin() const { return FindIdealStartTimeMargin; }
 
-	UE_API const TArray<TEnumAsByte<ECollisionChannel>>& GetCollisionChannelsToIgnoreForRole(FName Role) const;
-	
 	const TArray<FContextualAnimAttachmentParams>& GetAttachmentParams() const { return AttachmentParams; }
 
 	const FContextualAnimAttachmentParams* GetAttachmentParamsForRole(FName Role) const
@@ -266,6 +354,7 @@ public:
 
 	UE_API const FTransform& GetMeshToComponentForRole(const FName& Role) const;
 
+	UFUNCTION()
 	UE_API TArray<FName> GetSectionNames() const;
 
 	UE_API int32 GetNumSections() const;
@@ -285,11 +374,13 @@ public:
  	UE_API const FContextualAnimTrack* GetAnimTrack(int32 SectionIdx, int32 AnimSetIdx, int32 AnimTrackIdx) const;
 
 	UE_API FTransform GetIKTargetTransform(int32 SectionIdx, int32 AnimSetIdx, int32 AnimTrackIdx, const FName& TrackName, float Time) const;
+	UE_API FTransform GetIKTargetTransform(const FContextualAnimSceneBinding& InBinding, const FName& TrackName, float Time) const;
 
 	UE_API FTransform GetAlignmentTransform(int32 SectionIdx, int32 AnimSetIdx, int32 AnimTrackIdx, int32 WarpPointIdx, float Time) const;
 	UE_API FTransform GetAlignmentTransform(int32 SectionIdx, int32 AnimSetIdx, int32 AnimTrackIdx, const FName& WarpPointName, float Time) const;
 	UE_API FTransform GetAlignmentTransform(const FContextualAnimTrack& AnimTrack, int32 WarpPointIdx, float Time) const;
 	UE_API FTransform GetAlignmentTransform(const FContextualAnimTrack& AnimTrack, const FName& WarpPointName, float Time) const;
+	UE_API FTransform GetAlignmentTransform(const FContextualAnimSceneBinding& InBinding, const FContextualAnimSceneBindings& InBindings, FName WarpPointName, float Time) const;
 	UE_API FTransform GetAlignmentTransformForRoleRelativeToOtherRole(int32 SectionIdx, int32 AnimSetIdx, FName Role, FName OtherRole, float Time) const;
 
 	UE_API const FContextualAnimTrack* FindAnimTrackForRoleWithClosestEntryLocation(int32 SectionIdx, const FName& Role, const FContextualAnimSceneBindingContext& Primary, const FVector& TestLocation) const;
@@ -320,6 +411,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Asset", meta = (DisplayName = "Get IK Target Transform For Role At Time"))
 	UE_API FTransform BP_GetIKTargetTransformForRoleAtTime(int32 SectionIdx, int32 AnimSetIdx, FName Role, FName TrackName, float Time) const;
+	
+	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Asset", meta = (DisplayName = "Get IK Target Transform For Binding At Time"))
+	UE_API FTransform BP_GetIKTargetTransformForBindingAtTime(const FContextualAnimSceneBinding& InBinding, FName TrackName, float Time) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Asset", meta = (DisplayName = "Get Start and End Time For Warp Section"))
 	UE_API void BP_GetStartAndEndTimeForWarpSection(int32 SectionIdx, int32 AnimSetIdx, FName Role, FName WarpSectionName, float& OutStartTime, float& OutEndTime) const;
@@ -337,10 +431,21 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (GetOptions = "GetRoles"))
 	FName PrimaryRole = NAME_None;
 
+	/** Optional GameplayTag that can be used to identify this particular scene asset */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FGameplayTag Tag;
+
 #if WITH_EDITORONLY_DATA
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (TitleProperty = "Role"))
+	UPROPERTY(EditAnywhere, Category = "Preview", meta = (TitleProperty = "Role"))
 	TArray<FContextualAnimActorPreviewData> OverridePreviewData;
+
+	UPROPERTY(EditAnywhere, Category = "Preview", meta = (TitleProperty = "Role", MustImplement = "/Script/ContextualAnimation.ContextualAnimOverrideInterface"))
+	TSubclassOf<UObject> PreviewOverrideProvider = nullptr;;
+
+	/** Defines a sequence of sections for multi-section preview (e.g. Intro -> Loop x3 -> Outro) */
+	UPROPERTY(EditAnywhere, Category = "Preview", meta = (TitleProperty = "SectionName"))
+	TArray<FContextualAnimPreviewSequenceEntry> MultiSectionPreviewSequence;
 
 #endif // WITH_EDITORONLY_DATA
 
@@ -350,17 +455,36 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	float Radius = 0.f;
 
-	UPROPERTY(EditAnywhere, Category = "Settings")
-	EContextualAnimCollisionBehavior CollisionBehavior = EContextualAnimCollisionBehavior::None;
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Direct access has been deprecated, Please use CollisionBehaviors array version instead"))
+	EContextualAnimCollisionBehavior CollisionBehavior_DEPRECATED = EContextualAnimCollisionBehavior::None;
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "CollisionBehavior==EContextualAnimCollisionBehavior::IgnoreChannels", EditConditionHides))
-	TArray<FContextualAnimIgnoreChannelsParam> CollisionChannelsToIgnoreParams;
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Direct access has been deprecated, Please use CollisionBehaviors array version instead"))
+	TArray<FContextualAnimIgnoreChannelsParam> CollisionChannelsToIgnoreParams_DEPRECATED;
+#endif  // WITH_EDITORONLY_DATA
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<FContextualAnimCollisionBehaviorParams> CollisionBehaviors;
 
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	TArray<FContextualAnimAttachmentParams> AttachmentParams;
 
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (DisplayName = "IK Target Params"))
 	FContextualAnimIKTargetParams IKTargetParams;
+
+	/** 
+	 * Whether to find ideal start time for the interaction based on the distance from the actor to the warp target in the animation and the actual distance in game.
+	 * Effectively skipping the portion of the 'approach-motion' the actor doesn't need. 
+	 */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bFindIdealAnimStartTime = false;
+
+	/**
+	 * Time (in seconds) reserved at the end of the warp window to ensure motion warping has enough room to reach the target.
+	 * The ideal start time search will not go beyond (WarpEndTime - FindIdealStartTimeMargin).
+	 */ 
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "bFindIdealAnimStartTime", EditConditionHides))
+	float FindIdealStartTimeMargin = 0.2f;
 
 	/** Whether to ignore movement error checks and corrections during the interaction for player characters */
 	UPROPERTY(EditAnywhere, Category = "Settings", AdvancedDisplay)

@@ -38,7 +38,8 @@ public:
 	EOSVOICECHAT_API IVoiceChatPtr CreateInstance();
 	/** Create an instance sharing an existing EOS platform. Used to enable interaction with e.g. lobby voice channels via an IVoiceChat interface. */
 	EOSVOICECHAT_API IVoiceChatPtr CreateInstanceWithPlatform(const IEOSPlatformHandlePtr& PlatformHandle);
-
+	/** Create an instance using a specific named platform config. Used to enable interaction with e.g. lobby voice channels via an IVoiceChat interface. */
+	EOSVOICECHAT_API IVoiceChatPtr CreateInstanceWithPlatformConfig(const FString& PlatformConfigName);
 	// ~Begin FSelfRegisteringExec
 #if UE_ALLOW_EXEC_COMMANDS
 	EOSVOICECHAT_API virtual bool Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;

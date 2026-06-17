@@ -63,7 +63,7 @@ namespace EpicGames.Horde.Secrets
 		/// <summary>
 		/// Name of the property in the secret
 		/// </summary>
-		public string Name { get;  }
+		public string Name { get; }
 
 		/// <summary>
 		/// Value of the property in the secret

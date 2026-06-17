@@ -56,8 +56,13 @@ class FJsonObjectConverter
 {
 public:
 
-	/** FName case insensitivity can make the casing of UPROPERTIES unpredictable. Attempt to standardize output. */
-	static JSONUTILITIES_API FString StandardizeCase(const FString &StringIn);
+	/**
+	 * FName case insensitivity can make the casing of UPROPERTIES unpredictable. Attempt to standardize output.
+	 * See StandardizeCaseInPlace() for an in-place equivalent.
+	 */
+	[[nodiscard]] static JSONUTILITIES_API FString StandardizeCase(const FString &StringIn);
+
+	static JSONUTILITIES_API void StandardizeCaseInPlace(FString& String);
 
 	/** Parse an FText from a json object (assumed to be of the form where keys are culture codes and values are strings) */
 	static JSONUTILITIES_API bool GetTextFromObject(const TSharedRef<FJsonObject>& Obj, FText& TextOut);
@@ -178,7 +183,7 @@ public: // UStruct -> JSON
 			}
 			else
 			{
-				UE_LOG(LogJson, Warning, TEXT("UStructToFormattedObjectString - Unable to write out json"));
+				UE_LOGF(LogJson, Warning, "UStructToFormattedObjectString - Unable to write out json");
 				JsonWriter->Close();
 			}
 		}
@@ -199,7 +204,7 @@ public: // UStruct -> JSON
 	 *
 	 * @return False if any properties failed to write
 	 */
-	static JSONUTILITIES_API bool UStructToJsonAttributes(const UStruct* StructDefinition, const void* Struct, TMap< FString, TSharedPtr<FJsonValue> >& OutJsonAttributes, int64 CheckFlags = 0, int64 SkipFlags = 0, const CustomExportCallback* ExportCb = nullptr, EJsonObjectConversionFlags ConversionFlags = EJsonObjectConversionFlags::None);
+	static JSONUTILITIES_API bool UStructToJsonAttributes(const UStruct* StructDefinition, const void* Struct, TSharedRef<FJsonObject> OutJsonObject, int64 CheckFlags = 0, int64 SkipFlags = 0, const CustomExportCallback* ExportCb = nullptr, EJsonObjectConversionFlags ConversionFlags = EJsonObjectConversionFlags::None);
 
 	/* * Converts from a FProperty to a Json Value using exportText
 	 *
@@ -273,7 +278,7 @@ public: // JSON -> UStruct
 	 *
 	 * @return False if any properties matched but failed to deserialize
 	 */
-	static JSONUTILITIES_API bool JsonAttributesToUStruct(const TMap< FString, TSharedPtr<FJsonValue> >& JsonAttributes, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr);
+	static JSONUTILITIES_API bool JsonAttributesToUStruct(const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonAttributes, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr);
 
 	/**
 	 * Converts a single JsonValue to the corresponding FProperty (this may recurse if the property is a UStruct for instance).
@@ -311,7 +316,7 @@ public: // JSON -> UStruct
 		TSharedRef<TJsonReader<> > JsonReader = TJsonReaderFactory<>::Create(JsonString);
 		if (!FJsonSerializer::Deserialize(JsonReader, JsonObject) || !JsonObject.IsValid())
 		{
-			UE_LOG(LogJson, Warning, TEXT("JsonObjectStringToUStruct - Unable to parse. json=[%s]"), *JsonString);
+			UE_LOGF(LogJson, Warning, "JsonObjectStringToUStruct - Unable to parse. json=[%ls]", *JsonString);
 			if (OutFailReason)
 			{
 				*OutFailReason = FText::Format(LOCTEXT("FailJsonObjectDeserialize", "JsonObjectStringToUStruct - Unable to parse. json=[{0}]"), FText::FromString(*JsonString));
@@ -320,7 +325,7 @@ public: // JSON -> UStruct
 		}
 		if (!FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb))
 		{
-			UE_LOG(LogJson, Warning, TEXT("JsonObjectStringToUStruct - Unable to deserialize. json=[%s]"), *JsonString);
+			UE_LOGF(LogJson, Warning, "JsonObjectStringToUStruct - Unable to deserialize. json=[%ls]", *JsonString);
 			if (OutFailReason)
 			{
 				*OutFailReason = FText::Format(LOCTEXT("FailJsonObjectConversion", "JsonObjectStringToUStruct - Unable to deserialize. json=[{0}]\n{1}"), FText::FromString(*JsonString), *OutFailReason);
@@ -350,7 +355,7 @@ public: // JSON -> UStruct
 		TSharedRef<TJsonReader<> > JsonReader = TJsonReaderFactory<>::Create(JsonString);
 		if (!FJsonSerializer::Deserialize(JsonReader, JsonArray))
 		{
-			UE_LOG(LogJson, Warning, TEXT("JsonArrayStringToUStruct - Unable to parse. json=[%s]"), *JsonString);
+			UE_LOGF(LogJson, Warning, "JsonArrayStringToUStruct - Unable to parse. json=[%ls]", *JsonString);
 			if (OutFailReason)
 			{
 				*OutFailReason = FText::Format(LOCTEXT("FailJsonArrayDeserialize", "JsonArrayStringToUStruct - Unable to parse. json=[{0}]"), FText::FromString(*JsonString));
@@ -359,7 +364,7 @@ public: // JSON -> UStruct
 		}
 		if (!JsonArrayToUStruct(JsonArray, OutStructArray, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb))
 		{
-			UE_LOG(LogJson, Warning, TEXT("JsonArrayStringToUStruct - Error parsing one of the elements. json=[%s]"), *JsonString);
+			UE_LOGF(LogJson, Warning, "JsonArrayStringToUStruct - Error parsing one of the elements. json=[%ls]", *JsonString);
 			if (OutFailReason)
 			{
 				*OutFailReason = FText::Format(LOCTEXT("FailJsonArrayConversion", "JsonArrayStringToUStruct - Error parsing one of the elements. json=[{0}]\n{1}"), FText::FromString(*JsonString), *OutFailReason);
@@ -391,7 +396,7 @@ public: // JSON -> UStruct
 			const auto& Value = JsonArray[i];
 			if (Value->Type != EJson::Object)
 			{
-				UE_LOG(LogJson, Warning, TEXT("JsonArrayToUStruct - Array element [%i] was not an object."), i);
+				UE_LOGF(LogJson, Warning, "JsonArrayToUStruct - Array element [%i] was not an object.", i);
 				if (OutFailReason)
 				{
 					*OutFailReason = FText::Format(LOCTEXT("FailJsonArrayElementObject", "JsonArrayToUStruct - Array element [{0}] was not an object."), i);
@@ -400,7 +405,7 @@ public: // JSON -> UStruct
 			}
 			if (!FJsonObjectConverter::JsonObjectToUStruct(Value->AsObject().ToSharedRef(), OutStructType::StaticStruct(), &(*OutStructArray)[i], CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb))
 			{
-				UE_LOG(LogJson, Warning, TEXT("JsonArrayToUStruct - Unable to convert element [%i]."), i);
+				UE_LOGF(LogJson, Warning, "JsonArrayToUStruct - Unable to convert element [%i].", i);
 				if (OutFailReason)
 				{
 					*OutFailReason = FText::Format(LOCTEXT("FailJsonArrayElementConversion", "JsonArrayToUStruct - Unable to convert element [{0}].\n{1}"), i, *OutFailReason);

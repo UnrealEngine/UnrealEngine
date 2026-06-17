@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -189,12 +188,9 @@ void FLumenTranslucencyRadianceCacheMarkMeshProcessor::AddMeshBatch(const FMeshB
 		return;
 	}
 
-	const bool bIsTranslucencyMarkPassNeeded = ShouldRenderLumenDiffuseGI(Scene, *ViewIfDynamicMeshCommand) || IsTranslucencyLightingVolumeUsingVoxelMarking();
+	check(ShouldRenderLumenDiffuseGI(Scene, *ViewIfDynamicMeshCommand) || IsTranslucencyLightingVolumeUsingVoxelMarking());
 
-	if (MeshBatch.bUseForMaterial 
-		&& PrimitiveSceneProxy
-		//@todo - this filter should be done at a higher level
-		&& bIsTranslucencyMarkPassNeeded)
+	if (MeshBatch.bUseForMaterial && PrimitiveSceneProxy)
 	{
 		const FMaterialRenderProxy* MaterialRenderProxy = MeshBatch.MaterialRenderProxy;
 		while (MaterialRenderProxy)
@@ -444,7 +440,7 @@ void LumenTranslucencyReflectionsMarkUsedProbes(
 
 	{
 		FLumenTranslucencyRadianceCacheMarkPassUniformParameters& MarkPassParameters = *GraphBuilder.AllocParameters<FLumenTranslucencyRadianceCacheMarkPassUniformParameters>();
-		SetupSceneTextureUniformParameters(GraphBuilder, &SceneTextures, View.FeatureLevel, ESceneTextureSetupMode::All, MarkPassParameters.SceneTextures);
+		SetupSceneTextureUniformParameters(GraphBuilder, &SceneTextures, View.FeatureLevel, SceneTextures.SetupMode, MarkPassParameters.SceneTextures);
 		MarkPassParameters.RadianceCacheMarkParameters = *RadianceCacheMarkParameters;
 		MarkPassParameters.RadianceCacheMarkParameters.InvClipmapFadeSizeForMark = 1.0f / FMath::Clamp(GLumenTranslucencyVolumeRadianceCacheClipmapFadeSize, .001f, 16.0f);
 		MarkPassParameters.MarkRadianceCache = bMarkRadianceCache ? 1 : 0;

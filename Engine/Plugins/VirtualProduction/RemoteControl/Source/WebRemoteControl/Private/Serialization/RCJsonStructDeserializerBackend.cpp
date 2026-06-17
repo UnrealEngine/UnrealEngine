@@ -124,7 +124,7 @@ namespace
 		UObject* LoadedObject = StaticLoadObject(ObjectProperty->PropertyClass, ObjectOuter, *StringValue, Filename, LOAD_NoWarn);
 		if (LoadedObject == nullptr)
 		{
-			UE_LOG(LogRemoteControl, Warning, TEXT("Deserialization error: Could not load object %s for property %s."), *StringValue, *ObjectProperty->GetName());
+			UE_LOGF(LogRemoteControl, Warning, "Deserialization error: Could not load object %ls for property %ls.", *StringValue, *ObjectProperty->GetName());
 		}
 
 		if (void* Ptr = GetPropertyValuePtr(ObjectProperty, Outer, Data, ArrayIndex))
@@ -151,7 +151,7 @@ bool FRCJsonStructDeserializerBackend::ReadProperty(FProperty* Property, FProper
 			HandledResult = ReadEnum(Property, Outer, Data, ArrayIndex, StringValue);
 			if (HandledResult.GetValue() == false)
 			{
-				UE_LOG(LogRemoteControl, Error, TEXT("Deserialization error: %s does not contain value %s"), *Property->GetName(), *StringValue);
+				UE_LOGF(LogRemoteControl, Error, "Deserialization error: %ls does not contain value %ls", *Property->GetName(), *StringValue);
 			}
 		}
 		else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
@@ -162,7 +162,7 @@ bool FRCJsonStructDeserializerBackend::ReadProperty(FProperty* Property, FProper
 			}
 			else
 			{
-				UE_LOG(LogRemoteControl, Verbose, TEXT("ObjectProperty: Deserializing RemoteControl payload from another thread. Can't preload object %s in property %s."), *StringValue, *Property->GetName());
+				UE_LOGF(LogRemoteControl, Verbose, "ObjectProperty: Deserializing RemoteControl payload from another thread. Can't preload object %ls in property %ls.", *StringValue, *Property->GetName());
 			}
 		}
 		else if (FWeakObjectProperty* WeakObjectProperty = CastField<FWeakObjectProperty>(Property))
@@ -173,7 +173,7 @@ bool FRCJsonStructDeserializerBackend::ReadProperty(FProperty* Property, FProper
 			}
 			else
 			{
-				UE_LOG(LogRemoteControl, Verbose, TEXT("WeakObjectProperty: Deserializing RemoteControl payload from another thread. Can't preload object %s in property %s."), *StringValue, *Property->GetName());
+				UE_LOGF(LogRemoteControl, Verbose, "WeakObjectProperty: Deserializing RemoteControl payload from another thread. Can't preload object %ls in property %ls.", *StringValue, *Property->GetName());
 			}
 		}
 	}

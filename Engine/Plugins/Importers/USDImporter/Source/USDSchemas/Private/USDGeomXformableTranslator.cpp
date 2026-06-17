@@ -20,6 +20,7 @@
 #include "USDShadeConversion.h"
 #include "USDTypesConversion.h"
 
+#include "Camera/CameraActor.h"
 #include "Components/LightComponentBase.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -55,15 +56,6 @@
 #include "USDIncludesEnd.h"
 
 #define LOCTEXT_NAMESPACE "USDGeomXformableTranslator"
-
-static bool GCollapsePrimsWithoutKind = true;
-static FAutoConsoleVariableRef CVarCollapsePrimsWithoutKind(
-	TEXT("USD.CollapsePrimsWithoutKind"),
-	GCollapsePrimsWithoutKind,
-	TEXT(
-		"If we're collapsing according to kind (i.e. when UsePrimKindsForCollapsing is enabled), this controls how prims should behave if they don't have any authored 'Kind' value. Set this to false, and a prim without kind can't be collapsed by its parent, even if the parent has a collapsible kind."
-	)
-);
 
 static bool GEnableCollision = true;
 static FAutoConsoleVariableRef CVarEnableCollision(
@@ -607,10 +599,11 @@ USceneComponent* FUsdGeomXformableTranslator::CreateComponentsEx(TOptional<TSubc
 		const bool bIsAssociating = Context->Level && Context->Level->bIsAssociatingLevel;
 		const bool bParentIsMovable = Context->ParentComponent && Context->ParentComponent->Mobility == EComponentMobility::Movable;
 		const bool bParentIsStationary = Context->ParentComponent && Context->ParentComponent->Mobility == EComponentMobility::Stationary;
+		const bool bIsCamera = SceneComponent->GetOwner() && SceneComponent->GetOwner()->IsA(ACameraActor::StaticClass());
 
 		// Don't call SetMobility as it would trigger a reregister, queuing unnecessary rhi commands since this is a brand new component
 		// Always have movable Skeletal mesh components or else we get some warnings when building physics assets
-		if (bIsAssociating || bParentIsMovable || SceneComponent->IsA<USkeletalMeshComponent>() || UsdUtils::IsAnimated(Prim))
+		if (bIsAssociating || bParentIsMovable || bIsCamera || SceneComponent->IsA<USkeletalMeshComponent>() || UsdUtils::IsAnimated(Prim))
 		{
 			SceneComponent->Mobility = EComponentMobility::Movable;
 		}
@@ -1043,48 +1036,6 @@ void FUsdGeomXformableTranslator::CreateAlternativeDrawModeAssets(EUsdDrawMode D
 	HandleCardFace(GeomModelAPI.GetModelCardTextureZNegAttr());
 }
 
-namespace UE::UsdXformableTranslatorImpl::Private
-{
-	bool PrimCollapses(const pxr::UsdPrim& Prim, EUsdDefaultKind KindsToCollapse, bool bUsePrimKindsForCollapsing, bool bCanCollapseByDefault)
-	{
-		UsdUtils::ECollapsingPreference Preference = UsdUtils::GetCollapsingPreference(Prim);
-		switch (Preference)
-		{
-			case UsdUtils::ECollapsingPreference::Allow:
-			{
-				return true;
-			}
-			case UsdUtils::ECollapsingPreference::Default:
-			{
-				bool bCanBeCollapsed = bCanCollapseByDefault;
-				if (bUsePrimKindsForCollapsing)
-				{
-					EUsdDefaultKind PrimKind = UsdUtils::GetDefaultKind(Prim);
-
-					// Note that this is false if PrimKind is None
-					const bool bPrimKindCollapses = EnumHasAnyFlags(KindsToCollapse, PrimKind);
-					bCanBeCollapsed = (KindsToCollapse != EUsdDefaultKind::None)
-									  && (bPrimKindCollapses || (PrimKind == EUsdDefaultKind::None && GCollapsePrimsWithoutKind));
-
-					if (!bCanBeCollapsed)
-					{
-						pxr::UsdModelAPI Model{Prim};
-						bCanBeCollapsed = bCanBeCollapsed || Model.IsKind(pxr::TfToken("prop"), pxr::UsdModelAPI::KindValidationNone);
-					}
-				}
-				return bCanBeCollapsed;
-			}
-			case UsdUtils::ECollapsingPreference::Never:	// Fallthrough
-			default:
-			{
-				break;
-			}
-		}
-
-		return false;
-	}
-}	 // namespace UE::UsdXformableTranslatorImpl::Private
-
 bool FUsdGeomXformableTranslator::CollapsesChildren(ECollapsingType CollapsingType) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FUsdGeomXformableTranslator::CollapsesChildren);
@@ -1120,14 +1071,14 @@ bool FUsdGeomXformableTranslator::CollapsesChildren(ECollapsingType CollapsingTy
 	{
 		// If we're not using prim kinds to collapse, we don't want anything to *try collapsing its children* by default
 		const bool bCanCollapseByDefault = false;
-
-		bCollapsesChildren = UE::UsdXformableTranslatorImpl::Private::PrimCollapses(
+		const bool bUseSchemaForCollapsing = true;
+		bCollapsesChildren = UsdUtils::PrimCollapses(
 			Prim,
 			Context->KindsToCollapse,
 			Context->bUsePrimKindsForCollapsing,
+			bUseSchemaForCollapsing,
 			bCanCollapseByDefault
 		);
-
 		if (bCollapsesChildren)
 		{
 			// This indicates whether the subtree *can* be collapsed
@@ -1152,8 +1103,12 @@ bool FUsdGeomXformableTranslator::CanBeCollapsed(ECollapsingType CollapsingType)
 		return false;
 	}
 
-	if (UsdUtils::IsAnimated(UsdPrim) || UsdUtils::PrimHasSchema(UsdPrim, UnrealIdentifiers::LiveLinkAPI) || UsdPrim.IsA<pxr::UsdSkelRoot>()
-		|| (Context->bAllowInterpretingLODs && UsdUtils::DoesPrimContainMeshLODs(UsdPrim)))
+	if (UsdUtils::IsAnimated(UsdPrim) || 
+		UsdUtils::PrimHasSchema(UsdPrim, UnrealIdentifiers::LiveLinkAPI) || 
+		UsdPrim.IsA<pxr::UsdSkelRoot>() || 
+		(Context->bAllowInterpretingLODs && UsdUtils::DoesPrimContainMeshLODs(UsdPrim)) || 
+		UsdUtils::GetAppliedDrawMode(UsdPrim) != EUsdDrawMode::Default
+	)
 	{
 		return false;
 	}
@@ -1161,11 +1116,12 @@ bool FUsdGeomXformableTranslator::CanBeCollapsed(ECollapsingType CollapsingType)
 	// If we're not using prim kinds to collapse, we still want things to *be collapsible* by default (so that they can be controlled with the
 	// collapsing attributes)
 	const bool bCanCollapseByDefault = true;
-
-	return UE::UsdXformableTranslatorImpl::Private::PrimCollapses(
+	const bool bUseSchemaForCollapsing = true;
+	return UsdUtils::PrimCollapses(
 		UsdPrim,
 		Context->KindsToCollapse,
 		Context->bUsePrimKindsForCollapsing,
+		bUseSchemaForCollapsing,
 		bCanCollapseByDefault
 	);
 }

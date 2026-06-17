@@ -23,5 +23,3 @@ public:
 private:
 	TUniquePtr<IDirectLinkUI> DirectLinkUI;
 };
-
-IMPLEMENT_MODULE( FDatasmithExporterUIModule, DatasmithExporterUI );

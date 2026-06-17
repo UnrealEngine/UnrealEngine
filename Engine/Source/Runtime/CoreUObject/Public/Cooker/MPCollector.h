@@ -215,10 +215,10 @@ private:
  * Interface used during cooking to send data collected from save/load on a remote CookWorker
  * to the Director for aggregation into files saves at the end of the cook. 
  */
-class IMPCollector : public FRefCountBase
+class IMPCollector : public FRefCountedObject
 {
 public:
-	virtual ~IMPCollector() {}
+	virtual ~IMPCollector() = default;
 
 	/**
 	 * Return a Guid that identifies the IMPCollector uniquely from all other IMPCollectors. Implement this by
@@ -263,7 +263,7 @@ public:
 class IMPCollectorMessage
 {
 public:
-	virtual ~IMPCollectorMessage() {}
+	virtual ~IMPCollectorMessage() = default;
 
 	/** Marshall the message to a CompactBinaryObject. */
 	virtual void Write(FCbWriter& Writer) const = 0;

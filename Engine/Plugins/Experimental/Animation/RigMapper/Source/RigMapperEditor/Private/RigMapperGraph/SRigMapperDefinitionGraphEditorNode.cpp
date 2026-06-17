@@ -5,20 +5,24 @@
 #include "RigMapperDefinitionEditorGraphNode.h"
 #include "SlateOptMacros.h"
 #include "Components/HorizontalBox.h"
+#include "SGraphPin.h"
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 void SRigMapperDefinitionGraphEditorNode::Construct(const FArguments& InArgs, URigMapperDefinitionEditorGraphNode* InNode)
 {
 	GraphNode = InNode;
-	SetCursor(EMouseCursor::CardinalCross);
-
-	// if (!ContentWidget.IsValid())
-	// {
-	// 	ContentWidget = SNullWidget::NullWidget;
-	// }
-	
+	SetCursor(EMouseCursor::CardinalCross);	
 	UpdateGraphNode();
+}
+
+void SRigMapperDefinitionGraphEditorNode::CreatePinWidgets()
+{
+	for (UEdGraphPin* Pin : GraphNode->Pins)
+	{
+		TSharedPtr<SGraphPin> PinWidget = CreatePinWidget(Pin);
+		AddPin(PinWidget.ToSharedRef());	
+	}
 }
 
 FSlateColor SRigMapperDefinitionGraphEditorNode::GetNodeColor() const
@@ -57,8 +61,6 @@ void SRigMapperDefinitionGraphEditorNode::UpdateGraphNode()
 	RightNodeBox.Reset();
 	LeftNodeBox.Reset();
 
-	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
-
 	this->GetOrAddSlot( ENodeZone::Center )
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
@@ -69,7 +71,7 @@ void SRigMapperDefinitionGraphEditorNode::UpdateGraphNode()
 			.Padding(0)
 			[
 				SNew(SHorizontalBox)
-
+				//.Visibility(EVisibility::HitTestInvisible)
 				+SHorizontalBox::Slot()
 				.AutoWidth()
 				.HAlign(HAlign_Center)
@@ -118,6 +120,60 @@ void SRigMapperDefinitionGraphEditorNode::UpdateGraphNode()
 		];
 
 	CreatePinWidgets();
+}
+
+TSharedPtr<SGraphPin> SRigMapperDefinitionGraphEditorNode::CreatePinWidget(UEdGraphPin* Pin) const
+{
+	// TODO: Create our own NodeFactory create pin widget method.
+	return SNew(SGraphPin, Pin);
+}
+
+void SRigMapperDefinitionGraphEditorNode::AddPin(const TSharedRef<SGraphPin>& PinToAdd)
+{
+	PinToAdd->SetOwner(SharedThis(this));
+	PinToAdd->SetIsEditable(true);
+
+	const UEdGraphPin* PinObj = PinToAdd->GetPinObj();
+	const bool bAdvancedParameter = PinObj && PinObj->bAdvancedView;
+	if (bAdvancedParameter)
+	{
+		PinToAdd->SetVisibility(TAttribute<EVisibility>(PinToAdd, &SGraphPin::IsPinVisibleAsAdvanced));
+	}
+
+	if (PinToAdd->GetDirection() == EEdGraphPinDirection::EGPD_Input)
+	{
+		LeftNodeBox->AddSlot()
+			.AutoHeight()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.FillHeight(1.0f)
+			[
+				SNew(SOverlay)
+				.Visibility(EVisibility::SelfHitTestInvisible)
+				+ SOverlay::Slot()
+				[
+					PinToAdd
+				]
+			];
+		InputPins.Add(PinToAdd);
+	}
+	else // Direction == EEdGraphPinDirection::EGPD_Output
+	{
+		RightNodeBox->AddSlot()
+			.AutoHeight()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.FillHeight(1.0f)
+			[
+				SNew(SOverlay)
+				.Visibility(EVisibility::SelfHitTestInvisible)
+				+ SOverlay::Slot()
+				[
+					PinToAdd
+				]
+			];
+		OutputPins.Add(PinToAdd);
+	}
 }
 
 const FSlateBrush* SRigMapperDefinitionGraphEditorNode::GetShadowBrush(bool bSelected) const

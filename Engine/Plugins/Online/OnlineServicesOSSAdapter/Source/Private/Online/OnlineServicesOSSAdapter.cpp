@@ -19,6 +19,8 @@
 #include "Online/CommerceOSSAdapter.h"
 
 #include "OnlineSubsystem.h"
+#include "Online/OnlineServicesOSSAdapterModule.h"
+#include "Online/OnlineServicesRegistry.h"
 
 namespace UE::Online {
 
@@ -87,7 +89,12 @@ void FOnlineServicesOSSAdapter::RegisterComponents()
 void FOnlineServicesOSSAdapter::Initialize()
 {
 	AccountIdRegistry = static_cast<FOnlineAccountIdRegistryOSSAdapter*>(FOnlineIdRegistryRegistry::Get().GetAccountIdRegistry(ServicesType));
-
+	
+	if (FOnlineServicesOSSAdapterModule* OSSAdapterModule = FModuleManager::GetModulePtr<FOnlineServicesOSSAdapterModule>("OnlineServicesOSSAdapter"))
+	{
+		OSSAdapterModule->RegisterOSSAdapter(StaticCastSharedPtr<FOnlineServicesOSSAdapter>(AsShared().ToSharedPtr()));
+	} 
+	
 	FOnlineServicesCommon::Initialize();
 }
 

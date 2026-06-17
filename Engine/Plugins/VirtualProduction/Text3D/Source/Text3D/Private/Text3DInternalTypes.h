@@ -2,16 +2,12 @@
 
 #pragma once
 
-#include "Containers/Array.h"
-#include "UObject/NameTypes.h"
+#include "Containers/ContainersFwd.h"
+
+class FName;
 
 namespace UE::Text3D::Material
 {
-	static const TArray<FLazyName> SlotNames =
-	{
-		TEXT("Front"),
-		TEXT("Bevel"),
-		TEXT("Extrude"),
-		TEXT("Back")
-	};
-}
+	TConstArrayView<FName> GetSlotNames();
+
+} // UE::Text3D::Material

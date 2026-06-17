@@ -8,6 +8,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "Cooker/CookArtifact.h"
 #include "Cooker/MPCollector.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/Optional.h"
@@ -48,23 +49,14 @@ public:
 	 */
 	~FAssetRegistryGenerator();
 
+	void Initialize();
 	/**
-	 * Initializes manifest generator - creates manifest lists, hooks up delegates.
+	 * Called at the beginning of CookOnTheFly to bootstrap the targetplatform's AssetRegistry by copying it from the
+	 * editor's AssetRegistry.
 	 */
-	void Initialize(bool bInitializeFromExisting);
-	/**
-	 * Used by DLC which does not Clone the entire global AR. Copies data from the global assetregistry
-	 * for all packages present in the previous AssetRegistry
-	 */
-	void CloneGlobalAssetRegistryFilteredByPreviousState(const FAssetRegistryState& PreviousState);
+	void InitializeAssetRegistryForCookOnTheFly(const FAssetRegistrySerializationOptions& DevelopmentSaveOptions);
 
 	const ITargetPlatform* GetTargetPlatform() const { return TargetPlatform; }
-
-	/**
-	 * Whether *this cloned the global the AssetRegistry during its construction.
-	 * If false, package data must be copied during UpdataAssetRegistryData.
-	 */
-	bool HasClonedGlobalAssetRegistry() const { return bClonedGlobalAssetRegistry; }
 
 	/**
 	 * Options when computing the differences between current and previous state.
@@ -141,9 +133,21 @@ public:
 	void ComputePackageDifferences(const FComputeDifferenceOptions& Options, const FAssetRegistryState& PreviousState, 
 		FAssetRegistryDifference& OutDifference);
 
-	/** Computes just the list of packages in the PreviousState that no longer exist in the current state. */
-	void ComputePackageRemovals(const FAssetRegistryState& PreviousState, TArray<FName>& OutRemovedPackages,
+	/** Reads Generator packages and other cooking data from the previous incrementalcook's DevelopmentAssetRegistry. */
+	void ReportGeneratorPackages(const FAssetRegistryState& PreviousState,
 		TMap<FName, FGeneratorPackageInfo>& OutGeneratorPackages, int32& OutNumNeverCookPlaceHolderPackages);
+
+	/**
+	 * Given the list of packages still in the oplog, remove any packages from the AssetRegistryState that are no longer
+	 * in the oplog (they were not referenced in the current session and were pruned for being too old or invalid).
+	 */
+	void RemoveStalePackages(const TMap<FName, UE::Cook::Artifact::FOplogPackageData>& OplogPackages);
+
+	/**
+	 * Add or update data in the generated AssetRegistry for non-package data such as management references from
+	 * PrimaryAssets and /Script PackageDatas.
+	 */
+	void AddGlobalsToCookedAssetRegistry(UCookOnTheFlyServer& COTFS);
 
 	/**
 	 * FinalizeChunkIDs 
@@ -164,7 +168,7 @@ public:
 	 */
 	void FinalizeChunkIDs(const TSet<FName>& CookedPackages, const TSet<FName>& DevelopmentOnlyPackages,
 		UE::Cook::FCookSandbox& InSandboxFile, bool bGenerateStreamingInstallManifest,
-		const TSet<FName>& StartupPackages);
+		const TSet<FName>& StartupPackages, const FAssetRegistrySerializationOptions& DevelopmentSaveOptions);
 
 	/**
 	 * Register a chunk data generator with this generator.
@@ -201,24 +205,25 @@ public:
 	/**
 	 * Deletes temporary manifest directories.
 	 */
-	bool CleanManifestDirectories(UE::Cook::FCookSandbox& InSandboxFile);
+	bool CleanManifestDirectories(UE::Cook::FCookSandbox& InSandboxFile, UCookOnTheFlyServer& COTFS);
 
 	/**
 	 * Saves all generated manifests for each target platform.
 	 * 
-	 * @param InSandboxFile the InSandboxFile used during cook
 	 * @param InOverrideChunkSize the ChunkSize used during chunk division.
 	 *        If greater than 0, this overrides the default chunksize derived from the platform.
 	 * @param InManifestSubDir If non-null, the manifests are written into this subpath
 	 *        of the usual location.
 	 */
-	bool SaveManifests(UE::Cook::FCookSandbox& InSandboxFile, int64 InOverrideChunkSize = 0,
-		const TCHAR* InManifestSubDir = nullptr);
+	bool SaveManifests(UE::Cook::FCookSandbox& InSandboxFile, UCookOnTheFlyServer& COTFS,
+		int64 InOverrideChunkSize = 0, const TCHAR* InManifestSubDir = nullptr);
 
 	/**
 	* Saves generated asset registry data for each platform.
 	*/
-	bool SaveAssetRegistry(const FString& SandboxPath, bool bSerializeDevelopmentAssetRegistry, bool bForceNoFilterAssets, uint64& OutDevelopmentAssetRegistryHash);
+	bool SaveAssetRegistry(const FString& SandboxPath, bool bSerializeDevelopmentAssetRegistry,
+		bool bForceNoFilterAssets, uint64& OutDevelopmentAssetRegistryHash, const TSet<FName>& CookedPackages,
+		const FAssetRegistrySerializationOptions& DevelopmentSaveOptions);
 
 	/** 
 	 * Writes out CookerOpenOrder.log file 
@@ -285,12 +290,6 @@ private:
 	 */
 	bool UpdateAssetPackageFlags(const FName& PackageName, const uint32 PackageFlags);
 
-	/**
-	 * Updates AssetData with previous TagsAndValues, and updates PackageData values with previous PackageData,
-	 * for all packages kept from a previous cook.
-	 */
-	void UpdateKeptPackages();
-
 	static UE::Cook::FAssetRegistryPackageMessage RecordUpdateAssetRegistryData(FName PackageName,
 		const ITargetPlatform* TargetPlatform, UE::Cook::ECookResult CookResult,
 		FSavePackageResultStruct* SavePackageResult,
@@ -307,7 +306,7 @@ private:
 		const FAssetPackageData& CurrentPackageData, const FAssetPackageData& PreviousPackageData);
 	/**
 	 * When copying AssetPackageData from the previous saved development assetregistry into the
-	 * FGeneratorPackageInfo returned from ComputePackageRemovals that are used for incremental cook,
+	 * FGeneratorPackageInfo returned from ComputePackageDifferences that are used for incremental cook,
 	 * we only need a subset of the data; we skip copying the portions we don't need to improve performance.
 	 */
 	static FAssetPackageData CopyAssetPackageDataForIncrementalCook(const FAssetPackageData& Source);
@@ -315,20 +314,6 @@ private:
 	/** State of the asset registry that is being built for this platform */
 	FAssetRegistryState State;
 	
-	struct FIterativelySkippedPackageUpdateData
-	{
-		TArray<FAssetData> AssetDatas;
-		FAssetPackageData PackageData;
-		TArray<FAssetDependency> PackageDependencies;
-		TArray<FAssetDependency> PackageReferencers;
-	};
-	TMap<FName, FIterativelySkippedPackageUpdateData> PreviousPackagesToUpdate;
-	/** List of packages that were successfully cooked */
-	TSet<FName> CookedPackages;
-	/** List of packages that were filtered out from cooking */
-	TSet<FName> DevelopmentOnlyPackages;
-	/** List of packages that were kept from a previous cook */
-	TArray<FName> KeptPackages;
 	/** Map of Package name to Sandbox Paths */
 	typedef TMap<FName, FString> FChunkPackageSet;
 	/** Holds a reference to asset registry */
@@ -343,7 +328,6 @@ private:
 	TSet<FName> PackagesContainingMaps;
 	/** Should the chunks be generated or only asset registry */
 	bool bGenerateChunks;
-	bool bClonedGlobalAssetRegistry;
 	/** Highest chunk id, being used for geneating dependency tree */
 	int32 HighestChunkId;
 	/** Array of Maps with chunks<->packages assignments */
@@ -419,10 +403,8 @@ private:
 	void AddPackageToChunk(FChunkPackageSet& ThisPackageSet, FName InPkgName,
 		const FString& InSandboxFile, int32 PakchunkIndex, UE::Cook::FCookSandbox& SandboxPlatformFile);
 
-	/**
-	 * Returns the path of the chunk manifest directory for the specified platform.
-	 */
-	FString GetChunkManifestDirectoryForPlatform(const FString& Platform, UE::Cook::FCookSandbox& InSandboxFile) const;
+	/** The output path for this generator's platform where chunk manifests are written for use during staging. */
+	FString GetChunkManifestDirectory(UCookOnTheFlyServer& COTFS) const;
 
 	/** Returns the config-driven max size of a chunk for the given platform, or -1 for no limit. */
 	int64 GetMaxChunkSizePerPlatform( const ITargetPlatform* Platform ) const;
@@ -446,7 +428,7 @@ private:
 
 	/** Generates and saves streaming install chunk manifest */
 	bool GenerateStreamingInstallManifest(int64 InOverrideChunkSize, const TCHAR* InManifestSubDir,
-		UE::Cook::FCookSandbox& InSandboxFile);
+		UE::Cook::FCookSandbox& InSandboxFile, UCookOnTheFlyServer& COTFS);
 
 	/** Gather a list of dependencies required by to completely load this package */
 	bool GatherAllPackageDependencies(FName PackageName, TArray<FName>& DependentPackageNames);
@@ -486,7 +468,7 @@ namespace UE::Cook
 class IAssetRegistryReporter
 {
 public:
-	virtual ~IAssetRegistryReporter() {}
+	virtual ~IAssetRegistryReporter() = default;
 
 	virtual void UpdateAssetRegistryData(FName PackageName, const UPackage* Package, UE::Cook::ECookResult CookResult,
 		FSavePackageResultStruct* SavePackageResult,

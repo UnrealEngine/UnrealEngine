@@ -185,7 +185,7 @@ protected:
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 
 	/** Returns true if this material expression has a valid virtual texture object that matches the parameters of this expression. */
-	bool ValidateVirtualTextureParameters(FString& OutError) const;
+	bool ValidateVirtualTextureParameters(FString& OutError, bool& bOutIsVirtualTextureValid) const;
 
 	/** Returns true if this is a valid UMaterialExpressionRuntimeVirtualTextureSampleParameter. */
 	bool IsParameter() const;

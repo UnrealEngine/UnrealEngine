@@ -88,53 +88,6 @@ struct FPreallocationInfo
 	FObjectKey OwningWorldKey;
 };
 
-
-/** Struct that is used by the gameplaycue manager to tie an instanced gameplaycue to the calling gamecode. Usually this is just the target actor, but can also be unique per instigator/sourceobject */
-struct UE_DEPRECATED(5.3, "Look at FGCNotifyActorKey constructor notes for upgrade steps.") FGCNotifyActorKey
-{
-	FGCNotifyActorKey()
-	{
-
-	}
-
-	// This class is deprecated.  It was previously used to index into a map to find an instance of AGameplayCueNotify_Actor which was in use.
-	// Instead, you can find the AGameplayCueNotify_Actor this way:
-	//	1. InTargetActor will be its parent.  So you search InTargetActor->Children for instances of AGameplayCueNotify_Actor.
-	//	2. InCueClass can be inferred from AGameplayCueNotify_Actor->GetClass().
-	//	3. AGameplayCueNotify_Actor has two new fields: CueInstigator (corresponds to InInstigatorActor) and CueSourceObject; (corresponds to InSourceObj).
-	// Refer to UGameplayCueManager::GetInstancedCueActor.
-	FGCNotifyActorKey(AActor* InTargetActor, UClass* InCueClass, AActor* InInstigatorActor=nullptr, const UObject* InSourceObj=nullptr)
-	{
-		TargetActor = FObjectKey(InTargetActor);
-		OptionalInstigatorActor = FObjectKey(InInstigatorActor);
-		OptionalSourceObject = FObjectKey(InSourceObj);
-		CueClass = FObjectKey(InCueClass);
-	}
-
-	
-
-	FObjectKey	TargetActor;
-	FObjectKey	OptionalInstigatorActor;
-	FObjectKey	OptionalSourceObject;
-	FObjectKey	CueClass;
-
-	inline bool operator==(const FGCNotifyActorKey& Other) const
-	{
-		return TargetActor == Other.TargetActor && CueClass == Other.CueClass &&
-				OptionalInstigatorActor == Other.OptionalInstigatorActor && OptionalSourceObject == Other.OptionalSourceObject;
-	}
-};
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-inline uint32 GetTypeHash(const FGCNotifyActorKey& Key)
-{
-	return GetTypeHash(Key.TargetActor)	^
-			GetTypeHash(Key.OptionalInstigatorActor) ^
-			GetTypeHash(Key.OptionalSourceObject) ^
-			GetTypeHash(Key.CueClass);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 /**
  *	FScopedGameplayCueSendContext
  *	Add this around code that sends multiple gameplay cues to allow grouping them into a smalkler number of cues for more efficient networking

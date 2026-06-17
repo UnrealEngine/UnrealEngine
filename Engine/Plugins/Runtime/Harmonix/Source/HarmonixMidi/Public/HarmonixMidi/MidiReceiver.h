@@ -23,7 +23,7 @@ class IMidiReader;
 class IMidiReceiver
 {
 public:
-	virtual ~IMidiReceiver() {}
+	virtual ~IMidiReceiver() = default;
 
 	/** The reader is about to read a new MIDI file. Now is your chance to reset your state. */
 	virtual bool Reset() = 0;

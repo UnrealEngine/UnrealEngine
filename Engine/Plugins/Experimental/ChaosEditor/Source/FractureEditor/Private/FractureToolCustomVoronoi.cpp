@@ -167,13 +167,13 @@ void UFractureToolCustomVoronoi::GenerateLivePattern(const TArray<FFractureToolC
 	}
 	else if (CustomVoronoiSettings->VoronoiPattern == EVoronoiPattern::MeshVertices)
 	{
-		auto HasMesh = [this]() -> bool
+		auto HasMesh = [](AStaticMeshActor* ReferenceMesh) -> bool
 		{
-			if (CustomVoronoiSettings->ReferenceMesh == nullptr)
+			if (ReferenceMesh == nullptr)
 			{
 				return false;
 			}
-			const UStaticMeshComponent* Component = CustomVoronoiSettings->ReferenceMesh->GetStaticMeshComponent();
+			const UStaticMeshComponent* Component = ReferenceMesh->GetStaticMeshComponent();
 			if (Component == nullptr)
 			{
 				return false;
@@ -189,15 +189,16 @@ void UFractureToolCustomVoronoi::GenerateLivePattern(const TArray<FFractureToolC
 			}
 			return true;
 		};
-		if (HasMesh())
+		AStaticMeshActor* ReferenceMesh = CustomVoronoiSettings->ReferenceMesh.Get();
+		if (HasMesh(ReferenceMesh))
 		{
-			FTransform VerticesTransform = CustomVoronoiSettings->ReferenceMesh->GetStaticMeshComponent()->GetComponentTransform();
+			FTransform VerticesTransform = ReferenceMesh->GetStaticMeshComponent()->GetComponentTransform();
 			if (!CustomVoronoiSettings->bStartAtActor)
 			{
 				VerticesTransform.SetLocation(GizmoTransform.GetLocation());
 			}
 
-			FMeshDescription* MeshDescription = CustomVoronoiSettings->ReferenceMesh->GetStaticMeshComponent()->GetStaticMesh()->GetMeshDescription(0);
+			FMeshDescription* MeshDescription = ReferenceMesh->GetStaticMeshComponent()->GetStaticMesh()->GetMeshDescription(0);
 			TVertexAttributesConstRef<FVector3f> VertexPositions = MeshDescription->GetVertexPositions();
 			TArray<FVector3f> Normals; // Per-vertex normals for offsets
 			float NormalOffset = CustomVoronoiSettings->NormalOffset;

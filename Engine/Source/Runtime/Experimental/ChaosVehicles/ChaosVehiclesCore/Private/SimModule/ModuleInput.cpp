@@ -155,15 +155,16 @@ void FModuleInputValue::SetMagnitude(float NewSize)
 		Value.X = NewSize;
 		break;
 	case EModuleInputValueType::MAxis2D:
-		Value = Value.GetSafeNormal2D()* NewSize;
+		Value = Value.GetSafeNormal2D(UE_SMALL_NUMBER,FVector::UnitX()) * NewSize;
 		break;
 	case EModuleInputValueType::MAxis3D:
-		Value = Value.GetSafeNormal()* NewSize;
+		Value = Value.GetSafeNormal(UE_SMALL_NUMBER,FVector::UnitX())* NewSize;
 		break;
 	default:
 		checkf(false, TEXT("Unsupported value type for module input value!"));
 		break;
 	}
+	bHasValue = true;
 }
 
 void FModuleInputValue::Quantize(double& InOutValue, EModuleInputQuantizationType InInputQuantizationType)
@@ -212,15 +213,13 @@ bool FModuleInputValue::SerializeQuantized(double& InOutValue, FArchive& Ar, EMo
 
 FModuleInputValue FModuleInputValue::ReturnQuantized(EModuleInputQuantizationType InInputQuantizationType) const
 {
-	FModuleInputValue OutValue = FModuleInputValue(ValueType, Value);
-
+	FModuleInputValue OutValue = FModuleInputValue(ValueType);
+	OutValue.Set(*this);
 	switch (ValueType)
 	{
-		case EModuleInputValueType::MBoolean:
 		case EModuleInputValueType::MInteger:
-			OutValue = FModuleInputValue(ValueType, ValueInt);
-			break;
-
+		case EModuleInputValueType::MBoolean:
+		break;
 		case EModuleInputValueType::MAxis1D:
 			Quantize(OutValue.Value.X, InInputQuantizationType);
 			break;
@@ -241,7 +240,7 @@ FModuleInputValue FModuleInputValue::ReturnQuantized(EModuleInputQuantizationTyp
 			break;
 	}
 
-	//UE_LOG(LogTemp, Warning, TEXT("Original %f vs Quantized %f"), Value.X, OutValue.Value.X);
+	//UE_LOGF(LogTemp, Warning, "Original %f vs Quantized %f", Value.X, OutValue.Value.X);
 
 	return OutValue;
 }
@@ -254,7 +253,9 @@ void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSucc
 	Ar.SerializeBits(&bIsNonZero, 1);
 	Ar.SerializeBits(&ValueType, 3);
 	Ar.SerializeBits(&bApplyInputDecay, 1);
+	Ar.SerializeBits(&bInverseInputDecay, 1);
 	Ar.SerializeBits(&bClearAfterConsumed, 1);
+	Ar.SerializeBits(&bHasValue, 1);
 
 
 	if (bIsNonZero)
@@ -303,10 +304,12 @@ void FModuleInputValue::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 {
 	bool bIsNonZero = Ar.IsLoading() ? false : IsQuantizedNonZero(InInputQuantizationType);
 	Ar.SerializeBits(&bIsNonZero, 1);
+	Ar.SerializeBits(&bHasValue, 1);
 	if (ChaosModularVehicleCVars::bEnableInputSendingTypeInfo)
 	{
 		Ar.SerializeBits(&ValueType, 3);
 		Ar.SerializeBits(&bApplyInputDecay, 1);
+		Ar.SerializeBits(&bInverseInputDecay, 1);
 		Ar.SerializeBits(&bClearAfterConsumed, 1);
 	}
 
@@ -370,7 +373,9 @@ void FModuleInputValue::DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& 
 		Value = PreviousInputValue.Value;
 		ValueInt = PreviousInputValue.ValueInt;
 		bApplyInputDecay = PreviousInputValue.bApplyInputDecay;
+		bInverseInputDecay = PreviousInputValue.bInverseInputDecay;
 		bClearAfterConsumed = PreviousInputValue.bClearAfterConsumed;
+		bHasValue = PreviousInputValue.bHasValue;
 		return;
 	}
 
@@ -382,6 +387,7 @@ void FModuleInputValue::Set(const FModuleInputValue& In)
 {
 	ValueInt = In.ValueInt;
 	Value = In.Value;
+	bHasValue = In.bHasValue;
 }
 
 void FModuleInputValue::Lerp(const FModuleInputValue& Min, const FModuleInputValue& Max, float Alpha)
@@ -397,6 +403,7 @@ void FModuleInputValue::Lerp(const FModuleInputValue& Min, const FModuleInputVal
 		Value = FMath::Lerp(Min.Value, Max.Value, Alpha);
 		break;
 	}
+	bHasValue = true;
 }
 
 void FModuleInputValue::Merge(const FModuleInputValue& From)
@@ -404,27 +411,25 @@ void FModuleInputValue::Merge(const FModuleInputValue& From)
 	switch (GetValueType())
 	{
 	case EModuleInputValueType::MBoolean:
-		// ensure we capture edges of digital inputs by taking largest absolute value
-		if (FMath::Abs(From.ValueInt) >= FMath::Abs(ValueInt))
-		{
-			ValueInt = From.ValueInt;
-		}
+		// Additive merge: true if either frame had the input active
+		ValueInt |= From.ValueInt;
 		break;
 
 	case EModuleInputValueType::MInteger:
-		ValueInt = From.ValueInt; // use the last known value
+		// *this is the newer/accumulated frame, keep this.ValueInt unchanged
 		break;
 
 	case EModuleInputValueType::MAxis1D:
 	case EModuleInputValueType::MAxis2D:
 	case EModuleInputValueType::MAxis3D:
-		// use the last known value for analog inputs, or should we take the highest value of the pair here also?
-		Value = From.Value;			
+		// Average adjacent frames for analog inputs
+		Value = (Value + From.Value) * 0.5;
 		break;
 	default:
 		checkf(false, TEXT("Unsupported value type for module input value!"));
 		break;
 	}
+	bHasValue = true;
 }
 
 void FModuleInputValue::Combine(const FModuleInputValue& With)
@@ -452,6 +457,42 @@ void FModuleInputValue::Combine(const FModuleInputValue& With)
 		checkf(false, TEXT("Unsupported value type for module input value!"));
 		break;
 	}
+	bHasValue = true;
+}
+
+void FModuleInputValue::Average(const FModuleInputValue& With)
+{
+	if (!bHasValue)
+	{
+		Set(With);
+		return;
+	}
+	switch (GetValueType())
+	{
+	case EModuleInputValueType::MBoolean:
+		// ensure we capture edges of digital inputs by taking largest absolute value
+		if (FMath::Abs(With.ValueInt) >= FMath::Abs(ValueInt))
+		{
+			ValueInt = With.ValueInt;
+		}
+		break;
+
+	case EModuleInputValueType::MInteger:
+		ValueInt += With.ValueInt;
+		ValueInt *= 0.5f;
+		break;
+
+	case EModuleInputValueType::MAxis1D:
+	case EModuleInputValueType::MAxis2D:
+	case EModuleInputValueType::MAxis3D:
+		Value += With.Value;
+		Value *= 0.5f;
+		break;
+	default:
+		checkf(false, TEXT("Unsupported value type for module input value!"));
+		break;
+	}
+	bHasValue = true;
 }
 
 void FModuleInputValue::Decay(const float DecayAmount)
@@ -460,6 +501,9 @@ void FModuleInputValue::Decay(const float DecayAmount)
 	{
 		return;
 	}
+
+	/** Set the multiplier that that applies the decay amount, decay is passed in as for example 0.1 to decay 10 */
+	const float DecayMultiplier = bInverseInputDecay ? DecayAmount : (1.0f - DecayAmount);
 
 	switch (GetValueType())
 	{
@@ -473,7 +517,7 @@ void FModuleInputValue::Decay(const float DecayAmount)
 	case EModuleInputValueType::MAxis2D:
 	case EModuleInputValueType::MAxis3D:
 		// Reduce input value by DecayAmount
-		Value = (1.0f - DecayAmount) * Value;
+		Value *= DecayMultiplier;
 		break;
 	default:
 		checkf(false, TEXT("Unsupported value type for module input value!"));
@@ -569,6 +613,7 @@ void FModuleInputContainer::Initialize(TArray<FModuleInputSetup>& SetupData, FIn
 	{
 		int Index = AddInput(Setup.Type);
 		InputValues[Index].SetApplyInputDecay(Setup.bApplyInputDecay);
+		InputValues[Index].SetInverseInputDecay(Setup.bInverseInputDecay);
 		InputValues[Index].SetClearAfterConsumed(Setup.bClearAfterConsumed);
 		NameMapOut.Add(Setup.Name, Index);
 	}
@@ -600,23 +645,12 @@ void FModuleInputContainer::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOut
 	{
 		InputValues[I].Serialize(Ar, Map, bOutSuccess, InInputQuantizationType);
 	}
-
 	return;
 }
 
 int FModuleInputContainer::AddInput(EModuleInputValueType Type)
 {
-	switch(Type)
-	{
-		case EModuleInputValueType::MBoolean:
-		case EModuleInputValueType::MInteger:
-			InputValues.Add(FModuleInputValue(Type, 0));
-		break;
-
-		default:
-			InputValues.Add(FModuleInputValue(Type, FVector::ZeroVector));
-		break;
-	}
+	InputValues.Add(FModuleInputValue(Type));
 	return InputValues.Num() - 1;
 }
 
@@ -680,7 +714,7 @@ void FInputInterface::SetValue(const FName& InName, const FModuleInputValue& InV
 		}
 		else
 		{
-			UE_LOG(LogModularInput, Warning, TEXT("Trying to set the value of an undefined control input %s"), *InName.ToString());
+			UE_LOGF(LogModularInput, Warning, "Trying to set the value of an undefined control input %ls", *InName.ToString());
 		}
 	}
 }
@@ -695,7 +729,22 @@ void FInputInterface::CombineValue(const FName& InName, const FModuleInputValue&
 		}
 		else
 		{
-			UE_LOG(LogModularInput, Warning, TEXT("Trying to set the value of an undefined control input %s"), *InName.ToString());
+			UE_LOGF(LogModularInput, Warning, "Trying to set the value of an undefined control input %ls", *InName.ToString());
+		}
+	}
+}
+
+void FInputInterface::AverageValue(const FName& InName, const FModuleInputValue& InValue)
+{
+	if (ValueContainer.GetNumInputs() > 0)
+	{
+		if (const int* Index = NameMap.Find(InName))
+		{
+			ValueContainer.AverageValueAtIndex(*Index, InValue, InputQuantizationType);
+		}
+		else
+		{
+			UE_LOGF(LogModularInput, Warning, "Trying to set the value of an undefined control input %ls", *InName.ToString());
 		}
 	}
 }
@@ -710,7 +759,7 @@ void FInputInterface::MergeValue(const FName& InName, const FModuleInputValue& I
 		}
 		else
 		{
-			UE_LOG(LogModularInput, Warning, TEXT("Trying to set the value of an undefined control input %s"), *InName.ToString());
+			UE_LOGF(LogModularInput, Warning, "Trying to set the value of an undefined control input %ls", *InName.ToString());
 		}
 	}
 }
@@ -726,11 +775,11 @@ FModuleInputValue FInputInterface::GetValue(const FName& InName) const
 		}
 		else
 		{
-			UE_LOG(LogModularInput, Warning, TEXT("Trying to get the value of an undefined control input %s"), *InName.ToString());
+			UE_LOGF(LogModularInput, Warning, "Trying to get the value of an undefined control input %ls", *InName.ToString());
 		}
 	}
 
-	return FModuleInputValue(EModuleInputValueType::MBoolean, FVector::ZeroVector);
+	return FModuleInputValue(false);
 }
 
 EModuleInputValueType FInputInterface::GetValueType(const FName& InName) const
@@ -743,7 +792,7 @@ EModuleInputValueType FInputInterface::GetValueType(const FName& InName) const
 		}
 		else
 		{
-			UE_LOG(LogModularInput, Warning, TEXT("Trying to get the value type of an undefined control input %s"), *InName.ToString());
+			UE_LOGF(LogModularInput, Warning, "Trying to get the value type of an undefined control input %ls", *InName.ToString());
 		}
 	}
 

@@ -4,8 +4,10 @@
 
 #include "Cloner/CEClonerComponent.h"
 #include "Cloner/Logs/CEClonerLogs.h"
+#include "DataInterface/NiagaraDataInterfaceArrayMesh.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
+#include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Settings/CEClonerEffectorSettings.h"
 #include "UObject/ConstructorHelpers.h"
@@ -143,21 +145,19 @@ int32 UCEClonerMeshRendererExtension::GetClonerMeshesMaterialCount() const
 {
 	int32 MaterialCount = 0;
 
-	UCEClonerLayoutBase* LayoutSystem = GetClonerLayout();
-
-	if (!IsValid(LayoutSystem))
+	UCEClonerComponent* const ClonerComponent = GetClonerComponent();
+	if (!ClonerComponent)
 	{
 		return MaterialCount;
 	}
 
-	UNiagaraMeshRendererProperties* MeshRenderer = LayoutSystem->GetMeshRenderer();
-
-	if (!IsValid(MeshRenderer))
+	const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UE::ClonerEffector::FindMeshArrayDataInterface(ClonerComponent);
+	if (!MeshArrayDI)
 	{
 		return MaterialCount;
 	}
 
-	for (const FNiagaraMeshRendererMeshProperties& MeshProperties : MeshRenderer->Meshes)
+	for (const FNiagaraMeshRendererMeshPropertiesBase& MeshProperties : MeshArrayDI->MeshData)
 	{
 		if (!MeshProperties.Mesh)
 		{
@@ -203,7 +203,7 @@ void UCEClonerMeshRendererExtension::OnOverrideMaterialOptionsChanged()
 
 	if (IsValid(OverrideMaterial) && !IsMaterialUsageFlagSet(OverrideMaterial))
 	{
-		UE_LOG(LogCECloner, Warning, TEXT("%s : The override material (%s) you wish to use does not have the required usage flag (bUsedWithNiagaraMeshParticles) to work with the cloner, enable the flag on the material and save the asset"), *GetClonerComponent()->GetOwner()->GetActorNameOrLabel(), *OverrideMaterial->GetMaterial()->GetPathName());
+		UE_LOGF(LogCECloner, Warning, "%ls : The override material (%ls) you wish to use does not have the required usage flag (bUsedWithNiagaraMeshParticles) to work with the cloner, enable the flag on the material and save the asset", *GetClonerComponent()->GetOwner()->GetActorNameOrLabel(), *OverrideMaterial->GetMaterial()->GetPathName());
 
 #if WITH_EDITOR
 		ShowWarning(FText::Format(GetMaterialWarningText(), 1));
@@ -218,54 +218,77 @@ void UCEClonerMeshRendererExtension::OnOverrideMaterialOptionsChanged()
 	}
 }
 
-void UCEClonerMeshRendererExtension::OnClonerMeshesUpdated()
+bool UCEClonerMeshRendererExtension::OnUpdateClonerMeshes(TArray<FNiagaraMeshRendererMeshPropertiesBase>& InOutMeshes)
 {
-	Super::OnClonerMeshesUpdated();
+	Super::OnUpdateClonerMeshes(InOutMeshes);
 
-	UCEClonerComponent* ClonerComponent = GetClonerComponent();
-
-	if (!IsValid(ClonerComponent))
+	UCEClonerComponent* const ClonerComponent = GetClonerComponent();
+	if (!ClonerComponent)
 	{
-		return;
+		return false;
 	}
 
-	const UCEClonerLayoutBase* Layout = GetClonerLayout();
-
-	if (!IsValid(Layout))
+	UCEClonerLayoutBase* const Layout = GetClonerLayout();
+	if (!Layout)
 	{
-		return;
+		return false;
 	}
 
-	UNiagaraMeshRendererProperties* MeshRenderer = Layout->GetMeshRenderer();
-
-	if (!IsValid(MeshRenderer))
+	UNiagaraMeshRendererProperties* const MeshRenderer = Layout->GetMeshRenderer();
+	if (!MeshRenderer)
 	{
-		return;
+		return false;
 	}
 
+	// Clear the meshes as the mesh array DI is going to be used. This should be always empty for new systems, but old systems could have lingering meshes here.
+	MeshRenderer->Meshes.Empty();
 	MeshRenderer->FacingMode = MeshFacingMode;
 	MeshRenderer->bCastShadows = bMeshCastShadows;
 	MeshRenderer->SortMode = bSortTranslucentParticles ? ENiagaraSortMode::ViewDepth : ENiagaraSortMode::None;
+
+	bool bMeshDataChanged = false;
 
 	// Use default meshes if nothing is attached
 	if (ClonerComponent->GetAttachmentCount() == 0)
 	{
 		const TArray<TObjectPtr<UStaticMesh>>& NewDefaultMeshes = GetDefaultMeshes();
-		MeshRenderer->Meshes.SetNum(NewDefaultMeshes.Num());
+
+		bMeshDataChanged = InOutMeshes.Num() != NewDefaultMeshes.Num();
+		InOutMeshes.SetNum(NewDefaultMeshes.Num());
 
 		for (int32 MeshIndex = 0; MeshIndex < NewDefaultMeshes.Num(); MeshIndex++)
 		{
 			UStaticMesh* DefaultMesh = NewDefaultMeshes[MeshIndex].Get();
-			FNiagaraMeshRendererMeshProperties& MeshProperties = MeshRenderer->Meshes[MeshIndex];
-			MeshProperties.Mesh = DefaultMesh && DefaultMesh->GetNumTriangles(0) > 0 ? DefaultMesh : nullptr;
+			if (DefaultMesh && DefaultMesh->GetNumTriangles(0) <= 0)
+			{
+				DefaultMesh = nullptr;
+			}
+
+			FNiagaraMeshRendererMeshPropertiesBase& MeshProperties = InOutMeshes[MeshIndex];
+
+			bMeshDataChanged = bMeshDataChanged
+				|| MeshProperties.Mesh != DefaultMesh 
+				|| !MeshProperties.Scale.Equals(ClonerComponent->GetGlobalScale()) 
+				|| !MeshProperties.Rotation.Equals(ClonerComponent->GetGlobalRotation());
+
+			MeshProperties.Mesh = DefaultMesh;
 			MeshProperties.Scale = ClonerComponent->GetGlobalScale();
 			MeshProperties.Rotation = ClonerComponent->GetGlobalRotation();
 		}
 	}
 
 	// Set material override
-	MeshRenderer->bOverrideMaterials = bUseOverrideMaterial || bVisualizeEffectors;
-	MeshRenderer->OverrideMaterials = GetOverrideMeshesMaterials();
+	TArray<FNiagaraMeshMaterialOverride> OverrideMaterials = GetOverrideMeshesMaterials();
+	const bool bOverrideMaterials = bUseOverrideMaterial || bVisualizeEffectors;
+
+	bMeshDataChanged = bMeshDataChanged 
+		|| MeshRenderer->bOverrideMaterials != bOverrideMaterials
+		|| MeshRenderer->OverrideMaterials != OverrideMaterials;
+
+	MeshRenderer->bOverrideMaterials = bOverrideMaterials;
+	MeshRenderer->OverrideMaterials = MoveTemp(OverrideMaterials);
+
+	return bMeshDataChanged;
 }
 
 #if WITH_EDITOR

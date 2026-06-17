@@ -26,24 +26,22 @@ void FMaterialIRModule::Empty()
 	FunctionHLSLs.Empty();
 	ParameterCollections.Empty();
 	EnvironmentDefines.Empty();
-	UserStrings.Empty();
+	IntegerEnvironmentDefines.Empty();
+	InternedStrings.Empty();
 	ParameterIdToData.Empty();
 	ParameterInfoToId.Empty();
 	Statistics = {};
-	MIR::ZeroArray(TArrayView<MIR::FValue*>{ PropertyValues, MP_MAX });
+	MIR::ZeroArray(TArrayView<MIR::FValue*>{ PropertyValues, UE_ARRAY_COUNT(PropertyValues) });
 	EntryPoints.Empty();
 	Values.Empty();
 	CompilationOutput = {};
+	CustomOutputs.Empty();
+	CustomOutputGroups.Empty();
+	SubstrateData = {};
 	Allocator.Flush();
-
-	// Initialize statistics used external input usage mask.
-	for (int i = 0; i < MIR::NumStages; ++i)
-	{
-		Statistics.ExternalInputUsedMask[i].Init(false, (int)MIR::EExternalInput::Count);
-	}
 }
 
-int32 FMaterialIRModule::AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputs)
+int32 FMaterialIRModule::AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputsHint)
 {
 	uint32 Index = EntryPoints.Num();
 
@@ -51,16 +49,30 @@ int32 FMaterialIRModule::AddEntryPoint(FStringView Name, MIR::EStage Stage, int3
 		.Name = InternString(Name),
 		.Stage = Stage,
 		.RootBlock = {},
-		.Outputs = AllocateArray<MIR::FValue*>(NumOutputs),
 	});
 
-	MIR::ZeroArray(EntryPoints.Last().Outputs);
+	EntryPoints.Last().Outputs.Reserve(NumOutputsHint);
 
 	return Index;
 }
 
+void FMaterialIRModule::BeginCustomOutputGroup(FStringView Name, int32 NumOutputs)
+{
+	CustomOutputGroups.Push(FCustomOutputGroup{ Name, NumOutputs, CustomOutputs.Num() });
+}
+
 FStringView FMaterialIRModule::InternString(FStringView InString)
 {
+	// Precompute the hash first, to be used in both finding and inserting the string into the set of interned strings
+	uint32 KeyHash = GetTypeHash(InString);
+
+	// Look for the string in the set of interned strings first, and return existing if found.
+	const FStringView* ExistingString = InternedStrings.FindByHash(KeyHash, InString);
+	if (ExistingString)
+	{
+		return *ExistingString;
+	}
+
 	// Allocate the buffer to contain the string
 	FStringView::ElementType* String = (FStringView::ElementType*)Allocator.PushBytes(InString.NumBytes() + sizeof(FStringView::ElementType), alignof(FStringView::ElementType));
 
@@ -70,12 +82,18 @@ FStringView FMaterialIRModule::InternString(FStringView InString)
 	// Mark the null-character at the end
 	String[InString.Len()] = 0;
 
-	return { String, InString.Len() };
+	// Make the view
+	FStringView View = { String, InString.Len() };
+
+	// Add the new string into the set of interned strings so future fetches of this string will result in the same unique string
+	InternedStrings.AddByHash(KeyHash, View);
+
+	return View;
 }
 
-void FMaterialIRModule::AddError(UMaterialExpression* Expression, FString Message)
+void FMaterialIRModule::AddError(UMaterialExpression* Source, FString Message)
 {
-	Errors.Push({ Expression, MoveTemp(Message) });
+	Errors.Push({ Source, MoveTemp(Message) });
 }
 
 int32 FMaterialIRModule::FindOrAddParameterCollection(UMaterialParameterCollection* ParameterCollection)
@@ -98,6 +116,11 @@ int32 FMaterialIRModule::FindOrAddParameterCollection(UMaterialParameterCollecti
 	return CollectionIndex;
 }
 
+void FMaterialIRModule::AddFunctionHLSL(const MIR::FFunctionHLSL* Function)
+{
+	FunctionHLSLs.Add(Function);
+}
+
 void FMaterialIRModule::AddShadingModel(EMaterialShadingModel InShadingModel)
 {
 	ShadingModelsFromCompilation.AddShadingModel(InShadingModel);
@@ -107,5 +130,6 @@ bool FMaterialIRModule::IsMaterialPropertyUsed(EMaterialProperty InProperty) con
 {
 	return PropertyValues[InProperty] && !PropertyValues[InProperty]->EqualsConstant(FMaterialAttributeDefinitionMap::GetDefaultValue(InProperty));
 }
+
 
 #endif // #if WITH_EDITOR

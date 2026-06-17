@@ -144,6 +144,7 @@ private:
 		bool bSendUserData = false;  // Never send user data unless specifically asked to
 		bool bSendHardwareData = false; // Never send hardware data unless specifically asked to4
 		bool bSendOSData = false; // Never send operating system data unless specifically asked to
+		bool bSendSessionContext = true; // Send the session context data with every event
 	};
 	
 	FCriticalSection						CriticalSection;
@@ -152,13 +153,14 @@ private:
 	OnRecordEventCallback					RecordEventCallback;
 	FGuid									SessionGUID;
 	FConfig									Config;
+	FDateTime								SessionStartTime;
 	FOnStartSession							OnStartSession;
 	FOnEndSession							OnEndSession;
 	FOnRecordEvent							OnRecordEvent;
 };
 
 // Useful macros for scoped sessions and spans
-#define STUDIO_TELEMETRY_SESSION_SCOPE FStudioTelemetry::FSessionScope PREPROCESSOR_JOIN(FSessionScope, __LINE__);
-#define STUDIO_TELEMETRY_SPAN_SCOPE(Name) FStudioTelemetry::FSpanScope PREPROCESSOR_JOIN(FSpanScope, __LINE__)(TEXT(#Name));
+#define STUDIO_TELEMETRY_SESSION_SCOPE FStudioTelemetry::FSessionScope UE_JOIN(FSessionScope, __LINE__);
+#define STUDIO_TELEMETRY_SPAN_SCOPE(Name) FStudioTelemetry::FSpanScope UE_JOIN(FSpanScope, __LINE__)(TEXT(#Name));
 #define STUDIO_TELEMETRY_START_SPAN(Name) if (FStudioTelemetry::Get().IsAvailable()) { FStudioTelemetry::Get().StartSpan(TEXT(#Name));}
 #define STUDIO_TELEMETRY_END_SPAN(Name) if (FStudioTelemetry::Get().IsAvailable()) { FStudioTelemetry::Get().EndSpan(TEXT(#Name));}

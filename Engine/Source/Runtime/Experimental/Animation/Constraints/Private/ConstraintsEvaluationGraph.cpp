@@ -9,12 +9,6 @@
 
 namespace ConstraintsEvaluationGraph
 {
-
-static bool	bUseEvaluationGraph = true;
-static FAutoConsoleVariableRef CVarUseEvaluationGraph(
-	TEXT("Constraints.UseEvaluationGraph"),
-	bUseEvaluationGraph,
-	TEXT("Use Evaluation Graph to update constraints when manipulating.") );
 	
 static bool	bDebugGraph = false;
 static FAutoConsoleVariableRef CVarDebugEvaluationGraph(
@@ -22,11 +16,6 @@ static FAutoConsoleVariableRef CVarDebugEvaluationGraph(
 	bDebugGraph,
 	TEXT("Print debug info about constraints evaluation graph.") );
 	
-}
-
-bool FConstraintsEvaluationGraph::UseEvaluationGraph()
-{
-	return ConstraintsEvaluationGraph::bUseEvaluationGraph;
 }
 
 FConstraintNode& FConstraintsEvaluationGraph::GetNode(const TWeakObjectPtr<UTickableConstraint>& InConstraint)
@@ -74,11 +63,12 @@ void FConstraintsEvaluationGraph::FlushPendingEvaluations()
 	
 	if (ConstraintsEvaluationGraph::bDebugGraph)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Flush Constraints Evaluation Graph"));
+		UE_LOGF(LogTemp, Warning, "Flush Constraints Evaluation Graph");
 	}
 
 	State = Flushing;
-	
+
+	TGuardValue<FSequentialConstraintsEvaluator> SequentialEvaluatorGuard(SequentialEvaluator, nullptr);
 	for (FConstraintNode& Node: Nodes)
 	{
 		if (Node.bMarkedForEvaluation)
@@ -99,6 +89,7 @@ void FConstraintsEvaluationGraph::FlushPendingEvaluations()
 void FConstraintsEvaluationGraph::Rebuild()
 {
 	Nodes.Empty();
+	SequentialEvaluator = FSequentialConstraintsEvaluator(nullptr);
 	
 	if (!ensure(ConstraintsInWorld.World.Get()))
 	{
@@ -160,24 +151,6 @@ bool FConstraintsEvaluationGraph::IsPendingEvaluation() const
 	return State == PendingEvaluation;
 }
 
-void FConstraintsEvaluationGraph::Evaluate(const TWeakObjectPtr<UTickableConstraint>& InConstraint)
-{
-	if (State == InvalidData)
-	{
-		Rebuild();
-	}
-
-	if (Nodes.IsEmpty())
-	{
-		return;
-	}
-	
-	if (FConstraintNode* Node = FindNode(InConstraint))
-	{
-		Evaluate(Node);
-	}
-}
-
 void FConstraintsEvaluationGraph::Evaluate(FConstraintNode* InNode)
 {
 	const TArray<TWeakObjectPtr<UTickableConstraint>>& Constraints = ConstraintsInWorld.Constraints;
@@ -199,10 +172,16 @@ void FConstraintsEvaluationGraph::Evaluate(FConstraintNode* InNode)
 	
 	// evaluate
 	TGuardValue<bool> ReentrantGuard(InNode->bEvaluating, true);
-	
-	if (Constraint->IsFullyActive() && InNode->ConstraintTick->IsTickFunctionRegistered() && InNode->ConstraintTick->IsTickFunctionEnabled())
+	if (UE::Anim::Constraints::UseFastEvaluation())
 	{
-		Constraint->Evaluate(TransformableHandleUtils::SkipTicking());
+		SequentialEvaluator.DoEvaluate(Constraint.Get(), InNode->ConstraintTick);
+	}
+	else 
+	{
+		if (Constraint->IsFullyActive() && InNode->ConstraintTick->IsTickFunctionRegistered() && InNode->ConstraintTick->IsTickFunctionEnabled())
+		{
+			Constraint->Evaluate(TransformableHandleUtils::SkipTicking());
+		}
 	}
 	InNode->bMarkedForEvaluation = false;
 
@@ -220,6 +199,7 @@ void FConstraintsEvaluationGraph::InvalidateData()
 {
 	State = InvalidData;
 	Nodes.Empty();
+	SequentialEvaluator = FSequentialConstraintsEvaluator(nullptr);
 }
 
 void FConstraintsEvaluationGraph::MarkForEvaluation(const TWeakObjectPtr<UTickableConstraint>& InConstraint)
@@ -249,7 +229,7 @@ void FConstraintsEvaluationGraph::MarkForEvaluation(const TWeakObjectPtr<UTickab
 
 		if (ConstraintsEvaluationGraph::bDebugGraph)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Mark %s For Evaluation"), *GetConstraintLabel(InConstraint));
+			UE_LOGF(LogTemp, Warning, "Mark %ls For Evaluation", *GetConstraintLabel(InConstraint));
 		}
 		
 		Node->bMarkedForEvaluation = true;
@@ -278,28 +258,28 @@ void FConstraintsEvaluationGraph::Dump() const
 	};
 	
 	const TArray<TWeakObjectPtr<UTickableConstraint>>& Constraints = ConstraintsInWorld.Constraints;
-	UE_LOG(LogTemp, Warning, TEXT("Nb Constraints = %d"), Constraints.Num());
+	UE_LOGF(LogTemp, Warning, "Nb Constraints = %d", Constraints.Num());
 	for (int32 ConstraintIndex = 0; ConstraintIndex < Constraints.Num(); ConstraintIndex++)
 	{
 		if (Constraints[ConstraintIndex].IsValid())
 		{
-			UE_LOG(LogTemp, Warning, TEXT("\tConstraint[%d] = %s"), ConstraintIndex, *GetConstraintLabel(Constraints[ConstraintIndex]));
+			UE_LOGF(LogTemp, Warning, "\tConstraint[%d] = %ls", ConstraintIndex, *GetConstraintLabel(Constraints[ConstraintIndex]));
 		}
 	}
 
-	UE_LOG(LogTemp, Warning, TEXT("Nb Nodes = %d"), Nodes.Num());
+	UE_LOGF(LogTemp, Warning, "Nb Nodes = %d", Nodes.Num());
 	for (int32 NodeIndex = 0; NodeIndex < Nodes.Num(); NodeIndex++)
 	{
 		const FConstraintNode& Node = Nodes[NodeIndex];
 		ensure(Constraints.IsValidIndex(Node.ConstraintIndex));
 		ensure(Node.NodeIndex == NodeIndex);
-		UE_LOG(LogTemp, Warning, TEXT("\tNode[%d] = %s [%d]"), NodeIndex, *GetConstraintLabel(Constraints[Node.ConstraintIndex]), Node.ConstraintIndex);
+		UE_LOGF(LogTemp, Warning, "\tNode[%d] = %ls [%d]", NodeIndex, *GetConstraintLabel(Constraints[Node.ConstraintIndex]), Node.ConstraintIndex);
 		for (const uint32 ChildIndex: Node.Children)
 		{
 			if (ensure(Nodes.IsValidIndex(ChildIndex)))
 			{
 				const FConstraintNode& ChildNode = Nodes[ChildIndex];
-				UE_LOG(LogTemp, Warning, TEXT("\t\tChild[%d] = %s [%d]"), ChildIndex, *GetConstraintLabel(Constraints[ChildNode.ConstraintIndex]), ChildNode.ConstraintIndex);
+				UE_LOGF(LogTemp, Warning, "\t\tChild[%d] = %ls [%d]", ChildIndex, *GetConstraintLabel(Constraints[ChildNode.ConstraintIndex]), ChildNode.ConstraintIndex);
 			}
 		}
 	}
@@ -456,7 +436,7 @@ private:
 			{
 				if (ConstraintsEvaluationGraph::bDebugGraph)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("No need to re-index constraints."));
+					UE_LOGF(LogTemp, Warning, "No need to re-index constraints.");
 				}
 				return;
 			}
@@ -524,7 +504,7 @@ private:
 			{
 				if (ConstraintsEvaluationGraph::bDebugGraph)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("No need to re-index constraints."));
+					UE_LOGF(LogTemp, Warning, "No need to re-index constraints.");
 				}
 				return;
 			}

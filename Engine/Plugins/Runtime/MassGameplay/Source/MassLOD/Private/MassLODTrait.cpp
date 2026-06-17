@@ -61,7 +61,7 @@ namespace UE::Mass::Private
 						}
 					}
 
-					UE_LOG(LogMassLOD, Error, TEXT("Using %s trait while the required processor %s%s is not enabled by default")
+					UE_LOGF(LogMassLOD, Error, "Using %ls trait while the required processor %ls%ls is not enabled by default"
 						, *Trait->GetName(), *GetNameSafe(LODCollectorProcessor->GetClass()), SubclassesStringBuilder.ToString());
 				}
 			}

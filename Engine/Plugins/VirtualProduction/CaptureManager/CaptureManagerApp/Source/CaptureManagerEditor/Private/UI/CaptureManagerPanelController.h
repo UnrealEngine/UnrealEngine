@@ -9,6 +9,8 @@
 #include "IngestManagement/IngestJobProcessor.h"
 #include "CaptureManagerUnrealEndpointManager.h"
 
+#include "UpdateTakeListManager.h"
+
 #include "LiveLinkDeviceSubsystem.h"
 #include "LiveLinkDevice.h"
 #include "LiveLinkDeviceCapability_Connection.h"
@@ -55,8 +57,11 @@ public:
 	TObjectPtr<ULiveLinkDevice> GetCaptureDevice(FGuid InDeviceId) const;
 	TArray<TObjectPtr<ULiveLinkDevice>> GetCaptureDevices() const;
 
+	TSharedRef<FUpdateTakeListManager> GetUpdateTakeListManager() const;
+
 private:
 
+	void OnDeviceSelectionChanged(ULiveLinkDevice* InDevice);
 	void OnDeviceAdded(FGuid InDeviceId, ULiveLinkDevice* InDevice);
 	void OnDeviceRemoved(FGuid InDeviceId, ULiveLinkDevice* InDevice);
 	void OnReachableEvent(ELiveLinkDeviceConnectionStatus InStatus, FGuid InDeviceId);
@@ -82,4 +87,7 @@ private:
 	TSharedPtr<UE::CaptureManager::SIngestJobProcessor> IngestJobProcessorWidget;
 	TSharedPtr<IDetailsView> IngestJobDetailsView;
 	FDelegateHandle FinishedChangingPropertiesHandle;
+	FDelegateHandle DeviceSelectionChangedHandle;
+
+	TSharedPtr<FUpdateTakeListManager> UpdateTakeListManager;
 };

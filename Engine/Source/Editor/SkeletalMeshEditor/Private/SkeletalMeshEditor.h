@@ -136,7 +136,10 @@ public:
 	virtual FSimpleMulticastDelegate& OnPreSaveAssetAs() override;
 	virtual TSharedPtr<FUICommandInfo> GetResetBoneTransformsCommand() override;
 	virtual TSharedPtr<FUICommandInfo> GetResetAllBonesTransformsCommand() override;
-
+	
+protected:
+	void OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source) override;
+	
 private:
 	void HandleObjectSelected(UObject* InObject);
 	
@@ -160,6 +163,11 @@ private:
 
 	void HandleReimportAllMesh(const FReimportParameters ReimportParameters);
 	void HandleReimportAllMeshInternal(const FReimportParameters& ReimportParameters);
+
+	// Refreshes the skeleton tree when our edited mesh is re-imported outside of this editor's
+	// own re-import button (Content Browser, scripted, drag-drop, etc.). The in-editor button
+	// has its own refresh path inside HandleReimportMeshInternal's OnDone callback.
+	void HandlePostReimport(UObject* InObject, bool bSuccess);
 
 	void HandleOnPreviewSceneSettingsCustomized(IDetailLayoutBuilder& DetailBuilder);
 

@@ -14,10 +14,7 @@
 THIRD_PARTY_INCLUDES_START
 #ifdef USE_TECHSOFT_SDK
 #pragma push_macro("TEXT")
-#pragma warning(push)
-#pragma warning(disable:4191) // unsafe sprintf
 #include "A3DSDKIncludes.h"
-#pragma warning(pop)
 #pragma pop_macro("TEXT")
 #endif
 THIRD_PARTY_INCLUDES_END

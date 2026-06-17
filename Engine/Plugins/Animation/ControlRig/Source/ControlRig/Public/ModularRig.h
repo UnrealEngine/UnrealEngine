@@ -3,7 +3,7 @@
 #pragma once
 #include "ControlRig.h"
 #include "ModularRigModel.h"
-#include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "ModularRig.generated.h"
 
 #define UE_API CONTROLRIG_API
@@ -19,9 +19,6 @@ public:
 		, ModuleName(NAME_None)
 	{}
 
-	UE_DEPRECATED(5.6, "Please use FModuleInstanceHandle(const UModularRig* InModularRig, const FName& InModuleName)")
-	UE_API FModuleInstanceHandle(const UModularRig* InModularRig, const FString& InPath);
-	
 	UE_API FModuleInstanceHandle(const UModularRig* InModularRig, const FName& InModuleName);
 	UE_API FModuleInstanceHandle(const UModularRig* InModularRig, const FRigModuleInstance* InElement);
 
@@ -67,7 +64,10 @@ public:
 	FName Name;
 
 	UPROPERTY()
-	TSubclassOf<UControlRig> RigClass;
+	TSubclassOf<UControlRig> RigClass_DEPRECATED;
+	
+	UPROPERTY()
+	FControlRigAssetStrongReference RigAssetReference;
 
 private:
 
@@ -103,6 +103,16 @@ public:
 	UE_API FString GetModulePrefix() const;
 	UE_API FString GetModulePath_Deprecated() const;
 	UE_API bool HasChildModule(const FName& InModuleName, bool bRecursive = true) const;
+	UE_API void PostSerialize(const FArchive& Ar); 
+};
+
+template<>
+struct TStructOpsTypeTraits<FRigModuleInstance> : public TStructOpsTypeTraitsBase2<FRigModuleInstance>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
 };
 
 USTRUCT(BlueprintType)
@@ -154,7 +164,7 @@ struct FRigModuleExecutionQueue
 };
 
 /** Runs logic for mapping input data to transforms (the "Rig") */
-UCLASS(MinimalAPI, Blueprintable, Abstract, editinlinenew)
+UCLASS(MinimalAPI, Blueprintable, editinlinenew)
 class UModularRig : public UControlRig
 {
 	GENERATED_UCLASS_BODY()
@@ -193,9 +203,6 @@ public:
 
 	// Returns the settings of the modular rig
 	UE_API const FModularRigSettings& GetModularRigSettings() const;
-
-	UPROPERTY()
-	FModularRigModel ModularRigModel;
 
 	UPROPERTY()
 	TArray<FRigModuleExecutionElement> ExecutionQueue;
@@ -337,11 +344,15 @@ public:
 		}
 		return FModuleInstanceHandle();
 	}
+	
+protected:
+
+	CONTROLRIG_API virtual void GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context) override;
 
 private:
 
 	/** Adds a module to the rig*/
-	UE_API FRigModuleInstance* AddModuleInstance(const FName& InModuleName, TSubclassOf<UControlRig> InModuleClass, const FRigModuleInstance* InParent, const FRigElementKeyRedirector::FKeyMap& InConnectionMap, const FControlRigOverrideContainer& InConfigValues);
+	UE_API FRigModuleInstance* AddModuleInstance(const FName& InModuleName, FControlRigAssetStrongReference InModuleSource, const FRigModuleInstance* InParent, const FRigElementKeyRedirector::FKeyMap& InConnectionMap, const FControlRigOverrideContainer& InConfigValues);
 
 	/** Updates the module's variable bindings */
 	UE_API bool SetModuleVariableBindings(const FName& InModuleName, const TMap<FName, FString>& InVariableBindings);
@@ -354,13 +365,20 @@ private:
 
 	static bool TraverseModules(FRigModuleInstance* InModuleInstance, TFunctionRef<bool(FRigModuleInstance*)> PerModule);
 
+	UPROPERTY()
+	FModularRigModel ModularRigModel;
+
 	TMap<FName, UControlRig*> PreviousModuleRigs;
 
+#if WITH_EDITOR
 	TArray<FRigModuleExecutionElement> LastExecutedElements;
 	FRigModuleExecutionQueue LastExecutionQueue;
-	mutable FRWLock LastExecutionQueueLock;
+	mutable FTransactionallySafeRWLock LastExecutionQueueLock;
+#endif
 
 	friend struct FRigModuleInstance;
+	friend class IControlRigEditorAssetInterface;
+	friend class UControlRigRuntimeAsset;
 };
 
 #undef UE_API

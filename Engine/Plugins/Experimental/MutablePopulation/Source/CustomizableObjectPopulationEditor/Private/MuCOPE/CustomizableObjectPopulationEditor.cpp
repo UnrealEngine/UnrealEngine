@@ -34,6 +34,7 @@
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+#include "MuCO/CustomizableObjectInstancePrivate.h"
 
 class IToolkitHost;
 class SWidget;
@@ -434,13 +435,13 @@ void FCustomizableObjectPopulationEditor::TestPopulation()
 	{
 		if (!Population->IsValidPopulation())
 		{
-			UE_LOG(LogMutable, Warning, TEXT("There are one or more unassigned Population Classes. Please review your %s Population."), *(Population->Name));
+			UE_LOGF(LogMutable, Warning, "There are one or more unassigned Population Classes. Please review your %ls Population.", *(Population->Name));
 			return;
 		}
 
 		if (!Population->HasGenerator())
 		{
-			UE_LOG(LogMutable, Warning, TEXT("Save the population before testing it."));
+			UE_LOGF(LogMutable, Warning, "Save the population before testing it.");
 			return;
 		}
 		
@@ -477,7 +478,7 @@ void FCustomizableObjectPopulationEditor::TestPopulation()
 					ViewportInstances[i]->SetBuildParameterRelevancy(true);
 					ViewportInstances[i]->UpdateSkeletalMeshAsync(true, true);
 
-					PreviewCustomizableSkeletalComponent->CustomizableObjectInstance = ViewportInstances[i];
+					PreviewCustomizableSkeletalComponent->SetCustomizableObjectInstance(ViewportInstances[i]);
 					// TODO: UE-274335. We want this code to be able to operate with multiple components, not just the first one
 					PreviewCustomizableSkeletalComponent->SetComponentName(CustomizableObject->GetComponentName(0));
 					PreviewCustomizableSkeletalComponent->AttachToComponent(PreviewSkeletalMeshComponent, FAttachmentTransformRules::KeepRelativeTransform);
@@ -524,13 +525,24 @@ void FCustomizableObjectPopulationEditor::OpenSkeletalMesh()
 {
 	int32 SelectedInstance = Viewport->GetSelectedInstance();
 
-	if (ViewportInstances[SelectedInstance])
+	if (!ViewportInstances[SelectedInstance])
 	{
-		if (USkeletalMesh* SkeletalMesh = ViewportInstances[SelectedInstance]->GetSkeletalMesh())
-		{
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(SkeletalMesh);
-		}
+		return;
 	}
+	
+	TMap<FName, TObjectPtr<USkeletalMesh>>::TConstIterator It = ViewportInstances[SelectedInstance]->GetPrivate()->SkeletalMeshes.CreateConstIterator();
+	if (!It)
+	{
+		return;
+	}
+	
+	USkeletalMesh* SkeletalMesh = It->Value;
+	if (!SkeletalMesh)
+	{
+		return;
+	}	
+
+	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(SkeletalMesh);
 }
 
 // To move elsewhere
@@ -570,13 +582,13 @@ void FCustomizableObjectPopulationEditor::GeneratePopulationInstances()
 {
 	if (!Population || !Population->IsValidPopulation())
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Unable to create customizable object instance assets from invalid population"));
+		UE_LOGF(LogMutable, Warning, "Unable to create customizable object instance assets from invalid population");
 		return;
 	}
 
 	if (!Population->HasGenerator())
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Save the population before generating instances"));
+		UE_LOGF(LogMutable, Warning, "Save the population before generating instances");
 		return;
 	}
 	

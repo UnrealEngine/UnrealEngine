@@ -38,7 +38,7 @@ enum class EKeyFrameTrackEditorSetDefault
 
 struct IImpl
 {
-	virtual ~IImpl() {}
+	virtual ~IImpl() = default;
 
 	/* Returns whether a key was created */
 	virtual bool Apply(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, EMovieSceneKeyInterpolation InterpolationMode, bool bKeyEvenIfUnchanged, bool bKeyEvenIfEmpty) const { return false; }
@@ -536,7 +536,7 @@ public:
 	{ }
 
 	/** Virtual destructor. */
-	~FKeyframeTrackEditor() { }
+	~FKeyframeTrackEditor() = default;
 
 public:
 

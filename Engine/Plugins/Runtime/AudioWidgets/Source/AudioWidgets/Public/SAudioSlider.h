@@ -73,16 +73,28 @@ public:
 		/** Called when the value is committed by mouse capture ending */
 		SLATE_EVENT(FOnFloatValueChanged, OnValueCommitted)
 
+		/** Invoked when the mouse is pressed and a capture begins. */
+		SLATE_EVENT(FSimpleDelegate, OnMouseCaptureBegin)
+
+		/** Invoked when mouse capture ends (mouse release or any other capture loss). */
+		SLATE_EVENT(FSimpleDelegate, OnMouseCaptureEnd)
+
 	SLATE_END_ARGS()
 
 	UE_API SAudioSliderBase();
-	virtual ~SAudioSliderBase() {};
+	virtual ~SAudioSliderBase() = default;
 
 	// Holds a delegate that is executed when the slider's value changed.
 	FOnFloatValueChanged OnValueChanged;
 
 	// Holds a delegate that is executed when the slider's value is committed (mouse capture ends).
 	FOnFloatValueChanged OnValueCommitted;
+
+	// Holds a delegate that is executed when the mouse is pressed and a capture begins.
+	FSimpleDelegate OnMouseCaptureBegin;
+
+	// Holds a delegate that is executed when mouse capture ends.
+	FSimpleDelegate OnMouseCaptureEnd;
 
 	/**
 	 * Construct the widget.
@@ -161,7 +173,7 @@ class SAudioSlider
 {
 public:
 	UE_API SAudioSlider();
-	virtual ~SAudioSlider() {};
+	virtual ~SAudioSlider() = default;
 	UE_API virtual void Construct(const SAudioSliderBase::FArguments& InDeclaration);
 	UE_API void SetLinToOutputCurve(const TWeakObjectPtr<const UCurveFloat> LinToOutputCurve);
 	UE_API void SetOutputToLinCurve(const TWeakObjectPtr<const UCurveFloat> OutputToLinCurve);

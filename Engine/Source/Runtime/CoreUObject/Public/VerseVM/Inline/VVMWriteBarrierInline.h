@@ -8,61 +8,22 @@
 
 namespace Verse
 {
-template <typename T>
-inline void TWriteBarrier<T>::ResetTransactionally(FAllocationContext Context)
-{
-	FTransaction* Transaction = Context.CurrentTransaction();
-	checkSlow(Transaction);
-	Transaction->LogBeforeWrite(Context, *this);
-	Reset();
-}
 
 template <typename T>
-inline void TWriteBarrier<T>::SetTransactionally(FAllocationContext Context, TValue NewValue)
+inline void TWriteBarrier<T>::SetTrailed(FAllocationContext Context, FTrail& Trail, TValue NewValue)
 {
-	FTransaction* Transaction = Context.CurrentTransaction();
-	checkSlow(Transaction);
-	Transaction->LogBeforeWrite(Context, *this);
+	Trail.LogBeforeWrite(Context, *this);
 	Set(Context, NewValue);
 }
 
 template <typename T>
-template <typename TResult>
-auto TWriteBarrier<T>::SetTransactionally(FAllocationContext Context, T& NewValue) -> std::enable_if_t<!bIsVValue, TResult>
+inline void TWriteBarrier<T>::SetNonCellNorPlaceholderTrailed(FAllocationContext Context, FTrail& Trail, VValue NewValue)
+	requires bIsVValue
 {
-	SetTransactionally(Context, &NewValue);
-}
-
-template <typename T>
-template <typename TResult>
-auto TWriteBarrier<T>::SetNonCellNorPlaceholderTransactionally(FAllocationContext Context, VValue NewValue) -> std::enable_if_t<bIsVValue, TResult>
-{
-	FTransaction* Transaction = Context.CurrentTransaction();
-	checkSlow(Transaction);
-	Transaction->LogBeforeWrite(Context, *this);
+	Trail.LogBeforeWrite(Context, *this);
 	SetNonCellNorPlaceholder(NewValue);
 }
 
-template <typename T>
-inline void TWriteBarrier<T>::SetTrailed(FAllocationContext Context, TValue NewValue)
-{
-	if (FTrail* Trail = Context.CurrentTrail())
-	{
-		Trail->LogBeforeWrite(Context, *this);
-	}
-	Set(Context, NewValue);
-}
-
-template <typename T>
-template <typename TResult>
-auto TWriteBarrier<T>::SetNonCellNorPlaceholderTrailed(FAllocationContext Context, VValue NewValue) -> std::enable_if_t<bIsVValue, TResult>
-{
-	if (FTrail* Trail = Context.CurrentTrail())
-	{
-		Trail->LogBeforeWrite(Context, *this);
-	}
-	SetNonCellNorPlaceholder(NewValue);
-}
 } // namespace Verse
 
 #endif

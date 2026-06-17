@@ -17,9 +17,10 @@ void FTransitionBlendInstance::Initialise(USkeletalMeshComponent* InSkeletalMesh
 			TransitionInstance = Cast<UAnimSharingTransitionInstance>(SkeletalMeshComponent->GetAnimInstance());
 		}
 		
-		SkeletalMeshComponent->SetComponentTickEnabled(false);	
-		SkeletalMeshComponent->SetForcedLOD(0);
-		SkeletalMeshComponent->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;		
+		SkeletalMeshComponent->SetComponentTickEnabled(false);
+		// Force component to always run at LOD0, to ensure all follower-components will always be at the same or higher LOD level for bone transforms
+		SkeletalMeshComponent->SetForcedLOD(1);
+		SkeletalMeshComponent->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	}
 }
 
@@ -45,7 +46,7 @@ void FTransitionBlendInstance::Setup(USkeletalMeshComponent* InFromComponent, US
 		TransitionInstance->bBlendBool = bBlendState = !TransitionInstance->bBlendBool;
 
 		SkeletalMeshComponent->AddTickPrerequisiteComponent(FromComponent);
-		SkeletalMeshComponent->AddTickPrerequisiteComponent(ToComponent);
+		SkeletalMeshComponent->AddTickPrerequisiteComponent(ToComponent);		
 	}	
 }
 

@@ -8,9 +8,12 @@ public class libpas : ModuleRules
 {
 	public libpas(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		// Disable static analysis for now.
 		bDisableStaticAnalysis = true;
 
+		CppCompileWarningSettings.UnreachableCodeWarningLevel = WarningLevel.Off;
 		IWYUSupport = IWYUSupport.None;
 		UnityFileTypes |= UnityFileType.C;
 		CStandard = CStandardVersion.None;

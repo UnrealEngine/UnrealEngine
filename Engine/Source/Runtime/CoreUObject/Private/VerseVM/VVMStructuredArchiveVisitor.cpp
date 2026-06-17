@@ -138,7 +138,7 @@ FStructuredArchiveVisitor::EEncodedType FStructuredArchiveVisitor::ReadElementTy
 	return EncodedType;
 }
 
-void FStructuredArchiveVisitor::WriteValueBody(FStructuredArchiveRecord Record, VValue InValue, bool bAllowBatch)
+void FStructuredArchiveVisitor::WriteValueBody(FStructuredArchiveRecord Record, VValue& InValue, bool bAllowBatch)
 {
 	InValue = InValue.Follow();
 	V_DIE_IF_MSG(InValue.IsPlaceholder(), "Unfollowable placeholder: 0x%" PRIxPTR, InValue.GetEncodedBits());
@@ -146,46 +146,80 @@ void FStructuredArchiveVisitor::WriteValueBody(FStructuredArchiveRecord Record, 
 	if (InValue.IsUninitialized())
 	{
 		WriteElementType(Record, EEncodedType::None);
+		if (IsModifying())
+		{
+			InValue = VValue();
+		}
+	}
+	else if (VCell* Ref = InValue.ExtractTransparentRef())
+	{
+		// Serialized as VCell, but with TransparentRef type.  This must be
+		// before `ExtractCell`, as `ExtractCell` also handles
+		// `VTransparentRef`.
+		WriteElementType(Record, EEncodedType::TransparentRef);
+		Record.EnterField(TEXT("Value")) << Ref;
+		if (IsModifying())
+		{
+			InValue = VValue(*Ref);
+		}
 	}
 	else if (VCell* Cell = InValue.ExtractCell())
 	{
 		WriteElementType(Record, EEncodedType::Cell);
 		Record.EnterField(TEXT("Value")) << Cell;
-	}
-	else if (VCell* Ref = InValue.ExtractTransparentRef())
-	{
-		// Serailized as VCell, but with TransparentRef type.
-		WriteElementType(Record, EEncodedType::TransparentRef);
-		Record.EnterField(TEXT("Value")) << Ref;
+		if (IsModifying())
+		{
+			InValue = VValue(*Cell);
+		}
 	}
 	else if (UObject* Object = InValue.ExtractUObject())
 	{
 		WriteElementType(Record, EEncodedType::Object);
 		Record.EnterField(TEXT("Value")) << Object;
+		if (IsModifying())
+		{
+			InValue = VValue(Object);
+		}
 	}
 	else if (InValue.IsChar())
 	{
 		uint8 Char = InValue.AsChar();
 		WriteElementType(Record, EEncodedType::Char);
 		Record.EnterField(TEXT("Value")) << Char;
+		if (IsModifying())
+		{
+			InValue = VValue::Char(Char);
+		}
 	}
 	else if (InValue.IsChar32())
 	{
 		uint32 Char32 = InValue.AsChar32();
 		WriteElementType(Record, EEncodedType::Char32);
 		Record.EnterField(TEXT("Value")) << Char32;
+		if (IsModifying())
+		{
+			InValue = VValue::Char32(Char32);
+		}
 	}
 	else if (InValue.IsFloat())
 	{
 		double Double = InValue.AsFloat().AsDouble();
 		WriteElementType(Record, EEncodedType::Float);
 		Record.EnterField(TEXT("Value")) << Double;
+		if (IsModifying())
+		{
+			InValue = VValue(VFloat(Double));
+		}
 	}
 	else if (InValue.IsInt32())
 	{
 		int32 Int = InValue.AsInt32();
 		WriteElementType(Record, EEncodedType::Int);
 		Record.EnterField(TEXT("Value")) << Int;
+		if (IsModifying())
+		{
+			InValue = VValue::FromInt32(Int);
+		}
 	}
 	else
 	{
@@ -200,18 +234,18 @@ VValue FStructuredArchiveVisitor::ReadValueBody(FStructuredArchiveRecord Record,
 		case EEncodedType::None:
 			return VValue();
 
-		case EEncodedType::Cell:
-		{
-			VCell* Cell = nullptr;
-			Record.EnterField(TEXT("Value")) << Cell;
-			return VValue(*Cell);
-		}
-
 		case EEncodedType::TransparentRef:
 		{
 			VCell* Cell = nullptr;
 			Record.EnterField(TEXT("Value")) << Cell;
 			return VValue::TransparentRef(Cell->StaticCast<VRef>());
+		}
+
+		case EEncodedType::Cell:
+		{
+			VCell* Cell = nullptr;
+			Record.EnterField(TEXT("Value")) << Cell;
+			return VValue(*Cell);
 		}
 
 		case EEncodedType::Object:

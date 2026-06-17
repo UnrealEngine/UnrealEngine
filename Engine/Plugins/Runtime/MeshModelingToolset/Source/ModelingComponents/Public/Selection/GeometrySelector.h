@@ -165,7 +165,7 @@ struct FGeometrySelectionHandle
 class IGeometrySelectionTransformer
 {
 public:
-	virtual ~IGeometrySelectionTransformer() {}
+	virtual ~IGeometrySelectionTransformer() = default;
 
 	/** @return the IGeometrySelector that owns this Transformer */
 	virtual IGeometrySelector* GetSelector() const = 0;
@@ -181,8 +181,26 @@ public:
 	 * The caller provides a VertexTransformFunc callback, which will only be called during
 	 * the call to UpdateTransform to compute new 3D positions for 3D points. 
 	 */
-	virtual void UpdateTransform( TFunctionRef<FVector3d(int VertexID, const FVector3d& InitialPosition, const FTransform& WorldTransform)> VertexTransformFunc ) = 0;
+	UE_DEPRECATED(5.8, "Use the UpdateTransformation function that takes a lambda that includes per-vertex weight instead")
+	virtual void UpdateTransform( TFunctionRef<FVector3d(int VertexID, const FVector3d& InitialPosition, const FTransform& WorldTransform)> VertexTransformFunc )
+	{
+		auto VertexTransformFuncWithUnusedWeight = [&](int32 VertexID, double Weight, const FVector3d& Position, const FTransform& Transform)
+			{
+				return VertexTransformFunc(VertexID, Position, Transform);
+			};
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		UpdateTransform(VertexTransformFuncWithUnusedWeight);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	};
 
+	/**
+	 * Update the active transform (eg called on each mouse update during 3D gizmo usage).
+	 * The caller provides a VertexTransformFunc callback, which will only be called during
+	 * the call to UpdateTransform to compute new 3D positions for 3D points. 
+	 */
+	UE_EXPERIMENTAL(5.8, "Per-vertex weighted transformation is experimental while the API is under active development.")
+	virtual void UpdateTransform( TFunctionRef<FVector3d(int VertexID, double Weight, const FVector3d& InitialPosition, const FTransform& WorldTransform)> VertexTransformFunc ) = 0;
+	
 	/**
 	 * Optional function called per-frame to visualize the active Transformation
 	 */
@@ -234,7 +252,7 @@ public:
 	using FGeometrySelectionUpdateConfig = UE::Geometry::FGeometrySelectionUpdateConfig;
 	using FGeometrySelectionUpdateResult = UE::Geometry::FGeometrySelectionUpdateResult;
 
-	virtual ~IGeometrySelector() {}
+	virtual ~IGeometrySelector() = default;
 
 	/**
 	 * Disconnect the Selector from its target object and prepare for deletion.
@@ -402,6 +420,43 @@ public:
 	) = 0;
 
 
+	enum class UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.") ESoftSelectionDistanceMode : uint8
+	{
+		Surface = 0,
+		Volume = 1,
+	};
+
+	struct UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.") FUpdateSoftSelectionConfig
+	{
+		// When true, the selector should force a recompute of any cached per-vertex distance data.
+		bool bRecomputeDistances = true;
+
+		// When false, the update call just clears soft selection.
+		bool bEnabled = false;
+
+		// Distance to expand. Interpreted as either geodesic (Surface) or Euclidean (Volume) depending on DistanceMode.
+		double Radius = 20.0;
+
+		// Distance metric used to expand the soft selection.
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		ESoftSelectionDistanceMode DistanceMode = ESoftSelectionDistanceMode::Surface;
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS	
+	};
+	
+	/**
+	 * Generate the soft selection based on the input selection.
+	 */
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
+	virtual void UpdateSoftSelection(FGeometrySelection& InSelection, const FUpdateSoftSelectionConfig& InSoftSelectionConfig) = 0;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	/**
+	 * Converts selection from one type to another type
+	 */
+	UE_EXPERIMENTAL(5.8, "This function is experimental while the API is under active development.")
+	virtual bool ConvertSelection(const FGeometrySelection& FromSelectionIn, FGeometrySelection& ToSelectionOut, const UE::Geometry::EEnumerateSelectionConversionParams ConversionParams) = 0;
+
 	/**
 	 * @return the World transform for the Selector's target object
 	 */
@@ -503,7 +558,7 @@ private:
 class IGeometrySelectorFactory
 {
 public:
-	virtual ~IGeometrySelectorFactory() {}
+	virtual ~IGeometrySelectorFactory() = default;
 
 	/**
 	 * @return true if this Factory can build an IGeometrySelector for the provided TargetIdentifier

@@ -41,7 +41,7 @@ namespace EpicGames.Core
 		/// <param name="fileName">File to write to</param>
 		/// <param name="style">Should use packed JSON or not</param>
 		public JsonWriter(string fileName, JsonWriterStyle style = JsonWriterStyle.Readable)
-			: this(new StreamWriter(fileName))
+			: this(new StreamWriter(new FileStream(fileName, FileMode.Create, FileAccess.Write, FileShare.Read)))
 		{
 			_style = style;
 		}
@@ -52,7 +52,7 @@ namespace EpicGames.Core
 		/// <param name="fileName">File to write to</param>
 		/// <param name="style">Should use packed JSON or not</param>
 		public JsonWriter(FileReference fileName, JsonWriterStyle style = JsonWriterStyle.Readable)
-			: this(new StreamWriter(fileName.FullName))
+			: this(new StreamWriter(new FileStream(fileName.FullName, FileMode.Create, FileAccess.Write, FileShare.Read)))
 		{
 			_style = style;
 		}
@@ -76,7 +76,7 @@ namespace EpicGames.Core
 		/// </summary>
 		public void Dispose()
 		{
-			if(!_leaveOpen && _writer != null)
+			if (!_leaveOpen && _writer != null)
 			{
 				_writer.Dispose();
 				_writer = null!;
@@ -90,7 +90,7 @@ namespace EpicGames.Core
 				_indent += "\t";
 			}
 		}
-		
+
 		private void DecreaseIndent()
 		{
 			if (_style == JsonWriterStyle.Readable)
@@ -190,7 +190,7 @@ namespace EpicGames.Core
 				_writer.WriteLine();
 			}
 		}
-		
+
 		private void WriteLine(string line)
 		{
 			if (_style == JsonWriterStyle.Readable)
@@ -211,7 +211,7 @@ namespace EpicGames.Core
 		public void WriteStringArrayField(string name, IEnumerable<string> values)
 		{
 			WriteArrayStart(name);
-			foreach(string value in values)
+			foreach (string value in values)
 			{
 				WriteValue(value);
 			}
@@ -389,7 +389,7 @@ namespace EpicGames.Core
 
 			// Otherwise, create the string builder, append the known portion that doesn't have an escape
 			// and continue processing the string starting at the first character needing to be escaped.
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			result.Append(value.AsSpan(0, idx));
 			for (; idx < value.Length; idx++)
 			{

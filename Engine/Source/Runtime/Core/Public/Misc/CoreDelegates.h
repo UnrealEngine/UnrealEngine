@@ -8,7 +8,6 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
-#include "Experimental/UnifiedError/UnifiedError.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "GenericPlatform/GenericPlatformFile.h"
@@ -25,15 +24,21 @@
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
+#ifndef USE_MMAPPED_SHADERARCHIVE
+	// If enabled FSerializedShaderArchive, FIoStoreShaderCodeArchive and FMetalShaderLibrary will use a mmapping of the on-disk shader archive instead of normal serialization.
+	// The on-disk format must match the expected in memory layout.
+	#define USE_MMAPPED_SHADERARCHIVE 0
+#endif
+
 class AActor;
 class Error;
 class FConfigFile;
 class FName;
-class FSHAHash;
 class FText;
 class IPakFile;
 class ITargetPlatform;
 struct FGuid;
+struct FShaderHash;
 
 enum class EForkProcessRole : uint8;
 
@@ -82,19 +87,8 @@ struct FMultiprocessDetachedContext
 	bool bAbnormalDetach;
 };
 
-struct FMountPaksExArgs
-{
-	struct FMountResult
-	{
-		// Any pak file that was mounted, may be null on success if an encryption key is pending
-		IPakFile* PakFile = nullptr;
-	};
+struct FMountPaksExArgs;
 
-	const TCHAR* PakFilePath = nullptr;
-	int32 Order = INDEX_NONE;
-	FPakMountOptions MountOptions;
-	TValueOrError<FMountResult, UE::UnifiedError::FError> Result = MakeValue();
-};
 }
 
 class FCoreDelegates
@@ -170,10 +164,17 @@ public:
     static CORE_API TMulticastDelegate<void(FMovieStreamerPtr)> UnRegisterMovieStreamerDelegate;
 
 	// Callback when an ensure has occurred
+	static CORE_API TMulticastDelegate<void(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, const TCHAR* Msg, const TCHAR* CombinedErrorMsg)> OnEnsureFailed;
+
+	// Callback when an ensure error report is being submitted
 	static CORE_API TMulticastDelegate<void()> OnHandleSystemEnsure;
 
 	// Callback when an error (crash) has occurred
 	static CORE_API TMulticastDelegate<void()> OnHandleSystemError;
+
+	// Callback when a fatal hang has occurred.
+	// WARNING: Use AddRaw/AddStatic for this delegate. Other bindings could be unsafe and cause deadlocks, e.g. AddUObject invoked during GC.
+	static CORE_API TMulticastDelegate<void()> OnHandleSystemHang;
 
 	// Called when an actor label is changed
 	static CORE_API TMulticastDelegate<void(AActor*)> OnActorLabelChanged;
@@ -185,17 +186,35 @@ public:
 	
 
 #if WITH_EDITOR
+	struct FModalWindowContext
+	{
+		// Only available in PreSlateModalWithContext
+		TOptional<bool> bIsSlowTaskWindow;
+
+		// Guaranteed to match between PreSlateModalWithContext and PostSlateModalWithContext
+		typedef std::intptr_t FWindowHandle;
+		FWindowHandle WindowIdentifier = 0;
+	};
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FPrePostSlateModalWithContextDelegate, const FModalWindowContext&);
+
 	// Called before the editor displays a modal window, allowing other windows the opportunity to disable themselves to avoid reentrant calls
 	static CORE_API FSimpleMulticastDelegate PreModal;
 
 	// Called after the editor dismisses a modal window, allowing other windows the opportunity to disable themselves to avoid reentrant calls
 	static CORE_API FSimpleMulticastDelegate PostModal;
     
-    // Called before the editor displays a Slate (non-platform) modal window, allowing other windows the opportunity to disable themselves to avoid reentrant calls
+	UE_DEPRECATED(5.8, "PreSlateModal has been deprecated. Please use PreSlateModalWithContext instead.")
     static CORE_API FSimpleMulticastDelegate PreSlateModal;
+    // Called before the editor displays a Slate (non-platform) modal window, allowing other windows the opportunity to disable themselves to avoid reentrant calls
+	static CORE_API FPrePostSlateModalWithContextDelegate PreSlateModalWithContext;
     
-    // Called after the editor dismisses a Slate (non-platform) modal window, allowing other windows the opportunity to disable themselves to avoid reentrant calls
+    // Called before the editor displays a Slate (non-platform) modal window, allowing other windows the opportunity to disable themselves to avoid reentrant calls
+	UE_DEPRECATED(5.8, "PostSlateModal has been deprecated. Please use PostSlateModalWithContext instead.")
     static CORE_API FSimpleMulticastDelegate PostSlateModal;
+
+    // Called after the editor dismisses a Slate (non-platform) modal window, allowing other windows the opportunity to disable themselves to avoid reentrant calls
+	static CORE_API FPrePostSlateModalWithContextDelegate PostSlateModalWithContext;
     
 #endif	//WITH_EDITOR
 
@@ -215,6 +234,10 @@ public:
 	static CORE_API FSimpleMulticastDelegate OnOutputDevicesInit;
 
 	// Called at the end of UEngine::Init, right before loading PostEngineInit modules for both normal execution and commandlets
+	static CORE_API FSimpleMulticastDelegate& GetOnPostEngineInit();
+
+	// Called at the end of UEngine::Init, right before loading PostEngineInit modules for both normal execution and commandlets
+	UE_DEPRECATED(5.8, "OnPostEngineInit has been deprecated. Please use GetOnPostEngineInit() instead.")
 	static CORE_API FSimpleMulticastDelegate OnPostEngineInit;
 
 	// Called after all modules have been loaded for all phases
@@ -304,6 +327,8 @@ public:
 	static CORE_API TTSMulticastDelegate<void(const TCHAR* IniFilename, const TCHAR* SectionName)>& TSOnConfigSectionRead();
 	static CORE_API TTSMulticastDelegate<void(const TCHAR* IniFilename, const TCHAR* SectionName)>& TSOnConfigSectionNameRead();
 	static CORE_API TTSMulticastDelegate<void(const FString& IniFilename, const TSet<FString>& SectionNames)>& TSOnConfigSectionsChanged();
+	static CORE_API TTSMulticastDelegate<void(const TCHAR* IniFilename)>& TSOnConfigBranchUnloaded();
+	static CORE_API TTSMulticastDelegate<void(const TCHAR* IniFilename, float ReloadTimeMs)>& TSOnConfigBranchReloaded();
 
 	static CORE_API TMulticastDelegate<void(const TCHAR* SectionName, const TCHAR* IniFilename, uint32 SetBy, bool bAllowCheating)> OnApplyCVarFromIni;
 
@@ -422,6 +447,11 @@ public:
 	// Called when an application is notified that the application license info has been updated.
 	// The new license data should be polled and steps taken based on the results (i.e. halt application if license is no longer valid).
 	static CORE_API TMulticastDelegate<void()> ApplicationLicenseChange;
+	
+	// Called periodically from within slow operations in order to indicate the application is still alive.
+	// Progress must be made for this to be called, or it could prevent the application from detecting soft-locks and unresponsiveness.
+	// Subscribers should be lightweight and thread-safe.
+	static CORE_API TTSMulticastDelegate<void()> ApplicationHeartbeat;
 
 	/** Sent when the platform changed its laptop mode (for convertible laptops).*/
 	static CORE_API TMulticastDelegate<void(EConvertibleLaptopMode)> PlatformChangedLaptopMode;
@@ -546,6 +576,9 @@ public:
 	 */
 	static CORE_API TMulticastDelegate<void(ENetworkConnectionStatus LastConnectionState, ENetworkConnectionStatus ConnectionState)> OnNetworkConnectionStatusChanged;
 
+	// Called when the application audio focus changed. Only called if there's audio focus event listeners
+	static CORE_API TMulticastDelegate<void(bool bHasAudioFocus)> AudioFocusChangedDelegate;
+
 	// Callback to let code read or write specialized binary data that is generated at Stage time, for optimizing data right before 
 	// final game data is being written to disk
 	// The TMap is a map of an identifier for owner of the data, and a boolean where true means the data is being generated (ie editor), and false 
@@ -568,11 +601,29 @@ public:
 		}
 	};
 	
+
+	/** Callback triggered when a shader map hash has been resolved to an I/O store chunk ID. */
+	using FIoChunkIdResolvedFunc = TFunctionRef<void(const class FIoChunkId&)>;
+
+	/**
+	 * Callback to resolve I/O store chunk IDs from shader code hashes.
+	 * Used when installing content on-demand.
+	 *
+	 * @param	Hashes		Array of hashes that should be resolved.
+	 * @param	Callback	Callback triggered for each resolved chunk ID.
+	 */
+	static CORE_API TDelegate<void(TArrayView<const FShaderHash>, FIoChunkIdResolvedFunc)> ResolvePackageShaderMaps;
+
 	static CORE_API TTSMulticastDelegate<void(FExtraBinaryConfigData&)>& TSAccessExtraBinaryConfigData();
 
-	using FAttachShaderReadRequestFunc = TFunctionRef<class FIoRequest(const class FIoChunkId&, FGraphEventRef)>;
-	static CORE_API TDelegate<void(TArrayView<const FSHAHash>, FAttachShaderReadRequestFunc)> PreloadPackageShaderMaps;
-	static CORE_API TDelegate<void(TArrayView<const FSHAHash>)> ReleasePreloadedPackageShaderMaps;
+#if USE_MMAPPED_SHADERARCHIVE
+	using FShaderReadRequestResult = TPair<class FIoRequest, TIoStatusOr<struct FIoMappedRegion>>;
+#else
+	using FShaderReadRequestResult = class FIoRequest;
+#endif
+	using FAttachShaderReadRequestFunc = TFunctionRef<FShaderReadRequestResult(const class FIoChunkId&, FGraphEventRef)>;
+	static CORE_API TDelegate<void(TArrayView<const FShaderHash>, FAttachShaderReadRequestFunc)> PreloadPackageShaderMaps;
+	static CORE_API TDelegate<void(TArrayView<const FShaderHash>)> ReleasePreloadedPackageShaderMaps;
 	/** Called when the verbosity of a log category is changed */
 	static CORE_API TMulticastDelegate<void(const FLogCategoryName& CategoryName, ELogVerbosity::Type OldVerbosity, ELogVerbosity::Type NewVerbosity)> OnLogVerbosityChanged;
 
@@ -607,11 +658,18 @@ public:
 	// Called when a subprocess is detached (but not necessarily terminated) for multiprocess operation.
 	static CORE_API TMulticastDelegate<void(const UE::FMultiprocessDetachedContext&)> OnMultiprocessWorkerDetached;
 #endif
-private:
 
+	// Called during each FLowLevelMemTracker tick.
+	static CORE_API FSimpleMulticastDelegate OnLowLevelMemTrackerTick;
+
+private:
 	// Callbacks for hotfixes
 	static TArray<TDelegate<void(void*, int32)>> HotFixDelegates;
 
 	// This class is only for namespace use
 	FCoreDelegates() = default;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "Experimental/UnifiedError/UnifiedError.h"
+#endif

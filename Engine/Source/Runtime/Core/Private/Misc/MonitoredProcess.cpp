@@ -28,7 +28,44 @@ FMonitoredProcess::FMonitoredProcess( const FString& InURL, const FString& InPar
 { 
 }
 
- 
+bool FMonitoredProcess::RunProcessSynchronous( const FString& InURL, const FString& InParams, TArray<FString>& OutOutput, float Timeout/*0.f*/ )
+{
+	FMonitoredProcess MonitoredProcess(InURL, InParams, /*InHidden=*/true);
+
+	MonitoredProcess.OnOutput().BindLambda([&OutOutput](const FString& Output)
+		{
+			OutOutput.Add(Output);
+		});
+
+	if (!MonitoredProcess.Launch())
+	{
+		return false;
+	}
+
+	double StartTime = FPlatformTime::Seconds();
+	while (MonitoredProcess.Update())
+	{
+		if (Timeout > 0.f)
+		{
+			if ((FPlatformTime::Seconds() - StartTime) >= Timeout)
+			{
+				MonitoredProcess.Cancel(true);
+				return false;
+			}
+		}
+		FPlatformProcess::Sleep(0.01f);
+	}
+
+	// Add any remaining unprocessed output.
+	const FString& RemainingBuffer = MonitoredProcess.GetFullOutputWithoutDelegate();
+	if (RemainingBuffer.Len() > 0)
+	{
+		OutOutput.Add(RemainingBuffer);
+	}
+
+	return MonitoredProcess.GetReturnCode() == 0;
+}
+
 FMonitoredProcess::~FMonitoredProcess()
 {
 	if (bIsRunning)
@@ -42,7 +79,6 @@ FMonitoredProcess::~FMonitoredProcess()
 		delete Thread;
 	}
 }
-
 
 /* FMonitoredProcess interface
  *****************************************************************************/
@@ -163,8 +199,8 @@ void FMonitoredProcess::TickInternal()
 		// Indicate failure in the return code
 		ReturnCode.Store(-1);
 
-		CanceledDelegate.ExecuteIfBound();
 		bIsRunning = false;
+		CanceledDelegate.ExecuteIfBound();
 	}
 	else if (!FPlatformProcess::IsProcRunning(ProcessHandle))
 	{
@@ -188,8 +224,8 @@ void FMonitoredProcess::TickInternal()
 			ReturnCode.Store(-1);
 		}
 
-		CompletedDelegate.ExecuteIfBound(ReturnCode);
 		bIsRunning = false;
+		CompletedDelegate.ExecuteIfBound(ReturnCode);
 	}
 	else
 	{
@@ -367,7 +403,7 @@ bool FSerializedUATProcess::LaunchInternal()
 			LaunchNext();
 		});
 
-	UE_LOG(LogMonitoredProcess, Log, TEXT("Running Serialized UAT: [ %s %s ]"), *URL, *Params);
+	UE_LOGF(LogMonitoredProcess, Log, "Running Serialized UAT: [ %ls %ls ]", *URL, *Params);
 
 	if (FMonitoredProcess::Launch() == false)
 	{
@@ -382,11 +418,11 @@ bool FSerializedUATProcess::LaunchInternal()
 FString FSerializedUATProcess::GetUATPath()
 {
 #if PLATFORM_WINDOWS
-	FString RunUATScriptName = TEXT("RunUAT.bat");
+	FString RunUATScriptName = "RunUAT.bat";
 #elif PLATFORM_LINUX
-	FString RunUATScriptName = TEXT("RunUAT.sh");
+	FString RunUATScriptName = "RunUAT.sh";
 #else
-	FString RunUATScriptName = TEXT("RunUAT.command");
+	FString RunUATScriptName = "RunUAT.command";
 #endif
 
 	return FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Build/BatchFiles") / RunUATScriptName);

@@ -20,8 +20,8 @@ public:
 	FIKRetargetHierarchyElement(const FName& InName, const TSharedRef<FIKRetargetEditorController>& InEditorController);
 
 	FText Key;
-	TSharedPtr<FIKRetargetHierarchyElement> Parent;
-	TArray<TSharedPtr<FIKRetargetHierarchyElement>> Children;
+	TWeakPtr<FIKRetargetHierarchyElement> Parent;
+	TArray<TWeakPtr<FIKRetargetHierarchyElement>> Children;
 	FName Name;
 	bool bIsHidden = false;
 

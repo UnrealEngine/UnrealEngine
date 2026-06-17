@@ -87,7 +87,7 @@ namespace AutomationTool
 		{
 			const int MaxAttempts = 1000;
 
-			var Now     = DateTime.Now;
+			DateTime Now     = DateTime.Now;
 			int Attempt = 0;
 
 			string LogFilename;

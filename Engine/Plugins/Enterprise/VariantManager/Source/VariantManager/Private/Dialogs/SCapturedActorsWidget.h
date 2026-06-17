@@ -19,14 +19,12 @@ public:
 	{
 	}
 
-	~SCapturedActorsWidget()
-	{
-	}
+	~SCapturedActorsWidget() = default;
 
 	void Construct(const FArguments& InArgs);
 	TArray<UObject*> GetCurrentCheckedActors();
 
-private:
+protected: // Changed from "private:" to allow SCapturedActorsWidgetTwo to inherit
 
 	TSharedRef<ITableRow> MakeRow(UObject* Item, const TSharedRef<STableViewBase>& OwnerTable);
 

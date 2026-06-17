@@ -59,8 +59,21 @@ namespace UE::Editor::ContentBrowser::ExtensionUtils
 		ContentBrowserUtils::SetPathColor(FolderPath.ToString(), FolderColor);
 	}
 
-	bool IsFolderFavorite(const FString& FolderPath)
+	bool IsFolderFavorite(const FContentBrowserItemPath& ItemPath)
 	{
-		return ContentBrowserUtils::IsFavoriteFolder(FContentBrowserItemPath(FolderPath, EContentBrowserPathType::Virtual));
+		return ContentBrowserUtils::IsFavoriteFolder(ItemPath);
+	}
+
+	void SetFolderFavorite(const FString& FolderPath, bool bIsFavorite)
+	{
+		if (bIsFavorite)
+		{
+			ContentBrowserUtils::AddFavoriteFolder(FContentBrowserItemPath(FolderPath, EContentBrowserPathType::Internal));
+		}
+		else
+		{
+			ContentBrowserUtils::RemoveFavoriteFolder(FContentBrowserItemPath(FolderPath, EContentBrowserPathType::Internal));
+		}
+		
 	}
 }

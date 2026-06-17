@@ -43,7 +43,7 @@ by providing a preconfigured group of Docker containers, which includes instance
 
 Similar to the MSI installer, this method is suitable for testing Horde or deploying it in small-scale environments.
 To access the prebuilt images, refer to the Docker section above.
-The necessary Docker Compose configuration can be found within the `Engine/Source/Programs/Horde.Server/docker-compose.yml` file.
+The necessary Docker Compose configuration can be found within the `Engine/Source/Programs/Horde/HordeServer/docker-compose.yml` file.
 
 From the same directory, start the containers with:
 ```bash
@@ -56,7 +56,7 @@ For additional guidance, see the comments within the YAML file.
 We don't provide any prebuilt binaries for running the server on Mac, though it's relatively straightforward to
 install all the prerequisites using [Homebrew](https://brew.sh/).
 
-1. Install the .NET 8 SDK
+1. Install the .NET 10 SDK
 
     ```bash
     brew install dotnet-sdk

@@ -12,9 +12,11 @@
 #include "Interfaces/Interface_PostProcessVolume.h"
 #include "PostProcessComponent.generated.h"
 
+struct FVolumeBoundsMesh;
+
 /**
  *  PostProcessComponent. Enables Post process controls for blueprints.
- *	Will use a parent UShapeComponent to provide volume data if available.
+ *	Will use a parent UShapeComponent or VolumeBoundsMesh to provide volume data if available.
  */
 
 UCLASS(ClassGroup = Rendering, collapsecategories, hidecategories = (Object), editinlinenew, meta = (BlueprintSpawnableComponent), MinimalAPI)
@@ -45,7 +47,7 @@ class UPostProcessComponent : public USceneComponent, public IInterface_PostProc
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PostProcessVolume)
 	uint32 bEnabled: 1;
 
-	/** set this to false to use the parent shape component as volume bounds. True affects the whole world regardless.		*/
+	/** set this to false to use the parent shape component or VolumeBoundsMesh as volume bounds. True affects the whole world regardless.		*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PostProcessVolume)
 	uint32 bUnbound: 1;
  
@@ -53,18 +55,25 @@ class UPostProcessComponent : public USceneComponent, public IInterface_PostProc
 	UPROPERTY(TextExportTransient, NonPIEDuplicateTransient, NonTransactional)
 	FGuid VolumeGuid;
 
+	// If set, this mesh will be used as bounds for the volume. 
+	TPimplPtr<FVolumeBoundsMesh> VolumeBoundsMesh;
+	
+	TOptional<FBoxSphereBounds> GetPostProcessBounds() const;
+
 	//~ Begin IInterface_PostProcessVolume Interface
 	ENGINE_API virtual bool EncompassesPoint(FVector Point, float SphereRadius/*=0.f*/, float* OutDistanceToPoint) override;
 	virtual FPostProcessVolumeProperties GetProperties() const override
 	{
+		TOptional<FBoxSphereBounds> PPBounds = GetPostProcessBounds();
+
 		FPostProcessVolumeProperties Ret;
 		Ret.bIsEnabled = bEnabled != 0 && ShouldRender();
-		Ret.bIsUnbound = bUnbound != 0 || Cast<UShapeComponent>(GetAttachParent()) == nullptr;
+		Ret.bIsUnbound = bUnbound != 0 || !PPBounds.IsSet();
 		Ret.BlendRadius = BlendRadius;
 		Ret.BlendWeight = BlendWeight;
 		Ret.Priority = Priority;
 		Ret.Settings = &Settings;
-		Ret.Size = Ret.bIsUnbound ? DBL_MAX : Cast<UShapeComponent>(GetAttachParent())->CalcLocalBounds().GetBox().GetVolume();
+		Ret.Size = PPBounds.IsSet() ? PPBounds->GetBox().GetVolume() : DBL_MAX;
 		Ret.VolumeGuid = VolumeGuid;
 		return Ret;
 	}

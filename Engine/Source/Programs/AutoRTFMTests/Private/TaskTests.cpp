@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
-#include "AutoRTFMTask.h"
 #include "Catch2Includes.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "Templates/UnrealTemplate.h"
@@ -32,12 +31,12 @@ TEST_CASE("TTask")
 		int ValueC = 0;
 		int ValueD = 0;
 
-		auto SmallLambda = [&ValueA]
+		auto SmallLambda = [&ValueA] AUTORTFM_OPEN
 		{
 			ValueA++;
 		};
 
-		auto LargeLambda = [&ValueA, &ValueB, &ValueC, &ValueD]
+		auto LargeLambda = [&ValueA, &ValueB, &ValueC, &ValueD] AUTORTFM_OPEN
 		{
 			ValueA++;
 			ValueB++;
@@ -50,7 +49,7 @@ TEST_CASE("TTask")
 			alignas(16) int& Value;
 		};
 		
-		auto AlignedLambda = [Struct = FAlignedStruct(ValueB)]
+		auto AlignedLambda = [Struct = FAlignedStruct(ValueB)] AUTORTFM_OPEN
 		{
 			REQUIRE((reinterpret_cast<uintptr_t>(&Struct) & 15) == 0);
 			Struct.Value++;
@@ -414,7 +413,7 @@ TEST_CASE("TTask")
 			}
 		}
 	}
-	
+
 	SECTION("int(int, bool)")
 	{
 		using FTask = AutoRTFM::TTask<int(int, bool)>;

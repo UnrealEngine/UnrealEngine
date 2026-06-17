@@ -23,7 +23,7 @@ enum class EPCGPointProperties : uint8
 	Rotation UMETA(Tooltip = "Rotation component of the point's transform."),
 	Scale UMETA(Tooltip = "Scale component of the point's transform."),
 	Transform UMETA(Tooltip = "The point's transform."),
-	Steepness UMETA(Tooltip = "A normalized value that establishes how 'hard' or 'soft' that volume will be represented. From 0, it will ramp up linearly increasing its influence over the density from the point's center to up to two times the bounds. At 1, it will represent a binary box function with the size of the point's bounds."),
+	Steepness UMETA(Tooltip = "A normalized value that establishes how 'hard' or 'soft' that volume will be represented. From 0, it will ramp up linearly increasing its influence over the density from the point's center up to two times the bounds. At 1, it will represent a binary box function with the size of the point's bounds."),
 	LocalCenter UMETA(Tooltip = "The local center location of the point's volume, halfway between the minimum and maximum bounds."),
 	Seed UMETA(Tooltip = "Used to seed random processes during various operations."),
 	LocalSize UMETA(Tooltip = "The difference between the maximum and minimum bounds of the point."),

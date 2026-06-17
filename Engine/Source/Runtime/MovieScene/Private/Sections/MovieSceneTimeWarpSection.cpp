@@ -2,6 +2,7 @@
 
 #include "Sections/MovieSceneTimeWarpSection.h"
 #include "Channels/MovieSceneChannelProxy.h"
+#include "MovieSceneSequence.h"
 #include "Variants/MovieScenePlayRateCurve.h"
 #include "Evaluation/MovieSceneSequenceTransform.h"
 
@@ -12,6 +13,32 @@ UMovieSceneTimeWarpSection::UMovieSceneTimeWarpSection(const FObjectInitializer&
 {
 	bSupportsInfiniteRange = true;
 	SetRange(TRange<FFrameNumber>::All());
+}
+
+void UMovieSceneTimeWarpSection::PostLoad()
+{
+	Super::PostLoad();
+
+	// Ensure any custom getter's outer is a public object so the getter can be imported cross-package.
+	// When a parent sequence compiles its hierarchy, the sub-sequence's time warp getter ends up
+	// stored in FMovieSceneSubSequenceData::OuterToInnerTransform. Serializing that compiled data
+	// requires a cross-package import of the getter, which needs an importable (RF_Public) outer chain.
+	if (TimeWarp.GetType() == EMovieSceneTimeWarpType::Custom)
+	{
+		if (UMovieSceneTimeWarpGetter* Getter = TimeWarp.AsCustom())
+		{
+			if (UObject* GetterOuter = Getter->GetOuter())
+			{
+				if (!GetterOuter->HasAnyFlags(RF_Public))
+				{
+					if (UMovieSceneSequence* Sequence = GetTypedOuter<UMovieSceneSequence>())
+					{
+						Getter->Rename(nullptr, Sequence, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
+					}
+				}
+			}
+		}
+	}
 }
 
 FMovieSceneNestedSequenceTransform UMovieSceneTimeWarpSection::GenerateTransform() const

@@ -67,14 +67,14 @@ bool CompressInline(TArray<uint8>& UncompressedData, ECompressionMethod Method)
 	if (FCompression::CompressMemory(MethodName, CompressedData.GetData() + HeaderSize, CompressedSize, UncompressedData.GetData(), UncompressedSize))
 	{
 		float CompressionRatio = float(CompressedSize) / UncompressedSize;
-		UE_LOG(LogDirectLinkNet, Verbose, TEXT("Message compression: %f%% (%d -> %d, %s)"), 100*CompressionRatio, UncompressedSize, CompressedSize, *MethodName.ToString());
+		UE_LOGF(LogDirectLinkNet, Verbose, "Message compression: %f%% (%d -> %d, %ls)", 100*CompressionRatio, UncompressedSize, CompressedSize, *MethodName.ToString());
 		CompressedData.SetNum(CompressedSize + HeaderSize, EAllowShrinking::Yes);
 		UncompressedData = MoveTemp(CompressedData);
 
 		return true;
 	}
 
-	UE_LOG(LogDirectLinkNet, Verbose, TEXT("Message compression failed"));
+	UE_LOGF(LogDirectLinkNet, Verbose, "Message compression failed");
 	return false;
 }
 
@@ -134,7 +134,7 @@ bool DecompressInline(FDirectLinkMsg_DeltaMessage& Message)
 		}
 		else
 		{
-			UE_LOG(LogDirectLinkNet, Error, TEXT("DeltaMessage: Decompression error"));
+			UE_LOGF(LogDirectLinkNet, Error, "DeltaMessage: Decompression error");
 			return false;
 		}
 	}
@@ -265,7 +265,7 @@ void FScenePipeToNetwork::OnCloseDelta(FCloseDeltaArg& CloseDeltaArg)
 
 void FScenePipeFromNetwork::HandleDeltaMessage(FDirectLinkMsg_DeltaMessage& Message)
 {
-	UE_LOG(LogDirectLinkNet, Verbose, TEXT("Delta message received: b:%d m:%d k:%d"), Message.BatchCode, Message.MessageCode, Message.Kind);
+	UE_LOGF(LogDirectLinkNet, Verbose, "Delta message received: b:%d m:%d k:%d", Message.BatchCode, Message.MessageCode, Message.Kind);
 	if (Message.BatchCode == 0)
 	{
 		DelegateDeltaMessage(Message);
@@ -280,7 +280,7 @@ void FScenePipeFromNetwork::HandleDeltaMessage(FDirectLinkMsg_DeltaMessage& Mess
 
 	if (Message.BatchCode != CurrentBatchCode)
 	{
-		UE_LOG(LogDirectLinkNet, Warning, TEXT("Dropped delta message (bad batch code %d, expected %d)"), Message.BatchCode, CurrentBatchCode);
+		UE_LOGF(LogDirectLinkNet, Warning, "Dropped delta message (bad batch code %d, expected %d)", Message.BatchCode, CurrentBatchCode);
 		return;
 	}
 
@@ -325,7 +325,7 @@ void FScenePipeFromNetwork::OnOpenHaveList(const FSceneIdentifier& HaveSceneId, 
 	Ar << const_cast<FSceneIdentifier&>(HaveSceneId);
 	Ar << bKeepPreviousContent;
 
-	UE_LOG(LogDirectLinkNet, Verbose, TEXT("Send OpenHave list b:%d m:%d k:%d"), Message->SyncCycle, Message->MessageCode, Message->Kind);
+	UE_LOGF(LogDirectLinkNet, Verbose, "Send OpenHave list b:%d m:%d k:%d", Message->SyncCycle, Message->MessageCode, Message->Kind);
 
 	Send(Message);
 }
@@ -374,14 +374,14 @@ void FScenePipeFromNetwork::OnCloseHaveList()
 		RemoteStreamPort, BatchNumber, NextMessageNumber++
 	);
 
-	UE_LOG(LogDirectLinkNet, Verbose, TEXT("Send OpenHave list b:%d m:%d k:%d"), Message->SyncCycle, Message->MessageCode, Message->Kind);
+	UE_LOGF(LogDirectLinkNet, Verbose, "Send OpenHave list b:%d m:%d k:%d", Message->SyncCycle, Message->MessageCode, Message->Kind);
 	Send(Message);
 }
 
 
 void FScenePipeFromNetwork::DelegateDeltaMessage(FDirectLinkMsg_DeltaMessage& Message)
 {
-	UE_LOG(LogDirectLinkNet, Verbose, TEXT("Delta message transmited: b:%d m:%d k:%d"), Message.BatchCode, Message.MessageCode, Message.Kind);
+	UE_LOGF(LogDirectLinkNet, Verbose, "Delta message transmited: b:%d m:%d k:%d", Message.BatchCode, Message.MessageCode, Message.Kind);
 
 	// acknowledge message (allows the sender to track communication progress)
 	auto* AckMessage = FMessageEndpoint::MakeMessage<FDirectLinkMsg_HaveListMessage>(
@@ -441,13 +441,13 @@ void FScenePipeFromNetwork::DelegateDeltaMessage(FDirectLinkMsg_DeltaMessage& Me
 						break;
 					case ESerializationStatus::StreamError:
 						// #ue_directlink_syncprotocol notify sender of unrecoverable errors
-						UE_LOG(LogDirectLinkNet, Error, TEXT("Delta message issue: Stream Error"));
+						UE_LOGF(LogDirectLinkNet, Error, "Delta message issue: Stream Error");
 						break;
 					case ESerializationStatus::VersionMinNotRespected:
-						UE_LOG(LogDirectLinkNet, Error, TEXT("Delta message issue: received message version no longer supported"));
+						UE_LOGF(LogDirectLinkNet, Error, "Delta message issue: received message version no longer supported");
 						break;
 					case ESerializationStatus::VersionMaxNotRespected:
-						UE_LOG(LogDirectLinkNet, Error, TEXT("Delta message issue: received message version unknown"));
+						UE_LOGF(LogDirectLinkNet, Error, "Delta message issue: received message version unknown");
 						break;
 					default:
 						ensure(false);

@@ -26,7 +26,7 @@ struct FWindowsPlatformTime
 		Windows::QueryPerformanceCounter(&Cycles);
 
 		// add big number to make bugs apparent where return value is being passed to float
-		return (double)Cycles.QuadPart * GetSecondsPerCycle() + 16777216.0;
+		return (double)Cycles.QuadPart * GetSecondsPerCycle() + GetSecondsTimeOffset();
 	}
 
 	static inline uint32 Cycles()
@@ -43,6 +43,10 @@ struct FWindowsPlatformTime
 		return Cycles.QuadPart;
 	}
 
+	static inline double GetSecondsTimeOffset()
+	{
+		return 16777216.0;
+	}
 
 	static CORE_API void SystemTime( int32& Year, int32& Month, int32& DayOfWeek, int32& Day, int32& Hour, int32& Min, int32& Sec, int32& MSec );
 	static CORE_API void UtcTime( int32& Year, int32& Month, int32& DayOfWeek, int32& Day, int32& Hour, int32& Min, int32& Sec, int32& MSec );

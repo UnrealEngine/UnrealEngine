@@ -39,7 +39,7 @@ void FMoviePipelinePanoramicBlender::OnCompleteRenderPassDataAvailable_AnyThread
 
 		if (!TargetBlender)
 		{
-			// UE_LOG(LogMovieRenderPipeline, Log, TEXT("Starting a new Output Frame in the Panoramic Blender for frame: %d"), DataPayload->SampleState.OutputState.OutputFrameNumber);
+			// UE_LOGF(LogMovieRenderPipeline, Log, "Starting a new Output Frame in the Panoramic Blender for frame: %d", DataPayload->SampleState.OutputState.OutputFrameNumber);
 
 			// If we didn't find a blender already working on this frame, we'll try to re-use a previously allocated blender.
 			for (TUniquePtr<FPoolEntry>& Item : PendingData)

@@ -15,6 +15,11 @@ bool FGameplayTagContextProperty::GetValue(FChooserEvaluationContext& Context, c
 	return Binding.GetValuePtr(Context, OutResult);
 }
 
+bool FGameplayTagContextProperty::SetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer& Value) const
+{
+	return Binding.SetValue(Context, Value);
+}
+
 FGameplayTagColumn::FGameplayTagColumn()
 {
 	InputValue.InitializeAs(FGameplayTagContextProperty::StaticStruct());

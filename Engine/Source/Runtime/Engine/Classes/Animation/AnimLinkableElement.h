@@ -53,9 +53,7 @@ struct FAnimLinkableElement
 	{
 	}
 
-	virtual ~FAnimLinkableElement()
-	{
-	}
+	virtual ~FAnimLinkableElement() = default;
 
 	/** Update the timing information for this element. Will not search for a new segment unless this element does not have one */
 	ENGINE_API void Update();
@@ -66,21 +64,6 @@ struct FAnimLinkableElement
 	 *	@param InSlotIndex Slot index for montages (ignored otherwise)
 	 */
 	ENGINE_API void Link(UAnimSequenceBase* AnimSequenceBase, float AbsTime, int32 InSlotIndex = 0);
-
-	/** Link this element to a montage 
-	 * @param Montage The montage to link to
-	 * @param AbsMontageTime The time in the montage that this element should be placed at
-	 * @param InSlotIndex The slot in the montage to detect segments in
-	 */
-	UE_DEPRECATED(5.1, "LinkMontage has been deprecated, use Link instead")
-	ENGINE_API void LinkMontage(UAnimMontage* Montage, float AbsMontageTime, int32 InSlotIndex = 0);
-
-	/** Link this element to a Sequence, Just setting basic data as sequences don't need full linking 
-	 * @param Sequence The sequence to link to
-	 * @param AbsSequenceTime The time in the sequence that this element should be placed at
-	 */
-	UE_DEPRECATED(5.1, "LinkSequence has been deprecated, use Link instead")
-	ENGINE_API void LinkSequence(UAnimSequenceBase* Sequence, float AbsSequenceTime);
 
 	/** Clear the linking information from this element, leaves montage link intact */
 	ENGINE_API void Clear();

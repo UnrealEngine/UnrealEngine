@@ -5,8 +5,8 @@
 =============================================================================*/
 
 #include "MetalCommandQueue.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalCommandBuffer.h"
-#include "MetalCommandList.h"
 #include "MetalDevice.h"
 #include "MetalFence.h"
 #include "MetalProfiler.h"
@@ -25,13 +25,11 @@ bool GMetalCommandBufferDebuggingEnabled = 0;
 
 #pragma mark - Public C++ Boilerplate -
 
-#if RHI_NEW_GPU_PROFILER
 FMetalTiming::FMetalTiming(FMetalCommandQueue& Queue) 
 	: Queue(Queue)
 	, EventStream(Queue.GetProfilerQueue())
 {
 }
-#endif
 
 FMetalCommandQueue::FMetalCommandQueue(FMetalDevice& MetalDevice, uint32 const MaxNumCommandBuffers /* = 0 */)
 	: Device(MetalDevice)
@@ -48,7 +46,7 @@ FMetalCommandQueue::FMetalCommandQueue(FMetalDevice& MetalDevice, uint32 const M
 	MTL::LanguageVersion ShaderVersion = ValidateVersion(MetalShaderVersion);
 	if(Device.IsShaderValidationEnabled() && ShaderVersion < MTL::LanguageVersion3_0)
 	{
-		UE_LOG(LogMetal, Warning, TEXT("Shader validation is enabled, but ShaderVersion is less than 3.0, change MetalLanguageVersion to 3.0+ for Line/Trace info"));
+		UE_LOGF(LogMetal, Warning, "Shader validation is enabled, but ShaderVersion is less than 3.0, change MetalLanguageVersion to 3.0+ for Line/Trace info");
 	}
 
 	if(MaxNumCommandBuffers == 0)
@@ -111,8 +109,7 @@ FMetalCommandBuffer* FMetalCommandQueue::CreateCommandBuffer(void)
 	
 #if PLATFORM_MAC
 	static bool bUnretainedRefs = FParse::Param(FCommandLine::Get(),TEXT("metalunretained"))
-	|| (!FParse::Param(FCommandLine::Get(),TEXT("metalretainrefs"))
-			&& (Device.GetDevice()->name()->rangeOfString(NS::String::string("Intel", NS::UTF8StringEncoding), NSCaseInsensitiveSearch).location == NSNotFound));
+	|| !FParse::Param(FCommandLine::Get(),TEXT("metalretainrefs"));
 #else
 	static bool bUnretainedRefs = !FParse::Param(FCommandLine::Get(),TEXT("metalretainrefs"));
 #endif
@@ -203,7 +200,6 @@ void FMetalCommandQueue::InsertDebugCaptureBoundary(void)
 	CommandQueue->insertDebugCaptureBoundary();
 }
 
-#if RHI_NEW_GPU_PROFILER
 UE::RHI::GPUProfiler::FQueue FMetalCommandQueue::GetProfilerQueue() const
 {
 	UE::RHI::GPUProfiler::FQueue Queue;
@@ -215,4 +211,3 @@ UE::RHI::GPUProfiler::FQueue FMetalCommandQueue::GetProfilerQueue() const
 	
 	return Queue;
 }
-#endif

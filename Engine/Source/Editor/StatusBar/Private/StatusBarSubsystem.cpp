@@ -696,6 +696,21 @@ FStatusBarMessageHandle UStatusBarSubsystem::PushStatusBarMessage(FName StatusBa
 	return PushStatusBarMessage(StatusBarName, InMessage, TAttribute<FText>());
 }
 
+FStatusBarMessageHandle UStatusBarSubsystem::PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText,
+	const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor)
+{
+	if (TSharedPtr<SStatusBar> StatusBar = GetStatusBar(StatusBarName))
+	{
+		FStatusBarMessageHandle NewHandle(++MessageHandleCounter);
+
+		StatusBar->PushMessage(NewHandle, InMessage, InHintText, InIconBrush, InIconColor);
+
+		return NewHandle;
+	}
+
+	return FStatusBarMessageHandle();
+}
+
 void UStatusBarSubsystem::PopStatusBarMessage(FName StatusBarName, FStatusBarMessageHandle InHandle)
 {
 	if (TSharedPtr<SStatusBar> StatusBar = GetStatusBar(StatusBarName))
@@ -819,19 +834,19 @@ void UStatusBarSubsystem::CreateContentBrowserIfNeeded()
 		TFunction<TSharedPtr<SDockTab>()> GetTab(
 			[this]() -> TSharedPtr<SDockTab>
 			{
-				UE_LOG(LogStatusBar, Log, TEXT("Looking status bar with open content browser drawer..."))
+				UE_LOGF(LogStatusBar, Log, "Looking status bar with open content browser drawer...")
 				for (const TPair<FName, FStatusBarData>& StatusBar : StatusBars)
 				{
 					if (TSharedPtr<SStatusBar> StatusBarPinned = StatusBar.Value.StatusBarWidget.Pin())
 					{
 						if (StatusBarPinned->IsDrawerOpened(StatusBarDrawerIds::ContentBrowser))
 						{
-							UE_LOG(LogStatusBar, Log, TEXT("Using status bar: %s to dock content browser"), *StatusBar.Key.ToString());
+							UE_LOGF(LogStatusBar, Log, "Using status bar: %ls to dock content browser", *StatusBar.Key.ToString());
 							return StatusBarPinned->GetParentTab();
 						}
 						else
 						{
-							UE_LOG(LogStatusBar, Log, TEXT("StatusBar: %s was content browser was not opened"), *StatusBar.Key.ToString());
+							UE_LOGF(LogStatusBar, Log, "StatusBar: %ls was content browser was not opened", *StatusBar.Key.ToString());
 						}
 					}
 				}

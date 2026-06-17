@@ -3,6 +3,8 @@
 #pragma once
 
 #include "UbaEvent.h"
+#include "UbaFunctional.h"
+#include "UbaList.h"
 #include "UbaStringBuffer.h"
 #include "UbaTimer.h"
 
@@ -10,13 +12,20 @@
 
 namespace uba
 {
+	class Thread;
+	struct Bottleneck;
+	struct BottleneckTicket;
 	struct StringView;
 	struct TrackWorkScope;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	using Color = u32;
 	constexpr inline Color ToColor(u8 r, u8 g, u8 b) { return (r << 16) + (g << 8) + b; }
 	constexpr Color ColorWhite = ToColor(255, 255, 255);
 	constexpr Color ColorWork = ToColor(70, 70, 100);
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	class WorkTracker
 	{
@@ -26,16 +35,31 @@ namespace uba
 		virtual void TrackWorkEnd(u32 id) = 0;
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	struct WorkContext
 	{
 		TrackWorkScope& tracker;
+		Thread* thread = nullptr;
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	using WorkFunction = Function<void(const WorkContext& context)>;
+
+	enum WorkPriority : u8
+	{
+		WorkPriority_High,
+		WorkPriority_Normal,
+		WorkPriority_Low,
+	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	class WorkManager : public WorkTracker
 	{
 	public:
-		using WorkFunction = Function<void(const WorkContext& context)>;
-		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, bool highPriority = false) = 0;
+		virtual void AddWork(WorkFunction&& work, u32 count, const tchar* desc, const Color& color = ColorWork, WorkPriority priority = WorkPriority_Normal, Bottleneck* bottleneck = nullptr) = 0;
 		virtual u32 GetWorkerCount() = 0;
 		virtual void DoWork(u32 count = 1) = 0;
 		virtual bool FlushWork(u32 timeoutMs = 0) = 0;
@@ -48,49 +72,74 @@ namespace uba
 		WorkTracker* GetWorkTracker() { return m_workTracker; }
 
 		template<u32 BatchSize = 1, typename TContainer, typename TFunc>
-		void ParallelFor(u32 workCount, TContainer& container, TFunc&& func, const StringView& description = AsView(TC("")), bool highPriority = false);
+		void ParallelFor(u32 workCount, TContainer& container, TFunc&& func, const StringView& description = AsView(TC("")), WorkPriority priority = WorkPriority_Normal, Bottleneck* bottleneck = nullptr);
 
 	protected:
-		Atomic<WorkTracker*> m_workTracker;
+		Atomic<WorkTracker*> m_workTracker = nullptr;
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	struct Work { WorkFunction func; Bottleneck* bottleneck; TString desc; Work* next; };
+
+	struct WorkQueue
+	{
+		~WorkQueue();
+		void Enqueue(WorkFunction&& func, u32 count, const tchar* desc, const Color& color, WorkPriority priority, Bottleneck* bottleneck, bool trackWork);
+		Work* Dequeue(BottleneckTicket& ticket);
+		void Finish(Work* work, BottleneckTicket& ticket);
+		bool IsEmpty();
+
+		bool IsEmptyNoLock();
+
+		Futex lock;
+		Work* first[3] = { 0 };
+		Work* last[3] = { 0 };
+		Work* free = nullptr;
+	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	class WorkManagerImpl : public WorkManager
 	{
 	public:
-		WorkManagerImpl(u32 workerCount, const tchar* workerDesc = TC("UbaWrk"));
+		WorkManagerImpl(u32 maxWorkerCount, const tchar* workerDesc = TC("UbaWrk"), u32 precreateWorkerCount = 1);
 		virtual ~WorkManagerImpl();
-		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, bool highPriority = false) override final;
+		virtual void AddWork(WorkFunction&& work, u32 count, const tchar* desc, const Color& color = ColorWork, WorkPriority priority = WorkPriority_Normal, Bottleneck* bottleneck = nullptr) override final;
 		virtual u32 GetWorkerCount() override final;
 		virtual void DoWork(u32 count = 1) override final;
 		virtual bool FlushWork(u32 timeoutMs = 0) override final;
 
 	private:
 		struct Worker;
-		void PushWorker(Worker* worker);
 		void PushWorkerNoLock(Worker* worker);
 		Worker* PopWorkerNoLock();
 
-		Vector<Worker*> m_workers;
-		struct Work { WorkFunction func; TString desc; };
-		Futex m_workLock;
-		List<Work> m_work;
-		Atomic<u32> m_activeWorkerCount;
-		Atomic<u32> m_workCounter;
+		u32 m_maxWorkerCount;
+		TString m_workerDesc;
+		List<Worker> m_workers;
+		WorkQueue m_workQueue;
+		Atomic<u32> m_activeWorkerCount = 0;
 
 		Futex m_availableWorkersLock;
 		Worker* m_firstAvailableWorker = nullptr;
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	struct TrackWorkScope
 	{
-		TrackWorkScope() : tracker(nullptr), id(0) {}
-		TrackWorkScope(WorkTracker& t, StringView desc, const Color& color = ColorWork) : tracker(&t), id(t.TrackWorkStart(desc, color)) {}
-		void AddHint(StringView hint, u64 startTime = 0) { if (tracker) tracker->TrackWorkHint(id, hint, startTime); }
-		~TrackWorkScope() { if (tracker) tracker->TrackWorkEnd(id); }
+		TrackWorkScope();
+		TrackWorkScope(WorkTracker& t, StringView desc, const Color& color = ColorWork);
+		void AddHint(StringView hint, u64 startTime = 0);
+		~TrackWorkScope();
+		static TrackWorkScope* GetActiveScope();
 		WorkTracker* tracker;
+		TrackWorkScope* outerScope;
 		u32 id;
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	struct TrackHintScope
 	{
@@ -101,8 +150,10 @@ namespace uba
 		u64 startTime;
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	template<u32 BatchSize, typename TContainer, typename TFunc>
-	void WorkManager::ParallelFor(u32 workCount, TContainer& container, TFunc&& func, const StringView& description, bool highPriority)
+	void WorkManager::ParallelFor(u32 workCount, TContainer& container, TFunc&& func, const StringView& description, WorkPriority priority, Bottleneck* bottleneck)
 	{
 		#if !defined( __clang_analyzer__ ) // Static analyzer claims context can leak but it can only leak when process terminates (and then it doesn't matter)
 
@@ -125,7 +176,7 @@ namespace uba
 
 		workCount = Min(workCount, u32(size - 1)/BatchSize);
 
-		Event doneEvent(true);
+		EventSlim doneEvent(EventResetType_Manual);
 
 		struct Context
 		{
@@ -135,7 +186,7 @@ namespace uba
 			u32 activeCount;
 			bool isDone;
 			Futex lock;
-			Event* doneEvent;
+			EventSlim* doneEvent;
 		};
 
 		auto context = new Context();
@@ -188,7 +239,7 @@ namespace uba
 				}
 			};
 		
-		AddWork(work, workCount, description.data, ColorWork, highPriority);
+		AddWork(std::move(work), workCount, description.data, ColorWork, priority, bottleneck);
 
 		{
 			#if UBA_TRACK_WORK
@@ -203,4 +254,25 @@ namespace uba
 
 		#endif
 	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	struct IndexContainer
+	{
+		struct iterator
+		{
+			iterator() : index(0) {}
+			iterator(u32 i) : index(i) {}
+			iterator operator++(int) { return iterator(index++); }
+			bool operator==(const iterator& o) const { return index == o.index; }
+			u32 index;
+		};
+		IndexContainer(u64 c) : count(u32(c)) {}
+		iterator begin() const { return iterator(0); }
+		iterator end() const { return iterator(count); }
+		u32 size() const { return count; }
+		u32 count;
+	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

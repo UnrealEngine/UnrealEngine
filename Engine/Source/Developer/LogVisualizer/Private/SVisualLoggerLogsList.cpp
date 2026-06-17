@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SVisualLoggerLogsList.h"
+
+#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 #include "SVisualLoggerTableRow.h"
 #include "Misc/OutputDeviceHelper.h"
 #include "Widgets/Text/STextBlock.h"
@@ -248,3 +250,4 @@ void SVisualLoggerLogsList::GenerateLogs(const FVisualLogDevice::FVisualLogEntry
 	LogsLinesWidget->RequestListRefresh();
 }
 #undef LOCTEXT_NAMESPACE
+#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

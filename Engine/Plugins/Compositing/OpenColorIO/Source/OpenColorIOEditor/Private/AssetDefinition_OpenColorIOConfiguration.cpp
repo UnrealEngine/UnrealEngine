@@ -24,6 +24,12 @@ TSoftClassPtr<UObject> UAssetDefinition_OpenColorIOConfiguration::GetAssetClass(
 }
 
 
+TConstArrayView<FAssetCategoryPath> UAssetDefinition_OpenColorIOConfiguration::GetAssetCategories() const
+{
+	static const auto Categories = { FAssetCategoryPath(LOCTEXT("OpenColorIOConfiguration_AssetCategory", "Virtual Production")) };
+	return Categories;
+}
+
 FText UAssetDefinition_OpenColorIOConfiguration::GetAssetDisplayName() const
 {
 	return LOCTEXT("AssetTypeActions_OpenColorIOConfiguration", "OpenColorIO Configuration");

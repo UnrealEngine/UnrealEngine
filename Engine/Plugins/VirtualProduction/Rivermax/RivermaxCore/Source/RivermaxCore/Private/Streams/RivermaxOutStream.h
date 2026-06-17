@@ -442,6 +442,9 @@ namespace UE::RivermaxCore::Private
 		/** Called when delay request cvar has been changed */
 		void OnCVarRandomDelayChanged(IConsoleVariable* Var);
 
+		/** Called when Trigger Timing issue cvar value has been changed */
+		void OnCVarTriggerTimingIssueChanged(IConsoleVariable* Var);
+
 		/** Update frame's timestamp to be used when setting every RTP headers */
 		void CalculateFrameTimestamp();
 
@@ -528,6 +531,10 @@ namespace UE::RivermaxCore::Private
 
 		/** An actual string of the SDP file. */
 		TArray<char> SDPDescription;
+
+	private:
+		/** Used for debugging Rivermax streams when frame needs to be skipped after a certain period. */
+		double ScheduledTimeForArtificialTimingIssue = 0.0;
 	};
 }
 

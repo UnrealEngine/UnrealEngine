@@ -152,6 +152,10 @@ protected:
 	UPROPERTY(globalconfig, EditAnywhere, Category=LODGroups, meta=(EditCondition="bOverrideLODStreamingSettings"))
 	FPerPlatformInt MaxNumOptionalLODs;
 
+	/** Default LOD bias for no-ref meshes. */
+	UPROPERTY(globalconfig, EditAnywhere, Category = LODGroups)
+	FPerQualityLevelInt NoRefStreamingLODBias;
+
 	UPROPERTY(globalconfig, EditAnywhere, Category=LODGroups)
 	TArray<FSkeletalMeshLODGroupSettings> LODGroups;
 

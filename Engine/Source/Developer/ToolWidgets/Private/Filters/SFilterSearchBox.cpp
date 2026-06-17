@@ -27,6 +27,7 @@ public:
 		, _OnTextChanged()
 		, _OnTextCommitted()
 		, _DelayChangeNotificationsWhileTyping( true )
+		, _DelayChangeNotificationsWhileTypingSeconds( 0.25f )
 	{ }
 
 		/** The text displayed in the SearchBox when no text has been entered */
@@ -44,6 +45,9 @@ public:
 		/** Whether the SearchBox should delay notifying listeners of text changed events until the user is done typing */
 		SLATE_ATTRIBUTE( bool, DelayChangeNotificationsWhileTyping )
 
+		/** If we're delaying change notifications, how many seconds should we wait? */
+		SLATE_ATTRIBUTE( float, DelayChangeNotificationsWhileTypingSeconds )
+
 		/** Callback delegate to have first chance handling of the OnKeyDown event */
 		SLATE_EVENT(FOnKeyDown, OnKeyDownHandler)
 
@@ -55,6 +59,14 @@ public:
 
 		/** Delegate to get the visibility of the search history chevron */
 		SLATE_EVENT(FGetSearchHistoryVisibility, GetSearchHistoryVisibility)
+
+		/**
+		 * Optional widget to display on the right side of the search box, after the existing buttons.
+		 * EXPERIMENTAL: This API is subject to change.
+		 */
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		SLATE_ARGUMENT(TSharedPtr<SWidget>, ExtraWidget)
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	SLATE_END_ARGS()
 	
@@ -82,6 +94,7 @@ void SFilterSearchBoxImpl::Construct(const FArguments& InArgs)
 		.OnTextCommitted(InArgs._OnTextCommitted)
 		.SelectAllTextWhenFocused( false )
 		.DelayChangeNotificationsWhileTyping( InArgs._DelayChangeNotificationsWhileTyping )
+		.DelayChangeNotificationsWhileTypingSeconds( InArgs._DelayChangeNotificationsWhileTypingSeconds )
 		.OnKeyDownHandler(InArgs._OnKeyDownHandler)
 	);
 
@@ -95,10 +108,11 @@ void SFilterSearchBoxImpl::Construct(const FArguments& InArgs)
 		.AutoWidth()
 		.Padding(-4.f, 0.f, 0.f, 0.f) // Negative padding intentional to have the same padding between all buttons
 		[
-			// Button to save the currently occuring search 
+			// Button to save the currently occurring search 
 			SNew(SButton)
 			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("CreateFilterFromCurrentSearchButton")))
 			.ContentPadding(0.f)
+			.ToolTipText(LOCTEXT("SaveSearchButtonToolTipText", "Save current search as a filter or collection."))
 			.Visibility_Lambda([this]()
 			{
 				// Only visible if there is a search active currently and the OnSaveSearchClicked delegate is bound
@@ -130,7 +144,7 @@ void SFilterSearchBoxImpl::Construct(const FArguments& InArgs)
 			.ButtonStyle(FAppStyle::Get(), "HoverOnlyButton")
 			.ClickMethod(EButtonClickMethod::MouseDown)
 			.OnClicked(InArgs._OnSearchHistoryClicked)
-			.ToolTipText(LOCTEXT("SearchHistoryToolTipText", "Click to show the Search History"))
+			.ToolTipText(LOCTEXT("SearchHistoryToolTipText", "Show recent searches."))
 			.Visibility_Lambda([this]()
 			{
 				return this->GetSearchHistoryVisibility.Execute();
@@ -141,7 +155,18 @@ void SFilterSearchBoxImpl::Construct(const FArguments& InArgs)
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
 		];
-	
+
+	if (InArgs._ExtraWidget.IsValid())
+	{
+		Box->AddSlot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(0.f, 0.f, 4.f, 0.f)
+			[
+				InArgs._ExtraWidget.ToSharedRef()
+			];
+	}
 }
 
 void SFilterSearchBoxImpl::SetOnSaveSearchHandler(SFilterSearchBox::FOnSaveSearchClicked InOnSaveSearchHandler)
@@ -183,10 +208,12 @@ void SFilterSearchBox::Construct( const FArguments& InArgs )
 			.OnTextChanged(this, &SFilterSearchBox::HandleTextChanged)
 			.OnTextCommitted(this, &SFilterSearchBox::HandleTextCommitted)
 			.DelayChangeNotificationsWhileTyping( InArgs._DelayChangeNotificationsWhileTyping )
+			.DelayChangeNotificationsWhileTypingSeconds( InArgs._DelayChangeNotificationsWhileTypingSeconds )
 			.OnKeyDownHandler(InArgs._OnKeyDownHandler)
 			.OnSearchHistoryClicked(this, &SFilterSearchBox::OnClickedSearchHistory)
 			.GetSearchHistoryVisibility(this, &SFilterSearchBox::GetSearchHistoryVisibility)
 			.OnSaveSearchClicked(InArgs._OnSaveSearchClicked)
+			.ExtraWidget(InArgs._ExtraWidget)
 		]
 		.MenuContent
 		(

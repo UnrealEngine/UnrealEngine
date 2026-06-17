@@ -4,6 +4,10 @@
 
 #if UE_CALLSTACK_TRACE_ENABLED
 
+#ifndef UE_CALLSTACK_TRACE_UNIX_USE_STACK_FRAMES_WALKING
+	#define UE_CALLSTACK_TRACE_UNIX_USE_STACK_FRAMES_WALKING 0
+#endif
+
 #include "CoreTypes.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformStackWalk.h"
@@ -47,11 +51,30 @@ FBacktracer* FBacktracer::Get()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+#if UE_CALLSTACK_TRACE_UNIX_USE_STACK_FRAMES_WALKING
+// Minimum frame count to consider frame pointer walking successful. A real
+// call from the memory allocator should produce a deep stack. Fewer frames
+// means frame pointers are likely not available, so fall back to backtrace().
+static constexpr uint32 GMinFramesForFramePointerWalking = 5;
+#endif
+
+////////////////////////////////////////////////////////////////////////////////
 uint32 FBacktracer::GetBacktraceId(void* ReturnAddress)
 {
 #if !UE_BUILD_SHIPPING
 	uint64 StackFrames[UE_CALLSTACK_TRACE_MAX_FRAMES];
+#if UE_CALLSTACK_TRACE_UNIX_USE_STACK_FRAMES_WALKING
+	// Try the fast frame pointer walker first. If it doesn't return enough
+	// frames (frame pointers not available), fall back to the slower but
+	// more thorough DWARF-based backtrace().
+	uint32 NumStackFrames = FPlatformStackWalk::CaptureStackBackTraceViaFramePointerWalking(StackFrames, UE_ARRAY_COUNT(StackFrames));
+	if (NumStackFrames < GMinFramesForFramePointerWalking)
+	{
+		NumStackFrames = FPlatformStackWalk::CaptureStackBackTrace(StackFrames, UE_ARRAY_COUNT(StackFrames));
+	}
+#else
 	int32 NumStackFrames = FPlatformStackWalk::CaptureStackBackTrace(StackFrames, UE_ARRAY_COUNT(StackFrames));
+#endif
 	if (NumStackFrames > 0)
 	{
 		FCallstackTracer::FBacktraceEntry BacktraceEntry;

@@ -13,6 +13,11 @@ public:
 	virtual void RegisterCommands() override;
 
 public:
-	TSharedPtr<FUICommandInfo> Build;
+	TSharedPtr<FUICommandInfo> Apply;
+	TSharedPtr<FUICommandInfo> AutoApplyInstanceEdits;
+	TSharedPtr<FUICommandInfo> RebuildProduction;
+	TSharedPtr<FUICommandInfo> AutoBuildPreview;
+	TSharedPtr<FUICommandInfo> BuildAllItemsOnEdit;
+	TSharedPtr<FUICommandInfo> ClearBuildCache;
 };
 

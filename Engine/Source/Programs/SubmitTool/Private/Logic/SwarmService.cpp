@@ -2,14 +2,11 @@
 
 #include "SwarmService.h"
 
-#include "ISourceControlModule.h"
-#include "ISourceControlProvider.h"
-#include "SourceControlOperations.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
-#include "Logic/TagService.h"
-#include "Logic/ChangelistService.h"
+#include "Logic/Services/Interfaces/ITagService.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
 #include "Serialization/JsonSerializer.h"
 #include "JsonObjectConverter.h"
 
@@ -18,7 +15,7 @@
 FSwarmService::FSwarmService(TWeakPtr<FSubmitToolServiceProvider> InServiceProvider) :
 	ServiceProvider(InServiceProvider)
 {
-	GetSwarmURL();
+	GetSwarmURLTask = ServiceProvider.Pin()->GetService<ISTSourceControlService>()->RunCommand(TEXT("property"), { "-l", "-n", "P4.Swarm.URL" });
 	ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetUsersAndGroups(FOnUsersAndGroupsGet::FDelegate::CreateLambda([this](TArray<TSharedPtr<FUserData>>& InUsers, TArray<TSharedPtr<FString>>& InGroups) {
 		Users = &InUsers;
 		Groups = &InGroups;
@@ -27,12 +24,7 @@ FSwarmService::FSwarmService(TWeakPtr<FSubmitToolServiceProvider> InServiceProvi
 
 void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 {
-	if (!bCanConnect)
-	{
-		return;
-	}
-
-	FString Changelist = ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID();
+	FString Changelist = ServiceProvider.Pin()->GetService<IChangelistService>()->GetCLID();
 
 	if (Changelist.IsEmpty())
 	{
@@ -53,13 +45,13 @@ void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 
 	HttpRequest->OnProcessRequestComplete().BindLambda([OnComplete, this](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bConnectedSuccessfully)
 		{
-			if (!bConnectedSuccessfully)
+			if (!bConnectedSuccessfully || !Response.IsValid())
 			{
 				OnComplete.ExecuteIfBound(Review, TEXT("Connection Failed"));
 				return;
 			}
 
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("Fetch review Response: %s"), *Response->GetContentAsString());
+			UE_LOGF(LogSubmitToolDebug, Log, "Fetch review Response: %ls", *Response->GetContentAsString());
 
 			if(EHttpResponseCodes::IsOk(Response->GetResponseCode()))
 			{
@@ -83,7 +75,7 @@ void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 			}
 			else
 			{
-				UE_LOG(LogSubmitTool, Error, TEXT("Could not communicate with swarm due to error %d.\n%s"), Response->GetResponseCode(), *Response->GetContentAsString());
+				UE_LOGF(LogSubmitTool, Error, "Could not communicate with swarm due to error %d.\n%ls", Response->GetResponseCode(), *Response->GetContentAsString());
 				OnComplete.ExecuteIfBound(Review, FString::Printf(TEXT("Error code %d."), Response->GetResponseCode()));
 			}
 		});
@@ -93,16 +85,11 @@ void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 
 void FSwarmService::CreateReview(const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete)
 {
-	if(!bCanConnect)
+	FString Changelist = ServiceProvider.Pin()->GetService<IChangelistService>()->GetCLID();
+
+	if (Changelist.IsEmpty())
 	{
 		OnComplete.ExecuteIfBound(false, FString());
-		return;
-	}
-
-	FString Changelist = ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID();
-
-	if(Changelist.IsEmpty())
-	{
 		return;
 	}
 
@@ -132,19 +119,17 @@ void FSwarmService::CreateReview(const TArray<FString>& InReviewers, const OnCre
 			if (FoundUser != nullptr)
 			{
 				ReviewersObject.Add(MakeShared<FJsonValueString>((*FoundUser)->Username));
+				continue;
 			}
-			continue;
 		}
 
 		if (Groups != nullptr)
 		{
-			TSharedPtr<FString>* FoundGroup = Groups->FindByPredicate([&value](TSharedPtr<FString>& InGroupData) { return *InGroupData == value; });
+			TSharedPtr<FString>* FoundGroup = Groups->FindByPredicate([value = value.TrimChar(TCHAR('@'))](TSharedPtr<FString>& InGroupData) { return *InGroupData == value; });
 			if (FoundGroup != nullptr)
 			{
 				TSharedPtr<FJsonObject> GroupObject = MakeShared<FJsonObject>();
-				TSharedPtr<FJsonObject> GroupDetails = MakeShared<FJsonObject>();
-				GroupDetails->SetStringField(TEXT("required"), TEXT("false"));
-				GroupObject->SetObjectField(*(*FoundGroup), GroupDetails);
+				GroupObject->SetStringField(TEXT("name"), *(*FoundGroup));
 				GroupsObject.Add(MakeShared<FJsonValueObject>(GroupObject));
 			}
 		}
@@ -160,12 +145,12 @@ void FSwarmService::CreateReview(const TArray<FString>& InReviewers, const OnCre
 		RequestJson->SetArrayField(TEXT("reviewerGroups"), GroupsObject);
 	}
 
-	RequestJson->SetStringField(TEXT("description"), ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLDescription());
+	RequestJson->SetStringField(TEXT("description"), ServiceProvider.Pin()->GetService<IChangelistService>()->GetCLDescription());
 
 	FString BodyString;
 	TSharedRef<TJsonWriter<TCHAR>> JsonWriter = TJsonWriterFactory<>::Create(&BodyString);
 	FJsonSerializer::Serialize(RequestJson, JsonWriter);
-	UE_LOG(LogSubmitToolDebug, Log, TEXT("Create Swarm request body:\n%s"), *BodyString);
+	UE_LOGF(LogSubmitToolDebug, Log, "Create Swarm request body:\n%ls", *BodyString);
 	CreateSwarmRequest->SetContentAsString(BodyString);
 
 	CreateSwarmRequest->OnProcessRequestComplete().BindLambda([OnComplete, this](FHttpRequestPtr Request, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
@@ -174,26 +159,26 @@ void FSwarmService::CreateReview(const TArray<FString>& InReviewers, const OnCre
 			{
 				if(HttpResponse.IsValid())
 				{
-					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to create swarm review. Connection error %d - %s."), HttpResponse->GetResponseCode(), *EHttpResponseCodes::GetDescription(static_cast<EHttpResponseCodes::Type>(HttpResponse->GetResponseCode())).ToString());
-					UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unable to create swarm review. Connection error\nResponse: %s"), *HttpResponse->GetContentAsString());
+					UE_LOGF(LogSubmitTool, Warning, "Unable to create swarm review. Connection error %d - %ls.", HttpResponse->GetResponseCode(), *EHttpResponseCodes::GetDescription(static_cast<EHttpResponseCodes::Type>(HttpResponse->GetResponseCode())).ToString());
+					UE_LOGF(LogSubmitToolDebug, Warning, "Unable to create swarm review. Connection error\nResponse: %ls", *HttpResponse->GetContentAsString());
 				}
 				else
 				{
-					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to create swarm review. Connection error, no response."));
+					UE_LOGF(LogSubmitTool, Warning, "Unable to create swarm review. Connection error, no response.");
 				}
 				OnComplete.ExecuteIfBound(false, FString());
 				return;
 			}
 			if(HttpResponse.IsValid())
 			{
-				UE_LOG(LogSubmitToolDebug, Log, TEXT("Create review Response: %s"), *HttpResponse->GetContentAsString());
+				UE_LOGF(LogSubmitToolDebug, Log, "Create review Response: %ls", *HttpResponse->GetContentAsString());
 				if(EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()))
 				{
 					TSharedRef<TJsonReader<TCHAR>> Reader = TJsonReaderFactory<TCHAR>::Create(HttpResponse->GetContentAsString());
 					TSharedPtr<FJsonObject> JsonObj;
 					if(!FJsonSerializer::Deserialize(Reader, JsonObj))
 					{
-						UE_LOG(LogSubmitTool, Error, TEXT("Unable to deserialize swarm create response"));
+						UE_LOGF(LogSubmitTool, Error, "Unable to deserialize swarm create response");
 						return;
 					}
 
@@ -208,27 +193,27 @@ void FSwarmService::CreateReview(const TArray<FString>& InReviewers, const OnCre
 				}
 				else
 				{
-					UE_LOG(LogSubmitTool, Error, TEXT("Could not create a swarm review due to error %d - %s."), HttpResponse->GetResponseCode(), *EHttpResponseCodes::GetDescription(static_cast<EHttpResponseCodes::Type>(HttpResponse->GetResponseCode())).ToString());
+					UE_LOGF(LogSubmitTool, Error, "Could not create a swarm review due to error %d - %ls.", HttpResponse->GetResponseCode(), *EHttpResponseCodes::GetDescription(static_cast<EHttpResponseCodes::Type>(HttpResponse->GetResponseCode())).ToString());
 					OnComplete.ExecuteIfBound(false, FString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogSubmitTool, Warning, TEXT("Unable to create swarm review. Failed with unknown connection error"));
+				UE_LOGF(LogSubmitTool, Warning, "Unable to create swarm review. Failed with unknown connection error");
 				OnComplete.ExecuteIfBound(false, FString());
 			}
 		});
 
-	UE_LOG(LogSubmitToolP4, Log, TEXT("Creating swarm review"));
+	UE_LOGF(LogSubmitToolP4, Log, "Creating swarm review");
 	CreateSwarmRequest->ProcessRequest();
 }
 
 
 void FSwarmService::UpdateReviewDescription(const TDelegate<void(bool)>& OnComplete, const FString& InDescription)
 {
-	if(!bCanConnect || !Review.IsValid())
+	if (!Review.IsValid())
 	{
-		UE_LOG(LogSubmitTool, Warning, TEXT("Tried to update swarm review but Swarm API is not available or there is no review for this CL"));
+		UE_LOGF(LogSubmitTool, Warning, "Tried to update swarm review but Swarm API is not available or there is no review for this CL");
 		OnComplete.ExecuteIfBound(false);
 		return;
 	}
@@ -252,7 +237,7 @@ void FSwarmService::UpdateReviewDescription(const TDelegate<void(bool)>& OnCompl
 	FString BodyString;
 	TSharedRef<TJsonWriter<TCHAR>> JsonWriter = TJsonWriterFactory<>::Create(&BodyString);
 	FJsonSerializer::Serialize(RequestJson, JsonWriter);
-	UE_LOG(LogSubmitToolDebug, Log, TEXT("Update Swarm request body:\n%s"), *BodyString);
+	UE_LOGF(LogSubmitToolDebug, Log, "Update Swarm request body:\n%ls", *BodyString);
 	UpdateSwarmRequest->SetContentAsString(BodyString);
 
 	UpdateSwarmRequest->OnProcessRequestComplete().BindLambda([OnComplete, this](FHttpRequestPtr Request, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
@@ -261,12 +246,12 @@ void FSwarmService::UpdateReviewDescription(const TDelegate<void(bool)>& OnCompl
 			{
 				if(HttpResponse.IsValid())
 				{
-					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to update swarm review. Connection error %d - %s."), HttpResponse->GetResponseCode(), *EHttpResponseCodes::GetDescription(static_cast<EHttpResponseCodes::Type>(HttpResponse->GetResponseCode())).ToString());
-					UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unable to update swarm review. Connection error %d\nResponse: %s"), HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
+					UE_LOGF(LogSubmitTool, Warning, "Unable to update swarm review. Connection error %d - %ls.", HttpResponse->GetResponseCode(), *EHttpResponseCodes::GetDescription(static_cast<EHttpResponseCodes::Type>(HttpResponse->GetResponseCode())).ToString());
+					UE_LOGF(LogSubmitToolDebug, Warning, "Unable to update swarm review. Connection error %d\nResponse: %ls", HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
 				}
 				else
 				{
-					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to update swarm review. Connection error, no response."));
+					UE_LOGF(LogSubmitTool, Warning, "Unable to update swarm review. Connection error, no response.");
 				}
 
 				OnComplete.ExecuteIfBound(false);
@@ -274,44 +259,39 @@ void FSwarmService::UpdateReviewDescription(const TDelegate<void(bool)>& OnCompl
 			}
 			else
 			{
-				UE_LOG(LogSubmitToolDebug, Log, TEXT("Update review response: %s"), *HttpResponse->GetContentAsString());
+				UE_LOGF(LogSubmitToolDebug, Log, "Update review response: %ls", *HttpResponse->GetContentAsString());
 				if(EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()))
 				{
-					UE_LOG(LogSubmitTool, Log, TEXT("Swarm description updated successfully"));
+					UE_LOGF(LogSubmitTool, Log, "Swarm description updated successfully");
 					OnComplete.ExecuteIfBound(true);
 				}
 				else
 				{
-					UE_LOG(LogSubmitTool, Error, TEXT("Could not update swarm description due to error %d - %s."), HttpResponse->GetResponseCode(), *EHttpResponseCodes::GetDescription(static_cast<EHttpResponseCodes::Type>(HttpResponse->GetResponseCode())).ToString());
+					UE_LOGF(LogSubmitTool, Error, "Could not update swarm description due to error %d - %ls.", HttpResponse->GetResponseCode(), *EHttpResponseCodes::GetDescription(static_cast<EHttpResponseCodes::Type>(HttpResponse->GetResponseCode())).ToString());
 					OnComplete.ExecuteIfBound(false);
 				}
 			}
 		});
 
-	UE_LOG(LogSubmitToolP4, Log, TEXT("Updating swarm review description"));
+	UE_LOGF(LogSubmitToolP4, Log, "Updating swarm review description");
 	UpdateSwarmRequest->ProcessRequest();
 
 }
 
-const FString& FSwarmService::GetSwarmURL()
+FString FSwarmService::ReviewsURL()
 {
-	if(SwarmURL.IsEmpty())
+	if (GetSwarmURLTask.IsValid())
 	{
-		ServiceProvider.Pin()->GetService<ISTSourceControlService>()->RunCommand(TEXT("property"), { "-l", "-n", "P4.Swarm.URL" }, FOnSCCCommandCompleteNoRet::CreateLambda(
-			[this](bool bSuccess, const FSCCRecordSet& InResultValues, const FSourceControlResultInfo& InResultsInfo)
+		TSharedRef<FSCCommand> Cmd = GetSwarmURLTask.GetResult();
+		if (Cmd->bSuccess && Cmd->Values.Num() > 0)
+		{
+			if (const FString* Value = Cmd->Values[0].Find(TEXT("value")))
 			{
-				if(bSuccess && InResultValues.Num() > 0 && InResultValues[0].Contains(TEXT("value")))
-				{
-					SwarmURL = InResultValues[0][TEXT("value")];
-				}
-
-			})).Wait();
+				SwarmURL = *Value;
+			}
+		}
+		GetSwarmURLTask = {};
 	}
-	return SwarmURL;
-}
-
-FString FSwarmService::ReviewsURL() const
-{
 	return SwarmURL.IsEmpty() ? FString{} : SwarmURL / TEXT("api/v9/reviews");
 }
 
@@ -319,7 +299,7 @@ const TArray<FString> FSwarmService::GetUsersInSwarmTag() const
 {
 	TArray<FString> Reviewers;
 	
-	for (const FTag* Tag : ServiceProvider.Pin()->GetService<FTagService>()->GetTagsArray())
+	for (const FTag* Tag : ServiceProvider.Pin()->GetService<ITagService>()->GetTagsArray())
 	{
 		if (Tag->Definition.InputSubType.Equals(TEXT("Swarm"), ESearchCase::IgnoreCase))
 		{

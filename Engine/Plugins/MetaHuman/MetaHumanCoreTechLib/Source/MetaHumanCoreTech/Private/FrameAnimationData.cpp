@@ -8,7 +8,24 @@
 
 bool FFrameAnimationData::ContainsData() const
 {
-	return !AnimationData.IsEmpty();
+	return ContainsData(EFrameAnimationDataType::Face);
+}
+
+bool FFrameAnimationData::ContainsData(EFrameAnimationDataType InDataType) const
+{
+	bool bContainsData = false;
+
+	if (EnumHasAnyFlags(InDataType, EFrameAnimationDataType::Face))
+	{
+		bContainsData |= !AnimationData.IsEmpty();
+	}
+
+	if (EnumHasAnyFlags(InDataType, EFrameAnimationDataType::Body))
+	{
+		bContainsData |= !BodyAnimationData.IsEmpty();
+	}
+
+	return bContainsData;
 }
 
 void FFrameAnimationData::Serialize(FArchive& Ar)
@@ -22,5 +39,18 @@ void FFrameAnimationData::Serialize(FArchive& Ar)
 	if (Ar.CustomVer(FMetaHumanCoreCustomVersion::GUID) >= FMetaHumanCoreCustomVersion::AddAudioProcessingTypeToFrameData)
 	{
 		Ar << AudioProcessingMode;
+	}
+
+	if (Ar.CustomVer(FMetaHumanCoreCustomVersion::GUID) >= FMetaHumanCoreCustomVersion::AddBodyAnimationToFrameData)
+	{
+		Ar << BodyAnimationData;
+	}
+	
+	if (Ar.CustomVer(FMetaHumanCoreCustomVersion::GUID) >= FMetaHumanCoreCustomVersion::AddRawBodyAnimationSMPLXToFrameData && !BodyAnimationData.IsEmpty())
+	{
+		Ar << RawBodyAnimationSMPLXShape;
+		Ar << RawBodyAnimationSMPLXPose;
+		Ar << RawBodyAnimationSMPLXTranslation;
+		Ar << RawBodyAnimationSMPLXData;
 	}
 }

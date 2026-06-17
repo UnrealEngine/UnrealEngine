@@ -35,103 +35,6 @@ class FCurlHttpResponse;
 	#define CURL_ENABLE_NO_TIMEOUTS_OPTION 0
 #endif
 
-namespace
-{
-	/**
-	* A callback that libcurl will use to allocate memory
-	*
-	* @param Size size of allocation in bytes
-	* @return Pointer to memory chunk or NULL if failed
-	*/
-	void* CurlMalloc(size_t Size)
-	{
-		LLM_SCOPE_BYNAME(TEXT("Networking/Curl"));
-		return FMemory::Malloc(Size);
-	}
-
-	/**
-	* A callback that libcurl will use to free memory
-	*
-	* @param Ptr pointer to memory chunk (may be NULL)
-	*/
-	void CurlFree(void* Ptr)
-	{
-		LLM_SCOPE_BYNAME(TEXT("Networking/Curl"));
-		FMemory::Free(Ptr);
-	}
-
-	/**
-	* A callback that libcurl will use to reallocate memory
-	*
-	* @param Ptr pointer to existing memory chunk (may be NULL)
-	* @param Size size of allocation in bytes
-	* @return Pointer to memory chunk or NULL if failed
-	*/
-	void* CurlRealloc(void* Ptr, size_t Size)
-	{
-		void* Return = NULL;
-
-		if (Size)
-		{
-			LLM_SCOPE_BYNAME(TEXT("Networking/Curl"));
-			Return = FMemory::Realloc(Ptr, Size);
-		}
-
-		return Return;
-	}
-
-	/**
-	* A callback that libcurl will use to duplicate a string
-	*
-	* @param ZeroTerminatedString pointer to string (ANSI or UTF-8, but this does not matter in this case)
-	* @return Pointer to a copy of string
-	*/
-	char * CurlStrdup(const char * ZeroTerminatedString)
-	{
-		char * Copy = NULL;
-		check(ZeroTerminatedString);
-		if (ZeroTerminatedString)
-		{
-			LLM_SCOPE_BYNAME(TEXT("Networking/Curl"));
-
-			SIZE_T StrLen = FCStringAnsi::Strlen(ZeroTerminatedString);
-			Copy = reinterpret_cast<char*>(FMemory::Malloc(StrLen + 1));
-			if (Copy)
-			{
-				FCStringAnsi::Strncpy(Copy, ZeroTerminatedString, StrLen + 1);
-				check(FCStringAnsi::Strcmp(Copy, ZeroTerminatedString) == 0);
-			}
-		}
-		return Copy;
-	}
-
-	/**
-	* A callback that libcurl will use to allocate zero-initialized memory
-	*
-	* @param NumElems number of elements to allocate (may be 0, then NULL should be returned)
-	* @param ElemSize size of each element in bytes (may be 0)
-	* @return Pointer to memory chunk, filled with zeroes or NULL if failed
-	*/
-	void* CurlCalloc(size_t NumElems, size_t ElemSize)
-	{
-		void* Return = NULL;
-		const size_t Size = NumElems * ElemSize;
-		if (Size)
-		{
-			LLM_SCOPE_BYNAME(TEXT("Networking/Curl"));
-
-			Return = FMemory::Malloc(Size);
-
-			if (Return)
-			{
-				FMemory::Memzero(Return, Size);
-			}
-		}
-
-		return Return;
-	}
-}
-
 /**
  * Curl implementation of an HTTP request
  */
@@ -143,7 +46,6 @@ public:
 	friend class FCurlHttpResponse;
 
 	//~ Begin IHttpBase Interface
-	virtual FString GetHeader(const FString& HeaderName) const override;
 	virtual TArray<FString> GetAllHeaders() const override;
 	virtual FString GetContentType() const override;
 	virtual uint64 GetContentLength() const override;
@@ -159,7 +61,6 @@ public:
 	virtual void SetContentAsString(const FString& ContentString) override;
 	virtual bool SetContentAsStreamedFile(const FString& Filename) override;
 	virtual bool SetContentFromStream(TSharedRef<FArchive, ESPMode::ThreadSafe> Stream) override;
-	virtual void SetHeader(const FString& HeaderName, const FString& HeaderValue) override;
 	virtual void AppendToHeader(const FString& HeaderName, const FString& AdditionalHeaderValue) override;
 	virtual bool ProcessRequest() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -171,13 +72,6 @@ public:
 	virtual bool IsThreadedRequestComplete() override;
 	virtual void TickThreadedRequest(float DeltaSeconds) override;
 	//~ End IHttpRequestThreaded Interface
-
-	/**
-	 * Perform the http-thread setup of the request
-	 *
-	 * @return true if the request was successfully setup
-	 */
-	bool SetupRequestHttpThread();
 
 	/**
 	 * Perform the http-thread cleanup of the request
@@ -231,6 +125,20 @@ protected:
 	virtual bool SetupRequest() override;
 
 private:
+
+	/**
+	 * Initialize the curl easy handle and apply all static options.
+	 * Called either from the constructor (legacy path) or SetupRequest (deferred path).
+	 *
+	 * @return true if the handle was successfully created
+	 */
+	bool InitEasyHandle();
+
+	/**
+	 * Destroy the curl easy handle and free the header list.
+	 * Called either from the destructor (legacy path) or CleanupRequest (deferred path).
+	 */
+	void DestroyEasyHandle();
 
 	/**
 	 * Static callback to be used as read function (CURLOPT_READFUNCTION), will dispatch the call to proper instance
@@ -363,6 +271,9 @@ private:
 
 	void SetupOptionUnixSocketPath();
 	void SetupOptionHttpVersion();
+	void SetupOptionEnableCookies();
+
+	void LogCurlErrors();
 
 private:
 
@@ -382,8 +293,6 @@ private:
 	CURLcode		CurlCompletionResult;
 	/** Is the request payload seekable? */
 	bool bIsRequestPayloadSeekable = false;
-	/** Mapping of header section to values. */
-	TMap<FString, FString> Headers;
 	/** Have we had any HTTP activity with the host? Sending headers, SSL handshake, etc */
 	bool bAnyHttpActivity;
 	/** Newly received headers we need to inform listeners about */

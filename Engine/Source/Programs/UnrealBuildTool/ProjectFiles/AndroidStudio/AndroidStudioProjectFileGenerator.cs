@@ -21,8 +21,8 @@ namespace UnrealBuildTool
 	{
 		public override string ProjectFileExtension => ".gradle";
 
-		public AndroidStudioFileGenerator(FileReference? InOnlyGameProject)
-			: base(InOnlyGameProject)
+		public AndroidStudioFileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 		}
 
@@ -57,8 +57,8 @@ namespace UnrealBuildTool
 
 		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			TargetRules ClientTargetRules = DefaultProject!.ProjectTargets.First(Project => Project.TargetRules!.Type == TargetType.Client).TargetRules!;
-			UnrealArchitectures Architectures = VCProjectFileGenerator.GetAndroidProjectArchitectures(OnlyGameProject, true);
+			TargetRules ClientTargetRules = (DefaultProject!.ProjectTargets.FirstOrDefault(Project => Project.TargetRules!.Type == TargetType.Client) ?? DefaultProject!.ProjectTargets.First(Project => Project.TargetRules!.Type == TargetType.Game)).TargetRules!;
+			UnrealArchitectures Architectures = VCProjectFileGenerator.GetAndroidProjectArchitectures(OnlyGameProject);
 			UnrealArch Architecture = Architectures.Architectures.First();
 
 			string ProjectDir = Path.Combine(PrimaryProjectPath.FullName, $"{PrimaryProjectName}.gradle");

@@ -182,7 +182,7 @@ struct FRetargetFKChainSettings
 	FRetargetFKChainSettings(const FName InTargetChainName) : TargetChainName(InTargetChainName) {};
 
 	/** The name of the TARGET chain to transfer animation onto. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit, NotOverrideable))
 	FName TargetChainName;
 	
 	/** Whether to copy the shape of the chain from the source skeleton using the Rotation and Translation modes. Default is true.
@@ -225,6 +225,8 @@ struct FRetargetFKChainSettings
 	double TranslationAlpha = 1.0f;
 
 	IKRIG_API bool operator==(const FRetargetFKChainSettings& Other) const;
+	FName GetName() const { return TargetChainName; };
+	void SetName(const FName InName) { TargetChainName = InName; };
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Retarget Chains Settings"))
@@ -237,7 +239,7 @@ struct FIKRetargetFKChainsOpSettings : public FIKRetargetOpSettingsBase
 	TObjectPtr<const UIKRigDefinition> IKRigAsset = nullptr;
 
 	/** The setting for each chain to retarget */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FK Chain Retargeting", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(ReinitializeOnEdit, TitleProperty="TargetChainName"))
 	TArray<FRetargetFKChainSettings> ChainsToRetarget;
 
 	/** Debug draw lines on each chain in the viewport */
@@ -344,6 +346,7 @@ public:
 
 	IKRIG_API virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
 	IKRIG_API virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
+	IKRIG_API virtual uint8* GetChainSettingsMemory(const FName InChainName) override;
 #endif
 
 private:

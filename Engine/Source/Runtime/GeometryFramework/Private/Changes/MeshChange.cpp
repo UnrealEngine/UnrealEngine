@@ -50,7 +50,7 @@ void FMeshChange::ProcessChangeVertices(const FDynamicMesh3* ChangedMesh, TFunct
 
 FString FMeshChange::ToString() const
 {
-	return FString(TEXT("Mesh Change"));
+	return FString("Mesh Change");
 }
 
 

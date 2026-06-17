@@ -185,7 +185,7 @@ bool UDisplayClusterCameraComponent::GetTargetCameraDesiredViewInternal(const ID
 	if (CfgCameraComponent.IsActiveEngineCameraBeingUsed())
 	{
 		// Get ViewInfo from the Game camera.
-		bViewInfoChanged = IDisplayClusterViewport::GetPlayerCameraView(InViewportConfiguration.GetCurrentWorld(), bUseCameraPostprocess, InOutViewInfo);
+		bViewInfoChanged = IDisplayClusterViewport::GetPlayerCameraView(InViewportConfiguration.GetCurrentWorld(), bUseCameraPostprocess, InOutViewInfo, OutCustomNearClippingPlane);
 	}
 	else if (UCameraComponent* SceneCameraComponent = GetTargetCameraComponent(InViewportConfiguration))
 	{

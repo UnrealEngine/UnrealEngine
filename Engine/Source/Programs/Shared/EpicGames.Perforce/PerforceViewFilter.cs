@@ -24,7 +24,7 @@ namespace EpicGames.Perforce
 		/// <param name="entries"></param>
 		public PerforceViewFilter(IEnumerable<PerforceViewFilterEntry> entries)
 		{
-			Entries = entries.ToList();
+			Entries = [.. entries];
 
 			// When first entry is excluding, start by including everything. Otherwise, default is to exclude.
 			// This is to emulate the behavior of ManagedWorkspace.UpdateClientHaveTableAsync()
@@ -192,7 +192,7 @@ namespace EpicGames.Perforce
 		/// <inheritdoc/>
 		public override string ToString()
 		{
-			StringBuilder builder = new StringBuilder();
+			StringBuilder builder = new();
 			if (!Include)
 			{
 				builder.Append('-');

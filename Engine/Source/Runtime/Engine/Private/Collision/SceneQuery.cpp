@@ -41,8 +41,9 @@ bool GetIgnoreQueryHandler()
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 return bIgnoreQueryHandler;
-#endif
+#else
 return false;
+#endif
 }
 
 enum class ESingleMultiOrTest : uint8
@@ -233,7 +234,7 @@ bool BuildQueryShape(const FPhysicsGeometryCollection& GeometryCollection, Chaos
 		}
 		default:
 		{
-			UE_LOG(LogChaos, Warning, TEXT("PhysicsQueryHandler: Invalid shape type. Shape type %d is not yet supported"), (int)ShapeType);
+			UE_LOGF(LogChaos, Warning, "PhysicsQueryHandler: Invalid shape type. Shape type %d is not yet supported", (int)ShapeType);
 		}
 	}
 	return false;
@@ -289,28 +290,16 @@ struct TSQTraits
 
 	//SceneTrace - ray
 	template <typename AccelContainerType, typename GeomInputsType, ESweepOrRay T = GeometryQuery>
-	static typename TEnableIf<T == ESweepOrRay::Raycast, void>::Type SceneTrace(const AccelContainerType& Container, const GeomInputsType& GeomInputs, const FVector& Dir, float DeltaMag, const FTransform& StartTM, HitBufferType& HitBuffer, EHitFlags OutputFlags, EQueryFlags QueryFlags, const FCollisionFilterData& FilterData, const FCollisionQueryParams& Params, ICollisionQueryFilterCallbackBase* QueryCallback)
+	static typename TEnableIf<T == ESweepOrRay::Raycast, void>::Type SceneTrace(const AccelContainerType& Container, const GeomInputsType& GeomInputs, const FVector& Dir, float DeltaMag, const FTransform& StartTM, HitBufferType& HitBuffer, EHitFlags OutputFlags, const ChaosInterface::FSceneQueryCommonParams& CommonParams)
 	{
-		using namespace ChaosInterface;
-		FQueryFilterData QueryFilterData = MakeQueryFilterData(FilterData, QueryFlags, Params);
-		FQueryDebugParams DebugParams;
-#if !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
-		DebugParams.bDebugQuery = Params.bDebugQuery;
-#endif
-		Chaos::Private::LowLevelRaycast(Container, StartTM.GetLocation(), Dir, DeltaMag, HitBuffer, OutputFlags, QueryFlags, FilterData, QueryFilterData, QueryCallback, DebugParams);	//todo(ocohen): namespace?
+		Chaos::Private::LowLevelRaycast(Container, StartTM.GetLocation(), Dir, DeltaMag, HitBuffer, OutputFlags, CommonParams);
 	}
 
 	//SceneTrace - sweep
 	template <typename AccelContainerType, typename GeomInputsType, ESweepOrRay T = GeometryQuery>
-	static typename TEnableIf<T == ESweepOrRay::Sweep, void>::Type SceneTrace(const AccelContainerType& Container, const GeomInputsType& GeomInputs, const FVector& Dir, float DeltaMag, const FTransform& StartTM, HitBufferType& HitBuffer, EHitFlags OutputFlags, EQueryFlags QueryFlags, const FCollisionFilterData& FilterData, const FCollisionQueryParams& Params, ICollisionQueryFilterCallbackBase* QueryCallback)
+	static typename TEnableIf<T == ESweepOrRay::Sweep, void>::Type SceneTrace(const AccelContainerType& Container, const GeomInputsType& GeomInputs, const FVector& Dir, float DeltaMag, const FTransform& StartTM, HitBufferType& HitBuffer, EHitFlags OutputFlags, const ChaosInterface::FSceneQueryCommonParams& CommonParams)
 	{
-		using namespace ChaosInterface;
-		FQueryFilterData QueryFilterData = MakeQueryFilterData(FilterData, QueryFlags, Params);
-		FQueryDebugParams DebugParams;
-#if !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
-		DebugParams.bDebugQuery = Params.bDebugQuery;
-#endif
-		Chaos::Private::LowLevelSweep(Container, *GeomInputs.GetGeometry(), StartTM, Dir, DeltaMag, HitBuffer, OutputFlags, QueryFlags, FilterData, QueryFilterData, QueryCallback, DebugParams);	//todo(ocohen): namespace?
+		Chaos::Private::LowLevelSweep(Container, *GeomInputs.GetGeometry(), StartTM, Dir, DeltaMag, HitBuffer, OutputFlags, CommonParams);
 	}
 
 	static void ResetOutHits(TArray<FHitResult>& OutHits, const FVector& Start, const FVector& End)
@@ -528,7 +517,6 @@ bool TSceneCastCommonImpWithRetryRequest(const UWorld* World, typename Traits::O
 		// Create filter data used to filter collisions 
 		CA_SUPPRESS(6326);
 		const Chaos::Filter::FQueryFilterData QueryFilterData = CreateChaosQueryFilterData(TraceChannel, Params.bTraceComplex, ResponseParams.CollisionResponse, Params, ObjectParams, Traits::SingleMultiOrTest == ESingleMultiOrTest::Multi);
-		FCollisionFilterData Filter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(QueryFilterData);
 		
 		CA_SUPPRESS(6326);
 		FCollisionQueryFilterCallback QueryCallback(Params, Traits::GeometryQuery == ESweepOrRay::Sweep);
@@ -545,21 +533,27 @@ bool TSceneCastCommonImpWithRetryRequest(const UWorld* World, typename Traits::O
 		const FVector Dir = DeltaMag > 0.f ? (Delta / DeltaMag) : FVector(1, 0, 0);
 		const FTransform StartTM = Traits::IsRay() ? FTransform(Start) : FTransform(*GeomInputs.GetGeometryOrientation(), Start);
 
+		FQueryDebugParams DebugParams;
+#if !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
+		DebugParams.bDebugQuery = Params.bDebugQuery;
+#endif
+
 		// Enable scene locks, in case they are required
 		FPhysScene& PhysScene = *World->GetPhysicsScene();
 		
 		FScopedSceneReadLock SceneLocks(PhysScene);
 		{
+			const ChaosInterface::FSceneQueryCommonParams CommonParams(QueryCallback, QueryFilterData, Traits::GetQueryFlags(), DebugParams);
 			FScopedSQHitchRepeater<decltype(HitBufferSync)> HitchRepeater(HitBufferSync, QueryCallback, FHitchDetectionInfo(Start, End, TraceChannel, Params));
 			do
 			{
 				if constexpr (AccelContainerType::HasAccelerationStructureOverride())
 				{
-					Traits::SceneTrace(AccelContainer.GetSpatialAcceleration(), GeomInputs, Dir, DeltaMag, StartTM, HitchRepeater.GetBuffer(), Traits::GetHitFlags(), Traits::GetQueryFlags(), Filter, Params, &QueryCallback);
+					Traits::SceneTrace(AccelContainer.GetSpatialAcceleration(), GeomInputs, Dir, DeltaMag, StartTM, HitchRepeater.GetBuffer(), Traits::GetHitFlags(), CommonParams);
 				}
 				else
 				{
-					Traits::SceneTrace(PhysScene, GeomInputs, Dir, DeltaMag, StartTM, HitchRepeater.GetBuffer(), Traits::GetHitFlags(), Traits::GetQueryFlags(), Filter, Params, &QueryCallback);
+					Traits::SceneTrace(PhysScene, GeomInputs, Dir, DeltaMag, StartTM, HitchRepeater.GetBuffer(), Traits::GetHitFlags(), CommonParams);
 				}
 			} while (HitchRepeater.RepeatOnHitch());
 		}
@@ -574,21 +568,21 @@ bool TSceneCastCommonImpWithRetryRequest(const UWorld* World, typename Traits::O
 		}
 		if (NumHits > 0 && !Traits::IsTest())
 		{
-			bool bSuccess = ConvertTraceResults(bBlockingHit, World, NumHits, Traits::GetHits(HitBufferSync), DeltaMag, Filter, OutHits, Start, End, GeomInputs.GetGeometry(), StartTM, MinBlockingDistance, Params.bReturnFaceIndex, Params.bReturnPhysicalMaterial) == EConvertQueryResult::Valid;
+			bool bSuccess = ConvertTraceResults(bBlockingHit, World, NumHits, Traits::GetHits(HitBufferSync), DeltaMag, QueryFilterData, OutHits, Start, End, GeomInputs.GetGeometry(), StartTM, MinBlockingDistance, Params.bReturnFaceIndex, Params.bReturnPhysicalMaterial) == EConvertQueryResult::Valid;
 
 			if (!bSuccess)
 			{
 				// We don't need to change bBlockingHit, that's done by ConvertTraceResults if it removed the blocking hit.
-				UE_LOG(LogCollision, Error, TEXT("%s%s resulted in a NaN/INF in PHit!"), Traits::IsRay() ? TEXT("Raycast") : TEXT("Sweep"), Traits::IsMulti() ? TEXT("Multi") : (Traits::IsSingle() ? TEXT("Single") : TEXT("Test")));
+				UE_LOGF(LogCollision, Error, "%ls%ls resulted in a NaN/INF in PHit!", Traits::IsRay() ? TEXT("Raycast") : TEXT("Sweep"), Traits::IsMulti() ? TEXT("Multi") : (Traits::IsSingle() ? TEXT("Single") : TEXT("Test")));
 #if ENABLE_NAN_DIAGNOSTIC
-				UE_LOG(LogCollision, Error, TEXT("--------TraceChannel : %d"), (int32)TraceChannel);
-				UE_LOG(LogCollision, Error, TEXT("--------Start : %s"), *Start.ToString());
-				UE_LOG(LogCollision, Error, TEXT("--------End : %s"), *End.ToString());
+				UE_LOGF(LogCollision, Error, "--------TraceChannel : %d", (int32)TraceChannel);
+				UE_LOGF(LogCollision, Error, "--------Start : %ls", *Start.ToString());
+				UE_LOGF(LogCollision, Error, "--------End : %ls", *End.ToString());
 				if (Traits::IsSweep())
 				{
-					UE_LOG(LogCollision, Error, TEXT("--------GeomRotation : %s"), *(GeomInputs.GetGeometryOrientation()->ToString()));
+					UE_LOGF(LogCollision, Error, "--------GeomRotation : %ls", *(GeomInputs.GetGeometryOrientation()->ToString()));
 				}
-				UE_LOG(LogCollision, Error, TEXT("--------%s"), *Params.ToString());
+				UE_LOGF(LogCollision, Error, "--------%ls", *Params.ToString());
 #endif
 			}
 
@@ -626,6 +620,7 @@ bool TSceneCastCommonImpWithRetryRequest(const UWorld* World, typename Traits::O
 						TArray<int32> ClusterUnionIndices;
 						TArray<AActor*, TInlineAllocator<1>> ClusterUnionActorsToIgnoreIfRetry;
 						bBlockingHit = false;
+						bool bResortHits = false;
 
 						for (int32 Index = 0; Index < OutHits.Num(); ++Index)
 						{
@@ -675,12 +670,19 @@ bool TSceneCastCommonImpWithRetryRequest(const UWorld* World, typename Traits::O
 							{
 								// No shrinking since we're going to be adding more elements shortly.
 								OutHits.RemoveAtSwap(ClusterUnionIndices[Index], EAllowShrinking::No);
+								bResortHits = true;
 							}
 	
 							if (Params.bReplaceHitWithSubComponents)
 							{
 								OutHits.Append(AllNewHits);
+								bResortHits = true;
 							}
+						}
+
+						if (bResortHits)
+						{
+							OutHits.Sort(FCompareFHitResultTime());
 						}
 					}
 					else
@@ -705,11 +707,12 @@ bool TSceneCastCommonImpWithRetryRequest(const UWorld* World, typename Traits::O
 								// is the best hit! But there could be other things we could've hit instead if we ignored the fact that we hit a cluster union.
 								OutRetryParams = Params;
 								// Ignore the actor that was hit (Check the shape data to be sure)
-								uint32 ActorIDFromShape = Traits::GetHits(HitBufferSync)->Shape->GetQueryData().Word0;
+								const Chaos::Filter::FInstanceData& FilterInstanceData = Traits::GetHits(HitBufferSync)->Shape->GetFilterInstanceData();
+								uint32 ActorIDFromShape = FilterInstanceData.GetOwnerId();
 								OutRetryParams.AddIgnoredActor(ActorIDFromShape);
 								if (ActorIDFromShape != ClusterUnionActor->GetUniqueID())
 								{
-									UE_LOG(LogChaos, Warning, TEXT("TSceneCastCommonImpWithRetryRequest: Incorrect Shape Actor ID detected"));
+									UE_LOGF(LogChaos, Warning, "TSceneCastCommonImpWithRetryRequest: Incorrect Shape Actor ID detected");
 								}								
 								bOutRequestRetry = true;
 								return false;
@@ -765,7 +768,7 @@ bool TSceneCastCommonImp(const UWorld* World, typename Traits::OutHitsType& OutH
 
 	if (InfiniteLoopProtection <= 0)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("TSceneCastCommonImp: Potential Infinite Loop Detected"));
+		UE_LOGF(LogChaos, Warning, "TSceneCastCommonImp: Potential Infinite Loop Detected");
 		bReturnResult = false;
 	}
 
@@ -1115,7 +1118,6 @@ bool GeomOverlapMultiImp(const UWorld* World, const FPhysicsGeometry& Geom, cons
 
 		// Create filter data used to filter collisions
 		const Chaos::Filter::FQueryFilterData QueryFilterData = CreateChaosQueryFilterData(TraceChannel, Params.bTraceComplex, ResponseParams.CollisionResponse, Params, ObjectParams, InfoType != EQueryInfo::IsAnything);
-		FCollisionFilterData Filter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(QueryFilterData);
 		FCollisionQueryFilterCallback QueryCallback(Params, false);
 		QueryCallback.bIgnoreTouches |= (InfoType == EQueryInfo::IsBlocking); // pre-filter to ignore touches and only get blocking hits, if that's what we're after.
 		QueryCallback.bIsOverlapQuery = true;
@@ -1137,17 +1139,18 @@ bool GeomOverlapMultiImp(const UWorld* World, const FPhysicsGeometry& Geom, cons
 
 		FPhysicsCommand::ExecuteRead(&PhysScene, [&]()
 		{
+			const FSceneQueryCommonParams CommonParams(QueryCallback, QueryFilterData, QueryFlags, DebugParams);
 			{
 				FScopedSQHitchRepeater<typename TRemoveReference<decltype(OverlapBuffer)>::Type> HitchRepeater(OverlapBuffer, QueryCallback, FHitchDetectionInfo(GeomPose, TraceChannel, Params));
 				do
 				{
 					if constexpr (AccelContainerType::HasAccelerationStructureOverride())
 					{
-						Chaos::Private::LowLevelOverlap(AccelContainer.GetSpatialAcceleration(), Geom, GeomPose, HitchRepeater.GetBuffer(), QueryFlags, Filter, MakeQueryFilterData(Filter, QueryFlags, Params), &QueryCallback, DebugParams);
+						Chaos::Private::LowLevelOverlap(AccelContainer.GetSpatialAcceleration(), Geom, GeomPose, HitchRepeater.GetBuffer(), CommonParams);
 					}
 					else
 					{
-						Chaos::Private::LowLevelOverlap(PhysScene, Geom, GeomPose, HitchRepeater.GetBuffer(), QueryFlags, Filter, MakeQueryFilterData(Filter, QueryFlags, Params), &QueryCallback, DebugParams);
+						Chaos::Private::LowLevelOverlap(PhysScene, Geom, GeomPose, HitchRepeater.GetBuffer(), CommonParams);
 					}
 				} while(HitchRepeater.RepeatOnHitch());
 
@@ -1163,7 +1166,7 @@ bool GeomOverlapMultiImp(const UWorld* World, const FPhysicsGeometry& Geom, cons
 
 				if(NumHits > 0)
 				{
-					bHaveBlockingHit = ConvertOverlapResults(NumHits, OverlapBuffer.GetHits(), Filter, OutOverlaps);
+					bHaveBlockingHit = ConvertOverlapResults(NumHits, OverlapBuffer.GetHits(), QueryFilterData, OutOverlaps);
 
 					// This block is only necessary on the game thread when dealing with cluster unions.
 					// TODO: Is there a way to get this to generalize better to the PT as well? Right now it depends on GT functions on the cluster union component.
@@ -1228,7 +1231,7 @@ bool GeomOverlapMultiImp(const UWorld* World, const FPhysicsGeometry& Geom, cons
 	}
 	else
 	{
-		UE_LOG(LogCollision, Log, TEXT("GeomOverlapMulti : unsupported shape - only supports sphere, capsule, box"));
+		UE_LOGF(LogCollision, Log, "GeomOverlapMulti : unsupported shape - only supports sphere, capsule, box");
 	}
 
 #if ENABLE_COLLISION_ANALYZER

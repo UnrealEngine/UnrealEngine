@@ -1,9 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-Texture2DMipAllocator_AsyncReallocate.h: Implementation of FTextureMipAllocator using RHIAsyncReallocateTexture2D
-=============================================================================*/
-
 #pragma once
 
 #include "CoreMinimal.h"
@@ -15,7 +11,7 @@ class UTexture2D;
 
 /**
 * FTexture2DMipAllocator_AsyncReallocate is the default implementation of  FTextureMipAllocator.
-* It uses RHIAsyncReallocateTexture2D which creates a new texture on the renderthread and copies the mips if required.
+* It uses AsyncReallocateTexture2D which creates a new texture on the render thread and copies the mips if required.
 */
 class FTexture2DMipAllocator_AsyncReallocate : public FTextureMipAllocator
 {

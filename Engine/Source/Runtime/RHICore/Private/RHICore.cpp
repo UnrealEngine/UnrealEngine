@@ -1,9 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RHICore.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "RHI.h"
+#include "RHIShaderPlatformConfig.h"
 
+IMPLEMENT_MODULE(FDefaultModuleImpl, RHICore);
 DEFINE_LOG_CATEGORY(LogRHICore);
 
 namespace UE
@@ -62,5 +67,54 @@ bool AllowVendorDevice()
 	return bAllowVendorDevice;
 }
 
+bool AreRayTracingShadersEnabled()
+{
+	struct FInit
+	{
+		bool bEnableRayTracingShaders = true;
+		FInit()
+		{
+			FString ModeString;
+			GConfig->GetString(FPlatformProperties::GetRuntimeSettingsClassName(), TEXT("RayTracingMode"), ModeString, GEngineIni);
+
+			if (ModeString.Equals(TEXT("Inline"), ESearchCase::IgnoreCase))
+			{
+				bEnableRayTracingShaders = false;
+			}
+			else if (ModeString.Equals(TEXT("Full"), ESearchCase::IgnoreCase))
+			{
+				bEnableRayTracingShaders = true;
+			}
+		}
+
+	} static Init;
+
+	return Init.bEnableRayTracingShaders;
+}
+
 } //! RHICore
 } //! UE
+
+ERHIBindlessConfiguration UE::RHICore::GetBindlessConfigurationOnStartup(EShaderPlatform Platform)
+{
+	if (!FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform))
+	{
+		return ERHIBindlessConfiguration::Disabled;
+	}
+
+#if WITH_EDITOR
+	if (TOptional<ERHIBindlessConfiguration> ForcedBindlessConfiguration = RHIGetForcedBindlessConfiguration())
+	{
+		return ForcedBindlessConfiguration.GetValue();
+	}
+#endif
+
+	ERHIBindlessConfiguration BindlessConfiguration = ERHIBindlessConfiguration::Disabled;
+
+	if (const FConfigValue* ConfigValue = UE::RHIShaderPlatformConfig::GetConfigValueForShaderPlatform(GConfig, Platform, TEXTVIEW("BindlessConfiguration")))
+	{
+		GetBindlessConfigurationFromString(ConfigValue->GetValue(), BindlessConfiguration);
+	}
+
+	return BindlessConfiguration;
+}

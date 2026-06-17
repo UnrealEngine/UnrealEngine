@@ -15,10 +15,13 @@
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed" : false,
-	"Plugins":
-	[
+	"Plugins": [
 		{
 			"Name": "RigVM",
+			"Enabled": true
+		},
+		{
+			"Name": "ContentBrowserAssetDataSource",
 			"Enabled": true
 		},
 		{
@@ -49,6 +52,10 @@
 		{
 			"Name": "GameplayInsights",
 			"Enabled": true
+		},
+		{
+			"Name": "PropertyBindingUtils",
+			"Enabled": true
 		}
 	],
 	"Modules" :
@@ -69,8 +76,8 @@
 			"LoadingPhase" : "Default"
 		},
 		{
-			"Name" : "UAFTestSuite",
-			"Type" : "UncookedOnly",
+			"Name" : "UAFTestData",
+			"Type" : "DeveloperTool",
 			"LoadingPhase" : "Default"
 		}
 	]

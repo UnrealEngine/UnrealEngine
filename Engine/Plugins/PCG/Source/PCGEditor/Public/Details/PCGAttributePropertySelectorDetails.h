@@ -3,6 +3,7 @@
 #pragma once
 
 #include "IPropertyTypeCustomization.h"
+#include "PropertyEditorModule.h"
 #include "Layout/Visibility.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 
@@ -29,8 +30,8 @@ public:
 	void AddExtractor(FName InExtractor);
 
 protected:
-	FPCGAttributePropertySelector* GetStruct();
-	const FPCGAttributePropertySelector* GetStruct() const;
+	/** Return the result of GetValueData on the PropertyHandle. The output struct will be the first valid selector. */
+	TTuple<FPropertyAccess::Result, const FPCGAttributePropertySelector*> GetStruct() const;
 
 	TSharedRef<SWidget> GenerateExtraMenu();
 	EVisibility ExtraMenuVisibility() const;

@@ -72,22 +72,22 @@ public:
 	/** Finds the mapped compiled task for a given task node */
 	UE_API const FSceneStateTask* FindTaskFromNode(FObjectKey InTaskNode) const;
 
-	/**
-	 * For a given root state and state node retrieves the mapped state instances
-	 * @param InContextRegistry the registry containing all the execution contexts
-	 * @param InStateNode the state node to look for 
-	 * @param InFunctor the functor to run for each state instance
-	 */
+	UE_DEPRECATED(5.8, "ForEachStateInstance deprecated. No longer supported.")
 	UE_API void ForEachStateInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry
 		, FObjectKey InStateNode
 		, TFunctionRef<void(const FSceneStateInstance&)> InFunctor) const;
 
 	/**
-	 * For a given root state and task node retrieves the mapped task instances
+	 * For a given root state and task index retrieves the mapped task status
 	 * @param InContextRegistry the registry containing all the execution contexts
-	 * @param InTaskNode the task node to look for
-	 * @param InFunctor the functor to run for each task instance
+	 * @param InTaskIndex the task index to look for
+	 * @param InFunctor the functor to run for each task status
 	 */
+	UE_INTERNAL UE_API void ForEachTaskStatus(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry
+		, uint16 InTaskIndex
+		, TFunctionRef<void(UE::SceneState::EExecutionStatus)> InFunctor) const;
+
+	UE_DEPRECATED(5.8, "ForEachTaskInstance deprecated. No longer supported.")
 	UE_API void ForEachTaskInstance(const TSharedRef<UE::SceneState::FExecutionContextRegistry>& InContextRegistry
 		, FObjectKey InTaskNode
 		, TFunctionRef<void(const FSceneStateTaskInstance&)> InFunctor) const;
@@ -155,9 +155,13 @@ public:
 	UPROPERTY()
 	TArray<FSceneStateMachine> StateMachines;
 
-	/** Map of the Top-Level State machine Parameters id to the index in the state machine array */
+	/** Map of the state machine parameters id to the index in the state machine array */
 	UPROPERTY()
 	TMap<FGuid, uint16> StateMachineIdToIndex;
+
+	/** Map of the state parameters id to the index in the state array */
+	UPROPERTY()
+	TMap<FGuid, uint16> StateParameterIdToIndex;
 
 #if WITH_EDITORONLY_DATA
 	/** Holds all the state editor-only metadata. This array matches in index with the states array. */
@@ -176,13 +180,22 @@ public:
 	UPROPERTY()
 	TArray<FSceneStateTransitionMetadata> TransitionMetadata;
 
-	/** Map of a State Node to its State Index */
+	/** 
+	 * Map of a State Node to its State Index.
+	 * Set after a compilation occurs.
+	 */
 	TMap<FObjectKey, uint16> StateNodeToIndex;
 
-	/** Map of a State Machine Graph to its State Machine Index */
+	/** 
+	 * Map of a State Machine Graph to its State Machine Index.
+	 * Set after a compilation occurs.
+	 */
 	TMap<FObjectKey, uint16> StateMachineGraphToIndex;
 
-	/** Map of a Task Node to its Task Index */
+	/** 
+	 * Map of a Task Node to its Task Index.
+	 * Set after a compilation occurs.
+	 */
 	TMap<FObjectKey, uint16> TaskNodeToIndex;
 #endif
 };

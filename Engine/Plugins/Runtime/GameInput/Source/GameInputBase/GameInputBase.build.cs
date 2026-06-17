@@ -1,58 +1,32 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Linq;
+
 namespace UnrealBuildTool.Rules
 {
 	public class GameInputBase : ModuleRules
-	{		
-		/// <summary>
-		/// True if this platform has support for the Game Input library.
-		/// 
-		/// Overriden per-platform implement of the Game Input Base module.
-		/// </summary>
-		protected virtual bool HasGameInputSupport(ReadOnlyTargetRules Target)
-		{
-			// Console platforms will override this function and determine if they have GameInput support on their own.
-			// For the base functionality, we can only support Game Input on windows platforms.
-			if (!Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
-			{
-				return false;
-			}
+	{
+		/**
+		 * Conditions which are required for this build target to have support for the GameInput library.
+		 * Temporarily disabled for WinArm64 becasue the GameInput lib is not available for arm64 yet.  This is expected to change by second quater 2026.
+		 */
+		protected virtual bool HasGameInputSupport => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Architecture != UnrealArch.Arm64;
 
-			// GameInput on Windows only supports x64 platforms.
-			if (!Target.Architecture.bIsX64)
-			{
-				return false;
-			}
+		/**
+		* True on platforms which support the "Dynamic Latency Input" API of Game Input.
+		*/
+		protected virtual bool bSupportsDynamicLatencyInput => false;
 
-			// Windows x64 targets should have support as of UE 5.5+ because we have the GameInputWindowsLibrary
-			// module to compile GameInput into the package
-			return true;
-		}
+		/**
+		 * True on platforms which support Haptics through game input.
+		 */
+		protected virtual bool bSupportsHapticDevices => true;
 
-		/// <summary>
-		/// An extension point for subclasses of this module to add any additional required include/library files
-		/// that may be necessary to add the GameInput SDK to their platform. This will only be called if
-		/// HasGameInputSupport returns true.
-		/// </summary>
-		protected virtual void AddRequiredDeps(ReadOnlyTargetRules Target)
-		{
-			// Console platforms will override this function and determine if they have GameInput support on their own.
-			// For the base functionality, we can only support Game Input on windows platforms.
-			if (!Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
-			{
-				return;
-			}
-
-			// GameInput on Windows only supports x64 platforms.
-			if (!Target.Architecture.bIsX64)
-			{
-				return;
-			}
-
-			// Add dependency to this third party module which contains the GameInput source 
-			// code and static library
-			PublicDependencyModuleNames.Add("GameInputWindowsLibrary");
-		}
+		/**
+		 * Array of required module names to be added to PublicDependencyModuleNames
+		 * if the target supports game input
+		 */
+		protected virtual string[] RequiredModuleDepNames => ["GameInputWindowsLibrary"];
 
 		public GameInputBase(ReadOnlyTargetRules Target) : base(Target)
 		{
@@ -74,18 +48,40 @@ namespace UnrealBuildTool.Rules
 					"InputDevice",				
 					"CoreUObject",
 					"DeveloperSettings",
+					// AudioExtensions is always a public dep because UGameInputHapticEndpointSettings (UCLASS)
+					// must not be inside preprocessor blocks per UHT requirements.
+					"AudioExtensions",
 				}
 			);
-
-			bool bHasGameInputSupport = HasGameInputSupport(Target);
+			
 			// Define this as 0 in the base module to avoid compilation errors when building
 			// without any Game Input support. It is up to the platform-specific submodules to define 
-			PublicDefinitions.Add("GAME_INPUT_SUPPORT=" + (bHasGameInputSupport ? "1" : "0"));
+			PublicDefinitions.Add("GAME_INPUT_SUPPORT=" + (HasGameInputSupport ? "1" : "0"));			
 
+			PublicDefinitions.Add("UE_GAME_INPUT_SUPPORTS_DLI=" + (HasGameInputSupport && bSupportsDynamicLatencyInput ? "1" : "0"));
+			PublicDefinitions.Add("UE_GAME_INPUT_SUPPORTS_HAPTICS=" + (HasGameInputSupport && bSupportsHapticDevices ? "1" : "0"));
+			
 			// Give platforms extensions a chance to add any required dependencies that may be necessary to compile game input
-			if (bHasGameInputSupport)
+			if (HasGameInputSupport)
 			{
-				AddRequiredDeps(Target);
+				PublicDependencyModuleNames.AddRange(RequiredModuleDepNames);
+			}
+
+			// WASAPI and audio mixer dependencies for haptic audio support
+			if (bSupportsHapticDevices && HasGameInputSupport)
+			{
+				PrivateDependencyModuleNames.AddRange(new string[] { "AudioMixerCore", "AudioMixer" });
+
+				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+				{
+					// FScopedCoInitialize lives here; also provides a shared MM device enumeration surface.
+					PrivateDependencyModuleNames.Add("WindowsMMDeviceEnumeration");
+
+					// WASAPI / MMDevice API linkage. combaseapi (CoCreateInstance, CoTaskMemFree) and
+					// audioclient come from the Windows SDK implicit libs, but mmdevapi.lib exposes
+					// MMDeviceEnumerator's CLSID and IMMDevice vtable — link it explicitly.
+					PublicSystemLibraries.AddRange(new string[] { "mmdevapi.lib", "Avrt.lib" });
+				}
 			}
 		}
 	}

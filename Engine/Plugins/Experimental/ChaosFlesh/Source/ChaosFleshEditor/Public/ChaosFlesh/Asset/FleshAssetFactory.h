@@ -10,12 +10,9 @@
 class UFleshAsset;
 class UFleshComponent;
 
-typedef TTuple<const UFleshAsset *, const UFleshComponent *, FTransform> FleshTuple;
-
 /**
 * Factory for FleshAsset
 */
-
 UCLASS()
 class CHAOSFLESHEDITOR_API UFleshAssetFactory : public UFactory
 {

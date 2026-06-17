@@ -3,6 +3,7 @@
 #include "GameplayCamerasLiveEditManager.h"
 
 #include "Build/CameraAssetBuilder.h"
+#include "Build/CameraBuildContext.h"
 #include "Build/CameraRigAssetBuilder.h"
 #include "Build/CameraShakeAssetBuilder.h"
 #include "Core/CameraAsset.h"
@@ -163,6 +164,13 @@ void FGameplayCamerasLiveEditManager::RemoveGarbage()
 			It.RemoveCurrent();
 		}
 	}
+	for (auto It = NodeListenerMap.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 namespace Internal
@@ -174,10 +182,10 @@ struct TCameraObjectBuilderTraits;
 template<>
 struct TCameraObjectBuilderTraits<UCameraAsset>
 {
-	static void Build(UCameraAsset* InObject, FCameraBuildLog& InBuildLog)
+	static void Build(UCameraAsset* InObject, FCameraBuildContext& InBuildContext)
 	{
 		const bool bBuildReferencedAssets = false; // We are going to build rigs first.
-		FCameraAssetBuilder Builder(InBuildLog);
+		FCameraAssetBuilder Builder(InBuildContext);
 		Builder.BuildCamera(InObject, bBuildReferencedAssets); 
 	}
 };
@@ -185,9 +193,9 @@ struct TCameraObjectBuilderTraits<UCameraAsset>
 template<>
 struct TCameraObjectBuilderTraits<UCameraRigAsset>
 {
-	static void Build(UCameraRigAsset* InObject, FCameraBuildLog& InBuildLog)
+	static void Build(UCameraRigAsset* InObject, FCameraBuildContext& InBuildContext)
 	{
-		FCameraRigAssetBuilder Builder(InBuildLog);
+		FCameraRigAssetBuilder Builder(InBuildContext);
 		Builder.BuildCameraRig(InObject);
 	}
 };
@@ -195,9 +203,9 @@ struct TCameraObjectBuilderTraits<UCameraRigAsset>
 template<>
 struct TCameraObjectBuilderTraits<UCameraShakeAsset>
 {
-	static void Build(UCameraShakeAsset* InObject, FCameraBuildLog& InBuildLog)
+	static void Build(UCameraShakeAsset* InObject, FCameraBuildContext& InBuildContext)
 	{
-		FCameraShakeAssetBuilder Builder(InBuildLog);
+		FCameraShakeAssetBuilder Builder(InBuildContext);
 		Builder.BuildCameraShake(InObject); 
 	}
 };
@@ -228,13 +236,14 @@ struct TCameraObjectBuilderUtil
 	{
 		FCameraBuildLog BuildLog;
 		BuildLog.SetForwardMessagesToLogging(true);
+		FCameraBuildContext BuildContext(BuildLog, ECameraBuildReason::StartingPIE);
 
 		for (CameraObjectType* CameraObject : InCameraObjectsToBuild)
 		{
 			BuildLog.ResetMessages();
 			BuildLog.SetLoggingPrefix(CameraObject->GetName());
 
-			TCameraObjectBuilderTraits<CameraObjectType>::Build(CameraObject, BuildLog);
+			TCameraObjectBuilderTraits<CameraObjectType>::Build(CameraObject, BuildContext);
 		}
 	}
 };
@@ -271,15 +280,15 @@ void FGameplayCamerasLiveEditManager::OnBeginPIE(const bool bSimulate)
 		TCameraObjectBuilderUtil<UCameraAsset>::Build(CamerasToBuild);
 
 		const double BuildEndTime = FPlatformTime::Seconds();
-		UE_LOG(LogCameraSystemEditor, Log, 
-				TEXT("Built %d/%d camera objects in %d ms"),
+		UE_LOGF(LogCameraSystemEditor, Log, 
+				"Built %d/%d camera objects in %d ms",
 				NumCameraObjectsToBuild, NumCameraObjects,
 				(int32)((BuildEndTime - BuildStartTime) * 1000));
 	}
 	else
 	{
-		UE_LOG(LogCameraSystemEditor, Log, 
-				TEXT("No camera objects needed building (inspected %d objects)"),
+		UE_LOGF(LogCameraSystemEditor, Log, 
+				"No camera objects needed building (inspected %d objects)",
 				NumCameraObjects);
 	}
 }

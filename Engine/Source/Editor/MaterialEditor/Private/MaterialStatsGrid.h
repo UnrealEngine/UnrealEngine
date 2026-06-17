@@ -31,7 +31,7 @@ protected:
 
 public:
 	FGridCell();
-	virtual ~FGridCell() {}
+	virtual ~FGridCell() = default;
 
 	/** returns the main content of this cell */
 	virtual FString GetCellContent() = 0;
@@ -132,7 +132,7 @@ protected:
 
 public:
 	FStatsGridRow() {}
-	virtual ~FStatsGridRow() {}
+	virtual ~FStatsGridRow() = default;
 
 	/** this function should generate all needed cells  */
 	virtual void CreateRow(TSharedPtr<FMaterialStats> StatsManager) = 0;

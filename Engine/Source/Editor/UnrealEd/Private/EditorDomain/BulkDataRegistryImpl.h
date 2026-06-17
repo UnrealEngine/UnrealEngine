@@ -150,7 +150,7 @@ struct FTempLoadedPayload
 };
 
 /** An Active flag and a lock around it for informing AutoDeleteAsyncTasks that their shared data is no longer available. */
-class FTaskSharedDataLock : public FThreadSafeRefCountedObject
+class FTaskSharedDataLock : public FRefCountedObject
 {
 public:
 	FRWLock ActiveLock;
@@ -188,7 +188,7 @@ struct FUpdatingPayload
 };
 
 /** Data storage for a BulkData that is loading its PayloadId from the cache. */
-class FPendingPayloadId : public FThreadSafeRefCountedObject
+class FPendingPayloadId : public FRefCountedObject
 {
 public:
 	explicit FPendingPayloadId(const FGuid& InBulkDataId);

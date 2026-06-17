@@ -47,7 +47,7 @@ namespace Metasound::Editor
 		[
 			SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
-				.Padding(2.0f)
+				.Padding(5.0f)
 				.HAlign(HAlign_Center)
 				[
 					SAssignNew(GraphPageTextWidget, STextBlock)

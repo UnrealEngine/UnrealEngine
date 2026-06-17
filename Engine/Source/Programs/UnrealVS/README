@@ -11,7 +11,7 @@ Point the URL to the AtomFeed of where UnrealVS.vsix is synced
 ex.
 
 Name: UnrealVS
-URL: file:///D:/dev/ue5main/Engine/Extras/UnrealVS/VS2022/AtomFeed.xml
+URL: file:///D:/dev/ue5main/Engine/Extras/UnrealVS/AtomFeed.xml
 
 # Debugging
 In order to debug UnrealVS.vsix:

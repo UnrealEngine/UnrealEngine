@@ -15,10 +15,9 @@
 
 namespace gs4 {
 
-
 class TestMatrix2D : public ::testing::Test {
-    protected:
-        AlignedMemoryResource memRes;
+protected:
+    AlignedMemoryResource memRes;
 };
 
 TEST_F(TestMatrix2D, Constructor0) {

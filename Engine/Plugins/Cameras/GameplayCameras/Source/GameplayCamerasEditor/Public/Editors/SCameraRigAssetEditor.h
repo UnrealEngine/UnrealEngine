@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Compat/EditorCompat.h"
-#include "Core/CameraRigAsset.h"
 #include "CoreTypes.h"
 #include "GraphEditor.h"
 #include "Templates/SharedPointerFwd.h"
@@ -14,6 +13,7 @@ class FAssetEditorToolkit;
 class IDetailsView;
 class SBox;
 class SObjectTreeGraphEditor;
+class UCameraRigAsset;
 class UEdGraphNode;
 class UObjectTreeGraph;
 struct FObjectTreeGraphConfig;
@@ -38,7 +38,6 @@ enum class ECameraRigAssetEditorMode
  */
 class SCameraRigAssetEditor 
 	: public SCompoundWidget
-	, public ICameraObjectEventHandler
 {
 public:
 
@@ -76,6 +75,8 @@ public:
 
 	/** Focuses the current graph to the root object node. */
 	void FocusHome();
+	/** Jumps to a node. */
+	bool JumpToNode(UEdGraphNode* InNode, FName InPinName = NAME_None);
 	/** Finds a node for the given object and, if so, jumps to it. */
 	bool FindAndJumpToObjectNode(UObject* InObject);
 
@@ -85,11 +86,6 @@ public:
 	void RemoveOnAnyGraphChanged(FDelegateHandle InDelegateHandle);
 	/** Removes a previous added callback. */
 	void RemoveOnAnyGraphChanged(FDelegateUserObjectConst InUserObject);
-
-protected:
-
-	// ICameraObjectEventHandler interface.
-	virtual void OnCameraObjectInterfaceChanged() override;
 
 protected:
 
@@ -111,9 +107,6 @@ private:
 
 	/** The asset being edited */
 	TObjectPtr<UCameraRigAsset> CameraRigAsset;
-
-	/** Event handler */
-	TCameraEventHandler<ICameraObjectEventHandler> EventHandler;
 
 	/** Reference to the details view */
 	TSharedPtr<IDetailsView> DetailsView;

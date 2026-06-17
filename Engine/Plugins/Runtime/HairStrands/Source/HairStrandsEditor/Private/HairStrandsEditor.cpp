@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HairStrandsEditor.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "HairStrandsCore.h"
 
 #include "GroomActions.h"
@@ -36,6 +37,8 @@
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "UObject/UObjectIterator.h"
 #include "HairStrandsFactory.h"
+
+#include "Dataflow/AssetDefinition_DataflowAsset.h"
 
 IMPLEMENT_MODULE(FGroomEditor, HairStrandsEditor);
 
@@ -83,7 +86,7 @@ void FGroomEditor::StartupModule()
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FGroomEditor::RegisterMenus));
 	
 	// Any attempt to use GEditor right now will fail as it hasn't been initialized yet. Waiting for post engine init resolves that.
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FGroomEditor::OnPostEngineInit);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FGroomEditor::OnPostEngineInit);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FGroomEditor::OnPreExit);
 
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
@@ -156,17 +159,19 @@ void FGroomEditor::StartupModule()
 	UThumbnailManager::Get().RegisterCustomRenderer(UGroomAsset::StaticClass(), UGroomAssetThumbnailRenderer::StaticClass());
 	UThumbnailManager::Get().RegisterCustomRenderer(UGroomBindingAsset::StaticClass(), UGroomBindingAssetThumbnailRenderer::StaticClass());
 
-	// default no dataflow template
-	UE::Groom::RegisterGroomDataflowTemplate({ "SelectNoDataflowTemplate", "No Dataflow", "Don't add a Dataflow to this Groom Asset. Useful when a Dataflow already exists.", "", false });
 	UE::Groom::RegisterGroomDataflowTemplatePath(TEXT("/HairStrands/Dataflow/Templates"));
+
+	DataflowMenusHandle = UE::DataflowAssetDefinitionHelpers::RegisterDataflowAssetMenus(UGroomAsset::StaticClass());
 }
 
 void FGroomEditor::ShutdownModule()
 {
+	UE::DataflowAssetDefinitionHelpers::UnregisterDataflowAssetMenus(DataflowMenusHandle);
+
 	UToolMenus::UnRegisterStartupCallback(this);
 	UToolMenus::UnregisterOwner(UE_MODULE_NAME);
 
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 
 	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
@@ -230,8 +235,7 @@ void FGroomEditor::OnPostEngineInit()
 	if (GEditor)
 	{
 		UEditorEngine* EditorEngine = CastChecked<UEditorEngine>(GEngine);
-		PreviewPlatformChangedHandle = EditorEngine->OnPreviewPlatformChanged().AddRaw(this, &FGroomEditor::OnPreviewPlatformChanged);
-		PreviewFeatureLevelChangedHandle = EditorEngine->OnPreviewFeatureLevelChanged().AddRaw(this, &FGroomEditor::OnPreviewFeatureLevelChanged);
+		PreviewPlatformChangedHandle = EditorEngine->OnPreviewShaderPlatformChanged().AddRaw(this, &FGroomEditor::OnPreviewPlatformChanged);
 	}
 }
 
@@ -239,46 +243,18 @@ void FGroomEditor::OnPreExit()
 {
 	if (GEditor)
 	{
-		CastChecked<UEditorEngine>(GEngine)->OnPreviewPlatformChanged().Remove(PreviewPlatformChangedHandle);
-		CastChecked<UEditorEngine>(GEngine)->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+		CastChecked<UEditorEngine>(GEngine)->OnPreviewShaderPlatformChanged().Remove(PreviewPlatformChangedHandle);
 	}
 }
 
-void FGroomEditor::OnPreviewPlatformChanged()
+void FGroomEditor::OnPreviewPlatformChanged(EShaderPlatform NewShaderPlatform)
 {
 #if WITH_EDITOR
-	UEditorEngine* EditorEngine = CastChecked<UEditorEngine>(GEngine);
-	ERHIFeatureLevel::Type ActiveFeatureLevel = EditorEngine->GetDefaultWorldFeatureLevel();
-	if (EditorEngine->IsFeatureLevelPreviewActive())
-	{
-		ActiveFeatureLevel = EditorEngine->GetActiveFeatureLevelPreviewType();
-	}
-
 	for (TObjectIterator<UGroomComponent> It; It; ++It)
 	{
 		if (UGroomComponent* Component = *It)
 		{
-			Component->HandlePlatformPreviewChanged(ActiveFeatureLevel);
-		}
-	}
-#endif
-}
-
-void FGroomEditor::OnPreviewFeatureLevelChanged(ERHIFeatureLevel::Type InPreviewFeatureLevel)
-{
-#if WITH_EDITOR
-	UEditorEngine* EditorEngine = CastChecked<UEditorEngine>(GEngine);
-	ERHIFeatureLevel::Type ActiveFeatureLevel = EditorEngine->GetDefaultWorldFeatureLevel();
-	if (EditorEngine->IsFeatureLevelPreviewActive())
-	{
-		ActiveFeatureLevel = EditorEngine->GetActiveFeatureLevelPreviewType();
-	}
-
-	for (TObjectIterator<UGroomComponent> It; It; ++It)
-	{
-		if (UGroomComponent* Component = *It)
-		{
-			Component->HandleFeatureLevelChanged(InPreviewFeatureLevel);
+			Component->HandlePlatformPreviewChanged(NewShaderPlatform);
 		}
 	}
 #endif

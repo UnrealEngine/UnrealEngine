@@ -22,6 +22,7 @@ public:
 	
 	void Notify()
 	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_FAppleHTTPIOAccess_Notify);
 		SharedEvent->Notify();
 	}
 	

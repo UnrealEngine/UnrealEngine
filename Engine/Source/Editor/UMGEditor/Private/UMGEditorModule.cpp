@@ -17,7 +17,6 @@
 
 #include "AssetToolsModule.h"
 #include "IAssetTypeActions.h"
-#include "AssetTypeActions_SlateVectorArtData.h"
 #include "KismetCompilerModule.h"
 #include "WidgetBlueprintCompiler.h"
 
@@ -26,6 +25,7 @@
 #include "Animation/Sequencer2DTransformTrackEditor.h"
 #include "Animation/WidgetMaterialTrackEditor.h"
 #include "Animation/MovieSceneSequenceEditor_WidgetAnimation.h"
+#include "Interfaces/IEditorStyleModule.h"
 #include "IUMGModule.h"
 #include "Designer/DesignerCommands.h"
 #include "Navigation/SWidgetDesignerNavigation.h"
@@ -56,7 +56,7 @@
 
 #define LOCTEXT_NAMESPACE "UMG"
 
-DEFINE_LOG_CATEGORY_STATIC(LogUMGEditor, Log, All);
+DEFINE_LOG_CATEGORY(LogUMGEditor);
 
 const FName UMGEditorAppIdentifier = FName(TEXT("UMGEditorApp"));
 static TAutoConsoleVariable<bool> CVarThumbnailRenderEnable(
@@ -80,10 +80,11 @@ public:
 	/** Called right after the module DLL has been loaded and the module object has been created */
 	virtual void StartupModule() override
 	{
+		FModuleManager::LoadModuleChecked<IEditorStyleModule>("EditorStyle");
 		FModuleManager::LoadModuleChecked<IUMGModule>("UMG");
 
 		// Any attempt to use GEditor right now will fail as it hasn't been initialized yet. Waiting for post engine init resolves that.
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FUMGEditorModule::OnPostEngineInit);
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FUMGEditorModule::OnPostEngineInit);
 		FEditorDelegates::StartPIE.AddRaw(this, &FUMGEditorModule::OnStartPIE);
 		FEditorDelegates::EndPIE.AddRaw(this, &FUMGEditorModule::OnEndPIE);
 
@@ -128,10 +129,6 @@ public:
 			ModuleChangedHandle = FModuleManager::Get().OnModulesChanged().AddRaw(this, &FUMGEditorModule::HandleModuleChanged);
 		}
 
-		// Register asset types
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		RegisterAssetTypeAction(AssetTools, MakeShareable(new FAssetTypeActions_SlateVectorArtData()));
-		
 		FKismetCompilerContext::RegisterCompilerForBP(UWidgetBlueprint::StaticClass(), &UWidgetBlueprint::GetCompilerForWidgetBP );
 
 		// Register with the sequencer module that we provide auto-key handlers.
@@ -162,7 +159,7 @@ public:
 	/** Called before the module is unloaded, right before the module object is destroyed. */
 	virtual void ShutdownModule() override
 	{
-		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 		FEditorDelegates::StartPIE.RemoveAll(this);
 		FEditorDelegates::EndPIE.RemoveAll(this);
 
@@ -422,7 +419,7 @@ private:
 				{
 					if (IConsoleVariable* PostBuffersEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("Slate.CopyBackbufferToSlatePostRenderTargets")))
 					{
-						UE_LOG(LogUMGEditor, Log, TEXT("Disabling Slate Post Buffers for multi-window PIE session, currently not supported."));
+						UE_LOGF(LogUMGEditor, Log, "Disabling Slate Post Buffers for multi-window PIE session, currently not supported.");
 
 						bCachedArePostBuffersEnabled = PostBuffersEnabled->GetBool();
 						PostBuffersEnabled->Set(false);
@@ -440,7 +437,7 @@ private:
 			{
 				if (!PostBuffersEnabled->GetBool())
 				{
-					UE_LOG(LogUMGEditor, Warning, TEXT("Restoring Slate Post Buffers, previously disabled due to multi-window PIE session."));
+					UE_LOGF(LogUMGEditor, Warning, "Restoring Slate Post Buffers, previously disabled due to multi-window PIE session.");
 
 					PostBuffersEnabled->Set(bCachedArePostBuffersEnabled);
 				}

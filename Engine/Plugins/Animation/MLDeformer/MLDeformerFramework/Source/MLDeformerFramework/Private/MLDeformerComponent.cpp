@@ -56,7 +56,7 @@ void UMLDeformerComponent::Init()
 	else
 	{
 		ReleaseModelInstance();
-		UE_LOG(LogMLDeformer, Warning, TEXT("ML Deformer component on '%s' has a deformer asset that has no ML model setup."), *GetOuter()->GetName());
+		UE_LOGF(LogMLDeformer, Warning, "ML Deformer component on '%ls' has a deformer asset that has no ML model setup.", *GetOuter()->GetName());
 	}
 }
 

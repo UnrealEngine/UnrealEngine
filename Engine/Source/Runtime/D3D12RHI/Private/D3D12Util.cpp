@@ -6,10 +6,14 @@ D3D12Util.h: D3D RHI utility implementation.
 
 #include "D3D12Util.h"
 #include "D3D12RHIPrivate.h"
-#include "EngineModule.h"
+#include "D3D12ShaderUtils.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "RendererInterface.h"
 #include "CoreGlobals.h"
+#if WITH_ENGINE
 #include "Engine/GameEngine.h"
+#include "EngineModule.h"
+#endif
 #include "Misc/OutputDeviceRedirector.h"
 #include "HAL/ExceptionHandling.h"
 #if PLATFORM_WINDOWS
@@ -30,12 +34,11 @@ D3D12Util.h: D3D RHI utility implementation.
 template<typename PerDeviceFunction>
 void FD3D12DynamicRHI::ForEachDevice(ID3D12Device* inDevice, const PerDeviceFunction& pfPerDeviceFunction)
 {
-	for (uint32 AdapterIndex = 0; AdapterIndex < GetNumAdapters(); ++AdapterIndex)
+	if (FD3D12Adapter* const D3D12Adapter = ChosenAdapter.Get())
 	{
-		FD3D12Adapter& D3D12Adapter = GetAdapter(AdapterIndex);
 		for (uint32 GPUIndex : FRHIGPUMask::All())
 		{
-			FD3D12Device* D3D12Device = D3D12Adapter.GetDevice(GPUIndex);
+			FD3D12Device* D3D12Device = D3D12Adapter->GetDevice(GPUIndex);
 			if (inDevice == nullptr || D3D12Device->GetDevice() == inDevice)
 			{
 				pfPerDeviceFunction(D3D12Device);
@@ -166,7 +169,7 @@ static FString GetD3D12ErrorString(HRESULT ErrorCode, ID3D12Device* Device)
 	if (ErrorCode == DXGI_ERROR_DEVICE_REMOVED && Device)
 	{
 		HRESULT hResDeviceRemoved = Device->GetDeviceRemovedReason();
-		ErrorCodeText += FString(TEXT(" with Reason: ")) + GetD3D12DeviceHungErrorString(hResDeviceRemoved);
+		ErrorCodeText += FString(" with Reason: ") + GetD3D12DeviceHungErrorString(hResDeviceRemoved);
 	}
 
 	return ErrorCodeText;
@@ -176,7 +179,7 @@ static FString GetD3D12ErrorString(HRESULT ErrorCode, ID3D12Device* Device)
 
 static FString GetD3D12TextureFlagString(uint32 TextureFlags)
 {
-	FString TextureFormatText = TEXT("");
+	FString TextureFormatText;
 
 	if (TextureFlags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)
 	{
@@ -493,7 +496,7 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 	{
 		if (Dred.BreadcrumbHead)
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("DRED: Last tracked GPU operations:"));
+			UE_LOGF(LogD3D12RHI, Error, "DRED: Last tracked GPU operations:");
 
 			FGPUBreadcrumbCrashData CrashData(TEXT("DRED"));
 
@@ -509,7 +512,7 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 				if (LastCompletedOp != Node->BreadcrumbCount && LastCompletedOp != 0)
 				{
 					bHasValidBreadcrumbData = true;
-					UE_LOG(LogD3D12RHI, Error, TEXT("DRED: Commandlist \"%s\" on CommandQueue \"%s\", %d completed of %d"), Node->pCommandListDebugNameW, Node->pCommandQueueDebugNameW, LastCompletedOp, Node->BreadcrumbCount);
+					UE_LOGF(LogD3D12RHI, Error, "DRED: Commandlist \"%ls\" on CommandQueue \"%ls\", %d completed of %d", Node->pCommandListDebugNameW, Node->pCommandQueueDebugNameW, LastCompletedOp, Node->BreadcrumbCount);
 					TracedCommandLists++;
 
 					int32 FirstOp = FMath::Max(LastCompletedOp - 100, 0);
@@ -538,7 +541,7 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 						}
 
 						const TCHAR* OpName = (BreadcrumbOp < UE_ARRAY_COUNT(BreadcrumbOpNames)) ? BreadcrumbOpNames[BreadcrumbOp] : TEXT("Unknown Op");
-						UE_LOG(LogD3D12RHI, Error, TEXT("\tOp: %d, %s%s%s"), Op, OpName, *ContextStr, (Op + 1 == LastCompletedOp) ? TEXT(" - LAST COMPLETED") : TEXT(""));
+						UE_LOGF(LogD3D12RHI, Error, "\tOp: %d, %ls%ls%ls", Op, OpName, *ContextStr, (Op + 1 == LastCompletedOp) ? TEXT(" - LAST COMPLETED") : TEXT(""));
 					}
 
 					// Collect and export breadcrumb data separately as part of the crash payload.
@@ -558,12 +561,12 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 
 			if (TracedCommandLists == 0)
 			{
-				UE_LOG(LogD3D12RHI, Error, TEXT("DRED: No command list found with active outstanding operations (all finished or not started yet)."));
+				UE_LOGF(LogD3D12RHI, Error, "DRED: No command list found with active outstanding operations (all finished or not started yet).");
 			}
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("DRED: No breadcrumb head found."));
+			UE_LOGF(LogD3D12RHI, Error, "DRED: No breadcrumb head found.");
 		}
 
 		FPlatformCrashContext::SetEngineData(TEXT("RHI.DREDHasBreadcrumbData"), bHasValidBreadcrumbData ? TEXT("true") : TEXT("false"));
@@ -574,12 +577,12 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 		{
 			bHasValidPageFaultData = true;
 			OutPageFaultGPUAddress = DredPageFaultOutput.PageFaultVA;
-			UE_LOG(LogD3D12RHI, Error, TEXT("DRED: PageFault at VA GPUAddress \"0x%llX\""), (long long)DredPageFaultOutput.PageFaultVA);
+			UE_LOGF(LogD3D12RHI, Error, "DRED: PageFault at VA GPUAddress \"0x%llX\"", (long long)DredPageFaultOutput.PageFaultVA);
 			
 			const D3D12_DRED_ALLOCATION_NODE* Node = DredPageFaultOutput.pHeadExistingAllocationNode;
 			if (Node)
 			{
-				UE_LOG(LogD3D12RHI, Error, TEXT("DRED: Active objects with VA ranges that match the faulting VA:"));
+				UE_LOGF(LogD3D12RHI, Error, "DRED: Active objects with VA ranges that match the faulting VA:");
 				while (Node)
 				{
 					// When tracking all allocations then empty named dummy resources (heap & buffer)
@@ -588,7 +591,7 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 					{
 						int32 alloc_type_index = Node->AllocationType - D3D12_DRED_ALLOCATION_TYPE_COMMAND_QUEUE;
 						const TCHAR* AllocTypeName = (alloc_type_index < UE_ARRAY_COUNT(AllocTypesNames)) ? AllocTypesNames[alloc_type_index] : TEXT("Unknown Alloc");
-						UE_LOG(LogD3D12RHI, Error, TEXT("\tName: %s (Type: %s)"), Node->ObjectNameW, AllocTypeName);
+						UE_LOGF(LogD3D12RHI, Error, "\tName: %ls (Type: %ls)", Node->ObjectNameW, AllocTypeName);
 					}
 					Node = Node->pNext;
 				}
@@ -597,7 +600,7 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 			Node = DredPageFaultOutput.pHeadRecentFreedAllocationNode;
 			if (Node)
 			{
-				UE_LOG(LogD3D12RHI, Error, TEXT("DRED: Recent freed objects with VA ranges that match the faulting VA:"));
+				UE_LOGF(LogD3D12RHI, Error, "DRED: Recent freed objects with VA ranges that match the faulting VA:");
 				while (Node)
 				{
 					// See comments above
@@ -605,7 +608,7 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 					{
 						int32 alloc_type_index = Node->AllocationType - D3D12_DRED_ALLOCATION_TYPE_COMMAND_QUEUE;
 						const TCHAR* AllocTypeName = (alloc_type_index < UE_ARRAY_COUNT(AllocTypesNames)) ? AllocTypesNames[alloc_type_index] : TEXT("Unknown Alloc");
-						UE_LOG(LogD3D12RHI, Error, TEXT("\tName: %s (Type: %s)"), Node->ObjectNameW, AllocTypeName);
+						UE_LOGF(LogD3D12RHI, Error, "\tName: %ls (Type: %ls)", Node->ObjectNameW, AllocTypeName);
 					}
 
 					Node = Node->pNext;
@@ -614,7 +617,7 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("DRED: No PageFault data."));
+			UE_LOGF(LogD3D12RHI, Error, "DRED: No PageFault data.");
 		}
 
 		FPlatformCrashContext::SetEngineData(TEXT("RHI.DREDHasPageFaultData"), bHasValidPageFaultData ? TEXT("true") : TEXT("false"));
@@ -660,18 +663,18 @@ void LogPageFaultData(FD3D12Adapter* InAdapter, FD3D12Device* InDevice, D3D12_GP
 
 	FD3D12ManualFence& FrameFence = InAdapter->GetFrameFence();
 
-	UE_LOG(LogD3D12RHI, Error, TEXT("PageFault: PageFault at VA GPUAddress \"0x%llX\" (GPU %d)"), (long long)InPageFaultAddress, InDevice->GetGPUIndex());
+	UE_LOGF(LogD3D12RHI, Error, "PageFault: PageFault at VA GPUAddress \"0x%llX\" (GPU %d)", (long long)InPageFaultAddress, InDevice->GetGPUIndex());
 	uint64 CachedFenceValue = FrameFence.GetCompletedFenceValue(false);
 	uint64 ActualFenceValue = FrameFence.GetCompletedFenceValue(true);
 	uint64 NextFenceValue = FrameFence.GetNextFenceToSignal();
-	UE_LOG(LogD3D12RHI, Error, TEXT("PageFault: Last completed frame ID: %d (cached: %d) - Current frame ID: %d"), ActualFenceValue, CachedFenceValue, NextFenceValue);
-	UE_LOG(LogD3D12RHI, Error, TEXT("PageFault: Logging all resource enabled: %s"), InAdapter->IsTrackingAllAllocations() ? TEXT("Yes") : TEXT("No"));
+	UE_LOGF(LogD3D12RHI, Error, "PageFault: Last completed frame ID: %lld (cached: %lld) - Current frame ID: %lld", ActualFenceValue, CachedFenceValue, NextFenceValue);
+	UE_LOGF(LogD3D12RHI, Error, "PageFault: Logging all resource enabled: %ls", InAdapter->IsTrackingAllAllocations() ? TEXT("Yes") : TEXT("No"));
 
 	// Try and find all current allocations near that range
 	static const int64 CheckRangeRadius = 16 * 1024 * 1024;
 	TArray<FD3D12Adapter::FAllocatedResourceResult> OverlappingResources;
 	InAdapter->FindResourcesNearGPUAddress(InPageFaultAddress, CheckRangeRadius, OverlappingResources);
-	UE_LOG(LogD3D12RHI, Error, TEXT("PageFault: Found %d active tracked resources in %3.2f MB range of page fault address"), OverlappingResources.Num(), CheckRangeRadius / (1024.0f * 1024));
+	UE_LOGF(LogD3D12RHI, Error, "PageFault: Found %d active tracked resources in %3.2f MB range of page fault address", OverlappingResources.Num(), CheckRangeRadius / (1024.0f * 1024));
 	if (OverlappingResources.Num() > 0)
 	{
 		uint32 PrintCount = FMath::Min(OverlappingResources.Num(), 100);
@@ -683,7 +686,7 @@ void LogPageFaultData(FD3D12Adapter* InAdapter, FD3D12Device* InDevice, D3D12_GP
 			const FD3D12Resource* Resource = OverlappingResource.Allocation->GetResource();
 			FString ResourceDescString = MakeResourceDescDebugString(Resource->GetDesc());
 
-			UE_LOG(LogD3D12RHI, Error, TEXT("\tGPU Address: [0x%llX .. 0x%llX] - Size: %lld bytes, %3.2f MB - Distance to page fault: %lld bytes, %3.2f MB - Transient: %d - Name: %s - Desc: %s"),
+			UE_LOGF(LogD3D12RHI, Error, "\tGPU Address: [0x%llX .. 0x%llX] - Size: %lld bytes, %3.2f MB - Distance to page fault: %lld bytes, %3.2f MB - Transient: %d - Name: %ls - Desc: %ls",
 				(uint64)ResourceAddress,
 				(uint64)ResourceAddress + OverlappingResource.Allocation->GetSize(),
 				OverlappingResource.Allocation->GetSize(),
@@ -699,18 +702,18 @@ void LogPageFaultData(FD3D12Adapter* InAdapter, FD3D12Device* InDevice, D3D12_GP
 	// Try and find all current heaps containing the page fault address
 	TArray<FD3D12Heap*> OverlappingHeaps;
 	InAdapter->FindHeapsContainingGPUAddress(InPageFaultAddress, OverlappingHeaps);
-	UE_LOG(LogD3D12RHI, Error, TEXT("PageFault: Found %d active heaps containing page fault address"), OverlappingHeaps.Num());
+	UE_LOGF(LogD3D12RHI, Error, "PageFault: Found %d active heaps containing page fault address", OverlappingHeaps.Num());
 	for (int32 Index = 0; Index < OverlappingHeaps.Num(); ++Index)
 	{
 		FD3D12Heap* Heap = OverlappingHeaps[Index];
-		UE_LOG(LogD3D12RHI, Error, TEXT("\tGPU Address: \"0x%llX\" - Size: %3.2f MB - Name: %s"),
+		UE_LOGF(LogD3D12RHI, Error, "\tGPU Address: \"0x%llX\" - Size: %3.2f MB - Name: %ls",
 			(long long)Heap->GetGPUVirtualAddress(), Heap->GetHeapDesc().SizeInBytes / (1024.0f * 1024), *(Heap->GetName().ToString()));
 	}
 
 	// Try and find all released allocations within the faulting address
 	TArray<FD3D12Adapter::FReleasedAllocationData> ReleasedResources;
 	InAdapter->FindReleasedAllocationData(InPageFaultAddress, ReleasedResources);
-	UE_LOG(LogD3D12RHI, Error, TEXT("PageFault: Found %d released resources containing the page fault address during last 100 frames"), ReleasedResources.Num());
+	UE_LOGF(LogD3D12RHI, Error, "PageFault: Found %d released resources containing the page fault address during last 100 frames", ReleasedResources.Num());
 	if (ReleasedResources.Num() > 0)
 	{
 		uint32 PrintCount = FMath::Min(ReleasedResources.Num(), 100);
@@ -720,7 +723,7 @@ void LogPageFaultData(FD3D12Adapter* InAdapter, FD3D12Device* InDevice, D3D12_GP
 
 			FString ResourceDescString = MakeResourceDescDebugString(AllocationData.ResourceDesc);
 
-			UE_LOG(LogD3D12RHI, Error, TEXT("\tGPU Address: [0x%llX .. 0x%llX] - Size: %lld bytes, %3.2f MB - FrameID: %4d - DefragFree: %d - Transient: %d - Heap: %d - Name: %s - Desc: %s"),
+			UE_LOGF(LogD3D12RHI, Error, "\tGPU Address: [0x%llX .. 0x%llX] - Size: %lld bytes, %3.2f MB - FrameID: %4lld - DefragFree: %d - Transient: %d - Heap: %d - Name: %ls - Desc: %ls",
 				(uint64)AllocationData.GPUVirtualAddress,
 				(uint64)AllocationData.GPUVirtualAddress + AllocationData.AllocationSize,
 				AllocationData.AllocationSize,
@@ -739,13 +742,13 @@ void LogPageFaultData(FD3D12Adapter* InAdapter, FD3D12Device* InDevice, D3D12_GP
 
 void LogMemoryStats(FD3D12Adapter* InAdapter)
 {	
-	const FD3DMemoryStats& MemoryStats = InAdapter->GetMemoryStats();
+	const FRHIMemoryStats& MemoryStats = InAdapter->GetMemoryStats();
 
-	UE_LOG(LogD3D12RHI, Error, TEXT("Video Memory Stats from frame ID %d:"), InAdapter->GetMemoryStatsUpdateFrame());
-	UE_LOG(LogD3D12RHI, Error, TEXT("\tLocal Budget:\t%7.2f MB"), MemoryStats.BudgetLocal / (1024.0f * 1024));
-	UE_LOG(LogD3D12RHI, Error, TEXT("\tLocal Used:\t%7.2f MB"), MemoryStats.UsedLocal / (1024.0f * 1024));
-	UE_LOG(LogD3D12RHI, Error, TEXT("\tSystem Budget:\t%7.2f MB"), MemoryStats.BudgetSystem / (1024.0f * 1024));
-	UE_LOG(LogD3D12RHI, Error, TEXT("\tSystem Used:\t%7.2f MB"), MemoryStats.UsedSystem / (1024.0f * 1024));
+	UE_LOGF(LogD3D12RHI, Error, "Video Memory Stats from frame ID %lld:", InAdapter->GetMemoryStatsUpdateFrame());
+	UE_LOGF(LogD3D12RHI, Error, "\tLocal Budget:\t%7.2f MB", MemoryStats.BudgetLocal / (1024.0f * 1024));
+	UE_LOGF(LogD3D12RHI, Error, "\tLocal Used:\t%7.2f MB", MemoryStats.UsedLocal / (1024.0f * 1024));
+	UE_LOGF(LogD3D12RHI, Error, "\tSystem Budget:\t%7.2f MB", MemoryStats.BudgetSystem / (1024.0f * 1024));
+	UE_LOGF(LogD3D12RHI, Error, "\tSystem Used:\t%7.2f MB", MemoryStats.UsedSystem / (1024.0f * 1024));
 }
 
 #endif  // PLATFORM_WINDOWS
@@ -765,17 +768,17 @@ void FD3D12DynamicRHI::TerminateOnOutOfMemory(ID3D12Device* InDevice, HRESULT D3
 		}
 	});
 
-	// if InDevice == nullptr, just pick the first available adapter
-	if (!Adapter && GetNumAdapters() == 1)
+	// if InDevice == nullptr, just pick the chosen adapter
+	if (!Adapter && ChosenAdapter.IsValid())
 	{
 		check(!InDevice);
-		Adapter = &GetAdapter(0);
+		Adapter = ChosenAdapter.Get();
 	}
 
 	if (Adapter)
 	{
-		const auto& MemoryStats = Adapter->GetMemoryStats();
-		FCoreDelegates::GetGPUOutOfMemoryDelegate().Broadcast(MemoryStats.BudgetLocal, MemoryStats.UsedLocal);
+		const auto& CurrentMemoryStats = Adapter->GetMemoryStats();
+		FCoreDelegates::GetGPUOutOfMemoryDelegate().Broadcast(CurrentMemoryStats.BudgetLocal, CurrentMemoryStats.UsedLocal);
 	}
 
 	if (!FApp::IsUnattended())
@@ -791,7 +794,9 @@ void FD3D12DynamicRHI::TerminateOnOutOfMemory(ID3D12Device* InDevice, HRESULT D3
 	}
 
 #if STATS
+#if WITH_ENGINE
 	GetRendererModule().DebugLogOnCrash();
+#endif
 #endif
 
 	static IConsoleVariable* GPUCrashOOM = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GPUCrashOnOutOfMemory"));
@@ -807,7 +812,7 @@ void FD3D12DynamicRHI::TerminateOnOutOfMemory(ID3D12Device* InDevice, HRESULT D3
 	FPlatformMemory::DumpStats(*GLog);
 	FPlatformMemory::bIsOOM = true;
 
-	UE_LOG(LogD3D12RHI, Fatal, TEXT("Out of video memory trying to allocate a rendering resource"));
+	UE_LOGF(LogD3D12RHI, Fatal, "Out of video memory trying to allocate a rendering resource");
 	if (!bGPUCrashOOM)
 	{
 		// Exit silently without reporting a crash because an OOM is not necessarily our fault		
@@ -815,7 +820,7 @@ void FD3D12DynamicRHI::TerminateOnOutOfMemory(ID3D12Device* InDevice, HRESULT D3
 	}
 
 #else // PLATFORM_WINDOWS
-	UE_LOG(LogInit, Fatal, TEXT("Out of video memory trying to allocate a rendering resource"));
+	UE_LOGF(LogInit, Fatal, "Out of video memory trying to allocate a rendering resource");
 #endif // !PLATFORM_WINDOWS
 }
 
@@ -892,7 +897,7 @@ void FD3D12DynamicRHI::OutputGPUCrashReport(FTextBuilder& ErrorMessage)
 			}
 		}
 
-		UE_LOG(LogD3D12RHI, Error, TEXT("GPU crash detected:%s\r\n"), *RemovedReasons);
+		UE_LOGF(LogD3D12RHI, Error, "GPU crash detected:%ls\r\n", *RemovedReasons);
 	}
 
 
@@ -909,7 +914,7 @@ void FD3D12DynamicRHI::OutputGPUCrashReport(FTextBuilder& ErrorMessage)
 
 		if (!ShaderDiagnostics.IsEmpty())
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("Shader diagnostic messages and asserts:%s\r\n"), *ShaderDiagnostics);
+			UE_LOGF(LogD3D12RHI, Error, "Shader diagnostic messages and asserts:%ls\r\n", *ShaderDiagnostics);
 		}
 	}
 
@@ -951,7 +956,7 @@ void FD3D12DynamicRHI::OutputGPUCrashReport(FTextBuilder& ErrorMessage)
 		{
 			if (!LogDREDData<FDred_1_1>(Device->GetDevice(), bIsTrackingAllAllocations, PageFaultAddress))
 			{
-				UE_LOG(LogD3D12RHI, Error, TEXT("DRED: could not find DRED data (might not be enabled or available). Run with -dred or -gpucrashdebugging to enable dred if available."));
+				UE_LOGF(LogD3D12RHI, Error, "DRED: could not find DRED data (might not be enabled or available). Run with -dred or -gpucrashdebugging to enable dred if available.");
 			}						
 		}
 
@@ -980,16 +985,43 @@ void FD3D12DynamicRHI::OutputGPUCrashReport(FTextBuilder& ErrorMessage)
 #endif
 }
 
-void FD3D12DynamicRHI::TerminateOnGPUCrash()
+void FD3D12DynamicRHI::TerminateOnGPUCrash(TOptional<HRESULT> D3DResult)
 {
+	// Include the D3D HRESULT that alerted the application of the GPU crash and the device removal reason, if present.
+	// In some cases, such as when the runtime signals the device is lost through fence values, there is no HRESULT
+	// but there might be a device removal reason.
+	if (D3DResult.IsSet())
+	{
+		FGenericCrashContext::SetEngineData(TEXT("GPUCrash.D3DResult"), FString::FromInt(*D3DResult));
+	}
+
+	TConstArrayView<FD3D12Device*> Devices = GetAdapter().GetDevices();
+	for (FD3D12Device* Device : Devices)
+	{
+		HRESULT Reason = Device->GetDevice()->GetDeviceRemovedReason();
+		if (Reason != S_OK)
+		{
+			FGenericCrashContext::SetEngineData(TEXT("GPUCrash.D3DDeviceRemovedReason"), FString::FromInt(Reason));
+
+			// Just include one device's removal reason in the crash report payload.
+			break;
+		}
+	}
+
+#if WITH_NVAPI_RAYTRACING_VALIDATION
+	FlushRaytracingValidationMessages();
+#endif
+
 	FTextBuilder ErrorMessage;
 	OutputGPUCrashReport(ErrorMessage);
 
+#if WITH_ENGINE
 	UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);
 	if (GameEngine)
 	{
 		GameEngine->OnGPUCrash();
 	}
+#endif
 
 	// Show message box or trace information
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -1000,7 +1032,7 @@ void FD3D12DynamicRHI::TerminateOnGPUCrash()
 	else
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	{
-		UE_LOG(LogD3D12RHI, D3D12RHI_GPU_CRASH_LOG_VERBOSITY, TEXT("%s"), *ErrorMessage.ToText().ToString());
+		UE_LOGF(LogD3D12RHI, D3D12RHI_GPU_CRASH_LOG_VERBOSITY, "%ls", *ErrorMessage.ToText().ToString());
 	}
 
 	// hard break here when the debugger is attached
@@ -1027,11 +1059,11 @@ void FD3D12DynamicRHI::HandleFailedD3D12Result(HRESULT D3DResult, ID3D12Device* 
 	{
 		if (bFatal)
 		{
-			UE_LOG(LogD3D12RHI, Fatal, TEXT("%s"), Message);
+			UE_LOGF(LogD3D12RHI, Fatal, "%ls", Message);
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("%s"), Message);
+			UE_LOGF(LogD3D12RHI, Error, "%ls", Message);
 		}
 	};
 
@@ -1061,7 +1093,7 @@ void FD3D12DynamicRHI::HandleFailedD3D12Result(HRESULT D3DResult, ID3D12Device* 
 			}
 
 			// This function does not return.
-			TerminateOnGPUCrash();
+			TerminateOnGPUCrash(D3DResult);
 		}
 		else
 		{
@@ -1071,7 +1103,7 @@ void FD3D12DynamicRHI::HandleFailedD3D12Result(HRESULT D3DResult, ID3D12Device* 
 
 			// The interrupt thread must be the one to handle DXGI_ERROR_DEVICE_REMOVED etc.
 			// This function does not return.
-			ProcessInterruptQueueOnGPUCrash();
+			ProcessInterruptQueueOnGPUCrash(D3DResult);
 		}
 	}
 	else
@@ -1092,6 +1124,7 @@ void FD3D12DynamicRHI::HandleFailedD3D12Result(HRESULT D3DResult, ID3D12Device* 
 	LogMessage(true);
 
 	// Force shutdown, we can't do anything useful anymore.
+	GIsCriticalError = true;
 	FPlatformMisc::RequestExit(true, TEXT("D3D12Util.HandleFailedD3D12Result"));
 }
 
@@ -1117,7 +1150,7 @@ namespace D3D12RHI
 		const TCHAR* D3DFormatString = UE::DXGIUtilities::GetFormatString(TextureDesc.Format);
 
 		FD3D12DynamicRHI::GetD3DRHI()->HandleFailedD3D12Result(D3DResult, Device, true, *FString::Printf(
-			TEXT("%s failed \n at %s:%u \n with error %s, \n Size=%ix%ix%i Format=%s(0x%08X), NumMips=%i, Flags=%s"),
+			TEXT("%s failed \n at %s:%u \n with error %s, \n Size=%llix%ix%i Format=%s(0x%08X), NumMips=%i, Flags=%s"),
 			ANSI_TO_TCHAR(Code),
 			ANSI_TO_TCHAR(Filename),
 			Line,
@@ -1151,7 +1184,6 @@ void FD3D12QuantizedBoundShaderState::InitShaderRegisterCounts(const D3D12_RESOU
 	// https://en.wikipedia.org/wiki/Feature_levels_in_Direct3D
 
 	// To reduce the size of the root signature, we only allow UAVs for certain shaders. 
-	// This code makes the assumption that the engine only uses UAVs at the PS or CS shader stages.
 	check(bAllowUAVs || (!bAllowUAVs && Counts.NumUAVs == 0));
 
 	if (ResourceBindingTier <= D3D12_RESOURCE_BINDING_TIER_1)
@@ -1193,6 +1225,22 @@ bool NeedsAgsIntrinsicsSpace(const FD3D12ShaderData& ShaderData)
 	return false;
 }
 
+bool NeedsNvIntrinsicsSpace(const FD3D12ShaderData& ShaderData)
+{
+#if D3D12RHI_NEEDS_VENDOR_EXTENSIONS
+	for (const FShaderCodeVendorExtension& Extension : ShaderData.VendorExtensions)
+	{
+		if (Extension.VendorId == EGpuVendorId::Nvidia)
+		{
+			// https://developer.nvidia.com/unlocking-gpu-intrinsics-hlsl
+			return true;
+		}
+	}
+#endif
+
+	return false;
+}
+
 static void SetBoundShaderStateFlags(FD3D12QuantizedBoundShaderState& OutQBSS, const FD3D12ShaderData* ShaderData)
 {
 	if (ShaderData)
@@ -1221,6 +1269,7 @@ static void QuantizeBoundShaderStateCommon(
 	{
 		FD3D12QuantizedBoundShaderState::InitShaderRegisterCounts(ResourceBindingTier, ShaderData->ResourceCounts, OutQBSS.RegisterCounts[ShaderVisibility], bAllowUAVs);
 		OutQBSS.bNeedsAgsIntrinsicsSpace |= NeedsAgsIntrinsicsSpace(*ShaderData);
+		OutQBSS.bNeedsNvIntrinsicsSpace |= NeedsNvIntrinsicsSpace(*ShaderData);
 	}
 
 	SetBoundShaderStateFlags(OutQBSS, ShaderData);
@@ -1373,8 +1422,8 @@ const FD3D12RootSignature* FD3D12Adapter::GetRootSignature(const FBoundShaderSta
 
 	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetVertexShader()),        ResourceBindingTier, SV_Vertex, true /*bAllowUAVs*/);
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetMeshShader()),          ResourceBindingTier, SV_Mesh);
-	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetAmplificationShader()), ResourceBindingTier, SV_Amplification);
+	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetMeshShader()),          ResourceBindingTier, SV_Mesh, true /*bAllowUAVs*/);
+	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetAmplificationShader()), ResourceBindingTier, SV_Amplification, true /*bAllowUAVs*/);
 #endif
 	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetPixelShader()),         ResourceBindingTier, SV_Pixel, true /*bAllowUAVs*/);
 	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetGeometryShader()),      ResourceBindingTier, SV_Geometry);
@@ -1566,6 +1615,11 @@ const FD3D12RootSignature* FD3D12Adapter::GetGlobalRayTracingRootSignature(const
 	QBSS.ShaderBindingLayout = ShaderBindingLayout;
 	QBSS.RootSignatureType = RS_RayTracingGlobal;
 	QBSS.bUseDiagnosticBuffer = true;
+	// On NVIDIA, the NV intrinsics space is always needed for NVAPI shader extensions.
+	// On non-NVIDIA, it's still needed when the platform compiles shaders with cluster ops support
+	// (PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS=1), because hit group shaders will reference g_NvidiaExt behind a dynamic branch (UsingCLAS). 
+	// The root signature must include this space even on AMD/Intel so the D3D12 runtime accepts the shader bytecode.
+	QBSS.bNeedsNvIntrinsicsSpace = IsRHIDeviceNVIDIA() || FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(GMaxRHIShaderPlatform);
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	QBSS.bUseDirectlyIndexedResourceHeap = GetBindlessDescriptorAllocator().AreResourcesBindless();
@@ -1664,7 +1718,7 @@ void LogExecuteCommandLists(uint32 NumCommandLists, ID3D12CommandList* const* pp
 	for (uint32 i = 0; i < NumCommandLists; i++)
 	{
 		ID3D12CommandList* const pCurrentCommandList = ppCommandLists[i];
-		UE_LOG(LogD3D12RHI, Log, TEXT("*** [tid:%08x] EXECUTE (CmdList: %016llX) %u/%u ***"), FPlatformTLS::GetCurrentThreadId(), pCurrentCommandList, i + 1, NumCommandLists);
+		UE_LOGF(LogD3D12RHI, Log, "*** [tid:%08x] EXECUTE (CmdList: %016llX) %u/%u ***", FPlatformTLS::GetCurrentThreadId(), pCurrentCommandList, i + 1, NumCommandLists);
 	}
 }
 
@@ -1714,7 +1768,7 @@ bool AssertResourceState(ID3D12CommandList* pCommandList, FD3D12Resource* pResou
 	static const bool bWithD3DDebug = GRHIGlobals.IsDebugLayerEnabled;
 	if (!bWithD3DDebug)
 	{
-		UE_LOG(LogD3D12RHI, Fatal, TEXT("*** AssertResourceState requires the debug layer ***"));
+		UE_LOGF(LogD3D12RHI, Fatal, "*** AssertResourceState requires the debug layer ***");
 		return false;
 	}
 
@@ -1883,5 +1937,166 @@ DEFINE_STAT(STAT_ExplicitViewDescriptors);
 DEFINE_STAT(STAT_ExplicitMaxUsedSamplerDescriptors);
 DEFINE_STAT(STAT_ExplicitUsedSamplerDescriptors);
 DEFINE_STAT(STAT_ExplicitUsedViewDescriptors);
+
+
+//--------------------------------------------------------------------------------------------------
+// BuildComputeShaderRootSignature — Build a serialized root signature from a UE shader blob
+// Uses the same root signature construction logic as RHICreateComputeShader.
+// Can be called without an initialized D3D12 RHI.
+//--------------------------------------------------------------------------------------------------
+
+bool BuildComputeShaderRootSignature(const TConstArrayView<uint8>& ShaderCode, D3D12_RESOURCE_BINDING_TIER ResourceBindingTier, TRefCountPtr<ID3DBlob>& OutRootSigBlob, int32& OutNativeBytecodeOffset)
+{
+	if (ShaderCode.Num() == 0)
+	{
+		return false;
+	}
+
+	// Parse the shader blob - same as InitStandardShader
+	FShaderCodeReader CodeReader(ShaderCode);
+
+	// Extract resource counts from optional data
+	const FShaderCodePackedResourceCounts* PackedResourceCounts = CodeReader.FindOptionalData<FShaderCodePackedResourceCounts>();
+	if (!PackedResourceCounts)
+	{
+		UE_LOGF(LogD3D12RHI, Warning, "BuildComputeShaderRootSignature: No resource counts found in shader blob");
+		return false;
+	}
+
+	// Deserialize SRT to find where native bytecode starts
+	FMemoryReaderView Ar(ShaderCode, true);
+	FShaderResourceTable SRT;
+	Ar << SRT;
+	OutNativeBytecodeOffset = Ar.Tell();
+
+	// Build quantized bound shader state - same as GetRootSignature(ComputeShader)
+	FD3D12QuantizedBoundShaderState QBSS{};
+
+	// Use a temporary FD3D12ShaderData to hold the extracted data
+	// so we can call the existing quantization functions
+	FD3D12ShaderData TempShaderData;
+	TempShaderData.ResourceCounts = *PackedResourceCounts;
+
+#if D3D12RHI_NEEDS_VENDOR_EXTENSIONS
+	// Extract vendor extensions from optional data
+	int32 VendorExtensionTableSize = 0;
+	auto* VendorExtensionData = CodeReader.FindOptionalDataAndSize(FShaderCodeVendorExtension::Key, VendorExtensionTableSize);
+	if (VendorExtensionData && VendorExtensionTableSize > 0)
+	{
+		FBufferReader VendorAr((void*)VendorExtensionData, VendorExtensionTableSize, false);
+		VendorAr << TempShaderData.VendorExtensions;
+	}
+#endif
+
+	// Root constants are always supported on D3D12 - force enable for tool context
+	// where GRHISupportsShaderRootConstants is not initialized by device init
+	GRHISupportsShaderRootConstants = true;
+
+	// Quantize for compute: SV_All visibility, UAVs allowed
+	QuantizeBoundShaderStateCommon(QBSS, &TempShaderData, ResourceBindingTier, SV_All, true /*bAllowUAVs*/);
+
+	// Build root signature descriptor
+	FD3D12RootSignatureDesc RootSigDesc(QBSS, ResourceBindingTier);
+
+	// Serialize root signature
+	TRefCountPtr<ID3DBlob> ErrorBlob;
+	HRESULT hr = D3DX12SerializeVersionedRootSignature(
+		&RootSigDesc.GetDesc(),
+		D3D_ROOT_SIGNATURE_VERSION_1_1,
+		OutRootSigBlob.GetInitReference(),
+		ErrorBlob.GetInitReference());
+
+	if (FAILED(hr))
+	{
+		UE_LOGF(LogD3D12RHI, Error, "BuildComputeShaderRootSignature: Failed to serialize root signature: 0x%08X %ls",
+			hr, ErrorBlob ? ANSI_TO_TCHAR((const char*)ErrorBlob->GetBufferPointer()) : TEXT(""));
+		return false;
+	}
+
+	return true;
+}
+
+//--------------------------------------------------------------------------------------------------
+// BuildGraphicsShaderRootSignature -- Build a serialized root signature from multiple UE shader blobs.
+// Merges resource counts across all active stages (VS, PS, GS, MS, AS).
+// Can be called without an initialized D3D12 RHI.
+//--------------------------------------------------------------------------------------------------
+
+bool BuildGraphicsShaderRootSignature(const TConstArrayView<TConstArrayView<uint8>> ShaderBlobs,
+	D3D12_RESOURCE_BINDING_TIER ResourceBindingTier, TRefCountPtr<ID3DBlob>& OutRootSigBlob)
+{
+	if (ShaderBlobs.IsEmpty())
+	{
+		return false;
+	}
+
+	// Merge FShaderCodePackedResourceCounts across all active shader stages.
+	// The root signature must cover the union of all resources required by any stage.
+	FShaderCodePackedResourceCounts MergedCounts = {};
+	bool bFoundAny = false;
+
+	for (const TConstArrayView<uint8>& ShaderCode : ShaderBlobs)
+	{
+		if (ShaderCode.IsEmpty())
+		{
+			continue;
+		}
+
+		FShaderCodeReader CodeReader(ShaderCode);
+
+		const FShaderCodePackedResourceCounts* PackedCounts = CodeReader.FindOptionalData<FShaderCodePackedResourceCounts>();
+		if (!PackedCounts)
+		{
+			// Not fatal -- some stages may not have resource counts (e.g. pass-through GS)
+			continue;
+		}
+
+		// Merge by taking the max of each resource count across stages
+		MergedCounts.NumSamplers = FMath::Max(MergedCounts.NumSamplers, PackedCounts->NumSamplers);
+		MergedCounts.NumSRVs     = FMath::Max(MergedCounts.NumSRVs,     PackedCounts->NumSRVs);
+		MergedCounts.NumCBs      = FMath::Max(MergedCounts.NumCBs,      PackedCounts->NumCBs);
+		MergedCounts.NumUAVs     = FMath::Max(MergedCounts.NumUAVs,     PackedCounts->NumUAVs);
+		MergedCounts.UsageFlags |= PackedCounts->UsageFlags;
+		bFoundAny = true;
+	}
+
+	if (!bFoundAny)
+	{
+		UE_LOGF(LogD3D12RHI, Warning, "BuildGraphicsShaderRootSignature: No resource counts found in any shader stage.");
+		return false;
+	}
+
+	// Build quantized bound shader state from merged resource counts -- same path as compute
+	GRHISupportsShaderRootConstants = true;
+
+	FD3D12ShaderData TempShaderData;
+	TempShaderData.ResourceCounts = MergedCounts;
+	// NOTE: VendorExtensions (AGS/NV intrinsics) are not yet extracted from graphics shader stages
+	// and are therefore not forwarded to QuantizeBoundShaderStateCommon. Graphics PSOs that rely on
+	// vendor intrinsics will get a root signature without the extra descriptor space those require.
+	// This is acceptable for the current ASD tool scope -- support can be added when needed.
+
+	FD3D12QuantizedBoundShaderState QBSS{};
+	// Use SV_All visibility so the root signature covers all stages
+	QuantizeBoundShaderStateCommon(QBSS, &TempShaderData, ResourceBindingTier, SV_All, true /*bAllowUAVs*/);
+
+	FD3D12RootSignatureDesc RootSigDesc(QBSS, ResourceBindingTier);
+
+	TRefCountPtr<ID3DBlob> ErrorBlob;
+	HRESULT hr = D3DX12SerializeVersionedRootSignature(
+		&RootSigDesc.GetDesc(),
+		D3D_ROOT_SIGNATURE_VERSION_1_1,
+		OutRootSigBlob.GetInitReference(),
+		ErrorBlob.GetInitReference());
+
+	if (FAILED(hr))
+	{
+		UE_LOGF(LogD3D12RHI, Error, "BuildGraphicsShaderRootSignature: Failed to serialize root signature: 0x%08X %ls",
+			hr, ErrorBlob ? ANSI_TO_TCHAR((const char*)ErrorBlob->GetBufferPointer()) : TEXT(""));
+		return false;
+	}
+
+	return true;
+}
 
 #undef LOCTEXT_NAMESPACE

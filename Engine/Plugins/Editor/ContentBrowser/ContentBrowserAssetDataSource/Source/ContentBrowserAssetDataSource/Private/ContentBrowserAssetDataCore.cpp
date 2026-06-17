@@ -30,7 +30,6 @@
 #include "ObjectTools.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolMenu.h"
-#include "VerseVM/VVMVerseClass.h"
 #include "Virtualization/VirtualizationSystem.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowserAssetDataSource"
@@ -193,44 +192,12 @@ void EnumerateAssetItemPayloads(const UContentBrowserDataSource* InOwnerDataSour
 
 bool IsPrimaryAsset(const FAssetData& InAssetData)
 {
-	if (InAssetData.AssetClassPath == UVerseClass::VerseClassTopLevelAssetPath)
-	{
-		// We should not be showing generic compiled Verse classes, only `creative_device` subclasses and other types that 
-		// can be drag-and-dropped into the level. We create aliases to display these elsewhere (ie: See FVerseClassAlias)
-		return false;
-	}
-
-	// Both GetOptionalOuterPathName and IsUAsset currently do not work on cooked assets
-	//
-	// GetOptionalOuterPathName is not serialized to the asset registry during cook
-	// IsUAsset when called on compiled blueprint class compares Name_C vs Name and returns false
-	if (InAssetData.HasAnyPackageFlags(PKG_Cooked | PKG_FilterEditorOnly))
-	{
-		// Check for the asset being a redirector first, as currently only class 
-		// redirectors emit non-primary assets from the Asset Registry
-		return !InAssetData.IsRedirector() || InAssetData.IsUAsset();
-	}
-	else
-	{
-		// External assets are not displayed in the Content Browser or other asset pickers
-		bool bIsExternalAsset = !InAssetData.GetOptionalOuterPathName().IsNone();
-		return !bIsExternalAsset && InAssetData.IsUAsset();
-	}
+	return ContentBrowserDataUtils::IsPrimaryAsset(InAssetData);
 }
 
 bool IsPrimaryAsset(UObject* InObject)
 {
-	if (const UVerseClass* VerseClass = Cast<UVerseClass>(InObject))
-	{
-		// We should not be showing generic compiled Verse classes, only `creative_device` subclasses and other types that 
-		// can be drag-and-dropped into the level. We create aliases to display these elsewhere (ie: See FVerseClassAlias)
-		return false;
-	}
-
-	// External assets are not displayed in the Content Browser or other asset pickers
-	const bool bIsExternalAsset = InObject->IsPackageExternal();
-	
-	return !bIsExternalAsset && FAssetData::IsUAsset(InObject);
+	return ContentBrowserDataUtils::IsPrimaryAsset(InObject);
 }
 
 void SetOptionalErrorMessage(FText* OutErrorMsg, FText InErrorMsg)
@@ -1056,13 +1023,7 @@ bool CanRenameAssetFileItem(IAssetTools* InAssetTools, const FContentBrowserAsse
 		return false;
 	}
 
-	if (InNewName && InNewName->Len() >= NAME_SIZE)
-	{
-		SetOptionalErrorMessage(OutErrorMsg, LOCTEXT("Error_AssetNameTooLarge", "This asset name is too long. Please choose a shorter name."));
-		return false;
-	}
-
-	if (InNewName && (InIsTempoarary || InAssetPayload.GetAssetData().AssetName != FName(**InNewName))) // Deliberately ignore case here to allow case-only renames of existing assets
+	if (InNewName && (InIsTempoarary || InNewName->Len() >= NAME_SIZE || InAssetPayload.GetAssetData().AssetName != FName(**InNewName))) // Deliberately ignore case here to allow case-only renames of existing assets
 	{
 		const FString PackageName = InAssetPayload.GetAssetData().PackagePath.ToString() / *InNewName;
 		const FString ObjectPath = FString::Printf(TEXT("%s.%s"), *PackageName, **InNewName);
@@ -1134,12 +1095,12 @@ bool RenameAssetFileItem(IAssetTools* InAssetTools, const FContentBrowserAssetFi
 	// We need to potentially load the asset in order to rename it
 	if (UObject* Asset = InAssetPayload.LoadAsset({ ULevel::LoadAllExternalObjectsTag }))
 	{
-		FResultMessage Result;
-		Result.bSuccess = true;
-		FEditorDelegates::OnPreDestructiveAssetAction.Broadcast({Asset}, EDestructiveAssetActions::AssetRename, Result);
-		if (!Result.bSuccess)
+		TArray<UObject*> AssetsToRename = {Asset};
+		FOnPreDestructiveAssetActionArgs PreDestructiveArgs(AssetsToRename, EDestructiveAssetActions::AssetRename);
+		FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
+		if (!PreDestructiveArgs.Result.bSuccess)
 		{
-			UE_LOG(LogContentBrowserAssetDataSource, Warning, TEXT("%s"), *Result.ErrorMessage);
+			UE_LOGF(LogContentBrowserAssetDataSource, Warning, "%ls", *PreDestructiveArgs.Result.ErrorMessage);
 			return false;
 		}
 
@@ -1297,28 +1258,40 @@ bool MoveAssetFolderItems(TArrayView<const TSharedRef<const FContentBrowserAsset
 bool MoveAssetFileItems(TArrayView<const TSharedRef<const FContentBrowserAssetFileItemDataPayload>> InAssetPayloads, const FName InDestPath)
 {
 	TArray<UObject*> AssetsToMove;
+	AssetsToMove.Reserve(InAssetPayloads.Num());
 
+	TArray<FTopLevelAssetPath> Destinations;
+	Destinations.Reserve(InAssetPayloads.Num());
+
+	const FString DestPath = InDestPath.ToString();
 	for (const TSharedRef<const FContentBrowserAssetFileItemDataPayload>& AssetPayload : InAssetPayloads)
 	{
 		// We need to potentially load the asset in order to duplicate it
 		if (UObject* Asset = AssetPayload->LoadAsset({ ULevel::LoadAllExternalObjectsTag }))
 		{
 			AssetsToMove.Add(Asset);
+
+			FSoftObjectPath SourceAssetPath(Asset);
+			FNameBuilder SourcePackagePath(SourceAssetPath.GetLongPackageFName());
+			FNameBuilder DestPackagePath;
+			DestPackagePath.Append(DestPath);
+			FPathViews::AppendPath(DestPackagePath, FPathViews::GetBaseFilename(SourcePackagePath.ToView()));
+			FTopLevelAssetPath DestTopLevelAssetPath(FName(DestPackagePath.ToView()), SourceAssetPath.GetAssetFName());
+			Destinations.Add(DestTopLevelAssetPath);
 		}
 	}
 
-	FResultMessage Result;
-	Result.bSuccess = true;
-	FEditorDelegates::OnPreDestructiveAssetAction.Broadcast(AssetsToMove, EDestructiveAssetActions::AssetMove, Result);
-	if (!Result.bSuccess)
+	FOnPreDestructiveAssetActionArgs PreDestructiveArgs(AssetsToMove, EDestructiveAssetActions::AssetMove, Destinations);
+	FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
+	if (!PreDestructiveArgs.Result.bSuccess)
 	{
-		UE_LOG(LogContentBrowserAssetDataSource, Warning, TEXT("%s"), *Result.ErrorMessage);
+		UE_LOGF(LogContentBrowserAssetDataSource, Warning, "%ls", *PreDestructiveArgs.Result.ErrorMessage);
 		return false;
 	}
 
 	if (AssetsToMove.Num() > 0)
 	{
-		AssetViewUtils::MoveAssets(AssetsToMove, InDestPath.ToString());
+		AssetViewUtils::MoveAssets(AssetsToMove, DestPath);
 		return true;
 	}
 
@@ -2054,7 +2027,7 @@ bool GetAssetDataAttributes(const FAssetData& InAssetData, const bool InIncludeM
 				}
 				else
 				{
-					UE_LOG(LogContentBrowserAssetDataSource, Warning, TEXT("Unable to convert short ParentClass name \"%s\" to path name"), *ParentClassName);
+					UE_LOGF(LogContentBrowserAssetDataSource, Warning, "Unable to convert short ParentClass name \"%ls\" to path name", *ParentClassName);
 				}
 			}
 		}
@@ -2097,7 +2070,7 @@ bool CanModifyAssetAccessSpecifier(IAssetTools* InAssetTools, const UContentBrow
 		FNameBuilder AssetPath;
 		FTopLevelAssetPath(AssetPayload->GetAssetData().PackageName, AssetPayload->GetAssetData().AssetName).AppendString(AssetPath);
 
-		return InAssetTools->CanAssetBePublic(AssetPath);
+		return InAssetTools->CanAssetBePublic(AssetPath, nullptr);
 	}
 
 	return false;

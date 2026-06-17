@@ -252,11 +252,11 @@ void AInstancedActorsManager::BeginPlay()
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(AInstancedActorsManager::BeginPlay);
 
-	UE_LOG(LogInstancedActors, Verbose, TEXT("%s (%d instances) BeginPlay"), *GetPathName(), GetNumValidInstances());
+	UE_LOGF(LogInstancedActors, Verbose, "%ls (%d instances) BeginPlay", *GetPathName(), GetNumValidInstances());
 	UMassEntitySubsystem* EntitySubsystem = World->GetSubsystem<UMassEntitySubsystem>();
 	if (!ensure(EntitySubsystem))
 	{
-		UE_LOG(LogInstancedActors, Error, TEXT("%s BeginPlay fail due to missing UMassEntitySubsystem"), *GetPathName());
+		UE_LOGF(LogInstancedActors, Error, "%ls BeginPlay fail due to missing UMassEntitySubsystem", *GetPathName());
 		return;
 	}
 	MassEntityManager = EntitySubsystem->GetMutableEntityManager().AsShared();
@@ -286,7 +286,7 @@ void AInstancedActorsManager::OnAddedToSubsystem(UInstancedActorsSubsystem& InIn
 	if (IsValid(InstancedActorSubsystem) && (InstancedActorSubsystem != &InInstancedActorSubsystem))
 	{
 		// we need to unregister from the previous subsystem first
-		DespawnAllEntities(/*bIsSwitchingSubsystems*/ true);
+		DespawnAllEntities();
 		// and let registered modifiers go
 		RemoveAllModifierVolumes();
 		
@@ -475,8 +475,8 @@ void AInstancedActorsManager::Serialize(FStructuredArchive::FRecord Record)
 			return;
 		}
 
-		UE_CLOG(UnderlyingArchive.IsLoading(), LogInstancedActors, Verbose, TEXT("%s loading persistent data"), *GetPathName());
-		UE_CLOG(!UnderlyingArchive.IsLoading(), LogInstancedActors, Verbose, TEXT("%s saving persistent data"), *GetPathName());
+		UE_CLOGF(UnderlyingArchive.IsLoading(), LogInstancedActors, Verbose, "%ls loading persistent data", *GetPathName());
+		UE_CLOGF(!UnderlyingArchive.IsLoading(), LogInstancedActors, Verbose, "%ls saving persistent data", *GetPathName());
 
 		if (UnderlyingArchive.IsLoading())
 		{
@@ -514,7 +514,7 @@ void AInstancedActorsManager::Serialize(FStructuredArchive::FRecord Record)
 
 				if (InstanceData == nullptr)
 				{
-					UE_LOG(LogInstancedActors, Warning, TEXT("%s - no IAD found with ID %u to restore persistent data. Data will be ignored and expunged on re-save"), *GetPathName(), InstanceDataID);
+					UE_LOGF(LogInstancedActors, Warning, "%ls - no IAD found with ID %u to restore persistent data. Data will be ignored and expunged on re-save", *GetPathName(), InstanceDataID);
 				}
 			}
 			else
@@ -563,14 +563,17 @@ void AInstancedActorsManager::SerializeInstancePersistenceData(FStructuredArchiv
 	// @todo: In hindsight we could / should just intrinisically have separate arrays / 'delta lists' of Destroyed Instances and Lifecycle Changes.
 
 	// Destroyed instance indices
-	int32 NumDestroyedInstances = InstanceData ? InstanceData->InstanceDeltas.GetNumDestroyedInstanceDeltas() : INDEX_NONE;
+	int32 NumDestroyedInstances = InstanceData ? InstanceData->InstanceDeltas.GetNumDestroyedInstanceDeltas() : 0;
 	FStructuredArchive::FArray DestroyedInstancesArray = Record.EnterArray(TEXT("DestroyedInstances"), NumDestroyedInstances);
 
 	if (UnderlyingArchive.IsLoading())
 	{
-		for (uint16 ArrayIndex = 0; ArrayIndex < NumDestroyedInstances; ++ArrayIndex)
+		for (int32 ArrayIndex = 0; ArrayIndex < NumDestroyedInstances; ++ArrayIndex)
 		{
-			if (!ensureMsgf(InstanceData && ArrayIndex < InstanceData->GetNumInstances(), TEXT("Attempting to destroy more instances (%d) than actually exist (%d). Aborting corrupted persistence archive read. Persistence data may be lost as a result."), NumDestroyedInstances, InstanceData->GetNumInstances()))
+			const int32 NumInstances = InstanceData ? InstanceData->GetNumInstances() : 0;
+			if (!ensureMsgf(InstanceData && ArrayIndex < NumInstances,
+				TEXT("Attempting to destroy more instances (%d) than actually exist (%d). Aborting corrupted persistence archive read. Persistence data may be lost as a result."),
+				NumDestroyedInstances, NumInstances))
 			{
 				UnderlyingArchive.SetError();
 				return;
@@ -594,7 +597,7 @@ void AInstancedActorsManager::SerializeInstancePersistenceData(FStructuredArchiv
 	{
 		check(InstanceData);
 
-		uint16 NumDestroyedInstancesWritten = 0;
+		int32 NumDestroyedInstancesWritten = 0;
 		const TArray<FInstancedActorsDelta>& InstanceDeltas = InstanceData->InstanceDeltas.GetInstanceDeltas();
 		for (const FInstancedActorsDelta& Delta : InstanceDeltas)
 		{
@@ -676,8 +679,8 @@ void AInstancedActorsManager::SerializeInstancePersistenceData(FStructuredArchiv
 				}
 
 				// Skip IAC data block which we no longer have a matching IAC to read with
-				UE_CLOG(!InstanceData, LogInstancedActors, Error, TEXT("No UInstancedActorComponent with PersistenceID %u found due to no IAD found to get exemplar for! Skipping this IAC data block which will be lost on resave!"), IACPersistenceID);
-				UE_CLOG(InstanceData, LogInstancedActors, Error, TEXT("No UInstancedActorComponent with PersistenceID %u found in %s ExemplarActor. Skipping this IAC data block which will be lost on resave!"), IACPersistenceID, *InstanceData->ActorClass->GetPathName());
+				UE_CLOGF(!InstanceData, LogInstancedActors, Error, "No UInstancedActorComponent with PersistenceID %u found due to no IAD found to get exemplar for! Skipping this IAC data block which will be lost on resave!", IACPersistenceID);
+				UE_CLOGF(InstanceData, LogInstancedActors, Error, "No UInstancedActorComponent with PersistenceID %u found in %ls ExemplarActor. Skipping this IAC data block which will be lost on resave!", IACPersistenceID, *InstanceData->ActorClass->GetPathName());
 				UnderlyingArchive.Seek(UnderlyingArchive.Tell() + IACPersistenceDataSize);
 			}
 
@@ -817,9 +820,12 @@ UInstancedActorsData& AInstancedActorsManager::GetOrCreateActorInstanceData(TSub
 
 		// Add EditorPreviewISMComponents to the known ISMComponent-to-InstanceData map (ISMComponentToInstanceDataMap)
 		// so that we can identify Instanced Actors instances by ISM instance id coming from one of the EditorPreviewISMComponents
-		// (like when the instance is clicked in the editor). 
-		// @see ActorInstanceHandleFromFSMInstanceId 
-		RegisterInstanceDatasComponents(*NewInstanceData, NewInstanceData->EditorPreviewISMComponents);		
+		// (like when the instance is clicked in the editor).
+		// @see ActorInstanceHandleFromFSMInstanceId
+		RegisterInstanceDatasComponents(*NewInstanceData, NewInstanceData->EditorPreviewISMComponents);
+
+		// Allow subclasses to customize the freshly created preview ISMCs (e.g. apply material overrides).
+		NewInstanceData->OnEditorPreviewISMCsCreated();
 	}
 
 	// Cache asset bounds for use during instance population
@@ -908,18 +914,22 @@ void AInstancedActorsManager::RuntimeRemoveAllInstances()
 	}
 }
 
-void AInstancedActorsManager::DespawnAllEntities(bool bIsSwitchingSubsystems /*= false*/)
+void AInstancedActorsManager::DespawnAllEntities()
 {
-	// DespawnEntities for all PerActorClassInstanceData
 	if (HasSpawnedEntities())
 	{
+		// DespawnEntities for all PerActorClassInstanceData
 		for (TObjectPtr<UInstancedActorsData> InstanceData : PerActorClassInstanceData)
 		{
-			// Reconstruct instance data from Mass then destroy all Mass entities
-			InstanceData->DespawnEntities(bIsSwitchingSubsystems);
+			InstanceData->DespawnEntities();
 		}
 		bHasSpawnedEntities = false;
 	}
+}
+
+void AInstancedActorsManager::DespawnAllEntities(bool /*bIsSwitchingSubsystems*/)
+{
+	DespawnAllEntities();
 }
 
 bool AInstancedActorsManager::ForEachInstance(FInstanceOperationFunc Operation) const
@@ -1218,6 +1228,9 @@ void AInstancedActorsManager::AuditInstances(FOutputDevice& Ar, bool bDebugDraw,
 	Ar.Logf(TEXT("\tLevel Transform: %s"), *GetLevelTransform().ToString());
 	Ar.Logf(TEXT("\tLocation: %s"), *GetActorLocation().ToString());
 	Ar.Logf(TEXT("\tNum Instances: %d"), GetNumValidInstances());
+#if WITH_EDITOR
+	Ar.Logf(TEXT("\tRuntime grid: %s"), *GetRuntimeGrid().ToString());
+#endif
 
 #if UE_ENABLE_DEBUG_DRAWING
 	if (bDebugDraw)
@@ -1376,7 +1389,7 @@ void AInstancedActorsManager::AddModifierVolume(UInstancedActorsModifierVolumeCo
 	check(!ModifierVolumes.Contains(&ModifierVolume));
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	UE_LOG(LogInstancedActors, Verbose, TEXT("%s @ %s adding modifier volume %s @ %s"), *GetPathName(), *GetActorLocation().ToString(), *ModifierVolume.GetReadableName(), *ModifierVolume.GetComponentLocation().ToString());
+	UE_LOGF(LogInstancedActors, Verbose, "%ls @ %ls adding modifier volume %ls @ %ls", *GetPathName(), *GetActorLocation().ToString(), *ModifierVolume.GetReadableName(), *ModifierVolume.GetComponentLocation().ToString());
 #endif
 
 	ModifierVolumes.Add(&ModifierVolume);
@@ -1399,7 +1412,7 @@ void AInstancedActorsManager::RemoveModifierVolume(UInstancedActorsModifierVolum
 	check(ModifierVolumes.Contains(&ModifierVolume));
 
 #if WITH_INSTANCEDACTORS_DEBUG
-	UE_LOG(LogInstancedActors, Verbose, TEXT("%s @ %s removing modifier volume %s @ %s"), *GetPathName(), *GetActorLocation().ToString(), *ModifierVolume.GetReadableName(), *ModifierVolume.GetComponentLocation().ToString());
+	UE_LOGF(LogInstancedActors, Verbose, "%ls @ %ls removing modifier volume %ls @ %ls", *GetPathName(), *GetActorLocation().ToString(), *ModifierVolume.GetReadableName(), *ModifierVolume.GetComponentLocation().ToString());
 #endif
 
 	int32 ModifierVolumeIndex = ModifierVolumes.IndexOfByKey(&ModifierVolume);
@@ -1548,7 +1561,9 @@ void AInstancedActorsManager::UnregisterInstanceDatasComponent(UInstancedStaticM
 void AInstancedActorsManager::CreateISMComponents(const FInstancedActorsVisualizationDesc& VisualizationDesc, FConstSharedStruct SharedSettings
 	, TArray<TObjectPtr<UInstancedStaticMeshComponent>>& OutComponents, const bool bEditorPreviewISMCs)
 {
-	const bool bEnableInstanceCollision = IsNetMode(NM_DedicatedServer) ? UE::InstancedActors::CVars::bInstanceCollisionsOnServer : UE::InstancedActors::CVars::bInstanceCollisionsOnClient;
+	const bool bEnableInstanceCollision = (GetNetMode() == NM_Client) 
+		? UE::InstancedActors::CVars::bInstanceCollisionsOnClient
+		: UE::InstancedActors::CVars::bInstanceCollisionsOnServer;
 
 	const FInstancedActorsSettings* Settings = SharedSettings.GetPtr<const FInstancedActorsSettings>();
 
@@ -1626,6 +1641,8 @@ void AInstancedActorsManager::CreateISMComponents(const FInstancedActorsVisualiz
 		{
 			SetUpEditorPreviewISMComponent(ISMComponent);
 		}
+
+		ISMComponent->PrecachePSOs();
 
 		ISMComponent->RegisterComponent();
 
@@ -2063,7 +2080,7 @@ FInstancedActorsInstanceHandle AInstancedActorsManager::ActorInstanceHandleFromF
 		}
 	}
 
-	UE_LOG(LogInstancedActors, Error, TEXT("%s - no Instanced Actor found for %s index %d."), *GetPathName(), *InstanceId.ISMComponent->GetName(), InstanceId.InstanceIndex);
+	UE_LOGF(LogInstancedActors, Error, "%ls - no Instanced Actor found for %ls index %d.", *GetPathName(), *InstanceId.ISMComponent->GetName(), InstanceId.InstanceIndex);
 	return FInstancedActorsInstanceHandle();
 }
 //~ End ISMInstanceManager Overrides

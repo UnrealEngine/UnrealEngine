@@ -601,6 +601,16 @@
 							]
 						},
 						{
+							"name": "UB Duration",
+							"display": "Value",
+							"metrics": [
+								{
+									"id": "ubt-completed-duration",
+									"alias": "FullDuration"
+								}
+							]
+						},
+						{
 							"name": "Actions All (Sum)",
 							"display": "Value",
 							"metrics": [
@@ -787,15 +797,6 @@
 				{
 					"name": "Debug",
 					"charts": [
-						{
-							"name": "Debug",
-							"display": "Value",
-							"metrics": [
-								{
-									"id": "debug-probe"
-								}
-							]
-						},
 						{
 							"name": "MountPoint Test",
 							"display": "Value",

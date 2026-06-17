@@ -4,6 +4,7 @@
 #include "SWebBrowser.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
+#include "WebBrowserModule.h"
 
 #if WITH_EDITOR
 #endif
@@ -17,6 +18,11 @@ UWebBrowser::UWebBrowser(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	bIsVariable = true;
+	
+	// we keep a hard reference here to tell the cooker to make sure to cook these assets
+	// when we use a WebBrowserWidget, otherwise the 3D/indirect rendered web browser will not display.
+	DefaultMaterial = IWebBrowserModule::Get().GetSingleton()->GetDefaultMaterial();
+	DefaultTranslucentMaterial = IWebBrowserModule::Get().GetSingleton()->GetDefaultTranslucentMaterial();
 }
 
 void UWebBrowser::LoadURL(FString NewURL)

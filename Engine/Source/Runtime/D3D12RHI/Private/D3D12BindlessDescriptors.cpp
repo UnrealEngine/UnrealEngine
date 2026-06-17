@@ -3,6 +3,8 @@
 #include "D3D12BindlessDescriptors.h"
 #include "D3D12RHIPrivate.h"
 #include "D3D12Descriptors.h"
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 
@@ -27,6 +29,14 @@ static FAutoConsoleVariableRef CVarBindlessSamplerDescriptorHeapSize(
 	GBindlessSamplerDescriptorHeapSize,
 	TEXT("Bindless sampler descriptor heap size"),
 	ECVF_ReadOnly
+);
+
+int32 GBindlessHeapUpdateUniqueUploadThreshold = 1024;
+static FAutoConsoleVariableRef CVarBindlessHeapUpdateUniqueUploadThreshold(
+	TEXT("D3D12.Bindless.HeapUpdateUniqueUploadThreshold"),
+	GBindlessHeapUpdateUniqueUploadThreshold,
+	TEXT("Threshold of upload index count before we make the list of update indices unique."),
+	ECVF_Default
 );
 
 FD3D12DescriptorHeap* UE::D3D12BindlessDescriptors::CreateCpuHeap(FD3D12Device* InDevice, ERHIDescriptorHeapType InType, uint32 InNewNumDescriptorsPerHeap)
@@ -78,7 +88,7 @@ void FD3D12BindlessSamplerManager::CleanupResources()
 	GpuHeap = nullptr;
 }
 
-void FD3D12BindlessSamplerManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12SamplerState* SamplerState)
+void FD3D12BindlessSamplerManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12SamplerState* SamplerState)
 {
 	check(DstHandle.GetType() == ERHIDescriptorType::Sampler);
 
@@ -118,7 +128,7 @@ void FD3D12BindlessDescriptorAllocator::Init()
 {
 	LLM_SCOPE_BYNAME(TEXT("RHIMisc/BindlessDescriptorAllocator"));
 
-	BindlessConfiguration = RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform);
+	BindlessConfiguration = UE::RHICore::GetBindlessConfigurationOnStartup(GMaxRHIShaderPlatform);
 
 	MaxResourceHeapSize = GetParentAdapter()->GetMaxDescriptorsForHeapType(ERHIDescriptorHeapType::Standard);
 	MaxSamplerHeapSize = GetParentAdapter()->GetMaxDescriptorsForHeapType(ERHIDescriptorHeapType::Sampler);
@@ -135,14 +145,14 @@ void FD3D12BindlessDescriptorAllocator::Init()
 		uint32 NumSamplerDescriptors = FMath::Max<int32>(GBindlessSamplerDescriptorHeapSize, 1);
 		if (NumSamplerDescriptors > D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE)
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("D3D12.Bindless.SamplerDescriptorHeapSize was set to %d, which is higher than the D3D12 maximum of %d. Adjusting the value to prevent a crash."),
+			UE_LOGF(LogD3D12RHI, Error, "D3D12.Bindless.SamplerDescriptorHeapSize was set to %d, which is higher than the D3D12 maximum of %d. Adjusting the value to prevent a crash.",
 				NumSamplerDescriptors,
 				D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE
 			);
 			NumSamplerDescriptors = D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE;
 		}
 
-		UE_LOG(LogD3D12RHI, Log, TEXT("Bindless is enabled (Configuration=%s). Initializing allocators with %d Resource and %d Sampler descriptors"), GetBindlessConfigurationString(BindlessConfiguration), NumResourceDescriptors, NumSamplerDescriptors);
+		UE_LOGF(LogD3D12RHI, Log, "Bindless is enabled (Configuration=%ls). Initializing allocators with %d Resource and %d Sampler descriptors", GetBindlessConfigurationString(BindlessConfiguration), NumResourceDescriptors, NumSamplerDescriptors);
 
 		const TStatId ResourceStats[] =
 		{
@@ -159,6 +169,10 @@ void FD3D12BindlessDescriptorAllocator::Init()
 		};
 
 		SamplerAllocator = new FRHIHeapDescriptorAllocator(D3D12DescriptorTypeMaskFromHeapType(ERHIDescriptorHeapType::Sampler), NumSamplerDescriptors, SamplerStats);
+
+		// Add the types to the global groups
+		GRHIGlobals.DescriptorTypeGroups.Emplace(ResourceAllocator->GetTypeMask());
+		GRHIGlobals.DescriptorTypeGroups.Emplace(SamplerAllocator->GetTypeMask());
 	}
 }
 
@@ -195,24 +209,21 @@ FRHIDescriptorHandle FD3D12BindlessDescriptorAllocator::AllocateDescriptor(ERHID
 	return Result;
 }
 
-TOptional<FRHIDescriptorAllocation> FD3D12BindlessDescriptorAllocator::AllocateDescriptors(ERHIDescriptorType DescriptorType, uint32 DescriptorCount)
+TOptional<FRHIDescriptorAllocation> FD3D12BindlessDescriptorAllocator::AllocateDescriptors(ERHIDescriptorTypeMask DescriptorTypeMask, uint32 DescriptorCount)
 {
-	if (DescriptorType == ERHIDescriptorType::Sampler)
+	if (SamplerAllocator && SamplerAllocator->HandlesAllocations(DescriptorTypeMask))
 	{
-		if (!AreSamplersBindless())
-		{
-			return TOptional<FRHIDescriptorAllocation>();
-		}
-
+		check(!EnumHasAnyFlags(DescriptorTypeMask, ERHIDescriptorTypeMask::Standard));
 		return SamplerAllocator->Allocate(DescriptorCount);
 	}
 
-	if (!AreResourcesBindless())
+	if (ResourceAllocator && ResourceAllocator->HandlesAllocations(DescriptorTypeMask))
 	{
-		return TOptional<FRHIDescriptorAllocation>();
+		check(!EnumHasAnyFlags(DescriptorTypeMask, ERHIDescriptorTypeMask::Sampler));
+		return ResourceAllocator->Allocate(DescriptorCount);
 	}
 
-	return ResourceAllocator->Allocate(DescriptorCount);
+	return TOptional<FRHIDescriptorAllocation>();
 }
 
 #if D3D12RHI_BINDLESS_RESOURCE_MANAGER_SUPPORTS_RESIZING
@@ -234,7 +245,7 @@ TOptional<FRHIDescriptorAllocation> FD3D12BindlessDescriptorAllocator::ResizeGro
 
 	if (CurrentNumDescriptors == NewNumDescriptors)
 	{
-		UE_LOG(LogD3D12RHI, Fatal, TEXT("Hit D3D12 device limits on descriptors when attempting to allocate larger descriptor heap of size %d."), NewNumDescriptors);
+		UE_LOGF(LogD3D12RHI, Fatal, "Hit D3D12 device limits on descriptors when attempting to allocate larger descriptor heap of size %d.", NewNumDescriptors);
 	}
 
 	TOptional<FRHIDescriptorAllocation> Allocation = ResourceAllocator->ResizeGrowAndAllocate(NewNumDescriptors, NumAllocations);
@@ -267,6 +278,23 @@ void FD3D12BindlessDescriptorAllocator::FreeDescriptor(FRHIDescriptorHandle Hand
 			// bad configuration?
 			checkNoEntry();
 		}
+	}
+}
+
+void FD3D12BindlessDescriptorAllocator::FreeDescriptors(FRHIDescriptorAllocation Allocation, ERHIDescriptorTypeMask TypeMask)
+{
+	if (SamplerAllocator && SamplerAllocator->HandlesAllocations(TypeMask))
+	{
+		SamplerAllocator->Free(Allocation);
+	}
+	else if (ResourceAllocator && ResourceAllocator->HandlesAllocations(TypeMask))
+	{
+		ResourceAllocator->Free(Allocation);
+	}
+	else
+	{
+		// bad configuration?
+		checkNoEntry();
 	}
 }
 
@@ -415,7 +443,7 @@ void FD3D12BindlessResourceManager::GarbageCollect()
 				FGpuHeapData& GpuHeap = ActiveGpuHeaps[HeapIndex];
 				if (!GpuHeap.bInUse)
 				{
-					GpuHeap.UpdatedHandles.Empty();
+					GpuHeap.UpdatedIndices.Empty();
 					GpuHeap.LastUsedGarbageCollectCycle = GarbageCollectCycle;
 
 					PooledGpuHeaps.Add(GpuHeap);
@@ -483,7 +511,7 @@ void FD3D12BindlessResourceManager::Recycle(FD3D12DescriptorHeap* DescriptorHeap
 	}
 }
 
-void FD3D12BindlessResourceManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12View* View)
+void FD3D12BindlessResourceManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12View* View)
 {
 	if (DstHandle.IsValid())
 	{
@@ -499,14 +527,14 @@ void FD3D12BindlessResourceManager::InitializeDescriptor(FRHIDescriptorHandle Ds
 		if (ActiveGpuHeapIndex >= 0 && !bCPUHeapResized)
 		{
 			UE::D3D12Descriptors::CopyDescriptor(GetParentDevice(), ActiveGpuHeaps[ActiveGpuHeapIndex].GpuHeap, DstHandle, OfflineCpuHandle);
-			ActiveGpuHeaps[ActiveGpuHeapIndex].UpdatedHandles.Add(DstHandle);
+			ActiveGpuHeaps[ActiveGpuHeapIndex].UpdatedIndices.Add(DstHandle.GetIndex());
 		}
 
 		INC_DWORD_STAT(STAT_D3D12BindlessResourceDescriptorsInitialized);
 	}
 }
 
-void FD3D12BindlessResourceManager::UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, FD3D12View* View)
+void FD3D12BindlessResourceManager::UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, const FD3D12View* View)
 {
 	if (DstHandle.IsValid())
 	{
@@ -533,7 +561,7 @@ void FD3D12BindlessResourceManager::UpdateDescriptor(FD3D12ContextArray const& C
 			}
 
 			bRequestNewActiveGpuHeap = true;
-			ActiveGpuHeaps[ActiveGpuHeapIndex].UpdatedHandles.Add(DstHandle);
+			ActiveGpuHeaps[ActiveGpuHeapIndex].UpdatedIndices.Add(DstHandle.GetIndex());
 		}
 
 		INC_DWORD_STAT(STAT_D3D12BindlessResourceDescriptorsUpdated);
@@ -706,7 +734,7 @@ void FD3D12BindlessResourceManager::CheckRequestNewActiveGPUHeap()
 		{
 			if (GpuHeapIndex != ActiveGpuHeapIndex)
 			{
-				ActiveGpuHeaps[GpuHeapIndex].UpdatedHandles.Append(ActiveGpuHeaps[ActiveGpuHeapIndex].UpdatedHandles);
+				ActiveGpuHeaps[GpuHeapIndex].UpdatedIndices.Append(ActiveGpuHeaps[ActiveGpuHeapIndex].UpdatedIndices);
 			}
 		}
 
@@ -727,14 +755,25 @@ void FD3D12BindlessResourceManager::CheckRequestNewActiveGPUHeap()
 	// Found a pooled heap, then copy over the dirty descriptor handles
 	if (NewActiveGpuHeapIndex >= 0)
 	{
-		// NOTE: copying over duplicate descriptor entries is faster then adding them to set for reduction
-		//		 CitySample there is about 2 to 4 times duplication but still faster to copy all then deduplication
+		// NOTE: For small update lists, copying duplicates is faster than deduplicating.
+		//       For large lists (see GBindlessHeapUpdateUniqueUploadThreshold), we sort + unique
+		//       to avoid excessive driver overhead from large CopyDescriptors calls.
 
 		FGpuHeapData& GpuHeapData = ActiveGpuHeaps[NewActiveGpuHeapIndex];
-		INC_DWORD_STAT_BY(STAT_D3D12BindlessResourceGPUDescriptorsCopied, GpuHeapData.UpdatedHandles.Num());
+		INC_DWORD_STAT_BY(STAT_D3D12BindlessResourceGPUDescriptorsCopied, GpuHeapData.UpdatedIndices.Num());
 
-		UE::D3D12Descriptors::CopyDescriptors(GetParentDevice(), GpuHeapData.GpuHeap, CpuHeap, GpuHeapData.UpdatedHandles);
-		GpuHeapData.UpdatedHandles.Reset();
+		// Deduplicate the updated indices when the list is large enough that sorting + unique
+		// is cheaper than copying redundant descriptors. The first condition catches pathological
+		// cases where accumulated updates exceed the heap size (guaranteed duplicates).
+		if (GpuHeapData.UpdatedIndices.Num() > (int32)GpuHeapData.GpuHeap->GetNumDescriptors() ||
+			GpuHeapData.UpdatedIndices.Num() > GBindlessHeapUpdateUniqueUploadThreshold)
+		{
+			Algo::Sort(GpuHeapData.UpdatedIndices);
+			GpuHeapData.UpdatedIndices.SetNum(Algo::Unique(GpuHeapData.UpdatedIndices));
+		}
+
+		UE::D3D12Descriptors::CopyDescriptors(GetParentDevice(), GpuHeapData.GpuHeap, CpuHeap, GpuHeapData.UpdatedIndices);
+		GpuHeapData.UpdatedIndices.Reset();
 
 		// Mark in use by GPU again
 		GpuHeapData.bInUse = true;
@@ -820,7 +859,7 @@ void FD3D12BindlessDescriptorManager::DeferredFreeFromDestructor(FRHIDescriptorH
 	}
 }
 
-void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12SamplerState* SamplerState)
+void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12SamplerState* SamplerState)
 {
 	if (SamplerManager)
 	{
@@ -832,7 +871,7 @@ void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle 
 	checkNoEntry();
 }
 
-void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12View* View)
+void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12View* View)
 {
 	if (ResourceManager && ResourceManager->HandlesAllocation(DstHandle.GetType()))
 	{
@@ -844,7 +883,7 @@ void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle 
 	checkNoEntry();
 }
 
-void FD3D12BindlessDescriptorManager::UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, FD3D12View* View)
+void FD3D12BindlessDescriptorManager::UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, const FD3D12View* View)
 {
 	if (ResourceManager)
 	{

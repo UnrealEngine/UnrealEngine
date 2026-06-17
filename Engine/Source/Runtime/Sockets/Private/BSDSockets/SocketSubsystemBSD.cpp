@@ -37,7 +37,7 @@ FSocket* FSocketSubsystemBSD::CreateSocket(const FName& SocketType, const FStrin
 		// Check to make sure this is still valid.
 		if (SocketProtocolType != FNetworkProtocolTypes::IPv4 && SocketProtocolType != FNetworkProtocolTypes::IPv6)
 		{
-			UE_LOG(LogSockets, Warning, TEXT("Provided socket protocol type is unsupported! Returning null socket"));
+			UE_LOGF(LogSockets, Warning, "Provided socket protocol type is unsupported! Returning null socket");
 			return nullptr;
 		}
 	}
@@ -55,7 +55,7 @@ FSocket* FSocketSubsystemBSD::CreateSocket(const FName& SocketType, const FStrin
 
 	if (!NewSocket)
 	{
-		UE_LOG(LogSockets, Warning, TEXT("Failed to create socket %s [%s]"), *SocketType.ToString(), *SocketDescription);
+		UE_LOGF(LogSockets, Warning, "Failed to create socket %ls [%ls]", *SocketType.ToString(), *SocketDescription);
 	}
 
 	return NewSocket;
@@ -73,7 +73,7 @@ FAddressInfoResult FSocketSubsystemBSD::GetAddressInfo(const TCHAR* HostName, co
 
 	if (HostName == nullptr && ServiceName == nullptr)
 	{
-		UE_LOG(LogSockets, Warning, TEXT("GetAddressInfo was passed with both a null host and service, returning empty result"));
+		UE_LOGF(LogSockets, Warning, "GetAddressInfo was passed with both a null host and service, returning empty result");
 		return AddrQueryResult;
 	}
 
@@ -110,7 +110,7 @@ FAddressInfoResult FSocketSubsystemBSD::GetAddressInfo(const TCHAR* HostName, co
 	int32 ErrorCode = getaddrinfo(TCHAR_TO_UTF8(HostName), TCHAR_TO_UTF8(ServiceName), &HintAddrInfo, &AddrInfo);
 	AddrQueryResult.ReturnCode = TranslateGAIErrorCode(ErrorCode);
 
-	UE_LOG(LogSockets, Verbose, TEXT("Executed getaddrinfo with HostName: %s ServiceName: %s Return: %d"), HostName ? HostName : TEXT("null"), ServiceName ? ServiceName : TEXT("null"), ErrorCode);
+	UE_LOGF(LogSockets, Verbose, "Executed getaddrinfo with HostName: %ls ServiceName: %ls Return: %d", HostName ? HostName : TEXT("null"), ServiceName ? ServiceName : TEXT("null"), ErrorCode);
 	if (AddrQueryResult.ReturnCode == SE_NO_ERROR)
 	{
 		addrinfo* AddrInfoHead = AddrInfo;
@@ -118,7 +118,7 @@ FAddressInfoResult FSocketSubsystemBSD::GetAddressInfo(const TCHAR* HostName, co
 		if (AddrInfo != nullptr && AddrInfo->ai_canonname != nullptr)
 		{
 			AddrQueryResult.CanonicalNameResult = UTF8_TO_TCHAR(AddrInfo->ai_canonname);
-			UE_LOG(LogSockets, Verbose, TEXT("getaddrinfo ai_canonname returns: %s"), *AddrQueryResult.CanonicalNameResult);
+			UE_LOGF(LogSockets, Verbose, "getaddrinfo ai_canonname returns: %ls", *AddrQueryResult.CanonicalNameResult);
 
 #if PLATFORM_HAS_BSD_SOCKET_FEATURE_GETNAMEINFO
 			// ai_canonname contained a dot, likely to be the best FQDN
@@ -150,7 +150,7 @@ FAddressInfoResult FSocketSubsystemBSD::GetAddressInfo(const TCHAR* HostName, co
 					if (AddrQueryResult.Results.Add(NewAddressData) != INDEX_NONE)
 					{
 						sockaddr_in6* IPv6AddrData = reinterpret_cast<sockaddr_in6*>(AddrInfo->ai_addr);
-						UE_LOG(LogSockets, Verbose, TEXT("# Family: %s Address: %s And scope %d"), ((AddrInfo->ai_family == AF_INET) ? TEXT("IPv4") : TEXT("IPv6")), *(NewAddress->ToString(true)), ((AddrInfo->ai_family == AF_INET) ? -1 : IPv6AddrData->sin6_scope_id));
+						UE_LOGF(LogSockets, Verbose, "# Family: %ls Address: %ls And scope %d", ((AddrInfo->ai_family == AF_INET) ? TEXT("IPv4") : TEXT("IPv6")), *(NewAddress->ToString(true)), ((AddrInfo->ai_family == AF_INET) ? -1 : IPv6AddrData->sin6_scope_id));
 
 #if PLATFORM_HAS_BSD_SOCKET_FEATURE_GETNAMEINFO
 						// Try to acquire the FQDN
@@ -170,7 +170,7 @@ FAddressInfoResult FSocketSubsystemBSD::GetAddressInfo(const TCHAR* HostName, co
 									AddrQueryResult.CanonicalNameResult = StringCast<TCHAR>(HostBuffer);
 									bTryGetFQDN = false;
 
-									UE_LOG(LogSockets, Verbose, TEXT("Using getnameinfo hostname '%s'"), *AddrQueryResult.CanonicalNameResult);
+									UE_LOGF(LogSockets, Verbose, "Using getnameinfo hostname '%ls'", *AddrQueryResult.CanonicalNameResult);
 								}
 							}
 						}
@@ -183,10 +183,10 @@ FAddressInfoResult FSocketSubsystemBSD::GetAddressInfo(const TCHAR* HostName, co
 	}
 	else
 	{
-		UE_LOG(LogSockets, Warning, TEXT("GetAddressInfo failed to resolve host with error %s [%d]"), GetSocketError(AddrQueryResult.ReturnCode), ErrorCode);
+		UE_LOGF(LogSockets, Warning, "GetAddressInfo failed to resolve host with error %ls [%d]", GetSocketError(AddrQueryResult.ReturnCode), ErrorCode);
 	}
 #else
-	UE_LOG(LogSockets, Error, TEXT("Platform has no getaddrinfo(), but did not override FSocketSubsystem::GetAddressInfo()"));
+	UE_LOGF(LogSockets, Error, "Platform has no getaddrinfo(), but did not override FSocketSubsystem::GetAddressInfo()");
 #endif
 	return AddrQueryResult;
 }
@@ -223,7 +223,7 @@ TSharedPtr<FInternetAddr> FSocketSubsystemBSD::GetAddressFromString(const FStrin
 	}
 	
 	ESocketErrors LastError = GetLastErrorCode();
-	UE_LOG(LogSockets, Warning, TEXT("Could not serialize %s, got error code %s [%d]"), *InAddress, GetSocketError(LastError), LastError);
+	UE_LOGF(LogSockets, Warning, "Could not serialize %ls, got error code %ls [%d]", *InAddress, GetSocketError(LastError), LastError);
 	return nullptr;
 }
 
@@ -270,7 +270,7 @@ bool FSocketSubsystemBSD::GetHostName(FString& HostName)
 	}
 	return bRead;
 #else
-	UE_LOG(LogSockets, Error, TEXT("Platform has no gethostname(), but did not override FSocketSubsystem::GetHostName()"));
+	UE_LOGF(LogSockets, Error, "Platform has no gethostname(), but did not override FSocketSubsystem::GetHostName()");
 	return false;
 #endif
 }
@@ -378,7 +378,7 @@ ESocketErrors FSocketSubsystemBSD::TranslateErrorCode(int32 Code)
 
 #endif
 
-	UE_LOG(LogSockets, Warning, TEXT("Unhandled socket error! Error Code: %d. Returning SE_EINVAL!"), Code);
+	UE_LOGF(LogSockets, Warning, "Unhandled socket error! Error Code: %d. Returning SE_EINVAL!", Code);
 	return SE_EINVAL;
 }
 
@@ -406,7 +406,7 @@ ESocketErrors FSocketSubsystemBSD::TranslateGAIErrorCode(int32 Code) const
 #endif
 	case 0:					break; // 0 means success
 	default:
-		UE_LOG(LogSockets, Warning, TEXT("Unhandled getaddrinfo() socket error! Code: %d"), Code);
+		UE_LOGF(LogSockets, Warning, "Unhandled getaddrinfo() socket error! Code: %d", Code);
 		return SE_EINVAL;
 	}
 #endif // PLATFORM_HAS_BSD_SOCKET_FEATURE_GETADDRINFO
@@ -562,7 +562,7 @@ TSharedRef<FInternetAddr> FSocketSubsystemBSD::GetLocalHostAddr(FOutputDevice& O
 		}
 	}
 
-	UE_LOG(LogSockets, VeryVerbose, TEXT("GetLocalHostAddr: %s"), *HostAddr->ToString(true));
+	UE_LOGF(LogSockets, VeryVerbose, "GetLocalHostAddr: %ls", *HostAddr->ToString(true));
 
 	return HostAddr;
 }
@@ -601,7 +601,7 @@ bool FSocketSubsystemBSD::GetLocalHostAddrViaConnect(TSharedRef<FInternetAddr>& 
 				HostAddr->SetPort(0);
 				bReturnValue = true;
 
-				UE_LOG(LogSockets, VeryVerbose, TEXT("GetLocalHostAddrViaConnect: %s"), *HostAddr->ToString(true));
+				UE_LOGF(LogSockets, VeryVerbose, "GetLocalHostAddrViaConnect: %ls", *HostAddr->ToString(true));
 			}
 
 			TestSocket->Close();
@@ -609,6 +609,170 @@ bool FSocketSubsystemBSD::GetLocalHostAddrViaConnect(TSharedRef<FInternetAddr>& 
 	}
 
 	return bReturnValue;
+}
+
+void FSocketSubsystemBSD::QuerySocketStateMany(TArrayView<FSocket*> Sockets, TArray<ESocketStateFlags>& InOutSocketStates, FTimespan WaitTime) const
+{
+	check(IsSocketWaitSupported());
+	check(InOutSocketStates.Num() == Sockets.Num());
+
+	if (Sockets.Num() == 0)
+	{
+		return;
+	}
+
+#if PLATFORM_HAS_BSD_SOCKET_FEATURE_POLL && USE_SOCKET_FEATURE_POLL
+
+	TArray<struct pollfd> FDSet;
+	FDSet.SetNum(Sockets.Num());
+
+	for (int32 SocketIndex = 0; SocketIndex < Sockets.Num(); SocketIndex++)
+	{
+		uint8 Request = (uint8)InOutSocketStates[SocketIndex];
+		FSocket* Socket = Sockets[SocketIndex];
+
+		struct pollfd FD;
+		FD.fd = static_cast<FSocketBSD*>(Socket)->GetNativeSocket();
+		FD.events = 0;
+		FD.revents = 0;
+
+		if (Request & (uint8)ESocketStateFlags::Readable)
+		{
+			FD.events |= POLLIN;
+		}
+
+		if (Request & (uint8)ESocketStateFlags::Writable)
+		{
+			FD.events |= POLLOUT;
+		}
+
+		// POLLERR is output-only and always reported in revents; no need to set it in events.
+
+		FDSet[SocketIndex] = FD;
+	}
+
+	int PollResult = ::poll(&FDSet[0], FDSet.Num(), WaitTime.GetTicks() >= 0 ? (int)WaitTime.GetTotalMilliseconds() : -1);
+
+	if (PollResult >= 0)
+	{
+		for (int32 SocketIndex = 0; SocketIndex < Sockets.Num(); SocketIndex++)
+		{
+			uint8 Request = (uint8)InOutSocketStates[SocketIndex];
+			uint8 Result = 0;
+
+			struct pollfd FD = FDSet[SocketIndex];
+
+			if ((Request & (uint8)ESocketStateFlags::Readable) && (FD.revents & (POLLIN | POLLHUP)))
+			{
+				Result |= (uint8)ESocketStateFlags::Readable;
+			}
+
+			if ((Request & (uint8)ESocketStateFlags::Writable) && (FD.revents & POLLOUT))
+			{
+				Result |= (uint8)ESocketStateFlags::Writable;
+			}
+
+			if ((Request & (uint8)ESocketStateFlags::Error) && (FD.revents & (POLLERR | POLLNVAL)))
+			{
+				Result |= (uint8)ESocketStateFlags::Error;
+			}
+
+			InOutSocketStates[SocketIndex] = (ESocketStateFlags)Result;
+		}
+	}
+	else
+	{
+		for (int32 SocketIndex = 0; SocketIndex < InOutSocketStates.Num(); SocketIndex++)
+		{
+			InOutSocketStates[SocketIndex] = (ESocketStateFlags)0;
+		}
+	}
+
+#elif PLATFORM_HAS_BSD_SOCKET_FEATURE_SELECT
+
+	check(Sockets.Num() <= FD_SETSIZE);	
+
+	// convert WaitTime to a timeval
+	timeval Time;
+	Time.tv_sec = (int32)WaitTime.GetTotalSeconds();
+	Time.tv_usec = WaitTime.GetFractionMicro();
+
+	fd_set SocketSetRead;
+	fd_set SocketSetWrite;
+	fd_set SocketSetError;
+
+	FD_ZERO(&SocketSetRead);
+	FD_ZERO(&SocketSetWrite);
+	FD_ZERO(&SocketSetError);
+
+	int MaxFd = 0;
+	for (int32 SocketIndex = 0; SocketIndex < Sockets.Num(); SocketIndex++)
+	{
+		uint8 Request = (uint8)InOutSocketStates[SocketIndex];
+
+		FSocket* Socket = Sockets[SocketIndex];
+		SOCKET PlatformSocket = static_cast<FSocketBSD*>(Socket)->GetNativeSocket();
+
+		if (Request & (uint8)ESocketStateFlags::Readable)
+		{
+			FD_SET(PlatformSocket, &SocketSetRead);
+		}
+
+		if (Request & (uint8)ESocketStateFlags::Writable)
+		{
+			FD_SET(PlatformSocket, &SocketSetWrite);
+		}
+
+		if (Request & (uint8)ESocketStateFlags::Error)
+		{
+			FD_SET(PlatformSocket, &SocketSetError);
+		}
+
+		MaxFd = FMath::Max(MaxFd, (int)PlatformSocket);
+	}
+
+	timeval* TimePointer = WaitTime.GetTicks() >= 0 ? &Time : nullptr;
+
+	// Check the status of the state
+	int32 SelectStatus = select(MaxFd+1, &SocketSetRead, &SocketSetWrite, &SocketSetError, TimePointer);
+
+	if (SelectStatus >= 0)
+	{
+		for (int32 SocketIndex = 0; SocketIndex < Sockets.Num(); SocketIndex++)
+		{
+			uint8 Result = 0;
+
+			FSocket* Socket = Sockets[SocketIndex];
+			SOCKET PlatformSocket = static_cast<FSocketBSD*>(Socket)->GetNativeSocket();
+
+			if (FD_ISSET(PlatformSocket, &SocketSetRead))
+			{
+				Result |= (uint8)ESocketStateFlags::Readable;
+			}
+
+			if (FD_ISSET(PlatformSocket, &SocketSetWrite))
+			{
+				Result |= (uint8)ESocketStateFlags::Writable;
+			}
+
+			if (FD_ISSET(PlatformSocket, &SocketSetError))
+			{
+				Result |= (uint8)ESocketStateFlags::Error;
+			}
+
+			InOutSocketStates[SocketIndex] = (ESocketStateFlags)Result;
+		}
+	}
+	else
+	{
+		for (int32 SocketIndex = 0; SocketIndex < InOutSocketStates.Num(); SocketIndex++)
+		{
+			InOutSocketStates[SocketIndex] = (ESocketStateFlags)0;
+		}
+	}
+#else
+	UE_LOGF(LogSockets, Fatal, "This platform doesn't support poll() or select(), but FSocketSubsystemBSD::QuerySocketStateMany was not implemented");
+#endif
 }
 
 #endif	//PLATFORM_HAS_BSD_SOCKETS

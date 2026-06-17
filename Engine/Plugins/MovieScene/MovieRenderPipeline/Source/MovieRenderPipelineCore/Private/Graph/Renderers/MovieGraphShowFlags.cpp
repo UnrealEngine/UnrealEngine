@@ -41,7 +41,7 @@ void UMovieGraphShowFlags::SetShowFlagEnabled(const uint32 ShowFlagIndex, const 
 {
 	if (!IsShowFlagOverridden(ShowFlagIndex))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("SetShowFlagEnabled() call for '%s' ignored because the flag has not been marked as overridden."), *ShowFlags.FindNameByIndex(ShowFlagIndex));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "SetShowFlagEnabled() call for '%ls' ignored because the flag has not been marked as overridden.", *ShowFlags.FindNameByIndex(ShowFlagIndex));
 		return;
 	}
 

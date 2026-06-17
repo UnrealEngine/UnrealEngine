@@ -8,7 +8,7 @@ namespace UnrealBuildTool.Rules
 		{
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
-					"AssetTools",
+					"AssetDefinition",
 					"ContentBrowser",
 					"Core",
 					"CoreUObject",
@@ -20,9 +20,11 @@ namespace UnrealBuildTool.Rules
 					"InputCore",
 					"MediaAssets",
 					"MediaPlayerEditor",
+					"MediaUtils",
 					"RenderCore",
 					"Slate",
 					"SlateCore",
+					"TmvMedia",
 					"ToolMenus",
 					"UnrealEd",
 					"WorkspaceMenuStructure",

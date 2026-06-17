@@ -56,7 +56,7 @@ static FTransform ExtractRootTransformInternal(const UAnimMontage* AnimMontage, 
 	// @todo: add support for SlotName / multiple SlotAnimTracks
 	if (AnimMontage->SlotAnimTracks.Num() != 1)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("ExtractRootTransformInternal: so far we support only montages with one SlotAnimTracks. %s has %d"), *AnimMontage->GetName(), AnimMontage->SlotAnimTracks.Num());
+		UE_LOGF(LogPoseSearch, Error, "ExtractRootTransformInternal: so far we support only montages with one SlotAnimTracks. %ls has %d", *AnimMontage->GetName(), AnimMontage->SlotAnimTracks.Num());
 		return FTransform::Identity;
 	}
 
@@ -271,6 +271,11 @@ void FAnimationAssetSampler::Init(const UAnimationAsset* InAnimationAsset, const
 		if (!AnimationAssetPtr->GetPackage()->HasAnyPackageFlags(PKG_Cooked))
 		{
 			PlatformHash = AnimSequence->GetDerivedDataKeyHash(TargetPlatform);
+			
+			if (bEnforceCompressedDataSampling)
+			{
+				ensureAlwaysMsgf(AnimSequence->HasCompressedDataForPlatform(TargetPlatform), TEXT("AnimationAssetSampler initialized to forcefully sample compressed animation data, but none is currently available for the target-platform"));
+			}
 		}
 	}
 #endif
@@ -307,6 +312,22 @@ float FAnimationAssetSampler::GetPlayLength(const UAnimationAsset* AnimAsset, co
 	return PlayLength;
 }
 
+float FAnimationAssetSampler::WrapOrClampTime(float Time, float PlayLength, bool bLoopable)
+{
+	if (PlayLength <= UE_SMALL_NUMBER)
+	{
+		return 0.f;
+	}
+	
+	if (bLoopable)
+	{
+		const float Result = FMath::Fmod(Time, PlayLength);
+		return (Result < 0.f) ? (Result + PlayLength) : Result;
+	}
+		
+	return FMath::Clamp(Time, 0.f, PlayLength);
+}
+
 const UAnimationAsset* FAnimationAssetSampler::GetAsset() const
 {
 	return AnimationAssetPtr.Get();
@@ -337,7 +358,7 @@ float FAnimationAssetSampler::ToNormalizedTime(float RealTime) const
 			return NormalizedTime;
 		}
 
-		UE_LOG(LogPoseSearch, Error, TEXT("FAnimationAssetSampler::ToNormalizedTime: requested RealTime %f is greater than CachedPlayLength %f for UBlendSpace %s!"), RealTime, CachedPlayLength, *AnimationAssetPtr->GetName());
+		UE_LOGF(LogPoseSearch, Error, "FAnimationAssetSampler::ToNormalizedTime: requested RealTime %f is greater than CachedPlayLength %f for UBlendSpace %ls!", RealTime, CachedPlayLength, *AnimationAssetPtr->GetName());
 		return FMath::Clamp(NormalizedTime, 0.f, 1.f);
 	}
 
@@ -379,7 +400,7 @@ FTransform FAnimationAssetSampler::GetTotalRootTransform() const
 		// @todo: add support for SlotName / multiple SlotAnimTracks
 		if (AnimMontage->SlotAnimTracks.Num() != 1)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FAssetSamplerBase::GetTotalRootTransform: so far we support only montages with one SlotAnimTracks. %s has %d"), *AnimMontage->GetName(), AnimMontage->SlotAnimTracks.Num());
+			UE_LOGF(LogPoseSearch, Error, "FAssetSamplerBase::GetTotalRootTransform: so far we support only montages with one SlotAnimTracks. %ls has %d", *AnimMontage->GetName(), AnimMontage->SlotAnimTracks.Num());
 			return FTransform::Identity;
 		}
 
@@ -412,7 +433,7 @@ void FAnimationAssetSampler::ExtractPose(const FAnimExtractContext& ExtractionCt
 		}
 		else
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FAnimMontageSampler::ExtractPose: UBlendSpace %s couldn't return a valid pose for BlendParameters (%.2f, %.2f, %.2f)"), *BlendSpace->GetName(), BlendParameters.X, BlendParameters.Y, BlendParameters.Z);
+			UE_LOGF(LogPoseSearch, Error, "FAnimMontageSampler::ExtractPose: UBlendSpace %ls couldn't return a valid pose for BlendParameters (%.2f, %.2f, %.2f)", *BlendSpace->GetName(), BlendParameters.X, BlendParameters.Y, BlendParameters.Z);
 			OutAnimPoseData.GetPose().ResetToRefPose();
 		}
 	}
@@ -421,7 +442,7 @@ void FAnimationAssetSampler::ExtractPose(const FAnimExtractContext& ExtractionCt
 		// @todo: add support for SlotName / multiple SlotAnimTracks
 		if (AnimMontage->SlotAnimTracks.Num() != 1)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FAnimMontageSampler::ExtractPose: so far we support only montages with one SlotAnimTracks. %s has %d"), *AnimMontage->GetName(), AnimMontage->SlotAnimTracks.Num());
+			UE_LOGF(LogPoseSearch, Error, "FAnimMontageSampler::ExtractPose: so far we support only montages with one SlotAnimTracks. %ls has %d", *AnimMontage->GetName(), AnimMontage->SlotAnimTracks.Num());
 			OutAnimPoseData.GetPose().ResetToRefPose();
 		}
 		else
@@ -454,9 +475,12 @@ void FAnimationAssetSampler::ExtractPose(float Time, FCompactPose& OutPose) cons
 	UnusedCurve.InitFrom(OutPose.GetBoneContainer());
 	FAnimationPoseData AnimPoseData = { OutPose, UnusedCurve, UnusedAtrribute };
 
+	const bool bLoopable = IsLoopable();
+	const float WrappedOrClampedTime = WrapOrClampTime(Time, GetPlayLength(), bLoopable);
+
 	FDeltaTimeRecord DeltaTimeRecord;
-	DeltaTimeRecord.Set(Time, 0.f);
-	FAnimExtractContext ExtractionCtx(double(Time), false, DeltaTimeRecord, IsLoopable());
+	DeltaTimeRecord.Set(WrappedOrClampedTime, 0.f);
+	FAnimExtractContext ExtractionCtx(double(WrappedOrClampedTime), false, DeltaTimeRecord, bLoopable);
 
 #if WITH_EDITOR
 	ExtractionCtx.bExtractWithRootMotionProvider = false;
@@ -464,7 +488,9 @@ void FAnimationAssetSampler::ExtractPose(float Time, FCompactPose& OutPose) cons
 	ExtractionCtx.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 #endif // WITH_EDITOR
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ExtractPose(ExtractionCtx, AnimPoseData);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FAnimationAssetSampler::ExtractPose(float Time, FCompactPose& OutPose, FBlendedCurve& OutCurve) const
@@ -473,9 +499,12 @@ void FAnimationAssetSampler::ExtractPose(float Time, FCompactPose& OutPose, FBle
 	OutCurve.InitFrom(OutPose.GetBoneContainer());
 	FAnimationPoseData AnimPoseData = { OutPose, OutCurve, UnusedAtrribute };
 
+	const bool bLoopable = IsLoopable();
+	const float WrappedOrClampedTime = WrapOrClampTime(Time, GetPlayLength(), bLoopable);
+
 	FDeltaTimeRecord DeltaTimeRecord;
-	DeltaTimeRecord.Set(Time, 0.f);
-	FAnimExtractContext ExtractionCtx(double(Time), false, DeltaTimeRecord, IsLoopable());
+	DeltaTimeRecord.Set(WrappedOrClampedTime, 0.f);
+	FAnimExtractContext ExtractionCtx(double(WrappedOrClampedTime), false, DeltaTimeRecord, bLoopable);
 
 #if WITH_EDITOR
 	ExtractionCtx.bExtractWithRootMotionProvider = false;
@@ -483,7 +512,9 @@ void FAnimationAssetSampler::ExtractPose(float Time, FCompactPose& OutPose, FBle
 	ExtractionCtx.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 #endif // WITH_EDITOR
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ExtractPose(ExtractionCtx, AnimPoseData);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FTransform FAnimationAssetSampler::ExtractRootTransform(float Time) const
@@ -636,20 +667,7 @@ void FAnimationAssetSampler::Process()
 	}
 }
 
-void FAnimationAssetSampler::ExtractPoseSearchNotifyStates(float Time, const TFunction<bool(UAnimNotifyState_PoseSearchBase*)>& ProcessPoseSearchBase) const
-{
-	FAnimNotifyContext PreAllocatedNotifyContext;
-	ExtractAnimNotifyStates(Time, PreAllocatedNotifyContext, [&ProcessPoseSearchBase](UAnimNotifyState* AnimNotifyState)
-		{
-			if (UAnimNotifyState_PoseSearchBase* PoseSearchAnimNotify = Cast<UAnimNotifyState_PoseSearchBase>(AnimNotifyState))
-			{
-				return ProcessPoseSearchBase(PoseSearchAnimNotify);
-			}
-			return true;
-		});
-}
-
-void FAnimationAssetSampler::ExtractAnimNotifyStates(float Time, FAnimNotifyContext& PreAllocatedNotifyContext, const TFunction<bool(UAnimNotifyState*)>& ProcessAnimNotifyState) const
+void FAnimationAssetSampler::ExtractAnimNotifyContext(float Time, FAnimNotifyContext& PreAllocatedNotifyContext) const
 {
 	float SampleTime = Time;
 
@@ -685,7 +703,7 @@ void FAnimationAssetSampler::ExtractAnimNotifyStates(float Time, FAnimNotifyCont
 		}
 		else
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FAnimationAssetSampler::ExtractPoseSearchNotifyStates: Unsupported BlendSpace NotifyTriggerMode for '%s'"), *BlendSpace->GetName());
+			UE_LOGF(LogPoseSearch, Error, "FAnimationAssetSampler::ExtractAnimNotifyContext: Unsupported BlendSpace NotifyTriggerMode for '%ls'", *BlendSpace->GetName());
 		}
 	}
 	else if (const UAnimSequenceBase* SequenceBase = Cast<UAnimSequenceBase>(AnimationAssetPtr.Get()))
@@ -698,6 +716,11 @@ void FAnimationAssetSampler::ExtractAnimNotifyStates(float Time, FAnimNotifyCont
 	{
 		checkNoEntry();
 	}
+}
+
+void FAnimationAssetSampler::ExtractAnimNotifyStates(float Time, FAnimNotifyContext& PreAllocatedNotifyContext, const TFunction<bool(UAnimNotifyState*)>& ProcessAnimNotifyState) const
+{
+	ExtractAnimNotifyContext(Time, PreAllocatedNotifyContext);
 
 	// check which notifies actually overlap Time and are of the right base type
 	for (const FAnimNotifyEventReference& EventReference : PreAllocatedNotifyContext.ActiveNotifies)
@@ -705,6 +728,23 @@ void FAnimationAssetSampler::ExtractAnimNotifyStates(float Time, FAnimNotifyCont
 		if (const FAnimNotifyEvent* NotifyEvent = EventReference.GetNotify())
 		{
 			if (NotifyEvent->NotifyStateClass && !ProcessAnimNotifyState(NotifyEvent->NotifyStateClass))
+			{
+				break;
+			}
+		}
+	}
+}
+
+void FAnimationAssetSampler::ExtractAnimNotifyEvents(float Time, FAnimNotifyContext& PreAllocatedNotifyContext, const TFunction<bool(const FAnimNotifyEvent*)>& ProcessAnimNotifyEvent) const
+{
+	ExtractAnimNotifyContext(Time, PreAllocatedNotifyContext);
+
+	// check which notifies actually overlap Time and are of the right base type
+	for (const FAnimNotifyEventReference& EventReference : PreAllocatedNotifyContext.ActiveNotifies)
+	{
+		if (const FAnimNotifyEvent* NotifyEvent = EventReference.GetNotify())
+		{
+			if (!ProcessAnimNotifyEvent(NotifyEvent))
 			{
 				break;
 			}
@@ -733,7 +773,7 @@ TConstArrayView<FAnimNotifyEvent> FAnimationAssetSampler::GetAllAnimNotifyEvents
 		}
 		else
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FAnimationAssetSampler::ExtractPoseSearchNotifyStates: Unsupported BlendSpace NotifyTriggerMode for '%s'"), *BlendSpace->GetName());
+			UE_LOGF(LogPoseSearch, Error, "FAnimationAssetSampler::GetAllAnimNotifyEvents: Unsupported BlendSpace NotifyTriggerMode for '%ls'", *BlendSpace->GetName());
 		}
 	}
 	else if (const UAnimSequenceBase* SequenceBase = Cast<UAnimSequenceBase>(AnimationAssetPtr.Get()))

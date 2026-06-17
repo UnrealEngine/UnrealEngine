@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetViewUtils.h"
+#include "ContentBrowserConfig.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/BitArray.h"
@@ -28,6 +29,7 @@
 #include "Misc/Optional.h"
 #include "Misc/TextFilter.h"
 #include "PathViewTypes.h"
+#include "SourcesViewWidgets.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
@@ -40,6 +42,7 @@
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STreeView.h"
 
+struct FContentBrowserFavoriteItem;
 class FContentBrowserDataDragDropOp;
 class FContentBrowserItemData;
 class FContentBrowserItemDataUpdate;
@@ -58,6 +61,12 @@ struct FPathViewData;
 struct FPointerEvent;
 struct FContentBrowserInstanceConfig;
 
+template<>
+struct TWidgetTypeTraits<class SPathView>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * The tree view of folders which contain content.
  */
@@ -65,7 +74,7 @@ class SPathView
 	: public SCompoundWidget
 	, public IScrollableWidget
 {
-	using Super = SCompoundWidget;
+	SLATE_DECLARE_WIDGET(SPathView, SCompoundWidget)
 
 public:
 	/** Delegate for when plugin filters have changed */
@@ -169,14 +178,16 @@ public:
 
 	SLATE_END_ARGS()
 
+	SPathView();
+
 	/** Destructor */
 	~SPathView();
 
 	/** Constructs this widget with InArgs */
 	virtual void Construct( const FArguments& InArgs );
 
-	/** Tick to poll attributes */
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	/** Paint to poll attributes. This avoids the need for the widget to tick each frame */
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 	/** Process the Commands of the PathView */
 	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
@@ -218,30 +229,6 @@ public:
 	 */
 	void SyncToItems( TArrayView<const FContentBrowserItem> ItemsToSync, const bool bAllowImplicitSync = false );
 
-	/**
-	 * Selects the given virtual paths.
-	 *
-	 *	@param VirtualPathsToSync	- A list of virtual paths to sync the view to
-	 *
-	 *	@param bAllowImplicitSync	- true to allow the view to sync to parent folders if they are already selected,
-	 *								  false to force the view to select the explicit Parent folders of each asset
-	 */
-	void SyncToVirtualPaths( TArrayView<const FName> VirtualPathsToSync, const bool bAllowImplicitSync = false );
-
-	/**
-	 * Selects the paths containing the specified assets and paths.
-	 *
-	 *	@param AssetDataList		- A list of assets to sync the view to
-	 *	@param FolderList			- A list of folders to sync the view to
-	 *
-	 *	@param bAllowImplicitSync	- true to allow the view to sync to parent folders if they are already selected,
-	 *								  false to force the view to select the explicit Parent folders of each asset
-	 */
-	void SyncToLegacy( TArrayView<const FAssetData> AssetDataList, TArrayView<const FString> FolderList, const bool bAllowImplicitSync = false );
-
-	/** Returns whether the tree contains an item with the given virtual path. */
-	bool DoesItemExist(FName InVirtualPath) const;
-
 	/** Sets the state of the path view to the one described by the history data */
 	void ApplyHistoryData( const FHistoryData& History );
 
@@ -279,7 +266,7 @@ public:
 	/** Sets an alternate tree title*/
 	void SetTreeTitle(FText InTitle)
 	{
-		TreeTitle = InTitle;
+		TreeTitle = MoveTemp(InTitle);
 	};
 
 	FText GetTreeTitle() const
@@ -316,9 +303,6 @@ protected:
 
 	/** Handles updating the view when content items are refreshed */
 	void HandleItemDataRefreshed();
-
-	/** Notification for when the content browser has completed it's initial search */
-	void HandleItemDataDiscoveryComplete();
 
 	/** Creates a list item for the tree view */
 	virtual TSharedRef<ITableRow> GenerateTreeRow(TSharedPtr<FTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable);
@@ -365,6 +349,11 @@ protected:
 
 	/** Should be call after a populate */
 	void SharedPostPopulate();
+
+	constexpr virtual bool ShouldDoJustInTimePopulation() const
+	{
+		return true;
+	}
 
 private:
 	/** Selects the given path only if it exists. Returns true if selected. */
@@ -509,9 +498,6 @@ protected:
 	/** Items in the tree and associated data. Shared ptr for easy binding to delegates/attributes */
 	TSharedPtr<FPathViewData> TreeData;
 
-	// Last version number retrieved from TreeData so we can decide if the tree view need rebuilding
-	uint64 LastTreeDataVersion = 0;
-
 	/** Should this path tree be flat like the favorites tree */
 	bool bFlat = false;
 
@@ -538,9 +524,6 @@ protected:
 	/** Custom Folder permissions */
 	TSharedPtr<FPathPermissionList> CustomFolderPermissionList;
 
-	TAttribute<bool> bShowRedirectors;
-	bool bLastShowRedirectors = false;
-
 	/** The config instance to use. */
 	FName OwningContentBrowserName;
 
@@ -548,6 +531,10 @@ protected:
 	FSimpleMulticastDelegate OnNextPopulate;
 
 private:
+	TSlateAttribute<bool> bShowRedirectorsAttribute;
+	/** Last version number retrieved from TreeData so we can decide if the tree view need rebuilding */
+	TSlateAttribute<uint64> TreeDataVersionAttribute;
+
 	/** Used to track if the list of last expanded path should be updated */
 	bool bLastExpandedPathsDirty = false;
 
@@ -585,13 +572,13 @@ private:
 	bool bForceShowPluginContent : 1;
 	
 	/** Request a population of the path view */
-	bool bPopulationRequested : 1;
+	TSlateAttribute<bool> bPopulationRequestedAttribute;
 
 	/** Request the initial population of the path view */
-	bool bInitialPopulationRequested : 1;
+	TSlateAttribute<bool> bInitialPopulationRequestedAttribute;
 
 	/** Request a population of the path view but because of a setting change */
-	bool bPopulationForSettingChangeRequested : 1;
+	TSlateAttribute<bool> bPopulationForSettingChangeRequestedAttribute;
 
 	bool bCreateDefaultPath : 1;
 	FString DefaultPath;
@@ -612,7 +599,50 @@ private:
 	TSharedPtr<SExpandableArea> FavoritesArea;
 };
 
+template<>
+struct TWidgetTypeTraits<class SFavoriteAssetTreeItem>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
+/** AssetTreeItem for the Favorite view to override some behavior */
+class SFavoriteAssetTreeItem : public SAssetTreeItem
+{
+	SLATE_BEGIN_ARGS(SFavoriteAssetTreeItem){}
+		SLATE_ARGUMENT(SAssetTreeItem::FArguments, Parent)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+protected:
+	//~ Begin SAssetTreeItem
+	virtual FText GetNameText() const override;
+	virtual FText GetToolTipText() const override;
+	//~ End SAssetTreeItem
+
+	//~ Begin SWidget
+	virtual void OnDragEnter(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent) override;
+	virtual void OnDragLeave(const FDragDropEvent& InDragDropEvent) override;
+	virtual FReply OnDragOver(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent) override;
+	virtual FReply OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent) override;
+	//~ End SWidget
+
+	void OnFavoriteUpdated(const FContentBrowserItemPath& InItemPath, bool bInAdded);
+	void UpdateItem(const FContentBrowserItemPath& InPath);
+
+private:
+	/** Retrieves only drag operation that favorites view will handle */
+	static TSharedPtr<FContentBrowserDataDragDropOp> GetFavoriteMoveOperation(const FDragDropEvent& InDragDropEvent);
+
+	FText Alias;
+	FText Shortcut;
+};
+
+template<>
+struct TWidgetTypeTraits<class SFavoritePathView>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
 * The tree view of folders which contain favorited folders.
@@ -621,15 +651,12 @@ class SFavoritePathView : public SPathView
 {
 public:
 	SFavoritePathView();
-	virtual ~SFavoritePathView();
+	virtual ~SFavoritePathView() override;
 	
 	/** Constructs this widget with InArgs */
 	virtual void Construct(const FArguments& InArgs) override;
 
 	virtual void Populate(const bool bIsRefreshingFilter = false) override;
-
-	/** Saves any settings to config that should be persistent between editor sessions */
-	virtual void SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const override;
 
 	/** Loads any settings to config that should be persistent between editor sessions */
 	virtual void LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) override;
@@ -646,11 +673,23 @@ public:
 	/** Updates favorites based on an external change. */
 	void FixupFavoritesFromExternalChange(TArrayView<const AssetViewUtils::FMovedContentFolder> MovedFolders);
 
-	DECLARE_DELEGATE_OneParam(FOnFolderFavoriteAdd, const TArray<FString>& /*FoldersToAdd*/)
-	void SetOnFolderFavoriteAdd(const FOnFolderFavoriteAdd& InOnFolderFavoriteAdd);
+	DECLARE_DELEGATE_ThreeParams(FOnFolderFavoriteUpdated, const TArray<FString>& /** UpdatedFolders */, const FString& /** FolderContext */, EItemDropZone /** PositionContext */)
+	void SetOnFolderFavoriteUpdated(const FOnFolderFavoriteUpdated& InOnFolderFavoriteUpdated);
+
+protected:
+	constexpr virtual bool ShouldDoJustInTimePopulation() const override
+	{
+		return false;
+	}
 
 private:
 	virtual TSharedRef<ITableRow> GenerateTreeRow(TSharedPtr<FTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable) override;
+
+	/** Handler for tree view to accept drop */
+	TOptional<EItemDropZone> OnFolderCanAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InItemDropZone, TSharedPtr<FTreeItem> InTreeItem);
+
+	/** Handler for tree view when dropping items */
+	FReply OnFolderAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InItemDropZone, TSharedPtr<FTreeItem> InTreeItem);
 
 	void OnFavoriteAdded(const FContentBrowserItemPath& ChangedItem, bool bAdded);
 
@@ -660,12 +699,11 @@ private:
 	virtual void ConfigureTreeView(STreeView<TSharedPtr<FTreeItem>>::FArguments& InArgs) override;
 
 	/** Returns an FContentBrowserDataDragDropOp object but only if it qualifies as a proper droppable content browser drag drop op */
-	TSharedPtr<FContentBrowserDataDragDropOp> GetContentBrowserDragDropOpFromEvent(const FDragDropEvent& DragDropEvent) const; 
+	TSharedPtr<FContentBrowserDataDragDropOp> GetContentBrowserDragDropOpFromEvent(const FDragDropEvent& DragDropEvent) const;
 
-private:
 	TArray<FString> RemovedByFolderMove;
 	FDelegateHandle OnFavoritesChangedHandle;
-	
-	FOnFolderFavoriteAdd OnFolderFavoriteAdd; 
+
+	FOnFolderFavoriteUpdated OnFolderFavoriteUpdated; 
 	bool bIsLoadingSettings = false;
 };

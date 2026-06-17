@@ -214,6 +214,36 @@ const FString& FOpenTrackIOCborStructDeserializerBackend::GetLastErrorMessage() 
 	return Dummy;
 }
 
+namespace UE::OpenTrackIOCborStructDeserializerBackend::Private
+{
+
+FString ConvertCborTypeToString(ECborCode CborCode)
+{
+	switch (CborCode)
+	{
+		case ECborCode::Uint:
+			return TEXT("Uint");
+		case ECborCode::Int:
+			return TEXT("Int");
+		case ECborCode::ByteString:
+			return TEXT("ByteString");
+		case ECborCode::TextString:
+			return TEXT("TextString");						
+		case ECborCode::Array:
+			return TEXT("Array");
+		case ECborCode::Map:
+			return TEXT("Map");
+		case ECborCode::Tag:
+			return TEXT("Tag");
+		case ECborCode::Prim:
+			return TEXT("Prim");
+		// Fallthrough
+	};
+	return TEXT("InvalidType");
+}
+
+} // namespace UE::CborStructDeserializerBackend::Private
+
 bool FOpenTrackIOCborStructDeserializerBackend::GetNextToken(EStructDeserializerBackendTokens& OutToken)
 {
 	LastMapKey.Reset();
@@ -248,17 +278,29 @@ bool FOpenTrackIOCborStructDeserializerBackend::GetNextToken(EStructDeserializer
 		return true;
 	}
 
-	// if after reading the last context, the parent context is a map with an odd length, we just read a key
+	// We've read an odd number of items from this map so far. So the next value is the key and it must be a string.
 	if (CborReader.GetContext().MajorType() == ECborCode::Map && (CborReader.GetContext().AsLength() & 1))
 	{
-		// Should be a string
-		check(LastContext.MajorType() == ECborCode::TextString);
-		LastMapKey = LastContext.AsString();
-
-		// Read next and carry on
-		if (!CborReader.ReadNext(LastContext))
+		// This code is designed to deserialize CBOR data into Unreal Engine structs. If this is not a string then we are somehow not dealing with UE
+		// structs and this would be an error. Previously this code would just assert and crash.  This gracefully handles this case and passes the
+		// failure down to the caller. 
+		if (LastContext.MajorType() == ECborCode::TextString)
 		{
-			OutToken = LastContext.IsError() ? EStructDeserializerBackendTokens::Error : EStructDeserializerBackendTokens::None;
+			LastMapKey = LastContext.AsString();
+
+			// Read next and carry on
+			if (!CborReader.ReadNext(LastContext))
+			{
+				OutToken = LastContext.IsError() ? EStructDeserializerBackendTokens::Error : EStructDeserializerBackendTokens::None;
+				return false;
+			}
+		}
+		else
+		{
+			OutToken = EStructDeserializerBackendTokens::Error;
+			FString CborMajorTypeAsString = UE::OpenTrackIOCborStructDeserializerBackend::Private::ConvertCborTypeToString(LastContext.MajorType());
+			uint8 CborMajorTypeAsInt = static_cast<uint8>(LastContext.MajorType());
+			UE_LOGF(LogSerialization, Error, "Encountered invalided context while parsing CBOR map. Expected a string type but got code %d (%ls)", CborMajorTypeAsInt, *CborMajorTypeAsString);
 			return false;
 		}
 	}
@@ -475,7 +517,7 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 			return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(SoftObjectProperty, Outer, Data, ArrayIndex, FSoftObjectPtr(FSoftObjectPath(StringValue)));
 		}
 
-		UE_LOG(LogLiveLinkOpenTrackIO, Verbose, TEXT("String field %s with value '%s' is not supported in FProperty type %s (%s)"), *Property->GetFName().ToString(), *StringValue, *Property->GetClass()->GetName(), *GetDebugString());
+		UE_LOGF(LogLiveLinkOpenTrackIO, Verbose, "String field %ls with value '%ls' is not supported in FProperty type %ls (%ls)", *Property->GetFName().ToString(), *StringValue, *Property->GetClass()->GetName(), *GetDebugString());
 
 		return false;
 	}
@@ -499,7 +541,7 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 			return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(Int8Property, Outer, Data, ArrayIndex, (int8)ByteValue);
 		}
 
-		UE_LOG(LogLiveLinkOpenTrackIO, Verbose, TEXT("Error while deserializing field %s. Unexpected UProperty type %s. Expected a UByteProperty/UInt8Property to deserialize a TArray<uint8>/TArray<int8>"), *Property->GetFName().ToString(), *Property->GetClass()->GetName());
+		UE_LOGF(LogLiveLinkOpenTrackIO, Verbose, "Error while deserializing field %ls. Unexpected UProperty type %ls. Expected a UByteProperty/UInt8Property to deserialize a TArray<uint8>/TArray<int8>", *Property->GetFName().ToString(), *Property->GetClass()->GetName());
 		return false;
 	}
 
@@ -519,7 +561,7 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 			{
 				return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(BoolProperty, Outer, Data, ArrayIndex, LastContext.AsBool());
 			}
-			UE_LOG(LogLiveLinkOpenTrackIO, Verbose, TEXT("Boolean field %s with value '%s' is not supported in FProperty type %s (%s)"), *Property->GetFName().ToString(), LastContext.AsBool() ? *(CoreTexts.True.ToString()) : *(CoreTexts.False.ToString()), *Property->GetClass()->GetName(), *GetDebugString());
+			UE_LOGF(LogLiveLinkOpenTrackIO, Verbose, "Boolean field %ls with value '%ls' is not supported in FProperty type %ls (%ls)", *Property->GetFName().ToString(), LastContext.AsBool() ? *(CoreTexts.True.ToString()) : *(CoreTexts.False.ToString()), *Property->GetClass()->GetName(), *GetDebugString());
 			return false;
 		}
 
@@ -536,7 +578,7 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 
 			if (!bWasSet)
 			{
-				UE_LOG(LogLiveLinkOpenTrackIO, Verbose, TEXT("Float field %s with value '%f' is not supported in FProperty type %s (%s)"),
+				UE_LOGF(LogLiveLinkOpenTrackIO, Verbose, "Float field %ls with value '%f' is not supported in FProperty type %ls (%ls)",
 					*Property->GetFName().ToString(), LastContext.AsFloat(), *Property->GetClass()->GetName(), *GetDebugString());
 			}
 
@@ -550,7 +592,7 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 
 			if (!bWasSet)
 			{
-				UE_LOG(LogLiveLinkOpenTrackIO, Verbose, TEXT("Double field %s with value '%f' is not supported in FProperty type %s (%s)"),
+				UE_LOGF(LogLiveLinkOpenTrackIO, Verbose, "Double field %ls with value '%f' is not supported in FProperty type %ls (%ls)",
 					*Property->GetFName().ToString(), LastContext.AsFloat(), *Property->GetClass()->GetName(), *GetDebugString());
 			}
 
@@ -558,7 +600,7 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 		}
 
 		default:
-			UE_LOG(LogLiveLinkOpenTrackIO, Verbose, TEXT("Unsupported primitive type for %s with value '%f' in FProperty type %s (%s)"), *Property->GetFName().ToString(), LastContext.AsDouble(), *Property->GetClass()->GetName(), *GetDebugString());
+			UE_LOGF(LogLiveLinkOpenTrackIO, Verbose, "Unsupported primitive type for %ls with value '%f' in FProperty type %ls (%ls)", *Property->GetFName().ToString(), LastContext.AsDouble(), *Property->GetClass()->GetName(), *GetDebugString());
 			return false;
 		}
 	}

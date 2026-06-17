@@ -238,6 +238,111 @@ struct FComplexScenario : FDependencySolverBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FComplexScenario, "System.Mass.Dependencies.Complex");
 
+struct FThreadUnsafeWriteLinkedEntityFragment : FDependencySolverBase
+{
+	virtual bool SetUp() override
+	{
+		FDependencySolverBase::SetUp();
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_A>(EntityManager));
+			// This creates the indirect fragment requirement but an indirect requirement alone is not valid
+			// The query requirements are valid because it also adds a requirement for the link type (const shared fragment)
+			Proc->EntityQuery.AddLinkedEntityRequirement<FTestFragment_Int, FMassEntityLinkFragment>(EMassFragmentAccess::ReadWrite);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_E>(EntityManager));
+			Proc->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_B>(EntityManager));
+			Proc->EntityQuery.AddLinkedEntityRequirement<FTestFragment_Int, FMassEntityLinkFragment>(EMassFragmentAccess::ReadWrite);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_C>(EntityManager));
+			Proc->EntityQuery.AddLinkedEntityRequirement<FTestFragment_Int, FMassEntityLinkFragment>(EMassFragmentAccess::ReadWrite);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_D>(EntityManager));
+			Proc->EntityQuery.AddLinkedEntityRequirement<FTestFragment_Int, FMassEntityLinkFragment>(EMassFragmentAccess::ReadWrite);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_F>(EntityManager));
+			Proc->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+		}
+
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		Solve();
+
+		int32 EmptyCount = 0;
+		for (const FMassProcessorOrderInfo& OrderInfo : Result)
+		{
+			if (OrderInfo.Dependencies.IsEmpty())
+			{
+				EmptyCount++;
+			}
+		}
+
+		AITEST_TRUE("Dependent processor chain should have exactly one independent processor", EmptyCount == 1);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FThreadUnsafeWriteLinkedEntityFragment, "System.Mass.Dependencies.ThreadUnsafeWriteLinkedEntityFragment");
+
+struct FThreadUnsafeWriteIndirectFragment : FDependencySolverBase
+{
+	virtual bool SetUp() override
+	{
+		FDependencySolverBase::SetUp();
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_E>(EntityManager));
+			Proc->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_A>(EntityManager));
+			// This creates ONLY the indirect fragment requirement but an indirect requirement alone is not valid
+			Proc->EntityQuery.AddIndirectFragmentRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+			// we must have another requirement of some sort, in practice we would want to access something with the entity handle for indirect access
+			// making this read-only ensures that the solver is only resolving indirect contention on FTestFragment_Int
+			Proc->EntityQuery.AddRequirement<FTestFragment_EntityHandle>(EMassFragmentAccess::ReadOnly);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_B>(EntityManager));
+			Proc->EntityQuery.AddIndirectFragmentRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+			Proc->EntityQuery.AddRequirement<FTestFragment_EntityHandle>(EMassFragmentAccess::ReadOnly);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_C>(EntityManager));
+			Proc->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+		}
+
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		Solve();
+
+		int32 EmptyCount = 0;
+		for (const FMassProcessorOrderInfo& OrderInfo : Result)
+		{
+			if (OrderInfo.Dependencies.IsEmpty())
+			{
+				EmptyCount++;
+			}
+		}
+
+		AITEST_TRUE("Dependent processor chain should have exactly one independent processor", EmptyCount == 1);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FThreadUnsafeWriteIndirectFragment, "System.Mass.Dependencies.ThreadUnsafeWriteIndirectFragment");
+
 struct FThreadUnsafeWriteSubsystem : FDependencySolverBase
 {
 	virtual bool SetUp() override
@@ -312,7 +417,7 @@ struct FBadInput_Null : FDependencySolverBase
 		Processors.Reset();
 		Processors.Add(nullptr);
 		{
-			AITEST_SCOPED_CHECK(TEXT("nullptr found in Processors"), 1);
+			MASS_SCOPED_ENSURE_TEST(TEXT("nullptr found in Processors"), 1);
 			Solve();
 		}
 		AITEST_TRUE("Single nullptr input should be handled gracefully", Result.Num() == 0);
@@ -330,7 +435,7 @@ struct FBadInput_MultipleNulls : FDependencySolverBase
 		Processors.Add(nullptr);
 		Processors.Add(nullptr);
 		{
-			AITEST_SCOPED_CHECK(TEXT("nullptr found in Processors"), 3);
+			MASS_SCOPED_ENSURE_TEST(TEXT("nullptr found in Processors"), 3);
 			Solve();
 		}
 		AITEST_TRUE("Multiple nullptr inputs should be handled gracefully", Result.Num() == 0);
@@ -349,7 +454,7 @@ struct FBadInput_MixedNulls : FDependencySolverBase
 		Processors.Add(nullptr);
 		Processors.Add(NewTestProcessor<UMassTestProcessor_B>(EntityManager));
 		{
-			AITEST_SCOPED_CHECK(TEXT("nullptr found in Processors"), 2);
+			MASS_SCOPED_ENSURE_TEST(TEXT("nullptr found in Processors"), 2);
 			Solve();
 		}
 		AITEST_TRUE("Mixed nullptr and proper inputs should be handled gracefully", Result.Num() == 2);
@@ -367,7 +472,7 @@ struct FBadInput_Duplicates : FDependencySolverBase
 		Processors.Add(NewTestProcessor<UMassTestProcessor_A>(EntityManager));
 		Processors.Add(NewTestProcessor<UMassTestProcessor_A>(EntityManager));
 		{
-			AITEST_SCOPED_CHECK(TEXT("already registered. Duplicates are not supported"), 2);
+			MASS_SCOPED_ENSURE_TEST(TEXT("already registered. Duplicates are not supported"), 2);
 			Solve();
 		}
 		AITEST_TRUE("Duplicates in input should be handled gracefully", Result.Num() == 1);
@@ -443,10 +548,10 @@ struct FCircularDependency : FDependencySolverBase
 	virtual bool InstantTest() override
 	{
 		{
-			AITEST_SCOPED_CHECK(TEXT("Detected processing dependency cycle"), 1);
-			AITEST_SCOPED_CHECK(TEXT("Encountered processing dependency cycle"), 1);
+			MASS_SCOPED_ENSURE_TEST(TEXT("Detected processing dependency cycle"), 1);
+			MASS_SCOPED_ENSURE_TEST(TEXT("Encountered processing dependency cycle"), 1);
 			// this one's added since we know we log these, and don't want to trip the detectors
-			AITEST_SCOPED_CHECK(TEXT("group: None"), 4);
+			MASS_SCOPED_ENSURE_TEST(TEXT("group: None"), 4);
 			Solve();
 		}
 		// every subsequent processor is expected to depend only on the previous one since all the processors use exactly the same resources

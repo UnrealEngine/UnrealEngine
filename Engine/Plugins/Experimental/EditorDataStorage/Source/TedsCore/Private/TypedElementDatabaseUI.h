@@ -51,13 +51,18 @@ public:
 		const UScriptStruct* Column) override;
 	
 	UE_API virtual void CreateWidgetConstructors(UE::Editor::DataStorage::RowHandle PurposeRow, 
-		const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) override;
+		const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructionCallback& Callback) override;
 	UE_API virtual void CreateWidgetConstructors(UE::Editor::DataStorage::RowHandle PurposeRow, EMatchApproach MatchApproach, TArray<TWeakObjectPtr<const UScriptStruct>>& Columns,
-		const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) override;
+		const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructionCallback& Callback) override;
 	UE_API virtual void ConstructWidgets(UE::Editor::DataStorage::RowHandle PurposeRow, const UE::Editor::DataStorage::FMetaDataView& Arguments,
 			const WidgetCreatedCallback& ConstructionCallback) override;
 
 	// Deprecated functions
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_API virtual void CreateWidgetConstructors(UE::Editor::DataStorage::RowHandle PurposeRow, 
+	const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) override;
+	UE_API virtual void CreateWidgetConstructors(UE::Editor::DataStorage::RowHandle PurposeRow, EMatchApproach MatchApproach, TArray<TWeakObjectPtr<const UScriptStruct>>& Columns,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) override;
 	UE_API virtual bool RegisterWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow,
 	TUniquePtr<FTypedElementWidgetConstructor>&& Constructor) override;
 	UE_API virtual bool RegisterWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow, TUniquePtr<FTypedElementWidgetConstructor>&& Constructor, 
@@ -75,6 +80,7 @@ public:
 		const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) override;
 	UE_API void ConstructWidgets(FName Purpose, const UE::Editor::DataStorage::FMetaDataView& Arguments,
 		const WidgetCreatedCallback& ConstructionCallback) override;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// ~Deprecated functions
 	
 	UE_API TSharedPtr<SWidget> ConstructWidget(UE::Editor::DataStorage::RowHandle Row, FTypedElementWidgetConstructor& Constructor,
@@ -94,6 +100,14 @@ public:
 	/** Get the table where TEDS UI widgets are stored */
 	UE_API virtual UE::Editor::DataStorage::TableHandle GetWidgetTable() const override;
 
+	UE_API virtual void GeneratePropertySearchers(TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>>& Results,
+		TArrayView<TWeakObjectPtr<const UScriptStruct>> Columns) const override;
+
+	UE_API virtual void RegisterSearcherGeneratorForProperty(const FFieldClass* PropertyType, 
+		PropertySearcherConstructorCallback PropertySearcherConstructor) override;
+
+	UE_API virtual void UnregisterSearcherGeneratorForProperty(const FFieldClass* PropertyType) override;
+
 	UE_API virtual void GeneratePropertySorters(TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>>& Results,
 		TArrayView<TWeakObjectPtr<const UScriptStruct>> Columns) const override;
 
@@ -108,12 +122,15 @@ public:
 	/** Get the ID of the general TEDS UI purpose used to register general purpose widgets for columns */
 	UE_API virtual FPurposeID GetGeneralWidgetPurposeID() const;
 	
+	UE_API virtual UE::Editor::DataStorage::FHierarchyHandle GetWidgetPurposeHierarchyHandle() const override;
+	
 	/** Find the row handle for a purpose by looking it up using the purpose ID */
 	UE_API virtual UE::Editor::DataStorage::RowHandle FindPurpose(const FPurposeID& PurposeID) const override;
 
 private:
 	UE_API void CreateStandardArchetypes();
 	UE_API void RegisterQueries();
+	UE_API void RegisterHierarchies();
 	void PostDataStorageUpdate();
 
 	using FWidgetConstructionMethod = TFunction<bool(UE::Editor::DataStorage::RowHandle, TArray<TWeakObjectPtr<const UScriptStruct>>)>;
@@ -122,7 +139,7 @@ private:
 		UE::Editor::DataStorage::RowHandle FactoryRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments,
 		TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumnTypes,
-		const WidgetConstructorCallback& Callback);
+		const WidgetConstructionCallback& Callback);
 
 	UE_API void CreateWidgetInstance(
 		FTypedElementWidgetConstructor& Constructor,
@@ -149,7 +166,7 @@ private:
 		TArray<TWeakObjectPtr<const UScriptStruct>>& Columns,
 		FWidgetConstructionMethod ConstructionFunction);
 
-	UE_API TUniquePtr<FTedsDecoratorWidgetConstructor> CreateSingleDecoratorWidget(
+	UE_API TSharedPtr<FTedsDecoratorWidgetConstructor> CreateSingleDecoratorWidget(
 		UE::Editor::DataStorage::RowHandle FactoryRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments,
 		TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumnTypes);
@@ -176,6 +193,7 @@ private:
 	UE_API void RegisterDecoratorWidgetObservers(UE::Editor::DataStorage::RowHandle PurposeRowHandle, const UScriptStruct* DecoratorColumn);
 
 	TMap<const FFieldClass*, PropertySorterConstructorCallback> PropertySorterConstructors;
+	TMap<const FFieldClass*, PropertySearcherConstructorCallback> PropertySearcherConstructors;
 
 	UE::Editor::DataStorage::TableHandle WidgetTable{ UE::Editor::DataStorage::InvalidTableHandle };
 	UE::Editor::DataStorage::TableHandle WidgetPurposeTable{ UE::Editor::DataStorage::InvalidTableHandle };
@@ -189,6 +207,8 @@ private:
 
 	// Widget rows that need their decorators updated
 	TSet<UE::Editor::DataStorage::RowHandle> WidgetsToUpdateDecorators;
+	
+	UE::Editor::DataStorage::FHierarchyHandle WidgetPurposesHierarchyHandle;
 };
 
 #undef UE_API

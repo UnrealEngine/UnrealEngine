@@ -110,18 +110,18 @@ public:
 	UE_API void Clear();
 
 	/** Whether or not this handle has been initialized. */
-	UE_API bool IsValid() const;
-	UE_API bool IsComplete() const;
+	bool IsValid() const;
+	bool IsComplete() const;
 	virtual bool HasElement() const { return false; }
 
 	FGraphUniqueIndex GetUniqueIndex() const { return UniqueIndex; }
 	UGraph* GetGraph() const { return WeakGraph.Get(); }
 
-	UE_API bool operator==(const FGraphHandle& Other) const;
-	UE_API bool operator!=(const FGraphHandle& Other) const;
-	UE_API bool operator<(const FGraphHandle& Other) const;
+	bool operator==(const FGraphHandle& Other) const;
+	bool operator!=(const FGraphHandle& Other) const;
+	bool operator<(const FGraphHandle& Other) const;
 
-	friend uint32 GAMEPLAYGRAPH_API GetTypeHash(const FGraphHandle& Handle);
+	friend uint32 GetTypeHash(const FGraphHandle& Handle);
 private:
 	/** Unique identifier within a graph. */
 	UPROPERTY(SaveGame)
@@ -165,3 +165,33 @@ struct FGraphIslandHandle : public FGraphHandle
 };
 
 #undef UE_API
+
+inline bool FGraphHandle::IsValid() const
+{
+	return UniqueIndex.IsValid();
+}
+
+inline bool FGraphHandle::IsComplete() const
+{
+	return IsValid() && HasElement();
+}
+
+inline bool FGraphHandle::operator==(const FGraphHandle& Other) const
+{
+	return UniqueIndex == Other.UniqueIndex;
+}
+
+inline bool FGraphHandle::operator!=(const FGraphHandle& Other) const
+{
+	return UniqueIndex != Other.UniqueIndex;
+}
+
+inline bool FGraphHandle::operator<(const FGraphHandle& Other) const
+{
+	return UniqueIndex < Other.UniqueIndex;
+}
+
+inline uint32 GetTypeHash(const FGraphHandle& Handle)
+{
+	return GetTypeHash(Handle.UniqueIndex);
+}

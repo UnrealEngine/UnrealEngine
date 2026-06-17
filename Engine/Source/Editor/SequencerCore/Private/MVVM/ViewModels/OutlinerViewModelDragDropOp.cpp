@@ -94,6 +94,18 @@ bool FOutlinerViewModelDragDropOp::ValidateParentChildDrop(const FViewModel& Pro
 	return true;
 }
 
+void FOutlinerViewModelDragDropOp::GetTargetAndDropModel(const FViewModelPtr& CurrentViewModel, EItemDropZone InItemDropZone, FViewModelPtr& DropModel, FViewModelPtr& TargetModel) const
+{
+	DropModel = CurrentViewModel;
+
+	// When dropping above or below an item, we always forward to its parent
+	if (InItemDropZone == EItemDropZone::AboveItem || InItemDropZone == EItemDropZone::BelowItem)
+	{
+		TargetModel = DropModel;
+		DropModel = DropModel->CastParent<IOutlinerDropTargetOutlinerExtension>();
+	}
+}
+
 } // namespace Sequencer
 } // namespace UE
 

@@ -131,7 +131,7 @@ static FString GetMatchingParamName(EFlattenMaterialProperties InProperty, UMate
 	FString ParamName = "";
 	if (!GetMatchingParamName(InProperty, InBaseMaterial, ParamName))
 	{
-		UE_LOG(LogProxyMaterialUtilities, Fatal, TEXT("Invalid base material, should have been rejected by IsValidFlattenMaterial()"));
+		UE_LOGF(LogProxyMaterialUtilities, Fatal, "Invalid base material, should have been rejected by IsValidFlattenMaterial()");
 	}
 	return ParamName;
 }
@@ -204,7 +204,7 @@ bool FMaterialUtilities::IsValidFlattenMaterial(const UMaterialInterface* InBase
 				}
 			}
 
-			UE_LOG(LogProxyMaterialUtilities, Warning, TEXT("Material %s is missing required Material Parameters %s"), *InBaseMaterial->GetName(), *MissingNamesString);
+			UE_LOGF(LogProxyMaterialUtilities, Warning, "Material %ls is missing required Material Parameters %ls", *InBaseMaterial->GetName(), *MissingNamesString);
 
 			return false;
 		}

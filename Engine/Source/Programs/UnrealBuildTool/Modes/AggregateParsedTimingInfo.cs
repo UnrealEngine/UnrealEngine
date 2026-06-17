@@ -18,21 +18,23 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Aggregates parsed Visual C++ timing information files together into one monolithic breakdown file.
 	/// </summary>
-	[ToolMode("AggregateParsedTimingInfo", ToolModeOptions.None)]
-	class AggregateParsedTimingInfo : ToolMode
+	internal sealed class AggregateParsedTimingInfo : IToolMode<AggregateParsedTimingInfo>
 	{
-		private TimingData? FileTimingData;
-		private ConcurrentDictionary<string, int> DecompressedFileSizes = new ConcurrentDictionary<string, int>();
-		private ConcurrentDictionary<string, byte[]> CompressedFiles = new ConcurrentDictionary<string, byte[]>();
-		private ConcurrentBag<TimingData> AggregateIncludes = new ConcurrentBag<TimingData>();
-		private ConcurrentBag<TimingData> AggregateClasses = new ConcurrentBag<TimingData>();
-		private ConcurrentBag<TimingData> AggregateFunctions = new ConcurrentBag<TimingData>();
-		private object AddFileLock = new object();
+		public static string Name => "AggregateParsedTimingInfo";
+		public static ToolModeOptions Options => ToolModeOptions.None;
 
-		public override Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		private TimingData? FileTimingData;
+		private readonly ConcurrentDictionary<string, int> DecompressedFileSizes = new ConcurrentDictionary<string, int>();
+		private readonly ConcurrentDictionary<string, byte[]> CompressedFiles = new ConcurrentDictionary<string, byte[]>();
+		private readonly ConcurrentBag<TimingData> AggregateIncludes = new ConcurrentBag<TimingData>();
+		private readonly ConcurrentBag<TimingData> AggregateClasses = new ConcurrentBag<TimingData>();
+		private readonly ConcurrentBag<TimingData> AggregateFunctions = new ConcurrentBag<TimingData>();
+		private readonly Lock AddFileLock = new();
+
+		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			FileReference ManifestFile = Arguments.GetFileReference("-ManifestFile=");
-			string[] ParsedFileNames = FileReference.ReadAllLines(ManifestFile);
+			string[] ParsedFileNames = await FileReference.ReadAllLinesAsync(ManifestFile);
 
 			// Load all the file timing data and summarize them for the aggregate.
 			FileTimingData = new TimingData("Files", TimingDataType.Summary);
@@ -84,13 +86,13 @@ namespace UnrealBuildTool
 					CompileTimes.Add(JsonWriter.EscapeString(TimingData.Key), TimingData.Value.InclusiveDuration);
 				}
 				string JsonCompileTimes = JsonSerializer.Serialize(CompileTimes);
-				FileReference.WriteAllText(CompileTimingFile, JsonCompileTimes);
+				await FileReference.WriteAllTextAsync(CompileTimingFile, JsonCompileTimes);
 			}
 
-			return Task.FromResult(0);
+			return 0;
 		}
 
-		private void GroupTimingDataOnName(TimingData AggregateData, string TimingName, IEnumerable<TimingData> UngroupedData)
+		private static void GroupTimingDataOnName(TimingData AggregateData, string TimingName, IEnumerable<TimingData> UngroupedData)
 		{
 			string GroupName = TimingName;
 			TimingData GroupedTimingData = new TimingData(GroupName, TimingDataType.Summary);
@@ -181,9 +183,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private int HeaderFilesFound = 0;
-		private object CounterLock = new object();
-		private void FlattenIncludes(Dictionary<string, TimingData> Includes, IEnumerable<TimingData> IncludeData)
+		private static void FlattenIncludes(Dictionary<string, TimingData> Includes, IEnumerable<TimingData> IncludeData)
 		{
 			foreach (TimingData Include in IncludeData)
 			{
@@ -195,14 +195,6 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					if (Include.Name.EndsWith(".h"))
-					{
-						lock (CounterLock)
-						{
-							HeaderFilesFound += 1;
-						}
-					}
-
 					Includes.Add(Include.Name, new TimingData(Include.Name, TimingDataType.Include) { ExclusiveDuration = Include.ExclusiveDuration });
 				}
 
@@ -210,7 +202,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private IEnumerable<TimingData> GroupChildren(IEnumerable<TimingData> Children, TimingDataType Type)
+		private static IEnumerable<TimingData> GroupChildren(IEnumerable<TimingData> Children, TimingDataType Type)
 		{
 			List<TimingData> GroupedChildren = new List<TimingData>();
 			Dictionary<string, List<TimingData>> ChildGroups = new Dictionary<string, List<TimingData>>();
@@ -231,7 +223,7 @@ namespace UnrealBuildTool
 					{
 						TemplateParamSig.Add("...");
 					}
-					string GroupName = Child.Name.Replace(Match.Groups["Template"].Value, String.Format("<{0}>", String.Join(", ", TemplateParamSig)));
+					string GroupName = Child.Name.Replace(Match.Groups["Template"].Value, String.Format("<{0}>", String.Join(", ", TemplateParamSig)), StringComparison.Ordinal);
 
 					// See if we have a group for this template already. If not, add it.
 					if (!ChildGroups.ContainsKey(GroupName))

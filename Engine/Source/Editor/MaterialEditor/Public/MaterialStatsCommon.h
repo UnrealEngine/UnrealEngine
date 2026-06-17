@@ -13,7 +13,7 @@ class FMaterialResourceStats : public FMaterialResource
 {
 public:
 	FMaterialResourceStats() {}
-	virtual ~FMaterialResourceStats() {}
+	virtual ~FMaterialResourceStats() = default;
 
 	FORCEINLINE UMaterial* GetMaterial()
 	{
@@ -56,7 +56,8 @@ enum class ERepresentativeShader
 	DynamicallyLitObject,
 	RuntimeVirtualTextureOutput,
 	UIDefaultFragmentShader,
-	LastFragmentShader = UIDefaultFragmentShader,
+	UIDynamicFragmentShader,
+	LastFragmentShader = UIDynamicFragmentShader,
 
 	FirstVertexShader,
 	StaticMesh = FirstVertexShader,

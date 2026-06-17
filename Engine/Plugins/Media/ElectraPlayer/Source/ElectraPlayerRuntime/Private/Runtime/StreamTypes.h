@@ -8,6 +8,7 @@
 #include "MediaVideoDecoderOutput.h"
 #include "MediaURLType.h"
 #include "Utilities/BCP47-Helpers.h"
+#include "CodecTypeFormat.h"
 
 namespace Electra
 {
@@ -63,6 +64,9 @@ namespace Electra
 		{
 			Clear();
 		}
+		explicit FStreamCodecInformation(const FCodecTypeFormat& InFromCodecTypeFormat);
+		FCodecTypeFormat ToCodecTypeFormat() const;
+
 		enum class ECodec
 		{
 			// --- Unknown ---
@@ -126,6 +130,8 @@ namespace Electra
 		}
 
 		FString GetCodecName() const;
+
+		void UpdateFromExtraBoxes();
 
 		bool IsVideoCodec() const
 		{
@@ -709,6 +715,8 @@ namespace Electra
 	{
 		static const FName DecoderConfigurationRecord(TEXT("dcr"));
 		static const FName VPccBox(TEXT("vpcC_box"));
+		static const FName AV1cBox(TEXT("av1C_box"));
+		static const FName ColrBox(TEXT("colr_box"));
 		static const FName DOpsBox(TEXT("dOps_box"));
 		static const FName ChanBox(TEXT("chan_box"));
 		static const FName SamplesPerBlock(TEXT("samples_per_block"));
@@ -752,6 +760,7 @@ namespace Electra
 		FString ID;
 		FString Kind;
 		FString Label;
+		TOptional<FTimespan> Duration;
 
 		TArray<FStreamMetadata> StreamDetails;
 		FStreamCodecInformation HighestBandwidthCodec;

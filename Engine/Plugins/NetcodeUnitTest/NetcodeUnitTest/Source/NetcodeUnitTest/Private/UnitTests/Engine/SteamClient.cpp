@@ -109,7 +109,7 @@ void USteamClient::NotifyProcessLog(TWeakPtr<FUnitTestProcess> InProcess, const 
 				ServerSteamAddress = FString::Printf(TEXT("%llu"),
 														FCString::Atoi64(*CurLine.Mid(AddrIdx + FCString::Strlen(ServerAddrLog))));
 
-				UE_LOG(LogUnitTest, Log, TEXT("Parsed server Steam address: %s"), *ServerSteamAddress);
+				UE_LOGF(LogUnitTest, Log, "Parsed server Steam address: %ls", *ServerSteamAddress);
 
 				if (bPendingConnect)
 				{

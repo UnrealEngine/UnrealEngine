@@ -532,7 +532,7 @@ static bool CheckConflictWithSourceMpc(FName ParameterName, const TCHAR* Functio
 
 			if (!LogWrittenOnce)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Skipping attempt to %s for parameter %s of %s because it is driven by MPC %s"),
+				UE_LOGF(LogNiagara, Warning, "Skipping attempt to %ls for parameter %ls of %ls because it is driven by MPC %ls",
 					*ParameterName.ToString(), FunctionCall, *Collection->GetFullName(), *Collection->GetSourceCollection()->GetFullName());
 
 				LogWrittenOnce = true;
@@ -904,7 +904,7 @@ void UNiagaraParameterCollection::MakeNamespaceNameUnique()
 				NameIndex++;
 			}
 
-			UE_LOG(LogNiagara, Warning, TEXT("Parameter collection namespace conflict found. \"%s\" is already in use!"), *Namespace.ToString());
+			UE_LOGF(LogNiagara, Warning, "Parameter collection namespace conflict found. \"%ls\" is already in use!", *Namespace.ToString());
 			Namespace = UniqueName;
 		}
 		BuildFullNamespace();

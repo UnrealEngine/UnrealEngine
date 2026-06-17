@@ -21,7 +21,6 @@
 #include "HAL/ThreadManager.h"
 #include "Containers/ResourceArray.h"
 #include "Serialization/MemoryReader.h"
-#include "EngineGlobals.h"
 #include "StaticBoundShaderState.h"
 
 // Dependencies.
@@ -187,7 +186,7 @@ public:
 
 private:
 	// Calls OutputGpuCrashReport, and also forces a quit.
-	void TerminateOnGPUCrash();
+	void TerminateOnGPUCrash(TOptional<HRESULT> D3DResult);
 
 	/** Texture pool size */
 	int64 RequestedTexturePoolSize;
@@ -234,8 +233,12 @@ private:
 
 	FCriticalSection ObjectsToDeleteCS;
 	TArray<FD3D12DeferredDeleteObject> ObjectsToDelete;
-
+	
 	virtual void UpdateMemoryStats();
+
+#if WITH_NVAPI_RAYTRACING_VALIDATION
+	void FlushRaytracingValidationMessages();
+#endif
 
 public:
 	template <typename ...Args>
@@ -253,7 +256,7 @@ public:
 	void ProcessInterruptQueueUntil(FGraphEvent* GraphEvent);
 
 	// Called when the GPU has crashed. This function will not return.
-	void ProcessInterruptQueueOnGPUCrash();
+	void ProcessInterruptQueueOnGPUCrash(HRESULT D3DResult);
 
 	struct FD3D12TimingArray : public TArray<TUniquePtr<FD3D12Timing>, TInlineAllocator<GD3D12MaxNumQueues>>
 	{
@@ -277,7 +280,7 @@ public:
 	void ForEachQueue(TFunctionRef<void(FD3D12Queue&)> Callback);
 
 	/** Initialization constructor. */
-	FD3D12DynamicRHI(const TArray<TSharedPtr<FD3D12Adapter>>& ChosenAdaptersIn, bool bInPixEventEnabled);
+	FD3D12DynamicRHI(TSharedPtr<FD3D12Adapter>& InChosenAdapter, bool bInPixEventEnabled);
 
 	/** Destructor */
 	virtual ~FD3D12DynamicRHI();
@@ -307,16 +310,17 @@ public:
 		return Object ? static_cast<TReturnType*>(Object->GetLinkedObject(GPUIndex)) : nullptr;
 	}
 
+	template<typename TRHIType, typename TReturnType = typename TD3D12ResourceTraits<TRHIType>::TConcreteType>
+	static FORCEINLINE_DEBUGGABLE const TReturnType* ResourceCast(const TRHIType* Resource, uint32 GPUIndex)
+	{
+		const TReturnType* Object = ResourceCast<const TRHIType, const TReturnType>(Resource);
+		return Object ? static_cast<const TReturnType*>(Object->GetLinkedObject(GPUIndex)) : nullptr;
+	}
+
 	virtual bool QueueSupportsTileMapping(ED3D12QueueType /*InQueueType*/) { return true; }
 
 	virtual FD3D12CommandContext* CreateCommandContext(FD3D12Device* InParent, ED3D12QueueType InQueueType, bool InIsDefaultContext);
 	virtual void CreateCommandQueue(FD3D12Device* Device, const D3D12_COMMAND_QUEUE_DESC& Desc, TRefCountPtr<ID3D12CommandQueue>& OutCommandQueue);
-
-	virtual bool GetHardwareGPUFrameTime(double& OutGPUFrameTime) const
-	{
-		OutGPUFrameTime = 0.0;
-		return false;
-	}
 
 	virtual void RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmdList) final override;
 	virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) final override;
@@ -326,13 +330,13 @@ public:
 	virtual FDepthStencilStateRHIRef RHICreateDepthStencilState(const FDepthStencilStateInitializerRHI& Initializer) final override;
 	virtual FBlendStateRHIRef RHICreateBlendState(const FBlendStateInitializerRHI& Initializer) final override;
 	virtual FVertexDeclarationRHIRef RHICreateVertexDeclaration(const FVertexDeclarationElementList& Elements) final override;
-	virtual FPixelShaderRHIRef RHICreatePixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash) final override;
-	virtual FVertexShaderRHIRef RHICreateVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash) final override;
-	virtual FMeshShaderRHIRef RHICreateMeshShader(TArrayView<const uint8> Code, const FSHAHash& Hash) final override;
-	virtual FAmplificationShaderRHIRef RHICreateAmplificationShader(TArrayView<const uint8> Code, const FSHAHash& Hash) final override;
-	virtual FGeometryShaderRHIRef RHICreateGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash) final override;
-	virtual FComputeShaderRHIRef RHICreateComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash) override;
-	virtual FWorkGraphShaderRHIRef RHICreateWorkGraphShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency) override;
+	virtual FPixelShaderRHIRef RHICreatePixelShader(const FRHICreateShaderDesc& CreateShaderDesc) final override;
+	virtual FVertexShaderRHIRef RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc) final override;
+	virtual FMeshShaderRHIRef RHICreateMeshShader(const FRHICreateShaderDesc& CreateShaderDesc) final override;
+	virtual FAmplificationShaderRHIRef RHICreateAmplificationShader(const FRHICreateShaderDesc& CreateShaderDesc) final override;
+	virtual FGeometryShaderRHIRef RHICreateGeometryShader(const FRHICreateShaderDesc& CreateShaderDesc) final override;
+	virtual FComputeShaderRHIRef RHICreateComputeShader(const FRHICreateShaderDesc& CreateShaderDesc) override;
+	virtual FWorkGraphShaderRHIRef RHICreateWorkGraphShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency) override;
 	virtual FGPUFenceRHIRef RHICreateGPUFence(const FName& Name) final override;
 	virtual FStagingBufferRHIRef RHICreateStagingBuffer() final override;
 	virtual void* RHILockStagingBuffer(FRHIStagingBuffer* StagingBuffer, FRHIGPUFence* Fence, uint32 Offset, uint32 SizeRHI) final override;
@@ -349,6 +353,8 @@ public:
 	[[nodiscard]] virtual FRHIBufferInitializer RHICreateBufferInitializer(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& CreateDesc) override;
 
 	virtual void RHIReplaceResources(FRHICommandListBase& RHICmdList, TArray<FRHIResourceReplaceInfo>&& ReplaceInfos) final override;
+	virtual void RHIWriteResourceGPUAddresses(FRHICommandListBase& RHICmdList, uint32 GPUIndex, TConstArrayView<FRHIResource*> Resources, uint64* AddressesPtr) final override;
+
 	virtual void* RHILockBuffer(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer, uint32 Offset, uint32 Size, EResourceLockMode LockMode) final override;
 	virtual void* RHILockBufferMGPU(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer, uint32 GPUIndex, uint32 Offset, uint32 Size, EResourceLockMode LockMode) final override;
 	virtual void RHIUnlockBuffer(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer) final override;
@@ -366,7 +372,8 @@ public:
 	[[nodiscard]] virtual FRHITextureInitializer RHICreateTextureInitializer(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc) override;
 
 	virtual uint32 RHIComputeMemorySize(FRHITexture* TextureRHI) final override;
-	virtual FTextureRHIRef RHIAsyncReallocateTexture2D(FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus) override;
+
+	virtual void RHIGetMemoryStats(FRHIMemoryStats& OutStats) final override;
 
 	virtual FRHILockTextureResult RHILockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) final override;
 	virtual void                  RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) final override;
@@ -393,34 +400,31 @@ public:
 	virtual bool RHIGetRenderQueryResult(FRHIRenderQuery* RenderQuery, uint64& OutResult, bool bWait, uint32 GPUIndex = INDEX_NONE) final override;
 	virtual uint32 RHIGetViewportNextPresentGPUIndex(FRHIViewport* Viewport) final override;
 	virtual FTextureRHIRef RHIGetViewportBackBuffer(FRHIViewport* Viewport) final override;
-#if D3D12RHI_SUPPORTS_UAV_BACKBUFFER
-	virtual FUnorderedAccessViewRHIRef RHIGetViewportBackBufferUAV(FRHIViewport* Viewport) final override;
-#endif
+#if D3D12RHI_SUPPORTS_ALIASED_RHI_RESOURCES
 	virtual void RHIAliasTextureResources(FTextureRHIRef& DestTexture, FTextureRHIRef& SrcTexture) final override;
 	virtual FTextureRHIRef RHICreateAliasedTexture(FTextureRHIRef& SourceTexture) final override;
+#endif
 	virtual void RHIGetDisplaysInformation(FDisplayInformationArray& OutDisplayInformation) final override;
 	virtual uint64 RHIComputeStatePrecachePSOHash(const FGraphicsPipelineStateInitializer& Initializer) final override;
 	virtual uint64 RHIComputePrecachePSOHash(const FGraphicsPipelineStateInitializer& Initializer) final override;
 	virtual bool RHIMatchPrecachePSOInitializers(const FGraphicsPipelineStateInitializer& LHS, const FGraphicsPipelineStateInitializer& RHS) final override;
-	virtual void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport, bool bPresent) final override;
-	virtual void RHIFlushResources() final override;
-	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat) final override;
-	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen) final override;
-	virtual void RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat) final override;
+	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) final override;
+	virtual void RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) final override;
+	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, const FRHIPresentArgs& PresentArgs) final override;
 #if PLATFORM_WINDOWS
 	virtual void RHIHandleDisplayChange() final override;
 #endif
 	virtual void RHITick(float DeltaTime) final override;
 	virtual void RHIBlockUntilGPUIdle() final override;
 	virtual bool RHIGetAvailableResolutions(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate) final override;
+	virtual bool RHIGetAvailableResolutionsForDisplay(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate, void* NativeMonitorHandle) final override;
 	virtual void RHIGetSupportedResolution(uint32& Width, uint32& Height) final override;
 	virtual void* RHIGetNativeDevice() final override;
 	virtual void* RHIGetNativeGraphicsQueue() final override;
 	virtual void* RHIGetNativeComputeQueue() final override;
-	virtual void* RHIGetNativeInstance() final override;
 	virtual class IRHICommandContext* RHIGetDefaultContext() final override;
-	virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask) final override;
-	virtual void RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output) final override;
+	virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline) final override;
+	virtual FRHIFinalizeContextsResult RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args) final override;
 	virtual void RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args) final override;
 	virtual void RHIProcessDeleteQueue() final override;
 
@@ -444,15 +448,20 @@ public:
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	virtual FRHIResourceCollectionRef RHICreateResourceCollection(FRHICommandListBase& RHICmdList, TConstArrayView<FRHIResourceCollectionMember> InMembers) override;
 	virtual void RHIUpdateResourceCollection(FRHICommandListBase& RHICmdList, FRHIResourceCollection* InResourceCollection, uint32 InStartIndex, TConstArrayView<FRHIResourceCollectionMember> InMemberUpdates) override;
+
+	virtual FDescriptorRangeRHIRef RHICreateDescriptorRange(FRHICommandListBase& RHICmdList, const FRHIDescriptorRangeDesc& Desc, TConstArrayView<FRHIDescriptorResource> InitialResources) override;
+	virtual void RHIUpdateDescriptorRange(FRHICommandListBase& RHICmdList, FRHIDescriptorRange* Range, uint32 StartIndex, TConstArrayView<FRHIDescriptorResource> Resources) override;
 #endif
 
 	// ID3D12DynamicRHI interface.
 	virtual TArray<FD3D12MinimalAdapterDesc> RHIGetAdapterDescs() const final override;
 	virtual bool RHIIsPixEnabled() const final override;
 	virtual ID3D12CommandQueue* RHIGetCommandQueue() const final override;
+	virtual ID3D12Device* RHIGetDevice_NoMGPU() const final override;
 	virtual ID3D12Device* RHIGetDevice(uint32 InIndex) const final override;
 	virtual uint32 RHIGetDeviceNodeMask(uint32 InIndex) const final override;
 	virtual ID3D12GraphicsCommandList* RHIGetGraphicsCommandList(FRHICommandListBase& ExecutingCmdList, uint32 InDeviceIndex) const final override;
+	virtual FRHIViewport* RHIGetSingletonViewport() const final override;
 	virtual DXGI_FORMAT RHIGetSwapChainFormat(EPixelFormat InFormat) const final override;
 	virtual FTextureRHIRef RHICreateTexture2DFromResource(EPixelFormat Format, ETextureCreateFlags TexCreateFlags, const FClearValueBinding& ClearValueBinding, ID3D12Resource* Resource) final override;
 	virtual FTextureRHIRef RHICreateTexture2DArrayFromResource(EPixelFormat Format, ETextureCreateFlags TexCreateFlags, const FClearValueBinding& ClearValueBinding, ID3D12Resource* Resource) final override;
@@ -469,15 +478,8 @@ public:
 	virtual void RHIFinishExternalComputeWork(FRHICommandListBase& ExecutingCmdList, uint32 InDeviceIndex, ID3D12GraphicsCommandList* InCommandList) final override;
 	virtual void RHITransitionResource(FRHICommandList& RHICmdList, FRHITexture* InTexture, D3D12_RESOURCE_STATES InState, uint32 InSubResource) final override;
 	virtual void RHISignalManualFence(FRHICommandList& RHICmdList, ID3D12Fence* Fence, uint64 Value) final override;
-	virtual void RHIWaitManualFence(FRHICommandList& RHICmdList, ID3D12Fence* Fence, uint64 Value) final override;
+	virtual void RHIWaitManualFence(FRHICommandList& RHICmdList, ID3D12Fence* Fence, uint64 Value, const TSharedPtr<std::atomic<bool>>& bHasSignalled) final override;
 	virtual void RHIVerifyResult(ID3D12Device* Device, HRESULT Result, const ANSICHAR* Code, const ANSICHAR* Filename, uint32 Line, FString Message = FString()) const final override;
-
-	//
-	// The Following functions are the _RenderThread version of the above functions. They allow the RHI to control the thread synchronization for greater efficiency.
-	// These will be un-commented as they are implemented.
-	//
-
-	virtual FTextureRHIRef AsyncReallocateTexture2D_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus);
 
 #if D3D12_RHI_RAYTRACING
 
@@ -489,7 +491,7 @@ public:
 
 	virtual FRayTracingGeometryRHIRef RHICreateRayTracingGeometry(FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& Initializer) final override;
 	virtual FRayTracingSceneRHIRef RHICreateRayTracingScene(FRayTracingSceneInitializer Initializer) final override;
-	virtual FRayTracingShaderRHIRef RHICreateRayTracingShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency) final override;
+	virtual FRayTracingShaderRHIRef RHICreateRayTracingShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency) final override;
 	virtual FRayTracingPipelineStateRHIRef RHICreateRayTracingPipelineState(const FRayTracingPipelineStateInitializer& Initializer) final override;
 
 	virtual FShaderBindingTableRHIRef RHICreateShaderBindingTable(FRHICommandListBase& RHICmdList, const FRayTracingShaderBindingTableInitializer& Initializer) final override;
@@ -533,10 +535,10 @@ public:
 	virtual bool HandleSpecialLock(FRHILockTextureResult& Result, FD3D12Texture* InTexture, const FRHILockTextureArgs& Arguments) { return false; }
 	virtual bool HandleSpecialUnlock(FRHICommandListBase& RHICmdList, FD3D12Texture* InTexture, const FRHILockTextureArgs& Arguments) { return false; }
 
-	FD3D12Adapter& GetAdapter(uint32_t Index = 0) { return *ChosenAdapters[Index]; }
-	const FD3D12Adapter& GetAdapter(uint32_t Index = 0) const { return *ChosenAdapters[Index]; }
+	FD3D12Adapter& GetAdapter() { return *ChosenAdapter; }
+	const FD3D12Adapter& GetAdapter() const { return *ChosenAdapter; }
 
-	uint32 GetNumAdapters() const { return ChosenAdapters.Num(); }
+	bool HasAdapter() const { return ChosenAdapter.IsValid(); }
 
 	bool IsPixEventEnabled() const { return bPixEventEnabled; }
 
@@ -551,7 +553,9 @@ public:
 
 protected:
 
-	TArray<TSharedPtr<FD3D12Adapter>> ChosenAdapters;
+	TSharedPtr<FD3D12Adapter> ChosenAdapter;
+	
+	FRHIMemoryStats MemoryStats;
 
 #if D3D12RHI_SUPPORTS_WIN_PIX
 	void* WinPixGpuCapturerHandle = nullptr;
@@ -571,7 +575,13 @@ protected:
 	AGSContext* AmdAgsContext;
 	uint32 AmdSupportedExtensionFlags;
 
+	bool bNvAPIInitialized = false;
+
 	INTCExtensionContext* IntelExtensionContext = nullptr;
+
+#if WITH_NVAPI_RAYTRACING_VALIDATION
+	void* RayTracingValidationCallbackHandle = nullptr;
+#endif
 
 	// See r.PSOPrecache.D3D12.DriverCacheAware. The CVar is cached
 	// to prevent hotfixes or config dynamic layers from altering the
@@ -584,6 +594,7 @@ protected:
 
 #if PLATFORM_WINDOWS
 	TRefCountPtr<IDXGIFactory2> DXGIFactoryForDisplayList;
+	TRefCountPtr<IDXGIFactory2> DXGIFactoryForResolutions;
 #endif
 
 public:
@@ -597,6 +608,7 @@ public:
 		FD3D12Texture* Texture{};
 		ED3D12Access CreateD3D12Access{};
 		ED3D12Access DesiredD3D12Access{};
+		bool bNeedsDiscard{};
 	};
 
 	// Per-platform D3D12Texture creation.
@@ -638,7 +650,9 @@ public:
 protected:
 
 	FD3D12Texture* CreateTextureFromResource(bool bTextureArray, bool bCubeTexture, EPixelFormat Format, ETextureCreateFlags TexCreateFlags, const FClearValueBinding& ClearValueBinding, ID3D12Resource* Resource);
+#if D3D12RHI_SUPPORTS_ALIASED_RHI_RESOURCES
 	FD3D12Texture* CreateAliasedD3D12Texture2D(FD3D12Texture* SourceTexture);
+#endif
 
 	/**
 	 * Gets the best supported MSAA settings from the provided MSAA count to check against.
@@ -674,6 +688,10 @@ protected:
 	FDisplayInformationArray DisplayList;
 
 	void ProcessDeferredDeletionQueue_Platform();
+
+#if PLATFORM_WINDOWS
+	void InitializeDeviceAgnosticVendorAPI();
+#endif
 };
 
 ENUM_CLASS_FLAGS(FD3D12DynamicRHI::EQueueStatus);
@@ -687,9 +705,7 @@ public:
 	{
 	}
 
-	~FD3D12DynamicRHIModule()
-	{
-	}
+	~FD3D12DynamicRHIModule() = default;
 
 	// IModuleInterface
 	virtual bool SupportsDynamicReloading() override { return false; }
@@ -708,7 +724,7 @@ private:
 	void* WinPixGpuCapturerHandle = nullptr;
 #endif
 
-	TArray<TSharedPtr<FD3D12Adapter>> ChosenAdapters;
+	TSharedPtr<FD3D12Adapter> ChosenAdapter;
 
 	// set MaxSupportedFeatureLevel and ChosenAdapter
 	void FindAdapter();

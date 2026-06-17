@@ -787,34 +787,51 @@ FPyWrapperTypeReinstancer& FPyWrapperTypeReinstancer::Get()
 
 void FPyWrapperTypeReinstancer::AddPendingClass(UPythonGeneratedClass* OldClass, UPythonGeneratedClass* NewClass)
 {
-	ClassesToReinstance.Emplace(MakeTuple(OldClass, NewClass));
+	ClassesToReinstance.Emplace(OldClass, NewClass);
 }
 
 void FPyWrapperTypeReinstancer::AddPendingStruct(UPythonGeneratedStruct* OldStruct, UPythonGeneratedStruct* NewStruct)
 {
-	StructsToReinstance.Emplace(MakeTuple(OldStruct, NewStruct));
+	StructsToReinstance.Emplace(OldStruct, NewStruct);
 }
 
 void FPyWrapperTypeReinstancer::ProcessPending()
 {
 	if (ClassesToReinstance.Num() > 0 || StructsToReinstance.Num() > 0)
 	{
-		TUniquePtr<FReload> Reload(new FReload(EActiveReloadType::Reinstancing, TEXT(""), *GLog));
+		TUniquePtr<FReload> Reload = MakeUnique<FReload>(EActiveReloadType::Reinstancing, TEXT(""), *GLog);
 
-		for (const auto& ClassToReinstancePair : ClassesToReinstance)
+		for (const TTuple<TObjectPtr<UPythonGeneratedClass>, TObjectPtr<UPythonGeneratedClass>>& ClassToReinstancePair : ClassesToReinstance)
 		{
 			if (ClassToReinstancePair.Key && ClassToReinstancePair.Value)
 			{
-				if (!ClassToReinstancePair.Value->HasAnyClassFlags(CLASS_NewerVersionExists))
+				// Resolve any CLASS_NewerVersionExists chains, so that any older classes all get reinstanced onto the most recent class
+				UPythonGeneratedClass* NewClass = ClassToReinstancePair.Value;
+				while (NewClass && NewClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+				{
+					// We expect to find the replacement for NewClass in ClassesToReinstance, since 
+					// that's the only way it should have been marked as CLASS_NewerVersionExists
+					NewClass = ClassesToReinstance.FindRef(NewClass);
+					ensureAlways(NewClass);
+				}
+
+				if (NewClass)
 				{
 					// Assume the classes have changed
-					Reload->NotifyChange(ClassToReinstancePair.Value, ClassToReinstancePair.Key);
+					Reload->NotifyChange(NewClass, ClassToReinstancePair.Key);
+				}
+				else
+				{
+					// We failed to resolve the new class; old class won't be purged via Reinstance(),
+					// but its property links must still be cleared so that DestroyNonNativeProperties
+					// on its CDO doesn't walk FFields that may be freed by the base class FinishDestroy
+					ClassToReinstancePair.Key->DestroyChildPropertiesAndResetPropertyLinks();
 				}
 			}
 		}
 
 		// This doesn't do anything ATM
-		for (const auto& StructToReinstancePair : StructsToReinstance)
+		for (const TTuple<TObjectPtr<UPythonGeneratedStruct>, TObjectPtr<UPythonGeneratedStruct>>& StructToReinstancePair : StructsToReinstance)
 		{
 			if (StructToReinstancePair.Key && StructToReinstancePair.Value)
 			{
@@ -828,23 +845,25 @@ void FPyWrapperTypeReinstancer::ProcessPending()
 		ClassesToReinstance.Reset();
 		StructsToReinstance.Reset();
 
-		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		// Skip the GC in case we're actively loading to avoid a full flush especially during engine startup.
+		// The next GC will take care of the cleanup.
+		if (!IsAsyncLoading())
+		{
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		}
 	}
+}
+
+void FPyWrapperTypeReinstancer::Shutdown()
+{
+	ClassesToReinstance.Empty();
+	StructsToReinstance.Empty();
 }
 
 void FPyWrapperTypeReinstancer::AddReferencedObjects(FReferenceCollector& InCollector)
 {
-	for (auto& ClassToReinstancePair : ClassesToReinstance)
-	{
-		InCollector.AddReferencedObject(ClassToReinstancePair.Key);
-		InCollector.AddReferencedObject(ClassToReinstancePair.Value);
-	}
-
-	for (auto& StructToReinstancePair : StructsToReinstance)
-	{
-		InCollector.AddReferencedObject(StructToReinstancePair.Key);
-		InCollector.AddReferencedObject(StructToReinstancePair.Value);
-	}
+	InCollector.AddReferencedObjects(ClassesToReinstance);
+	InCollector.AddReferencedObjects(StructsToReinstance);
 }
 
 FString FPyWrapperTypeReinstancer::GetReferencerName() const
@@ -857,7 +876,7 @@ FPyWrapperTypeRegistry::FPyWrapperTypeRegistry()
 	: bCanRegisterInlineStructFactories(true)
 {
 	// When everything is loaded, warn the user if there are still unresolved Make/Break functions.
-	FCoreDelegates::OnPostEngineInit.AddLambda([this]()
+	FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
 	{
 		UnresolvedMakeFuncs.ForEach([](const TPair<FString, TSharedPtr<FPyWrapperStructMetaData>>& UnresolvedMakePair)
 		{
@@ -1048,7 +1067,7 @@ void FPyWrapperTypeRegistry::GenerateWrappedTypes(bool bAllowMultithreadedGenera
 
 	NotifyModulesDirtied(DirtyModules);
 
-	UE_LOG(LogPython, Verbose, TEXT("Took %f seconds to generate and initialize Python wrapped types for the initial load."), GenerateDuration);
+	UE_LOGF(LogPython, Verbose, "Took %f seconds to generate and initialize Python wrapped types for the initial load.", GenerateDuration);
 }
 
 void FPyWrapperTypeRegistry::GenerateWrappedTypesForModule(const FName ModuleName)
@@ -1115,7 +1134,7 @@ void FPyWrapperTypeRegistry::GenerateWrappedTypesForModule(const FName ModuleNam
 
 	NotifyModulesDirtied(DirtyModules);
 
-	UE_LOG(LogPython, Verbose, TEXT("Took %f seconds to generate and initialize Python wrapped types for '%s'."), GenerateDuration, *ModuleName.ToString());
+	UE_LOGF(LogPython, Verbose, "Took %f seconds to generate and initialize Python wrapped types for '%ls'.", GenerateDuration, *ModuleName.ToString());
 }
 
 void FPyWrapperTypeRegistry::OrphanWrappedTypesForModule(const FName ModuleName)
@@ -2951,7 +2970,7 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes)
 
-	UE_LOG(LogPython, Display, TEXT("Generating Python API stub file..."));
+	UE_LOGF(LogPython, Display, "Generating Python API stub file...");
 
 	// Suspend the hang and hitch heartbeats, as this is a long running task.
 	FSlowHeartBeatScope SuspendHeartBeat;
@@ -3081,7 +3100,7 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 
 		if (PyGenUtil::IsTypeHintingEnabled())
 		{
-			PythonScript.WriteLine(TEXT("from typing import Any, Callable, Dict, ItemsView, Iterable, Iterator, KeysView, List, Mapping, MutableMapping, MutableSequence, MutableSet, Optional, Set, Tuple, Type, TypeVar, Union, ValuesView"));
+			PythonScript.WriteLine(TEXT("from typing import Any, Callable, Dict, ItemsView, Iterable, Iterator, KeysView, List, Mapping, MutableMapping, MutableSequence, MutableSet, Optional, Set, Sequence, Tuple, Type, TypeVar, Union, ValuesView"));
 			PythonScript.WriteLine(TEXT("_T = TypeVar('_T')"));                 // For casting operations.
 			PythonScript.WriteLine(TEXT("_ElemType = TypeVar('_ElemType')"));   // For Array, FixedArray, Set classes along with casting operations.
 			PythonScript.WriteLine(TEXT("_KeyType = TypeVar('_KeyType')"));     // For Mapping[KV, KT] used by Map class.
@@ -3096,7 +3115,7 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 	TSet<FSoftObjectPath> GeneratedTypesToSkip;
 
 	// Process native glue code (types)
-	UE_LOG(LogPython, Display, TEXT("  ...generating Python API: glue code (types)"));
+	UE_LOGF(LogPython, Display, "  ...generating Python API: glue code (types)");
 	PythonScript.WriteLine(TEXT("##### Glue Code #####"));
 	PythonScript.WriteNewLine();
 
@@ -3129,7 +3148,7 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 	{
 		if (OnlineDocsSection.IsValid())
 		{
-			UE_LOG(LogPython, Display, TEXT("  ...generating Python API: %s"), *OnlineDocsSection->GetName());
+			UE_LOGF(LogPython, Display, "  ...generating Python API: %ls", *OnlineDocsSection->GetName());
 			PythonScript.WriteLine(FString::Printf(TEXT("##### %s #####"), *OnlineDocsSection->GetName()));
 			PythonScript.WriteNewLine();
 		}
@@ -3251,7 +3270,7 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 	ProcessWrappedDataArray(PythonWrappedClasses, OnlineDocsClassTypesSection);
 
 	// Process native glue code (methods)
-	UE_LOG(LogPython, Display, TEXT("  ...generating Python API: glue code (methods)"));
+	UE_LOGF(LogPython, Display, "  ...generating Python API: glue code (methods)");
 	PythonScript.WriteLine(TEXT("##### Glue Code #####"));
 	PythonScript.WriteNewLine();
 
@@ -3276,7 +3295,7 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 	}
 
 	// Append any additional Python code now that all the reflected API has been exported
-	UE_LOG(LogPython, Display, TEXT("  ...generating Python API: additional code"));
+	UE_LOGF(LogPython, Display, "  ...generating Python API: additional code");
 	PythonScript.WriteLine(TEXT("##### Additional Code #####"));
 	PythonScript.WriteNewLine();
 
@@ -3287,13 +3306,32 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 
 	const FString PythonSourceFilename = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir()) / TEXT("PythonStub") / TEXT("unreal.py");
 	PythonScript.SaveFile(*PythonSourceFilename);
-	UE_LOG(LogPython, Display, TEXT("  ...generated: %s"), *PythonSourceFilename);
+	UE_LOGF(LogPython, Display, "  ...generated: %ls", *PythonSourceFilename);
 
 	if (OnlineDocsWriter.IsValid())
 	{
 		// Generate Sphinx files used to generate static HTML for Python API docs.
 		OnlineDocsWriter->GenerateFiles(PythonSourceFilename);
 	}
+}
+
+void FPyWrapperTypeRegistry::Shutdown()
+{
+	PythonWrappedTypeNameToUnrealTypeName.Empty();
+	PythonWrappedClasses.Empty();
+	PythonWrappedStructs.Empty();
+	PythonWrappedEnums.Empty();
+	PythonWrappedDelegates.Empty();
+	GeneratedWrappedTypes.Empty();
+	GeneratedWrappedTypesForModule.Empty();
+	UnresolvedMakeFuncs.Empty();
+	UnresolvedBreakFuncs.Empty();
+	OrphanedWrappedTypes.Empty();
+	NativePythonModules.Empty();
+	OnModuleDirtiedDelegate.Clear();
+	InlineStructFactories.Empty();
+
+	bCanRegisterInlineStructFactories.store(true);
 }
 
 void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedType(PyTypeObject* PyType, const PyGenUtil::FGeneratedWrappedType* GeneratedTypeData, FPyFileWriter& OutPythonScript, FPyOnlineDocsSection* OutOnlineDocsSection)
@@ -3332,10 +3370,15 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedType(PyTypeObject* PyType
 			: PyGenUtil::EPythonizeFlags::WithTypeHinting | PyGenUtil::EPythonizeFlags::WithOptionalType) // For type checker.
 		: PyGenUtil::EPythonizeFlags::DefaultConstructStructs | PyGenUtil::EPythonizeFlags::DefaultConstructDateTime | PyGenUtil::EPythonizeFlags::UseStrictTyping; // hinting is off.
 
-	if (PyGenUtil::IsTypeHintingEnabled() &&  (PyTypeName == TEXT("Array") || PyTypeName == TEXT("FixedArray")))
+	if (PyGenUtil::IsTypeHintingEnabled() &&  PyTypeName == TEXT("Array"))
 	{
 		// Implies that _ElemType = TypeVar('_ElemType') is already written to the file.
 		OutPythonScript.WriteLine(FString::Printf(TEXT("class %s(%s, MutableSequence[_ElemType]):"), *PyTypeName, UTF8_TO_TCHAR(PyType->tp_base->tp_name)));
+	}
+	else if (PyGenUtil::IsTypeHintingEnabled() && PyTypeName == TEXT("FixedArray"))
+	{
+		// Implies that _ElemType = TypeVar('_ElemType') is already written to the file.
+		OutPythonScript.WriteLine(FString::Printf(TEXT("class %s(%s, Sequence[_ElemType]):"), *PyTypeName, UTF8_TO_TCHAR(PyType->tp_base->tp_name)));
 	}
 	else if (PyGenUtil::IsTypeHintingEnabled() && PyTypeName == TEXT("Set"))
 	{
@@ -3776,6 +3819,11 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedType(PyTypeObject* PyType
 
 				ExportNoBodyMethod(TEXT("def __setitem__(self, index: int, value: _ElemType) -> None:"));
 				ExportNoBodyMethod(TEXT("def __getitem__(self, index: int) -> _ElemType:"));
+				ExportNoBodyMethod(TEXT("def __len__(self) -> int:"));
+				if (PyType == &PyWrapperArrayType)
+				{
+					ExportNoBodyMethod(TEXT("def __delitem__(self, key: Union[int, slice, Any]) -> None:"));
+				}
 			}
 			else if (PyType == &PyWrapperSetType)
 			{
@@ -3783,6 +3831,10 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedType(PyTypeObject* PyType
 				ExportNoBodyMethod(TEXT("def __init__(self, type: type) -> None:"));
 				bWriteDefaultInit = false;
 				bHasExportedClassData = true;
+
+				ExportNoBodyMethod(TEXT("def __len__(self) -> int:"));
+				ExportNoBodyMethod(TEXT("def __contains__(self, x: object) -> bool:"));
+				ExportNoBodyMethod(TEXT("def __iter__(self) -> Iterator[Any]:"));
 			}
 			else if (PyType == &PyWrapperMapType)
 			{
@@ -3792,6 +3844,9 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedType(PyTypeObject* PyType
 
 				ExportNoBodyMethod(TEXT("def __setitem__(self, key: _KeyType, value: _ValueType) -> None:"));
 				ExportNoBodyMethod(TEXT("def __getitem__(self, key: _KeyType) -> _ValueType:"));
+				ExportNoBodyMethod(TEXT("def __len__(self) -> int:"));
+				ExportNoBodyMethod(TEXT("def __iter__(self) -> Iterator[Any]:"));
+				ExportNoBodyMethod(TEXT("def __delitem__(self, key: Union[int, slice, Any]) -> None:"));
 			}
 			else if (PyType == &PyWrapperNameType)
 			{
@@ -4122,6 +4177,23 @@ void FPyWrapperTypeRegistry::UnregisterPythonTypeName(const FString& InPythonTyp
 			return ExistingUnrealTypeName == InUnrealTypeName;
 		}
 	);
+}
+
+void ShutdownPyWrappers()
+{
+	FPyWrapperObjectFactory::Get().Shutdown();
+	FPyWrapperStructFactory::Get().Shutdown();
+	FPyWrapperDelegateFactory::Get().Shutdown();
+	FPyWrapperMulticastDelegateFactory::Get().Shutdown();
+	FPyWrapperNameFactory::Get().Shutdown();
+	FPyWrapperTextFactory::Get().Shutdown();
+	FPyWrapperArrayFactory::Get().Shutdown();
+	FPyWrapperFixedArrayFactory::Get().Shutdown();
+	FPyWrapperSetFactory::Get().Shutdown();
+	FPyWrapperMapFactory::Get().Shutdown();
+	FPyWrapperFieldPathFactory::Get().Shutdown();
+	FPyWrapperTypeReinstancer::Get().Shutdown();
+	FPyWrapperTypeRegistry::Get().Shutdown();
 }
 
 #endif	// WITH_PYTHON

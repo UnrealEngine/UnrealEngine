@@ -12,6 +12,7 @@
 #include "WorldPartition/DataLayer/DataLayerInstanceNames.h"
 #include "ProfilingDebugging/ProfilingHelpers.h"
 #include "Misc/HierarchicalLogArchive.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Algo/AnyOf.h"
 #include "UObject/ObjectMacros.h"
 #include "WorldPartitionRuntimeCell.generated.h"
@@ -262,6 +263,8 @@ class UWorldPartitionRuntimeCell : public UObject, public IWorldPartitionCell, p
 	virtual void SetIsSpatiallyLoaded(bool bInIsSpatiallyLoaded) { bIsSpatiallyLoaded = bInIsSpatiallyLoaded; }
 	virtual void SetStreamingPriority(int32 InStreamingPriority) const PURE_VIRTUAL(UWorldPartitionRuntimeCell::SetStreamingPriority,);
 	virtual EStreamingStatus GetStreamingStatus() const { return LEVEL_Unloaded; }
+	/** Thread-safe. Returns whether this cell's level is visible (added to world and rendering). */
+	virtual bool IsVisible() const { return false; }
 	void SetClientOnlyVisible(bool bInClientOnlyVisible) { bClientOnlyVisible = bInClientOnlyVisible; }
 	bool GetClientOnlyVisible() const { return bClientOnlyVisible; }
 	virtual FGuid const& GetContentBundleID() const { return ContentBundleID; }
@@ -286,21 +289,9 @@ class UWorldPartitionRuntimeCell : public UObject, public IWorldPartitionCell, p
 	//~End IWorldPartitionCell Interface
 
 	ENGINE_API UDataLayerManager* GetDataLayerManager() const;
+	/** Thread-safe resolve and cache of the effective wanted state for this cell's data layers. */
 	ENGINE_API EDataLayerRuntimeState GetCellEffectiveWantedState(const FWorldPartitionStreamingContext& Context) const;
 	inline bool HasDataLayers() const { return !DataLayers.IsEmpty(); }
-
-	//~Begin Deprecation
-	UE_DEPRECATED(5.3, "IsLoading is deprecated.")
-	virtual bool IsLoading() const { return false; }
-	UE_DEPRECATED(5.4, "IsAddedToWorld is deprecated.")
-	virtual bool IsAddedToWorld() const { return false; }
-	UE_DEPRECATED(5.4, "CanAddToWorld is deprecated.")
-	virtual bool CanAddToWorld() const { return false; }
-	UE_DEPRECATED(5.5, "Use version that takes FWorldPartitionStreamingContext instead.")
-	EDataLayerRuntimeState GetCellEffectiveWantedState(int32 InDataLayersStateEpoch) const { return EDataLayerRuntimeState::Unloaded; }
-	UE_DEPRECATED(5.5, "Use version that takes FWorldPartitionStreamingContext instead.")
-	EDataLayerRuntimeState GetCellEffectiveWantedState() const { return EDataLayerRuntimeState::Unloaded; }
-	//~End Deprecation
 
 	void SetBlockOnSlowLoading(bool bInBlockOnSlowLoading) { bBlockOnSlowLoading = bInBlockOnSlowLoading; }
 	bool GetBlockOnSlowLoading() const { return bBlockOnSlowLoading; }
@@ -309,31 +300,19 @@ class UWorldPartitionRuntimeCell : public UObject, public IWorldPartitionCell, p
 	ENGINE_API void SetDataLayers(const TArray<const UDataLayerInstance*>& InDataLayerInstances);
 	void SetContentBundleUID(const FGuid& InContentBundleID) { ContentBundleID = InContentBundleID; }
 	void SetLevelPackageName(const FName& InLevelPackageName) { LevelPackageName = InLevelPackageName; }
+	virtual FName GetCookPackageName() const PURE_VIRTUAL(UWorldPartitionRuntimeCell::GetCookPackageName, return NAME_None;);
 	
 	//~Begin IWorldPartitionCell Interface
 	virtual TSet<FName> GetActorPackageNames() const override { return TSet<FName>(); }
 	//~End IWorldPartitionCell Interface
 
 	virtual void AddActorToCell(const FStreamingGenerationActorDescView& ActorDescView) PURE_VIRTUAL(UWorldPartitionRuntimeCell::AddActorToCell, );
-	
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.4, "Implement FStreamingGenerationActorDescView version instead")
-	virtual void AddActorToCell(const class FWorldPartitionActorDescView& ActorDescView, const FActorContainerID& InContainerID, const FTransform& InContainerTransform, const UActorDescContainer* InContainer) {}
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void Fixup() PURE_VIRTUAL(UWorldPartitionRuntimeCell::Fixup, );
 	virtual int32 GetActorCount() const PURE_VIRTUAL(UWorldPartitionRuntimeCell::GetActorCount, return 0;);
 
 	// Cook methods
-	UE_DEPRECATED(5.5, "Use version with IWorldPartitionCookPackageContext")
-	virtual bool PrepareCellForCook(UPackage* InPackage) { return false; }
 	virtual bool PrepareCellForCook(const IWorldPartitionCookPackageContext& InCookContext, UPackage* InGeneratedPackage = nullptr) { return true; }
-	UE_DEPRECATED(5.4, "PopulateGeneratorPackageForCook is deprecated, it was replaced by OnPrepareGeneratorPackageForCook")
-	virtual bool PopulateGeneratorPackageForCook(TArray<UPackage*>& OutModifiedPackages) { return OnPrepareGeneratorPackageForCook(OutModifiedPackages); }
-	UE_DEPRECATED(5.4, "PopulateGeneratedPackageForCook is deprecated, it was replaced by OnPopulateGeneratedPackageForCook")
-	virtual bool PopulateGeneratedPackageForCook(UPackage* InPackage, TArray<UPackage*>& OutModifiedPackages) { return false; }
 
 	//~Begin IWorldPartitionCookPackageObject
 	virtual bool IsLevelPackage() const override { return true; }
@@ -383,7 +362,13 @@ protected:
 	//          The same should be done for injected external streaming objects.
 	virtual bool ShouldServerWaitForClientLevelVisibility() const { return true; }
 
-	EDataLayerRuntimeState GetCellEffectiveWantedStateRaw() const { return !HasDataLayers() ? EDataLayerRuntimeState::Activated : EffectiveWantedState; }
+	/** Thread-safe read of the cached effective wanted state (without resolving). */
+	EDataLayerRuntimeState GetCellEffectiveWantedStateRaw() const
+	{
+		if (!HasDataLayers()) { return EDataLayerRuntimeState::Activated; }
+		UE::TReadScopeLock ReadLock(EffectiveWantedStateLock);
+		return EffectiveWantedState;
+	}
 
 	UPROPERTY()
 	bool bIsAlwaysLoaded;
@@ -435,6 +420,7 @@ protected:
 	TObjectPtr<const UExternalDataLayerAsset> ExternalDataLayerAsset;
 #endif
 
+	mutable FTransactionallySafeRWLock EffectiveWantedStateLock;
 	mutable EDataLayerRuntimeState EffectiveWantedState;
 	mutable int32 EffectiveWantedStateEpoch;
 
@@ -456,14 +442,49 @@ public:
 	ENGINE_API virtual bool IsDebugShown() const;
 	//~End UWorldPartitionRuntimeCellData Proxy
 
-	//~Begin Deprecation
-	UE_DEPRECATED(5.5, "Use version that takes FWorldPartitionStreamingContext instead.")
-	inline void AppendStreamingSourceInfo(const FWorldPartitionStreamingSource& Source, const FSphericalSector& SourceShape) {}
-	//~End Deprecation
-
 	UPROPERTY()
 	TObjectPtr<UWorldPartitionRuntimeCellData> RuntimeCellData;
 
 	friend class UWorldPartitionStreamingPolicy;
 	friend struct FSpatialHashStreamingGrid;
 };
+
+[[nodiscard]] constexpr bool operator == (EWorldPartitionRuntimeCellState a, EDataLayerRuntimeState b)
+{
+	return static_cast<uint8>(a) == static_cast<uint8>(b);
+}
+
+[[nodiscard]] constexpr bool operator == (EDataLayerRuntimeState a, EWorldPartitionRuntimeCellState b)
+{
+	return static_cast<uint8>(a) == static_cast<uint8>(b);
+}
+
+[[nodiscard]] constexpr bool operator != (EWorldPartitionRuntimeCellState a, EDataLayerRuntimeState b)
+{
+	return !(a == b);
+}
+
+[[nodiscard]] constexpr bool operator != (EDataLayerRuntimeState a, EWorldPartitionRuntimeCellState b)
+{
+	return !(a == b);
+}
+
+[[nodiscard]] constexpr bool operator < (EWorldPartitionRuntimeCellState a, EDataLayerRuntimeState b)
+{
+	return static_cast<uint8>(a) < static_cast<uint8>(b);
+}
+
+[[nodiscard]] constexpr bool operator < (EDataLayerRuntimeState a, EWorldPartitionRuntimeCellState b)
+{
+	return static_cast<uint8>(a) < static_cast<uint8>(b);
+}
+
+[[nodiscard]] constexpr bool operator > (EWorldPartitionRuntimeCellState a, EDataLayerRuntimeState b)
+{
+	return static_cast<uint8>(a) > static_cast<uint8>(b);
+}
+
+[[nodiscard]] constexpr bool operator > (EDataLayerRuntimeState a, EWorldPartitionRuntimeCellState b)
+{
+	return static_cast<uint8>(a) > static_cast<uint8>(b);
+}

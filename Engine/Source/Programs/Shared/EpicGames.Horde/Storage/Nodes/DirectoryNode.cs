@@ -35,8 +35,8 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// </summary>
 		public static Guid BlobTypeGuid { get; } = new Guid("{0714EC11-4D07-291A-8AE7-7F86799980D6}");
 
-		readonly SortedDictionary<string, FileEntry> _nameToFileEntry = new SortedDictionary<string, FileEntry>(StringComparer.Ordinal);
-		readonly SortedDictionary<string, DirectoryEntry> _nameToDirectoryEntry = new SortedDictionary<string, DirectoryEntry>(StringComparer.Ordinal);
+		readonly SortedDictionary<string, FileEntry> _nameToFileEntry = new(StringComparer.Ordinal);
+		readonly SortedDictionary<string, DirectoryEntry> _nameToDirectoryEntry = new(StringComparer.Ordinal);
 
 		/// <summary>
 		/// Total size of this directory
@@ -113,7 +113,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <returns>The new directory object</returns>
 		public FileEntry AddFile(string name, FileEntryFlags flags, ChunkedData data)
 		{
-			FileEntry entry = new FileEntry(name, flags, data);
+			FileEntry entry = new(name, flags, data);
 			AddFile(entry);
 			return entry;
 		}
@@ -358,7 +358,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <inheritdoc/>
 		public override DirectoryNode Read(IBlobReader reader, BlobSerializerOptions options)
 		{
-			DirectoryNode directoryNode = new DirectoryNode((DirectoryFlags)reader.ReadUnsignedVarInt());
+			DirectoryNode directoryNode = new((DirectoryFlags)reader.ReadUnsignedVarInt());
 
 			int fileCount = (int)reader.ReadUnsignedVarInt();
 			for (int idx = 0; idx < fileCount; idx++)
@@ -381,7 +381,7 @@ namespace EpicGames.Horde.Storage.Nodes
 				FileEntryFlags flags = (FileEntryFlags)reader.ReadUnsignedVarInt();
 				long length = (long)reader.ReadUnsignedVarInt();
 				IoHash streamHash = reader.ReadIoHash();
-				ChunkedDataNodeRef target = new ChunkedDataNodeRef(targetType, length, rollingHash, targetHandle);
+				ChunkedDataNodeRef target = new(targetType, length, rollingHash, targetHandle);
 
 				DateTime modTime = default;
 				if ((flags & FileEntryFlags.HasModTime) != 0)

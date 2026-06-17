@@ -41,7 +41,7 @@ private:
 	class FNiagaraGPUProfiler* GPUProfiler = nullptr;
 #else
 	explicit FNiagaraGpuProfileScope(FRHICommandList& RHICmdList, const class FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface, const FNiagaraGpuProfileEvent& Event) {}
-	~FNiagaraGpuProfileScope() {}
+	~FNiagaraGpuProfileScope() = default;
 #endif
 };
 

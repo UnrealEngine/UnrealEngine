@@ -25,7 +25,6 @@ public:
 	UE::CompositeCore::FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeOpenColorIO, "Composite.OpenColorIO");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeOpenColorIO);
 
 		check(ValidateInputs(Inputs));
 
@@ -39,34 +38,46 @@ public:
 			Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("OcioCompositePass"));
 		}
 
+		EOpenColorIOTransformAlpha TransformAlpha = EOpenColorIOTransformAlpha::None;
+		if (bInputIsPremultiplied)
+		{
+			TransformAlpha = Metadata.bInvertedAlpha
+				? EOpenColorIOTransformAlpha::InvertUnpremultiply
+				: EOpenColorIOTransformAlpha::Unpremultiply;
+		}
+
 		FOpenColorIORendering::AddPass_RenderThread(
 			GraphBuilder,
 			InView,
 			Input,
 			Output,
-			PassResources
+			PassResources,
+			TransformAlpha
 		);
 
 		return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
 	}
 
 	FOpenColorIORenderPassResources PassResources;
+	bool bInputIsPremultiplied = true;
 };
 
 UCompositePassOpenColorIO::UCompositePassOpenColorIO(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, ColorConversionSettings{}
+	, bInputIsPremultiplied{true}
 {
 }
 
 UCompositePassOpenColorIO::~UCompositePassOpenColorIO() = default;
 
-bool UCompositePassOpenColorIO::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+FCompositeCorePassProxy* UCompositePassOpenColorIO::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	FOpenColorIOCompositePassProxy* Proxy = InFrameAllocator.Create<FOpenColorIOCompositePassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl },
 		FOpenColorIORendering::GetRenderPassResources(ColorConversionSettings, GMaxRHIFeatureLevel)
 	);
+	Proxy->bInputIsPremultiplied = bInputIsPremultiplied;
 
-	OutProxy = Proxy;
-	return true;
+	return Proxy;
 }
 

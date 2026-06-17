@@ -109,7 +109,7 @@ void FAndroidWebAuth::DeleteLoginCookies(const FString& PrefixStr, const FString
 		if (AndroidThunkJava_WebAuthDeleteLoginCookies == NULL)
 		{
 			// TODO: Error log
-			//UE_LOG(LogWebAuth, Error, TEXT("[FAndroidWebAuth::DeleteLoginCookies] AndroidThunkJava_WebAuthDeleteLoginCookies is NULL"));
+			//UE_LOGF(LogWebAuth, Error, "[FAndroidWebAuth::DeleteLoginCookies] AndroidThunkJava_WebAuthDeleteLoginCookies is NULL");
 			return;
 		}
 		FJavaWrapper::CallVoidMethod(Env, FJavaWrapper::GameActivityThis, AndroidThunkJava_WebAuthDeleteLoginCookies, *Prefix, *Scheme, *Domain, *Path);

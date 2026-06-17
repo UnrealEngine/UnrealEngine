@@ -7,6 +7,7 @@
 #include "MaterialInstanceEditor.h"
 #include "MaterialEditorUtilities.h"
 #include "MaterialShared.h"
+#include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstance.h"
@@ -280,6 +281,19 @@ namespace MaterialEditingLibraryImpl
 		return nullptr;
 	}
 
+	void NotifyMaterialEditorOfChange(UMaterialInterface* InAsset)
+	{
+		if (!InAsset)
+		{
+			return;
+		}
+
+		if (IMaterialEditor* MaterialEditor = FindMaterialEditorForAsset(InAsset))
+		{
+			MaterialEditor->NotifyExternalMaterialChange();
+		}
+	}
+
 	FMaterialInstanceEditor* FindMaterialInstanceEditorForAsset(UObject* InAsset)
 	{
 		if (IAssetEditorInstance* AssetEditorInstance = (InAsset != nullptr) ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(InAsset, false) : nullptr)
@@ -293,7 +307,101 @@ namespace MaterialEditingLibraryImpl
 
 		return nullptr;
 	}
-	
+
+	static bool DoesEditedAssetDependOn(UObject* EditedAsset, UObject* ChangedAsset)
+	{
+		if (!EditedAsset || !ChangedAsset)
+		{
+			return false;
+		}
+
+		if (UMaterialInterface* EditedMaterial = Cast<UMaterialInterface>(EditedAsset))
+		{
+			if (UMaterialFunctionInterface* ChangedFunction = Cast<UMaterialFunctionInterface>(ChangedAsset))
+			{
+				TArray<UMaterialFunctionInterface*> DependentFunctions;
+				EditedMaterial->GetDependentFunctions(DependentFunctions);
+				return DependentFunctions.Contains(ChangedFunction);
+			}
+
+			if (UMaterialInterface* ChangedMaterial = Cast<UMaterialInterface>(ChangedAsset))
+			{
+				for (UMaterialInterface* Current = EditedMaterial; Current; )
+				{
+					UMaterialInstance* AsInstance = Cast<UMaterialInstance>(Current);
+					if (!AsInstance)
+					{
+						break;
+					}
+					if (AsInstance->Parent == ChangedMaterial)
+					{
+						return true;
+					}
+					Current = AsInstance->Parent;
+				}
+			}
+			return false;
+		}
+
+		if (UMaterialFunctionInterface* EditedFunction = Cast<UMaterialFunctionInterface>(EditedAsset))
+		{
+			if (UMaterialFunctionInterface* ChangedFunction = Cast<UMaterialFunctionInterface>(ChangedAsset))
+			{
+				TArray<UMaterialFunctionInterface*> DependentFunctions;
+				EditedFunction->GetDependentFunctions(DependentFunctions);
+				return DependentFunctions.Contains(ChangedFunction);
+			}
+		}
+
+		return false;
+	}
+
+	// Refreshes the editor for ChangedAsset itself (if open) plus any open editors whose edited asset depends on it.
+	static void RefreshAssetEditorAndDependents(UObject* ChangedAsset)
+	{
+		if (!ChangedAsset || !GEditor)
+		{
+			return;
+		}
+
+		UAssetEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		if (!Subsystem)
+		{
+			return;
+		}
+
+		TArray<UObject*> AssetsToRefresh;
+		AssetsToRefresh.Add(ChangedAsset);
+
+		for (UObject* EditedAsset : Subsystem->GetAllEditedAssets())
+		{
+			if (!EditedAsset || EditedAsset == ChangedAsset)
+			{
+				continue;
+			}
+			if (DoesEditedAssetDependOn(EditedAsset, ChangedAsset))
+			{
+				AssetsToRefresh.Add(EditedAsset);
+			}
+		}
+
+		for (UObject* Asset : AssetsToRefresh)
+		{
+			if (Asset->IsA(UMaterialInstanceConstant::StaticClass()))
+			{
+				if (FMaterialInstanceEditor* InstanceEditor = FindMaterialInstanceEditorForAsset(Asset))
+				{
+					InstanceEditor->RebuildMaterialInstanceEditor();
+					InstanceEditor->Refresh();
+				}
+			}
+			else if (IMaterialEditor* MaterialEditor = FindMaterialEditorForAsset(Asset))
+			{
+				MaterialEditor->RefreshGraphFromOriginal();
+			}
+		}
+	}
+
 }
 
 void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterial* BaseMaterial)
@@ -338,6 +446,21 @@ void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterial* BaseMate
 	{
 		MaterialInstanceEditor->RebuildMaterialInstanceEditor();
 	}
+}
+
+void UMaterialEditingLibrary::RefreshMaterialEditor(UMaterial* Material)
+{
+	MaterialEditingLibraryImpl::RefreshAssetEditorAndDependents(Material);
+}
+
+void UMaterialEditingLibrary::RefreshMaterialFunctionEditor(UMaterialFunction* MaterialFunction)
+{
+	MaterialEditingLibraryImpl::RefreshAssetEditorAndDependents(MaterialFunction);
+}
+
+void UMaterialEditingLibrary::RefreshMaterialInstanceEditor(UMaterialInstanceConstant* Instance)
+{
+	MaterialEditingLibraryImpl::RefreshAssetEditorAndDependents(Instance);
 }
 
 void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterialFunction* BaseFunction)
@@ -401,6 +524,26 @@ void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterialFunction* 
 	{
 		MaterialInstanceEditor->RebuildMaterialInstanceEditor();
 	}
+}
+
+TArray<UMaterialExpression*> UMaterialEditingLibrary::GetMaterialFunctionExpressions(const UMaterialFunction* MaterialFunction)
+{
+	if (MaterialFunction)
+	{
+		return TArray<UMaterialExpression*>(MaterialFunction->GetExpressions());
+	}
+
+	return {};
+}
+
+TArray<UMaterialExpression*> UMaterialEditingLibrary::GetMaterialExpressions(const UMaterial* Material)
+{
+	if (Material)
+	{
+		return TArray<UMaterialExpression*>(Material->GetExpressions());
+	}
+
+	return {};
 }
 
 int32 UMaterialEditingLibrary::GetNumMaterialExpressions(const UMaterial* Material)
@@ -468,6 +611,22 @@ void UMaterialEditingLibrary::DeleteMaterialExpression(UMaterial* Material, UMat
 		Expression->MarkAsGarbage();
 
 		Material->MarkPackageDirty();
+
+		MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
+	}
+}
+
+void UMaterialEditingLibrary::DeleteUnusedExpressions(UMaterial* Material)
+{
+	if (!ensureAsRuntimeWarning(Material != nullptr))
+	{
+		return;
+	}
+	TArray<UMaterialExpression*> Unused;
+	UMaterialGraph::GetUnusedMaterialExpressions(Material, Unused);
+	for (UMaterialExpression* Expression : Unused)
+	{
+		DeleteMaterialExpression(Material, Expression);
 	}
 }
 
@@ -646,6 +805,8 @@ UMaterialExpression* UMaterialEditingLibrary::CreateMaterialExpressionEx(UMateri
 		{
 			NewExpression->MarkPackageDirty();
 		}
+
+		MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
 	}
 	return NewExpression;
 }
@@ -656,19 +817,89 @@ bool UMaterialEditingLibrary::SetMaterialUsage(UMaterial* Material, EMaterialUsa
 	bNeedsRecompile = false;
 	if (Material)
 	{
-		bResult = Material->SetMaterialUsage(bNeedsRecompile, Usage);
+		bResult = Material->SetMaterialUsage(Usage);
 	}
 	return bResult;
 }
 
-bool UMaterialEditingLibrary::HasMaterialUsage(UMaterial* Material, EMaterialUsage Usage)
+bool UMaterialEditingLibrary::HasMaterialUsage(UMaterialInterface* Material, EMaterialUsage Usage)
 {
-	bool bResult = false;
-	if (Material)
+	return Material ? Material->GetUsageByFlag(Usage) : false;
+}
+
+void UMaterialEditingLibrary::SetBaseMaterialUsage(UMaterial* Material, EMaterialUsage Usage, bool bValue)
+{
+	if (Material == nullptr)
 	{
-		bResult = Material->GetUsageByFlag(Usage);
+		return;
 	}
-	return bResult;
+
+	if (bValue == Material->GetUsageByFlag(Usage))
+	{
+		return;
+	}
+
+	Material->SetUsageByFlag(Usage, bValue);
+	RecompileMaterialInternal( { Material }, nullptr);
+
+	FEditorSupportDelegates::MaterialUsageFlagsChanged.Broadcast(Material, Usage);
+}
+
+bool UMaterialEditingLibrary::HasMaterialUsageOverride(UMaterialInstanceConstant* MaterialInstance, EMaterialUsage Usage)
+{
+	return MaterialInstance ? (MaterialInstance->BasePropertyOverrides.bOverride_UsageFlags & (1u << Usage)) != 0 : false;
+}
+
+void UMaterialEditingLibrary::SetMaterialUsageOverride(UMaterialInstanceConstant* MaterialInstance, EMaterialUsage Usage, bool bOverride, bool bValue)
+{
+	if (MaterialInstance == nullptr)
+	{
+		return;
+	}
+		
+	FMaterialInstanceBasePropertyOverrides BasePropertyOverrides = MaterialInstance->BasePropertyOverrides;
+		
+	if (bOverride)
+	{
+		BasePropertyOverrides.bOverride_UsageFlags |= 1u << Usage;
+	}
+	else
+	{
+		BasePropertyOverrides.bOverride_UsageFlags &= ~(1u << Usage);
+
+		// Get value from parent.		
+		if (UMaterialInterface* Parent = MaterialInstance->Parent)
+		{
+			bValue = Parent->GetUsageByFlag(Usage);
+		}
+	}
+
+	if (bValue)
+	{
+		BasePropertyOverrides.UsageFlags |= 1u << Usage;
+	}
+	else
+	{
+		BasePropertyOverrides.UsageFlags &= ~(1u << Usage);
+	}
+
+	if (BasePropertyOverrides.bOverride_UsageFlags == MaterialInstance->BasePropertyOverrides.bOverride_UsageFlags &&
+		BasePropertyOverrides.UsageFlags == MaterialInstance->BasePropertyOverrides.UsageFlags)
+	{
+		return;
+	}
+		
+	{
+		FMaterialInstanceParameterUpdateContext UpdateContext(MaterialInstance);
+		UpdateContext.SetBasePropertyOverrides(BasePropertyOverrides);
+	}
+			
+	MaterialInstance->MarkPackageDirty();
+		
+	if (UMaterial* Material = MaterialInstance->GetMaterial())
+	{
+		RebuildMaterialInstanceEditors(Material);
+	}
 }
 
 bool UMaterialEditingLibrary::ConnectMaterialProperty(UMaterialExpression* FromExpression, FString FromOutputName, EMaterialProperty Property)
@@ -686,6 +917,8 @@ bool UMaterialEditingLibrary::ConnectMaterialProperty(UMaterialExpression* FromE
 			{
 				Input->Connect(FromIndex, FromExpression);
 				bResult = true;
+
+				MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
 			}
 		}
 	}
@@ -703,53 +936,113 @@ bool UMaterialEditingLibrary::ConnectMaterialExpressions(UMaterialExpression* Fr
 		{
 			Input->Connect(FromIndex, FromExpression);
 			bResult = true;
+			MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Cast<UMaterial>(FromExpression->GetOuter()));
 		}
 	}
 	return bResult;
 }
 
-
-void UMaterialEditingLibrary::RecompileMaterialInternal(FMaterialUpdateContext& UpdateContext, UMaterial* Material)
+bool UMaterialEditingLibrary::DisconnectMaterialExpressions(UMaterialExpression* ToExpression, FString ToInputName)
 {
-	UpdateContext.AddMaterial(Material);
-
-	// Propagate the change to this material
-	Material->PreEditChange(nullptr);
-	Material->PostEditChange();
-
-	Material->MarkPackageDirty();
-
-	// Force particle components to update their view relevance.
-	for (TObjectIterator<UParticleSystemComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+	if (!ToExpression)
 	{
-		It->bIsViewRelevanceDirty = true;
+		return false;
 	}
-
-	// Update parameter names on any child material instances
-	for (TObjectIterator<UMaterialInstance> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+	FExpressionInput* Input = GetExpressionInputByName(ToExpression, *ToInputName);
+	if (!Input || !Input->IsConnected())
 	{
-		if (It->Parent == Material)
+		return false;
+	}
+	Input->Expression = nullptr;
+	Input->OutputIndex = 0;
+
+	MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Cast<UMaterial>(ToExpression->GetOuter()));
+
+	return true;
+}
+
+bool UMaterialEditingLibrary::DisconnectMaterialProperty(UMaterial* Material, EMaterialProperty Property)
+{
+	if (!Material)
+	{
+		return false;
+	}
+	FExpressionInput* Input = Material->GetExpressionInputForProperty(Property);
+	if (!Input || !Input->IsConnected())
+	{
+		return false;
+	}
+	Input->Expression = nullptr;
+	Input->OutputIndex = 0;
+
+	MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
+
+	return true;
+}
+
+
+void UMaterialEditingLibrary::RecompileMaterialInternal(const TArray<UMaterial*>& Materials, const FOnItemComplete* OnItemComplete)
+{
+	// 1. Update all children Material Instances via the update context
+	{
+		FMaterialUpdateContext UpdateContext;
+
+		for (UMaterial* Material : Materials)
 		{
-			It->UpdateParameterNames();
+			if (ensureAsRuntimeWarning(Material != nullptr))
+			{
+				UpdateContext.AddMaterial(Material);
+
+				// Propagate the change to this material
+				Material->PreEditChange(nullptr);
+				Material->PostEditChange();
+
+				Material->MarkPackageDirty();
+
+				// Force particle components to update their view relevance.
+				for (TObjectIterator<UParticleSystemComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+				{
+					It->bIsViewRelevanceDirty = true;
+				}
+
+				// Update parameter names on any child material instances
+				for (TObjectIterator<UMaterialInstance> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+				{
+					if (It->Parent == Material)
+					{
+						It->UpdateParameterNames();
+					}
+				}
+
+				if (OnItemComplete)
+				{
+					OnItemComplete->Execute();
+				}
+			}
 		}
 	}
 
-	UMaterialEditingLibrary::RebuildMaterialInstanceEditors(Material);
+	// 2. Once the MIs are updated, update the opened MI Editors.
+	for (UMaterial* Material : Materials)
+	{
+		if (Material)
+		{
+			UMaterialEditingLibrary::RebuildMaterialInstanceEditors(Material);
+		}
+	}
 }
 
-void UMaterialEditingLibrary::RecompileMaterial(UMaterial* Material)
+TArray<FString> UMaterialEditingLibrary::RecompileMaterial(UMaterial* Material)
 {
 	if (!ensureAsRuntimeWarning(Material != nullptr))
 	{
-		return;
+		return { TEXT("Cannot compile a null material.") };
 	}
 
-	{
-		// Create a material update context so we can safely update materials using this function.
-		FMaterialUpdateContext UpdateContext;
+	RecompileMaterialInternal( { Material }, nullptr);
 
-		RecompileMaterialInternal(UpdateContext, Material);
-	}
+	// Notify any open Material Editor so it refreshes its graph view
+	MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
 
 	// Update the world's viewports
 	FEditorDelegates::RefreshEditor.Broadcast();
@@ -757,6 +1050,13 @@ void UMaterialEditingLibrary::RecompileMaterial(UMaterial* Material)
 
 	// Update streaming data
 	FMaterialEditorUtilities::BuildTextureStreamingData(Material);
+
+	if (const FMaterialResource* Resource = Material->GetMaterialResource(GMaxRHIShaderPlatform))
+	{
+		return Resource->GetCompileErrors();
+	}
+
+	return {};
 }
 
 void UMaterialEditingLibrary::RecompileMaterials(TArray<UMaterial*>& Materials, const FOnItemComplete& OnItemComplete)
@@ -766,19 +1066,7 @@ void UMaterialEditingLibrary::RecompileMaterials(TArray<UMaterial*>& Materials, 
 		return;
 	}
 
-	{
-		// Create a material update context so we can safely update materials using this function.
-		FMaterialUpdateContext UpdateContext;
-
-		for (UMaterial* Material : Materials)
-		{
-			if (ensureAsRuntimeWarning(Material != nullptr))
-			{
-				RecompileMaterialInternal(UpdateContext, Material);
-				OnItemComplete.Execute();
-			}
-		}
-	}
+	RecompileMaterialInternal(Materials, &OnItemComplete);
 
 	// Update the world's viewports
 	FEditorDelegates::RefreshEditor.Broadcast();
@@ -797,6 +1085,7 @@ void UMaterialEditingLibrary::RecompileMaterials(TArray<UMaterial*>& Materials, 
 void UMaterialEditingLibrary::LayoutMaterialExpressions(UMaterial* Material)
 {
 	MaterialEditingLibraryImpl::LayoutMaterialExpressions( Material );
+	MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
 }
 
 float UMaterialEditingLibrary::GetMaterialDefaultScalarParameterValue(UMaterial* Material, FName ParameterName)
@@ -955,10 +1244,39 @@ TArray<int32> UMaterialEditingLibrary::GetMaterialExpressionInputTypes(UMaterial
 	return InputTypes;
 }
 
+TArray<FString> UMaterialEditingLibrary::GetMaterialExpressionOutputNames(UMaterialExpression* MaterialExpression)
+{
+	TArray<FString> OutputNames;
+
+	if (MaterialExpression)
+	{
+		for (const FExpressionOutput& Output : MaterialExpression->GetOutputs())
+		{
+			OutputNames.Add(GetExpressionOutputName(Output));
+		}
+	}
+
+	return OutputNames;
+}
+
 TArray<UMaterialExpression*> UMaterialEditingLibrary::GetInputsForMaterialExpression(UMaterial* Material, UMaterialExpression* MaterialExpression)
 {
 	TArray<UMaterialExpression*> MaterialExpressions;
 	if (Material)
+	{
+		for (FExpressionInputIterator It{ MaterialExpression }; It; ++It)
+		{
+			MaterialExpressions.Add(It->Expression);
+		}
+	}
+
+	return MaterialExpressions;
+}
+
+TArray<UMaterialExpression*> UMaterialEditingLibrary::GetInputsForMaterialFunctionExpression(UMaterialFunction* MaterialFunction, UMaterialExpression* MaterialExpression)
+{
+	TArray<UMaterialExpression*> MaterialExpressions;
+	if (MaterialFunction)
 	{
 		for (FExpressionInputIterator It{ MaterialExpression }; It; ++It)
 		{
@@ -998,8 +1316,13 @@ void UMaterialEditingLibrary::GetMaterialExpressionNodePosition(UMaterialExpress
 
 TArray<UTexture*> UMaterialEditingLibrary::GetUsedTextures(UMaterial* Material)
 {
+	return UMaterialEditingLibrary::GetMaterialUsedTextures(Material);
+}
+
+TArray<UTexture*> UMaterialEditingLibrary::GetMaterialUsedTextures(UMaterialInterface* MaterialInterface)
+{
 	TArray<UTexture*> OutTextures;
-	Material->GetUsedTextures(OutTextures, GetCurrentMaterialQualityLevelChecked());
+	MaterialInterface->GetUsedTextures(OutTextures, GetCurrentMaterialQualityLevelChecked());
 	return OutTextures;
 }
 
@@ -1074,10 +1397,7 @@ void UMaterialEditingLibrary::UpdateMaterialFunctionInternal(FMaterialUpdateCont
 	// Notify material editor for any materials that we are updating
 	for (UMaterialInterface* CurrentMaterial : UpdateContext.GetUpdatedMaterials())
 	{
-		if (IMaterialEditor* MaterialEditor = MaterialEditingLibraryImpl::FindMaterialEditorForAsset(CurrentMaterial))
-		{
-			MaterialEditor->NotifyExternalMaterialChange();
-		}
+		MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(CurrentMaterial);
 	}
 
 	UMaterialFunction* BaseFunction = MaterialFunction->GetBaseFunction();
@@ -1293,6 +1613,149 @@ bool UMaterialEditingLibrary::SetMaterialInstanceStaticSwitchParameterValue(UMat
 	return bResult;
 }
 
+bool UMaterialEditingLibrary::IsMaterialInstanceParameterOverridden(UMaterialInstanceConstant* Instance, FName ParameterName, EMaterialParameterAssociation Association)
+{
+	if (!Instance)
+	{
+		return false;
+	}
+
+	const FMaterialParameterInfo ParamInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE);
+	FMaterialParameterMetadata OutResult;
+
+	for (int32 TypeIndex = 0; TypeIndex < NumMaterialParameterTypes; ++TypeIndex)
+	{
+		const EMaterialParameterType Type = static_cast<EMaterialParameterType>(TypeIndex);
+		if (Instance->GetParameterOverrideValue(Type, ParamInfo, OutResult))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool UMaterialEditingLibrary::SetMaterialInstanceParameterOverride(UMaterialInstanceConstant* Instance, FName ParameterName, bool bOverride, EMaterialParameterAssociation Association)
+{
+	if (!Instance)
+	{
+		return false;
+	}
+
+	const FMaterialParameterInfo ParamInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE);
+	FMaterialParameterMetadata Meta;
+	EMaterialParameterType FoundType = EMaterialParameterType::None;
+
+	for (int32 TypeIndex = 0; TypeIndex < NumMaterialParameterTypes; ++TypeIndex)
+	{
+		const EMaterialParameterType Type = static_cast<EMaterialParameterType>(TypeIndex);
+		if (Instance->GetParameterValue(Type, ParamInfo, Meta))
+		{
+			FoundType = Type;
+			break;
+		}
+	}
+
+	if (FoundType == EMaterialParameterType::None)
+	{
+		UE_LOGF(LogMaterialEditingLibrary, Warning, "SetMaterialInstanceParameterOverride: Parameter '%ls' not found in material hierarchy.", *ParameterName.ToString());
+		return false;
+	}
+
+	// Already in the desired state — nothing to do.
+	if (bOverride == Meta.bOverride)
+	{
+		return true;
+	}
+
+
+	if (bOverride)
+	{
+		// Enabling override: set the parameter on this instance using the inherited value from parent.
+		switch (FoundType)
+		{
+		case EMaterialParameterType::Scalar:				Instance->SetScalarParameterValueEditorOnly(ParamInfo, Meta.Value.AsScalar()); break;
+		case EMaterialParameterType::Vector:				Instance->SetVectorParameterValueEditorOnly(ParamInfo, Meta.Value.AsLinearColor()); break;
+		case EMaterialParameterType::DoubleVector:			Instance->SetDoubleVectorParameterValueEditorOnly(ParamInfo, Meta.Value.AsVector4d()); break;
+		case EMaterialParameterType::Texture:				Instance->SetTextureParameterValueEditorOnly(ParamInfo, Meta.Value.Texture); break;
+		case EMaterialParameterType::TextureCollection:		Instance->SetTextureCollectionParameterValueEditorOnly(ParamInfo, Meta.Value.TextureCollection); break;
+		case EMaterialParameterType::Font:					Instance->SetFontParameterValueEditorOnly(ParamInfo, Meta.Value.Font.Value, Meta.Value.Font.Page); break;
+		case EMaterialParameterType::RuntimeVirtualTexture: Instance->SetRuntimeVirtualTextureParameterValueEditorOnly(ParamInfo, Meta.Value.RuntimeVirtualTexture); break;
+		case EMaterialParameterType::SparseVolumeTexture:	Instance->SetSparseVolumeTextureParameterValueEditorOnly(ParamInfo, Meta.Value.SparseVolumeTexture); break;
+		case EMaterialParameterType::StaticSwitch:			Instance->SetStaticSwitchParameterValueEditorOnly(ParamInfo, Meta.Value.AsStaticSwitch()); break;
+		case EMaterialParameterType::ParameterCollection:	Instance->SetParameterCollectionParameterValueEditorOnly(ParamInfo, Meta.Value.ParameterCollection); break;
+		case EMaterialParameterType::StaticComponentMask:	Instance->SetStaticComponentMaskParameterValueEditorOnly(ParamInfo, Meta.Value.AsStaticComponentMask()); break;
+		default:
+			UE_LOGF(LogMaterialEditingLibrary, Warning, "SetMaterialInstanceParameterOverride: Unsupported parameter type for '%ls'.", *ParameterName.ToString());
+			return false;
+		}
+	}
+	else
+	{
+		bool bRemoved = false;
+
+		// Disabling override: remove the parameter from the appropriate array.
+		auto RemoveParameterByInfo = [&ParamInfo](auto& ParameterArray) -> bool
+		{
+			const int32 Index = ParameterArray.IndexOfByPredicate([&ParamInfo](const auto& Param)
+			{
+				return Param.ParameterInfo == ParamInfo;
+			});
+
+			if (Index != INDEX_NONE)
+			{
+				ParameterArray.RemoveAt(Index);
+				return true;
+			}
+			return false;
+		};
+
+		auto RemoveStaticParameter = [&ParamInfo](auto& StaticParameterArray) -> bool
+		{
+			for (auto& Param : StaticParameterArray)
+			{
+				if (Param.ParameterInfo == ParamInfo)
+				{
+					Param.bOverride = false;
+					return true;
+				}
+			}
+			return false;
+		};
+
+		switch (FoundType)
+		{
+		case EMaterialParameterType::Scalar:				bRemoved = RemoveParameterByInfo(Instance->ScalarParameterValues); break;
+		case EMaterialParameterType::Vector:				bRemoved = RemoveParameterByInfo(Instance->VectorParameterValues); break;
+		case EMaterialParameterType::DoubleVector:			bRemoved = RemoveParameterByInfo(Instance->DoubleVectorParameterValues); break;
+		case EMaterialParameterType::Texture:				bRemoved = RemoveParameterByInfo(Instance->TextureParameterValues); break;
+		case EMaterialParameterType::TextureCollection:		bRemoved = RemoveParameterByInfo(Instance->TextureCollectionParameterValues); break;
+		case EMaterialParameterType::ParameterCollection:	bRemoved = RemoveParameterByInfo(Instance->ParameterCollectionParameterValues); break;
+		case EMaterialParameterType::Font:					bRemoved = RemoveParameterByInfo(Instance->FontParameterValues); break;
+		case EMaterialParameterType::RuntimeVirtualTexture: bRemoved = RemoveParameterByInfo(Instance->RuntimeVirtualTextureParameterValues); break;
+		case EMaterialParameterType::SparseVolumeTexture:	bRemoved = RemoveParameterByInfo(Instance->SparseVolumeTextureParameterValues); break;
+		case EMaterialParameterType::StaticSwitch:			bRemoved = RemoveStaticParameter(Instance->StaticParametersRuntime.StaticSwitchParameters); break;
+		case EMaterialParameterType::StaticComponentMask:	bRemoved = RemoveStaticParameter(Instance->GetEditorOnlyData()->StaticParameters.StaticComponentMaskParameters); break;
+		default:
+			UE_LOGF(LogMaterialEditingLibrary, Warning, "SetMaterialInstanceParameterOverride: Unsupported parameter type for '%ls'.", *ParameterName.ToString());
+		}
+
+		if (!bRemoved)
+		{
+			return false;
+		}
+	}
+
+	UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
+	if (FMaterialInstanceEditor* MaterialInstanceEditor = MaterialEditingLibraryImpl::FindMaterialInstanceEditorForAsset(Instance))
+	{
+		// Rebuild the editor's parameter proxies so the UI reflects the override change.
+		MaterialInstanceEditor->RebuildMaterialInstanceEditor();
+	}
+
+	return true;
+}
+
 void UMaterialEditingLibrary::UpdateMaterialInstance(UMaterialInstanceConstant* Instance)
 {
 	if (Instance)
@@ -1305,10 +1768,7 @@ void UMaterialEditingLibrary::UpdateMaterialInstance(UMaterialInstanceConstant* 
 		Instance->UpdateParameterNames();
 
 		// Refresh the material instance editor to reflect parameter value changes in the property window.
-		if (IMaterialEditor* MaterialEditor = MaterialEditingLibraryImpl::FindMaterialEditorForAsset(Instance))
-		{
-			MaterialEditor->NotifyExternalMaterialChange();
-		}
+		MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Instance);
 
 		// update the world's viewports
 		FEditorDelegates::RefreshEditor.Broadcast();
@@ -1328,6 +1788,63 @@ void UMaterialEditingLibrary::GetChildInstances(UMaterialInterface* Parent, TArr
 	for (const FAssetData& MatInstRef : AssetList)
 	{
 		ChildInstances.Add(MatInstRef);
+	}
+}
+
+void UMaterialEditingLibrary::GetMaterialsReferencingFunction(UMaterialFunction* InFunction, TArray<FAssetData>& OutMaterials)
+{
+	if (InFunction == nullptr)
+	{
+		return;
+	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+	const FAssetData FunctionAssetData = AssetRegistry.GetAssetByObjectPath(InFunction->GetPathName());
+	if (!FunctionAssetData.IsValid())
+	{
+		return;
+	}
+
+	TArray<FName> Visited;
+	TArray<FName> ToVisit;
+	ToVisit.Push(FunctionAssetData.PackageName);
+
+	while (!ToVisit.IsEmpty())
+	{
+		const FName FunctionPackageName = ToVisit.Pop(EAllowShrinking::No);
+
+		TArray<FName> ReferencerPackageNames;
+		AssetRegistry.GetReferencers(FunctionPackageName, ReferencerPackageNames);
+
+		for (const FName& PackageName : ReferencerPackageNames)
+		{
+			if (Visited.Contains(PackageName))
+			{
+				continue;
+			}
+			Visited.Add(PackageName);
+
+			TArray<FAssetData> AssetDatas;
+			AssetRegistry.GetAssetsByPackageName(PackageName, AssetDatas, true);
+
+			for (FAssetData const& AssetData : AssetDatas)
+			{
+				if (!AssetData.IsValid())
+				{
+					continue;
+				}
+				else if (AssetData.IsInstanceOf(UMaterial::StaticClass()))
+				{
+					OutMaterials.Add(AssetData);
+				}
+				else if (AssetData.IsInstanceOf(UMaterialFunction::StaticClass()))
+				{
+					ToVisit.Push(PackageName);
+				}
+			}
+		}
 	}
 }
 
@@ -1456,19 +1973,19 @@ static bool RenameInternal(AssetType* Asset, const FName OldGroupName, const FNa
 {
 	if (!Asset)
 	{
-		UE_LOG(LogMaterialEditingLibrary, Warning, TEXT("Invalid asset"));
+		UE_LOGF(LogMaterialEditingLibrary, Warning, "Invalid asset");
 		return false;
 	}
 
 	if (Asset->HasAnyFlags(RF_ClassDefaultObject))
 	{
-		UE_LOG(LogMaterialEditingLibrary, Warning, TEXT("Can't rename groups on a Class Default Object."));
+		UE_LOGF(LogMaterialEditingLibrary, Warning, "Can't rename groups on a Class Default Object.");
 		return false;
 	}
 
 	if (OldGroupName == NewGroupName)
 	{
-		UE_LOG(LogMaterialEditingLibrary, Log, TEXT("Old and new group names are identical: %s. Nothing to do."), *NewGroupName.ToString());
+		UE_LOGF(LogMaterialEditingLibrary, Log, "Old and new group names are identical: %ls. Nothing to do.", *NewGroupName.ToString());
 		return false;
 	}
 
@@ -1490,7 +2007,7 @@ static bool RenameInternal(AssetType* Asset, const FName OldGroupName, const FNa
 				if (CurrentGroupName && *CurrentGroupName == OldGroupName)
 				{
 					*CurrentGroupName = NewGroupName;
-					UE_LOG(LogMaterialEditingLibrary, Verbose, TEXT("Moved %s to %s."), *Expression->GetClass()->GetName(), *NewGroupName.ToString());
+					UE_LOGF(LogMaterialEditingLibrary, Verbose, "Moved %ls to %ls.", *Expression->GetClass()->GetName(), *NewGroupName.ToString());
 					NumModified++;
 				}
 			}
@@ -1499,11 +2016,11 @@ static bool RenameInternal(AssetType* Asset, const FName OldGroupName, const FNa
 
 	if (NumModified > 0)
 	{
-		UE_LOG(LogMaterialEditingLibrary, Log, TEXT("Moved %d parameters from %s into group %s"), NumModified, *OldGroupName.ToString(), *NewGroupName.ToString());
+		UE_LOGF(LogMaterialEditingLibrary, Log, "Moved %d parameters from %ls into group %ls", NumModified, *OldGroupName.ToString(), *NewGroupName.ToString());
 	}
 	else
 	{
-		UE_LOG(LogMaterialEditingLibrary, Log, TEXT("No parameters found with the group name: %s"), *OldGroupName.ToString());
+		UE_LOGF(LogMaterialEditingLibrary, Log, "No parameters found with the group name: %ls", *OldGroupName.ToString());
 	}
 
 	return NumModified > 0;
@@ -1541,6 +2058,59 @@ bool UMaterialEditingLibrary::GetStaticSwitchParameterSource(UMaterialInterface*
 		return GetParameterSource(Material, MaterialInfo, MaterialGuids, ParameterName, ParameterSource);
 	}
 	return false;
+}
+
+int32 UMaterialEditingLibrary::GetNumShaderTypes(UMaterialInterface* Material)
+{
+	return UMaterialEditingLibrary::ListShaders(Material).Num();
+}
+
+TArray<FDebugShaderInfo> UMaterialEditingLibrary::GetShaderInfoFromTypeInfo(const TArray<FDebugShaderTypeInfo>& InShaderTypeInfos)
+{
+	TArray<FDebugShaderInfo> OutShaderInfos;
+
+	for (FDebugShaderTypeInfo const& ShaderInfo : InShaderTypeInfos)
+	{
+		for (FShaderType* ShaderType : ShaderInfo.ShaderTypes)
+		{
+			if (ShaderType)
+			{
+				OutShaderInfos.Add({
+					ShaderInfo.VFType ? ShaderInfo.VFType->GetFName() : NAME_None,
+					ShaderType->GetFName()
+					});
+			}
+		}
+
+		for (FDebugShaderPipelineInfo const& PipelineInfo : ShaderInfo.Pipelines)
+		{
+			for (FShaderType* ShaderType : PipelineInfo.ShaderTypes)
+			{
+				if (ShaderType)
+				{
+					OutShaderInfos.Add({
+						ShaderInfo.VFType ? ShaderInfo.VFType->GetFName() : NAME_None,
+						ShaderType->GetFName()
+						});
+				}
+			}
+		}
+	}
+
+	return OutShaderInfos;
+}
+
+TArray<FDebugShaderInfo> UMaterialEditingLibrary::ListShaders(UMaterialInterface* Material)
+{
+	if (!Material)
+	{
+		return {};
+	}
+
+	TArray<FDebugShaderTypeInfo> ValidationShaderTypeInfos = GetShadersUsingCompilationParameters_GameThread(Material);
+	const TArray<FDebugShaderInfo> ValidationShaderDebugInfo = GetShaderInfoFromTypeInfo(ValidationShaderTypeInfos);
+
+	return ValidationShaderDebugInfo;
 }
 
 FMaterialStatistics UMaterialEditingLibrary::GetStatistics(class UMaterialInterface* Material)

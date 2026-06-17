@@ -52,6 +52,14 @@ UnrealCloudDDC:
   EnableInlineSmallBlobs: {{ $config.EnableInlineSmallBlobs }}
 {{- end }}
 
+{{- if hasKey $config "UseLastAccessBackgroundService" }}
+  UseLastAccessBackgroundService: {{ $config.UseLastAccessBackgroundService }}
+{{- end }}
+
+{{- if hasKey $config "RemoveReferencesOnBlobDeletion" }}
+  RemoveReferencesOnBlobDeletion: {{ $config.RemoveReferencesOnBlobDeletion }}
+{{- end }}
+
 {{ if $config.StorageImplementations }}
   StorageImplementations:
   {{- range $config.StorageImplementations -}}
@@ -76,7 +84,9 @@ UnrealCloudDDC:
 
 {{- if or ($config.Jupiter) (.Values.nginx.useDomainSockets) }}
 Jupiter: 
+{{ if $config.Jupiter }}
 {{ $config.Jupiter | toYaml | nindent 2 }}
+{{- end }}
 {{ if .Values.nginx.useDomainSockets }}
   UseDomainSockets: true
   DomainSocketsRoot: "/nginx"
@@ -102,8 +112,10 @@ Replication:
   - ReplicatorName: {{ required "ReplicatorName must be specified for a replicator" .ReplicatorName }}
     NamespaceToReplicate: {{ required "Namespace must be specified for a replicator" .Namespace }}
     MaxParallelReplications: {{ default 64  .MaxParallelReplications }}
+    EnableMultipartReplications: {{ default false  .EnableMultipartReplications }}
     SkipSnapshot: {{ default true  .SkipSnapshot }}
     PageSize: {{ default 1000  .PageSize }}
+    Version: {{ default "Refs"  .Version }}
     {{- if .SourceSite }}
     SourceSite: {{ .SourceSite }}
     {{- else if .ConnectionString }}

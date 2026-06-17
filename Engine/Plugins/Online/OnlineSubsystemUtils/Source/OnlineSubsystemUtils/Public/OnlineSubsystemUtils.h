@@ -78,7 +78,7 @@ protected:
 
 public:
 
-	virtual ~IOnlineSubsystemUtils() {}
+	virtual ~IOnlineSubsystemUtils() = default;
 
 	/**
 	 * Gets an FName that uniquely identifies an instance of OSS
@@ -151,6 +151,12 @@ public:
 	virtual int32 GetNumPIELogins() const = 0;
 	/** @return the array of valid credentials the user has setup for Play In Editor (PIE) */
 	virtual void GetPIELogins(TArray<FOnlineAccountCredentials>& Logins) = 0;
+
+	/**
+	 * Static check for whether online PIE is enabled. Safe to call at any point during startup —
+	 * uses CDO if UObjectInitialized(), falls back to reading INI + command line auth credentials.
+	 */
+	static ONLINESUBSYSTEMUTILS_API bool IsOnlinePIEEnabledStatic();
 #endif // WITH_EDITOR
 };
 

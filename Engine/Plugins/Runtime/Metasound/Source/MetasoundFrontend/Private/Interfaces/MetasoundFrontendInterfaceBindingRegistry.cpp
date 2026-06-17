@@ -35,8 +35,7 @@ namespace Metasound::Frontend
 	bool FInterfaceBindingRegistry::FindInterfaceBindingEntries(const FMetasoundFrontendVersion& InInputInterfaceVersion, TArray<const FInterfaceBindingRegistryEntry*>& OutEntries) const
 	{
 		TArray<const TUniquePtr<FInterfaceBindingRegistryEntry>*> FoundEntries;
-		const FInterfaceRegistryKey Key = GetInterfaceRegistryKey(InInputInterfaceVersion);
-		Entries.MultiFindPointer(Key, FoundEntries);
+		Entries.MultiFindPointer(InInputInterfaceVersion, FoundEntries);
 
 		OutEntries.Reset();
 		Algo::Transform(FoundEntries, OutEntries, [](const TUniquePtr<FInterfaceBindingRegistryEntry>* FoundEntry)
@@ -50,15 +49,13 @@ namespace Metasound::Frontend
 
 	void FInterfaceBindingRegistry::RegisterInterfaceBinding(const FMetasoundFrontendVersion& InInputInterfaceVersion, TUniquePtr<FInterfaceBindingRegistryEntry>&& InEntry)
 	{
-		FInterfaceRegistryKey Key = GetInterfaceRegistryKey(InInputInterfaceVersion);
-		Entries.Add(MoveTemp(Key), MoveTemp(InEntry));
+		Entries.Add(InInputInterfaceVersion, MoveTemp(InEntry));
 	}
 
 	bool FInterfaceBindingRegistry::UnregisterInterfaceBinding(const FMetasoundFrontendVersion& InInputInterfaceVersion, const FMetasoundFrontendVersion& InOutputInterfaceVersion)
 	{
 		TArray<const TUniquePtr<FInterfaceBindingRegistryEntry>*> FoundEntries;
-		const FInterfaceRegistryKey Key = GetInterfaceRegistryKey(InInputInterfaceVersion);
-		Entries.MultiFindPointer(Key, FoundEntries);
+		Entries.MultiFindPointer(InInputInterfaceVersion, FoundEntries);
 
 		for (const TUniquePtr<FInterfaceBindingRegistryEntry>* EntryPtr : FoundEntries)
 		{
@@ -66,7 +63,7 @@ namespace Metasound::Frontend
 			check(Entry);
 			if (Entry->GetOutputInterfaceVersion() == InOutputInterfaceVersion)
 			{
-				if (Entries.RemoveSingle(Key, *EntryPtr) > 0)
+				if (Entries.RemoveSingle(InInputInterfaceVersion, *EntryPtr) > 0)
 				{
 					return true;
 				}
@@ -78,8 +75,7 @@ namespace Metasound::Frontend
 
 	bool FInterfaceBindingRegistry::UnregisterAllInterfaceBindings(const FMetasoundFrontendVersion& InInputInterfaceVersion)
 	{
-		FInterfaceRegistryKey Key = GetInterfaceRegistryKey(InInputInterfaceVersion);
-		return Entries.Remove(Key) > 0;
+		return Entries.Remove(InInputInterfaceVersion) > 0;
 	}
 
 	IInterfaceBindingRegistry& IInterfaceBindingRegistry::Get()

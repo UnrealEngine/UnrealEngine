@@ -16,7 +16,7 @@ class ILocalizationDashboardModule
 {
 public:
 	/** Virtual destructor. */
-	virtual ~ILocalizationDashboardModule() { }
+	virtual ~ILocalizationDashboardModule() = default;
 
 	/**
 	 * Shows the localization dashboard UI.

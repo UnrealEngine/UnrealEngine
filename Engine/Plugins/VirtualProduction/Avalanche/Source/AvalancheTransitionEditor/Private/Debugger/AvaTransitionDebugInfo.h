@@ -2,7 +2,9 @@
 
 #pragma once
 
-#if WITH_STATETREE_DEBUGGER
+#include "AvaTransitionDebugDefinitions.h"
+
+#if UE_AVA_WITH_TRANSITION_DEBUG
 
 #include "Containers/UnrealString.h"
 #include "Math/Color.h"
@@ -18,4 +20,4 @@ struct FAvaTransitionDebugInfo
 	FLinearColor Color;
 };
 
-#endif // WITH_STATETREE_DEBUGGER
+#endif // UE_AVA_WITH_TRANSITION_DEBUG

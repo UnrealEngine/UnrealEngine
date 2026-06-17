@@ -567,7 +567,7 @@ AActor* ADMXMVRSceneActor::SpawnMVRActor(const TSubclassOf<AActor>&ActorClass, U
 
 	if (!FixturePatch->GetFixtureType())
 	{
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Cannot spawn fixture for Fixture Patch '%s'. Fixture Patch has no Fixture Type set."), *FixturePatch->Name);
+		UE_LOGF(LogDMXRuntime, Warning, "Cannot spawn fixture for Fixture Patch '%ls'. Fixture Patch has no Fixture Type set.", *FixturePatch->Name);
 		return nullptr;
 	}
 
@@ -593,7 +593,7 @@ AActor* ADMXMVRSceneActor::SpawnMVRActor(const TSubclassOf<AActor>&ActorClass, U
 	USceneComponent* RootComponentOfChildActor = NewFixtureActor->GetRootComponent();
 	if (!RootComponentOfChildActor)
 	{
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Cannot spawn MVR Fixture Actor of Class %s, the Actor does not specifiy a root component."), *ActorClass->GetName());
+		UE_LOGF(LogDMXRuntime, Warning, "Cannot spawn MVR Fixture Actor of Class %ls, the Actor does not specifiy a root component.", *ActorClass->GetName());
 		NewFixtureActor->Destroy();
 		return nullptr;
 	}

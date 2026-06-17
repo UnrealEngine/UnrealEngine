@@ -82,7 +82,7 @@ public:
 
 		FBulkDataIORequestCallBack AsyncFileCallBack = [this, RequestID](bool bWasCancelled, IBulkDataIORequest* Req)
 		{
-			UE_LOG(LogAnimationCompression, Log, TEXT("ACL completed the stream in request!"));
+			UE_LOGF(LogAnimationCompression, Log, "ACL completed the stream in request!");
 
 			// Tell ACL whether the streaming request was a success or not, this is thread safe
 			if (bWasCancelled)
@@ -91,12 +91,12 @@ public:
 				this->complete(RequestID);
 		};
 
-		UE_LOG(LogAnimationCompression, Log, TEXT("ACL starting a new stream in request!"));
+		UE_LOGF(LogAnimationCompression, Log, "ACL starting a new stream in request!");
 
 		// Allocate our bulk data buffer on the first stream in request
 		if (CanAllocateBulkData)
 		{
-			UE_LOG(LogAnimationCompression, Log, TEXT("ACL is allocating the database bulk data!"));
+			UE_LOGF(LogAnimationCompression, Log, "ACL is allocating the database bulk data!");
 
 #if WITH_VMEM_MANAGEMENT
 			check(!bIsBulkDataCommited);
@@ -119,7 +119,7 @@ public:
 		PendingIORequest = StreamableBulkData.CreateStreamingRequest(BulkDataReadOffset, Size, AIOP_Low, &AsyncFileCallBack, DestBulkDataPtr);
 		if (PendingIORequest == nullptr)
 		{
-			UE_LOG(LogAnimationCompression, Warning, TEXT("ACL failed to initiate database stream in request!"));
+			UE_LOGF(LogAnimationCompression, Warning, "ACL failed to initiate database stream in request!");
 			cancel(RequestID);
 		}
 	}
@@ -137,13 +137,13 @@ public:
 		// If we already did a stream in request, wait for it to complete and clear it
 		WaitForStreamingToComplete();
 
-		UE_LOG(LogAnimationCompression, Log, TEXT("ACL is streaming out a database!"));
+		UE_LOGF(LogAnimationCompression, Log, "ACL is streaming out a database!");
 
 		// Free our bulk data on the last stream out request
 		if (CanDeallocateBulkData)
 		{
 			// TODO: Make this optional?
-			UE_LOG(LogAnimationCompression, Log, TEXT("ACL is deallocating the database bulk data!"));
+			UE_LOGF(LogAnimationCompression, Log, "ACL is deallocating the database bulk data!");
 
 #if WITH_VMEM_MANAGEMENT
 			check(bIsBulkDataCommited);

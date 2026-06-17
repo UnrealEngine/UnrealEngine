@@ -197,25 +197,25 @@ struct FScopeLogTime : public FConditionalScopeLogTime
 };
 
 #define SCOPE_LOG_TIME(Name,CumulativePtr) \
-	FConditionalScopeLogTime PREPROCESSOR_JOIN(ScopeLogTime,__LINE__)(true, Name, CumulativePtr);
+	FConditionalScopeLogTime UE_JOIN(ScopeLogTime,__LINE__)(true, Name, CumulativePtr);
 
 #define SCOPE_LOG_TIME_IN_SECONDS(Name,CumulativePtr) \
-	FConditionalScopeLogTime PREPROCESSOR_JOIN(ScopeLogTime,__LINE__)(true, Name, CumulativePtr, FScopeLogTime::ScopeLog_Seconds);
+	FConditionalScopeLogTime UE_JOIN(ScopeLogTime,__LINE__)(true, Name, CumulativePtr, FScopeLogTime::ScopeLog_Seconds);
 
 #define SCOPE_LOG_TIME_FUNC() \
-	FConditionalScopeLogTime PREPROCESSOR_JOIN(ScopeLogTime,__LINE__)(true, __FUNCTION__);
+	FConditionalScopeLogTime UE_JOIN(ScopeLogTime,__LINE__)(true, __FUNCTION__);
 
 #define SCOPE_LOG_TIME_FUNC_WITH_GLOBAL(CumulativePtr) \
-	FConditionalScopeLogTime PREPROCESSOR_JOIN(ScopeLogTime,__LINE__)(true, __FUNCTION__,CumulativePtr);
+	FConditionalScopeLogTime UE_JOIN(ScopeLogTime,__LINE__)(true, __FUNCTION__,CumulativePtr);
 
 #define CONDITIONAL_SCOPE_LOG_TIME(Condition, Name,CumulativePtr) \
-	FConditionalScopeLogTime PREPROCESSOR_JOIN(ScopeLogTime,__LINE__)(Condition, Name, CumulativePtr);
+	FConditionalScopeLogTime UE_JOIN(ScopeLogTime,__LINE__)(Condition, Name, CumulativePtr);
 
 #define CONDITIONAL_SCOPE_LOG_TIME_IN_SECONDS(Condition, Name,CumulativePtr) \
-	FConditionalScopeLogTime PREPROCESSOR_JOIN(ScopeLogTime,__LINE__)(Condition, Name, CumulativePtr, FScopeLogTime::ScopeLog_Seconds);
+	FConditionalScopeLogTime UE_JOIN(ScopeLogTime,__LINE__)(Condition, Name, CumulativePtr, FScopeLogTime::ScopeLog_Seconds);
 
 #define CONDITIONAL_SCOPE_LOG_TIME_FUNC(Condition) \
-	FConditionalScopeLogTime PREPROCESSOR_JOIN(ScopeLogTime,__LINE__)(Condition, __FUNCTION__);
+	FConditionalScopeLogTime UE_JOIN(ScopeLogTime,__LINE__)(Condition, __FUNCTION__);
 
 #define CONDITIONAL_SCOPE_LOG_TIME_FUNC_WITH_GLOBAL(Condition, CumulativePtr) \
-	FConditionalScopeLogTime PREPROCESSOR_JOIN(ScopeLogTime,__LINE__)(Condition, __FUNCTION__,CumulativePtr);
+	FConditionalScopeLogTime UE_JOIN(ScopeLogTime,__LINE__)(Condition, __FUNCTION__,CumulativePtr);

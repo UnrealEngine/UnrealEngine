@@ -13,11 +13,7 @@
 #include "Editor.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
-#include "MaterialEditor/DEditorTextureParameterValue.h"
-#include "MaterialEditor/DEditorRuntimeVirtualTextureParameterValue.h"
-#include "MaterialEditor/DEditorSparseVolumeTextureParameterValue.h"
 #include "Materials/Material.h"
-#include "MaterialEditor/MaterialEditorInstanceConstant.h"
 #include "ThumbnailRendering/SceneThumbnailInfoWithPrimitive.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstance.h"
@@ -37,6 +33,11 @@
 #include "MaterialEditor.h"
 #include "MaterialEditorActions.h"
 #include "MaterialEditorUtilities.h"
+#include "MaterialEditor/DEditorTextureParameterValue.h"
+#include "MaterialEditor/DEditorRuntimeVirtualTextureParameterValue.h"
+#include "MaterialEditor/DEditorSparseVolumeTextureParameterValue.h"
+#include "MaterialEditor/DEditorStaticSwitchParameterValue.h"
+#include "MaterialEditor/MaterialEditorInstanceConstant.h"
 
 #include "PropertyEditorModule.h"
 #include "MaterialEditorInstanceDetailCustomization.h"
@@ -62,14 +63,18 @@
 #include "MaterialEditorViewportToolbarSections.h"
 #include "Materials/MaterialFunctionMaterialLayer.h"
 #include "Materials/MaterialFunctionMaterialLayerBlend.h"
+#include "Materials/MaterialInstanceBasePropertyOverrides.h"
+#include "Materials/MaterialExpressionUtils.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Notifications/SNotificationBackground.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "SMaterialEditorSubstrateWidget.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #include "DiffTool/Widgets/SMaterialRevisionMenu.h"
+#include "Preferences/MaterialEditorOptions.h"
 
 #define LOCTEXT_NAMESPACE "MaterialInstanceEditor"
 
@@ -78,7 +83,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogMaterialInstanceEditor, Log, All);
 static TAutoConsoleVariable<bool> CVarEnableTextureValidationInMaterialInstanceEditor(
 	TEXT("r.MaterialEditor.EnableTextureValidation"),
 	true,
-	TEXT("Enables expensive texture validation in the material instance editor.  On by default.  Disable this to improve performance when changing texture paramters on large materials."),
+	TEXT("Enables expensive texture validation in the material instance editor.  On by default.  Disable this to improve performance when changing texture parameters on large materials."),
 	ECVF_Default
 );
 
@@ -522,16 +527,18 @@ void FMaterialInstanceEditor::InitMaterialInstanceEditor( const EToolkitMode::Ty
 
 		if ( InstanceConstant->Parent == nullptr || !SetPreviewAssetByName( *InstanceConstant->Parent->PreviewMesh.ToString() ) )
 		{
-			USceneThumbnailInfoWithPrimitive* ThumbnailInfoWithPrim = Cast<USceneThumbnailInfoWithPrimitive>( InstanceConstant->ThumbnailInfo );
-
-			if ( ThumbnailInfoWithPrim != nullptr )
+			// Fallback on the default material editor preview mesh
+			if (const UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get())
 			{
-				SetPreviewAssetByName( *ThumbnailInfoWithPrim->PreviewMesh.ToString() );
+				SetPreviewAsset(MaterialEditorOptions->GetPreviewMesh());
 			}
 		}
 	}
 
-	Refresh();
+	PreviewVC->RefreshViewport();
+	RebuildInheritanceList();
+	MaterialInstanceDetails->SetObject(MaterialEditorInstance, true);
+	RefreshOnScreenTextureWarnings();
 
 	// Notify other editors if this material editor has a post process named output, which may affect their preview
 	NotifyUserSceneTextureLoadOrUnload();
@@ -785,7 +792,7 @@ void FMaterialInstanceEditor::OnApply()
 {
 	if (bIsFunctionPreviewMaterial && MaterialEditorInstance)
 	{
-		UE_LOG(LogMaterialInstanceEditor, Log, TEXT("Applying instance %s"), *GetEditingObjects()[0]->GetName());
+		UE_LOGF(LogMaterialInstanceEditor, Log, "Applying instance %ls", *GetEditingObjects()[0]->GetName());
 		MaterialEditorInstance->bIsFunctionInstanceDirty = true;
 		MaterialEditorInstance->ApplySourceFunctionChanges();
 	}
@@ -1042,6 +1049,23 @@ TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_Preview( const FSpawnTabA
 			[
 				PreviewUIViewport.ToSharedRef()
 			]
+			+ SOverlay::Slot()
+			.Padding(8)
+			.VAlign(VAlign_Bottom)
+			.HAlign(HAlign_Right)
+			[
+				SNew(SNotificationBackground)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.Padding(6.f)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SAssignNew(NumShadersPillText, STextBlock)
+					]
+				]
+			]
 		];
 
 	PreviewVC->OnAddedToTab( SpawnedTab );
@@ -1064,8 +1088,6 @@ TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_Properties( const FSpawnT
 				MaterialInstanceDetails.ToSharedRef()
 			]
 		];
-
-	UpdatePropertyWindow();
 
 	AddToSpawnedToolPanels( Args.GetTabId().TabType, SpawnedTab );
 	return SpawnedTab;
@@ -1112,100 +1134,6 @@ TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_PreviewSettings(const FSp
 	return SpawnedTab;
 }
 
-TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_AssetBrowser(const FSpawnTabArgs& Args)
-{
-	check(Args.GetTabId() == FMaterialInstanceEditorTabs::AssetBrowserTabId);
-
-	// TSharedRef<SWidget> InWidget = SNullWidget::NullWidget;
-	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
-
-	// Configure filter for asset picker
-	FAssetPickerConfig Config;
-	Config.SelectionMode = ESelectionMode::Single;
-	Config.Filter.ClassPaths.Add(UMaterialFunctionMaterialLayer::StaticClass()->GetClassPathName());
-	Config.Filter.ClassPaths.Add(UMaterialFunctionMaterialLayerInstance::StaticClass()->GetClassPathName());
-	Config.Filter.ClassPaths.Add(UMaterialFunctionMaterialLayerBlend::StaticClass()->GetClassPathName());
-	Config.Filter.ClassPaths.Add(UMaterialFunctionMaterialLayerBlendInstance::StaticClass()->GetClassPathName());
-	Config.bAddFilterUI = true;
-	Config.ThumbnailScale = 0.4f;
-	Config.InitialThumbnailSize = EThumbnailSize::Small;
-	Config.InitialAssetViewType = EAssetViewType::Tile;
-	Config.OnAssetDoubleClicked = FOnAssetDoubleClicked::CreateSP(this, &FMaterialInstanceEditor::OnAssetDoubleClicked);
-	Config.OnGetAssetContextMenu = FOnGetAssetContextMenu::CreateSP(this, &FMaterialInstanceEditor::OnGetAssetContextMenu);
-	Config.bForceShowEngineContent = true;
-	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
-		.Label(LOCTEXT("AssetBrowserTab", "Asset Browser"))
-		[
-			SNew(SBox)
-			[
-				ContentBrowserModule.Get().CreateAssetPicker(Config)
-			]
-		];
-
-	return SpawnedTab;
-}
-TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_Substrate(const FSpawnTabArgs& Args)
-{
-	check(Args.GetTabId() == FMaterialInstanceEditorTabs::SubstrateTabId);
-
-	TSharedRef<SDockTab> SubstrateTab = SNew(SDockTab)
-		.Label(LOCTEXT("MaterialSubstrateTabTitle", "Substrate"))
-		[
-			SNew(SBox)
-			[
-				SubstrateWidget.ToSharedRef()
-			]
-		];
-
-	return SubstrateTab;
-}
-TSharedPtr<SWidget> FMaterialInstanceEditor::OnGetAssetContextMenu(const TArray<FAssetData>& SelectedAssets) const
-{
-	if (SelectedAssets.Num() <= 0)
-	{
-		return nullptr;
-	}
-
-	UObject* SelectedAsset = SelectedAssets[0].GetAsset();
-	if (SelectedAsset == nullptr)
-	{
-		return nullptr;
-	}
-	
-	FMenuBuilder MenuBuilder(true, MakeShared<FUICommandList>());
-
-	MenuBuilder.BeginSection(TEXT("Asset"), LOCTEXT("AssetSectionLabel", "Asset"));
-	{
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("Browse", "Browse to Asset"),
-			LOCTEXT("BrowseTooltip", "Browses to the associated asset and selects it in the most recently used Content Browser (summoning one if necessary)"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "SystemWideCommands.FindInContentBrowser.Small"),
-			FUIAction(
-				FExecuteAction::CreateLambda([SelectedAsset] ()
-				{
-					if (SelectedAsset)
-					{
-						const TArray<FAssetData>& Assets = { SelectedAsset };
-						const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-						ContentBrowserModule.Get().SyncBrowserToAssets(Assets);
-					}
-				}),
-				FCanExecuteAction::CreateLambda([] () { return true; })
-			)
-		);
-	}
-	MenuBuilder.EndSection();
-
-	return MenuBuilder.MakeWidget();
-}
-
-void FMaterialInstanceEditor::OnAssetDoubleClicked(const FAssetData& AssetData)
-{
-	if (UAssetEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
-	{
-		EditorSubsystem->OpenEditorForAsset(AssetData.ToSoftObjectPath());
-	}
-}
 void FMaterialInstanceEditor::AddToSpawnedToolPanels(const FName& TabIdentifier, const TSharedRef<SDockTab>& SpawnedTab)
 {
 	TWeakPtr<SDockTab>* TabSpot = SpawnedToolPanels.Find(TabIdentifier);
@@ -1258,7 +1186,7 @@ FLinearColor FMaterialInstanceEditor::GetWorldCentricTabColorScale() const
 
 UMaterialInterface* FMaterialInstanceEditor::GetMaterialInterface() const
 {
-	return MaterialEditorInstance->SourceInstance;
+	return MaterialEditorInstance->PreviewInstance ? MaterialEditorInstance->PreviewInstance : MaterialEditorInstance->SourceInstance;
 }
 
 void FMaterialInstanceEditor::NotifyPreChange(FProperty* PropertyThatChanged)
@@ -1307,7 +1235,9 @@ void FMaterialInstanceEditor::NotifyPostChange( const FPropertyChangedEvent& Pro
 	// Rebuild the property window to account for the possibility that  
 	// the item changed was a static switch or function call parameter
 	UObject* PropertyClass = PropertyThatChanged->GetOwner<UObject>();
-	if(PropertyClass && (PropertyClass->GetName() == TEXT("DEditorStaticSwitchParameterValue") || PropertyClass->GetName() == TEXT("EditorParameterGroup"))//DEditorMaterialLayerParameters"))
+	if(PropertyClass && (PropertyClass == UDEditorStaticSwitchParameterValue::StaticClass() || 
+		PropertyClass == FEditorParameterGroup::StaticStruct() || 
+		PropertyClass == FMaterialInstanceBasePropertyOverrides::StaticStruct())
 		&& MaterialEditorInstance->Parent && MaterialEditorInstance->SourceInstance )
 	{
 		// TODO: We need to hit this on MaterialLayerParam updates but only get notifications for their array elements changing, hence the overly generic test above
@@ -1318,15 +1248,23 @@ void FMaterialInstanceEditor::NotifyPostChange( const FPropertyChangedEvent& Pro
 	}
 
 	if (PropertyClass && 
-	   (PropertyClass->GetName() == TEXT("DEditorTextureParameterValue") || 
-		PropertyClass->GetName() == TEXT("DEditorRuntimeVirtualTextureParameterValue") ||
-		PropertyClass->GetName() == TEXT("DEditorSparseVolumeTextureParameterValue")))
+	   (PropertyClass == UDEditorTextureParameterValue::StaticClass() ||
+		PropertyClass == UDEditorRuntimeVirtualTextureParameterValue::StaticClass()||
+		PropertyClass == UDEditorSparseVolumeTextureParameterValue::StaticClass()))
 	{
 		RefreshOnScreenTextureWarnings();
 	}
+	
+	const bool bRefreshStats = PropertyClass && (
+		PropertyClass == UDEditorStaticSwitchParameterValue::StaticClass() ||
+		PropertyClass == FMaterialInstanceBasePropertyOverrides::StaticStruct()
+		);
 
-	// something was changed in the material so we need to reflect this in the stats
-	MaterialStatsManager->SignalMaterialChanged();
+	if (bRefreshStats)
+	{
+		// something was changed in the material so we need to reflect this in the stats
+		MaterialStatsManager->SignalMaterialChanged();
+	}
 
 	// Update the preview window when the user changes a property.
 	PreviewVC->RefreshViewport();
@@ -1337,12 +1275,20 @@ void FMaterialInstanceEditor::RefreshPreviewAsset()
 	UObject* PreviewAsset = MaterialEditorInstance->SourceInstance->PreviewMesh.TryLoad();
 	if (!PreviewAsset)
 	{
-		// Attempt to use the parent material's preview mesh if the instance's preview mesh is invalid, and use a default
-		//	sphere instead if the parent's mesh is also invalid
+		// Attempt to use the parent material's preview mesh if the instance's preview mesh is invalid, and use the default
+		//	preview mesh instead if the parent's mesh is also invalid
 		UMaterialInterface* ParentMaterial = MaterialEditorInstance->SourceInstance->Parent;
 
-		UObject* ParentPreview = ParentMaterial != nullptr ? ParentMaterial->PreviewMesh.TryLoad() : nullptr;
-		PreviewAsset = ParentPreview != nullptr ? ParentPreview : ToRawPtr(GUnrealEd->GetThumbnailManager()->EditorSphere);
+		PreviewAsset = ParentMaterial != nullptr ? ParentMaterial->PreviewMesh.TryLoad() : nullptr;
+
+		if (!PreviewAsset)
+		{
+			// Fallback on the default material editor preview mesh
+			if (const UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get())
+			{
+				PreviewAsset = MaterialEditorOptions->GetPreviewMesh();
+			}
+		}
 
 		USceneThumbnailInfoWithPrimitive* ThumbnailInfo = Cast<USceneThumbnailInfoWithPrimitive>(MaterialEditorInstance->SourceInstance->ThumbnailInfo);
 		if (ThumbnailInfo)
@@ -1478,6 +1424,9 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 			UEnum* MaterialTypeEnum = StaticEnum<ERuntimeVirtualTextureMaterialType>();
 			check(MaterialTypeEnum);
 
+			TMap<FGuid, TObjectPtr<UMaterialExpression>> MaterialGuids;
+			BaseMaterial->BuildExpressionParametersGuidsMap(MaterialGuids);
+
 			const int32 GroupCount = MaterialEditorInstance->ParameterGroups.Num();
 			for (int32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
 			{
@@ -1492,8 +1441,14 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 						MaterialEditorInstance->SourceInstance->GetTextureParameterValue(TextureParameterValue->ParameterInfo, Texture);
 						if (Texture)
 						{
-							EMaterialSamplerType SamplerType = UMaterialExpressionTextureBase::GetSamplerTypeForTexture(Texture);
-							UMaterialExpressionTextureSampleParameter* Expression = BaseMaterial->FindExpressionByGUID<UMaterialExpressionTextureSampleParameter>(TextureParameterValue->ExpressionId);
+							EMaterialSamplerType SamplerType = MaterialExpressionUtils::GetSamplerTypeForTexture(Texture);
+							UMaterialExpressionTextureSampleParameter* Expression = nullptr;
+
+							TObjectPtr<UMaterialExpression>* MapExpressions = MaterialGuids.Find(TextureParameterValue->ExpressionId);
+							if (MapExpressions)
+							{
+								Expression = Cast<UMaterialExpressionTextureSampleParameter>(*MapExpressions);
+							}
 
 							FString ErrorMessage;
 							if (Expression && !Expression->TextureIsValid(Texture, ErrorMessage))
@@ -1535,7 +1490,14 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 						MaterialEditorInstance->SourceInstance->GetRuntimeVirtualTextureParameterValue(RuntimeVirtualTextureParameterValue->ParameterInfo, RuntimeVirtualTexture);
 						if (RuntimeVirtualTexture)
 						{
-							UMaterialExpressionRuntimeVirtualTextureSampleParameter* Expression = BaseMaterial->FindExpressionByGUID<UMaterialExpressionRuntimeVirtualTextureSampleParameter>(RuntimeVirtualTextureParameterValue->ExpressionId);
+							UMaterialExpressionRuntimeVirtualTextureSampleParameter* Expression = nullptr;
+
+							TObjectPtr<UMaterialExpression>* MapExpression = MaterialGuids.Find(RuntimeVirtualTextureParameterValue->ExpressionId);
+							if (MapExpression)
+							{
+								Expression = Cast<UMaterialExpressionRuntimeVirtualTextureSampleParameter>(*MapExpression);
+							}
+
 							if (!Expression)
 							{
 								const FText ExpressionNameText = FText::Format(LOCTEXT("MissingRVTExpression", "Warning: Runtime Virtual Texture Expression {0} not found."), FText::FromName(RuntimeVirtualTextureParameterValue->ParameterInfo.Name));
@@ -1581,7 +1543,14 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 						MaterialEditorInstance->SourceInstance->GetSparseVolumeTextureParameterValue(SparseVolumeTextureParameterValue->ParameterInfo, SparseVolumeTexture);
 						if (SparseVolumeTexture)
 						{
-							UMaterialExpressionSparseVolumeTextureSampleParameter* Expression = BaseMaterial->FindExpressionByGUID<UMaterialExpressionSparseVolumeTextureSampleParameter>(SparseVolumeTextureParameterValue->ExpressionId);
+							UMaterialExpressionSparseVolumeTextureSampleParameter* Expression = nullptr;
+
+							TObjectPtr<UMaterialExpression>* MapExpression = MaterialGuids.Find(SparseVolumeTextureParameterValue->ExpressionId);
+							if (MapExpression)
+							{
+								Expression = Cast<UMaterialExpressionSparseVolumeTextureSampleParameter>(*MapExpression);
+							}
+
 							if (!Expression)
 							{
 								const FText ExpressionNameText = FText::Format(LOCTEXT("MissingSVTExpression", "Warning: Sparse Volume Texture Expression {0} not found."), FText::FromName(SparseVolumeTextureParameterValue->ParameterInfo.Name));
@@ -1650,6 +1619,24 @@ void FMaterialInstanceEditor::Tick(float DeltaTime)
 {
 	MaterialStatsManager->SetMaterial(MaterialEditorInstance->SourceInstance);
 	MaterialStatsManager->Update();
+
+	if (NumShadersPillText.IsValid())
+	{
+		// Update the Num Shaders text in the viewport.
+		if (MaterialEditorInstance->SourceInstance->bHasStaticPermutationResource)
+		{
+			EShaderPlatform Platform = GEditor->GetActiveShaderPlatform();
+			if (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Platform))
+			{
+				Platform = FDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(Platform);
+			}
+			NumShadersPillText->SetText(MaterialStatsManager->GetShaderCountText(Platform, GetCachedScalabilityCVars().MaterialQualityLevel, 0));
+		}
+		else
+		{
+			NumShadersPillText->SetText(NSLOCTEXT("MaterialInstanceEditor", "NumShadersText", "Shaders: 0"));
+		}
+	}
 }
 
 TStatId FMaterialInstanceEditor::GetStatId() const
@@ -1661,7 +1648,7 @@ void FMaterialInstanceEditor::SaveAsset_Execute()
 {
 	if (bIsFunctionPreviewMaterial && MaterialEditorInstance)
 	{
-		UE_LOG(LogMaterialInstanceEditor, Log, TEXT("Saving and applying instance %s"), *GetEditingObjects()[0]->GetName());
+		UE_LOGF(LogMaterialInstanceEditor, Log, "Saving and applying instance %ls", *GetEditingObjects()[0]->GetName());
 		MaterialEditorInstance->ApplySourceFunctionChanges();
 	}
 
@@ -1672,7 +1659,7 @@ void FMaterialInstanceEditor::SaveAssetAs_Execute()
 {
 	if (bIsFunctionPreviewMaterial && MaterialEditorInstance)
 	{
-		UE_LOG(LogMaterialInstanceEditor, Log, TEXT("Saving and applying instance %s"), *GetEditingObjects()[0]->GetName());
+		UE_LOGF(LogMaterialInstanceEditor, Log, "Saving and applying instance %ls", *GetEditingObjects()[0]->GetName());
 		MaterialEditorInstance->ApplySourceFunctionChanges();
 	}
 
@@ -1682,15 +1669,17 @@ void FMaterialInstanceEditor::SaveAssetAs_Execute()
 void FMaterialInstanceEditor::SaveSettings()
 {
 	GConfig->SetBool(TEXT("MaterialInstanceEditor"), TEXT("bDrawGrid"), PreviewVC->IsRealtime(), GEditorPerProjectIni);
-	GConfig->SetInt(TEXT("MaterialInstanceEditor"), TEXT("PrimType"), PreviewVC->PreviewPrimType, GEditorPerProjectIni);
+
+	if (UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get())
+	{
+		MaterialEditorOptions->SaveConfig();
+	}
 }
 
 void FMaterialInstanceEditor::LoadSettings()
 {
 	bool bRealtime=false;
-	int32 PrimType=static_cast<EThumbnailPrimType>( TPT_Sphere );
 	GConfig->GetBool(TEXT("MaterialInstanceEditor"), TEXT("bDrawGrid"), bRealtime, GEditorPerProjectIni);
-	GConfig->GetInt(TEXT("MaterialInstanceEditor"), TEXT("PrimType"), PrimType, GEditorPerProjectIni);
 
 	if(PreviewVC.IsValid())
 	{
@@ -1698,8 +1687,6 @@ void FMaterialInstanceEditor::LoadSettings()
 		{
 			PreviewVC->OnToggleRealtime();
 		}
-
-		PreviewVC->OnSetPreviewPrimitive( static_cast<EThumbnailPrimType>(PrimType), true);
 	}
 }
 
@@ -1832,3 +1819,4 @@ void FMaterialInstanceEditor::NotifyUserSceneTextureLoadOrUnload()
 }
 
 #undef LOCTEXT_NAMESPACE
+

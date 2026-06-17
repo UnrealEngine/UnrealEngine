@@ -6,20 +6,50 @@
 #include "HAL/PlatformTime.h"
 #include "IO/HttpIoDispatcher.h"
 #include "IO/IoAllocators.h"
+#include "IO/IoHash.h"
 #include "IO/IoOffsetLength.h"
 #include "IO/IoStatus.h"
 #include "IO/IoStoreOnDemand.h"
 #include "OnDemandBackendStatus.h"
 #include "OnDemandIoStore.h"
-#include "OnDemandHttpThread.h" // EHttpRequestType
+#include "OnDemandHttpIoDispatcher.h" // EHttpRequestType
 #include "Statistics.h"
+
+#include <atomic>
 
 namespace UE::IoStore
 {
 ////////////////////////////////////////////////////////////////////////////////
+int32 GIasHttpRangeRequestMinSizeKiB = 128;
+static FAutoConsoleVariableRef CVar_IasHttpRangeRequestMinSizeKiB(
+	TEXT("ias.HttpRangeRequestMinSizeKiB"),
+	GIasHttpRangeRequestMinSizeKiB,
+	TEXT("Minimum chunk size for partial chunk request(s)")
+);
 
-extern int32 GIasHttpRangeRequestMinSizeKiB;
-extern bool GIasEnableWriteOnlyDecoding;
+bool GIasEnableWriteOnlyDecoding = false;
+static FAutoConsoleVariableRef CVar_WriteOnlyDecoding(
+	TEXT("ias.EnableWriteOnlyDecoding"),
+	GIasEnableWriteOnlyDecoding,
+	TEXT("Enables the use of 'WriteOnly' flag when decoding to buffers with the 'HardwareTargetBuffer' flag")
+);
+
+bool GIasFastCancelEnabled = true;
+static FAutoConsoleVariableRef CVar_IasFastCancelEnabled(
+	TEXT("ias.FastCancelEnabled"),
+	GIasFastCancelEnabled,
+	TEXT("Enables canceling IAS requests before the completion callback has been triggered.")
+);
+
+////////////////////////////////////////////////////////////////////////////////
+static FIoHash GetHttpCacheKey(const FOnDemandChunkHash& ChunkHash, const FIoHttpRange& Range)
+{
+	FIoHashBuilder HashBuilder;
+	HashBuilder.Update(ChunkHash.GetData(), sizeof(FOnDemandChunkHash::ByteArray));
+	HashBuilder.Update(&Range, sizeof(FIoHttpRange));
+
+	return HashBuilder.Finalize();
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 class FHttpIoDispatcherBackend
@@ -30,13 +60,13 @@ class FHttpIoDispatcherBackend
 	struct FResolvedRequest
 	{
 		FResolvedRequest(FIoRequestImpl& InRequest, FOnDemandChunkInfo&& InChunkInfo, const FIoOffsetAndLength& InChunkRange)
-			: DispatcherRequest(InRequest)
+			: DispatcherRequest(&InRequest)
 			, ChunkInfo(MoveTemp(InChunkInfo))
 			, ChunkRange(InChunkRange)
 			, StartTimeCycles(FPlatformTime::Cycles64())
 		{
-			check(DispatcherRequest.BackendData == nullptr);
-			DispatcherRequest.BackendData = this;
+			check(DispatcherRequest->BackendData == nullptr);
+			DispatcherRequest->BackendData = this;
 		}
 
 		static FResolvedRequest* Get(FIoRequestImpl& DispatcherRequest)
@@ -46,24 +76,31 @@ class FHttpIoDispatcherBackend
 
 		static FResolvedRequest* Create(FIoRequestImpl& DispatcherRequest, FOnDemandChunkInfo&& ChunkInfo, const FIoOffsetAndLength& ChunkRange)
 		{
+			TUniqueLock Lock(AllocatorMutex);
 			return Allocator.Construct(DispatcherRequest, MoveTemp(ChunkInfo), ChunkRange);
 		}
 
-		static void Destroy(FResolvedRequest* ResolvedRequest)
+		static void Release(FResolvedRequest* ResolvedRequest)
 		{
-			check(ResolvedRequest->DispatcherRequest.BackendData == ResolvedRequest);
-			ResolvedRequest->DispatcherRequest.BackendData = nullptr;
-			Allocator.Destroy(ResolvedRequest);
+			if (1 == ResolvedRequest->RefCount.fetch_sub(1, std::memory_order_acq_rel))
+			{
+				ResolvedRequest->~FResolvedRequest();
+				TUniqueLock Lock(AllocatorMutex);
+				Allocator.Free(ResolvedRequest);
+			}
 		}
 
 		using FAllocator		= TSingleThreadedSlabAllocator<FResolvedRequest, 64>;
 		static FAllocator		Allocator;
+		static FMutex			AllocatorMutex;
 
-		FIoRequestImpl&			DispatcherRequest;
+		FIoRequestImpl*			DispatcherRequest;
 		FOnDemandChunkInfo		ChunkInfo;
 		FIoOffsetAndLength		ChunkRange;
 		FIoHttpRequest			HttpRequest;
 		uint64					StartTimeCycles;
+		std::atomic_int32_t		RefCount{2};
+		std::atomic_bool		bCompleted{false};
 	};
 
 public:
@@ -92,11 +129,12 @@ private:
 	FOnDemandIoBackendStats	Stats;
 	FOnDemandIoStore&		IoStore;
 	FIoRequestList			CompletedRequests;
-	FMutex					Mutex;
+	FMutex					CompletedRequestMutex;
 	FSharedBackendCtx		BackendContext;
 };
 
 FHttpIoDispatcherBackend::FResolvedRequest::FAllocator FHttpIoDispatcherBackend::FResolvedRequest::Allocator;
+FMutex FHttpIoDispatcherBackend::FResolvedRequest::AllocatorMutex;
 
 ////////////////////////////////////////////////////////////////////////////////
 FHttpIoDispatcherBackend::FHttpIoDispatcherBackend(FOnDemandIoStore& InIoStore)
@@ -154,6 +192,20 @@ void FHttpIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 			continue;
 		}
 
+		if (Request->Options.GetOffset() > ChunkInfo.RawSize())
+		{
+			// Mark the request as failed (FIoRequestImpl::SetFailed) but with a specific error code.
+			Request->SetLastBackendError(EIoErrorCode::InvalidParameter);
+
+			{
+				TUniqueLock _(CompletedRequestMutex);
+				CompletedRequests.AddTail(Request);
+			}
+
+			BackendContext->WakeUpDispatcherThreadDelegate.Execute();
+			continue;
+		}
+
 		const uint64 ResolvedSize = FMath::Min<uint64>(Request->Options.GetSize(), ChunkInfo.RawSize() - Request->Options.GetOffset());
 		Request->Options.SetRange(Request->Options.GetOffset(), ResolvedSize);
 		
@@ -173,14 +225,19 @@ void FHttpIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 				ResolvedSize).ConsumeValueOrDie();
 		}
 
-		const FIoHttpRange HttpRange = FIoHttpRange::FromOffsetAndLength(ChunkRange);
-		FResolvedRequest* ResolvedRequest = FResolvedRequest::Create(*Request, MoveTemp(ChunkInfo), ChunkRange);
+		FResolvedRequest*			ResolvedRequest = FResolvedRequest::Create(*Request, MoveTemp(ChunkInfo), ChunkRange);
+		const FIoHash				CacheKey = GetHttpCacheKey(ResolvedRequest->ChunkInfo.ChunkEntry().Hash, FIoHttpRange::FromOffsetAndLength(ChunkRange));
+		const FIoOffsetAndLength	PartitionRange(ChunkInfo.PartitionOffset() + ChunkRange.GetOffset(), ChunkRange.GetLength());
+		const FIoHttpRange			HttpRange = FIoHttpRange::FromOffsetAndLength(PartitionRange);
+		const FIoHash&				ResourceHash = ResolvedRequest->ChunkInfo.PartitionHash(); // Hash of the CDN resource
+		const EIoHttpFlags			Flags = EIoHttpFlags::Default; // Default flags will fetch the request from the local cache
+
 		ResolvedRequest->HttpRequest = Batch.Get(
 			ResolvedRequest->ChunkInfo.HostGroupName(),
 			ResolvedRequest->ChunkInfo.RelativeUrl(),
 			FIoHttpHeaders(),
-			FIoHttpOptions(Request->Priority, HttpRetryCount, EIoHttpFlags::Default, HttpRange),
-			ResolvedRequest->ChunkInfo.ChunkEntry().Hash,
+			FIoHttpOptions(Request->Priority, HttpRetryCount, Flags, HttpRange, CacheKey, FIoHttpMetadata(Request->ChunkId)),
+			ResourceHash,
 			[this, ResolvedRequest](FIoHttpResponse&& HttpResponse)
 			{
 				// Callbacks are always triggered from the task pool
@@ -195,15 +252,20 @@ FIoRequestImpl* FHttpIoDispatcherBackend::GetCompletedIoRequests()
 {
 	FIoRequestList Out;
 	{
-		TUniqueLock Lock(Mutex);
+		TUniqueLock Lock(CompletedRequestMutex);
 		Out = MoveTemp(CompletedRequests);
 		CompletedRequests = FIoRequestList();
 	}
 
 	for (FIoRequestImpl& R : Out)
 	{
-		FResolvedRequest::Destroy(reinterpret_cast<FResolvedRequest*>(R.BackendData));
-		check(R.BackendData == nullptr);
+		if (R.BackendData == nullptr)
+		{
+			continue;
+		}
+
+		FResolvedRequest::Release(reinterpret_cast<FResolvedRequest*>(R.BackendData));
+		R.BackendData = nullptr;
 	}
 
 	return Out.GetHead();
@@ -214,6 +276,21 @@ void FHttpIoDispatcherBackend::CancelIoRequest(FIoRequestImpl* Request)
 	if (FResolvedRequest* Resolved = FResolvedRequest::Get(*Request))
 	{
 		Resolved->HttpRequest.Cancel();
+
+		// Try and complete the request before the callback to cancel faster
+		if (GIasFastCancelEnabled)
+		{
+			bool bExpected = false;
+			if (Resolved->bCompleted.compare_exchange_strong(bExpected, true))
+			{
+				Resolved->DispatcherRequest = nullptr;
+				{
+					TUniqueLock Lock(CompletedRequestMutex);
+					CompletedRequests.AddTail(Request);
+				}
+				BackendContext->WakeUpDispatcherThreadDelegate.Execute();
+			}
+		}
 	}
 }
 
@@ -249,9 +326,20 @@ TIoStatusOr<uint64> FHttpIoDispatcherBackend::GetSizeForChunk(const FIoChunkId& 
 
 void FHttpIoDispatcherBackend::CompleteRequest(FResolvedRequest& ResolvedRequest, FIoHttpResponse&& HttpResponse)
 {
+	// Check whether the I/O dispatcher request has been canceled and added to the completed request(s)
+	if (GIasFastCancelEnabled)
+	{
+		bool bExpected = false;
+		if (ResolvedRequest.bCompleted.compare_exchange_strong(bExpected, true) == false)
+		{
+			return FResolvedRequest::Release(&ResolvedRequest);
+		}
+	}
+
+	check(ResolvedRequest.DispatcherRequest != nullptr);
 	FIoBuffer Chunk						= HttpResponse.GetBody();
 	FOnDemandChunkInfo& ChunkInfo		= ResolvedRequest.ChunkInfo;
-	FIoRequestImpl& DispatcherRequest	= ResolvedRequest.DispatcherRequest;
+	FIoRequestImpl& DispatcherRequest	= *ResolvedRequest.DispatcherRequest;
 
 	const bool bCancelled				= DispatcherRequest.IsCancelled();
 	bool bDecoded						= false;
@@ -283,7 +371,7 @@ void FHttpIoDispatcherBackend::CompleteRequest(FResolvedRequest& ResolvedRequest
 
 				if (FIoStatus Status = FHttpIoDispatcher::EvictFromCache(HttpResponse); !Status.IsOk())
 				{
-					UE_LOG(LogHttpIoDispatcher, Error, TEXT("Evict HTTP cache failed, reason '%s'"), *Status.ToString());
+					UE_LOGF(LogHttpIoDispatcher, Error, "Evict HTTP cache failed, reason '%ls'", *Status.ToString());
 				}
 			}
 			else
@@ -302,25 +390,19 @@ void FHttpIoDispatcherBackend::CompleteRequest(FResolvedRequest& ResolvedRequest
 		if (!HttpResponse.IsCached())
 		{
 			FIoStatus Status = FHttpIoDispatcher::CacheResponse(HttpResponse);
-			UE_CLOG(!Status.IsOk(), LogHttpIoDispatcher, Error, TEXT("Put HTTP cache failed, reason '%s'"), *Status.ToString());
+			UE_CLOGF(!Status.IsOk(), LogHttpIoDispatcher, Error, "Put HTTP cache failed, reason '%ls'", *Status.ToString());
 		}
-
-		Stats.OnIoRequestComplete(DispatcherRequest.GetBuffer().GetSize(), DurationMs);
 	}
-	else if (bCancelled)
-	{
-		Stats.OnIoRequestCancel();
-	}
-	else
+	else if (!bCancelled)
 	{
 		DispatcherRequest.SetFailed();
-		Stats.OnIoRequestError();
 	}
 	
 	LogRequest(ResolvedRequest, DispatcherRequest, bDecoded, HttpResponse.IsCached(), bCancelled, DurationMs);
+	FResolvedRequest::Release(&ResolvedRequest);
 
 	{
-		TUniqueLock Lock(Mutex);
+		TUniqueLock Lock(CompletedRequestMutex);
 		CompletedRequests.AddTail(&DispatcherRequest);
 	}
 
@@ -376,7 +458,7 @@ void FHttpIoDispatcherBackend::LogRequest(FResolvedRequest& ResolvedRequest, FIo
 		UncompressedSize >> 10,
 		DispacherRequest.Options.GetOffset(),
 		*LexToString(DispacherRequest.ChunkId),
-		*LexToString(ChunkInfo.Hash()),
+		*LexToString(ChunkInfo.PartitionHash()),
 		ChunkRange.GetOffset(), (ChunkRange.GetOffset() + ChunkRange.GetLength() - 1), ChunkSize,
 		100.0f * (float(ChunkRange.GetLength()) / float(ChunkSize)),
 		PrioToString(DispacherRequest.Priority));

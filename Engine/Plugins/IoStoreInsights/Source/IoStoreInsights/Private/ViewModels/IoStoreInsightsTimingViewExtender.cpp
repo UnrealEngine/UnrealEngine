@@ -107,7 +107,7 @@ namespace UE::IoStoreInsights
 			double EnumeratedTime = Stopwatch.GetAccumulatedTime();
 			if (EnumeratedTime > 0.01)
 			{
-				UE_LOG(LogTimingProfiler, Verbose, TEXT("[IO] Enumerated IoStore activities (%d request states, %d events) in %s."), RequestStates.Num(), AllIoEvents.Num(), *Insights::FormatTimeAuto(EnumeratedTime));
+				UE_LOGF(LogTimingProfiler, Verbose, "[IO] Enumerated IoStore activities (%d request states, %d events) in %ls.", RequestStates.Num(), AllIoEvents.Num(), *Insights::FormatTimeAuto(EnumeratedTime));
 			}
 
 			// Sort cached items by Start Time
@@ -118,7 +118,7 @@ namespace UE::IoStoreInsights
 			double SortTime = Stopwatch.GetAccumulatedTime();
 			if (SortTime > 0.01)
 			{
-				UE_LOG(LogTimingProfiler, Verbose, TEXT("[IO] Sorted IoStore activities (%d request states, %d events) in %s."), RequestStates.Num(), AllIoEvents.Num(), *Insights::FormatTimeAuto(SortTime));
+				UE_LOGF(LogTimingProfiler, Verbose, "[IO] Sorted IoStore activities (%d request states, %d events) in %ls.", RequestStates.Num(), AllIoEvents.Num(), *Insights::FormatTimeAuto(SortTime));
 			}
 
 			// Compute depth for IoStore activities (avoids overlaps).
@@ -183,7 +183,7 @@ namespace UE::IoStoreInsights
 					}
 				}
 				Stopwatch.Stop();
-				UE_LOG(LogTimingProfiler, Verbose, TEXT("[IO] Computed layout for IoStore activities in %s."), *Insights::FormatTimeAuto(Stopwatch.GetAccumulatedTime()));
+				UE_LOGF(LogTimingProfiler, Verbose, "[IO] Computed layout for IoStore activities in %ls.", *Insights::FormatTimeAuto(Stopwatch.GetAccumulatedTime()));
 
 				Stopwatch.Restart();
 				for (FIoStoreEventState& Event : AllIoEvents)
@@ -192,7 +192,7 @@ namespace UE::IoStoreInsights
 					ensure(Event.Depth < MaxLanes);
 				}
 				Stopwatch.Stop();
-				UE_LOG(LogTimingProfiler, Verbose, TEXT("[IO] Updated depth for events in %s."), *Insights::FormatTimeAuto(Stopwatch.GetAccumulatedTime()));
+				UE_LOGF(LogTimingProfiler, Verbose, "[IO] Updated depth for events in %ls.", *Insights::FormatTimeAuto(Stopwatch.GetAccumulatedTime()));
 			}
 		}
 	}

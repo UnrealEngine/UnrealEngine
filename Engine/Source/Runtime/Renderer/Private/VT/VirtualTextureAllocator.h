@@ -13,7 +13,7 @@ class FVirtualTextureAllocator
 {
 public:
 	RENDERER_API explicit FVirtualTextureAllocator(uint32 Dimensions);
-	~FVirtualTextureAllocator() {}
+	~FVirtualTextureAllocator() = default;
 
 	/**
 	 * Initialise the allocator

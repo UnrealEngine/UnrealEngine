@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RayTracingBasicShaders.h"
+#include "RayTracing/RayTracingBasicShaders.h"
 
 #if RHI_RAYTRACING
 

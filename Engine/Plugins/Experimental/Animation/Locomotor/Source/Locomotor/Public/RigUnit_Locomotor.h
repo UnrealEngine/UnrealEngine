@@ -344,6 +344,9 @@ struct LOCOMOTOR_API FFootSet
 	float PhaseOffset = 0.f;
 };
 
+/*
+ * A node providing access to the locomotor functionality for foot step generation.
+ */
 USTRUCT(meta=(DisplayName="Locomotor", Category="Simulation", Keywords="Walk Step Walker Walking Locomotion Procedural"))
 struct LOCOMOTOR_API FRigUnit_Locomotor: public FRigUnit_HighlevelBaseMutable
 {

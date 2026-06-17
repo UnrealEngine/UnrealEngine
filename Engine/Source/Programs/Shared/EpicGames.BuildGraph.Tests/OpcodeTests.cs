@@ -16,14 +16,14 @@ namespace EpicGames.BuildGraph.Tests
 		static object Evaluate(BgExpr expr)
 		{
 			(byte[] data, BgThunkDef[] methods) = BgCompiler.Compile(expr);
-			BgInterpreter interpreter = new BgInterpreter(data, methods, new Dictionary<string, string>());
+			BgInterpreter interpreter = new(data, methods, new Dictionary<string, string>());
 			return interpreter.Evaluate();
 		}
 
 		static BgOptionDef EvaluateOption(BgExpr expr)
 		{
 			(byte[] data, BgThunkDef[] methods) = BgCompiler.Compile(expr);
-			BgInterpreter interpreter = new BgInterpreter(data, methods, new Dictionary<string, string>());
+			BgInterpreter interpreter = new(data, methods, new Dictionary<string, string>());
 			interpreter.Evaluate();
 			return interpreter.OptionDefs[0];
 		}
@@ -307,7 +307,7 @@ namespace EpicGames.BuildGraph.Tests
 		public void StrSplit()
 		{
 			object result = Evaluate(((BgString)"1+2+3").Split("+"));
-			Assert.IsTrue(Enumerable.SequenceEqual((IEnumerable<object>)result, new[] { "1", "2", "3" }));
+			Assert.IsTrue(Enumerable.SequenceEqual((IEnumerable<object>)result, ["1", "2", "3"]));
 		}
 
 		[TestMethod]
@@ -349,8 +349,8 @@ namespace EpicGames.BuildGraph.Tests
 			Assert.AreEqual("value", result.DefaultValue);
 			Assert.AreEqual("abc", result.Pattern);
 			Assert.AreEqual("def", result.PatternFailed);
-			Assert.IsTrue(result.Values!.SequenceEqual(new[] { "value1", "value2" }));
-			Assert.IsTrue(result.ValueDescriptions!.SequenceEqual(new[] { "desc1", "desc2" }));
+			Assert.IsTrue(result.Values!.SequenceEqual(["value1", "value2"]));
+			Assert.IsTrue(result.ValueDescriptions!.SequenceEqual(["desc1", "desc2"]));
 		}
 
 		#endregion
@@ -367,7 +367,7 @@ namespace EpicGames.BuildGraph.Tests
 		public void EnumConstant()
 		{
 			object result = Evaluate((BgEnum<TestEnum>)TestEnum.ValueIs123);
-			Assert.AreEqual(result, 123);
+			Assert.AreEqual(123, result);
 		}
 
 		[TestMethod]
@@ -379,20 +379,20 @@ namespace EpicGames.BuildGraph.Tests
 			object result2 = Evaluate(BgEnum<TestEnum>.Parse(nameof(TestEnum.ValueIs456)));
 			Assert.AreEqual((int)TestEnum.ValueIs456, result2);
 
-			Assert.ThrowsException<InvalidDataException>(() => Evaluate(BgEnum<TestEnum>.Parse("Other")));
+			Assert.ThrowsExactly<InvalidDataException>(() => Evaluate(BgEnum<TestEnum>.Parse("Other")));
 		}
 
 		[TestMethod]
 		public void EnumToString()
 		{
 			object result1 = Evaluate(((BgEnum<TestEnum>)TestEnum.ValueIs123).ToBgString());
-			Assert.AreEqual(result1, nameof(TestEnum.ValueIs123));
+			Assert.AreEqual(nameof(TestEnum.ValueIs123), result1);
 
 			object result2 = Evaluate(((BgEnum<TestEnum>)TestEnum.ValueIs456).ToBgString());
-			Assert.AreEqual(result2, nameof(TestEnum.ValueIs456));
+			Assert.AreEqual(nameof(TestEnum.ValueIs456), result2);
 
 			object result3 = Evaluate(((BgEnum<TestEnum>)(TestEnum)789).ToBgString());
-			Assert.AreEqual(result3, "789");
+			Assert.AreEqual("789", result3);
 		}
 
 		#endregion
@@ -403,7 +403,7 @@ namespace EpicGames.BuildGraph.Tests
 		public void ListEmpty()
 		{
 			object result = Evaluate(BgList<BgInt>.Empty);
-			Assert.IsTrue(Enumerable.SequenceEqual(Enumerable.Empty<object>(), (IEnumerable<object>)result));
+			Assert.IsTrue(Enumerable.SequenceEqual([], (IEnumerable<object>)result));
 		}
 
 		[TestMethod]
@@ -424,58 +424,58 @@ namespace EpicGames.BuildGraph.Tests
 		public void ListPush()
 		{
 			object result1 = Evaluate(BgList<BgInt>.Empty.Add(1));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 1 }, (IEnumerable<object>)result1));
+			Assert.IsTrue(Enumerable.SequenceEqual([1], (IEnumerable<object>)result1));
 
 			object result2 = Evaluate(BgList<BgInt>.Empty.Add(1, 2).Add(3));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 1, 2, 3 }, (IEnumerable<object>)result2));
+			Assert.IsTrue(Enumerable.SequenceEqual([1, 2, 3], (IEnumerable<object>)result2));
 		}
 
 		[TestMethod]
 		public void ListConcat()
 		{
 			object result = Evaluate(BgList<BgInt>.Concat(BgList<BgInt>.Create(1, 2), BgList<BgInt>.Create(3)));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 1, 2, 3 }, (IEnumerable<object>)result));
+			Assert.IsTrue(Enumerable.SequenceEqual([1, 2, 3], (IEnumerable<object>)result));
 		}
 
 		[TestMethod]
 		public void ListUnion()
 		{
 			object result1 = Evaluate(BgList<BgInt>.Create(1, 2).Union(BgList<BgInt>.Create(3)));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 1, 2, 3 }, (IEnumerable<object>)result1));
+			Assert.IsTrue(Enumerable.SequenceEqual([1, 2, 3], (IEnumerable<object>)result1));
 
 			object result2 = Evaluate(BgList<BgInt>.Create(1, 2, 3).Union(BgList<BgInt>.Create(3)));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 1, 2, 3 }, (IEnumerable<object>)result2));
+			Assert.IsTrue(Enumerable.SequenceEqual([1, 2, 3], (IEnumerable<object>)result2));
 		}
 
 		[TestMethod]
 		public void ListExcept()
 		{
 			object result1 = Evaluate(BgList<BgInt>.Create(1, 2).Except(BgList<BgInt>.Create(3)));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 1, 2 }, (IEnumerable<object>)result1));
+			Assert.IsTrue(Enumerable.SequenceEqual([1, 2], (IEnumerable<object>)result1));
 
 			object result2 = Evaluate(BgList<BgInt>.Create(1, 2, 3).Except(BgList<BgInt>.Create(3)));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 1, 2 }, (IEnumerable<object>)result2));
+			Assert.IsTrue(Enumerable.SequenceEqual([1, 2], (IEnumerable<object>)result2));
 		}
 
 		[TestMethod]
 		public void ListSelect()
 		{
 			object result = Evaluate(BgList<BgInt>.Create(1, 1, 2, 2, 3).Select(x => x * 9));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 9, 9, 18, 18, 27 }, (IEnumerable<object>)result));
+			Assert.IsTrue(Enumerable.SequenceEqual([9, 9, 18, 18, 27], (IEnumerable<object>)result));
 		}
 
 		[TestMethod]
 		public void ListWhere()
 		{
 			object result = Evaluate(BgList<BgInt>.Create(1, 1, 2, 2, 3).Where(x => x >= 2));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 2, 2, 3 }, (IEnumerable<object>)result));
+			Assert.IsTrue(Enumerable.SequenceEqual([2, 2, 3], (IEnumerable<object>)result));
 		}
 
 		[TestMethod]
 		public void ListDistinct()
 		{
 			object result = Evaluate(BgList<BgInt>.Concat(BgList<BgInt>.Empty.Add(1, 1, 2, 2, 3), BgList<BgInt>.Empty.Add(3)).Distinct());
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 1, 2, 3 }, (IEnumerable<object>)result));
+			Assert.IsTrue(Enumerable.SequenceEqual([1, 2, 3], (IEnumerable<object>)result));
 		}
 
 		[TestMethod]
@@ -485,8 +485,8 @@ namespace EpicGames.BuildGraph.Tests
 			Assert.AreEqual("stringOption", result.Name);
 			Assert.AreEqual("description", result.Description);
 			Assert.AreEqual("value", result.DefaultValue);
-			Assert.IsTrue(result.Values!.SequenceEqual(new[] { "value1", "value2" }));
-			Assert.IsTrue(result.ValueDescriptions!.SequenceEqual(new[] { "desc1", "desc2" }));
+			Assert.IsTrue(result.Values!.SequenceEqual(["value1", "value2"]));
+			Assert.IsTrue(result.ValueDescriptions!.SequenceEqual(["desc1", "desc2"]));
 		}
 
 		#endregion
@@ -533,7 +533,7 @@ namespace EpicGames.BuildGraph.Tests
 		[TestMethod]
 		public void Throw()
 		{
-			Assert.ThrowsException<BgBytecodeException>(() => Evaluate(BgExpr.Throw<BgInt>("this is an exception")));
+			Assert.ThrowsExactly<BgBytecodeException>(() => Evaluate(BgExpr.Throw<BgInt>("this is an exception")));
 		}
 
 		static Task NativeMethod(BgInt a, BgString b, int c, string d) => throw new NotImplementedException();
@@ -580,20 +580,20 @@ namespace EpicGames.BuildGraph.Tests
 		[TestMethod]
 		public void Call()
 		{
-			BgFunc<BgBool> func = new BgFunc<BgBool>(() => true);
+			BgFunc<BgBool> func = new(() => true);
 			object result1 = Evaluate(func.Call());
 			Assert.AreEqual(true, result1);
 
-			BgFunc<BgInt, BgInt> func2 = new BgFunc<BgInt, BgInt>(x => (x * 3) + 2);
+			BgFunc<BgInt, BgInt> func2 = new(x => (x * 3) + 2);
 			object result2 = Evaluate(func2.Call(7));
 			Assert.AreEqual(23, result2);
 
-			BgFunc<BgInt, BgInt> func3a = new BgFunc<BgInt, BgInt>(x => x * 3);
-			BgFunc<BgInt, BgInt> func3b = new BgFunc<BgInt, BgInt>(x => func3a.Call(x) + 2);
+			BgFunc<BgInt, BgInt> func3a = new(x => x * 3);
+			BgFunc<BgInt, BgInt> func3b = new(x => func3a.Call(x) + 2);
 			object result3 = Evaluate(func3b.Call(7));
 			Assert.AreEqual(23, result3);
 
-			BgFunc<BgInt, BgInt, BgInt> func4 = new BgFunc<BgInt, BgInt, BgInt>((x, y) => (x + y));
+			BgFunc<BgInt, BgInt, BgInt> func4 = new((x, y) => (x + y));
 			object result4 = Evaluate(func4.Call(7, 9));
 			Assert.AreEqual(16, result4);
 		}

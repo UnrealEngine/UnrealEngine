@@ -10,5 +10,8 @@ namespace PlainProps::UE
 	enum class EBindMode : uint8;
 
 	void CustomBindEngineTypes(EBindMode Mode);
+	void CustomBindAnimationTypes(EBindMode Mode);
+	void CustomBindNiagaraTypes(EBindMode Mode);
+	void CustomBindBlueprintTypes(EBindMode Mode);
 
 } // namespace PlainProps::UE

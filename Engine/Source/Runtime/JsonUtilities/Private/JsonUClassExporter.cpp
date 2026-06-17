@@ -140,7 +140,7 @@ FString UEnumFlagsToString(EnumType Flags)
 		}
 	}
 
-	Result.Append(FString::Printf(TEXT(" (0x%x)"), uint64(Flags)));
+	Result.Append(FString::Printf(TEXT(" (0x%llx)"), uint64(Flags)));
 
 	return Result;
 }
@@ -206,7 +206,7 @@ void WriteVerseVShape(const TCHAR* Name, const T& Shape, FJsonUETypeWriter& Writ
 	// TODO: how to access this
 }
 
-void WriteVerseVValue(const TCHAR* Name, const Verse::VValue& Value, FJsonUETypeWriter& Writer)
+void WriteVerseVFunction(const TCHAR* Name, const Verse::VFunction& Value, FJsonUETypeWriter& Writer)
 {
 	// TODO: how to access this
 }
@@ -230,7 +230,6 @@ void WriteFField(const FField* Field, FJsonUETypeWriter& Writer)
 
 	Writer.WriteValue(TEXT("Name"), Field->GetName());
 	Writer.WriteValue(TEXT("ClassName"), Field->GetClass()->GetName());
-	Writer.WriteValue(TEXT("Flags"), LexToString(Field->GetFlags()));
 
 	if (const FProperty* Property = CastField<const FProperty>(Field))
 	{
@@ -798,7 +797,7 @@ void WriteUField(const UField* Field, FJsonUETypeWriter& Writer)
 				Writer.WriteValue(TEXT("VerseFunctionFlags"), UEnumFlagsToString(VerseFunction->VerseFunctionFlags));
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-				WriteVerseVValue(TEXT("Callee"), VerseFunction->Callee.Get(), Writer);
+				WriteVerseVFunction(TEXT("Callee"), *VerseFunction->Callee, Writer);
 #endif
 
 				Writer.WriteObjectEnd();
@@ -887,6 +886,7 @@ void WriteUField(const UField* Field, FJsonUETypeWriter& Writer)
 					Writer.WriteObjectStart();
 
 					Writer.WriteValue(TEXT("Path"), PersistentVar.Path);
+					Writer.WriteValue(TEXT("RelativePath"), PersistentVar.RelativePath);
 					Writer.WriteValue(TEXT("Property"), PersistentVar.Property.ToString());
 
 					Writer.WriteObjectEnd();

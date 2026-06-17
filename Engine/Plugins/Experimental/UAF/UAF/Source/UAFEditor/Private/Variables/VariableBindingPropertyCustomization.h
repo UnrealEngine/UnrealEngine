@@ -1,10 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "IPropertyTypeCustomization.h"
 #include "PropertyEditorModule.h"
-#include "StructView.h"
 #include "Misc/NotifyHook.h"
 #include "Param/ParamType.h"
 
@@ -38,6 +37,9 @@ private:
 	/** Gets a name to display for a variable binding's tooltip in the editor */
 	static FText GetBindingTooltipText(TConstStructView<FAnimNextVariableBindingData> InBindingData);
 
+	/** Checks a binding for validity in the editor */
+	static bool ValidateBinding(TConstStructView<FAnimNextVariableBindingData> InBindingData);
+
 	/** Create a binding widget */
 	TSharedRef<SWidget> CreateBindingWidget() const;
 
@@ -51,6 +53,7 @@ private:
 	FSlateColor IconColor = FLinearColor::Gray;
 	TSharedPtr<SWidget> ValueWidget;
 	TSharedPtr<SWidget> ContainerWidget;
+	bool bIsBindingValid = false;
 	bool bRefreshRequested = false;
 	bool bShowBindingSelector = false;
 };

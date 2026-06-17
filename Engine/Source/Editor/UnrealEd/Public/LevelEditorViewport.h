@@ -177,6 +177,12 @@ public:
 		return DropPreviewActors;
 	}
 
+	/** Returns the current drop preview elements, or a null pointer if there are none. */
+	const TSharedPtr<FTypedElementList>& GetDropPreviewElements() const
+	{
+		return DropPreviewElements;
+	}
+
 	FVector2D GetDropPreviewLocation() const { return FVector2D( DropPreviewMouseX, DropPreviewMouseY ); }
 
 	/**
@@ -233,6 +239,7 @@ public:
 
 	UNREALED_API virtual bool BeginTransform(const FGizmoState& InState) override;
 	UNREALED_API virtual bool EndTransform(const FGizmoState& InState) override;
+	UNREALED_API virtual bool OnTransformCanceled(const FGizmoState& InState) override; 
 	
 
 	/** Sets a flag for this frame indicating that the camera has been cut, and temporal effects (such as motion blur) should be reset */
@@ -281,7 +288,13 @@ public:
 	 *
 	 * @param View	The scene view to use when calculate the listener position
 	 */
+	UE_DEPRECATED(5.8, "View is redundant so use method with no parameters")
 	UNREALED_API void UpdateAudioListener( const FSceneView& View );
+	
+	/**
+	 * Updates the audio listener for this viewport.
+	 */
+	UNREALED_API void UpdateAudioListener();
 
 	/** Determines if the new MoveCanvas movement should be used */
 	UNREALED_API bool ShouldUseMoveCanvasMovement (void);
@@ -312,8 +325,9 @@ public:
 
 	/**
 	 * Moves the viewport camera according to the locked actors location and rotation
+	 * @param bInvalidateHitProxies Whether to invalidate hit proxies when refreshing the viewport. Set to false during mouse-look to avoid unnecessary rebuilds.
 	 */
-	UNREALED_API void MoveCameraToLockedActor();
+	UNREALED_API void MoveCameraToLockedActor(const bool bInvalidateHitProxies = true);
 
 	/**
 	 * Check to see if this actor is locked by the viewport
@@ -684,6 +698,15 @@ public:
 	 */
 	UNREALED_API void SetEditingThroughMovementWidget();
 
+	/**
+	 * Duplicates the current Level Editor selection. Newly created elements can be selected after creation or not.
+	 * E.g. Alt + Gizmo Drag creates a copy and then selects it, while pressing Alt while Gizmo Drag is being performed
+	 * "stamps" a duplicate of the dragged selection, without selecting it.
+	 *
+	 * @param bInSelectNewElements whether the duplicates should be selected or not
+	 */
+	UNREALED_API void DuplicateSelection(bool bInSelectNewElements);
+
 protected:
 	/**
 	* Sets the state of creating a preview actor in the viewport.
@@ -737,13 +760,25 @@ protected:
 	UNREALED_API virtual void RedrawAllViewportsIntoThisScene() override;
 
 private:
-	UNREALED_API FTransform CachePreDragActorTransform(const AActor* InActor);
+	// Currently used by a couple friended classes 
+	// TODO: Should probably either rewrite those to not use it, or make some element-based version public
+	UNREALED_API FTransform GetPreDragActorTransform(const AActor* InActor) const;
 
 	/**
 	 * Checks to see the viewports locked actor need updating
+	 * @param InActor The actor to check against each viewport's locked actor.
+	 * @param bCheckRealtime If true, only update viewports that have realtime enabled.
+	 * @param bInvalidateHitProxies Whether to invalidate hit proxies when refreshing the viewport. Set to false during mouse-look to avoid unnecessary rebuilds.
 	 */
-	UNREALED_API void UpdateLockedActorViewports(const AActor* InActor, const bool bCheckRealtime);
-	UNREALED_API void UpdateLockedActorViewport(const AActor* InActor, const bool bCheckRealtime);
+	UNREALED_API void UpdateLockedActorViewports(const AActor* InActor, const bool bCheckRealtime, const bool bInvalidateHitProxies = true);
+
+	/**
+	 * Checks to see the viewports locked actor need updating
+	 * @param InActor The actor to check against this viewport's locked actor.
+	 * @param bCheckRealtime If true, only update this viewport if realtime is enabled.
+	 * @param bInvalidateHitProxies Whether to invalidate hit proxies when refreshing the viewport. Set to false during mouse-look to avoid unnecessary rebuilds.
+	 */
+	UNREALED_API void UpdateLockedActorViewport(const AActor* InActor, const bool bCheckRealtime, const bool bInvalidateHitProxies = true);
 
 	/**
 	 * Moves the locked actor according to the viewport cameras location and rotation
@@ -854,8 +889,8 @@ private:
 	 */
 	UNREALED_API bool DropObjectsOnWidget(FSceneView* View, struct FViewportCursorLocation& Cursor, const TArray<UObject*>& DroppedObjects, bool bCreateDropPreview = false);
 
-	/** Project the specified actors into the world according to the current drag parameters */
-	UNREALED_API void ProjectActorsIntoWorld(const TArray<AActor*>& Actors, FViewport* Viewport, const FVector& Drag, const FRotator& Rot);
+	/** Project the specified elements into the world according to the current drag parameters */
+	void ProjectSelectedElementsIntoWorld(FViewport* Viewport, const FVector& Drag, const FRotator& Rot);
 
 	/** Draw additional details for brushes in the world */
 	UNREALED_API void DrawBrushDetails(const FSceneView* View, FPrimitiveDrawInterface* PDI);
@@ -944,12 +979,7 @@ private:
 	/** If currently creating a preview actor. */
 	static UNREALED_API bool bIsDroppingPreviewActor;
 
-	// TODO: Remove this to always use PreDragElementTransforms. That requires modifications to ProjectActorsIntoWorld
-	/** A map of actor locations before a drag operation */
-	mutable TMap<TWeakObjectPtr<const AActor>, FTransform> PreDragActorTransforms;
-
-	/** Map of element locations keyed by their handle. Currently used for the preview drop elements. Should
-	 eventually replace PreDragActorTransforms entirely. */
+	/** Map of element locations before a drag operation, keyed by their handle. */
 	TMap<FTypedElementHandle, FTransform> PreDragElementTransforms;
 
 	/** The elements (from the current selection set) that this viewport can manipulate (eg, via the transform gizmo) */

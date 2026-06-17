@@ -25,6 +25,7 @@ public:
 
 	// ~Begin IStorageServerClientModule
 	virtual IStorageServerPlatformFile* TryCreateCustomPlatformFile(FStringView StoreDirectory, IPlatformFile* Inner) override;
+	virtual bool CreateDetachedPlatformFile(FString Host, uint16 Port, FString Project, FString Platform, FDetachedPlatformFileResult& OutResult) override;
 	// ~End IStorageServerClientModule
 
 	IPlatformFile* CachedDefaultPlatformFileInstance = nullptr;
@@ -64,6 +65,39 @@ IStorageServerPlatformFile* FStorageServerClientModule::TryCreateCustomPlatformF
 		return StorageServerPlatformFile.Release();
 	}
 	return nullptr;
+}
+
+bool FStorageServerClientModule::CreateDetachedPlatformFile(FString Host, uint16 Port, FString Project, FString Platform, FDetachedPlatformFileResult& OutResult)
+{
+	OutResult = {};
+
+	TUniquePtr<FStorageServerPlatformFile> StorageServerPlatformFile = MakeUnique<FStorageServerPlatformFile>();
+	StorageServerPlatformFile->SetAllowPackageIo(false);
+	StorageServerPlatformFile->SetAbortOnConnectionFailure(false);
+
+	TStringBuilder<1024> CmdLine;
+	CmdLine.Appendf(TEXT("-ZenStoreProject=%s "), *Project);
+	CmdLine.Appendf(TEXT("-ZenStorePlatform=%s "), *Platform);
+	CmdLine.Appendf(TEXT("-ZenStoreHost=%s "), *Host);
+	CmdLine.Appendf(TEXT("-ZenStorePort=%u "), Port);
+	CmdLine.Appendf(TEXT("-ZenDisableCache"));
+
+	const TCHAR* CmdLineStr = CmdLine.ToString();
+	
+	if (StorageServerPlatformFile->ShouldBeUsed(nullptr, CmdLineStr) && StorageServerPlatformFile->Initialize(nullptr, CmdLineStr))
+	{
+		StorageServerPlatformFile->InitializeAfterProjectFilePath();
+
+		if (StorageServerPlatformFile->IsConnectionValid())
+		{
+			OutResult.PackageStoreBackend = StorageServerPlatformFile->CreatePackageStoreBackend();
+			OutResult.IoDispatcherBackend = StorageServerPlatformFile->CreateIoDispatcherBackend();
+			OutResult.PlatformFile = MoveTemp(StorageServerPlatformFile);
+			return true;
+		}
+	}
+
+	return false;
 }
 
 IMPLEMENT_MODULE(FStorageServerClientModule, StorageServerClient)

@@ -13,10 +13,12 @@
 #include "MediaPlateEditorModule.h"
 #include "MediaPlayer.h"
 #include "MediaPlaylist.h"
-#include "Models/MediaPlateEditorCommands.h"
+#include "Models/MediaPlayerEditorCommands.h"
 #include "SlateOptMacros.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/SMediaImageTextureChannelToggle.h"
 #include "Widgets/SMediaPlateEditorDetails.h"
 #include "Widgets/SMediaPlateEditorMediaDetails.h"
 #include "Widgets/SMediaPlateEditorPlaylist.h"
@@ -158,6 +160,27 @@ void FMediaPlateEditorToolkit::Initialize(UMediaPlateComponent* InMediaPlate, co
 /* FAssetEditorToolkit interface
  *****************************************************************************/
 
+void FMediaPlateEditorToolkit::ToggleChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask InChannelToToggle)
+{
+	if (!Viewer.IsValid())
+	{
+		return;
+	}
+
+	using namespace MediaPlayerEditor::MediaImage;
+
+	const ETextureChannelMask CurrentMask = Viewer->GetChannelMask();
+
+	if (EnumHasAllFlags(CurrentMask, InChannelToToggle))
+	{
+		Viewer->SetChannelMask(CurrentMask & ~InChannelToToggle);
+	}
+	else
+	{
+		Viewer->SetChannelMask(CurrentMask | InChannelToToggle);
+	}
+}
+
 FString FMediaPlateEditorToolkit::GetDocumentationLink() const
 {
 	return FString(TEXT("WorkingWithMedia/IntegratingMedia/MediaFramework"));
@@ -259,7 +282,7 @@ void FMediaPlateEditorToolkit::PostRedo(bool bSuccess)
 
 void FMediaPlateEditorToolkit::BindCommands()
 {
-	const FMediaPlateEditorCommands& Commands = FMediaPlateEditorCommands::Get();
+	const FMediaPlayerEditorCommands& Commands = FMediaPlayerEditorCommands::GetExternal();
 
 	ToolkitCommands->MapAction(
 		Commands.CloseMedia,
@@ -298,6 +321,12 @@ void FMediaPlateEditorToolkit::BindCommands()
 	);
 
 	ToolkitCommands->MapAction(
+		Commands.PlayReverseMedia,
+		FExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::HandleMediaPlateEvent, EMediaPlateEventState::PlayReverse),
+		FCanExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::CanHandleMediaPlateEvent, EMediaPlateEventState::PlayReverse)
+	);
+
+	ToolkitCommands->MapAction(
 		Commands.PreviousMedia,
 		FExecuteAction::CreateSP( this, &FMediaPlateEditorToolkit::HandleMediaPlateEvent, EMediaPlateEventState::Previous ),
 		FCanExecuteAction::CreateSP( this, &FMediaPlateEditorToolkit::CanHandleMediaPlateEvent, EMediaPlateEventState::Previous )
@@ -311,46 +340,93 @@ void FMediaPlateEditorToolkit::BindCommands()
 
 	ToolkitCommands->MapAction(
 		Commands.RewindMedia,
-		FExecuteAction::CreateSP( this, &FMediaPlateEditorToolkit::HandleMediaPlateEvent, EMediaPlateEventState::Rewind ),
-		FCanExecuteAction::CreateSP( this, &FMediaPlateEditorToolkit::CanHandleMediaPlateEvent, EMediaPlateEventState::Rewind )
+		FExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::HandleMediaPlateEvent, EMediaPlateEventState::Rewind),
+		FCanExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::CanHandleMediaPlateEvent, EMediaPlateEventState::Rewind)
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.JumpToEndMedia,
+		FExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::HandleMediaPlateEvent, EMediaPlateEventState::JumpToEnd),
+		FCanExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::CanHandleMediaPlateEvent, EMediaPlateEventState::JumpToEnd)
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.TogglePlayPauseMedia,
+		FExecuteAction::CreateSP( this, &FMediaPlateEditorToolkit::HandleMediaPlateTogglePlayPauseEvent ),
+		FCanExecuteAction::CreateSP( this, &FMediaPlateEditorToolkit::CanHandleMediaPlateTogglePlayPauseEvent )
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.TogglePlayReversePauseMedia,
+		FExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::HandleMediaPlateTogglePlayReversePauseEvent),
+		FCanExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::CanHandleMediaPlateTogglePlayReversePauseEvent)
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.StepForwardMedia,
+		FExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::HandleMediaPlateEvent, EMediaPlateEventState::StepForward),
+		FCanExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::CanHandleMediaPlateEvent, EMediaPlateEventState::StepForward)
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.StepBackwardMedia,
+		FExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::HandleMediaPlateEvent, EMediaPlateEventState::StepBackward),
+		FCanExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::CanHandleMediaPlateEvent, EMediaPlateEventState::StepBackward)
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.ToggledRedTextureChannel,
+		FExecuteAction::CreateLambda([this] { ToggleChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask::Red); }),
+		FCanExecuteAction::CreateLambda([this] { return Viewer.IsValid(); }),
+		FIsActionChecked::CreateLambda([this] { return IsChannelMasked(MediaPlayerEditor::MediaImage::ETextureChannelMask::Red); })
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.ToggledGreenTextureChannel,
+		FExecuteAction::CreateLambda([this] { ToggleChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask::Green); }),
+		FCanExecuteAction::CreateLambda([this] { return Viewer.IsValid(); }),
+		FIsActionChecked::CreateLambda([this] { return IsChannelMasked(MediaPlayerEditor::MediaImage::ETextureChannelMask::Green); })
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.ToggledBlueTextureChannel,
+		FExecuteAction::CreateLambda([this] { ToggleChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask::Blue); }),
+		FCanExecuteAction::CreateLambda([this] { return Viewer.IsValid(); }),
+		FIsActionChecked::CreateLambda([this] { return IsChannelMasked(MediaPlayerEditor::MediaImage::ETextureChannelMask::Blue); })
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.ToggledAlphaTextureChannel,
+		FExecuteAction::CreateLambda([this] { ToggleChannelMask(MediaPlayerEditor::MediaImage::ETextureChannelMask::Alpha); }),
+		FCanExecuteAction::CreateLambda([this] { return Viewer.IsValid(); }),
+		FIsActionChecked::CreateLambda([this] { return IsChannelMasked(MediaPlayerEditor::MediaImage::ETextureChannelMask::Alpha); })
 	);
 }
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void FMediaPlateEditorToolkit::ExtendToolBar()
 {
-	struct Local
-	{
-		static void FillToolbar(FToolBarBuilder& ToolbarBuilder, const TSharedRef<FUICommandList> ToolkitCommands)
-		{
-			ToolbarBuilder.BeginSection("PlaybackControls");
-			{
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().PreviousMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().RewindMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().ReverseMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().PlayMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().PauseMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().ForwardMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().NextMedia);
-			}
-			ToolbarBuilder.EndSection();
-
-			ToolbarBuilder.BeginSection("MediaControls");
-			{
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().OpenMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().CloseMedia);
-			}
-			ToolbarBuilder.EndSection();
-		}
-	};
-
 	TSharedPtr<FExtender> ToolbarExtender = MakeShareable(new FExtender);
 
 	ToolbarExtender->AddToolBarExtension(
 		"Asset",
 		EExtensionHook::After,
 		GetToolkitCommands(),
-		FToolBarExtensionDelegate::CreateStatic(&Local::FillToolbar, GetToolkitCommands())
+		FToolBarExtensionDelegate::CreateLambda(
+			[this](FToolBarBuilder& ToolbarBuilder)
+			{
+				using namespace MediaPlayerEditor::MediaImage;
+
+				ToolbarBuilder.BeginSection("TextureControls");
+				{
+					ToolbarBuilder.AddWidget(SNew(SMediaImageTextureChannelToggle, Viewer, ETextureChannelMask::Red,   ToolkitCommands));
+					ToolbarBuilder.AddWidget(SNew(SMediaImageTextureChannelToggle, Viewer, ETextureChannelMask::Green, ToolkitCommands));
+					ToolbarBuilder.AddWidget(SNew(SMediaImageTextureChannelToggle, Viewer, ETextureChannelMask::Blue,  ToolkitCommands));
+					ToolbarBuilder.AddWidget(SNew(SMediaImageTextureChannelToggle, Viewer, ETextureChannelMask::Alpha, ToolkitCommands));
+				}
+				ToolbarBuilder.EndSection();
+			}
+		)
 	);
 
 	AddToolbarExtender(ToolbarExtender);
@@ -412,6 +488,82 @@ void FMediaPlateEditorToolkit::HandleMediaPlateEvent(EMediaPlateEventState InSta
 	FMediaPlateCustomization::HandleMediaPlateEvent(MediaPlates, InState);
 }
 
+bool FMediaPlateEditorToolkit::CanHandleMediaPlateTogglePlayPauseEvent()
+{
+	if (UMediaPlayer* MediaPlayer = MediaPlate->GetMediaPlayer())
+	{
+		if (MediaPlayer->IsReady())
+		{
+			if (MediaPlayer->IsPlaying() && MediaPlayer->GetRate() > 0)
+			{
+				return CanHandleMediaPlateEvent(EMediaPlateEventState::Pause);
+			}
+			else
+			{
+				return CanHandleMediaPlateEvent(EMediaPlateEventState::Play);
+			}
+		}
+	}
+
+	return false;
+}
+
+void FMediaPlateEditorToolkit::HandleMediaPlateTogglePlayPauseEvent()
+{
+	if (UMediaPlayer* MediaPlayer = MediaPlate->GetMediaPlayer())
+	{
+		if (MediaPlayer->IsReady())
+		{
+			if (MediaPlayer->IsPlaying() && MediaPlayer->GetRate() > 0)
+			{
+				HandleMediaPlateEvent(EMediaPlateEventState::Pause);
+			}
+			else
+			{
+				HandleMediaPlateEvent(EMediaPlateEventState::Play);
+			}
+		}
+	}
+}
+
+bool FMediaPlateEditorToolkit::CanHandleMediaPlateTogglePlayReversePauseEvent()
+{
+	if (UMediaPlayer* MediaPlayer = MediaPlate->GetMediaPlayer())
+	{
+		if (MediaPlayer->IsReady() && MediaPlayer->SupportsRate(-1.f, /* Unthinned */ true))
+		{
+			if (MediaPlayer->IsPlaying() && MediaPlayer->GetRate() < 0)
+			{
+				return CanHandleMediaPlateEvent(EMediaPlateEventState::Pause);
+			}
+			else
+			{
+				return CanHandleMediaPlateEvent(EMediaPlateEventState::PlayReverse);
+			}
+		}
+	}
+
+	return false;
+}
+
+void FMediaPlateEditorToolkit::HandleMediaPlateTogglePlayReversePauseEvent()
+{
+	if (UMediaPlayer* MediaPlayer = MediaPlate->GetMediaPlayer())
+	{
+		if (MediaPlayer->IsReady() && MediaPlayer->SupportsRate(-1.f, /* Unthinned */ true))
+		{
+			if (MediaPlayer->IsPlaying() && MediaPlayer->GetRate() < 0)
+			{
+				HandleMediaPlateEvent(EMediaPlateEventState::Pause);
+			}
+			else
+			{
+				HandleMediaPlateEvent(EMediaPlateEventState::PlayReverse);
+			}
+		}
+	}
+}
+
 TSharedRef<SDockTab> FMediaPlateEditorToolkit::HandleTabManagerSpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 {
 	UMediaPlayer* MediaPlayer = MediaPlate->GetMediaPlayer();
@@ -434,7 +586,8 @@ TSharedRef<SDockTab> FMediaPlateEditorToolkit::HandleTabManagerSpawnTab(const FS
 	{
 		if (MediaPlayer != nullptr)
 		{
-			TabWidget = SNew(SMediaPlayerEditorViewer, *MediaPlayer, MediaTexture, Style, false);
+			TabWidget = SAssignNew(Viewer, SMediaPlayerEditorViewer, *MediaPlayer, MediaTexture, Style, false)
+				.Commands(ToolkitCommands);
 		}
 	}
 
@@ -452,6 +605,16 @@ void FMediaPlateEditorToolkit::OnActorDeleted(AActor* Actor)
 	{
 		CloseWindow(EAssetEditorCloseReason::AssetUnloadingOrInvalid);
 	}
+}
+
+bool FMediaPlateEditorToolkit::IsChannelMasked(MediaPlayerEditor::MediaImage::ETextureChannelMask InChannel) const
+{
+	if (Viewer.IsValid())
+	{
+		return EnumHasAllFlags(Viewer->GetChannelMask(), InChannel);
+	}
+
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

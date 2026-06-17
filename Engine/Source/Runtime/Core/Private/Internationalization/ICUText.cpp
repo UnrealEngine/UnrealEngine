@@ -85,7 +85,13 @@ FString FTextTransformer::ToLower(const FString& InStr)
 	FInternationalization& I18N = FInternationalization::Get();
 	checkf(I18N.IsInitialized() == true, TEXT("FInternationalization is not initialized. An FText formatting method was likely used in static object initialization - this is not supported."));
 	
-	return ICUUtilities::ConvertString(ICUUtilities::ConvertString(InStr).toLower());
+	// We run this code in the open because it calls into ICU which is not transactionally instrumented.
+	// We get away with this because we use the explicit `AutoRTFM::Open` which knows how to take open
+	// constructed `FString`'s and make them transactionally safe (see `AutoRTFMReturnFromOpenMode`).
+	return AutoRTFM::Open([&]
+	{
+		return ICUUtilities::ConvertString(ICUUtilities::ConvertString(InStr).toLower());
+	});
 }
 
 FString FTextTransformer::ToUpper(const FString& InStr)
@@ -93,7 +99,13 @@ FString FTextTransformer::ToUpper(const FString& InStr)
 	FInternationalization& I18N = FInternationalization::Get();
 	checkf(I18N.IsInitialized() == true, TEXT("FInternationalization is not initialized. An FText formatting method was likely used in static object initialization - this is not supported."));
 
-	return ICUUtilities::ConvertString(ICUUtilities::ConvertString(InStr).toUpper());
+	// We run this code in the open because it calls into ICU which is not transactionally instrumented.
+	// We get away with this because we use the explicit `AutoRTFM::Open` which knows how to take open
+	// constructed `FString`'s and make them transactionally safe (see `AutoRTFMReturnFromOpenMode`).
+	return AutoRTFM::Open([&]
+	{
+		return ICUUtilities::ConvertString(ICUUtilities::ConvertString(InStr).toUpper());
+	});
 }
 
 bool FTextChar::IsAlpha(const UTF32CHAR Codepoint)
@@ -280,7 +292,7 @@ ETextDirection ComputeTextDirection(UBiDi* InICUBiDi, const icu::UnicodeString& 
 	}
 	else
 	{
-		UE_LOG(LogCore, Warning, TEXT("Failed to set the string data on the ICU BiDi object (error code: %d). Text will assumed to be left-to-right"), static_cast<int32>(ICUStatus));
+		UE_LOGF(LogCore, Warning, "Failed to set the string data on the ICU BiDi object (error code: %d). Text will assumed to be left-to-right", static_cast<int32>(ICUStatus));
 	}
 
 	return ETextDirection::LeftToRight;
@@ -315,7 +327,7 @@ ETextDirection ComputeTextDirection(UBiDi* InICUBiDi, const icu::UnicodeString& 
 	}
 	else
 	{
-		UE_LOG(LogCore, Warning, TEXT("Failed to set the string data on the ICU BiDi object (error code: %d). Text will assumed to be left-to-right"), static_cast<int32>(ICUStatus));
+		UE_LOGF(LogCore, Warning, "Failed to set the string data on the ICU BiDi object (error code: %d). Text will assumed to be left-to-right", static_cast<int32>(ICUStatus));
 	}
 
 	return ETextDirection::LeftToRight;
@@ -460,7 +472,7 @@ ETextDirection ComputeTextDirection(const TCHAR* InString, const int32 InStringS
 	}
 	else
 	{
-		UE_LOG(LogCore, Warning, TEXT("Failed to create ICU BiDi object (error code: %d). Text will assumed to be left-to-right"), static_cast<int32>(ICUStatus));
+		UE_LOGF(LogCore, Warning, "Failed to create ICU BiDi object (error code: %d). Text will assumed to be left-to-right", static_cast<int32>(ICUStatus));
 	}
 
 	return ETextDirection::LeftToRight;
@@ -500,7 +512,7 @@ ETextDirection ComputeTextDirection(const TCHAR* InString, const int32 InStringS
 	}
 	else
 	{
-		UE_LOG(LogCore, Warning, TEXT("Failed to create ICU BiDi object (error code: %d). Text will assumed to be left-to-right"), static_cast<int32>(ICUStatus));
+		UE_LOGF(LogCore, Warning, "Failed to create ICU BiDi object (error code: %d). Text will assumed to be left-to-right", static_cast<int32>(ICUStatus));
 	}
 
 	return ETextDirection::LeftToRight;

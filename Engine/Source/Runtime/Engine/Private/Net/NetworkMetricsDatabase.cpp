@@ -3,6 +3,7 @@
 #include "Net/NetworkMetricsDatabase.h"
 #include "Net/NetworkMetricsMutators.h"
 #include "EngineStats.h"
+#include "Iris/IrisConfig.h"
 #include "Logging/LogMacros.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "StructUtils/InstancedStruct.h"
@@ -17,6 +18,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogNetworkMetrics, Error, All);
 
 void UNetworkMetricsDatabase::CreateFloat(const FName MetricName, float DefaultValue)
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
 	if (ensureMsgf(!MetricTypes.Contains(MetricName), TEXT("Metric %s already exists in the database."), *MetricName.ToString()))
 	{
 		UE::Net::FNetworkMetric<float> Metric;
@@ -29,6 +31,7 @@ void UNetworkMetricsDatabase::CreateFloat(const FName MetricName, float DefaultV
 
 void UNetworkMetricsDatabase::CreateInt(const FName MetricName, int64 DefaultValue)
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
 	if (ensureMsgf(!MetricTypes.Contains(MetricName), TEXT("Metric %s already exists in the database."), *MetricName.ToString()))
 	{
 		UE::Net::FNetworkMetric<int64> Metric;
@@ -41,6 +44,7 @@ void UNetworkMetricsDatabase::CreateInt(const FName MetricName, int64 DefaultVal
 
 bool UNetworkMetricsDatabase::SetFloat(const FName MetricName, float Value)
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
 	UE::Net::FNetworkMetric<float>* Metric = MetricFloats.Find(MetricName);
 	if (Metric)
 	{
@@ -49,13 +53,14 @@ bool UNetworkMetricsDatabase::SetFloat(const FName MetricName, float Value)
 	}
 	else
 	{
-		UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::SetFloat Cannot find float metric %s."), *MetricName.ToString());
+		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::SetFloat Cannot find float metric %ls.", *MetricName.ToString());
 		return false;
 	}
 }
 
 bool UNetworkMetricsDatabase::SetMinFloat(const FName MetricName, float Value)
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
 	UE::Net::FNetworkMetric<float>* Metric = MetricFloats.Find(MetricName);
 	if (Metric)
 	{
@@ -64,13 +69,14 @@ bool UNetworkMetricsDatabase::SetMinFloat(const FName MetricName, float Value)
 	}
 	else
 	{
-		UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::SetMinFloat Cannot find float metric %s."), *MetricName.ToString());
+		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::SetMinFloat Cannot find float metric %ls.", *MetricName.ToString());
 		return false;
 	}
 }
 
 bool UNetworkMetricsDatabase::SetMaxFloat(const FName MetricName, float Value)
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
 	UE::Net::FNetworkMetric<float>* Metric = MetricFloats.Find(MetricName);
 	if (Metric)
 	{
@@ -79,13 +85,14 @@ bool UNetworkMetricsDatabase::SetMaxFloat(const FName MetricName, float Value)
 	}
 	else
 	{
-		UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::SetMaxFloat Cannot find float metric %s."), *MetricName.ToString());
+		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::SetMaxFloat Cannot find float metric %ls.", *MetricName.ToString());
 		return false;
 	}
 }
 
 float UNetworkMetricsDatabase::GetFloat(const FName MetricName)
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TReadScopeLock LockGuard(NetworkMetricLock));
 	UE::Net::FNetworkMetric<float>* Metric = MetricFloats.Find(MetricName);
 	if (Metric)
 	{
@@ -93,13 +100,14 @@ float UNetworkMetricsDatabase::GetFloat(const FName MetricName)
 	}
 	else
 	{
-		UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::GetFloat Cannot find float metric %s."), *MetricName.ToString());
+		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::GetFloat Cannot find float metric %ls.", *MetricName.ToString());
 		return 0.0f;
 	}
 }
 
 bool UNetworkMetricsDatabase::SetInt(const FName MetricName, int64 Value)
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
 	UE::Net::FNetworkMetric<int64>* Metric = MetricInts.Find(MetricName);
 	if (Metric)
 	{
@@ -108,13 +116,14 @@ bool UNetworkMetricsDatabase::SetInt(const FName MetricName, int64 Value)
 	}
 	else
 	{
-		UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::SetInt Cannot find integer metric %s."), *MetricName.ToString());
+		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::SetInt Cannot find integer metric %ls.", *MetricName.ToString());
 		return false;
 	}
 }
 
 bool UNetworkMetricsDatabase::SetMinInt(const FName MetricName, int64 Value)
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
 	UE::Net::FNetworkMetric<int64>* Metric = MetricInts.Find(MetricName);
 	if (Metric)
 	{
@@ -123,13 +132,14 @@ bool UNetworkMetricsDatabase::SetMinInt(const FName MetricName, int64 Value)
 	}
 	else
 	{
-		UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::SetMinInt Cannot find integer metric %s."), *MetricName.ToString());
+		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::SetMinInt Cannot find integer metric %ls.", *MetricName.ToString());
 		return false;
 	}
 }
 
 bool UNetworkMetricsDatabase::SetMaxInt(const FName MetricName, int64 Value)
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
 	UE::Net::FNetworkMetric<int64>* Metric = MetricInts.Find(MetricName);
 	if (Metric)
 	{
@@ -138,13 +148,14 @@ bool UNetworkMetricsDatabase::SetMaxInt(const FName MetricName, int64 Value)
 	}
 	else
 	{
-		UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::SetMaxInt Cannot find integer metric %s."), *MetricName.ToString());
+		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::SetMaxInt Cannot find integer metric %ls.", *MetricName.ToString());
 		return false;
 	}
 }
 
 bool UNetworkMetricsDatabase::IncrementInt(const FName MetricName, int64 Value)
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
 	UE::Net::FNetworkMetric<int64>* Metric = MetricInts.Find(MetricName);
 	if (Metric)
 	{
@@ -153,13 +164,14 @@ bool UNetworkMetricsDatabase::IncrementInt(const FName MetricName, int64 Value)
 	}
 	else
 	{
-		UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::IncrementInt Cannot find integer metric %s."), *MetricName.ToString());
+		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::IncrementInt Cannot find integer metric %ls.", *MetricName.ToString());
 		return false;
 	}
 }
 
 int64 UNetworkMetricsDatabase::GetInt(const FName MetricName)
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TReadScopeLock LockGuard(NetworkMetricLock));
 	UE::Net::FNetworkMetric<int64>* Metric = MetricInts.Find(MetricName);
 	if (Metric)
 	{
@@ -167,18 +179,20 @@ int64 UNetworkMetricsDatabase::GetInt(const FName MetricName)
 	}
 	else
 	{
-		UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::GetInt Cannot find integer metric %s."), *MetricName.ToString());
+		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::GetInt Cannot find integer metric %ls.", *MetricName.ToString());
 		return 0;
 	}
 }
 
 bool UNetworkMetricsDatabase::Contains(const FName MetricName) const
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TReadScopeLock LockGuard(NetworkMetricLock));
 	return MetricTypes.Contains(MetricName);
 }
 
 void UNetworkMetricsDatabase::AddMetricToSnapshot(UE::Net::FNetworkMetricSnapshot& Snapshot, const FName MetricName, const EMetricType MetricType)
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
 	if (MetricType == EMetricType::Integer)
 	{
 		const UE::Net::FNetworkMetric<int64>* Metric = MetricInts.Find(MetricName);
@@ -282,23 +296,29 @@ void UNetworkMetricsDatabase::ProcessListeners()
 
 void UNetworkMetricsDatabase::Reset()
 {
-	MetricInts.Reset();
-	MetricFloats.Reset();
-	MetricTypes.Reset();
+	{
+		UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
+		MetricInts.Reset();
+		MetricFloats.Reset();
+		MetricTypes.Reset();
+	}
+	
 	ResetListeners();
 }
 
 void UNetworkMetricsDatabase::ResetListeners()
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
 	LastReportListener.Reset();
 	ListenersToMetrics.Reset();
 }
 
 void UNetworkMetricsDatabase::Register(const FName MetricName, TWeakObjectPtr<UNetworkMetricsBaseListener> Reporter)
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
 	if (!ensure(Reporter.IsValid()))
 	{
-		UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::Register: Cannot register metric %s with invalid listener."), *MetricName.ToString());
+		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::Register: Cannot register metric %ls with invalid listener.", *MetricName.ToString());
 		return;
 	}
 
@@ -313,7 +333,7 @@ void UNetworkMetricsDatabase::Register(const FName MetricName, TWeakObjectPtr<UN
 			{
 				if (Mutator.Get().GetName() == MetricName)
 				{
-					UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::Register: Cannot register metric %s whose name collides with a registered mutator for listener %s."), *MetricName.ToString(), *Reporter->GetClass()->GetName());
+					UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::Register: Cannot register metric %ls whose name collides with a registered mutator for listener %ls.", *MetricName.ToString(), *Reporter->GetClass()->GetName());
 					ensureMsgf(false, TEXT("UNetworkMetricsDatabase::Register: Cannot register metric %s whose name collides with a registered mutator for listener %s."), *MetricName.ToString(), *Reporter->GetClass()->GetName());
 					return;
 				}
@@ -330,7 +350,7 @@ void UNetworkMetricsDatabase::RegisterMutator(TWeakObjectPtr<UNetworkMetricsBase
 {
 	if (!ensure(Listener.IsValid()))
 	{
-		UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %s with invalid listener."), *Mutator.Get().GetName().ToString());
+		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %ls with invalid listener.", *Mutator.Get().GetName().ToString());
 		return;
 	}
 
@@ -338,7 +358,7 @@ void UNetworkMetricsDatabase::RegisterMutator(TWeakObjectPtr<UNetworkMetricsBase
 	{
 		if (!Contains(MutatorMetricName))
 		{
-			UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %s with an unknown metric '%s'."), *Mutator.Get().GetName().ToString(), *MutatorMetricName.ToString());
+			UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %ls with an unknown metric '%ls'.", *Mutator.Get().GetName().ToString(), *MutatorMetricName.ToString());
 			return;
 		}
 	}
@@ -350,13 +370,14 @@ void UNetworkMetricsDatabase::RegisterMutator(TWeakObjectPtr<UNetworkMetricsBase
 		{
 			if (ExistingMutator.Get().GetName() == Mutator.Get().GetName())
 			{
-				UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %s whose name collides with an existing mutator for listener %s."), *Mutator.Get().GetName().ToString(), *Listener->GetClass()->GetName());
+				UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %ls whose name collides with an existing mutator for listener %ls.", *Mutator.Get().GetName().ToString(), *Listener->GetClass()->GetName());
 				ensureMsgf(false, TEXT("UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %s whose name collides with an existing mutator for listener %s."), *Mutator.Get().GetName().ToString(), *Listener->GetClass()->GetName());
 				return;
 			}
 		}
 	}
 
+	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
 	// Make sure the mutator name doesn't collide with a metric name that's already registered to the listener.
 	TSet<FNameAndType>* ListenerMetrics = ListenersToMetrics.Find(Listener);
 	if (ListenerMetrics)
@@ -365,7 +386,7 @@ void UNetworkMetricsDatabase::RegisterMutator(TWeakObjectPtr<UNetworkMetricsBase
 		{
 			if (Mutator.Get().GetName() == NameAndType.Key)
 			{
-				UE_LOG(LogNetworkMetrics, Warning, TEXT("UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %s whose name collides with a registered metric for listener %s."), *Mutator.Get().GetName().ToString(), *Listener->GetClass()->GetName());
+				UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %ls whose name collides with a registered metric for listener %ls.", *Mutator.Get().GetName().ToString(), *Listener->GetClass()->GetName());
 				ensureMsgf(false, TEXT("UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %s whose name collides with a registered metric for listener %s."), *Mutator.Get().GetName().ToString(), *Listener->GetClass()->GetName());
 				return;
 			}
@@ -417,7 +438,7 @@ void UNetworkMetricsLog::Report(const UE::Net::FNetworkMetricSnapshot& Snapshot)
 
 	for (const UE::Net::FNetworkMetric<int64>& Metric : Snapshot.MetricInts)
 	{
-		MetricsStr += FString::Printf(TEXT("%s=%d "), *Metric.Name.ToString(), Metric.Value);
+		MetricsStr += FString::Printf(TEXT("%s=%lld "), *Metric.Name.ToString(), Metric.Value);
 	}
 
 	for (const UE::Net::FNetworkMetric<float>& Metric : Snapshot.MetricFloats)
@@ -425,7 +446,7 @@ void UNetworkMetricsLog::Report(const UE::Net::FNetworkMetricSnapshot& Snapshot)
 		MetricsStr += FString::Printf(TEXT("%s=%2.2f "), *Metric.Name.ToString(), Metric.Value);
 	}
 
-	UE_CLOG(!MetricsStr.IsEmpty(), LogNetworkMetrics, Log, TEXT("Network Metrics: %s"), *MetricsStr);
+	UE_CLOGF(!MetricsStr.IsEmpty(), LogNetworkMetrics, Log, "Network Metrics: %ls", *MetricsStr);
 
 	for (TInstancedStruct<FNetworkMetricsMutator>& Mutator : GetMutators())
 	{

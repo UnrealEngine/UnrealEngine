@@ -15,6 +15,7 @@
 #include "Chaos/RigidParticleControlFlags.h"
 #include "UObject/ExternalPhysicsCustomObjectVersion.h"
 #include "UObject/ExternalPhysicsMaterialCustomObjectVersion.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/FortniteSeasonBranchObjectVersion.h"
 #include "UObject/PhysicsObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -89,6 +90,12 @@ public:
 		return MX == Other.X() && MR == FRotation3f(Other.R());
 	}
 
+	template <typename TOther>
+	bool IsNearlyEqual(const TOther& Other, FReal Leniency = UE_KINDA_SMALL_NUMBER) const
+	{
+		return FVec3::IsNearlyEqual(MX, Other.X(), Leniency) && FRotation3f::IsNearlyEqual(MR, FRotation3f(Other.R()), static_cast<FRealSingle>(Leniency));
+	}
+
 	bool operator==(const FParticlePositionRotation& Other) const
 	{
 		return IsEqual(Other);
@@ -147,6 +154,12 @@ public:
 	bool IsEqual(const TOther& Other) const
 	{
 		return MV == FVec3f(Other.GetV()) && MW == FVec3f(Other.GetW());
+	}
+
+	template <typename TOther>
+	bool IsNearlyEqual(const TOther& Other, FReal Leniency = UE_KINDA_SMALL_NUMBER) const
+	{
+		return FVec3::IsNearlyEqual(MV, Other.GetV(), Leniency) && FVec3::IsNearlyEqual(MW, Other.GetW(), Leniency);
 	}
 
 	bool operator==(const FParticleVelocities& Other) const
@@ -220,6 +233,15 @@ public:
 			&& AngularAcceleration() == Other.AngularAcceleration()
 			&& LinearImpulseVelocity() == Other.LinearImpulseVelocity()
 			&& AngularImpulseVelocity() == Other.AngularImpulseVelocity();
+	}
+
+	template <typename TOther>
+	bool IsNearlyEqual(const TOther& Other, FReal Leniency = UE_KINDA_SMALL_NUMBER) const
+	{
+		return FVec3::IsNearlyEqual(Acceleration(), Other.Acceleration(), Leniency)
+			&& FVec3::IsNearlyEqual(AngularAcceleration(), Other.AngularAcceleration(), Leniency)
+			&& FVec3::IsNearlyEqual(LinearImpulseVelocity(), Other.LinearImpulseVelocity(), Leniency)
+			&& FVec3::IsNearlyEqual(AngularImpulseVelocity(), Other.AngularImpulseVelocity(), Leniency);
 	}
 
 	bool operator==(const FParticleDynamics& Other) const
@@ -322,6 +344,17 @@ public:
 			&& InvI() == Other.InvI()
 			&& M() == Other.M()
 			&& InvM() == Other.InvM();
+	}
+
+	template <typename TOther>
+	bool IsNearlyEqual(const TOther& Other, FReal Leniency = UE_KINDA_SMALL_NUMBER) const
+	{
+		return FVec3::IsNearlyEqual(CenterOfMass(), Other.CenterOfMass(), Leniency)
+			&& FRotation3::IsNearlyEqual(RotationOfMass(), Other.RotationOfMass(), static_cast<FRealSingle>(Leniency))
+			&& FVec3::IsNearlyEqual(I(), Other.I(), Leniency)
+			&& FVec3::IsNearlyEqual(InvI(), Other.InvI(), Leniency)
+			&& FMath::Abs(M() - Other.M()) <= Leniency
+			&& FMath::Abs(InvM() - Other.InvM()) <= Leniency;
 	}
 
 	bool operator==(const FParticleMassProps& Other) const
@@ -510,6 +543,24 @@ public:
 			&& Disabled() == Other.Disabled();
 	}
 
+	template <typename TOther>
+	bool IsNearlyEqual(const TOther& Other, FReal Leniency = UE_KINDA_SMALL_NUMBER) const
+	{
+		return ObjectState() == Other.ObjectState()
+			&& FMath::Abs(MLinearEtherDrag - Other.MLinearEtherDrag) <= Leniency
+			&& FMath::Abs(MAngularEtherDrag - Other.MAngularEtherDrag) <= Leniency
+			&& FMath::Abs(MMaxLinearSpeedSq - Other.MMaxLinearSpeedSq) <= Leniency
+			&& FMath::Abs(MMaxAngularSpeedSq - Other.MMaxAngularSpeedSq) <= Leniency
+			&& FMath::Abs(InitialOverlapDepenetrationVelocity() - Other.InitialOverlapDepenetrationVelocity()) <= Leniency
+			&& FMath::Abs(SleepThresholdMultiplier() - Other.SleepThresholdMultiplier()) <= Leniency
+			&& CollisionGroup() == Other.CollisionGroup()
+			&& SleepType() == Other.SleepType()
+			&& CollisionConstraintFlags() == Other.CollisionConstraintFlags()
+			&& ControlFlags() == Other.ControlFlags()
+			&& IterationSettings() == Other.IterationSettings()
+			&& Disabled() == Other.Disabled();
+	}
+
 	bool operator==(const FParticleDynamicMisc& Other) const
 	{
 		return IsEqual(Other);
@@ -652,6 +703,13 @@ public:
 			&& SpatialIdx() == Other.SpatialIdx();
 	}
 
+	template <typename TOther>
+	bool IsNearlyEqual(const TOther& Other, FReal Leniency = UE_KINDA_SMALL_NUMBER) const
+	{
+		// No properties that can be nearly compared
+		return IsEqual(Other);
+	}
+
 	bool operator==(const FParticleNonFrequentData& Other) const
 	{
 		return IsEqual(Other);
@@ -748,9 +806,9 @@ struct FCollisionData
 	FCollisionData& operator=(FCollisionData&& Rhs) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UE_INTERNAL CHAOS_API const FCollisionFilterData& GetQueryData() const;
+	UE_INTERNAL CHAOS_API FCollisionFilterData GetQueryData() const;
 	UE_INTERNAL CHAOS_API void SetQueryData(const FCollisionFilterData& InQueryData);
-	UE_INTERNAL CHAOS_API const FCollisionFilterData& GetSimData() const;
+	UE_INTERNAL CHAOS_API FCollisionFilterData GetSimData() const;
 	UE_INTERNAL CHAOS_API void SetSimData(const FCollisionFilterData& InSimData);
 
 	CHAOS_API Chaos::Filter::FShapeFilterData GetShapeFilterData() const;
@@ -770,10 +828,46 @@ struct FCollisionData
 		Ar.UsingCustomVersion(FExternalPhysicsCustomObjectVersion::GUID);
 		Ar.UsingCustomVersion(FExternalPhysicsMaterialCustomObjectVersion::GUID);
 		Ar.UsingCustomVersion(FFortniteSeasonBranchObjectVersion::GUID);
+		Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Ar << QueryData;
-		Ar << SimData;
+		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::CollisionFilter64Bit)
+		{
+			FCollisionFilterData OldQueryData, OldSimData;
+			if(Ar.IsLoading())
+			{
+				Ar << OldQueryData;
+				Ar << OldSimData;
+				const Chaos::Filter::FCombinedShapeFilterData CombinedFilter = Chaos::Filter::FShapeFilterBuilder::LoadFromLegacySerialization(OldQueryData, OldSimData);
+				SetCombinedShapeFilterData(CombinedFilter);
+			}
+			else
+			{
+				Chaos::Filter::FCombinedShapeFilterData CombinedFilter = GetCombinedShapeFilterData();
+				Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(CombinedFilter, OldQueryData, OldSimData);
+				Ar << OldQueryData;
+				Ar << OldSimData;
+			}
+		}
+		else
+		{
+			Chaos::Filter::FInstanceData InstanceData;
+			Chaos::Filter::FShapeFilterData FilterData;
+			if (Ar.IsLoading())
+			{
+				Ar << InstanceData;
+				Ar << FilterData;
+				SetFilterInstanceData(InstanceData);
+				SetShapeFilterData(FilterData);
+			}
+			else
+			{
+				InstanceData = GetFilterInstanceData();
+				FilterData = GetShapeFilterData();
+				Ar << InstanceData;
+				Ar << FilterData;
+			}
+		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (Ar.CustomVer(FExternalPhysicsCustomObjectVersion::GUID) >= FExternalPhysicsCustomObjectVersion::AddShapeSimAndQueryCollisionEnabled)
@@ -957,6 +1051,11 @@ inline FChaosArchive& operator<<(FChaosArchive& Ar,FMaterialData& Data)
 		int32 GetBits() const
 		{
 			return Bits;
+		}
+
+		void SetBits(const int32 BitsIn)
+		{
+			Bits = BitsIn;
 		}
 
 	private:

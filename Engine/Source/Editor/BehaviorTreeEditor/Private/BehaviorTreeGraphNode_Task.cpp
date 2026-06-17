@@ -45,6 +45,8 @@ FText UBehaviorTreeGraphNode_Task::GetNodeTitle(ENodeTitleType::Type TitleType) 
 
 void UBehaviorTreeGraphNode_Task::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const
 {
+	Super::GetNodeContextMenuActions(Menu, Context);
+
 	AddContextMenuActionsDecorators(Menu, "BehaviorTreeGraphNode", Context);
 
 	if (GetOwnerBehaviorTreeGraph()->DoesSupportServices())

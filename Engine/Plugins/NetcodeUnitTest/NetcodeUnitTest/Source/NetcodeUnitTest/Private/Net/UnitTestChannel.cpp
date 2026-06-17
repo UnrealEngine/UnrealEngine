@@ -26,7 +26,7 @@ void UUnitTestChannel::Init(UNetConnection* InConnection, int32 InChIndex, EChan
 	{
 		if (InChIndex != 0)
 		{
-			UE_LOG(LogUnitTest, Warning, TEXT("Unit test channel type was NAME_None, for non-control channel"));
+			UE_LOGF(LogUnitTest, Warning, "Unit test channel type was NAME_None, for non-control channel");
 		}
 
 		ChName = NAME_Control;
@@ -74,7 +74,7 @@ void UUnitTestChannel::Tick()
 
 				if (Wait > 1.0)
 				{
-					UE_LOG(LogUnitTest, Log, TEXT("UnitTestChannel %i ack timeout); resending %i..."), ChIndex, Out->ChSequence);
+					UE_LOGF(LogUnitTest, Log, "UnitTestChannel %i ack timeout); resending %i...", ChIndex, Out->ChSequence);
 
 					Connection->SendRawBunch(*Out, 0);
 				}

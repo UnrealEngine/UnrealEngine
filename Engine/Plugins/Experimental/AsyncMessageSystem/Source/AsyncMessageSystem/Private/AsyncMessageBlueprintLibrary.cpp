@@ -19,7 +19,7 @@ bool UAsyncMessageSystemBlueprintLibrary::QueueAsyncMessageForBroadcast(
 	UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull);
 	if (!World)
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Failed to queue message '%s' for broadcasting: Unable to find a world."),
+		UE_LOGF(LogAsyncMessageSystem, Error, "[%s] Failed to queue message '%ls' for broadcasting: Unable to find a world.",
 			__func__, *MessageId.ToString());
 		
 		return false;
@@ -28,7 +28,7 @@ bool UAsyncMessageSystemBlueprintLibrary::QueueAsyncMessageForBroadcast(
 	TSharedPtr<FAsyncMessageSystemBase> Sys = UAsyncMessageWorldSubsystem::GetSharedMessageSystem(World);
 	if (!Sys.IsValid())
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Failed to queue message '%s' for broadcasting: Unable to find a message system for world '%s'."),
+		UE_LOGF(LogAsyncMessageSystem, Error, "[%s] Failed to queue message '%ls' for broadcasting: Unable to find a message system for world '%ls'.",
 			__func__, *MessageId.ToString(),  *GetNameSafe(World));
 		
 		return false;

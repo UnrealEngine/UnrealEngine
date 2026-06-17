@@ -1,11 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Playable/Playables/AvaPlayableLevelStreaming.h"
-
 #include "AvaRemoteControlRebind.h"
 #include "AvaRemoteControlUtils.h"
 #include "AvaScene.h"
-#include "Components/PrimitiveComponent.h"
+#include "AvaSceneSubsystem.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreamingDynamic.h"
 #include "Engine/LocalPlayer.h"
@@ -15,6 +14,8 @@
 #include "Framework/AvaSoftAssetPtr.h"
 #include "IAvaMediaModule.h"
 #include "IAvaRemoteControlInterface.h"
+#include "MaterialCache/AvaMaterialCacheHelper.h"
+#include "MaterialCache/AvaMaterialCacheSettings.h"
 #include "Playable/AvaPlayableAssetUserData.h"
 #include "Playable/AvaPlayableGroup.h"
 #include "Playable/AvaPlayableGroupManager.h"
@@ -23,11 +24,27 @@
 #include "SceneView.h"
 #include "Streaming/LevelStreamingDelegates.h"
 #include "UObject/Package.h"
+#include "UnrealEngine.h"
 
 #define LOCTEXT_NAMESPACE "AvaPlayableLevelStreaming"
 
 namespace UE::AvaMedia::LevelStreamingPlayable::Private
 {
+	static TAutoConsoleVariable<bool> CVarRuntimePrecacheShaders(
+		TEXT("MotionDesignPlayable.RuntimePrecacheShaders"),
+		false, // False by default to avoid the extra cost of having to try cache materials at runtime/playtime.
+		TEXT("Caches any remaining shaders from materials pending completion found in the playable while preparing to start play.")
+	);
+
+	static TAutoConsoleVariable<int32> CVarCacheShadersOnLevelLoadMethod(
+		TEXT("MotionDesignPlayable.CacheShadersOnLevelLoadMethod"),
+		1,
+		TEXT("Determines how shader should be cached on level load.\n")
+		TEXT(" 0: No Caching. Shaders will not be cached on level load. They could still be cached via MotionDesignPlayable.RuntimePrecacheShaders.\n")
+		TEXT(" 1: FirstLoad. Shaders will be cached only on the first level load. Subsequent level loads will not cache shaders\n")
+		TEXT(" 2: EveryLoad. Shaders will be cached on every level load.")
+	);
+
 	UAvaPlayableAssetUserData* FindOrAddPlayableAssetUserData(ULevel* InLevel)
 	{
 		if (!InLevel)
@@ -84,20 +101,42 @@ namespace UE::AvaMedia::LevelStreamingPlayable::Private
 						}
 					}
 					// To help diagnose problems
-					UE_LOG(LogAvaPlayable, Verbose, TEXT("Loading Level [%s]: NullActor with tag \"%s\" was not found."),
+					UE_LOGF(LogAvaPlayable, Verbose, "Loading Level [%ls]: NullActor with tag \"%ls\" was not found.",
 						*InSourceAsset.ToSoftObjectPath().ToString(), *SpawnPointString);
 				}
 			}
 			else
 			{
-				UE_LOG(LogAvaPlayable, Error,
-					TEXT("Loading Level [%s]: \"SpawnPoint\" option was specified but the playable doesn't have a valid playable group."),
+				UE_LOGF(LogAvaPlayable, Error,
+					"Loading Level [%ls]: \"SpawnPoint\" option was specified but the playable doesn't have a valid playable group.",
 					*InSourceAsset.ToSoftObjectPath().ToString());
 			}
 		}
 
 		OutTransform = FTransform::Identity;
 		return false;
+	}
+
+	/**
+	 * Utility function to determine how to cache shaders from load options.
+	 * returns how shaders should be cached on load.
+	 */
+	UAvaPlayableLevelStreaming::ECacheShadersOnLevelLoadMethod GetCacheShadersOnLevelLoadMethod(const FString& InOptions)
+	{
+		if (FParse::Param(*InOptions, TEXT("CacheShaders")))
+		{
+			constexpr UAvaPlayableLevelStreaming::ECacheShadersOnLevelLoadMethod CacheShadersOnLevelLoadMethods[] = 
+			{
+				UAvaPlayableLevelStreaming::ECacheShadersOnLevelLoadMethod::None,
+				UAvaPlayableLevelStreaming::ECacheShadersOnLevelLoadMethod::FirstLoad,
+				UAvaPlayableLevelStreaming::ECacheShadersOnLevelLoadMethod::EveryLoad,
+			};
+			constexpr int32 LastElementIndex = static_cast<int32>(UE_ARRAY_COUNT(CacheShadersOnLevelLoadMethods)) - 1;
+
+			const int32 Index = FMath::Clamp(CVarCacheShadersOnLevelLoadMethod.GetValueOnGameThread(), 0, LastElementIndex);
+			return CacheShadersOnLevelLoadMethods[Index];
+		}
+		return UAvaPlayableLevelStreaming::ECacheShadersOnLevelLoadMethod::None;
 	}
 
 	/**
@@ -127,7 +166,7 @@ namespace UE::AvaMedia::LevelStreamingPlayable::Private
 
 			if (!PivotActor)
 			{
-				UE_LOG(LogAvaPlayable, Error, TEXT("Failed to create a pivot actor to transform the level."));
+				UE_LOGF(LogAvaPlayable, Error, "Failed to create a pivot actor to transform the level.");
 				return nullptr;
 			}
 		}
@@ -283,6 +322,9 @@ bool UAvaPlayableLevelStreaming::LoadAsset(const FAvaSoftAssetPtr& InSourceAsset
 	// Setup the level transform from the load options.
 	bHasTransform = UE::AvaMedia::LevelStreamingPlayable::Private::GetTransformFromOptions(LevelTransform, InLoadOptions, PlayableGroup, InSourceAsset);
 
+	// Determine how shaders should be cached on load
+	CacheShadersOnLevelLoadMethod = UE::AvaMedia::LevelStreamingPlayable::Private::GetCacheShadersOnLevelLoadMethod(InLoadOptions);
+
 	const FAvaInstanceSettings& PlaybackInstanceSettings = IAvaMediaModule::Get().GetAvaInstanceSettings();
 	bLoadSubPlayables = PlaybackInstanceSettings.bEnableLoadSubPlayables;
 	
@@ -369,6 +411,35 @@ void UAvaPlayableLevelStreaming::UpdatePlayableStatus(ELevelStreamingState InNew
 		PlayableStatus = MostRelevantStatus;
 		NotifyPlayableStatusChanged();
 	}
+}
+
+bool UAvaPlayableLevelStreaming::IsReadyToPlay() const
+{
+	if (bCachingShaders)
+	{
+		return false;
+	}
+
+	if (const ULevel* LoadedLevel = GetLoadedLevel())
+	{
+		if (UWorld* const World = LoadedLevel->GetWorld())
+		{
+			const UAvaSceneSubsystem* const SceneSubsystem = World->GetSubsystem<UAvaSceneSubsystem>();
+			if (SceneSubsystem && !SceneSubsystem->IsReadyToPlay(LoadedLevel))
+			{
+				return false;
+			}
+		}
+	}
+
+	for (const UAvaPlayableLevelStreaming* SubPlayable : SubPlayables)
+	{
+		if (SubPlayable && !SubPlayable->IsReadyToPlay())
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 IAvaSceneInterface* UAvaPlayableLevelStreaming::GetSceneInterface() const
@@ -459,11 +530,15 @@ bool UAvaPlayableLevelStreaming::LoadLevel(const TSoftObjectPtr<UWorld>& InSourc
 
 	if (!bSuccess || !LevelStreaming)
 	{
-		UE_LOG(LogAvaPlayable, Error, TEXT("[%s]: Failed to load level instance `%s`."), *GetPathNameSafe(this), *InSourceLevel.ToString());
+		UE_LOGF(LogAvaPlayable, Error, "[%ls]: Failed to load level instance `%ls`.", *GetPathNameSafe(this), *InSourceLevel.ToString());
 		return false;
 	}
 
 	SourceLevel = InSourceLevel;
+
+	// Reset has ever cached shaders if the level asset has changed
+	bHasEverCachedShaders = false;
+
 	LevelStreaming->SetShouldBeLoaded(true);
 	LevelStreaming->SetShouldBeVisible(bInInitiallyVisible);
 	return true;
@@ -535,7 +610,7 @@ void UAvaPlayableLevelStreaming::OnLevelStreamingStateChanged_Synchronized(ELeve
 
 	if (InNewState == ELevelStreamingState::FailedToLoad)
 	{
-		UE_LOG(LogAvaPlayable, Error, TEXT("Level \"%s\" failed to load."), *LevelStreaming->PackageNameToLoad.ToString());		
+		UE_LOGF(LogAvaPlayable, Error, "Level \"%ls\" failed to load.", *LevelStreaming->PackageNameToLoad.ToString());		
 	}
 	else if (InNewState == ELevelStreamingState::LoadedNotVisible || InNewState == ELevelStreamingState::LoadedVisible)
 	{
@@ -577,6 +652,57 @@ void UAvaPlayableLevelStreaming::OnLevelStreamingStateChanged_Synchronized(ELeve
 		
 		// Resolve the ava scene for the other operations.
 		ResolveScene(Level);
+
+		FName ShaderProfile;
+		bool bShouldCacheShaders = false;
+
+		// Caching happens in two scenarios:
+		// - When the user has requested shaders to be cached on load and the level has just been loaded (not visible yet).
+		// - When the RuntimePrecacheShaders cvar is set to true and the level just became visible, prior to any transition logic starting, etc.
+		// Both scenarios can happen for one playable, and it's expected since these two states can be at completely different times.
+		// However, the shader profile will be different in these two scenarios
+		if (InNewState == ELevelStreamingState::LoadedNotVisible && CacheShadersOnLevelLoadMethod != ECacheShadersOnLevelLoadMethod::None)
+		{
+			// Only cache shaders if it has never done so, or the method is to cache every load.
+			if (!bHasEverCachedShaders || CacheShadersOnLevelLoadMethod == ECacheShadersOnLevelLoadMethod::EveryLoad)
+			{
+				ShaderProfile = GetDefault<UAvaMaterialCacheSettings>()->GetOfflineProfile();
+				bShouldCacheShaders = true;
+			}
+		}
+		else if (InNewState == ELevelStreamingState::LoadedVisible && UE::AvaMedia::LevelStreamingPlayable::Private::CVarRuntimePrecacheShaders.GetValueOnGameThread())
+		{
+			ShaderProfile = GetDefault<UAvaMaterialCacheSettings>()->GetRealtimeProfile();
+			bShouldCacheShaders = true;
+		}
+
+		// Cache materials for the level incrementally, only if not already caching shaders
+		if (bShouldCacheShaders && !bCachingShaders)
+		{
+			UE::Ava::FMaterialCacheHelper& MaterialCacheHelper = UE::Ava::FMaterialCacheHelper::Get();
+			MaterialCacheHelper.RequestCacheMaterials(Level, ShaderProfile);
+			bCachingShaders = MaterialCacheHelper.IsCaching(Level);
+			bHasEverCachedShaders = true;
+
+			if (bCachingShaders)
+			{
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,
+					[this](float)
+					{
+						const ULevel* const Level = LevelStreaming ? LevelStreaming->GetLoadedLevel() : nullptr;
+						if (Level)
+						{
+							bCachingShaders = UE::Ava::FMaterialCacheHelper::Get().IsCaching(Level);
+						}
+						else
+						{
+							bCachingShaders = false;
+						}
+						// Continue ticking until caching shaders stops
+						return bCachingShaders;
+					}));
+			}
+		}
 	}
 	
 	// Important: playable status gets updated in the synchronized event handler.
@@ -587,7 +713,7 @@ void UAvaPlayableLevelStreaming::NotifyPlayableStatusChanged()
 {
 	using namespace UE::AvaPlayback::Utils;
 
-	UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable \"%s\" (id:%s) Status Changed: %s"),
+	UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable \"%ls\" (id:%ls) Status Changed: %ls",
 		*GetBriefFrameInfo(),
 		*GetSourceAssetPath().GetAssetName(), *GetInstanceId().ToString(),
 		*StaticEnumToString(PlayableStatus));
@@ -658,7 +784,7 @@ void UAvaPlayableLevelStreaming::ResolveScene(const ULevel* InLevel)
 		}
 		else
 		{
-			UE_LOG(LogAvaPlayable, Error, TEXT("Loaded level \"%s\" is not an Motion Design level."), *LevelStreaming->PackageNameToLoad.ToString());
+			UE_LOGF(LogAvaPlayable, Error, "Loaded level \"%ls\" is not an Motion Design level.", *LevelStreaming->PackageNameToLoad.ToString());
 		}
 	}
 }
@@ -704,7 +830,7 @@ void UAvaPlayableLevelStreaming::OnPlay()
 		}
 		else
 		{
-			UE_LOG(LogAvaPlayable, Error, TEXT("Level \"%s\" is not loading. Current Streaming State: \"%s\"."),
+			UE_LOGF(LogAvaPlayable, Error, "Level \"%ls\" is not loading. Current Streaming State: \"%ls\".",
 				*LevelStreaming->PackageNameToLoad.ToString(), EnumToString(LevelStreamingState));			
 		}
 		return;

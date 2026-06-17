@@ -36,12 +36,12 @@ bool FRigMapperDefinitionsSingleton::GetRigMapper(const TObjectPtr<const URigMap
 		SCOPE_CYCLE_COUNTER(STAT_RigMapperLoadDefinition);
 		if (!OutRigMapper.LoadDefinition(InDefinition))
 		{
-			UE_LOG(LogRigMapper, Error, TEXT("Could not load definition (%s)"), *InDefinition->GetPathName())
+			UE_LOGF(LogRigMapper, Error, "Could not load definition (%ls)", *InDefinition->GetPathName())
 			return false;
 		}
 		if (!InDefinition->WasDefinitionValidated())
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("RigMapper definition asset (%s) was not validated please ensure that all RigMapper node definitions have been set to validated assets."), *InDefinition->GetPathName())
+			UE_LOGF(LogRigMapper, Warning, "RigMapper definition asset (%ls) was not validated please ensure that all RigMapper node definitions have been set to validated assets.", *InDefinition->GetPathName())
 		}
 		RigMappers.Add(DefinitionSoftObjectPath, OutRigMapper);
 	}
@@ -58,7 +58,7 @@ FRigMapperProcessor::FRigMapperProcessor(const TArray<URigMapperDefinition*>& In
 			if (!FRigMapperDefinitionsSingleton::Get().GetRigMapper(Definition, RigMapper))
 
 			{
-				UE_LOG(LogRigMapper, Error, TEXT("Could not load definition %s"), *Definition->GetPathName())
+				UE_LOGF(LogRigMapper, Error, "Could not load definition %ls", *Definition->GetPathName())
 					RigMappers.Empty();
 				return;
 			}
@@ -77,7 +77,7 @@ FRigMapperProcessor::FRigMapperProcessor(URigMapperDefinition* InDefinition)
 		if (!FRigMapperDefinitionsSingleton::Get().GetRigMapper(InDefinition, RigMapper))
 
 		{
-			UE_LOG(LogRigMapper, Error, TEXT("Could not load definition %s"), *InDefinition->GetPathName())
+			UE_LOGF(LogRigMapper, Error, "Could not load definition %ls", *InDefinition->GetPathName())
 				RigMappers.Empty();
 			return;
 		}

@@ -126,7 +126,7 @@ bool UViewportInteractor::HandleInputKey( FEditorViewportClient& ViewportClient,
 	{
 		if ( Action->bIsAxis )
 		{
-			UE_LOG(LogInput, Warning, TEXT("UViewportInteractor: %s registered as axis but handled as key"), *Action->ActionType.ToString());
+			UE_LOGF(LogInput, Warning, "UViewportInteractor: %ls registered as axis but handled as key", *Action->ActionType.ToString());
 			Action->bIsAxis = false;
 		}
 
@@ -542,7 +542,7 @@ bool UViewportInteractor::HandleInputAxis( FEditorViewportClient& ViewportClient
 	{
 		if (!KnownAction->bIsAxis)
 		{
-			UE_LOG(LogInput, Warning, TEXT("UViewportInteractor: %s registered as key but handled as axis"), *KnownAction->ActionType.ToString());
+			UE_LOGF(LogInput, Warning, "UViewportInteractor: %ls registered as key but handled as axis", *KnownAction->ActionType.ToString());
 			KnownAction->bIsAxis = true;
 		}
 

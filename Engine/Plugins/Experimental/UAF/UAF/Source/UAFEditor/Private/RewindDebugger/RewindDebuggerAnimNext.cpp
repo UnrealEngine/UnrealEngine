@@ -2,17 +2,17 @@
 
 #include "RewindDebuggerAnimNext.h"
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 #include "IGameplayProvider.h"
 
-FRewindDebuggerAnimNext::FRewindDebuggerAnimNext()
+FRewindDebuggerUAF::FRewindDebuggerUAF()
 {
 
 }
 
-void FRewindDebuggerAnimNext::Update(float DeltaTime, IRewindDebugger* RewindDebugger)
+void FRewindDebuggerUAF::Update(float DeltaTime, IRewindDebugger* RewindDebugger)
 {
 	// Future place to sync anim next workspace editor debugging when scrubbing
 }
 
-#endif // ANIMNEXT_TRACE_ENABLED
+#endif // UAF_TRACE_ENABLED

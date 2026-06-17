@@ -40,18 +40,18 @@ namespace UE::VCamCore
 		case EVCamInputLoggingMode::OnlyConsumable:
 			if (!bIsFilteredOut)
 			{
-				UE_LOG(LogVCamInputDebug, Log, TEXT("%s"), *ToString(Params));
+				UE_LOGF(LogVCamInputDebug, Log, "%ls", *ToString(Params));
 			}
 			break;
 		case EVCamInputLoggingMode::OnlyGamepad:
 			if (Params.IsGamepad())
 			{
-				UE_LOG(LogVCamInputDebug, Log, TEXT("%s"), *ToString(Params));
+				UE_LOGF(LogVCamInputDebug, Log, "%ls", *ToString(Params));
 			}
 			break;
 		
 		case EVCamInputLoggingMode::All:
-			UE_LOG(LogVCamInputDebug, Log, TEXT("%s"), *ToString(Params));
+			UE_LOGF(LogVCamInputDebug, Log, "%ls", *ToString(Params));
 		default: ;
 		}
 	}

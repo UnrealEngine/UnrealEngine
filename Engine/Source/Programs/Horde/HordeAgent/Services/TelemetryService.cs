@@ -6,115 +6,12 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.Horde.Agents.Metrics;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using static HordeAgent.Services.WindowsCapabilities;
 
 namespace HordeAgent.Services;
-
-/// <summary>
-/// Metrics for CPU usage
-/// </summary>
-public class CpuMetrics
-{
-	/// <summary>
-	/// Percentage of time the CPU was busy executing code in user space
-	/// </summary>
-	public float User { get; set; }
-
-	/// <summary>
-	/// Percentage of time the CPU was busy executing code in kernel space
-	/// </summary>
-	public float System { get; set; }
-
-	/// <summary>
-	/// Percentage of time the CPU was idling
-	/// </summary>
-	public float Idle { get; set; }
-
-	/// <inheritdoc />
-	public override string ToString()
-	{
-		return $"User={User,5:F1}% System={System,5:F1}% Idle={Idle,5:F1}%";
-	}
-}
-
-/// <summary>
-/// Metrics for memory usage
-/// </summary>
-public class MemoryMetrics
-{
-	/// <summary>
-	/// Total memory installed (kibibytes)
-	/// </summary>
-	public uint Total { get; set; }
-
-	/// <summary>
-	/// Available memory (kibibytes)
-	/// </summary>
-	public uint Available { get; set; }
-
-	/// <summary>
-	/// Used memory (kibibytes)
-	/// </summary>
-	public uint Used { get; set; }
-
-	/// <summary>
-	/// Used memory (percentage)
-	/// </summary>
-	public float UsedPercentage { get; set; }
-
-	/// <inheritdoc />
-	public override string ToString()
-	{
-		return $"Total={Total} kB, Available={Available} kB, Used={Used} kB, UsedPct={UsedPercentage * 100.0:F1} %";
-	}
-}
-
-/// <summary>
-/// Metrics for free disk space
-/// </summary>
-public class DiskMetrics
-{
-	/// <summary>
-	/// Amount of free space on the drive
-	/// </summary>
-	public long FreeSpace { get; set; }
-
-	/// <summary>
-	/// Total size of the drive
-	/// </summary>
-	public long TotalSize { get; set; }
-	
-	/// <inheritdoc />
-	public override string ToString()
-	{
-		return $"Total={TotalSize} kB, Free={FreeSpace}";
-	}
-}
-
-/// <summary>
-/// OS agnostic interface for retrieving system metrics (CPU, memory etc)
-/// </summary>
-public interface ISystemMetrics
-{
-	/// <summary>
-	/// Get CPU usage metrics
-	/// </summary>
-	/// <returns>An object with CPU usage metrics</returns>
-	CpuMetrics? GetCpu();
-
-	/// <summary>
-	/// Get memory usage metrics
-	/// </summary>
-	/// <returns>An object with memory usage metrics</returns>
-	MemoryMetrics? GetMemory();
-
-	/// <summary>
-	/// Gets HDD metrics
-	/// </summary>
-	/// <returns>An object with disk usage metrics</returns>
-	DiskMetrics? GetDisk();
-}
 
 /// <summary>
 /// Default implementation of <see cref="ISystemMetrics"/>
@@ -122,34 +19,31 @@ public interface ISystemMetrics
 public sealed class DefaultSystemMetrics : ISystemMetrics
 {
 	/// <inheritdoc/>
-	public CpuMetrics? GetCpu()
-		=> null;
+	public CpuMetrics? GetCpu() => null;
+	
+	/// <inheritdoc/>
+	public CpuTimeMetrics? GetCpuTime() => null;
 
 	/// <inheritdoc/>
-	public MemoryMetrics? GetMemory()
-		=> null;
+	public MemoryMetrics? GetMemory() => null;
 
 	/// <inheritdoc/>
-	public DiskMetrics? GetDisk()
-		=> null;
+	public DiskMetrics? GetWorkingDisk() => null;
+
+	/// <inheritdoc/>
+	public DiskMetrics? GetSystemDisk() => null;
 }
 
 /// <summary>
 /// Windows specific implementation for gathering system metrics
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class WindowsSystemMetrics : ISystemMetrics, IDisposable
+public sealed class WindowsSystemMetrics : ISystemMetrics
 {
-	private const string ProcessorInfo = "Processor Information"; // Prefer this over "Processor" as it's more modern
-	private const string Total = "_Total";
-
-	private readonly PerformanceCounter _procIdleTime = new(ProcessorInfo, "% Idle Time", Total);
-	private readonly PerformanceCounter _procUserTime = new(ProcessorInfo, "% User Time", Total);
-	private readonly PerformanceCounter _procPrivilegedTime = new(ProcessorInfo, "% Privileged Time", Total);
-
 	private readonly DirectoryReference _workingDir;
 	private readonly Stopwatch _driveInfoUpdateTimer = Stopwatch.StartNew();
-	private DriveInfo? _driveInfo;
+	private DriveInfo? _workingDriveInfo;
+	private DriveInfo? _systemDriveInfo;
 
 	/// <summary>
 	/// Constructor
@@ -157,70 +51,115 @@ public sealed class WindowsSystemMetrics : ISystemMetrics, IDisposable
 	public WindowsSystemMetrics(DirectoryReference workingDir)
 	{
 		_workingDir = workingDir;
-		_driveInfo = GetDriveInfo();
+		_workingDriveInfo = GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType.Working);
+		_systemDriveInfo = GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType.System);
 
 		GetCpu(); // Trigger this to ensure performance counter has a fetched value. Avoids an initial zero result when called later.
-	}
-
-	/// <inheritdoc/>
-	public void Dispose()
-	{
-		_procIdleTime.Dispose();
-		_procUserTime.Dispose();
-		_procPrivilegedTime.Dispose();
 	}
 
 	/// <inheritdoc />
 	public CpuMetrics GetCpu()
 	{
-		return new CpuMetrics
+		(float idle, float system, float user) = GetCpuMetrics();
+		return new CpuMetrics { User = user, System = system, Idle = idle };
+	}
+
+	/// <inheritdoc />
+	public CpuTimeMetrics? GetCpuTime()
+	{
+		try
 		{
-			User = _procUserTime.NextValue(),
-			System = _procPrivilegedTime.NextValue(),
-			Idle = _procIdleTime.NextValue()
-		};
+			if (GetSystemTimes(out FILETIME idle, out FILETIME kernel, out FILETIME user))
+			{
+				return new CpuTimeMetrics
+				{
+					Idle = TimeSpan.FromMilliseconds(idle.ToUInt64() / 10000.0),
+					User = TimeSpan.FromMilliseconds(user.ToUInt64() / 10000.0),
+					// Kernel includes idle time, so must be subtracted
+					System = TimeSpan.FromMilliseconds((kernel.ToUInt64() - idle.ToUInt64()) / 10000.0),
+				};
+			}
+		}
+		catch
+		{
+			// Ignore any error.
+		}
+		return null;
 	}
 
 	/// <inheritdoc />
 	public MemoryMetrics GetMemory()
 	{
-		(ulong totalBytes, ulong availableBytes) = WindowsCapabilities.GetPhysicalMemory();
+		(ulong totalBytes, ulong availableBytes) = GetPhysicalMemory();
 		ulong usedBytes = totalBytes - availableBytes;
 		return new MemoryMetrics
 		{
 			Total = (uint)(totalBytes / 1024),
 			Available = (uint)(availableBytes / 1024),
 			Used = (uint)(usedBytes / 1024),
-			UsedPercentage = usedBytes / (float)totalBytes,
+			UsedPercentage = usedBytes / (float)(totalBytes > 0 ? totalBytes : 1),
 		};
 	}
 
 	/// <inheritdoc/>
-	public DiskMetrics? GetDisk()
+	public DiskMetrics? GetWorkingDisk()
 	{
-		// Update the metrics if we don't have a recent sample
-		if (_driveInfoUpdateTimer.Elapsed > TimeSpan.FromSeconds(20))
-		{
-			_driveInfo = GetDriveInfo();
-			_driveInfoUpdateTimer.Restart();
-		}
+		RefreshDriveInfo();
 
-		if (_driveInfo == null)
+		if (_workingDriveInfo == null)
 		{
 			return null;
 		}
 
-		return new DiskMetrics { FreeSpace = _driveInfo.AvailableFreeSpace, TotalSize = _driveInfo.TotalSize };
+		return new DiskMetrics
+		{
+			FreeSpace = _workingDriveInfo.AvailableFreeSpace,
+			TotalSize = _workingDriveInfo.TotalSize
+		};
 	}
 
-	DriveInfo? GetDriveInfo()
+	/// <inheritdoc/>
+	public DiskMetrics? GetSystemDisk()
 	{
-		string? rootDir = Path.GetPathRoot(_workingDir.FullName);
-		if (rootDir == null)
+		RefreshDriveInfo();
+
+		if (_systemDriveInfo == null)
 		{
 			return null;
 		}
-		return new DriveInfo(rootDir);
+
+		return new DiskMetrics
+		{
+			FreeSpace = _systemDriveInfo.AvailableFreeSpace,
+			TotalSize = _systemDriveInfo.TotalSize
+		};
+	}
+
+	/// <summary>
+	/// Restart the drive info poll timer if the time period has elapsed
+	/// </summary>
+	void RefreshDriveInfo()
+	{
+		if (_driveInfoUpdateTimer.Elapsed > TimeSpan.FromSeconds(20))
+		{
+			_workingDriveInfo = GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType.Working);
+			_systemDriveInfo = GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType.System);
+			_driveInfoUpdateTimer.Restart();
+		}
+	}
+
+	/// <summary>
+	/// Fetches root directory based off drive classification
+	/// </summary>
+	/// <param name="type">Classification of the drive we're fetching telemetry for</param>
+	/// <returns>DiskMetrics object representing total size and free space</returns>
+	private DriveInfo? GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType type)
+	{
+		string? rootDir = type == EpicGames.Horde.Agents.Metrics.DriveType.Working
+			? Path.GetPathRoot(_workingDir.FullName)
+			: Path.GetPathRoot(Environment.SystemDirectory);
+
+		return rootDir == null ? null : new DriveInfo(rootDir);
 	}
 }
 
@@ -234,9 +173,33 @@ public sealed class LinuxSystemMetrics : ISystemMetrics, IDisposable
 {
 	private const string ProcMeminfoPath = "/proc/meminfo";
 	private const string ProcStatPath = "/proc/stat";
+	private const int SC_CLK_TCK = 2;
 	private const int UserIndex = 1;
+	private const int NiceIndex = 2;
 	private const int SystemIndex = 3;
 	private const int IdleIndex = 4;
+	
+	[DllImport("libc", SetLastError = true)]
+	private static extern long sysconf(int name);
+
+	private static readonly Lazy<long> s_clockTicksPerSecond = new (() =>
+	{
+		try
+		{
+			long result = sysconf(SC_CLK_TCK);
+			if (result > 0)
+			{
+				return result;
+			}
+		}
+		catch
+		{
+			// Fall through to default
+		}
+		return 100; // Default fallback
+	});
+
+	
 	
 	private readonly DirectoryReference _workingDir;
 	
@@ -271,6 +234,19 @@ public sealed class LinuxSystemMetrics : ISystemMetrics, IDisposable
 			User = (userDelta * 100.0f) / totalDelta,
 			System = (systemDelta * 100.0f) / totalDelta,
 			Idle = (idleDelta * 100.0f) / totalDelta,
+		};
+	}
+
+	/// <inheritdoc/>
+	public CpuTimeMetrics GetCpuTime()
+	{
+		(long user, long system, long idle) cpuTimes = ReadCpuTimes();
+		long clockTicksPerSecond = s_clockTicksPerSecond.Value;
+		return new CpuTimeMetrics
+		{
+			User = TimeSpan.FromMilliseconds(cpuTimes.user * 1000.0 / clockTicksPerSecond),
+			System = TimeSpan.FromMilliseconds(cpuTimes.system * 1000.0 / clockTicksPerSecond),
+			Idle = TimeSpan.FromMilliseconds(cpuTimes.idle * 1000.0 / clockTicksPerSecond),
 		};
 	}
 	
@@ -314,14 +290,25 @@ public sealed class LinuxSystemMetrics : ISystemMetrics, IDisposable
 			return null;
 		}
 	}
-	
+
 	/// <inheritdoc/>
-	public DiskMetrics? GetDisk()
+	public DiskMetrics? GetWorkingDisk() => GetDiskMetrics(EpicGames.Horde.Agents.Metrics.DriveType.Working);
+
+	/// <inheritdoc/>
+	public DiskMetrics? GetSystemDisk() => GetDiskMetrics(EpicGames.Horde.Agents.Metrics.DriveType.System);
+
+	/// <summary>
+	/// Fetches root directory based off drive classification
+	/// </summary>
+	/// <param name="drive">Classification of the drive we're fetching telemetry for</param>
+	/// <returns>DiskMetrics object representing total size and free space</returns>
+	private DiskMetrics? GetDiskMetrics(EpicGames.Horde.Agents.Metrics.DriveType drive)
 	{
-		if (Statvfs(_workingDir.FullName, out StatvfsStruct stats) != 0)
+		string path = drive == EpicGames.Horde.Agents.Metrics.DriveType.Working ? _workingDir.FullName : "/";
+		if (Statvfs(path, out StatvfsStruct stats) != 0)
 		{
 			int errno = Marshal.GetLastPInvokeError();
-			throw new IOException($"Failed to get disk metrics for path '{_workingDir.FullName}'. Error: {Marshal.GetPInvokeErrorMessage(errno)}");
+			throw new IOException($"Failed to get disk metrics for path '{path}'. Error: {Marshal.GetPInvokeErrorMessage(errno)}");
 		}
 		
 		// Calculate total size and free space
@@ -344,7 +331,11 @@ public sealed class LinuxSystemMetrics : ISystemMetrics, IDisposable
 			.Skip(1) // Skip "cpu" label
 			.Select(Int64.Parse)
 			.ToArray();
-		return (user: values[UserIndex - 1], system: values[SystemIndex - 1], idle: values[IdleIndex - 1]);
+		long user = values[UserIndex - 1];
+		long nice = values[NiceIndex - 1];
+		long system = values[SystemIndex - 1];
+		long idle = values[IdleIndex - 1];
+		return (user + nice, system, idle);
 	}
 	
 	[StructLayout(LayoutKind.Sequential)]
@@ -376,6 +367,95 @@ public sealed class LinuxSystemMetrics : ISystemMetrics, IDisposable
 	/// <inheritdoc/>
 	public void Dispose()
 	{
+	}
+}
+
+/// <summary>
+/// macOS specific implementation for gathering system metrics
+/// </summary>
+[SupportedOSPlatform("macos")]
+public sealed class MacSystemMetrics : ISystemMetrics
+{
+	private readonly DirectoryReference _workingDir;
+	private readonly Stopwatch _driveInfoUpdateTimer = Stopwatch.StartNew();
+	private DriveInfo? _workingDriveInfo;
+	private DriveInfo? _systemDriveInfo;
+
+	/// <summary>
+	/// Constructor
+	/// </summary>
+	public MacSystemMetrics(DirectoryReference workingDir)
+	{
+		_workingDir = workingDir;
+		_workingDriveInfo = GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType.Working);
+		_systemDriveInfo = GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType.System);
+	}
+
+	/// <inheritdoc/>
+	public CpuMetrics? GetCpu() => null;
+
+	/// <inheritdoc/>
+	public CpuTimeMetrics? GetCpuTime() => null;
+
+	/// <inheritdoc/>
+	public MemoryMetrics? GetMemory() => null;
+
+	/// <inheritdoc/>
+	public DiskMetrics? GetWorkingDisk()
+	{
+		RefreshDriveInfo();
+
+		if (_workingDriveInfo == null)
+		{
+			return null;
+		}
+
+		return new DiskMetrics
+		{
+			FreeSpace = _workingDriveInfo.AvailableFreeSpace,
+			TotalSize = _workingDriveInfo.TotalSize
+		};
+	}
+
+	/// <inheritdoc/>
+	public DiskMetrics? GetSystemDisk()
+	{
+		RefreshDriveInfo();
+
+		if (_systemDriveInfo == null)
+		{
+			return null;
+		}
+
+		return new DiskMetrics
+		{
+			FreeSpace = _systemDriveInfo.AvailableFreeSpace,
+			TotalSize = _systemDriveInfo.TotalSize
+		};
+	}
+
+	/// <summary>
+	/// Restart the drive info poll timer if the time period has elapsed
+	/// </summary>
+	void RefreshDriveInfo()
+	{
+		if (_driveInfoUpdateTimer.Elapsed > TimeSpan.FromSeconds(20))
+		{
+			_workingDriveInfo = GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType.Working);
+			_systemDriveInfo = GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType.System);
+			_driveInfoUpdateTimer.Restart();
+		}
+	}
+
+	/// <summary>
+	/// Fetches the drive info for the given drive type
+	/// </summary>
+	/// <param name="type">Classification of the drive we're fetching telemetry for</param>
+	/// <returns>DriveInfo for the matching drive</returns>
+	private DriveInfo GetDriveInfo(EpicGames.Horde.Agents.Metrics.DriveType type)
+	{
+		string driveName = type == EpicGames.Horde.Agents.Metrics.DriveType.Working ? _workingDir.FullName : "/";
+		return new DriveInfo(driveName);
 	}
 }
 
@@ -552,9 +632,9 @@ class TelemetryService : IHostedService, IDisposable
 		using ManagedProcess process = new(null, fltmcExePath, "filters", null, null, null, ProcessPriorityClass.Normal);
 		StringBuilder sb = new(1000);
 
-		while (!cancellationToken.IsCancellationRequested)
+		while (!cancellationSource.IsCancellationRequested)
 		{
-			string? line = await process.ReadLineAsync(cancellationToken);
+			string? line = await process.ReadLineAsync(cancellationSource.Token);
 			if (line == null)
 			{
 				break;
@@ -563,7 +643,7 @@ class TelemetryService : IHostedService, IDisposable
 			sb.AppendLine(line);
 		}
 
-		await process.WaitForExitAsync(cancellationToken);
+		await process.WaitForExitAsync(cancellationSource.Token);
 		return sb.ToString();
 	}
 

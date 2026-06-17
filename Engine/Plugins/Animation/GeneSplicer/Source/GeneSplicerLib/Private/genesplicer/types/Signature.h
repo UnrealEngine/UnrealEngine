@@ -14,7 +14,8 @@ struct Signature {
 
     ExpectedValue<SignatureValueType> value;
 
-    explicit Signature(SignatureValueType bytes) : value{bytes} {
+    explicit Signature(SignatureValueType bytes) :
+        value{bytes} {
     }
 
     template<class Archive>
@@ -26,7 +27,6 @@ struct Signature {
     bool matches() const {
         return value.matches();
     }
-
 };
 
-} // namespace gs4
+}  // namespace gs4

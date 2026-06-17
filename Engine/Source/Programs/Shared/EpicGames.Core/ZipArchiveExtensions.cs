@@ -35,7 +35,7 @@ namespace EpicGames.Core
 				result = FileUtils.GetFileMode_Mac(sourceFileName);
 			}
 
-			if(result >= 0)
+			if (result >= 0)
 			{
 				entry.ExternalAttributes = (int)result << 16;
 			}
@@ -53,7 +53,7 @@ namespace EpicGames.Core
 		{
 			// This seems to be consistently at least 35% faster than ZipFileExtensions.ExtractToFile(Entry, TargetFileName, Overwrite) when the
 			// archive contains many small files.
-			using (FileStream outputStream = new FileStream(targetFileName, overwrite ? FileMode.Create : FileMode.CreateNew, FileAccess.Write))
+			using (FileStream outputStream = new(targetFileName, overwrite ? FileMode.Create : FileMode.CreateNew, FileAccess.Write))
 			{
 				using (Stream inputStream = entry.Open())
 				{
@@ -64,7 +64,7 @@ namespace EpicGames.Core
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
 			{
 				int mode = entry.ExternalAttributes >> 16;
-				if(mode != 0)
+				if (mode != 0)
 				{
 					FileUtils.SetFileMode_Linux(targetFileName, (ushort)mode);
 				}

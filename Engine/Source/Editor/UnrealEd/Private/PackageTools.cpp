@@ -174,7 +174,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 						Object->SetFlags(RF_Standalone);
 					}
 					return true;
-				}, true, RF_NoFlags, EInternalObjectFlags::Unreachable);
+				}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Unreachable);
 			}
 		}
 	}
@@ -283,7 +283,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 				else
 				{
 					bSuccessfullyCompleted = false;
-					UE_LOG(LogPackageTools, Log, TEXT("Aborting operation as %s was not fully loaded."),*TopLevelPackage->GetName());
+					UE_LOGF(LogPackageTools, Log, "Aborting operation as %ls was not fully loaded.",*TopLevelPackage->GetName());
 					break;
 				}
 			}
@@ -489,7 +489,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 				TArray<UObject*> ObjectsInPackage;
 
 				// Can't use ForEachObjectWithPackage here as closing the editor may modify UObject hash tables (known case: renaming objects)
-				GetObjectsWithPackage(PackageBeingUnloaded, ObjectsInPackage, false);
+				GetObjectsWithPackage(PackageBeingUnloaded, ObjectsInPackage, EGetObjectsFlags::None);
 				// Close any open asset editors.
 				for (UObject* Obj : ObjectsInPackage)
 				{
@@ -506,7 +506,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 					bScriptPackageWasUnloaded = true;
 				}
 
-				GetObjectsWithPackage(PackageBeingUnloaded, ObjectsInPackage, true, RF_Transient, EInternalObjectFlags::Garbage);
+				GetObjectsWithPackage(PackageBeingUnloaded, ObjectsInPackage, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
 				// Notify any Blueprints and other systems that are about to be unloaded, also destroy any leftover worlds.
 				FCoreDelegates::CleanupUnloadingObjects.Broadcast(ObjectsInPackage);
 				for (UObject* Obj : ObjectsInPackage)
@@ -661,7 +661,20 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 	{
 		void Add(UPackage* RealPackage)
 		{
-			if (RealPackage->HasAnyPackageFlags(PKG_InMemoryOnly))
+			if (RealPackage->HasAnyPackageFlags(PKG_NewlyCreated))
+			{
+				// Newly created packages *may* exist on disk (eg, deleting an actor, submitting, and then reverting the delete)
+				// so in that case we want to allow them to reload via PackagesToReload rather than block them via InMemoryPackages
+				if (FPackageName::DoesPackageExist(RealPackage->GetName()))
+				{
+					PackagesToReload.AddUnique(RealPackage);
+				}
+				else
+				{
+					InMemoryPackages.AddUnique(RealPackage);
+				}
+			}
+			else if (RealPackage->HasAnyPackageFlags(PKG_InMemoryOnly))
 			{
 				InMemoryPackages.AddUnique(RealPackage);
 			}
@@ -1056,7 +1069,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 
 			// Notify any Blueprints that are about to be unloaded, and destroy any leftover worlds.
 			TArray<UObject*> Objects;
-			GetObjectsWithPackage(InPackageReloadedEvent->GetOldPackage(), Objects, true, RF_Transient, EInternalObjectFlags::Garbage);
+			GetObjectsWithPackage(InPackageReloadedEvent->GetOldPackage(), Objects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
 			for (UObject* InObject : Objects)
 			{
 				if (UBlueprint* BP = Cast<UBlueprint>(InObject))

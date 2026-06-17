@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UI/Widgets/SMetaHumanCharacterEditorAssetViewsPanel.h"
+#include "UObject/SoftObjectPtr.h"
 #include "Widgets/SCompoundWidget.h"
 
 struct FAssetData;
@@ -15,9 +16,10 @@ struct FMetaHumanObserverChanges;
 struct FSlateBrush;
 class SBox;
 class UMetaHumanCharacter;
+class UMetaHumanCharacterEditorMeshBlendTool;
 
-DECLARE_DELEGATE_ThreeParams(FMetaHumanCharacterOnItemDropped, const FGeometry&, const FDragDropEvent&, int32);
-DECLARE_DELEGATE_OneParam(FMetaHumanCharacterOnItemDeleted, int32);
+DECLARE_DELEGATE_TwoParams(FMetaHumanCharacterOnBlendToolThumbnailContentSet, const FAssetData&, int32);
+DECLARE_DELEGATE_OneParam(FMetaHumanCharacterOnBlendToolThumbnailContentDeleted, int32);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FMetaHumanCharacterFilterAssetData, const FAssetData&);
 
 /** Widget used to display asset thumbnails for the Blend Tool. */
@@ -27,11 +29,11 @@ public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorBlendToolThumbnail)
 		{}
 
-		/** Called when an item is dropped in this widget. */
-		SLATE_EVENT(FMetaHumanCharacterOnItemDropped, OnItemDropped)
-		
+		/** Called when an item's content is set in this widget. */
+		SLATE_EVENT(FMetaHumanCharacterOnBlendToolThumbnailContentSet, OnItemContentSet)
+
 		/** Called when an item is deleted */
-		SLATE_EVENT(FMetaHumanCharacterOnItemDeleted, OnItemDeleted)
+		SLATE_EVENT(FMetaHumanCharacterOnBlendToolThumbnailContentDeleted, OnItemDeleted)
 
 	SLATE_END_ARGS()
 
@@ -40,6 +42,9 @@ public:
 
 	/** Gets the asset data displayed by this widget. */
 	FAssetData GetThumbnailAssetData() const;
+	
+	/** Sets the content of this thumbnail widget from the given asset item. */
+	void SetContent(const TSharedPtr<FMetaHumanCharacterAssetViewItem>& InAssetItem);
 
 protected:
 	//~ Begin SWidget interface
@@ -49,6 +54,7 @@ protected:
 	//~ End SWidget interface
 
 private:
+
 	/** Generates the thumbnail widget for this item. */
 	TSharedRef<SWidget> GenerateThumbnailWidget(TSharedPtr<FMetaHumanCharacterAssetViewItem> AssetItem);
 
@@ -64,11 +70,11 @@ private:
 	/** Gets the thumbnail name label as a text. */
 	FText GetThumbnailNameAsText() const;
 
-	/** The delegate to execute when an item is dropped in this widget. */
-	FMetaHumanCharacterOnItemDropped OnItemDroppedDelegate;
+	/** The delegate to execute when an item's content is set in this widget. */
+	FMetaHumanCharacterOnBlendToolThumbnailContentSet OnItemContentSetDelegate;
 
 	/** The delegate to execute when an item is deleted in this widget. */
-	FMetaHumanCharacterOnItemDeleted OnItemDeletedDelegate;
+	FMetaHumanCharacterOnBlendToolThumbnailContentDeleted OnItemDeletedDelegate;
 
 	/** The default brush used by this widget. */
 	const FSlateBrush* DefaultBrush;
@@ -103,11 +109,11 @@ public:
 		/** Name identifier used for handling operations with virtual assets. */
 		SLATE_ARGUMENT(FName, VirtualFolderSlotName)
 
-		/** Called when an item is dropped in one of this panel's thumbnails. */
-		SLATE_EVENT(FMetaHumanCharacterOnItemDropped, OnItemDropped)
+		/** Called when an item's content is set in one of this panel's thumbnails. */
+		SLATE_EVENT(FMetaHumanCharacterOnBlendToolThumbnailContentSet, OnItemContentSet)
 
 		/** Called when panel's thumbnails is deleted. */
-		SLATE_EVENT(FMetaHumanCharacterOnItemDeleted, OnItemDeleted)
+		SLATE_EVENT(FMetaHumanCharacterOnBlendToolThumbnailContentDeleted, OnItemDeleted)
 
 		/** Called when an items is double-clicked */
 		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemActivated)
@@ -118,10 +124,16 @@ public:
 		/* Called to determine if asset data should be added asset views. */
 		SLATE_EVENT(FMetaHumanCharacterFilterAssetData, OnFilterAssetData)
 
+		/** Called when "Apply Head Only" is selected from an item's context menu. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemApplyHeadOnly)
+
+		/** Called when "Apply Body Only" is selected from an item's context menu. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemApplyBodyOnly)
+
 	SLATE_END_ARGS()
 
 	/** Constructs the widget. */
-	void Construct(const FArguments& InArgs, UMetaHumanCharacter* InCharacter);
+	void Construct(const FArguments& InArgs, UMetaHumanCharacter* InCharacter, UMetaHumanCharacterEditorMeshBlendTool* InBlendTool);
 	
 	/** Gets a reference to the asset views panel. */
 	TSharedPtr<SMetaHumanCharacterEditorAssetViewsPanel> GetAssetViewsPanel() const { return AssetViewsPanel; }
@@ -129,11 +141,20 @@ public:
 	/** Gets the array of current blendable items displayed by this panel. */
 	TArray<FAssetData> GetBlendableItems() const;
 
+	/** Restores thumbnail content from saved soft object pointers. */
+	void RestorePresets(const TArray<TSoftObjectPtr<UMetaHumanCharacter>>& InPresets);
+
 	/** The delegate to execute when an item is double clicked in this widget. */
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemActivatedDelegate;
 
 	/** The delegate to execute to override the item thumbnail brush. */
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnOverrideItemThumbnailDelegate;
+
+	/** The delegate to execute when "Apply Head Only" is selected from an item's context menu. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemApplyHeadOnlyDelegate;
+
+	/** The delegate to execute when "Apply Body Only" is selected from an item's context menu. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemApplyBodyOnlyDelegate;
 
 	FMetaHumanCharacterFilterAssetData OnFilterAssetDataDelegate;
 
@@ -168,14 +189,29 @@ private:
 	/** Called when the Project Settings selected directory paths have been changed. */
 	void OnPresetsDirectoriesChanged();
 
+	/** Called when the user presses the camera button to focus either face or body */
+	FReply OnCameraFocusButtonPressed(bool bShouldFocusFace);
+
+	/** Called when the Save Preset button is clicked. */
+	FReply OnSavePresetButtonClicked();
+
 	/** The array of available thumbnails in this panel. */
 	TArray<TSharedPtr<SMetaHumanCharacterEditorBlendToolThumbnail>> BlendToolThumbnails;
+
+	/** Reset the head to its default state. */
+	FReply OnResetHeadButtonClicked();
+
+	/** Reset the body to its default state. */
+	FReply OnResetBodyButtonClicked();
 
 	/** Reference to this Asset Views panel. */
 	TSharedPtr<SMetaHumanCharacterEditorAssetViewsPanel> AssetViewsPanel;
 
 	/** Reference to the Character this panel is based on. */
 	TWeakObjectPtr<UMetaHumanCharacter> CharacterWeakPtr;
+
+	/** Reference to the Blend Tool, used for reset operations. */
+	TWeakObjectPtr<UMetaHumanCharacterEditorMeshBlendTool> BlendToolWeakPtr;
 
 	/** Slate arguments. */
 	FName VirtualFolderSlotName;

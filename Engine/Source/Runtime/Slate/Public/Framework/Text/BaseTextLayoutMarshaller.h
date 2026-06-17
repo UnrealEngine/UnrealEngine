@@ -40,9 +40,7 @@ protected:
 	{
 	}
 
-	virtual ~FBaseTextLayoutMarshaller()
-	{
-	}
+	virtual ~FBaseTextLayoutMarshaller() = default;
 
 private:
 

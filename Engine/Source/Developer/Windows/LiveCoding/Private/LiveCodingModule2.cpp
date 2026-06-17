@@ -19,45 +19,45 @@ IMPLEMENT_MODULE(FLiveCodingModule, LiveCoding)
 
 LLM_DEFINE_TAG(LiveCoding);
 
-void PrecompileHook(lpp::LppPrecompileHookId, const wchar_t* const recompiledModulePath, unsigned int filesToCompileCount) { UE_LOG(LogLiveCoding, Display, TEXT("Compiling...")); }
+void PrecompileHook(lpp::LppPrecompileHookId, const wchar_t* const recompiledModulePath, unsigned int filesToCompileCount) { UE_LOGF(LogLiveCoding, Display, "Compiling..."); }
 LPP_PRECOMPILE_HOOK(PrecompileHook);
 
-void CompileSuccessHook(lpp::LppCompileSuccessHookId, const wchar_t* const recompiledModulePath, const wchar_t* const recompiledSourcePath) { UE_LOG(LogLiveCoding, Display, TEXT("Compile success!")); } 
+void CompileSuccessHook(lpp::LppCompileSuccessHookId, const wchar_t* const recompiledModulePath, const wchar_t* const recompiledSourcePath) { UE_LOGF(LogLiveCoding, Display, "Compile success!"); } 
 LPP_COMPILE_SUCCESS_HOOK(CompileSuccessHook);
 
 void CompileErrorHook(lpp::LppCompileErrorHookId, const wchar_t* const recompiledModulePath, const wchar_t* const recompiledSourcePath, const wchar_t* const compilerOutput)
 {
-	UE_LOG(LogLiveCoding, Display, TEXT("Compile error:")); 
-	UE_LOG(LogLiveCoding, Display, TEXT("%s"), WCHAR_TO_TCHAR(compilerOutput)); 
+	UE_LOGF(LogLiveCoding, Display, "Compile error:"); 
+	UE_LOGF(LogLiveCoding, Display, "%ls", WCHAR_TO_TCHAR(compilerOutput)); 
 }
 LPP_COMPILE_ERROR_HOOK(CompileErrorHook);
 
 
-void LinkStartHook(lpp::LppLinkStartHookId, const wchar_t* const recompiledModulePath) { UE_LOG(LogLiveCoding, Display, TEXT("Linking...")); }
+void LinkStartHook(lpp::LppLinkStartHookId, const wchar_t* const recompiledModulePath) { UE_LOGF(LogLiveCoding, Display, "Linking..."); }
 LPP_LINK_START_HOOK(LinkStartHook);
 
-void LinkSuccessHook(lpp::LppLinkSuccessHookId, const wchar_t* const recompiledModulePath) { UE_LOG(LogLiveCoding, Display, TEXT("Link sucess!")); }
+void LinkSuccessHook(lpp::LppLinkSuccessHookId, const wchar_t* const recompiledModulePath) { UE_LOGF(LogLiveCoding, Display, "Link sucess!"); }
 LPP_LINK_SUCCESS_HOOK(LinkSuccessHook);
 
 void LinkErrorHook(lpp::LppLinkErrorHookId, const wchar_t* const recompiledModulePath, const wchar_t* const linkerOutput)
 {
-	UE_LOG(LogLiveCoding, Display, TEXT("Link error:")); 
-	UE_LOG(LogLiveCoding, Display, TEXT("%s"), WCHAR_TO_TCHAR(linkerOutput)); 
+	UE_LOGF(LogLiveCoding, Display, "Link error:"); 
+	UE_LOGF(LogLiveCoding, Display, "%ls", WCHAR_TO_TCHAR(linkerOutput)); 
 }
 LPP_LINK_ERROR_HOOK(LinkErrorHook);
 
-//void PostcompileHook(lpp::LppPostcompileHookId, const wchar_t* const recompiledModulePath, unsigned int filesToCompileCount) { UE_LOG(LogLiveCoding, Display, TEXT("Compile done...")); } 
+//void PostcompileHook(lpp::LppPostcompileHookId, const wchar_t* const recompiledModulePath, unsigned int filesToCompileCount) { UE_LOGF(LogLiveCoding, Display, "Compile done..."); } 
 //LPP_POSTCOMPILE_HOOK(PostcompileHook);
 
 void PrePatchHook(lpp::LppHotReloadPrepatchHookId, const wchar_t* const recompiledModulePath, const wchar_t* const* const modifiedFiles, unsigned int modifiedFilesCount, const wchar_t* const* const modifiedClassLayouts, unsigned int modifiedClassLayoutsCount)
 {
-	UE_LOG(LogLiveCoding, Display, TEXT("Patching..."));
+	UE_LOGF(LogLiveCoding, Display, "Patching...");
 }
 LPP_HOTRELOAD_PREPATCH_HOOK(PrePatchHook);
 
 void PostPatchHook(lpp::LppHotReloadPostpatchHookId, const wchar_t* const recompiledModulePath, const wchar_t* const* const modifiedFiles, unsigned int modifiedFilesCount, const wchar_t* const* const modifiedClassLayouts, unsigned int modifiedClassLayoutsCount)
 {
-	UE_LOG(LogLiveCoding, Display, TEXT("Patching done!"));
+	UE_LOGF(LogLiveCoding, Display, "Patching done!");
 }
 LPP_HOTRELOAD_POSTPATCH_HOOK(PostPatchHook);
 
@@ -86,7 +86,7 @@ uint32 StartBroker()
 
 	FString LivePlusPlusPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/") / FPlatformProcess::GetBinariesSubdirectory() / TEXT("LivePlusPlus"));
 
-	UE_LOG(LogLiveCoding, Display, TEXT("Starting LiveCoding Broker."));
+	UE_LOGF(LogLiveCoding, Display, "Starting LiveCoding Broker.");
 
 	FString BrokerExe = LivePlusPlusPath / TEXT("LPP_Broker.exe");
 	uint32 ProcessId;
@@ -94,7 +94,7 @@ uint32 StartBroker()
 	{
 		return ProcessId;
 	}
-	UE_LOG(LogLiveCoding, Error, TEXT("Failed to start broker '%s'."), *BrokerExe);
+	UE_LOGF(LogLiveCoding, Error, "Failed to start broker '%ls'.", *BrokerExe);
 	return 0;
 }
 
@@ -104,7 +104,7 @@ DWORD WINAPI HookThread(void* ModulePtr)
 	HANDLE HotKeyMutex = CreateMutexW(NULL, 0, L"Global\\LiveCodingHotKeyMutex");
 	if (!HotKeyMutex)
 	{
-		UE_LOG(LogLiveCoding, Error, TEXT("CreateMutexW failed when setting up listener for hot key"));
+		UE_LOGF(LogLiveCoding, Error, "CreateMutexW failed when setting up listener for hot key");
 		return 0;
 	}
 	ON_SCOPE_EXIT{ CloseHandle(HotKeyMutex); HotKeyMutex = NULL; };
@@ -119,7 +119,7 @@ DWORD WINAPI HookThread(void* ModulePtr)
 	HWND hwnd = CreateWindowExA(0, "LiveCodingHiddenWindow", "RawInputListener", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
 	if (!hwnd)
 	{
-		UE_LOG(LogLiveCoding, Error, TEXT("CreateWindowEx failed when setting up listener for hot key"));
+		UE_LOGF(LogLiveCoding, Error, "CreateWindowEx failed when setting up listener for hot key");
 		return 0;
 	}
 	ON_SCOPE_EXIT{ DestroyWindow(hwnd); };
@@ -127,7 +127,7 @@ DWORD WINAPI HookThread(void* ModulePtr)
 	RAWINPUTDEVICE rid { 0x01, 0x06, RIDEV_INPUTSINK, hwnd };
 	if (!RegisterRawInputDevices(&rid, 1, sizeof(rid)))
 	{
-		UE_LOG(LogLiveCoding, Error, TEXT("RegisterRawInputDevices failed when setting up listener for hot key"));
+		UE_LOGF(LogLiveCoding, Error, "RegisterRawInputDevices failed when setting up listener for hot key");
 		return 1;
 	}
 	
@@ -150,7 +150,7 @@ DWORD WINAPI HookThread(void* ModulePtr)
 		}
 		else if (waitResult == WAIT_ABANDONED)
 		{
-			UE_LOG(LogLiveCoding, Error, TEXT("HotKeyMutex was abandoned. Press hotkey again"));
+			UE_LOGF(LogLiveCoding, Error, "HotKeyMutex was abandoned. Press hotkey again");
 		}
     }
     return 0;
@@ -311,7 +311,7 @@ bool FLiveCodingModule::CreateAgent()
 	FString LivePlusPlusPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/") / FPlatformProcess::GetBinariesSubdirectory() / TEXT("LivePlusPlus"));
 	const TCHAR* VfsPaths = BuildSettings::GetVfsPathsWide();
 
-	UE_LOG(LogLiveCoding, Display, TEXT("Creating LiveCoding Agent."));
+	UE_LOGF(LogLiveCoding, Display, "Creating LiveCoding Agent.");
 
 	using namespace lpp;
 	LppLocalPreferences LocalPreferences = LppCreateDefaultLocalPreferences();

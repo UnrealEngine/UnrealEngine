@@ -214,6 +214,15 @@ bool FAdvancedDropdownNode::GenerateStandaloneWidget(FDetailWidgetRow& OutRow) c
 	return false;
 }
 
+void FAdvancedDropdownNode::OnItemExpansionChanged(bool bIsExpanded, bool bShouldSaveState)
+{
+	// If state does not match, request expansion update to category
+	if (bIsExpanded != IsExpanded.Get())
+	{
+		OnAdvancedDropDownClicked();
+	}
+}
+
 FReply FAdvancedDropdownNode::OnAdvancedDropDownClicked()
 {
 	ParentCategory.OnAdvancedDropdownClicked();

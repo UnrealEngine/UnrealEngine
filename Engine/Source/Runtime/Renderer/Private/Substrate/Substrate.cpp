@@ -5,7 +5,6 @@
 #include "HAL/IConsoleManager.h"
 #include "PixelShaderUtils.h"
 #include "SceneView.h"
-#include "ScenePrivate.h"
 #include "SceneRendering.h"
 #include "RendererInterface.h"
 #include "UniformBuffer.h"
@@ -89,6 +88,12 @@ static TAutoConsoleVariable<int32> CVarSubstrateUseStochasticLightingClassificat
 	TEXT("Run Substrate tile classification within the Stochastic lighting classification. Only available when using Substrate Blendable GBuffer."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarSubstrateStencilPassStage(
+	TEXT("r.Substrate.StencilPassStage"),
+	1,
+	TEXT("Run Substrate tile stencil writing: \n 0: During the indirect compose pass \n 1: Before lighting pass \n 2: During the first need (lighting pass or sky lighting pass)"),
+	ECVF_RenderThreadSafe);
+
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FSubstrateGlobalUniformParameters, "Substrate");
 
 void FSubstrateViewData::Reset()
@@ -116,6 +121,18 @@ namespace MegaLights
 
 namespace Substrate
 {
+
+EStencilPassStage GetStencilPassStage()
+{
+	const uint32 Stage = FMath::Clamp(CVarSubstrateStencilPassStage.GetValueOnRenderThread(), 0, 2);
+	switch (Stage)
+	{
+		case 0:  return EStencilPassStage::DuringIndirectLighting;
+		case 1:  return EStencilPassStage::Standalone;
+		case 2:  return EStencilPassStage::StandaloneAdaptive;
+		default: return EStencilPassStage::None;
+	}
+}
 
 uint32 GetMaxDownsampleFactor()
 {
@@ -155,6 +172,13 @@ bool UsesSubstrateClosureCountFromMaterialData()
 	return CVarSubstrateUseClosureCountFromMaterial.GetValueOnRenderThread() > 0;
 }
 
+// Accessor to experimental variable static local here to not have have it exposed in public header RenderUtils.h for now.
+static bool IsExperimentalToonUnifiedDiffuseEnabled()
+{
+	static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonUnifiedDiffuse"));
+	return CVar && CVar->GetInt() > 0;
+}
+
 uint32 GetSubstrateMaxClosureCount(const FViewInfo& View)
 {
 	uint32 Out = 1;
@@ -166,7 +190,7 @@ uint32 GetSubstrateMaxClosureCount(const FViewInfo& View)
 		}
 		else
 		{
-			Out = FMath::Clamp(uint32(GetClosurePerPixel(View.GetShaderPlatform())), 1u, SUBSTRATE_MAX_CLOSURE_COUNT);
+			Out = FMath::Clamp(uint32(GetClosurePerPixel(View.GetShaderPlatform(), GetCurrentMaterialQualityLevelChecked())), 1u, SUBSTRATE_MAX_CLOSURE_COUNT);
 		}
 	}
 	return Out;
@@ -249,7 +273,9 @@ bool UsesStochasticLightingClassification(EShaderPlatform InPlatform)
 		Substrate::IsSubstrateBlendableGBufferEnabled(InPlatform) && 
 		Substrate::UsesSubstrateMaterialBuffer(InPlatform) && // Only needed for deferred lighting
 		(DoesPlatformSupportLumenGI(InPlatform) || MegaLights::ShouldCompileShaders(InPlatform)) &&
-		CVarSubstrateUseStochasticLightingClassification.GetValueOnRenderThread();
+		CVarSubstrateUseStochasticLightingClassification.GetValueOnRenderThread() && 
+		!Substrate::UseTileSize16();	// Only supported when tile size is 8 otherwise tiles are incomplete (stochastic pass would have to gather 2x2 tiles of 8 pixel ot create a new tile of 16x16 pixels).
+	;
 }
 
 static EPixelFormat GetClassificationTileFormat(const FIntPoint& InResolution, uint32 InTileEncoding)
@@ -411,7 +437,7 @@ static void RecordSubstrateAnalytics(EShaderPlatform InPlatform)
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Enabled"), 1));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("BytesPerPixel"), GetBytePerPixel(InPlatform)));
 
-		FString OutStr(TEXT("Substrate.Usage.ProjectSettings"));
+		FString OutStr("Substrate.Usage.ProjectSettings");
 		FEngineAnalytics::GetProvider().RecordEvent(OutStr, EventAttributes);
 	}
 }
@@ -431,9 +457,9 @@ static EPixelFormat GetTopLayerTextureFormat(bool bUseDBufferPass)
 	return bSubstrateHighQualityNormal ? PF_R32G32_UINT : PF_R32_UINT;
 }
 
-void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer& SceneRenderer)
+void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FScene& Scene, FViewFamilyInfo& ViewFamily, TConstArrayView<FViewInfo*> AllViews, EShaderPlatform ShaderPlatform)
 {
-	FSubstrateSceneData& Out = SceneRenderer.Scene->SubstrateSceneData;
+	FSubstrateSceneData& Out = *ViewFamily.GetSceneTextures().SubstrateSceneData;
 
 	// Reset Substrate scene data
 	{
@@ -456,13 +482,13 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 	};
 
 	// Compute the max byte per pixels required by the views
-	bool bNeedsMaterialBuffer = UsesSubstrateMaterialBuffer(SceneRenderer.ShaderPlatform);
-	bool bBlendableGBufferEnabled = Substrate::IsSubstrateBlendableGBufferEnabled(SceneRenderer.ShaderPlatform);
+	bool bNeedsMaterialBuffer = UsesSubstrateMaterialBuffer(ShaderPlatform);
+	bool bBlendableGBufferEnabled = Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform);
 	bool bNeedsClosureOffsets = false;
 	bool bNeedsUAV = false;
 	bool bUseDBufferPass = false;
 	
-	FIntPoint SceneTextureExtent = SceneRenderer.GetActiveSceneTexturesConfig().Extent;
+	FIntPoint SceneTextureExtent = ViewFamily.SceneTexturesConfig.Extent;
 	if (!IsSubstrateEnabled() || !bNeedsMaterialBuffer)
 	{
 		SceneTextureExtent = FIntPoint(2, 2);
@@ -476,34 +502,39 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 		static bool bAnalyticsInitialized = false;
 		if (!bAnalyticsInitialized)
 		{
-			RecordSubstrateAnalytics(SceneRenderer.ShaderPlatform);
+			RecordSubstrateAnalytics(ShaderPlatform);
 			bAnalyticsInitialized = true;
 		}
 
 		// Gather views' requirements
 		Out.ViewsMaxBytesPerPixel = 0;
 		Out.ViewsMaxClosurePerPixel = 0;
-		for (const FViewInfo& View : SceneRenderer.Views)
+		for (const FViewInfo* View : AllViews)
 		{
-			bNeedsClosureOffsets = bNeedsClosureOffsets || NeedsClosureOffsets(SceneRenderer.Scene, View);
-			bNeedsUAV = bNeedsUAV || IsDBufferPassEnabled(View.GetShaderPlatform()) || DoesPlatformSupportNanite(SceneRenderer.ShaderPlatform, true);
-			Out.ViewsMaxBytesPerPixel = FMath::Max(Out.ViewsMaxBytesPerPixel, View.SubstrateViewData.MaxBytesPerPixel);
-			Out.ViewsMaxClosurePerPixel = FMath::Max(Out.ViewsMaxClosurePerPixel, View.SubstrateViewData.MaxClosurePerPixel);
-			bUseDBufferPass = bUseDBufferPass || IsDBufferPassEnabled(View.GetShaderPlatform());
-
-			// Only use primary views max. byte per pixel as reflection/capture views can bias allocation requirement when using growing-only mode
-			if (!View.bIsPlanarReflection && !View.bIsReflectionCapture && !View.bIsSceneCapture)
+			// Custom render passes may have separate scene textures and Substrate frame scene data.  Only initialise views using the same
+			// scene textures as the view family.
+			if (View->GetSceneTexturesChecked() == &ViewFamily.GetSceneTextures())
 			{
-				Out.PersistentMaxBytesPerPixel = FMath::Max(Out.PersistentMaxBytesPerPixel, View.SubstrateViewData.MaxBytesPerPixel);
-				Out.PersistentMaxClosurePerPixel = FMath::Max(Out.PersistentMaxClosurePerPixel, View.SubstrateViewData.MaxClosurePerPixel);
-				Out.UsesTileTypeMask |= View.SubstrateViewData.UsesTileTypeMask;
-				Out.bUsesAnisotropy |= View.SubstrateViewData.bUsesAnisotropy;
+				bNeedsClosureOffsets = bNeedsClosureOffsets || NeedsClosureOffsets(&Scene, *View);
+				bNeedsUAV = bNeedsUAV || IsDBufferPassEnabled(View->GetShaderPlatform()) || DoesPlatformSupportNanite(ShaderPlatform, true);
+				Out.ViewsMaxBytesPerPixel = FMath::Max(Out.ViewsMaxBytesPerPixel, View->SubstrateViewData.MaxBytesPerPixel);
+				Out.ViewsMaxClosurePerPixel = FMath::Max(Out.ViewsMaxClosurePerPixel, View->SubstrateViewData.MaxClosurePerPixel);
+				bUseDBufferPass = bUseDBufferPass || IsDBufferPassEnabled(View->GetShaderPlatform());
+
+				// Only use primary views max. byte per pixel as reflection/capture views can bias allocation requirement when using growing-only mode
+				if (!View->bIsPlanarReflection && !View->bIsReflectionCapture && !View->bIsSceneCapture)
+				{
+					Out.PersistentMaxBytesPerPixel = FMath::Max(Out.PersistentMaxBytesPerPixel, View->SubstrateViewData.MaxBytesPerPixel);
+					Out.PersistentMaxClosurePerPixel = FMath::Max(Out.PersistentMaxClosurePerPixel, View->SubstrateViewData.MaxClosurePerPixel);
+					Out.UsesTileTypeMask |= View->SubstrateViewData.UsesTileTypeMask;
+					Out.bUsesAnisotropy |= View->SubstrateViewData.bUsesAnisotropy;
+				}
 			}
 		}
 
 		// Material buffer allocation can use different modes:
-		const uint32 PlatformSettingsBytesPerPixel = GetBytePerPixel(SceneRenderer.ShaderPlatform);
-		const uint32 PlatformSettingsClosurePerPixel = GetClosurePerPixel(SceneRenderer.ShaderPlatform);
+		const uint32 PlatformSettingsBytesPerPixel = GetBytePerPixel(ShaderPlatform);
+		const uint32 PlatformSettingsClosurePerPixel = GetClosurePerPixel(ShaderPlatform, GetCurrentMaterialQualityLevelChecked());
 		uint32 CurrentMaxBytesPerPixel = 0;
 		uint32 CurrentMaxClosurePerPixel = 0;
 		switch (GetMaterialBufferAllocationMode())
@@ -557,7 +588,7 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 		// Separated subsurface and rough refraction textures
 		if (bNeedsMaterialBuffer && !bBlendableGBufferEnabled)
 		{
-			const bool bIsSubstrateOpaqueMaterialRoughRefractionEnabled = IsOpaqueRoughRefractionEnabled(SceneRenderer.ShaderPlatform);
+			const bool bIsSubstrateOpaqueMaterialRoughRefractionEnabled = IsOpaqueRoughRefractionEnabled(ShaderPlatform);
 			const FIntPoint OpaqueRoughRefractionSceneExtent		 = bIsSubstrateOpaqueMaterialRoughRefractionEnabled ? SceneTextureExtent : FIntPoint(4, 4);
 			
 			Out.OpaqueRoughRefractionTexture = GraphBuilder.CreateTexture(
@@ -578,6 +609,22 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 			}
 		}
 
+		Out.SubstrateSceneToonData0 = nullptr;
+		Out.SubstrateSceneToonData1 = nullptr;
+		if (IsExperimentalToonUnifiedDiffuseEnabled())
+		{
+			// Prefer 32bits format but fallback more common format if necessary. However, those format must be HDR.
+			EPixelFormat ToonDataFormat0 = GPixelFormats[PF_FloatR11G11B10].Supported	? PF_FloatR11G11B10	: PF_FloatRGBA;
+			EPixelFormat ToonDataFormat1 = GPixelFormats[PF_G16R16F].Supported			? PF_G16R16F		: PF_FloatRGBA;
+
+			Out.SubstrateSceneToonData0 = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(SceneTextureExtent, ToonDataFormat0, FClearValueBinding(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f)), TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable), TEXT("Substrate.SubstrateSceneToonData0"));
+			AddClearRenderTargetPass(GraphBuilder, Out.SubstrateSceneToonData0, Out.SubstrateSceneToonData0->Desc.ClearValue.GetClearColor());
+			Out.SubstrateSceneToonData1 = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(SceneTextureExtent, ToonDataFormat1, FClearValueBinding(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f)), TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable), TEXT("Substrate.SubstrateSceneToonData1"));
+			AddClearRenderTargetPass(GraphBuilder, Out.SubstrateSceneToonData1, Out.SubstrateSceneToonData1->Desc.ClearValue.GetClearColor());
+		}
+
 		// Closure offsets
 		if (bNeedsMaterialBuffer && bNeedsClosureOffsets)
 		{
@@ -585,7 +632,7 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Out.ClosureOffsetTexture), 0u);
 		}
 
-		if (NeedsSampledMaterials(SceneRenderer.Scene, SceneRenderer.ViewFamily))
+		if (NeedsSampledMaterials(&Scene, ViewFamily))
 		{
 			Out.SampledMaterialTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(SceneTextureExtent, PF_R32G32B32A32_UINT, FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource), TEXT("Substrate.SampledMaterial"));
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Out.SampledMaterialTexture), 0u); // Needed?
@@ -598,7 +645,7 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 
 	// Create the material data container
 	const uint32 SliceCountSSS = SUBSTRATE_SSS_DATA_UINT_COUNT;
-	const uint32 SliceCountAdvDebug = IsAdvancedVisualizationEnabled(SceneRenderer.ShaderPlatform) ? 1 : 0;
+	const uint32 SliceCountAdvDebug = IsAdvancedVisualizationEnabled(ShaderPlatform) ? 1 : 0;
 	const uint32 SliceCount = bNeedsMaterialBuffer ? FMath::DivideAndRoundUp(Out.EffectiveMaxBytesPerPixel, 4u) + SliceCountSSS + SliceCountAdvDebug : 1u;
 	if (bNeedsMaterialBuffer && !bBlendableGBufferEnabled)
 	{
@@ -625,7 +672,11 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 	Out.bRoughDiffuse = IsRoughDiffuseEnabled();
 	Out.PeelLayersAboveDepth = FMath::Max(CVarSubstrateDebugPeelLayersAboveDepth.GetValueOnRenderThread(), 0);
 	Out.bRoughnessTracking = CVarSubstrateDebugRoughnessTracking.GetValueOnRenderThread() > 0 ? 1 : 0;
-	Out.bStochasticLighting = IsStochasticLightingActive(SceneRenderer.ShaderPlatform);
+	Out.bStochasticLighting = IsStochasticLightingActive(ShaderPlatform);
+
+	// Mark stencil with a standalone pass 
+	const EStencilPassStage StencilPassStage = GetStencilPassStage();
+	Out.bWriteStencil = StencilPassStage == EStencilPassStage::Standalone || StencilPassStage == EStencilPassStage::StandaloneAdaptive;
 
 	if (bNeedsMaterialBuffer)
 	{
@@ -645,9 +696,14 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 	}
 
 	// Initialized view data
-	for (int32 ViewIndex = 0; ViewIndex < SceneRenderer.Views.Num(); ViewIndex++)
+	for (int32 ViewIndex = 0; ViewIndex < AllViews.Num(); ViewIndex++)
 	{
-		Substrate::InitialiseSubstrateViewData(GraphBuilder, SceneRenderer.Views[ViewIndex], SceneRenderer.GetActiveSceneTexturesConfig(), bNeedsClosureOffsets, bNeedsMaterialBuffer, bBlendableGBufferEnabled, Out);
+		// Custom render passes may have separate scene textures and Substrate frame scene data.  Only initialise views using the same
+		// scene textures as the view family.
+		if (AllViews[ViewIndex]->GetSceneTexturesChecked() == &ViewFamily.GetSceneTextures())
+		{
+			Substrate::InitialiseSubstrateViewData(GraphBuilder, *AllViews[ViewIndex], AllViews[ViewIndex]->GetSceneTexturesConfig(), bNeedsClosureOffsets, bNeedsMaterialBuffer, bBlendableGBufferEnabled, Out);
+		}
 	}
 
 	if (IsSubstrateEnabled())
@@ -973,8 +1029,9 @@ class FSubstrateMaterialTileClassificationPassCS : public FGlobalShader
 
 	class FCmask : SHADER_PERMUTATION_BOOL("PERMUTATION_CMASK");
 	class FWaveOps : SHADER_PERMUTATION_BOOL("PERMUTATION_WAVE_OPS");
-	class FDecal : SHADER_PERMUTATION_BOOL("PERMUTATION_DECAL"); 
-	using FPermutationDomain = TShaderPermutationDomain<FCmask, FWaveOps, FDecal>;
+	class FDecal : SHADER_PERMUTATION_BOOL("PERMUTATION_DECAL");
+	class FClassificationTileSize16 : SHADER_PERMUTATION_BOOL("SUBSTRATE_CLASSIFICATION_TILE_SIZE_16");
+	using FPermutationDomain = TShaderPermutationDomain<FCmask, FWaveOps, FDecal, FClassificationTileSize16>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
@@ -1288,13 +1345,6 @@ uint32 TileTypeDispatchIndirectArgOffset(const ESubstrateTileType Type)
 	return GetSubstrateTileTypeDispatchIndirectArgOffset_Byte(Type);
 }
 
-// Add additionnaly bits for filling/clearing stencil to ensure that the 'Substrate' bits are not corrupted by the stencil shadows 
-// when generating shadow mask. Withouth these 'trailing' bits, the incr./decr. operation would change/corrupt the 'Substrate' bits
-constexpr uint32 StencilBit_Fast_1			= StencilBit_Fast;
-constexpr uint32 StencilBit_Single_1		= StencilBit_Single;
-constexpr uint32 StencilBit_Complex_1		= StencilBit_Complex; 
-constexpr uint32 StencilBit_ComplexSpecial_1= StencilBit_ComplexSpecial; 
-
 void AddSubstrateInternalClassificationTilePass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
@@ -1313,6 +1363,7 @@ void AddSubstrateInternalClassificationTilePass(
 	FSubstrateTilePassVS::FPermutationDomain VSPermutationVector;
 	VSPermutationVector.Set< FSubstrateTilePassVS::FEnableDebug >(bDebug);
 	VSPermutationVector.Set< FSubstrateTilePassVS::FEnableTexCoordScreenVector >(false);
+	VSPermutationVector.Set< FSubstrateTilePassVS::FClassificationTileSize16 >(Substrate::UseTileSize16());
 	TShaderMapRef<FSubstrateTilePassVS> VertexShader(View.ShaderMap, VSPermutationVector);
 	TShaderMapRef<FSubstrateMaterialStencilTaggingPassPS> PixelShader(View.ShaderMap);
 
@@ -1387,8 +1438,8 @@ void AddSubstrateInternalClassificationTilePass(
 						false, CF_Always,
 						true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
 						false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-						0xFF, StencilBit_Fast_1>::GetRHI();
-					StencilRef = StencilBit_Fast_1;
+						0xFF, StencilBit_Fast>::GetRHI();
+					StencilRef = StencilBit_Fast;
 				}
 				break;
 				case ESubstrateTileType::ESingle:
@@ -1397,8 +1448,8 @@ void AddSubstrateInternalClassificationTilePass(
 						false, CF_Always,
 						true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
 						false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-						0xFF, StencilBit_Single_1>::GetRHI();
-					StencilRef = StencilBit_Single_1;
+						0xFF, StencilBit_Single>::GetRHI();
+					StencilRef = StencilBit_Single;
 				}
 				break;
 				case ESubstrateTileType::EComplex:
@@ -1407,8 +1458,8 @@ void AddSubstrateInternalClassificationTilePass(
 						false, CF_Always,
 						true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
 						false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-						0xFF, StencilBit_Complex_1>::GetRHI();
-					StencilRef = StencilBit_Complex_1;
+						0xFF, StencilBit_Complex>::GetRHI();
+					StencilRef = StencilBit_Complex;
 				}
 				break;
 				case ESubstrateTileType::EComplexSpecial:
@@ -1417,8 +1468,8 @@ void AddSubstrateInternalClassificationTilePass(
 						false, CF_Always,
 						true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
 						false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-						0xFF, StencilBit_ComplexSpecial_1>::GetRHI();
-					StencilRef = StencilBit_ComplexSpecial_1;
+						0xFF, StencilBit_ComplexSpecial>::GetRHI();
+					StencilRef = StencilBit_ComplexSpecial;
 				}
 				break;
 				}
@@ -1445,9 +1496,19 @@ void AddSubstrateInternalClassificationTilePass(
 
 void AddSubstrateStencilPass(
 	FRDGBuilder& GraphBuilder,
+	FScene* Scene,
 	const TArray<FViewInfo>& Views,
-	const FMinimalSceneTextures& SceneTextures)
+	const FMinimalSceneTextures& SceneTextures,
+	FSubstrateSceneData& SubstrateSceneData)
 {
+	if (!SubstrateSceneData.bWriteStencil)
+	{
+		return;
+	}
+
+	// Mark Stencil as written
+	SubstrateSceneData.bWriteStencil = false;
+
 	for (int32 i = 0; i < Views.Num(); ++i)
 	{
 		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", i);
@@ -1551,6 +1612,8 @@ void AppendSubstrateMRTs(const FSceneRenderer& SceneRenderer, uint32& RenderTarg
 	const bool bUsesMaterialBuffer = UsesSubstrateMaterialBuffer(SceneRenderer.ShaderPlatform);
 	if (Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(SceneRenderer.ShaderPlatform) && SceneRenderer.Scene && bUsesMaterialBuffer)
 	{
+		const FSubstrateSceneData& SubstrateSceneData = *SceneRenderer.ViewFamily.GetSceneTextures().SubstrateSceneData;
+
 		// If this function changes, update Substrate::SetBasePassRenderTargetOutputFormat()
 		 
 		// Add 2 uint for Substrate fast path. 
@@ -1558,7 +1621,7 @@ void AppendSubstrateMRTs(const FSceneRenderer& SceneRenderer, uint32& RenderTarg
 		// - We must never clear the second uint, it will only be written/read if needed.
 		auto AddSubstrateOutputTarget = [&](int16 SubstrateMaterialArraySlice, bool bNeverClear = false)
 		{
-			RenderTargets[RenderTargetCount] = FTextureRenderTargetBinding(SceneRenderer.Scene->SubstrateSceneData.MaterialTextureArray, SubstrateMaterialArraySlice, bNeverClear);
+			RenderTargets[RenderTargetCount] = FTextureRenderTargetBinding(SubstrateSceneData.MaterialTextureArray, SubstrateMaterialArraySlice, bNeverClear);
 			RenderTargetCount++;
 		};
 		const bool bSupportCMask = SupportsCMask(GMaxRHIShaderPlatform);
@@ -1570,7 +1633,7 @@ void AppendSubstrateMRTs(const FSceneRenderer& SceneRenderer, uint32& RenderTarg
 
 		// Add another MRT for Substrate top layer information. We want to follow the usual clear process which can leverage fast clear.
 		{
-			RenderTargets[RenderTargetCount] = FTextureRenderTargetBinding(SceneRenderer.Scene->SubstrateSceneData.TopLayerTexture);
+			RenderTargets[RenderTargetCount] = FTextureRenderTargetBinding(SubstrateSceneData.TopLayerTexture);
 			RenderTargetCount++;
 		};
 	}
@@ -1635,7 +1698,7 @@ void AddSubstrateMaterialClassificationIndirectArgsPass(FRDGBuilder& GraphBuilde
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FDBufferTextures& DBufferTextures, const TArray<FViewInfo>& Views)
+void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const TArray<FViewInfo>& Views)
 {
 	RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, IsSubstrateEnabled() && Views.Num() > 0, "Substrate::MaterialClassification");
 	if (!IsSubstrateEnabled())
@@ -1678,12 +1741,14 @@ void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMi
 			}
 
 			// If Dbuffer pass (i.e. apply DBuffer data after the base-pass) is enabled, run special classification for outputing tile with/without tiles
-			const bool bDBufferTiles = IsDBufferPassEnabled(Platform) && CVarSubstrateDBufferPassDedicatedTiles.GetValueOnRenderThread() > 0 && DBufferTextures.IsValid() && IsConsolePlatform(Platform);
+			const bool bDBufferTiles = IsDBufferPassEnabled(Platform) && CVarSubstrateDBufferPassDedicatedTiles.GetValueOnRenderThread() > 0 && SceneTextures.DBufferTextures.IsValid() && IsConsolePlatform(Platform);
 
+			const bool bUseTileSize16 = Substrate::UseTileSize16();
 			FSubstrateMaterialTileClassificationPassCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set< FSubstrateMaterialTileClassificationPassCS::FCmask >(bSupportCMask);
 			PermutationVector.Set< FSubstrateMaterialTileClassificationPassCS::FWaveOps >(bWaveOps);
 			PermutationVector.Set< FSubstrateMaterialTileClassificationPassCS::FDecal>(bDBufferTiles);
+			PermutationVector.Set< FSubstrateMaterialTileClassificationPassCS::FClassificationTileSize16 >(bUseTileSize16);
 			TShaderMapRef<FSubstrateMaterialTileClassificationPassCS> ComputeShader(View.ShaderMap, PermutationVector);
 			FSubstrateMaterialTileClassificationPassCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSubstrateMaterialTileClassificationPassCS::FParameters>();
 			PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
@@ -1697,7 +1762,7 @@ void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMi
 			PassParameters->MaterialTextureArrayUAV = SubstrateSceneData->MaterialTextureArrayUAV;
 			PassParameters->OpaqueRoughRefractionTexture = SubstrateSceneData->OpaqueRoughRefractionTexture;
 			PassParameters->TileDrawIndirectDataBufferUAV = SubstrateViewData->ClassificationTileDrawIndirectBufferUAV;
-			PassParameters->DBuffer = GetDBufferParameters(GraphBuilder, DBufferTextures, Platform);
+			PassParameters->DBuffer = GetDBufferParameters(GraphBuilder, *SceneTextures.DBufferTextures, Platform);
 			PassParameters->SceneStencilTexture = SceneTextures.Stencil;
 			PassParameters->TileListBufferUAV = SubstrateViewData->ClassificationTileListBufferUAV;
 			PassParameters->TileEncoding = SubstrateViewData->TileEncoding;
@@ -1706,7 +1771,7 @@ void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMi
 				PassParameters->TileListBufferOffsets[TileType] = FUintVector4(SubstrateViewData->ClassificationTileListBufferOffset[TileType], 0, 0, 0);
 			}
 
-			const uint32 GroupSize = 8;
+			const uint32 GroupSize = bUseTileSize16 ? 16 : 8;
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("Substrate::MaterialTileClassification(%s%s)", bWaveOps ? TEXT("Wave") : TEXT("SharedMemory"), bSupportCMask ? TEXT(", CMask") : TEXT("")),
@@ -1789,10 +1854,10 @@ void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMi
 	}
 }
 
-void AddSubstrateDBufferPass(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const FDBufferTextures& DBufferTextures, const TArray<FViewInfo>& Views)
+void AddSubstrateDBufferPass(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const TArray<FViewInfo>& Views)
 {
 	RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, IsSubstrateEnabled() && Views.Num() > 0, "Substrate::DBuffer");
-	if (!IsSubstrateEnabled() || !DBufferTextures.IsValid())
+	if (!IsSubstrateEnabled() || !SceneTextures.DBufferTextures.IsValid())
 	{
 		return;
 	}
@@ -1819,7 +1884,7 @@ void AddSubstrateDBufferPass(FRDGBuilder& GraphBuilder, const FSceneTextures& Sc
 			FSubstrateDBufferPassPS::FParameters* ParametersPS = GraphBuilder.AllocParameters<FSubstrateDBufferPassPS::FParameters>();
 			TShaderMapRef<FSubstrateDBufferPassPS> PixelShader(View.ShaderMap);
 			ParametersPS->ViewUniformBuffer = View.ViewUniformBuffer;
-			ParametersPS->DBuffer = GetDBufferParameters(GraphBuilder, DBufferTextures, View.GetShaderPlatform());
+			ParametersPS->DBuffer = GetDBufferParameters(GraphBuilder, *SceneTextures.DBufferTextures, View.GetShaderPlatform());
 			ParametersPS->SceneStencilTexture = SceneTextures.Stencil;
 			ParametersPS->RenderTargets[0] = FRenderTargetBinding(SceneTextures.GBufferA, ERenderTargetLoadAction::ELoad);
 			ParametersPS->RenderTargets[1] = FRenderTargetBinding(SceneTextures.GBufferB, ERenderTargetLoadAction::ELoad);
@@ -1885,7 +1950,7 @@ void AddSubstrateDBufferPass(FRDGBuilder& GraphBuilder, const FSceneTextures& Sc
 				TShaderMapRef<FSubstrateDBufferPassCS> ComputeShader(View.ShaderMap, PermutationVector);
 				FSubstrateDBufferPassCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSubstrateDBufferPassCS::FParameters>();
 
-				PassParameters->DBuffer = GetDBufferParameters(GraphBuilder, DBufferTextures, View.GetShaderPlatform());
+				PassParameters->DBuffer = GetDBufferParameters(GraphBuilder, *SceneTextures.DBufferTextures, View.GetShaderPlatform());
 				PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 				PassParameters->ViewResolution = View.ViewRect.Size();
 				PassParameters->MaxBytesPerPixel = SubstrateSceneData->EffectiveMaxBytesPerPixel;
@@ -1933,21 +1998,27 @@ void AddSubstrateDBufferBasePass(
 		return;
 	}
 
+	int32 DecalViewOffset = DecalVisibility->GetViewOffset(Views);
+	if (DecalViewOffset == INDEX_NONE)
+	{
+		return;
+	}
+
 	RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, IsSubstrateEnabled() && Views.Num() > 0, "Substrate::DBufferBasePass");
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];
 
-		const bool bEnableDecals = IsDBufferPassEnabled(View.GetShaderPlatform()) && DecalVisibility->HasStage(ViewIndex, EDecalRenderStage::BeforeBasePass);
+		const bool bEnableDecals = IsDBufferPassEnabled(View.GetShaderPlatform()) && DecalVisibility->HasStage(DecalViewOffset, ViewIndex, EDecalRenderStage::BeforeBasePass);
 		if (bEnableDecals)
 		{
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 
 			View.BeginRenderView();
-			FDeferredDecalPassTextures DecalPassTextures = GetDeferredDecalPassTextures(GraphBuilder, View, SubstrateSceneData, InSceneTextures, &DBufferTextures, EDecalRenderStage::BeforeBasePass);
-			TConstArrayView<const FVisibleDecal*> SortedDecals = DecalVisibility->FinishRelevantDecals(ViewIndex, EDecalRenderStage::BeforeBasePass);
+			FDeferredDecalPassTextures DecalPassTextures = GetDeferredDecalPassTextures(GraphBuilder, View, InSceneTextures, &DBufferTextures, EDecalRenderStage::BeforeBasePass);
+			TConstArrayView<const FVisibleDecal*> SortedDecals = DecalVisibility->FinishRelevantDecals(DecalViewOffset, ViewIndex, EDecalRenderStage::BeforeBasePass);
 			AddDeferredDecalPass(GraphBuilder, View, SortedDecals, DecalPassTextures, InstanceCullingManager, EDecalRenderStage::BeforeBasePass);
 		}
 	}
@@ -2004,6 +2075,45 @@ bool ShouldCompileSubstrateTileTypePermutations(const int32 SubstrateTileType, c
 	}
 
 	return true;
+}
+
+template<ECompareFunction CompareFunction>
+void InternalGetSubstrateTiledDepthStencilStateRead(ESubstrateTileType InTileType, FGraphicsPipelineStateInitializer& GraphicsPSOInit, uint32& OutStencilRef)
+{
+	OutStencilRef = 0;
+	check(Substrate::IsSubstrateEnabled());
+	switch (InTileType)
+	{
+		case ESubstrateTileType::ESimple:			OutStencilRef = Substrate::StencilBit_Fast;				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CompareFunction, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, Substrate::StencilBit_Fast, 0x0>::GetRHI(); break;
+		case ESubstrateTileType::ESingle:			OutStencilRef = Substrate::StencilBit_Single;			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CompareFunction, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, Substrate::StencilBit_Single, 0x0>::GetRHI(); break;
+		case ESubstrateTileType::EComplex:			OutStencilRef = Substrate::StencilBit_Complex;			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CompareFunction, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, Substrate::StencilBit_Complex, 0x0>::GetRHI(); break;
+		case ESubstrateTileType::EComplexSpecial:	OutStencilRef = Substrate::StencilBit_ComplexSpecial; 	GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CompareFunction, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, Substrate::StencilBit_ComplexSpecial, 0x0>::GetRHI(); break;
+		default: check(false);
+	}
+}
+
+void GetSubstrateTiledDepthStencilStateWrite(ESubstrateTileType InTileType, FGraphicsPipelineStateInitializer& GraphicsPSOInit, uint32& OutStencilRef)
+{
+	OutStencilRef = 0;
+	check(Substrate::IsSubstrateEnabled());
+	switch (InTileType)
+	{
+		case ESubstrateTileType::ESimple:			OutStencilRef = Substrate::StencilBit_Fast;				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always, true, CF_Always, SO_Keep, SO_Keep, SO_Replace, false, CF_Always, SO_Keep, SO_Keep, SO_Keep, 0xFF, Substrate::StencilBit_Fast>::GetRHI(); break;
+		case ESubstrateTileType::ESingle:			OutStencilRef = Substrate::StencilBit_Single;			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always, true, CF_Always, SO_Keep, SO_Keep, SO_Replace, false, CF_Always, SO_Keep, SO_Keep, SO_Keep, 0xFF, Substrate::StencilBit_Single>::GetRHI(); break;
+		case ESubstrateTileType::EComplex:			OutStencilRef = Substrate::StencilBit_Complex;			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always, true, CF_Always, SO_Keep, SO_Keep, SO_Replace, false, CF_Always, SO_Keep, SO_Keep, SO_Keep, 0xFF, Substrate::StencilBit_Complex>::GetRHI(); break;
+		case ESubstrateTileType::EComplexSpecial:	OutStencilRef = Substrate::StencilBit_ComplexSpecial; 	GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always, true, CF_Always, SO_Keep, SO_Keep, SO_Replace, false, CF_Always, SO_Keep, SO_Keep, SO_Keep, 0xFF, Substrate::StencilBit_ComplexSpecial>::GetRHI(); break;
+		default: check(false);
+	}
+}
+
+void GetSubstrateTiledDepthStencilStateRead(ESubstrateTileType InTileType, ECompareFunction InCompareFunction, FGraphicsPipelineStateInitializer& OutGraphicsPSOInit, uint32& OutStencilRef)
+{
+	switch (InCompareFunction)
+	{
+		case CF_DepthNearOrEqual: 	InternalGetSubstrateTiledDepthStencilStateRead<CF_DepthNearOrEqual>(InTileType, OutGraphicsPSOInit, OutStencilRef); break;
+		case CF_Always: 			InternalGetSubstrateTiledDepthStencilStateRead<CF_Always>(InTileType, OutGraphicsPSOInit, OutStencilRef); break;
+		default: check(false); // Not implemented
+	}
 }
 
 } // namespace Substrate

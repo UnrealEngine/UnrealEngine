@@ -229,7 +229,27 @@ class UWorldConditionOwnerClass : public UObject
 	GENERATED_BODY()
 
 public:
-	
+
 	UPROPERTY(EditAnywhere, Category = "Default")
 	FWorldConditionQueryDefinition Definition;
+};
+
+USTRUCT()
+struct FWorldConditionQueryDefinitionContainer
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FWorldConditionQueryDefinition Definition;
+};
+
+UCLASS(hidden)
+class UWorldConditionOwnerClassWithNestedStruct : public UObject
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FWorldConditionQueryDefinitionContainer Container;
 };

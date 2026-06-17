@@ -56,7 +56,7 @@ namespace EpicGames.Core
 				_tasks.Clear();
 			}
 
-			if(_cancellationSource != null)
+			if (_cancellationSource != null)
 			{
 				_cancellationSource.Dispose();
 				_cancellationSource = null!;

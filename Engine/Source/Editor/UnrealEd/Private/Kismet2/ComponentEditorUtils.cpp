@@ -1252,7 +1252,7 @@ void FComponentEditorUtils::OnGoToComponentAssetInBrowser(UObject* Asset)
 void FComponentEditorUtils::OnOpenComponentCodeFile(const FString CodeFileName)
 {
 	const FString AbsoluteHeaderPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*CodeFileName);
-	FSourceCodeNavigation::OpenSourceFile(AbsoluteHeaderPath);
+	FSourceCodeNavigation::OpenSourceFileAsync(AbsoluteHeaderPath);
 }
 
 void FComponentEditorUtils::OnEditBlueprintComponent(UObject* Blueprint)

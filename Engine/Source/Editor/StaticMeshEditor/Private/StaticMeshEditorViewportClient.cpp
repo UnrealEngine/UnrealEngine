@@ -32,6 +32,7 @@
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "StaticMeshEditorTools.h"
 #include "AssetViewerSettings.h"
+#include "GizmoEdModeInterface.h"
 #include "UnrealWidget.h"
 
 #include "Rendering/NaniteResources.h"
@@ -249,73 +250,11 @@ void FStaticMeshEditorViewportClient::TrackingStarted( const struct FInputEventS
 
 	if( !bManipulating && bIsDraggingWidget && !bTrackingHandledExternally)
 	{
-		Widget->SetSnapEnabled(true);
-		const TArray<UStaticMeshSocket*> SelectedSockets = StaticMeshEditorPtr.Pin()->GetSelectedSockets();
-		if (SelectedSockets.Num())
-		{
-			FText TransText;
-			if( GetWidgetMode() == UE::Widget::WM_Rotate )
-			{
-				TransText = LOCTEXT("FStaticMeshEditorViewportClient_RotateSocket", "Rotate Socket");
-			}
-			else if (GetWidgetMode() == UE::Widget::WM_Translate)
-			{
-				if( InInputState.IsLeftMouseButtonPressed() && (Widget->GetCurrentAxis() & EAxisList::XYZ) )
-				{
-					const bool bAltDown = InInputState.IsAltButtonPressed();
-					if ( bAltDown )
-					{
-						// Rather than moving/rotating the selected socket, copy it and move the copy instead
-						StaticMeshEditorPtr.Pin()->DuplicateSelectedSockets();
-					}
-				}
-
-				TransText = LOCTEXT("FStaticMeshEditorViewportClient_TranslateSocket", "Translate Socket");
-			}
-
-			if (!TransText.IsEmpty())
-			{
-				GEditor->BeginTransaction(TransText);
-			}
-		}
+		const bool bDuplicate = InInputState.IsLeftMouseButtonPressed()
+			&& InInputState.IsAltButtonPressed()
+			&& (Widget->GetCurrentAxis() & EAxisList::XYZ);
 		
-		const bool bSelectedPrim = StaticMeshEditorPtr.Pin()->HasSelectedPrims();
-		if (bSelectedPrim)
-		{
-			FText TransText;
-			if (GetWidgetMode() == UE::Widget::WM_Rotate)
-			{
-				TransText = LOCTEXT("FStaticMeshEditorViewportClient_RotateCollision", "Rotate Collision");
-			}
-			else if (GetWidgetMode() == UE::Widget::WM_Scale)
-			{
-				TransText = LOCTEXT("FStaticMeshEditorViewportClient_ScaleCollision", "Scale Collision");
-			}
-			else if (GetWidgetMode() == UE::Widget::WM_Translate)
-			{
-				if (InInputState.IsLeftMouseButtonPressed() && (Widget->GetCurrentAxis() & EAxisList::XYZ))
-				{
-					const bool bAltDown = InInputState.IsAltButtonPressed();
-					if (bAltDown)
-					{
-						// Rather than moving/rotating the selected primitives, copy them and move the copies instead
-						StaticMeshEditorPtr.Pin()->DuplicateSelectedPrims(NULL);
-					}
-				}
-
-				TransText = LOCTEXT("FStaticMeshEditorViewportClient_TranslateCollision", "Translate Collision");
-			}
-			if (!TransText.IsEmpty())
-			{
-				GEditor->BeginTransaction(TransText);
-				if (StaticMesh->GetBodySetup())
-				{
-					StaticMesh->GetBodySetup()->Modify();
-				}
-			}
-		}
-
-		bManipulating = true;
+		BeginManipulation(bDuplicate);
 	}
 
 }
@@ -395,6 +334,86 @@ void FStaticMeshEditorViewportClient::TrackingStopped()
 		bManipulating = false;
 		GEditor->EndTransaction();
 	}
+}
+
+bool FStaticMeshEditorViewportClient::BeginTransform(const FGizmoState& InState)
+{
+	BeginManipulation(IsAltDown(Viewport) && GetWidgetMode() == UE::Widget::WM_Translate);
+	return true;
+}
+
+void FStaticMeshEditorViewportClient::BeginManipulation(bool bDuplicate)
+{
+	Widget->SetSnapEnabled(true);
+	const TArray<UStaticMeshSocket*> SelectedSockets = StaticMeshEditorPtr.Pin()->GetSelectedSockets();
+	if (SelectedSockets.Num())
+	{
+		FText TransText;
+		if( GetWidgetMode() == UE::Widget::WM_Rotate )
+		{
+			TransText = LOCTEXT("FStaticMeshEditorViewportClient_RotateSocket", "Rotate Socket");
+		}
+		else if (GetWidgetMode() == UE::Widget::WM_Translate)
+		{
+			if (bDuplicate)
+			{
+				// Rather than moving/rotating the selected socket, copy it and move the copy instead
+				StaticMeshEditorPtr.Pin()->DuplicateSelectedSockets();
+			}
+
+			TransText = LOCTEXT("FStaticMeshEditorViewportClient_TranslateSocket", "Translate Socket");
+		}
+
+		if (!TransText.IsEmpty())
+		{
+			GEditor->BeginTransaction(TransText);
+		}
+	}
+	
+	const bool bSelectedPrim = StaticMeshEditorPtr.Pin()->HasSelectedPrims();
+	if (bSelectedPrim)
+	{
+		FText TransText;
+		if (GetWidgetMode() == UE::Widget::WM_Rotate)
+		{
+			TransText = LOCTEXT("FStaticMeshEditorViewportClient_RotateCollision", "Rotate Collision");
+		}
+		else if (GetWidgetMode() == UE::Widget::WM_Scale)
+		{
+			TransText = LOCTEXT("FStaticMeshEditorViewportClient_ScaleCollision", "Scale Collision");
+		}
+		else if (GetWidgetMode() == UE::Widget::WM_Translate)
+		{
+			if (bDuplicate)
+			{
+				// Rather than moving/rotating the selected primitives, copy them and move the copies instead
+				StaticMeshEditorPtr.Pin()->DuplicateSelectedPrims(NULL);
+			}
+
+			TransText = LOCTEXT("FStaticMeshEditorViewportClient_TranslateCollision", "Translate Collision");
+		}
+		if (!TransText.IsEmpty())
+		{
+			GEditor->BeginTransaction(TransText);
+			if (StaticMesh->GetBodySetup())
+			{
+				StaticMesh->GetBodySetup()->Modify();
+			}
+		}
+	}
+
+	bManipulating = true;
+}
+
+bool FStaticMeshEditorViewportClient::EndTransform(const FGizmoState& InState)
+{
+	if (bManipulating)
+	{
+		bManipulating = false;
+		GEditor->EndTransaction();
+		return true;
+	}
+	return false;
 }
 
 FVector FStaticMeshEditorViewportClient::GetWidgetLocation() const
@@ -876,6 +895,8 @@ void FStaticMeshEditorViewportClient::DrawCanvas(FViewport& InViewport, FSceneVi
 	FormatOptions.MinimumFractionalDigits = 3;
 	FormatOptions.MaximumFractionalDigits = 6;
 	FormatOptions.MaximumIntegralDigits = 6;
+	StaticMeshEditorViewport->SetCurrentScreenPercentage(CurrentScreenSize);
+
 	TextItems.Emplace(FText::Format(NSLOCTEXT("UnrealEd", "ScreenSize_F", "Current Screen Size:  {0}"), FText::AsNumber(CurrentScreenSize, &FormatOptions)));
 
 	const FText StaticMeshTriangleCount = FText::AsNumber(StaticMeshEditorPtr.Pin()->GetNumTriangles(CurrentLODLevel));
@@ -998,7 +1019,7 @@ void FStaticMeshEditorViewportClient::DrawCanvas(FViewport& InViewport, FSceneVi
 	if (StaticMesh->GetBodySetup() && (!(StaticMesh->GetBodySetup()->bHasCookedCollisionData || StaticMesh->GetBodySetup()->bNeverNeedsCookedCollisionData) || StaticMesh->GetBodySetup()->bFailedToCreatePhysicsMeshes))
 	{
 		static const FText Message = NSLOCTEXT("Renderer", "NoCookedCollisionObject", "NO COOKED COLLISION OBJECT: TOO SMALL?");
-		Canvas.DrawShadowedText(static_cast<float>(X), static_cast<float>(Y), Message, GetStatsFont(), FLinearColor(1.0, 0.05, 0.05, 1.0));
+		Canvas.DrawShadowedText(static_cast<float>(X), static_cast<float>(Y), Message, GetStatsFont(), FLinearColor(1.0f, 0.05f, 0.05f, 1.0f));
 	}
 
 	if (bDrawUVs && StaticMesh->GetRenderData() && StaticMesh->GetRenderData()->LODResources.Num() > 0)

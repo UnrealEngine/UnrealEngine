@@ -353,7 +353,7 @@ void InstrumentationController::OnMessage(const ConstMessageStreamView<>::ConstI
 
             // Validate
             if (!virtualFeatureRedirects[message->index]) {
-                table->parent->logBuffer.Add("Vulkan", LogSeverity::Error, Format("Virtual redirect failed for feature \"{}\"", message->name.View()));
+                table->parent->logBuffer->Add("Vulkan", LogSeverity::Error, Format("Virtual redirect failed for feature \"{}\"", message->name.View()));
             }
             break;
         }
@@ -696,7 +696,7 @@ void InstrumentationController::SetInstrumentationInfo(InstrumentationInfo &info
             if (physical) {
                 info.featureBitSet |= physical;
             } else {
-                table->parent->logBuffer.Add("Vulkan", LogSeverity::Error, Format("Unknown virtual redirect at {}", index));
+                table->parent->logBuffer->Add("Vulkan", LogSeverity::Error, Format("Unknown virtual redirect at {}", index));
             }
 
             // Next!
@@ -766,7 +766,7 @@ void InstrumentationController::CommitInstrumentation() {
 
     // Diagnostic
 #if LOG_INSTRUMENTATION
-    table->parent->logBuffer.Add("Vulkan", LogSeverity::Info, Format(
+    table->parent->logBuffer->Add("Vulkan", LogSeverity::Info, Format(
         "Committing {} unique shaders and {} pipelines for instrumentation",
         immediateBatch.dirtyShaderModules.size(),
         immediateBatch.dirtyPipelines.size()
@@ -916,7 +916,7 @@ void InstrumentationController::CommitShaders(DispatcherBucket* bucket, void *da
             // Create the instrumentation key
             ShaderModuleInstrumentationKey instrumentationKey{};
             instrumentationKey.featureBitSet = featureBitSet;
-            instrumentationKey.pipelineLayoutUserSlots = pipelineLayoutUserSlots;
+            instrumentationKey.global.descriptorSet = pipelineLayoutUserSlots;
             instrumentationKey.pipelineLayoutDataPCOffset = pipelineLayoutDataPCOffset;
 #if PRMT_METHOD == PRMT_METHOD_UB_PC
             instrumentationKey.pipelineLayoutPRMTPCOffset = pipelineLayoutPRMTPCOffset;
@@ -926,7 +926,7 @@ void InstrumentationController::CommitShaders(DispatcherBucket* bucket, void *da
             // Combine hashes
             instrumentationKey.combinedHash = dependentObject->instrumentationInfo.specializationHash;
             CombineHash(instrumentationKey.combinedHash, state->instrumentationInfo.specializationHash);
-            CombineHash(instrumentationKey.combinedHash, instrumentationKey.pipelineLayoutUserSlots);
+            CombineHash(instrumentationKey.combinedHash, pipelineLayoutUserSlots);
             CombineHash(instrumentationKey.combinedHash, instrumentationKey.pipelineLayoutDataPCOffset);
 #if PRMT_METHOD == PRMT_METHOD_UB_PC
             CombineHash(instrumentationKey.combinedHash, instrumentationKey.pipelineLayoutPRMTPCOffset);
@@ -1157,11 +1157,11 @@ void InstrumentationController::CommitOpaquePipelines(DispatcherBucket* bucket, 
 
         // Compose keys
         for (auto&& kv : rejectedKeys) {
-            keyMessage << "\tObject " << kv.first << " [" << kv.second.featureBitSet << "] with " << kv.second.pipelineLayoutUserSlots << " user slots\n";
+            keyMessage << "\tObject " << kv.first << " [" << kv.second.featureBitSet << "] with " << kv.second.global.descriptorSet << " user slots\n";
         }
 
         // Submit
-        table->parent->logBuffer.Add("Vulkan", LogSeverity::Error, keyMessage.str());
+        table->parent->logBuffer->Add("Vulkan", LogSeverity::Error, keyMessage.str());
 #endif // LOG_REJECTED_KEYS
     }
 }

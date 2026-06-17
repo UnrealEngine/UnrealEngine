@@ -26,6 +26,27 @@ class UInterchangeSkeletonFactoryNode;
 class UInterchangeStaticMeshFactoryNode;
 class UInterchangeStaticMeshLodDataNode;
 class UPhysicsAsset;
+class UInterchangeMeshLODContainerNode;
+
+UENUM(BlueprintType)
+enum class EInterchangeCombineStaticMeshesBehavior : uint8
+{
+	All UMETA(DisplayName="Combine All", Tooltip="Combine all the meshes into a single Static Mesh"),
+	
+	VisibleOnly UMETA(DisplayName = "Combine Visible Meshes Only", Tooltip="Skip adding the hidden meshes to the combined Static Mesh"),
+
+	DoNotCombine UMETA(DisplayName = "Do Not Combine Static Meshes", Tooltip = "All meshes will be imported as individual Static Mesh assets")
+};
+
+UENUM(BlueprintType)
+enum class EInterchangeCombineSkeletalMeshesBehavior : uint8
+{
+	BySkeleton UMETA(DisplayName="Combine All That Use Same Skeleton", Tooltip="Combine all the meshes that use a specific Skeleton as a single Skeletal Mesh"),
+	
+	BySkeletonVisibleOnly UMETA(DisplayName = "Combine All Visible That Use Same Skeleton", Tooltip="Combine all visible meshes that use a specific Skeleton as a single Skeletal Mesh"),
+
+	DoNotCombine UMETA(DisplayName = "Do Not Combine Skeletal Meshes", Tooltip = "All meshes will be imported as individual Skeletal Mesh assets")
+};
 
 /* Hide drop down will make sure the class is not showing in the class picker */
 UCLASS(MinimalAPI, BlueprintType, hidedropdown)
@@ -51,9 +72,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes")
 	bool bImportStaticMeshes = true;
 
-	/** If enabled, all translated static mesh nodes will be imported as a single static mesh. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes")
-	bool bCombineStaticMeshes = false;
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage = "bCombineStaticMeshes is no longer used. Use CombineStaticMeshesBehavior"))
+	bool bCombineStaticMeshes_DEPRECATED = false;
+
+	/** Specifies the behavior for combining static meshes into a single static mesh. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta=(DisplayName = "Combine Static Meshes"))
+	EInterchangeCombineStaticMeshesBehavior CombineStaticMeshesBehavior = EInterchangeCombineStaticMeshesBehavior::DoNotCombine;
 
 	/** The LOD group that will be assigned to this mesh. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta=(DisplayName = "LOD Group"), meta = (ReimportRestrict = "true"))
@@ -162,7 +186,7 @@ public:
 	 * If set, replaces the distance field for all imported meshes with the distance field of the specified Static Mesh.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Build"))
-	TWeakObjectPtr<class UStaticMesh> DistanceFieldReplacementMesh = nullptr;
+	TSoftObjectPtr<class UStaticMesh> DistanceFieldReplacementMesh = nullptr;
 	
 	/** 
 	 * The maximum number of Lumen mesh cards to generate for this mesh.
@@ -187,24 +211,9 @@ public:
 	UPROPERTY()
 	EInterchangeSkeletalMeshContentType LastSkeletalMeshImportContentType;
 
-	UE_DEPRECATED(5.5, "bCombineSkeletalMeshes is no longer used")
-	UFUNCTION(BlueprintGetter, meta = (DeprecatedFunction, DeprecationMessage = "bCombineSkeletalMeshes is no longer used"))
-	bool GetCombineSkeletalMeshes() const
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return bCombineSkeletalMeshes_DEPRECATED;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	UE_DEPRECATED(5.5, "bCombineSkeletalMeshes is no longer used")
-	UFUNCTION(BlueprintSetter, meta = (DeprecatedFunction, DeprecationMessage = "bCombineSkeletalMeshes is no longer used"))
-	void SetCombineSkeletalMeshes(bool InbCombineSkeletalMeshes) {}
-
-	/** If enabled, all skinned mesh nodes that belong to the same skeleton root joint are combined into a single skeletal mesh. */
-	UE_DEPRECATED(5.5, "Please do not access this member. It will be remove in the next version.")
-	UPROPERTY(BlueprintReadWrite, BlueprintGetter = GetCombineSkeletalMeshes, BlueprintSetter = SetCombineSkeletalMeshes, Category = "Skeletal Meshes")
-	bool bCombineSkeletalMeshes_DEPRECATED = true;
-
+	/** Specifies the behavior for combining skeletal meshes into a single skeletal mesh. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta=(DisplayName = "Combine Skeletal Meshes"))
+	EInterchangeCombineSkeletalMeshesBehavior CombineSkeletalMeshesBehavior = EInterchangeCombineSkeletalMeshesBehavior::BySkeleton;
 
 	/** If enabled, imports all morph target shapes found in the source. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes")
@@ -228,7 +237,7 @@ public:
 
 	/** If set, use the specified PhysicsAsset. If not set and the Create Physics Asset setting is not enabled, the importer will not generate or set any physics asset. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (editcondition = "!bCreatePhysicsAsset"))
-	TWeakObjectPtr<UPhysicsAsset> PhysicsAsset;
+	TSoftObjectPtr<UPhysicsAsset> PhysicsAsset;
 
 	/** If enabled, imported skin weights use 16 bits instead of 8 bits. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (SubCategory = "Build"))
@@ -355,11 +364,6 @@ private:
 	/** Table to access the corresponding factory node for the given mesh uid*/
 	TMap<FString, UInterchangeMeshFactoryNode*> AssemblyPartMeshUidToFactoryNodeTable;
 
-	static UE_API bool IsImpactingAnyMeshesRecursive(const UInterchangeSceneNode* SceneNode
-		, const UInterchangeBaseNodeContainer* InBaseNodeContainer
-		, const TArray<FString>& StaticMeshNodeUids
-		, TMap<const UInterchangeSceneNode*, bool>& CacheProcessSceneNodes);
-
 	/**
 	* Update the MeshUid to MeshFactoryNode table with the given node uids
 	* @param NodeUidsPerLodIndex - The NodeUids can be a UInterchangeSceneNode or a UInterchangeMeshNode.
@@ -379,26 +383,12 @@ private:
 	 */
 	UE_API void ExecutePreImportPipelineSkeletalMesh();
 
-	/** Skeleton factory assets nodes */
-	TArray<UInterchangeSkeletonFactoryNode*> SkeletonFactoryNodes;
-
-	/** Skeletal mesh factory assets nodes */
-	TArray<UInterchangeSkeletalMeshFactoryNode*> SkeletalMeshFactoryNodes;
-
-	/**
-	 * This function can create a UInterchangeSkeletalMeshFactoryNode
-	 * @param MeshUidsPerLodIndex - The MeshUids can represent a SceneNode pointing on a MeshNode or directly a MeshNode
-	 */
-	UE_API UInterchangeSkeletalMeshFactoryNode* CreateSkeletalMeshFactoryNode(const FString& RootJointUid, const TMap<int32, TArray<FString>>& MeshUidsPerLodIndex);
-
-	/** This function can create a UInterchangeSkeletalMeshLodDataNode which represent the LOD data need by the factory to create a lod mesh */
-	UE_API UInterchangeSkeletalMeshLodDataNode* CreateSkeletalMeshLodDataNode(const FString& NodeName, const FString& NodeUniqueID, const FString& ParentNodeUniqueID);
-
-	/**
-	 * This function add all lod data node to the skeletal mesh.
-	 * @param NodeUidsPerLodIndex - The NodeUids can be a UInterchangeSceneNode or a UInterchangeMeshNode. The scene node can bake each instance of the mesh versus the mesh node will import only the modelled mesh.
-	 */
-	UE_API void AddLodDataToSkeletalMesh(const UInterchangeSkeletonFactoryNode* SkeletonFactoryNode, UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode, const TMap<int32, TArray<FString>>& NodeUidsPerLodIndex);
+	/*
+	* This function will create the SkeletalMeshFactoryNode and all necessary UInterchangeSkeletalMeshLodDataNode nodes.
+	*	It will also process/parse all input nodes into the created UInterchangeSkeletalMeshLodDataNode nodes, and will also generate the Transforms that should be used for Mesh acquisitions.
+	* @param NodeUids - NodeUid Can be Mesh(Mesh/LODContainer/Bundle) or MeshInstance (SceneNode instantiating a Mesh).
+	*/
+	UE_API UInterchangeSkeletalMeshFactoryNode* CreateSkeletalMeshFactoryNode(const FString& RootJointUid, const TArray<FString>& NodeUids);
 
 	/**
 	 * This function will finish creating the skeletalmesh asset
@@ -433,26 +423,23 @@ private:
 	TArray<UInterchangeStaticMeshFactoryNode*> StaticMeshFactoryNodes;
 
 	/**
-	 * This function can create a UInterchangeStaticMeshFactoryNode
-	 * @param MeshUidsPerLodIndex - The MeshUids can represent a SceneNode pointing on a MeshNode or directly a MeshNode
-	 * @param BaseMeshUid - in case of multiple MeshUidsPerLodIndex generated from a LOD Container, the BaseMeshUid will point to the LOD Container for naming and UID purposes.
-	 */
-	UE_API UInterchangeStaticMeshFactoryNode* CreateStaticMeshFactoryNode(const TMap<int32, TArray<FString>>& MeshUidsPerLodIndex, const FString& BaseMeshUid = TEXT(""));
-
-	/** This function can create a UInterchangeStaticMeshLodDataNode which represents the LOD data needed by the factory to create a lod mesh */
-	UE_API UInterchangeStaticMeshLodDataNode* CreateStaticMeshLodDataNode(const FString& NodeName, const FString& NodeUniqueID);
+	* Applies Common mesh properties and LODGroup settings.
+	*/
+	UE_API void ApplyMeshProperties(UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode);
 
 	/**
-	 * This function add all lod data nodes to the static mesh.
-	 * @param NodeUidsPerLodIndex - The NodeUids can be a UInterchangeSceneNode or a UInterchangeMeshNode. The scene node can bake each instance of the mesh versus the mesh node will import only the modelled mesh.
+	 * This function can create a UInterchangeStaticMeshFactoryNode
+	 * @param NodeUids: All primary MeshUid references for which the Factory Node is created.
+	 *						In case a UInterchangeMeshLODContainerNode the containing UInterchangeMeshNodes won't be part of given Array.
+	 *						NodeUid Can be Mesh(Mesh/LODContainer/Bundle) or MeshInstance (SceneNode instantiating a Mesh).
 	 */
-	UE_API void AddLodDataToStaticMesh(UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode, const TMap<int32, TArray<FString>>& NodeUidsPerLodIndex);
+	UE_API UInterchangeStaticMeshFactoryNode* CreateStaticMeshFactoryNode(const TArray<FString>& NodeUids, const TArray<FString>& CollisionMeshUids = {});
 
 	/**
 	 * Return a reasonable UID and display label for a new mesh factory node.
-	 * @param BaseMeshUid - in case of multiple MeshUidsPerLodIndex generated from a LOD Container, the BaseMeshUid will point to the LOD Container for naming and UID purposes.
+	 * * @param NodeUids: NodeUid Can be Mesh(Mesh/LODContainer/Bundle) or MeshInstance (SceneNode instantiating a Mesh).
 	 */
-	UE_API bool MakeMeshFactoryNodeUidAndDisplayLabel(const TMap<int32, TArray<FString>>& MeshUidsPerLodIndex, int32 LodIndex, FString& NewMeshUid, FString& DisplayLabel, const FString& BaseMeshUid);
+	UE_API bool MakeMeshFactoryNodeUidAndDisplayLabel(const TArray<FString>& NodeUids, FString& OutFactoryNodeUid, FString& OutFactoryDisplayLabel) const;
 
 	/* Static mesh API END                                                */
 	/************************************************************************/
@@ -461,12 +448,9 @@ private:
 	 * Fill all reference parameter from the translated node found in the container
 	 */
 	UE_API void GetMeshesInformationFromTranslatedData(const UInterchangeBaseNodeContainer* InBaseNodeContainer
-		, bool& bAutoDetectConvertStaticMeshToSkeletalMesh
 		, bool& bContainStaticMesh
 		, bool& bContainSkeletalMesh
-		, bool& bContainGeometryCache
-		, bool& bContainStaticMeshAnimationNode
-		, bool& bIgnoreStaticMeshes) const;
+		, bool& bContainGeometryCache) const;
 
 	/************************************************************************/
 	/* Geometry cache API BEGIN                                             */
@@ -487,25 +471,56 @@ private:
 
 	/**
 	 * This function add all mesh nodes to the geometry cache.
-	 * @param MeshUids - The MeshUids can be a UInterchangeSceneNode or a UInterchangeMeshNode.
+	 * @param NodeUids - Can be a UInterchangeSceneNode or a UInterchangeMeshNode.
 	 */
 	UE_API void AddMeshesToGeometryCache(UInterchangeGeometryCacheFactoryNode* GeometryCacheFactoryNode, const TArray<FString>& NodeUids);
 
 	/* Geometry cache API END                                               */
 	/************************************************************************/
 
-	/**
-	* Works on Static Mesh Factory Nodes that are LOD Groups.
-	* Finds identical LOD groups. DisableS 'duplicate' StaticMeshFactoryNodes. Sets Substitute UIDs for disabled nodes.
-	* Finds Identical LOD group based on Meshes and their transforms related to the LOD Group Node for now.
-	* bBakeMeshes==false is a criteria.
-	* #interchange_lod_rework
-	*/
-	UE_API void FindAndProcessIdenticalStaticMeshLODGroups(const UInterchangeBaseNodeContainer* InBaseNodeContainer);
-
 public:
 
-		UE_API virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
+
+	UE_API void AddToAssemblyPartMeshUidToFactoryNodeTable(const FString& MeshNodeUid, UInterchangeMeshFactoryNode* MeshFactoryNode);
+
+	/*
+	* Deprecated SkeletalMesh functions
+	*/
+	
+	/**
+	 * This function can create a UInterchangeSkeletalMeshFactoryNode
+	 * @param MeshUidsPerLodIndex - The MeshUids can represent a SceneNode pointing on a MeshNode or directly a MeshNode
+	 */
+	UE_DEPRECATED(5.8, "Deprecated. Use CreateSkeletalMeshFactoryNode(const FString& RootJointUid, const TArray<FString>& NodeUids) instead.")
+	UE_API UInterchangeSkeletalMeshFactoryNode* CreateSkeletalMeshFactoryNode(const FString& RootJointUid, const TMap<int32, TArray<FString>>& MeshUidsPerLodIndex);
+
+	/** This function can create a UInterchangeSkeletalMeshLodDataNode which represent the LOD data need by the factory to create a lod mesh */
+	UE_DEPRECATED(5.8, "Deprecated. Use CreateSkeletalMeshFactoryNode(const FString& RootJointUid, const TArray<FString>& NodeUids) instead. It will also take care of LodDataNode generations.")
+	UE_API UInterchangeSkeletalMeshLodDataNode* CreateSkeletalMeshLodDataNode(const FString& NodeName, const FString& NodeUniqueID, const FString& ParentNodeUniqueID);
+
+	/**
+	 * This function add all lod data node to the skeletal mesh.
+	 * @param NodeUidsPerLodIndex - The NodeUids can be a UInterchangeSceneNode or a UInterchangeMeshNode. The scene node can bake each instance of the mesh versus the mesh node will import only the modelled mesh.
+	 */
+	UE_DEPRECATED(5.8, "Deprecated. Use CreateSkeletalMeshFactoryNode(const FString& RootJointUid, const TArray<FString>& NodeUids) instead. It will also take care of LodData parsing to SkeletalMeshes")
+	UE_API void AddLodDataToSkeletalMesh(const UInterchangeSkeletonFactoryNode* SkeletonFactoryNode, UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode, const TMap<int32, TArray<FString>>& NodeUidsPerLodIndex);
+
+	/*
+	* Deprecated StaticMesh functions
+	*/
+
+	UE_DEPRECATED(5.8, "Deprecated. Use CreateStaticMeshFactoryNode(const TArray<FString>& MeshNodeOrMeshInstanceNodeUids, const TArray<FString>& CollisionMeshUids = {}) instead.")
+	UE_API UInterchangeStaticMeshFactoryNode* CreateStaticMeshFactoryNode(const TMap<int32, TArray<FString>>& MeshUidsPerLodIndex, const FString& BaseMeshUid = TEXT(""));
+
+	UE_DEPRECATED(5.8, "Deprecated. Use CreateStaticMeshFactoryNode(const TArray<FString>& MeshNodeOrMeshInstanceNodeUids, const TArray<FString>& CollisionMeshUids = {}) instead. It will also take care of LodDataNode generations.")
+	UE_API UInterchangeStaticMeshLodDataNode* FindOrCreateStaticMeshLodDataNode(UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode, const int32 LODIndex);
+
+	UE_DEPRECATED(5.8, "Deprecated. Use CreateStaticMeshFactoryNode(const TArray<FString>& MeshNodeOrMeshInstanceNodeUids, const TArray<FString>& CollisionMeshUids = {}) instead. It will also take care of LodData parsing to StaticMeshes.")
+	UE_API void AddLodDataToStaticMesh(UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode, const TMap<int32, TArray<FString>>& NodeUidsPerLodIndex);
+
+	UE_DEPRECATED(5.8, "Deprecated. Use MakeMeshFactoryNodeUidAndDisplayLabel(const TArray<FString>& MeshNodeOrMeshInstancingNodeUids, FString& OutFactoryNodeUid, FString& OutFactoryDisplayLabel) instead.")
+	UE_API bool MakeMeshFactoryNodeUidAndDisplayLabel(const TMap<int32, TArray<FString>>& MeshUidsPerLodIndex, int32 LodIndex, FString& NewMeshUid, FString& DisplayLabel, const FString& BaseMeshUid);
 
 protected:
 	UInterchangeBaseNodeContainer* BaseNodeContainer = nullptr;

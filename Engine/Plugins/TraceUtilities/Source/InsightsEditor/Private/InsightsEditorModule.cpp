@@ -112,7 +112,7 @@ void FInsightsEditorModule::StartupModule()
 				IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 				if (!UnrealInsightsModule.GetStoreClient())
 				{
-					UE_LOG(LogCore, Display, TEXT("InsightsEditor module auto-connecting to local trace server..."));
+					UE_LOGF(LogCore, Display, "InsightsEditor module auto-connecting to local trace server...");
 					UnrealInsightsModule.ConnectToStore(TEXT("127.0.0.1"));
 					UnrealInsightsModule.CreateSessionViewer(false);
 				}

@@ -85,6 +85,7 @@ public:
 		// Assume that we won't fit all the attachments unless they can fit in the pre-queue.
 		if (AttachmentCount + PreQueueCount > MaxPreQueueCount)
 		{
+			ensureMsgf(false, TEXT("%u reliable RPCs not enqueued as adding them would exceed the current MaxPreQueueCount (%u)"), AttachmentCount, MaxPreQueueCount);
 			return false;
 		}
 
@@ -123,12 +124,14 @@ public:
 		}
 	}
 
-	void ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, const FReliableNetBlobQueue::FReplicationRecord& Record)
+	void ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, const FReliableNetBlobQueue::FReplicationRecord& Record, bool& bOutMarkHasAttachmentsToSendDirty)
 	{
 		ReliableQueue.ProcessPacketDeliveryStatus(Status, Record);
 		if (Status == EPacketDeliveryStatus::Delivered && Record.IsValid())
 		{
+			const uint32 PreUnsentBlobCount = ReliableQueue.GetUnsentBlobCount();
 			PopulateQueueFromPreQueue();
+			bOutMarkHasAttachmentsToSendDirty = ReliableQueue.GetUnsentBlobCount() > PreUnsentBlobCount;
 		}
 	}
 
@@ -268,6 +271,16 @@ void FNetObjectAttachmentSendQueue::DropUnreliable(bool& bOutHasUnsent)
 	{
 		bOutHasUnsent = false;
 	}
+}
+
+SIZE_T FNetObjectAttachmentSendQueue::GetReliableCount() const
+{
+	if (ReliableQueue == nullptr)
+	{
+		return 0;
+	}
+
+	return ReliableQueue->GetUnsentBlobCount();
 }
 
 bool FNetObjectAttachmentSendQueue::HasUnsent() const
@@ -492,14 +505,15 @@ void FNetObjectAttachmentSendQueue::CommitReplicationRecord(const FNetObjectAtta
 	}
 }
 
-void FNetObjectAttachmentSendQueue::ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, const FNetObjectAttachmentSendQueue::FReliableReplicationRecord& Record)
+void FNetObjectAttachmentSendQueue::ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, const FNetObjectAttachmentSendQueue::FReliableReplicationRecord& Record, bool& bOutMarkHasAttachmentsToSendDirty)
 {
+	bOutMarkHasAttachmentsToSendDirty = false;
 	if (ReliableQueue == nullptr)
 	{
 		return;
 	}
 
-	ReliableQueue->ProcessPacketDeliveryStatus(Status, Record);
+	ReliableQueue->ProcessPacketDeliveryStatus(Status, Record, bOutMarkHasAttachmentsToSendDirty);
 }
 
 bool FNetObjectAttachmentsWriter::Enqueue(ENetObjectAttachmentType Type, uint32 ObjectIndex, TArrayView<const TRefCountPtr<FNetBlob>> Attachments)
@@ -605,6 +619,17 @@ void FNetObjectAttachmentsWriter::DropAllAttachments(ENetObjectAttachmentType Ty
 	ObjectToQueue.Remove(ObjectIndex);
 }
 
+SIZE_T FNetObjectAttachmentsWriter::GetReliableAttachmentCount(ENetObjectAttachmentType Type, uint32 ObjectIndex) const
+{
+	const FNetObjectAttachmentSendQueue* Queue = GetQueue(Type, ObjectIndex);
+	if (Queue == nullptr)
+	{
+		return 0;
+	}
+
+	return Queue->GetReliableCount();
+}
+
 SIZE_T FNetObjectAttachmentsWriter::GetUnreliableAttachmentCount(ENetObjectAttachmentType Type, uint32 ObjectIndex) const
 {
 	const FNetObjectAttachmentSendQueue* Queue = GetQueue(Type, ObjectIndex);
@@ -654,15 +679,22 @@ void FNetObjectAttachmentsWriter::CommitReplicationRecord(ENetObjectAttachmentTy
 	Queue->CommitReplicationRecord(Record);
 }
 
-void FNetObjectAttachmentsWriter::ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, ENetObjectAttachmentType Type, uint32 ObjectIndex, const FReliableReplicationRecord& Record)
+void FNetObjectAttachmentsWriter::ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, ENetObjectAttachmentType Type, uint32 ObjectIndex, const FReliableReplicationRecord& Record, bool& bOutMarkHasAttachmentsToSendDirty)
 {
+	bOutMarkHasAttachmentsToSendDirty = false;
 	FNetObjectAttachmentSendQueue* Queue = GetQueue(Type, ObjectIndex);
 	if (Queue == nullptr)
 	{
 		return;
 	}
 
-	Queue->ProcessPacketDeliveryStatus(Status, Record);
+	Queue->ProcessPacketDeliveryStatus(Status, Record, bOutMarkHasAttachmentsToSendDirty);
+}
+
+void FNetObjectAttachmentsWriter::ProcessPacketDeliveryStatus(EPacketDeliveryStatus Status, ENetObjectAttachmentType Type, uint32 ObjectIndex, const FReliableReplicationRecord& Record)
+{
+	bool bDummyMarkHasAttachmentsToSendDirty = false;
+	ProcessPacketDeliveryStatus(Status, Type, ObjectIndex, Record, bDummyMarkHasAttachmentsToSendDirty);
 }
 
 FNetObjectAttachmentSendQueue* FNetObjectAttachmentsWriter::GetQueue(ENetObjectAttachmentType Type, uint32 ObjectIndex)
@@ -742,7 +774,7 @@ public:
 		const bool bIsBlobReliable = NetBlob->IsReliable();
 		if (bIsBlobReliable && bOnlyProcessUnreliable)
 		{
-			UE_LOG(LogIris, Error, TEXT("Received reliable blob when only unreliable is supported."));
+			UE_LOGF(LogIris, Error, "Received reliable blob when only unreliable is supported.");
 			Context.SetError(GNetError_UnsupportedNetBlob);
 			return;
 		}
@@ -1040,7 +1072,7 @@ uint32 FNetObjectAttachmentReceiveQueue::DeserializeUnreliable(FNetSerialization
 		// If the unreliable queue overflows this could be a carefully crafted malicious packet.
 		if (DeferredProcessingQueue->GetQueueCount() == MaxUnreliableCount)
 		{
-			UE_LOG(LogIris, Error, TEXT("Unreliable queue is full for %s"), *RefHandle.ToString());
+			UE_LOGF(LogIris, Error, "Unreliable queue is full for %ls", *RefHandle.ToString());
 			Context.SetError(NetError_UnreliableQueueFull);
 			break;
 		}
@@ -1068,14 +1100,14 @@ uint32 FNetObjectAttachmentReceiveQueue::DeserializeUnreliable(FNetSerialization
 		// Break if something went wrong with deserialization.
 		if (Context.HasErrorOrOverflow())
 		{
-			UE_LOG(LogIris, Error, TEXT("Failed to deserialize unreliable attachments for %s"), *RefHandle.ToString());
+			UE_LOGF(LogIris, Error, "Failed to deserialize unreliable attachments for %ls", *RefHandle.ToString());
 			break;
 		}
 
 		DeferredProcessingQueue->Enqueue(Context, RefHandle, Attachment, IsPartialNetBlob(Attachment));
 		if (Context.HasErrorOrOverflow())
 		{
-			UE_LOG(LogIris, Error, TEXT("Failed to deserialize unreliable attachments for %s"), *RefHandle.ToString());
+			UE_LOGF(LogIris, Error, "Failed to deserialize unreliable attachments for %ls", *RefHandle.ToString());
 			break;
 		}
 

@@ -3,17 +3,21 @@
 #include "TedsOutlinerColumn.h"
 
 #include "ActorTreeItem.h"
-#include "Elements/Interfaces/Capabilities/TypedElementUiTextCapability.h"
 #include "Modules/ModuleManager.h"
 #include "SceneOutlinerModule.h"
 #include "TedsOutlinerHelpers.h"
+#include "TedsOutlinerImpl.h"
 #include "TedsOutlinerItem.h"
+#include "TedsTableViewerUtils.h"
+#include "TedsTableViewerWidgetColumns.h"
+#include "Elements/Columns/TypedElementSlateWidgetColumns.h"
+#include "Columns/SceneOutlinerColumns.h"
 
 namespace UE::Editor::Outliner
 {
-	FTedsOutlinerUiColumnInitParams::FTedsOutlinerUiColumnInitParams(DataStorage::FQueryDescription& InQuery, DataStorage::ICoreProvider& InStorage,
+	FTedsOutlinerUiColumnInitParams::FTedsOutlinerUiColumnInitParams(const DataStorage::FMetaData& InMetaData, DataStorage::ICoreProvider& InStorage,
 		DataStorage::IUiProvider& InStorageUi, DataStorage::ICompatibilityProvider& InStorageCompatibility)
-		: Query(InQuery)
+		: MetaData(InMetaData)
 		, Storage(InStorage)
 		, StorageUi(InStorageUi)
 		, StorageCompatibility(InStorageCompatibility)
@@ -24,7 +28,7 @@ namespace UE::Editor::Outliner
 		: Storage(InitParams.Storage)
 		, StorageUi(InitParams.StorageUi)
 		, StorageCompatibility(InitParams.StorageCompatibility)
-		, QueryDescription(InitParams.Query)
+		, MetaData(InitParams.MetaData)
 		, NameId(InitParams.NameId)
 		, FallbackColumn(InitParams.FallbackColumn)
 		, OwningOutliner(InitParams.OwningOutliner)
@@ -37,7 +41,7 @@ namespace UE::Editor::Outliner
 		using namespace UE::Editor::DataStorage;
 
 		TableViewerColumnImpl = MakeUnique<FTedsTableViewerColumn>(NameId, InitParams.CellWidgetConstructor, InitParams.ColumnTypes,
-			InitParams.HeaderWidgetConstructor, QueryDescription.MetaData);
+			InitParams.HeaderWidgetConstructor, MetaData);
 
 		TableViewerColumnImpl->SetIsRowVisibleDelegate(
 			FTedsTableViewerColumn::FIsRowVisible::CreateRaw(this, &FTedsOutlinerUiColumn::IsRowVisible)
@@ -120,29 +124,6 @@ namespace UE::Editor::Outliner
 	{
 		return !bHybridMode && TedsOutlinerImpl.IsValid() ? !TedsOutlinerImpl.Pin()->IsSorting() : true;
 	}
-
-	void FTedsOutlinerUiColumn::SetHighlightText(SWidget& Widget)
-	{
-		TSharedPtr<ISceneOutliner> OutlinerPinned = OwningOutliner.Pin();
-
-		if (!OutlinerPinned)
-		{
-			return;
-		}
-
-		if (TSharedPtr<ITypedElementUiTextCapability> TextCapability = Widget.GetMetaData<ITypedElementUiTextCapability>())
-		{
-			TextCapability->SetHighlightText(OutlinerPinned->GetFilterHighlightText());
-		}
-	
-		if (FChildren* ChildWidgets = Widget.GetChildren())
-		{
-			ChildWidgets->ForEachWidget([this](SWidget& ChildWidget)
-				{
-					SetHighlightText(ChildWidget);
-				});
-		}
-	}
 	
 	const TSharedRef<SWidget> FTedsOutlinerUiColumn::ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row)
 	{
@@ -172,15 +153,21 @@ namespace UE::Editor::Outliner
 		if(Storage.IsRowAssigned(TargetRowHandle))
 		{
 			RowWidget = TableViewerColumnImpl->ConstructRowWidget(TargetRowHandle,
-				[&](ICoreProvider& DataStorage, const RowHandle& WidgetRow)
+				[this](ICoreProvider& DataStorage, const RowHandle& WidgetRow)
 				{
-					DataStorage.AddColumn(WidgetRow, FTedsOutlinerColumn{ .Outliner = OwningOutliner });
+					DataStorage.AddColumn(WidgetRow, FSceneOutlinerColumn{ .Outliner = OwningOutliner });
+
+					// Parent the cell widget row to the outliner's table viewer row so helpers walking the widget hierarchy can locate FTableViewerTag.
+					if (TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
+					{
+						const FHierarchyHandle WidgetHierarchy = DataStorage.FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+						DataStorage.SetParentRow(WidgetHierarchy, WidgetRow, TedsOutlinerImplPin->GetOutlinerRowHandle());
+					}
 				});
 		}
 
 		if (RowWidget)
 		{
-			SetHighlightText(*RowWidget);
 			return RowWidget.ToSharedRef();
 		}
 
@@ -189,8 +176,17 @@ namespace UE::Editor::Outliner
 
 	void FTedsOutlinerUiColumn::PopulateSearchStrings( const ISceneOutlinerTreeItem& Item, TArray< FString >& OutSearchStrings ) const
 	{
-		// TODO: We don't currently have a way to convert TEDS widgets into searchable strings, but we can rely on the fallback column if it exists
-		if (FallbackColumn)
+		using namespace UE::Editor::DataStorage;
+		
+		if (!bHybridMode)
+		{
+			if(const FTedsOutlinerTreeItem* OutlinerTreeItem = Item.CastTo<FTedsOutlinerTreeItem>())
+			{
+				const RowHandle RowHandle = OutlinerTreeItem->GetRowHandle();
+				TableViewerColumnImpl->OnGetSearchStringCallback(RowHandle, OutSearchStrings);
+			}
+		}
+		else if (FallbackColumn)
 		{
 			FallbackColumn->PopulateSearchStrings(Item, OutSearchStrings);
 		}

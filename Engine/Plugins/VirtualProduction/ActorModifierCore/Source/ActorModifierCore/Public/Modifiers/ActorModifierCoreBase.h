@@ -87,8 +87,14 @@ public:
 	/** Returns the first modifier after this one that matches the name, will recurse upwards, could return a stack */
 	const UActorModifierCoreBase* GetNextNameModifier(const FName& InModifierName) const;
 
-	/** Set this modifier as dirty to be able to execute only dirty modifiers */
-	ACTORMODIFIERCORE_API void MarkModifierDirty(bool bExecute = true);
+	/** Returns whether a modifier can be marked dirty */
+	ACTORMODIFIERCORE_API bool CanMarkModifierDirty() const;
+
+	/** 
+	 * Set this modifier as dirty to be able to execute only dirty modifiers 
+	 * returns true if the modifier could be marked dirty
+	 */
+	ACTORMODIFIERCORE_API bool MarkModifierDirty(bool bExecute = true);
 
 	/** Whether this modifier is set as dirty */
 	bool IsModifierDirty() const
@@ -351,7 +357,7 @@ protected:
 	/** Removes an extension of this type from this modifier */
 	ACTORMODIFIERCORE_API bool RemoveExtension(const FName& InExtensionType);
 
-	/** Logs modifier message if in profiling mode or forced */
+	UE_DEPRECATED(5.8, "LogModifier deprecated. Prefer using UE_LOG instead.")
 	ACTORMODIFIERCORE_API void LogModifier(const FString& InLog, bool bInForce = false, EActorModifierCoreStatus InType = EActorModifierCoreStatus::Success) const;
 
 	void DeferInitializeModifier();

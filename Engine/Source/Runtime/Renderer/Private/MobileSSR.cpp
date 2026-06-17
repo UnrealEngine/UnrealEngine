@@ -6,8 +6,8 @@
 #include "PixelShaderUtils.h"
 #include "ScreenPass.h"
 #include "PostProcess/SceneRenderTargets.h"
-#include "ScenePrivate.h"
 #include "SystemTextures.h"
+#include "SceneViewState.h"
 
 int32 GMobileScreenSpaceReflectionsSupported = 0;
 static FAutoConsoleVariableRef CVarMobileScreenSpaceReflections(

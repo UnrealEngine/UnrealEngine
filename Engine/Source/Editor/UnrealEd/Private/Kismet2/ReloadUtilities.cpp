@@ -1122,15 +1122,10 @@ void FReload::Reinstance()
 	FBlueprintEditorUtils::UpdateEnumsInNodes(ChangedEnums, OnNodeFoundOrUpdated);
 
 	// Update all the nodes before we could possibly recompile
-	for (TPair<UBlueprint*, FBlueprintUpdateInfo>& KVP : ModifiedBlueprints) //-V1078
+	for (TPair<UBlueprint*, FBlueprintUpdateInfo>& KVP : ModifiedBlueprints)
 	{
 		UBlueprint* Blueprint = KVP.Key;
 		FBlueprintUpdateInfo& Info = KVP.Value;
-
-		for (UK2Node* Node : Info.Nodes)
-		{
-			FBlueprintEditorUtils::RecombineNestedSubPins(Node);
-		}
 
 		// We must reconstruct the node first other wise some pins might not be 
 		// in a good state for the recompile
@@ -1146,7 +1141,7 @@ void FReload::Reinstance()
 	rch.ReinstanceClasses(ClassesToReinstance);
 
 	// Recompile blueprints if they haven't already been recompiled)
-	for (TPair<UBlueprint*, FBlueprintUpdateInfo>& KVP : ModifiedBlueprints) //-V1078
+	for (TPair<UBlueprint*, FBlueprintUpdateInfo>& KVP : ModifiedBlueprints)
 	{
 		UBlueprint* Blueprint = KVP.Key;
 		FBlueprintUpdateInfo& Info = KVP.Value;

@@ -65,23 +65,21 @@ static_assert(sizeof(void*) <= SHADER_PARAMETER_POINTER_ALIGNMENT, "The alignmen
 #define RHI_RAYTRACING 0
 #endif
 
-#ifndef RHI_NEW_GPU_PROFILER
-#define RHI_NEW_GPU_PROFILER 1
+#ifdef RHI_NEW_GPU_PROFILER
+#undef RHI_NEW_GPU_PROFILER
 #endif
-
-#ifndef GPUPROFILERTRACE_ENABLED
-#if UE_TRACE_ENABLED && !UE_BUILD_SHIPPING
-// The trace implementation for the old GPU Profiler (FGpuProfilerTrace API) is deprecated in UE 5.6.
-// The new GPU Profiler has a different trace implementation (see UE_TRACE_GPU_PROFILER_ENABLED and FGPUProfilerSink_Trace).
-#define GPUPROFILERTRACE_ENABLED !RHI_NEW_GPU_PROFILER
-#else
-#define GPUPROFILERTRACE_ENABLED 0
-#endif
-#endif
+#define RHI_NEW_GPU_PROFILER UE_DEPRECATED_MACRO(5.8, "The legacy GPU profiler has been removed. RHI_NEW_GPU_PROFILER is deprecated, and always defined to 1. Remove any remaining uses of this macro.") 1
 
 #ifndef HAS_GPU_STATS
-#define HAS_GPU_STATS ((STATS || CSV_PROFILER_STATS || GPUPROFILERTRACE_ENABLED) && (!UE_BUILD_SHIPPING))
+#define HAS_GPU_STATS ((STATS || CSV_PROFILER_STATS) && (!UE_BUILD_SHIPPING))
 #endif
+
+
+/**
+ * The type used to pass the specialization values around
+ */
+using FSpecializationContainerType = TArray<int32>;
+
 
 /**
  * A type used only for printing a string for debugging/profiling.
@@ -104,17 +102,6 @@ public:
 	RHI_API FDebugName& operator=(FName Other);
 
 	RHI_API FString ToString() const;
-
-	UE_DEPRECATED(5.6,
-		"FDebugName::ToString(TCHAR* Out, uint32 OutSize) is dangerous and can lead to buffer overflow if the provided "
-		"buffer is smaller than FDebugName::StringBufferSize, even if the OutSize parameter indicates the buffer is "
-		"smaller than this value. Use the templated ToString() or ToStringTruncate() functions to format the name "
-		"string into a pre-allocated array, or use the allocating ToString() function that returns an FString.")
-	uint32 ToString(TCHAR* Out, uint32 OutSize) const
-	{
-		check(OutSize >= StringBufferSize);
-		return ToStringInternal(Out, OutSize);
-	}
 
 	/**
 	 * Converts the FDebugName to a string buffer, avoiding dynamic allocations.
@@ -240,6 +227,12 @@ inline bool IsValidGraphicsFrequency(EShaderFrequency InShaderFrequency)
 	return false;
 }
 
+inline bool IsValidPreRasterizationFrequency(EShaderFrequency InShaderFrequency)
+{
+	// Any graphics frequency that isn't pixel
+	return IsValidGraphicsFrequency(InShaderFrequency) && (InShaderFrequency != SF_Pixel);
+}
+
 inline bool IsComputeShaderFrequency(EShaderFrequency ShaderFrequency)
 {
 	switch (ShaderFrequency)
@@ -289,22 +282,11 @@ enum
 };
 static_assert(MaxSimultaneousRenderTargets <= (1 << MaxSimultaneousRenderTargets_NumBits), "MaxSimultaneousRenderTargets will not fit on MaxSimultaneousRenderTargets_NumBits");
 
-/** The number of UAVs that may be simultaneously bound to a shader. */
-enum
+enum class UE_DEPRECATED(5.8, "ERHIZBuffer is being removed as the assumption of using an Inverted Z buffer is so ingrained that it could not reasonably be changed.") ERHIZBuffer
 {
-	MaxSimultaneousUAVs UE_DEPRECATED(5.6, "Do not use MaxSimultaneousUAVs, this is now device reported by GRHIGlobals.MaxSimultaneousUAVs") = 8
-};
-
-enum class ERHIZBuffer
-{
-	// Before changing this, make sure all math & shader assumptions are correct! Also wrap your C++ assumptions with
-	//		static_assert(ERHIZBuffer::IsInvertedZBuffer(), ...);
-	// Shader-wise, make sure to update Definitions.usf, HAS_INVERTED_Z_BUFFER
 	FarPlane = 0,
 	NearPlane = 1,
-
-	// 'bool' for knowing if the API is using Inverted Z buffer
-	IsInverted = (int32)((int32)ERHIZBuffer::FarPlane < (int32)ERHIZBuffer::NearPlane),
+	IsInverted = 1,
 };
 
 
@@ -417,10 +399,10 @@ enum ECompareFunction
 	ECompareFunction_NumBits = 3,
 
 	// Utility enumerations
-	CF_DepthNearOrEqual		= (((int32)ERHIZBuffer::IsInverted != 0) ? CF_GreaterEqual : CF_LessEqual),
-	CF_DepthNear			= (((int32)ERHIZBuffer::IsInverted != 0) ? CF_Greater : CF_Less),
-	CF_DepthFartherOrEqual	= (((int32)ERHIZBuffer::IsInverted != 0) ? CF_LessEqual : CF_GreaterEqual),
-	CF_DepthFarther			= (((int32)ERHIZBuffer::IsInverted != 0) ? CF_Less : CF_Greater),
+	CF_DepthNearOrEqual		= CF_GreaterEqual,
+	CF_DepthNear			= CF_Greater,
+	CF_DepthFartherOrEqual	= CF_LessEqual,
+	CF_DepthFarther			= CF_Less,
 };
 static_assert(ECompareFunction_Num <= (1 << ECompareFunction_NumBits), "ECompareFunction_Num will not fit on ECompareFunction_NumBits");
 
@@ -588,6 +570,11 @@ enum class EShaderCodeResourceBindingType : uint8
 	RasterizerOrderedTexture2D,
 
 	ResourceCollection,
+	DescriptorRange,
+
+	// Texture2DMultiView can represent a Texture2D or Texture2DArray depending on whether shaders were compiled to use mobile multi-view (VK_KHR_multiview)
+	Texture2DMultiView,
+	RWTexture2DMultiView,
 
 	MAX
 };
@@ -598,6 +585,7 @@ inline bool IsResourceBindingTypeSRV(EShaderCodeResourceBindingType Type)
 	{
 	case EShaderCodeResourceBindingType::Texture2D:
 	case EShaderCodeResourceBindingType::Texture2DArray:
+	case EShaderCodeResourceBindingType::Texture2DMultiView:
 	case EShaderCodeResourceBindingType::Texture2DMS:
 	case EShaderCodeResourceBindingType::TextureCube:
 	case EShaderCodeResourceBindingType::TextureCubeArray:
@@ -610,6 +598,7 @@ inline bool IsResourceBindingTypeSRV(EShaderCodeResourceBindingType Type)
 		return true;
 	case EShaderCodeResourceBindingType::RWTexture2D:
 	case EShaderCodeResourceBindingType::RWTexture2DArray:
+	case EShaderCodeResourceBindingType::RWTexture2DMultiView:
 	case EShaderCodeResourceBindingType::RWTextureCube:
 	case EShaderCodeResourceBindingType::RWTexture3D:
 	case EShaderCodeResourceBindingType::RWByteAddressBuffer:
@@ -619,6 +608,7 @@ inline bool IsResourceBindingTypeSRV(EShaderCodeResourceBindingType Type)
 	case EShaderCodeResourceBindingType::SamplerState:
 	case EShaderCodeResourceBindingType::TextureMetadata:
 	case EShaderCodeResourceBindingType::RWTextureMetadata:
+	case EShaderCodeResourceBindingType::DescriptorRange:
 		return false;
 	case EShaderCodeResourceBindingType::MAX:
 	case EShaderCodeResourceBindingType::Invalid:
@@ -675,6 +665,7 @@ enum EUniformBufferBaseType : uint8
 	UBMT_RENDER_TARGET_BINDING_SLOTS,
 
 	UBMT_RESOURCE_COLLECTION,
+	UBMT_DESCRIPTOR_RANGE,
 
 	EUniformBufferBaseType_Num,
 	EUniformBufferBaseType_NumBits = 5,
@@ -715,6 +706,9 @@ enum class ERHIUniformBufferFlags : uint8
 
 	/** This struct is a view into uniform buffer object, on platforms that support UBO */
 	UniformView             = 1 << 3,
+
+	/** When bindless is enabled, make sure this uniform buffer can be accessed bindlessly. */
+	BindlessAccessible      = 1 << 4,
 };
 ENUM_CLASS_FLAGS(ERHIUniformBufferFlags);
 
@@ -1055,14 +1049,16 @@ enum ERHIResourceType : uint8
 	RRT_Texture3D      UE_DEPRECATED(5.7,      "RRT_Texture3D is unused. Remove any remaining uses of it. There is a single RHI texture type which always uses RRT_Texture. RHI texture references use RRT_TextureReference."),
 	RRT_TextureCube    UE_DEPRECATED(5.7,    "RRT_TextureCube is unused. Remove any remaining uses of it. There is a single RHI texture type which always uses RRT_Texture. RHI texture references use RRT_TextureReference."),
 	RRT_TextureReference,
-	RRT_TimestampCalibrationQuery,
+	RRT_TimestampCalibrationQuery UE_DEPRECATED(5.8, "RRT_TimestampCalibrationQuery is unused. Remove any remaining uses of it."),
 	RRT_GPUFence,
 	RRT_RenderQuery,
 	RRT_RenderQueryPool,
 	RRT_Viewport,
 	RRT_UnorderedAccessView,
 	RRT_ShaderResourceView,
-	RRT_RayTracingAccelerationStructure,
+	RRT_RayTracingAccelerationStructure UE_DEPRECATED(5.7, "RRT_RayTracingAccelerationStructure is deprecated. Use RRT_RayTracingGeometry or RRT_RayTracingScene instead."),
+	RRT_RayTracingGeometry,
+	RRT_RayTracingScene,
 	RRT_RayTracingShaderBindingTable,
 	RRT_StagingBuffer,
 	RRT_CustomPresent,
@@ -1072,6 +1068,7 @@ enum ERHIResourceType : uint8
 	RRT_WorkGraphPipelineState,
 	RRT_StreamSourceSlot,
 	RRT_ResourceCollection,
+	RRT_DescriptorRange,
 
 	RRT_Num
 };
@@ -1417,6 +1414,11 @@ struct FRHIDescriptorHandle
 		return Type;
 	}
 
+	ERHIDescriptorTypeMask GetTypeMask() const
+	{
+		return RHIDescriptorTypeMaskFromType(GetType());
+	}
+
 	bool IsValid() const
 	{
 		return Index != MAX_uint32 && Type != ERHIDescriptorType::Invalid;
@@ -1467,6 +1469,14 @@ inline bool IsBindlessFullyEnabled(ERHIBindlessConfiguration Configuration)
 	return Configuration == ERHIBindlessConfiguration::All;
 }
 
+struct FRHIBindlessDescriptorAllocationInfo
+{
+	ERHIDescriptorTypeMask Types{};
+	uint64 Count = 0;
+	uint64 Capacity = 0;
+	uint64 MaxCapacity = 0;
+};
+
 enum class EColorSpaceAndEOTF
 {
 	EUnknown = 0,
@@ -1489,6 +1499,15 @@ enum class EColorSpaceAndEOTF
 	
 	EDCIP3_PQ			= EColorSpace_DCIP3 | EEOTF_PQ,
 	EDCIP3_Linear		= EColorSpace_DCIP3 | EEOTF_Linear,
+};
+
+enum class ERHIShaderBundleMethod
+{
+	// Dispatch shader bundles using the emulation path.
+	Emulation = 0,
+
+	// Dispatch shader bundles using native platform features.
+	Native = 1,
 };
 
 enum class ERHITransitionCreateFlags
@@ -1583,7 +1602,8 @@ inline bool IsShaderParameterTypeReadOnlyRHIResource(EUniformBufferBaseType Base
 		BaseType == UBMT_TEXTURE ||
 		BaseType == UBMT_SRV ||
 		BaseType == UBMT_SAMPLER ||
-		BaseType == UBMT_RESOURCE_COLLECTION;
+		BaseType == UBMT_RESOURCE_COLLECTION ||
+		BaseType == UBMT_DESCRIPTOR_RANGE;
 }
 
 inline bool IsShaderParameterTypeRHIResource(EUniformBufferBaseType BaseType)
@@ -1758,4 +1778,32 @@ struct FShaderCodeValidationUBSize
 {
 	uint16 BindPoint;
 	uint32 Size;
+};
+
+/** Struct to provide details of swap chain flips */
+struct FRHIFlipDetails
+{
+	uint64 PresentIndex;
+	double FlipTimeInSeconds;
+	double VBlankTimeInSeconds;
+	uint64 VBlankTimeInCycles;
+	float Hz;
+
+	FRHIFlipDetails()
+		: PresentIndex(0)
+		, FlipTimeInSeconds(0)
+		, VBlankTimeInSeconds(0)
+		, VBlankTimeInCycles(0)
+		, Hz(0.f)
+	{
+	}
+
+	FRHIFlipDetails(uint64 InPresentIndex, double InFlipTimeInSeconds, double InVBlankTimeInSeconds, uint64 InVBlankTimeInCycles, float InHz)
+		: PresentIndex(InPresentIndex)
+		, FlipTimeInSeconds(InFlipTimeInSeconds)
+		, VBlankTimeInSeconds(InVBlankTimeInSeconds)
+		, VBlankTimeInCycles(InVBlankTimeInCycles)
+		, Hz(InHz)
+	{
+	}
 };

@@ -8,10 +8,51 @@
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 
+SLATE_IMPLEMENT_WIDGET(SInlineEditableTextBlock)
+void SInlineEditableTextBlock::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, MaximumLengthAttribute, [](const SWidget& OwningWidget)
+	{
+		const SInlineEditableTextBlock& InlineTextBlock = static_cast<const SInlineEditableTextBlock&>(OwningWidget);
+		if (InlineTextBlock.IsInEditMode())
+		{
+			const bool bIsProcessingAttributeUpdate = InlineTextBlock.GetProxyHandle().IsValid(InlineTextBlock) &&
+				InlineTextBlock.GetProxyHandle().GetInvalidationRootHandle().GetInvalidationRoot() &&
+				InlineTextBlock.GetProxyHandle().GetInvalidationRootHandle().GetInvalidationRoot()->IsProcessingAttributeUpdate();
+
+			if (bIsProcessingAttributeUpdate)
+			{
+				// We want to retrigger an OnTextChanged event with the text of the edited textbox to revalidate the text.
+				// It cannot be retriggered right away while attributes are updated if OnTextChanged ends up creating or destroying the error
+				// message as this would lead to a crash. We also cannot register a timer at this point, so we delay until next tick.
+				bool bHadError = InlineTextBlock.HasTextBoxError();
+				FText ErrorMessage;
+				bool bHasError = !InlineTextBlock.IsTextAllowed(InlineTextBlock.GetEditableText(), ErrorMessage);
+
+				if (bHadError != bHasError)
+				{
+					// a popup widget would end up being created or destroyed, so we need to delay its creation/destruction
+					InlineTextBlock.bNeedsMaximumLengthChecked = true;
+					return EInvalidateWidgetReason::Paint;
+				}
+			}
+			
+			const_cast<SInlineEditableTextBlock&>(InlineTextBlock).OnTextChanged(InlineTextBlock.GetEditableText());
+		}
+		return EInvalidateWidgetReason::None;
+	});
+}
+
+SInlineEditableTextBlock::SInlineEditableTextBlock()
+	: MaximumLengthAttribute(*this)
+{
+}
+
 
 void SInlineEditableTextBlock::Construct( const FArguments& InArgs )
 {
 	check(InArgs._Style);
+	SetCanTick(false);
 
 	OnTextCommittedDelegate = InArgs._OnTextCommitted;
 	IsSelected = InArgs._IsSelected;
@@ -19,11 +60,11 @@ void SInlineEditableTextBlock::Construct( const FArguments& InArgs )
 	Text = InArgs._Text;
 	HintText = InArgs._HintText;
 	bIsReadOnly = InArgs._IsReadOnly;
-	MaximumLength = InArgs._MaximumLength;
+	bNeedsMaximumLengthChecked = false;
 
 	bIsMultiLine = InArgs._MultiLine;
 	bDelayedLeftClickEntersEditMode = InArgs._DelayedLeftClickEntersEditMode;
-	DoubleSelectDelay = 0.0f;
+	DoubleSelectDelay = InArgs._DoubleSelectDelay;
 
 	OnEnterEditingMode = InArgs._OnEnterEditingMode;
 	OnExitEditingMode = InArgs._OnExitEditingMode;
@@ -89,6 +130,17 @@ void SInlineEditableTextBlock::Construct( const FArguments& InArgs )
 			.ClearKeyboardFocusOnCommit(false)
 			.OverflowPolicy(InArgs._OverflowPolicy);
 	}
+
+	SetMaximumLength(InArgs._MaximumLength);
+}
+
+int32 SInlineEditableTextBlock::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	if (bNeedsMaximumLengthChecked)
+	{
+		const_cast<SInlineEditableTextBlock*>(this)->OnTextChanged(GetEditableText());
+	}
+	return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 }
 
 SInlineEditableTextBlock::~SInlineEditableTextBlock()
@@ -135,6 +187,9 @@ void SInlineEditableTextBlock::EnterEditingMode()
 			FSlateApplication::Get().SetKeyboardFocus(ActiveTextBox, EFocusCause::SetDirectly);
 
 			TextBlock->SetVisibility(EVisibility::Collapsed);
+
+			// We retrigger an OnTextChanged event to revalidate the text
+			OnTextChanged(CurrentText);
 		}
 	}
 }
@@ -147,6 +202,7 @@ void SInlineEditableTextBlock::ExitEditingMode()
 	TextBlock->SetVisibility(EVisibility::Visible);
 	// Clear the error so it will vanish.
 	SetTextBoxError( FText::GetEmpty() );
+	bNeedsMaximumLengthChecked = false;
 
 	TSharedPtr<SWidget> CurrentFocus = FSlateApplication::Get().GetKeyboardFocusedWidget();
 	if (CurrentFocus.IsValid())
@@ -179,9 +235,9 @@ void SInlineEditableTextBlock::SetReadOnly(const TAttribute<bool>& bInIsReadOnly
 	bIsReadOnly = bInIsReadOnly;
 }
 
-void SInlineEditableTextBlock::SetMaximumLength(const TAttribute<int32>& InMaximumLength)
+void SInlineEditableTextBlock::SetMaximumLength(TAttribute<int32> InMaximumLength)
 {
-	MaximumLength = InMaximumLength;
+	MaximumLengthAttribute.Assign(*this, MoveTemp(InMaximumLength));
 }
 
 void SInlineEditableTextBlock::SetText( const TAttribute< FText >& InText )
@@ -249,7 +305,7 @@ void SInlineEditableTextBlock::SetOnVerifyTextChanged(FOnVerifyTextChanged InOnV
 
 FReply SInlineEditableTextBlock::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	if (!bDelayedLeftClickEntersEditMode || !MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) || MouseEvent.IsControlDown() || MouseEvent.IsShiftDown())
+	if (!bDelayedLeftClickEntersEditMode || DoubleSelectDelay == 0.0f || !MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) || MouseEvent.IsControlDown() || MouseEvent.IsShiftDown())
 	{
 		return FReply::Unhandled();
 	}
@@ -258,7 +314,7 @@ FReply SInlineEditableTextBlock::OnMouseButtonDown( const FGeometry& MyGeometry,
 	{
 		if (IsSelected.Execute() && !bIsReadOnly.Get() && !ActiveTimerHandle.IsValid())
 		{
-			ActiveTimerHandle = RegisterActiveTimer(0.5f, FWidgetActiveTimerDelegate::CreateSP(this, &SInlineEditableTextBlock::TriggerEditMode));
+			ActiveTimerHandle = RegisterActiveTimer(DoubleSelectDelay, FWidgetActiveTimerDelegate::CreateSP(this, &SInlineEditableTextBlock::TriggerEditMode));
 		}
 	}
 	else
@@ -288,6 +344,23 @@ FReply SInlineEditableTextBlock::OnDragOver( const FGeometry& MyGeometry, const 
 
 FReply SInlineEditableTextBlock::OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent )
 {
+	if (DoubleSelectDelay == 0.0f)
+	{
+		if (IsSelected.IsBound())
+		{
+			if (IsSelected.Execute() && !bIsReadOnly.Get() && !FSlateApplication::Get().IsDragDropping())
+			{
+				EnterEditingMode();
+			}
+		}
+		else if (HasKeyboardFocus() && !bIsReadOnly.Get())
+		{
+			EnterEditingMode();
+		}
+		
+		return FReply::Handled();
+	}
+	
 	auto PinnedActiveTimerHandle = ActiveTimerHandle.Pin();
 	if (PinnedActiveTimerHandle.IsValid())
 	{
@@ -327,8 +400,7 @@ void SInlineEditableTextBlock::OnTextChanged(const FText& InText)
 	if(IsInEditMode())
 	{
 		FText OutErrorMessage;
-		if(!FTextEditHelper::VerifyTextLength(InText, OutErrorMessage, MaximumLength.Get()) ||
-			(OnVerifyTextChanged.IsBound() && !OnVerifyTextChanged.Execute(InText, OutErrorMessage)))
+		if(!IsTextAllowed(InText, OutErrorMessage))
 		{
 			SetTextBoxError( OutErrorMessage );
 		}
@@ -337,6 +409,13 @@ void SInlineEditableTextBlock::OnTextChanged(const FText& InText)
 			SetTextBoxError( FText::GetEmpty() );
 		}
 	}
+	bNeedsMaximumLengthChecked = false;
+}
+
+bool SInlineEditableTextBlock::IsTextAllowed(const FText& InText, FText& OutErrorMessage) const
+{
+	return FTextEditHelper::VerifyTextLength(InText, OutErrorMessage, MaximumLengthAttribute.Get()) &&
+		(!OnVerifyTextChanged.IsBound() || OnVerifyTextChanged.Execute(InText, OutErrorMessage));
 }
 
 void SInlineEditableTextBlock::OnTextBoxCommitted(const FText& InText, ETextCommit::Type InCommitType)
@@ -353,8 +432,7 @@ void SInlineEditableTextBlock::OnTextBoxCommitted(const FText& InText, ETextComm
 		if(InCommitType == ETextCommit::OnEnter)
 		{
 			FText OutErrorMessage;
-			if (!FTextEditHelper::VerifyTextLength(InText, OutErrorMessage, MaximumLength.Get()) ||
-				(OnVerifyTextChanged.IsBound() && !OnVerifyTextChanged.Execute(InText, OutErrorMessage)))
+			if (!IsTextAllowed(InText, OutErrorMessage))
 			{
 				// Display as an error.
 				SetTextBoxError( OutErrorMessage );
@@ -364,8 +442,7 @@ void SInlineEditableTextBlock::OnTextBoxCommitted(const FText& InText, ETextComm
 		else if(InCommitType == ETextCommit::OnUserMovedFocus || InCommitType == ETextCommit::Default)
 		{
 			FText OutErrorMessage;
-			if (!FTextEditHelper::VerifyTextLength(InText, OutErrorMessage, MaximumLength.Get()) ||
-				(OnVerifyTextChanged.IsBound() && !OnVerifyTextChanged.Execute(InText, OutErrorMessage)))
+			if (!IsTextAllowed(InText, OutErrorMessage))
 			{
 				CancelEditMode();
 
@@ -427,10 +504,28 @@ void SInlineEditableTextBlock::SetEditableText( const TAttribute< FText >& InNew
 				 TextBox->SetText( Text );
 }
 
+FText SInlineEditableTextBlock::GetEditableText() const
+{
+	return 
+#if WITH_FANCY_TEXT
+	bIsMultiLine ? MultiLineTextBox->GetText() :
+#endif //WITH_FANCY_TEXT
+				 TextBox->GetText();
+}
+
 void SInlineEditableTextBlock::SetTextBoxError( const FText& ErrorText )
 {
 #if WITH_FANCY_TEXT
 	bIsMultiLine ? MultiLineTextBox->SetError( ErrorText ) :
 #endif //WITH_FANCY_TEXT
 				 TextBox->SetError( ErrorText );
+}
+
+bool SInlineEditableTextBlock::HasTextBoxError() const
+{
+	return 
+#if WITH_FANCY_TEXT
+	bIsMultiLine ? MultiLineTextBox->HasError() :
+#endif //WITH_FANCY_TEXT
+				 TextBox->HasError();
 }

@@ -69,7 +69,10 @@ public:
 	virtual IAvaSequencePlaybackObject* GetPlaybackObject() const override;
 	virtual IAvaSequenceProvider* GetSequenceProvider() override { return this; }
 	virtual const IAvaSequenceProvider* GetSequenceProvider() const override { return this; }
-	virtual URemoteControlPreset* GetRemoteControlPreset() const override { return RemoteControlPreset; }
+	virtual URemoteControlPreset* GetOrCreateRemoteControlPreset(bool bInCallModify=true) override;
+	virtual URemoteControlPreset* GetRemoteControlPreset() const override;
+	virtual void DestroyRemoteControlPreset(bool bInCallModify=true) override;
+	virtual bool IsRemoteControlPresetExpectedToBePresent() const  override;
 #if WITH_EDITOR
 	virtual FNavigationToolSaveState& GetNavigationToolSaveState() override { return NavigationToolState; }
 #endif
@@ -104,6 +107,7 @@ public:
 
 	//~ Begin AActor
 	virtual void PostActorCreated() override;
+	virtual void PreInitializeComponents() override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type InEndPlayReason) override;
 #if WITH_EDITOR
@@ -117,6 +121,9 @@ public:
 	virtual void PostInitializeComponents() override;
 	virtual void PostDuplicate(EDuplicateMode::Type InDuplicateMode) override;
 	virtual void PostEditImport() override;
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
 	virtual void BeginDestroy() override;
 	//~ End UObject
 
@@ -138,7 +145,7 @@ protected:
 	TObjectPtr<UAvaAttributeContainer> SceneState;
 #endif // WITH_EDITORONLY_DATA
 
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<URemoteControlPreset> RemoteControlPreset;
 
 	/** A List of All Animations, including those that are nested in other Animations */
@@ -175,12 +182,16 @@ protected:
 
 	bool bPendingAnimTreeUpdate = false;
 
+	/** Determines whether the remote control preset should be present in this scene */
+	UPROPERTY()
+	bool bRemoteControlPresetPresent = true;
+
 #if WITH_EDITORONLY_DATA
 	/** Whether the motion design mode should auto start */
 	UPROPERTY()
 	bool bAutoStartMode = true;
 
-	/** Saved Navigation Tool state to restore */
+	/** Saved Sequence Navigator state to restore */
 	UPROPERTY()
 	FNavigationToolSaveState NavigationToolState;
 #endif

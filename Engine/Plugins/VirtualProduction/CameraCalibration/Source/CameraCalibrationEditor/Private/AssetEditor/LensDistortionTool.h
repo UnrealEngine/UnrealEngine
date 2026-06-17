@@ -26,7 +26,8 @@ enum class ECalibrationPattern : uint8
 {
 	Checkerboard,
 	Aruco,
-	Points
+	Points,
+	Charuco,
 };
 
 /** Version info to support backwards compatibility of dataset importing */
@@ -93,7 +94,7 @@ struct FLensCaptureSettings
 {
 	GENERATED_BODY()
 
-	/** The pattern to detect in the media image */
+	/** The pattern to detect in the media image. CharUco is recommended when available. */
 	UPROPERTY(EditAnywhere, Category = "Capture Settings")
 	ECalibrationPattern CalibrationPattern = ECalibrationPattern::Checkerboard;
 
@@ -226,6 +227,9 @@ private:
 	/** Detects an aruco pattern in the input array of pixels (supplied by the media image) and fills out the 2D and 3D points in the output calibration row */
 	bool DetectArucoPattern(TArray<FColor>& Pixels, FIntPoint Size, TSharedPtr<FCalibrationRow> OutRow);
 
+	/** Detects a charuco pattern in the input array of pixels (supplied by the media image) and fills out the 2D and 3D points in the output calibration row */
+	bool DetectCharucoPattern(TArray<FColor>& Pixels, FIntPoint Size, FIntRect RegionOfInterest, TSharedPtr<FCalibrationRow> OutRow);
+
 	/** Captures the mouse position and the 3D world location of the current calibration component and and fills out the output calibration row */
 	bool DetectPoint(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, TSharedPtr<FCalibrationRow> OutRow);
 
@@ -252,6 +256,9 @@ private:
 
 	/** Replace tracked checkerboard calibration points with a set of dummy 3D points */
 	void GenerateDummyCheckerboardPoints(TArray<FObjectPoints>& Samples3d, int32 NumImages, FIntPoint CheckerboardDimensions);
+	
+	/** Generates the object points in local space. Available in case the solver requires it. */
+	void GenerateObjectPointsInLocalSpace(TArray<FObjectPoints>& Samples3d);
 
 	/** Get the directory for the current session */
 	FString GetSessionSaveDir() const;

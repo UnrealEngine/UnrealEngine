@@ -63,4 +63,17 @@ const FSlateBrush* UAssetDefinition_SessionTemplateAsset::GetThumbnailBrush(cons
 	return FPerformanceCaptureStyle::Get().GetBrush("ClassThumbnail.PCapSessionTemplate");
 }
 
+/*------------------------------------------------------------------------------
+	UPCapData Workflow Customization implementation.
+------------------------------------------------------------------------------*/
+const FSlateBrush* UAssetDefinition_PCapDataWorkflowCustomization::GetIconBrush(const FAssetData& InAssetData, const FName InClassName) const
+{
+	return FPerformanceCaptureStyle::Get().GetBrush("ClassIcon.PCapWorkflowCustomization");
+}
+
+const FSlateBrush* UAssetDefinition_PCapDataWorkflowCustomization::GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const
+{
+	return FPerformanceCaptureStyle::Get().GetBrush("ClassThumbnail.PCapWorkflowCustomization");
+}
+
 #undef LOCTEXT_NAMESPACE

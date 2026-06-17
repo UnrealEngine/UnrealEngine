@@ -3,6 +3,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VerseVM/VVMCreateFieldInlineCache.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMObject.h"
@@ -18,25 +19,34 @@ struct VValueObject : VObject
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	/// Allocate a new object with the given shape, populated with placeholders
-	static VValueObject& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType);
+	AUTORTFM_DISABLE static VValueObject& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType);
 
 	bool CreateFieldCached(FAllocationContext Context, FCreateFieldCacheCase Cache);
-	bool CreateField(FAllocationContext Context, VUniqueString& Name, FCreateFieldCacheCase* OutCacheCase = nullptr);
+	AUTORTFM_DISABLE bool CreateField(FAllocationContext Context, VUniqueString& Name, FCreateFieldCacheCase* OutCacheCase = nullptr);
 
 protected:
 	friend class FInterpreter;
 
-	static std::byte* AllocateCell(FAllocationContext Context, VCppClassInfo& CppClassInfo, uint64 NumIndexedFields);
+	AUTORTFM_DISABLE static std::byte* AllocateCell(FAllocationContext Context, VCppClassInfo& CppClassInfo, uint64 NumIndexedFields);
 
-	VValueObject(FAllocationContext Context, VEmergentType& InEmergentType);
+	AUTORTFM_DISABLE VValueObject(FAllocationContext Context, VEmergentType& InEmergentType);
 
-	ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
+	AUTORTFM_DISABLE ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	uint32 GetTypeHashImpl();
-	VValue MeltImpl(FAllocationContext Context);
-	FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
-	static void SerializeLayout(FAllocationContext Context, VValueObject*& This, FStructuredArchiveVisitor& Visitor);
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE VValue MeltImpl(FAllocationContext Context);
+	AUTORTFM_DISABLE FOpResult FreezeImpl(FAllocationContext Context, VTask* Task);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VValueObject*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+
+	// This is subtle: structs are instanced by both InstanceSubobjects and StaticDuplicateObject,
+	// but classes are ignored by InstanceSubobjects as they do not have an Outer to be filtered by.
+	static constexpr bool InstancedCell = true;
 };
+
+inline std::byte* VValueObject::AllocateCell(FAllocationContext Context, VCppClassInfo& CppClassInfo, uint64 NumIndexedFields)
+{
+	return Context.AllocateFastCell(DataOffset(CppClassInfo) + NumIndexedFields * sizeof(VRestValue));
+}
 } // namespace Verse
 
 #endif // WITH_VERSE_VM

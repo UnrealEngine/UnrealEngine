@@ -66,7 +66,7 @@ bool FDisplayClusterProjectionEasyBlendPolicyViewDataDX11::Initialize(const FDis
 	const EasyBlend1SDKDXError Result = EasyBlendAPI->EasyBlend1Initialize(FileName.Get(), EasyBlendMeshData.Get());
 	if (!EasyBlend1SDKDX_SUCCEEDED(Result))
 	{
-		UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("Couldn't initialize EasyBlend internals from file '%s'"), *InEasyBlendConfiguration.CalibrationFile);
+		UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "Couldn't initialize EasyBlend internals from file '%ls'", *InEasyBlendConfiguration.CalibrationFile);
 		ImplRelease();
 
 		return false;
@@ -78,7 +78,7 @@ bool FDisplayClusterProjectionEasyBlendPolicyViewDataDX11::Initialize(const FDis
 	// Only perspective projection is supported so far
 	if (EasyBlendMeshData->Projection != EasyBlend1SDKDX_PROJECTION_Perspective)
 	{
-		UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("EasyBlend mesh data from file '%s' has projection value %d. Only perspective projection is allowed at this version."), *InEasyBlendConfiguration.CalibrationFile, EasyBlendMeshData->Projection);
+		UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "EasyBlend mesh data from file '%ls' has projection value %d. Only perspective projection is allowed at this version.", *InEasyBlendConfiguration.CalibrationFile, EasyBlendMeshData->Projection);
 		ImplRelease();
 
 		return false;
@@ -155,7 +155,7 @@ bool FDisplayClusterProjectionEasyBlendPolicyViewDataDX11::ApplyWarpBlend_Render
 				EasyBlend1SDKDXError sdkErr = EasyBlendAPI->EasyBlend1InitDeviceObjects(ViewData->EasyBlendMeshData.Get(), D3D11Device, D3D11DeviceContext, SwapChain);
 				if (EasyBlend1SDKDX_FAILED(sdkErr))
 				{
-					UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("Couldn't initialize EasyBlend DX11 Device/DeviceContext/SwapChain"));
+					UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "Couldn't initialize EasyBlend DX11 Device/DeviceContext/SwapChain");
 					ViewData->bIsRenderResourcesInitialized = false;
 
 					return;
@@ -177,7 +177,7 @@ bool FDisplayClusterProjectionEasyBlendPolicyViewDataDX11::ApplyWarpBlend_Render
 			const EasyBlend1SDKDXError EasyBlend1SDKDXError2 = EasyBlendAPI->EasyBlend1SetOutputTexture2D(ViewData->EasyBlendMeshData.Get(), DstTextureD3D11);
 			if (!(EasyBlend1SDKDX_SUCCEEDED(EasyBlend1SDKDXError1) && EasyBlend1SDKDX_SUCCEEDED(EasyBlend1SDKDXError2)))
 			{
-				UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("Coulnd't configure in/out textures for EasyBlend DX11"));
+				UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "Coulnd't configure in/out textures for EasyBlend DX11");
 
 				return;
 			}
@@ -205,7 +205,7 @@ bool FDisplayClusterProjectionEasyBlendPolicyViewDataDX11::ApplyWarpBlend_Render
 
 			if (!EasyBlend1SDKDX_SUCCEEDED(EasyBlend1SDKDXError))
 			{
-				UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("EasyBlend DX11 couldn't perform rendering operation"));
+				UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "EasyBlend DX11 couldn't perform rendering operation");
 
 				return;
 			}

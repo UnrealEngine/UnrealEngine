@@ -42,6 +42,8 @@ namespace UnrealBuildTool.Rules
 				{
 					"AssetDefinition",
 					"AudioEditor",
+					"ClassViewer",
+					"PropertyEditor",
 				}
 			);
 		}

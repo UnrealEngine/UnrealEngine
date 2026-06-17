@@ -700,6 +700,7 @@ namespace UnrealBuildTool
 			}
 		}
 
+#pragma warning disable CA1810 // Initialize reference type static fields inline
 		/// <summary>
 		/// Static constructor. Initializes the lookup tables used by the lexer.
 		/// </summary>
@@ -809,5 +810,6 @@ namespace UnrealBuildTool
 			s_characters['\t'] |= CharacterFlags.Whitespace;
 			s_characters['\v'] |= CharacterFlags.Whitespace;
 		}
+#pragma warning restore CA1810
 	}
 }

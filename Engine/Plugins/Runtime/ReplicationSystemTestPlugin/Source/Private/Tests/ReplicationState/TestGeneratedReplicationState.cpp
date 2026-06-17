@@ -75,12 +75,12 @@ UE_NET_TEST(FTestTypedReplicationState, ValidateDescriptor)
 	UE_NET_ASSERT_EQ(0u, (uint32)Descriptor->TagCount);
 	UE_NET_ASSERT_EQ(Descriptor->MemberTagDescriptors, nullptr);
 	UE_NET_ASSERT_EQ(Descriptor->MemberProperties, nullptr);
-	UE_NET_ASSERT_EQ(48u, Descriptor->ExternalSize);
+	UE_NET_ASSERT_EQ(Align(40u + static_cast<uint32>(sizeof(FReplicationStateHeader)), 8U), Descriptor->ExternalSize);
 	UE_NET_ASSERT_EQ(40u, Descriptor->InternalSize);
 	UE_NET_ASSERT_EQ(8u, (uint32)Descriptor->ExternalAlignment);
 	UE_NET_ASSERT_EQ(8u, (uint32)Descriptor->InternalAlignment);
 	UE_NET_ASSERT_EQ(4u, (uint32)Descriptor->ChangeMaskBitCount);
-	UE_NET_ASSERT_EQ(4u, Descriptor->ChangeMasksExternalOffset);
+	UE_NET_ASSERT_EQ(static_cast<uint32>(sizeof(FReplicationStateHeader)), Descriptor->ChangeMasksExternalOffset);
 }
 
 UE_NET_TEST(FTestTypedReplicationState, ValidateState)
@@ -93,7 +93,7 @@ UE_NET_TEST(FTestTypedReplicationState, ValidateState)
 	// so test by casting as it always should be the first member
 	const UE::Net::FReplicationStateHeader& Header = UE::Net::Private::GetReplicationStateHeader(reinterpret_cast<uint8*>(&State), State.GetReplicationStateDescriptor());
 
-	UE_NET_ASSERT_EQ(FReplicationStateHeaderAccessor::GetNetHandleId(Header), 0U);
+	UE_NET_ASSERT_EQ(FReplicationStateHeaderAccessor::GetNetHandleId(Header), 0ULL);
 	UE_NET_ASSERT_FALSE(FReplicationStateHeaderAccessor::GetIsInitStateDirty(Header));
 	UE_NET_ASSERT_FALSE(FReplicationStateHeaderAccessor::GetIsStateDirty(Header));
 

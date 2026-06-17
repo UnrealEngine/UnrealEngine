@@ -381,6 +381,20 @@ void rcMarkWalkableTrianglesCos(rcContext* /*ctx*/, const rcReal walkableSlopeCo
 	}
 }
 
+//@UE BEGIN
+void rcApplyAreaToTriangles(unsigned char* areas, const int nt, const unsigned char areaId)
+{
+	if (areaId != RC_WALKABLE_AREA)
+	{
+		for (int i = 0; i < nt; ++i)
+		{
+			if (areas[i] == RC_WALKABLE_AREA)
+				areas[i] = areaId;
+		}
+	}
+}
+//@UE END
+
 /// @par
 ///
 /// Only sets the aread id's for the unwalkable triangles.  Does not alter the
@@ -436,7 +450,7 @@ int rcGetHeightFieldSpanCount(rcContext* /*ctx*/, rcHeightfield& hf)
 /// @par
 ///
 /// This is just the beginning of the process of fully building a compact heightfield.
-/// Various filters may be applied applied, then the distance field and regions built.
+/// Various filters may be applied, then the distance field and regions built.
 /// E.g: #rcBuildDistanceField and #rcBuildRegions
 ///
 /// See the #rcConfig documentation for more information on the configuration parameters.
@@ -475,7 +489,7 @@ bool rcBuildCompactHeightfield(rcContext* ctx, const int walkableHeight, const i
 	chf.cells = (rcCompactCell*)rcAlloc(sizeof(rcCompactCell)*w*h, RC_ALLOC_PERM);
 	if (!chf.cells)
 	{
-		UE_LOG(LogRecast, VeryVerbose, TEXT("rcBuildCompactHeightfield: Out of memory 'chf.cells' (%d)"), w*h);
+		UE_LOGF(LogRecast, VeryVerbose, "rcBuildCompactHeightfield: Out of memory 'chf.cells' (%d)", w*h);
 		return false;
 	}
 	memset(chf.cells, 0, sizeof(rcCompactCell)*w*h);
@@ -483,14 +497,14 @@ bool rcBuildCompactHeightfield(rcContext* ctx, const int walkableHeight, const i
 	if (!chf.spans)
 	{
 		//converted to UE_log to avoid false positives with Chaos
-		UE_LOG(LogRecast, VeryVerbose, TEXT("rcBuildCompactHeightfield: Out of memory 'chf.spans' (%d)"), spanCount);
+		UE_LOGF(LogRecast, VeryVerbose, "rcBuildCompactHeightfield: Out of memory 'chf.spans' (%d)", spanCount);
 		return false;
 	}
 	memset(chf.spans, 0, sizeof(rcCompactSpan)*spanCount);
 	chf.areas = (unsigned char*)rcAlloc(sizeof(unsigned char)*spanCount, RC_ALLOC_PERM);
 	if (!chf.areas)
 	{
-		UE_LOG(LogRecast, VeryVerbose, TEXT("rcBuildCompactHeightfield: Out of memory 'chf.areas' (%d)"), spanCount);
+		UE_LOGF(LogRecast, VeryVerbose, "rcBuildCompactHeightfield: Out of memory 'chf.areas' (%d)", spanCount);
 		return false;
 	}
 	memset(chf.areas, RC_NULL_AREA, sizeof(unsigned char)*spanCount);

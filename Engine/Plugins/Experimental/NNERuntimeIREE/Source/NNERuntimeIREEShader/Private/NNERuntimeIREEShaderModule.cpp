@@ -22,7 +22,7 @@ void FNNERuntimeIREEShaderModule::StartupModule()
 	}
 	else
 	{
-		UE_LOG(LogNNERuntimeIREEShader, Warning, TEXT("Shaders directory not added. Failed to find NNERuntimeIREE plugin"));
+		UE_LOGF(LogNNERuntimeIREEShader, Warning, "Shaders directory not added. Failed to find NNERuntimeIREE plugin");
 	}
 #endif // WITH_NNE_RUNTIME_IREE_SHADER
 }

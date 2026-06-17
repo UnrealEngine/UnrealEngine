@@ -58,28 +58,19 @@ spec:
       {{- include "common.tplvalues.render" (dict "value" .Values.initContainers "context" $) | nindent 6 }}
       {{- end }}
       {{- if .Values.prepareNvmeFilesystem.enabled }}
-      {{- $drivesCount := len .Values.prepareNvmeFilesystem.drives }}
       - name: nvme-mount
         image: ubuntu
         securityContext:
           privileged: true
-        command: ["/bin/sh"]
-      {{- if eq $drivesCount 0 }}
-      {{ fail "You have to specify at least one drivepath to prepare when enabling the prepareNvmeFilesystem" }}
-      {{- else if gt $drivesCount 1 }}
-        args:
-        - -c
-        - "apt-get update && apt-get -y install mdadm && mdadm --create --verbose /dev/md0 --level=0 --raid-devices={{ $drivesCount }} {{ join " " .Values.prepareNvmeFilesystem.drives }} && mkfs.ext4 -E nodiscard /dev/md0 && mount /dev/md0 /data-nvme || exit 0"
-      {{- else }}
-        args:
-        - -c
-        - mkfs.ext4 -E nodiscard {{ first .Values.prepareNvmeFilesystem.drives }} && mount {{ first .Values.prepareNvmeFilesystem.drives }} /data-nvme || exit 0
-      {{- end }}
-      {{- end }}
+        command: ["/bin/sh", "/init-scripts/init.sh"]
         volumeMounts:
         - mountPath: /data-nvme
           name: data
           mountPropagation: Bidirectional
+        - mountPath: /init-scripts
+          name: init-scripts
+          readOnly: true
+      {{- end }}
       {{- end }}
       containers:
       - name: {{ include "common.names.name" . }}
@@ -94,6 +85,10 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: metadata.name
+        {{- if .Values.useDotnetMonitorSidecar }}
+        - name: DOTNET_DiagnosticPorts
+          value: /tmp/dotnet-monitor.sock
+        {{- end }}
         {{- if .Values.env }}
         {{- include "common.tplvalues.render" ( dict "value" .Values.env "context" $ ) | nindent 8 }}
         {{- end }}
@@ -175,6 +170,11 @@ spec:
     {{- if .Values.useDotnetMonitorSidecar }}
       - name: sidecar
         image: mcr.microsoft.com/dotnet/monitor:8.0.5
+        securityContext:
+          # since we run cloud ddc as root we need to run dotnet monitor as root
+          runAsNonRoot: false
+          runAsUser: 0
+          runAsGroup: 0
         env:
         - name: DOTNETMONITOR_DiagnosticPort__ConnectionMode
           value: Listen
@@ -198,7 +198,7 @@ spec:
     {{- end }}
     {{- if .Values.nginx.enabled }}
       - name: nginx
-        image: nginx:1.25.4
+        image: nginx:1.29.5
         {{- if .Values.nginx.env }}
         env:
         {{- include "common.tplvalues.render" ( dict "value" .Values.nginx.env "context" $ ) | nindent 8 }}
@@ -284,6 +284,12 @@ spec:
         {{- else if .Values.persistence.volume }}
         {{- include "common.tplvalues.render" ( dict "value" .Values.persistence.volume "context" $) | nindent 8 }}
         {{- end }}
+      {{- end }}
+      {{- if .Values.prepareNvmeFilesystem.enabled }}
+      - name: init-scripts
+        configMap:
+          name: {{ $fullname }}-init
+          defaultMode: 0755
       {{- end }}
       {{- if .Values.extraVolumes }}
       {{- include "common.tplvalues.render" ( dict "value" .Values.extraVolumes "context" $) | nindent 6 }}

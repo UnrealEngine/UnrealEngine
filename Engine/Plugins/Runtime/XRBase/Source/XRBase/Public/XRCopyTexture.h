@@ -60,7 +60,3 @@ struct FXRCopyTextureOptions
 };
 
 void XRBASE_API AddXRCopyTexturePass(FRDGBuilder& GraphBuilder, FRDGEventName&& Name, FRDGTextureRef SrcTexture, FIntRect SrcRect, FRDGTextureRef DstTexture, FIntRect DstRect, const FXRCopyTextureOptions& Options);
-
-UE_DEPRECATED(5.6, "This will be removed from the public API")
-void XRBASE_API XRCopyTexture_InRenderPass(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FIntRect SrcRect,
-	FRHITexture* DstTexture, FIntRect DstRect, const FXRCopyTextureOptions& Options, uint32 ArraySlice = 0, uint32 MipLevel = 0);

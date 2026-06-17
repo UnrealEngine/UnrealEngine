@@ -315,6 +315,7 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void PostEditMove(bool bFinished) override;
 	virtual void PostEditUndo() override;
+	virtual void UnregisterAllComponents(bool bForReregister = false) override;
 	virtual void PostRegisterAllComponents() override;
 	virtual void PostActorCreated() override;
 	virtual bool ShouldImport(FStringView ActorPropString, bool IsMovingLevel) override;
@@ -335,6 +336,12 @@ public:
 
 	LANDSCAPE_API void SetLODGroupKey(uint32 InLODGroupKey);
 	LANDSCAPE_API uint32 GetLODGroupKey();
+
+	UFUNCTION(BlueprintCallable, Category = "Landscape")
+	bool GetGrassEnabled() const { return bGrassEnabled; }
+
+	UFUNCTION(BlueprintCallable, Category = "Landscape")
+	LANDSCAPE_API void SetGrassEnabled(bool bEnabled, bool bFlushGrassMaps = true);
 
 	/**
 	* Render the final heightmap in the requested top-down window as one -atlased- texture in the provided render target 2D
@@ -380,6 +387,18 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category = "Landscape|Editor", meta=(DevelopmentOnly))
 	TArray<FName> GetTargetLayerNames(bool bInIncludeVisibilityLayer = false) const;
+
+	/**
+	* @return the list of edit layers on this landscape (editor-only : returns nothing at runtime)
+	*/
+	UFUNCTION(BlueprintCallable, DisplayName = GetEditLayers, Category = "Landscape|Editor", meta = (DevelopmentOnly))
+	const TArray<ULandscapeEditLayerBase*> GetEditLayersBP() const;
+
+	/**
+	* @return the edit layer whose name matches the parameter on this landscape (editor-only : returns nothing at runtime)
+	*/
+	UFUNCTION(BlueprintCallable, DisplayName = GetEditLayer, Category = "Landscape|Editor", meta = (DevelopmentOnly))
+	const ULandscapeEditLayerBase* GetEditLayerByNameBP(const FName& InLayerName) const;
 
 	bool IsValidRenderTargetFormatHeightmap(EPixelFormat InRenderTargetFormat, bool& bOutCompressHeight);
 	bool IsValidRenderTargetFormatWeightmap(EPixelFormat InRenderTargetFormat, int32& OutNumChannels);
@@ -428,21 +447,6 @@ public:
 	LANDSCAPE_API FIntPoint ComputeComponentCounts() const;
 	LANDSCAPE_API bool IsLayerNameUnique(const FName& InName) const;
 
-	UE_DEPRECATED(5.6, "Use SetName on the ULandscapeEditLayerBase object")
-	LANDSCAPE_API void SetLayerName(int32 InLayerIndex, const FName& InName);
-	UE_DEPRECATED(5.6, "Use SetAlphaForTargetType on the ULandscapeEditLayerBase object")
-	LANDSCAPE_API void SetLayerAlpha(int32 InLayerIndex, const float InAlpha, bool bInHeightmap);
-	UE_DEPRECATED(5.6, "Use GetAlphaForTargetType on the ULandscapeEditLayerBase object")
-	LANDSCAPE_API float GetLayerAlpha(int32 InLayerIndex, bool bInHeightmap) const;
-	UE_DEPRECATED(5.6, "Unused : The edit layer class clamps the alpha already")
-	LANDSCAPE_API float GetClampedLayerAlpha(float InAlpha, bool bInHeightmap) const;
-	UE_DEPRECATED(5.6, "Use SetVisibility on the ULandscapeEditLayerBase object")
-	LANDSCAPE_API void SetLayerVisibility(int32 InLayerIndex, bool bInVisible, bool bInForIntermediateRender = false);
-	UE_DEPRECATED(5.6, "Use SetLocked on the ULandscapeEditLayerBase object")
-	LANDSCAPE_API void SetLayerLocked(int32 InLayerIndex, bool bLocked);
-	UE_DEPRECATED(5.6, "Unused: Override the GetBlendMode virtual method in ULandscapeEditLayerBase instead")
-	LANDSCAPE_API void SetLayerBlendMode(int32 InLayerIndex, ELandscapeBlendMode InBlendMode);
-
 	// FLandscapeLayer accessors : only the const version is provided because we don't want to let them be mutated freely without the landscape being aware
 	LANDSCAPE_API TArrayView<const FLandscapeLayer> GetLayersConst() const;
 	LANDSCAPE_API const FLandscapeLayer* GetLayerConst(int32 InLayerIndex) const;
@@ -469,11 +473,6 @@ public:
 	LANDSCAPE_API TArray<const ULandscapeEditLayerBase*> GetEditLayersOfTypeConst(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const;
 	LANDSCAPE_API TArray<ULandscapeEditLayerBase*> GetEditLayersOfType(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const;
 
-	UE_DEPRECATED(5.6, "Use GetLayersConst().Num()")
-	LANDSCAPE_API uint8 GetLayerCount() const;
-	UE_DEPRECATED(5.6, "Use GetLayersConst")
-	TArrayView<const FLandscapeLayer> GetLayers() const { return MakeArrayView(LandscapeEditLayers); }
-	
 	/**
 	 * Runs the given function on each edit layer, with the possibility of early exit
 	 * Most easily used with a lambda as follows:
@@ -517,10 +516,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	LANDSCAPE_API void SetSelectedEditLayerIndex(const int32 InEditLayerIndex);
 	LANDSCAPE_API const int32 GetSelectedEditLayerIndex() const;
 
-	UE_DEPRECATED(5.6, "Use ULandscapeEditLayerSplines GetWeightmapLayerAllocationBlend().Find instead")
-	LANDSCAPE_API bool IsLayerBlendSubstractive(int32 InLayerIndex, const TWeakObjectPtr<ULandscapeLayerInfoObject>& InLayerInfoObj) const;
-	UE_DEPRECATED(5.6, "Use ULandscapeEditLayerSplines AddOrUpdateWeightmapAllocationLayerBlend instead")
-	LANDSCAPE_API void SetLayerSubstractiveBlendStatus(int32 InLayerIndex, bool InStatus, const TWeakObjectPtr<ULandscapeLayerInfoObject>& InLayerInfoObj);
 	LANDSCAPE_API void ReplaceLayerSubstractiveBlendStatus(ULandscapeLayerInfoObject* InFromLayerInfo, ULandscapeLayerInfoObject* InToLayerInfo, bool bInShouldDirtyPackage);
 
 	LANDSCAPE_API int32 GetBrushLayer(const ALandscapeBlueprintBrushBase* InBrush) const;
@@ -592,7 +587,6 @@ private:
 
 	void UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonitorLandscapeEdModeChanges, bool bFlushRender);
 	bool CanUpdateLayersContent() const;
-	void MonitorShaderCompilation();
 	void MonitorLandscapeEdModeChanges();
 	
 	//~ Begin UE::Landscape::EditLayers::IEditLayerRendererProvider implementation
@@ -630,8 +624,9 @@ private:
 
 	void UpdateLayersMaterialInstances(const TArray<ULandscapeComponent*>& InLandscapeComponents);
 
-	void ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdateLayersContentContext, const TArray<ULandscapeLayerInfoObject*>& InBrushRequiredAllocations, 
-		const TMap<ULandscapeComponent*, TArray<ULandscapeLayerInfoObject*>>* InPerComponentAllocations, TSet<ULandscapeComponent*>* InRestrictTextureSharingToComponents);
+	void ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdateLayersContentContext, 
+		const TMap<ULandscapeComponent*, TArray<ULandscapeLayerInfoObject*>>& InPerComponentAllocations, 
+		const TSet<ULandscapeComponent*>& InRestrictTextureSharingToComponents);
 	void InitializeLayers();
 	
 	void UpdateWeightDirtyData(ULandscapeComponent* InLandscapeComponent, UTexture2D const* InWeightmap, FColor const* InOldData, FColor const* InNewData, uint8 InChannel);
@@ -647,6 +642,9 @@ private:
 private:
 	void MarkAllLandscapeRenderStateDirty();
 	bool RenderMergedTextureInternal(const FTransform& InRenderAreaWorldTransform, const FBox2D& InRenderAreaExtents, const TArray<FName>& InWeightmapLayerNames, UTextureRenderTarget* OutRenderTarget);
+
+	UPROPERTY(EditAnywhere, Category="Grass")
+	bool bGrassEnabled = true;
 
 public:
 
@@ -695,9 +693,6 @@ public:
 
 	UPROPERTY(Transient)
 	bool bEnableEditorLayersTick = true;
-
-	UPROPERTY(Transient, DuplicateTransient, TextExportTransient, NonPIEDuplicateTransient)
-	bool bWarnedGlobalMergeDimensionsExceeded = false;
 
 	UE_DEPRECATED(all, "This property has moved to private. Use the public accessors instead")
 	UPROPERTY()
@@ -754,8 +749,9 @@ private:
 	UPROPERTY(Transient)
 	bool bLandscapeLayersAreInitialized; 
 
+	UE_DEPRECATED(5.8, "WasCompilingShaders property is no longer used.")
 	UPROPERTY(Transient)
-	bool WasCompilingShaders;
+	bool WasCompilingShaders_DEPRECATED = false;
 
 	UPROPERTY(Transient)
 	uint32 LayerContentUpdateModes;
@@ -763,6 +759,8 @@ private:
 	UPROPERTY(Transient)
 	bool bSplineLayerUpdateRequested;
 
+	bool bWarnedGlobalMergeDimensionsExceeded = false;
+	bool bWarnedNumComponentsPerBatchExceeded = false;
 	bool bWarnedLayerMergeResolution = false;
 
 	struct FWaitingForResourcesNotificationHelper

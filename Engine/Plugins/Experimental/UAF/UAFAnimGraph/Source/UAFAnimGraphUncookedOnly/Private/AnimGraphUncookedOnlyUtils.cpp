@@ -52,7 +52,7 @@ void FAnimGraphUtils::SetupAnimGraph(const FName EntryName, URigVMController* In
 	InController->SetPinDefaultValue(EntryPointPin->GetPinPath(), EntryName.ToString(), true, bSetupUndoRedo, true, bPrintPythonCommand);
 }
 
-bool FAnimGraphUtils::RequestVMAutoRecompile(UAnimNextRigVMAssetEditorData* EditorData)
+bool FAnimGraphUtils::RequestVMAutoRecompile(UUAFRigVMAssetEditorData* EditorData)
 {
 	if (EditorData)
 	{

@@ -23,7 +23,6 @@ DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::Scatter::Constraints"), STAT_Ev
 
 namespace Chaos
 {
-	extern int32 GSingleThreadedPhysics;
 
 	namespace CVars
 	{
@@ -49,7 +48,6 @@ namespace Chaos
 		// We want a minimum number of bodies to gather on each thread. This prevents us running too many tiny tasks on a many-core machine
 		int32 GIslandGroupsMinBodiesPerWorker = 50;
 		FAutoConsoleVariableRef GCVarIslandGroupsMinBodiesPerWorker(TEXT("p.Chaos.Solver.IslandGroups.MinBodiesPerWorker"), GIslandGroupsMinBodiesPerWorker, TEXT("The minimum number of bodies we want per worker thread"));
-
 	}
 
 	namespace Private
@@ -66,7 +64,7 @@ namespace Chaos
 		{
 			// Check for use of the "-onethread" command line arg, and physics threading disabled (GetNumWorkerThreads() is not affected by these)
 			// @todo(chaos): is the number of worker threads a good indicator of how many threads we get in the solver loop? (Currently uses ParallelFor)
-			NumWorkerThreads = (FApp::ShouldUseThreadingForPerformance() && !GSingleThreadedPhysics) ? FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers) : 0;
+			NumWorkerThreads = (FApp::ShouldUseThreadingForPerformance() && !bSingleWorkerPhysics) ? FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers) : 0;
 			const int32 MaxIslandGroups = (CVars::GIslandGroupsMaxWorkers > 0) ? CVars::GIslandGroupsMaxWorkers : TNumericLimits<int32>::Max();
 			const int32 NumIslandGroups = FMath::Clamp(FMath::CeilToInt32(FReal(NumWorkerThreads) * CVars::GIslandGroupsWorkerMultiplier), 1, MaxIslandGroups);
 
@@ -80,6 +78,16 @@ namespace Chaos
 		FPBDIslandGroupManager::~FPBDIslandGroupManager()
 		{
 
+		}
+
+		int32 FPBDIslandGroupManager::GetMaxSerialConstraintBatches(const int32 ContainerId) const
+		{
+			int32 MaxBatches = 0;
+			for (int32 GroupIndex = 0; GroupIndex < NumActiveGroups; ++GroupIndex)
+			{
+				MaxBatches = FMath::Max(MaxBatches, IslandGroups[GroupIndex]->GetNumSerialConstraintBatches(ContainerId));
+			}
+			return MaxBatches;
 		}
 
 		void FPBDIslandGroupManager::AddConstraintContainer(FPBDConstraintContainer& ConstraintContainer, const int32 Priority)
@@ -124,7 +132,7 @@ namespace Chaos
 				{
 					if(bIsResimming)
 					{ 
-						UE_LOG(LogChaos, Log, TEXT("Chaos Island[%d] needs resim = %d"), IslandIndex, Island->NeedsResim());
+						UE_LOGF(LogChaos, Log, "Chaos Island[%d] needs resim = %d", IslandIndex, Island->NeedsResim());
 					}
 				}
 #endif
@@ -248,12 +256,10 @@ namespace Chaos
 			}
 		}
 
-		void FPBDIslandGroupManager::SolveGroupConstraints(int32 GroupIndex, const FReal Dt)
+		void FPBDIslandGroupManager::SolveGroupConstraintsSerial(int32 GroupIndex, const FReal Dt)
 		{
-			CSV_SCOPED_TIMING_STAT(Chaos, ApplyConstraints);
-
 			FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
-
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsAllPhases);
 			{
 				SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsPhase1);
 				CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_ApplyTotalSerialized, GroupIndex);
@@ -277,6 +283,63 @@ namespace Chaos
 			}
 		}
 
+		void FPBDIslandGroupManager::SolveGroupConstraintsParallelCalledFromTask(int32 GroupIndex, const FReal Dt)
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsAllPhases);
+
+			FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
+			const TArray<UE::Tasks::FTask>& FinalTasks = IslandGroup->ApplyConstraintsParallelTasks(Dt);
+			
+			// AddNested() will prevent the calling task from terminating until the last constraint group solver task has finished.				
+			for (const UE::Tasks::FTask& Prerequisite : FinalTasks)
+			{
+				UE::Tasks::AddNested(Prerequisite);
+			}
+		}
+
+		void FPBDIslandGroupManager::SolveGroupConstraintsParallelNotCalledFromTask(int32 GroupIndex, const FReal Dt)
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsAllPhases);
+
+			FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
+			const TArray<UE::Tasks::FTask>& FinalTasks = IslandGroup->ApplyConstraintsParallelTasks(Dt);
+
+			// Global Wait() needed if not called from within another task.
+			UE::Tasks::Wait(FinalTasks);
+		}
+
+		void FPBDIslandGroupManager::SolveGroupConstraintsCalledFromTask(int32 GroupIndex, const FReal Dt)
+		{
+			CSV_SCOPED_TIMING_STAT(Chaos, ApplyConstraints);
+
+			FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
+
+			if (IslandGroup->SolveInParallel())
+			{
+				SolveGroupConstraintsParallelCalledFromTask(GroupIndex, Dt);
+			}
+			else
+			{
+				SolveGroupConstraintsSerial(GroupIndex, Dt);
+			}
+		}
+
+		void FPBDIslandGroupManager::SolveGroupConstraintsNotCalledFromTask(int32 GroupIndex, const FReal Dt)
+		{
+			CSV_SCOPED_TIMING_STAT(Chaos, ApplyConstraints);
+
+			FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
+
+			if (IslandGroup->SolveInParallel())
+			{
+				SolveGroupConstraintsParallelNotCalledFromTask(GroupIndex, Dt);
+			}
+			else
+			{
+				SolveGroupConstraintsSerial(GroupIndex, Dt);
+			}
+		}
+
 		void FPBDIslandGroupManager::SolveSerial(const FReal Dt)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_SolveConstraints);
@@ -294,7 +357,7 @@ namespace Chaos
 					IslandGroup->GatherConstraints(Dt, 0, IslandGroup->GetNumSolverConstraints());
 				}
 
-				SolveGroupConstraints(GroupIndex, Dt);
+				SolveGroupConstraintsNotCalledFromTask(GroupIndex, Dt);
 
 				{
 					SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter);
@@ -359,7 +422,7 @@ namespace Chaos
 				{
 					FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
 
-					SolveGroupConstraints(GroupIndex, Dt);
+					SolveGroupConstraintsNotCalledFromTask(GroupIndex, Dt);
 				});
 
 			{
@@ -389,36 +452,59 @@ namespace Chaos
 			}
 		}
 
+		template<typename Lambda>
+		TArray<UE::Tasks::FTask> FPBDIslandGroupManager::DispatchBatchedTasks(
+			Lambda BatchedTask, 
+			const int32 NumTasks, 
+			const int32 NumItemsPerTask,
+			const int32 NumItems,
+			const FReal Dt,
+			const TArray<UE::Tasks::FTask>& Prereqs
+			)
+		{
+			TArray<UE::Tasks::FTask> BatchedTasks;
+			BatchedTasks.Reserve(NumTasks);
+			for (int32 BeginIndex = 0; BeginIndex < NumItems; BeginIndex += NumItemsPerTask)
+			{
+				const int32 EndIndex = FMath::Min(BeginIndex + NumItemsPerTask, NumItems);
+				BatchedTasks.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION,
+					[BatchedTask, BeginIndex, EndIndex, Dt]()
+					{
+						BatchedTask(Dt, BeginIndex, EndIndex);
+					},
+					Prereqs, LowLevelTasks::ETaskPriority::High));
+			}
+			return MoveTemp(BatchedTasks);
+		}
 
 		void FPBDIslandGroupManager::SolveParallelTasks(const FReal Dt)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_SolveConstraints);
 
-			FGraphEventArray GroupSolveEvents;
-			GroupSolveEvents.Reserve(NumActiveGroups);
+			TArray<UE::Tasks::FTask> GroupSolveTasks;
+			GroupSolveTasks.Reserve(NumActiveGroups);
 
-			// Each IslandGroup is independent of the otyher so they can all be solved in parallel.
+			// Each IslandGroup is independent of the others so they can all be solved in parallel.
 			// In addition, the Gather and Scatter work within each group is highly parallelizable.
 			//
-			// In order to utilize all workers when we have a small number of groups some are much
-			// larger than others, we allow each group to generate multiple gather/scatter tasks. 
-			// The number of tasks each group generates depends on how many constraints it has and 
-			// TargetNumConstraintsPerTask, which was calculated in BuildGroups such that we end 
+			// In order to utilize all workers when we have a small number of groups or some are much
+			// larger than others, we allow each group to generate multiple gather/scatter tasks.
+			// The number of tasks each group generates depends on how many constraints it has and
+			// TargetNumConstraintsPerTask, which was calculated in BuildGroups such that we end
 			// up with the right number of gather tasks below.
 			//
 			for (int32 GroupIndex = 0; GroupIndex < NumActiveGroups; ++GroupIndex)
 			{
 				// NOTE: This task spawns other child tasks. We must run AddConstraintsAndBodies before we know how many
 				// Gather and Scatter tasks we want to create.
-				FGraphEventRef GroupSolveEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(
-					[this, GroupIndex, Dt](ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+				UE::Tasks::FTask GroupSolveTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+					[this, GroupIndex, Dt]()
 					{
 						FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
 
-						// Add bodies and constraints to the solvers but do no real work. Cannot be further parallelized
+						// Add bodies and constraints to the solvers but do no real work. Cannot be further parallelized.
 						{
 							SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Prepare);
-
 							IslandGroup->AddConstraintsAndBodies();
 						}
 
@@ -432,112 +518,107 @@ namespace Chaos
 						const int32 NumConstraintGatherTasks = FMath::Max(1, FMath::DivideAndRoundNearest(NumConstraints, TargetNumConstraintsPerTask));
 						const int32 NumConstraintsPerTask = FMath::DivideAndRoundUp(NumConstraints, NumConstraintGatherTasks);
 
-						// Gather Bodies. Can run as wide as we like
-						FGraphEventArray GatherBodyEvents;
-						GatherBodyEvents.Reserve(NumBodyGatherTasks);
-						for (int32 BodyBeginIndex = 0; BodyBeginIndex < NumBodies; BodyBeginIndex += NumBodiesPerTask)
-						{
-							const int32 BodyEndIndex = FMath::Min(BodyBeginIndex + NumBodiesPerTask, NumBodies);
+						// Gather Bodies. Can run as wide as we like.
+						TArray<UE::Tasks::FTask> GatherBodyTasks = DispatchBatchedTasks(
+							[IslandGroup](const FReal Dt, const int32 BeginIndex, const int32 EndIndex) 
+							{
+								SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Bodies);
+								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_Gather);
+								IslandGroup->GatherBodies(Dt, BeginIndex, EndIndex);
+							}, 
+							NumBodyGatherTasks, 
+							NumBodiesPerTask, 
+							NumBodies, 
+							Dt, 
+							{ 
+								UE::Tasks::FTask() 
+							}
+						);
+						
+						// Gather Constraints after body gather is complete. Can run as wide as we like.
+						// Passing GatherBodyTasks directly as prerequisites replaces the FNullGraphTask fan-in.
+						TArray<UE::Tasks::FTask> GatherConstraintTasks = DispatchBatchedTasks(
+							[IslandGroup](const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
+							{
+								SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Constraints);
+								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_Gather);
+								IslandGroup->GatherConstraints(Dt, BeginIndex, EndIndex);
+							},
+							NumConstraintGatherTasks,
+							NumConstraintsPerTask,
+							NumConstraints,
+							Dt,
+							GatherBodyTasks
+						);
 
-							FGraphEventRef GatherBodyEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(
-								[IslandGroup, BodyBeginIndex, BodyEndIndex, Dt]()
-								{
-									CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_Gather);
-
-									IslandGroup->GatherBodies(Dt, BodyBeginIndex, BodyEndIndex);
-								}
-								, GET_STATID(STAT_Evolution_Gather_Bodies));
-
-							GatherBodyEvents.Add(GatherBodyEvent);
-						}
-
-						// Wait for Gather Bodies
-						FGraphEventRef GatherBodiesCompletionEvent = TGraphTask<FNullGraphTask>::CreateTask(&GatherBodyEvents).ConstructAndDispatchWhenReady(TStatId(), ENamedThreads::AnyThread);
-
-						// Gather Constraints after body gather is complete. Can run as wide as wek like
-						FGraphEventArray GatherConstraintEvents;
-						GatherConstraintEvents.Reserve(NumConstraintGatherTasks);
-						for (int32 ConstraintBeginIndex = 0; ConstraintBeginIndex < NumConstraints; ConstraintBeginIndex += NumConstraintsPerTask)
-						{
-							const int32 ConstraintEndIndex = FMath::Min(ConstraintBeginIndex + NumConstraintsPerTask, NumConstraints);
-
-							FGraphEventRef GatherConstraintsEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(
-								[this, IslandGroup, ConstraintBeginIndex, ConstraintEndIndex, Dt]()
-								{
-									CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_Gather);
-
-									IslandGroup->GatherConstraints(Dt, ConstraintBeginIndex, ConstraintEndIndex);
-								}
-								, GET_STATID(STAT_Evolution_Gather_Constraints)
-								, GatherBodiesCompletionEvent);
-
-							GatherConstraintEvents.Add(GatherConstraintsEvent);
-						}
-
-						// Wait for Gather Constraints
-						FGraphEventRef GatherConstraintsCompletionEvent = TGraphTask<FNullGraphTask>::CreateTask(&GatherConstraintEvents).ConstructAndDispatchWhenReady(TStatId(), ENamedThreads::AnyThread);
-
-						// Solve Constraints after gathering is complete. Single task - no further parallelization (without coloring)
-						// @todo(chaos): add coloring support
-						FGraphEventRef SolveConstraintsCompletionEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(
+						// Solve Constraints after gathering is complete. 
+						// Can be further parallelized with SolveTask if IslandGroup->SolveInParallel().
+						UE::Tasks::FTask SolveTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
 							[this, GroupIndex, Dt]()
 							{
-								SolveGroupConstraints(GroupIndex, Dt);
+								SolveGroupConstraintsCalledFromTask(GroupIndex, Dt);
+							},
+							GatherConstraintTasks, LowLevelTasks::ETaskPriority::High);
+
+						// Scatter Constraints after the solve completes.
+						TArray<UE::Tasks::FTask> ScatterConstraintTasks = DispatchBatchedTasks(
+							[IslandGroup](const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
+							{
+								SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter_Constraints);
+								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_Scatter);
+								IslandGroup->ScatterConstraints(Dt, BeginIndex, EndIndex);
+							},
+							NumConstraintGatherTasks,
+							NumConstraintsPerTask,
+							NumConstraints,
+							Dt,
+							{ 
+								SolveTask 
 							}
-							, TStatId()
-							, GatherConstraintsCompletionEvent);
+						);
 
+						// Scatter Bodies.
+						//
+						// Note: Executed after ScatterConstraints to avoid race condition given that ScatterConstraints
+						// reads FSolverBody P/Q and ScatterBodies writes to them.
+						TArray<UE::Tasks::FTask> ScatterBodyTasks = DispatchBatchedTasks(
+							[IslandGroup](const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
+							{
+								SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter_Bodies);
+								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_Scatter);
+								IslandGroup->ScatterBodies(Dt, BeginIndex, EndIndex);
+							},
+							NumBodyGatherTasks,
+							NumBodiesPerTask,
+							NumBodies,
+							Dt,
+							ScatterConstraintTasks
+						);
 
-						// Scatter constraints and bodies after the solve completes. No dependencies between any tasks at this point
-						FGraphEventArray ScatterEvents;
-						ScatterEvents.Reserve(NumBodyGatherTasks + NumConstraintGatherTasks);
-
-						// Scatter Constraints
-						for (int32 ConstraintBeginIndex = 0; ConstraintBeginIndex < NumConstraints; ConstraintBeginIndex += NumConstraintsPerTask)
+						// Add nested task dependency so that GroupSolveTask can only finish when all internally called tasks have finished.
+						if (ScatterBodyTasks.IsEmpty())
 						{
-							const int32 ConstraintEndIndex = FMath::Min(ConstraintBeginIndex + NumConstraintsPerTask, NumConstraints);
-
-							FGraphEventRef ScatterConstraintsEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(
-								[this, IslandGroup, ConstraintBeginIndex, ConstraintEndIndex, Dt]()
-								{
-									CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_Scatter);
-
-									IslandGroup->ScatterConstraints(Dt, ConstraintBeginIndex, ConstraintEndIndex);
-								}
-								, GET_STATID(STAT_Evolution_Scatter_Constraints)
-								, SolveConstraintsCompletionEvent);
-
-							ScatterEvents.Add(ScatterConstraintsEvent);
+							// NOTE: If no solver bodies present, ScatterBodyTasks will be empty, link to ScatterConstraintTasks instead.
+							for (UE::Tasks::FTask& ScatterConstraintTask : ScatterConstraintTasks)
+							{
+								UE::Tasks::AddNested(ScatterConstraintTask);
+							}
 						}
-
-						// Scatter Bodies
-						for (int32 BodyBeginIndex = 0; BodyBeginIndex < NumBodies; BodyBeginIndex += NumBodiesPerTask)
+						else
 						{
-							const int32 BodyEndIndex = FMath::Min(BodyBeginIndex + NumBodiesPerTask, NumBodies);
-
-							FGraphEventRef ScatterBodyEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(
-								[this, IslandGroup, BodyBeginIndex, BodyEndIndex, Dt]()
-								{
-									CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_Scatter);
-
-									IslandGroup->ScatterBodies(Dt, BodyBeginIndex, BodyEndIndex);
-								}
-								, GET_STATID(STAT_Evolution_Gather_Bodies)
-								, SolveConstraintsCompletionEvent);
-
-							ScatterEvents.Add(ScatterBodyEvent);
+							for (UE::Tasks::FTask& ScatterBodyTask : ScatterBodyTasks)
+							{
+								UE::Tasks::AddNested(ScatterBodyTask);
+							}
 						}
+					},
+					LowLevelTasks::ETaskPriority::High);
 
-						// Completion event
-						FGraphEventRef ScatterCompletionEvent = TGraphTask<FNullGraphTask>::CreateTask(&ScatterEvents).ConstructAndDispatchWhenReady(TStatId(), ENamedThreads::AnyThread);
-						MyCompletionGraphEvent->DontCompleteUntil(ScatterCompletionEvent);
-					});
-
-				GroupSolveEvents.Add(GroupSolveEvent);
+				GroupSolveTasks.Add(GroupSolveTask);
 			}
 
-			// Wait for all tasks to complete and help out
-			FTaskGraphInterface::Get().WaitUntilTasksComplete(GroupSolveEvents);
+			// Wait for all tasks to complete.
+			UE::Tasks::Wait(GroupSolveTasks);
 		}
 
 		void FPBDIslandGroupManager::SetIterationSettings(const FIterationSettings& InIterations)
@@ -553,7 +634,7 @@ namespace Chaos
 	#endif
 
 			// @todo(chaos): Remove SolveParallelFor when SolveParallelTasks has been thoroughly tested
-			const bool bSingleThreaded = GSingleThreadedPhysics || (IslandGroups.Num() == 1);
+			const bool bSingleThreaded = bSingleWorkerPhysics || (IslandGroups.Num() == 1);
 			const int32 ParallelMode = bSingleThreaded ? 0 : CVars::GIslandGroupsParallelMode;
 			switch (ParallelMode)
 			{

@@ -56,7 +56,7 @@ private:
 			}
 			else
 			{
-				UE_LOG(LogCookOnTheFly, Warning, TEXT("Platform transport (platform://) not supported for this platform."));
+				UE_LOGF(LogCookOnTheFly, Warning, "Platform transport (platform://) not supported for this platform.");
 
 				return nullptr;
 			}
@@ -86,13 +86,13 @@ private:
 				TUniquePtr<ICookOnTheFlyServerTransport> Transport = CreateTransportForHostAddress(Host);
 				if (Transport)
 				{
-					UE_LOG(LogCookOnTheFly, Verbose, TEXT("Created transport for %s."), *Host);
+					UE_LOGF(LogCookOnTheFly, Verbose, "Created transport for %ls.", *Host);
 					if (Transport->Initialize(*Host))
 					{
-						UE_LOG(LogCookOnTheFly, Display, TEXT("Created transport for %s."), *Host);
+						UE_LOGF(LogCookOnTheFly, Display, "Created transport for %ls.", *Host);
 						return MakeCookOnTheFlyServerConnection(MoveTemp(Transport), Host);
 					}
-					UE_LOG(LogCookOnTheFly, Verbose, TEXT("Failed to initialize %s."), *Host);
+					UE_LOGF(LogCookOnTheFly, Verbose, "Failed to initialize %ls.", *Host);
 				}
 			}
 
@@ -104,7 +104,7 @@ private:
 			FPlatformProcess::Sleep(1.0f);
 		};
 
-		UE_LOG(LogCookOnTheFly, Error, TEXT("Failed to connect to COTF server"));
+		UE_LOGF(LogCookOnTheFly, Error, "Failed to connect to COTF server");
 		return nullptr;
 	}
 

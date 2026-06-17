@@ -8,13 +8,16 @@
 #include "UbaCompressedFileHeader.h"
 #include "UbaConfig.h"
 #include "UbaCoordinatorWrapper.h"
+#include "UbaDirectoryIterator.h"
 #include "UbaFileAccessor.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaPathUtils.h"
 #include "UbaPlatform.h"
+#include "UbaProcess.h"
 #include "UbaProtocol.h"
 #include "UbaRootPaths.h"
 #include "UbaScheduler.h"
+#include "UbaStaticPatcher.h"
 #include "UbaSessionClient.h"
 #include "UbaSessionServer.h"
 #include "UbaStorageClient.h"
@@ -28,6 +31,15 @@
 #include <dbghelp.h>
 #include <io.h>
 #pragma comment (lib, "Dbghelp.lib")
+#endif
+
+#if PLATFORM_MAC
+#include <Security/Security.h>
+#include <CoreFoundation/CoreFoundation.h>
+#include <sys/sysctl.h>
+#define CS_RUNTIME        0x00010000  // hardened runtime
+#define CS_RESTRICT       0x00000800
+#define CSR_ALLOW_UNRESTRICTED_DYLD (1 << 7)
 #endif
 
 namespace uba
@@ -72,6 +84,9 @@ namespace uba
 		logger.Info(TC("   native                  Will run executable in a normal way"));
 		logger.Info(TC(""));
 		logger.Info(TC("  Options:"));
+		#if PLATFORM_MAC
+		logger.Info(TC("   -validate               Will validate binary to see if it can run dyld env needed by uba"));
+		#endif
 		logger.Info(TC("   -dir=<rootdir>          The directory used to store data. Defaults to \"%s\""), DefaultRootDir);
 		logger.Info(TC("   -port=[<host>:]<port>   The ip/name and port (default: %u) of the machine we want to help"), DefaultPort);
 		logger.Info(TC("   -log                    Log all processes detouring information to file (only works with debug builds)"));
@@ -80,9 +95,10 @@ namespace uba
 		logger.Info(TC("   -loop=<count>           Loop the commandline <count> number of times. Will exit when/if it fails"));
 		logger.Info(TC("   -workdir=<dir>          Working directory"));
 		logger.Info(TC("   -config=<file>          Config file that contains options for various systems"));
-		logger.Info(TC("   -vfs=<virtual>;<local>  Will convert virtual path to local under the hood. Can have multiple -vfs"));
-		logger.Info(TC("   -checkcas               Check so all cas entries are correct"));
-		logger.Info(TC("   -checkfiletable         Check so file table has correct cas stored"));
+		logger.Info(TC("   -vfs=<virtual>;<local>  Will convert virtual path to local under the hood. Can have multiple -vfs."));
+		logger.Info(TC("   -cross=<from>;<to>.     Will add cross architecture/platform entries. Can have multiple -cross."));
+		logger.Info(TC("   -checkcas               Check so all cas entries are correct. Combine with -deleteCas to delete bad ones"));
+		logger.Info(TC("   -checkfiletable         Check so file table has correct cas stored. if bad entries it is enough to delete 'casdb' file"));
 		logger.Info(TC("   -checkcloud             Check if we are inside cloud and output information about cloud"));
 		logger.Info(TC("   -deletecas              Deletes the casdb"));
 		logger.Info(TC("   -getcas                 Will print hash of application"));
@@ -101,6 +117,7 @@ namespace uba
 		logger.Info(TC("   -populatecache          Populate cache server if connected to one"));
 		logger.Info(TC("   -cachecommand=<cmd>     Send command to cache server. Will output result in log"));
 		logger.Info(TC("   -writecachesummary      Write cache summary file about connected cache server"));
+		logger.Info(TC("   -decompress=<file>      Decompress a compressed file in-place"));
 		logger.Info(TC(""));
 		logger.Info(TC("  CoordinatorOptions (if coordinator set):"));
 		logger.Info(TC("   -uri=<address>          Uri to coordinator"));
@@ -109,7 +126,8 @@ namespace uba
 		logger.Info(TC("   -maxcores=<number>      Max number of cores that will be asked for from coordinator"));
 		logger.Info(TC(""));
 		logger.Info(TC("  If <executable> is a .yaml-file UbaCli creates a scheduler to execute commands from the yaml file instead"));
-		
+		logger.Info(TC("  If <executable> is \"speedtest\" then a network speed test will be performed"));
+
 		logger.Info(TC(""));
 		return false;
 	}
@@ -142,12 +160,136 @@ namespace uba
 	
 	StringBuffer<> g_rootDir(DefaultRootDir);
 
+	struct DirToDelete
+	{
+		Atomic<u32> counter;
+		DirToDelete* parent = nullptr;
+		TString path;
+	};
+
+	void DeleteDir(Logger& logger, WorkManagerImpl& workManager, DirToDelete* dir, Atomic<u64>& deleteCount)
+	{
+		StringBuffer<> fullName;
+		fullName.Append(dir->path).Append(PathSeparator);
+		u32 dirLen = fullName.count;
+
+		TraverseDir(logger, dir->path, [&](const DirectoryEntry& e)
+			{
+				fullName.Resize(dirLen).Append(e.name);
+				if (IsDirectory(e.attributes))
+				{
+					++dir->counter;
+					auto child = new DirToDelete{1, dir, fullName.ToString()};
+					workManager.AddWork([&, child](const WorkContext&)
+						{
+							DeleteDir(logger, workManager, child, deleteCount);
+						}, 1, TC("D"));
+				}
+				else
+				{
+					DeleteFileW(fullName.data);
+					++deleteCount;
+					if ((deleteCount.load() % 100000) == 0)
+						logger.Info(TC("Deleted: %llu"), deleteCount.load());
+				}
+			});
+
+		for (auto it=dir;it;)
+		{
+			if (--it->counter)
+				return;
+			RemoveDirectoryW(it->path.c_str());
+			++deleteCount;
+			auto parent = it->parent;
+			delete it;
+			it = parent;
+		}
+	}
+
+#if PLATFORM_MAC
+	bool ExplainDyldEnvSupport(Logger& logger, const char* path)
+	{
+		bool ok = true;
+		struct stat st;
+		if (stat(path, &st) != 0)
+			return logger.Error("FAIL: cannot stat binary %s", path);
+
+		if (st.st_mode & (S_ISUID | S_ISGID))
+			return logger.Error("FAIL: setuid/setgid binaries never allow DYLD injection");
+
+		CFURLRef url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, (const UInt8*)path, strlen(path), true);
+		if (!url)
+			return logger.Error("FAIL: invalid path");
+
+		SecStaticCodeRef code = nullptr;
+		ok = SecStaticCodeCreateWithPath(url, kSecCSDefaultFlags, &code) == errSecSuccess;
+		CFRelease(url);
+		if (!ok)
+			return logger.Error("FAIL: cannot create SecStaticCode");
+
+		CFDictionaryRef info = nullptr;
+		ok = SecCodeCopySigningInformation(code, kSecCSSigningInformation, &info) == errSecSuccess;
+		CFRelease(code);
+		if (!ok)
+			return logger.Error("FAIL: cannot read code signature");
+
+		uint32_t flags = 0;
+		if (CFNumberRef flagsNum = (CFNumberRef)CFDictionaryGetValue(info, kSecCodeInfoFlags))
+			CFNumberGetValue(flagsNum, kCFNumberSInt32Type, &flags);
+
+		bool hardened = (flags & CS_RUNTIME) != 0;
+		bool restricted = (flags & CS_RESTRICT) != 0;
+
+		logger.Info("Hardened runtime: %s", hardened ? "YES" : "NO");
+		logger.Info("Restricted binary: %s", restricted ? "YES" : "NO");
+
+		bool disableLV = false;
+		if (CFDictionaryRef ent = (CFDictionaryRef)CFDictionaryGetValue(info, kSecCodeInfoEntitlementsDict))
+			if (CFDictionaryGetValue(ent, CFSTR("com.apple.security.cs.disable-library-validation")))
+				disableLV = true;
+
+		logger.Info("Library validation disabled: %s", disableLV ? "YES" : "NO");
+		CFRelease(info);
+
+		if (restricted)
+		{
+			logger.Error("FAIL: restricted binaries do not honor DYLD env vars");
+			ok = false;
+		}
+		if (hardened && !disableLV)
+		{
+			logger.Error("FAIL: hardened runtime with library validation blocks DYLD injection");
+			logger.Error("Re-sign binary with command line:");
+			logger.Error(" codesign --force --deep --sign - %s", path);
+			ok = false;
+		}
+#if 0 // This does not seem to ever work
+		int csr = 0; size_t csrSize = sizeof(csr);
+		if (sysctlbyname("kern.csr.active_config", &csr, &csrSize, nullptr, 0) == 0)
+		{
+			bool sipBlocksDyld = (csr & CSR_ALLOW_UNRESTRICTED_DYLD) == 0;
+			logger.Info("  SIP dyld unrestricted: %s", sipBlocksDyld ? "NO" : "YES");
+			if (sipBlocksDyld)
+				logger.Info("  NOTE: SIP may strip DYLD_* for protected system binaries");
+		}
+		else
+		{
+			logger.Info("  SIP state: unavailable (assuming enabled)");
+		}
+#endif
+		if (ok)
+			logger.Info("PASS: DYLD_* environment variables SHOULD work for this binary");
+		return ok;
+	}
+#endif
+
 	bool WrappedMain(int argc, tchar* argv[])
 	{
 		using namespace uba;
 
 		AddExceptionHandler();
 		InitMemory();
+		SetMemoryWorkingSet(DefaultMemoryWorkingSet);
 
 		u32 storageCapacityGb = DefaultCapacityGb;
 		StringBuffer<256> workDir;
@@ -171,7 +313,9 @@ namespace uba
 		bool checkCloud = false;
 		bool getCas = false;
 		bool listImports = false;
+		bool validateBinary = false;
 		bool deleteCas = false;
+		bool fastDelete = false;
 		bool enableStdOut = true;
 		bool printSummary = false;
 		bool detailedTrace = false;
@@ -181,11 +325,13 @@ namespace uba
 		bool logToFile = false;
 		bool useHackVfs = false;
 		bool useScheduler = false;
+		bool useMemsock = false;
+		bool decompressInPlace = false;
 		TString checkFileTable;
 		TString cacheFilterString;
 		TString cacheCommand;
 		TString testCompress;
-		TString testDecompress;
+		TString fileToDecompress;
 		TString testEncrypt;
 		TString testDecrypt;
 		TString addCas;
@@ -193,12 +339,16 @@ namespace uba
 		TString symbolFile;
 		u64 symbolOffset = 0;
 
-		struct VfsEntry
-		{
-			TString virtualPath;
-			TString localPath;
-		};
+		#if PLATFORM_LINUX
+		TString patchBinaryIn;
+		TString patchBinaryOut;
+		#endif
+
+		struct VfsEntry { TString virtualPath; TString localPath; };
 		Vector<VfsEntry> vfsEntries;
+
+		struct CrossEntry { TString from; TString to; };
+		Vector<CrossEntry> crossEntries;
 
 		u32 loopCount = 1;
 
@@ -217,7 +367,7 @@ namespace uba
 		TString application;
 		TString arguments;
 
-		auto parseOption = [&](const StringView& name, StringBufferBase& value)
+		auto parseOption = [&](StringView name, StringBufferBase& value)
 			{
 				if (IsWindows && name.Equals(TCV("-visualizer")))
 				{
@@ -269,9 +419,19 @@ namespace uba
 						return PrintHelp(TC("-vfs needs a value"));
 					const tchar* semi = value.First(';');
 					if (!semi)
-						return PrintHelp(TC("-vfs needs a semicolon between virtual and local path"));
+						return PrintHelp(TC("-vfs needs a semicolon between virtual and local path (And don't forget quotes around value)"));
 					u32 semiPos = u32(semi - value.data);
 					vfsEntries.push_back({StringView(value.data, semiPos).ToString(), StringView(value).Skip(semiPos + 1).ToString()});
+				}
+				else if (name.Equals(TCV("-cross")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-cross needs a value"));
+					const tchar* semi = value.First(';');
+					if (!semi)
+						return PrintHelp(TC("-cross needs a semicolon between paths (And don't forget quotes around value)"));
+					u32 semiPos = u32(semi - value.data);
+					crossEntries.push_back({StringView(value.data, semiPos).ToString(), StringView(value).Skip(semiPos + 1).ToString()});
 				}
 				else if (name.Equals(TCV("-capacity")))
 				{
@@ -358,7 +518,14 @@ namespace uba
 							return PrintHelp(TC("-testDecompress needs a value"));
 						value.Clear().Append(g_rootDir).EnsureEndsWithSlash().Append(TCV("castemp")).EnsureEndsWithSlash().Append(TCV("TestCompress.tmp"));
 					}
-					testDecompress = value.data;
+					fileToDecompress = value.data;
+				}
+				else if (name.Equals(TCV("-decompress")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-decompress needs a filename"));
+					fileToDecompress = value.data;
+					decompressInPlace = true;
 				}
 				else if (name.Equals(TCV("-testencrypt")))
 				{
@@ -389,6 +556,20 @@ namespace uba
 					symbolOffset = strtol(plus+1, &endPtr, 0);
 					#endif
 				}
+				#if PLATFORM_LINUX
+				else if (name.Equals(TCV("-patchbinary")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-patchbinary needs a path"));
+					patchBinaryIn = value.data;
+				}
+				else if (name.Equals(TCV("-out")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-out needs a path"));
+					patchBinaryOut = value.data;
+				}
+				#endif
 				else if (name.Equals(TCV("-deletecas")))
 				{
 					deleteCas = true;
@@ -404,6 +585,12 @@ namespace uba
 				else if (name.Equals(TCV("-listimports")))
 				{
 					listImports = true;
+					commandType = CommandType_None;
+				}
+				else if (name.Equals(TCV("-validate")))
+				{
+					validateBinary = true;
+					commandType = CommandType_None;
 				}
 				else if (name.Equals(TCV("-summary")))
 				{
@@ -420,6 +607,10 @@ namespace uba
 				else if (name.Equals(TCV("-hackvfs")))
 				{
 					useHackVfs = true;
+				}
+				else if (name.Equals(TCV("-memsock")))
+				{
+					useMemsock = true;
 				}
 				else if (name.Equals(TCV("-cache")))
 				{
@@ -462,22 +653,30 @@ namespace uba
 					if ((g_rootDir.count = GetFullPathNameW(value.Replace('/', PathSeparator).data, g_rootDir.capacity, g_rootDir.data, nullptr)) == 0)
 						return PrintHelp(StringBuffer<>().Appendf(TC("-dir has invalid path %s"), g_rootDir.data).data);
 				}
+				else if (name.Equals(TCV("-delete")))
+				{
+					fastDelete = true;
+				}
 				else if (name.Equals(TCV("-?")))
 				{
 					return PrintHelp(TC(""));
 				}
-				else
+				else if (name[0] == '-' || commandType != CommandType_None)
 				{
 					StringBuffer<> msg;
 					msg.Appendf(TC("Unknown argument '%s'"), name.data);
 					return PrintHelp(msg.data);
+				}
+				else if (commandType == CommandType_None)
+				{
+					application = name.data;
 				}
 				return true;
 			};
 
 		auto parseArg = [&](const tchar* arg)
 		{
-			StringBuffer<> name;
+			StringBuffer<1024> name;
 			StringBuffer<32*1024> value;
 
 			if (const tchar* equals = TStrchr(arg,'='))
@@ -500,11 +699,12 @@ namespace uba
 				{
 					argTemp = arg;
 					size_t index = 0;
-					while (true) {
-							index = argTemp.find('\"', index);
-							if (index == std::string::npos) break;
-							argTemp.replace(index, 1, TC("\\\""));
-							index += 2;
+					while (true)
+					{
+						index = argTemp.find('\"', index);
+						if (index == std::string::npos) break;
+						argTemp.replace(index, 1, TC("\\\""));
+						index += 2;
 					}
 					arg = argTemp.c_str();
 					arguments += TC("\"");
@@ -587,24 +787,21 @@ namespace uba
 
 		Config config;
 		if (!configFile.empty())
-			config.LoadFromFile(logger, configFile.c_str());
+			if (!config.LoadFromFile(logger, configFile.c_str()))
+				logger.Warning(TC(" Failed to read config file %s"), configFile.c_str());
 
 		if constexpr (!IsArmBinary)
 			if (IsRunningArm())
 				logger.Warning(TC("  Running x64 binary on arm64 system. Use arm binaries instead"));
 
 		bool exit = false;
-		if (deleteCas)
+
+		if (fastDelete)
 		{
 			WorkManagerImpl workManager(maxProcessCount, TC("UbaWrk/DelCas"));
-			StorageImpl(StorageCreateInfo(g_rootDir.data, logWriter, workManager)).DeleteAllCas();
-			for (u32 i=0; i!=agentCount; ++i)
-			{
-				StringBuffer<> clientRootDir;
-				clientRootDir.Append(g_rootDir).Append("Agent").AppendValue(i);
-				StorageImpl(StorageCreateInfo(clientRootDir.data, logWriter, workManager)).DeleteAllCas();
-			}
-			exit = true;
+			Atomic<u64> deleteCount = 0;
+			DeleteDir(logger, workManager, new DirToDelete{1, nullptr, g_rootDir.ToString()}, deleteCount);
+			return true;
 		}
 
 		if (!addCas.empty())
@@ -627,8 +824,30 @@ namespace uba
 			storageInfo.casCapacityBytes = 0;
 			storageInfo.storeCompressed = storeCompressed;
 			StorageImpl storage(storageInfo);
-			if (!storage.CheckCasContent())
+			Vector<TString> badFiles;
+			if (!storage.CheckCasContent(&badFiles))
 				return false;
+
+			if (deleteCas)
+			{
+				for (auto& badFile : badFiles)
+					DeleteFileW(badFile.c_str());
+				deleteCas = false;
+			}
+
+			exit = true;
+		}
+
+		if (deleteCas)
+		{
+			WorkManagerImpl workManager(maxProcessCount, TC("UbaWrk/DelCas"));
+			StorageImpl(StorageCreateInfo(g_rootDir.data, logWriter, workManager)).DeleteAllCas();
+			for (u32 i=0; i!=agentCount; ++i)
+			{
+				StringBuffer<> clientRootDir;
+				clientRootDir.Append(g_rootDir).Append("Agent").AppendValue(i);
+				StorageImpl(StorageCreateInfo(clientRootDir.data, logWriter, workManager)).DeleteAllCas();
+			}
 			exit = true;
 		}
 
@@ -678,9 +897,9 @@ namespace uba
 						{
 							Storage::RetrieveResult res;
 							storageServer.EnsureCasFile(casKey, TC("Dummy"));
-							if (!client.storageClient->RetrieveCasFile(res, AsCompressed(casKey, false), TC("")))
+							if (!client.storageClient->RetrieveCasFile(res, AsCompressed(casKey, false), {}, TC("")))
 								success = false;
-							if (!client.storageClient->RetrieveCasFile(res, casKey, TC("")))
+							if (!client.storageClient->RetrieveCasFile(res, casKey, {}, TC("")))
 								success = false;
 
 							#if 0
@@ -745,24 +964,24 @@ namespace uba
 			dest.Append(storage.GetTempPath()).Append(TCV("TestCompress.tmp"));
 			if (!storage.WriteCompressedFile(res, TC("MemoryMap"), InvalidFileHandle, mem, fileSize, dest.data, &header, sizeof(header), 0))
 				return false;
-			if (testDecompress.empty())
-				return true;
 			logger.Info(TC("Compressing %s successful (Written to %s)"), testCompress.c_str(), dest.data);
+			if (fileToDecompress.empty())
+				return true;
 			exit = true;
 		}
 
-		if (!testDecompress.empty())
+		if (!fileToDecompress.empty())
 		{
 			WorkManagerImpl workManager(maxProcessCount, TC("UbaWrk/TstDecm"));
 
-			FileAccessor fa(logger, testDecompress.c_str());
-			if (!fa.OpenMemoryRead())
-				return logger.Error(TC("Failed to open file %s"), testDecompress.c_str());
-			u64 fileSize = fa.GetSize();
-			u8* mem = fa.GetData();
+			FileAccessor faSource(logger, fileToDecompress.c_str());
+			if (!faSource.OpenMemoryRead())
+				return logger.Error(TC("Failed to open file %s"), fileToDecompress.c_str());
+			u64 fileSize = faSource.GetSize();
+			u8* mem = faSource.GetData();
 
 			if (fileSize < 16)
-				return logger.Error(TC("File %s is too small to be compressed. Requires at least 16 bytes"), testDecompress.c_str());
+				return logger.Error(TC("File %s is too small to be compressed. Requires at least 16 bytes"), fileToDecompress.c_str());
 
 			StorageCreateInfo storageInfo(g_rootDir.data, logWriter, workManager);
 			storageInfo.casCapacityBytes = 0;
@@ -774,10 +993,19 @@ namespace uba
 			auto& h = *(CompressedFileHeader*)mem;
 			if (h.IsValid())
 				reader.Skip(sizeof(CompressedFileHeader));
+			else if (decompressInPlace)
+			{
+				logger.Info(TC("File %s has no uba header. Assumed not compressed (use -testCompress to ignore header check)"), fileToDecompress.c_str());
+				return true;
+			}
+
 			u64 decompressedSize = reader.ReadU64();
 
 			if (testCompressOriginalSize && decompressedSize != testCompressOriginalSize)
-				return logger.Error(TC("Compressed file %s has wrong decompressed size. (Is it compressed?)"), testDecompress.c_str());
+				return logger.Error(TC("Compressed file %s has wrong decompressed size. (Is it compressed?)"), fileToDecompress.c_str());
+
+			if (decompressedSize > InvalidValue)
+				return logger.Error(TC("Decompressed size of file %s is way too big (%s). (Is it compressed?)"), fileToDecompress.c_str(), BytesToText(decompressedSize).str);
 
 			StringBuffer<> dest;
 			dest.Append(storage.GetTempPath()).Append(TCV("TestDecompress.tmp"));
@@ -790,25 +1018,41 @@ namespace uba
 			void* decoderMem = malloc(decoredMemSize);
 			auto mg = MakeGuard([decoderMem]() { free(decoderMem); });
 
+			u64 decompressedLeft = decompressedSize;
 			u32 blockCounter = 0;
 			while (reader.GetLeft())
 			{
 				u32 compressedBlockSize = reader.ReadU32();
 				u32 decompressedBlockSize = reader.ReadU32();
 
-				logger.Info(TC("Decompressing block %u. %u bytes to %u bytes"), blockCounter++, compressedBlockSize, decompressedBlockSize);
+				if (decompressedLeft < decompressedBlockSize)
+					return logger.Error(TC("File %s is corrupt. Destination size is %llu but block %u overflows (%llu)"), fileToDecompress.c_str(), decompressedSize, blockCounter, decompressedBlockSize);
+
+				logger.Info(TC("Decompressing block %u. %u bytes to %u bytes"), blockCounter, compressedBlockSize, decompressedBlockSize);
 
 				OO_SINTa decompLen = OodleLZ_Decompress(reader.GetPositionData(), (OO_SINTa)compressedBlockSize, destMem, (OO_SINTa)decompressedBlockSize, OodleLZ_FuzzSafe_Yes, OodleLZ_CheckCRC_No, OodleLZ_Verbosity_None, NULL, 0, NULL, NULL, decoderMem, decoredMemSize);
 				if (decompLen != decompressedBlockSize)
-					return logger.Error(TC("Failed to decompress %s (CompressedSize: %llu DecompressedSize: %llu ReadPos: %llu CompressedBlock: %u DecompressedBlock: %u)"), testDecompress.c_str(), fileSize, decompressedSize, reader.GetPosition(), compressedBlockSize, decompressedBlockSize);
+					return logger.Error(TC("Failed to decompress %s (CompressedSize: %llu DecompressedSize: %llu ReadPos: %llu CompressedBlock: %u DecompressedBlock: %u)"), fileToDecompress.c_str(), fileSize, decompressedSize, reader.GetPosition(), compressedBlockSize, decompressedBlockSize);
+				decompressedLeft -= decompressedBlockSize;
 				destMem += decompressedBlockSize;
 				reader.Skip(compressedBlockSize);
+				blockCounter++;
 			}
 
 			if (!faDest.Close())
 				return false;
 
-			logger.Info(TC("Decompressing %s successful (Written to %s)"), testDecompress.c_str(), dest.data);
+			faSource.Close();
+			
+			if (decompressInPlace)
+			{
+				if (!CopyFileW(dest.data, fileToDecompress.c_str(), false))
+					return logger.Error(TC("Failed to copy %s to %s"), dest.data, fileToDecompress.c_str());
+				DeleteFileW(dest.data);
+				logger.Info(TC("Decompressing %s successful"), fileToDecompress.c_str());
+			}
+			else
+				logger.Info(TC("Decompressing %s successful (Written to %s)"), fileToDecompress.c_str(), dest.data);
 			exit = true;
 		}
 
@@ -883,7 +1127,7 @@ namespace uba
 		if (!symbolFile.empty())
 		{
 			FileInformation info;
-			GetFileInformation(info, logger, symbolFile.c_str());
+			GetFileInformation(info, logger, symbolFile);
 			u64 fakeStartAddress = 0x800000;
 
 			StackBinaryWriter<128> writer;
@@ -917,12 +1161,37 @@ namespace uba
 		if (exit)
 			return true;
 
+		// -patchbinary runs in utility mode (no command type required): takes a
+		// statically-linked ELF and produces a detour-patched copy suitable for
+		// running inside UBA.
+		#if PLATFORM_LINUX
+		if (!patchBinaryIn.empty())
+		{
+			if (patchBinaryOut.empty())
+				return logger.Error(TC("-patchbinary requires -out=<output path>"));
+
+			StringBuffer<> stubPath;
+			GetDirectoryOfCurrentModule(logger, stubPath);
+			stubPath.EnsureEndsWithSlash().Append(TCV("UbaStaticStub.bin"));
+
+			FileAccessor fa(logger, patchBinaryIn.c_str());
+			if (!fa.OpenMemoryRead(0, false))
+				return logger.Error(TC("Failed to open file %s (%s)"), patchBinaryIn.c_str(), LastErrorToText().data);
+			return PatchStaticBinary(logger, patchBinaryIn, fa.GetData(), fa.GetSize(), patchBinaryOut, stubPath);
+		}
+		#endif
+
 		if (commandType == CommandType_NotSet)
 		{
 			const tchar* errorMsg = argc == 1 ? TC("") : TC("\nERROR: First argument must be command type. Options are 'local,remote or native'");
 			StringBuffer<> msg;
 			return PrintHelp(errorMsg);
 		}
+
+		bool isSpeedTest = StringView(application).Equals(TCV("speedTest"));
+		if (isSpeedTest)
+			if (commandType != CommandType_Agent && commandType != CommandType_Remote)
+				return logger.Error(TC("Speedtest does can only run in \"remote\" or \"agent\" mode"));
 
 		StringBuffer<512> currentDir;
 		GetCurrentDirectoryW(currentDir);
@@ -932,10 +1201,12 @@ namespace uba
 			if (application.empty())
 				return PrintHelp(TC("No executable provided"));
 
-			if (!IsAbsolutePath(application.c_str()))
+			if (!IsAbsolutePath(application.c_str()) && !isSpeedTest)
 			{
+				StringBuffer<> ubaCliPath;
+				GetDirectoryOfCurrentModule(logger, ubaCliPath);
 				StringBuffer<> fullApplicationName;
-				if (!SearchPathForFile(logger, fullApplicationName, application.c_str(), currentDir, {}))
+				if (!SearchPathForFile(logger, fullApplicationName, application, currentDir, ubaCliPath))
 					return logger.Error(TC("Failed to find full path to %s"), application.c_str());
 				application = fullApplicationName.data;
 			}
@@ -966,12 +1237,17 @@ namespace uba
 				{
 					u32 offset = *(u32*)(data + 0x3c);
 					u32* signaturePos = (u32*)(data + offset);
-					is64Bit = *signaturePos == 0x00004550;
-					if (is64Bit)
+					
+					bool isPEImage = *signaturePos == 0x00004550;
+					if (isPEImage)
 					{
 						u16 machine = *(u16*)(signaturePos + 1);
 						isX64 = machine == 0x8664;
 						isArm64 = machine == 0xaa64;
+
+						u16 magic = *(u16*)(data + offset + 0x18);
+						is64Bit = (magic == 0x20B);
+
 						if (fileSize > offset + 0x18 + 0x70 + 4)
 							isDotnet = *(u32*)(data + offset + 0x18 + 0x70);
 					}
@@ -985,35 +1261,45 @@ namespace uba
 					logger.Info(TC("  CasKey (uncompressed): %s"), CasKeyString(uncompressedKey).str);
 				return true;
 			}
+		}
 
-			if (listImports)
+		if (listImports)
+		{
+			StringBuffer<> error;
+			bool printImports = true;
+			BinaryInfo info;
+			if (!ParseBinary(application, StringView(application).GetPath(), info, [&](const tchar* import, bool isKnown, const tchar* const* loaderPaths)
 			{
-				StringBuffer<> error;
-				bool printImports = true;
-				BinaryInfo info;
-				if (!ParseBinary(application, StringView(application).GetPath(), info, [&](const tchar* import, bool isKnown, const char* const* loaderPaths)
+				if (printImports)
 				{
-					if (printImports)
+					if (loaderPaths && *loaderPaths)
 					{
-						if (loaderPaths && *loaderPaths)
-						{
-							logger.Info(TC("LoaderPaths:"));
-							for (auto it=loaderPaths;*it; ++it)
-								if (**it)
-									logger.Info(TC("  %s"), *it);
-						}
-						printImports = false;
-						logger.Info(TC("Imports:"));
+						logger.Info(TC("LoaderPaths:"));
+						for (auto it=loaderPaths;*it; ++it)
+							if (**it)
+								logger.Info(TC("  %s"), *it);
 					}
-					logger.Info(TC("  %s"), import);
+					printImports = false;
+					logger.Info(TC("Imports:"));
+				}
+				logger.Info(TC("  %s"), import);
 
-				}, error))
-					return logger.Error(TC("%s"), error.data);
-				#if PLATFORM_MAC
+			}, error) || error.count)
+				return logger.Error(TC("%s"), error.data);
+			return true;
+		}
+
+		if (validateBinary)
+		{
+			#if PLATFORM_MAC
+			BinaryInfo info;
+			StringBuffer<> error;
+			if (ParseBinary(application, StringView(application).GetPath(), info, [&](const tchar* import, bool isKnown, const tchar* const* loaderPaths) {}, error))
 				logger.Info(TC("MinOsVersion: %u.%u.%u"), (info.minVersion >> 16) & 0xffff, (info.minVersion >> 8) & 0xff, info.minVersion & 0xff);
-				#endif
-				return true;
-			}
+			return ExplainDyldEnvSupport(logger, application.c_str());
+			#else
+			return true;
+			#endif
 		}
 
 		const tchar* dbgStr = TC("");
@@ -1048,154 +1334,215 @@ namespace uba
 		signal(SIGTERM, ConsoleHandler);
 		#endif
 
-		NetworkBackendTcp networkBackend(logWriter);
-		NetworkServerCreateInfo nsci(logWriter);
-		nsci.Apply(config);
+		NetworkBackendTcpCreateInfo nbtci(logWriter);
+		NetworkBackendTcp networkBackendTcp(nbtci);
+		NetworkBackendMemory networkBackendMemory(logWriter);
 
-		//nsci.workerCount = 4;
-		bool ctorSuccess = true;
-		NetworkServer& networkServer = *new NetworkServer(ctorSuccess, nsci);
-		auto destroyServer = MakeGuard([&]() { delete &networkServer; });
-		if (!ctorSuccess)
-			return false;
+		NetworkBackend& networkBackend = useMemsock ? (NetworkBackend&)networkBackendMemory : (NetworkBackend&)networkBackendTcp;
 
-		if (useCrypto)
-		{
-			networkServer.RegisterCryptoKey(crypto128Data);
-			logger.Info(TC("Using crypto key %s for connections"), crypto.c_str());
-		}
-
+		RootsHandle rootsHandle = 0;
+		CacheClient* cacheClient = nullptr;
+		Function<bool(Scheduler*)> createCoordinator;
+		Function<void()> destroyCoordinator;
 
 		bool isRemote = commandType == CommandType_Remote || commandType == CommandType_Agent;
 
-		if (StringView(application).EndsWith(TCV(".yaml")))
-			useScheduler = true;
-
-		StorageServerCreateInfo storageInfo(networkServer, g_rootDir.data, logWriter);
-		storageInfo.casCapacityBytes = storageCapacity;
-		storageInfo.storeCompressed = storeCompressed;
-		storageInfo.Apply(config);
-		StorageServer& storageServer = *new StorageServer(storageInfo);
-		auto destroyStorage = MakeGuard([&]() { delete &storageServer; });
-
-		SessionServerCreateInfo info(storageServer, networkServer, logWriter);
-		info.useUniqueId = useUniqueId || useScheduler;
-		info.traceEnabled = cacheCommand.empty() || writeCacheSummary;
-		info.detailedTrace = detailedTrace;
-		info.traceChildProcesses = traceChildProcesses;
-		info.launchVisualizer = launchVisualizer;
-		info.allowCustomAllocator = !disableCustomAllocator;
-		//info.shouldWriteToDisk = shouldWriteToDisk;
-		info.rootDir = g_rootDir.data;
-		//info.traceName.Append(TCV("TESTTRACE"));
-		//info.storeIntermediateFilesCompressed = false;
-		info.readIntermediateFilesCompressed = true;
-		//info.extractObjFilesSymbols = true;
-		#if UBA_DEBUG_LOG_ENABLED
-		info.remoteLogEnabled = true;
-		#endif
-		//info.remoteTraceEnabled = true;
-
-		info.deleteSessionsOlderThanSeconds = info.useUniqueId ? 0 : 1;
-		info.Apply(config);
-
-		SessionServer& sessionServer = *new SessionServer(info);
-		auto destroySession = MakeGuard([&]()
-			{
-				#if !UBA_DEBUG
-				if (info.useUniqueId)
-					DeleteAllFiles(logger, sessionServer.GetSessionDir());
-				#endif
-				delete &sessionServer;
-			});
-
-		CacheClient* cacheClient = nullptr;
-		auto ccg = MakeGuard([&]() { if (!cacheClient) return; auto& nc = cacheClient->GetClient(); nc.Disconnect(); delete cacheClient; delete &nc; });
-
-		auto CreateCacheClient = [&]()
-			{
-				NetworkClientCreateInfo nci(logWriter);
-				if (!crypto.empty())
-					nci.cryptoKey128 = crypto128Data;
-				auto nc = new NetworkClient(ctorSuccess, nci);
-				cacheClient = new CacheClient({logWriter, storageServer, *nc, sessionServer});
-			};
-
-		if (cacheHost.count)
+		auto RunSession = [&](const Function<bool(SessionServer& sessionServer)>& func)
 		{
-			CreateCacheClient();
-			if (!cacheClient->GetClient().Connect(networkBackend, cacheHost.data, cachePort))
-				return logger.Error(TC("Failed to connect to cache server"));
+			NetworkServerCreateInfo nsci(logWriter);
+			nsci.useThreadedSend = true;
+			nsci.Apply(config);
 
-			if (!storageServer.LoadCasTable(true))
+			//nsci.workerCount = 4;
+			bool ctorSuccess = true;
+			NetworkServer& networkServer = *new NetworkServer(ctorSuccess, nsci);
+			auto destroyServer = MakeGuard([&]() { delete &networkServer; });
+			if (!ctorSuccess)
 				return false;
 
-			if (!cacheCommand.empty())
+			if (useCrypto)
 			{
-				LoggerWithWriter consoleLogger(g_consoleLogWriter);
-				const tchar* additionalInfo = nullptr;
-				return cacheClient->ExecuteCommand(consoleLogger, cacheCommand.data(), nullptr, additionalInfo);
+				networkServer.RegisterCryptoKey(crypto128Data);
+				logger.Info(TC("Using crypto key %s for connections"), crypto.c_str());
 			}
 
-			if (writeCacheSummary)
+			if (StringView(application).EndsWith(TCV(".yaml")))
+				useScheduler = true;
+
+			StorageServerCreateInfo storageInfo(networkServer, g_rootDir.data, logWriter);
+			storageInfo.casCapacityBytes = storageCapacity;
+			storageInfo.storeCompressed = storeCompressed;
+			storageInfo.Apply(config);
+			StorageServer& storageServer = *new StorageServer(storageInfo);
+			auto destroyStorage = MakeGuard([&]() { delete &storageServer; });
+
+			SessionServerCreateInfo info(storageServer, networkServer, logWriter);
+			info.useUniqueId = useUniqueId || useScheduler;
+			info.traceEnabled = cacheCommand.empty() || writeCacheSummary;
+			info.detailedTrace = detailedTrace;
+			info.traceChildProcesses = traceChildProcesses;
+			info.launchVisualizer = launchVisualizer;
+			info.allowCustomAllocator = !disableCustomAllocator;
+			//info.shouldWriteToDisk = shouldWriteToDisk;
+			info.rootDir = g_rootDir.data;
+			//info.traceName.Append(TCV("TESTTRACE"));
+			//info.storeIntermediateFilesCompressed = false;
+			info.readIntermediateFilesCompressed = true;
+			//info.treatTempDirAsEmpty = false;
+			//info.extractObjFilesSymbols = true;
+			info.writeFilesBottleneck = 24;
+			info.writeFilesFileMapMaxMb = 1;
+
+			#if UBA_DEBUG_LOG_ENABLED
+			info.remoteLogEnabled = true;
+			#endif
+			//info.remoteTraceEnabled = true;
+
+			info.deleteSessionsOlderThanSeconds = info.useUniqueId ? 0 : 1;
+			info.Apply(config);
+
+			SessionServer& sessionServer = *new SessionServer(info);
+			auto destroySession = MakeGuard([&]()
+				{
+					#if !UBA_DEBUG
+					if (info.useUniqueId)
+						DeleteAllFiles(logger, sessionServer.GetSessionDir());
+					#endif
+					delete &sessionServer;
+				});
+
+			cacheClient = nullptr;
+			auto ccg = MakeGuard([&]() { if (!cacheClient) return; auto& nc = cacheClient->GetClient(); nc.Disconnect(); delete cacheClient; delete &nc; });
+
+			auto CreateCacheClient = [&]()
+				{
+					NetworkClientCreateInfo nci(logWriter);
+					if (!crypto.empty())
+						nci.cryptoKey128 = crypto128Data;
+					auto nc = new NetworkClient(ctorSuccess, nci);
+					cacheClient = new CacheClient({logWriter, storageServer, *nc, sessionServer});
+				};
+
+			if (cacheHost.count)
 			{
-				StringBuffer<> tempFile(sessionServer.GetTempPath());
-				Guid guid;
-				CreateGuid(guid);
-				tempFile.Append(GuidToString(guid).str).Append(TCV(".txt"));
-				if (!cacheClient->ExecuteCommand(logger, TC("content"), tempFile.data, cacheFilterString.data()))
-					return false;
-				logger.Info(TC("Cache status summary written to %s"), tempFile.data);
+				CreateCacheClient();
+				if (!cacheClient->GetClient().Connect(networkBackend, cacheHost.data, cachePort))
+					return logger.Error(TC("Failed to connect to cache server"));
 
-				#if PLATFORM_WINDOWS
-				ShellExecuteW(NULL, L"open", tempFile.data, NULL, NULL, SW_SHOW);
-				#endif
-				return true;
-			}
-		}
-
-		// Remove empty spaces and line feeds etc at the end.. just to solve annoying copy paste command lines and accidentally getting line feed
-		while (!arguments.empty())
-		{
-			tchar lastChar = arguments[arguments.size()-1];
-			if (lastChar != '\n' && lastChar != '\r' && lastChar != '\t' && lastChar != ' ')
-				break;
-			arguments.resize(arguments.size() - 1);
-		}
-
-		// Vfs testing
-		RootsHandle rootsHandle = 0;
-
-		if (!vfsEntries.empty())
-		{
-			StackBinaryWriter<8*1024> writer;
-			for (VfsEntry& entry : vfsEntries)
-			{
-				writer.WriteByte(0);
-				writer.WriteString(entry.virtualPath);
-				writer.WriteString(entry.localPath);
-			}
-			rootsHandle = sessionServer.RegisterRoots(writer.GetData(), writer.GetPosition());
-			sessionServer.DevirtualizeString(application, rootsHandle, true);
-		}
-
-
-
-		if (isRemote || useScheduler)
-		{
-			if (!storageServer.m_casTableLoaded)
 				if (!storageServer.LoadCasTable(true))
 					return false;
-			if (!networkServer.StartListen(networkBackend, port, listenIp.data))
-				return false;
-		}
-		auto stopServer = MakeGuard([&]() { networkServer.DisconnectClients(); });
 
-		auto stopListen = MakeGuard([&]() { networkBackend.StopListen(); });
+				if (!cacheCommand.empty())
+				{
+					LoggerWithWriter consoleLogger(g_consoleLogWriter);
+					const tchar* additionalInfo = nullptr;
+					return cacheClient->ExecuteCommand(consoleLogger, cacheCommand.data(), nullptr, additionalInfo);
+				}
 
-		auto RunLocal = [&](const TString& app, const TString& arg, bool enableDetour)
+				if (writeCacheSummary)
+				{
+					StringBuffer<> tempFile(sessionServer.GetTempPath());
+					Guid guid;
+					CreateGuid(guid);
+					tempFile.Append(GuidToString(guid).str).Append(TCV(".txt"));
+					if (!cacheClient->ExecuteCommand(logger, TC("content"), tempFile.data, cacheFilterString.data()))
+						return false;
+					logger.Info(TC("Cache status summary written to %s"), tempFile.data);
+
+					#if PLATFORM_WINDOWS
+					ShellExecuteW(NULL, L"open", tempFile.data, NULL, NULL, SW_SHOW);
+					#endif
+					return true;
+				}
+			}
+
+			// Remove empty spaces and line feeds etc at the end.. just to solve annoying copy paste command lines and accidentally getting line feed
+			while (!arguments.empty())
+			{
+				tchar lastChar = arguments[arguments.size()-1];
+				if (lastChar != '\n' && lastChar != '\r' && lastChar != '\t' && lastChar != ' ')
+					break;
+				arguments.resize(arguments.size() - 1);
+			}
+
+			// Vfs testing
+			rootsHandle = 0;
+
+			if (!vfsEntries.empty())
+			{
+				StackBinaryWriter<8*1024> writer;
+				for (VfsEntry& entry : vfsEntries)
+				{
+					writer.WriteByte(0);
+					writer.WriteString(entry.virtualPath);
+					writer.WriteString(entry.localPath);
+				}
+				rootsHandle = sessionServer.RegisterRoots(writer.GetData(), writer.GetPosition());
+				sessionServer.DevirtualizeString(application, rootsHandle, true);
+			}
+
+			for (CrossEntry& entry : crossEntries)
+				if (!sessionServer.RegisterCrossArchitectureMapping(entry.from.c_str(), entry.to.c_str()))
+					return false;
+
+			if (isRemote || useScheduler)
+			{
+				if (!storageServer.m_casTableLoaded)
+					if (!storageServer.LoadCasTable(true))
+						return false;
+				if (!networkServer.StartListen(networkBackend, port, listenIp.data))
+					return false;
+			}
+
+			CoordinatorWrapper coordinator;
+			auto cg = MakeGuard([&]() { coordinator.Destroy(); });
+
+			createCoordinator = [&](Scheduler* scheduler)
+				{
+					if (coordinatorName.empty())
+						return true;
+					StringBuffer<512> coordinatorWorkDir(g_rootDir);
+					coordinatorWorkDir.EnsureEndsWithSlash().Append(coordinatorName);
+					StringBuffer<512> binariesDir;
+					if (!GetDirectoryOfCurrentModule(logger, binariesDir))
+						return false;
+
+					CoordinatorCreateInfo cinfo;
+					cinfo.workDir = coordinatorWorkDir.data;
+					cinfo.binariesDir = binariesDir.data;
+
+					cinfo.logging = false;
+					if (!coordinator.Create(logger, coordinatorName.c_str(), cinfo, networkBackend, networkServer, sessionServer.GetTrace()))
+						return false;
+					coordinator.SetScheduler(scheduler);
+					coordinator.RequestHelpers(1);
+					return true;
+				};
+			destroyCoordinator = [&]() { coordinator.Destroy(); };
+
+			auto stopServer = MakeGuard([&]() { networkServer.DisconnectClients(); });
+			auto stopListen = MakeGuard([&]() { networkBackend.StopListen(); });
+
+			bool res = func(sessionServer);
+
+			logger.BeginScope();
+			if (printSummary)
+			{
+				sessionServer.PrintSummary(logger);
+				storageServer.PrintSummary(logger);
+				networkServer.PrintSummary(logger);
+				KernelStats::GetGlobal().Print(logger, true);
+				PrintContentionSummary(logger);
+			}
+			logger.EndScope();
+
+			return res;
+		};
+
+		auto RunLocal = [&](SessionServer& sessionServer, const TString& app, const TString& arg, bool enableDetour)
 		{
 			u64 start = GetTime();
+
 			ProcessStartInfo pinfo;
 			pinfo.description = app.c_str();
 			pinfo.application = app.c_str();
@@ -1240,8 +1587,10 @@ namespace uba
 			return true;
 		};
 
-		auto RunRemote = [&](const TString& app, const TString& arg)
+		auto RunRemote = [&](SessionServer& sessionServer, const TString& app, const TString& arg)
 		{
+			bool allowCross = true;
+
 			u64 start = GetTime();
 			ProcessStartInfo pinfo;
 			pinfo.description = app.c_str();
@@ -1254,7 +1603,7 @@ namespace uba
 			if (enableStdOut)
 				pinfo.logLineFunc = [](void* userData, const tchar* line, u32 length, LogEntryType type) { ((Logger*)userData)->Log(type, line, length); };
 			logger.Info(TC("Running %s %s"), app.c_str(), arg.c_str());
-			ProcessHandle process = sessionServer.RunProcessRemote(pinfo);
+			ProcessHandle process = sessionServer.RunProcessRemote(pinfo, 1.0f, nullptr, 0, allowCross, allowCross);
 			process.WaitForExit(~0u);
 			if (process.GetExitCode() != 0)
 				return logger.Error(TC("Error exit code: %u"), process.GetExitCode());
@@ -1265,31 +1614,40 @@ namespace uba
 
 		const tchar* clientZone = TC("DummyZone");
 
-		auto RunWithClient = [&](const Function<bool()>& func, u32 clientCount)
+		auto RunWithClient = [&](const Function<bool()>& func, u32 clientCount, Scheduler* scheduler)
 			{
-				Vector<Client> clients;
-				clients.resize(clientCount);
-				u32 clientIndex = 0;
-				for (auto& c : clients)
+				List<Client> clients;
+				for (u32 i=0; i!=clientCount; ++i)
 				{
-					u32 maxProcessor = Min(maxProcessCount/u32(clients.size()), 32u);
-					ClientInitInfo cii { logWriter, networkBackend, g_rootDir.data, TC("127.0.0.1"), port, clientZone, maxProcessor, clientIndex++};
-					if (!c.Init(cii))
+					u32 maxProcessor = Min(maxProcessCount/clientCount, 32u);
+					ClientInitInfo cii { logWriter, networkBackend, g_rootDir.data, TC("127.0.0.1"), port, clientZone, maxProcessor, i};
+					cii.useDependencyCrawler = true;
+					if (!clients.emplace_back().Init(cii))
 						return false;
 				}
+
+				#if 0
+				Thread disconnectThread([&]()
+					{
+						Sleep((20 + (rand() % 5)) * 1000);
+						clients.front().networkClient->Disconnect();
+						if (scheduler)
+							scheduler->SetMaxLocalProcessors(100);
+						return true;
+					});
+				#endif
 				return func();
 			};
 
-		auto RunAgent = [&](const TString& app, const TString& arg)
+		auto RunAgent = [&](SessionServer& sessionServer, const TString& app, const TString& arg)
 		{
-			return RunWithClient([&]() { return RunRemote(app, arg); }, 1);
+			return RunWithClient([&]() { return RunRemote(sessionServer, app, arg); }, 1, nullptr);
 		};
 
-		CoordinatorWrapper coordinator;
 
-		auto RunScheduler = [&](const TString& app, const TString& arg)
+		auto RunScheduler = [&](SessionServer& sessionServer, const TString& app, const TString& arg)
 		{
-			/*
+			#if 0
 			bool ctorSuccess;
 			NetworkBackendMemory nbm(logWriter);
 			
@@ -1313,8 +1671,14 @@ namespace uba
 				cacheNetworkClient.Connect(nbm, TC("127.0.0.1"));
 			}
 			auto g = MakeGuard([&]() { cacheNetworkClient.Disconnect(); cacheNetworkServer.DisconnectClients(); });
-			*/
+			#endif
+
+
 			auto g = MakeGuard([&]() { if (cacheClient) cacheClient->GetClient().Disconnect(); });
+
+			bool success = true;
+			Atomic<u32> counter = 0;
+			Event finished(EventResetType_Manual);
 
 			CacheClient* cacheClients[] = { cacheClient };
 			SchedulerCreateInfo info(sessionServer);
@@ -1322,10 +1686,20 @@ namespace uba
 			info.forceRemote = isRemote;
 			info.forceNative = commandType == CommandType_Native;
 			info.maxLocalProcessors = maxProcessCount;
+			//info.maxRacingPercent = 50u;
+			//info.memWatchdog = true;
+			//info.memTracingLevel = 1;
 			info.cacheClients = cacheClients;
 			info.cacheClientCount = cacheClient ? 1 : 0;
 			info.writeToCache = populateCache;
+			info.writeTrackedInputs = true;
 			Scheduler scheduler(info);
+
+			//agentCount = 2;
+
+			if (!createCoordinator(&scheduler))
+				return false;
+			auto coordinatorGuard = MakeGuard([&]() { destroyCoordinator(); });
 
 			if (StringView(app).EndsWith(TCV(".yaml")))
 			{
@@ -1349,10 +1723,6 @@ namespace uba
 
 			u32 queued, activeLocal, activeRemote, outFinished;
 			scheduler.GetStats(queued, activeLocal, activeRemote, outFinished);
-
-			bool success = true;
-			Atomic<u32> counter;
-			static Event finished(true);
 
 			scheduler.SetProcessFinishedCallback([&](const ProcessHandle& ph)
 				{
@@ -1392,40 +1762,18 @@ namespace uba
 					u64 time = GetTime() - start;
 					logger.Info(TC("Scheduler run took %s"), TimeToText(time).str);
 					logger.Info(TC(""));
-					stopServer.Execute();
+					sessionServer.GetServer().DisconnectClients();
 					return success;
 				};
 
 			if (commandType == CommandType_Agent)
 			{
 				u32 clientCount = maxProcessCount == 1 ? 1 : agentCount;
-				return RunWithClient([&]() { return RunQueue(); }, clientCount);
+				return RunWithClient([&]() { return RunQueue(); }, clientCount, &scheduler);
 			}
 			else
 				return RunQueue();
 		};
-
-
-		if (!coordinatorName.empty())
-		{
-			StringBuffer<512> coordinatorWorkDir(g_rootDir);
-			coordinatorWorkDir.EnsureEndsWithSlash().Append(coordinatorName);
-			StringBuffer<512> binariesDir;
-			if (!GetDirectoryOfCurrentModule(logger, binariesDir))
-				return false;
-
-			CoordinatorCreateInfo cinfo;
-			cinfo.workDir = coordinatorWorkDir.data;
-			cinfo.binariesDir = binariesDir.data;
-
-			// TODO: This is very horde specific.. maybe all these parameters should be a string or something
-			cinfo.pool = coordinatorPool.c_str();
-			cinfo.maxCoreCount = coordinatorMaxCoreCount;
-			cinfo.logging = true;
-			if (!coordinator.Create(logger, coordinatorName.c_str(), cinfo, networkBackend, networkServer))
-				return false;
-		}
-		auto cg = MakeGuard([&]() { coordinator.Destroy(); });
 
 #if PLATFORM_WINDOWS	// Annoying that link.exe/lld-link.exe needs path to windows folder.. 
 		if (!useScheduler)
@@ -1443,51 +1791,62 @@ namespace uba
 		}
 #endif
 
+		bool success = true;
+		u32 procLoopCount = 1;
+
 		for (u32 i=0; i!=loopCount; ++i)
 		{
-			bool success = false;
-
-			if (useScheduler)
+			if (i != 0)
 			{
-				success = RunScheduler(application, arguments);
+				logger.Info(TC(""));
+				logger.Info(TC("RUN #%u"), i+1);
 			}
-			else
-			{
-				switch (commandType)
+
+			success = RunSession([&](SessionServer& sessionServer)
 				{
-				case CommandType_Native:
-					success = RunLocal(application, arguments, false);
-					break;
-				case CommandType_Local:
-					success = RunLocal(application, arguments, true);
-					break;
-				case CommandType_Remote:
-					success = RunRemote(application, arguments);
-					break;
-				case CommandType_Agent:
-					success = RunAgent(application, arguments);
-				}
-			}
+					if (useScheduler)
+						return RunScheduler(sessionServer, application, arguments);
+					if (!createCoordinator(nullptr))
+						return false;
+					bool res = false;
+
+					// Don't want to retry
+					if (commandType == CommandType_Remote)
+					{
+						sessionServer.SetRemoteProcessReturnedEvent([&](Process& process)
+							{
+								if (sessionServer.WasEverConnected())
+									process.Cancel();
+							});
+					}
+
+					for (u32 procIt=0; procIt!=procLoopCount; ++procIt)
+					{
+						switch (commandType)
+						{
+						case CommandType_Native:
+							res = RunLocal(sessionServer, application, arguments, false);
+							break;
+						case CommandType_Local:
+							res = RunLocal(sessionServer, application, arguments, true);
+							break;
+						case CommandType_Remote:
+							res = RunRemote(sessionServer, application, arguments);
+							break;
+						case CommandType_Agent:
+							res = RunAgent(sessionServer, application, arguments);
+						}
+						if (!res)
+							return false;
+					}
+					return true;
+				});
 			if (!success)
-				return false;
-
-			if (false)
-				networkServer.DisconnectClients();
-
+				break;
+			//if (false)
+			//	networkServer.DisconnectClients();
 		}
-
-		logger.BeginScope();
-		if (printSummary)
-		{
-			sessionServer.PrintSummary(logger);
-			storageServer.PrintSummary(logger);
-			networkServer.PrintSummary(logger);
-			KernelStats::GetGlobal().Print(logger, true);
-			PrintContentionSummary(logger);
-		}
-		logger.EndScope();
-
-		return true;
+		return success;
 	}
 }
 

@@ -10,12 +10,14 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Package.h"
 #include "UObject/ScriptMacros.h"
+#include "VerseVM/VVMPersistence.h"
 #include "VerseVM/VVMVerseClassFlags.h"
-#include "VerseVM/VVMVerseConstraints.h"
 #include "VerseVM/VVMVerseEffectSet.h"
+#include "VerseVM/VVMVersePropertyMetadata.h"
+#include "VerseVM/VVMVerseStruct.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMClass.h"
-#include "VerseVM/VVMNativeFunction.h"
+#include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMShape.h"
@@ -29,7 +31,6 @@ struct FVniTypeDesc;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 namespace Verse
 {
-struct VNativeConstructorWrapper;
 struct VPackage;
 } // namespace Verse
 #endif
@@ -39,8 +40,10 @@ struct FVersePersistentVar
 {
 	GENERATED_BODY()
 
-	FVersePersistentVar(FString Path, TFieldPath<FMapProperty> Property)
+	FVersePersistentVar(FString Path, FString RelativePath, Verse::EPersistenceExternalAccess ExternalAccess, TFieldPath<FMapProperty> Property)
 		: Path(::MoveTemp(Path))
+		, RelativePath(::MoveTemp(RelativePath))
+		, ExternalAccess(ExternalAccess)
 		, Property(::MoveTemp(Property))
 	{
 	}
@@ -49,6 +52,10 @@ struct FVersePersistentVar
 
 	UPROPERTY()
 	FString Path;
+	UPROPERTY()
+	FString RelativePath;
+	UPROPERTY()
+	Verse::EPersistenceExternalAccess ExternalAccess{Verse::EPersistenceExternalAccess::Internal};
 	UPROPERTY()
 	TFieldPath<FMapProperty> Property;
 };
@@ -98,7 +105,6 @@ struct FVerseClassVarAccessors
 
 struct FVerseFunctionDescriptor
 {
-	UObject* Owner = nullptr;
 	UFunction* Function = nullptr; // May be nullptr even when valid
 	FName DisplayName = NAME_None;
 	FName UEName = NAME_None;
@@ -106,20 +112,13 @@ struct FVerseFunctionDescriptor
 	FVerseFunctionDescriptor() = default;
 
 	FVerseFunctionDescriptor(
-		UObject* InOwner,
 		UFunction* InFunction,
 		FName InDisplayName,
 		FName InUEName)
-		: Owner(InOwner)
-		, Function(InFunction)
+		: Function(InFunction)
 		, DisplayName(InDisplayName)
 		, UEName(InUEName)
 	{
-	}
-
-	operator bool() const
-	{
-		return Owner != nullptr;
 	}
 };
 
@@ -128,7 +127,7 @@ struct FVerseFunctionDescriptor
 struct FVerseCallableThunk
 {
 	const char* NameUTF8;
-	Verse::VNativeFunction::FThunkFn Pointer;
+	Verse::VNativeProcedure::FThunkFn Pointer;
 };
 #endif
 
@@ -162,7 +161,7 @@ public:
 		UE::CodeGen::ConstInit::FVerseClassParams InVerseParams)
 		: Super(ObjectParams, UFieldParams, StructParams, ClassParams)
 		, CompiledInMangledPackageVersePath(InVerseParams.MangledPackageVersePath)
-		, SolClassFlags(VCLASS_UHTNative)
+		, SolClassFlags(VCLASS_UHTNative | InVerseParams.VerseClassFlags)
 		, TaskClasses(ConstEval)
 		, PersistentVars(ConstEval)
 		, SessionVars(ConstEval)
@@ -176,14 +175,14 @@ public:
 		, PredictsFunctionNames(ConstEval)
 		, PredictsVarNames(ConstEval)
 		, PredictsCoercedFunctions(ConstEval)
-		, IntPropertyConstraints(ConstEval)
-		, DoublePropertyConstraints(ConstEval)
+		, PropertyMetadata(ConstEval)
 #if WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
 		, PreviousPathName(ConstEval)
 #endif // WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
 #if WITH_VERSE_VM
 		, VerseCallableThunks(InVerseParams.VerseCallableThunks)
 #endif
+		, NativeTypeDesc(InVerseParams.NativeTypeDesc)
 	{
 	}
 #endif
@@ -194,7 +193,14 @@ public:
 	//~ End UObjectBaseUtility interface
 
 #if WITH_EDITORONLY_DATA
-	UE_INTERNAL COREUOBJECT_API virtual void TrackDefaultInitializedProperties(void* DefaultData) const override;
+	UE_INTERNAL COREUOBJECT_API void TrackDefaultInitializedProperties(void* DefaultData) const;
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	AUTORTFM_DISABLE COREUOBJECT_API static void TrackDefaultInitializedPropertiesOfGlobalField(
+		Verse::FAllocationContext Context,
+		UObject* Module,
+		Verse::VValue Value);
+#endif
 #endif
 
 private:
@@ -203,17 +209,22 @@ private:
 	COREUOBJECT_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 	COREUOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	COREUOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+#if WITH_EDITOR
+	COREUOBJECT_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+#endif
 	//~ End UObject interface
 
 	//~ Begin UStruct interface
-	COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
+	AUTORTFM_DISABLE COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
 	COREUOBJECT_API virtual void PreloadChildren(FArchive& Ar) override;
 	COREUOBJECT_API virtual FString GetAuthoredNameForField(const FField* Field) const override;
+	UE_INTERNAL COREUOBJECT_API virtual EStructPropertyLinkFlags GetPropertyLinkFlags(UStruct* ContainerStruct, FProperty* Property) const override;
 	//~ End UStruct interface
 
 	//~ Begin UClass interface
 	COREUOBJECT_API virtual void PostInitInstance(UObject* InObj, FObjectInstancingGraph* InstanceGraph) override;
 	COREUOBJECT_API virtual void PostLoadInstance(UObject* InObj) override;
+	COREUOBJECT_API virtual void SetupObjectInitializer(FObjectInitializer& ObjectInitializer) const override;
 	virtual bool CanCreateAssetOfClass() const override
 	{
 		return false;
@@ -300,10 +311,10 @@ public:
 	TMap<FName, FName> PredictsCoercedFunctions;
 
 	UPROPERTY()
-	TMap<TFieldPath<FInt64Property>, FVerseIntConstraints> IntPropertyConstraints;
+	TMap<TFieldPath<FProperty>, FVersePropertyMetadata> PropertyMetadata;
 
 	UPROPERTY()
-	TMap<TFieldPath<FDoubleProperty>, FVerseDoubleConstraints> DoublePropertyConstraints;
+	TMap<TFieldPath<FProperty>, TFieldPath<FProperty>> VerseFields;
 
 #if WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
 	/** Path name this class had before it was marked as DEAD */
@@ -328,12 +339,20 @@ public:
 	// The VShape representing this class's layout. This is a placeholder before linking.
 	Verse::VRestValue Shape{0};
 
-	// A pointer to the CDO. This is a placeholder before its Verse constructor has run.
-	Verse::VRestValue ConstructedDefaultObject{0};
-
 	void SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape);
 
-	static Verse::FOpResult LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName, Verse::VNativeConstructorWrapper* Wrapper = nullptr);
+	static Verse::VClass* GetVerseClass(Verse::FAllocationContext Context, UClass* Class);
+
+	// Locate a shape for Class, which may be a UVerseClass or some other kind of imported UClass.
+	static Verse::VShape* GetShape(Verse::FAllocationContext Context, UClass* Class);
+	// Locate a shape for Class or a superclass. Useful when loading from prefabs that were not reflected to Verse.
+	static Verse::VShape& GetShapeForLoadField(Verse::FAllocationContext Context, UClass* Class);
+
+	static Verse::FOpResult LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName, Verse::VValue Self = Verse::VValue());
+	AUTORTFM_DISABLE COREUOBJECT_API static Verse::FOpResult LoadField(Verse::FAllocationContext Context, UObject* Object, const Verse::VShape::VEntry* Field, Verse::VValue Self = Verse::VValue());
+
+	AUTORTFM_DISABLE COREUOBJECT_API static void VisitMembers(Verse::FAllocationContext, UObject* Object, Verse::FDebuggerVisitor& Visitor);
+
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 #endif
 
@@ -344,6 +363,24 @@ public:
 	COREUOBJECT_API static void RenameDefaultSubobjects(UObject* InObject);
 
 	/**
+	 * Pre-populates verse fields on a CDO by reading properties tagged with the @field attribute
+	 * and inserting their values into the corresponding array properties on the CDO.
+	 * @param  CDO   The class default object to populate
+	 */
+	COREUOBJECT_API void PrePopulateVerseFields(UObject* CDO);
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// used to rename "subobjects" of module-scope globals so that the serialization system across
+	// the server/cooker/editor refers to these objects using consistent names. (this is the
+	// module-scope vvm analogue of RenameDefaultSubobjects.)
+	AUTORTFM_DISABLE COREUOBJECT_API static void RenameSubobjectsOfGlobalField(
+		Verse::FAllocationContext Context,
+		UObject* Module,
+		const FString& GlobalFieldName,
+		Verse::VValue Value);
+#endif
+
+	/**
 	 * Checks that the sub-objects of a given Verse object are using the correct sub-archetype.
 	 * @param  InObject Object whose default sub-objects we are validating
 	 * @param  InArchetype The archetype of InObject
@@ -352,7 +389,7 @@ public:
 
 	void SetNeedsSubobjectInstancingForLoadedInstances(bool bNeedsInstancing)
 	{
-		bNeedsSubobjectInstancingForLoadedInstances = bNeedsInstancing;
+		bNeedsPostLoadSubobjectInstancing = RefLink && bNeedsInstancing;
 	}
 
 	// Allows dynamic instanced reference support to be toggled on/off for this class.
@@ -366,68 +403,95 @@ public:
 	bool IsUHTNative() const { return (SolClassFlags & VCLASS_UHTNative) != VCLASS_None; }
 	bool IsEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternal) != VCLASS_None; }
 	bool HasInstancedSemantics() const { return (SolClassFlags & VCLASS_HasInstancedSemantics) != VCLASS_None; }
+	bool HasTransientSubobjects() const { return (SolClassFlags & VCLASS_HasTransientSubobjects) != VCLASS_None; }
 	bool IsFinalSuper() const { return (SolClassFlags & VCLASS_FinalSuper) != VCLASS_None; }
 	bool IsExplicitlyCastable() const { return (SolClassFlags & VCLASS_Castable) != VCLASS_None; }
 	bool IsConstructorEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternalConstructor) != VCLASS_None; }
 	bool IsPersistable() const { return (SolClassFlags & VCLASS_Persistable) != VCLASS_None; }
 	bool IsParametric() const { return (SolClassFlags & VCLASS_Parametric) != VCLASS_None; }
-	bool IsVNIEpicInternal() const { return (SolClassFlags & VCLASS_VNIEpicInternal) != VCLASS_None; }
+	bool IsPersonaConstructible() const { return (SolClassFlags & VCLASS_PersonaConstructible) != VCLASS_None; }
 	bool IsErrIncomplete() const { return (SolClassFlags & VCLASS_Err_Incomplete) != VCLASS_None; }
 
 	void SetNativeBound() { SolClassFlags |= VCLASS_NativeBound; }
+	void SetHasTransientSubobjects() { SolClassFlags |= VCLASS_HasTransientSubobjects; }
 
-	const FName* FindPredictsVarPropertyName(const FAnsiString& VarName)
+	/**
+	 * Walks the full UVerseClass hierarchy: this class, its super classes, and all DirectInterfaces (recursively).
+	 * @param Func Callback invoked for each UVerseClass in the hierarchy. Return true to continue, false to stop.
+	 * @param Flags Controls which axes to walk. Defaults to IncludeAll (supers + interfaces).
+	 * @return true if the full walk completed, false if the callback stopped it early.
+	 */
+	template <typename TFunc>
+	bool ForEachClassInHierarchy(TFunc&& Func, EFieldIterationFlags Flags = EFieldIterationFlags::IncludeAll) const
 	{
-		const UVerseClass* VerseClass = this;
-		while (VerseClass)
+		if (!Func(this))
 		{
-			if (const FName* VarPropertyName = VerseClass->PredictsVarNames.Find(VarName))
-			{
-				return VarPropertyName;
-			}
-
-			VerseClass = Cast<UVerseClass>(VerseClass->GetSuperClass());
+			return false;
 		}
-		return nullptr;
+
+		if (EnumHasAnyFlags(Flags, EFieldIterationFlags::IncludeSuper))
+		{
+			if (const UVerseClass* Super = Cast<UVerseClass>(GetSuperClass()))
+			{
+				if (!Super->ForEachClassInHierarchy(Func, Flags))
+				{
+					return false;
+				}
+			}
+		}
+
+		if (EnumHasAnyFlags(Flags, EFieldIterationFlags::IncludeInterfaces))
+		{
+			for (const TObjectPtr<UVerseClass>& Interface : DirectInterfaces)
+			{
+				if (!Interface->ForEachClassInHierarchy(Func, Flags))
+				{
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	const FName* FindPredictsVarPropertyName(const FAnsiString& VarName) const
+	{
+		const FName* Result = nullptr;
+		ForEachClassInHierarchy([&Result, &VarName](const UVerseClass* Class) {
+			Result = Class->PredictsVarNames.Find(VarName);
+			return Result == nullptr;
+		});
+		return Result;
 	}
 
 	const FVerseClassVarAccessors* FindAccessors(FName VarName) const
 	{
-		const UVerseClass* VerseClass = this;
-		while (VerseClass)
-		{
-			if (const FVerseClassVarAccessors* Accessors = VerseClass->VarAccessors.Find(VarName))
-			{
-				return Accessors;
-			}
-
-			VerseClass = Cast<UVerseClass>(VerseClass->GetSuperClass());
-		}
-		return nullptr;
+		const FVerseClassVarAccessors* Result = nullptr;
+		ForEachClassInHierarchy([&Result, &VarName](const UVerseClass* Class) {
+			Result = Class->VarAccessors.Find(VarName);
+			return Result == nullptr;
+		});
+		return Result;
 	}
 
 	bool CanMemberFunctionBeCalledFromPredicts(FName FuncName)
 	{
-		const UVerseClass* VerseClass = this;
-		while (VerseClass)
-		{
-			if (VerseClass->PredictsFunctionNames.Contains(FuncName))
-			{
-				return true;
-			}
-
-			VerseClass = Cast<UVerseClass>(VerseClass->GetSuperClass());
-		}
-		return false;
+		bool bFound = false;
+		ForEachClassInHierarchy([&bFound, &FuncName](const UVerseClass* Class) {
+			bFound = Class->PredictsFunctionNames.Contains(FuncName);
+			return !bFound;
+		});
+		return bFound;
 	}
 
+	COREUOBJECT_API bool CanMemberFunctionBeCalledFromGameplaySystems(FName FuncName);
+
 	/**
-	 * Iterates over Verse Function Properties on an object instance and executes a callback with VerseFunction value and its Verse name.
-	 * @param Object Object instance to iterate Verse Functions for
+	 * Iterates over Verse Function Properties on the current Verse class and executes a callback with VerseFunction value and its Verse name.
 	 * @param Operation callback for each of the found Verse Functions. When the callback returns false, iteration is stopped.
 	 * @param IterationFlags Additional options used when iterating over Verse Function properties
 	 */
-	COREUOBJECT_API void ForEachVerseFunction(UObject* Object, TFunctionRef<bool(FVerseFunctionDescriptor)> Operation, EFieldIterationFlags IterationFlags = EFieldIterationFlags::None);
+	COREUOBJECT_API void ForEachVerseFunction(TFunctionRef<bool(FVerseFunctionDescriptor)> Operation, EFieldIterationFlags IterationFlags = EFieldIterationFlags::None);
 
 	FName GetFunctionMangledName(FName MangledName)
 	{
@@ -509,6 +573,7 @@ public:
 	 */
 #if WITH_VERSE_BPVM
 	COREUOBJECT_API FVerseFunctionDescriptor FindVerseFunctionByDisplayName(UObject* Object, const FString& DisplayName, EFieldIterationFlags SearchFlags = EFieldIterationFlags::None);
+	COREUOBJECT_API FVerseFunctionDescriptor FindVerseFunctionByDisplayName(const FString& DisplayName, EFieldIterationFlags SearchFlags = EFieldIterationFlags::None);
 #endif // WITH_VERSE_BPVM
 
 	/**
@@ -552,16 +617,12 @@ public:
 private:
 	COREUOBJECT_API void CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGraph* InstanceGraph);
 	COREUOBJECT_API void CallPropertyInitInstanceFunctions(UObject* InObj, FObjectInstancingGraph* InstanceGraph);
-	COREUOBJECT_API void InstanceNewSubobjects(TNotNull<UObject*> InObj);
 
 #if WITH_VERSE_BPVM
 	COREUOBJECT_API void AddPersistentVars(UObject*);
 #endif
 
 	COREUOBJECT_API void AddSessionVars(UObject*);
-
-	/** True if this class needs to run subobject instancing on loaded instances of classes (by default the engine does not run subobject instancing on instances that are being loaded) */
-	bool bNeedsSubobjectInstancingForLoadedInstances = false;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
@@ -574,3 +635,8 @@ private:
 
 	const FVniTypeDesc* NativeTypeDesc{nullptr};
 };
+
+namespace Verse
+{
+COREUOBJECT_API bool IsInternalCodegenAsset(const UObject& Object);
+} // namespace Verse

@@ -62,6 +62,16 @@ bool UWorldPartitionRuntimeLevelStreamingCell::HasActors() const
 }
 
 #if WITH_EDITOR
+FName UWorldPartitionRuntimeLevelStreamingCell::GetCookPackageName() const
+{
+	if (UWorld* World = GetOwningWorld())
+	{
+		const FString CookPackageName = FString::Printf(TEXT("%s/%s/%s"), *UWorld::RemovePIEPrefix(World->GetPackage()->GetName()), FPackageName::GetGeneratedPackageSubPath(), *GetName());
+		return FName(CookPackageName);
+	}
+	return NAME_None;
+}
+
 TSet<FName> UWorldPartitionRuntimeLevelStreamingCell::GetActorPackageNames() const
 {
 	TSet<FName> Actors;
@@ -78,7 +88,7 @@ FName UWorldPartitionRuntimeLevelStreamingCell::GetLevelPackageName() const
 {
 #if WITH_EDITOR
 	UWorld* World = GetOwningWorld();
-	if (World->IsPlayInEditor())
+	if (World && World->IsPlayInEditor())
 	{
 		return FName(UWorldPartitionLevelStreamingPolicy::GetCellPackagePath(GetFName(), World));
 	}
@@ -117,7 +127,7 @@ bool UWorldPartitionRuntimeLevelStreamingCell::CreateAndSetLevelStreaming(const 
 	const FName LevelStreamingName = FName(*FString::Printf(TEXT("WorldPartitionLevelStreaming_%s"), *GetName()));
 	if (FindObject<UWorldPartitionLevelStreamingDynamic>(OwningWorld, *LevelStreamingName.ToString()))
 	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("UWorldPartitionRuntimeLevelStreamingCell::CreateAndSetLevelStreaming can't create an already existing UWorldPartitionLevelStreamingDynamic object named %s"), *LevelStreamingName.ToString());
+		UE_LOGF(LogWorldPartition, Warning, "UWorldPartitionRuntimeLevelStreamingCell::CreateAndSetLevelStreaming can't create an already existing UWorldPartitionLevelStreamingDynamic object named %ls", *LevelStreamingName.ToString());
 		return false;
 	}
 	LevelStreaming = NewObject<UWorldPartitionLevelStreamingDynamic>(OwningWorld, UWorldPartitionLevelStreamingDynamic::StaticClass(), LevelStreamingName, RF_NoFlags, NULL);
@@ -240,6 +250,17 @@ EStreamingStatus UWorldPartitionRuntimeLevelStreamingCell::GetStreamingStatus() 
 	return Super::GetStreamingStatus();
 }
 
+bool UWorldPartitionRuntimeLevelStreamingCell::IsVisible() const
+{
+	if (LevelStreaming)
+	{
+		// Use GetLevelStreamingState() which is protected by CurrentStateLock,
+		// unlike GetLevelStreamingStatus() which reads LoadedLevel without synchronization.
+		return LevelStreaming->GetLevelStreamingState() == ELevelStreamingState::LoadedVisible;
+	}
+	return false;
+}
+
 FLinearColor UWorldPartitionRuntimeLevelStreamingCell::GetDebugColor(EWorldPartitionRuntimeCellVisualizeMode VisualizeMode) const
 {
 #if !UE_BUILD_SHIPPING
@@ -318,43 +339,46 @@ void UWorldPartitionRuntimeLevelStreamingCell::AddActorToCell(const FStreamingGe
 		ParentContainerInstance = CurrentContainerInstance->GetParentContainerInstance();
 	}
 
-	for (const FGuid& EditorReferenceGuid : ActorDescView.GetEditorReferences())
+	if (!IsRunningCookCommandlet())
 	{
-		FName ReferencePackage;
-		FName ReferencePath;
-		FTopLevelAssetPath ReferenceBaseClass;
-		FTopLevelAssetPath ReferenceNativeClass;
+		for (const FGuid& EditorReferenceGuid : ActorDescView.GetEditorReferences())
+		{
+			FName ReferencePackage;
+			FName ReferencePath;
+			FTopLevelAssetPath ReferenceBaseClass;
+			FTopLevelAssetPath ReferenceNativeClass;
 
-		// Special case where the actor descriptor view has an invalid references, use invalid reference information as the actor guid isn't necessarily in the container instance.
-		if (const FStreamingGenerationActorDescView::FInvalidReference* InvalidReference = ActorDescView.GetInvalidReference(EditorReferenceGuid))
-		{
-			ReferencePackage = InvalidReference->ActorPackage;
-			ReferencePath = *InvalidReference->ActorSoftPath.ToString();
-			ReferenceBaseClass = InvalidReference->BaseClass;
-			ReferenceNativeClass = InvalidReference->NativeClass;
+			// Special case where the actor descriptor view has an invalid references, use invalid reference information as the actor guid isn't necessarily in the container instance.
+			if (const FStreamingGenerationActorDescView::FInvalidReference* InvalidReference = ActorDescView.GetInvalidReference(EditorReferenceGuid))
+			{
+				ReferencePackage = InvalidReference->ActorPackage;
+				ReferencePath = *InvalidReference->ActorSoftPath.ToString();
+				ReferenceBaseClass = InvalidReference->BaseClass;
+				ReferenceNativeClass = InvalidReference->NativeClass;
+			}
+			else
+			{
+				const FWorldPartitionActorDescInstance& ReferenceActorDesc = ContainerInstance->GetActorDescInstanceChecked(EditorReferenceGuid);
+				ReferencePackage = ReferenceActorDesc.GetActorPackage();
+				ReferencePath = *ReferenceActorDesc.GetActorSoftPath().ToString();
+				ReferenceBaseClass = ReferenceActorDesc.GetBaseClass();
+				ReferenceNativeClass = ReferenceActorDesc.GetNativeClass();
+			}
+
+			Packages.Emplace(
+				ReferencePackage,
+				ReferencePath,
+				ReferenceBaseClass,
+				ReferenceNativeClass,
+				ContainerID,
+				ContainerTransform,
+				FTransform::Identity,
+				ContainerPackage,
+				GetWorld()->GetPackage()->GetFName(),
+				ContainerID.GetActorGuid(EditorReferenceGuid),
+				true
+			);
 		}
-		else
-		{
-			const FWorldPartitionActorDescInstance& ReferenceActorDesc = ContainerInstance->GetActorDescInstanceChecked(EditorReferenceGuid);
-			ReferencePackage = ReferenceActorDesc.GetActorPackage();
-			ReferencePath = *ReferenceActorDesc.GetActorSoftPath().ToString();
-			ReferenceBaseClass = ReferenceActorDesc.GetBaseClass();
-			ReferenceNativeClass = ReferenceActorDesc.GetNativeClass();
-		}
-		
-		Packages.Emplace(
-			ReferencePackage,
-			ReferencePath,
-			ReferenceBaseClass,
-			ReferenceNativeClass,
-			ContainerID,
-			ContainerTransform,
-			FTransform::Identity,
-			ContainerPackage,
-			GetWorld()->GetPackage()->GetFName(),
-			ContainerID.GetActorGuid(EditorReferenceGuid),
-			true
-		);
 	}
 
 	FWorldPartitionRuntimeCellObjectMapping ActorMapping(
@@ -425,16 +449,27 @@ bool UWorldPartitionRuntimeLevelStreamingCell::OnPrepareGeneratorPackageForCook(
 		UWorldPartition* WorldPartition = OuterWorld->GetWorldPartition();
 
 		FWorldPartitionLevelHelper::FPackageReferencer PackageReferencer;
+		TArray<int32> AsyncRequestIDs;
 		FWorldPartitionLevelHelper::FLoadActorsParams Params = FWorldPartitionLevelHelper::FLoadActorsParams()
 			.SetOuterWorld(OuterWorld)
 			.SetDestLevel(nullptr)
 			.SetActorPackages(Packages)
 			.SetPackageReferencer(&PackageReferencer)
 			.SetCompletionCallback([](bool) {})
-			.SetLoadAsync(false)
+			.SetLoadAsync(true, &AsyncRequestIDs)
 			.SetInstancingContext(FLinkerInstancingContext(false)); // Don't do SoftObjectPath remapping for PersistentLevel actors because references can end up in different cells
 
-		verify(FWorldPartitionLevelHelper::LoadActors(MoveTemp(Params)));
+		FWorldPartitionLevelHelper::LoadActors(MoveTemp(Params));
+
+		// Finish all async loading
+		// Note that FlushAsyncLoading will invoke completion callbacks, which may themselves trigger new async loading 
+		// requests (FWorldPartitionLevelHelper::LoadActorsWithPropertyOverridesInternal is a good example).
+		// Loop until no new requests are found in AsyncRequestIDs.
+		while (!AsyncRequestIDs.IsEmpty())
+		{
+			TArray<int32> ToFlush = MoveTemp(AsyncRequestIDs);
+			FlushAsyncLoading(ToFlush);
+		}
 
 		FWorldPartitionLevelHelper::MoveExternalActorsToLevel(Packages, OuterWorld->PersistentLevel, OutModifiedPackages);
 
@@ -572,16 +607,27 @@ bool UWorldPartitionRuntimeLevelStreamingCell::OnPopulateGeneratedPackageForCook
 
 		// Load cell Actors
 		FWorldPartitionLevelHelper::FPackageReferencer PackageReferencer;
+		TArray<int32> AsyncRequestIDs;
 		FWorldPartitionLevelHelper::FLoadActorsParams Params = FWorldPartitionLevelHelper::FLoadActorsParams()
 			.SetOuterWorld(OuterWorld)
 			.SetDestLevel(nullptr)
 			.SetActorPackages(Packages)
 			.SetPackageReferencer(&PackageReferencer)
 			.SetCompletionCallback([](bool) {})
-			.SetLoadAsync(false)
+			.SetLoadAsync(true, &AsyncRequestIDs)
 			.SetInstancingContext(FLinkerInstancingContext(false)); // Don't do SoftObjectPath remapping for PersistentLevel actors because references can end up in different cells
 
-		verify(FWorldPartitionLevelHelper::LoadActors(MoveTemp(Params)));
+		FWorldPartitionLevelHelper::LoadActors(MoveTemp(Params));
+
+		// Finish all async loading
+		// Note that FlushAsyncLoading will invoke completion callbacks, which may themselves trigger new async loading 
+		// requests (FWorldPartitionLevelHelper::LoadActorsWithPropertyOverridesInternal is a good example).
+		// Loop until no new requests are found in AsyncRequestIDs.
+		while (!AsyncRequestIDs.IsEmpty())
+		{
+			TArray<int32> ToFlush = MoveTemp(AsyncRequestIDs);
+			FlushAsyncLoading(ToFlush);
+		}
 
 		// Create a level and move these actors in it
 		ULevel* NewLevel = FWorldPartitionLevelHelper::CreateEmptyLevelForRuntimeCell(this, OuterWorld, LevelStreaming->GetWorldAsset().ToString(), InPackage);
@@ -671,8 +717,8 @@ UWorldPartitionLevelStreamingDynamic* UWorldPartitionRuntimeLevelStreamingCell::
 
 	if (LevelStreaming)
 	{
-		LevelStreaming->OnLevelShown.AddUniqueDynamic(this, &UWorldPartitionRuntimeLevelStreamingCell::OnLevelShown);
-		LevelStreaming->OnLevelHidden.AddUniqueDynamic(this, &UWorldPartitionRuntimeLevelStreamingCell::OnLevelHidden);
+		LevelStreaming->OnLevelShown.AddUniqueDynamic(const_cast<UWorldPartitionRuntimeLevelStreamingCell*>(this), &UWorldPartitionRuntimeLevelStreamingCell::OnLevelShown);
+		LevelStreaming->OnLevelHidden.AddUniqueDynamic(const_cast<UWorldPartitionRuntimeLevelStreamingCell*>(this), &UWorldPartitionRuntimeLevelStreamingCell::OnLevelHidden);
 	}
 
 	return LevelStreaming;

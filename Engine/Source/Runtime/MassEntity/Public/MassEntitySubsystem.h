@@ -32,8 +32,16 @@ public:
 	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~End of UObject interface
 
-	const FMassEntityManager& GetEntityManager() const { check(EntityManager); return *EntityManager.Get(); }
-	FMassEntityManager& GetMutableEntityManager() { check(EntityManager); return *EntityManager.Get(); }
+	const FMassEntityManager& GetEntityManager() const
+	{
+		check(EntityManager);
+		return *EntityManager.Get();
+	}
+	FMassEntityManager& GetMutableEntityManager()
+	{
+		check(EntityManager);
+		return *EntityManager.Get();
+	}
 
 protected:
 	TSharedPtr<FMassEntityManager> EntityManager;

@@ -6,10 +6,10 @@
 #include "MuT/NodeImage.h"
 #include "MuR/Image.h"
 #include "MuR/Mesh.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/MutableMath.h"
 #include "MuR/Operations.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 
@@ -41,15 +41,6 @@ namespace std
 
 }
 
-namespace 
-{
-	// TODO: Replace with UE hashing
-	template <class T> inline void hash_combine(uint64& seed, const T& v) {
-		std::hash<T> hasher;
-		seed ^= hasher(v) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-	}
-}
-
 
 namespace UE::Mutable::Private
 {
@@ -57,12 +48,10 @@ namespace UE::Mutable::Private
 	class ASTOpFixed;
 	class ASTOpImageCrop;
 	class ASTOpImagePixelFormat;
-	class ASTOpMeshOptimizeSkinning;
 	class ASTOpMeshFormat;
 	class ASTOpImageSwizzle;
 	class ASTOpImageMipmap;
 	class ASTOpMeshExtractLayoutBlocks;
-	struct FProxyFileContext;
 
 	template<typename T>
 	inline uint32 GetTypeHash(const Ptr<const T>& p)
@@ -206,9 +195,6 @@ namespace UE::Mutable::Private
         //! Maximum number of iterations when optimising models. If 0 as many as necessary will be performed.
         int32 MaxOptimisationLoopCount = 8;
 
-        /** If valied, store resource data in disk instead of memory. */
-		FProxyFileContext* DiskCacheContext = nullptr;
-
 		/** Compile optimizing for the generation of smaller mipmaps of every image. */
 		bool bEnableProgressiveImages = false;
 
@@ -228,8 +214,7 @@ namespace UE::Mutable::Private
 		FReferencedImageResourceFunc ReferencedImageResourceProvider;
 		FReferencedMeshResourceFunc ReferencedMeshResourceProvider;
 
-        bool bDisableImageGeneration = false;
-        bool bDisableMeshGeneration = false;
+        bool bDisableMaterialGeneration = false;
 	};
 
 
@@ -249,7 +234,7 @@ namespace UE::Mutable::Private
 		bool bSeparateImageMips = true;
 
 		/** Structure used to speedup mesh constant comparison. */
-		struct FDeduplicationMeshFuncs : TDefaultMapHashableKeyFuncs<TSharedPtr<const FMesh>, int32, false>
+		struct FDeduplicationMeshFuncs : TDefaultMapHashableKeyFuncs<TManagedPtr<const FMesh>, int32, false>
 		{
 			static FORCEINLINE bool Matches(KeyInitType A, KeyInitType B)
 			{
@@ -266,10 +251,10 @@ namespace UE::Mutable::Private
 			}
 		};
 
-		TMap<TSharedPtr<const FMesh>, int32, FDefaultSetAllocator, FDeduplicationMeshFuncs> MeshConstantMap;
+		TMap<TManagedPtr<const FMesh>, int32, FDefaultSetAllocator, FDeduplicationMeshFuncs> MeshConstantMap;
 
 		/** Structure used to speedup image mip comparison. */
-		struct FDeduplicationImageFuncs : TDefaultMapHashableKeyFuncs<TSharedPtr<const FImage>, int32, false>
+		struct FDeduplicationImageFuncs : TDefaultMapHashableKeyFuncs<TManagedPtr<const FImage>, int32, false>
 		{
 			static FORCEINLINE bool Matches(KeyInitType A, KeyInitType B)
 			{
@@ -289,7 +274,7 @@ namespace UE::Mutable::Private
 			}
 		};
 
-		TMap<TSharedPtr<const FImage>, int32, FDefaultSetAllocator, FDeduplicationImageFuncs> ImageConstantMipMap;
+		TMap<TManagedPtr<const FImage>, int32, FDefaultSetAllocator, FDeduplicationImageFuncs> ImageConstantMipMap;
 
 		/** Image operation functions, so that they can be overriden. */
 		FImageOperator& ImageOperator;
@@ -309,6 +294,8 @@ namespace UE::Mutable::Private
 		};
 
 		FAdditionalData AdditionalData;
+
+		TMap<FOperation::ADDRESS, FInstancedStruct>* ExternalOperations = nullptr;
 	};
 
 
@@ -400,23 +387,6 @@ namespace UE::Mutable::Private
 
 
 	/** */
-	class Sink_MeshOptimizeSkinningAST
-	{
-	public:
-
-		Ptr<ASTOp> Apply(const ASTOpMeshOptimizeSkinning* InRoot);
-
-	protected:
-
-		const ASTOpMeshOptimizeSkinning* Root = nullptr;
-		Ptr<ASTOp> InitialSource;
-		TMap<FSinkerOldToNewKey, Ptr<ASTOp>> OldToNew;
-
-		Ptr<ASTOp> Visit(const Ptr<ASTOp>& Op, const ASTOpMeshOptimizeSkinning* CurrentSinkOp);
-	};
-
-
-	/** */
 	class Sink_MeshExtractLayoutBlocksAST
 	{
 	public:
@@ -460,7 +430,6 @@ namespace UE::Mutable::Private
 		Sink_ImageMipmapAST ImageMipmapSinker;
 		Sink_MeshFormatAST MeshFormatSinker;
 		Sink_MeshExtractLayoutBlocksAST MeshExtractLayoutBlocksSinker;
-		Sink_MeshOptimizeSkinningAST MeshOptimizeSkinningSinker;
 	};
 
 
@@ -468,6 +437,8 @@ namespace UE::Mutable::Private
     class ASTChild
     {
     public:
+    	struct FInvalidTag {};
+    	
         explicit ASTChild(ASTOp* parent, const Ptr<ASTOp>& child=Ptr<ASTOp>());
         ASTChild(const Ptr<ASTOp>& parent, const Ptr<ASTOp>& child);
         ~ASTChild();
@@ -475,7 +446,9 @@ namespace UE::Mutable::Private
         ASTChild(const ASTChild&) = delete;
         ASTChild& operator=(const ASTChild&) = delete;
 
-        // move constructor
+    	explicit ASTChild(FInvalidTag) {}
+
+        // move constructor    	
         ASTChild(ASTChild&& rhs)
              : Parent(rhs.Parent)
              , Child(rhs.Child)
@@ -526,6 +499,12 @@ namespace UE::Mutable::Private
         inline void ClearParent();
     };
 
+	
+	inline uint32 GetTypeHash(const ASTChild& Child)
+	{
+		return PointerHash(Child.child().get());
+	}
+
 
     //---------------------------------------------------------------------------------------------
     //! Abstract Syntax Tree of operations in the mutable virtual machine.
@@ -550,7 +529,7 @@ namespace UE::Mutable::Private
 			bHasSpecialOpInSubgraph = false;
         }
 
-        virtual ~ASTOp() {}
+        virtual ~ASTOp() = default;
 
         //! Get the operation type
         virtual EOpType GetOpType() const = 0;
@@ -568,7 +547,7 @@ namespace UE::Mutable::Private
         virtual bool operator==( const ASTOp& other ) const;
 
         //! Hint hash method for op sorting and containers. It's a hash of the actual operation.
-        virtual uint64 Hash() const = 0;
+        virtual uint32 Hash() const = 0;
 
         //! Shallow clone. New node will have no parents but reference to the same children.
 		using MapChildFunc = TFunction<Ptr<ASTOp>(const Ptr<ASTOp>&)>;
@@ -634,7 +613,7 @@ namespace UE::Mutable::Private
 		/** Convert the operation graph at Root into code in the given program.
 		* Potentially destroys the data in this operation, so it shouldn't be used after calling Link.
 		*/
-		static OP::ADDRESS FullLink( Ptr<ASTOp>& Root, FProgram&, FLinkerOptions* );
+		static FOperation::ADDRESS FullLink( Ptr<ASTOp>& Root, FProgram&, FLinkerOptions* );
 
     private:
 
@@ -697,7 +676,7 @@ namespace UE::Mutable::Private
         //!
 		static void LinkRange(FProgram& program,
 			const FRangeData& range,
-			OP::ADDRESS& rangeSize,
+			FOperation::ADDRESS& rangeSize,
 			uint16& rangeId);
 
     public:
@@ -731,7 +710,7 @@ namespace UE::Mutable::Private
 
 
         //! Kind of top-down, but really not.
-        //! This version is slighlty faster, but doesn't support recursive traversals so
+        //! This version is slightly faster, but doesn't support recursive traversals so
         //! use it only in controlled cases.
         template<typename STATE>
         static inline void Traverse_TopDown_Unique_Imprecise_WithState
@@ -813,7 +792,7 @@ namespace UE::Mutable::Private
         );
 
         //!
-        OP::ADDRESS linkedAddress = 0;
+        FOperation::ADDRESS LinkedAddress = 0;
 
         //! Generic traverse control counter. It should always be left to 0 after any process for all
         //! nodes in the hierarchy.
@@ -852,6 +831,8 @@ namespace UE::Mutable::Private
         {
         public:
             TMap<const ASTOp*, FImageDesc> m_results;
+			bool bIsFormatFromImageParameter = false;
+			FParameterKey ParameterKey;
         };
 
         //!
@@ -878,8 +859,8 @@ namespace UE::Mutable::Private
         //! Return the size in pixels of the layout grid block for the image operation
         virtual void GetLayoutBlockSize( int32* pBlockX, int32* pBlockY );
 
-        virtual bool IsImagePlainConstant(FVector4f& colour ) const;
-        virtual bool IsColourConstant(FVector4f& colour ) const;
+        virtual bool IsImagePlainConstant(FVector4f& color ) const;
+        virtual bool IsColorConstant(FVector4f& color ) const;
 
         //!
         virtual bool GetNonBlackRect( FImageRect& maskUsage ) const;
@@ -891,7 +872,7 @@ namespace UE::Mutable::Private
 			Unknown
 		};
 
-		/** This can be overriden to help detect sugraph mesh properties.  */
+		/** This can be overriden to help detect subgraph mesh properties.  */
 		virtual EClosedMeshTest IsClosedMesh(TMap<const ASTOp*, EClosedMeshTest>* Cache=nullptr ) const;
 
         // Logic expression evaluation
@@ -938,6 +919,7 @@ namespace UE::Mutable::Private
         Ptr<DERIVED> t = static_cast<DERIVED*>(c.get());
 		return t;
     }
+	
 
     //---------------------------------------------------------------------------------------------
     //!
@@ -947,7 +929,7 @@ namespace UE::Mutable::Private
     {
     private:
 
-        //!
+        /** @return if true, visit children. */
         virtual bool Visit( const Ptr<ASTOp>& node ) = 0;
 
     private:
@@ -1032,7 +1014,7 @@ namespace UE::Mutable::Private
     public:
 
         //! Ensure virtual destruction
-        virtual ~Visitor_TopDown_Unique_Const() {}
+        virtual ~Visitor_TopDown_Unique_Const() = default;
 
         //!
         void Traverse(const ASTOpList& Roots, const STATE& InitialState)
@@ -1102,7 +1084,7 @@ namespace UE::Mutable::Private
     public:
 
         //! Ensure virtual destruction
-        virtual ~Visitor_TopDown_Unique_Cloning() {}
+        virtual ~Visitor_TopDown_Unique_Cloning() = default;
 
     protected:
 

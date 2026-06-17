@@ -12,6 +12,7 @@ public class TraceInsights : ModuleRules
 			new string[] {
 				"AppFramework", // for SColorPicker, RestoreStarshipSuite()
 				"ApplicationCore",
+				"AssetRegistry",
 				"AutomationDriver",
 				"Cbor",
 				"Core",
@@ -51,7 +52,10 @@ public class TraceInsights : ModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
+					"ContentBrowser",
+					"AssetDefinition",
 					"Engine",
+					"UnrealEd",
 				}
 			);
 		}
@@ -59,8 +63,10 @@ public class TraceInsights : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"ImageCore",
+				"Json",
 				"SlateCore",
-				"ToolWidgets"
+				"ToolWidgets",
+				"ToolMenus",
 			}
 		);
 

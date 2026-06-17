@@ -7,14 +7,13 @@
 #include "Misc/NotNull.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
+#include "StructUtils/PropertyBagMapRef.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Package.h"
 #include "UObject/TextProperty.h"
 
 #if WITH_EDITOR
-#include "Serialization/MemoryReader.h"
-#include "Serialization/MemoryWriter.h"
-#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "StructUtils/StructReinstancer.h"
 #include "StructUtils/UserDefinedStruct.h"
 #endif // WITH_EDITOR
 
@@ -43,6 +42,8 @@ namespace FPropertyBagCustomVersion
 		ContainerTypes = 1,
 		NestedContainerTypes = 2,
 		MetaClass = 3,
+		PropertyFlags = 4,
+		KeyTypes = 5,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
@@ -65,76 +66,42 @@ namespace UE::StructUtils::Private
 		return From != nullptr && To != nullptr && From->IsChildOf(To);
 	}
 
-	void AppendPropertyDescs(FXxHash64Builder& HashBuilder, const FPropertyBagPropertyDesc& Desc);
-
-	void AppendPathName(FStringBuilderBase& StringBuilder, const UObject* Object)
+	bool IsTypeHashable(const EPropertyBagPropertyType InType, const UObject* InTypeObject)
 	{
-		if (Object)
+		switch (InType)
 		{
-			Object->GetPathName(nullptr, StringBuilder);
-		}
-	}
-
-	void AppendValueObjectHash(FXxHash64Builder& HashBuilder, FStringBuilderBase& StringBuilder, const UObject* InValueObject)
-	{
-		AppendPathName(StringBuilder, InValueObject);
-#if WITH_EDITOR
-		// for user defined structures we need to hash each property. after changing a user defined structure
-		// we may find the same property bag again if the hash is not sufficient, even though the memory layout
-		// has changed. hashing the path name of the user defined structure is not enough.
-		if(const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(InValueObject))
+		case EPropertyBagPropertyType::Bool:
+		case EPropertyBagPropertyType::Text:
+			return false;
+		case EPropertyBagPropertyType::Struct:
 		{
-			for(const FField* Property = UserDefinedStruct->ChildProperties; Property != nullptr; Property = Property->Next)
+			const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InTypeObject);
+			if (!ScriptStruct)
 			{
-				const uint32 FieldHash = GetTypeHash(Property);
-				HashBuilder.Update(&FieldHash, sizeof(FieldHash));
-				if(const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-				{
-					if(StructProperty->Struct)
-					{
-						AppendValueObjectHash(HashBuilder, StringBuilder, StructProperty->Struct);
-					}
-				}
+				return false;
 			}
+
+			return ScriptStruct->GetCppStructOps() && ScriptStruct->GetCppStructOps()->HasGetTypeHash();
 		}
-		// for property bags we recurse
-		else if(const UPropertyBag* PropertyBag = Cast<UPropertyBag>(InValueObject))
-		{
-			for (const FPropertyBagPropertyDesc& Desc : PropertyBag->GetPropertyDescs())
-			{
-				AppendPropertyDescs(HashBuilder, Desc);
-			}
+		default:
+			return true;
 		}
-#endif
 	}
 
-	void AppendPropertyDescs(FXxHash64Builder& HashBuilder, const FPropertyBagPropertyDesc& Desc)
+	bool IsNumericIntegralType(const EPropertyBagPropertyType ValueType)
 	{
-		TStringBuilder<256> StringBuilder;
-		HashBuilder.Update(&Desc.ID, sizeof(Desc.ID));
-		StringBuilder << Desc.Name;
-		HashBuilder.Update(&Desc.ValueType, sizeof(Desc.ValueType));
-		HashBuilder.Update(&Desc.ContainerTypes, sizeof(Desc.ContainerTypes));
-		HashBuilder.Update(&Desc.PropertyFlags, sizeof(Desc.PropertyFlags));
-#if WITH_EDITORONLY_DATA
-		for (const FPropertyBagPropertyDescMetaData& MetaData : Desc.MetaData)
+		switch (ValueType)
 		{
-			StringBuilder << MetaData.Key;
-			HashBuilder.Update(*MetaData.Value, MetaData.Value.Len() * sizeof(FString::ElementType));
+		case EPropertyBagPropertyType::Int8: return true;
+		case EPropertyBagPropertyType::Byte: return true;
+		case EPropertyBagPropertyType::Int16: return true;
+		case EPropertyBagPropertyType::UInt16: return true;
+		case EPropertyBagPropertyType::Int32: return true;
+		case EPropertyBagPropertyType::UInt32: return true;
+		case EPropertyBagPropertyType::Int64: return true;
+		case EPropertyBagPropertyType::UInt64: return true;
+		default: return false;
 		}
-#endif
-		AppendValueObjectHash(HashBuilder, StringBuilder, Desc.ValueTypeObject);
-		HashBuilder.Update(StringBuilder.ToString(), StringBuilder.Len() * sizeof(TStringBuilder<256>::ElementType));
-	}
-
-	uint64 CalcPropertyDescArrayHash(const TConstArrayView<FPropertyBagPropertyDesc> Descs)
-	{
-		FXxHash64Builder HashBuilder;
-		for (const FPropertyBagPropertyDesc& Desc : Descs)
-		{
-			AppendPropertyDescs(HashBuilder, Desc);
-		}
-		return HashBuilder.Finalize().Hash;
 	}
 
 	FPropertyBagContainerTypes GetContainerTypesFromProperty(const FProperty* InSourceProperty)
@@ -167,6 +134,18 @@ namespace UE::StructUtils::Private
 					ContainerTypes.Reset();
 				}
 			}
+			if (const FMapProperty* MapProperty = CastField<FMapProperty>(InSourceProperty))
+			{
+				if (ContainerTypes.Add(EPropertyBagContainerType::Map))
+				{
+					InSourceProperty = MapProperty->ValueProp;
+					continue;
+				}
+				else // we reached the nested containers limit
+				{
+					ContainerTypes.Reset();
+				}
+			}
 			
 			InSourceProperty = nullptr;
 		}
@@ -180,33 +159,49 @@ namespace UE::StructUtils::Private
 		{
 			return EPropertyBagPropertyType::Bool;
 		}
-		if (const FByteProperty* ByteProperty = CastField<FByteProperty>(InSourceProperty))
+		if (CastField<FNumericProperty>(InSourceProperty))
 		{
-			return ByteProperty->IsEnum() ? EPropertyBagPropertyType::Enum : EPropertyBagPropertyType::Byte;
-		}
-		if (CastField<FIntProperty>(InSourceProperty))
-		{
-			return EPropertyBagPropertyType::Int32;
-		}
-		if (CastField<FUInt32Property>(InSourceProperty))
-		{
-			return EPropertyBagPropertyType::UInt32;
-		}
-		if (CastField<FInt64Property>(InSourceProperty))
-		{
-			return EPropertyBagPropertyType::Int64;
-		}
-		if (CastField<FUInt64Property>(InSourceProperty))
-		{
-			return EPropertyBagPropertyType::UInt64;
-		}
-		if (CastField<FFloatProperty>(InSourceProperty))
-		{
-			return EPropertyBagPropertyType::Float;
-		}
-		if (CastField<FDoubleProperty>(InSourceProperty))
-		{
-			return EPropertyBagPropertyType::Double;
+			if (const FInt8Property* Int8Property = CastField<FInt8Property>(InSourceProperty))
+			{
+				return EPropertyBagPropertyType::Int8;
+			}
+			if (const FByteProperty* ByteProperty = CastField<FByteProperty>(InSourceProperty))
+			{
+				return ByteProperty->IsEnum() ? EPropertyBagPropertyType::Enum : EPropertyBagPropertyType::Byte;
+			}
+			if (CastField<FInt16Property>(InSourceProperty))
+			{
+				return EPropertyBagPropertyType::Int16;
+			}
+			if (CastField<FUInt16Property>(InSourceProperty))
+			{
+				return EPropertyBagPropertyType::UInt16;
+			}
+			if (CastField<FIntProperty>(InSourceProperty))
+			{
+				return EPropertyBagPropertyType::Int32;
+			}
+			if (CastField<FUInt32Property>(InSourceProperty))
+			{
+				return EPropertyBagPropertyType::UInt32;
+			}
+			if (CastField<FInt64Property>(InSourceProperty))
+			{
+				return EPropertyBagPropertyType::Int64;
+			}
+			if (CastField<FUInt64Property>(InSourceProperty))
+			{
+				return EPropertyBagPropertyType::UInt64;
+			}
+			if (CastField<FFloatProperty>(InSourceProperty))
+			{
+				return EPropertyBagPropertyType::Float;
+			}
+			if (CastField<FDoubleProperty>(InSourceProperty))
+			{
+				return EPropertyBagPropertyType::Double;
+			}
+			return EPropertyBagPropertyType::None;
 		}
 		if (CastField<FNameProperty>(InSourceProperty))
 		{
@@ -256,6 +251,11 @@ namespace UE::StructUtils::Private
 		if (const FSetProperty* SetProperty = CastField<FSetProperty>(InSourceProperty))
 		{
 			return GetValueTypeFromProperty(SetProperty->ElementProp);
+		}
+
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(InSourceProperty))
+		{
+			return GetValueTypeFromProperty(MapProperty->ValueProp);
 		}
 
 		return EPropertyBagPropertyType::None;
@@ -308,7 +308,86 @@ namespace UE::StructUtils::Private
 			return GetValueTypeObjectFromProperty(SetProperty->ElementProp);
 		}
 
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(InSourceProperty))
+		{
+			return GetValueTypeObjectFromProperty(MapProperty->ValueProp);
+		}
+
 		return nullptr;
+	}
+
+	EPropertyBagPropertyType GetKeyTypeFromProperty(const FProperty* InSourceProperty)
+	{
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(InSourceProperty))
+		{
+			return GetValueTypeFromProperty(MapProperty->KeyProp);
+		}
+
+		return EPropertyBagPropertyType::None;
+	}
+
+	const UObject* GetKeyTypeObjectFromProperty(const FProperty* InSourceProperty)
+	{
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(InSourceProperty))
+		{
+			return GetValueTypeObjectFromProperty(MapProperty->KeyProp);
+		}
+
+		return nullptr;
+	}
+
+	EPropertyBagPropertyType EnumUnderlyingTypeToPropertyBagPropertyType(const UEnum::EUnderlyingType UnderlyingType)
+	{
+		switch (UnderlyingType)
+		{
+			case UEnum::EUnderlyingType::uint8: return EPropertyBagPropertyType::Byte;
+			case UEnum::EUnderlyingType::int8: return EPropertyBagPropertyType::Int8;
+			case UEnum::EUnderlyingType::uint16: return EPropertyBagPropertyType::UInt16;
+			case UEnum::EUnderlyingType::int16: return EPropertyBagPropertyType::Int16;
+			case UEnum::EUnderlyingType::uint32: return EPropertyBagPropertyType::UInt32;
+			case UEnum::EUnderlyingType::int32: return EPropertyBagPropertyType::Int32;
+			case UEnum::EUnderlyingType::uint64: return EPropertyBagPropertyType::UInt64;
+			case UEnum::EUnderlyingType::int64: return EPropertyBagPropertyType::Int64;
+		}
+		return EPropertyBagPropertyType::None;
+	}
+
+	FNumericProperty* CreateIntegerPropertyFromDesc(const EPropertyBagPropertyType ValueType, const FFieldVariant PropertyScope, const FName PropertyName)
+	{
+		FNumericProperty* Prop = nullptr;
+		switch (ValueType)
+		{
+		case EPropertyBagPropertyType::Int8:
+			Prop = new FInt8Property(PropertyScope, PropertyName);
+			break;
+		case EPropertyBagPropertyType::Byte:
+			Prop = new FByteProperty(PropertyScope, PropertyName);
+			break;
+		case EPropertyBagPropertyType::Int16:
+			Prop = new FInt16Property(PropertyScope, PropertyName);
+			break;
+		case EPropertyBagPropertyType::UInt16:
+			Prop = new FUInt16Property(PropertyScope, PropertyName);
+			break;
+		case EPropertyBagPropertyType::Int32:
+			Prop = new FIntProperty(PropertyScope, PropertyName);
+			break;
+		case EPropertyBagPropertyType::UInt32:
+			Prop = new FUInt32Property(PropertyScope, PropertyName);
+			break;
+		case EPropertyBagPropertyType::Int64:
+			Prop = new FInt64Property(PropertyScope, PropertyName);
+			break;
+		case EPropertyBagPropertyType::UInt64:
+			Prop = new FUInt64Property(PropertyScope, PropertyName);
+			break;
+		}
+
+		if (Prop != nullptr)
+		{
+			Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
+		}
+		return Prop;
 	}
 
 	FProperty* CreatePropertyFromDesc(const FPropertyBagPropertyDesc& Desc, const FFieldVariant PropertyScope)
@@ -330,7 +409,7 @@ namespace UE::StructUtils::Private
 				case EPropertyBagContainerType::Array:
 					{
 						// create an array property as a container for the tail
-						FArrayProperty* ArrayProperty = new FArrayProperty(PropertyOwner, Desc.Name, RF_Public);
+						FArrayProperty* ArrayProperty = new FArrayProperty(PropertyOwner, Desc.Name);
 						*ValuePropertyPtr = ArrayProperty;
 						ValuePropertyPtr = &ArrayProperty->Inner;
 						PropertyOwner = ArrayProperty;
@@ -339,10 +418,26 @@ namespace UE::StructUtils::Private
 				case EPropertyBagContainerType::Set:
 					{
 						// create a set property as a container for the tail
-						FSetProperty* SetProperty = new FSetProperty(PropertyOwner, Desc.Name, RF_Public);
+						FSetProperty* SetProperty = new FSetProperty(PropertyOwner, Desc.Name);
 						*ValuePropertyPtr = SetProperty;
 						ValuePropertyPtr = &SetProperty->ElementProp;
 						PropertyOwner = SetProperty;
+						break;
+					}
+				case EPropertyBagContainerType::Map:
+					{
+						// create a map property as a container for the tail
+						FMapProperty* MapProperty = new FMapProperty(PropertyOwner, Desc.Name);
+						*ValuePropertyPtr = MapProperty;
+						ValuePropertyPtr = &MapProperty->ValueProp;
+						PropertyOwner = MapProperty;
+
+						// create the key property (container types are not supported for keys)
+						FPropertyBagPropertyDesc KeyDesc;
+						KeyDesc.ValueType = Desc.KeyType;
+						KeyDesc.ValueTypeObject = Desc.KeyTypeObject;
+						KeyDesc.Name = Desc.Name;
+						MapProperty->KeyProp = CreatePropertyFromDesc(KeyDesc, PropertyOwner);
 						break;
 					}
 				default:
@@ -363,83 +458,80 @@ namespace UE::StructUtils::Private
 		{
 		case EPropertyBagPropertyType::Bool:
 			{
-				FBoolProperty* Prop = new FBoolProperty(PropertyScope, Desc.Name, RF_Public);
+				FBoolProperty* Prop = new FBoolProperty(PropertyScope, Desc.Name);
 				Prop->SetBoolSize(sizeof(bool), true); // Enable native access (init the whole byte, rather than just first bit)
 				return Prop;
-			}
+		}
+		case EPropertyBagPropertyType::Int8:
 		case EPropertyBagPropertyType::Byte:
-			{
-				FByteProperty* Prop = new FByteProperty(PropertyScope, Desc.Name, RF_Public);
-				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-				return Prop;
-			}
+		case EPropertyBagPropertyType::Int16:
+		case EPropertyBagPropertyType::UInt16:
 		case EPropertyBagPropertyType::Int32:
-			{
-				FIntProperty* Prop = new FIntProperty(PropertyScope, Desc.Name, RF_Public);
-				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-				return Prop;
-			}
 		case EPropertyBagPropertyType::UInt32:
-			{
-				FUInt32Property* Prop = new FUInt32Property(PropertyScope, Desc.Name, RF_Public);
-				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-				return Prop;
-			}
 		case EPropertyBagPropertyType::Int64:
-			{
-				FInt64Property* Prop = new FInt64Property(PropertyScope, Desc.Name, RF_Public);
-				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-				return Prop;
-			}
 		case EPropertyBagPropertyType::UInt64:
-			{
-				FUInt64Property* Prop = new FUInt64Property(PropertyScope, Desc.Name, RF_Public);
-				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
-				return Prop;
-			}
+			return CreateIntegerPropertyFromDesc(Desc.ValueType, PropertyScope, Desc.Name);
 		case EPropertyBagPropertyType::Float:
 			{
-				FFloatProperty* Prop = new FFloatProperty(PropertyScope, Desc.Name, RF_Public);
+				FFloatProperty* Prop = new FFloatProperty(PropertyScope, Desc.Name);
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Prop;
 			}
 		case EPropertyBagPropertyType::Double:
 			{
-				FDoubleProperty* Prop = new FDoubleProperty(PropertyScope, Desc.Name, RF_Public);
+				FDoubleProperty* Prop = new FDoubleProperty(PropertyScope, Desc.Name);
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Prop;
 			}
 		case EPropertyBagPropertyType::Name:
 			{
-				FNameProperty* Prop = new FNameProperty(PropertyScope, Desc.Name, RF_Public);
+				FNameProperty* Prop = new FNameProperty(PropertyScope, Desc.Name);
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Prop;
 			}
 		case EPropertyBagPropertyType::String:
 			{
-				FStrProperty* Prop = new FStrProperty(PropertyScope, Desc.Name, RF_Public);
+				FStrProperty* Prop = new FStrProperty(PropertyScope, Desc.Name);
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				return Prop;
 			}
 		case EPropertyBagPropertyType::Text:
 			{
-				FTextProperty* Prop = new FTextProperty(PropertyScope, Desc.Name, RF_Public);
+				FTextProperty* Prop = new FTextProperty(PropertyScope, Desc.Name);
 				return Prop;
 			}
 		case EPropertyBagPropertyType::Enum:
 			if (const UEnum* Enum = Cast<UEnum>(Desc.ValueTypeObject))
 			{
-				FEnumProperty* Prop = new FEnumProperty(PropertyScope, Desc.Name, RF_Public);
-				FNumericProperty* UnderlyingProp = new FByteProperty(Prop, "UnderlyingType", RF_Public); // HACK: Hardwire to byte property for now for BP compatibility
-				Prop->SetEnum(const_cast<UEnum*>(Enum));
-				Prop->AddCppProperty(UnderlyingProp);
-				return Prop;
+				// Only generate FEnumProperty for cpp enum class like UHT and Blueprint.
+				if (Enum->GetCppForm() == UEnum::ECppForm::EnumClass)
+				{
+					const EPropertyBagPropertyType UnderlyingType = EnumUnderlyingTypeToPropertyBagPropertyType(Enum->GetUnderlyingType());
+					if (IsNumericIntegralType(UnderlyingType))
+					{
+						FEnumProperty* Prop = new FEnumProperty(PropertyScope, Desc.Name);
+						Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
+						Prop->SetEnum(const_cast<UEnum*>(Enum));
+						static FName NAME_UnderlyingType = "UnderlyingType";
+						FNumericProperty* UnderlyingProp = CreateIntegerPropertyFromDesc(UnderlyingType, Prop, NAME_UnderlyingType);
+						checkf(UnderlyingProp, TEXT("The type was checked in IsNumericIntegralType."));
+						Prop->AddCppProperty(UnderlyingProp);
+						return Prop;
+					}
+				}
+				else
+				{
+					FByteProperty* Prop = new FByteProperty(PropertyScope, Desc.Name);
+					Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
+					Prop->Enum = const_cast<UEnum*>(Enum);
+					return Prop;
+				}
 			}
 			break;
 		case EPropertyBagPropertyType::Struct:
 			if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Desc.ValueTypeObject))
 			{
-				FStructProperty* Prop = new FStructProperty(PropertyScope, Desc.Name, RF_Public);
+				FStructProperty* Prop = new FStructProperty(PropertyScope, Desc.Name);
 				Prop->Struct = const_cast<UScriptStruct*>(ScriptStruct);
 
 				if (ScriptStruct->GetCppStructOps() && ScriptStruct->GetCppStructOps()->HasGetTypeHash())
@@ -458,7 +550,7 @@ namespace UE::StructUtils::Private
 		case EPropertyBagPropertyType::Class:
 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
 			{
-				FClassProperty* Prop = new FClassProperty(PropertyScope, Desc.Name, RF_Public);
+				FClassProperty* Prop = new FClassProperty(PropertyScope, Desc.Name);
 #if WITH_EDITORONLY_DATA
 				Prop->SetMetaClass(Desc.MetaClass ? Desc.MetaClass.Get() : const_cast<UClass*>(Class));
 #else
@@ -472,7 +564,7 @@ namespace UE::StructUtils::Private
 		case EPropertyBagPropertyType::SoftClass:
 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
 			{
-				FSoftClassProperty* Prop = new FSoftClassProperty(PropertyScope, Desc.Name, RF_Public);
+				FSoftClassProperty* Prop = new FSoftClassProperty(PropertyScope, Desc.Name);
 #if WITH_EDITORONLY_DATA
 				Prop->SetMetaClass(Desc.MetaClass ? Desc.MetaClass.Get() : const_cast<UClass*>(Class));
 #else
@@ -486,7 +578,7 @@ namespace UE::StructUtils::Private
 		case EPropertyBagPropertyType::Object:
 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
 			{
-				FObjectProperty* Prop = new FObjectProperty(PropertyScope, Desc.Name, RF_Public);
+				FObjectProperty* Prop = new FObjectProperty(PropertyScope, Desc.Name);
 				if (Class->HasAnyClassFlags(CLASS_DefaultToInstanced))
 				{
 					Prop->SetPropertyFlags(CPF_InstancedReference);
@@ -499,7 +591,7 @@ namespace UE::StructUtils::Private
 		case EPropertyBagPropertyType::SoftObject:
 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
 			{
-				FSoftObjectProperty* Prop = new FSoftObjectProperty(PropertyScope, Desc.Name, RF_Public);
+				FSoftObjectProperty* Prop = new FSoftObjectProperty(PropertyScope, Desc.Name);
 				if (Class->HasAnyClassFlags(CLASS_DefaultToInstanced))
 				{
 					Prop->SetPropertyFlags(CPF_InstancedReference);
@@ -537,67 +629,13 @@ namespace UE::StructUtils::Private
 			return EPropertyBagResult::TypeMismatch;
 		}
 
-		switch(Desc->ValueType)
+		TValueOrError<int64, void> Result = UE::StructUtils::GetPropertyValueAsInt64(Desc->CachedProperty, Address);
+		if (Result.HasValue())
 		{
-		case EPropertyBagPropertyType::Bool:
-			{
-				const FBoolProperty* Property = CastFieldChecked<FBoolProperty>(Desc->CachedProperty);
-				OutValue = Property->GetPropertyValue(Address) ? 1 : 0;
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Byte:
-			{
-				const FByteProperty* Property = CastFieldChecked<FByteProperty>(Desc->CachedProperty);
-				OutValue = Property->GetPropertyValue(Address);
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Int32:
-			{
-				const FIntProperty* Property = CastFieldChecked<FIntProperty>(Desc->CachedProperty);
-				OutValue = Property->GetPropertyValue(Address);
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::UInt32:
-			{
-				const FUInt32Property* Property = CastFieldChecked<FUInt32Property>(Desc->CachedProperty);
-				OutValue = static_cast<uint32>(Property->GetPropertyValue(Address));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Int64:
-			{
-				const FInt64Property* Property = CastFieldChecked<FInt64Property>(Desc->CachedProperty);
-				OutValue = Property->GetPropertyValue(Address);
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::UInt64:
-			{
-				const FUInt64Property* Property = CastFieldChecked<FUInt64Property>(Desc->CachedProperty);
-				OutValue = static_cast<uint64>(Property->GetPropertyValue(Address));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Float:
-			{
-				const FFloatProperty* Property = CastFieldChecked<FFloatProperty>(Desc->CachedProperty);
-				OutValue = static_cast<int64>(Property->GetPropertyValue(Address));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Double:
-			{
-				const FDoubleProperty* Property = CastFieldChecked<FDoubleProperty>(Desc->CachedProperty);
-				OutValue = static_cast<int64>(Property->GetPropertyValue(Address));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Enum:
-			{
-				const FEnumProperty* EnumProperty = CastFieldChecked<FEnumProperty>(Desc->CachedProperty);
-				const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-				check(UnderlyingProperty);
-				OutValue = UnderlyingProperty->GetSignedIntPropertyValue(Address);
-				return EPropertyBagResult::Success;
-			}
-		default:
-			return EPropertyBagResult::TypeMismatch;
+			OutValue = Result.GetValue();
+			return EPropertyBagResult::Success;
 		}
+		return EPropertyBagResult::TypeMismatch;
 	}
 
 	EPropertyBagResult GetPropertyAsUInt64(const FPropertyBagPropertyDesc* Desc, const void* Address, uint64& OutValue)
@@ -615,67 +653,13 @@ namespace UE::StructUtils::Private
 			return EPropertyBagResult::TypeMismatch;
 		}
 
-		switch (Desc->ValueType)
+		TValueOrError<uint64, void> Result = UE::StructUtils::GetPropertyValueAsUInt64(Desc->CachedProperty, Address);
+		if (Result.HasValue())
 		{
-		case EPropertyBagPropertyType::Bool:
-		{
-			const FBoolProperty* Property = CastFieldChecked<FBoolProperty>(Desc->CachedProperty);
-			OutValue = Property->GetPropertyValue(Address) ? 1 : 0;
+			OutValue = Result.GetValue();
 			return EPropertyBagResult::Success;
 		}
-		case EPropertyBagPropertyType::Byte:
-		{
-			const FByteProperty* Property = CastFieldChecked<FByteProperty>(Desc->CachedProperty);
-			OutValue = Property->GetPropertyValue(Address);
-			return EPropertyBagResult::Success;
-		}
-		case EPropertyBagPropertyType::Int32:
-		{
-			const FIntProperty* Property = CastFieldChecked<FIntProperty>(Desc->CachedProperty);
-			OutValue = static_cast<uint32>(Property->GetPropertyValue(Address));
-			return EPropertyBagResult::Success;
-		}
-		case EPropertyBagPropertyType::UInt32:
-		{
-			const FUInt32Property* Property = CastFieldChecked<FUInt32Property>(Desc->CachedProperty);
-			OutValue = Property->GetPropertyValue(Address);
-			return EPropertyBagResult::Success;
-		}
-		case EPropertyBagPropertyType::Int64:
-		{
-			const FInt64Property* Property = CastFieldChecked<FInt64Property>(Desc->CachedProperty);
-			OutValue = static_cast<uint64>(Property->GetPropertyValue(Address));
-			return EPropertyBagResult::Success;
-		}
-		case EPropertyBagPropertyType::UInt64:
-		{
-			const FUInt64Property* Property = CastFieldChecked<FUInt64Property>(Desc->CachedProperty);
-			OutValue = Property->GetPropertyValue(Address);
-			return EPropertyBagResult::Success;
-		}
-		case EPropertyBagPropertyType::Float:
-		{
-			const FFloatProperty* Property = CastFieldChecked<FFloatProperty>(Desc->CachedProperty);
-			OutValue = static_cast<uint64>(Property->GetPropertyValue(Address));
-			return EPropertyBagResult::Success;
-		}
-		case EPropertyBagPropertyType::Double:
-		{
-			const FDoubleProperty* Property = CastFieldChecked<FDoubleProperty>(Desc->CachedProperty);
-			OutValue = static_cast<uint64>(Property->GetPropertyValue(Address));
-			return EPropertyBagResult::Success;
-		}
-		case EPropertyBagPropertyType::Enum:
-		{
-			const FEnumProperty* EnumProperty = CastFieldChecked<FEnumProperty>(Desc->CachedProperty);
-			const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-			check(UnderlyingProperty);
-			OutValue = UnderlyingProperty->GetUnsignedIntPropertyValue(Address);
-			return EPropertyBagResult::Success;
-		}
-		default:
-			return EPropertyBagResult::TypeMismatch;
-		}
+		return EPropertyBagResult::TypeMismatch;
 	}
 
 	EPropertyBagResult GetPropertyAsDouble(const FPropertyBagPropertyDesc* Desc, const void* Address, double& OutValue)
@@ -693,67 +677,13 @@ namespace UE::StructUtils::Private
 			return EPropertyBagResult::TypeMismatch;
 		}
 
-		switch(Desc->ValueType)
+		TValueOrError<double, void> Result = UE::StructUtils::GetPropertyValueAsDouble(Desc->CachedProperty, Address);
+		if (Result.HasValue())
 		{
-		case EPropertyBagPropertyType::Bool:
-			{
-				const FBoolProperty* Property = CastFieldChecked<FBoolProperty>(Desc->CachedProperty);
-				OutValue = Property->GetPropertyValue(Address) ? 1.0 : 0.0;
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Byte:
-			{
-				const FByteProperty* Property = CastFieldChecked<FByteProperty>(Desc->CachedProperty);
-				OutValue = Property->GetPropertyValue(Address);
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Int32:
-			{
-				const FIntProperty* Property = CastFieldChecked<FIntProperty>(Desc->CachedProperty);
-				OutValue = Property->GetPropertyValue(Address);
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::UInt32:
-			{
-				const FUInt32Property* Property = CastFieldChecked<FUInt32Property>(Desc->CachedProperty);
-				OutValue = Property->GetPropertyValue(Address);
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Int64:
-			{
-				const FInt64Property* Property = CastFieldChecked<FInt64Property>(Desc->CachedProperty);
-				OutValue = static_cast<double>(Property->GetPropertyValue(Address));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::UInt64:
-			{
-				const FUInt64Property* Property = CastFieldChecked<FUInt64Property>(Desc->CachedProperty);
-				OutValue = static_cast<double>(Property->GetPropertyValue(Address));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Float:
-			{
-				const FFloatProperty* Property = CastFieldChecked<FFloatProperty>(Desc->CachedProperty);
-				OutValue = Property->GetPropertyValue(Address);
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Double:
-			{
-				const FDoubleProperty* Property = CastFieldChecked<FDoubleProperty>(Desc->CachedProperty);
-				OutValue = Property->GetPropertyValue(Address);
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Enum:
-			{
-				const FEnumProperty* EnumProperty = CastFieldChecked<FEnumProperty>(Desc->CachedProperty);
-				const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-				check(UnderlyingProperty);
-				OutValue = static_cast<double>(UnderlyingProperty->GetSignedIntPropertyValue(Address));
-				return EPropertyBagResult::Success;
-			}
-		default:
-			return EPropertyBagResult::TypeMismatch;
+			OutValue = Result.GetValue();
+			return EPropertyBagResult::Success;
 		}
+		return EPropertyBagResult::TypeMismatch;
 	}
 
 	// Generic property getter. Used for FName, FString, FText. 
@@ -784,7 +714,7 @@ namespace UE::StructUtils::Private
 		return EPropertyBagResult::Success;
 	}
 
-	EPropertyBagResult GetPropertyValueAsEnum(const FPropertyBagPropertyDesc* Desc, const UEnum* RequestedEnum, const void* Address, uint8& OutValue)
+	EPropertyBagResult GetPropertyValueAsEnum(const FPropertyBagPropertyDesc* Desc, const UEnum* RequestedEnum, const void* Address, int64& OutValue)
 	{
 		if (Desc == nullptr || Desc->CachedProperty == nullptr)
     	{
@@ -803,16 +733,30 @@ namespace UE::StructUtils::Private
 			return EPropertyBagResult::TypeMismatch;
 		}
 
-		const FEnumProperty* EnumProperty = CastFieldChecked<FEnumProperty>(Desc->CachedProperty);
-		const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-		check(UnderlyingProperty);
+		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Desc->CachedProperty))
+		{
+			const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+			check(UnderlyingProperty);
 	
-		if (RequestedEnum != EnumProperty->GetEnum())
+			if (RequestedEnum != EnumProperty->GetEnum())
+			{
+				return EPropertyBagResult::TypeMismatch;
+			}
+	
+			OutValue = UnderlyingProperty->GetSignedIntPropertyValue(Address);
+		}
+		else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Desc->CachedProperty))
+		{
+			if (RequestedEnum != ByteProperty->Enum)
+			{
+				return EPropertyBagResult::TypeMismatch;
+			}
+			OutValue = ByteProperty->GetPropertyValue(Address);
+		}
+		else
 		{
 			return EPropertyBagResult::TypeMismatch;
 		}
-	
-		OutValue = static_cast<uint8>(UnderlyingProperty->GetUnsignedIntPropertyValue(Address));
 
 		return EPropertyBagResult::Success;
 	}
@@ -931,67 +875,8 @@ namespace UE::StructUtils::Private
 			return EPropertyBagResult::TypeMismatch;
 		}
 		
-		switch(Desc->ValueType)
-		{
-		case EPropertyBagPropertyType::Bool:
-			{
-				const FBoolProperty* Property = CastFieldChecked<FBoolProperty>(Desc->CachedProperty);
-				Property->SetPropertyValue(Address, InValue != 0);
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Byte:
-			{
-				const FByteProperty* Property = CastFieldChecked<FByteProperty>(Desc->CachedProperty);
-				Property->SetPropertyValue(Address, static_cast<uint8>(InValue));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Int32:
-			{
-				const FIntProperty* Property = CastFieldChecked<FIntProperty>(Desc->CachedProperty);
-				Property->SetPropertyValue(Address, static_cast<int32>(InValue));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::UInt32:
-			{
-				const FUInt32Property* Property = CastFieldChecked<FUInt32Property>(Desc->CachedProperty);
-				Property->SetPropertyValue(Address, static_cast<uint32>(InValue));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Int64:
-			{
-				const FInt64Property* Property = CastFieldChecked<FInt64Property>(Desc->CachedProperty);
-				Property->SetPropertyValue(Address, InValue);
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::UInt64:
-			{
-				const FUInt64Property* Property = CastFieldChecked<FUInt64Property>(Desc->CachedProperty);
-				Property->SetPropertyValue(Address, static_cast<uint64>(InValue));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Float:
-			{
-				const FFloatProperty* Property = CastFieldChecked<FFloatProperty>(Desc->CachedProperty);
-				Property->SetPropertyValue(Address, static_cast<float>(InValue));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Double:
-			{
-				const FDoubleProperty* Property = CastFieldChecked<FDoubleProperty>(Desc->CachedProperty);
-				Property->SetPropertyValue(Address, static_cast<double>(InValue));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Enum:
-			{
-				const FEnumProperty* EnumProperty = CastFieldChecked<FEnumProperty>(Desc->CachedProperty);
-				const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-				check(UnderlyingProperty);
-				UnderlyingProperty->SetIntPropertyValue(Address, static_cast<uint64>(InValue));
-				return EPropertyBagResult::Success;
-			}
-		default:
-			return EPropertyBagResult::TypeMismatch;
-		}
+		const bool bResult = UE::StructUtils::SetPropertyValueFromInt64(Desc->CachedProperty, Address, InValue);
+		return bResult ? EPropertyBagResult::Success : EPropertyBagResult::TypeMismatch;
 	}
 
 	EPropertyBagResult SetPropertyFromUInt64(const FPropertyBagPropertyDesc* Desc, void* Address, const uint64 InValue)
@@ -1009,67 +894,8 @@ namespace UE::StructUtils::Private
 			return EPropertyBagResult::TypeMismatch;
 		}
 
-		switch (Desc->ValueType)
-		{
-		case EPropertyBagPropertyType::Bool:
-		{
-			const FBoolProperty* Property = CastFieldChecked<FBoolProperty>(Desc->CachedProperty);
-			Property->SetPropertyValue(Address, InValue != 0);
-			return EPropertyBagResult::Success;
-		}
-		case EPropertyBagPropertyType::Byte:
-		{
-			const FByteProperty* Property = CastFieldChecked<FByteProperty>(Desc->CachedProperty);
-			Property->SetPropertyValue(Address, static_cast<uint8>(InValue));
-			return EPropertyBagResult::Success;
-		}
-		case EPropertyBagPropertyType::Int32:
-		{
-			const FIntProperty* Property = CastFieldChecked<FIntProperty>(Desc->CachedProperty);
-			Property->SetPropertyValue(Address, static_cast<int32>(InValue));
-			return EPropertyBagResult::Success;
-		}
-		case EPropertyBagPropertyType::UInt32:
-		{
-			const FUInt32Property* Property = CastFieldChecked<FUInt32Property>(Desc->CachedProperty);
-			Property->SetPropertyValue(Address, static_cast<uint32>(InValue));
-			return EPropertyBagResult::Success;
-		}
-		case EPropertyBagPropertyType::Int64:
-		{
-			const FInt64Property* Property = CastFieldChecked<FInt64Property>(Desc->CachedProperty);
-			Property->SetPropertyValue(Address, static_cast<int64>(InValue));
-			return EPropertyBagResult::Success;
-		}
-		case EPropertyBagPropertyType::UInt64:
-		{
-			const FUInt64Property* Property = CastFieldChecked<FUInt64Property>(Desc->CachedProperty);
-			Property->SetPropertyValue(Address, InValue);
-			return EPropertyBagResult::Success;
-		}
-		case EPropertyBagPropertyType::Float:
-		{
-			const FFloatProperty* Property = CastFieldChecked<FFloatProperty>(Desc->CachedProperty);
-			Property->SetPropertyValue(Address, static_cast<float>(InValue));
-			return EPropertyBagResult::Success;
-		}
-		case EPropertyBagPropertyType::Double:
-		{
-			const FDoubleProperty* Property = CastFieldChecked<FDoubleProperty>(Desc->CachedProperty);
-			Property->SetPropertyValue(Address, static_cast<double>(InValue));
-			return EPropertyBagResult::Success;
-		}
-		case EPropertyBagPropertyType::Enum:
-		{
-			const FEnumProperty* EnumProperty = CastFieldChecked<FEnumProperty>(Desc->CachedProperty);
-			const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-			check(UnderlyingProperty);
-			UnderlyingProperty->SetIntPropertyValue(Address, InValue);
-			return EPropertyBagResult::Success;
-		}
-		default:
-			return EPropertyBagResult::TypeMismatch;
-		}
+		const bool bResult = UE::StructUtils::SetPropertyValueFromUInt64(Desc->CachedProperty, Address, InValue);
+		return bResult ? EPropertyBagResult::Success : EPropertyBagResult::TypeMismatch;
 	}
 
 	EPropertyBagResult SetPropertyFromDouble(const FPropertyBagPropertyDesc* Desc, void* Address, const double InValue)
@@ -1087,67 +913,8 @@ namespace UE::StructUtils::Private
 			return EPropertyBagResult::TypeMismatch;
 		}
 
-		switch(Desc->ValueType)
-		{
-		case EPropertyBagPropertyType::Bool:
-			{
-				const FBoolProperty* Property = CastFieldChecked<FBoolProperty>(Desc->CachedProperty);
-				Property->SetPropertyValue(Address, !(FMath::IsNearlyZero(InValue)));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Byte:
-			{
-				const FByteProperty* Property = CastFieldChecked<FByteProperty>(Desc->CachedProperty);
-				Property->SetPropertyValue(Address, static_cast<uint8>(FMath::RoundToInt32(InValue)));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Int32:
-			{
-				const FIntProperty* Property = CastFieldChecked<FIntProperty>(Desc->CachedProperty);
-				Property->SetPropertyValue(Address, FMath::RoundToInt32(InValue));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::UInt32:
-			{
-				const FUInt32Property* Property = CastFieldChecked<FUInt32Property>(Desc->CachedProperty);
-				Property->SetPropertyValue(Address, FMath::RoundToInt32(InValue));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Int64:
-			{
-				const FInt64Property* Property = CastFieldChecked<FInt64Property>(Desc->CachedProperty);
-				Property->SetPropertyValue(Address, FMath::RoundToInt64(InValue));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::UInt64:
-			{
-				const FUInt64Property* Property = CastFieldChecked<FUInt64Property>(Desc->CachedProperty);
-				Property->SetPropertyValue(Address, FMath::RoundToInt64(InValue));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Float:
-			{
-				const FFloatProperty* Property = CastFieldChecked<FFloatProperty>(Desc->CachedProperty);
-				Property->SetPropertyValue(Address, static_cast<float>(InValue));
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Double:
-			{
-				const FDoubleProperty* Property = CastFieldChecked<FDoubleProperty>(Desc->CachedProperty);
-				Property->SetPropertyValue(Address, InValue);
-				return EPropertyBagResult::Success;
-			}
-		case EPropertyBagPropertyType::Enum:
-			{
-				const FEnumProperty* EnumProperty = CastFieldChecked<FEnumProperty>(Desc->CachedProperty);
-				const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-				check(UnderlyingProperty);
-				UnderlyingProperty->SetIntPropertyValue(Address, static_cast<uint64>(InValue));
-				return EPropertyBagResult::Success;
-			}
-		default:
-			return EPropertyBagResult::TypeMismatch;
-		}
+		const bool bResult = UE::StructUtils::SetPropertyValueFromDouble(Desc->CachedProperty, Address, InValue);
+		return bResult ? EPropertyBagResult::Success : EPropertyBagResult::TypeMismatch;
 	}
 
 	// Generic property setter. Used for FName, FString, FText 
@@ -1178,7 +945,7 @@ namespace UE::StructUtils::Private
 		return EPropertyBagResult::Success;
 	}
 
-	EPropertyBagResult SetPropertyValueAsEnum(const FPropertyBagPropertyDesc* Desc, void* Address, const uint8 InValue, const UEnum* Enum)
+	EPropertyBagResult SetPropertyValueAsEnum(const FPropertyBagPropertyDesc* Desc, void* Address, const int64 InValue, const UEnum* Enum)
 	{
 		if (Desc == nullptr || Desc->CachedProperty == nullptr)
 		{
@@ -1197,18 +964,33 @@ namespace UE::StructUtils::Private
 			return EPropertyBagResult::TypeMismatch;
 		}
 
-		const FEnumProperty* EnumProperty = CastFieldChecked<FEnumProperty>(Desc->CachedProperty);
-		const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-		check(UnderlyingProperty);
+		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Desc->CachedProperty))
+		{
+			const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+			check(UnderlyingProperty);
 
-		if (Enum != EnumProperty->GetEnum())
+			if (Enum != EnumProperty->GetEnum())
+			{
+				return EPropertyBagResult::TypeMismatch;
+			}
+	
+			UnderlyingProperty->SetIntPropertyValue(Address, InValue);
+	
+			return EPropertyBagResult::Success;
+		}
+		else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Desc->CachedProperty))
+		{
+			if (Enum != ByteProperty->Enum)
+			{
+				return EPropertyBagResult::TypeMismatch;
+			}
+			ByteProperty->SetPropertyValue(Address, static_cast<uint8>(InValue));
+			return EPropertyBagResult::Success;
+		}
+		else
 		{
 			return EPropertyBagResult::TypeMismatch;
 		}
-	
-		UnderlyingProperty->SetIntPropertyValue(Address, static_cast<uint64>(InValue));
-	
-		return EPropertyBagResult::Success;
 	}
 
 	EPropertyBagResult SetPropertyValueAsStruct(const FPropertyBagPropertyDesc* Desc, void* Address, const FConstStructView InValue)
@@ -1666,6 +1448,10 @@ FPropertyBagPropertyDesc::FPropertyBagPropertyDesc(const FName InName, const FPr
 {
 	ValueType = UE::StructUtils::Private::GetValueTypeFromProperty(InSourceProperty);
 	ValueTypeObject = UE::StructUtils::Private::GetValueTypeObjectFromProperty(InSourceProperty);
+
+	KeyType = UE::StructUtils::Private::GetKeyTypeFromProperty(InSourceProperty);
+	KeyTypeObject = UE::StructUtils::Private::GetKeyTypeObjectFromProperty(InSourceProperty);
+
 	// @todo : improve error handling - if we reach the nested containers limit, the Desc will be invalid (empty container types)
 	ContainerTypes = UE::StructUtils::Private::GetContainerTypesFromProperty(InSourceProperty);
 
@@ -1743,6 +1529,17 @@ FArchive& operator<<(FArchive& Ar, FPropertyBagPropertyDesc& Bag)
 		}
 #endif
 	}
+
+	if (Ar.CustomVer(FPropertyBagCustomVersion::GUID) >= FPropertyBagCustomVersion::PropertyFlags)
+	{
+		Ar << Bag.PropertyFlags;
+	}
+
+	if (Ar.CustomVer(FPropertyBagCustomVersion::GUID) >= FPropertyBagCustomVersion::KeyTypes)
+	{
+		Ar << Bag.KeyType;
+		Ar << Bag.KeyTypeObject;
+	}
 	
 	return Ar;
 }
@@ -1752,7 +1549,10 @@ bool FPropertyBagPropertyDesc::IsNumericType() const
 	switch (ValueType)
 	{
 	case EPropertyBagPropertyType::Bool: return true;
+	case EPropertyBagPropertyType::Int8: return true;
 	case EPropertyBagPropertyType::Byte: return true;
+	case EPropertyBagPropertyType::Int16: return true;
+	case EPropertyBagPropertyType::UInt16: return true;
 	case EPropertyBagPropertyType::Int32: return true;
 	case EPropertyBagPropertyType::UInt32: return true;
 	case EPropertyBagPropertyType::Int64: return true;
@@ -1768,10 +1568,16 @@ bool FPropertyBagPropertyDesc::IsUnsignedNumericType() const
 	switch (ValueType)
 	{
 	case EPropertyBagPropertyType::Byte: return true;
+	case EPropertyBagPropertyType::UInt16: return true;
 	case EPropertyBagPropertyType::UInt32: return true;
 	case EPropertyBagPropertyType::UInt64: return true;
 	default: return false;
 	}
+}
+
+bool FPropertyBagPropertyDesc::IsNumericIntegralType() const
+{
+	return UE::StructUtils::Private::IsNumericIntegralType(ValueType);
 }
 
 bool FPropertyBagPropertyDesc::IsNumericFloatType() const
@@ -1848,7 +1654,10 @@ bool FPropertyBagPropertyDesc::CompatibleType(const FPropertyBagPropertyDesc& Ot
 	// Struct and enum must have same value type class
 	if (ValueType == EPropertyBagPropertyType::Enum || ValueType == EPropertyBagPropertyType::Struct)
 	{
-		return ValueTypeObject == Other.ValueTypeObject; 
+		if (ValueTypeObject != Other.ValueTypeObject)
+		{
+			return false;
+		}
 	}
 
 	// Objects should be castable.
@@ -1856,6 +1665,29 @@ bool FPropertyBagPropertyDesc::CompatibleType(const FPropertyBagPropertyDesc& Ot
 	{
 		const UClass* ObjectClass = Cast<const UClass>(ValueTypeObject);
 		const UClass* OtherObjectClass = Cast<const UClass>(Other.ValueTypeObject);
+		if (!UE::StructUtils::Private::CanCastTo(OtherObjectClass, ObjectClass))
+		{
+			return false;
+		}
+	}
+
+	// Keys must match.
+	if (KeyType != Other.KeyType)
+	{
+		return false;
+	}
+
+	// Struct and enum keys must have same key type class
+	if (KeyType == EPropertyBagPropertyType::Enum || KeyType == EPropertyBagPropertyType::Struct)
+	{
+		return KeyTypeObject == Other.KeyTypeObject;
+	}
+
+	// Object keys should be castable.
+	if (KeyType == EPropertyBagPropertyType::Object)
+	{
+		const UClass* ObjectClass = Cast<const UClass>(KeyTypeObject);
+		const UClass* OtherObjectClass = Cast<const UClass>(Other.KeyTypeObject);
 		return UE::StructUtils::Private::CanCastTo(OtherObjectClass, ObjectClass);
 	}
 
@@ -1977,6 +1809,11 @@ EPropertyBagAlterationResult FInstancedPropertyBag::AddProperties(const TConstAr
 			}
 		}
 
+		if (!UE::StructUtils::Private::IsTypeHashable(NewDesc.KeyType, NewDesc.KeyTypeObject))
+		{
+			return EPropertyBagAlterationResult::PropertyKeyTypeNotHashable;
+		}
+
 		FPropertyBagPropertyDesc* ExistingProperty = Descs.FindByPredicate([&NewDesc](const FPropertyBagPropertyDesc& Desc) { return Desc.Name == NewDesc.Name; });
 		if (ExistingProperty != nullptr)
 		{
@@ -2009,14 +1846,19 @@ EPropertyBagAlterationResult FInstancedPropertyBag::AddProperty(const FName InNa
 	return AddProperties({ FPropertyBagPropertyDesc(InName, InValueType, InValueTypeObject) }, bOverwrite);
 }
 
-EPropertyBagAlterationResult FInstancedPropertyBag::AddContainerProperty(const FName InName, const EPropertyBagContainerType InContainerType, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject, const bool bOverwrite)
+EPropertyBagAlterationResult FInstancedPropertyBag::AddContainerProperty(const FName InName, const EPropertyBagContainerType InContainerType, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject, const bool bOverwrite, const EPropertyBagPropertyType InKeyType, const UObject* InKeyTypeObject)
 {
-	return AddProperties({ FPropertyBagPropertyDesc(InName, InContainerType, InValueType, InValueTypeObject) }, bOverwrite);
+	return AddProperties({ FPropertyBagPropertyDesc(InName, InContainerType, InValueType, InValueTypeObject, CPF_Edit, InKeyType, InKeyTypeObject) }, bOverwrite);
 }
 
-EPropertyBagAlterationResult FInstancedPropertyBag::AddContainerProperty(const FName InName, const FPropertyBagContainerTypes InContainerTypes, const EPropertyBagPropertyType InValueType, UObject* InValueTypeObject, const bool bOverwrite)
+EPropertyBagAlterationResult FInstancedPropertyBag::AddContainerProperty(const FName InName, const FPropertyBagContainerTypes InContainerTypes, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject, const bool bOverwrite, const EPropertyBagPropertyType InKeyType, const UObject* InKeyTypeObject)
 {
-	return AddProperties({ FPropertyBagPropertyDesc(InName, InContainerTypes, InValueType, InValueTypeObject) }, bOverwrite);
+	return AddProperties({ FPropertyBagPropertyDesc(InName, InContainerTypes, InValueType, InValueTypeObject, CPF_Edit, InKeyType, InKeyTypeObject) }, bOverwrite);
+}
+
+EPropertyBagAlterationResult FInstancedPropertyBag::AddMapProperty(const FName InName, const EPropertyBagPropertyType InKeyType, const EPropertyBagPropertyType InValueType, const UObject* InKeyTypeObject, const UObject* InValueTypeObject, const EPropertyBagContainerType InNestedContainerType, bool bOverwrite)
+{
+	return AddProperties({ FPropertyBagPropertyDesc(InName, { EPropertyBagContainerType::Map, InNestedContainerType }, InValueType, InValueTypeObject, CPF_Edit, InKeyType, InKeyTypeObject)}, bOverwrite);
 }
 
 EPropertyBagAlterationResult FInstancedPropertyBag::AddProperty(const FName InName, const FProperty* InSourceProperty, const bool bOverwrite)
@@ -2280,88 +2122,90 @@ TValueOrError<bool, EPropertyBagResult> FInstancedPropertyBag::GetValueBool(cons
 	return MakeValue(ReturnValue != 0);
 }
 
-TValueOrError<uint8, EPropertyBagResult> FInstancedPropertyBag::GetValueByte(const FName Name) const
+template<typename T>
+TValueOrError<T, EPropertyBagResult> FInstancedPropertyBag::GetNumericalValue(const FName Name) const
 {
 	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
-	uint64 ReturnValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsUInt64(Desc, GetValueAddress(Desc), ReturnValue);
-	if (Result != EPropertyBagResult::Success)
+	if constexpr (std::is_floating_point_v<T>)
 	{
-		return MakeError(Result);
+		double ReturnValue = 0;
+		const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsDouble(Desc, GetValueAddress(Desc), ReturnValue);
+		if (Result != EPropertyBagResult::Success)
+		{
+			return MakeError(Result);
+		}
+		return MakeValue(static_cast<T>(ReturnValue));
 	}
-	return MakeValue(static_cast<uint8>(ReturnValue));
+	else if constexpr (std::is_unsigned_v<T>)
+	{
+		uint64 ReturnValue = 0;
+		const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsUInt64(Desc, GetValueAddress(Desc), ReturnValue);
+		if (Result != EPropertyBagResult::Success)
+		{
+			return MakeError(Result);
+		}
+		return MakeValue(static_cast<T>(ReturnValue));
+	}
+	else
+	{
+		int64 ReturnValue = 0;
+		const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsInt64(Desc, GetValueAddress(Desc), ReturnValue);
+		if (Result != EPropertyBagResult::Success)
+		{
+			return MakeError(Result);
+		}
+		return MakeValue(static_cast<T>(ReturnValue));
+	}
+}
+
+TValueOrError<int8, EPropertyBagResult> FInstancedPropertyBag::GetValueInt8(const FName Name) const
+{
+	return GetNumericalValue<int8>(Name);
+}
+
+TValueOrError<uint8, EPropertyBagResult> FInstancedPropertyBag::GetValueByte(const FName Name) const
+{
+	return GetNumericalValue<uint8>(Name);
+}
+
+TValueOrError<int16, EPropertyBagResult> FInstancedPropertyBag::GetValueInt16(const FName Name) const
+{
+	return GetNumericalValue<int16>(Name);
+}
+
+TValueOrError<uint16, EPropertyBagResult> FInstancedPropertyBag::GetValueUInt16(const FName Name) const
+{
+	return GetNumericalValue<uint16>(Name);
 }
 
 TValueOrError<int32, EPropertyBagResult> FInstancedPropertyBag::GetValueInt32(const FName Name) const
 {
-	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
-	int64 ReturnValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsInt64(Desc, GetValueAddress(Desc), ReturnValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue(static_cast<int32>(ReturnValue));
+	return GetNumericalValue<int32>(Name);
 }
 
 TValueOrError<uint32, EPropertyBagResult> FInstancedPropertyBag::GetValueUInt32(const FName Name) const
 {
-	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
-	uint64 ReturnValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsUInt64(Desc, GetValueAddress(Desc), ReturnValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue(static_cast<uint32>(ReturnValue));
+	return GetNumericalValue<uint32>(Name);
 }
 
 TValueOrError<int64, EPropertyBagResult> FInstancedPropertyBag::GetValueInt64(const FName Name) const
 {
-	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
-	int64 ReturnValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsInt64(Desc, GetValueAddress(Desc), ReturnValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue(ReturnValue);
+	return GetNumericalValue<int64>(Name);
 }
 
 TValueOrError<uint64, EPropertyBagResult> FInstancedPropertyBag::GetValueUInt64(const FName Name) const
 {
-	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
-	uint64 ReturnValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsUInt64(Desc, GetValueAddress(Desc), ReturnValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue((uint64)ReturnValue);
+	return GetNumericalValue<uint64>(Name);
 }
 
 TValueOrError<float, EPropertyBagResult> FInstancedPropertyBag::GetValueFloat(const FName Name) const
 {
-	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
-	double ReturnValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsDouble(Desc, GetValueAddress(Desc), ReturnValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue(static_cast<float>(ReturnValue));
+	return GetNumericalValue<float>(Name);
 }
 
 TValueOrError<double, EPropertyBagResult> FInstancedPropertyBag::GetValueDouble(const FName Name) const
 {
-	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
-	double ReturnValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsDouble(Desc, GetValueAddress(Desc), ReturnValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue(ReturnValue);
+	return GetNumericalValue<double>(Name);
 }
 
 TValueOrError<FName, EPropertyBagResult> FInstancedPropertyBag::GetValueName(const FName Name) const
@@ -2402,8 +2246,18 @@ TValueOrError<FText, EPropertyBagResult> FInstancedPropertyBag::GetValueText(con
 
 TValueOrError<uint8, EPropertyBagResult> FInstancedPropertyBag::GetValueEnum(const FName Name, const UEnum* RequestedEnum) const
 {
+	TValueOrError<int64, EPropertyBagResult> Result = GetValueEnumInt64(Name, RequestedEnum);
+	if (Result.HasValue())
+	{
+		return MakeValue(static_cast<uint8>(Result.GetValue()));
+	}
+	return MakeError(Result.GetError());
+}
+
+TValueOrError<int64, EPropertyBagResult> FInstancedPropertyBag::GetValueEnumInt64(const FName Name, const UEnum* RequestedEnum) const
+{
 	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
-	uint8 ReturnValue;
+	int64 ReturnValue;
 	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyValueAsEnum(Desc, RequestedEnum, GetValueAddress(Desc), ReturnValue);
 	if (Result != EPropertyBagResult::Success)
 	{
@@ -2481,7 +2335,7 @@ TValueOrError<FString, EPropertyBagResult> FInstancedPropertyBag::GetValueSerial
 	FString OutStringValue;
 	if (!Property->ExportText_Direct(OutStringValue, ValueAddress, ValueAddress, nullptr, PPF_None))
 	{
-		UE_LOG(LogCore, Warning, TEXT("PropertyBag: Getting the serialized value of the property '%s' failed."), *Desc->Name.ToString());
+		UE_LOGF(LogCore, Warning, "PropertyBag: Getting the serialized value of the property '%ls' failed.", *Desc->Name.ToString());
 		return MakeError(EPropertyBagResult::TypeMismatch);
 	}
 
@@ -2504,116 +2358,95 @@ TValueOrError<bool, EPropertyBagResult> FInstancedPropertyBag::GetValueBool(cons
 	return MakeValue(ReturnValue != 0);
 }
 
-TValueOrError<uint8, EPropertyBagResult> FInstancedPropertyBag::GetValueByte(const FPropertyBagPropertyDesc& Desc) const
+template<typename T>
+TValueOrError<T, EPropertyBagResult> FInstancedPropertyBag::GetNumericalValue(const FPropertyBagPropertyDesc& Desc) const
 {
 	if (!OwnsPropertyDesc(Desc))
 	{
 		return MakeError(EPropertyBagResult::PropertyNotFound);
 	}
 
-	uint64 ReturnValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsUInt64(&Desc, GetValueAddress(&Desc), ReturnValue);
-	if (Result != EPropertyBagResult::Success)
+	if constexpr (std::is_floating_point<T>::value)
 	{
-		return MakeError(Result);
+		double ReturnValue = 0.0;
+		const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsDouble(&Desc, GetValueAddress(&Desc), ReturnValue);
+		if (Result != EPropertyBagResult::Success)
+		{
+			return MakeError(Result);
+		}
+		return MakeValue(static_cast<T>(ReturnValue));
 	}
-	return MakeValue(static_cast<uint8>(ReturnValue));
+	else if constexpr (std::is_unsigned<T>::value)
+	{
+		uint64 ReturnValue = 0;
+		const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsUInt64(&Desc, GetValueAddress(&Desc), ReturnValue);
+		if (Result != EPropertyBagResult::Success)
+		{
+			return MakeError(Result);
+		}
+		return MakeValue(static_cast<T>(ReturnValue));
+	}
+	else
+	{
+		int64 ReturnValue = 0;
+		const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsInt64(&Desc, GetValueAddress(&Desc), ReturnValue);
+		if (Result != EPropertyBagResult::Success)
+		{
+			return MakeError(Result);
+		}
+		return MakeValue(static_cast<T>(ReturnValue));
+	}
+}
+
+TValueOrError<int8, EPropertyBagResult> FInstancedPropertyBag::GetValueInt8(const FPropertyBagPropertyDesc& Desc) const
+{
+	return GetNumericalValue<int8>(Desc);
+}
+
+TValueOrError<uint8, EPropertyBagResult> FInstancedPropertyBag::GetValueByte(const FPropertyBagPropertyDesc& Desc) const
+{
+	return GetNumericalValue<uint8>(Desc);
+}
+
+TValueOrError<int16, EPropertyBagResult> FInstancedPropertyBag::GetValueInt16(const FPropertyBagPropertyDesc& Desc) const
+{
+	return GetNumericalValue<int16>(Desc);
+}
+
+TValueOrError<uint16, EPropertyBagResult> FInstancedPropertyBag::GetValueUInt16(const FPropertyBagPropertyDesc& Desc) const
+{
+	return GetNumericalValue<uint16>(Desc);
 }
 
 TValueOrError<int32, EPropertyBagResult> FInstancedPropertyBag::GetValueInt32(const FPropertyBagPropertyDesc& Desc) const
 {
-	if (!OwnsPropertyDesc(Desc))
-	{
-		return MakeError(EPropertyBagResult::PropertyNotFound);
-	}
-
-	int64 ReturnValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsInt64(&Desc, GetValueAddress(&Desc), ReturnValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue(static_cast<int32>(ReturnValue));
+	return GetNumericalValue<int32>(Desc);
 }
 
 TValueOrError<uint32, EPropertyBagResult> FInstancedPropertyBag::GetValueUInt32(const FPropertyBagPropertyDesc& Desc) const
 {
-	if (!OwnsPropertyDesc(Desc))
-	{
-		return MakeError(EPropertyBagResult::PropertyNotFound);
-	}
-
-	uint64 ReturnValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsUInt64(&Desc, GetValueAddress(&Desc), ReturnValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue(static_cast<uint32>(ReturnValue));
+	return GetNumericalValue<uint32>(Desc);
 }
 
 TValueOrError<int64, EPropertyBagResult> FInstancedPropertyBag::GetValueInt64(const FPropertyBagPropertyDesc& Desc) const
 {
-	if (!OwnsPropertyDesc(Desc))
-	{
-		return MakeError(EPropertyBagResult::PropertyNotFound);
-	}
 
-	int64 ReturnValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsInt64(&Desc, GetValueAddress(&Desc), ReturnValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue(ReturnValue);
+	return GetNumericalValue<int64>(Desc);
 }
 
 TValueOrError<uint64, EPropertyBagResult> FInstancedPropertyBag::GetValueUInt64(const FPropertyBagPropertyDesc& Desc) const
 {
-	if (!OwnsPropertyDesc(Desc))
-	{
-		return MakeError(EPropertyBagResult::PropertyNotFound);
-	}
-
-	uint64 ReturnValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsUInt64(&Desc, GetValueAddress(&Desc), ReturnValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue((uint64)ReturnValue);
+	return GetNumericalValue<uint64>(Desc);
 }
 
 TValueOrError<float, EPropertyBagResult> FInstancedPropertyBag::GetValueFloat(const FPropertyBagPropertyDesc& Desc) const
 {
-	if (!OwnsPropertyDesc(Desc))
-	{
-		return MakeError(EPropertyBagResult::PropertyNotFound);
-	}
-
-	double ReturnValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsDouble(&Desc, GetValueAddress(&Desc), ReturnValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue(static_cast<float>(ReturnValue));
+	return GetNumericalValue<float>(Desc);
 }
 
 TValueOrError<double, EPropertyBagResult> FInstancedPropertyBag::GetValueDouble(const FPropertyBagPropertyDesc& Desc) const
 {
-	if (!OwnsPropertyDesc(Desc))
-	{
-		return MakeError(EPropertyBagResult::PropertyNotFound);
-	}
-
-	double ReturnValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsDouble(&Desc, GetValueAddress(&Desc), ReturnValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue(ReturnValue);
+	return GetNumericalValue<double>(Desc);
 }
 
 TValueOrError<FName, EPropertyBagResult> FInstancedPropertyBag::GetValueName(const FPropertyBagPropertyDesc& Desc) const
@@ -2666,12 +2499,22 @@ TValueOrError<FText, EPropertyBagResult> FInstancedPropertyBag::GetValueText(con
 
 TValueOrError<uint8, EPropertyBagResult> FInstancedPropertyBag::GetValueEnum(const FPropertyBagPropertyDesc& Desc, const UEnum* RequestedEnum) const
 {
+	TValueOrError<int64, EPropertyBagResult> Result = GetValueEnumInt64(Desc, RequestedEnum);
+	if (Result.HasValue())
+	{
+		return MakeValue(static_cast<uint8>(Result.GetValue()));
+	}
+	return MakeError(Result.GetError());
+}
+
+TValueOrError<int64, EPropertyBagResult> FInstancedPropertyBag::GetValueEnumInt64(const FPropertyBagPropertyDesc& Desc, const UEnum* RequestedEnum) const
+{
 	if (!OwnsPropertyDesc(Desc))
 	{
 		return MakeError(EPropertyBagResult::PropertyNotFound);
 	}
 
-	uint8 ReturnValue;
+	int64 ReturnValue;
 	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyValueAsEnum(&Desc, RequestedEnum, GetValueAddress(&Desc), ReturnValue);
 	if (Result != EPropertyBagResult::Success)
 	{
@@ -2838,13 +2681,75 @@ TValueOrError<const FPropertyBagSetRef, EPropertyBagResult> FInstancedPropertyBa
 	return MakeValue(FPropertyBagSetRef(Desc, Address));
 }
 
+TValueOrError<FPropertyBagMapRef, EPropertyBagResult> FInstancedPropertyBag::GetMutableMapRef(const FPropertyBagPropertyDesc& Desc)
+{
+	if (!OwnsPropertyDesc(Desc))
+	{
+		return MakeError(EPropertyBagResult::PropertyNotFound);
+	}
+	check(Desc.CachedProperty);
+
+	if (Desc.ContainerTypes.GetFirstContainerType() != EPropertyBagContainerType::Map)
+	{
+		return MakeError(EPropertyBagResult::TypeMismatch);
+	}
+
+	const void* Address = GetValueAddress(&Desc);
+	if (Address == nullptr)
+	{
+		return MakeError(EPropertyBagResult::PropertyNotFound);
+	}
+
+	return MakeValue(FPropertyBagMapRef(Desc, Address));
+}
+
+TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> FInstancedPropertyBag::GetMapRef(const FPropertyBagPropertyDesc& Desc) const
+{
+	if (!OwnsPropertyDesc(Desc))
+	{
+		return MakeError(EPropertyBagResult::PropertyNotFound);
+	}
+	check(Desc.CachedProperty);
+
+	if (Desc.ContainerTypes.GetFirstContainerType() != EPropertyBagContainerType::Map)
+	{
+		return MakeError(EPropertyBagResult::TypeMismatch);
+	}
+
+	const void* Address = GetValueAddress(&Desc);
+	if (Address == nullptr)
+	{
+		return MakeError(EPropertyBagResult::PropertyNotFound);
+	}
+
+	return MakeValue(FPropertyBagMapRef(Desc, Address));
+}
+
 EPropertyBagResult FInstancedPropertyBag::SetValueBool(const FName Name, const bool bInValue)
 {
 	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
 	return UE::StructUtils::Private::SetPropertyFromInt64(Desc, GetMutableValueAddress(Desc), bInValue ? 1 : 0);
 }
 
+EPropertyBagResult FInstancedPropertyBag::SetValueInt8(const FName Name, const int8 InValue)
+{
+	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
+	return UE::StructUtils::Private::SetPropertyFromInt64(Desc, GetMutableValueAddress(Desc), InValue);
+}
+
 EPropertyBagResult FInstancedPropertyBag::SetValueByte(const FName Name, const uint8 InValue)
+{
+	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
+	return UE::StructUtils::Private::SetPropertyFromUInt64(Desc, GetMutableValueAddress(Desc), InValue);
+}
+
+EPropertyBagResult FInstancedPropertyBag::SetValueInt16(const FName Name, const int16 InValue)
+{
+	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
+	return UE::StructUtils::Private::SetPropertyFromInt64(Desc, GetMutableValueAddress(Desc), InValue);
+}
+
+EPropertyBagResult FInstancedPropertyBag::SetValueUInt16(const FName Name, const uint16 InValue)
 {
 	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
 	return UE::StructUtils::Private::SetPropertyFromUInt64(Desc, GetMutableValueAddress(Desc), InValue);
@@ -2859,7 +2764,7 @@ EPropertyBagResult FInstancedPropertyBag::SetValueInt32(const FName Name, const 
 EPropertyBagResult FInstancedPropertyBag::SetValueUInt32(const FName Name, const uint32 InValue)
 {
 	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
-	return UE::StructUtils::Private::SetPropertyFromUInt64(Desc, GetMutableValueAddress(Desc), (uint64)InValue);
+	return UE::StructUtils::Private::SetPropertyFromUInt64(Desc, GetMutableValueAddress(Desc), InValue);
 }
 
 EPropertyBagResult FInstancedPropertyBag::SetValueInt64(const FName Name, const int64 InValue)
@@ -2904,7 +2809,7 @@ EPropertyBagResult FInstancedPropertyBag::SetValueText(const FName Name, const F
 	return UE::StructUtils::Private::SetPropertyValue<FText, FTextProperty>(Desc, GetMutableValueAddress(Desc), InValue);
 }
 
-EPropertyBagResult FInstancedPropertyBag::SetValueEnum(const FName Name, const uint8 InValue, const UEnum* Enum)
+EPropertyBagResult FInstancedPropertyBag::SetValueEnum(const FName Name, const int64 InValue, const UEnum* Enum)
 {
 	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
 	return UE::StructUtils::Private::SetPropertyValueAsEnum(Desc, GetMutableValueAddress(Desc), InValue, Enum);
@@ -2953,7 +2858,7 @@ EPropertyBagResult FInstancedPropertyBag::SetValueSerializedString(const FName N
 
 	if (!Property->ImportText_Direct(*InValue, GetMutableValueAddress(Desc), nullptr, PPF_None))
 	{
-		UE_LOG(LogCore, Warning, TEXT("PropertyBag: Setting the value of the property '%s' failed because the string representation provided was not accepted."), *Desc->Name.ToString());
+		UE_LOGF(LogCore, Warning, "PropertyBag: Setting the value of the property '%ls' failed because the string representation provided was not accepted.", *Desc->Name.ToString());
 		return EPropertyBagResult::TypeMismatch;
 	}
 
@@ -2993,7 +2898,34 @@ EPropertyBagResult FInstancedPropertyBag::SetValueBool(const FPropertyBagPropert
 	return UE::StructUtils::Private::SetPropertyFromInt64(&Desc, GetMutableValueAddress(&Desc), bInValue ? 1 : 0);
 }
 
+EPropertyBagResult FInstancedPropertyBag::SetValueInt8(const FPropertyBagPropertyDesc& Desc, const int8 InValue)
+{
+	if (!OwnsPropertyDesc(Desc))
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+	return UE::StructUtils::Private::SetPropertyFromInt64(&Desc, GetMutableValueAddress(&Desc), InValue);
+}
+
 EPropertyBagResult FInstancedPropertyBag::SetValueByte(const FPropertyBagPropertyDesc& Desc, const uint8 InValue)
+{
+	if (!OwnsPropertyDesc(Desc))
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+	return UE::StructUtils::Private::SetPropertyFromUInt64(&Desc, GetMutableValueAddress(&Desc), InValue);
+}
+
+EPropertyBagResult FInstancedPropertyBag::SetValueInt16(const FPropertyBagPropertyDesc& Desc, const int16 InValue)
+{
+	if (!OwnsPropertyDesc(Desc))
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+	return UE::StructUtils::Private::SetPropertyFromInt64(&Desc, GetMutableValueAddress(&Desc), InValue);
+}
+
+EPropertyBagResult FInstancedPropertyBag::SetValueUInt16(const FPropertyBagPropertyDesc& Desc, const uint16 InValue)
 {
 	if (!OwnsPropertyDesc(Desc))
 	{
@@ -3017,7 +2949,7 @@ EPropertyBagResult FInstancedPropertyBag::SetValueUInt32(const FPropertyBagPrope
 	{
 		return EPropertyBagResult::PropertyNotFound;
 	}
-	return UE::StructUtils::Private::SetPropertyFromUInt64(&Desc, GetMutableValueAddress(&Desc), (uint64)InValue);
+	return UE::StructUtils::Private::SetPropertyFromUInt64(&Desc, GetMutableValueAddress(&Desc), InValue);
 }
 
 EPropertyBagResult FInstancedPropertyBag::SetValueInt64(const FPropertyBagPropertyDesc& Desc, const int64 InValue)
@@ -3083,7 +3015,7 @@ EPropertyBagResult FInstancedPropertyBag::SetValueText(const FPropertyBagPropert
 	return UE::StructUtils::Private::SetPropertyValue<FText, FTextProperty>(&Desc, GetMutableValueAddress(&Desc), InValue);
 }
 
-EPropertyBagResult FInstancedPropertyBag::SetValueEnum(const FPropertyBagPropertyDesc& Desc, const uint8 InValue, const UEnum* Enum)
+EPropertyBagResult FInstancedPropertyBag::SetValueEnum(const FPropertyBagPropertyDesc& Desc, const int64 InValue, const UEnum* Enum)
 {
 	if (!OwnsPropertyDesc(Desc))
 	{
@@ -3230,8 +3162,87 @@ TValueOrError<const FPropertyBagSetRef, EPropertyBagResult> FInstancedPropertyBa
 	return MakeValue(FPropertyBagSetRef(*Desc, Address));
 }
 
+TValueOrError<FPropertyBagMapRef, EPropertyBagResult> FInstancedPropertyBag::GetMutableMapRef(const FName Name)
+{
+	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
+	if (Desc == nullptr)
+	{
+		return MakeError(EPropertyBagResult::PropertyNotFound);
+	}
+	check(Desc->CachedProperty);
+
+	if (Desc->ContainerTypes.GetFirstContainerType() != EPropertyBagContainerType::Map)
+	{
+		return MakeError(EPropertyBagResult::TypeMismatch);
+	}
+
+	const void* Address = GetValueAddress(Desc);
+	if (Address == nullptr)
+	{
+		return MakeError(EPropertyBagResult::PropertyNotFound);
+	}
+
+	return MakeValue(FPropertyBagMapRef(*Desc, Address));
+}
+
+TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> FInstancedPropertyBag::GetMapRef(const FName Name) const
+{
+	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
+	if (Desc == nullptr)
+	{
+		return MakeError(EPropertyBagResult::PropertyNotFound);
+	}
+	check(Desc->CachedProperty);
+
+	if (Desc->ContainerTypes.GetFirstContainerType() != EPropertyBagContainerType::Map)
+	{
+		return MakeError(EPropertyBagResult::TypeMismatch);
+	}
+
+	const void* Address = GetValueAddress(Desc);
+	if (Address == nullptr)
+	{
+		return MakeError(EPropertyBagResult::PropertyNotFound);
+	}
+
+	return MakeValue(FPropertyBagMapRef(*Desc, Address));
+}
+
 bool FInstancedPropertyBag::Identical(const FInstancedPropertyBag* Other, const uint32 PortFlags) const
 {
+#if WITH_EDITOR
+	// Struct can't be identical when re-instancing. The struct has to serialize to get the new values.
+	UE::StructUtils::FStructReinstancer* Reinstancer = UE::StructUtils::FStructReinstancer::GetInstance();
+	if (Other && Reinstancer && Reinstancer->IsSerializingForReinstantiation())
+	{
+		if (const UPropertyBag* BagStruct = GetPropertyBagStruct())
+		{
+			auto IsReinstanting = [Reinstancer](const UScriptStruct* Struct)
+				{
+					return Struct && Reinstancer->IsReinstanting(Struct);
+				};
+			TArrayView<const FPropertyBagPropertyDesc> PropertyDescs = BagStruct->PropertyDescs;
+			for (const FPropertyBagPropertyDesc& Desc : PropertyDescs)
+			{
+				if (Desc.ValueType == EPropertyBagPropertyType::Struct)
+				{
+					if (IsReinstanting(Cast<const UScriptStruct>(Desc.ValueTypeObject)))
+					{
+						return false;
+					}
+				}
+				if (Desc.KeyType == EPropertyBagPropertyType::Struct)
+				{
+					if (IsReinstanting(Cast<const UScriptStruct>(Desc.KeyTypeObject)))
+					{
+						return false;
+					}
+				}
+			}
+		}
+	}
+#endif // WITH_EDITOR
+
 	return Other && Value.Identical(&Other->Value, PortFlags);
 }
 
@@ -3268,14 +3279,48 @@ bool FInstancedPropertyBag::Serialize(FArchive& Ar)
 			TArray<FPropertyBagPropertyDesc> PropertyDescs;
 			Ar << PropertyDescs;
 
+#if WITH_EDITOR
+			const UE::StructUtils::FStructReinstancer* Reinstancer = UE::StructUtils::FStructReinstancer::GetInstance();
+#endif
+
 			for (FPropertyBagPropertyDesc& PropDesc : PropertyDescs)
 			{
 				if (PropDesc.ValueTypeObject)
 				{
+#if WITH_EDITOR
+					if (Reinstancer && PropDesc.ValueType == EPropertyBagPropertyType::Struct)
+					{
+						if (const UScriptStruct* ValueStruct = Cast<const UScriptStruct>(PropDesc.ValueTypeObject);
+							ValueStruct && Reinstancer->IsSerializingForReinstantiation())
+						{
+							if (const UScriptStruct* CompiledStruct = Reinstancer->GetCompiledReinstantingStruct(ValueStruct))
+							{
+								PropDesc.ValueTypeObject = CompiledStruct;
+							}
+						}
+					}
+#endif
 					Ar.Preload(const_cast<UObject*>(PropDesc.ValueTypeObject.Get()));
 				}
+				if (PropDesc.KeyTypeObject)
+				{
+#if WITH_EDITOR
+					if (Reinstancer && PropDesc.KeyType == EPropertyBagPropertyType::Struct)
+					{
+						if (const UScriptStruct* ValueStruct = Cast<const UScriptStruct>(PropDesc.KeyTypeObject);
+							ValueStruct && Reinstancer->IsSerializingForReinstantiation())
+						{
+							if (const UScriptStruct* CompiledStruct = Reinstancer->GetCompiledReinstantingStruct(ValueStruct))
+							{
+								PropDesc.KeyTypeObject = CompiledStruct;
+							}
+						}
+					}
+#endif
+					Ar.Preload(const_cast<UObject*>(PropDesc.KeyTypeObject.Get()));
+				}
 			}
-			
+
 			BagStruct = const_cast<UPropertyBag*>(UPropertyBag::GetOrCreateFromDescs(PropertyDescs));
 			Value.InitializeAs(BagStruct);
 
@@ -3293,7 +3338,7 @@ bool FInstancedPropertyBag::Serialize(FArchive& Ar)
 			}
 			else
 			{
-				UE_LOG(LogCore, Warning, TEXT("Unable to create serialized UPropertyBag -> Advance %u bytes in the archive and reset to empty FInstancedPropertyBag"), SerialSize);
+				UE_LOGF(LogCore, Warning, "Unable to create serialized UPropertyBag -> Advance %u bytes in the archive and reset to empty FInstancedPropertyBag", SerialSize);
 				Ar.Seek(Ar.Tell() + SerialSize);
 			}
 		}
@@ -3302,24 +3347,6 @@ bool FInstancedPropertyBag::Serialize(FArchive& Ar)
 			check(BagStruct);
 			
 			TArray<FPropertyBagPropertyDesc> PropertyDescs = BagStruct->PropertyDescs;
-#if WITH_EDITOR
-			// Save primary struct for user defined struct properties.
-			// This is used as part of the user defined struct reinstancing logic.
-			for (FPropertyBagPropertyDesc& Desc : PropertyDescs)
-			{
-				if (Desc.ValueType == EPropertyBagPropertyType::Struct)
-				{
-					const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Desc.ValueTypeObject);
-					if (UserDefinedStruct
-						&& UserDefinedStruct->Status == EUserDefinedStructureStatus::UDSS_Duplicate
-						&& UserDefinedStruct->PrimaryStruct.IsValid())
-					{
-						Desc.ValueTypeObject = UserDefinedStruct->PrimaryStruct.Get();
-					}
-				}
-			}
-#endif // WITH_EDITOR
-
 			Ar << PropertyDescs;
 
 			const int64 SizeOffset = Ar.Tell(); // Position to write the actual size after struct serialization
@@ -3339,6 +3366,60 @@ bool FInstancedPropertyBag::Serialize(FArchive& Ar)
 			SerialSize = static_cast<int32>(FinalOffset - InitialOffset);
 			Ar << SerialSize;
 			Ar.Seek(FinalOffset);	// Reset archive to its position
+
+#if WITH_EDITOR
+			// Destroy the memory. Making sure we are not using the memory with an invalid struct.
+			if (UE::StructUtils::FStructReinstancer* Reinstancer = UE::StructUtils::FStructReinstancer::GetInstance())
+			{
+				if (Ar.IsSaving() && Reinstancer->IsSerializingForReinstantiation())
+				{
+					for (const FPropertyBagPropertyDesc& Desc : PropertyDescs)
+					{
+						if (Desc.ValueType == EPropertyBagPropertyType::Struct)
+						{
+							if (const UScriptStruct* ValueStruct = Cast<const UScriptStruct>(Desc.ValueTypeObject);
+								ValueStruct && Reinstancer->IsReinstanting(ValueStruct))
+							{
+								Value.InitializeAs(nullptr);
+								break;
+							}
+						}
+						if (Desc.KeyType == EPropertyBagPropertyType::Struct)
+						{
+							if (const UScriptStruct* KeyStruct = Cast<const UScriptStruct>(Desc.KeyTypeObject);
+								KeyStruct&& Reinstancer->IsReinstanting(KeyStruct))
+							{
+								Value.InitializeAs(nullptr);
+								break;
+							}
+						}
+					}
+				}
+			}
+#endif
+		}
+		else
+		{
+			// Inspector archives that are neither Saving nor Loading nor any of the modes handled
+			// by the previous branch (e.g. FArchiveCrc32 used by UE::StructUtils::GetStructInstanceCrc32,
+			// CityHash64-based archive used by GetStructHash64). Without this branch the property bag
+			// payload would not contribute to the hash.
+			//
+			// The generated UPropertyBag is interned by name `[Prefix_]PropertyBag_<BagHash>`, where
+			// BagHash is derived from the (sanitized) descs (see UPropertyBag::GetOrCreateFromDescs).
+			// Within a process, the FName uniquely identifies the interned bag, so serializing it gives
+			// passive archives the schema disambiguation they need (UseBinarySerialization is true here,
+			// which routes BagStruct->SerializeItem to SerializeBin - properties walked by offset, no
+			// names in the stream) without paying for the full descs array.
+			check(BagStruct);
+
+			FName BagStructName = BagStruct->GetFName();
+			Ar << BagStructName;
+
+			if (Value.GetMutableMemory() != nullptr)
+			{
+				BagStruct->SerializeItem(Ar, Value.GetMutableMemory(), /*Defaults*/nullptr);
+			}
 		}
 	}
 	else
@@ -3357,61 +3438,34 @@ void FInstancedPropertyBag::AddStructReferencedObjects(FReferenceCollector& Coll
 {
 #if WITH_EDITOR
 	// Reference collector is used to visit all instances of instanced structs the the like when a user defined struct is reinstanced.
-	if (const UUserDefinedStruct* StructureToReinstance = UE::StructUtils::Private::GetStructureToReinstantiate())
+	if (UE::StructUtils::FStructReinstancer* Reinstancer = UE::StructUtils::FStructReinstancer::GetInstance())
 	{
-		const UPropertyBag* Bag = GetPropertyBagStruct();
-		if (Bag && Bag->ContainsUserDefinedStruct(StructureToReinstance))
+		if (UPropertyBag* BagStruct = Cast<UPropertyBag>(const_cast<UScriptStruct*>(Value.GetScriptStruct())))
 		{
-			if (StructureToReinstance->Status == EUserDefinedStructureStatus::UDSS_Duplicate)
-			{
-				// On the first pass we create a new bag that contains copy of UDS that represents the currently allocated struct.
-				// GStructureToReinstance is the duplicated struct, and GStructureToReinstance->PrimaryStruct is the UDS that is being reinstanced.
-
-				TArray<FPropertyBagPropertyDesc> PropertyDescs = Bag->PropertyDescs;
-				for (FPropertyBagPropertyDesc& Desc : PropertyDescs)
+			auto MarkAsRequiresReinstantiation = [Reinstancer](TObjectPtr<const UObject>& TypeObject)
 				{
-					if (Desc.ValueType == EPropertyBagPropertyType::Struct)
+					const UScriptStruct* Struct = Cast<const UScriptStruct>(TypeObject);
+					if (Struct && Reinstancer->IsReinstanting(Struct))
 					{
-						if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Desc.ValueTypeObject))
+						Reinstancer->MarkAsRequiresReinstantiation();
+						// It is not necessary to change the struct to a duplicated one, but it helps with tracking mistakes and prevents memory stomps.
+						if (const UScriptStruct* Duplicated = Reinstancer->GetDuplicatedReinstantingStruct(Struct))
 						{
-							if (UserDefinedStruct == StructureToReinstance->PrimaryStruct)
-							{
-								Desc.ValueTypeObject = StructureToReinstance;
-							}
-						}					
+							TypeObject = Duplicated;
+						}
 					}
-				}
-
-				const UPropertyBag* NewBag = UPropertyBag::GetOrCreateFromDescs(PropertyDescs);
-				Value.ReplaceScriptStructInternal(NewBag);
-
-				// Adjust recount manually, since we replaced the struct above.
-				Bag->DecrementRefCount();
-				NewBag->IncrementRefCount();
-			}
-			else
+				};
+			TArrayView<FPropertyBagPropertyDesc> PropertyDescs = BagStruct->PropertyDescs;
+			for (FPropertyBagPropertyDesc& Desc : PropertyDescs)
 			{
-				// On the second pass we reinstantiate the data using serialization.
-				// When saving, the UDSs are written using the duplicate which represents current layout, but PrimaryStruct is serialized as the type.
-				// When reading, the data is initialized with the new type, and the serialization will take care of reading from the old data.
-
-				if (UObject* Outer = UE::StructUtils::Private::GetCurrentReinstantiationOuterObject())
+				if (Desc.ValueType == EPropertyBagPropertyType::Struct)
 				{
-					if (!Outer->IsA<UClass>() && !Outer->HasAnyFlags(RF_ClassDefaultObject))
-					{
-						(void)Outer->MarkPackageDirty();
-					}
+					MarkAsRequiresReinstantiation(Desc.ValueTypeObject);
 				}
-				
-				TArray<uint8> Data;
-
-				FMemoryWriter Writer(Data);
-				FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/true);
-				Serialize(WriterProxy);
-				
-				FMemoryReader Reader(Data);
-				FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
-				Serialize(ReaderProxy);
+				if (Desc.KeyType == EPropertyBagPropertyType::Struct)
+				{
+					MarkAsRequiresReinstantiation(Desc.KeyTypeObject);
+				}
 			}
 		}
 	}
@@ -3427,6 +3481,10 @@ void FInstancedPropertyBag::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 			if (Desc.ValueTypeObject)
 			{
 				OutDeps.Add(const_cast<UObject*>(Desc.ValueTypeObject.Get()));
+			}
+			if (Desc.KeyTypeObject)
+			{
+				OutDeps.Add(const_cast<UObject*>(Desc.KeyTypeObject.Get()));
 			}
 		}
 
@@ -3495,81 +3553,89 @@ TValueOrError<bool, EPropertyBagResult> FPropertyBagArrayRef::GetValueBool(const
 	return MakeValue(IntValue != 0);
 }
 
+template<typename T>
+TValueOrError<T, EPropertyBagResult> FPropertyBagArrayRef::GetNumericalValue(const int32 Index) const
+{
+	if constexpr (std::is_floating_point_v<T>)
+	{
+		double DblValue = 0.0;
+		const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsDouble(&ValueDesc, GetAddress(Index), DblValue);
+		if (Result != EPropertyBagResult::Success)
+		{
+			return MakeError(Result);
+		}
+		return MakeValue(static_cast<T>(DblValue));
+	}
+	else if constexpr (std::is_unsigned_v<T>)
+	{
+		uint64 IntValue = 0;
+		const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsUInt64(&ValueDesc, GetAddress(Index), IntValue);
+		if (Result != EPropertyBagResult::Success)
+		{
+			return MakeError(Result);
+		}
+		return MakeValue(static_cast<T>(IntValue));
+	}
+	else
+	{
+		int64 IntValue = 0;
+		const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsInt64(&ValueDesc, GetAddress(Index), IntValue);
+		if (Result != EPropertyBagResult::Success)
+		{
+			return MakeError(Result);
+		}
+		return MakeValue(static_cast<T>(IntValue));
+	}
+}
+
+TValueOrError<int8, EPropertyBagResult> FPropertyBagArrayRef::GetValueInt8(const int32 Index) const
+{
+	return GetNumericalValue<int8>(Index);
+}
+
 TValueOrError<uint8, EPropertyBagResult> FPropertyBagArrayRef::GetValueByte(const int32 Index) const
 {
-	uint64 IntValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsUInt64(&ValueDesc, GetAddress(Index), IntValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue(static_cast<uint8>(IntValue));
+	return GetNumericalValue<uint8>(Index);
+}
+
+TValueOrError<int16, EPropertyBagResult> FPropertyBagArrayRef::GetValueInt16(const int32 Index) const
+{
+	return GetNumericalValue<int16>(Index);
+}
+
+TValueOrError<uint16, EPropertyBagResult> FPropertyBagArrayRef::GetValueUInt16(const int32 Index) const
+{
+	return GetNumericalValue<uint16>(Index);
 }
 
 TValueOrError<int32, EPropertyBagResult> FPropertyBagArrayRef::GetValueInt32(const int32 Index) const
 {
-	int64 IntValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsInt64(&ValueDesc, GetAddress(Index), IntValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue(static_cast<int32>(IntValue));
+	return GetNumericalValue<int32>(Index);
 }
 
 TValueOrError<uint32, EPropertyBagResult> FPropertyBagArrayRef::GetValueUInt32(const int32 Index) const
 {
-	uint64 IntValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsUInt64(&ValueDesc, GetAddress(Index), IntValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue(static_cast<uint32>(IntValue));
+	return GetNumericalValue<uint32>(Index);
 }
 
 TValueOrError<int64, EPropertyBagResult> FPropertyBagArrayRef::GetValueInt64(const int32 Index) const
 {
-	int64 IntValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsInt64(&ValueDesc, GetAddress(Index), IntValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue(IntValue);
+	return GetNumericalValue<int64>(Index);
 }
 
 TValueOrError<uint64, EPropertyBagResult> FPropertyBagArrayRef::GetValueUInt64(const int32 Index) const
 {
-	uint64 IntValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsUInt64(&ValueDesc, GetAddress(Index), IntValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue((uint64)IntValue);
+	return GetNumericalValue<uint64>(Index);
 }
 
 TValueOrError<float, EPropertyBagResult> FPropertyBagArrayRef::GetValueFloat(const int32 Index) const
 {
-	double DblValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsDouble(&ValueDesc, GetAddress(Index), DblValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue(static_cast<float>(DblValue));
+	return GetNumericalValue<float>(Index);
 }
 
 TValueOrError<double, EPropertyBagResult> FPropertyBagArrayRef::GetValueDouble(const int32 Index) const
 {
-	double DblValue = 0;
-	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyAsDouble(&ValueDesc, GetAddress(Index), DblValue);
-	if (Result != EPropertyBagResult::Success)
-	{
-		return MakeError(Result);
-	}
-	return MakeValue(DblValue);
+	return GetNumericalValue<double>(Index);
 }
 
 TValueOrError<FName, EPropertyBagResult> FPropertyBagArrayRef::GetValueName(const int32 Index) const
@@ -3607,7 +3673,18 @@ TValueOrError<FText, EPropertyBagResult> FPropertyBagArrayRef::GetValueText(cons
 
 TValueOrError<uint8, EPropertyBagResult> FPropertyBagArrayRef::GetValueEnum(const int32 Index, const UEnum* RequestedEnum) const
 {
-	uint8 Value;
+	int64 Value;
+	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyValueAsEnum(&ValueDesc, RequestedEnum, GetAddress(Index), Value);
+	if (Result != EPropertyBagResult::Success)
+	{
+		return MakeError(Result);
+	}
+	return MakeValue(static_cast<uint8>(Value));
+}
+
+TValueOrError<int64, EPropertyBagResult> FPropertyBagArrayRef::GetValueEnumInt64(const int32 Index, const UEnum* RequestedEnum) const
+{
+	int64 Value;
 	const EPropertyBagResult Result = UE::StructUtils::Private::GetPropertyValueAsEnum(&ValueDesc, RequestedEnum, GetAddress(Index), Value);
 	if (Result != EPropertyBagResult::Success)
 	{
@@ -3710,7 +3787,22 @@ EPropertyBagResult FPropertyBagArrayRef::SetValueBool(const int32 Index, const b
 	return UE::StructUtils::Private::SetPropertyFromInt64(&ValueDesc, GetMutableAddress(Index), bInValue ? 1 : 0);
 }
 
+EPropertyBagResult FPropertyBagArrayRef::SetValueInt8(const int32 Index, const int8 InValue)
+{
+	return UE::StructUtils::Private::SetPropertyFromInt64(&ValueDesc, GetMutableAddress(Index), InValue);
+}
+
 EPropertyBagResult FPropertyBagArrayRef::SetValueByte(const int32 Index, const uint8 InValue)
+{
+	return UE::StructUtils::Private::SetPropertyFromUInt64(&ValueDesc, GetMutableAddress(Index), InValue);
+}
+
+EPropertyBagResult FPropertyBagArrayRef::SetValueInt16(const int32 Index, const int16 InValue)
+{
+	return UE::StructUtils::Private::SetPropertyFromInt64(&ValueDesc, GetMutableAddress(Index), InValue);
+}
+
+EPropertyBagResult FPropertyBagArrayRef::SetValueUInt16(const int32 Index, const uint16 InValue)
 {
 	return UE::StructUtils::Private::SetPropertyFromUInt64(&ValueDesc, GetMutableAddress(Index), InValue);
 }
@@ -3760,7 +3852,7 @@ EPropertyBagResult FPropertyBagArrayRef::SetValueText(const int32 Index, const F
 	return UE::StructUtils::Private::SetPropertyValue<FText, FTextProperty>(&ValueDesc, GetMutableAddress(Index), InValue);
 }
 
-EPropertyBagResult FPropertyBagArrayRef::SetValueEnum(const int32 Index, const uint8 InValue, const UEnum* Enum)
+EPropertyBagResult FPropertyBagArrayRef::SetValueEnum(const int32 Index, const int64 InValue, const UEnum* Enum)
 {
 	return UE::StructUtils::Private::SetPropertyValueAsEnum(&ValueDesc, GetMutableAddress(Index), InValue, Enum);
 }
@@ -3799,7 +3891,22 @@ EPropertyBagResult FPropertyBagSetRef::AddValueBool(const bool bInValue)
 	return ValueDesc.IsNumericType() ? Add(bInValue) : EPropertyBagResult::TypeMismatch;
 }
 
+EPropertyBagResult FPropertyBagSetRef::AddValueInt8(const int8 InValue)
+{
+	return ValueDesc.IsNumericType() ? Add(InValue) : EPropertyBagResult::TypeMismatch;
+}
+
 EPropertyBagResult FPropertyBagSetRef::AddValueByte(const uint8 InValue)
+{
+	return ValueDesc.IsNumericType() ? Add(InValue) : EPropertyBagResult::TypeMismatch;
+}
+
+EPropertyBagResult FPropertyBagSetRef::AddValueInt16(const int16 InValue)
+{
+	return ValueDesc.IsNumericType() ? Add(InValue) : EPropertyBagResult::TypeMismatch;
+}
+
+EPropertyBagResult FPropertyBagSetRef::AddValueUInt16(const uint16 InValue)
 {
 	return ValueDesc.IsNumericType() ? Add(InValue) : EPropertyBagResult::TypeMismatch;
 }
@@ -3856,16 +3963,31 @@ EPropertyBagResult FPropertyBagSetRef::AddValueEnum(const int64 InValue, const U
 		return EPropertyBagResult::TypeMismatch;
 	}
 
-	const FEnumProperty* EnumProperty = CastFieldChecked<FEnumProperty>(ValueDesc.CachedProperty);
-	const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-	check(UnderlyingProperty);
+	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(ValueDesc.CachedProperty))
+	{
+		const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+		check(UnderlyingProperty);
 
-	if (Enum != EnumProperty->GetEnum())
+		if (Enum != EnumProperty->GetEnum())
+		{
+			return EPropertyBagResult::TypeMismatch;
+		}
+
+		return Add(InValue);
+	}
+	else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(ValueDesc.CachedProperty))
+	{
+		if (Enum != ByteProperty->Enum)
+		{
+			return EPropertyBagResult::TypeMismatch;
+		}
+
+		return Add(InValue);
+	}
+	else
 	{
 		return EPropertyBagResult::TypeMismatch;
 	}
-
-	return Add(InValue);
 }
 
 EPropertyBagResult FPropertyBagSetRef::AddValueStruct(FConstStructView InValue)
@@ -3957,9 +4079,77 @@ namespace UE::StructUtils::Private
 	static FTransactionallySafeCriticalSection GPropertyBagLock;
 }
 
-const UPropertyBag* UPropertyBag::GetOrCreateFromDescs(const TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs, const TCHAR* PrefixName)
+TArray<FPropertyBagPropertyDesc> UPropertyBag::SanitizePropertyDescs(const TArrayView<const FPropertyBagPropertyDesc> PropertyDescs)
 {
-	const uint64 BagHash = UE::StructUtils::Private::CalcPropertyDescArrayHash(PropertyDescs);
+	TArray<FPropertyBagPropertyDesc> Result = TArray<FPropertyBagPropertyDesc>(PropertyDescs.GetData(), PropertyDescs.Num());
+
+	// Fix missing structs, enums, and objects.
+	auto CheckType = [](const FName PropertyName, EPropertyBagPropertyType InType, TObjectPtr<const UObject>& InOutTypeObject)
+	{
+		if (InType == EPropertyBagPropertyType::Struct)
+		{
+			if (InOutTypeObject == nullptr || InOutTypeObject->GetClass()->IsChildOf(UScriptStruct::StaticClass()) == false)
+			{
+				UE_LOGF(LogCore, Warning, "PropertyBag: Struct property '%ls' is missing type.", *PropertyName.ToString());
+				InOutTypeObject = FPropertyBagMissingStruct::StaticStruct();
+			}
+		}
+		else if (InType == EPropertyBagPropertyType::Enum)
+		{
+			if (InOutTypeObject == nullptr || InOutTypeObject->GetClass()->IsChildOf(UEnum::StaticClass()) == false)
+			{
+				UE_LOGF(LogCore, Warning, "PropertyBag: Enum property '%ls' is missing type.", *PropertyName.ToString());
+				InOutTypeObject = StaticEnum<EPropertyBagMissingEnum>();
+			}
+		}
+		else if (InType == EPropertyBagPropertyType::Object || InType == EPropertyBagPropertyType::SoftObject)
+		{
+			if (InOutTypeObject == nullptr)
+			{
+				UE_LOGF(LogCore, Warning, "PropertyBag: Object property '%ls' is missing type.", *PropertyName.ToString());
+				InOutTypeObject = UPropertyBagMissingObject::StaticClass();
+			}
+		}
+		else if (InType == EPropertyBagPropertyType::Class || InType == EPropertyBagPropertyType::SoftClass)
+		{
+			if (InOutTypeObject == nullptr || InOutTypeObject->GetClass()->IsChildOf(UClass::StaticClass()) == false)
+			{
+				UE_LOGF(LogCore, Warning, "PropertyBag: Class property '%ls' is missing type.", *PropertyName.ToString());
+				InOutTypeObject = UPropertyBagMissingObject::StaticClass();
+			}
+		}
+		else 
+		{
+			InOutTypeObject = nullptr;
+		}	
+	};
+
+	for (FPropertyBagPropertyDesc& Desc : Result)
+	{
+		CheckType(Desc.Name, Desc.ValueType, Desc.ValueTypeObject);
+
+		if (Desc.KeyType != EPropertyBagPropertyType::None)
+		{
+			CheckType(Desc.Name, Desc.KeyType, Desc.KeyTypeObject);
+		}
+	}
+
+	// Remove properties with same name
+	for (int32 Index = 0; Index < Result.Num() - 1; Index++)
+	{
+		UE::StructUtils::Private::RemovePropertyByName(Result, Result[Index].Name, Index + 1);
+	}
+
+	// Remove unsupported types
+	Result.RemoveAll([](const FPropertyBagPropertyDesc& Desc) { return Desc.ValueType == EPropertyBagPropertyType::None; });
+
+	return Result;
+}
+
+const UPropertyBag* UPropertyBag::GetOrCreateFromDescs(const TConstArrayView<FPropertyBagPropertyDesc> InPropertyDescs, const TCHAR* PrefixName)
+{
+	TArray<FPropertyBagPropertyDesc> PropertyDescs = SanitizePropertyDescs(InPropertyDescs);
+	const uint64 BagHash = UE::StructUtils::CalcPropertyDescArrayHash(PropertyDescs);
 	const FString ScriptStructName = PrefixName == nullptr
 		? FString::Printf(TEXT("PropertyBag_%llx"), BagHash)
 		: FString::Printf(TEXT("%s_%llx"), PrefixName, BagHash);
@@ -3981,64 +4171,18 @@ const UPropertyBag* UPropertyBag::GetOrCreateFromDescs(const TConstArrayView<FPr
 
 	UPropertyBag* NewBag = NewObject<UPropertyBag>(GetTransientPackage(), *ScriptStructName, RF_Standalone | RF_Transient);
 
-	NewBag->PropertyDescs = PropertyDescs;
+	NewBag->PropertyDescs = MoveTemp(PropertyDescs);
 
-	// Fix missing structs, enums, and objects.
-	for (FPropertyBagPropertyDesc& Desc : NewBag->PropertyDescs)
-	{
-		if (Desc.ValueType == EPropertyBagPropertyType::Struct)
-		{
-			if (Desc.ValueTypeObject == nullptr || Desc.ValueTypeObject->GetClass()->IsChildOf(UScriptStruct::StaticClass()) == false)
-			{
-				UE_LOG(LogCore, Warning, TEXT("PropertyBag: Struct property '%s' is missing type."), *Desc.Name.ToString());
-				Desc.ValueTypeObject = FPropertyBagMissingStruct::StaticStruct();
-			}
-		}
-		else if (Desc.ValueType == EPropertyBagPropertyType::Enum)
-		{
-			if (Desc.ValueTypeObject == nullptr || Desc.ValueTypeObject->GetClass()->IsChildOf(UEnum::StaticClass()) == false)
-			{
-				UE_LOG(LogCore, Warning, TEXT("PropertyBag: Enum property '%s' is missing type."), *Desc.Name.ToString());
-				Desc.ValueTypeObject = StaticEnum<EPropertyBagMissingEnum>();
-			}
-		}
-		else if (Desc.ValueType == EPropertyBagPropertyType::Object || Desc.ValueType == EPropertyBagPropertyType::SoftObject)
-		{
-			if (Desc.ValueTypeObject == nullptr)
-			{
-				UE_LOG(LogCore, Warning, TEXT("PropertyBag: Object property '%s' is missing type."), *Desc.Name.ToString());
-				Desc.ValueTypeObject = UPropertyBagMissingObject::StaticClass();
-			}
-		}
-		else if (Desc.ValueType == EPropertyBagPropertyType::Class || Desc.ValueType == EPropertyBagPropertyType::SoftClass)
-		{
-			if (Desc.ValueTypeObject == nullptr || Desc.ValueTypeObject->GetClass()->IsChildOf(UClass::StaticClass()) == false)
-			{
-				UE_LOG(LogCore, Warning, TEXT("PropertyBag: Class property '%s' is missing type."), *Desc.Name.ToString());
-				Desc.ValueTypeObject = UPropertyBagMissingObject::StaticClass();
-			}
-		}
-	}
-	
-	// Remove properties with same name
-	for (int32 Index = 0; Index < NewBag->PropertyDescs.Num() - 1; Index++)
-	{
-		UE::StructUtils::Private::RemovePropertyByName(NewBag->PropertyDescs, NewBag->PropertyDescs[Index].Name, Index + 1);
-	}
-
-	// Remove unsupported types
-	NewBag->PropertyDescs.RemoveAll([](const FPropertyBagPropertyDesc& Desc){ return Desc.ValueType == EPropertyBagPropertyType::None; });
-	
 	// Add properties (AddCppProperty() adds them backwards in the linked list)
 	for (int32 DescIndex = NewBag->PropertyDescs.Num() - 1; DescIndex >= 0; DescIndex--)
 	{
 		FPropertyBagPropertyDesc& Desc = NewBag->PropertyDescs[DescIndex];
 
+		// Fix IDs
 		if (!Desc.ID.IsValid())
 		{
 			Desc.ID = FGuid::NewGuid();
 		}
-
 
 		if (FProperty* NewProperty = UE::StructUtils::Private::CreatePropertyFromDesc(Desc, NewBag))
 		{
@@ -4069,6 +4213,17 @@ const UPropertyBag* UPropertyBag::GetOrCreateFromDescs(const TConstArrayView<FPr
 	return NewBag;
 }
 
+void UPropertyBag::Link(FArchive& Ar, bool bRelinkExistingProperties)
+{
+	Super::Link(Ar, bRelinkExistingProperties);
+	
+	// Every time an instance of this property bag is initialized we need to increment the ref count by calling `InitializeStruct`.
+	// And when it is destroyed, it decrements the ref count by calling `DestroyStruct`.
+	// Therefore, the property bag can never be zero constructed and must have a destructor.
+	// Same logic applies to "plain old data", we can never be memcpy.
+	StructFlags = static_cast<EStructFlags>(StructFlags & ~(STRUCT_ZeroConstructor | STRUCT_NoDestructor | STRUCT_IsPlainOldData));
+}
+
 #if WITH_EDITOR
 bool UPropertyBag::ContainsUserDefinedStruct(const UUserDefinedStruct* UserDefinedStruct) const
 {
@@ -4082,6 +4237,21 @@ bool UPropertyBag::ContainsUserDefinedStruct(const UUserDefinedStruct* UserDefin
 		if (Desc.ValueType == EPropertyBagPropertyType::Struct)
 		{
 			if (const UUserDefinedStruct* OwnedUserDefinedStruct = Cast<UUserDefinedStruct>(Desc.ValueTypeObject))
+			{
+				if (OwnedUserDefinedStruct == UserDefinedStruct
+					|| OwnedUserDefinedStruct->PrimaryStruct == UserDefinedStruct
+					|| OwnedUserDefinedStruct == UserDefinedStruct->PrimaryStruct
+					|| (OwnedUserDefinedStruct->PrimaryStruct == UserDefinedStruct->PrimaryStruct
+						&& OwnedUserDefinedStruct->PrimaryStruct != nullptr)
+					)
+				{
+					return true;
+				}
+			}
+		}
+		if (Desc.KeyType == EPropertyBagPropertyType::Struct)
+		{
+			if (const UUserDefinedStruct* OwnedUserDefinedStruct = Cast<UUserDefinedStruct>(Desc.KeyTypeObject))
 			{
 				if (OwnedUserDefinedStruct == UserDefinedStruct
 					|| OwnedUserDefinedStruct->PrimaryStruct == UserDefinedStruct
@@ -4114,7 +4284,7 @@ void UPropertyBag::DecrementRefCount() const
 		}
 		if (OldCount <= 0)
 		{
-			UE_LOG(LogCore, Error, TEXT("PropertyBag: DestroyStruct is called when RefCount is %d."), OldCount);
+			UE_LOGF(LogCore, Error, "PropertyBag: DestroyStruct is called when RefCount is %d.", OldCount);
 		}
 	};
 }
@@ -4161,7 +4331,7 @@ void UPropertyBag::FinishDestroy()
 	const int32 Count = RefCount.load(); 
 	if (Count > 0 && !IsEngineExitRequested())
 	{
-		UE_LOG(LogCore, Error, TEXT("PropertyBag: Expecting RefCount to be zero on destructor, but it is %d."), Count);
+		UE_LOGF(LogCore, Error, "PropertyBag: Expecting RefCount to be zero on destructor, but it is %d.", Count);
 	}
 	
 	Super::FinishDestroy();
@@ -4184,7 +4354,7 @@ const FPropertyBagPropertyDesc* UPropertyBag::FindPropertyDescByPropertyName(con
 
 const FPropertyBagPropertyDesc* UPropertyBag::FindPropertyDescByProperty(const FProperty* Property) const
 {
-	return Property ? PropertyDescs.FindByPredicate([&Property](const FPropertyBagPropertyDesc& Desc) { return Desc.CachedProperty && Desc.CachedProperty == Property; }) : nullptr;
+	return Property ? PropertyDescs.FindByPredicate([&Property](const FPropertyBagPropertyDesc& Desc) { return Desc.CachedProperty == Property; }) : nullptr;
 }
 
 const FPropertyBagPropertyDesc* UPropertyBag::FindPropertyDescByIndex(const int32 Index) const
@@ -4197,4 +4367,16 @@ bool UPropertyBag::OwnsPropertyDesc(const FPropertyBagPropertyDesc& Desc) const
 	const FPropertyBagPropertyDesc* StartDesc = PropertyDescs.GetData();
 	const FPropertyBagPropertyDesc* EndDesc = StartDesc + PropertyDescs.Num();
 	return &Desc >= StartDesc && &Desc < EndDesc;
+}
+
+FName UPropertyBag::FindPropertyNameFromGuid(const FGuid& PropertyID) const
+{
+	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByID(PropertyID);
+	return Desc ? Desc->Name : FName();
+}
+
+FGuid UPropertyBag::FindPropertyGuidFromName(const FName PropertyName) const
+{
+	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByPropertyName(PropertyName);
+	return Desc ? Desc->ID : FGuid();
 }

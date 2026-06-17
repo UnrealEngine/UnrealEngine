@@ -4,7 +4,6 @@
 
 #include "GenericPlatform/GenericPlatformMath.h"
 #include "HAL/UnrealMemory.h"
-#include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Math/IntPoint.h"
 #include "Math/UnrealMathUtility.h"
@@ -12,25 +11,28 @@
 #include "Misc/AssertionMacros.h"
 #include "MuR/ImagePrivate.h"
 #include "MuR/Instance.h"
+#include "MuR/LOD.h"
 #include "MuR/Material.h"
 #include "MuR/Mesh.h"
+#include "MuR/SkeletalMesh.h"
 #include "MuR/MeshBufferSet.h"
 #include "MuR/Model.h"
-#include "MuR/ModelPrivate.h"
 #include "MuR/MutableMath.h"
 #include "MuR/MutableString.h"
 #include "MuR/MutableTrace.h"
+#include "MuR/GeometryUtils.h"
 #include "MuR/OpImageApplyComposite.h"
 #include "MuR/OpImageBinarise.h"
 #include "MuR/OpImageBlend.h"
-#include "MuR/OpImageColourMap.h"
+#include "MuR/OpImageLayer.h"
+#include "MuR/OpImageColorMap.h"
 #include "MuR/OpImageDisplace.h"
 #include "MuR/OpImageInterpolate.h"
 #include "MuR/OpImageLuminance.h"
-#include "MuR/OpImageNormalCombine.h"
 #include "MuR/OpImageProject.h"
 #include "MuR/OpImageRasterMesh.h"
 #include "MuR/OpImageTransform.h"
+#include "MuR/OpImageMultiCompose.h"
 #include "MuR/OpLayoutPack.h"
 #include "MuR/OpLayoutRemoveBlocks.h"
 #include "MuR/OpMeshApplyLayout.h"
@@ -43,7 +45,6 @@
 #include "MuR/OpMeshDifference.h"
 #include "MuR/OpMeshExtractLayoutBlock.h"
 #include "MuR/OpMeshFormat.h"
-#include "MuR/OpMeshGeometryOperation.h"
 #include "MuR/OpMeshMerge.h"
 #include "MuR/OpMeshMorph.h"
 #include "MuR/OpMeshRemove.h"
@@ -51,13 +52,17 @@
 #include "MuR/OpMeshTransform.h"
 #include "MuR/OpMeshTransformWithMesh.h"
 #include "MuR/OpMeshTransformWithBone.h"
-#include "MuR/OpMeshOptimizeSkinning.h"
+#include "MuR/OpSkeletalMeshMerge.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
-#include "MuR/ParametersPrivate.h"
-#include "MuR/PhysicsBody.h"
-#include "MuR/Skeleton.h"
-#include "MuR/SystemPrivate.h"
+#include "MuR/System.h"
+#include "MuR/External/FloatAdapter.h"
+#include "MuR/External/MaterialAdapter.h"
+#include "MuR/External/TextureAdapter.h"
+#include "MuR/External/MeshAdapter.h"
+#include "MuR/External/Operation.h"
+#include "MuR/External/VectorAdapter.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Templates/Tuple.h"
 
 #if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
@@ -68,40 +73,65 @@ namespace
 {
 
 int32 ForcedProjectionMode = -1;
-static FAutoConsoleVariableRef CVarForceProjectionSamplingMode (
+FAutoConsoleVariableRef CVarForceProjectionSamplingMode (
 	TEXT("mutable.ForceProjectionMode"),
 	ForcedProjectionMode,
 	TEXT("force mutable to use an specific projection mode, 0 = Point + None, 1 = Bilinear + TotalAreaHeuristic, -1 uses the values provided by the projector."),
 	ECVF_Default);
 
 float GlobalProjectionLodBias = 0.0f;
-static FAutoConsoleVariableRef CVarGlobalProjectionLodBias (
+FAutoConsoleVariableRef CVarGlobalProjectionLodBias (
 	TEXT("mutable.GlobalProjectionLodBias"),
 	GlobalProjectionLodBias,
 	TEXT("Lod bias applied to the lod resulting form the best mip computation for ImageProject operations, only used if a min filter method different than None is used."),
 	ECVF_Default);
 
 bool bUseProjectionVectorImpl = true;
-static FAutoConsoleVariableRef CVarUseProjectionVectorImpl (
+FAutoConsoleVariableRef CVarUseProjectionVectorImpl (
 	TEXT("mutable.UseProjectionVectorImpl"),
 	bUseProjectionVectorImpl,
 	TEXT("If set to true, enables the vectorized implementation of the projection pixel processing."),
 	ECVF_Default);
 
 float GlobalImageTransformLodBias = 0.0f;
-static FAutoConsoleVariableRef CVarGlobalImageTransformLodBias (
+FAutoConsoleVariableRef CVarGlobalImageTransformLodBias (
 	TEXT("mutable.GlobalImageTransformLodBias"),
 	GlobalImageTransformLodBias,
 		TEXT("Lod bias applied to the lod resulting form the best mip computation for ImageTransform operations"),
 	ECVF_Default);
 
 bool bUseImageTransformVectorImpl = true;
-static FAutoConsoleVariableRef CVarUseImageTransformVectorImpl (
+FAutoConsoleVariableRef CVarUseImageTransformVectorImpl (
 	TEXT("mutable.UseImageTransformVectorImpl"),
 	bUseImageTransformVectorImpl,
 	TEXT("If set to true, enables the vectorized implementation of the image transform pixel processing."),
 	ECVF_Default);
+
+int32 MaxWorkerThreadsForIterativeOpExec = 4;
+FAutoConsoleVariableRef CVarMaxWorkerThreadsForIterativeOpExec(
+	TEXT("mutable.MaxWorkerThreadsForIterativeOpExec"),
+	MaxWorkerThreadsForIterativeOpExec,
+	TEXT("Sets the maximum number of worker threads to consider executing the iterative variant of an operation.")
+	TEXT("A value of -1 forces the iterative op execution, a value 0 prevents the iterative variant to be used."),
+	ECVF_Default);
+	
+TAutoConsoleVariable<bool> CVarForceGeometryOnFirstGeneration(
+	TEXT("mutable.ForceGeometryOnFirstGeneration"),
+	false,
+	TEXT("If set to true, forces geometry generation on first generation even if the LOD will be streamed."));
+
+int32 MutableMeshesLODBias = 0;
+FAutoConsoleVariableRef CVarMutableMeshesLODBias(
+	TEXT("mutable.MeshLODBias"), MutableMeshesLODBias,
+	TEXT("LOD Bias applied to Mutable-generated meshes when Mesh LOD streaming is turned off."),
+	ECVF_Default);
+
+TAutoConsoleVariable<bool> CVarUseMergeLODMeshesForConversion(
+	TEXT("mutable.UseOptimizedMergeForConversion"),
+	true,
+	TEXT("If set to true, Merge all LOD meshes and strips data that not required for the final conversion to UObject."));
 }
+
 
 #if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
 
@@ -130,105 +160,86 @@ namespace UE::Mutable::Private::Private
 
 #endif
 
-namespace UE::Mutable::Private::MemoryCounters
-{
-	std::atomic<SSIZE_T>& FStreamingMemoryCounter::Get()
-	{
-		static std::atomic<SSIZE_T> Counter{0};
-		return Counter;
-	}
-}
 
 namespace UE::Mutable::Private
 {
 
 	TSharedRef<CodeRunner> CodeRunner::Create(
+		const TSharedRef<FLiveInstance>& InLiveInstance,
 		const FSettings& InSettings,
-		FSystem::Private* InSystem,
+		FSystem& InSystem,
 		EExecutionStrategy InExecutionStrategy,
-		const TSharedPtr<const FModel>& InModel,
-		const FParameters* InParams,
-		OP::ADDRESS At,
-		uint32 InLODMask,
-		uint8 ExecutionOptions,
-		int32 InImageLOD,
-		FScheduledOp::EType Type,
-		const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider)
+		FOperation::ADDRESS At,
+		uint16 ExecutionOptions,
+		FScheduledOp::EType Type)
 	{
-		return MakeShared<CodeRunner>(FPrivateToken {},
-				InSettings, InSystem, InExecutionStrategy, InModel, InParams, At, InLODMask, ExecutionOptions, InImageLOD, Type, ExternalResourceProvider);
+		return MakeShared<CodeRunner>(InLiveInstance, FPrivateToken {},
+				InSettings, InSystem, InExecutionStrategy, At, ExecutionOptions, Type);
 	}
 
 
-    CodeRunner::CodeRunner(FPrivateToken PrivateToken, 
+    CodeRunner::CodeRunner(
+		const TSharedRef<FLiveInstance>& InLiveInstance,
+    	FPrivateToken PrivateToken, 
 		const FSettings& InSettings,
-		FSystem::Private* InSystem,
+		FSystem& InSystem,
 		EExecutionStrategy InExecutionStrategy,
-		const TSharedPtr<const FModel>& InModel,
-		const FParameters* InParams,
-		OP::ADDRESS At,
-		uint32 InLodMask,
-		uint8 ExecutionOptions,
-		int32 InImageLOD,
-		FScheduledOp::EType Type,
-		const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider)
+		FOperation::ADDRESS At,
+		uint16 ExecutionOptions,
+		FScheduledOp::EType Type)
 		: Settings(InSettings)
-		, RunnerCompletionEvent(TEXT("CodeRunnerCompletioneEventInit"))
+		, LiveInstance(InLiveInstance)
 		, ExecutionStrategy(InExecutionStrategy)
 		, System(InSystem)
-		, Model(InModel)
-		, Params(InParams)
-		, LODMask(InLodMask)
-		, ExternalResourceProvider(ExternalResourceProvider)
+		, Model(*InLiveInstance->Model.Get())
+		, Program(InLiveInstance->Model->GetProgram())
+		, Parameters(*InLiveInstance->Parameters)
+		, ExternalResourceProvider(InLiveInstance->ExternalResourceProvider)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunner_Create)
-		const FProgram& Program = Model->GetPrivate()->Program;
-		ScheduledStagePerOp.resize(Program.OpAddress.Num());
-
+		
+		RootOPAddress = At;
+		RootOpExecutionOptions = ExecutionOptions;
+		RootOpType = Type;
 		
 		if (Type == FScheduledOp::EType::ImageDesc)
 		{
-			ImageDescResults.Reserve(64);
 			ImageDescConstantImages.Reserve(32);
 		}
 	
 		// We will read this in the end, so make sure we keep it.
-   		if (Type == FScheduledOp::EType::Full)
-   		{
-			GetMemory().IncreaseHitCount(FCacheAddress(At, 0, ExecutionOptions));
-		}
-    
-		// Start with a completed Event. This is checked at StartRun() to make sure StartRun is not called while there is 
-		// a Run in progress.
-		RunnerCompletionEvent.Trigger();
-
-		ImageLOD = InImageLOD;
-	
+		GetMemory().UpdateHitCount(FCacheAddress(At, 0, ExecutionOptions, Type), 1);
+		
 		// Push the root operation
 		FScheduledOp RootOp;
 		RootOp.At = At;
 		RootOp.ExecutionOptions = ExecutionOptions;
-		RootOp.Type = Type;
+		RootOp.Type = static_cast<uint16>(Type);
 		AddOp(RootOp);
 	}
 
 
 	FProgramCache& CodeRunner::GetMemory()
     {
-		return *System->WorkingMemoryManager.CurrentInstanceCache;
+		return *LiveInstance->Cache;
 	}
 
+	FLiveInstanceLogger& CodeRunner::GetLogger()
+    {
+		return *LiveInstance->UpdateLogger;
+	}
 
-	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalImageAsync(FExternalResourceId Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<FImage>)>& ResultCallback)
+	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalImageAsync(FExternalResourceId Id, uint8 MipmapsToSkip, TFunction<void(TManagedPtr<FImage>)>& ResultCallback)
     {
 		MUTABLE_CPUPROFILER_SCOPE(LoadExternalImageAsync);
 		
 		if (ExternalResourceProvider)
 		{
-			if (Id.ReferenceResourceId < 0)
+			if (Id.ReferenceResourceId == PASSTHROUGH_ID_INVALID)
 			{
 				// It's a parameter image
-				return ExternalResourceProvider->GetImageAsync(Id.ImageParameter, MipmapsToSkip, ResultCallback);
+				constexpr bool bLoadMipTail = true;
+				return ExternalResourceProvider->GetImageAsync(Id.ImageParameter, MipmapsToSkip, bLoadMipTail, ResultCallback);
 			}
 			else
 			{
@@ -246,16 +257,16 @@ namespace UE::Mutable::Private
 	}
 
 
-	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalMeshAsync(FExternalResourceId Id, int32 LODIndex, int32 SectionIndex, TFunction<void(TSharedPtr<FMesh>)>& ResultCallback)
+	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalMeshAsync(FExternalResourceId Id, int32 LODIndex, int32 SectionIndex, uint8 ConversionFlags, TFunction<void(TManagedPtr<FMesh>)>& ResultCallback)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(LoadExternalImageAsync);
 
 		if (ExternalResourceProvider)
 		{
-			if (Id.ReferenceResourceId < 0)
+			if (Id.ReferenceResourceId == PASSTHROUGH_ID_INVALID)
 			{
 				// It's a parameter mesh
-				return ExternalResourceProvider->GetMeshAsync(Id.MeshParameter, LODIndex, SectionIndex, ResultCallback);
+				return ExternalResourceProvider->GetMeshAsync(Id.MeshParameter, LODIndex, SectionIndex, ConversionFlags, ResultCallback);
 			}
 			else
 			{
@@ -272,12 +283,38 @@ namespace UE::Mutable::Private
 		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 	}
 
+	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalSkeletalMeshAsync(FExternalResourceId Id, int32 LODBegin, int32 LODEnd, int32 GeometryLODBegin, int32 GeometryLODEnd, uint8 ConversionFlags, TFunction<void(TManagedPtr<FSkeletalMesh>)>& ResultCallback)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(LoadExternalSkeletalMeshAsync);
+
+		if (ExternalResourceProvider)
+		{
+			if (Id.ReferenceResourceId == PASSTHROUGH_ID_INVALID)
+			{
+				// It's a parameter mesh
+				return ExternalResourceProvider->GetSkeletalMeshAsync(
+						Id.MeshParameter, LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags, ResultCallback);
+			}
+			else
+			{
+				// It's a mesh reference
+				check(false);
+			}
+		}
+		else
+		{
+			// Not found and there is no generator!
+			check(false);
+		}
+
+		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
+	}
+
+
 	
 	FExtendedImageDesc CodeRunner::GetExternalImageDesc(UTexture* Image)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GetExternalImageDesc);
-
-		check(System);
 
 		if (ExternalResourceProvider)
 		{
@@ -294,14 +331,12 @@ namespace UE::Mutable::Private
 
 	
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Conditional( const FScheduledOp& Item, const FModel* InModel )
+    void CodeRunner::RunCode_Conditional( const FScheduledOp& Item)
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Conditional);
-
-		const FProgram& Program = Model->GetPrivate()->Program;
-
+		
 		EOpType type = Program.GetOpType(Item.At);
-		OP::ConditionalArgs Args = Program.GetOpArgs<OP::ConditionalArgs>(Item.At);
+		FOperation::ConditionalArgs Args = Program.GetOpArgs<FOperation::ConditionalArgs>(Item.At);
 
         // Conditionals have the following execution stages:
         // 0: we need to run the condition
@@ -324,7 +359,7 @@ namespace UE::Mutable::Private
             bool value = true;
             value = LoadBool( FCacheAddress(Args.condition, Item.ExecutionIndex, Item.ExecutionOptions) );
 
-            OP::ADDRESS resultAt = value ? Args.yes : Args.no;
+            FOperation::ADDRESS resultAt = value ? Args.yes : Args.no;
 
             // Schedule the end of this instruction if necessary
             AddOp( FScheduledOp( Item.At, Item, 2, (uint32)value),
@@ -335,7 +370,7 @@ namespace UE::Mutable::Private
 
         case 2:
         {
-            OP::ADDRESS resultAt = Item.CustomState ? Args.yes : Args.no;
+            FOperation::ADDRESS resultAt = Item.CustomState ? Args.yes : Args.no;
 
             // Store the final result
             FCacheAddress cat( Item );
@@ -354,6 +389,7 @@ namespace UE::Mutable::Private
             case EDataType::Instance:		StoreInstance( cat, LoadInstance(rat) ); break;
 			case EDataType::ExtensionData:	StoreExtensionData( cat, LoadExtensionData(rat) ); break;
 			case EDataType::Material:		StoreMaterial( cat, LoadMaterial(rat) ); break;
+			case EDataType::SkeletalMesh:	StoreSkeletalMesh( cat, LoadSkeletalMesh(rat) ); break;
             default:
                 // Not implemented
                 check( false );
@@ -369,25 +405,23 @@ namespace UE::Mutable::Private
 
 
 	//---------------------------------------------------------------------------------------------
-	void CodeRunner::RunCode_Switch(const FScheduledOp& Item, const FModel* InModel )
+	void CodeRunner::RunCode_Switch(const FScheduledOp& Item)
 	{
-		const FProgram& Program = Model->GetPrivate()->Program;
-
 		EOpType Type = Program.GetOpType(Item.At);
 
 		const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
-		OP::ADDRESS VarAddress;
-		FMemory::Memcpy(&VarAddress, Data, sizeof(OP::ADDRESS));
-		Data += sizeof(OP::ADDRESS);
+		FOperation::ADDRESS VarAddress;
+		FMemory::Memcpy(&VarAddress, Data, sizeof(FOperation::ADDRESS));
+		Data += sizeof(FOperation::ADDRESS);
 
-		OP::ADDRESS DefAddress;
-		FMemory::Memcpy(&DefAddress, Data, sizeof(OP::ADDRESS));
-		Data += sizeof(OP::ADDRESS);
+		FOperation::ADDRESS DefAddress;
+		FMemory::Memcpy(&DefAddress, Data, sizeof(FOperation::ADDRESS));
+		Data += sizeof(FOperation::ADDRESS);
 
-		OP::FSwitchCaseDescriptor CaseDesc;
-		FMemory::Memcpy(&CaseDesc, Data, sizeof(OP::FSwitchCaseDescriptor));
-		Data += sizeof(OP::FSwitchCaseDescriptor);
+		FOperation::FSwitchCaseDescriptor CaseDesc;
+		FMemory::Memcpy(&CaseDesc, Data, sizeof(FOperation::FSwitchCaseDescriptor));
+		Data += sizeof(FOperation::FSwitchCaseDescriptor);
 
 		switch (Item.Stage)
 		{
@@ -401,18 +435,20 @@ namespace UE::Mutable::Private
 			{
 				switch (GetOpDataType(Type))
 				{
-				case EDataType::Bool:			StoreBool(Item, false); break;
-				case EDataType::Int:			StoreInt(Item, 0); break;
-				case EDataType::Scalar:			StoreScalar(Item, 0.0f); break;
-				case EDataType::String:			StoreString(Item, nullptr); break;
-				case EDataType::Color:			StoreColor(Item, FVector4f()); break;
-				case EDataType::Projector:		StoreProjector(Item, FProjector()); break;
-				case EDataType::Mesh:			StoreMesh(Item, nullptr); break;
-				case EDataType::Image:			StoreImage(Item, nullptr); break;
-				case EDataType::Layout:			StoreLayout(Item, nullptr); break;
-				case EDataType::Instance:		StoreInstance(Item, nullptr); break;
-				case EDataType::ExtensionData:	StoreExtensionData(Item, MakeShared<FExtensionData>()); break;
-				case EDataType::Material:		StoreMaterial(Item, {}); break;
+				case EDataType::Bool:				StoreBool(Item, false); break;
+				case EDataType::Int:				StoreInt(Item, 0); break;
+				case EDataType::Scalar:				StoreScalar(Item, 0.0f); break;
+				case EDataType::String:				StoreString(Item, nullptr); break;
+				case EDataType::Color:				StoreColor(Item, FVector4f()); break;
+				case EDataType::Projector:			StoreProjector(Item, FProjector()); break;
+				case EDataType::Mesh:				StoreMesh(Item, nullptr); break;
+				case EDataType::Image:				StoreImage(Item, nullptr); break;
+				case EDataType::Layout:				StoreLayout(Item, nullptr); break;
+				case EDataType::Instance:			StoreInstance(Item, nullptr); break;
+				case EDataType::ExtensionData:		StoreExtensionData(Item, MakeManaged<FExtensionData>()); break;
+				case EDataType::Material:			StoreMaterial(Item, MakeManaged<FMaterial>()); break;
+				case EDataType::InstancedStruct:	StoreInstancedStruct(Item, MakeManaged<FInstancedStruct>()); break;
+				case EDataType::SkeletalMesh:		StoreSkeletalMesh(Item, MakeManaged<FSkeletalMesh>()); break;
 				default:
 					// Not implemented
 					check(false);
@@ -426,7 +462,7 @@ namespace UE::Mutable::Private
 			// Get the variable result
 			int32 Var = LoadInt(FCacheAddress(VarAddress, Item));
 
-			OP::ADDRESS ValueAt = DefAddress;
+			FOperation::ADDRESS ValueAt = DefAddress;
 
 			if (!CaseDesc.bUseRanges)
 			{
@@ -436,9 +472,9 @@ namespace UE::Mutable::Private
 					FMemory::Memcpy(&Condition, Data, sizeof(int32));
 					Data += sizeof(int32);
 
-					OP::ADDRESS CaseAt;
-					FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
-					Data += sizeof(OP::ADDRESS);
+					FOperation::ADDRESS CaseAt;
+					FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
+					Data += sizeof(FOperation::ADDRESS);
 
 					if (CaseAt && Var == (int32)Condition)
 					{
@@ -459,9 +495,9 @@ namespace UE::Mutable::Private
 					FMemory::Memcpy(&RangeSize, Data, sizeof(uint32));
 					Data += sizeof(uint32);
 
-					OP::ADDRESS CaseAt;
-					FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
-					Data += sizeof(OP::ADDRESS);
+					FOperation::ADDRESS CaseAt;
+					FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
+					Data += sizeof(FOperation::ADDRESS);
 
 					if (CaseAt && Var >= ConditionStart && Var < int32(ConditionStart + RangeSize))
 					{
@@ -481,25 +517,27 @@ namespace UE::Mutable::Private
 
         case 2:
         {
-			OP::ADDRESS ResultAt = OP::ADDRESS(Item.CustomState);
+			FOperation::ADDRESS ResultAt = FOperation::ADDRESS(Item.CustomState);
 
             // Store the final result
             FCacheAddress ItemAddress(Item);
             FCacheAddress ResultAddress(ResultAt, Item);
             switch (GetOpDataType(Type))
             {
-            case EDataType::Bool:			StoreBool(ItemAddress, LoadBool(ResultAddress)); break;
-            case EDataType::Int:			StoreInt(ItemAddress, LoadInt(ResultAddress)); break;
-            case EDataType::Scalar:			StoreScalar(ItemAddress, LoadScalar(ResultAddress)); break;
-            case EDataType::String:			StoreString(ItemAddress, LoadString(ResultAddress)); break;
-            case EDataType::Color:			StoreColor(ItemAddress, LoadColor(ResultAddress)); break;
-            case EDataType::Projector:		StoreProjector(ItemAddress, LoadProjector(ResultAddress)); break;
-			case EDataType::Mesh:			StoreMesh(ItemAddress, LoadMesh(ResultAddress)); break;
-            case EDataType::Image:			StoreImage(ItemAddress, LoadImage(ResultAddress)); break;
-            case EDataType::Layout:			StoreLayout(ItemAddress, LoadLayout(ResultAddress)); break;
-            case EDataType::Instance:		StoreInstance(ItemAddress, LoadInstance(ResultAddress)); break;
-			case EDataType::ExtensionData:	StoreExtensionData(ItemAddress, LoadExtensionData(ResultAddress)); break;
-			case EDataType::Material:		StoreMaterial(ItemAddress, LoadMaterial(ResultAddress)); break;
+            case EDataType::Bool:				StoreBool(ItemAddress, LoadBool(ResultAddress)); break;
+            case EDataType::Int:				StoreInt(ItemAddress, LoadInt(ResultAddress)); break;
+            case EDataType::Scalar:				StoreScalar(ItemAddress, LoadScalar(ResultAddress)); break;
+            case EDataType::String:				StoreString(ItemAddress, LoadString(ResultAddress)); break;
+            case EDataType::Color:				StoreColor(ItemAddress, LoadColor(ResultAddress)); break;
+            case EDataType::Projector:			StoreProjector(ItemAddress, LoadProjector(ResultAddress)); break;
+			case EDataType::Mesh:				StoreMesh(ItemAddress, LoadMesh(ResultAddress)); break;
+            case EDataType::Image:				StoreImage(ItemAddress, LoadImage(ResultAddress)); break;
+            case EDataType::Layout:				StoreLayout(ItemAddress, LoadLayout(ResultAddress)); break;
+            case EDataType::Instance:			StoreInstance(ItemAddress, LoadInstance(ResultAddress)); break;
+			case EDataType::ExtensionData:		StoreExtensionData(ItemAddress, LoadExtensionData(ResultAddress)); break;
+			case EDataType::Material:			StoreMaterial(ItemAddress, LoadMaterial(ResultAddress)); break;
+			case EDataType::InstancedStruct:	StoreInstancedStruct(ItemAddress, LoadInstancedStruct(ResultAddress)); break;
+			case EDataType::SkeletalMesh:		StoreSkeletalMesh(ItemAddress, LoadSkeletalMesh(ResultAddress)); break;
             default:
                 // Not implemented
                 check(false);
@@ -515,258 +553,55 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Instance(const FScheduledOp& Item, const FModel* InModel, uint32 lodMask )
+    void CodeRunner::RunCode_Instance(const FScheduledOp& Item)
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Instance);
-
-		const FProgram& Program = Model->GetPrivate()->Program;
-
+		
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
         {
-
-        case EOpType::IN_ADDVECTOR:
-        {
-			OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
-
-            switch (Item.Stage)
-            {
-            case 0:
-                    AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.instance, Item),
-                           FScheduledOp( Args.value, Item) );
-                break;
-
-            case 1:
-            {
-                TSharedPtr<const FInstance> Base = LoadInstance( FCacheAddress(Args.instance,Item) );
-				TSharedPtr<FInstance> Result;
-                if (!Base)
-                {
-                    Result = MakeShared<FInstance>();
-                }
-                else
-                {
-					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
-                }
-
-                if ( Args.value )
-                {
-					FVector4f value = LoadColor( FCacheAddress(Args.value,Item) );
-
-                    OP::ADDRESS nameAd = Args.name;
-                    check(  nameAd < (uint32)Program.ConstantStrings.Num() );
-                    const FString& Name = Program.ConstantStrings[ nameAd ];
-
-                    Result->AddVector( 0, 0, 0, value, FName(Name) );
-                }
-                StoreInstance( Item, Result );
-                break;
-            }
-
-            default:
-                check(false);
-            }
-
-            break;
-        }
-
-        case EOpType::IN_ADDSCALAR:
-        {
-			OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
-            switch (Item.Stage)
-            {
-            case 0:
-                    AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.instance, Item),
-                           FScheduledOp( Args.value, Item) );
-                break;
-
-            case 1:
-            {
-                TSharedPtr<const FInstance> Base = LoadInstance( FCacheAddress(Args.instance,Item) );
-                TSharedPtr<FInstance> Result;
-                if (!Base)
-                {
-                    Result = MakeShared<FInstance>();
-                }
-                else
-                {
-                    Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
-                }
-
-                if ( Args.value )
-                {
-                    float value = LoadScalar( FCacheAddress(Args.value,Item) );
-
-                    OP::ADDRESS nameAd = Args.name;
-                    check(  nameAd < (uint32)Program.ConstantStrings.Num() );
-                    const FString& Name = Program.ConstantStrings[ nameAd ];
-
-                    Result->AddScalar( 0, 0, 0, value, FName(Name));
-                }
-                StoreInstance( Item, Result );
-                break;
-            }
-
-            default:
-                check(false);
-            }
-
-            break;
-        }
-
-        case EOpType::IN_ADDSTRING:
-        {
-			OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>( Item.At );
-            switch ( Item.Stage )
-            {
-            case 0:
-                    AddOp( FScheduledOp( Item.At, Item, 1 ), FScheduledOp( Args.instance, Item ),
-                           FScheduledOp( Args.value, Item ) );
-                break;
-
-            case 1:
-            {
-                TSharedPtr<const FInstance> Base =
-                    LoadInstance( FCacheAddress( Args.instance, Item ) );
-                TSharedPtr<FInstance> Result;
-                if ( !Base )
-                {
-                    Result = MakeShared<FInstance>();
-                }
-                else
-                {
-					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
-				}
-
-                if ( Args.value )
-                {
-                    TSharedPtr<const String> value = LoadString( FCacheAddress( Args.value, Item ) );
-
-                    OP::ADDRESS nameAd = Args.name;
-                    check( nameAd < (uint32)Program.ConstantStrings.Num() );
-                    const FString& Name = Program.ConstantStrings[nameAd];
-
-                    Result->AddString( 0, 0, 0, value->GetValue(), FName(Name) );
-                }
-                StoreInstance( Item, Result );
-                break;
-            }
-
-            default:
-                check( false );
-            }
-
-            break;
-        }
-
         case EOpType::IN_ADDCOMPONENT:
         {
-			OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
+        	MUTABLE_CPUPROFILER_SCOPE(IN_ADDCOMPONENT);
+        		
+			FOperation::InstanceAddComponentArgs Args = Program.GetOpArgs<FOperation::InstanceAddComponentArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
                     AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.instance, Item),
-                           FScheduledOp( Args.value, Item) );
+                           FScheduledOp( Args.Instance, Item),
+                           FScheduledOp( Args.Value, Item) );
                 break;
 
             case 1:
             {
-				TSharedPtr<const FInstance> Base = LoadInstance( FCacheAddress(Args.instance,Item) );
-				TSharedPtr<FInstance> Result;
-                if (!Base)
-                {
-                    Result = MakeShared<FInstance>();
-                }
-                else
-                {
-					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
-				}
+				TManagedPtr<const FInstance> Base = LoadInstance( FCacheAddress(Args.Instance,Item) );
+				TManagedPtr<FInstance> Result = nullptr;
 
-                if ( Args.value )
-                {
-                    TSharedPtr<const FInstance> pComp = LoadInstance( FCacheAddress(Args.value,Item) );
-
-                    int32 NewComponentIndex = Result->AddComponent();
-
-                    if ( !pComp->Components.IsEmpty() )
-                    {
-                        Result->Components[NewComponentIndex] = pComp->Components[0];
-
-						// Id
-                    	Result->Components[NewComponentIndex].Id = Args.ExternalId;
-                    }
-                }
-                StoreInstance( Item, Result );
-                break;
-            }
-
-            default:
-                check(false);
-            }
-
-            break;
-        }
-
-        case EOpType::IN_ADDSURFACE:
-        {
-			OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
-            switch (Item.Stage)
-            {
-            case 0:
-                    AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.instance, Item),
-                           FScheduledOp( Args.value, Item) );
-                break;
-
-            case 1:
-            {
-				TSharedPtr<const FInstance> Base = LoadInstance( FCacheAddress(Args.instance,Item) );
-
-				TSharedPtr<FInstance> Result;
-				if (Base)
+				if (!Base)
 				{
-					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
+					Result = MakeManaged<FInstance>();
 				}
 				else
 				{
-					Result = MakeShared<FInstance>();
+					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(Base));
 				}
 
-                // Empty surfaces are ok, they still need to be created, because they may contain
-                // additional information like internal or external IDs
-                //if ( Args.value )
+            	TManagedPtr<const FInstance> Instance;
+                if (Args.Value)
                 {
-					TSharedPtr<const FInstance> pSurf = LoadInstance( FCacheAddress(Args.value,Item) );
-
-                    int32 sindex = Result->AddSurface( 0, 0 );
-
-                    // Surface data
-                    if (pSurf
-                            &&
-                            pSurf->Components.Num()
-                            &&
-                            pSurf->Components[0].LODs.Num()
-                            &&
-                            pSurf->Components[0].LODs[0].Surfaces.Num())
-                    {
-                        Result->Components[0].LODs[0].Surfaces[sindex] =
-                            pSurf->Components[0].LODs[0].Surfaces[0];
-                    }
-
-                    // Name
-                    OP::ADDRESS nameAd = Args.name;
-                    check( nameAd < (uint32)Program.ConstantStrings.Num() );
-                    const FString& Name = Program.ConstantStrings[ nameAd ];
-                    Result->SetSurfaceName( 0, 0, sindex, FName(Name) );
-
-                    // IDs
-                    Result->Components[0].LODs[0].Surfaces[sindex].InternalId = Args.id;
-                    Result->Components[0].LODs[0].Surfaces[sindex].ExternalId = Args.ExternalId;
-                    Result->Components[0].LODs[0].Surfaces[sindex].SharedId = Args.SharedSurfaceId;
+                    Instance = LoadInstance(FCacheAddress(Args.Value,Item));
                 }
+            		
+            	int32 NewComponentIndex = Result->AddComponent();
+
+            	if (!Instance->Components.IsEmpty())
+            	{
+            		Result->Components[NewComponentIndex] = Instance->Components[0];
+            	}
+            		
+            	Result->Components[NewComponentIndex].Id = Args.ExternalId;
+            		
                 StoreInstance( Item, Result );
                 break;
             }
@@ -777,90 +612,12 @@ namespace UE::Mutable::Private
 
             break;
         }
-
-        case EOpType::IN_ADDLOD:
-        {
-			const uint8* Data = Program.GetOpArgsPointer(Item.At);
-
-			uint8 LODCount;
-			FMemory::Memcpy(&LODCount, Data, sizeof(uint8));
-			Data += sizeof(uint8);
-
-			switch (Item.Stage)
-            {
-            case 0:
-            {                
-                TArray<FScheduledOp> deps;
-                for (uint8 LODIndex=0; LODIndex <LODCount; ++LODIndex)
-                {
-					OP::ADDRESS LODAddress;
-					FMemory::Memcpy(&LODAddress, Data, sizeof(OP::ADDRESS));
-					Data += sizeof(OP::ADDRESS);
-
-                    if (LODAddress)
-                    {
-                        bool bSelectedLod = ( (1<< LODIndex) & lodMask ) != 0;
-
-                        if (bSelectedLod)
-                        {
-                            deps.Emplace(LODAddress, Item);
-                        }
-                    }
-                }
-
-                AddOp( FScheduledOp( Item.At, Item, 1), deps );
-
-                break;
-            }
-
-            case 1:
-            {
-                // Assemble result
-				TSharedPtr<FInstance> Result = MakeShared<FInstance>();
-				int32 ComponentIndex = Result->AddComponent();
-
-                for (uint8 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
-                {
-					OP::ADDRESS LODAddress;
-					FMemory::Memcpy(&LODAddress, Data, sizeof(OP::ADDRESS));
-					Data += sizeof(OP::ADDRESS);
-					
-					if ( LODAddress )
-                    {						
-						bool bIsSelectedLod = ( (1<<LODIndex) & lodMask ) != 0;
-
-						// Add an empty LOD even if not selected.
-						int32 InstanceLODIndex = Result->AddLOD(ComponentIndex);
-						
-						if (bIsSelectedLod)
-                        {
-							TSharedPtr<const FInstance> pLOD = LoadInstance( FCacheAddress(LODAddress,Item) );
-
-                            // In a degenerated case, the returned pLOD may not have an LOD inside
- 							if (!pLOD->Components.IsEmpty()
-								&&
-								!pLOD->Components[0].LODs.IsEmpty())
-							{
-								Result->Components[ComponentIndex].LODs[InstanceLODIndex] = pLOD->Components[0].LODs[0];
-							}
-						}
-                    }
-                }
-
-                StoreInstance( Item, Result );
-                break;
-            }
-
-            default:
-                check(false);
-            }
-
-            break;
-        }
-
+        
 		case EOpType::IN_ADDEXTENSIONDATA:
 		{
-			OP::InstanceAddExtensionDataArgs Args = Program.GetOpArgs<OP::InstanceAddExtensionDataArgs>(Item.At);
+        	MUTABLE_CPUPROFILER_SCOPE(IN_ADDEXTENSIONDATA);
+        		
+			FOperation::InstanceAddExtensionDataArgs Args = Program.GetOpArgs<FOperation::InstanceAddExtensionDataArgs>(Item.At);
 			switch (Item.Stage)
 			{
 				case 0:
@@ -879,23 +636,19 @@ namespace UE::Mutable::Private
 				case 1:
 				{
 					// Assemble result
-					TSharedPtr<FInstance> Instance;
+					TManagedPtr<FInstance> Instance;
 					if (Args.Instance)
 					{
 						Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(LoadInstance(FCacheAddress(Args.Instance, Item)));
 					}
 					else
 					{
-						Instance = MakeShared<FInstance>();
+						Instance = MakeManaged<FInstance>();
 					}
 
-					if (TSharedPtr<const FExtensionData> ExtensionData = LoadExtensionData(FCacheAddress(Args.ExtensionData, Item)))
+					if (TManagedPtr<const FExtensionData> ExtensionData = LoadExtensionData(FCacheAddress(Args.ExtensionData, Item)))
 					{
-						const OP::ADDRESS NameAddress = Args.ExtensionDataName;
-						check(NameAddress < (uint32)Program.ConstantStrings.Num());
-						const FString& NameString = Program.ConstantStrings[NameAddress];
-
-						Instance->SetExtensionData(ExtensionData.ToSharedRef(), FName(NameString));
+						Instance->ExtensionData.Add(ExtensionData);
 					}
 
 					StoreInstance(Item, Instance);
@@ -916,137 +669,98 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_InstanceAddResource(const FScheduledOp& Item, const TSharedPtr<const FModel>& InModel, const FParameters* InParams )
+    void CodeRunner::RunCode_InstanceAddResource(const FScheduledOp& Item)
     {
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_InstanceAddResource);
-
-		if (!InModel || !System)
-		{
-			return;
-		}
-
-		const FProgram& Program = Model->GetPrivate()->Program;
-
+		
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
         {
-        case EOpType::IN_ADDMESH:
-        {
-			OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
-            switch (Item.Stage)
-            {
-            case 0:
-				// We don't build the resources when building instance: just store ids for them.
-				AddOp( FScheduledOp( Item.At, Item, 1), FScheduledOp( Args.instance, Item) );
-                break;
-
-            case 1:
-            {
-                TSharedPtr<const FInstance> Base = LoadInstance( FCacheAddress(Args.instance,Item) );
-                TSharedPtr<FInstance> Result;
-                if (!Base)
-                {
-                    Result = MakeShared<FInstance>();
-                }
-                else
-                {
-					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
-				}
-
-                if ( Args.value )
-                {
-					FMeshId MeshId = System->WorkingMemoryManager.GetMeshId(InModel, InParams, Args.RelevantParametersListIndex, Args.value);
-					OP::ADDRESS NameAd = Args.name;
-					check(NameAd < (uint32)Program.ConstantStrings.Num());
-					const FString& Name = Program.ConstantStrings[NameAd];
-					Result->SetMesh(0, 0, MeshId, FName(Name));
-                }
-                StoreInstance( Item, Result );
-                break;
-            }
-
-            default:
-                check(false);
-            }
-            break;
-        }
-
-        case EOpType::IN_ADDIMAGE:
-        {
-			OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
-            switch (Item.Stage)
-            {
-            case 0:
-				// We don't build the resources when building instance: just store ids for them.
-				AddOp( FScheduledOp( Item.At, Item, 1), FScheduledOp( Args.instance, Item) );
-                break;
-
-            case 1:
-            {
-                TSharedPtr<const FInstance> Base = LoadInstance( FCacheAddress(Args.instance,Item) );
-                TSharedPtr<FInstance> Result;
-                if (!Base)
-                {
-                    Result = MakeShared<FInstance>();
-                }
-                else
-                {
-					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
-				}
-
-                if ( Args.value )
-                {
-					FImageId ImageId = System->WorkingMemoryManager.GetImageId(InModel, InParams, Args.RelevantParametersListIndex, Args.value);
-					OP::ADDRESS NameAd = Args.name;
-					check(NameAd < (uint32)Program.ConstantStrings.Num());
-					const FString& Name = Program.ConstantStrings[NameAd];
-					Result->AddImage(0, 0, 0, ImageId, FName(Name) );
-                }
-                StoreInstance( Item, Result );
-                break;
-            }
-
-            default:
-                check(false);
-            }
-
-            break;
-        }
-
         case EOpType::IN_ADDOVERLAYMATERIAL:
         	{
-        		OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Item.At);
+        		MUTABLE_CPUPROFILER_SCOPE(IN_ADDOVERLAYMATERIAL);
+        		
+        		FOperation::InstanceAddOverlayMaterialArgs Args = Program.GetOpArgs<FOperation::InstanceAddOverlayMaterialArgs>(Item.At);
         		switch (Item.Stage)
         		{
         		case 0:
         			{
-        				// Must pass in a Material op
-        				check(Args.Material);
-
-        				AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(Args.Instance, Item),
-							FScheduledOp(Args.Material, Item));
-
+        				AddOp(FScheduledOp(Item.At, Item, 1), 
+        					FScheduledOp(Args.Instance, Item));
         				break;
         			}
 
         		case 1:
         			{
-        				TSharedPtr<const FInstance> Base = LoadInstance(FCacheAddress(Args.Instance, Item));
-        				TSharedPtr<FInstance> Result;
+        				TManagedPtr<const FInstance> Base = LoadInstance(FCacheAddress(Args.Instance, Item));
+						TManagedPtr<FInstance> Result = nullptr;
+						if (!Base)
+						{
+							Result = MakeManaged<FInstance>();
+						}
+						else
+						{
+							Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(Base));
+						}
+
+        				if (Args.Material)
+        				{
+        					const FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, Model, Parameters, Args.Material);
+        					
+        					const FName SlotName = Args.SlotName == TNumericLimits<uint32>::Max() ? FName() : FName(Program.ConstantNames[Args.SlotName]);
+        					if (SlotName.IsNone())
+        					{
+        						Result->SetOverlayMaterialId(0, MaterialId);
+        					}
+					        else
+					        {
+					        	Result->AddOverlayMaterial(0, SlotName, MaterialId);
+					        }
+        				}
+
+        				StoreInstance(Item, Result);
+        				break;
+        			}
+
+        		default:
+        			check(false);
+        		}
+
+        		break;
+        	}
+
+        case EOpType::IN_ADDOVERRIDEMATERIAL:
+        	{
+        		MUTABLE_CPUPROFILER_SCOPE(IN_ADDOVERRIDEMATERIAL);
+        		
+        		FOperation::InstanceAddOverrideMaterialArgs Args = Program.GetOpArgs<FOperation::InstanceAddOverrideMaterialArgs>(Item.At);
+        		switch (Item.Stage)
+        		{
+        		case 0:
+        			{
+        				AddOp(FScheduledOp(Item.At, Item, 1),
+        					FScheduledOp(Args.Instance, Item));
+        				break;
+        			}
+
+        		case 1:
+        			{
+        				TManagedPtr<const FInstance> Base = LoadInstance(FCacheAddress(Args.Instance, Item));
+        				TManagedPtr<FInstance> Result;
         				if (!Base)
         				{
-        					Result = MakeShared<FInstance>();
+        					Result = MakeManaged<FInstance>();
         				}
         				else
         				{
-        					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
+        					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(Base));
         				}
 
         				if (Args.Material)
         				{
-        					FMaterialId MaterialId = System->WorkingMemoryManager.GetMaterialId(InModel, InParams, Args.RelevantParametersListIndex, Args.Material);
-        					Result->SetMaterialId(0, 0, 0, MaterialId);
+        					FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, Model, Parameters, Args.Material);
+        					const FString& SlotName = Program.ConstantStrings[Args.SlotName];
+        					Result->AddOverrideMaterial(0, FName(SlotName), MaterialId);
         				}
 
         				StoreInstance(Item, Result);
@@ -1059,49 +773,56 @@ namespace UE::Mutable::Private
 
         		break;
         	}
-
-        case EOpType::IN_ADDMATERIAL:
+        
+		case EOpType::IN_ADDSKELETALMESH:
         	{
-        		OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Item.At);
+        		MUTABLE_CPUPROFILER_SCOPE(IN_ADDSKELETALMESH);
+        		
+        		FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>(Item.At);
         		switch (Item.Stage)
         		{
         		case 0:
-        			AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.Instance, Item),
-						FScheduledOp(Args.Material, Item));
-        			break;
+        			{
+        				AddOp(FScheduledOp(Item.At, Item, 1), 
+        					FScheduledOp(Args.instance, Item));
+        				break;
+        			}
 
         		case 1:
         			{
-        				TSharedPtr<const FInstance> Base = LoadInstance(FCacheAddress(Args.Instance, Item));
-
-        				TSharedPtr<FInstance> Result;
-        				if (Base)
+        				TManagedPtr<const FInstance> InInstance;
+        				if (Args.instance)
         				{
-        					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
+        					InInstance = LoadInstance(FCacheAddress(Args.instance, Item));
+        				}
+
+        				TManagedPtr<FInstance> Instance;
+        				if (InInstance)
+        				{
+        					Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
         				}
         				else
         				{
-        					Result = MakeShared<FInstance>();
+        					Instance = MakeManaged<FInstance>();
         				}
 
-        				if (Args.Material)
+
+        				if (Args.value)
         				{
-        					FMaterialId MaterialId = System->WorkingMemoryManager.GetMaterialId(InModel, InParams, Args.RelevantParametersListIndex, Args.Material);
-        					Result->SetMaterialId(0, 0, 0, MaterialId);
+        					FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(LiveInstance->SkeletalMeshIdRegistry, Model, Parameters, Args.value);
+        					Instance->SetSkeletalMeshId(0, SkeletalMeshId);
         				}
-
-        				StoreInstance(Item, Result);
+						
+        				StoreInstance( Item, Instance);
         				break;
         			}
 
         		default:
-        			check(false);
+        			unimplemented();
         		}
 
         		break;
         	}
-
         	
         default:
 			check(false);
@@ -1110,80 +831,40 @@ namespace UE::Mutable::Private
 	
 
     //---------------------------------------------------------------------------------------------
-    bool CodeRunner::RunCode_ConstantResource(const FScheduledOp& Item, const FModel* InModel)
+    bool CodeRunner::RunCode_ConstantResource(const FScheduledOp& Item)
     {
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Constant);
-
-		const FProgram& Program = Model->GetPrivate()->Program;
-
+		
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
         {
-
-        case EOpType::ME_CONSTANT:
-        {
-			OP::MeshConstantArgs Args = Program.GetOpArgs<OP::MeshConstantArgs>(Item.At);
-			EMeshContentFlags MeshContentFlags = (EMeshContentFlags)Item.ExecutionOptions;
-
-			TSharedPtr<const FMesh> Source;
-			Program.GetConstant(Args.Value, Args.Skeleton, Source, MeshContentFlags, 
-					[this](int32 BudgetReserve){ return CreateMesh(BudgetReserve); });
-			
-			if (!Source)
-			{
-				return false;
-			}
-
-            StoreMesh(Item, Source);
-
-			//UE_LOG(LogMutableCore, Log, TEXT("Set mesh constant %d."), Item.At);
-			break;
-        }
-
-        case EOpType::IM_CONSTANT:
-        {
-			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
-
-			int32 MipsToSkip = Item.ExecutionOptions;
-            TSharedPtr<const FImage> Source;
-			Program.GetConstant(Args.value, Source, MipsToSkip, 
-			[this](int32 SizeX, int32 SizeY, int32 NumLODs, EImageFormat Format, EInitializationType InitPolicy)
-			{
-				return CreateImage(SizeX, SizeY, NumLODs, Format, InitPolicy);
-			});
-
-			// Assume the ROM has been loaded previously in a task generated at IssueOp
-			if (!Source)
-			{
-				return false;
-			}
-
-            StoreImage( Item, Source );
-			//UE_LOG(LogMutableCore, Log, TEXT("Set image constant %d."), Item.At);
-			break;
-        }
-
 		case EOpType::ED_CONSTANT:
 		{
-			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
+        	MUTABLE_CPUPROFILER_SCOPE(ED_CONSTANT);
+        		
+			FOperation::ExternalDataConstantArgs Args = Program.GetOpArgs<FOperation::ExternalDataConstantArgs>(Item.At);
 
 			// Assume the ROM has been loaded previously
-			TSharedPtr<const UE::Mutable::Private::FExtensionData> SourceConst;
-			Program.GetExtensionDataConstant(Args.value, SourceConst);
+			TManagedPtr<UE::Mutable::Private::FExtensionData> ExtensionData = MakeManaged<UE::Mutable::Private::FExtensionData>();
+			ExtensionData->PassthroughObject = FindPassthrough<UObject>(Args.ExternalObjectId);
 
-			check(SourceConst);
-
-            StoreExtensionData(Item, SourceConst);
+            StoreExtensionData(Item, ExtensionData);
             break;
 		}
 
 		case EOpType::MI_CONSTANT:
 		{
-			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
-			TSharedPtr<const FMaterial> SourceConst = Program.ConstantMaterials[Args.value];
-			check(SourceConst);
+        	MUTABLE_CPUPROFILER_SCOPE(MI_CONSTANT);
+        		
+			FOperation::MaterialConstantArgs Args = Program.GetOpArgs<FOperation::MaterialConstantArgs>(Item.At);
 
-			StoreMaterial(Item, SourceConst);
+        	TManagedPtr<const FMaterial> SourceConst = Program.ConstantMaterials[Args.Value];
+       		check(SourceConst);
+        		
+			TManagedPtr<FMaterial> Source = UE::Mutable::Private::CloneOrTakeOver<FMaterial>(MoveTemp(SourceConst));
+        	Source->PassthroughObject = FindPassthrough<UMaterialInterface>(Args.ID);
+        		
+			StoreMaterial(Item, Source);
 			break;
 		}
 
@@ -1200,50 +881,21 @@ namespace UE::Mutable::Private
 		return true;
     }
 
-	void CodeRunner::RunCode_Mesh(const FScheduledOp& Item, const FModel* InModel )
+	void CodeRunner::RunCode_Mesh(const FScheduledOp& Item)
     {
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Mesh);
 
 		check((EMeshContentFlags)Item.ExecutionOptions != EMeshContentFlags::None); 
 
-		const FProgram& Program = Model->GetPrivate()->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
 
         switch (type)
         {
-
-		case EOpType::ME_REFERENCE:
-		{
-			OP::ResourceReferenceArgs Args = Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
-			switch (Item.Stage)
-			{
-			case 0:
-			{
-				TSharedPtr<FMesh> Result;
-				if (Args.ForceLoad)
-				{
-					// This should never be reached because it should have been caught as a Task in IssueOp
-					check(false);
-				}
-				else
-				{
-					Result = FMesh::CreateAsReference(Args.ID, false);
-				}
-				StoreMesh(Item, Result);
-				break;
-			}
-
-			default:
-				check(false);
-			}
-
-			break;
-		}
-
+        
         case EOpType::ME_APPLYLAYOUT:
         {
-			OP::MeshApplyLayoutArgs Args = Program.GetOpArgs<OP::MeshApplyLayoutArgs>(Item.At);
+			FOperation::MeshApplyLayoutArgs Args = Program.GetOpArgs<FOperation::MeshApplyLayoutArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -1257,7 +909,7 @@ namespace UE::Mutable::Private
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
 						FScheduledOp(Args.Mesh, Item),
-						FScheduledOp(Args.Layout, Item));
+						FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0));
 				}
 				break;
 			}
@@ -1267,22 +919,23 @@ namespace UE::Mutable::Private
             		
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-					TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
+					TManagedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
 					StoreMesh(Item, Base);
 				}
 				else
 				{
-					TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
-					TSharedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item));
+					TManagedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
+					TManagedPtr<const FLayout> Layout = LoadLayout(
+							FCacheAddress(FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0)));
 
 					if (Base)
 					{
-						TSharedPtr<FMesh> Result = CloneOrTakeOver(Base);
+						TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(Base));
 
 						int32 texCoordsSet = Args.Channel;
 
 						MeshApplyLayout(Result.Get(), Layout.Get(), texCoordsSet);
-						
+					
 						StoreMesh(Item, Result);
 					}
 					else
@@ -1304,7 +957,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_PREPARELAYOUT:
 		{
-			OP::MeshPrepareLayoutArgs Args = Program.GetOpArgs<OP::MeshPrepareLayoutArgs>(Item.At);
+			FOperation::MeshPrepareLayoutArgs Args = Program.GetOpArgs<FOperation::MeshPrepareLayoutArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -1318,7 +971,7 @@ namespace UE::Mutable::Private
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
 						FScheduledOp(Args.Mesh, Item),
-						FScheduledOp(Args.Layout, Item));
+						FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0));
 				}
 				break;
 			}
@@ -1328,20 +981,21 @@ namespace UE::Mutable::Private
 
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-					TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
+					TManagedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
 					StoreMesh(Item, Base);
 				}
 				else
 				{
-					TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
-					TSharedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item));
+					TManagedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
+					TManagedPtr<const FLayout> Layout = LoadLayout(
+							FCacheAddress(FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0)));
 
 					if (Base && Layout)
 					{
-						TSharedPtr<FMesh> Result = CloneOrTakeOver(Base);
+						TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(Base));
 
 						MeshPrepareLayout(*Result, *Layout, Args.LayoutChannel, Args.bNormalizeUVs, Args.bClampUVIslands, Args.bEnsureAllVerticesHaveLayoutBlock, Args.bUseAbsoluteBlockIds);
-
+					
 						StoreMesh(Item, Result);
 					}
 					else
@@ -1364,13 +1018,13 @@ namespace UE::Mutable::Private
         {
 			const uint8* data = Program.GetOpArgsPointer(Item.At);
 
-			OP::ADDRESS BaseAt = 0;
-			FMemory::Memcpy(&BaseAt, data, sizeof(OP::ADDRESS)); 
-			data += sizeof(OP::ADDRESS);
+			FOperation::ADDRESS BaseAt = 0;
+			FMemory::Memcpy(&BaseAt, data, sizeof(FOperation::ADDRESS)); 
+			data += sizeof(FOperation::ADDRESS);
 
-			OP::ADDRESS TargetAt = 0;
-			FMemory::Memcpy(&TargetAt, data, sizeof(OP::ADDRESS)); 
-			data += sizeof(OP::ADDRESS);
+			FOperation::ADDRESS TargetAt = 0;
+			FMemory::Memcpy(&TargetAt, data, sizeof(FOperation::ADDRESS)); 
+			data += sizeof(FOperation::ADDRESS);
 
             switch (Item.Stage)
             {
@@ -1378,7 +1032,7 @@ namespace UE::Mutable::Private
 			{
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-                	TSharedPtr<const FMesh> Result = CreateMesh();
+                	TManagedPtr<const FMesh> Result = CreateMesh();
 					StoreMesh(Item, Result);
 				}
 				else
@@ -1386,8 +1040,8 @@ namespace UE::Mutable::Private
 					if (BaseAt && TargetAt)
 					{
 						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(BaseAt, Item),
-							FScheduledOp(TargetAt, Item));
+								FScheduledOp(BaseAt, Item),
+								FScheduledOp(TargetAt, Item));
 					}
 					else
 					{
@@ -1402,8 +1056,8 @@ namespace UE::Mutable::Private
 
 				check(EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 
-				TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(BaseAt,Item));
-				TSharedPtr<const FMesh> pTarget = LoadMesh(FCacheAddress(TargetAt,Item));
+				TManagedPtr<const FMesh> Base = LoadMesh(FCacheAddress(BaseAt, Item));
+				TManagedPtr<const FMesh> pTarget = LoadMesh(FCacheAddress(TargetAt, Item));
 
 				TArray<EMeshBufferSemantic, TInlineAllocator<8>> Semantics;
 				TArray<int32, TInlineAllocator<8>> SemanticIndices;
@@ -1430,13 +1084,11 @@ namespace UE::Mutable::Private
 					SemanticIndices.Add(SemanticIndex);
 				}
 
-				TSharedPtr<FMesh> Result = CreateMesh();
+				TManagedPtr<FMesh> Result = CreateMesh();
 				bool bOutSuccess = false;
 				MeshDifference(Result.Get(), Base.Get(), pTarget.Get(),
 							   NumChannels, Semantics.GetData(), SemanticIndices.GetData(),
 							   bIgnoreTextureCoords != 0, bOutSuccess);
-				Release(Base);
-				Release(pTarget);
 
 				StoreMesh(Item, Result);
 
@@ -1452,128 +1104,64 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_MORPH:
         {
-			const uint8* Data = Program.GetOpArgsPointer(Item.At);
-
-			OP::CONSTANT_STRING_ADDRESS NameAt = 0;
-			FMemory::Memcpy(&NameAt, Data, sizeof(OP::CONSTANT_STRING_ADDRESS)); 
-			Data += sizeof(OP::CONSTANT_STRING_ADDRESS);
-				
-			OP::ADDRESS FactorAt = 0;
-			FMemory::Memcpy(&FactorAt, Data, sizeof(OP::ADDRESS)); 
-			Data += sizeof(OP::ADDRESS);
-			
-			OP::ADDRESS BaseAt = 0;
-			FMemory::Memcpy(&BaseAt, Data, sizeof(OP::ADDRESS)); 
-			Data += sizeof(OP::ADDRESS);
-
-			OP::ADDRESS TargetAt = 0;
-			FMemory::Memcpy(&TargetAt, Data, sizeof(OP::ADDRESS)); 
-			Data += sizeof(OP::ADDRESS);
+			const FOperation::MeshMorphArgs Args = Program.GetOpArgs<FOperation::MeshMorphArgs>(Item.At);
 
 			switch (Item.Stage)
             {
             case 0:
 			{
-				if (BaseAt)
+				if (Args.Base)
 				{
 					if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 					{
 						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(BaseAt, Item));
+							FScheduledOp(Args.Base, Item));
 					}
 					else
 					{
 						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(FactorAt, Item));
+							FScheduledOp(Args.Base, Item),
+							FScheduledOp(Args.Factor, Item));
 					}
 				}
 				else
 				{
 					StoreMesh(Item, nullptr);
 				}
-				
                 break;
 			}
+
             case 1:
             {
-                MUTABLE_CPUPROFILER_SCOPE(ME_MORPH_1)
-
+       		    MUTABLE_CPUPROFILER_SCOPE(ME_MORPH_1)
+				
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-                	TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(BaseAt, Item));
-					StoreMesh(Item, Base);
+                	StoreMesh(Item, LoadMesh(FCacheAddress(Args.Base, Item)));
 				}
-				else	
+				else
 				{
-					float Factor = LoadScalar(FCacheAddress(FactorAt, Item));
+					TManagedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.Base, Item));
+					float Factor = LoadScalar(FCacheAddress(Args.Factor, Item));
 
-					// Factor goes from -1 to 1 across all targets. [0 - 1] represents positive morphs, while [-1, 0) represent negative morphs.
-					Factor = FMath::Clamp(Factor, -1.0f, 1.0f); // Is the factor not in range [-1, 1], it will index a non existing morph.
-
-					FScheduledOpData OpHeapData;
-					OpHeapData.Interpolate.Bifactor = Factor;
-					uint32 DataAddress = uint32(HeapData.Add(OpHeapData));
-
-					// No morph
-					if (FMath::IsNearlyZero(Factor))
-					{                        
-						AddOp(FScheduledOp(Item.At, Item, 2, DataAddress),
-							FScheduledOp(BaseAt, Item));
-					}
-					// The Morph, partial or full
-					else
-					{
-						AddOp(FScheduledOp(Item.At, Item, 2, DataAddress),
-							FScheduledOp(BaseAt, Item),
-							FScheduledOp(TargetAt, Item));
-					}
-				}
-                break;
-            }
-
-            case 2:
-            {
-       		    MUTABLE_CPUPROFILER_SCOPE(ME_MORPH_2)
-				check(EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				
-				TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(BaseAt, Item));
-
-				// Factor from 0 to 1 between the two targets
-				const FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
-				float Factor = OpHeapData.Interpolate.Bifactor;
-
-				if (BaseMesh)
-				{
 					if (FMath::IsNearlyZero(Factor))
 					{
 						StoreMesh(Item, BaseMesh);
 					}
 					else 
 					{
-						TSharedPtr<const FMesh> MorphMesh = LoadMesh(FCacheAddress(TargetAt, Item));
-						
-						TSharedPtr<FMesh> Result = CloneOrTakeOver(BaseMesh);
-						if (Result->HasMorphs())
+						TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(BaseMesh));
+						if (Result && Result->HasMorphs() && Program.ConstantStrings.IsValidIndex(Args.Name))
 						{
 							// Morph data from the Base Mesh
-							FName Name(Program.ConstantStrings[NameAt]);
+							FName Name(Program.ConstantStrings[Args.Name]);
 							MeshMorph(Result.Get(), Name, Factor);
 						
 						}
-						else if (MorphMesh)
-						{
-							MeshMorph(Result.Get(), MorphMesh.Get(), Factor);
-						}
 
 						StoreMesh(Item, Result);
-						Release(MorphMesh);
 					}
 				}
-				else
-				{
-					StoreMesh(Item, nullptr);
-				}
-
 
                 break;
             }
@@ -1587,7 +1175,7 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_MERGE:
         {
-			OP::MeshMergeArgs Args = Program.GetOpArgs<OP::MeshMergeArgs>(Item.At);
+			FOperation::MeshMergeArgs Args = Program.GetOpArgs<FOperation::MeshMergeArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -1601,23 +1189,16 @@ namespace UE::Mutable::Private
             {
 				MUTABLE_CPUPROFILER_SCOPE(ME_MERGE_1)
 
-                TSharedPtr<const FMesh> pA = LoadMesh(FCacheAddress(Args.Base, Item));
-                TSharedPtr<const FMesh> pB = LoadMesh(FCacheAddress(Args.Added, Item));
+                TManagedPtr<const FMesh> pA = LoadMesh(FCacheAddress(Args.Base, Item));
+                TManagedPtr<const FMesh> pB = LoadMesh(FCacheAddress(Args.Added, Item));
 
                 if (pA && pB && pA->GetVertexCount() && pB->GetVertexCount())
                 {
 					check(!pA->IsReference() && !pB->IsReference());
 
-					FMeshMergeScratchMeshes Scratch;
-					Scratch.FirstReformat = CreateMesh();
-					Scratch.SecondReformat = CreateMesh();
+					TManagedPtr<FMesh> Result = CreateMesh(pA->GetDataSize() + pB->GetDataSize());
 
-					TSharedPtr<FMesh> Result = CreateMesh(pA->GetDataSize() + pB->GetDataSize());
-
-					MeshMerge(Result.Get(), pA.Get(), pB.Get(), !Args.NewSurfaceID, Scratch);
-
-					Release(Scratch.FirstReformat);
-					Release(Scratch.SecondReformat);
+					MeshMerge(Result.Get(), pA, pB, !Args.NewSurfaceID);
 
                     if (Args.NewSurfaceID)
                     {
@@ -1625,18 +1206,15 @@ namespace UE::Mutable::Private
 						Result->Surfaces.Last().Id = Args.NewSurfaceID;
                     }
 
-					Release(pA);
-					Release(pB);
 					StoreMesh(Item, Result);
                 }
                 else if (pA && (pA->GetVertexCount() || pA->IsReference()))
                 {
-					Release(pB);
 					StoreMesh(Item, pA);
                 }
                 else if (pB && (pB->GetVertexCount() || pB->IsReference()))
                 {
-					TSharedPtr<FMesh> Result = CloneOrTakeOver(pB);
+					TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(pB));
 
                     check(Result->IsReference() || (Result->GetSurfaceCount() == 1) );
 
@@ -1645,13 +1223,10 @@ namespace UE::Mutable::Private
                         Result->Surfaces.Last().Id = Args.NewSurfaceID;
                     }
 
-					Release(pA);
 					StoreMesh(Item, Result);
                 }
                 else
                 {
-					Release(pA);
-					Release(pB);
 					StoreMesh(Item, CreateMesh());
                 }
 
@@ -1667,7 +1242,7 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_MASKCLIPMESH:
         {
-			OP::MeshMaskClipMeshArgs Args = Program.GetOpArgs<OP::MeshMaskClipMeshArgs>(Item.At);
+			FOperation::MeshMaskClipMeshArgs Args = Program.GetOpArgs<FOperation::MeshMaskClipMeshArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -1690,27 +1265,24 @@ namespace UE::Mutable::Private
             	MUTABLE_CPUPROFILER_SCOPE(ME_MASKCLIPMESH_1)
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
+					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
 					StoreMesh(Item, Source);
 				}
 				else
 				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
-					TSharedPtr<const FMesh> pClip = LoadMesh(FCacheAddress(Args.clip, Item));
+					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
+					TManagedPtr<const FMesh> pClip = LoadMesh(FCacheAddress(Args.clip, Item));
 
 					// Only if both are valid.
-					if (Source.Get() && pClip.Get())
+					if (Source && pClip)
 					{
-						TSharedPtr<FMesh> Result = CreateMesh();
-
+						TManagedPtr<FMesh> Result = CreateMesh();
+					
 						bool bOutSuccess = false;
 						MeshMaskClipMesh(Result.Get(), Source.Get(), pClip.Get(), bOutSuccess);
-						
-						Release(Source);
-						Release(pClip);
+					
 						if (!bOutSuccess)
 						{
-							Release(Result);
 							StoreMesh(Item, nullptr);
 						}
 						else
@@ -1720,10 +1292,9 @@ namespace UE::Mutable::Private
 					}
 					else
 					{
-						Release(Source);
-						Release(pClip);
 						StoreMesh(Item, nullptr);
 					}
+					
 				}
                 break;
             }
@@ -1737,7 +1308,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_MASKCLIPUVMASK:
 		{
-			OP::MeshMaskClipUVMaskArgs Args = Program.GetOpArgs<OP::MeshMaskClipUVMaskArgs>(Item.At);
+			FOperation::MeshMaskClipUVMaskArgs Args = Program.GetOpArgs<FOperation::MeshMaskClipUVMaskArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -1752,8 +1323,8 @@ namespace UE::Mutable::Private
 					AddOp(FScheduledOp(Item.At, Item, 1),
 						FScheduledOp(Args.Source, Item),
 						FScheduledOp(Args.UVSource, Item),
-						FScheduledOp(Args.MaskImage, Item),
-						FScheduledOp(Args.MaskLayout, Item));
+						FScheduledOp::FromOpAndOptions(Args.MaskImage, Item, 0),
+						FScheduledOp::FromOpAndOptions(Args.MaskLayout, Item, 0));
 				}
 				break;
 			}
@@ -1763,30 +1334,27 @@ namespace UE::Mutable::Private
 
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
+					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
 					StoreMesh(Item, Source);
 				}
 				else
 				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
-					TSharedPtr<const FMesh> UVSource = LoadMesh(FCacheAddress(Args.UVSource, Item));
-					TSharedPtr<const FImage> MaskImage = LoadImage(FCacheAddress(Args.MaskImage, Item));
-					TSharedPtr<const FLayout> MaskLayout = LoadLayout(FCacheAddress(Args.MaskLayout, Item));
+					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
+					TManagedPtr<const FMesh> UVSource = LoadMesh(FCacheAddress(Args.UVSource, Item));
+					TManagedPtr<const FImage> MaskImage = LoadImage(FCacheAddress(FScheduledOp::FromOpAndOptions( Args.MaskImage, Item, 0)));
+					TManagedPtr<const FLayout> MaskLayout = LoadLayout(
+							FCacheAddress(FScheduledOp::FromOpAndOptions(Args.MaskLayout, Item, 0)));
 
 					// Only if both are valid.
-					if (Source.Get() && MaskImage.Get())
+					if (Source && MaskImage)
 					{
-						TSharedPtr<FMesh> Result = CreateMesh();
+						TManagedPtr<FMesh> Result = CreateMesh();
 
 						bool bOutSuccess = false;
 						MakeMeshMaskFromUVMask(Result.Get(), Source.Get(), UVSource.Get(), MaskImage.Get(), Args.LayoutIndex, bOutSuccess);
-
-						Release(Source);
-						Release(UVSource);
-						Release(MaskImage);
+						
 						if (!bOutSuccess)
 						{
-							Release(Result);
 							StoreMesh(Item, nullptr);
 						}
 						else
@@ -1794,19 +1362,15 @@ namespace UE::Mutable::Private
 							StoreMesh(Item, Result);
 						}
 					}
-					else if (Source.Get() && MaskLayout.Get())
+					else if (Source && MaskLayout)
 					{					
-						TSharedPtr<FMesh> Result = CreateMesh();
+						TManagedPtr<FMesh> Result = CreateMesh();
 
 						bool bOutSuccess = false;
 						MakeMeshMaskFromLayout(Result.Get(), Source.Get(), UVSource.Get(), MaskLayout.Get(), Args.LayoutIndex, bOutSuccess);
 
-						Release(Source);
-						Release(UVSource);
-						Release(MaskImage);
 						if (!bOutSuccess)
 						{
-							Release(Result);
 							StoreMesh(Item, nullptr);
 						}
 						else
@@ -1816,9 +1380,6 @@ namespace UE::Mutable::Private
 					}
 					else
 					{
-						Release(Source);
-						Release(UVSource);
-						Release(MaskImage);
 						StoreMesh(Item, nullptr);
 					}
 				}
@@ -1834,7 +1395,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_MASKDIFF:
 		{
-			OP::MeshMaskDiffArgs Args = Program.GetOpArgs<OP::MeshMaskDiffArgs>(Item.At);
+			FOperation::MeshMaskDiffArgs Args = Program.GetOpArgs<FOperation::MeshMaskDiffArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -1858,28 +1419,24 @@ namespace UE::Mutable::Private
 				MUTABLE_CPUPROFILER_SCOPE(ME_MASKDIFF_1)
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
+					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
 					StoreMesh(Item, Source);
 				}
 				else
 				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
-					TSharedPtr<const FMesh> pClip = LoadMesh(FCacheAddress(Args.Fragment, Item));
+					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
+					TManagedPtr<const FMesh> pClip = LoadMesh(FCacheAddress(Args.Fragment, Item));
 
 					// Only if both are valid.
-					if (Source.Get() && pClip.Get())
+					if (Source && pClip)
 					{
-						TSharedPtr<FMesh> Result = CreateMesh();
+						TManagedPtr<FMesh> Result = CreateMesh();
 
 						bool bOutSuccess = false;
 						MeshMaskDiff(Result.Get(), Source.Get(), pClip.Get(), bOutSuccess);
-
-						Release(Source);
-						Release(pClip);
-
+						
 						if (!bOutSuccess)
 						{
-							Release(Result);
 							StoreMesh(Item, nullptr);
 						}
 						else
@@ -1889,8 +1446,6 @@ namespace UE::Mutable::Private
 					}
 					else
 					{
-						Release(Source);
-						Release(pClip);
 						StoreMesh(Item, nullptr);
 					}
 				}
@@ -1906,7 +1461,7 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_FORMAT:
         {
-			OP::MeshFormatArgs Args = Program.GetOpArgs<OP::MeshFormatArgs>(Item.At);
+			FOperation::MeshFormatArgs Args = Program.GetOpArgs<FOperation::MeshFormatArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -1914,8 +1469,8 @@ namespace UE::Mutable::Private
 				if (Args.source && Args.format)
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.source, Item),
-						FScheduledOp(Args.format, Item));
+							FScheduledOp(Args.source, Item),
+							FScheduledOp(Args.format, Item));
 				}
 				else
 				{
@@ -1926,26 +1481,25 @@ namespace UE::Mutable::Private
             case 1:
             {
 				MUTABLE_CPUPROFILER_SCOPE(ME_FORMAT_1)
-				TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source,Item));
-				TSharedPtr<const FMesh> Format = LoadMesh(FCacheAddress(Args.format,Item));
+				TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source,Item));
+				TManagedPtr<const FMesh> Format = LoadMesh(FCacheAddress(Args.format,Item));
 
 				if (Source && Source->IsReference())
 				{
-					Release(Format);
 					StoreMesh(Item, Source);
 				}
 				else if (Source)
 				{
 					uint8 Flags = Args.Flags;
-					if (!Format && !(Flags & OP::MeshFormatArgs::ResetBufferIndices))
+					if (!Format && !(Flags & FOperation::MeshFormatArgs::ResetBufferIndices))
 					{
 						StoreMesh(Item, Source);
 					}
 					else if (!Format)
 					{
-						TSharedPtr<FMesh> Result = CloneOrTakeOver(Source);
+						TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(Source));
 
-						if (Flags & OP::MeshFormatArgs::ResetBufferIndices)
+						if (Flags & FOperation::MeshFormatArgs::ResetBufferIndices)
 						{
 							Result->ResetBufferIndices();
 						}
@@ -1954,37 +1508,33 @@ namespace UE::Mutable::Private
 					}
 					else
 					{
-						TSharedPtr<FMesh> Result = CreateMesh();
+						TManagedPtr<FMesh> Result = CreateMesh();
 
 						bool bOutSuccess = false;
 						MeshFormat(Result.Get(), Source.Get(), Format.Get(),
 							true,
-							(Flags & OP::MeshFormatArgs::Vertex) != 0,
-							(Flags & OP::MeshFormatArgs::Index) != 0,
-							(Flags & OP::MeshFormatArgs::IgnoreMissing) != 0,
+							(Flags & FOperation::MeshFormatArgs::Vertex) != 0,
+							(Flags & FOperation::MeshFormatArgs::Index) != 0,
+							(Flags & FOperation::MeshFormatArgs::IgnoreMissing) != 0,
 							bOutSuccess);
-
 						check(bOutSuccess);
 
-						if (Flags & OP::MeshFormatArgs::ResetBufferIndices)
+						if (Flags & FOperation::MeshFormatArgs::ResetBufferIndices)
 						{
 							Result->ResetBufferIndices();
 						}
 
-						if (Flags & OP::MeshFormatArgs::OptimizeBuffers)
+						if (Flags & FOperation::MeshFormatArgs::OptimizeBuffers)
 						{
 							MUTABLE_CPUPROFILER_SCOPE(MeshOptimizeBuffers)
 							MeshOptimizeBuffers(Result.Get());
 						}
 
-						Release(Source);
-						Release(Format);
 						StoreMesh(Item, Result);
 					}
 				}
 				else
 				{
-					Release(Format);
 					StoreMesh(Item, nullptr);
 				}
                 break;
@@ -1999,28 +1549,28 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_EXTRACTLAYOUTBLOCK:
         {
-            const uint8* data = Program.GetOpArgsPointer(Item.At);
+            const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
-            OP::ADDRESS source;
-            FMemory::Memcpy( &source, data, sizeof(OP::ADDRESS) );
-            data += sizeof(OP::ADDRESS);
+            FOperation::ADDRESS SourceAddress;
+            FMemory::Memcpy(&SourceAddress, Data, sizeof(FOperation::ADDRESS));
+            Data += sizeof(FOperation::ADDRESS);
 
             uint16 LayoutIndex;
-			FMemory::Memcpy( &LayoutIndex, data, sizeof(uint16) );
-            data += sizeof(uint16);
+			FMemory::Memcpy(&LayoutIndex, Data, sizeof(uint16));
+            Data += sizeof(uint16);
 
-            uint16 blockCount;
-			FMemory::Memcpy( &blockCount, data, sizeof(uint16) );
-            data += sizeof(uint16);
+            uint16 BlockCount;
+			FMemory::Memcpy(&BlockCount, Data, sizeof(uint16));
+            Data += sizeof(uint16);
 
             switch (Item.Stage)
             {
             case 0:
 			{
-				if (source)
+				if (SourceAddress)
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(source, Item));
+							FScheduledOp(SourceAddress, Item));
 				}
 				else
 				{
@@ -2034,42 +1584,35 @@ namespace UE::Mutable::Private
 
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-					TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(source, Item));
+					TManagedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(SourceAddress, Item));
 					StoreMesh(Item, SourceMesh);
 				}
 				else
 				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(source, Item));
+					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(SourceAddress, Item));
 
 					// Access with memcpy necessary for unaligned memory access issues.
-					uint64 blocks[512];
-					check(blockCount< 512);
-					FMemory::Memcpy(blocks, data, sizeof(uint64)*FMath::Min(512,int32(blockCount)));
+					uint64 Blocks[512];
+					check(BlockCount < 512);
+
+					BlockCount = FMath::Min(512, int32(BlockCount));
+					FMemory::Memcpy(Blocks, Data, sizeof(uint64)*BlockCount);
 
 					if (Source)
 					{
-						TSharedPtr<FMesh> Result = CreateMesh();
-						bool bOutSuccess;
+						TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(Source));
 
-						if (blockCount > 0)
+						if (BlockCount > 0)
 						{
-							MeshExtractLayoutBlock(Result.Get(), Source.Get(), LayoutIndex, blockCount, blocks, bOutSuccess);
+							TArrayView<uint64> BlockIds(Blocks, BlockCount);
+							MeshExtractLayoutBlock(Result.Get(), LayoutIndex, BlockIds);
 						}
 						else
 						{
-							MeshExtractLayoutBlock(Result.Get(), Source.Get(), LayoutIndex, bOutSuccess);
+							MeshExtractLayoutBlock(Result.Get(), LayoutIndex);
 						}
 
-						if (!bOutSuccess)
-						{
-							Release(Result);
-							StoreMesh(Item, Source);
-						}
-						else
-						{
-							Release(Source);
-							StoreMesh(Item, Result);
-						}
+						StoreMesh(Item, Result);
 					}
 					else
 					{
@@ -2088,7 +1631,7 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_TRANSFORM:
         {
-			OP::MeshTransformArgs Args = Program.GetOpArgs<OP::MeshTransformArgs>(Item.At);
+			FOperation::MeshTransformArgs Args = Program.GetOpArgs<FOperation::MeshTransformArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -2096,7 +1639,7 @@ namespace UE::Mutable::Private
 				if (Args.source)
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.source, Item));
+							FScheduledOp(Args.source, Item));
 				}
 				else
 				{
@@ -2110,28 +1653,26 @@ namespace UE::Mutable::Private
 
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-                	TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
+                	TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
 					StoreMesh(Item, Source);
 				}
 				else
 				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source,Item));
+					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source,Item));
 
 					const FMatrix44f& mat = Program.ConstantMatrices[Args.matrix];
 
-					TSharedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
+					TManagedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
 
 					bool bOutSuccess = false;
 					MeshTransform(Result.Get(), Source.Get(), mat, bOutSuccess);
 
 					if (!bOutSuccess)
 					{
-						Release(Result);
 						StoreMesh(Item, Source);
 					}
 					else
 					{
-						Release(Source);
 						StoreMesh(Item, Result);
 					}
 				}
@@ -2147,7 +1688,7 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_CLIPMORPHPLANE:
         {
-			OP::MeshClipMorphPlaneArgs Args = Program.GetOpArgs<OP::MeshClipMorphPlaneArgs>(Item.At);
+			FOperation::MeshClipMorphPlaneArgs Args = Program.GetOpArgs<FOperation::MeshClipMorphPlaneArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -2161,7 +1702,6 @@ namespace UE::Mutable::Private
 				{
 					StoreMesh(Item, nullptr);
 				}
-
 				break;
 			}
             case 1:
@@ -2170,15 +1710,14 @@ namespace UE::Mutable::Private
 
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-                	TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
+                	TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
 					StoreMesh(Item, Source);
 				}
 				else
 				{
-
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
-
-					check(Args.MorphShape < (uint32)InModel->GetPrivate()->Program.ConstantShapes.Num());
+					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
+					
+					check(Args.MorphShape < (uint32)Program.ConstantShapes.Num());
 
 					// Should be an ellipse
 					const FShape& MorphShape = Program.ConstantShapes[Args.MorphShape];
@@ -2190,24 +1729,21 @@ namespace UE::Mutable::Private
 
 					if (Args.VertexSelectionType == EClipVertexSelectionType::Shape)
 					{
-						check(Args.VertexSelectionShapeOrBone < (uint32)InModel->GetPrivate()->Program.ConstantShapes.Num());
+						check(Args.VertexSelectionShapeOrBone < (uint32)Program.ConstantShapes.Num());
 
 						// Should be None or an axis aligned box
 						const FShape& SelectionShape = Program.ConstantShapes[Args.VertexSelectionShapeOrBone];
 
-						TSharedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
-
-						bool bOutSuccess = false;
-						MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, nullptr, -1);
+						TManagedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
 						
+						bool bOutSuccess = false;
+						MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, NAME_None, -1);
 						if (!bOutSuccess)
 						{
-							Release(Result);
 							StoreMesh(Item, Source);
 						}
 						else
 						{
-							Release(Source);
 							StoreMesh(Item, Result);
 						}
 					}
@@ -2217,22 +1753,20 @@ namespace UE::Mutable::Private
 						FShape SelectionShape;
 						SelectionShape.type = (uint8)FShape::Type::None;
 
-						TSharedPtr<FMesh> Result = CreateMesh(Source->GetDataSize());
-
+						TManagedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
+						
 						check(Args.VertexSelectionShapeOrBone <= MAX_uint32);
-						const FBoneName Bone(Args.VertexSelectionShapeOrBone);
+						FName BoneName = Program.ConstantNames[Args.VertexSelectionShapeOrBone];
 
 						bool bOutSuccess = false;
-						MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, &Bone, Args.MaxBoneRadius);
+						MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, BoneName, Args.MaxBoneRadius);
 
 						if (!bOutSuccess)
 						{
-							Release(Result);
 							StoreMesh(Item, Source);
 						}
 						else
 						{
-							Release(Source);
 							StoreMesh(Item, Result);
 						}
 					}
@@ -2242,19 +1776,17 @@ namespace UE::Mutable::Private
 						FShape SelectionShape;
 						SelectionShape.type = (uint8)FShape::Type::None;
 
-						TSharedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
-
+						TManagedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
+						
 						bool bOutSuccess = false;
-						MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, nullptr, -1.0f);
-
+						MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, NAME_None, -1.0f);
+						
 						if (!bOutSuccess)
 						{
-							Release(Result);
 							StoreMesh(Item, Source);
 						}
 						else
 						{
-							Release(Source);
 							StoreMesh(Item, Result);
 						}
 					}
@@ -2272,7 +1804,7 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_CLIPWITHMESH:
         {
-			OP::MeshClipWithMeshArgs Args = Program.GetOpArgs<OP::MeshClipWithMeshArgs>(Item.At);
+			FOperation::MeshClipWithMeshArgs Args = Program.GetOpArgs<FOperation::MeshClipWithMeshArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -2295,7 +1827,6 @@ namespace UE::Mutable::Private
 				{
 					StoreMesh(Item, nullptr);
 				}
-
 				break;
 			}
             case 1:
@@ -2304,38 +1835,34 @@ namespace UE::Mutable::Private
 				
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
+					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
 					StoreMesh(Item, Source);
 				}
 				else
 				{
 
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
-					TSharedPtr<const FMesh> Clip = LoadMesh(FCacheAddress(Args.ClipMesh, Item));
+					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
+					TManagedPtr<const FMesh> Clip = LoadMesh(FCacheAddress(Args.ClipMesh, Item));
 
-					// Only if both are valid.
 					if (Source && Clip)
 					{
-						TSharedPtr<FMesh> Result = CreateMesh(Source->GetDataSize());
+						TManagedPtr<FMesh> Result = CreateMesh(Source->GetDataSize());
 
+						const bool bRemoveAllVerticesCulled = Args.FaceCullStrategy == EFaceCullStrategy::AllVerticesCulled;
 						bool bOutSuccess = false;
-						MeshClipWithMesh(Result.Get(), Source.Get(), Clip.Get(), bOutSuccess);
+						MeshClipWithMesh(Result.Get(), Source.Get(), Clip.Get(), bRemoveAllVerticesCulled, bOutSuccess);
 
-						Release(Clip);
 						if (!bOutSuccess)
 						{
-							Release(Result);
 							StoreMesh(Item, Source);
 						}
 						else
 						{
-							Release(Source);
 							StoreMesh(Item, Result);
 						}
 					}
 					else
 					{
-						Release(Clip);
 						StoreMesh(Item, Source);
 					}
 				}
@@ -2350,7 +1877,7 @@ namespace UE::Mutable::Private
         }
 		case EOpType::ME_CLIPDEFORM:
 		{
-			OP::MeshClipDeformArgs Args = Program.GetOpArgs<OP::MeshClipDeformArgs>(Item.At);
+			FOperation::MeshClipDeformArgs Args = Program.GetOpArgs<FOperation::MeshClipDeformArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -2381,39 +1908,33 @@ namespace UE::Mutable::Private
 
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-					TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
+					TManagedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
 					StoreMesh(Item, BaseMesh);
 				}
 				else
 				{
-					TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
-					TSharedPtr<const FMesh> ClipShape = LoadMesh(FCacheAddress(Args.clipShape, Item));
+					TManagedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
+					TManagedPtr<const FMesh> ClipShape = LoadMesh(FCacheAddress(Args.clipShape, Item));
 
 					if (BaseMesh && ClipShape)
 					{
-						TSharedPtr<FMesh> Result = CreateMesh(BaseMesh->GetDataSize());
+						TManagedPtr<FMesh> Result = CreateMesh(BaseMesh->GetDataSize());
 
 						bool bRemoveIfAllVerticesCulled = Args.FaceCullStrategy == EFaceCullStrategy::AllVerticesCulled;
 
 						bool bOutSuccess = false;
 						MeshClipDeform(Result.Get(), BaseMesh.Get(), ClipShape.Get(), Args.clipWeightThreshold, bRemoveIfAllVerticesCulled, bOutSuccess);
-
-						Release(ClipShape);
-
 						if (!bOutSuccess)
 						{
-							Release(Result);
 							StoreMesh(Item, BaseMesh);
 						}
 						else
 						{
-							Release(BaseMesh);
 							StoreMesh(Item, Result);
 						}
 					}
 					else
 					{
-						Release(ClipShape);
 						StoreMesh(Item, BaseMesh);
 					}
 				}
@@ -2429,7 +1950,7 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_APPLYPOSE:
         {
-			OP::MeshApplyPoseArgs Args = Program.GetOpArgs<OP::MeshApplyPoseArgs>(Item.At);
+			FOperation::MeshApplyPoseArgs Args = Program.GetOpArgs<FOperation::MeshApplyPoseArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -2450,34 +1971,30 @@ namespace UE::Mutable::Private
             {
           		MUTABLE_CPUPROFILER_SCOPE(ME_APPLYPOSE_1)
 
-                TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.base, Item));
-                TSharedPtr<const FMesh> pPose = LoadMesh(FCacheAddress(Args.pose, Item));
+                TManagedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.base, Item));
+                TManagedPtr<const FMesh> Pose = LoadMesh(FCacheAddress(Args.pose, Item));
 
                 // Only if both are valid.
-                if (Base && pPose)
-                {
-					TSharedPtr<FMesh> Result = CreateMesh(Base->GetSkeleton() ? Base->GetDataSize() : 0);
+                if (Base && Pose)
+				{
+					TManagedPtr<FMesh> Result = CreateMesh(Base->GetSkeleton() ? Base->GetDataSize() : 0);
 
 					bool bOutSuccess = false;
-					MeshApplyPose(Result.Get(), Base.Get(), pPose.Get(), bOutSuccess);
-
-					Release(pPose);
+					MeshApplyPose(Result.Get(), Base.Get(), Pose.Get(), bOutSuccess);
+					
 					if (!bOutSuccess)
 					{
-						Release(Result);
 						StoreMesh(Item, Base);
 					}
 					else
 					{
-						Release(Base);
 						StoreMesh(Item, Result);
 					}
                 }
-                else
-                {
-					Release(pPose);
+				else
+				{
 					StoreMesh(Item, Base);
-                }
+				}
 
                 break;
             }
@@ -2491,7 +2008,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_BINDSHAPE:
 		{
-			OP::MeshBindShapeArgs Args = Program.GetOpArgs<OP::MeshBindShapeArgs>(Item.At);
+			FOperation::MeshBindShapeArgs Args = Program.GetOpArgs<FOperation::MeshBindShapeArgs>(Item.At);
 			const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
 			constexpr uint8 ShapeContentFilter = (uint8)(EMeshContentFlags::GeometryData | EMeshContentFlags::PoseData);
@@ -2536,30 +2053,49 @@ namespace UE::Mutable::Private
 				
 				if (BindingMethod == EShapeBindingMethod::ReshapeClosestProject)
 				{
-					TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
-					TSharedPtr<const FMesh> Shape = 
-					LoadMesh(FScheduledOp::FromOpAndOptions(Args.shape, Item, ShapeContentFilter));
+					TManagedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
+					TManagedPtr<const FMesh> Shape = LoadMesh(FScheduledOp::FromOpAndOptions(Args.shape, Item, ShapeContentFilter));
 					// Bones are stored after the Args
 					Data += sizeof(Args);
 
 					// Rebuilding array of bone names ----
+					TArray<FName> BonesToDeform;
+					TArray<FName> PhysicsToDeform;
+
 					int32 NumBones;
 					FMemory::Memcpy(&NumBones, Data, sizeof(int32)); 
 					Data += sizeof(int32);
 					
-					TArray<FBoneName> BonesToDeform;
-					BonesToDeform.SetNumUninitialized(NumBones);
-					FMemory::Memcpy(BonesToDeform.GetData(), Data, NumBones * sizeof(FBoneName));
-					Data += NumBones * sizeof(FBoneName);
+					TArray<uint32> BoneIds;
+					if (NumBones > 0)
+					{
+						BoneIds.SetNumUninitialized(NumBones);
+						FMemory::Memcpy(BoneIds.GetData(), Data, NumBones * sizeof(uint32));
+						Data += NumBones * sizeof(uint32);
+
+						BonesToDeform.Reserve(NumBones);
+						for (uint32 BoneId : BoneIds)
+						{
+							BonesToDeform.Add(Program.ConstantNames[BoneId]);
+						}
+					}
 
 					int32 NumPhysicsBodies;
-					FMemory::Memcpy(&NumPhysicsBodies, Data, sizeof(int32)); 
+					FMemory::Memcpy(&NumPhysicsBodies, Data, sizeof(int32));
 					Data += sizeof(int32);
 
-					TArray<FBoneName> PhysicsToDeform;
-					PhysicsToDeform.SetNumUninitialized(NumPhysicsBodies);
-					FMemory::Memcpy(PhysicsToDeform.GetData(), Data, NumPhysicsBodies * sizeof(FBoneName));
-					Data += NumPhysicsBodies * sizeof(FBoneName);
+					if (NumPhysicsBodies > 0)
+					{
+						BoneIds.SetNumUninitialized(NumPhysicsBodies, EAllowShrinking::No);
+						FMemory::Memcpy(BoneIds.GetData(), Data, NumPhysicsBodies * sizeof(uint32));
+						Data += NumPhysicsBodies * sizeof(uint32);
+
+						PhysicsToDeform.Reserve(NumPhysicsBodies);
+						for (uint32 PhysicsBoneId : BoneIds)
+						{
+							PhysicsToDeform.Add(Program.ConstantNames[PhysicsBoneId]);
+						}
+					}
 
 					EMeshBindShapeFlags BindFlags = static_cast<EMeshBindShapeFlags>(Args.flags);
 					EMeshContentFlags MeshContentFilter = (EMeshContentFlags)Item.ExecutionOptions;
@@ -2587,63 +2123,75 @@ namespace UE::Mutable::Private
 					FMemory::Memcpy(&ColorChannelUsages, &Args.ColorUsage, sizeof(ColorChannelUsages));
 					static_assert(sizeof(ColorChannelUsages) == sizeof(Args.ColorUsage));
 
-					TSharedPtr<FMesh> BindMeshResult = CreateMesh();
+					if (Shape)
+					{
+						TNotNull<const FMesh*> BaseShapeMesh[1] = { TNotNull<const FMesh*>(Shape.Get()) };
+						GeometryUtils::FMeshGeometry BaseShapeGeometry;
 
-					bool bOutSuccess = false;
-					MeshBindShapeReshape(BindMeshResult.Get(), BaseMesh.Get(), Shape.Get(), BonesToDeform, PhysicsToDeform, BindFlags, ColorChannelUsages, bOutSuccess);
-				
-					Release(Shape);
-					// not success indicates nothing has bond so the base mesh can be reused.
-					if (!bOutSuccess)
-					{
-						Release(BindMeshResult);
-						StoreMesh(Item, BaseMesh);
+						constexpr bool bNeedsNormals = true;
+
+						GeometryUtils::GetMergedGeometryFromMeshes(BaseShapeMesh, bNeedsNormals, BaseShapeGeometry);
+						GeometryUtils::FMeshAdapter MeshAdapter(BaseShapeGeometry);
+
+						constexpr bool bAutoBuild = false;
+						UE::Geometry::TMeshAABBTree3<GeometryUtils::FMeshAdapter> BaseShapeAABBTree(&MeshAdapter, bAutoBuild);	
+						{
+							MUTABLE_CPUPROFILER_SCOPE(BuildBaseShapeAABBTree);
+							BaseShapeAABBTree.Build();
+						}
+
+						TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(BaseMesh));
+
+						bool bOutSuccess = false;
+						MeshBindShapeReshape(Result.Get(), BaseShapeAABBTree, BonesToDeform, PhysicsToDeform, BindFlags, ColorChannelUsages, bOutSuccess);
+
+						StoreMesh(Item, Result);
 					}
-					else
+					else 
 					{
-						if (!EnumHasAnyFlags(BindFlags, EMeshBindShapeFlags::ReshapeVertices))
-						{
-							TSharedPtr<FMesh> BindMeshNoVertsResult = CloneOrTakeOver(BaseMesh);
-							BindMeshNoVertsResult->AdditionalBuffers = MoveTemp(BindMeshResult->AdditionalBuffers);
-							Release(BaseMesh);
-							Release(BindMeshResult);
-							StoreMesh(Item, BindMeshNoVertsResult);
-						}
-						else
-						{
-							Release(BaseMesh);
-							StoreMesh(Item, BindMeshResult);
-						}
+						StoreMesh(Item, BaseMesh);
 					}
 				}	
 				else
 				{
 					if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 					{
-						TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
+						TManagedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
 						StoreMesh(Item, BaseMesh);
 					}
 					else
 					{
-						TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
-						TSharedPtr<const FMesh> Shape = 
+						TManagedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
+
+						TManagedPtr<const FMesh> Shape = 
 								LoadMesh(FScheduledOp::FromOpAndOptions(Args.shape, Item, ShapeContentFilter));
 
-						TSharedPtr<FMesh> Result = CreateMesh(BaseMesh ? BaseMesh->GetDataSize() : 0);
-
-						bool bOutSuccess = false;
-						MeshBindShapeClipDeform(Result.Get(), BaseMesh.Get(), Shape.Get(), BindingMethod, bOutSuccess);
-
-						Release(Shape);
-						if (!bOutSuccess)
+						if (Shape && BaseMesh)
 						{
-							Release(Result);
-							StoreMesh(Item, BaseMesh);
+							TNotNull<const FMesh*> BaseShapeMesh[1] = { TNotNull<const FMesh*>(Shape.Get()) };
+							GeometryUtils::FMeshGeometry BaseShapeGeometry;
+
+							constexpr bool bNeedsNormals = true;
+							GeometryUtils::GetMergedGeometryFromMeshes(BaseShapeMesh, bNeedsNormals, BaseShapeGeometry);
+							GeometryUtils::FMeshAdapter MeshAdapter(BaseShapeGeometry);
+
+							constexpr bool bAutoBuild = false;
+							UE::Geometry::TMeshAABBTree3<GeometryUtils::FMeshAdapter> ShapeAABBTree(&MeshAdapter, bAutoBuild);	
+							{
+								MUTABLE_CPUPROFILER_SCOPE(BuildBaseShapeAABBTree);
+								ShapeAABBTree.Build();
+							}
+
+							TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(BaseMesh));
+
+							bool bOutSuccess = false;
+							MeshBindShapeClipDeform(Result.Get(), ShapeAABBTree, BindingMethod, bOutSuccess);
+
+							StoreMesh(Item, Result);
 						}
 						else
 						{
-							Release(BaseMesh);
-							StoreMesh(Item, Result);
+							StoreMesh(Item, BaseMesh);
 						}
 					}
 				}
@@ -2658,10 +2206,20 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-
 		case EOpType::ME_APPLYSHAPE:
 		{
-			OP::MeshApplyShapeArgs Args = Program.GetOpArgs<OP::MeshApplyShapeArgs>(Item.At);
+			FOperation::MeshApplyShapeArgs Args = Program.GetOpArgs<FOperation::MeshApplyShapeArgs>(Item.At);
+
+			EMeshBindShapeFlags ReshapeFlags = static_cast<EMeshBindShapeFlags>(Args.flags);
+
+			bool bNeedsShapeGeometry = EnumHasAnyFlags(ReshapeFlags, EMeshBindShapeFlags::ReshapeSkeleton | EMeshBindShapeFlags::ReshapePhysicsVolumes);
+
+			EMeshContentFlags ShapeContentFilter = EMeshContentFlags(Item.ExecutionOptions);
+			if (bNeedsShapeGeometry)
+			{
+				EnumAddFlags(ShapeContentFilter, EMeshContentFlags::GeometryData); 
+			}
+
 			switch (Item.Stage)
 			{
 			case 0:
@@ -2670,7 +2228,7 @@ namespace UE::Mutable::Private
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
 						FScheduledOp(Args.mesh, Item),
-						FScheduledOp(Args.shape, Item));
+						FScheduledOp::FromOpAndOptions(Args.shape, Item, (uint8)ShapeContentFilter));
 				}
 				else
 				{
@@ -2682,10 +2240,9 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ME_APPLYSHAPE_1)
 					
-				TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
-				TSharedPtr<const FMesh> Shape = LoadMesh(FCacheAddress(Args.shape, Item));
+				TManagedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
+				TManagedPtr<const FMesh> Shape = LoadMesh(FScheduledOp::FromOpAndOptions(Args.shape, Item, (uint8)ShapeContentFilter));
 
-				EMeshBindShapeFlags ReshapeFlags = static_cast<EMeshBindShapeFlags>(Args.flags);
 				const EMeshContentFlags MeshContentFilter = (EMeshContentFlags)Item.ExecutionOptions;
 
 				if (!EnumHasAnyFlags(MeshContentFilter, EMeshContentFlags::GeometryData))
@@ -2709,106 +2266,27 @@ namespace UE::Mutable::Private
 
 				const bool bReshapeVertices = EnumHasAnyFlags(ReshapeFlags, EMeshBindShapeFlags::ReshapeVertices);
 
-				TSharedPtr<FMesh> ReshapedMeshResult = CreateMesh(BaseMesh ? BaseMesh->GetDataSize() : 0);
 
-				bool bOutSuccess = false;
-				MeshApplyShape(ReshapedMeshResult.Get(), BaseMesh.Get(), Shape.Get(), ReshapeFlags, bOutSuccess);
-
-				Release(Shape);
-				
-				if (!bOutSuccess)
+				if (Shape && !Shape->GetVertexBuffers().IsDescriptor())
 				{
-					Release(ReshapedMeshResult);
-					StoreMesh(Item, BaseMesh);
-				}
-				else
-				{
-					if (!bReshapeVertices)
-					{
-						// Clone without Skeleton, Physics or Poses 
-						EMeshCopyFlags CopyFlags = ~(
-							EMeshCopyFlags::WithSkeleton |
-							EMeshCopyFlags::WithPhysicsBody |
-							EMeshCopyFlags::WithAdditionalPhysics |
-							EMeshCopyFlags::WithPoses);
+					TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(BaseMesh));
 
-						TSharedPtr<FMesh> NoVerticesReshpedMesh = CloneOrTakeOver(BaseMesh);
+					TNotNull<const FMesh*> ShapeMesh[1] = { TNotNull<const FMesh*>(Shape.Get()) };
+					GeometryUtils::FMeshGeometry ShapeGeometry;
 
-						NoVerticesReshpedMesh->SetSkeleton(ReshapedMeshResult->GetSkeleton());
-						NoVerticesReshpedMesh->SetPhysicsBody(ReshapedMeshResult->GetPhysicsBody());
-						NoVerticesReshpedMesh->AdditionalPhysicsBodies = ReshapedMeshResult->AdditionalPhysicsBodies;
-						NoVerticesReshpedMesh->BonePoses = ReshapedMeshResult->BonePoses;
+					constexpr bool bNeedsNormals = true;
+					GeometryUtils::GetMergedGeometryFromMeshes(ShapeMesh, bNeedsNormals, ShapeGeometry);
 
-						Release(BaseMesh);
-						Release(ReshapedMeshResult);
-						StoreMesh(Item, NoVerticesReshpedMesh);
-					}
-					else
-					{
-						Release(BaseMesh);
-						StoreMesh(Item, ReshapedMeshResult);
-					}
-				}
-				break;
-			}
-
-			default:
-				check(false);
-			}
-
-			break;
-		}
-
-		case EOpType::ME_MORPHRESHAPE:
-		{
-			OP::MeshMorphReshapeArgs Args = Program.GetOpArgs<OP::MeshMorphReshapeArgs>(Item.At);
-			switch(Item.Stage)
-			{
-			case 0:
-			{
-				if (Args.Morph)
-				{
-					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.Morph, Item),
-						FScheduledOp(Args.Reshape, Item));
-				}
-				else
-				{
-					StoreMesh(Item, nullptr);
-				}
-				break;
-			}
-			case 1:
-			{
-				MUTABLE_CPUPROFILER_SCOPE(ME_MORPHRESHAPE_1)
+					bool bOutSuccess = false;
+					MeshApplyShape(Result.Get(), ShapeGeometry, ReshapeFlags, bOutSuccess, GetLogger());
 					
-				TSharedPtr<const FMesh> MorphedMesh = LoadMesh(FCacheAddress(Args.Morph, Item));
-				TSharedPtr<const FMesh> ReshapeMesh = LoadMesh(FCacheAddress(Args.Reshape, Item));
-
-				if (ReshapeMesh && MorphedMesh)
-				{
-					// Copy without Skeleton, Physics or Poses 
-					EMeshCopyFlags CopyFlags = ~(
-							EMeshCopyFlags::WithSkeleton    | 
-							EMeshCopyFlags::WithPhysicsBody | 
-							EMeshCopyFlags::WithPoses);
-
-					TSharedPtr<FMesh> Result = CreateMesh(MorphedMesh->GetDataSize());
-					Result->CopyFrom(*MorphedMesh, CopyFlags);
-
-					Result->SetSkeleton(ReshapeMesh->GetSkeleton());
-					Result->SetPhysicsBody(ReshapeMesh->GetPhysicsBody());
-					Result->BonePoses = ReshapeMesh->BonePoses;
-
-					Release(MorphedMesh);
-					Release(ReshapeMesh);
 					StoreMesh(Item, Result);
 				}
 				else
 				{
-					StoreMesh(Item, MorphedMesh);
+					StoreMesh(Item, BaseMesh);
 				}
-
+				
 				break;
 			}
 
@@ -2818,91 +2296,6 @@ namespace UE::Mutable::Private
 
 			break;
 		}
-
-        case EOpType::ME_SETSKELETON:
-        {
-			OP::MeshSetSkeletonArgs Args = Program.GetOpArgs<OP::MeshSetSkeletonArgs>(Item.At);
-            switch (Item.Stage)
-            {
-            case 0:
-			{
-				if (Args.Source)
-				{
-					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.Source, Item),
-						FScheduledOp(Args.Skeleton, Item));
-				}
-				else
-				{
-					StoreMesh(Item, nullptr);
-				}
-				break;
-			}
-            case 1:
-            {
-            	MUTABLE_CPUPROFILER_SCOPE(ME_SETSKELETON_1)
-            		
-                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
-                TSharedPtr<const FMesh> Skeleton = LoadMesh(FCacheAddress(Args.Skeleton, Item));
-
-                // Only if both are valid.
-                if (Source && Skeleton)
-                {
-                    if ( Source->GetSkeleton()
-                         &&
-                         Source->GetSkeleton()->GetBoneCount() > 0 )
-                    {
-                        // For some reason we already have bone data, so we can't just overwrite it
-                        // or the skinning may break. This may happen because of a problem in the
-                        // optimiser that needs investigation.
-                        // \TODO Be defensive, for now.
-                        UE_LOG(LogMutableCore, Warning, TEXT("Performing a MeshRemapSkeleton, instead of MeshSetSkeletonData because source mesh already has some skeleton."));
-
-						TSharedPtr<FMesh> Result = CreateMesh(Source->GetDataSize());
-
-						bool bOutSuccess = false;
-                        MeshRemapSkeleton(Result.Get(), Source.Get(), Skeleton->GetSkeleton(), bOutSuccess);
-
-						Release(Skeleton);
-
-                        if (!bOutSuccess)
-                        {
-							Release(Result);
-							StoreMesh(Item, Source);
-                        }
-						else
-						{
-							//Result->GetPrivate()->CheckIntegrity();
-							Release(Source);
-							StoreMesh(Item, Result);
-						}
-                    }
-                    else
-                    {
-						TSharedPtr<FMesh> Result = CloneOrTakeOver(Source);
-
-                        Result->SetSkeleton(Skeleton->GetSkeleton());
-
-						//Result->GetPrivate()->CheckIntegrity();
-						Release(Skeleton);
-						StoreMesh(Item, Result);
-                    }
-                }
-                else
-                {
-					Release(Skeleton);
-					StoreMesh(Item, Source);
-                }
-
-                break;
-            }
-
-            default:
-                check(false);
-            }
-
-            break;
-        }
 
         case EOpType::ME_REMOVEMASK:
         {
@@ -2910,36 +2303,36 @@ namespace UE::Mutable::Private
         		
             // Decode op
             // TODO: Partial decode for each stage
-            const uint8* data = Program.GetOpArgsPointer(Item.At);
+            const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
-            OP::ADDRESS source;
-            FMemory::Memcpy(&source,data,sizeof(OP::ADDRESS)); 
-			data += sizeof(OP::ADDRESS);
+            FOperation::ADDRESS SourceAddress;
+            FMemory::Memcpy(&SourceAddress, Data, sizeof(FOperation::ADDRESS)); 
+			Data += sizeof(FOperation::ADDRESS);
 
 			EFaceCullStrategy FaceCullStrategy;
-			FMemory::Memcpy(&FaceCullStrategy, data, sizeof(EFaceCullStrategy));
-			data += sizeof(EFaceCullStrategy);
+			FMemory::Memcpy(&FaceCullStrategy, Data, sizeof(EFaceCullStrategy));
+			Data += sizeof(EFaceCullStrategy);
 
-            TArray<FScheduledOp> conditions;
-			TArray<OP::ADDRESS> masks;
+            TArray<FScheduledOp, TInlineAllocator<4>> Conditions;
+			TArray<FOperation::ADDRESS, TInlineAllocator<4>> Masks;
 
-            uint16 removes;
-			FMemory::Memcpy(&removes,data,sizeof(uint16)); 
-			data += sizeof(uint16);
+            uint16 NumRemoves;
+			FMemory::Memcpy(&NumRemoves, Data, sizeof(uint16)); 
+			Data += sizeof(uint16);
 
-            for( uint16 r=0; r<removes; ++r)
+            for(uint16 RemoveIndex = 0; RemoveIndex < NumRemoves; ++RemoveIndex)
             {
-                OP::ADDRESS condition;
-				FMemory::Memcpy(&condition,data,sizeof(OP::ADDRESS)); 
-				data += sizeof(OP::ADDRESS);
+                FOperation::ADDRESS Condition;
+				FMemory::Memcpy(&Condition, Data, sizeof(FOperation::ADDRESS)); 
+				Data += sizeof(FOperation::ADDRESS);
                 
-				conditions.Emplace(condition, Item);
+				Conditions.Emplace(Condition, Item);
 
-                OP::ADDRESS mask;
-				FMemory::Memcpy(&mask,data,sizeof(OP::ADDRESS)); 
-				data += sizeof(OP::ADDRESS);
+                FOperation::ADDRESS Mask;
+				FMemory::Memcpy(&Mask, Data, sizeof(FOperation::ADDRESS)); 
+				Data += sizeof(FOperation::ADDRESS);
 
-                masks.Add(mask);
+                Masks.Add(Mask);
             }
 
 
@@ -2948,17 +2341,17 @@ namespace UE::Mutable::Private
             {
             case 0:
 			{
-				if (source)
+				if (SourceAddress)
 				{
 					if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 					{
 						AddOp(FScheduledOp(Item.At, Item, 1), 
-								FScheduledOp(source, Item));
+								FScheduledOp(SourceAddress, Item));
 					}
 					else
 					{
 						// Request the conditions
-						AddOp(FScheduledOp(Item.At, Item, 1), conditions);
+						AddOp(FScheduledOp(Item.At, Item, 1), Conditions);
 					}
 				}
 				else
@@ -2973,33 +2366,36 @@ namespace UE::Mutable::Private
 
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
                 {
-                	TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(source, Item));
+                	TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(SourceAddress, Item));
 					StoreMesh(Item, Source);
 				}
 				else
 				{
 					// Request the source and the necessary masks
 					// \todo: store condition values in heap?
-					TArray<FScheduledOp> deps;
-					deps.Emplace( source, Item );
-					for( int32 r=0; source && r<conditions.Num(); ++r )
+					TArray<FScheduledOp, TInlineAllocator<4>> Deps;
+					Deps.Reserve(Conditions.Num());
+
+					Deps.Emplace(SourceAddress, Item);
+					for( int32 RemoveIndex = 0; RemoveIndex < Conditions.Num(); ++RemoveIndex)
 					{
 						// If there is no expression, we'll assume true.
-						bool value = true;
-						if (conditions[r].At)
+						bool bValue = true;
+						if (Conditions[RemoveIndex].At)
 						{
-							value = LoadBool(FCacheAddress(conditions[r].At, Item));
+							bool bSuccess = GetMemory().GetBoolIfSet(FCacheAddress(Conditions[RemoveIndex].At, Item), bValue);
+							check(bSuccess);
 						}
 
-						if (value)
+						if (bValue)
 						{
-							deps.Emplace(masks[r], Item);
+							Deps.Emplace(Masks[RemoveIndex], Item);
 						}
 					}
 
-					if (source)
+					if (SourceAddress)
 					{
-						AddOp(FScheduledOp(Item.At, Item, 2), deps);
+						AddOp(FScheduledOp(Item.At, Item, 2), Deps);
 					}
 				}
                 break;
@@ -3010,30 +2406,28 @@ namespace UE::Mutable::Private
             	MUTABLE_CPUPROFILER_SCOPE(ME_REMOVEMASK_2)
             	
                 // \todo: single remove operation with all masks?
-                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(source, Item));
+                TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(SourceAddress, Item));
 
 				if (Source)
 				{
-					TSharedPtr<FMesh> Result = CloneOrTakeOver(Source);
+					TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(Source));
 
-					for (int32 r = 0; r < conditions.Num(); ++r)
+					for (int32 RemoveIndex = 0; RemoveIndex < Conditions.Num(); ++RemoveIndex)
 					{
 						// If there is no expression, we'll assume true.
-						bool value = true;
-						if (conditions[r].At)
+						bool bValue = true;
+						if (Conditions[RemoveIndex].At)
 						{
-							value = LoadBool(FCacheAddress(conditions[r].At, Item));
+							bValue = LoadBool(FCacheAddress(Conditions[RemoveIndex].At, Item));
 						}
 
-						if (value)
+						if (bValue)
 						{
-							TSharedPtr<const FMesh> Mask = LoadMesh(FCacheAddress(masks[r], Item));
+							TManagedPtr<const FMesh> Mask = LoadMesh(FCacheAddress(Masks[RemoveIndex], Item));
 							if (Mask)
 							{
 								bool bRemoveIfAllVerticesCulled = FaceCullStrategy == EFaceCullStrategy::AllVerticesCulled;
 								MeshRemoveMaskInline(Result.Get(), Mask.Get(), bRemoveIfAllVerticesCulled);
-
-								Release(Mask);
 							}
 						}
 					}
@@ -3044,7 +2438,6 @@ namespace UE::Mutable::Private
 				{
 					StoreMesh(Item, nullptr);
 				}
-
                 break;
             }
 
@@ -3059,7 +2452,7 @@ namespace UE::Mutable::Private
 		{
 			MUTABLE_CPUPROFILER_SCOPE(ME_ADDMETADATA)
 
-			const OP::MeshAddMetadataArgs OpArgs = Program.GetOpArgs<OP::MeshAddMetadataArgs>(Item.At);
+			const FOperation::MeshAddMetadataArgs OpArgs = Program.GetOpArgs<FOperation::MeshAddMetadataArgs>(Item.At);
 
 			// Schedule next stages
 			switch (Item.Stage)
@@ -3068,7 +2461,6 @@ namespace UE::Mutable::Private
 			{
 				if (OpArgs.Source)
 				{
-					// Request the source
 					AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(OpArgs.Source, Item));
 				}
 				else
@@ -3082,91 +2474,173 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ME_ADDMETADATA_2)
 
-				TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(OpArgs.Source, Item));
+				TManagedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(OpArgs.Source, Item));
+				TManagedPtr<FMesh> Result = nullptr;
 
-				TSharedPtr<FMesh> Result = nullptr;
 				if (SourceMesh)
 				{
-					Result = CloneOrTakeOver(SourceMesh);
+					Result = CloneOrTakeOver(MoveTemp(SourceMesh));
 
-					using OpEnumFlags = OP::MeshAddMetadataArgs::EnumFlags;
-					bool bIsTagList      = EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsTagList);
-					bool bIsResourceList = EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsResourceList);
-					bool bIsSkeletonList = EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsSkeletonList);
-
-					if (bIsTagList)
+					if (OpArgs.SkeletonId != PASSTHROUGH_ID_INVALID)
 					{
-						if (Program.ConstantUInt32Lists.IsValidIndex(OpArgs.Tags.ListAddress))
-						{
-							const TArray<uint32>& ConstantTagList = Program.ConstantUInt32Lists[OpArgs.Tags.ListAddress];
-							Result->Tags.Reserve(Result->Tags.Num() + ConstantTagList.Num());
+						Result->SkeletonObjects.Add(FindPassthrough<USkeleton>(OpArgs.SkeletonId));
+					}
 
-							for (uint32 TagIndex : ConstantTagList)
+					using OpEnumFlags = FOperation::MeshAddMetadataArgs::EnumFlags;
+
+					// Append Tags
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsGameplayTagList))
+					{
+						const TArray<uint32>& ConstantGameplayTagList = Program.ConstantUInt32Lists[OpArgs.GameplayTags.ListIndex];
+						Result->GameplayTags.Reserve(Result->GameplayTags.Num() + ConstantGameplayTagList.Num());
+
+						for (uint32 Index : ConstantGameplayTagList)
+						{
+							Result->GameplayTags.Add(Program.ConstantNames[Index]);
+						}
+					}
+					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasGameplayTags))
+					{
+						Result->GameplayTags.Add(Program.ConstantNames[OpArgs.GameplayTags.NameIndex]);
+					}
+					
+					// Asset User Data
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAssetUserDataList))
+					{
+						for (uint32 PassthroughId : Program.ConstantUInt32Lists[OpArgs.AssetUserDataIds.ListAddress])
+						{
+							check(PassthroughId != PASSTHROUGH_ID_INVALID);
+							Result->AssetUserData.Emplace(FindPassthrough<UAssetUserData>(PassthroughId));
+						}
+					}
+					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAssetUserData))
+					{
+						check(OpArgs.AssetUserDataIds.PassthroughId != PASSTHROUGH_ID_INVALID);
+						Result->AssetUserData.Add(FindPassthrough<UAssetUserData>(OpArgs.AssetUserDataIds.PassthroughId));
+					}
+					
+					// Animation Slots
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAnimationSlotList))
+					{
+						const TArray<uint32>& AnimSlotNames = Program.ConstantUInt32Lists[OpArgs.AnimSlotNames.ListIndex];
+						const TArray<uint32>& AnimInstances = Program.ConstantUInt32Lists[OpArgs.AnimInstances.ListAddress];
+						
+						for (int32 Index = 0; Index < AnimSlotNames.Num(); ++Index)
+						{
+							const FName& AnimationSlotName = Program.ConstantNames[AnimSlotNames[Index]];
+
+							PASSTHROUGH_ID AnimInstanceId = AnimInstances[Index];
+							check(AnimInstanceId != PASSTHROUGH_ID_INVALID);
+							TPassthroughObjectPtr<UClass> AnimInstance = FindPassthrough<UClass>(AnimInstanceId);
+							
+							Result->AnimationSlots.Emplace(AnimationSlotName, AnimInstance);
+						}
+					}
+					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAnimationSlots))
+					{
+						check(OpArgs.AnimInstances.PassthroughId != PASSTHROUGH_ID_INVALID);
+
+						const FName& AnimationSlotName = Program.ConstantNames[OpArgs.AnimSlotNames.NameIndex];
+						TPassthroughObjectPtr<UClass> AnimInstance = FindPassthrough<UClass>(OpArgs.AnimInstances.PassthroughId);
+						Result->AnimationSlots.Emplace(AnimationSlotName, AnimInstance);
+					}
+					
+					// Pose Priority
+					if (OpArgs.BonePosePriority != 0)
+					{
+						for (FMesh::FBonePose& BonePose : Result->BonePoses)
+						{
+							BonePose.BonePosePriority = OpArgs.BonePosePriority;
+						}
+					}
+
+					// Sockets
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsSocketsList) &&
+						Program.ConstantUInt32Lists.IsValidIndex(OpArgs.Sockets.ListAddress))
+					{
+						const TArray<uint32>& ConstantSocketsList = Program.ConstantUInt32Lists[OpArgs.Sockets.ListAddress];
+						Result->Sockets.Reserve(ConstantSocketsList.Num());
+
+						for (uint32 SocketId : ConstantSocketsList)
+						{
+							Result->Sockets.Emplace(Program.ConstantSockets.FindChecked(SocketId));
+						}
+					}
+					else if(EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasSockets))
+					{
+						Result->Sockets.Emplace(Program.ConstantSockets.FindChecked(OpArgs.Sockets.SocketId));
+					}
+
+					if (OpArgs.SocketPriority != 0)
+					{
+						for (FMeshSocket& Socket : Result->Sockets)
+						{
+							Socket.Priority = OpArgs.SocketPriority;
+						}
+					}
+
+					if (OpArgs.PhysicsAssetId != PASSTHROUGH_ID_INVALID)
+					{
+						Result->PhysicsAssets.Emplace(FindPassthrough<UPhysicsAsset>(OpArgs.PhysicsAssetId));
+					}
+
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAdditionalPhysicsAssetList) &&
+						Program.ConstantUInt32Lists.IsValidIndex(OpArgs.AdditionalPhysicsAssetsIds.ListAddress))
+					{
+						const TArray<uint32>& ConstantPassthroughIdList = Program.ConstantUInt32Lists[OpArgs.AdditionalPhysicsAssetsIds.ListAddress];
+						Result->AdditionalPhysicsAssets.Reserve(Result->AdditionalPhysicsAssets.Num() + ConstantPassthroughIdList.Num());
+
+						for (uint32 PassthroughId : ConstantPassthroughIdList)
+						{
+							check(PassthroughId != PASSTHROUGH_ID_INVALID);
+							Result->AdditionalPhysicsAssets.Emplace(FindPassthrough<UPhysicsAsset>(PassthroughId));
+						}
+					}
+					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAdditionalPhysicsAsset))
+					{
+						check(OpArgs.AdditionalPhysicsAssetsIds.PassthroughId != PASSTHROUGH_ID_INVALID);
+						Result->AdditionalPhysicsAssets.Emplace(FindPassthrough<UPhysicsAsset>(OpArgs.AdditionalPhysicsAssetsIds.PassthroughId));
+					}
+
+					check(Result->Morph.Names.Num() == Result->Morph.UsageFlagsPerMorph.Num());
+					
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsRealTimeMorphNamesList) &&
+						Program.ConstantUInt32Lists.IsValidIndex(OpArgs.RealTimeMorphNames.ListAddress))
+					{
+						const TArray<uint32>& ConstantRealTimeMorphList = Program.ConstantUInt32Lists[OpArgs.RealTimeMorphNames.ListAddress];
+
+						for (uint32 MorphNameIndex : ConstantRealTimeMorphList)
+						{
+							if (ensureAlways(Program.ConstantStrings.IsValidIndex(MorphNameIndex)))
 							{
-								if (Program.ConstantStrings.IsValidIndex(TagIndex))
+								FName RealTimeMorphName = FName(Program.ConstantStrings[MorphNameIndex]);
+
+								int32 FoundIndex = Result->Morph.Names.IndexOfByKey(RealTimeMorphName);
+								if (FoundIndex != INDEX_NONE)
 								{
-									Result->Tags.Add(Program.ConstantStrings[TagIndex]);
-								}
-								else
-								{
-									check(false);
+									check(Result->Morph.UsageFlagsPerMorph.IsValidIndex(FoundIndex));
+									EnumAddFlags(Result->Morph.UsageFlagsPerMorph[FoundIndex], EMorphUsageFlags::RealTime);
 								}
 							}
 						}
-						else
-						{
-							check(false);
-						}
 					}
-					else
+					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasRealTimeMorphNames) &&
+						Program.ConstantStrings.IsValidIndex(OpArgs.RealTimeMorphNames.StringAddress))
 					{
-						if (Program.ConstantStrings.IsValidIndex(OpArgs.Tags.TagAddress))
-						{
-							Result->Tags.Add(Program.ConstantStrings[OpArgs.Tags.TagAddress]);
-						}
-						else
-						{
-							check(false);
-						}
-					}
+						FName RealTimeMorphName = FName(Program.ConstantStrings[OpArgs.RealTimeMorphNames.StringAddress]);
+						int32 FoundIndex = Result->Morph.Names.IndexOfByKey(RealTimeMorphName);
 
-					if (bIsResourceList)
-					{
-						if (Program.ConstantUInt64Lists.IsValidIndex(OpArgs.ResourceIds.ListAddress))
+						if (FoundIndex != INDEX_NONE)
 						{
-							Result->StreamedResources.Append(Program.ConstantUInt64Lists[OpArgs.ResourceIds.ListAddress]);
+							check(Result->Morph.UsageFlagsPerMorph.IsValidIndex(FoundIndex));
+							EnumAddFlags(Result->Morph.UsageFlagsPerMorph[FoundIndex], EMorphUsageFlags::RealTime);
 						}
-						else
-						{
-							check(false);
-						}
-					}
-					else
-					{
-						Result->StreamedResources.Add(OpArgs.ResourceIds.ResourceId);
-					}
-
-					if (bIsSkeletonList)
-					{
-						if (Program.ConstantUInt32Lists.IsValidIndex(OpArgs.SkeletonIds.ListAddress))
-						{
-							Result->SkeletonIDs.Append(Program.ConstantUInt32Lists[OpArgs.SkeletonIds.ListAddress]);
-						}
-						else
-						{
-							check(false);
-						}
-					}
-					else
-					{
-						Result->SkeletonIDs.Add(OpArgs.SkeletonIds.SkeletonId);
 					}
 				}
 
 				StoreMesh(Item, Result);
 				break;
 			}
-
 			default:
 				check(false);
 			}
@@ -3174,9 +2648,55 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+		case EOpType::ME_SETMATERIALSLOTID:
+		{
+			const FOperation::MeshSetMaterialSlotIdArgs Args = Program.GetOpArgs<FOperation::MeshSetMaterialSlotIdArgs>(Item.At);
+
+			// Schedule next stages
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				if (Args.Mesh)
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.Mesh, Item));
+				}
+				else
+				{
+					StoreMesh(Item, nullptr);
+				}
+				break;
+			}
+
+			case 1:
+			{
+				TManagedPtr<const FMesh> Mesh = LoadMesh(FCacheAddress(Args.Mesh, Item));
+
+				if (Mesh && Mesh->GetVertexCount() > 0)
+				{
+					TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(Mesh));
+
+					Result->EnsureSurfaceData();
+					Result->Surfaces.Last().Id = Args.MaterialSlotId;
+
+					StoreMesh(Item, Result);
+				}
+				else
+				{
+					StoreMesh(Item, nullptr);
+				}
+
+				break;
+			}
+			default:
+				check(false);
+			}
+			break;
+		}
+
         case EOpType::ME_PROJECT:
         {
-			OP::MeshProjectArgs Args = Program.GetOpArgs<OP::MeshProjectArgs>(Item.At);
+			FOperation::MeshProjectArgs Args = Program.GetOpArgs<FOperation::MeshProjectArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -3207,38 +2727,33 @@ namespace UE::Mutable::Private
 
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-					TSharedPtr<const FMesh> Mesh = LoadMesh(FCacheAddress(Args.Mesh, Item));
+					TManagedPtr<const FMesh> Mesh = LoadMesh(FCacheAddress(Args.Mesh, Item));
 					StoreMesh(Item, Mesh);
 				}
 				else
 				{
-					TSharedPtr<const FMesh> Mesh = LoadMesh(FCacheAddress(Args.Mesh, Item));
+					TManagedPtr<const FMesh> Mesh = LoadMesh(FCacheAddress(Args.Mesh, Item));
 					const FProjector Projector = LoadProjector(FCacheAddress(Args.Projector, Item));
 
-					// Only if both are valid.
 					if (Mesh && Mesh->GetVertexBuffers().GetBufferCount() > 0)
 					{
-						TSharedPtr<FMesh> Result = CreateMesh();
+						TManagedPtr<FMesh> Result = CreateMesh();
 
 						bool bOutSuccess = false;
 						MeshProject(Result.Get(), Mesh.Get(), Projector, bOutSuccess);
-
 						if (!bOutSuccess)
 						{
-							Release(Result);
 							StoreMesh(Item, Mesh);
 						}
 						else
 						{
 							// Result->GetPrivate()->CheckIntegrity();
-							Release(Mesh);
 							StoreMesh(Item, Result);
 						}
 					}
 					else
 					{
-						Release(Mesh);
-						StoreMesh(Item, nullptr);
+						StoreMesh(Item, Mesh);
 					}
 				}
                 break;
@@ -3251,63 +2766,9 @@ namespace UE::Mutable::Private
             break;
         }
 
-		case EOpType::ME_OPTIMIZESKINNING:
-		{
-			OP::MeshOptimizeSkinningArgs Args = Program.GetOpArgs<OP::MeshOptimizeSkinningArgs>(Item.At);
-			switch (Item.Stage)
-			{
-			case 0:
-			{
-				if (Args.source)
-				{
-					AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.source, Item));
-				}
-				else
-				{
-					StoreMesh(Item, nullptr);
-				}
-				break;
-			}
-			case 1:
-			{
-				MUTABLE_CPUPROFILER_SCOPE(ME_OPTIMIZESKINNING_1)
-
-				TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
-
-				if (Source && Source->IsReference())
-				{
-					StoreMesh(Item, Source);
-				}
-
-				TSharedPtr<FMesh> Result = CreateMesh();
-
-				bool bOutSuccess = false;
-				MeshOptimizeSkinning(Result.Get(), Source.Get(), bOutSuccess);
-
-				if (!bOutSuccess)
-				{
-					Release(Result);
-					StoreMesh(Item, Source);
-				}
-				else
-				{
-					Release(Source);
-					StoreMesh(Item, Result);
-				}
-
-				break;
-			}
-
-			default:
-				check(false);
-			}
-
-			break;
-		}
-
         case EOpType::ME_TRANSFORMWITHMESH:
 		{
-			OP::MeshTransformWithinMeshArgs Args = Program.GetOpArgs<OP::MeshTransformWithinMeshArgs>(Item.At);
+			FOperation::MeshTransformWithinMeshArgs Args = Program.GetOpArgs<FOperation::MeshTransformWithinMeshArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -3339,37 +2800,32 @@ namespace UE::Mutable::Private
 
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-					TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Args.sourceMesh, Item));
+					TManagedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Args.sourceMesh, Item));
 					StoreMesh(Item, SourceMesh);
 				}
 				else
 				{
-					TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Args.sourceMesh,Item));
-					TSharedPtr<const FMesh> BoundingMesh = LoadMesh(FCacheAddress(Args.boundingMesh, Item));
+					TManagedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Args.sourceMesh,Item));
+					TManagedPtr<const FMesh> BoundingMesh = LoadMesh(FCacheAddress(Args.boundingMesh, Item));
 					const FMatrix44f& Transform = LoadMatrix(FCacheAddress(Args.matrix, Item));
 
 					if (SourceMesh)
 					{
-						TSharedPtr<FMesh> Result = CreateMesh(SourceMesh->GetDataSize());
+						TManagedPtr<FMesh> Result = CreateMesh(SourceMesh->GetDataSize());
 
 						bool bOutSuccess = false;
 						MeshTransformWithMesh(Result.Get(), SourceMesh.Get(), BoundingMesh.Get(), Transform, bOutSuccess);
-						Release(BoundingMesh);
-
 						if (!bOutSuccess)
 						{
-							Release(Result);
 							StoreMesh(Item, SourceMesh);
 						}
 						else
 						{
-							Release(SourceMesh);
 							StoreMesh(Item, Result);
 						}
 					}
 					else
 					{
-						Release(BoundingMesh);
 						StoreMesh(Item, SourceMesh);
 					}
 				}
@@ -3384,7 +2840,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_TRANSFORMWITHBONE:
 		{
-			OP::MeshTransformWithBoneArgs Args = Program.GetOpArgs<OP::MeshTransformWithBoneArgs>(Item.At);
+			FOperation::MeshTransformWithBoneArgs Args = Program.GetOpArgs<FOperation::MeshTransformWithBoneArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -3413,29 +2869,29 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ME_TRANSFORMWITHBONE_1)
 
-					if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
+				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
+				{
+					TManagedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Args.SourceMesh, Item));
+					StoreMesh(Item, SourceMesh);
+				}
+				else
+				{
+					TManagedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Args.SourceMesh, Item));
+					const FMatrix44f& Transform = LoadMatrix(FCacheAddress(Args.Matrix, Item));
+					FName BoneName = Program.ConstantNames[Args.BoneId];
+
+					if (SourceMesh)
 					{
-						TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Args.SourceMesh, Item));
-						StoreMesh(Item, SourceMesh);
+						TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(SourceMesh));
+
+						MeshTransformWithBoneInline(Result.Get(), Transform, BoneName, Args.ThresholdFactor);
+						StoreMesh(Item, Result);
 					}
 					else
 					{
-						TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Args.SourceMesh, Item));
-						const FMatrix44f& Transform = LoadMatrix(FCacheAddress(Args.Matrix, Item));
-						const FBoneName BoneName = FBoneName(Args.BoneId);
-
-						if (SourceMesh)
-						{
-							TSharedPtr<FMesh> Result = CloneOrTakeOver(SourceMesh);
-
-							MeshTransformWithBoneInline(Result.Get(), Transform, FBoneName(Args.BoneId), Args.ThresholdFactor);
-							StoreMesh(Item, Result);
-						}
-						else
-						{
-							StoreMesh(Item, SourceMesh);
-						}
+						StoreMesh(Item, SourceMesh);
 					}
+				}
 				break;
 			}
 
@@ -3445,6 +2901,28 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+        case EOpType::ME_SKELETALMESH_BREAK:
+		{
+			FOperation::MeshSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::MeshSkeletalMeshBreakArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+				AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.SkeletalMeshParameter, Item));
+				break;
+
+			case 1:
+				{
+					// This has been moved to a task. It should have been intercepted in IssueOp.
+					check(false);
+				}
+
+			default:
+				check(false);
+			}
+
+			break;
+		}
+        	
 		default:
 			if (type!=EOpType::NONE)
 			{
@@ -3455,28 +2933,25 @@ namespace UE::Mutable::Private
 		}
 	}
 
-    //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Image(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
+    void CodeRunner::RunCode_Image(const FScheduledOp& Item)
     {
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Image);
 
 		FImageOperator ImOp = MakeImageOperator(this);
-
-		const FProgram& Program = Model->GetPrivate()->Program;
-
+		
 		EOpType type = Program.GetOpType(Item.At);
 		switch (type)
         {
 
-        case EOpType::IM_LAYERCOLOUR:
+        case EOpType::IM_LAYERCOLOR:
         {
-			OP::ImageLayerColourArgs Args = Program.GetOpArgs<OP::ImageLayerColourArgs>(Item.At);
+			FOperation::ImageLayerColorArgs Args = Program.GetOpArgs<FOperation::ImageLayerColorArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
                     AddOp( FScheduledOp( Item.At, Item, 1),
                            FScheduledOp( Args.base, Item),
-                           FScheduledOp::FromOpAndOptions( Args.colour, Item, 0),
+                           FScheduledOp::FromOpAndOptions( Args.color, Item, 0),
                            FScheduledOp( Args.mask, Item) );
                 break;
 
@@ -3494,7 +2969,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_LAYER:
         {
-			OP::ImageLayerArgs Args = Program.GetOpArgs<OP::ImageLayerArgs>(Item.At);
+			FOperation::ImageLayerArgs Args = Program.GetOpArgs<FOperation::ImageLayerArgs>(Item.At);
 
 			if (ExecutionStrategy == EExecutionStrategy::MinimizeMemory)
 			{
@@ -3547,7 +3022,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_MULTILAYER:
         {
-			OP::ImageMultiLayerArgs Args = Program.GetOpArgs<OP::ImageMultiLayerArgs>(Item.At);
+			FOperation::ImageMultiLayerArgs Args = Program.GetOpArgs<FOperation::ImageMultiLayerArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -3568,7 +3043,7 @@ namespace UE::Mutable::Private
 
                     // We support both integers and scalars here, which is not common.
                     // \todo: review if this is necessary or we can enforce it at compile time.
-                    EDataType RangeSizeType = GetOpDataType( InModel->GetPrivate()->Program.GetOpType(Args.rangeSize) );
+                    EDataType RangeSizeType = GetOpDataType(Program.GetOpType(Args.rangeSize) );
                     if (RangeSizeType == EDataType::Int)
                     {
 						Iterations = LoadInt(RangeAddress);
@@ -3579,7 +3054,7 @@ namespace UE::Mutable::Private
                     }
                 }
 
-				TSharedPtr<const FImage> Base = LoadImage(FCacheAddress(Args.base, Item));
+				TManagedPtr<const FImage> Base = LoadImage(FCacheAddress(Args.base, Item));
 
 				if (Iterations <= 0)
 				{
@@ -3589,7 +3064,7 @@ namespace UE::Mutable::Private
 				else
 				{
 					// Store the base
-					TSharedPtr<FImage> New = CloneOrTakeOver(Base);
+					TManagedPtr<FImage> New = CloneOrTakeOver(MoveTemp(Base));
 					EImageFormat InitialBaseFormat = New->GetFormat();
 
 					// Reset relevancy map.
@@ -3600,13 +3075,12 @@ namespace UE::Mutable::Private
 					EImageFormat BaseFormat = GetUncompressedFormat(New->GetFormat());
 					if (New->GetFormat() != BaseFormat)
 					{
-						TSharedPtr<FImage> Formatted = CreateImage( New->GetSizeX(), New->GetSizeY(), New->GetLODCount(), BaseFormat, EInitializationType::NotInitialized );
+						TManagedPtr<FImage> Formatted = CreateImage( New->GetSizeX(), New->GetSizeY(), New->GetLODCount(), BaseFormat, EInitializationType::NotInitialized );
 
 						bool bSuccess = false;
 						ImOp.ImagePixelFormat(bSuccess, Settings.ImageCompressionQuality, Formatted.Get(), New.Get());
 						check(bSuccess); // Decompression cannot fail
 
-						Release(New);
 						New = Formatted;
 					}
 
@@ -3615,15 +3089,19 @@ namespace UE::Mutable::Private
 					Data.MultiLayer.Iterations = Iterations;
 					Data.MultiLayer.OriginalBaseFormat = InitialBaseFormat;
 					Data.MultiLayer.bBlendOnlyOneMip = false;
-					int32 DataPos = HeapData.Add(Data);
+					int32 HeapDataIndex = HeapData.Add(Data);
 
 					// Request the first layer
 					int32 CurrentIteration = 0;
-					FScheduledOp ItemCopy = Item;
-					ExecutionIndex Index = GetMemory().GetRangeIndex(Item.ExecutionIndex);
-					Index.SetFromModelRangeIndex(Args.rangeId, CurrentIteration);
-					ItemCopy.ExecutionIndex = GetMemory().GetRangeIndexIndex(Index);
-					AddOp(FScheduledOp(Item.At, Item, 2, DataPos), FScheduledOp(Args.base, Item), FScheduledOp(Args.blended, ItemCopy), FScheduledOp(Args.mask, ItemCopy));
+					FScheduledOp ItemForFirstLayerBlend = Item;
+
+					ItemForFirstLayerBlend.ExecutionIndex = 
+							GetMemory().GetOrAddModifiedExecutionIndex(Item.ExecutionIndex, Args.rangeId, CurrentIteration);
+
+					AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), 
+							FScheduledOp(Args.base, Item), 
+							FScheduledOp(Args.blended, ItemForFirstLayerBlend), 
+							FScheduledOp(Args.mask, ItemForFirstLayerBlend));
 				}
 
                 break;
@@ -3643,173 +3121,121 @@ namespace UE::Mutable::Private
 
 				// Process the current layer
 
-				TSharedPtr<FImage> Base = StaticCastSharedPtr<FImage>(ConstCastSharedPtr<FResource>(Data.Resource));
- 
-                FScheduledOp itemCopy = Item;
-                ExecutionIndex index = GetMemory().GetRangeIndex( Item.ExecutionIndex );
+				TManagedPtr<FImage> Base = StaticCastManagedPtr<FImage>(ConstCastManagedPtr<FResource>(Data.Resource));
+				 
+  
 				
+                FScheduledOp ItemForLayerBlend = Item;
                 {
-                    index.SetFromModelRangeIndex( Args.rangeId, CurrentIteration);
-                    itemCopy.ExecutionIndex = GetMemory().GetRangeIndexIndex(index);
-					itemCopy.CustomState = 0;
+                    ItemForLayerBlend.ExecutionIndex = 
+							GetMemory().GetOrAddModifiedExecutionIndex(Item.ExecutionIndex, Args.rangeId, CurrentIteration);
 
-                    TSharedPtr<const FImage> Blended = LoadImage( FCacheAddress(Args.blended,itemCopy) );
+					ItemForLayerBlend.CustomState = 0;
 
-                    // This shouldn't happen in optimised models, but it could happen in editors, etc.
-                    // \todo: raise a performance warning?
-                    if (Blended && Blended->GetFormat()!=Base->GetFormat() )
-                    {
-						MUTABLE_CPUPROFILER_SCOPE(ImageResize_BlendedReformat);
+                    TManagedPtr<const FImage> Blended = LoadImage(FCacheAddress(Args.blended, ItemForLayerBlend));
+                    TManagedPtr<const FImage> Mask = LoadImage(FCacheAddress(Args.mask, ItemForLayerBlend));
 
-						TSharedPtr<FImage> Formatted = CreateImage(Blended->GetSizeX(), Blended->GetSizeY(), Blended->GetLODCount(), Base->GetFormat(), EInitializationType::NotInitialized);
-
-						bool bSuccess = false;
-						ImOp.ImagePixelFormat(bSuccess, Settings.ImageCompressionQuality, Formatted.Get(), Blended.Get());
-						check(bSuccess);
-
-						Release(Blended);
-						Blended = Formatted;
-                    }
-
-					// TODO: This shouldn't happen, but be defensive.
-					FImageSize ResultSize = Base->GetSize();
-					if (Blended && Blended->GetSize() != ResultSize)
+					if (Blended)
 					{
-						MUTABLE_CPUPROFILER_SCOPE(ImageResize_BlendedFixForMultilayer);
-
-						TSharedPtr<FImage> Resized = CreateImage(ResultSize[0], ResultSize[1], Blended->GetLODCount(), Blended->GetFormat(), EInitializationType::NotInitialized);
-						ImOp.ImageResizeLinear(Resized.Get(), 0, Blended.Get());
-						Release(Blended);
-						Blended = Resized;
-					}
-
-					if (Blended->GetLODCount() < Base->GetLODCount())
-					{
-						Data.MultiLayer.bBlendOnlyOneMip = true;
-					}
-
-					bool bApplyColorBlendToAlpha = false;
-
-					bool bDone = false;
-
-					// This becomes true if we need to update the mips of the resulting image
-					// This could happen in the base image has mips, but one of the blended one doesn't.
-					bool bBlendOnlyOneMip = Data.MultiLayer.bBlendOnlyOneMip;
-					bool bUseBlendSourceFromBlendAlpha = false; // (Args.flags& OP::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA) != 0;
-
-					if (!Args.mask && Args.bUseMaskFromBlended
-						&&
-						Args.blendType == uint8(EBlendType::BT_BLEND)
-						&&
-						Args.blendTypeAlpha == uint8(EBlendType::BT_LIGHTEN) )
-					{
-						// This is a frequent critical-path case because of multilayer projectors.
-						bDone = true;
-					
-						constexpr bool bUseVectorImpl = false;
-						if constexpr (bUseVectorImpl)
+						// This shouldn't happen in optimised models, but it could happen in editors, etc.
+						// \todo: raise a performance warning?
+						if (Blended->GetFormat() != Base->GetFormat())
 						{
-							BufferLayerCompositeVector<VectorBlendChannelMasked, VectorLightenChannel, false>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, Args.BlendAlphaSourceChannel);
-						}
-						else
-						{
-							BufferLayerComposite<BlendChannelMasked, LightenChannel, false>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, Args.BlendAlphaSourceChannel);
-						}
-					}
+							MUTABLE_CPUPROFILER_SCOPE(ImageFormat_BlendedFixForMultilayer);
 
-                    if (!bDone && Args.mask)
-                    {
-                        TSharedPtr<const FImage> Mask = LoadImage( FCacheAddress(Args.mask,itemCopy) );
+							TManagedPtr<FImage> Formatted = CreateImage(Blended->GetSizeX(), Blended->GetSizeY(), Blended->GetLODCount(), Base->GetFormat(), EInitializationType::NotInitialized);
+
+							bool bSuccess = false;
+							ImOp.ImagePixelFormat(bSuccess, Settings.ImageCompressionQuality, Formatted.Get(), Blended.Get());
+							check(bSuccess);
+
+							Blended = Formatted;
+						}
 
 						// TODO: This shouldn't happen, but be defensive.
+						FImageSize ResultSize = Base->GetSize();
+						if (Blended->GetSize() != ResultSize)
+						{
+							MUTABLE_CPUPROFILER_SCOPE(ImageResize_BlendedFixForMultilayer);
+
+							TManagedPtr<FImage> Resized = CreateImage(ResultSize[0], ResultSize[1], Blended->GetLODCount(), Blended->GetFormat(), EInitializationType::NotInitialized);
+							ImOp.ImageResizeLinear(Resized.Get(), 0, Blended.Get());
+
+							Blended = Resized;
+						}
+
+						if (Mask && !(Mask->GetFormat() == EImageFormat::L_UByte || Mask->GetFormat() == EImageFormat::L_UByteRLE))
+						{
+							MUTABLE_CPUPROFILER_SCOPE(ImageFormat_MaskFixForMultilayer);
+							
+							TManagedPtr<FImage> Formatted = CreateImage(Mask->GetSizeX(), Mask->GetSizeY(), Mask->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
+
+							bool bSuccess = false;
+							ImOp.ImagePixelFormat(bSuccess, Settings.ImageCompressionQuality, Formatted.Get(), Mask.Get());
+							check(bSuccess);
+
+							Mask = Formatted;
+						}
+
 						if (Mask && Mask->GetSize() != ResultSize)
 						{
 							MUTABLE_CPUPROFILER_SCOPE(ImageResize_MaskFixForMultilayer);
 
-							TSharedPtr<FImage> Resized = CreateImage(ResultSize[0], ResultSize[1], Mask->GetLODCount(), Mask->GetFormat(), EInitializationType::NotInitialized);
+							TManagedPtr<FImage> Resized = CreateImage(ResultSize[0], ResultSize[1], Mask->GetLODCount(), Mask->GetFormat(), EInitializationType::NotInitialized);
 							ImOp.ImageResizeLinear(Resized.Get(), 0, Mask.Get());
-							Release(Mask);
+
 							Mask = Resized;
 						}
 
-						// Not implemented yet
-						check(!bUseBlendSourceFromBlendAlpha);
-
-                        switch (EBlendType(Args.blendType))
-                        {
-						case EBlendType::BT_NORMAL_COMBINE: check(false); break;
-                        case EBlendType::BT_SOFTLIGHT: BufferLayer<SoftLightChannelMasked, SoftLightChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        case EBlendType::BT_HARDLIGHT: BufferLayer<HardLightChannelMasked, HardLightChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        case EBlendType::BT_BURN: BufferLayer<BurnChannelMasked, BurnChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        case EBlendType::BT_DODGE: BufferLayer<DodgeChannelMasked, DodgeChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        case EBlendType::BT_SCREEN: BufferLayer<ScreenChannelMasked, ScreenChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        case EBlendType::BT_OVERLAY: BufferLayer<OverlayChannelMasked, OverlayChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        case EBlendType::BT_LIGHTEN: BufferLayer<LightenChannelMasked, LightenChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        case EBlendType::BT_MULTIPLY: BufferLayer<MultiplyChannelMasked, MultiplyChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        case EBlendType::BT_BLEND: BufferLayer<BlendChannelMasked, BlendChannel, false>(Base.Get(), Base.Get(), Mask.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-                        default: check(false);
-                        }
-
-						Release(Mask);
-                    }
-					else if (!bDone && Args.bUseMaskFromBlended)
-					{
-						// Not implemented yet
-						check(!bUseBlendSourceFromBlendAlpha);
-
-						switch (EBlendType(Args.blendType))
+						if (Blended->GetLODCount() < Base->GetLODCount())
 						{
-						case EBlendType::BT_NORMAL_COMBINE: check(false); break;
-						case EBlendType::BT_SOFTLIGHT: BufferLayerEmbeddedMask<SoftLightChannelMasked, SoftLightChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						case EBlendType::BT_HARDLIGHT: BufferLayerEmbeddedMask<HardLightChannelMasked, HardLightChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						case EBlendType::BT_BURN: BufferLayerEmbeddedMask<BurnChannelMasked, BurnChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						case EBlendType::BT_DODGE: BufferLayerEmbeddedMask<DodgeChannelMasked, DodgeChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						case EBlendType::BT_SCREEN: BufferLayerEmbeddedMask<ScreenChannelMasked, ScreenChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						case EBlendType::BT_OVERLAY: BufferLayerEmbeddedMask<OverlayChannelMasked, OverlayChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						case EBlendType::BT_LIGHTEN: BufferLayerEmbeddedMask<LightenChannelMasked, LightenChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						case EBlendType::BT_MULTIPLY: BufferLayerEmbeddedMask<MultiplyChannelMasked, MultiplyChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						case EBlendType::BT_BLEND: BufferLayerEmbeddedMask<BlendChannelMasked, BlendChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip); break;
-						default: check(false);
+							Data.MultiLayer.bBlendOnlyOneMip = true;
+						}
+
+						bool bApplyColorBlendToAlpha = false;
+
+						// This becomes true if we need to update the mips of the resulting image
+						// This could happen in the base image has mips, but one of the blended one doesn't.
+						bool bBlendOnlyOneMip = Data.MultiLayer.bBlendOnlyOneMip;
+					
+						const int32 LODBegin = 0;
+						const int32 LODEnd   = bBlendOnlyOneMip ? 1 : Base->GetLODCount();
+
+						bool bUseBaseSourceFromBaseAlpha = false;   //(Args.flags & OP::ImageLayerArgs::F_BASE_RGB_FROM_ALPHA) != 0;
+						bool bUseBlendSourceFromBlendAlpha = false; //(Args.flags & OP::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA) != 0;
+					
+						if (EBlendType(Args.blendType) != EBlendType::BT_NORMAL_COMBINE)
+						{
+							bool bUseMaskFromBlendAlpha = static_cast<bool>(Args.bUseMaskFromBlended);
+
+							FBlendFuncType* ColorBlendFunc = SelectBlendFunc(EBlendType(Args.blendType));
+							FBlendFuncType* AlphaBlendFunc = nullptr; //ColorBlendFunc;
+
+							if (!bApplyColorBlendToAlpha)
+							{
+								AlphaBlendFunc = SelectBlendFunc(EBlendType(Args.blendTypeAlpha));
+							}
+
+							constexpr uint8 BlendAlphaSourceChannel = 3;
+
+							ImageLayerBlend(
+									Base.Get(), Base.Get(), Blended.Get(), Mask.Get(), 
+									ColorBlendFunc, AlphaBlendFunc, 
+									LODBegin, LODEnd, 
+									bApplyColorBlendToAlpha, 
+									bUseMaskFromBlendAlpha, 
+									bUseBaseSourceFromBaseAlpha,
+									bUseBlendSourceFromBlendAlpha, 
+									BlendAlphaSourceChannel);
+						}
+						else
+						{
+							ImageLayerCombine(
+									Base.Get(), Base.Get(), Blended.Get(), Mask.Get(),
+									OpImageLayerCombineOps::NormalCombine,
+									LODBegin, LODEnd);
 						}
 					}
-                    else if (!bDone)
-                    {
-                        switch (EBlendType(Args.blendType))
-                        {
-						case EBlendType::BT_NORMAL_COMBINE: check(false); break;
-                        case EBlendType::BT_SOFTLIGHT: BufferLayer<SoftLightChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        case EBlendType::BT_HARDLIGHT: BufferLayer<HardLightChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        case EBlendType::BT_BURN: BufferLayer<BurnChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        case EBlendType::BT_DODGE: BufferLayer<DodgeChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        case EBlendType::BT_SCREEN: BufferLayer<ScreenChannel, false>(Base.Get(), Base.Get(),  Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        case EBlendType::BT_OVERLAY: BufferLayer<OverlayChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        case EBlendType::BT_LIGHTEN: BufferLayer<LightenChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        case EBlendType::BT_MULTIPLY: BufferLayer<MultiplyChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        case EBlendType::BT_BLEND: BufferLayer<BlendChannel, false>(Base.Get(), Base.Get(), Blended.Get(), bApplyColorBlendToAlpha, bBlendOnlyOneMip, bUseBlendSourceFromBlendAlpha); break;
-                        default: check(false);
-                        }
-                    }
-
-					// Apply the separate blend operation for alpha
-					if (!bDone && !bApplyColorBlendToAlpha && Args.blendTypeAlpha != uint8(EBlendType::BT_NONE) )
-					{
-						// Separate alpha operation ignores the mask.
-						switch (EBlendType(Args.blendTypeAlpha))
-						{
-						case EBlendType::BT_SOFTLIGHT: BufferLayerInPlace<SoftLightChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						case EBlendType::BT_HARDLIGHT: BufferLayerInPlace<HardLightChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						case EBlendType::BT_BURN: BufferLayerInPlace<BurnChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						case EBlendType::BT_DODGE: BufferLayerInPlace<DodgeChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						case EBlendType::BT_SCREEN: BufferLayerInPlace<ScreenChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						case EBlendType::BT_OVERLAY: BufferLayerInPlace<OverlayChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						case EBlendType::BT_LIGHTEN: BufferLayerInPlace<LightenChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						case EBlendType::BT_MULTIPLY: BufferLayerInPlace<MultiplyChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						case EBlendType::BT_BLEND: BufferLayerInPlace<BlendChannel, false, 1>(Base.Get(), Blended.Get(), bBlendOnlyOneMip, 3, Args.BlendAlphaSourceChannel); break;
-						default: check(false);
-						}
-					}
-
-					Release(Blended);
 				}
 
 				// Are we done?
@@ -3832,11 +3258,13 @@ namespace UE::Mutable::Private
 				{
 					// Request a new layer
 					++CurrentIteration;
-					FScheduledOp ItemCopy = Item;
-					ExecutionIndex Index = GetMemory().GetRangeIndex(Item.ExecutionIndex);
-					Index.SetFromModelRangeIndex(Args.rangeId, CurrentIteration);
-					ItemCopy.ExecutionIndex = GetMemory().GetRangeIndexIndex(Index);
-					AddOp(FScheduledOp(Item.At, Item, 2+CurrentIteration, Item.CustomState), FScheduledOp(Args.blended, ItemCopy), FScheduledOp(Args.mask, ItemCopy));
+					FScheduledOp ItemForNextLayerBlend = Item;
+					ItemForNextLayerBlend.ExecutionIndex = 
+							GetMemory().GetOrAddModifiedExecutionIndex(Item.ExecutionIndex, Args.rangeId, CurrentIteration);
+
+					AddOp(FScheduledOp(Item.At, Item, 2+CurrentIteration, Item.CustomState), 
+							FScheduledOp(Args.blended, ItemForNextLayerBlend), 
+							FScheduledOp(Args.mask, ItemForNextLayerBlend));
 
 				}
 
@@ -3850,52 +3278,76 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_NORMALCOMPOSITE:
 		{
-			OP::ImageNormalCompositeArgs Args = Program.GetOpArgs<OP::ImageNormalCompositeArgs>(Item.At);
+			FOperation::ImageNormalCompositeArgs Args = Program.GetOpArgs<FOperation::ImageNormalCompositeArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
+			{
 				if (Args.base && Args.normal)
 				{
-					AddOp(FScheduledOp(Item.At, Item, 1),
+					int32 OutChannel = -1;
+					switch (Args.mode)
+					{
+						case ECompositeImageMode::CIM_NormalRoughnessToRed   : OutChannel = 0; break;
+						case ECompositeImageMode::CIM_NormalRoughnessToGreen : OutChannel = 1; break;
+						case ECompositeImageMode::CIM_NormalRoughnessToBlue  : OutChannel = 2; break;
+						case ECompositeImageMode::CIM_NormalRoughnessToAlpha : OutChannel = 3; break;
+						default: OutChannel = -1; break;
+					}
+
+					if (OutChannel < 0)
+					{
+						AddOp(FScheduledOp(Item.At, Item, 1, (uint32)OutChannel),
+							FScheduledOp(Args.base, Item));
+					}
+					else
+					{
+						AddOp(FScheduledOp(Item.At, Item, 1, (uint32)OutChannel),
 							FScheduledOp(Args.base, Item),
 							FScheduledOp(Args.normal, Item));
+					}
 				}
 				else
 				{
 					StoreImage(Item, nullptr);
 				}
 				break;
-
+			}
 			case 1:
 			{
 				MUTABLE_CPUPROFILER_SCOPE(IM_NORMALCOMPOSITE_1)
 
-				TSharedPtr<const FImage> Base = LoadImage(FCacheAddress(Args.base, Item));
-				TSharedPtr<const FImage> Normal = LoadImage(FCacheAddress(Args.normal, Item));
-
-				if (Normal->GetLODCount() < Base->GetLODCount())
+				int32 OutChannel = (int32)Item.CustomState;
+				if (OutChannel < 0)
 				{
-					MUTABLE_CPUPROFILER_SCOPE(ImageNormalComposite_EmergencyFix);
-
-					int32 StartLevel = Normal->GetLODCount() - 1;
-					int32 LevelCount = Base->GetLODCount();
-					
-					TSharedPtr<FImage> NormalFix = CloneOrTakeOver(Normal);
-					NormalFix->DataStorage.SetNumLODs(LevelCount);
-
-					FMipmapGenerationSettings MipSettings{};
-					ImOp.ImageMipmap(Settings.ImageCompressionQuality, NormalFix.Get(), NormalFix.Get(), StartLevel, LevelCount, MipSettings);
-
-					Normal = NormalFix;
+					StoreImage(Item, LoadImage(FCacheAddress(Args.base, Item)));
 				}
+				else
+				{
+					TManagedPtr<const FImage> Base = LoadImage(FCacheAddress(Args.base, Item));
+					TManagedPtr<const FImage> Normal = LoadImage(FCacheAddress(Args.normal, Item));
 
+					if (Normal->GetLODCount() < Base->GetLODCount())
+					{
+						MUTABLE_CPUPROFILER_SCOPE(ImageNormalComposite_EmergencyFix);
 
-                TSharedPtr<FImage> Result = CreateImage(Base->GetSizeX(), Base->GetSizeY(), Base->GetLODCount(), Base->GetFormat(), EInitializationType::NotInitialized);
-				ImageNormalComposite(Result.Get(), Base.Get(), Normal.Get(), Args.mode, Args.power);
+						int32 StartLevel = Normal->GetLODCount() - 1;
+						int32 LevelCount = Base->GetLODCount();
+						
+						TManagedPtr<FImage> NormalFix = CloneOrTakeOver(MoveTemp(Normal));
+						NormalFix->DataStorage.SetNumLODs(LevelCount);
 
-				Release(Base);
-				Release(Normal);
-				StoreImage(Item, Result);
+						FMipmapGenerationSettings MipSettings{};
+						ImOp.ImageMipmap(Settings.ImageCompressionQuality, NormalFix.Get(), NormalFix.Get(), StartLevel, LevelCount, MipSettings);
+
+						Normal = NormalFix;
+					}
+
+					TManagedPtr<FImage> Result = CreateImage(Base->GetSizeX(), Base->GetSizeY(), Base->GetLODCount(), Base->GetFormat(), EInitializationType::NotInitialized);
+					ImageNormalComposite(Result.Get(), Base.Get(), Normal.Get(), OutChannel, Args.power);
+
+					StoreImage(Item, Result);
+				}
 				break;
 			}
 
@@ -3908,7 +3360,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_PIXELFORMAT:
         {
-			OP::ImagePixelFormatArgs Args = Program.GetOpArgs<OP::ImagePixelFormatArgs>(Item.At);
+			FOperation::ImagePixelFormatArgs Args = Program.GetOpArgs<FOperation::ImagePixelFormatArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -3931,7 +3383,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_MIPMAP:
         {
-			OP::ImageMipmapArgs Args = Program.GetOpArgs<OP::ImageMipmapArgs>(Item.At);
+			FOperation::ImageMipmapArgs Args = Program.GetOpArgs<FOperation::ImageMipmapArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -3952,7 +3404,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_RESIZE:
         {
-			OP::ImageResizeArgs Args = Program.GetOpArgs<OP::ImageResizeArgs>(Item.At);
+			FOperation::ImageResizeArgs Args = Program.GetOpArgs<FOperation::ImageResizeArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -3974,7 +3426,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_RESIZELIKE:
         {
-			OP::ImageResizeLikeArgs Args = Program.GetOpArgs<OP::ImageResizeLikeArgs>(Item.At);
+			FOperation::ImageResizeLikeArgs Args = Program.GetOpArgs<FOperation::ImageResizeLikeArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -3987,17 +3439,17 @@ namespace UE::Mutable::Private
             {
             	MUTABLE_CPUPROFILER_SCOPE(IM_RESIZELIKE_1)
             	
-                TSharedPtr<const FImage> Base = LoadImage( FCacheAddress(Args.Source,Item) );
-                TSharedPtr<const FImage> SizeBase = LoadImage( FCacheAddress(Args.SizeSource,Item) );
+                TManagedPtr<const FImage> Base = LoadImage( FCacheAddress(Args.Source,Item) );
+                TManagedPtr<const FImage> SizeBase = LoadImage( FCacheAddress(Args.SizeSource,Item) );
 				FImageSize DestSize = SizeBase->GetSize();
-				Release(SizeBase);
+				SizeBase = nullptr;
 
                 if (Base->GetSize() != DestSize)
                 {
 					int32 BaseLODCount = Base->GetLODCount();
-					TSharedPtr<FImage> Result = CreateImage(DestSize[0], DestSize[1], BaseLODCount, Base->GetFormat(), EInitializationType::NotInitialized);
+					TManagedPtr<FImage> Result = CreateImage(DestSize[0], DestSize[1], BaseLODCount, Base->GetFormat(), EInitializationType::NotInitialized);
 					ImOp.ImageResizeLinear(Result.Get(), Settings.ImageCompressionQuality, Base.Get());
-					Release(Base);
+					Base = nullptr;
 
                     // If the source image had mips, generate them as well for the resized image.
                     // This shouldn't happen often since "ResizeLike" should be usually optimised out
@@ -4033,7 +3485,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_RESIZEREL:
         {
-			OP::ImageResizeRelArgs Args = Program.GetOpArgs<OP::ImageResizeRelArgs>(Item.At);
+			FOperation::ImageResizeRelArgs Args = Program.GetOpArgs<FOperation::ImageResizeRelArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -4055,7 +3507,7 @@ namespace UE::Mutable::Private
         }
         case EOpType::IM_BLANKLAYOUT:
         {
-			OP::ImageBlankLayoutArgs Args = Program.GetOpArgs<OP::ImageBlankLayoutArgs>(Item.At);
+			FOperation::ImageBlankLayoutArgs Args = Program.GetOpArgs<FOperation::ImageBlankLayoutArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -4066,7 +3518,7 @@ namespace UE::Mutable::Private
             {
             	MUTABLE_CPUPROFILER_SCOPE(IM_BLANKLAYOUT_1)
             		
-                TSharedPtr<const FLayout> pLayout = LoadLayout(FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0));
+                TManagedPtr<const FLayout> pLayout = LoadLayout(FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0));
 
                 FIntPoint SizeInBlocks = pLayout->GetGridSize();
 
@@ -4116,7 +3568,7 @@ namespace UE::Mutable::Private
                 }
 
 				// It needs to be initialized in case it has gaps.
-                TSharedPtr<FImage> New = CreateImage(ImageSizeInPixels.X, ImageSizeInPixels.Y, MipsToGenerate, EImageFormat(Args.Format), EInitializationType::Black );
+                TManagedPtr<FImage> New = CreateImage(ImageSizeInPixels.X, ImageSizeInPixels.Y, MipsToGenerate, EImageFormat(Args.Format), EInitializationType::Black );
                 StoreImage(Item, New);
                 break;
             }
@@ -4131,7 +3583,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_COMPOSE:
         {
-			OP::ImageComposeArgs Args = Program.GetOpArgs<OP::ImageComposeArgs>(Item.At);
+			FOperation::ImageComposeArgs Args = Program.GetOpArgs<FOperation::ImageComposeArgs>(Item.At);
 
 			if (ExecutionStrategy == EExecutionStrategy::MinimizeMemory)
 			{
@@ -4142,7 +3594,7 @@ namespace UE::Mutable::Private
 					break;
 				case 1:
 				{
-					TSharedPtr<const FLayout> ComposeLayout = 
+					TManagedPtr<const FLayout> ComposeLayout = 
 							LoadLayout(FCacheAddress(Args.layout, FScheduledOp::FromOpAndOptions(Args.layout, Item, 0)));
 
 					FScheduledOpData Data;
@@ -4190,7 +3642,7 @@ namespace UE::Mutable::Private
 
 				case 1:
 				{	
-					TSharedPtr<const FLayout> ComposeLayout = 
+					TManagedPtr<const FLayout> ComposeLayout = 
 							LoadLayout(FCacheAddress(Args.layout, FScheduledOp::FromOpAndOptions(Args.layout, Item, 0)));
 
 					FScheduledOpData Data;
@@ -4224,10 +3676,384 @@ namespace UE::Mutable::Private
 
             break;
         }
+		
+		case EOpType::IM_MULTICOMPOSE:
+		{
+			FOperation::ImageMultiComposeArgs Args = Program.GetOpArgs<FOperation::ImageMultiComposeArgs>(Item.At);
+			constexpr float LODRoundTolerance = 0.1f;
+			
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1), 
+						FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0), 
+						FScheduledOp::FromOpAndOptions(Args.SourceLayout, Item, 0));
+				break;
+			}
+			case 1:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageMultiCompose_1);
+
+				TManagedPtr<const FLayout> ComposeLayout =
+					LoadLayout(FCacheAddress(FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0)));
+
+
+				TManagedPtr<const FLayout> SourceLayout =
+					LoadLayout(FCacheAddress(FScheduledOp::FromOpAndOptions(Args.SourceLayout, Item, 0)));
+
+				bool bHasBlocksToCompose = false;
+				for (const FLayoutBlock& Block : SourceLayout->Blocks)
+				{
+					if (ComposeLayout->FindBlock(Block.Id) >= 0)
+					{
+						bHasBlocksToCompose = true;
+						break;
+					}
+				}
+
+				int32 HeapIndex = HeapData.Emplace();
+				HeapData.Emplace();
+				HeapData.Emplace();
+				HeapData.Emplace();
+
+				HeapData[HeapIndex + 0].MultiCompose.bSplitInMultipleIterations = 
+						MaxWorkerThreadsForIterativeOpExec < 0 || 
+						(int32)LowLevelTasks::FScheduler::Get().GetNumWorkers() < MaxWorkerThreadsForIterativeOpExec;
+
+				HeapData[HeapIndex + 0].MultiCompose.bHasBlocksToCompose = bHasBlocksToCompose;
+				HeapData[HeapIndex + 0].Resource = ComposeLayout;
+
+				HeapData[HeapIndex + 1].Resource = SourceLayout;
+
+				if (bHasBlocksToCompose)
+				{
+					AddOp(FScheduledOp(Item.At, Item, 2, HeapIndex), FScheduledOp(Args.Base, Item));
+				}
+				else
+				{
+					// Jump directly to stage 3, no need to load the source image.
+					AddOp(FScheduledOp(Item.At, Item, 3, HeapIndex), FScheduledOp(Args.Base, Item));
+				}
+
+				break;
+			}
+			case 2:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageMultiCompose_2);
+
+				FScheduledOpData& Data = HeapData[Item.CustomState + 0];
+				TManagedPtr<const FLayout> ComposeLayout = StaticCastManagedPtr<const FLayout>(Data.Resource);
+
+				FScheduledOpData& SourceData = HeapData[Item.CustomState + 1];
+				TManagedPtr<const FLayout> SourceLayout = StaticCastManagedPtr<const FLayout>(SourceData.Resource);
+
+				FIntVector2 SourceLayoutGridSize = SourceLayout->GetGridSize();
+				FIntVector2 ComposeLayoutGridSize = ComposeLayout->GetGridSize();
+				
+				FIntVector2 DstImageSize = FIntVector2(
+						Args.LayoutBlockSizeInPixelsX*ComposeLayoutGridSize.X, 
+						Args.LayoutBlockSizeInPixelsY*ComposeLayoutGridSize.Y);
+
+				const int32 NumLODsToSkip = Item.ExecutionOptions;
+				for (int32 LODIndex = 0; LODIndex < NumLODsToSkip; ++LODIndex)
+				{
+					DstImageSize.X = FMath::DivideAndRoundUp(DstImageSize.X, 2);	
+					DstImageSize.Y = FMath::DivideAndRoundUp(DstImageSize.Y, 2);	
+				}
+
+				FIntVector2 SrcImageSize = FIntVector2(Args.SourceSizeX, Args.SourceSizeY);
+
+				FIntVector2 SourceLayoutGridSizeInPixels = FIntVector2(
+						SrcImageSize.X / SourceLayoutGridSize.X,
+						SrcImageSize.Y / SourceLayoutGridSize.Y);
+
+				FIntVector2 DstLayoutGridSizeInPixels = FIntVector2(
+						DstImageSize.X / SourceLayoutGridSize.X,
+						DstImageSize.Y / SourceLayoutGridSize.Y);
+
+				float BestMaxLODForSourceImage = 0.0f;
+				float BestMinLODForSourceImage = std::numeric_limits<float>::max();
+
+				for (const FLayoutBlock& SrcBlock : SourceLayout->Blocks)
+				{
+					int32 FoundDstBlockIndex = ComposeLayout->FindBlock(SrcBlock.Id);
+
+					if (FoundDstBlockIndex >= 0)
+					{
+						const FLayoutBlock& DstBlock = ComposeLayout->Blocks[FoundDstBlockIndex];
+						
+						FIntRect SrcRectInPixels = FIntRect(
+								SrcBlock.Min.X * SourceLayoutGridSizeInPixels.X, 
+								SrcBlock.Min.Y * SourceLayoutGridSizeInPixels.Y, 
+								(SrcBlock.Min.X + SrcBlock.Size.X) * SourceLayoutGridSizeInPixels.X, 
+								(SrcBlock.Min.Y + SrcBlock.Size.Y) * SourceLayoutGridSizeInPixels.Y);
+
+						FIntRect DstRectInPixels = FIntRect(
+								DstBlock.Min.X * DstLayoutGridSizeInPixels.X, 
+								DstBlock.Min.Y * DstLayoutGridSizeInPixels.Y, 
+								(DstBlock.Min.X + DstBlock.Size.X) * DstLayoutGridSizeInPixels.X, 
+								(DstBlock.Min.Y + DstBlock.Size.Y) * DstLayoutGridSizeInPixels.Y);
+	
+						float BestLODForRect = FMath::Max(0.0f, 
+								ImageMultiComposeComputeBestLODForSrcRect(DstRectInPixels, SrcRectInPixels)) + LODRoundTolerance;
+
+						BestMinLODForSourceImage = FMath::Min(BestLODForRect, BestMinLODForSourceImage);
+						BestMaxLODForSourceImage = FMath::Max(BestLODForRect, BestMaxLODForSourceImage);
+					}
+				}
+
+				Data.MultiCompose.SourceLOD = FMath::FloorToInt32(BestMinLODForSourceImage);
+				Data.MultiCompose.SourceNumLODs = FMath::FloorToInt32(BestMaxLODForSourceImage) - FMath::FloorToInt32(BestMinLODForSourceImage) + 1;
+
+				AddOp(FScheduledOp(Item.At, Item, 3, Item.CustomState),	
+						FScheduledOp::FromOpAndOptions(Args.SourceImage, Item, Data.MultiCompose.SourceLOD));
+				break;
+			}
+			case 3:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageMultiCompose_3);
+
+				FScheduledOpData& Data = HeapData[Item.CustomState + 0];
+				TManagedPtr<const FLayout> ComposeLayout = StaticCastManagedPtr<const FLayout>(Data.Resource);
+
+				FScheduledOpData& SourceData = HeapData[Item.CustomState + 1];
+				TManagedPtr<const FLayout> SourceLayout = StaticCastManagedPtr<const FLayout>(SourceData.Resource);
+
+				TManagedPtr<const FImage> BaseImage = LoadImage(FCacheAddress(Args.Base, Item));
+
+				if (BaseImage && Data.MultiCompose.bHasBlocksToCompose)
+				{
+					int32 SourceImageLOD = Data.MultiCompose.SourceLOD;
+
+					TManagedPtr<const FImage> SourceImage = 
+							LoadImage(FCacheAddress(Args.SourceImage, Item.ExecutionIndex, SourceImageLOD));
+
+					if (SourceImage)
+					{
+						const FImageSize ExpectedSourceSize = FImageSize(
+								FMath::Max<uint16>(Args.SourceSizeX >> SourceImageLOD, 1), 
+								FMath::Max<uint16>(Args.SourceSizeY >> SourceImageLOD, 1));
+
+						if (SourceImage->GetSize() != ExpectedSourceSize)
+						{
+							MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageMultiCompose_SizeFixup);
+							
+							TManagedPtr<FImage> Resized = CreateImage(ExpectedSourceSize.X, ExpectedSourceSize.Y, 1, SourceImage->GetFormat(), EInitializationType::NotInitialized);
+							ImOp.ImageResizeLinear(Resized.Get(), Settings.ImageCompressionQuality, SourceImage.Get());
+							
+							SourceImage = Resized;	
+						}
+
+						FIntVector2 SourceLayoutGridSize = SourceLayout->GetGridSize();
+						FIntVector2 ComposeLayoutGridSize = ComposeLayout->GetGridSize();
+
+						FIntVector2 SourceLayoutGridSizeInPixels = FIntVector2(
+								SourceImage->GetSizeX() / SourceLayoutGridSize.X,
+								SourceImage->GetSizeY() / SourceLayoutGridSize.Y);
+
+						FIntVector2 ComposeLayoutGridSizeInPixels = FIntVector2(
+								BaseImage->GetSizeX() / ComposeLayoutGridSize.X,
+								BaseImage->GetSizeY() / ComposeLayoutGridSize.Y);
+
+						Data.MultiCompose.NumElemsToProcess = 0;
+						int32 NumSrcLODsNeeded = 1;
+						for (const FLayoutBlock& SrcBlock : SourceLayout->Blocks)
+						{
+							int32 FoundDstBlockIndex = ComposeLayout->FindBlock(SrcBlock.Id);
+
+							if (FoundDstBlockIndex >= 0)
+							{
+								const FLayoutBlock& DstBlock = ComposeLayout->Blocks[FoundDstBlockIndex];
+								FIntRect SrcRectInPixels = FIntRect(
+										SrcBlock.Min.X * SourceLayoutGridSizeInPixels.X, 
+										SrcBlock.Min.Y * SourceLayoutGridSizeInPixels.Y, 
+										(SrcBlock.Min.X + SrcBlock.Size.X) * SourceLayoutGridSizeInPixels.X, 
+										(SrcBlock.Min.Y + SrcBlock.Size.Y) * SourceLayoutGridSizeInPixels.Y);
+
+								FIntRect DstRectInPixels = FIntRect(
+										DstBlock.Min.X * ComposeLayoutGridSizeInPixels.X, 
+										DstBlock.Min.Y * ComposeLayoutGridSizeInPixels.Y, 
+										(DstBlock.Min.X + DstBlock.Size.X) * ComposeLayoutGridSizeInPixels.X, 
+										(DstBlock.Min.Y + DstBlock.Size.Y) * ComposeLayoutGridSizeInPixels.Y);
+
+								float BestLODForRect = FMath::Max(0.0f,
+										ImageMultiComposeComputeBestLODForSrcRect(DstRectInPixels, SrcRectInPixels));
+								
+								int32 SelectedLOD = FMath::FloorToInt32(BestLODForRect + LODRoundTolerance);
+
+								NumSrcLODsNeeded = FMath::Max(SelectedLOD + 1, NumSrcLODsNeeded);
+								++Data.MultiCompose.NumElemsToProcess;		
+							}	
+						}
+
+						if (SourceImage->GetLODCount() < NumSrcLODsNeeded)
+						{
+							MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageMultiCompose_BilinearMipGen);
+
+							TManagedPtr<FImage> OwnedSource = CloneOrTakeOver(MoveTemp(SourceImage));
+							OwnedSource->DataStorage.SetNumLODs(NumSrcLODsNeeded);
+
+							FMipmapGenerationSettings MipSettings{};
+							ImOp.ImageMipmap(Settings.ImageCompressionQuality, OwnedSource.Get(), OwnedSource.Get(), 0, NumSrcLODsNeeded, MipSettings);
+							//ImageMipmapInPlace(0, OwnedSource.Get(), FMipmapGenerationSettings{});
+
+							SourceImage = OwnedSource;
+						}
+
+						HeapData[Item.CustomState + 2].Resource = SourceImage; 
+						HeapData[Item.CustomState + 3].Resource = CloneOrTakeOver(MoveTemp(BaseImage)); 
+
+						AddOp(FScheduledOp(Item.At, Item, 4, Item.CustomState));
+					}
+					else
+					{
+						StoreImage(Item, BaseImage);
+
+						HeapData[Item.CustomState + 0].Resource = nullptr;
+						HeapData[Item.CustomState + 1].Resource = nullptr;
+						HeapData[Item.CustomState + 2].Resource = nullptr;
+						HeapData[Item.CustomState + 3].Resource = nullptr;
+					}
+				}
+				else
+				{
+					StoreImage(Item, BaseImage);
+
+					HeapData[Item.CustomState + 0].Resource = nullptr;
+					HeapData[Item.CustomState + 1].Resource = nullptr;
+					HeapData[Item.CustomState + 2].Resource = nullptr;
+					HeapData[Item.CustomState + 3].Resource = nullptr;
+				}
+
+				break;
+			}
+
+			default:
+			{
+				check(Item.Stage >= 4);
+
+				MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageMultiCompose_Iters);
+
+				FScheduledOpData& Data = HeapData[Item.CustomState + 0];
+				FScheduledOpData& ComposeLayoutData = Data;
+				FScheduledOpData& SourceLayoutData  = HeapData[Item.CustomState + 1];
+				FScheduledOpData& SourceImageData   = HeapData[Item.CustomState + 2];
+				FScheduledOpData& ResultImageData   = HeapData[Item.CustomState + 3];
+				
+				TManagedPtr<const FLayout> ComposeLayout = StaticCastManagedPtr<const FLayout>(ComposeLayoutData.Resource);
+				TManagedPtr<const FLayout> SourceLayout = StaticCastManagedPtr<const FLayout>(SourceLayoutData.Resource);
+				TManagedPtr<const FImage> SourceImage = StaticCastManagedPtr<const FImage>(SourceImageData.Resource);
+				TManagedPtr<FImage> ResultImage = ConstCastManagedPtr<FImage>(StaticCastManagedPtr<const FImage>(ResultImageData.Resource));
+
+				check(SourceImage);
+				check(ResultImage);
+
+				int32 IterationBegin = 0;
+				int32 IterationEnd = IterationBegin + Data.MultiCompose.NumElemsToProcess;
+
+				if (Data.MultiCompose.bSplitInMultipleIterations)
+				{
+					const int32 CurrentIteration = Item.Stage - 4;
+					constexpr int32 MaxIterations = FScheduledOp::MaxNumStages - 4;
+					const int32 ElemsPerIter = FMath::DivideAndRoundUp<int32>(Data.MultiCompose.NumElemsToProcess, MaxIterations);
+
+					IterationBegin = CurrentIteration*ElemsPerIter; 
+					IterationEnd = FMath::Min<int32>(IterationBegin + ElemsPerIter, Data.MultiCompose.NumElemsToProcess);
+				}
+
+				int32 SourceImageLOD = Data.MultiCompose.SourceLOD;
+
+				FIntVector2 SourceLayoutGridSize = SourceLayout->GetGridSize();
+				FIntVector2 ComposeLayoutGridSize = ComposeLayout->GetGridSize();
+
+				FIntVector2 SourceLayoutGridSizeInPixels = FIntVector2(
+						SourceImage->GetSizeX() / SourceLayoutGridSize.X,
+						SourceImage->GetSizeY() / SourceLayoutGridSize.Y);
+
+				FIntVector2 ComposeLayoutGridSizeInPixels = FIntVector2(
+						ResultImage->GetSizeX() / ComposeLayoutGridSize.X,
+						ResultImage->GetSizeY() / ComposeLayoutGridSize.Y);
+
+				TArray<FIntRect, TInlineAllocator<16>> SrcRects;
+				TArray<FIntRect, TInlineAllocator<16>> DstRects;
+				TArray<int32,    TInlineAllocator<16>> SelectedLODForRect;
+
+				int32 ElemIndex = 0;
+				int32 NumSrcLODsNeeded = 1;
+				for (const FLayoutBlock& SrcBlock : SourceLayout->Blocks)
+				{
+					int32 FoundDstBlockIndex = ComposeLayout->FindBlock(SrcBlock.Id);
+
+					if (FoundDstBlockIndex >= 0)
+					{
+						if (ElemIndex >= IterationBegin && ElemIndex < IterationEnd)
+						{
+							const FLayoutBlock& DstBlock = ComposeLayout->Blocks[FoundDstBlockIndex];
+							FIntRect& SrcRectInPixels = SrcRects.Emplace_GetRef(
+									SrcBlock.Min.X * SourceLayoutGridSizeInPixels.X, 
+									SrcBlock.Min.Y * SourceLayoutGridSizeInPixels.Y, 
+									(SrcBlock.Min.X + SrcBlock.Size.X) * SourceLayoutGridSizeInPixels.X, 
+									(SrcBlock.Min.Y + SrcBlock.Size.Y) * SourceLayoutGridSizeInPixels.Y);
+
+							FIntRect& DstRectInPixels = DstRects.Emplace_GetRef(
+									DstBlock.Min.X * ComposeLayoutGridSizeInPixels.X, 
+									DstBlock.Min.Y * ComposeLayoutGridSizeInPixels.Y, 
+									(DstBlock.Min.X + DstBlock.Size.X) * ComposeLayoutGridSizeInPixels.X, 
+									(DstBlock.Min.Y + DstBlock.Size.Y) * ComposeLayoutGridSizeInPixels.Y);
+
+							float BestLODForRect = FMath::Max(0.0f,
+									ImageMultiComposeComputeBestLODForSrcRect(DstRectInPixels, SrcRectInPixels));
+							
+							int32 SelectedLOD = FMath::FloorToInt32(BestLODForRect + LODRoundTolerance);
+
+							NumSrcLODsNeeded = FMath::Max(SelectedLOD + 1, NumSrcLODsNeeded);
+							SelectedLODForRect.Emplace(SelectedLOD);
+						}
+
+						if (++ElemIndex >= IterationEnd)
+						{
+							break;
+						}
+					}
+				}
+
+				// Fix src rect sizes for the selected LOD.
+				for (int32 RectIndex = SrcRects.Num() - 1; RectIndex >= 0; --RectIndex)
+				{
+					int32 SelectedLOD = SelectedLODForRect[RectIndex];
+
+					for (int32 LODIndex = 0; LODIndex < SelectedLOD; ++LODIndex)
+					{
+						SrcRects[RectIndex] = FIntRect::DivideAndRoundUp(SrcRects[RectIndex], 2);
+					}
+				}
+
+				ImageMultiCompose(*ResultImage, *SourceImage, DstRects, SrcRects, SelectedLODForRect, Settings.ImageCompressionQuality);
+				ResultImage->DataStorage.SetNumLODs(1);
+
+				if (ElemIndex >= Data.MultiCompose.NumElemsToProcess)
+				{
+					HeapData[Item.CustomState + 0].Resource = nullptr;
+					HeapData[Item.CustomState + 1].Resource = nullptr;
+					HeapData[Item.CustomState + 2].Resource = nullptr;
+					HeapData[Item.CustomState + 3].Resource = nullptr;
+
+					StoreImage(Item, ResultImage);
+				}
+				else
+				{
+					AddOp(FScheduledOp(Item.At, Item, Item.Stage + 1, Item.CustomState));
+				}
+			}
+			}	
+
+			break;
+		}
 
         case EOpType::IM_INTERPOLATE:
         {
-			OP::ImageInterpolateArgs Args = Program.GetOpArgs<OP::ImageInterpolateArgs>(Item.At);
+			FOperation::ImageInterpolateArgs Args = Program.GetOpArgs<FOperation::ImageInterpolateArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -4302,30 +4128,29 @@ namespace UE::Mutable::Private
 
                 if (Bifactor < UE_SMALL_NUMBER)
                 {
-                    TSharedPtr<const FImage> Source = LoadImage(FCacheAddress(Args.Targets[Min], Item));
+                    TManagedPtr<const FImage> Source = LoadImage(FCacheAddress(Args.Targets[Min], Item));
 					StoreImage(Item, Source);
 				}
                 else if (Bifactor > 1.0f - UE_SMALL_NUMBER)
                 {
-                    TSharedPtr<const FImage> Source = LoadImage(FCacheAddress(Args.Targets[Max], Item));
+                    TManagedPtr<const FImage> Source = LoadImage(FCacheAddress(Args.Targets[Max], Item));
 					StoreImage(Item, Source);
 				}
                 else
                 {
-					TSharedPtr<const FImage> pMin = LoadImage(FCacheAddress(Args.Targets[Min], Item));
-                    TSharedPtr<const FImage> pMax = LoadImage(FCacheAddress(Args.Targets[Max], Item));
+					TManagedPtr<const FImage> pMin = LoadImage(FCacheAddress(Args.Targets[Min], Item));
+                    TManagedPtr<const FImage> pMax = LoadImage(FCacheAddress(Args.Targets[Max], Item));
 
                     if (pMin && pMax)
                     {						
-						TSharedPtr<FImage> pNew = CloneOrTakeOver(pMin);
+						TManagedPtr<FImage> pNew = CloneOrTakeOver(MoveTemp(pMin));
 
 						// Be defensive: ensure image sizes match.
 						if (pNew->GetSize() != pMax->GetSize())
 						{
 							MUTABLE_CPUPROFILER_SCOPE(ImageResize_ForInterpolate);
-							TSharedPtr<FImage> Resized = CreateImage(pNew->GetSizeX(), pNew->GetSizeY(), pMax->GetLODCount(), pMax->GetFormat(), EInitializationType::NotInitialized);
+							TManagedPtr<FImage> Resized = CreateImage(pNew->GetSizeX(), pNew->GetSizeY(), pMax->GetLODCount(), pMax->GetFormat(), EInitializationType::NotInitialized);
 							ImOp.ImageResizeLinear(Resized.Get(), 0, pMax.Get());
-							Release(pMax);
 							pMax = Resized;
 						}
 
@@ -4334,13 +4159,12 @@ namespace UE::Mutable::Private
 						{
 							MUTABLE_CPUPROFILER_SCOPE(Format_ForInterpolate);
 
-							TSharedPtr<FImage> Formatted = CreateImage(pMax->GetSizeX(), pMax->GetSizeY(), pMax->GetLODCount(), pNew->GetFormat(), EInitializationType::NotInitialized);
+							TManagedPtr<FImage> Formatted = CreateImage(pMax->GetSizeX(), pMax->GetSizeY(), pMax->GetLODCount(), pNew->GetFormat(), EInitializationType::NotInitialized);
 							
 							bool bSuccess = false;
 							ImOp.ImagePixelFormat(bSuccess, Settings.ImageCompressionQuality, Formatted.Get(), pMax.Get());
 							check(bSuccess);
 							
-							Release(pMax);
 							pMax = Formatted;
 						}
 
@@ -4365,7 +4189,8 @@ namespace UE::Mutable::Private
 
 							int32 StartLevel = pMax->GetLODCount() - 1;
 
-							TSharedPtr<FImage> MaxFix = CloneOrTakeOver(pMax);
+							TManagedPtr<FImage> MaxFix = CloneOrTakeOver(MoveTemp(pMax));
+
 							MaxFix->DataStorage.SetNumLODs(LevelCount);
 							
 							FMipmapGenerationSettings MipSettings{};
@@ -4376,7 +4201,6 @@ namespace UE::Mutable::Private
 
                         ImageInterpolate(pNew.Get(), pMax.Get(), Bifactor);
 
-						Release(pMax);
 						StoreImage(Item, pNew);
 					}
                     else if (pMin)
@@ -4401,7 +4225,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_SATURATE:
         {
-			OP::ImageSaturateArgs Args = Program.GetOpArgs<OP::ImageSaturateArgs>(Item.At);
+			FOperation::ImageSaturateArgs Args = Program.GetOpArgs<FOperation::ImageSaturateArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -4425,7 +4249,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_LUMINANCE:
         {
-			OP::ImageLuminanceArgs Args = Program.GetOpArgs<OP::ImageLuminanceArgs>(Item.At);
+			FOperation::ImageLuminanceArgs Args = Program.GetOpArgs<FOperation::ImageLuminanceArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -4437,13 +4261,12 @@ namespace UE::Mutable::Private
             {
            		MUTABLE_CPUPROFILER_SCOPE(IM_LUMINANCE_1)
             		
-                TSharedPtr<const FImage> Base = LoadImage( FCacheAddress(Args.Base,Item) );
+                TManagedPtr<const FImage> Base = LoadImage( FCacheAddress(Args.Base,Item) );
 
-				TSharedPtr<FImage> Result = CreateImage(Base->GetSizeX(), Base->GetSizeY(), Base->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
-                ImageLuminance( Result.Get(),Base.Get() );
+				TManagedPtr<FImage> Result = CreateImage(Base->GetSizeX(), Base->GetSizeY(), Base->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
+                ImageLuminance(Result.Get(), Base.Get());
 
-				Release(Base);
-				StoreImage( Item, Result );
+				StoreImage(Item, Result);
                 break;
             }
 
@@ -4456,7 +4279,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_SWIZZLE:
         {
-			OP::ImageSwizzleArgs Args = Program.GetOpArgs<OP::ImageSwizzleArgs>(Item.At);
+			FOperation::ImageSwizzleArgs Args = Program.GetOpArgs<FOperation::ImageSwizzleArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -4479,9 +4302,9 @@ namespace UE::Mutable::Private
             break;
         }
 
-        case EOpType::IM_COLOURMAP:
+        case EOpType::IM_COLORMAP:
         {
-			OP::ImageColourMapArgs Args = Program.GetOpArgs<OP::ImageColourMapArgs>(Item.At);
+			FOperation::ImageColorMapArgs Args = Program.GetOpArgs<FOperation::ImageColorMapArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -4493,38 +4316,34 @@ namespace UE::Mutable::Private
 
             case 1:
             {
-            	MUTABLE_CPUPROFILER_SCOPE(IM_COLOURMAP_1)
+            	MUTABLE_CPUPROFILER_SCOPE(IM_COLORMAP_1)
             		
-                TSharedPtr<const FImage> Source = LoadImage( FCacheAddress(Args.Base,Item) );
-                TSharedPtr<const FImage> Mask = LoadImage( FCacheAddress(Args.Mask,Item) );
-                TSharedPtr<const FImage> Map = LoadImage( FCacheAddress(Args.Map,Item) );
+                TManagedPtr<const FImage> Source = LoadImage( FCacheAddress(Args.Base,Item) );
+                TManagedPtr<const FImage> Mask = LoadImage( FCacheAddress(Args.Mask,Item) );
+                TManagedPtr<const FImage> Map = LoadImage( FCacheAddress(Args.Map,Item) );
 
 				bool bOnlyOneMip = (Mask->GetLODCount() < Source->GetLODCount());
 
 				// Be defensive: ensure image sizes match.
 				if (Mask->GetSize() != Source->GetSize())
 				{
-					MUTABLE_CPUPROFILER_SCOPE(ImageResize_ForColourmap);
-					TSharedPtr<FImage> Resized = CreateImage(Source->GetSizeX(), Source->GetSizeY(), 1, Mask->GetFormat(), EInitializationType::NotInitialized);
+					MUTABLE_CPUPROFILER_SCOPE(ImageResize_ForColormap);
+					TManagedPtr<FImage> Resized = CreateImage(Source->GetSizeX(), Source->GetSizeY(), 1, Mask->GetFormat(), EInitializationType::NotInitialized);
 					ImOp.ImageResizeLinear(Resized.Get(), 0, Mask.Get());
-					Release(Mask);
 					Mask = Resized;
 				}
 
-				TSharedPtr<FImage> Result = CreateImage(Source->GetSizeX(), Source->GetSizeY(), Source->GetLODCount(), Source->GetFormat(), EInitializationType::NotInitialized);
-				ImageColourMap( Result.Get(), Source.Get(), Mask.Get(), Map.Get(), bOnlyOneMip);
+				TManagedPtr<FImage> Result = CreateImage(Source->GetSizeX(), Source->GetSizeY(), Source->GetLODCount(), Source->GetFormat(), EInitializationType::NotInitialized);
+				ImageColorMap( Result.Get(), Source.Get(), Mask.Get(), Map.Get(), bOnlyOneMip);
 
 				if (bOnlyOneMip)
 				{
-					MUTABLE_CPUPROFILER_SCOPE(ImageColourMap_MipFix);
+					MUTABLE_CPUPROFILER_SCOPE(ImageColorMap_MipFix);
 					FMipmapGenerationSettings DummyMipSettings{};
 					ImageMipmapInPlace(Settings.ImageCompressionQuality, Result.Get(), DummyMipSettings);
 				}
 
-				Release(Source);
-				Release(Mask);
-				Release(Map);
-				StoreImage( Item, Result );
+				StoreImage(Item, Result);
                 break;
             }
 
@@ -4537,7 +4356,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_BINARISE:
         {
-			OP::ImageBinariseArgs Args = Program.GetOpArgs<OP::ImageBinariseArgs>(Item.At);
+			FOperation::ImageBinariseArgs Args = Program.GetOpArgs<FOperation::ImageBinariseArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -4550,15 +4369,14 @@ namespace UE::Mutable::Private
             {
             	MUTABLE_CPUPROFILER_SCOPE(IM_BINARISE_1)
             		
-                TSharedPtr<const FImage> pA = LoadImage( FCacheAddress(Args.Base,Item) );
+                TManagedPtr<const FImage> pA = LoadImage( FCacheAddress(Args.Base,Item) );
 
                 float c = LoadScalar(FScheduledOp::FromOpAndOptions(Args.Threshold, Item, 0));
 
-                TSharedPtr<FImage> Result = CreateImage(pA->GetSizeX(), pA->GetSizeY(), pA->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
-				ImageBinarise( Result.Get(), pA.Get(), c );
+                TManagedPtr<FImage> Result = CreateImage(pA->GetSizeX(), pA->GetSizeY(), pA->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
+				ImageBinarise(Result.Get(), pA.Get(), c);
 
-				Release(pA);
-				StoreImage( Item, Result );
+				StoreImage(Item, Result);
                 break;
             }
 
@@ -4571,7 +4389,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_INVERT:
 		{
-			OP::ImageInvertArgs Args = Program.GetOpArgs<OP::ImageInvertArgs>(Item.At);
+			FOperation::ImageInvertArgs Args = Program.GetOpArgs<FOperation::ImageInvertArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -4591,9 +4409,9 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-        case EOpType::IM_PLAINCOLOUR:
+        case EOpType::IM_PLAINCOLOR:
         {
-			OP::ImagePlainColorArgs Args = Program.GetOpArgs<OP::ImagePlainColorArgs>(Item.At);
+			FOperation::ImagePlainColorArgs Args = Program.GetOpArgs<FOperation::ImagePlainColorArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -4602,7 +4420,7 @@ namespace UE::Mutable::Private
 
             case 1:
             {
-            	MUTABLE_CPUPROFILER_SCOPE(IM_PLAINCOLOUR_1)
+            	MUTABLE_CPUPROFILER_SCOPE(IM_PLAINCOLOR_1)
             		
 				FVector4f c = LoadColor(FScheduledOp::FromOpAndOptions(Args.Color, Item, 0));
 
@@ -4623,11 +4441,11 @@ namespace UE::Mutable::Private
 					--LODs;
 				}
 
-                TSharedPtr<FImage> pA = CreateImage( SizeX, SizeY, FMath::Max(LODs,1), EImageFormat(Args.Format), EInitializationType::NotInitialized );
+                TManagedPtr<FImage> pA = CreateImage( SizeX, SizeY, FMath::Max(LODs,1), EImageFormat(Args.Format), EInitializationType::NotInitialized );
 
 				ImOp.FillColor(pA.Get(), c);
 
-				StoreImage( Item, pA );
+				StoreImage(Item, pA);
                 break;
             }
 
@@ -4640,12 +4458,12 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_REFERENCE:
 		{
-			OP::ResourceReferenceArgs Args = Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
+			FOperation::ResourceReferenceArgs Args = Program.GetOpArgs<FOperation::ResourceReferenceArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
 			{
-				TSharedPtr<FImage> Result;
+				TManagedPtr<FImage> Result;
 				if (Args.ForceLoad)
 				{
 					// This should never be reached because it should have been caught as a Task in IssueOp
@@ -4653,7 +4471,8 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					Result = FImage::CreateAsReference(Args.ID, Args.ImageDesc, false);
+					TPassthroughObjectPtr<UTexture> ExternalObject = FindPassthrough<UTexture>(Args.ID);
+					Result = FImage::CreateAsReference(ExternalObject, Args.ImageDesc, false);
 				}
 				StoreImage(Item, Result);
 				break;
@@ -4666,9 +4485,22 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+		case EOpType::IM_PARAMETER:
+        {
+			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
+			UTexture* Image = Parameters.GetTextureValue(Args.variable, Index.Get());
+
+       		TPassthroughObjectPtr<UTexture> ExternalObject(Image);
+			TManagedPtr<FImage> Result = FImage::CreateAsReference(ExternalObject, FImageDesc(), false);
+        		
+			StoreImage(Item, Result);
+			break;
+		}
+
         case EOpType::IM_CROP:
         {
-			OP::ImageCropArgs Args = Program.GetOpArgs<OP::ImageCropArgs>(Item.At);
+			FOperation::ImageCropArgs Args = Program.GetOpArgs<FOperation::ImageCropArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -4679,7 +4511,7 @@ namespace UE::Mutable::Private
             {
             	MUTABLE_CPUPROFILER_SCOPE(IM_CROP_1)
             		
-                TSharedPtr<const FImage> pA = LoadImage( FCacheAddress(Args.source,Item) );
+                TManagedPtr<const FImage> pA = LoadImage( FCacheAddress(Args.source,Item) );
 
                 box< UE::Math::TIntVector2<int32> > rect;
                 rect.min[0] = Args.minX;
@@ -4698,15 +4530,14 @@ namespace UE::Mutable::Private
 					MipsToSkip--;
 				}
 
-				TSharedPtr<FImage> Result;
+				TManagedPtr<FImage> Result;
 				if (!rect.IsEmpty())
 				{
 					Result = CreateImage( rect.size[0], rect.size[1], 1, pA->GetFormat(), EInitializationType::NotInitialized);
 					ImOp.ImageCrop(Result, Settings.ImageCompressionQuality, pA.Get(), rect);
 				}
-
-				Release(pA);
-				StoreImage( Item, Result );
+				
+				StoreImage(Item, Result);
                 break;
             }
 
@@ -4720,7 +4551,7 @@ namespace UE::Mutable::Private
         case EOpType::IM_PATCH:
         {
 			// TODO: This is optimized for memory-usage but base and patch could be requested at the same time
-			OP::ImagePatchArgs Args = Program.GetOpArgs<OP::ImagePatchArgs>(Item.At);
+			FOperation::ImagePatchArgs Args = Program.GetOpArgs<FOperation::ImagePatchArgs>(Item.At);
             switch (Item.Stage)
             {
 			case 0:
@@ -4735,13 +4566,12 @@ namespace UE::Mutable::Private
             {
                 MUTABLE_CPUPROFILER_SCOPE(IM_PATCH_1)
 
-                TSharedPtr<const FImage> pA = LoadImage( FCacheAddress(Args.base,Item) );
-                TSharedPtr<const FImage> pB = LoadImage( FCacheAddress(Args.patch,Item) );
+                TManagedPtr<const FImage> pA = LoadImage( FCacheAddress(Args.base,Item) );
+                TManagedPtr<const FImage> pB = LoadImage( FCacheAddress(Args.patch,Item) );
 
 				// Failsafe
 				if (!pA || !pB)
 				{
-					Release(pB);
 					StoreImage(Item, pA);
 					break;
 				}
@@ -4754,7 +4584,7 @@ namespace UE::Mutable::Private
 				rect.size[0] = pB->GetSizeX();
 				rect.size[1] = pB->GetSizeY();
 
-                TSharedPtr<FImage> Result = CloneOrTakeOver(pA);
+                TManagedPtr<FImage> Result = CloneOrTakeOver(MoveTemp(pA));
 
 				bool bApplyPatch = !rect.IsEmpty();
 				if (bApplyPatch)
@@ -4775,20 +4605,18 @@ namespace UE::Mutable::Private
 
 						if (Result->GetFormat() != format)
 						{
-							TSharedPtr<FImage> Formatted = CreateImage(Result->GetSizeX(), Result->GetSizeY(), Result->GetLODCount(), format, EInitializationType::NotInitialized);
+							TManagedPtr<FImage> Formatted = CreateImage(Result->GetSizeX(), Result->GetSizeY(), Result->GetLODCount(), format, EInitializationType::NotInitialized);
 							bool bSuccess = false;
 							ImOp.ImagePixelFormat(bSuccess, Settings.ImageCompressionQuality, Formatted.Get(), Result.Get());
 							check(bSuccess);
-							Release(Result);
 							Result = Formatted;
 						}
 						if (pB->GetFormat() != format)
 						{
-							TSharedPtr<FImage> Formatted = CreateImage(pB->GetSizeX(), pB->GetSizeY(), pB->GetLODCount(), format, EInitializationType::NotInitialized);
+							TManagedPtr<FImage> Formatted = CreateImage(pB->GetSizeX(), pB->GetSizeY(), pB->GetLODCount(), format, EInitializationType::NotInitialized);
 							bool bSuccess = false;
 							ImOp.ImagePixelFormat(bSuccess, Settings.ImageCompressionQuality, Formatted.Get(), pB.Get());
 							check(bSuccess);
-							Release(pB);
 							pB = Formatted;
 						}
 					}
@@ -4813,11 +4641,10 @@ namespace UE::Mutable::Private
 				else
 				{
 					// This happens very often when skipping mips, and floods the log.
-					//UE_LOG( LogMutableCore, Verbose, TEXT("Skipped patch operation for image not fitting the block compression size. Small image? Patch rect is (%d, %d), (%d, %d), base is (%d, %d)"),
+					//UE_LOGF( LogMutableCore, Verbose, "Skipped patch operation for image not fitting the block compression size. Small image? Patch rect is (%d, %d), (%d, %d), base is (%d, %d)",
 					//	rect.min[0], rect.min[1], rect.size[0], rect.size[1], Result->GetSizeX(), Result->GetSizeY());
 				}
 
-				Release(pB);
 				StoreImage( Item, Result );
                 break;
             }
@@ -4831,7 +4658,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_RASTERMESH:
         {
-			OP::ImageRasterMeshArgs Args = Program.GetOpArgs<OP::ImageRasterMeshArgs>(Item.At);
+			FOperation::ImageRasterMeshArgs Args = Program.GetOpArgs<FOperation::ImageRasterMeshArgs>(Item.At);
 
 			constexpr uint8 MeshContentFilter = (uint8)(EMeshContentFlags::GeometryData | EMeshContentFlags::PoseData);
             switch (Item.Stage)
@@ -4855,7 +4682,7 @@ namespace UE::Mutable::Private
 				MUTABLE_CPUPROFILER_SCOPE(IM_RASTERMESH_1)
 
 				
-				TSharedPtr<const FMesh> Mesh = 
+				TManagedPtr<const FMesh> Mesh = 
 						LoadMesh(FScheduledOp::FromOpAndOptions(Args.mesh, Item, MeshContentFilter));
 
 				// If no image, we are generating a flat mesh UV raster. This is the final stage in this case.
@@ -4884,11 +4711,10 @@ namespace UE::Mutable::Private
 					}
 
                     // Flat mesh UV raster
-					TSharedPtr<FImage> ResultImage = CreateImage(SizeX, SizeY, 1, EImageFormat::L_UByte, EInitializationType::Black);
+					TManagedPtr<FImage> ResultImage = CreateImage(SizeX, SizeY, 1, EImageFormat::L_UByte, EInitializationType::Black);
 					if (Mesh)
 					{
 						ImageRasterMesh(Mesh.Get(), ResultImage.Get(), Args.LayoutIndex, Args.BlockId, CropMin, UncroppedSize);
-						Release(Mesh);
 					}
 
 					// Stop execution.
@@ -4963,7 +4789,7 @@ namespace UE::Mutable::Private
 				FScheduledOpData& Data = HeapData[Item.CustomState];
 
 				// Unsafe downcast, should be fine as it is known to be a Mesh.
-				TSharedPtr<const FMesh> Mesh = StaticCastSharedPtr<FMesh>(ConstCastSharedPtr<FResource>(Data.Resource));
+				TManagedPtr<const FMesh> Mesh = StaticCastManagedPtr<FMesh>(ConstCastManagedPtr<FResource>(Data.Resource));
 				Data.Resource = nullptr;
 
 				if (!Mesh)
@@ -4996,22 +4822,21 @@ namespace UE::Mutable::Private
 				}
 
 				// Raster with projection
-				TSharedPtr<const FImage> Source = LoadImage(FCacheAddress(Args.image, Item.ExecutionIndex, Data.RasterMesh.Mip));
+				TManagedPtr<const FImage> Source = LoadImage(FCacheAddress(Args.image, Item.ExecutionIndex, Data.RasterMesh.Mip));
 
-				TSharedPtr<const FImage> Mask = nullptr;
+				TManagedPtr<const FImage> Mask = nullptr;
 				if (Args.mask)
 				{
 					Mask = LoadImage(FCacheAddress(Args.mask, Item));
 
 					// TODO: This shouldn't happen, but be defensive.
 					FImageSize ResultSize(SizeX, SizeY);
-					if (Mask && Mask->GetSize()!= ResultSize)
+					if (Mask && Mask->GetSize() != ResultSize)
 					{
 						MUTABLE_CPUPROFILER_SCOPE(ImageResize_MaskFixForProjection);
 
-						TSharedPtr<FImage> Resized = CreateImage(SizeX, SizeY, Mask->GetLODCount(), Mask->GetFormat(), EInitializationType::NotInitialized);
+						TManagedPtr<FImage> Resized = CreateImage(SizeX, SizeY, Mask->GetLODCount(), Mask->GetFormat(), EInitializationType::NotInitialized);
 						ImOp.ImageResizeLinear(Resized.Get(), 0, Mask.Get());
-						Release(Mask);
 						Mask = Resized;
 					}
 				}
@@ -5029,14 +4854,13 @@ namespace UE::Mutable::Private
 
 				EImageFormat Format = Source ? GetUncompressedFormat(Source->GetFormat()) : EImageFormat::L_UByte;
 
-				if (Source && Source->GetFormat()!=Format)
+				if (Source && Source->GetFormat() != Format)
 				{
 					MUTABLE_CPUPROFILER_SCOPE(RunCode_RasterMesh_ReformatSource);
-					TSharedPtr<FImage> Formatted = CreateImage(Source->GetSizeX(), Source->GetSizeY(), Source->GetLODCount(), Format, EInitializationType::NotInitialized);
+					TManagedPtr<FImage> Formatted = CreateImage(Source->GetSizeX(), Source->GetSizeY(), Source->GetLODCount(), Format, EInitializationType::NotInitialized);
 					bool bSuccess = false;
 					ImOp.ImagePixelFormat(bSuccess, Settings.ImageCompressionQuality, Formatted.Get(), Source.Get());
 					check(bSuccess); 
-					Release(Source);
 					Source = Formatted;
 				}
 			
@@ -5065,10 +4889,9 @@ namespace UE::Mutable::Private
 					{
 						MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageRasterMesh_SizeFixup);	
 						
-						TSharedPtr<FImage> Resized = CreateImage(ExpectedSourceSize.X, ExpectedSourceSize.Y, 1, Format, EInitializationType::NotInitialized);
+						TManagedPtr<FImage> Resized = CreateImage(ExpectedSourceSize.X, ExpectedSourceSize.Y, 1, Format, EInitializationType::NotInitialized);
 						ImOp.ImageResizeLinear(Resized.Get(), Settings.ImageCompressionQuality, Source.Get());
 						
-						Release(Source);
 						Source = Resized;	
 					}
 				}
@@ -5098,7 +4921,7 @@ namespace UE::Mutable::Private
 					{
 						MUTABLE_CPUPROFILER_SCOPE(RunCode_RasterMesh_BilinearMipGen);
 
-						TSharedPtr<FImage> OwnedSource = CloneOrTakeOver(Source);
+						TManagedPtr<FImage> OwnedSource = CloneOrTakeOver(MoveTemp(Source));
 
 						OwnedSource->DataStorage.SetNumLODs(2);
 						ImageMipmapInPlace(0, OwnedSource.Get(), FMipmapGenerationSettings{});
@@ -5108,7 +4931,7 @@ namespace UE::Mutable::Private
 				}
 
 				// Allocate new image after bilinear mip generation to reduce operation memory peak.
-				TSharedPtr<FImage> New = CreateImage(SizeX, SizeY, 1, Format, EInitializationType::Black);
+				TManagedPtr<FImage> New = CreateImage(SizeX, SizeY, 1, Format, EInitializationType::Black);
 
 				if (Args.projector && Source && Source->GetSizeX() > 0 && Source->GetSizeY() > 0)
 				{
@@ -5156,9 +4979,6 @@ namespace UE::Mutable::Private
 					}
 				}
 
-				Release(Mesh);
-				Release(Source);
-				Release(Mask);
 				StoreImage(Item, New);
 
                 break;
@@ -5173,7 +4993,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_MAKEGROWMAP:
         {
-			OP::ImageMakeGrowMapArgs Args = Program.GetOpArgs<OP::ImageMakeGrowMapArgs>(Item.At);
+			FOperation::ImageMakeGrowMapArgs Args = Program.GetOpArgs<FOperation::ImageMakeGrowMapArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -5184,17 +5004,15 @@ namespace UE::Mutable::Private
             {
                 MUTABLE_CPUPROFILER_SCOPE(IM_MAKEGROWMAP_1)
 
-                TSharedPtr<const FImage> Mask = LoadImage( FCacheAddress(Args.mask,Item) );
+                TManagedPtr<const FImage> Mask = LoadImage( FCacheAddress(Args.mask,Item) );
 
-                TSharedPtr<FImage> Result = CreateImage( Mask->GetSizeX(), Mask->GetSizeY(), Mask->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
+                TManagedPtr<FImage> Result = CreateImage( Mask->GetSizeX(), Mask->GetSizeY(), Mask->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
 
-				TSharedPtr<FImage> OwnedMask = CloneOrTakeOver(Mask);
+				TManagedPtr<FImage> OwnedMask = CloneOrTakeOver(MoveTemp(Mask));
 
                 ImageMakeGrowMap(Result.Get(), OwnedMask.Get(), Args.border);
 				Result->Flags |= FImage::IF_CANNOT_BE_SCALED;
 
-				Release(Mask);
-				Release(OwnedMask);
                 StoreImage( Item, Result);
                 break;
             }
@@ -5208,7 +5026,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_DISPLACE:
         {
-			OP::ImageDisplaceArgs Args = Program.GetOpArgs<OP::ImageDisplaceArgs>(Item.At);
+			FOperation::ImageDisplaceArgs Args = Program.GetOpArgs<FOperation::ImageDisplaceArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -5221,12 +5039,11 @@ namespace UE::Mutable::Private
             {
                 MUTABLE_CPUPROFILER_SCOPE(IM_DISPLACE_1)
 
-                TSharedPtr<const FImage> Source = LoadImage( FCacheAddress(Args.Source,Item) );
-                TSharedPtr<const FImage> pMap = LoadImage( FCacheAddress(Args.DisplacementMap,Item) );
+                TManagedPtr<const FImage> Source = LoadImage( FCacheAddress(Args.Source,Item) );
+                TManagedPtr<const FImage> pMap = LoadImage( FCacheAddress(Args.DisplacementMap,Item) );
 
 				if (!Source)
 				{
-					Release(pMap);
 					StoreImage(Item, nullptr);
 					break;
 				}
@@ -5239,15 +5056,14 @@ namespace UE::Mutable::Private
 				{
 					MUTABLE_CPUPROFILER_SCOPE(ImageResize_EmergencyHackForDisplacementStep1);
 
-					TSharedPtr<FImage> Resized = CreateImage(pMap->GetSizeX(), pMap->GetSizeY(), Source->GetLODCount(), Source->GetFormat(), EInitializationType::NotInitialized);
+					TManagedPtr<FImage> Resized = CreateImage(pMap->GetSizeX(), pMap->GetSizeY(), Source->GetLODCount(), Source->GetFormat(), EInitializationType::NotInitialized);
 					ImOp.ImageResizeLinear(Resized.Get(), 0, Source.Get());
-					Release(Source);
 					Source = Resized;
 				}
 
 				// This works based on the assumption that displacement maps never read from a position they actually write to.
 				// Since they are used for UV border expansion, this should always be the case.
-				TSharedPtr<FImage> Result = CloneOrTakeOver(Source);
+				TManagedPtr<FImage> Result = CloneOrTakeOver(MoveTemp(Source));
 
 				if (OriginalSourceScale[0] > 0 && OriginalSourceScale[1] > 0)
 				{
@@ -5256,14 +5072,12 @@ namespace UE::Mutable::Private
 					if (OriginalSourceScale != Result->GetSize())
 					{
 						MUTABLE_CPUPROFILER_SCOPE(ImageResize_EmergencyHackForDisplacementStep2);
-						TSharedPtr<FImage> Resized = CreateImage(OriginalSourceScale[0], OriginalSourceScale[1], Result->GetLODCount(), Result->GetFormat(), EInitializationType::NotInitialized);
+						TManagedPtr<FImage> Resized = CreateImage(OriginalSourceScale[0], OriginalSourceScale[1], Result->GetLODCount(), Result->GetFormat(), EInitializationType::NotInitialized);
 						ImOp.ImageResizeLinear(Resized.Get(), 0, Result.Get());
-						Release(Result);
 						Result = Resized;
 					}
 				}
 
-				Release(pMap);
                 StoreImage( Item, Result);
                 break;
             }
@@ -5277,7 +5091,7 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_TRANSFORM:
         {
-            const OP::ImageTransformArgs Args = Program.GetOpArgs<OP::ImageTransformArgs>(Item.At);
+            const FOperation::ImageTransformArgs Args = Program.GetOpArgs<FOperation::ImageTransformArgs>(Item.At);
 
             switch (Item.Stage)
             {
@@ -5379,7 +5193,7 @@ namespace UE::Mutable::Private
 				const FScheduledOpData OpHeapData = HeapData[Item.CustomState];
 
 				const uint8 Mip = static_cast<uint8>(FMath::Max(0, FMath::FloorToInt(OpHeapData.ImageTransform.MipValue)));
-				TSharedPtr<const FImage> Source = LoadImage(FCacheAddress(Args.Base, Item.ExecutionIndex, Mip));
+				TManagedPtr<const FImage> Source = LoadImage(FCacheAddress(Args.Base, Item.ExecutionIndex, Mip));
 
 				const FVector2f Offset = FVector2f(
                         Args.OffsetX ? LoadScalar(FCacheAddress(Args.OffsetX, Item)) : 0.0f,
@@ -5411,12 +5225,11 @@ namespace UE::Mutable::Private
 				if (Format != SourceFormat)
 				{
 					MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageTransform_FormatFixup);	
-					TSharedPtr<FImage> Formatted = CreateImage(Source->GetSizeX(), Source->GetSizeY(), Source->GetLODCount(), Format, EInitializationType::NotInitialized);
+					TManagedPtr<FImage> Formatted = CreateImage(Source->GetSizeX(), Source->GetSizeY(), Source->GetLODCount(), Format, EInitializationType::NotInitialized);
 					bool bSuccess = false;
 					ImOp.ImagePixelFormat(bSuccess, Settings.ImageCompressionQuality, Formatted.Get(), Source.Get());
 					check(bSuccess); 
 
-					Release(Source);
 					Source = Formatted;
 				}
 
@@ -5427,10 +5240,9 @@ namespace UE::Mutable::Private
 				{
 					MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageTransform_SizeFixup);	
 					
-					TSharedPtr<FImage> Resized = CreateImage(ExpectedSourceSize.X, ExpectedSourceSize.Y, 1, Format, EInitializationType::NotInitialized);
+					TManagedPtr<FImage> Resized = CreateImage(ExpectedSourceSize.X, ExpectedSourceSize.Y, 1, Format, EInitializationType::NotInitialized);
 					ImOp.ImageResizeLinear(Resized.Get(), Settings.ImageCompressionQuality, Source.Get());
 					
-					Release(Source);
 					Source = Resized;	
 				}
 
@@ -5438,7 +5250,7 @@ namespace UE::Mutable::Private
 				{
 					MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageTransform_BilinearMipGen);
 
-					TSharedPtr<FImage> OwnedSource = CloneOrTakeOver(Source);
+					TManagedPtr<FImage> OwnedSource = CloneOrTakeOver(MoveTemp(Source));
 					OwnedSource->DataStorage.SetNumLODs(2);
 
 					ImageMipmapInPlace(0, OwnedSource.Get(), FMipmapGenerationSettings{});
@@ -5469,13 +5281,12 @@ namespace UE::Mutable::Private
 											       ? EInitializationType::Black
 											       : EInitializationType::NotInitialized;
 
-				TSharedPtr<FImage> Result = CreateImage(
+				TManagedPtr<FImage> Result = CreateImage(
 						OpHeapData.ImageTransform.SizeX, OpHeapData.ImageTransform.SizeY, 1, Format, InitType);
 
 				const float MipFactor = FMath::Frac(FMath::Max(0.0f, OpHeapData.ImageTransform.MipValue));
 				ImageTransform(Result.Get(), Source.Get(), Transform, MipFactor, AddressMode, bUseImageTransformVectorImpl);
 
-				Release(Source);
 				StoreImage(Item, Result);
 
                 break;
@@ -5490,7 +5301,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_MATERIAL_BREAK:
 		{
-			const OP::MaterialBreakArgs Args = Program.GetOpArgs<OP::MaterialBreakArgs>(Item.At);
+			const FOperation::MaterialBreakArgs Args = Program.GetOpArgs<FOperation::MaterialBreakArgs>(Item.At);
 
 			switch (Item.Stage)
 			{
@@ -5502,49 +5313,81 @@ namespace UE::Mutable::Private
 			}
 			case 1:
 			{
-				TSharedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+				TManagedPtr<const FMaterial> Material;
 
-				if (!Material)
+				bool bSuccess = GetMemory().GetMaterialIfSet(FCacheAddress(Args.Material, Item), Material);
+				check(bSuccess);
+
+				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
+				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
+				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
+				bool bParameterFound = false;
+
+				if (ImageParameterData)
 				{
-					StoreImage(Item, nullptr);
-					break;
+					const TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
+					bParameterFound = true;
+
+					if (ImageParameter.IsType<FOperation::ADDRESS>())
+					{
+						FScheduledOp ItemNextStage(Item.At, Item, 2);
+						ItemNextStage.CustomState = ImageParameter.Get<FOperation::ADDRESS>();
+
+						AddOp(ItemNextStage,
+							FScheduledOp(ImageParameter.Get<FOperation::ADDRESS>(), Item));
+					}
+					else
+					{
+						StoreImage(Item, ImageParameter.Get<TManagedPtr<const FImage>>());
+					}
+				}
+				else if (const UMaterialInterface* MaterialInterface = Material->PassthroughObject.Get())
+				{
+					UTexture* ParameterValue = nullptr;
+					FHashedMaterialParameterInfo ParameterInfo;
+					ParameterInfo.Name = FScriptName(ParameterName);
+					ParameterInfo.Index = (int32)ParameterKey.LayerIndex;
+					ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+					// Find image using the parameter info
+					bParameterFound = MaterialInterface->GetTextureParameterValue(ParameterInfo, ParameterValue);
+
+					if (bParameterFound)
+					{
+						TPassthroughObjectPtr<UTexture> ExternalObject(ParameterValue);
+						TManagedPtr<FImage> Result = FImage::CreateAsReference(ExternalObject, FImageDesc(), false);
+
+						StoreImage(Item, Result);
+					}
+				}
+				
+				if (!bParameterFound)
+				{
+					GetLogger().LogError(TEXT("Expected Texture parameter [%s] not found in Break Material node."), *ParameterName.ToString());
+					GetMemory().SetAborted(FCacheAddress(Item));
 				}
 
-				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const TVariant<OP::ADDRESS, TSharedPtr<const FImage>>* Image = Material->ImageParameters.Find(FName(ParameterName));
-				
-				if (!Image)
+				break;
+			}
+			case 2:
+			{
+				TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
+				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
+				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
+
+				if (!ImageParameterData)
 				{
 					StoreImage(Item, nullptr);
 				}
 				else
 				{
-					if (Image->IsType<OP::ADDRESS>())
-					{
-						FScheduledOp ItemNextStage(Item.At, Item, 2);
-						ItemNextStage.CustomState = Image->Get<OP::ADDRESS>();
+					const TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>>& ImageParameter = ImageParameterData->ImageParameter;
+					TManagedPtr<const FImage> pImage = LoadImage(FCacheAddress(ImageParameter.Get<FOperation::ADDRESS>(), Item));
 
-						AddOp(ItemNextStage,
-							FScheduledOp(Image->Get<OP::ADDRESS>(), Item));
-					}
-					else
-					{
-						StoreImage(Item, Image->Get<TSharedPtr<const FImage>>());
-					}
+					StoreImage(Item, pImage);
 				}
-				break;
-			}
-			case 2:
-			{
-				TSharedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
 
-				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const TVariant<OP::ADDRESS, TSharedPtr<const FImage>>* Image = Material->ImageParameters.Find(FName(ParameterName));
-
-				TSharedPtr<const FImage> pImage = LoadImage(FCacheAddress(Image->Get<OP::ADDRESS>(), Item));
-				StoreImage(Item, pImage);
 				break;
 			}
 
@@ -5555,6 +5398,28 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+		case EOpType::IM_PARAMETER_CONVERT:
+        {
+        	FOperation::ImageParameterConvertArgs Args = Program.GetOpArgs<FOperation::ImageParameterConvertArgs>(Item.At);
+        	switch (Item.Stage)
+        	{
+        	case 0:
+        		AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.ImageParameter, Item));
+        		break;
+
+        	case 1:
+        	{
+        		// This has been moved to a task. It should have been intercepted in IssueOp.
+        		check(false);
+        	}
+
+        	default:
+        		check(false);
+        	}
+
+	        break;
+        }
+			
         default:
             if (type!=EOpType::NONE)
             {
@@ -5565,7 +5430,6 @@ namespace UE::Mutable::Private
         }
     }	
 	
-	//---------------------------------------------------------------------------------------------
     TSharedPtr<FRangeIndex> BuildCurrentOpRangeIndex(const FScheduledOp& Item, const FParameters& Params, const FModel& InModel, FProgramCache& ProgramCache, int32 ParameterIndex)
     {
         if (!Item.ExecutionIndex)
@@ -5573,24 +5437,23 @@ namespace UE::Mutable::Private
             return nullptr;
         }
 
-        // \todo: optimise to avoid allocating the index here, we could access internal
+        // TODO: optimise to avoid allocating the index here, we could access internal
         // data directly.
-		TSharedPtr<FRangeIndex> Index = Params.NewRangeIndex( ParameterIndex );
+		TSharedPtr<FRangeIndex> Index = Params.NewRangeIndex(ParameterIndex);
         if (!Index)
         {
             return nullptr;
         }
 
-		const FProgram& Program = InModel.GetPrivate()->Program;
-		const FParameterDesc& paramDesc = Program.Parameters[ ParameterIndex ];
-        for( int32 rangeIndexInParam = 0;
-             rangeIndexInParam<paramDesc.Ranges.Num();
-             ++rangeIndexInParam )
+		const FProgram& Program = InModel.GetProgram();
+		const FParameterDesc& ParamDesc = Program.Parameters[ParameterIndex];
+        for (int32 RangeIndexInParam = 0; RangeIndexInParam < ParamDesc.Ranges.Num(); ++RangeIndexInParam)
         {
-            uint32 rangeIndexInModel = paramDesc.Ranges[rangeIndexInParam];
-            const ExecutionIndex& currentIndex = ProgramCache.GetRangeIndex( Item.ExecutionIndex );
-            int32 Position = currentIndex.GetFromModelRangeIndex(rangeIndexInModel);
-			Index->Values[rangeIndexInParam] = Position;
+            uint32 RangeIndexInModel = ParamDesc.Ranges[RangeIndexInParam];
+            
+            int32 Position = ProgramCache.GetExecutionIndexValue(Item.ExecutionIndex, RangeIndexInModel);
+
+			Index->Values[RangeIndexInParam] = Position;
         }
 
         return Index;
@@ -5598,22 +5461,20 @@ namespace UE::Mutable::Private
 	
 	TSharedPtr<FRangeIndex> CodeRunner::BuildCurrentOpRangeIndex(const FScheduledOp& Item, int32 ParameterIndex)
 	{
-		return UE::Mutable::Private::BuildCurrentOpRangeIndex(Item, *Params, *Model.Get(), GetMemory(), ParameterIndex);
+		return UE::Mutable::Private::BuildCurrentOpRangeIndex(Item, Parameters, Model, GetMemory(), ParameterIndex);
 	}
 
-    //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Bool(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
+    void CodeRunner::RunCode_Bool(const FScheduledOp& Item)
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Bool);
 
-		const FProgram& Program = Model->GetPrivate()->Program;
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
         {
 
         case EOpType::BO_CONSTANT:
         {
-			OP::BoolConstantArgs Args = Program.GetOpArgs<OP::BoolConstantArgs>(Item.At);
+			FOperation::BoolConstantArgs Args = Program.GetOpArgs<FOperation::BoolConstantArgs>(Item.At);
             bool result = Args.bValue;
             StoreBool( Item, result );
             break;
@@ -5621,62 +5482,62 @@ namespace UE::Mutable::Private
 
         case EOpType::BO_PARAMETER:
         {
-			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
+			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
             bool result = false;
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
-            result = pParams->GetBoolValue( Args.variable, Index.Get() );
+            result = Parameters.GetBoolValue( Args.variable, Index.Get() );
             StoreBool( Item, result );
             break;
         }
 
         case EOpType::BO_AND:
         {
-			OP::BoolBinaryArgs Args = Program.GetOpArgs<OP::BoolBinaryArgs>(Item.At);
+			FOperation::BoolBinaryArgs Args = Program.GetOpArgs<FOperation::BoolBinaryArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
-                {
-                    // Try to avoid the op entirely if we have some children cached
-                    bool skip = false;
-                    if ( Args.A && GetMemory().IsValid( FCacheAddress(Args.A,Item) ) )
-                    {
-                         bool a = LoadBool( FCacheAddress(Args.A,Item) );
-                         if (!a)
-                         {
-                            StoreBool( Item, false );
-                            skip=true;
-                         }
-                    }
+			{
+				// Try to avoid the op entirely if we have some children cached
+				bool bSkip = false;
+				bool bAValue = false;
+				if (Args.A && GetMemory().GetBoolIfSet(FCacheAddress(Args.A, Item), bAValue))
+				{
+					 if (!bAValue)
+					 {
+						StoreBool(Item, false);
+						bSkip = true;
+					 }
+				}
 
-                    if ( !skip && Args.B && GetMemory().IsValid( FCacheAddress(Args.B,Item) ) )
-                    {
-                         bool b = LoadBool( FCacheAddress(Args.B,Item) );
-                         if (!b)
-                         {
-                            StoreBool( Item, false );
-                            skip=true;
-                         }
-                    }
+				bool bBValue = false;
+				if (!bSkip && Args.B && GetMemory().GetBoolIfSet(FCacheAddress(Args.B, Item), bBValue))
+				{
+					 if (!bBValue)
+					 {
+						StoreBool(Item, false);
+						bSkip = true;
+					 }
+				}
 
-                    if (!skip)
-                    {
-                        AddOp( FScheduledOp( Item.At, Item, 1),
-                               FScheduledOp( Args.A, Item));
-                    }
+				if (!bSkip)
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						   FScheduledOp(Args.A, Item));
+				}
 				break;
-                }
+			}
 
             case 1:
             {
-                bool a = Args.A ? LoadBool( FCacheAddress(Args.A,Item) ) : true;
-                if (!a)
+                bool bAValue = LoadBool(FCacheAddress(Args.A, Item));
+                if (!bAValue)
                 {
-                    StoreBool( Item, false );
+                    StoreBool(Item, false);
                 }
                 else
                 {
-                    AddOp( FScheduledOp( Item.At, Item, 2),
-                           FScheduledOp( Args.B, Item));
+                    AddOp(FScheduledOp(Item.At, Item, 2),
+                           FScheduledOp(Args.B, Item));
                 }
                 break;
             }
@@ -5684,8 +5545,8 @@ namespace UE::Mutable::Private
             case 2:
             {
                 // We arrived here because a is true
-                bool b = Args.B ? LoadBool( FCacheAddress(Args.B,Item) ) : true;
-                StoreBool( Item, b );
+                bool bBValue = LoadBool(FCacheAddress(Args.B, Item));
+                StoreBool(Item, bBValue);
                 break;
             }
 
@@ -5697,52 +5558,53 @@ namespace UE::Mutable::Private
 
         case EOpType::BO_OR:
         {
-			OP::BoolBinaryArgs Args = Program.GetOpArgs<OP::BoolBinaryArgs>(Item.At);
+			FOperation::BoolBinaryArgs Args = Program.GetOpArgs<FOperation::BoolBinaryArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
-                {
-                    // Try to avoid the op entirely if we have some children cached
-                    bool skip = false;
-                    if ( Args.A && GetMemory().IsValid( FCacheAddress(Args.A,Item) ) )
-                    {
-                         bool a = LoadBool( FCacheAddress(Args.A,Item) );
-                         if (a)
-                         {
-                            StoreBool( Item, true );
-                            skip=true;
-                         }
-                    }
+			{
+				// Try to avoid the op entirely if we have some children cached
+				bool bSkip = false;
 
-                    if ( !skip && Args.B && GetMemory().IsValid( FCacheAddress(Args.B,Item) ) )
-                    {
-                         bool b = LoadBool( FCacheAddress(Args.B,Item) );
-                         if (b)
-                         {
-                            StoreBool( Item, true );
-                            skip=true;
-                         }
-                    }
+				bool bAValue = false;
+				if (Args.A && GetMemory().GetBoolIfSet(FCacheAddress(Args.A, Item), bAValue))
+				{
+					 if (bAValue)
+					 {
+						StoreBool(Item, true);
+						bSkip = true;
+					 }
+				}
 
-                    if (!skip)
-                    {
-                        AddOp( FScheduledOp( Item.At, Item, 1),
-                               FScheduledOp( Args.A, Item));
-                    }
+				bool bBValue = false;
+				if (!bSkip && Args.B && GetMemory().GetBoolIfSet(FCacheAddress(Args.B, Item), bBValue))
+				{
+					 if (bBValue)
+					 {
+						StoreBool(Item, true);
+						bSkip = true;
+					 }
+				}
+
+				if (!bSkip)
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						   FScheduledOp(Args.A, Item));
+				}
 				break;
-                }
+			}
 
             case 1:
             {
-                bool a = Args.A ? LoadBool( FCacheAddress(Args.A,Item) ) : false;
-                if (a)
+                bool bAValue = Args.A ? LoadBool(FCacheAddress(Args.A, Item)) : false;
+                if (bAValue)
                 {
-                    StoreBool( Item, true );
+                    StoreBool(Item, true);
                 }
                 else
                 {
-                    AddOp( FScheduledOp( Item.At, Item, 2),
-                           FScheduledOp( Args.B, Item));
+                    AddOp(FScheduledOp(Item.At, Item, 2),
+                           FScheduledOp(Args.B, Item));
                 }
                 break;
             }
@@ -5750,8 +5612,8 @@ namespace UE::Mutable::Private
             case 2:
             {
                 // We arrived here because a is false
-                bool b = Args.B ? LoadBool( FCacheAddress(Args.B,Item) ) : false;
-                StoreBool( Item, b );
+                bool bBValue = Args.B ? LoadBool(FCacheAddress(Args.B, Item)) : false;
+                StoreBool(Item, bBValue);
                 break;
             }
 
@@ -5763,18 +5625,18 @@ namespace UE::Mutable::Private
 
         case EOpType::BO_NOT:
         {
-			OP::BoolNotArgs Args = Program.GetOpArgs<OP::BoolNotArgs>(Item.At);
+			FOperation::BoolNotArgs Args = Program.GetOpArgs<FOperation::BoolNotArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
-                    AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.A, Item) );
+				AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.A, Item));
                 break;
 
             case 1:
             {
-                bool result = !LoadBool( FCacheAddress(Args.A,Item) );
-                StoreBool( Item, result );
+                bool bResult = !LoadBool(FCacheAddress(Args.A, Item));
+                StoreBool(Item, bResult);
                 break;
             }
 
@@ -5786,17 +5648,18 @@ namespace UE::Mutable::Private
 
         case EOpType::BO_EQUAL_INT_CONST:
         {
-			OP::BoolEqualScalarConstArgs Args = Program.GetOpArgs<OP::BoolEqualScalarConstArgs>(Item.At);
-            switch (Item.Stage)
+			FOperation::BoolEqualScalarConstArgs Args = Program.GetOpArgs<FOperation::BoolEqualScalarConstArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1), 
+						FScheduledOp(Args.Value, Item));
+				break;
+			}
+			case 1:
             {
-            case 0:
-                    AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.Value, Item) );
-                break;
-
-            case 1:
-            {
-                int32 a = LoadInt( FCacheAddress(Args.Value,Item) );
+                int32 a = LoadInt(FCacheAddress(Args.Value, Item));
                 bool result = a == Args.Constant;
                 StoreBool( Item, result );
                 break;
@@ -5815,11 +5678,9 @@ namespace UE::Mutable::Private
     }
 	
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Int(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
+    void CodeRunner::RunCode_Int(const FScheduledOp& Item)
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Int);
-
-		const FProgram& Program = Model->GetPrivate()->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
@@ -5827,7 +5688,7 @@ namespace UE::Mutable::Private
 
         case EOpType::NU_CONSTANT:
         {
-			OP::IntConstantArgs Args = Program.GetOpArgs<OP::IntConstantArgs>(Item.At);
+			FOperation::IntConstantArgs Args = Program.GetOpArgs<FOperation::IntConstantArgs>(Item.At);
             int32 result = Args.Value;
             StoreInt( Item, result );
             break;
@@ -5835,19 +5696,17 @@ namespace UE::Mutable::Private
 
         case EOpType::NU_PARAMETER:
         {
-			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
+			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
-            int32 result = pParams->GetIntValue( Args.variable, Index.Get());
+            int32 result = Parameters.GetIntValue( Args.variable, Index.Get());
 
             // Check that the value is actually valid. Otherwise set the default.
-            if ( pParams->GetIntPossibleValueCount( Args.variable ) )
+            if ( Parameters.GetIntPossibleValueCount( Args.variable ) )
             {
                 bool valid = false;
-                for ( int32 i=0;
-                      (!valid) && i<pParams->GetIntPossibleValueCount( Args.variable );
-                      ++i )
+                for (int32 ValueIndex = 0; !valid && ValueIndex < Parameters.GetIntPossibleValueCount(Args.variable); ++ValueIndex)
                 {
-                    if ( result == pParams->GetIntPossibleValue( Args.variable, i ) )
+                    if ( result == Parameters.GetIntPossibleValue( Args.variable, ValueIndex ))
                     {
                         valid = true;
                     }
@@ -5855,7 +5714,7 @@ namespace UE::Mutable::Private
 
                 if (!valid)
                 {
-                    result = pParams->GetIntPossibleValue( Args.variable, 0 );
+                    result = Parameters.GetIntPossibleValue( Args.variable, 0 );
                 }
             }
 
@@ -5870,11 +5729,9 @@ namespace UE::Mutable::Private
     }
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Scalar(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
+    void CodeRunner::RunCode_Scalar(const FScheduledOp& Item)
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Scalar);
-
-		const FProgram& Program = Model->GetPrivate()->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
@@ -5882,7 +5739,7 @@ namespace UE::Mutable::Private
 
         case EOpType::SC_CONSTANT:
         {
-			OP::ScalarConstantArgs Args = Program.GetOpArgs<OP::ScalarConstantArgs>(Item.At);
+			FOperation::ScalarConstantArgs Args = Program.GetOpArgs<FOperation::ScalarConstantArgs>(Item.At);
 			float result = Args.Value;
             StoreScalar( Item, result );
             break;
@@ -5890,16 +5747,16 @@ namespace UE::Mutable::Private
 
         case EOpType::SC_PARAMETER:
         {
-			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
+			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
-            float result = pParams->GetFloatValue( Args.variable, Index.Get());
+            float result = Parameters.GetFloatValue( Args.variable, Index.Get());
             StoreScalar( Item, result );
             break;
         }
 
         case EOpType::SC_CURVE:
         {
-			OP::ScalarCurveArgs Args = Program.GetOpArgs<OP::ScalarCurveArgs>(Item.At);
+			FOperation::ScalarCurveArgs Args = Program.GetOpArgs<FOperation::ScalarCurveArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -5926,7 +5783,7 @@ namespace UE::Mutable::Private
 
         case EOpType::SC_ARITHMETIC:
         {
-			OP::ArithmeticArgs Args = Program.GetOpArgs<OP::ArithmeticArgs>(Item.At);
+			FOperation::ArithmeticArgs Args = Program.GetOpArgs<FOperation::ArithmeticArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -5943,19 +5800,19 @@ namespace UE::Mutable::Private
                 float result = 1.0f;
                 switch (Args.Operation)
                 {
-                case OP::ArithmeticArgs::ADD:
+                case FOperation::ArithmeticArgs::ADD:
                     result = a + b;
                     break;
 
-                case OP::ArithmeticArgs::MULTIPLY:
+                case FOperation::ArithmeticArgs::MULTIPLY:
                     result = a * b;
                     break;
 
-                case OP::ArithmeticArgs::SUBTRACT:
+                case FOperation::ArithmeticArgs::SUBTRACT:
                     result = a - b;
                     break;
 
-                case OP::ArithmeticArgs::DIVIDE:
+                case FOperation::ArithmeticArgs::DIVIDE:
                     result = a / b;
                     break;
 
@@ -5976,7 +5833,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::SC_MATERIAL_BREAK:
 		{
-			const OP::MaterialBreakArgs Args = Program.GetOpArgs<OP::MaterialBreakArgs>(Item.At);
+			const FOperation::MaterialBreakArgs Args = Program.GetOpArgs<FOperation::MaterialBreakArgs>(Item.At);
 
 			switch (Item.Stage)
 			{
@@ -5988,19 +5845,41 @@ namespace UE::Mutable::Private
 			}
 			case 1:
 			{
-				TSharedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+				TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
+				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
+				const float* Value = Material->ScalarParameters.Find(ParameterKey);
+				bool bParameterFound = false;
 
-				if (!Material)
+				if (Value)
 				{
-					StoreScalar(Item, 0.0f);
-					break;
+					bParameterFound = true;
+
+					StoreScalar(Item, *Value);
+				}
+				else if (const UMaterialInterface* MaterialInterface = Material->PassthroughObject.Get())
+				{
+					float ParameterValue = 0.0f;
+
+					FHashedMaterialParameterInfo ParameterInfo;
+					ParameterInfo.Name = FScriptName(ParameterName);
+					ParameterInfo.Index = (int32)ParameterKey.LayerIndex;
+					ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+					// Find float using the parameter info
+					bParameterFound = MaterialInterface->GetScalarParameterValue(ParameterInfo, ParameterValue);
+
+					if (bParameterFound)
+					{
+						StoreScalar(Item, ParameterValue);
+					}
 				}
 
-				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const float* Value = Material->ScalarParameters.Find(FName(ParameterName));
-
-				StoreScalar(Item, Value ? *Value : 0.0f);
+				if(!bParameterFound)
+				{
+					GetLogger().LogError(TEXT("Expected Scalar parameter [%s] not found in Break Material node."), *ParameterName.ToString());
+					GetMemory().SetAborted(FCacheAddress(Item));
+				}
 
 				break;
 			}
@@ -6019,11 +5898,9 @@ namespace UE::Mutable::Private
     }
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_String(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
+    void CodeRunner::RunCode_String(const FScheduledOp& Item)
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_String );
-
-		const FProgram& Program = Model->GetPrivate()->Program;
 
 		EOpType type = Program.GetOpType( Item.At );
         switch ( type )
@@ -6031,22 +5908,22 @@ namespace UE::Mutable::Private
 
         case EOpType::ST_CONSTANT:
         {
-			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>( Item.At );
-            check( Args.value < (uint32)InModel->GetPrivate()->Program.ConstantStrings.Num() );
+			FOperation::ResourceConstantArgs Args = Program.GetOpArgs<FOperation::ResourceConstantArgs>( Item.At );
+            check( Args.value < (uint32)Program.ConstantStrings.Num() );
 
-            const FString& result = Program.ConstantStrings[Args.value];
-            StoreString( Item, MakeShared<String>(result) );
+            const FString& Result = Program.ConstantStrings[Args.value];
+            StoreString( Item, MakeManaged<String>(Result) );
 
             break;
         }
 
         case EOpType::ST_PARAMETER:
         {
-			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>( Item.At );
+			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>( Item.At );
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
-			FString result;
-			pParams->GetStringValue(Args.variable, result, Index.Get());
-            StoreString( Item, MakeShared<String>(result) );
+			FString Result;
+			Parameters.GetStringValue(Args.variable, Result, Index.Get());
+            StoreString( Item, MakeManaged<String>(Result) );
             break;
         }
 
@@ -6058,11 +5935,9 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Colour(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
+    void CodeRunner::RunCode_Color(const FScheduledOp& Item)
     {
-		MUTABLE_CPUPROFILER_SCOPE(RunCode_Colour);
-
-		const FProgram& Program = Model->GetPrivate()->Program;
+		MUTABLE_CPUPROFILER_SCOPE(RunCode_Color);
 
 		EOpType type = Program.GetOpType(Item.At);
 
@@ -6071,24 +5946,24 @@ namespace UE::Mutable::Private
 
         case EOpType::CO_CONSTANT:
         {
-			OP::ColorConstantArgs Args = Program.GetOpArgs<OP::ColorConstantArgs>(Item.At);
+			FOperation::ColorConstantArgs Args = Program.GetOpArgs<FOperation::ColorConstantArgs>(Item.At);
             StoreColor( Item, Args.Value );
             break;
         }
 
         case EOpType::CO_PARAMETER:
         {
-			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
+			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
             FVector4f V;
-            pParams->GetColourValue( Args.variable, V, Index.Get());
+            Parameters.GetColorValue( Args.variable, V, Index.Get());
             StoreColor( Item, V );
             break;
         }
 
         case EOpType::CO_SAMPLEIMAGE:
         {
-			OP::ColourSampleImageArgs Args = Program.GetOpArgs<OP::ColourSampleImageArgs>(Item.At);
+			FOperation::ColorSampleImageArgs Args = Program.GetOpArgs<FOperation::ColorSampleImageArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -6104,7 +5979,7 @@ namespace UE::Mutable::Private
                 float x = Args.X ? LoadScalar( FCacheAddress(Args.X,Item) ) : 0.5f;
                 float y = Args.Y ? LoadScalar( FCacheAddress(Args.Y,Item) ) : 0.5f;
 
-                TSharedPtr<const FImage> pImage = LoadImage(FScheduledOp::FromOpAndOptions(Args.Image, Item, 0));
+                TManagedPtr<const FImage> pImage = LoadImage(FScheduledOp::FromOpAndOptions(Args.Image, Item, 0));
 
 				FVector4f result;
                 if (pImage)
@@ -6124,7 +5999,6 @@ namespace UE::Mutable::Private
                     result = FVector4f();
                 }
 
-				Release(pImage);
                 StoreColor( Item, result );
                 break;
             }
@@ -6138,7 +6012,7 @@ namespace UE::Mutable::Private
 
         case EOpType::CO_SWIZZLE:
         {
-			OP::ColourSwizzleArgs Args = Program.GetOpArgs<OP::ColourSwizzleArgs>(Item.At);
+			FOperation::ColorSwizzleArgs Args = Program.GetOpArgs<FOperation::ColorSwizzleArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -6175,7 +6049,7 @@ namespace UE::Mutable::Private
 
         case EOpType::CO_FROMSCALARS:
         {
-			OP::ColourFromScalarsArgs Args = Program.GetOpArgs<OP::ColourFromScalarsArgs>(Item.At);
+			FOperation::ColorFromScalarsArgs Args = Program.GetOpArgs<FOperation::ColorFromScalarsArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -6211,7 +6085,7 @@ namespace UE::Mutable::Private
 
         case EOpType::CO_ARITHMETIC:
         {
-			OP::ArithmeticArgs Args = Program.GetOpArgs<OP::ArithmeticArgs>(Item.At);
+			FOperation::ArithmeticArgs Args = Program.GetOpArgs<FOperation::ArithmeticArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -6236,19 +6110,19 @@ namespace UE::Mutable::Private
 				FVector4f result = FVector4f(0,0,0,0);
                 switch (Args.Operation)
                 {
-                case OP::ArithmeticArgs::ADD:
+                case FOperation::ArithmeticArgs::ADD:
                     result = a + b;
                     break;
 
-                case OP::ArithmeticArgs::MULTIPLY:
+                case FOperation::ArithmeticArgs::MULTIPLY:
                     result = a * b;
                     break;
 
-                case OP::ArithmeticArgs::SUBTRACT:
+                case FOperation::ArithmeticArgs::SUBTRACT:
                     result = a - b;
                     break;
 
-                case OP::ArithmeticArgs::DIVIDE:
+                case FOperation::ArithmeticArgs::DIVIDE:
                     result = a / b;
                     break;
 
@@ -6270,7 +6144,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::CO_LINEARTOSRGB:
 		{
-			OP::ColorArgs Args = Program.GetOpArgs<OP::ColorArgs>(Item.At);
+			FOperation::ColorArgs Args = Program.GetOpArgs<FOperation::ColorArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -6297,7 +6171,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::CO_MATERIAL_BREAK:
 		{
-			const OP::MaterialBreakArgs Args = Program.GetOpArgs<OP::MaterialBreakArgs>(Item.At);
+			const FOperation::MaterialBreakArgs Args = Program.GetOpArgs<FOperation::MaterialBreakArgs>(Item.At);
 
 			switch (Item.Stage)
 			{
@@ -6309,19 +6183,41 @@ namespace UE::Mutable::Private
 			}
 			case 1:
 			{
-				TSharedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+				TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
+				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
+				const FVector4f* Value = Material->ColorParameters.Find(ParameterKey);
+				bool bParameterFound = false;
 
-				if (!Material)
+				if (Value)
 				{
-					StoreColor(Item, FVector4f::Zero());
-					break;
+					bParameterFound = true;
+
+					StoreColor(Item, *Value);
+				}
+				else if (const UMaterialInterface* MaterialInterface = Material->PassthroughObject.Get())
+				{
+					FLinearColor ParameterValue;
+
+					FHashedMaterialParameterInfo ParameterInfo;
+					ParameterInfo.Name = FScriptName(ParameterName);
+					ParameterInfo.Index = (int32)ParameterKey.LayerIndex;
+					ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+					// Find float using the parameter info
+					bParameterFound = MaterialInterface->GetVectorParameterValue(ParameterInfo, ParameterValue);
+
+					if (bParameterFound)
+					{
+						StoreColor(Item, ParameterValue);
+					}
 				}
 
-				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const FVector4f* Value = Material->ColorParameters.Find(FName(ParameterName));
-
-				StoreColor(Item, Value ? *Value : FVector4f::Zero());
+				if(!bParameterFound)
+				{
+					GetLogger().LogError(TEXT("Expected Color parameter [%s] not found in Break Material node."), *ParameterName.ToString());
+					GetMemory().SetAborted(FCacheAddress(Item));
+				}
 
 				break;
 			}
@@ -6341,11 +6237,9 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Projector(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
+    void CodeRunner::RunCode_Projector(const FScheduledOp& Item)
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Projector);
-
-		const FProgram& Program = Model->GetPrivate()->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
@@ -6353,7 +6247,7 @@ namespace UE::Mutable::Private
 
         case EOpType::PR_CONSTANT:
         {
-			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
+			FOperation::ResourceConstantArgs Args = Program.GetOpArgs<FOperation::ResourceConstantArgs>(Item.At);
             FProjector Result = Program.ConstantProjectors[Args.value];
             StoreProjector( Item, Result );
             break;
@@ -6361,9 +6255,9 @@ namespace UE::Mutable::Private
 
         case EOpType::PR_PARAMETER:
         {
-			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
+			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
-            FProjector Result = pParams->GetPrivate()->GetProjectorValue(Args.variable,Index.Get());
+            FProjector Result = Parameters.GetProjectorValue(Args.variable,Index.Get());
 
             // The type cannot be changed, take it from the default value
             const FProjector& def = Program.Parameters[Args.variable].DefaultValue.Get<FParamProjectorType>();
@@ -6380,11 +6274,9 @@ namespace UE::Mutable::Private
     }
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Matrix(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
+    void CodeRunner::RunCode_Matrix(const FScheduledOp& Item)
     {
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Transform);
-
-		const FProgram& Program = Model->GetPrivate()->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
 
@@ -6392,17 +6284,17 @@ namespace UE::Mutable::Private
 		{
 		case EOpType::MA_CONSTANT:
 			{
-				OP::MatrixConstantArgs Args = Program.GetOpArgs<OP::MatrixConstantArgs>(Item.At);
+				FOperation::MatrixConstantArgs Args = Program.GetOpArgs<FOperation::MatrixConstantArgs>(Item.At);
 				StoreMatrix( Item, Program.ConstantMatrices[Args.value] );
 				break;
 			}
 
 		case EOpType::MA_PARAMETER:
 			{
-				OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
+				FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
 				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
 				FMatrix44f Value;
-				pParams->GetMatrixValue( Args.variable, Value, Index.Get());
+				Parameters.GetMatrixValue( Args.variable, Value, Index.Get());
 				StoreMatrix( Item, Value );
 				break;
 			}
@@ -6410,12 +6302,10 @@ namespace UE::Mutable::Private
     }
 
 	//---------------------------------------------------------------------------------------------
-	void CodeRunner::RunCode_Material(const FScheduledOp& Item, const FParameters* InParams, const FModel* InModel)
+	void CodeRunner::RunCode_Material(const FScheduledOp& Item)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Material);
-
-		const FProgram& Program = Model->GetPrivate()->Program;
-
+		
 		EOpType type = Program.GetOpType(Item.At);
 
 		switch (type)
@@ -6425,63 +6315,56 @@ namespace UE::Mutable::Private
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_MI_PARAMETER);
 			check(Item.Stage == 0);
 
-			OP::MaterialParameterArgs Args = Program.GetOpArgs<OP::MaterialParameterArgs >(Item.At);
+			FOperation::MaterialParameterArgs Args = Program.GetOpArgs<FOperation::MaterialParameterArgs >(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.Variable);
 
-			TSharedPtr<FMaterial> Material = MakeShared<FMaterial>();
-			Material->Material = TStrongObjectPtr(InParams->GetMaterialValue(Args.Variable, Index.Get()));
-
-			if (Material->Material)
+			UMaterialInterface* MaterialInterface = Parameters.GetMaterialValue(Args.Variable, Index.Get());
+			TManagedPtr<FMaterial> Material = MakeManaged<FMaterial>();
+			
+			Material->PassthroughObject = TPassthroughObjectPtr(MaterialInterface);
+ 
+			if (MaterialInterface)
 			{
-				// Images
+				// Get Name indexes for each type of parameters
+				//Images
 				const TArray<uint32>& ImageParameterNames = Program.ConstantUInt32Lists[Args.ImageParameterNames];
 				const TArray<uint32>& ImageParameterOperations = Program.ConstantUInt32Lists[Args.ImageParameterAddress];
 
+				// Get Parameter layers from program bytecode
+				const uint8* Data = Program.GetOpArgsPointer(Item.At);
+				Data += sizeof(FOperation::MaterialParameterArgs);
+
+				// Textures
 				for (int32 ParameterIndex = 0; ParameterIndex < ImageParameterNames.Num(); ++ParameterIndex)
 				{
-					const FString& ParameterName = Program.ConstantStrings[ImageParameterNames[ParameterIndex]];
+					// Get Image Parameter Name
+					const FName& ParameterName = Program.ConstantNames[ImageParameterNames[ParameterIndex]];
 
-					UTexture* Texture;
-					bool bParameterFound = Material->Material->GetTextureParameterValue(FName(ParameterName), Texture);
+					// Get Image Parameter Layer
+					int8 LayerIndex;
+					FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
+					Data += sizeof(int8);
 
+					// Construct image parameter info
+					FHashedMaterialParameterInfo ImageParameterInfo;
+					ImageParameterInfo.Name = FScriptName(ParameterName);
+					ImageParameterInfo.Index = (int32)LayerIndex;
+					ImageParameterInfo.Association = ImageParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+					// Find Texture using the parameter info
+					UTexture* Texture = nullptr;
+					bool bParameterFound = MaterialInterface->GetTextureParameterValue(ImageParameterInfo, Texture);
+
+					// Store Texture into the FMaterial
 					if (bParameterFound)
 					{
-						TVariant<OP::ADDRESS, TSharedPtr<const FImage>> NewParameterImage;
-						NewParameterImage.Set<OP::ADDRESS>(ImageParameterOperations[ParameterIndex]);
-						
-						Material->ImageParameters.Add(FName(ParameterName), NewParameterImage);
-					}
-				}
+						TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> NewParameterImage;
+						NewParameterImage.Set<FOperation::ADDRESS>(ImageParameterOperations[ParameterIndex]);
 
-				// Scalars
-				const TArray<uint32>& ScalarParameterNames = Program.ConstantUInt32Lists[Args.ScalarParameterNames];
+						FMaterial::FImageParameterData NewImageParameter;
+						NewImageParameter.ImageParameter = NewParameterImage;
 
-				for (int32 ParameterIndex = 0; ParameterIndex < ScalarParameterNames.Num(); ++ParameterIndex)
-				{
-					const FString& ParameterName = Program.ConstantStrings[ScalarParameterNames[ParameterIndex]];
-
-					float ScalarValue;
-					bool bParameterFound = Material->Material->GetScalarParameterValue(FName(ParameterName), ScalarValue);
-					
-					if (bParameterFound)
-					{
-						Material->ScalarParameters.Add(FName(ParameterName), ScalarValue);
-					}
-				}
-
-				// Vectors
-				const TArray<uint32>& ColorParameterNames = Program.ConstantUInt32Lists[Args.ColorParameterNames];
-
-				for (int32 ParameterIndex = 0; ParameterIndex < ColorParameterNames.Num(); ++ParameterIndex)
-				{
-					const FString& ParameterName = Program.ConstantStrings[ColorParameterNames[ParameterIndex]];
-
-					FLinearColor VectorValue;
-					bool bParameterFound = Material->Material->GetVectorParameterValue(FName(ParameterName), VectorValue);
-					
-					if (bParameterFound)
-					{
-						Material->ColorParameters.Add(FName(ParameterName), VectorValue);
+						Material->ImageParameters.Add({ParameterName, LayerIndex}, NewImageParameter);
 					}
 				}
 			}
@@ -6490,17 +6373,316 @@ namespace UE::Mutable::Private
 
 			break;
 		}
-		default: unimplemented();
+			
+		case EOpType::MI_MODIFY:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeMaterial_MI_MODIFY);
+				
+			FOperation::MaterialModifyArgs Args = Program.GetOpArgs<FOperation::MaterialModifyArgs>(Item.At);
+			int32 ParameterCount = Args.NumParameters;
+
+			//Dynamic data can't be stored into arg structures
+			const uint8* Data = Program.GetOpArgsPointer(Item.At);
+			Data += sizeof(FOperation::MaterialModifyArgs);
+
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				TArray<FScheduledOp> Deps;
+
+				// First, Schedule the material
+				Deps.Emplace(Args.Material, Item);
+
+				// Then, Schedule parameter operations
+				for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
+				{
+					FOperation::ADDRESS NewName;
+					FMemory::Memcpy(&NewName, Data, sizeof(FOperation::ADDRESS));
+					Data += sizeof(FOperation::ADDRESS);
+
+					int8 LayerIndex;
+					FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
+					Data += sizeof(int8);
+
+					FOperation::ADDRESS NewParameterOperation;
+					FMemory::Memcpy(&NewParameterOperation, Data, sizeof(FOperation::ADDRESS));
+					Data += sizeof(FOperation::ADDRESS);
+
+					// Evaluate non lazy branches here
+					if (GetOpDataType(Program.GetOpType(NewParameterOperation)) != EDataType::Image)
+					{
+						Deps.Emplace(NewParameterOperation, Item);
+					}
+					else
+					{
+						// Jump Image Parameter Index
+						Data += sizeof(int32);
+					}
+				}
+
+				AddOp(FScheduledOp(Item.At, Item, 1), Deps);
+				break;
+			}
+			case 1:
+			{
+				TArray<FOperation::ADDRESS> ParameterNames;
+				TArray<int8> ParameterLayerIndex;
+				TArray<FOperation::ADDRESS> ParameterOperations;
+				TArray<int32> ImageParameterIndexArray;
+
+				for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
+				{
+					FOperation::ADDRESS NewName;
+					FMemory::Memcpy(&NewName, Data, sizeof(FOperation::ADDRESS));
+					ParameterNames.Add(NewName);
+					Data += sizeof(FOperation::ADDRESS);
+
+					int8 LayerIndex;
+					FMemory::Memcpy(&LayerIndex, Data, sizeof(int8));
+					ParameterLayerIndex.Add(LayerIndex);
+					Data += sizeof(int8);
+
+					FOperation::ADDRESS NewParameterOperation;
+					FMemory::Memcpy(&NewParameterOperation, Data, sizeof(FOperation::ADDRESS));
+					ParameterOperations.Add(NewParameterOperation);
+					Data += sizeof(FOperation::ADDRESS);
+
+					// Evaluate lazy branches here
+					if (GetOpDataType(Program.GetOpType(NewParameterOperation)) == EDataType::Image)
+					{
+						int32 ImageParameterIndex;
+						FMemory::Memcpy(&ImageParameterIndex, Data, sizeof(int32));
+						ImageParameterIndexArray.Add(ImageParameterIndex);
+						Data += sizeof(int32);
+					}
+				}
+
+				TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+				TManagedPtr<FMaterial> Result;
+
+				if (Material.IsValid())
+				{
+					Result = UE::Mutable::Private::CloneOrTakeOver<FMaterial>(MoveTemp(Material));
+					int32 ImageIndex = 0;
+				
+					// ParameterIndex 0 is reserver for the material operation
+					for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
+					{
+						// Get the parameter name from the constant string
+						const FName& ParameterName = Program.ConstantNames[ParameterNames[ParameterIndex]];
+
+						// Construct the parameter key
+						FParameterKey ParameterKey = { ParameterName, ParameterLayerIndex[ParameterIndex] };
+						EDataType OperationType = GetOpDataType(Program.GetOpType(ParameterOperations[ParameterIndex]));
+
+						switch (OperationType)
+						{
+						case EDataType::Image:
+						{
+							//TODO: Evaluate the non-lazy textures
+							TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> NewParameterImage;
+							NewParameterImage.Set<FOperation::ADDRESS>(ParameterOperations[ParameterIndex]);
+
+							FMaterial::FImageParameterData ImageParameterData;
+							ImageParameterData.ImageParameter = NewParameterImage;
+							ImageParameterData.ImagePropertyIndex = ImageParameterIndexArray[ImageIndex];
+							
+							FMaterial::FImageParameterData& Value = Result->ImageParameters.FindOrAdd(ParameterKey);
+							Value = ImageParameterData;
+
+							ImageIndex++;
+							break;
+						}
+						case EDataType::Color:
+						{
+							const FVector4f Color = LoadColor(FCacheAddress(ParameterOperations[ParameterIndex], Item));
+							FVector4f& Value = Result->ColorParameters.FindOrAdd(ParameterKey);
+							Value = Color;
+							
+							break;
+						}
+						case EDataType::Scalar:
+						{
+							float Scalar = LoadScalar(FCacheAddress(ParameterOperations[ParameterIndex], Item));
+							float& Value = Result->ScalarParameters.FindOrAdd(ParameterKey);
+							Value = Scalar;
+							
+							break;
+						}
+						case EDataType::None:
+						{
+							// If the Address is invalid, we remove the parameter from the material.
+
+							if (Result->ImageParameters.Contains(ParameterKey))
+							{
+								Result->ImageParameters.Remove(ParameterKey);
+								ImageIndex++;
+							}
+							else if (Result->ColorParameters.Contains(ParameterKey))
+							{
+								Result->ColorParameters.Remove(ParameterKey);
+							}
+							else if (Result->ScalarParameters.Contains(ParameterKey))
+							{
+								Result->ScalarParameters.Remove(ParameterKey);
+							}
+
+							break;
+						}
+						default:
+							unimplemented();
+						}
+					}
+				}
+
+				StoreMaterial(Item, Result);
+				break;
+			}
+
+			default:
+				break;
+			}
+				
+			break;
+		}
+
+		case EOpType::MI_SKELETALMESHOBJECT_BREAK:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(MI_SKELETALMESHOBJECT_BREAK);
+
+			FOperation::MaterialSkeletalMeshObjectBreakArgs Args = Program.GetOpArgs<FOperation::MaterialSkeletalMeshObjectBreakArgs >(Item.At);
+			
+			switch (Item.Stage)
+			{
+			case 0:
+				{
+					// Request the preparation of the skeletal mesh before doing any work
+					AddOp( FScheduledOp( Item.At, Item, 1),
+						   FScheduledOp( Args.SkeletalMeshObject, Item));
+					break;
+				}
+			case 1:
+				{
+					TManagedPtr<const FSkeletalMesh> LoadedSkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMeshObject, Item));
+					
+					TPassthroughObjectPtr<USkeletalMesh> PassthroughMesh = LoadedSkeletalMesh->PassthroughObject;
+					check(PassthroughMesh);
+					
+					TObjectPtr<UMaterialInterface> FoundMaterialInterface = nullptr;
+					if (USkeletalMesh* EngineSkeletalMesh = PassthroughMesh.Get())
+					{
+						// From the Skeletal mesh get the material in the override slot with the provided name.
+						const FName& SlotName = Program.ConstantNames[Args.SlotName];
+						FSkeletalMaterial* FoundSlotNameMaterial = EngineSkeletalMesh->GetMaterials().FindByPredicate(
+						[SlotName](const FSkeletalMaterial& Material)
+						{
+							return Material.MaterialSlotName == SlotName;
+						});
+
+						if (FoundSlotNameMaterial)
+						{
+							FoundMaterialInterface = FoundSlotNameMaterial->MaterialInterface;
+						}
+					}
+
+					TManagedPtr<FMaterial> MutableMaterial = MakeManaged<FMaterial>();
+					MutableMaterial->PassthroughObject = TPassthroughObjectPtr(FoundMaterialInterface.Get());
+
+					StoreMaterial(Item, MutableMaterial);
+
+					break;
+				}
+			
+			default:
+				check(false);
+			}
+			
+			break;
+		}
+			
+		case EOpType::MI_SKELETALMESH_BREAK:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(MI_SKELETALMESH_BREAK);
+
+			FOperation::MaterialSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::MaterialSkeletalMeshBreakArgs >(Item.At);
+		
+			const uint16 Options = SkeletalMeshOptionsPack(true, MAX_uint8, 0, 0, 0); // Do not schedule geometry.
+
+			switch (Item.Stage)
+			{
+			case 0:
+				{
+					// Request the preparation of the skeletal mesh before doing any work
+					AddOp(FScheduledOp( Item.At, Item, 1),
+						FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
+					break;
+				}
+			case 1:
+				{
+					const FName& SlotName = Program.ConstantNames[Args.SlotName];
+			
+					const TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
+					if (SkeletalMesh)
+					{
+						const int32 Index = SkeletalMesh->MaterialSlotNames.Find(SlotName);
+						if (Index != INDEX_NONE)
+						{
+							const TVariant<FOperation::ADDRESS, TManagedPtr<const FMaterial>>& LazyMaterial = SkeletalMesh->MaterialSlotMaterials[Index];
+							if (LazyMaterial.IsType<TManagedPtr<const FMaterial>>())
+							{
+								StoreMaterial(Item, LazyMaterial.Get<TManagedPtr<const FMaterial>>());
+							}
+							else
+							{
+								FScheduledOp NewItem = Item;
+								NewItem.CustomState = LazyMaterial.Get<FOperation::ADDRESS>();
+								NewItem.Stage = 2;
+								
+								AddOp(NewItem,
+									FScheduledOp(LazyMaterial.Get<FOperation::ADDRESS>(), Item));
+							}
+						}
+						else
+						{
+							StoreMaterial(Item, nullptr);
+						}
+					}
+					else
+					{
+						StoreMaterial(Item, nullptr);
+					}
+					
+					break;
+				}
+			case 2:
+				{
+					const FOperation::ADDRESS Address = Item.CustomState;
+					
+					TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Address, Item));
+					StoreMaterial(Item, Material);
+					break;
+				}
+
+			default:
+				unimplemented();
+			}
+		
+			break;
+		}
+			
+		default: 
+			unimplemented();
 		}
 	}
 
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Layout(const FScheduledOp& Item, const FModel* InModel )
+    void CodeRunner::RunCode_Layout(const FScheduledOp& Item)
     {
-        //MUTABLE_CPUPROFILER_SCOPE(RunCode_Layout);
+        MUTABLE_CPUPROFILER_SCOPE(RunCode_Layout);
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		check(Item.ExecutionOptions == 0);
 
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
@@ -6508,18 +6690,17 @@ namespace UE::Mutable::Private
 
         case EOpType::LA_CONSTANT:
         {
-			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
-            check( Args.value < (uint32)InModel->GetPrivate()->Program.ConstantLayouts.Num() );
+			FOperation::ResourceConstantArgs Args = Program.GetOpArgs<FOperation::ResourceConstantArgs>(Item.At);
+            check( Args.value < (uint32)Program.ConstantLayouts.Num() );
 
-            TSharedPtr<const FLayout> Result = Program.ConstantLayouts
-                    [ Args.value ];
-            StoreLayout( Item, Result );
+            TManagedPtr<const FLayout> Result = Program.ConstantLayouts[ Args.value ];
+            StoreLayout(Item, Result);
             break;
         }
 
         case EOpType::LA_MERGE:
         {
-			OP::LayoutMergeArgs Args = Program.GetOpArgs<OP::LayoutMergeArgs>(Item.At);
+			FOperation::LayoutMergeArgs Args = Program.GetOpArgs<FOperation::LayoutMergeArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -6530,14 +6711,15 @@ namespace UE::Mutable::Private
 
             case 1:
             {
-                TSharedPtr<const FLayout> pA = LoadLayout( FCacheAddress(Args.Base,Item) );
-                TSharedPtr<const FLayout> pB = LoadLayout( FCacheAddress(Args.Added,Item) );
+				MUTABLE_CPUPROFILER_SCOPE(RunCode_Layout_LA_MERGE)
+                TManagedPtr<const FLayout> pA = LoadLayout( FCacheAddress(Args.Base,Item) );
+                TManagedPtr<const FLayout> pB = LoadLayout( FCacheAddress(Args.Added,Item) );
 
-                TSharedPtr<const FLayout> Result;
+                TManagedPtr<const FLayout> Result;
 
                 if (pA && pB)
                 {
-					Result = LayoutMerge(pA.Get(),pB.Get());
+					Result = LayoutMerge(pA.Get(), pB.Get());
                 }
                 else if (pA)
                 {
@@ -6548,7 +6730,8 @@ namespace UE::Mutable::Private
                     Result = pB->Clone();
                 }
 
-                StoreLayout( Item, Result );
+				StoreLayout(Item, Result);
+
                 break;
             }
 
@@ -6561,7 +6744,7 @@ namespace UE::Mutable::Private
 
         case EOpType::LA_PACK:
         {
-			OP::LayoutPackArgs Args = Program.GetOpArgs<OP::LayoutPackArgs>(Item.At);
+			FOperation::LayoutPackArgs Args = Program.GetOpArgs<FOperation::LayoutPackArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
@@ -6571,9 +6754,10 @@ namespace UE::Mutable::Private
 
             case 1:
             {
-                TSharedPtr<const FLayout> Source = LoadLayout( FCacheAddress(Args.Source,Item) );
+				MUTABLE_CPUPROFILER_SCOPE(RunCode_Layout_LA_PACK)
+                TManagedPtr<const FLayout> Source = LoadLayout( FCacheAddress(Args.Source,Item) );
 
-				TSharedPtr<FLayout> Result;
+				TManagedPtr<FLayout> Result;
 
 				if (Source)
 				{
@@ -6581,7 +6765,6 @@ namespace UE::Mutable::Private
 
 					LayoutPack3(Result.Get(), Source.Get() );
 				}
-
                 StoreLayout( Item, Result );
                 break;
             }
@@ -6595,7 +6778,8 @@ namespace UE::Mutable::Private
 
 		case EOpType::LA_FROMMESH:
 		{
-			OP::LayoutFromMeshArgs Args = Program.GetOpArgs<OP::LayoutFromMeshArgs>(Item.At);
+
+			FOperation::LayoutFromMeshArgs Args = Program.GetOpArgs<FOperation::LayoutFromMeshArgs>(Item.At);
 
 			constexpr uint8 MeshContentFilter = (uint8)(EMeshContentFlags::AllFlags);
 			switch (Item.Stage)
@@ -6607,13 +6791,19 @@ namespace UE::Mutable::Private
 
 			case 1:
 			{
-				TSharedPtr<const FMesh> Mesh = LoadMesh(
+				MUTABLE_CPUPROFILER_SCOPE(RunCode_Layout_LA_FROMMESH)
+
+				TManagedPtr<const FMesh> Mesh = LoadMesh(
 						FScheduledOp::FromOpAndOptions(Args.Mesh, Item, MeshContentFilter));
 
-				TSharedPtr<const FLayout> Result = LayoutFromMesh_RemoveBlocks(Mesh.Get(), Args.LayoutIndex);
-
-				Release(Mesh);
+				TManagedPtr<const FLayout> Result = LayoutFromMesh_RemoveBlocks(Mesh.Get(), Args.LayoutIndex);
 				StoreLayout(Item, Result);
+
+				if (Result)
+				{
+					GetMemory().MarkAddressToKeep(Item);
+				}
+
 				break;
 			}
 
@@ -6626,7 +6816,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::LA_REMOVEBLOCKS:
 		{
-			OP::LayoutRemoveBlocksArgs Args = Program.GetOpArgs<OP::LayoutRemoveBlocksArgs>(Item.At);
+			FOperation::LayoutRemoveBlocksArgs Args = Program.GetOpArgs<FOperation::LayoutRemoveBlocksArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -6637,10 +6827,11 @@ namespace UE::Mutable::Private
 
 			case 1:
 			{
-				TSharedPtr<const FLayout> Source = LoadLayout(FCacheAddress(Args.Source, Item));
-				TSharedPtr<const FLayout> ReferenceLayout = LoadLayout(FCacheAddress(Args.ReferenceLayout, Item));
+				MUTABLE_CPUPROFILER_SCOPE(RunCode_Layout_LA_REMOVEBLOCKS)
+				TManagedPtr<const FLayout> Source = LoadLayout(FCacheAddress(Args.Source, Item));
+				TManagedPtr<const FLayout> ReferenceLayout = LoadLayout(FCacheAddress(Args.ReferenceLayout, Item));
 
-				TSharedPtr<const FLayout> Result;
+				TManagedPtr<const FLayout> Result;
 
 				if (Source && ReferenceLayout)
 				{
@@ -6671,20 +6862,18 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode( const FScheduledOp& Item, const FParameters* pParams, const TSharedPtr<const FModel>& InModel, uint32 LodMask)
+    void CodeRunner::RunCode(const FScheduledOp& Item)
     {
-		//UE_LOG( LogMutableCore, Log, TEXT("Running :%5d , %d "), Item.At, Item.Stage );
-		check( Item.Type == FScheduledOp::EType::Full );
-		
-		const FProgram& Program = InModel->GetPrivate()->Program;
+		//UE_LOGF( LogMutableCore, Log, "Running :%5d , %d ", Item.At, Item.Stage );
+		check(Item.Type == static_cast<uint16>(FScheduledOp::EType::Full));
 
 		EOpType type = Program.GetOpType(Item.At);
-		//UE_LOG(LogMutableCore, Log, TEXT("Running :%5d , %d, of type %d "), Item.At, Item.Stage, type);
+		//UE_LOGF(LogMutableCore, Log, "Running :%5d , %d, of type %d ", Item.At, Item.Stage, type);
 
 		// Very spammy, for debugging purposes.
 		//if (System)
 		//{
-		//	System->WorkingMemoryManager.LogWorkingMemory( this );
+		//	System.WorkingMemoryManager.LogWorkingMemory( this );
 		//}
 
 		switch ( type )
@@ -6701,14 +6890,15 @@ namespace UE::Mutable::Private
         case EOpType::IN_CONDITIONAL:
 		case EOpType::ED_CONDITIONAL:
 		case EOpType::MI_CONDITIONAL:
-            RunCode_Conditional(Item, InModel.Get());
+		case EOpType::SK_CONDITIONAL:
+		case EOpType::LD_CONDITIONAL:
+		case EOpType::IS_CONDITIONAL:
+            RunCode_Conditional(Item);
             break;
 
-        case EOpType::ME_CONSTANT:
-		case EOpType::IM_CONSTANT:
 		case EOpType::ED_CONSTANT:
 		case EOpType::MI_CONSTANT:
-            RunCode_ConstantResource(Item, InModel.Get());
+            RunCode_ConstantResource(Item);
             break;
 
         case EOpType::NU_SWITCH:
@@ -6720,68 +6910,1347 @@ namespace UE::Mutable::Private
         case EOpType::IN_SWITCH:
 		case EOpType::ED_SWITCH:
 		case EOpType::MI_SWITCH:
-            RunCode_Switch(Item, InModel.Get());
+		case EOpType::IS_SWITCH:
+		case EOpType::SK_SWITCH:
+		case EOpType::LD_SWITCH:
+            RunCode_Switch(Item);
             break;
 
-        case EOpType::IN_ADDMESH:
-        case EOpType::IN_ADDIMAGE:
-        case EOpType::IN_ADDMATERIAL:
         case EOpType::IN_ADDOVERLAYMATERIAL:
-            RunCode_InstanceAddResource(Item, InModel, pParams);
+        case EOpType::IN_ADDOVERRIDEMATERIAL:
+    	case EOpType::IN_ADDSKELETALMESH:
+            RunCode_InstanceAddResource(Item);
             break;
 
+		case EOpType::SC_EXTERNAL:
+		case EOpType::CO_EXTERNAL:
+		case EOpType::IM_EXTERNAL:
+		case EOpType::ME_EXTERNAL:
+		case EOpType::MI_EXTERNAL:
+		case EOpType::IS_EXTERNAL:
+			{
+				const uint8* Data = Program.GetOpArgsPointer(Item.At);
+
+				FOperation::ExternalArgs Args = Program.GetOpArgs<FOperation::ExternalArgs>(Item.At);
+				Data += sizeof(FOperation::ExternalArgs);
+				
+				const FInstancedStruct& OperationInstancedStruct = Program.ExternalOperationProvider->Get(Item.At);
+				if (!OperationInstancedStruct.IsValid()) // Plugin not loaded
+				{
+					GetLogger().LogError(TEXT("Trying to evaluate an External Operation which has not been loaded."));
+					GetMemory().SetAborted(FCacheAddress(Item));
+
+					break;
+				}
+					
+				const FExternalOperation* Operation = OperationInstancedStruct.GetPtr<FExternalOperation>();
+
+				const TArray<TPair<FText, const UScriptStruct*>>& Inputs = Operation->GetInputs();
+				if (Inputs.Num() != Args.NumOperants)
+				{
+					GetLogger().LogError(TEXT("External Operation inputs do not match compiled data: %s"), *OperationInstancedStruct.GetScriptStruct()->GetName());
+					GetMemory().SetAborted(FCacheAddress(Item));
+
+					return;
+				}
+				
+				switch (Item.Stage)
+				{
+				case 0:
+					{
+						TArray<FScheduledOp, TInlineAllocator<8>> Dependencies;
+
+						for (int32 Index = 0; Index < Args.NumOperants; ++Index)
+						{
+							FOperation::ADDRESS OperantAt;
+							FMemory::Memcpy(&OperantAt, Data, sizeof(FOperation::ADDRESS));
+							Data += sizeof(FOperation::ADDRESS);
+
+							Dependencies.Add(FScheduledOp(OperantAt, Item));
+						}
+
+						AddOp(FScheduledOp(Item.At, Item, 1), Dependencies);
+						
+						break;
+					}
+
+				case 1:
+					{
+						FContext Context;
+						
+						// Inputs
+						for (int32 Index = 0; Index < Args.NumOperants; ++Index)
+						{
+							FOperation::ADDRESS OperantAt;
+							FMemory::Memcpy(&OperantAt, Data, sizeof(FOperation::ADDRESS));
+							Data += sizeof(FOperation::ADDRESS);
+
+							const TPair<FText, const UScriptStruct*>& Input = Inputs[Index];
+
+							const EOpType InputOpType = Program.GetOpType(OperantAt);
+							const EDataType InputDataType = GetOpDataType(InputOpType);
+							switch (InputDataType)
+							{
+							case EDataType::Color:
+								{
+									const FVector4f Vector = LoadColor(FCacheAddress(OperantAt, Item));
+									
+									FValue Value;
+									Value.Ptr = MakeManaged<FInstancedStruct>();
+									Value.Ptr->InitializeAs<FVectorAdapter>().Value = Vector;
+
+									Context.Inputs.Add(Input.Key.ToString(), MoveTemp(Value));
+									break;
+								}
+								
+							case EDataType::Image:
+								{
+									const TManagedPtr<const FImage> Image = LoadImage(FCacheAddress(OperantAt, Item));
+									
+									FValue Value;
+									Value.Ptr = MakeManaged<FInstancedStruct>();
+									Value.Ptr->InitializeAs<FTextureAdapter>().Image = ConstCastManagedPtr<FImage>(Image);
+									
+									Context.Inputs.Add(Input.Key.ToString(), MoveTemp(Value));
+									break;
+								}
+
+							case EDataType::Mesh:
+								{
+									const TManagedPtr<const FMesh> Mesh = LoadMesh(FCacheAddress(OperantAt, Item));
+
+									FValue Value;
+									Value.Ptr = MakeManaged<FInstancedStruct>();
+									Value.Ptr->InitializeAs<FMeshAdapter>().Mesh = ConstCastManagedPtr<FMesh>(Mesh);
+
+									Context.Inputs.Add(Input.Key.ToString(), MoveTemp(Value));
+									break;
+								}
+								
+							case EDataType::Material:
+								{
+									const TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(OperantAt, Item));
+
+									FValue Value;
+									Value.Ptr = MakeManaged<FInstancedStruct>();
+									Value.Ptr->InitializeAs<FMaterialAdapter>().Material = ConstCastManagedPtr<FMaterial>(Material);
+
+									Context.Inputs.Add(Input.Key.ToString(), MoveTemp(Value));
+									break;
+								}
+								
+							case EDataType::InstancedStruct:
+								{
+									const TManagedPtr<const FInstancedStruct> InstancedStruct = LoadInstancedStruct(FCacheAddress(OperantAt, Item));
+									
+									FValue Value;
+									Value.Ptr = MakeManaged<FInstancedStruct>();
+									Value.Ptr = ConstCastManagedPtr<FInstancedStruct>(InstancedStruct);
+									
+									Context.Inputs.Add(Input.Key.ToString(), MoveTemp(Value));
+									break;
+								}
+									
+							case EDataType::Scalar:
+								{
+									const float Float = LoadScalar(FCacheAddress(OperantAt, Item));
+
+									FValue Value;
+									Value.Ptr = MakeManaged<FInstancedStruct>();
+									Value.Ptr->InitializeAs<FFloatAdapter>().Value = Float;
+
+									Context.Inputs.Add(Input.Key.ToString(), MoveTemp(Value));
+									break;
+								}
+									
+							default: 
+								unimplemented();
+							}
+						}
+
+						// Evaluate
+						Operation->Evaluate(Context);
+
+						if (!Context.Output.Ptr)
+						{
+							GetLogger().LogError(TEXT("External Operation output not set: %s"), *OperationInstancedStruct.GetScriptStruct()->GetName());
+							GetMemory().SetAborted(FCacheAddress(Item));
+							return;
+						}
+						
+						// Store output
+						const EDataType OuputDataType = GetOpDataType(type);
+						switch (OuputDataType)
+						{
+						case EDataType::Color:
+							StoreColor(FCacheAddress(Item.At, Item), Context.Output.Get<FVectorAdapter>().Value);
+							break;
+							
+						case EDataType::Image:
+							StoreImage(FCacheAddress(Item.At, Item), Context.Output.Get<FTextureAdapter>().Image);
+							break;
+							
+						case EDataType::Mesh:
+							StoreMesh(FCacheAddress(Item.At, Item), Context.Output.Get<FMeshAdapter>().Mesh);
+							break;
+							
+						case EDataType::Material:
+						{
+							const TManagedPtr<FMaterial> OutputMaterial = Context.Output.Get<FMaterialAdapter>().Material;
+							StoreMaterial(FCacheAddress(Item.At, Item), OutputMaterial ? OutputMaterial :  MakeManaged<FMaterial>());
+							break;
+						}
+						
+						case EDataType::InstancedStruct:
+							StoreInstancedStruct(FCacheAddress(Item.At, Item), Context.Output.Ptr);
+							break;
+									
+						case EDataType::Scalar:
+							StoreScalar(FCacheAddress(Item.At, Item), Context.Output.Get<FFloatAdapter>().Value);
+							break;
+									
+						default: 
+							unimplemented();
+						}
+
+						break;
+					}
+
+				default:
+					unimplemented();
+				}
+
+				break;	
+			}
+
+		case EOpType::IS_PARAMETER:
+			{
+				FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
+				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
+				TManagedPtr<const FInstancedStruct> Result = Parameters.GetInstancedStructValue(Args.variable, Index.Get());
+				StoreInstancedStruct(Item, Result);
+
+				break;
+			}
+
+		case EOpType::SK_PARAMETER:
+			{
+				FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
+				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
+				USkeletalMesh* SkeletalMesh = Parameters.GetSkeletalMeshValue(Args.variable, Index.Get());
+
+				TManagedPtr<FSkeletalMesh> Result = MakeManaged<FSkeletalMesh>();
+				Result->PassthroughObject = TPassthroughObjectPtr<USkeletalMesh>(SkeletalMesh);
+        		
+				StoreSkeletalMesh(Item, Result);
+				break;
+			}
+
+		case EOpType::SK_MERGE:
+		{
+			FOperation::FSkeletalMeshMergeArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshMergeArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					FScheduledOp(Args.BaseMesh, Item),
+					FScheduledOp(Args.AddedMesh, Item));
+				break;
+			}
+			case 1:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(SK_MERGE_1);
+
+				TManagedPtr<const FSkeletalMesh> BaseMesh = LoadSkeletalMesh(FCacheAddress(Args.BaseMesh, Item));
+				TManagedPtr<const FSkeletalMesh> AddedMesh = LoadSkeletalMesh(FCacheAddress(Args.AddedMesh, Item));
+
+				if (BaseMesh && AddedMesh)
+				{
+					TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(BaseMesh));
+					TManagedPtr<FSkeletalMesh> Added = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(AddedMesh));
+
+					SkeletalMeshMerge(*Result.Get(), *Added.Get());
+
+					StoreSkeletalMesh(Item, Result);
+				}
+				else
+				{
+					StoreSkeletalMesh(Item, BaseMesh ? BaseMesh : AddedMesh);
+				}
+
+				break;
+			}
+			default:
+				check(false);
+			}
+
+			break;
+		}
+		case EOpType::LD_NEW:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(LD_NEW);
+        		
+				FOperation::FLODNewArgs Args = Program.GetOpArgs<FOperation::FLODNewArgs>(Item.At);
+
+				const TArray<FOperation::ADDRESS>& MeshAddresses = Program.ConstantUInt32Lists[Args.Meshes];
+        		
+				switch (Item.Stage)
+				{
+				case 0:
+					{
+						TArray<FScheduledOp> Deps;
+						for (FOperation::ADDRESS MeshAddress : MeshAddresses)
+						{
+							Deps.Emplace(MeshAddress, Item);
+						}
+
+						AddOp(FScheduledOp( Item.At, Item, 1), Deps);
+						break;
+					}
+
+				case 1:
+					{
+						TManagedPtr<FLOD> Result = MakeManaged<FLOD>();
+            		
+						for (FOperation::ADDRESS MeshAddress : MeshAddresses)
+						{
+							TManagedPtr<const FMesh> Mesh = LoadMesh(FCacheAddress(MeshAddress, Item));
+							Result->Meshes.Add(Mesh);
+						}
+            		
+						StoreLOD(Item, Result);
+						break;
+					}
+
+				default:
+					check(false);
+				}
+
+				break;
+			}
+			
+		case EOpType::SK_NEW:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(SK_NEW);
+        		
+				FOperation::FSkeletalMeshNewArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshNewArgs>(Item.At);
+				
+				const TArray<FOperation::ADDRESS>& MaterialSlotMaterials = Program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
+				const TArray<FOperation::CONSTANT_NAME>& MaterialSlotNames = Program.ConstantUInt32Lists[Args.MaterialSlotNames];
+				const TArray<uint32>& MaterialSlotIds = Program.ConstantUInt32Lists[Args.MaterialSlotIds];
+				const TArray<FOperation::ADDRESS>& LODs = Program.ConstantUInt32Lists[Args.LODs];
+				
+				const bool bForceGeometryGeneration = CVarForceGeometryOnFirstGeneration.GetValueOnAnyThread();
+				
+				bool bInitialGeneration;
+				uint8 ItemLODIndex;
+				uint8 ItemFirstLODResident;
+				uint8 ItemFirstLODAvailable;
+				uint8 ItemNumLODs;
+				SkeletalMeshOptionsUnpack(Item.ExecutionOptions, bInitialGeneration, ItemLODIndex, ItemFirstLODResident, ItemFirstLODAvailable, ItemNumLODs);
+
+				const uint8 NumLODs = FMath::Min(ItemNumLODs, static_cast<uint8>(LODs.Num()));
+				const uint8 FirstLODAvailable = ItemFirstLODAvailable;
+				const uint8 FirstLODResident = ItemFirstLODResident;
+				
+				switch (Item.Stage)
+				{
+				case 0:
+					{
+						TArray<FScheduledOp> Deps;
+
+						if (bInitialGeneration)
+						{
+							for (uint8 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
+							{
+								EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags; 
+								if (!bForceGeometryGeneration)
+								{
+									if (LODIndex < FirstLODResident) // If resident
+									{
+										EnumRemoveFlags(MeshContentFilter, EMeshContentFlags::GeometryData);
+									}
+								}
+								
+								FScheduledOp LODOp(LODs[LODIndex], Item);
+								LODOp.ExecutionOptions = static_cast<uint8>(MeshContentFilter);
+								
+								Deps.Add(LODOp);
+							}
+
+						}
+						else
+						{
+							FScheduledOp LODOp(LODs[ItemLODIndex], Item);
+							LODOp.ExecutionOptions = static_cast<uint8>(EMeshContentFlags::AllFlags);
+							
+							Deps.Add(LODOp);
+						}
+						
+						AddOp(FScheduledOp(Item.At, Item, 1), Deps);
+						break;
+					}
+
+				case 1:
+					{
+						TManagedPtr<FSkeletalMesh> Result = MakeManaged<FSkeletalMesh>();
+						Result->LODs.SetNum(NumLODs);
+							
+						if (bInitialGeneration)
+						{
+							for (int32 MaterialIndex = 0; MaterialIndex < MaterialSlotMaterials.Num(); ++MaterialIndex)
+							{
+								const FOperation::ADDRESS MaterialAddress = MaterialSlotMaterials[MaterialIndex];
+							
+								TVariant<FOperation::ADDRESS, TManagedPtr<const FMaterial>> LazyMaterial;
+								LazyMaterial.Set<FOperation::ADDRESS>(MaterialAddress);
+							
+								Result->MaterialSlotMaterials.Add(LazyMaterial);
+							
+								const FOperation::CONSTANT_NAME MaterialNameIndex = MaterialSlotNames[MaterialIndex];
+								const FName& Name = Program.ConstantNames[MaterialNameIndex];
+								Result->MaterialSlotNames.Add(Name);
+							
+								const uint32 Id = MaterialSlotIds[MaterialIndex];
+								Result->MaterialSlotIds.Add(Id);
+							}
+							
+							for (uint8 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
+							{
+								const FOperation::ADDRESS LODAddress = LODs[LODIndex];
+
+								EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags; 
+								if (!bForceGeometryGeneration)
+								{
+									if (LODIndex < FirstLODResident) // If resident
+									{
+										EnumRemoveFlags(MeshContentFilter, EMeshContentFlags::GeometryData);
+									}
+								}
+								
+								TManagedPtr<const FLOD> SkeletalMeshLOD = LoadLOD(FCacheAddress(LODAddress, Item.ExecutionIndex, static_cast<uint8>(MeshContentFilter)));
+								Result->LODs[LODIndex] = SkeletalMeshLOD;
+							}
+						}
+						else
+						{
+							const FOperation::ADDRESS LODAddress = LODs[ItemLODIndex];
+
+							TManagedPtr<const FLOD> SkeletalMeshLOD = LoadLOD(FCacheAddress(LODAddress, Item.ExecutionIndex, static_cast<uint8>(EMeshContentFlags::AllFlags)));
+							Result->LODs[ItemLODIndex] = SkeletalMeshLOD;
+						}
+
+						StoreSkeletalMesh(Item, Result);
+						break;
+					}
+
+				default:
+					check(false);
+				}
+
+				break;
+			}
+			
+		case EOpType::SKO_CONVERT:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT);
+        		
+				FOperation::FSkeletalMeshObjectConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshObjectConvertArgs>(Item.At);
+
+				bool bInitialGeneration;
+				bool bStreamMeshLODs;
+				uint8 LODIndex;
+				SkeletalMeshObjectOptionsUnpack(Item.ExecutionOptions, bInitialGeneration, bStreamMeshLODs, LODIndex);
+				
+				int8 FirstLODAvailable = FMath::Clamp(Args.FirstLODAvailable + MutableMeshesLODBias, Args.FirstLODAvailable, Args.NumLODs - 1);
+				
+				int32 FirstLODResident = bStreamMeshLODs ? Args.FirstLODResident : FirstLODAvailable;
+				FirstLODResident = FMath::Max(FirstLODResident, FirstLODAvailable);
+				
+				const uint16 Options = SkeletalMeshOptionsPack(bInitialGeneration, LODIndex, FirstLODResident, FirstLODAvailable, Args.NumLODs);
+				
+				switch (Item.Stage)
+				{
+				case 0:
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
+					break;
+				}
+
+				case 1:
+				{
+					TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
+					
+
+					auto MergeLODMeshes = [this, bInitialGeneration](FLOD& LOD)
+						{
+							if (CVarUseMergeLODMeshesForConversion.GetValueOnAnyThread())
+							{
+
+								int32 FinalMeshSize = 0;
+								for (const TManagedPtr<const FMesh>& Mesh : LOD.Meshes)
+								{
+									if (Mesh)
+									{
+										FinalMeshSize += Mesh->GetDataSize();
+									}
+								}
+
+								TManagedPtr<FMesh> Result = CreateMesh(FinalMeshSize);
+
+								MergeLODMeshesForConversion(Result.Get(), LOD.Meshes, bInitialGeneration);
+
+								LOD.Meshes.SetNum(1);
+								LOD.Meshes[0] = Result;
+							}
+							else
+							{
+								TManagedPtr<const FMesh> LastMesh;
+								for (TManagedPtr<const FMesh>& Mesh : LOD.Meshes)
+								{
+									if (Mesh && Mesh->GetVertexCount() > 0)
+									{
+										if (LastMesh)
+										{
+											TManagedPtr<FMesh> Result = CreateMesh(LastMesh->GetDataSize() + Mesh->GetDataSize());
+
+											MeshMerge(Result.Get(), LastMesh, Mesh, false);
+
+											LastMesh = Result;
+										}
+										else
+										{
+											LastMesh = Mesh;
+										}
+									}
+
+									Mesh.Reset();
+								}
+
+								LOD.Meshes.SetNum(1);
+								LOD.Meshes[0] = LastMesh;
+							}
+						};
+
+
+					if (bInitialGeneration)
+					{
+						[&]()
+						{
+							if (!SkeletalMesh)
+							{
+								StoreSkeletalMesh(Item, nullptr); 
+								return;
+							}	
+								
+							bool bValid = true;
+					
+							const FName& Name = Program.ConstantNames[Args.Name];
+							
+#if DO_CHECK			
+							for (int32 LocalLODIndex = 0; LocalLODIndex < FirstLODAvailable; ++LocalLODIndex)
+							{
+								if (!SkeletalMesh->LODs.IsValidIndex(LocalLODIndex))
+								{
+									check(false);
+									bValid = false;
+									break;
+								}
+							
+								if (SkeletalMesh->LODs[LocalLODIndex])
+								{
+									check(false);
+									bValid = false;
+									break;
+								}
+							}
+#endif	
+								
+							for (int32 LocalLODIndex = FirstLODAvailable; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)
+							{
+								if (!SkeletalMesh->LODs.IsValidIndex(LocalLODIndex))
+								{
+									GetLogger().LogError(TEXT("Skeletal Mesh %s does not contain LOD %i."), *Name.ToString(), LocalLODIndex);
+									bValid = false;
+									break;
+								}
+								
+								if (!SkeletalMesh->LODs[LocalLODIndex] || SkeletalMesh->LODs[LocalLODIndex]->Meshes.IsEmpty())
+								{
+									GetLogger().LogError(TEXT("Skeletal Mesh %s LOD %i does not contain data."), *Name.ToString(), LocalLODIndex);
+									bValid = false;
+									break;
+								}
+							}
+								
+							if (bValid)
+							{
+								TManagedPtr<FSkeletalMesh> NewSkeletalMesh = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
+							
+								NewSkeletalMesh->FirstLODAvailable = FirstLODAvailable;
+								NewSkeletalMesh->FirstLODResident = FirstLODResident;
+
+								{
+									NewSkeletalMesh->MinLODs.Default = Args.MinLODsDefault;
+
+#if WITH_EDITORONLY_DATA
+									const TArray<uint32>& Keys = Program.ConstantUInt32Lists[Args.MinLODsKeys];
+									const TArray<int32>& Values = Program.ConstantInt32Lists[Args.MinLODsValues];
+								
+									NewSkeletalMesh->MinLODs.PerPlatform.Reserve(Keys.Num());
+									for (int32 Index = 0; Index < Keys.Num(); ++Index)
+									{
+										NewSkeletalMesh->MinLODs.PerPlatform.Add(Program.ConstantNames[Keys[Index]], Values[Index]);
+									}
+#endif
+								}
+								
+								{
+									NewSkeletalMesh->MinQualityLevelLODs.Default = Args.MinQualityLevelLODsDefault;
+
+									const TArray<int32>& Keys = Program.ConstantInt32Lists[Args.MinQualityLevelLODsKeys];
+									const TArray<int32>& Values = Program.ConstantInt32Lists[Args.MinQualityLevelLODsValues];
+								
+									NewSkeletalMesh->MinQualityLevelLODs.PerQuality.Reserve(Keys.Num());
+									for (int32 Index = 0; Index < Keys.Num(); ++Index)
+									{
+										NewSkeletalMesh->MinQualityLevelLODs.PerQuality.Add(Keys[Index], Values[Index]);
+									}
+								}
+								
+								NewSkeletalMesh->ScreenSize = Program.ConstantFloatLists[Args.ScreenSize];
+								NewSkeletalMesh->LODHysteresis = Program.ConstantFloatLists[Args.LODHysteresis];
+								NewSkeletalMesh->bSupportUniformlyDistributedSampling = Program.ConstantBoolLists[Args.bSupportUniformlyDistributedSampling];
+								NewSkeletalMesh->bAllowCPUAccess = Program.ConstantBoolLists[Args.bAllowCPUAccess];
+								NewSkeletalMesh->Name = Program.ConstantNames[Args.Name];
+								
+								MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT_MeshMerge);
+
+								for (int32 LocalLODIndex = FirstLODAvailable; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)
+								{
+									if (!NewSkeletalMesh->LODs[LocalLODIndex] || NewSkeletalMesh->LODs[LocalLODIndex]->Meshes.Num() <= 1)
+									{
+										continue;
+									}
+
+									TManagedPtr<FLOD> LOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(NewSkeletalMesh->LODs[LocalLODIndex]));
+
+									MergeLODMeshes(*LOD.Get());
+
+									NewSkeletalMesh->LODs[LocalLODIndex] = LOD;
+								}
+
+								StoreSkeletalMesh(Item, NewSkeletalMesh); // TODO SKMPIN This should be StoreSkeletalMeshObject and store a TPassthroughObject<USkeletalMesh>(new USkeletalMesh)
+							}
+							else
+							{
+								StoreSkeletalMesh(Item, nullptr); 
+							}
+						}();
+					}
+					else
+					{
+						if (SkeletalMesh && SkeletalMesh->LODs.IsValidIndex(LODIndex))
+						{ 
+							TManagedPtr<FSkeletalMesh> NewSkeletalMesh = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
+
+							if (NewSkeletalMesh->LODs[LODIndex] && NewSkeletalMesh->LODs[LODIndex]->Meshes.Num() > 1)
+							{
+								TManagedPtr<FLOD> LOD = Private::CloneOrTakeOver<FLOD>(MoveTemp(NewSkeletalMesh->LODs[LODIndex]));
+								
+								MergeLODMeshes(*LOD.Get());
+
+								NewSkeletalMesh->LODs[LODIndex] = LOD;
+							}
+
+							StoreSkeletalMesh(Item, NewSkeletalMesh);
+						}
+						else
+						{
+							StoreSkeletalMesh(Item, SkeletalMesh);
+						}
+					}
+					
+					break;
+				}
+
+				default:
+					unimplemented();
+				}
+
+				break;
+			}
+
+		case EOpType::SK_CONVERT:
+        {
+        	FOperation::FSkeletalMeshConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshConvertArgs>(Item.At);
+        	switch (Item.Stage)
+        	{
+        	case 0:
+        		AddOp(FScheduledOp(Item.At, Item, 1), 
+						FScheduledOp(Args.SkeletalMeshObject, Item));
+        		break;
+
+        	case 1:
+        	{
+        		// This has been moved to a task. It should have been intercepted in IssueOp.
+        		check(false);
+        	}
+
+        	default:
+        		check(false);
+        	}
+
+	        break;
+        }
+
+		case EOpType::SK_MORPH:
+		{
+			FOperation::FSkeletalMeshMorphArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshMorphArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Base, Item),
+						FScheduledOp::FromOpAndOptions(Args.Factor, Item, 0));
+				break;
+			}
+			case 1:
+			{
+				float Factor = LoadScalar(FScheduledOp::FromOpAndOptions(Args.Factor, Item, 0));
+				
+				TManagedPtr<const FSkeletalMesh> Base = LoadSkeletalMesh(FScheduledOp(Args.Base, Item));
+
+				if (FMath::IsNearlyZero(Factor))
+				{
+					StoreSkeletalMesh(Item, Base);
+				}
+				else
+				{
+					MUTABLE_CPUPROFILER_SCOPE(CodeRunner::SK_MORPH)
+
+					TManagedPtr<FSkeletalMesh> Result;
+	
+					if (Base && Program.ConstantStrings.IsValidIndex(Args.MorphName))
+					{
+						int32 NumMeshesMorphed = 0;
+
+						FName MorphName(Program.ConstantStrings[Args.MorphName]);
+
+						Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Base));
+
+						for (TManagedPtr<const FLOD>& LOD : Result->LODs)
+						{
+							if (!LOD)
+							{
+								continue;
+							}
+
+							TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(LOD));
+							for (TManagedPtr<const FMesh>& Mesh : MutableLOD->Meshes)
+							{
+								if (!Mesh)
+								{
+									continue;
+								}
+
+								if (Mesh->Morph.Names.Contains(MorphName))
+								{
+									TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(Mesh));
+									MeshMorph(MutableMesh.Get(), MorphName, Factor);
+									Mesh = MutableMesh;
+
+									++NumMeshesMorphed;
+								}
+							}
+
+							LOD = MutableLOD;
+						}
+
+						if (NumMeshesMorphed == 0)
+						{
+							GetLogger().LogInfo(TEXT("Morph: SkeletalMesh - SkeletalMesh does not contain morph named [%s]."), *MorphName.ToString());
+						}
+					}
+
+					StoreSkeletalMesh(Item, Result);
+				}
+
+				break;
+			}
+
+			default:
+				check(false);
+			}
+
+			break;
+		}
+
+		case EOpType::SK_RESHAPE:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(CodeRunner::SK_RESHAPE);
+			FOperation::FSkeletalMeshReshapeArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshReshapeArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Base, Item),
+						FScheduledOp(Args.BaseShape, Item),
+						FScheduledOp(Args.TargetShape, Item));
+				break;
+			}
+			case 1:
+			{
+				TManagedPtr<const FSkeletalMesh> Base = LoadSkeletalMesh(FScheduledOp(Args.Base, Item));
+				TManagedPtr<const FSkeletalMesh> BaseShape = LoadSkeletalMesh(FScheduledOp(Args.BaseShape, Item));
+				TManagedPtr<const FSkeletalMesh> TargetShape = LoadSkeletalMesh(FScheduledOp(Args.TargetShape, Item));
+
+				if (!(BaseShape && TargetShape && Base))
+				{
+					StoreSkeletalMesh(Item, Base);
+				}
+				else
+				{
+
+					TArray<FName, TInlineAllocator<64>> BonesToDeform;
+					TArray<FName, TInlineAllocator<64>> PhysicsToDeform;
+					
+					BonesToDeform.Reserve(Args.NumBones);
+					PhysicsToDeform.Reserve(Args.NumPhysics);
+
+					// BonesPtr and PhysicsPtr may not be aligned to 4, read them using Memcpy to avoid possible UB.
+					const uint8* BonesPtr = Program.GetOpArgsPointer(Item.At) + sizeof(Args);
+					const uint8* PhysicsPtr = BonesPtr + Args.NumBones*sizeof(int32);
+
+					for (int32 BoneIndex = 0; BoneIndex < Args.NumBones; ++BoneIndex)
+					{
+						int32 Id;
+						FMemory::Memcpy(&Id, BonesPtr + BoneIndex*sizeof(int32), sizeof(int32)); 
+						BonesToDeform.Add(Program.ConstantNames[Id]);
+					}
+
+					for (int32 PhysIndex = 0; PhysIndex < Args.NumPhysics; ++PhysIndex)
+					{
+						int32 Id;
+						FMemory::Memcpy(&Id, PhysicsPtr + PhysIndex*sizeof(int32), sizeof(int32)); 
+						PhysicsToDeform.Add(Program.ConstantNames[Id]);
+					}
+
+					EMeshBindShapeFlags BindFlags = static_cast<EMeshBindShapeFlags>(Args.Flags);
+					EMeshContentFlags MeshContentFilter = (EMeshContentFlags)Item.ExecutionOptions;
+
+					FMeshBindColorChannelUsages ColorChannelUsages;
+					FMemory::Memcpy(&ColorChannelUsages, &Args.ColorUsage, sizeof(ColorChannelUsages));
+					static_assert(sizeof(ColorChannelUsages) == sizeof(Args.ColorUsage));
+
+					TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Base));
+
+					bool bInitialGeneration;
+					uint8 ItemLODIndex;
+					uint8 ItemFirstLODResident;
+					uint8 ItemFirstLODAvailable;
+					uint8 ItemNumLODs;
+					SkeletalMeshOptionsUnpack(Item.ExecutionOptions, bInitialGeneration, ItemLODIndex, ItemFirstLODResident, ItemFirstLODAvailable, ItemNumLODs);
+				
+					const int32 GeometryLODBegin = bInitialGeneration ? ItemFirstLODResident : ItemLODIndex;
+					const int32 GeometryLODEnd   = bInitialGeneration ? ItemNumLODs : ItemLODIndex + 1;
+
+					for (int32 LODIndex = GeometryLODBegin; LODIndex < GeometryLODEnd; ++LODIndex)
+					{
+						if (!(Result->LODs.IsValidIndex(LODIndex) && Result->LODs[LODIndex]))
+						{
+							continue;
+						}
+
+						if (!(BaseShape->LODs.IsValidIndex(LODIndex) && TargetShape->LODs.IsValidIndex(LODIndex) && BaseShape->LODs[LODIndex] && TargetShape->LODs[LODIndex]))
+						{
+							GetLogger().LogInfo(TEXT("Reshape: SkeletalMesh LOD [%i] - Missing shape mesh."), LODIndex);
+
+							continue;
+						}
+
+						const TArray<TManagedPtr<const FMesh>>& BaseShapeMeshes = BaseShape->LODs[LODIndex]->Meshes;
+						const TArray<TManagedPtr<const FMesh>>& TargetShapeMeshes = TargetShape->LODs[LODIndex]->Meshes;
+
+						const int32 NumMeshes = BaseShapeMeshes.Num();
+
+						if (NumMeshes != TargetShape->LODs[LODIndex]->Meshes.Num())
+						{
+							GetLogger().LogError(TEXT("Reshape: SkeletalMesh LOD [%i] - Base shape and target shape have different topology."), LODIndex);
+
+							continue;
+						}
+
+						TArray<TNotNull<const FMesh*>, TInlineAllocator<32>> FilteredBaseShapeMeshes;
+						TArray<TNotNull<const FMesh*>, TInlineAllocator<32>> FilteredTargetShapeMeshes;
+
+						for (int32 MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
+						{
+							if (BaseShapeMeshes[MeshIndex] && TargetShapeMeshes[MeshIndex])
+							{
+								FilteredBaseShapeMeshes.Add(BaseShapeMeshes[MeshIndex].Get());	
+								FilteredTargetShapeMeshes.Add(TargetShapeMeshes[MeshIndex].Get());	
+							}
+						}
+
+						GeometryUtils::FMeshGeometry BaseShapeGeometry;
+						GeometryUtils::FMeshGeometry TargetShapeGeometry;
+
+						constexpr bool bNeedsNormals = true;
+						GeometryUtils::GetMergedGeometryFromMeshes(FilteredBaseShapeMeshes, bNeedsNormals, BaseShapeGeometry);
+						GeometryUtils::GetMergedGeometryFromMeshes(FilteredTargetShapeMeshes, bNeedsNormals, TargetShapeGeometry);
+
+						const bool bBaseShapeGeoemtryAddaptable = BaseShapeGeometry.Positions.Num() && BaseShapeGeometry.Triangles.Num();
+
+						if (bBaseShapeGeoemtryAddaptable)
+						{
+							GeometryUtils::FMeshAdapter MeshAdapter(BaseShapeGeometry);
+
+							constexpr bool bAutoBuild = false;
+							UE::Geometry::TMeshAABBTree3<GeometryUtils::FMeshAdapter> BaseShapeAABBTree(&MeshAdapter, bAutoBuild);	
+							{
+								MUTABLE_CPUPROFILER_SCOPE(BuildBaseShapeAABBTree);
+								BaseShapeAABBTree.Build();
+							}
+
+							TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(Result->LODs[LODIndex]));
+							for (TManagedPtr<const FMesh>& Mesh : MutableLOD->Meshes)
+							{
+								if (!Mesh)
+								{
+									continue;
+								}
+
+								TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(Mesh));
+
+								bool bOutSuccess = false;
+								MeshBindShapeReshape(MutableMesh.Get(), BaseShapeAABBTree, BonesToDeform, PhysicsToDeform, BindFlags, ColorChannelUsages, bOutSuccess);
+
+								if (bOutSuccess)
+								{
+									MeshApplyShape(MutableMesh.Get(), TargetShapeGeometry, BindFlags, bOutSuccess, GetLogger());
+								}
+
+								Mesh = MutableMesh;
+							}
+
+							Result->LODs[LODIndex] = MutableLOD;
+						}
+						else
+						{
+							GetLogger().LogError(TEXT("Reshape: SkeletalMesh LOD [%i] - Shape mesh not compatible."), LODIndex);
+						}
+
+					}
+
+					StoreSkeletalMesh(Item, Result);
+
+				}
+
+				break;
+			}
+
+			default:
+				check(false);
+			}
+
+			break;
+		}
+
+		case EOpType::SK_MATERIALMODIFY:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SK_MATERIALMODIFY);
+			
+			FOperation::FSkeletalMeshMaterialModifyArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshMaterialModifyArgs>(Item.At);
+	
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.SkeletalMesh, Item));
+				break;
+			}
+
+			case 1:
+			{
+				int32 FoundMaterialSlotIndex = INDEX_NONE;
+
+				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMesh, Item));
+				if (SkeletalMesh)
+				{
+					FName MaterialSlotName = FName(Program.ConstantNames[Args.MaterialSlotName]);
+					
+					FoundMaterialSlotIndex = SkeletalMesh->MaterialSlotNames.IndexOfByPredicate(
+					[MaterialSlotName](const FName& Name)
+					{
+						return MaterialSlotName == Name;
+					});
+
+					if (FoundMaterialSlotIndex == INDEX_NONE)
+					{
+						GetLogger().LogInfo(TEXT("Material Modify: SkeletalMesh - Material slot [%s] not found."), *MaterialSlotName.ToString());
+					}
+
+				}
+
+				if (FoundMaterialSlotIndex != INDEX_NONE)
+				{
+					TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
+					
+					check(Result->MaterialSlotMaterials.IsValidIndex(FoundMaterialSlotIndex));
+					Result->MaterialSlotMaterials[FoundMaterialSlotIndex].Emplace<FOperation::ADDRESS>(Args.NewMaterial); 
+					
+					StoreSkeletalMesh(Item, Result);
+				}
+				else
+				{
+					StoreSkeletalMesh(Item, SkeletalMesh);
+				}
+				
+				break;
+			}
+
+			default:
+				check(false);
+			}
+
+			break;
+
+		}
+
+		case EOpType::SK_CLIPMESHWITHMESH:
+		{	
+			FOperation::FSkeletalMeshClipMeshWithMeshArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshClipMeshWithMeshArgs>(Item.At);
+		
+			switch (Item.Stage)
+			{
+				case 0:
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.Source, Item),
+							FScheduledOp(Args.Clip, Item));
+					break;
+				}
+				case 1:
+				{
+					MUTABLE_CPUPROFILER_SCOPE(SK_CLIPMESHWITHMESH);
+
+					TManagedPtr<const FSkeletalMesh> Source = LoadSkeletalMesh(FScheduledOp(Args.Source, Item));
+					TManagedPtr<const FSkeletalMesh> Clip = LoadSkeletalMesh(FScheduledOp(Args.Clip, Item));
+
+					if (Source && Clip)
+					{
+
+						bool bInitialGeneration;
+						uint8 ItemLODIndex;
+						uint8 ItemFirstLODResident;
+						uint8 ItemFirstLODAvailable;
+						uint8 ItemNumLODs;
+						SkeletalMeshOptionsUnpack(Item.ExecutionOptions, bInitialGeneration, ItemLODIndex, ItemFirstLODResident, ItemFirstLODAvailable, ItemNumLODs);
+					
+						const int32 GeometryLODBegin = bInitialGeneration ? ItemFirstLODResident : ItemLODIndex;
+						const int32 GeometryLODEnd   = bInitialGeneration ? ItemNumLODs : ItemLODIndex + 1;
+
+						TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Source));
+
+						for (int32 LODIndex = GeometryLODBegin; LODIndex < GeometryLODEnd; ++LODIndex)
+						{
+							if (!Result->LODs.IsValidIndex(LODIndex) || !Result->LODs[LODIndex])
+							{
+								continue;
+							}
+
+							if (!(Clip->LODs.IsValidIndex(LODIndex) && Clip->LODs[LODIndex]))
+							{
+								GetLogger().LogInfo(TEXT("Clip Mesh With Mesh: SkeletalMesh LOD [%i] - Missing clip mesh."), LODIndex);
+
+								continue;
+							}
+
+							TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(Result->LODs[LODIndex]));
+
+							TArray<TNotNull<const FMesh*>, TInlineAllocator<32>> FilteredMeshes;
+
+							for (const TManagedPtr<const FMesh>& ClipMesh : Clip->LODs[LODIndex]->Meshes)
+							{
+								if (ClipMesh)
+								{
+									check(!ClipMesh->GetVertexBuffers().IsDescriptor());
+									FilteredMeshes.Add(ClipMesh.Get());
+								}
+							}
+
+							GeometryUtils::FMeshGeometry ClipMeshGeometry;
+
+							constexpr bool bNeedsNormals = false;
+							GeometryUtils::GetMergedGeometryFromMeshes(FilteredMeshes, bNeedsNormals, ClipMeshGeometry);
+							GeometryUtils::FMeshAdapter ClipMeshAdapter(ClipMeshGeometry);
+
+							constexpr bool bAutoBuild = false;
+							UE::Geometry::TMeshAABBTree3 ClipAABBTree(&ClipMeshAdapter, bAutoBuild);
+							{
+								MUTABLE_CPUPROFILER_SCOPE(SK_CLIPMESHWITHMESH::BuildClipTree);
+								
+								ClipAABBTree.Build();
+							}
+
+
+							const int32 NumMeshes = MutableLOD->Meshes.Num();
+							for (int32 MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
+							{
+								if (!MutableLOD->Meshes[MeshIndex]) 
+								{
+									continue;
+								}	
+
+								check(!MutableLOD->Meshes[MeshIndex]->GetVertexBuffers().IsDescriptor());
+
+								TBitArray<> VerticesToCull;
+								MeshClipMeshClassifyVerticesWithAABBTree(
+										VerticesToCull, 
+										TNotNull<const FMesh*>(MutableLOD->Meshes[MeshIndex].Get()), 
+										ClipAABBTree);
+
+								if (VerticesToCull.Find(true) != INDEX_NONE)
+								{
+									TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(MutableLOD->Meshes[MeshIndex]));
+
+									const bool bRemoveIfAllVerticesCulled = Args.FaceCullStrategy == EFaceCullStrategy::AllVerticesCulled;
+									MeshRemoveVerticesWithCullSet(MutableMesh.Get(), VerticesToCull, bRemoveIfAllVerticesCulled);
+
+									MutableLOD->Meshes[MeshIndex] = MutableMesh;
+								}
+							}
+
+							Result->LODs[LODIndex] = MutableLOD;
+						}
+
+						StoreSkeletalMesh(Item, Result);
+					}
+					else
+					{
+						StoreSkeletalMesh(Item, Source);
+					}
+
+					break;
+				}
+				
+				default: 
+					check(false);
+			};
+			break;
+		}
+			
+		case EOpType::SK_TRANSFORM:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SK_TRANSFORM)
+
+			FOperation::FSkeletalMeshTransformArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshTransformArgs>(Item.At);
+
+			switch (Item.Stage)
+			{
+			case 0:
+				{
+					if (Args.Source)
+					{
+						AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.Source, Item));
+					}
+					else
+					{
+						StoreMesh(Item, nullptr);
+					}
+					break;
+				}
+			case 1:
+				{
+					TManagedPtr<const FSkeletalMesh> Source = LoadSkeletalMesh(FCacheAddress(Args.Source,Item));
+
+					TManagedPtr<FSkeletalMesh> Result;
+					
+					if (Source)
+					{
+						Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Source));
+
+						const FMatrix44f& Matrix = Program.ConstantMatrices[Args.Matrix];
+							
+						bool bOutSuccess = false;
+
+						[&]()
+						{
+							for (TManagedPtr<const FLOD>& LOD : Result->LODs)
+							{
+								if (!LOD)
+								{
+									continue;
+								}
+
+								TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(LOD));
+								for (TManagedPtr<const FMesh>& Mesh : MutableLOD->Meshes)
+								{
+									if (!Mesh)
+									{
+										continue;
+									}
+
+									TManagedPtr<FMesh> MeshResult = MakeManaged<FMesh>();
+
+									MeshTransform(MeshResult.Get(), Mesh.Get(), Matrix, bOutSuccess);
+									if (!bOutSuccess)
+									{
+										Result = nullptr;
+										return;
+									}
+						
+									Mesh = MeshResult;
+								}
+
+								LOD = MutableLOD;
+							}	
+						}();
+					}
+
+					StoreSkeletalMesh(Item, Result);
+					break;
+				}
+
+			default:
+				unimplemented();
+			}
+
+			break;
+		}
+
+			
+		case EOpType::SK_TRANSFORMWITHBONE:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SK_TRANSFORMWITHBONE)
+
+			FOperation::FSkeletalMeshTransformWithBoneArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshTransformWithBoneArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+				{
+					if (Args.SourceSkeletalMesh)
+					{
+						AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.SourceSkeletalMesh, Item),
+							FScheduledOp(Args.Matrix, Item));
+					}
+					else
+					{
+						StoreMesh(Item, nullptr);
+					}
+					break;
+				}
+			case 1:
+				{
+					TManagedPtr<const FSkeletalMesh> SourceSkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SourceSkeletalMesh, Item));
+					const FMatrix44f& Transform = LoadMatrix(FCacheAddress(Args.Matrix, Item));
+					FName BoneName = Program.ConstantNames[Args.BoneId];
+
+					if (SourceSkeletalMesh)
+					{
+						TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SourceSkeletalMesh));
+
+						for (TManagedPtr<const FLOD>& LOD : Result->LODs)
+						{
+							if (!LOD)
+							{
+								continue;
+							}
+
+							TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(LOD));
+							for (TManagedPtr<const FMesh>& Mesh : MutableLOD->Meshes)
+							{
+								if (!Mesh)
+								{
+									continue;
+								}
+
+								TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(Mesh));
+
+								MeshTransformWithBoneInline(MutableMesh.Get(), Transform, BoneName, Args.ThresholdFactor);
+								Mesh = MutableMesh;
+							}
+
+							LOD = MutableLOD;
+						}
+							
+						StoreSkeletalMesh(Item, Result);
+					}
+					else
+					{
+						StoreSkeletalMesh(Item, SourceSkeletalMesh);
+					}
+					break;
+				}
+
+			default:
+				unimplemented();
+			}
+			break;
+		}
+			
 		default:
 		{
 			EDataType DataType = GetOpDataType(type);
 			switch (DataType)
 			{
 			case EDataType::Instance:
-				RunCode_Instance(Item, InModel.Get(), LodMask);
+				RunCode_Instance(Item);
 				break;
 
 			case EDataType::Mesh:
-				RunCode_Mesh(Item, InModel.Get());
+				RunCode_Mesh(Item);
+				EnsureBudgetBelow(0);
 				break;
 
 			case EDataType::Image:
-				RunCode_Image(Item, pParams, InModel.Get());
+				RunCode_Image(Item);
+				EnsureBudgetBelow(0);
 				break;
 
 			case EDataType::Layout:
-				RunCode_Layout(Item, InModel.Get());
+				RunCode_Layout(Item);
 				break;
 
 			case EDataType::Bool:
-				RunCode_Bool(Item, pParams, InModel.Get());
+				RunCode_Bool(Item);
 				break;
 
 			case EDataType::Scalar:
-				RunCode_Scalar(Item, pParams, InModel.Get());
+				RunCode_Scalar(Item);
 				break;
 
 			case EDataType::String:
-				RunCode_String(Item, pParams, InModel.Get());
+				RunCode_String(Item);
 				break;
 
 			case EDataType::Int:
-				RunCode_Int(Item, pParams, InModel.Get());
+				RunCode_Int(Item);
 				break;
 
 			case EDataType::Projector:
-				RunCode_Projector(Item, pParams, InModel.Get());
+				RunCode_Projector(Item);
 				break;
 
 			case EDataType::Color:
-				RunCode_Colour(Item, pParams, InModel.Get());
+				RunCode_Color(Item);
 				break;
 
 			case EDataType::Matrix:
-				RunCode_Matrix(Item, pParams, InModel.Get());
+				RunCode_Matrix(Item);
 				break;
 
 			case EDataType::Material:
-				RunCode_Material(Item, pParams, InModel.Get());
+				RunCode_Material(Item);
 				break;
+				
 			default:
 				check(false);
 				break;
@@ -6790,15 +8259,14 @@ namespace UE::Mutable::Private
 		}
 
         }
+
     }
 
 	
-	void CodeRunner::RunCodeImageDesc(const FScheduledOp& Item, const FParameters* pParams)
+	void CodeRunner::RunCodeImageDesc(const FScheduledOp& Item)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc);
-		check(Item.Type == FScheduledOp::EType::ImageDesc);
-
-		const FProgram& Program = Model->GetPrivate()->Program;
+		check(Item.Type == static_cast<uint16>(FScheduledOp::EType::ImageDesc));
 
 		EOpType Type = Program.GetOpType(Item.At);
 		switch (Type)
@@ -6809,10 +8277,10 @@ namespace UE::Mutable::Private
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_CONSTANT);
 
 			check(Item.Stage == 0);
-			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
+			FOperation::ResourceConstantArgs Args = Program.GetOpArgs<FOperation::ResourceConstantArgs>(Item.At);
 			int32 ImageIndex = Args.value;
 
-			FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
+			FExtendedImageDesc Result;
 
 			Result.m_format = Program.ConstantImages[ImageIndex].ImageFormat;
 			Result.m_size[0] = Program.ConstantImages[ImageIndex].ImageSizeX;
@@ -6835,7 +8303,7 @@ namespace UE::Mutable::Private
 					else
 					{
 						uint32 RomId = CurrentIndex.Index;
-						bIsLODAvailable = System->StreamInterface->DoesBlockExist(Model.Get(), RomId);
+						bIsLODAvailable = System.StreamInterface->DoesBlockExist(&Model, RomId);
 					}
 
 					if (bIsLODAvailable)
@@ -6846,24 +8314,38 @@ namespace UE::Mutable::Private
 
 				Result.FirstLODAvailable = LODIndex;
 			}
+
 			ImageDescConstantImages.Add(ImageIndex);
 
-			StoreValidDesc(Item);
+			StoreImageDesc(Item, Result);
 			break;
 		}
 
-		case EOpType::IM_PARAMETER:
+		case EOpType::IM_PARAMETER_CONVERT:
 		{
-			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_PARAMETER);
-			check(Item.Stage == 0);
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_PARAMETER_CONVERT);
 
-			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
-			UTexture* Image = pParams->GetImageValue(Args.variable);
+			FOperation::ImageParameterConvertArgs Args = Program.GetOpArgs<FOperation::ImageParameterConvertArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1), 
+						FScheduledOp(Args.ImageParameter, Item));
+					
+				break;
+			}
 
-			FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-			Result = GetExternalImageDesc(Image);
+			case 1:
+			{
+				StoreImageDesc(Item, LoadImageDesc(FCacheAddress(Args.ImageParameter, Item)));
+				break;
+			}
 
-			StoreValidDesc(Item);
+			default:
+				unimplemented();
+			}
+
 			break;
 		}
 
@@ -6872,26 +8354,35 @@ namespace UE::Mutable::Private
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_REFERENCE);
 			check(Item.Stage == 0);
 
-			OP::ResourceReferenceArgs Args = Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
-			FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-			
-			Result = FExtendedImageDesc{ Args.ImageDesc, 0 };
+			FOperation::ResourceReferenceArgs Args = Program.GetOpArgs<FOperation::ResourceReferenceArgs>(Item.At);	
 
-			StoreValidDesc(Item);
+			StoreImageDesc(Item, FExtendedImageDesc{ Args.ImageDesc, 0 });
+			break;
+		}
+
+		case EOpType::IM_PARAMETER:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_PARAMETER);
+			check(Item.Stage == 0);
+
+			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
+			UTexture* Image = Parameters.GetTextureValue(Args.variable);
+
+			StoreImageDesc(Item, GetExternalImageDesc(Image));
 			break;
 		}
 
 		case EOpType::IM_CONDITIONAL:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_CONDITIONAL);
-			OP::ConditionalArgs Args = Program.GetOpArgs<OP::ConditionalArgs>(Item.At);
+			FOperation::ConditionalArgs Args = Program.GetOpArgs<FOperation::ConditionalArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
 			{
 				// We need to run the full condition result
 				FScheduledOp FullConditionOp(Args.condition, Item);
-				FullConditionOp.Type = FScheduledOp::EType::Full;
+				FullConditionOp.Type = static_cast<uint16>(FScheduledOp::EType::Full);
 
 				AddOp(FScheduledOp(Item.At, Item, 1), FullConditionOp);
 				break;
@@ -6900,7 +8391,7 @@ namespace UE::Mutable::Private
 			case 1:
 			{
 				bool bValue = LoadBool(FCacheAddress(Args.condition, Item.ExecutionIndex, Item.ExecutionOptions));
-				OP::ADDRESS ResultAt = bValue ? Args.yes : Args.no;
+				FOperation::ADDRESS ResultAt = bValue ? Args.yes : Args.no;
 
 				AddOp(FScheduledOp(Item.At, Item, 2, ResultAt), 
 						FScheduledOp(ResultAt, Item, 0));
@@ -6909,10 +8400,7 @@ namespace UE::Mutable::Private
 
 			case 2: 
 			{
-				FExtendedImageDesc& Result =  ImageDescResults.FindOrAdd(Item.At);
-				Result = ImageDescResults.FindChecked(Item.CustomState);
-
-				StoreValidDesc(Item); 
+				StoreImageDesc(Item, LoadImageDesc(FCacheAddress(Item.CustomState, Item))); 
 				break;
 			}
 			default: check(false);
@@ -6925,17 +8413,17 @@ namespace UE::Mutable::Private
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_SWITCH);
 			const uint8* Data = Program.GetOpArgsPointer(Item.At);
 		
-			OP::ADDRESS VarAddress;
-			FMemory::Memcpy(&VarAddress, Data, sizeof(OP::ADDRESS));
-			Data += sizeof(OP::ADDRESS);
+			FOperation::ADDRESS VarAddress;
+			FMemory::Memcpy(&VarAddress, Data, sizeof(FOperation::ADDRESS));
+			Data += sizeof(FOperation::ADDRESS);
 
-			OP::ADDRESS DefAddress;
-			FMemory::Memcpy(&DefAddress, Data, sizeof(OP::ADDRESS));
-			Data += sizeof(OP::ADDRESS);
+			FOperation::ADDRESS DefAddress;
+			FMemory::Memcpy(&DefAddress, Data, sizeof(FOperation::ADDRESS));
+			Data += sizeof(FOperation::ADDRESS);
 
-			OP::FSwitchCaseDescriptor CaseDesc;
-			FMemory::Memcpy(&CaseDesc, Data, sizeof(OP::FSwitchCaseDescriptor));
-			Data += sizeof(OP::FSwitchCaseDescriptor);
+			FOperation::FSwitchCaseDescriptor CaseDesc;
+			FMemory::Memcpy(&CaseDesc, Data, sizeof(FOperation::FSwitchCaseDescriptor));
+			Data += sizeof(FOperation::FSwitchCaseDescriptor);
 
 			switch (Item.Stage)
 			{
@@ -6945,13 +8433,12 @@ namespace UE::Mutable::Private
 				{
 					// We need to run the full condition result
 					FScheduledOp FullVariableOp(VarAddress, Item);
-					FullVariableOp.Type = FScheduledOp::EType::Full;
+					FullVariableOp.Type = static_cast<uint16>(FScheduledOp::EType::Full);
 					AddOp(FScheduledOp(Item.At, Item, 1), FullVariableOp);
 				}
 				else
 				{
-					ImageDescResults.FindOrAdd(Item.At);
-					StoreValidDesc(Item);
+					StoreImageDesc(Item, FExtendedImageDesc{});
 				}
 				break;
 			}
@@ -6961,7 +8448,7 @@ namespace UE::Mutable::Private
 				// Get the variable result
 				int32 Var = LoadInt(FCacheAddress(VarAddress, Item.ExecutionIndex, Item.ExecutionOptions, FScheduledOp::EType::Full));
 
-				OP::ADDRESS ValueAt = DefAddress;
+				FOperation::ADDRESS ValueAt = DefAddress;
 
 				if (!CaseDesc.bUseRanges)
 				{
@@ -6971,9 +8458,9 @@ namespace UE::Mutable::Private
 						FMemory::Memcpy(&Condition, Data, sizeof(int32));
 						Data += sizeof(int32);
 
-						OP::ADDRESS CaseAt;
-						FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
-						Data += sizeof(OP::ADDRESS);
+						FOperation::ADDRESS CaseAt;
+						FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
+						Data += sizeof(FOperation::ADDRESS);
 
 						if (CaseAt && Var == (int32)Condition)
 						{
@@ -6994,9 +8481,9 @@ namespace UE::Mutable::Private
 						FMemory::Memcpy(&RangeSize, Data, sizeof(uint32));
 						Data += sizeof(int32);
 
-						OP::ADDRESS CaseAt;
-						FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
-						Data += sizeof(OP::ADDRESS);
+						FOperation::ADDRESS CaseAt;
+						FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
+						Data += sizeof(FOperation::ADDRESS);
 
 						if (CaseAt && Var >= ConditionStart && Var < int32(ConditionStart + RangeSize))
 						{
@@ -7014,8 +8501,7 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					ImageDescResults.FindOrAdd(Item.At);
-					StoreValidDesc(Item); 
+					StoreImageDesc(Item, FExtendedImageDesc{}); 
 				}
 				break;
 			}
@@ -7024,10 +8510,8 @@ namespace UE::Mutable::Private
 			{
 				check(Item.CustomState);
 
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-				Result = ImageDescResults.FindChecked(Item.CustomState);
+				StoreImageDesc(Item, LoadImageDesc(FCacheAddress(Item.CustomState, Item))); 
 
-				StoreValidDesc(Item); 
 				break;
 			}
 			default: check(false); break;
@@ -7035,10 +8519,10 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_LAYERCOLOUR:
+		case EOpType::IM_LAYERCOLOR:
 		{
-			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_LAYERCOLOUR);
-			OP::ImageLayerColourArgs Args = Program.GetOpArgs<OP::ImageLayerColourArgs>(Item.At);
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_LAYERCOLOR);
+			FOperation::ImageLayerColorArgs Args = Program.GetOpArgs<FOperation::ImageLayerColorArgs>(Item.At);
 
 			switch (Item.Stage)
 			{
@@ -7052,16 +8536,15 @@ namespace UE::Mutable::Private
 			}
 			case 1:
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At); 
-				Result = ImageDescResults.FindChecked(Args.base);
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(Args.base, Item));
 
 				if (Args.mask)
 				{
-					const FExtendedImageDesc& MaskResult = ImageDescResults.FindChecked(Args.mask);
+					FExtendedImageDesc MaskResult = LoadImageDesc(FCacheAddress(Args.mask, Item));
 					Result.FirstLODAvailable = FMath::Max(Result.FirstLODAvailable, MaskResult.FirstLODAvailable);
 				}
 
-				StoreValidDesc(Item); 
+				StoreImageDesc(Item, Result); 
 
 				break;
 			}
@@ -7073,7 +8556,7 @@ namespace UE::Mutable::Private
 		case EOpType::IM_LAYER:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_LAYER);
-			OP::ImageLayerArgs Args = Program.GetOpArgs<OP::ImageLayerArgs>(Item.At);	
+			FOperation::ImageLayerArgs Args = Program.GetOpArgs<FOperation::ImageLayerArgs>(Item.At);	
 			switch (Item.Stage)
 			{
 			case 0:
@@ -7087,22 +8570,21 @@ namespace UE::Mutable::Private
 			}
 			case 1:
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At); 
-				Result = ImageDescResults.FindChecked(Args.base);
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(Args.base, Item));
 
 				if (Args.mask)
 				{
-					const FExtendedImageDesc& MaskResult = ImageDescResults.FindChecked(Args.mask);
+					FExtendedImageDesc MaskResult = LoadImageDesc(FCacheAddress(Args.mask, Item));
 					Result.FirstLODAvailable = FMath::Max(Result.FirstLODAvailable, MaskResult.FirstLODAvailable);
 				}
 
 				if (Args.blended)
 				{
-					const FExtendedImageDesc& BlendedResult = ImageDescResults.FindChecked(Args.blended);
-					Result.FirstLODAvailable = FMath::Max(Result.FirstLODAvailable, BlendedResult.FirstLODAvailable);
+					FExtendedImageDesc BlenResult = LoadImageDesc(FCacheAddress(Args.blended, Item));
+					Result.FirstLODAvailable = FMath::Max(Result.FirstLODAvailable, BlenResult.FirstLODAvailable);
 				}
 		
-				StoreValidDesc(Item); 
+				StoreImageDesc(Item, Result); 
 				break;
 			}
 			default: check(false);
@@ -7113,7 +8595,7 @@ namespace UE::Mutable::Private
 		case EOpType::IM_MULTILAYER:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_MULTILAYER);
-			OP::ImageMultiLayerArgs Args = Program.GetOpArgs<OP::ImageMultiLayerArgs>(Item.At);
+			FOperation::ImageMultiLayerArgs Args = Program.GetOpArgs<FOperation::ImageMultiLayerArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -7126,10 +8608,7 @@ namespace UE::Mutable::Private
 			}
 			case 1: 
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At); 
-				Result = ImageDescResults.FindChecked(Args.base);
-
-				StoreValidDesc(Item); 
+				StoreImageDesc(Item, LoadImageDesc(FCacheAddress(Args.base, Item))); 
 				break;
 			}
 			default: check(false);
@@ -7140,7 +8619,7 @@ namespace UE::Mutable::Private
 		case EOpType::IM_NORMALCOMPOSITE:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_NORMALCOMPOSITE);
-			OP::ImageNormalCompositeArgs Args = Program.GetOpArgs<OP::ImageNormalCompositeArgs>(Item.At);
+			FOperation::ImageNormalCompositeArgs Args = Program.GetOpArgs<FOperation::ImageNormalCompositeArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0: 
@@ -7151,10 +8630,7 @@ namespace UE::Mutable::Private
 			}
 			case 1: 
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At); 
-				Result = ImageDescResults.FindChecked(Args.base);
-				
-				StoreValidDesc(Item); 
+				StoreImageDesc(Item, LoadImageDesc(FCacheAddress(Args.base, Item))); 
 				break;
 			}
 			default: check(false);
@@ -7165,7 +8641,7 @@ namespace UE::Mutable::Private
 		case EOpType::IM_PIXELFORMAT:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_PIXELFORMAT);
-			OP::ImagePixelFormatArgs Args = Program.GetOpArgs<OP::ImagePixelFormatArgs>(Item.At);
+			FOperation::ImagePixelFormatArgs Args = Program.GetOpArgs<FOperation::ImagePixelFormatArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -7176,8 +8652,7 @@ namespace UE::Mutable::Private
 			case 1:
 			{
 
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At); 
-				Result = ImageDescResults.FindChecked(Args.source);
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(Args.source, Item));
 
 				EImageFormat OldFormat = Result.m_format;
 				EImageFormat NewFormat = Args.format;
@@ -7188,7 +8663,7 @@ namespace UE::Mutable::Private
 
 				Result.m_format = NewFormat;
 
-				StoreValidDesc(Item);
+				StoreImageDesc(Item, Result);
 				break;
 			}
 
@@ -7202,7 +8677,7 @@ namespace UE::Mutable::Private
 		case EOpType::IM_MIPMAP:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_MIPMAP);
-			OP::ImageMipmapArgs Args = Program.GetOpArgs<OP::ImageMipmapArgs>(Item.At);
+			FOperation::ImageMipmapArgs Args = Program.GetOpArgs<FOperation::ImageMipmapArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -7212,9 +8687,8 @@ namespace UE::Mutable::Private
 
 			case 1:
 			{
-				// Somewhat synched with Full op execution code.
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-				Result = ImageDescResults.FindChecked(Args.source);
+				// Somewhat synched with Full op execution code.	
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(Args.source, Item));
 
 				int32 LevelCount = Args.levels;
 				int32 MaxLevelCount = FImage::GetMipmapCount(Result.m_size[0], Result.m_size[1]);
@@ -7236,7 +8710,7 @@ namespace UE::Mutable::Private
 				// Update result.
 				Result.m_lods = LevelCount;
 
-				StoreValidDesc(Item);
+				StoreImageDesc(Item, Result);
 				break;
 			}
 
@@ -7249,7 +8723,7 @@ namespace UE::Mutable::Private
 		case EOpType::IM_RESIZE:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_RESIZE);
-			OP::ImageResizeArgs Args = Program.GetOpArgs<OP::ImageResizeArgs>(Item.At);
+			FOperation::ImageResizeArgs Args = Program.GetOpArgs<FOperation::ImageResizeArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -7260,13 +8734,12 @@ namespace UE::Mutable::Private
 			}
 			case 1:
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-				Result = ImageDescResults.FindChecked(Args.Source);
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(Args.Source, Item));
 
 				Result.m_size[0] = Args.Size[0];
 				Result.m_size[1] = Args.Size[1];
 
-				StoreValidDesc(Item);
+				StoreImageDesc(Item, Result);
 
 				break;
 			}
@@ -7279,7 +8752,7 @@ namespace UE::Mutable::Private
 		case EOpType::IM_RESIZELIKE:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_RESIZELIKE);
-			OP::ImageResizeLikeArgs Args = Program.GetOpArgs<OP::ImageResizeLikeArgs>(Item.At);
+			FOperation::ImageResizeLikeArgs Args = Program.GetOpArgs<FOperation::ImageResizeLikeArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -7293,16 +8766,15 @@ namespace UE::Mutable::Private
 
 			case 1:
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-				Result = ImageDescResults.FindChecked(Args.Source);
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(Args.Source, Item));
 	
 				if (Args.SizeSource)
 				{
-					const FExtendedImageDesc& SizeSourceResult = ImageDescResults.FindChecked(Args.SizeSource);
+					FExtendedImageDesc SizeSourceResult = LoadImageDesc(FCacheAddress(Args.SizeSource, Item));
 					Result.m_size = SizeSourceResult.m_size;
 				}
 
-				StoreValidDesc(Item);
+				StoreImageDesc(Item, Result);
 				break;
 			}
 
@@ -7316,7 +8788,7 @@ namespace UE::Mutable::Private
 		case EOpType::IM_RESIZEREL:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_RESIZEREL);
-			OP::ImageResizeRelArgs Args = Program.GetOpArgs<OP::ImageResizeRelArgs>(Item.At);
+			FOperation::ImageResizeRelArgs Args = Program.GetOpArgs<FOperation::ImageResizeRelArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -7326,8 +8798,7 @@ namespace UE::Mutable::Private
 
 			case 1:
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-				Result = ImageDescResults.FindChecked(Args.Source);
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(Args.Source, Item));
 				
 				FImageSize DestSize(
 					uint16(Result.m_size[0] * Args.Factor[0] + 0.5f),
@@ -7335,7 +8806,7 @@ namespace UE::Mutable::Private
 
 				Result.m_size = DestSize;
 
-				StoreValidDesc(Item);
+				StoreImageDesc(Item, Result);
 				break;
 			}
 
@@ -7349,30 +8820,31 @@ namespace UE::Mutable::Private
 		case EOpType::IM_BLANKLAYOUT:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_BLANKLAYOUT);
-			OP::ImageBlankLayoutArgs Args = Program.GetOpArgs<OP::ImageBlankLayoutArgs>(Item.At);
+			FOperation::ImageBlankLayoutArgs Args = Program.GetOpArgs<FOperation::ImageBlankLayoutArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
 			{
 				// We need to run the full layout
 				FScheduledOp FullLayoutOp(Args.Layout, Item);
-				FullLayoutOp.Type = FScheduledOp::EType::Full;
+				FullLayoutOp.Type = static_cast<uint16>(FScheduledOp::EType::Full);
 				AddOp(FScheduledOp(Item.At, Item, 1), FullLayoutOp);
 				break;
 			}
 
 			case 1:
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
 				
-				TSharedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item.ExecutionIndex, Item.ExecutionOptions, FScheduledOp::EType::Full));
+				TManagedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item.ExecutionIndex, Item.ExecutionOptions, FScheduledOp::EType::Full));
 
 				FIntPoint SizeInBlocks = Layout->GetGridSize();
 				FIntPoint BlockSizeInPixels(Args.BlockSize[0], Args.BlockSize[1]);
 				FIntPoint ImageSizeInPixels = SizeInBlocks * BlockSizeInPixels;
 
-				
 				FImageSize DestSize(uint16(ImageSizeInPixels.X), uint16(ImageSizeInPixels.Y));
+			
+				FExtendedImageDesc Result;
+			
 				Result.m_size = DestSize;
 				Result.m_format = Args.Format;
 				
@@ -7388,7 +8860,7 @@ namespace UE::Mutable::Private
 					}
 				}
 
-				StoreValidDesc(Item);
+				StoreImageDesc(Item, Result);
 				break;
 			}
 
@@ -7402,7 +8874,7 @@ namespace UE::Mutable::Private
 		case EOpType::IM_COMPOSE:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_COMPOSE);
-			OP::ImageComposeArgs Args = Program.GetOpArgs<OP::ImageComposeArgs>(Item.At);
+			FOperation::ImageComposeArgs Args = Program.GetOpArgs<FOperation::ImageComposeArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0: 
@@ -7413,17 +8885,47 @@ namespace UE::Mutable::Private
 				break;
 			} 
 			case 1:
-			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At); 
-				Result = ImageDescResults.FindChecked(Args.base);
+			{	
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(Args.base, Item));
 
 				if (Args.blockImage)
 				{
-					const FExtendedImageDesc& BlockResult = ImageDescResults.FindChecked(Args.blockImage);
+					FExtendedImageDesc BlockResult = LoadImageDesc(FCacheAddress(Args.blockImage, Item));
 					Result.FirstLODAvailable = FMath::Max(Result.FirstLODAvailable, BlockResult.FirstLODAvailable);
 				}
 
-				StoreValidDesc(Item); 
+				StoreImageDesc(Item, Result); 
+				break;
+			}
+			default: check(false);
+			}
+			break;
+		}
+
+		case EOpType::IM_MULTICOMPOSE:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_MULTICOMPOSE);
+			FOperation::ImageMultiComposeArgs Args = Program.GetOpArgs<FOperation::ImageMultiComposeArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					FScheduledOp(Args.Base, Item, 0),
+					FScheduledOp(Args.SourceImage, Item, 0));
+				break;
+			}
+			case 1:
+			{
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(Args.Base, Item));
+
+				if (Args.SourceImage)
+				{
+					FExtendedImageDesc BlockResult = LoadImageDesc(FCacheAddress(Args.SourceImage, Item));
+					Result.FirstLODAvailable = FMath::Max(Result.FirstLODAvailable, BlockResult.FirstLODAvailable);
+				}
+
+				StoreImageDesc(Item, Result);
 				break;
 			}
 			default: check(false);
@@ -7434,7 +8936,7 @@ namespace UE::Mutable::Private
 		case EOpType::IM_INTERPOLATE:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_INTERPOLATE);
-			OP::ImageInterpolateArgs Args = Program.GetOpArgs<OP::ImageInterpolateArgs>(Item.At);
+			FOperation::ImageInterpolateArgs Args = Program.GetOpArgs<FOperation::ImageInterpolateArgs>(Item.At);
 
 			int32 NumImages = 0;
 			for (; NumImages < MUTABLE_OP_MAX_INTERPOLATE_COUNT; ++NumImages)
@@ -7460,19 +8962,17 @@ namespace UE::Mutable::Private
 			}
 			case 1: 
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-
 				check(Args.Targets[0]);
-
-				Result = ImageDescResults.FindChecked(Args.Targets[0]);
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(Args.Targets[0], Item));
 				
 				for (int32 ImageIndex = 1; ImageIndex < NumImages; ++ImageIndex)
 				{
-					const FExtendedImageDesc& TargetResult = ImageDescResults.FindChecked(Args.Targets[ImageIndex]);
+					FExtendedImageDesc TargetResult = LoadImageDesc(FCacheAddress(Args.Targets[ImageIndex], Item));
 					Result.FirstLODAvailable = FMath::Max(Result.FirstLODAvailable, TargetResult.FirstLODAvailable);
 				}
 
-				StoreValidDesc(Item); break;
+				StoreImageDesc(Item, Result); 
+				break;
 			}
 			default: check(false);
 			}
@@ -7482,7 +8982,7 @@ namespace UE::Mutable::Private
 		case EOpType::IM_SATURATE:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_SATURATE);
-			OP::ImageSaturateArgs Args = Program.GetOpArgs<OP::ImageSaturateArgs>(Item.At);
+			FOperation::ImageSaturateArgs Args = Program.GetOpArgs<FOperation::ImageSaturateArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0: 
@@ -7493,10 +8993,7 @@ namespace UE::Mutable::Private
 			}
 			case 1: 
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-				Result = ImageDescResults.FindChecked(Args.Base);
-
-				StoreValidDesc(Item); 
+				StoreImageDesc(Item, LoadImageDesc(FCacheAddress(Args.Base, Item))); 
 				break;
 			}
 			default: check(false);
@@ -7507,7 +9004,8 @@ namespace UE::Mutable::Private
 		case EOpType::IM_LUMINANCE:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_LUMINANCE);
-			OP::ImageLuminanceArgs Args = Program.GetOpArgs<OP::ImageLuminanceArgs>(Item.At);
+			FOperation::ImageLuminanceArgs Args = Program.GetOpArgs<FOperation::ImageLuminanceArgs>(Item.At);
+
 			switch (Item.Stage)
 			{
 			case 0:
@@ -7518,11 +9016,10 @@ namespace UE::Mutable::Private
 			}
 			case 1:
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-				Result = ImageDescResults.FindChecked(Args.Base);
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(Args.Base, Item));
 				Result.m_format = EImageFormat::L_UByte;
 				
-				StoreValidDesc(Item);
+				StoreImageDesc(Item, Result);
 				break;
 			}
 			default:
@@ -7535,9 +9032,9 @@ namespace UE::Mutable::Private
 		case EOpType::IM_SWIZZLE:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_SWIZZLE);
-			OP::ImageSwizzleArgs Args = Program.GetOpArgs<OP::ImageSwizzleArgs>(Item.At);
+			FOperation::ImageSwizzleArgs Args = Program.GetOpArgs<FOperation::ImageSwizzleArgs>(Item.At);
 			
-			TArray<OP::ADDRESS, TFixedAllocator<4>> ValidArgs;
+			TArray<FOperation::ADDRESS, TFixedAllocator<4>> ValidArgs;
 			for (int32 SourceIndex = 0; SourceIndex < 4; ++SourceIndex)
 			{
 				if (Args.sources[SourceIndex])
@@ -7562,20 +9059,18 @@ namespace UE::Mutable::Private
 			}
 			case 1:
 			{	
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-
 				check(ValidArgs.Num() > 0);
 
-				Result = ImageDescResults.FindChecked(ValidArgs[0]);
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(ValidArgs[0], Item));
 				Result.m_format = Args.format;
 				
 				for (int32 ArgIndex = 1; ArgIndex < ValidArgs.Num(); ++ArgIndex)
 				{
-					const FExtendedImageDesc& SourceResult = ImageDescResults.FindOrAdd(ValidArgs[ArgIndex]); 
+					FExtendedImageDesc SourceResult = LoadImageDesc(FCacheAddress(ValidArgs[ArgIndex], Item));
 					Result.FirstLODAvailable = FMath::Max(Result.FirstLODAvailable, SourceResult.FirstLODAvailable);
 				}
 
-				StoreValidDesc(Item);
+				StoreImageDesc(Item, Result);
 				break;
 			}
 			default:
@@ -7585,10 +9080,10 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_COLOURMAP:
+		case EOpType::IM_COLORMAP:
 		{
-			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_COLOURMAP);
-			OP::ImageColourMapArgs Args = Program.GetOpArgs<OP::ImageColourMapArgs>(Item.At);
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_COLORMAP);
+			FOperation::ImageColorMapArgs Args = Program.GetOpArgs<FOperation::ImageColorMapArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0: 
@@ -7599,10 +9094,7 @@ namespace UE::Mutable::Private
 			}
 			case 1: 
 			{	
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-				Result = ImageDescResults.FindChecked(Args.Base);
-
-				StoreValidDesc(Item); 
+				StoreImageDesc(Item, LoadImageDesc(FCacheAddress(Args.Base, Item))); 
 				break;
 			}
 			default: check(false);
@@ -7613,7 +9105,7 @@ namespace UE::Mutable::Private
 		case EOpType::IM_BINARISE:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_BINARIZE);
-			OP::ImageBinariseArgs Args = Program.GetOpArgs<OP::ImageBinariseArgs>(Item.At);
+			FOperation::ImageBinariseArgs Args = Program.GetOpArgs<FOperation::ImageBinariseArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -7624,10 +9116,10 @@ namespace UE::Mutable::Private
 			}
 			case 1:
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(Args.Base, Item));
 				Result.m_format = EImageFormat::L_UByte;
 
-				StoreValidDesc(Item);
+				StoreImageDesc(Item, Result);
 				break;
 			}
 			default:
@@ -7639,7 +9131,7 @@ namespace UE::Mutable::Private
 		case EOpType::IM_INVERT:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_INVERT);
-			OP::ImageInvertArgs Args = Program.GetOpArgs<OP::ImageInvertArgs>(Item.At);
+			FOperation::ImageInvertArgs Args = Program.GetOpArgs<FOperation::ImageInvertArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0: 
@@ -7650,10 +9142,8 @@ namespace UE::Mutable::Private
 			}
 			case 1: 
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-				Result = ImageDescResults.FindChecked(Args.Base);
+				StoreImageDesc(Item, LoadImageDesc(FCacheAddress(Args.Base, Item)));
 
-				StoreValidDesc(Item);
 				break;
 			}
 			default: check(false);
@@ -7661,25 +9151,26 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-		case EOpType::IM_PLAINCOLOUR:
+		case EOpType::IM_PLAINCOLOR:
 		{
-			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_PLAINCOLOUR);
-			OP::ImagePlainColorArgs Args = Program.GetOpArgs<OP::ImagePlainColorArgs>(Item.At);
-			FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_PLAINCOLOR);
+			FOperation::ImagePlainColorArgs Args = Program.GetOpArgs<FOperation::ImagePlainColorArgs>(Item.At);
+			
+			FExtendedImageDesc Result;
 			
 			Result.m_size[0] = Args.Size[0];
 			Result.m_size[1] = Args.Size[1];
 			Result.m_lods = Args.LODs;
 			Result.m_format = Args.Format;
 
-			StoreValidDesc(Item);
+			StoreImageDesc(Item, Result);
 			break;
 		}
 
 		case EOpType::IM_CROP:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_CROP);
-			OP::ImageCropArgs Args = Program.GetOpArgs<OP::ImageCropArgs>(Item.At);
+			FOperation::ImageCropArgs Args = Program.GetOpArgs<FOperation::ImageCropArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -7690,14 +9181,13 @@ namespace UE::Mutable::Private
 			}
 			case 1:
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-				Result = ImageDescResults.FindChecked(Args.source);
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(Args.source, Item));
 				
 				Result.m_size[0] = Args.sizeX;
 				Result.m_size[1] = Args.sizeY;
 				Result.m_lods = 1;
 
-				StoreValidDesc(Item);
+				StoreImageDesc(Item, Result);
 				break;
 			}
 			default:
@@ -7709,7 +9199,8 @@ namespace UE::Mutable::Private
 		case EOpType::IM_PATCH:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_PATCH);
-			OP::ImagePatchArgs Args = Program.GetOpArgs<OP::ImagePatchArgs>(Item.At);
+
+			FOperation::ImagePatchArgs Args = Program.GetOpArgs<FOperation::ImagePatchArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0: 
@@ -7721,16 +9212,15 @@ namespace UE::Mutable::Private
 			}
 			case 1: 
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-				Result = ImageDescResults.FindChecked(Args.base);
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(Args.base, Item));
 
 				if (Args.patch)
 				{
-					FExtendedImageDesc& PatchImageDesc = ImageDescResults.FindChecked(Args.patch);
+					FExtendedImageDesc PatchImageDesc = LoadImageDesc(FCacheAddress(Args.patch, Item));
 					Result.FirstLODAvailable = FMath::Max(Result.FirstLODAvailable, PatchImageDesc.FirstLODAvailable);
 				}
 
-				StoreValidDesc(Item); 
+				StoreImageDesc(Item, Result); 
 				break;
 			}
 			default: check(false);
@@ -7741,22 +9231,24 @@ namespace UE::Mutable::Private
 		case EOpType::IM_RASTERMESH:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_RASTERMESH);
-			OP::ImageRasterMeshArgs Args = Program.GetOpArgs<OP::ImageRasterMeshArgs>(Item.At);
-			FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
+
+			FOperation::ImageRasterMeshArgs Args = Program.GetOpArgs<FOperation::ImageRasterMeshArgs>(Item.At);
+			FExtendedImageDesc Result;
 			
 			Result.m_size[0] = Args.sizeX;
 			Result.m_size[1] = Args.sizeY;
 			Result.m_lods = 1;
 			Result.m_format = EImageFormat::L_UByte;
 
-			StoreValidDesc(Item);
+			StoreImageDesc(Item, Result);
 			break;
 		}
 
 		case EOpType::IM_MAKEGROWMAP:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_MAKEGROWMAP);
-			OP::ImageMakeGrowMapArgs Args = Program.GetOpArgs<OP::ImageMakeGrowMapArgs>(Item.At);
+
+			FOperation::ImageMakeGrowMapArgs Args = Program.GetOpArgs<FOperation::ImageMakeGrowMapArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0:
@@ -7767,13 +9259,12 @@ namespace UE::Mutable::Private
 			}
 			case 1:
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-				Result = ImageDescResults.FindChecked(Args.mask);
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(Args.mask, Item));
 
 				Result.m_format = EImageFormat::L_UByte;
 				Result.m_lods = 1;
 
-				StoreValidDesc(Item);
+				StoreImageDesc(Item, Result);
 				break;
 			}
 			default:
@@ -7786,7 +9277,8 @@ namespace UE::Mutable::Private
 		case EOpType::IM_DISPLACE:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_DISPLACE);
-			OP::ImageDisplaceArgs Args = Program.GetOpArgs<OP::ImageDisplaceArgs>(Item.At);
+
+			FOperation::ImageDisplaceArgs Args = Program.GetOpArgs<FOperation::ImageDisplaceArgs>(Item.At);
 			switch (Item.Stage)
 			{
 			case 0: 
@@ -7797,10 +9289,7 @@ namespace UE::Mutable::Private
 			}
 			case 1: 
 			{
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-				Result = ImageDescResults.FindChecked(Args.Source);
-
-				StoreValidDesc(Item); 
+				StoreImageDesc(Item, LoadImageDesc(FCacheAddress(Args.Source, Item))); 
 				break;
 			}
 			default: check(false);
@@ -7811,7 +9300,7 @@ namespace UE::Mutable::Private
         case EOpType::IM_TRANSFORM:
         {
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_TRANSFORM);
-			OP::ImageTransformArgs Args = Program.GetOpArgs<OP::ImageTransformArgs>(Item.At);
+			FOperation::ImageTransformArgs Args = Program.GetOpArgs<FOperation::ImageTransformArgs>(Item.At);
 
             switch (Item.Stage)
             {
@@ -7823,8 +9312,7 @@ namespace UE::Mutable::Private
 			}
             case 1:
             {
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-				Result = ImageDescResults.FindChecked(Args.Base);
+				FExtendedImageDesc Result = LoadImageDesc(FCacheAddress(Args.Base, Item));
 			
 				Result.m_lods = 1;
 				Result.m_format = GetUncompressedFormat(Result.m_format);
@@ -7835,7 +9323,7 @@ namespace UE::Mutable::Private
 					Result.m_size[1] = Args.SizeY;
 				}
 
-				StoreValidDesc(Item);
+				StoreImageDesc(Item, Result);
                 break;
             }
 
@@ -7849,58 +9337,72 @@ namespace UE::Mutable::Private
 		case EOpType::IM_MATERIAL_BREAK:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_MATERIAL_BREAK);
-			const OP::MaterialBreakArgs Args = Program.GetOpArgs<OP::MaterialBreakArgs>(Item.At);
+			const FOperation::MaterialBreakArgs Args = Program.GetOpArgs<FOperation::MaterialBreakArgs>(Item.At);
 
 			switch (Item.Stage)
 			{
 			case 0:
 			{
 				FScheduledOp MaterialOp(Args.Material, Item);
-				MaterialOp.Type = FScheduledOp::EType::Full;
+				MaterialOp.Type = static_cast<uint16>(FScheduledOp::EType::Full);
 
-				AddOp(FScheduledOp(Item.At, Item, 1),
-					MaterialOp);
+				AddOp(FScheduledOp(Item.At, Item, 1), MaterialOp);
 				break;
 			}
 			case 1:
 			{
 				FCacheAddress CacheMaterialOp(Args.Material, Item);
-				CacheMaterialOp.Type = FScheduledOp::EType::Full;
+				CacheMaterialOp.Type =  static_cast<uint16>(FScheduledOp::EType::Full);
 
-				TSharedPtr<const FMaterial> Material = LoadMaterial(CacheMaterialOp);
+				TManagedPtr<const FMaterial> Material = LoadMaterial(CacheMaterialOp);
 
-				if (!Material)
+				int32 HeapDataIndex = HeapData.Emplace();	
+				FScheduledOpData& OpHeapData = HeapData[HeapDataIndex];
+
+				OpHeapData.Resource = Material;
+
+				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
+				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
+				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
+				bool bParameterFound = false;
+
+				if (ImageParameterData)
 				{
-					ImageDescResults.FindOrAdd(Item.At);
-					StoreValidDesc(Item);
-				}
-				else
-				{
-					check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-					const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-					const TVariant<OP::ADDRESS, TSharedPtr<const FImage>>* Image = Material->ImageParameters.Find(FName(ParameterName));
+					bParameterFound = true;
 
-					if (!Image)
+					const TVariant<FOperation::ADDRESS, TManagedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
+					if (ImageParameter.IsType<FOperation::ADDRESS>())
 					{
-						ImageDescResults.FindOrAdd(Item.At);
-						StoreValidDesc(Item);
+						OpHeapData.MaterialBreak.ImageAddress = ImageParameter.Get<FOperation::ADDRESS>();
+
+						AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), 
+							FScheduledOp(OpHeapData.MaterialBreak.ImageAddress, Item));
 					}
 					else
 					{
-						if (Image->IsType<OP::ADDRESS>())
-						{
-							FScheduledOp ItemNextStage(Item.At, Item, 2);
-							ItemNextStage.CustomState = Image->Get<OP::ADDRESS>();
-
-							AddOp(ItemNextStage,
-								FScheduledOp(Image->Get<OP::ADDRESS>(), Item));
-						}
-						else
-						{
-							ImageDescResults.FindOrAdd(Item.At);
-							StoreValidDesc(Item);
-						}
+						StoreImageDesc(Item, FExtendedImageDesc{});
 					}
+				}
+				else if (const UMaterialInterface* MaterialInterface = Material->PassthroughObject.Get())
+				{
+					UTexture* ParameterValue = nullptr;
+					FHashedMaterialParameterInfo ParameterInfo;
+					ParameterInfo.Name = FScriptName(ParameterName);
+					ParameterInfo.Index = (int32)ParameterKey.LayerIndex;
+					ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+					// Find image using the parameter info
+					bParameterFound = MaterialInterface->GetTextureParameterValue(ParameterInfo, ParameterValue);
+
+					if (bParameterFound)
+					{
+						StoreImageDesc(Item, GetExternalImageDesc(ParameterValue));
+					}
+				}
+
+				if (!bParameterFound)
+				{
+					StoreImageDesc(Item, FExtendedImageDesc{});
 				}
 
 				break;
@@ -7908,25 +9410,18 @@ namespace UE::Mutable::Private
 			case 2:
 			{
 				FCacheAddress CacheMaterialOp(Args.Material, Item);
-				CacheMaterialOp.Type = FScheduledOp::EType::Full;
+				CacheMaterialOp.Type =  static_cast<uint16>(FScheduledOp::EType::Full);
 
-				TSharedPtr<const FMaterial> Material = LoadMaterial(CacheMaterialOp);
+				FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
 
-				if (!Material)
-				{
-					ImageDescResults.FindOrAdd(Item.At);
-				}
-				else
-				{
-					check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-					const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-					const TVariant<OP::ADDRESS, TSharedPtr<const FImage>>* Image = Material->ImageParameters.Find(FName(ParameterName));
+				TManagedPtr<const FMaterial> Material = StaticCastManagedPtr<const FMaterial>(OpHeapData.Resource);
+				FOperation::ADDRESS ImageAddress = OpHeapData.MaterialBreak.ImageAddress;
 
-					FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-					Result = ImageDescResults.FindChecked(Image->Get<OP::ADDRESS>());
-				}
-
-				StoreValidDesc(Item);
+				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
+				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
+				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
+					
+				StoreImageDesc(Item, LoadImageDesc(FCacheAddress(ImageAddress, Item)));
 				break;
 			}
 
@@ -7941,31 +9436,37 @@ namespace UE::Mutable::Private
 		{
 			check(Item.Stage == 0);
 
-			const OP::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<OP::MaterialBreakImageParameterArgs>(Item.At);
+			const FOperation::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<FOperation::MaterialBreakImageParameterArgs>(Item.At);
 
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.MaterialParameter);
 
 			// Get material parameter from the array of parameters
-			TSharedPtr<FMaterial> Material = MakeShared<FMaterial>();
-			Material->Material = TStrongObjectPtr(pParams->GetMaterialValue(Args.MaterialParameter, Index.Get()));
+			UMaterialInterface* MaterialInterface = Parameters.GetMaterialValue(Args.MaterialParameter, Index.Get());
 
 			// Get the texture parameter name
-			check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
-			const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
+			const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
 
 			UTexture* Image = nullptr;
 
 			// Get the parameter texture from the UMaterial
-			if (Material->Material)
+			if (MaterialInterface)
 			{
-				Material->Material->GetTextureParameterValue(FName(ParameterName), Image);
+				FHashedMaterialParameterInfo ParameterInfo;
+				ParameterInfo.Name = FScriptName(ParameterName);
+				ParameterInfo.Index = (int32)Args.LayerIndex;
+				ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+				MaterialInterface->GetTextureParameterValue(ParameterInfo, Image);
 			}
 
-			FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-			Result = GetExternalImageDesc(Image);
-
-			StoreValidDesc(Item);
-
+			if (Image)
+			{
+				StoreImageDesc(Item, GetExternalImageDesc(Image));
+			}
+			else
+			{
+				StoreImageDesc(Item, FExtendedImageDesc{});
+			}
 			break;
 		}
 
@@ -7975,7 +9476,7 @@ namespace UE::Mutable::Private
 				// Operation not implemented
 				check(false);
 
-				ImageDescResults.FindOrAdd(Item.At);
+				StoreImageDesc(Item, FExtendedImageDesc{});
 			}
 			break;
 		}
@@ -7990,21 +9491,15 @@ namespace UE::Mutable::Private
 				return Runner->CreateImage(x, y, m, f, i);
 			},
 
-			// Release
-			[Runner](TSharedPtr<FImage>& Image)
-			{
-				Runner->Release(Image);
-			},
-
 			// Clone
 			[Runner](const FImage* Image)
 			{
-				TSharedPtr<FImage> New = Runner->CreateImage(Image->GetSizeX(), Image->GetSizeY(), Image->GetLODCount(), Image->GetFormat(), EInitializationType::NotInitialized);
+				TManagedPtr<FImage> New = Runner->CreateImage(Image->GetSizeX(), Image->GetSizeY(), Image->GetLODCount(), Image->GetFormat(), EInitializationType::NotInitialized);
 				New->Copy(Image);
 				return New;
 			},
 
-			Runner->System->ImagePixelFormatOverride
+			Runner->LiveInstance->PixelFormatOverride
 		);
 	}
 }

@@ -21,6 +21,8 @@ public class RigVMEditor : ModuleRules
                 "UnrealEd",
                 "Slate",
                 "SlateCore",
+                "RenderCore",
+                "RHI",
                 "UMG",
                 "InputCore",
                 "ToolWidgets",
@@ -39,6 +41,14 @@ public class RigVMEditor : ModuleRules
                 "EditorFramework",
                 "AnimationEditorWidgets",
                 "WidgetRegistration",
+                "TraceAnalysis",
+                "TraceLog",
+                "TraceServices",
+                "RewindDebuggerInterface",
+                "GameplayInsights",
+				"Scribble",
+				"ScribbleEditor",
+				"PythonScriptPlugin"
             }
 		);
         

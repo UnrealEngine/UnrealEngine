@@ -196,7 +196,7 @@ TEST_CASE("UE::CoreUObject::ObjectHandleTracking::Callbacks::Verify")
 	using namespace UE::CoreUObject;
 	using namespace UE::CoreUObject::Private;
 
-	const FName TestPackageName(TEXT("/Engine/Test/ObjectRef/Transient"));
+	const FName TestPackageName("/Engine/Test/ObjectRef/Transient");
 	UPackage* TestPackage = NewObject<UPackage>(nullptr, TestPackageName, RF_Transient);
 	TestPackage->AddToRoot();
 	UObject* Obj1 = NewObject<UObjectPtrTestClass>(TestPackage, TEXT("DefaultSerializeObject"));

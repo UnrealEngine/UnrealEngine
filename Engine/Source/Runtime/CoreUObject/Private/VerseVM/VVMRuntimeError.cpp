@@ -35,7 +35,7 @@ const SRuntimeDiagnosticInfo& GetRuntimeDiagnosticInfo(const ERuntimeDiagnostic 
 FString AsFormattedString(const ERuntimeDiagnostic& Diagnostic, const FText& MessageText)
 {
 	const SRuntimeDiagnosticInfo& Info = GetRuntimeDiagnosticInfo(Diagnostic);
-	FStringBuilderBase Result;
+	TStringBuilder<128> Result;
 	Result += TEXT("Verse ");
 	switch (Info.Severity)
 	{
@@ -44,15 +44,15 @@ FString AsFormattedString(const ERuntimeDiagnostic& Diagnostic, const FText& Mes
 			break;
 		default:
 			// Unreachable code
-			ensureMsgf(false, TEXT("Unsupported enum: %d!"), Info.Severity);
+			ensureMsgf(false, TEXT("Unsupported enum: %d!"), int32{EnumToUnderlyingType(Info.Severity)});
 			break;
 	}
-	Result.Appendf(TEXT(": %s: %s"), ANSI_TO_TCHAR(Info.Name), ANSI_TO_TCHAR(Info.Description));
+	Result.Appendf(TEXT(": %hs: %hs"), Info.Name, Info.Description);
 	if (!MessageText.IsEmpty())
 	{
 		Result.Appendf(TEXT(" (%s)"), *MessageText.ToString());
 	}
-	return Result.ToString();
+	return FString(Result);
 }
 
 #if WITH_VERSE_VM
@@ -70,15 +70,12 @@ void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic
 	{
 		VFailureContext* Failure = NativeFrame->RootFailureContext();
 
-		// Abort all the transactions owned by the VVM.
-		Failure->Fail(RunningContext);
+		// Abort all the transactions.
+		// This will pop *all* the AutoRTFM transactions from the AutoRTFM transaction stack.
+		AutoRTFM::CascadingAbortTransaction();
 
-		// Cascade-abort the outer transaction. This immediately rolls back
-		// the transaction, but does not immediately pop it from the AutoRTFM
-		// transaction stack. Once execution reaches the open -> closed
-		// boundary, this transaction is popped and all outer transactions will
-		// be aborted.
-		AutoRTFM::ForTheRuntime::CascadingAbortRollbackTransaction();
+		// Abort all the transactions owned by the VVM.
+		Failure->Fail<FTransaction::EAbortMode::AutoRTFMTransactionAlreadyAborted>(RunningContext);
 	}
 
 	// After the rollback, report the runtime error and terminate the active content scope.

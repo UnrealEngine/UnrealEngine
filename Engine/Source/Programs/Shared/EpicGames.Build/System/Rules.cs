@@ -5,8 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System.Threading;
 
 namespace UnrealBuildBase
 {
@@ -37,21 +36,6 @@ namespace UnrealBuildBase
 			/// </summary>
 			UbtPlugin,
 		}
-
-		/// <summary>
-		/// Cached list of rules files in each directory of each type
-		/// </summary>
-		class RulesFileCache
-		{
-			public List<FileReference> ModuleRules = [];
-			public List<FileReference> TargetRules = [];
-			public List<FileReference> AutomationModules = [];
-			public List<FileReference> UbtPlugins = [];
-		}
-
-		/// Map of root folders to a cached list of all UBT-related source files in that folder or any of its sub-folders.
-		/// We cache these file names so we can avoid searching for them later on.
-		static Dictionary<DirectoryReference, RulesFileCache> RootFolderToRulesFileCache = [];
 
 		/// <summary>
 		/// 
@@ -131,166 +115,235 @@ namespace UnrealBuildBase
 				Folders.AddRange(AdditionalSearchPaths.Where(x => x != null && DirectoryReference.Exists(x)));
 			}
 
-			return FindAllRulesFiles(Folders, RulesFileType);
+			Populate(Folders);
+			List<FileReference> files = Get(Folders, RulesFileType);
+			DistinctSortedList(files); // Seems like same path is added multiple times and Get is not removing dups, just sorting
+			return files;
 		}
 
 		/// <summary>
 		/// Invalidate the cache for the givcen directory
 		/// </summary>
 		/// <param name="DirectoryPath">Directory to invalidate</param>
-        public static void InvalidateRulesFileCache(string DirectoryPath)
-        {
-            DirectoryReference Directory = new DirectoryReference(DirectoryPath);
-			lock(RootFolderToRulesFileCache)
+		public static void InvalidateRulesFileCache(string DirectoryPath)
+		{
+			DirectoryReference dirRef = new(DirectoryPath);
+			lock (Root)
 			{
-				RootFolderToRulesFileCache.Remove(Directory);
+				Directory? dir = FindDirectory(dirRef, false);
+				if (dir != null)
+				{
+					dir.IsScanned = false;
+					dir.Files = null;
+					dir.SubDirectories = null;
+				}
 			}
-            DirectoryLookupCache.InvalidateCachedDirectory(Directory);
-        }
-
-		/// <summary>
-		/// Prefetch multiple directories in parallel
-		/// </summary>
-		/// <param name="Directories">The directories to cache</param>
-		public static void PrefetchRulesFiles(IEnumerable<DirectoryReference> Directories)
-		{
-			PrefetchRulesFilesInternal(Directories);
+			DirectoryLookupCache.InvalidateCachedDirectory(dirRef);
 		}
 
-		/// <summary>
-		/// Prefetch multiple directories in parallel
-		/// </summary>
-		/// <param name="Directories">The directories to cache</param>
-		/// <returns>The list of caches for each directory</returns>
-		private static List<(DirectoryReference, RulesFileCache)> PrefetchRulesFilesInternal(IEnumerable<DirectoryReference> Directories)
+		class Files
 		{
-			List<(DirectoryReference, RulesFileCache)> Caches = new List<(DirectoryReference, RulesFileCache)>(Directories.Count());
-			lock (RootFolderToRulesFileCache)
-			{
-				ParallelQueue queue = new();
-				foreach (DirectoryReference Directory in Directories)
-				{
-					RulesFileCache? Cache;
-					if (!RootFolderToRulesFileCache.TryGetValue(Directory, out Cache))
-					{
-						Cache = new RulesFileCache();
-						queue.Enqueue(() => FindAllRulesFilesRecursively(DirectoryItem.GetItemByDirectoryReference(Directory), Cache, queue));
-					}
-					Caches.Add((Directory, Cache));
-				}
-				queue.Drain();
+			public List<FileReference> ModuleRules = [];
+			public List<FileReference> TargetRules = [];
+			public List<FileReference> AutomationModules = [];
+			public List<FileReference> UbtPlugins = [];
+		}
 
-				ParallelQueue sortQueue = new();
-				foreach ((DirectoryReference Directory, RulesFileCache Cache) in Caches)
+		class Directory
+		{
+			internal Files? Files;
+			internal Dictionary<string, Directory>? SubDirectories;
+			internal bool IsScanned;
+		}
+		static Directory Root = new();
+		static ReaderWriterLockSlim RootLock = new();
+
+		static Directory? FindDirectory(DirectoryReference dirRef, bool createIfNotFound)
+		{
+			string[] parts = dirRef.FullName.Split(Path.DirectorySeparatorChar);
+
+			Directory parentDir = Root;
+			for (int i = 0; i != parts.Length; ++i)
+			{
+				parentDir.SubDirectories ??= new(FileSystemReference.Comparer);
+				if (!parentDir.SubDirectories.TryGetValue(parts[i], out Directory? dir))
 				{
-					if (!RootFolderToRulesFileCache.ContainsKey(Directory))
+					if (!createIfNotFound)
 					{
-						sortQueue.Enqueue(() =>
-						{
-							Cache.ModuleRules.Sort((A, B) => A.FullName.CompareTo(B.FullName));
-							Cache.TargetRules.Sort((A, B) => A.FullName.CompareTo(B.FullName));
-							Cache.AutomationModules.Sort((A, B) => A.FullName.CompareTo(B.FullName));
-							Cache.UbtPlugins.Sort((A, B) => A.FullName.CompareTo(B.FullName));
-						});
-						RootFolderToRulesFileCache[Directory] = Cache;
+						return null;
 					}
+					dir = new Directory();
+					parentDir.SubDirectories[parts[i]] = dir;
 				}
-				sortQueue.Drain();
+				parentDir = dir;
 			}
-			return Caches;
+
+			return parentDir;
 		}
 
 		/// <summary>
-		/// Finds all the rules of the given type under a given directory
+		/// Populate rule files from provided directories
 		/// </summary>
-		/// <param name="Directory">Directory to search</param>
-		/// <param name="Type">Type of rules to return</param>
-		/// <returns>List of rules files of the given type</returns>
-		public static IReadOnlyList<FileReference> FindAllRulesFiles(DirectoryReference Directory, RulesFileType Type)
+		/// <param name="dirs">Directories to traverse</param>
+		public static void Populate(IEnumerable<DirectoryReference> dirs)
 		{
-			return FindAllRulesFiles([Directory], Type);
-		}
-
-		/// <summary>
-		/// Finds all the rules of the given type under a given directories
-		/// </summary>
-		/// <param name="Directories">Directories to search</param>
-		/// <param name="Type">Type of rules to return</param>
-		/// <returns>List of rules files of the given type</returns>
-		public static List<FileReference> FindAllRulesFiles(IEnumerable<DirectoryReference> Directories, RulesFileType Type)
-		{
-			List<(DirectoryReference, RulesFileCache)> Caches = PrefetchRulesFilesInternal(Directories);
-			List<FileReference> Files = [];			
-			foreach ((DirectoryReference Directory, RulesFileCache Cache) in Caches)
+			RootLock.EnterWriteLock();
+			ParallelQueue? queue = null;
+			try
 			{
-				// Get the list of files of the type we're looking for
-				if (Type == RulesFileType.Module)
+				foreach (DirectoryReference dirRef in dirs)
 				{
-					Files.AddRange(Cache.ModuleRules);
+					Directory dir = FindDirectory(dirRef, true)!;
+
+					if (dir.IsScanned)
+					{
+						continue;
+					}
+
+					dir.IsScanned = true;
+					queue ??= new();
+
+					queue.Enqueue(() =>
+					{
+						DirectoryItem dirItem = DirectoryItem.GetItemByDirectoryReference(dirRef);
+						PopulateRecursively(dirItem, dir, queue);
+					});
 				}
-				else if (Type == RulesFileType.Target)
+				queue?.Drain();
+			}
+			catch (Exception)
+			{
+				throw;
+			}
+			finally
+			{
+				queue?.Dispose();
+				RootLock.ExitWriteLock();
+			}
+		}
+
+		/// <summary>
+		/// Get all rule files of type. Requires populate to have been run for this to work
+		/// </summary>
+		/// <param name="dirs">Directories to traverse</param>
+		/// <param name="type">Type to return</param>
+		/// <returns></returns>
+		public static List<FileReference> Get(IEnumerable<DirectoryReference> dirs, RulesFileType type)
+		{
+			RootLock.EnterReadLock();
+			try
+			{
+				List<FileReference> files = [];
+				foreach (DirectoryReference dirRef in dirs)
 				{
-					Files.AddRange(Cache.TargetRules);
+					Directory? dir = FindDirectory(dirRef, false);
+					if (dir != null)
+					{
+						GetRecursively(files, dir, type);
+					}
 				}
-				else if (Type == RulesFileType.AutomationModule)
+				files.Sort(static (A, B) => A.CompareTo(B));
+				return files;
+			}
+			catch (Exception)
+			{
+				throw;
+			}
+			finally
+			{
+				RootLock.ExitReadLock();
+			}
+		}
+
+		private static void DistinctSortedList(List<FileReference> files)
+		{
+			if (files.Count <= 1)
+			{
+				return;
+			}
+
+			int write = 1;
+			FileReference prev = files[0];
+
+			for (int i = 1; i < files.Count; i++)
+			{
+				FileReference x = files[i];
+				if (x != prev)
 				{
-					Files.AddRange(Cache.AutomationModules);
+					files[write++] = x;
+					prev = x;
 				}
-				else if (Type == RulesFileType.UbtPlugin)
+			}
+
+			if (write < files.Count)
+			{
+				files.RemoveRange(write, files.Count - write);
+			}
+		}
+
+		private static void GetRecursively(List<FileReference> outFiles, Directory dir, RulesFileType type)
+		{
+			if (dir.Files != null)
+			{
+				if (type == RulesFileType.Module)
 				{
-					Files.AddRange(Cache.UbtPlugins);
+					outFiles.AddRange(dir.Files.ModuleRules);
+				}
+				else if (type == RulesFileType.Target)
+				{
+					outFiles.AddRange(dir.Files.TargetRules);
+				}
+				else if (type == RulesFileType.AutomationModule)
+				{
+					outFiles.AddRange(dir.Files.AutomationModules);
+				}
+				else if (type == RulesFileType.UbtPlugin)
+				{
+					outFiles.AddRange(dir.Files.UbtPlugins);
 				}
 				else
 				{
-					throw new Exception($"Unhandled rules type: {Type}");
+					throw new Exception($"Unhandled rules type: {type}");
 				}
 			}
-			return Files;
+			if (dir.SubDirectories != null)
+			{
+				foreach (KeyValuePair<string, Directory> kv in dir.SubDirectories)
+				{
+					GetRecursively(outFiles, kv.Value, type);
+				}
+			}
 		}
 
-		/// <summary>
-		/// Search through a directory tree for any rules files
-		/// </summary>
-		/// <param name="Directory">The root directory to search from</param>
-		/// <param name="Cache">Receives all the discovered rules files</param>
-		/// <param name="Queue">Queue for adding additional tasks to</param>
-		private static void FindAllRulesFilesRecursively(DirectoryItem Directory, RulesFileCache Cache, ParallelQueue Queue)
+		private static void PopulateRecursively(DirectoryItem dirItem, Directory dir, ParallelQueue queue)
 		{
-			// Scan all the files in this directory
 			bool bSearchSubFolders = true;
 			bool bIsPlugin = false;
+			bool bIsCsProj = false;
 
-			foreach (FileItem File in Directory.EnumerateFiles())
+			foreach (FileItem File in dirItem.EnumerateFiles())
 			{
 				if (File.HasExtension(".build.cs"))
 				{
-					lock(Cache.ModuleRules)
-					{
-						Cache.ModuleRules.Add(File.Location);
-					}
+					dir.Files ??= new();
+					dir.Files.ModuleRules.Add(File.Location);
 					bSearchSubFolders = false;
 				}
 				else if (File.HasExtension(".target.cs"))
 				{
-					lock(Cache.TargetRules)
-					{
-						Cache.TargetRules.Add(File.Location);
-					}
+					dir.Files ??= new();
+					dir.Files.TargetRules.Add(File.Location);
 				}
 				else if (File.HasExtension(".automation.csproj"))
 				{
-					lock(Cache.AutomationModules)
-					{
-						Cache.AutomationModules.Add(File.Location);
-					}
+					dir.Files ??= new();
+					dir.Files.AutomationModules.Add(File.Location);
 					bSearchSubFolders = false;
 				}
 				else if (File.HasExtension(".ubtplugin.csproj"))
 				{
-					lock(Cache.UbtPlugins)
-					{
-						Cache.UbtPlugins.Add(File.Location);
-					}
+					dir.Files ??= new();
+					dir.Files.UbtPlugins.Add(File.Location);
 					bSearchSubFolders = false;
 				}
 				else if (File.HasExtension(".uplugin"))
@@ -298,35 +351,76 @@ namespace UnrealBuildBase
 					bIsPlugin = true;
 					bSearchSubFolders = false;
 				}
+				else if (File.HasExtension(".csproj"))
+				{
+					bIsCsProj = true;
+				}
 				else if (File.Name == ".ubtignore")
 				{
 					bSearchSubFolders = false;
 				}
 			}
 
+			bool checkExisting = dir.SubDirectories != null;
+
+			void QueueSubDir(DirectoryItem subDirItem)
+			{
+				if (checkExisting && dir.SubDirectories!.TryGetValue(subDirItem.Name, out Directory? subDir))
+				{
+					if (subDir.IsScanned)
+					{
+						return;
+					}
+				}
+				else
+				{
+					subDir = new();
+					dir.SubDirectories ??= new(FileSystemReference.Comparer);
+					dir.SubDirectories.Add(subDirItem.Name, subDir);
+				}
+				subDir.IsScanned = true;
+
+				queue.Enqueue(() => PopulateRecursively(subDirItem, subDir, queue));
+			}
+
 			if (bIsPlugin)
 			{
-				DirectoryItem? SourceDir;
-				if (Directory.TryGetDirectory("Source", out SourceDir))
+				if (dirItem.TryGetDirectory("Source", out DirectoryItem? sourceDirItem))
 				{
-					Queue.Enqueue(() => FindAllRulesFilesRecursively(SourceDir, Cache, Queue));
+					QueueSubDir(sourceDirItem);
 				}
-
-				// search Build directory as well as it can contain automation projects
-				DirectoryItem? BuildDir;
-				if (Directory.TryGetDirectory("Build", out BuildDir))
+				if (dirItem.TryGetDirectory("Build", out DirectoryItem? buildDirItem))
 				{
-					Queue.Enqueue(() => FindAllRulesFilesRecursively(BuildDir, Cache, Queue));
+					QueueSubDir(buildDirItem);
 				}
 			}
 
 			// If we didn't find anything to stop the search, search all the subdirectories too
-			if (bSearchSubFolders)
+			if (!bSearchSubFolders)
 			{
-				foreach (DirectoryItem SubDirectory in Directory.EnumerateDirectories())
+				return;
+			}
+
+			foreach (DirectoryItem subDirectory in dirItem.EnumerateDirectories())
+			{
+				if (bIsCsProj)
 				{
-					Queue.Enqueue(() => FindAllRulesFilesRecursively(SubDirectory, Cache, Queue));
+					if (subDirectory.Name == "bin" || subDirectory.Name == "obj") // Intermediate files.. we don't want to enter here
+					{
+						continue;
+					}
 				}
+				else if (subDirectory.Name.StartsWith("__External", StringComparison.Ordinal)) // This is a bit annoying but version control likes to leave around these huuuge hierarchies of empty directories
+				{
+					//Console.WriteLine("Most likely leftovers: " + Directory.Location);
+					continue;
+				}
+				//else if (subDirectory.Name == "Intermediate")
+				//{
+				//	Console.WriteLine("Most likely leftovers: " + Directory.Location);
+				//}
+
+				QueueSubDir(subDirectory);
 			}
 		}
 	}

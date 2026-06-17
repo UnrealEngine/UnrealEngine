@@ -9,52 +9,29 @@
 #include "Misc/DisplayClusterLog.h"
 
 
-bool FDisplayClusterPacketInternal::Serialize(FMemoryWriter& Arch)
+void FDisplayClusterPacketInternal::SerializeDC(FArchive& Ar)
 {
 	// Header
-	Arch << Name;
-	Arch << Type;
-	Arch << Protocol;
+	Ar << Name;
+	Ar << Type;
+	Ar << Protocol;
 
 	// Comm result
-	Arch << CommResult;
+	Ar << CommResult;
 
 	// Arguments
-	Arch << TextArguments;
-	Arch << BinaryArguments;
+	Ar << TextArguments;
+	Ar << BinaryArguments;
 
 	// Objects
-	Arch << TextObjects;
-	Arch << BinaryObjects;
-
-	return true;
-}
-
-bool FDisplayClusterPacketInternal::Deserialize(FMemoryReader& Arch)
-{
-	// Header
-	Arch << Name;
-	Arch << Type;
-	Arch << Protocol;
-
-	// Comm result
-	Arch << CommResult;
-
-	// Arguments
-	Arch << TextArguments;
-	Arch << BinaryArguments;
-
-	// Objects
-	Arch << TextObjects;
-	Arch << BinaryObjects;
-
-	return true;
+	Ar << TextObjects;
+	Ar << BinaryObjects;
 }
 
 FString FDisplayClusterPacketInternal::ToString() const
 {
 	return FString::Printf(TEXT("<Protocol=%s, Type=%s, Name=%s, CommErr=%d Args={%s} Text_Objects=%d Bin_Objects=%d>"),
-		*GetProtocol(), *GetType(), *GetName(), CommResult, *ArgsToString(), TextObjects.Num(), BinaryObjects.Num());
+		*GetProtocol(), *GetType(), *GetName(), EnumToUnderlyingType(CommResult), *ArgsToString(), TextObjects.Num(), BinaryObjects.Num());
 }
 
 FString FDisplayClusterPacketInternal::ArgsToString() const
@@ -83,11 +60,11 @@ bool FDisplayClusterPacketInternal::SendPacket(FDisplayClusterSocketOperations& 
 
 	if (!SocketOps.IsOpen())
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s not connected"), *SocketOps.GetConnectionName());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls not connected", *SocketOps.GetConnectionName());
 		return false;
 	}
 
-	UE_LOG(LogDisplayClusterNetwork, VeryVerbose, TEXT("%s - sending internal packet..."), *SocketOps.GetConnectionName());
+	UE_LOGF(LogDisplayClusterNetwork, VeryVerbose, "%ls - sending internal packet...", *SocketOps.GetConnectionName());
 
 	TArray<uint8> DataBuffer;
 	FMemoryWriter MemoryWriter(DataBuffer);
@@ -96,28 +73,25 @@ bool FDisplayClusterPacketInternal::SendPacket(FDisplayClusterSocketOperations& 
 	MemoryWriter.Seek(sizeof(FPacketHeader));
 
 	// Serialize the packet body
-	if (!Serialize(MemoryWriter))
-	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - couldn't serialize a packet"), *SocketOps.GetConnectionName());
-		return false;
-	}
+	SerializeDC(MemoryWriter);
 
 	// Initialize the packet header
 	FPacketHeader PacketHeader;
 	PacketHeader.PacketBodyLength = static_cast<uint32>(DataBuffer.Num() - sizeof(FPacketHeader));
-	UE_LOG(LogDisplayClusterNetwork, VeryVerbose, TEXT("%s - Outgoing packet header: %s"), *SocketOps.GetConnectionName(), *PacketHeader.ToString());
+	UE_LOGF(LogDisplayClusterNetwork, VeryVerbose, "%ls - Outgoing packet header: %ls", *SocketOps.GetConnectionName(), *PacketHeader.ToString());
 
 	// Fill packet header with packet data length
 	FMemory::Memcpy(DataBuffer.GetData(), &PacketHeader, sizeof(FPacketHeader));
 
 	// Send the header
-	if (!SocketOps.SendChunk(DataBuffer, DataBuffer.Num(), FString("send-internal-msg")))
+	static const FString SendMsgLogStr(TEXT("send-internal-msg"));
+	if (!SocketOps.SendChunk(DataBuffer, DataBuffer.Num(), SendMsgLogStr))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("%s - Couldn't send a packet"), *SocketOps.GetConnectionName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "%ls - Couldn't send a packet", *SocketOps.GetConnectionName());
 		return false;
 	}
 
-	UE_LOG(LogDisplayClusterNetwork, VeryVerbose, TEXT("%s - Packet sent"), *SocketOps.GetConnectionName());
+	UE_LOGF(LogDisplayClusterNetwork, VeryVerbose, "%ls - Packet sent", *SocketOps.GetConnectionName());
 
 	return true;
 }
@@ -128,7 +102,7 @@ bool FDisplayClusterPacketInternal::RecvPacket(FDisplayClusterSocketOperations& 
 
 	if (!SocketOps.IsOpen())
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - not connected"), *SocketOps.GetConnectionName());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - not connected", *SocketOps.GetConnectionName());
 		return false;
 	}
 
@@ -137,9 +111,10 @@ bool FDisplayClusterPacketInternal::RecvPacket(FDisplayClusterSocketOperations& 
 
 	// Read packet header
 	DataBuffer.Reset();
-	if (!SocketOps.RecvChunk(DataBuffer, sizeof(FPacketHeader), FString("recv-internal-chunk-header")))
+	static const FString RecvChunkHeaderLogStr(TEXT("recv-internal-chunk-header"));
+	if (!SocketOps.RecvChunk(DataBuffer, sizeof(FPacketHeader), RecvChunkHeaderLogStr))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("%s couldn't receive packet header"), *SocketOps.GetConnectionName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "%ls couldn't receive packet header", *SocketOps.GetConnectionName());
 		return false;
 	}
 
@@ -148,28 +123,25 @@ bool FDisplayClusterPacketInternal::RecvPacket(FDisplayClusterSocketOperations& 
 	FMemory::Memcpy(&PacketHeader, DataBuffer.GetData(), sizeof(FPacketHeader));
 	DataBuffer.Reset();
 
-	UE_LOG(LogDisplayClusterNetwork, VeryVerbose, TEXT("%s - packet header received: %s"), *SocketOps.GetConnectionName(), *PacketHeader.ToString());
+	UE_LOGF(LogDisplayClusterNetwork, VeryVerbose, "%ls - packet header received: %ls", *SocketOps.GetConnectionName(), *PacketHeader.ToString());
 	check(PacketHeader.PacketBodyLength > 0);
 
 	// Read packet body
-	if (!SocketOps.RecvChunk(DataBuffer, PacketHeader.PacketBodyLength, FString("recv-internal-chunk-body")))
+	static const FString RecvChunkBodyLogStr(TEXT("recv-internal-chunk-body"));
+	if (!SocketOps.RecvChunk(DataBuffer, PacketHeader.PacketBodyLength, RecvChunkBodyLogStr))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("%s couldn't receive packet body"), *SocketOps.GetConnectionName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "%ls couldn't receive packet body", *SocketOps.GetConnectionName());
 		return false;
 	}
 
 	// We need to set a correct value for array size before deserialization
 	DataBuffer.SetNumUninitialized(PacketHeader.PacketBodyLength, EAllowShrinking::No);
 
-	UE_LOG(LogDisplayClusterNetwork, VeryVerbose, TEXT("%s - packet body received"), *SocketOps.GetConnectionName());
+	UE_LOGF(LogDisplayClusterNetwork, VeryVerbose, "%ls - packet body received", *SocketOps.GetConnectionName());
 
 	// Deserialize packet from buffer
-	FMemoryReader Arch = FMemoryReader(DataBuffer, false);
-	if (!Deserialize(Arch))
-	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s couldn't deserialize a packet"), *SocketOps.GetConnectionName());
-		return false;
-	}
+	FMemoryReader MemoryReader(DataBuffer);
+	SerializeDC(MemoryReader);
 
 	// Succeeded
 	return true;
@@ -177,5 +149,5 @@ bool FDisplayClusterPacketInternal::RecvPacket(FDisplayClusterSocketOperations& 
 
 FString FDisplayClusterPacketInternal::ToLogString(bool bDetailed) const
 {
-	return bDetailed ? ToString() : FString::Printf(TEXT("<Protocol=%s, Type=%s, Name=%s, CommErr=%d>"), *Protocol, *Type, *Name, CommResult);
+	return bDetailed ? ToString() : FString::Printf(TEXT("<Protocol=%s, Type=%s, Name=%s, CommErr=%d>"), *Protocol, *Type, *Name, EnumToUnderlyingType(CommResult));
 }

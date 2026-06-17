@@ -3,6 +3,7 @@
 #if WITH_STATETREE_TRACE_DEBUGGER
 
 #include "Debugger/StateTreeTraceAnalyzer.h"
+#include "Common/ProviderLock.h"
 #include "Debugger/StateTreeDebugger.h"
 #include "Debugger/StateTreeTraceProvider.h"
 #include "Debugger/StateTreeTraceTypes.h"
@@ -37,7 +38,7 @@ bool FStateTreeTraceAnalyzer::OnEvent(const uint16 RouteId, EStyle Style, const 
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/FStateTreeAnalyzer"));
 
-	TraceServices::FAnalysisSessionEditScope _(Session);
+	TraceServices::FProviderEditScopeLock ProviderEditScope(Provider);
 
 	const auto& EventData = Context.EventData;
 	switch (RouteId)
@@ -71,12 +72,12 @@ bool FStateTreeTraceAnalyzer::OnEvent(const uint16 RouteId, EStyle Style, const 
 				}
 				else
 				{
-					UE_LOG(LogStateTree, Warning, TEXT("Traces are not using the same StateTree asset version as the current asset."));
+					UE_LOGF(LogStateTree, Warning, "Traces are not using the same StateTree asset version as the current asset.");
 				}
 			}
 			else
 			{
-				UE_LOG(LogStateTree, Warning, TEXT("Unable to find StateTree asset: %s : %s"), *ObjectPathName, *ObjectName);
+				UE_LOGF(LogStateTree, Warning, "Unable to find StateTree asset: %ls : %ls", *ObjectPathName, *ObjectName);
 			}
 			break;
 		}
@@ -106,7 +107,7 @@ bool FStateTreeTraceAnalyzer::OnEvent(const uint16 RouteId, EStyle Style, const 
 			}
 			else
 			{
-				UE_LOG(LogStateTree, Error, TEXT("Instance frame event refers to an asset Id that wasn't added previously."));
+				UE_LOGF(LogStateTree, Error, "Instance frame event refers to an asset Id that wasn't added previously.");
 			}
 
 			break;
@@ -256,7 +257,7 @@ bool FStateTreeTraceAnalyzer::OnEvent(const uint16 RouteId, EStyle Style, const 
 							}
 							else
 							{
-								UE_LOG(LogStateTree, Error, TEXT("Instance frame event refers to an asset Id that wasn't added previously."));
+								UE_LOGF(LogStateTree, Error, "Instance frame event refers to an asset Id that wasn't added previously.");
 								continue;
 							}
 						}

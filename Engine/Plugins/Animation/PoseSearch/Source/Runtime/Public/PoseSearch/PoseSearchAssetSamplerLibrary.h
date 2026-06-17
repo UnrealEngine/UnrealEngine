@@ -38,10 +38,6 @@ struct FPoseSearchAssetSamplerInput
 	// blend parameters if Animation is a blend space
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
 	FVector BlendParameters = FVector::ZeroVector;
-	
-	// frequency of sampling while sampling the root transform of blend spaces
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
-	int32 RootTransformSamplingRate = UE::PoseSearch::FAnimationAssetSampler::DefaultRootTransformSamplingRate;
 };
 
 USTRUCT(Experimental, BlueprintType, Category="Animation|Pose Search")
@@ -49,7 +45,31 @@ struct FPoseSearchAssetSamplerPose
 {
 	GENERATED_BODY()
 
+	FPoseSearchAssetSamplerPose() = default;
+
+	FPoseSearchAssetSamplerPose(const FPoseSearchAssetSamplerPose& Other)
+	: RootTransform(Other.RootTransform)
+	, BoneContainer(Other.BoneContainer)
+	, Pose(Other.Pose)
+	, Curve(Other.Curve)
+	, ComponentSpacePose(Other.ComponentSpacePose)
+	{
+		Pose.SetBoneContainer(&BoneContainer);
+		const_cast<FCompactHeapPose&>(ComponentSpacePose.GetPose()).SetBoneContainer(&BoneContainer);
+	}
+
+	FPoseSearchAssetSamplerPose& operator=(const FPoseSearchAssetSamplerPose& Other)
+	{
+		if (this != &Other)
+		{
+			this->~FPoseSearchAssetSamplerPose();
+			new(this) FPoseSearchAssetSamplerPose(Other);
+		}
+		return *this;
+	}
+
 	FTransform RootTransform = FTransform::Identity;
+	FBoneContainer BoneContainer;
 	FCompactHeapPose Pose;
 	FBlendedHeapCurve Curve;
 	// @todo: add Attribute(s)
@@ -72,8 +92,10 @@ class UPoseSearchAssetSamplerLibrary : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
-	static UE_API FPoseSearchAssetSamplerPose SamplePose(const UAnimInstance* AnimInstance, const FPoseSearchAssetSamplerInput Input);
+	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe, AdvancedDisplay = "AnimInstance"))
+	static UE_API FPoseSearchAssetSamplerPose SamplePose(const FPoseSearchAssetSamplerInput Input, const UAnimInstance* AnimInstance = nullptr);
+
+	static UE_API FPoseSearchAssetSamplerPose SamplePose(const FBoneContainer& BoneContainer, const FPoseSearchAssetSamplerInput Input);
 
 	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
 	static UE_API FTransform GetTransformByName(UPARAM(ref) FPoseSearchAssetSamplerPose& AssetSamplerPose, FName BoneName, EPoseSearchAssetSamplerSpace Space = EPoseSearchAssetSamplerSpace::World);
@@ -89,7 +111,7 @@ public:
 	{
 		if (!ComponentSpacePose.GetPose().IsValid())
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::GetTransform invalid Pose"));
+			UE_LOGF(LogPoseSearch, Error, "UPoseSearchAssetSamplerLibrary::GetTransform invalid Pose");
 			return FTransform::Identity;
 		}
 
@@ -97,14 +119,14 @@ public:
 		{
 			if (Space != EPoseSearchAssetSamplerSpace::World)
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::GetTransform invalid Space %s to get the RootTransform. Expected space: %s"), *UEnum::GetDisplayValueAsText(Space).ToString(), *UEnum::GetDisplayValueAsText(EPoseSearchAssetSamplerSpace::World).ToString());
+				UE_LOGF(LogPoseSearch, Error, "UPoseSearchAssetSamplerLibrary::GetTransform invalid Space %ls to get the RootTransform. Expected space: %ls", *UEnum::GetDisplayValueAsText(Space).ToString(), *UEnum::GetDisplayValueAsText(EPoseSearchAssetSamplerSpace::World).ToString());
 			}
 			return RootTransform;
 		}
 	
 		if (!ComponentSpacePose.GetPose().IsValidIndex(CompactPoseBoneIndex))
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::GetTransform invalid CompactPoseBoneIndex %d"), CompactPoseBoneIndex.GetInt());
+			UE_LOGF(LogPoseSearch, Error, "UPoseSearchAssetSamplerLibrary::GetTransform invalid CompactPoseBoneIndex %d", CompactPoseBoneIndex.GetInt());
 			return FTransform::Identity;
 		}
 	

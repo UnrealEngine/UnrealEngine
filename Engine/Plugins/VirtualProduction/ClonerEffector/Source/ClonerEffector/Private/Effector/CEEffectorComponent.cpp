@@ -306,7 +306,7 @@ void UCEEffectorComponent::PostEditImport()
 		{
 			if (UCEClonerEffectorExtension* ClonerExtension = ClonerExtensionWeak.Get())
 			{
-				UE_LOG(LogCEEffector, Log, TEXT("Linking effector %s to cloner %s after duplication"), *Owner->GetActorNameOrLabel(), *ClonerExtension->GetClonerComponent()->GetOwner()->GetActorNameOrLabel())
+				UE_LOGF(LogCEEffector, Log, "Linking effector %ls to cloner %ls after duplication", *Owner->GetActorNameOrLabel(), *ClonerExtension->GetClonerComponent()->GetOwner()->GetActorNameOrLabel())
 
 				ClonerExtension->LinkEffector(Owner);
 			}
@@ -716,6 +716,12 @@ void UCEEffectorComponent::OnEffectsChanged()
 #if WITH_EDITOR
 void UCEEffectorComponent::OnVisualizerOptionsChanged()
 {
+	// Only run this while in editor
+	if (!GIsEditor)
+	{
+		return;
+	}
+
 	for (const TWeakObjectPtr<UDynamicMeshComponent>& VisualizerComponentWeak : VisualizerComponentsWeak)
 	{
 		if (UDynamicMeshComponent* VisualizerComponent = VisualizerComponentWeak.Get())

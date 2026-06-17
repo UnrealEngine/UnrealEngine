@@ -13,6 +13,7 @@
 #include "Toolkits/NiagaraSimCacheToolkit.h"
 #include "ToolMenus.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "HAL/FileManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogNiagaraSimCache, Log, All);
 
@@ -55,14 +56,14 @@ void ExportToDiskInternal(TArrayType CachesToExport)
 		{
 			if (!FileManager.DeleteDirectory(*CacheRootFolder, true, true))
 			{
-				UE_LOG(LogNiagaraSimCache, Warning, TEXT("Unable to delete existing folder %s"), *CacheRootFolder);
+				UE_LOGF(LogNiagaraSimCache, Warning, "Unable to delete existing folder %ls", *CacheRootFolder);
 				bWarning = true;
 				continue;
 			}
 		}
 		if (!FileManager.MakeDirectory(*CacheRootFolder, true))
 		{
-			UE_LOG(LogNiagaraSimCache, Warning, TEXT("Unable to create folder %s"), *CacheRootFolder);
+			UE_LOGF(LogNiagaraSimCache, Warning, "Unable to create folder %ls", *CacheRootFolder);
 			bWarning = true;
 			continue;
 		}

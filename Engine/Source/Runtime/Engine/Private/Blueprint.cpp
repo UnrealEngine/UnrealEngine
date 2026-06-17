@@ -309,7 +309,7 @@ void UBlueprintCore::Serialize(FArchive& Ar)
 			// If we serialized in a skeleton class, make sure it and all its children are updated to be transient
 			SkeletonGeneratedClass->SetFlags(RF_Transient);
 			TArray<UObject*> SubObjs;
-			GetObjectsWithOuter(SkeletonGeneratedClass, SubObjs, true);
+			GetObjectsWithOuter(SkeletonGeneratedClass, SubObjs, EGetObjectsFlags::IncludeNestedObjects);
 			for(auto SubObjIt = SubObjs.CreateIterator(); SubObjIt; ++SubObjIt)
 			{
 				(*SubObjIt)->SetFlags(RF_Transient);
@@ -412,6 +412,8 @@ void UBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 		// Cache the BP for use (immediate, since we're about to save)
 		FFindInBlueprintSearchManager::Get().AddOrUpdateBlueprintSearchMetadata(this, Flags, OverrideVersion);
+
+		FBlueprintEditorUtils::RecompileBeforeSaveIfNeeded(this);
 	}
 }
 
@@ -522,14 +524,12 @@ bool UBlueprint::RenameGeneratedClasses(const TCHAR* NewName, UObject* NewOuter,
 
 	if (bRenameGeneratedClasses)
 	{
-		const auto TryFreeCDOName = [](FName NewClassName, UObject* NewOuter, ERenameFlags InFlags)
+		const auto TryFreeName = [](const FString& NewClassString, UObject* NewOuter, ERenameFlags InFlags)
 			{
-				const FString& NewCDOName = FString(DEFAULT_OBJECT_PREFIX) + NewClassName.ToString();
-
-				if (UObject* ExistingCDO = StaticFindObjectFast(UObject::StaticClass(), NewOuter, *NewCDOName))
+				if (UObject* ExistingObject = StaticFindObjectFast(UObject::StaticClass(), NewOuter, *NewClassString))
 				{
-					const FName NewName = MakeUniqueObjectName(NewOuter, ExistingCDO->GetClass(), *NewCDOName);
-					ExistingCDO->Rename(*(NewName.ToString()), NewOuter, InFlags | REN_DontCreateRedirectors);
+					const FName NewName = MakeUniqueObjectName(NewOuter, ExistingObject->GetClass(), *NewClassString);
+					ExistingObject->Rename(*(NewName.ToString()), NewOuter, InFlags | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 				}
 			};
 
@@ -545,7 +545,7 @@ bool UBlueprint::RenameGeneratedClasses(const TCHAR* NewName, UObject* NewOuter,
 
 					if (bFoundRedirector)
 					{
-						Redirector->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+						Redirector->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 					}
 				}
 			};
@@ -557,10 +557,11 @@ bool UBlueprint::RenameGeneratedClasses(const TCHAR* NewName, UObject* NewOuter,
 		UPackage* NewTopLevelObjectOuter = NewOuter ? NewOuter->GetOutermost() : nullptr;
 		if (GeneratedClass != nullptr)
 		{
-			// check for collision of CDO name, move aside if necessary:
-			TryFreeCDOName(NewGenClassName, NewTopLevelObjectOuter, Flags);
+			const FString NewGenClassNameString = NewGenClassName.ToString();
+
+			TryFreeName(NewGenClassNameString, NewTopLevelObjectOuter, Flags);
 			CheckRedirectors(NewGenClassName, GeneratedClass, NewTopLevelObjectOuter);
-			const bool bMovedOK = GeneratedClass->Rename(*NewGenClassName.ToString(), NewTopLevelObjectOuter, Flags);
+			const bool bMovedOK = GeneratedClass->Rename(*NewGenClassNameString, NewTopLevelObjectOuter, Flags);
 			if (!bMovedOK)
 			{
 				return false;
@@ -570,14 +571,15 @@ bool UBlueprint::RenameGeneratedClasses(const TCHAR* NewName, UObject* NewOuter,
 		// Also move skeleton class, if different from generated class, to new package (again, to create redirector)
 		const bool bShouldMoveSkeleton =
 			(SkeletonGeneratedClass != nullptr) && 
-			(SkeletonGeneratedClass != GeneratedClass)
-		;
+			(SkeletonGeneratedClass != GeneratedClass);
 
 		if (bShouldMoveSkeleton)
 		{
-			TryFreeCDOName(NewSkelClassName, NewTopLevelObjectOuter, Flags);
+			const FString NewSkelClassNameString = NewSkelClassName.ToString();
+
+			TryFreeName(NewSkelClassNameString, NewTopLevelObjectOuter, Flags);
 			CheckRedirectors(NewSkelClassName, SkeletonGeneratedClass, NewTopLevelObjectOuter);
-			const bool bMovedOK = SkeletonGeneratedClass->Rename(*NewSkelClassName.ToString(), NewTopLevelObjectOuter, Flags);
+			const bool bMovedOK = SkeletonGeneratedClass->Rename(*NewSkelClassNameString, NewTopLevelObjectOuter, Flags);
 			if (!bMovedOK)
 			{
 				return false;
@@ -935,8 +937,7 @@ void UBlueprint::ForceLoadGraph(UObject* Object)
 				// make sure this objects loaded inner objects are also loaded - this specifically handles 
 				// natively created objects like BodySetup that are not reachable by FReferenceFinder:
 				TArray<UObject*> SubObjs;
-				const bool bIncludeNested = true;
-				GetObjectsWithOuter(ReachableObject, SubObjs, bIncludeNested, RF_Transient, EInternalObjectFlags::Garbage);
+				GetObjectsWithOuter(ReachableObject, SubObjs, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
 				for(UObject* SubObj : SubObjs)
 				{
 					if(SubObj->HasAnyFlags(RF_WasLoaded) && !SubObj->HasAnyFlags(RF_LoadCompleted))
@@ -1043,13 +1044,6 @@ void UBlueprint::GetReparentingRules(TSet< const UClass* >& AllowedChildrenOfCla
 bool UBlueprint::CanAlwaysRecompileWhilePlayingInEditor() const
 {
 	return false;
-}
-
-void UBlueprint::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 }
 
 void UBlueprint::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
@@ -1213,6 +1207,37 @@ void UBlueprint::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 #endif
 }
 
+#if WITH_EDITOR
+void UBlueprint::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Emplace(FBlueprintTags::ParentClassPath, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UBlueprint", "ParentClass", "Parent Class"))
+		.SetTooltip(NSLOCTEXT("UBlueprint", "ParentClassTooltip", "The parent class of this blueprint.")));
+
+	OutMetadata.Emplace(FBlueprintTags::NativeParentClassPath, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UBlueprint", "NativeParentClass", "Native Parent Class"))
+		.SetTooltip(NSLOCTEXT("UBlueprint", "NativeParentClassTooltip", "The native parent class of this blueprint.")));
+
+	OutMetadata.Emplace(FBlueprintTags::NumReplicatedProperties, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UBlueprint", "NumReplicatedProperties", "Replicated Properties"))
+		.SetTooltip(NSLOCTEXT("UBlueprint", "NumReplicatedPropertiesTooltip", "The number of replicated properties in this blueprint.")));
+
+	OutMetadata.Emplace(FBlueprintTags::IsDataOnly, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UBlueprint", "IsDataOnly", "Is Data Only"))
+		.SetTooltip(NSLOCTEXT("UBlueprint", "IsDataOnlyTooltip", "Whether this is a data-only blueprint.")));
+
+	OutMetadata.Emplace(FBlueprintTags::NumNativeComponents, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UBlueprint", "NumNativeComponents", "Native Components"))
+		.SetTooltip(NSLOCTEXT("UBlueprint", "NumNativeComponentsTooltip", "The number of native components in this blueprint.")));
+
+	OutMetadata.Emplace(FBlueprintTags::NumBlueprintComponents, FAssetRegistryTagMetadata()
+		.SetDisplayName(NSLOCTEXT("UBlueprint", "NumBlueprintComponents", "Blueprint Components"))
+		.SetTooltip(NSLOCTEXT("UBlueprint", "NumBlueprintComponentsTooltip", "The number of blueprint components in this blueprint.")));
+}
+#endif
+
 void UBlueprint::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const
 {
 	Super::ThreadedPostLoadAssetRegistryTagsOverride(Context);
@@ -1345,7 +1370,6 @@ bool UBlueprint::ForceLoad(UObject* Obj)
 	FLinkerLoad* Linker = Obj->GetLinker();
 	if (Linker && !Obj->HasAnyFlags(RF_LoadCompleted))
 	{
-		check(!GEventDrivenLoaderEnabled);
 		UE::TUniqueLock LinkerLock(Linker->Mutex);
 		Obj->SetFlags(RF_NeedLoad);
 		Linker->Preload(Obj);
@@ -1598,7 +1622,7 @@ void UBlueprint::BeginCacheForCookedPlatformData(const ITargetPlatform *TargetPl
 
 		if (NumCookedComponents > 0)
 		{
-			UE_LOG(LogBlueprint, Log, TEXT("%s: Cooked %d component(s) in %.02g ms"), *GetName(), NumCookedComponents, (FPlatformTime::Seconds() - StartTime) * 1000.0);
+			UE_LOGF(LogBlueprint, Log, "%ls: Cooked %d component(s) in %.02g ms", *GetName(), NumCookedComponents, (FPlatformTime::Seconds() - StartTime) * 1000.0);
 		}
 	}
 }
@@ -1873,7 +1897,7 @@ ETimelineSigType UBlueprint::GetTimelineSignatureForFunctionByName(const FName& 
 		FObjectPropertyBase* ObjProperty = FindFProperty<FObjectPropertyBase>(SkeletonGeneratedClass, ObjectPropertyName);
 		if(ObjProperty == NULL)
 		{
-			UE_LOG(LogBlueprint, Log, TEXT("GetTimelineSignatureForFunction: Object Property '%s' not found."), *ObjectPropertyName.ToString());
+			UE_LOGF(LogBlueprint, Log, "GetTimelineSignatureForFunction: Object Property '%ls' not found.", *ObjectPropertyName.ToString());
 			return ETS_InvalidSignature;
 		}
 
@@ -1883,14 +1907,14 @@ ETimelineSigType UBlueprint::GetTimelineSignatureForFunctionByName(const FName& 
 	UFunction* Function = FindUField<UFunction>(UseClass, FunctionName);
 	if(Function == NULL)
 	{
-		UE_LOG(LogBlueprint, Log, TEXT("GetTimelineSignatureForFunction: Function '%s' not found in class '%s'."), *FunctionName.ToString(), *UseClass->GetName());
+		UE_LOGF(LogBlueprint, Log, "GetTimelineSignatureForFunction: Function '%ls' not found in class '%ls'.", *FunctionName.ToString(), *UseClass->GetName());
 		return ETS_InvalidSignature;
 	}
 
 	return UTimelineComponent::GetTimelineSignatureForFunction(Function);
 
 
-	//UE_LOG(LogBlueprint, Log, TEXT("GetTimelineSignatureForFunction: No SkeletonGeneratedClass in Blueprint '%s'."), *GetName());
+	//UE_LOGF(LogBlueprint, Log, "GetTimelineSignatureForFunction: No SkeletonGeneratedClass in Blueprint '%ls'.", *GetName());
 	//return ETS_InvalidSignature;
 }
 
@@ -2050,7 +2074,7 @@ bool UBlueprint::ChangeOwnerOfTemplates()
 			if (!isValid)
 			{
 				check(Outer);
-				UE_LOG(LogBlueprint, Warning, TEXT("ChangeOwnerOfTemplates: Cannot generate a deterministic new name. Old name: %s New outer: %s"), *Name, *Outer->GetName());
+				UE_LOGF(LogBlueprint, Warning, "ChangeOwnerOfTemplates: Cannot generate a deterministic new name. Old name: %ls New outer: %ls", *Name, *Outer->GetName());
 			}
 		}
 
@@ -2074,7 +2098,7 @@ bool UBlueprint::ChangeOwnerOfTemplates()
 			{
 				if (Component->GetOuter() == this)
 				{
-					const bool bRenamed = Component->Rename(*Component->GetName(), BPGClass, REN_DoNotDirty);
+					const bool bRenamed = Component->Rename(*Component->GetName(), BPGClass, REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 					ensure(bRenamed);
 					bIsStillStale |= !bRenamed;
 					bMigratedOwner = true;
@@ -2095,7 +2119,7 @@ bool UBlueprint::ChangeOwnerOfTemplates()
 				{
 					const FName OldTemplateName = Template->GetFName();
 					ensure(!OldTemplateName.ToString().EndsWith(UTimelineTemplate::TemplatePostfix));
-					const bool bRenamed = Template->Rename(*UTimelineTemplate::TimelineVariableNameToTemplateName(Template->GetFName()), BPGClass, REN_DoNotDirty);
+					const bool bRenamed = Template->Rename(*UTimelineTemplate::TimelineVariableNameToTemplateName(Template->GetFName()), BPGClass, REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 					ensure(bRenamed);
 					bIsStillStale |= !bRenamed;
 					ensure(OldTemplateName == Template->GetVariableName());
@@ -2108,7 +2132,7 @@ bool UBlueprint::ChangeOwnerOfTemplates()
 		{
 			if (Curve && (Curve->GetOuter() == this))
 			{
-				const bool bRenamed = Curve->Rename(FUniqueNewNameHelper(Curve->GetName(), BPGClass).Get(), BPGClass, REN_DoNotDirty);
+				const bool bRenamed = Curve->Rename(FUniqueNewNameHelper(Curve->GetName(), BPGClass).Get(), BPGClass, REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 				ensure(bRenamed);
 				bIsStillStale |= !bRenamed;
 			}
@@ -2118,7 +2142,7 @@ bool UBlueprint::ChangeOwnerOfTemplates()
 		{
 			if(SCS->GetOuter() == this)
 			{
-				const bool bRenamed = SCS->Rename(FUniqueNewNameHelper(SCS->GetName(), BPGClass).Get(), BPGClass, REN_DoNotDirty);
+				const bool bRenamed = SCS->Rename(FUniqueNewNameHelper(SCS->GetName(), BPGClass).Get(), BPGClass, REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 				ensure(bRenamed);
 				bIsStillStale |= !bRenamed;
 				bMigratedOwner = true;
@@ -2129,7 +2153,7 @@ bool UBlueprint::ChangeOwnerOfTemplates()
 				UActorComponent* Component = SCSNode ? ToRawPtr(SCSNode->ComponentTemplate) : NULL;
 				if (Component && Component->GetOuter() == this)
 				{
-					const bool bRenamed = Component->Rename(FUniqueNewNameHelper(Component->GetName(), BPGClass).Get(), BPGClass, REN_DoNotDirty);
+					const bool bRenamed = Component->Rename(FUniqueNewNameHelper(Component->GetName(), BPGClass).Get(), BPGClass, REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 					ensure(bRenamed);
 					bIsStillStale |= !bRenamed;
 					bMigratedOwner = true;
@@ -2163,7 +2187,7 @@ bool UBlueprint::ChangeOwnerOfTemplates()
 	}
 	else
 	{
-		UE_LOG(LogBlueprint, Log, TEXT("ChangeOwnerOfTemplates: No BlueprintGeneratedClass in %s"), *GetName());
+		UE_LOGF(LogBlueprint, Log, "ChangeOwnerOfTemplates: No BlueprintGeneratedClass in %ls", *GetName());
 	}
 	return !bIsStillStale;
 }
@@ -2325,6 +2349,16 @@ UClass* UBlueprint::GetBlueprintParentClassFromAssetTags(const FAssetData& Bluep
 
 #endif
 
+void UBlueprint::BroadcastChanged()
+{
+	if(bBeingCompiled)
+	{
+		return;
+	}
+
+	ChangedEvent.Broadcast(this);
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 TArrayView<const TObjectPtr<UBlueprintExtension>> UBlueprint::GetExtensions() const
@@ -2350,6 +2384,14 @@ int32 UBlueprint::RemoveExtension(const TObjectPtr<UBlueprintExtension>& InExten
 }
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void UBlueprint::GeneratedClassPreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
+{
+}
+
+void UBlueprint::GeneratedClassPostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
+{
+}
 
 #endif //WITH_EDITOR
 

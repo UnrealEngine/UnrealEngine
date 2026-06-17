@@ -6,6 +6,7 @@
 #include "AvaShapesDefs.h"
 #include "AvaShapeUVParameters.h"
 #include "Containers/Array.h"
+#include "Materials/MaterialInterface.h"
 #include "Math/MathFwd.h"
 #include "AvaShapeMesh.generated.h"
 
@@ -114,6 +115,21 @@ struct FAvaShapeMeshData
 	FName GetMeshName() const
 	{
 		return MeshName;
+	}
+
+	EMaterialType GetMaterialType() const
+	{
+		return MaterialType;
+	}
+
+	UMaterialInterface* GetMaterial() const
+	{
+		return Material;
+	}
+
+	const FAvaShapeParametricMaterial& GetParametricMaterial() const
+	{
+		return ParametricMaterial;
 	}
 
 protected:

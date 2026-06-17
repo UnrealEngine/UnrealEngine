@@ -7,6 +7,7 @@
 #include "VerseVM/VVMHeap.h"
 #include "VerseVM/VVMLoadFieldInlineCache.h"
 #include "VerseVM/VVMShape.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {
@@ -20,20 +21,28 @@ struct VObject : VHeapValue
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 
-	FOpResult LoadField(FAllocationContext Context, const VUniqueString& Name, FLoadFieldCacheCase* OutCacheCase = nullptr);
+	FOpResult LoadField(FAllocationContext Context, const VUniqueString& Name, VValue Self = VValue(), FLoadFieldCacheCase* OutCacheCase = nullptr);
+
+	template <EWriteMode WriteMode = EWriteMode::Default>
 	FOpResult SetField(FAllocationContext Context, const VUniqueString& Name, VValue Value);
 
 	bool IsStruct() { return IsDeeplyMutable(); }
 	void SetIsStruct() { SetIsDeeplyMutable(); }
 
-	void VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visitor);
-
-	COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs);
-
 	// `TBinaryFunction` should be invocable with `(declval<FUtf8StringView>(), declval<FOpResult>())`.
 	template <typename TBinaryFunction>
 	bool AllFields(FAllocationContext Context, TBinaryFunction);
+
+	VClass& GetClass() const
+	{
+		return GetEmergentType()->Type->StaticCast<VClass>();
+	}
+
+	void VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visitor);
+
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
+
+	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
 
 protected:
 	friend class FInterpreter;
@@ -44,8 +53,12 @@ protected:
 
 	static constexpr const size_t DataAlignment = VERSE_HEAP_MIN_ALIGN;
 
-	COREUOBJECT_API FOpResult LoadField(FAllocationContext Context, VEmergentType& EmergentType, const VShape::VEntry* Field, FLoadFieldCacheCase* OutCacheCase = nullptr);
+	COREUOBJECT_API FOpResult LoadField(FAllocationContext Context, VEmergentType& EmergentType, const VShape::VEntry* Field, VValue Self = VValue(), FLoadFieldCacheCase* OutCacheCase = nullptr);
+
+	template <EWriteMode WriteMode>
 	static FOpResult SetField(FAllocationContext Context, const VShape& Shape, const VUniqueString& Name, void* Data, VValue Value);
+
+	template <EWriteMode WriteMode>
 	static FOpResult SetField(FAllocationContext Context, const VShape::VEntry& Field, void* Data, VValue Value);
 
 	static size_t DataOffset(const VCppClassInfo& CppClassInfo);

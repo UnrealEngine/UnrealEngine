@@ -3,9 +3,11 @@
 #include "IOS/ApplePlatformBackgroundHttpRequest.h"
 #include "IOS/ApplePlatformBackgroundHttpManager.h"
 #include "IOS/ApplePlatformBackgroundHttp.h"
-#include "IOS/IOSBackgroundURLSessionHandler.h"
+#include "BackgroundURLSessionHandler.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
+
+#import <Foundation/NSURLSession.h>
 
 FApplePlatformBackgroundHttpRequest::FApplePlatformBackgroundHttpRequest()
 	: DownloadId(FBackgroundURLSessionHandler::InvalidDownloadId)
@@ -64,7 +66,7 @@ void FApplePlatformBackgroundHttpRequest::UpdateProgress()
 				{
 					// time up, still no metrics? report 0s
 					MetricsWaitCounter = -1;
-					UE_LOG(LogBackgroundHttpRequest, Error, TEXT("OptionalMetricsInfo still missing after waiting for 30 cycles: RequestID:%s"), *GetRequestID());
+					UE_LOGF(LogBackgroundHttpRequest, Error, "OptionalMetricsInfo still missing after waiting for 30 cycles: RequestID:%ls", *GetRequestID());
 					OptionalMetricsInfo = {
 						.TotalBytesDownloaded = 0,
 						.DownloadDuration = 0.0f
@@ -92,6 +94,22 @@ void FApplePlatformBackgroundHttpRequest::UpdateProgress()
 
 		FBackgroundHttpResponsePtr Response = FPlatformBackgroundHttp::ConstructBackgroundResponse(ResultHTTPCode, TemporaryFilePath);
 		CompleteWithExistingResponseData(Response); // will internally call RemoveRequest which will cancel download
+	}
+}
+
+void FApplePlatformBackgroundHttpRequest::ResetProgressTracking()
+{
+	LastReportedDownloadedBytes = 0;
+	MetricsWaitCounter = -1;
+}
+
+void FApplePlatformBackgroundHttpRequest::RotateURLList()
+{
+	if (URLList.Num() > 1)
+	{
+		FString First = MoveTemp(URLList[0]);
+		URLList.RemoveAt(0, EAllowShrinking::No);
+		URLList.Add(MoveTemp(First));
 	}
 }
 

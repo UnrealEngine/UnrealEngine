@@ -10,6 +10,7 @@
 #define UE_API COMMONUI_API
 
 class UPlayerInput;
+class UUserWidget;
 
 USTRUCT()
 struct FUIActionKeyMapping
@@ -78,7 +79,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = AnalogCursor)
 	bool bEnableCursorAcceleration = true;
 
-	UPROPERTY(EditDefaultsOnly, Category = AnalogCursor, meta = (EditCondition = bEnableAnalogCursorAcceleration))
+	UPROPERTY(EditDefaultsOnly, Category = AnalogCursor, meta = (EditCondition = bEnableCursorAcceleration))
 	float CursorAcceleration = 1500.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = AnalogCursor)
@@ -98,6 +99,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = AnalogCursor)
 	float ScrollMultiplier = 2.5f;
+
+	/** Duration in seconds for hold progress to go from 0.0 to 1.0 while the accept button is held. */
+	UPROPERTY(EditDefaultsOnly, Category = AnalogCursor)
+	float MaxHoldDuration = 1.0f;
 
 	FCommonAnalogCursorSettings() {}
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -120,6 +125,7 @@ public:
 	COMMONUI_API const FUIInputAction* FindAction(FUIActionTag ActionTag) const;
 	const TArray<FUIInputAction>& GetUIInputActions() const { return InputActions; }
 	const FCommonAnalogCursorSettings& GetAnalogCursorSettings() const { return AnalogCursorSettings; }
+	const TSoftClassPtr<UUserWidget>& GetDefaultVirtualPointerClass() const { return DefaultVirtualPointerClass; }
 	bool ShouldLinkCursorToGamepadFocus() const { return bLinkCursorToGamepadFocus; }
 //
 private:
@@ -150,6 +156,10 @@ private:
 
 	UPROPERTY(EditAnywhere, Config, Category = AnalogCursor)
 	FCommonAnalogCursorSettings AnalogCursorSettings;
+
+	/** Widget class used as the software cursor when the virtual pointer is active. Stored here so the cooker tracks it as a dependency. Default is set in the plugin's Config/Input.ini. */
+	UPROPERTY(EditAnywhere, Config, Category = AnalogCursor)
+	TSoftClassPtr<UUserWidget> DefaultVirtualPointerClass;
 };
 
 #undef UE_API

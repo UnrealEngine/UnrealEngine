@@ -24,7 +24,7 @@ protected:
 	IOnlineServicesEngineUtils() {}
 public:
 
-	virtual ~IOnlineServicesEngineUtils() {}
+	virtual ~IOnlineServicesEngineUtils() = default;
 
 	/**
 	 * Gets an FName that uniquely identifies an instance of a world to differentiate online services for PIE

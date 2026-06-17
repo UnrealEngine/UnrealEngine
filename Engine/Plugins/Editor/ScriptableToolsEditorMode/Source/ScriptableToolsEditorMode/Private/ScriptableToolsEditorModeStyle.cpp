@@ -92,14 +92,14 @@ bool FScriptableToolsEditorModeStyle::TryRegisterCustomIcon(FName StyleIdentifie
 
 	if (FPaths::FileExists(FileNameWithPath) == false)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Custom ScriptableTool Icon file not found at path %s (on-disk path is %s)"), *ExternalRelativePath, *FileNameWithPath);
+		UE_LOGF(LogTemp, Warning, "Custom ScriptableTool Icon file not found at path %ls (on-disk path is %ls)", *ExternalRelativePath, *FileNameWithPath);
 		return false;
 	}
 
 	FString Extension = FPaths::GetExtension(FileNameWithPath);
 	if ( !(Extension.Equals("svg", ESearchCase::IgnoreCase) || Extension.Equals("png", ESearchCase::IgnoreCase)) )
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Custom ScriptableTool Icon at path %s has unsupported type, must be svg or png"), *ExternalRelativePath);
+		UE_LOGF(LogTemp, Warning, "Custom ScriptableTool Icon at path %ls has unsupported type, must be svg or png", *ExternalRelativePath);
 		return false;
 	}
 

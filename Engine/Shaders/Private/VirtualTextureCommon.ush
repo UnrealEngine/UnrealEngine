@@ -5,6 +5,7 @@
 #include "Common.ush"
 #include "Random.ush"
 #include "GammaCorrectionCommon.ush"
+#include "/Engine/Shared/VirtualTextureDefinitions.h"
 #ifndef VT_DISABLE_VIEW_UNIFORM_BUFFER
 #define VT_DISABLE_VIEW_UNIFORM_BUFFER 0
 #endif
@@ -23,6 +24,10 @@
 
 #ifndef VT_FEEDBACK_RESERVOIR_SAMPLE
 #define VT_FEEDBACK_RESERVOIR_SAMPLE 0
+#endif
+
+#ifndef VT_SUPPORT_DERIVATIVES
+#define VT_SUPPORT_DERIVATIVES (PIXELSHADER || COMPUTESHADER)
 #endif
 
 #ifndef VISUALIZE
@@ -88,7 +93,7 @@ void FinalizeVirtualTextureFeedback(in FVirtualTextureFeedbackParams Params, in 
 	uint PixelTileIndex = (PixelTilePos.y << FeedbackViewParams.y) + PixelTilePos.x;
 
 	// This code will only run every few pixels...
-	[branch] if (PixelTileIndex == FeedbackViewParams.z)
+	[branch] if (PixelTileIndex == FeedbackViewParams.z && Params.Request != 0xFFFFFFFF)
 	{
 		uint WriteOffset = 0;
 		InterlockedAdd(OutputBuffer[0], 1, WriteOffset);
@@ -185,6 +190,8 @@ struct VTPageTableUniform
 	uint MipBiasGroup; // 2
 	uint ShiftedPageTableID; // 4
 	uint AdaptiveLevelBias; // 4
+	uint AllocatedAdaptiveLevelBias; // 4
+	bool bPageTable32Bit;
 
 	float2 SizeInPages;
 	float2 UVScale;
@@ -204,6 +211,8 @@ VTPageTableUniform VTPageTableUniform_Unpack(uint4 PackedPageTableUniform0, uint
 	result.MipBiasGroup = (PackedPageTableUniform1.y >> 28) & 0x3;
 	result.MaxLevel = PackedPageTableUniform1.z & 0xf;
 	result.AdaptiveLevelBias = (PackedPageTableUniform1.z >> 4) & 0xf;
+	result.AllocatedAdaptiveLevelBias = (PackedPageTableUniform1.z >> 9) & 0xf;
+	result.bPageTable32Bit = (PackedPageTableUniform1.z & 0x100) != 0;
 	result.ShiftedPageTableID = PackedPageTableUniform1.w;
 	return result;
 }
@@ -219,8 +228,10 @@ VTPageTableUniform VTPageTableUniform_Unpack(uint2 PackedPageTableUniform)
 	Result.YOffsetInPages = (PackedPageTableUniform.x >> 12) & 0xfff;
 	Result.vPageTableMipBias = (PackedPageTableUniform.x >> 24) & 0xf;
 	Result.MipBiasGroup = 0;
-	Result.MaxLevel = (PackedPageTableUniform.y >> 24) & 0x3f;
+	Result.MaxLevel = (PackedPageTableUniform.y >> 24) & 0xf;
 	Result.AdaptiveLevelBias = 0;
+	Result.AllocatedAdaptiveLevelBias = 0;
+	Result.bPageTable32Bit = (PackedPageTableUniform.y >> 28) & 0x1;
 	Result.ShiftedPageTableID = PackedPageTableUniform.x & 0xf0000000;
 	return Result;
 }
@@ -241,7 +252,9 @@ struct VTPageTableResult
 	uint4 PageTableValue[4];
 	uint PackedRequest;
 	float MipLevelFrac;
+	bool bPageTable32Bit;
 	uint PendingMips;
+	uint AllocatedAdaptiveBias;
 };
 
 uint GetVirtualTexturePendingMips(uint RequestedLevel, uint4 PackedPageTableValue, uint AccumulatedResult)
@@ -352,6 +365,8 @@ void TextureLoadVirtualPageTableInternal(
 	float2 UV, int vLevel)
 {
 	OutResult.UV = UV * PageTableUniform.SizeInPages;
+	OutResult.bPageTable32Bit = PageTableUniform.bPageTable32Bit;
+	OutResult.AllocatedAdaptiveBias = PageTableUniform.AllocatedAdaptiveLevelBias;
 
 	const uint vLevelClamped = clamp(vLevel, 0, int(PageTableUniform.MaxLevel));
 	uint vPageX = (uint(OutResult.UV.x) + PageTableUniform.XOffsetInPages) >> vLevelClamped;
@@ -387,10 +402,10 @@ void TextureLoadVirtualPageTableInternal(
 	OutResult.PackedRequest |= vPageX;
 	OutResult.PackedRequest |= vPageY << 12;
 
-	// Feedback always encodes vLevel+1, and subtracts 1 on the CPU side.
+	// Feedback always encodes vLevel+N, and subtracts N on the CPU side.
 	// This allows the CPU code to know when we requested a negative vLevel which indicates that we don't have sufficient virtual texture resolution.
-	const uint vLevelPlusOneClamped = clamp(vLevel + 1, 0, int(PageTableUniform.MaxLevel + 1));
-	OutResult.PackedRequest |= vLevelPlusOneClamped << 24;
+	const uint vFeedbackLevel = clamp(vLevel + VirtualTextureFeedbackBias, 0, int(PageTableUniform.MaxLevel + VirtualTextureFeedbackBias));
+	OutResult.PackedRequest |= vFeedbackLevel << 24;
 }
 
 /** Load from page table and store results. Two page table texture version. */
@@ -401,6 +416,8 @@ void TextureLoadVirtualPageTableInternal(
 	float2 UV, int vLevel)
 {
 	OutResult.UV = UV * PageTableUniform.SizeInPages;
+	OutResult.bPageTable32Bit = PageTableUniform.bPageTable32Bit;
+	OutResult.AllocatedAdaptiveBias = PageTableUniform.AllocatedAdaptiveLevelBias;
 
 	const uint vLevelClamped = clamp(vLevel, 0, int(PageTableUniform.MaxLevel));
 	uint vPageX = (uint(OutResult.UV.x) + PageTableUniform.XOffsetInPages) >> vLevelClamped;
@@ -435,10 +452,10 @@ void TextureLoadVirtualPageTableInternal(
 	OutResult.PackedRequest |= vPageX;
 	OutResult.PackedRequest |= vPageY << 12;
 
-	// Feedback always encodes vLevel+1, and subtracts 1 on the CPU side.
+	// Feedback always encodes vLevel+N, and subtracts N on the CPU side.
 	// This allows the CPU code to know when we requested a negative vLevel which indicates that we don't have sufficient virtual texture resolution.
-	const uint vLevelPlusOneClamped = clamp(vLevel + 1, 0, int(PageTableUniform.MaxLevel + 1));
-	OutResult.PackedRequest |= vLevelPlusOneClamped << 24;
+	const uint vFeedbackLevel = clamp(vLevel + VirtualTextureFeedbackBias, 0, int(PageTableUniform.MaxLevel + VirtualTextureFeedbackBias));
+	OutResult.PackedRequest |= vFeedbackLevel << 24;
 }
 
 /**
@@ -464,9 +481,9 @@ VTPageTableResult TextureLoadVirtualPageTable(
 	{
 		UV = UV * PageTableUniform.UVScale;
 		int vLevel = GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup);
-#if PIXELSHADER
+#if VT_SUPPORT_DERIVATIVES
 		vLevel = TextureComputeVirtualMipLevel(Result, DDX(UV), DDY(UV), MipBias, SvPositionXY, PageTableUniform);
-#endif // PIXELSHADER
+#endif // VT_SUPPORT_DERIVATIVES
 		UV = ApplyAddressMode(UV, AddressU, AddressV);
 		TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTableUniform, UV, vLevel);
 		StoreVirtualTextureFeedback(Feedback, Result.PackedRequest, Result.PendingMips);
@@ -486,9 +503,9 @@ VTPageTableResult TextureLoadVirtualPageTable(
 	{
 		UV = UV * PageTableUniform.UVScale;
 		int vLevel = GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup);
-#if PIXELSHADER
+#if VT_SUPPORT_DERIVATIVES
 		vLevel = TextureComputeVirtualMipLevel(Result, DDX(UV), DDY(UV), MipBias, SvPositionXY, PageTableUniform);
-#endif // PIXELSHADER
+#endif // VT_SUPPORT_DERIVATIVES
 		UV = ApplyAddressMode(UV, AddressU, AddressV);
 		TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTableUniform, UV, vLevel);
 	}
@@ -508,9 +525,9 @@ VTPageTableResult TextureLoadVirtualPageTable(
 	{
 		UV = UV * PageTableUniform.UVScale;
 		int vLevel = GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup);
-#if PIXELSHADER
+#if VT_SUPPORT_DERIVATIVES
 		vLevel = TextureComputeVirtualMipLevel(Result, DDX(UV), DDY(UV), MipBias, SvPositionXY, PageTableUniform);
-#endif // PIXELSHADER
+#endif // VT_SUPPORT_DERIVATIVES
 		UV = ApplyAddressMode(UV, AddressU, AddressV);
 		TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTable1, PageTableUniform, UV, vLevel);
 		StoreVirtualTextureFeedback(Feedback, Result.PackedRequest, Result.PendingMips);
@@ -530,9 +547,9 @@ VTPageTableResult TextureLoadVirtualPageTable(
 	{
 		UV = UV * PageTableUniform.UVScale;
 		int vLevel = GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup);
-#if PIXELSHADER
+#if VT_SUPPORT_DERIVATIVES
 		vLevel = TextureComputeVirtualMipLevel(Result, DDX(UV), DDY(UV), MipBias, SvPositionXY, PageTableUniform);
-#endif // PIXELSHADER
+#endif // VT_SUPPORT_DERIVATIVES
 		UV = ApplyAddressMode(UV, AddressU, AddressV);
 		TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTable1, PageTableUniform, UV, vLevel);
 	}
@@ -700,9 +717,9 @@ VTPageTableResult TextureLoadVirtualPageTableAdaptive(
 	VTPageTableResult Result = (VTPageTableResult)0;
 	UV = UV * PageTableUniform.UVScale;
 	int vLevel = GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup);
-#if PIXELSHADER
+#if VT_SUPPORT_DERIVATIVES
 	vLevel = TextureComputeVirtualMipLevel(Result, DDX(UV), DDY(UV), MipBias, SvPositionXY, PageTableUniform);
-#endif // PIXELSHADER
+#endif // VT_SUPPORT_DERIVATIVES
 	UV = ApplyAddressMode(UV, AddressU, AddressV);
 	ApplyAdaptivePageTableUniform(PageTableIndirection, Result, PageTableUniform, UV, vLevel);
 	TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTableUniform, UV, vLevel);
@@ -774,7 +791,6 @@ struct VTUniform
 	float pPageSize;
 	float vPageSize;
 	float vPageBorderSize;
-	bool bPageTableExtraBits;
 	float4 FallbackValue;
 };
 
@@ -782,10 +798,9 @@ struct VTUniform
 VTUniform VTUniform_Unpack(uint4 PackedUniform)
 {
 	VTUniform result;
-	result.pPageSize = abs(asfloat(PackedUniform.w));
+	result.pPageSize = asfloat(PackedUniform.w);
 	result.vPageSize = asfloat(PackedUniform.y);
 	result.vPageBorderSize = asfloat(PackedUniform.z);
-	result.bPageTableExtraBits = asfloat(PackedUniform.w) > 0;
 	result.FallbackValue.b = float((PackedUniform.x >> 0) & 0xFF) * (1.0f / 255.0f);
 	result.FallbackValue.g = float((PackedUniform.x >> 8) & 0xFF) * (1.0f / 255.0f);
 	result.FallbackValue.r = float((PackedUniform.x >> 16) & 0xFF) * (1.0f / 255.0f);
@@ -806,12 +821,12 @@ float2 VTComputePhysicalUVs(in out VTPageTableResult PageTableResult, uint Layer
 	const uint PackedPageTableValue = PageTableResult.PageTableValue[LayerIndex / 4u][LayerIndex & 3u];
 
 	// See packing in PageTableUpdate.usf
-	const uint vLevel = PackedPageTableValue & 0xf;
+	const uint vLevel = (PackedPageTableValue & 0xf) - PageTableResult.AllocatedAdaptiveBias;
 	const float UVScale = float(4096u >> vLevel) * (1.0f / 4096.0f);
 
 	// This will compile to runtime branch, but should in theory be conditional moves selecting 1 of 2 different bitfield extracting instructions
-	const uint pPageX = Uniform.bPageTableExtraBits ? (PackedPageTableValue >> 4) & 0xff : (PackedPageTableValue >> 4) & 0x3f;
-	const uint pPageY = Uniform.bPageTableExtraBits ? (PackedPageTableValue >> 12) & 0xff : (PackedPageTableValue >> 10) & 0x3f;
+	const uint pPageX = PageTableResult.bPageTable32Bit ? (PackedPageTableValue >> 4) & 0xff : (PackedPageTableValue >> 4) & 0x3f;
+	const uint pPageY = PageTableResult.bPageTable32Bit ? (PackedPageTableValue >> 12) & 0xff : (PackedPageTableValue >> 10) & 0x3f;
 
 	const float2 vPageFrac = frac(PageTableResult.UV * UVScale);
 	const float2 pUV = float2(pPageX, pPageY) * Uniform.pPageSize + (vPageFrac * Uniform.vPageSize + Uniform.vPageBorderSize);

@@ -40,12 +40,15 @@ namespace UE
 	namespace Net
 	{
 		class FNetConnectionFaultRecoveryBase;
-	}
-}
 
 #if !UE_BUILD_SHIPPING
-extern PACKETHANDLER_API bool GPacketHandlerDiscardTimeguardMeasurement;
+		// bShouldDiscard=true will prevent the log warning from firing when calling NET_LIGHTWEIGHT_TIME_GUARD_END
+		// If called in a parallel thread, this will only apply to the current thread of execution
+		PACKETHANDLER_API void SetDiscardTimeguardMeasurement(const bool bShouldDiscard);
+		PACKETHANDLER_API bool GetDiscardTimeguardMeasurement();
 #endif
+	}
+}
 
 /**
  * Delegates
@@ -572,6 +575,15 @@ public:
 	 */
 	PACKETHANDLER_API int32 GetTotalReservedPacketBits();
 
+	/**
+	 * Whether or not all the HandlerComponents can support parallel Outgoing Connections
+	 */
+	PACKETHANDLER_API bool CanRunHandlerComponentsOnParallelOutgoingConnections();
+
+	/**
+	 * Output names of HandlerComponents to PacketHandlerLog
+	 */
+	PACKETHANDLER_API void LogHandlerComponentList();
 
 	/**
 	 * Sets whether or not outgoing packets should bypass this handler - used when raw packet sends are necessary
@@ -836,6 +848,16 @@ public:
 		return false;
 	}
 
+	/**
+	 * Whether or not this HandlerComponent supports running its Outgoing logic on multiple separate connections simultaneously.
+	 * Any accesses on a per-connection basis are safe, but writing to Global/NetDriver properties are not
+	 *
+	 * @return	Whether or not the above is supported
+	 */
+	virtual bool SupportsParallelConnectionOutgoing() const
+	{
+		return false;
+	}
 
 	/**
 	 * Initialization functionality should be placed here

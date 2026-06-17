@@ -14,6 +14,7 @@ class IDetailLayoutBuilder;
 class IPropertyAccessEditor;
 class IPropertyBindingBindingCollectionOwner;
 class IPropertyHandle;
+class UEdGraphSchema_K2;
 struct FBindingChainElement;
 struct FBindingContextStruct;
 struct FPropertyBindingBindableStructDescriptor;
@@ -49,7 +50,16 @@ const FLazyName MetaDataStructIDName("StructIDForPropertyBinding");
 const FLazyName MetaDataNoBindingName("NoBinding");
 const FLazyName MetaDataNoPromoteToParameter("NoPromoteToParameter");
 
+/**
+ * Useful if you'd like to cut off some properties from the final path. For example, if your bindable struct descriptors
+ * point to structs, and you have these structs wrapped into object nodes on your graph, then you'd annotate the
+ * struct property inside the UObject node with both StructIDForPropertyBinding and BindingRoot.
+ */
+const FLazyName MetaDataBindingRoot("BindingRoot");
+
+UE_DEPRECATED(5.8, "Use the overload with Schema instead.")
 PROPERTYBINDINGUTILSEDITOR_API extern FText GetPropertyTypeText(const FProperty* Property);
+PROPERTYBINDINGUTILSEDITOR_API extern FText GetPropertyTypeText(TNotNull<const UEdGraphSchema_K2*> Schema, const FProperty* Property);
 
 /**
  * Returns property path for a specific property.
@@ -109,6 +119,7 @@ struct FCachedBindingData
 	[[nodiscard]] const FPropertyBindingPath& GetSourcePath() const;
 	[[nodiscard]] const FPropertyBindingPath& GetTargetPath() const;
 	[[nodiscard]] TConstArrayView<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> GetAccessibleStructs() const;
+	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual TNotNull<const UEdGraphSchema_K2*> GetEdGraphSchema() const;
 
 	[[nodiscard]] FText GetFormatableText() const;
 	[[nodiscard]] FText GetFormatableTooltipText() const;
@@ -123,9 +134,19 @@ struct FCachedBindingData
 	PROPERTYBINDINGUTILSEDITOR_API virtual void AddPropertyInfoOverride(const FProperty& InProperty, TArray<TSharedPtr<const UE::PropertyBinding::FPropertyInfoOverride>>& OutPropertyInfoOverrides) const;
 	PROPERTYBINDINGUTILSEDITOR_API virtual void GetSourceDataViewForNewBinding(TNotNull<IPropertyBindingBindingCollectionOwner*> InBindingsOwner,TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, FPropertyBindingDataView& OutSourceDataView);
 
-	UE_DEPRECATED(5.7, "Use the overload with OutIconBrush instead")
+	struct FPinInfo
+	{
+		FEdGraphPinType Type;
+		const FSlateBrush* IconBrush = nullptr;
+		FLinearColor IconColor = FLinearColor::White;
+	};
+
+
+	UE_DEPRECATED(5.7, "Use GetPinInfoForProperty instead")
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool GetPinTypeAndIconForProperty(const FProperty& InProperty, FPropertyBindingDataView InTargetDataView, FEdGraphPinType& OutPinType, FName& OutIconName) const final;
-	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool GetPinTypeAndIconForProperty(const FProperty& InProperty, FPropertyBindingDataView InTargetDataView, FEdGraphPinType& OutPinType, const FSlateBrush*& OutIconBrush) const;
+	UE_DEPRECATED(5.8, "Use GetPinInfoForProperty instead")
+	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool GetPinTypeAndIconForProperty(const FProperty& InProperty, FPropertyBindingDataView InTargetDataView, FEdGraphPinType& OutPinType, const FSlateBrush*& OutIconBrush) const final;
+	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual FPinInfo GetPinInfoForProperty(TNotNull<const FProperty*> InProperty, FPropertyBindingDataView InTargetDataView) const;
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool GetPropertyFunctionText(FConstStructView InPropertyFunctionStructView, FText& OutText) const;
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool GetPropertyFunctionTooltipText(FConstStructView InPropertyFunctionStructView, FText& OutText) const;
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool GetPropertyFunctionIconColor(FConstStructView InPropertyFunctionStructView, FLinearColor& OutColor) const;
@@ -138,6 +159,7 @@ struct FCachedBindingData
 		const void* InSourcePropertyValue,
 		const void* InTargetPropertyValue,
 		bool& bOutAreCompatible) const;
+	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool DeterminePropertyAndContextStructCompatibleInternal(const UStruct* SourceStruct, const FProperty* TargetProperty) const;
 
 	PROPERTYBINDINGUTILSEDITOR_API void UpdateData();
 
@@ -257,8 +279,14 @@ protected:
 	}
 
 	PROPERTYBINDINGUTILSEDITOR_API virtual bool CanBindToArrayElements() const;
+	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual TNotNull<const UEdGraphSchema_K2*> GetEdGraphSchema() const;
 
+	PROPERTYBINDINGUTILSEDITOR_API void WrapValueWidget(FDetailWidgetRow& InWidgetRow, const TSharedPtr<UE::PropertyBinding::FCachedBindingData>& InCachedBindingData) const;
+	PROPERTYBINDINGUTILSEDITOR_API void CustomizeResetToDefault(FDetailWidgetRow& InWidgetRow, const IDetailLayoutBuilder& InDetailBuilder, const TSharedPtr<IPropertyHandle>& InPropertyHandle, const TSharedPtr<UE::PropertyBinding::FCachedBindingData>& InCachedBindingData) const;
+
+	UE_DEPRECATED(5.8, "Use the overload with Schema instead.")
 	PROPERTYBINDINGUTILSEDITOR_API static TSharedRef<SWidget> MakeContextStructWidget(const FPropertyBindingBindableStructDescriptor& InContextStruct);
+	PROPERTYBINDINGUTILSEDITOR_API static TSharedRef<SWidget> MakeContextStructWidget(TNotNull<const UEdGraphSchema_K2*> Schema, const FPropertyBindingBindableStructDescriptor& InContextStruct);
 
 private:
 	bool CanPromoteToParameter(const TSharedPtr<IPropertyHandle>& InPropertyHandle) const;

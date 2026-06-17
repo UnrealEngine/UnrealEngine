@@ -4,6 +4,7 @@
 
 
 #include "LayeredMove.h"
+#include "LayeredMoveBase.h"
 #include "BasicLayeredMoves.generated.h"
 
 #define UE_API MOVER_API
@@ -11,7 +12,7 @@
 class UCurveVector;
 class UCurveFloat;
 
-UENUM(BlueprintType)
+UENUM(BlueprintType, meta=(Bitflags, UseEnumValuesAsMaskValuesInEditor="true"))
 enum class ELayeredMove_ConstantVelocitySettingsFlags : uint8
 {
 	NoFlags						= 0,
@@ -31,22 +32,27 @@ struct FLayeredMove_LinearVelocity : public FLayeredMoveBase
 
 	UE_API FLayeredMove_LinearVelocity();
 
-	virtual ~FLayeredMove_LinearVelocity() {}
+	virtual ~FLayeredMove_LinearVelocity() = default;
 
 	// Units per second, could be worldspace vs relative depending on Flags
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	FVector Velocity;
 
 	// Optional curve float for controlling the magnitude of the velocity applied to the actor over the duration of the move
+	// Warning: This should not be set in async mode as it is not thread safe
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	TObjectPtr<UCurveFloat> MagnitudeOverTime;
 	
 	// @see ELayeredMove_ConstantVelocitySettingsFlags
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta=(Bitmask, BitmaskEnum="/Script/Mover.ELayeredMove_ConstantVelocitySettingsFlags"))
 	uint8 SettingsFlags;
 
-	// Generate a movement 
+	virtual bool SupportsAsync() const override { return true; }
+
+	// Generate a movement
 	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	// Async safe version of movement generation (does not use MagnitudeOverTime)
+	UE_API virtual bool GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 
@@ -70,6 +76,69 @@ struct TStructOpsTypeTraits< FLayeredMove_LinearVelocity > : public TStructOpsTy
 };
 
 
+USTRUCT(Blueprintable)
+struct FLinearVelocityMoveActivationParams : public FLayeredMoveActivationParams
+{
+	GENERATED_BODY()
+
+	// Units per second, world-space or relative to the actor depending on SettingsFlags.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	FVector Velocity = FVector::ZeroVector;
+
+	// @see ELayeredMove_ConstantVelocitySettingsFlags
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta=(Bitmask, BitmaskEnum="/Script/Mover.ELayeredMove_ConstantVelocitySettingsFlags"))
+	uint8 SettingsFlags = 0;
+};
+
+USTRUCT(Blueprintable)
+struct FLinearVelocityMoveData : public FLayeredMoveInstancedData
+{
+	GENERATED_BODY()
+
+	virtual FLayeredMoveInstancedData* Clone() const override { return new FLinearVelocityMoveData(*this); }
+	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
+
+	// Units per second, world-space or relative to the actor depending on SettingsFlags.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	FVector Velocity = FVector::ZeroVector;
+
+	// @see ELayeredMove_ConstantVelocitySettingsFlags
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover, meta=(Bitmask, BitmaskEnum="/Script/Mover.ELayeredMove_ConstantVelocitySettingsFlags"))
+	uint8 SettingsFlags = 0;
+
+	virtual void ActivateFromContext(const FLayeredMoveActivationParams* ActivationParams) override;
+	virtual void NetSerialize(FArchive& Ar) override;
+};
+
+template<>
+struct TStructOpsTypeTraits<FLinearVelocityMoveData> : public TStructOpsTypeTraitsBase2<FLinearVelocityMoveData>
+{
+	enum
+	{
+		WithCopy = true
+	};
+};
+
+/**
+ * Linear Velocity (instanced): Induces a straight-line velocity on an actor over time.
+ * Async-compatible. Curve-based magnitude modulation is not supported; use FLayeredMove_LinearVelocity for that.
+ */
+UCLASS()
+class ULinearVelocityMoveLogic : public ULayeredMoveLogic
+{
+	GENERATED_BODY()
+
+public:
+	UE_API ULinearVelocityMoveLogic();
+
+	virtual bool SupportsAsync() const override { return true; }
+
+protected:
+	UE_API virtual bool GenerateMove_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove_Async_Implementation(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, FProposedMove& OutProposedMove) override;
+};
+
+
 /** Jump Impulse Over Duration: introduces an instantaneous upwards change in velocity over a duration(ms).
   * This overrides the existing 'up' component of the actor's current velocity
   * Note: For a one time Jump Impulse consider using a FJumpImpulseEffect Instant Effect
@@ -81,7 +150,7 @@ struct FLayeredMove_JumpImpulseOverDuration : public FLayeredMoveBase
 
 	UE_API FLayeredMove_JumpImpulseOverDuration();
 
-	virtual ~FLayeredMove_JumpImpulseOverDuration() {}
+	virtual ~FLayeredMove_JumpImpulseOverDuration() = default;
 
 	// Units per second, in whatever direction the target actor considers 'up'
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
@@ -120,7 +189,7 @@ struct FLayeredMove_JumpTo : public FLayeredMoveBase
 	GENERATED_BODY()
 
 	UE_API FLayeredMove_JumpTo();
-	virtual ~FLayeredMove_JumpTo() {}
+	virtual ~FLayeredMove_JumpTo() = default;
 	
 	// Distance this jump impulse is supposed to reach
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
@@ -186,7 +255,7 @@ struct FLayeredMove_MoveTo : public FLayeredMoveBase
 	GENERATED_BODY()
 
 	UE_API FLayeredMove_MoveTo();
-	virtual ~FLayeredMove_MoveTo() {}
+	virtual ~FLayeredMove_MoveTo() = default;
 
 	// Location to Start the MoveTo move from
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
@@ -249,7 +318,7 @@ struct FLayeredMove_MoveToDynamic : public FLayeredMove_MoveTo
 	GENERATED_BODY()
 
 	UE_API FLayeredMove_MoveToDynamic();
-	virtual ~FLayeredMove_MoveToDynamic() {}
+	virtual ~FLayeredMove_MoveToDynamic() = default;
 	
 	// Optional actor to move to. Note: this overrides the TargetLocation Property
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
@@ -286,7 +355,7 @@ struct FLayeredMove_RadialImpulse : public FLayeredMoveBase
 	GENERATED_BODY()
 
 	UE_API FLayeredMove_RadialImpulse();
-	virtual ~FLayeredMove_RadialImpulse() {}
+	virtual ~FLayeredMove_RadialImpulse() = default;
 
 	// Location to pull or push actor from
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)

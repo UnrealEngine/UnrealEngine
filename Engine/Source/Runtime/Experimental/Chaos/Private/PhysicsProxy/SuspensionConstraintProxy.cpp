@@ -109,14 +109,25 @@ void FSuspensionConstraintPhysicsProxy::DestroyOnPhysicsThread(FPBDRigidsSolver*
 	}
 }
 
-void FSuspensionConstraintPhysicsProxy::UpdateTargetOnPhysicsThread(FPBDRigidsSolver* RBDSolver, const FVector& TargetPos, const FVector& Normal, bool Enabled)
+void FSuspensionConstraintPhysicsProxy::UpdateTargetOnPhysicsThread(FPBDRigidsSolver* RBDSolver, const FVector& TargetPos, const IPhysicsProxyBase* GroundProxy, const FVector& Normal, bool Enabled)
 {
-	if (Constraint_PT)
+	if (Constraint_PT && Constraint_PT->IsValid())
 	{
 		auto& SuspensionConstraints = RBDSolver->GetSuspensionConstraints();
 		SuspensionConstraints.GetSettings(Constraint_PT->GetConstraintIndex()).Target = TargetPos;
 		SuspensionConstraints.GetSettings(Constraint_PT->GetConstraintIndex()).Normal = Normal;
 		SuspensionConstraints.GetSettings(Constraint_PT->GetConstraintIndex()).Enabled = Enabled;
+
+		FGeometryParticleHandle* GroundParticle = nullptr;
+		if (GroundProxy)
+		{
+			if (GroundProxy->GetType() == EPhysicsProxyType::SingleParticleProxy)
+			{
+				GroundParticle = ((FSingleParticlePhysicsProxy*)GroundProxy)->GetHandle_LowLevel();
+			}
+		}
+
+		SuspensionConstraints.SetGroundParticle(Constraint_PT->GetConstraintIndex(), GroundParticle);
 	}
 }
 

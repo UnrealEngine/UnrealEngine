@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class DataTableEditor : ModuleRules
 {
 	public DataTableEditor(ReadOnlyTargetRules Target) : base(Target)
@@ -20,7 +21,9 @@ public class DataTableEditor : ModuleRules
                 "PropertyEditor",
 				"EditorFramework",
 				"UnrealEd",
-				"Json"
+				"Json",
+				"DeveloperSettings",
+				"ToolMenus"
 			}
 			);
 

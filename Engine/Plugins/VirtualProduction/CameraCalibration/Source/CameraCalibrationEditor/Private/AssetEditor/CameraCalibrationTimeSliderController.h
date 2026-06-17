@@ -29,7 +29,7 @@ public:
 	virtual int32 OnPaintViewArea( const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, bool bEnabled, const FPaintViewAreaArgs& Args ) const override;
 	virtual void SetViewRange( double NewRangeMin, double NewRangeMax, EViewRangeInterpolation Interpolation ) override;
 
-	virtual FCursorReply OnCursorQuery( TSharedRef<const SWidget> WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override { return FCursorReply::Unhandled(); }
+	virtual FCursorReply OnCursorQuery( const SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override { return FCursorReply::Unhandled(); }
 	virtual FFrameRate GetDisplayRate() const override {  return TimeSliderArgs.DisplayRate.Get(); }
 	virtual FFrameRate GetTickResolution() const override { return TimeSliderArgs.TickResolution.Get(); }
 	virtual FFrameTime GetScrubPosition() const override { return TimeSliderArgs.ScrubPosition.Get(); }

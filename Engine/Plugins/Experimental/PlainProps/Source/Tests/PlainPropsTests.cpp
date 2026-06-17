@@ -19,6 +19,7 @@
 #include "PlainPropsInternalPrint.h"
 #include "PlainPropsInternalRead.h"
 #include "PlainPropsRead.h"
+#include "PlainPropsSpecify.h"
 #include "PlainPropsVisualize.h"
 #include "PlainPropsWrite.h"
 #include "Templates/UnrealTemplate.h"
@@ -195,10 +196,10 @@ FDeclId FTestBatchBuilder::DeclareStruct(const char* Scope, const char* Name, st
 	return DeclareStruct(MakeType(Scope, Name), MemberNames, MemberTypes, Occupancy, Super);
 }
 
-FEnumId FTestBatchBuilder::DeclareEnum(FType Type, EEnumMode Mode, ELeafWidth, std::initializer_list<const char*> InNames, std::initializer_list<uint64> Constants)
+FEnumId FTestBatchBuilder::DeclareEnum(FType Type, EEnumMode Mode, ELeafWidth Width, std::initializer_list<const char*> InNames, std::initializer_list<uint64> Constants)
 {
 	FEnumId Id = IndexEnum(Type);
-	EnumDeclarations.Declare(Id, Type, Mode, MakeEnumerators(InNames, Constants), EEnumAliases::Fail);
+	EnumDeclarations.Declare(Id, Type, Mode, Width, MakeEnumerators(InNames, Constants), EEnumAliases::Fail);
 	return Id;
 }
 
@@ -321,11 +322,8 @@ public:
 	virtual void AppendString(FUtf8StringBuilderBase& Out, FNameId Name) const override { Out.Append(Names[Name]); }
 };
 
-[[nodiscard]] FSchemaBatchId ParseBatch(TArray64<uint8>& OutData, TArray<FStructView>& OutObjects, FUtf8StringView YamlView)
+static FSchemaBatchId ParseBatch(TArray64<uint8>& OutData, TArray<FStructView>& OutObjects)
 {
-	// Parse yaml
-	ParseYamlBatch(OutData, YamlView);
-
 	// Grab and mount parsed schemas
 	FByteReader It(MakeMemoryView(OutData));
 	const uint32 SchemasSize = It.Grab<uint32>();
@@ -342,23 +340,49 @@ public:
 	}
 	
 	return Batch;
+};
+
+[[nodiscard]] FSchemaBatchId ParseYamlBatch(TArray64<uint8>& OutData, TArray<FStructView>& OutObjects, FUtf8StringView YamlView)
+{
+	ParseYamlBatch(OutData, YamlView);
+	return ParseBatch(OutData, OutObjects);
+};
+
+[[nodiscard]] FSchemaBatchId ParseJsonBatch(TArray64<uint8>& OutData, TArray<FStructView>& OutObjects, FUtf8StringView JsonView)
+{
+	ParseJsonBatch(OutData, JsonView);
+	return ParseBatch(OutData, OutObjects);
 }
 
-static void RoundtripText(const FBatchIds& BatchIds, TConstArrayView<FStructView> Objects)
+enum class ERoundtripFormat { Yaml, Json };
+
+static void RoundtripText(
+	const FBatchIds& BatchIds,
+	TConstArrayView<FStructView> Objects,
+	ERoundtripFormat Format=ERoundtripFormat::Yaml)
 {
-	// Print yaml
-	TUtf8StringBuilder<4096> Yaml;
-	PrintYamlBatch(Yaml, BatchIds, Objects);
-	FUtf8StringView YamlView = Yaml.ToView();
+	// Print text
+	TUtf8StringBuilder<4096> Text;
+	switch (Format)
+	{
+	case ERoundtripFormat::Yaml: PrintYamlBatch(Text, BatchIds, Objects); break;
+	case ERoundtripFormat::Json: PrintJsonBatch(Text, BatchIds, Objects); break;
+	}
+	FUtf8StringView TextView = Text.ToView();
 
-	// Log yaml
-	auto Wide = StringCast<TCHAR>(YamlView.GetData(), YamlView.Len());
-	UE_LOG(LogPlainPropsTests, Log, TEXT("Schemas with StableNames:\n%.*s"), Wide.Length(), Wide.Get());
+	// Log text
+	auto Wide = StringCast<TCHAR>(TextView.GetData(), TextView.Len());
+	UE_LOGF(LogPlainPropsTests, Log, "Schemas with StableNames:\n%.*ls", Wide.Length(), Wide.Get());
 
-	// Parse yaml
+	// Parse text
 	TArray64<uint8> Data;
 	TArray<FStructView> ParsedObjects;
-	FSchemaBatchId ParsedBatch = ParseBatch(Data, ParsedObjects, YamlView);
+	FSchemaBatchId ParsedBatch;
+	switch (Format)
+	{
+	case ERoundtripFormat::Yaml: ParsedBatch = ParseYamlBatch(Data, ParsedObjects, TextView); break;
+	case ERoundtripFormat::Json: ParsedBatch = ParseJsonBatch(Data, ParsedObjects, TextView); break;
+	}
 
 	// Diff schemas
 	CHECK_FALSE(DiffSchemas(BatchIds.GetBatchId(), ParsedBatch));
@@ -418,9 +442,9 @@ public:
 		BatchIds.Emplace(Names, Batch);
 	}
 
-	void RoundtripText()
+	void RoundtripText(PlainProps::ERoundtripFormat Format)
 	{
-		PlainProps::RoundtripText(BatchIds.GetValue(), Objects);
+		PlainProps::RoundtripText(BatchIds.GetValue(), Objects, Format);
 	}
 
 	~FTestBatchReader()
@@ -449,9 +473,17 @@ static void TestSerialize(void (*BuildObjects)(FTestBatchBuilder&, FScratchAlloc
 		Data = Batch.Write();
 	}
 
-	FTestBatchReader Batch(MakeMemoryView(Data));
-	Batch.RoundtripText();
-	CheckObjects(Batch.GetObjects(), Batch.GetNames());
+	{
+		FTestBatchReader Batch(MakeMemoryView(Data));
+		Batch.RoundtripText(PlainProps::ERoundtripFormat::Yaml);
+		CheckObjects(Batch.GetObjects(), Batch.GetNames());
+	}
+
+	{
+		FTestBatchReader Batch(MakeMemoryView(Data));
+		Batch.RoundtripText(PlainProps::ERoundtripFormat::Json);
+		CheckObjects(Batch.GetObjects(), Batch.GetNames());
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -710,6 +742,77 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 		});
 	}
 
+	SECTION("Hex")
+	{
+		static constexpr std::initializer_list<const char*> MemberNames =  {"Hex8", "Hex16", "Hex32", "Hex64"};
+
+		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
+		{
+			FMemberSpec MemberTypes[] = {SpecHex8, SpecHex16, SpecHex32, SpecHex64};
+			FDeclId Id = Batch.DeclareStruct("Test", "Hex", MemberNames, MemberTypes, EMemberPresence::AllowSparse);
+
+			FMemberBuilder Misc, Mins, Maxs, Some;
+
+			Misc.AddHex(Batch.NameMember("Hex8"),	uint8(8));
+			Misc.AddHex(Batch.NameMember("Hex16"),	uint16(16));
+			Misc.AddHex(Batch.NameMember("Hex32"),	uint32(32));
+			Misc.AddHex(Batch.NameMember("Hex64"),	uint64(64));
+			
+			Mins.AddHex(Batch.NameMember("Hex8"),	std::numeric_limits< uint8>::min());
+			Mins.AddHex(Batch.NameMember("Hex16"),	std::numeric_limits<uint16>::min());
+			Mins.AddHex(Batch.NameMember("Hex32"),	std::numeric_limits<uint32>::min());
+			Mins.AddHex(Batch.NameMember("Hex64"),	std::numeric_limits<uint64>::min());
+
+			Maxs.AddHex(Batch.NameMember("Hex8"),	std::numeric_limits< uint8>::max());
+			Maxs.AddHex(Batch.NameMember("Hex16"),	std::numeric_limits<uint16>::max());
+			Maxs.AddHex(Batch.NameMember("Hex32"),	std::numeric_limits<uint32>::max());
+			Maxs.AddHex(Batch.NameMember("Hex64"),	std::numeric_limits<uint64>::max());
+
+			Some.AddHex(Batch.NameMember("Hex32"),	uint32(0));
+			
+			Batch.AddObject(Id, MoveTemp(Misc));
+			Batch.AddObject(Id, MoveTemp(Mins));
+			Batch.AddObject(Id, MoveTemp(Maxs));
+			Batch.AddObject(Id, MoveTemp(Some));
+		}, 
+		[](TConstArrayView<FStructView> Objects, const FTestNameReader& Names)
+		{
+			for (const FStructView& Object : Objects.Left(3))
+			{
+				FTestMemberReader Members(Object);
+				for (const char* MemberName : MemberNames)
+				{
+					CHECK(Members.HasMore());
+					CHECK(Names[Members.PeekName()] == MemberName);
+					CHECK(Members.PeekKind() == EMemberKind::Leaf);
+					(void)Members.GrabLeaf();
+				}
+			}
+			
+			FTestMemberReader Misc(Objects[0]);
+			CHECK(Misc.GrabLeaf().AsHex8()	== uint8(8));
+			CHECK(Misc.GrabLeaf().AsHex16()	== uint16(16));
+			CHECK(Misc.GrabLeaf().AsHex32()	== uint32(32));
+			CHECK(Misc.GrabLeaf().AsHex64()	== uint64(64));
+
+			FTestMemberReader Mins(Objects[1]);
+			CHECK(Mins.GrabLeaf().AsHex8()	== std::numeric_limits< uint8>::min());
+			CHECK(Mins.GrabLeaf().AsHex16()	== std::numeric_limits<uint16>::min());
+			CHECK(Mins.GrabLeaf().AsHex32()	== std::numeric_limits<uint32>::min());
+			CHECK(Mins.GrabLeaf().AsHex64()	== std::numeric_limits<uint64>::min());
+
+			FTestMemberReader Maxs(Objects[2]);
+			CHECK(Maxs.GrabLeaf().AsHex8()	== std::numeric_limits< uint8>::max());
+			CHECK(Maxs.GrabLeaf().AsHex16()	== std::numeric_limits<uint16>::max());
+			CHECK(Maxs.GrabLeaf().AsHex32()	== std::numeric_limits<uint32>::max());
+			CHECK(Maxs.GrabLeaf().AsHex64()	== std::numeric_limits<uint64>::max());
+
+			FTestMemberReader Some(Objects[3]);
+			CHECK(Names[Some.PeekName()] == "Hex32");
+			CHECK(Some.GrabLeaf().AsHex32() == 0);
+		});
+	}
+
 	SECTION("Unicode")
 	{
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
@@ -896,7 +999,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 		enum class EFlatSparse8 : int8 { A = 1, B = 2, C = 3 };
 
 		static constexpr std::initializer_list<const char*> MemberNames = 
-		{ "A2", "A0", "B0", "B4", "B5", "B7", "C3", "D34", "Max8", "Max16", "Max32", "Max64", "IF" };
+		{ "A2", "A0", "B0", "B4", "B5", "B7", "C3", "D0", "D34", "Max8", "Max16", "Max32", "Max64", "IF" };
 
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
@@ -908,7 +1011,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FEnumId X	= Batch.DeclareEnum("Test", "UnusedEnum2",	EEnumMode::Flag, ELeafWidth::B8,	{"U4"}, {1}); // Hole
 			FEnumId B	= Batch.DeclareEnum("Test", "FlagDense8",	EEnumMode::Flag, ELeafWidth::B8,	{"A", "B", "C"}, {1, 2, 4});
 			FEnumId C	= Batch.DeclareEnum("Test", "FlatSparse8",	EEnumMode::Flat, ELeafWidth::B8,	{"A", "B", "C"}, {1, 2, 3});
-			FEnumId D	= Batch.DeclareEnum("Test", "FlagSparse8",	EEnumMode::Flag, ELeafWidth::B8,	{"A", "B", "C"}, {2, 16, 32});
+			FEnumId D	= Batch.DeclareEnum("Test", "FlagSparse8",	EEnumMode::Flag, ELeafWidth::B8,	{"None", "A", "B", "C"}, {0, 2, 16, 32});
 			FEnumId E	= Batch.DeclareEnum("Test", "FlatLimit8",	EEnumMode::Flat, ELeafWidth::B8,	{"Min", "Max"}, {0, 0xFF});
 			FEnumId F	= Batch.DeclareEnum("Test", "FlatLimit16",	EEnumMode::Flat, ELeafWidth::B16,	{"Min", "Max"}, {0, 0xFFFF});
 			FEnumId G	= Batch.DeclareEnum("Test", "FlatLimit32",	EEnumMode::Flat, ELeafWidth::B32,	{"Min", "Max"}, {0, 0xFFFFFFFF});
@@ -917,7 +1020,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			
 			FMemberSpec MemberTypes[] = {
 				Enum8(A), Enum8(A), Enum8(B), Enum8(B), Enum8(B), Enum8(B), 
-				Enum8(C), Enum8(D), Enum8(E), Enum16(F), Enum32(G), Enum64(H), Enum64(I) };
+				Enum8(C), Enum8(D), Enum8(D), Enum8(E), Enum16(F), Enum32(G), Enum64(H), Enum64(I) };
 			FDeclId ObjectId = Batch.DeclareStruct("Test", "Enums", MemberNames, MemberTypes, EMemberPresence::AllowSparse);
 
 			FMemberBuilder Members;
@@ -928,6 +1031,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			Members.AddEnum(Batch.NameMember("B5"),				B, (uint8)5);
 			Members.AddEnum(Batch.NameMember("B7"),				B, (uint8)7);
 			Members.AddEnum(Batch.NameMember("C3"),				C, EFlatSparse8::C);
+			Members.AddEnum(Batch.NameMember("D0"),				D, (uint8)0);
 			Members.AddEnum(Batch.NameMember("D34"),			D, (uint8)34);
 			Members.AddEnum(Batch.NameMember("Max8"),			E, (uint8)0xFF);
 			Members.AddEnum(Batch.NameMember("Max16"),			F, (uint16)0xFFFF);
@@ -956,6 +1060,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint8>() == 5);
 			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint8>() == 7);
 			CHECK(It1.GrabLeaf().As<EFlatSparse8>() == EFlatSparse8::C);
+			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint8>() == 0);
 			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint8>() == 34);
 			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint8>() == 0xFF);
 			CHECK(It1.GrabLeaf().AsUnderlyingValue<uint16>() == 0xFFFF);
@@ -972,6 +1077,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			CHECK(GetEnumName(It2.GrabLeaf()) == "FlagDense8");
 			CHECK(GetEnumName(It2.GrabLeaf()) == "FlatSparse8");
 			CHECK(GetEnumName(It2.GrabLeaf()) == "FlagSparse8");
+			CHECK(GetEnumName(It2.GrabLeaf()) == "FlagSparse8");
 			CHECK(GetEnumName(It2.GrabLeaf()) == "FlatLimit8");
 			CHECK(GetEnumName(It2.GrabLeaf()) == "FlatLimit16");
 			CHECK(GetEnumName(It2.GrabLeaf()) == "FlatLimit32");
@@ -987,6 +1093,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			(void)It3.GrabLeaf();
 			const FEnumSchema& FlatSparse8 = ResolveEnumSchema(Batch, It3.GrabLeaf().Enum.Get());
 			const FEnumSchema& FlagSparse8 = ResolveEnumSchema(Batch, It3.GrabLeaf().Enum.Get());
+			(void)It3.GrabLeaf();
 			const FEnumSchema& FlatLimit8  = ResolveEnumSchema(Batch, It3.GrabLeaf().Enum.Get());
 			const FEnumSchema& FlatLimit16 = ResolveEnumSchema(Batch, It3.GrabLeaf().Enum.Get());
 			const FEnumSchema& FlatLimit32 = ResolveEnumSchema(Batch, It3.GrabLeaf().Enum.Get());
@@ -1006,7 +1113,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			CHECK(EqualEnumNames(MakeConstArrayView(FlatDense8.Footer, FlatDense8.Num), MakeConstArrayView({"A", "C"})));
 			CHECK(EqualEnumNames(MakeConstArrayView(FlagDense8.Footer, FlagDense8.Num), MakeConstArrayView({"A", "B", "C"})));
 			CHECK(EqualEnumNames(MakeConstArrayView(FlatSparse8.Footer, FlatSparse8.Num), MakeConstArrayView({"C"})));
-			CHECK(EqualEnumNames(MakeConstArrayView(FlagSparse8.Footer, FlagSparse8.Num), MakeConstArrayView({"A", "C"})));
+			CHECK(EqualEnumNames(MakeConstArrayView(FlagSparse8.Footer, FlagSparse8.Num), MakeConstArrayView({"None", "A", "C"})));
 			CHECK(Names[FlatLimit8.Footer[0]] == "Max");
 			CHECK(Names[FlatLimit16.Footer[0]] == "Max");
 			CHECK(Names[FlatLimit32.Footer[0]] == "Max");
@@ -1017,7 +1124,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			CHECK(EqualItems(GetConstants<uint8>(FlatDense8), MakeConstArrayView({0, 2})));
 			CHECK(EqualItems(GetConstants<uint8>(FlagDense8), TConstArrayView<uint8>()));
 			CHECK(EqualItems(GetConstants<EFlatSparse8>(FlatSparse8), MakeConstArrayView({EFlatSparse8::C})));
-			CHECK(EqualItems(GetConstants<uint8>(FlagSparse8), MakeConstArrayView({2, 32})));
+			CHECK(EqualItems(GetConstants<uint8>(FlagSparse8), MakeConstArrayView({0, 2, 32})));
 			CHECK(GetConstants<uint8>(FlatLimit8)[0] == 0xFF);
 			CHECK(GetConstants<uint16>(FlatLimit16)[0] == 0xFFFF);
 			CHECK(GetConstants<uint32>(FlatLimit32)[0] == 0xFFFFFFFF);
@@ -1039,10 +1146,11 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FEnumId Unused1	= Batch.DeclareEnum("Test", "Unused1", EEnumMode::Flat, ELeafWidth::B8, {"X"}, {0});
 			FEnumId Unused2	= Batch.DeclareEnum("Test", "Unused2", EEnumMode::Flat, ELeafWidth::B8, {"Y"}, {0});
 
-			static constexpr std::initializer_list<const char*> MemberNames = { "B0", "B1", "B8", "B9", "D0", "D3", "Hi", "E3", "E0" };
+			static constexpr std::initializer_list<const char*> MemberNames = { "B0", "B1", "B8", "B9", "D0", "D3", "H0", "E3", "E0", "Hi" };
 			FMemberSpec MemberTypes[] = {	S32Range(SpecBool), S32Range(SpecBool), S64Range(SpecBool), S64Range(SpecBool), 
-											S32Range(SpecF64), S32Range(SpecF64), S32Range(SpecUtf8), 
-											S32Range(Enum16(ABCD)), S32Range(Enum8(Unused1)) };
+											S32Range(SpecF64), S32Range(SpecF64),
+											S32Range(SpecHex16), S32Range(Enum16(ABCD)), S32Range(Enum8(Unused1)),
+											S32Range(SpecUtf8)};
 			FDeclId ObjectId = Batch.DeclareStruct("Test", "Object", MemberNames, MemberTypes, EMemberPresence::AllowSparse);
 		
 			FMemberBuilder Members;
@@ -1052,9 +1160,10 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			Members.AddRange(Batch.NameMember("B9"), BuildLeafRange(Scratch, TConstArrayView<bool,int64>({true, false, true, false, true, false, true, false, true})));
 			Members.AddRange(Batch.NameMember("D0"), BuildLeafRange(Scratch, TConstArrayView<double>()));
 			Members.AddRange(Batch.NameMember("D3"), BuildLeafRange(Scratch, MakeArrayView({DBL_MIN, 0.0, DBL_MAX})));
-			Members.AddRange(Batch.NameMember("Hi"), BuildLeafRange(Scratch, MakeArrayView(u8"Hello!")));
+			Members.AddRange(Batch.NameMember("H0"), BuildHexRange(Scratch,  TConstArrayView<uint16>({0x00, 0x01, 0xEF, 0xFF})));
 			Members.AddRange(Batch.NameMember("E3"), BuildEnumRange(Scratch, ABCD, MakeArrayView({EABCD::B, EABCD::A, EABCD::D})));
 			Members.AddRange(Batch.NameMember("E0"), BuildEnumRange(Scratch, Unused1, TConstArrayView<EUnused1>()));
+			Members.AddRange(Batch.NameMember("Hi"), BuildLeafRange(Scratch, MakeArrayView(u8"Hello!")));
 
 			Batch.AddObject(ObjectId, MoveTemp(Members));
 		}, 
@@ -1069,19 +1178,21 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FLeafRangeView B9 = It.GrabRange().AsLeaves();
 			FLeafRangeView D0 = It.GrabRange().AsLeaves();
 			FLeafRangeView D3 = It.GrabRange().AsLeaves();
-			FLeafRangeView Hi = It.GrabRange().AsLeaves();
+			FLeafRangeView H0 = It.GrabRange().AsLeaves();
 			FLeafRangeView E3 = It.GrabRange().AsLeaves();
 			FLeafRangeView E0 = It.GrabRange().AsLeaves();
+			FLeafRangeView Hi = It.GrabRange().AsLeaves();
 			
 			CHECK(B0.Num() == 0);
-			CHECK(EqualItems(B1.AsBools(),	MakeArrayView({true})));
-			CHECK(EqualItems(B8.AsBools(),	MakeArrayView({false, true, false, true, false, true, false, true})));
-			CHECK(EqualItems(B9.AsBools(),	MakeArrayView({true, false, true, false, true, false, true, false, true})));
-			CHECK(EqualItems(D0.AsDoubles(), TConstArrayView<double>()));
-			CHECK(EqualItems(D3.AsDoubles(), MakeArrayView({DBL_MIN, 0.0, DBL_MAX})));
-			CHECK(EqualItems(Hi.AsUtf8(), u8"Hello!"));
-			CHECK(EqualItems(E3.As<EABCD>(), MakeArrayView({EABCD::B, EABCD::A, EABCD::D})));
-			CHECK(EqualItems(E0.As<EUnused1>(), TConstArrayView<EUnused1>()));
+			CHECK(EqualItems(B1.AsBools(),		MakeArrayView({true})));
+			CHECK(EqualItems(B8.AsBools(),		MakeArrayView({false, true, false, true, false, true, false, true})));
+			CHECK(EqualItems(B9.AsBools(),		MakeArrayView({true, false, true, false, true, false, true, false, true})));
+			CHECK(EqualItems(D0.AsDoubles(),	TConstArrayView<double>()));
+			CHECK(EqualItems(D3.AsDoubles(),	MakeArrayView({DBL_MIN, 0.0, DBL_MAX})));
+			CHECK(EqualItems(H0.AsHex16s(),		TConstArrayView<uint16>({0x00, 0x01, 0xEF, 0xFF})));
+			CHECK(EqualItems(E3.As<EABCD>(),	MakeArrayView({EABCD::B, EABCD::A, EABCD::D})));
+			CHECK(EqualItems(E0.As<EUnused1>(),	TConstArrayView<EUnused1>()));
+			CHECK(EqualItems(Hi.AsUtf8(),		u8"Hello!"));
 		});
 	}
 
@@ -1178,7 +1289,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FEnumId Enum = Batch.DeclareEnum("Test", "AB", EEnumMode::Flag, ELeafWidth::B8, {"A", "B"}, {1, 4});
 			FEnumId UnusedEnum = Batch.DeclareEnum("Test", "Unused", EEnumMode::Flat, ELeafWidth::B8, {"X"}, {0});
 			static constexpr std::initializer_list<const char*> MemberNames = { "IntRs", "EmptyRs", "FloatRs", "EnumRs", "UnusedEnumRs", "UnicodeRs", "StructRs", "StructRRs" };
-			FMemberSpec MemberTypes[] = { S32Range(S32Range(SpecS32)), S32Range(S32Range(SpecBool)), S64Range(S32Range(SpecF32)), 
+			FMemberSpec MemberTypes[] = { S32Range(S32Range(SpecS32)), S32Range(S32Range(SpecS32)), S64Range(S64Range(SpecF32)),
 				U8Range(S32Range(Enum8(Enum))), U8Range(S32Range(Enum8(UnusedEnum))), S32Range(S32Range(SpecUtf8)),
 				U64Range(U64Range(XY)), U32Range(S16Range(S16Range(ZW)))};
 			FDeclId Object = Batch.DeclareStruct("Test", "Object", MemberNames, MemberTypes, EMemberPresence::AllowSparse);
@@ -1221,8 +1332,8 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FMemberSchema ZWRangeSchema = MakeStructRangeSchema(ESizeType::S16, ZW);
 			FNestedRangeBuilder ZWRs(ZWRangeSchema, 1);
 			ZWRs.Add(ZWs.BuildAndReset(Scratch, Batch.Get(ZW), Batch.GetDebug()));
-			FNestedRangeBuilder StructRRs(MakeNestedRangeSchema(Scratch, ESizeType::U32, ZWRangeSchema), 1);
-			StructRRs.Add(ZWRs.BuildAndReset(Scratch, ESizeType::U32));
+			FNestedRangeBuilder StructRRs(MakeNestedRangeSchema(Scratch, ESizeType::S16, ZWRangeSchema), 1);
+			StructRRs.Add(ZWRs.BuildAndReset(Scratch, ESizeType::S16));
 
 			FMemberBuilder Members;
 			Members.AddRange(Batch.NameMember("IntRs"), IntRs.BuildAndReset(Scratch, ESizeType::S32));
@@ -1300,7 +1411,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 	{
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			FMemberSpec StructMemberTypes[] = { UniRange(SpecBool), S32Range(SpecBool), UniRange(SpecBool), SpecBool };
+			FMemberSpec StructMemberTypes[] = { UniRange(SpecBool), S32Range(SpecBool), S32Range(UniRange(SpecBool)), SpecBool };
 			FDeclId Struct = Batch.DeclareStruct("Test", "Struct", {"MaybeB", "Bs", "MaybeBs", "B"}, StructMemberTypes, EMemberPresence::AllowSparse);
 			FMemberSpec ObjectMemberTypes[] = { UniRange(SpecBool), S32Range(Struct), SpecBool, SpecBool };
 			FDeclId Object = Batch.DeclareStruct("Test", "Object", {"Bools", "Structs", "BF", "BT" }, ObjectMemberTypes, EMemberPresence::AllowSparse);
@@ -1314,10 +1425,10 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			Structs[7].AddRange(Batch.NameMember("MaybeB"), BuildLeafRange(Scratch, &True, true));
 			Structs[7].AddRange(Batch.NameMember("Bs"),		BuildLeafRange(Scratch, MakeArrayView({true, true, false, false, true, true, false, false, true, true})));
 			MaybeBs.Add(BuildLeafRange(Scratch, &True, true));
-			Structs[7].AddRange(Batch.NameMember("MaybeBs"), MaybeBs.BuildAndReset(Scratch, ESizeType::Uni));
+			Structs[7].AddRange(Batch.NameMember("MaybeBs"), MaybeBs.BuildAndReset(Scratch, ESizeType::S32));
 			Structs[7].Add(Batch.NameMember("B"), true);
 			MaybeBs.Add(BuildLeafRange(Scratch, &True, false));
-			Structs[8].AddRange(Batch.NameMember("MaybeBs"), MaybeBs.BuildAndReset(Scratch, ESizeType::Uni));
+			Structs[8].AddRange(Batch.NameMember("MaybeBs"), MaybeBs.BuildAndReset(Scratch, ESizeType::S32));
 			Structs[9].Add(Batch.NameMember("B"), false);
 
 			FMemberBuilder Members;
@@ -1409,9 +1520,9 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 	{
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			FDeclId SA = Batch.DeclareStruct("Test", "SA", {"X"}, {S32Range(SpecS32)}, EMemberPresence::AllowSparse);
-			FDeclId Unused = Batch.DeclareStruct("Test", "Unused2", {"X"}, {S32Range(SpecS32)}, EMemberPresence::AllowSparse);
-			FDeclId SB = Batch.DeclareStruct("Test", "SB", {"X"}, {S32Range(SpecF32)}, EMemberPresence::AllowSparse);
+			FDeclId SA = Batch.DeclareStruct("Test", "SA", {"X"}, {SpecS32}, EMemberPresence::AllowSparse);
+			FDeclId Unused = Batch.DeclareStruct("Test", "Unused2", {"X"}, {SpecS32}, EMemberPresence::AllowSparse);
+			FDeclId SB = Batch.DeclareStruct("Test", "SB", {"X"}, {SpecF32}, EMemberPresence::AllowSparse);
 			FMemberSpec MemberTypes[] = { S32Range(SA), S32Range(SA), SpecBool, S32Range(SpecDynamicStruct), S32Range(SA), S32Range(SpecDynamicStruct), S32Range(S32Range(SpecDynamicStruct)) };
 			FDeclId Object = Batch.DeclareStruct("Test", "Object", {"Same", "Some", "None", "Diff", "SameEmpty", "DiffEmpty", "DiffNested"}, MemberTypes, EMemberPresence::AllowSparse);
 		

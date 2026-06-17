@@ -16,6 +16,8 @@
 #include "Iris/ReplicationState/ReplicationStateDescriptorMacros.h"
 #include "ReplicatedTestObject.generated.h"
 
+class UReplicatedTestObjectFactory;
+
 namespace UE::Net
 {
 	struct FReplicationInstanceProtocol;
@@ -35,6 +37,8 @@ public:
 	// Register the fragments for this object
 	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Fragments, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override {}
 	virtual bool IsSupportedForNetworking() const override { return true; }
+	virtual bool IsNameStableForNetworking() const override { return Super::IsNameStableForNetworking() || bForceStablyNamed; }
+	virtual bool IsFullNameStableForNetworking() const override { return Super::IsFullNameStableForNetworking() || bForceStablyNamed; }
 
 	virtual void OnSubObjectCreated(UObject* SubObject) {}
 	virtual void OnSubObjectDestroyed(UObject* SubObject) {}
@@ -47,6 +51,9 @@ public:
 
 	// To determine if this object is a root object or a subobject
 	bool bIsSubObject = false;
+
+	// Force the object to be treated as stably named
+	bool bForceStablyNamed = false;
 };
 
 USTRUCT()
@@ -288,10 +295,10 @@ struct FTestReplicatedIrisObject_Struct
 	GENERATED_BODY()
 
 	UPROPERTY(NotReplicated)
-	int32 NotReplicatedIntA;
+	int32 NotReplicatedIntA = 0;
 
 	UPROPERTY()
-	int32 IntB;
+	int32 IntB = -1;
 };
 
 UCLASS()
@@ -562,6 +569,27 @@ public:
 };
 
 /**
+ *  A test class for replication of static subobjects
+ */
+UCLASS()
+class UTestReplicatedIrisObjectWithStableSubObject : public UReplicatedTestObject
+{
+	GENERATED_BODY()
+
+public:
+	UTestReplicatedIrisObjectWithStableSubObject();
+
+	// Network interface must be part of base.
+	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Fragments, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UReplicatedTestObject> DefaultSubObject;
+
+	// Network data only for test
+	TArray<UE::Net::FReplicationFragment*> ReplicationFragments;
+};
+
+/**
  * Replicated object with PushModel properties
  */
 UCLASS()
@@ -623,7 +651,8 @@ public:
 	// In this example we have methods that directly uses UReplicatedTestObject;
 	FNetRefHandle BeginReplication(UReplicatedTestObject* Instance);
 	FNetRefHandle BeginReplication(UReplicatedTestObject* Instance, const UObjectReplicationBridge::FRootObjectReplicationParams& Params);
-	FNetRefHandle BeginReplication(FNetRefHandle OwnerHandle, UReplicatedTestObject* Instance, FNetRefHandle InsertRelativeToSubObjectHandle = FNetRefHandle::GetInvalid(), UE::Net::ESubObjectInsertionOrder InsertionOrder = UE::Net::ESubObjectInsertionOrder::None);
+	FNetRefHandle BeginReplication(FNetRefHandle OwnerHandle, UReplicatedTestObject* Instance);
+	FNetRefHandle BeginReplication(UReplicatedTestObject* SubObjectInstance, const FSubObjectReplicationParams& Params);
 
 	void EndReplication(UReplicatedTestObject* Instance, EEndReplicationFlags Flags=EEndReplicationFlags::Destroy);
 
@@ -637,14 +666,14 @@ public:
 	float GetMaxTickRate() const { return Super::GetMaxTickRate(); }
 
 	// Scope to suppress ensure when testing instantiation failure on clients
-	class FSupressCreateInstanceFailedEnsureScope
+	class FSuppressCreateInstanceFailedEnsureScope
 	{
 	public:
-		explicit FSupressCreateInstanceFailedEnsureScope(UReplicatedTestObjectBridge& BridgeIn) : Bridge(BridgeIn), bSuppressCreateInstanceFailedEnsure(Bridge.bSuppressCreateInstanceFailedEnsure)
+		explicit FSuppressCreateInstanceFailedEnsureScope(UReplicatedTestObjectBridge& BridgeIn) : Bridge(BridgeIn), bSuppressCreateInstanceFailedEnsure(Bridge.bSuppressCreateInstanceFailedEnsure)
 		{
 			Bridge.bSuppressCreateInstanceFailedEnsure = true;
 		}
-		~FSupressCreateInstanceFailedEnsureScope()
+		~FSuppressCreateInstanceFailedEnsureScope()
 		{
 			// Restore
 			Bridge.bSuppressCreateInstanceFailedEnsure = bSuppressCreateInstanceFailedEnsure;			
@@ -657,14 +686,13 @@ public:
 
 protected:
 
-	friend FSupressCreateInstanceFailedEnsureScope;
-
-	virtual bool IsAllowedToDestroyInstance(const UObject* Instance) const override;
+	friend FSuppressCreateInstanceFailedEnsureScope;
 
 	TFunction<void(FNetRefHandle NetHandle, const UObject* ReplicatedObject, FVector& OutLocation, float& OutCullDistance)> WorldLocationUpdateFunc;
 	bool bForceFailCreateRemoteInstance = false;
 
 	UE::Net::FNetObjectFactoryId ReplicatedObjectFactoryId = UE::Net::InvalidNetObjectFactoryId;
+	UReplicatedTestObjectFactory* TestObjectFactory = nullptr;
 };
 
 extern const UE::Net::FRepTag RepTag_FakeGeneratedReplicationState_IntB;

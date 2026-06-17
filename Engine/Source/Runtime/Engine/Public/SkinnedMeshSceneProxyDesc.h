@@ -20,7 +20,15 @@ struct FMeshDeformerInstanceSet;
 struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 {
 	ENGINE_API static FSkeletalMeshObject* CreateMeshObject(const FSkinnedMeshSceneProxyDesc& Desc);
-	ENGINE_API static FPrimitiveSceneProxy* CreateSceneProxy(const FSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, int32 MinLODIndex);
+	ENGINE_API static FPrimitiveSceneProxy* CreateSceneProxy(const FSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin);
+
+	UE_DEPRECATED(5.8, "MeshDesc now has MinLODLevel and InClampedLODIndex is unused")
+	static FPrimitiveSceneProxy* CreateSceneProxy(const FSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, int32 InClampedLODIndex)
+	{
+		FSkinnedMeshSceneProxyDesc CopyDesc = Desc;
+		CopyDesc.MinLODLevel = InClampedLODIndex;
+		return CreateSceneProxy(CopyDesc, bHideSkin);
+	}
 
 	FSkinnedMeshSceneProxyDesc() = default;
 	ENGINE_API FSkinnedMeshSceneProxyDesc(const USkinnedMeshComponent* Component);
@@ -43,6 +51,7 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 
 	FVector GetComponentScale() const { return ComponentScale; }
 	int32 GetPredictedLODLevel() const { return PredictedLODLevel; }
+	int32 GetMinLODLevel() const { return MinLODLevel; }
 	float GetMaxDistanceFactor() const { return MaxDistanceFactor; }
 
 	void SetLODInfo(TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) { LODInfo = InLODInfo; }
@@ -50,6 +59,11 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	bool ShouldCPUSkin() const { return bCPUSkinning; }
 	ENGINE_API bool ShouldNaniteSkin() const;
 	ENGINE_API bool HasValidNaniteData() const;
+
+	bool IsDisallowNanite() const { return bDisallowNanite; }
+	bool IsForceDisableNanite() const { return bForceDisableNanite; }
+	int32 GetWorldPositionOffsetDisableDistance() const { return WorldPositionOffsetDisableDistance; }
+	bool EvaluateWorldPositionOffset() const { return bEvaluateWorldPositionOffset; }
 	ENGINE_API bool IsSkinCacheAllowed(int32 LodIdx) const;
 	ENGINE_API UMeshDeformerInstance* GetMeshDeformerInstance() const;
 
@@ -73,6 +87,8 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	TArrayView<const TObjectPtr<UMaterialInterface>> OverrideMaterials;
 	TArrayView<const ESkinCacheUsage> SkinCacheUsage{};
 	int32 PredictedLODLevel = 0;
+	int32 MinLODLevel = 0;
+	int32 ForceStreamedLOD = INDEX_NONE;
 	float MaxDistanceFactor = 1.0f;
 
 	/* SkeletalMesh Archetype Data Begin */
@@ -81,6 +97,7 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	float NanitePixelProgrammableDistance = 0.0f;
 	float CapsuleIndirectShadowMinVisibility = 0.0f;
 	float OverlayMaterialMaxDrawDistance = 0.0f;
+	int32 WorldPositionOffsetDisableDistance = 0;
 
 	uint8 bForceWireframe : 1 = false;
 	uint8 bCanHighlightSelectedSections : 1 = false;
@@ -95,6 +112,9 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 #endif
 	uint32 bSortTriangles :1 = false;
 	uint8 bAllowAlwaysVisible : 1 = false;
+	uint8 bEvaluateWorldPositionOffset : 1 = true;
+	uint8 bDisallowNanite : 1 = false;
+	uint8 bForceDisableNanite : 1 = false;
 
 	/* SkeletalMesh Archetype Data End */
 
@@ -134,6 +154,7 @@ struct FSkinnedMeshSceneProxyDynamicData
 	FTransform GetComponentTransform() const { return ComponentWorldTransform; }
 	const TSharedPtr<FSkelMeshRefPoseOverride>& GetRefPoseOverride() const { return RefPoseOverride; }
 	const TArrayView<const int32>& GetLeaderBoneMap() const { return LeaderBoneMap; }
+	const TBitArray<>* GetLeaderValidMeshPoseTransforms() const { return LeaderValidMeshPoseTransforms; }
 
 	uint32 GetBoneTransformRevisionNumber() const { return CurrentBoneTransformRevisionNumber; }
 	uint32 GetPreviousBoneTransformRevisionNumber() const { return PreviousBoneTransformRevisionNumber; }
@@ -154,7 +175,11 @@ struct FSkinnedMeshSceneProxyDynamicData
 	TArrayView<const uint8> PreviousBoneVisibilityStates{};
 
 	TArrayView<const int32> LeaderBoneMap{};
+	const TBitArray<>* LeaderValidMeshPoseTransforms = nullptr;
 	TArrayView<const ESkinCacheUsage> SkinCacheUsage{};
+
+	TArrayView<const FMatrix44f> ReferenceToLocalMatrices;
+	TArrayView<const FMatrix44f> PreviousReferenceToLocalMatrices;
 
 	FTransform ComponentWorldTransform = FTransform::Identity;
 	uint32 CurrentBoneTransformRevisionNumber = INDEX_NONE;
@@ -168,6 +193,7 @@ struct FSkinnedMeshSceneProxyDynamicData
 	uint8 bDrawInGame : 1 = true;
 	uint8 bCastsHiddenShadow : 1 = false;
 	uint8 bAffectIndirectLightingWhileHidden : 1 = false;
+	uint8 bUseReferenceToLocalMatrices : 1 = false;
 
 	UE_DEPRECATED(5.7, "IsSkinCacheAllowed is deprecated")
 	ENGINE_API bool IsSkinCacheAllowed(int32 LodIdx, const USkinnedAsset* InSkinnedAsset) const;

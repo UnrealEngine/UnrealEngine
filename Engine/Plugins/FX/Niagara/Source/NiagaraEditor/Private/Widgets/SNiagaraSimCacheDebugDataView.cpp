@@ -6,9 +6,12 @@
 #include "NiagaraSimCacheDebugData.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Modules/ModuleManager.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Views/SListView.h"
+#include "IDetailsView.h"
+#include "PropertyEditorModule.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraSimCacheDebugDataView"
 
@@ -145,13 +148,26 @@ void SNiagaraSimCacheDebugDataView::Construct(const FArguments& InArgs)
 	SimCacheViewModel->OnSimCacheChanged().AddSP(this, &SNiagaraSimCacheDebugDataView::RefreshContents);
 	SimCacheViewModel->OnBufferChanged().AddSP(this, &SNiagaraSimCacheDebugDataView::RefreshContents);
 
-
 	if (const FNiagaraSimCacheDebugDataFrame* FrameData = GetCurrentFrameData())
 	{
 		if (FrameData->DebugParameterStores.Num() > 0)
 		{
 			SelectedParameterStoreName = FrameData->DebugParameterStores.CreateConstIterator().Key();
 		}
+	}
+
+	// Create our details view
+	{
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
+		FDetailsViewArgs DetailsViewArgs;
+		DetailsViewArgs.bAllowSearch = false;
+		DetailsViewArgs.bShowOptions = false;
+		DetailsViewArgs.bShowObjectLabel = false;
+		DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+
+		DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+		DetailsView->SetObject(const_cast<UNiagaraSimCacheDebugData*>(SimCacheViewModel->GetCacheDebugData()));
 	}
 
 	ChildSlot
@@ -195,6 +211,12 @@ void SNiagaraSimCacheDebugDataView::Construct(const FArguments& InArgs)
 			[
 				SAssignNew(OverrideParametersWidget, UE::Niagara::SimCache::DebugDataUI::SParameterStoreListView)
 			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.0f, 6.0f, 0.0, 0.0f)
+		[
+			DetailsView.ToSharedRef()
 		]
 	];
 
@@ -251,6 +273,8 @@ void SNiagaraSimCacheDebugDataView::RefreshContents()
 	}
 
 	OverrideParametersWidget->SetParameterStore(ParameterStore ? *ParameterStore : FNiagaraParameterStore());
+
+	DetailsView->SetObject(const_cast<UNiagaraSimCacheDebugData*>(SimCacheViewModel->GetCacheDebugData()));
 }
 
 void SNiagaraSimCacheDebugDataView::RefreshContents(bool)

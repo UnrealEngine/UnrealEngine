@@ -24,6 +24,7 @@ public class AudioWidgets : ModuleRules
 		(
 			new string[]
 			{
+				"AppFramework",
 				"AudioMixer",
 				"CoreUObject",
 				"Engine",

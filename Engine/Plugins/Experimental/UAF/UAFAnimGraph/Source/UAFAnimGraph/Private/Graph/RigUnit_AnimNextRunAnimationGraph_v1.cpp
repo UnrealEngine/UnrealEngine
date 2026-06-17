@@ -3,7 +3,6 @@
 #include "Graph/RigUnit_AnimNextRunAnimationGraph_v1.h"
 
 #include "AnimNextAnimGraphStats.h"
-#include "UAFRigVMComponent.h"
 #include "TraitInterfaces/IEvaluate.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "Graph/AnimNextModuleAnimGraphComponent.h"
@@ -12,6 +11,8 @@
 #include "Graph/AnimNextGraphInstance.h"
 #include "Graph/RigVMTrait_AnimNextPublicVariables.h"
 #include "TraitCore/TraitEventList.h"
+#include "UAF/UAFSkeletonUserData.h"
+#include "Graph/UAFSystemOutputComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRunAnimationGraph_v1)
 
@@ -30,7 +31,7 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 		return;
 	}
 
-	FAnimNextModuleAnimGraphComponent& AnimationGraphComponent = ModuleInstance.GetComponent<FAnimNextModuleAnimGraphComponent>();
+	FAnimNextModuleAnimGraphComponent& AnimationGraphComponent = ModuleInstance.GetOrAddComponent<FAnimNextModuleAnimGraphComponent>();
 
 	if(Graph == nullptr)
 	{
@@ -58,14 +59,6 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 	// Take a strong reference to the host instance, we are going to run it
 	TSharedRef<FAnimNextGraphInstance> InstanceRef = WorkData.WeakInstance.Pin().ToSharedRef();
 
-	if (InstanceRef->GetAnimationGraph()->GetRigVM())
-	{
-		// Propagate delta time
-		FUAFRigVMComponent& RigVMComponent = InstanceRef->GetComponent<FUAFRigVMComponent>();
-		FAnimNextExecuteContext& AnimNextExecuteContext = RigVMComponent.GetExtendedExecuteContext().GetPublicDataSafe<FAnimNextExecuteContext>();
-		AnimNextExecuteContext.SetDeltaTime(ExecuteContext.GetDeltaTime());
-	}
-
 	const UE::UAF::FReferencePose& RefPose = ReferencePose.ReferencePose.GetRef<UE::UAF::FReferencePose>();
 
 	int32 DesiredLOD = LOD;
@@ -84,12 +77,11 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 
 	// Every graph in a schedule will see the same input events (if they were queued before the schedule started)
 	FUpdateGraphContext UpdateGraphContext(InstanceRef.Get(), ExecuteContext.GetDeltaTime());
-	UpdateGraphContext.SetBindingObject(RefPose.SkeletalMeshComponent);
 	FTraitEventList& InputEventList = UpdateGraphContext.GetInputEventList();
 
 	// A schedule can contain multiple graphs, we copy the input event list since it might be appended to during our update
 	{
-		FReadScopeLock ReadLock(ModuleInstance.EventListLock);
+		UE::TReadScopeLock ReadLock(ModuleInstance.EventListLock);
 		InputEventList = ModuleInstance.InputEventList;
 	}
 
@@ -107,14 +99,32 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 	UpdateGraph(UpdateGraphContext);
 	
 	FEvaluateGraphContext EvaluateGraphContext(InstanceRef.Get(), RefPose, DesiredLOD);
-	EvaluateGraphContext.SetBindingObject(RefPose.SkeletalMeshComponent);
+
+	if (UseAbstractSkeletonRuntime())
+	{
+		FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetOrAddComponent<FUAFSystemOutputComponent>();
+    		
+    	USkeletalMesh* SkeletalMesh = OutputPoseComponent.GetSkeletalMesh();
+    	check(SkeletalMesh);
+    	
+		// By default, use the everything set
+		USkeleton* Skeleton = const_cast<USkeleton*>(RefPose.GetSkeletonAsset());
+		check(Skeleton)
+		
+		UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
+		UAbstractSkeletonSetBinding* Binding = UserData != nullptr ? UserData->GetSetBinding() : nullptr;
+		FName SetName;
+
+		EvaluateGraphContext.SetSkeletonSet(Binding, SkeletalMesh, SetName);
+	}
+
 	EvaluateGraph(EvaluateGraphContext, Result);
 
 	// We might have appended new input/output events, append them
 	{
 		const int32 NumInputEvents = InputEventList.Num();
 
-		FWriteScopeLock WriteLock(ModuleInstance.EventListLock);
+		UE::TWriteScopeLock WriteLock(ModuleInstance.EventListLock);
 
 		// Append the new input events
 		for (int32 EventIndex = NumOriginalInputEvents; EventIndex < NumInputEvents; ++EventIndex)

@@ -14,12 +14,30 @@ namespace CommonUIUtils
 		TEXT("Enables Mobile UI Text Scaling"),
 		ECVF_Default);
 
+	float UISmallTextScaling = -1.0f;
+	FAutoConsoleVariableRef CVarUITextSmallTextScaling(
+		TEXT("CommonUI.SmallTextScaling"),
+		UISmallTextScaling,
+		TEXT("Scaling to apply to common ui texts smaller than the configured threshold (unless mobile UI text scaling is on). Ignored if 0 or lesser"));
+
+	float UISmallTextScalingThresholdMax = 15.0f;
+	FAutoConsoleVariableRef CVarUITextSmallTextScalingThresholdMax(
+		TEXT("CommonUI.SmallTextScalingThresholdMax"),
+		UISmallTextScalingThresholdMax,
+		TEXT("Maximum size on which small text Scaling will be applied."));
+
 	bool ShouldDisplayMobileUISizes()
 	{
 #if PLATFORM_ANDROID || PLATFORM_IOS
 		return true;
-#endif
+#else
 		return EnableMobileUITextScaling->GetInt() == 1;
+#endif
+	}
+
+	bool ShouldScaleText()
+	{
+		return ShouldDisplayMobileUISizes() || UISmallTextScaling > 0.0f;
 	}
 
 	FString PrintAllOwningUserWidgets(const UWidget* Widget)

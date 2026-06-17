@@ -13,11 +13,32 @@
 
 #define UE_API METAHUMANPERFORMANCE_API
 
+struct FAssetData;
+
+
 UENUM()
 enum class EPerformanceExportRange : uint8
 {
 	ProcessingRange        UMETA(DisplayName = "Processing Range"),
 	WholeSequence          UMETA(DisplayName = "Whole Sequence")
+};
+
+UENUM()
+enum class EPerformanceExportSkeleton
+{
+	PerformerSkeleton      UMETA(DisplayName = "Performer Skeleton", Tooltip = "Output a copy of the skeleton the body was solved against, preserving the performer's proportions"),
+	ExistingSkeleton	   UMETA(DisplayName = "Existing Skeleton", Tooltip = "Retarget onto a user-selected target skeleton via IK retargeting"),
+	Raw					   UMETA(Hidden, DisplayName = "Raw")
+};
+
+/** How to handle frames without solved body data during Animation Sequence export. */
+UENUM()
+enum class EBodyUnsolvedFrameBehavior : uint8
+{
+	/** Repeat the most recent successfully solved frame's bone transforms. */
+	LastValidFrame    UMETA(DisplayName = "Last Valid Frame"),
+	/** Use the skeleton's reference pose. */
+	NeutralPose       UMETA(DisplayName = "Neutral Pose")
 };
 
 /////////////////////////////////////////////////////
@@ -37,7 +58,8 @@ public:
 		, bAutoSaveAnimSequence(true)
 		, bFortniteCompatibility(true)
 		, ExportRange(EPerformanceExportRange::WholeSequence)
-		, bRemoveRedundantKeys(true)
+		, bExportFace(true)
+		, bRemoveRedundantCurveKeys(true)
 	{}
 
 	// Whether or not to enable the Head Movement in the exported Animation Sequence, default to true if head pose available
@@ -61,17 +83,48 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings")
 	EPerformanceExportRange ExportRange;
 
+	// Whether to export face animation (blendshape curves) into the animation sequence.
+	// Disabled when the performance does not contain face animation data.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings",
+			  meta = (EditCondition = "IsBodyTrackerEnabled()", EditConditionHides))
+	uint8 bExportFace : 1;
+
+	// Whether to export body animation (bone tracks) into the animation sequence.
+	// Disabled when the performance does not contain body animation data. 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings", 
+			  meta = (EditCondition = "IsBodyTrackerEnabled()", EditConditionHides))
+	uint8 bExportBody : 1;
+
+	// Which skeleton the body animation is baked onto.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings",
+			  meta = (EditCondition = "IsBodyTrackerEnabled() && bExportBody", EditConditionHides))
+	EPerformanceExportSkeleton ExportSkeleton = EPerformanceExportSkeleton::PerformerSkeleton;
+
 	// The Skeleton or Skeletal Mesh to be used when recording the Animation Sequence
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings", meta = (AllowedClasses = "/Script/Engine.Skeleton, /Script/Engine.SkeletalMesh"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings", 
+			  meta = (AllowedClasses = "/Script/Engine.Skeleton, /Script/Engine.SkeletalMesh", GetAssetFilter = "ShouldFilterTargetAsset", EditCondition = "(bExportFace && !bExportBody) || (bExportBody && ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton)", EditConditionHides))
 	TObjectPtr<UObject> TargetSkeletonOrSkeletalMesh;
+
+	// The retargeter to use when exporting body anim onto an existing skeleton
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings",
+			  meta = (EditCondition = "bExportBody && ExportSkeleton == EPerformanceExportSkeleton::ExistingSkeleton", EditConditionHides))
+	TObjectPtr<class UIKRetargeter> BodyRetargeter;
+
+	// How to handle frames without solved body data during export (excluded, unprocessed, dropped).
+	// Hold Last Frame repeats the most recent solved frame; Reference Pose uses the skeleton rest pose.
+	// Leading unsolved frames (before the first solved frame) always use Reference Pose.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings",
+			  meta = (DisplayName = "Unsolved Frame Behavior", EditCondition = "IsBodyTrackerEnabled() && bExportBody", EditConditionHides))
+	EBodyUnsolvedFrameBehavior BodyUnsolvedBehavior = EBodyUnsolvedFrameBehavior::LastValidFrame;
 
 	// This defines how values between keys are calculated for curves
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings");
 	TEnumAsByte<ERichCurveInterpMode> CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;
 
-	// Whether or not to remove redundant keys, default to true
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings")
-	uint8 bRemoveRedundantKeys : 1;
+	// Whether or not to remove redundant curve keys, default to true
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings",
+			  meta = (ScriptName = "remove_redundant_curve_keys;remove_redundant_keys"))
+	uint8 bRemoveRedundantCurveKeys : 1;
 
 	// The name of the level sequence. If bShowExportDialog is true the user will be able to select this value
 	UPROPERTY(BlueprintReadWrite, Category = "Asset Placement")
@@ -80,6 +133,16 @@ public:
 	// The package path where the animation sequence will be placed, if bShowExportDialog is true this option is ignored
 	UPROPERTY(BlueprintReadWrite, Category = "Asset Placement")
 	FString PackagePath;
+
+	// The source skeletal mesh the body animation was solved against (populated by the body tracker actor).
+	// Required for body export; set automatically by the editor toolkit.Scripted callers must set it manually.
+	UPROPERTY(Transient)
+	TObjectPtr<class USkeletalMesh> SourceSkeletalMesh;
+
+	// The SMPL skeletal mesh the raw body animation was solved against (populated by the body tracker actor).
+	// Required for SMPL body export; set automatically by the editor toolkit.Scripted callers must set it manually.
+	UPROPERTY(Transient)
+	TObjectPtr<class USkeletalMesh> SMPLSourceSkeletalMesh;
 
 public:
 
@@ -93,6 +156,14 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Compatibility")
 	UE_API bool IsTargetSkeletonCompatible(const TSet<FString>& InCurves, TArray<FString>& OutMissingCurvesInSkeleton) const;
+
+	UFUNCTION()
+	bool IsBodyTrackerEnabled() const;
+
+	/** Asset picker filter for TargetSkeletonOrSkeletalMesh. When exporting body, only Skeletal Meshes are valid targets. */
+	UFUNCTION()
+	bool ShouldFilterTargetAsset(const FAssetData& InAssetData) const;
+
 };
 
 /////////////////////////////////////////////////////
@@ -115,6 +186,7 @@ public:
 		, bExportDepthMesh(false)
 		, bExportCamera(true)
 		, bApplyLensDistortion(false)
+		, bMatchCameraAspectRatioToOriginalFootage(false)
 		, bExportIdentity(true)
 		, bExportControlRigTrack(true)
 		, bEnableControlRigHeadMovement(true)
@@ -164,6 +236,10 @@ public:
 	// Whether or not camera lens distortion should be applied to exported camera
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings", meta = (EditCondition = "bExportCamera"))
 	uint8 bApplyLensDistortion : 1;
+	
+	// Whether or not to use the aspect ratio of the original camera footage for the exported camera. Default to false
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Export Settings", meta = (EditCondition = "bExportCamera"))
+	uint8 bMatchCameraAspectRatioToOriginalFootage : 1;
 
 	// Whether or not export the Identity mesh. Default to true
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Export MetaHuman Identity", Category = "MetaHuman Identity Tracks")
@@ -246,6 +322,8 @@ public:
 	/** Enables or disables the HeadControlSwitch in the given control rig track */
 	static UE_API void SetHeadControlSwitchEnabled(class UMovieSceneControlRigParameterTrack* InControlRigTrack, bool bInEnableHeadControl);
 
+	static UE_API bool CanExportFaceAnimation(const class UMetaHumanPerformance* InPerformance);
+	static UE_API bool CanExportBodyAnimation(const class UMetaHumanPerformance* InPerformance);
 	static UE_API bool CanExportHeadMovement(const class UMetaHumanPerformance* InPerformance);
 	static UE_API bool CanExportVideoTrack(const class UMetaHumanPerformance* InPerformance);
 	static UE_API bool CanExportDepthTrack(const class UMetaHumanPerformance* InPerformance);
@@ -263,6 +341,8 @@ private:
 
 	/** Function used to record the animation sequence once the new Animation Sequence asset is created */
 	static UE_API bool RecordAnimationSequence(const TArray<UObject*>& InNewAssets, class UMetaHumanPerformance* InPerformance, UMetaHumanPerformanceExportAnimationSettings* InExportSettings);
+
+	static UE_API void PromptBodyCompatibilitySkeleton(USkeleton* InBodySkeleton);
 
 	struct FBakeControlRigTrackParams
 	{

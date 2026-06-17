@@ -27,6 +27,12 @@
 #include "LevelEditor.h"
 #include "TextureResource.h"
 #include "Widgets/Input/SNumericEntryBox.h"
+#include "SceneView.h"
+#include "RenderGraph.h"
+#include "HAL/IConsoleManager.h"
+#include "SceneViewExtension.h"
+#include "SceneInterface.h"
+#include "Modules/ModuleManager.h"
 
 #define PIXEL_INSPECTOR_REQUEST_TIMEOUT 10
 #define MINIMUM_TICK_BETWEEN_CREATE_REQUEST 10

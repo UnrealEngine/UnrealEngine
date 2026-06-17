@@ -7,6 +7,7 @@
 #include "Retargeter/IKRetargeter.h"
 #include "RigEditor/IKRigController.h"
 #include "IKRigEditor.h"
+#include "PropertyBagDetails.h"
 #include "RetargetEditor/IKRetargeterPoseGenerator.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/RetargetOps/CurveRemapOp.h"
@@ -41,8 +42,15 @@ UIKRetargeterController* UIKRetargeterController::GetController(const UIKRetarge
 
 UIKRetargeterController::UIKRetargeterController()
 {
-	StructViewer = CreateDefaultSubobject<UIKRigStructViewer>(TEXT("RetargetSettingsViewer"));
-	StructViewer->OnStructNeedsReinit().AddUObject(this, &UIKRetargeterController::OnOpPropertyChanged);
+	// initialize Op Settings viewer
+	UIKRigStructViewer* SettingsViewer = CreateDefaultSubobject<UIKRigStructViewer>(TEXT("RetargetSettingsViewer"));
+	SettingsViewer->OnNeedsReinitialized().AddUObject(this, &UIKRetargeterController::OnOpPropertyChanged);
+	StructViewers.Add(ERetargetStructViewerMode::Settings, SettingsViewer);
+
+	// initialize Override Sets viewer
+	UIKRigStructViewer* OverrideViewer = CreateDefaultSubobject<UIKRigStructViewer>(TEXT("RetargetOverrideSetsViewer"));
+	OverrideViewer->OnNeedsReinitialized().AddUObject(this, &UIKRetargeterController::OnOpPropertyChanged);
+	StructViewers.Add(ERetargetStructViewerMode::OverrideSets, OverrideViewer);
 }
 
 void UIKRetargeterController::PostInitProperties()
@@ -191,20 +199,19 @@ int32 UIKRetargeterController::AddRetargetOp(const FString InIKRetargetOpType) c
 	UScriptStruct* OpType = FindObject<UScriptStruct>(nullptr, *InIKRetargetOpType);
 	if (!OpType)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Specified retarget op type was not found, %s."), *InIKRetargetOpType);
+		UE_LOGF(LogIKRigEditor, Warning, "Specified retarget op type was not found, %ls.", *InIKRetargetOpType);
 		return INDEX_NONE;
 	}
 
 	return AddRetargetOp(OpType);
 }
 
-bool UIKRetargeterController::RemoveRetargetOp(const int32 OpIndex) const
+bool UIKRetargeterController::RemoveRetargetOp(const int32 InOpIndex) const
 {
-	check(Asset)
-	
-	if (!Asset->RetargetOps.IsValidIndex(OpIndex))
+	FIKRetargetOpBase* Op = GetRetargetOpByIndex(InOpIndex);
+	if (!Op)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget Op not removed. Invalid index, %d."), OpIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget Op not removed. Invalid index, %d.", InOpIndex);
 		return false;
 	}
 
@@ -212,20 +219,42 @@ bool UIKRetargeterController::RemoveRetargetOp(const int32 OpIndex) const
 	FScopedReinitializeIKRetargeter Reinitialize(this, ERetargetRefreshMode::ProcessorAndOpStack);
 	Asset->Modify();
 
-	TArray<int32> IndicesToRemove = GetChildOpIndices(OpIndex);
-	IndicesToRemove.Add(OpIndex);
+	// get full list of ops to remove (including children, if any)
+	const TArray<int32> ChildrenOpIndices = GetChildOpIndices(InOpIndex);
+	TArray<int32> IndicesToRemove = {InOpIndex};
+	IndicesToRemove.Append(ChildrenOpIndices);
+	TSet<FName> NamesToRemove;
+	for (int32 OpIndex : IndicesToRemove)
+	{
+		const FName OpNameToRemove = GetRetargetOpByIndex(OpIndex)->GetName();
+		NamesToRemove.Add(OpNameToRemove);
+	}
+
+	// remove any overrides associated with this op
+	TMap<FName, FRetargetOverrideSet>& OverrideSets = Asset->GetOverrideSetsWriteable();
+	for (TTuple<FName, FRetargetOverrideSet>& OverrideSetPair : OverrideSets)
+	{
+		FRetargetOverrideSet& OverrideSet = OverrideSetPair.Value;
+		OverrideSet.OpOverrides.RemoveAll([&NamesToRemove](const FRetargetOpOverrides& Element)
+		{
+			return NamesToRemove.Contains(Element.OpName);
+		});
+	}
+
+	// remove the op itself
+	Algo::Sort(IndicesToRemove); 
 	Algo::Reverse(IndicesToRemove); // high to low (children are always before parent)
 	for (const int32 OpToRemove : IndicesToRemove)
 	{
 		Asset->RetargetOps.RemoveAt(OpToRemove);
 	}
-	
+
+	OverrideSetsModified.Broadcast();
 	return true;
 }
 
 bool UIKRetargeterController::RemoveAllOps() const
 {
-	check(Asset)
 	if (Asset->RetargetOps.IsEmpty())
 	{
 		return false;
@@ -264,6 +293,24 @@ FName UIKRetargeterController::SetOpName(const FName InName, const int32 InOpInd
 			{
 				OtherOp.SetParentOpName(UniqueName);
 			}
+		}
+	}
+
+	// update any profiles pointing at the old name
+	for (TTuple<FName, FRetargetProfile>& ProfilePair : Asset->Profiles)
+	{
+		if (FRetargetOpProfile* OpProfile = ProfilePair.Value.GetOpProfileByName(OldOpName))
+		{
+			OpProfile->OpToApplySettingsTo = UniqueName;
+		}
+	}
+
+	// update any override sets pointing to the old name
+	for (TTuple<FName, FRetargetOverrideSet>& OverrideSetPair : Asset->OverrideSets)
+	{
+		if (FRetargetOpOverrides* OpOverride = OverrideSetPair.Value.FindOpOverrideByOpName(OldOpName))
+		{
+			OpOverride->OpName = UniqueName;
 		}
 	}
 	
@@ -344,7 +391,6 @@ void UIKRetargeterController::AddDefaultOps() const
 	AddRetargetOp(FIKRetargetFKChainsOp::StaticStruct());
 	const int32 RunIKIndex = AddRetargetOp(FIKRetargetRunIKRigOp::StaticStruct());
 	const FName RunIKOpName = GetOpName(RunIKIndex);
-	AddRetargetOp(FIKRetargetIKChainsOp::StaticStruct(), RunIKOpName);
 	AddRetargetOp(FIKRetargetRootMotionOp::StaticStruct());
 	AddRetargetOp(FIKRetargetCurveRemapOp::StaticStruct());
 }
@@ -354,7 +400,7 @@ void UIKRetargeterController::RunOpInitialSetup(const int32 InOpIndex) const
 	FIKRetargetOpBase* Op = GetRetargetOpByIndex(InOpIndex);
 	if (!Op)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget Op initial setup skipped. Invalid index, %d."), InOpIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget Op initial setup skipped. Invalid index, %d.", InOpIndex);
 		return;
 	}
 	
@@ -384,8 +430,6 @@ void UIKRetargeterController::AssignIKRigToAllOps(const ERetargetSourceOrTarget 
 
 FIKRetargetOpBase* UIKRetargeterController::GetRetargetOpByIndex(const int32 InOpIndex) const
 {
-	check(Asset)
-
 	if (Asset->RetargetOps.IsValidIndex(InOpIndex))
 	{
 		return Asset->RetargetOps[InOpIndex].GetMutablePtr<FIKRetargetOpBase>();
@@ -401,8 +445,6 @@ FIKRetargetOpBase* UIKRetargeterController::GetRetargetOpByName(const FName InOp
 
 TArray<int32> UIKRetargeterController::GetChildOpIndices(const int32 InOpIndex) const
 {
-	check(Asset)
-	
 	if (!Asset->RetargetOps.IsValidIndex(InOpIndex))
 	{
 		return TArray<int32>{};
@@ -434,8 +476,6 @@ bool UIKRetargeterController::GetCanOpHaveChildren(const int32 InOpIndex) const
 
 int32 UIKRetargeterController::GetParentOpIndex(const int32 InOpIndex) const
 {
-	check(Asset)
-
 	if (FIKRetargetOpBase* Op = GetRetargetOpByIndex(InOpIndex))
 	{
 		return GetIndexOfOpByName(Op->GetParentOpName());
@@ -446,6 +486,9 @@ int32 UIKRetargeterController::GetParentOpIndex(const int32 InOpIndex) const
 
 FName UIKRetargeterController::GetUniqueOpName(const FName InNameToMakeUnique, int32 InOpIndexToIgnore) const
 {
+	// handle the "None" case by providing a default base name
+	const FName BaseName = InNameToMakeUnique.IsNone() ? FName(TEXT("NewOp")) : InNameToMakeUnique;
+
 	// check if any other op using name
 	auto OpNameInUse = [this, InOpIndexToIgnore](const FName InOpNameToCheck)
 	{
@@ -455,9 +498,9 @@ FName UIKRetargeterController::GetUniqueOpName(const FName InNameToMakeUnique, i
 			{
 				continue;
 			}
-		
+   
 			const FIKRetargetOpBase* Op = Asset->RetargetOps[OpIndex].GetPtr<FIKRetargetOpBase>();
-			if (Op->GetName() == InOpNameToCheck)
+			if (Op && Op->GetName() == InOpNameToCheck)
 			{
 				return true;
 			}
@@ -465,25 +508,24 @@ FName UIKRetargeterController::GetUniqueOpName(const FName InNameToMakeUnique, i
 		return false;
 	};
 
-	if (!OpNameInUse(InNameToMakeUnique))
+	// check if the (potentially corrected) base name is available
+	if (!OpNameInUse(BaseName))
 	{
-		return InNameToMakeUnique;
+		return BaseName;
 	}
-	
-	// keep concatenating an incremented integer suffix until name is unique
-	int32 Number = InNameToMakeUnique.GetNumber() + 1;
-	while(OpNameInUse(FName(InNameToMakeUnique, Number)))
+    
+	// increment the internal FName number suffix until we hit a unique one
+	int32 Number = BaseName.GetNumber() + 1;
+	while(OpNameInUse(FName(BaseName, Number)))
 	{
 		Number++;
 	}
 
-	return FName(InNameToMakeUnique, Number);
+	return FName(BaseName, Number);
 }
 
 int32 UIKRetargeterController::GetIndexOfRetargetOp(FIKRetargetOpBase* RetargetOp) const
 {
-	check(Asset)
-
 	if (!RetargetOp)
 	{
 		return INDEX_NONE;
@@ -515,7 +557,7 @@ void UIKRetargeterController::OnOpPropertyChanged(const FName& InOpName, const F
 
 	// notify children of parent property edit
 	TArray<int32> ChildOps = GetChildOpIndices(OpIndex);
-	for (int32 ChildOpIndex = 0; ChildOpIndex < ChildOps.Num(); ++ChildOpIndex)
+	for (int32 ChildOpIndex : ChildOps)
 	{
 		if (FIKRetargetOpBase* ChildOp = GetRetargetOpByIndex(ChildOpIndex))
 		{
@@ -527,9 +569,19 @@ void UIKRetargeterController::OnOpPropertyChanged(const FName& InOpName, const F
 	RetargeterNeedsInitialized.Broadcast();
 }
 
+uint8* UIKRetargeterController::GetChainSettingsMemory(const FName& InOpName, const FName InChainName) const
+{
+	FIKRetargetOpBase* Op = GetRetargetOpByName(InOpName);
+	if (!Op)
+	{
+		return nullptr;
+	}
+
+	return Op->GetChainSettingsMemory(InChainName);
+}
+
 FInstancedStruct* UIKRetargeterController::GetRetargetOpStructAtIndex(int32 Index) const
 {
-	check(Asset);
 	if (Asset->RetargetOps.IsValidIndex(Index))
 	{
 		return &Asset->RetargetOps[Index];
@@ -540,7 +592,6 @@ FInstancedStruct* UIKRetargeterController::GetRetargetOpStructAtIndex(int32 Inde
 
 int32 UIKRetargeterController::GetNumRetargetOps() const
 {
-	check(Asset)
 	return Asset->RetargetOps.Num();
 }
 
@@ -551,19 +602,19 @@ bool UIKRetargeterController::MoveRetargetOpInStack(int32 OpToMoveIndex, int32 T
 	
 	if (!Asset->RetargetOps.IsValidIndex(OpToMoveIndex))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget Op not moved. Invalid source index, %d."), OpToMoveIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget Op not moved. Invalid source index, %d.", OpToMoveIndex);
 		return false;
 	}
 
 	if (!Asset->RetargetOps.IsValidIndex(TargetIndex))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget Op not moved. Invalid target index, %d."), TargetIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget Op not moved. Invalid target index, %d.", TargetIndex);
 		return false;
 	}
 
 	if (OpToMoveIndex == TargetIndex)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget Op not moved. Source and target index cannot be the same."));
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget Op not moved. Source and target index cannot be the same.");
 		return false;
 	}
 
@@ -588,7 +639,7 @@ bool UIKRetargeterController::SetRetargetOpEnabled(int32 RetargetOpIndex, bool b
 {
 	if (!Asset->RetargetOps.IsValidIndex(RetargetOpIndex))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget op not found. Invalid index, %d."), RetargetOpIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget op not found. Invalid index, %d.", RetargetOpIndex);
 		return false;
 	}
 	
@@ -603,7 +654,7 @@ bool UIKRetargeterController::GetRetargetOpEnabled(int32 RetargetOpIndex) const
 {
 	if (!Asset->RetargetOps.IsValidIndex(RetargetOpIndex))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Invalid retarget op index, %d."), RetargetOpIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Invalid retarget op index, %d.", RetargetOpIndex);
 		return false;
 	}
 
@@ -728,17 +779,15 @@ const UIKRigDefinition* UIKRetargeterController::GetTargetIKRigForOp(const FName
 
 int32 UIKRetargeterController::AddRetargetOp(const UScriptStruct* InRetargetOpType, const FName InParentOpName) const
 {
-	check(Asset)
-
 	if (!InRetargetOpType)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not add retarget operation. No type specified."));
+		UE_LOGF(LogIKRigEditor, Warning, "Could not add retarget operation. No type specified.");
 		return INDEX_NONE;
 	}
 
 	if (!InRetargetOpType->IsChildOf(FIKRetargetOpBase::StaticStruct()))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not add retarget operations. Invalid op-type specified. Must be child of FIKRetargetOpBase."));
+		UE_LOGF(LogIKRigEditor, Warning, "Could not add retarget operations. Invalid op-type specified. Must be child of FIKRetargetOpBase.");
 		return INDEX_NONE;
 	}
 	
@@ -751,7 +800,7 @@ int32 UIKRetargeterController::AddRetargetOp(const UScriptStruct* InRetargetOpTy
 			const FInstancedStruct& Op = Asset->RetargetOps[OpIndex];
 			if (Op.GetScriptStruct() == InRetargetOpType)
 			{
-				UE_LOG(LogIKRigEditor, Warning, TEXT("Op not added. It is a singleton and the stack already contains an op of that type."));
+				UE_LOGF(LogIKRigEditor, Warning, "Op not added. It is a singleton and the stack already contains an op of that type.");
 				return INDEX_NONE;
 			}
 		}
@@ -812,14 +861,19 @@ FName UIKRetargeterController::GetPelvisBone(const ERetargetSourceOrTarget Sourc
 
 void UIKRetargeterController::CleanPoseList(const ERetargetSourceOrTarget SourceOrTarget) const
 {
-	const UIKRigDefinition* IKRig = GetIKRig(SourceOrTarget);
-	if (!IKRig)
+	USkeletalMesh* SkeletalMesh = GetPreviewMesh(SourceOrTarget);
+	if (!SkeletalMesh)
+	{
+		return;
+	}
+
+	const TWeakPtr<const FIKRigSkeleton> IKRigSkeleton = GetCachedIKRigSkeleton(SkeletalMesh);
+	if (!IKRigSkeleton.IsValid())
 	{
 		return;
 	}
 	
 	// remove all bone offsets that are no longer part of the skeleton
-	const TArray<FName> AllowedBoneNames = IKRig->GetSkeleton().BoneNames;
 	TMap<FName, FIKRetargetPose>& RetargetPoses = GetRetargetPoses(SourceOrTarget);
 	for (TTuple<FName, FIKRetargetPose>& Pose : RetargetPoses)
 	{
@@ -827,7 +881,7 @@ void UIKRetargeterController::CleanPoseList(const ERetargetSourceOrTarget Source
 		TArray<FName> BonesToRemove;
 		for (TTuple<FName, FQuat>& BoneOffset : Pose.Value.BoneRotationOffsets)
 		{
-			if (!AllowedBoneNames.Contains(BoneOffset.Key))
+			if (!IKRigSkeleton.Pin()->BoneNames.Contains(BoneOffset.Key))
 			{
 				BonesToRemove.Add(BoneOffset.Key);
 			}
@@ -840,12 +894,13 @@ void UIKRetargeterController::CleanPoseList(const ERetargetSourceOrTarget Source
 		}
 
 		// sort the pose offset from leaf to root
-		Pose.Value.SortHierarchically(IKRig->GetSkeleton());
+		Pose.Value.SortHierarchically(*IKRigSkeleton.Pin().Get());
 	}
 }
 
-UIKRigStructViewer* UIKRetargeterController::GetStructViewer()
+UIKRigStructViewer* UIKRetargeterController::GetStructViewer(ERetargetStructViewerMode InMode)
 {
+	TObjectPtr<UIKRigStructViewer> StructViewer = StructViewers[InMode];
 	StructViewer->Reset();
 	return StructViewer;
 }
@@ -1153,7 +1208,7 @@ FName UIKRetargeterController::DuplicateRetargetPose( const FName PoseToDuplicat
 	TMap<FName, FIKRetargetPose>& Poses = GetRetargetPoses(SourceOrTarget);
 	if (!Poses.Contains(PoseToDuplicate))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to duplicate pose that does not exist, %s."), *PoseToDuplicate.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Trying to duplicate pose that does not exist, %ls.", *PoseToDuplicate.ToString());
 		return NAME_None; // cannot duplicate pose that doesn't exist
 	}
 
@@ -1182,14 +1237,14 @@ bool UIKRetargeterController::RenameRetargetPose(const FName OldPoseName, const 
 	// does the old pose exist?
 	if (!GetRetargetPoses(SourceOrTarget).Contains(OldPoseName))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to rename pose that does not exist, %s."), *OldPoseName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Trying to rename pose that does not exist, %ls.", *OldPoseName.ToString());
 		return false;
 	}
 
 	// do not allow renaming the default pose (this is disallowed from the UI, but must be done here as well for API usage)
 	if (OldPoseName == UIKRetargeter::GetDefaultPoseName())
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to rename the default pose. This is not allowed."));
+		UE_LOGF(LogIKRigEditor, Warning, "Trying to rename the default pose. This is not allowed.");
     	return false;
 	}
 
@@ -1277,7 +1332,7 @@ bool UIKRetargeterController::SetCurrentRetargetPose(FName NewCurrentPose, const
 	const TMap<FName, FIKRetargetPose>& Poses = GetRetargetPoses(SourceOrTarget);
 	if (!Poses.Contains(NewCurrentPose))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to set current pose to a pose that does not exist, %s."), *NewCurrentPose.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Trying to set current pose to a pose that does not exist, %ls.", *NewCurrentPose.ToString());
 		return false;
 	}
 	
@@ -1307,10 +1362,20 @@ void UIKRetargeterController::SetRotationOffsetForRetargetPoseBone(
 	const ERetargetSourceOrTarget SourceOrTarget) const
 {
 	FScopeLock Lock(&ControllerLock);
+
+	// add bone offset to pose
 	FIKRetargetPose& Pose = GetCurrentRetargetPose(SourceOrTarget);
 	Pose.SetDeltaRotationForBone(BoneName, RotationOffset);
-	const UIKRigDefinition* IKRig = GetAsset()->GetIKRig(SourceOrTarget);
-	Pose.SortHierarchically(IKRig->GetSkeleton());
+
+	// sort the pose hierarchically based on skeleton
+	if (USkeletalMesh* SkeletalMesh = GetAsset()->GetPreviewMesh(SourceOrTarget))
+	{
+		TWeakPtr<const FIKRigSkeleton> IKRigSkeleton = GetCachedIKRigSkeleton(SkeletalMesh);
+		if (IKRigSkeleton.IsValid())
+		{
+			Pose.SortHierarchically(*IKRigSkeleton.Pin().Get());
+		}
+	}
 }
 
 FQuat UIKRetargeterController::GetRotationOffsetForRetargetPoseBone(
@@ -1412,6 +1477,1082 @@ FName UIKRetargeterController::MakePoseNameUnique(const FString& PoseName, const
 		++Suffix;
 	}
 	return FName(UniqueName);
+}
+
+TWeakPtr<const FIKRigSkeleton> UIKRetargeterController::GetCachedIKRigSkeleton(const USkeletalMesh* InSkeletalMesh) const
+{
+	if (!InSkeletalMesh)
+	{
+		return nullptr;
+	}
+
+	if (TSharedPtr<FIKRigSkeleton>* IKRigSkeleton = CachedSkeletons.Find(InSkeletalMesh))
+	{
+		return IKRigSkeleton->ToWeakPtr();
+	}
+
+	TSharedPtr<FIKRigSkeleton>& NewIKRigSkeleton = CachedSkeletons.Add(InSkeletalMesh);
+	NewIKRigSkeleton = MakeShared<FIKRigSkeleton>();
+	NewIKRigSkeleton->SetInputSkeleton(InSkeletalMesh, TArray<FName>() /*ExcludedBones*/);
+	return NewIKRigSkeleton.ToWeakPtr();
+}
+
+FName UIKRetargeterController::AddNewRetargetOverrideSet(FName InOverrideSetName)
+{
+    constexpr bool bShouldTransact = true;
+    FScopedTransaction Transaction(LOCTEXT("AddNewRetargetOverrideSet", "Add New Retarget Override Set"), bShouldTransact);
+    Asset->Modify();
+
+    const FName UniqueName = GetUniqueOverrideSetName(InOverrideSetName);
+    FRetargetOverrideSet& NewSet = Asset->OverrideSets.Add(UniqueName);
+    NewSet.Name = UniqueName;
+
+	// Place at the bottom of root-level sets by assigning the next available display order.
+	int32 MaxDisplayOrder = -1;
+	for (const TTuple<FName, FRetargetOverrideSet>& Entry : Asset->GetOverrideSets())
+	{
+		if (Entry.Value.ParentName == NAME_None && Entry.Value.DisplayOrder > MaxDisplayOrder)
+		{
+			MaxDisplayOrder = Entry.Value.DisplayOrder;
+		}
+	}
+	NewSet.DisplayOrder = MaxDisplayOrder + 1;
+
+	PostEditOverrideSets();
+	
+    return UniqueName;
+}
+
+FName UIKRetargeterController::DuplicateRetargetOverrideSet(FName InOverrideSetName)
+{
+	const FRetargetOverrideSet* SourceSet = FindOverrideSet(InOverrideSetName);
+	if (!SourceSet)
+	{
+		return NAME_None;
+	}
+
+	// copy source data before Add() which may rehash the TMap and invalidate SourceSet
+	const FName SourceParentName = SourceSet->ParentName;
+	const bool bSourceActiveByDefault = SourceSet->bActiveByDefault;
+	const TArray<FRetargetOpOverrides> SourceOpOverrides = SourceSet->OpOverrides;
+
+	constexpr bool bShouldTransact = true;
+	FScopedTransaction Transaction(LOCTEXT("DuplicateRetargetOverrideSet", "Duplicate Retarget Override Set"), bShouldTransact);
+	Asset->Modify();
+
+	const FName UniqueName = GetUniqueOverrideSetName(InOverrideSetName);
+	FRetargetOverrideSet& NewSet = Asset->OverrideSets.Add(UniqueName);
+	NewSet.Name = UniqueName;
+	NewSet.ParentName = SourceParentName;
+	NewSet.bActiveByDefault = bSourceActiveByDefault;
+	NewSet.OpOverrides = SourceOpOverrides;
+
+	// Place the duplicate at the bottom of its sibling group.
+	int32 MaxDisplayOrder = -1;
+	for (const TTuple<FName, FRetargetOverrideSet>& Entry : Asset->GetOverrideSets())
+	{
+		if (Entry.Value.ParentName == SourceParentName && Entry.Value.DisplayOrder > MaxDisplayOrder)
+		{
+			MaxDisplayOrder = Entry.Value.DisplayOrder;
+		}
+	}
+	NewSet.DisplayOrder = MaxDisplayOrder + 1;
+
+	PostEditOverrideSets();
+
+	return UniqueName;
+}
+
+void UIKRetargeterController::ReorderOverrideSet(FName InSetToMove, FName InTargetSet, bool bInsertAfter)
+{
+	if (InSetToMove == InTargetSet)
+	{
+		return;
+	}
+
+	FRetargetOverrideSet* SetToMove = FindOverrideSet(InSetToMove);
+	FRetargetOverrideSet* TargetSet = FindOverrideSet(InTargetSet);
+	if (!SetToMove || !TargetSet)
+	{
+		return;
+	}
+
+	constexpr bool bShouldTransact = true;
+	FScopedTransaction Transaction(LOCTEXT("ReorderOverrideSet", "Reorder Override Set"), bShouldTransact);
+	Asset->Modify();
+
+	// make the moved set a sibling of the target (same parent)
+	const FName TargetParent = TargetSet->ParentName;
+	SetToMove->ParentName = TargetParent;
+
+	// collect all siblings (same parent) sorted by current DisplayOrder, excluding the moved set
+	TArray<FName> SiblingOrder;
+	for (const TTuple<FName, FRetargetOverrideSet>& Entry : Asset->GetOverrideSets())
+	{
+		if (Entry.Value.ParentName == TargetParent && Entry.Key != InSetToMove)
+		{
+			SiblingOrder.Add(Entry.Key);
+		}
+	}
+	SiblingOrder.Sort([this](const FName& A, const FName& B)
+	{
+		const FRetargetOverrideSet* SetA = FindOverrideSet(A);
+		const FRetargetOverrideSet* SetB = FindOverrideSet(B);
+		return SetA && SetB && SetA->DisplayOrder < SetB->DisplayOrder;
+	});
+
+	// find the target's position in the sorted list and insert the moved set before or after
+	const int32 TargetIdx = SiblingOrder.IndexOfByKey(InTargetSet);
+	const int32 InsertIdx = bInsertAfter ? TargetIdx + 1 : TargetIdx;
+	SiblingOrder.Insert(InSetToMove, FMath::Clamp(InsertIdx, 0, SiblingOrder.Num()));
+
+	// reassign sequential display orders
+	for (int32 Index = 0; Index < SiblingOrder.Num(); ++Index)
+	{
+		if (FRetargetOverrideSet* Set = FindOverrideSet(SiblingOrder[Index]))
+		{
+			Set->DisplayOrder = Index;
+		}
+	}
+
+	PostEditOverrideSets();
+}
+
+bool UIKRetargeterController::RemoveRetargetOverrideSet(FName InOverrideSetName)
+{
+    if (!Asset->OverrideSets.Contains(InOverrideSetName))
+    {
+       return false;
+    }
+    
+    constexpr bool bShouldTransact = true;
+    FScopedTransaction Transaction(LOCTEXT("RemoveRetargetOverrideSet", "Remove Retarget Override Set"), bShouldTransact);
+    Asset->Modify();
+    
+    Asset->OverrideSets.Remove(InOverrideSetName);
+
+	PostEditOverrideSets();
+	
+    return true;
+}
+
+bool UIKRetargeterController::RenameRetargetOverrideSet(FName InOverrideSetName, FName InNewName)
+{
+    FString CleanString = InNewName.ToString().TrimStartAndEnd();
+    CleanString = SlugStringForValidName(CleanString);
+    InNewName = FName(CleanString);
+    
+    if (InOverrideSetName == InNewName || InNewName == NAME_None)
+    {
+       return false;
+    }
+    
+    FRetargetOverrideSet* SetToRename = Asset->OverrideSets.Find(InOverrideSetName);
+    if (!SetToRename || Asset->OverrideSets.Contains(InNewName))
+    {
+       return false;
+    }
+
+    constexpr bool bShouldTransact = true;
+    FScopedTransaction Transaction(LOCTEXT("RenameRetargetOverrideSet", "Rename Retarget Override Set"), bShouldTransact);
+    Asset->Modify();
+
+    FRetargetOverrideSet TempValue = MoveTemp(*SetToRename);
+    Asset->OverrideSets.Remove(InOverrideSetName);
+    
+    const FName NewName = GetUniqueOverrideSetName(InNewName);
+    TempValue.Name = NewName;
+    Asset->OverrideSets.Add(NewName, MoveTemp(TempValue));
+
+    // update parent/child references
+	for (TTuple<FName, FRetargetOverrideSet>& It : Asset->OverrideSets)
+	{
+		if (It.Value.ParentName == InOverrideSetName)
+		{
+			It.Value.ParentName = NewName;
+		}
+	}
+
+	PostEditOverrideSets();
+    return true;
+}
+
+bool UIKRetargeterController::SetParentOverrideSet(FName InOverrideSetName, FName InParentName)
+{
+    if (InOverrideSetName == InParentName)
+    {
+       return false;
+    }
+
+    FRetargetOverrideSet* SetToReparent = Asset->OverrideSets.Find(InOverrideSetName);
+    if (!SetToReparent)
+    {
+       return false;
+    }
+
+    if (InParentName != NAME_None && !Asset->OverrideSets.Contains(InParentName))
+    {
+       return false;
+    }  
+
+    constexpr bool bShouldTransact = true;
+    FScopedTransaction Transaction(LOCTEXT("ReparentRetargetOverrideSet", "Reparent Retarget Override Set"), bShouldTransact);
+    Asset->Modify();
+
+    // prevent circular dependency by moving children of the current set to the current set's parent
+    const TArray<FName> AllChildren = GetAllChildrenOverrideSets(InOverrideSetName);
+    if (AllChildren.Contains(InParentName))
+    {
+       const TArray<FName> ChildrenToMove = GetDirectChildrenOverrideSets(InOverrideSetName);
+       const FName GrandParent = GetParentOverrideSet(InOverrideSetName);
+       for (const FName& ChildName : ChildrenToMove)
+       {
+          Asset->OverrideSets[ChildName].ParentName = GrandParent;
+       }
+    }
+
+    SetToReparent->ParentName = InParentName;
+	PostEditOverrideSets();
+    
+    return true;
+}
+
+FName UIKRetargeterController::GetParentOverrideSet(FName InOverrideSetName)
+{
+    const FRetargetOverrideSet* OverrideSet = Asset->OverrideSets.Find(InOverrideSetName);
+    return OverrideSet ? OverrideSet->ParentName : NAME_None;
+}
+
+FName UIKRetargeterController::GetUniqueOverrideSetName(const FName InNameToMakeUnique) const
+{
+    auto NameInUse = [this](const FName& Name) { return Asset->OverrideSets.Contains(Name); };
+
+    if (!NameInUse(InNameToMakeUnique))
+    {
+       return InNameToMakeUnique;
+    }
+    
+    int32 Number = InNameToMakeUnique.GetNumber() + 1;
+    while(NameInUse(FName(InNameToMakeUnique, Number)))
+    {
+       Number++;
+    }
+
+    return FName(InNameToMakeUnique, Number);
+}
+
+const TMap<FName, FRetargetOverrideSet>& UIKRetargeterController::GetAllOverrideSets() const
+{
+    return Asset->OverrideSets;
+}
+
+FRetargetOverrideSet* UIKRetargeterController::FindOverrideSet(const FName InOverrideSetName) const
+{
+    return Asset->OverrideSets.Find(InOverrideSetName);
+}
+
+const TArray<FName> UIKRetargeterController::GetAllChildrenOverrideSets(const FName InOverrideSetName) const
+{
+    TArray<FName> AllChildren;
+	
+    TArray<FName> Stack;
+    Stack.Push(InOverrideSetName);
+    while (!Stack.IsEmpty())
+    {
+       FName CurrentParent = Stack.Pop(EAllowShrinking::No);
+       for (const TTuple<FName, FRetargetOverrideSet>& OverrideSetPair : Asset->OverrideSets)
+       {
+          if (OverrideSetPair.Value.ParentName == CurrentParent)
+          {
+             AllChildren.Add(OverrideSetPair.Key);
+             Stack.Push(OverrideSetPair.Key);
+          }
+       }
+    }
+
+    return AllChildren;
+}
+
+const TArray<FName> UIKRetargeterController::GetDirectChildrenOverrideSets(const FName InOverrideSetName) const
+{
+    TArray<FName> Children;
+    for (const TTuple<FName, FRetargetOverrideSet>& OverrideSetPair : Asset->OverrideSets)
+    {
+       if (OverrideSetPair.Value.ParentName == InOverrideSetName)
+       {
+          Children.Add(OverrideSetPair.Key);
+       }
+    }
+    return Children;
+}
+
+FRetargetOpOverrides* UIKRetargeterController::FindOpOverrides(const FName InOverrideSetName, const FName InOpName) const
+{
+    FRetargetOverrideSet* OverrideSet = FindOverrideSet(InOverrideSetName);
+    if (!OverrideSet)
+    {
+	    return nullptr;
+    }
+
+    for (FRetargetOpOverrides& OpOverrides : OverrideSet->OpOverrides)
+    {
+       if (OpOverrides.OpName == InOpName)
+       {
+          return &OpOverrides;
+       }
+    }
+    return nullptr;
+}
+
+FRetargetOpPropertyOverride* UIKRetargeterController::FindPropertyOverride(
+	const FName InOverrideSetName,
+	const FName InOpName,
+	const FString& InPropertyPath) const
+{
+	FRetargetOpOverrides* OpOverrides = FindOpOverrides(InOverrideSetName, InOpName);
+	if (!OpOverrides)
+	{
+		return nullptr;
+	}
+
+	return OpOverrides->FindPropertyOverride(InPropertyPath);
+}
+
+FRetargetOpOverrides* UIKRetargeterController::AddOpOverrides(const FName InOverrideSetName, const FName InOpName) const
+{
+    FRetargetOverrideSet* OverrideSet = FindOverrideSet(InOverrideSetName);
+    if (!OverrideSet)
+    {
+	    return nullptr;
+    }
+
+    if (FRetargetOpOverrides* Existing = FindOpOverrides(InOverrideSetName, InOpName))
+    {
+        return Existing;
+    }
+
+    FIKRetargetOpBase* Op = GetRetargetOpByName(InOpName);
+    if (!Op)
+    {
+	    return nullptr;
+    }
+
+    constexpr bool bShouldTransact = true;
+    FScopedTransaction Transaction(LOCTEXT("AddOpOverrides", "Added Op Overrides to Set"), bShouldTransact);
+    Asset->Modify();
+
+    FRetargetOpOverrides& NewOpOverrides = OverrideSet->OpOverrides.AddDefaulted_GetRef();
+    NewOpOverrides.OpName = InOpName;
+    NewOpOverrides.ScriptStruct = const_cast<UScriptStruct*>(Op->GetSettingsType());
+
+	PostEditOverrideSets();
+    return &NewOpOverrides;
+}
+
+bool UIKRetargeterController::RemoveOpOverrides(const FName InOverrideSetName, const FName InOpName) const
+{
+    FRetargetOverrideSet* OverrideSet = FindOverrideSet(InOverrideSetName);
+    if (!OverrideSet)
+    {
+	    return false;
+    }
+
+    int32 Index = OverrideSet->OpOverrides.IndexOfByPredicate([&](const FRetargetOpOverrides& O) { return O.OpName == InOpName; });
+    if (Index == INDEX_NONE)
+    {
+	    return false;
+    }
+
+    constexpr bool bShouldTransact = true;
+    FScopedTransaction Transaction(LOCTEXT("RemoveOpOverrides", "Removed Op Overrides from Set"), bShouldTransact);
+    Asset->Modify();
+    
+    OverrideSet->OpOverrides.RemoveAt(Index);
+
+	PostEditOverrideSets();
+    return true;
+}
+
+bool UIKRetargeterController::UpdateOverrideValue(
+	const FName InOverrideSetName,
+	const FName InOpName,
+	const FString& InPropertyPath,
+	const FStructOnScope& InNewValue,
+	const bool bShouldTransact) const
+{
+	FRetargetOpOverrides* OpOverrides = FindOpOverrides(InOverrideSetName, InOpName);
+	if (!OpOverrides)
+	{
+		return false;
+	}
+
+	FRetargetOpPropertyOverride* PropertyOverride = OpOverrides->FindPropertyOverride(InPropertyPath);
+	if (!PropertyOverride)
+	{
+		return false;
+	}
+
+	if (bShouldTransact)
+	{
+		FScopedTransaction Transaction(LOCTEXT("UpdateOverrideValue", "Edit Override Value"), bShouldTransact);
+		Asset->Modify();
+	}
+	
+	const UStruct* BaseStruct = InNewValue.GetStruct();
+	const UScriptStruct* ScriptStruct = CastChecked<UScriptStruct>(BaseStruct);
+	OpOverrides->UpdateOverrideValue(*PropertyOverride, InNewValue.GetStructMemory(), ScriptStruct);
+
+	if (bShouldTransact)
+	{
+		PostEditOverrideSets();	
+	}
+	
+	return true;
+}
+
+bool UIKRetargeterController::BindPropertyOverrideToCurve(
+	const FName& InCurveName,
+	const FName InOverrideSetName,
+	const FName InOpName,
+	const FString& InPropertyPath) const
+{
+	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+	if (!PropertyOverride)
+	{
+		return false;
+	}
+	
+	if (!CanPropertyOverrideBindToCurve(InOpName, InPropertyPath))
+	{
+		return false; // override type not compatible with curves
+	}
+
+	constexpr bool bShouldTransact = true;
+	FScopedTransaction Transaction(LOCTEXT("BindCurveToProperty", "Edited Property Override Curve Binding"), bShouldTransact);
+	Asset->Modify();
+
+	PropertyOverride->SetBoundCurveName(InCurveName);
+	PropertyOverride->SetBoundVariableName(NAME_None); // mutually exclusive binding
+
+	PostEditOverrideSets();
+	return true;
+}
+
+bool UIKRetargeterController::BindPropertyOverrideToVariable(
+	const FName InVariableName,
+	const FName InOverrideSetName,
+	const FName InOpName,
+	const FString& InPropertyPath) const
+{
+	FProperty* OverrideProperty = GetPropertyForOverride(InOpName, InPropertyPath);
+	if (!OverrideProperty)
+	{
+		return false;
+	}
+
+	// user can pass in Name_None to "unbind" a property
+	// unless we are unbinding, we must validate compatibility between the overridden property type and the variable type
+	if (InVariableName != NAME_None)
+	{
+		const FProperty* VariableProperty = GetVariableProperty(InVariableName);
+		if (!VariableProperty)
+		{
+			return false; // variable not found with that name
+		}
+
+		if (!IsPropertyCompatibleForBinding(OverrideProperty, VariableProperty))
+		{
+			return false; // variable type not compatible with override property type
+		}
+	}
+
+	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+	if (!PropertyOverride)
+	{
+		return false;
+	}
+	
+	constexpr bool bShouldTransact = true;
+	FScopedTransaction Transaction(LOCTEXT("BindVariableToProperty", "Edited Property Override Variable Binding"), bShouldTransact);
+	Asset->Modify();
+	
+	PropertyOverride->SetBoundVariableName(InVariableName);
+	PropertyOverride->SetBoundCurveName(NAME_None); // mutually exclusive binding
+
+	PostEditOverrideSets();
+	return true;
+}
+
+bool UIKRetargeterController::ClearPropertyOverrideBinding(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const
+{
+	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+	if (!PropertyOverride)
+	{
+		return false; // not found
+	}
+
+	if (PropertyOverride->GetBoundCurveName() == NAME_None && PropertyOverride->GetBoundVariableName() == NAME_None)
+	{
+		return false; // not bound
+	}
+	
+	constexpr bool bShouldTransact = true;
+	FScopedTransaction Transaction(LOCTEXT("ClearPropertyBinding", "Clear Override Binding"), bShouldTransact);
+	Asset->Modify();
+	
+	PropertyOverride->SetBoundVariableName(NAME_None);
+	PropertyOverride->SetBoundCurveName(NAME_None);
+
+	PostEditOverrideSets();
+	return true;
+}
+
+bool UIKRetargeterController::CanPropertyOverrideBindToCurve(
+	const FName InOpName,
+	const FString& InPropertyPath) const
+{
+	FProperty* OverrideProperty = GetPropertyForOverride(InOpName, InPropertyPath);
+	if (!OverrideProperty)
+	{
+		return false;
+	}
+
+	return OverrideProperty->IsA<FNumericProperty>(); // can only bind numeric properties to curves
+}
+
+bool UIKRetargeterController::AddPropertyOverrideToOp(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const
+{
+    FIKRetargetOpBase* Op = GetRetargetOpByName(InOpName);
+    if (!Op)
+    {
+	    return false;
+    }
+    
+    FRetargetOpOverrides* OpOverrides = AddOpOverrides(InOverrideSetName, InOpName);
+    if (!OpOverrides)
+    {
+	    return false;
+    }
+
+    const uint8* SettingsPtr = reinterpret_cast<const uint8*>(Op->GetSettings());
+    const UScriptStruct* SettingsStruct = Op->GetSettingsType();
+
+    constexpr bool bShouldTransact = true;
+    FScopedTransaction Transaction(LOCTEXT("AddPropertyOverride", "Added Property Override"), bShouldTransact);
+    Asset->Modify();
+    
+    const bool bWasAdded = OpOverrides->AddPropertyOverride(InPropertyPath, SettingsPtr, SettingsStruct, false);
+
+	PostEditOverrideSets();
+    return bWasAdded;
+}
+
+bool UIKRetargeterController::RemovePropertyOverrideFromOp(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const
+{
+    FRetargetOpOverrides* OpOverrides = FindOpOverrides(InOverrideSetName, InOpName);
+    if (!OpOverrides)
+    {
+	    return false;
+    }
+
+    constexpr bool bShouldTransact = true;
+    FScopedTransaction Transaction(LOCTEXT("RemovePropertyOverride", "Removed Property Override"), bShouldTransact);
+    Asset->Modify();
+    
+    const bool bWasRemoved = OpOverrides->RemovePropertyOverride(InPropertyPath);
+
+    // clean up Op entry if no overrides remain
+    if (OpOverrides->GetNumPropertyOverrides() == 0)
+    {
+		RemoveOpOverrides(InOverrideSetName, InOpName);
+    }
+
+	PostEditOverrideSets();
+    return bWasRemoved;
+}
+
+bool UIKRetargeterController::RemoveAllPropertyOverridesFromSet(const FName InOverrideSetName) const
+{
+    FRetargetOverrideSet* OverrideSet = FindOverrideSet(InOverrideSetName);
+    if (!OverrideSet)
+    {
+	    return false;
+    }
+
+    constexpr bool bShouldTransact = true;
+    FScopedTransaction Transaction(LOCTEXT("ClearOverrideSet", "Clear Override Set"), bShouldTransact);
+    Asset->Modify();
+
+    OverrideSet->OpOverrides.Empty();
+    
+	PostEditOverrideSets();
+    return true;
+}
+
+bool UIKRetargeterController::SetOverrideSetActiveByDefault(const FName InOverrideSetName, const bool bActiveByDefault) const
+{
+    FRetargetOverrideSet* OverrideSet = FindOverrideSet(InOverrideSetName);
+    if (!OverrideSet)
+    {
+	    return false;
+    }
+
+    constexpr bool bShouldTransact = true;
+    FScopedTransaction Transaction(LOCTEXT("SetOverrideSetActive", "Set Override Set Active By Default"), bShouldTransact);
+    Asset->Modify();
+
+    OverrideSet->bActiveByDefault = bActiveByDefault;
+    
+	PostEditOverrideSets();
+    return true;
+}
+
+bool UIKRetargeterController::GetOverrideSetActiveByDefault(const FName InOverrideSetName) const
+{
+    FRetargetOverrideSet* OverrideSet = FindOverrideSet(InOverrideSetName);
+    return OverrideSet ? OverrideSet->bActiveByDefault : false;
+}
+
+bool UIKRetargeterController::OverrideAllProperties(const FName InOverrideSetName, const FName InOpName) const
+{
+    FIKRetargetOpBase* Op = GetRetargetOpByName(InOpName);
+    if (!Op)
+    {
+	    return false;
+    }
+
+    TSharedPtr<FRetargetPropertyOverrideNode> RootNode;
+    Op->GetOverrideableProperties(RootNode);
+    if (!RootNode.IsValid())
+    {
+	    return false;
+    }
+
+    constexpr bool bShouldTransact = true;
+    FScopedTransaction Transaction(LOCTEXT("OverrideAllProperties", "Override All Properties"), bShouldTransact);
+    Asset->Modify();
+    
+    TArray<TSharedPtr<FRetargetPropertyOverrideNode>> NodeStack;
+    NodeStack.Push(RootNode);
+    while (!NodeStack.IsEmpty())
+	{
+		TSharedPtr<FRetargetPropertyOverrideNode> CurrentNode = NodeStack.Pop();
+		for (const FRetargetPropertyOverrideNode::FRetargetPropertyOverrideEntry& Leaf : CurrentNode->LeafProperties)
+		{
+			AddPropertyOverrideToOp(InOverrideSetName, InOpName, Leaf.PropertyPath);
+		}
+		for (TTuple<FName, TSharedPtr<FRetargetPropertyOverrideNode>>& It : CurrentNode->SubNodes)
+		{
+			NodeStack.Push(It.Value);
+		}
+	}
+
+	PostEditOverrideSets();
+    return true;
+}
+
+bool UIKRetargeterController::OverrideAllEditedProperties(const FName InOverrideSetName, const FName InOpName) const
+{
+    FIKRetargetOpBase* Op = GetRetargetOpByName(InOpName);
+    if (!Op)
+    {
+	    return false;
+    }
+
+    TSharedPtr<FRetargetPropertyOverrideNode> RootNode;
+    Op->GetOverrideableProperties(RootNode);
+    if (!RootNode.IsValid())
+    {
+	    return false;
+    }
+
+    const UScriptStruct* SettingsStruct = Op->GetSettingsType();
+    uint8* SettingsData = reinterpret_cast<uint8*>(Op->GetSettings());
+
+    constexpr bool bShouldTransact = true;
+    FScopedTransaction Transaction(LOCTEXT("OverrideAllEditedProperties", "Override All Edited Properties"), bShouldTransact);
+    Asset->Modify();
+    
+    TArray<TSharedPtr<FRetargetPropertyOverrideNode>> NodeStack;
+    NodeStack.Push(RootNode);
+	while (!NodeStack.IsEmpty())
+	{
+		TSharedPtr<FRetargetPropertyOverrideNode> CurrentNode = NodeStack.Pop();
+		for (const FRetargetPropertyOverrideNode::FRetargetPropertyOverrideEntry& Leaf : CurrentNode->LeafProperties)
+		{
+			if (!FRetargetOpPropertyOverride::IsStructPropertyAtDefault(SettingsStruct, SettingsData, Leaf.PropertyPath))
+			{
+				AddPropertyOverrideToOp(InOverrideSetName, InOpName, Leaf.PropertyPath);    
+			}
+		}
+		for (TTuple<FName, TSharedPtr<FRetargetPropertyOverrideNode>>& It : CurrentNode->SubNodes)
+		{
+			NodeStack.Push(It.Value);
+		}
+	}
+
+	PostEditOverrideSets();
+    return true;
+}
+
+bool UIKRetargeterController::HasPropertyOverride(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const
+{
+    FRetargetOpOverrides* OpOverrides = FindOpOverrides(InOverrideSetName, InOpName);
+    return OpOverrides ? OpOverrides->HasPropertyOverride(InPropertyPath) : false;
+}
+
+FName UIKRetargeterController::GetOverrideSetName(const FRetargetOverrideSet* InOverrideSet) const
+{
+    if (!InOverrideSet)
+    {
+	    return NAME_None;
+    }
+    
+    for (const TTuple<FName, FRetargetOverrideSet>& It : Asset->OverrideSets)
+    {
+       if (&It.Value == InOverrideSet)
+       {
+	       return It.Key;
+       }
+    }
+    return NAME_None;
+}
+
+FProperty* UIKRetargeterController::GetPropertyForOverride(const FName InOpName, const FString& InPropertyPath) const
+{
+	const FIKRetargetOpBase* Op = GetRetargetOpByName(InOpName);
+	if (!Op)
+	{
+		return nullptr; // op not found in stack
+	}
+
+	// try to parse the path into segments
+	const UScriptStruct* SettingsStruct = Op->GetSettingsType();
+	TArray<FRetargetOpPropertyOverride::FPropertySegment> Segments;
+	if (!FRetargetOpPropertyOverride::GetSegmentsFromProperyPath(InPropertyPath, SettingsStruct, Segments))
+	{
+		return nullptr; // the path is broken (ie, that property was not found on the given op settings)
+	}
+
+	// get the leaf property
+	return FRetargetOpPropertyOverride::GetLeafProperty(Segments);
+}
+
+const FRetargetVariableContainer& UIKRetargeterController::GetVariables() const
+{
+	return Asset->GetVariables();
+}
+
+const FProperty* UIKRetargeterController::GetVariableProperty(const FName InVariableName) const
+{
+	const FRetargetVariableContainer& Variables = Asset->GetVariables();
+	const FPropertyBagPropertyDesc* PropertyDesc = Variables.Bag.FindPropertyDescByName(InVariableName);
+	if (!PropertyDesc)
+	{
+		return nullptr;
+	}
+	
+	return PropertyDesc->CachedProperty;
+}
+
+bool UIKRetargeterController::IsPropertyCompatibleForBinding(const FProperty* Source, const FProperty* Target)
+{
+	if (!Source || !Target)
+	{
+		return false;
+	}
+
+	// exact match (handles structs, objects, enums)
+	if (Source->SameType(Target))
+	{
+		return true;
+	}
+
+	// numeric cross-compatibility (float <-> double)
+	if (Source->IsA<FNumericProperty>() && Target->IsA<FNumericProperty>())
+	{
+		const FNumericProperty* SourceNumeric = CastField<FNumericProperty>(Source);
+		const FNumericProperty* TargetNumeric = CastField<FNumericProperty>(Target);
+
+		// allow any float type to any float type
+		if (SourceNumeric->IsFloatingPoint() && TargetNumeric->IsFloatingPoint())
+		{
+			return true;
+		}
+
+		// allow any int type to any int type (int, int32, uint32 etc)
+		if (SourceNumeric->IsInteger() && TargetNumeric->IsInteger())
+		{
+			return true;
+		}
+	}
+
+	return false;
+};
+
+FName UIKRetargeterController::GetVariableBoundToPropertyOverride(
+	const FName InOverrideSetName,
+	const FName InOpName,
+	const FString& InPropertyPath) const
+{
+	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+	if (!PropertyOverride)
+	{
+		return NAME_None; // no override found
+	}
+
+	return PropertyOverride->GetBoundVariableName();
+}
+
+FName UIKRetargeterController::GetCurveBoundToPropertyOverride(
+	const FName InOverrideSetName,
+	const FName InOpName,
+	const FString& InPropertyPath) const
+{
+	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+	if (!PropertyOverride)
+	{
+		return NAME_None; // no override found
+	}
+	
+	return PropertyOverride->GetBoundCurveName();
+}
+
+bool UIKRetargeterController::GetPropertyOverrideHasBinding(
+	const FName InOverrideSetName,
+	const FName InOpName,
+	const FString& InPropertyPath) const
+{
+	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+	if (!PropertyOverride)
+	{
+		return false; // no override found
+	}
+
+	return PropertyOverride->GetBoundVariableName() != NAME_None || PropertyOverride->GetBoundCurveName() != NAME_None;
+}
+
+FName UIKRetargeterController::AddNewVariable(const FName InVariableName) const
+{
+	FRetargetVariableContainer& Container = GetAsset()->GetVariables();
+	
+	auto GetSafeNewVariableName = [Container, InVariableName]() -> FName
+	{
+		// sanitize
+		FName SanitizedBase = FInstancedPropertyBag::SanitizePropertyName(InVariableName);
+		if (SanitizedBase == NAME_None)
+		{
+			SanitizedBase = TEXT("NewVar");
+		}
+
+		// make unique
+		FName NewName = SanitizedBase;
+		int32 Suffix = 0;
+		while (Container.Bag.FindPropertyDescByName(NewName) != nullptr)
+		{
+			Suffix++;
+			NewName = FName(*FString::Printf(TEXT("%s_%d"), *SanitizedBase.ToString(), Suffix));
+		}
+
+		return NewName;
+	};
+
+	FScopedTransaction Transaction(LOCTEXT("AddVariable", "Add Retarget Variable"));
+	Asset->Modify();
+
+	// get a unique and sanitized name
+	FName NewName = GetSafeNewVariableName();
+	// add as float by default
+	Container.Bag.AddProperty(NewName, EPropertyBagPropertyType::Float);
+
+	Asset->OverridesVersion++;
+	VariablesModified.Broadcast();
+	return NewName;
+}
+
+bool UIKRetargeterController::DeleteVariable(const FName InVariableName) const
+{
+	if (!GetVariableExists(InVariableName))
+	{
+		return false;
+	}
+	
+	FScopedTransaction Transaction(LOCTEXT("DeleteVar", "Delete Variable"));
+	Asset->Modify();
+
+	EPropertyBagAlterationResult Result = Asset->GetVariables().Bag.RemovePropertyByName(InVariableName);
+
+	// remove any bindings
+	IterateAllOverrides([InVariableName](FRetargetOpPropertyOverride& PropertyOverride)
+	{
+		if (PropertyOverride.GetBoundVariableName() == InVariableName)
+		{
+			PropertyOverride.SetBoundVariableName(NAME_None);
+		}
+	});
+
+	Asset->OverridesVersion++;
+	VariablesModified.Broadcast();
+	return Result == EPropertyBagAlterationResult::Success;
+}
+
+bool UIKRetargeterController::RenameVariable(const FName InVariableName, const FName InNewName) const
+{
+	if (!GetVariableExists(InVariableName))
+	{
+		return false;
+	}
+	
+	FScopedTransaction Transaction(LOCTEXT("RenameVar", "Rename Variable"));
+	Asset->Modify();
+	
+	EPropertyBagAlterationResult Result = Asset->GetVariables().Bag.RenameProperty(InVariableName, InNewName);
+
+	// update any bindings using the old name
+	IterateAllOverrides([InVariableName, InNewName](FRetargetOpPropertyOverride& PropertyOverride)
+	{
+		if (PropertyOverride.GetBoundVariableName() == InVariableName)
+		{
+			PropertyOverride.SetBoundVariableName(InNewName);
+		}
+	});
+
+	Asset->OverridesVersion++;
+	VariablesModified.Broadcast();
+	return Result == EPropertyBagAlterationResult::Success;
+}
+
+bool UIKRetargeterController::SetVariableType(const FName InVariableName, const FEdGraphPinType& InNewPinType) const
+{
+	if (!GetVariableExists(InVariableName))
+	{
+		return false;
+	}
+	
+	const FProperty* VariableProperty = GetVariableProperty(InVariableName);
+	if (!ensure(VariableProperty))
+	{
+		return false; // should not get this far with an unknown variable
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("ChangeType", "Change Variable Type"));
+	Asset->Modify();
+
+	// modify the type for this variable
+	FRetargetVariableContainer& Container = Asset->GetVariables();
+	const FPropertyBagPropertyDesc* PropertyDesc = Container.Bag.FindPropertyDescByName(InVariableName);
+	FPropertyBagPropertyDesc NewDesc = *PropertyDesc;
+	UE::StructUtils::SetPropertyDescFromPin(NewDesc, InNewPinType);
+	Container.Bag.AddProperties({ NewDesc });
+	
+	// changing the variable type potentially makes it's bindings incompatible
+	const FProperty* NewVariableProperty = GetVariableProperty(InVariableName);
+	for (TTuple<FName, FRetargetOverrideSet>& OverrideSetPair : Asset->OverrideSets)
+	{
+		for (FRetargetOpOverrides& OpOverrides : OverrideSetPair.Value.OpOverrides)
+		{
+			for (FRetargetOpPropertyOverride& PropertyOverride : OpOverrides.PropertyOverrides)
+			{
+				if (PropertyOverride.GetBoundVariableName() != InVariableName)
+				{
+					continue;
+				}
+				
+				FProperty* OverrideProperty = GetPropertyForOverride(OpOverrides.OpName, PropertyOverride.GetPropertyPath());
+				if (!IsPropertyCompatibleForBinding(NewVariableProperty, OverrideProperty))
+				{
+					// variable type no longer compatible with override property type
+					PropertyOverride.SetBoundVariableName(NAME_None);
+				}
+			}
+		}
+	}
+
+	Asset->OverridesVersion++;
+	VariablesModified.Broadcast();
+	return true;
+}
+
+bool UIKRetargeterController::GetVariableExists(const FName InVariableName) const
+{
+	const FRetargetVariableContainer& Variables = Asset->GetVariables();
+	const FPropertyBagPropertyDesc* PropertyDesc = Variables.Bag.FindPropertyDescByName(InVariableName);
+	return PropertyDesc != nullptr;
+}
+
+void UIKRetargeterController::IterateAllOverrides(const TFunctionRef<void(FRetargetOpPropertyOverride&)>& InVisitor) const
+{
+	for (TTuple<FName, FRetargetOverrideSet>& OverrideSetPair : Asset->OverrideSets)
+	{
+		for (FRetargetOpOverrides& OpOverrides : OverrideSetPair.Value.OpOverrides)
+		{
+			for (FRetargetOpPropertyOverride& PropertyOverride : OpOverrides.PropertyOverrides)
+			{
+				InVisitor(PropertyOverride);
+			}
+		}
+	}
+}
+
+void UIKRetargeterController::PostEditOverrideSets() const
+{
+	// Ensure all sets have unique DisplayOrders. Sets from assets created before this fix
+	// will all have DisplayOrder=0 (the default), which causes an unstable sort and
+	// effectively alphabetical ordering. Normalize them now, grouped by parent.
+	{
+		TMap<FName, TArray<FName>> SiblingGroups;
+		for (const TTuple<FName, FRetargetOverrideSet>& Entry : Asset->GetOverrideSets())
+		{
+			SiblingGroups.FindOrAdd(Entry.Value.ParentName).Add(Entry.Key);
+		}
+
+		for (TTuple<FName, TArray<FName>>& Group : SiblingGroups)
+		{
+			TSet<int32> SeenOrders;
+			bool bHasDuplicates = false;
+			for (const FName& SetName : Group.Value)
+			{
+				if (const FRetargetOverrideSet* Set = FindOverrideSet(SetName))
+				{
+					if (SeenOrders.Contains(Set->DisplayOrder))
+					{
+						bHasDuplicates = true;
+						break;
+					}
+					SeenOrders.Add(Set->DisplayOrder);
+				}
+			}
+
+			if (bHasDuplicates)
+			{
+				// Sort by DisplayOrder first, then name as a stable tiebreaker,
+				// then reassign sequential values.
+				Group.Value.Sort([this](const FName& A, const FName& B)
+				{
+					const FRetargetOverrideSet* SetA = FindOverrideSet(A);
+					const FRetargetOverrideSet* SetB = FindOverrideSet(B);
+					if (SetA && SetB && SetA->DisplayOrder != SetB->DisplayOrder)
+					{
+						return SetA->DisplayOrder < SetB->DisplayOrder;
+					}
+					return A.LexicalLess(B);
+				});
+
+				for (int32 Index = 0; Index < Group.Value.Num(); ++Index)
+				{
+					if (FRetargetOverrideSet* Set = const_cast<FRetargetOverrideSet*>(FindOverrideSet(Group.Value[Index])))
+					{
+						Set->DisplayOrder = Index;
+					}
+				}
+			}
+		}
+	}
+
+	// informs any attached runtime processors to rebuild their override cache
+	Asset->OverridesVersion++;
+	// informs editor to refresh the override UI
+	OverrideSetsModified.Broadcast();
 }
 
 //

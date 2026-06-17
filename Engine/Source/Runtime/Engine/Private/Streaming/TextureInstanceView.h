@@ -45,7 +45,11 @@ struct FBounds4
 	/** Z size of the bounds box extent of 4 texture/mesh instances */
 	FVector4f ExtentZ;
 
-	/** Sphere radii for the bounding sphere of 4 texture/mesh static instances or component scale for dynamic instances */
+	/** Sphere radii for the bounding sphere of 4 texture/mesh static instances or component scale for dynamic instances.
+	 *  When the bounds row is owned by FSimpleStreamableAssetManager (SSAM), this field always carries
+	 *  StreamingScaleFactor (i.e., the ComponentScale interpretation) regardless of whether the instance is
+	 *  static or dynamic; the legacy "sphere radius for static" interpretation does not apply on SSAM-owned
+	 *  rows. Consumers that branch on static vs dynamic must account for the SSAM ownership case. */
 	FVector4f RadiusOrComponentScale;
 
 	/** The relative box the bound was computed with. Aligned to be interpreted as FVector4  */
@@ -64,7 +68,7 @@ struct FBounds4
 
 	void Set(int32 Index, const FBoxSphereBounds& InBounds, uint32 InPackedRelativeBox, float InLastRenderTime, const FVector& InRangeOrigin, float InMinDistanceSq, float InMinRangeSq, float InMaxRangeSq);
 	void Set(int32 Index, const FBoxSphereBounds& InBounds, uint32 InPackedRelativeBox, float InRadiusOrComponentScale, float InLastRenderTime, const FVector& InRangeOrigin, float InMinDistanceSq, float InMinRangeSq, float InMaxRangeSq);
-	void UnpackBounds(int32 Index, const UPrimitiveComponent* Component);
+	void UnpackBounds(int32 Index, const IPrimitiveComponent* Component);
 	void FullUpdate(int32 Index, const FVector& NewOrigin, const FVector& NewBoxExtent, float NewSphereRadius, float LastRenderTime);
 	FORCEINLINE void UpdateLastRenderTime(int32 Index, float LastRenderTime);
 	FORCEINLINE void UpdateMaxDrawDistanceSquared(int32 Index, float InMaxRangeSq);
@@ -105,7 +109,7 @@ typedef TArray<FStreamingViewInfoExtra, TInlineAllocator<4>> FStreamingViewInfoE
 // A constant view on the relationship between textures/meshes, components and bounds. 
 // Has everything needed for the worker task to compute the required size per texture/mesh.
 
-class FRenderAssetInstanceView : public FRefCountedObject
+class FRenderAssetInstanceView : public UE::Private::FQueryableRefCountedObject
 {
 public:
 
@@ -116,13 +120,14 @@ public:
 			, RenderAsset(nullptr)
 			, BoundsIndex(INDEX_NONE)
 			, TexelFactor(0)
+			, bForceLoad(false)
 			, PrevRenderAssetLink(INDEX_NONE)
 			, NextRenderAssetLink(INDEX_NONE)
 			, NextComponentLink(INDEX_NONE)
 		{
 		}
 
-		const UPrimitiveComponent* Component; // Which component this relates too
+		const IPrimitiveComponent* Component; // Which component this relates too
 		const UStreamableRenderAsset* RenderAsset;	// Texture or mesh, never dereferenced.
 
 		int32 BoundsIndex;		// The Index associated to this component (static component can have several bounds).
@@ -180,7 +185,7 @@ public:
 
 		FBoxSphereBounds GetBounds() const;
 
-		FORCEINLINE const UPrimitiveComponent* GetComponent() const { return State.Elements[CurrElementIndex].Component; }
+		FORCEINLINE const IPrimitiveComponent* GetComponent() const { return State.Elements[CurrElementIndex].Component; }
 
 		const FRenderAssetInstanceView& State;
 		int32 CurrElementIndex;
@@ -240,9 +245,9 @@ public:
 
 	static float GetMaxDrawDistSqWithLODParent(const FVector& Origin, const FVector& ParentOrigin, float ParentMinDrawDist, float ParentBoundingSphereRadius);
 
-	static void GetDistanceAndRange(const UPrimitiveComponent* Component, const FBoxSphereBounds& RenderAssetInstanceBounds, float& MinDistanceSq, float& MinRangeSq, float& MaxRangeSq);
+	static void GetDistanceAndRange(const IPrimitiveComponent* Component, const FBoxSphereBounds& RenderAssetInstanceBounds, float& MinDistanceSq, float& MinRangeSq, float& MaxRangeSq);
 
-	static void OutputToLog(const FBoxSphereBounds& Bounds, int32 BoundsIndex, const TArray<FBounds4>& Bounds4, float TexelFactor, bool bForceLoad, float MaxNormalizedSize, float MaxNormalizedSize_VisibleOnly, const TCHAR* Prefix, const UPrimitiveComponent* Component = nullptr);
+	static void OutputToLog(const FBoxSphereBounds& Bounds, int32 BoundsIndex, const TArray<FBounds4>& Bounds4, float TexelFactor, bool bForceLoad, float MaxNormalizedSize, float MaxNormalizedSize_VisibleOnly, const TCHAR* Prefix, const IPrimitiveComponent* Component = nullptr);
 
 protected:
 

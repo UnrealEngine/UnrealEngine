@@ -57,7 +57,7 @@ TArray<UMovieGraphPin*> UMovieGraphBranchNode::EvaluatePinsToFollow(FMovieGraphE
 	// so for now we choose to follow neither branch.
 	if (!OtherPin)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unconnected conditional pin has no default value. Node: %s"), *GetName());
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Unconnected conditional pin has no default value. Node: %ls", *GetName());
 		return PinsToFollow;
 	}
 

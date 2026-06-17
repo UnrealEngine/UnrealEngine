@@ -157,7 +157,7 @@ namespace AVEncoder
 	{
 		if (!Amf.GetIsAvailable())
 		{
-			UE_LOG(LogEncoderAMF, Error, TEXT("Amf not avaliable."));
+			UE_LOGF(LogEncoderAMF, Error, "Amf not avaliable.");
 			return false;
 		}
 				
@@ -186,14 +186,14 @@ namespace AVEncoder
 			break;
 		case AVEncoder::EVideoFrameFormat::Undefined:
 		default:
-			UE_LOG(LogEncoderAMF, Error, TEXT("Frame format %s is not currently supported by Amf Encoder on this platform."), *ToString(FrameFormat));
+			UE_LOGF(LogEncoderAMF, Error, "Frame format %ls is not currently supported by Amf Encoder on this platform.", *ToString(FrameFormat));
 			return false;
 		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (!EncoderDevice)
 		{
-			UE_LOG(LogEncoderAMF, Error, TEXT("Amf needs an encoder device."));
+			UE_LOGF(LogEncoderAMF, Error, "Amf needs an encoder device.");
 			return false;
 		}
 				
@@ -203,7 +203,7 @@ namespace AVEncoder
 			{
 				if (!Amf.InitializeContext(RHIGetInterfaceType(), GDynamicRHI->GetName(), EncoderDevice))
 				{
-					UE_LOG(LogEncoderAMF, Error, TEXT("Amf component not initialised"));
+					UE_LOGF(LogEncoderAMF, Error, "Amf component not initialised");
 				}
 			}
 			else
@@ -212,7 +212,7 @@ namespace AVEncoder
 				FVulkanDataStruct* VulkanData = static_cast<FVulkanDataStruct*>(EncoderDevice);
 				if (!Amf.InitializeContext(RHIGetInterfaceType(), GDynamicRHI->GetName(), VulkanData->VulkanDevice, VulkanData->VulkanInstance, VulkanData->VulkanPhysicalDevice))
 				{
-					UE_LOG(LogEncoderAMF, Error, TEXT("Amf component not initialised"));
+					UE_LOGF(LogEncoderAMF, Error, "Amf component not initialised");
 				}
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
@@ -260,7 +260,7 @@ namespace AVEncoder
 			AMF_RESULT Res = amfLayer->Encode(amfFrame, options);
 			if(Res != AMF_OK)
 			{
-				UE_LOG(LogEncoderAMF, Error, TEXT("AMF failed to encode frame."));
+				UE_LOGF(LogEncoderAMF, Error, "AMF failed to encode frame.");
 			}
 		}
 	}
@@ -397,7 +397,7 @@ namespace AVEncoder
 
 				if (Result != AMF_OK)
 				{
-					UE_LOG(LogEncoderAMF, Error, TEXT("Amf failed to ReInit for config change"));
+					UE_LOGF(LogEncoderAMF, Error, "Amf failed to ReInit for config change");
 				}
 			}
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -407,21 +407,21 @@ namespace AVEncoder
 			if (AmfEncoder->SetProperty(AMF_VIDEO_ENCODER_MIN_QP, FMath::Clamp<amf_int64>(CurrentConfig.QPMin, 0, 51)) != AMF_OK)
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
-				UE_LOG(LogEncoderAMF, Error, TEXT("Amf failed to set min qp"));
+				UE_LOGF(LogEncoderAMF, Error, "Amf failed to set min qp");
 			}
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (AmfEncoder->SetProperty(AMF_VIDEO_ENCODER_MAX_QP, CurrentConfig.QPMax > -1 ? FMath::Clamp<amf_int64>(CurrentConfig.QPMax, 0, 51) : 51) != AMF_OK)
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
-				UE_LOG(LogEncoderAMF, Error, TEXT("Amf failed to set max qp"));
+				UE_LOGF(LogEncoderAMF, Error, "Amf failed to set max qp");
 			}
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (AmfEncoder->SetProperty(AMF_VIDEO_ENCODER_TARGET_BITRATE, CurrentConfig.TargetBitrate) != AMF_OK)
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
-				UE_LOG(LogEncoderAMF, Error, TEXT("Amf failed to set target bitrate"));
+				UE_LOGF(LogEncoderAMF, Error, "Amf failed to set target bitrate");
 			}
 
 #if PLATFORM_WINDOWS
@@ -430,7 +430,7 @@ namespace AVEncoder
 			if (AmfEncoder->SetProperty(AMF_VIDEO_ENCODER_RATE_CONTROL_METHOD, ConvertRateControlModeAMF(CurrentConfig.RateControlMode)) != AMF_OK)
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
-				UE_LOG(LogEncoderAMF, Error, TEXT("Amf failed to set rate control method"));
+				UE_LOGF(LogEncoderAMF, Error, "Amf failed to set rate control method");
 			}
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -449,7 +449,7 @@ namespace AVEncoder
 			if (AmfEncoder->SetProperty(AMF_VIDEO_ENCODER_PEAK_BITRATE, CurrentConfig.MaxBitrate) != AMF_OK)
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
-				UE_LOG(LogEncoderAMF, Error, TEXT("Amf failed to set peak bitrate"));
+				UE_LOGF(LogEncoderAMF, Error, "Amf failed to set peak bitrate");
 			}
 #endif
 
@@ -498,17 +498,17 @@ namespace AVEncoder
 			{
 				if (Buffer->Surface->SetProperty(AMF_VIDEO_ENCODER_FORCE_PICTURE_TYPE, AMF_VIDEO_ENCODER_PICTURE_TYPE_IDR) != AMF_OK)
 				{
-					UE_LOG(LogEncoderAMF, Error, TEXT("Amf failed to force IDR picture type"));
+					UE_LOGF(LogEncoderAMF, Error, "Amf failed to force IDR picture type");
 				}
 
 				if (Buffer->Surface->SetProperty(AMF_VIDEO_ENCODER_INSERT_SPS, true) != AMF_OK)
 				{				
-					UE_LOG(LogEncoderAMF, Error, TEXT("Amf failed to force SPS"));
+					UE_LOGF(LogEncoderAMF, Error, "Amf failed to force SPS");
 				}		
 					
 				if (Buffer->Surface->SetProperty(AMF_VIDEO_ENCODER_INSERT_PPS, true) != AMF_OK)
 				{				
-					UE_LOG(LogEncoderAMF, Error, TEXT("Amf failed to force PPS"));
+					UE_LOGF(LogEncoderAMF, Error, "Amf failed to force PPS");
 				}
 			}
 
@@ -521,7 +521,7 @@ namespace AVEncoder
 				}
 				else if (Result != AMF_OK)
 				{
-					UE_LOG(LogEncoderAMF, Error, TEXT("Amf submit error with %d"), Result);
+					UE_LOGF(LogEncoderAMF, Error, "Amf submit error with %d", Result);
 					// release input frame
 					frame->Release();
 				}
@@ -580,11 +580,11 @@ namespace AVEncoder
 			uint32 PictureType = AMF_VIDEO_ENCODER_PICTURE_TYPE_NONE;
 			if (OutBuffer->GetProperty(AMF_VIDEO_ENCODER_OUTPUT_DATA_TYPE, &PictureType) != AMF_OK)
 			{
-				UE_LOG(LogEncoderAMF, Error, TEXT("Amf failed to get picture type."));
+				UE_LOGF(LogEncoderAMF, Error, "Amf failed to get picture type.");
 			}
 			else if (PictureType == AMF_VIDEO_ENCODER_OUTPUT_DATA_TYPE_IDR)
 			{
-				UE_LOG(LogEncoderAMF, Verbose, TEXT("Generated IDR Frame"));
+				UE_LOGF(LogEncoderAMF, Verbose, "Generated IDR Frame");
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				Packet.IsKeyFrame = true;
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -597,14 +597,14 @@ namespace AVEncoder
 				if (OutBuffer->GetProperty(AMF_VIDEO_ENCODER_STATISTIC_FRAME_QP, &Packet.VideoQP) != AMF_OK)
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
-					UE_LOG(LogEncoderAMF, Error, TEXT("Amf failed to get frame QP."));
+					UE_LOGF(LogEncoderAMF, Error, "Amf failed to get frame QP.");
 				}
 			}
 
 			amf_int64 StartTs;
 			if (OutBuffer->GetProperty(AMF_VIDEO_ENCODER_START_TS, &StartTs) != AMF_OK)
 			{
-				UE_LOG(LogEncoderAMF, Error, TEXT("Amf failed to get encode start time."));
+				UE_LOGF(LogEncoderAMF, Error, "Amf failed to get encode start time.");
 			}
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -616,7 +616,7 @@ namespace AVEncoder
 			TSharedPtr<FVideoEncoderInputFrameImpl> SourceFrame;
 			if (OutBuffer->GetProperty(AMF_BUFFER_INPUT_FRAME, (intptr_t*)&SourceFrame) != AMF_OK)
 			{
-				UE_LOG(LogEncoderAMF, Fatal, TEXT("Amf failed to get buffer input frame."));
+				UE_LOGF(LogEncoderAMF, Fatal, "Amf failed to get buffer input frame.");
 			}
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -732,14 +732,14 @@ namespace AVEncoder
 		}
 		case EVideoFrameFormat::Undefined:
 		default:
-			UE_LOG(LogEncoderAMF, Error, TEXT("Video Frame Format %s not supported by Amf on this platform."), *ToString(InFrame->GetFormat()));
+			UE_LOGF(LogEncoderAMF, Error, "Video Frame Format %ls not supported by Amf on this platform.", *ToString(InFrame->GetFormat()));
 			break;
 		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (!TextureToCompress)
 		{
-			UE_LOG(LogEncoderAMF, Fatal, TEXT("Got passed a null pointer."));
+			UE_LOGF(LogEncoderAMF, Fatal, "Got passed a null pointer.");
 				return nullptr;
 		}
 
@@ -760,7 +760,7 @@ namespace AVEncoder
 			if (!CreateSurface(Buffer, InFrame, TextureToCompress))
 			{
 				InFrame->Release();
-				UE_LOG(LogEncoderAMF, Error, TEXT("Amf failed to create buffer."));
+				UE_LOGF(LogEncoderAMF, Error, "Amf failed to create buffer.");
 			}
 			else
 			{
@@ -812,14 +812,14 @@ namespace AVEncoder
 				break;
 			case EVideoFrameFormat::Undefined:
 			default:
-				UE_LOG(LogEncoderAMF, Error, TEXT("Video format %s not inplemented for Amf on this platform"), *ToString(SourceFrame->GetFormat()));
+				UE_LOGF(LogEncoderAMF, Error, "Video format %ls not inplemented for Amf on this platform", *ToString(SourceFrame->GetFormat()));
 				break;
 			}
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else
 		{
-			UE_LOG(LogEncoderAMF, Error, TEXT("Amf received nullptr to texture."));
+			UE_LOGF(LogEncoderAMF, Error, "Amf received nullptr to texture.");
 			return false;
 		}
 
@@ -896,7 +896,7 @@ namespace AVEncoder
 
 		if(!bCreatedEncoder || TempEncoder == NULL)
 		{
-			UE_LOG(LogEncoderAMF, Warning, TEXT("Failed to created AMF encoder on AMD hardware. Consider trying a different driver version."));
+			UE_LOGF(LogEncoderAMF, Warning, "Failed to created AMF encoder on AMD hardware. Consider trying a different driver version.");
 			return false;
 		}
 
@@ -916,7 +916,7 @@ namespace AVEncoder
 		}
 		else
 		{
-			UE_LOG(LogEncoderAMF, Error, TEXT("Failed to query min/max h264 level supported by Amf (reported max=%d)."), LevelMax);
+			UE_LOGF(LogEncoderAMF, Error, "Failed to query min/max h264 level supported by Amf (reported max=%d).", LevelMax);
 			bSuccess = false;
 		}
 

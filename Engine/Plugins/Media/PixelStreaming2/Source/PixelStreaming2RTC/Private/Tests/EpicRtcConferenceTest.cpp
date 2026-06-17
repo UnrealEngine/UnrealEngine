@@ -62,13 +62,13 @@ namespace UE::PixelStreaming2
 			Result = Platform->GetConference(ToEpicRtcStringView(ConferenceId), NullConference.GetInitReference());
 			if (Result != EpicRtcErrorCode::ConferenceDoesNotExists)
 			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to validate conference. Unexpected result. Expected (%s), Actual (%s)"), *ToString(EpicRtcErrorCode::ConferenceDoesNotExists), *ToString(Result));
+				UE_LOGF(LogPixelStreaming2RTC, Error, "Failed to validate conference. Unexpected result. Expected (%ls), Actual (%ls)", *ToString(EpicRtcErrorCode::ConferenceDoesNotExists), *ToString(Result));
 				return false;
 			}
 
 			if (NullConference.GetReference() != nullptr)
 			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to validate conference. Expected NullConference to reference a nullptr"));
+				UE_LOGF(LogPixelStreaming2RTC, Error, "Failed to validate conference. Expected NullConference to reference a nullptr");
 				return false;
 			}
 		}
@@ -118,7 +118,7 @@ namespace UE::PixelStreaming2
 			BadConference.GetInitReference());
 		if (Result != EpicRtcErrorCode::ConferenceAlreadyExists)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to validate conference. Unexpected result. Expected (%s), Actual (%s)"), *ToString(EpicRtcErrorCode::ConferenceAlreadyExists), *ToString(Result));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Failed to validate conference. Unexpected result. Expected (%ls), Actual (%ls)", *ToString(EpicRtcErrorCode::ConferenceAlreadyExists), *ToString(Result));
 			return false;
 		}
 
@@ -173,7 +173,7 @@ namespace UE::PixelStreaming2
 
 			if (Conference.GetReference() != SameConference.GetReference())
 			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Expected Conference and SameConference to reference the same pointer"));
+				UE_LOGF(LogPixelStreaming2RTC, Error, "Expected Conference and SameConference to reference the same pointer");
 				return false;
 			}
 

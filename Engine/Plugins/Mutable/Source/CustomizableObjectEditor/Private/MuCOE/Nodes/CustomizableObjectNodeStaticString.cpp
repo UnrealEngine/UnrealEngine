@@ -4,6 +4,8 @@
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/Nodes/SCustomizableObjectNode.h"
+#include "ScopedTransaction.h"
+#include "MuCO/CustomizableObjectCustomVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeStaticString)
 
@@ -30,18 +32,13 @@ FLinearColor UCustomizableObjectNodeStaticString::GetNodeTitleColor() const
 
 void UCustomizableObjectNodeStaticString::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	CustomCreatePin(EGPD_Output, Schema->PC_String, FName("Value"));
-
-	UEdGraphPin* StringPin = CustomCreatePin(EGPD_Input, Schema->PC_String, FName("String"));
-	StringPin->bNotConnectable = true;
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Value"), LOCTEXT("Value", "Value"));
 }
 
 
 bool UCustomizableObjectNodeStaticString::CanRenamePin(const UEdGraphPin& Pin) const
 {
-	return Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_String;
+	return true;
 }
 
 
@@ -53,7 +50,31 @@ FText UCustomizableObjectNodeStaticString::GetPinEditableName(const UEdGraphPin&
 
 void UCustomizableObjectNodeStaticString::SetPinEditableName(const UEdGraphPin& Pin, const FText& InValue)
 {
+	FScopedTransaction LocalTransaction(LOCTEXT("UCustomizableObjectNodeStaticString_SetStringPinEditableNameTransaction", "Change Literal String PinName"));
+	Modify();
+	
 	Value = InValue.ToString();
+	PinEditableNameChangedDelegate.Broadcast(Pin, InValue);
+}
+
+
+void UCustomizableObjectNodeStaticString::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::NodeStaticStringRemoveHiddenInputPin)
+	{
+		if (UEdGraphPin* OldInputPin = FindPin(TEXT("String")))
+		{
+			CustomRemovePin(*OldInputPin);
+		}
+	}
+}
+
+
+EEditablePinNameBoxVisibilityPolicy UCustomizableObjectNodeStaticString::GetEditablePinNameVisibilityPolicy(const UEdGraphPin& Pin) const
+{
+	return EEditablePinNameBoxVisibilityPolicy::ALWAYS_VISIBLE;
 }
 
 

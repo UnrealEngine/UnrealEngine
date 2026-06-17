@@ -11,8 +11,7 @@ class ISidebarDrawerContent;
 class SSidebarDrawer;
 class SWidget;
 
-DECLARE_DELEGATE_OneParam(FOnSidebarDrawerOpened, const FName /*InUniqueId*/);
-DECLARE_DELEGATE_OneParam(FOnSidebarDrawerClosed, const FName /*InUniqueId*/);
+DECLARE_DELEGATE_TwoParams(FOnSidebarDrawerOpenClose, const FName /*InUniqueId*/, const bool /*bOpen*/)
 
 class FSidebarDrawer
 {
@@ -65,6 +64,5 @@ public:
 	bool bIsOpen = false;
 	FSidebarDrawerState State;
 
-	FOnSidebarDrawerOpened DrawerOpenedDelegate;
-	FOnSidebarDrawerClosed DrawerClosedDelegate;
+	FOnSidebarDrawerOpenClose OnDrawerOpenCloseDelegate;
 };

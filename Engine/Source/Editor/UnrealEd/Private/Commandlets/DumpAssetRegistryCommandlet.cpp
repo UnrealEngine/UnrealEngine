@@ -25,12 +25,12 @@ UDumpAssetRegistryCommandlet::UDumpAssetRegistryCommandlet(const FObjectInitiali
 
 int32 UDumpAssetRegistryCommandlet::Main(const FString& FullCommandLine)
 {
-	UE_LOG(LogAssetRegistryDump, Display, TEXT("--------------------------------------------------------------------------------------------"));
-	UE_LOG(LogAssetRegistryDump, Display, TEXT("Running DumpAssetRegistry Commandlet"));
+	UE_LOGF(LogAssetRegistryDump, Display, "--------------------------------------------------------------------------------------------");
+	UE_LOGF(LogAssetRegistryDump, Display, "Running DumpAssetRegistry Commandlet");
 	ON_SCOPE_EXIT
 	{
-		UE_LOG(LogAssetRegistryDump, Display, TEXT("Completed DumpAssetRegistry Commandlet"));
-		UE_LOG(LogAssetRegistryDump, Display, TEXT("--------------------------------------------------------------------------------------------"));
+		UE_LOGF(LogAssetRegistryDump, Display, "Completed DumpAssetRegistry Commandlet");
+		UE_LOGF(LogAssetRegistryDump, Display, "--------------------------------------------------------------------------------------------");
 	};
 
 	if (!TryParseArgs())
@@ -91,9 +91,9 @@ bool UDumpAssetRegistryCommandlet::TryParseArgs()
 		}
 		AllFormattingArgsText.RemoveSuffix(2); // Remove trailing ", "
 		
-		UE_LOG(LogAssetRegistryDump, Error, TEXT("Missing path argument."));
-		UE_LOG(LogAssetRegistryDump, Display, TEXT("Usage: -Path=<Path> [-OutDir=<Path>] [-LinesPerPage=<int>] [-FormatSwitch]..."));
-		UE_LOG(LogAssetRegistryDump, Display, TEXT("FormatSwitches: %s"), *AllFormattingArgsText);
+		UE_LOGF(LogAssetRegistryDump, Error, "Missing path argument.");
+		UE_LOGF(LogAssetRegistryDump, Display, "Usage: -Path=<Path> [-OutDir=<Path>] [-LinesPerPage=<int>] [-FormatSwitch]...");
+		UE_LOGF(LogAssetRegistryDump, Display, "FormatSwitches: %ls", *AllFormattingArgsText);
 		return false;
 	}
 	if (FormattingArgs.IsEmpty())
@@ -113,26 +113,26 @@ bool UDumpAssetRegistryCommandlet::TryDumpAssetRegistry()
 	IFileManager& FileManager = IFileManager::Get();
 	if (!FileManager.FileExists(*Path))
 	{
-		UE_LOG(LogAssetRegistryDump, Error, TEXT("File '%s' does not exist."), *Path);
+		UE_LOGF(LogAssetRegistryDump, Error, "File '%ls' does not exist.", *Path);
 		return false;
 	}
 	FArrayReader SerializedAssetData;
 	if (!FFileHelper::LoadFileToArray(SerializedAssetData, *Path))
 	{
-		UE_LOG(LogAssetRegistryDump, Error, TEXT("Failed to load file '%s'."), *Path);
+		UE_LOGF(LogAssetRegistryDump, Error, "Failed to load file '%ls'.", *Path);
 		return false;
 	}
 	FAssetRegistryState State;
 	if (!State.Load(SerializedAssetData))
 	{
-		UE_LOG(LogAssetRegistryDump, Error, TEXT("Failed to parse file '%s' as asset registry."), *Path);
+		UE_LOGF(LogAssetRegistryDump, Error, "Failed to parse file '%ls' as asset registry.", *Path);
 		return false;
 	}
 	if (!FileManager.DirectoryExists(*OutDir))
 	{
 		if (!FileManager.MakeDirectory(*OutDir, true /* Tree */))
 		{
-			UE_LOG(LogAssetRegistryDump, Error, TEXT("Failed to create OutDir '%s'."), *OutDir);
+			UE_LOGF(LogAssetRegistryDump, Error, "Failed to create OutDir '%ls'.", *OutDir);
 			return false;
 		}
 	}
@@ -152,10 +152,10 @@ bool UDumpAssetRegistryCommandlet::TryDumpAssetRegistry()
 		FFileHelper::SaveStringToFile(PageText, *FileName);
 	}
 
-	UE_LOG(LogAssetRegistryDump, Display, TEXT("Wrote %d files to %s."), Pages.Num(), *OutDir);
+	UE_LOGF(LogAssetRegistryDump, Display, "Wrote %d files to %ls.", Pages.Num(), *OutDir);
 	return true;
 #else
-	UE_LOG(LogAssetRegistryDump, Error, TEXT("Asset registry state dumping disabled in this build."));
+	UE_LOGF(LogAssetRegistryDump, Error, "Asset registry state dumping disabled in this build.");
 	return false;
 #endif //ASSET_REGISTRY_STATE_DUMPING_ENABLED
 }

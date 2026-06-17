@@ -32,11 +32,12 @@ void FNiagaraDataInterfaceSkeletalMeshDetails::CustomizeDetails(IDetailLayoutBui
 	Interface->OnChanged().RemoveAll(this);
 	Interface->OnChanged().AddSP(this, &FNiagaraDataInterfaceSkeletalMeshDetails::OnInterfaceChanged);
 
-	MeshObject = Interface->GetSkeletalMesh(Cast<UNiagaraComponent>(Interface->GetOuter()));
-	if (MeshObject.IsValid())
+	SkinnedMeshObject = Interface->GetSkinnedMesh(Cast<UNiagaraComponent>(Interface->GetOuter()));
+	SkeletalMeshObject = Cast<USkeletalMesh>(SkinnedMeshObject);
+	if (SkeletalMeshObject.IsValid())
 	{
-		MeshObject->GetOnMeshChanged().RemoveAll(this);
-		MeshObject->GetOnMeshChanged().AddSP(this, &FNiagaraDataInterfaceSkeletalMeshDetails::OnDataChanged);
+		SkeletalMeshObject->GetOnMeshChanged().RemoveAll(this);
+		SkeletalMeshObject->GetOnMeshChanged().AddSP(this, &FNiagaraDataInterfaceSkeletalMeshDetails::OnDataChanged);
 	}
 
 	MeshCategory = &DetailBuilder.EditCategory(MeshCategoryName, LOCTEXT("Mesh", "Mesh"));
@@ -122,16 +123,17 @@ TSharedRef<IDetailCustomization> FNiagaraDataInterfaceSkeletalMeshDetails::MakeI
 void FNiagaraDataInterfaceSkeletalMeshDetails::OnInterfaceChanged()
 {
 	// Rebuild the data changed listener
-	if (MeshObject.IsValid())
+	if (SkeletalMeshObject.IsValid())
 	{
-		MeshObject->GetOnMeshChanged().RemoveAll(this);
+		SkeletalMeshObject->GetOnMeshChanged().RemoveAll(this);
 	}
 
 	UNiagaraDataInterfaceSkeletalMesh* Interface = MeshInterface.Get();
-	MeshObject = Interface->GetSkeletalMesh(Cast<UNiagaraComponent>(Interface->GetOuter()));
-	if (MeshObject.IsValid())
+	SkinnedMeshObject = Interface->GetSkinnedMesh(Cast<UNiagaraComponent>(Interface->GetOuter()));
+	SkeletalMeshObject = Cast<USkeletalMesh>(SkinnedMeshObject);
+	if (SkeletalMeshObject.IsValid())
 	{
-		MeshObject->GetOnMeshChanged().AddSP(this, &FNiagaraDataInterfaceSkeletalMeshDetails::OnDataChanged);
+		SkeletalMeshObject->GetOnMeshChanged().AddSP(this, &FNiagaraDataInterfaceSkeletalMeshDetails::OnDataChanged);
 	}
 
 	OnDataChanged();
@@ -173,7 +175,7 @@ void FNiagaraDataInterfaceSkeletalMeshDetails::GenerateRegionsArray(TArray<TShar
 	SourceArray.Reset();
 	if (UNiagaraDataInterfaceSkeletalMesh* Interface = MeshInterface.Get())
 	{
-		if (USkeletalMesh* Mesh = Interface->GetSkeletalMesh(Cast<UNiagaraComponent>(Interface->GetOuter())))
+		if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(Interface->GetSkinnedMesh(Cast<UNiagaraComponent>(Interface->GetOuter()))))
 		{
 			for (FSkeletalMeshSamplingRegion Region : Mesh->GetSamplingInfo().Regions)
 			{
@@ -188,7 +190,7 @@ void FNiagaraDataInterfaceSkeletalMeshDetails::GenerateRegionsArray(TArray<TShar
 	SourceArray.Reset();
 	if (UNiagaraDataInterfaceSkeletalMesh* Interface = MeshInterface.Get())
 	{
-		if (USkeletalMesh* Mesh = Interface->GetSkeletalMesh(Cast<UNiagaraComponent>(Interface->GetOuter())))
+		if (USkinnedAsset* Mesh = Interface->GetSkinnedMesh(Cast<UNiagaraComponent>(Interface->GetOuter())))
 		{
 			for (const FMeshBoneInfo& Bone : Mesh->GetRefSkeleton().GetRefBoneInfo())
 			{
@@ -204,7 +206,7 @@ void FNiagaraDataInterfaceSkeletalMeshDetails::GenerateSocketsArray(TArray<TShar
 	if (MeshInterface.IsValid())
 	{
 		UNiagaraDataInterfaceSkeletalMesh* Interface = MeshInterface.Get();
-		if (USkeletalMesh* Mesh = Interface->GetSkeletalMesh(Cast<UNiagaraComponent>(Interface->GetOuter())))
+		if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(Interface->GetSkinnedMesh(Cast<UNiagaraComponent>(Interface->GetOuter()))))
 		{
 			for (int32 SocketIdx = 0; SocketIdx < Mesh->NumSockets(); ++SocketIdx)
 			{
@@ -221,9 +223,9 @@ FNiagaraDataInterfaceSkeletalMeshDetails::~FNiagaraDataInterfaceSkeletalMeshDeta
 	{
 		MeshInterface->OnChanged().RemoveAll(this);
 	}
-	if (MeshObject.IsValid())
+	if (SkeletalMeshObject.IsValid())
 	{
-		MeshObject->GetOnMeshChanged().RemoveAll(this);
+		SkeletalMeshObject->GetOnMeshChanged().RemoveAll(this);
 	}
 }
 

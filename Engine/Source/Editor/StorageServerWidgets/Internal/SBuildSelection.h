@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "BuildSelectionInternal.h"
 #include "Experimental/BuildServerInterface.h"
 #include "Experimental/ZenServerInterface.h"
 #include "Internationalization/Regex.h"
+#include "HAL/CriticalSection.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SComboBox.h"
@@ -16,17 +18,22 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
-#include "ZenBuildUtils.h"
 
 #define UE_API STORAGESERVERWIDGETS_API
 
 class FUProjectDictionary;
+class SBuildArtifactSelection;
 class SMultiSelectComboBox;
 
 namespace UE::Zen::Build
 { 
 	struct FListBuildsState;
+	struct FBuildReference;
 }
+
+DECLARE_DELEGATE_TwoParams(FPreBuildTransfer, FString& /*HostOverride*/, UE::Zen::Build::EBuildTransferRequestFlags& /*RequestFlags*/);
+
+DECLARE_DELEGATE_TwoParams(FPreOplogBuildTransfer, FString& /*HostOverride*/, UE::Zen::Build::EBuildTransferRequestFlags& /*RequestFlags*/);
 
 DECLARE_DELEGATE_ThreeParams(FOnBuildTransferStarted, UE::Zen::Build::FBuildServiceInstance::FBuildTransfer /*Transfer*/,
 	FStringView /*Name*/,
@@ -42,6 +49,8 @@ class SBuildSelection : public SCompoundWidget
 	SLATE_ATTRIBUTE(TSharedPtr<UE::Zen::FZenServiceInstance>, ZenServiceInstance);
 	SLATE_ATTRIBUTE(TSharedPtr<UE::Zen::Build::FBuildServiceInstance>, BuildServiceInstance);
 
+	SLATE_EVENT(FPreBuildTransfer, PreBuildTransfer)
+	SLATE_EVENT(FPreOplogBuildTransfer, PreOplogBuildTransfer)
 	SLATE_EVENT(FOnBuildTransferStarted, OnBuildTransferStarted)
 	SLATE_END_ARGS()
 
@@ -50,15 +59,22 @@ class SBuildSelection : public SCompoundWidget
 		FString Namespace;
 		FString DisplayName;
 		FString CommitIdentifier;
-		FString Suffix;
 		FDateTime CreatedAt;
 		FString Category;
 		FString Job;
-		TMap<FString, UE::Zen::Build::FBuildServiceInstance::FBuildRecord> PerPlatformBuilds;
+		TMap<FString, UE::BuildSelection::Internal::FArtifact> NamedArtifacts;
+		bool bIsPreflight;
 	};
 
 	UE_API void Construct(const FArguments& InArgs);
 
+	enum class EBuildArtifactAction
+	{
+		None,
+		Highlight,
+		HighlightAndDownload
+	};
+	UE_API void ActOnBuildArtifact(EBuildArtifactAction Action, const UE::Zen::Build::FBuildReference& BuildReference, bool bRebuildLists = true);
 private:
 	enum class EBuildType
 	{
@@ -74,90 +90,106 @@ private:
 	{
 		EBuildType Type;
 		FText UserText;
+		int DefaultSelectionOrdering;
 	};
-	static TPair<FRegexPattern, FKnownBuildType> MakeKnownBuildTypePattern(const FStringView InPattern, EBuildType Type, FText&& InText);
-	UE_API EBuildType GetSelectedBuildType() const;
-	UE_API void RebuildLists();
-	UE_API void RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& ListBuildsState);
-	UE_API void ConditionalSortBuildGroups();
-	UE_API void RegenerateActivePlatformFilters();
-	UE_API void ValidateBuildGroupSelection();
-	UE_API TSharedRef<SWidget> OnGenerateTextBlockFromString(TSharedPtr<FString> Item);
-	UE_API TSharedRef<SWidget> OnGenerateBuildTypeTextBlockFromString(TSharedPtr<FString> Item);
-	UE_API bool BuildGroupIsSelectableOrNavigable(TSharedPtr<FBuildGroup> InItem) const;
-	UE_API TSharedRef<ITableRow> GenerateBuildGroupRow(TSharedPtr<FBuildGroup> InItem, const TSharedRef<STableViewBase>& InOwningTable);
-	UE_API TSharedPtr<SWidget> OnGetBuildGroupContextMenuContent() const;
-	UE_API void OnOpenDestinationDirectoryClicked();
-	UE_API TSharedRef<SWidget> GetBuildDestinationPanel();
-	UE_API TSharedRef<SWidget> GetGridPanel();
-	UE_API void BuildGroupSelectionChanged(TSharedPtr<FBuildGroup> Item, ESelectInfo::Type SelectInfo);
+	static TPair<FRegexPattern, FKnownBuildType> MakeKnownBuildTypePattern(const FStringView InPattern, EBuildType Type, FText&& InText, int InDefaultSelectionOrdering = 0);
+	EBuildType GetSelectedBuildType() const;
+	void RebuildLists();
+	void RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& ListBuildsState);
+	void RefreshPresentedBuildGroups();
+	void RegenerateActivePlatformFilters();
+	void ValidateBuildGroupSelection();
+	TSharedRef<SWidget> OnGenerateTextBlockFromString(TSharedPtr<FString> Item);
+	TSharedRef<SWidget> OnGenerateBuildTypeTextBlockFromString(TSharedPtr<FString> Item);
+	bool DoesPassAllViewFilters(TSharedPtr<FBuildGroup> InItem) const;
+	void PostViewFilterChange();
+	bool BuildGroupIsSelectableOrNavigable(TSharedPtr<FBuildGroup> InItem) const;
+	TSharedRef<ITableRow> GenerateBuildGroupRow(TSharedPtr<FBuildGroup> InItem, const TSharedRef<STableViewBase>& InOwningTable);
+	TSharedPtr<SWidget> OnGetBuildGroupContextMenuContent() const;
+	void OnChooseDestinationDirectoryClicked();
+	void OnChooseTransferFilterClicked();
+	TSharedRef<SWidget> GetBuildDestinationPanel();
+	TSharedRef<SWidget> GetGridPanel();
+	void RefreshArtifactSelectionWidget(TSharedPtr<FBuildGroup> Item);
+	void BuildGroupSelectionChanged(TSharedPtr<FBuildGroup> Item, ESelectInfo::Type SelectInfo);
 	EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
 	void OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
+	void EnforceTargetedBuildActionOnGroup();
 
 	FText ConvertBuildTypeToText(const FString& InBuildType);
+	int ConvertBuildTypeToDefaultSelectionOrdering(const FString& InBuildType);
 
-	UE_API void SetUserSelectedDestination(const FStringView InDestination);
-	UE_API FString GetUserSelectedDestination() const;
-	UE_API FString GetDefaultDestination() const;
-	UE_API FString GetEffectiveDestination() const;
+	void SetUserSelectedDestination(const FStringView InDestination);
+	FString GetUserSelectedDestination() const;
+	FString GetDefaultDestination() const;
+	FString GetEffectiveDestination() const;
+
+	void SetUserSelectedAppendBuildNameToDestination(bool bAppendBuildNameToDestination);
+	void SetUserSelectedTransferFilter(const FStringView InIncludeFilter, const FStringView InExcludeFilter);
 
 	void SetSelectedStream(const TSharedPtr<FString> InSelectedStream);
 	void SetSelectedProject(const TSharedPtr<FString> InSelectedProject);
 	void SetSelectedBuildType(const TSharedPtr<FString> InBuildType);
-
-	bool WriteSetting(FStringView InSectionName, FStringView InKeyName, FStringView InValue);
-	bool WriteSetting(FStringView InKeyName, FStringView InValue);
-	bool ReadSetting(FStringView InSectionName, FStringView InKeyName, FString& OutValue);
-	bool ReadSetting(FStringView InKeyName, FString& OutValue);
+	void SetIncludePreflights(const bool bInIncludePreflights);
 
 	void SetUserSelectedProjectDictionaryRoot(FStringView InRoot);
+	void SetFallbackProjectDictionaryRoot(FStringView InRoot);
 
-	static UE_API FString SanitizeForPath(const FString& InString);
-	static UE_API FString SanitizeForZenId(const FString& InString);
-	static UE_API FString SanitizeBucketSegment(const FString& InString);
+	static FString SanitizeForPath(const FString& InString);
+	static FString SanitizeForZenId(const FString& InString);
+	static FString SanitizeBranch(const FString& InString);
+	static FString SanitizeBucket(const FString& InString);
 
 	static const TCHAR* LexToString(EBuildType BuildType);
 
-	UE_API FReply ExploreDestination_OnClicked();
-
-	static const FString EmptyString;
+	FReply ExploreDestination_OnClicked();
+	void DownloadSelectedArtifactsInSelectedBuildGroup();
+	bool DownloadItem(const FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, FString&& DownloadSpecJSONContents = FString(), TArray<FString>&& PartNames = TArray<FString>());
 
 	TMap<FString, FString> EngineInstallations;
 
+	FString FallbackProjectDictionaryRootDir;
 	TUniquePtr<FUProjectDictionary> FallbackProjectDictionary;
 
 	FString UserSelectedProjectDictionaryRootDir;
 	TUniquePtr<FUProjectDictionary> UserSelectedProjectDictionary;
 
-	FString BuildUrl;
-	FString BuildId;
-	FString BuildVersion;
 	FString BranchName;
 	int EffectiveCompatibleChangelist = 0;
 
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> ProjectWidget;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> StreamWidget;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> BuildTypeWidget;
-	TSharedPtr<SMultiSelectComboBox> RequiredPlatformsWidget;
+	TSharedPtr<SMultiSelectComboBox> PlatformFiltersWidget;
 
-	TSharedPtr<SGridPanel> SelectedGroupPlatformGrid;
-	TArray<FString> SelectedGroupSelectedPlatforms;
-
-	TMultiMap<FString, FString> BucketsToNamespaces;
+	TSharedPtr<SBuildArtifactSelection> BuildArtifactSelection;
 
 	TArray<TSharedPtr<FString>> ProjectList;
 	TArray<TSharedPtr<FString>> StreamList;
 	TArray<TSharedPtr<FString>> BuildTypeList;
 	TArray<TSharedPtr<FString>> PlatformList;
 
+	struct FTransferFilter
+	{
+		FString IncludeFilter;
+		FString ExcludeFilter;
+	};
+
+	mutable FRWLock TargetedBuildIdLock;
+	EBuildArtifactAction TargetedBuildIdAction = EBuildArtifactAction::None;
+	FCbObjectId TargetedBuildId;
+
 	TArray<FString> ActivePlatformFilters;
 	FString UserSelectedDestinations[(int)EBuildType::Count];
+	FTransferFilter UserSelectedTransferFilters[(int)EBuildType::Count];
 	bool bAppendBuildNameToDestinations[(int)EBuildType::Count];
+	bool bCleanDestinations[(int)EBuildType::Count];
 
 	TSharedPtr<FString> SelectedStream;
 	TSharedPtr<FString> SelectedProject;
 	TSharedPtr<FString> SelectedBuildType;
-	FString SelectedCommitFilter;
+	FString SelectedTextFilter;
+	bool bIncludePreflights = true;
 
 	TArray<TPair<FRegexPattern, FKnownBuildType>> KnownBuildTypePatterns;
 
@@ -168,10 +200,12 @@ private:
 	std::atomic<uint32> BuildListRefreshesInProgress = 0;
 	std::atomic<uint32> BuildRefreshGeneration = 0;
 	TArray<TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe>> BuildGroups;
+	TArray<TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe>> PresentedBuildGroups;
 
-	SVerticalBox::FSlot* GridSlot = nullptr;
 	TAttribute<TSharedPtr<UE::Zen::FZenServiceInstance>> ZenServiceInstance;
 	TAttribute<TSharedPtr<UE::Zen::Build::FBuildServiceInstance>> BuildServiceInstance;
+	FPreBuildTransfer PreBuildTransfer;
+	FPreOplogBuildTransfer PreOplogBuildTransfer;
 	FOnBuildTransferStarted OnBuildTransferStarted;
 };
 

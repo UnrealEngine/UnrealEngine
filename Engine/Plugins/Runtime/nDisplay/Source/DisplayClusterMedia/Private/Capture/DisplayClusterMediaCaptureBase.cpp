@@ -90,21 +90,21 @@ bool FDisplayClusterMediaCaptureBase::StartCapture()
 					{
 						if (SyncPolicyHandler->StartSynchronization(MediaCapture, GetMediaId()))
 						{
-							UE_LOG(LogDisplayClusterMedia, Log, TEXT("MediaCapture '%s' started synchronization type '%s'."), *GetMediaId(), *SyncPolicy->GetName());
+							UE_LOGF(LogDisplayClusterMedia, Log, "MediaCapture '%ls' started synchronization type '%ls'.", *GetMediaId(), *SyncPolicy->GetName());
 						}
 						else
 						{
-							UE_LOG(LogDisplayClusterMedia, Warning, TEXT("MediaCapture '%s': couldn't start synchronization."), *GetMediaId());
+							UE_LOGF(LogDisplayClusterMedia, Warning, "MediaCapture '%ls': couldn't start synchronization.", *GetMediaId());
 						}
 					}
 					else
 					{
-						UE_LOG(LogDisplayClusterMedia, Warning, TEXT("MediaCapture '%s' is not compatible with media SyncPolicy '%s'."), *GetMediaId(), *SyncPolicy->GetName());
+						UE_LOGF(LogDisplayClusterMedia, Warning, "MediaCapture '%ls' is not compatible with media SyncPolicy '%ls'.", *GetMediaId(), *SyncPolicy->GetName());
 					}
 				}
 				else
 				{
-					UE_LOG(LogDisplayClusterMedia, Warning, TEXT("Could not create media sync policy handler from '%s'."), *SyncPolicy->GetName());
+					UE_LOGF(LogDisplayClusterMedia, Warning, "Could not create media sync policy handler from '%ls'.", *SyncPolicy->GetName());
 				}
 			}
 
@@ -113,7 +113,7 @@ bool FDisplayClusterMediaCaptureBase::StartCapture()
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterMedia, Warning, TEXT("Failed to create MediaCapture '%s' from MediaOutput"), *GetMediaId());
+			UE_LOGF(LogDisplayClusterMedia, Warning, "Failed to create MediaCapture '%ls' from MediaOutput", *GetMediaId());
 		}
 	}
 
@@ -142,14 +142,14 @@ void FDisplayClusterMediaCaptureBase::ExportMediaData_RenderThread(FRDGBuilder& 
 	// Check if MediaCapture is available
 	if (!MediaCapture)
 	{
-		UE_LOG(LogDisplayClusterMedia, Verbose, TEXT("MediaCapture '%s' is null, unable to export on RT frame %llu"), *GetMediaId(), GFrameCounterRenderThread);
+		UE_LOGF(LogDisplayClusterMedia, Verbose, "MediaCapture '%ls' is null, unable to export on RT frame %llu", *GetMediaId(), GFrameCounterRenderThread);
 		return;
 	}
 
 	// Check if request data is valid
 	if (!IsValidRequestData(TextureInfo))
 	{
-		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("MediaCapture '%s': no capture performed on RT frame %llu"), *GetMediaId(), GFrameCounterRenderThread);
+		UE_LOGF(LogDisplayClusterMedia, Warning, "MediaCapture '%ls': no capture performed on RT frame %llu", *GetMediaId(), GFrameCounterRenderThread);
 		return;
 	}
 
@@ -161,7 +161,7 @@ void FDisplayClusterMediaCaptureBase::ExportMediaData_RenderThread(FRDGBuilder& 
 
 		LastSrcRegionSize = FIntSize(SrcRegionSize);
 
-		UE_LOG(LogDisplayClusterMedia, VeryVerbose, TEXT("MediaCapture '%s': Requested texture export [size=%dx%d, rect=%dx%d, format=%u] on RT frame '%llu'..."),
+		UE_LOGF(LogDisplayClusterMedia, VeryVerbose, "MediaCapture '%ls': Requested texture export [size=%dx%d, rect=%dx%d, format=%u] on RT frame '%llu'...",
 			*GetMediaId(), SrcTextureSize.X, SrcTextureSize.Y, SrcRegionSize.X, SrcRegionSize.Y, (uint32)TextureInfo.Texture->Desc.Format, GFrameCounterRenderThread);
 	}
 
@@ -182,7 +182,7 @@ void FDisplayClusterMediaCaptureBase::ExportMediaData_RenderThread(FRDGBuilder& 
 		FDisplayClusterShaderParameters_MediaPQ Parameters{ TextureInfo.Texture, TextureInfo.Region, TexturePQ, { {0, 0}, TexturePQ->Desc.Extent } };
 		IDisplayClusterShaders::Get().AddLinearToPQPass(GraphBuilder, Parameters);
 
-		UE_LOG(LogDisplayClusterMedia, VeryVerbose, TEXT("MediaCapture '%s': PQ exporting TexSize[%s], TexRect[%s], TexFormat[%u] on RT frame '%llu'..."),
+		UE_LOGF(LogDisplayClusterMedia, VeryVerbose, "MediaCapture '%ls': PQ exporting TexSize[%ls], TexRect[%ls], TexFormat[%u] on RT frame '%llu'...",
 			*GetMediaId(),
 			*Parameters.OutputTexture->Desc.Extent.ToString(),
 			*Parameters.OutputRect.ToString(),
@@ -194,7 +194,7 @@ void FDisplayClusterMediaCaptureBase::ExportMediaData_RenderThread(FRDGBuilder& 
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterMedia, VeryVerbose, TEXT("MediaCapture '%s': Direct exporting TexSize[%s], TexRect[%s], TexFormat[%u] on RT frame '%llu'..."),
+		UE_LOGF(LogDisplayClusterMedia, VeryVerbose, "MediaCapture '%ls': Direct exporting TexSize[%ls], TexRect[%ls], TexFormat[%u] on RT frame '%llu'...",
 			*GetMediaId(),
 			*TextureInfo.Texture->Desc.Extent.ToString(),
 			*TextureInfo.Region.ToString(),
@@ -207,7 +207,7 @@ void FDisplayClusterMediaCaptureBase::ExportMediaData_RenderThread(FRDGBuilder& 
 
 	if(!bCaptureSucceeded)
 	{
-		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("MediaCapture '%s': failed to capture resource"), *GetMediaId());
+		UE_LOGF(LogDisplayClusterMedia, Warning, "MediaCapture '%ls': failed to capture resource", *GetMediaId());
 	}
 }
 
@@ -216,7 +216,7 @@ bool FDisplayClusterMediaCaptureBase::IsValidRequestData(const FMediaOutputTextu
 	// Check if source texture is valid
 	if (!TextureInfo.Texture)
 	{
-		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("MediaCapture '%s': invalid source texture on RT frame %llu"), *GetMediaId(), GFrameCounterRenderThread);
+		UE_LOGF(LogDisplayClusterMedia, Warning, "MediaCapture '%ls': invalid source texture on RT frame %llu", *GetMediaId(), GFrameCounterRenderThread);
 		return false;
 	}
 
@@ -232,7 +232,7 @@ bool FDisplayClusterMediaCaptureBase::IsValidRequestData(const FMediaOutputTextu
 
 	if (!bCorrectRegion)
 	{
-		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("MediaCapture '%s': invalid source region on RT frame %llu"), *GetMediaId(), GFrameCounterRenderThread);
+		UE_LOGF(LogDisplayClusterMedia, Warning, "MediaCapture '%ls': invalid source region on RT frame %llu", *GetMediaId(), GFrameCounterRenderThread);
 		return false;
 	}
 
@@ -265,7 +265,7 @@ void FDisplayClusterMediaCaptureBase::OnPostClusterTick()
 
 			if (bHasExportedAlready && !(bDesiredSizeMatchesLastRegion || bDesiredSizeMatchesCustomRegion))
 			{
-				UE_LOG(LogDisplayClusterMedia, Log, TEXT("Stopping MediaCapture '%s' because its DesiredSize (%d, %d) doesn't match the captured texture size (%d, %d)"), 
+				UE_LOGF(LogDisplayClusterMedia, Log, "Stopping MediaCapture '%ls' because its DesiredSize (%d, %d) doesn't match the captured texture size (%d, %d)", 
 					*GetMediaId(), DesiredSize.X, DesiredSize.Y, LastSrcRegionIntPoint.X, LastSrcRegionIntPoint.Y);
 
 				MediaCapture->StopCapture(false /* bAllowPendingFrameToBeProcess */);
@@ -282,7 +282,7 @@ void FDisplayClusterMediaCaptureBase::OnPostClusterTick()
 
 			if (CurrentTime - LastRestartTimestamp > Interval)
 			{
-				UE_LOG(LogDisplayClusterMedia, Log, TEXT("MediaCapture '%s' is in error or stopped, restarting it."), *GetMediaId());
+				UE_LOGF(LogDisplayClusterMedia, Log, "MediaCapture '%ls' is in error or stopped, restarting it.", *GetMediaId());
 
 				bWasCaptureStarted = StartMediaCapture();
 				LastRestartTimestamp = CurrentTime;
@@ -327,12 +327,12 @@ bool FDisplayClusterMediaCaptureBase::StartMediaCapture()
 
 	if (bCaptureStarted)
 	{
-		UE_LOG(LogDisplayClusterMedia, Log, TEXT("Started media capture: '%s' (%d x %d)"),
+		UE_LOGF(LogDisplayClusterMedia, Log, "Started media capture: '%ls' (%d x %d)",
 			*GetMediaId(), Descriptor.ResourceSize.X, Descriptor.ResourceSize.Y);
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("Couldn't start media capture '%s' (%d x %d)"), 
+		UE_LOGF(LogDisplayClusterMedia, Warning, "Couldn't start media capture '%ls' (%d x %d)", 
 			*GetMediaId(), Descriptor.ResourceSize.X, Descriptor.ResourceSize.Y);
 	}
 

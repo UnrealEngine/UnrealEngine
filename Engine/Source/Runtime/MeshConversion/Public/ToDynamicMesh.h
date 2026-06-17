@@ -405,7 +405,7 @@ protected:
 		// create UV overlays 
 		MeshOut.Attributes()->SetNumUVLayers(FMath::Max(1, NumUVLayers));
 		// reserve space in any new UV layers.
-		for (int32 i = 1; i < NumUVLayers; ++i)		//-V654 //-V621 (The static analyzer complains if it knows NumUVLayers is 0 for a given SrcMeshType)
+		for (int32 i = 1; i < NumUVLayers; ++i)
 		{
 			MeshOut.Attributes()->GetUVLayer(i)->InitializeTriangles(MeshOut.MaxTriangleID());
 		}
@@ -429,7 +429,7 @@ protected:
 
 
 		// populate UV overlays
-		for (int UVLayerIndex = 0; UVLayerIndex < NumUVLayers; UVLayerIndex++)	//-V654 //-V621 (The static analyzer complains if it knows NumUVLayers is 0 for a given SrcMeshType)
+		for (int UVLayerIndex = 0; UVLayerIndex < NumUVLayers; UVLayerIndex++)
 		{
 			auto UVFuture = Async(EAsyncExecution::ThreadPool, [&, UVLayerIndex]()
 				{
@@ -529,7 +529,7 @@ protected:
 		//populate WeightMap attribute
 		const int32 NumWeightMaps = MeshIn.NumWeightMapLayers();
 		MeshOut.Attributes()->SetNumWeightLayers(NumWeightMaps);
-		for (int WeightMapIndex = 0; WeightMapIndex < NumWeightMaps; WeightMapIndex++)	//-V654 //-V621 (The static analyzer complains if it knows NumWeightMaps is 0 for a given SrcMeshType)
+		for (int WeightMapIndex = 0; WeightMapIndex < NumWeightMaps; WeightMapIndex++)
 		{
 			auto WeightMapFuture = Async(EAsyncExecution::ThreadPool, [this, &MeshIn, &MeshOut, WeightMapIndex]()
 			{
@@ -552,7 +552,7 @@ protected:
 		const int32 NumSkinWeightAttributes = MeshIn.NumSkinWeightAttributes();
 		
 		// first, attach all the skinning weight attributes (this also allocates memory to store skinning weights for each attribute)
-		for (int AttributeIndex = 0; AttributeIndex < NumSkinWeightAttributes; ++AttributeIndex) //-V621 //-V654
+		for (int AttributeIndex = 0; AttributeIndex < NumSkinWeightAttributes; ++AttributeIndex)
 		{
 			UE::Geometry::FDynamicMeshVertexSkinWeightsAttribute* Attribute = new UE::Geometry::FDynamicMeshVertexSkinWeightsAttribute(&MeshOut);
 			const FName AttribName = MeshIn.GetSkinWeightAttributeName(AttributeIndex);
@@ -561,7 +561,7 @@ protected:
 		}
 
 		// now set all of the skin weight data
-		for (int AttributeIndex = 0; AttributeIndex < NumSkinWeightAttributes; ++AttributeIndex) //-V621
+		for (int AttributeIndex = 0; AttributeIndex < NumSkinWeightAttributes; ++AttributeIndex)
 		{
 			auto SkinAttributeFeature = Async(EAsyncExecution::ThreadPool, [this, &MeshIn, &MeshOut, AttributeIndex]()
 			{

@@ -4,4 +4,4 @@
 
 #include "ShaderFormatVectorVM.h"
 
-extern SHADERFORMATVECTORVM_API bool TestCompileVectorVMShader(const FShaderCompilerInput& Input, const FString& WorkingDirectory, FVectorVMCompilationOutput& VMCompilationOutput, bool bSkipBackendOptimizations);
+extern SHADERFORMATVECTORVM_API bool TestCompileVectorVMShader(const FShaderCompilerInput& Input, FVectorVMCompilationOutput& VMCompilationOutput, bool bSkipBackendOptimizations);

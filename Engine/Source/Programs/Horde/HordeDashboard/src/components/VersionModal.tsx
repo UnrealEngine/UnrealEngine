@@ -13,6 +13,7 @@ export const VersionModal: React.FC<{ show: boolean, onClose: () => void }> = ({
    type GeneralItem = {
       name: string;
       value?: string;
+      userAcls?: string[];
    }
 
    const close = () => {
@@ -35,8 +36,9 @@ export const VersionModal: React.FC<{ show: boolean, onClose: () => void }> = ({
    const versionItems: GeneralItem[] = [];
 
    const columns = [
-      { key: 'column1', name: 'Name', fieldName: 'name', minWidth: 100, maxWidth: 100 },
+      { key: 'column1', name: 'Name', fieldName: 'name', minWidth: 120, maxWidth: 120 },
       { key: 'column2', name: 'Value', fieldName: 'value', minWidth: 100, maxWidth: 200 },
+      { key: 'column3', name: 'User ACLs', fieldName: 'userAcls', minWidth: 200, maxWidth: 400 },
    ];
 
    let dashboardVersion: string | undefined;
@@ -65,17 +67,16 @@ export const VersionModal: React.FC<{ show: boolean, onClose: () => void }> = ({
       versionItems.push({ name: "Plugins:", value: "" });
 
       version.serverInfo?.plugins.forEach(p => {
-         versionItems.push({ name: p.name, value: p.version ?? "" });
+         versionItems.push({ name: p.name, value: p.version ?? "", userAcls: p.userAcls });
       })
    
    }
 
 
-   const onRenderItemColumn = (item: GeneralItem, index?: number, columnIn?: IColumn) => {
+   const onRenderItemColumn = (item: GeneralItem, _index?: number, columnIn?: IColumn) => {
 
       const column = columnIn!;
 
-      // simple cases
       switch (column.name) {
          case 'Name':
             return <Text variant="medium" styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }}>{item.name}</Text>
@@ -83,13 +84,22 @@ export const VersionModal: React.FC<{ show: boolean, onClose: () => void }> = ({
             if (item.value) {
                return <Text variant="medium" styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }}>{item.value}</Text>
             }
+            break;
+         case 'User ACLs':
+            if (item.userAcls === undefined) {
+               return null; // Plugin doesn't use ACLs
+            }
+            if (item.userAcls.length === 0) {
+               return <Text variant="small" styles={{ root: { fontFamily: "Horde Open Sans Regular", color: "#888" } }}>None</Text>
+            }
+            return <Text variant="small" styles={{ root: { fontFamily: "Horde Open Sans Regular" } }}>{item.userAcls.join(", ")}</Text>
       }
 
       return null;
    }
 
 
-   return <Modal className={hordeClasses.modal} isOpen={show} styles={{ main: { padding: 4, width: 640 } }} onDismiss={() => { if (show) close() }}>
+   return <Modal className={hordeClasses.modal} isOpen={show} styles={{ main: { padding: 4, width: 800 } }} onDismiss={() => { if (show) close() }}>
       <Stack tokens={{ childrenGap: 12 }}>
          <Stack horizontal styles={{ root: { paddingLeft: 12 } }}>
             <Stack grow style={{ paddingTop: 12, paddingLeft: 8 }}>
@@ -107,7 +117,7 @@ export const VersionModal: React.FC<{ show: boolean, onClose: () => void }> = ({
          <Stack tokens={{ childrenGap: 32 }} style={{ paddingLeft: 8 }}>
 
             <Stack horizontal>
-               <Stack style={{ minWidth: 600 }}>
+               <Stack style={{ minWidth: 760 }}>
                   <DetailsList
                      items={versionItems}
                      columns={columns}

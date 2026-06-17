@@ -43,6 +43,7 @@
 #include "Widgets/SNiagaraSystemUserParameters.h"
 #include "Customizations/NiagaraComponentDetails.h"
 #include "Styling/StyleColors.h"
+#include "ViewModels/NiagaraBakerViewModel.h"
 #include "ViewModels/NiagaraScratchPadViewModel.h"
 #include "ViewModels/NiagaraSystemEditorDocumentsViewModel.h"
 #include "ViewModels/HierarchyEditor/NiagaraSummaryViewViewModel.h"
@@ -50,6 +51,9 @@
 #include "Widgets/SNiagaraHierarchyAssignment.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraSystemToolkitModeBase"
+
+const FName FNiagaraSystemToolkitModeBase::DefaultModeName(TEXT("NiagaraSystemToolkitMode_Default"));
+const FName FNiagaraSystemToolkitModeBase::ScalabilityModeName(TEXT("NiagaraSystemToolkitMode_Scalability"));
 
 const FName FNiagaraSystemToolkitModeBase::ViewportTabID(TEXT("NiagaraSystemEditor_Viewport"));
 const FName FNiagaraSystemToolkitModeBase::CurveEditorTabID(TEXT("NiagaraSystemEditor_CurveEditor"));
@@ -77,6 +81,7 @@ FNiagaraSystemToolkitModeBase::FNiagaraSystemToolkitModeBase(FName InModeName, T
 {
 	DocChangedHandle = InSystemToolkit.Pin()->GetSystemViewModel()->GetDocumentViewModel()->OnActiveDocumentChanged().AddRaw(this, &FNiagaraSystemToolkitModeBase::OnActiveDocumentChanged);
 	ObjectSelection = MakeShared<FNiagaraObjectSelection>();
+	LayoutExtender = MakeShared<FLayoutExtender>();
 }
 
 FNiagaraSystemToolkitModeBase::~FNiagaraSystemToolkitModeBase()
@@ -119,14 +124,13 @@ void FNiagaraSystemToolkitModeBase::OnActiveDocumentChanged(TSharedPtr<SDockTab>
 		TSharedPtr<FNiagaraScratchPadScriptViewModel> ScratchScriptVM = Toolkit->GetSystemViewModel()->GetDocumentViewModel()->GetActiveScratchPadViewModelIfSet();
 		if (ScratchScriptVM.IsValid())
 		{
-			LastSelectionUpdateDelegate = ScratchScriptVM->GetGraphViewModel()->GetNodeSelection()->OnSelectedObjectsChanged().AddRaw(this, &FNiagaraSystemToolkitModeBase::UpdateSelectionForActiveDocument);
+			LastSelectionUpdateDelegate = ScratchScriptVM->GetGraphViewModel()->GetNodeSelection()->OnSelectedObjectsChanged().AddSP(this, &FNiagaraSystemToolkitModeBase::UpdateSelectionForActiveDocument);
 			if (INiagaraParameterPanelViewModel* ParameterPanelViewModel = Toolkit->GetSystemViewModel()->GetParameterPanelViewModel())
 			{
-				LastParamPanelSelectionUpdateDelegate = ParameterPanelViewModel->GetVariableObjectSelection()->OnSelectedObjectsChanged().AddRaw(this, &FNiagaraSystemToolkitModeBase::OnParameterPanelViewModelExternalSelectionChanged);
+				LastParamPanelSelectionUpdateDelegate = ParameterPanelViewModel->GetVariableObjectSelection()->OnSelectedObjectsChanged().AddSP(this, &FNiagaraSystemToolkitModeBase::OnParameterPanelViewModelExternalSelectionChanged);
 			}
 			LastSystemSelectionUpdateDelegate = Toolkit->GetSystemViewModel()->GetSelectionViewModel()->OnEntrySelectionChanged().AddSP(this, &FNiagaraSystemToolkitModeBase::OnSystemSelectionChanged);
-			LastGraphEditDelegate = ScratchScriptVM->GetGraphViewModel()->GetGraph()->AddOnGraphNeedsRecompileHandler(
-				FOnGraphChanged::FDelegate::CreateRaw(this, &FNiagaraSystemToolkitModeBase::OnEditedScriptGraphChanged));
+			LastGraphEditDelegate = ScratchScriptVM->GetGraphViewModel()->GetGraph()->AddOnGraphNeedsRecompileHandler(FOnGraphChanged::FDelegate::CreateSP(this, &FNiagaraSystemToolkitModeBase::OnEditedScriptGraphChanged));
 		}
 	}
 }
@@ -230,7 +234,8 @@ void FNiagaraSystemToolkitModeBase::RegisterTabFactories(TSharedPtr<FTabManager>
 {
 	WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("WorkspaceMenu_NiagaraSystemEditor", "Niagara System"));
 
-	SystemToolkit.Pin()->RegisterToolbarTab(InTabManager.ToSharedRef());
+	TSharedPtr<FNiagaraSystemToolkit> PinnedSystemToolkit = SystemToolkit.Pin();
+	PinnedSystemToolkit->RegisterToolbarTab(InTabManager.ToSharedRef());
 	
 	InTabManager->RegisterTabSpawner(ViewportTabID, FOnSpawnTab::CreateSP(this, &FNiagaraSystemToolkitModeBase::SpawnTab_Viewport))
 		.SetDisplayName(LOCTEXT("Preview", "Preview"))
@@ -336,6 +341,22 @@ void FNiagaraSystemToolkitModeBase::RegisterTabFactories(TSharedPtr<FTabManager>
 		.SetDisplayName(LOCTEXT("ScratchPadHierarchyEditor", "Edit Scratch Pad Hierarchy"))
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FNiagaraEditorStyle::Get().GetStyleSetName(), "Tab.UserParameterHierarchy"));
+
+	TSharedPtr<FNiagaraSystemToolkit> SystemToolkitPinned = SystemToolkit.Pin();
+	if (SystemToolkitPinned.IsValid())
+	{
+		const UNiagaraEditorSettings* NiagaraEditorSettings = GetDefault<UNiagaraEditorSettings>();
+		NiagaraEditorSettings->GetExternalTabSpawnersForAsset(SystemToolkitPinned.ToSharedRef(), SystemToolkitPinned->GetSystemViewModel()->GetSystem(), ExternalTabSpawners);
+		if(ExternalTabSpawners.Num() > 0)
+		{
+			for (TSharedRef<FWorkflowTabFactory>& ExternalTabSpawner : ExternalTabSpawners)
+			{
+				ExternalTabSpawner->RegisterTabSpawner(InTabManager.ToSharedRef(), this);
+			}
+		}
+	}
+
+	RegisterTabFactoriesWithAppAndManager(PinnedSystemToolkit.Get(), InTabManager.ToSharedRef());
 }
 
 int FNiagaraSystemToolkitModeBase::GetActiveSelectionDetailsIndex() const

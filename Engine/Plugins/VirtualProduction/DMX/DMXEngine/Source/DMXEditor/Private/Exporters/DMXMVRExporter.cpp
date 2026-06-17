@@ -267,7 +267,7 @@ namespace UE::DMX
 		const FString TempGeneralSceneDescriptionFilePathAndName = TempPath / GeneralSceneDescriptionFileName;
 		if (!XmlFile->Save(TempGeneralSceneDescriptionFilePathAndName))
 		{
-			UE_LOG(LogDMXEditor, Error, TEXT("Failed to save General Scene Description. See previous errors for details."));
+			UE_LOGF(LogDMXEditor, Error, "Failed to save General Scene Description. See previous errors for details.");
 			return false;
 		}
 
@@ -318,7 +318,7 @@ namespace UE::DMX
 				const TSharedPtr<FXmlFile> XmlFile = FDMXFixtureTypeToGDTFConverter::Convert(FixtureType);
 				if (!XmlFile.IsValid())
 				{
-					UE_LOG(LogDMXEditor, Warning, TEXT("Failed to create GDTF from Fixture Type '%s'. See previous errors."), *FixtureType->Name);
+					UE_LOGF(LogDMXEditor, Warning, "Failed to create GDTF from Fixture Type '%ls'. See previous errors.", *FixtureType->Name);
 					bAllZippedSuccessfully = false;
 					continue;
 				}
@@ -350,14 +350,14 @@ namespace UE::DMX
 					}
 					else
 					{
-						UE_LOG(LogDMXEditor, Warning, TEXT("Failed to load temporary GDTF for Fixture Type '%s'."), *FixtureType->Name);
+						UE_LOGF(LogDMXEditor, Warning, "Failed to load temporary GDTF for Fixture Type '%ls'.", *FixtureType->Name);
 						bAllZippedSuccessfully = false;
 						continue;
 					}
 				}
 				else
 				{
-					UE_LOG(LogDMXEditor, Warning, TEXT("Failed to load temporary description.xml for Fixture Type '%s'."), *FixtureType->Name);
+					UE_LOGF(LogDMXEditor, Warning, "Failed to load temporary description.xml for Fixture Type '%ls'.", *FixtureType->Name);
 					bAllZippedSuccessfully = false;
 					continue;
 				}
@@ -367,7 +367,7 @@ namespace UE::DMX
 				UDMXImportGDTF* DMXImportGDTF = FixtureType->GDTFSource.LoadSynchronous();
 				if (!DMXImportGDTF)
 				{
-					UE_LOG(LogDMXEditor, Warning, TEXT("Cannot export Fixture Type '%s' to MVR, but the Fixture Type has a DMX Import Type which is not GDTF."), *FixtureType->Name);
+					UE_LOGF(LogDMXEditor, Warning, "Cannot export Fixture Type '%ls' to MVR, but the Fixture Type has a DMX Import Type which is not GDTF.", *FixtureType->Name);
 					continue;
 				}
 
@@ -387,7 +387,7 @@ namespace UE::DMX
 				{
 					bAllZippedSuccessfully = false;
 					const UDMXImportGDTF* GDTF = Cast<UDMXImportGDTF>(GDTFAssetImportData->GetOuter());
-					UE_LOG(LogDMXEditor, Error, TEXT("Cannot export '%s' to MVR File. The asset is missing source data."), GDTF ? *GDTF->GetName() : TEXT("Invalid GDTF Asset"));
+					UE_LOGF(LogDMXEditor, Error, "Cannot export '%ls' to MVR File. The asset is missing source data.", GDTF ? *GDTF->GetName() : TEXT("Invalid GDTF Asset"));
 				}
 			}
 		}

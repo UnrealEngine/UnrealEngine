@@ -3,6 +3,7 @@
 #include "ActorReferencesUtils.h"
 #include "GameFramework/Actor.h"
 #include "Algo/Transform.h"
+#include "VerseVM/Inline/VVMCellInline.h"
 
 class FArchiveGatherExternalActorRefs : public FArchiveUObject
 {
@@ -81,6 +82,25 @@ public:
 		return *this;
 	}
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual FArchive& operator<<(Verse::VCell*& Cell) override
+	{
+		AutoRTFM::UnreachableIfClosed();
+
+		if (Cell && Cell->GetCppClassInfo()->InstancedCell)
+		{
+			bool bIsAlreadyInSet = false;
+			VisitedCells.Add(Cell, &bIsAlreadyInSet);
+			if (!bIsAlreadyInSet)
+			{
+				Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+				Cell->Serialize(Context, *this);
+			}
+		}
+		return *this;
+	}
+#endif
+
 private:
 	virtual void PushSerializedProperty(FProperty* InProperty, const bool bIsEditorOnlyProperty) override
 	{
@@ -144,6 +164,7 @@ private:
 	UObject* Root;
 	FActorReferenceSet& ActorReferences;
 	TMap<UObject*, EReferenceState> SubObjectsState;
+	TSet<Verse::VCell*> VisitedCells;
 	int32 EditorOnlyStack;
 	EObjectFlags RequiredFlags;
 	bool bRecursive;

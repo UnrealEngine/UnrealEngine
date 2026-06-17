@@ -56,42 +56,39 @@ public:
 
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& columnName) override
 	{
-			Column column = NameToColumn(columnName);
+		Column column = NameToColumn(columnName);
 
-			if (column == Main) {
-				// Rows in a TreeView need an expander button and some indentation
-				return SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Fill)
-					[
-						SNew(SExpanderArrow, SharedThis(this))
-						.StyleSet(ExpanderStyleSet)
-					]
-					+ SHorizontalBox::Slot()
-					.FillWidth(1)
-					.Padding(FMargin(4.0f, 0.0f))
-					.VAlign(VAlign_Center)
-					[
-						SAssignNew(_textBoxes[column], STextBlock)
-						.Text(GetTextForColumn(column))
-					];
-			}
-			else
-			{
-				return SNew(SBox)
-					.Padding(FMargin(4.0f, 0.0f))
-					.VAlign(VAlign_Center)
-					[
-						SAssignNew(_textBoxes[column], STextBlock)
-						.Text(GetTextForColumn(column))
-						.OnDoubleClicked(this, &STextureGraphInsightDeviceListViewRow::OnDoubleClickedResultColumn)
-					];
-			}
-
-		// default to null widget if property cannot be found
-		return SNullWidget::NullWidget;
+		if (column == Main) {
+			// Rows in a TreeView need an expander button and some indentation
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Fill)
+				[
+					SNew(SExpanderArrow, SharedThis(this))
+					.StyleSet(ExpanderStyleSet)
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1)
+				.Padding(FMargin(4.0f, 0.0f))
+				.VAlign(VAlign_Center)
+				[
+					SAssignNew(_textBoxes[column], STextBlock)
+					.Text(GetTextForColumn(column))
+				];
+		}
+		else
+		{
+			return SNew(SBox)
+				.Padding(FMargin(4.0f, 0.0f))
+				.VAlign(VAlign_Center)
+				[
+					SAssignNew(_textBoxes[column], STextBlock)
+					.Text(GetTextForColumn(column))
+					.OnDoubleClicked(this, &STextureGraphInsightDeviceListViewRow::OnDoubleClickedResultColumn)
+				];
+		}
 	}
 
 	FText GetTextForColumn(Column column) const
@@ -191,7 +188,7 @@ public:
 		{
 			if (!TextureGraphEngine::GetInstance())
 			{
-				SetColorAndOpacity(FLinearColor(0.3, 0.3, 0.3));
+				SetColorAndOpacity(FLinearColor(0.3f, 0.3f, 0.3f));
 			}
 			else
 			{
@@ -199,22 +196,22 @@ public:
 				auto device = TextureGraphEngine::GetInstance()->GetDeviceManager()->GetDevice(_recordID.Buffer_DeviceType());
 				if (!device)
 				{
-					SetColorAndOpacity(FLinearColor(0.2, 0.2, 0.2));
+					SetColorAndOpacity(FLinearColor(0.2f, 0.2f, 0.2f));
 				}
 				else if (item->_metaItem == 1)
 				{
-					SetColorAndOpacity(FLinearColor(0.5, 0.5, 0.5));
+					SetColorAndOpacity(FLinearColor(0.5f, 0.5f, 0.5f));
 					_textBoxes[Count]->SetText(FText::FromString(FString::FromInt(item->_children.Num())));
 				}
 				else
 				{ // This is a true device item, update the data
 					auto count = device->GetNumDeviceBuffersUsed();
 					if (count == 0)
-						SetColorAndOpacity(FLinearColor(0.7, 0.7, 0.7));
+						SetColorAndOpacity(FLinearColor(0.7f, 0.7f, 0.7f));
 					if (count != item->_children.Num())
-						SetColorAndOpacity(FLinearColor(1.0, 0.5, 0.5));
+						SetColorAndOpacity(FLinearColor(1.0f, 0.5f, 0.5f));
 					else
-						SetColorAndOpacity(FLinearColor(1.0, 1.0, 1.0));
+						SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f));
 
 					_textBoxes[Count]->SetText(FText::FromString(FString::FromInt(item->_children.Num())));
 					_textBoxes[Hash]->SetText(FText::FromString(FString::FromInt(count)));
@@ -225,11 +222,11 @@ public:
 		{
 			const auto& br = TextureGraphInsight::Instance()->GetSession()->GetRecord().GetBuffer(_recordID);
 			if (br.bLeaked)
-				SetColorAndOpacity(FLinearColor(1.0, 0.8, 0.5)); 
+				SetColorAndOpacity(FLinearColor(1.0f, 0.8f, 0.5f)); 
 			else if (br.bErased)
-				SetColorAndOpacity(FLinearColor(0.5, 0.5, 0.5));
+				SetColorAndOpacity(FLinearColor(0.5f, 0.5f, 0.5f));
 			else
-				SetColorAndOpacity(FLinearColor(0.5, 1.0, 1.0));
+				SetColorAndOpacity(FLinearColor(0.5f, 1.0f, 1.0f));
 
 			_textBoxes[Count]->SetText(GetTextForColumn(Count));
 		}

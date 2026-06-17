@@ -46,10 +46,10 @@ struct FGameplayEffectContextNetSerializer
 
 	struct FQuantizedType
 	{
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		alignas(16) uint8 EffectContext[176];
+#if UE_WITH_REMOTE_OBJECT_HANDLE || (UE_NET_IRIS_NETREFHANDLE_SERIAL_SIZE == 63)
+		alignas(16) uint8 EffectContext[192];
 #else
-		alignas(16) uint8 EffectContext[152];
+		alignas(16) uint8 EffectContext[160];
 #endif
 		// 320 should be large enough and makes struct a multiple of 16 bytes
 		alignas(16) uint8 HitResult[320];

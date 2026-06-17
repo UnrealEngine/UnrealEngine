@@ -70,7 +70,7 @@ bool UChaosCharacterCrouchCheck::CanUncrouch(const FSimulationTickParams& Params
 
 void UChaosCharacterCrouchCheck::Crouch(const FSimulationTickParams& TickParams)
 {
-	UE_LOG(LogChaosMover, Verbose, TEXT("Crouch Activated"));
+	UE_LOGF(LogChaosMover, Verbose, "Crouch Activated");
 
 	float OriginalCapsuleGroundClearance = 10.0f;
 	if (const IChaosCharacterMovementModeInterface* CharacterMode = Cast<IChaosCharacterMovementModeInterface>(Simulation->GetCurrentMovementMode()))
@@ -89,24 +89,18 @@ void UChaosCharacterCrouchCheck::Crouch(const FSimulationTickParams& TickParams)
 	StanceModifier->MaxSpeedOverride = MaxSpeed;
 	StanceModifier->bCancelOnModeChange = bCancelOnModeChange;
 
-	CrouchModifierHandle = Simulation->QueueMovementModifier(MoveTemp(StanceModifier));
+	Simulation->QueueMovementModifier(MoveTemp(StanceModifier));
 }
 
 void UChaosCharacterCrouchCheck::Uncrouch(const FSimulationTickParams& TickParams)
 {
-	UE_LOG(LogChaosMover, Verbose, TEXT("Uncrouch Activated"));
+	UE_LOGF(LogChaosMover, Verbose, "Uncrouch Activated");
 
 	check(Simulation);
 
-	if (CrouchModifierHandle.IsValid())
-	{
-		Simulation->CancelModifierFromHandle(CrouchModifierHandle);
-		CrouchModifierHandle.Invalidate();
-	}
-	else if (const FChaosStanceModifier* Modifier = Simulation->FindMovementModifierByType<FChaosStanceModifier>())
+	if (const FChaosStanceModifier* Modifier = Simulation->FindMovementModifierByType<FChaosStanceModifier>())
 	{
 		Simulation->CancelModifierFromHandle(Modifier->GetHandle());
-		CrouchModifierHandle.Invalidate();
 	}
 }
 
@@ -116,30 +110,22 @@ FTransitionEvalResult UChaosCharacterCrouchCheck::Evaluate_Implementation(const 
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterCrouchCheck"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosCharacterCrouchCheck. Check you have a Chaos Backend");
 		return EvalResult;
 	}
 
 	if (bTriggerCrouch || bTriggerUncrouch)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("Trying to crouch/uncrouch in the same substep"));
+		UE_LOGF(LogChaosMover, Warning, "Trying to crouch/uncrouch in the same substep");
 		return EvalResult;
 	}
 
 	const FChaosMoverCrouchInputs* CrouchInputs = TickParams.StartState.InputCmd.InputCollection.FindDataByType<FChaosMoverCrouchInputs>();
 	if (CrouchInputs)
 	{
-		if (const UBaseMovementMode* Mode = Simulation->FindMovementModeByName(TickParams.StartState.SyncState.MovementMode))
+		if (Simulation->HasMovementMode(TickParams.StartState.SyncState.MovementMode))
 		{
 			bool bIsCrouching = Simulation->HasGameplayTag(Mover_IsCrouching, true);
-			if (bIsCrouching && !CrouchModifierHandle.IsValid())
-			{
-				if (const FChaosStanceModifier* Modifier = Simulation->FindMovementModifierByType<FChaosStanceModifier>())
-				{
-					Simulation->CancelModifierFromHandle(Modifier->GetHandle());
-					bIsCrouching = false;
-				}
-			}
 
 			if (bIsCrouching && !CrouchInputs->bWantsToCrouch && CanUncrouch(TickParams))
 			{
@@ -173,6 +159,12 @@ FTransitionEvalResult UChaosCharacterCrouchCheck::Evaluate_Implementation(const 
 
 void UChaosCharacterCrouchCheck::Trigger_Implementation(const FSimulationTickParams& TickParams)
 {
+	if (!Simulation)
+	{
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosCharacterCrouchCheck. Check you have a Chaos Backend");
+		return;
+	}
+
 	if (bTriggerCrouch)
 	{
 		Crouch(TickParams);

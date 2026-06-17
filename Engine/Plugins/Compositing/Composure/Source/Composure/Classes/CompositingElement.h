@@ -106,8 +106,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Composure|Input")
 	ESceneCameraLinkType CameraSource = ESceneCameraLinkType::Unused;
 
-	UPROPERTY()	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UPROPERTY()
 	TLazyObjectPtr<ACameraActor> TargetCameraActor_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY(EditInstanceOnly, Category = "Composure|Input", DisplayName = "Target Camera Actor")
 	TWeakObjectPtr<ACameraActor> TargetCameraActorPtr;

@@ -52,15 +52,22 @@ namespace LumenScreenProbeGather
 	extern bool UseProbeSpatialFilter();
 	extern bool UseProbeTemporalFilter();
 	extern bool UseRadianceCache();
+	bool UseShortRangeAmbientOcclusion(const FEngineShowFlags& ShowFlags, float LumenAmbientOcclusionIntensity);
 	bool UseRadianceCacheSkyVisibility();
 	bool UseRejectBasedOnNormal();
-	EScreenProbeIrradianceFormat GetScreenProbeIrradianceFormat(const FEngineShowFlags& ShowFlags);
+	EScreenProbeIrradianceFormat GetScreenProbeIrradianceFormat(const FEngineShowFlags& ShowFlags, float LumenAmbientOcclusionIntensity);
 	bool UseScreenProbeExtraAO();
 	bool UseHitLighting(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod);
 	uint32 GetStateFrameIndex(const FSceneViewState* ViewState);
 	uint32 GetRequestedIntegrateDownsampleFactor();
 	void SetupTileClassifyParameters(const FViewInfo& View, LumenScreenProbeGather::FTileClassifyParameters& OutParameters);
 	bool IsUsingDownsampledDepthAndNormal(const FViewInfo& View);
+	bool SupportsHairScreenTraces();
+
+	float GetMaxFramesAccumulated(const FViewInfo& View);
+	float GetSpatialFilterDisocclusionMaxFrames();
+	float GetSpatialFilterDisocclusionFraction();
+	bool UseDisocclusionSpatialFilter();
 
 	// Must match LumenScreenProbeCommon.ush
 	constexpr uint32 IrradianceProbeRes = 6;
@@ -108,7 +115,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FScreenProbeParameters, )
 	SHADER_PARAMETER(float, ExtraAOMaxDistanceWorldSpace)
 	SHADER_PARAMETER(float, ExtraAOExponent)
 	SHADER_PARAMETER(float, ScreenProbeInterpolationDepthWeight)
-	SHADER_PARAMETER(float, ScreenProbeInterpolationDepthWeightForFoliage)
+	SHADER_PARAMETER(float, ScreenProbeInterpolationDepthWeightFoliage)
+	SHADER_PARAMETER(float, ScreenProbeInterpolationDepthWeightFallback)
 	SHADER_PARAMETER(FVector2f, SampleRadianceProbeUVMul)
 	SHADER_PARAMETER(FVector2f, SampleRadianceProbeUVAdd)
 	SHADER_PARAMETER(FVector2f, SampleRadianceAtlasUVMul)
@@ -132,6 +140,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FScreenProbeParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeWorldNormal)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeWorldSpeed)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeTranslatedWorldPosition)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float>, ScreenProbeDisocclusion)
 	
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWTraceRadiance)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWTraceHit)
@@ -150,15 +159,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FScreenProbeGatherParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, ScreenProbeIrradianceWithBorder)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, ScreenProbeExtraAOWithBorder)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, ScreenProbeMoving)
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FScreenProbeIntegrateParameters, )
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DownsampledSceneDepth)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float3>, DownsampledSceneWorldNormal)
-	SHADER_PARAMETER(FIntPoint, IntegrateViewMin)
-	SHADER_PARAMETER(FIntPoint, IntegrateViewSize)
-	SHADER_PARAMETER(FVector2f, DownsampledBufferInvSize)
-	SHADER_PARAMETER(uint32, ScreenProbeGatherStateFrameIndex)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FCompactedTraceParameters, )
@@ -180,13 +180,15 @@ namespace LumenScreenProbeGather
 		ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute);
 }
 
-extern void GenerateBRDF_PDF(
-	FRDGBuilder& GraphBuilder, 
+extern void ScreenProbeGatherScreenData(
+	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FSceneTextures& SceneTextures,
+	FLumenSceneFrameTemporaries& FrameTemporaries,
 	FRDGTextureRef& BRDFProbabilityDensityFunction,
 	FRDGBufferSRVRef& BRDFProbabilityDensityFunctionSH,
 	FScreenProbeParameters& ScreenProbeParameters,
+	bool bIsHistoryValid,
 	ERDGPassFlags ComputePassFlags);
 
 extern void GenerateImportanceSamplingRays(
@@ -253,6 +255,7 @@ extern FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 	FRDGTextureRef LightingChannelsTexture,
 	const FBlueNoise& BlueNoise,
 	FVector2f MaxScreenTraceFraction,
+	uint32 DownsampleFactor,
 	float ScreenTraceNoFallbackThicknessScale,
 	ERDGPassFlags ComputePassFlags);
 
@@ -262,12 +265,6 @@ namespace LumenScreenProbeGatherRadianceCache
 }
 
 extern bool CanMaterialRenderInLumenTranslucencyRadianceCacheMarkPass(
-	const FScene& Scene,
-	const FSceneViewFamily& ViewFamily,
-	const FPrimitiveSceneProxy& PrimitiveSceneProxy,
-	const FMaterial& Material);
-
-extern bool CanMaterialRenderInLumenFrontLayerTranslucencyGBufferPass(
 	const FScene& Scene,
 	const FSceneViewFamily& ViewFamily,
 	const FPrimitiveSceneProxy& PrimitiveSceneProxy,

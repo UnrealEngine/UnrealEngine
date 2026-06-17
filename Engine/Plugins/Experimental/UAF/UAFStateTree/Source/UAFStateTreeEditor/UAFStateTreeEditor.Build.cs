@@ -21,7 +21,9 @@ namespace UnrealBuildTool.Rules
 				    "RigVM",
 				    "StructUtilsEditor",
 				    "PropertyEditor",
-					"ToolMenus"
+					"ToolMenus",
+					"UAFAnimNodeEditor",
+					"UAFAnimNode"
 			    });
 
 			PublicDependencyModuleNames.AddRange(

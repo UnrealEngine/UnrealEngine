@@ -37,6 +37,11 @@ public:
 	 * Queues a move of the cursor from its current position by the specified offsets
 	 */
 	virtual IAsyncActionSequence& MoveByOffset(int32 XOffset, int32 YOffset) = 0;
+
+	/**
+	 * Queues a move of the cursor from its current position to a new position which is specified
+	 */
+	virtual IAsyncActionSequence& MoveToPosition(const FVector2D& Position) = 0;
 	
 	/**
 	 * Queues the series of events to invoke a mouse wheel scroll by the specified delta at the current mouse position
@@ -479,6 +484,11 @@ public:
 	 * Queues a move of the cursor from its current position by the specified offsets
 	 */
 	virtual IActionSequence& MoveByOffset(int32 XOffset, int32 YOffset) = 0;
+
+	/**
+	 * Queues a move of the cursor from its current position to a new position which is specified
+	 */
+	virtual IActionSequence& MoveToPosition(const FVector2D& Position) = 0;
 	
 	/**
 	 * Queues the series of events to invoke a mouse wheel scroll by the specified delta at the current mouse position

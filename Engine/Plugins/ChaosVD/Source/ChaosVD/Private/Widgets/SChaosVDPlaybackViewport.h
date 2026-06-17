@@ -65,7 +65,11 @@ public:
 
 	virtual void OnFocusViewportToSelection() override;
 
+	void AddViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget, int32 ZOrder);
+
 protected:
+
+	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 	
 	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;

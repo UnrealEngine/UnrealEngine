@@ -35,7 +35,6 @@ static FAutoConsoleVariableRef CVarEnableAssetUpdateAbandons(
 	ECVF_Default
 );
 
-
 std::atomic<int32> GRenderAssetStreamingSuspension = 0;
 
 bool IsAssetStreamingSuspended()
@@ -75,9 +74,9 @@ void SuspendRenderAssetStreaming()
 		{
 			FPlatformProcess::Sleep(RENDER_ASSET_STREAMING_SLEEP_DT);
 			ENQUEUE_RENDER_COMMAND(FlushCommand)(
-				[](FRHICommandList& RHICmdList)
+				[](FRHICommandListImmediate& RHICmdList)
 				{
-					GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+					RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 				});
 			FlushRenderingCommands();
 			
@@ -96,7 +95,7 @@ void SuspendRenderAssetStreaming()
 
 		if (TimeLimit <= 0 && GStreamingFlushTimeOut > 0)
 		{
-			UE_LOG(LogContentStreaming, Error, TEXT("SuspendRenderAssetStreaming timed out while waiting for asset:"));
+			UE_LOGF(LogContentStreaming, Error, "SuspendRenderAssetStreaming timed out while waiting for asset:");
 			for (int32 LockedIndex = 0; LockedIndex < LockedAssets.Num(); ++LockedIndex)
 			{
 				UStreamableRenderAsset* CurrentAsset = LockedAssets[LockedIndex];
@@ -104,11 +103,11 @@ void SuspendRenderAssetStreaming()
 				{
 					if (!IsValid(CurrentAsset) || CurrentAsset->HasAnyFlags(RF_BeginDestroyed|RF_FinishDestroyed))
 					{
-						UE_LOG(LogContentStreaming, Error, TEXT("	%s"), *CurrentAsset->GetFullName());
+						UE_LOGF(LogContentStreaming, Error, "	%ls", *CurrentAsset->GetFullName());
 					}
 					else
 					{
-						UE_LOG(LogContentStreaming, Error, TEXT("	%s (PendingKill)"), *CurrentAsset->GetFullName());
+						UE_LOGF(LogContentStreaming, Error, "	%ls (PendingKill)", *CurrentAsset->GetFullName());
 					}
 				}
 			}
@@ -120,9 +119,9 @@ void SuspendRenderAssetStreaming()
 		{
 			// Ensure any pending render command executes.
 			ENQUEUE_RENDER_COMMAND(FlushCommand)(
-				[](FRHICommandList& RHICmdList)
+				[](FRHICommandListImmediate& RHICmdList)
 				{
-					GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+					RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 				});
 			FlushRenderingCommands();
 		}
@@ -178,7 +177,7 @@ FRenderAssetUpdate::~FRenderAssetUpdate()
 	check(TaskSynchronization.GetValue() == 0 && TaskState == TS_Done);
 }
 
-uint32 FRenderAssetUpdate::Release() const
+FReturnedRefCountValue FRenderAssetUpdate::Release() const
 {
 	uint32 NewValue = (uint32)NumRefs.Decrement();
 	if (NewValue == 0)
@@ -190,10 +189,10 @@ uint32 FRenderAssetUpdate::Release() const
 		else
 		{
 			// Can't delete this object if some other system has some token to decrement.
-			UE_LOG(LogContentStreaming, Error, TEXT("RenderAssetUpdate is leaking (State=%d)"), (int32)TaskState);
+			UE_LOGF(LogContentStreaming, Error, "RenderAssetUpdate is leaking (State=%d)", (int32)TaskState);
 		}
 	}
-	return NewValue;
+	return FReturnedRefCountValue{NewValue};
 }
 
 void FRenderAssetUpdate::Tick(EThreadType InCurrentThread)
@@ -226,17 +225,11 @@ void FRenderAssetUpdate::Tick(EThreadType InCurrentThread)
 			TaskState = TS_Locked;
 
 			ETaskState TickResult;
-			do // Iterate as longs as there is progress
-			{
-				LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(StreamableAsset, ELLMTagSet::Assets);
-				LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(StreamableAsset->GetClass(), ELLMTagSet::AssetClasses);
-				UE_TRACE_METADATA_SCOPE_ASSET(StreamableAsset, StreamableAsset->GetClass());
-
-				// Only test for suspension the first time and in normal progress.
-				// When cancelled, we want the update to complete without interruptions, allowing reference to be freed.
-				TickResult = TickInternal(InCurrentThread, !bWasAlreadyLocked && !bIsCancelled);
-			} 
-			while (TickResult == TS_Locked);
+#if !UE_BUILD_SHIPPING
+			TickResult = IterateInternalTickWithProfiling(InCurrentThread, bWasAlreadyLocked);
+#else
+			TickResult = IterateInternalTick(InCurrentThread, bWasAlreadyLocked);
+#endif
 
 			// We do this to prevent updating the TaskState while in the Lock.
 			if (!bWasAlreadyLocked)
@@ -247,6 +240,40 @@ void FRenderAssetUpdate::Tick(EThreadType InCurrentThread)
 		}
 	}
 }
+
+auto FRenderAssetUpdate::IterateInternalTick(EThreadType InCurrentThread, bool bWasAlreadyLocked) -> ETaskState
+{
+	ETaskState TickResult;
+	do // Iterate as long as there is progress
+	{
+		// Only test for suspension the first time and in normal progress.
+		// When cancelled, we want the update to complete without interruptions, allowing reference to be freed.
+		TickResult = TickInternal(InCurrentThread, !bWasAlreadyLocked && !bIsCancelled);
+	} while (TickResult == TS_Locked);
+
+	return TickResult;
+}
+
+#if !UE_BUILD_SHIPPING
+auto FRenderAssetUpdate::IterateInternalTickWithProfiling(EThreadType InCurrentThread, bool bWasAlreadyLocked) -> ETaskState
+{
+	ETaskState TickResult;
+	if (StreamableAsset) // StreamableAsset can be nullptr because the asset update was abandoned (see r.Streaming.EnableAssetUpdateAbandons)
+	{
+		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(StreamableAsset, ELLMTagSet::Assets);
+		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(StreamableAsset->GetClass(), ELLMTagSet::AssetClasses);
+		UE_TRACE_METADATA_SCOPE_ASSET(StreamableAsset, StreamableAsset->GetClass());
+
+		TickResult = IterateInternalTick(InCurrentThread, bWasAlreadyLocked);
+	}
+	else
+	{
+		TickResult = IterateInternalTick(InCurrentThread, bWasAlreadyLocked);
+	}
+
+	return TickResult;
+}
+#endif
 
 class FRenderAssetUpdateTickGTTask
 {

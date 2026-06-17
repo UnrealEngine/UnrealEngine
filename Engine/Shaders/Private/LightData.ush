@@ -14,8 +14,9 @@
 
 #define MAX_RECT_ATLAS_MIP			32
 
+// Capsule lights are supported by default in mobile deferred shading (including translucency), and are disabled in mobile forward
 #ifndef MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
-#define MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT 0
+#define MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT MOBILE_DEFERRED_SHADING
 #endif
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -59,7 +60,7 @@ FRectLightData UnpackRectLightData(uint In0, uint In1, uint In2)
 
 struct FDirectionalLightData
 {
-	uint   HasDirectionalLight;
+	bool   HasDirectionalLight;
 	uint   DirectionalLightSceneInfoExtraDataPacked;
 	float2 DirectionalLightDistanceFadeMAD;
 	float3 DirectionalLightColor;
@@ -69,7 +70,8 @@ struct FDirectionalLightData
 	float  DirectionalLightSpecularScale;
 	float  DirectionalLightDiffuseScale;
 	uint  LightFunctionAtlasLightIndex;
-	uint  bAffectsTranslucentLighting;
+	bool  bAffectsTranslucentLighting;
+	bool  bHandledByMegaLights;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -341,6 +343,17 @@ bool UnpackCastVolumetricShadow(FLocalLightData In)
 	return UnpackCastVolumetricShadow(In.Internal);
 }
 
+bool UnpackUseTransmission(uint InLightSceneInfoExtraDataPacked)
+{
+	return ((InLightSceneInfoExtraDataPacked >> LIGHT_EXTRA_DATA_BIT_OFFSET_USE_TRANSMISSION) & 0x1) != 0;
+}
+
+bool UnpackUseTransmission(FForwardLightData In)
+{
+	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
+	return UnpackUseTransmission(LightSceneInfoExtraDataPacked);
+}
+
 bool UnpackHasLightFunction(uint InLightSceneInfoExtraDataPacked)
 {
 	return ((InLightSceneInfoExtraDataPacked >> LIGHT_EXTRA_DATA_BIT_OFFSET_HAS_LIGHT_FUNCTION) & 0x1) != 0;
@@ -505,15 +518,15 @@ float UnpackLightDiffuseScale(FLocalLightData In)
 	return UnpackLightDiffuseScale(In.Internal);
 }
 
-float UnpackLigthIESAtlasIndex(FForwardLightData In)
+float UnpackLightIESAtlasIndex(FForwardLightData In)
 {
 	// Offset IESAtlasIndex here in order to preserve INDEX_NONE = -1 after encoding
 	return int(BitFieldExtractU32(asuint(In.LightTangentAndIESDataAndSpecularScale.w), 10, 20)) - 1;
 }
 
-float UnpackLigthIESAtlasIndex(FLocalLightData In)
+float UnpackLightIESAtlasIndex(FLocalLightData In)
 {
-	return UnpackLigthIESAtlasIndex(In.Internal);
+	return UnpackLightIESAtlasIndex(In.Internal);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -526,6 +539,42 @@ FRectTexture ConvertToRectTexture(FDeferredLightData In)
 	Output.AtlasUVScale  = In.RectLightData.AtlasData.AtlasUVScale;
 	Output.AtlasMaxLevel = In.RectLightData.AtlasData.AtlasMaxLevel;
 	return Output;
+}
+
+void MobileOverrideDeferredLightParameters(inout FDeferredLightData Out)
+{
+#if	SHADING_PATH_MOBILE
+	#if RECT_LIGHT_AS_SPOTLIGHT && !MOBILE_DEFERRED_LIGHTING
+		// Render RectLight approximately as SpotLight. This simplification only applied to a forward shading
+		Out.bSpotLight = Out.bSpotLight || Out.bRectLight;
+		Out.bRectLight = false;
+	#endif
+		// Override values for performance on mobile
+	#if !MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
+		Out.SpecularScale = 1.0; // If enabled -> UnpackLightSpecularScale(In);
+		Out.DiffuseScale = 1.0; // If enabled -> UnpackLightDiffuseScale(In);
+		
+		if (!Out.bRectLight)
+		{
+			Out.Tangent = 0;
+			Out.SourceRadius = 0;
+			Out.SourceLength = 0;
+			Out.SoftSourceRadius = 0;
+		}
+	#endif
+#endif
+}
+
+void MobileOverrideDeferredLightParameters(inout FLightShaderParameters Out)
+{
+#if	SHADING_PATH_MOBILE && !MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
+		Out.Tangent = 0;
+		Out.SourceRadius = 0;
+		Out.SourceLength = 0;
+		Out.SoftSourceRadius = 0;
+		Out.SpecularScale = 1.0; // If enabled -> UnpackLightSpecularScale(In);
+		Out.DiffuseScale = 1.0; // If enabled -> UnpackLightDiffuseScale(In);
+#endif
 }
 
 // Helper function for converting FForwardLightData into FDeferredLightData
@@ -561,7 +610,7 @@ FDeferredLightData ConvertToDeferredLight(
 									asuint(In.RectData.x),
 									asuint(In.RectData.y),
 									asuint(In.RectData.z));
-	Out.IESAtlasIndex			= UnpackLigthIESAtlasIndex(In);
+	Out.IESAtlasIndex			= UnpackLightIESAtlasIndex(In);
 	Out.LightFunctionAtlasLightIndex = UnpackLightFunctionAtlasIndex(In);
 
 	Out.bAffectsTranslucentLighting = UnpackAffectsTranslucentLighting(In);
@@ -577,6 +626,9 @@ FDeferredLightData ConvertToDeferredLight(
 	Out.ShadowMapChannelMask		= UnpackShadowMapChannelMask(LightSceneInfoExtraDataPacked);
 	OutPreviewShadowMapChannelMask	= UnpackShadowMapChannelMask(LightSceneInfoExtraDataPacked >> 4);
 	OutLightingChannelMask			= UnpackLightingChannelMask(LightSceneInfoExtraDataPacked);
+
+	MobileOverrideDeferredLightParameters(Out);
+
 	return Out;
 }
 
@@ -605,38 +657,6 @@ FDeferredLightData ConvertToDeferredLight(const FLocalLightData In)
 	half4 OutPreviewShadowMapChannelMask = 0;
 	uint OutLightingChannelMask = LIGHTING_CHANNEL_MASK;
 	return ConvertToDeferredLight(In, 1.0f, OutPreviewShadowMapChannelMask, OutLightingChannelMask);
-}
-
-FDeferredLightData ConvertToDeferredLight_Mobile(const FLocalLightData In)
-{
-#if MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
-	return ConvertToDeferredLight(In);
-#else
-	half4 OutPreviewShadowMapChannelMask = 0;
-	uint OutLightingChannelMask = LIGHTING_CHANNEL_MASK;
-	FDeferredLightData Out = ConvertToDeferredLight(In, 1.0f, OutPreviewShadowMapChannelMask, OutLightingChannelMask);	
-
-	// Override value for performance on mobile
-	Out.SoftSourceRadius= 0;
-	Out.SpecularScale = 1.0f; // If enabled -> UnpackLightSpecularScale(In);
-	Out.DiffuseScale  = 1.0f; // If enabled -> UnpackLightDiffuseScale(In);
-
-#if RECT_LIGHT_AS_SPOTLIGHT
-	// Render RectLight approximately as SpotLight
-	Out.bSpotLight	= Out.bSpotLight || Out.bRectLight;
-	Out.bRectLight	= false;
-#endif
-
-	BRANCH
-	if (!Out.bRectLight)
-	{
-		Out.SourceRadius = 0;
-		Out.SourceLength = 0;
-		Out.Tangent = 0;
-	}
-
-	return Out;
-#endif // MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
 }
 
 FLightShaderParameters ConvertToLightShaderParameters(FDeferredLightData In)
@@ -674,7 +694,7 @@ FLightShaderParameters ConvertFromForward(const FForwardLightData In)
 	Out.SpotAngles				= GetLightSpotAngles(In);
 	Out.SpecularScale			= UnpackLightSpecularScale(In);
 	Out.DiffuseScale			= UnpackLightDiffuseScale(In);
-	Out.IESAtlasIndex			= UnpackLigthIESAtlasIndex(In);
+	Out.IESAtlasIndex			= UnpackLightIESAtlasIndex(In);
 	Out.SourceRadius			= UnpackLightSourceRadius(In);
 	Out.SoftSourceRadius		= UnpackLightSoftSourceRadius(In);
 	Out.SourceLength			= UnpackLightSourceLength(In);
@@ -692,6 +712,8 @@ FLightShaderParameters ConvertFromForward(const FForwardLightData In)
 	Out.RectLightAtlasUVOffset	= RectLightData.AtlasData.AtlasUVOffset;
 	Out.RectLightAtlasUVScale	= RectLightData.AtlasData.AtlasUVScale;
 	Out.RectLightAtlasMaxLevel	= RectLightData.AtlasData.AtlasMaxLevel;
+
+	MobileOverrideDeferredLightParameters(Out);
 
 	return Out;
 }

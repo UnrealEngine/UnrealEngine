@@ -2,6 +2,7 @@
 
 #include "Components/TextWidgetTypes.h"
 #include "Fonts/FontCache.h"
+#include "Framework/Text/SlateAsyncFontLoadingTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TextWidgetTypes)
 
@@ -24,6 +25,7 @@ UTextLayoutWidget::UTextLayoutWidget(const FObjectInitializer& ObjectInitializer
 	Margin = FMargin(0.0f);
 	LineHeightPercentage = 1.0f;
 	ApplyLineHeightToBottomLine = true;
+	FontFacesLoadingPaintPolicy = EFontFacesLoadingPaintPolicy::DoNotPaint;
 }
 
 void UTextLayoutWidget::SetJustification(ETextJustify::Type InJustification)
@@ -86,6 +88,15 @@ void UTextLayoutWidget::SetApplyLineHeightToBottomLine(bool InApplyLineHeightToB
 	{
 		ApplyLineHeightToBottomLine = InApplyLineHeightToBottomLine;
 		OnApplyLineHeightToBottomLineChanged(InApplyLineHeightToBottomLine);
+	}
+}
+
+void UTextLayoutWidget::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
+{
+	if (FontFacesLoadingPaintPolicy != InFontFacesLoadingPaintPolicy)
+	{
+		FontFacesLoadingPaintPolicy = InFontFacesLoadingPaintPolicy;
+		OnFontFacesLoadingPaintPolicyChange(InFontFacesLoadingPaintPolicy);
 	}
 }
 

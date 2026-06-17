@@ -8,7 +8,9 @@
 #include "Serialization/Archive.h"
 #include "Serialization/StructuredArchive.h"
 #include "UObject/NameTypes.h"
-#include "ImageCore.h"
+
+struct FImage;
+struct FImageView;
 
 /**
  * Thumbnail compression interface for packages.  The engine registers a class that can compress and
@@ -51,6 +53,11 @@ public:
 	 * @return true if compression is lossless
 	 */
 	virtual bool IsLosslessCompression() const = 0;
+
+	/**
+	 * Get the mime type of the underlying compressed data
+	 */
+	virtual FStringView GetMimeType() const = 0;
 };
 
 
@@ -187,47 +194,17 @@ public:
 		
 		Not actually a const function, may change the "ImageData" member.
 	*/
-	FImageView GetImage() const
-	{
-		const TArray< uint8 >& Data = FObjectThumbnail::GetUncompressedImageData();
-		if ( Data.Num() == 0 )
-		{
-			return FImageView();
-		}
-
-		return FImageView( (void *)&Data[0],ImageWidth,ImageHeight,ERawImageFormat::BGRA8 );
-	}
+	inline FImageView GetImage() const; // Note, you need to include ObjectThumbnail.inl to use this
 
 	/** Copy Image into Thumbnail uncompressed image data.
 		Existing compressed data, if any, is freed.
 	
 		Thumbnails are always BGRA8-sRGB.  The passed in Image can be other formats and conversion will be done if needed.
 	*/
-	void SetImage(const FImageView & Image)
-	{
-		// Image must be converted to BGRA8 to store in Thumbnail
-		// if Image is already BGRA8-SRGB then this is just a memcpy
-		//	which is what we need anyway to copy the bytes into a new array
-		//	so there is no inefficiency in just always using the FImage copy here
-		FImage ImageBGRA8;
-		Image.CopyTo(ImageBGRA8,ERawImageFormat::BGRA8,EGammaSpace::sRGB);
-		SetImage( MoveTemp(ImageBGRA8) );
-	}
+	inline void SetImage(const FImageView & Image); // Note, you need to include ObjectThumbnail.inl to use this
 	
 	/** Move Image data into Thumbnail (convert to BGRA8-SRGB if necessary) */
-	void SetImage(FImage && Image)
-	{
-		// change format if needed, nop if not
-		// MoveFrom is discardable so it's okay if we just change it in place
-		Image.ChangeFormat(ERawImageFormat::BGRA8,EGammaSpace::sRGB);
-
-		ImageWidth  = Image.SizeX;
-		ImageHeight = Image.SizeY;
-		CompressedImageData.Reset();
-		bIsJPEG = false;
-		ImageData = MoveTemp(Image.RawData); // array move
-		Image.Reset();
-	}
+	inline void SetImage(FImage && Image); // Note, you need to include ObjectThumbnail.inl to use this
 
 	/** Serializers */
 	CORE_API void Serialize(FArchive& Ar);
@@ -238,6 +215,9 @@ public:
 
 	/** Decompress image data. */
 	CORE_API void DecompressImageData();
+
+	/** Empties the uncompressed image data. The next call to GetImage will have to decompress the image again. */
+	CORE_API void EmptyUncompressedImageData();
 
 	/**
 	 * Calculates the memory usage of this FObjectThumbnail.

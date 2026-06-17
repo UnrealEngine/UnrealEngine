@@ -8,10 +8,10 @@
 #include "HAL/Platform.h"
 #include "IPropertyTypeCustomization.h"
 #include "Input/Reply.h"
-#include "Materials/MaterialParameters.h"
 #include "Math/Color.h"
 #include "Misc/Guid.h"
 #include "PropertyEditorModule.h"
+#include "Components/PrimitiveComponent.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
@@ -48,16 +48,6 @@ public:
 	void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 
 private:
-	struct FParameterData
-	{
-	public:
-		TWeakObjectPtr<UPrimitiveComponent> Component;
-		TWeakObjectPtr<UMaterialInterface> Material;
-		FMaterialParameterInfo Info;
-		FGuid ExpressionID;
-		uint8 IndexOffset;
-	};
-
 	// TODO [jonathan.bard] Remove on non-release branch
 	bool bDeferringRefresh = false;
 
@@ -69,8 +59,8 @@ private:
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, uint32> ComponentMaterialCounts;
 	TSet<TSoftObjectPtr<UMaterialInterface>> MaterialsToWatch;
 
-	TMap<uint8, TArray<FParameterData>> VectorParameterData;
-	TMap<uint8, TArray<FParameterData>> ScalarParameterData;
+	TMap<uint8, TArray<FCustomPrimitiveDataParameter>> VectorParameterData;
+	TMap<uint8, TArray<FCustomPrimitiveDataParameter>> ScalarParameterData;
 	TMap<uint8, TSharedPtr<SColorBlock>> ColorBlocks;
 
 	/**

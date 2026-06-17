@@ -150,9 +150,11 @@ namespace uba
 		u32 clientVersion = reader.ReadU32();
 		if (clientVersion != StorageNetworkVersion)
 		{
-			m_logger.Error(TC("Different network versions. Client: %u, Server: %u. Disconnecting"), clientVersion, StorageNetworkVersion);
+			m_logger.Error(TC("Unsupported network version. Client: %u, Server: %u. Disconnecting"), clientVersion, StorageNetworkVersion);
 			return false;
 		}
+		connectionInfo.SetStorageVersion(clientVersion);
+
 		bool isInProcessClient = reader.ReadBool();
 		if (isInProcessClient)
 			m_inProcessClientId = connectionInfo.GetId();
@@ -181,6 +183,9 @@ namespace uba
 		UBA_ASSERT((recvFlags & 2) == 0);(void)recvFlags;
 
 		CasKey casKey = reader.ReadCasKey();
+		StringKey keyHint;
+		if (connectionInfo.GetStorageVersion() >= 5)
+			keyHint = reader.ReadStringKey();
 		StringBuffer<> hint;
 		reader.ReadString(hint);
 
@@ -220,6 +225,8 @@ namespace uba
 			auto& writer2 = file.beginMessage->writer;
 			writer2.WriteByte(2); // Does not want proxy but informs it is proxy
 			writer2.WriteCasKey(casKey);
+			if constexpr (StorageNetworkVersion >= 5)
+				writer2.WriteStringKey(keyHint);
 			writer2.WriteString(hint);
 			writer2.WriteBytes(reader.GetPositionData(), reader.GetLeft());
 

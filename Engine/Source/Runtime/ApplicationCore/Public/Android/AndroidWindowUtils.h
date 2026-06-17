@@ -9,10 +9,6 @@
 #if PLATFORM_ANDROID
 #include "Android/AndroidPlatformMisc.h"
 
-#if USE_ANDROID_JNI
-extern bool AndroidThunkCpp_IsOculusMobileApplication();
-#endif
-
 #endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogAndroidWindowUtils, Log, All)
@@ -62,7 +58,7 @@ namespace AndroidWindowUtils
 		// 0 means to use native size
 		if (RequestedContentScaleFactor == 0.0f && RequestedResX <= 0 && RequestedResY <= 0)
 		{
-			UE_LOG(LogAndroidWindowUtils, Log, TEXT("Setting Width=%d and Height=%d (requested scale = 0 = auto)"), InOutScreenWidth, InOutScreenHeight);
+			UE_LOGF(LogAndroidWindowUtils, Log, "Setting Width=%d and Height=%d (requested scale = 0 = auto)", InOutScreenWidth, InOutScreenHeight);
 		}
 		else
 		{
@@ -119,7 +115,7 @@ namespace AndroidWindowUtils
 			InOutScreenWidth = Sanitized.X;
 			InOutScreenHeight = Sanitized.Y;
 
-			UE_LOG(LogAndroidWindowUtils, Log, TEXT("Setting Width=%d and Height=%d (requested scale = %f)"), InOutScreenWidth, InOutScreenHeight, RequestedContentScaleFactor);
+			UE_LOGF(LogAndroidWindowUtils, Log, "Setting Width=%d and Height=%d (requested scale = %f)", InOutScreenWidth, InOutScreenHeight, RequestedContentScaleFactor);
 		}
 	}
 } // end AndroidWindowUtils

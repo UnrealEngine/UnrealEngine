@@ -32,9 +32,9 @@ namespace EpicGames.Core.Tests
 		[TestCleanup]
 		public void RemoveTempDir()
 		{
-			if (Directory.Exists(JsonObjectTests.s_tempDirectory.FullName))
+			if (Directory.Exists(s_tempDirectory.FullName))
 			{
-				Directory.Delete(JsonObjectTests.s_tempDirectory.FullName, true);
+				Directory.Delete(s_tempDirectory.FullName, true);
 			}
 		}
 
@@ -54,18 +54,16 @@ namespace EpicGames.Core.Tests
 		}
 
 		[TestMethod]
-		[ExpectedException(typeof(JsonException), AllowDerivedTypes = true)]
 		public void ParseInvalidJsonText()
 		{
 			MakeTestJsonTextInvalid();
-			JsonObject.Parse(_testJsonText);
+			Assert.Throws<JsonException>(() => JsonObject.Parse(_testJsonText));
 		}
 
 		[TestMethod]
-		[ExpectedException(typeof(JsonException), AllowDerivedTypes = true)]
 		public void ParseEmptyText()
 		{
-			JsonObject.Parse("");
+			Assert.Throws<JsonException>(() => JsonObject.Parse(""));
 		}
 
 		[TestMethod]
@@ -102,20 +100,18 @@ namespace EpicGames.Core.Tests
 		}
 
 		[TestMethod]
-		[ExpectedException(typeof(JsonException), AllowDerivedTypes = true)]
 		public void ReadInvalidJsonText()
 		{
 			MakeTestJsonTextInvalid();
 			FileReference inputFileReference = CreateTempJsonFile("Invalid.json", _testJsonText);
-			JsonObject.Read(inputFileReference);
+			Assert.Throws<JsonException>(() => JsonObject.Read(inputFileReference));
 		}
 
 		[TestMethod]
-		[ExpectedException(typeof(JsonException), AllowDerivedTypes = true)]
 		public void ReadEmptyJsonText()
 		{
 			FileReference inputFileReference = CreateTempJsonFile("Empty.json", "");
-			JsonObject.Read(inputFileReference);
+			Assert.Throws<JsonException>(() => JsonObject.Read(inputFileReference));
 		}
 
 		[TestMethod]
@@ -162,7 +158,7 @@ namespace EpicGames.Core.Tests
 		{
 			string fieldName = "Invalid";
 			int correctValue = _validJsonDataSource.Hp;
-			Assert.ThrowsException<JsonException>(() => _validTestObject.GetIntegerField(fieldName));
+			Assert.ThrowsExactly<JsonException>(() => _validTestObject.GetIntegerField(fieldName));
 			int outValue;
 			Assert.IsFalse(_validTestObject.TryGetIntegerField(fieldName, out outValue));
 			Assert.AreNotEqual(correctValue, outValue);
@@ -184,7 +180,7 @@ namespace EpicGames.Core.Tests
 		{
 			string fieldName = "Invalid";
 			string correctValue = _validJsonDataSource.Name;
-			Assert.ThrowsException<JsonException>(() => _validTestObject.GetStringField(fieldName));
+			Assert.ThrowsExactly<JsonException>(() => _validTestObject.GetStringField(fieldName));
 			string? outValue;
 			Assert.IsFalse(_validTestObject.TryGetStringField(fieldName, out outValue));
 			Assert.AreNotEqual(correctValue, outValue);
@@ -206,7 +202,7 @@ namespace EpicGames.Core.Tests
 		public void GetObjectInvalidField()
 		{
 			string fieldName = "Invalid";
-			Assert.ThrowsException<JsonException>(() => _validTestObject.GetObjectField(fieldName));
+			Assert.ThrowsExactly<JsonException>(() => _validTestObject.GetObjectField(fieldName));
 			JsonObject? outValue;
 			Assert.IsFalse(_validTestObject.TryGetObjectField(fieldName, out outValue));
 			Assert.IsNull(outValue);
@@ -216,7 +212,7 @@ namespace EpicGames.Core.Tests
 		public void GetObjectArrayValidField()
 		{
 			string fieldName = "Attacks";
-			JsonObject[] correctValue = _validJsonDataSource.Attacks.Select(x => x.ToJsonObject()).ToArray();
+			JsonObject[] correctValue = [.. _validJsonDataSource.Attacks.Select(x => x.ToJsonObject())];
 			JsonObject[] result = _validTestObject.GetObjectArrayField(fieldName);
 			CollectionAssert.AreEqual(correctValue, result);
 			JsonObject[]? outValue;
@@ -228,7 +224,7 @@ namespace EpicGames.Core.Tests
 		public void GetObjectArrayInvalidField()
 		{
 			string fieldName = "Invalid";
-			Assert.ThrowsException<JsonException>(() => _validTestObject.GetObjectArrayField(fieldName));
+			Assert.ThrowsExactly<JsonException>(() => _validTestObject.GetObjectArrayField(fieldName));
 			JsonObject[]? outValue;
 			Assert.IsFalse(_validTestObject.TryGetObjectArrayField(fieldName, out outValue));
 			Assert.IsNull(outValue);
@@ -251,7 +247,7 @@ namespace EpicGames.Core.Tests
 		{
 			string fieldName = "Invalid";
 			string[] correctValue = [.. _validJsonDataSource.Skills];
-			Assert.ThrowsException<JsonException>(() => _validTestObject.GetStringArrayField(fieldName));
+			Assert.ThrowsExactly<JsonException>(() => _validTestObject.GetStringArrayField(fieldName));
 			string[]? outValue;
 			Assert.IsFalse(_validTestObject.TryGetStringArrayField(fieldName, out outValue));
 			Assert.IsNull(outValue);
@@ -273,10 +269,10 @@ namespace EpicGames.Core.Tests
 		{
 			string fieldName = "Invalid";
 			StatusEffect correctValue = _validJsonDataSource.CurrentStatusEffect;
-			Assert.ThrowsException<JsonException>(() => _validTestObject.GetEnumField<StatusEffect>(fieldName));
+			Assert.ThrowsExactly<JsonException>(() => _validTestObject.GetEnumField<StatusEffect>(fieldName));
 			StatusEffect outValue;
 			Assert.IsFalse(_validTestObject.TryGetEnumField<StatusEffect>(fieldName, out outValue));
-			Assert.AreEqual(outValue, default);
+			Assert.AreEqual(default, outValue);
 		}
 
 		[TestMethod]
@@ -315,7 +311,7 @@ namespace EpicGames.Core.Tests
 		public void GetBoolInvalidField()
 		{
 			string fieldName = "Invalid";
-			Assert.ThrowsException<JsonException>(() => _validTestObject.GetBoolField(fieldName));
+			Assert.ThrowsExactly<JsonException>(() => _validTestObject.GetBoolField(fieldName));
 			bool outValue = false;
 			Assert.IsFalse(_validTestObject.TryGetBoolField(fieldName, out outValue));
 			Assert.IsFalse(outValue);
@@ -423,7 +419,7 @@ namespace EpicGames.Core.Tests
 		{
 			string fieldName = "StrongestAttack";
 			Assert.IsTrue(_validTestObject.ContainsField(fieldName));
-			EnemyAttack setValue = new EnemyAttack("Ultima", 300, StatusEffect.None);
+			EnemyAttack setValue = new("Ultima", 300, StatusEffect.None);
 			JsonObject setValueObject = setValue.ToJsonObject();
 			_validTestObject.AddOrSetFieldValue(fieldName, setValue.ToJsonObject());
 			Assert.AreEqual(setValueObject, _validTestObject.GetObjectField(fieldName));
@@ -438,13 +434,13 @@ namespace EpicGames.Core.Tests
 		public void SetObjectArrayField()
 		{
 			string fieldName = "Attacks";
-			EnemyAttack[] attacks = 
-			[ 
-				new EnemyAttack("Attack1", 40, StatusEffect.Sleep), 
+			EnemyAttack[] attacks =
+			[
+				new EnemyAttack("Attack1", 40, StatusEffect.Sleep),
 				new EnemyAttack("Attack2", 100, StatusEffect.Burn)
 			];
 			Assert.IsTrue(_validTestObject.ContainsField(fieldName));
-			JsonObject[] setValue = attacks.Select(x => x.ToJsonObject()).ToArray();
+			JsonObject[] setValue = [.. attacks.Select(x => x.ToJsonObject())];
 			_validTestObject.AddOrSetFieldValue(fieldName, setValue);
 			CollectionAssert.AreEqual(setValue, _validTestObject.GetObjectArrayField(fieldName));
 
@@ -532,16 +528,16 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void Constructor()
 		{
-			JsonObject obj= new JsonObject();
+			JsonObject obj = new();
 			Assert.AreEqual(0, obj.KeyNames.Count());
 		}
 
 		[TestMethod]
 		public void ToJsonString()
 		{
-			string stringToMatch = new string(_testJsonText.ToCharArray());
-			string[] lines = stringToMatch.Split(new[] { Environment.NewLine }, StringSplitOptions.None);
-			StringBuilder jsonStringBuilder = new StringBuilder();
+			string stringToMatch = new(_testJsonText.ToCharArray());
+			string[] lines = stringToMatch.Split([Environment.NewLine], StringSplitOptions.None);
+			StringBuilder jsonStringBuilder = new();
 			foreach (string line in lines)
 			{
 				// Utf8JsonWriter uses 2 spaces for indents, we replace them with tabs here 
@@ -562,15 +558,15 @@ namespace EpicGames.Core.Tests
 			string escapeCharacterFieldName = "Escape";
 			// .NET Json serialization escapes certian characters like +,<,>,~,& for security reasons. We need to make sure those come through 
 			string escapeString = "++MyTest+Test<>`&";
-			StringBuilder builder = new StringBuilder();
+			StringBuilder builder = new();
 			builder.AppendLine("{");
 			builder.AppendLine($"\t\"{escapeCharacterFieldName}\": \"{escapeString}\"");
 			builder.AppendLine("}");
 			string correctString = builder.ToString();
-			JsonObject jsonObject = new JsonObject();
+			JsonObject jsonObject = new();
 			jsonObject.AddOrSetFieldValue(escapeCharacterFieldName, escapeString);
 			string jsonString = jsonObject.ToJsonString();
-			Assert.AreEqual(correctString , jsonString);
+			Assert.AreEqual(correctString, jsonString);
 		}
 		[TestMethod]
 		public void KeyNameCaseSensitivity()
@@ -591,7 +587,7 @@ namespace EpicGames.Core.Tests
 
 		private static Enemy CreateValidJsonDataSource()
 		{
-			Enemy enemy1 = new Enemy();
+			Enemy enemy1 = new();
 			enemy1.Name = "Monster";
 			enemy1.Hp = 100;
 			enemy1.CriticalHitRate = 3.0;
@@ -623,7 +619,7 @@ namespace EpicGames.Core.Tests
 		private static FileReference CreateTempJsonFile(string fileName, string? fileContent)
 		{
 			string inputFile = Path.Join(s_tempDirectory.FullName, fileName);
-			FileReference inputFileReference = new FileReference(inputFile);
+			FileReference inputFileReference = new(inputFile);
 			File.WriteAllText(inputFile, fileContent);
 			return inputFileReference;
 		}
@@ -667,7 +663,7 @@ namespace EpicGames.Core.Tests
 	{
 		public JsonObject ToJsonObject()
 		{
-			JsonObject obj = new JsonObject();
+			JsonObject obj = new();
 			obj.AddOrSetFieldValue("Name", Name);
 			obj.AddOrSetFieldValue("Damage", Damage);
 			obj.AddOrSetFieldValue<StatusEffect>("Effect", Effect);

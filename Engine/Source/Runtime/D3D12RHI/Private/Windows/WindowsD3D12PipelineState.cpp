@@ -199,7 +199,7 @@ void FD3D12PipelineStateCache::RebuildFromDiskCache()
 	FD3D12Adapter* Adapter = GetParentAdapter();
 
 	const uint32 NumGraphicsPSOs = DiskCaches[PSO_CACHE_GRAPHICS].GetNumPSOs();
-	UE_LOG(LogD3D12RHI, Log, TEXT("Reading %u Graphics PSO(s) from the disk cache."), NumGraphicsPSOs);
+	UE_LOGF(LogD3D12RHI, Log, "Reading %u Graphics PSO(s) from the disk cache.", NumGraphicsPSOs);
 	for (uint32 i = 0; i < NumGraphicsPSOs; i++)
 	{
 		FD3D12LowLevelGraphicsPipelineStateDesc* Desc = nullptr;
@@ -274,13 +274,13 @@ void FD3D12PipelineStateCache::RebuildFromDiskCache()
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("PSO Cache read error!"));
+			UE_LOGF(LogD3D12RHI, Warning, "PSO Cache read error!");
 			break;
 		}
 	}
 
 	const uint32 NumComputePSOs = DiskCaches[PSO_CACHE_COMPUTE].GetNumPSOs();
-	UE_LOG(LogD3D12RHI, Log, TEXT("Reading %u Compute PSO(s) from the disk cache."), NumComputePSOs);
+	UE_LOGF(LogD3D12RHI, Log, "Reading %u Compute PSO(s) from the disk cache.", NumComputePSOs);
 	for (uint32 i = 0; i < NumComputePSOs; i++)
 	{
 		FD3D12ComputePipelineStateDesc* Desc = nullptr;
@@ -330,7 +330,7 @@ void FD3D12PipelineStateCache::RebuildFromDiskCache()
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("PSO Cache read error!"));
+			UE_LOGF(LogD3D12RHI, Warning, "PSO Cache read error!");
 			break;
 		}
 	}
@@ -364,7 +364,7 @@ void FD3D12PipelineStateCache::AddToDiskCache(const FD3D12LowLevelGraphicsPipeli
 			for (uint32 i = 0; i < PsoDesc.InputLayout.NumElements; i++)
 			{
 				//Save the Sematic name string
-				uint32 stringLength = (uint32)strnlen_s(PsoDesc.InputLayout.pInputElementDescs[i].SemanticName, IL_MAX_SEMANTIC_NAME);
+				uint32 stringLength = (uint32)FPlatformString::Strnlen(PsoDesc.InputLayout.pInputElementDescs[i].SemanticName, IL_MAX_SEMANTIC_NAME);
 				stringLength++; // include the NULL char
 				DiskCache.AppendData((void*)&stringLength, sizeof(stringLength));
 				DiskCache.AppendData((void*)PsoDesc.InputLayout.pInputElementDescs[i].SemanticName, stringLength);
@@ -483,13 +483,13 @@ void FD3D12PipelineStateCache::Close()
 			LibraryData.AddUninitialized(LibrarySize);
 			check(LibraryData.Num() == LibrarySize);
 
-			UE_LOG(LogD3D12RHI, Log, TEXT("Serializing Pipeline Library to disk (%llu KiB)."), LibrarySize / 1024ll);
+			UE_LOGF(LogD3D12RHI, Log, "Serializing Pipeline Library to disk (%llu KiB).", LibrarySize / 1024ll);
 			VERIFYD3D12RESULT(PipelineLibrary->Serialize(LibraryData.GetData(), LibrarySize));
 
 			// Write the Library to disk (overwrite existing data).
 			DiskBinaryCache.Reset(FDiskCacheInterface::RESET_TO_FIRST_OBJECT);
 			const bool bSuccess = DiskBinaryCache.AppendData(LibraryData.GetData(), LibrarySize);
-			UE_CLOG(!bSuccess, LogD3D12RHI, Warning, TEXT("Failed to write Pipeline Library to disk."));
+			UE_CLOGF(!bSuccess, LogD3D12RHI, Warning, "Failed to write Pipeline Library to disk.");
 		}
 	}
 
@@ -505,10 +505,10 @@ void FD3D12PipelineStateCache::Init(FString& GraphicsCacheFileName, FString& Com
 	FRWScopeLock Lock(DiskCachesCS, SLT_Write);
 
 	const bool bEnableGeneralPipelineStateDiskCaches = CVarPipelineStateDiskCache.GetValueOnAnyThread() != 0;
-	UE_CLOG(!bEnableGeneralPipelineStateDiskCaches, LogD3D12RHI, Display, TEXT("Not using pipeline state disk cache per r.D3D12.PSO.DiskCache=0"));
+	UE_CLOGF(!bEnableGeneralPipelineStateDiskCaches, LogD3D12RHI, Display, "Not using pipeline state disk cache per r.D3D12.PSO.DiskCache=0");
 	
 	const bool bEnableDriverOptimizedPipelineStateDiskCaches = CVarDriverOptimizedPipelineStateDiskCache.GetValueOnAnyThread() != 0;
-	UE_CLOG(!bEnableDriverOptimizedPipelineStateDiskCaches, LogD3D12RHI, Display, TEXT("Not using driver-optimized pipeline state disk cache per r.D3D12.PSO.DriverOptimizedDiskCache=0"));
+	UE_CLOGF(!bEnableDriverOptimizedPipelineStateDiskCaches, LogD3D12RHI, Display, "Not using driver-optimized pipeline state disk cache per r.D3D12.PSO.DriverOptimizedDiskCache=0");
 	bUseAPILibaries = bEnableDriverOptimizedPipelineStateDiskCaches;
 
 	DiskCaches[PSO_CACHE_GRAPHICS].Init(GraphicsCacheFileName, bEnableGeneralPipelineStateDiskCaches);
@@ -530,11 +530,11 @@ void FD3D12PipelineStateCache::Init(FString& GraphicsCacheFileName, FString& Com
 
 			if (pLibraryBlob)
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("Creating Pipeline Library from existing disk cache (%llu KiB)."), LibrarySize / 1024ll);
+				UE_LOGF(LogD3D12RHI, Log, "Creating Pipeline Library from existing disk cache (%llu KiB).", LibrarySize / 1024ll);
 			}
 			else
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("Creating new Pipeline Library."));
+				UE_LOGF(LogD3D12RHI, Log, "Creating new Pipeline Library.");
 			}
 
 			const HRESULT HResult = pDevice1->CreatePipelineLibrary(pLibraryBlob, LibrarySize, IID_PPV_ARGS(PipelineLibrary.GetInitReference()));
@@ -543,11 +543,11 @@ void FD3D12PipelineStateCache::Init(FString& GraphicsCacheFileName, FString& Com
 			// an old driver or runtime. D3D12_ERROR_ADAPTER_NOT_FOUND if the data came from different hardware.
 			if (DXGI_ERROR_UNSUPPORTED == HResult)
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("The driver doesn't support Pipeline Libraries."));
+				UE_LOGF(LogD3D12RHI, Log, "The driver doesn't support Pipeline Libraries.");
 			}
 			else if (FAILED(HResult))
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("Create Pipeline Library failed. Perhaps the Library has stale PSOs for the current HW or driver. Clearing the disk cache and trying again..."));
+				UE_LOGF(LogD3D12RHI, Log, "Create Pipeline Library failed. Perhaps the Library has stale PSOs for the current HW or driver. Clearing the disk cache and trying again...");
 
 				// TODO: In the case of D3D12_ERROR_ADAPTER_NOT_FOUND, we don't really need to clear the cache, we just need to try another one. We should really have a cache per adapter.
 				DiskBinaryCache.ClearAndReinitialize();
@@ -618,7 +618,7 @@ static void DumpShaderAsm(FString& String, const D3D12_SHADER_BYTECODE& Shader)
 			ID3DBlob* blob = nullptr;
 			if (SUCCEEDED(D3DDisasmFunc(Shader.pShaderBytecode, Shader.BytecodeLength, 0, "", &blob)))
 			{
-				String.Appendf(TEXT("%.*hs\n"), blob->GetBufferSize(), static_cast<const char*>(blob->GetBufferPointer()));
+				String.Appendf(TEXT("%.*hs\n"), uint32(blob->GetBufferSize()), static_cast<const char*>(blob->GetBufferPointer()));
 				blob->Release();
 			}
 		}
@@ -710,7 +710,7 @@ static void DumpGraphicsPSO(const FD3D12_GRAPHICS_PIPELINE_STATE_DESC& Desc, con
 		DumpShaderAsm(String, Desc.PS);
 	}
 
-	UE_LOG(LogD3D12RHI, Warning, TEXT("Failed to create graphics PSO with combined hash 0x%s:\n%s"), Name, *String);
+	UE_LOGF(LogD3D12RHI, Warning, "Failed to create graphics PSO with combined hash 0x%ls:\n%ls", Name, *String);
 }
 
 static void DumpComputePSO(const FD3D12_COMPUTE_PIPELINE_STATE_DESC& Desc, const TCHAR* Name)
@@ -726,7 +726,7 @@ static void DumpComputePSO(const FD3D12_COMPUTE_PIPELINE_STATE_DESC& Desc, const
 		DumpShaderAsm(String, Desc.CS);
 	}
 
-	UE_LOG(LogD3D12RHI, Warning, TEXT("Failed to create compute PSO with combined hash 0x%s:\n%s"), Name, *String);
+	UE_LOGF(LogD3D12RHI, Warning, "Failed to create compute PSO with combined hash 0x%ls:\n%ls", Name, *String);
 }
 
 // Thread-safe create graphics/compute pipeline state. Conditionally load/store the PSO using a Pipeline Library.
@@ -759,7 +759,7 @@ static HRESULT CreatePipelineStateFromStream(ID3D12PipelineState*& PSO, ID3D12De
 		hr = Device->CreatePipelineState(Desc, IID_PPV_ARGS(&PSO));
 		if (FAILED(hr))
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("Failed to create pipeline state with combined hash %s, error %x."), Name, hr);
+			UE_LOGF(LogD3D12RHI, Error, "Failed to create pipeline state with combined hash %ls, error %x.", Name, hr);
 		}
 	}
 
@@ -877,7 +877,7 @@ static FORCEINLINE NVAPI_D3D12_PSO_SET_SHADER_EXTENSION_SLOT_DESC GetNVShaderExt
 	// TODO: Temp workaround until RenderDoc fixes SM 5.0 opcode detection (need to ignore register space)
 	ShdExtensionDesc.registerSpace = 0xFFFFFFFF;
 #else
-	ShdExtensionDesc.registerSpace = 0; // TODO: Should use the same special space as AMD to avoid driver pattern matching
+	ShdExtensionDesc.registerSpace = UE_HLSL_SPACE_NV_SHADER_EXTN;
 #endif
 	return ShdExtensionDesc;
 }
@@ -888,6 +888,12 @@ static void CreatePipelineStateWithExtensions(ID3D12PipelineState** PSO, FD3D12A
 {
 	for (const FShaderCodeVendorExtension& Extension : VendorExtensions)
 	{
+		// Optional vendor extensions may be present in the shader on GPUs from a different vendor, in which case we skip vendor specific setup.
+		if (Extension.bIsOptional && Extension.VendorId != GetRHIDeviceVendorId())
+		{
+			continue;
+		}
+
 #if WITH_NVAPI
 		if (Extension.VendorId == EGpuVendorId::Nvidia)
 		{
@@ -932,7 +938,8 @@ static void CreatePipelineStateWithExtensions(ID3D12PipelineState** PSO, FD3D12A
 		}
 	}
 
-	check(false); // Unimplemented extension path
+	// All vendor extensions were optional and skipped (vendor mismatch). Create PSO normally.
+	CreatePipelineStateWrapper(PSO, Adapter, CreationArgs);
 }
 #endif
 

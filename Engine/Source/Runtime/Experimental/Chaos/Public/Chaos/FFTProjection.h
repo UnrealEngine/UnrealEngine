@@ -24,7 +24,7 @@ class FFFTProjection3
   public:
 	  FFFTProjection3(const int32 NumIterations = 1)
 	    : MNumIterations(NumIterations) {}
-	~FFFTProjection3() {}
+	~FFFTProjection3() = default;
 
 	void Apply(const TUniformGrid<FReal, 3>& Grid, TArrayND<FVec3, 3>& Velocity, const TArrayND<bool, 3>& BoundaryConditions, const FReal dt)
 	{

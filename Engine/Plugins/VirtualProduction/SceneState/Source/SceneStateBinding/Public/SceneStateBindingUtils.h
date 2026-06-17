@@ -5,6 +5,8 @@
 #include "PropertyBindingDataView.h"
 #include "Templates/Function.h"
 
+#define UE_API SCENESTATEBINDING_API
+
 class UObject;
 struct FGuid;
 struct FSceneStateBindingCollection;
@@ -21,7 +23,7 @@ namespace UE::SceneState
 	 * @param InOldStructId the struct id to queue copy bindings from
 	 * @param InNewStructId the struct id to queue copy bindings to
 	 */
-	SCENESTATEBINDING_API void HandleStructIdChanged(UObject& InObject, const FGuid& InOldStructId, const FGuid& InNewStructId);
+	UE_API void HandleStructIdChanged(UObject& InObject, const FGuid& InOldStructId, const FGuid& InNewStructId);
 #endif
 
 	struct FPatchBindingParams
@@ -32,7 +34,7 @@ namespace UE::SceneState
 		TFunctionRef<const UStruct*(const FSceneStateBindingDataHandle&)> FindDataStructFunctor;
 	};
 	/** Patches invalidated structs (property bags, user defined structs, etc.) in the given binding collection */
-	SCENESTATEBINDING_API void PatchBindingCollection(const FPatchBindingParams& InParams);
+	UE_API void PatchBindingCollection(const FPatchBindingParams& InParams);
 
 	/** Patches any invalidated structs (property bags, user defined structs, etc.) in the binding descs of the given binding collection */
 	void PatchBindingDescs(const FPatchBindingParams& InParams);
@@ -44,3 +46,5 @@ namespace UE::SceneState
 	void PatchCopyBatches(const FPatchBindingParams& InParams);
 
 } // UE::SceneState
+
+#undef UE_API

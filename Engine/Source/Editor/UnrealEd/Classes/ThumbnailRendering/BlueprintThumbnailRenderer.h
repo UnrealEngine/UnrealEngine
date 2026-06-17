@@ -38,5 +38,5 @@ private:
 	void OnBlueprintUnloaded(UBlueprint* Blueprint);
 
 private:
-	TClassInstanceThumbnailScene<FBlueprintThumbnailScene, 100> ThumbnailScenes;
+	TOptional<FBlueprintThumbnailScene> ThumbnailScene;
 };

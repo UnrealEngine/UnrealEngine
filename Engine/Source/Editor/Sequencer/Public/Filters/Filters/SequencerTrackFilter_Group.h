@@ -22,6 +22,7 @@ public:
 	//~ Begin FSequencerTrackFilter
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
+	virtual void OnPreFilter() override;
 	//~ End FSequencerTrackFilter
 
 	//~ Begin FFilterBase

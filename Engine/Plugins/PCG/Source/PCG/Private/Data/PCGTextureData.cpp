@@ -6,6 +6,7 @@
 #include "PCGTextureReadback.h"
 #include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
+#include "Graph/PCGGraphCache.h"
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
 
@@ -17,7 +18,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGTextureData)
 
-PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoBaseTexture2D, UPCGBaseTextureData)
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoTexture2DSingleBase, UPCGTexture2DSingleBaseData)
 PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoTexture2D, UPCGTextureData)
 
 namespace PCGTextureSamplingHelpers
@@ -121,7 +122,7 @@ namespace PCGTextureSamplingHelpers
 	template<typename ValueType>
 	bool Sample(const FVector2D& InPosition,
 		const FBox2D& InSurface,
-		const UPCGBaseTextureData* InTextureData,
+		const UPCGTexture2DSingleBaseData* InTextureData,
 		int32 Width,
 		int32 Height,
 		ValueType& SampledValue,
@@ -192,7 +193,7 @@ namespace PCGTextureSamplingHelpers
 	}
 }
 
-void UPCGBaseTextureData::PostLoad()
+void UPCGTexture2DSingleBaseData::PostLoad()
 {
 	Super::PostLoad();
 
@@ -204,31 +205,27 @@ void UPCGBaseTextureData::PostLoad()
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
+
+	// If ColorData is already serialized then the readback is complete.
+	if (!ColorData.IsEmpty())
+	{
+		bIsReadbackComplete = true;
+	}
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-EPCGTextureDensityFunction UPCGBaseTextureData::GetDensityFunctionEquivalent() const
+EPCGTextureDensityFunction UPCGTexture2DSingleBaseData::GetDensityFunctionEquivalent() const
 {
 	return bUseDensitySourceChannel ? EPCGTextureDensityFunction::Multiply : EPCGTextureDensityFunction::Ignore;
 }
 
-void UPCGBaseTextureData::SetDensityFunctionEquivalent(EPCGTextureDensityFunction InDensityFunction)
+void UPCGTexture2DSingleBaseData::SetDensityFunctionEquivalent(EPCGTextureDensityFunction InDensityFunction)
 {
 	bUseDensitySourceChannel = (InDensityFunction != EPCGTextureDensityFunction::Ignore);
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-FBox UPCGBaseTextureData::GetBounds() const
-{
-	return Bounds;
-}
-
-FBox UPCGBaseTextureData::GetStrictBounds() const
-{
-	return Bounds;
-}
-
-bool UPCGBaseTextureData::SamplePoint(const FTransform& InTransform, const FBox& InBounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
+bool UPCGTexture2DSingleBaseData::SamplePoint(const FTransform& InTransform, const FBox& InBounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
 {
 	// TODO: add metadata support
 	// TODO: add sampling along the bounds
@@ -243,14 +240,14 @@ bool UPCGBaseTextureData::SamplePoint(const FTransform& InTransform, const FBox&
 		return false;
 	}
 
-	if (bSkipReadbackToCPU)
+	if (ColorData.IsEmpty())
 	{
 		if (!bEmittedNoReadbackDataError)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Texture data was initialized with bSkipReadbackToCPU enabled - point cannot be sampled."));
+			UE_LOGF(LogPCG, Error, "Texture data was not read back to CPU - point cannot be sampled.");
 			bEmittedNoReadbackDataError = true;
 		}
-		
+
 		return false;
 	}
 
@@ -279,22 +276,19 @@ bool UPCGBaseTextureData::SamplePoint(const FTransform& InTransform, const FBox&
 	}
 }
 
-const UPCGPointData* UPCGBaseTextureData::CreatePointData(FPCGContext* Context) const
+const UPCGPointData* UPCGTexture2DSingleBaseData::CreatePointData(FPCGContext* Context) const
 {
 	return CastChecked<UPCGPointData>(CreateBasePointData(Context, UPCGPointData::StaticClass()));
 }
 
-const UPCGPointArrayData* UPCGBaseTextureData::CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const
+const UPCGPointArrayData* UPCGTexture2DSingleBaseData::CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const
 {
 	return CastChecked<UPCGPointArrayData>(CreateBasePointData(Context, UPCGPointArrayData::StaticClass()));
 }
 
-const UPCGBasePointData* UPCGBaseTextureData::CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const
+const UPCGBasePointData* UPCGTexture2DSingleBaseData::CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGBaseTextureData::CreatePointData);
-	// TODO: this is a trivial implementation
-	// A better sampler would allow to sample a fixed number of points in either direction
-	// or based on a given texel size
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTexture2DSingleBaseData::CreatePointData);
 	FBox2D LocalSurfaceBounds(FVector2D(-1.0f, -1.0f), FVector2D(1.0f, 1.0f));
 
 	UPCGBasePointData* Data = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
@@ -303,13 +297,14 @@ const UPCGBasePointData* UPCGBaseTextureData::CreateBasePointData(FPCGContext* C
 	// Early out for invalid data
 	if (!IsValid())
 	{
-		UE_LOG(LogPCG, Error, TEXT("Texture data does not have valid sizes - will return empty data."));
+		UE_LOGF(LogPCG, Error, "Texture data does not have valid sizes - will return empty data.");
 		return Data;
 	}
 
-	if (bSkipReadbackToCPU)
+	if (ColorData.IsEmpty())
 	{
-		UE_LOG(LogPCG, Error, TEXT("Texture data was initialized with bSkipReadbackToCPU enabled - will return empty data."));
+		UE_LOGF(LogPCG, Error, "Texture data was not read back to CPU - will return empty data.");
+
 		return Data;
 	}
 
@@ -323,7 +318,7 @@ const UPCGBasePointData* UPCGBaseTextureData::CreateBasePointData(FPCGContext* C
 
 	if (PointCount <= 0)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Texture data has a texel size larger than its data - will return empty data"));
+		UE_LOGF(LogPCG, Warning, "Texture data has a texel size larger than its data - will return empty data");
 		return Data;
 	}
 
@@ -350,8 +345,8 @@ const UPCGBasePointData* UPCGBaseTextureData::CreateBasePointData(FPCGContext* C
 
 			const int32 WriteIndex = StartWriteIndex + NumWritten;
 
-			// TODO: we should have a 0.5 bias here
-			FVector2D LocalCoordinate((2.0 * X + 0.5) / XCount - 1.0, (2.0 * Y + 0.5) / YCount - 1.0);
+			// Full expression: -1.0 + 2.0 * (X + /*TexelCenter*/0.5) / XCount
+			FVector2D LocalCoordinate((2.0 * X + 1.0) / XCount - 1.0, (2.0 * Y + 1.0) / YCount - 1.0);
 			FLinearColor Color = FLinearColor(EForceInit::ForceInit);
 
 			if (PCGTextureSamplingHelpers::Sample<FLinearColor>(LocalCoordinate, Surface, this, Width, Height, Color, [this](int32 Index) { return ColorData[Index]; }))
@@ -399,26 +394,27 @@ const UPCGBasePointData* UPCGBaseTextureData::CreateBasePointData(FPCGContext* C
 	return Data;
 }
 
-bool UPCGBaseTextureData::IsValid() const
+bool UPCGTexture2DSingleBaseData::IsValid() const
 {
-	return Height > 0 && Width > 0 && (!ColorData.IsEmpty() || bSkipReadbackToCPU);
+	// Valid if dimensions are set AND we either already have CPU data or readback is still pending.
+	return Height > 0 && Width > 0 && (!bIsReadbackComplete || !ColorData.IsEmpty());
 }
 
-bool UPCGBaseTextureData::SamplePointLocal(const FVector2D& LocalPosition, FVector4& OutColor, float& OutDensity) const
+bool UPCGTexture2DSingleBaseData::SamplePointLocal(const FVector2D& LocalPosition, FVector4& OutColor, float& OutDensity) const
 {
 	if (!IsValid())
 	{
 		return false;
 	}
 
-	if (bSkipReadbackToCPU)
+	if (ColorData.IsEmpty())
 	{
 		if (!bEmittedNoReadbackDataError)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Texture data was initialized with bSkipReadbackToCPU enabled - point cannot be sampled."));
+			UE_LOGF(LogPCG, Error, "Texture data was not read back to CPU - point cannot be sampled.");
 			bEmittedNoReadbackDataError = true;
 		}
-		
+
 		return false;
 	}
 
@@ -434,9 +430,9 @@ bool UPCGBaseTextureData::SamplePointLocal(const FVector2D& LocalPosition, FVect
 	return OutDensity > 0.0 || bKeepZeroDensityPoints;
 }
 
-void UPCGBaseTextureData::CopyBaseTextureData(UPCGBaseTextureData* NewTextureData) const
+void UPCGTexture2DSingleBaseData::CopyBaseTextureData(UPCGTexture2DSingleBaseData* NewTextureData) const
 {
-	CopyBaseSurfaceData(NewTextureData);
+	CopyTexture2DBaseData(NewTextureData);
 
 	NewTextureData->bUseDensitySourceChannel = bUseDensitySourceChannel;
 	NewTextureData->ColorChannel = ColorChannel;
@@ -448,13 +444,21 @@ void UPCGBaseTextureData::CopyBaseTextureData(UPCGBaseTextureData* NewTextureDat
 	NewTextureData->bUseTileBounds = bUseTileBounds;
 	NewTextureData->TileBounds = TileBounds;
 	NewTextureData->ColorData = ColorData;
-	NewTextureData->Bounds = Bounds;
 	NewTextureData->Height = Height;
 	NewTextureData->Width = Width;
-	NewTextureData->bSkipReadbackToCPU = bSkipReadbackToCPU;
+	// Reset readback state so the copy can independently trigger readback if ColorData is empty.
+	NewTextureData->bReadbackInitiated = false;
+	// If ColorData was populated on the source (direct-init or already-read-back), the copy has it too.
+	NewTextureData->bIsReadbackComplete = !ColorData.IsEmpty();
 }
 
-void UPCGTextureData::InitializeInternal(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool* bOutInitializeCompleted, bool bCreateCPUDuplicateEditorOnly, bool bInSkipReadbackToCPU)
+bool UPCGTexture2DSingleBaseData::RequestCPUReadback() const
+{
+	// Workaround for data that should be mutable but cannot be mutable because they are UProperties.
+	return const_cast<UPCGTexture2DSingleBaseData*>(this)->RequestCPUReadback();
+}
+
+void UPCGTextureData::InitializeInternal(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool* bOutInitializeCompleted, bool bCreateCPUDuplicateEditorOnly)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTextureData::InitializeInternal);
 
@@ -478,191 +482,104 @@ void UPCGTextureData::InitializeInternal(UTexture* InTexture, uint32 InTextureIn
 		return;
 	}
 
-	if (bReadbackFromGPUInitiated)
-	{
-		SetInitCompleted(false);
-		return;
-	}
-
 	ResourceType = EPCGTextureResourceType::TextureObject;
 	Texture = InTexture;
 	TextureIndex = InTextureIndex;
 	Transform = InTransform;
-	Width = 0;
-	Height = 0;
-	bSkipReadbackToCPU = bInSkipReadbackToCPU;
+	const FTextureRHIRef InitRHI = GetTextureRHI();
+	Format = InitRHI ? InitRHI->GetDesc().Format : PF_Unknown;
+	NumMips = InitRHI ? InitRHI->GetDesc().NumMips : 0;
 
 	Bounds = FBox(EForceInit::ForceInit);
 	Bounds += FVector(-1.0f, -1.0f, 0.0f);
 	Bounds += FVector(1.0f, 1.0f, 0.0f);
 	Bounds = Bounds.TransformBy(Transform);
 
-	if (bInSkipReadbackToCPU)
-	{
-		FTextureRHIRef ResourceRHI = GetTextureRHI();
-		const FIntPoint Extent = ResourceRHI ? ResourceRHI->GetDesc().Extent : FIntPoint::ZeroValue;
-		Width = Extent.X;
-		Height = Extent.Y;
-
-		bSuccessfullyInitialized = true;
-		SetInitCompleted(true);
-		return;
-	}
-
-	// Prioritize initializing from a CPU texture when the provided texture is marked as CPU accessible
-	TOptional<bool> InitializedFromCPUTexture = InitializeFromCPUTexture();
-	if (!InitializedFromCPUTexture.IsSet())
-	{
-		// Wait until we can determine this.
-		SetInitCompleted(false);
-		return;
-	}
-
-	if (*InitializedFromCPUTexture)
-	{
-		bSuccessfullyInitialized = true;
-		SetInitCompleted(true);
-		return;
-	}
+	// Always defer CPU readback. It will be triggered lazily by ConvertInputsIfNeeded when a downstream element needs it.
+	FTextureRHIRef ResourceRHI = GetTextureRHI();
+	const FIntPoint Extent = ResourceRHI ? ResourceRHI->GetDesc().Extent : FIntPoint::ZeroValue;
+	Width = Extent.X;
+	Height = Extent.Y;
 
 #if WITH_EDITOR
-	// Create a duplicate texture if necessary.
-	if (bCreateCPUDuplicateEditorOnly)
+	if (bCreateCPUDuplicateEditorOnly && !PrepareCPUDuplicateTexture())
 	{
-		UTexture2D* Texture2D = Cast<UTexture2D>(Texture);
-		if (!Texture2D)
-		{
-			if (UTexture2DArray* Texture2DArray = Cast<UTexture2DArray>(Texture))
-			{
-				Texture2D = Texture2DArray->SourceTextures.IsValidIndex(TextureIndex) ? Texture2DArray->SourceTextures[TextureIndex] : nullptr;
-			}
-			else
-			{
-				SetInitCompleted(true);
-				return;
-			}
-		}
-
-		TOptional<bool> CanGPUTextureBeCPUAccessed = PCGTextureSamplingHelpers::CanGPUTextureBeCPUAccessed(Texture2D);
-		if (!CanGPUTextureBeCPUAccessed.IsSet())
-		{
-			// Wait until we can ascertain this.
-			SetInitCompleted(false);
-			return;
-		}
-
-		TOptional<bool> IsCPUAccessible = PCGTextureSamplingHelpers::IsTextureCPUAccessible(Texture2D);
-		if (!IsCPUAccessible.IsSet())
-		{
-			// Wait until we can ascertain this.
-			SetInitCompleted(false);
-			return;
-		}
-
-		if (Texture2D && !DuplicateTexture && !*CanGPUTextureBeCPUAccessed && !*IsCPUAccessible)
-		{
-			// Duplicate texture and change access flags (editor only). This duplicate texture will be used by the normal logic below.
-			FObjectDuplicationParameters DuplicationParams(Texture2D, /*Outer=*/this);
-			DuplicationParams.FlagMask = GetFlags() & ~(RF_Standalone | RF_Public);
-			DuplicateTexture = CastChecked<UTexture2D>(StaticDuplicateObjectEx(DuplicationParams));
-		}
-
-		if (DuplicateTexture && !bDuplicateTextureInitialized)
-		{
-			// Wait until texture compilation is complete on the duplicated texture, otherwise we can crash in PreEditChange().
-			if (!DuplicateTexture->IsAsyncCacheComplete())
-			{
-				SetInitCompleted(false);
-				return;
-			}
-
-			DuplicateTexture->PreEditChange(nullptr);
-			DuplicateTexture->MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
-			DuplicateTexture->CompressionSettings = TextureCompressionSettings::TC_VectorDisplacementmap; // Allows the texture to be in a non-compressed format (B8G8R8A8), which is necessary to convince the data to remain CPU-side.
-			DuplicateTexture->SRGB = false;
-			DuplicateTexture->PostEditChange();
-
-			bDuplicateTextureInitialized = true;
-		}
-	}
-#endif
-
-#if WITH_EDITOR
-	// Try reading the texture back from CPU-accessible memory if possible.
-	TOptional<bool> InitGPUTextureFromCPU = InitializeGPUTextureFromCPU();
-	if (!InitGPUTextureFromCPU)
-	{
-		// Not ready.
 		SetInitCompleted(false);
-		return;
-	}
-
-	if (*InitGPUTextureFromCPU)
-	{
-		bSuccessfullyInitialized = true;
-		SetInitCompleted(true);
 		return;
 	}
 #endif
 
-	// Finally try the GPU -> CPU readback path. We don't flag success yet though - this will be done when the readback data arrives.
-	SetInitCompleted(ReadbackFromGPUTexture());
-
-	return;
+	bSuccessfullyInitialized = true;
+	SetInitCompleted(true);
 }
 
-bool UPCGTextureData::Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool bCreateCPUDuplicateEditorOnly, bool bInSkipReadbackToCPU)
+bool UPCGTextureData::Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool bCreateCPUDuplicateEditorOnly)
 {
 	ResourceType = EPCGTextureResourceType::TextureObject;
 
 	bool bInitializeDone = false;
-	InitializeInternal(InTexture, InTextureIndex, InTransform, &bInitializeDone, bCreateCPUDuplicateEditorOnly, bInSkipReadbackToCPU);
+	InitializeInternal(InTexture, InTextureIndex, InTransform, &bInitializeDone, bCreateCPUDuplicateEditorOnly);
 	return bInitializeDone;
 }
 
-void UPCGTextureData::Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, const TFunction<void()>& InPostInitializeCallback, bool bCreateCPUDuplicateEditorOnly)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+bool UPCGTextureData::Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool bCreateCPUDuplicateEditorOnly, bool bInSkipReadbackToCPU)
 {
-	ResourceType = EPCGTextureResourceType::TextureObject;
-
-	bool bInitializeDone = false;
-	InitializeInternal(InTexture, InTextureIndex, InTransform, &bInitializeDone, bCreateCPUDuplicateEditorOnly, bSkipReadbackToCPU);
-
-	if (bInitializeDone)
-	{
-		InPostInitializeCallback();
-	}
-	else
-	{
-		PostInitializeCallback = InPostInitializeCallback;
-	}
+	return Initialize(InTexture, InTextureIndex, InTransform, bCreateCPUDuplicateEditorOnly);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-bool UPCGTextureData::Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform, bool bInSkipReadbackToCPU)
+bool UPCGTextureData::Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform)
 {
 	ResourceType = EPCGTextureResourceType::ExportedTexture;
 	TextureHandle = InTextureHandle;
 	TextureIndex = InTextureIndex;
 	Transform = InTransform;
-	bSkipReadbackToCPU = bInSkipReadbackToCPU;
+	Format = InTextureHandle.IsValid() ? InTextureHandle->GetDesc().Format : PF_Unknown;
 
 	Bounds = FBox(EForceInit::ForceInit);
 	Bounds += FVector(-1.0f, -1.0f, 0.0f);
 	Bounds += FVector(1.0f, 1.0f, 0.0f);
 	Bounds = Bounds.TransformBy(Transform);
 
-	if (bInSkipReadbackToCPU)
-	{
-		const FIntPoint Extent = InTextureHandle.IsValid() ? InTextureHandle->GetDesc().Extent : FIntPoint::ZeroValue;
-		Width = Extent.X;
-		Height = Extent.Y;
-		bSuccessfullyInitialized = true;
-	}
-	else
-	{
-		ReadbackFromGPUTexture();
-	}
+	// Always defer CPU readback. It will be triggered lazily when needed.
+	const FIntPoint Extent = InTextureHandle.IsValid() ? InTextureHandle->GetDesc().Extent : FIntPoint::ZeroValue;
+	Width = Extent.X;
+	Height = Extent.Y;
+	bSuccessfullyInitialized = true;
 
 	return bSuccessfullyInitialized;
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+bool UPCGTextureData::Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform, bool bInSkipReadbackToCPU)
+{
+	return Initialize(MoveTemp(InTextureHandle), InTextureIndex, InTransform);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void UPCGTexture2DSingleBaseData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(ColorData.GetAllocatedSize());
+}
+
+void UPCGTextureData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+#if WITH_EDITORONLY_DATA
+	if (FPCGGraphCache::IsGatheringCacheSize() && 
+		FPCGGraphCache::CacheSizeDetailLevel() == 0 &&
+		::IsValid(DuplicateTexture) && 
+		DuplicateTexture->Source.IsValid() && 
+		DuplicateTexture->Source.GetNumMips() > 0)
+	{
+		DuplicateTexture->Source.LockMipReadOnly(0);
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(DuplicateTexture->Source.CalcMipSize(0));
+		DuplicateTexture->Source.UnlockMip(0);
+	}
+#endif
 }
 
 void UPCGTextureData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
@@ -694,12 +611,11 @@ UPCGSpatialData* UPCGTextureData::CopyInternal(FPCGContext* Context) const
 
 	NewTextureData->ResourceType = ResourceType;
 	NewTextureData->Texture = Texture;
-	NewTextureData->TextureHandle = TextureHandle;
 
 	return NewTextureData;
 }
 
-TOptional<bool> UPCGTextureData::InitializeFromCPUTexture()
+TOptional<bool> UPCGTextureData::TryReadbackFromCPUTexture()
 {
 	if (!Texture.IsValid())
 	{
@@ -820,7 +736,7 @@ TOptional<bool> UPCGTextureData::InitializeFromCPUTexture()
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("PCGTextureReadback has an invalid format (%d) for CPU texture '%s'."), CPUTextureRef->Format, *Texture2D->GetFName().ToString());
+		UE_LOGF(LogPCG, Error, "PCGTextureReadback has an invalid format (%d) for CPU texture '%ls'.", CPUTextureRef->Format, *Texture2D->GetFName().ToString());
 
 		Width = 0;
 		Height = 0;
@@ -832,13 +748,13 @@ TOptional<bool> UPCGTextureData::InitializeFromCPUTexture()
 	return true;
 }
 
-bool UPCGTextureData::ReadbackFromGPUTexture()
+bool UPCGTextureData::DispatchReadbackFromGPU()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTextureData::ReadbackFromGPUTexture);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTextureData::DispatchReadbackFromGPU);
 
-	if (bReadbackFromGPUInitiated)
+	if (bReadbackInitiated)
 	{
-		return false;
+		return bIsReadbackComplete;
 	}
 
 	if (ResourceType == EPCGTextureResourceType::TextureObject)
@@ -850,12 +766,17 @@ bool UPCGTextureData::ReadbackFromGPUTexture()
 
 		if (!bUpdatedReadbackTextureResource)
 		{
-			Texture->UpdateResource();
+			// Only initialize the GPU resource if one does not already exist. Calling UpdateResource() on a texture with an existing GPU resource recreates
+			// it from platform data, destroying any GPU-rendered content that has not been downloaded back to CPU.
+			if (!Texture->GetResource())
+			{
+				Texture->UpdateResource();
+			}
 
 			bUpdatedReadbackTextureResource = true;
 		}
 
-		if (Texture->HasPendingInitOrStreaming(/*bWaitForLODTransition=*/true))
+		if (Texture->HasPendingInitOrStreaming())
 		{
 			return false;
 		}
@@ -865,7 +786,6 @@ bool UPCGTextureData::ReadbackFromGPUTexture()
 	{
 		FPCGTextureReadbackDispatchParams Params;
 		Params.SourceTexture = TextureRHI;
-
 		// We should always use a point filter sampler since we are trying to get a 1 to 1 copy of the texture. We will do our own filtering later.
 		Params.SourceSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		Params.SourceTextureIndex = TextureIndex;
@@ -881,7 +801,7 @@ bool UPCGTextureData::ReadbackFromGPUTexture()
 
 		FPCGTextureReadbackInterface::Dispatch(Params, [ThisWeakPtr, TextureSize, ResourceName](void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTextureData::Initialize::DispatchCallback);
+			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTextureData::DispatchReadbackFromGPU::DispatchCallback);
 
 			UPCGTextureData* This = ThisWeakPtr.IsValid() ? ThisWeakPtr.Get() : nullptr;
 			if (!This)
@@ -896,11 +816,12 @@ bool UPCGTextureData::ReadbackFromGPUTexture()
 
 			if (ReadbackPaddingWidth < 0 || ReadbackPaddingHeight < 0)
 			{
-				UE_LOG(LogPCG, Error,
-					TEXT("PCGTextureData readback has smaller dimensions than the source texture '%s'. Expected greater than or equal to (%d, %d), received (%d, %d)."),
+				UE_LOGF(LogPCG, Error,
+					"PCGTextureData readback has smaller dimensions than the source texture '%ls'. Expected greater than or equal to (%d, %d), received (%d, %d).",
 					*ResourceName,
 					TextureSize.X, TextureSize.Y,
 					ReadbackWidth, ReadbackHeight);
+				This->bIsReadbackComplete = true;
 				return;
 			}
 
@@ -917,38 +838,33 @@ bool UPCGTextureData::ReadbackFromGPUTexture()
 					for (int32 TexelX = 0; TexelX < TextureSize.X; ++TexelX)
 					{
 						const int32 ReadbackTexelIndex = TexelY * ReadbackWidth + TexelX;
-
 						This->ColorData[ActualTexelIndex++] = FormattedImageData[ReadbackTexelIndex].ReinterpretAsLinear();
 					}
 				}
 			}
 			else
 			{
-				UE_LOG(LogPCG, Error, TEXT("PCGTextureData unable to get readback results from '%s'."), *ResourceName);
+				UE_LOGF(LogPCG, Error, "PCGTextureData unable to get readback results from '%ls'.", *ResourceName);
 			}
 
-			This->bSuccessfullyInitialized = true;
-
-			// Deprecated in 5.5, should be removed when the deprecated Initialize() function is removed.
-			if (This->PostInitializeCallback)
-			{
-				This->PostInitializeCallback();
-			}
+			This->bIsReadbackComplete = true;
 		});
 
-		bReadbackFromGPUInitiated = true;
+		bReadbackInitiated = true;
 	}
 	else
 	{
 		if (Texture.IsValid())
 		{
-			UE_LOG(LogPCG, Error, TEXT("PCGTextureData failed to acquire texture resource for '%s'."), *Texture->GetFName().ToString());
+			UE_LOGF(LogPCG, Error, "PCGTextureData failed to acquire texture resource for '%ls'.", *Texture->GetFName().ToString());
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("PCGTextureData failed to acquire texture resource."));
+			UE_LOGF(LogPCG, Error, "PCGTextureData failed to acquire texture resource.");
 		}
 
+		// Mark as complete (failed) so we don't retry forever.
+		bIsReadbackComplete = true;
 		return true;
 	}
 
@@ -956,10 +872,55 @@ bool UPCGTextureData::ReadbackFromGPUTexture()
 	return false;
 }
 
-#if WITH_EDITOR
-TOptional<bool> UPCGTextureData::InitializeGPUTextureFromCPU()
+bool UPCGTextureData::RequestCPUReadback()
 {
-	// There's a bit of a mix of texture types in this class currently, due to some functionality for readback being 2D-only.
+	check(IsInGameThread());
+
+	if (IsReadbackComplete())
+	{
+		return true;
+	}
+
+	// Try CPU texture path first (synchronous, cheap).
+	if (ResourceType == EPCGTextureResourceType::TextureObject)
+	{
+		TOptional<bool> ReadbackFromCPU = TryReadbackFromCPUTexture();
+		if (!ReadbackFromCPU.IsSet())
+		{
+			// Still waiting on async texture compilation.
+			return false;
+		}
+
+		if (*ReadbackFromCPU)
+		{
+			bIsReadbackComplete = true;
+			return true;
+		}
+	}
+
+#if WITH_EDITOR
+	// Try the BulkData path, which reads exact full-resolution pixels from the texture's (or its duplicate's) uncompressed bulk data, avoiding GPU compression/streaming clamping.
+	TOptional<bool> ReadbackFromBulkData = TryReadbackFromTextureBulkData();
+	if (!ReadbackFromBulkData.IsSet())
+	{
+		// Still waiting on async texture compilation.
+		return false;
+	}
+
+	if (*ReadbackFromBulkData)
+	{
+		bIsReadbackComplete = true;
+		return true;
+	}
+#endif
+
+	// Fall back to async GPU readback.
+	return DispatchReadbackFromGPU();
+}
+
+#if WITH_EDITOR
+TOptional<bool> UPCGTextureData::TryReadbackFromTextureBulkData()
+{
 	UTexture2D* TextureAs2D = Cast<UTexture2D>(Texture.Get());
 	if (!TextureAs2D)
 	{
@@ -971,7 +932,7 @@ TOptional<bool> UPCGTextureData::InitializeGPUTextureFromCPU()
 
 	UTexture2D* TextureForReadback = nullptr;
 	TOptional<bool> bCanGPUTextureBeCPUAccessed = PCGTextureSamplingHelpers::CanGPUTextureBeCPUAccessed(TextureAs2D);
-	if (!bCanGPUTextureBeCPUAccessed)
+	if (!bCanGPUTextureBeCPUAccessed.IsSet())
 	{
 		return {};
 	}
@@ -983,7 +944,7 @@ TOptional<bool> UPCGTextureData::InitializeGPUTextureFromCPU()
 	else
 	{
 		TOptional<bool> bCanGPUTextureBeCPUAccessedDupe = PCGTextureSamplingHelpers::CanGPUTextureBeCPUAccessed(DuplicateTexture);
-		if (!bCanGPUTextureBeCPUAccessedDupe)
+		if (!bCanGPUTextureBeCPUAccessedDupe.IsSet())
 		{
 			return {};
 		}
@@ -999,17 +960,15 @@ TOptional<bool> UPCGTextureData::InitializeGPUTextureFromCPU()
 		return false;
 	}
 
-#if WITH_EDITOR
 	if (!TextureForReadback->IsAsyncCacheComplete())
 	{
 		return {};
 	}
-#endif
 
-	FTexturePlatformData* PlatformData = TextureForReadback ? TextureForReadback->GetPlatformData() : nullptr;
+	FTexturePlatformData* PlatformData = TextureForReadback->GetPlatformData();
 	if (!PlatformData)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("GetPlatformData failed"));
+		UE_LOGF(LogPCG, Warning, "GetPlatformData failed");
 		return false;
 	}
 
@@ -1032,11 +991,71 @@ TOptional<bool> UPCGTextureData::InitializeGPUTextureFromCPU()
 
 		PlatformData->Mips[0].BulkData.Unlock();
 	}
-	else
+	else if (Texture.IsValid())
 	{
-		UE_LOG(LogPCG, Error, TEXT("PCGTextureData unable to get bulk data from '%s'."), *Texture->GetFName().ToString());
+		UE_LOGF(LogPCG, Error, "PCGTextureData unable to get bulk data from '%ls'.", *Texture->GetFName().ToString());
 	}
 
 	return bBulkDataAccessed;
+}
+
+bool UPCGTextureData::PrepareCPUDuplicateTexture()
+{
+	// Force-CPU-sampling path: create a duplicate texture with settings that keep it CPU-accessible at full resolution.
+	// Needed for textures that would otherwise be compressed/resolution-clamped by the streaming system on GPU readback.
+	UTexture2D* Texture2D = Cast<UTexture2D>(Texture);
+	if (!Texture2D)
+	{
+		if (UTexture2DArray* Texture2DArray = Cast<UTexture2DArray>(Texture))
+		{
+			Texture2D = Texture2DArray->SourceTextures.IsValidIndex(TextureIndex) ? Texture2DArray->SourceTextures[TextureIndex] : nullptr;
+		}
+	}
+
+	if (!Texture2D)
+	{
+		return true;
+	}
+
+	TOptional<bool> CanGPUTextureBeCPUAccessed = PCGTextureSamplingHelpers::CanGPUTextureBeCPUAccessed(Texture2D);
+	if (!CanGPUTextureBeCPUAccessed.IsSet())
+	{
+		// Wait until we can ascertain this.
+		return false;
+	}
+
+	TOptional<bool> IsCPUAccessible = PCGTextureSamplingHelpers::IsTextureCPUAccessible(Texture2D);
+	if (!IsCPUAccessible.IsSet())
+	{
+		// Wait until we can ascertain this.
+		return false;
+	}
+
+	if (!DuplicateTexture && !*CanGPUTextureBeCPUAccessed && !*IsCPUAccessible)
+	{
+		// Duplicate the texture and change access flags (editor only). RequestCPUReadback will read from the duplicate's BulkData.
+		FObjectDuplicationParameters DuplicationParams(Texture2D, /*Outer=*/this);
+		DuplicationParams.FlagMask = GetFlags() & ~(RF_Standalone | RF_Public);
+		DuplicateTexture = CastChecked<UTexture2D>(StaticDuplicateObjectEx(DuplicationParams));
+	}
+
+	if (DuplicateTexture && !bDuplicateTextureInitialized)
+	{
+		// Wait until texture compilation is complete on the duplicated texture, otherwise we can crash in PreEditChange().
+		if (!DuplicateTexture->IsAsyncCacheComplete())
+		{
+			return false;
+		}
+
+		DuplicateTexture->PreEditChange(nullptr);
+		DuplicateTexture->MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
+		DuplicateTexture->CompressionSettings = TextureCompressionSettings::TC_VectorDisplacementmap; // Non-compressed format (B8G8R8A8) needed to keep the texture CPU-accessible.
+		DuplicateTexture->SRGB = false;
+		DuplicateTexture->PostEditChange();
+
+		bDuplicateTextureInitialized = true;
+	}
+
+	return true;
 }
 #endif

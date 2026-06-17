@@ -162,6 +162,9 @@ struct FDataDrivenPlatformInfo
 	// the compression format that this platform wants; overrides game unless bForceUseProjectCompressionFormat
 	FString HardwareCompressionFormat;
 
+	/** The ICU data directory name this platform ships (e.g. "icudt64l", "icudt78l"). Empty if unset. */
+	FString ICUDataVersion;
+
 	/** Platform name to be used for cooking (note: DOES NOT include the configuration name, eg "Server", "Client", only the platform name) */
 	FName OverrideCookPlatformName;
 
@@ -252,7 +255,7 @@ public:
 		default:
 			break;
 		}
-		static const FString EmptyString = TEXT("");
+		static const FString EmptyString;
 		return EmptyString;
 	}
 
@@ -299,17 +302,6 @@ struct FDataDrivenPlatformInfoRegistry
 	 */
 	static CORE_API const TArray<FName> GetSortedPlatformNames(EPlatformInfoType PlatformType);
 	static CORE_API const TArray<const FDataDrivenPlatformInfo*>& GetSortedPlatformInfos(EPlatformInfoType PlatformType);
-
-	UE_DEPRECATED(5.1, "Use GetSoprtedPlatformNames that takes a PlatformType parameter")
-	static const TArray<FName> GetSortedPlatformNames()
-	{
-		return GetSortedPlatformNames(EPlatformInfoType::AllPlatformInfos);
-	}
-	UE_DEPRECATED(5.1, "Use GetSortedPlatformInfos that takes a PlatformType parameter")
-	static const TArray<const FDataDrivenPlatformInfo*>& GetSortedPlatformInfos()
-	{
-		return GetSortedPlatformInfos(EPlatformInfoType::AllPlatformInfos);
-	}
 
 	/**
 	 * Gets a list of all known confidential platforms (note these are just the platforms you have access to, so, for example PS4 won't be

@@ -1079,8 +1079,9 @@ FRigVMRenameVariableAction::FRigVMRenameVariableAction()
 {
 }
 
-FRigVMRenameVariableAction::FRigVMRenameVariableAction(URigVMController* InController, const FName& InOldVariableName, const FName& InNewVariableName)
+FRigVMRenameVariableAction::FRigVMRenameVariableAction(URigVMController* InController, const FGuid& InVariableGuid, const FName& InOldVariableName, const FName& InNewVariableName)
 : FRigVMBaseAction(InController)
+, VariableGuid(InVariableGuid)
 , OldVariableName(InOldVariableName.ToString())
 , NewVariableName(InNewVariableName.ToString())
 {
@@ -1092,7 +1093,7 @@ bool FRigVMRenameVariableAction::Undo()
 	{
 		return false;
 	}
-	return GetController()->OnExternalVariableRenamed(*NewVariableName, *OldVariableName, false);
+	return GetController()->OnExternalVariableRenamed(VariableGuid, *OldVariableName, false);
 }
 
 bool FRigVMRenameVariableAction::Redo()
@@ -1101,7 +1102,7 @@ bool FRigVMRenameVariableAction::Redo()
 	{
 		return false;
 	}
-	if(!GetController()->OnExternalVariableRenamed(*OldVariableName, *NewVariableName, false))
+	if(!GetController()->OnExternalVariableRenamed(VariableGuid, *NewVariableName, false))
 	{
 		return false;
 	}
@@ -1668,14 +1669,42 @@ bool FRigVMChangePinTypeAction::Undo()
 		return false;
 	}
 
-	if(const URigVMGraph* Graph = GetController()->GetGraph())
+	URigVMController* Controller = GetController();
+	if(Controller == nullptr)
 	{
-		if(URigVMPin* Pin = Graph->FindPin(PinPath))
+		return false;
+	}
+
+	const URigVMGraph* Graph = Controller->GetGraph();
+	if(Graph == nullptr)
+	{
+		return false;
+	}
+
+	URigVMPin* Pin = Graph->FindPin(PinPath);
+	if(Pin == nullptr)
+	{
+		return false;
+	}
+
+	if(!Controller->ChangePinType(Pin, OldTypeIndex, false, bSetupOrphanPins, bBreakLinks, bRemoveSubPins))
+	{
+		return false;
+	}
+
+	// If the pin belongs to a function definition's exposed interface, mirror the
+	// cross-graph propagation that ChangeExposedPinType_Internal does on the forward edit
+	// (interface entry/return repopulate + function reference refresh). That side effect is
+	// not on the action stack on its own, so without this call the function reference and
+	// interface pin layouts would remain at the new type after undo.
+	if(URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Pin->GetNode()))
+	{
+		if(CollapseNode->IsGraphFunctionDefinition())
 		{
-			return GetController()->ChangePinType(Pin, OldTypeIndex, false, bSetupOrphanPins, bBreakLinks, bRemoveSubPins);
+			Controller->PropagateExposedPinTypeChangeToReferencesAndInterface(CollapseNode, bSetupOrphanPins);
 		}
 	}
-	return false;
+	return true;
 }
 
 bool FRigVMChangePinTypeAction::Redo()
@@ -1684,24 +1713,39 @@ bool FRigVMChangePinTypeAction::Redo()
 	{
 		return false;
 	}
-	if(const URigVMGraph* Graph = GetController()->GetGraph())
-	{
-		if(URigVMPin* Pin = Graph->FindPin(PinPath))
-		{
-			if(!GetController()->ChangePinType(Pin, NewTypeIndex, false, bSetupOrphanPins, bBreakLinks, bRemoveSubPins))
-			{
-				return false;
-			}
-		}
-		else
-		{
-			return false;
-		}
-	}
-	else
+
+	URigVMController* Controller = GetController();
+	if(Controller == nullptr)
 	{
 		return false;
 	}
+
+	const URigVMGraph* Graph = Controller->GetGraph();
+	if(Graph == nullptr)
+	{
+		return false;
+	}
+
+	URigVMPin* Pin = Graph->FindPin(PinPath);
+	if(Pin == nullptr)
+	{
+		return false;
+	}
+
+	if(!Controller->ChangePinType(Pin, NewTypeIndex, false, bSetupOrphanPins, bBreakLinks, bRemoveSubPins))
+	{
+		return false;
+	}
+
+	// See FRigVMChangePinTypeAction::Undo for rationale.
+	if(URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Pin->GetNode()))
+	{
+		if(CollapseNode->IsGraphFunctionDefinition())
+		{
+			Controller->PropagateExposedPinTypeChangeToReferencesAndInterface(CollapseNode, bSetupOrphanPins);
+		}
+	}
+
 	return FRigVMBaseAction::Redo();
 }
 
@@ -2034,56 +2078,42 @@ bool FRigVMSetPinIndexAction::Redo()
 	return FRigVMBaseAction::Redo();
 }
 
-FRigVMSetRemappedVariableAction::FRigVMSetRemappedVariableAction()
+FRigVMMarkExposedPinAsInputVariableAction::FRigVMMarkExposedPinAsInputVariableAction()
 : FRigVMBaseAction(nullptr)
-, InnerVariableName(NAME_None)
-, OldOuterVariableName(NAME_None)
-, NewOuterVariableName(NAME_None)
+, PinPath()
+, OldState(false)
+, NewState(false)
 {
 }
 
-FRigVMSetRemappedVariableAction::FRigVMSetRemappedVariableAction(
-	URigVMController* InController,
-	URigVMFunctionReferenceNode* InFunctionRefNode,
-	const FName& InInnerVariableName,
-	const FName& InOldOuterVariableName,
-	const FName& InNewOuterVariableName)
+FRigVMMarkExposedPinAsInputVariableAction::FRigVMMarkExposedPinAsInputVariableAction(URigVMController* InController, URigVMPin* InPin, bool bNewDefinedAsExternalVariableState)
 : FRigVMBaseAction(InController)
-, NodePath()
-, InnerVariableName(InInnerVariableName)
-, OldOuterVariableName(InOldOuterVariableName)
-, NewOuterVariableName(InNewOuterVariableName)
+, PinPath(InPin->GetName())
+, OldState(InPin->IsDefinedAsInputVariable())
+, NewState(bNewDefinedAsExternalVariableState)
 {
-	if(InFunctionRefNode)
-	{
-		NodePath = InFunctionRefNode->GetName();
-	}
 }
 
-bool FRigVMSetRemappedVariableAction::Undo()
+bool FRigVMMarkExposedPinAsInputVariableAction::Undo()
 {
 	if (!FRigVMBaseAction::Undo())
 	{
 		return false;
 	}
-	if (URigVMFunctionReferenceNode* Node = Cast<URigVMFunctionReferenceNode>(GetController()->GetGraph()->FindNode(NodePath)))
-	{
-		return GetController()->SetRemappedVariable(Node, InnerVariableName, OldOuterVariableName, false);
-	}
-	return false;
+	return GetController()->MarkExposedPinAsInputVariable(*PinPath, OldState, false);
 }
 
-bool FRigVMSetRemappedVariableAction::Redo()
+bool FRigVMMarkExposedPinAsInputVariableAction::Redo()
 {
 	if(!CanUndoRedo())
 	{
 		return false;
 	}
-	if (URigVMFunctionReferenceNode* Node = Cast<URigVMFunctionReferenceNode>(GetController()->GetGraph()->FindNode(NodePath)))
+	if (!GetController()->MarkExposedPinAsInputVariable(*PinPath, NewState, false))
 	{
-		return GetController()->SetRemappedVariable(Node, InnerVariableName, NewOuterVariableName, false);
+		return false;
 	}
-	return false;
+	return FRigVMBaseAction::Redo();
 }
 
 FRigVMAddLocalVariableAction::FRigVMAddLocalVariableAction()
@@ -2267,6 +2297,48 @@ bool FRigVMChangeLocalVariableDefaultValueAction::Redo()
 	if (!GetController()->SetLocalVariableDefaultValue(LocalVariable.Name, DefaultValue, false))
 	{
 		return false;		
+	}
+	return FRigVMBaseAction::Redo();
+}
+
+FRigVMSetLocalVariableIndexAction::FRigVMSetLocalVariableIndexAction()
+: FRigVMBaseAction(nullptr)
+, VariableGuid()
+, OldIndex(INDEX_NONE)
+, NewIndex(INDEX_NONE)
+{
+}
+
+FRigVMSetLocalVariableIndexAction::FRigVMSetLocalVariableIndexAction(
+	URigVMController* InController,
+	const FGuid& InVariableGuid,
+	int32 InOldIndex,
+	int32 InNewIndex)
+: FRigVMBaseAction(InController)
+, VariableGuid(InVariableGuid)
+, OldIndex(InOldIndex)
+, NewIndex(InNewIndex)
+{
+}
+
+bool FRigVMSetLocalVariableIndexAction::Undo()
+{
+	if (!FRigVMBaseAction::Undo())
+	{
+		return false;
+	}
+	return GetController()->SetLocalVariableIndex(VariableGuid, OldIndex, false);
+}
+
+bool FRigVMSetLocalVariableIndexAction::Redo()
+{
+	if(!CanUndoRedo())
+	{
+		return false;
+	}
+	if (!GetController()->SetLocalVariableIndex(VariableGuid, NewIndex, false))
+	{
+		return false;
 	}
 	return FRigVMBaseAction::Redo();
 }

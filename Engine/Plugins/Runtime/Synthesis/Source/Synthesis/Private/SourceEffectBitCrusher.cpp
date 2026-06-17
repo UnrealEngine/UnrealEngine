@@ -52,22 +52,22 @@ void FSourceEffectBitCrusher::ProcessAudio(const FSoundEffectSourceInputData& In
 
 void FSourceEffectBitCrusher::SetBitModulator(const USoundModulatorBase* InModulator)
 {
-	BitMod.UpdateModulators({ InModulator });
+	BitMod.SetModulators({ InModulator });
 }
 
 void FSourceEffectBitCrusher::SetBitModulators(const TSet<USoundModulatorBase*>& InModulators)
 {
-	BitMod.UpdateModulators(InModulators);
+	BitMod.SetModulators(InModulators);
 }
 
 void FSourceEffectBitCrusher::SetSampleRateModulator(const USoundModulatorBase* InModulator)
 {
-	SampleRateMod.UpdateModulators({ InModulator });
+	SampleRateMod.SetModulators({ InModulator });
 }
 
 void FSourceEffectBitCrusher::SetSampleRateModulators(const TSet<USoundModulatorBase*>& InModulators)
 {
-	SampleRateMod.UpdateModulators(InModulators);
+	SampleRateMod.SetModulators(InModulators);
 }
 
 void USourceEffectBitCrusherPreset::OnInit()

@@ -5,11 +5,6 @@
 #include "OpenColorIOModule.h"
 #include "SystemTextures.h"
 
-bool OpenColorIOBindTextureResources(FOpenColorIOPixelShaderParameters* Parameters, const TSortedMap<int32, FTextureResource*>& InTextureResources)
-{
-	return false;
-}
-
 FOpenColorIOPixelShader::FOpenColorIOPixelShader(const FOpenColorIOShaderType::CompiledShaderInitializerType& Initializer)
 	: FGlobalShader(Initializer)
 {

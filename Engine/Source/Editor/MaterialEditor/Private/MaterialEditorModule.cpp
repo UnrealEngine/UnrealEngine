@@ -26,6 +26,7 @@
 #include "SubstrateMaterialEditorStyle.h"
 #include "MaterialEditorDetailCustomization.h"
 #include "MaterialGraphConnectionDrawingPolicy.h"
+#include "MaterialEditingLibrary.h"
 
 const FName MaterialEditorAppIdentifier = FName(TEXT("MaterialEditorApp"));
 const FName MaterialInstanceEditorAppIdentifier = FName(TEXT("MaterialInstanceEditorApp"));
@@ -88,6 +89,21 @@ public:
 			FOnGetDetailCustomizationInstance::CreateStatic(&FMaterialExpressionOperatorCustomization::MakeInstance)
 		);
 
+		// Register a callback to bulk update materials when many materials are edited and saved via the property matrix.
+		OnPropertyMatrixAssetsSavedDelegateHandle = PropertyModule.OnPropertyMatrixAssetsSaved().AddLambda([](const TArray<UObject*>& SavedObjects)
+		{
+			TArray<UMaterial*> Materials;
+			Materials.Reserve(SavedObjects.Num());
+			for (UObject* Object : SavedObjects)
+			{
+				if (UMaterial* Material = Cast<UMaterial>(Object))
+				{
+					Materials.Add(Material);
+				}
+			}
+			UMaterialEditingLibrary::RecompileMaterials(Materials, UMaterialEditingLibrary::FOnItemComplete::CreateLambda([]() {}));
+		});
+
 		GraphPanelPinFactory = MakeShared<FMaterialEditorGraphPanelPinFactory>();
 		FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);
 
@@ -111,6 +127,8 @@ public:
 		{
 			FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 			PropertyModule.UnregisterCustomClassLayout("MaterialExpressionColorRamp");
+			PropertyModule.UnregisterCustomClassLayout("MaterialExpressionOperator");
+			PropertyModule.OnPropertyMatrixAssetsSaved().Remove(OnPropertyMatrixAssetsSavedDelegateHandle);
 		}
 		
 		FSubstrateMaterialEditorStyle::Shutdown();
@@ -169,9 +187,9 @@ public:
 private:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
-	FDelegateHandle ContentBrowserAssetExtenderDelegateHandle;
 	TSharedPtr<FMaterialEditorGraphPanelPinFactory> GraphPanelPinFactory;
 	TSharedPtr<FGraphPanelPinConnectionFactory> GraphConnectionFactory;
+	FDelegateHandle OnPropertyMatrixAssetsSavedDelegateHandle;
 };
 
 IMPLEMENT_MODULE( FMaterialEditorModule, MaterialEditor );

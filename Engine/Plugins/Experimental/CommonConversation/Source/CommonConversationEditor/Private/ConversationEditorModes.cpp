@@ -63,8 +63,6 @@ void FConversationEditorApplicationMode_GraphView::RegisterTabFactories(TSharedP
 
 	// Mode-specific setup
 	ConversationEditorPtr->PushTabFactories(ConversationEditorTabFactories);
-
-	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 void FConversationEditorApplicationMode_GraphView::PreDeactivateMode()

@@ -48,7 +48,7 @@ void FConsoleVariablesEditorCommandInfo::PrintCommandOrVariable()
 		FullCommand = FString::Printf(TEXT("%s %s"), *FullCommand, *Value).TrimStartAndEnd();
 	}
 
-	UE_LOG(LogConsoleVariablesEditor, Log, TEXT("Cmd: %s"), *FullCommand);
+	UE_LOGF(LogConsoleVariablesEditor, Log, "Cmd: %ls", *FullCommand);
 }
 
 /** Get a reference to the cached console object. May return nullptr if unregistered. */

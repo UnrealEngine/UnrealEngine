@@ -27,7 +27,7 @@ FStoreConnection::~FStoreConnection()
 
 bool FStoreConnection::ConnectToStore(const TCHAR* Host, uint32 Port)
 {
-	StoreClient.Reset(UE::Trace::FStoreClient::Connect(Host, Port));
+	StoreClient = FStoreClient::Create(Host, Port);
 	if (!StoreClient.IsValid())
 	{
 		return false;

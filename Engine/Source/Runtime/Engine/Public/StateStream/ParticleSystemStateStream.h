@@ -50,7 +50,7 @@ class IParticleSystemStateStream
 {
 public:
 	DECLARE_STATESTREAM(ParticleSystem)
-	virtual FParticleSystemHandle Game_CreateInstance(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds) = 0;
+	virtual FParticleSystemHandle Game_CreateInstance(const FParticleSystemStaticState& Ss, const FParticleSystemDynamicState& Ds, uint32 LaneId = DefaultLaneId) = 0;
 
 	virtual void SetOtherBackend(IParticleSystemStateStream* Other) {}
 };

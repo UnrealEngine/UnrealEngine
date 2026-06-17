@@ -6,14 +6,19 @@
 #include "DynamicColumnGenerator.h"
 #include "MassEntityManager.h"
 #include "MassProcessingPhaseManager.h"
+#include "TableManager.h"
+#include "Templates/SharedPointer.h"
 #include "TypedElementDatabaseCommandBuffer.h"
 #include "TypedElementDatabaseScratchBuffer.h"
 #include "TypedElementDatabaseIndexTable.h"
 #include "Hierarchy/EditorDataStorageHierarchyImplementation.h"
+#include "Relations/EditorDataStorageRelationsImplementation.h"
 #include "Memento/TypedElementMementoSystem.h"
 #include "Queries/TypedElementExtendedQueryStore.h"
+#include "Scope/TypedElementScopeSystem.h"
 
 class UEditorDataStorage;
+struct FMassCommandBuffer;
 
 namespace UE::Editor::DataStorage
 {
@@ -40,20 +45,33 @@ namespace UE::Editor::DataStorage
 		FMementoSystem& GetMementoSystem();
 		const FMementoSystem& GetMementoSystem() const;
 
+		FScopeSystem& GetScopeSystem();
+		const FScopeSystem& GetScopeSystem() const;
+
 		FMassEntityManager& GetMassEntityManager();
 		const FMassEntityManager& GetMassEntityManager() const;
 
 		FTedsHierarchyRegistrar& GetHierarchyRegistrar();
 		const FTedsHierarchyRegistrar& GetHierarchyRegistrar() const;
 
-		FMassArchetypeHandle LookupMassArchetype(TableHandle Table) const;
+		FTedsRelationAdapter& GetRelationAdapter();
+		const FTedsRelationAdapter& GetRelationAdapter() const;
+
+		FTedsHierarchicalRelationManager& GetHierarchicalRelationManager();
+		const FTedsHierarchicalRelationManager& GetHierarchicalRelationManager() const;
 
 		FMassProcessingPhaseManager& GetMassPhaseManager();
 		const FMassProcessingPhaseManager& GetMassPhaseManager() const;
 
+		TSharedPtr<FMassCommandBuffer> GetSharedMassCommandBuffer();
+		TSharedPtr<const FMassCommandBuffer> GetSharedMassCommandBuffer() const;
+
+		FTableManager& GetTableManager();
+		const FTableManager& GetTableManager() const;
+
 		// Finds the type information for the dynamic column
 		// Dynamic columns are specified by a template layout and a FName Identifier
-		const UScriptStruct* FindDynamicColumn(const UScriptStruct& Template, const FName& Identifier);
+		const UScriptStruct* FindDynamicColumn(const UScriptStruct& Template, const FName& Identifier) const;
 		// Generates or returns an existing type for the dynamic column
 		// Dynamic columns are specified by a template layout and a FName Identifier
 		const UScriptStruct* GenerateDynamicColumn(const UScriptStruct& Template, const FName& Identifier);
@@ -69,7 +87,7 @@ namespace UE::Editor::DataStorage
 
 		void NextUpdateCycle();
 		uint64 GetUpdateCycleId() const;
-
+		
 		struct FEnvironmentCommand
 		{
 			void (*CommandFunction)(void*);
@@ -77,28 +95,47 @@ namespace UE::Editor::DataStorage
 			void* CommandData = nullptr;
 		};
 
-		// Commands are flushed on NextUpdateCycle
+		// Commands are automatically flushed on NextUpdateCycle or when explicitly flushed with `FlushCommands`.
 		void PushCommands(TConstArrayView<const FEnvironmentCommand> Commands);
+		void FlushCommands();
 
 	private:
-		void FlushCommands();
-		
-		UEditorDataStorage& DataStorage;
 		Legacy::FCommandBuffer DirectDeferredCommands;
+		FDynamicColumnGenerator DynamicColumnGenerator;
+		FTableManager TableManager;
 		FMappingTable MappingTable;
 		FScratchBuffer ScratchBuffer;
-		FDynamicColumnGenerator DynamicColumnGenerator;
 		FExtendedQueryStore Queries;
 		FMementoSystem MementoSystem;
+		FScopeSystem ScopeSystem;
 		FValueTagManager ValueTagManager;
 		FTedsHierarchyRegistrar HierarchyInterface;
+		FTedsRelationAdapter RelationAdapter;
+		FTedsHierarchicalRelationManager HierarchicalRelationManager;
 
 		FMutex CommandQueueMutex;
-		TArray<FEnvironmentCommand> CommandQueue;
+		TArray<FEnvironmentCommand> CommandQueues[2];
+		TArray<FEnvironmentCommand>* ActiveCommandQueue;
 
 		FMassEntityManager& MassEntityManager;
 		FMassProcessingPhaseManager& MassPhaseManager;
+		TSharedPtr<FMassCommandBuffer> SharedMassCommandBuffer;
 
 		uint64 UpdateCycleId = 0;
 	};
+
+	struct FEmptyEnvironmentRetrievalBase {};
+
+	template<typename Base = FEmptyEnvironmentRetrievalBase>
+	class IQueryEnvironmentRetrieval : public Base
+	{
+	public:
+		virtual ~IQueryEnvironmentRetrieval() = default;
+
+	protected:
+		virtual FEnvironment& GetEnvironment() = 0;
+		virtual const FEnvironment& GetEnvironment() const = 0;
+	};
+
+	using QueryEnvironmentRetrieval = IQueryEnvironmentRetrieval<>;
 } // namespace UE::Editor::DataStorage

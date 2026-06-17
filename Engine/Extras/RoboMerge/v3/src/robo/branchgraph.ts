@@ -250,6 +250,7 @@ if (botname === '__TEST__') {
 			nagAcknowledgedLeeway: options.nagAcknowledgedLeeway || null,
 			nagWhenBlocked: options.nagWhenBlocked || null,
 			visibility: options.visibility || this.config.visibility,
+			get displayName() { return this.config.displayName || this.name },
 			get isMonitored() { return !!(this.bot && this.bot.isRunning) }
 		}
 		if (branch.changelistParser) {

@@ -6,8 +6,6 @@
 #include "Containers/StringView.h"
 #include "Misc/QueuedThreadPool.h"
 #include "Misc/StringBuilder.h"
-#include "Serialization/CompactBinary.h"
-#include "Serialization/CompactBinaryWriter.h"
 
 namespace UE::DerivedData::Private
 {
@@ -109,22 +107,6 @@ FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Builder, EPriority Pr
 bool TryLexFromString(EPriority& OutPriority, FUtf8StringView String) { return Private::PriorityFromString(OutPriority, String); }
 bool TryLexFromString(EPriority& OutPriority, FWideStringView String) { return Private::PriorityFromString(OutPriority, String); }
 
-FCbWriter& operator<<(FCbWriter& Writer, const EPriority Priority)
-{
-	Writer.AddString(WriteToUtf8String<16>(Priority));
-	return Writer;
-}
-
-bool LoadFromCompactBinary(FCbFieldView Field, EPriority& OutPriority, const EPriority Default)
-{
-	if (TryLexFromString(OutPriority, Field.AsString()))
-	{
-		return true;
-	}
-	OutPriority = Default;
-	return false;
-}
-
 EQueuedWorkPriority ConvertToQueuedWorkPriority(EPriority Priority)
 {
 	switch (Priority)
@@ -159,21 +141,5 @@ FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Builder, EStatus Stat
 
 bool TryLexFromString(EStatus& OutStatus, FUtf8StringView String) { return Private::StatusFromString(OutStatus, String); }
 bool TryLexFromString(EStatus& OutStatus, FWideStringView String) { return Private::StatusFromString(OutStatus, String); }
-
-FCbWriter& operator<<(FCbWriter& Writer, const EStatus Status)
-{
-	Writer.AddString(WriteToUtf8String<16>(Status));
-	return Writer;
-}
-
-bool LoadFromCompactBinary(FCbFieldView Field, EStatus& OutStatus, const EStatus Default)
-{
-	if (TryLexFromString(OutStatus, Field.AsString()))
-	{
-		return true;
-	}
-	OutStatus = Default;
-	return false;
-}
 
 } // UE::DerivedData

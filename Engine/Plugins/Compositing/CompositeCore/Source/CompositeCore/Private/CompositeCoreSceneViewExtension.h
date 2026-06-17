@@ -9,6 +9,7 @@
 #include "RendererInterface.h"
 
 #include "CompositeCoreSettings.h"
+#include "CompositeCoreTypes.h"
 #include "Passes/CompositeCorePassProxy.h"
 
 class FViewInfo;
@@ -25,13 +26,6 @@ namespace UE
 {
 	namespace CompositeCore
 	{
-		/** External pooled render target and its accompanying metadata. */
-		struct FExternalRenderTarget
-		{
-			TRefCountPtr<IPooledRenderTarget> RenderTarget = {};
-			FResourceMetadata Metadata = {};
-		};
-
 		/** Collection of external textures scoped to internal RDG access. */
 		struct FScopedExternalTextureMap
 		{
@@ -43,8 +37,8 @@ namespace UE
 			/** Destructor */
 			~FScopedExternalTextureMap();
 
-			/** Get the map of key indices to pass input textures. */
-			const TSortedMap<int32, UE::CompositeCore::FPassInput>& Get() const
+			/** Get the map of ResourceId to pass input textures. */
+			const TSortedMap<UE::CompositeCore::ResourceId, UE::CompositeCore::FPassInput>& Get() const
 			{
 				return Textures;
 			}
@@ -53,7 +47,7 @@ namespace UE
 			/** Host graph builder */
 			FRDGBuilder& GraphBuilder;
 			/** Map of pass input external textures. */
-			TSortedMap<int32, UE::CompositeCore::FPassInput> Textures;
+			TSortedMap<UE::CompositeCore::ResourceId, UE::CompositeCore::FPassInput> Textures;
 			/** List of textures marked for internal access for external restoration upon destruction. */
 			TArray<FRDGViewableResource*, SceneRenderingAllocator> RestoreToExternal;
 		};
@@ -67,10 +61,10 @@ public:
 	~FCompositeCoreSceneViewExtension();
 
 	/** Register primitives for compositing. */
-	void RegisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
+	void RegisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, ECompositeCoreHoldoutManagement HoldoutManagement = ECompositeCoreHoldoutManagement::Automatic);
 
 	/** Unregister primitives for compositing. */
-	void UnregisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
+	void UnregisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, ECompositeCoreHoldoutManagement HoldoutManagement = ECompositeCoreHoldoutManagement::Automatic);
 
 	/** Set frame render work to be enqueued on the render thread. */
 	void SetRenderWork_GameThread(UE::CompositeCore::FRenderWork&& InWork);
@@ -109,17 +103,14 @@ private:
 	/** Getter for the frame render work, either from the actor or default. */
 	const UE::CompositeCore::FRenderWork& GetRenderWork() const;
 
-	/** Active view family check to avoid work in post-processing. */
-	bool IsActiveForViewFamily(const FSceneViewFamily& InViewFamily) const;
-
-	/** Active check to avoid work in post-processing. */
-	bool IsActiveForView(const FSceneView& InView) const;
+	/** Check if render work is allowed on the view family. */
+	bool IsAllowedForViewFamily(const FSceneViewFamily& InViewFamily) const;
 
 	/** Once-per frame external resource processing passes. */
 	void ApplyPreprocessing(FRDGBuilder& GraphBuilder, FSceneView& InView) const;
 
 	/** Recursive pass application. */
-	bool ApplyPasses_Recursive(
+	bool ApplyPassesRecursive(
 		FRDGBuilder& GraphBuilder,
 		const FSceneView& InView,
 		const UE::CompositeCore::FPassInputArray& Inputs,
@@ -130,7 +121,7 @@ private:
 		const int32 LastMergePassIndex,
 		const int32 RecursionLevel,
 		UE::CompositeCore::FPassTexture& Output
-	);
+	) const;
 
 	/** Callback for processing passes. */
 	FScreenPassTexture PostProcessWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView,
@@ -138,9 +129,6 @@ private:
 
 	/** Collection of primitives to render as a custom render pass and composite after post-processing. .*/
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> CompositePrimitives;
-
-	/** Array of external texture inputs. */
-	TSortedMap<UE::CompositeCore::ResourceId, UE::CompositeCore::FExternalRenderTarget> ExternalInputs_RenderThread;
 
 	/** Custom render pass render targets for each active view .*/
 	TSortedMap<uint32, TRefCountPtr<IPooledRenderTarget>> CustomRenderTargetPerView_RenderThread;
@@ -160,8 +148,11 @@ private:
 	/** View modes for which the compositing is allowed. */
 	TSet<EViewModeIndex> AllowedViewModes;
 
+	/** Game-thread copy of the active viewport filter, consulted by SetupView. */
+	TOptional<UE::CompositeCore::FActiveViewportFilter> ActiveViewportFilter;
+
 	/** List of scene captures to render-update this frame. */
-	TArray<TWeakObjectPtr<USceneCaptureComponent2D>, SceneRenderingAllocator> SceneCapturesUpdateQueue;
+	TArray<TWeakObjectPtr<USceneCaptureComponent2D>> SceneCapturesUpdateQueue;
 
 	/**
 	* Map of cached proxy output textures per view (post-processing only currently).

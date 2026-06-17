@@ -21,6 +21,10 @@ public:
 private:
 	/** Focuses the curve editor around the current Playback Range of the linked Time Controller. */
 	void FocusPlaybackRange();
+	/** Focuses the curve editor around the current Selection Range of the linked Time Controller (falls back to Playback Range if empty). */
+	void FocusSelectionRange();
+	/** Selects all keys within the current Selection Range (or Playback Range if no selection range is set). */
+	void SelectKeysInSelectionRange();
 	/** Focuses the curve editor around the current Playback Time of the linked Time Controller without changing zoom level. */
 	void FocusPlaybackTime();
 

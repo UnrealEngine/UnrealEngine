@@ -2,16 +2,24 @@
 
 #include "PCGGraphExecutionStateInterface.h"
 
+#include "PCGGraphExecutionInspection.h"
+#include "PCGManagedResourceContainer.h"
 #include "PCGModule.h"
 #include "Editor/IPCGEditorModule.h"
-#include "Subsystems/PCGSubsystem.h"
+#include "Graph/PCGSourceDataContainer.h"
 #include "Subsystems/PCGEngineSubsystem.h"
+#include "Subsystems/PCGSubsystem.h"
+
+#if WITH_EDITOR
+#include "Misc/ITransactionObjectAnnotation.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGraphExecutionStateInterface)
 
 void IPCGGraphExecutionState::AddToManagedResources(UPCGManagedResource* InResource)
 {
-	UE_LOG(LogPCG, Error, TEXT("This execution source (%s) does not support managed resources."), *GetDebugName());
+	ensure(false);
+	UE_LOGF(LogPCG, Error, "Use FPCGManagedResourceContainerHelper with GetManagedResourceContainer instead.");
 }
 
 IPCGBaseSubsystem* IPCGGraphExecutionState::GetSubsystem() const
@@ -38,12 +46,52 @@ FPCGGridDescriptor IPCGGraphExecutionState::GetGridDescriptor(uint32 InGridSize)
 		.SetIsRuntime(IsManagedByRuntimeGenSystem());
 }
 
+const FPCGRuntimeGenerationRadii& IPCGGraphExecutionState::GetGenerationRadii() const
+{
+	static const FPCGRuntimeGenerationRadii DefaultGenerationRadii;
+	return DefaultGenerationRadii;
+}
+
 #if WITH_EDITOR
 
 FPCGDynamicTrackingPriority IPCGGraphExecutionState::GetDynamicTrackingPriority() const
 {
 	ensureMsgf(false, TEXT("Please implement IPCGGraphExecutionState::GetDynamicTrackingPriority"));
 	return FPCGDynamicTrackingPriority();
+}
+
+#elif !UE_BUILD_SHIPPING
+
+// Deprecation (5.8)
+const PCGUtils::FExtraCapture& IPCGGraphExecutionState::GetExtraCapture() const
+{
+	ensureMsgf(false, TEXT("PCG: GetExtraCapture() must now be overridden outside WITH_EDITOR when !UE_BUILD_SHIPPING as it is required for in-build profiling."));
+	static PCGUtils::FExtraCapture FallbackCaptureObject;
+	return FallbackCaptureObject;
+}
+
+// Deprecation (5.8)
+PCGUtils::FExtraCapture& IPCGGraphExecutionState::GetExtraCapture()
+{
+	ensureMsgf(false, TEXT("PCG: GetExtraCapture() must now be overridden outside WITH_EDITOR when !UE_BUILD_SHIPPING as it is required for in-build profiling."));
+	static PCGUtils::FExtraCapture FallbackCaptureObject;
+	return FallbackCaptureObject;
+}
+
+// Deprecation (5.8)
+const FPCGGraphExecutionInspection& IPCGGraphExecutionState::GetInspection() const
+{
+	ensureMsgf(false, TEXT("PCG: GetInspection() must now be overridden outside WITH_EDITOR when !UE_BUILD_SHIPPING as it is required for in-build profiling."));
+	static FPCGGraphExecutionInspection FallbackInspectionObject;
+	return FallbackInspectionObject;
+}
+
+// Deprecation (5.8)
+FPCGGraphExecutionInspection& IPCGGraphExecutionState::GetInspection()
+{
+	ensureMsgf(false, TEXT("PCG: GetInspection() must now be overridden outside WITH_EDITOR when !UE_BUILD_SHIPPING as it is required for in-build profiling."));
+	static FPCGGraphExecutionInspection FallbackInspectionObject;
+	return FallbackInspectionObject;
 }
 
 #endif
@@ -121,7 +169,7 @@ IPCGGraphExecutionSource* FPCGSoftGraphExecutionSource::Get() const
 		IPCGGraphExecutionSource* InterfacePtr = CastChecked<IPCGGraphExecutionSource>(Object);
 		
 		{
-			UE::TScopeLock Lock(SpinLock);
+			PCG::TScopeLock ScopeLock(Lock);
 			if (!CachedWeakPtr.IsValid())
 			{
 				CachedWeakPtr = CastChecked<IPCGGraphExecutionSource>(Object);
@@ -142,7 +190,7 @@ void FPCGSoftGraphExecutionSource::Reset()
 	SoftObjectPtr = nullptr;
 	if (CachedWeakPtr.IsValid())
 	{
-		UE::TScopeLock Lock(SpinLock);
+		PCG::TScopeLock ScopeLock(Lock);
 		CachedWeakPtr.Reset();
 	}
 }
@@ -156,3 +204,62 @@ int32 GetTypeHash(const FPCGSoftGraphExecutionSource& This)
 {
 	return GetTypeHash(This.SoftObjectPtr);
 }
+
+#if WITH_EDITOR
+namespace PCG::Transaction
+{
+	// Carries an FPCGSourceDataContainer snapshot through the transaction buffer.
+	// Property diffing can't capture FSharedStruct payloads since they're shared-pointer references to live state.
+	class FPCGExecutionSourceTransactionAnnotation : public ITransactionObjectAnnotation
+	{
+	public:
+		FPCGExecutionSourceTransactionAnnotation() = default;
+		explicit FPCGExecutionSourceTransactionAnnotation(const FPCGSourceDataContainer& InSnapshot) : Snapshot(InSnapshot) {}
+
+		virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+		{
+			Snapshot.AddStructReferencedObjects(Collector);
+		}
+
+		virtual void Serialize(FArchive& Ar) override
+		{
+			Snapshot.Serialize(Ar);
+		}
+
+		const FPCGSourceDataContainer& GetSnapshot() const { return Snapshot; }
+
+	private:
+		FPCGSourceDataContainer Snapshot;
+	};
+
+	TSharedPtr<ITransactionObjectAnnotation> CreateAnnotation()
+	{
+		return MakeShared<FPCGExecutionSourceTransactionAnnotation>();
+	}
+
+	TSharedPtr<ITransactionObjectAnnotation> CreateAnnotation(const IPCGGraphExecutionSource& Source)
+	{
+		const FPCGSourceDataContainer* Container = Source.GetExecutionState().GetSourceDataContainer();
+		if (!Container)
+		{
+			return nullptr;
+		}
+
+		return MakeShared<FPCGExecutionSourceTransactionAnnotation>(*Container);
+	}
+
+	void RestoreFromAnnotation(IPCGGraphExecutionSource& Source, const TSharedPtr<ITransactionObjectAnnotation>& Annotation)
+	{
+		const TSharedPtr<FPCGExecutionSourceTransactionAnnotation> PCGAnnotation = StaticCastSharedPtr<FPCGExecutionSourceTransactionAnnotation>(Annotation);
+		if (!PCGAnnotation)
+		{
+			return;
+		}
+
+		if (FPCGSourceDataContainer* Container = Source.GetExecutionState().GetSourceDataContainer())
+		{
+			*Container = PCGAnnotation->GetSnapshot();
+		}
+	}
+} // namespace PCG::Transaction
+#endif // WITH_EDITOR

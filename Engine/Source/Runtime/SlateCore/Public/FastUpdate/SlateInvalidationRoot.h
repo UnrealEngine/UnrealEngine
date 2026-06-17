@@ -119,9 +119,18 @@ public:
 	/** @return the cached draw elements for this window and its widget hierarchy */
 	SLATECORE_API FSlateInvalidationResult PaintInvalidationRoot(const FSlateInvalidationContext& Context);
 
+	/** @return if the InvalidationRoot is currently updating the attributes. */
+	bool IsProcessingAttributeUpdate() const { return bProcessingAttributeUpdate; }
+
 	void OnWidgetDestroyed(const SWidget* Widget);
 
 	SLATECORE_API void Advanced_ResetInvalidation(bool bClearResourcesImmediately);
+
+	/**
+	 * @return if the InvalidationRoot can cache this frame. This can return false for a Dynamic Invalidation Panel
+	 * not supporting invalidation, or a disabled Invalidation Panel.
+	 */
+	virtual bool CanCacheThisFrame() const { return true; };
 
 #if WITH_SLATE_DEBUGGING
 	/** @return the last paint type the invalidation root handle used. */
@@ -224,6 +233,12 @@ private:
 	bool bProcessingPostUpdate;
 	bool bBuildingWidgetList;
 	bool bProcessingChildOrderInvalidation;
+
+	/**
+	 * If set, HandleInvalidateAllWidgets will be called at the end of ProcessInvalidation when it is safe to do so.
+	 * The value of this variable will be passed as the `bClearResourcesImmediately` parameter for HandleInvalidateAllWidgets
+	 */
+	TOptional<bool> bDeferInvalidateAllWidgetsAndClearResources;
 
 #if WITH_SLATE_DEBUGGING
 	ESlateInvalidationPaintType LastPaintType;

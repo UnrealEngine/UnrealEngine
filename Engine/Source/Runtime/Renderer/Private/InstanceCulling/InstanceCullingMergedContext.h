@@ -28,7 +28,7 @@ public:
 		uint32 PayloadDataOffset;
 		uint32 CompactionDataOffset;
 		uint32 ViewIdsOffset;
-		uint32 NumViewIds_bAllowOcclusionCulling;
+		uint32 NumViewIds_Flags;
 		uint32 DynamicInstanceIdOffset;
 		uint32 DynamicInstanceIdMax;
 		uint32 ItemDataOffset[uint32(EBatchProcessingMode::Num)];

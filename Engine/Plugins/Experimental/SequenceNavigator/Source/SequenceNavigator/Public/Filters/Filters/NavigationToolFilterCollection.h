@@ -64,8 +64,7 @@ public:
 	/** Gets all the available track filter names */
 	TArray<FText> GetFilterDisplayNames() const;
 
-	TArray<TSharedRef<FNavigationToolFilter>> GetAllFilters(const bool bInCheckSupportsSequence
-		, const TArray<TSharedRef<FFilterCategory>>& InCategories = {}) const;
+	TArray<TSharedRef<FNavigationToolFilter>> GetAllFilters(const TArray<TSharedRef<FFilterCategory>>& InCategories = {}) const;
 
 	TSet<TSharedRef<FFilterCategory>> GetCategories(const TSet<TSharedRef<FNavigationToolFilter>>* InFilters = nullptr) const;
 

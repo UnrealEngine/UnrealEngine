@@ -344,7 +344,6 @@ void FTG_VariantToFloat_Converter_Internal(float& Output, const FTG_Variant& Inp
 	{
 	case FTG_Variant::EType::Texture:
 		return;
-		break;
 	case FTG_Variant::EType::Scalar:
 		Output = Input.Data.Get<float>();
 		break;
@@ -372,7 +371,6 @@ void FTG_VariantToFLinearColor_Converter_Internal(FLinearColor& Output, const FT
 	{
 	case FTG_Variant::EType::Texture:
 		return;
-		break;
 	case FTG_Variant::EType::Scalar:
 		Output = FLinearColor((float)Input.Data.Get<float>(), (float)Input.Data.Get<float>(), (float)Input.Data.Get<float>());
 		break;
@@ -400,7 +398,6 @@ void FTG_VariantToFVector4f_Converter_Internal(FVector4f& Output, const FTG_Vari
 	{
 	case FTG_Variant::EType::Texture:
 		return;
-		break;
 	case FTG_Variant::EType::Scalar:
 		Output = FVector4f((float)Input.Data.Get<float>());
 		break;
@@ -428,7 +425,6 @@ void FTG_VariantToFVector2f_Converter_Internal(FVector2f& Output, const FTG_Vari
 	{
 	case FTG_Variant::EType::Texture:
 		return;
-		break;
 	case FTG_Variant::EType::Scalar:
 		Output = FVector2f((float)Input.Data.Get<float>());
 		break;
@@ -507,7 +503,6 @@ void FTG_VariantToFTG_Texture_Converter_Internal(FTG_Texture& Output, const FTG_
 	case FTG_Variant::EType::Texture:
 		Output = Input.Data.Get<FTG_Texture>();
 		return;
-		break;
 	case FTG_Variant::EType::Scalar:
 		Color = FLinearColor((float)Input.Data.Get<float>(), (float)Input.Data.Get<float>(), (float)Input.Data.Get<float>());
 		break;

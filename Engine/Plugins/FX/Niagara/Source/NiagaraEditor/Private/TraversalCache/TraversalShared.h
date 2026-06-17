@@ -240,7 +240,7 @@ public:
 class ITraversalVisitor
 {
 public:
-	virtual ~ITraversalVisitor() { }
+	virtual ~ITraversalVisitor() = default;
 	virtual const FGuid GetVisitorId() const = 0;
 	virtual TSharedRef<FTraversalData> CreateTraversalData() const = 0;
 	virtual void VisitNode(ETraversalStateFlags TraversalStateFlags, const FTraversalNode& Node, FTraversalData& TraversalData) const = 0;

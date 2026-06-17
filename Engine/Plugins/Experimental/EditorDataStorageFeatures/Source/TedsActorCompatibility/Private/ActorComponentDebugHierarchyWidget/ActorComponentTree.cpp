@@ -14,6 +14,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "DataStorage/Features.h"
+#include "Factories/TedsEditorHierarchyFactory.h"
 #include "Framework/Docking/TabManager.h"
 #include "QueryStackNodes/RowQueryCallbackResultsNode.h"
 #include "Widgets/STedsTableViewer.h"
@@ -39,9 +40,9 @@ namespace UE::Editor::DataStorage::ActorCompatibility
 
 				ICoreProvider* DataStorageInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 				
-				FHierarchyHandle HierarchyHandle = DataStorageInterface->FindHierarchyByName(TEXT("ActorComponent"));
+				FHierarchyHandle HierarchyHandle = DataStorageInterface->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
 
-				if (DataStorageInterface->IsValidHierachyHandle(HierarchyHandle))
+				if (DataStorageInterface->IsValidHierarchyHandle(HierarchyHandle))
 				{
 					// Query node which will enumerate all selected actor rows and provide access to their hierarchy
 					TSharedRef<QueryStack::FQueryNode> QueryNode = MakeShared<QueryStack::FQueryNode>(*DataStorageInterface);
@@ -73,16 +74,16 @@ namespace UE::Editor::DataStorage::ActorCompatibility
 					TSharedPtr<QueryStack::IRowNode> TopLevelRowNode = MakeShared<QueryStack::FRowQueryCallbackResultsNode>(
 						*DataStorageInterface,
 						QueryNode,
-						QueryStack::FRowQueryResultsNode::ESyncFlags::IncrementWhenDifferent | QueryStack::FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate,
+						QueryStack::FRowQueryResultsNode::ESyncActions::RefreshOnUpdate,
 						FilterRowsBySelectionSet
 						);
 
 					// Use the actor-component hierarchy to enumerate the components of all the selected actors
-					TSharedPtr<QueryStack::IRowNode> AllRowNode = MakeShared<FHierarchyRowNode>(
+					TSharedPtr<QueryStack::IRowNode> AllRowNode = MakeShared<QueryStack::FHierarchyRowNode>(
 						*DataStorageInterface,
 						HierarchyHandle,
 						TopLevelRowNode,
-						FHierarchyRowNode::ESyncFlags::Always);
+						QueryStack::FHierarchyRowNode::ESyncFlags::Always);
 
 					// Create a widget to display the view model, widget internally binds the results of the query and displays appropriately
 					TSharedRef<SActorComponentTreeWidget> TreeWidget = SNew(SActorComponentTreeWidget, HierarchyHandle, AllRowNode);

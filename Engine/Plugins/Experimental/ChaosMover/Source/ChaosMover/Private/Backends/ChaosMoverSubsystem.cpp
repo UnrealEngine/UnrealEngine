@@ -6,10 +6,12 @@
 
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
+#include "ChaosMover/ChaosMoverLog.h"
 #include "GameFramework/PlayerController.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Physics/NetworkPhysicsComponent.h"
+#include "PhysicsEngine/PhysicsSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosMoverSubsystem)
 
@@ -29,11 +31,7 @@ void UChaosMoverSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
 		{
 			AsyncCallback = Solver->CreateAndRegisterSimCallbackObject_External<UE::ChaosMover::FAsyncCallback>();
-
-			if (FNetworkPhysicsCallback* SolverCallback = static_cast<FNetworkPhysicsCallback*>(Solver->GetRewindCallback()))
-			{
-				InjectInputsExternalCallbackHandle = SolverCallback->InjectInputsExternal.AddUObject(this, &UChaosMoverSubsystem::InjectInputs_External);
-			}
+			AsyncCallback->SetSubsystem(this);
 		}
 	}
 }
@@ -44,24 +42,18 @@ void UChaosMoverSubsystem::Deinitialize()
 	{
 		if (FPhysScene* PhysScene = World->GetPhysicsScene())
 		{
+			if (PhysScenePostTickCallbackHandle.IsValid())
+			{
+				PhysScene->OnPhysScenePostTick.Remove(PhysScenePostTickCallbackHandle);
+			}
+
 			if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
 			{
-				if (InjectInputsExternalCallbackHandle.IsValid())
-				{
-					if (FNetworkPhysicsCallback* SolverCallback = static_cast<FNetworkPhysicsCallback*>(Solver->GetRewindCallback()))
-					{
-						SolverCallback->InjectInputsExternal.Remove(InjectInputsExternalCallbackHandle);
-					}
-				}
-
-				if (PhysScenePostTickCallbackHandle.IsValid())
-				{
-					PhysScene->OnPhysScenePostTick.Remove(PhysScenePostTickCallbackHandle);
-				}
-
 				if (AsyncCallback)
 				{
+					AsyncCallback->SetSubsystem(nullptr);
 					Solver->UnregisterAndFreeSimCallbackObject_External(AsyncCallback);
+					AsyncCallback = nullptr;
 				}
 			}
 		}
@@ -72,6 +64,38 @@ void UChaosMoverSubsystem::Deinitialize()
 
 void UChaosMoverSubsystem::Register(TWeakObjectPtr<UChaosMoverBackendComponent> InBackend)
 {
+	if (Backends.Num() == 0 && InBackend.IsValid())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			UPhysicsSettings* PhysicsSettings = UPhysicsSettings::Get();
+			bool bProjectSettingAsyncEnabled = PhysicsSettings ? PhysicsSettings->bTickPhysicsAsync : false;
+			bool bProjectSettingPhysicsPredictionEnabled = PhysicsSettings ? PhysicsSettings->PhysicsPrediction.bEnablePhysicsPrediction : false;
+
+			if (PhysicsSettings)
+			{
+				if (World->GetNetMode() != ENetMode::NM_Standalone)
+				{
+					if (!bProjectSettingAsyncEnabled)
+					{
+						UE_LOGF(LogChaosMover, Warning, "ChaosMoverSubsystem: bTickPhysicsAsync project setting is disabled. bTickPhysicsAsync is required for networked physics to replicate correctly. Enable 'Tick Physics Async' in Project Settings > Engine > Physics.");
+#if !UE_BUILD_SHIPPING
+						UE_DEBUG_BREAK();
+#endif
+					}
+
+					if (!bProjectSettingPhysicsPredictionEnabled)
+					{
+						UE_LOGF(LogChaosMover, Warning, "ChaosMoverSubsystem: bEnablePhysicsPrediction project setting is disabled. Enable 'Enable Physics Prediction' in Project Settings > Engine > Physics.");
+#if !UE_BUILD_SHIPPING
+						UE_DEBUG_BREAK();
+#endif
+					}
+				}
+			}
+		}
+	}
+
 	Backends.AddUnique(InBackend);
 }
 
@@ -80,74 +104,14 @@ void UChaosMoverSubsystem::Unregister(TWeakObjectPtr<UChaosMoverBackendComponent
 	Backends.Remove(InBackend);
 }
 
-void UChaosMoverSubsystem::InjectInputs_External(int32 PhysicsStep, int32 NumSteps)
+TArray<TWeakObjectPtr<UChaosMoverBackendComponent>>& UChaosMoverSubsystem::ValidateAndGetBackends()
 {
-	if (!AsyncCallback)
-	{
-		return;
-	}
-
 	// Clear invalid data before we attempt to use it.
 	Backends.RemoveAllSwap([](const TWeakObjectPtr<UChaosMoverBackendComponent> Backend) {
 		return !Backend.IsValid();
 		});
 
-	UE::ChaosMover::FAsyncCallbackInput* AsyncInput = AsyncCallback->GetProducerInputData_External();
-	AsyncInput->Reset();
-	AsyncInput->InputData.SetNum(Backends.Num());
-
-	for (TWeakObjectPtr<UChaosMoverBackendComponent>& Backend : Backends)
-	{
-		AsyncInput->Backends.Add(Backend);
-	}
-
-	// Refresh the network physics tick offset in the async input
-	const int32 NetPhysicsTickOffset = GetNetworkPhysicsTickOffset();
-	AsyncInput->NetworkPhysicsTickOffset = NetPhysicsTickOffset;
-
-	// Compute the time step
-	FMoverTimeStep TimeStep;
-	if (UWorld* World = GetWorld())
-	{
-		if (FPhysScene* Scene = World->GetPhysicsScene())
-		{
-			if (Chaos::FPhysicsSolver* Solver = Scene->GetSolver())
-			{
-				AsyncInput->PhysicsSolver = Solver;
-
-				TimeStep.BaseSimTimeMs = Solver->GetPhysicsResultsTime_External() * 1000.0;
-				
-				if (Solver->IsUsingAsyncResults())
-				{
-					const float AsyncDt = Solver->GetAsyncDeltaTime();
-					if (AsyncDt > UE_SMALL_NUMBER)
-					{
-						TimeStep.ServerFrame = FMath::FloorToInt(Solver->GetPhysicsResultsTime_External() / AsyncDt);
-					}
-					else
-					{
-						TimeStep.ServerFrame = Solver->GetCurrentFrame();
-					}
-					
-					TimeStep.StepMs = AsyncDt * 1000.0f;
-				}
-				else
-				{
-					TimeStep.ServerFrame = Solver->GetCurrentFrame();
-					TimeStep.StepMs = FMath::Clamp(World->GetDeltaSeconds(), Solver->GetMinDeltaTime_External(), Solver->GetMaxDeltaTime_External()) * 1000.0f;
-				}
-
-				TimeStep.ServerFrame += NetPhysicsTickOffset;
-			}
-		}
-	}
-
-	auto LambdaParallelUpdate = [PhysicsStep, NumSteps, AsyncInput, &TimeStep, this](int32 Idx) {
-		Backends[Idx]->ProduceInputData(PhysicsStep, NumSteps, TimeStep, AsyncInput->InputData[Idx]);
-	};
-
-	const bool ForceSingleThread = UE::ChaosMover::CVars::bForceSingleThreadedGT;
-	Chaos::PhysicsParallelFor(Backends.Num(), LambdaParallelUpdate, ForceSingleThread);
+	return Backends;
 }
 
 void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
@@ -157,18 +121,31 @@ void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
 		return;
 	}
 
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMover_OnPostPhysicsTick);
+
 	const bool ForceSingleThread = UE::ChaosMover::CVars::bForceSingleThreadedGT;
 
-	// Pop each async output
-	while (Chaos::TSimCallbackOutputHandle<UE::ChaosMover::FAsyncCallbackOutput> AsyncOutput = AsyncCallback->PopFutureOutputData_External())
+	// Pop each async output which START TIME is <= ResultsTimeInMs
+	// Since they are ordered, this ensures that we will pop the last output which end time is greater than ResultsTimeInMs, if there is such an output available,
+	// but not the ones after that, which will remain in the queue
+	while (Chaos::TSimCallbackOutputHandle<UE::ChaosMover::FAsyncCallbackOutput> AsyncOutput = AsyncCallback->PopOutputData_External())
 	{
 		auto LambdaParallelUpdate = [&AsyncOutput](int32 Idx) {
 			if (UChaosMoverBackendComponent* Backend = AsyncOutput->Backends[Idx].Get())
 			{
+				// In the async path, UMoverComponent::OnSimulationRollback is never called on the GT.
+				// The subsystem is the first to know about a rollback via bIsFirstResimFrame, so
+				// notify the backend here before consuming output for this resim sequence.
+				if (AsyncOutput->TimeStep[Idx].bIsFirstResimFrame)
+				{
+					Backend->OnSimulationRollback(AsyncOutput->RollbackNewSyncState[Idx], AsyncOutput->TimeStep[Idx], Backend->GetPreRollbackTimeStep());
+				}
+
 				Backend->ConsumeOutputData(AsyncOutput->TimeStep[Idx], AsyncOutput->OutputData[Idx]);
 			}
 		};
 
+		// AsyncOutput->Backends is reset and filled each physics frame in FAsyncCallback::OnPreSimulate_Internal
 		Chaos::PhysicsParallelFor(AsyncOutput->Backends.Num(), LambdaParallelUpdate, ForceSingleThread);
 	}
 
@@ -203,4 +180,43 @@ int32 UChaosMoverSubsystem::GetNetworkPhysicsTickOffset() const
 	}
 
 	return 0;
+}
+
+FMoverTimeStep UChaosMoverSubsystem::GetMoverTimeStep() const
+{
+	FMoverTimeStep TimeStep;
+	if (UWorld* World = GetWorld())
+	{
+		if (FPhysScene* Scene = World->GetPhysicsScene())
+		{
+			if (Chaos::FPhysicsSolver* Solver = Scene->GetSolver())
+			{
+				TimeStep.BaseSimTimeMs = Solver->GetPhysicsResultsTime_External() * 1000.0;
+
+				if (Solver->IsUsingAsyncResults())
+				{
+					const float AsyncDt = Solver->GetAsyncDeltaTime();
+					if (AsyncDt > UE_SMALL_NUMBER)
+					{
+						TimeStep.ServerFrame = FMath::FloorToInt(Solver->GetPhysicsResultsTime_External() / AsyncDt);
+					}
+					else
+					{
+						TimeStep.ServerFrame = Solver->GetCurrentFrame();
+					}
+
+					TimeStep.StepMs = AsyncDt * 1000.0f;
+				}
+				else
+				{
+					TimeStep.ServerFrame = Solver->GetCurrentFrame();
+					TimeStep.StepMs = FMath::Clamp(World->GetDeltaSeconds(), Solver->GetMinDeltaTime_External(), Solver->GetMaxDeltaTime_External()) * 1000.0f;
+				}
+
+				TimeStep.ServerFrame += GetNetworkPhysicsTickOffset();
+			}
+		}
+	}
+
+	return TimeStep;
 }

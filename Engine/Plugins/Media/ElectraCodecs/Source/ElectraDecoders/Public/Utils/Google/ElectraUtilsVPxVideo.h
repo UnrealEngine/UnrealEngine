@@ -9,6 +9,71 @@ namespace ElectraDecodersUtil
 {
 	namespace VPxVideo
 	{
+
+		/**
+		 * VP Codec ISO Media File Format Binding
+		 *
+		 * see: https://www.webmproject.org/vp9/mp4/#vp-codec-configuration-box
+		 *
+		 * This is the same configuration for both VP8 and VP9.
+		 */
+		class FVPCodecConfigurationRecord
+		{
+		public:
+			struct FColorInfo
+			{
+				uint8 chromaSubsampling = 1;
+				uint8 colourPrimaries = 1;
+				uint8 transferCharacteristics = 1;
+				uint8 matrixCoefficients = 1;
+				uint8 videoFullRangeFlag = 0;
+			};
+
+			ELECTRADECODERS_API bool Parse(int32 InVP8Or9, const TConstArrayView<uint8>& InDCR);
+
+			inline const TArray<uint8>& GetRawData() const
+			{ return RawData; }
+			inline const TArray<uint8>& GetCodecSpecificData() const
+			{ return CSD; }
+
+			inline int32 GetVPxVersion() const
+			{ return VPx; };
+
+			inline uint8 GetProfile() const
+			{ return Profile; }
+			inline uint8 GetLevel() const
+			{ return Level; }
+			inline uint8 GetBitDepth() const
+			{ return BitDepth; }
+
+			inline const FColorInfo& GetColorInfo() const
+			{ return ColorInfo; }
+
+			inline FString GetCodecSpecifierRFC6381() const
+			{
+				FString Common = FString::Printf(TEXT("vp0%d.%02d.%02d.%02d"), VPx, Profile, Level, BitDepth);
+				if (ColorInfo.chromaSubsampling != 1 || ColorInfo.colourPrimaries != 1 || ColorInfo.transferCharacteristics != 1 || ColorInfo.matrixCoefficients != 1 || ColorInfo.videoFullRangeFlag != 0)
+				{
+					Common += FString::Printf(TEXT(".%02d.%02d.%02d.%02d.%02d"), ColorInfo.chromaSubsampling, ColorInfo.colourPrimaries, ColorInfo.transferCharacteristics, ColorInfo.matrixCoefficients, ColorInfo.videoFullRangeFlag);
+				}
+				return Common;
+			}
+
+			ELECTRADECODERS_API FString GetFormatInfo();
+
+			ELECTRADECODERS_API static FString GetFormatInfo(uint32 InProfile, uint32 InLevel);
+
+		private:
+			TArray<uint8> RawData;
+			TArray<uint8> CSD;
+			FColorInfo ColorInfo;
+			int32 VPx = 0;
+			uint8 Profile = 0;
+			uint8 Level = 0;
+			uint8 BitDepth = 0;
+		};
+
+
 		struct FVP9UncompressedHeader
 		{
 			uint8 frame_marker = 0;

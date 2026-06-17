@@ -12,8 +12,8 @@
 
 IMPLEMENT_FIELD(FBoolProperty)
 
-FBoolProperty::FBoolProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-	: Super(InOwner, InName, InObjectFlags)
+FBoolProperty::FBoolProperty(FFieldVariant InOwner, const FName& InName)
+	: Super(InOwner, InName)
 	, FieldSize(0)
 	, ByteOffset(0)
 	, ByteMask(1)
@@ -130,14 +130,15 @@ int32 FBoolProperty::GetMinAlignment() const
 	case sizeof(uint64):
 		Alignment = alignof(uint64); break;
 	default:
-		UE_LOG(LogProperty, Fatal, TEXT("Unsupported FBoolProperty %s size %d."), *GetName(), (int32)GetElementSize());
+		UE_LOGF(LogProperty, Fatal, "Unsupported FBoolProperty %ls size %d.", *GetName(), (int32)GetElementSize());
 	}
 	return Alignment;
 }
 void FBoolProperty::LinkInternal(FArchive& Ar)
 {
 #if UE_WITH_CONSTINIT_UOBJECT
-	if (IsNative())
+	// Can't call FField::IsNative here because sometimes bool props don't have an owner when linked in the python script plugin
+	if (UObject* Obj = GetOwnerUObject(); Obj && Obj->IsNative())
 	{
 		// Calculate bit mask settings since we couldn't do it at compile time
 		bool bIsNativeBool = IsNativeBool();
@@ -217,7 +218,7 @@ FString FBoolProperty::GetCPPType( FString* ExtendedTypeText/*=NULL*/, uint32 CP
 		case sizeof(uint8):
 			return TEXT("uint8");
 		default:
-			UE_LOG(LogProperty, Fatal, TEXT("Unsupported FBoolProperty %s size %d."), *GetName(), GetElementSize());
+			UE_LOGF(LogProperty, Fatal, "Unsupported FBoolProperty %ls size %d.", *GetName(), GetElementSize());
 			break;
 		}
 	}
@@ -244,7 +245,7 @@ FString FBoolProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 		case sizeof(uint8):
 			return TEXT("UBOOL8");
 		default:
-			UE_LOG(LogProperty, Fatal, TEXT("Unsupported FBoolProperty %s size %d."), *GetName(), GetElementSize());
+			UE_LOGF(LogProperty, Fatal, "Unsupported FBoolProperty %ls size %d.", *GetName(), GetElementSize());
 			break;
 		}
 	}
@@ -345,7 +346,7 @@ void FBoolProperty::AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnly) con
 #endif
 
 
-void FBoolProperty::ExportText_Internal( FString& ValueStr, const void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
+void FBoolProperty::ExportText_Internal(FString& ValueStr, TNotNull<const void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	check(FieldSize != 0);
 	uint8 LocalByteValue = 0;
@@ -362,7 +363,7 @@ void FBoolProperty::ExportText_Internal( FString& ValueStr, const void* Containe
 	const TCHAR* Temp = (bValue ? TEXT("True") : TEXT("False"));
 	ValueStr += FString::Printf( TEXT("%s"), Temp );
 }
-const TCHAR* FBoolProperty::ImportText_Internal( const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText ) const
+const TCHAR* FBoolProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<void*> ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText) const
 {
 	FString Temp; 
 	Buffer = FPropertyHelpers::ReadToken( Buffer, Temp );
@@ -396,7 +397,7 @@ const TCHAR* FBoolProperty::ImportText_Internal( const TCHAR* Buffer, void* Cont
 	}
 	else
 	{
-		//UE_LOG(LogProperty, Log,  "Import: Failed to get bool" );
+		//UE_LOGF(LogProperty, Log,  "Import: Failed to get bool" );
 		return NULL;
 	}
 
@@ -412,27 +413,27 @@ const TCHAR* FBoolProperty::ImportText_Internal( const TCHAR* Buffer, void* Cont
 
 	return Buffer;
 }
-bool FBoolProperty::Identical( const void* A, const void* B, uint32 PortFlags ) const
+bool FBoolProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {
 	check(FieldSize != 0);
-	const uint8* ByteValueA = (const uint8*)A + ByteOffset;
+	const uint8* ByteValueA = (const uint8*)NotNullGet(A) + ByteOffset;
 	const uint8* ByteValueB = (const uint8*)B + ByteOffset;
 	return ((*ByteValueA ^ (B ? *ByteValueB : 0)) & FieldMask) == 0;
 }
 
-void FBoolProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* Value, void const* Defaults ) const
+void FBoolProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const
 {
 	check(FieldSize != 0);
-	uint8* ByteValue = (uint8*)Value + ByteOffset;
+	uint8* ByteValue = (uint8*)NotNullGet(Value) + ByteOffset;
 	uint8 B = (*ByteValue & FieldMask) ? 1 : 0;
 	Slot << B;
 	*ByteValue = ((*ByteValue) & ~FieldMask) | (B ? ByteMask : 0);
 }
 
-bool FBoolProperty::NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData ) const
+bool FBoolProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData) const
 {
 	check(FieldSize != 0);
-	uint8* ByteValue = (uint8*)Data + ByteOffset;
+	uint8* ByteValue = (uint8*)NotNullGet(Data) + ByteOffset;
 	uint8 Value = ((*ByteValue & FieldMask)!=0);
 	Ar.SerializeBits( &Value, 1 );
 	*ByteValue = ((*ByteValue) & ~FieldMask) | (Value ? ByteMask : 0);

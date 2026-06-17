@@ -11,12 +11,12 @@
 UPVData::UPVData(const FObjectInitializer& ObjectInitializer)
 	: UPCGSpatialData(ObjectInitializer)
 {
-	
+	Collection = MakeShared<FManagedArrayCollection>();
 }
 
-void UPVData::Initialize(FManagedArrayCollection&& InCollection, bool bCanTakeOwnership)
+void UPVData::Initialize(FManagedArrayCollection&& InCollection)
 {
-	Collection = InCollection;
+	Collection = MakeShared<FManagedArrayCollection>(MoveTemp(InCollection));
 }
 
 void UPVData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
@@ -30,7 +30,7 @@ void UPVData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 		FString ClassName = StaticClass()->GetPathName();
 
 		Ar << ClassName;
-		Ar << Collection;
+		Ar << *Collection;
 #if WITH_EDITOR
 		Ar << DebugSettings;
 #endif
@@ -43,7 +43,7 @@ void UPVData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 
 FBox UPVData::GetBounds() const
 {
-	return CachedBounds;
+	return FBox(EForceInit::ForceInit);
 }
 
 bool UPVData::SamplePoint(const FTransform& InTransform, const FBox& InBounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
@@ -64,9 +64,9 @@ UPCGSpatialData* UPVData::CopyInternal(FPCGContext* Context) const
 	UPVData* NewProceduralVegetationData = FPCGContext::NewObject_AnyThread<UPVData>(Context);
 
 	FManagedArrayCollection NewCollection;
-	Collection.CopyTo(&NewCollection);
+	Collection->CopyTo(&NewCollection);
 	
-	NewProceduralVegetationData->Initialize(MoveTemp(NewCollection), /*bCanTakeOwnership=*/false);
+	NewProceduralVegetationData->Initialize(MoveTemp(NewCollection));
 
 #if WITH_EDITOR
 	NewProceduralVegetationData->DebugSettings = DebugSettings;
@@ -74,6 +74,31 @@ UPCGSpatialData* UPVData::CopyInternal(FPCGContext* Context) const
 	
 	return NewProceduralVegetationData;
 }
+
+#if WITH_EDITORONLY_DATA
+void UPVData::AddVisualizationCollection(FManagedArrayCollection InCollection, TArray<FPVVisualizationSettings> InVisualizationSettings)
+{
+	VisualizationCollections.Emplace(MoveTemp(InCollection), MoveTemp(InVisualizationSettings));
+}
+
+void UPVData::SetDebugSettings(const FPVDebugSettings& InSettings) const
+{
+	const FScopeLock Lock(&DebugSettingsMutex);
+	DebugSettings = InSettings;
+}
+
+void UPVData::SetDebugSettings(FPVDebugSettings&& InSettings) const
+{ 
+	const FScopeLock Lock(&DebugSettingsMutex);
+	DebugSettings = MoveTemp(InSettings);
+}
+
+FPVDebugSettings UPVData::GetDebugSettings() const 
+{ 
+	const FScopeLock Lock(&DebugSettingsMutex);
+	return DebugSettings;
+}
+#endif
 
 const UPCGPointArrayData* UPVData::ToPointArrayData(FPCGContext* Context, const FBox& InBounds) const
 {

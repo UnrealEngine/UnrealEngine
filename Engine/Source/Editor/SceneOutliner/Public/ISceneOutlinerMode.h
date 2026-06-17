@@ -18,7 +18,7 @@ class ISceneOutlinerMode
 public:
 	ISceneOutlinerMode(SSceneOutliner* InSceneOutliner) : SceneOutliner(InSceneOutliner) {}
 
-	virtual ~ISceneOutlinerMode() {}
+	virtual ~ISceneOutlinerMode() = default;
 
 	/** Rebuild all mode data */
 	virtual void Rebuild() = 0;
@@ -63,6 +63,9 @@ public:
 
 	/** Called when a payload is dragged over an item */
 	virtual FReply OnDragOverItem(const FDragDropEvent& Event, const ISceneOutlinerTreeItem& Item) const { return FReply::Handled(); }
+	
+	/** Called when a drag-over/enter/leave warrants updating the DragDrop decorator, (ValidationInfo == nullptr, indicates resetting the decorator) */ 
+	virtual bool UpdateOperationDecorator(const FDragDropEvent& Event, const FSceneOutlinerDragValidationInfo* ValidationInfo) const { return false; }
 public:
 	/* Events */
 
@@ -91,6 +94,8 @@ public:
 	virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const { return false; }
 	/** Whether the toolbar can be customized. */
 	virtual bool CanCustomizeToolbar() const { return false; }
+	/** Add mode-specific controls to the toolbar. Called when CanCustomizeToolbar() returns true. */
+	virtual void CustomAddToToolbar(TSharedPtr<SHorizontalBox> Toolbar) {}
 	/** Check if an item is interactive */
 	virtual bool CanInteract(const ISceneOutlinerTreeItem& Item) const { return true; }
 	/** Check if we are allowed to repopulate */

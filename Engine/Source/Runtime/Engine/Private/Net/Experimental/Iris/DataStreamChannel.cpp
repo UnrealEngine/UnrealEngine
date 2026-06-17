@@ -28,6 +28,7 @@
 
 #include "PacketHandler.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Logging/LogMacros.h"
 // IWYU pragma: end_keep
 
 namespace UE::Net::Private
@@ -46,6 +47,8 @@ namespace UE::Net::Private
 	static int32 GReplicationWriterMaxAllowedPacketsIfNotHugeObject = 3;
 	static FAutoConsoleVariableRef CVarReplicationWriterMaxAllowedPacketsIfNotHugeObject(TEXT("net.Iris.ReplicationWriterMaxAllowedPacketsIfNotHugeObject"), GReplicationWriterMaxAllowedPacketsIfNotHugeObject,
 		TEXT("Allow ReplicationWriter to overcommit data if we have more data to write."));
+
+	static FName ReceivedBunchTransactionName("UDataStreamChannel::ReceivedBunch");
 }
 
 UDataStreamChannel::UDataStreamChannel(const FObjectInitializer& ObjectInitializer)
@@ -56,6 +59,7 @@ UDataStreamChannel::UDataStreamChannel(const FObjectInitializer& ObjectInitializ
 , bHandshakeComplete(0U)
 {
 	ChName = FName("DataStream");
+	bSupportsParallelTick = true;
 }
 
 void UDataStreamChannel::InitDataStreamManager()
@@ -132,7 +136,19 @@ void UDataStreamChannel::ReceivedBunch(FInBunch& Bunch)
 	// For packet stats
 	SerializationContext.SetTraceCollector(Connection->GetInTraceCollector());
 
-	DataStreamManager->ReadData(SerializationContext);
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+	if (Connection->Driver->ShouldReplicateTransactionally())
+	{
+		UE::RemoteExecutor::ExecuteTransactional(UE::Net::Private::ReceivedBunchTransactionName, [this, &SerializationContext]()
+		{
+			DataStreamManager->ReadData(SerializationContext);
+		});
+	}
+	else
+#endif
+	{
+		DataStreamManager->ReadData(SerializationContext);
+	}
 
 	// Set the bunch at the end
 	Bunch.SetAtEnd();
@@ -248,11 +264,24 @@ void UDataStreamChannel::Tick()
 	IRIS_PROFILER_SCOPE(UDataStreamChannel_Tick);
 	LLM_SCOPE_BYTAG(Iris);
 
-	WriteData(EDataStreamWriteMode::Full);
+	const bool bWroteData = WriteData(EDataStreamWriteMode::Full);
 
+#if UE_NET_IRIS_ALLOW_DEBUG_DATA
+	// If we have debugdata, we write it as separate packets.
+	if (DataStreamManager->HasDebugDataToSend() && !IsPacketWindowFull())
+	{
+		// Need to flush
+		if (bWroteData)
+		{
+			IRIS_PROFILER_SCOPE(UDataStreamChannel_FlushNet);
+			Connection->FlushNet();	
+		}
+		WriteData(EDataStreamWriteMode::DebugData);
+	}
+#endif
 }
 
-void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
+bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 {
 	using namespace UE::Net;
 
@@ -266,6 +295,8 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 	{
 		.WriteMode = WriteMode,
 	};
+
+	const SIZE_T RecordCount = WriteRecords.Count();
 
 	if (WriteMode == EDataStreamWriteMode::Full)
 	{
@@ -292,10 +323,18 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 		BeginWriteParams.MaxPackets = 1U;
 	}
 
+	check(Connection);
+	UNetDriver* ConnDriver = Connection->GetDriver();
+	UReplicationSystem* RepSystem = ConnDriver ? ConnDriver->GetReplicationSystem() : nullptr;
+	ensure(RepSystem);
+
+	//Get a NetStatsContext that is unique per-thread so locking NetStats is not required for the rest of this function
+	UE::Net::FScopedNetStatsContext ScopedNetStatsContext(RepSystem);
+
 	// Currently we want to use a full bunch so we flush if we have to
 	bool bNeedsPreSendFlush = Connection->SendBuffer.GetNumBits() > MAX_PACKET_HEADER_BITS;
 
-	auto WriteDataFunction = [this, &bNeedsPreSendFlush, &BeginWriteParams, MaxBunchBits, MaxBytes]() -> UDataStream::EWriteResult
+	auto WriteDataFunction = [this, &bNeedsPreSendFlush, &BeginWriteParams, MaxBunchBits, MaxBytes, &ScopedNetStatsContext]() -> UDataStream::EWriteResult
 	{
 		if (bNeedsPreSendFlush)
 		{
@@ -315,6 +354,8 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 
 		FNetSerializationContext SerializationContext(&BitWriter);
 		SerializationContext.SetPacketId(Connection->OutPacketId);
+		SerializationContext.SetNetStatsContext(ScopedNetStatsContext.GetRawPtr());
+		
 
 #if UE_NET_TRACE_ENABLED	
 		// For Iris we can use the connection trace collector as long as we make sure that the packet is prepared 
@@ -340,7 +381,7 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 				Connection->FlushNet(true);
 				Connection->Close(ENetCloseResult::HostClosedConnection);
 			}
-			
+
 			return UDataStream::EWriteResult::NoData;
 		}
 
@@ -361,8 +402,16 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 		OutBunch.bReliable = !OpenAcked;
 		OutBunch.SerializeBits(BitStreamBuffer, BitWriter.GetPosBits());
 
+		const int32 PreSendBunchQueuedBits = Connection->QueuedBits + Connection->SendBuffer.GetNumBits();
+
 		constexpr bool bAllowMerging = false;
 		const FPacketIdRange PacketIds = SendBunch(&OutBunch, bAllowMerging);
+
+		// Ugly trick to allow DebugData to not count towards bandwidth limit
+		if (BeginWriteParams.WriteMode == EDataStreamWriteMode::DebugData)
+		{
+			Connection->QueuedBits = PreSendBunchQueuedBits - Connection->SendBuffer.GetNumBits();
+		}
 
 #if UE_NET_TRACE_ENABLED
 		// Since we steal the connection collector, we need to clear it out before the bunch goes out of scope
@@ -391,7 +440,7 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 	// Begin the write, if we have nothing todo, just return
 	if (DataStreamManager->BeginWrite(BeginWriteParams) == UDataStream::EWriteResult::NoData)
 	{
-		return;
+		return false;
 	}
 
 	bool bContinueWriting = false;
@@ -422,6 +471,7 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 		Connection->FlushNet();	
 	}
 
+	return WriteRecords.Count() != RecordCount;
 }
 
 bool UDataStreamChannel::CanStopTicking() const
@@ -431,7 +481,7 @@ bool UDataStreamChannel::CanStopTicking() const
 
 FString UDataStreamChannel::Describe()
 {
-	return FString(TEXT("DataStream: ")) + UChannel::Describe();
+	return FString("DataStream: ") + UChannel::Describe();
 }
 
 void UDataStreamChannel::ReceivedAck(int32 PacketId)
@@ -481,7 +531,7 @@ bool UDataStreamChannel::IsPacketWindowFull() const
 	const uint32 IrisPacketSequenceSafetyMarginUnsigned = static_cast<uint32>(FPlatformMath::Max(0, UE::Net::Private::IrisPacketSequenceSafetyMargin));
 	if (Connection->IsPacketSequenceWindowFull(IrisPacketSequenceSafetyMarginUnsigned))
 	{
-		UE_LOG(LogIris, Verbose, TEXT("Packet window full."));
+		UE_LOGF(LogIris, Verbose, "Packet window full.");
 		return true;
 	}
 

@@ -5,7 +5,7 @@ using System.IO;
 
 public class LiveCoding : ModuleRules
 {
-	static bool UseLiveCoding2 = false;
+	public const bool UseLiveCoding2 = false;
 
 	public LiveCoding(ReadOnlyTargetRules Target) : base(Target)
 	{
@@ -35,11 +35,13 @@ public class LiveCoding : ModuleRules
             PrivateDefinitions.Add("USE_DEBUG_LIVE_CODING_CONSOLE=0");
         }
 
+		bool UseLiveCoding2ToNotGetCompileWarning = UseLiveCoding2;
+
 		if (!Target.Architecture.bIsX64)
 		{
 			PrivateDefinitions.Add("LC_VERSION=0");
 		}
-		else if (UseLiveCoding2)
+		else if (UseLiveCoding2ToNotGetCompileWarning)
 		{
 			PrivateDefinitions.Add("LC_VERSION=2");
 			PrivateIncludePaths.Add("ThirdParty/LivePlusPlus");

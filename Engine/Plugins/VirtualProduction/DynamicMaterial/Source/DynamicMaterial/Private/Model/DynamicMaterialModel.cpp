@@ -790,7 +790,7 @@ void UDynamicMaterialModel::ReinitComponents()
 	ParameterMap.Empty();
 
 	TArray<UObject*> Subobjects;
-	GetObjectsWithOuter(this, Subobjects, false);
+	GetObjectsWithOuter(this, Subobjects, EGetObjectsFlags::None);
 
 	for (UObject* Subobject : Subobjects)
 	{

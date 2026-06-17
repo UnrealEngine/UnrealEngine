@@ -19,6 +19,12 @@ static TAutoConsoleVariable<float> CVarSequencerSecondsPerFrame(
 	TEXT("Seconds per frame to wait when in play every frame mode."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<bool> CVarSequencerAllowPausedClock(
+	TEXT("Sequencer.AllowPausedClock"),
+	true,
+	TEXT("Allow game pause to pause the sequencer clock."),
+	ECVF_Default);
+
 void FMovieSceneTimeController::Tick(float DeltaSeconds, float InPlayRate)
 {
 	OnTick(DeltaSeconds, InPlayRate);
@@ -48,7 +54,7 @@ void FMovieSceneTimeController::PlayerStatusChanged(EMovieScenePlayerStatus::Typ
 
 void FMovieSceneTimeController::PrepareToPlay(const FQualifiedFrameTime& InStartTime)
 {
-	UE_LOG(LogMovieScene, VeryVerbose, TEXT("TimeController PrepareToPlay: Sequence started preparing: frame %d, subframe %f. Frame rate: %f fps."), InStartTime.Time.FrameNumber.Value, InStartTime.Time.GetSubFrame(), InStartTime.Rate.AsDecimal());
+	UE_LOGF(LogMovieScene, VeryVerbose, "TimeController PrepareToPlay: Sequence started preparing: frame %d, subframe %f. Frame rate: %f fps.", InStartTime.Time.FrameNumber.Value, InStartTime.Time.GetSubFrame(), InStartTime.Rate.AsDecimal());
 
 	OnPrepareToPlay(InStartTime);
 }
@@ -60,7 +66,7 @@ bool FMovieSceneTimeController::IsReadyToPlay()
 
 void FMovieSceneTimeController::StartPlaying(const FQualifiedFrameTime& InStartTime)
 {
-	UE_LOG(LogMovieScene, VeryVerbose, TEXT("TimeController Start: Sequence started: frame %d, subframe %f. Frame rate: %f fps."), InStartTime.Time.FrameNumber.Value, InStartTime.Time.GetSubFrame(), InStartTime.Rate.AsDecimal());
+	UE_LOGF(LogMovieScene, VeryVerbose, "TimeController Start: Sequence started: frame %d, subframe %f. Frame rate: %f fps.", InStartTime.Time.FrameNumber.Value, InStartTime.Time.GetSubFrame(), InStartTime.Rate.AsDecimal());
 
 	PlaybackStartTime = InStartTime;
 	OnStartPlaying(InStartTime);
@@ -68,7 +74,7 @@ void FMovieSceneTimeController::StartPlaying(const FQualifiedFrameTime& InStartT
 
 void FMovieSceneTimeController::StopPlaying(const FQualifiedFrameTime& InStopTime)
 {
-	UE_LOG(LogMovieScene, VeryVerbose, TEXT("TimeController Start: Sequence stopped."));
+	UE_LOGF(LogMovieScene, VeryVerbose, "TimeController Start: Sequence stopped.");
 
 	OnStopPlaying(InStopTime);
 	PlaybackStartTime.Reset();
@@ -109,13 +115,27 @@ FFrameTime FMovieSceneTimeController_ExternalClock::OnRequestCurrentTime(const F
 
 	ClockLastUpdateTime = CurrentTime;
 
-	double CurrentSequenceTimeSeconds = UndilatedDeltaTime + AccumulatedDilation;
+	double PausedTime = 0;
+	if (CVarSequencerAllowPausedClock->GetBool())
+	{
+		const TIndirectArray<FWorldContext>& WorldContexts = GEngine->GetWorldContexts();
+		for (const FWorldContext& Context : WorldContexts)
+		{	
+			if (((Context.WorldType == EWorldType::PIE) || (Context.WorldType == EWorldType::Game)) && (Context.World() != NULL))
+			{
+				PausedTime = Context.World()->RealTimeSeconds - Context.World()->AudioTimeSeconds;
+				break;
+			}
+		}
+	}
+
+	double CurrentSequenceTimeSeconds = UndilatedDeltaTime + AccumulatedDilation - PausedTime;
 
 	FFrameTime StartTime = StartTimeIfPlaying->ConvertTo(InCurrentTime.Rate);
 	FFrameTime NewTime   = StartTime + CurrentSequenceTimeSeconds * InCurrentTime.Rate;
 
 #if !NO_LOGGING
-	UE_LOG(LogMovieScene, VeryVerbose, TEXT("TimeController Clock Start Time: %f, Clock Now: %f, Dilation Offset: %f, Sequence Start Time: frame %d, subframe %f, Sequence Offset Seconds: %f, Sequence Now: frame %d, subframe %f"),
+	UE_LOGF(LogMovieScene, VeryVerbose, "TimeController Clock Start Time: %f, Clock Now: %f, Dilation Offset: %f, Sequence Start Time: frame %d, subframe %f, Sequence Offset Seconds: %f, Sequence Now: frame %d, subframe %f",
 		StartedTime, CurrentTime, AccumulatedDilation, StartTime.FrameNumber.Value, StartTime.GetSubFrame(), CurrentSequenceTimeSeconds, NewTime.FrameNumber.Value, NewTime.GetSubFrame());
 #endif
 

@@ -494,13 +494,12 @@ void UGroomCardsEditorTool::OnClicked(const FInputDeviceRay& ClickPos)
 		const FGroupTopologySelection& CurSelection = CardMeshSelectionMechanic->GetActiveSelection();
 		if (CurSelection.SelectedGroupIDs.Num() == 1)
 		{
-			for (const int32 SelectedCardGroupID : CurSelection.SelectedGroupIDs)
+			if (const int32* SelectedCardGroupID = CurSelection.SelectedGroupIDs.FindArbitraryElement())
 			{
-				GetToolManager()->EmitObjectChange(this, MakeUnique<FBeginGroomCardsEditChange>(SelectedCardGroupID),
+				GetToolManager()->EmitObjectChange(this, MakeUnique<FBeginGroomCardsEditChange>(*SelectedCardGroupID),
 					LOCTEXT("BeginCardEditChange", "BeginCardEdit"));
 
-				BeginCardEdit(SelectedCardGroupID);
-				break;
+				BeginCardEdit(*SelectedCardGroupID);
 			}
 		}
 
@@ -518,7 +517,7 @@ void UGroomCardsEditorTool::CompleteActiveCardEditAndEmitChanges()
 	if (ActiveCardEdit)
 	{
 		// save current selection from control points mechanic first, so that when we undo, 
-		// control points will be initalized before we restore selection
+		// control points will be initialized before we restore selection
 		ControlPointsMechanic->ClearSelection();
 
 		TUniquePtr<FEndGroomCardsEditChange> EndCardEditChange = MakeUnique<FEndGroomCardsEditChange>();

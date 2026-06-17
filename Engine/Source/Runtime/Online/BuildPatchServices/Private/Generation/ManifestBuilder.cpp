@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Generation/ManifestBuilder.h"
-#include "Misc/Paths.h"
+
 #include "Algo/Accumulate.h"
-#include "Data/ManifestData.h"
+#include "BuildPatchServicesModule.h"
+#include "BuildPatchUtil.h"
 #include "Common/FileSystem.h"
+#include "Data/ManifestData.h"
+#include "Misc/Paths.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogManifestBuilder, Log, All);
 DEFINE_LOG_CATEGORY(LogManifestBuilder);
@@ -42,7 +45,8 @@ namespace BuildPatchServices
 
 		virtual void AddChunkMatch(const FGuid& ChunkGuid, const FBlockStructure& Structure) override;
 		virtual bool FinalizeData(const TArray<FFileSpan>& FileSpans, TArray<FChunkInfo> ChunkInfo) override;
-		virtual bool SaveToFile(const FString& Filename) override;
+		virtual bool SaveToFile(const FString& Filename, FSHAHash* OutSHA1Hash, FMD5Hash* OutMD5Hash) override;
+		virtual FBuildPatchAppManifest& GetManifest() const override;
 
 	private:
 		TArray<FChunkPart> GetChunkPartsForFile(uint64 StartIdx, uint64 Size, TSet<FGuid>& ReferencedChunks);
@@ -52,7 +56,9 @@ namespace BuildPatchServices
 		const FManifestBuilderConfig Config;
 
 		FBuildPatchAppManifestRef Manifest;
-		TMap<FString, FFileAttributes> FileAttributesMap;
+		FGuid ManifestEncryptionSecretId;
+		TArray<uint8> ManifestEncryptionSecretKey;
+		FFileAttributesMap FileAttributesMap;
 		FBlockStructure BuildStructureAdded;
 
 		TMap<FGuid, TArray<FBlockStructure>> AllMatches;
@@ -78,6 +84,11 @@ namespace BuildPatchServices
 		Manifest->ManifestMeta.PrereqName = InDetails.PrereqName;
 		Manifest->ManifestMeta.PrereqPath = InDetails.PrereqPath;
 		Manifest->ManifestMeta.PrereqArgs = InDetails.PrereqArgs;
+		Manifest->ManifestMeta.UninstallActionPath = InDetails.UninstallActionPath;
+		Manifest->ManifestMeta.UninstallActionArgs = InDetails.UninstallActionArgs;
+		ManifestEncryptionSecretId = InDetails.EncryptionSecretId;
+		ManifestEncryptionSecretKey = InDetails.EncryptionSecretKey;
+
 		for (const auto& CustomField : InDetails.CustomFields)
 		{
 			EVariantTypes VarType = CustomField.Value.GetType();
@@ -109,7 +120,7 @@ namespace BuildPatchServices
 		BuildStructureAdded.Add(Structure);
 		// Add match to map. One chunk can have multiple matches.
 		AllMatches.FindOrAdd(ChunkGuid).Add(Structure);
-		UE_LOG(LogManifestBuilder, Verbose, TEXT("Match added for chunk %s."), *ChunkGuid.ToString());
+		UE_LOGF(LogManifestBuilder, Verbose, "Match added for chunk %ls.", *ChunkGuid.ToString());
 	}
 
 	bool FManifestBuilder::FinalizeData(const TArray<FFileSpan>& FileSpans, TArray<FChunkInfo> ChunkInfo)
@@ -119,11 +130,14 @@ namespace BuildPatchServices
 		// For each file create its manifest.
 		for (const FFileSpan& FileSpan : FileSpans)
 		{
-			FFileAttributes FileAttributes = FileAttributesMap.FindRef(FileSpan.Filename);
+			FFileAttributes FileAttributes = FileAttributesMap.Find(FileSpan.Filename);
 			Manifest->FileManifestList.FileList.AddDefaulted();
 			FFileManifest& FileManifest = Manifest->FileManifestList.FileList.Last();
 			FileManifest.Filename = FileSpan.Filename;
-			FMemory::Memcpy(FileManifest.FileHash.Hash, FileSpan.SHAHash.Hash, FSHA1::DigestSize);
+			FileManifest.MD5Hash = FileSpan.MD5Hash;
+			FileManifest.SHA1Hash = FileSpan.SHA1Hash;
+			FileManifest.SHA256Hash = FileSpan.SHA256Hash;
+			FileManifest.MIMEType = FileSpan.MIMEType;
 			FileManifest.InstallTags = FileAttributes.InstallTags.Array();
 			FileManifest.SymlinkTarget = FileSpan.SymlinkTarget;
 			if (FileAttributes.bReadOnly)
@@ -140,13 +154,13 @@ namespace BuildPatchServices
 			}
 			FileManifest.ChunkParts = GetChunkPartsForFile(FileSpan.StartIdx, FileSpan.Size, ReferencedChunks);
 		}
-		UE_LOG(LogManifestBuilder, Verbose, TEXT("Manifest references %d chunks."), ReferencedChunks.Num());
+		UE_LOGF(LogManifestBuilder, Verbose, "Manifest references %d chunks.", ReferencedChunks.Num());
 
 		// Setup chunk list, removing all that were not referenced.
 		Manifest->ChunkDataList.ChunkList = MoveTemp(ChunkInfo);
 		int32 TotalChunkListNum = Manifest->ChunkDataList.ChunkList.Num();
 		Manifest->ChunkDataList.ChunkList.RemoveAll([&](FChunkInfo& Candidate){ return ReferencedChunks.Contains(Candidate.Guid) == false; });
-		UE_LOG(LogManifestBuilder, Verbose, TEXT("Chunk info list trimmed from %d to %d."), TotalChunkListNum, Manifest->ChunkDataList.ChunkList.Num());
+		UE_LOGF(LogManifestBuilder, Verbose, "Chunk info list trimmed from %d to %d.", TotalChunkListNum, Manifest->ChunkDataList.ChunkList.Num());
 
 		// Call OnPostLoad for the file manifest list.
 		Manifest->FileManifestList.OnPostLoad();
@@ -166,7 +180,7 @@ namespace BuildPatchServices
 			uint64 ChunkHash;
 			if(Manifest->GetChunkHash(ReferencedChunk, ChunkHash) == false)
 			{
-				UE_LOG(LogManifestBuilder, Error, TEXT("Generated manifest is missing ChunkInfo for chunk %s."), *ReferencedChunk.ToString());
+				UE_LOGF(LogManifestBuilder, Error, "Generated manifest is missing ChunkInfo for chunk %ls.", *ReferencedChunk.ToString());
 				bHasAllInfo = false;
 			}
 		}
@@ -178,7 +192,7 @@ namespace BuildPatchServices
 		// Insert the legacy SHA-based prereq id if we have a prereq path specified but no prereq id.
 		if (Manifest->ManifestMeta.PrereqIds.Num() == 0 && !Manifest->ManifestMeta.PrereqPath.IsEmpty())
 		{
-			UE_LOG(LogManifestBuilder, Log, TEXT("Setting PrereqIds to be the SHA hash of the PrereqPath."));
+			UE_LOGF(LogManifestBuilder, Log, "Setting PrereqIds to be the SHA hash of the PrereqPath.");
 			FSHAHash PrereqHash;
 			Manifest->GetFileHash(Manifest->ManifestMeta.PrereqPath, PrereqHash);
 			Manifest->ManifestMeta.PrereqIds.Add(PrereqHash.ToString());
@@ -191,18 +205,32 @@ namespace BuildPatchServices
 		const bool bBuildStructureIsWhole = BuildStructureAdded.GetHead() == nullptr ? true : BuildStructureAdded.GetHead()->GetNext() == nullptr;
 		if (BuildStructureSize == 0 && !Config.bAllowEmptyBuilds)
 		{
-			UE_LOG(LogManifestBuilder, Error, TEXT("Build structure is empty and was not explicitly allowed."));
+			UE_LOGF(LogManifestBuilder, Error, "Build structure is empty and was not explicitly allowed.");
 			return false;
 		}
 		if (!bBuildStructureIsWhole)
 		{
-			UE_LOG(LogManifestBuilder, Error, TEXT("Build structure added was not whole or complete."));
+			UE_LOGF(LogManifestBuilder, Error, "Build structure added was not whole or complete.");
 			return false;
 		}
 		if (BuildStructureSize != Manifest->GetBuildSize())
 		{
-			UE_LOG(LogManifestBuilder, Error, TEXT("Generated manifest build size did not equal build structure added."));
+			UE_LOGF(LogManifestBuilder, Error, "Generated manifest build size did not equal build structure added.");
 			return false;
+		}
+
+		if (Manifest->ManifestMeta.FeatureLevel <= EFeatureLevel::UsesRuntimeGeneratedBuildId)
+		{
+			Manifest->ManifestMeta.BuildId = FBuildPatchUtils::GetBackwardsCompatibleBuildId(Manifest->ManifestMeta);
+		}
+
+		if (ManifestEncryptionSecretId.IsValid())
+		{
+			if (!Manifest->EncryptData(ManifestEncryptionSecretId, ManifestEncryptionSecretKey))
+			{
+				UE_LOGF(LogManifestBuilder, Error, "Generated manifest failed to encrypt properly.");
+				return false;
+			}
 		}
 
 		// Everything seems fine.
@@ -210,26 +238,46 @@ namespace BuildPatchServices
 		return true;
 	}
 
-	bool FManifestBuilder::SaveToFile(const FString& Filename)
+	bool FManifestBuilder::SaveToFile(const FString& Filename, FSHAHash* OutSHA1Hash, FMD5Hash* OutMD5Hash)
 	{
 		// Check that previous validation from FinalizeData succeeded, the error should have been picked up.
 		bool bSuccess = false;
 		if (bFinalizationSucceeded)
 		{
 			const FString TmpFilename = Filename + TEXT("tmp");
-			bSuccess = Manifest->SaveToFile(TmpFilename, Manifest->ManifestMeta.FeatureLevel);
-			bSuccess = FileSystem->MoveFile(*Filename, *TmpFilename) && bSuccess;
+			bSuccess = Manifest->SaveToFile(TmpFilename, Manifest->ManifestMeta.FeatureLevel, OutSHA1Hash, OutMD5Hash);
+			if (!bSuccess)
+			{
+				UE_LOGF(LogManifestBuilder, Error, "Could not export manifest to %ls.", *TmpFilename);
+				return bSuccess;
+			}
+			bSuccess = FileSystem->MoveFile(*Filename, *TmpFilename);
+			if (!bSuccess)
+			{
+				UE_LOGF(LogManifestBuilder, Error, "Could not move manifest from %ls to %ls.", *TmpFilename, *Filename);
+			}
 		}
 		else
 		{
-			UE_LOG(LogManifestBuilder, Error, TEXT("Cannot save manifest when build integrity check did not succeed."));
+			UE_LOGF(LogManifestBuilder, Error, "Cannot save manifest when build integrity check did not succeed.");
 		}
 		return bSuccess;
+	}
+
+	FBuildPatchAppManifest& FManifestBuilder::GetManifest() const
+	{
+		check(bFinalizationSucceeded);
+		return *Manifest;
 	}
 
 	TArray<FChunkPart> FManifestBuilder::GetChunkPartsForFile(uint64 FileStart, uint64 FileSize, TSet<FGuid>& ReferencedChunks)
 	{
 		TArray<FChunkPart> FileChunkParts;
+		// Short circuit empty files
+		if (FileSize == 0)
+		{
+			return FileChunkParts;
+		}
 		// Collect all matching blocks.
 		TArray<FFileBlock> MatchingBlocks;
 		uint64 FileEnd = FileStart + FileSize;

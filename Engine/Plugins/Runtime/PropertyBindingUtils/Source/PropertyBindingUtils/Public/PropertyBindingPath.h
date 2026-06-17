@@ -16,6 +16,8 @@
 struct FPropertyBindingDataView;
 struct FPropertyBindingPath;
 
+#define UE_API PROPERTYBINDINGUTILS_API
+
 /**
  * Struct describing an indirection at specific segment at path.
  * Returned by FPropertyBindingPath::ResolveIndirections() and FPropertyBindingPath::ResolveIndirectionsWithValue().
@@ -80,6 +82,11 @@ struct FPropertyBindingPathIndirection
 	}
 
 #if WITH_EDITORONLY_DATA
+	FName GetDisplayName() const
+	{
+		return DisplayName;
+	}
+
 	FName GetRedirectedName() const
 	{
 		return RedirectedName;
@@ -117,6 +124,8 @@ private:
 	EPropertyBindingPropertyAccessType AccessType = EPropertyBindingPropertyAccessType::Offset;
 
 #if WITH_EDITORONLY_DATA
+	FName DisplayName;
+
 	/** Redirected name, if the give property name was not found but was reconciled using core redirect or property Guid. Requires ResolveIndirections/WithValue() to be called with bHandleRedirects = true. */
 	FName RedirectedName;
 
@@ -196,6 +205,16 @@ struct FPropertyBindingPathSegment
 	}
 
 #if WITH_EDITORONLY_DATA
+	FName GetDisplayName() const
+	{
+		return DisplayName;
+	}
+
+	void SetDisplayName(const FName InName)
+	{
+		DisplayName = InName;
+	}
+
 	FGuid GetPropertyGuid() const
 	{
 		return PropertyGuid;
@@ -224,6 +243,9 @@ private:
 	EPropertyBindingPropertyAccessType InstancedStructAccessType = EPropertyBindingPropertyAccessType::Unset;
 
 #if WITH_EDITORONLY_DATA
+	UPROPERTY(VisibleAnywhere, Category = "Bindings")
+	FName DisplayName;
+
 	/** Guid of the property for Blueprint classes, User Defined Structs, or Property Bags. */
 	UPROPERTY(transient, VisibleAnywhere, Category = "Bindings", AdvancedDisplay)
 	FGuid PropertyGuid;
@@ -271,7 +293,7 @@ struct FPropertyBindingPath
 	 * @param InPath Path string to parse
 	 * @return true if path was parsed successfully.
 	 */
-	PROPERTYBINDINGUTILS_API bool FromString(const FStringView InPath);
+	UE_API bool FromString(const FStringView InPath);
 
 	/**
 	 * Returns the property path as a one string. Highlight allows to decorate a specific segment.
@@ -281,7 +303,7 @@ struct FPropertyBindingPath
 	 * @param bOutputInstances if true, the instance struct types will be output. 
 	 * @param FirstSegment Index of the first path segment to be stringified.
 	 */
-	PROPERTYBINDINGUTILS_API FString ToString(const int32 HighlightedSegment = INDEX_NONE, const TCHAR* HighlightPrefix = nullptr, const TCHAR* HighlightPostfix = nullptr, const bool bOutputInstances = false, const int32 FirstSegment = 0) const;
+	UE_API FString ToString(const int32 HighlightedSegment = INDEX_NONE, const TCHAR* HighlightPrefix = nullptr, const TCHAR* HighlightPostfix = nullptr, const bool bOutputInstances = false, const int32 FirstSegment = 0) const;
 
 	/**
 	 * Resolves the property path against base struct type. The path is assumed to be relative to the BaseStruct.
@@ -289,10 +311,11 @@ struct FPropertyBindingPath
 	 * @param OutIndirections Indirections describing how the properties were accessed. 
 	 * @param OutError Optional, pointer to string where error will be logged if update fails.
 	 * @param bHandleRedirects If true, the method will try to resolve missing properties using core redirects, and properties on Blueprint and User Defined Structs by ID. Available only in editor builds!
+	 * @param bResetIndirectionsIfFailed If true, indirections resolved so far will be cleared if the path failed to resolve in the end. 
 	 * @return true of path could be resolved against the base value, and instance types were updated.
 	 */
-	PROPERTYBINDINGUTILS_API bool ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
-	PROPERTYBINDINGUTILS_API bool ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
+	UE_API bool ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false, bool bResetIndirectionsIfFailed = true) const;
+	UE_API bool ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false, bool bResetIndirectionsIfFailed = true) const;
 
 	/**
 	 * Resolves the property path against base value. The path is assumed to be relative to the BaseValueView.
@@ -300,19 +323,20 @@ struct FPropertyBindingPath
 	 * @param OutIndirections Indirections describing how the properties were accessed. 
 	 * @param OutError Optional, pointer to string where error will be logged if update fails.
 	 * @param bHandleRedirects If true, the method will try to resolve missing properties using core redirects, and properties on Blueprint and User Defined Structs by ID. Available only in editor builds!
+	 * @param bResetIndirectionsIfFailed If true, indirections resolved so far will be cleared if the path failed to resolve in the end.
 	 * @return true of path could be resolved against the base value, and instance types were updated.
 	 */
-	PROPERTYBINDINGUTILS_API bool ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
-	PROPERTYBINDINGUTILS_API bool ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
+	UE_API bool ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false, bool bResetIndirectionsIfFailed = true) const;
+	UE_API bool ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false, bool bResetIndirectionsIfFailed = true) const;
 
 	/**
 	 * Updates property segments from base struct type. The path is expected to be relative to the BaseStruct.
 	 * The method handles renamed properties (core redirect, Blueprint, User Defined Structs and Property Bags by ID).
-	 * @param BaseStruct Base value the path is relative to.
+	 * @param BaseStruct Base struct/class type the path is relative to
 	 * @param OutError Optional, pointer to string where error will be logged if update fails.
 	 * @return true of path could be resolved against the base value, and instance types were updated.
 	 */
-	PROPERTYBINDINGUTILS_API bool UpdateSegments(const UStruct* BaseStruct, FString* OutError = nullptr);
+	UE_API bool UpdateSegments(const UStruct* BaseStruct, FString* OutError = nullptr);
 
 	/**
 	 * Updates property segments from base value. The path is expected to be relative to the base value.
@@ -322,7 +346,46 @@ struct FPropertyBindingPath
 	 * @param OutError Optional, pointer to string where error will be logged if update fails.
 	 * @return true of path could be resolved against the base value, and instance types were updated.
 	 */
-	PROPERTYBINDINGUTILS_API bool UpdateSegmentsFromValue(const FPropertyBindingDataView BaseValueView, FString* OutError = nullptr);
+	UE_API bool UpdateSegmentsFromValue(const FPropertyBindingDataView BaseValueView, FString* OutError = nullptr);
+
+	/**
+	 * Updates property segments from resolved indirections. The path is expected to be relative to the base value.
+	 * The method updates instance types, and handles renamed properties (core redirect, Blueprint, User Defined Structs and Property Bags by ID).
+	 * By storing the instance types on the path, we can resolve the path without the base value later.
+	 * @param Indirections completely resolved indirections
+	 */
+	UE_API void UpdateSegmentsFromIndirections(const TConstArrayView<FPropertyBindingPathIndirection>& Indirections);
+
+	/**
+	 * Check if the binding path contains any structs from cached instance struct type.
+	 * @param InStructs any structs the binding path may contain
+	 * @return true if path contains any struct
+	 */
+	UE_API bool ContainsAnyStruct(TConstArrayView<const UStruct*> InStructs) const;
+
+	/**
+	 * Check if the binding path contains any structs from base struct type.
+	 * @param InStructs any structs the binding path may contain
+	 * @param BaseStruct Base struct/class type the path is relative to
+	 * @return true if path contains any struct
+	 */
+	UE_API bool ContainsAnyStruct(TConstArrayView<const UStruct*> InStructs, const UStruct* BaseStruct) const;
+
+	/**
+	 * Check if the binding path contains any structs from base value.
+	 * @param InStructs any structs the binding path may contain
+	 * @param BaseValueView Base value the path is relative to
+	 * @return true if path contains any struct
+	 */
+	UE_API bool ContainsAnyStructWithValue(TConstArrayView<const UStruct*> InStructs, const FPropertyBindingDataView BaseValueView) const;
+
+	/**
+	 * Check if indirections contain any structs. 
+	 * @param InStructs any structs the binding path may contain
+	 * @param Indirections Indirections resolved so far to check against
+	 * @return true if indirections contains any struct
+	 */
+	UE_API static bool IndirectionsContainAnyStruct(TConstArrayView<const UStruct*> InStructs, const TConstArrayView<FPropertyBindingPathIndirection> Indirections);
 
 	/** @return true if the path is empty. In that case the path points to the struct. */
 	bool IsPathEmpty() const
@@ -396,13 +459,13 @@ struct FPropertyBindingPath
 	}
 
 	/** Test if paths are equal. */
-	PROPERTYBINDINGUTILS_API bool operator==(const FPropertyBindingPath& RHS) const;
+	UE_API bool operator==(const FPropertyBindingPath& RHS) const;
 
 	/**
 	 * Test if this paths includes the provided path.
 	 * A path includes another one when they are == but this path can be longer.
 	 */
-	PROPERTYBINDINGUTILS_API bool Includes(const FPropertyBindingPath& Other) const;
+	UE_API bool Includes(const FPropertyBindingPath& Other) const;
 
 private:
 #if WITH_EDITORONLY_DATA
@@ -416,7 +479,7 @@ private:
 	TArray<FPropertyBindingPathSegment> Segments;
 
 	template<typename Allocator>
-	bool ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, Allocator>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
+	bool ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, Allocator>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false, bool bResetIndirectionsIfFailed = true) const;
 };
 
 
@@ -560,7 +623,14 @@ struct FPropertyBindingCopyInfo
 	UPROPERTY()
 	EPropertyCopyType Type = EPropertyCopyType::None;
 
-	/** If true, Copy will be performed from target property to the source property. */
+	/**
+	 * The source property and the target property are array properties.
+	 * The inner type of the source property can be promoted to the inner type of the target property.
+	 */
+	UPROPERTY()
+	bool bPromoteArrayCopy = false;
+
+	/** Copy will be performed from target property to the source property. */
 	UPROPERTY()
 	bool bCopyFromTargetToSource = false;
 };
@@ -594,3 +664,5 @@ struct FPropertyBindingCopyInfoBatch
 	UPROPERTY()
 	FPropertyBindingIndex16 PropertyFunctionsEnd;
 };
+
+#undef UE_API

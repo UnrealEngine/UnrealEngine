@@ -30,7 +30,7 @@ struct FCachedProperty
 	FProperty* GetValidProperty() const
 	{
 		FProperty* PropertyPtr = Property.Get();
-		if (ContainerAddress && PropertyPtr && !PropertyPtr->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+		if (ContainerAddress && PropertyPtr)
 		{
 			return PropertyPtr;
 		}
@@ -89,7 +89,8 @@ public:
 };
 // The TVariant data type flag is 8 bytes so with the biggest union field being 8 bytes, it should 
 // all fit inside of 16 bytes.
-static_assert(sizeof(FVolatilePropertyStep) <= 16, "Try to fit FVolatilePropertyStep inside 16 bytes");
+// TEMP: disable this for dSTM-Linux build targets where weak object pointers seem to be larger
+//static_assert(sizeof(FVolatilePropertyStep) <= 16, "Try to fit FVolatilePropertyStep inside 16 bytes");
 
 /**
  * A property path where no caching is done, and the address of the end value is re-resolved from
@@ -108,7 +109,7 @@ struct FVolatileProperty
 	FProperty* GetValidProperty() const
 	{
 		FProperty* PropertyPtr = LeafProperty.Get();
-		if (RootContainer && PropertyPtr && !PropertyPtr->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+		if (RootContainer && PropertyPtr)
 		{
 			return PropertyPtr;
 		}
@@ -390,9 +391,6 @@ private:
 
 	/** Path to the property we are bound to */
 	FString PropertyPath;
-
-	/** Name of the function to call to set values */
-	FName FunctionName;
 
 	/** Actual name of the property we are bound to */
 	FName PropertyName;

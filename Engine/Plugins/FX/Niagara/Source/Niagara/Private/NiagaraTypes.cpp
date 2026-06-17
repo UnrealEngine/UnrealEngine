@@ -431,12 +431,12 @@ FNiagaraLwcStructConverter BuildSWCStructure(UScriptStruct* NewStruct, UScriptSt
 		if (const FDoubleProperty* ChildAsDouble = CastField<const FDoubleProperty>(ChildProperty))
 		{
 			AlignedOffset = Align(AlignedOffset, ChildAsDouble->GetMinAlignment());
-			NewProperty = new FFloatProperty(NewStruct, ChildProperty->GetFName(), RF_Public);
+			NewProperty = new FFloatProperty(NewStruct, ChildProperty->GetFName());
 			StructConverter.AddConversionStep(ChildAsDouble->GetSize(), ChildAsDouble->GetOffset_ForInternal(), NewProperty->GetSize(), AlignedOffset, ENiagaraStructConversionType::DoubleToFloat);
 		}
 		else if (const FStructProperty* ChildAsStruct = CastField<const FStructProperty>(ChildProperty))
 		{
-			FStructProperty* NewStructProperty = new FStructProperty(NewStruct, ChildProperty->GetFName(), RF_Public);
+			FStructProperty* NewStructProperty = new FStructProperty(NewStruct, ChildProperty->GetFName());
 			NewProperty = NewStructProperty;
 
 			FName StructName = ChildAsStruct->Struct->GetFName();
@@ -494,7 +494,7 @@ FNiagaraLwcStructConverter BuildSWCStructure(UScriptStruct* NewStruct, UScriptSt
 
 		if ( NewProperty == nullptr )
 		{
-			UE_LOG(LogNiagara, Fatal, TEXT("Unsupported property '%s' in custom struct '%s'"), *InStruct->GetName(), *ChildProperty->GetName());
+			UE_LOGF(LogNiagara, Fatal, "Unsupported property '%ls' in custom struct '%ls'", *InStruct->GetName(), *ChildProperty->GetName());
 		}
 
 #if WITH_EDITORONLY_DATA

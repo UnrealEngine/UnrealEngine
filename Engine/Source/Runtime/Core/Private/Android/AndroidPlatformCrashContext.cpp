@@ -48,7 +48,7 @@ static void SetCrashContextOnGameThread(const FString KeyIn, const FString Value
 	}
 	else
 	{
-		UE_LOG(LogAndroid, Log, TEXT("Failed to set crash context `%s` = '%s'"), *KeyIn, *ValueIn);
+		UE_LOGF(LogAndroid, Log, "Failed to set crash context `%ls` = '%ls'", *KeyIn, *ValueIn);
 	}
 }
 
@@ -480,6 +480,12 @@ void FAndroidCrashContext::AddPlatformSpecificProperties() const
 	{
 		AddCrashProperty(*Iter.Key(), *Iter.Value());
 	}
+}
+
+bool FAndroidCrashContext::ShouldIncludeInPortableCallStackHash(const FCrashStackFrame& Frame) const
+{
+	// Match against libUnreal since GetPortableCallStack puts the .so name in the callstack
+	return Frame.ModuleName == TEXT("libUnreal");
 }
 
 void FAndroidCrashContext::GetPortableCallStack(const uint64* StackFrames, int32 NumStackFrames, TArray<FCrashStackFrame>& OutCallStack) const

@@ -44,9 +44,7 @@ FDMMaterialBuildState::~FDMMaterialBuildState()
 {
 	FDMMaterialNodeArranger(DynamicMaterial).ArrangeNodes();
 
-	// let the material update itself if necessary
-	DynamicMaterial->PreEditChange(nullptr);
-	DynamicMaterial->PostEditChange();
+	BuildMaterial();
 }
 
 UMaterial* FDMMaterialBuildState::GetDynamicMaterial() const
@@ -517,4 +515,10 @@ UMaterialExpression* FDMMaterialBuildState::GetGlobalExpression(FName InName) co
 void FDMMaterialBuildState::SetGlobalExpression(FName InName, UMaterialExpression* InExpression)
 {
 	GlobalExpressions.FindOrAdd(InName) = InExpression;
+}
+
+void FDMMaterialBuildState::BuildMaterial()
+{
+	DynamicMaterial->UpdateCachedExpressionData();
+	DynamicMaterial->CacheShaders(EMaterialShaderPrecompileMode::Background);
 }

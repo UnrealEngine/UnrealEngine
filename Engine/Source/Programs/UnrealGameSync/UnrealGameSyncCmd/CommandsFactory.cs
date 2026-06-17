@@ -58,7 +58,7 @@ namespace UnrealGameSyncCmd
 				"ugs clients",
 				"Lists all clients suitable for use on the current machine."
 			),
-				new CommandInfo("run", typeof(RunCommand), null,
+				new CommandInfo("run", typeof(RunCommand), typeof(RunCommandOptions),
 				"ugs run",
 				"Runs the editor for the current branch."
 			),
@@ -104,7 +104,15 @@ namespace UnrealGameSyncCmd
 				new CommandInfo("tools", typeof(ToolsCommand), typeof(ToolsCommandCommandOptions),
 				"ugs tools",
 				"Install a Custom Tool. Only available for windows."
-				)
+				),
+				new CommandInfo("archive", typeof(ArchiveCommand), typeof(ArchiveCommandOptions),
+				"ugs archive",
+				"Execute a command related to archives."
+				),
+				new CommandInfo("archive-override", typeof(ArchiveOverrideCommand), typeof(ArchiveOverrideCommandOptions),
+					"ugs archive-override",
+					"Execute a command related to archives overrides per project."
+				),
 			};
 		}
 	}

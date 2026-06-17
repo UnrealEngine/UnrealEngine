@@ -23,7 +23,7 @@
 #include "RenderCore.h"
 #include "MobileBasePassRendering.h"
 #include "Misc/Compression.h"
-
+#include "SceneViewState.h"
 
 /*-----------------------------------------------------------------------------
 	Globals
@@ -307,6 +307,12 @@ bool FSceneViewState::IsShadowOccluded(FSceneViewState::FProjectedShadowKey Shad
 
 void FSceneViewState::Destroy()
 {
+	if (SplitScreenDebugViewState != nullptr)
+	{
+		SplitScreenDebugViewState->Destroy();
+		SplitScreenDebugViewState = nullptr;
+	}
+
 	FSceneViewState* self = this;
 	ENQUEUE_RENDER_COMMAND(FSceneViewState_Destroy)(
 	[self](FRHICommandListImmediate& RHICmdList)
@@ -621,8 +627,8 @@ static void PrepareDirectionalLightShadowOcclusionQuery(uint32& BaseVertexIndex,
 {
 	const FViewMatrices& ViewMatrices = View.GetShadowViewMatrices();
 
-	const FMatrix& ViewMatrix = ViewMatrices.GetViewMatrix();
-	const FMatrix& ProjectionMatrix = ViewMatrices.GetProjectionMatrix();
+	const FMatrix& ViewMatrix = ViewMatrices.GetWorldToView();
+	const FMatrix& ProjectionMatrix = ViewMatrices.GetViewToClip();
 	const FVector CameraDirection = ViewMatrix.GetColumn(2);
 	const float SplitNear = ProjectedShadowInfo.CascadeSettings.SplitNear;
 
@@ -723,8 +729,7 @@ static bool AllocatePlanarReflectionOcclusionQuery(const FViewInfo& View, const 
 		else if (!View.IsPerspectiveProjection())
 		{
 			// Transform parallel near plane
-			static_assert((int32)ERHIZBuffer::IsInverted != 0, "Check equation for culling!");
-			bAllowBoundsTest = View.WorldToScreen(OcclusionBounds.Origin).Z - View.ViewMatrices.GetProjectionMatrix().M[2][2] * OcclusionBounds.SphereRadius < 1;
+			bAllowBoundsTest = View.WorldToScreen(OcclusionBounds.Origin).Z - View.ViewMatrices.GetViewToClip().M[2][2] * OcclusionBounds.SphereRadius < 1;
 		}
 		else
 		{
@@ -1019,8 +1024,8 @@ void FHZBOcclusionTester::Submit(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 				const int32 BlockY = BlockIndex / SizeInBlocksY;
 
 				FUpdateTextureRegion2D Region(BlockX * BlockSize, BlockY * BlockSize, 0, 0, BlockSize, BlockSize);
-				RHIUpdateTexture2D((FRHITexture*)BoundsCenterTexture->GetRHI(), 0, Region, BlockStride, (uint8*)CenterBuffer);
-				RHIUpdateTexture2D((FRHITexture*)BoundsExtentTexture->GetRHI(), 0, Region, BlockStride, (uint8*)ExtentBuffer);
+				RHICmdList.UpdateTexture2D((FRHITexture*)BoundsCenterTexture->GetRHI(), 0, Region, BlockStride, (uint8*)CenterBuffer);
+				RHICmdList.UpdateTexture2D((FRHITexture*)BoundsExtentTexture->GetRHI(), 0, Region, BlockStride, (uint8*)ExtentBuffer);
 			}
 		});
 	}
@@ -1069,7 +1074,7 @@ static void TrimAllOcclusionHistory(TArrayView<FViewInfo> Views)
 	}
 }
 
-void AllocateOcclusionTests(const FScene* Scene, FViewOcclusionQueriesPerView& QueriesPerView, TArrayView<FViewInfo> Views, TArrayView<const FVisibleLightInfo> VisibleLightInfos)
+void AllocateOcclusionTests(const FScene* Scene, FViewOcclusionQueriesPerView& QueriesPerView, TArrayView<FViewInfo> Views, const FVisibleLightInfoArray& VisibleLightInfos)
 {
 	SCOPED_NAMED_EVENT(FSceneRenderer_AllocateOcclusionTests, FColor::Emerald);
 
@@ -1257,19 +1262,20 @@ static void BeginOcclusionTests(
 	GraphicsPSOInit.RasterizerState = View.bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI();
 
 	// Set stereo viewports while accounting for the downsample factor
-	if (View.IsInstancedStereoPass())
+	if (View.IsInstancedStereo())
 	{
-		if (View.bIsMultiViewportEnabled)
-		{
-			const FIntRect ViewRect = GetDownscaledRect(View.ViewRect, DownsampleFactor);
-			const FIntRect SecondaryViewRect = GetDownscaledRect(View.GetInstancedView()->ViewRect, DownsampleFactor);
-			RHICmdList.SetStereoViewport(ViewRect.Min.X, SecondaryViewRect.Min.X, ViewRect.Min.Y, SecondaryViewRect.Min.Y, 0.0f, ViewRect.Max.X, SecondaryViewRect.Max.X, ViewRect.Max.Y, SecondaryViewRect.Max.Y, 1.0f);
-		}
-		else
-		{
-			const FIntRect ViewRect = GetDownscaledRect(View.ViewRectWithSecondaryViews, DownsampleFactor);
-			RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
-		}
+		const FIntRect ViewRect = GetDownscaledRect(View.ViewRect, DownsampleFactor);
+		const FIntRect SecondaryViewRect = GetDownscaledRect(View.GetInstancedView()->ViewRect, DownsampleFactor);
+		RHICmdList.SetStereoViewport(
+			ViewRect.Min.X,
+			SecondaryViewRect.Min.X,
+			ViewRect.Min.Y,
+			SecondaryViewRect.Min.Y,
+			0.0f, ViewRect.Max.X,
+			SecondaryViewRect.Max.X,
+			ViewRect.Max.Y,
+			SecondaryViewRect.Max.Y,
+			1.0f);
 	}
 	else
 	{
@@ -1454,7 +1460,6 @@ void FDeferredShadingSceneRenderer::RenderOcclusion(
 	if (bIsOcclusionTesting)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, HZB, "HZB");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, HZB);
 
 		uint32 DownsampleFactor = 1;
 		FRDGTextureRef SceneDepthTexture = SceneTextures.Depth.Target;
@@ -1515,7 +1520,6 @@ void FDeferredShadingSceneRenderer::RenderOcclusion(
 		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(OcclusionDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, BeginOcclusionTests, "BeginOcclusionTests");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, BeginOcclusionTests);
 
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("BeginOcclusionTests"),
@@ -1595,6 +1599,9 @@ void FSceneRenderer::WaitOcclusionTests(FRHICommandListImmediate& RHICmdList)
 	if (IsRunningRHIInSeparateThread())
 	{
 		SCOPE_CYCLE_COUNTER(STAT_OcclusionSubmittedFence_Wait);
+
+		// Wait for async execution tasks from the previous render frame, namely the FenceOcclusionTasks pass.
+		FRDGBuilder::WaitForAsyncExecuteTask();
 
 		// Count the number of fences in the queue for the view in question
 		const uint32 ViewStateUniqueID = GetViewStateUniqueID(this);

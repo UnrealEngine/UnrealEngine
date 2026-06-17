@@ -12,6 +12,8 @@
 #include "BuildGroomSplineSkinningNode.h"
 #include "GenerateGuidesCurvesNode.h"
 #include "SmoothGuidesCurvesNode.h"
+#include "AverageCurvesNode.h"
+#include "GuidesToJointsNode.h"
 #include "GroomDataflowVisualization.h"
 #include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
 #include "Dataflow/DataflowCategoryRegistry.h"
@@ -51,6 +53,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAttachCurveRootsDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBuildCurveWeightsDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBuildCurveLODsDataflowNode);
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowAverageCurves);
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowGuidesToJointsNode);
 
 	UE::Dataflow::FDataflowSimulationVisualizationRegistry::GetInstance().RegisterVisualization(
 		MakeUnique<UE::Groom::FGroomDataflowSimulationVisualization>());

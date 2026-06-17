@@ -26,13 +26,14 @@ bool FRigUnit_GetAnimationChannelBase::UpdateCache(const URigHierarchy* InHierar
 			FString ChannelName = Channel.ToString();
 			(void)FRigHierarchyModulePath(ChannelName).Split(nullptr, &ChannelName);
 			
+			const FName ChannelFName = *ChannelName;
 			for(const FRigBaseElement* Child : InHierarchy->GetChildren(ControlElement))
 			{
 				if(const FRigControlElement* ChildControl = Cast<FRigControlElement>(Child))
 				{
 					if(ChildControl->IsAnimationChannel())
 					{
-						if(ChildControl->GetDisplayName().ToString().Equals(ChannelName))
+						if(ChildControl->GetDisplayName().IsEqual(ChannelFName))
 						{
 							Key = ChildControl->GetKey();
 							Hash = ExpectedHash;

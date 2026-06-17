@@ -95,8 +95,9 @@ enum class EMetalShaderValidationType
 };
 
 class FMetalBindlessDescriptorManager;
-
+class FMetalStaticSamplers;
 class FMetalRayTracingCompactionRequestHandler;
+class FMetalRayTracingPipelineCache;
 
 class FMetalDevice
 {
@@ -104,22 +105,22 @@ public:
 	static FMetalDevice* CreateDevice();
 	virtual ~FMetalDevice();
 	
+	void PostInit();
+	
 	void EnumerateFeatureSupport();
 	inline bool SupportsFeature(EMetalFeatures InFeature) { return ((Features & InFeature) != 0); }
 	
 	inline FMetalResourceHeap& GetResourceHeap(void) { return Heap; }
 	
-	void EndDrawingViewport(bool bPresent);
+	void EndDrawingViewport(const FRHIPresentArgs& InPresentArgs);
 	
 	MTLTexturePtr CreateTexture(FMetalSurface* Surface, MTL::TextureDescriptor* Descriptor);
 	FMetalBufferPtr CreatePooledBuffer(FMetalPooledBufferArgs const& Args);
 	MTLEventPtr CreateEvent();
+	MTLSharedEventPtr CreateSharedEvent();
 	
 	void DrainHeap();
 	void GarbageCollect();
-	
-	/** Get the index of the bound Metal device in the global list of rendering devices. */
-	uint32 GetDeviceIndex(void) const;
 	
 	FMetalTempAllocator* GetTransferAllocator()
 	{
@@ -147,6 +148,11 @@ public:
     {
         return BindlessDescriptorManager;
     }
+	
+	FMetalStaticSamplers* GetStaticSamplers()
+	{
+		return StaticSamplers;
+	}
 #endif
 	
 #if METAL_DEBUG_OPTIONS
@@ -185,8 +191,12 @@ public:
 		return bShaderValidationEnabled;
 	}
 	
+	void ForceHeapSupport()
+	{
+		Features |= EMetalFeaturesHeaps;
+	}
 private:
-	FMetalDevice(MTL::Device* MetalDevice, uint32 DeviceIndex);
+	FMetalDevice(MTL::Device* MetalDevices);
 	
 	void FlushFreeList(bool const bFlushFences = true);
 	
@@ -197,9 +207,6 @@ private:
 	
 	/** A sempahore used to ensure that wait for previous frames to complete if more are in flight than we permit */
 	dispatch_semaphore_t FrameSemaphore;
-	
-	/** The index into the GPU device list for the selected Metal device */
-	uint32 DeviceIndex;
 	
 	/** Dynamic memory heap */
 	FMetalResourceHeap Heap;
@@ -247,11 +254,13 @@ private:
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
     /** Bindless Descriptor Heaps manager. */
     FMetalBindlessDescriptorManager* BindlessDescriptorManager;
+	FMetalStaticSamplers* StaticSamplers;
 #endif
 
 #if METAL_RHI_RAYTRACING
 	FMetalRayTracingCompactionRequestHandler* RayTracingCompactionRequestHandler;
-
+	FMetalRayTracingPipelineCache* RayTracingPipelineCache;
+	
 	void InitializeRayTracing();
 	void CleanUpRayTracing();
 	
@@ -259,6 +268,7 @@ public:
 	void UpdateRayTracing(FMetalRHICommandContext& Context);
 
 	inline FMetalRayTracingCompactionRequestHandler* GetRayTracingCompactionRequestHandler() const { return RayTracingCompactionRequestHandler; }
+	inline FMetalRayTracingPipelineCache* GetRayTracingPipelineCache() const { return RayTracingPipelineCache; }
 	
 	// Dummy Index buffer used when creating descriptors
 	FMetalBufferPtr DummyIndexBuffer;

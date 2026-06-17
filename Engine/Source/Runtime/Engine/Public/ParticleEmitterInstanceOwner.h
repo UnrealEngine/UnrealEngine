@@ -84,5 +84,5 @@ public:
 	virtual TArrayView<FParticleEventKismetData> GetKismetEvents() const = 0;
 
 protected:
-	virtual ~IParticleEmitterInstanceOwner() {}
+	virtual ~IParticleEmitterInstanceOwner() = default;
 };

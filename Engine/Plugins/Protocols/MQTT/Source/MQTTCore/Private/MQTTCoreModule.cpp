@@ -47,7 +47,7 @@ TSharedPtr<IMQTTClient, ESPMode::ThreadSafe> FMQTTCoreModule::GetOrCreateClient(
 
 	TSharedPtr<IMQTTClient, ESPMode::ThreadSafe> CreatedClient = MQTTClients.Add(ClientId, MakeShared<FMQTTClient, ESPMode::ThreadSafe>(InURL)).Pin();
 	ensure(MQTTClients.Num() > 0);
-	UE_LOG(LogMQTTCore, Display, TEXT("Created new Client, Num: %d"), MQTTClients.Num());
+	UE_LOGF(LogMQTTCore, Display, "Created new Client, Num: %d", MQTTClients.Num());
 
 	return CreatedClient;
 }
@@ -122,7 +122,7 @@ void FMQTTCoreModule::OnDestroyClientCommand(const TArray<FString>& InArgs)
 
 	const FGuid ClientId = FGuid(InArgs[0]);
 
-	UE_LOG(LogMQTTCore, Display, TEXT("DestroyClient: %s"), *ClientId.ToString());
+	UE_LOGF(LogMQTTCore, Display, "DestroyClient: %ls", *ClientId.ToString());
 
 	// If the input is valid, this client *should* exist in MQTTClients
 	ensureAlwaysMsgf(MQTTClients.Num() > 0, TEXT("Attempted to DestroyClient but MQTTClients was empty."));

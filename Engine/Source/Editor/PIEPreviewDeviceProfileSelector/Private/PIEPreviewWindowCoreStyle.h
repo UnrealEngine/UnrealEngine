@@ -6,7 +6,7 @@
 
 #include "Styling/SlateStyle.h"
 
-class FPIEPreviewWindowCoreStyle
+class UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") FPIEPreviewWindowCoreStyle
 {
 
 public:
@@ -15,12 +15,13 @@ public:
 	
 	static PIEPREVIEWDEVICEPROFILESELECTOR_API void InitializePIECoreStyle();
 	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** @return the singleton instance. */
 	static const ISlateStyle& Get()
 	{
 		return *(Instance.Get());
 	}
-
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 private:
 		
 	static PIEPREVIEWDEVICEPROFILESELECTOR_API TSharedPtr< class ISlateStyle > Instance;

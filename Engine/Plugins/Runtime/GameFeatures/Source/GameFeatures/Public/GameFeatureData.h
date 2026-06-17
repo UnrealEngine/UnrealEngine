@@ -52,15 +52,6 @@ public:
 	virtual TArray<FPrimaryAssetTypeInfo>& GetPrimaryAssetTypesToScan() { return PrimaryAssetTypesToScan; }
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	static UE_API void GetDependencyDirectoriesFromAssetData(const FAssetData& AssetData, TArray<FString>& OutDependencyDirectories);
-
-	//~Begin deprecation
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
-	UE_DEPRECATED(5.4, "GetContentBundleGuidsAssetRegistryTag is deprecated")
-	static FName GetContentBundleGuidsAssetRegistryTag() { return NAME_None; }
-	UE_DEPRECATED(5.4, "GetContentBundleGuidsFromAsset is deprecated, use GetDependencyDirectoriesFromAssetData")
-	static void GetContentBundleGuidsFromAsset(const FAssetData& Asset, TArray<FGuid>& OutContentBundleGuids) {}
-	//~End deprecation
 #endif //if WITH_EDITOR
 
 	/** Method to process the base ini file for the plugin during loading */
@@ -115,15 +106,14 @@ public:
 #endif
 
 private:
-#if WITH_EDITOR
-	UFUNCTION()
-	UE_API TArray<UClass*> GetDisallowedActions() const;
-#endif
-
 	/** Internal helper function to reload config data on objects as a result of a plugin INI being loaded */
 	static UE_API void ReloadConfigs(FConfigFile& PluginConfig);
 
 protected:
+#if WITH_EDITOR
+	UFUNCTION()
+	UE_API virtual TArray<UClass*> GetDisallowedActions() const;
+#endif
 
 	/** List of actions to perform as this game feature is loaded/activated/deactivated/unloaded */
 	UPROPERTY(EditDefaultsOnly, Instanced, Category="Game Feature | Actions", meta = (GetDisallowedClasses = "GetDisallowedActions"))

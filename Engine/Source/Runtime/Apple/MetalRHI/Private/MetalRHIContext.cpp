@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetalRHIContext.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalRHIPrivate.h"
 #include "MetalRHIRenderQuery.h"
 #include "MetalRHIVisionOSBridge.h"
@@ -54,18 +55,16 @@ void METALRHI_API SafeReleaseMetalObject(NS::Object* Object)
 	Object->release();
 }
 
-FMetalRHICommandContext::FMetalRHICommandContext(FMetalDevice& MetalDevice, class FMetalProfiler* InProfiler)
+FMetalRHICommandContext::FMetalRHICommandContext(FMetalDevice& MetalDevice)
 	: Device(MetalDevice)
 	, CommandQueue(Device.GetCommandQueue(EMetalQueueType::Direct))
-	, CommandList(Device.GetCommandQueue(EMetalQueueType::Direct))
-	, CurrentEncoder(MetalDevice, CommandList)
+	, CurrentEncoder(MetalDevice, CommandQueue)
 	, StateCache(MetalDevice)
 	, QueryBuffer(new FMetalQueryBufferPool(MetalDevice))
 	, RenderPassDesc(nullptr)
-	, Profiler(InProfiler)
 	, bWithinRenderPass(false)
 {
-	GlobalUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
+	StaticUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
 }
 
 FMetalRHICommandContext::~FMetalRHICommandContext()
@@ -90,6 +89,9 @@ void FMetalRHICommandContext::ResetContext()
 	
 	// make sure first SetRenderTarget goes through
 	StateCache.InvalidateRenderTargets();	
+	
+	ShaderBindingLayout = nullptr;
+	FMemory::Memzero(StaticUniformBuffers.GetData(), StaticUniformBuffers.Num() * sizeof(FRHIUniformBuffer*));
 	
 	bIsParallelContext = false;
 }
@@ -452,13 +454,6 @@ void FMetalRHICommandContext::ResolveTexture(UE::RHICore::FResolveTextureInfo In
 		Size.height = FMath::Max<uint32>(1, SourceDesc.Extent.Y >> Info.MipLevel);
 	}
 
-#if RHI_NEW_GPU_PROFILER == 0
-	if (Profiler)
-	{
-		Profiler->RegisterGPUWork();
-	}
-#endif
-
 	int32 ArraySliceBegin = Info.ArraySlice;
 	int32 ArraySliceEnd   = Info.ArraySlice + 1;
 
@@ -476,7 +471,6 @@ void FMetalRHICommandContext::ResolveTexture(UE::RHICore::FResolveTextureInfo In
 	
 	for (int32 ArraySlice = ArraySliceBegin; ArraySlice < ArraySliceEnd; ArraySlice++)
 	{
-		METAL_GPUPROFILE(FMetalProfiler::GetProfiler()->EncodeBlit(CurrentEncoder.GetCommandBufferStats(), __FUNCTION__));
 		Encoder->copyFromTexture(Source->MSAAResolveTexture.get(), ArraySlice, Info.MipLevel, Origin, Size, Destination->Texture.get(), ArraySlice, Info.MipLevel, Origin);
 	}
 	
@@ -498,29 +492,12 @@ void FMetalRHICommandContext::RHINextSubpass()
 #endif
 }
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-void FMetalRHICommandContext::RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery)
-{
-    MTL::Device* MTLDevice = Device.GetDevice();
-    
-    MTL::Timestamp CPUTimeStamp, GPUTimestamp;
-    MTLDevice->sampleTimestamps(&CPUTimeStamp, &GPUTimestamp);
-
-    CalibrationQuery->CPUMicroseconds[0] = uint64(CPUTimeStamp / 1000.0);
-    CalibrationQuery->GPUMicroseconds[0] = uint64(GPUTimestamp / 1000.0);
-}
-#endif
-
 void FMetalRHICommandContext::FillBuffer(MTL::Buffer* Buffer, NS::Range Range, uint8 Value)
 {
 	check(Buffer);
-	
-	MTL::BlitCommandEncoder *TargetEncoder;
-	
 	BeginBlitEncoder();
-	TargetEncoder = CurrentEncoder.GetBlitCommandEncoder();
-	METAL_GPUPROFILE(FMetalProfiler::GetProfiler()->EncodeBlit(CurrentEncoder.GetCommandBufferStats(), FString::Printf(TEXT("FillBuffer: %p %llu %llu"), Buffer, Range.location, Range.length)));
-	
+
+	MTL::BlitCommandEncoder* TargetEncoder = CurrentEncoder.GetBlitCommandEncoder();
 	check(TargetEncoder);
 	
 	TargetEncoder->fillBuffer(Buffer, Range, Value);
@@ -533,15 +510,23 @@ void FMetalRHICommandContext::CopyFromTextureToBuffer(MTL::Texture* Texture, uin
 	BeginBlitEncoder();
 	MTL::BlitCommandEncoder* Encoder = CurrentEncoder.GetBlitCommandEncoder();
 	check(Encoder);
-	
-	METAL_GPUPROFILE(FMetalProfiler::GetProfiler()->EncodeBlit(CurrentEncoder.GetCommandBufferStats(), __FUNCTION__));
+
+	if (Texture)
 	{
-		if(Texture)
-		{
-			Encoder->copyFromTexture(Texture, sourceSlice, sourceLevel, sourceOrigin, sourceSize,
-									 toBuffer->GetMTLBuffer(), destinationOffset + toBuffer->GetOffset(), destinationBytesPerRow, destinationBytesPerImage, options);
-		}
+		Encoder->copyFromTexture(
+			Texture,
+			sourceSlice,
+			sourceLevel,
+			sourceOrigin,
+			sourceSize,
+			toBuffer->GetMTLBuffer(),
+			destinationOffset + toBuffer->GetOffset(),
+			destinationBytesPerRow,
+			destinationBytesPerImage,
+			options
+		);
 	}
+
 	EndBlitEncoder();
 }
 
@@ -550,8 +535,7 @@ void FMetalRHICommandContext::CopyFromBufferToTexture(FMetalBufferPtr Buffer, ui
 	BeginBlitEncoder();
 	MTL::BlitCommandEncoder* Encoder = CurrentEncoder.GetBlitCommandEncoder();
 	check(Encoder);
-	
-	METAL_GPUPROFILE(FMetalProfiler::GetProfiler()->EncodeBlit(CurrentEncoder.GetCommandBufferStats(), __FUNCTION__));
+
 	if (options == MTL::BlitOptionNone)
 	{
 		Encoder->copyFromBuffer(Buffer->GetMTLBuffer(), sourceOffset + Buffer->GetOffset(), sourceBytesPerRow, sourceBytesPerImage, sourceSize,
@@ -572,8 +556,7 @@ void FMetalRHICommandContext::CopyFromTextureToTexture(MTL::Texture* Texture, ui
 	
 	MTL::BlitCommandEncoder* Encoder = CurrentEncoder.GetBlitCommandEncoder();
 	check(Encoder);
-	
-	METAL_GPUPROFILE(FMetalProfiler::GetProfiler()->EncodeBlit(CurrentEncoder.GetCommandBufferStats(), __FUNCTION__));
+
 	Encoder->copyFromTexture(Texture, sourceSlice, sourceLevel, sourceOrigin, sourceSize, toTexture, destinationSlice, destinationLevel, destinationOrigin);
 	
 	EndBlitEncoder();
@@ -586,10 +569,13 @@ void FMetalRHICommandContext::CopyFromBufferToBuffer(FMetalBufferPtr SourceBuffe
 	MTL::BlitCommandEncoder* Encoder = CurrentEncoder.GetBlitCommandEncoder();
 	check(Encoder);
 	
-	METAL_GPUPROFILE(FMetalProfiler::GetProfiler()->EncodeBlit(CurrentEncoder.GetCommandBufferStats(), __FUNCTION__));
-	
-	Encoder->copyFromBuffer(SourceBuffer->GetMTLBuffer(), SourceOffset + SourceBuffer->GetOffset(),
-							DestinationBuffer->GetMTLBuffer(), DestinationOffset + DestinationBuffer->GetOffset(), Size);
+	Encoder->copyFromBuffer(
+		SourceBuffer->GetMTLBuffer(),
+		SourceOffset + SourceBuffer->GetOffset(),
+		DestinationBuffer->GetMTLBuffer(),
+		DestinationOffset + DestinationBuffer->GetOffset(),
+		Size
+	);
 	
 	EndBlitEncoder();
 }
@@ -647,7 +633,7 @@ void FMetalRHICommandContext::SignalSyncPoint(FMetalSyncPoint* SyncPoint)
 	{
 		EndCommandBuffer();
 	}
-	
+ 
 	GetPayload(EPhase::Signal)->SyncPointsToSignal.Add(SyncPoint);
 }
 
@@ -679,17 +665,33 @@ void FMetalRHICommandContext::WaitForEvent(MTLEventPtr Event, uint32_t SignalCou
 	CurrentEncoder.WaitForEvent(Event, SignalCount);
 }
 
+void FMetalRHICommandContext::SignalSharedEvent(MTLSharedEventPtr Event, uint32_t SignalCount)
+{
+	if(!CurrentEncoder.GetCommandBuffer())
+	{
+		StartCommandBuffer();
+	}
+	CurrentEncoder.SignalEvent(Event, SignalCount);
+}
+
+void FMetalRHICommandContext::WaitForSharedEvent(MTLSharedEventPtr Event, uint32_t SignalCount)
+{
+	if(!CurrentEncoder.GetCommandBuffer())
+	{
+		StartCommandBuffer();
+	}
+	CurrentEncoder.WaitForEvent(Event, SignalCount);
+}
+
 void FMetalRHICommandContext::StartCommandBuffer()
 {
 	check(!CurrentEncoder.GetCommandBuffer());
 	
 	CurrentEncoder.StartCommandBuffer();
 	
-#if RHI_NEW_GPU_PROFILER
 	auto& Event = CurrentEncoder.GetCommandBuffer()->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(0);
 	Event.GPUTimestampTOP = 0;
 	CurrentEncoder.GetCommandBuffer()->SetBeginWorkTimestamp(&Event.GPUTimestampTOP);
-#endif
 	
 	// Add new command buffer to payload
 	GetPayload(EPhase::Execute)->CommandBuffersToExecute.Add(CurrentEncoder.GetCommandBuffer());
@@ -700,43 +702,15 @@ void FMetalRHICommandContext::EndCommandBuffer()
 	check(CurrentEncoder.GetCommandBuffer());
 	check(!bWithinRenderPass);
 	
-#if RHI_NEW_GPU_PROFILER
 	auto& Event = CurrentEncoder.GetCommandBuffer()->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
 	Event.GPUTimestampBOP = 0;
 	CurrentEncoder.GetCommandBuffer()->SetEndWorkTimestamp(&Event.GPUTimestampBOP);
-#endif
 	
 	if(CurrentEncoder.IsAnyCommandEncoderActive())
 	{
 		CurrentEncoder.EndEncoding();
 	}
 	CurrentEncoder.EndCommandBuffer(this);
-}
-
-void FMetalRHICommandContext::StartTiming(class FMetalEventNode* EventNode)
-{
-#if RHI_NEW_GPU_PROFILER == 0
-	bool const bHasCurrentCommandBuffer = CurrentEncoder.GetCommandBuffer();
-	
-	if(!bHasCurrentCommandBuffer)
-	{
-		StartCommandBuffer();
-	}
-
-	CurrentEncoder.GetCommandBuffer()->ActiveEventNodes.Add(EventNode);
-
-	EventNode->SyncPoint = GetContextSyncPoint();
-#endif
-}
-
-void FMetalRHICommandContext::EndTiming(class FMetalEventNode* EventNode)
-{
-#if RHI_NEW_GPU_PROFILER == 0
-	if(CurrentEncoder.GetCommandBuffer())
-	{
-		CurrentEncoder.GetCommandBuffer()->ActiveEventNodes.Remove(EventNode);
-	}
-#endif
 }
 
 void FMetalRHICommandContext::SynchronizeResource(MTL::Resource* Resource)
@@ -746,8 +720,7 @@ void FMetalRHICommandContext::SynchronizeResource(MTL::Resource* Resource)
 	BeginBlitEncoder();
 	MTL::BlitCommandEncoder* Encoder = CurrentEncoder.GetBlitCommandEncoder();
 	check(Encoder);
-	
-	METAL_GPUPROFILE(FMetalProfiler::GetProfiler()->EncodeBlit(CurrentEncoder.GetCommandBufferStats(), __FUNCTION__));
+
 	Encoder->synchronizeResource(Resource);
 	EndBlitEncoder();
 #endif
@@ -760,8 +733,7 @@ void FMetalRHICommandContext::SynchronizeTexture(MTL::Texture* Texture, uint32 S
 	BeginBlitEncoder();
 	MTL::BlitCommandEncoder* Encoder = CurrentEncoder.GetBlitCommandEncoder();
 	check(Encoder);
-	
-	METAL_GPUPROFILE(FMetalProfiler::GetProfiler()->EncodeBlit(CurrentEncoder.GetCommandBufferStats(), __FUNCTION__));
+
 	Encoder->synchronizeTexture(Texture, Slice, Level);
 	EndBlitEncoder();
 #endif
@@ -777,8 +749,6 @@ FMetalCommandBuffer* FMetalRHICommandContext::GetCurrentCommandBuffer()
 	return CurrentEncoder.GetCommandBuffer();
 }
 
-
-#if RHI_NEW_GPU_PROFILER
 void FMetalRHICommandContext::FlushProfilerStats()
 {
 	// Flush accumulated draw stats
@@ -788,7 +758,6 @@ void FMetalRHICommandContext::FlushProfilerStats()
 		StatEvent = {};
 	}
 }
-#endif
 
 void FMetalRHICommandContext::FlushCommands(EMetalFlushFlags FlushFlags)
 {
@@ -827,19 +796,13 @@ void FMetalRHICommandContext::FlushCommands(EMetalFlushFlags FlushFlags)
 
 FMetalRHIUploadContext::FMetalRHIUploadContext(FMetalDevice& Device)
 {
-	UploadContext = new FMetalRHICommandContext(Device, nullptr);
+	UploadContext = new FMetalRHICommandContext(Device);
 	UploadContext->ResetContext();
-	
-	WaitContext = new FMetalRHICommandContext(Device, nullptr);
-	WaitContext->ResetContext();
-	
-	UploadSyncEvent = Device.CreateEvent();
 }
 
 FMetalRHIUploadContext::~FMetalRHIUploadContext()
 {
 	delete UploadContext;
-	delete WaitContext;
 }
 
 void FMetalRHIUploadContext::Finalize(TArray<FMetalPayload*>& OutPayloads)
@@ -849,18 +812,10 @@ void FMetalRHIUploadContext::Finalize(TArray<FMetalPayload*>& OutPayloads)
 		Function(UploadContext);
 	}
 	
-	UploadSyncCounter++;
-	UploadContext->SignalEvent(UploadSyncEvent, UploadSyncCounter);
-	
 	UploadContext->Finalize(OutPayloads);
 	
 	UploadFunctions.Reset();
 	UploadContext->ResetContext();
-	
-	WaitContext->WaitForEvent(UploadSyncEvent, UploadSyncCounter);
-	WaitContext->Finalize(OutPayloads);
-	
-	WaitContext->ResetContext();
 }
 
 FMetalContextArray::FMetalContextArray(FRHIContextArray const& Contexts)

@@ -21,7 +21,7 @@ MOVIESCENE_API extern bool GRichComponentDebugging;
 
 struct IComponentDebuggingTypedPtr
 {
-	virtual ~IComponentDebuggingTypedPtr() {}
+	virtual ~IComponentDebuggingTypedPtr() = default;
 	void* Ptr;
 };
 template<typename T>
@@ -50,7 +50,7 @@ struct FComponentTypeDebugInfo
 	FString DebugName;
 	const TCHAR* DebugTypeName = nullptr;
 
-	virtual ~FComponentTypeDebugInfo() {}
+	virtual ~FComponentTypeDebugInfo() = default;
 	virtual void InitializeComponentHeader(void* Ptr) const
 	{
 		new (Ptr) FComponentHeader();

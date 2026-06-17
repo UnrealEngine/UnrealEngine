@@ -4,8 +4,10 @@
 
 #include "CoreTypes.h"
 
-#include "Trace/Trace.h" // TraceLog, for UE::Trace::FEventRef8
+// TraceLog
+#include "Trace/Trace.h" // for UE::Trace::FEventRef8
 
+// TraceAnalyzer
 #include "Io.h"
 
 namespace UE
@@ -208,6 +210,9 @@ public:
 
 	void WriteValueFloat(float Value)       { Appendf("%f", Value); }
 	void WriteValueDouble(double Value)     { Appendf("%f", Value); }
+
+	void WriteValueFloatAuto(float Value);
+	void WriteValueDoubleAuto(double Value);
 
 	void WriteValueTime(double Time)        { Appendf("%f", Time); }
 	void WriteValueNull()                   { Append("null"); }

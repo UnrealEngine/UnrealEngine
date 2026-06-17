@@ -2,6 +2,7 @@
 
 #include "PostProcess/PostProcessVisualizeCalibrationMaterial.h"
 #include "EngineGlobals.h"
+#include "SceneView.h"
 
 static bool IsPostProcessVisualizeCalibrationColorMaterialEnabled(const FSceneView& View)
 {

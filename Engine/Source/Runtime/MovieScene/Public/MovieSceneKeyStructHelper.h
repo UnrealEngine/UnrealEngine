@@ -106,7 +106,7 @@ struct FMovieSceneChannelValueHelper
 	/** Underlying implementation interface */
 	struct IChannelValueHelper
 	{
-		virtual ~IChannelValueHelper(){}
+		virtual ~IChannelValueHelper()= default;
 		/** Set the user value from the specified time */
 		virtual void SetUserValueFromTime(FFrameNumber InUnifiedTime) = 0;
 		/** Set the curve's key value and time from the user value, with the specified time */

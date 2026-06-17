@@ -26,6 +26,7 @@ public class AudioCaptureRtAudio : ModuleRules
 		}
 		else if(Target.Platform == UnrealTargetPlatform.Mac)
         {
+			bRequiresPlatformSDK = true;
             PublicFrameworks.AddRange(new string[] { "CoreAudio", "AudioUnit", "AudioToolbox" });
             PublicDefinitions.Add("WITH_RTAUDIO=1");
             PublicDefinitions.Add("WITH_AUDIOCAPTURE=1");

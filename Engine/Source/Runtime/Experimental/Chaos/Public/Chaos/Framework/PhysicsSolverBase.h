@@ -57,6 +57,7 @@ namespace Chaos
 	extern CHAOS_API int32 UseAsyncInterpolation;
 	extern CHAOS_API int32 ForceDisableAsyncPhysics;
 	extern CHAOS_API FRealSingle AsyncInterpolationMultiplier;
+	extern CHAOS_API int32 RewindBeforeAdvance;
 
 	struct FSubStepInfo
 	{
@@ -174,13 +175,38 @@ namespace Chaos
 #endif
 	};
 
-	// Container for all steps required to fully update a solver
-	struct FAllSolverTasks
+
+	/**
+	 * Task responsible for rewinding the solver if required by networked physics
+	 */
+	class FPhysicsSolverRewindTask
 	{
+	public:
+
+		FPhysicsSolverRewindTask(FPhysicsSolverBase& InSolver, FPushPhysicsData* InPushData) : Solver(InSolver), PushData(InPushData) {}
+
+		TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(FPhysicsSolverRewindTask, STATGROUP_TaskGraphTasks); }
+		static CHAOS_API ENamedThreads::Type GetDesiredThread();
+		static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
+		void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) { RewindSolver(); }
+		void RewindSolver();
+
+	private:
+
+		FPhysicsSolverBase& Solver;
+		FPushPhysicsData* PushData;
+	};
+
+	// Container for all steps required to fully update a solver
+	class FAllSolverTasks
+	{
+	public:
+
 		FAllSolverTasks(FPhysicsSolverBase& InSolver, FPushPhysicsData* PushData)
 			: ProcessPushData(InSolver, PushData)
 			, GTPreSimCallbacks(InSolver)
 			, AdvanceTask(InSolver, PushData)
+			, RewindTask(InSolver, PushData)
 			, Solver(InSolver)
 		{
 		}
@@ -188,16 +214,20 @@ namespace Chaos
 		FPhysicsSolverProcessPushDataTask ProcessPushData;
 		FPhysicsSolverFrozenGTPreSimCallbacks GTPreSimCallbacks;
 		FPhysicsSolverAdvanceTask AdvanceTask;
+		FPhysicsSolverRewindTask RewindTask;
 
 		CHAOS_API void AdvanceSolver();
+
+	private:
 
 		FPhysicsSolverBase& Solver;
 	};
 
 	// Container for all physics-thread steps required to update a solver
 	// This leaves out the game thread callbacks for situations that require and update only in a physics-thread context
-	struct FSolverTasksPTOnly
+	class FSolverTasksPTOnly
 	{
+	public:
 		FSolverTasksPTOnly() = delete;
 		FSolverTasksPTOnly(const FSolverTasksPTOnly&) = delete;
 		FSolverTasksPTOnly(FSolverTasksPTOnly&&) = delete;
@@ -207,13 +237,17 @@ namespace Chaos
 		FSolverTasksPTOnly(FPhysicsSolverBase& InSolver, FPushPhysicsData* InPushData)
 			: ProcessPushData(InSolver, InPushData)
 			, AdvanceTask(InSolver, InPushData)
+			, RewindTask(InSolver, InPushData)
 			, Solver(InSolver)
 		{}
+	
+		CHAOS_API void AdvanceSolver();
+
+	private:
 
 		FPhysicsSolverProcessPushDataTask ProcessPushData;
 		FPhysicsSolverAdvanceTask AdvanceTask;
-
-		CHAOS_API void AdvanceSolver();
+		FPhysicsSolverRewindTask RewindTask;
 
 		FPhysicsSolverBase& Solver;
 	};
@@ -388,6 +422,7 @@ namespace Chaos
 			}
 
 			RegisterSimCallbackObject_External(NewCallbackObject);
+			NewCallbackObject->PostInitialize_External();
 			return NewCallbackObject;
 		}
 
@@ -417,7 +452,17 @@ namespace Chaos
 
 		void UnregisterAndFreeSimCallbackObject_External(ISimCallbackObject* SimCallbackObject)
 		{
+			SimCallbackObject->PreShutdown_External();
 			MarshallingManager.UnregisterSimCallbackObject_External(SimCallbackObject);
+
+			// Unregister external callback
+			for (int32 Idx = InjectInputsWatchers_External.Num() - 1; Idx >= 0; --Idx)
+			{
+				if (InjectInputsWatchers_External[Idx]->bPendingDelete_External)
+				{
+					InjectInputsWatchers_External.RemoveAtSwap(Idx, EAllowShrinking::No);
+				}
+			}
 		}
 
 		template <typename Lambda>
@@ -452,7 +497,17 @@ namespace Chaos
 			return MRewindData.Get();
 		}
 
+		const FRewindData* GetRewindData() const
+		{
+			return MRewindData.Get();
+		}
+
 		IRewindCallback* GetRewindCallback()
+		{
+			return MRewindCallback.Get();
+		}
+
+		const IRewindCallback* GetRewindCallback() const
 		{
 			return MRewindCallback.Get();
 		}
@@ -476,24 +531,17 @@ namespace Chaos
 			return bUseCollisionResimCache;
 		}
 
-		UE_DEPRECATED(5.6, "Use SetPhysicsReplication_Internal")
-			void SetPhysicsReplication(FPhysicsReplicationAsync* InPhysicsReplication)
-		{
-			PhysicsReplication_DEPRECATED = InPhysicsReplication;
-		}
-
-		UE_DEPRECATED(5.6, "Use GetPhysicsReplication_Internal which return the interface instead of the implementation")
-			FPhysicsReplicationAsync* GetPhysicsReplication()
-		{
-			return PhysicsReplication_DEPRECATED;
-		}
-
 		void SetPhysicsReplication_Internal(IPhysicsReplicationAsync* InPhysicsReplication)
 		{
 			PhysicsReplicationAsync = InPhysicsReplication;
 		}
 
 		IPhysicsReplicationAsync* GetPhysicsReplication_Internal()
+		{
+			return PhysicsReplicationAsync;
+		}
+
+		const IPhysicsReplicationAsync* GetPhysicsReplication_Internal() const
 		{
 			return PhysicsReplicationAsync;
 		}
@@ -587,10 +635,12 @@ namespace Chaos
 
 		CHAOS_API void EnableAsyncMode(FReal FixedDt);
 		
-		FReal GetAsyncDeltaTime() const { return AsyncDt; } 
+		FReal GetAsyncDeltaTime() const { return AsyncDt; }
+		void SetAsyncDeltaTime(FReal InDt) { AsyncDt = InDt; }
 		
 		CHAOS_API void DisableAsyncMode();
 		
+		virtual void AddResimulationRequest_Internal(FPushPhysicsData& PushData);
 		virtual void ConditionalApplyRewind_Internal(){}
 		virtual bool IsResimming() const {return false;}
 
@@ -624,26 +674,7 @@ namespace Chaos
 			bGameThreadFrozen = InGameThreadFrozen;
 		}
 
-		virtual void ApplyCallbacks_Internal()
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(ApplySimCallbacks);
-
-			//if delta time is 0 we are flushing data, user callbacks should not be triggered because there is no sim
-			if(MLastDt > 0)
-			{
-				const FReal SimTime = GetSolverTime();
-				for (ISimCallbackObject* Callback : SimCallbackObjects)
-				{
-					if (Callback->HasOption(ESimCallbackOptions::RunOnFrozenGameThread) == bGameThreadFrozen)
-					{
-						FScopedTraceSolverCallback TraceCallback(Callback);
-
-						Callback->SetSimAndDeltaTime_Internal(SimTime, MLastDt);
-						Callback->PreSimulate_Internal();
-					}
-				}
-			}
-		}
+		virtual void ApplyCallbacks_Internal();
 
 		void FinalizeCallbackData_Internal()
 		{
@@ -776,13 +807,7 @@ namespace Chaos
 		float GetAsyncInterpolationMultiplier() const { return AsyncMultiplier; }
 
 		/** Check if we can enable debugging informations for network physics */
-		static bool CanDebugNetworkPhysicsPrediction()
-		{
-			static int32 DebugNetworkPhysicsPrediction = 0;
-			static FAutoConsoleVariableRef CVarDebugNetworkPhysicsPrediction(TEXT("np2.DebugNetworkPhysicsPrediction"), DebugNetworkPhysicsPrediction, TEXT("Debugs network physics prediction"));
-
-			return !!DebugNetworkPhysicsPrediction;
-		}
+		CHAOS_API static bool CanDebugNetworkPhysicsPrediction();
 
 		/** Check if network physics is enables or not */
 		static bool IsNetworkPhysicsPredictionEnabled()
@@ -798,19 +823,11 @@ namespace Chaos
 			return PhysicsHistoryTimeLength;
 		}
 
-
 		/** Get the number of physics history frames to cache */
 		static int32 GetPhysicsHistoryCount()
 		{
 			const int32 PhysicsHistoryCount = FChaosSolversModule::GetModule()->GetSettingsProvider().GetPhysicsHistoryCount();
 			return PhysicsHistoryCount;
-		}
-
-		UE_DEPRECATED(5.5, "ResimulationErrorThreshold has been renamed, please use GetResimulationErrorPositionThreshold.")
-		static float ResimulationErrorThreshold()
-		{
-			const float ResimulationErrorThreshold = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorPositionThreshold();
-			return ResimulationErrorThreshold;
 		}
 
 		static bool GetResimulationErrorPositionThresholdEnabled()
@@ -862,13 +879,7 @@ namespace Chaos
 		}
 
 		/** Return the interpolation lerp in case the resim is off */
-		static float NetworkPhysicsInterpolationLerp()
-		{
-			static float NetworkPhysicsPredictionInterpLerp = 0.1f;
-			static FAutoConsoleVariableRef CVarNetworkPhysicsPredictionInterpLerp(TEXT("np2.NetworkPhysicsPredictionInterpLerp"), NetworkPhysicsPredictionInterpLerp, TEXT("State lerp value in between the target state and the current one in case resim is disabled or if the pawn is not possessed (continuous correction)"));
-
-			return NetworkPhysicsPredictionInterpLerp;
-		}
+		CHAOS_API static float NetworkPhysicsInterpolationLerp();
 
 		/** Get the standalone solver flag */
 		bool IsStandaloneSolver() const { return bIsStandaloneSolver;}
@@ -925,13 +936,14 @@ namespace Chaos
 		TArray<ISimCallbackObject*> ContactModifiers;
 		TArray<ISimCallbackObject*> RegistrationWatchers;
 		TArray<ISimCallbackObject*> UnregistrationWatchers;
+		TArray<ISimCallbackObject*> InjectInputsWatchers_External;
+		TArray<ISimCallbackObject*> ProcessInputsWatchers;
 		TArray<ISimCallbackObject*> PhysicsObjectUnregistrationWatchers;
 
 		TUniquePtr<FRewindData> MRewindData;
 		TUniquePtr<IRewindCallback> MRewindCallback;
-		FPhysicsReplicationAsync* PhysicsReplication_DEPRECATED;
-		IPhysicsReplicationAsync* PhysicsReplicationAsync;
-		IPhysicsReplicationLODAsync* PhysicsReplicationLODAsync;
+		IPhysicsReplicationAsync* PhysicsReplicationAsync = nullptr;
+		IPhysicsReplicationLODAsync* PhysicsReplicationLODAsync = nullptr;
 
 		bool bUseCollisionResimCache;
 
@@ -950,6 +962,13 @@ namespace Chaos
 		{
 			ensure(SimCallbackObject->Solver == nullptr);	//double register?
 			SimCallbackObject->SetSolver_External(this);
+
+			// Register external callback
+			if (SimCallbackObject->HasOption(ESimCallbackOptions::InjectInputsExternal))
+			{
+				InjectInputsWatchers_External.Add(SimCallbackObject);
+			}
+
 			MarshallingManager.RegisterSimCallbackObject_External(SimCallbackObject);
 		}
 
@@ -984,6 +1003,7 @@ namespace Chaos
 		friend FChaosSolversModule;
 		friend FPhysicsSolverProcessPushDataTask;
 		friend FPhysicsSolverAdvanceTask;
+		friend FPhysicsSolverRewindTask;
 
 		template<ELockType>
 		friend struct TSolverSimMaterialScope;

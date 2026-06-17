@@ -30,7 +30,8 @@
 #define SHADINGMODELID_SINGLELAYERWATER		10
 #define SHADINGMODELID_THIN_TRANSLUCENT		11
 #define SHADINGMODELID_SUBSTRATE			12		// Temporary while we convert everything to Substrate
-#define SHADINGMODELID_NUM					13
+#define SHADINGMODELID_SUBSTRATE_TOON		13
+#define SHADINGMODELID_NUM					14
 #define SHADINGMODELID_MASK					0xF		// 4 bits reserved for ShadingModelID			
 
 // The flags are defined so that 0 value has no effect!
@@ -43,6 +44,13 @@
 
 #define SSS_PROFILE_ID_INVALID  255
 #define SSS_PROFILE_ID_PERPIXEL 512
+
+// This is selected so that the maximum of the LUT is <= 1.0. The maximum can be PI for D_GGX.
+#define GGX_MAX_LUT_LOAD_SCALE		(PI)
+#define GGX_MAX_LUT_STORE_SCALE		(1.0 / GGX_MAX_LUT_LOAD_SCALE)
+#define GGX_MAX_LUT_RESOLUTION		32
+#define GGX_MAX_LUT_LOAD_UV_SCALE	((float(GGX_MAX_LUT_RESOLUTION) - 1.0f) / float(GGX_MAX_LUT_RESOLUTION))
+#define GGX_MAX_LUT_LOAD_UV_BIAS	(0.5f / float(GGX_MAX_LUT_RESOLUTION))
 
 // for debugging and to visualize
 float3 GetShadingModelColor(uint ShadingModelID)
@@ -131,6 +139,19 @@ float DielectricIorToF0(float Ior)
 {
 	const float F0Sqrt = (Ior-1)/(Ior+1);
 	const float F0 = F0Sqrt*F0Sqrt;
+	return F0;
+}
+
+// Note: n and k are usually measured in spectral domain
+// There is no good/correct translation to linear sRGB
+// One could use linear sRGB measurement curve's peaks
+// * R primary ~ 610-630 nm
+// * G primary ~ 530-550 nm
+// * B primary ~ 450-470 nm
+float3 ConductorIorToF0(float3 n, float3 k)
+{
+	const float3 k2 = k*k;
+	const float3 F0 = (Pow2(n-1) + k2) / (Pow2(n+1) + k2);
 	return F0;
 }
 

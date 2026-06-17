@@ -4,8 +4,11 @@
 
 #include "CoreTypes.h"
 #include "Factory/AnimNextFactoryParams.h"
+#include "Templates/SubScriptStructOf.h"
+#include "UAF/UAFAssetData.h"
 
-class UAnimNextAnimationGraph;
+class IUAFAssetData;
+class UUAFAnimGraph;
 class UObject;
 
 namespace UE::UAF
@@ -23,70 +26,52 @@ namespace UE::UAF
 namespace UE::UAF
 {
 
-struct FFactoryParamsInitializerContext
-{
-	// Get the object used to initialize the params (e.g. AnimSequence for a player)
-	const UObject* GetObject() const
-	{
-		return Object;
-	}
-
-	// Access a struct during initialization (for instance to inject an AnimSequence)
-	template<typename StructType>
-	bool AccessStruct(TFunctionRef<void(StructType&)> InFunction) const
-	{
-		for (TInstancedStruct<FAnimNextTraitSharedData>& StructData : StructDatas)
-		{
-			if (StructData.GetScriptStruct() == TBaseStructure<StructType>::Get())
-			{
-				InFunction(StructData.GetMutable<StructType>());
-				return true;
-			}
-		}
-		return false;
-	}
-
-private:
-	friend FAnimGraphFactory;
-
-	TArrayView<TInstancedStruct<FAnimNextTraitSharedData>> StructDatas;
-	const UObject* Object = nullptr;
-};
-
 // Creates or recycles programmatically-generated graphs
 // Uses the hash of the recipe to determine if the graph has been created already.
 // If the hash matches one that has already been created but graph has already been GCed it will be re-created as needed.
 struct FAnimGraphFactory
 {
-	// Make a graph from the specified recipe
-	// If the object is an UAnimNextAnimationGraph, it will be returned rather than build a new one
-	UAFANIMGRAPH_API static const UAnimNextAnimationGraph* GetOrBuildGraph(const UObject* InObject, const IAnimGraphBuilder& InBuilder);
+	// warning: duplicate functionality with IGraphFactory
+	UAFANIMGRAPH_API static const UUAFAnimGraph* GetOrBuildGraph(UE::UAF::FGraphAssetHandleConstView InAsset, const FAnimNextFactoryParams& Params = FAnimNextFactoryParams());
 
 	// Make a graph from the specified recipe
-	UAFANIMGRAPH_API static const UAnimNextAnimationGraph* BuildGraph(const IAnimGraphBuilder& InBuilder);
+	UAFANIMGRAPH_API static const UUAFAnimGraph* BuildGraph(const IAnimGraphBuilder& InBuilder);
 
-	// Make the default graph for running a UAnimNextAnimationGraph asset (allowing graphs to blend between each other)
-	UAFANIMGRAPH_API static const UAnimNextAnimationGraph* GetDefaultGraphHost();
+	// Make the default graph for running a UUAFAnimGraph asset (allowing graphs to blend between each other)
+	UAFANIMGRAPH_API static const UUAFAnimGraph* GetDefaultGraphHost();
 
-	// Get default params used to build & initialize a graph according to registered object class
-	UAFANIMGRAPH_API static const FAnimNextFactoryParams& GetDefaultParamsForClass(const UClass* InClass);
-
-	// Get default params used to build & initialize a graph according to registered object class, copying InObject via the registered initializer
-	// Effective equivalent of GetDefaultParamsForClass and InitializeDefaultParamsForObject.
-	UAFANIMGRAPH_API static FAnimNextFactoryParams GetDefaultParamsForObject(const UObject* InObject);
+	UAFANIMGRAPH_API static FAnimNextFactoryParams GetDefaultParamsForAsset(FGraphAssetHandleConstView Asset);
 
 	// Applies default initializer to the params (usually injecting the object pointer) 
-	UAFANIMGRAPH_API static void InitializeDefaultParamsForObject(const UObject* InObject, FAnimNextFactoryParams& InOutParams);
+	UAFANIMGRAPH_API static void InitializeDefaultParamsForAsset(FGraphAssetHandleConstView Asset, FAnimNextFactoryParams& InOutParams);
 
-	// Function used to initialize the object for the factory-generated graph
-	using FParamsInitializer = TFunction<void(const FFactoryParamsInitializerContext&)>;
+	template<typename TAssetData>
+	using TParamsInitializer = TFunction<void(const TAssetData&, FAnimNextFactoryParams&)>;
 
-	// Register default params used to build & initialize a graph according to the supplied object class
-	UAFANIMGRAPH_API static void RegisterDefaultParamsForClass(const UClass* InClass, FAnimNextFactoryParams&& InParams, FParamsInitializer&& InInitializer);
+	template<typename TAssetData>
+	static void RegisterAsset(FAnimNextFactoryParams&& InParams, TParamsInitializer<TAssetData>&& InInitializer = nullptr)
+	{
+		static_assert(std::is_base_of_v<FUAFGraphFactoryAsset, TAssetData> == true); // TAssetData must derive from FUAFGraphAssetData
 
-	// Get all registered classes used to generate factory graphs
-	UAFANIMGRAPH_API static TConstArrayView<UClass*> GetRegisteredClasses();
+		if (InInitializer != nullptr)
+		{
+			RegisterAsset(TAssetData::StaticStruct(), MoveTemp(InParams), [InInitializer](const TConstStructView<FUAFGraphFactoryAsset>& AssetData, FAnimNextFactoryParams& OutParams)
+			{
+				if (InInitializer.IsSet())
+				{
+					InInitializer(*AssetData.GetPtr<TAssetData>(), OutParams);
+				}
+			});
+		}
+		else
+		{
+			RegisterAsset(TAssetData::StaticStruct(), MoveTemp(InParams), nullptr);
+		}
 
+	}
+
+	static TConstArrayView<TSoftObjectPtr<UScriptStruct>> GetSupportedAssetDataTypes() { return AllFactoryStructs; };
+	
 private:
 	// Called on module init
 	UAFANIMGRAPH_API static void Init();
@@ -96,6 +81,17 @@ private:
 
 	// Called before engine shutdown to clear internal state while UObjects are still valid
 	static void OnPreExit();
+
+	// Function used to initialize the object for the factory-generated graph
+	using FParamsInitializer = TFunction<void(const TConstStructView<FUAFGraphFactoryAsset>&, FAnimNextFactoryParams&)>;
+	
+	// Register default params used to build & initialize a graph according to the supplied asset class
+	UAFANIMGRAPH_API static void RegisterAsset(const TSubScriptStructOf<FUAFGraphFactoryAsset>& AssetStructType, FAnimNextFactoryParams&& InParams, FParamsInitializer&& InInitializer);
+
+	static const TPair<FAnimNextFactoryParams, FParamsInitializer>* FindGraphParamsForAssetData(FGraphAssetHandleConstView AssetData);
+	static TMap<FTopLevelAssetPath, TPair<FAnimNextFactoryParams, FParamsInitializer>> DefaultParamsForObject;
+
+	static TArray<TSoftObjectPtr<UScriptStruct>> AllFactoryStructs;
 
 	friend AnimGraph::FAnimNextAnimGraphModule;
 };

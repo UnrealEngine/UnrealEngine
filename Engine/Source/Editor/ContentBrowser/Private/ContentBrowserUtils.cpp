@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-
 #include "ContentBrowserUtils.h"
 
 #include "Algo/MinElement.h"
 #include "Algo/NoneOf.h"
 #include "Algo/Unique.h"
+#include "Algo/Transform.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "CollectionManagerModule.h"
@@ -21,6 +21,7 @@
 #include "ContentBrowserItem.h"
 #include "ContentBrowserItemData.h"
 #include "ContentBrowserSingleton.h"
+#include "ContentBrowserStyle.h"
 #include "CoreGlobals.h"
 #include "Framework/Application/IMenu.h"
 #include "Framework/Application/MenuStack.h"
@@ -58,6 +59,7 @@
 #include "SPathView.h"
 #include "SlateOptMacros.h"
 #include "SlotBase.h"
+#include "SNavigationBar.h"
 #include "SourceControlOperations.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
@@ -72,9 +74,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Text/STextBlock.h"
-#include "Algo/Transform.h"
-#include "ContentBrowserStyle.h"
-#include "SNavigationBar.h"
+#include "Widgets/Views/STableRow.h"
 
 class SWidget;
 struct FGeometry;
@@ -405,6 +405,11 @@ void ContentBrowserUtils::DisplayConfirmationPopup(const FText& Message, const F
 		.OnNoClicked( OnNoClicked );
 
 	Popup->OpenPopup(ParentContent);
+}
+
+bool ContentBrowserUtils::DisplayConfirmationDialog(const FText& InTitle, const FText& InMessage)
+{
+	return FMessageDialog::Open(EAppMsgType::YesNo, InMessage, InTitle) == EAppReturnType::Type::Yes;
 }
 
 FString ContentBrowserUtils::GetItemReferencesText(const TArray<FContentBrowserItem>& Items)
@@ -866,42 +871,87 @@ bool ContentBrowserUtils::CanExploreFolders(const TArray<FContentBrowserItem>& I
 	return false;
 }
 
-template <typename OutputContainerType>
-void ConvertLegacySelectionToVirtualPathsImpl(TArrayView<const FAssetData> InAssets, TArrayView<const FString> InFolders, const bool InUseFolderPaths, OutputContainerType& OutVirtualPaths)
+TArray<FContentBrowserItem> ContentBrowserUtils::ConvertLegacySelectionToItems(TArrayView<const FAssetData> InAssets, TArrayView<const FString> InFolders)
 {
-	OutVirtualPaths.Reset();
-	if (InAssets.Num() == 0 && InFolders.Num() == 0)
-	{
-		return;
-	}
-
 	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
 
-	auto AppendVirtualPath = [&OutVirtualPaths](FName InPath)
-	{
-		OutVirtualPaths.Add(InPath);
-		return true;
-	};
+	TArray<FContentBrowserItem> Items;
+	Items.Reserve(InAssets.Num() + InFolders.Num());
 
-	for (const FAssetData& Asset : InAssets)
+	if (!InAssets.IsEmpty())
 	{
-		ContentBrowserData->Legacy_TryConvertAssetDataToVirtualPaths(Asset, InUseFolderPaths, AppendVirtualPath);
+		const TSharedRef<FPathPermissionList>& FolderPermissions = FAssetToolsModule::GetModule().Get().GetFolderPermissionList();
+
+		TArray<FName> VirtualPaths;
+		VirtualPaths.Reserve(InAssets.Num());
+
+		auto AppendVirtualPath = [&VirtualPaths](FName VirtualPath)
+		{
+			VirtualPaths.Add(VirtualPath);
+			return true;
+		};
+
+		for (const FAssetData& AssetData : InAssets)
+		{
+			if (FolderPermissions->PassesStartsWithFilter(AssetData.GetObjectPathString()))
+			{
+				const int32 PreviousNumVirtualPaths = VirtualPaths.Num();
+				ContentBrowserData->Legacy_TryConvertAssetDataToVirtualPaths(AssetData, /*UseFolderPaths*/false, AppendVirtualPath);
+				if (VirtualPaths.Num() > PreviousNumVirtualPaths)
+				{
+					// If we found a virtual path, continue, otherwise the item may only exist as an alias, so try those next.
+					continue;
+				}
+			}
+
+			TArray<FContentBrowserItemPath> Aliases = ContentBrowserData->GetAliasesForPath(*AssetData.GetObjectPathString());
+			for (const FContentBrowserItemPath& Alias : Aliases)
+			{
+				if (FolderPermissions->PassesStartsWithFilter(Alias.GetInternalPathName()))
+				{
+					VirtualPaths.Add(Alias.GetVirtualPathName());
+					break;
+				}
+			}
+		}
+
+		for (const FName& VirtualPath : VirtualPaths)
+		{
+			FContentBrowserItem ItemToSync = ContentBrowserData->GetItemAtPath(VirtualPath, EContentBrowserItemTypeFilter::IncludeFiles);
+			if (ItemToSync.IsValid())
+			{
+				Items.Add(MoveTemp(ItemToSync));
+			}
+		}
 	}
 
-	for (const FString& Folder : InFolders)
+	if (!InFolders.IsEmpty())
 	{
-		ContentBrowserData->Legacy_TryConvertPackagePathToVirtualPaths(*Folder, AppendVirtualPath);
+		TArray<FName> VirtualPaths;
+		VirtualPaths.Reserve(InFolders.Num());
+
+		auto AppendVirtualPath = [&VirtualPaths](FName VirtualPath)
+		{
+			VirtualPaths.Add(VirtualPath);
+			return true;
+		};
+
+		for (const FString& Folder : InFolders)
+		{
+			ContentBrowserData->Legacy_TryConvertPackagePathToVirtualPaths(*Folder, AppendVirtualPath);
+		}
+
+		for (const FName& VirtualPath : VirtualPaths)
+		{
+			FContentBrowserItem ItemToSync = ContentBrowserData->GetItemAtPath(VirtualPath, EContentBrowserItemTypeFilter::IncludeFolders);
+			if (ItemToSync.IsValid())
+			{
+				Items.Add(MoveTemp(ItemToSync));
+			}
+		}
 	}
-}
 
-void ContentBrowserUtils::ConvertLegacySelectionToVirtualPaths(TArrayView<const FAssetData> InAssets, TArrayView<const FString> InFolders, const bool InUseFolderPaths, TArray<FName>& OutVirtualPaths)
-{
-	ConvertLegacySelectionToVirtualPathsImpl(InAssets, InFolders, InUseFolderPaths, OutVirtualPaths);
-}
-
-void ContentBrowserUtils::ConvertLegacySelectionToVirtualPaths(TArrayView<const FAssetData> InAssets, TArrayView<const FString> InFolders, const bool InUseFolderPaths, TSet<FName>& OutVirtualPaths)
-{
-	ConvertLegacySelectionToVirtualPathsImpl(InAssets, InFolders, InUseFolderPaths, OutVirtualPaths);
+	return Items;
 }
 
 void ContentBrowserUtils::AppendAssetFilterToContentBrowserFilter(const FARFilter& InAssetFilter, const TSharedPtr<FPathPermissionList>& InAssetClassPermissionList, const TSharedPtr<FPathPermissionList>& InFolderPermissionList, FContentBrowserDataFilter& OutDataFilter)
@@ -1062,7 +1112,14 @@ bool ContentBrowserUtils::IsFavoriteFolder(const FContentBrowserItemPath& Folder
 	const FName InvariantPath = ContentBrowserUtils::GetInvariantPath(FolderPath);
 	if (!InvariantPath.IsNone())
 	{
-		return FContentBrowserSingleton::Get().FavoriteFolderPaths.Contains(InvariantPath.ToString());
+		if (const UContentBrowserFavoriteProjectSettings* FavoriteSettings = UContentBrowserFavoriteProjectSettings::Get())
+		{
+			const FContentBrowserFavoriteItem Favorite
+			{
+				.Path = InvariantPath.ToString()
+			};
+			return FavoriteSettings->FavoriteItems.Contains(Favorite);
+		}
 	}
 
 	return false;
@@ -1075,24 +1132,177 @@ void ContentBrowserUtils::AddFavoriteFolder(const FString& FolderPath, bool bFlu
 
 void ContentBrowserUtils::AddFavoriteFolder(const FContentBrowserItemPath& FolderPath)
 {
-	const FName InvariantPath = ContentBrowserUtils::GetInvariantPath(FolderPath);
+	// Insert at the end
+	InsertFavoriteFolder(FolderPath, FContentBrowserItemPath(), EItemDropZone::OntoItem);
+}
+
+void ContentBrowserUtils::InsertFavoriteFolder(const FContentBrowserItemPath& InFolderPath, const FContentBrowserItemPath& InFolderContext, EItemDropZone InPositionContext)
+{
+	const FName InvariantPath = ContentBrowserUtils::GetInvariantPath(InFolderPath);
 	if (InvariantPath.IsNone())
 	{
 		return;
 	}
+	
+	const FName TargetFolderPath = ContentBrowserUtils::GetInvariantPath(InFolderContext);
+	const FString TargetFolder = TargetFolderPath.ToString();
 
-	const FString InvariantFolder = InvariantPath.ToString();
-
-	FContentBrowserSingleton::Get().FavoriteFolderPaths.AddUnique(InvariantFolder);
-
-	if (UContentBrowserConfig* EditorConfig = UContentBrowserConfig::Get())
+	// Do not move item on itself
+	if (InvariantPath == TargetFolderPath)
 	{
-		EditorConfig->Favorites.Add(InvariantFolder);
+		return;
+	}
+	
+	UContentBrowserFavoriteProjectSettings* FavoriteSettings = UContentBrowserFavoriteProjectSettings::Get();
+	if (!FavoriteSettings)
+	{
+		return;
+	}
+	
+	FContentBrowserFavoriteItem FavoriteItem
+	{
+		.Path = InvariantPath.ToString()
+	};
+	const int32 CurrentIndex = FavoriteSettings->FavoriteItems.Find(FavoriteItem);
+	
+	// Item already exists, do not proceed further
+	if (CurrentIndex != INDEX_NONE)
+	{
+		return;
+	}
+	
+	int32 TargetIndex = INDEX_NONE;
+	if (!TargetFolderPath.IsNone())
+	{
+		const FContentBrowserFavoriteItem TargetItem
+		{
+			.Path = TargetFolder
+		};
 
-		UContentBrowserConfig::Get()->SaveEditorConfig();
+		TargetIndex = FavoriteSettings->FavoriteItems.Find(TargetItem);
+		
+		// Target item was not found, do not proceed further
+		if (TargetIndex == INDEX_NONE)
+		{
+			return;
+		}
+	}
+	
+	// If no target specified, move it at the end
+	if (TargetIndex == INDEX_NONE)
+	{
+		FavoriteSettings->FavoriteItems.Add(FavoriteItem);
+	}
+	else
+	{
+		FavoriteSettings->FavoriteItems.Insert(
+			FavoriteItem,
+			InPositionContext == EItemDropZone::AboveItem ? TargetIndex : TargetIndex + 1
+		);
 	}
 
-	FContentBrowserSingleton::Get().BroadcastFavoritesChanged(FolderPath, true);
+	FavoriteSettings->SaveConfig();
+	FContentBrowserSingleton::Get().BroadcastFavoritesChanged(InFolderPath, /** Added */true);
+}
+
+void ContentBrowserUtils::MoveFavoriteFolder(const FContentBrowserItemPath& InFolderPath, const FContentBrowserItemPath& InFolderContext, EItemDropZone InPositionContext)
+{
+	const FName InvariantPath = ContentBrowserUtils::GetInvariantPath(InFolderPath);
+	if (InvariantPath.IsNone())
+	{
+		return;
+	}
+	
+	const FName TargetFolderPath = ContentBrowserUtils::GetInvariantPath(InFolderContext);
+	const FString TargetFolder = TargetFolderPath.ToString();
+
+	// Do not move item on itself
+	if (InvariantPath == TargetFolderPath)
+	{
+		return;
+	}
+	
+	UContentBrowserFavoriteProjectSettings* FavoriteSettings = UContentBrowserFavoriteProjectSettings::Get();
+	if (!FavoriteSettings)
+	{
+		return;
+	}
+	
+	FContentBrowserFavoriteItem FavoriteItem
+	{
+		.Path = InvariantPath.ToString()
+	};
+	const int32 CurrentIndex = FavoriteSettings->FavoriteItems.Find(FavoriteItem);
+	
+	// Item does not exist, do not proceed further
+	if (CurrentIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	int32 TargetIndex = INDEX_NONE;
+	if (!TargetFolderPath.IsNone())
+	{
+		const FContentBrowserFavoriteItem TargetItem
+		{
+			.Path = TargetFolder
+		};
+
+		TargetIndex = FavoriteSettings->FavoriteItems.Find(TargetItem);
+		
+		// Target item was not found, do not proceed further
+		if (TargetIndex == INDEX_NONE)
+		{
+			return;
+		}
+	}
+
+	// In case of a move, get the actual item with all its options first then remove it to insert it again
+	FavoriteItem = FavoriteSettings->FavoriteItems[CurrentIndex];
+	FavoriteSettings->FavoriteItems.RemoveAt(CurrentIndex, EAllowShrinking::No);
+
+	// If no target specified, move it at the end
+	if (TargetIndex == INDEX_NONE)
+	{
+		FavoriteSettings->FavoriteItems.Add(FavoriteItem);
+	}
+	else
+	{
+		if (TargetIndex > CurrentIndex)
+		{
+			TargetIndex -= 1;
+		}
+
+		FavoriteSettings->FavoriteItems.Insert(
+			FavoriteItem,
+			InPositionContext == EItemDropZone::AboveItem ? TargetIndex : TargetIndex + 1
+		);
+	}
+
+	FavoriteSettings->SaveConfig();
+	FContentBrowserSingleton::Get().BroadcastFavoritesChanged(InFolderPath, /** Added */false);
+}
+
+FContentBrowserFavoriteItem* ContentBrowserUtils::FindFavoriteFolder(const FContentBrowserItemPath& InFolderPath)
+{
+	const FName InvariantPath = ContentBrowserUtils::GetInvariantPath(InFolderPath);
+	if (InvariantPath.IsNone())
+	{
+		return nullptr;
+	}
+
+	UContentBrowserFavoriteProjectSettings* FavoriteSettings = UContentBrowserFavoriteProjectSettings::Get();
+	if (!FavoriteSettings)
+	{
+		return nullptr;
+	}
+	
+	return FavoriteSettings->FavoriteItems.FindByPredicate(
+		[Path = InvariantPath.ToString()](const FContentBrowserFavoriteItem& InItem)
+		{
+			return InItem.Path.Equals(Path);
+		}
+	);
 }
 
 void ContentBrowserUtils::RemoveFavoriteFolder(const FContentBrowserItemPath& FolderPath)
@@ -1102,19 +1312,23 @@ void ContentBrowserUtils::RemoveFavoriteFolder(const FContentBrowserItemPath& Fo
 	{
 		return;
 	}
-
-	FString InvariantFolder = InvariantPath.ToString();
-
-	FContentBrowserSingleton::Get().FavoriteFolderPaths.Remove(InvariantFolder);
-
-	if (UContentBrowserConfig* EditorConfig = UContentBrowserConfig::Get())
+	
+	UContentBrowserFavoriteProjectSettings* FavoriteSettings = UContentBrowserFavoriteProjectSettings::Get();
+	if (!FavoriteSettings)
 	{
-		EditorConfig->Favorites.Remove(InvariantFolder);
-
-		UContentBrowserConfig::Get()->SaveEditorConfig();
+		return;
 	}
 
-	FContentBrowserSingleton::Get().BroadcastFavoritesChanged(FolderPath, false);
+	const FContentBrowserFavoriteItem FavoriteItem
+	{
+		.Path = InvariantPath.ToString()
+	};
+
+	if (FavoriteSettings->FavoriteItems.Remove(FavoriteItem) > 0)
+	{
+		FavoriteSettings->SaveConfig();
+		FContentBrowserSingleton::Get().BroadcastFavoritesChanged(FolderPath, false);
+	}
 }
 
 void ContentBrowserUtils::RemoveFavoriteFolder(const FString& FolderPath, bool bFlushConfig)
@@ -1122,9 +1336,18 @@ void ContentBrowserUtils::RemoveFavoriteFolder(const FString& FolderPath, bool b
 	RemoveFavoriteFolder(FContentBrowserItemPath(FolderPath, EContentBrowserPathType::Virtual));
 }
 
-const TArray<FString>& ContentBrowserUtils::GetFavoriteFolders()
+TArray<FString> ContentBrowserUtils::GetFavoriteFolders()
 {
-	return FContentBrowserSingleton::Get().FavoriteFolderPaths;
+	TArray<FString> FavoriteFolders;
+	if (const UContentBrowserFavoriteProjectSettings* FavoriteSettings = UContentBrowserFavoriteProjectSettings::Get())
+	{
+		FavoriteFolders.Reserve(FavoriteSettings->FavoriteItems.Num());
+		for (const FContentBrowserFavoriteItem& FavoriteItem : FavoriteSettings->FavoriteItems)
+		{
+			FavoriteFolders.Emplace(FavoriteItem.Path);
+		}
+	}
+	return FavoriteFolders;
 }
 
 void ContentBrowserUtils::AddShowPrivateContentFolder(const FStringView VirtualFolderPath, const FName Owner)

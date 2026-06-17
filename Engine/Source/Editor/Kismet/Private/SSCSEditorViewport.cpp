@@ -15,6 +15,7 @@
 #include "Engine/Engine.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/World.h"
+#include "SceneInterface.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandList.h"
@@ -66,7 +67,10 @@ bool IsViewModeSupported(EViewModeIndex InViewModeIndex)
 	case VMI_Unlit:
 	case VMI_Lit:
 	case VMI_BrushWireframe:
+	case VMI_ReflectionOverride:
+	case VMI_CollisionPawn:
 	case VMI_CollisionVisibility:
+	case VMI_PathTracing:
 	case VMI_Clay:
 	case VMI_Zebra:
 	case VMI_FrontBackFace:
@@ -95,28 +99,31 @@ void SSCSEditorViewport::Construct(const FArguments& InArgs)
 	// Save off the Blueprint editor reference, we'll need this later
 	BlueprintEditorPtr = InArgs._BlueprintEditor;
 
+	// Store the pre-configured mode tools (if provided)
+	ModeTools = InArgs._ModeTools;
+
 	SEditorViewport::Construct( SEditorViewport::FArguments() );
 
 	// Restore last used feature level
 	if (ViewportClient.IsValid())
 	{
 		UWorld* World = ViewportClient->GetPreviewScene()->GetWorld();
-		if (World != nullptr)
+		if (World != nullptr && GWorld != nullptr && GWorld->Scene != nullptr)
 		{
-			World->ChangeFeatureLevel(GWorld->GetFeatureLevel());
+			World->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 		}
 	}
 
-	// Use a delegate to inform the attached world of feature level changes.
+	// Use a delegate to inform the attached world of preview platform changes.
 	UEditorEngine* Editor = (UEditorEngine*)GEngine;
-	PreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda([this](ERHIFeatureLevel::Type NewFeatureLevel)
+	PreviewFeatureLevelChangedHandle = Editor->OnPreviewShaderPlatformChanged().AddLambda([this](EShaderPlatform NewShaderPlatform)
 		{
 			if(ViewportClient.IsValid())
 			{
 				UWorld* World = ViewportClient->GetPreviewScene()->GetWorld();
 				if (World != nullptr)
 				{
-					World->ChangeFeatureLevel(NewFeatureLevel);
+					World->ShaderPlatformChanged(NewShaderPlatform);
 
 					// Refresh the preview scene. Don't change the camera.
 					RequestRefresh(false);
@@ -131,13 +138,7 @@ void SSCSEditorViewport::Construct(const FArguments& InArgs)
 SSCSEditorViewport::~SSCSEditorViewport()
 {
 	UEditorEngine* Editor = (UEditorEngine*)GEngine;
-	Editor->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
-
-	if(ViewportClient.IsValid())
-	{
-		// Reset this to ensure it's no longer in use after destruction
-		ViewportClient->Viewport = NULL;
-	}
+	Editor->OnPreviewShaderPlatformChanged().Remove(PreviewFeatureLevelChangedHandle);
 }
 
 bool SSCSEditorViewport::IsVisible() const
@@ -151,7 +152,7 @@ TSharedRef<FEditorViewportClient> SSCSEditorViewport::MakeEditorViewportClient()
 	FPreviewScene* PreviewScene = BlueprintEditorPtr.Pin()->GetPreviewScene();
 
 	// Construct a new viewport client instance.
-	ViewportClient = MakeShareable(new FSCSEditorViewportClient(BlueprintEditorPtr, PreviewScene, SharedThis(this)));
+	ViewportClient = MakeShareable(new FSCSEditorViewportClient(BlueprintEditorPtr, PreviewScene, SharedThis(this), ModeTools.Get()));
 	ViewportClient->SetRealtime(true);
 	ViewportClient->bSetListenerPosition = false;
 	ViewportClient->VisibilityDelegate.BindSP(this, &SSCSEditorViewport::IsVisible);
@@ -186,16 +187,16 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 
 			// Add the "Camera" submenu.
 			{
-				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowCameraMovement()));
+				// Add camera options for viewport and show all options
+				UE::UnrealEd::FViewportCameraMenuOptions CameraMenuOptions;
+				CameraMenuOptions.ShowAll();
+				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(CameraMenuOptions));
 				
 				const FName SubmenuName = UToolMenus::JoinMenuPaths(ViewportToolbarName, "Camera");
                 UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu(SubmenuName);
                 FToolMenuSection& MovementSection = Submenu->FindOrAddSection("Movement");
                 MovementSection.AddMenuEntry(FBlueprintEditorCommands::Get().ResetCamera);
 			}
-
-			// TODO: Filter this menu with IsViewModeSupportedDelegate (see further down in this file) and remove the
-			// "Exposure" section.
 
 			// Add the "View Modes" sub menu.
 			{
@@ -215,16 +216,9 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 				RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
 			}
 
-			// Add the "Show" submenu.
+			// Add the "Show" submenu with all flags, exclude some level viewport specific flags below
 			{
-				RightSection.AddEntry(UE::UnrealEd::CreateShowSubmenu(FNewToolMenuDelegate::CreateLambda(
-					[](UToolMenu* Submenu) -> void
-					{
-						FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None);
-						UnnamedSection.AddMenuEntry(FBlueprintEditorCommands::Get().ShowFloor);
-						UnnamedSection.AddMenuEntry(FBlueprintEditorCommands::Get().ShowGrid);
-					})
-				));
+				RightSection.AddEntry(UE::UnrealEd::CreateDefaultShowSubmenu());
 			}
 
 			// Add the "Performance & Scalability" submenu.
@@ -264,9 +258,39 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 			UUnrealEdViewportToolbarContext* const ContextObject = NewObject<UUnrealEdViewportToolbarContext>();
 			ContextObject->Viewport = SharedThis(this);
 
+			// Filter unrelated/irrelevant flags for BP editor
+			const TArray<FEngineShowFlags::EShowFlag> ExcludedShowFlags
+			{
+				FEngineShowFlags::EShowFlag::SF_Atmosphere,
+				FEngineShowFlags::EShowFlag::SF_BSP,
+				FEngineShowFlags::EShowFlag::SF_Cloud,
+				FEngineShowFlags::EShowFlag::SF_Fog,
+				FEngineShowFlags::EShowFlag::SF_Landscape,
+				FEngineShowFlags::EShowFlag::SF_MediaPlanes,
+				FEngineShowFlags::EShowFlag::SF_Navigation,
+			};
+			ContextObject->ExcludedShowMenuFlags.Append(ExcludedShowFlags);
+
+			const TArray<EShowFlagGroup> ExcludedShowGroupFlags
+			{
+				EShowFlagGroup::SFG_PostProcess,
+				EShowFlagGroup::SFG_LightTypes,
+				EShowFlagGroup::SFG_LightingComponents,
+				EShowFlagGroup::SFG_LightingFeatures,
+				EShowFlagGroup::SFG_Lumen,
+				EShowFlagGroup::SFG_MegaLights,
+				EShowFlagGroup::SFG_Nanite,
+				EShowFlagGroup::SFG_Developer,
+				EShowFlagGroup::SFG_Visualize,
+				EShowFlagGroup::SFG_Advanced,
+				EShowFlagGroup::SFG_Custom,
+			};
+			ContextObject->ExcludedShowMenuGroupFlags.Append(ExcludedShowGroupFlags);
+
 			// Setup the callback to filter available view modes
-			ContextObject->IsViewModeSupported =
-				UE::UnrealEd::IsViewModeSupportedDelegate::CreateStatic(&UE::SCSEditor::Private::IsViewModeSupported);
+			ContextObject->IsViewModeSupported = UE::UnrealEd::IsViewModeSupportedDelegate::CreateStatic(
+			 	&UE::SCSEditor::Private::IsViewModeSupported
+			);
 
 			// Setup the callback to hide/show specific sections
 			ContextObject->DoesViewModeMenuShowSection = UE::UnrealEd::DoesViewModeMenuShowSectionDelegate::CreateStatic(

@@ -3,26 +3,27 @@
 #pragma once
 
 #include "Render/Projection/IDisplayClusterProjectionPolicyFactory.h"
-#include "Policy/DisplayClusterProjectionPolicyBase.h"
-
-class FDisplayClusterProjectionVIOSOLibrary;
+#include "Policy/DisplayClusterProjectionPolicyFactoryBase.h"
 
 /**
- * Implements projection policy factory for the 'VIOSO' policy
+ * Factory for the 'VIOSO' projection policy (Windows only).
+ * Creates policies backed by the VIOSO warping and blending library.
+ * The factory owns the shared VIOSO library instance; policy creation fails
+ * if the library is unavailable or not yet initialized.
  */
 class FDisplayClusterProjectionVIOSOPolicyFactory
 	: public IDisplayClusterProjectionPolicyFactory
+	, protected FDisplayClusterProjectionPolicyFactoryBase
 {
 public:
 	FDisplayClusterProjectionVIOSOPolicyFactory();
 	virtual ~FDisplayClusterProjectionVIOSOPolicyFactory() = default;
 
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterProjectionPolicyFactory
-	//////////////////////////////////////////////////////////////////////////////////////////////
+	//~ Begin IDisplayClusterProjectionPolicyFactory
 	virtual TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> Create(const FString& ProjectionPolicyId, const FDisplayClusterConfigurationProjection* InConfigurationProjectionPolicy) override;
+	//~ End IDisplayClusterProjectionPolicyFactory
 
 private:
-	TSharedPtr<FDisplayClusterProjectionVIOSOLibrary, ESPMode::ThreadSafe> VIOSOLibrary;
+	TSharedPtr<class FDisplayClusterProjectionVIOSOLibrary, ESPMode::ThreadSafe> VIOSOLibrary;
 };

@@ -14,13 +14,25 @@ struct FAnimNextModule_ActionEvent : public FAnimNextTraitEvent
 {
 	DECLARE_ANIM_TRAIT_EVENT(FAnimNextModule_ActionEvent, FAnimNextTraitEvent)
 
+	FAnimNextModule_ActionEvent() = default;
+
+	FAnimNextModule_ActionEvent(TUniqueFunction<void(void)>&& InActionFunction)
+		: ActionFunction(MoveTemp(InActionFunction))
+	{}
+
 	// Whether or not this event is thread-safe and can execute on any thread
 	// Events that are not thread-safe will execute on the main thread
 	virtual bool IsThreadSafe() const { return false; }
 
 	// Executes the schedule action
 	// Derived types can override this and implement whatever they wish instead of using a lambda
-	virtual void Execute() const { ActionFunction(); }
+	virtual void Execute() const
+	{
+		if (ActionFunction.IsSet())
+		{
+			ActionFunction();
+		}
+	}
 
 	// The optional action to execute
 	TUniqueFunction<void(void)> ActionFunction;

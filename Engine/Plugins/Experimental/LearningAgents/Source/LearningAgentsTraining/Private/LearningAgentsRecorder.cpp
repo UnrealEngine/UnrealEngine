@@ -4,12 +4,9 @@
 
 #include "LearningAgentsManager.h"
 #include "LearningAgentsInteractor.h"
-#include "LearningAgentsRecording.h"
 #include "LearningLog.h"
 #include "LearningTrainer.h"
 
-#include "UObject/Package.h"
-#include "Engine/World.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 
@@ -64,7 +61,7 @@ void ULearningAgentsRecorder::FAgentRecordBuffer::Push(
 	const TLearningArrayView<1, const float> Observation,
 	const TLearningArrayView<1, const float> Action)
 {
-	if (StepNum / ChunkSize <= Observations.Num())
+	if (StepNum % ChunkSize == 0)
 	{
 		Observations.AddDefaulted_GetRef().SetNumUninitialized({ ChunkSize, Observation.Num() });
 		Actions.AddDefaulted_GetRef().SetNumUninitialized({ ChunkSize, Action.Num() });
@@ -96,11 +93,11 @@ void ULearningAgentsRecorder::FAgentRecordBuffer::CopyToRecord(FLearningAgentsRe
 	Record.ActionDimNum = GetAction(0).Num();
 	Record.ObservationCompatibilityHash = ObservationCompatibilityHash;
 	Record.ActionCompatibilityHash = ActionCompatibilityHash;
-	Record.ObservationData.SetNumUninitialized(StepNum * Record.ObservationDimNum);
-	Record.ActionData.SetNumUninitialized(StepNum * Record.ActionDimNum);
+	Record.Blob->ObservationData.SetNumUninitialized(StepNum * Record.ObservationDimNum);
+	Record.Blob->ActionData.SetNumUninitialized(StepNum * Record.ActionDimNum);
 
-	TLearningArrayView<2, float> ObservationsView = TLearningArrayView<2, float>(Record.ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
-	TLearningArrayView<2, float> ActionsView = TLearningArrayView<2, float>(Record.ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
+	TLearningArrayView<2, float> ObservationsView = TLearningArrayView<2, float>(Record.Blob->ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
+	TLearningArrayView<2, float> ActionsView = TLearningArrayView<2, float>(Record.Blob->ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
 
 	for (int32 StepIdx = 0; StepIdx < StepNum; StepIdx++)
 	{
@@ -134,13 +131,13 @@ ULearningAgentsRecorder* ULearningAgentsRecorder::MakeRecorder(
 {
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeRecorder: InManager is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeRecorder: InManager is nullptr.");
 		return nullptr;
 	}
 
 	if (!Class)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeRecorder: Class is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeRecorder: Class is nullptr.");
 		return nullptr;
 	}
 
@@ -168,25 +165,25 @@ void ULearningAgentsRecorder::SetupRecorder(
 {
 	if (IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup already performed!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup already performed!", *GetName());
 		return;
 	}
 
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InManager is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InManager is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InInteractor)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InInteractor is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InInteractor is nullptr.", *GetName());
 		return;
 }
 
 	if (!InInteractor->IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: %s's Setup must be run before it can be used."), *GetName(), *InInteractor->GetName());
+		UE_LOGF(LogLearning, Error, "%ls: %ls's Setup must be run before it can be used.", *GetName(), *InInteractor->GetName());
 		return;
 	}
 
@@ -205,8 +202,7 @@ void ULearningAgentsRecorder::SetupRecorder(
 
 	if (bReinitializeRecording)
 	{
-		Recording->Records.Empty();
-		Recording->ForceMarkDirty();
+		Recording->ResetRecording();
 	}
 
 	RecordingDirectory = RecorderPathSettings.IntermediateRelativePath.Path / TEXT("LearningAgents") / RecorderPathSettings.RecordingsSubdirectory;
@@ -230,7 +226,12 @@ void ULearningAgentsRecorder::SetupRecorder(
 			Interactor->GetActionSchemaElement().SchemaElement);
 	}
 
-	SaveSchemaConfig();
+	FLearningAgentsSchema NewSchema = SaveSchemaConfig();
+
+	if (bReinitializeRecording)
+	{
+		Recording->AddSchema(Recording->NewSchemaName, NewSchema);
+	}
 
 	bIsSetup = true;
 
@@ -241,7 +242,7 @@ void ULearningAgentsRecorder::OnAgentsRemoved_Implementation(const TArray<int32>
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -249,7 +250,12 @@ void ULearningAgentsRecorder::OnAgentsRemoved_Implementation(const TArray<int32>
 	{
 		if (!RecordBuffers[AgentId].IsEmpty())
 		{
-			RecordBuffers[AgentId].CopyToRecord(Recording->Records.AddDefaulted_GetRef());
+			FLearningAgentsRecord& Record = Recording->Records.AddDefaulted_GetRef();
+			Record.Blob = NewObject<ULearningAgentsRecordBlob>(Recording);
+			Record.SchemaName = Recording->NewSchemaName;
+			Record.Tags.AddTag(Recording->NewTag);
+
+			RecordBuffers[AgentId].CopyToRecord(Record);
 			RecordBuffers[AgentId].Empty();
 		}
 	}
@@ -259,7 +265,7 @@ void ULearningAgentsRecorder::OnAgentsReset_Implementation(const TArray<int32>& 
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -267,7 +273,12 @@ void ULearningAgentsRecorder::OnAgentsReset_Implementation(const TArray<int32>& 
 	{
 		if (!RecordBuffers[AgentId].IsEmpty())
 		{
-			RecordBuffers[AgentId].CopyToRecord(Recording->Records.AddDefaulted_GetRef());
+			FLearningAgentsRecord& Record = Recording->Records.AddDefaulted_GetRef();
+			Record.Blob = NewObject<ULearningAgentsRecordBlob>(Recording);
+			Record.SchemaName = Recording->NewSchemaName;
+			Record.Tags.AddTag(Recording->NewTag);
+
+			RecordBuffers[AgentId].CopyToRecord(Record);
 			RecordBuffers[AgentId].Empty();
 		}
 	}
@@ -277,32 +288,32 @@ void ULearningAgentsRecorder::AddExperience()
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (!IsRecording())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Trying to add experience but we aren't currently recording. Call BeginRecording before AddExperience."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Trying to add experience but we aren't currently recording. Call BeginRecording before AddExperience.", *GetName());
 		return;
 	}
 
 	if (Manager->GetAgentNum() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: No agents added to Manager."), *GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: No agents added to Manager.", *GetName());
 	}
 
 	for (const int32 AgentId : Manager->GetAllAgentSet())
 	{
 		if (Interactor->GetObservationIteration(AgentId) == 0 || Interactor->GetActionIteration(AgentId) == 0)
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i has not made observations and taken actions so experience will not be recorded for it."), *GetName(), AgentId);
+			UE_LOGF(LogLearning, Warning, "%ls: Agent with id %i has not made observations and taken actions so experience will not be recorded for it.", *GetName(), AgentId);
 			continue;
 		}
 
 		if (Interactor->GetObservationIteration(AgentId) != Interactor->GetActionIteration(AgentId))
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i does not have matching iteration numbers for observations and actions so experience will not be recorded for it."), *GetName(), AgentId);
+			UE_LOGF(LogLearning, Warning, "%ls: Agent with id %i does not have matching iteration numbers for observations and actions so experience will not be recorded for it.", *GetName(), AgentId);
 			continue;
 		}
 
@@ -319,13 +330,13 @@ void ULearningAgentsRecorder::EndRecording()
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (!IsRecording())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Cannot end recording as we are not currently recording!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Cannot end recording as we are not currently recording!", *GetName());
 		return;
 	}
 
@@ -335,25 +346,32 @@ void ULearningAgentsRecorder::EndRecording()
 	{
 		if (!RecordBuffers[AgentId].IsEmpty())
 		{
-			RecordBuffers[AgentId].CopyToRecord(Recording->Records.AddDefaulted_GetRef());
+			FLearningAgentsRecord& Record = Recording->Records.AddDefaulted_GetRef();
+			Record.Blob = NewObject<ULearningAgentsRecordBlob>(Recording);
+			Record.SchemaName = Recording->NewSchemaName;
+			Record.Tags.AddTag(Recording->NewTag);
+
+			RecordBuffers[AgentId].CopyToRecord(Record);
 			RecordBuffers[AgentId].Empty();
 		}
 	}
 
 	bIsRecording = false;
+
+	OnRecordingEnd.Broadcast();
 }
 
 void ULearningAgentsRecorder::EndRecordingAndDiscard()
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (!IsRecording())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Cannot end recording as we are not currently recording!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Cannot end recording as we are not currently recording!", *GetName());
 		return;
 	}
 
@@ -365,19 +383,21 @@ void ULearningAgentsRecorder::EndRecordingAndDiscard()
 	}
 
 	bIsRecording = false;
+
+	OnRecordingEnd.Broadcast();
 }
 
 void ULearningAgentsRecorder::BeginRecording()
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (IsRecording())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Cannot begin recording as we are already Recording!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Cannot begin recording as we are already Recording!", *GetName());
 		return;
 	}
 
@@ -387,13 +407,15 @@ void ULearningAgentsRecorder::BeginRecording()
 	}
 
 	bIsRecording = true;
+
+	OnRecordingBegin.Broadcast();
 }
 
 const ULearningAgentsRecording* ULearningAgentsRecorder::GetRecordingAsset() const
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return nullptr;
 	}
 
@@ -405,16 +427,35 @@ ULearningAgentsInteractor* ULearningAgentsRecorder::GetInteractor() const
 	return Interactor;
 }
 
-void ULearningAgentsRecorder::SaveSchemaConfig()
+FLearningAgentsSchema ULearningAgentsRecorder::SaveSchemaConfig(const FString& FileName)
 {
+	// Save config file
+
 	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
-	ConfigObject->SetObjectField(TEXT("ObservationSchema"),
-		UE::Learning::Trainer::ConvertObservationSchemaToJSON(Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement));
-	ConfigObject->SetObjectField(TEXT("ActionSchema"),
-		UE::Learning::Trainer::ConvertActionSchemaToJSON(Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement));
+
+	TSharedPtr<FJsonObject> ObservationJson = UE::Learning::Trainer::ConvertObservationSchemaToJSON(
+		Interactor->GetObservationSchema()->ObservationSchema,
+		Interactor->GetObservationSchemaElement().SchemaElement);
+	ConfigObject->SetObjectField(TEXT("ObservationSchema"), ObservationJson);
+
+	TSharedPtr<FJsonObject> ActionJson = UE::Learning::Trainer::ConvertActionSchemaToJSON(
+		Interactor->GetActionSchema()->ActionSchema,
+		Interactor->GetActionSchemaElement().SchemaElement);
+	ConfigObject->SetObjectField(TEXT("ActionSchema"), ActionJson);
 
 	FString ConfigString;
 	TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&ConfigString, 0);
 	FJsonSerializer::Serialize(ConfigObject, JsonWriter, true);
-	FFileHelper::SaveStringToFile(ConfigString, *(RecordingDirectory / "schema-config.json"));
+
+	FFileHelper::SaveStringToFile(ConfigString, *(RecordingDirectory / FileName));
+
+	// Return schema
+
+	FLearningAgentsSchema NewSchema;
+	TSharedRef<TJsonWriter<>> ObservationWriter = TJsonWriterFactory<>::Create(&NewSchema.ObservationSchemaJson);
+	FJsonSerializer::Serialize(ObservationJson.ToSharedRef(), ObservationWriter);
+	TSharedRef<TJsonWriter<>> ActionWriter = TJsonWriterFactory<>::Create(&NewSchema.ActionSchemaJson);
+	FJsonSerializer::Serialize(ActionJson.ToSharedRef(), ActionWriter);
+
+	return NewSchema;
 }

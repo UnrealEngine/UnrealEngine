@@ -21,7 +21,7 @@
 UInteractiveToolPropertySet* SMetaHumanCharacterEditorFaceToolView::GetToolProperties() const
 {
 	const UMetaHumanCharacterEditorFaceTool* FaceTool = Cast<UMetaHumanCharacterEditorFaceTool>(Tool);
-	return IsValid(FaceTool) ? FaceTool->GetFaceToolHeadParameterProperties() : nullptr;
+	return IsValid(FaceTool) ? FaceTool->GetHeadAndBodyParameterProperties() : nullptr;
 }
 
 void SMetaHumanCharacterEditorFaceToolView::NotifyPreChange(FProperty* PropertyAboutToChange)
@@ -66,27 +66,29 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorFaceToolView::CreateManipulatorsVie
 	FProperty* HideProperty = UMetaHumanCharacterEditorMeshEditingToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshEditingToolProperties, bHideWhileDragging));
 	FProperty* SymmetricProperty = UMetaHumanCharacterEditorMeshEditingToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshEditingToolProperties, bSymmetricModeling));
 
+	const void* ManipulatorPropertiesDefault = ManipulatorProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorMeshEditingToolProperties>();
+
 	return 
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidget(SizeProperty->GetDisplayNameText(), SizeProperty, ManipulatorProperties)
+			CreatePropertySpinBoxWidget(SizeProperty->GetDisplayNameText(), SizeProperty, ManipulatorProperties, ManipulatorPropertiesDefault)
 		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidget(SpeedProperty->GetDisplayNameText(), SpeedProperty, ManipulatorProperties)
+			CreatePropertySpinBoxWidget(SpeedProperty->GetDisplayNameText(), SpeedProperty, ManipulatorProperties, ManipulatorPropertiesDefault)
 		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			CreatePropertyCheckBoxWidget(SymmetricProperty->GetDisplayNameText(), SymmetricProperty, ManipulatorProperties)
+			CreatePropertyCheckBoxWidget(SymmetricProperty->GetDisplayNameText(), SymmetricProperty, ManipulatorProperties, ManipulatorPropertiesDefault)
 		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			CreatePropertyCheckBoxWidget(HideProperty->GetDisplayNameText(), HideProperty, ManipulatorProperties)
+			CreatePropertyCheckBoxWidget(HideProperty->GetDisplayNameText(), HideProperty, ManipulatorProperties, ManipulatorPropertiesDefault)
 		];
 }
 
@@ -99,14 +101,16 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorFaceToolView::CreateHeadParametersV
 		return SNullWidget::NullWidget;
 	}
 
-	UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties* HeadParameterProperties = Cast<UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties>(FaceTool->GetFaceToolHeadParameterProperties());
+	UMetaHumanCharacterEditorHeadAndBodyParameterProperties* HeadParameterProperties = Cast<UMetaHumanCharacterEditorHeadAndBodyParameterProperties>(FaceTool->GetHeadAndBodyParameterProperties());
 	if (!HeadParameterProperties)
 	{
 		return SNullWidget::NullWidget;
 	}
 
-	FProperty* GlobalDeltaProperty = UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties, GlobalDelta));
-	FProperty* HeadScaleProperty = UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties, HeadScale));
+	FProperty* HeadDeltaProperty = UMetaHumanCharacterEditorHeadAndBodyParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorHeadAndBodyParameterProperties, FaceDelta));
+	FProperty* HeadScaleProperty = UMetaHumanCharacterEditorHeadAndBodyParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorHeadAndBodyParameterProperties, HeadScale));
+
+	const void* HeadParameterPropertiesDefault = HeadParameterProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorHeadAndBodyParameterProperties>();
 
 	return 
 		SNew(SVerticalBox)
@@ -114,14 +118,14 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorFaceToolView::CreateHeadParametersV
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidget(GlobalDeltaProperty->GetDisplayNameText(), GlobalDeltaProperty, HeadParameterProperties)
+			CreatePropertySpinBoxWidget(HeadDeltaProperty->GetDisplayNameText(), HeadDeltaProperty, HeadParameterProperties, HeadParameterPropertiesDefault)
 		]
 
 		// Head size
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidget(HeadScaleProperty->GetDisplayNameText(), HeadScaleProperty, HeadParameterProperties)
+			CreatePropertySpinBoxWidget(HeadScaleProperty->GetDisplayNameText(), HeadScaleProperty, HeadParameterProperties, HeadParameterPropertiesDefault)
 		]
 		+ SVerticalBox::Slot()
 		.Padding(4.f)

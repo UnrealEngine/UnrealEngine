@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/OutputDeviceConsole.h"
+#include "Mac/MacSystemIncludes.h"
 
 @interface FMacConsoleWindow : NSWindow<NSWindowDelegate>
 @end

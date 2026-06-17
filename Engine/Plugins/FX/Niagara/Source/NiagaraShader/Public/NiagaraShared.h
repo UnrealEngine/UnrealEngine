@@ -285,12 +285,6 @@ struct FNiagaraShaderScriptParametersMetadata
 	UPROPERTY()
 	TArray<FString> LooseMetadataNames;
 
-	UPROPERTY()
-	bool bExternalConstantsInterpolated = false;
-
-	UPROPERTY()
-	TArray<FNiagaraShaderScriptExternalConstant> ExternalConstants;
-
 	// Runtime generated bindings, not serialized
 	TArray<FNiagaraDataInterfaceStructIncludeInfo> StructIncludeInfos;
 	TSharedPtr<FShaderParametersMetadata> ShaderParametersMetadata;
@@ -360,8 +354,7 @@ public:
 		, FeatureLevel(GMaxRHIFeatureLevel)
 	{ }
 
-	~FNiagaraShaderMapId()
-	{ }
+	~FNiagaraShaderMapId() = default;
 
 	//ENGINE_API void SetShaderDependencies(const TArray<FShaderType*>& ShaderTypes, const TArray<const FShaderPipelineType*>& ShaderPipelineTypes, const TArray<FVertexFactoryType*>& VFTypes);
 
@@ -378,7 +371,7 @@ public:
 	}
 
 	/** Hashes the script-specific part of this shader map Id. */
-	void GetScriptHash(FSHAHash& OutHash) const;
+	uint64 GetScriptHash() const;
 
 	/**
 	* Tests this set against another for equality, disregarding override settings.
@@ -565,9 +558,6 @@ public:
 	*/
 	bool IsComplete(const FNiagaraShaderScript* Script, bool bSilent);
 
-	/** Attempts to load missing shaders from memory. */
-	void LoadMissingShadersFromMemory(const FNiagaraShaderScript* Script);
-
 	/**
 	* Checks to see if the shader map is already being compiled for another script, and if so
 	* adds the specified script to the list to be applied to once the compile finishes.
@@ -676,7 +666,7 @@ private:
 	uint32 bIsPersistent : 1;
 
 #if WITH_EDITOR
-	FShader* ProcessCompilationResultsForSingleJob(const TRefCountPtr<class FShaderCommonCompileJob>& SingleJob, const FSHAHash& ShaderMapHash);
+	FShader* ProcessCompilationResultsForSingleJob(const TRefCountPtr<class FShaderCommonCompileJob>& SingleJob, uint64 ShaderMapHash);
 
 	bool IsNiagaraShaderComplete(const FNiagaraShaderScript* Script, const FNiagaraShaderType* ShaderType, bool bSilent);
 #endif
@@ -799,14 +789,14 @@ public:
 
 	class FNiagaraShaderMap* GetGameThreadShaderMap() const
 	{
-		checkSlow(IsInGameThread() || IsInAsyncLoadingThread());
+		checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 		return GameThreadShaderMap;
 	}
 
 	/** Note: SetRenderingThreadShaderMap must also be called with the same value, but from the rendering thread. */
 	void SetGameThreadShaderMap(FNiagaraShaderMap* InShaderMap)
 	{
-		checkSlow(IsInGameThread() || IsInAsyncLoadingThread());
+		checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 		GameThreadShaderMap = InShaderMap;
 		if (LIKELY(GameThreadShaderMap))
 		{
@@ -830,7 +820,7 @@ public:
 
 	void SetShaderMap(FNiagaraShaderMap* InShaderMap)
 	{
-		checkSlow(IsInGameThread() || IsInAsyncLoadingThread());
+		checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 		GameThreadShaderMap = InShaderMap;
 		if (LIKELY(GameThreadShaderMap))
 		{

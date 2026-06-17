@@ -151,7 +151,7 @@ class PoolHandler extends PollBase {
 
          if (streamJobIds.size) {
 
-            const streamJobs = await backend.getJobs({ id: Array.from(streamJobIds), filter: "id,name,batches,change,createTime,streamId,preflightChange" });
+            const streamJobs = await backend.getJobs({ id: Array.from(streamJobIds), filter: "id,name,batches,change,createTime,streamId,preflightChange,preflightCommitId" });
 
             streamJobs.forEach(job => {
 
@@ -209,7 +209,7 @@ class PoolHandler extends PollBase {
 
             const query: JobQuery = {
                id: jobIds,
-               filter: "id,name,batches,change,createTime,streamId,preflightChange",
+               filter: "id,name,batches,change,createTime,streamId,preflightChange,preflightCommitId",
             }
 
             const jobs = await backend.getJobs(query);
@@ -290,7 +290,7 @@ const PoolAgentPanel: React.FC<{ poolId: string }> = ({ poolId }) => {
          <Stack>
             <Text variant="mediumPlus" styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }}>Agents</Text>
          </Stack>
-         <AgentPanel poolId={poolId} />
+         <AgentPanel poolId={poolId} agents={handler.agents} />
       </Stack>
    </Stack>
 }
@@ -881,7 +881,7 @@ const AutoScalerPanel: React.FC = () => {
       }
    }
 
-   const disabled = !dashboard.user?.dashboardFeatures?.showPoolEditor || state.submitting;
+   const disabled = !dashboard.user?.dashboardFeatures?.showPoolEditor || state.submitting || pool.configManaged === true;
 
    let selectedColor = state.color ?? "0";
    let defaultColor = "0";
@@ -1123,12 +1123,23 @@ const StreamPanel: React.FC = observer(() => {
 
 const PoolPanel: React.FC = () => {
 
-   const [state, setState] = useState<{ showSettings?: boolean }>({})
+   const [state, setState] = useState<{ showSettings?: boolean, showDeleteShadow?: boolean, deletingShadow?: boolean, deleteError?: string }>({})
 
    const pool = handler.pool;
    if (!pool) {
       return null;
    }
+
+   const onDeleteShadow = async () => {
+      setState({ ...state, deletingShadow: true, deleteError: undefined });
+      try {
+         await backend.deletePool(pool.id);
+         handler.pool = await backend.getPool(pool.id);
+         setState({ showDeleteShadow: false, deletingShadow: false });
+      } catch (reason) {
+         setState({ ...state, deletingShadow: false, deleteError: `${reason}` });
+      }
+   };
 
 
    type WorkspaceItem = {
@@ -1247,8 +1258,37 @@ const PoolPanel: React.FC = () => {
                <Stack style={{ minWidth: 224 }}>
                   <Stack horizontal style={{ paddingBottom: 18 }} tokens={{ childrenGap: 8 }}>
                      <PrimaryButton text={pool.name} href={`/agents?agent=${encodeURI(pool.id)}&exact=true`} target="_blank" style={{ color: "#FFFFFF", backgroundColor: color, border: "unset", flexShrink: 1 }} />
-                     {!!dashboard.user?.dashboardFeatures?.showPoolEditor && <IconButton iconProps={{ iconName: "Edit" }} onClick={() => { setState({ ...state, showSettings: true }) }} style={{ color: "#FFFFFF", backgroundColor: color, border: "unset", flexShrink: 1 }} />}
+                     {!!dashboard.user?.dashboardFeatures?.showPoolEditor && pool.configManaged !== true && <IconButton iconProps={{ iconName: "Edit" }} onClick={() => { setState({ ...state, showSettings: true }) }} style={{ color: "#FFFFFF", backgroundColor: color, border: "unset", flexShrink: 1 }} />}
                   </Stack>
+                  {pool.configManaged === true && pool.hasDatabaseEntry === true && (
+                     <Stack tokens={{ childrenGap: 8 }} styles={{ root: { marginBottom: 8 } }}>
+                        <MessageBar messageBarType={MessageBarType.warning} isMultiline={false}>
+                           This pool is managed via config files but also has a database entry (shadow pool). The database entry can be deleted to complete migration.
+                        </MessageBar>
+                        <DefaultButton text="Delete Database Entry" iconProps={{ iconName: "Delete" }} onClick={() => setState({ ...state, showDeleteShadow: true })} />
+                        {!!state.showDeleteShadow && <Dialog
+                           hidden={false}
+                           onDismiss={() => setState({ ...state, showDeleteShadow: false, deleteError: undefined })}
+                           minWidth={480}
+                           dialogContentProps={{
+                              type: DialogType.largeHeader,
+                              title: `Delete Shadow Pool Entry`,
+                              subText: `This will delete the database entry for pool "${pool.name}". The pool will continue to exist via config files.`
+                           }}
+                           modalProps={{ isBlocking: true }}>
+                           {!!state.deleteError && <MessageBar messageBarType={MessageBarType.error}>{state.deleteError}</MessageBar>}
+                           <DialogFooter>
+                              <PrimaryButton onClick={onDeleteShadow} text={state.deletingShadow ? "Deleting..." : "Delete"} disabled={state.deletingShadow} />
+                              <DefaultButton onClick={() => setState({ ...state, showDeleteShadow: false, deleteError: undefined })} text="Cancel" />
+                           </DialogFooter>
+                        </Dialog>}
+                     </Stack>
+                  )}
+                  {pool.configManaged === true && pool.hasDatabaseEntry !== true && (
+                     <MessageBar messageBarType={MessageBarType.info} isMultiline={false} styles={{ root: { marginBottom: 8 } }}>
+                        This pool is managed via config files. To modify settings, edit pools.global.json in Perforce.
+                     </MessageBar>
+                  )}
                   <Stack>
                      <DetailsList
                         compact={true}

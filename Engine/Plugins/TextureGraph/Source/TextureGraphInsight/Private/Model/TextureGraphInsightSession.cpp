@@ -123,7 +123,7 @@ DeviceBufferPtr TextureGraphInsightSession::LiveCache::GetDeviceBuffer(RecordID 
 			}
 			else
 			{
-				UE_LOG(LogTextureGraphInsight, Log, TEXT("TextureGraphInsightActionManagerObserver::GetDeviceBuffer find the buffer from hash but no buffer"));
+				UE_LOGF(LogTextureGraphInsight, Log, "TextureGraphInsightActionManagerObserver::GetDeviceBuffer find the buffer from hash but no buffer");
 			}
 		}
 		// Couldn't find in the blobber under final hash ? try the prev hash
@@ -136,12 +136,12 @@ DeviceBufferPtr TextureGraphInsightSession::LiveCache::GetDeviceBuffer(RecordID 
 				}
 				else
 				{
-					UE_LOG(LogTextureGraphInsight, Log, TEXT("TextureGraphInsightActionManagerObserver::GetDeviceBuffer find the buffer from prevHash but no buffer"));
+					UE_LOGF(LogTextureGraphInsight, Log, "TextureGraphInsightActionManagerObserver::GetDeviceBuffer find the buffer from prevHash but no buffer");
 				}
 			}
 			else
 			{
-				UE_LOG(LogTextureGraphInsight, Log, TEXT("TextureGraphInsightActionManagerObserver::GetDeviceBuffer cannot find the buffer in the cache, missing second hash"));
+				UE_LOGF(LogTextureGraphInsight, Log, "TextureGraphInsightActionManagerObserver::GetDeviceBuffer cannot find the buffer in the cache, missing second hash");
 			}
 		}
 
@@ -155,7 +155,7 @@ void TextureGraphInsightSession::EngineCreated()
 	if (TextureGraphEngine::IsTestMode())
 		return;
 
-	UE_LOG(LogTextureGraphInsight, Log, TEXT("TextureGraphInsightActionManagerObserver::EngineCreated"));
+	UE_LOGF(LogTextureGraphInsight, Log, "TextureGraphInsightActionManagerObserver::EngineCreated");
 
 	// Record and Cache should be defined, empty and ready to be used
 	RecordIDArray addedRecordIDs;
@@ -170,7 +170,7 @@ void TextureGraphInsightSession::EngineDestroyed()
 	if (TextureGraphEngine::IsTestMode())
 		return;
 
-	UE_LOG(LogTextureGraphInsight, Log, TEXT("TextureGraphInsightActionManagerObserver::EngineDestroyed"));
+	UE_LOGF(LogTextureGraphInsight, Log, "TextureGraphInsightActionManagerObserver::EngineDestroyed");
 
 	// Need to reset record and cache
 	{
@@ -274,7 +274,7 @@ uint32 TextureGraphInsightSession::ParseDeviceBuffersCache(DeviceType DevType, R
 	if (NumNewBuffers)
 	{
 		auto t = Device::DeviceType_Names(DevType);
-		UE_LOG(LogTextureGraphInsight, VeryVerbose, TEXT("TextureGraphInsightSession::ParseDeviceBuffersCache[%s]: %d new unknown buffers"), *t, NumNewBuffers);
+		UE_LOGF(LogTextureGraphInsight, VeryVerbose, "TextureGraphInsightSession::ParseDeviceBuffersCache[%ls]: %d new unknown buffers", *t, NumNewBuffers);
 	}
 	
 	return NumNewBuffers;
@@ -293,7 +293,7 @@ void TextureGraphInsightSession::DeviceBuffersUpdated(DeviceType DevType, Textur
 	
 		auto key = AddedBuffer.Raw;
 
-		UE_LOG(LogTextureGraphInsight, VeryVerbose, TEXT("TextureGraphInsightSession::DeviceBuffersAdded : ptr 0x%llx - hash %llu"), key, AddedBuffer.First);
+		UE_LOGF(LogTextureGraphInsight, VeryVerbose, "TextureGraphInsightSession::DeviceBuffersAdded : ptr 0x%llx - hash %llu", key, AddedBuffer.First);
 
 		RecordID RecId;
 		bool bAdded;
@@ -302,17 +302,17 @@ void TextureGraphInsightSession::DeviceBuffersUpdated(DeviceType DevType, Textur
 		{
 			if (bAdded)
 			{
-				UE_LOG(LogTextureGraphInsight, VeryVerbose, TEXT("TextureGraphInsightSession::DeviceBuffersAdded : %d - hash %llu"), RecId.Buffer(), DevBuffRec.HashValue);
+				UE_LOGF(LogTextureGraphInsight, VeryVerbose, "TextureGraphInsightSession::DeviceBuffersAdded : %d - hash %llu", RecId.Buffer(), DevBuffRec.HashValue);
 				AddedRecIds.emplace_back(RecId);
 			}
 			else
 			{
-				UE_LOG(LogTextureGraphInsight, VeryVerbose, TEXT("TextureGraphInsightSession::DeviceBuffers Updated hash : %d - hash %llu"), RecId.Buffer(), DevBuffRec.HashValue);
+				UE_LOGF(LogTextureGraphInsight, VeryVerbose, "TextureGraphInsightSession::DeviceBuffers Updated hash : %d - hash %llu", RecId.Buffer(), DevBuffRec.HashValue);
 			}
 		}
 		else
 		{
-			UE_LOG(LogTextureGraphInsight, VeryVerbose, TEXT("TextureGraphInsightSession::DeviceBuffersAdded ERROR invalid buffer: ptr 0x%llx - hash %llu"), DevBuffRec.ID, DevBuffRec.HashValue);
+			UE_LOGF(LogTextureGraphInsight, VeryVerbose, "TextureGraphInsightSession::DeviceBuffersAdded ERROR invalid buffer: ptr 0x%llx - hash %llu", DevBuffRec.ID, DevBuffRec.HashValue);
 		}
 	}
 
@@ -325,16 +325,16 @@ void TextureGraphInsightSession::DeviceBuffersUpdated(DeviceType DevType, Textur
 		++i;
 		auto ph = RemovedBuffers[i];
 
-		UE_LOG(LogTextureGraphInsight, VeryVerbose, TEXT("TextureGraphInsightSession::DeviceBuffersRemoved : ptr 0x%llx - hash %llu - prevhash %llu"), bp, h, ph);
+		UE_LOGF(LogTextureGraphInsight, VeryVerbose, "TextureGraphInsightSession::DeviceBuffersRemoved : ptr 0x%llx - hash %llu - prevhash %llu", bp, h, ph);
 		auto RecId = GetRecord().EraseDeviceBufferRecord(DevType, bp);
 		if (RecId.IsValid())
 		{
-			UE_LOG(LogTextureGraphInsight, VeryVerbose, TEXT("TextureGraphInsightSession::DeviceBuffersRemoved : %d"), RecId.Buffer());
+			UE_LOGF(LogTextureGraphInsight, VeryVerbose, "TextureGraphInsightSession::DeviceBuffersRemoved : %d", RecId.Buffer());
 			RemovedRecIds.emplace_back(RecId);
 		}
 		else
 		{
-			UE_LOG(LogTextureGraphInsight, VeryVerbose, TEXT("TextureGraphInsightSession::DeviceBuffersAdded ERROR invalid buffer ?"));
+			UE_LOGF(LogTextureGraphInsight, VeryVerbose, "TextureGraphInsightSession::DeviceBuffersAdded ERROR invalid buffer ?");
 		}
 	}
 
@@ -352,7 +352,7 @@ void TextureGraphInsightSession::BlobberHashesUpdated(TextureGraphInsightBlobber
 	{
 		auto a = (*it);
 
-//		UE_LOG(LogTextureGraphInsight, Log, TEXT("TextureGraphInsightSession::BlobberHashesUpdated::Added hash %llu"), a);
+//		UE_LOGF(LogTextureGraphInsight, Log, "TextureGraphInsightSession::BlobberHashesUpdated::Added hash %llu", a);
 		// Try to find the hash BlobObj
 
 //		auto n = FindOrCreateBlobRecordFromHash(a);
@@ -361,7 +361,7 @@ void TextureGraphInsightSession::BlobberHashesUpdated(TextureGraphInsightBlobber
 	int32 numRemapped = RemappedHashes.size() >> 1;
 	for (int i = 0; i < numRemapped; ++i)
 	{
-		UE_LOG(LogTextureGraphInsight, VeryVerbose, TEXT("TextureGraphInsightSession::BlobberHashesUpdated::Remapped hash old %llu ==> new %llu"), RemappedHashes[2 * i], RemappedHashes[2 * i + 1]);
+		UE_LOGF(LogTextureGraphInsight, VeryVerbose, "TextureGraphInsightSession::BlobberHashesUpdated::Remapped hash old %llu ==> new %llu", RemappedHashes[2 * i], RemappedHashes[2 * i + 1]);
 		auto o = RemappedHashes[2 * i];
 		auto n = RemappedHashes[2 * i + 1];
 		if (o != n)
@@ -383,12 +383,12 @@ void TextureGraphInsightSession::UpdateIdle()
 
 void TextureGraphInsightSession::BatchAdded(JobBatchPtr Batch)
 {
-	UE_LOG(LogTextureGraphInsight, Log, TEXT("TextureGraphInsightSchedulerObserver::BatchAdded"));
+	UE_LOGF(LogTextureGraphInsight, Log, "TextureGraphInsightSchedulerObserver::BatchAdded");
 }
 
 void TextureGraphInsightSession::BatchDone(JobBatchPtr Batch)
 {
-	UE_LOG(LogTextureGraphInsight, Log, TEXT("TextureGraphInsightSchedulerObserver::BatchDone"));
+	UE_LOGF(LogTextureGraphInsight, Log, "TextureGraphInsightSchedulerObserver::BatchDone");
 
 	auto recordID = Record->NewBatchRecord(Batch->GetBatchId(), 
 		[this, Batch](RecordID RecId) -> BatchRecord
@@ -412,7 +412,7 @@ void TextureGraphInsightSession::BatchDone(JobBatchPtr Batch)
 
 void TextureGraphInsightSession::BatchJobsDone(JobBatchPtr Batch)
 {
-	UE_LOG(LogTextureGraphInsight, Log, TEXT("TextureGraphInsightSchedulerObserver::BatchDone"));
+	UE_LOGF(LogTextureGraphInsight, Log, "TextureGraphInsightSchedulerObserver::BatchDone");
 
 	auto recordID = GetRecord().FindBatchRecord(Batch->GetBatchId());
 

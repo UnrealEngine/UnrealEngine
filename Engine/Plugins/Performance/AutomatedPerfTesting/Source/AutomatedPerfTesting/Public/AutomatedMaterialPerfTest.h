@@ -90,12 +90,6 @@ public:
      */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category="Material Perf Test | Plate")
 	FSoftObjectPath MaterialPlate;
-	
-	/*
-	 * For Material Perf Tests, Granular will output one CSV per-material. 
-	 */
-	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category="Material Perf Test | CSV")
-	EAutomatedPerfTestCSVOutputMode CSVOutputMode;
 };
 
 /**
@@ -113,9 +107,9 @@ public:
 	UFUNCTION()
 	UE_API virtual void RunTest() override;
 
-	UE_API virtual FString GetTestID() override;
+	UE_API virtual FString GetPerfTestTypeID() const override;
 
-	UE_API virtual bool TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder = FString(), int32 Frames = -1) override;
+	UE_API virtual void GatherTestMetadata(TArray<TPair<FString, FString>>& OutMetadata) const override;
 	// ~End UAutomatedPerfTestControllerBase Interface
 	
 	UFUNCTION()
@@ -130,9 +124,7 @@ public:
 	UFUNCTION()
 	UE_API void ScreenshotMaterial();
 
-	UE_API UMaterialInterface* GetCurrentMaterial() const;
-	UE_API FString GetCurrentMaterialRegionName();
-	UE_API FString GetCurrentMaterialRegionFullName();
+	UE_API FString GetCurrentMaterialRegionName() const;
 
 	UE_API void MarkMaterialStart();
 	UE_API void MarkMaterialEnd();
@@ -147,7 +139,6 @@ protected:
 private:
 	ACameraActor* Camera;
 	AStaticMeshActor* MaterialPlate;
-	FString CurrentRegionName;
 	UMaterialInterface* CurrentMaterial;
 	int CurrentMaterialIndex;
 	const UAutomatedMaterialPerfTestProjectSettings* Settings;

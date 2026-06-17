@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
+#include "UObject/TopLevelAssetPath.h"
 
 namespace UE::UAF
 {
@@ -14,6 +15,12 @@ public:
 	// IModuleInterface interface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
+
+private:
+	void RegisterAssets();
+	void UnregisterAssets();
+	
+	FTopLevelAssetPath UAFSystemClassPath;
 };
 
 }

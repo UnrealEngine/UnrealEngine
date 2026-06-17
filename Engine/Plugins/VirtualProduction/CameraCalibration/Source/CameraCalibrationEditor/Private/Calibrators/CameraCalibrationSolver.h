@@ -175,7 +175,8 @@ private:
 		const cv::Mat& ImagePoints,
 		const cv::Mat& NumPoints,
 		const cv::Size ImageSize,
-		cv::Mat& CameraMatrix);
+		cv::Mat& CameraMatrix,
+		bool bUseCanonicalPlaneInit);
 
 	/** Initialize the camera extrinsics (rotation and translation vectors) for each image using linear algebra techniques */
 	void InitCameraExtrinsics(
@@ -187,7 +188,8 @@ private:
 		const cv::Size ImageSize,
 		cv::Mat& Rotation,
 		cv::Mat& Translation,
-		const ECalibrationFlags SolverFlags);
+		const ECalibrationFlags SolverFlags,
+		bool bUseCanonicalPlaneInit);
 
 	/** Project the input object points to 2D using the input camera intrinsics, extrinsics, and distortion parameters */
 	void ProjectPoints(
@@ -266,6 +268,25 @@ private:
 
 	/** Find the unique set of camera poses and the index into that set for each image */
 	void FindUniqueCameraPoses(const TArray<FTransform>& InCameraPoses, TArray<FTransform>& OutUniqueCameraPoses, TArray<int32>& OutUniquePoseIndices);
+
+	/** Check if the input points lie in a canonical plane suitable for homography */
+	bool CanUseHomographyInitialization(const cv::Mat& ObjectPoints, double Tolerance = 1e-6);
+
+	/** Initialize camera intrinsics from 2D plane points using homography */
+	void InitIntrinsicsFromCanonicalPlane(
+		const cv::Mat& ObjectPoints,
+		const cv::Mat& ImagePoints,
+		const cv::Mat& NumPoints,
+		const cv::Size ImageSize,
+		cv::Mat& CameraMatrix);
+
+	/** Initialize camera intrinsics from 3D world coordinates (not requiring canonical plane like homography) */
+	void InitIntrinsicsFrom3DPoints(
+		const cv::Mat& ObjectPoints,
+		const cv::Mat& ImagePoints,
+		const cv::Mat& NumPoints,
+		const cv::Size ImageSize,
+		cv::Mat& CameraMatrix);
 
 #endif	// WITH_OPENCV
 };

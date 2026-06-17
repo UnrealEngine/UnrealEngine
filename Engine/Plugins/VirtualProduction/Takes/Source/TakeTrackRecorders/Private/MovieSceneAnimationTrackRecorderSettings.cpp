@@ -16,10 +16,12 @@ UMovieSceneAnimationTrackRecorderEditorSettings::UMovieSceneAnimationTrackRecord
 	, InterpMode()
 	, TangentMode()
 	, bRemoveRootAnimation(true)
+	, bSetRetargetSourceAsset(true)
 {
 	TimecodeBoneMethod.BoneMode = ETimecodeBoneMode::Root;
 }
 
+#if WITH_EDITOR
 void UMovieSceneAnimationTrackRecorderEditorSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -29,4 +31,5 @@ void UMovieSceneAnimationTrackRecorderEditorSettings::PostEditChangeProperty(FPr
 		SaveConfig();
 	}
 }
+#endif // WITH_EDITOR
 

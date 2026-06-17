@@ -38,7 +38,7 @@ namespace UE::MultiUserClient::Replication
 		FMultiUser_ChangeRemote_Response& Response
 		)
 	{
-		UE_LOG(LogConcert, Log, TEXT("Received remote change request from %s"), *ClientUtils::GetClientDisplayName(*ConcertSession, Context.SourceEndpointId));
+		UE_LOGF(LogConcert, Log, "Received remote change request from %ls", *ClientUtils::GetClientDisplayName(*ConcertSession, Context.SourceEndpointId));
 		LogNetworkMessage(CVarLogRemoteChangeRequestsAndResponses, Request);
 		ON_SCOPE_EXIT{ LogNetworkMessage(CVarLogRemoteChangeRequestsAndResponses, Response); };
 		Response.bTimeout = false;

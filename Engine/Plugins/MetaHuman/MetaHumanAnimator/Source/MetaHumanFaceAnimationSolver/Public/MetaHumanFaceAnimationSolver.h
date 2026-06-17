@@ -66,7 +66,7 @@ public:
 
 	/* The amount of smoothing to be applied to the eye gaze control results */
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0", EditCondition = "bOverrideEyeSolveSmoothness"))
-	float EyeSolveSmoothness = 0.1;
+	float EyeSolveSmoothness = 0.1f;
 
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (InlineEditConditionToggle))
 	bool bOverrideTeethMode = false;
@@ -83,15 +83,18 @@ public:
 	UE_API FString GetSolverConfigData(class UCaptureData* InCaptureData = nullptr) const;
 	UE_API FString GetSolverDefinitionsData(class UCaptureData* InCaptureData = nullptr) const;
 	UE_API FString GetSolverHierarchicalDefinitionsData(class UCaptureData* InCaptureData = nullptr) const;
+	UE_API FString GetSolverHierarchicalDefinitionsPlusChinCompressData(class UCaptureData* InCaptureData = nullptr) const;
 	UE_API FString GetSolverPCAFromDNAData(class UCaptureData* InCaptureData = nullptr) const;
 
 	UE_API FOnInternalsChanged& OnInternalsChanged();
+
+	static UE_API FString SetEasyToEditControlConstraints(const FString& InSolverConfigData);
 
 private:
 
 	UE_API class UMetaHumanConfig* GetEffectiveConfig(class UCaptureData* InCaptureData) const;
 
-	UE_API FString JsonObjectAsString(TSharedPtr<class FJsonObject> InJsonObject) const;
+	static UE_API FString JsonObjectAsString(TSharedPtr<class FJsonObject> InJsonObject);
 
 	FOnInternalsChanged OnInternalsChangedDelegate;
 

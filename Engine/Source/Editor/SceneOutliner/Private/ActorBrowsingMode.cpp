@@ -354,7 +354,7 @@ FText FActorBrowsingMode::GetStatusText() const
 
 	if (!SceneOutliner->IsTextFilterActive())
 	{
-		if (SelectedActorCount == 0) //-V547
+		if (SelectedActorCount == 0)
 		{
 			if (bRepresentingWorldPartitionedWorld)
 			{
@@ -374,7 +374,7 @@ FText FActorBrowsingMode::GetStatusText() const
 	{
 		return FText::Format(LOCTEXT("ShowingNoActorsFmt", "No matching actors ({0} total)"), FText::AsNumber(TotalActorCount));
 	}
-	else if (SelectedActorCount != 0) //-V547
+	else if (SelectedActorCount != 0)
 	{
 		return FText::Format(LOCTEXT("ShowingOnlySomeActorsSelectedFmt", "Showing {0} of {1} actors ({2} selected)"), FText::AsNumber(FilteredActorCount), FText::AsNumber(TotalActorCount), FText::AsNumber(SelectedActorCount));
 	}
@@ -1004,7 +1004,7 @@ void FActorBrowsingMode::OnItemRemoved(FSceneOutlinerTreeItemPtr Item)
 
 void FActorBrowsingMode::OnComponentsUpdated()
 {
-	UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("FullRefresh requested by FActorBrowsingMode::OnComponentsUpdated"));
+	UE_LOGF(LogSceneOutliner, VeryVerbose, "FullRefresh requested by FActorBrowsingMode::OnComponentsUpdated");
 
 	SceneOutliner->FullRefresh();
 }
@@ -1064,6 +1064,20 @@ void FActorBrowsingMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr TreeIt
 	if (UTypedElementSelectionSet* SelectionSet = ActorSelection->GetElementSelectionSet())
 	{
 		TSet<AActor*> EditorSelectedActors(SelectionSet->GetSelectedObjects<AActor>());
+		
+		const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+		if (ModifierKeys.IsControlDown())
+		{
+			for (AActor* SelectedActor : EditorSelectedActors)
+			{
+				// If we can't find item in tree == item is filtered out, since CTRL is held, add it to current selection
+				FSceneOutlinerTreeItemPtr Outliner = SceneOutliner->GetTreeItem(SelectedActor);
+				if (!Outliner && SelectedActor != nullptr)
+				{
+					OutlinerSelectedActors.Add(SelectedActor);
+				}
+			}
+		}
 
 		bool bChanged = false;
 		bool bAnyInPIE = false;
@@ -1121,7 +1135,7 @@ void FActorBrowsingMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr TreeIt
 			TArray<FTypedElementHandle> ElementsToSelect;
 			for (auto* Actor : ActorsToSelect)
 			{
-				UE_LOG(LogActorBrowser, Verbose, TEXT("Clicking on Actor (world outliner): %s (%s)"), *Actor->GetClass()->GetName(), *Actor->GetActorLabel());
+				UE_LOGF(LogActorBrowser, Verbose, "Clicking on Actor (world outliner): %ls (%ls)", *Actor->GetClass()->GetName(), *Actor->GetActorLabel());
 				ElementsToSelect.Add(UEngineElementsLibrary::AcquireEditorActorElementHandle(Actor));
 			}
 
@@ -1132,14 +1146,10 @@ void FActorBrowsingMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr TreeIt
 					.SetAllowLegacyNotifications(false)
 					.SetAllowSubRootSelection(true);
 
-				// Avoid senting out notification via typed element and call NoteSelectionChange to preserve previous behavior
 				FTypedElementList::FScopedClearNewPendingChange ClearNewPendingChange = SelectionSet->GetScopedClearNewPendingChange();
 				SelectionSet->SetSelection(ElementsToSelect, SelectionOptions);
 				SelectionSet->NotifyPendingChanges();
 			}
-
-			// Fire selection changed event
-			GEditor->NoteSelectionChange();
 
 			// Set this outliner as the most recently interacted with
 			SetAsMostRecentOutliner();
@@ -1408,10 +1418,15 @@ void FActorBrowsingMode::BindCommands(const TSharedRef<FUICommandList>& OutComma
 		FExecuteAction::CreateRaw(this, &FActorBrowsingMode::OnExecuteRename ),
 		FCanExecuteAction::CreateRaw(this, &FActorBrowsingMode::CanExecuteRename));
 
-	OutCommandList->MapAction(
-		FGenericCommands::Get().Delete,
-		FExecuteAction::CreateRaw(this, &FActorBrowsingMode::OnExecuteDelete),
-		FCanExecuteAction::CreateRaw(this, &FActorBrowsingMode::CanDelete));
+	// Override DELETE command with custom delete
+	if (SceneOutliner && SceneOutliner->GetSharedData().CustomDelete.IsBound())
+	{
+		OutCommandList->MapAction(
+			FGenericCommands::Get().Delete,
+			FExecuteAction::CreateRaw(this, &FActorBrowsingMode::OnExecuteDelete),
+			FCanExecuteAction::CreateRaw(this, &FActorBrowsingMode::CanDelete)
+		);
+	}
 	
 	OutCommandList->MapAction(
 		FActorBrowsingModeCommands::Get().Refresh,
@@ -1811,6 +1826,14 @@ void FActorBrowsingMode::OnDuplicateSelected()
 
 void FActorBrowsingMode::OnEditCutActorsBegin()
 {
+	// If TEv1 interfaces for folders is enabled, we don't want to rely on the legacy delegate based approach
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.Feature.Folders.TypedElements"));
+	
+	if (CVar && CVar->GetBool())
+	{
+		return;
+	}
+
 	// Only a callback in actor browsing mode
 	SceneOutliner->CopyFoldersBegin();
 	SceneOutliner->DeleteFoldersBegin();
@@ -1818,6 +1841,13 @@ void FActorBrowsingMode::OnEditCutActorsBegin()
 
 void FActorBrowsingMode::OnEditCutActorsEnd()
 {
+	// If TEv1 interfaces for folders is enabled, we don't want to rely on the legacy delegate based approach
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.Feature.Folders.TypedElements"));
+	
+	if (CVar && CVar->GetBool())
+	{
+		return;
+	}
 	// Only a callback in actor browsing mode
 	SceneOutliner->CopyFoldersEnd();
 	SceneOutliner->DeleteFoldersEnd();
@@ -1825,18 +1855,42 @@ void FActorBrowsingMode::OnEditCutActorsEnd()
 
 void FActorBrowsingMode::OnEditCopyActorsBegin()
 {
+	// If TEv1 interfaces for folders is enabled, we don't want to rely on the legacy delegate based approach
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.Feature.Folders.TypedElements"));
+	
+	if (CVar && CVar->GetBool())
+	{
+		return;
+	}
+	
 	// Only a callback in actor browsing mode
 	SceneOutliner->CopyFoldersBegin();
 }
 
 void FActorBrowsingMode::OnEditCopyActorsEnd()
 {
+	// If TEv1 interfaces for folders is enabled, we don't want to rely on the legacy delegate based approach
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.Feature.Folders.TypedElements"));
+	
+	if (CVar && CVar->GetBool())
+	{
+		return;
+	}
+	
 	// Only a callback in actor browsing mode
 	SceneOutliner->CopyFoldersEnd();
 }
 
 void FActorBrowsingMode::OnEditPasteActorsBegin()
 {
+	// If TEv1 interfaces for folders is enabled, we don't want to rely on the legacy delegate based approach
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.Feature.Folders.TypedElements"));
+	
+	if (CVar && CVar->GetBool())
+	{
+		return;
+	}
+	
 	// Only a callback in actor browsing mode
 	const TArray<FName> FolderPaths = SceneOutliner->GetClipboardPasteFolders();
 	SceneOutliner->PasteFoldersBegin(FolderPaths);
@@ -1844,12 +1898,28 @@ void FActorBrowsingMode::OnEditPasteActorsBegin()
 
 void FActorBrowsingMode::OnEditPasteActorsEnd()
 {
+	// If TEv1 interfaces for folders is enabled, we don't want to rely on the legacy delegate based approach
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.Feature.Folders.TypedElements"));
+	
+	if (CVar && CVar->GetBool())
+	{
+		return;
+	}
+	
 	// Only a callback in actor browsing mode
 	SceneOutliner->PasteFoldersEnd();
 }
 
 void FActorBrowsingMode::OnDuplicateActorsBegin()
 {
+	// If TEv1 interfaces for folders is enabled, we don't want to rely on the legacy delegate based approach
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.Feature.Folders.TypedElements"));
+	
+	if (CVar && CVar->GetBool())
+	{
+		return;
+	}
+	
 	// Only a callback in actor browsing mode
 	FFolder::FRootObject CommonRootObject;
 	TArray<FName> SelectedFolderPaths;
@@ -1859,17 +1929,41 @@ void FActorBrowsingMode::OnDuplicateActorsBegin()
 
 void FActorBrowsingMode::OnDuplicateActorsEnd()
 {
+	// If TEv1 interfaces for folders is enabled, we don't want to rely on the legacy delegate based approach
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.Feature.Folders.TypedElements"));
+	
+	if (CVar && CVar->GetBool())
+	{
+		return;
+	}
+	
 	// Only a callback in actor browsing mode
 	SceneOutliner->PasteFoldersEnd();
 }
 
 void FActorBrowsingMode::OnDeleteActorsBegin()
 {
+	// If TEv1 interfaces for folders is enabled, we don't want to rely on the legacy delegate based approach
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.Feature.Folders.TypedElements"));
+	
+	if (CVar && CVar->GetBool())
+	{
+		return;
+	}
+	
 	SceneOutliner->DeleteFoldersBegin();
 }
 
 void FActorBrowsingMode::OnDeleteActorsEnd()
 {
+	// If TEv1 interfaces for folders is enabled, we don't want to rely on the legacy delegate based approach
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.Feature.Folders.TypedElements"));
+	
+	if (CVar && CVar->GetBool())
+	{
+		return;
+	}
+	
 	SceneOutliner->DeleteFoldersEnd();
 }
 

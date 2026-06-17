@@ -7,28 +7,14 @@
 #include "/Engine/Private/GammaCorrectionCommon.ush"
 #include "/Engine/Private/PostProcessCommon.ush"
 
+#include "CompositeCommon.ush"
+
 // CIE 1931 D65 white point
 static const float3 XYZ_n = xyY_2_XYZ(float3(0.3127, 0.3290, 1.0));
 static const float ZeroEpsilon = 1.0e-6;
 static const float DeltaE_JND = 1.0;
 static const float Lstar_CIELUV = 100.0;
 static const float Lstar_CIELUV_Inv = 1.0 / Lstar_CIELUV;
-
-// Safe reciprocal
-float SafeRcp(float x)
-{
-	return x > 0.0 ? rcp(x) : 0.0;
-}
-
-float4 Unpremultiply(float4 InColor)
-{
-	return float4(InColor.xyz * SafeRcp(InColor.w), InColor.w);
-}
-
-float4 Premultiply(float4 InColor)
-{
-	return float4(InColor.xyz * InColor.w, InColor.w);
-}
 
 float LuminanceSRGB(float3 InColor)
 {
@@ -175,12 +161,19 @@ float3 BlueDespillAvg(float3 Color)
 float Vignette(float2 ScreenPos, float AspectRatio, float Intensity)
 {
 	// Scale vignette to always be a circle with consistent corner intensity.
-	float2 Vignette = VignetteSpace(ScreenPos, AspectRatio);
-	return ComputeVignetteMask(Vignette, Intensity);
+	// We compute the raw cosine-fourth-law scalar directly rather than using
+	// ComputeVignetteMask(), which now returns a float3 color tint intended for
+	// the post-process stack. The devignette path needs a plain 0-1 scalar to
+	// divide out the lens falloff.
+	float2 VignetteCircleSpacePos = VignetteSpace(ScreenPos, VIGNETTE_TYPE_COSINE_FOURTH_LAW, AspectRatio);
+	VignetteCircleSpacePos *= Intensity;
+	float Tan2Angle = dot( VignetteCircleSpacePos, VignetteCircleSpacePos );
+	
+	return Square( rcp( Tan2Angle + 1 ) );
 }
 
 float4 GreenScreenKeyer(
-	float3 Foreground,
+	float4 Foreground,
 	float3 Background,
 	float  RedWeight,
 	float  BlueWeight)
@@ -206,7 +199,7 @@ float4 GreenScreenKeyer(
 	float3 MaskedB = DespillB * GreenRatio;
 
 	// Handle screen brighter than sample color
-	float3 Delta = Foreground - Background;
+	float3 Delta = Foreground.rgb - Background;
 	float Mg     = Delta.g - (RedWeight * Delta.r + BlueWeight * Delta.b);
 	MaskedB.g   += saturate(Mg * InvBg * wB);
 
@@ -220,6 +213,8 @@ float4 GreenScreenKeyer(
 
 	// Hack to make sure the bright areas of the plate are solid
 	Alpha = max(Alpha, Fill.r);
+	// Preserve original alpha
+	Alpha *= Foreground.a;
 	// Clamp alpha
 	Alpha = saturate(Alpha);
 
@@ -239,9 +234,19 @@ float3 SwizzleGB(float3 InColor)
 	return float3(InColor.r, InColor.b, InColor.g);
 }
 
-float4 RedScreenKeyer(float3 Foreground, float3 Background, float GreenWeight, float BlueWeight)
+float4 SwizzleRG(float4 InColor)
 {
-	float3 SwizzledForeground = SwizzleRG(Foreground);
+	return float4(InColor.g, InColor.r, InColor.b, InColor.a);
+}
+
+float4 SwizzleGB(float4 InColor)
+{
+	return float4(InColor.r, InColor.b, InColor.g, InColor.a);
+}
+
+float4 RedScreenKeyer(float4 Foreground, float3 Background, float GreenWeight, float BlueWeight)
+{
+	float4 SwizzledForeground = SwizzleRG(Foreground);
 	float3 SizzledBackground = SwizzleRG(Background);
 	float4 Output = GreenScreenKeyer(SwizzledForeground, SizzledBackground, GreenWeight, BlueWeight);
 	Output.rgb = SwizzleRG(Output.rgb);
@@ -249,9 +254,9 @@ float4 RedScreenKeyer(float3 Foreground, float3 Background, float GreenWeight, f
 	return Output;
 }
 
-float4 BlueScreenKeyer(float3 Foreground, float3 Background, float RedWeight, float GreenWeight)
+float4 BlueScreenKeyer(float4 Foreground, float3 Background, float RedWeight, float GreenWeight)
 {
-	float3 SwizzledForeground = SwizzleGB(Foreground);
+	float4 SwizzledForeground = SwizzleGB(Foreground);
 	float3 SizzledBackground = SwizzleGB(Background);
 	float4 Output = GreenScreenKeyer(SwizzledForeground, SizzledBackground, RedWeight, GreenWeight);
 	Output.rgb = SwizzleGB(Output.rgb);

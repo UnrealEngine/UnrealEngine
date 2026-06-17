@@ -48,7 +48,7 @@ public:
 	/**
 	 * Virtual destructor
 	 */
-	virtual ~ISourceControlState() {}
+	virtual ~ISourceControlState() = default;
 
 	/** 
 	 * Get the size of the history. 

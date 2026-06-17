@@ -1,27 +1,63 @@
 // Copyright Epic Games, Inc.All Rights Reserved.
 
 #include "MetaHumanCharacterEditorViewportClient.h"
+
+#include "Animation/DebugSkelMeshComponent.h"
+#include "CanvasItem.h"
+#include "Components/LightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Containers/Ticker.h"
+#include "ContentStreaming.h"
+#include "EngineUtils.h"
+#include "Engine/Canvas.h"
+#include "Engine/Light.h"
+#include "Logging/MessageLog.h"
 #include "MetaHumanCharacter.h"
-#include "MetaHumanCharacterEditorLog.h"
+#include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
+#include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorModule.h"
-#include "PreviewScene.h"
-#include "SceneView.h"
-#include "ContentStreaming.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "EngineUtils.h"
-#include "Engine/Light.h"
-#include "Components/LightComponent.h"
-#include "CanvasItem.h"
-#include "Engine/Canvas.h"
-#include "SkeletalDebugRendering.h"
-#include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEnvironmentLightRig.h"
-#include "Animation/DebugSkelMeshComponent.h"
+#include "MetaHumanSDKEditor.h"
+#include "PhysicsEngine/BoxElem.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
+#include "PreviewScene.h"
+#include "RenderUtils.h"
+#include "SceneManagement.h"
+#include "SceneView.h"
+#include "SkeletalDebugRendering.h"
+#include "Styling/StyleColors.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorViewportClient"
+
+
+
+namespace UE::MetaHuman::Private
+{
+	static TAutoConsoleVariable<bool> CVarEnableLightRigCameraTracking(
+		TEXT("mh.Character.Viewport.LightRigCameraTracking"),
+		true,
+		TEXT("If true (default), the MetaHuman character editor viewport rotates the light rig's parent actor to follow the camera yaw (camera-relative lighting). Set to 0 to leave the parent at its level-authored rotation."),
+		ECVF_Default);
+
+	static const TArray<TPair<FText, FText>> DefaultShortcuts =
+	{
+		{ LOCTEXT("OrbitSelection_ShortcutKey", "Orbit Selection"), LOCTEXT("OrbitSelection_ShortcutValue", "CTRL + ALT + LMB Click")},
+		{ LOCTEXT("OrbitCamera_ShortcutKey", "Orbit"), LOCTEXT("OrbitCamera_ShortcutValue", "LMB Drag")},
+		{ LOCTEXT("PanCamera_ShortcutKey", "Pan"), LOCTEXT("PanCamera_ShortcutValue", "MMB")},
+		{ LOCTEXT("ZoomCamera_ShortcutKey", "Zoom"), LOCTEXT("ZoomCamera_ShortcutValue", "RMB Drag")}
+	};
+
+	// Returns true when the project has the data Lumen needs to render. Mirrors the
+	// public-API parts of Lumen::IsLumenFeatureAllowedForView (Renderer/Private/Lumen/Lumen.cpp).
+	static bool CanUseLumen()
+	{
+		return IsRayTracingEnabled() || DoesProjectSupportDistanceFields();
+	}
+}
 
 FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	FEditorModeTools* InModeTools, 
@@ -53,30 +89,32 @@ FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	FEditorViewportClient::SetCameraSpeedSettings(Settings->CameraSpeedSettings);
 	
 	// Allow closeups of the face without clipping
-	OverrideNearClipPlane(1.0f);
+	OverrideNearClipPlane(UE::MetaHuman::ViewportDefaults::DefaultNearClippingPlane);
+	OverrideFarClipPlane(UE::MetaHuman::ViewportDefaults::DefaultFarClippingPlane);
 
-	EngineShowFlags.SetDepthOfField(true);
+	// Set the default FoV
+	ViewFOV = UE::MetaHuman::ViewportDefaults::DefaultFOV;
+	FOVAngle = ViewFOV;
 
-	ChangeRenderQuality(InCharacter.Get()->ViewportSettings.RenderingQuality);
+	// Enable drawing of viewport axis
+	bDrawAxes = true;
+	bDrawAxesGame = true;
 
-	// Use the Min float value as a flag to indicate the last camera yaw is not valid
-	LastCameraYaw = TNumericLimits<float>::Min();
+	// Enable the orbit camera by default. Toggle before setting view state so the
+	// rotation we set is not rebased by ComputeOrbitMatrix's 90-degree offset.
+	ToggleOrbitCamera(true);
 
-	// Register a delegate to the Effects scalability setting so that the viewport can react
-	// when it changes and enable/disable transmission if needed. The delegate is bound to the
-	// editing actor so it gets unregistered when closing the asset editor
-	static IConsoleVariable* EffectsQualityCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.EffectsQuality"));
-	check(EffectsQualityCVar);
-	EffectsQualityCVar->OnChangedDelegate().AddWeakLambda(
-			InEditingActor.GetObject(),
-			[this](IConsoleVariable* CVar)
-			{
-				if (WeakCharacter.IsValid())
-				{
-					const bool bShouldLightTransmissionBeEnabled = WeakCharacter->ViewportSettings.RenderingQuality != EMetaHumanCharacterRenderingQuality::Medium;
-					SetTransmissionForAllLights(bShouldLightTransmissionBeEnabled);
-				}
-			});
+	// Initial camera placement: frame the character head from the front. Doing this
+	// in the constructor (rather than from the owning toolkit) keeps the camera state
+	// set up before the first Tick and independent of toolkit construction order.
+	SetViewLocation(FVector{ 80, 0, 143 });
+	SetViewRotation(FRotator{ 0, 180, 0 });
+	SetLookAtLocation(FVector{ 0, 0, 143 });
+
+	if (Settings->IsValidRenderingQualityProfileIndex(InCharacter.Get()->ViewportSettings.RenderingQualityProfileIndex))
+	{
+		UpdateRenderingQuality(InCharacter.Get()->ViewportSettings.RenderingQualityProfileIndex);
+	}
 
 	// Bone drawing info initizalization
 	const USkeletalMeshComponent* MetaHumanSkeletalMeshFaceComponent = WeakCharacterActor.Get()->GetFaceComponent();
@@ -86,6 +124,19 @@ FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	BodyBonesWorldTransforms.AddUninitialized(MetaHumanSkeletalMeshBodyComponent->GetNumComponentSpaceTransforms());
 	FaceBoneColors.AddUninitialized(MetaHumanSkeletalMeshFaceComponent->GetNumComponentSpaceTransforms());
 	BodyBoneColors.AddUninitialized(MetaHumanSkeletalMeshBodyComponent->GetNumComponentSpaceTransforms());
+
+	// Apply the saved debug rendering flags so the viewport matches the toolbar state on reopen.
+	const FMetaHumanCharacterViewportSettings& InitialViewportSettings = InCharacter.Get()->ViewportSettings;
+	ShowFaceBonesOnCharacter(InitialViewportSettings.bShowFaceBones);
+	ShowBodyBonesOnCharacter(InitialViewportSettings.bShowBodyBones);
+	ShowFaceNormalsOnCharacter(InitialViewportSettings.bShowFaceNormals);
+	ShowBodyNormalsOnCharacter(InitialViewportSettings.bShowBodyNormals);
+	ShowFaceTangentsOnCharacter(InitialViewportSettings.bShowFaceTangents);
+	ShowBodyTangentsOnCharacter(InitialViewportSettings.bShowBodyTangents);
+	ShowFaceBinormalsOnCharacter(InitialViewportSettings.bShowFaceBinormals);
+	ShowBodyBinormalsOnCharacter(InitialViewportSettings.bShowBodyBinormals);
+
+	ClearShortcuts();
 }
 
 void FMetaHumanCharacterViewportClient::Tick(float InDeltaSeconds)
@@ -97,7 +148,12 @@ void FMetaHumanCharacterViewportClient::Tick(float InDeltaSeconds)
 		GetPreviewScene()->GetWorld()->Tick(LEVELTICK_ViewportsOnly, InDeltaSeconds);
 	}
 
-	if (!bIsViewportFramed && Viewport->GetSizeXY().X > 0 && Viewport->GetSizeXY().Y > 0)
+	// Note whether framing just happened on this tick -- FocusOnSelectedFrame calls
+	// ToggleOrbitCamera multiple times which rebases the stored camera rotation
+	// through ComputeOrbitMatrix's 90-degree offset. Reading the yaw on the same tick
+	// as framing catches it in a transient state; wait one tick for it to settle.
+	const bool bJustFramedThisTick = !bIsViewportFramed && Viewport->GetSizeXY().X > 0 && Viewport->GetSizeXY().Y > 0;
+	if (bJustFramedThisTick)
 	{
 		if (UMetaHumanCharacter* Character = WeakCharacter.Get())
 		{
@@ -107,44 +163,122 @@ void FMetaHumanCharacterViewportClient::Tick(float InDeltaSeconds)
 		bIsViewportFramed = true;
 	}
 
-	// Rotate the light rig with the camera if in orbit mode
-	if (bUsingOrbitCamera)
+	UpdateLightRigParentRotation(bJustFramedThisTick);
+}
+
+void FMetaHumanCharacterViewportClient::UpdateLightRigParentRotation(bool bJustFramedThisTick)
+{
+	// Runtime toggle via `mh.Character.Viewport.LightRigCameraTracking` (default on).
+	// When off, the parent is left at whatever rotation the level / toolkit have set.
+	// Also skip while the viewport is still initializing: FocusOnSelectedFrame's
+	// ToggleOrbitCamera calls rebase the camera rotation through ComputeOrbitMatrix's
+	// internal 90-degree offset. Reading the yaw before that settles produces a
+	// ~90-degree spurious first delta.
+	if (!UE::MetaHuman::Private::CVarEnableLightRigCameraTracking.GetValueOnGameThread()
+		|| !bIsViewportFramed
+		|| bJustFramedThisTick)
 	{
-		if (LastCameraYaw == TNumericLimits<float>::Min())
-		{
-			// Get the value of the camera yaw the first time the camera changes to orbit mode
-			LastCameraYaw = GetViewTransform().GetRotation().Yaw;
-		}
+		// Drop tracking state so we re-baseline cleanly once the viewport is settled
+		// or the CVar is toggled back on.
+		WeakLightRigParent = nullptr;
+		bHasPrevCameraYaw = false;
+		return;
+	}
 
-		if (UWorld* World = GetPreviewScene()->GetWorld())
-		{
-			const float CurrentCameraYaw = GetViewTransform().GetRotation().Yaw;
-			const float DeltaCameraYaw = LastCameraYaw - CurrentCameraYaw;
+	// Rotate the light rig's parent actor to follow the camera's yaw, keeping
+	// lighting camera-relative as the user orbits. Apply per-tick yaw deltas derived
+	// from a mode-aware world-space camera yaw (the stored ViewRotation has different
+	// meaning in orbit vs. perspective mode -- this mirrors FEditorViewportClient::DrawAxes).
+	// External writes to the parent (e.g. the toolkit's restore across environment swaps)
+	// are respected automatically: the first observation of a new parent adopts the
+	// current rotation as a baseline without writing, and subsequent ticks only apply deltas.
+	//
+	// The child rig's own rotation driven by IMetaHumanCharacterEnvironmentLightRig::
+	// SetRotation (user slider) is independent and must not be touched here.
+	const FPreviewScene* PreviewScenePtr = GetPreviewScene();
+	UWorld* World = PreviewScenePtr ? PreviewScenePtr->GetWorld() : nullptr;
+	if (!World)
+	{
+		return;
+	}
 
-			if (DeltaCameraYaw != 0.0f)
+	// Find the parent of the first actor implementing the light rig interface.
+	// Re-scan every tick: the "new parent" case (environment swap) is handled below
+	// by baselining without applying a delta.
+	AActor* LightRigParent = nullptr;
+	for (FActorIterator It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (Actor && Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentLightRig::StaticClass()))
+		{
+			LightRigParent = Actor->GetAttachParentActor();
+			if (LightRigParent)
 			{
-				for (FActorIterator It(PreviewScene->GetWorld()); It; ++It)
-				{
-					AActor* Actor = *It;
-
-					if (Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentLightRig::StaticClass()))
-					{
-						if (AActor* ParentActor = Actor->GetAttachParentActor())
-						{
-							// Rotate the parent of the light rig which makes it follow the camera rotation
-							// The light rig rotates it self when the user changes the slider in the Environment dropdown menu
-							FRotator ParentRotation = ParentActor->GetActorRotation();
-							ParentRotation.Yaw += DeltaCameraYaw;
-							ParentActor->SetActorRotation(ParentRotation);
-							break;
-						}
-					}
-				}
+				break;
 			}
-
-			LastCameraYaw = CurrentCameraYaw;
 		}
 	}
+
+	if (!LightRigParent)
+	{
+		// No rig available (no environment, or level still streaming). Drop
+		// tracking so we re-baseline cleanly when one appears.
+		WeakLightRigParent = nullptr;
+		bHasPrevCameraYaw = false;
+		return;
+	}
+
+	// World-space camera rotation. GetViewRotation() has different meaning in orbit
+	// vs. perspective mode; the engine's own DrawAxes (EditorViewportClient.cpp
+	// ~line 4137) uses this same ternary to recover the rendered world-space rotation.
+	const FViewportCameraTransform& ViewTransform = GetViewTransform();
+	const FRotator CameraRotation = bUsingOrbitCamera
+		? ViewTransform.ComputeOrbitMatrix().InverseFast().Rotator()
+		: ViewTransform.GetRotation();
+
+	// Yaw is degenerate near the vertical poles (gimbal lock): yaw/roll swap freely
+	// without changing the camera's world direction, so the extracted yaw can jump
+	// 180 in a single tick as the camera passes through a top-down view. Drop tracking
+	// while near the pole and re-baseline when the camera comes back down.
+	constexpr double NearVerticalPitchDegrees = 89.0;
+	if (FMath::Abs(CameraRotation.Pitch) > NearVerticalPitchDegrees)
+	{
+		bHasPrevCameraYaw = false;
+		return;
+	}
+
+	const double CameraYaw = CameraRotation.Yaw;
+
+	// First observation of this parent (initial viewport open OR post-environment-swap):
+	// adopt its current rotation as the baseline and store the current camera yaw.
+	// This is what preserves the level-authored default and the toolkit's environment-
+	// swap restore -- we never write the parent on a baseline tick.
+	const bool bNewParent = (WeakLightRigParent.Get() != LightRigParent);
+	if (bNewParent || !bHasPrevCameraYaw)
+	{
+		WeakLightRigParent = LightRigParent;
+		LastCameraYaw = CameraYaw;
+		bHasPrevCameraYaw = true;
+		return;
+	}
+
+	// Shortest-arc signed delta in world yaw. Absorbs the rebasing jumps that
+	// ToggleOrbitCamera produces between ticks (those collapse to ~0 because the
+	// ternary above yields a consistent world yaw either side of the toggle).
+	const double DeltaYaw = FMath::UnwindDegrees(CameraYaw - LastCameraYaw);
+	LastCameraYaw = CameraYaw;
+
+	if (FMath::IsNearlyZero(DeltaYaw, UE_KINDA_SMALL_NUMBER))
+	{
+		return;
+	}
+
+	// Apply the camera delta to the parent's yaw. Sign is += because the light must
+	// rotate WITH the camera (camera-relative lighting): if the camera yaws by +dY,
+	// the rig yaws by +dY so it stays on the same side of the screen.
+	FRotator ParentRotation = LightRigParent->GetActorRotation();
+	ParentRotation.Yaw = FMath::UnwindDegrees(ParentRotation.Yaw + DeltaYaw);
+	LightRigParent->SetActorRotation(ParentRotation);
 }
 
 bool FMetaHumanCharacterViewportClient::InputAxis(const FInputKeyEventArgs& Args)
@@ -152,23 +286,123 @@ bool FMetaHumanCharacterViewportClient::InputAxis(const FInputKeyEventArgs& Args
 	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
 	check(Settings);
 
-	const float AdjustedMoveDelta = Args.AmountDepressed * Settings->MouseSensitivityModifier;
 	FInputKeyEventArgs ModifiedArgs = Args;
-	ModifiedArgs.AmountDepressed = AdjustedMoveDelta;
-	
+	ModifiedArgs.AmountDepressed = Args.AmountDepressed * Settings->MouseSensitivityModifier;
+
 	return FEditorViewportClient::InputAxis(ModifiedArgs);
 }
 
 bool FMetaHumanCharacterViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs)
 {
+
 	if (InEventArgs.Key == EKeys::F && InEventArgs.Event == IE_Pressed)
 	{
 		if (UMetaHumanCharacter* Character = WeakCharacter.Get())
 		{
-			FocusOnSelectedFrame(Character->ViewportSettings.CameraFrame, /*bInRotate*/ Viewport->KeyState(EKeys::LeftShift) || Viewport->KeyState(EKeys::RightShift));
+			EMetaHumanCharacterCameraFrame NextFrame;
+			if (OverrideNextFocusFrame.IsSet())
+			{
+				NextFrame = OverrideNextFocusFrame.GetValue();
+				OverrideNextFocusFrame.Reset();
+			}
+			else
+			{
+				switch (Character->ViewportSettings.CameraFrame)
+				{
+					case EMetaHumanCharacterCameraFrame::Face:
+						NextFrame = EMetaHumanCharacterCameraFrame::Body;          break;
+					case EMetaHumanCharacterCameraFrame::Body:
+						if (SelectedPointFocusTarget.IsSet())
+						{
+							NextFrame = EMetaHumanCharacterCameraFrame::SelectedPoint;
+						}
+						else
+						{
+							NextFrame = EMetaHumanCharacterCameraFrame::Face;
+						}
+					break;
+					case EMetaHumanCharacterCameraFrame::SelectedPoint:
+						NextFrame = EMetaHumanCharacterCameraFrame::Face;          break;
+					default:
+						NextFrame = EMetaHumanCharacterCameraFrame::Face;          break;
+				}
+			}
+			FocusOnSelectedFrame(NextFrame, /*bInRotate*/ true);
 			return true;
 		}
 	}
+
+	if (InEventArgs.Key == EKeys::LeftMouseButton && InEventArgs.Event == IE_Pressed)
+	{
+		const bool bCtrl = Viewport->KeyState(EKeys::LeftControl) || Viewport->KeyState(EKeys::RightControl);
+		const bool bAlt  = Viewport->KeyState(EKeys::LeftAlt)     || Viewport->KeyState(EKeys::RightAlt);
+		if (bCtrl && bAlt)
+		{
+			FViewportCursorLocation CursorLoc = GetCursorWorldLocationFromMousePos();
+			const FRay Ray(CursorLoc.GetOrigin(), CursorLoc.GetDirection(), true);
+
+			FVector HitPoint;
+			bool bHit = false;
+
+			if (SelectPointHitProvider)
+			{
+				bHit = SelectPointHitProvider(Ray, HitPoint);
+			}
+			else if (UMetaHumanCharacter* Character = WeakCharacter.Get())
+			{
+				if (const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get())
+				{
+					FVector HitNormal;
+					bHit = Subsystem->SelectBodyVertex(Character, Ray, HitPoint, HitNormal) != INDEX_NONE;
+				}
+			}
+
+			if (bHit)
+			{
+				SetSelectedPoint(HitPoint);
+				GetViewTransform().SetLookAt(HitPoint);
+				OnSelectPointOrbitStarted.Broadcast();
+			}
+			// Don't consume, let base class start orbit tracking for Alt+LMB
+		}
+	}
+
+	// Camera bookmarks: Ctrl+1..4 saves, 1..4 recalls
+	if (InEventArgs.Event == IE_Pressed)
+	{
+		const FKey NumberKeys[4] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
+		for (int32 SlotIndex = 0; SlotIndex < 4; ++SlotIndex)
+		{
+			if (InEventArgs.Key == NumberKeys[SlotIndex])
+			{
+				const bool bCtrl = Viewport->KeyState(EKeys::LeftControl) || Viewport->KeyState(EKeys::RightControl);
+				if (bCtrl)
+				{
+					CameraBookmarks[SlotIndex] = FCameraBookmark{
+						GetViewTransform().GetLocation(),
+						GetViewTransform().GetLookAt(),
+						GetViewRotation(),
+						FOVAngle
+					};
+					return true;
+				}
+				else if (CameraBookmarks[SlotIndex].IsSet())
+				{
+					const FCameraBookmark& Bookmark = CameraBookmarks[SlotIndex].GetValue();
+					ToggleOrbitCamera(true);
+					GetViewTransform().SetLocation(Bookmark.Location);
+					GetViewTransform().SetLookAt(Bookmark.LookAt);
+					SetViewRotation(Bookmark.Rotation);
+					ViewFOV = Bookmark.FOV;
+					FOVAngle = Bookmark.FOV;
+					Invalidate();
+					return true;
+				}
+				break;
+			}
+		}
+	}
+
 	TUniquePtr<FViewportCameraTransform> PreViewTransform;
 	if (InEventArgs.Key == EKeys::MouseScrollUp)
 	{
@@ -190,7 +424,6 @@ bool FMetaHumanCharacterViewportClient::InputKey(const FInputKeyEventArgs& InEve
 			FVector OffsetNormalized = Offset.GetSafeNormal();
 			GetViewTransform().SetLocation(GetViewTransform().GetLookAt() + OffsetNormalized * MinDist);
 		}
-
 	}
 	return Success;
 }
@@ -198,6 +431,15 @@ bool FMetaHumanCharacterViewportClient::InputKey(const FInputKeyEventArgs& InEve
 bool FMetaHumanCharacterViewportClient::ShouldOrbitCamera() const
 {
 	return true;
+}
+
+bool FMetaHumanCharacterViewportClient::ShouldScaleCameraSpeedByDistance() const
+{
+	if (const UMetaHumanCharacter* Character = WeakCharacter.Get())
+	{
+		return Character->ViewportSettings.bUseDistanceScaledCameraSpeed;
+	}
+	return FEditorViewportClient::ShouldScaleCameraSpeedByDistance();
 }
 
 void FMetaHumanCharacterViewportClient::OverridePostProcessSettings(FSceneView& View)
@@ -241,7 +483,62 @@ void FMetaHumanCharacterViewportClient::RescheduleFocus()
 	bIsViewportFramed = false;
 }
 
-void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate)
+void FMetaHumanCharacterViewportClient::UpdateRenderingQuality(const int32 InActiveProfileIndex)
+{
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	check(Settings);
+
+	if (ensure(Settings->IsValidRenderingQualityProfileIndex(InActiveProfileIndex)))
+	{
+		const FMetaHumanCharacterRenderingQualityProfile& ActiveProfile = Settings->GetRenderingQualityProfile(InActiveProfileIndex);
+		PostProcessSettings = ActiveProfile.PostProcessSettings;
+
+		const FMetaHumanCharacterViewportRenderingFlags& ViewportRenderingFlags = ActiveProfile.ViewportRenderingFlags;
+
+		SetTransmissionForAllLights(ViewportRenderingFlags.bTransmissionForAllLights);
+
+		EngineShowFlags.SetTonemapper(ViewportRenderingFlags.bTonemapper);
+		EngineShowFlags.SetDepthOfField(ViewportRenderingFlags.bDepthOfField);
+		EngineShowFlags.SetDynamicShadows(ViewportRenderingFlags.bDynamicShadows);
+		EngineShowFlags.SetSubsurfaceScattering(ViewportRenderingFlags.bSubsurfaceScattering);
+		EngineShowFlags.SetGlobalIllumination(ViewportRenderingFlags.bGlobalIllumination);
+		EngineShowFlags.SetTemporalAA(ViewportRenderingFlags.bTemporalAA);
+
+		// Don't enable Lumen show flags if the project can't actually run Lumen, otherwise
+		// the renderer prints an on-screen warning about missing ray tracing data.
+		bool bUseLumenGlobalIllumination = ViewportRenderingFlags.bLumenGlobalIllumination;
+		bool bUseLumenReflections = ViewportRenderingFlags.bLumenReflections;
+		const bool bProfileWantsLumen = bUseLumenGlobalIllumination || bUseLumenReflections;
+		if ((bProfileWantsLumen && !UE::MetaHuman::Private::CanUseLumen()))
+		{
+			FMessageLog MessageLog(UE::MetaHuman::MessageLogName);
+			MessageLog.Warning(FText::Format(
+				LOCTEXT("LumenDisabledNoTracingData",
+					"Lumen is enabled in rendering quality profile '{0}', but has no ray tracing data and won't operate correctly. Disabling Lumen show flags in the MetaHuman Character viewport.\n"
+					"Either configure Lumen to use software distance field ray tracing and enable 'Generate Mesh Distancefields' in project settings\n"
+					"or configure Lumen to use Hardware Ray Tracing and enable 'Support Hardware Ray Tracing' in project settings."),
+				FText::FromString(ActiveProfile.ProfileName)));
+
+			// Only open the message log panel once.
+			static bool bOpenedMessageLog = false;
+			if (!bOpenedMessageLog)
+			{
+				MessageLog.Open(EMessageSeverity::Warning, /*bForce=*/ false);
+				bOpenedMessageLog = true;
+			}
+
+			bUseLumenGlobalIllumination = false;
+			bUseLumenReflections = false;
+		}
+
+		EngineShowFlags.SetLumenGlobalIllumination(bUseLumenGlobalIllumination);
+		EngineShowFlags.SetLumenReflections(bUseLumenReflections);
+
+		SetPreviewingScreenPercentage(ViewportRenderingFlags.bPreviewingScreenPercentage);
+		SetPreviewScreenPercentage(ViewportRenderingFlags.PreviewScreenPercentage);
+	}
+}
+void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate, bool bInInstant)
 {
 	if (UMetaHumanCharacter* Character = WeakCharacter.Get())
 	{
@@ -268,90 +565,53 @@ void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacter
 		{
 			SetViewRotation(FRotator{ 0, 180, 0 });
 		}
-		FocusOnFace(0.75f, FVector{ 0, 0, 0.4 }, /*bInInstant*/false);
+		FocusOnFace(0.4f, FVector{ 0, 0, 0.58f }, /*bInInstant*/ false);
 		break;
 	case EMetaHumanCharacterCameraFrame::Body:
 		if (bInRotate)
 		{
 			SetViewRotation(FRotator{ 0, 180, 0 });
 		}
-		FocusOnBody(0.9f, FVector{ 0, 0, 0 }, /*bInInstant*/false);
+		FocusOnBody(0.9f, FVector{ 0, 0, 0 }, /*bInInstant*/ false);
 		break;
 	case EMetaHumanCharacterCameraFrame::Far:
 		if (bInRotate)
 		{
 			SetViewRotation(FRotator{ 0, 180, 0 });
 		}
-		FocusOnBody(1.25f, FVector{ 0, 0, 0 }, /*bInInstant*/false);
+		FocusOnBody(1.25f, FVector{ 0, 0, 0 }, /*bInInstant*/ false);
+		break;
+	case EMetaHumanCharacterCameraFrame::Hands:
+		if (bInRotate)
+		{
+			SetViewRotation(FRotator{ 0, 180, 0 });
+		}
+		FocusOnHands(1.f, FVector{ 0, 0, 0 }, /*bInInstant*/ false);
+		break;
+	case EMetaHumanCharacterCameraFrame::Feet:
+		if (bInRotate)
+		{
+			SetViewRotation(FRotator{ -45, 180, 0 });
+		}
+		FocusOnFeet(1.f, FVector{ 0, 0, 0 }, /*bInInstant*/ false);
+		break;
+	case EMetaHumanCharacterCameraFrame::SelectedPoint:
+		if (SelectedPointFocusTarget.IsSet())
+		{
+			if (bInRotate)
+			{
+				SetViewRotation(FRotator{ 0, 180, 0 });
+			}
+			constexpr float FocusBoxHalfExtent = 5.0f;
+			const FBox PointBox = FBox(SelectedPointFocusTarget.GetValue() - FocusBoxHalfExtent, SelectedPointFocusTarget.GetValue() + FocusBoxHalfExtent);
+			FocusViewportOnBox(PointBox, bInInstant);
+		}
 		break;
 	default:
 		break;
 	}
 }
 
-void FMetaHumanCharacterViewportClient::ChangeRenderQuality(EMetaHumanCharacterRenderingQuality InRenderQuality)
-{
-	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-	check(Settings);
-
-	switch (InRenderQuality)
-	{
-		//TODO : Discuss about these options with someone from tech art and what should be applied, this is more like a skeleton
-		case(EMetaHumanCharacterRenderingQuality::Medium):
-
-			PostProcessSettings = Settings->DefaultRenderingQualities[EMetaHumanCharacterRenderingQuality::Medium];
-			SetTransmissionForAllLights(false);
-
-			EngineShowFlags.SetDynamicShadows(false);
-			EngineShowFlags.SetSubsurfaceScattering(false);
-			EngineShowFlags.SetGlobalIllumination(false);
-			EngineShowFlags.SetLumenGlobalIllumination(false);
-			EngineShowFlags.SetLumenReflections(false);
-
-			SetPreviewingScreenPercentage(true);
-			SetPreviewScreenPercentage(50);
-			
-			break;
-
-		case(EMetaHumanCharacterRenderingQuality::High):
-
-			PostProcessSettings = Settings->DefaultRenderingQualities[EMetaHumanCharacterRenderingQuality::High];
-
-			SetTransmissionForAllLights(true);
-
-			EngineShowFlags.SetDynamicShadows(true);
-			EngineShowFlags.SetSubsurfaceScattering(true);
-			EngineShowFlags.SetGlobalIllumination(false);
-			EngineShowFlags.SetLumenGlobalIllumination(false);
-			EngineShowFlags.SetLumenReflections(false);
-
-			SetPreviewingScreenPercentage(true);
-			SetPreviewScreenPercentage(70);
-
-			break;
-
-		case(EMetaHumanCharacterRenderingQuality::Epic):
-
-			PostProcessSettings = Settings->DefaultRenderingQualities[EMetaHumanCharacterRenderingQuality::Epic];
-
-			SetTransmissionForAllLights(true);
-
-			EngineShowFlags.SetDynamicShadows(true);
-			EngineShowFlags.SetSubsurfaceScattering(true);
-			EngineShowFlags.SetGlobalIllumination(true);
-			EngineShowFlags.SetLumenGlobalIllumination(true);
-			EngineShowFlags.SetLumenReflections(true);
-
-			SetPreviewingScreenPercentage(true);
-			SetPreviewScreenPercentage(100);
-
-			break;
-
-		default:
-
-			break;
-	}
-}
 
 void FMetaHumanCharacterViewportClient::SetTransmissionForAllLights(bool bTransmissionEnabled)
 {
@@ -382,7 +642,7 @@ void FMetaHumanCharacterViewportClient::FocusOnFace(float InDistanceScale, const
 	{
 		FBoxSphereBounds FaceBounds = CharacterActor->GetFaceComponent()->Bounds;
 		FaceBounds.Origin += FaceBounds.BoxExtent * InOffset;
-		FaceBounds = FaceBounds.ExpandBy((InDistanceScale - 1.0f) * FaceBounds.SphereRadius);
+		FaceBounds = FBoxSphereBounds(FaceBounds.Origin, FaceBounds.BoxExtent * InDistanceScale, FaceBounds.SphereRadius * InDistanceScale);
 		FocusViewportOnBox(FaceBounds.GetBox(), bInInstant);
 	}
 }
@@ -400,6 +660,47 @@ void FMetaHumanCharacterViewportClient::FocusOnBody(float InDistanceScale, const
 	}
 }
 
+void FMetaHumanCharacterViewportClient::FocusOnBodyPartPair(const FName InBodyPartNameR, const FName InBodyPartNameL, const  float InDistanceScale, const FVector& InOffset, const bool bInInstant)
+{
+	if (const IMetaHumanCharacterEditorActorInterface* CharacterActor = WeakCharacterActor.Get())
+	{
+		const UPhysicsAsset* BodyPhysicsAsset = CharacterActor->GetBodyComponent()->GetPhysicsAsset();
+		if (IsValid(BodyPhysicsAsset))
+		{
+			const int32 BodyPartRIndex = BodyPhysicsAsset->FindBodyIndex(InBodyPartNameR);
+			const int32 BodyPartLIndex = BodyPhysicsAsset->FindBodyIndex(InBodyPartNameL);
+
+			if (BodyPhysicsAsset->SkeletalBodySetups.IsValidIndex(BodyPartRIndex) && BodyPhysicsAsset->SkeletalBodySetups.IsValidIndex(BodyPartLIndex))
+			{
+				if (!BodyPhysicsAsset->SkeletalBodySetups[BodyPartRIndex]->AggGeom.BoxElems.IsEmpty() && !BodyPhysicsAsset->SkeletalBodySetups[BodyPartLIndex]->AggGeom.BoxElems.IsEmpty())
+				{
+					const FKBoxElem& BodyPartRBox = BodyPhysicsAsset->SkeletalBodySetups[BodyPartRIndex]->AggGeom.BoxElems[0];
+					const FKBoxElem& BodyPartLBox = BodyPhysicsAsset->SkeletalBodySetups[BodyPartLIndex]->AggGeom.BoxElems[0];
+
+					const FTransform& BodyPartRTransform = CharacterActor->GetBodyComponent()->GetBoneTransform(InBodyPartNameR);
+					const FTransform& BodyPartLTransform = CharacterActor->GetBodyComponent()->GetBoneTransform(InBodyPartNameL);
+
+					FBox Bounds = BodyPartRBox.CalcAABB(BodyPartRTransform, /* Scale */ 1.0f) + BodyPartLBox.CalcAABB(BodyPartLTransform, /* Scale */ 1.0f);
+					Bounds = Bounds.ShiftBy(Bounds.GetExtent() * InOffset);
+					Bounds = Bounds.ExpandBy((InDistanceScale - 1.0f) * FBoxSphereBounds(Bounds).SphereRadius);
+
+					FocusViewportOnBox(Bounds, bInInstant);
+				}
+			}
+		}
+	}
+}
+
+void FMetaHumanCharacterViewportClient::FocusOnHands(const float InDistanceScale, const FVector& InOffset, const bool bInInstant)
+{
+	FocusOnBodyPartPair(FName("hand_r"), FName("hand_l"), InDistanceScale, InOffset, bInInstant);
+}
+
+void FMetaHumanCharacterViewportClient::FocusOnFeet(const float InDistanceScale, const FVector& InOffset, const bool bInInstant)
+{
+	FocusOnBodyPartPair(FName("foot_r"), FName("foot_l"), InDistanceScale, InOffset, bInInstant);
+}
+
 void FMetaHumanCharacterViewportClient::SetViewportWidget(const TWeakPtr<SEditorViewport>& InEditorViewportWidget)
 {
 	EditorViewportWidget = InEditorViewportWidget;
@@ -413,12 +714,12 @@ void FMetaHumanCharacterViewportClient::DrawInfos(FCanvas* InCanvas, const FText
 	int32 Y = InDrawInfoOptions.TopCenter.Y;
 	const int32 Padding = InDrawInfoOptions.Padding;
 
-	FCanvasTextItem TextItem(FVector2D(X, Y), Title, GEngine->GetLargeFont(), FLinearColor::White);
+	FCanvasTextItem TextItem(FVector2D(X, Y), Title, GEngine->GetLargeFont(), InDrawInfoOptions.TitleColor);
 	if (InDrawInfoOptions.bTitleLeft)
 	{
 		TextItem.SetColor(FLinearColor::Transparent);
 		InCanvas->DrawItem(TextItem);
-		TextItem.SetColor(FLinearColor::White);
+		TextItem.SetColor(InDrawInfoOptions.TitleColor);
 		TextItem.bOutlined = true;
 		TextItem.Position.X -= TextItem.DrawnSize.X * DPIInvScale;
 		InCanvas->DrawItem(TextItem);
@@ -428,19 +729,20 @@ void FMetaHumanCharacterViewportClient::DrawInfos(FCanvas* InCanvas, const FText
 		InCanvas->DrawItem(TextItem);
 	}
 
-	Y += TextItem.DrawnSize.Y * DPIInvScale + Padding;
+	Y += TextItem.DrawnSize.Y * DPIInvScale + Padding * 2;
 
 	for (const TPair<FText, FText>& Info : Infos)
 	{
-		FText Key = FText::Format(FText::FromString(TEXT("{0}: ")), Info.Get<0>());
-		FCanvasTextItem TextItemKey(FVector2D(X, Y), Key, GEngine->GetSmallFont(), FLinearColor::Transparent);
+		FText Key = FText::Format(LOCTEXT("ViewportInfoKeyFormat", "{0}: "), Info.Get<0>());
+		FCanvasTextItem TextItemKey(FVector2D(X, Y), Key, GEngine->GetSmallFont(), InDrawInfoOptions.KeyTextColor);
 		
+		TextItemKey.SetColor(FLinearColor::Transparent);
 		InCanvas->DrawItem(TextItemKey);
 		TextItemKey.Position.X -= TextItemKey.DrawnSize.X * DPIInvScale;
-		TextItemKey.SetColor(FLinearColor::Gray);
+		TextItemKey.SetColor(InDrawInfoOptions.KeyTextColor);
 		InCanvas->DrawItem(TextItemKey);
 
-		FCanvasTextItem TextItemValue(FVector2D(X, Y), Info.Get<1>(), GEngine->GetSmallFont(), FLinearColor::Gray);
+		FCanvasTextItem TextItemValue(FVector2D(X, Y), Info.Get<1>(), GEngine->GetSmallFont(), InDrawInfoOptions.ValueTextColor);
 		InCanvas->DrawItem(TextItemValue);
 
 		Y += TextItem.DrawnSize.Y * DPIInvScale + Padding;
@@ -449,12 +751,16 @@ void FMetaHumanCharacterViewportClient::DrawInfos(FCanvas* InCanvas, const FText
 
 void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
 {
-	FEditorViewportClient::Draw(InViewport, InCanvas);
-
 	const UMetaHumanCharacter* Character = WeakCharacter.Get();
 	const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	const bool bShowViewportOverlays = IsValid(Character) && Character->ViewportSettings.bShowViewportOverlays;
 
-	if (InCanvas && Character && Subsystem && Character->ViewportSettings.bShowViewportOverlays)
+	// Gate the axes indicator on the same overlay toggle as the rest of the HUD.
+	bDrawAxesGame = bShowViewportOverlays;
+
+	FEditorViewportClient::Draw(InViewport, InCanvas);
+
+	if (InCanvas && Character && Subsystem && bShowViewportOverlays)
 	{
 		{
 			TArray<TPair<FText, FText>> StatusInfos;
@@ -473,12 +779,12 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			
 			if (const TSharedRef<FMetaHumanCharacterEditorData>* MetaHumanCharacterEditorData = Subsystem->GetMetaHumanCharacterEditorData(Character))
 			{
-				if (MetaHumanCharacterEditorData->Get().SkinSettings.IsSet() && MetaHumanCharacterEditorData->Get().SkinSettings.GetValue().bEnableTextureOverrides)
+				if (MetaHumanCharacterEditorData->Get().SkinSettings.IsSet() && MetaHumanCharacterEditorData->Get().SkinSettings.GetValue().TextureMaterialOverrides.bEnableTextureOverrides)
 				{
 					bIsUsingTextureOverrides = true;
 				}
 			}
-			else if (Character->SkinSettings.bEnableTextureOverrides)
+			else if (Character->SkinSettings.TextureMaterialOverrides.bEnableTextureOverrides)
 			{
 				bIsUsingTextureOverrides = true;
 			}
@@ -498,7 +804,7 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 					TextureSourceStatus = LOCTEXT("TextureSourcesNeeedsDownload", "Needs download");
 				}
 
-				StatusInfos.Add({ INVTEXT("Texture Sources"), TextureSourceStatus });
+				StatusInfos.Add({ TextureSourcesInfo, TextureSourceStatus });
 
 				auto GetTextureResolutionText = [](const FInt32Point& Res) -> FText
 				{
@@ -507,7 +813,7 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 					{
 						return LOCTEXT("TextureSourcesUnavailable", "Unavailable");
 					}
-					return FText::Format(INVTEXT("{0}k"), ResK);
+					return FText::Format(LOCTEXT("TextureResolutionFormat", "{0}k"), ResK);
 				};
 
 				const FText FaceTexturesInfo1 = FText::Format(LOCTEXT("FaceTexturesSourcesInfo1", "Albedo: {0} Normal: {1}"),
@@ -526,17 +832,10 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 															 GetTextureResolutionText(BodyCavityResolution),
 															 GetTextureResolutionText(BodyMasksResolution));
 
-				StatusInfos.Add({ INVTEXT("Face"), FaceTexturesInfo1});
+				StatusInfos.Add({ LOCTEXT("FaceTexturesKey", "Face"), FaceTexturesInfo1});
 				StatusInfos.Add({ FText::GetEmpty(), FaceTexturesInfo2 });
-				StatusInfos.Add({ INVTEXT("Body"), BodyTextureInfo1 });
+				StatusInfos.Add({ LOCTEXT("BodyTexturesKey", "Body"), BodyTextureInfo1 });
 				StatusInfos.Add({ FText::GetEmpty(), BodyTextureInfo2 });
-			}
-
-			const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-			if (Settings->bUseVirtualTextures)
-			{
-				const FText VTEnabledText = Settings->ShouldUseVirtualTextures() ? LOCTEXT("Enabled", "Enabled") : LOCTEXT("Disabled", "Disabled");
-				StatusInfos.Add({ LOCTEXT("VirtualTexturesInfo", "Virtual Textures"), VTEnabledText });
 			}
 
 			FText RigStateTextValue = LOCTEXT("RigStateUnrigged", "Unrigged");
@@ -561,9 +860,11 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			StatusInfos.Add({ LOCTEXT("RigStateKey", "Rig State"), RigStateTextValue });
 
 			FDrawInfoOptions DrawInfoOptions;
-			DrawInfoOptions.bTitleLeft = true;
+			DrawInfoOptions.bTitleLeft = false;
 			DrawInfoOptions.TopCenter.X = 140;
 			DrawInfoOptions.TopCenter.Y = 20;
+			DrawInfoOptions.KeyTextColor = FLinearColor::White;
+			DrawInfoOptions.ValueTextColor = FLinearColor::Gray;
 			DrawInfos(InCanvas, LOCTEXT("StatusTitle", "Status"), StatusInfos, DrawInfoOptions);
 		}
 
@@ -573,7 +874,9 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			DrawInfoOptions.bTitleLeft = false;
 			DrawInfoOptions.TopCenter.X = InViewport->GetSizeXY().X / InCanvas->GetDPIScale()  - 210;
 			DrawInfoOptions.TopCenter.Y = 20;
-			DrawInfos(InCanvas, LOCTEXT("ShortcutsTitle", "Shortcuts"), Shortcuts, DrawInfoOptions);
+			DrawInfoOptions.KeyTextColor = FLinearColor::White;
+			DrawInfoOptions.ValueTextColor = FStyleColors::AccentBlue.GetSpecifiedColor();
+			DrawInfos(InCanvas, LOCTEXT("ShortcutsTitle", "Hotkeys"), Shortcuts, DrawInfoOptions);
 		}
 
 		if(!FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled())
@@ -625,17 +928,19 @@ void FMetaHumanCharacterViewportClient::Draw(const FSceneView* View, FPrimitiveD
 			DrawDebugBones(WeakCharacterActor.Get()->GetBodyComponent(), /*bIsFace*/ false, PDI);
 		}
 	}
-
 }
 
 void FMetaHumanCharacterViewportClient::ClearShortcuts()
 {
+	using namespace UE::MetaHuman::Private;
+
 	Shortcuts.Reset();
+	Shortcuts.Append(DefaultShortcuts);
 }
 
 void FMetaHumanCharacterViewportClient::SetShortcuts(const TArray<TPair<FText, FText>>& InShortcuts)
 {
-	Shortcuts = InShortcuts;
+	Shortcuts.Append(InShortcuts);
 }
 
 void FMetaHumanCharacterViewportClient::ShowFaceBonesOnCharacter(const bool InDrawFaceBones)
@@ -652,9 +957,23 @@ void FMetaHumanCharacterViewportClient::ShowBodyBonesOnCharacter(const bool InDr
 
 void FMetaHumanCharacterViewportClient::DrawDebugBones(const USkeletalMeshComponent* MetaHumanSkeletalMeshComponent, bool bIsFaceComponent, FPrimitiveDrawInterface* PDI)
 {
+	const UMetaHumanCharacter* Character = WeakCharacter.Get();
+	float BoneSize = 1.f;
+	if(Character)
+	{
+		if(bIsFaceComponent)
+		{
+			BoneSize = Character->ViewportSettings.FaceBoneSize;
+		}
+		else
+		{
+			BoneSize = Character->ViewportSettings.BodyBoneSize;
+		}
+	}
+
 	FSkelDebugDrawConfig DrawConfig;
 	DrawConfig.BoneDrawMode = EBoneDrawMode::All;
-	DrawConfig.BoneDrawSize = 1.0f;
+	DrawConfig.BoneDrawSize = BoneSize;
 	DrawConfig.bForceDraw = true;
 	DrawConfig.bAddHitProxy = false;
 	DrawConfig.bUseMultiColorAsDefaultColor = true;
@@ -690,8 +1009,20 @@ void FMetaHumanCharacterViewportClient::DrawDebugBones(const USkeletalMeshCompon
 		);
 	}
 	else
-	{
-		const TArray<FTransform>& BodySpaceTransforms = MetaHumanSkeletalMeshComponent->GetComponentSpaceTransforms();
+	{	
+		TArray<FTransform> OverrideDebugBodyTransforms;
+		
+		if (Character)
+		{
+			if (const TSharedRef<FMetaHumanCharacterEditorData>* MetaHumanCharacterEditorData = UMetaHumanCharacterEditorSubsystem::Get()->GetMetaHumanCharacterEditorData(Character))
+			{
+				OverrideDebugBodyTransforms = MetaHumanCharacterEditorData->Get().OverrideDebugBodyBoneTransforms;
+			}
+		}
+				
+		const TArray<FTransform>& BodySpaceTransforms = (OverrideDebugBodyTransforms.Num() ==  MetaHumanSkeletalMeshComponent->GetComponentSpaceTransforms().Num()) ? 
+			OverrideDebugBodyTransforms : 
+			MetaHumanSkeletalMeshComponent->GetComponentSpaceTransforms();
 
 		const TArray<FBoneIndexType>& DrawBodyBoneIndices = MetaHumanSkeletalMeshComponent->RequiredBones;
 		for (int32 Index = 0; Index < DrawBodyBoneIndices.Num(); ++Index)
@@ -751,6 +1082,26 @@ void FMetaHumanCharacterViewportClient::ShowBodyBinormalsOnCharacter(const bool 
 	Invalidate();
 }
 
+void FMetaHumanCharacterViewportClient::SetSelectedPoint(const FVector& InPoint)
+{
+	SelectedPointFocusTarget = InPoint;
+	OverrideNextFocusFrame = EMetaHumanCharacterCameraFrame::SelectedPoint;
+	if (UMetaHumanCharacter* Character = WeakCharacter.Get())
+	{
+		Character->ViewportSettings.CameraFrame = EMetaHumanCharacterCameraFrame::SelectedPoint;
+	}
+}
+
+void FMetaHumanCharacterViewportClient::HandleCameraFocusRequest(UMetaHumanCharacter* InCharacter, EMetaHumanCharacterCameraFrame InFrameToFocus)
+{
+	if (WeakCharacter.Get() != InCharacter)
+	{
+		return;
+	}
+
+	FocusOnSelectedFrame(InFrameToFocus, /*bInRotate*/ false);
+}
+
 void FMetaHumanCharacterViewportClient::MouseMove(FViewport* InViewport, int32 X, int32 Y)
 {
 	FEditorViewportClient::MouseMove(InViewport, X, Y);
@@ -760,7 +1111,8 @@ void FMetaHumanCharacterViewportClient::MouseMove(FViewport* InViewport, int32 X
 
 void FMetaHumanCharacterViewportClient::ProcessAccumulatedPointerInput(FViewport* InViewport)
 {
-	if (PreviousMousePosition.IsSet() && NextMousePosition.IsSet() && InViewport->KeyState(EKeys::LeftMouseButton) && InViewport->KeyState(EKeys::L) && InViewport->GetSizeXY().X > 0)
+	// Hold L + left-mouse drag rotates the light rig. Skip when no rig is present so we don't silently mutate the cached LightRotation.
+	if (bEnvironmentHasLightRig && PreviousMousePosition.IsSet() && NextMousePosition.IsSet() && InViewport->KeyState(EKeys::LeftMouseButton) && InViewport->KeyState(EKeys::L) && InViewport->GetSizeXY().X > 0)
 	{
 		UMetaHumanCharacter* Character = WeakCharacter.Get();
 		const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
@@ -771,7 +1123,7 @@ void FMetaHumanCharacterViewportClient::ProcessAccumulatedPointerInput(FViewport
 			if (Delta != 0)
 			{
 				LightRotation += float(Delta) / float(InViewport->GetSizeXY().X) * 360.0f;
-				if (LightRotation > 180.0f) LightRotation -= 360.0f;
+				LightRotation = FMath::Clamp(LightRotation, -270.0f, 270.0f);
 				Subsystem->UpdateLightRotation(Character, LightRotation);
 				Invalidate();
 			}

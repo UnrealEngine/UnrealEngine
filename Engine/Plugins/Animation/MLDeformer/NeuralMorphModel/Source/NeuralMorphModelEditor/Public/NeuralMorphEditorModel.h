@@ -132,11 +132,6 @@ namespace UE::NeuralMorphModel
 		 */
 		UE_API void GenerateBoneGroupMaskInfo(int32 InputInfoBoneGroupIndex, int32 HierarchyDepth);
 
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		UE_DEPRECATED(5.5, "Please use the FMLDeformerMorphModelEditorModel::ApplyMaskInfoToBuffer that takes an FMLDeformerMaskInfo as mask info type.")
-		void ApplyMaskInfoToMaskBuffer(const USkeletalMesh* SkeletalMesh, const FNeuralMorphMaskInfo& MaskInfo, TArrayView<float> ItemMaskBuffer) {}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-
 		/**
 		 * Set the mask visualization item index. This specifies which item (bone, curve, bone group, curve group) to visualize the mask for.
 		 * The first index values are for all input bones. Indices that come after that are for curves, then for bone groups and finally followed by curve groups.

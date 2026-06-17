@@ -21,7 +21,7 @@ struct INumericTypeInterface;
 template<typename ValueType>
 struct ISequencerKeyEditor
 {
-	virtual ~ISequencerKeyEditor(){}
+	virtual ~ISequencerKeyEditor()= default;
 
 	virtual TSharedPtr<INumericTypeInterface<ValueType>> GetNumericTypeInterface() const = 0;
 	virtual TOptional<ValueType> GetExternalValue() const = 0;
@@ -261,6 +261,14 @@ struct TSequencerKeyEditor
 		Owner->Modify();
 		Owner->SetFlags(RF_Transactional);
 
+		// When the owning object is different from the section (e.g., decoration
+		// channels), also modify the section so its signature updates and
+		// FChannelModel's cached keys detect the change.
+		if (Owner != OwningSection)
+		{
+			OwningSection->Modify();
+		}
+
 		const bool bAutoSetTrackDefaults = Sequencer->GetAutoSetTrackDefaults();
 		const bool bPreserveRatio = ChannelMetaData ? ChannelMetaData->bPreserveRatio : false;
 		const bool bCanPreserveRatio = ChannelMetaData ? ChannelMetaData->bCanPreserveRatio : false;
@@ -371,8 +379,9 @@ struct TSequencerKeyEditor
 
 					//need to tell channel change happened (float will call AutoSetTangents())
 					GroupChannel->PostEditChange();
-
-					Sequencer->OnChannelChanged().Broadcast(GroupChannelMetaData, OwningSection);
+					TArray<FFrameNumber> Frames;
+					Frames.Add(CurrentTime);
+					Sequencer->OnChannelChangedWithTime().Broadcast(Frames, GroupChannelMetaData, OwningSection);
 				}
 			}
 		}
@@ -418,9 +427,10 @@ struct TSequencerKeyEditor
 		 
 			//need to tell channel change happened (float will call AutoSetTangents())
 			Channel->PostEditChange();
-
+			TArray<FFrameNumber> Frames;
+			Frames.Add(CurrentTime);
 			const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
-			Sequencer->OnChannelChanged().Broadcast(MetaData, OwningSection);
+			Sequencer->OnChannelChangedWithTime().Broadcast(Frames, MetaData, OwningSection);
 		}
 	}
 

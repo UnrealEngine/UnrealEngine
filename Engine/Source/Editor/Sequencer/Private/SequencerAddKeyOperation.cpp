@@ -2,6 +2,8 @@
 
 #include "SequencerAddKeyOperation.h"
 
+#include "Channels/MovieSceneChannel.h"
+#include "Channels/MovieSceneChannelHandle.h"
 #include "Containers/Array.h"
 #include "HAL/PlatformCrt.h"
 #include "IKeyArea.h"
@@ -10,6 +12,7 @@
 #include "ISequencerTrackEditor.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/Extensions/ISectionOwnerExtension.h"
 #include "MVVM/ViewModelTypeID.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/ViewModel.h"
@@ -19,6 +22,7 @@
 #include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
 #include "SequencerKeyParams.h"
+#include "ISequencerDecorationEditor.h"
 #include "Templates/Tuple.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
@@ -74,33 +78,79 @@ FAddKeyOperation FAddKeyOperation::FromKeyAreas(ISequencerTrackEditor* TrackEdit
 	{
 		for (const TSharedRef<IKeyArea>& KeyArea : InKeyAreas)
 		{
-			Operation.ProcessKeyArea(TrackEditor, KeyArea);
+			Operation.ProcessKeyArea(TrackEditor, KeyArea.ToSharedPtr());
 		}
 	}
+	return Operation;
+}
+
+FAddKeyOperation FAddKeyOperation::FromChannelModels(const TSet<TWeakViewModelPtr<FChannelModel>>& InChannelModels)
+{
+	FAddKeyOperation Operation;
+
+	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : InChannelModels)
+	{
+		const TSharedPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			continue;
+		}
+
+		const TSharedPtr<IKeyArea> KeyArea = ChannelModel->GetKeyArea();
+		if (!KeyArea.IsValid())
+		{
+			continue;
+		}
+
+		const TViewModelPtr<ITrackExtension> TrackModel = ChannelModel->FindAncestorOfType<ITrackExtension>(/*bIncludeThis=*/true);
+		if (!TrackModel.IsValid())
+		{
+			continue;
+		}
+
+		const TSharedPtr<ISequencerTrackEditor> TrackEditor = TrackModel->GetTrackEditor();
+		if (!TrackEditor.IsValid())
+		{
+			continue;
+		}
+
+		Operation.ProcessKeyArea(TrackEditor.Get(), KeyArea);
+	}
+
 	return Operation;
 }
 
 void FAddKeyOperation::AddPreFilteredNodes(TArrayView<const TWeakPtr<FViewModel>> FilteredNodes)
 {
 	TSharedPtr<FSequenceModel> SequenceModel;
-	const TArray<FViewModelTypeID> TypeIDs({ ITrackExtension::ID, IOutlinerExtension::ID });
+	const TArray<FViewModelTypeID> TypeIDs({ ISectionOwnerExtension::ID, IOutlinerExtension::ID });
 	for (const TWeakPtr<FViewModel>& FilteredNode : FilteredNodes)
 	{
 		TSharedPtr<FViewModel> Node = FilteredNode.Pin();
-		TSharedPtr<FViewModel> ParentModel = Node->FindAncestorOfTypes(MakeArrayView(TypeIDs));
+		// A self-contained track owns its sections directly; an outer SectionOwner
+		// may belong to a different track with a different track editor.
+		TSharedPtr<FViewModel> ParentModel;
+		if (Node->IsA<ITrackExtension>() && Node->IsA<ISectionOwnerExtension>() && Node->IsA<IOutlinerExtension>())
+		{
+			ParentModel = Node;
+		}
+		else
+		{
+			ParentModel = Node->FindAncestorOfTypes(MakeArrayView(TypeIDs));
+		}
 		if (ParentModel)
 		{
-			ConsiderKeyableAreas(ParentModel->CastThisShared<ITrackExtension>(), Node);
+			ConsiderKeyableAreas(ParentModel->CastThisShared<ISectionOwnerExtension>(), Node);
 		}
 		else
 		{
 			constexpr bool bIncludeThis = true;
 			for (FParentFirstChildIterator Child(FilteredNode.Pin(), bIncludeThis); Child; ++Child)
 			{
-				if (Child->IsA<ITrackExtension>() && Child->IsA<IOutlinerExtension>())
+				if (Child->IsA<ISectionOwnerExtension>() && Child->IsA<IOutlinerExtension>())
 				{
-					TSharedPtr<ITrackExtension> TrackExtension = Child->CastThisShared<ITrackExtension>();
-					ConsiderKeyableAreas(TrackExtension, *Child);
+					TViewModelPtr<ISectionOwnerExtension> SectionOwner = Child->CastThisShared<ISectionOwnerExtension>();
+					ConsiderKeyableAreas(SectionOwner, *Child);
 
 					// Stop recursively iterating everything within this Child again since we just considered all keyable areas for this and its children
 					Child.IgnoreCurrentChildren();
@@ -110,25 +160,26 @@ void FAddKeyOperation::AddPreFilteredNodes(TArrayView<const TWeakPtr<FViewModel>
 	}
 }
 
-bool FAddKeyOperation::ConsiderKeyableAreas(TSharedPtr<ITrackExtension> InTrackModel, FViewModelPtr KeyAnythingBeneath)
+bool FAddKeyOperation::ConsiderKeyableAreas(TViewModelPtr<ISectionOwnerExtension> InSectionOwner, FViewModelPtr KeyAnythingBeneath)
 {
 	bool bKeyedAnything = false;
 
 	constexpr bool bIncludeThis = true;
 	
 	// Prefer the section that is marked SectionToKey
+	TViewModelPtr<ITrackExtension> TrackModel = InSectionOwner.AsModel()->FindAncestorOfType<ITrackExtension>(bIncludeThis);
+	TSharedPtr<ISequencerTrackEditor> TrackEditor = TrackModel ? TrackModel->GetTrackEditor() : nullptr;
 	for (const TViewModelPtr<FSectionModel>& SectionModel : KeyAnythingBeneath->GetDescendantsOfType<FSectionModel>(bIncludeThis))
 	{
 		UMovieSceneSection* Section = SectionModel->GetSection();
-		UMovieSceneTrack* Track = Cast<UMovieSceneTrack>(Section->GetOuter());
+		UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
 		if (Track && Track->GetSectionToKey() == Section)
 		{
-			ISequencerTrackEditor* TrackEditor = InTrackModel->GetTrackEditor().Get();
 			for (TParentFirstChildIterator<FChannelModel> ChannelModelIt(SectionModel->AsShared(), bIncludeThis); ChannelModelIt; ++ChannelModelIt)
 			{	
 				if (!ChannelModelIt->GetLinkedOutlinerItem() || ChannelModelIt->GetLinkedOutlinerItem()->IsFilteredOut() == false)
 				{
-					bKeyedAnything |= ProcessKeyArea(TrackEditor, ChannelModelIt->GetKeyArea());
+					bKeyedAnything |= ProcessKeyArea(TrackEditor.Get(), ChannelModelIt->GetKeyArea());
 				}
 			}
 		}
@@ -139,17 +190,16 @@ bool FAddKeyOperation::ConsiderKeyableAreas(TSharedPtr<ITrackExtension> InTrackM
 	{
 		for (TParentFirstChildIterator<FChannelGroupModel> ChannelGroupModelIt(KeyAnythingBeneath->AsShared(), bIncludeThis); ChannelGroupModelIt; ++ChannelGroupModelIt)
 		{
-			bKeyedAnything |= ProcessKeyArea(InTrackModel, *ChannelGroupModelIt);
+			bKeyedAnything |= ProcessKeyArea(TrackEditor.Get(), *ChannelGroupModelIt);
 		}
 	}
 
 	return bKeyedAnything;
 }
 
-bool FAddKeyOperation::ProcessKeyArea(TSharedPtr<ITrackExtension> InTrackModel, TViewModelPtr<FChannelGroupModel> InChannelGroupModel)
+bool FAddKeyOperation::ProcessKeyArea(ISequencerTrackEditor* InTrackEditor, TViewModelPtr<FChannelGroupModel> InChannelGroupModel)
 {
 	bool bKeyedAnything = false;
-	ISequencerTrackEditor* TrackEditor = InTrackModel->GetTrackEditor().Get();
 
 	IOutlinerExtension* OutlinerExtension = InChannelGroupModel->CastThis<IOutlinerExtension>();
 	if (!OutlinerExtension || OutlinerExtension->IsFilteredOut() == false)
@@ -159,7 +209,7 @@ bool FAddKeyOperation::ProcessKeyArea(TSharedPtr<ITrackExtension> InTrackModel, 
 		{
 			if (TSharedPtr<FChannelModel> Channel = WeakChannel.Pin())
 			{
-				bKeyedAnything |= ProcessKeyArea(TrackEditor, Channel->GetKeyArea());
+				bKeyedAnything |= ProcessKeyArea(InTrackEditor, Channel->GetKeyArea());
 			}
 		}
 	}
@@ -169,6 +219,19 @@ bool FAddKeyOperation::ProcessKeyArea(TSharedPtr<ITrackExtension> InTrackModel, 
 
 bool FAddKeyOperation::ProcessKeyArea(ISequencerTrackEditor* InTrackEditor, TSharedPtr<IKeyArea> InKeyArea)
 {
+	// Decoration-owned channels are keyed through the decoration editor at Commit time
+	// (the per-Sequencer editor lookup needs the ISequencer that's only available there).
+	if (const FMovieSceneChannelMetaData* MetaData = InKeyArea->GetChannel().GetMetaData())
+	{
+		UObject* OwningObject = MetaData->WeakOwningObject.Get();
+		UMovieSceneSection* OwningSection = InKeyArea->GetOwningSection();
+		if (OwningObject && OwningObject != static_cast<UObject*>(OwningSection))
+		{
+			DecorationKeyOperations.Add({OwningSection, InKeyArea->GetChannel()});
+			return true;
+		}
+	}
+
 	TSharedPtr<ISequencerSection> Section       = InKeyArea->GetSectionInterface();
 	UMovieSceneSection*           SectionObject = Section       ? Section->GetSectionObject()                      : nullptr;
 	UMovieSceneTrack*             TrackObject   = SectionObject ? SectionObject->GetTypedOuter<UMovieSceneTrack>() : nullptr;
@@ -188,6 +251,20 @@ void FAddKeyOperation::Commit(FFrameNumber KeyTime, ISequencer& InSequencer, TAr
 	{
 		Pair.Value.InitializeOperation(KeyTime);
 		Pair.Key->ProcessKeyOperation(KeyTime, Pair.Value, InSequencer, OutResults);
+	}
+
+	// Process decoration key operations collected during ProcessKeyArea.
+	for (const FDecorationKeyOp& Op : DecorationKeyOperations)
+	{
+		if (!Op.Section)
+		{
+			continue;
+		}
+		auto [DecorationEditor, Decoration] = InSequencer.FindDecorationOwner(Op.ChannelHandle, Op.Section);
+		if (DecorationEditor && Decoration)
+		{
+			DecorationEditor->AddOrUpdateKey(*Decoration, *Op.Section, Op.ChannelHandle, KeyTime, FGuid(), InSequencer);
+		}
 	}
 
 	InSequencer.UpdatePlaybackRange();

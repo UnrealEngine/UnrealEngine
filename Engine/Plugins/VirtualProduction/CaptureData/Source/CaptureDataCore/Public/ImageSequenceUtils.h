@@ -14,13 +14,16 @@ public:
 	static UE_API bool GetImageSequencePathAndFilesFromAsset(const class UImgMediaSource* InImgSequence, FString& OutFullSequencePath, TArray<FString>& OutImageFiles);
 
 	/** Get list of image file paths from the image sequence path. */
-	static UE_API bool GetImageSequenceFilesFromPath(const FString& InFullSequencePath, TArray<FString>& OutImageFiles);
+	static UE_API bool GetImageSequenceFilesFromPath(const FString& InFullSequencePath, TArray<FString>& OutImageFiles, bool bInSort = true);
 
 	/** Get image sequence info (e.g. dimensions, number of images) from image media source asset. */
 	static UE_API bool GetImageSequenceInfoFromAsset(const class UImgMediaSource* InImgSequence, FIntVector2& OutDimensions, int32& OutNumImages);
 
 	/** Get image sequence info (e.g. dimensions, number of images) from image sequence path. */
 	static UE_API bool GetImageSequenceInfoFromPath(const FString& InFullSequencePath, FIntVector2& OutDimensions, int32& OutNumImages);
+
+	/** Returns if the image sequence is valid */
+	static UE_API bool IsImageSequenceValid(const class UImgMediaSource* InImgSequence);
 };
 
 #undef UE_API

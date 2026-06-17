@@ -14,7 +14,7 @@ namespace UE
 {
 	namespace Private
 	{
-		inline uint32 MurmurFinalize32(uint32 Hash)
+		[[nodiscard]] inline uint32 MurmurFinalize32(uint32 Hash)
 		{
 			Hash ^= Hash >> 16;
 			Hash *= 0x85ebca6b;
@@ -22,6 +22,21 @@ namespace UE
 			Hash *= 0xc2b2ae35;
 			Hash ^= Hash >> 16;
 			return Hash;
+		}
+
+		[[nodiscard]] inline uint64 MurmurFinalize64(uint64 Hash)
+		{
+			Hash ^= Hash >> 33;
+			Hash *= 0xff51afd7ed558ccdull;
+			Hash ^= Hash >> 33;
+			Hash *= 0xc4ceb9fe1a85ec53ull;
+			Hash ^= Hash >> 33;
+			return Hash;
+		}
+
+		[[nodiscard]] inline uint32 GetTypeHash64(uint64 Value)
+		{
+			return (uint32)Value + ((uint32)(Value >> 32) * 23);
 		}
 	}
 }
@@ -90,10 +105,8 @@ template <
 
 [[nodiscard]] inline uint32 PointerHash(const void* Key)
 {
-	// Ignoring the lower 4 bits since they are likely zero anyway.
-	// Higher bits are more significant in 64 bit builds.
-	const UPTRINT PtrInt = reinterpret_cast<UPTRINT>(Key) >> 4;
-	return UE::Private::MurmurFinalize32((uint32)PtrInt);
+	const UPTRINT PtrInt = reinterpret_cast<UPTRINT>(Key);
+	return UE::Private::GetTypeHash64(UE::Private::MurmurFinalize64(PtrInt));
 }
 
 [[nodiscard]] inline uint32 PointerHash(const void* Key, uint32 C)
@@ -125,7 +138,7 @@ template <
 		}
 		else if constexpr (sizeof(ScalarType) == 8)
 		{
-			return (uint32)Value + ((uint32)(Value >> 32) * 23);
+			return UE::Private::GetTypeHash64(Value);
 		}
 		else if constexpr (sizeof(ScalarType) == 16)
 		{
@@ -184,18 +197,6 @@ inline uint32 GetTypeHash(T (&Array)[N])
 	return PointerHash(Array);
 }
 
-template <
-	typename T,
-	std::enable_if_t<std::is_same_v<const T, const TCHAR>>* = nullptr
->
-UE_DEPRECATED(5.3, "Hashing TCHAR arrays is deprecated - use PointerHash() to force a conversion to a pointer or FCrc::Strihash_DEPRECATED to do a string hash, or use TStringPointerSetKeyFuncs_DEPRECATED or TStringPointerMapKeyFuncs_DEPRECATED as keyfuncs for a TSet or TMap respectively")
-inline uint32 GetTypeHash(T* Value)
-{
-	// Hashing a TCHAR* array differently from a void* is dangerous and is deprecated.
-	// When removing these overloads post-deprecation, comment in the related static_assert in the std::is_pointer_v block of the GetTypeHash overload above.
-	return FCrc::Strihash_DEPRECATED(Value);
-}
-
 template <typename T>
 [[nodiscard]] inline uint32 GetArrayHash(const T* Ptr, uint64 Size, uint32 PreviousHash = 0)
 {
@@ -220,7 +221,3 @@ inline void DispatchAppendHash(BuilderType& Builder, const ArgType& Arg)
 {
 	AppendHash(Builder, Arg);
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Templates/IsEnum.h"
-#endif

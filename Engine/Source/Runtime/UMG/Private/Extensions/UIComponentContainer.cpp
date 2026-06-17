@@ -171,7 +171,7 @@ UUIComponent* UUIComponentContainer::GetComponent(const UClass* ComponentClass, 
 	for (int32 Index = Components.Num() - 1; Index >= 0; --Index)
 	{
 		const FUIComponentTarget& Target = Components[Index];
-		if (Target.GetTargetName() == TargetName && Target.GetComponent()->GetClass() == ComponentClass)
+		if (Target.GetTargetName() == TargetName && Target.GetComponent()->GetClass()->IsChildOf(ComponentClass))
 		{
 			return Target.GetComponent();
 		}

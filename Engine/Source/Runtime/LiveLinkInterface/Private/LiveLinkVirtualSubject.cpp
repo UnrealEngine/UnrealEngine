@@ -90,6 +90,22 @@ bool ULiveLinkVirtualSubject::DependsOnSubject(FName SubjectName) const
 	return Subjects.Contains(SubjectName);
 }
 
+ELiveLinkSubjectState ULiveLinkVirtualSubject::GetState() const
+{
+	if (IsPaused())
+	{
+		return ELiveLinkSubjectState::Paused;
+	}
+	else if (HasValidFrameSnapshot())
+	{
+		return ELiveLinkSubjectState::Connected;
+	}
+	else
+	{
+		return ELiveLinkSubjectState::InvalidOrDisabled;
+	}
+}
+
 void ULiveLinkVirtualSubject::UpdateTranslatorsForThisFrame()
 {
 	// Create the new translator for this frame
@@ -148,7 +164,7 @@ bool ULiveLinkVirtualSubject::ValidateTranslators()
 				check(Translator->GetFromRole() != nullptr);
 				if (!RoleClass->IsChildOf(Translator->GetFromRole()))
 				{
-					UE_LOG(LogLiveLinkVirtualSubject, Warning, TEXT("Role '%s' is not supported by translator '%s'"), *RoleClass->GetName(), *Translator->GetName());
+					UE_LOGF(LogLiveLinkVirtualSubject, Warning, "Role '%ls' is not supported by translator '%ls'", *RoleClass->GetName(), *Translator->GetName());
 					FrameTranslators[Index] = nullptr;
 					return false;
 				}

@@ -32,6 +32,7 @@ class UPhysicalMaterial;
 class UPhysicalMaterialMask;
 class USubsurfaceProfile;
 class USpecularProfile;
+class UToonProfile;
 class UTexture;
 struct FODSCRequestPayload;
 
@@ -288,8 +289,14 @@ struct FParameterGroupData
 
 	FParameterGroupData()
 	{
-		GroupName = FString(TEXT(""));
+		GroupName = FString();
 		GroupSortPriority = 0;
+	}
+
+	FParameterGroupData(const FString& InString)
+		: GroupName(InString),
+		GroupSortPriority(0)
+	{
 	}
 
 	FParameterGroupData(const FString& InString, int32 InSortPriority)
@@ -298,9 +305,19 @@ struct FParameterGroupData
 	{
 	}
 
+	bool operator<(const FParameterGroupData& Other) const
+	{
+		return GroupName < Other.GroupName;
+	}
+
+	friend uint32 GetTypeHash(const FParameterGroupData& InGroupData)
+	{
+		return GetTypeHash(InGroupData.GroupName);
+	}
+
 	bool operator==(const FParameterGroupData& Other) const
 	{
-		return GroupName == Other.GroupName && GroupSortPriority == Other.GroupSortPriority;
+		return GroupName == Other.GroupName;
 	}
 };
 
@@ -681,13 +698,23 @@ public:
 	 * Indicates that the material and its instances can be used with skeletal meshes.  
 	 * This will result in the shaders required to support skeletal meshes being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Usage)
 	uint8 bUsedWithSkeletalMesh : 1;
+
+	/**
+	 * Indicates that the material and its instances can be use with mesh deformers
+	 * This will result in the shaders required to support mesh deformers being compiled which will increase shader compile time and memory usage.
+	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
+	uint8 bUsedWithMeshDeformer : 1;
 
 	/** 
 	 * Indicates that the material and its instances can be used with editor compositing  
 	 * This will result in the shaders required to support editor compositing being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Usage)
 	uint8 bUsedWithEditorCompositing : 1;
 
@@ -695,6 +722,7 @@ public:
 	 * Indicates that the material and its instances can be used with particle sprites 
 	 * This will result in the shaders required to support particle sprites being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Usage)
 	uint8 bUsedWithParticleSprites : 1;
 
@@ -702,6 +730,7 @@ public:
 	 * Indicates that the material and its instances can be used with beam trails
 	 * This will result in the shaders required to support beam trails being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Usage)
 	uint8 bUsedWithBeamTrails : 1;
 
@@ -709,23 +738,27 @@ public:
 	 * Indicates that the material and its instances can be used with mesh particles
 	 * This will result in the shaders required to support mesh particles being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Usage)
 	uint8 bUsedWithMeshParticles : 1;
-
 
 	/**
 	* Indicates that the material and its instances can be used with Niagara sprites (meshes and ribbons, respectively)
 	* This will result in the shaders required to support Niagara sprites being compiled which will increase shader compile time and memory usage.
 	*/
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint8 bUsedWithNiagaraSprites : 1;
 
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint8 bUsedWithNiagaraRibbons : 1;
 
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint8 bUsedWithNiagaraMeshParticles : 1;
 
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint8 bUsedWithGeometryCache : 1;
 	
@@ -733,6 +766,7 @@ public:
 	 * Indicates that the material and its instances can be used with static lighting
 	 * This will result in the shaders required to support static lighting being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Usage)
 	uint8 bUsedWithStaticLighting : 1;
 
@@ -740,6 +774,7 @@ public:
 	 * Indicates that the material and its instances can be used with morph targets
 	 * This will result in the shaders required to support morph targets being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Usage)
 	uint8 bUsedWithMorphTargets : 1;
 
@@ -747,6 +782,7 @@ public:
 	 * Indicates that the material and its instances can be used with spline meshes
 	 * This will result in the shaders required to support spline meshes being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Usage)
 	uint8 bUsedWithSplineMeshes : 1;
 
@@ -754,6 +790,7 @@ public:
 	 * Indicates that the material and its instances can be used with instanced static meshes
 	 * This will result in the shaders required to support instanced static meshes being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Usage)
 	uint8 bUsedWithInstancedStaticMeshes : 1;
 
@@ -761,6 +798,7 @@ public:
 	 * Indicates that the material and its instances can be use with geometry collections
 	 * This will result in the shaders required to support geometry collections being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint8 bUsedWithGeometryCollections : 1;
 
@@ -781,6 +819,7 @@ public:
 	 * Indicates that the material and its instances can be used with clothing
 	 * This will result in the shaders required to support clothing being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Usage)
 	uint8 bUsedWithClothing : 1;
 
@@ -788,6 +827,7 @@ public:
 	 * Indicates that the material and its instances can be use with water
 	 * This will result in the shaders required to support water meshes being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint32 bUsedWithWater : 1;
 
@@ -795,6 +835,7 @@ public:
 	 * Indicates that the material and its instances can be use with hair strands
 	 * This will result in the shaders required to support hair strands geometries being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint32 bUsedWithHairStrands : 1;
 
@@ -809,6 +850,7 @@ public:
 	 * Indicates that the material and its instances can be used with Virtual Heightfield Mesh.
 	 * This will result in the shaders required to support Virtual Heightfield Mesh geometries being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint32 bUsedWithVirtualHeightfieldMesh : 1;
 	
@@ -816,6 +858,7 @@ public:
 	 * Indicates that the material and its instances can be used with Nanite meshes.
 	 * This will result in the shaders required to support Nanite geometries being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint32 bUsedWithNanite : 1;
 
@@ -823,13 +866,23 @@ public:
 	 * Indicates that the material and its instances can be used with Nanite voxel meshes.
 	 * This will result in the shaders required to support Nanite voxels being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint8 bUsedWithVoxels : 1;
+
+	/**
+	 * Indicates that the material and its instances can be used with Nanite curve meshes.
+	 * This will result in the shaders required to support Nanite curves being compiled which will increase shader compile time and memory usage.
+	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
+	uint8 bUsedWithCurves : 1;
 
 	/** 
 	 * Indicates that the material and its instances with volumetric cloud. Without that flag, it can only be used on volumetric fog.
 	 * This will result in the shaders required to support Volumetric Cloud rendering being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint32 bUsedWithVolumetricCloud : 1;
 
@@ -837,13 +890,23 @@ public:
 	 * Indicates that the material and its instances with heterogeneous volumes. Without that flag, it can only be used on volumetric fog.
 	 * This will result in the shaders required to support Heterogeneous Volumes rendering being compiled which will increase shader compile time and memory usage.
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint32 bUsedWithHeterogeneousVolumes : 1;
+
+	/**
+	 * Indicates that the material and its instances can be used with instanced skinned meshes.
+	 * This will result in the shaders required to support instanced skinned meshes being compiled which will increase shader compile time and memory usage.
+	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
+	uint32 bUsedWithInstancedSkinnedMesh : 1;
 
 	/**
 	 * Indicates that the material and its instances can be used on StaticMeshes, which is true by default on all Materials
 	 * This can be used to remove shaders which are not required, reducing shader compile time and memory usage
 	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage, AdvancedDisplay)
 	uint32 bUsedWithStaticMesh : 1;
 
@@ -864,8 +927,8 @@ public:
 	uint8 bForceCompatibleWithLightFunctionAtlas : 1;
 
 	/** 
-	 * Whether to automatically set usage flags based on what the material is applied to in the editor.
-	 * It can be useful to disable this on a base material with many instances, where adding another usage flag accidentally (eg bUsedWithSkeletalMeshes) can add a lot of shader permutations.
+	 * Whether to automatically set usage flags on this material or its instances based on what they are applied to in the editor.
+	 * Note that adding usage flags accidentally can add unwanted shader permutations.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Usage, AdvancedDisplay)
 	uint8 bAutomaticallySetUsageInEditor : 1;
@@ -884,10 +947,14 @@ public:
 	uint8 bUseFullPrecision_DEPRECATED : 1;
 
 	/**
-	 *	How to use full (highp) precision in the pixel shader.
-	 *	highp is slower than the default (mediump) but can be used to work around precision-related rendering errors.
-	 *  Use 'Full-precision for MaterialExpressions only' if you still want to keep the precision of the halfs in .ush/.usf
-	 *	This setting has no effect on older mobile devices that do not support high precision.
+	 *	Per Material override to change floating point precision in the pixel shader (ALU and uniforms precision)
+	 *	Full-precision (highp) is slower than (half-precision/mediump) but can be used to work around precision-related rendering errors.
+	 *  Use:
+	 *  'Default' to take the precision set by the project wide cvar r.Mobile.FloatPrecisionMode. It defaults to 0 (half precision)
+	 *	'Full-precision for MaterialExpressions only' if you still want to keep half precision in.ush/.usf shaders (global shaders)
+	 *	'Full-precision for every float' to force every float and uniform to full-precision
+	 *	'Half-precision' to try to use half precision ALU and uniforms where appropriate
+	 *	'Half-precision including shader parameters' same behaviour as 'Half-precision' but it also uses half precision for uniforms with custom parameters like PreshaderBuffer uniform
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Mobile)
 	TEnumAsByte<EMaterialFloatPrecisionMode> FloatPrecisionMode;
@@ -1001,8 +1068,9 @@ public:
 	UE_DEPRECATED(5.8, "Experimental bEnableExecWire is no longer supported.")
 	UPROPERTY(EditAnywhere, Category = Material)
 	uint8 bEnableExecWire : 1;
-
-	UPROPERTY(EditAnywhere, Category = Material)
+	
+	/** when true, the new material translator is used to translate this material */
+	UPROPERTY(EditAnywhere, Category = Material, meta=(DisplayName="Enable new material translator"))
 	uint8 bEnableNewHLSLGenerator : 1;
 
 	/** when true, the material casts ray tracing shadows. */
@@ -1089,6 +1157,7 @@ public:
 	* In addition, an additional pass will run before the postprocess pass for neural network engine, which will increase the rendering cost due to
 	* buffer copy and inference.
 	*/
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
 	UPROPERTY(EditAnywhere, Category = PostProcessMaterial)
 	uint8 bUsedWithNeuralNetworks : 1;
 
@@ -1137,12 +1206,6 @@ public:
 	/** If non-zero, overrides r.Material.PreshaderGapInterval for this material.  Workaround for a platform specific register overflow bug. */
 	UPROPERTY(EditAnywhere, Category = Material, AdvancedDisplay)
 	uint16 PreshaderGap;
-
-	/** true if we have printed a warning about material usage for a given usage flag. */
-	UPROPERTY(transient, duplicatetransient)
-	uint32 UsageFlagWarnings;
-
-	mutable std::atomic<uint32> UsageFlagCacheMiss{0u};
 
 	/** This is the refraction depth bias, larger values offset distortion to prevent closer objects from rendering into the distorted surface at acute viewing angles but increases the disconnect between surface and where the refraction starts. */
 	UPROPERTY(EditAnywhere, Category=Refraction)
@@ -1199,10 +1262,7 @@ private:
 	 * These are always valid and non-null, but only the entries affected by CacheResourceShadersForRendering are actually valid for rendering.
 	 */
 	TArray<FMaterialResource*> MaterialResources;
-#if WITH_EDITOR
-	/** Material resources being cached for cooking. */
-	TMap<const ITargetPlatform*, TArray<FMaterialResourceForCooking>> CachedMaterialResourcesForCooking;
-#endif
+
 	/** Flag used to guarantee that the RT is finished using various resources in this UMaterial before cleanup. */
 	FThreadSafeBool ReleasedByRT;
 
@@ -1245,8 +1305,9 @@ public:
 	ENGINE_API virtual void OverrideTexture(const UTexture* InTextureToOverride, UTexture* OverrideTexture, ERHIFeatureLevel::Type InFeatureLevel) override;
 	ENGINE_API virtual void SetNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value, EShaderPlatform InShaderPlatform) override;
 	ENGINE_API virtual void ClearNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, EShaderPlatform InShaderPlatform) override;
-	ENGINE_API virtual bool CheckMaterialUsage(const EMaterialUsage Usage) override;
-	ENGINE_API virtual bool CheckMaterialUsage_Concurrent(const EMaterialUsage Usage) const override;
+	ENGINE_API virtual uint32 GetUsageFlags() const override;
+	ENGINE_API virtual bool GetUsageByFlag(EMaterialUsage Usage) const override;
+	ENGINE_API virtual bool SetMaterialUsage(EMaterialUsage Usage) override;
 	ENGINE_API virtual FMaterialResource* AllocateResource();
 	ENGINE_API virtual FMaterialResource* GetMaterialResource(EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type QualityLevel = EMaterialQualityLevel::Num) override;
 	ENGINE_API virtual const FMaterialResource* GetMaterialResource(EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type QualityLevel = EMaterialQualityLevel::Num) const override;
@@ -1276,6 +1337,7 @@ public:
 	ENGINE_API virtual bool IsDeferredDecal() const override;
 	ENGINE_API virtual bool IsUIMaterial() const;
 	ENGINE_API virtual bool IsPostProcessMaterial() const;
+	ENGINE_API virtual bool IsLightFunctionMaterial() const;
 	ENGINE_API bool IsPostProcessMaterialOutputingAlpha() const;
 	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfile_Internal() const override;
 	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal() const override;
@@ -1285,6 +1347,8 @@ public:
 	ENGINE_API virtual uint32 NumSpecularProfile_Internal() const override;
 	ENGINE_API virtual USpecularProfile* GetSpecularProfile_Internal(uint32 Index) const override;
 	ENGINE_API virtual UNeuralProfile* GetNeuralProfile_Internal() const override;
+	ENGINE_API virtual uint32 NumToonProfile_Internal() const override;
+	ENGINE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const override;
 	ENGINE_API virtual bool CastsRayTracedShadows() const override;
 	ENGINE_API virtual bool IsTessellationEnabled() const override;
 	ENGINE_API virtual FDisplacementScaling GetDisplacementScaling() const override;
@@ -1333,6 +1397,9 @@ public:
 	ENGINE_API virtual int32 CompilePropertyEx( class FMaterialCompiler* Compiler, const FGuid& AttributeID ) override;
 	ENGINE_API virtual bool ShouldForcePlanePreview() override;
 	ENGINE_API virtual void ForceRecompileForRendering(EMaterialShaderPrecompileMode CompileMode = EMaterialShaderPrecompileMode::Default) override;
+
+	/* returns whether valid compilation output exists. Outputs all default textures used by the material, based on the compilation output. */
+	ENGINE_API virtual bool TryGetUsedTexturesInCookCache(TArray<TObjectPtr<UObject>>& OutTextures) override;
 #endif // WITH_EDITOR
 	//~ End UMaterialInterface Interface.
 
@@ -1469,15 +1536,11 @@ public:
 	ENGINE_API bool CheckInValidStateForCompilation(class FMaterialCompiler* Compiler) const;
 	
 private:
-
 	void SetInitialValues();
 
 	/** Handles setting up an annotation for this object if a flag has changed value */
 	void MarkUsageFlagDirty(EMaterialUsage Usage, bool CurrentValue, bool NewValue);
-
-	/** Sets the value associated with the given usage flag. */
-	void SetUsageByFlag(const EMaterialUsage Usage, const bool NewValue);
-
+	
 	/** to share code for PostLoad() and PostEditChangeProperty(), and UMaterialInstance::InitResources(), needs to be refactored */
 	void PropagateDataToMaterialProxy();
 
@@ -1500,29 +1563,11 @@ public:
 	ENGINE_API bool UserRequestsConvertMaterialToSubstrateMaterial();
 #endif
 
-	/** @return the name of the given usage flag. */
-	FString GetUsageName(const EMaterialUsage Usage) const;
+	/** Directly set the usage flag on this material. This doesn't validate the usage flag for the material, and it doesn't trigger recompilation. */
+	ENGINE_API void SetUsageByFlag(EMaterialUsage Usage, bool NewValue);
 
-	/** @return the value associated with the given usage flag. */
-	ENGINE_API bool GetUsageByFlag(const EMaterialUsage Usage) const;
-
-
-	/**
-	 * Set the given usage flag.
-	 * @param bNeedsRecompile - true if the material was recompiled for the usage change
-	 * @param Usage - The usage flag to set
-	 * @param MaterialInstance - MI requesting the usage (as of now usage flags are only stored in the parent)
-	 * @return bool - true if the material can be used for rendering with the given type.
-	 */
-	ENGINE_API bool SetMaterialUsage(bool &bNeedsRecompile, const EMaterialUsage Usage, UMaterialInterface* MaterialInstance = nullptr);
-
-	/**
-	 * Tests to see if this material needs a usage flag update
-	 * @param Usage - The usage flag to set
-	 * @param bOutHasUsage - if we don't need to call SMU, then this is what SMU would have returned
-	 * @return bool - true if we need to call SetMaterialUsage
-	 */
-	ENGINE_API bool NeedsSetMaterialUsage_Concurrent(bool &bOutHasUsage, const EMaterialUsage Usage) const;
+	UE_DEPRECATED(5.8, "Use the new (virtual) implementation")
+	bool SetMaterialUsage(bool& bNeedsRecompile, EMaterialUsage Usage, UMaterialInterface* MaterialInstance = nullptr) { return SetMaterialUsage(Usage); }
 
 	ENGINE_API virtual void CacheShaders(EMaterialShaderPrecompileMode CompileMode) override;
 #if WITH_EDITOR
@@ -1555,6 +1600,9 @@ public:
 		}
 		return nullptr;
 	}
+
+	/** Builds a map with Guids as keys and Expressions as Values */
+	ENGINE_API void BuildExpressionParametersGuidsMap(TMap<FGuid, TObjectPtr<UMaterialExpression>>& OutExpressionMap);
 
 	/* Get all expressions of the requested type */
 	template<typename ExpressionType>
@@ -1665,6 +1713,9 @@ public:
 	ENGINE_API void UpdateCachedExpressionData();
 #endif
 
+	/** Try to get an existing sorting group with the given name. Nullptr if none is found. */
+	ENGINE_API const FParameterGroupData* GetSortingGroup(const FString& InGroupName);
+
 	/** Attempts to add a new group name to the Group Data struct. True if new name was added. */
 	ENGINE_API bool AttemptInsertNewGroupName(const FString& InNewName);
 
@@ -1707,11 +1758,9 @@ private:
 	void BeginCacheShadersForResources(EShaderPlatform ShaderPlatform, const TArray<FMaterialResource*>& ResourcesToCache, EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default, const ITargetPlatform* TargetPlatform = nullptr);
 
 	/**
-	 * If there is some texture reference used by a TextureProperty node in any expressions, this function
-	 * will extract the current hash of TextureReferencesHash into a string  then append the texture guid used by the node
-	 * and recompute a new hash.
+	 * Retrieves a hash of all texture references which should force a recompile of this material
 	 */
-	void GetForceRecompileTextureIdsHash(FSHAHash &TextureReferencesHash);
+	uint64 GetForceRecompileTextureIdsHash() const;
 #endif // WITH_EDITOR
 
 public:
@@ -1895,8 +1944,8 @@ protected:
 	 *	Recursively retrieve the expressions contained in the chain of the given expression.
 	 *
 	 *	@param	InExpression						The expression to start at.
-	 *	@param	InOutProcessedInputs				An array of processed expression inputs. (To avoid circular loops causing infinite recursion)
-	 *	@param	OutExpressions						The array to fill in all of the expressions.
+	 *	@param	InOutProcessedInputs				A set of processed expression inputs. (To avoid circular loops causing infinite recursion)
+	 *	@param	OutExpressions						The set to fill in all of the expressions.
 	 *	@param	InStaticParameterSet				Optional static parameter set - if supplied only walk the StaticSwitch branches according to it.
 	 *	@Param	InFeatureLevel						Optional feature level - if supplied, only walk FeatureLevelSwitch branches according to it.
 	 *	@Param	InQuality							Optional quality switch - if supplied, only walk QualitySwitch branches according to it.
@@ -1906,8 +1955,8 @@ protected:
 	 *
 	 *	@return	bool					true if successful, false if not.
 	 */
-	ENGINE_API virtual bool RecursiveGetExpressionChain(UMaterialExpression* InExpression, TArray<FExpressionInput*>& InOutProcessedInputs, 
-		TArray<UMaterialExpression*>& OutExpressions, struct FStaticParameterSet* InStaticParameterSet,
+	ENGINE_API virtual bool RecursiveGetExpressionChain(UMaterialExpression* InExpression, TSet<FExpressionInput*>& InOutProcessedInputs, 
+		TSet<UMaterialExpression*>& OutExpressions, struct FStaticParameterSet* InStaticParameterSet,
 		ERHIFeatureLevel::Type InFeatureLevel = ERHIFeatureLevel::Num,
 		EMaterialQualityLevel::Type InQuality = EMaterialQualityLevel::Num,
 		ERHIShadingPath::Type InShadingPath = ERHIShadingPath::Num,
@@ -1927,6 +1976,13 @@ protected:
 #endif
 
 public:
+	/**
+	 * Looks through the ReferencedDefaultTextures array for the texture present at the given Idx.
+	 * At editor time, it looks through all default textures. 
+	 * At runtime, it has access to default textures based on cook output, if ShouldStripUnusedDefaultTextures returns true.
+	 * @return The default texture that is relevant to the given Idx or nullptr if not present.
+	 */
+	ENGINE_API virtual TObjectPtr<UObject> GetDefaultTextureAtIdx(const int32 InIdx, TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) override;
 	ENGINE_API virtual void DumpDebugInfo(FOutputDevice& OutputDevice) const override;
 	void SaveShaderStableKeys(const class ITargetPlatform* TP);
 	ENGINE_API virtual void SaveShaderStableKeysInner(const class ITargetPlatform* TP, const struct FStableShaderKeyAndValue& SaveKeyVal) override;

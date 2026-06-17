@@ -7,6 +7,7 @@
 #include "UObject/ScriptMacros.h"
 #include "Animation/AnimInstance.h"
 #include "PlayMontageCallbackProxy.h"
+#include "MoveLibrary/MovementUtilsTypes.h"
 #include "PlayMoverMontageCallbackProxy.generated.h"
 
 #define UE_API MOVER_API
@@ -30,7 +31,9 @@ class UPlayMoverMontageCallbackProxy : public UPlayMontageCallbackProxy
 		UAnimMontage* MontageToPlay,
 		float PlayRate = 1.f,
 		float StartingPosition = 0.f,
-		FName StartingSection = NAME_None);
+		FName StartingSection = NAME_None,
+		bool bShouldStopAllMontages = true,
+		float BlendOutOverride = -1.f);
 
 public:
 	//~ Begin UObject Interface
@@ -42,9 +45,12 @@ protected:
 		UMoverComponent* InMoverComponent,
 		USkeletalMeshComponent* InSkeletalMeshComponent,
 		UAnimMontage* MontageToPlay,
-		float PlayRate,
-		float StartingPosition,
-		FName StartingSection);
+		float PlayRate = 1.f,
+		float StartingPosition = 0.f,
+		FName StartingSection = NAME_None,
+		bool bShouldStopAllMontages = true,
+		float BlendOutOverride = -1.f,
+		EMoveMixMode MixMode = EMoveMixMode::OverrideAll);
 
 	UFUNCTION()
 	UE_API void OnMoverMontageEnded(FName IgnoredNotifyName);

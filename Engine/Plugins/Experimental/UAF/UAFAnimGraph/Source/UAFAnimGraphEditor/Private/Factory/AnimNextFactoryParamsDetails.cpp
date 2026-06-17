@@ -8,8 +8,10 @@
 #include "IDetailChildrenBuilder.h"
 #include "IDetailPropertyRow.h"
 #include "InstancedStructDetails.h"
+#include "IPropertyAccessEditor.h"
 #include "IStructureDataProvider.h"
 #include "PropertyHandle.h"
+#include "ScopedTransaction.h"
 #include "StructViewerFilter.h"
 #include "StructViewerModule.h"
 #include "Algo/Compare.h"
@@ -43,70 +45,28 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 	TSharedPtr<IPropertyHandle> StackHandle = StacksHandle->GetChildHandle(0);
 	if (StackHandle.IsValid())
 	{
-		TraitStructsHandle = StackHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAnimNextSimpleAnimGraphBuilderTraitStackDesc, TraitStructs));
+		TraitDescsHandle = StackHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAnimNextSimpleAnimGraphBuilderTraitStackDesc, TraitDescs));
 	}
 	
 	bool bIsInvalidOrAnimGraph = false; 
 
 	// Find property for the factory source & common default params set
 	TOptional<FAnimNextFactoryParams> CommonDefaults;
-	FString FactorySourcePropertyName = InPropertyHandle->GetMetaData("FactorySourceProperty");
-	TSharedPtr<IPropertyHandle> FactorySourceHandle = InPropertyHandle->GetParentHandle()->GetChildHandle(FName(*FactorySourcePropertyName));
-	FactorySourceHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([WeakPropertyHandle = TWeakPtr<IPropertyHandle>(InPropertyHandle)]()
-	{
-		if (TSharedPtr<IPropertyHandle> PinnedPropertyHandle = WeakPropertyHandle.Pin())
-		{
-			PinnedPropertyHandle->RequestRebuildChildren();
-		}
-	}));
-	
-	if (FactorySourceHandle.IsValid() && FactorySourceHandle->GetProperty()->IsA<FObjectProperty>())
-	{
-		FactorySourceHandle->EnumerateRawData([&CommonDefaults, &bIsInvalidOrAnimGraph](void* RawData, const int32 DataIndex, const int32 NumDatas)
-		{
-			UObject* Object = *(static_cast<UObject**>(RawData));
-		
-			if (!CommonDefaults.IsSet())
-			{
-				if (Object == nullptr || Object->IsA<UAnimNextAnimationGraph>())
-				{
-					// TODO: At the moment we dont have 'details panel pin overrides' for assets, so we reset the params to not be confusing
-					// In the end we will want the params to also provide overrides like we supply to RunGraph nodes
-					CommonDefaults = FAnimNextFactoryParams();
-					bIsInvalidOrAnimGraph = true;
-				}
-				else
-				{
-					CommonDefaults = FAnimGraphFactory::GetDefaultParamsForObject(Object);
-				}
-			}
-			else
-			{
-				const FAnimNextFactoryParams& DefaultParams = FAnimGraphFactory::GetDefaultParamsForObject(Object);
-				if (!Algo::Compare(DefaultParams.Builder.Stacks[0].TraitStructs, CommonDefaults->Builder.Stacks[0].TraitStructs))
-				{
-					CommonDefaults.Reset();
-					return false;
-				}
-			}
-			return true;
-		});
-	}
 
 	TSet<const UScriptStruct*> AddedStructs;
 
-	if (TraitStructsHandle.IsValid())
+	if (TraitDescsHandle.IsValid())
 	{
 		// Find common 'current' set
 		TSet<const UScriptStruct*> CommonStructs;
-		TraitStructsHandle->EnumerateRawData([&CommonStructs](void* RawData, const int32 DataIndex, const int32 NumDatas)
+		TraitDescsHandle->EnumerateRawData([&CommonStructs](void* RawData, const int32 DataIndex, const int32 NumDatas)
 		{
-			TArray<FInstancedStruct>* InitializePayloads = static_cast<TArray<FInstancedStruct>*>(RawData);
+			TArray<FAnimNextSimpleAnimGraphBuilderTraitDesc>* TraitDescs = static_cast<TArray<FAnimNextSimpleAnimGraphBuilderTraitDesc>*>(RawData);
 			if (CommonStructs.IsEmpty())
 			{
-				for (const FInstancedStruct& InitializePayload : *InitializePayloads)
+				for (const FAnimNextSimpleAnimGraphBuilderTraitDesc& TraitDesc : *TraitDescs)
 				{
-					CommonStructs.Add(InitializePayload.GetScriptStruct());
+					CommonStructs.Add(TraitDesc.TraitData.GetScriptStruct());
 				}
 			}
 			else
@@ -114,7 +74,7 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 				for (auto It = CommonStructs.CreateIterator(); It; ++It)
 				{
 					const UScriptStruct* CommonStruct = *It;
-					if (!InitializePayloads->ContainsByPredicate([CommonStruct](const FInstancedStruct& InInitializePayload){ return CommonStruct == InInitializePayload.GetScriptStruct(); }))
+					if (!TraitDescs->ContainsByPredicate([CommonStruct](const FAnimNextSimpleAnimGraphBuilderTraitDesc& InTraitDesc){ return CommonStruct == InTraitDesc.TraitData.GetScriptStruct(); }))
 					{
 						It.RemoveCurrent();
 					}
@@ -131,20 +91,20 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 
 		// Add entries for instanced structs that are common to all objects and have a common type at this index
 		uint32 NumChildren = 0;
-		if (TraitStructsHandle->GetNumChildren(NumChildren) == FPropertyAccess::Success)
+		if (TraitDescsHandle->GetNumChildren(NumChildren) == FPropertyAccess::Success)
 		{
 			for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
 			{
-				TSharedRef<IPropertyHandle> InstancedStructHandle = TraitStructsHandle->GetChildHandle(ChildIndex).ToSharedRef();
+				TSharedRef<IPropertyHandle> TraitDescHandle = TraitDescsHandle->GetChildHandle(ChildIndex).ToSharedRef();
 				TOptional<const UScriptStruct*> CommonType;
-				InstancedStructHandle->EnumerateRawData([&CommonType](void* RawData, const int32 DataIndex, const int32 NumDatas)
+				TraitDescHandle->EnumerateRawData([&CommonType](void* RawData, const int32 DataIndex, const int32 NumDatas)
 				{
-					FInstancedStruct* InstancedStruct = static_cast<FInstancedStruct*>(RawData);
+					FAnimNextSimpleAnimGraphBuilderTraitDesc* TraitDesc = static_cast<FAnimNextSimpleAnimGraphBuilderTraitDesc*>(RawData);
 					if (!CommonType.IsSet())
 					{
-						CommonType = InstancedStruct->GetScriptStruct();
+						CommonType = TraitDesc->TraitData.GetScriptStruct();
 					}
-					else if (CommonType.GetValue() != InstancedStruct->GetScriptStruct())
+					else if (CommonType.GetValue() != TraitDesc->TraitData.GetScriptStruct())
 					{
 						CommonType.Reset();
 						return false;
@@ -156,8 +116,17 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 				{
 					AddedStructs.Add(CommonType.GetValue());
 
-					const FName UniqueName(InstancedStructHandle->GetPropertyPath());
-					IDetailPropertyRow* Row = InChildBuilder.AddChildStructure(InstancedStructHandle, MakeShared<FInstancedStructProvider>(InstancedStructHandle), UniqueName);
+					const FName UniqueName(TraitDescHandle->GetPropertyPath());
+					TSharedPtr<IPropertyHandle> InstancedStructHandle = TraitDescHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAnimNextSimpleAnimGraphBuilderTraitDesc, TraitData));
+					check(InstancedStructHandle.IsValid());
+					TSharedPtr<FInstancedStructProvider> StructProvider = MakeShared<FInstancedStructProvider>(InstancedStructHandle);
+					
+					if (StructProvider->GetBaseStructure() == nullptr)
+					{
+						continue;
+					}
+					
+					IDetailPropertyRow* Row = InChildBuilder.AddChildStructure(InstancedStructHandle.ToSharedRef(), StructProvider, UniqueName);
 					FDetailWidgetRow& CustomWidget = Row->CustomWidget(true);
 
 					CustomWidget
@@ -186,35 +155,18 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 							[
 								SNew(SCheckBox)
 								.ToolTipText(LOCTEXT("EnableOptionalTrait", "Enable/disable this optional trait"))
-								.IsChecked(true)
-								.OnCheckStateChanged_Lambda([ChildIndex, WeakTraitStructsHandle = TWeakPtr<IPropertyHandle>(TraitStructsHandle), WeakPropertyHandle = TWeakPtr<IPropertyHandle>(InPropertyHandle)](ECheckBoxState InState)
+								.IsChecked(ECheckBoxState::Checked)
+								.OnCheckStateChanged_Lambda([ChildIndex, WeakTraitDescsHandle = TWeakPtr<IPropertyHandle>(TraitDescsHandle), WeakPropertyHandle = TWeakPtr<IPropertyHandle>(InPropertyHandle)](ECheckBoxState InState)
 								{
-									TSharedPtr<IPropertyHandle> PinnedTraitStructsHandle = WeakTraitStructsHandle.Pin();
+									TSharedPtr<IPropertyHandle> PinnedTraitDescsHandle = WeakTraitDescsHandle.Pin();
 									TSharedPtr<IPropertyHandle> PinnedPropertyHandle = WeakPropertyHandle.Pin();
-									if (PinnedTraitStructsHandle.IsValid() && PinnedPropertyHandle.IsValid())
+									if (PinnedTraitDescsHandle.IsValid() && PinnedPropertyHandle.IsValid())
 									{
-										PinnedTraitStructsHandle->AsArray()->DeleteItem(ChildIndex);
+										PinnedTraitDescsHandle->AsArray()->DeleteItem(ChildIndex);
 										PinnedPropertyHandle->RequestRebuildChildren();
 									}
 								})
 							];
-						}
-						else if (FactorySourceHandle.IsValid())
-						{
-							// If its a base trait, hide any child property that has the appropriate metadata (if we have a factory source)
-							uint32 NumStructProperties = 0;
-							TSharedPtr<IPropertyHandle> StructHandle = InstancedStructHandle->GetChildHandle(0);
-							if (StructHandle->GetNumChildren(NumStructProperties) == FPropertyAccess::Success)
-							{
-								for (uint32 StructPropertyIndex = 0; StructPropertyIndex < NumStructProperties; ++StructPropertyIndex)
-								{
-									TSharedPtr<IPropertyHandle> StructPropertyHandle = StructHandle->GetChildHandle(StructPropertyIndex);
-									if (StructPropertyHandle->HasMetaData("FactorySource"))
-									{
-										StructPropertyHandle->MarkHiddenByCustomization();
-									}
-								}
-							}
 						}
 					}
 				}
@@ -225,11 +177,11 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 	if (CommonDefaults.IsSet() && CommonDefaults.GetValue().Builder.GetNumStacks() > 0)
 	{
 		// Now add any entries for defaults we didnt find above to allow them to be added
-		for (const TInstancedStruct<FAnimNextTraitSharedData>& DefaultStruct : CommonDefaults.GetValue().Builder.Stacks[0].TraitStructs)
+		for (const FAnimNextSimpleAnimGraphBuilderTraitDesc& DefaultDesc : CommonDefaults.GetValue().Builder.Stacks[0].TraitDescs)
 		{
-			if (!AddedStructs.Contains(DefaultStruct.GetScriptStruct()))
+			if (!AddedStructs.Contains(DefaultDesc.TraitData.GetScriptStruct()))
 			{
-				InChildBuilder.AddCustomRow(DefaultStruct.GetScriptStruct()->GetDisplayNameText())
+				InChildBuilder.AddCustomRow(DefaultDesc.TraitData.GetScriptStruct()->GetDisplayNameText())
 				.NameContent()
 				[
 					SNew(SBorder)
@@ -239,27 +191,29 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 						SNew(STextBlock)
 						.TextStyle(FUAFStyle::Get(), "AnimNext.TraitDetails.Label")
 						.ColorAndOpacity(FStyleColors::Foreground)
-						.Text(DefaultStruct.GetScriptStruct()->GetDisplayNameText())
+						.Text(DefaultDesc.TraitData.GetScriptStruct()->GetDisplayNameText())
 					]
 				]
 				.ValueContent()
 				[
 					SNew(SCheckBox)
 					.ToolTipText(LOCTEXT("EnableOptionalTrait", "Enable/disable this optional trait"))
-					.IsChecked(false)
-					.OnCheckStateChanged_Lambda([DefaultStruct, WeakTraitStructsHandle = TWeakPtr<IPropertyHandle>(TraitStructsHandle), WeakPropertyHandle = TWeakPtr<IPropertyHandle>(InPropertyHandle)](ECheckBoxState InState)
+					.IsChecked(ECheckBoxState::Unchecked)
+					.OnCheckStateChanged_Lambda([DefaultDesc, WeakTraitDescsHandle = TWeakPtr<IPropertyHandle>(TraitDescsHandle), WeakPropertyHandle = TWeakPtr<IPropertyHandle>(InPropertyHandle)](ECheckBoxState InState)
 					{
-						TSharedPtr<IPropertyHandle> PinnedTraitStructsHandle = WeakTraitStructsHandle.Pin();
+						TSharedPtr<IPropertyHandle> PinnedTraitDescsHandle = WeakTraitDescsHandle.Pin();
 						TSharedPtr<IPropertyHandle> PinnedPropertyHandle = WeakPropertyHandle.Pin();
-						if (PinnedTraitStructsHandle.IsValid() && PinnedPropertyHandle.IsValid())
+						if (PinnedTraitDescsHandle.IsValid() && PinnedPropertyHandle.IsValid())
 						{
-							TSharedPtr<IPropertyHandleArray> ArrayHandle = PinnedTraitStructsHandle->AsArray();
+							FScopedTransaction Transaction(LOCTEXT("Enable Trait","Enable Trait"));
+							
+							TSharedPtr<IPropertyHandleArray> ArrayHandle = PinnedTraitDescsHandle->AsArray();
 							FPropertyHandleItemAddResult Result = ArrayHandle->AddItem();
-							TSharedPtr<IPropertyHandle> NewEntryHandle = PinnedTraitStructsHandle->GetChildHandle(Result.GetIndex());
-							NewEntryHandle->EnumerateRawData([&DefaultStruct](void* RawData, const int32 DataIndex, const int32 NumDatas)
+							TSharedPtr<IPropertyHandle> NewEntryHandle = PinnedTraitDescsHandle->GetChildHandle(Result.GetIndex());
+							NewEntryHandle->EnumerateRawData([&DefaultDesc](void* RawData, const int32 DataIndex, const int32 NumDatas)
 							{
-								TInstancedStruct<FAnimNextTraitSharedData>* InstancedStruct = static_cast<TInstancedStruct<FAnimNextTraitSharedData>*>(RawData);
-								*InstancedStruct = DefaultStruct;
+								FAnimNextSimpleAnimGraphBuilderTraitDesc* TraitDesc = static_cast<FAnimNextSimpleAnimGraphBuilderTraitDesc*>(RawData);
+								*TraitDesc = DefaultDesc;
 								return true;
 							});
 							PinnedPropertyHandle->RequestRebuildChildren();
@@ -302,7 +256,7 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 					.Text(LOCTEXT("AddTraitButton", "Add"))
 				]
 			]
-			.OnGetMenuContent_Lambda([WeakTraitStructsHandle = TWeakPtr<IPropertyHandle>(TraitStructsHandle), WeakPropertyHandle = TWeakPtr<IPropertyHandle>(InPropertyHandle)]()
+			.OnGetMenuContent_Lambda([WeakPropertyHandle = TWeakPtr<IPropertyHandle>(InPropertyHandle)]()
 			{
 				FStructViewerModule& StructViewerModule = FModuleManager::LoadModuleChecked<FStructViewerModule>("StructViewer");
 
@@ -348,6 +302,8 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 							TSharedPtr<IPropertyHandle> PinnedPropertyHandle = WeakPropertyHandle.Pin();
 							if (PinnedPropertyHandle.IsValid())
 							{
+								FScopedTransaction Transaction(LOCTEXT("Add Trait", "Add Trait"));
+								
 								TSharedPtr<IPropertyHandle> BuilderHandle = PinnedPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAnimNextFactoryParams, Builder));
 								TSharedPtr<IPropertyHandle> StacksHandle = BuilderHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAnimNextSimpleAnimGraphBuilder, Stacks));
 								TSharedPtr<IPropertyHandle> StackHandle = StacksHandle->GetChildHandle(0);
@@ -357,14 +313,14 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 									StackHandle = StacksHandle->GetChildHandle(0);
 								}
 
-								TSharedPtr<IPropertyHandle> TraitStructsHandle = StackHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAnimNextSimpleAnimGraphBuilderTraitStackDesc, TraitStructs));
-								TSharedPtr<IPropertyHandleArray> ArrayHandle = TraitStructsHandle->AsArray();
+								TSharedPtr<IPropertyHandle> TraitDescsHandle = StackHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAnimNextSimpleAnimGraphBuilderTraitStackDesc, TraitDescs));
+								TSharedPtr<IPropertyHandleArray> ArrayHandle = TraitDescsHandle->AsArray();
 								FPropertyHandleItemAddResult Result = ArrayHandle->AddItem();
-								TSharedPtr<IPropertyHandle> NewEntryHandle = TraitStructsHandle->GetChildHandle(Result.GetIndex());
+								TSharedPtr<IPropertyHandle>  NewEntryHandle = TraitDescsHandle->GetChildHandle(Result.GetIndex());
 								NewEntryHandle->EnumerateRawData([InStruct](void* RawData, const int32 DataIndex, const int32 NumDatas)
 								{
-									FInstancedStruct* InstancedStruct = static_cast<FInstancedStruct*>(RawData);
-									InstancedStruct->InitializeAs(InStruct);
+									FAnimNextSimpleAnimGraphBuilderTraitDesc* TraitDesc = static_cast<FAnimNextSimpleAnimGraphBuilderTraitDesc*>(RawData);
+									TraitDesc->TraitData.InitializeAsScriptStruct(InStruct);
 									return true;
 								});
 								PinnedPropertyHandle->RequestRebuildChildren();

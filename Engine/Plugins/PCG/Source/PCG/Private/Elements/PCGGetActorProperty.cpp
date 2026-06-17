@@ -112,6 +112,15 @@ void UPCGGetActorPropertySettings::PostLoad()
 		// For all previous nodes, we'll force this option to false. for retro-compatibility
 		bSanitizeOutputAttributeName = false;
 	}
+	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (bForceObjectAndStructExtraction)
+	{
+		bForceObjectAndStructExtraction = false;
+		StructExtractorBehavior = EPCGStructExtractorBehavior::Extract;
+		ObjectExtractorBehavior = EPCGObjectExtractorBehavior::Extract;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 }
 
@@ -188,17 +197,16 @@ void FPCGGetActorPropertyElement::GetDependenciesCrc(const FPCGGetDependenciesCr
 			return;
 		}
 
-		UPCGComponent* PCGComponent = Cast<UPCGComponent>(InParams.ExecutionSource);
-		if (PCGComponent)
+		if (InParams.ExecutionSource)
 		{
 			const bool bDependsOnSelfOrHierarchy = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Self || Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original);
-			UPCGComponent* ComponentToCheck = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original) ? PCGComponent->GetOriginalComponent() : PCGComponent;
+			IPCGGraphExecutionSource* ExecutionSourceToCheck = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original) ? InParams.ExecutionSource->GetExecutionState().GetOriginalSource() : InParams.ExecutionSource;
 
 			// If it is depending on Self, we need to CRC the tags (as they will be passed to the output data)
 			// and also the owner path.
-			if (bDependsOnSelfOrHierarchy && ComponentToCheck)
+			if (bDependsOnSelfOrHierarchy && ExecutionSourceToCheck)
 			{
-				if (const AActor* Owner = ComponentToCheck->GetOwner())
+				if (const AActor* Owner = ExecutionSourceToCheck->GetExecutionState().GetTypedTarget<AActor>())
 				{
 					Crc.Combine(UPCGActorHelpers::ComputeHashFromActorTagsAndReference(Owner, /*bIncludeTags=*/true, /*bIncludeActorReference=*/true));
 				}
@@ -296,7 +304,7 @@ bool FPCGGetActorPropertyElement::ExecuteInternal(FPCGContext* InContext) const
 				continue;
 			}
 
-			DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(Path.Get<0>()), Settings->ActorSelector.bMustOverlapSelf);
+			DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(Path.Get<0>()), /*bIsCulled=*/Settings->bTrackActorsOnlyWithinBounds);
 		}
 
 		DynamicTracking.Finalize(Context);
@@ -350,7 +358,10 @@ bool FPCGGetActorPropertyElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			const FName OutputAttributeName = Settings->OutputAttributeName.GetName();
 
-			PCGPropertyHelpers::FExtractorParameters Parameters(ObjectToInspect, ObjectToInspect->GetClass(), Settings->PropertyName.ToString(), OutputAttributeName, Settings->bForceObjectAndStructExtraction, /*bPropertyNeedsToBeVisible=*/true);
+			PCGPropertyHelpers::FExtractorParameters Parameters(ObjectToInspect, ObjectToInspect->GetClass(), Settings->PropertyName.ToString(), OutputAttributeName, /*bPropertyNeedsToBeVisible=*/true);
+			Parameters.StructExtractorBehavior = Settings->StructExtractorBehavior;
+			Parameters.ContainerExtractorBehavior = Settings->ContainerExtractorBehavior;
+			Parameters.ObjectExtractorBehavior = Settings->ObjectExtractorBehavior;
 			Parameters.bStrictSanitizeOutputAttributeNames = Settings->bSanitizeOutputAttributeName;
 
 			// Don't care for object traversed in non-editor build, since it is only useful for tracking.
@@ -403,7 +414,7 @@ bool FPCGGetActorPropertyElement::ExecuteInternal(FPCGContext* InContext) const
 				DynamicTracking.EnableAndInitialize(Context, ObjectTraversed.Num());
 				for (const FSoftObjectPath& Path : ObjectTraversed)
 				{
-					DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(Path), /*bCulled=*/false);
+					DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(Path), /*bCulled=*/Settings->bTrackActorsOnlyWithinBounds);
 				}
 
 				DynamicTracking.Finalize(Context);

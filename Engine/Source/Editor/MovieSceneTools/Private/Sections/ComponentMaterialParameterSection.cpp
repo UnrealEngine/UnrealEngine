@@ -251,10 +251,12 @@ bool FComponentMaterialParameterSection::RequestDeleteCategory(const TArray<FNam
 {
 	const FScopedTransaction Transaction(LOCTEXT("DeleteParameter", "Delete parameter"));
 	UMovieSceneComponentMaterialParameterSection* ParameterSection = Cast<UMovieSceneComponentMaterialParameterSection>(WeakSection.Get());
-	if (ParameterSection->Modify())
+	if (ParameterSection && ParameterSection->Modify() && !CategoryNamePath.IsEmpty())
 	{
-		const bool bColorParameterDeleted = ParameterSection->RemoveColorParameter(CategoryNamePath[0]);
-		const bool bScalarParameterDeleted = ParameterSection->RemoveScalarParameter(CategoryNamePath[0]);
+		const FName& ChannelName = CategoryNamePath.Last();
+
+		const bool bColorParameterDeleted = ParameterSection->RemoveColorParameter(ChannelName);
+		const bool bScalarParameterDeleted = ParameterSection->RemoveScalarParameter(ChannelName);
 		return bColorParameterDeleted || bScalarParameterDeleted;
 	}
 	return false;
@@ -268,7 +270,7 @@ bool FComponentMaterialParameterSection::RequestDeleteKeyArea(const TArray<FName
 	{
 		const FScopedTransaction Transaction(LOCTEXT("DeleteParameter", "Delete parameter"));
 		UMovieSceneComponentMaterialParameterSection* ParameterSection = Cast<UMovieSceneComponentMaterialParameterSection>(WeakSection.Get());
-		if (ParameterSection->TryModify())
+		if (ParameterSection && ParameterSection->TryModify())
 		{
 			const bool bColorParameterDeleted = ParameterSection->RemoveColorParameter(KeyAreaNamePath[0]);
 			const bool bScalarParameterDeleted = ParameterSection->RemoveScalarParameter(KeyAreaNamePath[0]);

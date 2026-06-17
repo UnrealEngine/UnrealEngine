@@ -1,6 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "EngineDefines.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "VisualLogger/VisualLoggerDefines.h"
+
+#if UE_DEBUG_VISUALIZER_TOOL_ENABLED
+
 /* Dependencies
 *****************************************************************************/
 
@@ -32,3 +40,4 @@
 #include "SVisualLoggerTimelineBar.h"
 #include "MovieScene.h"
 #include "VisualLoggerTimeSliderController.h"
+#endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED

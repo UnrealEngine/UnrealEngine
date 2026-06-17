@@ -83,22 +83,8 @@ void SMeshLayersList::DeleteMeshLayer(TSharedPtr<FMeshLayerElement> LayerToDelet
 		return;
 	}
 
-	// remove layer from this List of layers - not technically necessary if base layer is removed above and List is being refreshed below,
-	// since the refresh will generate a new Layers list based on the updated layers (without the deleted one) from the Controller
-	const int32 StackIndexToDelete = LayerToDelete->GetIndexInStack();
-	Layers.RemoveAt(StackIndexToDelete);
-
-	// correct indices of other layers
-	for (TSharedPtr<FMeshLayerElement> Layer : Layers)
-	{
-		const int32 StackIndex = Layer->GetIndexInStack();
-		// for all layers after the removed one, adjust their IndexInStack
-		if (StackIndex != INDEX_NONE && StackIndex > StackIndexToDelete)
-		{
-			Layer->SetIndexInStack(StackIndex - 1);
-		}
-	}
-	RequestListRefresh();
+	// Note: The controller will indirectly trigger a RefreshAndRestore() call via RemoveMeshLayer
+	// so we don't need to manually update the list post-removal.
 }
 
 void SMeshLayersList::RefreshAndRestore()
@@ -302,6 +288,9 @@ void SMeshLayerItem::Construct(const FArguments& InArgs, const TSharedRef<STable
 	}
 
 	// enable Checkbox - TODO
+	// Note the code for this checkbox is intentionally left here but disabled, as the underlying feature doesn't exist yet
+	// but this has the desired UI look for when it does
+#if 0
 	BoxArgs
 	+ SHorizontalBox::Slot()
 	.AutoWidth()
@@ -347,6 +336,7 @@ void SMeshLayerItem::Construct(const FArguments& InArgs, const TSharedRef<STable
 			]
 		]
 	];
+#endif
 
 	// display Name
 	BoxArgs

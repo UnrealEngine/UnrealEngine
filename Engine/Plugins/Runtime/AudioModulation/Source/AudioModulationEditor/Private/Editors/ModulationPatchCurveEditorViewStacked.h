@@ -43,6 +43,11 @@ public:
 	virtual bool GetPropertyEditorDisabled() const override { return GetIsBypassed(); }
 	virtual FText GetPropertyEditorDisabledText() const override { return LOCTEXT("ModulationPatchCurveEditorView_Bypassed", "Bypassed"); }
 
+	virtual void GetValueRange(double& MinValue, double& MaxValue) const override;
+
+	virtual bool ShowDefaultDashedLine() const override;
+	virtual double GetDefaultDashedLineValue() const override;
+	
 	bool GetIsBypassed() const;
 
 	USoundModulationPatch* GetPatch();

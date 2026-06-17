@@ -16,34 +16,34 @@ public:
 
     /// Returns higher value in a generic way
     template<typename T>
-    ULANG_FORCEINLINE static constexpr T Max(const T A, const T B)
+    static constexpr T Max(const T A, const T B)
     {
         return (A>=B) ? A : B;
     }
 
     /// Returns lower value in a generic way
     template<typename T>
-    ULANG_FORCEINLINE static constexpr T Min(const T A, const T B)
+    static constexpr T Min(const T A, const T B)
     {
         return (A<=B) ? A : B;
     }
 
     /// Clamps X to be between Min and Max, inclusive
     template<typename T>
-    ULANG_FORCEINLINE static constexpr T Clamp(const T X, const T Min, const T Max)
+    static constexpr T Clamp(const T X, const T Min, const T Max)
     {
         return X < Min ? Min : (X < Max ? X : Max);
     }
 
     /// Checks if a number is a power of two
     template <class T>
-    ULANG_FORCEINLINE static constexpr bool IsPowerOf2(const T X)
+    static constexpr bool IsPowerOf2(const T X)
     {
         return X > 0 && (X & (X - 1)) == 0;
     }
 
     /// Computes natural logarithm
-    ULANG_FORCEINLINE static float Loge(float Value)
+    static float Loge(float Value)
     {
         return ::logf(Value);
     }
@@ -61,15 +61,15 @@ public:
     static ULANGCORE_API double FloatDivide(double Left, double Right);
 
     // FP special constants: NaN and infinity.
-    ULANG_FORCEINLINE static double ReinterpretInt64AsDouble(uint64_t Int)
+    static double ReinterpretInt64AsDouble(uint64_t Int)
     {
         static_assert(sizeof(double) == sizeof(uint64_t));
         double Result;
         memcpy(&Result, &Int, sizeof(double));
         return Result;
     }
-    ULANG_FORCEINLINE static double FloatNaN()      { return ReinterpretInt64AsDouble(0x7ff8'0000'0000'0000); }
-    ULANG_FORCEINLINE static double FloatInfinity() { return ReinterpretInt64AsDouble(0x7ff0'0000'0000'0000); }
+    static double FloatNaN()      { return ReinterpretInt64AsDouble(0x7ff8'0000'0000'0000); }
+    static double FloatInfinity() { return ReinterpretInt64AsDouble(0x7ff0'0000'0000'0000); }
 
     // Predicates for different FP specials.
     static ULANGCORE_API bool FloatIsFinite(double Value);
@@ -84,17 +84,17 @@ public:
 
     // The remaining relations can be inferred from the relations above.
     
-    ULANG_FORCEINLINE static bool FloatNotEqual(double Left, double Right)
+    static bool FloatNotEqual(double Left, double Right)
     {
         return !FloatEqual(Left, Right);
     }
 
-    ULANG_FORCEINLINE static bool FloatGreater(double Left, double Right)
+    static bool FloatGreater(double Left, double Right)
     {
         return FloatLess(Right, Left);
     }
 
-    ULANG_FORCEINLINE static bool FloatGreaterEqual(double Left, double Right)
+    static bool FloatGreaterEqual(double Left, double Right)
     {
         return FloatLessEqual(Right, Left);
     }

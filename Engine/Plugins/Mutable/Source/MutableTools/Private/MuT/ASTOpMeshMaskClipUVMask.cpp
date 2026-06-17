@@ -3,7 +3,7 @@
 #include "MuT/ASTOpMeshMaskClipUVMask.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "MuT/ASTOpConditional.h"
@@ -54,13 +54,16 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint64 ASTOpMeshMaskClipUVMask::Hash() const
+	uint32 ASTOpMeshMaskClipUVMask::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Source.child().get());
-		hash_combine(res, UVSource.child());
-		hash_combine(res, MaskImage.child());
-		hash_combine(res, MaskLayout.child());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		Result = HashCombineFast(Result, GetTypeHash(UVSource));
+		Result = HashCombineFast(Result, GetTypeHash(MaskImage));
+		Result = HashCombineFast(Result, GetTypeHash(MaskLayout));
+
+		return Result;
 	}
 
 
@@ -87,25 +90,41 @@ namespace UE::Mutable::Private
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
-	void ASTOpMeshMaskClipUVMask::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshMaskClipUVMask::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
-		if (!linkedAddress)
+		if (!LinkedAddress)
 		{
-			OP::MeshMaskClipUVMaskArgs Args;
+			FOperation::MeshMaskClipUVMaskArgs Args;
 			FMemory::Memzero(Args);
 
-			if (Source) Args.Source = Source->linkedAddress;
-			if (UVSource) Args.UVSource = UVSource->linkedAddress;
-			if (MaskImage) Args.MaskImage = MaskImage->linkedAddress;
-			if (MaskLayout) Args.MaskLayout = MaskLayout->linkedAddress;
+			if (Source) 
+			{
+				Args.Source = Source->LinkedAddress;
+			}
+
+			if (UVSource) 
+			{
+				Args.UVSource = UVSource->LinkedAddress;
+			}
+
+			if (MaskImage) 
+			{
+				Args.MaskImage = MaskImage->LinkedAddress;
+			}
+
+			if (MaskLayout) 
+			{
+				Args.MaskLayout = MaskLayout->LinkedAddress;
+			}
+
 			Args.LayoutIndex = LayoutIndex;
 
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32)program.ByteCode.Num());
-			AppendCode(program.ByteCode, EOpType::ME_MASKCLIPUVMASK);
-			AppendCode(program.ByteCode, Args);
+			++Program.NumOps;
+			LinkedAddress = MakeProgramAddress(GetOpType(), Program.ByteCode.Num());
+			
+			AppendCode(Program.ByteCode, GetOpType());
+			AppendCode(Program.ByteCode, Args);
 		}
 	}
 

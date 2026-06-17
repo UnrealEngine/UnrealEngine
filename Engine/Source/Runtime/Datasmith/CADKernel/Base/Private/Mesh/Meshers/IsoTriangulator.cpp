@@ -17,7 +17,6 @@
 #include "Mesh/Structure/ThinZone2D.h"
 #include "Topo/TopologicalEdge.h"
 #include "Topo/TopologicalFace.h"
-#include "UI/Display.h"
 #include "Utils/ArrayUtils.h"
 
 namespace UE::CADKernel
@@ -84,11 +83,6 @@ FIsoTriangulator::FIsoTriangulator(FGrid& InGrid, FFaceMesh& OutMesh, const FMes
 bool FIsoTriangulator::Triangulate()
 {
 	EGridSpace DisplaySpace = EGridSpace::UniformScaled;
-#ifdef DEBUG_ISOTRIANGULATOR
-	F3DDebugSession _(bDisplay, FString::Printf(TEXT("Triangulate %d"), Grid.GetFace().GetId()));
-#endif
-
-	FTimePoint StartTime = FChrono::Now();
 
 	// =============================================================================================================
 	// Build the first elements (IsoNodes (i.e. Inner nodes), Loops nodes, and knows segments 
@@ -96,34 +90,15 @@ bool FIsoTriangulator::Triangulate()
 
 	BuildNodes();
 
-#ifdef DEBUG_ISOTRIANGULATOR
-	DisplayIsoNodes(DisplaySpace);
-#endif
-
 	FillMeshNodes();
 	BuildLoopSegments();
-
-#ifdef DEBUG_ISOTRIANGULATOR
-	DisplayLoops(TEXT("FIsoTrianguler::LoopSegments"), true, false);
-	Wait(false);
-#endif
 
 	FLoopCleaner LoopCleaner(*this);
 	if (!LoopCleaner.Run())
 	{
-#ifdef CADKERNEL_DEV
-		FMesherReport::Get().Logs.AddDegeneratedLoop();
-#endif
-		FMessage::Printf(EVerboseLevel::Log, TEXT("The meshing of the surface %d failed due to a degenerated loop\n"), Grid.GetFace().GetId());
+		UE_LOGF(LogCADKernelBase, Warning, "The meshing of the surface %d failed due to a degenerated loop\n", Grid.GetFace().GetId());
 		return false;
 	}
-
-#ifdef DEBUG_ISOTRIANGULATOR
-	DisplayLoops(TEXT("FIsoTrianguler::LoopSegments after fix intersection"), true, false);
-	Grid.DisplayIsoSegments(TEXT("FIsoTrianguler::LoopSegments orientation"), DisplaySpace, LoopSegments, false, true, false, EVisuProperty::YellowCurve);
-	Grid.DisplayIsoSegments(TEXT("FIsoTrianguler::LoopSegments"), DisplaySpace, LoopSegments, true, false, false, EVisuProperty::YellowCurve);
-	Wait(false);
-#endif
 
 	//Fill Intersection tool
 	LoopSegmentsIntersectionTool.Empty(LoopSegments.Num());
@@ -137,30 +112,13 @@ bool FIsoTriangulator::Triangulate()
 
 	FinalToLoops.Append(ThinZoneSegments);
 
-#ifdef DEBUG_ISOTRIANGULATOR
-	Grid.DisplayIsoSegments(TEXT("FIsoTrianguler::ThinZoneSegments"), DisplaySpace, ThinZoneSegments, false);
-	LoopSegmentsIntersectionTool.Display(Grid.bDisplay, TEXT("FIsoTrianguler::IntersectionTool Loop"));
-#endif
 
 	BuildInnerSegments();
-
-#ifdef DEBUG_ISOTRIANGULATOR
-	if (bDisplay)
-	{
-		F3DDebugSession A(TEXT("FIsoTrianguler::FinalInnerSegments"));
-		Grid.DisplayIsoSegments(DisplaySpace, FinalInnerSegments, true, false, false, EVisuProperty::BlueCurve);
-		//Wait();
-	}
-	InnerToOuterIsoSegmentsIntersectionTool.Display(bDisplay, TEXT("FIsoTrianguler::IntersectionTool InnerToOuter"), EVisuProperty::RedCurve);
-#endif
 
 	// =============================================================================================================
 	// =============================================================================================================
 
 	BuildInnerSegmentsIntersectionTool();
-#ifdef DEBUG_ISOTRIANGULATOR
-	InnerSegmentsIntersectionTool.Display(Grid.bDisplay, TEXT("FIsoTrianguler::IntersectionTool Inner"));
-#endif
 
 	// =============================================================================================================
 	// 	   For each cell
@@ -169,21 +127,10 @@ bool FIsoTriangulator::Triangulate()
 	// 	           - build Delaunay connection
 	// 	           - find the shortest segment to connect each connected loop by Delaunay
 	// =============================================================================================================
-#ifdef DEBUG_ISOTRIANGULATOR
-	Grid.DisplayIsoSegments(TEXT("FIsoTrianguler::Final To Loops Before"), DisplaySpace, FinalToLoops, false, false, false, EVisuProperty::YellowCurve);
-#endif
 
 	ConnectCellLoops();
 
-#ifdef DEBUG_ISOTRIANGULATOR
-	Grid.DisplayIsoSegments(TEXT("FIsoTrianguler::Final Iso ToLink Inner To Loops"), DisplaySpace, FinalToLoops, false, false, true, EVisuProperty::YellowCurve);
-#endif
-
 	SelectSegmentsToLinkInnerToLoop();
-
-#ifdef DEBUG_ISOTRIANGULATOR
-	Grid.DisplayIsoSegments(TEXT("FIsoTrianguler::Final Segments"), DisplaySpace, FinalToLoops, false, false, true, EVisuProperty::YellowCurve);
-#endif
 
 	// =============================================================================================================
 	// Make the final tessellation 
@@ -195,26 +142,11 @@ bool FIsoTriangulator::Triangulate()
 	// Finalize the mesh by the tessellation of the inner grid
 	TriangulateInnerNodes();
 
-#ifdef DEBUG_ISOTRIANGULATOR
-	if (bDisplay)
-	{
-		F3DDebugSession A(TEXT("Mesh 3D"));
-		DisplayMesh(Mesh);
-	}
-	//Wait(bDisplay);
-#endif
-
-#ifdef CADKERNEL_DEV
-	//Chronos.PrintTimeElapse();
-#endif
-
 	return true;
 }
 
 void FIsoTriangulator::BuildNodes()
 {
-	FTimePoint StartTime = FChrono::Now();
-
 	LoopNodeCount = 0;
 	for (const TArray<FVector2d>& LoopPoints : Grid.GetLoops2D(EGridSpace::Default2D))
 	{
@@ -258,10 +190,6 @@ void FIsoTriangulator::BuildNodes()
 			GlobalIndexToIsoInnerNodes[Index] = &Node;
 		}
 	}
-
-#ifdef CADKERNEL_DEV
-	Chronos.BuildIsoNodesDuration += FChrono::Elapse(StartTime);
-#endif
 }
 
 void FIsoTriangulator::FillMeshNodes()
@@ -322,8 +250,6 @@ void FIsoTriangulator::FillMeshNodes()
 
 void FIsoTriangulator::BuildLoopSegments()
 {
-	FTimePoint StartTime = FChrono::Now();
-
 	LoopSegments.Reserve(LoopNodeCount);
 
 	int32 LoopIndex = 0;
@@ -342,18 +268,9 @@ void FIsoTriangulator::BuildLoopSegments()
 		}
 		else
 		{
-#ifdef DEBUG_BUILD_SEGMENT_IF_NEEDED
-			F3DDebugSession _(FString::Printf(TEXT("ERROR Segment")));
-			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, Node, Node.GetNextNode(), 0, EVisuProperty::RedCurve);
-			Wait();
-#endif
 			IsoSegmentFactory.DeleteEntity(&Segment);
 		}
 	}
-
-#ifdef CADKERNEL_DEV
-	Chronos.BuildLoopSegmentsDuration += FChrono::Elapse(StartTime);
-#endif
 }
 
 void FIsoTriangulator::GetThinZonesMesh()
@@ -509,11 +426,6 @@ void FIsoTriangulator::GetThinZoneMesh(const TMap<int32, FLoopNode*>& IndexToNod
 		}
 		else
 		{
-#ifdef DEBUG_BUILD_SEGMENT_IF_NEEDED
-			F3DDebugSession _(FString::Printf(TEXT("ERROR Segment")));
-			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, CandidateSegment.StartNode, CandidateSegment.EndNode, 0, EVisuProperty::RedCurve);
-			Wait();
-#endif
 			IsoSegmentFactory.DeleteEntity(&Segment);
 		}
 	}
@@ -521,16 +433,6 @@ void FIsoTriangulator::GetThinZoneMesh(const TMap<int32, FLoopNode*>& IndexToNod
 
 void FIsoTriangulator::BuildInnerSegments()
 {
-#ifdef DEBUG_BUILDINNERSEGMENTS
-	if (bDisplay)
-	{
-		Grid.DisplayInnerPoints(TEXT("BuildInnerSegments::Points"), EGridSpace::UniformScaled);
-	}
-	F3DDebugSession _(bDisplay, TEXT("BuildInnerSegments"));
-#endif
-
-	FTimePoint StartTime = FChrono::Now();
-
 	// Build segments according to the Grid following u then following v
 	// Build segment must not be in intersection with the loop
 	int32 NumU = Grid.GetCuttingCount(EIso::IsoU);
@@ -558,14 +460,6 @@ void FIsoTriangulator::BuildInnerSegments()
 					{
 						if (Node1.X - DOUBLE_SMALL_NUMBER < LoopPoint.X && LoopPoint.X < Node2.X + DOUBLE_SMALL_NUMBER)
 						{
-#ifdef DEBUG_BUILDINNERSEGMENTS
-							if (bDisplay)
-							{
-								F3DDebugSession _(bDisplay, FString::Printf(TEXT("Point")));
-								DisplayPoint2DWithScale(LoopPoint, EVisuProperty::RedPoint);
-								Wait();
-							}
-#endif
 							return true;
 						}
 					}
@@ -582,14 +476,6 @@ void FIsoTriangulator::BuildInnerSegments()
 					{
 						if (Node1.Y - DOUBLE_SMALL_NUMBER < LoopPoint.Y && LoopPoint.Y < Node2.Y + DOUBLE_SMALL_NUMBER)
 						{
-#ifdef DEBUG_BUILDINNERSEGMENTS
-							if (bDisplay)
-							{
-								//F3DDebugSession _(bDisplay, FString::Printf(TEXT("Point")));
-								DisplayPoint2DWithScale(LoopPoint, EVisuProperty::RedPoint);
-								Wait();
-							}
-#endif
 							return true;
 						}
 					}
@@ -619,11 +505,6 @@ void FIsoTriangulator::BuildInnerSegments()
 		}
 		else
 		{
-#ifdef DEBUG_BUILD_SEGMENT_IF_NEEDED
-			F3DDebugSession _(FString::Printf(TEXT("ERROR Segment")));
-			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, Node1, Node2, 0, EVisuProperty::RedCurve);
-			Wait();
-#endif
 			IsoSegmentFactory.DeleteEntity(&Segment);
 		}
 	};
@@ -632,24 +513,12 @@ void FIsoTriangulator::BuildInnerSegments()
 	{
 		if (Grid.IsNodeOusideFaceButClose(IndexNode1) && Grid.IsNodeOusideFaceButClose(IndexNode2))
 		{
-#ifdef DEBUG_BUILDINNERSEGMENTS
-			if (bDisplay)
-			{
-				DisplaySegmentWithScale(Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode1), Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode2), IndexNode1, EVisuProperty::PinkCurve);
-			}
-#endif
 			AddToInnerToOuterSegmentsIntersectionTool(IndexNode1, IndexNode2, InType);
 			return;
 		}
 
 		if (Grid.IsNodeOutsideFace(IndexNode1) && Grid.IsNodeOutsideFace(IndexNode2))
 		{
-#ifdef DEBUG_BUILDINNERSEGMENTS
-			if (bDisplay)
-			{
-				DisplaySegmentWithScale(Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode1), Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode2), IndexNode1, EVisuProperty::RedCurve);
-			}
-#endif
 			return;
 		}
 
@@ -658,23 +527,10 @@ void FIsoTriangulator::BuildInnerSegments()
 			if (LoopSegmentsIntersectionTool.DoesIntersect(Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode1), Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode2))
 				|| AlmostHitsLoop(Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode1), Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode2), InType, Tolerance))
 			{
-#ifdef DEBUG_BUILDINNERSEGMENTS
-				if (bDisplay)
-				{
-					DisplaySegmentWithScale(Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode1), Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode2), IndexNode1, EVisuProperty::PurpleCurve);
-					Wait();
-				}
-#endif
 				AddToInnerToOuterSegmentsIntersectionTool(IndexNode1, IndexNode2, InType);
 			}
 			else
 			{
-#ifdef DEBUG_BUILDINNERSEGMENTS
-				if (bDisplay)
-				{
-					DisplaySegmentWithScale(Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode1), Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode2), IndexNode1, EVisuProperty::OrangeCurve);
-				}
-#endif
 				AddToInnerSegments(IndexNode1, IndexNode2, InType);
 			}
 
@@ -683,33 +539,15 @@ void FIsoTriangulator::BuildInnerSegments()
 
 		if (Grid.IsNodeInsideAndMeshable(IndexNode1) && Grid.IsNodeInsideAndMeshable(IndexNode2))
 		{
-#ifdef DEBUG_BUILDINNERSEGMENTS
-			if (bDisplay)
-			{
-				DisplaySegmentWithScale(Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode1), Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode2), IndexNode1, EVisuProperty::BlueCurve);
-			}
-#endif
 			AddToInnerSegments(IndexNode1, IndexNode2, InType);
 			return;
 		}
 
 		if (Grid.IsNodeInsideButTooCloseToLoop(IndexNode1) && Grid.IsNodeInsideButTooCloseToLoop(IndexNode2))
 		{
-#ifdef DEBUG_BUILDINNERSEGMENTS
-			if (bDisplay)
-			{
-				DisplaySegmentWithScale(Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode1), Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode2), IndexNode1, EVisuProperty::GreenCurve);
-			}
-#endif
 			return;
 		}
 
-#ifdef DEBUG_BUILDINNERSEGMENTS
-		if (bDisplay)
-		{
-			DisplaySegmentWithScale(Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode1), Grid.GetInner2DPoint(EGridSpace::UniformScaled, IndexNode2), IndexNode1, EVisuProperty::YellowCurve);
-		}
-#endif
 		AddToInnerToOuterSegmentsIntersectionTool(IndexNode1, IndexNode2, InType);
 	};
 
@@ -757,21 +595,11 @@ void FIsoTriangulator::BuildInnerSegments()
 		}
 	}
 
-#ifdef DEBUG_BUILDINNERSEGMENTS
-	Wait(bDisplay);
-#endif
-
 	InnerToOuterIsoSegmentsIntersectionTool.Sort();
-
-#ifdef CADKERNEL_DEV
-	Chronos.BuildInnerSegmentsDuration += FChrono::Elapse(StartTime);
-#endif
 }
 
 void FIsoTriangulator::BuildInnerSegmentsIntersectionTool()
 {
-	FTimePoint StartTime = FChrono::Now();
-
 	// Find Boundary Segments Of Inner Triangulation
 	// 
 	// A pixel grid is build. 
@@ -802,43 +630,6 @@ void FIsoTriangulator::BuildInnerSegmentsIntersectionTool()
 
 	TArray<uint8> Pixel;
 	Pixel.Init(0, Grid.GetTotalCuttingCount());
-
-#ifdef DEBUG_FINDBOUNDARYSEGMENTS
-	if (bDisplay)
-	{
-		F3DDebugSession _(TEXT("FIsoTrianguler::InnerSegment"));
-		for (int32 IndexV = 0, Index = 0; IndexV < NumV; ++IndexV)
-		{
-			for (int32 IndexU = 0; IndexU < NumU; ++IndexU, ++Index)
-			{
-				if (!Grid.IsNodeInsideAndMeshable(Index))
-				{
-					continue;
-				}
-
-				if (GlobalIndexToIsoInnerNodes[Index]->IsLinkedToNextU())
-				{
-					Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *GlobalIndexToIsoInnerNodes[Index], *GlobalIndexToIsoInnerNodes[Index + 1], Index, EVisuProperty::YellowCurve);
-				}
-
-				if (GlobalIndexToIsoInnerNodes[Index]->IsLinkedToPreviousU())
-				{
-					Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *GlobalIndexToIsoInnerNodes[Index], *GlobalIndexToIsoInnerNodes[Index - 1], Index, EVisuProperty::YellowCurve);
-				}
-
-				if (GlobalIndexToIsoInnerNodes[Index]->IsLinkedToNextV())
-				{
-					Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *GlobalIndexToIsoInnerNodes[Index], *GlobalIndexToIsoInnerNodes[Index + NumU], Index, EVisuProperty::YellowCurve);
-				}
-
-				if (GlobalIndexToIsoInnerNodes[Index]->IsLinkedToPreviousV())
-				{
-					Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *GlobalIndexToIsoInnerNodes[Index], *GlobalIndexToIsoInnerNodes[Index - NumU], Index, EVisuProperty::YellowCurve);
-				}
-			}
-		}
-	}
-#endif
 
 	// A pixel is True if one of its boundary segment does not exist 
 	for (int32 IndexV = 0, Index = 0; IndexV < NumV; ++IndexV)
@@ -905,15 +696,6 @@ void FIsoTriangulator::BuildInnerSegmentsIntersectionTool()
 
 	// initialize the intersection tool
 	InnerSegmentsIntersectionTool.Sort();
-
-#ifdef CADKERNEL_DEV
-	Chronos.FindLoopSegmentOfInnerTriangulationDuration += FChrono::Elapse(StartTime);
-#endif
-
-#ifdef DEBUG_FINDBOUNDARYSEGMENTS
-	DisplayPixels(Pixel);
-	//Wait(bDisplay);
-#endif
 }
 
 // =============================================================================================================
@@ -928,17 +710,6 @@ void FIsoTriangulator::ConnectCellLoops()
 	TArray<FCell> Cells;
 	FindCellContainingBoundaryNodes(Cells);
 
-#ifdef DEBUG_CONNECT_CELL_LOOPS
-	if (bDisplay)
-	{
-		for (FCell& Cell : Cells)
-		{
-			F3DDebugSession _(FString::Printf(TEXT("Cell %d"), Cell.Id));
-			DisplayCell(Cell);
-		}
-	}
-#endif
-
 	for (FCell& Cell : Cells)
 	{
 		InitCellCorners(Cell);
@@ -947,62 +718,26 @@ void FIsoTriangulator::ConnectCellLoops()
 
 	InnerToLoopCandidateSegments.Reserve(Cells.Num() * 2);
 
-#ifdef DEBUG_CONNECT_CELL_LOOPS
-	F3DDebugSession _(bDisplay, ("ConnectCellLoops"));
-#endif
-
 	FinalToLoops.Reserve(LoopNodeCount + InnerNodeCount);
 	for (FCell& Cell : Cells)
 	{
-#ifdef DEBUG_CONNECT_CELL_LOOPS
-		F3DDebugSession _(bDisplay, FString::Printf(TEXT("Cell %d"), Cell.Id));
-		DisplayCell(Cell);
-#endif
-
 		if (Cell.CellLoops.Num())
 		{
 			Cell.FindCandidateToConnectLoopsByNeighborhood();
 
-#ifdef DEBUG_CONNECT_CELL_CORNER_TO_INNER_LOOP
-			if (bDisplay)
-			{
-				DisplayCellConnexions(FString::Printf(TEXT("Cell %d CandidateSegments"), Cell.Id), Cell.LoopConnexions, EVisuProperty::YellowCurve);
-			}
-#endif
-
 			FindCandidateToConnectCellCornerToLoops(Cell);
-
-#ifdef DEBUG_CONNECT_CELL_CORNER_TO_INNER_LOOP
-			if (bDisplay)
-			{
-				DisplayCellConnexions(FString::Printf(TEXT("Cell %d CandidateSegments"), Cell.Id), Cell.LoopConnexions, EVisuProperty::BlueCurve);
-			}
-#endif
 
 			Cell.SelectSegmentToConnectLoops(IsoSegmentFactory);
 			Cell.SelectSegmentToConnectLoopToCorner(IsoSegmentFactory);
 			Cell.CheckAllLoopsConnectedTogetherAndConnect();
-#ifdef DEBUG_CONNECT_CELL_LOOPS
-			Grid.DisplayIsoSegments(TEXT("ConnectCellLoops::Step 0"), EGridSpace::UniformScaled, Cell.FinalSegments, false, false, false, EVisuProperty::YellowCurve);
-#endif
 		}
 
-#ifdef DEBUG_CONNECT_CELL_LOOPS
-		Grid.DisplayIsoSegments(TEXT("ConnectCellLoops::Step 1"), EGridSpace::UniformScaled, Cell.FinalSegments, false, false, false, EVisuProperty::YellowCurve);
-#endif
-
 		FinalToLoops.Append(Cell.FinalSegments);
-
-#ifdef DEBUG_CONNECT_CELL_LOOPS
-		Grid.DisplayIsoSegments(TEXT("ConnectCellLoops::Final Iso ToLink Inner To Loops"), EGridSpace::UniformScaled, FinalToLoops, false, false, false, EVisuProperty::YellowCurve);
-#endif
 	}
 }
 
 void FIsoTriangulator::FindCellContainingBoundaryNodes(TArray<FCell>& Cells)
 {
-	FTimePoint StartTime = FChrono::Now();
-
 	TArray<int32> NodeToCellIndices;
 	TArray<int32> SortedIndex;
 
@@ -1020,10 +755,6 @@ void FIsoTriangulator::FindCellContainingBoundaryNodes(TArray<FCell>& Cells)
 		int32 Index = 0;
 		int32 DeletedNodeCount = 0;
 
-#ifdef DEBUG_BUILD_CELLS
-		F3DDebugSession _(bDisplay, TEXT("Debug Find index"));
-#endif
-
 		for (const FLoopNode& LoopPoint : LoopNodes)
 		{
 			if (!LoopPoint.IsDelete())
@@ -1032,27 +763,10 @@ void FIsoTriangulator::FindCellContainingBoundaryNodes(TArray<FCell>& Cells)
 				ArrayUtils::FindCoordinateIndex(IsoUCoordinates, Coordinate.X, IndexU);
 				ArrayUtils::FindCoordinateIndex(IsoVCoordinates, Coordinate.Y, IndexV);
 
-#ifdef DEBUG_BUILD_CELLS
-				if (bDisplay)
-				{
-					F3DDebugSession S(FString::Printf(TEXT("Index %d"), IndexV * CountU + IndexU));
-					DisplayPoint2DWithScale(LoopPoint.GetPoint(EGridSpace::UniformScaled, Grid), EVisuProperty::BluePoint);
-					DrawCellBoundary(IndexV * CountU + IndexU, EVisuProperty::YellowPoint);
-				}
-#endif
-
 				NodeToCellIndices.Emplace(IndexV * CountU + IndexU);
 			}
 			else
 			{
-#ifdef DEBUG_BUILD_CELLS
-				if (bDisplay)
-				{
-					F3DDebugSession S(TEXT("Deleted Node"));
-					DisplayPoint2DWithScale(LoopPoint.GetPoint(EGridSpace::UniformScaled, Grid), EVisuProperty::RedPoint);
-				}
-#endif
-
 				DeletedNodeCount++;
 				NodeToCellIndices.Emplace(MaxUV);
 			}
@@ -1087,10 +801,6 @@ void FIsoTriangulator::FindCellContainingBoundaryNodes(TArray<FCell>& Cells)
 		TArray<FLoopNode*> CellNodes;
 		CellNodes.Reserve(LoopNodeCount);
 
-#ifdef DEBUG_BUILD_CELLS
-		F3DDebugSession _(bDisplay, TEXT("Build Cells"));
-#endif
-
 		for (int32 Index : SortedIndex)
 		{
 			if (CellIndex != NodeToCellIndices[Index])
@@ -1099,14 +809,6 @@ void FIsoTriangulator::FindCellContainingBoundaryNodes(TArray<FCell>& Cells)
 
 				CellIndex = NodeToCellIndices[Index];
 				CellNodes.Reset(LoopNodeCount);
-
-#ifdef DEBUG_BUILD_CELLS
-				if(bDisplay)
-				{
-					DisplayCell(Cells.Last());
-					Wait();
-				}
-#endif
 			}
 
 			FLoopNode& LoopNode = LoopNodes[Index];
@@ -1116,17 +818,7 @@ void FIsoTriangulator::FindCellContainingBoundaryNodes(TArray<FCell>& Cells)
 			}
 		}
 		Cells.Emplace(CellIndex, CellNodes, *this);
-
-#ifdef DEBUG_BUILD_CELLS
-		if (bDisplay)
-		{
-			DisplayCell(Cells.Last());
-			Wait();
-		}
-#endif
 	}
-
-	FChrono::Elapse(StartTime);
 }
 
 bool FIsoTriangulator::CanCycleBeMeshed(const TArray<FIsoSegment*>& Cycle, FIntersectionSegmentTool& CycleIntersectionTool)
@@ -1137,18 +829,8 @@ bool FIsoTriangulator::CanCycleBeMeshed(const TArray<FIsoSegment*>& Cycle, FInte
 	{
 		if (CycleIntersectionTool.DoesIntersect(*Segment))
 		{
-			FMessage::Printf(Log, TEXT("A cycle of the surface %d is in self intersecting. The mesh of this sector is canceled.\n"), Grid.GetFace().GetId());
+			UE_LOGF(LogCADKernelBase, Warning, "A cycle of the surface %d is in self intersecting. The mesh of this sector is canceled.\n", Grid.GetFace().GetId());
 
-#ifdef DEBUG_CAN_CYCLE_BE_FIXED_AND_MESHED
-			if (bDisplay)
-			{
-				F3DDebugSession _(TEXT("New Segment"));
-				F3DDebugSession A(TEXT("Segments"));
-				Display(EGridSpace::UniformScaled, *Segment, 0, EVisuProperty::RedPoint);
-				Display(EGridSpace::UniformScaled, *IntersectingSegment, 0, EVisuProperty::BluePoint);
-				Wait();
-			}
-#endif
 			return false;
 		}
 	}
@@ -1193,8 +875,6 @@ void FIsoTriangulator::MeshLargeCycle(const TArray<FIsoSegment*>& Cycle, const T
  */
 void FIsoTriangulator::FindInnerGridCellSurroundingSmallLoop()
 {
-	FTimePoint StartTime = FChrono::Now();
-
 	if (GlobalIndexToIsoInnerNodes.Num() == 0)
 	{
 		// No inner node
@@ -1298,32 +978,14 @@ void FIsoTriangulator::FindInnerGridCellSurroundingSmallLoop()
 			}
 		}
 	}
-
-#ifdef CADKERNEL_DEV
-	Chronos.FindSegmentIsoUVSurroundingSmallLoopDuration += FChrono::Elapse(StartTime);
-#endif
 }
 
 void FIsoTriangulator::TriangulateOverCycle(const EGridSpace Space)
 {
-#ifdef ADD_TRIANGLE_2D
-	F3DDebugSession G(bDisplay, ("Triangulate cycles"));
-#endif 
-
-	FTimePoint StartTime = FChrono::Now();
-
 	TArray<FIsoSegment*> Cycle;
 	Cycle.Reserve(100);
 	TArray<bool> CycleOrientation;
 	CycleOrientation.Reserve(100);
-
-#ifdef FIND_CYCLE
-	int32 OverCycleIndex = 0;
-	if (Grid.bDisplay)
-	{
-		Open3DDebugSession(TEXT("Triangulate Over Cycle"));
-	}
-#endif
 
 	// first the external segments (loop segments) are processed 
 	for (FIsoSegment* Segment : LoopSegments)
@@ -1337,14 +999,7 @@ void FIsoTriangulator::TriangulateOverCycle(const EGridSpace Space)
 			{
 				continue;
 			}
-#ifdef FIND_CYCLE
-			if (Grid.bDisplay)
-			{
-				F3DDebugSession G(TEXT("Find & mesh cycles"));
-				FString Message = FString::Printf(TEXT("MeshCycle - cycle %d"), OverCycleIndex++);
-				Grid.DisplayIsoSegments(Message, EGridSpace::UniformScaled, Cycle, false);
-			}
-#endif
+
 			MeshCycle(Cycle, CycleOrientation);
 		}
 	}
@@ -1361,15 +1016,7 @@ void FIsoTriangulator::TriangulateOverCycle(const EGridSpace Space)
 			{
 				continue;
 			}
-#ifdef FIND_CYCLE
-			if (Grid.bDisplay)
-			{
-				Open3DDebugSession(TEXT("Find & mesh cycles"));
-				FString Message = FString::Printf(TEXT("MeshCycle - cycle %d"), OverCycleIndex++);
-				Grid.DisplayIsoSegments(Message, EGridSpace::UniformScaled, Cycle, false);
-				Close3DDebugSession();
-			}
-#endif
+
 			MeshCycle(Cycle, CycleOrientation);
 		}
 
@@ -1382,54 +1029,16 @@ void FIsoTriangulator::TriangulateOverCycle(const EGridSpace Space)
 			{
 				continue;
 			}
-#ifdef FIND_CYCLE
-			if (Grid.bDisplay)
-			{
-				Open3DDebugSession(TEXT("Find & mesh cycles"));
-				FString Message = FString::Printf(TEXT("MeshCycle - cycle %d"), OverCycleIndex++);
-				Grid.DisplayIsoSegments(Message, EGridSpace::UniformScaled, Cycle, false);
-				Close3DDebugSession();
-			}
-#endif
+
 			MeshCycle(Cycle, CycleOrientation);
 		}
 	}
-#ifdef FIND_CYCLE
-	Close3DDebugSession();
-#endif
-
-#ifdef CADKERNEL_DEV
-	Chronos.TriangulateOverCycleDuration = FChrono::Elapse(StartTime);
-#endif
 }
-
-#ifdef DEBUG_FIND_CYCLE
-static int32 CycleId = -1;
-static int32 CycleIndex = 0;
-#endif
 
 bool FIsoTriangulator::FindCycle(FIsoSegment* StartSegment, bool LeftSide, TArray<FIsoSegment*>& Cycle, TArray<bool>& CycleOrientation)
 {
-
-#ifdef DEBUG_FIND_CYCLE
-	CycleIndex++;
-
-	if (Grid.bDisplay)
-	{
-		CycleIndex = CycleId;
-		bDisplay = true;
-	}
-#endif
-
 	Cycle.Empty();
 	CycleOrientation.Empty();
-
-#ifdef DEBUG_FIND_CYCLE
-	if (CycleId == CycleIndex)
-	{
-		Open3DDebugSession(TEXT("Cycle"));
-	}
-#endif
 
 	FIsoSegment* Segment = StartSegment;
 	FIsoNode* Node;
@@ -1438,31 +1047,11 @@ bool FIsoTriangulator::FindCycle(FIsoSegment* StartSegment, bool LeftSide, TArra
 	{
 		Segment->SetHaveCycleOnLeft();
 		Node = &StartSegment->GetSecondNode();
-#ifdef DEBUG_FIND_CYCLE
-		if (CycleId == CycleIndex)
-		{
-			FIsoNode* EndNode = &StartSegment->GetFirstNode();
-			F3DDebugSession _(TEXT("FirstSegment left"));
-			Grid.DisplayIsoNode(EGridSpace::UniformScaled, *EndNode);
-			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *StartSegment);
-			//Wait();
-		}
-#endif
 	}
 	else
 	{
 		Segment->SetHaveCycleOnRight();
 		Node = &StartSegment->GetFirstNode();
-#ifdef DEBUG_FIND_CYCLE
-		if (CycleId == CycleIndex)
-		{
-			FIsoNode* EndNode = &StartSegment->GetSecondNode();
-			F3DDebugSession _(TEXT("FirstSegment right"));
-			Grid.DisplayIsoNode(EGridSpace::UniformScaled, *EndNode);
-			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *StartSegment);
-			//Wait();
-		}
-#endif
 	}
 
 	Cycle.Add(StartSegment);
@@ -1487,14 +1076,6 @@ bool FIsoTriangulator::FindCycle(FIsoSegment* StartSegment, bool LeftSide, TArra
 
 		if (&Segment->GetFirstNode() == Node)
 		{
-#ifdef DEBUG_HAS_CYCLE
-			if (Segment->HasCycleOnLeft())
-			{
-				F3DDebugSession _(TEXT("Segment HasCycleOnLeft"));
-				Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *Segment, 0, EVisuProperty::RedPoint);
-				Wait();
-			}
-#endif
 			if (Segment->HasCycleOnLeft())
 			{
 				return false;
@@ -1502,26 +1083,9 @@ bool FIsoTriangulator::FindCycle(FIsoSegment* StartSegment, bool LeftSide, TArra
 			Segment->SetHaveCycleOnLeft();
 			Node = &Segment->GetSecondNode();
 			CycleOrientation.Add(true);
-#ifdef DEBUG_FIND_CYCLE
-			if (CycleId == CycleIndex)
-			{
-				F3DDebugSession _(TEXT("Next"));
-				Grid.DisplayIsoNode(EGridSpace::UniformScaled, *Node);
-				Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *Segment);
-				//Wait();
-			}
-#endif
 		}
 		else
 		{
-#ifdef DEBUG_HAS_CYCLE
-			if (Segment->HasCycleOnRight())
-			{
-				F3DDebugSession _(TEXT("Segment HasCycleOnRight"));
-				Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *Segment, 0, EVisuProperty::RedPoint);
-				Wait();
-			}
-#endif
 			if (Segment->HasCycleOnRight())
 			{
 				return false;
@@ -1529,27 +1093,8 @@ bool FIsoTriangulator::FindCycle(FIsoSegment* StartSegment, bool LeftSide, TArra
 			Segment->SetHaveCycleOnRight();
 			Node = &Segment->GetFirstNode();
 			CycleOrientation.Add(false);
-#ifdef DEBUG_FIND_CYCLE
-			if (CycleId == CycleIndex)
-			{
-				F3DDebugSession _(TEXT("Next"));
-				Grid.DisplayIsoNode(EGridSpace::UniformScaled, *Node);
-				Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *Segment);
-				//Wait();
-			}
-#endif
-		}
-		if (false)
-		{
-			Wait();
 		}
 	}
-#ifdef DEBUG_FIND_CYCLE
-	if (CycleId == CycleIndex)
-	{
-		Close3DDebugSession();
-	}
-#endif
 	return true;
 }
 
@@ -1585,17 +1130,9 @@ FIsoSegment* FIsoTriangulator::FindNextSegment(EGridSpace Space, const FIsoSegme
 
 void FIsoTriangulator::TriangulateInnerNodes()
 {
-	FTimePoint StartTime = FChrono::Now();
-
 	int32 NumU = Grid.GetCuttingCount(EIso::IsoU);
 	int32 NumV = Grid.GetCuttingCount(EIso::IsoV);
 
-#ifdef ADD_TRIANGLE_2D
-	if (bDisplay)
-	{
-		Open3DDebugSession(TEXT("Inner Mesh 2D"));
-	}
-#endif
 	for (int32 vIndex = 0, Index = 0; vIndex < NumV - 1; vIndex++)
 	{
 		for (int32 uIndex = 0; uIndex < NumU - 1; uIndex++, Index++)
@@ -1639,27 +1176,15 @@ void FIsoTriangulator::TriangulateInnerNodes()
 				continue;
 			}
 
-#ifdef ADD_TRIANGLE_2D
-			Grid.DisplayTriangle(EGridSpace::UniformScaled, *GlobalIndexToIsoInnerNodes[Index], *GlobalIndexToIsoInnerNodes[Index + 1], *GlobalIndexToIsoInnerNodes[OppositIndex]);
-			Grid.DisplayTriangle(EGridSpace::UniformScaled, *GlobalIndexToIsoInnerNodes[OppositIndex], *GlobalIndexToIsoInnerNodes[OppositIndex - 1], *GlobalIndexToIsoInnerNodes[Index]);
-#endif 
-
 			Mesh.AddTriangle(GlobalIndexToIsoInnerNodes[Index]->GetGlobalIndex(), GlobalIndexToIsoInnerNodes[Index + 1]->GetGlobalIndex(), GlobalIndexToIsoInnerNodes[OppositIndex]->GetGlobalIndex());
 			Mesh.AddTriangle(GlobalIndexToIsoInnerNodes[OppositIndex]->GetGlobalIndex(), GlobalIndexToIsoInnerNodes[OppositIndex - 1]->GetGlobalIndex(), GlobalIndexToIsoInnerNodes[Index]->GetGlobalIndex());
 		}
 		Index++;
 	}
-#ifdef ADD_TRIANGLE_2D
-	Close3DDebugSession();
-#endif
 }
 
 void FCell::FindCandidateToConnectLoopsByNeighborhood()
 {
-#ifdef DEBUG_CONNECT_CELL_SUB_LOOPS_BY_NEIGHBORHOOD
-	F3DDebugSession _(Grid.bDisplay, FString::Printf(TEXT("Cell % d: Build Segments to Connect inner loops"), Id));
-#endif
-
 	for (FCellConnexion& LoopConnexion : LoopConnexions)
 	{
 		TryToConnectTwoSubLoopsWithShortestSegment(LoopConnexion);
@@ -1685,16 +1210,6 @@ void FCell::SelectSegmentToConnectLoops(TFactory<FIsoSegment>& SegmentFactory)
 		});
 
 	{
-#ifdef DEBUG_CONNECT_CELL_SUB_LOOPS_BY_NEIGHBORHOOD
-		F3DDebugSession _(Grid.bDisplay, TEXT("Best Path"));
-#endif
-#ifdef DEBUG_CONNECT_CELL_SUB_LOOPS_BY_NEIGHBORHOOD
-		if (Grid.bDisplay)
-		{
-			Grid.DisplayIsoSegments(TEXT("SelectSegmentToConnectLoops: before"), EGridSpace::UniformScaled, FinalSegments, false, false, false, EVisuProperty::YellowCurve);
-			Wait(Grid.bDisplay);
-		}
-#endif
 		const int32 LoopCount = CellLoops.Num();
 		for (FCellConnexion* LoopConnexion : LoopConnexionPtrs)
 		{
@@ -1712,14 +1227,6 @@ void FCell::SelectSegmentToConnectLoops(TFactory<FIsoSegment>& SegmentFactory)
 			}
 		}
 	}
-
-#ifdef DEBUG_CONNECT_CELL_SUB_LOOPS_BY_NEIGHBORHOOD
-	if (Grid.bDisplay)
-	{
-		Grid.DisplayIsoSegments(TEXT("SelectSegmentToConnectLoops: Final"), EGridSpace::UniformScaled, FinalSegments, false, false, false, EVisuProperty::YellowCurve);
-		Wait(Grid.bDisplay);
-	}
-#endif
 }
 
 void FCell::SelectSegmentToConnectLoopToCorner(TFactory<FIsoSegment>& SegmentFactory)
@@ -1740,9 +1247,6 @@ void FCell::SelectSegmentToConnectLoopToCorner(TFactory<FIsoSegment>& SegmentFac
 		});
 
 	{
-#ifdef DEBUG_CONNECT_CELL_SUB_LOOPS_BY_NEIGHBORHOOD
-		F3DDebugSession _(Grid.bDisplay, TEXT("Best Path"));
-#endif
 		const int32 LoopCount = CellLoops.Num();
 		for (FCellConnexion* LoopConnexion : LoopConnexionPtrs)
 		{
@@ -1777,14 +1281,6 @@ void FCell::SelectSegmentToConnectLoopToCorner(TFactory<FIsoSegment>& SegmentFac
 			}
 		}
 	}
-
-#ifdef DEBUG_CONNECT_CELL_SUB_LOOPS_BY_NEIGHBORHOOD
-	if (Grid.bDisplay)
-	{
-		Grid.DisplayIsoSegments(TEXT("Build Segments Connect inner close loops: Candidates"), EGridSpace::UniformScaled, CandidateSegments, false, false, false, EVisuProperty::YellowCurve);
-		Wait(Grid.bDisplay);
-	}
-#endif
 }
 
 void FCellLoop::PropagateAsConnected()
@@ -1835,23 +1331,7 @@ void FCell::TryToCreateSegment(FCellConnexion& LoopConnexion)
 			IntersectionTool.AddSegment(*LoopConnexion.Segment);
 			FinalSegments.Add(LoopConnexion.Segment);
 		}
-		else
-		{
-#ifdef DEBUG_BUILD_SEGMENT_IF_NEEDED
-			F3DDebugSession _(FString::Printf(TEXT("Not expected error Segment")));
-			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *LoopConnexion.NodeA, *LoopConnexion.NodeB, 0, EVisuProperty::RedCurve);
-			Wait();
-#endif
-		}
 	}
-#ifdef DEBUG_BUILD_SEGMENT_IF_NEEDED2
-	else if(Grid.bDisplay)
-	{
-		F3DDebugSession _(FString::Printf(TEXT("Failed Segment %d %d"), LoopConnexion.Loop1.Id, LoopConnexion.Loop2.Id));
-		Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *LoopConnexion.NodeA, *LoopConnexion.NodeB, 0, EVisuProperty::RedCurve);
-		Wait();
-	}
-#endif
 }
 
 
@@ -1889,9 +1369,6 @@ void FCell::InitLoopConnexions()
 	{
 		TArray<TPair<int32, FVector2d>> LoopBarycenters = GetLoopBarycenters();
 
-#ifdef DEBUG_BOWYERWATSON
-		FBowyerWatsonTriangulator::bDisplay = bDisplay;
-#endif
 		TArray<int32> EdgeVertexIndices;
 		FBowyerWatsonTriangulator BWTriangulator(LoopBarycenters, EdgeVertexIndices);
 		BWTriangulator.Triangulate();
@@ -1929,9 +1406,6 @@ void FCell::TryToConnectTwoSubLoopsWithShortestSegment(FCellConnexion& LoopConne
 	const TArray<FLoopNode*>& LoopA = LoopConnexion.Loop1.Nodes;
 	const TArray<FLoopNode*>& LoopB = LoopConnexion.Loop2.Nodes;
 
-#ifdef DEBUG_CONNECT_CELL_SUB_LOOPS_BY_NEIGHBORHOOD
-	//F3DDebugSession A(Grid.bDisplay, TEXT("ConnectTwoSubLoopsWithShortestSegment"));
-#endif
 	double MinDistanceSquare = HUGE_VALUE_SQUARE;
 
 	for (FLoopNode* NodeA : LoopA)
@@ -1941,10 +1415,6 @@ void FCell::TryToConnectTwoSubLoopsWithShortestSegment(FCellConnexion& LoopConne
 		for (FLoopNode* NodeB : LoopB)
 		{
 			const FVector2d& BCoordinates = NodeB->Get2DPoint(EGridSpace::UniformScaled, Grid);
-
-#ifdef DEBUG_CONNECT_CELL_SUB_LOOPS_BY_NEIGHBORHOOD_
-			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *NodeA, *NodeB, 0, EVisuProperty::BlueCurve);
-#endif
 
 			double SquareDistance = FVector2d::DistSquared(ACoordinates, BCoordinates);
 			if (SquareDistance < MinDistanceSquare)
@@ -1983,7 +1453,7 @@ void FIsoTriangulator::TryToConnectTwoLoopsWithIsocelesTriangle(FCell& Cell, con
 		// For each segment of the LoopA, find in loopB a vertex that made the best triangle i.e. the triangle the most isosceles.
 		// According to the knowledge of the orientation, only inside triangles are tested
 		//
-		// These computations are done in the UniformScaled space to avoid numerical error due to lenght distortion between U or V space and U or V Length.
+		// These computations are done in the UniformScaled space to avoid numerical error due to length distortion between U or V space and U or V Length.
 		// i.e. if:
 		// (UMax - UMin) / (VMax - VMin) is big 
 		// and 
@@ -1991,21 +1461,6 @@ void FIsoTriangulator::TryToConnectTwoLoopsWithIsocelesTriangle(FCell& Cell, con
 		// 
 		// To avoid flat triangle, a candidate point must defined a minimal slop with [A, X0] or [B, Xn] to not be aligned with one of them. 
 		//
-
-#ifdef DEBUG_FIND_BEST_TRIANGLE_TO_LINK_LOOPS
-		int32 TriangleIndex = 0;
-		if (bDisplay)
-		{
-			{
-				TriangleIndex++;
-				F3DDebugSession _(FString::Printf(TEXT("Start Segment %d"), TriangleIndex));
-				Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *Segment);
-				Grid.DisplayIsoNode(EGridSpace::UniformScaled, StartNode, 0, EVisuProperty::RedPoint);
-				Grid.DisplayIsoNode(EGridSpace::UniformScaled, EndNode);
-				Wait();
-			}
-		}
-#endif
 
 		FIsoNode* CandidatNode = nullptr;
 		FIsoSegment* StartToCandiatSegment = nullptr;
@@ -2102,15 +1557,6 @@ void FIsoTriangulator::TryToConnectTwoLoopsWithIsocelesTriangle(FCell& Cell, con
 		FIsoNode* Node = FindBestTriangle(Segment);
 		if (Node && !Node->IsDeleteOrThinNode())
 		{
-#ifdef DEBUG_TRY_TO_CONNECT
-			if (bDisplay)
-			{
-				F3DDebugSession _(FString::Printf(TEXT("Triangle")));
-				DisplayTriangle(EGridSpace::UniformScaled, *NodeA1, *NodeA2, *Node);
-				Wait(true);
-
-			}
-#endif 
 			const FVector2d& NodeCoordinates = Node->Get2DPoint(EGridSpace::UniformScaled, Grid);
 			if (!NodeA1->IsDeleteOrThinNode())
 			{
@@ -2127,11 +1573,6 @@ void FIsoTriangulator::TryToConnectTwoLoopsWithIsocelesTriangle(FCell& Cell, con
 
 void FIsoTriangulator::TryToConnectVertexSubLoopWithTheMostIsoSegment(FCell& Cell, const TArray<FLoopNode*>& Loop)
 {
-#ifdef DEBUG_FIND_ISO_SEGMENT_TO_LINK_OUTER_LOOP_NODES
-	F3DDebugSession _(bDisplay, TEXT("TryToConnectVertexSubLoopWithTheMostIsoSegment"));
-	Wait(bDisplay);
-#endif
-
 	const double FlatSlope = 0.10; // ~5 deg: The segment must make an angle less than 10 deg with the Iso
 	double MinSlope = FlatSlope + DOUBLE_SMALL_NUMBER; //.25; // ~10 deg: The segment must make an angle less than 10 deg with the Iso
 
@@ -2198,9 +1639,6 @@ void FIsoTriangulator::TryToConnectVertexSubLoopWithTheMostIsoSegment(FCell& Cel
 		{
 			const FVector2d& BCoordinates = CandidateB->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
-#ifdef DEBUG_FIND_ISO_SEGMENT_TO_LINK_OUTER_LOOP_NODES
-			Grid.DisplayIsoSegment(UniformScaled, *CandidateA, *CandidateB, 0, EVisuProperty::RedCurve);
-#endif
 			GetOrTryToCreateSegment(Cell, CandidateA, ACoordinates, CandidateB, BCoordinates, 0.1);
 			MinSlope = FlatSlope + DOUBLE_SMALL_NUMBER;
 		}
@@ -2210,14 +1648,6 @@ void FIsoTriangulator::TryToConnectVertexSubLoopWithTheMostIsoSegment(FCell& Cel
 
 void FIsoTriangulator::TryToConnectTwoSubLoopsWithTheMostIsoSegment(FCell& Cell, const TArray<FLoopNode*>& LoopA, const TArray<FLoopNode*>& LoopB)
 {
-#ifdef DEBUG_FIND_ISO_SEGMENT_TO_LINK_OUTER_LOOP_NODES
-	F3DDebugSession _(bDisplay, TEXT("TryToConnectVertexSubLoopWithTheMostIsoSegment"));
-	if (bDisplay)
-	{
-		Wait();
-	}
-#endif
-
 	const double FlatSlope = 0.10; // ~5 deg: The segment must make an angle less than 10 deg with the Iso
 
 	for (FLoopNode* CandidateA : LoopA)
@@ -2264,9 +1694,6 @@ void FIsoTriangulator::TryToConnectTwoSubLoopsWithTheMostIsoSegment(FCell& Cell,
 		{
 			const FVector2d& BCoordinates = CandidateB->Get2DPoint(EGridSpace::UniformScaled, Grid);
 
-#ifdef DEBUG_FIND_ISO_SEGMENT_TO_LINK_OUTER_LOOP_NODES
-			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *CandidateA, *CandidateB, 0, EVisuProperty::BlueCurve);
-#endif			
 			GetOrTryToCreateSegment(Cell, CandidateA, ACoordinates, CandidateB, BCoordinates, 0.1);
 			MinSlope = FlatSlope + DOUBLE_SMALL_NUMBER;
 		}
@@ -2300,14 +1727,6 @@ FIsoSegment* FIsoTriangulator::GetOrTryToCreateSegment(FCell& Cell, FLoopNode* N
 		return nullptr;
 	}
 
-#ifdef DEBUG_TRY_TO_CREATE_SEGMENT
-	{
-		F3DDebugSession _(TEXT("Test"));
-		DisplaySegmentWithScale(NodeA->Get2DPoint(EGridSpace::UniformScaled, Grid), NodeB->Get2DPoint(EGridSpace::UniformScaled, Grid), 0, EVisuProperty::RedCurve);
-		Wait(false);
-	}
-#endif
-
 	// Is Outside and not too flat at NodeA
 	if (NodeA->IsSegmentBeInsideFace(BCoordinates, Grid, FlatAngle))
 	{
@@ -2328,9 +1747,6 @@ FIsoSegment* FIsoTriangulator::GetOrTryToCreateSegment(FCell& Cell, FLoopNode* N
 	Segment.SetCandidate();
 	Cell.CandidateSegments.Add(&Segment);
 
-#ifdef DEBUG_TRY_TO_CREATE_SEGMENT
-	DisplaySegment(ACoordinates, BCoordinates, 0, EVisuProperty::OrangePoint);
-#endif
 	return &Segment;
 };
 
@@ -2359,10 +1775,6 @@ void FIsoTriangulator::FindCandidateToConnectCellCornerToLoops(FCell& Cell)
 	{
 		return;
 	}
-
-#ifdef DEBUG_CONNECT_CELL_CORNER_TO_INNER_LOOP
-	F3DDebugSession _(bDisplay, TEXT("With cell corners"));
-#endif
 
 	TFunction<void(FCellLoop&, FCellCorner&)> FindAndTryCreateCandidateSegmentToLinkLoopToCorner = [&](FCellLoop& LoopCell, FCellCorner& CellCorner)
 	{
@@ -2428,42 +1840,17 @@ void FIsoTriangulator::FindCandidateToConnectCellCornerToLoops(FCell& Cell)
 
 	for (FCellCorner& CellCorner : Cell.CellCorners)
 	{
-#ifdef DEBUG_CONNECT_CELL_CORNER_TO_INNER_LOOP
-		if (bDisplay)
-		{
-			F3DDebugSession _(bDisplay, FString::Printf(TEXT("Cell corner %d"), CellCorner.Id));
-			Grid.DisplayIsoNode(EGridSpace::UniformScaled, CellCorner.CornerNode, 0, EVisuProperty::RedPoint);
-		}
-#endif
 		for (FCellLoop& LoopCell : Cell.CellLoops)
 		{
 			FindAndTryCreateCandidateSegmentToLinkLoopToCorner(LoopCell, CellCorner);
 		}
 	}
-
-#ifdef DEBUG_CONNECT_CELL_CORNER_TO_INNER_LOOP
-	if (bDisplay)
-	{
-		DisplayCellConnexions(TEXT("Cell CandidateSegments"), Cell.LoopConnexions, EVisuProperty::YellowCurve);
-		Wait(false);
-	}
-#endif
-
 }
 
 
 void FIsoTriangulator::SelectSegmentsToLinkInnerToLoop()
 {
-#ifdef DEBUG_ADD_CANDIDATE_SEGMENTS_TO_LINK_INNER_AND_LOOP
-	F3DDebugSession _(Grid.bDisplay, TEXT("AddCandidateSegmentsToLinkInnerAndLoop "));
-	Grid.DisplayIsoSegments(TEXT("CandidateSegments To Link Inner To Loops"), EGridSpace::UniformScaled, InnerToLoopCandidateSegments, false, false, false, EVisuProperty::RedCurve);
-#endif
-
 	LoopSegmentsIntersectionTool.AddSegments(FinalToLoops);
-#ifdef DEBUG_ADD_CANDIDATE_SEGMENTS_TO_LINK_INNER_AND_LOOP
-	LoopSegmentsIntersectionTool.Display(Grid.bDisplay, TEXT("LoopSegmentsIntersectionTool with final to loop"));
-	Wait();
-#endif
 
 	TArray<TPair<double, FIsoSegment*>> LengthOfCandidateSegments;
 	LengthOfCandidateSegments.Reserve(InnerToLoopCandidateSegments.Num());
@@ -2506,11 +1893,6 @@ void FIsoTriangulator::SelectSegmentsToLinkInnerToLoop()
 		Segment->SetFinalMarker();
 		if (!Segment->ConnectToNode())
 		{
-#ifdef DEBUG_BUILD_SEGMENT_IF_NEEDED
-			F3DDebugSession _(FString::Printf(TEXT("ERROR Segment")));
-			Grid.DisplayIsoSegment(EGridSpace::UniformScaled, *Segment, 0, EVisuProperty::RedCurve);
-			Wait();
-#endif
 			IsoSegmentFactory.DeleteEntity(Segment);
 		}
 	}

@@ -5,6 +5,7 @@
 #if WITH_EDITOR
 #include "Engine/World.h"
 #include "Editor.h"
+#include "WorldPartition/WorldPartitionLog.h"
 
 REGISTER_COOKPACKAGE_SPLITTER(FWorldCookPackageSplitter, UWorld);
 
@@ -72,6 +73,26 @@ bool FWorldCookPackageSplitter::RequiresGeneratorPackageDestructBeforeResplit()
 	return true;
 }
 
+bool FWorldCookPackageSplitter::RequiresEmptyPackageBeforePopulate(const UPackage* Package)
+{
+	TOptional<bool> Result;
+
+	ForEachCookPackageSubSplitters(
+		[Package, &Result](FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
+		{
+			TOptional<bool> SubResult = WorldCookPackageSplitter->RequiresEmptyPackageBeforePopulate(Package);
+			check(!SubResult.IsSet() || !Result.IsSet());
+			Result = SubResult;
+		});
+
+	if (Result.IsSet())
+	{
+		return *Result;
+	}
+
+	return ICookPackageSplitter::RequiresEmptyPackageBeforePopulate(Package);
+}
+
 ICookPackageSplitter::FGenerationManifest FWorldCookPackageSplitter::ReportGenerationManifest(
 	const UPackage* OwnerPackage, const UObject* OwnerObject)
 {
@@ -94,8 +115,10 @@ ICookPackageSplitter::FGenerationManifest FWorldCookPackageSplitter::ReportGener
 	check(CookPackageSubSplitters.Num());
 
 	ICookPackageSplitter::FGenerationManifest Manifest;
+	TOptional<bool> SkipSaveGeneratorPackage;
+
 	ForEachCookPackageSubSplitters(
-		[this, &Manifest, OwnerPackage, OwnerWorld](FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
+		[this, &Manifest, &SkipSaveGeneratorPackage, OwnerPackage, OwnerWorld](FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
 		{
 			const TArray<ICookPackageSplitter::FGeneratedPackage> GenerateList = WorldCookPackageSplitter->GetGenerateList(OwnerPackage);
 			
@@ -115,7 +138,25 @@ ICookPackageSplitter::FGenerationManifest FWorldCookPackageSplitter::ReportGener
 				check(!SplittersGenerateListMap.Contains(FullPackageName));
 				SplittersGenerateListMap.Add(FullPackageName, WorldCookPackageSplitter);
 			}
+
+			// Any sub-splitter can disable save of the map
+			TOptional<bool> SkipSave = WorldCookPackageSplitter->SkipSaveGeneratorPackage(OwnerPackage);
+			if (SkipSave.IsSet())
+			{
+				if (SkipSaveGeneratorPackage.IsSet() && SkipSave.GetValue() != SkipSaveGeneratorPackage.GetValue())
+				{
+					UE_LOGF(LogWorldPartition, Error, "[Cook][ReportGenerationManifest] At least 2 sub-splitters disagree on whether to skip the generator package save, which also means 2 sub-splitters are attempting to handle the same package. It will stay enabled as a consequence.");
+					SkipSaveGeneratorPackage = false; // Do not skip, as this will avoid missing packages and be easier to debug for unconcerned users.
+				}
+				else
+				{
+					SkipSaveGeneratorPackage = SkipSave.GetValue();
+				}
+			}
 		});
+
+	// If any sub-splitter requested that we skip the generator package save, and none requested that we keep it, disable the save. Otherwise the default is to save.
+	Manifest.bCookSaveGeneratorPackage = !SkipSaveGeneratorPackage.Get(false);
 
 	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FWorldCookPackageSplitter::OnWorldCleanup);
 

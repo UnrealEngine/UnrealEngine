@@ -145,6 +145,22 @@ void FMediaViewerCommands::RegisterCommands()
 	);
 
 	UI_COMMAND(
+		ToggleAutoFiltering,
+		"Toggle Auto Filtering",
+		"Toggles automatic filtering. When enabled, bilinear filtering is disabled once the zoom level reaches the configured threshold, allowing individual pixels to be seen clearly.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::I)
+	);
+
+	UI_COMMAND(
+		TogglePixelGrid,
+		"Display Pixel Grid",
+		"Toggles the pixel grid overlay. When enabled, a grid is drawn over the image at high zoom levels to make individual pixel boundaries clearly visible.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::G)
+	);
+
+	UI_COMMAND(
 		ToggleMipOverride,
 		"Toggle Mip Override",
 		"Toggles whether to override the mip level of the image.",
@@ -233,6 +249,14 @@ void FMediaViewerCommands::RegisterCommands()
 	);
 
 	UI_COMMAND(
+		Scale1000,
+		"1000%",
+		"Set Scale to 1000%.",
+		EUserInterfaceActionType::RadioButton,
+		FInputChord()
+	);
+
+	UI_COMMAND(
 		CopyTransform,
 		"Copy Transform",
 		"Copiess the image transform to the other viewer.",
@@ -264,6 +288,30 @@ void FMediaViewerCommands::RegisterCommands()
 		"Syncs the transforms of all images so that changes made to one are made to all of them.",
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord(EKeys::T)
+	);
+
+	UI_COMMAND(
+		MirrorHorizonal,
+		"Mirror Horizontally",
+		"Mirror the image on the horizontal axis.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::H)
+	);
+
+	UI_COMMAND(
+		MirrorVertical,
+		"Mirror Vertically",
+		"Mirror the image on the vertical axis.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::V)
+	);
+
+	UI_COMMAND(
+		MirrorDepth,
+		"Mirror Depth",
+		"Mirror the image on the depth axis.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::B)
 	);
 
 	UI_COMMAND(

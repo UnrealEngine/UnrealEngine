@@ -34,8 +34,8 @@ public class ExternalIpResolverTests
 	public async Task BasicAsync()
 	{
 		Assert.AreEqual(IPAddress.Parse("192.168.2.3"), await GetIpAsync("192.168.2.3"));
-		await Assert.ThrowsExceptionAsync<ExternalIpResolverException>(() => GetIpAsync("bad-ip"));
-		await Assert.ThrowsExceptionAsync<ExternalIpResolverException>(() => GetIpAsync("192.168.2.3", HttpStatusCode.NotFound));
+		await Assert.ThrowsExactlyAsync<ExternalIpResolverException>(() => GetIpAsync("bad-ip"));
+		await Assert.ThrowsExactlyAsync<ExternalIpResolverException>(() => GetIpAsync("192.168.2.3", HttpStatusCode.NotFound));
 	}
 
 	[TestMethod]

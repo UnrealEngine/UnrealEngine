@@ -37,12 +37,12 @@ namespace UE::IREE::Compiler
 		{
 			bool CompileAndSerializeShaderFromHLSLSource(const FString& HlslFilepath, EShaderPlatform ShaderPlatform, const ITargetPlatform* TargetPlatform, const FString& Outdir, bool bDumpHLSL, FIREECompilerRDGExecutableData& ExecutableData)
 			{
-				UE_LOG(LogIREEDriverRDG, Log, TEXT("Process %s"), *HlslFilepath);
+				UE_LOGF(LogIREEDriverRDG, Log, "Process %ls", *HlslFilepath);
 
 				FString HlslSource;
 				if (!FFileHelper::LoadFileToString(HlslSource, *HlslFilepath))
 				{
-					UE_LOG(LogIREEDriverRDG, Warning, TEXT("Could not load file to string: %s"), *HlslFilepath);
+					UE_LOGF(LogIREEDriverRDG, Warning, "Could not load file to string: %ls", *HlslFilepath);
 					return false;
 				}
 
@@ -62,7 +62,7 @@ namespace UE::IREE::Compiler
 				FIREEDriverRDGShaderParametersMetadata IREEShaderParametersMetadata;
 				if (!HAL::RDG::BuildIREEShaderParametersMetadata(MetadataFilepath, IREEShaderParametersMetadata))
 				{
-					UE_LOG(LogIREEDriverRDG, Warning, TEXT("Could not build shader parameter metadata!"));
+					UE_LOGF(LogIREEDriverRDG, Warning, "Could not build shader parameter metadata!");
 					return false;
 				}
 
@@ -87,7 +87,7 @@ namespace UE::IREE::Compiler
 
 				if (!KernelResource->CacheShaders(ShaderPlatform, TargetPlatform, true, true))
 				{
-					UE_LOG(LogIREEDriverRDG, Warning, TEXT("Failed to compile FNNERuntimeIREEResource [%s] for platform [%s]."), *KernelResource->GetFriendlyName(), *LegacyShaderPlatformToShaderFormat(ShaderPlatform).ToString());
+					UE_LOGF(LogIREEDriverRDG, Warning, "Failed to compile FNNERuntimeIREEResource [%ls] for platform [%ls].", *KernelResource->GetFriendlyName(), *LegacyShaderPlatformToShaderFormat(ShaderPlatform).ToString());
 					return false;
 				}
 
@@ -128,13 +128,13 @@ namespace UE::IREE::Compiler
 				TUniquePtr<FArchive> Reader = TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*InVmfbPath, 0));
 				if (!Reader)
 				{
-					UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG failed to open the vmfb data file '%s'"), *InVmfbPath);
+					UE_LOGF(LogIREEDriverRDG, Warning, "IREECompilerRDG failed to open the vmfb data file '%ls'", *InVmfbPath);
 					return {};
 				}
 				int64 DataSize = Reader->TotalSize();
 				if (DataSize < 1)
 				{
-					UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG vmfb data file '%s' is empty"), *InVmfbPath);
+					UE_LOGF(LogIREEDriverRDG, Warning, "IREECompilerRDG vmfb data file '%ls' is empty", *InVmfbPath);
 					return {};
 				}
 
@@ -147,13 +147,15 @@ namespace UE::IREE::Compiler
 			}
 		} // Private
 
-		FCompiler::FCompiler(const ITargetPlatform* InTargetPlatform, const FString& InImporterCommand, const FString& InImporterArguments, const FString& InCompilerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets) : TargetPlatform(InTargetPlatform), ImporterCommand(InImporterCommand), ImporterArguments(InImporterArguments), CompilerCommand(InCompilerCommand), BuildTargets(InBuildTargets)
+		FCompiler::FCompiler(const ITargetPlatform* InTargetPlatform, const FString& InImporterCommand, const FString& InImporterArguments, const FString& InCompilerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets, const FMD5Hash& InHash) : TargetPlatform(InTargetPlatform), ImporterCommand(InImporterCommand), ImporterArguments(InImporterArguments), CompilerCommand(InCompilerCommand), BuildTargets(InBuildTargets), Hash(InHash)
 		{
 			
 		}
 
 		TUniquePtr<FCompiler> FCompiler::Make(const ITargetPlatform* TargetPlatform)
 		{
+			SCOPED_NAMED_EVENT_TEXT("FCompiler::Make", FColor::Magenta);
+
 			using namespace Private;
 
 			const FString TargetPlatformName = TargetPlatform ? TargetPlatform->IniPlatformName() : UGameplayStatics::GetPlatformName();
@@ -173,6 +175,7 @@ namespace UE::IREE::Compiler
 			FString CompilerCommand;
 			FString SharedLibExt;
 			TArray<FBuildTarget> BuildTargets;
+			FMD5Hash Hash;
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 			for (FString BuildConfigFilePath : BuildConfigFilePaths)
 			{
@@ -188,7 +191,7 @@ namespace UE::IREE::Compiler
 						{
 							if (BuildConfig.BuildTargets.IsEmpty())
 							{
-								UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not find targets in %s"), *BuildConfigFilePath);
+								UE_LOGF(LogIREEDriverRDG, Warning, "IREECompilerRDG could not find targets in %ls", *BuildConfigFilePath);
 								continue;
 							}
 
@@ -207,12 +210,12 @@ namespace UE::IREE::Compiler
 								}
 								else
 								{
-									UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not replace environment variables in %s"), *BuildConfig.ImporterCommand[i]);
+									UE_LOGF(LogIREEDriverRDG, Warning, "IREECompilerRDG could not replace environment variables in %ls", *BuildConfig.ImporterCommand[i]);
 								}
 							}
 							if (TmpImporterCommand.IsEmpty())
 							{
-								UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not find the importer executable in %s"), *BuildConfigFilePath);
+								UE_LOGF(LogIREEDriverRDG, Warning, "IREECompilerRDG could not find the importer executable in %ls", *BuildConfigFilePath);
 								continue;
 							}
 
@@ -231,12 +234,12 @@ namespace UE::IREE::Compiler
 								}
 								else
 								{
-									UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not replace environment variables in %s"), *BuildConfig.CompilerCommand[i]);
+									UE_LOGF(LogIREEDriverRDG, Warning, "IREECompilerRDG could not replace environment variables in %ls", *BuildConfig.CompilerCommand[i]);
 								}
 							}
 							if (TmpCompilerCommand.IsEmpty())
 							{
-								UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not find the compiler executable in %s"), *BuildConfigFilePath);
+								UE_LOGF(LogIREEDriverRDG, Warning, "IREECompilerRDG could not find the compiler executable in %ls", *BuildConfigFilePath);
 								continue;
 							}
 
@@ -244,16 +247,27 @@ namespace UE::IREE::Compiler
 							ImporterArguments = BuildConfig.ImporterArguments;
 							CompilerCommand = TmpCompilerCommand;
 							BuildTargets = BuildConfig.BuildTargets;
+
+							FMD5 HashBuilder{};
+							bool bHashSuccess = true;
+							UE::IREEUtils::HashAppendString(HashBuilder, BuildConfigFileString);
+							bHashSuccess &= UE::IREEUtils::HashAppendFileStat(HashBuilder, ImporterCommand);
+							bHashSuccess &= UE::IREEUtils::HashAppendFileStat(HashBuilder, CompilerCommand);
+							Hash.Set(HashBuilder);
+							if (!bHashSuccess)
+							{
+								UE_LOGF(LogIREEDriverRDG, Warning, "UNNERuntimeIREERDG failed to create a valid compiler hash, while loading %ls", *BuildConfigFilePath);
+							}
 							break;
 						}
 						else
 						{
-							UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not parse build config file %s"), *BuildConfigFilePath);
+							UE_LOGF(LogIREEDriverRDG, Warning, "IREECompilerRDG could not parse build config file %ls", *BuildConfigFilePath);
 						}
 					}
 					else
 					{
-						UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not read build config file %s"), *BuildConfigFilePath);
+						UE_LOGF(LogIREEDriverRDG, Warning, "IREECompilerRDG could not read build config file %ls", *BuildConfigFilePath);
 					}
 				}
 			}
@@ -261,7 +275,7 @@ namespace UE::IREE::Compiler
 			{
 				return TUniquePtr<FCompiler>();
 			}
-			return TUniquePtr<FCompiler>(new FCompiler(TargetPlatform, ImporterCommand, ImporterArguments, CompilerCommand, SharedLibExt, BuildTargets));
+			return TUniquePtr<FCompiler>(new FCompiler(TargetPlatform, ImporterCommand, ImporterArguments, CompilerCommand, SharedLibExt, BuildTargets, Hash));
 		}
 
 		bool FCompiler::ImportOnnx(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, TArray64<uint8>& OutMlirData)
@@ -295,7 +309,7 @@ namespace UE::IREE::Compiler
 				const FBuildTarget *Target = BuildTargets.FindByPredicate([ShaderPlatformName] (const FBuildTarget &Element) { return Element.ShaderPlatform == ShaderPlatformName; });
 				if (!Target)
 				{
-					UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not find build target for shader platform %s"), *ShaderPlatformName);
+					UE_LOGF(LogIREEDriverRDG, Warning, "IREECompilerRDG could not find build target for shader platform %ls", *ShaderPlatformName);
 					// Don't fail, model data will not be available...
 					// bResult = false;
 					continue;
@@ -309,7 +323,7 @@ namespace UE::IREE::Compiler
 				FString CompilerArguments = Target->CompilerArguments;
 				if (!IREEUtils::ResolveEnvironmentVariables(CompilerArguments))
 				{
-					UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not replace environment variables in %s"), *Target->CompilerArguments);
+					UE_LOGF(LogIREEDriverRDG, Warning, "IREECompilerRDG could not replace environment variables in %ls", *Target->CompilerArguments);
 					bResult = false;
 					continue;
 				}
@@ -321,8 +335,8 @@ namespace UE::IREE::Compiler
 
 				if (!PlatformFile.FileExists(*VmfbFilePath))
 				{
-					UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG failed to compile the model \"%s\" using the command:"), *InputFilePath);
-					UE_LOG(LogIREEDriverRDG, Warning, TEXT("\"%s\" %s"), *CompilerCommand, *CompilerArguments);
+					UE_LOGF(LogIREEDriverRDG, Warning, "IREECompilerRDG failed to compile the model \"%ls\" using the command:", *InputFilePath);
+					UE_LOGF(LogIREEDriverRDG, Warning, "\"%ls\" %ls", *CompilerCommand, *CompilerArguments);
 					bResult = false;
 					continue;
 				}
@@ -339,7 +353,7 @@ namespace UE::IREE::Compiler
 				PlatformFile.FindFiles(HlslFilenames, *IntermediateDirPath, TEXT(".hlsl"));
 				if (HlslFilenames.IsEmpty())
 				{
-					UE_LOG(LogIREEDriverRDG, Warning, TEXT("No HLSL shader files generated!"));
+					UE_LOGF(LogIREEDriverRDG, Warning, "No HLSL shader files generated!");
 				}
 
 				const FStaticFeatureLevel FeatureLevel = GetMaxSupportedFeatureLevel(ShaderPlatform);
@@ -348,14 +362,14 @@ namespace UE::IREE::Compiler
 				if (FeatureLevelType != ERHIFeatureLevel::Type::SM6)
 				{
 					const FString FeatureLevelName = LexToString(FeatureLevelType);
-					UE_LOG(LogIREEDriverRDG, Warning, TEXT("Shader platform %s: Minimum RHI Feature level is SM6 (desired feature level %s)!"), *ShaderPlatformName, *FeatureLevelName);
+					UE_LOGF(LogIREEDriverRDG, Warning, "Shader platform %ls: Minimum RHI Feature level is SM6 (desired feature level %ls)!", *ShaderPlatformName, *FeatureLevelName);
 					
 					continue;
 				}
 
 				if (FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(ShaderPlatform) == ERHIFeatureSupport::Unsupported)
 				{
-					UE_LOG(LogIREEDriverRDG, Warning, TEXT("Shader platform %s does not support 16-bit types!"), *ShaderPlatformName);
+					UE_LOGF(LogIREEDriverRDG, Warning, "Shader platform %ls does not support 16-bit types!", *ShaderPlatformName);
 
 					continue;
 				}

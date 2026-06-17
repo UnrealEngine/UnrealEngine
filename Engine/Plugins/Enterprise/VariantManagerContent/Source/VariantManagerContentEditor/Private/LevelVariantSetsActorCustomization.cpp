@@ -98,7 +98,7 @@ FReply FLevelVariantSetsActorCustomization::OnCreateLevelVarSetsButtonClicked()
 	UObject* NewAsset = ContentEditorModule.CreateLevelVariantSetsAssetWithDialog();
 	if (!NewAsset)
 	{
-		UE_LOG(LogVariantManagerContentEditor, Error, TEXT("Did not find an asset factory for a ULevelVariantSets"));
+		UE_LOGF(LogVariantManagerContentEditor, Error, "Did not find an asset factory for a ULevelVariantSets");
 		return FReply::Unhandled();
 	}
 

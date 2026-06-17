@@ -176,7 +176,7 @@ protected:
 
 protected:
 	/** Object to record from */
-	TLazyObjectPtr<UObject> ObjectToRecord;
+	TWeakObjectPtr<UObject> ObjectToRecord;
 
 	/** Owning Object GUID in the Level Sequence */
 	FGuid ObjectGuid;

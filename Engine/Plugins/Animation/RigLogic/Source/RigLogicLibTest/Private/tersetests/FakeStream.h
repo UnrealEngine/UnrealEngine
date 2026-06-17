@@ -8,9 +8,9 @@
 #endif
 #include <algorithm>
 #include <cassert>
-#include <cstring>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 #ifdef _MSC_VER
     #pragma warning(pop)
@@ -20,7 +20,8 @@ namespace tersetests {
 
 struct FakeStream {
 
-    FakeStream() : position{} {
+    FakeStream() :
+        position{} {
     }
 
     void open() {
@@ -36,14 +37,14 @@ struct FakeStream {
     }
 
     void seek(std::uint64_t position_) {
-        #if !defined(__clang__) && defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wuseless-cast"
-        #endif
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wuseless-cast"
+#endif
         position = static_cast<std::size_t>(position_);
-        #if !defined(__clang__) && defined(__GNUC__)
-            #pragma GCC diagnostic pop
-        #endif
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic pop
+#endif
     }
 
     std::size_t read(char* buffer, std::size_t size) {

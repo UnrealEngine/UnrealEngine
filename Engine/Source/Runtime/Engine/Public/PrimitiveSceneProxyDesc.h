@@ -26,7 +26,7 @@ struct FPrimitiveSceneProxyDesc
 	mutable TArray<uint32> ActorOwners;
 	const FCustomPrimitiveData* CustomPrimitiveData = nullptr;
 	FSceneInterface* Scene = nullptr;
-	IPrimitiveComponent* PrimitiveComponentInterface = nullptr;
+	const IPrimitiveComponent* PrimitiveComponentInterface = nullptr;
 
 	const UObject* AdditionalStatObjectPtr = nullptr;
 
@@ -43,6 +43,7 @@ struct FPrimitiveSceneProxyDesc
 	uint32 bVisibleInReflectionCaptures : 1;
 	uint32 bVisibleInRealTimeSkyCaptures : 1;
 	uint32 bVisibleInRayTracing : 1;
+	uint32 bVisibleInReflections : 1;
 	uint32 bRenderInDepthPass : 1;
 	uint32 bRenderInMainPass : 1;
 	uint32 bTreatAsBackgroundForOcclusion : 1;
@@ -95,7 +96,7 @@ struct FPrimitiveSceneProxyDesc
 	uint32 bHasValidSettingsForStaticLighting : 1;
 	uint32 bIsPrecomputedLightingValid : 1;
 	uint32 bShadowIndirectOnly: 1;
-	uint32 bShouldRenderProxyFallbackToDefaultMaterial:1;	
+	uint32 bUsePSOPrecacheFallbackMaterial:1;	
 #if WITH_EDITOR
 	uint32 bIsOwnedByFoliage:1;
 #endif
@@ -130,6 +131,10 @@ struct FPrimitiveSceneProxyDesc
 	int32 RayTracingGroupId = FPrimitiveSceneProxy::InvalidRayTracingGroupId;
 
 	ERHIFeatureLevel::Type FeatureLevel;
+
+#if UE_WITH_PSO_PRECACHING
+	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDsToBoostOnDraw;
+#endif // UE_WITH_PSO_PRECACHING
 
 #if MESH_DRAW_COMMAND_STATS
 	FName MeshDrawCommandStatsCategory;
@@ -204,9 +209,9 @@ struct FPrimitiveSceneProxyDesc
 		return bIsOwnerEditorOnly;
 	}
 
-	bool ShouldRenderProxyFallbackToDefaultMaterial() const
+	bool UsePSOPrecacheFallbackMaterial() const
 	{
-		return bShouldRenderProxyFallbackToDefaultMaterial;
+		return bUsePSOPrecacheFallbackMaterial;
 	}
 
 	bool SupportsWorldPositionOffsetVelocity() const
@@ -260,7 +265,7 @@ struct FPrimitiveSceneProxyDesc
 		return StatId;
 	}
 
-	IPrimitiveComponent* GetPrimitiveComponentInterface() const
+	const IPrimitiveComponent* GetPrimitiveComponentInterface() const
 	{
 		return PrimitiveComponentInterface;
 	}
@@ -323,6 +328,8 @@ struct FPrimitiveSceneProxyDesc
 
 	ENGINE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const;
 
+	ENGINE_API void SetPSOPrecacheComponentData(const FPSOPrecacheComponentData& PrecacheComponentData);
+
 	UE_DEPRECATED(5.6, "Use FPrimitiveSceneProxyDesc::IsFirstPersonRelevant() instead.")
 	bool IsStaticMeshFirstPersonRelevant() const
 	{
@@ -333,5 +340,11 @@ struct FPrimitiveSceneProxyDesc
 	ULevel* GetComponentLevel() const
 	{
 		return GetLevel();
+	}
+	
+	UE_DEPRECATED(5.8, "Use FPrimitiveSceneProxyDesc::UsePSOPrecacheFallbackMaterial() instead.")
+	bool ShouldRenderProxyFallbackToDefaultMaterial() const
+	{
+		return UsePSOPrecacheFallbackMaterial();
 	}
 };

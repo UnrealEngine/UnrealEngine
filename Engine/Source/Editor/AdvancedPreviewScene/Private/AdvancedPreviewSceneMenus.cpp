@@ -35,15 +35,6 @@ void ExtendAdvancedPreviewSceneSettings(FName InAssetViewerProfileSubmenuName, c
 		);
 	}
 	
-	if (InSettingsOptions.bShowToggleGrid)
-	{
-		Section.AddMenuEntry(
-        	FAdvancedPreviewSceneCommands::Get().ToggleGrid,
-        	LOCTEXT("ToggleGridLabel", "Grid"),
-        	LOCTEXT("ToggleGridTooltip", "Set the visibility of the preview scene's grid.")
-        );	
-	}
-	
 	if (InSettingsOptions.bShowToggleFloor)
 	{
 		Section.AddMenuEntry(

@@ -95,5 +95,5 @@ int64 FSignedArchiveWriter::TotalSize()
 
 void FSignedArchiveWriter::Seek(int64 InPos)
 {
-	UE_LOG(LogPakFile, Fatal, TEXT("Seek is not supported in FSignedArchiveWriter."));
+	UE_LOGF(LogPakFile, Fatal, "Seek is not supported in FSignedArchiveWriter.");
 }

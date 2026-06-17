@@ -31,7 +31,7 @@ namespace Audio
 	{	
 		if (InSample > Threshold || InSample < -Threshold)
 		{
-			UE_LOG(LogSignalProcessing, Log, TEXT("SampleValue Was %.2f"), InSample);
+			UE_LOGF(LogSignalProcessing, Log, "SampleValue Was %.2f", InSample);
 		}
 	}
 
@@ -286,6 +286,44 @@ namespace Audio
 		}
 	}
 
+	inline bool IsAudioBufferSilent(const float* AudioBuffer, const int32 NumSamples)
+	{
+		bool bIsSilent = true;
+
+		int32 Index = 0;
+
+#if PLATFORM_ENABLE_VECTORINTRINSICS
+		const int32 SimdNum = NumSamples & 0xFFFFFFF0;
+		for (; Index < SimdNum; Index += 16)
+		{
+			const VectorRegister4x4Float Samples = VectorLoad16(&AudioBuffer[Index]);
+
+			if (VectorAnyGreaterThan(VectorAbs(Samples.val[0]), GlobalVectorConstants::SmallNumber) ||
+				VectorAnyGreaterThan(VectorAbs(Samples.val[1]), GlobalVectorConstants::SmallNumber) ||
+				VectorAnyGreaterThan(VectorAbs(Samples.val[2]), GlobalVectorConstants::SmallNumber) ||
+				VectorAnyGreaterThan(VectorAbs(Samples.val[3]), GlobalVectorConstants::SmallNumber))
+			{
+				bIsSilent = false;
+				Index = INT_MAX;
+				break;
+			}
+		}
+#endif
+
+		// Finish to the end of the buffer or check each sample if vector intrinsics are disabled
+		for (; Index < NumSamples; ++Index)
+		{
+			// As soon as we hit a non-silent sample, we're not silent
+			if (FMath::Abs(AudioBuffer[Index]) > UE_SMALL_NUMBER)
+			{
+				bIsSilent = false;
+				break;
+			}
+		}
+
+		return bIsSilent;
+	}
+
 	// Using midi tuning standard, compute frequency in hz from midi value
 	inline float GetFrequencyFromMidi(const float InMidiNote)
 	{
@@ -346,6 +384,16 @@ namespace Audio
 	inline float GetMidiFromFrequency(const float InFrequency)
 	{
 		return 69.0f + 12.0f * FMath::LogX(2.0f, InFrequency / 440.0f);
+	}
+
+	// Using passed in tuning frequency (standard is 440), compute midi from frequency in hz
+	inline float GetMidiFromFrequency(const float InFrequency, const float TuningFrequency)
+	{
+		if (TuningFrequency <= 0.f)
+		{
+			return 0.f;
+		}
+		return 69.0f + 12.0f * FMath::LogX(2.0f, InFrequency / TuningFrequency);
 	}
 
 	// Return a pitch scale factor based on the difference between a base midi note and a target midi note. Useful for samplers.
@@ -630,9 +678,7 @@ namespace Audio
 		{
 		}
 
-		~FLinearEase()
-		{
-		}
+		~FLinearEase() = default;
 
 		bool IsDone() const
 		{

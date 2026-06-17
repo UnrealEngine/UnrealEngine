@@ -42,7 +42,7 @@ void FPixWinPluginEditorExtension::Initialize(FPixWinPluginModule* ThePlugin)
 {
 	if (GUsingNullRHI)
 	{
-		UE_LOG(PixWinPlugin, Display, TEXT("PixWin Plugin will not be loaded because a Null RHI (Cook Server, perhaps) is being used."));
+		UE_LOGF(PixWinPlugin, Display, "PixWin Plugin will not be loaded because a Null RHI (Cook Server, perhaps) is being used.");
 		return;
 	}
 
@@ -60,7 +60,7 @@ void FPixWinPluginEditorExtension::Initialize(FPixWinPluginModule* ThePlugin)
 		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar");
 	
 		FToolMenuSection& RightSection = Menu->FindOrAddSection("Right");
-		FToolMenuEntry& Entry = RightSection.AddMenuEntry(FPixWinPluginCommands::Get().CaptureFrame);
+		FToolMenuEntry& Entry = RightSection.AddMenuEntry("PixWinCaptureFrame", FPixWinPluginCommands::Get().CaptureFrame);
 		Entry.ToolBarData.LabelOverride = FText::GetEmpty();
 		Entry.InsertPosition.Position = EToolMenuInsertType::First;
 	}

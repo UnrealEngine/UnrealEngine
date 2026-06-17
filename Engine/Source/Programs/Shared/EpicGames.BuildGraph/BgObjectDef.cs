@@ -73,12 +73,12 @@ namespace EpicGames.BuildGraph
 		/// </summary>
 		/// <typeparam name="T">Type of the object</typeparam>
 		/// <returns></returns>
-		public BgObjectDef<T> WithType<T>() => new BgObjectDef<T>(Properties);
+		public BgObjectDef<T> WithType<T>() => new(Properties);
 
 		/// <summary>
 		/// Cache of serializer instances
 		/// </summary>
-		static readonly ConcurrentDictionary<Type, BgObjectSerializer> s_typeToSerializer = new ConcurrentDictionary<Type, BgObjectSerializer>();
+		static readonly ConcurrentDictionary<Type, BgObjectSerializer> s_typeToSerializer = new();
 
 		/// <summary>
 		/// Deserialize an object of the given type, using the default serializer
@@ -237,7 +237,7 @@ namespace EpicGames.BuildGraph
 		/// <returns></returns>
 		static IReadOnlyDictionary<string, PropertySetter> GetPropertyMap()
 		{
-			Dictionary<string, PropertySetter> nameToProperty = new Dictionary<string, PropertySetter>(StringComparer.Ordinal);
+			Dictionary<string, PropertySetter> nameToProperty = new(StringComparer.Ordinal);
 
 			PropertyInfo[] properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
 			foreach (PropertyInfo property in properties)
@@ -352,7 +352,7 @@ namespace EpicGames.BuildGraph
 		/// <inheritdoc/>
 		public override T Deserialize(BgObjectDef<T> obj)
 		{
-			T result = new T();
+			T result = new();
 			obj.CopyTo(result);
 			return result;
 		}

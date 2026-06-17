@@ -251,7 +251,7 @@ FString FStartPhysicsTickFunction::DiagnosticMessage()
 
 FName FStartPhysicsTickFunction::DiagnosticContext(bool bDetailed)
 {
-	return FName(TEXT("StartPhysicsTick"));
+	return FName("StartPhysicsTick");
 }
 
 void FEndPhysicsTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
@@ -295,7 +295,7 @@ FString FEndPhysicsTickFunction::DiagnosticMessage()
 
 FName FEndPhysicsTickFunction::DiagnosticContext(bool bDetailed)
 {
-	return FName(TEXT("EndPhysicsTick"));
+	return FName("EndPhysicsTick");
 }
 
 //////// GAME-LEVEL RIGID BODY PHYSICS STUFF ///////
@@ -322,7 +322,7 @@ bool InitGamePhys()
 
 	// We need to defer initializing the module as it will attempt to read from the settings provider. If the settings
 	// provider is backed by a UObject in any way access to it will fail because we're too early in the init process.
-	GPostInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda([]()
+	GPostInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
 	{
 		PostEngineInitialize();
 	});
@@ -339,7 +339,7 @@ bool InitGamePhys()
 	
 
 	// Message to the log that physics is initialised and which interface we are using.
-	UE_LOG(LogInit, Log, TEXT("Physics initialised using underlying interface: %s"), *FPhysicsInterface::GetInterfaceDescription());
+	UE_LOGF(LogInit, Log, "Physics initialised using underlying interface: %ls", *FPhysicsInterface::GetInterfaceDescription());
 
 	return true;
 }
@@ -348,7 +348,7 @@ void TermGamePhys()
 {
 	if (GPostInitHandle.IsValid())
 	{
-		FCoreDelegates::OnPostEngineInit.Remove(GPostInitHandle);
+		FCoreDelegates::GetOnPostEngineInit().Remove(GPostInitHandle);
 		GPostInitHandle.Reset();
 	}
 

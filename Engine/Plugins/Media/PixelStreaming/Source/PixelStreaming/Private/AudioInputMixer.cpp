@@ -168,7 +168,7 @@ namespace UE::PixelStreaming
 		if(SampleRate != InSampleRate)
 		{
 			float SampleRateConversionRatio = static_cast<float>(SampleRate) / static_cast<float>(InSampleRate);
-			UE_LOG(LogPixelStreaming, VeryVerbose, TEXT("(FAudioInput) Sample rate conversion ratio is : %f."), SampleRateConversionRatio);
+			UE_LOGF(LogPixelStreaming, VeryVerbose, "(FAudioInput) Sample rate conversion ratio is : %f.", SampleRateConversionRatio);
 			Resampler.Init(Audio::EResamplingMethod::Linear, SampleRateConversionRatio, InNumChannels);
 
 			int32 NumOriginalSamples = NumSamples / InNumChannels;
@@ -181,7 +181,7 @@ namespace UE::PixelStreaming
 			verifyf(OutputSamples <= NumConvertedSamples, TEXT("OutputSamples > NumConvertedSamples"));
 			if (ErrorCode != 0)
 			{
-				UE_LOG(LogPixelStreaming, Warning, TEXT("(FAudioInput) Problem occured resampling audio data. Code: %d"), ErrorCode);
+				UE_LOGF(LogPixelStreaming, Warning, "(FAudioInput) Problem occured resampling audio data. Code: %d", ErrorCode);
 				return;
 			}
 		}

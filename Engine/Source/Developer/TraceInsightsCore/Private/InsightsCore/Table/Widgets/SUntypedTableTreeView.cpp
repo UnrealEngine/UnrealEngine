@@ -86,13 +86,10 @@ void SUntypedTableTreeView::RebuildTree(bool bResync)
 		if (TotalRowCount != TableRowNodes.Num())
 		{
 			TableRowNodes.Empty(TotalRowCount);
-			FName BaseNodeName(TEXT("row"));
 			for (int32 RowIndex = 0; RowIndex < TotalRowCount; ++RowIndex)
 			{
 				TableReader->SetRowIndex(RowIndex);
-				FName NodeName(BaseNodeName, RowIndex + 1);
-				FTableTreeNodePtr NodePtr = MakeShared<FTableTreeNode>(NodeName, Table, RowIndex);
-				NodePtr->SetDefaultSortOrder(RowIndex + 1);
+				FTableTreeNodePtr NodePtr = MakeShared<FTableTreeNode>(Table, RowIndex);
 				TableRowNodes.Add(NodePtr);
 			}
 			ensure(TableRowNodes.Num() == TotalRowCount);
@@ -133,7 +130,7 @@ void SUntypedTableTreeView::RebuildTree(bool bResync)
 	if (TotalTime > 0.01)
 	{
 		const double SyncTime = SyncStopwatch.GetAccumulatedTime();
-		UE_LOG(LogInsights, Log, TEXT("[Table] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d rows (%d added)"),
+		UE_LOGF(LogInsights, Log, "[Table] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d rows (%d added)",
 			TotalTime, SyncTime, TotalTime - SyncTime, TableRowNodes.Num(), TableRowNodes.Num() - PreviousNodeCount);
 	}
 }

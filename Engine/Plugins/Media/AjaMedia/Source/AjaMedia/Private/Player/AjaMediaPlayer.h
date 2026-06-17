@@ -74,6 +74,10 @@ public:
 
 	bool SetRate(float Rate) override;
 
+#if WITH_EDITOR
+	virtual bool ShouldAutoRecordSourceOpenedEvent() const override;
+#endif
+
 	//~ ITimedDataInput interface
 #if WITH_EDITOR
 	virtual const FSlateBrush* GetDisplayIcon() const override;
@@ -117,12 +121,26 @@ protected:
 	}
 
 	virtual TSharedPtr<FMediaIOCoreTextureSampleBase> AcquireTextureSample_AnyThread() const override;
+	
+#if WITH_EDITOR
+	virtual FString GetAnalyticsEventPrefix() const override;
+	virtual void GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const override;
+#endif
 	//~ End FMediaIOCorePlayerBase interface
 
 private:
 	bool Open_Internal(const FString& Url, const IMediaOptions* Options, AJA::AJAInputOutputChannelOptions AjaOptions);
 	void OpenFromFormatChange(AJA::AJADeviceOptions DeviceOptions, AJA::AJAInputOutputChannelOptions AjaOptions);
 	void OnAutoDetected(TArray<FAjaDeviceProvider::FMediaIOConfigurationWithTimecodeFormat> Configurations, FString Url, const IMediaOptions* Options, bool bAutoDetectVideoFormat, bool bAutoDetectTimecodeFormat);
+
+#if WITH_EDITOR
+	/**
+	 * Surface the auto-detected configuration on the source asset so the Media Profile editor can
+	 * display the actual signal format instead of the stored default. Safe to call from any thread;
+	 * the UObject mutation is dispatched onto the game thread.
+	 */
+	void PublishAutoDetectedFormatToSource(const FMediaIOConfiguration& InDetectedConfiguration);
+#endif
 
 private:
 
@@ -182,7 +200,7 @@ private:
 	AJA::AJAInputChannel* InputChannel = nullptr;
 
 	/** Used to flag which sample types we advertise as supported for timed data monitoring */
-	EMediaIOSampleType SupportedSampleTypes;
+	EMediaIOSampleType SupportedSampleTypes = EMediaIOSampleType::None;
 
 	/** Previous frame timecode for stats purpose */
 	AJA::FTimecode AjaThreadPreviousFrameTimecode;
@@ -190,7 +208,11 @@ private:
 	/** Flag to indicate that pause is being requested */
 	std::atomic<bool> bPauseRequested = false;
 
+	/** AJA media source color format. */
 	EAjaMediaSourceColorFormat AjaColorFormat = EAjaMediaSourceColorFormat::YUV2_8bit;
+
+	/** Container for local media source color setting overrides. */
+	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> AjaColorSettings;
 
 	/** Device provider used to autodetect input format. */
 	TPimplPtr<class FAjaDeviceProvider> DeviceProvider;

@@ -65,6 +65,28 @@ protected:
 
 public:
 
+	/**
+	 * @return True if the record set has an error set.
+	 */
+	virtual bool HasError() const
+	{
+		return false;
+	}
+	/**
+	 * @return The raw error code that was set, if any (@see HasError).
+	 */
+	virtual int32 GetErrorCode() const
+	{
+		return 0;
+	}
+	/**
+	 * @return The error message that was set, if any (@see HasError).
+	 */
+	virtual FString GetErrorMessage() const
+	{
+		return FString();
+	}
+
 	/** 
 	 *   Returns a count of the number of records in the record set
 	 */
@@ -235,5 +257,22 @@ public:
 	{
 		RecordSet = nullptr;
 		return false;
+	}
+
+	/**
+	 * Executes the passed in command on the database. The caller is responsible for deleting
+	 * the created RecordSet.
+	 *
+	 * @param CommandString		Command to execute
+	 * @param RecordSet			Reference to recordset pointer that is going to hold result
+	 *
+	 * @return true if execution was successful, false otherwise
+	 */
+	inline bool Execute(const TCHAR* CommandString, TUniquePtr< FDataBaseRecordSet >& RecordSet)
+	{
+		FDataBaseRecordSet* RecordSetRaw = nullptr;
+		bool bRet = Execute(CommandString, RecordSetRaw);
+		RecordSet.Reset(RecordSetRaw);
+		return bRet;
 	}
 };

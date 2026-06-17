@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassEntityHandle.h"
+#include "Mass/EntityHandle.h"
 #include "MassProcessingTypes.h"
 #include "MassEntityTypes.h"
 #include "MassArchetypeTypes.h"
@@ -33,10 +33,10 @@ namespace UE::Mass
 		struct FCreationNotificationHandle;
 		struct FObserverLock;
 		struct FCreationContext;
-	}
-}
+	} // namespace ObserverManager
+} // namespace UE::Mass
 
-/** 
+/**
  * A wrapper type for a TMap to support having array-of-maps UPROPERTY members in FMassObserverManager
  */
 USTRUCT()
@@ -77,38 +77,31 @@ struct FMassObserverManager
 
 	FMassEntityManager& GetEntityManager();
 
-	const FMassFragmentBitSet* GetObservedFragmentBitSets() const { return ObservedFragments; }
-	const FMassFragmentBitSet& GetObservedFragmentsBitSet(const EMassObservedOperation Operation) const 
-	{ 
-		return ObservedFragments[(uint8)Operation]; 
+	bool HasObserversForBitSet(const FMassElementBitSet& InQueriedBitSet, const EMassObservedOperation Operation) const
+	{
+		return (InQueriedBitSet.IsEmpty() == false) && ObservedElements[static_cast<uint8>(Operation)].HasAny(InQueriedBitSet);
 	}
 
-	const FMassTagBitSet* GetObservedTagBitSets() const { return ObservedTags; }
-	const FMassTagBitSet& GetObservedTagsBitSet(const EMassObservedOperation Operation) const 
-	{ 
-		return ObservedTags[(uint8)Operation]; 
-	}
-	
-	bool HasObserversForBitSet(const FMassFragmentBitSet& InQueriedBitSet, const EMassObservedOperation Operation) const
+	bool HasObserversForComposition(const FMassElementBitSet& InQueriedBitSet, const EMassObservedOperation Operation) const
 	{
-		return ObservedFragments[(uint8)Operation].HasAny(InQueriedBitSet);
-	}
-
-	bool HasObserversForBitSet(const FMassTagBitSet& InQueriedBitSet, const EMassObservedOperation Operation) const
-	{
-		return ObservedTags[(uint8)Operation].HasAny(InQueriedBitSet);
+		return HasObserversForBitSet(InQueriedBitSet, Operation);
 	}
 
 	bool HasObserversForComposition(const FMassArchetypeCompositionDescriptor& Composition, const EMassObservedOperation Operation) const
 	{
-		return HasObserversForBitSet(Composition.GetFragments(), Operation) || HasObserversForBitSet(Composition.GetTags(), Operation);
+		return HasObserversForBitSet(Composition.GetElementsBitSet(), Operation);
 	}
 
 	/** @return whether there are observers watching affected elements */
 	MASSENTITY_API bool OnPostEntitiesCreated(const FMassArchetypeEntityCollection& EntityCollection);
 
 	/** @return whether there are observers watching affected elements */
-	MASSENTITY_API bool OnPostEntityCreated(const FMassEntityHandle Entity, const FMassArchetypeCompositionDescriptor& Composition);
+	MASSENTITY_API bool OnPostEntityCreated(const FMassEntityHandle Entity, const FMassElementBitSet& ElementsBitSet);
+
+	bool OnPostEntityCreated(const FMassEntityHandle Entity, const FMassArchetypeCompositionDescriptor& Composition)
+	{
+		return OnPostEntityCreated(Entity, Composition.GetElementsBitSet());
+	}
 
 	/** @return whether there are observers watching affected elements */
 	MASSENTITY_API bool OnPreEntitiesDestroyed(const FMassArchetypeEntityCollection& EntityCollection);
@@ -117,22 +110,40 @@ struct FMassObserverManager
 	MASSENTITY_API bool OnPreEntitiesDestroyed(UE::Mass::FProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection);
 
 	/** @return whether there are observers watching affected elements */
-	MASSENTITY_API bool OnPreEntityDestroyed(const FMassArchetypeCompositionDescriptor& ArchetypeComposition, const FMassEntityHandle Entity);
+	MASSENTITY_API bool OnPreEntityDestroyed(const FMassEntityHandle Entity, const FMassElementBitSet& ElementsBitSet);
+
+	bool OnPreEntityDestroyed(const FMassArchetypeCompositionDescriptor& ArchetypeComposition, const FMassEntityHandle Entity)
+	{
+		return OnPreEntityDestroyed(Entity, ArchetypeComposition.GetElementsBitSet());
+	}
+
+	/** @return whether there are observers watching affected elements */
+	bool OnPostCompositionAdded(const FMassEntityHandle Entity, const FMassElementBitSet& CompositionBitSet)
+	{
+		return OnCompositionChanged(Entity, CompositionBitSet, EMassObservedOperation::AddElement);
+	}
+
+	/** @return whether there are observers watching affected elements */
+	bool OnPreCompositionRemoved(const FMassEntityHandle Entity, const FMassElementBitSet& CompositionBitSet)
+	{
+		return OnCompositionChanged(Entity, CompositionBitSet, EMassObservedOperation::RemoveElement);
+	}
 
 	/** @return whether there are observers watching affected elements */
 	bool OnPostCompositionAdded(const FMassEntityHandle Entity, const FMassArchetypeCompositionDescriptor& Composition)
 	{
-		return OnCompositionChanged(Entity, Composition, EMassObservedOperation::AddElement);
+		return OnPostCompositionAdded(Entity, Composition.GetElementsBitSet());
 	}
+
 	/** @return whether there are observers watching affected elements */
 	bool OnPreCompositionRemoved(const FMassEntityHandle Entity, const FMassArchetypeCompositionDescriptor& Composition)
 	{
-		return OnCompositionChanged(Entity, Composition, EMassObservedOperation::RemoveElement);
+		return OnPreCompositionRemoved(Entity, Composition.GetElementsBitSet()); 
 	}
 
 protected:
 	/**
-	 * helper struct for holding either a single enity handle or an archetype collection reference.
+	 * helper struct for holding either a single entity handle or an archetype collection reference.
 	 * The type is highly transient, do not store instances of it. Its only function is to 
 	 * allow us to have a single OnCompositionChange implementation rather than having two separate
 	 * implementations, one for entity handle, the other for archetype collection.
@@ -156,7 +167,7 @@ protected:
 		FMassEntityHandle EntityHandle;
 		const FMassArchetypeEntityCollection& EntityCollection;
 	};
-	MASSENTITY_API bool OnCompositionChanged(FCollectionRefOrHandle&& EntityCollection, const FMassArchetypeCompositionDescriptor& Composition
+	MASSENTITY_API bool OnCompositionChanged(FCollectionRefOrHandle&& EntityCollection, const FMassElementBitSet& Composition
 		, const EMassObservedOperation Operation, UE::Mass::FProcessingContext* ProcessingContext = nullptr);
 
 public:
@@ -164,33 +175,34 @@ public:
 		, const EMassObservedOperation Operation, UE::Mass::FProcessingContext* ProcessingContext = nullptr)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_OnCompositionChanged_Collection);
-		return OnCompositionChanged(FCollectionRefOrHandle(EntityCollection), Composition, Operation, ProcessingContext);
+		return OnCompositionChanged(FCollectionRefOrHandle(EntityCollection), Composition.GetElementsBitSet(), Operation, ProcessingContext);
 	}
 
 	bool OnCompositionChanged(FMassEntityHandle EntityHandle, const FMassArchetypeCompositionDescriptor& Composition
 		, const EMassObservedOperation Operation, UE::Mass::FProcessingContext* ProcessingContext = nullptr)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_OnCompositionChanged_Entity);
-		return OnCompositionChanged(FCollectionRefOrHandle(EntityHandle), Composition, Operation, ProcessingContext);
+		return OnCompositionChanged(FCollectionRefOrHandle(EntityHandle), Composition.GetElementsBitSet(), Operation, ProcessingContext);
 	}
 
 	template<typename T, typename U = std::decay_t<T>> requires (std::is_same_v<U, FMassFragmentBitSet> || std::is_same_v<U, FMassTagBitSet>)
 	bool OnCompositionChanged(const FMassArchetypeEntityCollection& EntityCollection, T&& BitSet
 		, const EMassObservedOperation Operation, UE::Mass::FProcessingContext* ProcessingContext = nullptr)
 	{
-		return OnCompositionChanged(EntityCollection, FMassArchetypeCompositionDescriptor(MoveTemp(BitSet)), Operation, ProcessingContext);
+		return OnCompositionChanged(EntityCollection, FMassElementBitSet(MoveTemp(BitSet)), Operation, ProcessingContext);
 	}
 
 	template<typename T, typename U = std::decay_t<T>> requires (std::is_same_v<U, FMassFragmentBitSet> || std::is_same_v<U, FMassTagBitSet>)
 	bool OnCompositionChanged(const FMassEntityHandle Entity, T&& BitSet
 		, const EMassObservedOperation Operation, UE::Mass::FProcessingContext* ProcessingContext = nullptr)
 	{
-		return OnCompositionChanged(Entity, FMassArchetypeCompositionDescriptor(MoveTemp(BitSet)), Operation, ProcessingContext);
+		return OnCompositionChanged(Entity, FMassElementBitSet(MoveTemp(BitSet)), Operation, ProcessingContext);
 	}
 
 	MASSENTITY_API void AddObserverInstance(TNotNull<const UScriptStruct*> ElementType, EMassObservedOperationFlags OperationFlags, TNotNull<UMassProcessor*> ObserverProcessor);
 	MASSENTITY_API void AddObserverInstance(const UScriptStruct& ElementType, EMassObservedOperation Operation, UMassProcessor& ObserverProcessor);
 	MASSENTITY_API void AddObserverInstance(TNotNull<UMassObserverProcessor*> ObserverProcessor);
+	MASSENTITY_API void RemoveObserverInstance(TNotNull<UMassObserverProcessor*> ObserverProcessor);
 	MASSENTITY_API void RemoveObserverInstance(TNotNull<const UScriptStruct*> ElementType, EMassObservedOperationFlags OperationFlags, TNotNull<UMassProcessor*> ObserverProcessor);
 	MASSENTITY_API void RemoveObserverInstance(const UScriptStruct& ElementType, EMassObservedOperation Operation, UMassProcessor& ObserverProcessor);
 
@@ -218,10 +230,12 @@ protected:
 
 	MASSENTITY_API void OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages);
 
-	//TSharedRef<FObserverLock> GetOrMakeObserverLock(TConstArrayView<FMassEntityHandle> ReservedEntities, FMassArchetypeEntityCollection&& EntityCollection);
 	MASSENTITY_API TSharedRef<FObserverLock> GetOrMakeObserverLock();
 	TSharedPtr<FObserverLock> GetObserverLock() const;
-	bool IsLocked() const { return ActiveObserverLock.IsValid(); }
+	bool IsLocked() const
+	{
+		return ActiveObserverLock.IsValid();
+	}
 	MASSENTITY_API TSharedRef<FCreationContext> GetOrMakeCreationContext();
 	MASSENTITY_API TSharedRef<FCreationContext> GetOrMakeCreationContext(TConstArrayView<FMassEntityHandle> ReservedEntities, FMassArchetypeEntityCollection&& EntityCollection);
 	TSharedPtr<FCreationContext> GetCreationContext() const;
@@ -244,20 +258,17 @@ protected:
 
 	/**
 	 * Never access directly, use GetOrMakeObserverLock or GetOrMakeCreationContext instead.
-	 * Note: current lock is single-threaded. There's a path towards making it multithreaded, we'll work on it once we have a use-case
+	 * The Mass Processing Phase synchronously creates a lock before dispatching parallel mass tasks
+	 * Lock should be thread-safe for creation, fetching, and adding items.
 	 */
 	TWeakPtr<FObserverLock> ActiveObserverLock;
 	int32 LocksCount = 0;
 	TWeakPtr<FCreationContext> ActiveCreationContext;
 
-	FMassFragmentBitSet ObservedFragments[(uint8)EMassObservedOperation::MAX];
-	FMassTagBitSet ObservedTags[(uint8)EMassObservedOperation::MAX];
+	FMassElementBitSet ObservedElements[static_cast<uint8>(EMassObservedOperation::MAX)];
 
 	UPROPERTY()
-	FMassObserversMap FragmentObservers[(uint8)EMassObservedOperation::MAX];
-
-	UPROPERTY()
-	FMassObserversMap TagObservers[(uint8)EMassObservedOperation::MAX];
+	FMassObserversMap ElementObservers[static_cast<uint8>(EMassObservedOperation::MAX)];
 
 	FDelegateHandle ModulesUnloadedHandle;
 
@@ -273,8 +284,6 @@ protected:
 #endif // WITH_MASSENTITY_DEBUG
 
 public:
-	UE_DEPRECATED(5.5, "This flavor of OnPostEntitiesCreated is deprecated. Please use the one taking a TConstArrayView<FMassArchetypeEntityCollection> parameter instead")
-	MASSENTITY_API bool OnPostEntitiesCreated(UE::Mass::FProcessingContext& InProcessingContext, const FMassArchetypeEntityCollection& EntityCollection);
 	UE_DEPRECATED(5.6, "*FragmentOrTag* functions have been deprecated. Use OnCompositionChanged instead.")
 	MASSENTITY_API void OnPostFragmentOrTagAdded(const UScriptStruct& FragmentOrTagType, const FMassArchetypeEntityCollection& EntityCollection);
 	UE_DEPRECATED(5.6, "*FragmentOrTag* functions have been deprecated. Use OnCompositionChanged instead.")

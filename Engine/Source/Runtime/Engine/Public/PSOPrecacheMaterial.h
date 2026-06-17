@@ -25,15 +25,7 @@ class IPSOCollector
 public:
 
 	IPSOCollector(int32 InPSOCollectorIndex) : PSOCollectorIndex(InPSOCollectorIndex) {}
-	virtual ~IPSOCollector() {}
-
-	UE_DEPRECATED(5.2, "Call CollectPSOInitializers with FPSOPrecacheVertexFactoryData instead.")
-	void CollectPSOInitializers(const FSceneTexturesConfig& SceneTexturesConfig, const FMaterial& Material, const FVertexFactoryType* VertexFactoryType, const FPSOPrecacheParams& PreCacheParams, TArray<FPSOPrecacheData>& PSOInitializers)
-	{
-		FPSOPrecacheVertexFactoryData VertexFactoryData;
-		VertexFactoryData.VertexFactoryType = VertexFactoryType;
-		return CollectPSOInitializers(SceneTexturesConfig, Material, VertexFactoryData, PreCacheParams, PSOInitializers);
-	}
+	virtual ~IPSOCollector() = default;
 
 	// Collect all PSO for given material, vertex factory & params
 	virtual void CollectPSOInitializers(const FSceneTexturesConfig& SceneTexturesConfig, const FMaterial& Material, const FPSOPrecacheVertexFactoryData& VertexFactoryData, const FPSOPrecacheParams& PreCacheParams, TArray<FPSOPrecacheData>& PSOInitializers) = 0;
@@ -148,9 +140,19 @@ extern ENGINE_API void ReleasePSOPrecacheData(const TArray<FMaterialPSOPrecacheR
 extern ENGINE_API void BoostPSOPriority(EPSOPrecachePriority NewPri, const TArray<FMaterialPSOPrecacheRequestID>& MaterialPSORequestIDs);
 
 /**
+ * Boost priority to highest when the PSOs are required for drawing. 
+ */
+extern ENGINE_API void BoostPSOPriorityOnDraw(const TArray<FMaterialPSOPrecacheRequestID>& MaterialPSORequestIDs);
+
+/**
  * Invalidate & clear all the current material PSO requests
  */
 extern ENGINE_API void ClearMaterialPSORequests();
+
+/**
+ * Check if all precached PSOs for active materials need to be kept in memory
+ */
+extern ENGINE_API bool KeepPrecachedPSOsInMemoryForActiveMaterials();
 
 /**
  * Get original FMaterialPSOPrecacheParams from precache request
@@ -161,4 +163,15 @@ extern ENGINE_API FMaterialPSOPrecacheParams GetMaterialPSOPrecacheParams(FMater
  * Get original FPSOPrecacheDataArray from precache request
  */
 extern ENGINE_API FPSOPrecacheDataArray GetMaterialPSOPrecacheData(FMaterialPSOPrecacheRequestID RequestID);
+
+/**
+ * Dump material PSO precache data to CSV file
+ */
+extern ENGINE_API void DumpPSOPrecacheMaterialStats();
+
+/**
+ * Get the total compile time for all material based PSOs for given pass and/or vertex factory name (if nullptr then collected for all passes and/or vertex factory types)
+ */
+extern ENGINE_API uint64 GetPSOPrecacheMaterialCompileTime(const TCHAR* InPassName, const TCHAR* InVertexFactoryName);
+
 

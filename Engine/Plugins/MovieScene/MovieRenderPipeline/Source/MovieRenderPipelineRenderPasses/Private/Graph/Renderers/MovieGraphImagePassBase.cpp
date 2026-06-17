@@ -5,6 +5,7 @@
 #include "Graph/MovieGraphDataTypes.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/Nodes/MovieGraphApplyViewportLookNode.h"
+#include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
 #include "SceneView.h"
 #include "MoviePipelineUtils.h"
 #include "LegacyScreenPercentageDriver.h"
@@ -32,6 +33,53 @@ void FMovieGraphImagePassBase::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> 
 {
 	// This is a pointer to the UMovieGraphPipeline's renderer which is valid throughout the entire render.
 	WeakGraphRenderer = InRenderer;
+
+	// Fetch the camera source from InLayer.RenderPassNode.
+	if (ensureMsgf(InLayer.RenderPassNode.IsValid(), TEXT("FMovieGraphImagePassBase::Setup called with an invalid RenderPassNode.")))
+	{
+		RenderCameraSource = InLayer.RenderPassNode.Get()->GetRenderCameraSource();
+	}
+}
+
+void FMovieGraphImagePassBase::Teardown()
+{
+	// Release our shared reference to the camera source. The source stays alive until every pass
+	// instance for this node has torn down and dropped its reference.
+	RenderCameraSource.Reset();
+}
+
+void FMovieGraphImagePassBase::UpdateRenderPassTelemetry(FMoviePipelineEndShotRenderTelemetryContext& InOutTelemetry) const
+{
+}
+
+void FMovieGraphImagePassBase::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	if (RenderCameraSource.IsValid())
+	{
+		RenderCameraSource->AddReferencedObjects(Collector);
+	}
+}
+
+UE::MovieGraph::DefaultRenderer::FCameraInfo FMovieGraphImagePassBase::GetRenderCameraInfo() const
+{
+	const TObjectPtr<UMovieGraphDefaultRenderer> GraphRenderer = GetRenderer().Get();
+	if (!GraphRenderer)
+	{
+		return UE::MovieGraph::DefaultRenderer::FCameraInfo();
+	}
+
+	return GraphRenderer->GetCameraInfo(GetRenderCameraIndex(), GetRenderCameraSource().Get());
+}
+
+float FMovieGraphImagePassBase::GetRenderCameraOverscan() const
+{
+	const TObjectPtr<UMovieGraphDefaultRenderer> GraphRenderer = GetRenderer().Get();
+	if (!GraphRenderer)
+	{
+		return 0.f;
+	}
+
+	return GraphRenderer->GetCameraOverscan(GetRenderCameraIndex(), GetRenderCameraSource().Get());
 }
 
 FSceneViewInitOptions FMovieGraphImagePassBase::CreateViewInitOptions(const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo, FSceneViewFamilyContext* InViewFamily, FSceneViewStateReference& InViewStateRef) const
@@ -64,8 +112,31 @@ FSceneViewInitOptions FMovieGraphImagePassBase::CreateViewInitOptions(const UE::
 	ViewInitOptions.SceneViewStateInterface = InViewStateInterface;
 	ViewInitOptions.FOV = InCameraInfo.ViewInfo.FOV;
 	ViewInitOptions.DesiredFOV = InCameraInfo.ViewInfo.FOV;
-	
+
+	// Propagate the overscan resolution fraction.
+	ViewInitOptions.OverscanResolutionFraction = InCameraInfo.ViewInfo.OverscanResolutionFraction;
+
 	return ViewInitOptions;
+}
+
+void FMovieGraphImagePassBase::ReapplyOverscanPreservingEngineScaling(
+	UE::MovieGraph::DefaultRenderer::FCameraInfo& InOutCameraInfo,
+	float InOverscanMagnitude,
+	const FIntPoint& InAccumulatorResolution,
+	const FIntPoint& InOutputResolution)
+{
+	// MRG is offline rendering, so we always quality-preserve via engine-side view-rect scaling — except when
+	// MRG has already enlarged the accumulator (legacy "render bigger, crop back" or a custom source), where
+	// scaling on top would over-render. UCameraComponent::bScaleResolutionWithOverscan is intentionally not
+	// honored: it's a real-time GPU-saving knob and shouldn't affect offline output quality.
+	const bool bAccumulatorIsEnlarged = InAccumulatorResolution.X > InOutputResolution.X
+	                                 || InAccumulatorResolution.Y > InOutputResolution.Y;
+	const float OverscanResolutionFraction = bAccumulatorIsEnlarged ? 1.0f : 1.0f + InOverscanMagnitude;
+
+	InOutCameraInfo.ViewInfo.ClearOverscan();
+	InOutCameraInfo.ViewInfo.ApplyOverscan(InOverscanMagnitude);
+
+	InOutCameraInfo.ViewInfo.OverscanResolutionFraction = OverscanResolutionFraction;
 }
 
 FSceneView* FMovieGraphImagePassBase::CreateSceneView(const FSceneViewInitOptions& InInitOptions, TSharedRef<FSceneViewFamilyContext> InViewFamily, const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo) const
@@ -284,7 +355,8 @@ void FMovieGraphImagePassBase::ApplyMovieGraphOverridesToSceneView(TSharedRef<FS
 	View->OverrideOutputFrameIndexValue = InInitData.TimeData.OutputFrameNumber;
 
 	// Each shot should initialize a scene history from scratch so there should be no need to do an extra camera cut flag.
-	View->bCameraCut = false; 
+	// However, layer warm-ups may need to perform a camera cut.
+	View->bCameraCut = InInitData.bIsCameraCut; 
 	View->AntiAliasingMethod = InInitData.AntiAliasingMethod;
 	View->bIsOfflineRender = true;
 
@@ -312,7 +384,7 @@ void FMovieGraphImagePassBase::ApplyMovieGraphOverridesToSceneView(TSharedRef<FS
 			const URendererSettings* RenderSettings = GetDefault<URendererSettings>();
 			if (RenderSettings->bDefaultFeatureAutoExposure != false)
 			{
-				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Camera Auto Exposure Method not supported by one or more render passes. Change the Auto Exposure Method to Manual!"));
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Camera Auto Exposure Method not supported by one or more render passes. Change the Auto Exposure Method to Manual!");
 				View->FinalPostProcessSettings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
 			}
 		}
@@ -322,12 +394,12 @@ void FMovieGraphImagePassBase::ApplyMovieGraphOverridesToSceneView(TSharedRef<FS
 		bool bMethodWasUnsupported = false;
 		if (View->AntiAliasingMethod == AAM_TemporalAA && !SupportsGen4TAA(View->GetShaderPlatform()))
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("TAA was requested but this hardware does not support it."));
+			UE_LOGF(LogMovieRenderPipeline, Error, "TAA was requested but this hardware does not support it.");
 			bMethodWasUnsupported = true;
 		}
 		else if (View->AntiAliasingMethod == AAM_TSR && !SupportsTSR(View->GetShaderPlatform()))
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("TSR was requested but this hardware does not support it."));
+			UE_LOGF(LogMovieRenderPipeline, Error, "TSR was requested but this hardware does not support it.");
 			bMethodWasUnsupported = true;
 		}
 
@@ -406,6 +478,12 @@ void FMovieGraphImagePassBase::CalculateProjectionMatrix(UE::MovieGraph::Default
 
 	// This function updates data in both the FMinimalViewInfo and the ProjectionData
 	FMinimalViewInfo::CalculateProjectionMatrixGivenViewRectangle(InOutCameraInfo.ViewInfo, AspectRatioAxisConstraint, ViewExtents, InOutProjectionData);
+
+	// Give the camera source a chance to apply final adjustments to the computed projection data.
+	if (const TSharedPtr<const FMovieGraphRenderCameraSource> CameraSource = GetRenderCameraSource())
+	{
+		CameraSource->SetupCameraViewProjectionData(GetRenderCameraIndex(), InOutProjectionData);
+	}
 }
 
 FVector4f FMovieGraphImagePassBase::CalculatePrinciplePointOffsetForTiling(const UE::MovieGraph::DefaultRenderer::FMovieGraphTilingParams& InTilingParams) const 
@@ -612,6 +690,19 @@ TFunction<void(TUniquePtr<FImagePixelData>&&)> FMovieGraphImagePassBase::MakeFor
 
 		// Make the next accumulation task that uses this accumulator use the task we just created as a pre-req.
 		AccumulationArgs->AccumulatorInstance->TaskPrereq = Task;
+
+		// Because we're run on a separate thread, we need to check validity differently. The standard
+		// TWeakObjectPtr will report non-valid during GC (even if the object it's pointing to isn't being
+		// GC'd).
+		constexpr bool bEvenIfPendingKill = false;
+		constexpr bool bThreadsafeTest = true;
+		const bool bValid = this->WeakGraphRenderer.IsValid(bEvenIfPendingKill, bThreadsafeTest);
+		if (ensureMsgf(bValid, TEXT("Renderer was garbage collected while outstanding PPM tasks existed, outstanding tasks were not flushed properly during shutdown!")))
+		{
+			// The regular Get() will fail during GC so we use the above check to see if it's valid
+			// before ignoring it and directly getting the object.
+			this->WeakGraphRenderer.GetEvenIfUnreachable()->AddOutstandingRenderTask_AnyThread(Task);
+		}
 	};
 
 	return Callback;
@@ -669,6 +760,14 @@ void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, cons
 	// This reduces memory requirements and improves performance in the baseline case.
 	if (!SampleStatePayload->bRequiresAccumulator)
 	{
+		// PPM passes that don't output alpha arrive with alpha=0 from the render target clear color.
+		// Fix up alpha here since we can't intercept the GPU readback (it's handled by the engine's
+		// buffer visualization system, not the movie pipeline's surface reader).
+		if (SampleStatePayload->bForceOpaqueAlpha)
+		{
+			SamplePixelData->SetAlphaOpaque();
+		}
+
 		OutputMergerPin->OnCompleteRenderPassDataAvailable_AnyThread(MoveTemp(SamplePixelData));
 		return;
 	}
@@ -677,7 +776,12 @@ void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, cons
 	if (AccumulatorPin->NumChannels == 0)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MoviePipeline/ImageAccumulatorInitMemory"));
-		const int32 ChannelCount = 4;
+
+		// Use 3 channels (RGB) when forcing opaque alpha. FetchFullImageValue() initializes
+		// Rgba[3]=1.0 and only overwrites channels 0..NumChannels-1, so a 3-channel accumulator
+		// produces alpha=1.0 for free during the existing fetch pass -- no extra pixel iteration.
+		const int32 ChannelCount = SampleStatePayload->bForceOpaqueAlpha ? 3 : 4;
+
 		AccumulatorPin->InitMemory(SampleStatePayload->AccumulatorResolution, ChannelCount);
 		AccumulatorPin->ZeroPlanes();
 		AccumulatorPin->AccumulationGamma = 1.f;
@@ -715,7 +819,7 @@ void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, cons
 				}
 				else
 				{
-					UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to retrieve raw data from image data for writing. Bailing."));
+					UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to retrieve raw data from image data for writing. Bailing.");
 					return;
 				}
 			}
@@ -734,7 +838,7 @@ void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, cons
 				}
 				else
 				{
-					UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to retrieve raw data from image data for writing. Bailing."));
+					UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to retrieve raw data from image data for writing. Bailing.");
 					return;
 				}
 				// TODO: Produce a warning when this happens as it causes stretched Additional PPMs and the user won't know why.
@@ -756,7 +860,7 @@ void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, cons
 			const float ElapsedConvertMs = float((ResizeConvertEndTime - ResizeConvertBeginTime) * 1000.0f);
 			const float ElapsedResizeMs = float((FPlatformTime::Seconds() - ResizeConvertEndTime) * 1000.0f);
 
-			UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("Resize Convert Time: %8.2fms Resize Time: %8.2fms"), ElapsedConvertMs, ElapsedResizeMs);
+			UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "Resize Convert Time: %8.2fms Resize Time: %8.2fms", ElapsedConvertMs, ElapsedResizeMs);
 
 			SamplePixelData = MakeUnique<TImagePixelData<FLinearColor>>(FIntPoint(TargetSize.X, TargetSize.Y), MoveTemp(NewPixelData), SampleStatePayload);
 
@@ -764,9 +868,7 @@ void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, cons
 			RawSize = SamplePixelData->GetSize();
 
 			// TODO: We'd like to push this into a more central warning system so that we don't have to spam it every frame.
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT(
-				"'Additional Post Process Materials' do not support 'Aspect Ratio Constraint' or 'Screen Percentage'. The resulting data has been resized to match which may result in a stretched/squashed image."
-			));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "'Additional Post Process Materials' do not support 'Aspect Ratio Constraint' or 'Screen Percentage'. The resulting data has been resized to match which may result in a stretched/squashed image.");
 		}
 				
 		const FIntPoint TileSize = SampleStatePayload->UnpaddedTileSize;

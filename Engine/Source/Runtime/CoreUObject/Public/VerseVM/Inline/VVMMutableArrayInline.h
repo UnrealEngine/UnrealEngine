@@ -6,20 +6,30 @@
 
 #include "VerseVM/Inline/VVMArrayBaseInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMMutableArray.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {
 
+template <EWriteMode WriteMode /* = EWriteMode::NonTransactional */>
 inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 {
+	static_assert(WriteMode != EWriteMode::Default, "Use EWriteMode::NonTransactional or EWriteMode::Transactional");
 	if (!GetData())
 	{
 		uint32 Num = 0;
 		uint32 Capacity = 4;
-		VBuffer NewBuffer = VBuffer(Context, Num, Capacity, DetermineArrayType(Value));
-		SetBufferWithStoreBarrier(Context, NewBuffer);
+		EArrayType ArrayType = DetermineArrayType(Value);
+		VBuffer NewBuffer = VBuffer(Context, Num, Capacity, ArrayType);
+		if (ArrayType == EArrayType::VValue)
+		{
+			// If an append is rolled back, the buffer must remain legible to the GC.
+			FMemory::Memzero(NewBuffer.GetData(), Capacity * Verse::ByteLength(EArrayType::VValue));
+		}
+		SetBufferWithStoreBarrier<WriteMode>(Context, NewBuffer);
 	}
 	else if (GetArrayType() != EArrayType::VValue && GetArrayType() != DetermineArrayType(Value))
 	{
@@ -28,7 +38,7 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 		{
 			Capacity = Capacity * 2;
 		}
-		ConvertDataToVValues(Context, Capacity);
+		ConvertDataToVValues<WriteMode>(Context, Capacity);
 	}
 	else if (Num() == Capacity())
 	{
@@ -38,19 +48,35 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 		{
 			FMemory::Memcpy(NewBuffer.GetData(), GetData(), ByteLength());
 		}
+
+		if (GetArrayType() == EArrayType::VValue)
+		{
+			// If an append is rolled back, the buffer must remain legible to the GC.
+			uint32 AdditionalCapacity = NewCapacity - Num();
+			FMemory::Memzero(NewBuffer.GetData<VValue>() + Num(), AdditionalCapacity * Verse::ByteLength(EArrayType::VValue));
+		}
+
 		// We might be copying around a VValue buffer, so we gotta barrier before we expose this buffer to the GC.
-		SetBufferWithStoreBarrier(Context, NewBuffer);
+		SetBufferWithStoreBarrier<WriteMode>(Context, NewBuffer);
 	}
 
 	uint32 Index = Num();
 	V_DIE_UNLESS(Index < Capacity());
-	SetValue(Context, Index, Value);
+	SetValue<WriteMode>(Context, Index, Value);
 	// The above store needs to happen before the GC sees an updated NumValues.
 	StoreStoreFence();
-	++Buffer.Get().GetHeader()->NumValues;
+	uint32& NumValues = Buffer.Get().GetHeader()->NumValues;
+	if (IsTransactional<WriteMode>())
+	{
+		AutoRTFM::Assign(NumValues, NumValues + 1);
+	}
+	else
+	{
+		++NumValues;
+	}
 	if (::Verse::IsNullTerminatedString(GetArrayType()))
 	{
-		SetNullTerminator();
+		SetNullTerminator<WriteMode>();
 	}
 }
 
@@ -65,7 +91,7 @@ inline void VMutableArray::Append(FAllocationContext Context, VArrayBase& Array)
 		if (NewNumValues > Capacity)
 		{
 			Capacity = NewNumValues * 2;
-			VBuffer NewBuffer = VBuffer(Context, NewNumValues, Capacity, GetArrayType());
+			VBuffer NewBuffer = VBuffer(Context, Num(), Capacity, GetArrayType());
 			if (Num())
 			{
 				FMemory::Memcpy(NewBuffer.GetData(), GetData(), ByteLength());
@@ -102,5 +128,11 @@ inline VMutableArray& VMutableArray::Concat(FAllocationContext Context, VArrayBa
 	return NewArray;
 }
 
+inline void VMutableArray::InPlaceMakeImmutable(FAllocationContext Context)
+{
+	static_assert(std::is_base_of_v<VArrayBase, VArray>);
+	static_assert(sizeof(VArray) == sizeof(VArrayBase));
+	SetEmergentType(Context, &VArray::GlobalTrivialEmergentType.Get(Context));
+}
 } // namespace Verse
 #endif // WITH_VERSE_VM

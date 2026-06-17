@@ -6,6 +6,7 @@
 #include "Containers/Map.h"
 #include "Delegates/Delegate.h"
 
+#include "USDSetUtils.h"
 #include "UsdWrappers/ForwardDeclarations.h"
 #include "UsdWrappers/VtValue.h"
 
@@ -92,7 +93,7 @@ namespace UsdUtils
 	/**
 	 * Describes USD object changes by object path (an object can be a prim, a property, etc.)
 	 */
-	using FObjectChangesByPath = TMap<FString, TArray<FSdfChangeListEntry>>;
+	using FObjectChangesByPath = TCaseSensitiveStringMap<TArray<FSdfChangeListEntry>>;
 }	 // namespace UsdUtils
 
 /**
@@ -122,12 +123,6 @@ public:
 	// Stage-specific events
 	DECLARE_TS_MULTICAST_DELEGATE(FOnStageEditTargetChanged);
 	UE_API FOnStageEditTargetChanged& GetOnStageEditTargetChanged();
-
-	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnLayersChanged, const TArray<FString>&);
-	UE_DEPRECATED(5.3, "Use GetOnSdfLayersChanged")
-	UE_API PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FOnLayersChanged& GetOnLayersChanged();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnSdfLayersChanged, const UsdUtils::FLayerToSdfChangeList&);
 	UE_API FOnSdfLayersChanged& GetOnSdfLayersChanged();

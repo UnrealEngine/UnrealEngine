@@ -10,6 +10,9 @@ static const float FloatingPointPrecisionOffset = 0.001f;
 SLATE_IMPLEMENT_WIDGET(SListPanel)
 void SListPanel::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
 {
+	FSlateWidgetSlotAttributeInitializer Initializer = SLATE_ADD_PANELCHILDREN_DEFINITION(AttributeInitializer, Children);
+	FSlot::RegisterAttributes(Initializer);
+
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ItemWidth", ItemWidthAttribute, EInvalidateWidgetReason::Layout);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ItemHeight", ItemHeightAttribute, EInvalidateWidgetReason::Layout);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "NumDesiredItems", NumDesiredItemsAttribute, EInvalidateWidgetReason::Layout);
@@ -141,6 +144,8 @@ void SListPanel::OnArrangeChildren( const FGeometry& AllottedGeometry, FArranged
 	
 void SListPanel::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
+	int32 OldPreferredNumLines = PreferredNumLines;
+	
 	if (ShouldArrangeAsTiles())
 	{
 		const FTableViewDimensions AllottedDimensions(Orientation, AllottedGeometry.GetLocalSize());
@@ -165,6 +170,11 @@ void SListPanel::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 	else
 	{
 		PreferredNumLines = NumDesiredItemsAttribute.Get();
+	}
+
+	if (OldPreferredNumLines != PreferredNumLines)
+	{
+		Invalidate(EInvalidateWidgetReason::Layout);
 	}
 }
 
@@ -220,12 +230,20 @@ FChildren* SListPanel::GetChildren()
 
 void SListPanel::SetFirstLineScrollOffset(float InFirstLineScrollOffset)
 {
-	FirstLineScrollOffset = InFirstLineScrollOffset;
+	if (FirstLineScrollOffset != InFirstLineScrollOffset)
+	{
+		FirstLineScrollOffset = InFirstLineScrollOffset;
+		Invalidate(EInvalidateWidgetReason::Layout);
+	}
 }
 
 void SListPanel::SetOverscrollAmount( float InOverscrollAmount )
 {
-	OverscrollAmount = InOverscrollAmount;
+	if (OverscrollAmount != InOverscrollAmount)
+	{
+		OverscrollAmount = InOverscrollAmount;
+		Invalidate(EInvalidateWidgetReason::Layout);
+	}
 }
 
 void SListPanel::ClearItems()

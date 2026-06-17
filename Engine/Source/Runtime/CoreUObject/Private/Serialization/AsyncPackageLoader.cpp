@@ -14,6 +14,7 @@
 #include "IO/IoDispatcher.h"
 #include "IO/IoDispatcherInternal.h"
 #include "HAL/IConsoleManager.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "AutoRTFM.h"
 
 static bool GUseOldLoaderAsFallback = false;
@@ -29,7 +30,6 @@ static FAutoConsoleVariableRef CVarGUseOldLoaderAsFallback(
 #if DO_TRACK_ASYNC_LOAD_REQUESTS
 #include "Containers/StackTracker.h"
 #include "Misc/OutputDeviceFile.h"
-#include "ProfilingDebugging/CsvProfiler.h"
 #endif
 
 volatile int32 GIsLoaderCreated;
@@ -52,14 +52,14 @@ public:
 		RecordedEvents.Reserve(16388);
 	}
 
-	void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, UObject* (*RegisterFunc)(), bool bDynamic, UObject* FinishedObject)
+	void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, FTypeConstructFunc* RegisterFunc, bool bDynamic, UObject* FinishedObject)
 	{
 		RecordedEvents.Add({ PackageName, Name, NotifyRegistrationType, NotifyRegistrationPhase, RegisterFunc, FinishedObject, bDynamic });
 	}
 
 	void Replay(IAsyncPackageLoader& PackageLoader)
 	{
-		UE_LOG(LogStreaming, Log, TEXT("NotifyRegistrationEvent: Replay %d entries"), RecordedEvents.Num());
+		UE_LOGF(LogStreaming, Log, "NotifyRegistrationEvent: Replay %d entries", RecordedEvents.Num());
 		for (const FRecordedEvent& Event : RecordedEvents)
 		{
 			PackageLoader.NotifyRegistrationEvent(Event.PackageName, Event.Name, Event.NotifyRegistrationType, Event.NotifyRegistrationPhase, Event.RegisterFunc, Event.bDynamic, Event.FinishedObject);
@@ -74,7 +74,7 @@ private:
 		FName Name;
 		ENotifyRegistrationType NotifyRegistrationType;
 		ENotifyRegistrationPhase NotifyRegistrationPhase;
-		UObject* (*RegisterFunc)();
+		FTypeConstructFunc* RegisterFunc;
 		UObject* FinishedObject;
 		bool bDynamic;
 	};
@@ -93,9 +93,9 @@ static void LoadPackageCommand(const TArray<FString>& Args)
 {
 	for (const FString& PackageName : Args)
 	{
-		UE_LOG(LogStreaming, Display, TEXT("LoadPackageCommand: %s - Requested"), *PackageName);
+		UE_LOGF(LogStreaming, Display, "LoadPackageCommand: %ls - Requested", *PackageName);
 		UPackage* Package = LoadPackage(nullptr, *PackageName, LOAD_None);
-		UE_LOG(LogStreaming, Display, TEXT("LoadPackageCommand: %s - %s"),
+		UE_LOGF(LogStreaming, Display, "LoadPackageCommand: %ls - %ls",
 			*PackageName, (Package != nullptr) ? TEXT("Loaded") : TEXT("Failed"));
 	}
 }
@@ -104,11 +104,11 @@ static void LoadPackageAsyncCommand(const TArray<FString>& Args)
 {
 	for (const FString& PackageName : Args)
 	{
-		UE_LOG(LogStreaming, Display, TEXT("LoadPackageAsyncCommand: %s - Requested"), *PackageName);
+		UE_LOGF(LogStreaming, Display, "LoadPackageAsyncCommand: %ls - Requested", *PackageName);
 		LoadPackageAsync(PackageName, FLoadPackageAsyncDelegate::CreateLambda(
 			[](const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result)
 		{
-			UE_LOG(LogStreaming, Display, TEXT("LoadPackageAsyncCommand: %s - %s"),
+			UE_LOGF(LogStreaming, Display, "LoadPackageAsyncCommand: %ls - %ls",
 				*PackageName.ToString(), (Package != nullptr) ? TEXT("Loaded") : TEXT("Failed"));
 		}
 		));
@@ -145,19 +145,6 @@ FAsyncLoadingThreadSettings::FAsyncLoadingThreadSettings()
 	bool bCommandLineDisable = FParse::Param(FCommandLine::Get(), TEXT("NoAsyncLoadingThread"));
 	bool bCommandLineEnable = FParse::Param(FCommandLine::Get(), TEXT("AsyncLoadingThread"));
 	bAsyncLoadingThreadEnabled = bCommandLineEnable || (bConfigValue && FApp::ShouldUseThreadingForPerformance() && !bCommandLineDisable);
-
-#if WITH_EDITOR
-	if (bAsyncLoadingThreadEnabled)
-	{
-		const TCHAR* FlushStreamingOnGCStr = TEXT("gc.FlushStreamingOnGC");
-		IConsoleVariable* FlushStreamingOnGCVar = IConsoleManager::Get().FindConsoleVariable(FlushStreamingOnGCStr);
-		check(FlushStreamingOnGCVar);
-		const int CurrentFlushStreamingOnGCValue = FlushStreamingOnGCVar->GetInt();
-
-		UE_CLOG(CurrentFlushStreamingOnGCValue == 0, LogStreaming, Display, TEXT("Using AsyncLoadingThread in Editor; forcing %s=1"), FlushStreamingOnGCStr);
-		FlushStreamingOnGCVar->Set(1);
-	}
-#endif
 
 	// if we are on an uncooked platform the default value for async loading is disabled while it is enabled for cooked platform
 	bConfigValue = FPlatformProperties::RequiresCookedData() ? true : false;
@@ -217,59 +204,22 @@ void InitAsyncThread()
 {
 	LLM_SCOPE(ELLMTag::AsyncLoading);
 	
-	bool bCommandLineDisabled = FParse::Param(FCommandLine::Get(), TEXT("NoZenLoader"));
-
-	if (FIoDispatcher::IsInitialized())
+	if (!FIoDispatcher::IsInitialized())
 	{
-		bool bSettingsEnabled = false;
-		bool bCommandLineEnabled = false;
-		bool bHasUseIoStoreParamInEditor = false;
-#if WITH_EDITOR
-		// enable zenloader by default in editor case
-		bSettingsEnabled = true;
-
-		bCommandLineEnabled = FParse::Param(FCommandLine::Get(), TEXT("ZenLoader"));
-		check(GConfig);
-		GConfig->GetBool(TEXT("/Script/Engine.EditorStreamingSettings"), TEXT("s.ZenLoaderEnabled"), bSettingsEnabled, GEngineIni);
-		bHasUseIoStoreParamInEditor = UE_FORCE_USE_IOSTORE || FParse::Param(FCommandLine::Get(), TEXT("UseIoStore"));
-#endif
-		FIoDispatcher& IoDispatcher = FIoDispatcher::Get();
-		const bool bHasScriptObjectsChunk = FIoDispatcherInternal::HasPackageData();
-
-		// If there is no IODispatcher data, enable the loose file loading path for zenloader so 
-		// the user can attempt to find content on disk, otherwise they will have no loading capabilities
-		if (!bHasScriptObjectsChunk)
-		{
-			FAsyncLoadingThreadSettings::Get().bLooseFileLoadingEnabled = true;
-		}
-		if (!bCommandLineDisabled && (bSettingsEnabled || bCommandLineEnabled))
-		{
-			GPackageLoader.Reset(MakeAsyncPackageLoader2(IoDispatcher));
-		}
-		else if (bHasScriptObjectsChunk)
-		{
-			GPackageLoader.Reset(MakeAsyncPackageLoader2(IoDispatcher));
-		}
-	}
-	if (!GPackageLoader.IsValid())
-	{
-		if (GUseOldLoaderAsFallback || bCommandLineDisabled)
-		{
-			GPackageLoader = MakeUnique<FAsyncLoadingThread>(/** ThreadIndex = */ 0);
-		}
-		else
-		{
-			if (!FIoDispatcher::IsInitialized())
-			{
-				FIoDispatcher::Initialize();
-				GIoDispatcherInitializedByLoader = true;
-			}
-
-			GPackageLoader.Reset(MakeAsyncPackageLoader2(FIoDispatcher::Get()));
-		}
+		FIoDispatcher::Initialize();
+		GIoDispatcherInitializedByLoader = true;
 	}
 
-#if UE_AUTORTFM
+	// If there is no IODispatcher data, enable the loose file loading path for zenloader so 
+	// the user can attempt to find content on disk, otherwise they will have no loading capabilities
+	if (!FIoDispatcherInternal::HasPackageData())
+	{
+		FAsyncLoadingThreadSettings::Get().bLooseFileLoadingEnabled = true;
+	}
+
+	GPackageLoader.Reset(MakeAsyncPackageLoader2(FIoDispatcher::Get()));
+
+#if UE_AUTORTFM_ENABLED
 	// If we are using AutoRTFM we need to layer a transactionally safe package loader over
 	// whatever loader was to be used.
 	GPackageLoader.Reset(MakeTransactionallySafeAsyncPackageLoader(GPackageLoader.Release()));
@@ -325,6 +275,8 @@ void FlushAsyncLoading(int32 RequestId /* = INDEX_NONE */)
 void FlushAsyncLoading(TConstArrayView<int32> RequestIds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FlushAsyncLoading);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(FlushAsyncLoading);
+	CSV_EVENT_GLOBAL_NOLOG(TEXT("FlushAsyncLoading"));
 
 #if defined(WITH_CODE_GUARD_HANDLER) && WITH_CODE_GUARD_HANDLER
 	void CheckImageIntegrityAtRuntime();
@@ -342,11 +294,11 @@ void FlushAsyncLoading(TConstArrayView<int32> RequestIds)
 			TStringBuilder<1024> Buffer;
 			if (LastFrameNumber != GFrameNumber)
 			{
-				UE_LOG(LogStreaming, Display, TEXT("FlushAsyncLoading(%s): %d QueuedPackages, %d AsyncPackages"), *Buffer.Join(RequestIds, TEXT(",")), GPackageLoader->GetNumQueuedPackages(), GPackageLoader->GetNumAsyncPackages());
+				UE_LOGF(LogStreaming, Display, "FlushAsyncLoading(%ls): %d QueuedPackages, %d AsyncPackages", *Buffer.Join(RequestIds, TEXT(",")), GPackageLoader->GetNumQueuedPackages(), GPackageLoader->GetNumAsyncPackages());
 			}
 			else
 			{
-				UE_LOG(LogStreaming, Log, TEXT("FlushAsyncLoading(%s): %d QueuedPackages, %d AsyncPackages"), *Buffer.Join(RequestIds, TEXT(",")), GPackageLoader->GetNumQueuedPackages(), GPackageLoader->GetNumAsyncPackages());
+				UE_LOGF(LogStreaming, Log, "FlushAsyncLoading(%ls): %d QueuedPackages, %d AsyncPackages", *Buffer.Join(RequestIds, TEXT(",")), GPackageLoader->GetNumQueuedPackages(), GPackageLoader->GetNumAsyncPackages());
 			}
 			LastFrameNumber = GFrameNumber;
 		}
@@ -567,7 +519,7 @@ struct FTrackAsyncLoadRequests
 		FOutputDeviceFile Out(*Filename, true);
 		Out.SetSuppressEventTag(true);
 
-		UE_LOG(LogStreaming, Display, TEXT("Dumping async load requests & callstacks to %s"), *Filename);
+		UE_LOGF(LogStreaming, Display, "Dumping async load requests & callstacks to %ls", *Filename);
 
 		FScopeLock Lock(&CritSec);
 		StackTracker.DumpStackTraces(CVarTrackAsyncLoadRequests_Threshhold->GetInt(), Out);
@@ -621,7 +573,7 @@ static FPackagePath GetLoadPackageAsyncPackagePath(FStringView InPackageNameOrFi
 		{
 			if (FPackagePath::TryFromMountedName(ExportTextPackagePath, PackagePath))
 			{
-				UE_LOG(LogStreaming, Warning, TEXT("Deprecation warning: calling LoadPackage with the export text format of a package name (ClassName'PackageName') is deprecated and will be removed in a future release."));
+				UE_LOGF(LogStreaming, Warning, "Deprecation warning: calling LoadPackage with the export text format of a package name (ClassName'PackageName') is deprecated and will be removed in a future release.");
 			}
 		}
 	}
@@ -639,19 +591,10 @@ static FPackagePath GetLoadPackageAsyncPackagePath(FStringView InPackageNameOrFi
 	return PackagePath;
 }
 
-bool ShouldAlwaysLoadPackageAsync(const FPackagePath& InPackagePath)
-{
-	if (!GPackageLoader)
-	{
-		return false;
-	}
-	return GPackageLoader->ShouldAlwaysLoadPackageAsync(InPackagePath);
-}
-
 int32 LoadPackageAsync(const FPackagePath& InPackagePath, FLoadPackageAsyncOptionalParams InOptionalParams)
 {
 	LLM_SCOPE(ELLMTag::AsyncLoading);
-	UE_CLOG(!GAsyncLoadingAllowed && !IsInAsyncLoadingThread(), LogStreaming, Fatal, TEXT("Requesting async load of \"%s\" when async loading is not allowed (after shutdown). Please fix higher level code."), *InPackagePath.GetDebugName());
+	UE_CLOGF(!GAsyncLoadingAllowed && !IsInAsyncLoadingThread(), LogStreaming, Fatal, "Requesting async load of \"%ls\" when async loading is not allowed (after shutdown). Please fix higher level code.", *InPackagePath.GetDebugName());
 #if DO_TRACK_ASYNC_LOAD_REQUESTS
 	FTrackAsyncLoadRequests::Get().TrackRequest(InPackagePath.GetDebugName(), nullptr, InOptionalParams.PackagePriority);
 #endif
@@ -668,7 +611,7 @@ int32 LoadPackageAsync(const FPackagePath& InPackagePath,
 		uint32 LoadFlags /*=LOAD_None*/)
 {
 	LLM_SCOPE(ELLMTag::AsyncLoading);
-	UE_CLOG(!GAsyncLoadingAllowed && !IsInAsyncLoadingThread(), LogStreaming, Fatal, TEXT("Requesting async load of \"%s\" when async loading is not allowed (after shutdown). Please fix higher level code."), *InPackagePath.GetDebugName());
+	UE_CLOGF(!GAsyncLoadingAllowed && !IsInAsyncLoadingThread(), LogStreaming, Fatal, "Requesting async load of \"%ls\" when async loading is not allowed (after shutdown). Please fix higher level code.", *InPackagePath.GetDebugName());
 #if DO_TRACK_ASYNC_LOAD_REQUESTS
 	FTrackAsyncLoadRequests::Get().TrackRequest(InPackagePath.GetDebugName(), nullptr, InPackagePriority);
 #endif
@@ -717,7 +660,7 @@ void CancelAsyncLoading()
 {
 	LLM_SCOPE(ELLMTag::AsyncLoading);
 	// Cancelling async loading while loading is suspend will result in infinite stall
-	UE_CLOG(GetAsyncPackageLoader().IsAsyncLoadingSuspended(), LogStreaming, Fatal, TEXT("Cannot Cancel Async Loading while async loading is suspended."));
+	UE_CLOGF(GetAsyncPackageLoader().IsAsyncLoadingSuspended(), LogStreaming, Fatal, "Cannot Cancel Async Loading while async loading is suspended.");
 	GetAsyncPackageLoader().CancelLoading();
 
 	if (!IsEngineExitRequested())
@@ -742,7 +685,7 @@ float GetAsyncLoadPercentage(const FName& PackageName)
 	return GetAsyncPackageLoader().GetAsyncLoadPercentage(PackageName);
 }
 
-void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, UObject *(*InRegister)(), bool InbDynamic, UObject* FinishedObject)
+void NotifyRegistrationEvent(FName PackageName, FName Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, FTypeConstructFunc* InRegister, bool InbDynamic, UObject* FinishedObject)
 {
 	LLM_SCOPE(ELLMTag::AsyncLoading);
 
@@ -833,7 +776,7 @@ void IsTimeLimitExceededPrint(
 			EstimatedTimeForThisStep = (CurrentTime - LastTestTime) * 1000.0;
 		}
 		LastPrintStartTime = InTickStartTime;
-		UE_LOG(LogStreaming, Warning, TEXT("IsTimeLimitExceeded: %s %s Load Time %5.2fms   Last Step Time %5.2fms"),
+		UE_LOGF(LogStreaming, Warning, "IsTimeLimitExceeded: %ls %ls Load Time %5.2fms   Last Step Time %5.2fms",
 			InLastTypeOfWorkPerformed ? InLastTypeOfWorkPerformed : TEXT("unknown"),
 			InLastObjectWorkWasPerformedOn ? *InLastObjectWorkWasPerformedOn->GetFullName() : TEXT("nullptr"),
 			(CurrentTime - InTickStartTime) * 1000,

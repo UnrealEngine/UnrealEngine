@@ -4,9 +4,6 @@
 
 #include "Containers/ContainersFwd.h"
 #include "NNETypes.h"
-#include "UObject/Class.h"
-
-#include "NNERuntimeIREEMetaData.generated.h"
 
 namespace UE::NNERuntimeIREE
 {
@@ -16,20 +13,15 @@ namespace UE::NNERuntimeIREE
 		TArray<UE::NNE::FTensorDesc> InputDescs;
 		TArray<UE::NNE::FTensorDesc> OutputDescs;
 	};
+
+	class NNERUNTIMEIREE_API FModuleMetaData
+	{
+
+	public:
+		void Serialize(FArchive& Ar);
+
+		bool ParseFromBuffer(TConstArrayView64<uint8> Buffer);
+
+		TArray<UE::NNERuntimeIREE::FFunctionMetaData> FunctionMetaData;
+	};
 } // UE::NNERuntimeIREE
-
-
-UCLASS()
-class NNERUNTIMEIREE_API UNNERuntimeIREEModuleMetaData : public UObject
-{
-	GENERATED_BODY()
-
-public:
-	// UObject interface
-	virtual void Serialize(FArchive& Ar) override;
-	// End of UObject interface
-
-	bool ParseFromBuffer(TConstArrayView64<uint8> Buffer);
-
-	TArray<UE::NNERuntimeIREE::FFunctionMetaData> FunctionMetaData;
-};

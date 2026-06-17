@@ -269,7 +269,7 @@ bool FPlatformEvents::CanEnable(FPlatformEventsTrace::EEventType Event, const TC
 		{
 			*OutReason = ErrProcAccess;
 		}
-		UE_LOG(LogCore, Log, TEXT("Unable to enable platform events: %s"), ErrProcAccess);
+		UE_LOGF(LogCore, Log, "Unable to enable platform events: %ls", ErrProcAccess);
 		return false;
 	}
 
@@ -282,7 +282,7 @@ bool FPlatformEvents::CanEnable(FPlatformEventsTrace::EEventType Event, const TC
 		{
 			*OutReason = ErrProcAccess;
 		}
-		UE_LOG(LogCore, Log, TEXT("Unable to enable platform events: %s"), ErrProcAccess);
+		UE_LOGF(LogCore, Log, "Unable to enable platform events: %ls", ErrProcAccess);
 		return false;
 	}
 	
@@ -299,7 +299,7 @@ bool FPlatformEvents::CanEnable(FPlatformEventsTrace::EEventType Event, const TC
 		*OutReason = ErrProcRights;
 	}
 	
-	UE_LOG(LogCore, Log, TEXT("Unable to enable platform events: %s"), ErrProcRights);
+	UE_LOGF(LogCore, Log, "Unable to enable platform events: %ls", ErrProcRights);
 	return false;
 #else
 	return true;
@@ -353,7 +353,7 @@ void FPlatformEvents::Enable(FPlatformEventsTrace::EEventType Event)
 		ULONG Status = ::ControlTraceW(NULL, KERNEL_LOGGER_NAMEW, Properties, EVENT_TRACE_CONTROL_UPDATE);
 		if (Status != ERROR_SUCCESS)
 		{
-			UE_LOG(LogPlatformEvents, Error, TEXT("Unable to update ETW trace: 0x%08x"), Status);
+			UE_LOGF(LogPlatformEvents, Error, "Unable to update ETW trace: 0x%08x", Status);
 		}
 	}
 
@@ -407,7 +407,7 @@ void FPlatformEvents::Disable(FPlatformEventsTrace::EEventType Event)
 		ULONG Status = ::ControlTraceW(NULL, KERNEL_LOGGER_NAMEW, Properties, EVENT_TRACE_CONTROL_UPDATE);
 		if (Status != ERROR_SUCCESS)
 		{
-			UE_LOG(LogPlatformEvents, Error, TEXT("Unable to update ETW trace: 0x%08x"), Status);
+			UE_LOGF(LogPlatformEvents, Error, "Unable to update ETW trace: 0x%08x", Status);
 		}
 	}
 }
@@ -496,7 +496,7 @@ bool FPlatformEvents::StartETW()
 				if (!::AdjustTokenPrivileges(Token, 0, &TokenPrivileges, sizeof(TokenPrivileges), NULL, NULL))
 				{
 					uint32 Error = ::GetLastError();
-					UE_LOG(LogPlatformEvents, Warning, TEXT("Cannot enable profile privilege for process: 0x%08x"), Error);
+					UE_LOGF(LogPlatformEvents, Warning, "Cannot enable profile privilege for process: 0x%08x", Error);
 				}
 			}
 			::CloseHandle(Token);
@@ -521,7 +521,7 @@ bool FPlatformEvents::StartETW()
 		ULONG Status = ::TraceSetInformation(NULL, TraceSampledProfileIntervalInfo, &Interval, sizeof(Interval));
 		if (Status != ERROR_SUCCESS)
 		{
-			UE_LOG(LogPlatformEvents, Warning, TEXT("Unable to set ETW sampling interval: 0x%08x"), Status);
+			UE_LOGF(LogPlatformEvents, Warning, "Unable to set ETW sampling interval: 0x%08x", Status);
 		}
 	}
 
@@ -558,12 +558,12 @@ bool FPlatformEvents::StartETW()
 		ULONG Status = ::StartTraceW(&Session, KERNEL_LOGGER_NAMEW, Properties);
 		if (Status == ERROR_ACCESS_DENIED)
 		{
-			UE_LOG(LogPlatformEvents, Error, TEXT("Administrator rights required for ETW"));
+			UE_LOGF(LogPlatformEvents, Error, "Administrator rights required for ETW");
 			return false;
 		}
 		else if (Status != ERROR_SUCCESS)
 		{
-			UE_LOG(LogPlatformEvents, Warning, TEXT("Unable to start ETW trace: 0x%08x"), Status);
+			UE_LOGF(LogPlatformEvents, Warning, "Unable to start ETW trace: 0x%08x", Status);
 			return false;
 		}
 	}
@@ -576,7 +576,7 @@ bool FPlatformEvents::StartETW()
 		ULONG Status = ::TraceSetInformation(Session, TraceStackTracingInfo, Events, sizeof(Events));
 		if (Status != ERROR_SUCCESS)
 		{
-			UE_LOG(LogPlatformEvents, Error, TEXT("Cannot enable stack tracing for ETW: 0x%08x"), Status);
+			UE_LOGF(LogPlatformEvents, Error, "Cannot enable stack tracing for ETW: 0x%08x", Status);
 			return false;
 		}
 	}
@@ -592,7 +592,7 @@ bool FPlatformEvents::StartETW()
 		TraceHandle = ::OpenTraceW(&LogFile);
 		if (TraceHandle == INVALID_PROCESSTRACE_HANDLE)
 		{
-			UE_LOG(LogPlatformEvents, Error, TEXT("Cannot open ETW trace"));
+			UE_LOGF(LogPlatformEvents, Error, "Cannot open ETW trace");
 			return false;
 		}
 	}

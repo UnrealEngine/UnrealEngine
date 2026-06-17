@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class MaterialEditor : ModuleRules
 {
 	public MaterialEditor(ReadOnlyTargetRules Target) : base(Target)
@@ -23,6 +24,8 @@ public class MaterialEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
                 "AppFramework",
+				"ContentBrowser",
+				"ContentBrowserData",
 				"Core",
 				"CoreUObject",
 				"ApplicationCore",
@@ -42,19 +45,21 @@ public class MaterialEditor : ModuleRules
                 "Projects",
                 "AssetRegistry",
 				"ToolMenus",
+				"ToolWidgets",
 				"MainFrame",
 				"Landscape",
 				"Kismet", // for rich diffing machinery which was mostly implemented in the kismet module
-				"SourceControl"
-			}
-		);
+				"SourceControl",
+				"EditorSubsystem",
+				"PhysicsCore"
+            }
+        );
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[] {
 				"AssetTools",
 				"SceneOutliner",
 				"ClassViewer",
-				"ContentBrowser",
 				"WorkspaceMenuStructure"
 			}
 		);

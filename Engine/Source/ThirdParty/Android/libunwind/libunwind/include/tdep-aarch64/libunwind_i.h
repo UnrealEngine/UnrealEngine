@@ -102,6 +102,12 @@ struct cursor
     unw_word_t sigcontext_sp;
     unw_word_t sigcontext_pc;
     int validate;
+    /* ===== BEGIN UE MODIFICATION: validate-fault observation fields =====
+       When validate_mem rejects an address, access_mem records the flag and
+       the address so callers can diagnose which dereference aborted. */
+    int validate_fault;
+    unw_word_t validate_fault_addr;
+    /* ===== END UE MODIFICATION ===== */
     ucontext_t *uc;
   };
 

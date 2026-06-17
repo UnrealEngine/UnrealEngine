@@ -114,12 +114,19 @@ void UAvaSubdivideModifier::PostEditChangeProperty(FPropertyChangedEvent& Proper
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	const FName MemberName = PropertyChangedEvent.GetMemberPropertyName();
-	
+	const bool bAnyPropertyChanged = MemberName.IsNone();
+
 	static const FName CutsName = GET_MEMBER_NAME_CHECKED(UAvaSubdivideModifier, Cuts);
 	static const FName RecomputeNormalsName = GET_MEMBER_NAME_CHECKED(UAvaSubdivideModifier, bRecomputeNormals);
 	static const FName TypeName = GET_MEMBER_NAME_CHECKED(UAvaSubdivideModifier, Type);
 
-	if (MemberName == CutsName ||
+	if (bAnyPropertyChanged || MemberName == CutsName)
+	{
+		SetCuts(Cuts);
+	}
+
+	if (bAnyPropertyChanged ||
+		MemberName == CutsName ||
 		MemberName == RecomputeNormalsName ||
 		MemberName == TypeName)
 	{
@@ -130,12 +137,13 @@ void UAvaSubdivideModifier::PostEditChangeProperty(FPropertyChangedEvent& Proper
 
 void UAvaSubdivideModifier::SetCuts(int32 InCuts)
 {
+	InCuts = FMath::Clamp(InCuts, UAvaSubdivideModifier::MinSubdivideCuts, UAvaSubdivideModifier::MaxSubdivideCuts);
 	if (Cuts == InCuts)
 	{
 		return;
 	}
 
-	Cuts = FMath::Clamp(InCuts, UAvaSubdivideModifier::MinSubdivideCuts, UAvaSubdivideModifier::MaxSubdivideCuts);
+	Cuts = InCuts;
 	OnOptionsChanged();
 }
 

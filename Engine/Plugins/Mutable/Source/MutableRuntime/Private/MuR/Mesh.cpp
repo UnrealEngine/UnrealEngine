@@ -9,6 +9,7 @@
 #include "HAL/UnrealMemory.h"
 #include "MuR/MeshPrivate.h"
 #include "MuR/MutableTrace.h"
+#include "MuR/Serialisation.h"
 #include "MuR/OpMeshClipWithMesh.h"
 #include "Spatial/PointHashGrid3.h"
 #include "Engine/SkeletalMesh.h"
@@ -29,12 +30,12 @@ void FMesh::Serialise(const FMesh* MeshPtr, FOutputArchive& Arch)
 }
 
 
-TSharedPtr<FMesh> FMesh::StaticUnserialise(FInputArchive& Arch)
+TManagedPtr<FMesh> FMesh::StaticUnserialise(FInputArchive& Arch)
 {
     MUTABLE_CPUPROFILER_SCOPE(MeshUnserialise)
 	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-    TSharedPtr<FMesh> Result = MakeShared<FMesh>();
+    TManagedPtr<FMesh> Result = MakeManaged<FMesh>();
     Arch >> *Result;
 
     //Result->m_pD->CheckIntegrity();
@@ -43,39 +44,20 @@ TSharedPtr<FMesh> FMesh::StaticUnserialise(FInputArchive& Arch)
 }
 
 
-TSharedPtr<FMesh> FMesh::CreateAsReference(uint32 ID,  bool bForceLoad)
+TManagedRef<FMesh> FMesh::CreateAsReference(const TPassthroughObjectPtr<USkeletalMesh>& PasstroughObjectPtr)
 {
-	TSharedPtr<FMesh> Result = MakeShared<FMesh>();
-	Result->ReferenceID = ID;
-
-	EnumAddFlags(Result->Flags, EMeshFlags::IsResourceReference);
-	if (bForceLoad)
-	{
-		EnumAddFlags(Result->Flags, EMeshFlags::IsResourceForceLoad);
-	}
-
+	TManagedRef<FMesh> Result = MakeManaged<FMesh>();
+	Result->PassthroughObject = PasstroughObjectPtr;
+	
 	return Result;
 }
 
 
 bool FMesh::IsReference() const
 {
-	return EnumHasAnyFlags(Flags, EMeshFlags::IsResourceReference);
+	return PassthroughObject.IsValid();
 }
-
-
-bool FMesh::IsForceLoad() const
-{
-	return EnumHasAnyFlags(Flags, EMeshFlags::IsResourceForceLoad);
-}
-
-
-uint32 FMesh::GetReferencedMesh() const
-{
-	ensure(IsReference());
-	return ReferenceID;
-}
-
+	
 
 void FMesh::SetReferencedMorph(const FString& MorphName)
 {
@@ -89,19 +71,19 @@ const FString& FMesh::GetReferencedMorph() const
 }
 
 
-TSharedPtr<FMesh> FMesh::Clone() const
+TManagedPtr<FMesh> FMesh::Clone() const
 {
     //MUTABLE_CPUPROFILER_SCOPE(MeshClone);
 	return Clone(EMeshCopyFlags::AllFlags);
 }
 
 
-TSharedPtr<FMesh> FMesh::Clone(EMeshCopyFlags InFlags) const
+TManagedPtr<FMesh> FMesh::Clone(EMeshCopyFlags InFlags) const
 {
     //MUTABLE_CPUPROFILER_SCOPE(MeshClone);
 	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-	TSharedPtr<FMesh> Result = MakeShared<FMesh>();
+	TManagedPtr<FMesh> Result = MakeManaged<FMesh>();
 
 	Result->CopyFrom(*this, InFlags);
 
@@ -115,14 +97,14 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 
     InternalId = From.InternalId;
 	Flags = From.Flags;
-	ReferenceID = From.ReferenceID;
+	PassthroughObject = From.PassthroughObject;
 
 	MeshIDPrefix = From.MeshIDPrefix;
-	SkeletalMeshes = From.SkeletalMeshes;
 
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSurfaces))
 	{
 		Surfaces = From.Surfaces;
+		ClothSections.SetNum(From.Surfaces.Num());
 	}
 
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSkeleton))
@@ -133,16 +115,22 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithPhysicsBody))
 	{
 		PhysicsBody = From.PhysicsBody;
+		PhysicsAssets = From.PhysicsAssets;
 	}
 
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithTags))
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithGameplayTags))
 	{
-		Tags = From.Tags;
+		GameplayTags = From.GameplayTags;
 	}
 
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithStreamedResources))
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithAssetUserData))
 	{
-		StreamedResources = From.StreamedResources;
+		AssetUserData = From.AssetUserData;
+	}
+	
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithAnimSlots))
+	{
+		AnimationSlots = From.AnimationSlots;
 	}
 
     // Copy the main buffers
@@ -157,6 +145,12 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 	}
 
 	// Copy additional buffers
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSockets))
+	{
+		Sockets = From.Sockets;
+	}
+
+	// Copy additional buffers
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithAdditionalBuffers))
 	{
 		AdditionalBuffers = From.AdditionalBuffers;
@@ -167,10 +161,6 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 	{
 		Layouts = From.Layouts;
 	}
-    // The skeleton is not copied because it is not owned by this mesh and it is always assumed
-    // to be shared.
-
-	// physics body doen't need to be deep copied either as they are also assumed to be shared.
 	
 	// Copy bone poses
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithPoses))
@@ -187,7 +177,7 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 	// Copy SkeletonIDs
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSkeletonIDs))
 	{
-		SkeletonIDs = From.SkeletonIDs;
+		SkeletonObjects = From.SkeletonObjects;
 	}
 
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithAdditionalPhysics))
@@ -195,10 +185,34 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 		AdditionalPhysicsBodies = From.AdditionalPhysicsBodies;
 	}
 
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithMorphData))
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithMorphMetaData))
 	{
 		Morph = From.Morph;
+	}
+
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithMorphData))
+	{
 		MorphDataBuffer = From.MorphDataBuffer;	
+	}
+	
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithClothData))
+	{
+		ClothSections = From.ClothSections;
+	}
+
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSkinWeightProfileData))
+	{
+		SkinWeightProfiles = From.SkinWeightProfiles;
+	}
+	else if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSkinWeightProfileMetaData))
+	{
+		const int32 NumSkinWeightProfiles = From.SkinWeightProfiles.Num();
+		SkinWeightProfiles.SetNum(NumSkinWeightProfiles);
+
+		for (int32 Index = 0; Index < NumSkinWeightProfiles; ++Index)
+		{
+			SkinWeightProfiles[Index].CopyMetadata(From.SkinWeightProfiles[Index]);
+		}
 	}
 }
 
@@ -212,6 +226,20 @@ uint32 FMesh::GetId() const
 bool FMesh::HasMorphs() const
 {
 	return Morph.NumTotalBatches != 0;
+}
+
+
+bool FMesh::HasClothing() const
+{
+	for (const FCloth& Cloth : ClothSections)
+	{
+		if (Cloth.IsValid())
+		{
+			return true;
+		}
+	}
+	
+	return false;
 }
 
 
@@ -350,37 +378,73 @@ void FMesh::MakeIdsExplicit()
 }
 
 
-TSharedPtr<const FSkeleton> FMesh::GetSkeleton() const
+TManagedPtr<const FSkeleton> FMesh::GetSkeleton() const
 {
     return Skeleton;
 }
 
 
-void FMesh::SetSkeleton(TSharedPtr<const FSkeleton> InSkeleton)
+void FMesh::SetSkeleton(const TManagedPtr<const FSkeleton>& InSkeleton)
 {
     Skeleton = InSkeleton;
 }
 
 
-TSharedPtr<const FPhysicsBody> FMesh::GetPhysicsBody() const
+void FMesh::ConvertBoneIdsToIndices()
+{
+	if (ensure(Skeleton))
+	{
+		// Convert BoneMaps' BoneIds to BoneIndices
+		const int32 NumBonesBoneMap = BoneMap.Num();
+		for (int32 Index = 0; Index < NumBonesBoneMap; ++Index)
+		{
+			BoneMap[Index].Index = Skeleton->BoneIds.Find(BoneMap[Index].Id);
+		}
+
+		// Convert BonePoses' BoneIds to BoneIndices
+		const int32 NumBones = Skeleton->GetNumBones();
+		const int32 NumBonePoses = BonePoses.Num();
+
+		int32 AuxIndex = 0;
+		for (int32 Index = 0; Index < NumBonePoses; ++Index)
+		{
+			FBoneIdOrIndex& BoneId = BonePoses[Index].BoneId;
+
+			// Bone Poses are sorted to match the skeleton hierarchy. 
+			for (; AuxIndex < NumBones; ++AuxIndex)
+			{
+				if (Skeleton->BoneIds[AuxIndex] == BoneId.Id)
+				{
+					BoneId.Index = AuxIndex;
+					break;
+				}
+			}
+
+			check(Skeleton->BoneIds.IsValidIndex(BoneId.Index));
+		}
+	}
+}
+
+
+TManagedPtr<const FPhysicsBody> FMesh::GetPhysicsBody() const
 {
     return PhysicsBody;
 }
 
 
-void FMesh::SetPhysicsBody(TSharedPtr<const FPhysicsBody> InPhysicsBody)
+void FMesh::SetPhysicsBody(const TManagedPtr<const FPhysicsBody>& InPhysicsBody)
 {
     PhysicsBody = InPhysicsBody;
 }
 
 
-int32 FMesh::AddAdditionalPhysicsBody(TSharedPtr<const FPhysicsBody> Body)
+int32 FMesh::AddAdditionalPhysicsBody(const TManagedPtr<const FPhysicsBody>& Body)
 {
 	return AdditionalPhysicsBodies.Add(Body);
 }
 
 
-TSharedPtr<const FPhysicsBody> FMesh::GetAdditionalPhysicsBody(int32 Index) const
+TManagedPtr<const FPhysicsBody> FMesh::GetAdditionalPhysicsBody(int32 Index) const
 {
 	check(AdditionalPhysicsBodies.IsValidIndex(Index));
 
@@ -482,7 +546,7 @@ uint32 FMesh::GetSurfaceId(int32 SurfaceIndex) const
 }
 
 
-void FMesh::AddLayout(TSharedPtr<const FLayout> InLayout)
+void FMesh::AddLayout(TManagedPtr<const FLayout> InLayout)
 {
 	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
     Layouts.Add(InLayout);
@@ -495,7 +559,7 @@ int32 FMesh::GetLayoutCount() const
 }
 
 
-TSharedPtr<const FLayout> FMesh::GetLayout(int32 LayoutIndex) const
+TManagedPtr<const FLayout> FMesh::GetLayout(int32 LayoutIndex) const
 {
     check(Layouts.IsValidIndex(LayoutIndex));
 
@@ -503,7 +567,7 @@ TSharedPtr<const FLayout> FMesh::GetLayout(int32 LayoutIndex) const
 }
 
 
-void FMesh::SetLayout(int32 LayoutIndex, TSharedPtr<const FLayout> InLayout)
+void FMesh::SetLayout(int32 LayoutIndex, TManagedPtr<const FLayout> InLayout)
 {
     check(Layouts.IsValidIndex(LayoutIndex));
 
@@ -511,62 +575,9 @@ void FMesh::SetLayout(int32 LayoutIndex, TSharedPtr<const FLayout> InLayout)
 }
 
 
-int32 FMesh::GetTagCount() const
+int32 FMesh::FindBonePoseByBoneIndex(int32 Index) const
 {
-    return Tags.Num();
-}
-
-
-void FMesh::SetTagCount(int32 Count)
-{
-	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-    Tags.SetNum(Count);
-}
-
-
-const FString& FMesh::GetTag(int32 TagIndex) const
-{
-    check(Tags.IsValidIndex(TagIndex));
-
-    if (Tags.IsValidIndex(TagIndex))
-    {
-        return Tags[TagIndex];
-    }
-    else
-    {
-		static FString NullString;
-        return NullString;
-    }
-}
-
-
-void FMesh::SetTag(int32 TagIndex, const FString& Name)
-{
-    check(Tags.IsValidIndex(TagIndex));
-	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-    if (Tags.IsValidIndex(TagIndex))
-    {
-        Tags[TagIndex] = Name;
-    }
-}
-
-
-void FMesh::AddStreamedResource(uint64 ResourceId)
-{
-	StreamedResources.AddUnique(ResourceId);
-}
-
-
-const TArray<uint64>& FMesh::GetStreamedResources() const
-{
-	return StreamedResources;
-}
-
-
-int32 FMesh::FindBonePose(const FBoneName& BoneId) const
-{
-	return BonePoses.IndexOfByPredicate([BoneId](const FBonePose& Pose) { return Pose.BoneId == BoneId; });
+	return BonePoses.IndexOfByPredicate([Index](const FBonePose& Pose) { return Pose.BoneId.Index == Index; });
 }
 
 
@@ -583,17 +594,17 @@ int32 UE::Mutable::Private::FMesh::GetBonePoseCount() const
 }
 
 
-void UE::Mutable::Private::FMesh::SetBonePose(int32 Index, const FBoneName& BoneId, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags)
+void UE::Mutable::Private::FMesh::SetBonePose(int32 Index, FBoneIdOrIndex BoneId, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags, int8 Priority)
 {
 	check(BonePoses.IsValidIndex(Index));
 	if (BonePoses.IsValidIndex(Index))
 	{
-		BonePoses[Index] = FBonePose{ BoneId, BoneUsageFlags, Transform };
+		BonePoses[Index] = FBonePose{ BoneId, BoneUsageFlags, Priority, Transform };
 	}
 }
 
 
-const FBoneName& FMesh::GetBonePoseId(int32 Index) const
+FBoneIdOrIndex FMesh::GetBonePoseId(int32 Index) const
 {
 	check(BonePoses.IsValidIndex(Index));
 	return BonePoses[Index].BoneId;
@@ -614,34 +625,15 @@ EBoneUsageFlags FMesh::GetBoneUsageFlags(int32 BoneIndex) const
 }
 
 
-void FMesh::SetBoneMap(const TArray<FBoneName>& InBoneMap)
+void FMesh::SetBoneMap(const TArray<FBoneIdOrIndex>& InBoneMap)
 {
 	BoneMap = InBoneMap;
 }
 
 
-const TArray<FBoneName>& FMesh::GetBoneMap() const
+const TArray<FBoneIdOrIndex>& FMesh::GetBoneMap() const
 {
 	return BoneMap;
-}
-
-
-int32 FMesh::GetSkeletonIDsCount() const
-{
-    return SkeletonIDs.Num();
-}
-
-
-int32 FMesh::GetSkeletonID(int32 SkeletonIndex) const
-{
-	return SkeletonIDs.IsValidIndex(SkeletonIndex) ? SkeletonIDs[SkeletonIndex] : INDEX_NONE;
-}
-
-
-void FMesh::AddSkeletonID(int32 SkeletonID)
-{
-	check(SkeletonID != INDEX_NONE);
-	SkeletonIDs.AddUnique(SkeletonID);
 }
 
 
@@ -657,6 +649,11 @@ int32 FMesh::GetDataSize() const
 		AdditionalBuffersSize += AdditionalBuffer.Value.GetDataSize();
 	}
 
+	for (const FCloth& ClothSection : ClothSections)
+	{
+		AdditionalBuffersSize += ClothSection.GetDataSize();
+	}
+	
 	return sizeof(FMesh)
 		+ IndexBuffers.GetDataSize()
 		+ VertexBuffers.GetDataSize()
@@ -861,6 +858,7 @@ void FMesh::EnsureSurfaceData()
 	if (!Surfaces.Num() && VertexBuffers.GetElementCount())
 	{
 		FMeshSurface& NewSurface = Surfaces.Emplace_GetRef();
+		ClothSections.AddDefaulted();
 
 		FSurfaceSubMesh& SubMesh = NewSurface.SubMeshes.Emplace_GetRef();
 		SubMesh.VertexBegin = 0;
@@ -882,6 +880,9 @@ void FMesh::ResetBufferIndices()
 MUTABLE_IMPLEMENT_POD_SERIALISABLE(FSurfaceSubMesh);
 MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FSurfaceSubMesh);
 
+MUTABLE_IMPLEMENT_POD_SERIALISABLE(EMorphUsageFlags);
+MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(EMorphUsageFlags);
+
 void FMeshSurface::Serialise(FOutputArchive& Arch) const
 {
 	Arch << SubMeshes;
@@ -889,6 +890,8 @@ void FMeshSurface::Serialise(FOutputArchive& Arch) const
 	Arch << BoneMapIndex;
 	Arch << BoneMapCount;
 	Arch << Id;
+	Arch << bCastShadow;
+	Arch << bRecomputeTangent;
 }
 
 
@@ -899,6 +902,109 @@ void FMeshSurface::Unserialise(FInputArchive& Arch)
 	Arch >> BoneMapIndex;
 	Arch >> BoneMapCount;
 	Arch >> Id;
+	Arch >> bCastShadow;
+	Arch >> bRecomputeTangent;
+}
+
+
+void FMeshMorph::Serialise(FOutputArchive& Arch) const
+{
+	Arch << Names;
+	Arch << MaximumValuePerMorph;
+	Arch << MinimumValuePerMorph;
+	Arch << BatchStartOffsetPerMorph;
+	Arch << BatchesPerMorph;
+
+	Arch << SurfacesInUsePerMorph;
+	Arch << UsageFlagsPerMorph;
+
+	Arch << NumTotalBatches;
+	Arch << PositionPrecision;
+	Arch << TangentZPrecision;
+}
+
+
+void FMeshMorph::Unserialise(FInputArchive& Arch)
+{
+	Arch >> Names;
+	Arch >> MaximumValuePerMorph;
+	Arch >> MinimumValuePerMorph;
+	Arch >> BatchStartOffsetPerMorph;
+	Arch >> BatchesPerMorph;
+
+	Arch >> SurfacesInUsePerMorph;
+	Arch >> UsageFlagsPerMorph;
+
+	Arch >> NumTotalBatches;
+	Arch >> PositionPrecision;
+	Arch >> TangentZPrecision;
+}
+
+
+void FSkinWeightProfile::CopyMetadata(const FSkinWeightProfile& From)
+{
+	Name = From.Name;
+	bDefaultProfile = From.bDefaultProfile;
+	DefaultProfileFromLODIndex = From.DefaultProfileFromLODIndex;
+	NumBoneInfluences = From.NumBoneInfluences;
+	bUse16BitBoneIndex = From.bUse16BitBoneIndex;
+	bUse16BitBoneWeight = From.bUse16BitBoneWeight;
+}
+
+
+void FSkinWeightProfile::Serialise(FOutputArchive& Arch) const
+{
+	Arch << Name;
+	Arch << bDefaultProfile;
+	Arch << DefaultProfileFromLODIndex;
+
+	Arch << NumBoneInfluences;
+	Arch << bUse16BitBoneIndex;
+	Arch << bUse16BitBoneWeight;
+
+	Arch << BoneIDs;
+	Arch << BoneWeights;
+	Arch << VertexIndexToInfluenceOffset;
+}
+
+
+void FSkinWeightProfile::Unserialise(FInputArchive& Arch)
+{
+	Arch >> Name;
+	Arch >> bDefaultProfile;
+	Arch >> DefaultProfileFromLODIndex;
+
+	Arch >> NumBoneInfluences;
+	Arch >> bUse16BitBoneIndex;
+	Arch >> bUse16BitBoneWeight;
+
+	Arch >> BoneIDs;
+	Arch >> BoneWeights;
+	Arch >> VertexIndexToInfluenceOffset;
+}
+
+MUTABLE_IMPLEMENT_POD_SERIALISABLE(FSkinWeightProfile::FVertexInfo);
+MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FSkinWeightProfile::FVertexInfo);
+
+void FMeshSocket::Serialise(FOutputArchive& Arch) const
+{
+	Arch << SocketName;
+	Arch << BoneName;
+	Arch << RelativeLocation;
+	Arch << RelativeRotation;
+	Arch << RelativeScale;
+	Arch << bForceAlwaysAnimated;
+}
+
+
+void FMeshSocket::Unserialise(FInputArchive& Arch)
+{
+	Arch >> SocketName;
+	Arch >> BoneName;
+	Arch >> RelativeLocation;
+	Arch >> RelativeRotation;
+	Arch >> RelativeScale;
+	Arch >> bForceAlwaysAnimated;
 }
 
 
@@ -920,21 +1026,18 @@ void FMesh::FBonePose::Unserialise(FInputArchive& Arch)
 
 void FMesh::Serialise(FOutputArchive& Arch) const
 {
+	check(!IsReference());
+	check(ClothSections.Num() <= 1);
+	
 	Arch << IndexBuffers;
 	Arch << VertexBuffers;
 	Arch << AdditionalBuffers;
 	Arch << Layouts;
 
-	Arch << SkeletonIDs;
-
-	Arch << Skeleton;
 	Arch << PhysicsBody;
 
 	Arch << uint32(Flags);
 	Arch << Surfaces;
-
-	Arch << Tags;
-	Arch << StreamedResources;
 
 	Arch << BonePoses;
 	Arch << BoneMap;
@@ -942,12 +1045,13 @@ void FMesh::Serialise(FOutputArchive& Arch) const
 	Arch << AdditionalPhysicsBodies;
 
 	Arch << MeshIDPrefix;
+	
+	Arch << ClothSections;
 
-	if ( IsReference() )
-	{
-		Arch << ReferenceID;
-		Arch << ReferencedMorph;
-	}
+	Arch << Morph;
+	Arch << MorphDataBuffer;
+
+	Arch << SkinWeightProfiles;
 }
 
 
@@ -958,9 +1062,6 @@ void FMesh::Unserialise(FInputArchive& Arch)
 	Arch >> AdditionalBuffers;
 	Arch >> Layouts;
 
-	Arch >> SkeletonIDs;
-
-	Arch >> Skeleton;
 	Arch >> PhysicsBody;
 
 	uint32 Temp;
@@ -969,21 +1070,19 @@ void FMesh::Unserialise(FInputArchive& Arch)
 
 	Arch >> Surfaces;
 
-	Arch >> Tags;
-	Arch >> StreamedResources;
-
 	Arch >> BonePoses;
 	Arch >> BoneMap;
 
 	Arch >> AdditionalPhysicsBodies;
 
 	Arch >> MeshIDPrefix;
+	
+	Arch >> ClothSections;
 
-	if (IsReference())
-	{
-		Arch >> ReferenceID;
-		Arch >> ReferencedMorph;
-	}
+	Arch >> Morph;
+	Arch >> MorphDataBuffer;
+	
+	Arch >> SkinWeightProfiles;
 }
 
 
@@ -997,7 +1096,9 @@ bool FMesh::IsSimilar(const FMesh& Other) const
 	}
 
 	bool bEqual = IndexBuffers == Other.IndexBuffers;
-	bEqual = bEqual && (ReferenceID == Other.ReferenceID);
+	bEqual = bEqual && (PassthroughObject == Other.PassthroughObject);
+
+	bEqual = bEqual && (SkeletonObjects == Other.SkeletonObjects);
 
 	if (bEqual && Skeleton != Other.Skeleton)
 	{
@@ -1024,13 +1125,19 @@ bool FMesh::IsSimilar(const FMesh& Other) const
 	}
 
 	bEqual = bEqual && (Surfaces == Other.Surfaces);
-	bEqual = bEqual && (Tags == Other.Tags);
+
+	bEqual = bEqual && (Morph == Other.Morph);
+	bEqual = bEqual && (MorphDataBuffer == Other.MorphDataBuffer);
 
 	// Special comparison for vertex buffers
 	if (bEqual)
 	{
 		bEqual = VertexBuffers.IsSimilarRobust(Other.VertexBuffers, false);
 	}
+	
+	bEqual = bEqual && (ClothSections == Other.ClothSections);
+
+	bEqual = bEqual && (SkinWeightProfiles == Other.SkinWeightProfiles);
 
 	return bEqual;
 }
@@ -1401,7 +1508,7 @@ namespace
             for (const FMeshBufferChannel& Channel : Buffer.Channels)
             {
 				Out += FString::Printf(TEXT("      Channel with format: %d semantic: %d %d, components: %d, offset: %d\n"),
-							Channel.Format, Channel.Semantic, Channel.SemanticIndex, Channel.ComponentCount, Channel.Offset);
+							EnumToUnderlyingType(Channel.Format), EnumToUnderlyingType(Channel.Semantic), Channel.SemanticIndex, Channel.ComponentCount, Channel.Offset);
                 
 				for (int32 ElemIndex = 0; uint32(ElemIndex) < ElemCount && ElemIndex < BufferElementLimit; ++ElemIndex)
                 {
@@ -1623,7 +1730,7 @@ void MeshCreateCollapsedVertexMap(const UE::Mutable::Private::FMesh* Mesh, TArra
 		const FVector3f& Vertex = Vertices[VertexIndex];
 
 		NearbyVertices.Reset();
-		VertHash.FindPointsInBall(Vertex, 0.00001,
+		VertHash.FindPointsInBall(Vertex, 0.00001f,
 			[&Vertex, &Vertices](const int32& Other) -> float {return FVector3f::DistSquared(Vertices[Other], Vertex); },
 			NearbyVertices);
 

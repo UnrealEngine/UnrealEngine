@@ -2,17 +2,17 @@
 
 #pragma once
 
-#include "Modules/ModuleInterface.h"
-#include "UObject/WeakObjectPtr.h"
 #include "IControlRigEditorModule.h"
 #include "IControlRigModule.h"
 #include "IAnimationEditor.h"
 #include "IAnimationEditorModule.h"
 #include "RigDependencyGraph/RigDependencyGraphPanelNodeFactory.h"
 
+class UControlRigRuntimeAsset;
 class IControlRigBaseEditor;
 class UBlueprint;
 class IAssetTypeActions;
+class ISequencer;
 class UMaterial;
 class UAnimSequence;
 class USkeletalMesh;
@@ -35,14 +35,17 @@ public:
 
 	/** FRigVMEditorModule interface */
 	virtual UClass* GetRigVMAssetClass() const override;
+	virtual UClass* GetRigVMLegacyBlueprintClass() const override;
 	virtual UClass* GetRigVMEdGraphSchemaClass() const override;
 	virtual UScriptStruct* GetRigVMExecuteContextStruct() const override;
 	virtual void GetNodeContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const URigVMEdGraphNode* EdGraphNode, URigVMNode* ModelNode, UToolMenu* Menu) const override;
 	virtual void GetPinContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const override;
 	virtual bool AssetsPublicFunctionsAllowed(const FAssetData& InAssetData) const override;
+	
 
 	/** IControlRigEditorModule interface */
 	virtual TSharedRef<IControlRigEditor> CreateControlRigEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UControlRigBlueprint* Blueprint) override;
+	virtual TSharedRef<IControlRigEditor> CreateControlRigEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UControlRigRuntimeAsset* Asset) override;
 	
 	/** Animation Toolbar Extender*/
 	void AddControlRigExtenderToToolMenu(FName InToolMenuName);
@@ -53,6 +56,7 @@ public:
 	CONTROLRIGEDITOR_API void BakeToControlRig(UClass* InClass,UAnimSequence* AnimSequence, USkeletalMesh* SkelMesh,USkeleton* InSkeleton);
 	static void OpenLevelSequence(UAnimSequence* AnimSequence);
 	static void UnLinkLevelSequence(UAnimSequence* AnimSequence);
+	static void ModifyLevelSequenceLinkSettings(UAnimSequence* AnimSequence);
 	void ExtendAnimSequenceMenu();
 
 	void GetDirectManipulationMenuActions(IRigVMClientHost* RigVMClientHost, URigVMNode* InNode, URigVMPin* ModelPin, UToolMenu* Menu) const;
@@ -61,8 +65,8 @@ private:
 	//property sections
 	TSharedRef<FPropertySection> RegisterPropertySection(FPropertyEditorModule& PropertyModule, FName ClassName, FName SectionName, FText DisplayName);
 	void UnregisterPropertySectionMappings();
-	TMultiMap<FName, FName> RegisteredPropertySections;
 
+	TMultiMap<FName, FName> RegisteredPropertySections;
 
 	/** Handle for our sequencer control rig parameter track editor */
 	FDelegateHandle ControlRigParameterTrackCreateEditorHandle;
@@ -80,4 +84,9 @@ private:
 	TArray<int32> WorkflowHandles;
 	
 	TSharedPtr<FRigDependencyGraphPanelNodeFactory> RigDependencyGraphPanelNodeFactory;
+
+	/** Guids for registered functions for creating custom UObjects for space and constraint channels for scripting*/
+	FGuid SpaceCustomChannelGuid;
+	FGuid ConstraintCustomChannelGuid;
+
 };

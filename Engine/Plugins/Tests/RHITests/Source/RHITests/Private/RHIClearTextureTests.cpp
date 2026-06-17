@@ -47,7 +47,7 @@ static void Test_ClearTextureBeginCapture(FRHICommandListImmediate& RHICmdList)
 {
 	if (GBeginEndCaptureHack)
 	{
-		RHICmdList.EndDrawingViewport(nullptr, true, false);
+		RHICmdList.EndDrawingViewport(nullptr, FRHIPresentArgs(/*.FrameCounter*/ GFrameCounterRenderThread, /*.bPresent*/ true, /*.bLockToVsync*/ false));
 		GDynamicRHI->RHIWaitForFlip(100000);
 		IRenderCaptureProvider::Get().CaptureFrame();
  		GDynamicRHI->RHISignalFlipEvent();
@@ -64,7 +64,7 @@ static void Test_ClearTextureEndCapture(FRHICommandListImmediate& RHICmdList)
 {
 	if (GBeginEndCaptureHack)
 	{
-		RHICmdList.EndDrawingViewport(nullptr, true, false);
+		RHICmdList.EndDrawingViewport(nullptr, FRHIPresentArgs(/*.FrameCounter*/ GFrameCounterRenderThread, /*.bPresent*/ true, /*.bLockToVsync*/ false));
 		GDynamicRHI->RHIWaitForFlip(100000);
 	}
 	else
@@ -126,7 +126,7 @@ struct FStagingTexturePool
 	void ReturnToPool(const TArray<FTestOperation>& TestOperations);
 	void FlushStagingTextures(FRHICommandListImmediate& RHICmdList, EPixelFormat PixelFormat);
 	void FlushAllStagingTextures(FRHICommandListImmediate& RHICmdList);
-	void PreallocateStagingTexture(FRHICommandListImmediate& RHICmdList, EPixelFormat PixelFormat, uint32 NumTextures);
+	void PreallocateStagingTexture(FRHICommandListBase& RHICmdList, EPixelFormat PixelFormat, uint32 NumTextures);
 
 private:
 	void Recycle(FRHICommandListImmediate& RHICmdList);
@@ -151,28 +151,28 @@ FRHITextureCreateDesc CreateTexture2DAtlasDesc(EPixelFormat PixelFormat, ERHIAcc
 	return RHITextureCreateDescAtlas;
 }
 
-FTextureRHIRef CreateTexture2DAtlasRT(FRHICommandListImmediate& RHICmdList, EPixelFormat PixelFormat, FUnorderedAccessViewRHIRef* OutUAV)
+FTextureRHIRef CreateTexture2DAtlasRT(FRHICommandListBase& RHICmdList, EPixelFormat PixelFormat, FUnorderedAccessViewRHIRef* OutUAV)
 {
-	FTextureRHIRef Texture2DAtlasRT =  RHICreateTexture(CreateTexture2DAtlasDesc(PixelFormat, ERHIAccess::UAVCompute, TexCreate_UAV | TexCreate_ShaderResource, TEXT("Texture2DAtlasRT")));
+	FTextureRHIRef Texture2DAtlasRT = RHICmdList.CreateTexture(CreateTexture2DAtlasDesc(PixelFormat, ERHIAccess::UAVCompute, TexCreate_UAV | TexCreate_ShaderResource, TEXT("Texture2DAtlasRT")));
 	*OutUAV = RHICmdList.CreateUnorderedAccessView(Texture2DAtlasRT, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(Texture2DAtlasRT));
 	(*OutUAV)->SetOwnerName(TEXT("Texture2DAtlasRT"));
 
 	return Texture2DAtlasRT;
 }
 
-FTextureRHIRef CreateTexture2DAtlasStaging(EPixelFormat PixelFormat)
+FTextureRHIRef CreateTexture2DAtlasStaging(FRHICommandListBase& RHICmdList, EPixelFormat PixelFormat)
 {
-	return RHICreateTexture(CreateTexture2DAtlasDesc(PixelFormat, ERHIAccess::CPURead, TexCreate_CPUReadback, TEXT("Texture2DAtlasStaging")));
+	return RHICmdList.CreateTexture(CreateTexture2DAtlasDesc(PixelFormat, ERHIAccess::CPURead, TexCreate_CPUReadback, TEXT("Texture2DAtlasStaging")));
 }
 
-void FStagingTexturePool::PreallocateStagingTexture(FRHICommandListImmediate& RHICmdList, EPixelFormat PixelFormat, uint32 NumTextures)
+void FStagingTexturePool::PreallocateStagingTexture(FRHICommandListBase& RHICmdList, EPixelFormat PixelFormat, uint32 NumTextures)
 {
 	CLEAR_TEST_SCOPED_NAMED_EVENT_F(TEXT("AllocateStaging: %d in flight"), FColor::Magenta, CurrentStagingTextures[PixelFormat].Num());
 	CurrentStagingTextures[PixelFormat].Reserve(NumTextures);
 	AvailableStagingTextures[PixelFormat].Reserve(NumTextures);
 	for (uint32 TextureIndex=0; TextureIndex < NumTextures; ++TextureIndex)
 	{
-		FTextureRHIRef Texture = CreateTexture2DAtlasStaging(PixelFormat);
+		FTextureRHIRef Texture = CreateTexture2DAtlasStaging(RHICmdList, PixelFormat);
 		CurrentStagingTextures[PixelFormat].Add(Texture);
 		AvailableStagingTextures[PixelFormat].Add(Texture);
 	}
@@ -301,7 +301,7 @@ static FString GetTextureName(const FRHITextureDesc& Desc)
 	FString TextureSuffix = Desc.IsTexture3D() ? FString::Printf(TEXT("x%d"), Desc.Depth) : Desc.IsTextureArray() ? FString::Printf(TEXT("x%d"), Desc.ArraySize) : TEXT("");
 	bool bIndependentRTVPerSlice = EnumHasAnyFlags(Desc.Flags, TexCreate_TargetArraySlicesIndependently);
 	FString SliceDesc = bIndependentRTVPerSlice ? TEXT("1 / Slice") : TEXT("All Slices");
-	return FString::Printf(TEXT("(%s %dx%d%s %d mips, 0x%X) %s %s, %s"), GetTextureDimensionString(Desc.Dimension), Desc.Extent.X, Desc.Extent.Y, *TextureSuffix, Desc.NumMips, Desc.Flags, GPixelFormats[Desc.Format].Name,
+	return FString::Printf(TEXT("(%s %dx%d%s %d mips, 0x%llX) %s %s, %s"), GetTextureDimensionString(Desc.Dimension), Desc.Extent.X, Desc.Extent.Y, *TextureSuffix, Desc.NumMips, EnumToUnderlyingType(Desc.Flags), GPixelFormats[Desc.Format].Name,
 		*Desc.ClearValue.GetClearColor().ToString(), *SliceDesc);
 }
 
@@ -364,7 +364,7 @@ struct FTestContext
 			check(CurrentTaskClearSuccess <= TextureNumClears[GlobalTextureIndex]);
 			if (CurrentTaskClearSuccess == TextureNumClears[GlobalTextureIndex] && GLogTestPassed)
 			{
- 				UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. Test_ClearTexture \"%s (%d clears)\""),
+ 				UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. Test_ClearTexture \"%ls (%d clears)\"",
  					*GetTextureName(RHITextureCreateDescs[GlobalTextureIndex]), TextureNumClears[GlobalTextureIndex]);
 			}
 		}
@@ -1097,7 +1097,7 @@ static void BlockGPUAndLaunchTestTasks(FRHICommandListImmediate& RHICmdList, con
 	{
 		// Also flushes the RHI thread
 		CLEAR_TEST_SCOPED_NAMED_EVENT_TEXT("Test_ClearTexture_BlockUntilGPUIdle", FColor::Magenta);
-		RHICmdList.BlockUntilGPUIdle();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 	}
 
 	for (FTestOperation& TestOperation : TestOperationGroup)
@@ -1210,7 +1210,7 @@ static void FillClearAndTest(FRHICommandListImmediate& RHICmdList, FRHITexture* 
 			}
 		}
 
-		RHICmdList.BlockUntilGPUIdle();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 		MapStagingSurfaces(RHICmdList, TestOperation.DrawResult);
 
@@ -1300,7 +1300,7 @@ static FShaderResourceViewRHIRef CreateClearTextureSRV(FRHICommandListImmediate&
 
 static bool TestDrawAtlasing(FRHICommandListImmediate& RHICmdList, FVertexDeclarationRHIRef VertexDeclarationRHI, const FRHITextureCreateDesc& RHITextureCreateDesc)
 {
-	FTextureRHIRef SourceTexture = RHICreateTexture(RHITextureCreateDesc);
+	FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(RHITextureCreateDesc);
 
 	// Create the SourceTexture
 	for (uint32 MipIndex=0; MipIndex < RHITextureCreateDesc.NumMips; ++MipIndex)
@@ -1354,13 +1354,13 @@ static bool TestDrawAtlasing(FRHICommandListImmediate& RHICmdList, FVertexDeclar
 
 	FUnorderedAccessViewRHIRef TmpTexture2DAtlasUAV;
 	FTextureRHIRef TmpTexture2DAtlas = CreateTexture2DAtlasRT(RHICmdList, SourceTexture->GetDesc().Format, &TmpTexture2DAtlasUAV);
-	FTextureRHIRef DestTextureStaging = CreateTexture2DAtlasStaging(SourceTexture->GetDesc().Format);
+	FTextureRHIRef DestTextureStaging = CreateTexture2DAtlasStaging(RHICmdList, SourceTexture->GetDesc().Format);
 
 	RHICmdList.Transition(FRHITransitionInfo(DestTextureStaging, ERHIAccess::CPURead, ERHIAccess::CopyDest));
 	RHICmdList.Transition(FRHITransitionInfo(SourceTexture, ERHIAccess::CopySrc, ERHIAccess::SRVCompute));
 	CopyTextureToUnpackedStaging(RHICmdList, SourceTexture, SourceTextureSRV, TmpTexture2DAtlas, TmpTexture2DAtlasUAV, DestTextureStaging, VertexDeclarationRHI);
 
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 	FStagingData DrawResult{ DestTextureStaging };
 	MapStagingSurfaces(RHICmdList, DrawResult);
 	bool bTestSuccess = VerifyTextureData(DrawResult, SourceTexture, CheckTestData);
@@ -1372,7 +1372,6 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 {
 	CLEAR_TEST_SCOPED_NAMED_EVENT_TEXT("Test_ClearTexture", FColor::Magenta);
 
-	RHICmdList.FlushResources();
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 
 	FVertexDeclarationElementList VertexDeclarationElements;
@@ -1421,7 +1420,6 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 			bTestDrawAtlasing &= TestDrawAtlasing(RHICmdList, VertexDeclarationRHI,
 				FRHITextureCreateDesc::Create3D(TEXT("SourceTexture"), 32, 32, 5, PixelFormat).SetNumMips(1).SetInitialState(ERHIAccess::CopySrc));
 
-			RHICmdList.FlushResources();
 			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 		}
 	}
@@ -1429,7 +1427,7 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 
 	if (!bTestDrawAtlasing)
 	{
-		UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"Test_ClearTexture\" 2D atlasing failed, aborting"));
+		UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Test_ClearTexture\" 2D atlasing failed, aborting");
 		return false;
 	}
 
@@ -1563,7 +1561,6 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 
 			{
 				CLEAR_TEST_SCOPED_NAMED_EVENT_TEXT(TEXT("FlushResources"), FColor::Magenta);
-				RHICmdList.FlushResources();
 				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 			}
 
@@ -1573,8 +1570,8 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 			FTextureRHIRef Texture;
 			FShaderResourceViewRHIRef TextureSRV;
 			{
-				CLEAR_TEST_SCOPED_NAMED_EVENT_TEXT(TEXT("RHICreateTexture"), FColor::Magenta);
-				Texture = RHICreateTexture(RHITextureCreateDescs[TextureIndex]);
+				CLEAR_TEST_SCOPED_NAMED_EVENT_TEXT(TEXT("CreateTexture"), FColor::Magenta);
+				Texture = RHICmdList.CreateTexture(RHITextureCreateDescs[TextureIndex]);
 				TextureSRV = CreateClearTextureSRV(RHICmdList, Texture);
 			}
 			TestContext.BatchStartTextureIndex = TextureIndex;
@@ -1601,7 +1598,7 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 			{
 				const FTestStageFailure& TestStageFailure = TestContext.TestStageFailures[TextureIndex];
 				const FString FailReason = FString::Printf(TEXT("Stage %d, Mip %d, Slice %d"), TestStageFailure.TestStage, TestStageFailure.MipIndex, TestStageFailure.SliceIndex);
-				UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"Test_ClearTexture for %s. %s (%d/%d clear tests)\""), 
+				UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Test_ClearTexture for %ls. %ls (%d/%d clear tests)\"", 
 					*GetTextureName(TestContext.RHITextureCreateDescs[TextureIndex]), *FailReason, TextureNumSuccess, TextureNumClears);
 			}
 		}
@@ -1609,11 +1606,11 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 
 		if (bResult)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"Test_ClearTexture (%d/%d clear tests)\""), NumClearsSuccess, NumClearsDone);
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"Test_ClearTexture (%d/%d clear tests)\"", NumClearsSuccess, NumClearsDone);
 		}
 		else
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"Test_ClearTexture (%d/%d clear tests)\""), NumClearsSuccess, NumClearsDone);
+			UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Test_ClearTexture (%d/%d clear tests)\"", NumClearsSuccess, NumClearsDone);
 		}
 
 		if (GBreakOnTestEnd)
@@ -1624,7 +1621,6 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 
 	}
 
-	RHICmdList.FlushResources();
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 
 	return bResult;

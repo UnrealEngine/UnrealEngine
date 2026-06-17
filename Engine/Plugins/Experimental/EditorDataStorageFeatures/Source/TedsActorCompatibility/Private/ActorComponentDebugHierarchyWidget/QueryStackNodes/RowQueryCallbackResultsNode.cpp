@@ -10,10 +10,19 @@ namespace UE::Editor::DataStorage::QueryStack
 	FRowQueryCallbackResultsNode::FRowQueryCallbackResultsNode(
 		ICoreProvider& Storage,
 		TSharedPtr<IQueryNode> InQueryNode,
-		ESyncFlags SyncFlags,
 		CallbackFn InCallbackFn)
-		: FRowQueryResultsNode(Storage, InQueryNode, SyncFlags)
-		, Callback(InCallbackFn)
+		: FRowQueryResultsNode(Storage, InQueryNode)
+		, Callback(MoveTemp(InCallbackFn))
+	{
+	}
+
+	FRowQueryCallbackResultsNode::FRowQueryCallbackResultsNode(
+		ICoreProvider& Storage,
+		TSharedPtr<IQueryNode> InQueryNode,
+		ESyncActions SyncAction,
+		CallbackFn InCallbackFn)
+		: FRowQueryResultsNode(Storage, InQueryNode, SyncAction)
+		, Callback(MoveTemp(InCallbackFn))
 	{
 	}
 

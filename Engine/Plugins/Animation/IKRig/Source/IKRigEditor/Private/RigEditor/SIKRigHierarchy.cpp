@@ -1973,11 +1973,19 @@ void SIKRigHierarchy::OnSelectionChanged(TSharedPtr<FIKRigTreeElement> Selection
 		return;
 	}
 
-	// update details view
-	const TArray<TSharedPtr<FIKRigTreeElement>> SelectedItems = TreeView->GetSelectedItems();
+	// update details view — reorder so the last clicked item is first, ensuring
+	// ShowDetailsForElements pivots on the correct type when a mixed selection is made
+	TArray<TSharedPtr<FIKRigTreeElement>> SelectedItems = TreeView->GetSelectedItems();
+	if (const TSharedPtr<FIKRigTreeElement> LastSelected = TreeView->LastSelected.Pin())
+	{
+		const int32 LastSelectedIndex = SelectedItems.IndexOfByPredicate(
+			[&LastSelected](const TSharedPtr<FIKRigTreeElement>& Item) { return Item == LastSelected; });
+		if (LastSelectedIndex > 0)
+		{
+			SelectedItems.Swap(0, LastSelectedIndex);
+		}
+	}
 	Controller->ShowDetailsForElements(SelectedItems);
-
-	// NOTE: we may want to set the last selected item here
 }
 
 TSharedRef<SWidget> SIKRigHierarchy::CreateAddNewMenu()

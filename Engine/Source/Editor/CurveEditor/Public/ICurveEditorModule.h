@@ -2,6 +2,7 @@
 
 #pragma  once
 
+#include "CurveEditorDelegates.h"
 #include "Misc/Attribute.h"
 #include "Modules/ModuleManager.h"
 #include "Modules/ModuleInterface.h"
@@ -40,6 +41,13 @@ struct FCurveEditorInitParams
 
 	/** Optional. If set, defines multipliers for zooming. */
 	TAttribute<const FCurveEditorZoomScaleConfig*> ZoomScalingAttr;
+
+	/**
+	 * Internally used for editing FCurveModels after they've been removed FCurveEditor::CurveData (e.g. once they're no longer visible).
+	 * Important for applying undo / redo commands on curves that are not visible when the user issues the undo / redo operation.
+	 * You can skip providing this if you never call FCurveEditor::RemoveCurve.
+	 */
+	UE::CurveEditor::FResolveCurveModelDelegate ResolveCurveModelDelegate;
 };
 
 /**
@@ -59,7 +67,7 @@ static ICurveEditorModule& Get()
 	}
 	
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<FExtender>, FCurveEditorMenuExtender, const TSharedRef<FUICommandList>);
-	virtual ~ICurveEditorModule() {}
+	virtual ~ICurveEditorModule() = default;
 
 	virtual FDelegateHandle RegisterEditorExtension(FOnCreateCurveEditorExtension InOnCreateCurveEditorExtension) = 0;
 	virtual void UnregisterEditorExtension(FDelegateHandle InHandle) = 0;

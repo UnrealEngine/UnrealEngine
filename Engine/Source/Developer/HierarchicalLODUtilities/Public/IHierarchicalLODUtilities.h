@@ -38,7 +38,7 @@ ENUM_CLASS_FLAGS(EClusterGenerationError);
 class IHierarchicalLODUtilities
 {
 public:	
-	virtual ~IHierarchicalLODUtilities() {}
+	virtual ~IHierarchicalLODUtilities() = default;
 
 	/**
 	* Recursively retrieves Actors from a LODActor and its child LODActors

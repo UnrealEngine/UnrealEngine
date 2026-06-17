@@ -12,6 +12,7 @@
 #include "MassProcessor.h"
 #include "MassEntityTrace.h"
 #include "MassRequirementAccessDetector.h"
+#include "Hash/xxhash.h"
 #if WITH_MASSENTITY_DEBUG
 #include "MassDebugLogging.h"
 #endif // WITH_MASSENTITY_DEBUG
@@ -30,7 +31,7 @@ namespace UE::Mass::Tweakables
 			{	TEXT("mass.AllowQueryParallelFor"), bAllowParallelExecution, TEXT("Controls whether EntityQueries are allowed to utilize ParallelFor construct"), ECVF_Cheat }
 		};
 	}
-}
+} // namespace UE::Mass::Tweakables
 
 //-----------------------------------------------------------------------------
 // FScopedEntityQueryContext
@@ -41,13 +42,34 @@ struct FScopedEntityQueryContext
 		: Query(InQuery), CachedExecutionContext(ExecutionContext)
 		, ScopedAccessDetector(InQuery)
 	{
+		// callback might pause execution until resources are available, must be made first
+		ExecutionContext.PreQueryCallback(&InQuery);
+		
 		CachedExecutionContext.PushQuery(InQuery);
 
+		// Setup output device to collect errors that can be reported by CacheSubsystemRequirements
+		FStringOutputDevice ErrorOutput;
+		UE::Mass::ErrorReporting::FScopedOutputDevice ScopedOutput(ErrorOutput);
 		bSubsystemRequirementsCached = CachedExecutionContext.CacheSubsystemRequirements(InQuery);
+		if (!bSubsystemRequirementsCached)
+		{
+#if WITH_MASSENTITY_DEBUG
+			UE_VLOG_UELOG(ExecutionContext.GetSharedEntityManager().Get().GetOwner(), LogMass, Log
+				, TEXT("Mass query '%s' can't be successfully set up due to subsystem requirements not being met: %s")
+				, *ExecutionContext.DebugGetExecutionDesc()
+				, *ErrorOutput);
+#else
+			UE_VLOG_UELOG(ExecutionContext.GetSharedEntityManager().Get().GetOwner(), LogMass, Log
+				, TEXT("Mass query can't be successfully set up due to subsystem requirements not being met: %s"), *ErrorOutput);
+#endif
+		}
 	}
 
 	~FScopedEntityQueryContext()
 	{
+		// The query has discovered all the chunks for processing.
+		CachedExecutionContext.PostQueryCallback(&Query);
+
 		if (IsSuccessfullySetUp())
 		{
 			CachedExecutionContext.ClearExecutionData();
@@ -220,8 +242,15 @@ void FMassEntityQuery::ForEachEntityChunkInCollections(TConstArrayView<FMassArch
 void FMassEntityQuery::ForEachEntityChunk(const FMassArchetypeEntityCollection& EntityCollection, FMassExecutionContext& ExecutionContext
 	, const FMassExecuteFunction& ExecuteFunction)
 {
-	// mz@todo I don't like that we're copying data here.
 	ExecutionContext.SetEntityCollection(EntityCollection);
+	ForEachEntityChunk(ExecutionContext, ExecuteFunction);
+	ExecutionContext.ClearEntityCollection();
+}
+
+void FMassEntityQuery::ForEachEntityChunk(FMassArchetypeEntityCollection&& EntityCollection, FMassExecutionContext& ExecutionContext
+	, const FMassExecuteFunction& ExecuteFunction)
+{
+	ExecutionContext.SetEntityCollection(Forward<FMassArchetypeEntityCollection>(EntityCollection));
 	ForEachEntityChunk(ExecutionContext, ExecuteFunction);
 	ExecutionContext.ClearEntityCollection();
 }
@@ -254,10 +283,28 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 
 			const FMassArchetypeHandle& ArchetypeHandle = ExecutionContext.GetEntityCollection().GetArchetype();
 			FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
-			ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction
-				, EmptyMapping
-				, ExecutionContext.GetEntityCollection().GetRanges()
-				, ChunkCondition);
+			
+			if (ExecutionContext.HasChunkQueueFunc())
+			{
+				for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& Range : ExecutionContext.GetEntityCollection().GetRanges())
+				{
+					ExecutionContext.QueueChunkChecked({
+						.SourceQuery = this,
+						.Archetype = &ArchetypeData,
+						.EntityRange = Range,
+						.ExecuteFunction = &ExecuteFunction,
+						.ChunkCondition = &ChunkCondition,
+						.RequirementMapping = nullptr,
+						.bParallelExecution = false});
+				}
+			}
+			else
+			{
+				ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction
+					, EmptyMapping
+					, ExecutionContext.GetEntityCollection().GetRanges()
+					, ChunkCondition);
+			}
 		}
 	}
 	else
@@ -288,10 +335,28 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			
 			UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH_REPORT_ARCHETYPE(ArchetypeData)
 			
-			ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction
-				, GetRequirementsMappingForArchetype(ArchetypeHandle)
-				, ExecutionContext.GetEntityCollection().GetRanges()
-				, ChunkCondition);
+			if (ExecutionContext.HasChunkQueueFunc())
+			{
+				for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& Range : ExecutionContext.GetEntityCollection().GetRanges())
+				{
+					ExecutionContext.QueueChunkChecked({
+						.SourceQuery = this,
+						.Archetype = &ArchetypeData,
+						.EntityRange = Range,
+						.ExecuteFunction = &ExecuteFunction,
+						.ChunkCondition = &ChunkCondition,
+						.RequirementMapping = &GetRequirementsMappingForArchetype(ArchetypeHandle),
+						.bParallelExecution = false });
+				}
+			}
+			else
+			{
+				ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction
+					, GetRequirementsMappingForArchetype(ArchetypeHandle)
+					, ExecutionContext.GetEntityCollection().GetRanges()
+					, ChunkCondition);
+			}
+			
 		}
 		else
 		{
@@ -305,10 +370,26 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 				const FMassArchetypeHandle& ArchetypeHandle = ValidArchetypes[ArchetypeIndex];
 				FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
 				
-				UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH_REPORT_ARCHETYPE(ArchetypeData)
+				if (ExecutionContext.HasChunkQueueFunc())
+				{
+					for (int32 ChunkIndex = 0; ChunkIndex < ArchetypeData.GetChunkCount(); ChunkIndex++)
+					{
+						ExecutionContext.QueueChunkChecked({
+							.SourceQuery = this,
+							.Archetype = &ArchetypeData,
+							.EntityRange = FMassArchetypeEntityCollection::FArchetypeEntityRange(ChunkIndex),
+							.ExecuteFunction = &ExecuteFunction,
+							.ChunkCondition = &ChunkCondition,
+							.RequirementMapping = &ArchetypeFragmentMapping[ArchetypeIndex] });
+					}
+				}
+				else
+				{
+					UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH_REPORT_ARCHETYPE(ArchetypeData)
 
-				ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction, ArchetypeFragmentMapping[ArchetypeIndex], ChunkCondition);
-				ExecutionContext.ClearFragmentViews(*this);
+					ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction, ArchetypeFragmentMapping[ArchetypeIndex], ChunkCondition);
+					ExecutionContext.ClearFragmentViews(*this);
+				}
 			}
 		}
 	}
@@ -381,10 +462,30 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			bDone = true;
 		}
 
-		UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH_REPORT_ARCHETYPE(ArchetypeData)
+		if (ExecutionContext.HasChunkQueueFunc())
+		{
+			const int32 MaxChunkIndex = FMath::Min(ArchetypeData.GetChunkCount(), Limiter.MaxChunkIndex);
+			Limiter.ChunkIndex = Limiter.ChunkIndex >= MaxChunkIndex ? 0 : FMath::Max(0, Limiter.ChunkIndex);
+			for (; Limiter.ChunkIndex < MaxChunkIndex && Limiter.EntityCountRemaining > 0; Limiter.ChunkIndex++)
+			{
+				const FMassArchetypeEntityCollection::FArchetypeEntityRange Range = FMassArchetypeEntityCollection::FArchetypeEntityRange(Limiter.ChunkIndex);
+				Limiter.EntityCountRemaining -= ArchetypeData.CalculateRangeLength(Range);
+				ExecutionContext.QueueChunkChecked({
+					.SourceQuery = this,
+					.Archetype = &ArchetypeData,
+					.EntityRange = Range,
+					.ExecuteFunction = &ExecuteFunction,
+					.ChunkCondition = &ChunkCondition,
+					.RequirementMapping = &ArchetypeFragmentMapping[ArchetypeIndex] });
+			}
+		}
+		else
+		{
+			UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH_REPORT_ARCHETYPE(ArchetypeData)
 
-		ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction, ArchetypeFragmentMapping[ArchetypeIndex], ChunkCondition, &Limiter);
-		ExecutionContext.ClearFragmentViews(*this);
+			ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction, ArchetypeFragmentMapping[ArchetypeIndex], ChunkCondition, &Limiter);
+			ExecutionContext.ClearFragmentViews(*this);
+		}
 		
 		if (Limiter.ChunkIndex >= ArchetypeData.GetChunkCount())
 		{
@@ -528,7 +629,23 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 	{
 		const EParallelForFlags ParallelForFlags = 
 			EnumHasAnyFlags(Flags, EParallelExecutionFlags::AutoBalance) ? EParallelForFlags::Unbalanced : EParallelForFlags::None;
-		if (bAllowParallelCommands)
+		
+		if (ExecutionContext.HasChunkQueueFunc())
+		{
+			for (FChunkJob& Job : Jobs)
+			{
+				const FMassQueryRequirementIndicesMapping* RequirementMapping = Job.ArchetypeIndex != INDEX_NONE ? &ArchetypeFragmentMapping[Job.ArchetypeIndex] : nullptr;
+				ExecutionContext.QueueChunkChecked({
+					.SourceQuery = this,
+					.Archetype = &Job.Archetype,
+					.EntityRange = Job.EntityRange,
+					.ExecuteFunction = &ExecuteFunction,
+					.ChunkCondition = &ChunkCondition,
+					.RequirementMapping = RequirementMapping,
+					.bParallelExecution = true});
+			}
+		}
+		else if (bAllowParallelCommands)
 		{
 			struct FTaskContext
 			{
@@ -583,6 +700,22 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 				}, ParallelForFlags);
 		}
 	}
+}
+
+uint64 FMassEntityQuery::CalculateArchetypeEntityOrderHash()
+{
+	return CalculateArchetypeHash_Internal([](const FMassArchetypeData* ArchetypeData)
+		{
+			return ArchetypeData->GetEntityOrderVersion();
+		});
+}
+
+uint64 FMassEntityQuery::CalculateArchetypeVersionHash()
+{
+	return CalculateArchetypeHash_Internal([](const FMassArchetypeData* ArchetypeData)
+		{
+			return ArchetypeData->GetArchetypeVersion();
+		});
 }
 
 int32 FMassEntityQuery::GetNumMatchingEntities()
@@ -687,6 +820,27 @@ void FMassEntityQuery::BuildOrderedArchetypeIndices(const int32 FirstNewArchetyp
 	}
 }
 
+uint64 FMassEntityQuery::CalculateArchetypeHash_Internal(TFunctionRef<uint32(const FMassArchetypeData*)> HashValueGetter)
+{
+	CacheArchetypes();
+
+	// The hash is created as a cumulative hash to make sure that the order of archetypes doesn't matter.
+	uint64 Hash = 0;
+	for (const FMassArchetypeHandle& ArchetypeHandle : ValidArchetypes)
+	{
+		if (const FMassArchetypeData* Archetype = FMassArchetypeHelper::ArchetypeDataFromHandle(ArchetypeHandle))
+		{
+			int32 HashValue = HashValueGetter(Archetype);
+			// Accept the possible overflow as a desired side effect.
+			Hash += FXxHash64::HashBuffer(&HashValue, sizeof(int32)).Hash;
+		}
+	}
+	// Further reduce the risk of a hash collision between two different sized archetype lists.
+	int32 ArchetypeCount = ValidArchetypes.Num();
+	Hash += FXxHash64::HashBuffer(&ArchetypeCount, sizeof(int32)).Hash;
+	return Hash;
+}
+
 void FMassEntityQuery::SortArchetypes(const int32 FirstNewArchetypeIndex)
 {
 	if (GroupSortingSteps.Num() == 0)
@@ -780,6 +934,7 @@ void FMassEntityQuery::ExportRequirements(FMassExecutionRequirements& OutRequire
 {
 	FMassSubsystemRequirements::ExportRequirements(OutRequirements);
 	FMassFragmentRequirements::ExportRequirements(OutRequirements);
+	EntityCreationRequirements.ExportRequirements(OutRequirements);
 }
 
 void FMassEntityQuery::DebugEnableEntityOwnerLogging()

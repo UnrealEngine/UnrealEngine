@@ -43,7 +43,7 @@ UWorldPartitionLandscapeBuilder::UWorldPartitionLandscapeBuilder(const FObjectIn
 
 	// Use default cell size or replace if included in command args
 	GetParamValue("IterativeCellSize=", IterativeCellSize);
-	UE_LOG(LogWorldPartitionLandscapeBuilder, Display, TEXT("IterativeCellSize: %d"), IterativeCellSize);
+	UE_LOGF(LogWorldPartitionLandscapeBuilder, Display, "IterativeCellSize: %d", IterativeCellSize);
 }
 
 bool UWorldPartitionLandscapeBuilder::RequiresCommandletRendering() const
@@ -67,7 +67,7 @@ bool UWorldPartitionLandscapeBuilder::RunInternal(UWorld* World, const FCellInfo
 	}
 	else
 	{
-		UE_LOG(LogWorldPartitionLandscapeBuilder, Error, TEXT("Failed to retrieve ULandscapeSubsystem."));
+		UE_LOGF(LogWorldPartitionLandscapeBuilder, Error, "Failed to retrieve ULandscapeSubsystem.");
 		return false;
 	}
 }

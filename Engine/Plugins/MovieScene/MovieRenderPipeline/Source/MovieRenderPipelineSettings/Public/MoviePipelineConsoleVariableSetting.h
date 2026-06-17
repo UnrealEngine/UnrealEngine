@@ -44,6 +44,7 @@ public:
 	virtual bool IsValidOnPrimary() const override { return true; }
 	MOVIERENDERPIPELINESETTINGS_API virtual void SetupForPipelineImpl(UMoviePipeline* InPipeline) override;
 	MOVIERENDERPIPELINESETTINGS_API virtual void TeardownForPipelineImpl(UMoviePipeline* InPipeline) override;
+	MOVIERENDERPIPELINESETTINGS_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 
 	// This needs to be higher priority than the Game Override setting so that the values the user specifies for cvars here are the ones actually applied during renders
 	// otherwise the Scalability Settings of the Game Override setting can change values away from what the user expects.

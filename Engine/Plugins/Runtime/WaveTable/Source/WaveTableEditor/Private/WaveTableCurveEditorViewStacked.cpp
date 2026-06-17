@@ -362,11 +362,41 @@ namespace WaveTable
 				DrawInfo.LinePoints[0].X = 0.0;
 				DrawInfo.LinePoints[1].X = Width;
 
-				DrawViewGridLineX(OutDrawElements, DrawInfo, DrawEffects, 1.0  /* OffsetAlpha */, true  /* bIsMajor */);
-				DrawViewGridLineX(OutDrawElements, DrawInfo, DrawEffects, 0.75 /* OffsetAlpha */, false /* bIsMajor */);
-				DrawViewGridLineX(OutDrawElements, DrawInfo, DrawEffects, 0.5  /* OffsetAlpha */, true  /* bIsMajor */);
-				DrawViewGridLineX(OutDrawElements, DrawInfo, DrawEffects, 0.25 /* OffsetAlpha */, false /* bIsMajor */);
-				DrawViewGridLineX(OutDrawElements, DrawInfo, DrawEffects, 0.0  /* OffsetAlpha */, true  /* bIsMajor */);
+				double DefaultValueHeight = -1.0;
+				if (const FWaveTableCurveModel* WaveTableCurveModel = static_cast<const FWaveTableCurveModel*>(CurveModel))
+				{
+					if (WaveTableCurveModel->ShowDefaultDashedLine())
+					{
+						double ValueMin = 0.0;
+						double ValueMax = 0.0;
+						WaveTableCurveModel->GetValueRange(ValueMin, ValueMax);
+						double DefaultValue = WaveTableCurveModel->GetDefaultDashedLineValue(); 
+						DefaultValueHeight = FMath::GetMappedRangeValueClamped(TRange<double>(ValueMin, ValueMax), TRange<double>(0.0, 1.0), DefaultValue);
+					}
+				}
+
+				// Dashed line on the default value
+				if (const FWaveTableCurveModel* WaveTableCurveModel = static_cast<const FWaveTableCurveModel*>(CurveModel))
+				{
+					if (WaveTableCurveModel->ShowDefaultDashedLine())
+					{	
+						DrawViewGridLineX(OutDrawElements, DrawInfo, DrawEffects, DefaultValueHeight  /* OffsetAlpha */, true  /* bIsMajor */, true /* bDashedLine */);
+					}
+				}
+				
+				TArray<double>OffsetAlphas = { 1.0, 0.75, 0.5, 0.25, 0.0 };
+				for (int OffsetAlphaIndex = 0; OffsetAlphaIndex < OffsetAlphas.Num(); ++OffsetAlphaIndex)
+				{
+					// Skip dashed line
+					double OffsetAlpha = OffsetAlphas[OffsetAlphaIndex];
+					if (FMath::IsNearlyEqual(OffsetAlpha, DefaultValueHeight))
+					{
+						continue;
+					}
+					// Even indices are major lines
+					bool bIsMajor = !static_cast<bool>(OffsetAlphaIndex % 2);
+					DrawViewGridLineX(OutDrawElements, DrawInfo, DrawEffects, OffsetAlphas[OffsetAlphaIndex], bIsMajor, false /* bDashedLine */);
+				}
 
 				// Vertical grid lines
 				{
@@ -479,7 +509,7 @@ namespace WaveTable
 			}
 		}
 
-		void SViewStacked::DrawViewGridLineX(FSlateWindowElementList& OutDrawElements, FGridDrawInfo& DrawInfo, ESlateDrawEffect DrawEffects, double OffsetAlpha, bool bIsMajor) const
+		void SViewStacked::DrawViewGridLineX(FSlateWindowElementList& OutDrawElements, FGridDrawInfo& DrawInfo, ESlateDrawEffect DrawEffects, double OffsetAlpha, bool bIsMajor, bool bDashedLine) const
 		{
 			double ValueMin = 0.0;
 			double ValueMax = 0.0;
@@ -489,22 +519,38 @@ namespace WaveTable
 			const double PixelBottom = DrawInfo.GetPixelBottom();
 			const double PixelTop = DrawInfo.GetPixelTop();
 
-			const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-			const FSlateFontInfo FontInfo = FCoreStyle::Get().GetFontStyle("CurveEd.InfoFont");
-
+			
 			const uint32 LineLayerId = DrawInfo.GetBaseLayerId() + CurveViewConstants::ELayerOffset::GridLines;
 
 			FLinearColor Color = bIsMajor ? DrawInfo.GetMajorGridColor() : DrawInfo.GetMinorGridColor();
 
 			DrawInfo.LinePoints[0].Y = DrawInfo.LinePoints[1].Y = DrawInfo.ScreenSpace.ValueToScreen(LowerValue + OffsetAlpha);
-			FSlateDrawElement::MakeLines(OutDrawElements, LineLayerId, DrawInfo.PaintGeometry, DrawInfo.LinePoints, DrawEffects, Color, false);
 
+			if (bDashedLine)
+			{
+				// There is no FVector2d version of MakeDashedLines, so convert 
+				TArray<FVector2f> FloatPoints;
+				Algo::Transform(DrawInfo.LinePoints, FloatPoints, [](FVector2d DoubleIn)
+					{
+						return FVector2f(DoubleIn);
+					});
+				FSlateDrawElement::MakeDashedLines(OutDrawElements, LineLayerId, DrawInfo.PaintGeometry, MoveTemp(FloatPoints), DrawEffects, Color);
+			}
+			else
+			{
+				FSlateDrawElement::MakeLines(OutDrawElements, LineLayerId, DrawInfo.PaintGeometry, DrawInfo.LinePoints, DrawEffects, Color, false);
+			}
+
+			// Label
 			FText Label = FText::AsNumber(FMath::Lerp(ValueMin, ValueMax, OffsetAlpha), &DrawInfo.LabelFormat);
 
 			if (const FWaveTableCurveModel* CurveModel = static_cast<const FWaveTableCurveModel*>(DrawInfo.GetCurveModel()))
 			{
 				FormatOutputLabel(*CurveModel, DrawInfo.LabelFormat, Label);
 			}
+
+			const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+			const FSlateFontInfo FontInfo = FCoreStyle::Get().GetFontStyle("CurveEd.InfoFont");
 
 			const FVector2D LabelSize = FontMeasure->Measure(Label, FontInfo);
 			double LabelY = FMath::Lerp(PixelBottom, PixelTop, OffsetAlpha);

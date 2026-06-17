@@ -29,7 +29,7 @@ class FComplex
 	FReal MImaginary;
 };
 
-FComplex operator*(const FReal Other, const FComplex Complex)
+inline FComplex operator*(const FReal Other, const FComplex Complex)
 {
 	return Complex * Other;
 }

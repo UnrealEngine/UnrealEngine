@@ -15,7 +15,7 @@ class FSlateUpdatableTexture
 {
 public:
 	/** Virtual destructor */
-	virtual ~FSlateUpdatableTexture() {}
+	virtual ~FSlateUpdatableTexture() = default;
 
 	/**
 	 * Gets the interface to the underlying platform independent texture

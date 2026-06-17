@@ -110,7 +110,7 @@ void FTextureShareCoreObject::SendNotificationEvents(const bool bInterprocessMem
 							TSharedPtr<FEvent, ESPMode::ThreadSafe> Event = Owner.OpenInterprocessEvent(EventGuid);
 							if (!Event.IsValid())
 							{
-								UE_LOG(LogTextureShareCoreObject, Error, TEXT("TS'%s': Can't open remote event from process '%s'"), *GetName(), *RemoteObjectIt->Desc.ProcessName.ToString());
+								UE_LOGF(LogTextureShareCoreObject, Error, "TS'%ls': Can't open remote event from process '%ls'", *GetName(), *RemoteObjectIt->Desc.ProcessName.ToString());
 							}
 
 							CachedNotificationEvents.Emplace(EventGuid, Event);

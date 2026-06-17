@@ -59,7 +59,7 @@ bool FPerfCounters::Initialize()
 	const int32 StatsPort = IPerfCountersModule::GetHTTPStatsPort();
 	if (StatsPort < 0)
 	{
-		UE_LOG(LogPerfCounters, Log, TEXT("FPerfCounters JSON socket disabled."));
+		UE_LOGF(LogPerfCounters, Log, "FPerfCounters JSON socket disabled.");
 		return true;
 	}
 
@@ -67,8 +67,8 @@ bool FPerfCounters::Initialize()
 	HttpRouter = FHttpServerModule::Get().GetHttpRouter(StatsPort, /* bFailOnBindFailure = */ true);
 	if (!HttpRouter)
 	{
-		UE_LOG(LogPerfCounters, Error, 
-			TEXT("FPerfCounters unable to bind to specified statsPort [%d]"), StatsPort);
+		UE_LOGF(LogPerfCounters, Error, 
+			"FPerfCounters unable to bind to specified statsPort [%d]", StatsPort);
 		return false;
 	}
 
@@ -78,8 +78,8 @@ bool FPerfCounters::Initialize()
 		FHttpRequestHandler::CreateSP(this, &FPerfCounters::ProcessStatsRequest));
 	if(!StatsRouteHandle.IsValid())
 	{
-		UE_LOG(LogPerfCounters, Error,
-			TEXT("FPerfCounters unable bind route: /stats"));
+		UE_LOGF(LogPerfCounters, Error,
+			"FPerfCounters unable bind route: /stats");
 		return false;
 	}
 
@@ -88,8 +88,8 @@ bool FPerfCounters::Initialize()
 		FHttpRequestHandler::CreateSP(this, &FPerfCounters::ProcessExecRequest));
 	if(!ExecRouteHandle.IsValid())
 	{
-		UE_LOG(LogPerfCounters, Error,
-			TEXT("FPerfCounters unable bind route: /exec"));
+		UE_LOGF(LogPerfCounters, Error,
+			"FPerfCounters unable bind route: /exec");
 		return false;
 	}
 
@@ -137,12 +137,12 @@ FString FPerfCounters::GetAllCountersAsJson()
 
 void FPerfCounters::ResetStatsForNextPeriod()
 {
-	UE_LOG(LogPerfCounters, Verbose, TEXT("Clearing perf counters."));
+	UE_LOGF(LogPerfCounters, Verbose, "Clearing perf counters.");
 	for (TMap<FString, FJsonVariant>::TIterator It(PerfCounterMap); It; ++It)
 	{
 		if (It.Value().Flags & IPerfCounters::Flags::Transient)
 		{
-			UE_LOG(LogPerfCounters, Verbose, TEXT("  Removed '%s'"), *It.Key());
+			UE_LOGF(LogPerfCounters, Verbose, "  Removed '%ls'", *It.Key());
 			It.RemoveCurrent();
 		}
 	}
@@ -172,7 +172,7 @@ void FPerfCounters::TickZeroLoad(float DeltaTime)
 	{
 		for (const FString& LogMessage : LogMessages)
 		{
-			UE_LOG(LogPerfCounters, Warning, TEXT("%s"), *LogMessage);
+			UE_LOGF(LogPerfCounters, Warning, "%ls", *LogMessage);
 		}
 	}
 }
@@ -281,7 +281,7 @@ double FPerfCounters::GetNumber(const FString& Name, double DefaultValue)
 
 	if (JsonValue->Format != FJsonVariant::Number)
 	{
-		UE_LOG(LogPerfCounters, Warning, TEXT("Attempting to get PerfCounter '%s' as number, but it is not (Json format=%d). Default value %f will be returned"), 
+		UE_LOGF(LogPerfCounters, Warning, "Attempting to get PerfCounter '%ls' as number, but it is not (Json format=%d). Default value %f will be returned", 
 			*Name, static_cast<int32>(JsonValue->Format), DefaultValue);
 
 		return DefaultValue;
@@ -323,7 +323,7 @@ bool FPerfCounters::StartMachineLoadTracking(double TickRate, const TArray<doubl
 {
 	if (UNLIKELY(ZeroLoadRunnable != nullptr || ZeroLoadThread != nullptr))
 	{
-		UE_LOG(LogPerfCounters, Warning, TEXT("Machine load tracking has already been started."));
+		UE_LOGF(LogPerfCounters, Warning, "Machine load tracking has already been started.");
 		return false;
 	}
 
@@ -333,7 +333,7 @@ bool FPerfCounters::StartMachineLoadTracking(double TickRate, const TArray<doubl
 
 	if (UNLIKELY(ZeroLoadRunnable == nullptr))
 	{
-		UE_LOG(LogPerfCounters, Warning, TEXT("Failed to create zero load thread."));
+		UE_LOGF(LogPerfCounters, Warning, "Failed to create zero load thread.");
 
 		delete ZeroLoadThread;
 		ZeroLoadThread = nullptr;
@@ -348,14 +348,14 @@ bool FPerfCounters::StopMachineLoadTracking()
 {
 	if (UNLIKELY(ZeroLoadRunnable == nullptr || ZeroLoadThread == nullptr))
 	{
-		UE_LOG(LogPerfCounters, Warning, TEXT("Machine load tracking has already been stopped."));
+		UE_LOGF(LogPerfCounters, Warning, "Machine load tracking has already been stopped.");
 		return false;
 	}
 
 	// this will first call Stop()
 	if (!ZeroLoadRunnable->Kill(true))
 	{
-		UE_LOG(LogPerfCounters, Warning, TEXT("Could not kill zero-load thread, crash imminent."));
+		UE_LOGF(LogPerfCounters, Warning, "Could not kill zero-load thread, crash imminent.");
 	}
 
 	// set the its histogram as one of counters

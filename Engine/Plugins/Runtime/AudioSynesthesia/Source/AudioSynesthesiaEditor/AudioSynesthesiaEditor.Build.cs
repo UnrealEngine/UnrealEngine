@@ -6,29 +6,27 @@ public class AudioSynesthesiaEditor : ModuleRules
 {
 	public AudioSynesthesiaEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
-
-		//bFasterWithoutUnity = true;
-
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AudioAnalyzer",
+				"AudioEditor",
+				"AudioSynesthesia",
 				"Core",
 				"CoreUObject",
 				"Engine",
 				"EditorFramework",
+				"EditorStyle",
+				"InputCore",
+				"Slate",
+				"SlateCore",
 				"UnrealEd",
-				"AudioSynesthesia",
-				"AudioAnalyzer",
-                "InputCore",
-                "Slate",
-                "SlateCore",
-                "EditorStyle"
             }
         );
 
-		PrivateIncludePathModuleNames.AddRange(
+		PrivateDependencyModuleNames.AddRange(
 			new string[] {
-				"AssetTools"
+				"AssetDefinition"
 			});
 	}
 }

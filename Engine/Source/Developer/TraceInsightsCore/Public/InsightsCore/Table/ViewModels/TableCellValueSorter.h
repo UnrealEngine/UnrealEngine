@@ -54,7 +54,7 @@ class FTableCellValueSorter : public ITableCellValueSorter
 {
 public:
 	UE_API FTableCellValueSorter(const FName InName, const FText& InShortName, const FText& InTitleName, const FText& InDescription, TSharedRef<FTableColumn> InColumnRef);
-	virtual ~FTableCellValueSorter() {}
+	virtual ~FTableCellValueSorter() = default;
 
 	virtual FName GetName() const override { return Name; }
 	virtual FText GetShortName() const override { return ShortName; }
@@ -68,6 +68,9 @@ public:
 	UE_API virtual void Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const override;
 
 	virtual void SetAsyncOperationProgress(IAsyncOperationProgress* InAsyncOperationProgress) override { AsyncOperationProgress = InAsyncOperationProgress; }
+
+	bool ShouldSortGroupsFirst() const { return bShouldSortGroupsFirst; }
+	void SetShouldSortGroupsFirst(bool bOnOff) { bShouldSortGroupsFirst = bOnOff; }
 
 protected:
 	// Attempts to cancel the sort by throwing an exception. If exceptions are not available the return value is meant to be returned from sort predicates to speed up the sort.
@@ -89,6 +92,8 @@ protected:
 	FTreeNodeCompareFunc DescendingCompareDelegate;
 
 	IAsyncOperationProgress* AsyncOperationProgress = nullptr;
+
+	bool bShouldSortGroupsFirst = true;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

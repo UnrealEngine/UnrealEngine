@@ -82,8 +82,7 @@ public:
 		}
 	}
 
-	virtual ~FPBDExtremeDeformationConstraints()
-	{}
+	virtual ~FPBDExtremeDeformationConstraints() = default;
 
 	void SetProperties(const FCollectionPropertyConstFacade& PropertyCollection,
 		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps)

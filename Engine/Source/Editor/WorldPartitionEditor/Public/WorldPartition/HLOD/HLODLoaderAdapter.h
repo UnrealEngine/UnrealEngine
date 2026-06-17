@@ -16,7 +16,4 @@ protected:
 	virtual void ForEachActor(TFunctionRef<void(const FWorldPartitionHandle&)> InOperation) const override;
 	virtual bool PassActorDescFilter(const FWorldPartitionHandle& ActorHandle) const override;
 	//~ End ILoaderAdapter interface
-
-private:
-	bool ShouldLoadHLOD(const FHLODActorDesc& HLODActorDesc) const;	
 };

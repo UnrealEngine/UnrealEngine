@@ -7,11 +7,7 @@
 
 #include "GeometryCollectionMathNodes.generated.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-namespace Dataflow = UE::Dataflow;
-#else
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
-#endif
 
 /**
 *
@@ -1356,7 +1352,7 @@ public:
 	FVector VectorA = FVector(0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Normalize", meta = (DataflowInput));
-	float Tolerance = 0.0001;
+	float Tolerance = 0.0001f;
 
 	UPROPERTY(meta = (DataflowOutput))
 	FVector ReturnValue = FVector(0.f);

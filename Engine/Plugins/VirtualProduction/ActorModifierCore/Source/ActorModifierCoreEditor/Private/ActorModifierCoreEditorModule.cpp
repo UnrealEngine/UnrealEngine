@@ -18,7 +18,10 @@ void FActorModifierCoreEditorModule::StartupModule()
 
 void FActorModifierCoreEditorModule::ShutdownModule()
 {
-	UnregisterDetailCustomizations();
+	if (UObjectInitialized() && !IsEngineExitRequested())
+	{
+		UnregisterDetailCustomizations();
+	}
 }
 
 void FActorModifierCoreEditorModule::RegisterDetailCustomizations()

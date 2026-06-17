@@ -10,6 +10,8 @@
 #include "Interfaces/TurnBasedMatchInterface.h"
 #include <GameKit/GKLocalPlayer.h>
 
+#include "IOS/IOSAsyncTask.h"
+
 DEFINE_LOG_CATEGORY_STATIC(LogTurnBasedInterfaceIOS, Verbose, All);
 
 #define INCLUDE_LOCAL_PLAYER (true)
@@ -21,7 +23,7 @@ FTurnBasedMatchIOS::FTurnBasedMatchIOS(GKTurnBasedMatch* _Match, NSArray* Player
 {
 	if (!Match)
 	{
-		UE_LOG(LogTurnBasedInterfaceIOS, Error, TEXT("GKTurnBasedMatch required to create a FTurnBasedMatchIOS"));
+		UE_LOGF(LogTurnBasedInterfaceIOS, Error, "GKTurnBasedMatch required to create a FTurnBasedMatchIOS");
 	}
 
 	for (GKPlayer* player in PlayerArray)
@@ -104,7 +106,7 @@ int32 FTurnBasedMatchIOS::GetLocalPlayerIndex() const
 	IOnlineIdentityPtr IdentityInterface = OSS ? OSS->GetIdentityInterface() : NULL;
 	if (!IdentityInterface.IsValid())
 	{
-		UE_LOG(LogTurnBasedInterfaceIOS, Warning, TEXT("No Online Identity"));
+		UE_LOGF(LogTurnBasedInterfaceIOS, Warning, "No Online Identity");
 		return 0;
 	}
 
@@ -167,7 +169,7 @@ int32 FTurnBasedMatchIOS::GetPlayerIndexForPlayer(NSString* PlayerID) const
 			return playerIndex;
 		}
 	}
-	UE_LOG(LogTurnBasedInterfaceIOS, Warning, TEXT("Failed to find participant %s in match"), StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(PlayerID.UTF8String)).Get());
+	UE_LOGF(LogTurnBasedInterfaceIOS, Warning, "Failed to find participant %ls in match", StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(PlayerID.UTF8String)).Get());
 	return 0;
 }
 
@@ -388,7 +390,7 @@ void FOnlineTurnBasedIOS::LoadAllMatches(FLoadTurnBasedMatchesSignature MatchesL
 {
 	if (NumberOfMatchesBeingLoaded > 0)
 	{
-		UE_LOG(LogTurnBasedInterfaceIOS, Warning, TEXT("Requesting load all matches whilst we are still loading matches"));
+		UE_LOGF(LogTurnBasedInterfaceIOS, Warning, "Requesting load all matches whilst we are still loading matches");
 		return;
 	}
 

@@ -206,7 +206,7 @@ void UMovieSceneScalingAnchors::UpdateCurve(UMovieScenePlayRateCurve* Curve) con
 
 	FFrameNumber PlaybackStart = UE::MovieScene::DiscreteInclusiveLower(GetTypedOuter<UMovieScene>()->GetPlaybackRange());
 
-	Curve->bManualPlaybackStart = true;
+	Curve->AnchorMode = EMovieScenePlayRateCurveAnchorMode::Manual;
 	Curve->PlaybackStartFrame = 0;//PlaybackStart;
 
 	CurrentAnchors.Reset();

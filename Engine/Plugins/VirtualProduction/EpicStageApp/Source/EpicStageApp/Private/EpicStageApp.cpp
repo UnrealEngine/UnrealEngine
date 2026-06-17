@@ -3,6 +3,8 @@
 #include "EpicStageApp.h"
 #include "IWebRemoteControlModule.h"
 
+IMPLEMENT_MODULE(FEpicStageAppModule, EpicStageApp);
+
 void FEpicStageAppModule::StartupModule()
 {
 	IWebRemoteControlModule& WebRemoteControl = FModuleManager::LoadModuleChecked<IWebRemoteControlModule>("WebRemoteControl");

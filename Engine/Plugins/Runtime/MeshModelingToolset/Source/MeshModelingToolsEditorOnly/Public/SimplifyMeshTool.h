@@ -7,6 +7,7 @@
 #include "BaseTools/SingleSelectionMeshEditingTool.h"
 #include "MeshOpPreviewHelpers.h"
 #include "Properties/RemeshProperties.h"
+#include "Properties/MeshWeightChannelProperties.h"
 #include "CleaningOps/SimplifyMeshOp.h"		// required in header for enum types
 #include "SimplifyMeshTool.generated.h"
 
@@ -30,6 +31,17 @@ public:
 };
 
 
+
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class EApplyWeightMapToSimplifyMeasure : uint32
+{
+	None = 0 UMETA(Hidden),
+	QuadricError = 1 << 0,
+	GeometricTolerance = 1 << 1,
+	EdgeLengths = 1 << 2,
+	All = 0b111 UMETA(Hidden)
+};
+ENUM_CLASS_FLAGS(EApplyWeightMapToSimplifyMeasure);
 
 /**
  * Standard properties of the Simplify operation
@@ -59,6 +71,11 @@ public:
 		EditCondition = "SimplifierType == ESimplifyType::ClusterBased || (TargetMode == ESimplifyTargetType::EdgeLength && SimplifierType != ESimplifyType::UEStandard && SimplifierType != ESimplifyType::MinimalPlanar && SimplifierType != ESimplifyType::MinimalPolygroup)"))
 	float TargetEdgeLength;
 
+	/** Square root of target quadric error */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (UIMin = "0.0", UIMax = "100.0", ClampMin = "0.", ClampMax = "10000.0",
+		EditCondition = "TargetMode == ESimplifyTargetType::QuadricError && (SimplifierType != ESimplifyType::UEStandard && SimplifierType != ESimplifyType::MinimalPlanar && SimplifierType != ESimplifyType::MinimalPolygroup && SimplifierType != ESimplifyType::ClusterBased)"))
+	float TargetQuadricErrorRoot = 0;
+
 	/** Target triangle count */
 	UPROPERTY(EditAnywhere, Category = Options, meta = (UIMin = "4", UIMax = "10000", ClampMin = "1", ClampMax = "9999999999",
 				EditCondition = "TargetMode == ESimplifyTargetType::TriangleCount && SimplifierType != ESimplifyType::MinimalPlanar && SimplifierType != ESimplifyType::MinimalPolygroup && SimplifierType != ESimplifyType::ClusterBased"))
@@ -71,12 +88,12 @@ public:
 
 	/** Angle threshold in degrees used for testing if two triangles should be considered coplanar, or two lines collinear */
 	UPROPERTY()
-	float MinimalAngleThreshold = 0.01;
+	float MinimalAngleThreshold = 0.01f;
 
 	//~ Note PolyEdgeAngleTolerance is very similar to MinimalAngleThreshold, but not redundant b/c the useful ranges are very different (MinimalAngleThreshold should generally be kept very small)
 	/** Threshold angle change (in degrees) along a polygroup edge, above which a vertex must be added */
 	UPROPERTY(EditAnywhere, Category = Options, meta = (UIMin = "0.001", ClampMin = "0.0", UIMax = "90.0", ClampMax = "180.0", EditCondition = "SimplifierType == ESimplifyType::MinimalPolygroup"))
-	float PolyEdgeAngleTolerance = .1;
+	float PolyEdgeAngleTolerance = .1f;
 
 	/** Threshold angle change (in degrees) between adjacent boundary edges, above which the common vertex must be preserved */
 	UPROPERTY(EditAnywhere, Category = Options, meta = (UIMin = "0.001", ClampMin = "0.0", UIMax = "90.0", ClampMax = "180.0", EditCondition = "SimplifierType == ESimplifyType::ClusterBased"))
@@ -94,6 +111,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = Options, meta = (UIMin = "0.0", UIMax = "10.0", ClampMin = "0.0", ClampMax = "10000000.0",
 				EditCondition = "bGeometricConstraint && SimplifierType != ESimplifyType::UEStandard && SimplifierType != ESimplifyType::MinimalPolygroup"))
 	float GeometricTolerance;
+
+	/** Optional regularization term to favor vertices remaining near their original locations. Using a small regularization weight can give cleaner topology in flat regions. */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (UIMin = "0.0", UIMax = "0.01", ClampMin = "0.0", ClampMax = "10.0",
+		EditCondition = "SimplifierType != ESimplifyType::UEStandard && SimplifierType != ESimplifyType::MinimalPolygroup && SimplifierType != ESimplifyType::ClusterBased"))
+	float RegularizeWeight = 0.000001f;
+
+	UPROPERTY(EditAnywhere, Category = Options, meta = (Bitmask, BitmaskEnum = "/Script/MeshModelingToolsEditorOnly.EApplyWeightMapToSimplifyMeasure"))
+	uint32 ApplyWeightMapTo = (int32)EApplyWeightMapToSimplifyMeasure::All;
 
 	/** Display colors corresponding to the mesh's polygon groups */
 	UPROPERTY(EditAnywhere, Category = Display)
@@ -154,6 +179,9 @@ private:
 	TObjectPtr<USimplifyMeshToolProperties> SimplifyProperties;
 
 	UPROPERTY()
+	TObjectPtr<UMeshWeightChannelDensityProperties> WeightMapProperties;
+
+	UPROPERTY()
 	TObjectPtr<UMeshStatisticsProperties> MeshStatisticsProperties;
 
 	UPROPERTY()
@@ -162,6 +190,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMeshElementsVisualizer> MeshElementsDisplay;
 
+	// cached mesh description version of the original mesh -- created (by conversion or copy) as needed
 	TSharedPtr<FMeshDescription, ESPMode::ThreadSafe> OriginalMeshDescription;
 	// Dynamic Mesh versions precomputed in Setup (rather than recomputed for every simplify op)
 	TSharedPtr<UE::Geometry::FDynamicMesh3, ESPMode::ThreadSafe> OriginalMesh;

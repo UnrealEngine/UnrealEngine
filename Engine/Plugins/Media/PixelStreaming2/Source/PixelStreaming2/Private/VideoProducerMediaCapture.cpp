@@ -97,22 +97,22 @@ namespace UE::PixelStreaming2
 		switch (MediaCapture->GetState())
 		{
 			case EMediaCaptureState::Capturing:
-				UE_LOG(LogPixelStreaming2, Log, TEXT("Starting media capture for Pixel Streaming."));
+				UE_LOGF(LogPixelStreaming2, Log, "Starting media capture for Pixel Streaming.");
 				break;
 			case EMediaCaptureState::Stopped:
 				if (MediaCapture->WasViewportResized())
 				{
-					UE_LOG(LogPixelStreaming2, Log, TEXT("Pixel Streaming capture was stopped due to resize, going to restart capture."));
+					UE_LOGF(LogPixelStreaming2, Log, "Pixel Streaming capture was stopped due to resize, going to restart capture.");
 					// If it was stopped and viewport resized we assume resize caused the stop, so try a restart of capture here.
 					StartActiveViewportCapture();
 				}
 				else
 				{
-					UE_LOG(LogPixelStreaming2, Log, TEXT("Stopping media capture for Pixel Streaming."));
+					UE_LOGF(LogPixelStreaming2, Log, "Stopping media capture for Pixel Streaming.");
 				}
 				break;
 			case EMediaCaptureState::Error:
-				UE_LOG(LogPixelStreaming2, Log, TEXT("Pixel Streaming capture hit an error, capturing will stop."));
+				UE_LOGF(LogPixelStreaming2, Log, "Pixel Streaming capture hit an error, capturing will stop.");
 				break;
 			default:
 				break;

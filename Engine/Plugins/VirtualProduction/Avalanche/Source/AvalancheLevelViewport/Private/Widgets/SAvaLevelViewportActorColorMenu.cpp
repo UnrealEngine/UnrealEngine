@@ -1244,7 +1244,7 @@ TSharedRef<SWidget> SAvaLevelViewportActorColorMenu::BuildThemesMenu()
 							{
 									if (Index != ActiveThemeIndex && ColorThemes[Index].GetName().Equals(NewNameString, ESearchCase::IgnoreCase))
 								{
-									UE_LOG(AvaLevelViewportLog, Error, TEXT("Theme with that name already exists."));
+									UE_LOGF(AvaLevelViewportLog, Error, "Theme with that name already exists.");
 									return;
 								}
 							}
@@ -1452,7 +1452,7 @@ TSharedRef<SWidget> SAvaLevelViewportActorColorMenu::BuildThemesMenu()
 						{
 							if (ColorThemes[Index].GetName().Equals(NewNameString, ESearchCase::IgnoreCase))
 							{
-								UE_LOG(AvaLevelViewportLog, Error, TEXT("Theme with that name already exists."));
+								UE_LOGF(AvaLevelViewportLog, Error, "Theme with that name already exists.");
 								return;
 							}
 						}

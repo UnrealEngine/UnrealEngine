@@ -29,7 +29,7 @@ void UPixelStreamingSignallingComponent::Connect(const FString& Url)
 
 	if(Components.Num() < 2)
 	{
-		UE_LOG(LogPixelStreamingPlayer, Error, TEXT("Incorrectly formated connection URL. Ensure URL is in the format (protocol)://(ip):(port)"));
+		UE_LOGF(LogPixelStreamingPlayer, Error, "Incorrectly formated connection URL. Ensure URL is in the format (protocol)://(ip):(port)");
 		return;
 	}
 
@@ -61,7 +61,7 @@ void UPixelStreamingSignallingComponent::SendOffer(const FPixelStreamingSessionD
 {
 	if (Offer.SDP == nullptr)
 	{
-		UE_LOG(LogPixelStreamingPlayer, Error, TEXT("Send Offer failed: Offer was null"));
+		UE_LOGF(LogPixelStreamingPlayer, Error, "Send Offer failed: Offer was null");
 	}
 	else
 	{
@@ -73,7 +73,7 @@ void UPixelStreamingSignallingComponent::SendAnswer(const FPixelStreamingSession
 {
 	if (Answer.SDP == nullptr)
 	{
-		UE_LOG(LogPixelStreamingPlayer, Error, TEXT("Send Answer failed: Answer was null"));
+		UE_LOGF(LogPixelStreamingPlayer, Error, "Send Answer failed: Answer was null");
 	}
 	else
 	{
@@ -139,13 +139,13 @@ void UPixelStreamingSignallingComponent::FSignallingObserver::OnSignallingPlayer
 void UPixelStreamingSignallingComponent::FSignallingObserver::OnSignallingPlayerConnected(FPixelStreamingPlayerId PlayerId, const FPixelStreamingPlayerConfig& PlayerConfig, bool bSendOffer)
 {
 	// no-op our player receiving other players is possible but not a case we are interested in
-	UE_LOG(LogPixelStreamingPlayer, Warning, TEXT("Warning: Received message about player connected from SS, this very likely means you have misconfigured the Pixel Streaming player connection and entered the streamer port. Please check your connect node and ensure it using the player port, e.g. 80 (or no port)."));
+	UE_LOGF(LogPixelStreamingPlayer, Warning, "Warning: Received message about player connected from SS, this very likely means you have misconfigured the Pixel Streaming player connection and entered the streamer port. Please check your connect node and ensure it using the player port, e.g. 80 (or no port).");
 }
 
 void UPixelStreamingSignallingComponent::FSignallingObserver::OnSignallingPlayerDisconnected(FPixelStreamingPlayerId PlayerId)
 {
 	// no-op our player knowing when other players disconnect is not interesting for now
-	UE_LOG(LogPixelStreamingPlayer, Warning, TEXT("Warning: Received message about player disconnected from SS, this very likely means you have misconfigured the Pixel Streaming player connection and entered the streamer port. Please check your connect node and ensure it using the player port, e.g. 80 (or no port)."));
+	UE_LOGF(LogPixelStreamingPlayer, Warning, "Warning: Received message about player disconnected from SS, this very likely means you have misconfigured the Pixel Streaming player connection and entered the streamer port. Please check your connect node and ensure it using the player port, e.g. 80 (or no port).");
 }
 
 void UPixelStreamingSignallingComponent::FSignallingObserver::OnSignallingSFUPeerDataChannels(FPixelStreamingPlayerId SFUId, FPixelStreamingPlayerId PlayerId, int32 SendStreamId, int32 RecvStreamId)

@@ -278,14 +278,14 @@ public:
 		if (!FIPv4Endpoint::Parse(PythonScriptPluginSettings->RemoteExecutionMulticastGroupEndpoint, MulticastGroupEndpoint))
 		{
 			bValidEndpointAddresses = false;
-			UE_LOG(LogPythonRemoteExecution, Error, TEXT("Failed to parse multicast group endpoint '%s'. Remote execution will be disabled!"), *PythonScriptPluginSettings->RemoteExecutionMulticastGroupEndpoint);
+			UE_LOGF(LogPythonRemoteExecution, Error, "Failed to parse multicast group endpoint '%ls'. Remote execution will be disabled!", *PythonScriptPluginSettings->RemoteExecutionMulticastGroupEndpoint);
 		}
 
 		FIPv4Address MulticastBindAddress = FIPv4Address::Any;
 		if (!FIPv4Address::Parse(PythonScriptPluginSettings->RemoteExecutionMulticastBindAddress, MulticastBindAddress))
 		{
 			bValidEndpointAddresses = false;
-			UE_LOG(LogPythonRemoteExecution, Error, TEXT("Failed to parse multicast bind address '%s'. Remote execution will be disabled!"), *PythonScriptPluginSettings->RemoteExecutionMulticastBindAddress);
+			UE_LOGF(LogPythonRemoteExecution, Error, "Failed to parse multicast bind address '%ls'. Remote execution will be disabled!", *PythonScriptPluginSettings->RemoteExecutionMulticastBindAddress);
 		}
 
 		if (bValidEndpointAddresses)
@@ -368,7 +368,7 @@ private:
 			return;
 		}
 
-		UE_LOG(LogPythonRemoteExecution, VeryVerbose, TEXT("Unhandled remote execution message type '%s'"), *InMessage.Type);
+		UE_LOGF(LogPythonRemoteExecution, VeryVerbose, "Unhandled remote execution message type '%ls'", *InMessage.Type);
 	}
 
 	void HandleOpenConnectionMessage(const FPythonScriptRemoteExecutionMessage& InMessage)
@@ -381,12 +381,12 @@ private:
 				FString CommandIpString;
 				if (!(*ConnectionData)->TryGetStringField(TEXT("command_ip"), CommandIpString))
 				{
-					UE_LOG(LogPythonRemoteExecution, Error, TEXT("Failed to find required data field 'command_ip' (string) for the 'open_connection' message!"));
+					UE_LOGF(LogPythonRemoteExecution, Error, "Failed to find required data field 'command_ip' (string) for the 'open_connection' message!");
 					return;
 				}
 				if (!FIPv4Address::Parse(CommandIpString, CommandIp))
 				{
-					UE_LOG(LogPythonRemoteExecution, Error, TEXT("Failed to parse command address '%s'!"), *CommandIpString);
+					UE_LOGF(LogPythonRemoteExecution, Error, "Failed to parse command address '%ls'!", *CommandIpString);
 					return;
 				}
 			}
@@ -394,7 +394,7 @@ private:
 			uint32 CommandPort = 0;
 			if (!(*ConnectionData)->TryGetNumberField(TEXT("command_port"), CommandPort))
 			{
-				UE_LOG(LogPythonRemoteExecution, Error, TEXT("Failed to find required data field 'command_port' (integer) for the 'open_connection' message!"));
+				UE_LOGF(LogPythonRemoteExecution, Error, "Failed to find required data field 'command_port' (integer) for the 'open_connection' message!");
 				return;
 			}
 
@@ -413,7 +413,7 @@ private:
 		FText WriteErrorMsg;
 		if (!InMessage.ToJsonString(MessageStr, &WriteErrorMsg))
 		{
-			UE_LOG(LogPythonRemoteExecution, Error, TEXT("Failed to write remote execution message: %s"), *WriteErrorMsg.ToString());
+			UE_LOGF(LogPythonRemoteExecution, Error, "Failed to write remote execution message: %ls", *WriteErrorMsg.ToString());
 			return;
 		}
 		BroadcastMessage(TCHAR_TO_UTF8(*MessageStr));
@@ -533,7 +533,7 @@ private:
 			return;
 		}
 
-		UE_LOG(LogPythonRemoteExecution, VeryVerbose, TEXT("Unhandled remote execution message type '%s'"), *InMessage.Type);
+		UE_LOGF(LogPythonRemoteExecution, VeryVerbose, "Unhandled remote execution message type '%ls'", *InMessage.Type);
 	}
 
 	void HandleCommandMessage(const FPythonScriptRemoteExecutionMessage& InMessage)
@@ -545,7 +545,7 @@ private:
 
 			if (!(*CommandData)->TryGetStringField(TEXT("command"), PythonCommand.Command))
 			{
-				UE_LOG(LogPythonRemoteExecution, Error, TEXT("Failed to find required data field 'command' (string) for the 'command' message!"));
+				UE_LOGF(LogPythonRemoteExecution, Error, "Failed to find required data field 'command' (string) for the 'command' message!");
 				return;
 			}
 
@@ -553,7 +553,7 @@ private:
 				bool bUnattended = false;
 				if (!(*CommandData)->TryGetBoolField(TEXT("unattended"), bUnattended))
 				{
-					UE_LOG(LogPythonRemoteExecution, Error, TEXT("Failed to find required data field 'unattended' (bool) for the 'command' message!"));
+					UE_LOGF(LogPythonRemoteExecution, Error, "Failed to find required data field 'unattended' (bool) for the 'command' message!");
 					return;
 				}
 				PythonCommand.Flags |= bUnattended ? EPythonCommandFlags::Unattended : EPythonCommandFlags::None;
@@ -563,12 +563,12 @@ private:
 				FString ExecModeString;
 				if (!(*CommandData)->TryGetStringField(TEXT("exec_mode"), ExecModeString))
 				{
-					UE_LOG(LogPythonRemoteExecution, Error, TEXT("Failed to find required data field 'exec_mode' (string) for the 'command' message!"));
+					UE_LOGF(LogPythonRemoteExecution, Error, "Failed to find required data field 'exec_mode' (string) for the 'command' message!");
 					return;
 				}
 				if (!LexTryParseString(PythonCommand.ExecutionMode, *ExecModeString))
 				{
-					UE_LOG(LogPythonRemoteExecution, Error, TEXT("Failed to find parse execution mode '%s'!"), *ExecModeString);
+					UE_LOGF(LogPythonRemoteExecution, Error, "Failed to find parse execution mode '%ls'!", *ExecModeString);
 					return;
 				}
 			}
@@ -586,7 +586,7 @@ private:
 		FText WriteErrorMsg;
 		if (!InMessage.ToJsonString(MessageStr, &WriteErrorMsg))
 		{
-			UE_LOG(LogPythonRemoteExecution, Error, TEXT("Failed to write remote execution message: %s"), *WriteErrorMsg.ToString());
+			UE_LOGF(LogPythonRemoteExecution, Error, "Failed to write remote execution message: %ls", *WriteErrorMsg.ToString());
 			return;
 		}
 		SendMessage(TCHAR_TO_UTF8(*MessageStr));
@@ -659,7 +659,7 @@ bool FPythonScriptRemoteExecution::Start()
 	BroadcastConnection = MakeUnique<FPythonScriptRemoteExecutionBroadcastConnection>(this);
 	if (!BroadcastConnection->HasConnection())
 	{
-		UE_LOG(LogPythonRemoteExecution, Error, TEXT("Failed to open remote execution broadcast channel! Check your settings and the output log for more information."));
+		UE_LOGF(LogPythonRemoteExecution, Error, "Failed to open remote execution broadcast channel! Check your settings and the output log for more information.");
 		BroadcastConnection.Reset();
 	}
 
@@ -702,7 +702,7 @@ void FPythonScriptRemoteExecution::OpenCommandConnection(const FString& InRemote
 		CommandConnection = MakeUnique<FPythonScriptRemoteExecutionCommandConnection>(this, InRemoteNodeId, InCommandEndpoint);
 		if (!CommandConnection->HasConnection())
 		{
-			UE_LOG(LogPythonRemoteExecution, Error, TEXT("Failed to open remote execution command channel to '%s' (%s)!"), *InRemoteNodeId, *InCommandEndpoint.ToString());
+			UE_LOGF(LogPythonRemoteExecution, Error, "Failed to open remote execution command channel to '%ls' (%ls)!", *InRemoteNodeId, *InCommandEndpoint.ToString());
 			CommandConnection.Reset();
 		}
 	}
@@ -761,7 +761,7 @@ namespace PythonScriptRemoteExecutionUtil
 		FText ReadErrorMsg;
 		if (!OutMessage.FromJsonString(InMessageData, &ReadErrorMsg))
 		{
-			UE_LOG(LogPythonRemoteExecution, Error, TEXT("Failed to read remote execution message '%s': %s"), InMessageData, *ReadErrorMsg.ToString());
+			UE_LOGF(LogPythonRemoteExecution, Error, "Failed to read remote execution message '%ls': %ls", InMessageData, *ReadErrorMsg.ToString());
 			return false;
 		}
 		return true;
@@ -772,7 +772,7 @@ namespace PythonScriptRemoteExecutionUtil
 		FText WriteErrorMsg;
 		if (!InMessage.ToJsonString(OutMessageData, &WriteErrorMsg))
 		{
-			UE_LOG(LogPythonRemoteExecution, Error, TEXT("Failed to write remote execution message: %s"), *WriteErrorMsg.ToString());
+			UE_LOGF(LogPythonRemoteExecution, Error, "Failed to write remote execution message: %ls", *WriteErrorMsg.ToString());
 			return false;
 		}
 		return true;

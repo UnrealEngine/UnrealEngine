@@ -13,10 +13,11 @@ class UPreviewMaterial : public UMaterial
 {
 	GENERATED_UCLASS_BODY()
 
-
 	//~ Begin UMaterial Interface.
 	UNREALED_API virtual FMaterialResource* AllocateResource() override;
 	virtual bool IsAsset()  const override  { return false; }
+	virtual uint32 GetUsageFlags() const override;
+	virtual bool GetUsageByFlag(EMaterialUsage Usage) const override;
 	//~ End UMaterial Interface.
 };
 

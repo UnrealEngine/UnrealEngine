@@ -65,10 +65,10 @@ TSharedPtr<SWidget> FAssetPreviewThumbnailWidgetConstructor::CreateWidget(UE::Ed
 		SizeValueColumn->SizeValue = bIsThumbnailExpandedGlobal ? 256.f : 128.f;
 	}
 
-	TSharedPtr<FTypedElementWidgetConstructor> OutThumbnailWidgetConstructorPtr;
-    auto AssignThumbnailWidgetToColumn = [&OutThumbnailWidgetConstructorPtr] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+	IUiProvider::FWidgetConstructorPtr OutThumbnailWidgetConstructorPtr;
+    auto AssignThumbnailWidgetToColumn = [&OutThumbnailWidgetConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
     {
-    	OutThumbnailWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+    	OutThumbnailWidgetConstructorPtr = MoveTemp(WidgetConstructor);;
     	return false;
     };
 

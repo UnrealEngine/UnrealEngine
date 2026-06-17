@@ -44,14 +44,28 @@ FString UInterchangeBaseNodeContainer::AddNode(UInterchangeBaseNode* Node)
 	return NodeUniqueID;
 }
 
-void UInterchangeBaseNodeContainer::ReplaceNode(const FString& NodeUniqueID, UInterchangeFactoryBaseNode* NewNode)
+bool UInterchangeBaseNodeContainer::RemoveFactoryNode(const FString& NodeUniqueID)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::ReplaceNode)
-	if (GetFactoryNode(NodeUniqueID)) //Check existance and confirm it is FactoryNode
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::RemoveFactoryNode)
+	if (UInterchangeFactoryBaseNode* OldNode = GetFactoryNode(NodeUniqueID))
 	{
 		Nodes.Remove(NodeUniqueID);
-		AddNode(NewNode);
+		return true;
 	}
+
+	return false;
+}
+
+bool UInterchangeBaseNodeContainer::ReplaceFactoryNode(const FString& NodeUniqueID, UInterchangeFactoryBaseNode* NewNode)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::ReplaceNode)
+	if (RemoveFactoryNode(NodeUniqueID)) //Check existence and confirm it is FactoryNode
+	{
+		AddNode(NewNode);
+		return true;
+	}
+
+	return false;
 }
 
 bool UInterchangeBaseNodeContainer::IsNodeUidValid(const FString& NodeUniqueID) const
@@ -340,14 +354,17 @@ void UInterchangeBaseNodeContainer::SerializeNodeContainerData(FArchive& Ar)
 	{
 		//Find all the potential node class
 		TMap<FString, UClass*> ClassPerName;
-		for (FThreadSafeObjectIterator It(UClass::StaticClass()); It; ++It)
+
+		TArray<UClass*> Classes;
+		GetDerivedClasses(UInterchangeBaseNode::StaticClass(), Classes);
+
+		for (UClass* Class : Classes)
 		{
-			UClass* Class = Cast<UClass>(*It);
-			if (Class->IsChildOf(UInterchangeBaseNode::StaticClass()))
-			{
-				ClassPerName.Add(Class->GetFullName(), Class);
-			}
+			ClassPerName.Add(Class->GetFullName(), Class);
 		}
+
+		// The base class is never returned by GetDerivedClasses but was present before, add it manually.
+		ClassPerName.Add(UInterchangeBaseNode::StaticClass()->GetFullName(), UInterchangeBaseNode::StaticClass());
 
 		for (int32 NodeIndex = 0; NodeIndex < NodeCount; ++NodeIndex)
 		{
@@ -536,12 +553,8 @@ void UInterchangeBaseNodeContainer::SetupAndReplaceFactoryNode(UInterchangeFacto
 	const FString& OldNodeUID,
 	const FString& ParentNodeUID)
 {
-	Node->InitializeNode(NodeUID, DisplayLabel, ContainerType);
-
-	ReplaceNode(OldNodeUID, Node);
-
-	if (ParentNodeUID.Len())
+	if (RemoveFactoryNode(OldNodeUID))
 	{
-		SetNodeParentUid(NodeUID, ParentNodeUID);
+		SetupNode(Node, NodeUID, DisplayLabel, ContainerType, ParentNodeUID);
 	}
 }

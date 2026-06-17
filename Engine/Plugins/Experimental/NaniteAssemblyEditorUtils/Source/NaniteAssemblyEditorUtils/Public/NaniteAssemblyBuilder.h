@@ -186,22 +186,22 @@ bool UNaniteAssemblyBuilder::ValidateCandidatePartMesh(const TMesh* PartMesh) co
 
 	if (PartMesh == nullptr)
 	{
-		UE_LOG(LogNaniteAssemblyBuilder, Error,
-			TEXT("[AddAssemblyParts] Part mesh is not valid."));
+		UE_LOGF(LogNaniteAssemblyBuilder, Error,
+			"[AddAssemblyParts] Part mesh is not valid.");
 		return false;
 	}
 
 	if (PartMesh == GetTargetMeshObject())
 	{
-		UE_LOG(LogNaniteAssemblyBuilder, Error,
-			TEXT("[AddAssemblyParts] Adding target mesh as a part not supported."));
+		UE_LOGF(LogNaniteAssemblyBuilder, Error,
+			"[AddAssemblyParts] Adding target mesh as a part not supported.");
 		return false;
 	}
 
 	if (PartMesh->IsNaniteAssembly())
 	{
-		UE_LOG(LogNaniteAssemblyBuilder, Error,
-			TEXT("[AddAssemblyParts] Adding Nanite Assembly mesh as a part not currently supported. Part Mesh: %s"),
+		UE_LOGF(LogNaniteAssemblyBuilder, Error,
+			"[AddAssemblyParts] Adding Nanite Assembly mesh as a part not currently supported. Part Mesh: %ls",
 			*PartMesh->GetPathName());
 		return false;
 	}

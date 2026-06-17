@@ -114,10 +114,10 @@ FText UMovieSceneMaterialParameterCollectionTrack::GetDefaultDisplayName() const
 
 void UMovieSceneMaterialParameterCollectionTrack::PostLoad()
 {
-	if (MPC && GetDisplayName().EqualTo(FText::FromString(MPC->GetName())))
+	if (!GetDisplayName_Internal().IsEmpty() && MPC && GetDisplayName_Internal().EqualTo(FText::FromString(MPC->GetName())))
 	{
 		UMovieSceneSequence* Sequence = GetTypedOuter<UMovieSceneSequence>();
-		UE_LOG(LogMovieScene, Display, TEXT("Material Parameter Collection Track: Removing display name %s from %s because it is identical to the material name and track names are now derived from the material name"), *MPC->GetName(), *GetNameSafe(Sequence));
+		UE_LOGF(LogMovieScene, Display, "Material Parameter Collection Track: Removing display name %ls from %ls because it is identical to the material name and track names are now derived from the material name", *MPC->GetName(), *GetNameSafe(Sequence));
 		SetDisplayName(FText::GetEmpty());
 	}
 

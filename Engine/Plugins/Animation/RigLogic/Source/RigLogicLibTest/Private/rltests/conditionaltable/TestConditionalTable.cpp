@@ -18,8 +18,7 @@ struct TCalcTestData {
 };
 using CalcTestData = TCalcTestData<2, 1, 1>;
 
-class ConditionalTableTest : public ::testing::TestWithParam<CalcTestData> {
-};
+class ConditionalTableTest : public ::testing::TestWithParam<CalcTestData> {};
 
 }  // namespace
 
@@ -31,8 +30,7 @@ TEST_P(ConditionalTableTest, CheckCalculationBorderCases) {
         rl4::Vector<float>{testData.fromValues, testData.fromValues + conditionalsSize, &amr},
         rl4::Vector<float>{testData.toValues, testData.toValues + conditionalsSize, &amr},
         rl4::Vector<float>{testData.cutValues, testData.cutValues + conditionalsSize, &amr},
-        &amr
-        );
+        &amr);
     float outputs[] = {0.0f};
     conditionals.calculateForward(testData.inValues, outputs);
     ASSERT_ELEMENTS_NEAR(outputs, testData.expected, 1, 0.00001f);
@@ -55,8 +53,7 @@ INSTANTIATE_TEST_SUITE_P(ConditionalTableTest,
                              // In-value above to-value
                              CalcTestData{{0.0f, 0.04f}, {0.04f, 0.09f}, {0.1f, 0.3f}, {0.1f}, {0.0f}},
                              // In-value equals lower-bound from-value
-                             CalcTestData{{-1.0f, 0.0f}, {0.0f, 1.0f}, {1.4f, 0.3f}, {-1.0f}, {0.4f}}
-                             ));
+                             CalcTestData{{-1.0f, 0.0f}, {0.0f, 1.0f}, {1.4f, 0.3f}, {-1.0f}, {0.4f}}));
 
 TEST(ConditionalTableTest, OutputClamped) {
     pma::AlignedMemoryResource amr;
@@ -141,8 +138,7 @@ struct TIOTestData {
 };
 using IOTestData = TIOTestData<9, 17>;
 
-class IRLConditionalTableTest : public ::testing::TestWithParam<IOTestData> {
-};
+class IRLConditionalTableTest : public ::testing::TestWithParam<IOTestData> {};
 
 }  // namespace
 
@@ -161,52 +157,51 @@ TEST_P(IRLConditionalTableTest, InterleavedInputsAndOutputs) {
     ASSERT_ELEMENTS_NEAR(inputs, testData.reverseOutputs, testData.inputCount(), 0.00001f);
 }
 
-INSTANTIATE_TEST_SUITE_P(IRLConditionalTableTest,
-                         IRLConditionalTableTest,
-                         ::testing::Values(
-                             IOTestData{
-    {-1.0f, -1.0f, -1.5f, -1.5f, -1.5f, -1.5f, -1.5f, -1.5f, -0.5f},
-    {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
-    {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}
-},
-                             IOTestData{
-    {0.0f, 0.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, 0.0f},
-    {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
-    {0.0f, 0.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, 0.0f}
-},
-                             IOTestData{
-    {0.5f, 0.5f, -0.5f, -0.5f, -0.5f, -0.5f, -0.5f, -0.5f, 0.15f},
-    {0.5f, 0.5f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.454545f, 0.0f, 0.0f},
-    {0.5f, 0.5f, -0.5f, -0.5f, -0.5f, -0.5f, -0.5f, -0.5f, 0.15f}
-},
-                             IOTestData{
-    {1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.33f},
-    {1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.999999f, 0.0f, 0.0f},
-    {1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.33f}
-},
-                             IOTestData{
-    {1.5f, 1.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f},
-    {0.0f, 0.0f, 0.5f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.48485f, 0.51515f, 0.0f},
-    {0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f}
-},
-                             IOTestData{
-    {0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.66f},
-    {0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.000002f, 0.999998f, -0.0000012f},
-    {0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.66f}
-},
-                             IOTestData{
-    {0.0f, 0.0f, 1.5f, 1.5f, 1.5f, 1.5f, 1.5f, 1.5f, 0.75f},
-    {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.735295f, 0.264705f},
-    {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.75f}
-},
-                             IOTestData{
-    {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f},
-    {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f},
-    {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f}
-},
-                             IOTestData{
-    {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.5f},
-    {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
-    {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}
-}
-                             ));
+INSTANTIATE_TEST_SUITE_P(
+    IRLConditionalTableTest,
+    IRLConditionalTableTest,
+    ::testing::Values(
+        IOTestData{{-1.0f, -1.0f, -1.5f, -1.5f, -1.5f, -1.5f, -1.5f, -1.5f, -0.5f},
+                   {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+                   {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+        IOTestData{{0.0f, 0.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, 0.0f},
+                   {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+                   {0.0f, 0.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, 0.0f}},
+        IOTestData{{0.5f, 0.5f, -0.5f, -0.5f, -0.5f, -0.5f, -0.5f, -0.5f, 0.15f},
+                   {0.5f, 0.5f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.454545f, 0.0f, 0.0f},
+                   {0.5f, 0.5f, -0.5f, -0.5f, -0.5f, -0.5f, -0.5f, -0.5f, 0.15f}},
+        IOTestData{{1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.33f},
+                   {1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.999999f, 0.0f, 0.0f},
+                   {1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.33f}},
+        IOTestData{{1.5f, 1.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f},
+                   {0.0f, 0.0f, 0.5f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.48485f, 0.51515f, 0.0f},
+                   {0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f}},
+        IOTestData{{0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.66f},
+                   {0.0f,
+                    0.0f,
+                    1.0f,
+                    1.0f,
+                    0.0f,
+                    0.0f,
+                    0.0f,
+                    0.0f,
+                    0.0f,
+                    0.0f,
+                    1.0f,
+                    1.0f,
+                    1.0f,
+                    1.0f,
+                    0.000002f,
+                    0.999998f,
+                    -0.0000012f},
+                   {0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.66f}},
+        IOTestData{
+            {0.0f, 0.0f, 1.5f, 1.5f, 1.5f, 1.5f, 1.5f, 1.5f, 0.75f},
+            {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.735295f, 0.264705f},
+            {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.75f}},
+        IOTestData{{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f},
+                   {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f},
+                   {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f}},
+        IOTestData{{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.5f},
+                   {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+                   {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}}));

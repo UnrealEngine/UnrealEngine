@@ -5,6 +5,7 @@
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosClothAsset/CollectionClothSelectionFacade.h"
 #include "Chaos/CollectionEmbeddedSpringConstraintFacade.h"
+#include "Chaos/CollectionPropertyFacade.h"
 #include "Containers/Queue.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
@@ -1293,6 +1294,77 @@ namespace UE::Chaos::ClothAsset
 		Cloth.CompactSimMorphTargets();
 	}
 
+	void FClothGeometryTools::StripUnusedUserAttributes(const TSharedRef<FManagedArrayCollection>& ClothCollection, bool bStripUnusedSimWeightMaps, const TArray<FName>& ExtraSimWeightMaps, bool bStripUnusedSets, const TArray<FName>& ExtraSets, bool bStripUnusedFaceIntMaps, const TArray<FName>& ExtraFaceIntMaps, bool bStripUnusedRenderWeightMaps, const TArray<FName>& ExtraRenderWeightMaps)
+	{
+		const ::Chaos::Softs::FCollectionPropertyConstFacade Properties(ClothCollection);
+		FCollectionClothFacade Cloth(ClothCollection);
+
+		auto IsNameUsedInProperties = [&Properties](const FName& WeightMapName)->bool
+			{
+				for (int32 PropertyIndex = 0; PropertyIndex < Properties.Num(); ++PropertyIndex)
+				{
+					if (Properties.GetStringValue(PropertyIndex) == WeightMapName)
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+
+		auto IsNameReserved = [&Properties](const FName& WeightMapName)->bool
+			{
+				return WeightMapName.ToString().StartsWith(TEXT("_"));
+			};
+
+		if (bStripUnusedSimWeightMaps)
+		{
+			const TArray<FName> WeightMapNames = Cloth.GetWeightMapNames();
+			for (const FName& WeightMapName : WeightMapNames)
+			{
+				if (!(IsNameUsedInProperties(WeightMapName) || IsNameReserved(WeightMapName) || ExtraSimWeightMaps.Contains(WeightMapName)))
+				{
+					Cloth.RemoveWeightMap(WeightMapName);
+				}
+			}
+		}
+
+		if (bStripUnusedSets)
+		{
+			FCollectionClothSelectionFacade Selection(ClothCollection);
+			const TArray<FName> SelectionNames = Selection.GetNames();
+			for (const FName& SelectionName : SelectionNames)
+			{
+				if (!(IsNameUsedInProperties(SelectionName) || IsNameReserved(SelectionName) || ExtraSets.Contains(SelectionName)))
+				{
+					Selection.RemoveSelectionSet(SelectionName);
+				}
+			}
+		}
+
+		if (bStripUnusedFaceIntMaps)
+		{
+			const TArray<FName> FaceIntMapNames = Cloth.GetUserDefinedAttributeNames<int32>(ClothCollectionGroup::SimFaces);
+			for (const FName& FaceIntMapName : FaceIntMapNames)
+			{
+				if (!(IsNameUsedInProperties(FaceIntMapName) || IsNameReserved(FaceIntMapName) || ExtraFaceIntMaps.Contains(FaceIntMapName)))
+				{
+					Cloth.RemoveUserDefinedAttribute(FaceIntMapName, ClothCollectionGroup::SimFaces);
+				}
+			}
+		}
+
+		if (bStripUnusedRenderWeightMaps)
+		{
+			const TArray<FName> WeightMapNames = Cloth.GetUserDefinedAttributeNames<float>(ClothCollectionGroup::RenderVertices);
+			for (const FName& WeightMapName : WeightMapNames)
+			{
+				if (!(IsNameUsedInProperties(WeightMapName) || IsNameReserved(WeightMapName) || ExtraRenderWeightMaps.Contains(WeightMapName)))
+				{
+					Cloth.RemoveUserDefinedAttribute(WeightMapName, ClothCollectionGroup::RenderVertices);
+				}
+			}
+		}
+	}
 
 	void FClothGeometryTools::BuildConnectedSeams(const TArray<FIntVector2>& InputStitches,
 		const UE::Geometry::FDynamicMesh3& Mesh,

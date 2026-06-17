@@ -19,22 +19,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LearningAgentsCritic)
 
-namespace UE::Learning::Agents::Critic::Private
-{
-	static inline UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction GetBuilderActivationFunction(const ELearningAgentsActivationFunction ActivationFunction)
-	{
-		switch (ActivationFunction)
-		{
-		case ELearningAgentsActivationFunction::ReLU: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ReLU;
-		case ELearningAgentsActivationFunction::ELU: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ELU;
-		case ELearningAgentsActivationFunction::TanH: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::TanH;
-		default:
-			UE_LOG(LogLearning, Error, TEXT("Unknown Activation Function"));
-			return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ReLU;
-		}
-	}
-}
-
 ULearningAgentsCritic::ULearningAgentsCritic() : Super(FObjectInitializer::Get()) {}
 ULearningAgentsCritic::ULearningAgentsCritic(FVTableHelper& Helper) : Super(Helper) {}
 ULearningAgentsCritic::~ULearningAgentsCritic() = default;
@@ -52,13 +36,13 @@ ULearningAgentsCritic* ULearningAgentsCritic::MakeCritic(
 {
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeCritic: InManager is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeCritic: InManager is nullptr.");
 		return nullptr;
 	}
 
 	if (!Class)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeCritic: Class is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeCritic: Class is nullptr.");
 		return nullptr;
 	}
 
@@ -90,37 +74,37 @@ void ULearningAgentsCritic::SetupCritic(
 {
 	if (IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup already run!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup already run!", *GetName());
 		return;
 	}
 
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InManager is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InManager is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InInteractor)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InInteractor is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InInteractor is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InInteractor->IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: %s's Setup must be run before it can be used."), *GetName(), *InInteractor->GetName());
+		UE_LOGF(LogLearning, Error, "%ls: %ls's Setup must be run before it can be used.", *GetName(), *InInteractor->GetName());
 		return;
 	}
 
 	if (!InPolicy)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InPolicy is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InPolicy is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InPolicy->IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: %s's Setup must be run before it can be used."), *GetName(), *InPolicy->GetName());
+		UE_LOGF(LogLearning, Error, "%ls: %ls's Setup must be run before it can be used.", *GetName(), *InPolicy->GetName());
 		return;
 	}
 
@@ -144,7 +128,7 @@ void ULearningAgentsCritic::SetupCritic(
 		{
 			if (CriticNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash() != CriticCompatibilityHash)
 			{
-				UE_LOG(LogLearning, Error, TEXT("%s: Critic Network Asset provided during Setup is incompatible with Schema. Network hash is %i vs Schema hash %i."), *GetName(),
+				UE_LOGF(LogLearning, Error, "%ls: Critic Network Asset provided during Setup is incompatible with Schema. Network hash is %i vs Schema hash %i.", *GetName(),
 					CriticNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash(),
 					CriticCompatibilityHash);
 				return;
@@ -153,7 +137,7 @@ void ULearningAgentsCritic::SetupCritic(
 			if (CriticNeuralNetworkAsset->NeuralNetworkData->GetInputSize() != ObservationEncodedVectorSize + MemoryStateSize ||
 				CriticNeuralNetworkAsset->NeuralNetworkData->GetOutputSize() != 1)
 			{
-				UE_LOG(LogLearning, Error, TEXT("%s: Critic Network Asset provided during Setup is incorrect size: Got inputs of size %i, expected %i. Got outputs of size %i, expected %i."), *GetName(),
+				UE_LOGF(LogLearning, Error, "%ls: Critic Network Asset provided during Setup is incorrect size: Got inputs of size %i, expected %i. Got outputs of size %i, expected %i.", *GetName(),
 					CriticNeuralNetworkAsset->NeuralNetworkData->GetInputSize(), ObservationEncodedVectorSize + MemoryStateSize,
 					CriticNeuralNetworkAsset->NeuralNetworkData->GetOutputSize(), 1);
 				return;
@@ -186,7 +170,7 @@ void ULearningAgentsCritic::SetupCritic(
 				1,
 				CriticSettings.HiddenLayerSize,
 				CriticSettings.HiddenLayerNum + 2, // Add 2 to account for input and output layers
-				UE::Learning::Agents::Critic::Private::GetBuilderActivationFunction(CriticSettings.ActivationFunction)));
+				UE::Learning::Agents::NeuralNetwork::GetBuilderActivationFunction(CriticSettings.ActivationFunction)));
 
 		check(CriticInputSize == ObservationEncodedVectorSize + MemoryStateSize);
 		check(CriticOutputSize == 1);
@@ -218,7 +202,7 @@ void ULearningAgentsCritic::OnAgentsAdded_Implementation(const TArray<int32>& Ag
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -230,7 +214,7 @@ void ULearningAgentsCritic::OnAgentsRemoved_Implementation(const TArray<int32>& 
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -242,7 +226,7 @@ void ULearningAgentsCritic::OnAgentsReset_Implementation(const TArray<int32>& Ag
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -259,7 +243,7 @@ ULearningAgentsNeuralNetwork* ULearningAgentsCritic::GetCriticNetworkAsset()
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return nullptr;
 	}
 
@@ -272,13 +256,13 @@ void ULearningAgentsCritic::EvaluateCritic()
 
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (Manager->GetAgentNum() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: No agents added to Manager."), *GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: No agents added to Manager.", *GetName());
 	}
 
 	// Check Agents actually have encoded observations.
@@ -290,7 +274,7 @@ void ULearningAgentsCritic::EvaluateCritic()
 	{
 		if (!Policy->HasEncodedObservationsForAgent(AgentId))
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i has not made observations so critic will not be evaluated for it. Was EncodeObservations run without error?"), *GetName(), AgentId);
+			UE_LOGF(LogLearning, Warning, "%ls: Agent with id %i has not made observations so critic will not be evaluated for it. Was EncodeObservations run without error?", *GetName(), AgentId);
 			continue;
 		}
 
@@ -304,14 +288,14 @@ void ULearningAgentsCritic::EvaluateCritic()
 
 	if (CriticObject->GetNeuralNetwork()->GetInputSize() != Policy->GetObservationVectorsEncoded().Num<1>() + Policy->GetMemoryState().Num<1>())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Critic Network Input size doesn't match. Network input size is %i but Critic expects %i."), *GetName(),
+		UE_LOGF(LogLearning, Error, "%ls: Critic Network Input size doesn't match. Network input size is %i but Critic expects %lli.", *GetName(),
 			CriticObject->GetNeuralNetwork()->GetInputSize(), Policy->GetObservationVectorsEncoded().Num<1>() + Policy->GetMemoryState().Num<1>());
 		return;
 	}
 
 	if (CriticObject->GetNeuralNetwork()->GetOutputSize() != 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Critic Network Output size don't match. Network output size is %i but Critic expects %i."), *GetName(),
+		UE_LOGF(LogLearning, Error, "%ls: Critic Network Output size don't match. Network output size is %i but Critic expects %i.", *GetName(),
 			CriticObject->GetNeuralNetwork()->GetOutputSize(), 1);
 		return;
 	}
@@ -334,19 +318,19 @@ float ULearningAgentsCritic::GetEstimatedDiscountedReturn(const int32 AgentId) c
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return 0.0f;
 	}
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		return 0.0f;
 	}
 
 	if (ReturnsIteration[AgentId] == 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Agent with id %d has not yet computed the estimated discounted return. Did you run EvaluateCritic?"), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: Agent with id %d has not yet computed the estimated discounted return. Did you run EvaluateCritic?", *GetName(), AgentId);
 		return 0.0f;
 	}
 
